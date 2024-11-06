@@ -114,6 +114,31 @@ public:
 	double BrushSpeedTuning = 6.0;
 
 	FFrame3d StrokePlane;
+	
+	virtual EReferencePlaneType GetReferencePlaneType() const
+	{
+		// FPlaneBrushOp doesn't have one type of reference plane it expects. Instead, it can
+		//  be used as multiple different brushes depending on what reference plane it gets 
+		//  (for instance, a flatten brush, or bring to work plane brush, etc.). 
+		// Ideally we would have some enum on the brush instance that will change which 
+		//  reference plane type it requests, so that each brush instance can be configured
+		//  to act as a particular brush type. What we do instead (for now) is rely on the
+		//  fact that we configure each of these different plane brush types with a different
+		//  property set, so by looking at our property set, we know what brush we are.
+
+		if (ExactCast<UViewAlignedPlaneBrushOpProps>(PropertySet.Get()))
+		{
+			return EReferencePlaneType::InitialROI_ViewAligned;
+		}
+		else if (ExactCast<UFixedPlaneBrushOpProps>(PropertySet.Get()))
+		{
+			return EReferencePlaneType::WorkPlane;
+		}
+		else // UPlaneBrushOpProps
+		{
+			return EReferencePlaneType::InitialROI;
+		}
+	}
 
 	virtual void BeginStroke(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp, const TArray<int32>& InitialVertices) override
 	{

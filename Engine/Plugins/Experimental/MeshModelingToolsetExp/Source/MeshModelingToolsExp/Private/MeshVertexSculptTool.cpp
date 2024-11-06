@@ -4,6 +4,8 @@
 #include "Engine/World.h"
 #include "InteractiveToolManager.h"
 #include "InteractiveGizmoManager.h"
+#include "Intersection/ContainmentQueries3.h"
+#include "Intersection/IntrCylinderBox3.h"
 #include "ToolDataVisualizer.h"
 #include "Async/ParallelFor.h"
 #include "Async/Async.h"
@@ -121,18 +123,19 @@ void UMeshVertexSculptTool::Setup()
 
 	FDynamicMesh3* SculptMesh = GetSculptMesh();
 	FAxisAlignedBox3d Bounds = SculptMesh->GetBounds(true);
+	InitialBoundsMaxDim = Bounds.MaxDim();
 
 	// initialize dynamic octree
 	TFuture<void> InitializeOctree = Async(VertexSculptToolAsyncExecTarget, [SculptMesh, Bounds, this]()
 	{
 		if (SculptMesh->TriangleCount() > 100000)
 		{
-			Octree.RootDimension = Bounds.MaxDim() / 10.0;
+			Octree.RootDimension = InitialBoundsMaxDim / 10.0;
 			Octree.SetMaxTreeDepth(4);
 		}
 		else
 		{
-			Octree.RootDimension = Bounds.MaxDim() / 2.0;
+			Octree.RootDimension = InitialBoundsMaxDim / 2.0;
 			Octree.SetMaxTreeDepth(8);
 		}
 		Octree.Initialize(SculptMesh);
@@ -211,17 +214,17 @@ void UMeshVertexSculptTool::Setup()
 	AddToolPropertySource(UMeshSculptToolBase::BrushProperties);
 	UMeshSculptToolBase::BrushProperties->bShowPerBrushProps = false;
 	UMeshSculptToolBase::BrushProperties->bShowFalloff = false;
-	SculptProperties->RestoreProperties(this);
+	SculptProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
 	AddToolPropertySource(SculptProperties);
 	CalculateBrushRadius();
 
 	AlphaProperties = NewObject<UVertexBrushAlphaProperties>(this);
-	AlphaProperties->RestoreProperties(this);
+	AlphaProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
 	AlphaProperties->Tool = this;
 	AddToolPropertySource(AlphaProperties);
 
 	SymmetryProperties = NewObject<UMeshSymmetryProperties>(this);
-	SymmetryProperties->RestoreProperties(this);
+	SymmetryProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
 	SymmetryProperties->bSymmetryCanBeEnabled = false;
 	AddToolPropertySource(SymmetryProperties);
 
@@ -230,6 +233,56 @@ void UMeshVertexSculptTool::Setup()
 		return GetBaseMeshNearest(VertexID, Position, MaxDist, PosOut, NormalOut);
 	};
 
+	RegisterBrushes();
+
+	// falloffs
+	RegisterStandardFalloffTypes();
+
+	AddToolPropertySource(UMeshSculptToolBase::GizmoProperties);
+	SetToolPropertySourceEnabled(UMeshSculptToolBase::GizmoProperties, false);
+	// Move the gizmo toward the center of the mesh, without changing the plane it represents
+	UMeshSculptToolBase::GizmoProperties->RecenterGizmoIfFar(GetSculptMeshComponent()->GetComponentTransform().TransformPosition(Bounds.Center()), Bounds.MaxDim());
+
+	AddToolPropertySource(UMeshSculptToolBase::ViewProperties);
+
+	// register watchers
+	SculptProperties->WatchProperty( SculptProperties->PrimaryBrushID,
+		[this](int32 NewType) { UpdateBrushType(NewType); });
+
+	SculptProperties->WatchProperty( SculptProperties->PrimaryFalloffType,
+		[this](EMeshSculptFalloffType NewType) { 
+			SetPrimaryFalloffType(NewType);
+			// Request to have the details panel rebuilt to ensure the new falloff property value is propagated to the details customization
+			OnDetailsPanelRequestRebuild.Broadcast();
+		});
+
+	SculptProperties->WatchProperty(AlphaProperties->Alpha,
+		[this](UTexture2D* NewAlpha) {
+			UpdateBrushAlpha(AlphaProperties->Alpha);
+			// Request to have the details panel rebuilt to ensure the new alpha property value is propagated to the details customization
+			OnDetailsPanelRequestRebuild.Broadcast();
+		});
+
+	// must call before updating brush type so that we register all brush properties?
+	UMeshSculptToolBase::OnCompleteSetup();
+
+	UpdateBrushType(SculptProperties->PrimaryBrushID);
+	SetPrimaryFalloffType(SculptProperties->PrimaryFalloffType);
+	UpdateBrushAlpha(AlphaProperties->Alpha);
+	SetActiveSecondaryBrushType(0);
+
+	StampRandomStream = FRandomStream(31337);
+
+	// update symmetry state based on validity, and then update internal apply-symmetry state
+	SymmetryProperties->bSymmetryCanBeEnabled = bMeshSymmetryIsValid;
+	bApplySymmetry = bMeshSymmetryIsValid && SymmetryProperties->bEnableSymmetry;
+
+	SymmetryProperties->WatchProperty(SymmetryProperties->bEnableSymmetry,
+		[this](bool bNewValue) { bApplySymmetry = bMeshSymmetryIsValid && bNewValue; });
+}
+
+void UMeshVertexSculptTool::RegisterBrushes()
+{
 	RegisterBrushType((int32)EMeshVertexSculptBrushType::Smooth, LOCTEXT("SmoothBrush", "Smooth"),
 		MakeUnique<TBasicMeshSculptBrushOpFactory<FSmoothBrushOp>>(),
 		NewObject<USmoothBrushOpProps>(this));
@@ -247,7 +300,7 @@ void UMeshVertexSculptTool::Setup()
 		NewObject<UStandardSculptBrushOpProps>(this));
 
 	RegisterBrushType((int32)EMeshVertexSculptBrushType::SculptView, LOCTEXT("SculptView", "SculptV"),
-		MakeUnique<FLambdaMeshSculptBrushOpFactory>( [this]() { return MakeUnique<FViewAlignedSculptBrushOp>(BaseMeshQueryFunc); } ),
+		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<FViewAlignedSculptBrushOp>(BaseMeshQueryFunc); }),
 		NewObject<UViewAlignedSculptBrushOpProps>(this));
 
 	RegisterBrushType((int32)EMeshVertexSculptBrushType::SculptMax, LOCTEXT("SculptMax", "SculptMx"),
@@ -278,7 +331,7 @@ void UMeshVertexSculptTool::Setup()
 		MakeUnique<TBasicMeshSculptBrushOpFactory<FPlaneBrushOp>>(),
 		NewObject<UFixedPlaneBrushOpProps>(this));
 
-	RegisterBrushType((int32)EMeshVertexSculptBrushType::ScaleKelvin , LOCTEXT("ScaleKelvin", "Scale"),
+	RegisterBrushType((int32)EMeshVertexSculptBrushType::ScaleKelvin, LOCTEXT("ScaleKelvin", "Scale"),
 		MakeUnique<TBasicMeshSculptBrushOpFactory<FScaleKelvinletBrushOp>>(),
 		NewObject<UScaleKelvinletBrushOpProps>(this));
 
@@ -295,54 +348,15 @@ void UMeshVertexSculptTool::Setup()
 		NewObject<UTwistKelvinletBrushOpProps>(this));
 
 	// secondary brushes
-	RegisterSecondaryBrushType((int32)EMeshVertexSculptBrushType::Smooth, LOCTEXT("Smooth", "Smooth"),
+	// We activate ID 0 as our default secondary brush, so use that as the registration ID
+	RegisterSecondaryBrushType(0, LOCTEXT("Smooth", "Smooth"),
 		MakeUnique<TBasicMeshSculptBrushOpFactory<FSmoothBrushOp>>(),
 		NewObject<USecondarySmoothBrushOpProps>(this));
+}
 
-	// falloffs
-	RegisterStandardFalloffTypes();
-
-	AddToolPropertySource(UMeshSculptToolBase::GizmoProperties);
-	SetToolPropertySourceEnabled(UMeshSculptToolBase::GizmoProperties, false);
-	// Move the gizmo toward the center of the mesh, without changing the plane it represents
-	UMeshSculptToolBase::GizmoProperties->RecenterGizmoIfFar(GetSculptMeshComponent()->GetComponentTransform().TransformPosition(Bounds.Center()), Bounds.MaxDim());
-
-	AddToolPropertySource(UMeshSculptToolBase::ViewProperties);
-
-	// register watchers
-	SculptProperties->WatchProperty( SculptProperties->PrimaryBrushType,
-		[this](EMeshVertexSculptBrushType NewType) { UpdateBrushType(NewType); });
-
-	SculptProperties->WatchProperty( SculptProperties->PrimaryFalloffType,
-		[this](EMeshSculptFalloffType NewType) { 
-			SetPrimaryFalloffType(NewType);
-			// Request to have the details panel rebuilt to ensure the new falloff property value is propagated to the details customization
-			OnDetailsPanelRequestRebuild.Broadcast();
-		});
-
-	SculptProperties->WatchProperty(AlphaProperties->Alpha,
-		[this](UTexture2D* NewAlpha) {
-			UpdateBrushAlpha(AlphaProperties->Alpha);
-			// Request to have the details panel rebuilt to ensure the new alpha property value is propagated to the details customization
-			OnDetailsPanelRequestRebuild.Broadcast();
-		});
-
-	// must call before updating brush type so that we register all brush properties?
-	UMeshSculptToolBase::OnCompleteSetup();
-
-	UpdateBrushType(SculptProperties->PrimaryBrushType);
-	SetPrimaryFalloffType(SculptProperties->PrimaryFalloffType);
-	UpdateBrushAlpha(AlphaProperties->Alpha);
-	SetActiveSecondaryBrushType((int32)EMeshVertexSculptBrushType::Smooth);
-
-	StampRandomStream = FRandomStream(31337);
-
-	// update symmetry state based on validity, and then update internal apply-symmetry state
-	SymmetryProperties->bSymmetryCanBeEnabled = bMeshSymmetryIsValid;
-	bApplySymmetry = bMeshSymmetryIsValid && SymmetryProperties->bEnableSymmetry;
-
-	SymmetryProperties->WatchProperty(SymmetryProperties->bEnableSymmetry,
-		[this](bool bNewValue) { bApplySymmetry = bMeshSymmetryIsValid && bNewValue; });
+FString UMeshVertexSculptTool::GetPropertyCacheIdentifier() const
+{
+	return TEXT("UMeshVertexSculptTool");
 }
 
 void UMeshVertexSculptTool::Shutdown(EToolShutdownType ShutdownType)
@@ -352,9 +366,9 @@ void UMeshVertexSculptTool::Shutdown(EToolShutdownType ShutdownType)
 		DynamicMeshComponent->OnMeshChanged.Remove(OnDynamicMeshComponentChangedHandle);
 	}
 
-	SculptProperties->SaveProperties(this);
-	AlphaProperties->SaveProperties(this);
-	SymmetryProperties->SaveProperties(this);
+	SculptProperties->SaveProperties(this, GetPropertyCacheIdentifier());
+	AlphaProperties->SaveProperties(this, GetPropertyCacheIdentifier());
+	SymmetryProperties->SaveProperties(this, GetPropertyCacheIdentifier());
 
 	if (PreviewMeshActor != nullptr)
 	{
@@ -416,11 +430,10 @@ void UMeshVertexSculptTool::InitializeIndicator()
 
 void UMeshVertexSculptTool::SetActiveBrushType(int32 Identifier)
 {
-	EMeshVertexSculptBrushType NewBrushType =  static_cast<EMeshVertexSculptBrushType>(Identifier);
-	if (SculptProperties->PrimaryBrushType != NewBrushType)
+	if (SculptProperties->PrimaryBrushID != Identifier)
 	{
-		SculptProperties->PrimaryBrushType = NewBrushType;
-		UpdateBrushType(SculptProperties->PrimaryBrushType);
+		SculptProperties->PrimaryBrushID = Identifier;
+		UpdateBrushType(SculptProperties->PrimaryBrushID);
 		SculptProperties->SilentUpdateWatched();
 	}
 
@@ -454,14 +467,16 @@ void UMeshVertexSculptTool::OnBeginStroke(const FRay& WorldRay)
 
 	UpdateBrushPosition(WorldRay);
 
-	if (SculptProperties->PrimaryBrushType == EMeshVertexSculptBrushType::Plane ||
-		SculptProperties->PrimaryBrushType == EMeshVertexSculptBrushType::PlaneViewAligned)
+	TUniquePtr<FMeshSculptBrushOp>& UseBrushOp = GetActiveBrushOp();
+	FMeshSculptBrushOp::EReferencePlaneType ReferencePlaneType = UseBrushOp->GetReferencePlaneType();
+	if (ReferencePlaneType == FMeshSculptBrushOp::EReferencePlaneType::InitialROI ||
+		ReferencePlaneType == FMeshSculptBrushOp::EReferencePlaneType::InitialROI_ViewAligned)
 	{
-		UpdateROI(GetBrushFrameLocal().Origin);
+		UpdateROI(GetBrushFrameLocal());
 		UpdateStrokeReferencePlaneForROI(GetBrushFrameLocal(), TriangleROIArray,
-			(SculptProperties->PrimaryBrushType == EMeshVertexSculptBrushType::PlaneViewAligned));
+			ReferencePlaneType == FMeshSculptBrushOp::EReferencePlaneType::InitialROI_ViewAligned);
 	}
-	else if (SculptProperties->PrimaryBrushType == EMeshVertexSculptBrushType::FixedPlane)
+	else if (ReferencePlaneType == FMeshSculptBrushOp::EReferencePlaneType::WorkPlane)
 	{
 		UpdateStrokeReferencePlaneFromWorkPlane();
 	}
@@ -475,6 +490,8 @@ void UMeshVertexSculptTool::OnBeginStroke(const FRay& WorldRay)
 	LastStamp.Depth = GetCurrentBrushDepth();
 	LastStamp.Power = GetActivePressure() * GetCurrentBrushStrength();
 	LastStamp.TimeStamp = FDateTime::Now();
+
+	PreviousRayDirection = FVector3d::ZeroVector;
 
 	// If applying symmetry, make sure the stamp is on the "positive" side. 
 	if (bApplySymmetry)
@@ -491,7 +508,6 @@ void UMeshVertexSculptTool::OnBeginStroke(const FRay& WorldRay)
 	//SculptOptions.bPreserveUVFlow = false; // SculptProperties->bPreserveUVFlow;
 	SculptOptions.ConstantReferencePlane = GetCurrentStrokeReferencePlane();
 
-	TUniquePtr<FMeshSculptBrushOp>& UseBrushOp = GetActiveBrushOp();
 	UseBrushOp->ConfigureOptions(SculptOptions);
 	UseBrushOp->BeginStroke(GetSculptMesh(), LastStamp, VertexROI);
 
@@ -521,23 +537,100 @@ void UMeshVertexSculptTool::OnCancelStroke()
 	ActiveVertexChange = nullptr;
 }
 
-
-
-void UMeshVertexSculptTool::UpdateROI(const FVector3d& BrushPos)
+// The first part of UpdateROI, which updates TriangleROIArray to be triangles
+//  in our region of interest, and VertexROI to be vertices in our region of
+//  interest.
+void UMeshVertexSculptTool::UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_UpdateROI);
-
-	float RadiusSqr = GetCurrentBrushRadius() * GetCurrentBrushRadius();
-	FAxisAlignedBox3d BrushBox(
-		BrushPos - GetCurrentBrushRadius() * FVector3d::One(),
-		BrushPos + GetCurrentBrushRadius() * FVector3d::One());
-
-	// do a parallel range quer
-	RangeQueryTriBuffer.Reset();
 	FDynamicMesh3* Mesh = GetSculptMesh();
+	FVector3d BrushPos = LocalFrame.Origin;
+
+	// By default, our brush is a sphere, and we affect vertices inside it
+	float RadiusSqr = GetCurrentBrushRadius() * GetCurrentBrushRadius();
+	// This function gets called when first gathering the triangles that might intersect our brush
+	//  from the octree's cells
+	TFunction<void()> GatherOverlappingCells = [this, &BrushPos]()
+	{
+		FAxisAlignedBox3d BrushBox(
+			BrushPos - GetCurrentBrushRadius() * FVector3d::One(),
+			BrushPos + GetCurrentBrushRadius() * FVector3d::One());
+		Octree.ParallelRangeQuery(BrushBox, RangeQueryTriBuffer);
+	};
+	// This is used to filter the gathered verts for ones that are actually in the brush.
+	TFunction<bool(int32 Vid)> IsVertInBrush = [Mesh, &BrushPos, RadiusSqr](int32 Vid)
+	{
+		return DistanceSquared(BrushPos, Mesh->GetVertexRef(Vid)) < RadiusSqr;
+	};
+
+	// Some brush types want their brush to be a cylinder, so we need to change how we evaluate
+	//  cells/vertices that are within reach
+	TUniquePtr<FMeshSculptBrushOp>& CurrentBrush = GetActiveBrushOp();
+	if (CurrentBrush &&
+		(CurrentBrush->GetBrushRegionType() == FMeshSculptBrushOp::EBrushRegionType::InfiniteCylinder
+		|| CurrentBrush->GetBrushRegionType() == FMeshSculptBrushOp::EBrushRegionType::CylinderOnSphere))
+	{
+		double CylinderRadius = GetCurrentBrushRadius();
+		double CylinderHeight = TNumericLimits<double>::Max();
+
+		FVector3d CylinderCenter, CylinderAxis;
+		if (CurrentBrush->GetBrushRegionType() == FMeshSculptBrushOp::EBrushRegionType::InfiniteCylinder)
+		{
+			CylinderCenter = BrushPos;
+			CylinderAxis = LocalFrame.Z();
+
+			// Since cylinder is infinite, just have to check distance from line for the actual vert containment function
+			FLine3d CylinderLine(CylinderCenter, CylinderAxis);
+			IsVertInBrush = [Mesh, CylinderLine, RadiusSqr](int32 Vid)
+			{
+				return CylinderLine.DistanceSquared(Mesh->GetVertexRef(Vid)) < RadiusSqr;
+			};
+		}
+		else // if cylinder on sphere
+		{
+			FVector3d SphereCenter = GizmoProperties ? CurTargetTransform.InverseTransformPosition(GizmoProperties->Position) 
+				: FVector3d::ZeroVector;
+			CylinderAxis = BrushPos - SphereCenter;
+			if (!CylinderAxis.Normalize())
+			{
+				CylinderAxis = FVector3d::UnitZ();
+			}
+			// We want the bottom of our cylinder to be at the sphere center, and the top to go infinitely up, 
+			//  but we need a non-infinite position for the center. So lets pick our height to be based on mesh bounds,
+			//  with some arbitrary minimum instead.
+			CylinderHeight = FMath::Max(InitialBoundsMaxDim, 1000);
+			CylinderCenter = SphereCenter + CylinderAxis * (CylinderHeight / 2);
+
+			IsVertInBrush = [Mesh, CylinderCenter, CylinderAxis, CylinderHeight, CylinderRadius](int32 Vid)
+			{
+				return UE::Geometry::DoesCylinderContainPoint(CylinderCenter, CylinderAxis, 
+					CylinderRadius, CylinderHeight, Mesh->GetVertexRef(Vid));
+			};
+		}
+
+		auto DoesCellIntersectBrush = [CylinderCenter, CylinderAxis, CylinderRadius, CylinderHeight](const FAxisAlignedBox3d& CellBounds)
+		{
+			return UE::Geometry::DoesCylinderIntersectBox(CellBounds,
+				CylinderCenter, CylinderAxis, CylinderRadius, CylinderHeight);
+		};
+		
+		FAxisAlignedBox3d ConservativeCylinderBounds;
+		ConservativeCylinderBounds.Contain(CylinderCenter + CylinderAxis * (CylinderHeight / 2));
+		ConservativeCylinderBounds.Contain(CylinderCenter - CylinderAxis * (CylinderHeight / 2));
+		ConservativeCylinderBounds.Expand(CylinderRadius);
+
+		GatherOverlappingCells = [this, ConservativeCylinderBounds, BoundsOverlapFn = MoveTemp(DoesCellIntersectBrush)]()
+		{
+			Octree.ParallelRangeQuery(ConservativeCylinderBounds, BoundsOverlapFn, RangeQueryTriBuffer);
+		};
+	}
+
+	// Do a parallel range query to find those triangles that may intersect with
+	//  our brush bounds. This grabs all triangles of intersecting cells, so we
+	//  will need to do additional filtering afterward.
+	RangeQueryTriBuffer.Reset();
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_UpdateROI_RangeQuery);
-		Octree.ParallelRangeQuery(BrushBox, RangeQueryTriBuffer);
+		GatherOverlappingCells();
 	}
 
 	int32 ActiveComponentID = -1;
@@ -583,9 +676,9 @@ void UMeshVertexSculptTool::UpdateROI(const FVector3d& BrushPos)
 			}
 
 			const FIndex3i& TriV = Mesh->GetTriangleRef(tid);
-			TriangleROIInBuf[k].A = (DistanceSquared(BrushPos, Mesh->GetVertexRef(TriV.A)) < RadiusSqr) ? 1 : 0;
-			TriangleROIInBuf[k].B = (DistanceSquared(BrushPos, Mesh->GetVertexRef(TriV.B)) < RadiusSqr) ? 1 : 0;
-			TriangleROIInBuf[k].C = (DistanceSquared(BrushPos, Mesh->GetVertexRef(TriV.C)) < RadiusSqr) ? 1 : 0;
+			TriangleROIInBuf[k].A = IsVertInBrush(TriV.A) ? 1 : 0;
+			TriangleROIInBuf[k].B = IsVertInBrush(TriV.B) ? 1 : 0;
+			TriangleROIInBuf[k].C = IsVertInBrush(TriV.C) ? 1 : 0;
 			if (TriangleROIInBuf[k].A + TriangleROIInBuf[k].B + TriangleROIInBuf[k].C == 0)
 			{
 				RangeQueryTriBuffer[k] = -1;
@@ -620,7 +713,47 @@ void UMeshVertexSculptTool::UpdateROI(const FVector3d& BrushPos)
 			}
 		}
 
-		VertexROIBuilder.SwapValuesWith(VertexROI);
+		// See if we need to filter our vertices based on connectivity to hit location (used to avoid affecting
+		//  hidden regions of a mesh that might be in the volume of the brush)
+		if (RequireConnectivityToHitPointInStamp()
+			&& ensure(LastBrushTriangleID != IndexConstants::InvalidID))
+		{
+			FIndex3i HitTriVids = Mesh->GetTriangle(LastBrushTriangleID);
+			TArray<int32> SeedVids;
+			for (int i = 0; i < 3; ++i)
+			{
+				if (VertexROIBuilder.Contains(HitTriVids[i]))
+				{
+					SeedVids.Add(HitTriVids[i]);
+				}
+			}
+			
+			TSet<int32> ConnectedROIVids;
+				FMeshConnectedComponents Components(Mesh);
+				Components.GrowToConnectedVertices(*Mesh, SeedVids, ConnectedROIVids, nullptr,
+					[this](int32 Vid, int32 Tid) { return VertexROIBuilder.Contains(Vid); });
+
+			// We'll need to update TriangleROIBuilder based on the vertices too
+			TArray<int32> TidsToFilter = TriangleROIBuilder.TakeValues();
+			TriangleROIBuilder.Initialize(Mesh->MaxTriangleID());
+			for (int32 Tid : TidsToFilter)
+			{
+				FIndex3i TriVids = Mesh->GetTriangle(Tid);
+				for (int i = 0; i < 3; ++i)
+				{
+					if (ConnectedROIVids.Contains(TriVids[i]))
+					{
+						TriangleROIBuilder.Add(Tid);
+						break; // continue to next Tid
+					}
+				}
+			}
+			VertexROI = ConnectedROIVids.Array();
+		}
+		else
+		{
+			VertexROIBuilder.SwapValuesWith(VertexROI);
+		}
 
 		if (bApplySymmetry)
 		{
@@ -647,10 +780,10 @@ void UMeshVertexSculptTool::UpdateROI(const FVector3d& BrushPos)
 	// In this path we combine everything into one loop. Does fewer distance checks
 	// but nothing can be done in parallel (would change if ROIBuilders had atomic-try-add)
 
-	check(bApplySymmetry == false);		// have not implemented this path yet...
-
 	// TODO would need to support these, this branch is likely dead though
 	ensure(SculptProperties->BrushFilter == EMeshVertexSculptBrushFilterType::None);
+	ensure(!bApplySymmetry);
+	ensure(!RequireConnectivityToHitPointInStamp());
 
 	// collect set of vertices and triangles inside brush sphere, from range query result
 	{
@@ -667,7 +800,7 @@ void UMeshVertexSculptTool::UpdateROI(const FVector3d& BrushPos)
 				{
 					InsideCount++;
 				} 
-				else if (BrushPos.DistanceSquared(Mesh->GetVertexRef(TriV[j])) < RadiusSqr)
+				else if (IsVertInBrush(TriV[j]))
 				{
 					VertexROIBuilder.Add(TriV[j]);
 					InsideCount++;
@@ -682,33 +815,55 @@ void UMeshVertexSculptTool::UpdateROI(const FVector3d& BrushPos)
 		TriangleROIBuilder.SwapValuesWith(TriangleROIArray);
 	}
 #endif
+}
 
+// Second part of UpdateROI, which fills out ROIPrevPositionBuffer, prepares ROIPositionBuffer,
+//  and prepares the symmetry buffers if relevant.
+void UMeshVertexSculptTool::PrepROIVertPositionBuffers()
+{
+	FDynamicMesh3* Mesh = GetSculptMesh();
+	// set up and populate position buffers for Vertex ROI
+	TRACE_CPUPROFILER_EVENT_SCOPE(DynamicMeshSculptTool_UpdateROI_4ROI);
+	int32 ROISize = VertexROI.Num();
+	ROIPositionBuffer.SetNum(ROISize, EAllowShrinking::No);
+	ROIPrevPositionBuffer.SetNum(ROISize, EAllowShrinking::No);
+	ParallelFor(ROISize, [&](int i)
 	{
-		// set up and populate position buffers for Vertex ROI
-		TRACE_CPUPROFILER_EVENT_SCOPE(DynamicMeshSculptTool_UpdateROI_4ROI);
-		int32 ROISize = VertexROI.Num();
-		ROIPositionBuffer.SetNum(ROISize, EAllowShrinking::No);
-		ROIPrevPositionBuffer.SetNum(ROISize, EAllowShrinking::No);
+		ROIPrevPositionBuffer[i] = Mesh->GetVertexRef(VertexROI[i]);
+	});
+	// do the same for the Symmetric Vertex ROI
+	if (bApplySymmetry)
+	{
+		SymmetricROIPositionBuffer.SetNum(ROISize, EAllowShrinking::No);
+		SymmetricROIPrevPositionBuffer.SetNum(ROISize, EAllowShrinking::No);
 		ParallelFor(ROISize, [&](int i)
 		{
-			ROIPrevPositionBuffer[i] = Mesh->GetVertexRef(VertexROI[i]);
-		});
-		// do the same for the Symmetric Vertex ROI
-		if (bApplySymmetry)
-		{
-			SymmetricROIPositionBuffer.SetNum(ROISize, EAllowShrinking::No);
-			SymmetricROIPrevPositionBuffer.SetNum(ROISize, EAllowShrinking::No);
-			ParallelFor(ROISize, [&](int i)
+			if ( Mesh->IsVertex(SymmetricVertexROI[i]) )
 			{
-				if ( Mesh->IsVertex(SymmetricVertexROI[i]) )
-				{
-					SymmetricROIPrevPositionBuffer[i] = Mesh->GetVertexRef(SymmetricVertexROI[i]);
-				}
-			});
-		}
+				SymmetricROIPrevPositionBuffer[i] = Mesh->GetVertexRef(SymmetricVertexROI[i]);
+			}
+		});
 	}
 }
 
+void UMeshVertexSculptTool::UpdateROI(const FVector3d& BrushPos)
+{
+	UpdateROI(FFrame3d(BrushPos));
+}
+
+void UMeshVertexSculptTool::UpdateROI(const FFrame3d& LocalFrame)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_UpdateROI);
+
+	UpdateRangeQueryTriBuffer(LocalFrame);
+	PrepROIVertPositionBuffers();
+}
+
+/*
+ * Updates CurrentStamp, LastStamp, bMouseMoved, and LastMovedStamp (if bMouseMoved is true)
+ * 
+ * @return false if this ray can be ignored because it did not move and brush ignores zero movement.
+ */
 bool UMeshVertexSculptTool::UpdateStampPosition(const FRay& WorldRay)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_UpdateStampPosition);
@@ -731,10 +886,8 @@ bool UMeshVertexSculptTool::UpdateStampPosition(const FRay& WorldRay)
 		break;
 	}
 
-	if (UseBrushOp->GetAlignStampToView())
-	{
-		AlignBrushToView();
-	}
+	// Adjust stamp alignment if needed
+	RealignBrush(UseBrushOp->GetStampAlignmentType());
 
 	CurrentStamp = LastStamp;
 	//CurrentStamp.DeltaTime = FMathd::Min((FDateTime::Now() - LastStamp.TimeStamp).GetTotalSeconds(), 1.0);
@@ -766,15 +919,46 @@ bool UMeshVertexSculptTool::UpdateStampPosition(const FRay& WorldRay)
 	CurrentStamp.PrevLocalFrame = LastStamp.LocalFrame;
 	CurrentStamp.PrevWorldFrame = LastStamp.WorldFrame;
 
-	FVector3d MoveDelta = CurrentStamp.LocalFrame.Origin - CurrentStamp.PrevLocalFrame.Origin;
-	if (UseBrushOp->IgnoreZeroMovements() && MoveDelta.SquaredLength() < FMathd::ZeroTolerance)
+	bMouseMoved = (PreviousRayDirection - WorldRay.Direction).SquaredLength() > FMathd::ZeroTolerance;
+	if (bMouseMoved)
 	{
-		return false;
+		LastMovedStamp = CurrentStamp;
+		PreviousRayDirection = WorldRay.Direction;
 	}
-
-	return true;
+	return bMouseMoved || !UseBrushOp->IgnoreZeroMovements();
 }
 
+// Adjusts brush alignment (assumes that currently brush is aligned to hit normal)
+void UMeshVertexSculptTool::RealignBrush(FMeshSculptBrushOp::EStampAlignmentType AlignmentType)
+{
+	switch (AlignmentType)
+	{
+	case FMeshSculptBrushOp::EStampAlignmentType::HitNormal:
+		// Assume this is already aligned
+		break;
+	case FMeshSculptBrushOp::EStampAlignmentType::Camera:
+		AlignBrushToView();
+		break;
+	case FMeshSculptBrushOp::EStampAlignmentType::ReferencePlane:
+		// Note for this and reference sphere: GetCurrentStrokeReferencePlane is not (necessarily)
+		//  what we want because we may not have done UpdateStrokeReferencePlaneFromWorkPlane.
+		UpdateBrushFrameWorld(GetBrushFrameWorld().Origin, 
+			GizmoProperties ? GizmoProperties->Rotation.GetAxisZ() : FVector3d::UnitZ());
+		break;
+	case FMeshSculptBrushOp::EStampAlignmentType::ReferenceSphere:
+	{
+		FVector3d BrushLocation = GetBrushFrameWorld().Origin;
+		FVector3d SphereCenter = GizmoProperties ? GizmoProperties->Position : FVector3d::ZeroVector;
+		FVector3d NormalToUse = BrushLocation - SphereCenter;
+		if (!NormalToUse.Normalize())
+		{
+			NormalToUse = FVector3d::UnitZ();
+		}
+		UpdateBrushFrameWorld(BrushLocation, NormalToUse);
+		break;
+	}
+	}
+}
 
 TFuture<void> UMeshVertexSculptTool::ApplyStamp()
 {
@@ -782,16 +966,28 @@ TFuture<void> UMeshVertexSculptTool::ApplyStamp()
 
 	TUniquePtr<FMeshSculptBrushOp>& UseBrushOp = GetActiveBrushOp();
 
+	FSculptBrushStamp* StampToUse = &CurrentStamp;
+	// If we haven't moved our stamp, we might want to consider it to be at the same location
+	//  (depending on the brush we're using).
+	// TODO: It would be nice to have the brush visualization reflect this (currently it is still
+	//  centered on the ray hit), but requires more changes to the base tool. Also this sometimes
+	//  doesn't work super well with RequireConnectivityToHitPointInStamp because the hit location
+	//  may be outside the stamp, but it's not terrible.
+	if (!bMouseMoved && UseBrushOp->UseLastStampFrameOnZeroMovement())
+	{
+		StampToUse = &LastMovedStamp;
+	}
+
 	// compute region plane if necessary. This may currently be expensive?
 	if (UseBrushOp->WantsStampRegionPlane())
 	{
-		CurrentStamp.RegionPlane = ComputeStampRegionPlane(CurrentStamp.LocalFrame, TriangleROIArray, true, false, false);
+		StampToUse->RegionPlane = ComputeStampRegionPlane(StampToUse->LocalFrame, TriangleROIArray, true, false, false);
 	}
 
 	// set up alpha function if we have one
 	if (bHaveBrushAlpha)
 	{
-		CurrentStamp.StampAlphaFunc = [this](const FSculptBrushStamp& Stamp, const FVector3d& Position)
+		StampToUse->StampAlphaFunc = [this](const FSculptBrushStamp& Stamp, const FVector3d& Position)
 		{
 			return this->SampleBrushAlpha(Stamp, Position);
 		};
@@ -801,11 +997,11 @@ TFuture<void> UMeshVertexSculptTool::ApplyStamp()
 	FDynamicMesh3* Mesh = GetSculptMesh();
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_ApplyStamp_Apply);
-		UseBrushOp->ApplyStamp(Mesh, CurrentStamp, VertexROI, ROIPositionBuffer);
+		UseBrushOp->ApplyStamp(Mesh, *StampToUse, VertexROI, ROIPositionBuffer);
 	}
 
 	// can discard alpha now
-	CurrentStamp.StampAlphaFunc = nullptr;
+	StampToUse->StampAlphaFunc = nullptr;
 
 	// if we are applying symmetry, we need to update the on-plane positions as they
 	// will not be in the SymmetricVertexROI
@@ -893,7 +1089,7 @@ TFuture<void> UMeshVertexSculptTool::ApplyStamp()
 		Mesh->UpdateChangeStamps(true, false);
 	}
 
-	LastStamp = CurrentStamp;
+	LastStamp = *StampToUse;
 	LastStamp.TimeStamp = FDateTime::Now();
 
 	// let caller wait for this to finish
@@ -966,9 +1162,9 @@ bool UMeshVertexSculptTool::UpdateBrushPosition(const FRay& WorldRay)
 		break;
 	}
 
-	if (bHit && UseBrushOp->GetAlignStampToView())
+	if (bHit)
 	{
-		AlignBrushToView();
+		RealignBrush(UseBrushOp->GetStampAlignmentType());
 	}
 
 	return bHit;
@@ -992,7 +1188,7 @@ bool UMeshVertexSculptTool::OnUpdateHover(const FInputDeviceRay& DevicePos)
 	// 4.26 HOTFIX: update LastWorldRay position so that we have it for updating WorkPlane position
 	UMeshSurfacePointTool::LastWorldRay = DevicePos.WorldRay;
 
-	PendingStampType = SculptProperties->PrimaryBrushType;
+	PendingStampBrushID = SculptProperties->PrimaryBrushID;
 	if(ensure(InStroke() == false))
 	{
 		UpdateBrushPosition(DevicePos.WorldRay);
@@ -1112,7 +1308,7 @@ void UMeshVertexSculptTool::OnTick(float DeltaTime)
 		WaitForPendingStampUpdate();
 
 		// update sculpt ROI
-		UpdateROI(CurrentStamp.LocalFrame.Origin);
+		UpdateROI(CurrentStamp.LocalFrame);
 
 		// Append updated ROI to modified region (async). For some reason this is very expensive,
 		// maybe because of TSet? but we have a lot of time to do it.
@@ -1209,7 +1405,7 @@ void UMeshVertexSculptTool::WaitForPendingStampUpdate()
 	if (bStampUpdatePending)
 	{
 		StampUpdateOctreeFuture.Wait();
-		bStampUpdatePending = true;
+		bStampUpdatePending = false;
 	}
 }
 
@@ -1459,30 +1655,38 @@ void UMeshVertexSculptTool::OnDynamicMeshComponentChanged(UDynamicMeshComponent*
 
 void UMeshVertexSculptTool::UpdateBrushType(EMeshVertexSculptBrushType BrushType)
 {
+	UpdateBrushType((int32)BrushType);
+}
+
+void UMeshVertexSculptTool::UpdateBrushType(int32 BrushID)
+{	
 	static const FText BaseMessage = LOCTEXT("OnStartSculptTool", "Hold Shift to Smooth, Ctrl to Invert (where applicable). [/] and S/D change Size (+Shift to small-step), W/E changes Strength.");
 	FTextBuilder Builder;
 	Builder.AppendLine(BaseMessage);
 
-	SetActivePrimaryBrushType((int32)BrushType);
+	SetActivePrimaryBrushType(BrushID);
+
+	if (ensure(SculptProperties))
+	{
+		SculptProperties->bCanFreezeTarget = 
+			BrushID == (int32)EMeshVertexSculptBrushType::Offset
+			|| BrushID == (int32)EMeshVertexSculptBrushType::SculptMax || BrushID == (int32)EMeshVertexSculptBrushType::SculptView
+			|| BrushID == (int32)EMeshVertexSculptBrushType::Pinch;
+	}
 
 	SetToolPropertySourceEnabled(GizmoProperties, false);
-	if (BrushType == EMeshVertexSculptBrushType::FixedPlane)
+	if (PrimaryBrushOp && 
+		(PrimaryBrushOp->GetReferencePlaneType() == FMeshSculptBrushOp::EReferencePlaneType::WorkPlane
+		|| PrimaryBrushOp->GetStampAlignmentType() == FMeshSculptBrushOp::EStampAlignmentType::ReferencePlane
+		|| PrimaryBrushOp->GetStampAlignmentType() == FMeshSculptBrushOp::EStampAlignmentType::ReferenceSphere))
 	{
 		Builder.AppendLine(LOCTEXT("FixedPlaneTip", "Use T to reposition Work Plane at cursor, Shift+T to align to Normal, Ctrl+Shift+T to align to View"));
 		SetToolPropertySourceEnabled(GizmoProperties, true);
 	}
 
-
-	bool bEnableAlpha = false;
-	switch (BrushType)
-	{
-	case EMeshVertexSculptBrushType::Offset:
-	case EMeshVertexSculptBrushType::SculptView:
-	case EMeshVertexSculptBrushType::SculptMax:
-		bEnableAlpha = true; break;
-	}
+	TUniquePtr<FMeshSculptBrushOp>& UseBrushOp = GetActiveBrushOp();
+	bool bEnableAlpha = UseBrushOp && UseBrushOp->UsesAlpha();
 	SetToolPropertySourceEnabled(AlphaProperties, bEnableAlpha);
-
 
 	GetToolManager()->DisplayMessage(Builder.ToText(), EToolMessageLevel::UserNotification);
 }

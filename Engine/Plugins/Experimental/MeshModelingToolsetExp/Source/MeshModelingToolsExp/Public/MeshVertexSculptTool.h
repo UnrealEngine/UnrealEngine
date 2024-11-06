@@ -123,9 +123,14 @@ class MESHMODELINGTOOLSEXP_API UVertexBrushSculptProperties : public UInteractiv
 	GENERATED_BODY()
 
 public:
+	
+	UE_DEPRECATED(5.6, "Vertex sculpt now uses an integer for a brush ID to allow custom brush registration")
+	UPROPERTY()
+	EMeshVertexSculptBrushType PrimaryBrushType = EMeshVertexSculptBrushType::Offset;
+
 	/** Primary Brush Mode */
 	UPROPERTY(EditAnywhere, Category = Sculpting, meta = (DisplayName = "Brush"))
-	EMeshVertexSculptBrushType PrimaryBrushType = EMeshVertexSculptBrushType::Offset;
+	int32 PrimaryBrushID = 0;
 
 	/** Primary Brush Falloff Type, multiplied by Alpha Mask where applicable */
 	UPROPERTY(EditAnywhere, Category = Sculpting, meta = (DisplayName = "Falloff"))
@@ -136,8 +141,11 @@ public:
 	EMeshVertexSculptBrushFilterType BrushFilter = EMeshVertexSculptBrushFilterType::None;
 
 	/** When Freeze Target is toggled on, the Brush Target Surface will be Frozen in its current state, until toggled off. Brush strokes will be applied relative to the Target Surface, for applicable Brushes */
-	UPROPERTY(EditAnywhere, Category = Sculpting, meta = (EditCondition = "PrimaryBrushType == EMeshVertexSculptBrushType::Offset || PrimaryBrushType == EMeshVertexSculptBrushType::SculptMax || PrimaryBrushType == EMeshVertexSculptBrushType::SculptView || PrimaryBrushType == EMeshVertexSculptBrushType::Pinch || PrimaryBrushType == EMeshVertexSculptBrushType::Resample" ))
+	UPROPERTY(EditAnywhere, Category = Sculpting, meta = (EditCondition = "bCanFreezeTarget", HideEditConditionToggle))
 	bool bFreezeTarget = false;
+
+	UPROPERTY()
+	bool bCanFreezeTarget = false;
 
 	// parent ref required for details customization
 	UPROPERTY(meta = (TransientToolProperty))
@@ -259,6 +267,12 @@ public:
 	OnInteractiveToolDetailsPanelRequestRebuild OnDetailsPanelRequestRebuild;
 
 protected:
+	// Overriden by subclasses to choose the brushes they use
+	virtual void RegisterBrushes();
+	// Should be overriden by subclasses so that settings are not shared across
+	//  this tool and subclasses.
+	virtual FString GetPropertyCacheIdentifier() const;
+
 	// UMeshSculptToolBase API
 	virtual void InitializeIndicator() override;
 	virtual UPreviewMesh* MakeBrushIndicatorMesh(UObject* Parent, UWorld* World) override;
@@ -290,7 +304,11 @@ protected:
 	void OnDynamicMeshComponentChanged(UDynamicMeshComponent* Component, const FMeshVertexChange* Change, bool bRevert);
 	FDelegateHandle OnDynamicMeshComponentChangedHandle;
 
+	UE_DEPRECATED(5.6, "Vertex sculpt now uses an integer for a brush ID to allow custom brush registration")
 	void UpdateBrushType(EMeshVertexSculptBrushType BrushType);
+private:
+	void UpdateBrushType(int32 BrushID);
+protected:
 
 	TUniquePtr<UE::Geometry::FPolygroupSet> ActiveGroupSet;
 	TArray<int32> TriangleComponentIDs;
@@ -317,7 +335,14 @@ protected:
 	TArray<UE::Geometry::FIndex3i> TriangleROIInBuf;
 	TArray<int> VertexROI;
 	TArray<int> TriangleROIArray;
+	void UpdateROI(const FFrame3d& LocalFrame);
+	UE_DEPRECATED(5.6, "Use the FFrame3d overload instead.")
 	void UpdateROI(const FVector3d& BrushPos);
+private:
+	void UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame);
+	void PrepROIVertPositionBuffers();
+protected:
+	virtual bool RequireConnectivityToHitPointInStamp() const { return false; }
 
 	UE::Geometry::FUniqueIndexSet NormalsROIBuilder;
 	TArray<std::atomic<bool>> NormalsFlags;		// set of per-vertex or per-element-id flags that indicate
@@ -326,13 +351,27 @@ protected:
 
 	bool bTargetDirty;
 
+	UE_DEPRECATED(5.6, "Vertex sculpt now uses an integer for a brush ID to allow custom brush registration")
 	EMeshVertexSculptBrushType PendingStampType = EMeshVertexSculptBrushType::Smooth;
+private:
+	int32 PendingStampBrushID = (int32)EMeshVertexSculptBrushType::Smooth;
+protected:
 
 	bool UpdateStampPosition(const FRay& WorldRay);
 	TFuture<void> ApplyStamp();
+	
+	FVector3d PreviousRayDirection;
+	bool bMouseMoved = false;
+	// The stamp used last time bMouseMoved was true
+	FSculptBrushStamp LastMovedStamp;
 
 	FRandomStream StampRandomStream;
 
+	// The base mesh is a second copy of our mesh that we can intentionally not update during
+	//  some sculpt strokes so that we can base certain hittesting or processing off that mesh
+	//  instead of the latest result, e.g. when using brushes that offset some max
+	//  amount, so that we only offset relative to the mesh as it was before the start of the
+	//  stroke.
 	FDynamicMesh3 BaseMesh;
 	UE::Geometry::FDynamicMeshOctree3 BaseMeshSpatial;
 	TArray<int32> BaseMeshIndexBuffer;
@@ -372,7 +411,13 @@ protected:
 
 
 protected:
-	virtual bool ShowWorkPlane() const override { return SculptProperties->PrimaryBrushType == EMeshVertexSculptBrushType::FixedPlane; }
+	virtual bool ShowWorkPlane() const override { return SculptProperties->PrimaryBrushID == (int32)EMeshVertexSculptBrushType::FixedPlane; }
+
+private:
+	// Assumes that brush is currently aligned to hit normal
+	void RealignBrush(FMeshSculptBrushOp::EStampAlignmentType AlignmentType);
+
+	double InitialBoundsMaxDim = 0;
 };
 
 

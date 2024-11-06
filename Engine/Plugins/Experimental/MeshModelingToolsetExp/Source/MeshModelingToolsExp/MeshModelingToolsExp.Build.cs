@@ -46,6 +46,7 @@ public class MeshModelingToolsExp : ModuleRules
 			{
 				"CoreUObject",
 				"Engine",
+				"GeometryAlgorithms",
 				"RenderCore",
 				"InputCore",
 				"PhysicsCore",

@@ -100,6 +100,48 @@ public:
 class MESHMODELINGTOOLSEXP_API FMeshSculptBrushOp
 {
 public:
+	// Determines what region of a mesh a brush wants to affect
+	enum class EBrushRegionType
+	{
+		// Affect a sphere around the current brush location
+		LocalSphere,
+		// Affect a cylinder centered at current brush location and extending infinitely upwards and downwards
+		//  (based on local frame)
+		InfiniteCylinder,
+		// Affect a cylinder whose axis starts at a reference sphere center, passes through the brush position,
+		//  and extends further away from the sphere.
+		CylinderOnSphere,
+	};
+
+	// Determines how the brush expects its local frame to be aligned as the mouse is moved
+	enum class EStampAlignmentType
+	{
+		// Align brush to the hit normal
+		HitNormal,
+		// Align brush to have its local plane face the camera
+		Camera,
+		// Align brush such that its local plane is parallel to a reference plane
+		ReferencePlane,
+		// Align brush such that its local plane normal points away from a reference sphere center
+		ReferenceSphere,
+	};
+
+	// Determines what kind of reference plane the brush wants to use (which will be accessed 
+	//  via CurrentOptions.ConstantReferencePlane)
+	enum class EReferencePlaneType
+	{
+		// Reference plane is not used
+		None,
+		// The reference plane is expected to have been caluclated using triangles in the region
+		//  of interest affected by the brush at its initial application (at start of stroke)
+		InitialROI,
+		// Like InitialROI, but the plane normal is aligned to camera direction, so only the
+		//  centroid is calculated from the region of interest.
+		InitialROI_ViewAligned,
+		// The brush expects custom "work" plane (typically set via gizmo)
+		WorkPlane,
+	};
+
 	virtual ~FMeshSculptBrushOp() {}
 
 	TWeakObjectPtr<UMeshSculptBrushOpProps> PropertySet;
@@ -107,8 +149,19 @@ public:
 	template<typename PropType> 
 	PropType* GetPropertySetAs()
 	{
-		check(PropertySet.IsValid());
-		return CastChecked<PropType>(PropertySet.Get());
+		ensure(PropertySet.IsValid());
+		PropType* CastResult = Cast<PropType>(PropertySet.Get());
+		ensure(CastResult);
+		return CastResult;
+	}
+
+	template<typename PropType>
+	const PropType* GetPropertySetAs() const
+	{
+		ensure(PropertySet.IsValid());
+		PropType* CastResult = Cast<PropType>(PropertySet.Get());
+		ensure(CastResult);
+		return CastResult;
 	}
 
 
@@ -138,6 +191,23 @@ public:
 		return ESculptBrushOpTargetType::SculptMesh;
 	}
 
+	// Determines what region of a mesh a brush wants to affect
+	virtual EBrushRegionType GetBrushRegionType() const
+	{ 
+		return EBrushRegionType::LocalSphere;
+	}
+
+	// Determines how the brush expects its local frame to be aligned as the mouse is moved
+	virtual EStampAlignmentType GetStampAlignmentType() const
+	{
+		if (GetAlignStampToView())
+		{
+			return EStampAlignmentType::Camera;
+		}
+		return EStampAlignmentType::HitNormal;
+	}
+
+	//~ TODO: Deprecate this in favor of GetStampAlignmentType
 	virtual bool GetAlignStampToView() const
 	{
 		return false;
@@ -148,8 +218,31 @@ public:
 		return false;
 	}
 
+	// If this is true and there is no mouse movement, the stamp will be applied with the same
+	//  Local/World frames as the previous application. Irrelevant if IgnoreZeroMovements()
+	//  returns true, since in that case the stamp requires mouse movement to be applied.
+	// Useful for height brushes which change the mesh (and therefore the hit location) but
+	//  want to continue being applied in the same vertical region while the mouse is not moved.
+	virtual bool UseLastStampFrameOnZeroMovement() const
+	{
+		return false;
+	}
 
+	// Determines what kind of plane (if any) the brush wants to be stored at the start of
+	//  the stroke in CurrentOptions.ConstantReferencePlane.
+	virtual EReferencePlaneType GetReferencePlaneType() const
+	{
+		return EReferencePlaneType::None;
+	}
+
+	// Whether the brush wants an average plane to be computed at each stamp application out 
+	//  of the affected triangles (accessed through Stamp.RegionPlane)
 	virtual bool WantsStampRegionPlane() const
+	{
+		return false;
+	}
+
+	virtual bool UsesAlpha() const
 	{
 		return false;
 	}

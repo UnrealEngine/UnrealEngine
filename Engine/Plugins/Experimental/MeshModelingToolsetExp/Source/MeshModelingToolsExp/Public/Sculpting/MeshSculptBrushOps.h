@@ -50,6 +50,10 @@ public:
 	{
 		return true;
 	}
+	virtual bool UsesAlpha() const override
+	{
+		return true;
+	}
 
 	virtual void ApplyStamp(const FDynamicMesh3* Mesh, const FSculptBrushStamp& Stamp, const TArray<int32>& Vertices, TArray<FVector3d>& NewPositionsOut) override
 	{
@@ -130,6 +134,10 @@ public:
 		return true;
 	}
 	virtual bool SupportsVariableSpacing() const override
+	{
+		return true;
+	}
+	virtual bool UsesAlpha() const override
 	{
 		return true;
 	}
@@ -223,6 +231,10 @@ public:
 		return ESculptBrushOpTargetType::TargetMesh;
 	}
 	virtual bool SupportsVariableSpacing() const override
+	{
+		return true;
+	}
+	virtual bool UsesAlpha() const override
 	{
 		return true;
 	}

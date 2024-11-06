@@ -119,7 +119,7 @@ FVertexBrushSculptPropertiesDetails::~FVertexBrushSculptPropertiesDetails()
 
 void FVertexBrushSculptPropertiesDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 {
-	TSharedPtr<IPropertyHandle> BrushTypeHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UVertexBrushSculptProperties, PrimaryBrushType), UVertexBrushSculptProperties::StaticClass());
+	TSharedPtr<IPropertyHandle> BrushTypeHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(UVertexBrushSculptProperties, PrimaryBrushID), UVertexBrushSculptProperties::StaticClass());
 	ensure(BrushTypeHandle->IsValidHandle());
 
 	DetailBuilder.GetObjectsBeingCustomized(ObjectsBeingCustomized);
@@ -129,7 +129,7 @@ void FVertexBrushSculptPropertiesDetails::CustomizeDetails(IDetailLayoutBuilder&
 	TargetTool = Tool;
 
 	const TArray<UMeshSculptToolBase::FBrushTypeInfo>& BrushTypeInfos = Tool->GetRegisteredPrimaryBrushTypes();
-	int32 CurrentBrushType = (int32)BrushProperties->PrimaryBrushType;
+	int32 CurrentBrushType = (int32)BrushProperties->PrimaryBrushID;
 	int32 CurrentBrushTypeIndex = 0;
 
 	TArray<TSharedPtr<SComboPanel::FComboPanelItem>> BrushTypeItems;
