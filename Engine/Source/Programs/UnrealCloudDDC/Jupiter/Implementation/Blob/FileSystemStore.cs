@@ -374,6 +374,11 @@ namespace Jupiter.Implementation
 		public IAsyncEnumerable<NamespaceId> ListNamespaces()
 		{
 			DirectoryInfo di = new DirectoryInfo(GetRootDir());
+			if (!di.Exists)
+			{
+				return AsyncEnumerable.Empty<NamespaceId>();
+			}
+
 			return di.GetDirectories().Select(x => new NamespaceId(x.Name)).ToAsyncEnumerable();
 		}
 	}
