@@ -2380,6 +2380,10 @@ ECommandResult::Type FEditorFileUtils::CheckoutPackages(const TArray<FString>& P
 				{
 					bShowCheckoutError = false;
 				}
+				else if (!bErrorIfAlreadyCheckedOut && SourceControlState->IsAdded())
+				{
+					bShowCheckoutError = false;
+				}
 			}
 
 			// If the package couldn't be checked out, log it so the list of failures can be displayed afterwards
