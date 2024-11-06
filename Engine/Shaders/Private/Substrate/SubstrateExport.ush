@@ -18,11 +18,11 @@
 
 // Forward declaration
 FShadingOcclusion ApplyBentNormal(
-	in float3 CameraVector,
-	in float3 WorldNormal,
-	in float3 WorldBentNormal0,
-	in float Roughness,
-	in float MaterialAO);
+	in half3 CameraVector, 
+	in half3 WorldNormal, 
+	in float3 WorldBentNormal0, 
+	in half Roughness,
+	in half MaterialAO);
 
 void GetPrecomputedIndirectLightingAndSkyLight(
 	FMaterialPixelParameters MaterialParameters,
