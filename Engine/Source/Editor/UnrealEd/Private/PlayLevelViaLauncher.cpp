@@ -318,7 +318,7 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 		LauncherProfile->SetLaunchMode(ELauncherProfileLaunchModes::DefaultRole);
 	}
 
-	const bool bUseZenStore = GetDefault<UProjectPackagingSettings>()->bUseZenStore;
+	const bool bUseZenStore = GetDefault<UProjectPackagingSettings>()->GetUseZenStoreEffective();
 	LauncherProfile->SetUseZenStore(bUseZenStore);
 #if UE_WITH_ZEN
 	if (bUseZenStore)

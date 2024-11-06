@@ -47,7 +47,6 @@ void UProjectPackagingSettings::PostInitProperties()
 															"This is not a supported combination.  bUseZenStore is being treated as disabled. "
 															"To prevent this warning, either (preferred) set bUseIoStore=True or set bUseZenStore=False"
 															"in your project packaging settings in your DefaultGame.ini"));
-		bUseZenStore = false;
 	}
 }
 

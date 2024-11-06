@@ -380,7 +380,7 @@ void UUnrealEdEngine::StartCookByTheBookInEditor( const TArray<ITargetPlatform*>
 	StartupOptions.CookDirectories = CookDirectories;
 	StartupOptions.CookCultures = CookCultures;
 	StartupOptions.IniMapSections = IniMapSections;
-	if (GetDefault<UProjectPackagingSettings>()->bUseZenStore)
+	if (GetDefault<UProjectPackagingSettings>()->GetUseZenStoreEffective())
 	{
 		StartupOptions.CookOptions |= ECookByTheBookOptions::ZenStore;
 	}

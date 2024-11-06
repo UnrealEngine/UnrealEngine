@@ -411,7 +411,7 @@ bool UCookCommandlet::CookByTheBook(const TArray<ITargetPlatform*>& Platforms)
 
 	const bool bUseZenStore =
 		!Switches.Contains(TEXT("SkipZenStore")) &&
-		(Switches.Contains(TEXT("ZenStore")) || PackagingSettings->bUseZenStore);
+		(Switches.Contains(TEXT("ZenStore")) || PackagingSettings->GetUseZenStoreEffective());
 
 	//////////////////////////////////////////////////////////////////////////
 	// start cook by the book 

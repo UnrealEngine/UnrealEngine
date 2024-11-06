@@ -696,6 +696,11 @@ public:
 		LoadConfig();
 	}
 
+	bool GetUseZenStoreEffective() const
+	{
+		return bUseZenStore && bUseIoStore;
+	}
+
 	FString GetConfigPlatform() const
 	{
 		return ConfigPlatform;

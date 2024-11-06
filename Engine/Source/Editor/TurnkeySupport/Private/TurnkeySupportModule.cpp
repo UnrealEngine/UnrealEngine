@@ -379,7 +379,7 @@ public:
 			BuildCookRunParams += TEXT(" -installed");
 		}
 
-		if (PackagingSettings->bUseZenStore)
+		if (PackagingSettings->GetUseZenStoreEffective())
 		{
 #if WITH_EDITOR && UE_WITH_ZEN
 			static UE::Zen::FScopeZenService TurnkeyStaticZenService;
