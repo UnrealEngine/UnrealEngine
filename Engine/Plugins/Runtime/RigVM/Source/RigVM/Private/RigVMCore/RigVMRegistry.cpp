@@ -353,6 +353,7 @@ void FRigVMRegistry_NoLock::Initialize_NoLock()
 			}
 		}
 
+		IPluginManager::Get().OnNewPluginMounted().RemoveAll(this);
 		IPluginManager::Get().OnPluginUnmounted().RemoveAll(this);
 
 		UE::Anim::AttributeTypes::GetOnAttributeTypesChanged().RemoveAll(this);
@@ -449,8 +450,41 @@ void FRigVMRegistry_NoLock::RefreshEngineTypes_NoLock()
 			}
 		}
 	}
+
+	// also refresh the functions and dispatches
+	(void)RefreshFunctionsAndDispatches_NoLock();
 	
 	bEverRefreshedEngineTypes = true;
+}
+
+bool FRigVMRegistry_NoLock::RefreshFunctionsAndDispatches_NoLock()
+{
+	bool bRegistryChanged = false;
+	for (TObjectIterator<UScriptStruct> ScriptStructIt; ScriptStructIt; ++ScriptStructIt)
+	{
+		UScriptStruct* ScriptStruct = *ScriptStructIt;
+		if(ScriptStruct->IsChildOf(FRigVMStruct::StaticStruct()) && ScriptStruct != FRigVMStruct::StaticStruct())
+		{
+			// nothing to do here - functions are registered by their static initialize
+		}
+		else if(ScriptStruct->IsChildOf(FRigVMDispatchFactory::StaticStruct()) && ScriptStruct != FRigVMDispatchFactory::StaticStruct())
+		{
+			// factories are also registered by their static initialize,
+			// but particularly in shipping it's expensive to update factories lazily.
+			if(const FRigVMDispatchFactory* Factory = FindOrAddDispatchFactory_NoLock(ScriptStruct))
+			{
+				// pulling on the template will cause the template to be initialized.
+				// that may introduce a certain cost - which we don't want to experience during
+				// the game.
+				if(Factory->CachedTemplate == nullptr)
+				{
+					(void)Factory->GetTemplate_NoLock();
+					bRegistryChanged = true;
+				}
+			}
+		}
+	}
+	return bRegistryChanged; 
 }
 
 void FRigVMRegistry_NoLock::OnAssetRenamed_NoLock(const FAssetData& InAssetData, const FString& InOldObjectPath)
@@ -468,6 +502,11 @@ void FRigVMRegistry_NoLock::OnAssetRenamed_NoLock(const FAssetData& InAssetData,
 bool FRigVMRegistry_NoLock::OnAssetRemoved_NoLock(const FAssetData& InAssetData)
 {
 	return RemoveType_NoLock(InAssetData.ToSoftObjectPath(), InAssetData.GetClass());
+}
+
+bool FRigVMRegistry_NoLock::OnPluginLoaded_NoLock(IPlugin& InPlugin)
+{
+	return RefreshFunctionsAndDispatches_NoLock();
 }
 
 bool FRigVMRegistry_NoLock::OnPluginUnloaded_NoLock(IPlugin& InPlugin)
@@ -972,6 +1011,20 @@ void FRigVMRegistry_RWLock::OnAssetRemoved(const FAssetData& InAssetData)
 	}
 
 	if (bAssetRemoved)
+	{
+		OnRigVMRegistryChangedDelegate.Broadcast();
+	}
+}
+
+void FRigVMRegistry_RWLock::OnPluginLoaded(IPlugin& InPlugin)
+{
+	bool bRegistryChanged = false;
+	{
+		FConditionalWriteScopeLock _(*this);
+		bRegistryChanged = Super::OnPluginLoaded_NoLock(InPlugin);
+	}
+		
+	if (bRegistryChanged)
 	{
 		OnRigVMRegistryChangedDelegate.Broadcast();
 	}
@@ -2057,6 +2110,7 @@ void FRigVMRegistry_RWLock::Initialize(bool bLockRegistry)
 	AssetRegistryModule.Get().OnAssetRemoved().AddRaw(this, &FRigVMRegistry_RWLock::OnAssetRemoved);
 	AssetRegistryModule.Get().OnAssetRenamed().AddRaw(this, &FRigVMRegistry_RWLock::OnAssetRenamed);
 
+	IPluginManager::Get().OnNewPluginMounted().AddRaw(this, &FRigVMRegistry_RWLock::OnPluginLoaded);
 	IPluginManager::Get().OnPluginUnmounted().AddRaw(this, &FRigVMRegistry_RWLock::OnPluginUnloaded);
 	
 	UE::Anim::AttributeTypes::GetOnAttributeTypesChanged().AddRaw(this, &FRigVMRegistry_RWLock::OnAnimationAttributeTypesChanged);

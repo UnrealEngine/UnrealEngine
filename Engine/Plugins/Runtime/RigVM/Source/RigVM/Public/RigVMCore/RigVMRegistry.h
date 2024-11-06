@@ -92,6 +92,9 @@ public:
 	// based on the names.
 	virtual void RefreshEngineTypes_NoLock();
 
+	// Refreshes the registered functions and dispatches.
+	virtual bool RefreshFunctionsAndDispatches_NoLock();
+
 	// Refreshes the list and finds the function pointers
 	// based on the names.
 	virtual void RefreshEngineTypesIfRequired_NoLock();
@@ -101,6 +104,9 @@ public:
 	
 	// Update the registry when old types are removed
 	virtual bool OnAssetRemoved_NoLock(const FAssetData& InAssetData);
+
+	// May add factories and unit functions declared in the plugin 
+	virtual bool OnPluginLoaded_NoLock(IPlugin& InPlugin);
 
 	// Removes all types associated with a plugin that's being unloaded. 
 	virtual bool OnPluginUnloaded_NoLock(IPlugin& InPlugin);
@@ -604,6 +610,13 @@ public:
 		FConditionalWriteScopeLock _(*this, bLockRegistry);
 		Super::RefreshEngineTypesIfRequired_NoLock();
 	}
+	
+	// Refreshes the registered functions and dispatches.
+	bool RefreshFunctionsAndDispatches()
+	{
+		FConditionalWriteScopeLock _(*this);
+		return Super::RefreshFunctionsAndDispatches_NoLock();
+	}
 
 	// Update the registry when types are renamed
 	void OnAssetRenamed(const FAssetData& InAssetData, const FString& InOldObjectPath)
@@ -614,6 +627,9 @@ public:
 	
 	// Update the registry when old types are removed
     void OnAssetRemoved(const FAssetData& InAssetData);
+
+	// May add factories and unit functions declared in the plugin 
+	void OnPluginLoaded(IPlugin& InPlugin);
 
 	// Removes all types associated with a plugin that's being unloaded. 
 	void OnPluginUnloaded(IPlugin& InPlugin);
@@ -959,6 +975,12 @@ protected:
 		Super::RefreshEngineTypes_NoLock();
 	}
 
+	// Refreshes the registered functions and dispatches.
+	virtual bool RefreshFunctionsAndDispatches_NoLock() override
+	{
+		return Super::RefreshFunctionsAndDispatches_NoLock();
+	}
+
 	// Refreshes the list and finds the function pointers
 	// based on the names.
 	// Note: Only call NoLock methods on the FRigVMRegistry_NoLock
@@ -979,6 +1001,13 @@ protected:
 	virtual bool OnAssetRemoved_NoLock(const FAssetData& InAssetData) override
 	{
 		return Super::OnAssetRemoved_NoLock(InAssetData);
+	}
+
+	// May add factories and unit functions declared in the plugin 
+	// Note: Only call NoLock methods on the FRigVMRegistry_NoLock
+	virtual bool OnPluginLoaded_NoLock(IPlugin& InPlugin) override
+	{
+		return Super::OnPluginLoaded_NoLock(InPlugin);
 	}
 
 	// Removes all types associated with a plugin that's being unloaded. 
