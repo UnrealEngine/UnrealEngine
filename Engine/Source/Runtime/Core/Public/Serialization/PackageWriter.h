@@ -454,6 +454,8 @@ static inline const ANSICHAR* LexToString(IPackageWriter::FBulkDataInfo::EType V
 		return "Mmap";
 	case IPackageWriter::FBulkDataInfo::Optional:
 		return "Optional";
+	case IPackageWriter::FBulkDataInfo::NumTypes:
+		return "NumTypes";
 	default:
 		checkNoEntry();
 		return "Unknown";
