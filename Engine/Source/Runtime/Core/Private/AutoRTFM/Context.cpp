@@ -330,7 +330,7 @@ void FContext::ClearTransactionStatus()
 		Status = EContextStatus::OnTrack;
 		break;
 	default:
-		AutoRTFM::Unreachable();
+		AutoRTFM::InternalUnreachable();
 	}
 }
 
@@ -355,7 +355,7 @@ ETransactionResult FContext::ResolveNestedTransaction(FTransaction* NewTransacti
 	case EContextStatus::AbortedByCascade:
 		return ETransactionResult::AbortedByCascade;
 	default:
-		AutoRTFM::Unreachable();
+		AutoRTFM::InternalUnreachable();
 	}
 }
 
