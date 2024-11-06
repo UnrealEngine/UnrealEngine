@@ -4,54 +4,44 @@
 
 #include "TestHarness.h"
 
-namespace UE::ToolMenusTest::Private
-{
-	UToolMenus* CreateUniqueUToolMenusInstance()
-	{
-		// Create a unique ToolMenus instance for use in a single test.
-		UToolMenus* ToolMenus = NewObject<UToolMenus>();
-		ToolMenus->AddToRoot();
-		return ToolMenus;
-	}
-}
-
 TEST_CASE("Developer::ToolMenus::Can create menu", "[ToolMenus]")
 {
-	UToolMenus* ToolMenus = UE::ToolMenusTest::Private::CreateUniqueUToolMenusInstance();
+	UE::ToolMenus::FToolMenuTestInstanceScoped Scope;
 
-	UToolMenu* ToolMenu = ToolMenus->RegisterMenu("ToolMenusTest_MyMenu");
+	UToolMenu* ToolMenu = UToolMenus::Get()->RegisterMenu("ToolMenusTest_MyMenu");
 
 	CHECK(ToolMenu);
 }
 
 TEST_CASE("Developer::ToolMenus::Non-registered menu is not registered", "[ToolMenus]")
 {
-	UToolMenus* ToolMenus = UE::ToolMenusTest::Private::CreateUniqueUToolMenusInstance();
+	UE::ToolMenus::FToolMenuTestInstanceScoped Scope;
 
-	CHECK_FALSE(ToolMenus->IsMenuRegistered("ToolMenusTest_MyMenu"));
+	CHECK_FALSE(UToolMenus::Get()->IsMenuRegistered("ToolMenusTest_MyMenu"));
 }
 
 TEST_CASE("Developer::ToolMenus::Removed menu is not registered", "[ToolMenus]")
 {
-	UToolMenus* ToolMenus = UE::ToolMenusTest::Private::CreateUniqueUToolMenusInstance();
+	UE::ToolMenus::FToolMenuTestInstanceScoped Scope;
 
 	const FName MenuName("ToolMenusTest_MyMenu");
 
-	ToolMenus->RegisterMenu(MenuName);
+	UToolMenus::Get()->RegisterMenu(MenuName);
 
-	CHECK(ToolMenus->IsMenuRegistered(MenuName));
+	CHECK(UToolMenus::Get()->IsMenuRegistered(MenuName));
 
-	ToolMenus->RemoveMenu(MenuName);
+	UToolMenus::Get()->RemoveMenu(MenuName);
 
-	CHECK_FALSE(ToolMenus->IsMenuRegistered(MenuName));
+	CHECK_FALSE(UToolMenus::Get()->IsMenuRegistered(MenuName));
 }
 
 TEST_CASE("Developer::ToolMenus::GenerateWidget calls dynamic section lambdas", "[ToolMenus]")
 {
-	UToolMenus* ToolMenus = UE::ToolMenusTest::Private::CreateUniqueUToolMenusInstance();
+	UE::ToolMenus::FToolMenuTestInstanceScoped Scope;
+
 	const FName MenuName("ToolMenusTest_MyMenu");
 
-	UToolMenu* ToolMenu = ToolMenus->RegisterMenu(MenuName);
+	UToolMenu* ToolMenu = UToolMenus::Get()->RegisterMenu(MenuName);
 
 	REQUIRE(ToolMenu);
 
@@ -60,15 +50,16 @@ TEST_CASE("Developer::ToolMenus::GenerateWidget calls dynamic section lambdas", 
 		bWasLambdaCalled = true;
 	}));
 
-	ToolMenus->GenerateWidget(MenuName, FToolMenuContext());
+	UToolMenus::Get()->GenerateWidget(MenuName, FToolMenuContext());
 
 	CHECK(bWasLambdaCalled);
 }
 
 TEST_CASE("Developer::ToolMenus::Can add and remove sections to menu", "[ToolMenus]")
 {
-	UToolMenus* ToolMenus = UE::ToolMenusTest::Private::CreateUniqueUToolMenusInstance();
-	UToolMenu* ToolMenu = ToolMenus->RegisterMenu("ToolMenusTest_MyMenu");
+	UE::ToolMenus::FToolMenuTestInstanceScoped Scope;
+
+	UToolMenu* ToolMenu = UToolMenus::Get()->RegisterMenu("ToolMenusTest_MyMenu");
 
 	REQUIRE(ToolMenu);
 
@@ -90,9 +81,9 @@ TEST_CASE("Developer::ToolMenus::Can add and remove sections to menu", "[ToolMen
 
 TEST_CASE("Developer::ToolMenus::Can add entries to menu section", "[ToolMenus]")
 {
+	UE::ToolMenus::FToolMenuTestInstanceScoped Scope;
 
-	UToolMenus* ToolMenus = UE::ToolMenusTest::Private::CreateUniqueUToolMenusInstance();
-	UToolMenu* ToolMenu = ToolMenus->RegisterMenu("ToolMenusTest_MyMenu");
+	UToolMenu* ToolMenu = UToolMenus::Get()->RegisterMenu("ToolMenusTest_MyMenu");
 
 	REQUIRE(ToolMenu);
 
@@ -121,33 +112,28 @@ TEST_CASE("Developer::ToolMenus::Can add entries to menu section", "[ToolMenus]"
 
 TEST_CASE("Developer::ToolMenus::Can add runtime menu customization", "[ToolMenus]")
 {
-	// We have to use the global UToolMenus instance in this test because some of the customization API assumes the menu is registered to that
-	UToolMenus* ToolMenus = UToolMenus::Get();
+	UE::ToolMenus::FToolMenuTestInstanceScoped Scope;
 
-	// Using a convoluted name for this test because we are adding to the global UToolMenus instance
-	const FName MenuName("ToolMenusTest.CanAddCustomization.MyMenuToUnregister");
-	
-	ToolMenus->RegisterMenu(MenuName);
-	
+	const FName MenuName("MyMenu");
+
+	UToolMenus::Get()->RegisterMenu(MenuName);
+
 	// Add the customization to the menu
-	ToolMenus->AddRuntimeMenuCustomization(MenuName);
+	UToolMenus::Get()->AddRuntimeMenuCustomization(MenuName);
 
 	// Try and find the customization
-	FCustomizedToolMenu* CustomizedToolMenu = ToolMenus->FindRuntimeMenuCustomization(MenuName);
+	FCustomizedToolMenu* CustomizedToolMenu = UToolMenus::Get()->FindRuntimeMenuCustomization(MenuName);
 	CHECK(CustomizedToolMenu);
-
-	// Cleanup
-	ToolMenus->RemoveMenu(MenuName);
 }
 
 
 TEST_CASE("Developer::ToolMenus::Can customize menu using runtime menu customization", "[ToolMenus]")
 {
-	// We have to use the global UToolMenus instance in this test because some of the customization API assumes the menu is registered to that
-	UToolMenus* ToolMenus = UToolMenus::Get();
-	const FName MenuName("ToolMenusTest.CanApplyMenuCustomization.MyMenu");
-	
-	UToolMenu* ToolMenu = ToolMenus->RegisterMenu(MenuName);
+	UE::ToolMenus::FToolMenuTestInstanceScoped Scope;
+
+	const FName MenuName("MyMenu");
+
+	UToolMenu* ToolMenu = UToolMenus::Get()->RegisterMenu(MenuName);
 
 	REQUIRE(ToolMenu);
 
@@ -163,8 +149,8 @@ TEST_CASE("Developer::ToolMenus::Can customize menu using runtime menu customiza
 	Section.AddMenuEntry(Entry3Name, FText::GetEmpty(), FText::GetEmpty(), FSlateIcon(), FToolUIActionChoice());
 
 	// Add the customization to the menu
-	ToolMenus->AddRuntimeMenuCustomization(MenuName);
-	FCustomizedToolMenu* CustomizedToolMenu = ToolMenus->FindRuntimeMenuCustomization(MenuName);
+	UToolMenus::Get()->AddRuntimeMenuCustomization(MenuName);
+	FCustomizedToolMenu* CustomizedToolMenu = UToolMenus::Get()->FindRuntimeMenuCustomization(MenuName);
 	REQUIRE(CustomizedToolMenu);
 
 	// Test the customization by denying entry 2
@@ -172,7 +158,7 @@ TEST_CASE("Developer::ToolMenus::Can customize menu using runtime menu customiza
 
 	CustomizedToolMenu->MenuPermissions.AddDenyListItem(OwnerName, Entry2Name);
 
-	UToolMenu* GeneratedMenu = ToolMenus->GenerateMenu(MenuName, FToolMenuContext());
+	UToolMenu* GeneratedMenu = UToolMenus::Get()->GenerateMenu(MenuName, FToolMenuContext());
 	REQUIRE(GeneratedMenu);
 
 	FToolMenuSection* GeneratedMenuSection = GeneratedMenu->FindSection(SectionName);
@@ -183,40 +169,32 @@ TEST_CASE("Developer::ToolMenus::Can customize menu using runtime menu customiza
 	CHECK(GeneratedMenuSection->FindEntry(Entry1Name));
 	CHECK_FALSE(GeneratedMenuSection->FindEntry(Entry2Name));
 	CHECK(GeneratedMenuSection->FindEntry(Entry3Name));
-
-	// Cleanup
-	ToolMenus->RemoveMenu(MenuName);
-	ToolMenus->UnregisterRuntimeMenuCustomizationOwner(OwnerName);
 }
 
 TEST_CASE("Developer::ToolMenus::Can add runtime menu profile", "[ToolMenus]")
 {
-	// We have to use the global UToolMenus instance in this test because some of the customization API assumes the menu is registered to that
-	UToolMenus* ToolMenus = UToolMenus::Get();
+	UE::ToolMenus::FToolMenuTestInstanceScoped Scope;
 
-	// Using a convoluted name for this test because we are adding to the global UToolMenus instance
-	const FName MenuName("ToolMenusTest.CanAddProfile.MyMenu");
+	const FName MenuName("MyMenu");
 
-	ToolMenus->RegisterMenu(MenuName);
-	
+	UToolMenus::Get()->RegisterMenu(MenuName);
+
 	// Add the customization to the menu
 	const FName ProfileName("MyProfile1");
-	ToolMenus->AddRuntimeMenuProfile(MenuName, ProfileName);
+	UToolMenus::Get()->AddRuntimeMenuProfile(MenuName, ProfileName);
 
 	// Try and find the profile
-	FToolMenuProfile* MenuProfile = ToolMenus->FindRuntimeMenuProfile(MenuName, ProfileName);
+	FToolMenuProfile* MenuProfile = UToolMenus::Get()->FindRuntimeMenuProfile(MenuName, ProfileName);
 	CHECK(MenuProfile);
 }
 
 TEST_CASE("Developer::ToolMenus::Can customize menu using runtime menu profile", "[ToolMenus]")
 {
-	// We have to use the global UToolMenus instance in this test because some of the profile API assumes the menu is registered to that
-	UToolMenus* ToolMenus = UToolMenus::Get();
+	UE::ToolMenus::FToolMenuTestInstanceScoped Scope;
 
-	// Using a convoluted name for this test because we are adding to the global UToolMenus instance
-	const FName MenuName("ToolMenusTest.CanApplyMenuProfile.MyMenuToUnregister");
+	const FName MenuName("MyMenu");
 
-	UToolMenu* ToolMenu = ToolMenus->RegisterMenu(MenuName);
+	UToolMenu* ToolMenu = UToolMenus::Get()->RegisterMenu(MenuName);
 
 	REQUIRE(ToolMenu);
 
@@ -234,10 +212,10 @@ TEST_CASE("Developer::ToolMenus::Can customize menu using runtime menu profile",
 	// Add a profile to the menu
 	const FName Profile1Name("MyProfile1");
 
-	ToolMenus->AddRuntimeMenuProfile(MenuName, Profile1Name);
+	UToolMenus::Get()->AddRuntimeMenuProfile(MenuName, Profile1Name);
 
 	// Check if the profile was added
-	FToolMenuProfile* MenuProfile = ToolMenus->FindRuntimeMenuProfile(MenuName, Profile1Name);
+	FToolMenuProfile* MenuProfile = UToolMenus::Get()->FindRuntimeMenuProfile(MenuName, Profile1Name);
 	REQUIRE(MenuProfile);
 
 	// Deny Entry 2 in the profile
@@ -247,7 +225,7 @@ TEST_CASE("Developer::ToolMenus::Can customize menu using runtime menu profile",
 
 	SECTION("Generating menu without profile should show all entries")
 	{
-		UToolMenu* GeneratedMenuWithoutProfile = ToolMenus->GenerateMenu(MenuName, FToolMenuContext());
+		UToolMenu* GeneratedMenuWithoutProfile = UToolMenus::Get()->GenerateMenu(MenuName, FToolMenuContext());
 		REQUIRE(GeneratedMenuWithoutProfile);
 
 		FToolMenuSection* GeneratedMenuSection = GeneratedMenuWithoutProfile->FindSection(SectionName);
@@ -266,8 +244,8 @@ TEST_CASE("Developer::ToolMenus::Can customize menu using runtime menu profile",
 		UToolMenuProfileContext* ProfileContext = NewObject<UToolMenuProfileContext>();
 		ProfileContext->ActiveProfiles.Add(Profile1Name);
 		MenuContext.AddObject(ProfileContext);
-		
-		UToolMenu* GeneratedMenuWithProfile = ToolMenus->GenerateMenu(MenuName, MenuContext);
+
+		UToolMenu* GeneratedMenuWithProfile = UToolMenus::Get()->GenerateMenu(MenuName, MenuContext);
 		REQUIRE(GeneratedMenuWithProfile);
 
 		FToolMenuSection* GeneratedMenuSection = GeneratedMenuWithProfile->FindSection(SectionName);
@@ -278,21 +256,15 @@ TEST_CASE("Developer::ToolMenus::Can customize menu using runtime menu profile",
 		CHECK_FALSE(GeneratedMenuSection->FindEntry(Entry2Name));
 		CHECK(GeneratedMenuSection->FindEntry(Entry3Name));
 	}
-	
-	// Cleanup
-	ToolMenus->RemoveMenu(MenuName);
-	ToolMenus->UnregisterRuntimeMenuProfileOwner(OwnerName);
 }
 
 TEST_CASE("Developer::ToolMenus::Can combine customization and multiple profiles", "[ToolMenus]")
 {
-	// We have to use the global UToolMenus instance in this test because some of the profile API assumes the menu is registered to that
-	UToolMenus* ToolMenus = UToolMenus::Get();
+	UE::ToolMenus::FToolMenuTestInstanceScoped Scope;
 
-	// Using a convoluted name for this test because we are adding to the global UToolMenus instance
-	const FName MenuName("ToolMenusTest.CanCombineCustomizationAndProfile.MyMenuToUnregister");
+	const FName MenuName("MyMenu");
 
-	UToolMenu* ToolMenu = ToolMenus->RegisterMenu(MenuName);
+	UToolMenu* ToolMenu = UToolMenus::Get()->RegisterMenu(MenuName);
 
 	REQUIRE(ToolMenu);
 
@@ -310,16 +282,16 @@ TEST_CASE("Developer::ToolMenus::Can combine customization and multiple profiles
 	// The menu customization denies entry 1
 	const FName OwnerName("ToolMenusTest");
 
-	ToolMenus->AddRuntimeMenuCustomization(MenuName);
-	FCustomizedToolMenu* CustomizedToolMenu = ToolMenus->FindRuntimeMenuCustomization(MenuName);
+	UToolMenus::Get()->AddRuntimeMenuCustomization(MenuName);
+	FCustomizedToolMenu* CustomizedToolMenu = UToolMenus::Get()->FindRuntimeMenuCustomization(MenuName);
 	REQUIRE(CustomizedToolMenu);
 	CustomizedToolMenu->MenuPermissions.AddDenyListItem(OwnerName, Entry2Name);
 
 	// Add Profile 1 which denies entry 1 and 2
 	const FName Profile1Name("MyProfile1");
 
-	ToolMenus->AddRuntimeMenuProfile(MenuName, Profile1Name);
-	FToolMenuProfile* MenuProfile = ToolMenus->FindRuntimeMenuProfile(MenuName, Profile1Name);
+	UToolMenus::Get()->AddRuntimeMenuProfile(MenuName, Profile1Name);
+	FToolMenuProfile* MenuProfile = UToolMenus::Get()->FindRuntimeMenuProfile(MenuName, Profile1Name);
 	REQUIRE(MenuProfile);
 	MenuProfile->MenuPermissions.AddDenyListItem(OwnerName, Entry1Name);
 	MenuProfile->MenuPermissions.AddDenyListItem(OwnerName, Entry2Name);
@@ -327,8 +299,8 @@ TEST_CASE("Developer::ToolMenus::Can combine customization and multiple profiles
 	// Add Profile 2 which ONLY allows entry 1 (i.e denies ALL other entries)
 	const FName Profile2Name("MyProfile2");
 
-	ToolMenus->AddRuntimeMenuProfile(MenuName, Profile2Name);
-	FToolMenuProfile* MenuProfile2 = ToolMenus->FindRuntimeMenuProfile(MenuName, Profile2Name);
+	UToolMenus::Get()->AddRuntimeMenuProfile(MenuName, Profile2Name);
+	FToolMenuProfile* MenuProfile2 = UToolMenus::Get()->FindRuntimeMenuProfile(MenuName, Profile2Name);
 	REQUIRE(MenuProfile2);
 	MenuProfile2->MenuPermissions.AddAllowListItem(OwnerName, Entry1Name);
 
@@ -340,8 +312,8 @@ TEST_CASE("Developer::ToolMenus::Can combine customization and multiple profiles
 		UToolMenuProfileContext* ProfileContext = NewObject<UToolMenuProfileContext>();
 		ProfileContext->ActiveProfiles.Add(Profile1Name);
 		MenuContext.AddObject(ProfileContext);
-		
-		UToolMenu* GeneratedMenuWithProfile = ToolMenus->GenerateMenu(MenuName, MenuContext);
+
+		UToolMenu* GeneratedMenuWithProfile = UToolMenus::Get()->GenerateMenu(MenuName, MenuContext);
 		REQUIRE(GeneratedMenuWithProfile);
 
 		FToolMenuSection* GeneratedMenuSection = GeneratedMenuWithProfile->FindSection(SectionName);
@@ -360,8 +332,8 @@ TEST_CASE("Developer::ToolMenus::Can combine customization and multiple profiles
 		UToolMenuProfileContext* ProfileContext = NewObject<UToolMenuProfileContext>();
 		ProfileContext->ActiveProfiles.Add(Profile2Name);
 		MenuContext.AddObject(ProfileContext);
-		
-		UToolMenu* GeneratedMenuWithProfile = ToolMenus->GenerateMenu(MenuName, MenuContext);
+
+		UToolMenu* GeneratedMenuWithProfile = UToolMenus::Get()->GenerateMenu(MenuName, MenuContext);
 		REQUIRE(GeneratedMenuWithProfile);
 
 		FToolMenuSection* GeneratedMenuSection = GeneratedMenuWithProfile->FindSection(SectionName);
@@ -382,8 +354,8 @@ TEST_CASE("Developer::ToolMenus::Can combine customization and multiple profiles
 		ProfileContext->ActiveProfiles.Add(Profile1Name);
 		ProfileContext->ActiveProfiles.Add(Profile2Name);
 		MenuContext.AddObject(ProfileContext);
-		
-		UToolMenu* GeneratedMenuWithProfile = ToolMenus->GenerateMenu(MenuName, MenuContext);
+
+		UToolMenu* GeneratedMenuWithProfile = UToolMenus::Get()->GenerateMenu(MenuName, MenuContext);
 		REQUIRE(GeneratedMenuWithProfile);
 
 		FToolMenuSection* GeneratedMenuSection = GeneratedMenuWithProfile->FindSection(SectionName);
@@ -394,29 +366,30 @@ TEST_CASE("Developer::ToolMenus::Can combine customization and multiple profiles
 		CHECK_FALSE(GeneratedMenuSection->FindEntry(Entry2Name));
 		CHECK_FALSE(GeneratedMenuSection->FindEntry(Entry3Name));
 	}
-
-	// Cleanup
-	ToolMenus->RemoveMenu(MenuName);
-	ToolMenus->UnregisterRuntimeMenuCustomizationOwner(OwnerName);
-	ToolMenus->UnregisterRuntimeMenuProfileOwner(OwnerName);
 }
 
 // Repro of UE-201151.
 TEST_CASE("Developer::ToolMenus::GenerateWidget can handle simultaneous AddReferencedObjects calls in legacy dynamic sections", "[ToolMenus]")
 {
-	UToolMenus* ToolMenus = UE::ToolMenusTest::Private::CreateUniqueUToolMenusInstance();
+	UE::ToolMenus::FToolMenuTestInstanceScoped Scope;
 
-	UToolMenu* ToolMenu = ToolMenus->RegisterMenu("ToolMenusTest_MyMenu");
+	UToolMenu* ToolMenu = UToolMenus::Get()->RegisterMenu("ToolMenusTest_MyMenu");
 
 	REQUIRE(ToolMenu);
 
 	// This simulates the crash of UE-201151 that occurred in UToolMenus::GenerateWidget(UToolMenu*) after a complex delegate
 	// triggered a call to UToolMenus::AddReferencedObjects while the delegate was still executing.
-	ToolMenu->AddDynamicSection("MyDynamicLegacySection", FNewToolMenuDelegateLegacy::CreateLambda([ToolMenus](FMenuBuilder&, UToolMenu*) {
-		TArray<UObject*> Array;
-		FReferenceFinder Finder(Array);
-		UToolMenus::AddReferencedObjects(ToolMenus, Finder);
-	}));
+	ToolMenu->AddDynamicSection(
+		"MyDynamicLegacySection",
+		FNewToolMenuDelegateLegacy::CreateLambda(
+			[](FMenuBuilder&, UToolMenu*)
+			{
+				TArray<UObject*> Array;
+				FReferenceFinder Finder(Array);
+				UToolMenus::AddReferencedObjects(UToolMenus::Get(), Finder);
+			}
+		)
+	);
 
-	ToolMenus->GenerateWidget("ToolMenusTest_MyMenu", FToolMenuContext());
+	UToolMenus::Get()->GenerateWidget("ToolMenusTest_MyMenu", FToolMenuContext());
 }

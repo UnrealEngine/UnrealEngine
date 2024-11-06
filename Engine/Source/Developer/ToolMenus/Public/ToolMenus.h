@@ -27,6 +27,10 @@ class FMenuBuilder;
 class FMultiBox;
 class SWidget;
 
+namespace UE::ToolMenus
+{
+class FToolMenuTestInstanceScoped;
+}
 class UToolMenu;
 class UToolMenuEntryScript;
 struct FToolMenuEntry;
@@ -468,7 +472,6 @@ private:
 	/** Transient profiles made during runtime that will not be saved */
 	TMap<FName /*MenuName*/, FToolMenuProfileMap> RuntimeMenuProfiles;
 
-
 	FSimpleDelegate SetTimerForNextTickDelegate;
 
 	bool bNextTickTimerIsSet;
@@ -482,6 +485,8 @@ private:
 	static bool bHasShutDown;
 	static FSimpleMulticastDelegate StartupCallbacks;
 	static TOptional<FDelegateHandle> InternalStartupCallbackHandle;
+
+	friend class UE::ToolMenus::FToolMenuTestInstanceScoped;
 };
 
 /**
@@ -506,3 +511,23 @@ private:
 
 	FToolMenuOwner Owner;
 };
+
+namespace UE::ToolMenus
+{
+
+/**
+ * Creates a new instance of UToolMenus and sets the UToolMenus singleton to point at this new instance.
+ * When the scope instance is destructed, the previous UToolMenus singleton is reinstated.
+ */
+class FToolMenuTestInstanceScoped
+{
+public:
+	FToolMenuTestInstanceScoped();
+	~FToolMenuTestInstanceScoped();
+
+private:
+	UToolMenus* PreviousInstance;
+	UToolMenus* ScopedInstance;
+};
+
+}; // namespace UE::ToolMenus

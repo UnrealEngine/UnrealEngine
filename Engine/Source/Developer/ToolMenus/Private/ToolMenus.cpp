@@ -23,6 +23,19 @@
 
 DEFINE_LOG_CATEGORY(LogToolMenus);
 
+namespace UE::ToolMenus::Private
+{
+
+UToolMenus* CreateToolMenusInstance()
+{
+	UToolMenus* Instance = NewObject<UToolMenus>();
+	Instance->AddToRoot();
+	check(Instance);
+	return Instance;
+}
+
+} // namespace UE::ToolMenus::Private
+
 UToolMenus* UToolMenus::Singleton = nullptr;
 bool UToolMenus::bHasShutDown = false;
 FSimpleMulticastDelegate UToolMenus::StartupCallbacks;
@@ -396,9 +409,7 @@ UToolMenus* UToolMenus::Get()
 		// Required for StartupModule and ShutdownModule to be called and FindModule to list the ToolsMenus module
 		FModuleManager::LoadModuleChecked<IToolMenusModule>("ToolMenus");
 
-		Singleton = NewObject<UToolMenus>();
-		Singleton->AddToRoot();
-		check(Singleton);
+		Singleton = UE::ToolMenus::Private::CreateToolMenusInstance();
 	}
 
 	return Singleton;
@@ -3210,6 +3221,30 @@ void UToolMenus::RemoveAllCustomizations()
 {
 	CustomizedMenus.Reset();
 }
+
+namespace UE::ToolMenus
+{
+
+FToolMenuTestInstanceScoped::FToolMenuTestInstanceScoped()
+{
+	ScopedInstance = Private::CreateToolMenusInstance();
+
+	PreviousInstance = UToolMenus::Get();
+
+	UToolMenus::Singleton = ScopedInstance;
+}
+
+FToolMenuTestInstanceScoped::~FToolMenuTestInstanceScoped()
+{
+	// Reinstate the previous singleton.
+	UToolMenus::Singleton = PreviousInstance;
+
+	// Remove our scoped instance from the root after reinstating the previous instance to not risk our scoped instance
+	// from destroying and taking down the whole ToolMenus system with it.
+	ScopedInstance->RemoveFromRoot();
+}
+
+} // namespace UE::ToolMenus
 
 #undef LOCTEXT_NAMESPACE
 
