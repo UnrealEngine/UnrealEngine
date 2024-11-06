@@ -204,6 +204,8 @@
       <FilesToDelete Include="$(PublishDir)**/*.so.9" />
       <FilesToDelete Include="$(PublishDir)**/*.so" />
       <FilesToDelete Include="$(PublishDir)**/*.xml" />
+      <FilesToDelete Include="$(PublishDir)**/oo2core*win32.dll" />
+      <FilesToDelete Include="$(PublishDir)**/oo2core*winuwp*.dll" />
     </ItemGroup>
     <Delete Files="@(FilesToDelete)">
       <Output TaskParameter="DeletedFiles" ItemName="DeletedList"/>
