@@ -67,7 +67,7 @@ Transition states are expected to transition the machine to another state after 
                  |    |                               |                    |
                  |    |                               +--------------------+
                  |    |
-            +----+----v----+                            
+            +----+----v----+
             |      *       |
          ---> StatusKnown  +----------------------------------------------
          |  |              |                                 |           |
@@ -132,7 +132,7 @@ Transition states are expected to transition the machine to another state after 
            |     |        |                               ^      |
         +--v-----+--+  +--v--------+                      |    +-+------------+
         |           |  |           |                      |    |      !       |
-        | Unloading |  |  Loading  <-------------------- ~----> ErrorLoading |
+        | Unloading |  |  Loading  <----------------------~----> ErrorLoading |
         |           |  |           |                      |    |              |
         +--------^--+  +--+--------+                      |    +--------------+
                  |        |                               |
@@ -237,7 +237,7 @@ struct FInstallBundlePluginProtocolMetaData
 	FInstallBundlePluginProtocolMetaData(TArray<FName> InInstallBundles) : InstallBundles(MoveTemp(InInstallBundles)) {}
 
 	TArray<FName> InstallBundles;
-	TArray<FName> AssetDependencyBundles;
+	TArray<FName> InstallBundlesWithAssetDependencies;
 
 	/** Functions to convert to/from the URL FString representation of this metadata **/
 	FString ToString() const;
@@ -291,19 +291,19 @@ struct FGameFeaturePluginStateMachineProperties
 	/** Additional options for a specific protocol. */
 	FGameFeatureProtocolOptions ProtocolOptions;
 
-	TArray<FName> AddedPrimaryAssetTypes;
-
-	/** Tracks whether or not this state machine added the plugin to the plugin manager. */
-	bool bAddedPluginToManager = false;
-
-	/** Was this plugin loaded using LoadBuiltInGameFeaturePlugin */
-	bool bWasLoadedAsBuiltInGameFeaturePlugin = false;
-
-	/** Whether this state machine should attempt to cancel the current transition */
-	bool bTryCancel = false;
-
 	/** The desired state during a transition. */
 	FGameFeaturePluginStateRange Destination;
+
+	/** Tracks whether or not this state machine added the plugin to the plugin manager. */
+	bool bAddedPluginToManager : 1 = false;
+
+	/** Was this plugin loaded using LoadBuiltInGameFeaturePlugin */
+	bool bWasLoadedAsBuiltInGameFeaturePlugin : 1 = false;
+
+	/** Whether this state machine should attempt to cancel the current transition */
+	bool bTryCancel : 1 = false;
+
+	TArray<FName> AddedPrimaryAssetTypes;
 
 	/** The data asset describing this game feature */
 	UPROPERTY(Transient)

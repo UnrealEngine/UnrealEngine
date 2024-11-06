@@ -105,6 +105,18 @@ TValueOrError<FString, FString> UGameFeaturesProjectPolicies::ResolvePluginDepen
 	return MakeError(TEXT("NotFound"));
 }
 
+TValueOrError<TArray<EStreamingAssetInstallMode>, FString> UGameFeaturesProjectPolicies::GetStreamingAssetInstallModes(FStringView PluginURL, TConstArrayView<FName> InstallBundleNames) const
+{
+	TArray<EStreamingAssetInstallMode> InstallModes;
+	InstallModes.Reserve(InstallBundleNames.Num());
+	while (InstallModes.Num() < InstallBundleNames.Num())
+	{
+		InstallModes.Emplace(EStreamingAssetInstallMode::Full);
+	}
+
+	return MakeValue(MoveTemp(InstallModes));
+}
+
 void UGameFeaturesProjectPolicies::ExplicitLoadGameFeaturePlugin(const FString& PluginURL, const FGameFeaturePluginLoadComplete& CompleteDelegate, const bool bActivateGameFeatures)
 {
 	if (bActivateGameFeatures)

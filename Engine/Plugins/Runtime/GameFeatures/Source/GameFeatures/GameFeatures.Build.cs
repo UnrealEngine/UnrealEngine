@@ -24,6 +24,7 @@ namespace UnrealBuildTool.Rules
 					"AssetRegistry",
 					"GameplayTags",
 					"InstallBundleManager",
+					"IoStoreOnDemand",
 					"Json",
 					"JsonUtilities",
 					"PakFile",

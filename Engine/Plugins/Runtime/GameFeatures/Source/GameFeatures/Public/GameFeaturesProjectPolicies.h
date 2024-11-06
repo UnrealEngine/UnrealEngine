@@ -14,6 +14,12 @@ struct FPluginDependencyDetails
 	bool bFailIfNotFound = false;
 };
 
+enum class EStreamingAssetInstallMode : uint8
+{
+	GfpRequiredOnly, // only stream in data required for the GFP to load
+	Full, // stream in all data
+};
+
 // This class allows project-specific rules to be implemented for game feature plugins.
 // Create a subclass and choose it in Project Settings .. Game Features
 UCLASS()
@@ -67,7 +73,12 @@ public:
 	virtual TValueOrError<FString, FString> ResolvePluginDependency(const FString& PluginURL, const FString& DependencyName) const;
 
 	// Called to resolve install bundles for streaming asset dependencies
+	UE_DEPRECATED(5.6, "Use GetStreamingAssetInstallModes instead of creating new bundles for streaming assets.")
 	virtual TValueOrError<TArray<FName>, FString> GetStreamingAssetInstallBundles(FStringView PluginURL) const { return MakeValue(); }
+
+	// Called to resolve install modes for streaming asset dependencies
+	// Return a streaming asset install mode for each install bundle
+	virtual TValueOrError<TArray<EStreamingAssetInstallMode>, FString> GetStreamingAssetInstallModes(FStringView PluginURL, TConstArrayView<FName> InstallBundleNames) const;
 
 	// Called by code that explicitly wants to load a specific plugin
 	// (e.g., when using a fast cook a game might want to allow explicitly loaded game feature plugins)

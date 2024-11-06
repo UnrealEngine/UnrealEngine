@@ -341,10 +341,16 @@ struct GAMEFEATURES_API FInstallBundlePluginProtocolOptions
 
 	FInstallBundlePluginProtocolOptions();
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FInstallBundlePluginProtocolOptions(const FInstallBundlePluginProtocolOptions&) = default;
+	FInstallBundlePluginProtocolOptions& operator=(const FInstallBundlePluginProtocolOptions&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	/** EInstallBundleRequestFlags utilized during the download/install by InstallBundleManager */
 	EInstallBundleRequestFlags InstallBundleFlags;
 
 	/** EInstallBundleReleaseRequestFlags utilized during our release and uninstall states */
+	UE_DEPRECATED(5.6, "Release flags are now applied internally and no longer need to be explicitly set.")
 	EInstallBundleReleaseRequestFlags ReleaseInstallBundleFlags;
 
 	/** If we want to attempt to uninstall InstallBundle data installed by this plugin before terminating */
@@ -669,7 +675,6 @@ private:
 	void OnGameFeaturePredownloading(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
 
 	void OnGameFeatureDownloading(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
-	void OnGameFeatureDownloaded(const FGameFeaturePluginIdentifier& PluginIdentifier);
 	friend struct FGameFeaturePluginState_Downloading;
 
 	void OnGameFeatureReleasing(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
@@ -730,22 +735,6 @@ private:
 	void PruneCachedGameFeaturePluginDetails(const FString& PluginURL, const FString& PluginDescriptorFilename) const;
 	friend struct FGameFeaturePluginState_Unmounting;
 	friend struct FBaseDataReleaseGameFeaturePluginState;
-
-	/**
-	 * Wrapper to InstallBundleManager release bundle.
-	 * Will only release the bundle if this is the last GFP using the bundle.
-	 */
-	TValueOrError<FInstallBundleReleaseRequestInfo, EInstallBundleResult> ReleaseBundle(const FString& PluginName, TArrayView<const FName> BundleNames, EInstallBundleReleaseRequestFlags Flags);
-
-	/**
-	 * Wrapper to InstallBundleManager release bundle for the unmount call
-	 * Will only unmount the bundle if this is the last GFP using the bundle.
-	 */
-	TValueOrError<FInstallBundleReleaseRequestInfo, EInstallBundleResult> UnmountBundle(const FString& PluginName,  TArrayView<const FName> BundleNames, EInstallBundleReleaseRequestFlags Flags);
-
-	// Reference tracker to know which bundles are in use.
-	TMap<FName, TSet<FString>> MountedBundleToPlugin;
-	TMap<FName, TSet<FString>> DownloadedBundleToPlugin;
 
 	/** Gets the state machine associated with the specified URL */
 	UGameFeaturePluginStateMachine* FindGameFeaturePluginStateMachine(const FString& PluginURL) const;
