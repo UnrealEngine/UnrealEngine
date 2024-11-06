@@ -1,11 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "VerseVM/VVMVerseHangDetection.h"
+#include "AutoRTFM/AutoRTFM.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 
 static float GVerseHangDetectionThresholdSeconds = 3.0f;
 static float GVerseHangDetectionThresholdSecondsDuringCook = 120.0f;
+static float GVerseHangDetectionThresholdSecondsWithAutoRTFMMemoryValidationEnabled = 120.0f;
 static bool GVerseHangDetectionDuringDebugging = false;
 
 static FAutoConsoleVariableRef CVarVerseHangDetectionThreshold(
@@ -31,11 +33,17 @@ namespace VerseHangDetection
 
 float VerseHangThreshold()
 {
-#if UE_BUILD_SHIPPING
-	return GVerseHangDetectionThresholdSeconds;
-#else
-	return ::IsRunningCommandlet() ? GVerseHangDetectionThresholdSecondsDuringCook : GVerseHangDetectionThresholdSeconds;
+#if !UE_BUILD_SHIPPING
+	if (::IsRunningCommandlet())
+	{
+		return GVerseHangDetectionThresholdSecondsDuringCook;
+	}
+	if (AutoRTFM::ForTheRuntime::GetMemoryValidationLevel() != AutoRTFM::EMemoryValidationLevel::Disabled)
+	{
+		return GVerseHangDetectionThresholdSecondsWithAutoRTFMMemoryValidationEnabled;
+	}
 #endif // UE_BUILD_SHIPPING
+	return GVerseHangDetectionThresholdSeconds;
 }
 
 bool IsComputationLimitExceeded(const double StartTime)
