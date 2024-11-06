@@ -11,6 +11,14 @@ namespace UnrealBuildTool
 			: base("XROS", "XRSimulator", "xros", ProjectSettings, Logger)
 		{
 		}
+
+		public virtual string RuntimeVersion
+		{
+			get
+			{
+				return UEBuildPlatformSDK.GetSDKForPlatform("VisionOS")!.GetSoftwareInfo()!.Min!;
+			}
+		}
 	}
 
 	class VisionOSToolChain : IOSToolChain

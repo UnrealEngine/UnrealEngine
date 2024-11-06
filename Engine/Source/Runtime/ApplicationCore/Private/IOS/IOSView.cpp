@@ -116,7 +116,7 @@ MTL::Device* GMetalDevice = nullptr;
  */
 + (Class)layerClass
 {
-#if BUILD_EMBEDDED_APP
+#if BUILD_EMBEDDED_APP || UE_USE_SWIFT_UI_MAIN
 	SCOPED_BOOT_TIMING("MetalLayer class");
 	GMetalDevice = (__bridge MTL::Device*)MTLCreateSystemDefaultDevice();
 	return [CAMetalLayer class];
@@ -202,8 +202,8 @@ MTL::Device* GMetalDevice = nullptr;
 	bIsInitialized = false;
 	
 	[self InitKeyboard];
-
-#if BUILD_EMBEDDED_APP
+	
+#if BUILD_EMBEDDED_APP || UE_USE_SWIFT_UI_MAIN 
 	//// FAppEntry::PreInit replacement ///
 	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
 	

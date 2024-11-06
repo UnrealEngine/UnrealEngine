@@ -1922,7 +1922,7 @@ namespace UnrealBuildTool.XcodeProjectXcconfig
 
 					// if we are doing immersive with SwiftUI we need a plist key
 					bool bUseSwiftUIMain;
-					AppleExports.GetSwiftIntegrationSettings(UnrealData.UProjectFileLocation, Platform, out bUseSwiftUIMain, out _);
+					AppleExports.GetSwiftIntegrationSettings(UnrealData.UProjectFileLocation, UnrealData.TargetRules.Type, Platform, out bUseSwiftUIMain, out _);
 					if (bUseSwiftUIMain)
 					{
 						ExtraConfigLines.Add($"INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES");

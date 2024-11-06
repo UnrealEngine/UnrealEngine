@@ -59,14 +59,23 @@ namespace UnrealBuildTool
 		/// Get the given project's Swift settings
 		/// </summary>
 		/// <param name="ProjectFile"></param>
+		/// <param name="TargetType"></param>
 		/// <param name="Platform"></param>
 		/// <param name="bUseSwiftUIMain"></param>
 		/// <param name="bCreateBridgingHeader"></param>
-		public static void GetSwiftIntegrationSettings(FileReference? ProjectFile, UnrealTargetPlatform Platform, out bool bUseSwiftUIMain, out bool bCreateBridgingHeader)
+		public static void GetSwiftIntegrationSettings(FileReference? ProjectFile, TargetType TargetType, UnrealTargetPlatform Platform, out bool bUseSwiftUIMain, out bool bCreateBridgingHeader)
 		{
-			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile?.Directory, Platform);
-			Ini.TryGetValue("/Script/VisionOSRuntimeSettings.VisionOSRuntimeSettings", "bUseSwiftUIMain", out bUseSwiftUIMain);
-			Ini.TryGetValue("/Script/VisionOSRuntimeSettings.VisionOSRuntimeSettings", "bCreateBridgingHeader", out bCreateBridgingHeader);
+			if (TargetType == TargetType.Editor)
+			{
+				bUseSwiftUIMain = false;
+			}
+			else
+			{
+				ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, ProjectFile?.Directory, Platform);
+				Ini.TryGetValue("/Script/MacTargetPlatform.XcodeProjectSettings", "bUseSwiftUIMain", out bUseSwiftUIMain);
+			}
+			// for now always create bridging headers (which let's cpp call into swift)
+			bCreateBridgingHeader = true;
 		}
 
 		/// <summary>

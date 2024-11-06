@@ -33,6 +33,8 @@
 FEngineLoop GEngineLoop;
 FGameLaunchDaemonMessageHandler GCommandSystem;
 
+static FEvent* GSwiftTriggerEvent = FPlatformProcess::GetSynchEventFromPool();
+
 static int32 DisableAudioSuspendOnAudioInterruptCvar = 1;
 FAutoConsoleVariableRef CVarDisableAudioSuspendOnAudioInterrupt(
     TEXT("au.DisableAudioSuspendOnAudioInterrupt"),
@@ -391,10 +393,7 @@ void FAppEntry::PlatformInit()
 	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
 
 #if UE_USE_SWIFT_UI_MAIN
-	while (!AppDelegate.SwiftLayer)
-	{
-		FPlatformProcess::Sleep(0.005f);
-	}
+	GSwiftTriggerEvent->Wait();
 #else
 	
 	while (!AppDelegate.IOSView || !AppDelegate.IOSView->bIsInitialized)
@@ -622,12 +621,13 @@ int main(int argc, char *argv[])
 #endif
 
 
-#if UE_USE_SWIFT_UI_MAIN
+#include "Apple/LaunchCppToSwift.h"
 
-#include "UECppToSwift.h"
+#if PLATFORM_VISIONOS
 
-void FSwiftAppBootstrap::KickoffWithCompositingLayer(CP_OBJECT_cp_layer_renderer* Layer)
+void KickoffWithCompositingLayer(CP_OBJECT_cp_layer_renderer* Layer)
 {
+#if UE_USE_SWIFT_UI_MAIN
 	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
     
     // Might need to cp_layer_renderer_configuration_set_layout here,  or in UESwift... in the future.
@@ -684,6 +684,23 @@ void FSwiftAppBootstrap::KickoffWithCompositingLayer(CP_OBJECT_cp_layer_renderer
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("NumViews: %d, Full size = %f x %f\n"), NumViews, FirstViewport.size.width, FirstViewport.size.height);
 
 	AppDelegate.SwiftLayer = Layer;
+	
+	// unleash the bootup process
+	GSwiftTriggerEvent->Trigger();
+#endif
+}
+
+#else
+
+// swift may link to this even if we aren't using a Swift main
+void KickoffEngine()
+{
+#if UE_USE_SWIFT_UI_MAIN
+	FTaskTagScope::SetTagNone();
+
+	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Kicking off UE from Swift. Commandline: %s\n"), *GSavedCommandLine);
+	GSwiftTriggerEvent->Trigger();
+#endif	
 }
 
 #endif

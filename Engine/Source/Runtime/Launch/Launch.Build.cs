@@ -4,6 +4,7 @@ using System;
 using System.IO;
 using System.Linq;
 using UnrealBuildTool;
+using EpicGames.Core;
 
 public class Launch : ModuleRules
 {
@@ -239,6 +240,10 @@ public class Launch : ModuleRules
 			}
 		}
 
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Apple) && Target.Type != TargetType.Editor)
+		{
+			SwiftInteropHeader = Path.Combine(ModuleDirectory, "Private/Apple/LaunchCPPToSwift.h");
+		}
 
 		if ((Target.Platform == UnrealTargetPlatform.Win64) ||
 			(Target.IsInPlatformGroup(UnrealPlatformGroup.Linux) && Target.Type != TargetType.Server))

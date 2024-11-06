@@ -282,6 +282,17 @@ namespace UnrealBuildTool
 
 			Metadata.AppendLine("xcode-select: {0}", ApplePlatformSDK.DeveloperDir);
 		}
+
+		public override void SetUpEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment)
+		{
+			// shared stuff for all apple platforms
+			
+			CompileEnvironment.Definitions.Add("PLATFORM_APPLE=1");
+
+			bool bUseSwiftUIMain;
+			AppleExports.GetSwiftIntegrationSettings(Target.ProjectFile, Target.Type, Platform, out bUseSwiftUIMain, out _);
+			CompileEnvironment.Definitions.Add("UE_USE_SWIFT_UI_MAIN=" + (bUseSwiftUIMain ? "1" : "0"));
+		}
 	}
 
 	class MacPlatform : AppleBuildPlatform
@@ -558,8 +569,9 @@ namespace UnrealBuildTool
 		/// <param name="LinkEnvironment">The link environment for this target</param>
 		public override void SetUpEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment)
 		{
+			base.SetUpEnvironment(Target, CompileEnvironment, LinkEnvironment);
+
 			CompileEnvironment.Definitions.Add("PLATFORM_MAC=1");
-			CompileEnvironment.Definitions.Add("PLATFORM_APPLE=1");
 
 			if (Target.MacPlatform.bEnableRayTracing && Target.Type != TargetType.Server)
 			{

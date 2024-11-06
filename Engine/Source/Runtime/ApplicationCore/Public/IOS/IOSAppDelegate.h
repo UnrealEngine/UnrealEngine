@@ -142,7 +142,9 @@ APPLICATIONCORE_API
 
 @property (retain) FIOSView* IOSView;
 
+#ifndef SWIFT_IMPORT
 @property class FIOSApplication* IOSApplication;
+#endif
 
 /** The controller to handle rotation of the view */
 @property (readonly) UIViewController* IOSController;
@@ -240,7 +242,7 @@ APPLICATIONCORE_API
 -(float)GetBackgroundingMainThreadBlockTime;
 -(void)OverrideBackgroundingMainThreadBlockTime:(float)BlockTime;
 
-#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS && !defined(SWIFT_IMPORT)
   +(EDeviceScreenOrientation) ConvertFromUIInterfaceOrientation:(UIInterfaceOrientation)Orientation;
 #endif
 

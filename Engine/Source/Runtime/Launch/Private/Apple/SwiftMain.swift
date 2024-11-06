@@ -1,4 +1,7 @@
 import SwiftUI
+import MetalKit
+
+#if os(visionOS)
 import CompositorServices
 
 struct SwiftUIView: View {
@@ -121,7 +124,7 @@ struct UESwiftApp: App {
 			{
 				// on button click, tell Unreal the layer is ready and can continue
 				layerRenderer in
-					FSwiftAppBootstrap.KickoffWithCompositingLayer(layerRenderer)
+					KickoffWithCompositingLayer(layerRenderer)
 			}
 		}
 
@@ -139,6 +142,94 @@ struct UESwiftApp: App {
 
 #endif
 
+#else
+
+#if os(iOS) || os(tvOS)
+struct UEView: UIViewRepresentable {
+
+	func makeUIView(context: Context) -> FIOSView {
+		FIOSView()
+	}
+	func updateUIView(_ uiView: FIOSView, context: Context) {
+//		uiView.attributedText = text
+	}
+}
+#endif
+
+struct SwiftUIView: View {
+	var onClick: () -> Void = {}
+
+	@State private var buttonDisabled = false
+
+	func Open()
+	{
+//		print("Layer: \(self.layer)");
+		Task
+		{
+			buttonDisabled = true
+			KickoffEngine();
+		}
+	}
+	
+//	let timer = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
+	
+	var body: some View {
+		//		print("body view \(self)");
+		//		MTKView(frame: self.frame, device: MTLDevice.preferredDevice)
+		ZStack() {
+#if os(iOS) || os(tvOS)
+			UEView()
+#endif
+			VStack(spacing: 8) {
+				Text("SwiftUI in Unreal!")
+					.font(.title)
+					.bold()
+				Button(action: {
+					Open()
+				}
+					   , label: {
+					Text("Test Button")
+				})
+				.disabled(buttonDisabled)
+				
+			}
+			.opacity(buttonDisabled ? 0.0 : 1.0)
+			//	.onReceive(timer) { t2 in
+			//		print("timer!")
+			//		timer.upstream.connect().cancel()
+			//		Open()
+			//	}
+		}
+	}
+}
+
+#if UE_USE_SWIFT_UI_MAIN
+
+@main
+struct BridgeTestApp: App {
+	
+#if os(macOS)
+	@NSApplicationDelegateAdaptor(UEAppDelegate.self) var delegate
+#else
+	@UIApplicationDelegateAdaptor(IOSAppDelegate.self) var delegate
+#endif
+	
+	var body: some Scene {
+		WindowGroup {
+			SwiftUIView()
+		}
+	}
+}
+
 //#Preview {
 //    SwiftUIView()
 //}
+
+#endif
+
+#endif
+
+
+
+
+

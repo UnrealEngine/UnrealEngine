@@ -7,6 +7,7 @@
 #include "LaunchEngineLoop.h"
 #include "HAL/ExceptionHandling.h"
 #include "Mac/MacPlatformCrashContext.h"
+#include "Apple/LaunchCppToSwift.h"
 
 #if WITH_ENGINE
 	#include "Engine/Engine.h"
@@ -21,6 +22,8 @@
 #include <signal.h>
 #include "Mac/CocoaThread.h"
 
+
+static FEvent* GSwiftTriggerEvent = FPlatformProcess::GetSynchEventFromPool();
 
 static FString GSavedCommandLine;
 extern int32 GuardedMain( const TCHAR* CmdLine );
@@ -83,21 +86,45 @@ static int32 MacOSVersionCompare(const NSOperatingSystemVersion& VersionA, const
 	return 0;
 }
 
-@interface UEAppDelegate : NSObject <NSApplicationDelegate, NSFileManagerDelegate>
-{
-#if WITH_EDITOR
-	NSString* Filename;
-	bool bHasFinishedLaunching;
-#endif
-}
-
-#if WITH_EDITOR
-- (BOOL)application:(NSApplication *)theApplication openFile:(NSString *)filename;
-#endif
-
-@end
 
 @implementation UEAppDelegate
+
+-(id)init
+{
+	NSArray* Arguments = [[NSProcessInfo processInfo] arguments];
+
+	for (int32 Option = 1; Option < [Arguments count]; Option++)
+	{
+		GSavedCommandLine += TEXT(" ");
+		FString Argument(Arguments[Option]);
+		if (Argument.Contains(TEXT(" ")))
+		{
+			if (Argument.Contains(TEXT("=")))
+			{
+				FString ArgName;
+				FString ArgValue;
+				Argument.Split( TEXT("="), &ArgName, &ArgValue );
+				Argument = FString::Printf( TEXT("%s=\"%s\""), *ArgName, *ArgValue );
+			}
+			else
+			{
+				Argument = FString::Printf(TEXT("\"%s\""), *Argument);
+			}
+		}
+		GSavedCommandLine += Argument;
+	}
+
+#if UE_GAME
+	// On Mac we always want games to save files to user dir instead of inside the app bundle
+	GSavedCommandLine += TEXT(" -installed");
+#endif
+
+	// convert $'s to " because Xcode swallows the " and this will allow -execcmds= to be usable from xcode
+	GSavedCommandLine = GSavedCommandLine.Replace(TEXT("$"), TEXT("\""));
+
+	self = [super init];
+	return self;
+}
 
 - (void)awakeFromNib
 {
@@ -234,6 +261,11 @@ static int32 MacOSVersionCompare(const NSOperatingSystemVersion& VersionA, const
 	{
 		bIsBuildMachine = true;
 	}
+#endif
+	
+#if UE_USE_SWIFT_UI_MAIN
+	// wait until swift tells us to go
+	GSwiftTriggerEvent->Wait();
 #endif
 	
 #if UE_BUILD_DEBUG
@@ -432,44 +464,30 @@ static int32 MacOSVersionCompare(const NSOperatingSystemVersion& VersionA, const
 
 extern bool GIsConsoleExecutable;
 
+#if !UE_USE_SWIFT_UI_MAIN
+
 INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 {
 	FTaskTagScope::SetTagNone();
 	
-	for (int32 Option = 1; Option < ArgC; Option++)
-	{
-		GSavedCommandLine += TEXT(" ");
-		FString Argument(ArgV[Option]);
-		if (Argument.Contains(TEXT(" ")))
-		{
-			if (Argument.Contains(TEXT("=")))
-			{
-				FString ArgName;
-				FString ArgValue;
-				Argument.Split( TEXT("="), &ArgName, &ArgValue );
-				Argument = FString::Printf( TEXT("%s=\"%s\""), *ArgName, *ArgValue );
-			}
-			else
-			{
-				Argument = FString::Printf(TEXT("\"%s\""), *Argument);
-			}
-		}
-		GSavedCommandLine += Argument;
-	}
-
-#if UE_GAME
-	// On Mac we always want games to save files to user dir instead of inside the app bundle
-	GSavedCommandLine += TEXT(" -installed");
-#endif
-
 	GIsConsoleExecutable = !FCString::Strstr(ArgV[0], TEXT(".app/Contents/MacOS/"));
-
-	// convert $'s to " because Xcode swallows the " and this will allow -execcmds= to be usable from xcode
-	GSavedCommandLine = GSavedCommandLine.Replace(TEXT("$"), TEXT("\""));
 
 	SCOPED_AUTORELEASE_POOL;
 	[NSApplication sharedApplication];
 	[NSApp setDelegate:[UEAppDelegate new]];
 	[NSApp run];
 	return GGuardedMainErrorLevel;
+}
+
+#endif
+
+// swift may link to this even if we aren't using a Swift main
+void KickoffEngine()
+{
+#if UE_USE_SWIFT_UI_MAIN
+	FTaskTagScope::SetTagNone();
+
+	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Kicking off UE from Swift. Commandline: %s\n"), *GSavedCommandLine);
+	GSwiftTriggerEvent->Trigger();
+#endif	
 }

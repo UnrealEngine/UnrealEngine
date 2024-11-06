@@ -308,6 +308,11 @@ namespace UnrealBuildTool
 			DirectoryReference SDKPath = Settings.GetSDKPath(LinkEnvironment.Architecture);
 			Arguments.Add($" -isysroot \"{SDKPath}\"");
 
+			// needed to find swift directories for some versions of the SDK
+			string PlatformName = LinkEnvironment.Architecture == UnrealArch.IOSSimulator ? Settings.SimulatorPlatformDirName : Settings.PlatformDirName;
+			Arguments.Add($"-L{ApplePlatformSDK.GetToolchainDirectory()}/../lib/swift/{PlatformName}");
+
+
 			Arguments.Add("-dead_strip");
 			Arguments.Add($"-target {Settings.GetTargetTuple(LinkEnvironment.Architecture, Target!.Platform, Target!.Type)}");
 			Arguments.Add("-Wl-no_pie");

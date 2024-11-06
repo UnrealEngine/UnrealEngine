@@ -1495,6 +1495,11 @@ namespace UnrealBuildTool
 		/// </summary>
 		public string TestsDirectory => IsTestModule ? Directory.FullName : Path.Combine(Directory.FullName, "Tests");
 
+		/// <summary>
+		/// If set, this module will generate a bridging header between C++ and Swift, using this input header
+		/// </summary>
+		public string? SwiftInteropHeader = null;
+
 #nullable disable
 		/// <summary>
 		/// Constructor. For backwards compatibility while the parameterless constructor is being phased out, initialization which would happen here is done by 

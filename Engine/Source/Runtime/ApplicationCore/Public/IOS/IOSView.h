@@ -2,9 +2,11 @@
 
 #pragma once
 
+#ifndef SWIFT_IMPORT
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
 #include "IOS/IOSInputInterface.h"
+#endif
 
 #import <UIKit/UIKit.h>
 
@@ -15,6 +17,7 @@
 #include "GenericPlatform/Accessibility/GenericAccessibleInterfaces.h"
 #endif
 
+#ifndef SWIFT_IMPORT
 struct FKeyboardConfig
 {
 	UIKeyboardType KeyboardType;
@@ -33,8 +36,11 @@ namespace MTL
 {
     class Device;
 }
+#endif
 
+#ifndef SWIFT_IMPORT
 APPLICATIONCORE_API
+#endif
 @interface FIOSView : UIView  <UIKeyInput, UITextInput>
 {
 @public
@@ -52,7 +58,9 @@ APPLICATIONCORE_API
 	bool HasMoved[10];
 
 	// global metal device
+#ifndef SWIFT_IMPORT
 	MTL::Device* MetalDevice;
+#endif
 	id<CAMetalDrawable> PanicDrawable;
 
 	//// KEYBOARD MEMBERS
@@ -69,7 +77,7 @@ APPLICATIONCORE_API
 	UITextAutocapitalizationType AutocapitalizationType;
 	BOOL bSecureTextEntry;
 	
-	volatile int32 KeyboardShowCount;
+	volatile int KeyboardShowCount;
 	NSUInteger SupportedInterfaceOrientations;
 }
 
@@ -84,8 +92,8 @@ APPLICATIONCORE_API
 
 -(bool)CreateFramebuffer;
 -(void)DestroyFramebuffer;
--(void)UpdateRenderWidth:(uint32)Width andHeight:(uint32)Height;
--(void)CalculateContentScaleFactor:(int32)ScreenWidth ScreenHeight:(int32)ScreenHeight;
+-(void)UpdateRenderWidth:(unsigned int)Width andHeight:(unsigned int)Height;
+-(void)CalculateContentScaleFactor:(int)ScreenWidth ScreenHeight:(int)ScreenHeight;
 
 - (void)SwapBuffers;
 
@@ -93,6 +101,7 @@ APPLICATIONCORE_API
 // Return a drawable object (ie a back buffer texture) for the RHI to render to
 - (id<CAMetalDrawable>)MakeDrawable;
 
+#ifndef SWIFT_IMPORT
 //// KEYBOARD FUNCTIONALITY
 -(void)InitKeyboard;
 -(void)ActivateKeyboard:(bool)bInSendEscapeOnClose;
@@ -101,6 +110,7 @@ APPLICATIONCORE_API
 
 // callable from outside to fake locations
 -(void)HandleTouchAtLoc:(CGPoint)Loc PrevLoc:(CGPoint)PrevLoc TouchIndex:(int)TouchIndex Force:(float)Force Type:(TouchType)Type TouchesArray:(TArray<TouchInput>&)TouchesArray;
+#endif
 
 #if BUILD_EMBEDDED_APP
 // startup UE before we have a view - so that we don't need block on Metal device creation, which can take .5-1.5 seconds!

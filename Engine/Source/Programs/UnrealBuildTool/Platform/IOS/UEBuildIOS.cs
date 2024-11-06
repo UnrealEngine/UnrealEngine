@@ -1144,6 +1144,8 @@ namespace UnrealBuildTool
 		/// <param name="LinkEnvironment">The link environment for this target</param>
 		public override void SetUpEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment CompileEnvironment, LinkEnvironment LinkEnvironment)
 		{
+			base.SetUpEnvironment(Target, CompileEnvironment, LinkEnvironment);
+
 			IOSProjectSettings ProjectSettings = ((IOSPlatform)UEBuildPlatform.GetBuildPlatform(Target.Platform)).ReadProjectSettings(Target.ProjectFile);
 			if (!ProjectFileGenerator.bGenerateProjectFiles)
 			{
@@ -1156,8 +1158,6 @@ namespace UnrealBuildTool
 			{
 				CompileEnvironment.Definitions.Add("UE_PLATFORM_IOS_ONLY=1");
 			}
-
-			CompileEnvironment.Definitions.Add("PLATFORM_APPLE=1");
 
 			CompileEnvironment.Definitions.Add("WITH_TTS=0");
 			CompileEnvironment.Definitions.Add("WITH_SPEECH_RECOGNITION=0");

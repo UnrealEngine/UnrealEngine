@@ -186,7 +186,7 @@ namespace UnrealBuildTool
 					throw new BuildException("Building for macOS, iOS and tvOS requires Xcode 13.4.1 or newer, Xcode " + InstalledSdkVersion + " detected");
 				}
 			}
-		}		
+		}
 	}
 
 	abstract class AppleToolChain : ClangToolChain
@@ -256,7 +256,7 @@ namespace UnrealBuildTool
 			ProjectFile = Target?.ProjectFile;
 			ToolChainSettings = new Lazy<AppleToolChainSettings>(InCreateSettings);
 
-			AppleExports.GetSwiftIntegrationSettings(ProjectFile, Target == null ? UnrealTargetPlatform.Mac : Target.Platform, out bUseSwiftUIMain, out bCreateSwiftBridgingHeader);
+			AppleExports.GetSwiftIntegrationSettings(ProjectFile, Target == null ? TargetType.Game : Target.Type, Target == null ? UnrealTargetPlatform.Mac : Target.Platform, out bUseSwiftUIMain, out bCreateSwiftBridgingHeader);
 		}
 
 		/// <summary>
@@ -584,25 +584,6 @@ namespace UnrealBuildTool
 			return CompileEnvironment;
 		}
 
-		protected override FileItem GetCompileArguments_FileType(CppCompileEnvironment CompileEnvironment, FileItem SourceFile, DirectoryReference OutputDir, List<string> Arguments, Action CompileAction, CPPOutput CompileResult)
-		{
-			FileItem Output = base.GetCompileArguments_FileType(CompileEnvironment, SourceFile, OutputDir, Arguments, CompileAction, CompileResult);
-
-			// @todo hack fix this better - it's so that files can see the generated -Swift.h headers - we don't know when we need them at this point
-			if (CompileEnvironment.Platform == UnrealTargetPlatform.VisionOS)
-			{
-				if (bCreateSwiftBridgingHeader && !SourceFile.HasExtension(".swift") && SourceFile.Location.ContainsName("Launch", 0))
-				{
-					FileItem OutputInteropHeader = GetBridgingHeader("UESwift", OutputDir);
-					Arguments.Add(GetUserIncludePathArgument(OutputInteropHeader.GetDirectoryItem().Location));
-					CompileAction.PrerequisiteItems.Add(OutputInteropHeader);
-				}
-			}
-			Arguments.Add("-DUE_USE_SWIFT_UI_MAIN=" + (bUseSwiftUIMain ? "1" : "0"));
-					
-			return Output;
-		}
-
 		private FileItem GetBridgingHeader(string SourceFile, DirectoryReference OutputDir)
 		{
 			string Filename = $"{Path.GetFileNameWithoutExtension(SourceFile)}-Swift.h";
@@ -619,13 +600,46 @@ namespace UnrealBuildTool
 			return base.CompileCPPFile(CompileEnvironment, SourceFile, OutputDir, ModuleName, Graph, GlobalArguments, Result);
 		}
 
+		private void GetSharedSwiftArguments(CppCompileEnvironment CompileEnvironment, List<string> Arguments, string ModuleName)
+		{
+			Arguments.Add($"-target {ToolChainSettings.Value.GetTargetTuple(CompileEnvironment.Architecture, Target!.Platform, Target!.Type)}");
+			Arguments.Add($"-sdk {ToolChainSettings.Value.GetSDKPath(CompileEnvironment.Architecture)}");
+
+			Arguments.Add($"-swift-version 5");
+
+			Arguments.Add($"-module-name {ModuleName}");
+
+			if (CompileEnvironment.ForceIncludeFiles.Count() > 0)
+			{
+				Arguments.Add($"-import-objc-header \"{CompileEnvironment.ForceIncludeFiles.First()}\"");
+			}
+
+			// tell swift to define PLATFORM_FOO, and tell C++ to define PLATFORM_FOO=1
+			// swift doesn't pass it's defines along to C++ when importing a C header, and it also doesn't have values for defines
+			Arguments.Add($"-DPLATFORM_{Target.Platform.ToString().ToUpper()}");
+			Arguments.Add($"-Xcc -DPLATFORM_{Target.Platform.ToString().ToUpper()}=1");
+			if (bUseSwiftUIMain)
+			{
+				Arguments.Add("-DUE_USE_SWIFT_UI_MAIN");
+				if (ToolChainSettings.Value.SDKVersionFloat < 2.0)
+				{
+					Arguments.Add("-DUE_SDK_VERSION_1");
+				}
+			}
+
+			// pass the UE definitions to C++ land for the imported obj-c header
+			Arguments.AddRange(CompileEnvironment.Definitions.Select(x => $"-Xcc -D{x}"));
+		}
+
 		private Action CompileSwiftFile(CppCompileEnvironment CompileEnvironment, FileItem SourceFile, DirectoryReference OutputDir, IActionGraphBuilder Graph, CPPOutput CompileResult)
 		{
+			string ModuleName = Path.GetFileNameWithoutExtension(SourceFile.FullName);
 			FileItem OutputFile = FileItem.GetItemByFileReference(FileReference.Combine(OutputDir, GetFileNameFromExtension(SourceFile.Name, ".o")));
 
 			List<string> Arguments = new();
 			Arguments.Add($"\"{SourceFile}\"");
 
+			GetSharedSwiftArguments(CompileEnvironment, Arguments, ModuleName);
 			// output file settings
 			Arguments.Add("-emit-object"); // same as -c
 			Arguments.Add($"-parse-as-library"); // don't create a main function (even if we use the SwiftUI @main, this still seems to be correctly working)
@@ -639,21 +653,9 @@ namespace UnrealBuildTool
 			Arguments.Add("-Xllvm");
 			Arguments.Add("-aarch64-use-tbi");
 			Arguments.Add("-stack-check");
-			Arguments.Add($"-swift-version 5");
 
 			Arguments.Add("-enable-objc-interop");
 			Arguments.Add("-cxx-interoperability-mode=default");
-			Arguments.Add($"-import-objc-header \"{Unreal.EngineDirectory}/Source/Runtime/Launch/Private/IOS/UECppToSwift.h\"");
-			Arguments.Add($"-module-name Launch");
-
-			if (bUseSwiftUIMain)
-			{
-				Arguments.Add("-DUE_USE_SWIFT_UI_MAIN");
-				if (ToolChainSettings.Value.SDKVersionFloat < 2.0)
-				{
-					Arguments.Add("-DUE_SDK_VERSION_1");
-				}
-			}
 
 			Action CompileAction = Graph.CreateAction(ActionType.Compile);
 			CompileAction.Weight = CompileActionWeight;
@@ -673,14 +675,18 @@ namespace UnrealBuildTool
 			CompileAction.StatusDescription = Path.GetFileName(SourceFile.AbsolutePath);
 			CompileAction.bIsGCCCompiler = true;
 			CompileAction.bCanExecuteRemotely = true;
+			CompileAction.bCanExecuteInUBA = false;
 
-			if (bCreateSwiftBridgingHeader)
+
+			if (CompileEnvironment.ForceIncludeFiles.Count() > 0)
 			{
 				FileItem OutputInteropHeader = GetBridgingHeader(SourceFile.FullName, OutputDir);
 
 				// obj-c bridging header settings
 				Arguments.Clear();
 				Arguments.Add($"\"{SourceFile}\"");
+				GetSharedSwiftArguments(CompileEnvironment, Arguments, ModuleName);
+
 				Arguments.Add("-parse"); // this will allow it to generate the header without writing out any .o/executable
 				Arguments.Add("-emit-objc-header");
 				Arguments.Add($"-emit-objc-header-path \"{OutputInteropHeader}\"");
@@ -688,47 +694,31 @@ namespace UnrealBuildTool
 
 				//Arguments.Add("-enable-objc-interop");
 				//Arguments.Add("-cxx-interoperability-mode=default");
-				Arguments.Add($"-import-objc-header \"{Unreal.EngineDirectory}/Source/Runtime/Launch/Private/IOS/UECppToSwift.h\"");
-
-				// platform settings
-				Arguments.Add($"-target {ToolChainSettings.Value.GetTargetTuple(CompileEnvironment.Architecture, Target!.Platform, Target!.Type)}");
-				Arguments.Add($"-sdk {ToolChainSettings.Value.GetSDKPath(CompileEnvironment.Architecture)}");
-
-				Arguments.Add($"-swift-version 5");
-
-				Arguments.Add($"-module-name Launch");
-
-				if (bUseSwiftUIMain)
-				{
-					Arguments.Add("-DUE_USE_SWIFT_UI_MAIN");
-					if (ToolChainSettings.Value.SDKVersionFloat < 2.0)
-					{
-						Arguments.Add("-DUE_SDK_VERSION_1");
-					}
-				}
 
 
 				// now make an action to export the swift code as a header Obj-C bridging
-				Action HeaderAction = Graph.CreateAction(ActionType.CompileModuleInterface);
+				Action HeaderAction = Graph.CreateAction(ActionType.Compile);
 				HeaderAction.CommandPath = FileReference.Combine(ToolChainSettings.Value.ToolchainDir, "swiftc");
 				HeaderAction.CommandArguments = String.Join(" ", Arguments);
 				HeaderAction.PrerequisiteItems.Add(SourceFile);
 				HeaderAction.ProducedItems.Add(OutputInteropHeader);
-				HeaderAction.CommandDescription = "Generate Header";
+				// swiftc won't touch the output header if the generated content doesn't change, so always delete the output so that 
+				// the timestamp is correct (it must be newer than the input .swift file, or it will build over and over)
+				HeaderAction.DeleteItems.Add(OutputInteropHeader);
+				CompileResult.GeneratedHeaderFiles.Add(OutputInteropHeader);
+				HeaderAction.CommandDescription = "Generate SwiftToCPP Header";
 				HeaderAction.StatusDescription = Path.GetFileName(OutputInteropHeader.AbsolutePath);
 				if (ArchConfig.Mode != UnrealArchitectureMode.SingleArchitecture)
 				{
 					string ReadableArch = ArchConfig.ConvertToReadableArchitecture(CompileEnvironment.Architecture);
-					CompileAction.CommandDescription += $" [{ReadableArch}]";
+					HeaderAction.CommandDescription += $" [{ReadableArch}]";
 				}
 
 				HeaderAction.WorkingDirectory = CompileAction.WorkingDirectory;
 				HeaderAction.bIsGCCCompiler = CompileAction.bIsGCCCompiler;
 				HeaderAction.bCanExecuteRemotely = CompileAction.bCanExecuteRemotely;
+				HeaderAction.bCanExecuteInUBA = CompileAction.bCanExecuteInUBA;
 			}
-			//Console.WriteLine($"{CompileAction.CommandPath} {CompileAction.CommandArguments}");
-			//Console.WriteLine($"{HeaderAction.CommandPath} {HeaderAction.CommandArguments}");
-
 			// this is likely ignored, but the Compile action is the important one
 			return CompileAction;
 		}

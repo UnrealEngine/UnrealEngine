@@ -757,6 +757,38 @@ namespace UnrealBuildTool
 				LinkInputFiles.AddRange(ToolChain.CompileAllCPPFiles(GeneratedCPPCompileEnvironment, GeneratedFileItems, IntermediateDirectory, Name, Graph).ObjectFiles);
 			}
 
+
+			// Compile Swift - which may generate a header that the cpp files need below
+			if (InputFiles.SwiftFiles.Count > 0 && Rules.SwiftInteropHeader != null)
+			{
+				CppCompileEnvironment SwiftCompileEnvironment = new CppCompileEnvironment(ModuleCompileEnvironment);
+				// currently nothing is using this header, but it could be helpful to have in swift
+				CreateHeaderForDefinitions(SwiftCompileEnvironment, IntermediateDirectory, "swift", Graph);
+				SwiftCompileEnvironment.ForceIncludeFiles.Clear();
+
+				// build the swift files and bridging headers to expose swift to cpp
+				CPPOutput Output = ToolChain.CompileAllCPPFiles(SwiftCompileEnvironment, InputFiles.SwiftFiles, IntermediateDirectory, Name, Graph);
+
+				// link the .o's
+				LinkInputFiles.AddRange(Output.ObjectFiles);
+
+				// and add the .h's as compile dependencies to make sure they are generated before we compile
+				IEnumerable<FileItem> HeaderFiles = Output.GeneratedHeaderFiles;
+
+				// every cpp file in the module will depend on this header, because any file could need it (this means heavy swift
+				// changes will require rebuilding the whole module a lot)
+				// modify both ModuleCompileEnvironment and CompileEnvironment because they are branched already, and are
+				// both used when compiling files that may need the headers
+				ModuleCompileEnvironment.AdditionalPrerequisites.AddRange(HeaderFiles);
+				CompileEnvironment.AdditionalPrerequisites.AddRange(HeaderFiles);
+				if (HeaderFiles.Count() > 0)
+				{
+					// @todo: this could have different per-arch headers- should be rare but possible
+					ModuleCompileEnvironment.UserIncludePaths.Add(HeaderFiles.First().Location.Directory);
+					CompileEnvironment.UserIncludePaths.Add(HeaderFiles.First().Location.Directory);
+				}
+			}
+
 			// Compile CPP files
 			if (bModuleUsesUnityBuild)
 			{
@@ -812,14 +844,6 @@ namespace UnrealBuildTool
 				CppCompileEnvironment MMCompileEnvironment = new CppCompileEnvironment(CompileEnvironment);
 				CreateHeaderForDefinitions(MMCompileEnvironment, IntermediateDirectory, "mm", Graph);
 				LinkInputFiles.AddRange(ToolChain.CompileAllCPPFiles(MMCompileEnvironment, InputFiles.MMFiles, IntermediateDirectory, Name, Graph).ObjectFiles);
-			}
-
-			// Compile Swift files directly.
-			if (InputFiles.SwiftFiles.Count > 0)
-			{
-				CppCompileEnvironment SwiftCompileEnvironment = new CppCompileEnvironment(CompileEnvironment);
-				CreateHeaderForDefinitions(SwiftCompileEnvironment, IntermediateDirectory, "swift", Graph);
-				LinkInputFiles.AddRange(ToolChain.CompileAllCPPFiles(SwiftCompileEnvironment, InputFiles.SwiftFiles, IntermediateDirectory, Name, Graph).ObjectFiles);
 			}
 
 			// Compile RC files. The resource compiler does not work with response files, and using the regular compile environment can easily result in the 
