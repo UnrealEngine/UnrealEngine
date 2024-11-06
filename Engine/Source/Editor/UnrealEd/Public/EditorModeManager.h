@@ -497,6 +497,8 @@ public:
 
 	UNREALED_API bool IsSelectionHandled(AActor* InActor, const bool bInSelected) const;
 
+	UNREALED_API bool IsEditingDisallowed(AActor* InActor) const;
+
 	UNREALED_API bool ProcessEditDuplicate();
 	UNREALED_API bool ProcessEditDelete();
 	UNREALED_API bool ProcessEditCut();

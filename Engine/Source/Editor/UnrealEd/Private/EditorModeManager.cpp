@@ -272,6 +272,18 @@ void FEditorModeTools::SetSelectionHasSceneComponent(bool bHasSceneComponent)
 	bSelectionHasSceneComponent = bHasSceneComponent;
 }
 
+bool FEditorModeTools::IsEditingDisallowed(AActor* InActor) const
+{
+	for (const UEdMode* Mode : ActiveScriptableModes)
+	{
+		if (Mode->IsEditingDisallowed(InActor))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool FEditorModeTools::IsSelectionAllowed(AActor* InActor, const bool bInSelected) const
 {
 	bool bSelectionAllowed = (ActiveScriptableModes.Num() == 0);

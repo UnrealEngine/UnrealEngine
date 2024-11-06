@@ -243,7 +243,8 @@ public:
 			return true;
 		};
 
-		UWorldPartition* WorldPartition = World->GetWorldPartition();
+		UWorldPartition* WorldPartition = InCellCoord.Level->GetWorldPartition();
+		check(WorldPartition);
 
 		FBox CellBounds = UActorPartitionSubsystem::FCellCoord::GetCellBounds(InCellCoord, InGridSize);
 		if (bInBoundsSearch)
@@ -259,10 +260,10 @@ public:
 		{
 			return nullptr;
 		}
-				
+
 		if (!FoundActor && bInCreate)
 		{
-			const FString ActorName = APartitionActor::GetActorName(World, InActorPartitionId, InGridSize, InCellCoord.X, InCellCoord.Y, InCellCoord.Z);
+			const FString ActorName = APartitionActor::GetActorName(InCellCoord.Level->GetTypedOuter<UWorld>(), InActorPartitionId, InGridSize, InCellCoord.X, InCellCoord.Y, InCellCoord.Z);
 
 			FActorSpawnParameters SpawnParams;
 			SpawnParams.OverrideLevel = InCellCoord.Level;
@@ -270,7 +271,7 @@ public:
 			SpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Required_Fatal;
 
 			// Handle the case where the actor already exists, but is in the undo stack (was deleted)
-			if (UObject* ExistingObject = StaticFindObject(nullptr, World->PersistentLevel, *SpawnParams.Name.ToString()))
+			if (UObject* ExistingObject = StaticFindObject(nullptr, InCellCoord.Level, *SpawnParams.Name.ToString()))
 			{
 				AActor* ExistingActor = CastChecked<AActor>(ExistingObject);
 				check(!IsValidChecked(ExistingActor));

@@ -19,6 +19,7 @@ public:
 
 #if WITH_EDITOR
 	bool IsPropertyOverrideEnabled() const;
+	bool IsLevelInstanceEditCompatibleWithLandscapeEdit() const;
 
 	UE_DEPRECATED(5.5, "Use SetIsLevelInstanceDisabled instead.")
 	void DisableLevelInstanceSupport() { bIsLevelInstanceDisabled = true; }

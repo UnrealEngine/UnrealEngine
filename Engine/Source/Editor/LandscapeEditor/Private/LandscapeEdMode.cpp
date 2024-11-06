@@ -2330,6 +2330,16 @@ int32 FEdModeLandscape::UpdateLandscapeList()
 {
 	LandscapeList.Empty();
 
+	// Use EditorModeManager to skip landscape actors that can't be edited
+	// One example is the ULevelInstanceEditorMode when in level instance restricted mode and 
+	// the actor is not part of the editing level instance.
+	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	TSharedPtr<ILevelEditor> FirstLevelEditor = LevelEditorModule.GetFirstLevelEditor();
+	auto IsEditingDisallowedByEdModes = [&FirstLevelEditor](AActor* Actor)
+	{
+		return FirstLevelEditor && Actor && FirstLevelEditor->GetEditorModeManager().IsEditingDisallowed(Actor);
+	};
+
 	if (!CurrentGizmoActor.IsValid())
 	{
 		ALandscapeGizmoActiveActor* GizmoActor = nullptr;
@@ -2351,7 +2361,9 @@ int32 FEdModeLandscape::UpdateLandscapeList()
 		for (auto It = LandscapeInfoMap.Map.CreateIterator(); It; ++It)
 		{
 			ULandscapeInfo* LandscapeInfo = It.Value();
-			if (IsValid(LandscapeInfo) && LandscapeInfo->SupportsLandscapeEditing())
+			if (IsValid(LandscapeInfo) && 
+				LandscapeInfo->SupportsLandscapeEditing() &&
+				!IsEditingDisallowedByEdModes(LandscapeInfo->LandscapeActor.Get()))
 			{
 				if (ALandscape* Landscape = LandscapeInfo->LandscapeActor.Get())
 				{

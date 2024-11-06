@@ -149,6 +149,10 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = LevelInstance)
 	bool bEnableLevelInstancePropertyOverrides;
 
+	/** Allows editing of landscapes inside an editing level instance. */
+	UPROPERTY(EditAnywhere, config, Category = LevelInstance)
+	bool bEnableLevelInstanceLandscapeEdit;
+
 	UPROPERTY(EditAnywhere, config, Category = Sequencer, meta = (DisplayName = "Enable Music Mode Editing", ToolTip = "Enables \"music mode\" editing features"))
 	bool bMusicModeEditingInSequencerEnabled;
 

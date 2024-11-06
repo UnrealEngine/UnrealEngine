@@ -17,6 +17,11 @@ bool ULevelInstanceSettings::IsPropertyOverrideEnabled() const
 	return GetDefault<UEditorExperimentalSettings>()->bEnableLevelInstancePropertyOverrides && !!PropertyOverridePolicy;
 }
 
+bool ULevelInstanceSettings::IsLevelInstanceEditCompatibleWithLandscapeEdit() const
+{
+	return GetDefault<UEditorExperimentalSettings>()->bEnableLevelInstanceLandscapeEdit;
+}
+
 void ULevelInstanceSettings::UpdatePropertyOverridePolicy()
 {
 	// Policy hasn't changed

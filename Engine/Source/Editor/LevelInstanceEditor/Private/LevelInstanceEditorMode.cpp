@@ -9,6 +9,7 @@
 #include "EditorModes.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "LevelInstance/LevelInstanceSettings.h"
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "LevelInstance/ILevelInstanceEditorModule.h"
@@ -267,7 +268,7 @@ void ULevelInstanceEditorMode::ModeTick(float DeltaTime)
 
 bool ULevelInstanceEditorMode::IsCompatibleWith(FEditorModeID OtherModeID) const
 {
-	return (OtherModeID != FBuiltinEditorModes::EM_Foliage) && (OtherModeID != FBuiltinEditorModes::EM_Landscape);
+	return (OtherModeID != FBuiltinEditorModes::EM_Foliage) && ((OtherModeID != FBuiltinEditorModes::EM_Landscape) || ULevelInstanceSettings::Get()->IsLevelInstanceEditCompatibleWithLandscapeEdit());
 }
 
 void ULevelInstanceEditorMode::BindCommands()
@@ -305,6 +306,11 @@ void ULevelInstanceEditorMode::BindCommands()
 		FExecuteAction::CreateUObject(this, &ULevelInstanceEditorMode::ToggleContextRestrictionCommand),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateUObject(this, &ULevelInstanceEditorMode::IsContextRestrictionCommandEnabled));
+}
+
+bool ULevelInstanceEditorMode::IsEditingDisallowed(AActor* InActor) const
+{
+	return IsSelectionDisallowed(InActor, true);
 }
 
 bool ULevelInstanceEditorMode::IsSelectionDisallowed(AActor* InActor, bool bInSelection) const

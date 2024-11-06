@@ -2117,6 +2117,9 @@ FPrimitiveViewRelevance FLandscapeComponentSceneProxy::GetViewRelevance(const FS
 	else
 	{
 		Result.bStaticRelevance = true;
+#if WITH_EDITOR
+		Result.bEditorVisualizeLevelInstanceRelevance = IsEditingLevelInstanceChild();
+#endif
 	}
 
 	Result.bShadowRelevance = (GAllowLandscapeShadows > 0) && IsShadowCast(View) && View->Family->EngineShowFlags.Landscape;
