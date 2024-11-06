@@ -48,19 +48,6 @@ namespace Electra
 			bool			bReadError = false;
 		};
 
-		struct FRetryInfo
-		{
-			FRetryInfo()
-			{
-				AttemptNumber = 0;
-				MaxAttempts = 0;
-			}
-			int32						AttemptNumber;
-			int32						MaxAttempts;
-			TArray<FStatusInfo>			PreviousFailureStates;
-		};
-
-
 		struct FHTTPHeader : public FElectraHTTPStreamHeader
 		{
 			FHTTPHeader() = default;
@@ -108,7 +95,6 @@ namespace Electra
 			bool								bResponseNotRanged = false;			//!< true if the response is not a range as was requested.
 			bool								bIsCachedResponse = false;			//!< true if the response came from the cache.
 			FStatusInfo							StatusInfo;
-			TSharedPtrTS<FRetryInfo>			RetryInfo;
 
 			mutable FCriticalSection			Lock;
 			TArray<IElectraHTTPStreamResponse::FTimingTrace> TimingTraces;
@@ -162,10 +148,6 @@ namespace Electra
 					bResponseNotRanged = rhs.bResponseNotRanged;
 					bIsCachedResponse = rhs.bIsCachedResponse;
 					StatusInfo = rhs.StatusInfo;
-					if (rhs.RetryInfo.IsValid())
-					{
-						RetryInfo = MakeSharedTS<FRetryInfo>(*rhs.RetryInfo);
-					}
 					TimingTraces = rhs.TimingTraces;
 					return *this;
 				}

@@ -604,45 +604,6 @@ private:
 		int32	MaxSamples;
 	};
 
-	struct FDroppedFrameStats
-	{
-		enum class EFrameType
-		{
-			Undefined,
-			VideoFrame,
-			AudioFrame
-		};
-		FDroppedFrameStats()
-		{
-			FrameType = EFrameType::Undefined;
-			Reset();
-		}
-		void SetFrameType(EFrameType InFrameType)
-		{
-			FrameType = InFrameType;
-		}
-		void Reset()
-		{
-			NumTotalDropped = 0;
-			WorstDeltaTime = FTimespan::Zero();
-			PlayerTimeAtLastReport = FTimespan::MinValue();
-			SystemTimeAtLastReport = 0.0;
-			LogWarningAfterSeconds = 10.0;
-		}
-		void SetLogWarningInterval(double InSecondsBetweenWarnings)
-		{
-			LogWarningAfterSeconds = InSecondsBetweenWarnings;
-		}
-		void AddNewDrop(const FTimespan& InFrameTime, const FTimespan& InPlayerTime, void* InPtrElectraPlayer, void* InPtrCurrentPlayer);
-
-		EFrameType	FrameType;
-		uint32		NumTotalDropped;
-		FTimespan	WorstDeltaTime;
-		FTimespan	PlayerTimeAtLastReport;
-		double		SystemTimeAtLastReport;
-		double		LogWarningAfterSeconds;
-	};
-
 	struct FStatistics
 	{
 		struct FBandwidth
@@ -681,8 +642,6 @@ private:
 		};
 		FStatistics()
 		{
-			DroppedVideoFrames.SetFrameType(FDroppedFrameStats::EFrameType::VideoFrame);
-			DroppedAudioFrames.SetFrameType(FDroppedFrameStats::EFrameType::AudioFrame);
 			Reset();
 		}
 		void Reset()
@@ -720,14 +679,10 @@ private:
 			CurrentlyActiveResolutionWidth = 0;
 			CurrentlyActiveResolutionHeight = 0;
 			VideoSegmentBitratesStreamed.Empty();
+			AudioSegmentBitratesStreamed.Empty();
 			InitialBufferingBandwidth.Reset();
 			bIsInitiallyDownloading = false;
 			bDidPlaybackEnd = false;
-			SubtitlesURL.Empty();
-			SubtitlesResponseTime = 0.0;
-			SubtitlesLastError.Empty();
-			DroppedVideoFrames.Reset();
-			DroppedAudioFrames.Reset();
 			MediaTimelineAtStart.Reset();
 			MediaTimelineAtEnd.Reset();
 			MediaDuration = 0.0;
@@ -768,14 +723,10 @@ private:
 		int32					CurrentlyActiveResolutionWidth;
 		int32					CurrentlyActiveResolutionHeight;
 		TMap<int32, uint32>		VideoSegmentBitratesStreamed;		// key=video stream bitrate, value=number of segments loaded at this rate
+		TMap<int32, uint32>		AudioSegmentBitratesStreamed;		// key=audioo stream bitrate, value=number of segments loaded at this rate
 		FBandwidth				InitialBufferingBandwidth;
 		bool					bIsInitiallyDownloading;
 		bool					bDidPlaybackEnd;
-		FString					SubtitlesURL;
-		double					SubtitlesResponseTime;
-		FString					SubtitlesLastError;
-		FDroppedFrameStats		DroppedVideoFrames;
-		FDroppedFrameStats		DroppedAudioFrames;
 		FTimeRange				MediaTimelineAtStart;
 		FTimeRange				MediaTimelineAtEnd;
 		double					MediaDuration;

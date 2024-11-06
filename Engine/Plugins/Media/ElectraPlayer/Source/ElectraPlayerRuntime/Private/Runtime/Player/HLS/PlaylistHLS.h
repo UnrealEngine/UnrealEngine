@@ -359,7 +359,7 @@ struct FLoadRequestHLSPlaylist
 	ELoadType LoadType = ELoadType::Undefined;
 	TSharedPtr<FHTTPResourceRequest, ESPMode::ThreadSafe> ResourceRequest;
 	FTimeValue ExecuteAtUTC;
-	int32 Attempt = 0;
+	int32 Attempt = 1;
 	bool bIsPrimaryPlaylist = false;
 
 	FMediaPlaylistInformationHLS PlaylistInfo;

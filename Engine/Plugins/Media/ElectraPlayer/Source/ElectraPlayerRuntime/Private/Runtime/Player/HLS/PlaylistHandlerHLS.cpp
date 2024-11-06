@@ -254,7 +254,7 @@ void FPlaylistHandlerHLS::HandleOnce()
 					MediaPlaylist->SetPlaylist(NewMediaPlaylist, Now);
 					if (bGotUpdate)
 					{
-						PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(LastError, FinishedReq->ResourceRequest->GetConnectionInfo(), Playlist::EListType::Variant, Playlist::ELoadType::Update));
+						PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(LastError, FinishedReq->ResourceRequest->GetConnectionInfo(), Playlist::EListType::Variant, Playlist::ELoadType::Update, FinishedReq->Attempt));
 					}
 					ActivePlaylist->UpdateWithMediaPlaylist(MediaPlaylist, FinishedReq->bIsPrimaryPlaylist, bGotUpdate);
 				}
@@ -297,7 +297,7 @@ void FPlaylistHandlerHLS::HandleOnce()
 				// When retrying there is no LastError, but also no MainPlaylist either!
 				else if (MainPlaylist.IsValid())
 				{
-					PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(LastError, FinishedLoadRequests[i]->ResourceRequest->GetConnectionInfo(), Playlist::EListType::Main, Playlist::ELoadType::Initial));
+					PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(LastError, FinishedLoadRequests[i]->ResourceRequest->GetConnectionInfo(), Playlist::EListType::Main, Playlist::ELoadType::Initial, FinishedLoadRequests[i]->Attempt));
 
 					if (BuildPlaylist(MainPlaylist, true))
 					{
@@ -344,7 +344,7 @@ void FPlaylistHandlerHLS::HandleOnce()
 							ABR->MarkStreamAsUnavailable(ds);
 						}
 					}
-					PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(LastError, FinishedLoadRequests[i]->ResourceRequest->GetConnectionInfo(), Playlist::EListType::Variant, Playlist::ELoadType::Initial));
+					PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(LastError, FinishedLoadRequests[i]->ResourceRequest->GetConnectionInfo(), Playlist::EListType::Variant, Playlist::ELoadType::Initial, FinishedLoadRequests[i]->Attempt));
 				}
 				if (!LastError.IsOK())
 				{
@@ -446,7 +446,6 @@ void FPlaylistHandlerHLS::LoadMainPlaylist(const FString& InUrl)
 		.ConnectionTimeout(GetTimeoutValue(HLS::OptionKeyPlaylistLoadConnectTimeout, 5000))
 		.NoDataTimeout(GetTimeoutValue(HLS::OptionKeyPlaylistLoadNoDataTimeout, 2000))
 		.AllowStaticQuery(IAdaptiveStreamingPlayerResourceRequest::EPlaybackResourceType::Playlist);
-	lr->Attempt = 1;
 	PendingLoadRequests.Emplace(MoveTemp(lr));
 }
 
@@ -468,7 +467,6 @@ TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe> FPlaylistHandlerHLS::Cr
 		.ConnectionTimeout(GetTimeoutValue(HLS::OptionKeyPlaylistLoadConnectTimeout, 5000))
 		.NoDataTimeout(GetTimeoutValue(HLS::OptionKeyPlaylistLoadNoDataTimeout, 2000))
 		.AllowStaticQuery(IAdaptiveStreamingPlayerResourceRequest::EPlaybackResourceType::Playlist);
-	lr->Attempt = 1;
 	return lr;
 }
 
@@ -522,7 +520,7 @@ FTimeValue FPlaylistHandlerHLS::GetTimeoutValue(const FName& InOptionName, int32
 TSharedPtr<FPlaylistParserHLS, ESPMode::ThreadSafe> FPlaylistHandlerHLS::HandleMainPlaylist(const FTimeValue& Now, TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe> InRequest)
 {
 	// Notify download completion.
-	PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistDownloadMessage::Create(InRequest->ResourceRequest->GetConnectionInfo(), Playlist::EListType::Main, Playlist::ELoadType::Initial));
+	PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistDownloadMessage::Create(InRequest->ResourceRequest->GetConnectionInfo(), Playlist::EListType::Main, Playlist::ELoadType::Initial, InRequest->Attempt));
 
 	FString PlaylistURL = InRequest->ResourceRequest->GetURL();
 	// Failure?
@@ -577,7 +575,7 @@ TSharedPtr<FPlaylistParserHLS, ESPMode::ThreadSafe> FPlaylistHandlerHLS::HandleM
 TSharedPtr<FPlaylistParserHLS, ESPMode::ThreadSafe> FPlaylistHandlerHLS::HandleVariantPlaylist(const FTimeValue& Now, TSharedPtr<FLoadRequestHLSPlaylist, ESPMode::ThreadSafe> InRequest)
 {
 	// Notify download completion.
-	PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistDownloadMessage::Create(InRequest->ResourceRequest->GetConnectionInfo(), Playlist::EListType::Variant, InRequest->UpdateRequestFor.IsValid() ? Playlist::ELoadType::Update : Playlist::ELoadType::Initial));
+	PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistDownloadMessage::Create(InRequest->ResourceRequest->GetConnectionInfo(), Playlist::EListType::Variant, InRequest->UpdateRequestFor.IsValid() ? Playlist::ELoadType::Update : Playlist::ELoadType::Initial, InRequest->Attempt));
 
 	FString PlaylistURL = InRequest->ResourceRequest->GetURL();
 	// Failure?

@@ -914,10 +914,12 @@ void FPlaylistReaderMPEGAudio::WorkerThread()
 	ConnectionInfo.StatusInfo.HTTPStatus = Req->StatusCode;
 	ConnectionInfo.StatusInfo.bReadError = Req->Result == FRequest::EResult::Failed;
 
+	// There are currently no retries, so this is the first (and only) attempt we make.
+	const int32 Attempt = 1;
 	// Notify the download of the "main playlist". This indicates the download only, not the parsing thereof.
-	PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistDownloadMessage::Create(&ConnectionInfo, Playlist::EListType::Main, Playlist::ELoadType::Initial));
+	PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistDownloadMessage::Create(&ConnectionInfo, Playlist::EListType::Main, Playlist::ELoadType::Initial, Attempt));
 	// Notify that the "main playlist" has been parsed, successfully or not.
-	PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(LastErrorDetail, &ConnectionInfo, Playlist::EListType::Main, Playlist::ELoadType::Initial));
+	PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(LastErrorDetail, &ConnectionInfo, Playlist::EListType::Main, Playlist::ELoadType::Initial, Attempt));
 	if (!bAbort)
 	{
 		// Error?
@@ -948,7 +950,7 @@ void FPlaylistReaderMPEGAudio::WorkerThread()
 				LastErrorDetail = Manifest->Build(InfoHeader, PlaylistURL);
 
 				// Notify that the "variant playlists" are ready. There are no variants in an mp4, but this is the trigger that the playlists are all set up and are good to go now.
-				PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(LastErrorDetail, &ConnectionInfo, Playlist::EListType::Variant, Playlist::ELoadType::Initial));
+				PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(LastErrorDetail, &ConnectionInfo, Playlist::EListType::Variant, Playlist::ELoadType::Initial, Attempt));
 			}
 			else
 			{

@@ -63,116 +63,104 @@ namespace Electra
 		class PlaylistDownloadMessage : public IPlayerMessage
 		{
 		public:
-			static TSharedPtrTS<IPlayerMessage> Create(const HTTP::FConnectionInfo* ConnectionInfo, Playlist::EListType InListType, Playlist::ELoadType InLoadType)
+			static TSharedPtrTS<IPlayerMessage> Create(const HTTP::FConnectionInfo* ConnectionInfo, Playlist::EListType InListType, Playlist::ELoadType InLoadType, int32 InAttempts)
 			{
-				TSharedPtrTS<PlaylistDownloadMessage> p(new PlaylistDownloadMessage(ConnectionInfo, InListType, InLoadType));
+				TSharedPtrTS<PlaylistDownloadMessage> p(new PlaylistDownloadMessage(ConnectionInfo, InListType, InLoadType, InAttempts));
 				return p;
 			}
 
 			static const FString& Type()
 			{
-				static FString TypeName("PlaylistDownload");
+				static FString TypeName(TEXT("PlaylistDownload"));
 				return TypeName;
 			}
 
 			virtual const FString& GetType() const
-			{
-				return Type();
-			}
+			{ return Type(); }
 
 			Playlist::EListType GetListType() const
-			{
-				return ListType;
-			}
+			{ return ListType; }
 
 			Playlist::ELoadType GetLoadType() const
-			{
-				return LoadType;
-			}
+			{ return LoadType; }
+
+			int32 GetAttempts() const
+			{ return Attempts; }
 
 			const HTTP::FConnectionInfo& GetConnectionInfo() const
-			{
-				return ConnectionInfo;
-			}
+			{ return ConnectionInfo; }
 
 		private:
-			PlaylistDownloadMessage(const HTTP::FConnectionInfo* InConnectionInfo, Playlist::EListType InListType, Playlist::ELoadType InLoadType)
+			PlaylistDownloadMessage(const HTTP::FConnectionInfo* InConnectionInfo, Playlist::EListType InListType, Playlist::ELoadType InLoadType, int32 InAttempts)
 				: ListType(InListType)
 				, LoadType(InLoadType)
+				, Attempts(InAttempts)
 			{
 				if (InConnectionInfo)
 				{
-					// Have to make a dedicated copy of the connection info in order to get a copy of the retry info at this point in time.
 					ConnectionInfo = *InConnectionInfo;
 				}
 			}
-			HTTP::FConnectionInfo	ConnectionInfo;
-			Playlist::EListType		ListType;
-			Playlist::ELoadType		LoadType;
+			HTTP::FConnectionInfo ConnectionInfo;
+			Playlist::EListType ListType;
+			Playlist::ELoadType LoadType;
+			int32 Attempts;
 		};
 
 
 		class PlaylistLoadedMessage : public IPlayerMessage
 		{
 		public:
-			static TSharedPtrTS<IPlayerMessage> Create(const FErrorDetail& PlayerResult, const HTTP::FConnectionInfo* ConnectionInfo, Playlist::EListType InListType, Playlist::ELoadType InLoadType)
+			static TSharedPtrTS<IPlayerMessage> Create(const FErrorDetail& PlayerResult, const HTTP::FConnectionInfo* ConnectionInfo, Playlist::EListType InListType, Playlist::ELoadType InLoadType, int32 InAttempts)
 			{
-				TSharedPtrTS<PlaylistLoadedMessage> p(new PlaylistLoadedMessage(PlayerResult, ConnectionInfo, InListType, InLoadType));
+				TSharedPtrTS<PlaylistLoadedMessage> p(new PlaylistLoadedMessage(PlayerResult, ConnectionInfo, InListType, InLoadType, InAttempts));
 				return p;
 			}
 
 			static const FString& Type()
 			{
-				static FString TypeName("PlaylistLoaded");
+				static FString TypeName(TEXT("PlaylistLoaded"));
 				return TypeName;
 			}
 
 			virtual const FString& GetType() const
-			{
-				return Type();
-			}
+			{ return Type(); }
 
 			const FErrorDetail& GetResult() const
-			{
-				return Result;
-			}
+			{ return Result; }
 
 			Playlist::EListType GetListType() const
-			{
-				return ListType;
-			}
+			{ return ListType; }
 
 			Playlist::ELoadType GetLoadType() const
-			{
-				return LoadType;
-			}
+			{ return LoadType; }
+
+			int32 GetAttempts() const
+			{ return Attempts; }
 
 			const HTTP::FConnectionInfo& GetConnectionInfo() const
-			{
-				return ConnectionInfo;
-			}
+			{ return ConnectionInfo; }
 
 		private:
-			PlaylistLoadedMessage(const FErrorDetail& PlayerResult, const HTTP::FConnectionInfo* InConnectionInfo, Playlist::EListType InListType, Playlist::ELoadType InLoadType)
+			PlaylistLoadedMessage(const FErrorDetail& PlayerResult, const HTTP::FConnectionInfo* InConnectionInfo, Playlist::EListType InListType, Playlist::ELoadType InLoadType, int32 InAttempts)
 				: Result(PlayerResult)
 				, ListType(InListType)
 				, LoadType(InLoadType)
+				, Attempts(InAttempts)
 			{
 				if (InConnectionInfo)
 				{
-					// Have to make a dedicated copy of the connection info in order to get a copy of the retry info at this point in time.
 					ConnectionInfo = *InConnectionInfo;
 				}
 			}
-			HTTP::FConnectionInfo	ConnectionInfo;
-			FErrorDetail			Result;
-			Playlist::EListType		ListType;
-			Playlist::ELoadType		LoadType;
+			HTTP::FConnectionInfo ConnectionInfo;
+			FErrorDetail Result;
+			Playlist::EListType ListType;
+			Playlist::ELoadType LoadType;
+			int32 Attempts;
 		};
 
 	};
 
 
 } // namespace Electra
-
-

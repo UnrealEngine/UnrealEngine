@@ -1858,6 +1858,7 @@ void FElectraPlayer::AddCommonAnalyticsAttributes(TArray<FAnalyticsEventAttribut
 	InOutParamArray.Add(FAnalyticsEventAttribute(TEXT("Utc"), static_cast<double>(FDateTime::UtcNow().ToUnixTimestamp())));
 	InOutParamArray.Add(FAnalyticsEventAttribute(TEXT("OS"), FString::Printf(TEXT("%s"), *AnalyticsOSVersion)));
 	InOutParamArray.Add(FAnalyticsEventAttribute(TEXT("GPUAdapter"), AnalyticsGPUType));
+	++AnalyticsInstanceEventCount;
 	StatisticsLock.Lock();
 	for(int32 nI=0, nIMax=UE_ARRAY_COUNT(AnalyticsCustomValues); nI<nIMax; ++nI)
 	{
@@ -2118,11 +2119,11 @@ void FElectraPlayer::HandlePlayerEventReceivedMainPlaylist(const FString& Effect
 	Statistics.LastState = "Preparing";
 
 
-	// Enqueue a "MasterPlaylist" event.
-	static const FString kEventNameElectraMasterPlaylist(TEXT("Electra.MasterPlaylist"));
-	if (Electra::IsAnalyticsEventEnabled(kEventNameElectraMasterPlaylist))
+	// Enqueue a "MainPlaylist" event.
+	static const FString kEventNameElectraMainPlaylist(TEXT("Electra.MainPlaylist"));
+	if (Electra::IsAnalyticsEventEnabled(kEventNameElectraMainPlaylist))
 	{
-		TSharedPtr<FAnalyticsEvent> AnalyticEvent = CreateAnalyticsEvent(kEventNameElectraMasterPlaylist);
+		TSharedPtr<FAnalyticsEvent> AnalyticEvent = CreateAnalyticsEvent(kEventNameElectraMainPlaylist);
 		AnalyticEvent->ParamArray.Add(FAnalyticsEventAttribute(TEXT("URL"), *EffectiveURL));
 		EnqueueAnalyticsEvent(AnalyticEvent);
 	}
@@ -2171,16 +2172,7 @@ void FElectraPlayer::HandlePlayerEventReceivedPlaylists()
 												VideoStreamMetaData[0].StreamDetails[i].Bandwidth);
 		}
 	}
-
 	SelectedVideoTrackIndex = NumTracksVideo ? 0 : -1;
-
-	// Enqueue a "PlaylistsLoaded" event.
-	static const FString kEventNameElectraPlaylistLoaded(TEXT("Electra.PlaylistsLoaded"));
-	if (Electra::IsAnalyticsEventEnabled(kEventNameElectraPlaylistLoaded))
-	{
-		TSharedPtr<FAnalyticsEvent> AnalyticEvent = CreateAnalyticsEvent(kEventNameElectraPlaylistLoaded);
-		EnqueueAnalyticsEvent(AnalyticEvent);
-	}
 
 	// Get the audio bitrates and populate our number of segments per bitrate map.
 	TArray<Electra::FTrackMetadata> AudioStreamMetaData;
@@ -2194,6 +2186,7 @@ void FElectraPlayer::HandlePlayerEventReceivedPlaylists()
 												AudioStreamMetaData[0].StreamDetails[i].Bandwidth);
 		}
 	}
+	SelectedAudioTrackIndex = NumTracksAudio ? 0 : -1;
 
 	TArray<Electra::FTrackMetadata> SubtitleStreamMetaData;
 	CurrentPlayer->AdaptivePlayer->GetTrackMetadata(SubtitleStreamMetaData, Electra::EStreamType::Subtitle);
@@ -2212,6 +2205,14 @@ void FElectraPlayer::HandlePlayerEventReceivedPlaylists()
 	InitialSubtitleAttributes.Language_ISO639 = PlaystartOptions.InitialSubtitleTrackAttributes.Language_ISO639;
 	InitialSubtitleAttributes.OverrideIndex = PlaystartOptions.InitialSubtitleTrackAttributes.TrackIndexOverride;
 	CurrentPlayer->AdaptivePlayer->SetInitialStreamAttributes(Electra::EStreamType::Subtitle, InitialSubtitleAttributes);
+
+	// Enqueue a "PlaylistsLoaded" event.
+	static const FString kEventNameElectraPlaylistLoaded(TEXT("Electra.PlaylistsLoaded"));
+	if (Electra::IsAnalyticsEventEnabled(kEventNameElectraPlaylistLoaded))
+	{
+		TSharedPtr<FAnalyticsEvent> AnalyticEvent = CreateAnalyticsEvent(kEventNameElectraPlaylistLoaded);
+		EnqueueAnalyticsEvent(AnalyticEvent);
+	}
 
 	// Trigger preloading unless forbidden.
 	if (PlaystartOptions.bDoNotPreload == false)
@@ -2477,6 +2478,20 @@ void FElectraPlayer::HandlePlayerEventSegmentDownload(const Electra::Metrics::FS
 	else if (SegmentDownloadStats.StreamType == Electra::EStreamType::Audio)
 	{
 		Statistics.NumAudioDatabytesStreamed += SegmentDownloadStats.NumBytesDownloaded;
+		if (!Statistics.AudioSegmentBitratesStreamed.Contains(SegmentDownloadStats.Bitrate))
+		{
+			Statistics.AudioSegmentBitratesStreamed.Add(SegmentDownloadStats.Bitrate, 0);
+		}
+		++Statistics.AudioSegmentBitratesStreamed[SegmentDownloadStats.Bitrate];
+
+		if (Statistics.bIsInitiallyDownloading && NumTracksVideo == 0)	// Do this just for audio-only presentations.
+		{
+			Statistics.InitialBufferingBandwidth.AddSample(8*SegmentDownloadStats.NumBytesDownloaded / (SegmentDownloadStats.TimeToDownload > 0.0 ? SegmentDownloadStats.TimeToDownload : 1.0), SegmentDownloadStats.TimeToFirstByte);
+			if (Statistics.InitialBufferingDuration > 0.0)
+			{
+				Statistics.bIsInitiallyDownloading = false;
+			}
+		}
 	}
 	if (SegmentDownloadStats.bWasSuccessful)
 	{
@@ -2960,30 +2975,6 @@ void FElectraPlayer::HandlePlayerEventDroppedAudioFrame()
 }
 
 
-void FElectraPlayer::FDroppedFrameStats::AddNewDrop(const FTimespan& InFrameTime, const FTimespan& InPlayerTime, void* InPtrElectraPlayer, void* InPtrCurrentPlayer)
-{
-	double Now = FPlatformTime::Seconds();
-	++NumTotalDropped;
-
-	FTimespan Diff = InPlayerTime - InFrameTime;
-	if (Diff > WorstDeltaTime)
-	{
-		WorstDeltaTime = Diff;
-	}
-
-	if (Now - SystemTimeAtLastReport >= LogWarningAfterSeconds)
-	{
-		FString Type = FrameType == EFrameType::VideoFrame ? TEXT("video") :
-					   FrameType == EFrameType::AudioFrame ? TEXT("audio") :
-					   TEXT("<unknown>");
-
-		//UE_LOG(LogElectraPlayer, Log, TEXT("[%u] dropped %s %s @ %s. %d drops so far. Worst delta %.3f ms"), InPtrElectraPlayer, *Type, *InFrameTime.ToString(TEXT("%h:%m:%s.%f")), *InPlayerTime.ToString(TEXT("%h:%m:%s.%f")), NumTotalDropped, WorstDeltaTime.GetTotalMilliseconds());
-		SystemTimeAtLastReport = Now;
-	}
-
-	PlayerTimeAtLastReport = InPlayerTime;
-}
-
 void FElectraPlayer::FStatistics::AddMessageToHistory(FString InMessage)
 {
 	if (MessageHistoryBuffer.Num() >= 20)
@@ -3026,13 +3017,18 @@ void FElectraPlayer::UpdatePlayEndStatistics()
 
 void FElectraPlayer::LogStatistics()
 {
-	FString SegsPerStream;
+	FString VideoSegsPerStream;
+	FString AudioSegsPerStream;
 
 	FScopeLock Lock(&StatisticsLock);
 
 	for(const TPair<int32, uint32>& pair : Statistics.VideoSegmentBitratesStreamed)
 	{
-		SegsPerStream += FString::Printf(TEXT("%d : %u\n"), pair.Key, pair.Value);
+		VideoSegsPerStream += FString::Printf(TEXT("%d : %u\n"), pair.Key, pair.Value);
+	}
+	for(const TPair<int32, uint32>& pair : Statistics.AudioSegmentBitratesStreamed)
+	{
+		AudioSegsPerStream += FString::Printf(TEXT("%d : %u\n"), pair.Key, pair.Value);
 	}
 
 	TSharedPtr<IElectraPlayerAdapterDelegate, ESPMode::ThreadSafe> PinnedAdapterDelegate = AdapterDelegate.Pin();
@@ -3072,7 +3068,8 @@ void FElectraPlayer::LogStatistics()
 			"Number of audio drastic downswitches: %d\n"\
 			"Bytes of video data streamed: %lld\n"\
 			"Bytes of audio data streamed: %lld\n"\
-			"Number of segments fetched across all quality levels:\n%s"\
+			"Number of video segments fetched across all quality levels:\n%s"\
+			"Number of audio segments fetched across all quality levels:\n%s"\
 			"Currently active playlist URL: %s\n"\
 			"Currently active resolution: %d * %d\n" \
 			"Current state: %s\n" \
@@ -3111,7 +3108,8 @@ void FElectraPlayer::LogStatistics()
 			Statistics.NumAudioQualityDrasticDownswitches,
 			(long long int)Statistics.NumVideoDatabytesStreamed,
 			(long long int)Statistics.NumAudioDatabytesStreamed,
-			*SegsPerStream,
+			*VideoSegsPerStream,
+			*AudioSegsPerStream,
 			*SanitizeMessage(Statistics.CurrentlyActivePlaylistURL),
 			Statistics.CurrentlyActiveResolutionWidth,
 			Statistics.CurrentlyActiveResolutionHeight,
@@ -3173,7 +3171,7 @@ void FElectraPlayer::SendAnalyticMetrics(const TSharedPtr<IAnalyticsProviderET>&
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("MessageHistory"), MessageHistory));
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("LastError"), Statistics.LastError));
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("FinalVideoResolution"), FString::Printf(TEXT("%d*%d"), Statistics.CurrentlyActiveResolutionWidth, Statistics.CurrentlyActiveResolutionHeight)));
-	ParamArray.Add(FAnalyticsEventAttribute(TEXT("TimeElapsedToMasterPlaylist"), Statistics.TimeToLoadMainPlaylist));
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("TimeElapsedToMainPlaylist"), Statistics.TimeToLoadMainPlaylist));
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("TimeElapsedToPlaylists"), Statistics.TimeToLoadStreamPlaylists));
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("InitialAvgBufferingBandwidth"), Statistics.InitialBufferingBandwidth.GetAverageBandwidth()));
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("InitialAvgBufferingLatency"), Statistics.InitialBufferingBandwidth.GetAverageLatency()));
@@ -3206,20 +3204,19 @@ void FElectraPlayer::SendAnalyticMetrics(const TSharedPtr<IAnalyticsProviderET>&
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("Rebuffering.MaxDuration"), Statistics.LongestRebufferingDuration));
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("NumBytesStreamedAudio"), (double) Statistics.NumAudioDatabytesStreamed));
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("NumBytesStreamedVideo"), (double) Statistics.NumVideoDatabytesStreamed));
-	ParamArray.Add(FAnalyticsEventAttribute(TEXT("NumVideoFramesDropped"), Statistics.DroppedVideoFrames.NumTotalDropped));
-	ParamArray.Add(FAnalyticsEventAttribute(TEXT("WorstVideoTimeDeltaMillis"), Statistics.DroppedVideoFrames.WorstDeltaTime.GetTotalMilliseconds()));
-	ParamArray.Add(FAnalyticsEventAttribute(TEXT("NumAudioFramesDropped"), Statistics.DroppedAudioFrames.NumTotalDropped));
-	ParamArray.Add(FAnalyticsEventAttribute(TEXT("WorstAudioTimeDeltaMillis"), Statistics.DroppedAudioFrames.WorstDeltaTime.GetTotalMilliseconds()));
 	FString SegsPerStream;
 	for(const TPair<int32, uint32>& pair : Statistics.VideoSegmentBitratesStreamed)
 	{
 		SegsPerStream += FString::Printf(TEXT("%d:%u;"), pair.Key, pair.Value);
 	}
 	ParamArray.Add(FAnalyticsEventAttribute(TEXT("VideoSegmentFetchStats"), *SegsPerStream));
+	SegsPerStream.Empty();
+	for(const TPair<int32, uint32>& pair : Statistics.AudioSegmentBitratesStreamed)
+	{
+		SegsPerStream += FString::Printf(TEXT("%d:%u;"), pair.Key, pair.Value);
+	}
+	ParamArray.Add(FAnalyticsEventAttribute(TEXT("AudioSegmentFetchStats"), *SegsPerStream));
 
-	ParamArray.Add(FAnalyticsEventAttribute(TEXT("SubtitlesURL"), Statistics.SubtitlesURL));
-	ParamArray.Add(FAnalyticsEventAttribute(TEXT("SubtitlesResponseTime"), Statistics.SubtitlesResponseTime));
-	ParamArray.Add(FAnalyticsEventAttribute(TEXT("SubtitlesLastError"), Statistics.SubtitlesLastError));
 	StatisticsLock.Unlock();
 
 	AnalyticsProvider->RecordEvent(TEXT("Electra.FinalMetrics"), MoveTemp(ParamArray));
@@ -3273,14 +3270,12 @@ void FElectraPlayer::ReportVideoStreamingError(const FGuid& InPlayerGuid, const 
 
 void FElectraPlayer::ReportSubtitlesMetrics(const FGuid& InPlayerGuid, const FString& URL, double ResponseTime, const FString& LastError)
 {
+/*
 	if (PlayerGuid != InPlayerGuid)
 	{
 		return;
 	}
-
-	Statistics.SubtitlesURL = URL;
-	Statistics.SubtitlesResponseTime = ResponseTime;
-	Statistics.SubtitlesLastError = LastError;
+*/
 }
 
 void FElectraPlayer::MediaStateOnPreparingFinished()
@@ -3490,4 +3485,4 @@ IElectraPlayerInterface* FElectraPlayerRuntimeFactory::CreatePlayer(const TShare
 	FElectraPlayerReportSubtitlesMetricsDelegate& InReportSubtitlesFileMetricsDelegate)
 {
 	return new FElectraPlayer(AdapterDelegate, InSendAnalyticMetricsDelegate, InSendAnalyticMetricsPerMinuteDelegate, InReportVideoStreamingErrorDelegate, InReportSubtitlesFileMetricsDelegate);
-};
+}

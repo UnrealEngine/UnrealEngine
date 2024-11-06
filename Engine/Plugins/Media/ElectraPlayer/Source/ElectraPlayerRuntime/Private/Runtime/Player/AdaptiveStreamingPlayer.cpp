@@ -2041,12 +2041,12 @@ void FAdaptiveStreamingPlayer::HandleSessionMessage(TSharedPtrTS<IPlayerMessage>
 		IPlaylistReader::PlaylistDownloadMessage* pMsg = static_cast<IPlaylistReader::PlaylistDownloadMessage *>(SessionMessage.Get());
 		Metrics::FPlaylistDownloadStats stats;
 		stats.bWasSuccessful = !pMsg->GetConnectionInfo().StatusInfo.ErrorDetail.IsSet();
-		stats.ListType  	 = pMsg->GetListType();
-		stats.LoadType  	 = pMsg->GetLoadType();
-		stats.URL   		 = pMsg->GetConnectionInfo().EffectiveURL;
-		stats.FailureReason  = pMsg->GetConnectionInfo().StatusInfo.ErrorDetail.GetMessage();
+		stats.ListType = pMsg->GetListType();
+		stats.LoadType = pMsg->GetLoadType();
+		stats.URL = pMsg->GetConnectionInfo().EffectiveURL;
+		stats.FailureReason = pMsg->GetConnectionInfo().StatusInfo.ErrorDetail.GetMessage();
 		stats.HTTPStatusCode = pMsg->GetConnectionInfo().StatusInfo.HTTPStatus;
-		stats.RetryNumber    = pMsg->GetConnectionInfo().RetryInfo.IsValid() ? pMsg->GetConnectionInfo().RetryInfo->AttemptNumber : 0;
+		stats.RetryNumber = Utils::Max(pMsg->GetAttempts() - 1, 0);
 		DispatchEvent(FMetricEvent::ReportPlaylistDownload(stats));
 	}
 	// Playlist fetched & parsed?
