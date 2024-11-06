@@ -756,7 +756,6 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 			else
 			{
 				LightData.WorldPosition = FDFVector3{};
-				LightData.Color = FVector3f::ZeroVector;
 				LightData.InvRadius = 0.0f;
 			}
 
@@ -793,7 +792,6 @@ void FGPUScene::InitLightData(const FLightSceneInfoCompact& LightInfoCompact, bo
 	// FLightRenderParameters fields
 	DataOut.WorldPosition = FDFVector3{ LightParams.WorldPosition };
 	DataOut.InvRadius = LightParams.InvRadius;
-	DataOut.Color = LightParams.Color;
 	DataOut.FalloffExponent = LightParams.FalloffExponent;
 	DataOut.Direction = LightParams.Direction;
 	DataOut.SpecularScale = LightParams.SpecularScale;
@@ -805,12 +803,7 @@ void FGPUScene::InitLightData(const FLightSceneInfoCompact& LightInfoCompact, bo
 	DataOut.SourceLength = LightParams.SourceLength;
 	DataOut.RectLightBarnCosAngle = LightParams.RectLightBarnCosAngle;
 	DataOut.RectLightBarnLength = LightParams.RectLightBarnLength;
-	DataOut.RectLightAtlasUVOffset = LightParams.RectLightAtlasUVOffset;
-	DataOut.RectLightAtlasUVScale = LightParams.RectLightAtlasUVScale;
-	DataOut.RectLightAtlasMaxLevel = LightParams.RectLightAtlasMaxLevel;
 	DataOut.InverseExposureBlend = LightParams.InverseExposureBlend;
-	DataOut.IESAtlasIndex = LightParams.IESAtlasIndex;
-	DataOut.LightTypeAndShadowMapChannelMaskPacked = LightInfo.PackLightTypeAndShadowMapChannelMask(bAllowStaticLighting);
 }
 
 void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUB, FRDGExternalAccessQueue& ExternalAccessQueue, const UE::Tasks::FTask& UpdateTaskPrerequisites, const FUpdateFromComputeCommands& UpdatesFromCompute)

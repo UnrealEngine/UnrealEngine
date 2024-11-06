@@ -1404,22 +1404,21 @@ RWByteAddressBuffer GPUSceneLightsRW;
 #define GPUSceneLightsBuffer Scene.GPUScene.GPUSceneLightData
 #endif
 
-FLightSceneData GetLightSceneData(int LightId)
+FLightSceneData GetLightSceneData(uint LightId)
 {
 #if 0
 	return GPUSceneLightsBuffer.Load<FLightSceneData>(LightId * sizeof(FLightSceneData));
 #else
 	FLightSceneData Output;
 
-	uint Offset = LightId * sizeof(FLightSceneData);
+	uint Offset = LightId * (uint)sizeof(FLightSceneData);
 
 	LoadAndIncrementOffset(Output.WorldPosition.High, GPUSceneLightsBuffer, Offset);
 	LoadAndIncrementOffset(Output.WorldPosition.Low, GPUSceneLightsBuffer, Offset);
 	LoadAndIncrementOffset(Output.InvRadius, GPUSceneLightsBuffer, Offset);
 	LoadAndIncrementOffset(Output.FalloffExponent, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.Color, GPUSceneLightsBuffer, Offset);
 	LoadAndIncrementOffset(Output.Direction, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.LightTypeAndShadowMapChannelMaskPacked, GPUSceneLightsBuffer, Offset);
+	LoadAndIncrementOffset(Output.InverseExposureBlend, GPUSceneLightsBuffer, Offset);
 	LoadAndIncrementOffset(Output.Tangent, GPUSceneLightsBuffer, Offset);
 	LoadAndIncrementOffset(Output.SourceRadius, GPUSceneLightsBuffer, Offset);
 	LoadAndIncrementOffset(Output.SpotAngles, GPUSceneLightsBuffer, Offset);
@@ -1427,11 +1426,6 @@ FLightSceneData GetLightSceneData(int LightId)
 	LoadAndIncrementOffset(Output.SourceLength, GPUSceneLightsBuffer, Offset);
 	LoadAndIncrementOffset(Output.RectLightBarnCosAngle, GPUSceneLightsBuffer, Offset);
 	LoadAndIncrementOffset(Output.RectLightBarnLength, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.RectLightAtlasUVOffset, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.RectLightAtlasUVScale, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.RectLightAtlasMaxLevel, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.InverseExposureBlend, GPUSceneLightsBuffer, Offset);
-	LoadAndIncrementOffset(Output.IESAtlasIndex, GPUSceneLightsBuffer, Offset);
 	LoadAndIncrementOffset(Output.SpecularScale, GPUSceneLightsBuffer, Offset);
 	LoadAndIncrementOffset(Output.DiffuseScale, GPUSceneLightsBuffer, Offset);
 #endif

@@ -1281,6 +1281,8 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 			{
 				SCOPED_NAMED_EVENT(PrepareLightViewData, FColor::Green);
 
+				const bool bAllowStaticLighting = IsStaticLightingAllowed();
+
 				for (int32 SortedIndex = SortedLightSet.SimpleLightsEnd; SortedIndex < SortedLightSet.SortedLights.Num(); ++SortedIndex)
 				{
 					const FSortedLightSceneInfo& SortedLightInfo = SortedLightSet.SortedLights[SortedIndex];
@@ -1304,6 +1306,8 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 						continue;
 					}
 
+					FLightViewData& CurrentLightViewData = LightViewData[LightSceneId];
+
 					if (LightSceneInfo->ShouldRenderLight(View))
 					{
 						FLightRenderParameters LightParameters;
@@ -1320,17 +1324,27 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 
 						const int32 VirtualShadowMapId = ViewFamily.EngineShowFlags.DynamicShadows ? VisibleLightInfos[LightSceneId].GetVirtualShadowMapId(&View) : INDEX_NONE;
 
-						LightViewData[LightSceneId].TranslatedWorldPosition = FVector3f(LightParameters.WorldPosition + View.ViewMatrices.GetPreViewTranslation());
-						LightViewData[LightSceneId].ColorScale = LightFade * LightParameters.GetLightExposureScale(Exposure);
-						LightViewData[LightSceneId].VolumetricScatteringIntensity = VolumetricScatteringIntensity;
-						LightViewData[LightSceneId].VirtualShadowMapId = VirtualShadowMapId;
+						CurrentLightViewData.TranslatedWorldPosition = FVector3f(LightParameters.WorldPosition + View.ViewMatrices.GetPreViewTranslation());
+						CurrentLightViewData.Color = FVector3f(LightParameters.Color) * LightFade * LightParameters.GetLightExposureScale(Exposure);
+						CurrentLightViewData.VolumetricScatteringIntensity = VolumetricScatteringIntensity;
+						CurrentLightViewData.VirtualShadowMapId = VirtualShadowMapId;
+						CurrentLightViewData.LightTypeAndShadowMapChannelMaskPacked = LightSceneInfo->PackLightTypeAndShadowMapChannelMask(bAllowStaticLighting);
+						CurrentLightViewData.RectLightAtlasUVOffset = LightParameters.RectLightAtlasUVOffset;
+						CurrentLightViewData.RectLightAtlasUVScale = LightParameters.RectLightAtlasUVScale;
+						CurrentLightViewData.RectLightAtlasMaxLevel = LightParameters.RectLightAtlasMaxLevel;
+						CurrentLightViewData.IESAtlasIndex = LightParameters.IESAtlasIndex;
 					}
 					else
 					{
-						LightViewData[LightSceneId].TranslatedWorldPosition = FVector3f::ZeroVector;
-						LightViewData[LightSceneId].ColorScale = 0.0f;
-						LightViewData[LightSceneId].VolumetricScatteringIntensity = 0.0f;
-						LightViewData[LightSceneId].VirtualShadowMapId = INDEX_NONE;
+						CurrentLightViewData.TranslatedWorldPosition = FVector3f::ZeroVector;
+						CurrentLightViewData.Color = FVector3f::ZeroVector;
+						CurrentLightViewData.VolumetricScatteringIntensity = 0.0f;
+						CurrentLightViewData.VirtualShadowMapId = INDEX_NONE;
+						CurrentLightViewData.LightTypeAndShadowMapChannelMaskPacked = 0;
+						CurrentLightViewData.RectLightAtlasUVOffset = FVector2f::ZeroVector;
+						CurrentLightViewData.RectLightAtlasUVScale = FVector2f::ZeroVector;
+						CurrentLightViewData.RectLightAtlasMaxLevel = FLightRenderParameters::GetRectLightAtlasInvalidMIPLevel();
+						CurrentLightViewData.IESAtlasIndex = INDEX_NONE;
 					}
 				}
 			}, PrerequisiteTask);

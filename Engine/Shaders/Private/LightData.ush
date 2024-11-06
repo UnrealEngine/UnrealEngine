@@ -509,11 +509,11 @@ FDeferredLightData ConvertToDeferredLight(FLightSceneData In, FLightViewData InV
 {
 	FDeferredLightData Out = (FDeferredLightData)0;
 
-	const uint LightType = UnpackLightType(In.LightTypeAndShadowMapChannelMaskPacked);
+	const uint LightType = UnpackLightType(InViewData.LightTypeAndShadowMapChannelMaskPacked);
 
 	Out.TranslatedWorldPosition = InViewData.TranslatedWorldPosition;
 	Out.InvRadius				= In.InvRadius;
-	Out.Color					= In.Color.xyz * InViewData.ColorScale;
+	Out.Color					= InViewData.Color;
 	Out.FalloffExponent			= In.FalloffExponent;
 	Out.Direction				= In.Direction;
 	Out.SpotAngles				= In.SpotAngles;
@@ -531,14 +531,14 @@ FDeferredLightData ConvertToDeferredLight(FLightSceneData In, FLightViewData InV
 
 	Out.RectLightData.BarnCosAngle = In.RectLightBarnCosAngle;
 	Out.RectLightData.BarnLength = In.RectLightBarnLength;
-	Out.RectLightData.AtlasData.AtlasMaxLevel = In.RectLightAtlasMaxLevel;
-	Out.RectLightData.AtlasData.AtlasUVOffset = In.RectLightAtlasUVOffset;
-	Out.RectLightData.AtlasData.AtlasUVScale = In.RectLightAtlasUVScale;
+	Out.RectLightData.AtlasData.AtlasMaxLevel = InViewData.RectLightAtlasMaxLevel;
+	Out.RectLightData.AtlasData.AtlasUVOffset = InViewData.RectLightAtlasUVOffset;
+	Out.RectLightData.AtlasData.AtlasUVScale = InViewData.RectLightAtlasUVScale;
 
-	Out.IESAtlasIndex					= In.IESAtlasIndex;
-	Out.LightFunctionAtlasLightIndex	= UnpackLightFunctionAtlasIndex(In.LightTypeAndShadowMapChannelMaskPacked);
+	Out.IESAtlasIndex					= InViewData.IESAtlasIndex;
+	Out.LightFunctionAtlasLightIndex	= UnpackLightFunctionAtlasIndex(InViewData.LightTypeAndShadowMapChannelMaskPacked);
 
-	Out.bAffectsTranslucentLighting = UnpackAffectsTranslucentLighting(In.LightTypeAndShadowMapChannelMaskPacked);
+	Out.bAffectsTranslucentLighting = UnpackAffectsTranslucentLighting(InViewData.LightTypeAndShadowMapChannelMaskPacked);
 
 	// Shadow
 	// * Static shadowing uses ShadowMapChannel, 
@@ -547,18 +547,18 @@ FDeferredLightData ConvertToDeferredLight(FLightSceneData In, FLightViewData InV
 	// * ShadowMapChannelMask	= [3:0]
 	// * PreviewShadowMapChannel= [7:4] 
 	// * LightingChannelMask    = [8:10] 
-	Out.ShadowedBits				= (In.LightTypeAndShadowMapChannelMaskPacked & 0xFF) != 0 ? 1 : 0;
-	Out.ShadowMapChannelMask		= UnpackShadowMapChannelMask(In.LightTypeAndShadowMapChannelMaskPacked);
+	Out.ShadowedBits				= (InViewData.LightTypeAndShadowMapChannelMaskPacked & 0xFF) != 0 ? 1 : 0;
+	Out.ShadowMapChannelMask		= UnpackShadowMapChannelMask(InViewData.LightTypeAndShadowMapChannelMaskPacked);
 	return Out;
 }
 
 // Helper function for converting FLightSceneData into FLightShaderParameters
-FLightShaderParameters ConvertToLightShaderParameters(FLightSceneData In)
+FLightShaderParameters ConvertToLightShaderParameters(FLightSceneData In, FLightViewData InViewData)
 {
 	FLightShaderParameters Out;
 	Out.TranslatedWorldPosition	= DFFastAddDemote(In.WorldPosition, PrimaryView.PreViewTranslation);
 	Out.InvRadius				= In.InvRadius;
-	Out.Color					= In.Color.xyz;
+	Out.Color					= InViewData.Color;
 	Out.FalloffExponent			= In.FalloffExponent;
 	Out.Direction				= In.Direction;
 	Out.Tangent					= In.Tangent;
@@ -570,9 +570,9 @@ FLightShaderParameters ConvertToLightShaderParameters(FLightSceneData In)
 	Out.SourceLength			= In.SourceLength;
 	Out.RectLightBarnCosAngle	= In.RectLightBarnCosAngle;
 	Out.RectLightBarnLength		= In.RectLightBarnLength;
-	Out.RectLightAtlasUVOffset	= In.RectLightAtlasUVOffset;
-	Out.RectLightAtlasUVScale	= In.RectLightAtlasUVScale;
-	Out.RectLightAtlasMaxLevel	= In.RectLightAtlasMaxLevel;
+	Out.RectLightAtlasUVOffset	= InViewData.RectLightAtlasUVOffset;
+	Out.RectLightAtlasUVScale	= InViewData.RectLightAtlasUVScale;
+	Out.RectLightAtlasMaxLevel	= InViewData.RectLightAtlasMaxLevel;
 	return Out;
 }
 

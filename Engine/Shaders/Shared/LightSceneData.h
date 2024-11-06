@@ -27,14 +27,10 @@ struct FLightSceneData
 	// The exponent for the falloff of the light intensity from the distance.
 	float FalloffExponent;
 
-	// Color of the light.
-	float4 Color;
-
 	// Direction of the light if applies.
 	float3 Direction;
 
-	// Extra fields
-	uint LightTypeAndShadowMapChannelMaskPacked;
+	float InverseExposureBlend;
 
 	// One tangent of the light if applies.
 	// Note: BiTangent is on purpose not stored for memory optimisation purposes.
@@ -58,25 +54,11 @@ struct FLightSceneData
 	// Barn door length for rect light
 	float RectLightBarnLength;
 
-	// Rect. light atlas transformation
-	float2 RectLightAtlasUVOffset;
-	float2 RectLightAtlasUVScale;
-	float RectLightAtlasMaxLevel;
-
-	float InverseExposureBlend;
-
-	// could pack IESAtlasIndex with other data in the future since it doesn't require 32 bits
-	// FLocalLightData packs it in 16 bits (see UnpackLigthIESAtlasIndex(...))
-	// could probably go down to 8 bits (with some logic in GIESTextureManager to warn about overflow)
-	float IESAtlasIndex;
-
 	// Factor to applies on the specular.
 	float SpecularScale;
 
 	// Factor to applies on the diffuse.
 	float DiffuseScale;
-
-	float Padding;
 };
 
 #ifdef __cplusplus
