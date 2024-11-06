@@ -4839,6 +4839,11 @@ FStateTreeEventQueueExecutionContext::FStateTreeEventQueueExecutionContext(const
 {
 }
 
+bool FStateTreeEventQueueExecutionContext::IsValid() const
+{
+	return StateTree.IsReadyToRun() && Storage.GetExecutionState().TreeRunStatus == EStateTreeRunStatus::Running;
+}
+
 void FStateTreeEventQueueExecutionContext::SendEvent(const FGameplayTag Tag, const FConstStructView Payload, const FName Origin) const
 {
 	STATETREE_LOG_AND_TRACE(Verbose, Log, TEXT("Send Event '%s'"), *Tag.ToString());
@@ -4877,6 +4882,13 @@ FStateTreeWeakEventQueueExecutionContext::FStateTreeWeakEventQueueExecutionConte
 	, StateTree(InStateTree)
 	, Storage(InStorage)
 {
+}
+
+bool FStateTreeWeakEventQueueExecutionContext::IsValid() const
+{
+	TStrongObjectPtr<const UStateTree> StateTreePinned = StateTree.Pin();
+	TSharedPtr<FStateTreeInstanceStorage> InstanceStoragePinned = Storage.Pin();
+	return Owner.IsValid() && StateTreePinned && InstanceStoragePinned && StateTreePinned->IsReadyToRun() && InstanceStoragePinned->GetExecutionState().TreeRunStatus == EStateTreeRunStatus::Running;
 }
 
 const UObject* FStateTreeWeakEventQueueExecutionContext::GetOwner() const

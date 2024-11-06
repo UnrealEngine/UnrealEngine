@@ -937,6 +937,9 @@ public:
 	explicit FStateTreeEventQueueExecutionContext(const UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceStorage& Storage);
 
 public:
+	/** Indicates if the context is valid and able to run an instance of the associated StateTree asset. */
+	bool IsValid() const;
+
 	/** @return The owner of the context */
 	gsl::not_null<const UObject*> GetOwner() const
 	{
