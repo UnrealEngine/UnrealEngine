@@ -1110,6 +1110,8 @@ TSharedRef<FModuleWizardModel> DataChannel::CreateSpawnNDCModuleWizardModel()
 					ExecIndexNode->OpName = FName("Util::ExecIndex");
 					ExecIndexNode->SetFlags(RF_Transactional);
 					Graph->AddNode(ExecIndexNode, false, false);
+					ExecIndexNode->CreateNewGuid();
+					ExecIndexNode->PostPlacedNewNode();
 					ExecIndexNode->AllocateDefaultPins();
 					if (UEdGraphPin* EmitterIDInput = SpawnDataFunction->FindPin(FName("Spawned Particle Exec Index"), EGPD_Input))
 					{
