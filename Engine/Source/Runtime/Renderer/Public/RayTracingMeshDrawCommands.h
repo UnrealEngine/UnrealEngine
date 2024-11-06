@@ -74,14 +74,15 @@ public:
 	uint32 GeometrySegmentIndex = UINT_MAX;
 	uint8 InstanceMask = 0xFF;
 
-	bool bCastRayTracedShadows = true;
-	bool bOpaque = true;
-	bool bAlphaMasked = false;
-	bool bDecal = false;
-	bool bIsSky = false;
-	bool bIsTranslucent = false;
-	bool bTwoSided = false;
-	bool bReverseCulling = false;
+	bool bCastRayTracedShadows : 1 = true;
+	bool bOpaque : 1 = true;
+	bool bAlphaMasked : 1 = false;
+	bool bDecal : 1 = false;
+	bool bIsSky : 1 = false;
+	bool bIsTranslucent : 1 = false;
+	bool bTwoSided : 1 = false;
+	bool bReverseCulling : 1 = false;
+	bool bCanBeCached : 1 = false;
 
 	RENDERER_API void SetRayTracingShaderBindingsForHitGroup(
 		FRayTracingLocalShaderBindingWriter* BindingWriter,
@@ -91,7 +92,8 @@ public:
 		uint32 RecordIndex,
 		const FRHIRayTracingGeometry* RayTracingGeometry,
 		uint32 SegmentIndex,
-		uint32 HitGroupIndexInPipeline) const;
+		uint32 HitGroupIndexInPipeline,
+		ERayTracingLocalShaderBindingType BindingType) const;
 
 	UE_DEPRECATED(5.5, "Provide RayTracingGeometry and SBTSegmentIndex instead of InstanceIndex")
 	RENDERER_API void SetRayTracingShaderBindingsForHitGroup(
@@ -114,6 +116,13 @@ public:
 
 	RENDERER_API void UpdateFlags(FRayTracingCachedMeshCommandFlags& Flags) const;
 
+	bool HasGlobalUniformBufferBindings() const
+	{
+		return ViewUniformBufferParameter.IsBound() ||
+			SceneUniformBufferParameter.IsBound() ||
+			NaniteUniformBufferParameter.IsBound();
+	}
+
 private:
 	FShaderUniformBufferParameter ViewUniformBufferParameter;
 	FShaderUniformBufferParameter SceneUniformBufferParameter;
@@ -124,10 +133,17 @@ private:
 class FRayTracingShaderBindingData
 {
 public:
-	FRayTracingShaderBindingData(const FRayTracingMeshCommand* InRayTracingMeshCommand, const FRHIRayTracingGeometry* InRayTracingGeometry, uint32 InSBTRecordIndex, bool bInHidden)
+
+	FRayTracingShaderBindingData(
+		const FRayTracingMeshCommand* InRayTracingMeshCommand, 
+		const FRHIRayTracingGeometry* InRayTracingGeometry, 
+		uint32 InSBTRecordIndex, 
+		ERayTracingLocalShaderBindingType InBindingType, 
+		bool bInHidden)
 		: RayTracingMeshCommand(InRayTracingMeshCommand)
 		, RayTracingGeometry(InRayTracingGeometry)
 		, SBTRecordIndex(InSBTRecordIndex)
+		, BindingType(InBindingType)
 		, InstanceIndex(INDEX_NONE)
 		, bHidden(bInHidden)
 	{
@@ -139,6 +155,7 @@ public:
 		: RayTracingMeshCommand(InRayTracingMeshCommand)
 		, RayTracingGeometry(nullptr)
 		, SBTRecordIndex(INDEX_NONE)
+		, BindingType(ERayTracingLocalShaderBindingType::Transient)
 		, InstanceIndex(InInstanceIndex)
 		, bHidden(bInHidden)
 	{
@@ -150,6 +167,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	const FRayTracingMeshCommand* RayTracingMeshCommand;
 	const FRHIRayTracingGeometry* RayTracingGeometry;
 	uint32 SBTRecordIndex;
+	ERayTracingLocalShaderBindingType BindingType;
 	UE_DEPRECATED(5.5, "Provide RayTracingGeometry and SBTSegmentIndex instead of InstanceIndex")
 	uint32 InstanceIndex;
 	bool bHidden;
@@ -220,13 +238,13 @@ public:
 	FDynamicRayTracingMeshCommandContext
 	(
 		FDynamicRayTracingMeshCommandStorage& InDynamicCommandStorage,
-		FRayTracingShaderBindingDataOneFrameArray& InDirtyShaderBindings,
+		FRayTracingShaderBindingDataOneFrameArray& InShaderBindings,
 		const FRHIRayTracingGeometry* InRayTracingGeometry,
 		uint32 InGeometrySegmentIndex,
 		FRayTracingSBTAllocation* InSBTAllocation
 	) :
 		DynamicCommandStorage(InDynamicCommandStorage),
-		DirtyShaderBindings(InDirtyShaderBindings),
+		ShaderBindings(InShaderBindings),
 		RayTracingGeometry(InRayTracingGeometry),
 		GeometrySegmentIndex(InGeometrySegmentIndex),
 		SBTAllocation(InSBTAllocation),
@@ -238,13 +256,13 @@ public:
 	FDynamicRayTracingMeshCommandContext
 	(
 		FDynamicRayTracingMeshCommandStorage& InDynamicCommandStorage,
-		FRayTracingShaderBindingDataOneFrameArray& InDirtyShaderBindings,
+		FRayTracingShaderBindingDataOneFrameArray& InShaderBindings,
 		uint32 InGeometrySegmentIndex,
 		uint32 InRayTracingInstanceIndex,
 		uint32 InRayTracingDecalInstanceIndex = INDEX_NONE
 	) :
 		DynamicCommandStorage(InDynamicCommandStorage),
-		DirtyShaderBindings(InDirtyShaderBindings),
+		ShaderBindings(InShaderBindings),
 		RayTracingGeometry(nullptr),
 		GeometrySegmentIndex(InGeometrySegmentIndex),
 		SBTAllocation(nullptr),
@@ -264,7 +282,7 @@ public:
 
 private:
 	FDynamicRayTracingMeshCommandStorage& DynamicCommandStorage;
-	FRayTracingShaderBindingDataOneFrameArray& DirtyShaderBindings;
+	FRayTracingShaderBindingDataOneFrameArray& ShaderBindings;
 
 	const FRHIRayTracingGeometry* RayTracingGeometry;
 	uint32 GeometrySegmentIndex;

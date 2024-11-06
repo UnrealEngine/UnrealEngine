@@ -71,7 +71,7 @@ void FRayTracingShaderBindingTable::ResetDynamicAllocationData()
 	CurrentDynamicRangeOffset = AllocatedStaticSegmentSize * NumShaderSlotsPerGeometrySegment;
 }
 
-FShaderBindingTableRHIRef FRayTracingShaderBindingTable::AllocateRHI(
+FShaderBindingTableRHIRef FRayTracingShaderBindingTable::AllocateTransientRHI(
 	FRHICommandListBase& RHICmdList, 
 	ERayTracingShaderBindingMode ShaderBindingMode, 
 	ERayTracingHitGroupIndexingMode HitGroupIndexingMode,

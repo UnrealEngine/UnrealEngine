@@ -1332,7 +1332,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 
 			uint32 NumMissShaderSlots = 1;
 			uint32 NumCallableShaderSlots = 0;
-			SBT = RayTracingSBT.AllocateRHI(RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, NumMissShaderSlots, NumCallableShaderSlots, PSOInitializer.GetMaxLocalBindingDataSize());
+			SBT = RayTracingSBT.AllocateTransientRHI(RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, NumMissShaderSlots, NumCallableShaderSlots, PSOInitializer.GetMaxLocalBindingDataSize());
 
 			const int32 HiddenMaterialIndex = FindRayTracingHitGroupIndex(RayTracingPipelineState, HiddenMaterialShader, true);
 
@@ -1356,7 +1356,8 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 							ShaderBindingData.SBTRecordIndex + RAY_TRACING_SHADER_SLOT_MATERIAL,
 							ShaderBindingData.RayTracingGeometry,
 							MeshCommand.GeometrySegmentIndex,
-							MaterialShaderIndex);
+							MaterialShaderIndex,
+							ERayTracingLocalShaderBindingType::Transient);
 
 						MeshCommand.SetRayTracingShaderBindingsForHitGroup(BindingWriter.Get(),
 							View.ViewUniformBuffer,
@@ -1365,7 +1366,8 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 							ShaderBindingData.SBTRecordIndex + RAY_TRACING_SHADER_SLOT_SHADOW,
 							ShaderBindingData.RayTracingGeometry,
 							MeshCommand.GeometrySegmentIndex,
-							MaterialShaderIndex);
+							MaterialShaderIndex,
+							ERayTracingLocalShaderBindingType::Transient);
 					}
 				}
 
@@ -1382,7 +1384,8 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 						ShaderBindingData.SBTRecordIndex + RAY_TRACING_SHADER_SLOT_MATERIAL,
 						ShaderBindingData.RayTracingGeometry,
 						MeshCommand.GeometrySegmentIndex,
-						MaterialShaderIndex);
+						MaterialShaderIndex,
+						ERayTracingLocalShaderBindingType::Transient);
 
 					MeshCommand.SetRayTracingShaderBindingsForHitGroup(BindingWriter.Get(),
 						View.ViewUniformBuffer,
@@ -1391,7 +1394,8 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 						ShaderBindingData.SBTRecordIndex + RAY_TRACING_SHADER_SLOT_SHADOW,
 						ShaderBindingData.RayTracingGeometry,
 						MeshCommand.GeometrySegmentIndex,
-						MaterialShaderIndex);
+						MaterialShaderIndex,
+						ERayTracingLocalShaderBindingType::Transient);
 				}
 
 				{

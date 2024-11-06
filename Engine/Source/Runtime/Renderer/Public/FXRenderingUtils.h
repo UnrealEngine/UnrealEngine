@@ -77,7 +77,7 @@ namespace UE::FXRenderingUtils
 		RENDERER_API FRHIShaderResourceView* GetRayTracingSceneView(FRHICommandListBase& RHICmdList, const FSceneInterface* Scene);
 
 		RENDERER_API FShaderBindingTableRHIRef CreateShaderBindingTable(FRHICommandListBase& RHICmdList, const FSceneInterface* Scene,  uint32 LocalBindingDataSize);		
-		RENDERER_API TConstArrayView<FRayTracingShaderBindingData> GetDirtyRayTracingShaderBindings(const FSceneView& View);
+		RENDERER_API TConstArrayView<FRayTracingShaderBindingData> GetVisibleRayTracingShaderBindings(const FSceneView& View);
 
 		UE_DEPRECATED(5.3, "GetRayTracingSceneView now requires a command list.")
 		RENDERER_API FRHIShaderResourceView* GetRayTracingSceneView(const FSceneInterface* Scene);

@@ -281,15 +281,15 @@ FShaderBindingTableRHIRef UE::FXRenderingUtils::RayTracing::CreateShaderBindingT
 	if (const FScene* Scene = InScene->GetRenderScene())
 	{
 		const FRayTracingScene& RayTracingScene = Scene->RayTracingScene;
-		return Scene->RayTracingSBT.AllocateRHI(RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, RayTracingScene.NumMissShaderSlots, RayTracingScene.NumCallableShaderSlots, LocalBindingDataSize);
+		return Scene->RayTracingSBT.AllocateTransientRHI(RHICmdList, ERayTracingShaderBindingMode::RTPSO, ERayTracingHitGroupIndexingMode::Allow, RayTracingScene.NumMissShaderSlots, RayTracingScene.NumCallableShaderSlots, LocalBindingDataSize);
 	}
 
 	return nullptr;
 }
 
-TConstArrayView<FRayTracingShaderBindingData> UE::FXRenderingUtils::RayTracing::GetDirtyRayTracingShaderBindings(const FSceneView& View)
+TConstArrayView<FRayTracingShaderBindingData> UE::FXRenderingUtils::RayTracing::GetVisibleRayTracingShaderBindings(const FSceneView& View)
 {
-	return static_cast<const FViewInfo&>(View).DirtyRayTracingShaderBindings;
+	return static_cast<const FViewInfo&>(View).VisibleRayTracingShaderBindings;
 }
 
 #endif // RHI_RAYTRACING

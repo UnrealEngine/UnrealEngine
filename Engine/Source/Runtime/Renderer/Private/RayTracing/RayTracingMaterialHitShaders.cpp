@@ -642,14 +642,12 @@ FRHIRayTracingShader* GetRayTracingDefaultHiddenShader(const FGlobalShaderMap* S
 	return ShaderMap->GetShader<FHiddenMaterialHitGroup>().GetRayTracingShader();
 }
 
-
-
-void FDeferredShadingSceneRenderer::CreateRayTracingMaterialPipeline(
+void FDeferredShadingSceneRenderer::CreateMaterialRayTracingMaterialPipeline(
 	FRDGBuilder& GraphBuilder,
 	FViewInfo& View,
 	const TArrayView<FRHIRayTracingShader*>& RayGenShaderTable,
-	uint32& OutMaxLocalBindingDataSize
-)
+	uint32& OutMaxLocalBindingDataSize,
+	bool& bOutIsUsingFallbackRTPSO)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FDeferredShadingSceneRenderer::CreateRayTracingMaterialPipeline);
 	SCOPE_CYCLE_COUNTER(STAT_CreateRayTracingPipeline);
@@ -772,11 +770,12 @@ void FDeferredShadingSceneRenderer::CreateRayTracingMaterialPipeline(
 		// If pipeline was not found in cache, use the fallback from previous frame
 		check(FallbackPipelineState);
 		PipelineState = FallbackPipelineState;
+		bOutIsUsingFallbackRTPSO = true;
 	}
 
 	// Retrieve the binding data size from the actual used RTPSO because the requested RTPSO could still be non blocking async compiling
 	// and then we are using the RTPSO from the previous frame
-	OutMaxLocalBindingDataSize = GetRHIRayTracingPipelineStateMaxLocalBindingDataSize(PipelineState);
+	OutMaxLocalBindingDataSize = FMath::Max(OutMaxLocalBindingDataSize, GetRHIRayTracingPipelineStateMaxLocalBindingDataSize(PipelineState));
 
 	if (FallbackPipelineState != nullptr && PipelineState != FallbackPipelineState && bIsPathTracing && !View.bIsOfflineRender)
 	{
@@ -786,6 +785,29 @@ void FDeferredShadingSceneRenderer::CreateRayTracingMaterialPipeline(
 	}
 
 	check(PipelineState);
+	
+	FViewInfo& ReferenceView = Views[0];
+	ReferenceView.RayTracingMaterialPipeline = PipelineState;
+}
+
+void FDeferredShadingSceneRenderer::SetupMaterialRaytracingHitGroupBindings(FRDGBuilder& GraphBuilder, FViewInfo& View)
+{
+	FRayTracingPipelineState* PipelineState = View.RayTracingMaterialPipeline;
+
+	const bool bIsPathTracing = ViewFamily.EngineShowFlags.PathTracing;
+	const bool bSupportMeshDecals = bIsPathTracing;
+	const bool bMaterialsCompiled = AreRayTracingMaterialsCompiled(View.GetShaderPlatform());
+	const bool bEnableMaterials = bMaterialsCompiled && GEnableRayTracingMaterials != 0;
+	static auto CVarEnableShadowMaterials = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RayTracing.Shadows.EnableMaterials"));
+	const bool bEnableShadowMaterials = bMaterialsCompiled && (CVarEnableShadowMaterials ? CVarEnableShadowMaterials->GetInt() != 0 : true);
+
+	FRHIRayTracingShader* DefaultMissShader = bIsPathTracing ? GetPathTracingDefaultMissShader(View.ShaderMap) : GetRayTracingDefaultMissShader(View.ShaderMap);
+
+	FRHIRayTracingShader* OpaqueShadowShader = bIsPathTracing ? GetPathTracingDefaultOpaqueHitShader(View.ShaderMap) : GetRayTracingDefaultOpaqueShader(View.ShaderMap);
+	FRHIRayTracingShader* HiddenMaterialShader = bIsPathTracing ? GetPathTracingDefaultHiddenHitShader(View.ShaderMap) : GetRayTracingDefaultHiddenShader(View.ShaderMap);
+
+	FRHIRayTracingShader* OpaqueMeshDecalHitShader = GetDefaultOpaqueMeshDecalHitShader(View.ShaderMap);
+	FRHIRayTracingShader* HiddenMeshDecalHitShader = GetDefaultHiddenMeshDecalHitShader(View.ShaderMap);
 
 	const int32 OpaqueShadowMaterialIndex = FindRayTracingHitGroupIndex(PipelineState, OpaqueShadowShader, true);
 	const int32 HiddenMaterialIndex = FindRayTracingHitGroupIndex(PipelineState, HiddenMaterialShader, true);
@@ -793,11 +815,9 @@ void FDeferredShadingSceneRenderer::CreateRayTracingMaterialPipeline(
 	const int32 OpaqueMeshDecalHitGroupIndex = bSupportMeshDecals ? FindRayTracingHitGroupIndex(PipelineState, OpaqueMeshDecalHitShader, true) : INDEX_NONE;
 	const int32 HiddenMeshDecalHitGroupIndex = bSupportMeshDecals ? FindRayTracingHitGroupIndex(PipelineState, HiddenMeshDecalHitShader, true) : INDEX_NONE;
 
-	FViewInfo& ReferenceView = Views[0];
-
 	// material hit groups
 	{
-		const uint32 NumTotalDirtyBindings = View.DirtyRayTracingShaderBindings.Num();
+		const uint32 NumTotalDirtyBindings = View.VisibleRayTracingShaderBindings.Num();
 		const uint32 TargetBindingsPerTask = 1024;
 		const uint32 NumTasks = FMath::Max(1u, FMath::DivideAndRoundUp(NumTotalDirtyBindings, TargetBindingsPerTask));
 		const uint32 BindingsPerTask = FMath::DivideAndRoundUp(NumTotalDirtyBindings, NumTasks); // Evenly divide commands between tasks (avoiding potential short last task)
@@ -808,7 +828,7 @@ void FDeferredShadingSceneRenderer::CreateRayTracingMaterialPipeline(
 		for (uint32 TaskIndex = 0; TaskIndex < NumTasks; ++TaskIndex)
 		{
 			const uint32 FirstTaskBindingIndex = TaskIndex * BindingsPerTask;
-			const FRayTracingShaderBindingData* DirtyShaderBindings = View.DirtyRayTracingShaderBindings.GetData() + FirstTaskBindingIndex;
+			const FRayTracingShaderBindingData* DirtyShaderBindings = View.VisibleRayTracingShaderBindings.GetData() + FirstTaskBindingIndex;
 			const uint32 NumBindings = FMath::Min(BindingsPerTask, NumTotalDirtyBindings - FirstTaskBindingIndex);
 
 			FRayTracingLocalShaderBindingWriter* BindingWriter = new FRayTracingLocalShaderBindingWriter();
@@ -868,7 +888,8 @@ void FDeferredShadingSceneRenderer::CreateRayTracingMaterialPipeline(
 								BaseRecordIndex + RAY_TRACING_SHADER_SLOT_MATERIAL,
 								DirtyShaderBinding.RayTracingGeometry,
 								MeshCommand.GeometrySegmentIndex,
-								HitGroupIndex);
+								HitGroupIndex,
+								DirtyShaderBinding.BindingType);
 						}
 
 						// Bind shadow shader
@@ -880,6 +901,7 @@ void FDeferredShadingSceneRenderer::CreateRayTracingMaterialPipeline(
 							Binding.Geometry = DirtyShaderBinding.RayTracingGeometry;
 							Binding.SegmentIndex = MeshCommand.GeometrySegmentIndex;
 							Binding.ShaderIndexInPipeline = OpaqueMeshDecalHitGroupIndex;
+							Binding.BindingType = DirtyShaderBinding.BindingType;
 
 						}
 						else if (MeshCommand.bCastRayTracedShadows && !DirtyShaderBinding.bHidden)
@@ -891,6 +913,7 @@ void FDeferredShadingSceneRenderer::CreateRayTracingMaterialPipeline(
 								Binding.Geometry = DirtyShaderBinding.RayTracingGeometry;
 								Binding.SegmentIndex = MeshCommand.GeometrySegmentIndex;
 								Binding.ShaderIndexInPipeline = OpaqueShadowMaterialIndex;
+								Binding.BindingType = DirtyShaderBinding.BindingType;
 							}
 							else
 							{
@@ -903,7 +926,8 @@ void FDeferredShadingSceneRenderer::CreateRayTracingMaterialPipeline(
 									BaseRecordIndex + RAY_TRACING_SHADER_SLOT_SHADOW,
 									DirtyShaderBinding.RayTracingGeometry,
 									MeshCommand.GeometrySegmentIndex,
-									HitGroupIndex);
+									HitGroupIndex,
+									DirtyShaderBinding.BindingType);
 							}
 						}
 						else
@@ -913,14 +937,18 @@ void FDeferredShadingSceneRenderer::CreateRayTracingMaterialPipeline(
 							Binding.Geometry = DirtyShaderBinding.RayTracingGeometry;
 							Binding.SegmentIndex = MeshCommand.GeometrySegmentIndex;
 							Binding.ShaderIndexInPipeline = HiddenMaterialIndex;
+							Binding.BindingType = DirtyShaderBinding.BindingType;
 						}
 					}
 				});
 		}
 	}
 
+	// For now, only path tracing uses callable shaders (for decals). This is only enabled if the current platform supports callable shaders.
+	const bool bCallableShadersRequired = bIsPathTracing && RHISupportsRayTracingCallableShaders(View.Family->GetShaderPlatform());
 	if (bCallableShadersRequired)
 	{
+		FRHIRayTracingShader* DefaultCallableShader = View.ShaderMap->GetShader<FDefaultCallableShader>().GetRayTracingShader();
 		const int32 DefaultCallableShaderIndex = FindRayTracingCallableShaderIndex(PipelineState, DefaultCallableShader, true);
 
 		const uint32 TargetCommandsPerTask = 4096;
@@ -969,11 +997,9 @@ void FDeferredShadingSceneRenderer::CreateRayTracingMaterialPipeline(
 				});
 		}
 	}
-
-	ReferenceView.RayTracingMaterialPipeline = PipelineState;
 }
 
-void FDeferredShadingSceneRenderer::BindRayTracingMaterialPipeline(FRHICommandList& RHICmdList, FViewInfo& View)
+void FDeferredShadingSceneRenderer::BindMaterialRayTracingHitGroupBindings(FRHICommandList& RHICmdList, FViewInfo& View)
 {
 	MergeAndSetRayTracingBindings(RHICmdList, Allocator, View.RayTracingSBT, View.RayTracingMaterialPipeline, View.RayTracingMaterialBindings, ERayTracingBindingType::HitGroup);
 	MergeAndSetRayTracingBindings(RHICmdList, Allocator, View.RayTracingSBT, View.RayTracingMaterialPipeline, View.RayTracingCallableBindings, ERayTracingBindingType::CallableShader);

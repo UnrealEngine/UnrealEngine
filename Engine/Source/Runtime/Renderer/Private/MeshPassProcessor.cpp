@@ -280,7 +280,12 @@ void FReadOnlyMeshDrawSingleShaderBindings::SetShaderBindings(
 
 #if RHI_RAYTRACING
 
-FRayTracingLocalShaderBindings* FMeshDrawShaderBindings::SetRayTracingShaderBindings(FRayTracingLocalShaderBindingWriter* BindingWriter, uint32 ShaderIndexInPipeline, uint32 RecordIndex, uint32 UserData) const
+FRayTracingLocalShaderBindings* FMeshDrawShaderBindings::SetRayTracingShaderBindings(
+	FRayTracingLocalShaderBindingWriter* BindingWriter, 
+	uint32 ShaderIndexInPipeline, 
+	uint32 RecordIndex, 
+	uint32 UserData, 
+	ERayTracingLocalShaderBindingType BindingType) const
 {
 	check(ShaderLayouts.Num() == 1);
 
@@ -335,6 +340,7 @@ FRayTracingLocalShaderBindings* FMeshDrawShaderBindings::SetRayTracingShaderBind
 	Bindings.RecordIndex = RecordIndex;
 	Bindings.ShaderIndexInPipeline = ShaderIndexInPipeline;
 	Bindings.UserData = UserData; // UserData could be used to store material ID or any other kind of per-material constant. This can be retrieved in hit shaders via GetHitGroupUserData().
+	Bindings.BindingType = BindingType;
 
 	for (int32 UniformBufferIndex = 0; UniformBufferIndex < NumUniformBufferParameters; UniformBufferIndex++)
 	{
@@ -365,7 +371,7 @@ FRayTracingLocalShaderBindings* FMeshDrawShaderBindings::SetRayTracingShaderBind
 	uint32 HitGroupIndexInPipeline,
 	uint32 ShaderSlot) const
 {
-	FRayTracingLocalShaderBindings* Bindings = SetRayTracingShaderBindings(BindingWriter, HitGroupIndexInPipeline, INDEX_NONE);
+	FRayTracingLocalShaderBindings* Bindings = SetRayTracingShaderBindings(BindingWriter, HitGroupIndexInPipeline, INDEX_NONE, 0, ERayTracingLocalShaderBindingType::Transient);
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	Bindings->InstanceIndex = InstanceIndex;
 	Bindings->ShaderSlot = ShaderSlot;
@@ -380,9 +386,10 @@ FRayTracingLocalShaderBindings* FMeshDrawShaderBindings::SetRayTracingShaderBind
 	uint32 RecordIndex,
 	const FRHIRayTracingGeometry* Geometry,
 	uint32 GeometrySegmentIndex,
-	uint32 HitGroupIndexInPipeline) const
+	uint32 HitGroupIndexInPipeline, 
+	ERayTracingLocalShaderBindingType BindingType) const
 {
-	FRayTracingLocalShaderBindings* Bindings = SetRayTracingShaderBindings(BindingWriter, HitGroupIndexInPipeline, RecordIndex);
+	FRayTracingLocalShaderBindings* Bindings = SetRayTracingShaderBindings(BindingWriter, HitGroupIndexInPipeline, RecordIndex, 0, BindingType);
 	Bindings->Geometry = Geometry;
 	Bindings->SegmentIndex = GeometrySegmentIndex;
 

@@ -97,9 +97,15 @@ public:
 	RENDERER_API ~FRayTracingShaderBindingTable();
 	 
 	/**
-	 * Allocate RHI shader binding table which can contain all static allocations and all current dynamic allocations - single frame SBT
+	 * Allocate RHI shader binding table which can contain all static allocations and all current dynamic allocations - transient single frame SBT
 	 */
-	RENDERER_API FShaderBindingTableRHIRef AllocateRHI(FRHICommandListBase& RHICmdList, ERayTracingShaderBindingMode ShaderBindingMode, ERayTracingHitGroupIndexingMode HitGroupIndexingMode, uint32 NumMissShaderSlots, uint32 NumCallableShaderSlots, uint32 LocalBindingDataSize) const;
+	RENDERER_API FShaderBindingTableRHIRef AllocateTransientRHI(
+		FRHICommandListBase& RHICmdList, 
+		ERayTracingShaderBindingMode ShaderBindingMode, 
+		ERayTracingHitGroupIndexingMode HitGroupIndexingMode, 
+		uint32 NumMissShaderSlots, 
+		uint32 NumCallableShaderSlots, 
+		uint32 LocalBindingDataSize) const;
 	 
 	/**
 	 * Get the total number of allocated geometry segments (static and dynamic)
@@ -147,8 +153,8 @@ private:
 	uint32 GetMaxAllocatedStaticSegmentCount() const;
 		
 	/**
-	* Allocate single static range of records for the given SegmentCount for all layers in the AllocatedLayersMask
-	*/
+	 * Allocate single static range of records for the given SegmentCount for all layers in the AllocatedLayersMask
+	 */
 	RENDERER_API FRayTracingSBTAllocation* AllocateStaticRangeInternal(ERayTracingSceneLayerMask AllocatedLayers, uint32 SegmentCount, const FRHIRayTracingGeometry* Geometry, FRayTracingCachedMeshCommandFlags Flags);
 
 	struct FAllocationKey

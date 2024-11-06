@@ -402,7 +402,7 @@ void FNiagaraAsyncGpuTraceProviderHwrt::PostRenderOpaque(FRHICommandList& RHICmd
 				RHICmdList,
 				RayTracingSBT,
 				ViewUniformBuffer,
-				UE::FXRenderingUtils::RayTracing::GetDirtyRayTracingShaderBindings(ReferenceView),
+				UE::FXRenderingUtils::RayTracing::GetVisibleRayTracingShaderBindings(ReferenceView),
 				RayTracingPipelineState,
 				BakeDefault);
 		}

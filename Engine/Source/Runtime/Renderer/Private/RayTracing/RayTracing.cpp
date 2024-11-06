@@ -196,7 +196,7 @@ namespace RayTracing
 		// Offsets relative to FRelevantPrimitiveContext offsets
 		int32 RelativeInstanceOffset = INDEX_NONE;
 		int32 RelativeDecalInstanceOffset = INDEX_NONE;
-		int32 RelativeDirtyShaderBindingsOffset = INDEX_NONE;
+		int32 RelativeVisibleShaderBindingsOffset = INDEX_NONE;
 		int32 ContextIndex = INDEX_NONE;
 
 		uint64 InstancingKey() const
@@ -220,7 +220,7 @@ namespace RayTracing
 	{
 		int32 InstanceOffset = -1;
 		int32 DecalInstanceOffset = -1;
-		int32 DirtyShaderBindingsOffset = -1;
+		int32 VisibleShaderBindingsOffset = -1;
 	};
 
 	struct FGatherInstancesTaskData
@@ -263,7 +263,7 @@ namespace RayTracing
 		int32 NumCachedStaticInstances = 0;
 		int32 NumCachedStaticDecalInstances = 0;
 		int32 NumCachedStaticSegments = 0; 
-		int32 NumCachedStaticDirtyShaderBindings = 0;
+		int32 NumCachedStaticVisibleShaderBindings = 0;
 
 		// Indicates that this object has been fully produced (for validation)
 		bool bValid = false;
@@ -429,17 +429,17 @@ namespace RayTracing
 		FDynamicRayTracingMeshCommandStorage* TaskDynamicCommandStorage = InBulkAllocator.Create<FDynamicRayTracingMeshCommandStorage>();
 		View.DynamicRayTracingMeshCommandStoragePerTask.Add(TaskDynamicCommandStorage);
 
-		FRayTracingShaderBindingDataOneFrameArray* TaskDirtyShaderBindings = InBulkAllocator.Create<FRayTracingShaderBindingDataOneFrameArray>();
-		TaskDirtyShaderBindings->Reserve(NumPendingMeshBatches);
-		View.DirtyRayTracingShaderBindingsPerTask.Add(TaskDirtyShaderBindings);
+		FRayTracingShaderBindingDataOneFrameArray* TaskVisibleShaderBindings = InBulkAllocator.Create<FRayTracingShaderBindingDataOneFrameArray>();
+		TaskVisibleShaderBindings->Reserve(NumPendingMeshBatches);
+		View.DynamicRayTracingShaderBindingsPerTask.Add(TaskVisibleShaderBindings);
 
 		View.AddRayTracingMeshBatchTaskList.Add(UE::Tasks::Launch(UE_SOURCE_LOCATION,
-			[TaskDataHead = MeshBatchTaskHead, &View, &Scene, TaskDynamicCommandStorage, TaskDirtyShaderBindings]()
+			[TaskDataHead = MeshBatchTaskHead, &View, &Scene, TaskDynamicCommandStorage, TaskVisibleShaderBindings]()
 			{
 				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 				TRACE_CPUPROFILER_EVENT_SCOPE(RayTracingMeshBatchTask);
 				FRayTracingMeshBatchTaskPage* Page = TaskDataHead;
-				const int32 ExpectedMaxVisibleCommands = TaskDirtyShaderBindings->Max();
+				const int32 ExpectedMaxVisibleCommands = TaskVisibleShaderBindings->Max();
 				while (Page)
 				{
 					for (uint32 ItemIndex = 0; ItemIndex < Page->NumWorkItems; ++ItemIndex)
@@ -450,7 +450,7 @@ namespace RayTracing
 						{
 							const FMeshBatch& MeshBatch = MeshBatches[SegmentIndex];
 							FDynamicRayTracingMeshCommandContext CommandContext(
-								*TaskDynamicCommandStorage, *TaskDirtyShaderBindings,
+								*TaskDynamicCommandStorage, *TaskVisibleShaderBindings,
 								WorkItem.RayTracingGeometry, SegmentIndex, WorkItem.SBTAllocation);
 							FRayTracingMeshProcessor RayTracingMeshProcessor(&CommandContext, &Scene, &View, Scene.CachedRayTracingMeshCommandsMode);
 							RayTracingMeshProcessor.AddMeshBatch(MeshBatch, 1, WorkItem.SceneProxy);
@@ -459,7 +459,7 @@ namespace RayTracing
 					FRayTracingMeshBatchTaskPage* NextPage = Page->Next;
 					Page = NextPage;
 				}
-				check(ExpectedMaxVisibleCommands <= TaskDirtyShaderBindings->Max());
+				check(ExpectedMaxVisibleCommands <= TaskVisibleShaderBindings->Max());
 			}));
 	};
 
@@ -868,7 +868,7 @@ namespace RayTracing
 						for (int32 SegmentIndex = 0; SegmentIndex < InstanceMaterials.Num(); SegmentIndex++)
 						{
 							const FMeshBatch& MeshBatch = InstanceMaterials[SegmentIndex];
-							FDynamicRayTracingMeshCommandContext CommandContext(View.DynamicRayTracingMeshCommandStorage, View.DirtyRayTracingShaderBindings, Geometry->GetRHI(), SegmentIndex, SBTAllocation);
+							FDynamicRayTracingMeshCommandContext CommandContext(View.DynamicRayTracingMeshCommandStorage, View.VisibleRayTracingShaderBindings, Geometry->GetRHI(), SegmentIndex, SBTAllocation);
 							FRayTracingMeshProcessor RayTracingMeshProcessor(&CommandContext, &Scene, &View, Scene.CachedRayTracingMeshCommandsMode);
 							RayTracingMeshProcessor.AddMeshBatch(MeshBatch, 1, SceneProxy);
 						}
@@ -1054,7 +1054,7 @@ namespace RayTracing
 			int32 NumCachedStaticInstances = 0;
 			int32 NumCachedStaticDecalInstances = 0;
 			int32 NumCachedStaticSegments = 0;
-			int32 NumCachedStaticDirtyShaderBindings = 0;
+			int32 NumCachedStaticVisibleShaderBindings = 0;
 
 			int32 ContextIndex = INDEX_NONE;
 		};
@@ -1182,11 +1182,9 @@ namespace RayTracing
 
 					Context.NumCachedStaticSegments += RTLODData.CachedMeshCommandIndices.Num() * NumTLASInstances;
 
-					// Setup the shader bindings write offset which is computed here for all cached instances so the writing can happen in parallel to the dirty
-					// bindings array - with persistent SBTs a dirty flag on the binding data can be checked and then RelativeDirtyShaderBindingsOffset will be
-					// invalid and no SBT write operation needed anymore
-					RelevantPrimitive->RelativeDirtyShaderBindingsOffset = Context.NumCachedStaticDirtyShaderBindings;
-					Context.NumCachedStaticDirtyShaderBindings += RTLODData.SBTAllocation->GetSegmentCount();
+					// Setup the shader bindings write offset which is computed here for all cached instances so the writing can happen in parallel to the visible bindings array
+					RelevantPrimitive->RelativeVisibleShaderBindingsOffset = Context.NumCachedStaticVisibleShaderBindings;
+					Context.NumCachedStaticVisibleShaderBindings += RTLODData.SBTAllocation->GetSegmentCount();
 				}
 				// - DirtyCachedRayTracingPrimitives are only processed after StaticPrimitiveIndices is filled
 				// so we can end up with primitives that should be skipped here
@@ -1262,12 +1260,12 @@ namespace RayTracing
 
 				GatherContext.InstanceOffset = TaskData.NumCachedStaticInstances;
 				GatherContext.DecalInstanceOffset = TaskData.NumCachedStaticDecalInstances;
-				GatherContext.DirtyShaderBindingsOffset = TaskData.NumCachedStaticDirtyShaderBindings;
+				GatherContext.VisibleShaderBindingsOffset = TaskData.NumCachedStaticVisibleShaderBindings;
 
 				TaskData.NumCachedStaticInstances += Context.NumCachedStaticInstances;
 				TaskData.NumCachedStaticDecalInstances += Context.NumCachedStaticDecalInstances;
 				TaskData.NumCachedStaticSegments += Context.NumCachedStaticSegments;
-				TaskData.NumCachedStaticDirtyShaderBindings += Context.NumCachedStaticDirtyShaderBindings;
+				TaskData.NumCachedStaticVisibleShaderBindings += Context.NumCachedStaticVisibleShaderBindings;
 
 				for (const FPrimitiveSceneInfo* SceneInfo : Context.VisibleNaniteRayTracingPrimitives)
 				{
@@ -1324,11 +1322,11 @@ namespace RayTracing
 		const RayTracing::FSceneOptions& SceneOptions,
 		TConstArrayView<FRelevantPrimitive> RelevantStaticPrimitives,
 		FRayTracingScene& RayTracingScene,
-		TArray<FRayTracingShaderBindingData>& DirtyShaderBindingData)
+		TArray<FRayTracingShaderBindingData>& VisibleShaderBindingData)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracingScene_AddStaticInstances);
 
-		DirtyShaderBindingData.Reserve(DirtyShaderBindingData.Num() + RelevantStaticPrimitives.Num());
+		VisibleShaderBindingData.Reserve(VisibleShaderBindingData.Num() + VisibleShaderBindingData.Num());
 
 		const bool bAutoInstance = CVarRayTracingAutoInstance.GetValueOnRenderThread() != 0;
 
@@ -1484,19 +1482,21 @@ namespace RayTracing
 					{
 						const FRayTracingMeshCommand& MeshCommand = Scene.CachedRayTracingMeshCommands[CommandIndex];
 
+						ERayTracingLocalShaderBindingType BindingType = ERayTracingLocalShaderBindingType::Transient;
+
 						if (bNeedMainInstance)
 						{
 							const bool bHidden = MeshCommand.bDecal;
 							const uint32 RecordIndex = RTLODData.SBTAllocation->GetRecordIndex(ERayTracingSceneLayer::Base, MeshCommand.GeometrySegmentIndex);
-							FRayTracingShaderBindingData RTShaderBindingData(&MeshCommand, RelevantPrimitive.RayTracingGeometry->GetRHI(), RecordIndex, bHidden);
-							DirtyShaderBindingData.Add(RTShaderBindingData);
+							FRayTracingShaderBindingData RTShaderBindingData(&MeshCommand, RelevantPrimitive.RayTracingGeometry->GetRHI(), RecordIndex, BindingType, bHidden);
+							VisibleShaderBindingData.Add(RTShaderBindingData);
 						}
 						if (bNeedDecalInstance)
 						{
 							const bool bHidden = !MeshCommand.bDecal;
 							const uint32 RecordIndex = RTLODData.SBTAllocation->GetRecordIndex(ERayTracingSceneLayer::Decals, MeshCommand.GeometrySegmentIndex);
-							FRayTracingShaderBindingData RTShaderBindingData(&MeshCommand, RelevantPrimitive.RayTracingGeometry->GetRHI(), RecordIndex, bHidden);
-							DirtyShaderBindingData.Add(RTShaderBindingData);
+							FRayTracingShaderBindingData RTShaderBindingData(&MeshCommand, RelevantPrimitive.RayTracingGeometry->GetRHI(), RecordIndex, BindingType, bHidden);
+							VisibleShaderBindingData.Add(RTShaderBindingData);
 						}
 					}
 					else
@@ -1517,15 +1517,15 @@ namespace RayTracing
 		const int32 NumCachedStaticInstances,
 		const int32 NumCachedStaticDecalInstances,
 		const int32 NumCachedStaticSegments,
-		const int32 NumCachedStaticDirtyShaderBindings,
+		const int32 NumCachedStaticVisibleShaderBindings,
 		FRayTracingScene& RayTracingScene,
-		TArray<FRayTracingShaderBindingData>& DirtyShaderBindingData)
+		TArray<FRayTracingShaderBindingData>& VisibleShaderBindingData)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracingScene_AddCachedStaticInstances);
 
 		const FRayTracingScene::FInstanceRange CachedStaticInstanceRange = RayTracingScene.AllocateInstanceRangeUninitialized(NumCachedStaticInstances, ERayTracingSceneLayer::Base);
 		const FRayTracingScene::FInstanceRange CachedStaticDecalInstanceRange = RayTracingScene.AllocateInstanceRangeUninitialized(NumCachedStaticDecalInstances, ERayTracingSceneLayer::Decals);
-		const uint32 BaseCachedDirtyShaderBindingsIndex = DirtyShaderBindingData.AddUninitialized(NumCachedStaticDirtyShaderBindings);
+		const uint32 BaseCachedVisibleShaderBindingsIndex = VisibleShaderBindingData.AddUninitialized(NumCachedStaticVisibleShaderBindings);
 		RayTracingScene.NumSegments += NumCachedStaticSegments;
 
 		const int32 MinBatchSize = 128;
@@ -1533,7 +1533,7 @@ namespace RayTracing
 			TEXT("RayTracingScene_AddCachedStaticInstances_ParallelFor"),
 			RelevantCachedStaticPrimitives.Num(),
 			MinBatchSize,
-			[&Scene, &RayTracingScene, &DirtyShaderBindingData, &RelevantCachedStaticPrimitives, &GatherContexts, CachedStaticInstanceRange, CachedStaticDecalInstanceRange, BaseCachedDirtyShaderBindingsIndex](int32 Index)
+			[&Scene, &RayTracingScene, &VisibleShaderBindingData, &RelevantCachedStaticPrimitives, &GatherContexts, CachedStaticInstanceRange, CachedStaticDecalInstanceRange, BaseCachedVisibleShaderBindingsIndex](int32 Index)	
 			{
 				const FRelevantPrimitive& RelevantPrimitive = RelevantCachedStaticPrimitives[Index];
 				const int32 PrimitiveIndex = RelevantPrimitive.PrimitiveIndex;
@@ -1588,22 +1588,23 @@ namespace RayTracing
 					RayTracingScene.SetInstance(CachedStaticDecalInstanceRange, DecalInstanceIndexInRange, MoveTemp(DecalRayTracingInstance), SceneProxy, false);
 				}
 
-				if (RelevantPrimitive.RelativeDirtyShaderBindingsOffset != INDEX_NONE)
+				if (RelevantPrimitive.RelativeVisibleShaderBindingsOffset != INDEX_NONE)
 				{
-					const int32 DirtyShadingBindingOffset = BaseCachedDirtyShaderBindingsIndex + GatherContexts[RelevantPrimitive.ContextIndex].DirtyShaderBindingsOffset + RelevantPrimitive.RelativeDirtyShaderBindingsOffset;
+					const int32 VisibleShadingBindingOffset = BaseCachedVisibleShaderBindingsIndex + GatherContexts[RelevantPrimitive.ContextIndex].VisibleShaderBindingsOffset + RelevantPrimitive.RelativeVisibleShaderBindingsOffset;
 
-					int32 MainCommandOffset = DirtyShadingBindingOffset;
-					int32 DecalCommandOffset = DirtyShadingBindingOffset + (bNeedMainInstance ? RTLODData.CachedMeshCommandIndices.Num() : 0);
-
+					int32 MainCommandOffset = VisibleShadingBindingOffset;
+					int32 DecalCommandOffset = VisibleShadingBindingOffset + (bNeedMainInstance ? RTLODData.CachedMeshCommandIndices.Num() : 0);
+					
 					for (int32 CommandIndex : RTLODData.CachedMeshCommandIndices)
 					{
 						const FRayTracingMeshCommand& MeshCommand = Scene.CachedRayTracingMeshCommands[CommandIndex];
+						ERayTracingLocalShaderBindingType BindingType = ERayTracingLocalShaderBindingType::Transient;
 
 						if (bNeedMainInstance)
 						{
 							const bool bHidden = MeshCommand.bDecal;
 							const uint32 RecordIndex = RTLODData.SBTAllocation->GetRecordIndex(ERayTracingSceneLayer::Base, MeshCommand.GeometrySegmentIndex);
-							DirtyShaderBindingData[MainCommandOffset] = FRayTracingShaderBindingData(&MeshCommand, RelevantPrimitive.CachedRayTracingInstance->GeometryRHI, RecordIndex, bHidden);
+							VisibleShaderBindingData[MainCommandOffset] = FRayTracingShaderBindingData(&MeshCommand, RelevantPrimitive.CachedRayTracingInstance->GeometryRHI, RecordIndex, BindingType, bHidden);
 							++MainCommandOffset;
 						}
 
@@ -1611,7 +1612,7 @@ namespace RayTracing
 						{
 							const bool bHidden = !MeshCommand.bDecal;
 							const uint32 RecordIndex = RTLODData.SBTAllocation->GetRecordIndex(ERayTracingSceneLayer::Decals, MeshCommand.GeometrySegmentIndex);
-							DirtyShaderBindingData[DecalCommandOffset] = FRayTracingShaderBindingData(&MeshCommand, RelevantPrimitive.CachedRayTracingInstance->GeometryRHI, RecordIndex, bHidden);
+							VisibleShaderBindingData[DecalCommandOffset] = FRayTracingShaderBindingData(&MeshCommand, RelevantPrimitive.CachedRayTracingInstance->GeometryRHI, RecordIndex, BindingType, bHidden);
 							++DecalCommandOffset;
 						}
 					}
@@ -1729,14 +1730,14 @@ namespace RayTracing
 			{
 				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 
-				View.DirtyRayTracingShaderBindings.Reserve(TaskData.StaticPrimitives.Num() + TaskData.NumCachedStaticDirtyShaderBindings);
+				View.VisibleRayTracingShaderBindings.Reserve(TaskData.StaticPrimitives.Num() + TaskData.NumCachedStaticVisibleShaderBindings);
 
 				AddStaticInstancesToRayTracingScene(
 					Scene,
 					TaskData.SceneOptions,
 					TaskData.StaticPrimitives,
 					RayTracingScene,
-					View.DirtyRayTracingShaderBindings);
+					View.VisibleRayTracingShaderBindings);
 
 				AddCachedStaticInstancesToRayTracingScene(
 					Scene,
@@ -1746,9 +1747,9 @@ namespace RayTracing
 					TaskData.NumCachedStaticInstances,
 					TaskData.NumCachedStaticDecalInstances,
 					TaskData.NumCachedStaticSegments,
-					TaskData.NumCachedStaticDirtyShaderBindings,
+					TaskData.NumCachedStaticVisibleShaderBindings,
 					RayTracingScene,
-					View.DirtyRayTracingShaderBindings);
+					View.VisibleRayTracingShaderBindings);
 
 			}, TaskData.GatherRelevantStaticPrimitivesTask);
 
@@ -1759,23 +1760,22 @@ namespace RayTracing
 				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 
 				{
-					TRACE_CPUPROFILER_EVENT_SCOPE(DeduplicateDirtyShaderBindings);
+					TRACE_CPUPROFILER_EVENT_SCOPE(DeduplicateVisibleShaderBindings);
 
 					// Deduplicate all the written SBT record indices by using bit array and checking the written indices into the SBT table
 					TBitArray<> ProcessedSBTAllocations(false, RayTracingSBT.GetNumGeometrySegments() * RAY_TRACING_NUM_SHADER_SLOTS);
-					TArray<FRayTracingShaderBindingData> DeduplicatedDirtyShaderBindingData;
-					DeduplicatedDirtyShaderBindingData.Reserve(View.DirtyRayTracingShaderBindings.Num());
-					for (FRayTracingShaderBindingData& DirtyBinding : View.DirtyRayTracingShaderBindings)
+					TArray<FRayTracingShaderBindingData> DeduplicatedVisibleShaderBindingData;
+					DeduplicatedVisibleShaderBindingData.Reserve(View.VisibleRayTracingShaderBindings.Num());
+					for (FRayTracingShaderBindingData& VisibleBinding : View.VisibleRayTracingShaderBindings)
 					{
-						FBitReference BitReference = ProcessedSBTAllocations[DirtyBinding.SBTRecordIndex];
+						FBitReference BitReference = ProcessedSBTAllocations[VisibleBinding.SBTRecordIndex];
 						if (!BitReference)
 						{
 							BitReference = true;
-							DeduplicatedDirtyShaderBindingData.Add(DirtyBinding);
+							DeduplicatedVisibleShaderBindingData.Add(VisibleBinding);
 						}
-					}					
-
-					View.DirtyRayTracingShaderBindings = MoveTemp(DeduplicatedDirtyShaderBindingData);
+					}
+					View.VisibleRayTracingShaderBindings = MoveTemp(DeduplicatedVisibleShaderBindingData);
 				}
 
 				// reset static allocation lock again now that the final array of dirty shader bindings is build

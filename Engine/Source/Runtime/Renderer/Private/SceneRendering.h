@@ -1286,8 +1286,8 @@ public:
 
 	TStaticArray<FParallelMeshDrawCommandPass, EMeshPass::Num> ParallelMeshDrawCommandPasses;
 	
-#if RHI_RAYTRACING // #yuriy_todo: Move to FRayTracingScene, as this is only valid for View[0]
-	FRayTracingShaderBindingDataOneFrameArray DirtyRayTracingShaderBindings;
+#if RHI_RAYTRACING 
+	FRayTracingShaderBindingDataOneFrameArray VisibleRayTracingShaderBindings;
 	FDynamicRayTracingMeshCommandStorage DynamicRayTracingMeshCommandStorage;
 
 	FRayTracingCullingParameters RayTracingCullingParameters;
@@ -1295,7 +1295,7 @@ public:
 	UE::Tasks::FTask RayTracingSceneInitTask; // Task to asynchronously call RayTracingScene.BuildInitializationData()
 
 	TArray<UE::Tasks::FTask> AddRayTracingMeshBatchTaskList;
-	TArray<FRayTracingShaderBindingDataOneFrameArray*, SceneRenderingAllocator> DirtyRayTracingShaderBindingsPerTask;
+	TArray<FRayTracingShaderBindingDataOneFrameArray*, SceneRenderingAllocator> DynamicRayTracingShaderBindingsPerTask;
 	TArray<FDynamicRayTracingMeshCommandStorage*, SceneRenderingAllocator> DynamicRayTracingMeshCommandStoragePerTask;
 #endif
 

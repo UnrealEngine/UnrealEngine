@@ -22,16 +22,16 @@ void FDynamicRayTracingMeshCommandContext::FinalizeCommand(FRayTracingMeshComman
 		{
 			const bool bHidden = RayTracingMeshCommand.bDecal;
 			const uint32 RecordIndex = SBTAllocation->GetRecordIndex(ERayTracingSceneLayer::Base, RayTracingMeshCommand.GeometrySegmentIndex);
-			FRayTracingShaderBindingData DirtyShaderBinding(&RayTracingMeshCommand, RayTracingGeometry, RecordIndex, bHidden);
-			DirtyShaderBindings.Add(DirtyShaderBinding);
+			FRayTracingShaderBindingData ShaderBinding(&RayTracingMeshCommand, RayTracingGeometry, RecordIndex, ERayTracingLocalShaderBindingType::Transient, bHidden);
+			ShaderBindings.Add(ShaderBinding);
 		}
 
 		if (SBTAllocation->HasLayer(ERayTracingSceneLayer::Decals))
 		{
 			const bool bHidden = !RayTracingMeshCommand.bDecal;
 			const uint32 RecordIndex = SBTAllocation->GetRecordIndex(ERayTracingSceneLayer::Decals, RayTracingMeshCommand.GeometrySegmentIndex);
-			FRayTracingShaderBindingData DirtyShaderBinding(&RayTracingMeshCommand, RayTracingGeometry, RecordIndex, bHidden);
-			DirtyShaderBindings.Add(DirtyShaderBinding);
+			FRayTracingShaderBindingData ShaderBinding(&RayTracingMeshCommand, RayTracingGeometry, RecordIndex, ERayTracingLocalShaderBindingType::Transient, bHidden);
+			ShaderBindings.Add(ShaderBinding);
 		}
 	}
 
@@ -39,15 +39,15 @@ void FDynamicRayTracingMeshCommandContext::FinalizeCommand(FRayTracingMeshComman
 		if (RayTracingInstanceIndex != INDEX_NONE)
 		{
 			const bool bHidden = RayTracingMeshCommand.bDecal;
-			FRayTracingShaderBindingData DirtyShaderBinding(&RayTracingMeshCommand, RayTracingInstanceIndex, bHidden);
-			DirtyShaderBindings.Add(DirtyShaderBinding);
+			FRayTracingShaderBindingData ShaderBinding(&RayTracingMeshCommand, RayTracingInstanceIndex, bHidden);
+			ShaderBindings.Add(ShaderBinding);
 		}
 
 	if (RayTracingDecalInstanceIndex != INDEX_NONE)
 	{
 		const bool bHidden = !RayTracingMeshCommand.bDecal;
-		FRayTracingShaderBindingData DirtyShaderBinding(&RayTracingMeshCommand, RayTracingDecalInstanceIndex, bHidden);
-		DirtyShaderBindings.Add(DirtyShaderBinding);
+		FRayTracingShaderBindingData ShaderBinding(&RayTracingMeshCommand, RayTracingDecalInstanceIndex, bHidden);
+		ShaderBindings.Add(ShaderBinding);
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
@@ -60,9 +60,10 @@ void FRayTracingMeshCommand::SetRayTracingShaderBindingsForHitGroup(
 	uint32 RecordIndex,
 	const FRHIRayTracingGeometry* RayTracingGeometry,
 	uint32 SegmentIndex,
-	uint32 HitGroupIndexInPipeline) const
+	uint32 HitGroupIndexInPipeline,
+	ERayTracingLocalShaderBindingType BindingType) const
 {
-	FRayTracingLocalShaderBindings* Bindings = ShaderBindings.SetRayTracingShaderBindingsForHitGroup(BindingWriter, RecordIndex, RayTracingGeometry, SegmentIndex, HitGroupIndexInPipeline);
+	FRayTracingLocalShaderBindings* Bindings = ShaderBindings.SetRayTracingShaderBindingsForHitGroup(BindingWriter, RecordIndex, RayTracingGeometry, SegmentIndex, HitGroupIndexInPipeline, BindingType);
 
 	if (ViewUniformBufferParameter.IsBound())
 	{
@@ -119,8 +120,10 @@ void FRayTracingMeshCommand::SetRayTracingShaderBindingsForHitGroup(
 void FRayTracingMeshCommand::SetShader(const TShaderRef<FShader>& Shader)
 {
 	check(Shader.IsValid());
-	MaterialShaderIndex = Shader.GetRayTracingHitGroupLibraryIndex();
+
+	// Retrieve shader first to make sure the library index is set (set the RHI shader)
 	MaterialShader = Shader.GetRayTracingShader();
+	MaterialShaderIndex = Shader.GetRayTracingHitGroupLibraryIndex();
 	ViewUniformBufferParameter = Shader->GetUniformBufferParameter<FViewUniformShaderParameters>();
 	SceneUniformBufferParameter = Shader->GetUniformBufferParameter<FSceneUniformParameters>();
 	NaniteUniformBufferParameter = Shader->GetUniformBufferParameter<FNaniteRayTracingUniformParameters>();
@@ -159,7 +162,7 @@ void FRayTracingShaderCommand::SetRayTracingShaderBindings(
 	uint32 ShaderIndexInPipeline,
 	uint32 ShaderSlot) const
 {
-	FRayTracingLocalShaderBindings* Bindings = ShaderBindings.SetRayTracingShaderBindings(BindingWriter, ShaderIndexInPipeline, ShaderSlot);
+	FRayTracingLocalShaderBindings* Bindings = ShaderBindings.SetRayTracingShaderBindings(BindingWriter, ShaderIndexInPipeline, ShaderSlot, 0, ERayTracingLocalShaderBindingType::Transient);
 
 	if (ViewUniformBufferParameter.IsBound())
 	{
@@ -183,8 +186,10 @@ void FRayTracingShaderCommand::SetRayTracingShaderBindings(
 void FRayTracingShaderCommand::SetShader(const TShaderRef<FShader>& InShader)
 {
 	check(InShader->GetFrequency() == SF_RayCallable || InShader->GetFrequency() == SF_RayMiss);
-	ShaderIndex = InShader.GetRayTracingCallableShaderLibraryIndex();
+
+	// Retrieve shader first to make sure the library index is set (set the RHI shader)
 	Shader = InShader.GetRayTracingShader();
+	ShaderIndex = InShader.GetRayTracingCallableShaderLibraryIndex();
 	ViewUniformBufferParameter = InShader->GetUniformBufferParameter<FViewUniformShaderParameters>();
 	SceneUniformBufferParameter = InShader->GetUniformBufferParameter<FSceneUniformParameters>();
 	NaniteUniformBufferParameter = InShader->GetUniformBufferParameter<FNaniteRayTracingUniformParameters>();
