@@ -60,7 +60,6 @@ public:
 
 	FAnimNode_ControlRig_PoseAdapter()
 	: bTransferInLocalSpace(true)
-	, LastTopologyVersion(UINT32_MAX)
 	, bRequiresResetPoseToInitial(true)
 	, Hierarchy(nullptr)
 	, bEnabled(true)
@@ -94,7 +93,6 @@ protected:
 	TArray<int32> PoseCurveToHierarchyCurve;
 	TArray<bool> HierarchyCurveCopied;
 	TMap<FName, int32> HierarchyCurveLookup;
-	uint32 LastTopologyVersion;
 	bool bRequiresResetPoseToInitial;
 	TArray<int32> BonesToResetToInitial;
 

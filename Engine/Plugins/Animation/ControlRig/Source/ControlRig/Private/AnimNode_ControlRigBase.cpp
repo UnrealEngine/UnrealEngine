@@ -135,8 +135,6 @@ void FAnimNode_ControlRig_PoseAdapter::PostLinked(URigHierarchy* InHierarchy)
 
 	// 5. Shrink the storage on the hierarchy now that we've relinked it
 	ShrinkHierarchyStorage();
-	
-	LastTopologyVersion = Hierarchy->GetTopologyVersion();
 }
 
 void FAnimNode_ControlRig_PoseAdapter::PreUnlinked(URigHierarchy* InHierarchy)
@@ -144,7 +142,6 @@ void FAnimNode_ControlRig_PoseAdapter::PreUnlinked(URigHierarchy* InHierarchy)
 	UnlinkTransformStorage();
 	UpdateHierarchyStorage();
 	
-	LastTopologyVersion = UINT32_MAX;
 	Hierarchy = nullptr;
 	FRigHierarchyPoseAdapter::PreUnlinked(InHierarchy);
 }
@@ -967,8 +964,7 @@ void FAnimNode_ControlRigBase::ExecuteControlRig(FPoseContext& InOutput)
 
 		if(bEnablePoseAdapter)
 		{
-			const uint32 TopologyVersion = Hierarchy->GetTopologyVersion();
-			if(PoseAdapter && PoseAdapter->LastTopologyVersion != TopologyVersion)
+			if(!PoseAdapter->IsUpdateToDate(Hierarchy))
 			{
 				Hierarchy->UnlinkPoseAdapter();
 				UpdateInputOutputMappingIfRequired(ControlRig, InOutput.Pose.GetBoneContainer());

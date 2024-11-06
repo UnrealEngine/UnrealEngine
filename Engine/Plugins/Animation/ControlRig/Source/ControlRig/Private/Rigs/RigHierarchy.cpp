@@ -3816,6 +3816,7 @@ void URigHierarchy::LinkPoseAdapter(TSharedPtr<FRigHierarchyPoseAdapter> InPoseA
 	if(PoseAdapter)
 	{
 		PoseAdapter->PreUnlinked(this);
+		PoseAdapter->bLinked = false;
 		PoseAdapter.Reset();
 	}
 
@@ -3823,6 +3824,7 @@ void URigHierarchy::LinkPoseAdapter(TSharedPtr<FRigHierarchyPoseAdapter> InPoseA
 	{
 		PoseAdapter = InPoseAdapter;
 		PoseAdapter->PostLinked(this);
+		PoseAdapter->bLinked = true;
 	}
 }
 

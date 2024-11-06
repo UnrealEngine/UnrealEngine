@@ -14,16 +14,34 @@ URigHierarchy* FRigHierarchyPoseAdapter::GetHierarchy() const
 
 void FRigHierarchyPoseAdapter::PostLinked(URigHierarchy* InHierarchy)
 {
-	WeakHierarchy = InHierarchy; 
+	WeakHierarchy = InHierarchy;
+	LastTopologyVersion = InHierarchy->GetTopologyVersion();
 }
 
 void FRigHierarchyPoseAdapter::PreUnlinked(URigHierarchy* InHierarchy)
 {
+	LastTopologyVersion = UINT32_MAX;
 }
 
 void FRigHierarchyPoseAdapter::PostUnlinked(URigHierarchy* InHierarchy)
 {
 	WeakHierarchy.Reset();
+}
+
+bool FRigHierarchyPoseAdapter::IsLinkedTo(const URigHierarchy* InHierarchy) const
+{
+	check(InHierarchy);
+	return IsLinked() && (GetHierarchy() == InHierarchy);
+}
+
+bool FRigHierarchyPoseAdapter::IsUpdateToDate(const URigHierarchy* InHierarchy) const
+{
+	check(InHierarchy);
+	if(!IsLinkedTo(InHierarchy))
+	{
+		return false;
+	}
+	return LastTopologyVersion != InHierarchy->GetTopologyVersion();
 }
 
 TTuple<FRigComputedTransform*, FRigTransformDirtyState*> FRigHierarchyPoseAdapter::GetElementTransformStorage(

@@ -22,6 +22,9 @@ protected:
 	virtual void PostLinked(URigHierarchy* InHierarchy);
 	virtual void PreUnlinked(URigHierarchy* InHierarchy);
 	virtual void PostUnlinked(URigHierarchy* InHierarchy);
+	bool IsLinked() const { return bLinked; }
+	bool IsLinkedTo(const URigHierarchy* InHierarchy) const;
+	bool IsUpdateToDate(const URigHierarchy* InHierarchy) const;
 
 	TTuple<FRigComputedTransform*, FRigTransformDirtyState*> GetElementTransformStorage(const FRigElementKeyAndIndex& InKeyAndIndex, ERigTransformType::Type InTransformType, ERigTransformStorageType::Type InStorageType) const;
 
@@ -40,6 +43,8 @@ protected:
 	bool UpdateHierarchyStorage();
 
 	TWeakObjectPtr<URigHierarchy> WeakHierarchy;
+	bool bLinked = false;
+	uint32 LastTopologyVersion = UINT32_MAX;
 
 	friend class URigHierarchy;
 	friend class URigHierarchyController;
