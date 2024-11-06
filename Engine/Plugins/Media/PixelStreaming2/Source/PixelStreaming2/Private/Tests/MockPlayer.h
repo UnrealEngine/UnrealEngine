@@ -39,7 +39,7 @@ namespace UE::PixelStreaming2
 		FThreadSafeBool							  bReceivedFrame = false;
 	};
 
-	class FMockPlayer
+	class FMockPlayer : public TSharedFromThis<FMockPlayer>
 	{
 	public:
 		FMockPlayer();

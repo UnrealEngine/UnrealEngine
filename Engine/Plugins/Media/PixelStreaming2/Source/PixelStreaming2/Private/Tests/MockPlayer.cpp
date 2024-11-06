@@ -2,6 +2,7 @@
 
 #include "MockPlayer.h"
 
+#include "Async/Async.h"
 #include "DefaultDataProtocol.h"
 #include "EpicRtcVideoEncoderInitializer.h"
 #include "EpicRtcVideoDecoderInitializer.h"
@@ -252,9 +253,16 @@ namespace UE::PixelStreaming2
 			return;
 		}
 
-		const TArray<uint8> Data(DataFrame->Data(), DataFrame->Size());
-
-		OnMessageReceived.Broadcast(Data);
+		// Broadcast must be done on the GameThread because the GameThread can remove the delegates.
+		// If removing and broadcast happens simultaneously it causes a datarace failure.
+		TWeakPtr<FMockPlayer> WeakPlayer = AsShared();
+		AsyncTask(ENamedThreads::GameThread, [WeakPlayer, DataFrame]() {
+			if (TSharedPtr<FMockPlayer> PinnedPlayer = WeakPlayer.Pin())
+			{
+				const TArray<uint8> Data(DataFrame->Data(), DataFrame->Size());
+				PinnedPlayer->OnMessageReceived.Broadcast(Data);
+			}
+		});
 	}
 
 	void FMockPlayer::OnDataTrackRemoved(EpicRtcDataTrackInterface*) {}

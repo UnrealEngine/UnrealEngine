@@ -29,8 +29,8 @@ namespace UE::PixelStreaming2
 			, Callback(InCallback)
 			, bComplete(InbComplete)
 		{
-			MessageReceivedHandle = Player->OnMessageReceived.AddLambda([this](const TArray<uint8>& RawBuffer) {
-				(Callback)(RawBuffer);
+			MessageReceivedHandle = Player->OnMessageReceived.AddLambda([MessageCallback = this->Callback](const TArray<uint8>& RawBuffer) {
+				MessageCallback(RawBuffer);
 			});
 		}
 
