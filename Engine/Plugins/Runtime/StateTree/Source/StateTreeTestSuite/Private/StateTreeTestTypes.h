@@ -71,6 +71,21 @@ struct FTestStateTreeExecutionContext : public FStateTreeExecutionContext
 	{
 		FLogOrder(const FTestStateTreeExecutionContext& InContext, const int32 InIndex) : Context(InContext), Index(InIndex) {}
 
+		FLogOrder Then(const FName& Name) const
+		{
+			int32 NextIndex = Index;
+			while (NextIndex < Context.Log.Items.Num())
+			{
+				const FStateTreeTestLog::FLogItem& Item = Context.Log.Items[NextIndex];
+				if (Item.Name == Name)
+				{
+					break;
+				}
+				NextIndex++;
+			}
+			return FLogOrder(Context, NextIndex);
+		}
+
 		FLogOrder Then(const FName& Name, const FString& Message) const
 		{
 			int32 NextIndex = Index;
@@ -91,6 +106,11 @@ struct FTestStateTreeExecutionContext : public FStateTreeExecutionContext
 		const FTestStateTreeExecutionContext& Context;
 		int32 Index = 0;
 	};
+
+	FLogOrder Expect(const FName& Name) const
+	{
+		return FLogOrder(*this, 0).Then(Name);
+	}
 
 	FLogOrder Expect(const FName& Name, const FString& Message) const
 	{
@@ -647,4 +667,34 @@ struct FTestPropertyFunction : public FStateTreePropertyFunctionBase
 		FTestPropertyFunction_InstanceData& InstanceData = Context.GetInstanceData<FTestPropertyFunction_InstanceData>(*this);
 		InstanceData.Result = InstanceData.Input + 1;
 	}
+};
+
+USTRUCT()
+struct FStateTreeTestBooleanConditionInstanceData
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere, Category = Parameters)
+	bool bSuccess = true;
+};
+
+USTRUCT(meta = (Hidden))
+struct FStateTreeTestBooleanCondition : public FStateTreeConditionCommonBase
+{
+	GENERATED_BODY()
+
+	using FInstanceDataType = FStateTreeTestBooleanConditionInstanceData;
+
+	FStateTreeTestBooleanCondition() = default;
+
+	virtual const UStruct* GetInstanceDataType() const override { return FInstanceDataType::StaticStruct(); }
+	virtual bool TestCondition(FStateTreeExecutionContext& Context) const override
+	{
+		FStateTreeTestLog& TestLog = Context.GetExternalData(LogHandle);
+		FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+		TestLog.Log(Name,  FString::Printf(TEXT("TestCondition=%d"), InstanceData.bSuccess));
+		return InstanceData.bSuccess;
+	}
+
+	TStateTreeExternalDataHandle<FStateTreeTestLog> LogHandle;
 };
