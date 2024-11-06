@@ -8046,7 +8046,10 @@ void ULandscapeComponent::GenerateMobilePlatformPixelData(bool bIsCooking, const
 
 			// Find or set a matching MIC in the Landscape's map.
 			MobileCombinationMaterialInstances[MaterialIndex] = GetCombinationMaterial(nullptr, MobileWeightmapLayerAllocations, MaterialLOD, true);
-			check(MobileCombinationMaterialInstances[MaterialIndex] != nullptr);
+			if (MobileCombinationMaterialInstances[MaterialIndex] == nullptr)
+			{
+				continue;
+			}
 
 			if (bIsCooking)
 			{
