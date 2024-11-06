@@ -1,8 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "/Engine/Private/Common.ush"
-#include "/Engine/Public/Platform.ush"
-
 // These follow the corresponding C++ functions in PCGHelpers.
 uint ComputeSeed(uint A, uint B)
 {
