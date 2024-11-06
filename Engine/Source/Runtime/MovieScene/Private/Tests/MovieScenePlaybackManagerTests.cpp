@@ -526,3 +526,5 @@ bool FMovieScenePlaybackManagerTestUpdateToEnd::RunTest(const FString& Parameter
 	return true;
 }
 
+#undef LOCTEXT_NAMESPACE
+
