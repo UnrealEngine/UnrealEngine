@@ -1889,64 +1889,66 @@ const FRigVMTemplate* FRigVMRegistry_NoLock::AddTemplateFromArguments_NoLock(con
 	}
 
 	// Remove duplicate permutations
+	TArray<FRigVMTypeCacheScope_NoLock> TypeCaches;
+	if(!Template.Arguments.IsEmpty())
 	{
-		TArray<int32> ToRemove;
-		
+		TArray<bool> ToRemove;
+		int32 NumToRemove = 0;
+		ToRemove.AddZeroed(NumPermutations);
+
+		TSet<uint32> EncounteredPermutations;
+		EncounteredPermutations.Reserve(NumPermutations);
+
 		const int32 NumArguments = Template.Arguments.Num();
-		if (NumArguments == 1)
+		TypeCaches.SetNum(NumArguments);
+		
+		bool bAnyArgumentWithZeroTypes = false;
+		for(int32 ArgIndex = 0; ArgIndex < NumArguments; ArgIndex++)
 		{
-			TSet< TRigVMTypeIndex > PermutationTypes; PermutationTypes.Reserve(NumPermutations);
-			const FRigVMTypeCacheScope_NoLock TypeCache(Template.Arguments[0]);
-			for(int32 Index = 0; Index < NumPermutations; Index++)
-			{
-				const TRigVMTypeIndex ArgType = TypeCache.GetTypeIndex_NoLock(Index);
-				if (PermutationTypes.Contains(ArgType))
-				{
-					ToRemove.Add(Index);
-				}
-				else
-				{
-					PermutationTypes.Add(ArgType);
-				}
-			}
+			(void)TypeCaches[ArgIndex].UpdateIfRequired(Template.Arguments[ArgIndex]);
+			bAnyArgumentWithZeroTypes = bAnyArgumentWithZeroTypes || TypeCaches[ArgIndex].GetNumTypes_NoLock() == 0;
 		}
-		else
+
+		if(!bAnyArgumentWithZeroTypes)
 		{
-			TSet< TArray<TRigVMTypeIndex> > PermutationTypes;
-			PermutationTypes.Reserve(NumPermutations);
-			TArray<TRigVMTypeIndex> ArgTypes; ArgTypes.SetNum(NumArguments);
-			TArray<FRigVMTypeCacheScope_NoLock> TypeCaches;
-			TypeCaches.SetNum(NumArguments);
 			for(int32 Index = 0; Index < NumPermutations; Index++)
 			{
-				for(int32 ArgIndex = 0; ArgIndex < NumArguments; ArgIndex++)
+				uint32 Hash = GetTypeHash(TypeCaches[0].GetTypeIndex_NoLock(Index));
+				for(int32 ArgIndex = 1; ArgIndex < NumArguments; ArgIndex++)
 				{
-					(void)TypeCaches[ArgIndex].UpdateIfRequired(Template.Arguments[ArgIndex]);
-					ArgTypes[ArgIndex] = TypeCaches[ArgIndex].GetTypeIndex_NoLock(Index);
+					Hash = HashCombine(Hash, GetTypeHash(TypeCaches[ArgIndex].GetTypeIndex_NoLock(Index)));
 				}
-				
-				if (PermutationTypes.Contains(ArgTypes))
+
+				if (EncounteredPermutations.Contains(Hash))
 				{
-					ToRemove.Add(Index);
+					ToRemove[Index] = true;
+					NumToRemove++;
 				}
 				else
 				{
-					PermutationTypes.Add(ArgTypes);
+					EncounteredPermutations.Add(Hash);
 				}
 			}
 		}
 		
-		for (int32 i=ToRemove.Num()-1; i>=0; --i)
+		if(NumToRemove > 0)
 		{
 			for(FRigVMTemplateArgument& Argument : Template.Arguments)
 			{
-				if (Argument.TypeIndices.IsValidIndex(ToRemove[i]))
+				TArray<TRigVMTypeIndex> NewTypeIndices;
+				NewTypeIndices.Reserve(Argument.TypeIndices.Num() - NumToRemove);
+
+				for(int32 Index = 0; Index < Argument.TypeIndices.Num(); Index++)
 				{
-					Argument.TypeIndices.RemoveAt(ToRemove[i]);
+					if(!ToRemove[Index])
+					{
+						NewTypeIndices.Add(Argument.TypeIndices[Index]);
+					}
 				}
+				Argument.TypeIndices = MoveTemp(NewTypeIndices);
 			}
+			NumPermutations -= NumToRemove;
 		}
-		NumPermutations -= ToRemove.Num();
 	}
 
 	for(FRigVMTemplateArgument& Argument : Template.Arguments)
@@ -1955,7 +1957,7 @@ const FRigVMTemplate* FRigVMRegistry_NoLock::AddTemplateFromArguments_NoLock(con
 	}
 
 	Template.Permutations.Init(INDEX_NONE, NumPermutations);
-	Template.RecomputeTypesHashToPermutations();
+	Template.RecomputeTypesHashToPermutations(TypeCaches);
 
 	const int32 Index = Templates.AddElement(Template);
 	Templates[Index].Index = Index;

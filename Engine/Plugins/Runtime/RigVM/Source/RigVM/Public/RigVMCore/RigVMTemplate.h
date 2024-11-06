@@ -550,6 +550,7 @@ public:
 	}
 
 	void RecomputeTypesHashToPermutations();
+	void RecomputeTypesHashToPermutations(const TArray<FRigVMTypeCacheScope_NoLock>& InTypeCaches);
 
 	void UpdateTypesHashToPermutation(const int32 InPermutation);
 
