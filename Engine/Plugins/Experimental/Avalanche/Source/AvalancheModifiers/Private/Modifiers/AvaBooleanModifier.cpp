@@ -12,6 +12,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Modifiers/ActorModifierCoreStack.h"
 #include "Operations/MeshBoolean.h"
+#include "Operations/MeshSelfUnion.h"
 #include "Operations/OffsetMeshRegion.h"
 #include "Profilers/AvaBooleanModifierProfiler.h"
 #include "Shared/AvaBooleanModifierShared.h"
@@ -389,6 +390,17 @@ void UAvaBooleanModifier::ApplyInternal()
 					FDynamicMeshEditor Editor(&ModeTool);
 					Editor.AppendMesh(&ToolMesh, TmpMappings);
 				});
+			}
+
+			// Remove tools intersection
+			for (TPair<EAvaBooleanMode, FDynamicMesh3>& ModeToolPair : ModeTools)
+			{
+				FMeshSelfUnion Union(&ModeToolPair.Value);
+				Union.WindingThreshold = 0.5f;
+				Union.bTrimFlaps = true;
+				Union.bSimplifyAlongNewEdges = true;
+				Union.SimplificationAngleTolerance = 0.01;
+				Union.Compute();
 			}
 
 			FDynamicMesh3 OutputMesh;
