@@ -816,10 +816,6 @@ class UnrealPropertyManager {
       previousValue: property.value,
       conversionMetadata: property.conversionMetadata,
     );
-    if (engineValue == null) {
-      _log.warning('Failed to read PropertyValue for change to $propertyLabel');
-      return;
-    }
 
     // Start at the time given by the server, then reapply our own input since then
     final List<_SequencedPropertyChangeRecord> recentTickChanges = property.recentTickChanges;
@@ -999,20 +995,24 @@ class _TrackedProperty {
   /// Underlying predicted value of the property. Use the [value] instead so callbacks are triggered.
   dynamic _value;
 
+  /// Whether we've received the first value from the engine.
+  bool _bIsReady = false;
+
   /// The current predicted value of the property.
   dynamic get value => _value;
 
   set value(dynamic newValue) {
-    bool bWasReady = _value != null;
     _value = newValue;
 
     // If we weren't ready before, then this is the first time the value was set. Callers are expecting to receive
     // confirmation that the property was exposed (including its value) rather than a callback containing the value,
     // so don't send callbacks yet.
-    if (bWasReady) {
+    if (_bIsReady) {
       for (PropertyChangeCallback callback in changeCallbacks) {
         callback(newValue);
       }
+    } else {
+      _bIsReady = true;
     }
   }
 }

@@ -130,6 +130,10 @@ class _UnrealActorDisplayState extends State<UnrealActorReferenceViewer>
       },
     ));
 
+    if (!mounted) {
+      return;
+    }
+
     if (response.code != HttpResponseCode.ok) {
       setState(() {
         _actorName = AppLocalizations.of(context)!.actorReferenceInvalidLabel;

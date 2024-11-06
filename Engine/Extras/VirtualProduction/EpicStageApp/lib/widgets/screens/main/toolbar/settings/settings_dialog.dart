@@ -13,11 +13,21 @@ import 'pages/settings_root_actor_picker.dart';
 
 /// Dialog containing the app's settings menu.
 class SettingsDialog extends StatefulWidget {
-  const SettingsDialog({Key? key}) : super(key: key);
+  const SettingsDialog({
+    Key? key,
+    this.initialRoute,
+  }) : super(key: key);
 
-  static void show() {
+  /// The initial route to show.
+  final String? initialRoute;
+
+  /// Show the settings dialog.
+  /// If [initialRoute] is provided, open to that route instead of the main settings page.
+  static void show([String? initialRoute]) {
     final route = GenericModalDialogRoute(
-      builder: (_) => SettingsDialog(),
+      builder: (_) => SettingsDialog(
+        initialRoute: initialRoute,
+      ),
     );
 
     Navigator.of(rootNavigatorKey.currentContext!, rootNavigator: true).push(route);
@@ -46,6 +56,7 @@ class _SettingsDialogState extends State<SettingsDialog> with RouteAware {
         child: IntrinsicHeight(
           child: Navigator(
             key: _innerNavigatorKey,
+            initialRoute: widget.initialRoute,
             onGenerateRoute: (final RouteSettings settings) {
               late final Widget page;
 
