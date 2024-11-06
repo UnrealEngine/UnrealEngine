@@ -131,6 +131,37 @@ namespace HordeServer.Logs
 		}
 
 		/// <summary>
+		/// Uploads a blob for a log file. See /api/v1/storage/XXX/blobs.
+		/// </summary>
+		/// <param name="logId">Id of the log file to get information about</param>
+		/// <param name="locator">Locator for the new blob</param>
+		/// <param name="request">Request for the upload</param>
+		/// <param name="cancellationToken">Cancellation token for the request</param>
+		/// <returns>Information about the requested project</returns>
+		[HttpPut]
+		[Route("/api/v1/logs/{logId}/blobs/{*locator}")]
+		[ProducesResponseType(typeof(WriteBlobResponse), 200)]
+		public async Task<ActionResult<WriteBlobResponse>> WriteLogBlobAsync(LogId logId, BlobLocator locator, WriteBlobRequest request, CancellationToken cancellationToken = default)
+		{
+			ILog? log = await _logCollection.GetAsync(logId, cancellationToken);
+			if (log == null)
+			{
+				return NotFound();
+			}
+			if (!await AuthorizeAsync(log, LogAclAction.WriteLogData, User, cancellationToken))
+			{
+				return Forbid();
+			}
+			if (!locator.ToString().StartsWith($"{logId}/", StringComparison.Ordinal))
+			{
+				return BadRequest($"Log locator must start with log id");
+			}
+
+			IStorageBackend storageBackend = _storageService.CreateBackend(log.NamespaceId);
+			return await StorageController.WriteBlobAsync(storageBackend, locator, request, cancellationToken);
+		}
+
+		/// <summary>
 		/// Retrieve raw data for a log file
 		/// </summary>
 		/// <param name="logId">Id of the log file to get information about</param>

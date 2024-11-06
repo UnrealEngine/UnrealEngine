@@ -55,7 +55,7 @@ namespace EpicGames.Horde.Logs
 			_internalLogger = internalLogger;
 			_builder = new LogBuilder(LogFormat.Json, internalLogger);
 			_store = _hordeClient.GetStorageNamespace(logId);
-			_writer = _store.CreateBlobWriter();
+			_writer = _store.CreateBlobWriter($"{logId}");
 
 			_tailTaskStop = new AsyncEvent();
 			_tailTask = Task.Run(() => TickTailAsync());
