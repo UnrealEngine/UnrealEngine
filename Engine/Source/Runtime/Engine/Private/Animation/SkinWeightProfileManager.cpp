@@ -19,6 +19,16 @@ static FAutoConsoleVariableRef CVarAllowCPU (
 	ECVF_Cheat
 );
 
+static int32 GHandleDelayedLoads = 1;
+static FAutoConsoleVariableRef CHandleDelayedLoads (
+	TEXT("SkinWeightProfileManager.HandleDelayedLoads"),
+	GHandleDelayedLoads,
+	TEXT("Whether or not to handle skeletal meshes that are severely delayed in loading"),
+	ECVF_Cheat
+);
+
+
+
 FSkinWeightProfileManager::FSkinWeightProfileManager(UWorld* InWorld) : LastGamethreadProfileIndex(INDEX_NONE), WeakWorld(nullptr)
 {
 	if (InWorld)
@@ -80,6 +90,16 @@ FSkinWeightProfileManager* FSkinWeightProfileManager::Get(UWorld* World)
 	}
 
 	return nullptr;
+}
+
+bool FSkinWeightProfileManager::AllowCPU()
+{
+	return GAllowCPU != 0;
+}
+
+bool FSkinWeightProfileManager::HandleDelayedLoads()
+{
+	return GHandleDelayedLoads != 0;
 }
 
 void FSkinWeightProfileManager::OnStartup()
@@ -197,7 +217,7 @@ void FSkinWeightProfileManager::DoTick(float DeltaTime, ENamedThreads::Type Curr
 			FSkeletalMeshRenderData* RenderData = SkeletalMesh ? SkeletalMesh->GetResourceForRendering() : nullptr;
 			// Or if skeletal mesh / render data is invalid
 			bRemove = bRemove ? true : (RenderData == nullptr);
-				
+
 			if (!bRemove)
 			{	
 				bool bAllBuffersReady = true;
@@ -338,8 +358,17 @@ void FSkinWeightProfileManagerAsyncTask::DoTask(ENamedThreads::Type CurrentThrea
 				{
 					FSkeletalMeshLODRenderData& LODRenderData = RenderData->LODRenderData[LODIndex];
 					FSkinWeightProfilesData& SkinweightData = LODRenderData.SkinWeightProfilesData;
+
+					// Don't try to initialize or do a GPU readback for a profile that's already completed.
+					if (FSkinWeightProfileManager::HandleDelayedLoads() && SkinweightData.HasProfileStack(Request.ProfileStack))
+					{
+						continue;
+					}
 					
-					if (!!GAllowCPU && LODRenderData.SkinWeightVertexBuffer.GetNeedsCPUAccess())
+					// If we have CPU-side weights available, use them right away.
+					if (FSkinWeightProfileManager::AllowCPU() &&
+						((FSkinWeightProfileManager::HandleDelayedLoads() && SkinweightData.BaseBuffer->GetDataVertexBuffer()->IsWeightDataValid()) ||
+						(!FSkinWeightProfileManager::HandleDelayedLoads() && LODRenderData.SkinWeightVertexBuffer.GetNeedsCPUAccess())))
 					{
 						SkinweightData.InitialiseProfileBuffer(Request.ProfileStack);
 					}
@@ -366,4 +395,3 @@ void FSkinWeightProfileManagerAsyncTask::DoTask(ENamedThreads::Type CurrentThrea
 		}
 	}
 }
-

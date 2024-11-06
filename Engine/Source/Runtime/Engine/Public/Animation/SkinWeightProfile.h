@@ -282,7 +282,8 @@ struct FSkinWeightProfilesData
 private:
 	friend class FSkinWeightProfileManager;
 	friend class FSkinWeightProfileManagerAsyncTask;
-	
+
+	bool HasProfileStack(const FSkinWeightProfileStack& InProfileStack) const;
 	void InitialiseProfileBuffer(const FSkinWeightProfileStack& InProfileStack);
 	void ReleaseBuffer(const FSkinWeightProfileStack& InProfileStack, bool bForceRelease = false);
 	

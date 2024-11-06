@@ -621,19 +621,41 @@ void FSkinWeightProfilesData::EnqueueGPUReadback()
 {
 	ensure(!ReadbackData.BufferReadback.IsValid());
 
-	if (BaseBuffer && BaseBuffer->GetDataVertexBuffer()->IsWeightDataValid() && BaseBuffer->GetDataVertexBuffer()->GetVertexDataSize())
+	if (FSkinWeightProfileManager::HandleDelayedLoads())
 	{
-		static const FName ReadbackName = TEXT("ReadbackSkinWeightBuffer");
-		FSkinweightReadbackData* DataPtr = &ReadbackData;
-		ENQUEUE_RENDER_COMMAND(FSkinWeightProfilesData_EnqueueGPUReadback)(
-			[DataPtr, this](FRHICommandListImmediate& RHICmdList)
+		if (BaseBuffer && BaseBuffer->GetDataVertexBuffer()->GetVertexDataSize())
 		{
-			DataPtr->BufferReadback.Reset(new FRHIGPUBufferReadback(ReadbackName));
-			if (DataPtr->BufferReadback.IsValid() && BaseBuffer->GetDataVertexBuffer()->VertexBufferRHI->GetSize())
+			static const FName ReadbackName = TEXT("ReadbackSkinWeightBuffer");
+			FSkinweightReadbackData* DataPtr = &ReadbackData;
+			ENQUEUE_RENDER_COMMAND(FSkinWeightProfilesData_EnqueueGPUReadback)(
+				[DataPtr, this](FRHICommandListImmediate& RHICmdList)
 			{
-				DataPtr->BufferReadback->EnqueueCopy(RHICmdList, BaseBuffer->GetDataVertexBuffer()->VertexBufferRHI);
-			}
-		});
+				if (BaseBuffer->GetDataVertexBuffer()->VertexBufferRHI->GetSize())
+				{
+					// Only set up the readback buffer if we have a vertex buffer to read from. It's possible we're still waiting for
+					// the mesh to be streamed in.
+					DataPtr->BufferReadback.Reset(new FRHIGPUBufferReadback(ReadbackName));
+					DataPtr->BufferReadback->EnqueueCopy(RHICmdList, BaseBuffer->GetDataVertexBuffer()->VertexBufferRHI);
+				}
+			});
+		}
+	}
+	else
+	{
+		if (BaseBuffer && BaseBuffer->GetDataVertexBuffer()->IsWeightDataValid() && BaseBuffer->GetDataVertexBuffer()->GetVertexDataSize())
+		{
+			static const FName ReadbackName = TEXT("ReadbackSkinWeightBuffer");
+			FSkinweightReadbackData* DataPtr = &ReadbackData;
+			ENQUEUE_RENDER_COMMAND(FSkinWeightProfilesData_EnqueueGPUReadback)(
+				[DataPtr, this](FRHICommandListImmediate& RHICmdList)
+			{
+				DataPtr->BufferReadback.Reset(new FRHIGPUBufferReadback(ReadbackName));
+				if (DataPtr->BufferReadback.IsValid() && BaseBuffer->GetDataVertexBuffer()->VertexBufferRHI->GetSize())
+				{
+					DataPtr->BufferReadback->EnqueueCopy(RHICmdList, BaseBuffer->GetDataVertexBuffer()->VertexBufferRHI);
+				}
+			});
+		}
 	}
 }
 
@@ -684,23 +706,31 @@ void FSkinWeightProfilesData::ResetGPUReadback()
 	ReadbackData.ReadbackFinishedFrameIndex = INDEX_NONE;
 }
 
+bool FSkinWeightProfilesData::HasProfileStack(const FSkinWeightProfileStack& InProfileStack) const
+{
+	check(InProfileStack == InProfileStack.Normalized());
+	
+	return ProfileStackToBuffer.Contains(InProfileStack);
+}
+
 void FSkinWeightProfilesData::InitialiseProfileBuffer(const FSkinWeightProfileStack& InProfileStack)
 {
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
 
-	check(InProfileStack == InProfileStack.Normalized());
-	
-	if (ProfileStackToBuffer.Contains(InProfileStack))
+	// Have we already constructed this particular profile stack?
+	if (HasProfileStack(InProfileStack))
 	{
-		// Maybe it has already been previously set-up and not unloaded yet
 		return;
 	}
 
 	if (BaseBuffer)
 	{
 		const uint8* BaseBufferData;
-		
-		if (BaseBuffer->GetNeedsCPUAccess())
+
+		// If we have the weight data, then just use that directly. Otherwise, assume that we've been called as a result of a successful
+		// GPU readback.
+		if ((FSkinWeightProfileManager::AllowCPU() && FSkinWeightProfileManager::HandleDelayedLoads() && BaseBuffer->GetDataVertexBuffer()->IsWeightDataValid()) ||
+		    (!FSkinWeightProfileManager::HandleDelayedLoads() && BaseBuffer->GetNeedsCPUAccess()))
 		{
 			BaseBufferData = BaseBuffer->GetDataVertexBuffer()->GetWeightData();
 		}
@@ -724,7 +754,7 @@ void FSkinWeightProfilesData::InitialiseProfileBuffer(const FSkinWeightProfileSt
 			OverrideBuffer->SetOwnerName(OwnerName);
 #endif
 			OverrideBuffer->BeginInitResources();
-		}	
+		}
 	}
 }
 
@@ -848,4 +878,3 @@ void FRuntimeSkinWeightProfileData::ApplyDefaultOverride(FSkinWeightVertexBuffer
 		}
 	}
 }
-

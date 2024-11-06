@@ -121,6 +121,8 @@ public:
 	static void OnStartup();
 	static void OnShutdown();
 	static ENGINE_API FSkinWeightProfileManager* Get(UWorld* World);
+	static bool AllowCPU();
+	static bool HandleDelayedLoads();
 
 	FSkinWeightProfileManager(UWorld* InWorld);
 
