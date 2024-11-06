@@ -289,12 +289,12 @@ namespace EpicGames.Core
 			}
 			catch (FatalErrorException ex)
 			{
-				logger.LogCritical(ex, "Fatal error.");
+				logger.LogCritical(ex, "Fatal error: {Message}", ex.Message);
 				return ex.ExitCode;
 			}
 			catch (Exception ex)
 			{
-				logger.LogCritical(ex, "Fatal error.");
+				logger.LogCritical(ex, "Fatal error: {ExceptionInfo}", ex.ToString());
 				return 1;
 			}
 		}
