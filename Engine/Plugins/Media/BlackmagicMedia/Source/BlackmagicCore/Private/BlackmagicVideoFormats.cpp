@@ -119,7 +119,8 @@ namespace BlackmagicDesign
 
 			BMDTimeValue Scale = 0;
 			BMDTimeScale FrameDuration = 0;
-			check(InBlackmagicVideoMode->GetFrameRate(&Scale, &FrameDuration) == S_OK);
+			const HRESULT Result = InBlackmagicVideoMode->GetFrameRate(&Scale, &FrameDuration);
+			check(Result == S_OK);
 			NewFormat.FrameRateNumerator = (uint32_t)FrameDuration;
 			NewFormat.FrameRateDenominator = (uint32_t)Scale;
 
