@@ -190,8 +190,11 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 
 			public override async ValueTask FlushAsync(CancellationToken cancellationToken = default)
 			{
-				Task writeTask = await _outer.StartWriteAsync(this, cancellationToken);
-				await writeTask.WaitAsync(cancellationToken);
+				if (_flushedHandle == null)
+				{
+					Task writeTask = await _outer.StartWriteAsync(this, cancellationToken);
+					await writeTask.WaitAsync(cancellationToken);
+				}
 			}
 
 			// Handle writing the bundle to storage
@@ -235,7 +238,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 				{
 					foreach ((ExportHandle exportHandle, AliasInfo aliasInfo) in pendingExportAliases)
 					{
-						await _storageNamespace.Backend.AddAliasAsync(aliasInfo.Name, exportHandle.GetLocator(), aliasInfo.Rank, aliasInfo.Data, cancellationToken);
+						await _storageNamespace.AddAliasAsync(aliasInfo.Name, exportHandle, aliasInfo.Rank, aliasInfo.Data, cancellationToken);
 					}
 				}
 			}

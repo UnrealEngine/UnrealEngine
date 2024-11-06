@@ -195,6 +195,22 @@ namespace HordeServer.Storage
 			#endregion
 
 			/// <inheritdoc/>
+			public async Task UpdateMetadataAsync(UpdateMetadataRequest request, CancellationToken cancellationToken = default)
+			{
+				await Parallel.ForEachAsync(request.AddAliases, cancellationToken, async (addAlias, cancellationToken)
+					=> await _outer.AddAliasAsync(NamespaceId, addAlias.Name, addAlias.Target, addAlias.Rank, addAlias.Data, cancellationToken));
+
+				await Parallel.ForEachAsync(request.RemoveAliases, cancellationToken, async (removeAlias, cancellationToken)
+					=> await _outer.RemoveAliasAsync(NamespaceId, removeAlias.Name, removeAlias.Target, cancellationToken));
+
+				await Parallel.ForEachAsync(request.AddRefs, cancellationToken, async (addRef, cancellationToken) 
+					=> await _outer.WriteRefAsync(NamespaceId, addRef.RefName, new HashedBlobRefValue(addRef.Hash, addRef.Target), addRef.Options, cancellationToken));
+
+				await Parallel.ForEachAsync(request.RemoveRefs, cancellationToken, async (removeRef, cancellationToken)
+					=> await _outer.DeleteRefAsync(NamespaceId, removeRef.RefName, cancellationToken));
+			}
+
+			/// <inheritdoc/>
 			public void GetStats(StorageStats stats) => _store.GetStats(stats);
 		}
 

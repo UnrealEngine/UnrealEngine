@@ -257,32 +257,6 @@ namespace EpicGames.Horde.Storage.Backends
 		#region Aliases
 
 		/// <inheritdoc/>
-		public async Task AddAliasAsync(string name, BlobLocator target, int rank = 0, ReadOnlyMemory<byte> data = default, CancellationToken cancellationToken = default)
-		{
-			using (HttpClient httpClient = _createClient())
-			{
-				UpdateNamespaceRequest request = new UpdateNamespaceRequest();
-				request.AddAliases.Add(new AddAliasRequest { Name = name, Target = target, Rank = rank, Data = data.ToArray() });
-
-				using HttpResponseMessage response = await httpClient.PostAsJsonAsync($"{_basePath}", request, cancellationToken: cancellationToken);
-				await EnsureSuccessAsync(response, cancellationToken);
-			}
-		}
-
-		/// <inheritdoc/>
-		public async Task RemoveAliasAsync(string name, BlobLocator target, CancellationToken cancellationToken = default)
-		{
-			using (HttpClient httpClient = _createClient())
-			{
-				UpdateNamespaceRequest request = new UpdateNamespaceRequest();
-				request.RemoveAliases.Add(new RemoveAliasRequest { Name = name, Target = target });
-
-				using HttpResponseMessage response = await httpClient.PostAsJsonAsync($"{_basePath}", request, cancellationToken: cancellationToken);
-				await EnsureSuccessAsync(response, cancellationToken);
-			}
-		}
-
-		/// <inheritdoc/>
 		public async Task<BlobAliasLocator[]> FindAliasesAsync(string alias, int? maxResults = null, CancellationToken cancellationToken = default)
 		{
 			_logger.LogDebug("Finding nodes with alias {Alias}", alias);
@@ -318,32 +292,6 @@ namespace EpicGames.Horde.Storage.Backends
 		#endregion
 
 		#region Refs
-
-		/// <inheritdoc/>
-		public async Task<bool> DeleteRefAsync(RefName name, CancellationToken cancellationToken)
-		{
-			_logger.LogDebug("Deleting ref {RefName}", name);
-			using (HttpClient httpClient = _createClient())
-			{
-				using (HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Delete, $"{_basePath}/refs/{name}"))
-				{
-					using (HttpResponseMessage response = await httpClient.SendAsync(request, cancellationToken))
-					{
-						if (response.IsSuccessStatusCode)
-						{
-							return true;
-						}
-						if (response.StatusCode == HttpStatusCode.NotFound)
-						{
-							return false;
-						}
-
-						await EnsureSuccessAsync(response, cancellationToken);
-						return false;
-					}
-				}
-			}
-		}
 
 		/// <inheritdoc/>
 		public async Task<HashedBlobRefValue?> TryReadRefAsync(RefName name, RefCacheTime cacheTime = default, CancellationToken cancellationToken = default)
@@ -383,25 +331,26 @@ namespace EpicGames.Horde.Storage.Backends
 			}
 		}
 
+		#endregion
+
 		/// <inheritdoc/>
-		public async Task WriteRefAsync(RefName name, HashedBlobRefValue value, RefOptions? options = null, CancellationToken cancellationToken = default)
+		public async Task UpdateMetadataAsync(UpdateMetadataRequest request, CancellationToken cancellationToken = default)
 		{
-			_logger.LogDebug("Writing ref {RefName} -> {Hash} / {Locator}", name, value.Hash, value.Locator);
+			foreach (AddRefRequest addRef in request.AddRefs)
+			{
+				_logger.LogDebug("Writing ref {RefName} -> {Hash} / {Locator}", addRef.RefName, addRef.Hash, addRef.Target);
+			}
+			foreach (RemoveRefRequest removeRef in request.RemoveRefs)
+			{
+				_logger.LogDebug("Deleting ref {RefName}", removeRef.RefName);
+			}
+
 			using (HttpClient httpClient = _createClient())
 			{
-				WriteRefRequest request = new WriteRefRequest();
-				request.Hash = value.Hash;
-				request.Target = value.Locator;
-				request.Options = options;
-
-				using (HttpResponseMessage response = await httpClient.PutAsync($"{_basePath}/refs/{name}", request, cancellationToken))
-				{
-					await EnsureSuccessAsync(response, cancellationToken);
-				}
+				using HttpResponseMessage response = await httpClient.PostAsJsonAsync($"{_basePath}", request, cancellationToken: cancellationToken);
+				await EnsureSuccessAsync(response, cancellationToken);
 			}
 		}
-
-		#endregion
 
 		/// <inheritdoc/>
 		public void GetStats(StorageStats stats)

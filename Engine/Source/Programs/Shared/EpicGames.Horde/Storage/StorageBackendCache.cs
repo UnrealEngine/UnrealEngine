@@ -153,12 +153,6 @@ namespace EpicGames.Horde.Storage
 
 			#region Aliases
 
-			public Task AddAliasAsync(string name, BlobLocator locator, int rank = 0, ReadOnlyMemory<byte> data = default, CancellationToken cancellationToken = default)
-				=> _inner.AddAliasAsync(name, locator, rank, data, cancellationToken);
-
-			public Task RemoveAliasAsync(string name, BlobLocator locator, CancellationToken cancellationToken = default)
-				=> _inner.RemoveAliasAsync(name, locator, cancellationToken);
-
 			public Task<BlobAliasLocator[]> FindAliasesAsync(string name, int? maxResults = null, CancellationToken cancellationToken = default)
 				=> _inner.FindAliasesAsync(name, maxResults, cancellationToken);
 
@@ -169,13 +163,10 @@ namespace EpicGames.Horde.Storage
 			public Task<HashedBlobRefValue?> TryReadRefAsync(RefName name, RefCacheTime cacheTime = default, CancellationToken cancellationToken = default)
 				=> _inner.TryReadRefAsync(name, cacheTime, cancellationToken);
 
-			public Task WriteRefAsync(RefName name, HashedBlobRefValue value, RefOptions? options = null, CancellationToken cancellationToken = default)
-				=> _inner.WriteRefAsync(name, value, options, cancellationToken);
-
-			public Task<bool> DeleteRefAsync(RefName name, CancellationToken cancellationToken = default)
-				=> _inner.DeleteRefAsync(name, cancellationToken);
-
 			#endregion
+
+			public Task UpdateMetadataAsync(UpdateMetadataRequest request, CancellationToken cancellationToken = default)
+				=> _inner.UpdateMetadataAsync(request, cancellationToken);
 		}
 
 		object LockObject => _items;

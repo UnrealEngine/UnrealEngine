@@ -53,7 +53,22 @@ namespace EpicGames.Horde.Storage.Clients
 			public override int GetHashCode() => _locator.GetHashCode();
 		}
 
-		class Writer : BlobWriter
+		class StorageWriterImpl : StorageWriter
+		{
+			readonly KeyValueStorageNamespace _keyValueStorageNamespace;
+
+			public StorageWriterImpl(KeyValueStorageNamespace keyValueStorageNamespace, IStorageBackend storageBackend, CancellationToken cancellationToken)
+				: base(storageBackend, cancellationToken)
+			{
+				_keyValueStorageNamespace = keyValueStorageNamespace;
+			}
+
+			/// <inheritdoc/>
+			protected override IBlobWriter CreateBlobWriter(string? basePath = null, BlobSerializerOptions? serializerOptions = null, CancellationToken cancellationToken = default)
+				=> _keyValueStorageNamespace.CreateBlobWriter(basePath, serializerOptions, cancellationToken);
+		}
+
+		class BlobWriterImpl : BlobWriter
 		{
 			readonly KeyValueStorageNamespace _outer;
 			readonly string _basePath;
@@ -63,7 +78,7 @@ namespace EpicGames.Horde.Storage.Clients
 			/// <summary>
 			/// Constructor
 			/// </summary>
-			public Writer(KeyValueStorageNamespace outer, string? basePath, BlobSerializerOptions? options)
+			public BlobWriterImpl(KeyValueStorageNamespace outer, string? basePath, BlobSerializerOptions? options)
 				: base(options)
 			{
 				_outer = outer;
@@ -82,7 +97,7 @@ namespace EpicGames.Horde.Storage.Clients
 			public override Task FlushAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
 			/// <inheritdoc/>
-			public override IBlobWriter Fork() => new Writer(_outer, _basePath, Options);
+			public override IBlobWriter Fork() => new BlobWriterImpl(_outer, _basePath, Options);
 
 			/// <inheritdoc/>
 			public override Memory<byte> GetOutputBuffer(int usedSize, int desiredSize)
@@ -132,16 +147,19 @@ namespace EpicGames.Horde.Storage.Clients
 		/// </summary>
 		public static KeyValueStorageNamespace CreateInMemory() => new KeyValueStorageNamespace(new MemoryStorageBackend());
 
+		/// <inheritdoc/>
+		public IStorageWriter CreateWriter(CancellationToken cancellationToken)
+			=> new StorageWriterImpl(this, _backend, cancellationToken);
+
 		#region Blobs
 
 		/// <inheritdoc/>
 		public IBlobRef CreateBlobRef(BlobLocator locator)
-		{
-			return new Handle(this, locator);
-		}
+			=> new Handle(this, locator);
 
 		/// <inheritdoc/>
-		public IBlobWriter CreateBlobWriter(string? basePath = null, BlobSerializerOptions? options = null, CancellationToken cancellationToken = default) => new Writer(this, basePath, options);
+		public IBlobWriter CreateBlobWriter(string? basePath = null, BlobSerializerOptions? options = null, CancellationToken cancellationToken = default) 
+			=> new BlobWriterImpl(this, basePath, options);
 
 		/// <inheritdoc/>
 		public async ValueTask<BlobData> ReadBlobAsync(BlobLocator locator, CancellationToken cancellationToken = default)
@@ -171,20 +189,6 @@ namespace EpicGames.Horde.Storage.Clients
 		#region Aliases
 
 		/// <inheritdoc/>
-		public async Task AddAliasAsync(string name, IBlobRef handle, int rank = 0, ReadOnlyMemory<byte> data = default, CancellationToken cancellationToken = default)
-		{
-			await handle.FlushAsync(cancellationToken);
-			await _backend.AddAliasAsync(name, handle.GetLocator(), rank, data, cancellationToken);
-		}
-
-		/// <inheritdoc/>
-		public async Task RemoveAliasAsync(string name, IBlobRef handle, CancellationToken cancellationToken = default)
-		{
-			await handle.FlushAsync(cancellationToken);
-			await _backend.RemoveAliasAsync(name, handle.GetLocator(), cancellationToken);
-		}
-
-		/// <inheritdoc/>
 		public async Task<BlobAlias[]> FindAliasesAsync(string name, int? maxResults = null, CancellationToken cancellationToken = default)
 		{
 			BlobAliasLocator[] locators = await _backend.FindAliasesAsync(name, maxResults, cancellationToken);
@@ -205,17 +209,6 @@ namespace EpicGames.Horde.Storage.Clients
 			}
 			return this.CreateBlobRef(value.Hash, value.Locator);
 		}
-
-		/// <inheritdoc/>
-		public async Task WriteRefAsync(RefName name, IHashedBlobRef value, RefOptions? options = null, CancellationToken cancellationToken = default)
-		{
-			await value.FlushAsync(cancellationToken);
-			await _backend.WriteRefAsync(name, new HashedBlobRefValue(value.Hash, value.GetLocator()), options, cancellationToken);
-		}
-
-		/// <inheritdoc/>
-		public Task<bool> DeleteRefAsync(RefName name, CancellationToken cancellationToken = default)
-			=> _backend.DeleteRefAsync(name, cancellationToken);
 
 		#endregion
 

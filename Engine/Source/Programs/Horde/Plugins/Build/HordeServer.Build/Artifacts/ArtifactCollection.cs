@@ -145,8 +145,11 @@ namespace HordeServer.Artifacts
 
 		class ArtifactBuilder : IArtifactBuilder
 		{
+			record class AliasInfo(string Name, IBlobRef BlobRef, int Rank, ReadOnlyMemory<byte> Data);
+
 			readonly IArtifact _artifact;
 			readonly IStorageNamespace _storage;
+			readonly List<AliasInfo> _aliases = new List<AliasInfo>();
 
 			public ArtifactId Id => _artifact.Id;
 			public ArtifactName Name => _artifact.Name;
@@ -166,11 +169,21 @@ namespace HordeServer.Artifacts
 			}
 
 			public Task AddAliasAsync(string name, IBlobRef handle, int rank = 0, ReadOnlyMemory<byte> data = default, CancellationToken cancellationToken = default)
-				=> _storage.AddAliasAsync(name, handle, rank, data, cancellationToken);
+			{
+				_aliases.Add(new AliasInfo(name, handle, rank, data.ToArray()));
+				return Task.CompletedTask;
+			}
 
 			public async Task<IArtifact> CompleteAsync(IHashedBlobRef blobRef, CancellationToken cancellationToken = default)
 			{
-				await _storage.WriteRefAsync(_artifact.RefName, blobRef, cancellationToken: cancellationToken);
+				await using (IStorageWriter writer = _storage.CreateWriter(cancellationToken))
+				{
+					foreach (AliasInfo aliasInfo in _aliases)
+					{
+						await writer.AddAliasAsync(aliasInfo.Name, aliasInfo.BlobRef, aliasInfo.Rank, aliasInfo.Data, cancellationToken);
+					}
+					await writer.WriteRefAsync(_artifact.RefName, blobRef, cancellationToken: cancellationToken);
+				}
 				return _artifact;
 			}
 

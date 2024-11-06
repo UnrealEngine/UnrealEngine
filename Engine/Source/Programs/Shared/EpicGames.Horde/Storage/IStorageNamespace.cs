@@ -23,6 +23,13 @@ namespace EpicGames.Horde.Storage
 	/// </summary>
 	public interface IStorageNamespace
 	{
+		/// <summary>
+		/// Creates a writer for updating the namespace
+		/// </summary>
+		/// <param name="cancellationToken">Cancellation token for async writing. The writer will flush on dispose unless this cancellation token is signalled.</param>
+		/// <returns>New writer instance</returns>
+		IStorageWriter CreateWriter(CancellationToken cancellationToken = default);
+
 		#region Blobs
 
 		/// <summary>
@@ -46,24 +53,6 @@ namespace EpicGames.Horde.Storage
 		#region Aliases
 
 		/// <summary>
-		/// Adds an alias to a given blob
-		/// </summary>
-		/// <param name="name">Alias for the blob</param>
-		/// <param name="handle">Locator for the blob</param>
-		/// <param name="rank">Rank for this alias. In situations where an alias has multiple mappings, the alias with the highest rank will be returned by default.</param>
-		/// <param name="data">Additional data to be stored inline with the alias</param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		Task AddAliasAsync(string name, IBlobRef handle, int rank = 0, ReadOnlyMemory<byte> data = default, CancellationToken cancellationToken = default);
-
-		/// <summary>
-		/// Removes an alias from a blob
-		/// </summary>
-		/// <param name="name">Name of the alias</param>
-		/// <param name="handle">Locator for the blob</param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		Task RemoveAliasAsync(string name, IBlobRef handle, CancellationToken cancellationToken = default);
-
-		/// <summary>
 		/// Finds blobs with the given alias. Unlike refs, aliases do not serve as GC roots.
 		/// </summary>
 		/// <param name="name">Alias for the blob</param>
@@ -84,23 +73,6 @@ namespace EpicGames.Horde.Storage
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Blob pointed to by the ref</returns>
 		Task<IHashedBlobRef?> TryReadRefAsync(RefName name, RefCacheTime cacheTime = default, CancellationToken cancellationToken = default);
-
-		/// <summary>
-		/// Writes a new ref to the store
-		/// </summary>
-		/// <param name="name">Ref to write</param>
-		/// <param name="target">Handle to the target blob</param>
-		/// <param name="options">Options for the new ref</param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		/// <returns>Unique identifier for the blob</returns>
-		Task WriteRefAsync(RefName name, IHashedBlobRef target, RefOptions? options = null, CancellationToken cancellationToken = default);
-
-		/// <summary>
-		/// Reads data for a ref from the store
-		/// </summary>
-		/// <param name="name">The ref identifier</param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		Task<bool> DeleteRefAsync(RefName name, CancellationToken cancellationToken = default);
 
 		#endregion
 
@@ -301,11 +273,40 @@ namespace EpicGames.Horde.Storage
 		/// </summary>
 		/// <param name="store">The store instance to read from</param>
 		/// <param name="refName">Ref name to use as a base path</param>
-		public static IBlobWriter CreateBlobWriter(this IStorageNamespace store, RefName refName) => store.CreateBlobWriter(refName.ToString());
+		public static IBlobWriter CreateBlobWriter(this IStorageNamespace store, RefName refName) 
+			=> store.CreateBlobWriter(refName.ToString());
 
 		#endregion
 
 		#region Aliases
+
+		/// <summary>
+		/// Adds an alias to a given blob
+		/// </summary>
+		/// <param name="store">The store instance to write to</param>
+		/// <param name="name">Alias for the blob</param>
+		/// <param name="handle">Locator for the blob</param>
+		/// <param name="rank">Rank for this alias. In situations where an alias has multiple mappings, the alias with the highest rank will be returned by default.</param>
+		/// <param name="data">Additional data to be stored inline with the alias</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public static async Task AddAliasAsync(this IStorageNamespace store, string name, IBlobRef handle, int rank = 0, ReadOnlyMemory<byte> data = default, CancellationToken cancellationToken = default)
+		{
+			await using IStorageWriter writer = store.CreateWriter(cancellationToken);
+			await writer.AddAliasAsync(name, handle, rank, data, cancellationToken);
+		}
+
+		/// <summary>
+		/// Removes an alias from a blob
+		/// </summary>
+		/// <param name="store">The store instance to write to</param>
+		/// <param name="name">Name of the alias</param>
+		/// <param name="handle">Locator for the blob</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public static async Task RemoveAliasAsync(this IStorageNamespace store, string name, IBlobRef handle, CancellationToken cancellationToken = default)
+		{
+			await using IStorageWriter writer = store.CreateWriter(cancellationToken);
+			await writer.RemoveAliasAsync(name, handle, cancellationToken);
+		}
 
 		/// <summary>
 		/// Finds blobs with the given alias. Unlike refs, aliases do not serve as GC roots.
@@ -350,6 +351,33 @@ namespace EpicGames.Horde.Storage
 		{
 			IHashedBlobRef? refTarget = await store.TryReadRefAsync(name, cacheTime, cancellationToken);
 			return refTarget ?? throw new RefNameNotFoundException(name);
+		}
+
+		/// <summary>
+		/// Writes a new ref to the store
+		/// </summary>
+		/// <param name="store">The store instance to write to</param>
+		/// <param name="name">Ref to write</param>
+		/// <param name="target">Handle to the target blob</param>
+		/// <param name="options">Options for the new ref</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Unique identifier for the blob</returns>
+		public static async Task WriteRefAsync(this IStorageNamespace store, RefName name, IHashedBlobRef target, RefOptions? options = null, CancellationToken cancellationToken = default)
+		{
+			await using IStorageWriter writer = store.CreateWriter(cancellationToken);
+			await writer.WriteRefAsync(name, target, options, cancellationToken);
+		}
+
+		/// <summary>
+		/// Reads data for a ref from the store
+		/// </summary>
+		/// <param name="store">The store instance to write to</param>
+		/// <param name="name">The ref identifier</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public static async Task DeleteRefAsync(this IStorageNamespace store, RefName name, CancellationToken cancellationToken = default)
+		{
+			await using IStorageWriter writer = store.CreateWriter(cancellationToken);
+			await writer.DeleteRefAsync(name, cancellationToken);
 		}
 
 		#endregion

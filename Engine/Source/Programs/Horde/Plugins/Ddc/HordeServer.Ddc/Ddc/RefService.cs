@@ -24,7 +24,15 @@ namespace HordeServer.Ddc
 		public async Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)
 		{
 			IStorageNamespace storageNamespace = _storageClient.GetNamespace(ns);
-			return await storageNamespace.DeleteRefAsync(GetRefName(bucket, key), cancellationToken);
+
+			RefName refName = GetRefName(bucket, key);
+			if (!await storageNamespace.RefExistsAsync(refName, cancellationToken: cancellationToken))
+			{
+				return false;
+			}
+
+			await storageNamespace.DeleteRefAsync(refName, cancellationToken);
+			return true;
 		}
 
 		public async Task<bool> ExistsAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken)

@@ -80,9 +80,9 @@ namespace EpicGames.Horde.Storage
 	}
 
 	/// <summary>
-	/// Request to batch update items in the database
+	/// Request to batch update metadata in the database
 	/// </summary>
-	public class UpdateNamespaceRequest
+	public class UpdateMetadataRequest
 	{
 		/// <summary>
 		/// List of aliases to add

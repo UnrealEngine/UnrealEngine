@@ -63,9 +63,12 @@ namespace EpicGames.Horde.Artifacts
 
 		class ArtifactBuilder : IArtifactBuilder
 		{
+			record class AliasInfo(string Name, IBlobRef BlobRef, int Rank, ReadOnlyMemory<byte> Data);
+
 			readonly Artifact _artifact;
 			readonly CreateArtifactResponse _response;
 			readonly IStorageNamespace _namespace;
+			readonly List<AliasInfo> _aliases = new List<AliasInfo>();
 
 			public ArtifactId Id => _artifact.Id;
 			public ArtifactName Name => _artifact.Name;
@@ -87,12 +90,22 @@ namespace EpicGames.Horde.Artifacts
 
 			/// <inheritdoc/>
 			public Task AddAliasAsync(string name, IBlobRef handle, int rank = 0, ReadOnlyMemory<byte> data = default, CancellationToken cancellationToken = default)
-				=> _namespace.AddAliasAsync(name, handle, rank, data, cancellationToken);
+			{
+				_aliases.Add(new AliasInfo(name, handle, rank, data.ToArray()));
+				return Task.CompletedTask;
+			}
 
 			/// <inheritdoc/>
 			public async Task<IArtifact> CompleteAsync(IHashedBlobRef blobRef, CancellationToken cancellationToken = default)
 			{
-				await _namespace.WriteRefAsync(_response.RefName, blobRef, cancellationToken: cancellationToken);
+				await using (IStorageWriter writer = _namespace.CreateWriter(cancellationToken))
+				{
+					foreach (AliasInfo aliasInfo in _aliases)
+					{
+						await writer.AddAliasAsync(aliasInfo.Name, aliasInfo.BlobRef, aliasInfo.Rank, aliasInfo.Data, cancellationToken);
+					}
+					await writer.WriteRefAsync(_artifact.RefName, blobRef, cancellationToken: cancellationToken);
+				}
 				return _artifact;
 			}
 

@@ -204,6 +204,27 @@ namespace EpicGames.Horde.Storage.Backends
 		#endregion
 
 		/// <inheritdoc/>
+		public async Task UpdateMetadataAsync(UpdateMetadataRequest request, CancellationToken cancellationToken = default)
+		{
+			foreach (AddAliasRequest addAlias in request.AddAliases)
+			{
+				await AddAliasAsync(addAlias.Name, addAlias.Target, addAlias.Rank, addAlias.Data, cancellationToken);
+			}
+			foreach (RemoveAliasRequest removeAlias in request.RemoveAliases)
+			{
+				await RemoveAliasAsync(removeAlias.Name, removeAlias.Target, cancellationToken);
+			}
+			foreach (AddRefRequest addRef in request.AddRefs)
+			{
+				await WriteRefAsync(addRef.RefName, new HashedBlobRefValue(addRef.Hash, addRef.Target), addRef.Options, cancellationToken);
+			}
+			foreach (RemoveRefRequest removeRef in request.RemoveRefs)
+			{
+				await DeleteRefAsync(removeRef.RefName, cancellationToken);
+			}
+		}
+
+		/// <inheritdoc/>
 		public void GetStats(StorageStats stats)
 		{
 		}

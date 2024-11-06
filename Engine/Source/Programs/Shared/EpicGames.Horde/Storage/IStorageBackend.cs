@@ -95,24 +95,6 @@ namespace EpicGames.Horde.Storage
 		#region Aliases
 
 		/// <summary>
-		/// Adds an alias to a given blob
-		/// </summary>
-		/// <param name="name">Alias for the blob</param>
-		/// <param name="locator">Locator for the blob</param>
-		/// <param name="rank">Rank for this alias. In situations where an alias has multiple mappings, the alias with the highest rank will be returned by default.</param>
-		/// <param name="data">Additional data to be stored inline with the alias</param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		Task AddAliasAsync(string name, BlobLocator locator, int rank = 0, ReadOnlyMemory<byte> data = default, CancellationToken cancellationToken = default);
-
-		/// <summary>
-		/// Removes an alias from a blob
-		/// </summary>
-		/// <param name="name">Name of the alias</param>
-		/// <param name="locator">Locator for the blob</param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		Task RemoveAliasAsync(string name, BlobLocator locator, CancellationToken cancellationToken = default);
-
-		/// <summary>
 		/// Finds blobs with the given alias. Unlike refs, aliases do not serve as GC roots.
 		/// </summary>
 		/// <param name="name">Alias for the blob</param>
@@ -134,24 +116,15 @@ namespace EpicGames.Horde.Storage
 		/// <returns>Blob pointed to by the ref</returns>
 		Task<HashedBlobRefValue?> TryReadRefAsync(RefName name, RefCacheTime cacheTime = default, CancellationToken cancellationToken = default);
 
-		/// <summary>
-		/// Writes a new ref to the store
-		/// </summary>
-		/// <param name="name">Ref to write</param>
-		/// <param name="value">Value for the ref</param>
-		/// <param name="options">Options for the new ref</param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		/// <returns>Unique identifier for the blob</returns>
-		Task WriteRefAsync(RefName name, HashedBlobRefValue value, RefOptions? options = null, CancellationToken cancellationToken = default);
-
-		/// <summary>
-		/// Reads data for a ref from the store
-		/// </summary>
-		/// <param name="name">The ref identifier</param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		Task<bool> DeleteRefAsync(RefName name, CancellationToken cancellationToken = default);
-
 		#endregion
+
+		/// <summary>
+		/// Batch request to update metadata
+		/// </summary>
+		/// <param name="request">Options for the update</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns></returns>
+		Task UpdateMetadataAsync(UpdateMetadataRequest request, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Gets stats for this storage backend
