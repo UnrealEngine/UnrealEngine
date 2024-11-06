@@ -713,6 +713,15 @@ namespace HordeServer.Perforce
 								if (tags == null || tags.Any(x => cachedCommit.CommitTags.Contains(x)))
 								{
 									yield return cachedCommit;
+
+									if (maxResults != null)
+									{
+										maxResults = maxResults.Value - 1;
+										if (maxResults.Value == 0)
+										{
+											break;
+										}
+									}
 								}
 							}
 						}
