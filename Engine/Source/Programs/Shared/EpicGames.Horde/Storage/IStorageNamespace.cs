@@ -362,10 +362,10 @@ namespace EpicGames.Horde.Storage
 		/// <param name="options">Options for the new ref</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Unique identifier for the blob</returns>
-		public static async Task WriteRefAsync(this IStorageNamespace store, RefName name, IHashedBlobRef target, RefOptions? options = null, CancellationToken cancellationToken = default)
+		public static async Task AddRefAsync(this IStorageNamespace store, RefName name, IHashedBlobRef target, RefOptions? options = null, CancellationToken cancellationToken = default)
 		{
 			await using IStorageWriter writer = store.CreateWriter(cancellationToken);
-			await writer.WriteRefAsync(name, target, options, cancellationToken);
+			await writer.AddRefAsync(name, target, options, cancellationToken);
 		}
 
 		/// <summary>
@@ -374,11 +374,21 @@ namespace EpicGames.Horde.Storage
 		/// <param name="store">The store instance to write to</param>
 		/// <param name="name">The ref identifier</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public static async Task DeleteRefAsync(this IStorageNamespace store, RefName name, CancellationToken cancellationToken = default)
+		public static async Task RemoveRefAsync(this IStorageNamespace store, RefName name, CancellationToken cancellationToken = default)
 		{
 			await using IStorageWriter writer = store.CreateWriter(cancellationToken);
-			await writer.DeleteRefAsync(name, cancellationToken);
+			await writer.RemoveRefAsync(name, cancellationToken);
 		}
+
+		/// <inheritdoc cref="AddRefAsync(IStorageNamespace, RefName, IHashedBlobRef, RefOptions?, CancellationToken)"/>
+		[Obsolete("Use AddRefAsync() instead")]
+		public static Task WriteRefAsync(this IStorageNamespace store, RefName name, IHashedBlobRef target, RefOptions? options = null, CancellationToken cancellationToken = default)
+			=> AddRefAsync(store, name, target, options, cancellationToken);
+
+		/// <inheritdoc cref="RemoveRefAsync(IStorageNamespace, RefName, CancellationToken)"/>
+		[Obsolete("Use RemoveRefAsync() instead")]
+		public static Task DeleteRefAsync(this IStorageNamespace store, RefName name, CancellationToken cancellationToken = default)
+			=> RemoveRefAsync(store, name, cancellationToken);
 
 		#endregion
 

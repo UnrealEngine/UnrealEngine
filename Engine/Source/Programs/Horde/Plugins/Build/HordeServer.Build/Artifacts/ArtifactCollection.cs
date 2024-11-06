@@ -182,7 +182,7 @@ namespace HordeServer.Artifacts
 					{
 						await writer.AddAliasAsync(aliasInfo.Name, aliasInfo.BlobRef, aliasInfo.Rank, aliasInfo.Data, cancellationToken);
 					}
-					await writer.WriteRefAsync(_artifact.RefName, blobRef, cancellationToken: cancellationToken);
+					await writer.AddRefAsync(_artifact.RefName, blobRef, cancellationToken: cancellationToken);
 				}
 				return _artifact;
 			}
@@ -427,7 +427,7 @@ namespace HordeServer.Artifacts
 			_logger.LogInformation("Deleting {StreamId} artifact {ArtifactId}, ref {RefName} (created {CreateTime})", artifact.StreamId, artifact.Id, artifact.RefName, artifact.CreatedAtUtc);
 
 			IStorageNamespace storageNamespace = _storageService.GetNamespace(artifact.NamespaceId);
-			await storageNamespace.DeleteRefAsync(artifact.RefName, cancellationToken);
+			await storageNamespace.RemoveRefAsync(artifact.RefName, cancellationToken);
 
 			FilterDefinition<ArtifactDocument> filter = Builders<ArtifactDocument>.Filter.Eq(x => x.Id, artifact.Id);
 			await _artifactCollection.DeleteOneAsync(filter, cancellationToken);
@@ -442,7 +442,7 @@ namespace HordeServer.Artifacts
 				{
 					// Delete the ref allowing the storage service to expire this data
 					_logger.LogInformation("Expiring {StreamId} artifact {ArtifactId}, ref {RefName} (created {CreateTime})", artifact.StreamId, artifact.Id, artifact.RefName, artifact.CreatedAtUtc);
-					await storageNamespace.DeleteRefAsync(artifact.RefName, cancellationToken);
+					await storageNamespace.RemoveRefAsync(artifact.RefName, cancellationToken);
 				}
 
 				FilterDefinition<ArtifactDocument> filter = Builders<ArtifactDocument>.Filter.In(x => x.Id, artifactGroup.Select(x => x.Id));

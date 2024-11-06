@@ -132,7 +132,7 @@ namespace HordeServer.Tests.Storage
 			for (int idx = 0; idx < 2; idx++)
 			{
 				RefName refName = new RefName("hello");
-				await store.WriteRefAsync(refName, store.CreateBlobRef(locator3));
+				await store.AddRefAsync(refName, store.CreateBlobRef(locator3));
 				IHashedBlobRef refTarget = await store.ReadRefAsync(refName);
 				Assert.AreEqual(locator3.Locator, refTarget.GetLocator());
 			}
@@ -146,9 +146,9 @@ namespace HordeServer.Tests.Storage
 			Blob blob1 = new Blob(new byte[] { 1, 2, 3 }, Array.Empty<HashedBlobRefValue>());
 			HashedBlobRefValue target = await WriteBlobAsync(store, blob1);
 
-			await store.WriteRefAsync("test-ref-1", store.CreateBlobRef(target));
-			await store.WriteRefAsync("test-ref-2", store.CreateBlobRef(target), new RefOptions { Lifetime = TimeSpan.FromMinutes(30.0), Extend = true });
-			await store.WriteRefAsync("test-ref-3", store.CreateBlobRef(target), new RefOptions { Lifetime = TimeSpan.FromMinutes(30.0), Extend = false });
+			await store.AddRefAsync("test-ref-1", store.CreateBlobRef(target));
+			await store.AddRefAsync("test-ref-2", store.CreateBlobRef(target), new RefOptions { Lifetime = TimeSpan.FromMinutes(30.0), Extend = true });
+			await store.AddRefAsync("test-ref-3", store.CreateBlobRef(target), new RefOptions { Lifetime = TimeSpan.FromMinutes(30.0), Extend = false });
 
 			Assert.AreEqual(target, await TryReadRefValueAsync(store, "test-ref-1"));
 			Assert.AreEqual(target, await TryReadRefValueAsync(store, "test-ref-2"));

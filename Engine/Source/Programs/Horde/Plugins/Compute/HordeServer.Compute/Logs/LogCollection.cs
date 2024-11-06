@@ -307,7 +307,7 @@ namespace HordeServer.Logs
 			if (logDocument.UseNewStorageBackend)
 			{
 				IStorageNamespace storageNamespace = _storageService.GetNamespace(logDocument.NamespaceId);
-				await storageNamespace.DeleteRefAsync(logDocument.RefName, cancellationToken);
+				await storageNamespace.RemoveRefAsync(logDocument.RefName, cancellationToken);
 			}
 		}
 

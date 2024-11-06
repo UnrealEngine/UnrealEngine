@@ -44,7 +44,7 @@ namespace HordeServer.Tests.Storage
 				if (roots.Add(blobs[blobIdx]))
 				{
 					IHashedBlobRef handle = blobs[blobIdx];
-					await store.WriteRefAsync(new RefName($"ref-{idx}"), handle);
+					await store.AddRefAsync(new RefName($"ref-{idx}"), handle);
 				}
 			}
 

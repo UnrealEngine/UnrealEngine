@@ -277,7 +277,7 @@ namespace EpicGames.Horde.Tests
 						next.AddDirectory(new DirectoryEntry($"node{idx}", 0, rootRef));
 						rootRef = await writer.WriteBlobAsync(next);
 					}
-					await storage.WriteRefAsync(refName, rootRef);
+					await storage.AddRefAsync(refName, rootRef);
 				}
 
 				MemoryStorageBackend memoryStore = (MemoryStorageBackend)storage.Backend;

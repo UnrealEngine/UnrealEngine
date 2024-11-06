@@ -69,7 +69,7 @@ namespace EpicGames.Horde.Tests
 				directory.AddFile("test.foo", FileEntryFlags.None, 0, chunkedData);
 
 				IHashedBlobRef handle = await writer.WriteBlobAsync(directory);
-				await store.WriteRefAsync(RefName, handle);
+				await store.AddRefAsync(RefName, handle);
 			}
 		}
 

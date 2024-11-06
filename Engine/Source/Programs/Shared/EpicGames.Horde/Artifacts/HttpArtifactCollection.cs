@@ -104,7 +104,7 @@ namespace EpicGames.Horde.Artifacts
 					{
 						await writer.AddAliasAsync(aliasInfo.Name, aliasInfo.BlobRef, aliasInfo.Rank, aliasInfo.Data, cancellationToken);
 					}
-					await writer.WriteRefAsync(_artifact.RefName, blobRef, cancellationToken: cancellationToken);
+					await writer.AddRefAsync(_artifact.RefName, blobRef, cancellationToken: cancellationToken);
 				}
 				return _artifact;
 			}

@@ -109,7 +109,7 @@ namespace Horde.Commands.Archives
 				else
 				{
 					logger.LogInformation("Writing ref {Ref}", Ref);
-					await store.WriteRefAsync(new RefName(Ref!), nodeRef);
+					await store.AddRefAsync(new RefName(Ref!), nodeRef);
 				}
 			}
 

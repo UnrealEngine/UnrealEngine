@@ -80,7 +80,7 @@ namespace EpicGames.Horde.Tests
 			{
 				nodeRef = await writer.WriteBlobAsync(new TestNode(123));
 			}
-			await store.WriteRefAsync("hello", nodeRef);
+			await store.AddRefAsync("hello", nodeRef);
 
 			TestNode output = await store.ReadRefTargetAsync<TestNode>("hello");
 			Assert.AreEqual(123, output.Value);
@@ -99,7 +99,7 @@ namespace EpicGames.Horde.Tests
 				IHashedBlobRef<TestNode> nodeRef1 = await writer.WriteBlobAsync(new TestNode(123));
 				nodeRef2 = await writer.WriteBlobAsync(new TestNode(456, nodeRef1));
 			}
-			await store.WriteRefAsync("hello", nodeRef2);
+			await store.AddRefAsync("hello", nodeRef2);
 
 			TestNode output2 = await store.ReadRefTargetAsync<TestNode>("hello");
 			Assert.AreEqual(456, output2.Value);

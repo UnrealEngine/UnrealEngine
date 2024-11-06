@@ -324,8 +324,8 @@ namespace HordeServer.Replicators
 			{
 				_logger.LogInformation("Resetting replication for {ReplicatorId}", replicator.Id);
 
-				await store.DeleteRefAsync(refName, cancellationToken);
-				await store.DeleteRefAsync(incRefName, cancellationToken);
+				await store.RemoveRefAsync(refName, cancellationToken);
+				await store.RemoveRefAsync(incRefName, cancellationToken);
 
 				UpdateReplicatorOptions updateOptions = new UpdateReplicatorOptions { Reset = false, LastChange = 0, CurrentChange = 0 };
 				replicator = await UpdateReplicatorAsync(replicator, updateOptions, cancellationToken);
@@ -335,7 +335,7 @@ namespace HordeServer.Replicators
 			{
 				_logger.LogInformation("Forcing current change for {ReplicatorId} to {Change}", replicator.Id, replicator.NextChange.Value);
 
-				await store.DeleteRefAsync(incRefName, cancellationToken);
+				await store.RemoveRefAsync(incRefName, cancellationToken);
 
 				UpdateReplicatorOptions updateOptions = new UpdateReplicatorOptions { NextChange = 0, CurrentChange = replicator.NextChange.Value };
 				replicator = await UpdateReplicatorAsync(replicator, updateOptions, cancellationToken);
@@ -355,7 +355,7 @@ namespace HordeServer.Replicators
 					_logger.LogInformation("Starting {ReplicatorId} replication from latest CL {Change}", replicator.Id, nextCommit.Id);
 				}
 
-				await store.DeleteRefAsync(incRefName, cancellationToken);
+				await store.RemoveRefAsync(incRefName, cancellationToken);
 
 				UpdateReplicatorOptions updateOptions = new UpdateReplicatorOptions { CurrentChange = nextCommit.Id.GetPerforceChange() };
 				replicator = await UpdateReplicatorAsync(replicator, updateOptions, cancellationToken);
@@ -713,7 +713,7 @@ namespace HordeServer.Replicators
 				IHashedBlobRef<StateNode> stateNodeRef = await directoryWriter.WriteBlobAsync(stateNode, cancellationToken);
 				await directoryWriter.FlushAsync(cancellationToken);
 
-				await store.WriteRefAsync(incRefName, stateNodeRef, cancellationToken: cancellationToken);
+				await store.AddRefAsync(incRefName, stateNodeRef, cancellationToken: cancellationToken);
 				rootUpdate.Clear();
 
 				if (replicator.Clean || !String.IsNullOrEmpty(replicator.CurrentError))
@@ -739,7 +739,7 @@ namespace HordeServer.Replicators
 			IHashedBlobRef<RedirectNode<CommitNode>> redirectNodeRef = await commitWriter.WriteBlobAsync(redirectNode, cancellationToken);
 
 			await commitWriter.FlushAsync(cancellationToken);
-			await store.WriteRefAsync(refName, redirectNodeRef, cancellationToken: cancellationToken);
+			await store.AddRefAsync(refName, redirectNodeRef, cancellationToken: cancellationToken);
 
 			// Update the replicator state
 			UpdateReplicatorOptions completeUpdateOptions = new UpdateReplicatorOptions

@@ -51,21 +51,21 @@ namespace EpicGames.Horde.Storage
 		#region Refs
 
 		/// <summary>
-		/// Writes a new ref to the store
+		/// Adds a new ref to the store
 		/// </summary>
 		/// <param name="name">Ref to write</param>
 		/// <param name="target">Handle to the target blob</param>
 		/// <param name="options">Options for the new ref</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Unique identifier for the blob</returns>
-		Task WriteRefAsync(RefName name, IHashedBlobRef target, RefOptions? options = null, CancellationToken cancellationToken = default);
+		Task AddRefAsync(RefName name, IHashedBlobRef target, RefOptions? options = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
-		/// Reads data for a ref from the store
+		/// Removes a ref from the store
 		/// </summary>
 		/// <param name="name">The ref identifier</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		Task DeleteRefAsync(RefName name, CancellationToken cancellationToken = default);
+		Task RemoveRefAsync(RefName name, CancellationToken cancellationToken = default);
 
 		#endregion
 
@@ -125,8 +125,10 @@ namespace EpicGames.Horde.Storage
 
 		#endregion
 
+		#region Refs
+
 		/// <inheritdoc/>
-		public async Task WriteRefAsync(RefName name, IHashedBlobRef target, RefOptions? options = null, CancellationToken cancellationToken = default)
+		public async Task AddRefAsync(RefName name, IHashedBlobRef target, RefOptions? options = null, CancellationToken cancellationToken = default)
 		{
 			await target.FlushAsync(cancellationToken);
 			options = (options != null) ? new RefOptions(options.Lifetime, options.Extend) : null;
@@ -135,11 +137,13 @@ namespace EpicGames.Horde.Storage
 		}
 
 		/// <inheritdoc/>
-		public async Task DeleteRefAsync(RefName name, CancellationToken cancellationToken = default)
+		public async Task RemoveRefAsync(RefName name, CancellationToken cancellationToken = default)
 		{
 			_request.RemoveRefs.Add(new RemoveRefRequest { RefName = name });
 			await CheckForFlushAsync(cancellationToken);
 		}
+
+		#endregion
 
 		async Task CheckForFlushAsync(CancellationToken cancellationToken = default)
 		{

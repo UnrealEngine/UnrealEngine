@@ -68,7 +68,7 @@ namespace HordeServer.Tests.Issues
 				await using (IBlobWriter writer = _storageNamespace.CreateBlobWriter())
 				{
 					IHashedBlobRef<LogNode> handle = await _builder.FlushAsync(writer, true, CancellationToken.None);
-					await _storageNamespace.WriteRefAsync(_log.RefName, handle);
+					await _storageNamespace.AddRefAsync(_log.RefName, handle);
 				}
 			}
 
@@ -354,7 +354,7 @@ namespace HordeServer.Tests.Issues
 				builder.WriteData(data);
 
 				IHashedBlobRef<LogNode> handle = await builder.FlushAsync(writer, true, CancellationToken.None);
-				await storageNamespace.WriteRefAsync(log!.RefName, handle);
+				await storageNamespace.AddRefAsync(log!.RefName, handle);
 			}
 
 			await log.AddEventsAsync(new List<NewLogEventData> { new NewLogEventData { LineIndex = 0, LineCount = 1, Severity = severity } }, CancellationToken.None);

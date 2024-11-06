@@ -31,7 +31,7 @@ namespace HordeServer.Ddc
 				return false;
 			}
 
-			await storageNamespace.DeleteRefAsync(refName, cancellationToken);
+			await storageNamespace.RemoveRefAsync(refName, cancellationToken);
 			return true;
 		}
 
@@ -94,7 +94,7 @@ namespace HordeServer.Ddc
 					refNodeRef = await writer.WriteBlobAsync(refNode, cancellationToken);
 				}
 
-				await storageNamespace.WriteRefAsync(refName, refNodeRef, cancellationToken: cancellationToken);
+				await storageNamespace.AddRefAsync(refName, refNodeRef, cancellationToken: cancellationToken);
 			}
 
 			return (missingReferences, missingBlobs);

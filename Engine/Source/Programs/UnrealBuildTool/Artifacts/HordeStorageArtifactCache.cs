@@ -480,7 +480,7 @@ namespace UnrealBuildTool.Artifacts
 					await writer.FlushAsync();
 
 					// Save the collection
-					await _store.WriteRefAsync(refName, nodeRef, cancellationToken: cancellationToken);
+					await _store.AddRefAsync(refName, nodeRef, cancellationToken: cancellationToken);
 				}, cancellationToken));
 			}
 			return tasks;

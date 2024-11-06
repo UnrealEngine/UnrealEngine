@@ -364,7 +364,7 @@ namespace HordeServer.Tools
 
 			// Write a ref for the deployment so the blobs aren't GC'd
 			RefName refName = new RefName($"{tool.Id}/{deploymentId}");
-			await storageNamespace.WriteRefAsync(refName, content, cancellationToken: cancellationToken);
+			await storageNamespace.AddRefAsync(refName, content, cancellationToken: cancellationToken);
 
 			// Create the new deployment object
 			ToolDeploymentDocument deployment = new ToolDeploymentDocument(deploymentId, options, toolConfig.NamespaceId, refName);
@@ -410,7 +410,7 @@ namespace HordeServer.Tools
 
 				ToolDeploymentDocument removeDeployment = tool.Deployments[0];
 				IStorageNamespace client = _storageService.GetNamespace(removeDeployment.NamespaceId);
-				await client.DeleteRefAsync(removeDeployment.RefName, cancellationToken);
+				await client.RemoveRefAsync(removeDeployment.RefName, cancellationToken);
 			}
 
 			// Add the new deployment

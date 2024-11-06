@@ -40,7 +40,7 @@ namespace HordeServer.Tests.Artifacts
 			}
 
 			RefName refName = new RefName("test");
-			await storageNamespace.WriteRefAsync(refName, directoryRef);
+			await storageNamespace.AddRefAsync(refName, directoryRef);
 
 			Mock<IStorageService> factory = new Mock<IStorageService>();
 			factory.Setup(x => x.TryGetNamespace(ns)).Returns(storageNamespace);

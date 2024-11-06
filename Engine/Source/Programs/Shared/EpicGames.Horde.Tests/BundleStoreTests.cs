@@ -257,7 +257,7 @@ namespace EpicGames.Horde.Tests
 
 					await writer.FlushAsync();
 
-					await store.WriteRefAsync(new RefName("test"), rootRef);
+					await store.AddRefAsync(new RefName("test"), rootRef);
 				}
 			}
 
@@ -302,7 +302,7 @@ namespace EpicGames.Horde.Tests
 				await root.UpdateAsync(fileUpdates, writer);
 
 				IHashedBlobRef<DirectoryNode> rootRef = await writer.WriteBlobAsync(root);
-				await store.WriteRefAsync(new RefName("test"), rootRef);
+				await store.AddRefAsync(new RefName("test"), rootRef);
 
 				await CheckFileTreeAsync(root);
 			}
@@ -403,7 +403,7 @@ namespace EpicGames.Horde.Tests
 				root.AddFile("test", FileEntryFlags.None, fileWriter.Length, chunkedData);
 
 				IHashedBlobRef<DirectoryNode> rootRef = await writer.WriteBlobAsync(root);
-				await store.WriteRefAsync(new RefName("test"), rootRef);
+				await store.AddRefAsync(new RefName("test"), rootRef);
 
 				await CheckLargeFileTreeAsync(root, data);
 			}
