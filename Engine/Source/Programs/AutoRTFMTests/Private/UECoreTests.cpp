@@ -9,6 +9,8 @@
 #include "Internationalization/TextCache.h"
 #include "Internationalization/TextFormatter.h"
 #include "Internationalization/TextHistory.h"
+#include "Logging/LogMacros.h"
+#include "Logging/StructuredLog.h"
 #include "Serialization/CustomVersion.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UObjectArray.h"
@@ -18,6 +20,8 @@
 #include "Containers/Queue.h"
 #include "Misc/ConfigCacheIni.h"
 #include "StructUtils/PropertyBag.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogAutoRTFMTests, Log, All)
 
 TEST_CASE("UECore.FDelegateHandle")
 {
@@ -2340,5 +2344,24 @@ TEST_CASE("UECore.FAssetDataTagMapSharedView")
 				});
 			}
 		}
+	}
+}
+
+TEST_CASE("UECore.UE_LOGFMT")
+{
+	SECTION("Commit")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			UE_LOGFMT(LogAutoRTFMTests, Log, "{Animal} says {Sound}", TEXT("Cat"), TEXT("meow!"));
+		});
+	}
+	SECTION("Abort")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			UE_LOGFMT(LogAutoRTFMTests, Log, "{Animal} says {Sound}", TEXT("Cat"), TEXT("meow!"));
+			AutoRTFM::AbortTransaction();
+		});
 	}
 }

@@ -993,6 +993,7 @@ inline static void DispatchStaticLogRecord(const StaticLogRecordType& Log, const
 	DispatchLogRecord(Record);
 }
 
+UE_AUTORTFM_ALWAYS_OPEN
 void LogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
 #if !NO_LOGGING
@@ -1000,6 +1001,7 @@ void LogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord&
 #endif
 }
 
+UE_AUTORTFM_ALWAYS_OPEN
 void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLogRecord& Log)
 {
 #if !NO_LOGGING
@@ -1009,6 +1011,7 @@ void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLogRecord& L
 #endif
 }
 
+UE_AUTORTFM_ALWAYS_OPEN
 void LogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
 #if !NO_LOGGING
@@ -1019,6 +1022,7 @@ void LogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedL
 #endif
 }
 
+UE_AUTORTFM_ALWAYS_OPEN
 void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log)
 {
 #if !NO_LOGGING
@@ -1026,6 +1030,7 @@ void LogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLog
 #endif
 }
 
+UE_AUTORTFM_ALWAYS_OPEN
 void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
 #if !NO_LOGGING
@@ -1040,6 +1045,7 @@ void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLogRe
 #endif
 }
 
+UE_AUTORTFM_ALWAYS_OPEN
 void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLogRecord& Log)
 {
 #if !NO_LOGGING
@@ -1049,6 +1055,7 @@ void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLogReco
 #endif
 }
 
+UE_AUTORTFM_ALWAYS_OPEN
 void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log, const FLogField* Fields, const int32 FieldCount)
 {
 #if !NO_LOGGING
@@ -1063,6 +1070,7 @@ void FatalLogWithFieldArray(const FLogCategoryBase& Category, const FStaticLocal
 #endif
 }
 
+UE_AUTORTFM_ALWAYS_OPEN
 void FatalLogWithNoFields(const FLogCategoryBase& Category, const FStaticLocalizedLogRecord& Log)
 {
 #if !NO_LOGGING
