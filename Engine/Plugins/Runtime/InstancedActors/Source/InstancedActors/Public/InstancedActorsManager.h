@@ -300,6 +300,9 @@ protected:
 	virtual void PreRegisterAllComponents() override;
 #endif
 
+	/** Configures given ISMComponent for editor-preview purposes */
+	static void SetUpEditorPreviewISMComponent(gsl::not_null<UInstancedStaticMeshComponent*> ISMComponent);
+
 	UPROPERTY(Transient)
 	TObjectPtr<UInstancedActorsSubsystem> InstancedActorSubsystem;
 

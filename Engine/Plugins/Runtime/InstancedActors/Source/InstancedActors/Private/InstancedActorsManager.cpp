@@ -749,10 +749,7 @@ void AInstancedActorsManager::PreRegisterAllComponents()
 		// Modify the ISMCs here since the components might have been serialized before this change.
 		for (TObjectPtr<UInstancedStaticMeshComponent> ISMComponent : InstanceData->EditorPreviewISMComponents)
 		{
-			ISMComponent->SetIsVisualizationComponent(true);
-			ISMComponent->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
-			ISMComponent->bSelectable = true;
-			ISMComponent->bHasPerInstanceHitProxies = true;
+			SetUpEditorPreviewISMComponent(ISMComponent);
 		}
 
 		// Add EditorPreviewISMComponents to the known ISMComponent-to-InstanceData map (ISMComponentToInstanceDataMap)
@@ -1564,18 +1561,23 @@ void AInstancedActorsManager::CreateISMComponents(const FInstancedActorsVisualiz
 		// Editor preview overrides
 		if (bEditorPreviewISMCs)
 		{
-#if WITH_EDITORONLY_DATA
-			ISMComponent->SetIsVisualizationComponent(true);
-#endif
-			ISMComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-			ISMComponent->bSelectable = true;
-			ISMComponent->bHasPerInstanceHitProxies = true;
+			SetUpEditorPreviewISMComponent(ISMComponent);
 		}
 
 		ISMComponent->RegisterComponent();
 
 		OutComponents.Add(ISMComponent);
 	}
+}
+
+void AInstancedActorsManager::SetUpEditorPreviewISMComponent(gsl::not_null<UInstancedStaticMeshComponent*> ISMComponent)
+{
+#if WITH_EDITORONLY_DATA
+	ISMComponent->SetIsVisualizationComponent(true);
+#endif //WITH_EDITORONLY_DATA
+	ISMComponent->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	ISMComponent->bSelectable = true;
+	ISMComponent->bHasPerInstanceHitProxies = true;
 }
 
 //-----------------------------------------------------------------------------
