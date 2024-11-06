@@ -68,7 +68,7 @@ protected:
 
 	void CheckForViewportSizeChange(const FVector2f& InViewportSize) const;
 
-	void EnsurePositions(bool bInInvalidate) const;
+	bool EnsurePositions(bool bInInvalidate) const;
 
 	FVector2D GetNodeSize(TWeakPtr<SFloatingPropertiesPropertyWidget> InNodeWidgetWeak) const;
 

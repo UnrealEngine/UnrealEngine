@@ -265,8 +265,11 @@ void SFloatingPropertiesViewportWidget::OnArrangeChildren(const FGeometry& Allot
 	if (!FMath::IsNearlyZero(GetTickSpaceGeometry().GetLocalSize().X))
 	{
 		CheckForViewportSizeChange(AllottedGeometry.GetLocalSize());
-		EnsurePositions(/* bInInvalidate */ !bInitialPositionsSet);
-		bInitialPositionsSet = true;
+
+		if (EnsurePositions(/* bInInvalidate */ !bInitialPositionsSet))
+		{
+			bInitialPositionsSet = true;
+		}
 	}
 }
 
@@ -497,7 +500,7 @@ void SFloatingPropertiesViewportWidget::CheckForViewportSizeChange(const FVector
 	}
 }
 
-void SFloatingPropertiesViewportWidget::EnsurePositions(bool bInInvalidate) const
+bool SFloatingPropertiesViewportWidget::EnsurePositions(bool bInInvalidate) const
 {
 	using namespace UE::FloatingProperties::Private;
 
@@ -505,12 +508,22 @@ void SFloatingPropertiesViewportWidget::EnsurePositions(bool bInInvalidate) cons
 	{
 		if (!Node->HasParent())
 		{
-			if (Node->UpdateStackPositions(bInInvalidate) == EFloatingPropertiesUpdateResult::Updated)
+			switch (Node->UpdateStackPositions(bInInvalidate))
 			{
-				HomogenizeStackWidth(Node);
+				case EFloatingPropertiesUpdateResult::Failed:
+					return false;
+
+				case EFloatingPropertiesUpdateResult::AlreadyUpToDate:
+					break;
+
+				case EFloatingPropertiesUpdateResult::Updated:
+					HomogenizeStackWidth(Node);
+					break;
 			}
 		}
 	}
+
+	return true;
 }
 
 FVector2D SFloatingPropertiesViewportWidget::GetNodeSize(TWeakPtr<SFloatingPropertiesPropertyWidget> InNodeWidgetWeak) const
