@@ -1916,13 +1916,16 @@ void FStreamingManager::AddHierarchyUpdate(uint32 BufferOffset, uint32 Value)
 
 void FStreamingManager::FlushHierarchyUpdates(FRDGBuilder& GraphBuilder)
 {
-	Hierarchy.UploadBuffer.Init(GraphBuilder, HierarchyUpdates.Num(), sizeof(uint32), false, TEXT("Nanite.StreamingManager.HierarchyUpload"));
-	for (const FHierarchyUpdate& Update : HierarchyUpdates)
+	if (HierarchyUpdates.Num() > 0)
 	{
-		Hierarchy.UploadBuffer.Add(Update.Offset, &Update.Value);
+		Hierarchy.UploadBuffer.Init(GraphBuilder, HierarchyUpdates.Num(), sizeof(uint32), false, TEXT("Nanite.StreamingManager.HierarchyUpload"));
+		for (const FHierarchyUpdate& Update : HierarchyUpdates)
+		{
+			Hierarchy.UploadBuffer.Add(Update.Offset, &Update.Value);
+		}
+		Hierarchy.UploadBuffer.ResourceUploadTo(GraphBuilder, GraphBuilder.RegisterExternalBuffer(Hierarchy.DataBuffer));
+		HierarchyUpdates.Empty();
 	}
-	Hierarchy.UploadBuffer.ResourceUploadTo(GraphBuilder, GraphBuilder.RegisterExternalBuffer(Hierarchy.DataBuffer));
-	HierarchyUpdates.Empty();
 }
 
 void FStreamingManager::InstallReadyPages( uint32 NumReadyPages )
