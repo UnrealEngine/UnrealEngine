@@ -887,7 +887,19 @@ void SDetailSingleItemRow::OnResetToDefaultClicked() const
 	}
 	else if (PropertyHandle.IsValid())
 	{
+		TSharedPtr<IPropertyHandleOptional> OptionalHandle = PropertyHandle->AsOptional();
+		if (!OptionalHandle.IsValid())
+		{
+			// This could be the value calling as we share UI between options and their value
+			OptionalHandle = PropertyHandle->GetParentHandle()->AsOptional();
+			if (OptionalHandle.IsValid())
+			{
+				PropertyHandle = PropertyHandle->GetParentHandle();
+			}
+		}
+		
 		PropertyHandle->ResetToDefault();
+		
 	}
 }
 
