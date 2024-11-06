@@ -2266,6 +2266,9 @@ public:
 		return TestFalse(*What, Value);
 	}
 
+	/** Macro version of above, uses the passed in expression as the description as well */
+	#define TestFalseExpr(Expression) TestFalse(TEXT(#Expression), Expression)
+
 	/**
 	 * Logs an error if the given object tests true when calling its IsValid member.
 	 *

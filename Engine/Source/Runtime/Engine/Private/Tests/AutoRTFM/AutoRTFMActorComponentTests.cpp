@@ -140,28 +140,6 @@ private:
 	const int32 TestLine;
 };
 
-// Tests that EXPR evaluates to true. If EXPR evaluates to false, then an error
-// is raised and the function returns.
-#define TEST_CHECK_TRUE(EXPR) do \
-{ \
-	if (!(EXPR)) \
-	{ \
-		Fail(TEXT("'") TEXT(#EXPR) TEXT("' was not true"), TEXT(__FILE__), __LINE__); \
-		return; \
-	} \
-} while(false)
-
-// Tests that EXPR evaluates to false. If EXPR evaluates to true, then an error
-// is raised and the function returns.
-#define TEST_CHECK_FALSE(EXPR) do \
-{ \
-	if ((EXPR)) \
-	{ \
-		Fail(TEXT("'") TEXT(#EXPR) TEXT("' was not false"), TEXT(__FILE__), __LINE__); \
-		return; \
-	} \
-} while(false)
-
 // General tests for calling RegisterComponent() and UnregisterComponent() in transactions.
 // See: SOL-6709
 AUTORTFM_ACTOR_COMPONENT_TEST(RegisterComponent_UnregisterComponent)
@@ -180,8 +158,8 @@ AUTORTFM_ACTOR_COMPONENT_TEST(RegisterComponent_UnregisterComponent)
 			}
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-	TEST_CHECK_FALSE(Component->IsRegistered());
+	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	TestFalseExpr(Component->IsRegistered());
 
 	bool bWasRegistered = false;
 
@@ -191,8 +169,8 @@ AUTORTFM_ACTOR_COMPONENT_TEST(RegisterComponent_UnregisterComponent)
 			bWasRegistered = Component->IsRegistered();
 		});
 
-	TEST_CHECK_TRUE(bWasRegistered);
-	TEST_CHECK_TRUE(Component->IsRegistered());
+	TestTrueExpr(bWasRegistered);
+	TestTrueExpr(Component->IsRegistered());
 
 	Result = AutoRTFM::Transact([&]
 		{
@@ -200,15 +178,15 @@ AUTORTFM_ACTOR_COMPONENT_TEST(RegisterComponent_UnregisterComponent)
 			AutoRTFM::AbortTransaction();
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-	TEST_CHECK_TRUE(Component->IsRegistered());
+	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	TestTrueExpr(Component->IsRegistered());
 
 	AutoRTFM::Commit([&]
 		{
 			Component->UnregisterComponent();
 		});
 
-	TEST_CHECK_FALSE(Component->IsRegistered());
+	TestFalseExpr(Component->IsRegistered());
 }
 
 // Test aborting a call to Component::RegisterComponentWithWorld().
@@ -226,15 +204,15 @@ AUTORTFM_ACTOR_COMPONENT_TEST(RegisterComponentWithWorld)
 			AutoRTFM::AbortTransaction();
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-	TEST_CHECK_FALSE(Component->IsRegistered());
+	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	TestFalseExpr(Component->IsRegistered());
 
 	AutoRTFM::Commit([&]
 		{
 			Component->RegisterComponentWithWorld(World);
 		});
 
-	TEST_CHECK_TRUE(Component->IsRegistered());
+	TestTrueExpr(Component->IsRegistered());
 }
 
 // Test aborting a call to Component::WeldTo().
@@ -249,7 +227,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(WeldTo)
 	Component->BodyInstance = FBodyInstance();
 	Component->BodyInstance.bSimulatePhysics = 1;
 	Component->BodyInstance.WeldParent = &SomeInstance;
-	TEST_CHECK_TRUE(Component->IsWelded());
+	TestTrueExpr(Component->IsWelded());
 
 	UAutoRTFMTestBodySetup* BodySetup = NewObject<UAutoRTFMTestBodySetup>();
 	BodySetup->AggGeom.SphereElems.Add(FKSphereElem(1.0f));
@@ -265,17 +243,17 @@ AUTORTFM_ACTOR_COMPONENT_TEST(WeldTo)
 			AutoRTFM::AbortTransaction();
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-	TEST_CHECK_TRUE(Component->IsWelded());
-	TEST_CHECK_TRUE(&SomeInstance == Component->BodyInstance.WeldParent);
+	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	TestTrueExpr(Component->IsWelded());
+	TestTrueExpr(&SomeInstance == Component->BodyInstance.WeldParent);
 
 	AutoRTFM::Commit([&]
 		{
 			Component->WeldTo(Parent0);
 		});
 
-	TEST_CHECK_FALSE(Component->IsWelded());
-	TEST_CHECK_TRUE(nullptr == Component->BodyInstance.WeldParent);
+	TestFalseExpr(Component->IsWelded());
+	TestTrueExpr(nullptr == Component->BodyInstance.WeldParent);
 
 	Result = AutoRTFM::Transact([&]
 		{
@@ -283,15 +261,15 @@ AUTORTFM_ACTOR_COMPONENT_TEST(WeldTo)
 			AutoRTFM::AbortTransaction();
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-	TEST_CHECK_FALSE(Component->IsWelded());
+	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	TestFalseExpr(Component->IsWelded());
 
 	AutoRTFM::Commit([&]
 		{
 			Component->WeldTo(Parent1);
 		});
 
-	TEST_CHECK_FALSE(Component->IsWelded());
+	TestFalseExpr(Component->IsWelded());
 
 	Result = AutoRTFM::Transact([&]
 		{
@@ -299,15 +277,15 @@ AUTORTFM_ACTOR_COMPONENT_TEST(WeldTo)
 			AutoRTFM::AbortTransaction();
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-	TEST_CHECK_FALSE(Component->IsWelded());
+	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	TestFalseExpr(Component->IsWelded());
 
 	AutoRTFM::Commit([&]
 		{
 			Component->UnWeldFromParent();
 		});
 
-	TEST_CHECK_FALSE(Component->IsWelded());
+	TestFalseExpr(Component->IsWelded());
 }
 
 // Test calling Component->UnregisterComponent() on a Component with an event
@@ -320,7 +298,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(FSparseDelegate)
 	Component->RegisterComponent();
 	Component->OnComponentPhysicsStateChanged.AddDynamic(Object, &UAutoRTFMTestObject::OnComponentPhysicsStateChanged);
 
-	TEST_CHECK_FALSE(Object->bHitOnComponentPhysicsStateChanged);
+	TestFalseExpr(Object->bHitOnComponentPhysicsStateChanged);
 
 	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 		{
@@ -328,15 +306,15 @@ AUTORTFM_ACTOR_COMPONENT_TEST(FSparseDelegate)
 			AutoRTFM::AbortTransaction();
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-	TEST_CHECK_FALSE(Object->bHitOnComponentPhysicsStateChanged);
+	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	TestFalseExpr(Object->bHitOnComponentPhysicsStateChanged);
 
 	AutoRTFM::Commit([&]
 		{
 			Component->UnregisterComponent();
 		});
 
-	TEST_CHECK_TRUE(Object->bHitOnComponentPhysicsStateChanged);
+	TestTrueExpr(Object->bHitOnComponentPhysicsStateChanged);
 }
 
 AUTORTFM_ACTOR_COMPONENT_TEST(ChildActor)
@@ -357,16 +335,16 @@ AUTORTFM_ACTOR_COMPONENT_TEST(ChildActor)
 				AutoRTFM::AbortTransaction();
 			});
 
-		TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-		TEST_CHECK_TRUE(nullptr != ChildActorComponent->GetChildActor());
+		TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+		TestTrueExpr(nullptr != ChildActorComponent->GetChildActor());
 
 		Result = AutoRTFM::Transact([&]
 			{
 				ChildActorComponent->DestroyChildActor();
 			});
 
-		TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::Committed == Result);
-		TEST_CHECK_TRUE(nullptr == ChildActorComponent->GetChildActor());
+		TestTrueExpr(AutoRTFM::ETransactionResult::Committed == Result);
+		TestTrueExpr(nullptr == ChildActorComponent->GetChildActor());
 	}
 
 	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
@@ -375,16 +353,16 @@ AUTORTFM_ACTOR_COMPONENT_TEST(ChildActor)
 			AutoRTFM::AbortTransaction();
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-	TEST_CHECK_TRUE(nullptr == ChildActorComponent->GetChildActor());
+	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	TestTrueExpr(nullptr == ChildActorComponent->GetChildActor());
 
 	Result = AutoRTFM::Transact([&]
 		{
 			ChildActorComponent->CreateChildActor();
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::Committed == Result);
-	TEST_CHECK_TRUE(nullptr != ChildActorComponent->GetChildActor());
+	TestTrueExpr(AutoRTFM::ETransactionResult::Committed == Result);
+	TestTrueExpr(nullptr != ChildActorComponent->GetChildActor());
 
 	Result = AutoRTFM::Transact([&]
 		{
@@ -392,16 +370,16 @@ AUTORTFM_ACTOR_COMPONENT_TEST(ChildActor)
 			AutoRTFM::AbortTransaction();
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-	TEST_CHECK_TRUE(nullptr != ChildActorComponent->GetChildActor());
+	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	TestTrueExpr(nullptr != ChildActorComponent->GetChildActor());
 
 	Result = AutoRTFM::Transact([&]
 		{
 			ChildActorComponent->DestroyChildActor();
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::Committed == Result);
-	TEST_CHECK_TRUE(nullptr == ChildActorComponent->GetChildActor());
+	TestTrueExpr(AutoRTFM::ETransactionResult::Committed == Result);
+	TestTrueExpr(nullptr == ChildActorComponent->GetChildActor());
 }
 
 // Test aborting a call to USkeletalMeshComponent::RegisterComponent() with an assigned skeletal
@@ -427,7 +405,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(USkeletalMeshComponent)
 			AutoRTFM::AbortTransaction();
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 }
 
 
@@ -441,7 +419,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(CreateComponentFromTemplate)
 			AutoRTFM::AbortTransaction();
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 }
 
 // Test aborting a call to UObject::GetArchetype().
@@ -454,7 +432,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(GetArchetype)
 			AutoRTFM::AbortTransaction();
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 }
 
 // Test aborting a call to FUObjectArray::CloseDisregardForGC().
@@ -468,7 +446,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(CloseDisregardForGC)
 			AutoRTFM::AbortTransaction();
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 }
 
 AUTORTFM_ACTOR_COMPONENT_TEST(WorldGetWorldSettings)
@@ -480,8 +458,8 @@ AUTORTFM_ACTOR_COMPONENT_TEST(WorldGetWorldSettings)
 			Settings = World->GetWorldSettings();
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::Committed == Result);
-	TEST_CHECK_TRUE(Settings);
+	TestTrueExpr(AutoRTFM::ETransactionResult::Committed == Result);
+	TestTrueExpr(Settings != nullptr);
 }
 
 AUTORTFM_ACTOR_COMPONENT_TEST(WorldProcessLevelStreamingVolumes)
@@ -491,7 +469,7 @@ AUTORTFM_ACTOR_COMPONENT_TEST(WorldProcessLevelStreamingVolumes)
 			World->ProcessLevelStreamingVolumes();
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::Committed == Result);
+	TestTrueExpr(AutoRTFM::ETransactionResult::Committed == Result);
 }
 
 AUTORTFM_ACTOR_COMPONENT_TEST(WorldBlockTillLevelStreamingCompleted)
@@ -502,22 +480,20 @@ AUTORTFM_ACTOR_COMPONENT_TEST(WorldBlockTillLevelStreamingCompleted)
 	LevelStreamingPersistent->SetWorldAsset(World);
 	World->AddStreamingLevel(LevelStreamingPersistent);
 
-	TEST_CHECK_TRUE(World->HasStreamingLevelsToConsider());
+	TestTrueExpr(World->HasStreamingLevelsToConsider());
 
 	AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 		{
 			World->BlockTillLevelStreamingCompleted();
 		});
 
-	TEST_CHECK_TRUE(!World->HasStreamingLevelsToConsider());
+	TestFalseExpr(World->HasStreamingLevelsToConsider());
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::Committed == Result);
+	TestTrueExpr(AutoRTFM::ETransactionResult::Committed == Result);
 }
 
 }  // anonymous namespace
 
-#undef TEST_CHECK_FALSE
-#undef TEST_CHECK_TRUE
 #undef AUTORTFM_ACTOR_COMPONENT_TEST
 
 #endif //WITH_DEV_AUTOMATION_TESTS

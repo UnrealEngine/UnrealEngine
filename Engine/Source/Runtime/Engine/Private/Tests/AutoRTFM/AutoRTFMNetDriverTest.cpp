@@ -1,23 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/AutomationTest.h"
-#include "Misc/App.h"
 #include "AutoRTFM/AutoRTFM.h"
-#include "AutoRTFMTestActor.h"
 #include "Engine/ActorChannel.h"
 #include "Engine/DemoNetDriver.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
-
-#define TEST_CHECK_TRUE(b) do \
-{ \
-	if (!(b)) \
-	{ \
-		FString String(FString::Printf(TEXT("FAILED: %s:%u"), TEXT(__FILE__), __LINE__)); \
-		ExecutionInfo.AddEvent(FAutomationEvent(EAutomationEventType::Info, String)); \
-		return false; \
-	} \
-} while(false)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAutoRTFMNetDriverTests, "AutoRTFM + FTraceFilter", EAutomationTestFlags::EngineFilter | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext)
 
@@ -48,20 +36,18 @@ bool FAutoRTFMNetDriverTests::RunTest(const FString & Parameters)
 			AutoRTFM::AbortTransaction();
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-	TEST_CHECK_TRUE(Description.IsEmpty());
+	TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+	TestTrueExpr(Description.IsEmpty());
 
 	Result = AutoRTFM::Transact([&]
 		{
 			Description = ActorChannel->Describe();
 		});
 
-	TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::Committed == Result);
-	TEST_CHECK_TRUE(!Description.IsEmpty());
+	TestTrueExpr(AutoRTFM::ETransactionResult::Committed == Result);
+	TestFalseExpr(Description.IsEmpty());
 
 	return true;
 }
-
-#undef TEST_CHECK_TRUE
 
 #endif //WITH_DEV_AUTOMATION_TESTS

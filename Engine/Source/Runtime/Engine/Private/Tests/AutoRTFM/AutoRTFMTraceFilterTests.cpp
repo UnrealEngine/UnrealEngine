@@ -1,22 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Misc/AutomationTest.h"
-#include "Misc/App.h"
 #include "TraceFilter.h"
 #include "AutoRTFM/AutoRTFM.h"
 #include "AutoRTFMTestObject.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
-
-#define TEST_CHECK_TRUE(b) do \
-{ \
-	if (!(b)) \
-	{ \
-		FString String(FString::Printf(TEXT("FAILED: %s:%u"), TEXT(__FILE__), __LINE__)); \
-		ExecutionInfo.AddEvent(FAutomationEvent(EAutomationEventType::Info, String)); \
-		return false; \
-	} \
-} while(false)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAutoRTFMTraceFilterTests, "AutoRTFM + FTraceFilter", EAutomationTestFlags::EngineFilter | EAutomationTestFlags::ClientContext | EAutomationTestFlags::ServerContext | EAutomationTestFlags::CommandletContext)
 
@@ -33,7 +22,7 @@ bool FAutoRTFMTraceFilterTests::RunTest(const FString & Parameters)
 		UAutoRTFMTestObject* Object = NewObject<UAutoRTFMTestObject>();
 
 		FTraceFilter::SetObjectIsTraceable(Object, false);
-		TEST_CHECK_TRUE(!FTraceFilter::IsObjectTraceable(Object));
+		TestFalseExpr(FTraceFilter::IsObjectTraceable(Object));
 
 		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
@@ -41,16 +30,16 @@ bool FAutoRTFMTraceFilterTests::RunTest(const FString & Parameters)
 				AutoRTFM::AbortTransaction();
 			});
 
-		TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-		TEST_CHECK_TRUE(!FTraceFilter::IsObjectTraceable(Object));
+		TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+		TestFalseExpr(FTraceFilter::IsObjectTraceable(Object));
 
 		Result = AutoRTFM::Transact([&]
 			{
 				FTraceFilter::SetObjectIsTraceable(Object, true);
 			});
 
-		TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::Committed == Result);
-		TEST_CHECK_TRUE(FTraceFilter::IsObjectTraceable(Object));
+		TestTrueExpr(AutoRTFM::ETransactionResult::Committed == Result);
+		TestTrueExpr(FTraceFilter::IsObjectTraceable(Object));
 
 		Result = AutoRTFM::Transact([&]
 			{
@@ -62,7 +51,7 @@ bool FAutoRTFMTraceFilterTests::RunTest(const FString & Parameters)
 				AutoRTFM::AbortTransaction();
 			});
 
-		TEST_CHECK_TRUE(!FTraceFilter::IsObjectTraceable(Object));
+		TestFalseExpr(FTraceFilter::IsObjectTraceable(Object));
 
 		Result = AutoRTFM::Transact([&]
 			{
@@ -72,16 +61,16 @@ bool FAutoRTFMTraceFilterTests::RunTest(const FString & Parameters)
 					});
 			});
 
-		TEST_CHECK_TRUE(FTraceFilter::IsObjectTraceable(Object));
+		TestTrueExpr(FTraceFilter::IsObjectTraceable(Object));
 
 		FTraceFilter::SetObjectIsTraceable(Object, false);
-		TEST_CHECK_TRUE(!FTraceFilter::IsObjectTraceable(Object));
+		TestFalseExpr(FTraceFilter::IsObjectTraceable(Object));
 
 		UAutoRTFMTestObject* Other = NewObject<UAutoRTFMTestObject>();
 		UAutoRTFMTestObject* Another = NewObject<UAutoRTFMTestObject>();
 
 		FTraceFilter::SetObjectIsTraceable(Other, false);
-		TEST_CHECK_TRUE(!FTraceFilter::IsObjectTraceable(Other));
+		TestFalseExpr(FTraceFilter::IsObjectTraceable(Other));
 
 		Result = AutoRTFM::Transact([&]
 			{
@@ -100,10 +89,10 @@ bool FAutoRTFMTraceFilterTests::RunTest(const FString & Parameters)
 				AutoRTFM::AbortTransaction();
 			});
 
-		TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-		TEST_CHECK_TRUE(!FTraceFilter::IsObjectTraceable(Object));
-		TEST_CHECK_TRUE(FTraceFilter::IsObjectTraceable(Other));
-		TEST_CHECK_TRUE(FTraceFilter::IsObjectTraceable(Another));
+		TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+		TestFalseExpr(FTraceFilter::IsObjectTraceable(Object));
+		TestTrueExpr(FTraceFilter::IsObjectTraceable(Other));
+		TestTrueExpr(FTraceFilter::IsObjectTraceable(Another));
 
 		Result = AutoRTFM::Transact([&]
 			{
@@ -120,23 +109,23 @@ bool FAutoRTFMTraceFilterTests::RunTest(const FString & Parameters)
 					});
 			});
 
-		TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::Committed == Result);
-		TEST_CHECK_TRUE(FTraceFilter::IsObjectTraceable(Object));
-		TEST_CHECK_TRUE(!FTraceFilter::IsObjectTraceable(Other));
-		TEST_CHECK_TRUE(!FTraceFilter::IsObjectTraceable(Another));
+		TestTrueExpr(AutoRTFM::ETransactionResult::Committed == Result);
+		TestTrueExpr(FTraceFilter::IsObjectTraceable(Object));
+		TestFalseExpr(FTraceFilter::IsObjectTraceable(Other));
+		TestFalseExpr(FTraceFilter::IsObjectTraceable(Another));
 	}
 
 	{
 		UAutoRTFMTestObject* Object = NewObject<UAutoRTFMTestObject>();
 
 		FTraceFilter::SetObjectIsTraceable(Object, false);
-		TEST_CHECK_TRUE(!FTraceFilter::IsObjectTraceable(Object));
+		TestFalseExpr(FTraceFilter::IsObjectTraceable(Object));
 
 		FTraceFilter::MarkObjectTraceable(Object);
-		TEST_CHECK_TRUE(FTraceFilter::IsObjectTraceable(Object));
+		TestTrueExpr(FTraceFilter::IsObjectTraceable(Object));
 
 		FTraceFilter::SetObjectIsTraceable(Object, false);
-		TEST_CHECK_TRUE(!FTraceFilter::IsObjectTraceable(Object));
+		TestFalseExpr(FTraceFilter::IsObjectTraceable(Object));
 
 		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
@@ -144,19 +133,19 @@ bool FAutoRTFMTraceFilterTests::RunTest(const FString & Parameters)
 				AutoRTFM::AbortTransaction();
 			});
 
-		TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-		TEST_CHECK_TRUE(!FTraceFilter::IsObjectTraceable(Object));
+		TestTrueExpr(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+		TestFalseExpr(FTraceFilter::IsObjectTraceable(Object));
 
 		Result = AutoRTFM::Transact([&]
 			{
 				FTraceFilter::MarkObjectTraceable(Object);
 			});
 
-		TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::Committed == Result);
-		TEST_CHECK_TRUE(FTraceFilter::IsObjectTraceable(Object));
+		TestTrueExpr(AutoRTFM::ETransactionResult::Committed == Result);
+		TestTrueExpr(FTraceFilter::IsObjectTraceable(Object));
 
 		FTraceFilter::SetObjectIsTraceable(Object, false);
-		TEST_CHECK_TRUE(!FTraceFilter::IsObjectTraceable(Object));
+		TestFalseExpr(FTraceFilter::IsObjectTraceable(Object));
 
 		Result = AutoRTFM::Transact([&]
 			{
@@ -168,10 +157,10 @@ bool FAutoRTFMTraceFilterTests::RunTest(const FString & Parameters)
 				AutoRTFM::AbortTransaction();
 			});
 
-		TEST_CHECK_TRUE(FTraceFilter::IsObjectTraceable(Object));
+		TestTrueExpr(FTraceFilter::IsObjectTraceable(Object));
 
 		FTraceFilter::SetObjectIsTraceable(Object, false);
-		TEST_CHECK_TRUE(!FTraceFilter::IsObjectTraceable(Object));
+		TestFalseExpr(FTraceFilter::IsObjectTraceable(Object));
 
 		Result = AutoRTFM::Transact([&]
 			{
@@ -181,7 +170,7 @@ bool FAutoRTFMTraceFilterTests::RunTest(const FString & Parameters)
 					});
 			});
 
-		TEST_CHECK_TRUE(FTraceFilter::IsObjectTraceable(Object));
+		TestTrueExpr(FTraceFilter::IsObjectTraceable(Object));
 	}
 
 	{
@@ -194,8 +183,8 @@ bool FAutoRTFMTraceFilterTests::RunTest(const FString & Parameters)
 				bTraceable = FTraceFilter::IsObjectTraceable(Object);
 			});
 
-		TEST_CHECK_TRUE(AutoRTFM::ETransactionResult::Committed == Result);
-		TEST_CHECK_TRUE(FTraceFilter::IsObjectTraceable(Object) == bTraceable);
+		TestTrueExpr(AutoRTFM::ETransactionResult::Committed == Result);
+		TestTrueExpr(FTraceFilter::IsObjectTraceable(Object) == bTraceable);
 	}
 
 	return true;
@@ -204,7 +193,5 @@ bool FAutoRTFMTraceFilterTests::RunTest(const FString & Parameters)
 	return true;
 #endif
 }
-
-#undef TEST_CHECK_TRUE
 
 #endif //WITH_DEV_AUTOMATION_TESTS
