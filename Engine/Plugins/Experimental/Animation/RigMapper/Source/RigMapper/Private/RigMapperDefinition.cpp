@@ -852,7 +852,15 @@ bool FRigMapperWsFeature::BakeInput(URigMapperLinkedDefinitions* LinkedDefinitio
 
 			for (const TPair<FString, double>& SubFeatureSubInput : SubFeatureWsBakedInput->Inputs)
 			{
-				BakedWsFeature->Inputs.Add(SubFeatureSubInput.Key, SubFeatureSubInput.Value * FeatureInput.Value);
+				// check for the existance of the SubFeatureSubInput.Key in the map already as we can get 'diamond' structures
+				if (BakedWsFeature->Inputs.Contains(SubFeatureSubInput.Key))
+				{
+					BakedWsFeature->Inputs[SubFeatureSubInput.Key] += SubFeatureSubInput.Value * FeatureInput.Value;
+				}
+				else
+				{
+					BakedWsFeature->Inputs.Add(SubFeatureSubInput.Key, SubFeatureSubInput.Value * FeatureInput.Value);
+				}
 			}
 		}
 		else

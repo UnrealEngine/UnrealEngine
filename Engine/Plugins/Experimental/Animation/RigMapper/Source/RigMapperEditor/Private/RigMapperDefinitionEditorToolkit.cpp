@@ -237,10 +237,11 @@ bool FRigMapperDefinitionEditorToolkit::HandleIsPropertyVisible(const FPropertyA
 		return true;
 	}
 	
-	if (PropertyNameToNodeTypeMapping.Contains(PropertyName))
-	{
-		return StructureView->IsNodeOrChildSelected(PropertyNameToNodeTypeMapping[PropertyName], ArrayIndex);
-	}
+	// TODO: turn off visibility logic in the Details Panel for now (MH-13360) as considered confusing to users; we may revisit this
+	//if (PropertyNameToNodeTypeMapping.Contains(PropertyName))
+	//{
+	//	return StructureView->IsNodeOrChildSelected(PropertyNameToNodeTypeMapping[PropertyName], ArrayIndex);
+	//}
 	return true;
 }
 
