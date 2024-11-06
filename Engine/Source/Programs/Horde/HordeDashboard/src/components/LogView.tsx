@@ -733,7 +733,7 @@ export const LogList: React.FC<{ logId: string }> = observer(({ logId }) => {
 
          const line = item.line;
          const warning = line?.level === LogLevel.Warning;
-         const error = line?.level === LogLevel.Error;
+         const error = (line?.level === LogLevel.Error) || (line?.level === LogLevel.Critical);
 
          const ev = logSource.events.find(event => event.lineIndex === item.lineNumber - 1);
 

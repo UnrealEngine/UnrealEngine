@@ -258,7 +258,8 @@ export enum LogType {
 export enum LogLevel {
 	Informational = "Informational",
 	Warning = "Warning",
-	Error = "Error"
+	Error = "Error",
+	Critical = "Critical"
 }
 
 export type LogLine = {
