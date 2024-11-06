@@ -20,7 +20,7 @@ namespace Harmonix
 	 * Implemented to be thread safe
 	 */
 	template<typename TObject>
-	class HARMONIXDSP_API TDynamicObjectPool
+	class TDynamicObjectPool
 	{
 	public:
 
