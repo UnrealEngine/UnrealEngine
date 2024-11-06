@@ -678,6 +678,20 @@ struct STATETREEMODULE_API FCompactStateTreeState
 		return bHasTickTasks || (bHasEvent && bHasTickTasksOnlyOnEvents);
 	}
 
+	/** @return True if the state has any transitions that need ticking. */
+	bool ShouldTickTransitions(bool bHasEvent) const
+	{
+		return bHasTickTriggerTransitions || (bHasEvent && bHasEventTriggerTransitions);
+	}
+
+	/** @return True if the state has any transitions that tick on completion. */
+	bool ShouldTickCompletionTransitions(bool bSucceeded) const
+	{
+		return bHasCompletedTriggerTransitions
+			|| (bHasSucceededTriggerTransitions && bSucceeded)
+			|| (bHasFailedTriggerTransitions && !bSucceeded);
+	}
+
 	/** Description of an event required to enter the state. */
 	UPROPERTY()
 	FCompactEventDesc RequiredEventToEnter;
@@ -789,18 +803,34 @@ struct STATETREEMODULE_API FCompactStateTreeState
 	UPROPERTY()
 	uint8 bHasStateChangeConditions : 1 = false;
 
-	/**
-	 * True if any task has bShouldCallTick.
-	 * Not ticking implies no property copy.
-	 */
+	/** True if any task has bShouldCallTick. */
 	uint8 bHasTickTasks : 1 = false;
 
 	/**
 	 * True if any task has bShouldCallTickOnlyOnEvents.
 	 * No effect if bHasGlobalTickTasks is true.
-	 * Not ticking implies no property copy.
 	 */
 	uint8 bHasTickTasksOnlyOnEvents : 1 = false;
+
+	/** True if the state contains transitions with tick trigger. */
+	UPROPERTY()
+	uint8 bHasTickTriggerTransitions : 1 = false;
+
+	/** True if the state contains transitions with event trigger. */
+	UPROPERTY()	
+	uint8 bHasEventTriggerTransitions : 1 = false;
+
+	/** True if the state contains transitions with completed trigger. */
+	UPROPERTY()
+	uint8 bHasCompletedTriggerTransitions : 1 = false;
+
+	/** True if the state contains transitions with Succeeded trigger. */
+	UPROPERTY()
+	uint8 bHasSucceededTriggerTransitions : 1 = false;
+	
+	/** True if the state contains transitions with Succeeded trigger. */
+	UPROPERTY()
+	uint8 bHasFailedTriggerTransitions : 1 = false;
 
 	/** Should state's required event and enter conditions be evaluated when transition leads directly to it's child. */
 	UPROPERTY()

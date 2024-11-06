@@ -311,7 +311,7 @@ struct STATETREEMODULE_API FStateTreeActiveStates
 	{
 		if (NumStates == 0)
 		{
-			return FStateTreeStateHandle::Invalid;			
+			return FStateTreeStateHandle::Invalid;
 		}
 
 		const FStateTreeStateHandle Ret = States[NumStates - 1];
@@ -527,16 +527,19 @@ struct STATETREEMODULE_API FStateTreeTransitionDelayedState
 	TObjectPtr<const UStateTree> StateTree = nullptr;
 
 	UPROPERTY()
-	FStateTreeIndex16 TransitionIndex = FStateTreeIndex16::Invalid;
+	FStateTreeSharedEvent CapturedEvent;
 
 	UPROPERTY()
 	float TimeLeft = 0.0f;
 
 	UPROPERTY()
-	FStateTreeSharedEvent CapturedEvent;
+	uint32 CapturedEventHash = 0u;
 
 	UPROPERTY()
-	uint32 CapturedEventHash = 0u;
+	FStateTreeStateHandle StateHandle;
+	
+	UPROPERTY()
+	FStateTreeIndex16 TransitionIndex = FStateTreeIndex16::Invalid;
 };
 
 /** Describes an active branch of a State Tree. */

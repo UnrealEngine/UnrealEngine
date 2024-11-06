@@ -190,6 +190,8 @@ void UStateTree::ResetCompiled()
 	GlobalTasksBegin = 0;
 	GlobalTasksNum = 0;
 	bHasGlobalTransitionTasks = false;
+	bHasGlobalTickTasks = false;
+	bHasGlobalTickTasksOnlyOnEvents = false;
 	
 	ResetLinked();
 
