@@ -2,6 +2,7 @@
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Authentication;
 using System.Text.Json;
 using EpicGames.Core;
 using EpicGames.Horde;
@@ -227,6 +228,12 @@ namespace UnrealToolbox
 					_ = SaveStateAsync(CancellationToken.None);
 				}
 			}
+		}
+		
+		/// <inheritdoc/>
+		public void RequestUpdate()
+		{
+			_updateEvent.Pulse();
 		}
 
 		public ToolCatalog(IHordeClientProvider hordeClientProvider, ILogger<ToolCatalog> logger)
@@ -938,6 +945,12 @@ namespace UnrealToolbox
 					catch (OperationCanceledException)
 					{
 					}
+					catch (InvalidCredentialException)
+					{
+						// Briefly wait and try again as missing access token check is cheap and in-memory.
+						await Task.WhenAny(updateTask, Task.Delay(TimeSpan.FromSeconds(5), cancellationToken));
+						continue;
+					}
 					catch (Exception ex)
 					{
 						_logger.LogError(ex, "Exception while checking for tool updates: {Message}", ex.Message);
@@ -961,6 +974,11 @@ namespace UnrealToolbox
 			{
 				SetTools(Enumerable.Empty<ITool>());
 				_serverUri = hordeClientRef.Client.ServerUrl;
+			}
+			
+			if (!hordeClientRef.Client.HasValidAccessToken())
+			{
+				throw new InvalidCredentialException("No access token available. Auth via Toolbox UI is required.");
 			}
 
 			IEnumerable<ITool> tools = await hordeClientRef.Client.Tools.GetAllAsync(cancellationToken);
