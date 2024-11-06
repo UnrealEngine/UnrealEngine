@@ -1103,7 +1103,6 @@ void FAdaptiveStreamingPlayer::StopRendering()
  */
 int32 FAdaptiveStreamingPlayer::CreateRenderers()
 {
-	bool bAlwaysEmitSamplesWhenPaused = PlayerOptions.GetValue(OptionKeyAlwaysEmitSamplesWhenPaused).SafeGetBool(false);
 	double CurrentRate = PlaybackState.GetCurrentPlayRate();
 	double IntendedRate = PlaybackState.GetDesiredPlayRate();
 	const bool bCurrentlyPaused = PlaybackState.GetIsPaused();
@@ -1113,19 +1112,14 @@ int32 FAdaptiveStreamingPlayer::CreateRenderers()
 	{
 		VideoRender.Renderer->SetRenderClock(RenderClock);
 		VideoRender.Renderer->SetPlaybackRate(CurrentRate, IntendedRate, bCurrentlyPaused);
-		VideoRender.Renderer->AlwaysEmitSamplesWhenPaused(bAlwaysEmitSamplesWhenPaused);
 		// Hold back all video frames during preroll or emit the first frame for scrubbing?
-		if (PlayerOptions.HaveKey(OptionKeyDoNotHoldBackFirstVideoFrame))
-		{
-			bool bDoNotHoldBackFirstVideoFrame = PlayerOptions.GetValue(OptionKeyDoNotHoldBackFirstVideoFrame).SafeGetBool(false);
-			VideoRender.Renderer->DisableHoldbackOfFirstRenderableVideoFrame(bDoNotHoldBackFirstVideoFrame);
-		}
+		bool bHoldBackFirstVideoFrame = PlayerOptions.GetValue(OptionKeyHoldBackFirstVideoFrame).SafeGetBool(false);
+		VideoRender.Renderer->EnableHoldbackOfFirstRenderableVideoFrame(bHoldBackFirstVideoFrame);
 	}
 	if (AudioRender.Renderer)
 	{
 		AudioRender.Renderer->SetRenderClock(RenderClock);
 		AudioRender.Renderer->SetPlaybackRate(CurrentRate, IntendedRate, bCurrentlyPaused);
-		AudioRender.Renderer->AlwaysEmitSamplesWhenPaused(bAlwaysEmitSamplesWhenPaused);
 	}
 
 	return 0;
@@ -1875,9 +1869,6 @@ void FAdaptiveStreamingPlayer::HandleSeeking()
 			CurrentState = EPlayerState::eState_Seeking;
 			SeekVars.Lock.Lock();
 
-			bool bIsForScrubbing = SeekParam.bOptimizeForScrubbing.Get(PlayerOptions.GetValue(OptionKeyFrameOptimizeSeekForScrubbing).SafeGetBool(false));
-			SeekVars.bForScrubbing = bIsForScrubbing;
-
 			// When seeking (other than the initial playstart seek) any default end time that
 			// was set via the URL #t,e parameter no longer applies.
 			if (Manifest.IsValid())
@@ -2297,69 +2288,29 @@ void FAdaptiveStreamingPlayer::HandleNewBufferedData()
 	// Are we in buffering state? (this includes rebuffering)
 	if (bStreamingHasStarted && CurrentState == EPlayerState::eState_Buffering && DecoderState == EDecoderState::eDecoder_Paused)
 	{
-		if (!SeekVars.bForScrubbing)
+		// Seek for scrubbing is not possible at playstart so we can skip a few things here.
+		if (!SeekVars.bPrerollDone)
 		{
-			check(LastBufferingState == EPlayerState::eState_Buffering || LastBufferingState == EPlayerState::eState_Rebuffering || LastBufferingState == EPlayerState::eState_Seeking);
-			// Check if we have enough data buffered up to begin handing off data to the decoders.
-			bool bHaveEnoughData = HaveEnoughBufferedDataToStartPlayback();
-			if (bHaveEnoughData)
+			DataBuffersCriticalSection.Lock();
+			if (!ActiveDataOutputBuffers.IsValid())
 			{
-				PlaybackState.SetIsBuffering(false);
-				PlaybackState.SetIsSeeking(false);
-
-				// Activate the stream buffers from which to feed the decoders.
-				DataBuffersCriticalSection.Lock();
-				if (!ActiveDataOutputBuffers.IsValid())
+				TSharedPtrTS<FStreamDataBuffers> NewOutputBuffers;
+				if (NextDataBuffers.Num())
 				{
-					TSharedPtrTS<FStreamDataBuffers> NewOutputBuffers;
-					check(NextDataBuffers.Num());
-					if (NextDataBuffers.Num())
-					{
-						NewOutputBuffers = NextDataBuffers[0];
-						NextDataBuffers.RemoveAt(0);
-					}
-					ActiveDataOutputBuffers = MoveTemp(NewOutputBuffers);
+					NewOutputBuffers = NextDataBuffers[0];
+					NextDataBuffers.RemoveAt(0);
 				}
-				DataBuffersCriticalSection.Unlock();
-
+				ActiveDataOutputBuffers = MoveTemp(NewOutputBuffers);
+			}
+			bool bHaveActiveOutputBuffer = ActiveDataOutputBuffers.IsValid();
+			DataBuffersCriticalSection.Unlock();
+			if (bHaveActiveOutputBuffer)
+			{
 				PrepareForPrerolling();
 				PipelineState = EPipelineState::ePipeline_Prerolling;
 				DecoderState = EDecoderState::eDecoder_Running;
-
 				PostrollVars.Clear();
-
-				// Send buffering end event
-				DispatchBufferingEvent(false, LastBufferingState);
-				// Send pre-roll begin event.
 				DispatchEvent(FMetricEvent::ReportPrerollStart());
-			}
-		}
-		else
-		{
-			// Optimized seek for scrubbing is not possible at playstart so we can skip a few things here.
-			if (!SeekVars.bScrubPrerollDone)
-			{
-				DataBuffersCriticalSection.Lock();
-				if (!ActiveDataOutputBuffers.IsValid())
-				{
-					TSharedPtrTS<FStreamDataBuffers> NewOutputBuffers;
-					if (NextDataBuffers.Num())
-					{
-						NewOutputBuffers = NextDataBuffers[0];
-						NextDataBuffers.RemoveAt(0);
-					}
-					ActiveDataOutputBuffers = MoveTemp(NewOutputBuffers);
-				}
-				bool bHaveActiveOutputBuffer = ActiveDataOutputBuffers.IsValid();
-				DataBuffersCriticalSection.Unlock();
-				if (bHaveActiveOutputBuffer)
-				{
-					PrepareForPrerolling();
-					PipelineState = EPipelineState::ePipeline_Prerolling;
-					DecoderState = EDecoderState::eDecoder_Running;
-					PostrollVars.Clear();
-					DispatchEvent(FMetricEvent::ReportPrerollStart());
-				}
 			}
 		}
 	}
@@ -2501,55 +2452,30 @@ void FAdaptiveStreamingPlayer::HandleNewOutputData()
 		// Ready to go?
 		if (bHaveEnoughVideo && bHaveEnoughAudio)
 		{
-			if (!SeekVars.bForScrubbing)
+			// The first time around we send the seek complete event and stop the feeding of the decoders
+			// to prevent them consuming and sending output to the renderers while we await the buffers
+			// to fill to the amount we need.
+			if (!SeekVars.bPrerollDone)
 			{
-				if (!PrerollVars.bIsMidSequencePreroll)
-				{
-					PipelineState = EPipelineState::ePipeline_Stopped;
-					CurrentState = EPlayerState::eState_Paused;
-					PrerollVars.Clear();
-					SeekVars.ClearWorkVars();
-					SeekVars.SetFinished();
-					if (LastBufferingState == EPlayerState::eState_Seeking)
-					{
-						DispatchEvent(FMetricEvent::ReportSeekCompleted());
-					}
-					DispatchEvent(FMetricEvent::ReportPrerollEnd());
-				}
-				else
-				{
-					PrerollVars.Clear();
-					StartRendering();
-					PipelineState = EPipelineState::ePipeline_Running;
-				}
+				SeekVars.bPrerollDone = true;
+				SeekVars.SetFinished();
+				DispatchEvent(FMetricEvent::ReportSeekCompleted());
+				// Pause feeding the decoder to stop draining buffers we want to fill.
+				DecoderState = EDecoderState::eDecoder_Paused;
 			}
-			else
+
+			if (HaveEnoughBufferedDataToStartPlayback())
 			{
-				// The first time around we send the seek complete event and stop the feeding of the decoders
-				// to prevent them consuming and sending output to the renderers while we await the buffers
-				// to fill to the amount we need.
-				if (!SeekVars.bScrubPrerollDone)
-				{
-					SeekVars.bScrubPrerollDone = true;
-					SeekVars.SetFinished();
-					DispatchEvent(FMetricEvent::ReportSeekCompleted());
-					// Pause feeding the decoder to stop draining buffers we want to fill.
-					DecoderState = EDecoderState::eDecoder_Paused;
-				}
+				PlaybackState.SetIsBuffering(false);
+				PlaybackState.SetIsSeeking(false);
 
-				if (HaveEnoughBufferedDataToStartPlayback())
-				{
-					PlaybackState.SetIsBuffering(false);
-					PlaybackState.SetIsSeeking(false);
-
-					SeekVars.ClearWorkVars();
-					PipelineState = EPipelineState::ePipeline_Stopped;
-					CurrentState = EPlayerState::eState_Paused;
-					DecoderState = EDecoderState::eDecoder_Running;
-					PrerollVars.Clear();
-					DispatchBufferingEvent(false, LastBufferingState);
-					DispatchEvent(FMetricEvent::ReportPrerollEnd());
-				}
+				SeekVars.ClearWorkVars();
+				PipelineState = EPipelineState::ePipeline_Stopped;
+				CurrentState = EPlayerState::eState_Paused;
+				DecoderState = EDecoderState::eDecoder_Running;
+				PrerollVars.Clear();
+				DispatchBufferingEvent(false, LastBufferingState);
+				DispatchEvent(FMetricEvent::ReportPrerollEnd());
 			}
 		}
 	}

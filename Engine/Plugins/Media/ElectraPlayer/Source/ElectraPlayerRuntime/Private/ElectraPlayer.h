@@ -173,7 +173,7 @@ private:
 		virtual void OnMediaPlayerSubtitleReceived(ISubtitleDecoderOutputPtr Subtitle) override
 		{ SubtitleReceivedDelegate.ExecuteIfBound(Subtitle); }
 		virtual void OnMediaPlayerFlushSubtitles() override
-		{ SubtitleFlushDelegate.ExecuteIfBound(); }		 
+		{ SubtitleFlushDelegate.ExecuteIfBound(); }
 		FOnMediaPlayerSubtitleReceivedDelegate SubtitleReceivedDelegate;
 		FOnMediaPlayerSubtitleFlushDelegate SubtitleFlushDelegate;
 	};
@@ -339,7 +339,7 @@ private:
 	virtual void ReportPlaylistDownload(const Metrics::FPlaylistDownloadStats& PlaylistDownloadStats) override
 	{ DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEvent_PlaylistDownload>(PlaylistDownloadStats)); }
 	virtual void ReportCleanStart() override
-	{ /*DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::CleanStart));*/ 
+	{ /*DeferredPlayerEvents.Enqueue(MakeSharedTS<FPlayerMetricEventBase>(FPlayerMetricEventBase::EType::CleanStart));*/
 		bDiscardOutputUntilCleanStart = false;
 	}
 	virtual void ReportBufferingStart(Metrics::EBufferingReason BufferingReason) override
@@ -406,6 +406,9 @@ private:
 
 	// Delegate to talk back to adapter host
 	TWeakPtr<IElectraPlayerAdapterDelegate, ESPMode::ThreadSafe>	AdapterDelegate;
+
+	// The current sequence index as expected by the media player facade.
+	int32 CurrentSequenceIndex = 0;
 
 	// Contains number of audio tracks available to expose it later.
 	int32											NumTracksAudio;

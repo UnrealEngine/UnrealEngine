@@ -174,64 +174,6 @@ private:
 
 
 private:
-	template <typename T>
-	struct FSequenceIndexMapper
-	{
-		void Reset()
-		{
-			SetExpectedPrimaryIndex(0);
-		}
-		void SetExpectedPrimaryIndex(int32 InIndex)
-		{
-			RemapPrimaryIndex.Reset();
-			RemapSecondaryIndex.Reset();
-			PrimaryIndex = InIndex;
-			SecondaryIndex = 0;
-		}
-		void SetRemapPrimaryIndex(int32 InIndex, const TOptional<int32>& InLoop)
-		{
-			RemapPrimaryIndex = InIndex;
-			RemapSecondaryIndex = InLoop;
-		}
-		bool Remap(T InOutSample)
-		{
-			FDecoderTimeStamp ts = InOutSample->GetTime();
-			// Remap?
-			if (RemapPrimaryIndex.IsSet())
-			{
-				ts = RemapTime(ts);
-				InOutSample->SetTime(ts);
-			}
-			// Always return true for now.
-			// In the future we could check if the sequence index is
-			// what is expected and if not return false to indicate this.
-			return true;
-		}
-		FDecoderTimeStamp RemapTime(FDecoderTimeStamp InTime)
-		{
-			int32 InLoopCount = (int32)(InTime.SequenceIndex & 0xffffffff);
-			// Do we have an established loop count yet?
-			if (!RemapSecondaryIndex.IsSet())
-			{
-				RemapSecondaryIndex = InLoopCount;
-			}
-			uint32 NewLoopCount = (uint32)InLoopCount - (uint32)RemapSecondaryIndex.GetValue();
-
-			InTime.SequenceIndex = ((int64)RemapPrimaryIndex.Get(0) << 32) | NewLoopCount;
-			return InTime;
-		}
-		int32 PrimaryIndex = 0;
-		int32 SecondaryIndex = 0;
-		TOptional<int32> RemapPrimaryIndex;
-		TOptional<int32> RemapSecondaryIndex;
-	};
-	FSequenceIndexMapper<FVideoDecoderOutputPtr> SequenceIndexMapperVideo;
-	FSequenceIndexMapper<IAudioDecoderOutputPtr> SequenceIndexMapperAudio;
-	FSequenceIndexMapper<ISubtitleDecoderOutputPtr> SequenceIndexMapperSubtitle;
-	FSequenceIndexMapper<IMetaDataDecoderOutputPtr> SequenceIndexMapperMetadata;
-	int32 CurrentSequenceIndex = 0;
-
-
 	/** Output queues as needed by MediaFramework */
 	TUniquePtr<FMediaSamples> MediaSamples;
 	mutable FCriticalSection MediaSamplesLock;

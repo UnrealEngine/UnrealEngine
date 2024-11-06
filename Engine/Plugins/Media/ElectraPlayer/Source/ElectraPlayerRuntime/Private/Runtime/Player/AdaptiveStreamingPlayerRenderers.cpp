@@ -97,7 +97,7 @@ namespace Electra
 
 		void AlwaysEmitSamplesWhenPaused(bool bEmitAlways) override;
 		void SetPlaybackRate(double InCurrentPlaybackRate, double InIntendedPlaybackRate, bool bInCurrentlyPaused) override;
-		void DisableHoldbackOfFirstRenderableVideoFrame(bool bDisableHoldback) override;
+		void EnableHoldbackOfFirstRenderableVideoFrame(bool bEnableHoldback) override;
 
 		FTimeRange GetSupportedRenderRateScale() override;
 		void SetPlayRateScale(double InNewScale) override;
@@ -135,7 +135,7 @@ namespace Electra
 		double CurrentPlaybackRate = 0.0;
 		double IntendedPlaybackRate = 0.0;
 		bool bAlwaysEmitSamplesWhenPaused = false;
-		bool bDoNotHoldBackFirstVideoFrame = true;
+		bool bHoldBackFirstVideoFrame = false;
 		uint32 NumBuffersNotHeldBack = 0;
 
 		TQueue<FPendingReturnBuffer> PendingReturnBuffers;
@@ -468,7 +468,7 @@ UEMediaError FAdaptiveStreamingWrappedRenderer::ReturnBufferCommon(IBuffer* Buff
 		}
 		// If the video renderer shall not hold back the first frame (used for scrubbing video)
 		// then we pass it out. The count is reset in Flush().
-		else if (Type == EStreamType::Video && bDoNotHoldBackFirstVideoFrame)
+		else if (Type == EStreamType::Video && !bHoldBackFirstVideoFrame)
 		{
 			if (NumBuffersNotHeldBack == 0)
 			{
@@ -634,10 +634,10 @@ void FAdaptiveStreamingWrappedRenderer::SetPlaybackRate(double InCurrentPlayback
 	IntendedPlaybackRate = bInCurrentlyPaused ? 0.0 : InIntendedPlaybackRate;
 }
 
-void FAdaptiveStreamingWrappedRenderer::DisableHoldbackOfFirstRenderableVideoFrame(bool bInDisableHoldback)
+void FAdaptiveStreamingWrappedRenderer::EnableHoldbackOfFirstRenderableVideoFrame(bool bEnableHoldback)
 {
 	FScopeLock lock(&Lock);
-	bDoNotHoldBackFirstVideoFrame = bInDisableHoldback;
+	bHoldBackFirstVideoFrame = bEnableHoldback;
 }
 
 FTimeRange FAdaptiveStreamingWrappedRenderer::GetSupportedRenderRateScale()

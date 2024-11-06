@@ -199,6 +199,7 @@ void FElectraPlayer::ClearToDefaultState()
 {
 	FScopeLock lock(&PlayerLock);
 
+	CurrentSequenceIndex = 0;
 	PlayerState.Reset();
 	NumTracksAudio = 0;
 	NumTracksVideo = 0;
@@ -1254,6 +1255,7 @@ bool FElectraPlayer::Seek(const FTimespan& Time)
 
 bool FElectraPlayer::Seek(const FTimespan& Time, const FSeekParam& Param)
 {
+	++CurrentSequenceIndex;
 	if (CurrentPlayer.Get())
 	{
 		FTimespan Target;
@@ -1266,6 +1268,10 @@ bool FElectraPlayer::Seek(const FTimespan& Time, const FSeekParam& Param)
 		seek.NewSequenceIndex = Param.SequenceIndex;
 		seek.StartingBitrate = Param.StartingBitrate;
 		seek.bOptimizeForScrubbing = Param.bOptimizeForScrubbing;
+		if (!seek.NewSequenceIndex.IsSet())
+		{
+			seek.NewSequenceIndex = CurrentSequenceIndex;
+		}
 		bInitialSeekPerformed = true;
 		bDiscardOutputUntilCleanStart = true;
 		CurrentPlayer->AdaptivePlayer->SeekTo(seek);

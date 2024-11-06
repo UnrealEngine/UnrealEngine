@@ -415,7 +415,6 @@ void FElectraPlayerPlugin::PresentVideoFrame(const FVideoDecoderOutputPtr& InVid
 	TSharedPtr<FElectraTextureSamplePool, ESPMode::ThreadSafe> TexturePool = OutputTexturePool;
 	if (VideoFrame.IsValid() && TexturePool.IsValid())
 	{
-		SequenceIndexMapperVideo.Remap(VideoFrame);
 		FElectraTextureSampleRef TextureSample = TexturePool->AcquireShared();
 		TextureSample->Initialize(VideoFrame.Get());
 		MediaSamples->AddVideo(TextureSample);
@@ -430,7 +429,6 @@ void FElectraPlayerPlugin::PresentAudioFrame(const IAudioDecoderOutputPtr& InAud
 	IAudioDecoderOutputPtr AudioFrame = InAudioFrame;
 	if (AudioFrame.IsValid())
 	{
-		SequenceIndexMapperAudio.Remap(AudioFrame);
 		TSharedRef<FElectraPlayerAudioSample, ESPMode::ThreadSafe> AudioSample = OutputAudioPool.AcquireShared();
 		AudioSample->Initialize(InAudioFrame);
 		MediaSamples->AddAudio(AudioSample);
@@ -445,7 +443,6 @@ void FElectraPlayerPlugin::PresentSubtitleSample(const ISubtitleDecoderOutputPtr
 	ISubtitleDecoderOutputPtr Subtitle = InSubtitleSample;
 	if (Subtitle.IsValid())
 	{
-		SequenceIndexMapperSubtitle.Remap(Subtitle);
 		TSharedRef<FElectraSubtitleSample, ESPMode::ThreadSafe> SubtitleSample = MakeShared<FElectraSubtitleSample, ESPMode::ThreadSafe>();
 		SubtitleSample->Subtitle = InSubtitleSample;
 		MediaSamples->AddSubtitle(SubtitleSample);
@@ -460,7 +457,6 @@ void FElectraPlayerPlugin::PresentMetadataSample(const IMetaDataDecoderOutputPtr
 	IMetaDataDecoderOutputPtr MetadataFrame = InMetadataFrame;
 	if (MetadataFrame.IsValid())
 	{
-		SequenceIndexMapperMetadata.Remap(MetadataFrame);
 		TSharedRef<FElectraBinarySample, ESPMode::ThreadSafe> MetaDataSample = MakeShared<FElectraBinarySample, ESPMode::ThreadSafe>();
 		MetaDataSample->Metadata = InMetadataFrame;
 		MediaSamples->AddMetadata(MetaDataSample);
@@ -677,31 +673,7 @@ bool FElectraPlayerPlugin::Open(const FString& Url, const IMediaOptions* Options
 	// Certain optimization settings apply for dedicated environments.
 	if (Environment == MediaPlayerOptionValues::Environment_Preview() || Environment == MediaPlayerOptionValues::Environment_Sequencer())
 	{
-		PlayerOptions.Set(TEXT("optimize_seek_for_scrubbing"), Electra::FVariantValue(true));
-		//PlayerOptions.Set(TEXT("do_not_hold_back_first_frame"), Electra::FVariantValue(true));
-		//PlayerOptions.Set(TEXT("always_emit_samples_when_paused"), Electra::FVariantValue(true));
 		PlayerOptions.Set(TEXT("worker_threads"), Electra::FVariantValue(FString(TEXT("worker"))));
-	}
-	else
-	{
-		// Check if there are options to tweak for scrubbing
-		bool bUseScrubOptimizations = Options->GetMediaOption(TEXT("ElectraScrubOptimization"), (bool)false);
-		if (bUseScrubOptimizations)
-		{
-			int64 ScrubSeekBitrate = Options->GetMediaOption(TEXT("ElectraScrubBitrate"), (int64)-1);
-			int64 ScrubCacheSizeKiB = Options->GetMediaOption(TEXT("ElectraScrubCacheSizeKiB"), (int64)-1);
-			if (ScrubSeekBitrate >= 0)
-			{
-				PlayerOptions.Set(TEXT("seekstart_bitrate"), Electra::FVariantValue(ScrubSeekBitrate));
-			}
-			if (ScrubCacheSizeKiB > 0)
-			{
-				PlayerOptions.Set(TEXT("httpcache_max_bytesize"), Electra::FVariantValue(ScrubCacheSizeKiB << 10));
-				PlayerOptions.Set(TEXT("httpcache_max_entries"), Electra::FVariantValue((int64)10000));
-			}
-			PlayerOptions.Set(TEXT("optimize_seek_for_scrubbing"), Electra::FVariantValue(true));
-			PlayerOptions.Set(TEXT("do_not_hold_back_first_frame"), Electra::FVariantValue(true));
-		}
 	}
 
 	// Check for options that can be changed during playback and apply them at startup already.
@@ -723,11 +695,6 @@ bool FElectraPlayerPlugin::Open(const FString& Url, const IMediaOptions* Options
 
 	bMetadataChanged = false;
 	CurrentMetadata.Reset();
-
-	SequenceIndexMapperVideo.Reset();
-	SequenceIndexMapperAudio.Reset();
-	SequenceIndexMapperSubtitle.Reset();
-	SequenceIndexMapperMetadata.Reset();
 
 	// Check if we can get a segment cache interface for this playback request...
 	TSharedPtr<FElectraPlayerDataCacheContainer, ESPMode::ThreadSafe> ElectraPlayerDataCacheContainer;
@@ -978,112 +945,7 @@ bool FElectraPlayerPlugin::Seek(const FTimespan& Time)
 {
 	UE_LOG(LogElectraPlayerPlugin, Log, TEXT("[%u] IMediaControls::Seek() to %s"), PlayerUniqueID, *Time.ToString(TEXT("%h:%m:%s.%f")));
 	CSV_EVENT(ElectraPlayer, TEXT("Seeking"));
-
-	const int32 NextSequenceIndex = CurrentSequenceIndex + 1;
-
-	// Check if the target time is already available.
-	FScopeLock SampleLock(&MediaSamplesLock);
-	if (!MediaSamples.Get())
-	{
-		return false;
-	}
-	FMediaSamples& Samples = *MediaSamples;
-	const float Rate = Player->GetRate();
-	if (Rate >= 0.0f)
-	{
-		TArray<TRange<FMediaTimeStamp>> QueuedRange;
-		// Note: When a Seek() is performed, the loop counter contractually restarts at 0 !!
-		FMediaTimeStamp TargetTime = FMediaTimeStamp(Time, FMediaTimeStamp::MakeSequenceIndex(CurrentSequenceIndex, 0));
-		if (Samples.PeekVideoSampleTimeRanges(QueuedRange) && QueuedRange.Num())
-		{
-			FMediaTimeStamp MinTime(FTimespan::MinValue(), FMediaTimeStamp::MakeSequenceIndex(-1, 0));
-			FMediaTimeStamp DiscardTo = MinTime;
-			// Loop over all entries in case there are several candidates in a (more or less)
-			// degenerate case of a single looping frame.
-			for(int32 i=0; i<QueuedRange.Num(); ++i)
-			{
-				// For comparison reasons we need to assume the loop counter of the sample range we're looking at.
-				TargetTime.SetSecondaryIndex(QueuedRange[i].GetLowerBoundValue().GetSecondaryIndex());
-				if (QueuedRange[i].Contains(TargetTime))
-				{
-					DiscardTo = QueuedRange[i].GetLowerBoundValue() - FTimespan(1);
-				}
-			}
-			if (DiscardTo > MinTime)
-			{
-				UE_LOG(LogElectraPlayerPlugin, Verbose, TEXT("Seek time %lld (%d,%d) already available, rolling forward"), (long long int)TargetTime.Time.GetTicks(), TargetTime.GetPrimaryIndex(), TargetTime.GetSecondaryIndex());
-				TRange<FMediaTimeStamp> DiscardRange(MinTime, DiscardTo);
-
-				Samples.DiscardVideoSamples(DiscardRange, false);
-				Samples.DiscardAudioSamples(DiscardRange, false);
-				Samples.DiscardCaptionSamples(DiscardRange, false);
-				Samples.DiscardSubtitleSamples(DiscardRange, false);
-				Samples.DiscardMetadataSamples(DiscardRange, false);
-
-				TOptional<int32> LastVideoLoopIndex;
-				TOptional<int32> LastAudioLoopIndex;
-
-				// We now need to "renumber" the (primary) sequence index of what is left in the sample queues.
-				// The secondary index (the loop index) restarts at 0. See above.
-				FMediaSamples TempSamples;
-				TRange<FTimespan> AllTime(FTimespan::MinValue(), FTimespan::MaxValue());
-				// Video
-				{
-					TSharedPtr<IMediaTextureSample, ESPMode::ThreadSafe> TempSample;
-					while(Samples.FetchVideo(AllTime, TempSample))
-					{
-						TSharedPtr<FElectraTextureSample, ESPMode::ThreadSafe> vs = StaticCastSharedPtr<FElectraTextureSample>(TempSample);
-						FMediaTimeStamp ts = vs->GetTime();
-						LastVideoLoopIndex = ts.GetSecondaryIndex();
-						vs->SetTime(ts.SetPrimaryIndex(NextSequenceIndex).SetSecondaryIndex(0));
-						TempSamples.AddVideo(TempSample.ToSharedRef());
-					}
-					while(TempSamples.FetchVideo(AllTime, TempSample))
-					{
-						Samples.AddVideo(TempSample.ToSharedRef());
-					}
-				}
-				// Audio
-				{
-					TSharedPtr<IMediaAudioSample, ESPMode::ThreadSafe> TempSample;
-					while(Samples.FetchAudio(AllTime, TempSample))
-					{
-						TSharedPtr<FElectraPlayerAudioSample, ESPMode::ThreadSafe> as = StaticCastSharedPtr<FElectraPlayerAudioSample>(TempSample);
-						FMediaTimeStamp ts = as->GetTime();
-						LastAudioLoopIndex = ts.GetSecondaryIndex();
-						as->SetTime(ts.SetPrimaryIndex(NextSequenceIndex).SetSecondaryIndex(0));
-						TempSamples.AddAudio(TempSample.ToSharedRef());
-					}
-					while(TempSamples.FetchAudio(AllTime, TempSample))
-					{
-						Samples.AddAudio(TempSample.ToSharedRef());
-					}
-				}
-				// Set the index remappers. The primary index changes only with a Seek() call, and since we are not
-				// actually seeking whatever the player still has available needs to be remapped to the new index
-				// the facade is expecting.
-				SequenceIndexMapperVideo.SetRemapPrimaryIndex(NextSequenceIndex, LastVideoLoopIndex);
-				SequenceIndexMapperAudio.SetRemapPrimaryIndex(NextSequenceIndex, LastAudioLoopIndex);
-				SequenceIndexMapperSubtitle.SetRemapPrimaryIndex(NextSequenceIndex, TOptional<int32>());
-				SequenceIndexMapperMetadata.SetRemapPrimaryIndex(NextSequenceIndex, TOptional<int32>());
-				CurrentSequenceIndex = NextSequenceIndex;
-				SampleLock.Unlock();
-				SendMediaEvent(EPlayerEvent::SeekCompleted);
-				return true;
-			}
-		}
-	}
-
-	SequenceIndexMapperVideo.SetExpectedPrimaryIndex(NextSequenceIndex);
-	SequenceIndexMapperAudio.SetExpectedPrimaryIndex(NextSequenceIndex);
-	SequenceIndexMapperSubtitle.SetExpectedPrimaryIndex(NextSequenceIndex);
-	SequenceIndexMapperMetadata.SetExpectedPrimaryIndex(NextSequenceIndex);
-	CurrentSequenceIndex = NextSequenceIndex;
-	SampleLock.Unlock();
-
-	IElectraPlayerInterface::FSeekParam sp;
-	sp.SequenceIndex = CurrentSequenceIndex;
-	return Player->Seek(Time, sp);
+	return Player->Seek(Time);
 }
 
 TRange<FTimespan> FElectraPlayerPlugin::GetPlaybackTimeRange(EMediaTimeRangeType InRangeToGet) const

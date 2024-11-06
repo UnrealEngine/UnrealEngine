@@ -71,7 +71,7 @@ public:
 
 	virtual void AlwaysEmitSamplesWhenPaused(bool bEmitAlways) = 0;
 	virtual void SetPlaybackRate(double InCurrentPlaybackRate, double InIntendedPlaybackRate, bool bInCurrentlyPaused) = 0;
-	virtual void DisableHoldbackOfFirstRenderableVideoFrame(bool bDisableHoldback) = 0;
+	virtual void EnableHoldbackOfFirstRenderableVideoFrame(bool bEnableHoldback) = 0;
 
 	virtual FTimeRange GetSupportedRenderRateScale() = 0;
 	virtual void SetPlayRateScale(double InNewScale) = 0;
@@ -1249,9 +1249,8 @@ private:
 		{
 			if (Renderer.IsValid())
 			{
-				FParamDict options;
-				options.Set(Electra::OptionKeyHoldCurrentFrame, FVariantValue(bHoldCurrentFrame));
-				Renderer->Flush(options);
+				FParamDict NoOptions;
+				Renderer->Flush(NoOptions);
 			}
 		}
 		TSharedPtr<IAdaptiveStreamingWrappedRenderer, ESPMode::ThreadSafe>	Renderer;
@@ -1882,8 +1881,7 @@ private:
 	{
 		void ClearWorkVars()
 		{
-			bForScrubbing = false;
-			bScrubPrerollDone = false;
+			bPrerollDone = false;
 		}
 
 		void Reset()
@@ -1894,8 +1892,7 @@ private:
 			//PendingRequest.Reset();
 			ActiveRequest.Reset();
 			PlayrangeOnRequest.Reset();
-			bForScrubbing = false;
-			bScrubPrerollDone = false;
+			bPrerollDone = false;
 		}
 
 		void SetFinished()
@@ -1903,8 +1900,7 @@ private:
 			ActiveRequest.Reset();
 		}
 
-		bool bForScrubbing = false;
-		bool bScrubPrerollDone = false;
+		bool bPrerollDone = false;
 		bool bIsPlayStart = true;
 
 		TOptional<FSeekParam> ActiveRequest;
