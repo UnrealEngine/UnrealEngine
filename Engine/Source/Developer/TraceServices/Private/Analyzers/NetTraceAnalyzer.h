@@ -61,15 +61,15 @@ private:
 	uint32 NetTraceReporterVersion;
 
 	// Default names
-	uint32 BunchHeaderNameIndex;
-	uint32 PendingNameIndex;
+	FNetProfilerNameIndexType BunchHeaderNameIndex;
+	FNetProfilerNameIndexType PendingNameIndex;
 
 	// Shared for trace
-	TMap<uint16, uint32> TracedNameIdToNetProfilerNameIdMap;
+	TMap<FNetProfilerNameIndexType, FNetProfilerNameIndexType> TracedNameIdToNetProfilerNameIdMap;
 
-	TMap<uint32, uint32> TraceEventTypeToNetProfilerEventTypeIndexMap;
+	TMap<uint64, uint32> TraceEventTypeToNetProfilerEventTypeIndexMap;
 
-	TMap<uint16, uint32> TraceNetStatsCounterIdToNetProfilerStatsCounterTypeIndexMap;
+	TMap<FNetProfilerNameIndexType, uint32> TraceNetStatsCounterIdToNetProfilerStatsCounterTypeIndexMap;
 
 	struct FBunchInfo
 	{
@@ -78,7 +78,7 @@ private:
 		uint32 HeaderBits;
 		int32 FirstBunchEventIndex;
 		uint32 EventCount;
-		uint16 NameIndex;
+		FNetProfilerNameIndexType NameIndex;
 	};
 
 	struct FNetTraceConnectionState
@@ -105,7 +105,7 @@ private:
 	struct FNetTraceActiveObjectState
 	{
 		uint32 ObjectIndex;
-		uint32 NameIndex;
+		FNetProfilerNameIndexType NameIndex;
 	};
 
 	// Map from instance id to index in the persistent instance array
@@ -113,7 +113,7 @@ private:
 	{
 		TMap<uint32, TSharedRef<FNetTraceConnectionState>> ActiveConnections;
 		TMap<uint64, FNetTraceActiveObjectState> ActiveObjects;
-		TMap<int32, uint32> ChannelNames;
+		TMap<int32, FNetProfilerNameIndexType> ChannelNames;
 
 		// StatsCounters reported during the current frame
 		TArray<FNetProfilerStats> FrameStatsCounters;
@@ -125,8 +125,8 @@ private:
 
 private:
 
-	uint32 GetTracedEventTypeIndex(uint16 NameIndex, uint8 Level);
-	uint32 GetOrCreateNetProfilerStatsCounterTypeIndex(uint32 NameId, ENetProfilerStatsCounterType StatsType);
+	uint32 GetTracedEventTypeIndex(FNetProfilerNameIndexType NameIndex, uint8 Level);
+	uint32 GetOrCreateNetProfilerStatsCounterTypeIndex(FNetProfilerNameIndexType NameId, ENetProfilerStatsCounterType StatsType);
 
 	TSharedRef<FNetTraceGameInstanceState> GetOrCreateActiveGameInstanceState(uint32 GameInstanceId);
 	void DestroyActiveGameInstanceState(uint32 GameInstanceId);
@@ -154,7 +154,7 @@ private:
 	void HandleGameInstanceUpdatedEvent(const FOnEventContext& Context, const FEventData& EventData);
 
 	void AddEvent(TPagedArray<FNetProfilerContentEvent>& Events, const FNetProfilerContentEvent& Event, uint32 Offset, uint32 LevelOffset);
-	void AddEvent(TPagedArray<FNetProfilerContentEvent>& Events, uint32 StartPos, uint32 EndPos, uint32 Level, uint32 NameIndex, FNetProfilerBunchInfo Info);
+	void AddEvent(TPagedArray<FNetProfilerContentEvent>& Events, uint32 StartPos, uint32 EndPos, uint32 Level, FNetProfilerNameIndexType NameIndex, FNetProfilerBunchInfo Info);
 
 private:
 

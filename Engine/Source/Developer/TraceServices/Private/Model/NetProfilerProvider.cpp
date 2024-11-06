@@ -79,7 +79,7 @@ uint32 FNetProfilerProvider::GetNetTraceVersion() const
 	return NetTraceVersion;
 }
 
-uint32 FNetProfilerProvider::AddNetProfilerName(const TCHAR* Name)
+FNetProfilerNameIndexType FNetProfilerProvider::AddNetProfilerName(const TCHAR* Name)
 {
 	Session.WriteAccessCheck();
 
@@ -90,12 +90,12 @@ uint32 FNetProfilerProvider::AddNetProfilerName(const TCHAR* Name)
 	return NewName.NameIndex;
 }
 
-const FNetProfilerName* FNetProfilerProvider::GetNetProfilerName(uint32 NameIndex) const
+const FNetProfilerName* FNetProfilerProvider::GetNetProfilerName(FNetProfilerNameIndexType NameIndex) const
 {
 	return NameIndex < (uint32)Names.Num() ? &Names[NameIndex] : nullptr;
 }
 
-uint32 FNetProfilerProvider::AddNetProfilerEventType(uint32 NameIndex, uint32 Level)
+uint32 FNetProfilerProvider::AddNetProfilerEventType(FNetProfilerNameIndexType NameIndex, uint32 Level)
 {
 	Session.WriteAccessCheck();
 
@@ -103,7 +103,7 @@ uint32 FNetProfilerProvider::AddNetProfilerEventType(uint32 NameIndex, uint32 Le
 	NewEventType.EventTypeIndex = EventTypes.Num() - 1;
 	NewEventType.NameIndex = NameIndex;
 	NewEventType.Name = GetNetProfilerName(NameIndex)->Name;
-	NewEventType.Level = Level;
+	NewEventType.Level = IntCastChecked<uint16>(Level);
 
 	return NewEventType.EventTypeIndex;
 }
@@ -113,7 +113,7 @@ const FNetProfilerEventType* FNetProfilerProvider::GetNetProfilerEventType(uint3
 	return EventTypeIndex < (uint32)EventTypes.Num() ? &EventTypes[EventTypeIndex] : nullptr;
 }
 
-uint32 FNetProfilerProvider::AddNetProfilerStatsCounterType(uint32 NameIndex, ENetProfilerStatsCounterType Type)
+uint32 FNetProfilerProvider::AddNetProfilerStatsCounterType(FNetProfilerNameIndexType NameIndex, ENetProfilerStatsCounterType Type)
 {
 	Session.WriteAccessCheck();
 

@@ -62,7 +62,7 @@ public:
 
 	void SetNetTraceVersion(uint32 NetTraceVersion);
 
-	uint32 AddNetProfilerName(const TCHAR* Name);
+	FNetProfilerNameIndexType AddNetProfilerName(const TCHAR* Name);
 
 	uint32 AddNetProfilerEventType(uint32 NameIndex, uint32 Level);
 
@@ -134,10 +134,10 @@ public:
 	virtual ITable<FNetProfilerAggregatedStats>* CreateAggregation(uint32 ConnectionIndex, ENetProfilerConnectionMode Mode, uint32 PacketIndexIntervalStart, uint32 PacketIndexIntervalEnd, uint32 StartPosition, uint32 EndPosition) const override;
 	virtual ITable<FNetProfilerAggregatedStatsCounterStats>* CreateStatsCountersAggregation(uint32 ConnectionIndex, ENetProfilerConnectionMode Mode, uint32 PacketIndexIntervalStart, uint32 PacketIndexIntervalEnd) const override;
 
-	const TCHAR* InternalGetNetProfilerName(uint32 NameIndex) const { return Names[NameIndex].Name; }
+	const TCHAR* InternalGetNetProfilerName(FNetProfilerNameIndexType NameIndex) const { return Names[NameIndex].Name; }
 private:
 	
-	const FNetProfilerName* GetNetProfilerName(uint32 ProfilerNameId) const;
+	const FNetProfilerName* GetNetProfilerName(FNetProfilerNameIndexType ProfilerNameId) const;
 	const FNetProfilerEventType* GetNetProfilerEventType(uint32 ProfilerEventTypeId) const;
 	const FNetProfilerStatsCounterType* GetNetProfilerStatsCounterType(uint32 ProfilerStatsCounterTypeId) const;
 

@@ -21,6 +21,7 @@ enum ENetTraceAnalyzerVersion
 	ENetTraceAnalyzerVersion_BunchChannelIndex = 2,
 	ENetTraceAnalyzerVersion_BunchChannelInfo = 3,
 	ENetTraceAnalyzerVersion_FixedBunchSizeEncoding = 4,
+	ENetTraceAnalyzerVersion_DebugNameIndexIs32Bits = 5,
 };
 
 
@@ -67,9 +68,9 @@ void FNetTraceAnalyzer::OnAnalysisEnd()
 {
 }
 
-uint32 FNetTraceAnalyzer::GetTracedEventTypeIndex(uint16 NameIndex, uint8 Level)
+uint32 FNetTraceAnalyzer::GetTracedEventTypeIndex(FNetProfilerNameIndexType NameIndex, uint8 Level)
 {
-	const uint32 TracedEventTypeKey = uint32(NameIndex << 8U | Level);
+	const uint64 TracedEventTypeKey = uint64(NameIndex << 8U | Level);
 
 	if (const uint32* NetProfilerEventTypeIndex = TraceEventTypeToNetProfilerEventTypeIndexMap.Find(TracedEventTypeKey))
 	{
@@ -122,7 +123,7 @@ bool FNetTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 
 		case RouteId_NameEvent:
 		{
-			uint16 TraceNameId = EventData.GetValue<uint16>("NameId");
+			FNetProfilerNameIndexType TraceNameId = EventData.GetValue<FNetProfilerNameIndexType>("NameId");
 			if (TracedNameIdToNetProfilerNameIdMap.Contains(TraceNameId))
 			{
 				// need to update the name
@@ -285,7 +286,7 @@ void FNetTraceAnalyzer::HandlePacketContentEvent(const FOnEventContext& Context,
 
 						// Fill in the object data we currently have
 						ObjectInstance.LifeTime.Begin = GetLastTimestamp();
-						ObjectInstance.NameIndex = static_cast<uint16>(PendingNameIndex);
+						ObjectInstance.NameIndex = PendingNameIndex;
 						ObjectInstance.NetObjectId = DecodedNameOrObjectId;
 						ObjectInstance.TypeId = 0;
 
@@ -298,7 +299,7 @@ void FNetTraceAnalyzer::HandlePacketContentEvent(const FOnEventContext& Context,
 				}
 				else if (DecodedEventType == EContentEventType::NameId)
 				{
-					if (const uint32* NetProfilerNameIndex = TracedNameIdToNetProfilerNameIdMap.Find(IntCastChecked<uint16>(DecodedNameOrObjectId)))
+					if (const FNetProfilerNameIndexType* NetProfilerNameIndex = TracedNameIdToNetProfilerNameIdMap.Find(IntCastChecked<FNetProfilerNameIndexType>(DecodedNameOrObjectId)))
 					{
 						Event.NameIndex = *NetProfilerNameIndex;
 					}
@@ -309,13 +310,13 @@ void FNetTraceAnalyzer::HandlePacketContentEvent(const FOnEventContext& Context,
 				}
 
 				// EventTypeIndex does not match NameIndex as we might see the same name on different levels
-				Event.EventTypeIndex = GetTracedEventTypeIndex(static_cast<uint16>(Event.NameIndex), static_cast<uint8>(Event.Level));
+				Event.EventTypeIndex = GetTracedEventTypeIndex(Event.NameIndex, static_cast<uint8>(Event.Level));
 			}
 			break;
 
 			case EContentEventType::BunchEvent:
 			{
-				const uint16 DecodedNameId = IntCastChecked<uint16>(FTraceAnalyzerUtils::Decode7bit(BufferPtr));
+				const FNetProfilerNameIndexType DecodedNameId = IntCastChecked<FNetProfilerNameIndexType>(FTraceAnalyzerUtils::Decode7bit(BufferPtr));
 
 				uint32 DecodedBunchBits = 0U;
 				if (NetTraceVersion >= ENetTraceAnalyzerVersion_FixedBunchSizeEncoding)
@@ -329,7 +330,7 @@ void FNetTraceAnalyzer::HandlePacketContentEvent(const FOnEventContext& Context,
 					DecodedBunchBits = IntCastChecked<uint32>((uint32)DecodedEventEndPos + (uint32)DecodedEventStartPos);
 				}
 
-				const uint32* NetProfilerNameIndex = DecodedNameId ? TracedNameIdToNetProfilerNameIdMap.Find(DecodedNameId) : nullptr;
+				const FNetProfilerNameIndexType* NetProfilerNameIndex = DecodedNameId ? TracedNameIdToNetProfilerNameIdMap.Find(DecodedNameId) : nullptr;
 
 				FBunchInfo BunchInfo;
 
@@ -337,7 +338,7 @@ void FNetTraceAnalyzer::HandlePacketContentEvent(const FOnEventContext& Context,
 				BunchInfo.HeaderBits = 0U;
 				BunchInfo.BunchBits = DecodedBunchBits;
 				BunchInfo.FirstBunchEventIndex = Events.Num();
-				BunchInfo.NameIndex = NetProfilerNameIndex ? IntCastChecked<uint16>(*NetProfilerNameIndex) : 0U;
+				BunchInfo.NameIndex = NetProfilerNameIndex ? *NetProfilerNameIndex : 0U;
 
 				BunchInfos.Add(BunchInfo);
 
@@ -378,8 +379,8 @@ void FNetTraceAnalyzer::HandlePacketContentEvent(const FOnEventContext& Context,
 						}
 						else
 						{
-							const uint32* ExistingChannelNameIndex = GameInstanceState->ChannelNames.Find(BunchInfo.BunchInfo.ChannelIndex);
-							BunchInfo.NameIndex = ExistingChannelNameIndex ? IntCastChecked<uint16>(*ExistingChannelNameIndex) : 0U;
+							const FNetProfilerNameIndexType* ExistingChannelNameIndex = GameInstanceState->ChannelNames.Find(BunchInfo.BunchInfo.ChannelIndex);
+							BunchInfo.NameIndex = ExistingChannelNameIndex ? *ExistingChannelNameIndex : 0U;
 						}
 
 						BunchInfo.BunchInfo.bIsValid = 1U;
@@ -405,7 +406,7 @@ void FNetTraceAnalyzer::AddEvent(TPagedArray<FNetProfilerContentEvent>& Events, 
 {
 	FNetProfilerContentEvent& Event = Events.PushBack();
 
-	Event.EventTypeIndex = GetTracedEventTypeIndex(IntCastChecked<uint16>(InEvent.NameIndex), IntCastChecked<uint8>(InEvent.Level + LevelOffset));
+	Event.EventTypeIndex = GetTracedEventTypeIndex(InEvent.NameIndex, IntCastChecked<uint8>(InEvent.Level + LevelOffset));
 	Event.NameIndex = InEvent.NameIndex;
 	Event.ObjectInstanceIndex = InEvent.ObjectInstanceIndex;
 	Event.StartPos = InEvent.StartPos + Offset;
@@ -414,11 +415,11 @@ void FNetTraceAnalyzer::AddEvent(TPagedArray<FNetProfilerContentEvent>& Events, 
 	Event.BunchInfo = InEvent.BunchInfo;
 }
 
-void FNetTraceAnalyzer::AddEvent(TPagedArray<FNetProfilerContentEvent>& Events, uint32 StartPos, uint32 EndPos, uint32 Level, uint32 NameIndex, FNetProfilerBunchInfo BunchInfo)
+void FNetTraceAnalyzer::AddEvent(TPagedArray<FNetProfilerContentEvent>& Events, uint32 StartPos, uint32 EndPos, uint32 Level, FNetProfilerNameIndexType NameIndex, FNetProfilerBunchInfo BunchInfo)
 {
 	FNetProfilerContentEvent& Event = Events.PushBack();
 
-	Event.EventTypeIndex = GetTracedEventTypeIndex(IntCastChecked<uint16>(NameIndex), IntCastChecked<uint8>(Level));
+	Event.EventTypeIndex = GetTracedEventTypeIndex(NameIndex, IntCastChecked<uint8>(Level));
 	Event.NameIndex = NameIndex;
 	Event.ObjectInstanceIndex = 0;
 	Event.StartPos = StartPos;
@@ -681,20 +682,20 @@ void FNetTraceAnalyzer::HandleConnectionCreatedEvent(const FOnEventContext& Cont
 	ConnectionState->CurrentPacketStatsStartIndex[ENetProfilerConnectionMode::Incoming] = 0U;
 }
 
-uint32 FNetTraceAnalyzer::GetOrCreateNetProfilerStatsCounterTypeIndex(uint32 NameId, ENetProfilerStatsCounterType StatsType)
+uint32 FNetTraceAnalyzer::GetOrCreateNetProfilerStatsCounterTypeIndex(FNetProfilerNameIndexType NameId, ENetProfilerStatsCounterType StatsType)
 {
-	if (const uint32* ExistingNetProfilerStatsCounterTypeIndex = TraceNetStatsCounterIdToNetProfilerStatsCounterTypeIndexMap.Find(static_cast<uint16>(NameId)))
+	if (const uint32* ExistingNetProfilerStatsCounterTypeIndex = TraceNetStatsCounterIdToNetProfilerStatsCounterTypeIndexMap.Find(NameId))
 	{
 		return *ExistingNetProfilerStatsCounterTypeIndex;
 	}
 	else
 	{
 		// Add new counter type
-		const uint32* NetProfilerNameIndex = TracedNameIdToNetProfilerNameIdMap.Find(static_cast<uint16>(NameId));
-		const uint32 NameIndex = NetProfilerNameIndex ? *NetProfilerNameIndex : 0u;
+		const FNetProfilerNameIndexType* NetProfilerNameIndex = TracedNameIdToNetProfilerNameIdMap.Find(NameId);
+		const FNetProfilerNameIndexType NameIndex = NetProfilerNameIndex ? *NetProfilerNameIndex : 0u;
 
 		uint32 NetProfilerStatsCounterTypeIndex = NetProfilerProvider.AddNetProfilerStatsCounterType(NameIndex, StatsType);
-		TraceNetStatsCounterIdToNetProfilerStatsCounterTypeIndexMap.Add(static_cast<uint16>(NameId), NetProfilerStatsCounterTypeIndex);
+		TraceNetStatsCounterIdToNetProfilerStatsCounterTypeIndexMap.Add(NameId, NetProfilerStatsCounterTypeIndex);
 
 		return NetProfilerStatsCounterTypeIndex;
 	}
@@ -705,7 +706,7 @@ void FNetTraceAnalyzer::HandlePacketStatsCounterEvent(const FOnEventContext& Con
 	const uint32 StatsCounterValue = EventData.GetValue<uint32>("StatsValue");
 	const uint8 GameInstanceId = EventData.GetValue<uint8>("GameInstanceId");
 	const uint16 ConnectionId = EventData.GetValue<uint16>("ConnectionId");
-	const uint16 NameId = EventData.GetValue<uint16>("NameId");
+	const FNetProfilerNameIndexType NameId = EventData.GetValue<FNetProfilerNameIndexType>("NameId");
 
 	FNetProfilerStats Stats;
 	Stats.StatsCounterTypeIndex = GetOrCreateNetProfilerStatsCounterTypeIndex(NameId, ENetProfilerStatsCounterType::Packet);
@@ -724,7 +725,7 @@ void FNetTraceAnalyzer::HandleFrameStatsCounterEvent(const FOnEventContext& Cont
 	const uint64 TimestampCycles = EventData.GetValue<uint64>("Timestamp");
 	const uint32 StatsCounterValue = EventData.GetValue<uint32>("StatsValue");
 	const uint8 GameInstanceId = EventData.GetValue<uint8>("GameInstanceId");
-	const uint16 NameId = EventData.GetValue<uint16>("NameId");
+	const FNetProfilerNameIndexType NameId = EventData.GetValue<FNetProfilerNameIndexType>("NameId");
 
 	// Update LastTimestamp, later on we will be able to get timestamps piggybacked from other analyzers
 	LastTimeStamp = Context.EventTime.AsSeconds(TimestampCycles);
@@ -813,12 +814,12 @@ void FNetTraceAnalyzer::HandleObjectCreatedEvent(const FOnEventContext& Context,
 	const uint64 TypeId = EventData.GetValue<uint64>("TypeId");
 	const uint64 ObjectId = EventData.GetValue<uint64>("ObjectId");
 	//const uint32 OwnerId = EventData.GetValue<uint32>("OwnerId");
-	const uint16 NameId = EventData.GetValue<uint16>("NameId");
+	const FNetProfilerNameIndexType NameId = EventData.GetValue<FNetProfilerNameIndexType>("NameId");
 	const uint8 GameInstanceId = EventData.GetValue<uint8>("GameInstanceId");
 
 	TSharedRef<FNetTraceGameInstanceState> GameInstanceState = GetOrCreateActiveGameInstanceState(GameInstanceId);
-	const uint32* NetProfilerNameIndex = TracedNameIdToNetProfilerNameIdMap.Find(NameId);
-	const uint32 NameIndex = NetProfilerNameIndex ? *NetProfilerNameIndex : 0u;
+	const FNetProfilerNameIndexType* NetProfilerNameIndex = TracedNameIdToNetProfilerNameIdMap.Find(NameId);
+	const FNetProfilerNameIndexType NameIndex = NetProfilerNameIndex ? *NetProfilerNameIndex : 0u;
 
 	if (FNetTraceActiveObjectState* ActiveObjectInstance = GameInstanceState->ActiveObjects.Find(ObjectId))
 	{
@@ -832,7 +833,7 @@ void FNetTraceAnalyzer::HandleObjectCreatedEvent(const FOnEventContext& Context,
 				ExistingInstance->TypeId = TypeId;
 
 				// Update name in both the persistent instance and the active one
-				ExistingInstance->NameIndex = static_cast<uint16>(NameIndex);
+				ExistingInstance->NameIndex = NameIndex;
 				ActiveObjectInstance->NameIndex = NameIndex;
 
 				return;
@@ -849,7 +850,7 @@ void FNetTraceAnalyzer::HandleObjectCreatedEvent(const FOnEventContext& Context,
 
 	// Fill in object data
 	ObjectInstance.LifeTime.Begin = GetLastTimestamp();
-	ObjectInstance.NameIndex = IntCastChecked<uint16>(NameIndex);
+	ObjectInstance.NameIndex = NameIndex;
 	ObjectInstance.NetObjectId = ObjectId;
 	ObjectInstance.TypeId = TypeId;
 

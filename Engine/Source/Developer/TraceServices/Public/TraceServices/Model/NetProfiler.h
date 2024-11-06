@@ -56,19 +56,22 @@ enum class ENetProfilerConnectionState : uint8
 TRACESERVICES_API const TCHAR* LexToString(const ENetProfilerChannelCloseReason Value);
 TRACESERVICES_API const TCHAR* LexToString(const ENetProfilerConnectionState Value);
 
+// Mirror from FNetDebugNameId on the runtime side.
+typedef uint32 FNetProfilerNameIndexType;
+
 struct FNetProfilerName
 {
 	const TCHAR* Name;	// Name
-	uint32 NameIndex;	// Index in the type array?
+	FNetProfilerNameIndexType NameIndex;	// Index in the type array?
 };
 
 // This is our event type separate per level as the same name might be used on different levels
 struct FNetProfilerEventType
 {
-	uint32 EventTypeIndex;
 	const TCHAR* Name;
-	uint32 NameIndex : 16;
-	uint32 Level : 16;
+	uint32 EventTypeIndex;
+	FNetProfilerNameIndexType NameIndex;	
+	uint16 Level;
 };
 
 typedef double FNetProfilerTimeStamp;
@@ -88,16 +91,11 @@ struct FNetProfilerLifeTime
 
 struct FNetProfilerObjectInstance
 {
-	FNetProfilerLifeTime LifeTime;			// Lifetime of this instance
-	union
-	{
-		UE_DEPRECATED(5.3, "Please use NetObjectId instead")
-		uint32 NetId;						// NetHandleIndex or NetGUID
-		uint64 NetObjectId = 0;				// NetHandleIndex or NetGUID
-	};
-	uint64 TypeId = uint64(0);				// ProtocolIdentifier
-	uint32 ObjectIndex = 0U;				// Index in the object array
-	uint16 NameIndex = 0U;					// Index in the Name array
+	FNetProfilerLifeTime LifeTime;				// Lifetime of this instance
+	uint64 NetObjectId = 0;						// NetHandleIndex or NetGUID
+	uint64 TypeId = uint64(0);					// ProtocolIdentifier
+	uint32 ObjectIndex = 0U;					// Index in the object array
+	FNetProfilerNameIndexType NameIndex = 0U;	// Index in the Name array
 };
 
 union FNetProfilerBunchInfo
@@ -131,16 +129,16 @@ union FNetProfilerBunchInfo
 
 struct FNetProfilerContentEvent
 {
-	uint64 StartPos : 24;		// Inclusive start position in the packet
-	uint64 EndPos : 24;			// Exclusive end position in the packet; BitSize = EndPos - StartPos
-	uint64 Level : 8;			// Level
-	uint64 Padding : 8;		// Padding
+	uint64 StartPos : 24;					// Inclusive start position in the packet
+	uint64 EndPos : 24;						// Exclusive end position in the packet; BitSize = EndPos - StartPos
+	uint64 Level : 8;						// Level
+	uint64 Padding : 8;						// Padding
 
 	FNetProfilerBunchInfo BunchInfo;
 
-	uint32 EventTypeIndex;		// Will replace name index
-	uint32 NameIndex;			// Identify the name / type, should we store the actual Name as well
-	uint32 ObjectInstanceIndex;	// Object instance, Non zero if this is a NetObject, we can then look up data by indexing into ObjectInstances
+	uint32 EventTypeIndex;					// Will replace name index
+	FNetProfilerNameIndexType NameIndex;	// Identify the name / type, should we store the actual Name as well
+	uint32 ObjectInstanceIndex;				// Object instance, Non zero if this is a NetObject, we can then look up data by indexing into ObjectInstances
 };
 
 // This must be kept in sync with ENetTraceStatsCounterType in NetTrace.h
@@ -153,7 +151,7 @@ enum class ENetProfilerStatsCounterType : uint8
 struct FNetProfilerStatsCounterType
 {
 	uint32 StatsCounterTypeIndex;
-	uint32 NameIndex;
+	FNetProfilerNameIndexType NameIndex;
 	ENetProfilerStatsCounterType Type;
 };
 

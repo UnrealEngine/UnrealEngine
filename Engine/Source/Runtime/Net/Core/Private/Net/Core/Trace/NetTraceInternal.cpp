@@ -27,7 +27,8 @@ struct FNetTraceInternal
 		ENetTraceVersion_Initial = 1,
 		ENetTraceVersion_BunchChannelIndex = 2,
 		ENetTraceVersion_BunchChannelInfo = 3,
-		ENetTraceVersion_FixedBunchSizeEncoding = 4,		
+		ENetTraceVersion_FixedBunchSizeEncoding = 4,
+		ENetTraceVersion_DebugNameIndexIs32Bits = 5,
 	};
 
 	struct FThreadBuffer
@@ -44,7 +45,7 @@ struct FNetTraceInternal
 
 	static inline FThreadBuffer* CreateThreadBuffer();
 
-	static constexpr ENetTraceVersion NetTraceVersion = ENetTraceVersion::ENetTraceVersion_FixedBunchSizeEncoding;
+	static constexpr ENetTraceVersion NetTraceVersion = ENetTraceVersion::ENetTraceVersion_DebugNameIndexIs32Bits;
 };
 
 static thread_local TUniquePtr<FNetTraceInternal::FThreadBuffer> ThreadBuffer;
