@@ -7,10 +7,11 @@
 #include "RendererInterface.h"
 #include "Containers/ContainersFwd.h"
 
+enum class EHoldoutCompositePassLocation;
 class FViewInfo;
 struct FScreenPassRenderTarget;
 struct FScreenPassTexture;
-enum class EHoldoutCompositePassLocation;
+class UMaterial;
 
 class FHoldoutCompositeSceneViewExtension : public FWorldSceneViewExtension
 {
@@ -19,10 +20,16 @@ public:
 	~FHoldoutCompositeSceneViewExtension();
 
 	/* Register primitives for compositing. */
-	void RegisterPrimitives(TArrayView<TSoftObjectPtr<UPrimitiveComponent>> InPrimitiveComponents, bool bInHoldoutState=true);
+	void RegisterPrimitives_GameThread(TArrayView<UPrimitiveComponent*> InPrimitiveComponents, bool bInHoldoutState=true);
 
 	/* Unregister primitives for compositing. */
-	void UnregisterPrimitives(TArrayView<TSoftObjectPtr<UPrimitiveComponent>> InPrimitiveComponents, bool bInHoldoutState=false);
+	void UnregisterPrimitives_GameThread(TArrayView<UPrimitiveComponent*> InPrimitiveComponents, bool bInHoldoutState=false);
+
+	/* Set additional post-process materials to be applied on the separate composited render. */
+	void SetCompositePostProcessMaterials_GameThread(TArrayView<UMaterial*> InMaterials);
+
+	/* Remove all post-process materials to be applied on the separate composited render. */
+	void ResetCompositePostProcessMaterials_GameThread();
 
 	/* Called by the custom render pass to store its view render target for this frame. */
 	template<typename T>
@@ -55,7 +62,7 @@ private:
 	FScreenPassTexture PostProcessCompositePass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs);
 
 	// Collection of primitives to render as a custom render pass and composite after post-processing.
-	TSet<TSoftObjectPtr<UPrimitiveComponent>> CompositePrimitives;
+	TSet<TWeakObjectPtr<UPrimitiveComponent>> CompositePrimitives;
 
 	// Custom render pass render targets for each active view
 	TMap<uint32, TRefCountPtr<IPooledRenderTarget>> CustomRenderTargetPerView_RenderThread;
@@ -66,5 +73,11 @@ private:
 	std::atomic_bool bApplyTSRLensDistortion;
 	std::atomic_bool bApplyFXAA;
 	std::atomic<EHoldoutCompositePassLocation> CompositePassLocation;
+
+	/** Post-process material(s) to be applied on the separate composited render.*/
+	TArray<TWeakObjectPtr<UMaterial>> CompositeProcessMaterials;
+
+	/** Critical section for composite post-process materials. */
+	FCriticalSection MaterialsCS;
 };
 

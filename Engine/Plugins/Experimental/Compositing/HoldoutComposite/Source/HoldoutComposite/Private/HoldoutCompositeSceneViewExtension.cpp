@@ -11,6 +11,7 @@
 #include "EngineUtils.h"
 #include "FXRenderingUtils.h"
 #include "HDRHelper.h"
+#include "Materials/Material.h"
 #include "PixelShaderUtils.h"
 #include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessAA.h"
@@ -234,13 +235,13 @@ FHoldoutCompositeSceneViewExtension::~FHoldoutCompositeSceneViewExtension()
 {
 }
 
-void FHoldoutCompositeSceneViewExtension::RegisterPrimitives(TArrayView<TSoftObjectPtr<UPrimitiveComponent>> InPrimitiveComponents, bool bInHoldoutState)
+void FHoldoutCompositeSceneViewExtension::RegisterPrimitives_GameThread(TArrayView<UPrimitiveComponent*> InPrimitiveComponents, bool bInHoldoutState)
 {
 	check(IsInGameThread());
 
-	for (const TSoftObjectPtr<UPrimitiveComponent>& InPrimitiveComponent : InPrimitiveComponents)
+	for (UPrimitiveComponent* InPrimitiveComponent : InPrimitiveComponents)
 	{
-		if (!InPrimitiveComponent.IsValid())
+		if (!IsValid(InPrimitiveComponent))
 		{
 			continue;
 		}
@@ -253,13 +254,13 @@ void FHoldoutCompositeSceneViewExtension::RegisterPrimitives(TArrayView<TSoftObj
 	}
 }
 
-void FHoldoutCompositeSceneViewExtension::UnregisterPrimitives(TArrayView<TSoftObjectPtr<UPrimitiveComponent>> InPrimitiveComponents, bool bInHoldoutState)
+void FHoldoutCompositeSceneViewExtension::UnregisterPrimitives_GameThread(TArrayView<UPrimitiveComponent*> InPrimitiveComponents, bool bInHoldoutState)
 {
 	check(IsInGameThread());
 
-	for (const TSoftObjectPtr<UPrimitiveComponent>& InPrimitiveComponent : InPrimitiveComponents)
+	for (UPrimitiveComponent* InPrimitiveComponent : InPrimitiveComponents)
 	{
-		if (!InPrimitiveComponent.IsValid())
+		if (!IsValid(InPrimitiveComponent))
 		{
 			continue;
 		}
@@ -270,7 +271,22 @@ void FHoldoutCompositeSceneViewExtension::UnregisterPrimitives(TArrayView<TSoftO
 			InPrimitiveComponent->SetHoldout(bInHoldoutState);
 		}
 	}
+}
 
+void FHoldoutCompositeSceneViewExtension::SetCompositePostProcessMaterials_GameThread(TArrayView<UMaterial*> InMaterials)
+{
+	check(IsInGameThread());
+
+	FScopeLock Lock(&MaterialsCS);
+	CompositeProcessMaterials = InMaterials;
+}
+
+void FHoldoutCompositeSceneViewExtension::ResetCompositePostProcessMaterials_GameThread()
+{
+	check(IsInGameThread());
+
+	FScopeLock Lock(&MaterialsCS);
+	CompositeProcessMaterials.Reset();
 }
 
 bool FHoldoutCompositeSceneViewExtension::IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const
@@ -311,22 +327,23 @@ void FHoldoutCompositeSceneViewExtension::SetupView(FSceneViewFamily& InViewFami
 	check(WorldPtr.IsValid());
 
 	TSet<FPrimitiveComponentId> HoldoutCompositePrimitiveIds;
-	for (const TSoftObjectPtr<UPrimitiveComponent>& PrimitivePtr : CompositePrimitives)
+	for (const TWeakObjectPtr<UPrimitiveComponent>& PrimitivePtr : CompositePrimitives)
 	{
-		if (PrimitivePtr.IsValid())
+		TStrongObjectPtr<UPrimitiveComponent> Primitive = PrimitivePtr.Pin();
+		if (Primitive.IsValid())
 		{
-			const FPrimitiveComponentId PrimId = PrimitivePtr->GetPrimitiveSceneId();
+			const FPrimitiveComponentId PrimId = Primitive->GetPrimitiveSceneId();
 
 			if (InView.ShowOnlyPrimitives.IsSet())
 			{
 				if (InView.ShowOnlyPrimitives.GetValue().Contains(PrimId))
 				{
-					HoldoutCompositePrimitiveIds.Add(PrimitivePtr->GetPrimitiveSceneId());
+					HoldoutCompositePrimitiveIds.Add(Primitive->GetPrimitiveSceneId());
 				}
 			}
 			else if (!InView.HiddenPrimitives.Contains(PrimId))
 			{
-				HoldoutCompositePrimitiveIds.Add(PrimitivePtr->GetPrimitiveSceneId());
+				HoldoutCompositePrimitiveIds.Add(Primitive->GetPrimitiveSceneId());
 			}
 		}
 	}
@@ -486,6 +503,21 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessCompositePass
 	check(SceneColor.IsValid());
 
 	FScreenPassTexture CustomRenderPassTexture = FScreenPassTexture(GetCustomRenderPassTexture(GraphBuilder, InView));
+
+	{
+		FScopeLock Lock(&MaterialsCS);
+		for (const TWeakObjectPtr<UMaterial>& MaterialPtr : CompositeProcessMaterials)
+		{
+			TStrongObjectPtr<UMaterial> Material = MaterialPtr.Pin();
+			if (Material.IsValid())
+			{
+				FPostProcessMaterialInputs PostProcessMaterialInputs;
+				PostProcessMaterialInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::SceneColor, CustomRenderPassTexture);
+				PostProcessMaterialInputs.SceneTextures = Inputs.SceneTextures; //Note: these are invalid as they come from the main render, but validation-required.
+				CustomRenderPassTexture = AddPostProcessMaterialPass(GraphBuilder, InView, PostProcessMaterialInputs, Material.Get());
+			}
+		}
+	}
 
 	if (bApplyFXAA)
 	{

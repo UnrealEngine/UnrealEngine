@@ -4,12 +4,12 @@
 
 #include "MaterialShared.h"
 #include "Subsystems/WorldSubsystem.h"
-#include "UObject/SoftObjectPtr.h"
 
 #include "HoldoutCompositeSubsystem.generated.h"
 
 class FHoldoutCompositeSceneViewExtension;
 class SNotificationItem;
+class UPrimitiveComponent;
 class URendererSettings;
 
 /**
@@ -30,17 +30,25 @@ public:
 
 	/* Register a single primitive for compositing. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
-	HOLDOUTCOMPOSITE_API void RegisterPrimitive(TSoftObjectPtr<UPrimitiveComponent> InPrimitiveComponent, bool bInHoldoutState=true);
+	HOLDOUTCOMPOSITE_API void RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent, bool bInHoldoutState=true);
 
 	/* Register multiple primitives for compositing. */
-	HOLDOUTCOMPOSITE_API void RegisterPrimitives(TArrayView<TSoftObjectPtr<UPrimitiveComponent>> InPrimitiveComponents, bool bInHoldoutState=true);
+	HOLDOUTCOMPOSITE_API void RegisterPrimitives(TArrayView<UPrimitiveComponent*> InPrimitiveComponents, bool bInHoldoutState=true);
 
 	/* Unregister a single primitive from compositing. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
-	HOLDOUTCOMPOSITE_API void UnregisterPrimitive(TSoftObjectPtr<UPrimitiveComponent> InPrimitiveComponent, bool bInHoldoutState=false);
+	HOLDOUTCOMPOSITE_API void UnregisterPrimitive(UPrimitiveComponent* InPrimitiveComponent, bool bInHoldoutState=false);
 
 	/* Unregister multiple primitives from compositing. */
-	HOLDOUTCOMPOSITE_API void UnregisterPrimitives(TArrayView<TSoftObjectPtr<UPrimitiveComponent>> InPrimitiveComponents, bool bInHoldoutState=false);
+	HOLDOUTCOMPOSITE_API void UnregisterPrimitives(TArrayView<UPrimitiveComponent*> InPrimitiveComponents, bool bInHoldoutState=false);
+
+	/* Set additional post-process materials to be applied on the separate composited render. */
+	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
+	HOLDOUTCOMPOSITE_API void SetCompositePostProcessMaterials(TArray<UMaterial*> InMaterials);
+
+	/* Remove all post-process materials to be applied on the separate composited render. */
+	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
+	HOLDOUTCOMPOSITE_API void ResetCompositePostProcessMaterials();
 
 private:
 

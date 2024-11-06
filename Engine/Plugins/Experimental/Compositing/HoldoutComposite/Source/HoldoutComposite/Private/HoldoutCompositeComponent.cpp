@@ -37,9 +37,9 @@ namespace
 	}
 
 	// Find list of primitives from the parent component and its children. We need to traverse children to support objects such as UText3DComponent.
-	static TArray<TSoftObjectPtr<UPrimitiveComponent>> FindPrimitiveComponents(USceneComponent* InParentComponent)
+	static TArray<UPrimitiveComponent*> FindPrimitiveComponents(USceneComponent* InParentComponent)
 	{
-		TArray<TSoftObjectPtr<UPrimitiveComponent>> OutPrimitiveComponents;
+		TArray<UPrimitiveComponent*> OutPrimitiveComponents;
 
 		if (IsValid(InParentComponent))
 		{
@@ -106,7 +106,7 @@ void UHoldoutCompositeComponent::OnAttachmentChanged()
 	USceneComponent* SceneComponent = GetAttachParent();
 	if (IsValid(SceneComponent))
 	{
-		TArray<TSoftObjectPtr<UPrimitiveComponent>> ParentPrimitives = FindPrimitiveComponents(SceneComponent);
+		TArray<UPrimitiveComponent*> ParentPrimitives = FindPrimitiveComponents(SceneComponent);
 		if (ParentPrimitives.IsEmpty())
 		{
 #if WITH_EDITOR
@@ -154,7 +154,7 @@ void UHoldoutCompositeComponent::RegisterCompositeImpl()
 	}
 
 	UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
-	TArray<TSoftObjectPtr<UPrimitiveComponent>> ParentPrimitives = FindPrimitiveComponents(GetAttachParent());
+	TArray<UPrimitiveComponent*> ParentPrimitives = FindPrimitiveComponents(GetAttachParent());
 
 	if (IsValid(Subsystem) && !ParentPrimitives.IsEmpty())
 	{
@@ -165,7 +165,7 @@ void UHoldoutCompositeComponent::RegisterCompositeImpl()
 void UHoldoutCompositeComponent::UnregisterCompositeImpl()
 {
 	UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
-	TArray<TSoftObjectPtr<UPrimitiveComponent>> ParentPrimitives = FindPrimitiveComponents(GetAttachParent());
+	TArray<UPrimitiveComponent*> ParentPrimitives = FindPrimitiveComponents(GetAttachParent());
 
 	if (IsValid(Subsystem) && !ParentPrimitives.IsEmpty())
 	{

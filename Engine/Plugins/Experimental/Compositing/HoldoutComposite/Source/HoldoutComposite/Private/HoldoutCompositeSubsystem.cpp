@@ -64,35 +64,51 @@ void UHoldoutCompositeSubsystem::Deinitialize()
 	Super::Deinitialize();
 }
 
-void UHoldoutCompositeSubsystem::RegisterPrimitive(TSoftObjectPtr<UPrimitiveComponent> InPrimitiveComponent, bool bInHoldoutState)
+void UHoldoutCompositeSubsystem::RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent, bool bInHoldoutState)
 {
-	TArray<TSoftObjectPtr<UPrimitiveComponent>> PrimitiveComponents = { InPrimitiveComponent };
+	TArray<UPrimitiveComponent*> PrimitiveComponents = { InPrimitiveComponent };
 
 	RegisterPrimitives(PrimitiveComponents, bInHoldoutState);
 }
 
-void UHoldoutCompositeSubsystem::RegisterPrimitives(TArrayView<TSoftObjectPtr<UPrimitiveComponent>> InPrimitiveComponents, bool bInHoldoutState)
+void UHoldoutCompositeSubsystem::RegisterPrimitives(TArrayView<UPrimitiveComponent*> InPrimitiveComponents, bool bInHoldoutState)
 {
 	const bool bValidSettings = ValidateProjectSettings();
 
 	if (bValidSettings && HoldoutCompositeViewExtension.IsValid())
 	{
-		HoldoutCompositeViewExtension->RegisterPrimitives(MoveTemp(InPrimitiveComponents), bInHoldoutState);
+		HoldoutCompositeViewExtension->RegisterPrimitives_GameThread(MoveTemp(InPrimitiveComponents), bInHoldoutState);
 	}
 }
 
-void UHoldoutCompositeSubsystem::UnregisterPrimitive(TSoftObjectPtr<UPrimitiveComponent> InPrimitiveComponent, bool bInHoldoutState)
+void UHoldoutCompositeSubsystem::UnregisterPrimitive(UPrimitiveComponent* InPrimitiveComponent, bool bInHoldoutState)
 {
-	TArray<TSoftObjectPtr<UPrimitiveComponent>> PrimitiveComponents = { InPrimitiveComponent };
-	
+	TArray<UPrimitiveComponent*> PrimitiveComponents = { InPrimitiveComponent };
+
 	UnregisterPrimitives(PrimitiveComponents, bInHoldoutState);
 }
 
-void UHoldoutCompositeSubsystem::UnregisterPrimitives(TArrayView<TSoftObjectPtr<UPrimitiveComponent>> InPrimitiveComponents, bool bInHoldoutState)
+void UHoldoutCompositeSubsystem::UnregisterPrimitives(TArrayView<UPrimitiveComponent*> InPrimitiveComponents, bool bInHoldoutState)
 {
 	if (HoldoutCompositeViewExtension.IsValid())
 	{
-		HoldoutCompositeViewExtension->UnregisterPrimitives(MoveTemp(InPrimitiveComponents), bInHoldoutState);
+		HoldoutCompositeViewExtension->UnregisterPrimitives_GameThread(MoveTemp(InPrimitiveComponents), bInHoldoutState);
+	}
+}
+
+void UHoldoutCompositeSubsystem::SetCompositePostProcessMaterials(TArray<UMaterial*> InMaterials)
+{
+	if (HoldoutCompositeViewExtension.IsValid())
+	{
+		HoldoutCompositeViewExtension->SetCompositePostProcessMaterials_GameThread(InMaterials);
+	}
+}
+
+void UHoldoutCompositeSubsystem::ResetCompositePostProcessMaterials()
+{
+	if (HoldoutCompositeViewExtension.IsValid())
+	{
+		HoldoutCompositeViewExtension->ResetCompositePostProcessMaterials_GameThread();
 	}
 }
 
