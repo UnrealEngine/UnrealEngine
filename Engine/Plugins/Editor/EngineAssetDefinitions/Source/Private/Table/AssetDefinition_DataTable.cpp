@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AssetDefinition_DataTable.h"
+#include "Table/AssetDefinition_DataTable.h"
 
 #include "AssetDefinitionRegistry.h"
 #include "IAssetTools.h"

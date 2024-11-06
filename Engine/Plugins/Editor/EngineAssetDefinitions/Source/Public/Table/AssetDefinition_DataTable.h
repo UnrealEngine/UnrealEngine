@@ -8,7 +8,7 @@
 #include "AssetDefinition_DataTable.generated.h"
 
 UCLASS()
-class UAssetDefinition_DataTable : public UAssetDefinitionDefault
+class ENGINEASSETDEFINITIONS_API UAssetDefinition_DataTable : public UAssetDefinitionDefault
 {
 	GENERATED_BODY()
 
