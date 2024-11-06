@@ -5,6 +5,9 @@ set -e
 LIBRARY_NAME="Boost"
 REPOSITORY_NAME="boost"
 
+# Informational, for the usage message.
+CURRENT_LIBRARY_VERSION=1.85.0
+
 BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
 BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
 
@@ -18,14 +21,15 @@ UsageAndExit()
     echo
     echo "Usage examples:"
     echo
-    echo "    $BUILD_SCRIPT_NAME 1.82.0 x86_64-unknown-linux-gnu"
-    echo "      -- Installs $LIBRARY_NAME version 1.82.0 as header-only."
+    echo "    $BUILD_SCRIPT_NAME $CURRENT_LIBRARY_VERSION x86_64-unknown-linux-gnu"
+    echo "      -- Installs $LIBRARY_NAME version $CURRENT_LIBRARY_VERSION as header-only."
     echo
-    echo "    $BUILD_SCRIPT_NAME 1.82.0 x86_64-unknown-linux-gnu iostreams system thread"
-    echo "      -- Installs $LIBRARY_NAME version 1.82.0 for x86_64 architecture with iostreams, system, and thread libraries."
+    echo "    $BUILD_SCRIPT_NAME $CURRENT_LIBRARY_VERSION x86_64-unknown-linux-gnu iostreams system thread"
+    echo "      -- Installs $LIBRARY_NAME version $CURRENT_LIBRARY_VERSION for x86_64 architecture with iostreams, system, and thread libraries."
     echo
-    echo "    $BUILD_SCRIPT_NAME 1.82.0 aarch64-unknown-linux-gnueabi all"
-    echo "      -- Installs $LIBRARY_NAME version 1.82.0 for arm64 architecture with all of its libraries."
+    echo "    $BUILD_SCRIPT_NAME $CURRENT_LIBRARY_VERSION aarch64-unknown-linux-gnueabi all"
+    echo "      -- Installs $LIBRARY_NAME version $CURRENT_LIBRARY_VERSION for arm64 architecture with all of its libraries."
+    echo
     exit 1
 }
 
@@ -56,11 +60,11 @@ do
 done
 
 UE_MODULE_LOCATION=`cd $BUILD_SCRIPT_DIR/../..; pwd`
-UE_THIRD_PARTY_LOCATION=`cd $UE_MODULE_LOCATION/..; pwd`
-UE_ENGINE_LOCATION=`cd $UE_THIRD_PARTY_LOCATION/../..; pwd`
+UE_SOURCE_THIRD_PARTY_LOCATION=`cd $UE_MODULE_LOCATION/..; pwd`
+UE_ENGINE_LOCATION=`cd $UE_MODULE_LOCATION/../../..; pwd`
 
 PYTHON_EXECUTABLE_LOCATION="$UE_ENGINE_LOCATION/Binaries/ThirdParty/Python3/Linux/bin/python3"
-PYTHON_VERSION=3.9
+PYTHON_VERSION=3.11
 
 echo [`date +"%r"`] Building $LIBRARY_NAME for Unreal Engine
 echo "    Version  : $LIBRARY_VERSION"
@@ -71,16 +75,14 @@ else
     echo "    Libraries: ${ARG_LIBRARIES[*]}"
 fi
 
-LIBRARY_UNDERSCORE_VERSION="`echo $LIBRARY_VERSION | sed s/\\\./_/g`"
-
 BUILD_LOCATION="$UE_MODULE_LOCATION/Intermediate"
 
 INSTALL_INCLUDEDIR=include
-INSTALL_LIB_DIR="lib/Unix/$ARCH_NAME"
 
-INSTALL_LOCATION="$UE_MODULE_LOCATION/$REPOSITORY_NAME-$LIBRARY_UNDERSCORE_VERSION"
+INSTALL_LOCATION="$UE_MODULE_LOCATION/Deploy/$REPOSITORY_NAME-$LIBRARY_VERSION"
 INSTALL_INCLUDE_LOCATION="$INSTALL_LOCATION/$INSTALL_INCLUDEDIR"
-INSTALL_UNIX_ARCH_LOCATION="$INSTALL_LOCATION/$INSTALL_LIB_DIR"
+INSTALL_UNIX_ARCH_LOCATION="$INSTALL_LOCATION/Unix/$ARCH_NAME"
+INSTALL_LIB_LOCATION="$INSTALL_UNIX_ARCH_LOCATION/lib"
 
 rm -rf $INSTALL_INCLUDE_LOCATION
 rm -rf $INSTALL_UNIX_ARCH_LOCATION
@@ -89,6 +91,7 @@ rm -rf $INSTALL_UNIX_ARCH_LOCATION
 # the Boost sources and you need to play around with the build configuration.
 ALREADY_HAVE_SOURCES=0
 
+LIBRARY_UNDERSCORE_VERSION="`echo $LIBRARY_VERSION | sed s/\\\./_/g`"
 LIBRARY_VERSION_FILENAME="${REPOSITORY_NAME}_$LIBRARY_UNDERSCORE_VERSION"
 
 if [ $ALREADY_HAVE_SOURCES -eq 0 ]
@@ -144,18 +147,18 @@ else
     # configuration.
     BOOST_USER_CONFIG="$BUILD_SCRIPT_DIR/user-config.$ARCH_NAME.jam"
 
-    CXX_FLAGS="-target $ARCH_NAME -fPIC -I$UE_THIRD_PARTY_LOCATION/Unix/LibCxx/include/c++/v1"
-    LINKER_FLAGS="-target $ARCH_NAME -nodefaultlibs -L$UE_THIRD_PARTY_LOCATION/Unix/LibCxx/lib/Unix/$ARCH_NAME/ -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
+    CXX_FLAGS="-target $ARCH_NAME -fPIC -nostdinc++ -I$UE_SOURCE_THIRD_PARTY_LOCATION/Unix/LibCxx/include/c++/v1"
+    LINKER_FLAGS="-target $ARCH_NAME -nodefaultlibs -stdlib=libc++ -L$UE_SOURCE_THIRD_PARTY_LOCATION/Unix/LibCxx/lib/Unix/$ARCH_NAME/ -lc++ -lc++abi -lm -lc -lgcc_s -lgcc"
 
     # Bootstrap before build.
     echo [`date +"%r"`] Bootstrapping $LIBRARY_NAME $LIBRARY_VERSION build...
     ./bootstrap.sh \
         --prefix=$INSTALL_LOCATION \
         --includedir=$INSTALL_INCLUDE_LOCATION \
-        --libdir=$INSTALL_UNIX_ARCH_LOCATION \
+        --libdir=$INSTALL_LIB_LOCATION \
         --with-toolset=$BOOST_TOOLSET \
         --with-python=$PYTHON_EXECUTABLE_LOCATION \
-        --with-python-version=$PYTHON_VERSION
+        --with-python-version=$PYTHON_VERSION \
         cflags="$CXX_FLAGS" \
         cxxflags="$CXX_FLAGS" \
         linkflags="$LINKER_FLAGS"
@@ -167,7 +170,7 @@ else
     ./b2 \
         --prefix=$INSTALL_LOCATION \
         --includedir=$INSTALL_INCLUDE_LOCATION \
-        --libdir=$INSTALL_UNIX_ARCH_LOCATION \
+        --libdir=$INSTALL_LIB_LOCATION \
         -j$NUM_CPU \
         address-model=64 \
         threading=multi \
@@ -185,7 +188,7 @@ else
         install
 
     echo [`date +"%r"`] Converting installed $LIBRARY_NAME library symlinks to files...
-    pushd $INSTALL_UNIX_ARCH_LOCATION > /dev/null
+    pushd $INSTALL_LIB_LOCATION > /dev/null
     for SYMLINKED_LIB in `find . -type l`
     do
         cp --remove-destination `readlink $SYMLINKED_LIB` $SYMLINKED_LIB
