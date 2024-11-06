@@ -3669,11 +3669,7 @@ FBox ALandscape::GetCompleteBounds() const
 
 void ALandscape::SetUseGeneratedLandscapeSplineMeshesActors(bool bInEnabled)
 {
-	if (bUseGeneratedLandscapeSplineMeshesActors != bInEnabled)
-	{
-		Modify();
-		bUseGeneratedLandscapeSplineMeshesActors = bInEnabled;
-	}
+	bUseGeneratedLandscapeSplineMeshesActors = bInEnabled;
 }
 
 bool ALandscape::GetUseGeneratedLandscapeSplineMeshesActors() const

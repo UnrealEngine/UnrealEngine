@@ -389,7 +389,12 @@ bool UWorldPartitionLandscapeSplineMeshesBuilder::RunInternal(UWorld* InWorld, c
 			continue;
 		}
 
+		// Reset flag to ensure spline actors/component IsEditorOnly() logic remains valid during the processing below.
+		// Otherwise they'll all be considered editor only, which will cause issues such as IsHLODRelevant() returning false.
+		bool bLandscapeHadSplineActors = Landscape->GetUseGeneratedLandscapeSplineMeshesActors();
 		bool bLandscapeHasSplineActors = false;
+		Landscape->SetUseGeneratedLandscapeSplineMeshesActors(false);
+
 		for (TScriptInterface<ILandscapeSplineInterface> SplineOwner : LandscapeInfo->GetSplineActors())
 		{
 			ALandscapeSplineActor* SplineActor = Cast<ALandscapeSplineActor>(SplineOwner.GetObject());
@@ -443,6 +448,11 @@ bool UWorldPartitionLandscapeSplineMeshesBuilder::RunInternal(UWorld* InWorld, c
 		if (bLandscapeHasSplineActors)
 		{
 			Landscape->SetUseGeneratedLandscapeSplineMeshesActors(true);
+		}
+
+		if (bLandscapeHasSplineActors != bLandscapeHadSplineActors)
+		{
+			Landscape->MarkPackageDirty();
 			AddObjectToSaveIfDirty(Landscape);
 		}
 	}
