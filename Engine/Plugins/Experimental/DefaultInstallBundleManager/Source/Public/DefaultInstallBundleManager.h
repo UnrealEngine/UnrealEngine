@@ -371,6 +371,8 @@ protected:
 
 	struct FContentRequest : FCacheEvictionRequestor
 	{
+		~FContentRequest();
+
 		EContentRequestStepResult StepResult = EContentRequestStepResult::Done;
 		TArray<EContentRequestState> Steps;
 		int32 iStep = INDEX_NONE;

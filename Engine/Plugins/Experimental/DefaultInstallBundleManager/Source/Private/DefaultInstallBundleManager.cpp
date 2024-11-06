@@ -186,6 +186,8 @@ void LoadKeychainFromInI(FKeyChain& OutCryptoSettings)
 }
 #endif // WITH_EDITOR
 
+FDefaultInstallBundleManager::FContentRequest::~FContentRequest() = default;
+
 FDefaultInstallBundleManager::FDefaultInstallBundleManager(FInstallBundleSourceFactoryFunction InInstallBundleSourceFactory)
 	: InstallBundleSourceFactory(InInstallBundleSourceFactory ? MoveTemp(InInstallBundleSourceFactory) : InstallBundleManagerUtil::MakeBundleSource )
 	, PersistentStats(MakeShared<InstallBundleManagerUtil::FPersistentStatContainer>())
