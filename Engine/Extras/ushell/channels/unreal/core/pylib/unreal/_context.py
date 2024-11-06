@@ -420,7 +420,7 @@ class _Project(_UfsNode):
     def get_engine(self) -> _Engine:
         return self._engine
 
-    def get_target_by_type(self, target_type:TargetType, *, create_temp:bool=True) -> _Target|None:
+    def get_target_by_type(self, target_type:TargetType, *, create_temp:bool=False) -> _Target|None:
         if target_type.value <= TargetType.PROGRAM.value:
             return
 

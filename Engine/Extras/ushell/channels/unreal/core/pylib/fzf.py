@@ -3,10 +3,11 @@
 import subprocess
 
 #-------------------------------------------------------------------------------
-def run(item_iter, *, height=10, prompt=">", multi=False, ansi=False, sort=True, ext_stdin=None):
+def run(item_iter, *, height=10, prompt=">", multi=False, ansi=False, sort=True, ext_stdin=None, exact=False):
     fzf_args = (
         "--prompt=" + prompt if prompt else None,
         None if sort else "--no-sort",
+        "--exact" if exact else None,
         "--multi" if multi == True else "--multi=" + str(multi) if multi > 0 else None,
         "--height=" + str(height + 2), # "+2" because fzf adds two lines of prompt
         "--color=16",
