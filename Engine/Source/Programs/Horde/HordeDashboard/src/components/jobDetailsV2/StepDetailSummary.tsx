@@ -147,6 +147,10 @@ const getStepSummaryMarkdown = (jobDetails: JobDetailsV2, stepId: string): strin
          }
       }
 
+      if (step.state === JobStepState.Skipped) {
+         runningText = "";
+      }
+
       if (runningText) {
          text.push(runningText);
       }
