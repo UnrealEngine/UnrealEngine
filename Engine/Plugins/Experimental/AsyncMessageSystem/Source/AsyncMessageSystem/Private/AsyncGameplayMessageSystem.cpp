@@ -5,6 +5,7 @@
 #include "Async/Async.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
+#include "Tasks/TaskPrivate.h"
 
 namespace UE::Private
 {
@@ -90,7 +91,7 @@ void FAsyncGameplayMessageSystem::PostQueueMessage(const FAsyncMessageId Message
 	// async task to process their message queue. 
 	for (const FAsyncMessageBindingOptions& BindingOpts : OptionsBoundTo)
 	{
-		if (BindingOpts.Type == FAsyncMessageBindingOptions::EBindingType::UseTaskId)
+		if (BindingOpts.Type == FAsyncMessageBindingOptions::EBindingType::UseTaskId || BindingOpts.Type == FAsyncMessageBindingOptions::EBindingType::UseTaskPriorities)
 		{
 			StartAsyncProcessForBinding(BindingOpts);
 		}
@@ -160,25 +161,46 @@ void FAsyncGameplayMessageSystem::StartAsyncProcessForBinding(const FAsyncMessag
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMessageSystem::StartAsyncProcessForBinding);
 
-	// We only want to do this for task ID's, tick groups are already being processed by us.
-	check(Options.Type == FAsyncMessageBindingOptions::EBindingType::UseTaskId);
+	// We only want to do this for task ID's and priorities. Tick groups are already being processed via our tick functions
+	check(
+		Options.Type == FAsyncMessageBindingOptions::EBindingType::UseTaskId ||
+		Options.Type == FAsyncMessageBindingOptions::EBindingType::UseTaskPriorities);
 
 	// Kick off a weak lambda to process the message queue for this task graph ID, ensuring
 	// that any listeners bound to these options will get the message called back when they expect
 	TWeakPtr<FAsyncGameplayMessageSystem> WeakThisPtr = StaticCastWeakPtr<FAsyncGameplayMessageSystem>(this->AsWeak());
-
 	
-	const ENamedThreads::Type ThreadToProcessOn = static_cast<ENamedThreads::Type>(Options.TaskId); 
+	UE::Tasks::ETaskPriority TaskPri = Options.TaskPriority;
+	UE::Tasks::EExtendedTaskPriority ExtendedTaskPri = Options.ExtendedTaskPriority;
 
-		// TODO: This could be a UE::Tasks::Launch call, but we would need to convert the ENamedThreads to ETaskPriority and EExtendedTaskPriority.
-    	// This conversion only exists in one direction right now and is not public, see ENamedThreads::Type TranslatePriority.
-	AsyncTask(ThreadToProcessOn, [WeakThisPtr, Options]()
+	// Translate from the old named thread model to the newer UE Tasks model if we need to
+	if (Options.Type == FAsyncMessageBindingOptions::EBindingType::UseTaskId)
 	{
-		if (TSharedPtr<FAsyncGameplayMessageSystem> This = WeakThisPtr.Pin())
-		{
-			This->ProcessMessageQueueForBinding(Options);
-		}
-	});
+		const ENamedThreads::Type ThreadToProcessOn = static_cast<ENamedThreads::Type>(Options.TaskId);
+		UE::Tasks::Private::TranslatePriority(ThreadToProcessOn, OUT TaskPri, OUT ExtendedTaskPri);
+	}
+	
+	UE::Tasks::Launch(UE_SOURCE_LOCATION, [WeakThisPtr, Options]()
+    {
+    	if (TSharedPtr<FAsyncGameplayMessageSystem> This = WeakThisPtr.Pin())
+    	{
+    		This->ProcessMessageQueueForBinding(Options);
+    	}
+    },
+    TaskPri,
+    ExtendedTaskPri);
+	
+	// The above UE::Tasks::Launch is the same thing as this older Task Graph syntax:
+	// AsyncTask(ThreadToProcessOn, [WeakThisPtr, Options]()
+	// {
+	// 	if (TSharedPtr<FAsyncGameplayMessageSystem> This = WeakThisPtr.Pin())
+	// 	{
+	// 		This->ProcessMessageQueueForBinding(Options);
+	// 	}
+	// });
+	//
+	// We utilize the UE::Tasks system here and translate the ENamedThread because the UE::Tasks system
+	// should have less overhead and better schdueling capabilities in most scenarios
 }
 
 void FAsyncGameplayMessageSystem::ExecuteTick(
