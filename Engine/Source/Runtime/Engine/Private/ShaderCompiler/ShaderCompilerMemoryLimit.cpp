@@ -11,7 +11,7 @@
 #if PLATFORM_WINDOWS
 
 FWindowsResourceRestrictedJobObject::FWindowsResourceRestrictedJobObject(const FString& InJobName, int32 InitialJobMemoryLimitMiB) :
-	JobName(InJobName)
+	JobName(FString::Printf(TEXT("%s-%u"), *InJobName, FPlatformProcess::GetCurrentProcessId()))
 {
 	JobObject = ::CreateJobObject(nullptr, *JobName);
 	if (JobObject == nullptr)
