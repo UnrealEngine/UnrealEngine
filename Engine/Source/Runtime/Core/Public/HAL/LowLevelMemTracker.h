@@ -316,11 +316,6 @@ enum class ELLMAllocType
 extern const ANSICHAR* LLMGetTagNameANSI(ELLMTag Tag);
 extern const TCHAR* LLMGetTagName(ELLMTag Tag);
 extern CORE_API const FName LLMGetUntaggedTagName(ELLMTagSet TagSet);
-UE_DEPRECATED(4.27, "This function was an unused implementation detail; contact Epic if you need to keep its functionality.")
-extern FName LLMGetTagStatGroup(ELLMTag Tag);
-UE_DEPRECATED(4.27, "This function was an unused implementation detail; contact Epic if you need to keep its functionality.")
-extern FName LLMGetTagStat(ELLMTag Tag);
-
 /*
  * LLM utility macros
  */
@@ -673,10 +668,6 @@ public:
 	/** For some tag sets, it's really useful to reduce threads, to attribute allocations to assets, for instance. */
 	CORE_API bool ShouldReduceThreads();
 
-	/** Get the top active tag for the given tracker */
-	UE_DEPRECATED(4.27, "Tags have been changed to FNames and the old ELLMTag is now only the top-level coarse tag. Use GetActivateTagData instead to get the current Tag instead of its toplevel parent.")
-	CORE_API int64 GetActiveTag(ELLMTracker Tracker);
-
 	/** Get an opaque identifier for the top active tag for the given tracker. */
 	CORE_API const UE::LLMPrivate::FTagData* GetActiveTagData(ELLMTracker Tracker, ELLMTagSet TagSet = ELLMTagSet::None);
 
@@ -733,17 +724,6 @@ public:
 	CORE_API int64 GetTagAmountForTracker(ELLMTracker Tracker, const UE::LLMPrivate::FTagData* TagData, UE::LLM::ESizeParams SizeParams = UE::LLM::ESizeParams::Default);
 
     CORE_API int64 GetTagAmountForTracker(ELLMTracker Tracker, FName Tag, ELLMTagSet TagSet, UE::LLM::ESizeParams SizeParams = UE::LLM::ESizeParams::Default);
-
-	/** Get the amount of memory for an ELLMTag from the given tracker. */
-	UE_DEPRECATED(5.3, "Use version that takes ESizeParams instead")
-	CORE_API int64 GetTagAmountForTracker(ELLMTracker Tracker, ELLMTag Tag, bool bPeakAmount);
-
-	/** Get the amount of memory for a FTagData from the given tracker. */
-	UE_DEPRECATED(5.3, "Use version that takes ESizeParams instead")
-	CORE_API int64 GetTagAmountForTracker(ELLMTracker Tracker, const UE::LLMPrivate::FTagData* TagData, bool bPeakAmount);
-
-	UE_DEPRECATED(5.3, "Use version that takes ESizeParams instead")
-	CORE_API int64 GetTagAmountForTracker(ELLMTracker Tracker, FName Tag, ELLMTagSet TagSet, bool bPeakAmount);
 
 	/** Set the amount of memory for an ELLMTag for a given tracker and optionally update the total tracked memory. */
 	CORE_API void SetTagAmountForTracker(ELLMTracker Tracker, ELLMTag Tag, int64 Amount, bool bAddToTotal);

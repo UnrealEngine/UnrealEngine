@@ -1749,40 +1749,6 @@ extern const ANSICHAR* LLMGetTagNameANSI(ELLMTag Tag)
 	}
 }
 
-extern FName LLMGetTagStat(ELLMTag Tag)
-{
-#define LLM_TAG_STAT_ARRAY(Enum,Str,Stat,Group,ParentTag) Stat,
-	static FName Names[] = { LLM_ENUM_GENERIC_TAGS(LLM_TAG_STAT_ARRAY) };
-#undef LLM_TAG_STAT_ARRAY
-
-	int32 Index = static_cast<int32>(Tag);
-	if (Index >= 0 && Index < UE_ARRAY_COUNT(Names))
-	{
-		return Names[Index];
-	}
-	else
-	{
-		return NAME_None;
-	}
-}
-
-extern FName LLMGetTagStatGroup(ELLMTag Tag)
-{
-#define LLM_TAG_STATGROUP_ARRAY(Enum,Str,Stat,Group,ParentTag) Group,
-	static FName Names[] = { LLM_ENUM_GENERIC_TAGS(LLM_TAG_STATGROUP_ARRAY) };
-#undef LLM_TAG_STAT_ARRAY
-
-	int32 Index = static_cast<int32>(Tag);
-	if (Index >= 0 && Index < UE_ARRAY_COUNT(Names))
-	{
-		return Names[Index];
-	}
-	else
-	{
-		return NAME_None;
-	}
-}
-
 FLowLevelMemTracker& FLowLevelMemTracker::Construct()
 {
 	static FLowLevelMemTracker Tracker;
@@ -3315,61 +3281,6 @@ ELLMTag FLowLevelMemTracker::GetTagClosestEnumTag(const UE::LLMPrivate::FTagData
 	return TagData->GetEnumTag();
 }
 
-// Deprecated in 5.3
-int64 FLowLevelMemTracker::GetTagAmountForTracker(ELLMTracker Tracker, ELLMTag Tag, bool bPeakAmount)
-{
-	if (!IsEnabled())
-	{
-		return 0;
-	}
-
-	BootstrapInitialise();
-
-	return GetTagAmountForTracker(Tracker, FindTagData(Tag), bPeakAmount ? UE::LLM::ESizeParams::ReportPeak : UE::LLM::ESizeParams::Default);
-}
-
-// Deprecated in 5.3
-int64 FLowLevelMemTracker::GetTagAmountForTracker(ELLMTracker Tracker, const UE::LLMPrivate::FTagData* TagData,
-	bool bPeakAmount)
-{
-	using namespace UE::LLMPrivate;
-
-	if (!IsEnabled())
-	{
-		return 0;
-	}
-
-	BootstrapInitialise();
-
-	if (TagData == nullptr)
-	{
-		return 0;
-	}
-
-	FScopeLock UpdateScopeLock(&UpdateLock); // uses of TagSizes are guarded by the UpdateLock
-	return GetTracker(Tracker)->GetTagAmount(TagData, bPeakAmount ? UE::LLM::ESizeParams::ReportPeak : UE::LLM::ESizeParams::Default);
-}
-
-// Deprecated in 5.3
-int64 FLowLevelMemTracker::GetTagAmountForTracker(ELLMTracker Tracker, FName Tag, ELLMTagSet TagSet,
-	bool bPeakAmount)
-{
-	if (!IsEnabled())
-	{
-		return 0;
-	}
-
-	BootstrapInitialise();
-
-	UE::LLM::ESizeParams SizeParams(UE::LLM::ESizeParams::Default);
-	if (bPeakAmount)
-	{
-		EnumAddFlags(SizeParams, UE::LLM::ESizeParams::ReportPeak);
-	}
-
-	return GetTagAmountForTracker(Tracker, FindTagData(Tag, TagSet, UE::LLMPrivate::ETagReferenceSource::FunctionAPI), bPeakAmount ? UE::LLM::ESizeParams::ReportPeak : UE::LLM::ESizeParams::Default);
-}
-
 int64 FLowLevelMemTracker::GetTagAmountForTracker(ELLMTracker Tracker, const UE::LLMPrivate::FTagData* TagData,
 	UE::LLM::ESizeParams SizeParams)
 {
@@ -3444,27 +3355,6 @@ void FLowLevelMemTracker::SetTagAmountForTracker(ELLMTracker Tracker, FName Tag,
 
 	FScopeLock UpdateScopeLock(&UpdateLock); // uses of TagSizes are guarded by the UpdateLock
 	GetTracker(Tracker)->SetTagAmountExternal(TagData, Amount, bAddToTotal);
-}
-
-int64 FLowLevelMemTracker::GetActiveTag(ELLMTracker Tracker)
-{
-	using namespace UE::LLMPrivate;
-
-	if (!IsEnabled())
-	{
-		return static_cast<int64>(ELLMTag::Untagged);
-	}
-	BootstrapInitialise();
-
-	const FTagData* TagData = GetActiveTagData(Tracker);
-	if (TagData)
-	{
-		return static_cast<int64>(TagData->GetContainingEnum());
-	}
-	else
-	{
-		return static_cast<int64>(ELLMTag::Untagged);
-	}
 }
 
 const UE::LLMPrivate::FTagData* FLowLevelMemTracker::GetActiveTagData(ELLMTracker Tracker, ELLMTagSet TagSet /*= ELLMTagSet::None*/)
