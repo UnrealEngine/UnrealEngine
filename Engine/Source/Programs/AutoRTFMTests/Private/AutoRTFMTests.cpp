@@ -89,8 +89,9 @@ int RunTests(int ArgC, const char* ArgV[])
 		AutoRTFM::ForTheRuntime::SetRetryTransaction(AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::RetryNonNested);
 	}
 
-	const TCHAR* CommandLine = TEXT("-Multiprocess");
+	const TCHAR* CommandLine = TEXT("-Multiprocess -LogCmds=\"LogStreaming off, LogUObjectGlobals off, LogPackageName off\" -AsyncLoadingThread");
 	GEngineLoop.PreInit(CommandLine);
+
 	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
 
 	// Enable AutoRTFM.

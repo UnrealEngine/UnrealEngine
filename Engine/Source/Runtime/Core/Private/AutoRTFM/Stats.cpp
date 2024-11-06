@@ -123,7 +123,7 @@ void AutoRTFM::FStats::Report() const
 		{
 			switch (static_cast<EStatsKind>(I))
 			{
-			default: AutoRTFM::Unreachable(); break;
+			default: AutoRTFM::InternalUnreachable(); break;
 #define REPORT_CASE(x) case (x): Report<x>(Datas[static_cast<size_t>(x)]); break
 			REPORT_CASE(AutoRTFM::EStatsKind::Transaction);
 			REPORT_CASE(AutoRTFM::EStatsKind::Commit);

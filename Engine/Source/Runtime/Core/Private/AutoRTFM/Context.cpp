@@ -200,7 +200,13 @@ ETransactionResult FContext::AbortTransaction(bool bIsClosed, bool bIsCascading)
 void FContext::CascadingRetryTransaction(bool bIsClosed, TFunction<void()>&& RunAfterAbortBeforeRetryWork)
 {
 	ASSERT(!CascadingRetryTransactionWork);
-	CascadingRetryTransactionWork = MoveTemp(RunAfterAbortBeforeRetryWork);
+	
+	// We explicitly must copy the function here because the original was allocated
+	// within a transactional context, and thus the memory is allocating under
+	// transactionalized conditions. By copying, we create an open copy of the callback.
+	TFunction<void()> Copy(RunAfterAbortBeforeRetryWork);
+
+	CascadingRetryTransactionWork = MoveTemp(Copy);
 	AbortTransaction(bIsClosed, true);
 }
 
@@ -488,10 +494,16 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 					ClearTransactionStatus();
 					CurrentTransaction->Reset();
 
+					ASSERT(Status == EContextStatus::OnTrack);
+					Status = EContextStatus::InRetryTransaction;
+
 					// Then call the retry callback to do whatever work the user
 					// required be done before we attempt to re-execute.
 					CascadingRetryTransactionWork();
 					CascadingRetryTransactionWork.Reset();
+
+					ASSERT(Status == EContextStatus::InRetryTransaction);
+					Status = EContextStatus::OnTrack;
 
 					// Then get rolling!
 					CurrentTransaction->SetClosedActive();

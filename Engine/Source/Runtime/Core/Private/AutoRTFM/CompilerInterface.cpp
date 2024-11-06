@@ -147,17 +147,21 @@ extern "C" UE_AUTORTFM_API void autortfm_memset(void* Dst, int Value, size_t Siz
     Memset(Dst, Value, Size, Context);
 }
 
-extern "C" UE_AUTORTFM_API void autortfm_llvm_fail(const char* Message)
+extern "C" UE_AUTORTFM_API FORCENOINLINE void autortfm_report_error(const UE_AUTORTFM_TCHAR* const Message)
 {
+	FContext* const Context = FContext::Get();
+
+	UE_CLOG(!Context->IsTransactional(), LogAutoRTFM, Fatal, TEXT("The function `autortfm_report_error` was called from outside a transact."));
+
     if (Message)
     {
 		if (ForTheRuntime::IsAutoRTFMAssertOnError())
 		{
-			UE_LOG(LogAutoRTFM, Fatal, TEXT("Transaction failing because of language issue '%s'."), ANSI_TO_TCHAR(Message));
+			UE_LOG(LogAutoRTFM, Fatal, TEXT("Transaction failing because of language issue '%s'."), Message);
 		}
 		else
 		{
-			ensureMsgf(!ForTheRuntime::IsEnsureOnAbortByLanguageEnabled(), TEXT("Transaction failing because of language issue '%s'."), ANSI_TO_TCHAR(Message));
+			ensureMsgf(!ForTheRuntime::IsEnsureOnAbortByLanguageEnabled(), TEXT("Transaction failing because of language issue '%s'."), Message);
 		}
     }
     else
@@ -172,8 +176,24 @@ extern "C" UE_AUTORTFM_API void autortfm_llvm_fail(const char* Message)
 		}
 	}
 
-	FContext* Context = FContext::Get();
     Context->AbortByLanguageAndThrow();
+}
+
+extern "C" UE_AUTORTFM_API void autortfm_unreachable(const UE_AUTORTFM_TCHAR* const Message)
+{
+	autortfm_report_error(Message);
+}
+
+extern "C" UE_AUTORTFM_API void autortfm_llvm_fail(const char* const Message)
+{
+	if (Message)
+	{
+		autortfm_report_error(ANSI_TO_TCHAR(Message));
+	}
+	else
+	{
+		autortfm_report_error(nullptr);
+	}
 }
 
 extern "C" UE_AUTORTFM_API void autortfm_llvm_missing_function()

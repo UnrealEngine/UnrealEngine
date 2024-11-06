@@ -12,7 +12,7 @@ inline const char* GetContextStatusName(EContextStatus Status)
     switch (Status)
     {
     default:
-        Unreachable();
+        InternalUnreachable();
         return nullptr;
     case EContextStatus::Idle:
         return "Idle";

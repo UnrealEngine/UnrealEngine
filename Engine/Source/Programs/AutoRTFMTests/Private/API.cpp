@@ -1232,4 +1232,38 @@ TEST_CASE("API.CascadingRetryTransaction")
 		});
 		REQUIRE(!bFirst);
 	}
+
+	SECTION("IsTransactional is false during the retry")
+	{
+		bool bFirst = true;
+		AutoRTFM::Testing::Commit([&]
+		{
+			if (bFirst)
+			{
+				AutoRTFM::CascadingRetryTransaction([&]
+				{
+					REQUIRE(!AutoRTFM::IsTransactional());
+					bFirst = false;
+				});
+			}
+		});
+		REQUIRE(!bFirst);
+	}
+
+	SECTION("IsClosed is false during the retry")
+	{
+		bool bFirst = true;
+		AutoRTFM::Testing::Commit([&]
+		{
+			if (bFirst)
+			{
+				AutoRTFM::CascadingRetryTransaction([&]
+				{
+					REQUIRE(!AutoRTFM::IsClosed());
+					bFirst = false;
+				});
+			}
+		});
+		REQUIRE(!bFirst);
+	}
 }

@@ -68,6 +68,7 @@
 #define PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
 #define PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 #define LIKELY(EXPR) __builtin_expect(!!(EXPR), 1)
+#define UE_AUTORTFM_TCHAR char
 template <typename FuncType> class TFunction;  // Should be replaced with `std::function`
 #else
 #include <HAL/Platform.h>
@@ -78,6 +79,7 @@ template <typename FuncType> class TFunction;  // Should be replaced with `std::
 #define UE_AUTORTFM_FORCEINLINE FORCEINLINE
 #define UE_AUTORTFM_MEMCPY FPlatformMemory::Memcpy
 #define UE_AUTORTFM_MOVE MoveTemp
+#define UE_AUTORTFM_TCHAR TCHAR
 #endif
 
 #if defined(UE_BUILD_DEBUG) && UE_BUILD_DEBUG
@@ -131,7 +133,8 @@ typedef enum
 	autortfm_status_aborted_by_request,
 	autortfm_status_committing,
 	autortfm_status_aborted_by_cascade,
-	autortfm_status_in_static_local_initializer
+	autortfm_status_in_static_local_initializer,
+	autortfm_status_in_retry_transaction
 } autortfm_status;
 
 #if UE_AUTORTFM_ENABLED
@@ -382,6 +385,15 @@ static UE_AUTORTFM_FORCEINLINE void autortfm_check_abi(void* ptr, size_t size)
 }
 #endif
 
+#if UE_AUTORTFM_ENABLED
+UE_AUTORTFM_API void autortfm_unreachable(const UE_AUTORTFM_TCHAR* const Message);
+#else
+static UE_AUTORTFM_FORCEINLINE void autortfm_unreachable(const UE_AUTORTFM_TCHAR* const Message)
+{
+	UE_AUTORTFM_UNUSED(Message);
+}
+#endif
+
 #ifdef __cplusplus
 }
 
@@ -445,6 +457,10 @@ enum class EContextStatus : uint8_t
 	// Means we are in a static local initializer which always run in the open.
 	// `IsTransactional()` will return `false` when in this state.
 	InStaticLocalInitializer = autortfm_status_in_static_local_initializer,
+
+	// Means we are in a transaction retry currently, inbetween the aborted previous transaction
+	// and the re-runned retried transaction.
+	InRetryTransaction = autortfm_status_in_retry_transaction,
 };
 
 // An enumerator of transactional memory validation levels.
@@ -934,6 +950,22 @@ static UE_AUTORTFM_FORCEINLINE void RecordOpenWrite(void* Ptr, size_t Size)
 template<typename Type> static UE_AUTORTFM_FORCEINLINE void RecordOpenWrite(Type* Ptr)
 {
 	autortfm_record_open_write(Ptr, sizeof(Type));
+}
+
+// Report that a unreachable codepath is being hit. Used to manually ban certain codepaths
+// from being transactionally safe.
+static UE_AUTORTFM_FORCEINLINE void Unreachable(const TCHAR* const Message = nullptr)
+{
+	autortfm_unreachable(Message);
+}
+
+// If we are running within a transaction, call `AutoRTFM::Unreachable`.
+static UE_AUTORTFM_FORCEINLINE void UnreachableIfTransactional(const TCHAR* const Message = nullptr)
+{
+	if (AutoRTFM::IsTransactional())
+	{
+		AutoRTFM::Unreachable(Message);
+	}
 }
 
 // A collection of power-user functions that are reserved for use by the AutoRTFM runtime only.

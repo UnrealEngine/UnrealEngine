@@ -54,7 +54,7 @@ namespace AutoRTFM
 				switch (InsertNoResize(K.GetPayload()))
 				{
 				default:
-					AutoRTFM::Unreachable();
+					AutoRTFM::InternalUnreachable();
 				case EInsertResult::Inserted:
 					return false;
 				case EInsertResult::Exists:
