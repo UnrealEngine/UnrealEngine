@@ -70,7 +70,7 @@ void FNetTraceAnalyzer::OnAnalysisEnd()
 
 uint32 FNetTraceAnalyzer::GetTracedEventTypeIndex(FNetProfilerNameIndexType NameIndex, uint8 Level)
 {
-	const uint64 TracedEventTypeKey = uint64(NameIndex << 8U | Level);
+	const uint64 TracedEventTypeKey = (((uint64)NameIndex) << 8U) | (uint64)Level;
 
 	if (const uint32* NetProfilerEventTypeIndex = TraceEventTypeToNetProfilerEventTypeIndexMap.Find(TracedEventTypeKey))
 	{
