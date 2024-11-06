@@ -68,9 +68,20 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Settings")
 	EMovieGraphConditionGroupQueryOpType GetOperationType() const;
 
-	/** Determines which of the provided actors (in the given world) match the query. Matches are added to OutMatchingActors.  */
+	/**
+	 * Determines which of the provided actors (in the given world) match the query. Matches are added to OutMatchingActors.
+	 * Note that this method will not be called if ShouldEvaluateComponents() returns true; EvaluateActorsAndComponents() will
+	 * be called instead.
+	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
 	virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const;
+
+	/**
+	 * Similar to Evaluate(), but returns both actors and components if the query can match both.
+	 * Note that this method will only be called if ShouldEvaluateComponents() returns true.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Settings")
+	virtual void EvaluateActorsAndComponents(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors, TSet<UActorComponent*>& OutMatchingComponents) const;
 
 	/**
 	 * Determines if the public properties on the query class will have their names hidden in the details panel. Returns
@@ -80,6 +91,13 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Settings")
 	virtual bool ShouldHidePropertyNames() const;
+
+	/**
+	 * Determines if this query should additionally match components, rather than just matching actors. Off by default. If this returns true, then
+	 * EvaluateActorsAndComponents() will be called during evaluation instead of Evaluate().
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Settings")
+	virtual bool ShouldEvaluateComponents() const;
 
 	/** Gets the icon that represents this query class in the UI. */
 	virtual const FSlateIcon& GetIcon() const;
@@ -144,6 +162,26 @@ private:
 	bool bIsEnabled;
 };
 
+/** Contains the actors and components to match within the Actor condition group query. */
+USTRUCT(BlueprintType)
+struct MOVIERENDERPIPELINECORE_API FMovieGraphActorQueryEntry
+{
+	GENERATED_BODY()
+	
+	bool operator==(const FMovieGraphActorQueryEntry& InOther) const;
+	
+	/**
+	 * The query must match this actor in order to be a match. If these are editor actors, they will be converted to PIE actors automatically.
+	 * If there are any ComponentsToMatch, they must be part of this actor.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "General")
+	TSoftObjectPtr<AActor> ActorToMatch;
+	
+	/** The query must match these components in order to be a match. These must be contained within ActorToMatch. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "General")
+    TArray<TSoftObjectPtr<UActorComponent>> ComponentsToMatch;
+};
+
 /** Query type which filters actors via an explicit actor list. */
 UCLASS(BlueprintType)
 class MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_Actor final : public UMovieGraphConditionGroupQueryBase
@@ -152,6 +190,8 @@ class MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_Actor final : p
 
 public:
 	virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
+	virtual void EvaluateActorsAndComponents(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors, TSet<UActorComponent*>& OutMatchingComponents) const override;
+	virtual bool ShouldEvaluateComponents() const override;
 	virtual const FSlateIcon& GetIcon() const override;
 	virtual const FText& GetDisplayName() const override;
 
@@ -161,16 +201,18 @@ public:
 	virtual TSharedRef<SWidget> GetAddMenuContents(const FMovieGraphConditionGroupQueryContentsChanged& OnAddFinished) override;
 #endif
 
+	virtual void PostLoad() override;
+
 private:
 #if WITH_EDITOR
-	static const FSlateBrush* GetRowIcon(TSharedPtr<TSoftObjectPtr<AActor>> InActor);
-	static FText GetRowText(TSharedPtr<TSoftObjectPtr<AActor>> InActor);
-
 	/** Adds the provided actors to the query, updating the UI as needed. Calls InOnAddFinished when done. Can optionally close the Add menu. */
 	void AddActors(const TArray<AActor*>& InActors, const FMovieGraphConditionGroupQueryContentsChanged& InOnAddFinished, const bool bCloseAddMenu = true);
 
-	/** Removes the provided actors from the query, updating the UI as needed. */
-	void RemoveActors(const TArray<TSoftObjectPtr<AActor>>& InActors);
+	/** Removes the provided entries from the query, updating the UI as needed. */
+	void RemoveEntries(const TArray<FMovieGraphActorQueryEntry>& InEntries);
+
+	/** Gets the context menu for an entry in the list widget. */
+	void GetListContextMenu(FMenuBuilder& InMenuBuilder, TArray<TSharedPtr<FMovieGraphActorQueryEntry>> SelectedEntries);
 
 	/** Refreshes the list's data source to reflect the data model. */
 	void RefreshListDataSource();
@@ -178,8 +220,13 @@ private:
 
 public:
 	/** The query must match one of the actors in order to be a match. If these are editor actors, they will be converted to PIE actors automatically. */
-	UPROPERTY(EditAnywhere, Category="General")
+	UE_DEPRECATED(5.6, "This property is deprecated. Please use ActorsAndComponentsToMatch instead.")
+	UPROPERTY(meta=(DeprecatedProperty, DeprecationMessage="This property is deprecated. Please use ActorsAndComponentsToMatch instead."))
 	TArray<TSoftObjectPtr<AActor>> ActorsToMatch;
+
+	/** The query must match one of the actors (or components on an actor) to be a match. If these are editor actors, they will be converted to PIE actors automatically. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="General")
+	TArray<FMovieGraphActorQueryEntry> ActorsAndComponentsToMatch;
 
 private:
 #if WITH_EDITOR
@@ -207,15 +254,31 @@ private:
 		/** The Actor condition group query that populates the data for this column. */
 		TWeakObjectPtr<UMovieGraphConditionGroupQuery_Actor> WeakActorQuery;
 	};
+
+	static const inline FName ColumnID_ActorName = FName(TEXT("ActorName"));
+	static const inline FName ColumnID_ActorType = FName(TEXT("ActorType"));
+	static const inline FName ColumnID_Components = FName(TEXT("Components"));
+
+	/** Custom row widget for the actor list so multiple columns can be populated. */
+	class SActorListRow final : public SMultiColumnTableRow<TSharedPtr<FMovieGraphActorQueryEntry>>
+	{
+	public:
+		void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, TSharedPtr<FMovieGraphActorQueryEntry> InEntry);
+		
+		virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& InColumnName) override;
+
+	private:
+		TWeakPtr<FMovieGraphActorQueryEntry> WeakEntry;
+	};
 	
 	TSharedPtr<class ISceneOutliner> ActorPickerWidget;
 
 	/** Displays the actors which have been chosen. */
-	TSharedPtr<SMovieGraphSimpleList<TSharedPtr<TSoftObjectPtr<AActor>>>> ActorsList;
+	TSharedPtr<SMovieGraphSimpleList<TSharedPtr<FMovieGraphActorQueryEntry>>> ActorsList;
 
 	// Not ideal to store a duplicate of ActorsToMatch, but SListView requires TSharedPtr<...> as the data source, and UPROPERTY does not
 	// support TSharedPtr<...>
-	TArray<TSharedPtr<TSoftObjectPtr<AActor>>> ListDataSource;
+	TArray<TSharedPtr<FMovieGraphActorQueryEntry>> ListDataSource;
 #endif
 };
 
@@ -578,6 +641,43 @@ public:
 	bool bIsSpawnable;
 };
 
+/** Provides the actors/components returned by a collection or condition group evaluation. */
+USTRUCT(BlueprintType)
+struct MOVIERENDERPIPELINECORE_API FMovieGraphEvaluationResult
+{
+	GENERATED_BODY()
+
+	FMovieGraphEvaluationResult() = default;
+	FMovieGraphEvaluationResult(TSet<TObjectPtr<AActor>>&& InActors, TSet<TObjectPtr<UActorComponent>>&& InComponents);
+
+	/** Empties this evaluation result and resets it to defaults. */
+	void Reset();
+
+	/** Appends the actors/components in InOther to the actors/components in this evaluation result. */
+	void Append(const FMovieGraphEvaluationResult& InOther);
+
+	/** Unions this evaluation result with InOther. */
+	FMovieGraphEvaluationResult Union(const FMovieGraphEvaluationResult& InOther) const;
+
+	/** Intersects this evaluation result with InOther. */
+	FMovieGraphEvaluationResult Intersect(const FMovieGraphEvaluationResult& InOther) const;
+
+	/** Differences this evaluation result with InOther. */
+	FMovieGraphEvaluationResult Difference(const FMovieGraphEvaluationResult& InOther) const;
+
+	/** Gets all components of the specified type across MatchingActors and MatchingComponents. */
+	template<typename T>
+	TArray<T*> GetAllComponentsOfType() const;
+
+	/** The actors that were matched during evaluation. */
+	UPROPERTY(BlueprintReadOnly, Category = "Movie Graph")
+	TSet<TObjectPtr<AActor>> MatchingActors;
+
+	/** The components that were matched during evaluation. */
+	UPROPERTY(BlueprintReadOnly, Category = "Movie Graph")
+	TSet<TObjectPtr<UActorComponent>> MatchingComponents;
+};
+
 /** A group of queries which can be added to a collection. */
 UCLASS(BlueprintType)
 class MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroup : public UObject
@@ -599,8 +699,13 @@ public:
 	EMovieGraphConditionGroupOpType GetOperationType() const;
 
 	/** Determines the actors that match the condition group by running the queries contained in it. */
-	UFUNCTION(BlueprintCallable, Category = "Settings")
+	UE_DEPRECATED(5.6, "Please use EvaluateActorsAndComponents() instead.")
+	UFUNCTION(BlueprintCallable, Category = "Settings", meta = (DeprecatedFunction, DeprecationMessage = "Please use EvaluateActorsAndComponents() instead."))
 	TSet<AActor*> Evaluate(const UWorld* InWorld) const;
+
+	/** Determines the actors and components that match the condition group by running the queries contained in it. */
+	UFUNCTION(BlueprintCallable, Category = "Settings")
+	FMovieGraphEvaluationResult EvaluateActorsAndComponents(const UWorld* InWorld) const;
 
 	/**
 	 * Adds a new condition group query to the condition group and returns a ptr to it. The condition group owns the
@@ -654,11 +759,11 @@ private:
 
 	/** Persisted actor set which can be re-used for query evaluations across frames to prevent constantly re-allocating it. */
 	UPROPERTY(Transient, DuplicateTransient)
-	mutable TSet<TObjectPtr<AActor>> QueryResult;
+	mutable FMovieGraphEvaluationResult QueryResult;
 
 	/** Persisted actor set which can be re-used for condition group evaluations across frames to prevent constantly re-allocating it. */
 	UPROPERTY(Transient, DuplicateTransient)
-	mutable TSet<TObjectPtr<AActor>> EvaluationResult;
+	mutable FMovieGraphEvaluationResult EvaluationResult;
 };
 
 /** A group of actors generated by actor queries. */
@@ -691,8 +796,16 @@ public:
 	 * Gets matching actors by having condition groups evaluate themselves, and performing set operations on the
 	 * condition group results (eg, union'ing condition group A and B).
 	 */
-	UFUNCTION(BlueprintCallable, Category = "Settings")
+	UE_DEPRECATED(5.6, "Please use EvaluateActorsAndComponents() instead.")
+	UFUNCTION(BlueprintCallable, Category = "Settings", meta = (DeprecatedFunction, DeprecationMessage = "Please use EvaluateActorsAndComponents() instead."))
 	TSet<AActor*> Evaluate(const UWorld* InWorld) const;
+
+	/**
+	 * Gets matching actors and components by having condition groups evaluate themselves, and performing set operations on the
+	 * condition group results (eg, union'ing condition group A and B).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Settings")
+	FMovieGraphEvaluationResult EvaluateActorsAndComponents(const UWorld* InWorld) const;
 
 	/**
 	 * Adds a new condition group to the collection and returns a ptr to it. The collection owns the created
@@ -829,35 +942,42 @@ public:
 
 private:
 	/** Various visibility properties for an actor. */
-	struct FActorVisibilityState
+	struct FActorState
 	{
-		struct FComponentState
-		{
-			TSoftObjectPtr<USceneComponent> Component = nullptr;
-			
-			// Note: The default values specified here reflect the defaults on the scene component. If a modifier property is marked as overridden, the
-			// override will initially be a no-op due to the defaults being the same.
-			uint8 bCastsShadows : 1 = true;
-			uint8 bCastShadowWhileHidden : 1 = false;
-			uint8 bAffectIndirectLightingWhileHidden : 1 = false;
-			uint8 bHoldout : 1 = false;
-		};
-
 		TSoftObjectPtr<AActor> Actor = nullptr;
-		TArray<FComponentState> Components;
-
 		uint8 bIsHidden : 1 = false;
 	};
 
-	/** Updates an actor's visibility state to the state contained in NewVisibilityState. */
-	void SetActorVisibilityState(const FActorVisibilityState& NewVisibilityState);
+	/** Various visibility properties for a component. */
+	struct FComponentState
+	{
+		TSoftObjectPtr<USceneComponent> Component = nullptr;
+		
+		// Note: The default values specified here reflect the defaults on the scene component. If a modifier property is marked as overridden, the
+		// override will initially be a no-op due to the defaults being the same.
+		uint8 bCastsShadows : 1 = true;
+		uint8 bCastShadowWhileHidden : 1 = false;
+		uint8 bAffectIndirectLightingWhileHidden : 1 = false;
+		uint8 bHoldout : 1 = false;
+		uint8 bIsHidden : 1 = false;
+	};
 
-	/** Convienence function to ensure that output alpha and primitive alpha holdout settings are enabled if required. */
+	/**
+	 * Updates actor/component state to the state contained in InActorState/InComponentState. If bUseStateFromNode is true, InActorState and InComponent
+	 * state will be ignored; the node's state will be applied to all actors and components that are currently cached. This is typically used to set
+	 * the state of actors and components before a render after their state has been cached out.
+	 */
+	void SetActorAndComponentState(const TArray<FActorState>& InActorState, const TArray<FComponentState>& InComponentState, const bool bUseStateFromNode);
+
+	/** Convenience function to ensure that output alpha and primitive alpha holdout settings are enabled if required. */
 	void ValidateProjectSettings() const;
 
 private:
-	/** Tracks actor visibility state prior to having the modifier applied. */
-	TArray<FActorVisibilityState> ModifiedActors;
+	/** Tracks relevant actor state prior to having the modifier applied. Only actors that are affected are included in the cache. */
+	TArray<FActorState> CachedActorState;
+
+	/** Tracks relevant component state prior to having the modifier applied. Only components that are affected are included in the cache. */
+	TArray<FComponentState> CachedComponentState;
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))

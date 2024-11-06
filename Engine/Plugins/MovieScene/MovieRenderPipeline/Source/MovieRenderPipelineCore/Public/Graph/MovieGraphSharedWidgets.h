@@ -33,7 +33,9 @@ class SMovieGraphSimpleList final : public SCompoundWidget, public FSelfRegister
 public:
 	DECLARE_DELEGATE_RetVal_OneParam(const FSlateBrush*, FGetRowIcon, ListType);
 	DECLARE_DELEGATE_RetVal_OneParam(FText, FGetRowText, ListType);
+	DECLARE_DELEGATE_RetVal_TwoParams(TSharedRef<ITableRow>, FGetCustomRow, const TSharedRef<STableViewBase>&, ListType);
 	DECLARE_DELEGATE_OneParam(FOnDelete, TArray<ListType>);
+	DECLARE_DELEGATE_TwoParams(FOnGetContextMenuContent, FMenuBuilder&, TArray<ListType>);
 	DECLARE_DELEGATE(FOnRefreshDataSourceRequested);
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FGetRowEnableState, ListType);
 	DECLARE_DELEGATE_TwoParams(FSetRowEnableState, ListType, bool);
@@ -58,17 +60,29 @@ public:
 		/** The plural of the DataType attribute. */
 		SLATE_ATTRIBUTE(FText, DataTypePlural)
 
+		/**
+		 * Gets the text that should be shown in the summary row. By default, "DataType" and "DataTypePlural" will be used to auto-generate summary
+		 * row text. If this attribute is bound, those will be ignored, and this will be used instead.
+		 */
+		SLATE_ATTRIBUTE(FText, CustomSummaryText);
+
 		/** The selection mode the list should be put into. Defaults to Multi. */
 		SLATE_ATTRIBUTE(ESelectionMode::Type, SelectionMode)
 
 		/** Gets the icon for a row in the list. */
 		SLATE_EVENT(FGetRowIcon, OnGetRowIcon);
 
-		/** Gets the text for a row in the list. */
+		/** Gets the text for a row in the list. Use OnGetCustomRow if a custom HeaderRow is in use. */
 		SLATE_EVENT(FGetRowText, OnGetRowText);
+
+		/** If needed, custom rows can be generated. This is needed if using a custom header row. */
+		SLATE_EVENT(FGetCustomRow, OnGetCustomRow);
 
 		/** Invoked when a delete operation is performed. */
 		SLATE_EVENT(FOnDelete, OnDelete)
+
+		/** Gets the menu items that should show up in the context menu when it is shown. Note that the delete operation is handled separately via OnDelete. */
+		SLATE_EVENT(FOnGetContextMenuContent, OnGetContextMenuContent)
 
 		/** Whether the enable/disable checkbox should be displayed. */
 		SLATE_ATTRIBUTE(bool, ShowEnableDisable)
@@ -78,6 +92,9 @@ public:
 
 		/** Sets the enable state of the row. */
 		SLATE_EVENT(FSetRowEnableState, OnSetRowEnableState)
+
+		/** Optional header row that will be displayed in the list. Custom rows should also be implemented if this is provided. */
+		SLATE_ARGUMENT_DEFAULT(TSharedPtr<SHeaderRow>, HeaderRow) = nullptr;
 	SLATE_END_ARGS()
 	
 	void Construct(const FArguments& InArgs)
@@ -86,13 +103,17 @@ public:
 		OnRefreshDataSourceRequested = InArgs._OnRefreshDataSourceRequested;
 		DataType = InArgs._DataType.Get();
 		DataTypePlural = InArgs._DataTypePlural.Get();
+		CustomSummaryText = InArgs._CustomSummaryText;
 		SelectionMode = InArgs._SelectionMode.Get();
 		OnGetRowIcon = InArgs._OnGetRowIcon;
 		OnGetRowText = InArgs._OnGetRowText;
+		OnGetCustomRow = InArgs._OnGetCustomRow;
 		OnDelete = InArgs._OnDelete;
+		OnGetContextMenuContent = InArgs._OnGetContextMenuContent;
 		bShowEnableDisable = InArgs._ShowEnableDisable.Get();
 		OnGetRowEnableState = InArgs._OnGetRowEnableState;
 		OnSetRowEnableState = InArgs._OnSetRowEnableState;
+		HeaderRow = InArgs._HeaderRow;
 
 		CommandList = MakeShared<FUICommandList>();
 
@@ -115,6 +136,7 @@ public:
 				SAssignNew(ListView, SListView<ListType>)
 				.ListItemsSource(DataSource)
 				.SelectionMode(SelectionMode)
+				.HeaderRow(HeaderRow)
 				.OnKeyDownHandler_Lambda([this](const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 				{
 					return CommandList->ProcessCommandBindings(InKeyEvent) ? FReply::Handled() : FReply::Unhandled();
@@ -136,6 +158,11 @@ public:
 					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
 					.Text_Lambda([this]()
 					{
+						if (CustomSummaryText.IsSet())
+						{
+							return CustomSummaryText.Get();
+						}
+						
 						return FText::FromString(FString::Printf(TEXT("%i %s"), DataSource->Num(), DataSource->Num() == 1 ? *DataType.ToString() : *DataTypePlural.ToString()));
 					})
 				]
@@ -207,11 +234,23 @@ private:
 		constexpr bool bShouldCloseWindowAfterMenuSelection = true;
 		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, CommandList);
 
-		MenuBuilder.BeginSection("BasicOperations");
+		MenuBuilder.SetSearchable(true);
+		MenuBuilder.AddSearchWidget();
+
+		MenuBuilder.BeginSection(NAME_None, LOCTEXT("ContextMenuSection_Edit", "Edit"));
 		{
 			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
 		}
 		MenuBuilder.EndSection();
+
+		// Other custom context menu entries can be added by the delegate if needed
+		if (OnGetContextMenuContent.IsBound())
+		{
+			TArray<ListType> SelectedItems;
+			ListView->GetSelectedItems(SelectedItems);
+			
+			OnGetContextMenuContent.Execute(MenuBuilder, SelectedItems);
+		}
 
 		return MenuBuilder.MakeWidget();
 	}
@@ -219,6 +258,12 @@ private:
 	/** Generates a row in the list for the specified data. */
 	TSharedRef<ITableRow> GenerateRow(ListType InListData, const TSharedRef<STableViewBase>& InOwnerTable) const
 	{
+		// There may be completely-custom rows supplied, rather than the typical auto-generated ones that are displayed
+		if (OnGetCustomRow.IsBound())
+		{
+			return OnGetCustomRow.Execute(InOwnerTable, InListData);
+		}
+		
 		const FSlateBrush* RowIcon = GetRowIcon(InListData);
 		
 		return
@@ -258,7 +303,7 @@ private:
 				
 				+ SHorizontalBox::Slot()
 				.VAlign(VAlign_Center)
-				.Padding(0.f, 5.f, 7.f, 5.f)
+				.Padding(3.f, 5.f, 7.f, 5.f)
 				.AutoWidth()
 				[
 					SNew(SImage)
@@ -296,13 +341,17 @@ private:
 	TSharedPtr<FUICommandList> CommandList;
 	FGetRowIcon OnGetRowIcon;
 	FGetRowText OnGetRowText;
+	FGetCustomRow OnGetCustomRow;
 	FOnDelete OnDelete;
+	FOnGetContextMenuContent OnGetContextMenuContent;
 	FOnRefreshDataSourceRequested OnRefreshDataSourceRequested;
 	bool bShowEnableDisable = false;
 	FGetRowEnableState OnGetRowEnableState;
 	FSetRowEnableState OnSetRowEnableState;
+	TSharedPtr<SHeaderRow> HeaderRow;
 	FText DataType;
 	FText DataTypePlural;
+	TAttribute<FText> CustomSummaryText;
 	TArray<ListType>* DataSource = nullptr;
 	ESelectionMode::Type SelectionMode = ESelectionMode::Multi;
 };

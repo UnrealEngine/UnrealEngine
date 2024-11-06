@@ -98,15 +98,16 @@ void SMovieGraphSyncCollectionToOutlinerButton::EvaluateCollectionAndSelect() co
 	if (const UMovieGraphCollectionNode* CollectionNode = Cast<UMovieGraphCollectionNode>(SelectedObjects[0]))
 	{
 		// Evaluate the collection based on the current editor world
-		TSet<AActor*> EvaluatedActors = CollectionNode->Collection->Evaluate(GEditor->GetEditorWorldContext().World());
+		const FMovieGraphEvaluationResult EvaluationResult =
+			CollectionNode->Collection->EvaluateActorsAndComponents(GEditor->GetEditorWorldContext().World());
 
 		// Select all actors matched by the collection
 		{
 			GEditor->GetSelectedActors()->Modify();
 			GEditor->GetSelectedActors()->BeginBatchSelectOperation();
 			GEditor->GetSelectedActors()->DeselectAll();
-							
-			for (AActor* Actor : EvaluatedActors)
+			
+			for (AActor* Actor : EvaluationResult.MatchingActors)
 			{
 				constexpr bool bShouldSelect = true;
 				constexpr bool bNotifyAfterSelect = false;
