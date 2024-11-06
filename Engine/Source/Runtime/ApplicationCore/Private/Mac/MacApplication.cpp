@@ -704,12 +704,14 @@ void FMacApplication::OnDisplayReconfiguration(CGDirectDisplayID Display, CGDisp
 		App->BroadcastDisplayMetricsChanged(DisplayMetrics);
 	}
 
-	FScopeLock Lock(&App->WindowsMutex);
-	for (int32 WindowIndex=0; WindowIndex < App->Windows.Num(); ++WindowIndex)
-	{
-		TSharedRef<FMacWindow> WindowRef = App->Windows[WindowIndex];
-		WindowRef->OnDisplayReconfiguration(Display, Flags);
-	}
+	MainThreadCall(^{
+		FScopeLock Lock(&App->WindowsMutex);
+		for (int32 WindowIndex=0; WindowIndex < App->Windows.Num(); ++WindowIndex)
+		{
+			TSharedRef<FMacWindow> WindowRef = App->Windows[WindowIndex];
+			WindowRef->OnDisplayReconfiguration(Display, Flags);
+		}
+	});
 }
 
 #if WITH_EDITOR

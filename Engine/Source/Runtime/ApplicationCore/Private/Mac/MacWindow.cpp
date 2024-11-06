@@ -571,22 +571,20 @@ void FMacWindow::SetNativeWindowButtonsVisibility(bool bVisible)
 
 void FMacWindow::OnDisplayReconfiguration(CGDirectDisplayID Display, CGDisplayChangeSummaryFlags Flags)
 {
+	SCOPED_AUTORELEASE_POOL;
 	if(WindowHandle)
 	{
-		MainThreadCall(^{
-			SCOPED_AUTORELEASE_POOL;
-			if(Flags & kCGDisplayBeginConfigurationFlag)
-			{
-				[WindowHandle setMovable: YES];
-				[WindowHandle setMovableByWindowBackground: NO];
-				
-				[WindowHandle setDisplayReconfiguring: true];
-			}
-			else if(Flags & kCGDisplayDesktopShapeChangedFlag)
-			{
-				[WindowHandle setDisplayReconfiguring: false];
-			}
-		});
+		if(Flags & kCGDisplayBeginConfigurationFlag)
+		{
+			[WindowHandle setMovable: YES];
+			[WindowHandle setMovableByWindowBackground: NO];
+			
+			[WindowHandle setDisplayReconfiguring: true];
+		}
+		else if(Flags & kCGDisplayDesktopShapeChangedFlag)
+		{
+			[WindowHandle setDisplayReconfiguring: false];
+		}
 	}
 }
 
