@@ -758,7 +758,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 	{
 		DataLayerAssetFolder = *DataLayerAssetFolderValue;
 	}
-	else
+	else if (DataLayerAssetFolder.IsEmpty())
 	{
 		UPackage* Package = MainWorld->GetPackage();
 		FName PackageMountPoint = FPackageName::GetPackageMountPoint(Package->GetLoadedPath().GetPackageName());
