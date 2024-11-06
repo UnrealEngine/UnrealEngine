@@ -34,13 +34,13 @@ public:
 	FLiveLinkMotionController(FLiveLinkClient& InClient) : Client(InClient)
 	{ 
 		BuildSourceData();
-		OnSubjectsChangedHandle = Client.OnLiveLinkSourcesChanged().AddRaw(this, &FLiveLinkMotionController::OnSubjectsChangedHandler);
+		OnSubjectsChangedHandle = Client.OnLiveLinkSubjectsChanged().AddRaw(this, &FLiveLinkMotionController::OnSubjectsChangedHandler);
 		WildcardSource = FGuid::NewGuid();
 	}
 
 	~FLiveLinkMotionController()
 	{
-		Client.OnLiveLinkSourcesChanged().Remove(OnSubjectsChangedHandle);
+		Client.OnLiveLinkSubjectsChanged().Remove(OnSubjectsChangedHandle);
 		OnSubjectsChangedHandle.Reset();
 	}
 
