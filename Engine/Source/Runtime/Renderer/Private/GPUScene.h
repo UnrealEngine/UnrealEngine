@@ -15,6 +15,7 @@
 #include "UnifiedBuffer.h"
 #include "ScenePrimitiveUpdates.h"
 #include "GPUSceneWriter.h"
+#include "RendererPrivateUtils.h"
 
 class FRDGExternalAccessQueue;
 class FRHICommandList;
@@ -56,7 +57,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FGPUSceneResourceParameters, RENDERER_API)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, GPUSceneInstancePayloadData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, GPUScenePrimitiveSceneData)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<float4>, GPUSceneLightmapData)
-	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FLightSceneData>, GPUSceneLightData)
+	SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, GPUSceneLightData)
 END_SHADER_PARAMETER_STRUCT()
 
 //Non-RDG paramters, untracked, use with care (or preferably, don't)
@@ -66,7 +67,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FGPUSceneResourceParametersRHI, RENDERER_API)
 	SHADER_PARAMETER_SRV(StructuredBuffer<float4>, GPUSceneInstancePayloadData)
 	SHADER_PARAMETER_SRV(StructuredBuffer<float4>, GPUScenePrimitiveSceneData)
 	SHADER_PARAMETER_SRV(StructuredBuffer<float4>, GPUSceneLightmapData)
-	SHADER_PARAMETER_SRV(StructuredBuffer<FLightSceneData>, GPUSceneLightData)
+	SHADER_PARAMETER_SRV(ByteAddressBuffer, GPUSceneLightData)
 END_SHADER_PARAMETER_STRUCT()
 
 DECLARE_SCENE_UB_STRUCT(FGPUSceneResourceParameters, GPUScene, RENDERER_API)
@@ -369,8 +370,9 @@ private:
 
 	static constexpr int32 InitialBufferSize = 256;
 
-	TRefCountPtr<FRDGPooledBuffer>	LightDataBuffer;
-	int32							NumGPULights = 0;
+	TPersistentByteAddressBuffer<FLightSceneData> LightDataBuffer;
+	int32 NumGPULights = 0;
+
 	FGPUSceneCommonParameters CommonParameters;
 
 	FGPUSceneCommonParameters GetCommonParameters() const;

@@ -118,6 +118,13 @@ static TAutoConsoleVariable<int32> CVarGPUSceneUseGrowOnlyAllocationPolicy(
 	ECVF_RenderThreadSafe | ECVF_ReadOnly
 );
 
+static TAutoConsoleVariable<int32> CVarGPUSceneLightsAsyncSetup(
+	TEXT("r.GPUScene.Lights.AsyncSetup"),
+	1,
+	TEXT("Whether to run GPU Scene Lights setup in an async task."),
+	ECVF_RenderThreadSafe
+);
+
 LLM_DECLARE_TAG_API(GPUScene, RENDERER_API);
 DECLARE_LLM_MEMORY_STAT(TEXT("GPUScene"), STAT_GPUSceneLLM, STATGROUP_LLMFULL);
 DECLARE_LLM_MEMORY_STAT(TEXT("GPUScene"), STAT_GPUSceneSummaryLLM, STATGROUP_LLM);
@@ -638,6 +645,7 @@ FGPUScene::FGPUScene(FScene &InScene)
 	, InstancePayloadDataAllocator(CVarGPUSceneUseGrowOnlyAllocationPolicy.GetValueOnAnyThread() != 0)
 	, LightmapDataAllocator(CVarGPUSceneUseGrowOnlyAllocationPolicy.GetValueOnAnyThread() != 0)
 	, InstanceSceneDataSOAStride(0)
+	, LightDataBuffer(InitialBufferSize, TEXT("GPUScene.LightData"))
 	, Scene(InScene)
 	, InstanceSceneDataAllocator(CVarGPUSceneUseGrowOnlyAllocationPolicy.GetValueOnAnyThread() != 0)
 {
@@ -727,9 +735,11 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 	// Clamp buffer to be smaller than the MAX_LIGHT_ID.
 	NumGPULights = FMath::Min(int32(MAX_LIGHT_ID), Scene.Lights.GetMaxIndex());
 
-	FRDGUploadData<FLightSceneData> LightData(GraphBuilder, FMath::Max(1, NumGPULights));
+	auto* LightDataUploader = TAsyncByteAddressBufferScatterUploader<FLightSceneData>::Allocate(GraphBuilder, NumGPULights);
 
-	GraphBuilder.AddSetupTask([this, LightData]
+	const bool bAsyncSetup = CVarGPUSceneLightsAsyncSetup.GetValueOnRenderThread() != 0;
+
+	GraphBuilder.AddSetupTask([this, LightDataUploader]
 	{
 		SCOPED_NAMED_EVENT(UpdateGPUScene_Lights, FColor::Green);
 		const bool bAllowStaticLighting = IsStaticLightingAllowed();
@@ -737,49 +747,34 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 
 		for (int32 Index = 0; Index < NumGPULights; ++Index)
 		{
+			FLightSceneData LightData;
+
 			if (Scene.Lights.IsAllocated(Index))
 			{
-				InitLightData(Scene.Lights[Index], bAllowStaticLighting, Flags, LightData[Index]);
+				InitLightData(Scene.Lights[Index], bAllowStaticLighting, Flags, LightData);
 			}
 			else
 			{
-				LightData[Index].WorldPosition = FDFVector3{};
-				LightData[Index].Color = FVector3f::ZeroVector;
-				LightData[Index].InvRadius = 0.0f;
+				LightData.WorldPosition = FDFVector3{};
+				LightData.Color = FVector3f::ZeroVector;
+				LightData.InvRadius = 0.0f;
 			}
+
+			LightDataUploader->Add(LightData, Index);
 		}
+	},
+	PrerequisiteTask,
+	UE::Tasks::ETaskPriority::Normal,
+	bAsyncSetup);
 
-	}, PrerequisiteTask);
-
-	const uint32 LightDataBufferNumElements = FMath::RoundUpToPowerOfTwo(FMath::Max(Scene.Lights.GetMaxIndex(), InitialBufferSize));
-	const FRDGBufferDesc LightDataBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(FLightSceneData), LightDataBufferNumElements);
-
-	FRDGBuffer* LightDataBufferRDG;
-	if (LightDataBuffer == nullptr)
+	if (bAsyncSetup)
 	{
-		LightDataBufferRDG = GraphBuilder.CreateBuffer(LightDataBufferDesc, TEXT("GPUScene.LightData"));
-		LightDataBuffer = GraphBuilder.ConvertToExternalBuffer(LightDataBufferRDG);
+		LightDataUploader->ResizeAndUploadToAsync(GraphBuilder, LightDataBuffer, NumGPULights);
 	}
 	else
 	{
-		const uint32 BufferSizeNew = LightDataBufferDesc.GetSize();
-		const uint32 BufferSizeOld = LightDataBuffer->GetCommittedSize();
-
-		if (BufferSizeNew == BufferSizeOld)
-		{
-			LightDataBufferRDG = GraphBuilder.RegisterExternalBuffer(LightDataBuffer);
-		}
-		else
-		{
-			LightDataBufferRDG = GraphBuilder.CreateBuffer(LightDataBufferDesc, TEXT("GPUScene.LightData"));
-			LightDataBuffer = GraphBuilder.ConvertToExternalBuffer(LightDataBufferRDG);
-
-			// Currently whole contents of LightDataBuffer are uploaded so don't need to copy previous contents when resizing
-		}
-
+		LightDataUploader->ResizeAndUploadTo(GraphBuilder, LightDataBuffer, NumGPULights);
 	}
-
-	GraphBuilder.QueueBufferUpload<FLightSceneData>(LightDataBufferRDG, LightData, ERDGInitialDataFlags::NoCopy);
 }
 
 void FGPUScene::InitLightData(const FLightSceneInfoCompact& LightInfoCompact, bool bAllowStaticLighting, uint32 LightShaderParameterFlags, FLightSceneData& DataOut)
@@ -967,7 +962,7 @@ FGPUScene::FRegisteredBuffers FGPUScene::UpdateBufferAllocations(FRDGBuilder& Gr
 	const uint32 LightMapDataBufferSize = FMath::RoundUpToPowerOfTwo(FMath::Max(LightmapDataAllocator.GetMaxSize(), InitialBufferSize));
 	BufferState.LightmapDataBuffer = ResizeStructuredBufferIfNeeded(GraphBuilder, LightmapDataBuffer, LightMapDataBufferSize * sizeof(FLightmapSceneShaderData::Data), TEXT("GPUScene.LightmapData"));
 
-	BufferState.LightDataBuffer = GraphBuilder.RegisterExternalBuffer(LightDataBuffer);
+	BufferState.LightDataBuffer = GraphBuilder.RegisterExternalBuffer(LightDataBuffer.GetPooledBuffer());
 
 	CommonParameters.GPUSceneInstanceDataSOAStride = InstanceSceneDataSOAStride;
 	CommonParameters.GPUSceneFrameNumber = GetSceneFrameNumber();
@@ -1006,7 +1001,7 @@ FGPUScene::FRegisteredBuffers FGPUScene::RegisterBuffers(FRDGBuilder& GraphBuild
 	Result.InstanceSceneDataBuffer = GraphBuilder.RegisterExternalBuffer(InstanceSceneDataBuffer);
 	Result.InstancePayloadDataBuffer = GraphBuilder.RegisterExternalBuffer(InstancePayloadDataBuffer);
 	Result.LightmapDataBuffer = GraphBuilder.RegisterExternalBuffer(LightmapDataBuffer);
-	Result.LightDataBuffer = GraphBuilder.RegisterExternalBuffer(LightDataBuffer);
+	Result.LightDataBuffer = GraphBuilder.RegisterExternalBuffer(LightDataBuffer.GetPooledBuffer());
 
 	return Result;
 }
@@ -2182,7 +2177,7 @@ void FGPUScene::OnPostLightSceneInfoUpdate(FRDGBuilder& GraphBuilder, const FLig
 	// SceneFrameNumber is updated in UpdateInternal so if it is the same, we have already uploaded the lights this "frame" - this is not 100% robust since 
 	// if UpdateAllPrimitiveSceneInfos is called multiple times without updating the FScene frame number it will skip light uploads. The real solution is 
 	// to implement functional change tracking for lights so we can actually know when there are relevant changes.
-	if (SceneFrameNumber != Scene.GetFrameNumberRenderThread() || !LightDataBuffer.IsValid())
+	if (SceneFrameNumber != Scene.GetFrameNumberRenderThread())
 	{
 		UpdateGPULights(GraphBuilder, UE::Tasks::FTask{});
 	}
@@ -2205,7 +2200,7 @@ FGPUSceneResourceParametersRHI FGPUScene::GetShaderParametersRHI() const
 	Result.GPUSceneInstancePayloadData = InstancePayloadDataBuffer->GetSRV();
 	Result.GPUScenePrimitiveSceneData = PrimitiveBuffer->GetSRV();
 	Result.GPUSceneLightmapData = LightmapDataBuffer->GetSRV();
-	Result.GPUSceneLightData = LightDataBuffer->GetSRV();
+	Result.GPUSceneLightData = LightDataBuffer.GetPooledBuffer()->GetSRV();
 
 	return Result;
 }

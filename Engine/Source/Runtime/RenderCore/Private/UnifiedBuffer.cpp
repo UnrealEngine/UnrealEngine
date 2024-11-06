@@ -764,6 +764,36 @@ void ScatterCopyResource(FRDGBuilder& GraphBuilder, FRDGViewableResource* DstRes
 		DispatchConfig.GroupCountWrapped);
 }
 
+void ScatterCopyResource(FRDGBuilder& GraphBuilder, FRDGBuffer* DstResource, FRDGBufferSRV* ScatterBufferSRV, FRDGBufferSRV* UploadBufferSRV, const FAsyncScatterCopyParams& Params)
+{
+	const FScatterUploadConfig Config = GetScatterUploadConfig(Params.NumBytesPerElement, Params.NumElementsPerScatter);
+
+	FRDGScatterCopyCS::FParameters Parameters;
+	FRDGScatterCopyCS::FPermutationDomain PermutationVector;
+	GetScatterCopyParamsAndPermutation(GraphBuilder, DstResource, ScatterBufferSRV, UploadBufferSRV, Config, 0, Parameters, PermutationVector);
+
+	TShaderMapRef<FRDGScatterCopyCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel), PermutationVector);
+
+	FRDGScatterCopyCS::FParameters* PassParameters = GraphBuilder.AllocParameters(&Parameters);
+
+	GraphBuilder.AddPass(
+		RDG_EVENT_NAME("ScatterUpload"),
+		PassParameters,
+		ERDGPassFlags::Compute,
+		[PassParameters, ComputeShader, Config, GetNumScatters = Params.GetNumScatters](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+		{
+			PassParameters->NumScatters = GetNumScatters();
+			const FScatterUploadDispatchConfig DispatchConfig = GetScatterUploadDispatchConfig(Config, PassParameters->NumScatters);
+
+			FComputeShaderUtils::Dispatch(
+				RHICmdList,
+				ComputeShader,
+				*PassParameters,
+				DispatchConfig.GroupCountWrapped);
+		}
+	);
+}
+
 void ScatterCopyResource(FRDGBuilder& GraphBuilder, FRDGBuffer* DstResource, FRDGBufferSRV* ScatterBufferSRV, FRDGBufferSRV* UploadBufferSRV, const FScatterCopyParams &Params)
 {
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS

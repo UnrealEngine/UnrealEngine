@@ -102,6 +102,7 @@ public:
 	};
 
 	void UploadTo(FRDGBuilder& GraphBuilder, FRDGBuffer *DestBuffer, FRDGBuffer *ScatterOffsets, FRDGBuffer *Values, uint32 NumScatters, uint32 NumBytesPerElement, int32 NumValuesPerScatter);
+	void UploadTo(FRDGBuilder& GraphBuilder, FRDGBuffer* DestBuffer, FRDGBuffer* ScatterOffsets, FRDGBuffer* Values, TFunction<uint64()>&& GetNumScatters, uint32 NumBytesPerElement, int32 NumValuesPerScatter);
 };
 
 namespace UE::RendererPrivateUtils::Implementation
@@ -153,6 +154,12 @@ struct FByteAddressBufferTraits
 	static FRDGBuffer *CreateUploadBuffer(FRDGBuilder& GraphBuilder, const TCHAR* Name, const TArray<ElementType, AllocatorType> &InitialData)
 	{
 		return CreateByteAddressUploadBuffer(GraphBuilder, Name, InitialData, ERDGInitialDataFlags::NoCopy);
+	}
+
+	template <typename GetArrayRefCallback>
+	static FRDGBuffer* CreateUploadBuffer(FRDGBuilder& GraphBuilder, const TCHAR* Name, GetArrayRefCallback&& ArrayCallback)
+	{
+		return CreateByteAddressUploadBuffer(GraphBuilder, Name, MoveTemp(ArrayCallback));
 	}
 
 	static FRDGBufferDesc CreateDesc(uint32 BytesPerElement, uint32 NumElements)
@@ -218,6 +225,7 @@ public:
 	}
 
 	TRefCountPtr<FRDGPooledBuffer> &GetPooledBuffer() { return PooledBuffer; }
+	const TRefCountPtr<FRDGPooledBuffer> &GetPooledBuffer() const { return PooledBuffer; }
 };
 
 template <typename InValueType, typename InBufferTraits,  int32 InNumValuesPerScatter = 1>
@@ -238,6 +246,8 @@ public:
 	{
 		Reserve(NumScatters);
 	}
+
+	virtual ~TBufferScatterUploader() = default;
 
 	/**
 	 * Pre-size the value and scatter arrays, allocates space for InNumValuesPerScatter * NumScatters values & NumScatters scatter offsets.
@@ -353,7 +363,7 @@ public:
 		return ResizeAndUploadTo(GraphBuilder, DestDataBuffer, DestDataMinimumSize, ScatterInfo);
 	}
 
-private:
+protected:
 	struct FUploadData
 	{
 		TArray<ValueType> Values;
@@ -361,6 +371,64 @@ private:
 	};
 	FUploadData *UploadDataProxy = nullptr;
 	FUploadData UploadData;
+};
+
+template <typename InValueType, typename InBufferTraits, int32 InNumValuesPerScatter = 1>
+class TAsyncBufferScatterUploader : public TBufferScatterUploader<InValueType, InBufferTraits, InNumValuesPerScatter>
+{
+	using Base = TBufferScatterUploader<InValueType, InBufferTraits, InNumValuesPerScatter>;
+
+public:
+
+	/**
+	* Allocate an instance of TAsyncBufferScatterUploader using an allocator tied to the lifetime of the graph
+	*/
+	static TAsyncBufferScatterUploader* Allocate(FRDGBuilder& GraphBuilder, int32 NumScatters = 0)
+	{
+		return GraphBuilder.AllocObject<TAsyncBufferScatterUploader>(NumScatters);
+	}
+
+	/**
+	 * Resize the destination persistent buffer (if needed) and upload & scatter the collected data to it.
+	 * Callbacks are used to create upload buffers and scheduling scatter dispatch since data might not be ready yet.
+	 */
+	FRDGBuffer* ResizeAndUploadToAsync(FRDGBuilder& GraphBuilder, TPersistentBuffer<InValueType, InBufferTraits>& DestDataBuffer, int32 DestDataMinimumSize)
+	{
+		check(Base::UploadDataProxy == nullptr);
+
+		FRDGBuffer* DestBufferRDG = DestDataBuffer.ResizeBufferIfNeeded(GraphBuilder, DestDataMinimumSize);
+
+		// upload the values & offsets
+		FRDGBufferRef ScatterOffsetsRDG = Base::BufferTraits::CreateUploadBuffer(GraphBuilder, TEXT("ScatterUploader.Offsets"), [&]() -> auto& { return Base::UploadData.ScatterOffsets; });
+		FRDGBufferRef ValuesRDG = Base::BufferTraits::CreateUploadBuffer(GraphBuilder, TEXT("ScatterUploader.Values"), [&]() -> auto& { return Base::UploadData.Values; });
+
+		uint32 ElementSize = sizeof(typename Base::ValueType);
+		uint32 ElementsPerScatter = Base::NumValuesPerScatter;
+		if (Base::BufferTraits::bAutoValuesPerScatter)
+		{
+			// Let the implementation determine the optimal way to divide up the scatter
+			ElementSize *= ElementsPerScatter;
+			ElementsPerScatter = INDEX_NONE;
+		}
+		FBufferScatterUploader::UploadTo(GraphBuilder, DestBufferRDG, ScatterOffsetsRDG, ValuesRDG, [&]() -> int64 { return Base::UploadData.ScatterOffsets.Num(); }, ElementSize, ElementsPerScatter);
+
+		return DestBufferRDG;
+	}
+
+private:
+
+	/**
+	* Optionally reserve space for NumScatters items.
+	* 
+	* Constructor is private since instances should be allocated directly from GraphBuilder or using the static helper function Allocate(...)
+	* because ResizeAndUploadToAsync(...) requires that UploadData is tied to the lifetime of the graph
+	*/
+	TAsyncBufferScatterUploader(int32 NumScatters = 0) : Base(NumScatters)
+	{
+	}
+
+	friend class FRDGAllocator;
+	friend class FRDGAllocator::TObject<TAsyncBufferScatterUploader>;
 };
 
 }
@@ -376,6 +444,9 @@ using TPersistentByteAddressBuffer = UE::RendererPrivateUtils::Implementation::T
 
 template <typename InValueType, int32 InNumValuesPerScatter = 1>
 using TByteAddressBufferScatterUploader = UE::RendererPrivateUtils::Implementation::TBufferScatterUploader<InValueType, UE::RendererPrivateUtils::Implementation::FByteAddressBufferTraits, InNumValuesPerScatter>;
+
+template <typename InValueType, int32 InNumValuesPerScatter = 1>
+using TAsyncByteAddressBufferScatterUploader = UE::RendererPrivateUtils::Implementation::TAsyncBufferScatterUploader<InValueType, UE::RendererPrivateUtils::Implementation::FByteAddressBufferTraits, InNumValuesPerScatter>;
 
 /**
  * Clear indirect args for GPU-side building, initializes the XYZ dimensions of the dispatch arg to DimClearValue and everything else in the strided range to zero. 
