@@ -13,7 +13,7 @@ namespace UnrealBuildTool.Rules
 					"Sockets"
 				});
 
-			UnsafeTypeCastWarningLevel = WarningLevel.Error;
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		}
 	}
 }

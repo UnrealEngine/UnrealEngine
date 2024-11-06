@@ -6,7 +6,7 @@ public class PhysicsControlUncookedOnly : ModuleRules
 	public PhysicsControlUncookedOnly(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]

@@ -38,6 +38,6 @@ public class EditorPerformance : ModuleRules
 			}
 		);
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }

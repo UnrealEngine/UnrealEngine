@@ -36,7 +36,7 @@ namespace UnrealBuildTool.Rules
                 DynamicallyLoadedModuleNames.Add("GeometryCacheSequencer");
             }
 
-			UnsafeTypeCastWarningLevel = WarningLevel.Error;
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		}
 	}
 }

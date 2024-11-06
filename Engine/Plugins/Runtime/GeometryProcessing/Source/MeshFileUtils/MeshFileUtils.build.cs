@@ -18,6 +18,6 @@ public class MeshFileUtils : ModuleRules
 				"GeometryCore"
 			}
 		);
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }

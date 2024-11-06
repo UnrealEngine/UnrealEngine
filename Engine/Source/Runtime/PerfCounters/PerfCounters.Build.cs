@@ -6,7 +6,7 @@ public class PerfCounters : ModuleRules
 {
 	public PerfCounters(ReadOnlyTargetRules Target) : base(Target)
 	{
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {

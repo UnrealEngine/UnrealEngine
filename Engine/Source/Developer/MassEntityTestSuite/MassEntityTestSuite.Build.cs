@@ -11,7 +11,7 @@ namespace UnrealBuildTool.Rules
 		{
 			PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-			UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
 			PublicDependencyModuleNames.AddRange(
 				new string[] {

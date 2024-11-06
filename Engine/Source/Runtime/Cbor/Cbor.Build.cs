@@ -12,7 +12,7 @@ namespace UnrealBuildTool.Rules
 					"Core",
 				}
 			);
-			UnsafeTypeCastWarningLevel = WarningLevel.Error;
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		}
     }
 }

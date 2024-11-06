@@ -26,6 +26,6 @@ public class SubversionSourceControl : ModuleRules
 			}
 		}
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }

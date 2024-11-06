@@ -41,6 +41,6 @@ public class PreLoadScreen : ModuleRules
 		}
 
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }

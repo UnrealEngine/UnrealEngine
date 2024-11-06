@@ -8,7 +8,7 @@ public class Profiler : ModuleRules
 {
 	public Profiler(ReadOnlyTargetRules Target) : base(Target)
 	{
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		PublicDependencyModuleNames.AddRange(
 			new string[] {

@@ -8,7 +8,7 @@ public class UbaCoordinatorHorde : ModuleRules
 {
 	public UbaCoordinatorHorde(ReadOnlyTargetRules Target) : base(Target)
 	{
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		StaticAnalyzerDisabledCheckers.Clear();
 
 		PrivateDependencyModuleNames.AddRange(new string[]

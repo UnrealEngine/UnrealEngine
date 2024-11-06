@@ -11,7 +11,7 @@ public class EOSOverlayInputProvider : ModuleRules
 	{
 		Type = ModuleType.CPlusPlus;
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]

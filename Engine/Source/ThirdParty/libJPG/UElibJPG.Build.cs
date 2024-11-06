@@ -11,7 +11,7 @@ public class UElibJPG : ModuleRules
 		string libJPGPath = Target.UEThirdPartySourceDirectory + "libJPG";
 		PublicSystemIncludePaths.Add(libJPGPath);
 
-		ShadowVariableWarningLevel = WarningLevel.Off;
+		CppCompileWarningSettings.ShadowVariableWarningLevel = WarningLevel.Off;
 	}
 }
 

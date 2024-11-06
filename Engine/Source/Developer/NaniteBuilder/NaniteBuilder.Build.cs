@@ -7,7 +7,7 @@ namespace UnrealBuildTool.Rules
 	{
 		public NaniteBuilder(ReadOnlyTargetRules Target) : base(Target)
 		{
-			UnsafeTypeCastWarningLevel = WarningLevel.Error;
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 			StaticAnalyzerDisabledCheckers.Add("core.StackAddressEscape");
 

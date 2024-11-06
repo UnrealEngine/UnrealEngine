@@ -21,7 +21,7 @@ public class GeometryCore : ModuleRules
 			}
 		);
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		bDisableAutoRTFMInstrumentation = true;
 	}

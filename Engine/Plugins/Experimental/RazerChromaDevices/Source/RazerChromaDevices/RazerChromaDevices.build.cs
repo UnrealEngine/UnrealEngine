@@ -9,7 +9,7 @@ namespace UnrealBuildTool.Rules
 		public RazerChromaDevices(ReadOnlyTargetRules Target) : base(Target)
 		{
 			// Enable truncation warnings in this plugin
-			UnsafeTypeCastWarningLevel = WarningLevel.Error;
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 			PublicDependencyModuleNames.AddRange(
 				new string[]

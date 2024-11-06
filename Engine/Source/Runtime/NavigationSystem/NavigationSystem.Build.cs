@@ -8,7 +8,7 @@ namespace UnrealBuildTool.Rules
     {
         public NavigationSystem(ReadOnlyTargetRules Target) : base(Target)
         {
-	        UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+	        CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
             PublicDependencyModuleNames.AddRange(
                 new string[] {

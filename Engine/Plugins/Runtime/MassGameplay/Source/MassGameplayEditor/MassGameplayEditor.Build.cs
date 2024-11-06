@@ -8,7 +8,7 @@ namespace UnrealBuildTool.Rules
 		{
 			PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-			UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
 			PublicIncludePaths.AddRange(
 			new string[] {

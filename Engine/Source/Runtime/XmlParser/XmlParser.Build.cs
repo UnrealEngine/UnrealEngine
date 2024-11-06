@@ -11,7 +11,7 @@ public class XmlParser : ModuleRules
 			{ 
 				"Core",
 			});
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		// PCH is disabled here otherwise the module will use Core's shared PCH and fail to compile due
 		// to a clash with UE_DEFINE_LEGACY_MATH_CONSTANT_MACRO_NAMES being defined in UnrealMathUtility.h.

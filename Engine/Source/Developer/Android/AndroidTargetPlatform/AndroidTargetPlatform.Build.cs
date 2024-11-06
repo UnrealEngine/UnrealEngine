@@ -6,7 +6,7 @@ public class AndroidTargetPlatform : ModuleRules
 {
 	public AndroidTargetPlatform(ReadOnlyTargetRules Target) : base(Target)
 	{
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		BinariesSubFolder = "Android";
 		SDKVersionRelevantPlatforms.Add(UnrealTargetPlatform.Android);
 

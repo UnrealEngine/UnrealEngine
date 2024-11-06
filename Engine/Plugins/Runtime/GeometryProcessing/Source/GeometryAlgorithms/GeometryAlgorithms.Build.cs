@@ -26,7 +26,7 @@ public class GeometryAlgorithms : ModuleRules
 				"Eigen",
 			}
 		);
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		// fTetWild can optinally use TBB for multithreading, but it is not consistently faster to do so; currently default-disabled
 		bool bUseTBB = false;

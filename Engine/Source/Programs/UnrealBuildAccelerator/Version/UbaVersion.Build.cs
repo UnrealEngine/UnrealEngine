@@ -7,7 +7,7 @@ public class UbaVersion : ModuleRules
 {
 	public UbaVersion(ReadOnlyTargetRules Target) : base(Target)
 	{
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		PCHUsage = PCHUsageMode.NoPCHs;
 
 		string StringPrefix = Target.Platform.IsInGroup(UnrealPlatformGroup.Windows) ? "L" : "";

@@ -67,7 +67,7 @@ namespace UnrealBuildTool.Rules
 		public GameInputBase(ReadOnlyTargetRules Target) : base(Target)
 		{
 			// Enable truncation warnings in this plugin
-			UnsafeTypeCastWarningLevel = WarningLevel.Error;
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 			// Uncomment this line to make for easier debugging
 			//OptimizeCode = CodeOptimization.Never;

@@ -33,6 +33,6 @@ public class GeometryCache : ModuleRules
             PrivateDependencyModuleNames.Add("UnrealEd");
         }
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }

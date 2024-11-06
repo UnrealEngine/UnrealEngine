@@ -7,7 +7,7 @@ public class UbaTestApp : ModuleRules
 {
 	public UbaTestApp(ReadOnlyTargetRules Target) : base(Target)
 	{
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		PrivateDefinitions.AddRange(new string[] {
 			"_CONSOLE",

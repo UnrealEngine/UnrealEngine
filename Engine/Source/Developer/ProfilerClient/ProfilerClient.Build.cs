@@ -9,7 +9,7 @@ namespace UnrealBuildTool.Rules
 	{
 		public ProfilerClient(ReadOnlyTargetRules Target) : base(Target)
 		{
-			UnsafeTypeCastWarningLevel = WarningLevel.Error;
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 			PublicIncludePathModuleNames.Add("ProfilerService");
 

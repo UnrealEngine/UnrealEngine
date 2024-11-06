@@ -37,6 +37,6 @@ public class DerivedDataEditor : ModuleRules
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
 			});
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }

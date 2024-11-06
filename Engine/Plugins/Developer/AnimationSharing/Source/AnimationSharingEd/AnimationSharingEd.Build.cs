@@ -21,6 +21,6 @@ public class AnimationSharingEd : ModuleRules
             }
 		);
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }

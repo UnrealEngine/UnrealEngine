@@ -21,7 +21,7 @@ public class Eigen : ModuleRules
 		PublicDefinitions.Add("EIGEN_STRONG_INLINE=inline");
 		PublicDefinitions.Add("EIGEN_UE_OVERRIDE_ALLOCATORS=1");
 
-		ShadowVariableWarningLevel = WarningLevel.Off;
+		CppCompileWarningSettings.ShadowVariableWarningLevel = WarningLevel.Off;
 		bDisableStaticAnalysis = true;
 	}
 }

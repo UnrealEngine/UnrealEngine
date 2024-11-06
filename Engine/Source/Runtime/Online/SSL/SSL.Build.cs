@@ -54,6 +54,6 @@ public class SSL : ModuleRules
 			PublicDefinitions.Add("WITH_SSL=0");
 		}
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }

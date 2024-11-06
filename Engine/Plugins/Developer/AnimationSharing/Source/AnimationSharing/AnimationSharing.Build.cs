@@ -22,6 +22,6 @@ public class AnimationSharing : ModuleRules
             PrivateDependencyModuleNames.Add("TargetPlatform");
         }
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }

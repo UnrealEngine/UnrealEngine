@@ -9,7 +9,7 @@ namespace UnrealBuildTool.Rules
 			StaticAnalyzerDisabledCheckers.Add("core.uninitialized.ArraySubscript");
 
 			// For boost:: and TBB:: code
-			//UndefinedIdentifierWarningLevel = WarningLevel.Off;
+			//CppCompileWarningSettings.UndefinedIdentifierWarningLevel = WarningLevel.Off;
 			//bUseRTTI = true;
 			/*
             PublicIncludePaths.AddRange(

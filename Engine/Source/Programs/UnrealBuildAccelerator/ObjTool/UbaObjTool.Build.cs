@@ -9,7 +9,7 @@ public class UbaObjTool : ModuleRules
 	{
 		PrivatePCHHeaderFile = "../Core/Public/UbaCorePch.h";
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		StaticAnalyzerDisabledCheckers.Clear();
 
 		PrivateDependencyModuleNames.AddRange(new string[] {

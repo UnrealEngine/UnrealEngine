@@ -7,7 +7,7 @@ public class UniversalObjectLocatorEditor : ModuleRules
 	public UniversalObjectLocatorEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		// @todo: this is temporarily disabled due to some MovieScene code not compiling
-		//UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		//CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		PublicDependencyModuleNames.AddRange(
 			new string[] {

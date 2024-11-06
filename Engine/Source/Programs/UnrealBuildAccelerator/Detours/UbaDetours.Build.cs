@@ -8,7 +8,7 @@ public class UbaDetours : ModuleRules
 {
 	public UbaDetours(ReadOnlyTargetRules Target) : base(Target)
 	{
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		StaticAnalyzerDisabledCheckers.Clear();
 		bUseUnity = false;
 

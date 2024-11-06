@@ -6,7 +6,7 @@ namespace UnrealBuildTool.Rules
 	{
 		public StateTreeModule(ReadOnlyTargetRules Target) : base(Target)
 		{
-			UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
 			PublicIncludePaths.AddRange(
 				new string[] {
@@ -31,7 +31,7 @@ namespace UnrealBuildTool.Rules
 				}
 			);
 
-			UnsafeTypeCastWarningLevel = WarningLevel.Error;
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 			if (Target.bBuildEditor)
 			{

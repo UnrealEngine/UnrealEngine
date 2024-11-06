@@ -35,6 +35,6 @@ public class AlembicLibrary : ModuleRules
             }
         );
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }

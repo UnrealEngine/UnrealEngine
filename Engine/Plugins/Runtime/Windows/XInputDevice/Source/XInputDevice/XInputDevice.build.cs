@@ -9,7 +9,7 @@ namespace UnrealBuildTool.Rules
 		public XInputDevice(ReadOnlyTargetRules Target) : base(Target)
 		{
 			// Enable cast warnings as errors
-			UnsafeTypeCastWarningLevel = WarningLevel.Error;
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 			
 			PublicDependencyModuleNames.AddRange(
 				new string[]

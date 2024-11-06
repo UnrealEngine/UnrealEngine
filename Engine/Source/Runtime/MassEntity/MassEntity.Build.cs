@@ -8,7 +8,7 @@ public class MassEntity : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
 		PublicDependencyModuleNames.AddRange(
 			new string[] {

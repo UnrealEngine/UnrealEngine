@@ -25,6 +25,6 @@ public class GitSourceControl : ModuleRules
 			PrivateDependencyModuleNames.Add("UnrealEd");
 		}
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }

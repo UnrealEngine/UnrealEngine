@@ -48,6 +48,6 @@ public class OutputLog : ModuleRules
 			PrivateDependencyModuleNames.Add("Engine");
 		}
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }

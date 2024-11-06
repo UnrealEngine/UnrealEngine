@@ -6,7 +6,7 @@ namespace UnrealBuildTool.Rules
 	{
 		public SynthBenchmark(ReadOnlyTargetRules Target) : base(Target)
 		{
-			UnsafeTypeCastWarningLevel = WarningLevel.Error;
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 			PublicDependencyModuleNames.AddRange(
 				new string[]

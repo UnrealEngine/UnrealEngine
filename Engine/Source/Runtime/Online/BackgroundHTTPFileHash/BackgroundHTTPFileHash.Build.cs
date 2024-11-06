@@ -13,6 +13,6 @@ public class BackgroundHTTPFileHash : ModuleRules
             }
         );
 
-        UnsafeTypeCastWarningLevel = WarningLevel.Error;
+        CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
     }
 }

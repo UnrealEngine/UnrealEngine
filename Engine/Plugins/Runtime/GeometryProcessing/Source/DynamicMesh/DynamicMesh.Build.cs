@@ -27,7 +27,7 @@ public class DynamicMesh : ModuleRules
 				"Eigen"
 			}
 		);
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		bDisableAutoRTFMInstrumentation = true;
 	}

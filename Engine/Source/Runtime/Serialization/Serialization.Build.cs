@@ -17,7 +17,7 @@ namespace UnrealBuildTool.Rules
 				new string[] {
 					"CoreUObject",
 				});
-			UnsafeTypeCastWarningLevel = WarningLevel.Error;
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		}
 	}
 }

@@ -6,7 +6,7 @@ public class UnrealInsights : ModuleRules
 {
 	public UnrealInsights(ReadOnlyTargetRules Target) : base(Target)
 	{
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		PublicIncludePathModuleNames.Add("Launch");
 

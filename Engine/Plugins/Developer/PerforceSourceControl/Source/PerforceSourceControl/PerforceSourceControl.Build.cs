@@ -37,6 +37,6 @@ public class PerforceSourceControl : ModuleRules
 			AddEngineThirdPartyPrivateStaticDependencies(Target, "zlib");
 		}
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }

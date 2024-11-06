@@ -14,6 +14,6 @@ public class IoStoreHttpClient : ModuleRules
 			}
 		);
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error; 
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error; 
 	}
 }

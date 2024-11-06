@@ -6,7 +6,7 @@ public class TraceAnalysis : ModuleRules
 {
 	public TraceAnalysis(ReadOnlyTargetRules Target) : base(Target)
 	{
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		// Asio does not compile with C++20, remove if updated
 		CppStandard = CppStandardVersion.Cpp17;

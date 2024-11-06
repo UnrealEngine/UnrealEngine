@@ -7,7 +7,7 @@ public class VirtualizationEditor : ModuleRules
 	public VirtualizationEditor(ReadOnlyTargetRules Target)
 		 : base(Target)
 	{
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[]

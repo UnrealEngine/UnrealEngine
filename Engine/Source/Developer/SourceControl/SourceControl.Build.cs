@@ -75,6 +75,6 @@ public class SourceControl : ModuleRules
 			PrecompileForTargets = PrecompileTargetsType.Any;
 		}
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 	}
 }

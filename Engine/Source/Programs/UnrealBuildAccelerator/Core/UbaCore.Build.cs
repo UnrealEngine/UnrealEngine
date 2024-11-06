@@ -7,7 +7,7 @@ public class UbaCore : ModuleRules
 {
 	public UbaCore(ReadOnlyTargetRules Target) : base(Target)
 	{
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		StaticAnalyzerDisabledCheckers.Clear();
 
 		PrivatePCHHeaderFile = "Public/UbaCorePch.h";

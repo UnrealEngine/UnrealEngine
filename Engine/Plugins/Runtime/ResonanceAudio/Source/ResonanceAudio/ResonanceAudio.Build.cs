@@ -65,7 +65,7 @@ public class ResonanceAudio : ModuleRules
             PrivateDependencyModuleNames.Add("Landscape");
         }
 
-		ShadowVariableWarningLevel = WarningLevel.Off;
+		CppCompileWarningSettings.ShadowVariableWarningLevel = WarningLevel.Off;
 
         AddEngineThirdPartyPrivateStaticDependencies(Target,
                 "UEOgg",

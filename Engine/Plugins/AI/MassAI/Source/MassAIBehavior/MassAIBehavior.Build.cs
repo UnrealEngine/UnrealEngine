@@ -6,7 +6,7 @@ namespace UnrealBuildTool.Rules
 	{
 		public MassAIBehavior(ReadOnlyTargetRules Target) : base(Target)
 		{
-			UnsafeTypeCastWarningLevel = WarningLevel.Warning;
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Warning;
 
 			PrivateIncludePathModuleNames.AddRange(
 				new string[] {

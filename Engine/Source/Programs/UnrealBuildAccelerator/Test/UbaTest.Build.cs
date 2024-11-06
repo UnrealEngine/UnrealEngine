@@ -9,7 +9,7 @@ public class UbaTest : ModuleRules
 	{
 		PrivatePCHHeaderFile = "../Core/Public/UbaCorePch.h";
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		PrivateDependencyModuleNames.AddRange(new string[] {
 			"UbaCommon",

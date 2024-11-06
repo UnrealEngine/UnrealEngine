@@ -64,7 +64,7 @@ public class CoreUObject : ModuleRules
 			PublicDefinitions.Add("WITH_VERSE_COMPILER=0");
 		}
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		if (Target.bBuildWithEditorOnlyData)
 		{

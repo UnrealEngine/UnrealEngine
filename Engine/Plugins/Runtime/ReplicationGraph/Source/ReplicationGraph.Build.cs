@@ -17,7 +17,7 @@ public class ReplicationGraph : ModuleRules
 			}
 		);
 
-		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 
 		SetupGameplayDebuggerSupport(Target);
 	}

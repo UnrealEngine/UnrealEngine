@@ -17,7 +17,7 @@ namespace UnrealBuildTool.Rules
 					"Json"
 				} );
 
-			UnsafeTypeCastWarningLevel = WarningLevel.Error;
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		}
 	}
 }
