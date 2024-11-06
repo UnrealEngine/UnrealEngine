@@ -371,7 +371,7 @@ bool UGameplayAbility::DoesAbilitySatisfyTagRequirements(const UAbilitySystemCom
 	};
 
 	// Start by checking all of the blocked tags first (so OptionalRelevantTags will contain blocked tags first)
-	CheckForBlocked(AbilitySystemComponent.GetBlockedAbilityTags(), GetAssetTags());
+	CheckForBlocked(GetAssetTags(), AbilitySystemComponent.GetBlockedAbilityTags());
 	CheckForBlocked(AbilitySystemComponent.GetOwnedGameplayTags(), ActivationBlockedTags);
 	if (SourceTags != nullptr)
 	{
