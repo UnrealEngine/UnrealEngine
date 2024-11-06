@@ -378,6 +378,15 @@ void InstanceCull(
 				Cull.bSkipCullGlobalClipPlane = true;
 			}
 
+#if SUPPORT_FIRST_PERSON_RENDERING
+			if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON_PRIMITIVE) != 0)
+			{
+				// First person primitives potentially deform the geometry outside of its bounds in a view dependent way. They are very unlikely to be occluded anyways,
+				// so to avoid falsely culling them, it is better to simply don't occlusion cull them at all.
+				Cull.bSkipCullHZB = true;
+			}
+#endif // SUPPORT_FIRST_PERSON_RENDERING
+
 			Cull.Distance(PrimitiveData);
 			bool bCacheAsStatic = false;
 
@@ -660,6 +669,15 @@ void ProcessPrimaryView(const bool bIsOrtho, FPrimitiveSceneData PrimitiveData, 
 		Cull.bSkipCullFrustum = true;
 		Cull.bSkipCullGlobalClipPlane = true;
 	}
+
+#if SUPPORT_FIRST_PERSON_RENDERING
+	if ((PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON_PRIMITIVE) != 0)
+	{
+		// First person primitives potentially deform the geometry outside of its bounds in a view dependent way. They are very unlikely to be occluded anyways,
+		// so to avoid falsely culling them, it is better to simply don't occlusion cull them at all.
+		Cull.bSkipCullHZB = true;
+	}
+#endif // SUPPORT_FIRST_PERSON_RENDERING
 	
 	Cull.Distance( PrimitiveData );
 	bool bCacheAsStatic = false;
