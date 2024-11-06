@@ -2208,6 +2208,7 @@ static void ReplaceObjectHelper(UObject*& OldObject, UClass* OldClass, UObject*&
 	}
 
 	EObjectFlags OldFlags = OldObject->GetFlags();
+	UPackage* OldExternalPackage = OldObject->GetExternalPackage();
 
 	FName OldName(OldObject->GetFName());
 
@@ -2267,7 +2268,7 @@ static void ReplaceObjectHelper(UObject*& OldObject, UClass* OldClass, UObject*&
 		}
 
 		FMakeClassSpawnableOnScope TemporarilySpawnable(NewClass);
-		NewUObject = NewObject<UObject>(DestinationOuter, NewClass, NewName, RF_NoFlags, NewArchetype);
+		NewUObject = NewObject<UObject>(DestinationOuter, NewClass, NewName, RF_NoFlags, NewArchetype, false, nullptr, OldExternalPackage);
 	}
 
 	check(NewUObject != nullptr);
