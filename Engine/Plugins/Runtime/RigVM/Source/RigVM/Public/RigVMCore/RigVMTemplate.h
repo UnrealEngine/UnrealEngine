@@ -29,6 +29,7 @@ struct FRigVMTemplate;
 struct FRigVMDispatchContext;
 struct FRigVMUserDefinedTypeResolver;
 struct FRigVMRegistry_NoLock;
+class FRigVMTypeCacheScope_NoLock;
 
 typedef TMap<FName, TRigVMTypeIndex> FRigVMTemplateTypeMap;
 
