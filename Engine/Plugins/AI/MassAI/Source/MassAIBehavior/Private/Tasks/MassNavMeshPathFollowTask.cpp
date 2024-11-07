@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Tasks/MassNavMeshPathFollowTask.h"
+#include "Tasks/MassNavMeshPathfollowTask.h"
 
 #include "MassAIBehaviorTypes.h"
 #include "MassCommonFragments.h"

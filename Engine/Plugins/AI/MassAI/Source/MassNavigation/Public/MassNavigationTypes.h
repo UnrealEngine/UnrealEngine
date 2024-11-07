@@ -29,3 +29,22 @@ enum class EMassMovementAction : uint8
 	Move,		// Move or keep on moving.
 	Animate,	// Animation has control over the transform
 };
+
+/** Target location used by tasks */
+USTRUCT()
+struct MASSNAVIGATION_API FMassTargetLocation
+{
+	GENERATED_BODY()
+
+	void Reset()
+	{
+		EndOfPathPosition.Reset();
+		EndOfPathIntent = EMassMovementAction::Move;
+	}
+	
+	/** Optional end of path location. */
+	TOptional<FVector> EndOfPathPosition;
+
+	/** Movement intent at the end of the path */
+	EMassMovementAction EndOfPathIntent = EMassMovementAction::Move;
+};

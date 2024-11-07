@@ -14,25 +14,6 @@ struct FMassMoveTargetFragment;
 struct FAgentRadiusFragment;
 struct FMassMovementParameters;
 
-/** Target location used by FMassNavMeshPathFollowTask */
-USTRUCT()
-struct MASSAIBEHAVIOR_API FMassTargetLocation
-{
-	GENERATED_BODY()
-
-	void Reset()
-	{
-		EndOfPathPosition.Reset();
-		EndOfPathIntent = EMassMovementAction::Move;
-	}
-	
-	/** Optional end of path location. */
-	TOptional<FVector> EndOfPathPosition;
-
-	/** Movement intent at the end of the path */
-	EMassMovementAction EndOfPathIntent = EMassMovementAction::Move;
-};
-
 /** FMassNavMeshPathFollowTask movement parameters */
 USTRUCT()
 struct MASSAIBEHAVIOR_API FMassNavMeshPathFollowTaskInstanceData
