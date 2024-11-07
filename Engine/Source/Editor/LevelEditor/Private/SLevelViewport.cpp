@@ -1960,7 +1960,10 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 				FToolMenuSection& LeftSection = ViewportToolbarMenu->FindOrAddSection("Left");
 
 				LeftSection.AddEntry(UE::UnrealEd::CreateTransformsSubmenu());
+				UE::LevelEditor::ExtendTransformSubmenu("LevelEditor.ViewportToolbar.Transform");
+
 				LeftSection.AddEntry(UE::UnrealEd::CreateSnappingSubmenu());
+				UE::LevelEditor::ExtendSnappingSubmenu("LevelEditor.ViewportToolbar.Snapping");
 			}
 
 			// Add the right-aligned part of the viewport toolbar.

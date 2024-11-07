@@ -51,4 +51,6 @@ FToolMenuEntry CreateSettingsSubmenu();
 FToolMenuEntry CreateViewportSizingSubmenu();
 
 void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName);
+void ExtendTransformSubmenu(FName InTransformSubmenuName);
+void ExtendSnappingSubmenu(FName InSnappingSubmenuName);
 } // namespace UE::LevelEditor

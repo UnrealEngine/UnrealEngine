@@ -232,52 +232,6 @@ FToolMenuEntry CreateActorSnapDistanceEntry()
 	return SnapDistance;
 }
 
-FToolMenuEntry CreateActorSnapCheckboxMenu()
-{
-	FNewToolMenuDelegate MakeMenuDelegate = FNewToolMenuDelegate::CreateLambda(
-		[](UToolMenu* Submenu)
-		{
-			// Add "Actor snapping" widget.
-			{
-				FToolMenuSection& ActorSnappingSection =
-					Submenu->FindOrAddSection("ActorSnapping", LOCTEXT("ActorSnappingLabel", "Actor Snapping"));
-				ActorSnappingSection.AddEntry(CreateActorSnapDistanceEntry());
-			}
-		}
-	);
-
-	FToolUIAction CheckboxMenuAction;
-	{
-		CheckboxMenuAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda(
-			[](const FToolMenuContext& InContext)
-			{
-				if (ULevelEditorViewportSettings* Settings = GetMutableDefault<ULevelEditorViewportSettings>())
-				{
-					Settings->bEnableActorSnap = !Settings->bEnableActorSnap;
-				}
-			}
-		);
-		CheckboxMenuAction.GetActionCheckState = FToolMenuGetActionCheckState::CreateLambda(
-			[](const FToolMenuContext& InContext)
-			{
-				return GetDefault<ULevelEditorViewportSettings>()->bEnableActorSnap ? ECheckBoxState::Checked
-																					: ECheckBoxState::Unchecked;
-			}
-		);
-	}
-
-	FToolMenuEntry ActorSnapping = FToolMenuEntry::InitSubMenu(
-		"ActorSnapping",
-		LOCTEXT("ActorSnapLabel", "Actor"),
-		FLevelEditorCommands::Get().EnableActorSnap->GetDescription(),
-		MakeMenuDelegate,
-		CheckboxMenuAction,
-		EUserInterfaceActionType::ToggleButton
-	);
-
-	return ActorSnapping;
-}
-
 FToolMenuEntry CreateLocationSnapCheckboxMenu()
 {
 	const FName LocationSnapName = "LocationSnap";
@@ -762,11 +716,6 @@ FToolMenuEntry CreateTransformsSubmenu()
 				{
 					FToolMenuSection& GizmoSection = Submenu->FindOrAddSection("Gizmo", LOCTEXT("GizmoLabel", "Gizmo"));
 
-					GizmoSection.AddMenuEntry(
-						FLevelEditorCommands::Get().ShowTransformWidget,
-						LOCTEXT("ShowTransformGizmoLabel", "Show Transform Gizmo")
-					);
-
 					TSharedRef<SWidget> GizmoScaleWidget =
 						// clang-format off
 						SNew(SHorizontalBox)
@@ -806,31 +755,6 @@ FToolMenuEntry CreateTransformsSubmenu()
 					GizmoSection.AddEntry(FToolMenuEntry::InitWidget(
 						"GizmoScale", GizmoScaleWidget, LOCTEXT("GizmoScaleLabel", "Gizmo Scale")
 					));
-				}
-
-				{
-					FToolMenuSection& SelectionSection =
-						Submenu->FindOrAddSection("Selection", LOCTEXT("SelectionLabel", "Selection"));
-
-					SelectionSection.AddMenuEntry(
-						FLevelEditorCommands::Get().AllowTranslucentSelection,
-						LOCTEXT("SelectionAllowTranslucentSelectionLabel", "Translucent Objects")
-					);
-
-					SelectionSection.AddMenuEntry(
-						FLevelEditorCommands::Get().AllowGroupSelection,
-						LOCTEXT("SelectionAllowGroupSelectionLabel", "Select Groups")
-					);
-
-					SelectionSection.AddMenuEntry(
-						FLevelEditorCommands::Get().StrictBoxSelect,
-						LOCTEXT("SelectionStrictBoxSelectLabel", "Strict Marquee Selection")
-					);
-
-					SelectionSection.AddMenuEntry(
-						FLevelEditorCommands::Get().TransparentBoxSelect,
-						LOCTEXT("SelectionTransparentBoxSelectLabel", "Marquee Select Occluded")
-					);
 				}
 			}
 		)
@@ -1153,18 +1077,6 @@ FToolMenuEntry CreateSnappingSubmenu()
 				SnappingSection.AddEntry(Private::CreateLocationSnapCheckboxMenu()).SetShowInToolbarTopLevel(true);
 				SnappingSection.AddEntry(Private::CreateRotationSnapCheckboxMenu()).SetShowInToolbarTopLevel(true);
 				SnappingSection.AddEntry(Private::CreateScaleSnapCheckboxMenu()).SetShowInToolbarTopLevel(true);
-				SnappingSection.AddEntry(Private::CreateActorSnapCheckboxMenu());
-
-				FToolMenuEntry SocketSnapping =
-					FToolMenuEntry::InitMenuEntry(FLevelEditorCommands::Get().ToggleSocketSnapping);
-				SocketSnapping.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
-				SocketSnapping.Label = LOCTEXT("SocketSnapLabel", "Socket");
-				SnappingSection.AddEntry(SocketSnapping);
-
-				FToolMenuEntry VertexSnapping = FToolMenuEntry::InitMenuEntry(FLevelEditorCommands::Get().EnableVertexSnap);
-				VertexSnapping.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
-				VertexSnapping.Label = LOCTEXT("VertexSnapLabel", "Vertex");
-				SnappingSection.AddEntry(VertexSnapping);
 			}
 		)
 	);
