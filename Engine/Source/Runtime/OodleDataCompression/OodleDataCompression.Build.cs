@@ -9,7 +9,7 @@ using UnrealBuildTool;
 //{
 	public class OodleDataCompression : ModuleRules
 	{
-		protected virtual string OodleVersion { get { return "2.9.12"; } }
+		protected virtual string OodleVersion { get { return "2.9.13"; } }
 
 		// Platform Extensions need to override these
 		protected virtual string LibRootDirectory { get { return PlatformModuleDirectory; } }
