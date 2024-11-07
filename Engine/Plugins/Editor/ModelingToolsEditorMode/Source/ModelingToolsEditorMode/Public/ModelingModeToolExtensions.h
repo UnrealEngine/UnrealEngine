@@ -9,6 +9,10 @@
 class UInteractiveToolsContext;
 class FUICommandInfo;
 class UInteractiveToolBuilder;
+namespace UE
+{
+	class IInteractiveToolCommandsInterface;
+}
 
 
 // dummy class for extension API below
@@ -45,6 +49,12 @@ struct MODELINGTOOLSEDITORMODE_API FExtensionToolDescription
 	TSharedPtr<FUICommandInfo> ToolCommand;
 	/** Builder for the Tool. This can be null if FExtensionToolQueryInfo.bIsInfoQueryOnly is true. */
 	UInteractiveToolBuilder* ToolBuilder = nullptr;
+	/**
+	 * Optional lambda that returns this tool's hotkey commands object, if one exists, so that
+	 *  those commands can be properly bound/unbound when tool starts/ends. E.g. this will be
+	 *  something like "return FThisExtensionToolCommands::Get();"
+	 */
+	TFunction<const UE::IInteractiveToolCommandsInterface&()> ToolCommandsGetter = nullptr;
 };
 
 /**

@@ -9,7 +9,28 @@
 #include "StandardToolModeCommands.h"
 #include "Styling/ISlateStyle.h"
 
-
+namespace UE
+{
+	/**
+	 * Interface for functions that get called on command objects on tool start/end. Used to allow the caller to
+	 *  not know the class at compile time, so that, for instance, tools injected via a plugin can still have
+	 *  hotkey support.
+	 * The command object's RegisterCommands() function still needs to be called in the module's startup method,
+	 *  but then this interface can be provided to the host to call when the tool starts/ends.
+	 */
+	class IInteractiveToolCommandsInterface
+	{
+	public:
+		/**
+		 * Bind any of the registered UICommands to the given Tool, if they are compatible.
+		 */
+		virtual void BindCommandsForCurrentTool(TSharedPtr<FUICommandList> UICommandList, UInteractiveTool* Tool) const = 0;
+		/**
+		 * Unbind all of the currently-registered commands
+		 */
+		virtual void UnbindActiveCommands(TSharedPtr<FUICommandList> UICommandList) const = 0;
+	};
+}
 
 /**
  * TInteractiveToolCommands is a base class that handles connecting up Tool Actions 
@@ -25,7 +46,8 @@
  *    - in your EdModeImpl::InputKey override, call UICommandList->ProcessCommandBindings()
  */
 template<typename CommandContextType>
-class TInteractiveToolCommands : public TCommands<CommandContextType>
+class TInteractiveToolCommands : public TCommands<CommandContextType>, 
+	public UE::IInteractiveToolCommandsInterface
 {
 
 public:
@@ -39,12 +61,12 @@ public:
 	/**
 	 * Bind any of the registered UICommands to the given Tool, if they are compatible.
 	 */
-	virtual void BindCommandsForCurrentTool(TSharedPtr<FUICommandList> UICommandList, UInteractiveTool* Tool) const;
+	virtual void BindCommandsForCurrentTool(TSharedPtr<FUICommandList> UICommandList, UInteractiveTool* Tool) const override;
 
 	/**
 	 * Unbind all of the currently-registered commands
 	 */
-	virtual void UnbindActiveCommands(TSharedPtr<FUICommandList> UICommandList) const;
+	virtual void UnbindActiveCommands(TSharedPtr<FUICommandList> UICommandList) const override;
 
 
 	//

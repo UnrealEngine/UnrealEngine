@@ -161,7 +161,7 @@ FDateTime UModelingToolsEditorMode::LastToolStartTimestamp;
 
 FDelegateHandle UModelingToolsEditorMode::GlobalModelingWorldTeardownEventHandle;
 
-namespace
+namespace ModelingToolsEditorModeLocals
 {
 const FName ModelingModeOwnerName = "ModelingModeViewportToolbar";
 	
@@ -287,6 +287,8 @@ void UModelingToolsEditorMode::Tick(FEditorViewportClient* ViewportClient, float
 
 void UModelingToolsEditorMode::Enter()
 {
+	using namespace ModelingToolsEditorModeLocals;
+
 	UEdMode::Enter();
 
 	const UModelingToolsEditorModeSettings* ModelingModeSettings = GetDefault<UModelingToolsEditorModeSettings>();
@@ -870,6 +872,7 @@ void UModelingToolsEditorMode::Enter()
 				UE_LOG(LogTemp, Log, TEXT("%s - Registering Tool [%s]"), *ExtensionPrefix, *ToolInfo.ToolName.ToString());
 
 				RegisterTool(ToolInfo.ToolCommand, ToolInfo.ToolName.ToString(), ToolInfo.ToolBuilder);
+				ExtensionToolToInfo.Add(ToolInfo.ToolName.ToString(), ToolInfo);
 			}
 
 			TArray<TSubclassOf<UToolTargetFactory>> ExtensionToolTargetFactoryClasses;
@@ -1270,6 +1273,8 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 
  void UModelingToolsEditorMode::PopulateModelingModeViewportToolbar(const FName InMenuName, const TSharedPtr<const FUICommandList>& InCommandList)
 {
+	 using namespace ModelingToolsEditorModeLocals;
+
 	FToolMenuOwnerScoped ScopeOwner(ModelingModeOwnerName);
 	UToolMenu* const Menu = UToolMenus::Get()->ExtendMenu(InMenuName);
 	
@@ -1338,7 +1343,7 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 
 void UModelingToolsEditorMode::RemoveModelingModeViewportToolbarExtensions()
 {
-	UToolMenus::Get()->UnregisterOwnerByName(ModelingModeOwnerName);
+	UToolMenus::Get()->UnregisterOwnerByName(ModelingToolsEditorModeLocals::ModelingModeOwnerName);
 }
 
 void UModelingToolsEditorMode::OnToolsContextRender(IToolsContextRenderAPI* RenderAPI)
@@ -1626,6 +1631,8 @@ void UModelingToolsEditorMode::OnToolPostBuild(
 
 void UModelingToolsEditorMode::OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool)
 {
+	using namespace ModelingToolsEditorModeLocals;
+
 	// disable slate throttling so that Tool background computes responding to sliders can properly be processed
 	// on Tool Tick. Otherwise, when a Tool kicks off a background update in a background thread, the computed
 	// result will be ignored until the user moves the slider, ie you cannot hold down the mouse and wait to see
@@ -1635,7 +1642,11 @@ void UModelingToolsEditorMode::OnToolStarted(UInteractiveToolManager* Manager, U
 	bIsToolActive = true;
 
 	FModelingToolActionCommands::UpdateToolCommandBinding(Tool, Toolkit->GetToolkitCommands(), false);
-	
+	if (TryGetExtensionToolCommandGetter(Manager, Tool, ExtensionToolCommandsGetter) && ensure(ExtensionToolCommandsGetter))
+	{
+		ExtensionToolCommandsGetter().BindCommandsForCurrentTool(Toolkit->GetToolkitCommands(), Tool);
+	}
+
 	if( FEngineAnalytics::IsAvailable() )
 	{
 		FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.MeshModelingMode.ToolStarted"),
@@ -1653,12 +1664,19 @@ void UModelingToolsEditorMode::OnToolStarted(UInteractiveToolManager* Manager, U
 
 void UModelingToolsEditorMode::OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool)
 {
+	using namespace ModelingToolsEditorModeLocals;
+
 	// re-enable slate throttling (see OnToolStarted)
 	FSlateThrottleManager::Get().DisableThrottle(false);
 
 	bIsToolActive = false;
 
 	FModelingToolActionCommands::UpdateToolCommandBinding(Tool, Toolkit->GetToolkitCommands(), true);
+	if (ExtensionToolCommandsGetter)
+	{
+		ExtensionToolCommandsGetter().UnbindActiveCommands(Toolkit->GetToolkitCommands());
+		ExtensionToolCommandsGetter = nullptr;
+	}
 	
 	// We may require a gizmo location update despite not having changed the selection (transform tool,
 	// edit pivot, etc).
@@ -1677,6 +1695,30 @@ void UModelingToolsEditorMode::OnToolEnded(UInteractiveToolManager* Manager, UIn
 	{
 		ToolsContextCursorAPI->ClearCursorOverride();		
 	}
+}
+
+bool UModelingToolsEditorMode::TryGetExtensionToolCommandGetter(
+	UInteractiveToolManager* Manager, UInteractiveTool* Tool, 
+	TFunction<const UE::IInteractiveToolCommandsInterface& ()>& GetterOut) const
+{
+	if (!ensure(Manager && Tool)
+		|| Manager->GetActiveTool(EToolSide::Mouse) != Tool)
+	{
+		return false;
+	}
+
+	FString ToolName = Manager->GetActiveToolName(EToolSide::Mouse);
+	if (ToolName.IsEmpty())
+	{
+		return false;
+	}
+	const FExtensionToolDescription* ToolDescription = ExtensionToolToInfo.Find(ToolName);
+	if (!ToolDescription || !ToolDescription->ToolCommandsGetter)
+	{
+		return false;
+	}
+	GetterOut = ToolDescription->ToolCommandsGetter;
+	return true;
 }
 
 void UModelingToolsEditorMode::BindCommands()

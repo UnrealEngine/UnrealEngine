@@ -4,9 +4,14 @@
 
 #include "Tools/LegacyEdModeWidgetHelpers.h"
 
+#include "ModelingModeToolExtensions.h" // FExtensionToolDescription
 
 #include "ModelingToolsEditorMode.generated.h"
 
+namespace UE
+{
+	class IInteractiveToolCommandsInterface;
+}
 class IToolsContextRenderAPI;
 enum class EModelingModeActionCommands;
 enum class EToolSide;
@@ -174,6 +179,15 @@ private:
 	static void PopulateModelingModeViewportToolbar(const FName InMenuName, const TSharedPtr<const FUICommandList>& InCommandList);
 	// remove modeling-mode-specific portion of new viewport toolbar
 	static void RemoveModelingModeViewportToolbarExtensions();
+
+	// Support extension tools having their own hotkey classes
+	TMap<FString, FExtensionToolDescription> ExtensionToolToInfo;
+	// Note: this will only work when the given tool is active, because we get the tool identifier
+	//  out of the manager using GetActiveToolName
+	bool TryGetExtensionToolCommandGetter(UInteractiveToolManager* Manager, UInteractiveTool* Tool, 
+		TFunction<const UE::IInteractiveToolCommandsInterface&()>& GetterOut) const;
+	// Used to unbind extension tool commands
+	TFunction<const UE::IInteractiveToolCommandsInterface& ()> ExtensionToolCommandsGetter;
 };
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
