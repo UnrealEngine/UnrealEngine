@@ -746,9 +746,6 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 
 	Actor->CheckDefaultSubobjects();
 
-	// Broadcast notification of spawn
-	OnActorSpawned.Broadcast(Actor);
-
 #if WITH_EDITOR
 	if (GIsEditor)
 	{
@@ -760,9 +757,6 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 		GEngine->BroadcastLevelActorAdded(Actor);
 	}
 #endif
-
-	// Add this newly spawned actor to the network actor list. Do this after PostSpawnInitialize so that actor has "finished" spawning.
-	AddNetworkActor( Actor );
 
 	return Actor;
 }

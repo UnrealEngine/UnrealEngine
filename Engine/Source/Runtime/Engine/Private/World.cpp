@@ -5998,6 +5998,15 @@ void UWorld::RemoveOnActorSpawnedHandler(FDelegateHandle InHandle) const
 	OnActorSpawned.Remove(InHandle);
 }
 
+void UWorld::OnActorFinishedSpawning(AActor* Actor)
+{
+	// Broadcast notification of spawn
+	OnActorSpawned.Broadcast(Actor);
+
+	// Add this newly spawned actor to the network actor list
+	AddNetworkActor(Actor);
+}
+
 FDelegateHandle UWorld::AddOnActorPreSpawnInitialization(const FOnActorSpawned::FDelegate& InHandler) const
 {
 	return OnActorPreSpawnInitialization.Add(InHandler);

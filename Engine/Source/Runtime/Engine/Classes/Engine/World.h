@@ -2732,6 +2732,9 @@ public:
 	/** Remove a listener for OnActorSpawned events */
 	void RemoveOnActorSpawnedHandler( FDelegateHandle InHandle ) const;
 
+	/** Notify the World that an Actor has finished spawning (all OnActorSpawnedHandlers will run) */
+	void OnActorFinishedSpawning(AActor* Actor);
+
 	/** Add a listener for OnActorPreSpawnInitialization events */
 	FDelegateHandle AddOnActorPreSpawnInitialization(const FOnActorSpawned::FDelegate& InHandler) const;
 

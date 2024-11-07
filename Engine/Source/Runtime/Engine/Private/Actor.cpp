@@ -4098,6 +4098,11 @@ void AActor::FinishSpawning(const FTransform& UserTransform, bool bIsDefaultTran
 			SCOPE_CYCLE_COUNTER(STAT_PostActorConstruction);
 			PostActorConstruction();
 		}
+
+		if (UWorld* World = GetWorld())
+		{
+			World->OnActorFinishedSpawning(this);
+		}
 	}
 }
 
