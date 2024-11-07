@@ -1561,6 +1561,7 @@ void AddSlateDrawElementsPass(
 
 			// Reset cached clipping state since custom draws mutate render state.
 			LastClippingState = nullptr;
+			LastClippingOp = nullptr;
 			break;
 		}
 		case ESlateRenderBatchType::PostProcess:
