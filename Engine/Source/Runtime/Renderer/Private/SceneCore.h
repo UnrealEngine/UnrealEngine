@@ -13,8 +13,8 @@
 class FLightSceneInfo;
 class FPrimitiveSceneInfo;
 class FScene;
-class UExponentialHeightFogComponent;
 class UTextureCube;
+struct FExponentialHeightFogDynamicState;
 
 /**
  * An interaction between a light and a primitive.
@@ -157,8 +157,7 @@ public:
 	/** Number of supported individual fog settings on this ExponentialHeightFog */
 	static constexpr int NumFogs = 2;
 
-	/** The fog component the scene info is for. */
-	const UExponentialHeightFogComponent* Component;
+	uint64 Id;
 	FExponentialHeightFogSceneData FogData[NumFogs];
 	float FogMaxOpacity;
 	float StartDistance;
@@ -189,7 +188,7 @@ public:
 	FLinearColor SkyAtmosphereAmbientContributionColorScale;
 
 	/** Initialization constructor. */
-	FExponentialHeightFogSceneInfo(const UExponentialHeightFogComponent* InComponent);
+	FExponentialHeightFogSceneInfo(uint64 InId, const FExponentialHeightFogDynamicState& State);
 };
 
 /** Returns true if the indirect lighting cache can be used at all. */

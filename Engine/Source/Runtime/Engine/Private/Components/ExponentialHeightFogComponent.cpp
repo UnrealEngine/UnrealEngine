@@ -6,6 +6,7 @@
 
 #include "Components/ExponentialHeightFogComponent.h"
 #include "GameFramework/Info.h"
+#include "StateStream/ExponentialHeightFogStateStream.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/World.h"
 #include "SceneInterface.h"
@@ -16,6 +17,47 @@
 #include "UObject/UE5MainStreamObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ExponentialHeightFogComponent)
+
+#if WITH_STATE_STREAM_ACTOR
+constexpr bool UseExponentialHeightFogStateStream = true;
+#endif
+
+//#define UEXPONENTIALHEIGHTFOG_VARIABLE(Type, Prefix, Name)
+
+#define UEXPONENTIALHEIGHTFOG_VARIABLES \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(FExponentialHeightFogData, , SecondFogData) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(FLinearColor, , FogInscatteringLuminance) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(TObjectPtr<UTextureCube>, , InscatteringColorCubemap) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , FullyDirectionalInscatteringColorDistance) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(FLinearColor, , DirectionalInscatteringLuminance) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, EnableVolumetricFog) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , VolumetricFogStaticLightingScatteringIntensity) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, OverrideLightColorsWithFogInscatteringColors) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, Holdout) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(bool, b, RenderInMainPass) \
+	UEXPONENTIALHEIGHTFOG_VARIABLES_WITH_SETFUNCTION
+
+#define UEXPONENTIALHEIGHTFOG_VARIABLES_WITH_SETFUNCTION \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , FogDensity) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , FogHeightFalloff) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(FLinearColor, , SkyAtmosphereAmbientContributionColorScale) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , InscatteringColorCubemapAngle) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(FLinearColor, , InscatteringTextureTint) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , NonDirectionalInscatteringColorDistance) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , DirectionalInscatteringExponent) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , DirectionalInscatteringStartDistance) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , FogMaxOpacity) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , StartDistance) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , EndDistance) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , FogCutoffDistance) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , VolumetricFogScatteringDistribution) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(FColor, , VolumetricFogAlbedo) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(FLinearColor, , VolumetricFogEmissive) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , VolumetricFogExtinctionScale) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , VolumetricFogDistance) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , VolumetricFogStartDistance) \
+	UEXPONENTIALHEIGHTFOG_VARIABLE(float, , VolumetricFogNearFadeInDistance) \
+
 
 UExponentialHeightFogComponent::UExponentialHeightFogComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -64,7 +106,24 @@ void UExponentialHeightFogComponent::AddFogIfNeeded()
 	if (ShouldComponentAddToScene() && ShouldRender() && IsRegistered() && ((FogDensity + SecondFogData.FogDensity) * 1000) > UE_DELTA && FogMaxOpacity > UE_DELTA
 		&& (GetOuter() == NULL || !GetOuter()->HasAnyFlags(RF_ClassDefaultObject)))
 	{
-		GetWorld()->Scene->AddExponentialHeightFog(this);
+		FExponentialHeightFogDynamicState Ds;
+		#define UEXPONENTIALHEIGHTFOG_VARIABLE(Type, Prefix, Name) Ds.Set##Name(Prefix##Name);
+		UEXPONENTIALHEIGHTFOG_VARIABLES
+		#undef UEXPONENTIALHEIGHTFOG_VARIABLE
+
+		Ds.SetHeight(GetComponentLocation().Z);
+
+		#if WITH_STATE_STREAM_ACTOR
+		if (UseExponentialHeightFogStateStream)
+		{
+			//Ds.SetComponentTransform(GetComponentTransform());
+			//Ds.SetOverrideAtmosphericLight(ConvertAtmosphericLightOverride(OverrideAtmosphericLight, OverrideAtmosphericLightDirection));
+			Handle = GetWorld()->GetStateStream<IExponentialHeightFogStateStream>().Game_CreateInstance({}, Ds);
+			return;
+		}
+		#endif
+
+		GetWorld()->Scene->AddExponentialHeightFog(uint64(this), Ds);
 	}
 }
 
@@ -76,7 +135,7 @@ void UExponentialHeightFogComponent::CreateRenderState_Concurrent(FRegisterCompo
 
 void UExponentialHeightFogComponent::SendRenderTransform_Concurrent()
 {
-	GetWorld()->Scene->RemoveExponentialHeightFog(this);
+	GetWorld()->Scene->RemoveExponentialHeightFog(uint64(this));
 	AddFogIfNeeded();
 	Super::SendRenderTransform_Concurrent();
 }
@@ -84,7 +143,7 @@ void UExponentialHeightFogComponent::SendRenderTransform_Concurrent()
 void UExponentialHeightFogComponent::DestroyRenderState_Concurrent()
 {
 	Super::DestroyRenderState_Concurrent();
-	GetWorld()->Scene->RemoveExponentialHeightFog(this);
+	GetWorld()->Scene->RemoveExponentialHeightFog(uint64(this));
 }
 
 #if WITH_EDITOR
@@ -151,20 +210,41 @@ void UExponentialHeightFogComponent::PostEditChangeProperty(FPropertyChangedEven
 }
 #endif // WITH_EDITOR
 
-void UExponentialHeightFogComponent::SetFogDensity(float Value)
-{
-	if(FogDensity != Value)
-	{
-		FogDensity = Value;
-		MarkRenderStateDirty();
+#if WITH_STATE_STREAM_ACTOR
+	#define UEXPONENTIALHEIGHTFOG_SETHANDLE(Prefix, Field) \
+		if (UseExponentialHeightFogStateStream) \
+		{ \
+			FExponentialHeightFogDynamicState Ds; \
+			Ds.Set##Field(Prefix##Field); \
+			Handle.Update(Ds); \
+			return; \
+		}
+#else
+	#define UEXPONENTIALHEIGHTFOG_SETHANDLE(Prefix, Field)
+#endif
+
+
+#define UEXPONENTIALHEIGHTFOG_VARIABLE(Type, Prefix, Name) \
+	void UExponentialHeightFogComponent::Set##Name(Type NewValue) \
+	{ \
+		if (Name != NewValue) \
+		{ \
+			Name = NewValue; \
+			UEXPONENTIALHEIGHTFOG_SETHANDLE(, Name) \
+			MarkRenderStateDirty(); \
+		} \
 	}
-}
+
+UEXPONENTIALHEIGHTFOG_VARIABLES_WITH_SETFUNCTION
+#undef UEXPONENTIALHEIGHTFOG_VARIABLE
+
 
 void UExponentialHeightFogComponent::SetSecondFogDensity(float Value)
 {
 	if(SecondFogData.FogDensity != Value)
 	{
 		SecondFogData.FogDensity = Value;
+		UEXPONENTIALHEIGHTFOG_SETHANDLE(, SecondFogData)
 		MarkRenderStateDirty();
 	}
 }
@@ -174,6 +254,7 @@ void UExponentialHeightFogComponent::SetFogInscatteringColor(FLinearColor Value)
 	if(FogInscatteringLuminance != Value)
 	{
 		FogInscatteringLuminance = Value;
+		UEXPONENTIALHEIGHTFOG_SETHANDLE(, FogInscatteringLuminance)
 		MarkRenderStateDirty();
 	}
 }
@@ -183,15 +264,7 @@ void UExponentialHeightFogComponent::SetInscatteringColorCubemap(UTextureCube* V
 	if(InscatteringColorCubemap != Value)
 	{
 		InscatteringColorCubemap = Value;
-		MarkRenderStateDirty();
-	}
-}
-
-void UExponentialHeightFogComponent::SetInscatteringColorCubemapAngle(float Value)
-{
-	if(InscatteringColorCubemapAngle != Value)
-	{
-		InscatteringColorCubemapAngle = Value;
+		UEXPONENTIALHEIGHTFOG_SETHANDLE(, InscatteringColorCubemap)
 		MarkRenderStateDirty();
 	}
 }
@@ -201,42 +274,7 @@ void UExponentialHeightFogComponent::SetFullyDirectionalInscatteringColorDistanc
 	if(FullyDirectionalInscatteringColorDistance != Value)
 	{
 		FullyDirectionalInscatteringColorDistance = Value;
-		MarkRenderStateDirty();
-	}
-}
-
-void UExponentialHeightFogComponent::SetNonDirectionalInscatteringColorDistance(float Value)
-{
-	if(NonDirectionalInscatteringColorDistance != Value)
-	{
-		NonDirectionalInscatteringColorDistance = Value;
-		MarkRenderStateDirty();
-	}
-}
-
-void UExponentialHeightFogComponent::SetInscatteringTextureTint(FLinearColor Value)
-{
-	if(InscatteringTextureTint != Value)
-	{
-		InscatteringTextureTint = Value;
-		MarkRenderStateDirty();
-	}
-}
-
-void UExponentialHeightFogComponent::SetDirectionalInscatteringExponent(float Value)
-{
-	if(DirectionalInscatteringExponent != Value)
-	{
-		DirectionalInscatteringExponent = Value;
-		MarkRenderStateDirty();
-	}
-}
-
-void UExponentialHeightFogComponent::SetDirectionalInscatteringStartDistance(float Value)
-{
-	if(DirectionalInscatteringStartDistance != Value)
-	{
-		DirectionalInscatteringStartDistance = Value;
+		UEXPONENTIALHEIGHTFOG_SETHANDLE(, FullyDirectionalInscatteringColorDistance)
 		MarkRenderStateDirty();
 	}
 }
@@ -246,6 +284,7 @@ void UExponentialHeightFogComponent::SetDirectionalInscatteringColor(FLinearColo
 	if(DirectionalInscatteringLuminance != Value)
 	{
 		DirectionalInscatteringLuminance = Value;
+		UEXPONENTIALHEIGHTFOG_SETHANDLE(, DirectionalInscatteringLuminance)
 		MarkRenderStateDirty();
 	}
 }
@@ -255,15 +294,7 @@ void UExponentialHeightFogComponent::SetSecondFogHeightOffset(float Value)
 	if(SecondFogData.FogHeightOffset != Value)
 	{
 		SecondFogData.FogHeightOffset = Value;
-		MarkRenderStateDirty();
-	}
-}
-
-void UExponentialHeightFogComponent::SetFogHeightFalloff(float Value)
-{
-	if(FogHeightFalloff != Value)
-	{
-		FogHeightFalloff = Value;
+		UEXPONENTIALHEIGHTFOG_SETHANDLE(, SecondFogData)
 		MarkRenderStateDirty();
 	}
 }
@@ -273,42 +304,7 @@ void UExponentialHeightFogComponent::SetSecondFogHeightFalloff(float Value)
 	if(SecondFogData.FogHeightFalloff != Value)
 	{
 		SecondFogData.FogHeightFalloff = Value;
-		MarkRenderStateDirty();
-	}
-}
-
-void UExponentialHeightFogComponent::SetFogMaxOpacity(float Value)
-{
-	if(FogMaxOpacity != Value)
-	{
-		FogMaxOpacity = Value;
-		MarkRenderStateDirty();
-	}
-}
-
-void UExponentialHeightFogComponent::SetStartDistance(float Value)
-{
-	if(StartDistance != Value)
-	{
-		StartDistance = Value;
-		MarkRenderStateDirty();
-	}
-}
-
-void UExponentialHeightFogComponent::SetEndDistance(float Value)
-{
-	if(EndDistance != Value)
-	{
-		EndDistance = Value;
-		MarkRenderStateDirty();
-	}
-}
-
-void UExponentialHeightFogComponent::SetFogCutoffDistance(float Value)
-{
-	if(FogCutoffDistance != Value)
-	{
-		FogCutoffDistance = Value;
+		UEXPONENTIALHEIGHTFOG_SETHANDLE(, SecondFogData)
 		MarkRenderStateDirty();
 	}
 }
@@ -318,69 +314,7 @@ void UExponentialHeightFogComponent::SetVolumetricFog(bool bNewValue)
 	if(bEnableVolumetricFog != bNewValue)
 	{
 		bEnableVolumetricFog = bNewValue;
-		MarkRenderStateDirty();
-	}
-}
-
-void UExponentialHeightFogComponent::SetVolumetricFogScatteringDistribution(float NewValue)
-{
-	if(VolumetricFogScatteringDistribution != NewValue)
-	{
-		VolumetricFogScatteringDistribution = NewValue;
-		MarkRenderStateDirty();
-	}
-}
-
-void UExponentialHeightFogComponent::SetVolumetricFogExtinctionScale(float NewValue)
-{
-	if (VolumetricFogExtinctionScale != NewValue)
-	{
-		VolumetricFogExtinctionScale = NewValue;
-		MarkRenderStateDirty();
-	}
-}
-
-void UExponentialHeightFogComponent::SetVolumetricFogAlbedo(FColor NewValue)
-{
-	if (VolumetricFogAlbedo != NewValue)
-	{
-		VolumetricFogAlbedo = NewValue;
-		MarkRenderStateDirty();
-	}
-}
-
-void UExponentialHeightFogComponent::SetVolumetricFogEmissive(FLinearColor NewValue)
-{
-	if (VolumetricFogEmissive != NewValue)
-	{
-		VolumetricFogEmissive = NewValue;
-		MarkRenderStateDirty();
-	}
-}
-
-void UExponentialHeightFogComponent::SetVolumetricFogDistance(float NewValue)
-{
-	if(VolumetricFogDistance != NewValue)
-	{
-		VolumetricFogDistance = NewValue;
-		MarkRenderStateDirty();
-	}
-}
-
-void UExponentialHeightFogComponent::SetVolumetricFogStartDistance(float NewValue)
-{
-	if (VolumetricFogStartDistance != NewValue)
-	{
-		VolumetricFogStartDistance = NewValue;
-		MarkRenderStateDirty();
-	}
-}
-
-void UExponentialHeightFogComponent::SetVolumetricFogNearFadeInDistance(float NewValue)
-{
-	if (VolumetricFogNearFadeInDistance != NewValue)
-	{
-		VolumetricFogNearFadeInDistance = NewValue;
+		UEXPONENTIALHEIGHTFOG_SETHANDLE(b, EnableVolumetricFog)
 		MarkRenderStateDirty();
 	}
 }
@@ -392,6 +326,7 @@ void UExponentialHeightFogComponent::SetSecondFogData(FExponentialHeightFogData 
 	   SecondFogData.FogHeightFalloff != NewValue.FogHeightFalloff)
 	{
 		SecondFogData = NewValue;
+		UEXPONENTIALHEIGHTFOG_SETHANDLE(, SecondFogData)
 		MarkRenderStateDirty();
 	}
 }
@@ -401,6 +336,7 @@ void UExponentialHeightFogComponent::SetHoldout(bool bNewHoldout)
 	if (bHoldout != bNewHoldout)
 	{
 		bHoldout = bNewHoldout;
+		UEXPONENTIALHEIGHTFOG_SETHANDLE(b, Holdout)
 		MarkRenderStateDirty();
 	}
 }
@@ -410,15 +346,7 @@ void UExponentialHeightFogComponent::SetRenderInMainPass(bool bValue)
 	if (bRenderInMainPass != bValue)
 	{
 		bRenderInMainPass = bValue;
-		MarkRenderStateDirty();
-	}
-}
-
-void UExponentialHeightFogComponent::SetSkyAtmosphereAmbientContributionColorScale(FLinearColor NewValue)
-{
-	if (SkyAtmosphereAmbientContributionColorScale != NewValue)
-	{
-		SkyAtmosphereAmbientContributionColorScale = NewValue;
+		UEXPONENTIALHEIGHTFOG_SETHANDLE(b, RenderInMainPass)
 		MarkRenderStateDirty();
 	}
 }

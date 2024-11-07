@@ -4062,12 +4062,11 @@ void FScene::RemoveLight(ULightComponent* Light)
 	}
 }
 
-void FScene::AddExponentialHeightFog(UExponentialHeightFogComponent* FogComponent)
+void FScene::AddExponentialHeightFog(uint64 Id, const FExponentialHeightFogDynamicState& State)
 {
-	FScene* Scene = this;
-	FExponentialHeightFogSceneInfo HeightFogSceneInfo = FExponentialHeightFogSceneInfo(FogComponent);
+	FExponentialHeightFogSceneInfo HeightFogSceneInfo(Id, State);
 	ENQUEUE_RENDER_COMMAND(FAddFogCommand)(
-		[Scene, HeightFogSceneInfo] (FRHICommandListBase&)
+		[Scene = this, HeightFogSceneInfo] (FRHICommandListBase&)
 		{
 			// Create a FExponentialHeightFogSceneInfo for the component in the scene's fog array.
 			new(Scene->ExponentialFogs) FExponentialHeightFogSceneInfo(HeightFogSceneInfo);
@@ -4075,16 +4074,15 @@ void FScene::AddExponentialHeightFog(UExponentialHeightFogComponent* FogComponen
 		});
 }
 
-void FScene::RemoveExponentialHeightFog(UExponentialHeightFogComponent* FogComponent)
+void FScene::RemoveExponentialHeightFog(uint64 Id)
 {
-	FScene* Scene = this;
 	ENQUEUE_RENDER_COMMAND(FRemoveFogCommand)(
-		[Scene, FogComponent] (FRHICommandListBase&)
+		[Scene = this, Id] (FRHICommandListBase&)
 		{
 			// Remove the given component's FExponentialHeightFogSceneInfo from the scene's fog array.
 			for(int32 FogIndex = 0;FogIndex < Scene->ExponentialFogs.Num();FogIndex++)
 			{
-				if(Scene->ExponentialFogs[FogIndex].Component == FogComponent)
+				if(Scene->ExponentialFogs[FogIndex].Id == Id)
 				{
 					Scene->ExponentialFogs.RemoveAt(FogIndex);
 					Scene->InvalidatePathTracedOutput();
@@ -6997,8 +6995,8 @@ public:
 	virtual void UpdateLightTransform(ULightComponent* Light) override {}
 	virtual void UpdateLightColorAndBrightness(ULightComponent* Light) override {}
 
-	virtual void AddExponentialHeightFog(class UExponentialHeightFogComponent* FogComponent) override {}
-	virtual void RemoveExponentialHeightFog(class UExponentialHeightFogComponent* FogComponent) override {}
+	virtual void AddExponentialHeightFog(uint64 Id, const FExponentialHeightFogDynamicState& State) override {}
+	virtual void RemoveExponentialHeightFog(uint64 Id) override {}
 	virtual bool HasAnyExponentialHeightFog() const override { return false; }
 
 	virtual void AddLocalFogVolume(class FLocalFogVolumeSceneProxy* FogProxy) override {}

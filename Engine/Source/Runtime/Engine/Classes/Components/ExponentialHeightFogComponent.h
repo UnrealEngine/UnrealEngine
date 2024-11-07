@@ -4,6 +4,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "StateStream/ExponentialHeightFogStateStreamHandle.h"
 #include "UObject/ObjectMacros.h"
 #include "Components/SceneComponent.h"
 #include "Rendering/ExponentialHeightFogData.h"
@@ -290,6 +291,10 @@ protected:
 	//~ End UActorComponent Interface.
 
 	ENGINE_API void AddFogIfNeeded();
+
+	#if WITH_STATE_STREAM_ACTOR
+	FExponentialHeightFogHandle Handle;
+	#endif
 
 public:
 	//~ Begin UObject Interface

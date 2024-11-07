@@ -8,9 +8,9 @@
 #include "SceneInterface.h"
 #include "PrimitiveDrawingUtils.h"
 #include "Misc/ConfigCacheIni.h"
-#include "Components/ExponentialHeightFogComponent.h"
 #include "DepthRendering.h"
 #include "SceneHitProxyRendering.h"
+#include "StateStream/ExponentialHeightFogStateStream.h"
 #include "VelocityRendering.h"
 #include "BasePassRendering.h"
 #include "MobileBasePassRendering.h"
@@ -385,36 +385,36 @@ void FLightPrimitiveInteraction::FlushCachedShadowMapData()
 }
 
 /** Initialization constructor. */
-FExponentialHeightFogSceneInfo::FExponentialHeightFogSceneInfo(const UExponentialHeightFogComponent* InComponent):
-	Component(InComponent),
-	FogMaxOpacity(InComponent->FogMaxOpacity),
-	StartDistance(InComponent->StartDistance),
-	EndDistance(InComponent->EndDistance),
-	FogCutoffDistance(InComponent->FogCutoffDistance),
-	DirectionalInscatteringExponent(InComponent->DirectionalInscatteringExponent),
-	DirectionalInscatteringStartDistance(InComponent->DirectionalInscatteringStartDistance),
-	DirectionalInscatteringColor(InComponent->DirectionalInscatteringLuminance)
+FExponentialHeightFogSceneInfo::FExponentialHeightFogSceneInfo(uint64 InId, const FExponentialHeightFogDynamicState& State) :
+	Id(InId),
+	FogMaxOpacity(State.FogMaxOpacity),
+	StartDistance(State.StartDistance),
+	EndDistance(State.EndDistance),
+	FogCutoffDistance(State.FogCutoffDistance),
+	DirectionalInscatteringExponent(State.DirectionalInscatteringExponent),
+	DirectionalInscatteringStartDistance(State.DirectionalInscatteringStartDistance),
+	DirectionalInscatteringColor(State.DirectionalInscatteringLuminance)
 {
-	FogData[0].Height = InComponent->GetComponentLocation().Z;
-	FogData[1].Height = InComponent->GetComponentLocation().Z + InComponent->SecondFogData.FogHeightOffset;
+	FogData[0].Height = State.Height;
+	FogData[1].Height = State.Height + State.SecondFogData.FogHeightOffset;
 
 	// Scale the densities back down to their real scale
 	// Artists edit the densities scaled up so they aren't entering in minuscule floating point numbers
-	FogData[0].Density = InComponent->FogDensity / 1000.0f;	
-	FogData[0].HeightFalloff = InComponent->FogHeightFalloff / 1000.0f;
-	FogData[1].Density = InComponent->SecondFogData.FogDensity / 1000.0f;
-	FogData[1].HeightFalloff = InComponent->SecondFogData.FogHeightFalloff / 1000.0f;
+	FogData[0].Density = State.FogDensity / 1000.0f;	
+	FogData[0].HeightFalloff = State.FogHeightFalloff / 1000.0f;
+	FogData[1].Density = State.SecondFogData.FogDensity / 1000.0f;
+	FogData[1].HeightFalloff = State.SecondFogData.FogHeightFalloff / 1000.0f;
 
-	FogColor = InComponent->InscatteringColorCubemap ? InComponent->InscatteringTextureTint : InComponent->FogInscatteringLuminance;
-	InscatteringColorCubemap = InComponent->InscatteringColorCubemap;
-	InscatteringColorCubemapAngle = InComponent->InscatteringColorCubemapAngle * (PI / 180.f);
-	FullyDirectionalInscatteringColorDistance = InComponent->FullyDirectionalInscatteringColorDistance;
-	NonDirectionalInscatteringColorDistance = InComponent->NonDirectionalInscatteringColorDistance;
+	FogColor = State.InscatteringColorCubemap ? State.InscatteringTextureTint : State.FogInscatteringLuminance;
+	InscatteringColorCubemap = State.InscatteringColorCubemap;
+	InscatteringColorCubemapAngle = State.InscatteringColorCubemapAngle * (PI / 180.f);
+	FullyDirectionalInscatteringColorDistance = State.FullyDirectionalInscatteringColorDistance;
+	NonDirectionalInscatteringColorDistance = State.NonDirectionalInscatteringColorDistance;
 
-	bEnableVolumetricFog = InComponent->bEnableVolumetricFog;
-	VolumetricFogScatteringDistribution = FMath::Clamp(InComponent->VolumetricFogScatteringDistribution, -.99f, .99f);
-	VolumetricFogAlbedo = FLinearColor(InComponent->VolumetricFogAlbedo);
-	VolumetricFogEmissive = InComponent->VolumetricFogEmissive;
+	bEnableVolumetricFog = State.bEnableVolumetricFog;
+	VolumetricFogScatteringDistribution = FMath::Clamp(State.VolumetricFogScatteringDistribution, -.99f, .99f);
+	VolumetricFogAlbedo = FLinearColor(State.VolumetricFogAlbedo);
+	VolumetricFogEmissive = State.VolumetricFogEmissive;
 
 	// Apply a scale so artists don't have to work with tiny numbers.
 	// The is only needed because emissive is by default not weighted by the height fog density distribution. 
@@ -423,15 +423,15 @@ FExponentialHeightFogSceneInfo::FExponentialHeightFogSceneInfo(const UExponentia
 	VolumetricFogEmissive.R = FMath::Max(VolumetricFogEmissive.R * EmissiveUnitScale, 0.0f);
 	VolumetricFogEmissive.G = FMath::Max(VolumetricFogEmissive.G * EmissiveUnitScale, 0.0f);
 	VolumetricFogEmissive.B = FMath::Max(VolumetricFogEmissive.B * EmissiveUnitScale, 0.0f);
-	VolumetricFogExtinctionScale = FMath::Max(InComponent->VolumetricFogExtinctionScale, 0.0f);
-	VolumetricFogDistance = FMath::Max(InComponent->VolumetricFogStartDistance + InComponent->VolumetricFogDistance, 0.0f);
-	VolumetricFogStaticLightingScatteringIntensity = FMath::Max(InComponent->VolumetricFogStaticLightingScatteringIntensity, 0.0f);
-	bOverrideLightColorsWithFogInscatteringColors = InComponent->bOverrideLightColorsWithFogInscatteringColors;
-	bHoldout = InComponent->bHoldout;
-	bRenderInMainPass = InComponent->bRenderInMainPass;
+	VolumetricFogExtinctionScale = FMath::Max(State.VolumetricFogExtinctionScale, 0.0f);
+	VolumetricFogDistance = FMath::Max(State.VolumetricFogStartDistance + State.VolumetricFogDistance, 0.0f);
+	VolumetricFogStaticLightingScatteringIntensity = FMath::Max(State.VolumetricFogStaticLightingScatteringIntensity, 0.0f);
+	bOverrideLightColorsWithFogInscatteringColors = State.bOverrideLightColorsWithFogInscatteringColors;
+	bHoldout = State.bHoldout;
+	bRenderInMainPass = State.bRenderInMainPass;
 
-	VolumetricFogStartDistance = InComponent->VolumetricFogStartDistance;
-	VolumetricFogNearFadeInDistance = InComponent->VolumetricFogNearFadeInDistance;
+	VolumetricFogStartDistance = State.VolumetricFogStartDistance;
+	VolumetricFogNearFadeInDistance = State.VolumetricFogNearFadeInDistance;
 
-	SkyAtmosphereAmbientContributionColorScale = InComponent->SkyAtmosphereAmbientContributionColorScale;
+	SkyAtmosphereAmbientContributionColorScale = State.SkyAtmosphereAmbientContributionColorScale;
 }

@@ -65,7 +65,7 @@ using FSHVectorRGB3 = TSHVectorRGB<3>;
 struct FCustomPrimitiveData;
 class FSceneViewFamily;
 
-
+struct FExponentialHeightFogDynamicState;
 struct FPrimitiveSceneDesc;
 struct FInstancedStaticMeshSceneDesc;
 struct FLightSceneDesc;
@@ -343,13 +343,13 @@ public:
 	 * 
 	 * @param FogComponent - fog component to add
 	 */	
-	virtual void AddExponentialHeightFog(class UExponentialHeightFogComponent* FogComponent) = 0;
+	virtual void AddExponentialHeightFog(uint64 Id, const FExponentialHeightFogDynamicState& State) = 0;
 	/** 
 	 * Removes a exponential height fog component from the scene
 	 * 
 	 * @param FogComponent - fog component to remove
 	 */	
-	virtual void RemoveExponentialHeightFog(class UExponentialHeightFogComponent* FogComponent) = 0;
+	virtual void RemoveExponentialHeightFog(uint64 Id) = 0;
 	/**
 	 * @return True if there are any exponential height fog potentially enabled in the scene
 	 */
