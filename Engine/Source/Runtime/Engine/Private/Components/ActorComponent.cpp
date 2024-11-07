@@ -40,6 +40,7 @@
 #include "Materials/MaterialInterface.h"
 #include "ObjectCacheContext.h"
 #include "AutoRTFM/AutoRTFM.h"
+#include "UObject/RemoteObjectTransfer.h"
 
 #if WITH_EDITOR
 #include "Kismet2/ComponentEditorUtils.h"
@@ -1311,10 +1312,23 @@ TStructOnScope<FActorComponentInstanceData> UActorComponent::GetComponentInstanc
 void FActorComponentTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FActorComponentTickFunction::ExecuteTick);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	auto ExecuteTickWork = [this, DeltaTime, TickType, CurrentThread, &MyCompletionGraphEvent]()
+		{
+			ExecuteTickHelper(Target, Target->bTickInEditor, DeltaTime, TickType, [this, TickType](float DilatedTime)
+			{
+				Target->TickComponent(DilatedTime, TickType, this);
+			});
+		};
+
+	UE::RemoteObject::Transfer::ExecuteTransactional(ExecuteTickWork);
+#else
 	ExecuteTickHelper(Target, Target->bTickInEditor, DeltaTime, TickType, [this, TickType](float DilatedTime)
 	{
 		Target->TickComponent(DilatedTime, TickType, this);
 	});
+#endif
 }
 
 FString FActorComponentTickFunction::DiagnosticMessage()

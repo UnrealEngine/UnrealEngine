@@ -549,8 +549,12 @@ struct FActorComponentTickFunction : public FTickFunction
 {
 	GENERATED_USTRUCT_BODY()
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	TObjectPtr<class UActorComponent> Target;
+#else
 	/**  AActor  component that is the target of this tick **/
 	class UActorComponent*	Target;
+#endif
 
 	/** 
 		* Abstract function actually execute the tick. 
@@ -577,6 +581,11 @@ struct FActorComponentTickFunction : public FTickFunction
 
 	template <typename ExecuteTickLambda>
 	static void ExecuteTickHelper(UActorComponent* Target, bool bTickInEditor, float DeltaTime, ELevelTick TickType, const ExecuteTickLambda& ExecuteTickFunc);	
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	/** Exposes references to GC system */
+	ENGINE_API void AddStructReferencedObjects(FReferenceCollector& Collector);
+#endif
 };
 
 
@@ -585,6 +594,9 @@ struct TStructOpsTypeTraits<FActorComponentTickFunction> : public TStructOpsType
 {
 	enum
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		WithAddStructReferencedObjects = true,
+#endif
 		WithCopy = false
 	};
 };

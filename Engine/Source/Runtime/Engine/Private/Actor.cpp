@@ -329,6 +329,13 @@ void FActorTickFunction::AddStructReferencedObjects(FReferenceCollector& Collect
 }
 #endif
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+void FActorComponentTickFunction::AddStructReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObject(Target);
+}
+#endif
+
 bool AActor::CheckDefaultSubobjectsInternal() const
 {
 	bool Result = Super::CheckDefaultSubobjectsInternal();
