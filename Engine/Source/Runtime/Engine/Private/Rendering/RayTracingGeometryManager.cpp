@@ -170,6 +170,7 @@ static float GetInitialBuildPriority(ERTAccelerationStructureBuildPriority InBui
 FRayTracingGeometryManager::BuildRequestIndex FRayTracingGeometryManager::RequestBuildAccelerationStructure(FRayTracingGeometry* InGeometry, ERTAccelerationStructureBuildPriority InPriority, EAccelerationStructureBuildMode InBuildMode)
 {
 	check(InGeometry->RayTracingBuildRequestIndex == INDEX_NONE);
+
 	FBuildRequest Request;
 	Request.BuildPriority = GetInitialBuildPriority(InPriority);
 	Request.Owner = InGeometry;
@@ -303,6 +304,8 @@ void FRayTracingGeometryManager::ReleaseRayTracingGeometryHandle(RayTracingGeome
 		FStreamingRequest& StreamingRequest = StreamingRequests[RegisteredGeometry.StreamingRequestIndex];
 		check(StreamingRequest.GeometryHandle == Handle);
 
+		// TODO: Reset on a worker thread 
+		// because it can cause the render thread to block waiting for IO request to complete
 		StreamingRequest.Reset();
 
 		RegisteredGeometry.StreamingRequestIndex = INDEX_NONE;
@@ -391,7 +394,22 @@ void FRayTracingGeometryManager::SetRayTracingGeometryGroupCurrentFirstLODIndex(
 
 			if (!RegisteredGeometry.Geometry->IsEvicted())
 			{
+				// TODO: call FRayTracingStreamableAsset::ReleaseForStreaming(...) instead
 				RegisteredGeometry.Geometry->ReleaseRHIForStreaming(Batcher);
+
+				if (RegisteredGeometry.StreamingRequestIndex != INDEX_NONE)
+				{
+					// cancel and reset pending streaming request
+
+					FStreamingRequest& StreamingRequest = StreamingRequests[RegisteredGeometry.StreamingRequestIndex];
+					checkf(StreamingRequest.GeometryHandle == GeometryHandle, TEXT("Unexpected ray tracing geometry streaming request owner."));
+
+					// TODO: Reset on a worker thread 
+					// because it can cause the render thread to block waiting for IO request to complete
+					StreamingRequest.Reset();
+
+					RegisteredGeometry.StreamingRequestIndex = INDEX_NONE;
+				}
 			}
 		}
 	}
@@ -574,6 +592,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 			{
 				if (RegisteredGeometry.Geometry->GetRHI() != nullptr)
 				{
+					// TODO: call FRayTracingStreamableAsset::ReleaseForStreaming(...)
 					RegisteredGeometry.Geometry->Evict();
 				}
 			}
@@ -750,6 +769,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 
 				check(RegisteredGeometry.Geometry->IsValid() && !RegisteredGeometry.Geometry->IsEvicted());
 
+				// TODO: call FRayTracingStreamableAsset::ReleaseForStreaming(...) instead
 				RegisteredGeometry.Geometry->Evict();
 
 				++Index;
@@ -900,6 +920,7 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 			return false;
 		}
 
+		checkf(RegisteredGeometry.StreamingRequestIndex == INDEX_NONE, TEXT("Ray Tracing Geometry already has a streaming request in-flight"));
 		RegisteredGeometry.StreamingRequestIndex = NextStreamingRequestIndex;
 
 		FStreamingRequest& StreamingRequest = StreamingRequests[NextStreamingRequestIndex];

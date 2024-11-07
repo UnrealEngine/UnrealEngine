@@ -59,6 +59,7 @@ DEFINE_STAT(STAT_RenderAssetStreaming_GameThreadUpdateTime);
 DEFINE_LOG_CATEGORY(LogContentStreaming);
 
 int32 FRenderAssetStreamingSettings::ExtraIOLatency = 0;
+int32 FRenderAssetStreamingSettings::ExtraIOLatencyRayTracing = 0;
 
 ENGINE_API TAutoConsoleVariable<int32> CVarStreamingUseNewMetrics(
 	TEXT("r.Streaming.UseNewMetrics"),
@@ -289,7 +290,13 @@ static TAutoConsoleVariable<int32> CVarStreamingStressTest(
 static TAutoConsoleVariable<int32> CVarStreamingStressTestExtraIOLatency(
 	TEXT("r.Streaming.StressTest.ExtaIOLatency"),
 	10,
-	TEXT("An extra latency in milliseconds for each stream-in requests when doing the stress test."),
+	TEXT("An extra latency in milliseconds for each stream-in request when doing the stress test."),
+	ECVF_Cheat);
+
+static TAutoConsoleVariable<int32> CVarStreamingStressTestRayTracingExtraIOLatency(
+	TEXT("r.Streaming.StressTest.RayTracing.ExtaIOLatency"),
+	0,
+	TEXT("An extra latency in milliseconds for each ray tracing stream-in request when doing the stress test."),
 	ECVF_Cheat);
 
 static TAutoConsoleVariable<int32> CVarStreamingStressTestFramesForFullUpdate(
@@ -354,6 +361,7 @@ void FRenderAssetStreamingSettings::Update()
 		DropMips = 2; 
 		// Increase chances of canceling IO while they are not yet completed.
 		ExtraIOLatency = CVarStreamingStressTestExtraIOLatency.GetValueOnAnyThread();
+		ExtraIOLatencyRayTracing = CVarStreamingStressTestRayTracingExtraIOLatency.GetValueOnAnyThread();
 	}
     else
 #endif
@@ -362,6 +370,7 @@ void FRenderAssetStreamingSettings::Update()
 		FramesForFullUpdate = FMath::Max<int32>(CVarFramesForFullUpdate.GetValueOnAnyThread(), 0);
 		DropMips = CVarStreamingDropMips.GetValueOnAnyThread();
 		ExtraIOLatency = 0;
+		ExtraIOLatencyRayTracing = 0;
     }
 }
 

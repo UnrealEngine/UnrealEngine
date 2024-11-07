@@ -82,6 +82,7 @@
 #include "Logging/MessageLog.h"
 #include "Misc/UObjectToken.h"
 #include "Streaming/StaticMeshUpdate.h"
+#include "Streaming/TextureStreamingHelpers.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StaticMesh)
@@ -1891,7 +1892,16 @@ void FStaticMeshRayTracingProxyLOD::IssueRequest(FBulkDataBatchRequest& Request,
 	{
 		Batch.Read(StreamableData, OfflineBVHOffset, OfflineBVHSize);
 	}
-	Batch.Issue(RequestBuffer, AIOP_Low, [](FBulkDataRequest::EStatus) {}, Request);
+	Batch.Issue(RequestBuffer, AIOP_Low, [](FBulkDataRequest::EStatus)
+		{
+#if !UE_BUILD_SHIPPING
+			// On some platforms the IO is too fast to test cancellation requests timing issues.
+			if (FRenderAssetStreamingSettings::ExtraIOLatencyRayTracing > 0)
+			{
+				FPlatformProcess::Sleep(FRenderAssetStreamingSettings::ExtraIOLatencyRayTracing * .001f); // Slow down the streaming.
+			}
+#endif
+		}, Request);
 }
 
 void FStaticMeshRayTracingProxyLOD::InitWithStreamedData(FRHICommandListBase& RHICmdList, FMemoryView StreamedData)
