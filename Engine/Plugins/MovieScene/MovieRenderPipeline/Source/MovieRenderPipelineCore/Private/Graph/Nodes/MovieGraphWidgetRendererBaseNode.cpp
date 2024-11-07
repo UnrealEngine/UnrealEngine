@@ -15,6 +15,7 @@
 #include "TextureResource.h"
 #include "Widgets/SVirtualWindow.h"
 #include "RenderingThread.h"
+#include "MoviePipelineQueue.h"
 
 void UMovieGraphWidgetRendererBaseNode::SetupImpl(const FMovieGraphRenderPassSetupData& InSetupData)
 {
@@ -105,6 +106,12 @@ void UMovieGraphWidgetRendererBaseNode::FMovieGraphWidgetPass::Render(const FMov
 {
 	const UMovieGraphPipeline* Pipeline = Renderer->GetOwningGraph();
 	UMovieGraphWidgetRendererBaseNode* ParentNodeThisFrame = GetParentNode(InTimeData.EvaluatedConfig);
+
+
+	if(Pipeline->GetActiveShotList()[Pipeline->GetCurrentShotIndex()]->ShotInfo.State != EMovieRenderShotState::Rendering)
+	{
+		return;
+	}
 
 	const float CameraOverscan = Renderer->GetCameraOverscan(LayerData.CameraIndex);
 	const FIntRect CropRect = UMovieGraphBlueprintLibrary::GetOverscanCropRectangle(InTimeData.EvaluatedConfig, CameraOverscan);

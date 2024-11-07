@@ -310,6 +310,9 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 
 		ApplyMovieGraphOverridesToSampleState(SampleState);
 
+		// If this was just to contribute to the history buffer, no need to go any further. Never discard if we're writing individual samples, though.
+		bool bDiscardOutput = (InTimeData.bDiscardOutput || ShouldDiscardOutput(ViewFamily, CameraInfo)) && !SampleState.bWriteSampleToDisk;
+
 		if (UMovieGraphImagePassBaseNode* ParentNode = GetParentNode(InFrameTraversalContext.Time.EvaluatedConfig))
 		{
 			TSet<UMaterialInterface*> HighPrecisionMaterials;
@@ -319,6 +322,13 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 				UMaterialInterface* Material = PostProcessPass.Material.LoadSynchronous();
 				
 				if (!PostProcessPass.bEnabled || !Material)
+				{
+					continue;
+				}
+
+				// If we're not going to keep the output for the main pass then we don't want to create forwarding endpoints,
+				// as they'll read back data for the discarded main pass results and then try to pass them on.
+				if (bDiscardOutput)
 				{
 					continue;
 				}
@@ -365,8 +375,7 @@ void FMovieGraphDeferredPass::Render(const FMovieGraphTraversalContext& InFrameT
 			});
 
 
-		// If this was just to contribute to the history buffer, no need to go any further. Never discard if we're writing individual samples, though.
-		bool bDiscardOutput = (InTimeData.bDiscardOutput || ShouldDiscardOutput(ViewFamily, CameraInfo)) && !SampleState.bWriteSampleToDisk;
+		// Data may not be something we actually want to read back and write to disk after rendering.
 		if (bDiscardOutput)
 		{
 			continue;
