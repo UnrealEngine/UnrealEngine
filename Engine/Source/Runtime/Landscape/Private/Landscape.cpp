@@ -5857,7 +5857,7 @@ ALandscapeSplineActor* ULandscapeInfo::CreateSplineActor(const FVector& Location
 	UWorld* World = LandscapeActor->GetWorld();
 	check(World);
 	FActorSpawnParameters SpawnParams;
-	SpawnParams.OverrideLevel = World->PersistentLevel;
+	SpawnParams.OverrideLevel = LandscapeActor->GetLevel();
 	SpawnParams.bNoFail = true;
 	SpawnParams.ObjectFlags |= RF_Transactional;
 	ALandscapeSplineActor* SplineActor = World->SpawnActor<ALandscapeSplineActor>(Location, FRotator::ZeroRotator, SpawnParams);
