@@ -5,8 +5,10 @@
 #include "Containers/UnrealString.h"
 #include "Misc/EnumClassFlags.h"
 
+struct FModuleDescriptor;
 class UClass;
 class UFunction;
+class UPackage;
 
 namespace UE::ProjectUtilities
 {
@@ -52,4 +54,10 @@ namespace UE::ProjectUtilities
 		EBuildTargetFlags BuildTargetFlags = EBuildTargetFlags::None;
 	};
 	ENUM_CLASS_FLAGS(FBuildTargetSet::EBuildTargetFlags);
+
+	/**
+	 * Given a native UPackage attempts to find the module descriptor.
+	 * Returns nullptr if it can not be found.
+	 */
+	KISMET_API const FModuleDescriptor* FindModuleDescriptor(const UPackage* ForNativePackage);
 } 
