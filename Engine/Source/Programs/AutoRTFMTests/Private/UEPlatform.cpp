@@ -1,37 +1,34 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM/AutoRTFMTesting.h"
 #include "Catch2Includes.h"
 #include "AutoRTFM/AutoRTFM.h"
 #include "HAL/PlatformMisc.h"
+#include "Misc/Guid.h"
 #include "Utils.h"
 
 TEST_CASE("FPlatformMisc.CreateGUID")
 {
-	AUTORTFM_SCOPED_SET_ENSURE_ON_ABORT_BY_LANGUAGE(true);
+	FGuid Guid;
 
 	SECTION("Commit")
 	{
-		FGuid Guid;
 		SECTION("GuidOutsideTransactionStack")
 		{
-			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				FPlatformMisc::CreateGuid(Guid);
 			});
-
-			REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
 		}
 
 		SECTION("GuidInsideTransactionStack")
 		{
-			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			AutoRTFM::Testing::Commit([&]
 			{
 				FGuid InnerGuid;
 				FPlatformMisc::CreateGuid(InnerGuid);
 				AutoRTFM::Open([&]{ Guid = InnerGuid; });
 			});
-
-			REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
 		}
 
 		REQUIRE(Guid != FGuid());
@@ -39,31 +36,61 @@ TEST_CASE("FPlatformMisc.CreateGUID")
 
 	SECTION("Abort")
 	{
-		FGuid Guid;
 		SECTION("GuidOutsideTransactionStack")
 		{
-			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			AutoRTFM::Testing::Abort([&]
 			{
 				FPlatformMisc::CreateGuid(Guid);
 				AutoRTFM::AbortTransaction();
 			});
-
-			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 		}
 
 		SECTION("GuidInsideTransactionStack")
 		{
-			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			AutoRTFM::Testing::Abort([&]
 			{
 				FGuid InnerGuid;
 				FPlatformMisc::CreateGuid(InnerGuid);
 				Guid = InnerGuid;
 				AutoRTFM::AbortTransaction();
 			});
-
-			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 		}
 
+		REQUIRE(Guid == FGuid());
+	}
+}
+
+TEST_CASE("FGuid.ImportTextItem")
+{
+	TCHAR Buffer[64] = TEXT("f06250a3d866649e3b3d77f936fe6620");
+	const TCHAR* GuidString = Buffer;
+	FGuid Expected;
+	REQUIRE(FGuid::Parse(GuidString, Expected));
+	
+	FGuid Guid;
+
+	SECTION("Commit")
+	{
+		AutoRTFM::Testing::Commit([&]
+		{
+			bool Result = Guid.ImportTextItem(GuidString, 0, nullptr, nullptr);
+			REQUIRE(Result == true);
+		});
+
+		REQUIRE((GuidString - Buffer) == 32);
+		REQUIRE(Guid == Expected);
+	}
+
+	SECTION("Abort")
+	{
+		AutoRTFM::Testing::Abort([&]
+		{
+			bool Result = Guid.ImportTextItem(GuidString, 0, nullptr, nullptr);
+			REQUIRE(Result == true);
+			AutoRTFM::AbortTransaction();
+		});
+
+		REQUIRE(GuidString == Buffer);
 		REQUIRE(Guid == FGuid());
 	}
 }

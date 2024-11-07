@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Catch2Includes.h"
+#include "Utils.h"
 #include <AutoRTFM/AutoRTFMTesting.h>
 #include <map>
 #include <vector>
@@ -635,6 +636,8 @@ static void FnHasNoClosed()
 
 TEST_CASE("Abort.Language")
 {
+	AUTORTFM_SCOPED_SET_ENSURE_ON_ABORT_BY_LANGUAGE(false);
+
 	bool bTouched = false;
 
 	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
@@ -649,6 +652,8 @@ TEST_CASE("Abort.Language")
 
 TEST_CASE("Abort.LanguageThroughOpen")
 {
+	AUTORTFM_SCOPED_SET_ENSURE_ON_ABORT_BY_LANGUAGE(false);
+
 	bool bTouched = false;
 
 	const AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]

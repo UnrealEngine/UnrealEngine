@@ -97,8 +97,9 @@ int RunTests(int ArgC, const char* ArgV[])
 	// Enable AutoRTFM.
 	AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::EAutoRTFMEnabledState::AutoRTFM_Enabled);
 
-	// We don't want to trigger ensure's on abort because we are going to test that.
-	AutoRTFM::ForTheRuntime::SetEnsureOnAbortByLanguage(false);
+	// By default, abort by language. Tests can override this with 
+	// AUTORTFM_SCOPED_SET_ENSURE_ON_ABORT_BY_LANGUAGE(false)
+	AutoRTFM::ForTheRuntime::SetEnsureOnAbortByLanguage(true);
 
 	// Unexpected memory validation errors should be full assertions.
 	AutoRTFM::ForTheRuntime::SetMemoryValidationLevel(AutoRTFM::EMemoryValidationLevel::Error);
