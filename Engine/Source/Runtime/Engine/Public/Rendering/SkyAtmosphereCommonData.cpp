@@ -8,13 +8,24 @@
 
 #include "Components/SkyAtmosphereComponent.h"
 #include "ColorManagement/ColorSpace.h"
+#include "StateStream/SkyAtmosphereStateStream.h"
 
 //PRAGMA_DISABLE_OPTIMIZATION
 
 const float FAtmosphereSetup::CmToSkyUnit = 0.00001f;			// Centimeters to Kilometers
 const float FAtmosphereSetup::SkyUnitToCm = 1.0f / 0.00001f;	// Kilometers to Centimeters
 
-FAtmosphereSetup::FAtmosphereSetup(const USkyAtmosphereComponent& SkyAtmosphereComponent)
+FTentDistribution GetTentDistribution(const USkyAtmosphereComponent& SkyAtmosphereComponent) { return SkyAtmosphereComponent.OtherTentDistribution; }
+FTentDistribution GetTentDistribution(const FSkyAtmosphereDynamicState& Ds)
+{
+	FTentDistribution D;
+	D.TipAltitude = Ds.OtherTentDistributionTipAltitude;
+	D.TipValue = Ds.OtherTentDistributionTipValue;
+	D.Width = Ds.OtherTentDistributionWidth;
+	return D;
+}
+
+template<typename T> void FAtmosphereSetup::InternalInit(const T& SkyAtmosphereComponent)
 {
 	// Convert Tent distribution to linear curve coefficients.
 	auto TentToCoefficients = [](const FTentDistribution& Tent, float& LayerWidth, float& LinTerm0, float&  LinTerm1, float& ConstTerm0, float& ConstTerm1)
@@ -100,12 +111,23 @@ FAtmosphereSetup::FAtmosphereSetup(const USkyAtmosphereComponent& SkyAtmosphereC
 		AbsorptionExtinction = (SkyAtmosphereComponent.OtherAbsorption * SkyAtmosphereComponent.OtherAbsorptionScale).GetClamped(0.0f, 1e38f);
 		AbsorptionExtinction = ConvertCoefficientsFromSRGBToWorkingColorSpace(AbsorptionExtinction);
 
-		TentToCoefficients(SkyAtmosphereComponent.OtherTentDistribution, AbsorptionDensity0LayerWidth, AbsorptionDensity0LinearTerm, AbsorptionDensity1LinearTerm, AbsorptionDensity0ConstantTerm, AbsorptionDensity1ConstantTerm);
+		TentToCoefficients(GetTentDistribution(SkyAtmosphereComponent), AbsorptionDensity0LayerWidth, AbsorptionDensity0LinearTerm, AbsorptionDensity1LinearTerm, AbsorptionDensity0ConstantTerm, AbsorptionDensity1ConstantTerm);
 	}
 
 	TransmittanceMinLightElevationAngle = SkyAtmosphereComponent.TransmittanceMinLightElevationAngle;
 
 	UpdateTransform(SkyAtmosphereComponent.GetComponentTransform(), uint8(SkyAtmosphereComponent.TransformMode));
+}
+
+
+FAtmosphereSetup::FAtmosphereSetup(const USkyAtmosphereComponent& SkyAtmosphereComponent)
+{
+	InternalInit(SkyAtmosphereComponent);
+}
+
+FAtmosphereSetup::FAtmosphereSetup(const FSkyAtmosphereDynamicState& Ds)
+{
+	InternalInit(Ds);
 }
 
 void FAtmosphereSetup::ApplyWorldOffset(const FVector& InOffset)
