@@ -62,7 +62,11 @@ public:
 
 	UPROPERTY()
 	EFilterBarLayout FilterBarLayout = EFilterBarLayout::Horizontal;
-	
+
+	/** Whether to filter paths recursively. Also @see UContentBrowserSettings::FilterRecursively */
+	UPROPERTY()
+	bool bFilterRecursively = true;
+
 	void Empty()
 	{
 		CustomFilters.Empty();
