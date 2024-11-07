@@ -14,6 +14,12 @@ class USDSTAGEEDITORVIEWMODELS_API FUsdStageViewModel
 public:
 	void NewStage();
 	void OpenStage(const TCHAR* FilePath);
+	void SetLoadAllRule();
+	void SetLoadNoneRule();
+	// Returns false if we have a payload in the current stage that has been manually loaded or unloaded. Returns true otherwise.
+	// The intent is to get the LoadAll/LoadNone buttons to *both* show as unchecked in case the user manually toggled any,
+	// to indicate that picking either LoadAll or LoadNone would trigger some change.
+	bool HasDefaultLoadRule();
 	void ReloadStage();
 	void ResetStage();
 	void CloseStage();

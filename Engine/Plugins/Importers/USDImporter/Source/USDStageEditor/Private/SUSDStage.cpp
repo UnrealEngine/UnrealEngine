@@ -1346,7 +1346,7 @@ void SUsdStage::FillPayloadsSubMenu(FMenuBuilder& MenuBuilder)
 {
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("LoadAll", "Load all"),
-		LOCTEXT("LoadAll_ToolTip", "Loads all payloads initially"),
+		LOCTEXT("LoadAll_ToolTip", "Loads all payloads, and make new payloads start out loaded"),
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateLambda(
@@ -1355,14 +1355,15 @@ void SUsdStage::FillPayloadsSubMenu(FMenuBuilder& MenuBuilder)
 					if (AUsdStageActor* StageActor = GetStageActorOrCDO())
 					{
 						FScopedTransaction Transaction(FText::Format(
-							LOCTEXT("SetLoadAllTransaction", "Set USD stage actor '{0}' actor to load all payloads initially"),
+							LOCTEXT("SetLoadAllTransaction", "Set USD stage actor '{0}' actor to load all payloads"),
 							FText::FromString(StageActor->GetActorLabel())
 						));
 
 						// c.f. comment in SUsdStage::FillCollapsingSubMenu
 						TGuardValue<bool> MaintainSelectionGuard(bUpdatingViewportSelection, true);
 
-						StageActor->SetInitialLoadSet(EUsdInitialLoadSet::LoadAll);
+						ViewModel.SetLoadAllRule();
+
 						if (StageActor->IsTemplate())
 						{
 							StageActor->SaveConfig();
@@ -1376,7 +1377,10 @@ void SUsdStage::FillPayloadsSubMenu(FMenuBuilder& MenuBuilder)
 				{
 					if (AUsdStageActor* StageActor = GetStageActorOrCDO())
 					{
-						return StageActor->InitialLoadSet == EUsdInitialLoadSet::LoadAll;
+						if (!StageActor->GetUsdStage() || ViewModel.HasDefaultLoadRule())
+						{
+							return StageActor->InitialLoadSet == EUsdInitialLoadSet::LoadAll;
+						}
 					}
 					return false;
 				}
@@ -1388,7 +1392,7 @@ void SUsdStage::FillPayloadsSubMenu(FMenuBuilder& MenuBuilder)
 
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("LoadNone", "Load none"),
-		LOCTEXT("LoadNone_ToolTip", "Don't load any payload initially"),
+		LOCTEXT("LoadNone_ToolTip", "Unload all payloads, and make new payloads start out unloaded"),
 		FSlateIcon(),
 		FUIAction(
 			FExecuteAction::CreateLambda(
@@ -1397,14 +1401,15 @@ void SUsdStage::FillPayloadsSubMenu(FMenuBuilder& MenuBuilder)
 					if (AUsdStageActor* StageActor = GetStageActorOrCDO())
 					{
 						FScopedTransaction Transaction(FText::Format(
-							LOCTEXT("SetLoadNoneTransaction", "Set USD stage actor '{0}' actor to load no payloads initially"),
+							LOCTEXT("SetLoadNoneTransaction", "Set USD stage actor '{0}' actor to load no payloads"),
 							FText::FromString(StageActor->GetActorLabel())
 						));
 
 						// c.f. comment in SUsdStage::FillCollapsingSubMenu
 						TGuardValue<bool> MaintainSelectionGuard(bUpdatingViewportSelection, true);
 
-						StageActor->SetInitialLoadSet(EUsdInitialLoadSet::LoadNone);
+						ViewModel.SetLoadNoneRule();
+
 						if (StageActor->IsTemplate())
 						{
 							StageActor->SaveConfig();
@@ -1418,7 +1423,10 @@ void SUsdStage::FillPayloadsSubMenu(FMenuBuilder& MenuBuilder)
 				{
 					if (AUsdStageActor* StageActor = GetStageActorOrCDO())
 					{
-						return StageActor->InitialLoadSet == EUsdInitialLoadSet::LoadNone;
+						if (!StageActor->GetUsdStage() || ViewModel.HasDefaultLoadRule())
+						{
+							return StageActor->InitialLoadSet == EUsdInitialLoadSet::LoadNone;
+						}
 					}
 					return false;
 				}

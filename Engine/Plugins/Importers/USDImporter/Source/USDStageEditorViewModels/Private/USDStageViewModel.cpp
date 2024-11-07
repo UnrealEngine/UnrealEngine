@@ -96,6 +96,81 @@ void FUsdStageViewModel::OpenStage(const TCHAR* FilePath)
 	UsdUtils::ShowErrorsAndStopMonitoring();
 }
 
+void FUsdStageViewModel::SetLoadAllRule()
+{
+#if USE_USD_SDK
+	if (!UsdStageActor.IsValid())
+	{
+		return;
+	}
+
+	// This will set what happens to payloads on any other future stages this stage actor opens
+	UsdStageActor->SetInitialLoadSet(EUsdInitialLoadSet::LoadAll);
+
+	// This will toggle all current payloads, and set what happens to any future payloads that
+	// are created on the currently opened stage
+	if (UE::FUsdStage Stage = UsdStageActor->GetOrOpenUsdStage())
+	{
+		FScopedUsdAllocs Allocs;
+
+		pxr::SdfChangeBlock Block;
+
+		pxr::UsdStageRefPtr UsdStage = pxr::UsdStageRefPtr(Stage);
+		UsdStage->SetLoadRules(pxr::UsdStageLoadRules::LoadAll());
+	}
+#endif	  // USE_USD_SDK
+}
+
+void FUsdStageViewModel::SetLoadNoneRule()
+{
+#if USE_USD_SDK
+	if (!UsdStageActor.IsValid())
+	{
+		return;
+	}
+
+	UsdStageActor->SetInitialLoadSet(EUsdInitialLoadSet::LoadNone);
+
+	// This will toggle all current payloads, and set what happens to any future payloads that
+	// are created on the currently opened stage
+	if (UE::FUsdStage Stage = UsdStageActor->GetOrOpenUsdStage())
+	{
+		FScopedUsdAllocs Allocs;
+
+		pxr::SdfChangeBlock Block;
+
+		pxr::UsdStageRefPtr UsdStage = pxr::UsdStageRefPtr(Stage);
+		UsdStage->SetLoadRules(pxr::UsdStageLoadRules::LoadNone());
+	}
+#endif	  // USE_USD_SDK
+}
+
+bool FUsdStageViewModel::HasDefaultLoadRule()
+{
+#if USE_USD_SDK
+	if (!UsdStageActor.IsValid())
+	{
+		return true;
+	}
+
+	// This will toggle all current payloads, and set what happens to any future payloads that
+	// are created on the currently opened stage
+	if (UE::FUsdStage Stage = UsdStageActor->GetOrOpenUsdStage())
+	{
+		FScopedUsdAllocs Allocs;
+
+		pxr::UsdStageRefPtr UsdStage = pxr::UsdStageRefPtr(Stage);
+
+		pxr::UsdStageLoadRules Rules = UsdStage->GetLoadRules();
+		Rules.Minimize();
+
+		return Rules == pxr::UsdStageLoadRules::LoadNone() || Rules == pxr::UsdStageLoadRules::LoadAll();
+	}
+#endif	  // USE_USD_SDK
+
+	return true;
+}
+
 void FUsdStageViewModel::ReloadStage()
 {
 	if (!UsdStageActor.IsValid())
