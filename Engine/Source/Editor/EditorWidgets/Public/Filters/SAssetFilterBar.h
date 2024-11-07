@@ -1188,7 +1188,7 @@ protected:
 								}
 							}),
 							FCanExecuteAction(),
-							FIsActionChecked::CreateSPLambda([this]
+							FIsActionChecked::CreateSPLambda(this, [this]
 							{
 								return this->GetFilterLayout() == EFilterBarLayout::Horizontal;
 							})),
