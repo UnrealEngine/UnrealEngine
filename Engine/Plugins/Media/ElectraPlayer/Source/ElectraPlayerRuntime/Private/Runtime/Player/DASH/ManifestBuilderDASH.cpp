@@ -1366,6 +1366,14 @@ void FManifestDASHInternal::PreparePeriodAdaptationSets(TSharedPtrTS<FPeriod> Pe
 			AdaptationSet->PAR = MPDAdaptationSet->GetPAR();
 			AdaptationSet->Language = ISO639::RFC5646To639_1(MPDAdaptationSet->GetLanguage());
 			AdaptationSet->SelectionPriority = (int32) MPDAdaptationSet->GetSelectionPriority();
+			// Set up labels. For now we ignore GroupLabel elements.
+			for(auto& itLabel : MPDAdaptationSet->GetLabels())
+			{
+				FLabelElement& Label = AdaptationSet->Labels.Emplace_GetRef();
+				Label.ID = itLabel->GetID();
+				Label.Language = ISO639::RFC5646To639_1(itLabel->GetLanguage());
+				Label.LabelText = itLabel->GetData();
+			}
 
 			// Content components are not supported.
 			if (MPDAdaptationSet->GetContentComponents().Num())

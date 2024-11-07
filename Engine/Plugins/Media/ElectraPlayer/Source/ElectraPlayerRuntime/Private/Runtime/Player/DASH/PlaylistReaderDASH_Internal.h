@@ -149,6 +149,13 @@ public:
 		int32 MaxQualityIndex = 0;
 	};
 
+	struct FLabelElement
+	{
+		FString LabelText;
+		FString Language;
+		uint64 ID = 0;
+	};
+
 	class FRepresentation : public IPlaybackAssetRepresentation, public TSharedFromThis<FRepresentation, ESPMode::ThreadSafe>
 	{
 	public:
@@ -272,6 +279,7 @@ public:
 		bool GetIsUsable() const													{ return bIsUsable; }
 		bool GetIsInSwitchGroup() const												{ return bIsInSwitchGroup; }
 		bool GetIsSwitchGroup() const												{ return bIsSwitchGroup; }
+		const TArray<FLabelElement>& GetLabels() const								{ return Labels; }
 
 		TSharedPtrTS<FRepresentation> GetRepresentationByUniqueID(const FString& UniqueIdentifier) const
 		{
@@ -401,6 +409,11 @@ public:
 			OutMetadata.Language = GetLanguage();
 			OutMetadata.HighestBandwidth = GetMaxBandwidth();
 			OutMetadata.HighestBandwidthCodec = GetCodec();
+			if (Labels.Num())
+			{
+				// Return the first label, regardless of its language or related group label ID.
+				OutMetadata.Label = Labels[0].LabelText;
+			}
 			// Map role and accessibility. Do this last since this is allowed to overwrite ID and Language
 			MapRoleAccessibilityToHTML5(OutMetadata, StreamType);
 			const TArray<TSharedPtrTS<FRepresentation>>& Reprs = GetRepresentations();
@@ -486,6 +499,7 @@ public:
 		TArray<TSharedPtrTS<FRepresentation>> Representations;
 		TArray<FString> Roles;
 		TArray<FString> Accessibilities;
+		TArray<FLabelElement> Labels;
 		FTimeFraction PAR;
 		FString Language;
 		int32 MaxBandwidth = 0;
