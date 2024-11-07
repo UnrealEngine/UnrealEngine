@@ -7,6 +7,8 @@
 #include "UObject/OverriddenPropertySet.h"
 #include "UObject/PropertyBagRepository.h"
 
+#include "OverridableManager.generated.h"
+
 /*
  *************************************************************************************
  * Overridable serialization is experimental, not supported and use at your own risk *
@@ -83,6 +85,7 @@ private:
 
 #endif // WITH_EDITORONLY_DATA
 
+UENUM()
 enum class EOverriddenState : uint8
 {
 	NoOverrides, // no on this object and any of its instanced subobjects
