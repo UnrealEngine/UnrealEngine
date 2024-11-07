@@ -372,6 +372,11 @@ private:
 
 	TPersistentByteAddressBuffer<FLightSceneData> LightDataBuffer;
 	int32 NumGPULights = 0;
+	UE::Tasks::FTask LightDataSetupTask;
+
+#if DO_CHECK
+	TArray<FLightSceneData> LightDataArray;
+#endif
 
 	FGPUSceneCommonParameters CommonParameters;
 
@@ -468,7 +473,7 @@ private:
 	/**
 	 * Upload scene light data to gpu
 	 */
-	void UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisiteTask);
+	void UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTask& PrerequisiteTask, const FLightSceneChangeSet& LightsPostUpdateData);
 
 	static void InitLightData(const FLightSceneInfoCompact& LightInfoCompact, bool bAllowStaticLighting, uint32 LightShaderParameterFlags, FLightSceneData& DataOut);
 
