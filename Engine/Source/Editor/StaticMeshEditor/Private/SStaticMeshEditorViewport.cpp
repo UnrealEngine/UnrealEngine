@@ -1027,6 +1027,8 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 			UUnrealEdViewportToolbarContext* const ContextObject =
 				UE::UnrealEd::CreateViewportToolbarDefaultContext(SharedThis(this));
 
+			ContextObject->bShowCoordinateSystemControls = false;
+
 			ViewportToolbarContext.AddObject(ContextObject);
 		}
 	}

@@ -29,4 +29,9 @@ public:
 	TWeakPtr<SEditorViewport> Viewport;
 	UE::UnrealEd::IsViewModeSupportedDelegate IsViewModeSupported;
 	UE::UnrealEd::DoesViewModeMenuShowSectionDelegate DoesViewModeMenuShowSection;
+
+	/**
+	 * Whether the current editor should show menu entries to select between coordinate systems (e.g. Local vs World)
+	 */
+	bool bShowCoordinateSystemControls = true;
 };
