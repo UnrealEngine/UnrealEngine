@@ -1,0 +1,86 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MassEntityTypes.h"
+#include "MassCommonTypes.h"
+#include "MassNavigationTypes.h"
+#include "AI/Navigation/NavigationTypes.h"
+#include "Containers/StaticArray.h"
+#include "MassNavMeshNavigationFragments.generated.h"
+
+/** Navmesh path point data */
+USTRUCT()
+struct MASSNAVMESHNAVIGATION_API FMassNavMeshPathPoint
+{
+	GENERATED_BODY()
+
+	/** Position of the path. */
+	FVector Position = FVector::ZeroVector;
+
+	/** Tangent direction of the path. */
+	FMassSnorm8Vector2D Tangent;
+
+	/** Distance along the path from first point. */
+	FMassInt16Real Distance = FMassInt16Real(0.f);
+};
+
+/** Short path used for navmesh navigation */
+USTRUCT()
+struct MASSNAVMESHNAVIGATION_API FMassNavMeshShortPathFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	FMassNavMeshShortPathFragment() = default;
+	
+	static constexpr uint8 MaxPoints = 4;
+
+	void Reset()
+	{
+		ProgressDistance = 0.f;
+		NumPoints = 0;
+		EndOfPathIntent = EMassMovementAction::Stand;
+		bPartialResult = false;
+		bDone = false;
+	}
+
+	/** Returns true if we are done progressing on the short path. */
+	bool IsDone() const
+	{
+		return NumPoints == 0 || bDone;
+	}
+
+	/** Fill Points from an array of FNavPathPoint. */
+	bool RequestShortPath(const TArray<FNavPathPoint>& NavPathPoints, const int32 NavPathStartIndex);
+	
+	/** Path points */
+	TStaticArray<FMassNavMeshPathPoint, MaxPoints> Points;
+
+	/** Current progress distance along the short path. */
+	float ProgressDistance = 0.f;
+	
+	/** Number of points on path. */
+	uint8 NumPoints = 0;
+	
+	/** Intent at the end of the path. */
+	EMassMovementAction EndOfPathIntent = EMassMovementAction::Stand;
+
+	/** True if the path was partial. */
+	uint8 bPartialResult : 1 = false;
+
+	/** True when path follow is completed. */
+	uint8 bDone : 1 = false;
+};
+
+/** Current navmesh path */
+USTRUCT()
+struct MASSNAVMESHNAVIGATION_API FMassNavMeshCachedPathFragment : public FMassFragment
+{
+	GENERATED_BODY()
+
+	/** Reference to a FNavigationPath. */
+	FNavPathSharedPtr NavPath;
+
+	/** Index used to keep track of progression on the navmesh path. */
+	uint16 NavPathNextStartIndex = 0;
+};

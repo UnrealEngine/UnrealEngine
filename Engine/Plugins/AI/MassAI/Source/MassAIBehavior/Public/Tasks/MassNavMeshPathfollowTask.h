@@ -1,0 +1,77 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MassMovementTypes.h"
+#include "MassNavigationTypes.h"
+#include "MassNavMeshNavigationFragments.h"
+#include "MassStateTreeExecutionContext.h"
+#include "MassStateTreeTypes.h"
+#include "MassNavMeshPathfollowTask.generated.h"
+
+struct FTransformFragment;
+struct FMassMoveTargetFragment;
+struct FAgentRadiusFragment;
+struct FMassMovementParameters;
+
+/** Target location used by FMassNavMeshPathFollowTask */
+USTRUCT()
+struct MASSAIBEHAVIOR_API FMassTargetLocation
+{
+	GENERATED_BODY()
+
+	void Reset()
+	{
+		EndOfPathPosition.Reset();
+		EndOfPathIntent = EMassMovementAction::Move;
+	}
+	
+	/** Optional end of path location. */
+	TOptional<FVector> EndOfPathPosition;
+
+	/** Movement intent at the end of the path */
+	EMassMovementAction EndOfPathIntent = EMassMovementAction::Move;
+};
+
+/** FMassNavMeshPathFollowTask movement parameters */
+USTRUCT()
+struct MASSAIBEHAVIOR_API FMassNavMeshPathFollowTaskInstanceData
+{ 
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere, Category = Input)
+	FMassTargetLocation TargetLocation;
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	FMassMovementStyleRef MovementStyle;
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	float SpeedScale = 1.f;
+};
+
+/** Finds a path to TargetLocation, requests a short path, starts a move action and follow the path by updating the short path when needed. */ 
+USTRUCT(meta = (DisplayName = "NavMesh Path Follow"))
+struct MASSAIBEHAVIOR_API FMassNavMeshPathFollowTask : public FMassStateTreeTaskBase
+{
+	GENERATED_BODY()
+
+protected:
+	virtual bool Link(FStateTreeLinker& Linker) override;
+	virtual const UStruct* GetInstanceDataType() const override { return FMassNavMeshPathFollowTaskInstanceData::StaticStruct(); };
+
+	bool RequestPath(FStateTreeExecutionContext& Context, const FMassTargetLocation& TargetLocation) const;
+	bool UpdateShortPath(FStateTreeExecutionContext& Context) const;
+
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override;
+
+	TStateTreeExternalDataHandle<FTransformFragment> TransformHandle;
+	TStateTreeExternalDataHandle<FMassMoveTargetFragment> MoveTargetHandle;
+	TStateTreeExternalDataHandle<FAgentRadiusFragment> AgentRadiusHandle;
+	TStateTreeExternalDataHandle<FMassMovementParameters> MovementParamsHandle;
+
+	// Hold a small part of a navmesh path
+	TStateTreeExternalDataHandle<FMassNavMeshShortPathFragment> ShortPathHandle;
+
+	TStateTreeExternalDataHandle<FMassNavMeshCachedPathFragment> CachedPathHandle;
+};

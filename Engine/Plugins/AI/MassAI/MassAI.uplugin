@@ -3,7 +3,7 @@
 	"Version": 1,
 	"VersionName": "0.4",
 	"FriendlyName": "MassAI",
-	"Description": "AI-specific functionality extenting MassGameplay",
+	"Description": "AI-specific functionality extending MassGameplay",
 	"Category": "AI",
 	"CreatedBy": "Epic Games, Inc.",
 	"CreatedByURL": "https://epicgames.com",
@@ -18,6 +18,10 @@
 	"Modules": [
 		{
 			"Name": "MassNavigation",
+			"Type": "Runtime"
+		},
+		{
+			"Name": "MassNavMeshNavigation",
 			"Type": "Runtime"
 		},
 		{

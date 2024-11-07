@@ -26,6 +26,7 @@ namespace UnrealBuildTool.Rules
 					"MassLOD",
 					"MassMovement",
 					"MassNavigation",
+					"MassNavMeshNavigation",
 					"MassZoneGraphNavigation",
 					"MassRepresentation",
 					"MassSignals",

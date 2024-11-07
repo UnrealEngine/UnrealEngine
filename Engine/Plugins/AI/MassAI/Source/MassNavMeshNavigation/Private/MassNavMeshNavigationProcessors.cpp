@@ -1,0 +1,198 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MassNavMeshNavigationProcessors.h"
+#include "Avoidance/MassAvoidanceFragments.h"
+#include "MassCommonTypes.h"
+#include "MassDebugger.h"
+#include "MassExecutionContext.h"
+#include "MassNavMeshNavigationFragments.h"
+#include "MassNavMeshNavigationTypes.h"
+#include "MassNavigationFragments.h"
+#include "MassSignalSubsystem.h"
+#include "MassSimulationLOD.h"
+
+#define UNSAFE_FOR_MT 1
+
+UMassNavMeshPathFollowProcessor::UMassNavMeshPathFollowProcessor()
+	: EntityQuery_Conditional(*this)
+{
+	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
+	ExecutionOrder.ExecuteInGroup = UE::Mass::ProcessorGroupNames::Tasks;
+	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Avoidance);
+}
+
+void UMassNavMeshPathFollowProcessor::InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	Super::InitializeInternal(Owner, EntityManager);
+	SignalSubsystem = UWorld::GetSubsystem<UMassSignalSubsystem>(Owner.GetWorld());
+}
+
+void UMassNavMeshPathFollowProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery_Conditional.AddRequirement<FMassNavMeshShortPathFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery_Conditional.AddRequirement<FMassMoveTargetFragment>(EMassFragmentAccess::ReadWrite);
+
+	// @todo: validate LOD and variable ticking
+	EntityQuery_Conditional.AddRequirement<FMassSimulationLODFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+	EntityQuery_Conditional.AddRequirement<FMassSimulationVariableTickFragment>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Optional);
+}
+
+void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	if (!SignalSubsystem)
+	{
+		return;
+	}
+	
+	TArray<FMassEntityHandle> EntitiesToSignalPathDone;
+
+	EntityQuery_Conditional.ForEachEntityChunk(EntityManager, Context, [this, &EntitiesToSignalPathDone](FMassExecutionContext& Context)
+	{
+		const int32 NumEntities = Context.GetNumEntities();
+		const TArrayView<FMassNavMeshShortPathFragment> ShortPathList = Context.GetMutableFragmentView<FMassNavMeshShortPathFragment>();
+		const TArrayView<FMassMoveTargetFragment> MoveTargetList = Context.GetMutableFragmentView<FMassMoveTargetFragment>();
+
+		// @todo: validate LOD and variable ticking
+		const TConstArrayView<FMassSimulationLODFragment> SimLODList = Context.GetFragmentView<FMassSimulationLODFragment>();
+		const bool bHasLOD = (SimLODList.Num() > 0);
+
+		const TConstArrayView<FMassSimulationVariableTickFragment> SimVariableTickList = Context.GetFragmentView<FMassSimulationVariableTickFragment>();
+		const bool bHasVariableTick = (SimVariableTickList.Num() > 0);
+		const float WorldDeltaTime = Context.GetDeltaTimeSeconds();
+
+		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		{
+			FMassNavMeshShortPathFragment& ShortPath = ShortPathList[EntityIndex];
+			FMassMoveTargetFragment& MoveTarget = MoveTargetList[EntityIndex];
+			const FMassEntityHandle Entity = Context.GetEntity(EntityIndex);
+			const float DeltaTime = bHasVariableTick ? SimVariableTickList[EntityIndex].DeltaTime : WorldDeltaTime;
+
+			bool bDisplayDebug = false;
+#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT // this will result in bDisplayDebug == false and disabling of all the vlogs below
+			bDisplayDebug = UE::Mass::Debug::IsDebuggingEntity(Entity);
+#endif // WITH_MASSGAMEPLAY_DEBUG
+
+			// Must have at least two points to interpolate.
+			if (MoveTarget.GetCurrentAction() == EMassMovementAction::Move && ShortPath.NumPoints >= 2)
+			{
+				UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Verbose, TEXT("Entity [%s] Updating navmesh path following"), *Entity.DebugGetDescription());
+				
+				const bool bWasDone = ShortPath.IsDone();
+
+				// Note: this should be in sync with the logic in apply velocity.
+				const bool bHasSteering = (bHasLOD == false) || (SimLODList[EntityIndex].LOD != EMassLOD::Off);
+
+				if (!bHasSteering || !MoveTarget.bSteeringFallingBehind)
+				{
+					// Update progress
+					ShortPath.ProgressDistance += MoveTarget.DesiredSpeed.Get() * DeltaTime;
+				}
+				
+				if (!bWasDone)
+				{
+					const uint8 LastPointIndex = ShortPath.NumPoints - 1;
+
+					if (ShortPath.ProgressDistance <= 0.0f)
+					{
+						// Requested time before the start of the path
+						MoveTarget.Center = ShortPath.Points[0].Position;
+						MoveTarget.Forward = ShortPath.Points[0].Tangent.GetVector();
+						MoveTarget.DistanceToGoal = ShortPath.Points[LastPointIndex].Distance.Get();
+
+						UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log, TEXT("Entity [%s]   before start of path. Distance to goal: %.1f."),
+							*Entity.DebugGetDescription(),
+							MoveTarget.DistanceToGoal);
+					}
+					else if (ShortPath.ProgressDistance <= ShortPath.Points[LastPointIndex].Distance.Get())
+					{
+						// Requested time along the path, interpolate.
+						uint8 PointIndex = 0;
+						while (PointIndex < (ShortPath.NumPoints - 2))
+						{
+							const FMassNavMeshPathPoint& NextPoint = ShortPath.Points[PointIndex + 1];
+							if (ShortPath.ProgressDistance <= NextPoint.Distance.Get())
+							{
+								break;
+							}
+							PointIndex++;
+						}
+
+						const FMassNavMeshPathPoint& CurrPoint = ShortPath.Points[PointIndex];
+						const FMassNavMeshPathPoint& NextPoint = ShortPath.Points[PointIndex + 1];
+						const float T = (ShortPath.ProgressDistance - CurrPoint.Distance.Get()) / (NextPoint.Distance.Get() - CurrPoint.Distance.Get());
+
+						// Set move target location using the new progress distance.
+						MoveTarget.Center = FMath::Lerp(CurrPoint.Position, NextPoint.Position, T);
+						MoveTarget.Forward = FMath::Lerp(CurrPoint.Tangent.GetVector(), NextPoint.Tangent.GetVector(), T).GetSafeNormal();
+						MoveTarget.DistanceToGoal = ShortPath.Points[LastPointIndex].Distance.Get() - FMath::Lerp(CurrPoint.Distance.Get(), NextPoint.Distance.Get(), T);
+
+						UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Verbose, TEXT("Entity [%s]   Distance to goal on short path: %.1f."),
+							*Entity.DebugGetDescription(),
+							MoveTarget.DistanceToGoal);
+					}
+					else
+					{
+						// @todo: probably need to do this earlier to make sure to avoid any discontinuity when updating the short path.
+						
+						// End of short path reached.
+						MoveTarget.Center = ShortPath.Points[LastPointIndex].Position;
+						MoveTarget.Forward = ShortPath.Points[LastPointIndex].Tangent.GetVector();
+						MoveTarget.DistanceToGoal = 0.f;
+
+						UE_CVLOG_UELOG(bDisplayDebug, this, LogMassNavMeshNavigation, Log, TEXT("Entity [%s]   Finished path follow on short path."), *Entity.DebugGetDescription());
+
+						ShortPath.bDone = true;
+					}
+				}
+
+				const bool bIsDone = ShortPath.IsDone();
+
+				// Signal path done.
+				if (!bWasDone && bIsDone)
+				{
+					EntitiesToSignalPathDone.Add(Entity);
+				}
+
+#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
+				if (bDisplayDebug)
+				{
+					const FColor EntityColor = UE::Mass::Debug::GetEntityDebugColor(Entity);
+
+					const FVector ZOffset(0,0,10);
+					FLinearColor MixColor(EntityColor);
+					MixColor += FColor::White;
+					MixColor /= 2;
+					const FColor LightEntityColor = MixColor.ToFColorSRGB();
+
+					// Draw path
+					for (uint8 PointIndex = 0; PointIndex < ShortPath.NumPoints - 1; PointIndex++)
+					{
+						const FMassNavMeshPathPoint& CurrPoint = ShortPath.Points[PointIndex];
+						const FMassNavMeshPathPoint& NextPoint = ShortPath.Points[PointIndex + 1];
+						UE_VLOG_SEGMENT_THICK(this, LogMassNavMeshNavigation, Display, CurrPoint.Position + ZOffset, NextPoint.Position + ZOffset, EntityColor, /*Thickness*/3, TEXT(""));
+					}
+
+					// Draw tangents
+					for (uint8 PointIndex = 0; PointIndex < ShortPath.NumPoints; PointIndex++)
+					{
+						const FMassNavMeshPathPoint& CurrPoint = ShortPath.Points[PointIndex];
+						const FVector CurrBase = CurrPoint.Position + ZOffset + FVector(0,0,1);
+						UE_VLOG_SEGMENT_THICK(this, LogMassNavMeshNavigation, Display, CurrBase, CurrBase + CurrPoint.Tangent.GetVector() * 100.0f, LightEntityColor, /*Thickness*/1, TEXT(""));
+					}
+
+					// Draw MoveTarget
+					constexpr float Radius = 20.f;
+					UE_VLOG_CIRCLE(this, LogMassNavMeshNavigation, Display, MoveTarget.Center + ZOffset, FVector(0,0,1), Radius, LightEntityColor, TEXT(""));
+				}
+#endif // WITH_MASSGAMEPLAY_DEBUG
+			}
+		}
+	});
+
+	if (EntitiesToSignalPathDone.Num())
+	{
+		SignalSubsystem->SignalEntities(UE::Mass::Signals::FollowPointPathDone, EntitiesToSignalPathDone);
+	}
+}
+
+#undef UNSAFE_FOR_MT
