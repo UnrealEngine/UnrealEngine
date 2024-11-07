@@ -118,7 +118,6 @@
 #include "Widgets/SBoxPanel.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Async/Async.h"
-#include "StudioAnalytics.h"
 #include "UObject/SoftObjectPath.h"
 #include "IAssetViewport.h"
 #include "IPIEAuthorizer.h"

@@ -93,7 +93,6 @@
 #include "LauncherPlatformModule.h"
 #include "ILauncherServicesModule.h"
 #include "HAL/PlatformTime.h"
-#include "StudioAnalytics.h"
 #include "DeveloperToolSettingsDelegates.h"
 #include "Cooker/CookConfigAccessTracker.h"
 #include "Cooker/PackageBuildDependencyTracker.h"

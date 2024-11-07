@@ -55,7 +55,6 @@
 #include "Misc/EmbeddedCommunication.h"
 #include "Engine/CoreSettings.h"
 #include "EngineAnalytics.h"
-#include "StudioAnalytics.h"
 #include "Engine/DemoNetDriver.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"

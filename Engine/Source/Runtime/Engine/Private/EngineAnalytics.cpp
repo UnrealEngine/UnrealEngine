@@ -14,7 +14,6 @@
 #include "RHI.h"
 #include "RHIStats.h"
 #include "GenericPlatform/GenericPlatformCrashContext.h"
-#include "StudioAnalytics.h"
 #include "UObject/Class.h"
 #include "Containers/Set.h"
 #include "Internationalization/Culture.h"

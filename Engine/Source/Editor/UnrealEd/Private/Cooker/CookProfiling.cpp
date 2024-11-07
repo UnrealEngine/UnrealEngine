@@ -43,7 +43,6 @@
 #include "AnalyticsET.h"
 #include "AnalyticsEventAttribute.h"
 #include "IAnalyticsProviderET.h"
-#include "StudioAnalytics.h"
 #include "DerivedDataCacheInterface.h"
 #include "DerivedDataCacheUsageStats.h"
 #include "Virtualization/VirtualizationSystem.h"

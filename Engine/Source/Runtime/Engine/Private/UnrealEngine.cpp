@@ -245,7 +245,6 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Particles/ParticleSystemManager.h"
 #include "ObjectTrace.h"
 #include "ObjectPropertyTrace.h"
-#include "StudioAnalytics.h"
 #include "Animation/SkinWeightProfileManager.h"
 
 #include "Particles/ParticlePerfStatsManager.h"
