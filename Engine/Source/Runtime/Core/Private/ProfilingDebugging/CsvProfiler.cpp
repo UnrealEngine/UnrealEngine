@@ -49,6 +49,11 @@
 #define CSV_PROFILER_SUPPORT_NAMED_EVENTS ENABLE_NAMED_EVENTS
 #endif
 
+#ifndef CSV_PROFILER_ALLOW_SENSITIVE_BUILTIN_METADATA
+// Disable sensitive metadata like LoginId and Commandline outside of shipping builds
+#define CSV_PROFILER_ALLOW_SENSITIVE_BUILTIN_METADATA !UE_BUILD_SHIPPING
+#endif
+
 #define REPAIR_MARKER_STACKS 1
 
 // Note: Enabling this will break a lot of reporting but it may be useful for debugging. If disabled (default), the thread name is omitted from custom stat columns
@@ -3141,7 +3146,7 @@ FCsvProfiler::FCsvProfiler()
 		}
 	);
 
-#if !UE_BUILD_SHIPPING
+#if CSV_PROFILER_ALLOW_SENSITIVE_BUILTIN_METADATA
 	// for privacy, personal and free text fields are not allowed in shipping
 	SetMetadataInternal(TEXT("Commandline"), *CommandlineStr, false);
 	SetMetadataInternal(TEXT("LoginID"), *FPlatformMisc::GetLoginId());
@@ -3157,7 +3162,7 @@ FCsvProfiler::FCsvProfiler()
 	{
 		SetMetadataInternal(TEXT("DeviceID"), *DeviceID);
 	}
-#endif
+#endif //CSV_PROFILER_ALLOW_SENSITIVE_BUILTIN_METADATA
 }
 
 FCsvProfiler::~FCsvProfiler()
