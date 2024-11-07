@@ -6,6 +6,7 @@
 #include "WorldPartition/WorldPartitionHandle.h"
 
 #include "EditorBuildUtils.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
 
 #include "PCGWorldPartitionBuilder.generated.h"
 
@@ -94,6 +95,16 @@ struct FPCGWorldPartitionBuilderArgs
 	static bool InitializeFrom(const FPCGWorldPartitionCommandlineArgs& CommandlineArgs, FPCGWorldPartitionBuilderArgs& OutArgs);
 };
 
+UCLASS()
+class UPCGWorldPartitionBuilderHelper : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+	/** Notify the running PCG Builder that this asset can be saved/submitted as part of the builder execution if it is dirty */
+	UFUNCTION(BlueprintCallable, Category = "PCG|Builder")
+	static void AddAssetToSubmitAllowList(const TSoftObjectPtr<UObject>& InPath);
+};
+
 /**
 * Builder that triggers generation on PCG components.
 * 
@@ -127,6 +138,8 @@ public:
 
 	// In the future we may load a world in stages, but for now load everything to make sure we have the complete level.
 	virtual ELoadingMode GetLoadingMode() const override { return Args.bIterativeCellLoading ? ELoadingMode::IterativeCells2D : ELoadingMode::EntireWorld; }
+		
+	void AddAssetToSubmitAllowList(const TSoftObjectPtr<UObject>& SoftObjectPath);
 
 protected:
 	virtual bool PreWorldInitialization(UWorld* World, FPackageSourceControlHelper& PackageHelper) override;
@@ -162,6 +175,9 @@ private:
 		
 	FPCGWorldPartitionCommandlineArgs CommandlineArgs;
 	FPCGWorldPartitionBuilderArgs Args;
+		
+	/** Non Actor assets that are allowed to be submitted by the builder */
+	TSet<FString> AllowedAssetPackages;
 
 	/** Flag to register if any error occurred during generation. */
 	bool bErrorOccurredWhileGenerating = false;
