@@ -488,6 +488,9 @@ namespace ForTheRuntime
 	UE_AUTORTFM_API void CascadingRetryTransactionInternal(TFunction<void()>&& RunAfterAbortBeforeRetryWork);
 	UE_AUTORTFM_API void OnCommitInternal(TFunction<void()>&& Work);
 	UE_AUTORTFM_API void OnAbortInternal(TFunction<void()>&& Work);
+	UE_AUTORTFM_API void PushOnCommitHandlerInternal(const void* Key, TFunction<void()>&& Work);
+	UE_AUTORTFM_API void PopOnCommitHandlerInternal(const void* Key);
+	UE_AUTORTFM_API void PopAllOnCommitHandlersInternal(const void* Key);
 	UE_AUTORTFM_API void PushOnAbortHandlerInternal(const void* Key, TFunction<void()>&& Work);
 	UE_AUTORTFM_API void PopOnAbortHandlerInternal(const void* Key);
 	UE_AUTORTFM_API void PopAllOnAbortHandlersInternal(const void* Key);
@@ -872,8 +875,56 @@ template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void OnAbort(Funct
 #endif
 
 #if UE_AUTORTFM
+// Register a handler for transaction commit. Takes a key parameter so that
+// the handler can be unregistered (see `PopOnCommitHandler`). This is useful
+// for scoped mutations that need an abort handler present unless execution
+// reaches the end of the relevant scope.
+template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void PushOnCommitHandler(const void* Key, FunctorType&& Work)
+{
+	if (autortfm_is_closed())
+	{
+		ForTheRuntime::PushOnCommitHandlerInternal(Key, std::forward<FunctorType>(Work));
+	}
+}
+#else
+// Register a handler for transaction commit. Takes a key parameter so that
+// the handler can be unregistered (see `PopOnCommitHandler`). This is useful
+// for scoped mutations that need an abort handler present unless execution
+// reaches the end of the relevant scope.
+template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void PushOnCommitHandler(const void*, FunctorType&&) {}
+#endif
+
+#if UE_AUTORTFM
+// Unregister the most recently pushed handler (via `PushOnCommitHandler`) for the given key.
+static UE_AUTORTFM_FORCEINLINE void PopOnCommitHandler(const void* Key)
+{
+	if (autortfm_is_closed())
+	{
+		ForTheRuntime::PopOnCommitHandlerInternal(Key);
+	}
+}
+#else
+// Unregister the most recently pushed handler (via `PushOnCommitHandler`) for the given key.
+static UE_AUTORTFM_FORCEINLINE void PopOnCommitHandler(const void*) {}
+#endif
+
+#if UE_AUTORTFM
+// Unregister all pushed handlers (via `PushOnCommitHandler`) for the given key.
+static UE_AUTORTFM_FORCEINLINE void PopAllOnCommitHandlers(const void* Key)
+{
+	if (autortfm_is_closed())
+	{
+		ForTheRuntime::PopAllOnCommitHandlersInternal(Key);
+	}
+}
+#else
+// Unregister all pushed handlers (via `PushOnCommitHandler`) for the given key.
+static UE_AUTORTFM_FORCEINLINE void PopAllOnCommitHandlers(const void*) {}
+#endif
+
+#if UE_AUTORTFM
 // Register a handler for transaction abort. Takes a key parameter so that
-// the handler can be unregistered (see PopOnAbortHandler). This is useful
+// the handler can be unregistered (see `PopOnAbortHandler`). This is useful
 // for scoped mutations that need an abort handler present unless execution
 // reaches the end of the relevant scope.
 template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void PushOnAbortHandler(const void* Key, FunctorType&& Work)
@@ -885,14 +936,14 @@ template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void PushOnAbortHa
 }
 #else
 // Register a handler for transaction abort. Takes a key parameter so that
-// the handler can be unregistered (see PopOnAbortHandler). This is useful
+// the handler can be unregistered (see `PopOnAbortHandler`). This is useful
 // for scoped mutations that need an abort handler present unless execution
 // reaches the end of the relevant scope.
 template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void PushOnAbortHandler(const void* Key, FunctorType&&) {}
 #endif
 
 #if UE_AUTORTFM
-// Unregister the most recently pushed handler (via PushOnAbortHandler) for the given key.
+// Unregister the most recently pushed handler (via `PushOnAbortHandler`) for the given key.
 static UE_AUTORTFM_FORCEINLINE void PopOnAbortHandler(const void* Key)
 {
 	if (autortfm_is_closed())
@@ -901,12 +952,12 @@ static UE_AUTORTFM_FORCEINLINE void PopOnAbortHandler(const void* Key)
 	}
 }
 #else
-// Unregister the most recently pushed handler (via PushOnAbortHandler) for the given key.
+// Unregister the most recently pushed handler (via `PushOnAbortHandler`) for the given key.
 static UE_AUTORTFM_FORCEINLINE void PopOnAbortHandler(const void* Key) {}
 #endif
 
 #if UE_AUTORTFM
-// Unregister all pushed handlers (via PushOnAbortHandler) for the given key.
+// Unregister all pushed handlers (via `PushOnAbortHandler`) for the given key.
 static UE_AUTORTFM_FORCEINLINE void PopAllOnAbortHandlers(const void* Key)
 {
 	if (autortfm_is_closed())
@@ -915,7 +966,7 @@ static UE_AUTORTFM_FORCEINLINE void PopAllOnAbortHandlers(const void* Key)
 	}
 }
 #else
-// Unregister all pushed handlers (via PushOnAbortHandler) for the given key.
+// Unregister all pushed handlers (via `PushOnAbortHandler`) for the given key.
 static UE_AUTORTFM_FORCEINLINE void PopAllOnAbortHandlers(const void* Key) {}
 #endif
 

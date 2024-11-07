@@ -249,6 +249,33 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::DeferUntilAbort(TFunction<void()>&& C
     AbortTasks.Add(MoveTemp(Copy));
 }
 
+UE_AUTORTFM_FORCEINLINE void FTransaction::PushDeferUntilCommitHandler(const void* Key, TFunction<void()>&& Callback)
+{
+	// We explicitly must copy the function here because the original was allocated
+	// within a transactional context, and thus the memory was allocated under
+	// transactionalized conditions. By copying, we create an open copy of the callback.
+	TFunction<void()> Copy(Callback);
+	CommitTasks.AddKeyed(Key, MoveTemp(Copy));
+}
+
+UE_AUTORTFM_FORCEINLINE void FTransaction::PopDeferUntilCommitHandler(const void* Key)
+{
+	if (LIKELY(CommitTasks.DeleteKey(Key)))
+	{
+		return;
+	}
+
+	DeferredPopOnCommitHandlers.Push(Key);
+}
+
+UE_AUTORTFM_FORCEINLINE void FTransaction::PopAllDeferUntilCommitHandlers(const void* Key)
+{
+	CommitTasks.DeleteAllMatchingKeys(Key);
+
+	// We also need to remember to run this on our parent's nest if our transaction commits.
+	DeferredPopAllOnCommitHandlers.Push(Key);
+}
+
 UE_AUTORTFM_FORCEINLINE void FTransaction::PushDeferUntilAbortHandler(const void* Key, TFunction<void()>&& Callback)
 {
 	// We explicitly must copy the function here because the original was allocated
@@ -258,14 +285,22 @@ UE_AUTORTFM_FORCEINLINE void FTransaction::PushDeferUntilAbortHandler(const void
     AbortTasks.AddKeyed(Key, MoveTemp(Copy));
 }
 
-UE_AUTORTFM_FORCEINLINE bool FTransaction::PopDeferUntilAbortHandler(const void* Key)
+UE_AUTORTFM_FORCEINLINE void FTransaction::PopDeferUntilAbortHandler(const void* Key)
 {
-	return AbortTasks.DeleteKey(Key);
+	if (LIKELY(AbortTasks.DeleteKey(Key)))
+	{
+		return;
+	}
+
+	DeferredPopOnAbortHandlers.Push(Key);
 }
 
-UE_AUTORTFM_FORCEINLINE bool FTransaction::PopAllDeferUntilAbortHandlers(const void* Key)
+UE_AUTORTFM_FORCEINLINE void FTransaction::PopAllDeferUntilAbortHandlers(const void* Key)
 {
-	return AbortTasks.DeleteAllMatchingKeys(Key);
+	AbortTasks.DeleteAllMatchingKeys(Key);
+
+	// We also need to remember to run this on our parent's nest if our transaction commits.
+	DeferredPopAllOnAbortHandlers.Push(Key);
 }
 
 UE_AUTORTFM_FORCEINLINE void FTransaction::CollectStats() const

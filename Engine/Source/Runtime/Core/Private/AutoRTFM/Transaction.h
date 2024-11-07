@@ -93,9 +93,12 @@ public:
 
     void DeferUntilCommit(TFunction<void()>&&);
     void DeferUntilAbort(TFunction<void()>&&);
+	void PushDeferUntilCommitHandler(const void* Key, TFunction<void()>&&);
+	void PopDeferUntilCommitHandler(const void* Key);
+	void PopAllDeferUntilCommitHandlers(const void* Key);
     void PushDeferUntilAbortHandler(const void* Key, TFunction<void()>&&);
-	bool PopDeferUntilAbortHandler(const void* Key);
-	bool PopAllDeferUntilAbortHandlers(const void* Key);
+	void PopDeferUntilAbortHandler(const void* Key);
+	void PopAllDeferUntilAbortHandlers(const void* Key);
 
     [[noreturn]] void AbortAndThrow();
     void AbortWithoutThrowing();
@@ -178,9 +181,27 @@ private:
     // Are we nested? Then this is the parent.
     FTransaction* Parent{nullptr};
 
-    // Commit tasks run on commit in forward order. Abort tasks run on abort in reverse order.
+    // Commit tasks run on commit in forward order.
     TTaskArray<TFunction<void()>> CommitTasks;
+
+	// Abort tasks run on abort in reverse order.
     TTaskArray<TFunction<void()>> AbortTasks;
+
+	// If a call to `PopOnCommitHandler` could not find a commit to pop, it is deferred
+	// and tried again on the parent transaction.
+	TArray<const void*, TInlineAllocator<8>> DeferredPopOnCommitHandlers;
+
+	// If a call to `PopOnAbortHandler` could not find an abort to pop, it is deferred
+	// and tried again on the parent transaction.
+	TArray<const void*, TInlineAllocator<8>> DeferredPopOnAbortHandlers;
+
+	// If a call to `PopAllOnCommitHandlers` was used and our transaction successfully
+	// commits, we need to propagate this to the parent too.
+	TArray<const void*, TInlineAllocator<1>> DeferredPopAllOnCommitHandlers;
+
+	// If a call to `PopAllOnAbortHandlers` was used and our transaction successfully
+	// commits, we need to propagate this to the parent too.
+	TArray<const void*, TInlineAllocator<1>> DeferredPopAllOnAbortHandlers;
 
     FHitSet HitSet;
     FIntervalTree NewMemoryTracker;

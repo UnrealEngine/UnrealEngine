@@ -591,6 +591,98 @@ TEST_CASE("Abort.PushOnAbortHandler_Order")
 			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
 			REQUIRE(Value == 41);
 		}
+
+		SECTION("PopInChild")
+		{
+			int Value = 99;
+			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value] { Value = 42; });
+				AutoRTFM::Commit([&] { AutoRTFM::PopOnAbortHandler(&SAbortKey); });
+				AutoRTFM::AbortTransaction();
+			});
+
+			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+			REQUIRE(99 == Value);
+		}
+
+		SECTION("PopInChildAndAbort")
+		{
+			int Value = 99;
+			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value] { Value = 42; });
+
+				AutoRTFM::Transact([&]
+				{
+					AutoRTFM::PopOnAbortHandler(&SAbortKey);
+
+					// This abort means the pop on abort handler *should not* propagate
+					// to the parent scope (meaning the parents push on abort should
+					// run as normal).
+					AutoRTFM::AbortTransaction();
+				});
+
+				AutoRTFM::AbortTransaction();
+			});
+
+			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+			REQUIRE(42 == Value);
+		}
+
+		SECTION("PopInChildsChild")
+		{
+			int Value = 99;
+			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value] { Value = 42; });
+				AutoRTFM::Commit([&] { AutoRTFM::Commit([&] { AutoRTFM::PopOnAbortHandler(&SAbortKey); }); });
+				AutoRTFM::AbortTransaction();
+			});
+
+			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+			REQUIRE(99 == Value);
+		}
+
+		SECTION("PopAllInChild")
+		{
+			int Value = 99;
+			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value] { Value = 42; });
+				AutoRTFM::Commit([&]
+				{
+					AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value] { Value = 13; });
+					AutoRTFM::PopAllOnAbortHandlers(&SAbortKey);
+				});
+				AutoRTFM::AbortTransaction();
+			});
+
+			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+			REQUIRE(99 == Value);
+		}
+
+		SECTION("PopAllInChildAbort")
+		{
+			int Value = 99;
+			AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+			{
+				AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value] { Value = 42; });
+				AutoRTFM::Transact([&]
+				{
+					AutoRTFM::PushOnAbortHandler(&SAbortKey, [&Value] { Value = 13; });
+					AutoRTFM::PopAllOnAbortHandlers(&SAbortKey);
+
+					// This abort will ensure that the pop-all cannot affect the outer transactions
+					// push on abort!
+					AutoRTFM::AbortTransaction();
+				});
+				AutoRTFM::AbortTransaction();
+			});
+
+			REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
+			REQUIRE(42 == Value);
+		}
 	}
 }
 

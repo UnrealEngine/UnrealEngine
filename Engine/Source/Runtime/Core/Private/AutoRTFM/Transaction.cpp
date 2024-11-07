@@ -63,6 +63,11 @@ void FTransaction::Reset()
 	// Reset to the initial state.
 	CurrentState = EState::Uninitialized;
 
+	DeferredPopOnCommitHandlers.Reset();
+	DeferredPopOnAbortHandlers.Reset();
+	DeferredPopAllOnCommitHandlers.Reset();
+	DeferredPopAllOnAbortHandlers.Reset();
+
 	ASSERT(IsFresh());
 }
 
@@ -73,7 +78,11 @@ bool FTransaction::IsFresh() const
         && WriteLog.IsEmpty()
         && CommitTasks.IsEmpty()
         && AbortTasks.IsEmpty()
-        && !IsDone();
+        && !IsDone()
+		&& DeferredPopOnCommitHandlers.IsEmpty()
+		&& DeferredPopOnAbortHandlers.IsEmpty()
+		&& DeferredPopAllOnCommitHandlers.IsEmpty()
+		&& DeferredPopAllOnAbortHandlers.IsEmpty();
 }
 
 void FTransaction::AbortWithoutThrowing()
@@ -223,6 +232,40 @@ void FTransaction::CommitNested()
     }
 
     Parent->WriteLogBumpAllocator.Merge(MoveTemp(WriteLogBumpAllocator));
+
+	// For all the deferred calls to `PopOnCommitHandler` that we couldn't
+	// process (because our transaction nest didn't `PushOnCommitHandler`)
+	// we need to move these to the parent now to handle them.
+	for (const void* Key : DeferredPopOnCommitHandlers)
+	{
+		Parent->PopDeferUntilCommitHandler(Key);
+	}
+	DeferredPopOnCommitHandlers.Reset();
+
+	// For all the deferred calls to `PopOnAbortHandler` that we couldn't
+	// process (because our transaction nest didn't `PushOnAbortHandler`)
+	// we need to move these to the parent now to handle them.
+	for (const void* Key : DeferredPopOnAbortHandlers)
+	{
+		Parent->PopDeferUntilAbortHandler(Key);
+	}
+	DeferredPopOnAbortHandlers.Reset();
+
+	// For all the calls to `PopAllOnCommitHandlers` we need to run these
+	// again on parent now to handle them there too.
+	for (const void* Key : DeferredPopAllOnCommitHandlers)
+	{
+		Parent->PopAllDeferUntilCommitHandlers(Key);
+	}
+	DeferredPopAllOnCommitHandlers.Reset();
+
+	// For all the calls to `PopAllOnAbortHandlers` we need to run these
+	// again on parent now to handle them there too.
+	for (const void* Key : DeferredPopAllOnAbortHandlers)
+	{
+		Parent->PopAllDeferUntilAbortHandlers(Key);
+	}
+	DeferredPopAllOnAbortHandlers.Reset();
 
     Parent->CommitTasks.AddAll(MoveTemp(CommitTasks));
     Parent->AbortTasks.AddAll(MoveTemp(AbortTasks));

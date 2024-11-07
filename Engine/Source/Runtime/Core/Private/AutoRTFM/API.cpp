@@ -478,6 +478,27 @@ AUTORTFM_CORE_API void RTFM_OnAbortInternal(TFunction<void()>&& Work)
 	Context->GetCurrentTransaction()->DeferUntilAbort(MoveTemp(Work));
 }
 
+AUTORTFM_CORE_API void RTFM_PushOnCommitHandlerInternal(const void* Key, TFunction<void()>&& Work)
+{
+	FContext* Context = FContext::Get();
+	ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
+	Context->GetCurrentTransaction()->PushDeferUntilCommitHandler(Key, MoveTemp(Work));
+}
+
+AUTORTFM_CORE_API void RTFM_PopOnCommitHandlerInternal(const void* Key)
+{
+	FContext* Context = FContext::Get();
+	ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
+	Context->GetCurrentTransaction()->PopDeferUntilCommitHandler(Key);
+}
+
+AUTORTFM_CORE_API void RTFM_PopAllOnCommitHandlersInternal(const void* Key)
+{
+	FContext* Context = FContext::Get();
+	ASSERT(Context->GetStatus() == EContextStatus::OnTrack);
+	Context->GetCurrentTransaction()->PopAllDeferUntilCommitHandlers(Key);
+}
+
 AUTORTFM_CORE_API void RTFM_PushOnAbortHandlerInternal(const void* Key, TFunction<void()>&& Work)
 {
 	FContext* Context = FContext::Get();
@@ -812,6 +833,30 @@ void ForTheRuntime::OnAbortInternal(TFunction<void()> && Work)
 	if (autortfm_is_closed())
 	{
 		return RTFM_OnAbortInternal(MoveTemp(Work));
+	}
+}
+
+void ForTheRuntime::PushOnCommitHandlerInternal(const void* Key, TFunction<void()>&& Work)
+{
+	if (autortfm_is_closed())
+	{
+		return RTFM_PushOnCommitHandlerInternal(Key, MoveTemp(Work));
+	}
+}
+
+void ForTheRuntime::PopOnCommitHandlerInternal(const void* Key)
+{
+	if (autortfm_is_closed())
+	{
+		return RTFM_PopOnCommitHandlerInternal(Key);
+	}
+}
+
+void ForTheRuntime::PopAllOnCommitHandlersInternal(const void* Key)
+{
+	if (autortfm_is_closed())
+	{
+		return RTFM_PopAllOnCommitHandlersInternal(Key);
 	}
 }
 

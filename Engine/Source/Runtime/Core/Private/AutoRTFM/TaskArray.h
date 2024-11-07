@@ -317,8 +317,22 @@ private:
 		{
 			BitMaskPerKeyType* const KeyedElement = BitMasksPerKey.Find(*Pair.Key);
 
-			// We don't support keyed elements in the forward iterator (yet?).
-			ASSERT(!KeyedElement);
+			if (0 < KeyedElement->Num())
+			{
+				const bool bFirst = (*KeyedElement)[0];
+				KeyedElement->RemoveAt(0);
+
+				if (bFirst)
+				{
+					static TFunction<void()> EmptyFunctor = [] {};
+
+					// We have a deferred signal to pop this element, so do it now.
+					*Pair.Key = SKey{};
+					Pair.Val->Reset();
+					*Pair.Val = EmptyFunctor;
+					return;
+				}
+			}
 		}
 
 		Func(*Pair.Val);

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Catch2Includes.h"
-#include <AutoRTFM/AutoRTFM.h>
+#include <AutoRTFM/AutoRTFMTesting.h>
 #include <map>
 #include <vector>
 
@@ -84,4 +84,344 @@ TEST_CASE("Commit.Large")
         }
         AutoRTFM::ForTheRuntime::CheckConsistencyAssumingNoRaces();
     });
+}
+
+static int SCommitKey;
+
+TEST_CASE("Commit.PushOnCommitHandler_NoAbort")
+{
+	int Value = 55;
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		Value = 66;
+		AutoRTFM::PushOnCommitHandler(&SCommitKey, [&Value]() { Value = 77; });
+		Value = 88;
+	});
+
+	REQUIRE(Value == 77);
+}
+
+TEST_CASE("Commit.PushOnCommitHandler_WithAbort")
+{
+	AutoRTFM::Testing::Abort([&]
+	{
+		AutoRTFM::PushOnCommitHandler(&SCommitKey, []() { FAIL("Unreachable"); });
+		AutoRTFM::AbortTransaction();
+	});
+}
+
+TEST_CASE("Commit.PushOnCommitHandler_MutableCapture")
+{
+	FString Message = "Hello";
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		AutoRTFM::PushOnCommitHandler(&SCommitKey, [&Message]() mutable
+		{
+			Message += " World!";
+		});
+	});
+
+	REQUIRE(Message == "Hello World!");
+}
+
+TEST_CASE("Commit.PushOnCommitHandler_WithPop_NoAbort")
+{
+	AutoRTFM::Testing::Commit([&]
+	{
+		AutoRTFM::PushOnCommitHandler(&SCommitKey, []() { FAIL("Unreachable!"); });
+		AutoRTFM::PopOnCommitHandler(&SCommitKey);
+	});
+}
+
+TEST_CASE("Commit.PushOnCommitHandler_WithPopAll_NoAbort")
+{
+	AutoRTFM::Commit([&]
+	{
+		AutoRTFM::PushOnCommitHandler(&SCommitKey, []() { FAIL("Unreachable!"); });
+		AutoRTFM::PopAllOnCommitHandlers(&SCommitKey);
+	});
+}
+
+TEST_CASE("Commit.PushOnCommitHandler_WithPop_WithAbort")
+{
+	AutoRTFM::Testing::Abort([&]
+	{
+		AutoRTFM::PushOnCommitHandler(&SCommitKey, []() { FAIL("Unreachable!"); });
+		AutoRTFM::PopOnCommitHandler(&SCommitKey);
+		AutoRTFM::AbortTransaction();
+	});
+}
+
+TEST_CASE("Commit.PushOnCommitHandler_WithPopAll_WithAbort")
+{
+	AutoRTFM::Testing::Abort([&]
+	{
+		AutoRTFM::PushOnCommitHandler(&SCommitKey, []() { FAIL("Unreachable!"); });
+		AutoRTFM::PopAllOnCommitHandlers(&SCommitKey);
+		AutoRTFM::AbortTransaction();
+	});
+}
+
+TEST_CASE("Commit.PushOnCommitHandler_Duplicates1")
+{
+	bool bHit = false;
+
+	AutoRTFM::Testing::Commit([&]
+	{
+		AutoRTFM::PushOnCommitHandler(&SCommitKey, [&bHit]() { bHit = 77; });
+		AutoRTFM::PushOnCommitHandler(&SCommitKey, []() { FAIL("Unreachable!"); });
+		AutoRTFM::PopOnCommitHandler(&SCommitKey);
+	});
+
+	// The first push on commit will still go through.
+	REQUIRE(bHit);
+}
+
+TEST_CASE("Commit.PushOnCommitHandler_PopAll_Duplicates")
+{
+	AutoRTFM::Testing::Commit([&]
+	{
+		AutoRTFM::PushOnCommitHandler(&SCommitKey, []() { FAIL("Unreachable!"); });
+		AutoRTFM::PushOnCommitHandler(&SCommitKey, []() { FAIL("Unreachable!"); });
+		AutoRTFM::PopAllOnCommitHandlers(&SCommitKey);
+	});
+}
+
+TEST_CASE("Commit.PushOnCommitHandler_Duplicates2")
+{
+	int Value = 55;
+	
+	AutoRTFM::Testing::Commit([&]
+	{
+		Value = 66;
+		AutoRTFM::PushOnCommitHandler(&SCommitKey, [&Value]() { Value += 13; });
+		AutoRTFM::PushOnCommitHandler(&SCommitKey, [&Value]() { Value *= 11; });
+		Value = 99;
+	});
+
+	REQUIRE(Value == 1232);
+}
+
+TEST_CASE("Commit.PushOnCommitHandler_Order")
+{
+	SECTION("HandlerSandwich")
+	{
+		SECTION("WithoutPop")
+		{
+			int Value = 37;
+			
+			AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::OnCommit([&Value] { REQUIRE(99 == Value); Value += 1; });
+				AutoRTFM::PushOnCommitHandler(&SCommitKey, [&Value]() { REQUIRE(100 == Value); Value += 2; });
+				AutoRTFM::OnCommit([&Value] { REQUIRE(102 == Value); Value += 3; });
+
+				Value = 99;
+			});
+
+			REQUIRE(Value == 105);
+		}
+
+		SECTION("WithPop")
+		{
+			int Value = 37;
+			
+			AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::OnCommit([&Value] { REQUIRE(99 == Value); Value += 1; });
+				AutoRTFM::PushOnCommitHandler(&SCommitKey, [&Value]() { FAIL("Unreachable!"); });
+				AutoRTFM::OnCommit([&Value] { REQUIRE(100 == Value); Value += 3; });
+
+				AutoRTFM::PopOnCommitHandler(&SCommitKey);
+
+				Value = 99;
+			});
+
+			REQUIRE(Value == 103);
+		}
+	}
+
+	SECTION("HandlerInChild")
+	{
+		SECTION("WithoutPop")
+		{
+			int Value = 37;
+			
+			AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::OnCommit([&Value]
+				{
+					REQUIRE(99 == Value);
+					Value += 1;
+				});
+
+				// Make a child transaction.
+				AutoRTFM::Testing::Commit([&]
+				{
+					AutoRTFM::PushOnCommitHandler(&SCommitKey, [&Value]()
+					{
+						REQUIRE(100 == Value);
+						Value += 2;
+					});
+				});
+
+				AutoRTFM::OnCommit([&Value]
+				{
+					REQUIRE(102 == Value);
+					Value += 3;
+				});
+
+				Value = 99;
+			});
+
+			REQUIRE(105 == Value);
+		}
+
+		SECTION("WithPop")
+		{
+			int Value = 37;
+			
+			AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::OnCommit([&Value] { REQUIRE(99 == Value); Value += 1; });
+
+				// Make a child transaction.
+				AutoRTFM::Testing::Commit([&]
+				{
+					AutoRTFM::PushOnCommitHandler(&SCommitKey, [&Value]()
+					{
+						REQUIRE(false);
+					});
+				});
+
+				AutoRTFM::OnCommit([&Value] { REQUIRE(100 == Value); Value += 3; });
+
+				// Bit funky, but we can pop the child's push here!
+				AutoRTFM::PopOnCommitHandler(&SCommitKey);
+
+				Value = 99;
+			});
+
+			REQUIRE(Value == 103);
+		}
+
+		SECTION("AbortInChild")
+		{
+			int Value = 99;
+			
+			AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::OnCommit([&Value] { REQUIRE(37 == Value); Value += 1; });
+
+				// Make a child transaction.
+				AutoRTFM::Testing::Abort([&]
+				{
+					AutoRTFM::PushOnCommitHandler(&SCommitKey, [&Value]() { FAIL("Unreachable!"); });
+					AutoRTFM::AbortTransaction();
+				});
+
+				AutoRTFM::OnCommit([&Value] { REQUIRE(38 == Value); Value += 3; });
+
+				Value = 37;
+			});
+
+			REQUIRE(Value == 41);
+		}
+
+		SECTION("PopInChild")
+		{
+			int Value = 99;
+			
+			AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::PushOnCommitHandler(&SCommitKey, [&Value] { Value = 42; });
+				
+				AutoRTFM::Testing::Commit([&]
+				{
+					AutoRTFM::PopOnCommitHandler(&SCommitKey);
+				});
+			});
+
+			REQUIRE(99 == Value);
+		}
+
+		SECTION("PopInChildAndAbort")
+		{
+			int Value = 99;
+			
+			AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::PushOnCommitHandler(&SCommitKey, [&Value] { Value = 42; });
+				
+				AutoRTFM::Testing::Abort([&]
+				{
+					AutoRTFM::PopOnCommitHandler(&SCommitKey);
+					AutoRTFM::AbortTransaction();
+				});
+			});
+
+			REQUIRE(42 == Value);
+		}
+
+		SECTION("PopInChildsChild")
+		{
+			int Value = 99;
+			
+			AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::PushOnCommitHandler(&SCommitKey, [&Value] { Value = 42; });
+				
+				AutoRTFM::Testing::Commit([&]
+				{
+					AutoRTFM::Testing::Commit([&]
+					{
+						AutoRTFM::PopOnCommitHandler(&SCommitKey);
+					});
+				});
+			});
+
+			REQUIRE(99 == Value);
+		}
+
+		SECTION("PopAllInChild")
+		{
+			int Value = 99;
+			
+			AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::PushOnCommitHandler(&SCommitKey, [&Value] { Value = 42; });
+				AutoRTFM::Testing::Commit([&]
+				{
+					AutoRTFM::PushOnCommitHandler(&SCommitKey, [&Value] { Value = 13; });
+					AutoRTFM::PopAllOnCommitHandlers(&SCommitKey);
+				});
+			});
+
+			REQUIRE(99 == Value);
+		}
+
+		SECTION("PopAllInChildAbort")
+		{
+			int Value = 99;
+			
+			AutoRTFM::Testing::Commit([&]
+			{
+				AutoRTFM::PushOnCommitHandler(&SCommitKey, [&Value] { Value = 42; });
+				
+				AutoRTFM::Testing::Abort([&]
+				{
+					AutoRTFM::PushOnCommitHandler(&SCommitKey, [&Value] { Value = 13; });
+					AutoRTFM::PopAllOnCommitHandlers(&SCommitKey);
+
+					// This abort will ensure that the pop-all cannot affect the outer transactions
+					// push on commit!
+					AutoRTFM::AbortTransaction();
+				});
+			});
+
+			REQUIRE(42 == Value);
+		}
+	}
 }
