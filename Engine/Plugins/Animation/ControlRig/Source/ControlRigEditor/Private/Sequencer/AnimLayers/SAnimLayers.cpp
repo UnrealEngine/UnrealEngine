@@ -1639,7 +1639,7 @@ void SAnimLayers::OnActorSelectionChanged(const TArray<UObject*>& NewSelection, 
 
 void SAnimLayers::OnActivateSequence(FMovieSceneSequenceIDRef ID)
 {
-	if (AnimLayerController)
+	if (!GIsTransacting && AnimLayerController) //don't do this if in UNDO, Sequencer unfortunately calls this delegate then
 	{
 		AnimLayerController->RefreshSourceData(true);
 		AnimLayerController->RefreshSelectionData();
