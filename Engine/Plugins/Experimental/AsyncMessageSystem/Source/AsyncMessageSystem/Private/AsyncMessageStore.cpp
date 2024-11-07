@@ -22,7 +22,7 @@ uint32 FAsyncMessageStore::EnqueueMessage(FAsyncMessage&& MessageToQueue, TSet<F
 			// Only add this message to a queue if we know that it has a listener for this particular message.
 			if (Pair.Value.MessagesWithTheseBindings.Contains(CurrentMessageId) && !BindingTypesAddedTo.Contains(Pair.Key))
 			{
-				Pair.Value.MessageQueue->Enqueue(MoveTemp(MessageToQueue));
+				Pair.Value.MessageQueue->Enqueue(MessageToQueue);
 				++NumQueuesAddedTo;
 			
 				BindingTypesAddedTo.Add(Pair.Key);
@@ -72,7 +72,7 @@ bool FAsyncMessageStore::RemoveMessageFromBinding(const FAsyncMessageId& Message
 		return false;
 	}
 
-	// Decremen the count of how many messages of this ID are on this binding option
+	// Decrement the count of how many messages of this ID are on this binding option
 	if (uint32* Count = QueueData->MessagesWithTheseBindings.Find(MessageId))
 	{
 		(*Count)--;
