@@ -2,7 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "MetaHumanValidationTests.h"
+#include "Tests/MetaHumanValidationTests.h"
 
 // Core
 #include "Algo/Transform.h"
@@ -62,7 +62,7 @@
 #include "MetaHumanComponentUE.h"
 
 // Operator needed to use FIniStringValue in UTEST macros. There is no default equality operator for this type
-static bool operator== (const FIniStringValue& Value1, const FIniStringValue& Value2)
+static bool operator==(const FIniStringValue& Value1, const FIniStringValue& Value2)
 {
 	return Value1.Section == Value2.Section &&
 		Value1.Key == Value2.Key &&
@@ -172,12 +172,12 @@ namespace TestUtils
 		return GetMetaHumansPath() / InMetaHumanName / TEXT("BP_") + InMetaHumanName;
 	}
 
-	template<typename T>
+	template <typename T>
 	static T* GetAssetByPackageName(const FString& InPackageName)
 	{
 		IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 		TArray<FAssetData> AssetList;
-		AssetRegistry.GetAssetsByPackageName(FName{ *InPackageName }, AssetList);
+		AssetRegistry.GetAssetsByPackageName(FName{*InPackageName}, AssetList);
 		if (!AssetList.IsEmpty())
 		{
 			return Cast<T>(AssetList[0].GetAsset());
@@ -186,12 +186,12 @@ namespace TestUtils
 		return nullptr;
 	}
 
-	template<typename T>
+	template <typename T>
 	static T* GetComponentByName(AActor* InActor, FName InComponentName)
 	{
 		if (InActor != nullptr)
 		{
-			TInlineComponentArray<T*> Components{ InActor };
+			TInlineComponentArray<T*> Components{InActor};
 			T** FoundComponent = Components.FindByPredicate([InComponentName](const T* Component)
 			{
 				return Component->GetFName() == InComponentName;
@@ -210,27 +210,27 @@ namespace TestUtils
 	{
 		const TSortedMap<FStringView, int32> FaceLODs =
 		{
-			{ TEXTVIEW("Cinematic"), 8 },
-			{ TEXTVIEW("High"),		 4 },
-			{ TEXTVIEW("Medium"),	 3 },
-			{ TEXTVIEW("Low"),		 2 },
+			{TEXTVIEW("Cinematic"), 8},
+			{TEXTVIEW("High"), 4},
+			{TEXTVIEW("Medium"), 3},
+			{TEXTVIEW("Low"), 2},
 		};
 
 		const TSortedMap<FStringView, int32> BodyLODs =
 		{
-			{ TEXTVIEW("Cinematic"), 4 },
-			{ TEXTVIEW("High"),		 4 },
-			{ TEXTVIEW("Medium"),	 3 },
-			{ TEXTVIEW("Low"),		 2 },
+			{TEXTVIEW("Cinematic"), 4},
+			{TEXTVIEW("High"), 4},
+			{TEXTVIEW("Medium"), 3},
+			{TEXTVIEW("Low"), 2},
 		};
 
 		static const TSortedMap<FStringView, TSortedMap<FStringView, int32>> LODsForQuality =
 		{
-			{ TEXTVIEW("Face"), FaceLODs },
-			{ TEXTVIEW("Body"), BodyLODs },
-			{ TEXTVIEW("Torso"), BodyLODs },
-			{ TEXTVIEW("Legs"), BodyLODs },
-			{ TEXTVIEW("Feet"), BodyLODs }
+			{TEXTVIEW("Face"), FaceLODs},
+			{TEXTVIEW("Body"), BodyLODs},
+			{TEXTVIEW("Torso"), BodyLODs},
+			{TEXTVIEW("Legs"), BodyLODs},
+			{TEXTVIEW("Feet"), BodyLODs}
 		};
 
 		return LODsForQuality[InPartName][InQuality];
@@ -246,25 +246,25 @@ namespace TestUtils
 					{
 						TEXTVIEW("High"),
 						{
-							{ TEXTVIEW("BaseColor"), 1024 },
-							{ TEXTVIEW("Normal"), 1024 },
-							{ TEXTVIEW("Specular"), 1024 }
+							{TEXTVIEW("BaseColor"), 1024},
+							{TEXTVIEW("Normal"), 1024},
+							{TEXTVIEW("Specular"), 1024}
 						}
 					},
 					{
 						TEXTVIEW("Medium"),
 						{
-							{ TEXTVIEW("BaseColor"), 1024 },
-							{ TEXTVIEW("Normal"), 1024 },
-							{ TEXTVIEW("Specular"), 1024 }
+							{TEXTVIEW("BaseColor"), 1024},
+							{TEXTVIEW("Normal"), 1024},
+							{TEXTVIEW("Specular"), 1024}
 						}
 					},
 					{
 						TEXTVIEW("Low"),
 						{
-							{ TEXTVIEW("BaseColor"), 512 },
-							{ TEXTVIEW("Normal"), 512 },
-							{ TEXTVIEW("Specular"), 512 }
+							{TEXTVIEW("BaseColor"), 512},
+							{TEXTVIEW("Normal"), 512},
+							{TEXTVIEW("Specular"), 512}
 						}
 					}
 				}
@@ -275,25 +275,25 @@ namespace TestUtils
 					{
 						TEXTVIEW("High"),
 						{
-							{ TEXTVIEW("BaseColor"), 2048 },
-							{ TEXTVIEW("Normal"), 2048 },
-							{ TEXTVIEW("Specular"), 1024 }
+							{TEXTVIEW("BaseColor"), 2048},
+							{TEXTVIEW("Normal"), 2048},
+							{TEXTVIEW("Specular"), 1024}
 						}
 					},
 					{
 						TEXTVIEW("Medium"),
 						{
-							{ TEXTVIEW("BaseColor"), 1024 },
-							{ TEXTVIEW("Normal"), 1024 },
-							{ TEXTVIEW("Specular"), 1024 }
+							{TEXTVIEW("BaseColor"), 1024},
+							{TEXTVIEW("Normal"), 1024},
+							{TEXTVIEW("Specular"), 1024}
 						}
 					},
 					{
 						TEXTVIEW("Low"),
 						{
-							{ TEXTVIEW("BaseColor"), 512 },
-							{ TEXTVIEW("Normal"), 512 },
-							{ TEXTVIEW("Specular"), 512 }
+							{TEXTVIEW("BaseColor"), 512},
+							{TEXTVIEW("Normal"), 512},
+							{TEXTVIEW("Specular"), 512}
 						}
 					}
 				}
@@ -304,25 +304,25 @@ namespace TestUtils
 					{
 						TEXTVIEW("High"),
 						{
-							{ TEXTVIEW("BaseColor"), 1024 },
-							{ TEXTVIEW("Normal"), 2048 },
-							{ TEXTVIEW("Specular"), 1024 }
+							{TEXTVIEW("BaseColor"), 1024},
+							{TEXTVIEW("Normal"), 2048},
+							{TEXTVIEW("Specular"), 1024}
 						}
 					},
 					{
 						TEXTVIEW("Medium"),
 						{
-							{ TEXTVIEW("BaseColor"), 1024 },
-							{ TEXTVIEW("Normal"), 1024 },
-							{ TEXTVIEW("Specular"), 1024 }
+							{TEXTVIEW("BaseColor"), 1024},
+							{TEXTVIEW("Normal"), 1024},
+							{TEXTVIEW("Specular"), 1024}
 						}
 					},
 					{
 						TEXTVIEW("Low"),
 						{
-							{ TEXTVIEW("BaseColor"), 512 },
-							{ TEXTVIEW("Normal"), 512 },
-							{ TEXTVIEW("Specular"), 512 }
+							{TEXTVIEW("BaseColor"), 512},
+							{TEXTVIEW("Normal"), 512},
+							{TEXTVIEW("Specular"), 512}
 						}
 					}
 				}
@@ -333,25 +333,25 @@ namespace TestUtils
 					{
 						TEXTVIEW("High"),
 						{
-							{ TEXTVIEW("BaseColor"), 512 },
-							{ TEXTVIEW("Normal"), 512 },
-							{ TEXTVIEW("Specular"), 512 }
+							{TEXTVIEW("BaseColor"), 512},
+							{TEXTVIEW("Normal"), 512},
+							{TEXTVIEW("Specular"), 512}
 						}
 					},
 					{
 						TEXTVIEW("Medium"),
 						{
-							{ TEXTVIEW("BaseColor"), 512 },
-							{ TEXTVIEW("Normal"), 512 },
-							{ TEXTVIEW("Specular"), 512 }
+							{TEXTVIEW("BaseColor"), 512},
+							{TEXTVIEW("Normal"), 512},
+							{TEXTVIEW("Specular"), 512}
 						}
 					},
 					{
 						TEXTVIEW("Low"),
 						{
-							{ TEXTVIEW("BaseColor"), 256 },
-							{ TEXTVIEW("Normal"), 256 },
-							{ TEXTVIEW("Specular"), 256 }
+							{TEXTVIEW("BaseColor"), 256},
+							{TEXTVIEW("Normal"), 256},
+							{TEXTVIEW("Specular"), 256}
 						}
 					}
 				}
@@ -380,7 +380,7 @@ namespace TestUtils
 	{
 		FStringView MaterialNameBase = IsOptimizedExport(InQuality) ? TEXTVIEW("MI_BodySynthesized_Simplified") : TEXTVIEW("MI_BodySynthesized");
 		// return FString::Format(TEXT("{0}_{1}"), { MaterialNameBase, InMetaHumanName });
-		return FString{ MaterialNameBase };
+		return FString{MaterialNameBase};
 	}
 
 	struct FLODSyncSettings
@@ -726,8 +726,8 @@ namespace TestUtils
 
 	static bool GetBodyTypeNameFromMeshName(const FString& InBodyMeshName, FString& OutBodyTypeName)
 	{
-		static FRegexPattern Pattern{ TEXT("^(m|f)_(med|tal|srt)_(nrw|ovw|unw)") };
-		FRegexMatcher Matcher{ Pattern, InBodyMeshName };
+		static FRegexPattern Pattern{TEXT("^(m|f)_(med|tal|srt)_(nrw|ovw|unw)")};
+		FRegexMatcher Matcher{Pattern, InBodyMeshName};
 		if (Matcher.FindNext())
 		{
 			OutBodyTypeName = Matcher.GetCaptureGroup(0);
@@ -754,7 +754,7 @@ namespace TestUtils
 		FString BodyTypeName;
 		if (GetBodyTypeNameFromMeshName(InBodyMeshName, BodyTypeName))
 		{
-			const int64 BodyTypeIndex = StaticEnum<EMetaHumanBodyType>()->GetValueByName(FName{ BodyTypeName });
+			const int64 BodyTypeIndex = StaticEnum<EMetaHumanBodyType>()->GetValueByName(FName{BodyTypeName});
 			if (BodyTypeIndex != INDEX_NONE)
 			{
 				BodyType = static_cast<EMetaHumanBodyType>(BodyTypeIndex);
@@ -780,10 +780,10 @@ namespace TestUtils
 		return EGender::Other;
 	}
 
-	template<typename T>
+	template <typename T>
 	static bool GetPropertyValue(UObject* InObject, FStringView InPropertyName, T& OutPropertyValue)
 	{
-		if (FProperty* Property = InObject->GetClass()->FindPropertyByName(FName{ InPropertyName }))
+		if (FProperty* Property = InObject->GetClass()->FindPropertyByName(FName{InPropertyName}))
 		{
 			Property->GetValue_InContainer(InObject, &OutPropertyValue);
 			return true;
@@ -792,10 +792,10 @@ namespace TestUtils
 		return false;
 	}
 
-	template<typename StructType, typename PropertyType>
+	template <typename StructType, typename PropertyType>
 	static bool GetStructPropertyValue(const StructType& InStruct, FStringView InPropertyName, PropertyType& OutPropertyValue)
 	{
-		if (FProperty* Property = StructType::StaticStruct()->FindPropertyByName(FName{ InPropertyName }))
+		if (FProperty* Property = StructType::StaticStruct()->FindPropertyByName(FName{InPropertyName}))
 		{
 			Property->GetValue_InContainer(&InStruct, &OutPropertyValue);
 			return true;
@@ -907,7 +907,7 @@ namespace TestUtils
 		};
 		Algo::Transform(GetBaseTestNames(), TestNames, [InMetaHumanName](FStringView BaseTestName)
 		{
-			return FString::Format(TEXT("{0}.{1}"), { BaseTestName, InMetaHumanName });
+			return FString::Format(TEXT("{0}.{1}"), {BaseTestName, InMetaHumanName});
 		});
 		return TestNames;
 	}
@@ -924,38 +924,38 @@ bool FValidateMetaHumanCommand::Update()
 	// UTEST_ macros are not available here since this is a latent command and not a base test
 	// Also, they must return true to indicate that the test is done.
 	// The error messages, if any, will be added by the Test functions and will be displayed in the Message Log window
-	#define TEST_TRUE(What, Expr) \
-		if (!Test->TestTrue(What, Expr)) { return true; }
+#define TEST_TRUE(What, Expr) \
+	if (!Test->TestTrue(What, Expr)) { return true; }
 
-	#define TEST_FALSE(What, Expr) \
-		if (!Test->TestFalse(What, Expr)) { return true; }
+#define TEST_FALSE(What, Expr) \
+	if (!Test->TestFalse(What, Expr)) { return true; }
 
-	#define TEST_EQUAL(What, Actual, Expected) \
-		if (!Test->TestEqual(What, Actual, Expected)) { return true; }
+#define TEST_EQUAL(What, Actual, Expected) \
+	if (!Test->TestEqual(What, Actual, Expected)) { return true; }
 
-	#define TEST_NOT_EQUAL(What, Actual, NotExpected) \
-		if (!Test->TestNotEqual(What, Actual, NotExpected)) { return true; }
+#define TEST_NOT_EQUAL(What, Actual, NotExpected) \
+	if (!Test->TestNotEqual(What, Actual, NotExpected)) { return true; }
 
-	#define TEST_GREATER(What, Actual, Expected) \
-		if (!Test->TestGreaterThan(What, Actual, Expected)) { return true; }
+#define TEST_GREATER(What, Actual, Expected) \
+	if (!Test->TestGreaterThan(What, Actual, Expected)) { return true; }
 
-	#define TEST_GREATER_EQUAL(What, Actual, Expected) \
-		if (!Test->TestGreaterEqual(What, Actual, Expected)) { return true; }
+#define TEST_GREATER_EQUAL(What, Actual, Expected) \
+	if (!Test->TestGreaterEqual(What, Actual, Expected)) { return true; }
 
-	#define TEST_NOT_NULL(What, Expr) \
-		if (!Test->TestNotNull(What, Expr)) { return true; }
+#define TEST_NOT_NULL(What, Expr) \
+	if (!Test->TestNotNull(What, Expr)) { return true; }
 
-	#define TEST_NULL(What, Pointer) \
-		if (!Test->TestNull(What, Pointer)) { return true; }
+#define TEST_NULL(What, Pointer) \
+	if (!Test->TestNull(What, Pointer)) { return true; }
 
-	#define TEST_SAME_PTR(What, Actual, Expected) \
-		if (!Test->TestSamePtr(What, Actual, Expected)) { return true; }
+#define TEST_SAME_PTR(What, Actual, Expected) \
+	if (!Test->TestSamePtr(What, Actual, Expected)) { return true; }
 
-	#define TEST_VALID(What, Value) \
-		if (!Test->TestValid(What, Value)) { return true; }
+#define TEST_VALID(What, Value) \
+	if (!Test->TestValid(What, Value)) { return true; }
 
-	#define TEST_INVALID(What, Value) \
-		if (!Test->TestInvalid(What, Value)) { return true; }
+#define TEST_INVALID(What, Value) \
+	if (!Test->TestInvalid(What, Value)) { return true; }
 
 	FString ExportQuality;
 
@@ -1066,7 +1066,7 @@ bool FValidateMetaHumanCommand::Update()
 
 		TArray<FAssetData> CommonAssets;
 		const bool bRecursive = true;
-		AssetRegistry.GetAssetsByPath(FName{ *TestUtils::GetMetaHumanCommonPath() }, CommonAssets, bRecursive);
+		AssetRegistry.GetAssetsByPath(FName{*TestUtils::GetMetaHumanCommonPath()}, CommonAssets, bRecursive);
 
 		// Sanity check to fail if there are no common assets
 		TEST_FALSE("Has common assets", CommonAssets.IsEmpty());
@@ -1082,13 +1082,13 @@ bool FValidateMetaHumanCommand::Update()
 
 			for (const FString& DependencyName : Dependencies)
 			{
-				const FString DependencyTestName = FString::Format(TEXT("Common Asset '{0}' shouldn't depend on '{1}'"), { CommonAssetData.GetFullName(), DependencyName });
+				const FString DependencyTestName = FString::Format(TEXT("Common Asset '{0}' shouldn't depend on '{1}'"), {CommonAssetData.GetFullName(), DependencyName});
 
 				// TEXT("/Game/MetaHumans/Common")
 				if (DependencyName.StartsWith(TestUtils::GetMetaHumansPath()))
 				{
 					// if the dependency starts with /Game/MetaHumans, it has to be a common asset
-					const FString CommonDependencyTestName = FString::Format(TEXT("Common Asset '{0}' depends on '{1}'"), { CommonAssetData.GetFullName(), DependencyName });
+					const FString CommonDependencyTestName = FString::Format(TEXT("Common Asset '{0}' depends on '{1}'"), {CommonAssetData.GetFullName(), DependencyName});
 					TEST_TRUE(CommonDependencyTestName, DependencyName.StartsWith(TestUtils::GetMetaHumanCommonPath()));
 				}
 			}
@@ -1113,7 +1113,7 @@ bool FValidateMetaHumanCommand::Update()
 
 		auto GetTestName = [&ExportQuality, &MetaHumanName](const FString& InTestName)
 		{
-			return FString::Format(TEXT("{0}: {1} {2}"), { MetaHumanName, ExportQuality, InTestName });
+			return FString::Format(TEXT("{0}: {1} {2}"), {MetaHumanName, ExportQuality, InTestName});
 		};
 
 		for (const FString& Quality : TestUtils::GetExportQualityLevels())
@@ -1211,7 +1211,7 @@ bool FValidateMetaHumanCommand::Update()
 
 			auto GetBodySetupTestName = [&GetTestName](const FString& BaseTestName, const USkeletalBodySetup* BodySetup)
 			{
-				return GetTestName(FString::Format(TEXT("Body Physics Asset {0} for bone {1}"), { BaseTestName, BodySetup->BoneName.ToString() }));
+				return GetTestName(FString::Format(TEXT("Body Physics Asset {0} for bone {1}"), {BaseTestName, BodySetup->BoneName.ToString()}));
 			};
 
 			for (const USkeletalBodySetup* BodySetup : BodyPhysicsAsset->SkeletalBodySetups)
@@ -1224,7 +1224,7 @@ bool FValidateMetaHumanCommand::Update()
 				TEST_NULL(GetBodySetupTestName(TEXT("Has no physics material"), BodySetup), BodySetup->PhysMaterial);
 			}
 
-			const FString RagDollPhysicaAssetPackageName = FPaths::GetPath(BodyPhysicsAsset->GetPackage()->GetName()) / FString::Format(TEXT("{0}_ragdoll"), { BodyTypeName });
+			const FString RagDollPhysicaAssetPackageName = FPaths::GetPath(BodyPhysicsAsset->GetPackage()->GetName()) / FString::Format(TEXT("{0}_ragdoll"), {BodyTypeName});
 			UPhysicsAsset* RagDollPhysicsAsset = TestUtils::GetAssetByPackageName<UPhysicsAsset>(RagDollPhysicaAssetPackageName);
 			TEST_NOT_NULL(GetTestName("Body RagDoll Physics Asset"), RagDollPhysicsAsset);
 
@@ -1392,19 +1392,19 @@ bool FValidateMetaHumanCommand::Update()
 					const FMeshBlendShapeChannelMapping BlendShapeChannelMapping = BehaviourReader->GetMeshBlendShapeChannelMapping(BlendShapeMappingIndex);
 					const FString MeshName = BehaviourReader->GetMeshName(BlendShapeChannelMapping.MeshIndex);
 					const FString BlendShapeName = BehaviourReader->GetBlendShapeChannelName(BlendShapeChannelMapping.BlendShapeChannelIndex);
-					DNABlendShapes.Add(FString::Format(TEXT("{0}__{1}"), { MeshName, BlendShapeName }));
+					DNABlendShapes.Add(FString::Format(TEXT("{0}__{1}"), {MeshName, BlendShapeName}));
 				}
 
 				// Now make sure all MorphTargets from the Skeletal Mesh are in the DNA
 				for (UMorphTarget* MorphTarget : FaceSkelMeshMorphTargets)
 				{
-					const FString MorphTargetTestName = FString::Format(TEXT("Morph Target '{0}' is in DNA"), { MorphTarget->GetName() });
+					const FString MorphTargetTestName = FString::Format(TEXT("Morph Target '{0}' is in DNA"), {MorphTarget->GetName()});
 					TEST_TRUE(GetTestName(MorphTargetTestName), DNABlendShapes.Contains(MorphTarget->GetName()));
 
 					auto GetMorphTargetTestName = [&GetTestName, FaceSkeleton, MorphTarget](const FString& InBaseTestName)
-						{
-							return FString::Format(TEXT("Face Skeleton '{0}' Morph Target '{1}' {2}"), { FaceSkeleton->GetName(), MorphTarget->GetName(), InBaseTestName });
-						};
+					{
+						return FString::Format(TEXT("Face Skeleton '{0}' Morph Target '{1}' {2}"), {FaceSkeleton->GetName(), MorphTarget->GetName(), InBaseTestName});
+					};
 
 					// Check if the skeleton has the morph target as a curve
 					const FCurveMetaData* FaceSkeletonCurveMetadata = FaceSkeleton->GetCurveMetaData(MorphTarget->GetFName());
@@ -1427,11 +1427,11 @@ bool FValidateMetaHumanCommand::Update()
 				RawControlName.ReplaceCharInline(TEXT('.'), TEXT('_'));
 
 				auto GetRawControlTestName = [&GetTestName, FaceSkeleton, &RawControlName](const FString& InBaseTestName)
-					{
-						return GetTestName(FString::Format(TEXT("Face Skeleton '{0}' Raw Control '{1}' {2}"), { FaceSkeleton->GetName(), RawControlName, InBaseTestName }));
-					};
+				{
+					return GetTestName(FString::Format(TEXT("Face Skeleton '{0}' Raw Control '{1}' {2}"), {FaceSkeleton->GetName(), RawControlName, InBaseTestName}));
+				};
 
-				const FCurveMetaData* FaceSkeletonCurveMetadata = FaceSkeleton->GetCurveMetaData(FName{ *RawControlName });
+				const FCurveMetaData* FaceSkeletonCurveMetadata = FaceSkeleton->GetCurveMetaData(FName{*RawControlName});
 				TEST_NOT_NULL(GetRawControlTestName("Has Curve Metadata"), FaceSkeletonCurveMetadata);
 				TEST_FALSE(GetRawControlTestName(TEXT("Curve is not of Material Type")), FaceSkeletonCurveMetadata->Type.bMaterial);
 				TEST_FALSE(GetRawControlTestName(TEXT("Curve is not of Morph Target Type")), FaceSkeletonCurveMetadata->Type.bMorphtarget);
@@ -1459,21 +1459,21 @@ bool FValidateMetaHumanCommand::Update()
 				FString GUIControlName;
 				FString GUIControlHandle;
 				auto GetControlTestName = [&GetTestName, &GUIControlName](const FString& ControlTestName)
-					{
-						return GetTestName(FString::Format(TEXT("Face Board ControlRig Control '{0}' {1}"), { GUIControlName, ControlTestName }));
-					};
+				{
+					return GetTestName(FString::Format(TEXT("Face Board ControlRig Control '{0}' {1}"), {GUIControlName, ControlTestName}));
+				};
 
 				TEST_TRUE(GetControlTestName(TEXT("Split GUIControlFullName")), GUIControlFullName.Split(TEXT("."), &GUIControlName, &GUIControlHandle));
 
 				const FRigControlElement* const* FoundControlElement = FaceBoardControls.FindByPredicate([&GUIControlName](const FRigControlElement* CandidateControl)
-																										 {
-																											 return CandidateControl->GetName() == GUIControlName;
-																										 });
-				const FString FoundControlInControlRigTestName = FString::Format(TEXT("Face Board ControlRig has DNA Control '{0}'"), { GUIControlName });
+				{
+					return CandidateControl->GetName() == GUIControlName;
+				});
+				const FString FoundControlInControlRigTestName = FString::Format(TEXT("Face Board ControlRig has DNA Control '{0}'"), {GUIControlName});
 				TEST_NOT_NULL(GetControlTestName(TEXT("Has DNA Control")), FoundControlElement);
 
 				ERigControlAxis ExpectedPrimaryAxis;
-				const FString PrimaryAxisTestName = FString::Format(TEXT("Face Board Control Rig Convert Primary Axis for Control '{0}'"), { GUIControlName });
+				const FString PrimaryAxisTestName = FString::Format(TEXT("Face Board Control Rig Convert Primary Axis for Control '{0}'"), {GUIControlName});
 				TEST_TRUE(GetControlTestName(TEXT("Convert Primary Axis")), TestUtils::ConvertGUIHandleToControlRigAxis(GUIControlHandle, ExpectedPrimaryAxis));
 
 				const FRigControlElement* RigControlElement = *FoundControlElement;
@@ -1486,7 +1486,7 @@ bool FValidateMetaHumanCommand::Update()
 					TEST_EQUAL(GetControlTestName(TEXT("Primary Axis for Vector2D Control")), RigControlElement->Settings.PrimaryAxis, ERigControlAxis::Z);
 
 					// if the control is a Vector2D, there must be another control in the DNA following this one with the handle .tx
-					const FString NextGUIControlFullName = FString::Format(TEXT("{0}.tx"), { GUIControlName });
+					const FString NextGUIControlFullName = FString::Format(TEXT("{0}.tx"), {GUIControlName});
 					TEST_TRUE(GetControlTestName(FString::Format(TEXT("DNA has Next GUI Control '{0}'"), { NextGUIControlFullName })), GUIControls.Contains(NextGUIControlFullName));
 				}
 				else
@@ -1502,11 +1502,11 @@ bool FValidateMetaHumanCommand::Update()
 				AnimatedMapName.ReplaceCharInline(TEXT('.'), TEXT('_'));
 
 				auto GetAnimatedMapTestName = [&GetTestName, FaceSkeleton, &AnimatedMapName](const FString& InBaseTestName)
-					{
-						return GetTestName(FString::Format(TEXT("Face Skeleton '{0}' Animated Map '{1}' {2}"), { FaceSkeleton->GetName(), AnimatedMapName, InBaseTestName }));
-					};
+				{
+					return GetTestName(FString::Format(TEXT("Face Skeleton '{0}' Animated Map '{1}' {2}"), {FaceSkeleton->GetName(), AnimatedMapName, InBaseTestName}));
+				};
 
-				const FCurveMetaData* FaceSkeletonCurveMetadata = FaceSkeleton->GetCurveMetaData(FName{ *AnimatedMapName });
+				const FCurveMetaData* FaceSkeletonCurveMetadata = FaceSkeleton->GetCurveMetaData(FName{*AnimatedMapName});
 				TEST_NOT_NULL(GetAnimatedMapTestName(TEXT("Has Curve Metadata")), FaceSkeletonCurveMetadata);
 				TEST_TRUE(GetAnimatedMapTestName(TEXT("Curve is of Material Type")), FaceSkeletonCurveMetadata->Type.bMaterial);
 				TEST_FALSE(GetAnimatedMapTestName(TEXT("Curve is not of type Morph Target")), FaceSkeletonCurveMetadata->Type.bMorphtarget);
@@ -1523,13 +1523,13 @@ bool FValidateMetaHumanCommand::Update()
 				const TArray<FMeshBoneInfo>& RawMeshBoneInfo = RefSkeleton.GetRawRefBoneInfo();
 
 				const FMeshBoneInfo* FoundMeshBoneInfo = RawMeshBoneInfo.FindByPredicate([&JointName](const FMeshBoneInfo& CandidateMeshBoneInfo)
-																						 {
-																							 return CandidateMeshBoneInfo.Name.ToString() == JointName;
-																						 });
+				{
+					return CandidateMeshBoneInfo.Name.ToString() == JointName;
+				});
 
 				auto GetJointTestName = [&GetTestName, FaceSkeleton, &JointName](const FString& InBaseTestName)
 				{
-					return FString::Format(TEXT("Face Skeleton '{0}' Bone Name '{1}' {2}"), { FaceSkeleton->GetName(), JointName, InBaseTestName });
+					return FString::Format(TEXT("Face Skeleton '{0}' Bone Name '{1}' {2}"), {FaceSkeleton->GetName(), JointName, InBaseTestName});
 				};
 
 				TEST_NOT_NULL(GetJointTestName(TEXT("Found Bone in Skeleton")), FoundMeshBoneInfo);
@@ -1878,7 +1878,7 @@ bool FValidateMetaHumanCommand::Update()
 		{
 			auto GetPostProcessTestName = [InPartName, &GetTestName](const FString& InTest)
 			{
-				return GetTestName(FString::Format(TEXT("{0} Post Process AnimBP {1}"), { InPartName, InTest }));
+				return GetTestName(FString::Format(TEXT("{0} Post Process AnimBP {1}"), {InPartName, InTest}));
 			};
 
 			TEST_EQUAL(GetPostProcessTestName(TEXT("LOD Threshold")), InSkeletalMesh->GetPostProcessAnimBPLODThreshold(), PostProcessAnimBPSettings.LODThreshold);
@@ -2219,14 +2219,14 @@ bool FValidateMetaHumanCommand::Update()
 			// Utility lambda to get the test name for the MetaHuman Component Property being tested
 			auto GetComponentPropertyTestName = [GetTestName](FStringView PropertyName, FStringView TestName = TEXTVIEW(""))
 			{
-				return GetTestName(FString::Format(TEXT("MetaHuman Component {0} {1}"), { PropertyName, TestName }));
+				return GetTestName(FString::Format(TEXT("MetaHuman Component {0} {1}"), {PropertyName, TestName}));
 			};
 
-			auto TestComponentProperty = [GetComponentPropertyTestName, MetaHumanComponent, Test]<typename PropertyType>(FStringView PropertyName, const PropertyType & ExpectedValue)
+			auto TestComponentProperty = [GetComponentPropertyTestName, MetaHumanComponent, Test]<typename PropertyType>(FStringView PropertyName, const PropertyType& ExpectedValue)
 			{
 				PropertyType PropertyValue;
 				TEST_TRUE(GetComponentPropertyTestName(PropertyName, TEXTVIEW("Property")),
-						  TestUtils::GetPropertyValue(MetaHumanComponent, PropertyName, PropertyValue));
+						TestUtils::GetPropertyValue(MetaHumanComponent, PropertyName, PropertyValue));
 				TEST_EQUAL(GetComponentPropertyTestName(PropertyName), PropertyValue, ExpectedValue);
 				return true;
 			};
@@ -2283,7 +2283,7 @@ bool FValidateMetaHumanCommand::Update()
 
 			TestComponentProperty(TestUtils::FMetaHumanComponentPropertyNames::BodyType, TestUtils::GetBodyTypeFromMeshName(BodySkeletalMesh->GetName()));
 			TestComponentProperty(TestUtils::FMetaHumanComponentPropertyNames::EnableBodyCorrectives, BodyPostProcessAnimBPSettings.bEnableBodyCorrectives);
-			TestComponentProperty(TestUtils::FMetaHumanComponentPropertyNames::FaceComponentName, FString{ TEXT("Face") });
+			TestComponentProperty(TestUtils::FMetaHumanComponentPropertyNames::FaceComponentName, FString{TEXT("Face")});
 			TestComponentProperty(TestUtils::FMetaHumanComponentPropertyNames::RigLogicThreshold, FacePostProcessAnimBPSettings.RigLogicLODTheshold);
 			TestComponentProperty(TestUtils::FMetaHumanComponentPropertyNames::EnableNeckCorrectives, FacePostProcessAnimBPSettings.bEnableNeckCorrectives);
 			TestComponentProperty(TestUtils::FMetaHumanComponentPropertyNames::NeckCorrectivesLODThreshold, FacePostProcessAnimBPSettings.NeckCorrectivesLODThreshold);
