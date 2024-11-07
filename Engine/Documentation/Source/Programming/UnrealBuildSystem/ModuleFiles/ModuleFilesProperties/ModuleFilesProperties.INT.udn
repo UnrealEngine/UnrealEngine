@@ -106,6 +106,8 @@ $ SubclassRules (List&lt;String&gt;): Subclass rules files which invalidate the 
 
 $ GenerateHeaderFuncs (List&lt;ValueTuple&lt;String, Action&lt;ILogger, DirectoryReference&gt;&gt;&gt;): A list of subdirectory names and functions that are invoked to generate header files. The subdirectory name is appended to the generated code directory to form a new directory that headers are generated inside.
 
+$ SwiftInteropHeader (String): If set, this module will generate a bridging header between C++ and Swift, using this input header
+
 $ Name (String): Name of this module
 
 $ Type (ModuleType): Type of module

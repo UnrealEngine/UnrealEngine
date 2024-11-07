@@ -142,6 +142,8 @@ $ bUsePCHFiles : Whether PCH files should be used.
 
 $ bDeterministic : Set flags require for deterministic compiling and linking. Enabling deterministic mode for msvc disables codegen multithreading so compiling will be slower
 
+$ bCompilerVFS : Experimental work in progress: Set flags to use toolchain virtual file system support, to generate consistent pathing in outputs
+
 $ bChainPCHs : Whether PCHs should be chained when compiling with clang.
 
 $ bForceIncludePCHHeadersForGenCppFilesWhenPCHIsDisabled : Whether PCH headers should be force included for gen.cpp files when PCH is disabled.
