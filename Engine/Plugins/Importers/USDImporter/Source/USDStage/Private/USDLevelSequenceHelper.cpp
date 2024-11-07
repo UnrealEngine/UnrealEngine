@@ -110,7 +110,7 @@
 
 #if USE_USD_SDK
 
-namespace UsdLevelSequenceHelperImpl
+namespace UE::USDLevelSequenceHelper::Private
 {
 	/**
 	 * Similar to FrameRate.AsFrameNumber(TimeSeconds) except that it uses RoundToDouble instead of FloorToDouble, to
@@ -276,9 +276,9 @@ namespace UsdLevelSequenceHelperImpl
 	{
 		const bool bFocusIfOpen = false;
 		IAssetEditorInstance* AssetEditor = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(
-												LevelSequence,
-												bFocusIfOpen
-											)
+														  LevelSequence,
+														  bFocusIfOpen
+													  )
 													: nullptr;
 		ILevelSequenceEditorToolkit* LevelSequenceEditor = static_cast<ILevelSequenceEditorToolkit*>(AssetEditor);
 		return LevelSequenceEditor ? LevelSequenceEditor->GetSequencer() : nullptr;
@@ -760,7 +760,7 @@ cleanup:
 		}
 	}
 #endif	  // WITH_EDITOR
-}	 // namespace UsdLevelSequenceHelperImpl
+}	 // namespace UE::USDLevelSequenceHelper::Private
 
 class FUsdLevelSequenceHelperImpl : private FGCObject
 {
@@ -1317,14 +1317,13 @@ void FUsdLevelSequenceHelperImpl::OnStageActorRenamed()
 		return;
 	}
 
-	FMovieScenePossessable NewPossessable
-	{
+	FMovieScenePossessable NewPossessable{
 #if WITH_EDITOR
 		StageActorPtr->GetActorLabel(),
 #else
 		StageActorPtr->GetName(),
 #endif	  // WITH_EDITOR
-			StageActorPtr->GetClass()
+		StageActorPtr->GetClass()
 	};
 	FGuid NewId = NewPossessable.GetGuid();
 
@@ -1445,10 +1444,10 @@ ULevelSequence* FUsdLevelSequenceHelperImpl::FindOrAddSequenceForLayer(
 		const bool bIsImporting = StageActor.IsExplicitlyNull() && PrimLinkCache.IsValid();
 		FName UniqueSequenceName = bIsImporting ? *UsdUnreal::ObjectUtils::SanitizeObjectName(FPaths::GetBaseFilename(SequenceDisplayName))
 												: MakeUniqueObjectName(
-													GetTransientPackage(),
-													ULevelSequence::StaticClass(),
-													*UsdUnreal::ObjectUtils::SanitizeObjectName(FPaths::GetBaseFilename(SequenceDisplayName))
-												);
+													  GetTransientPackage(),
+													  ULevelSequence::StaticClass(),
+													  *UsdUnreal::ObjectUtils::SanitizeObjectName(FPaths::GetBaseFilename(SequenceDisplayName))
+												  );
 
 		Sequence = NewObject<ULevelSequence>(GetTransientPackage(), UniqueSequenceName, FUsdLevelSequenceHelperImpl::DefaultObjFlags);
 		Sequence->Initialize();
@@ -1465,7 +1464,7 @@ ULevelSequence* FUsdLevelSequenceHelperImpl::FindOrAddSequenceForLayer(
 
 		// Here we abuse the FScopedReadOnlyDisable so that we can use the code in its destructor to set
 		// Sequence to ReadOnly if Layer doesn't belong to UsdStage's local layer stack
-		UsdLevelSequenceHelperImpl::FScopedReadOnlyDisable SetToReadOnly{MovieScene, Layer, UsdStage};
+		UE::USDLevelSequenceHelper::Private::FScopedReadOnlyDisable SetToReadOnly{MovieScene, Layer, UsdStage};
 
 		const FLayerTimeInfo LayerTimeInfo = FindOrAddLayerTimeInfo(Layer);
 
@@ -1615,14 +1614,14 @@ void FUsdLevelSequenceHelperImpl::CreateSubSequenceSection(ULevelSequence& Seque
 		const double SubStartTimeSeconds = SubLayerOffset.Offset / TimeCodesPerSecond;
 		const double SubEndTimeSeconds = SubStartTimeSeconds + SubDurationSeconds;
 
-		StartFrame = UsdLevelSequenceHelperImpl::RoundAsFrameNumber(TickResolution, SubStartTimeSeconds);
-		const FFrameNumber EndFrame = UsdLevelSequenceHelperImpl::RoundAsFrameNumber(TickResolution, SubEndTimeSeconds);
+		StartFrame = UE::USDLevelSequenceHelper::Private::RoundAsFrameNumber(TickResolution, SubStartTimeSeconds);
+		const FFrameNumber EndFrame = UE::USDLevelSequenceHelper::Private::RoundAsFrameNumber(TickResolution, SubEndTimeSeconds);
 
 		// Don't clip subsections with their duration, so that the root layer's [startTimeCode, endTimeCode] range is the only thing clipping
 		// anything, as this is how USD seems to behave. Even if a middle sublayer has startTimeCode == endTimeCode, its animations
 		// (or its child sublayers') won't be clipped by it and play according to the stage's range
 		const double StageEndTimeSeconds = UsdStage.GetEndTimeCode() / UsdStage.GetTimeCodesPerSecond();
-		const FFrameNumber StageEndFrame = UsdLevelSequenceHelperImpl::RoundAsFrameNumber(TickResolution, StageEndTimeSeconds);
+		const FFrameNumber StageEndFrame = UE::USDLevelSequenceHelper::Private::RoundAsFrameNumber(TickResolution, StageEndTimeSeconds);
 
 		SubSectionRange = TRange<FFrameNumber>{StartFrame, FMath::Max(StartFrame, StageEndFrame)};
 	}
@@ -1637,8 +1636,8 @@ void FUsdLevelSequenceHelperImpl::CreateSubSequenceSection(ULevelSequence& Seque
 		const double SubStartTimeSeconds = SubLayer.GetStartTimeCode() * SubLayerOffset.Scale / TimeCodesPerSecond;
 		const double SubEndTimeSeconds = SubLayer.GetEndTimeCode() * SubLayerOffset.Scale / TimeCodesPerSecond;
 
-		StartFrame = UsdLevelSequenceHelperImpl::RoundAsFrameNumber(TickResolution, SubStartTimeSeconds);
-		const FFrameNumber EndFrame = UsdLevelSequenceHelperImpl::RoundAsFrameNumber(TickResolution, SubEndTimeSeconds);
+		StartFrame = UE::USDLevelSequenceHelper::Private::RoundAsFrameNumber(TickResolution, SubStartTimeSeconds);
+		const FFrameNumber EndFrame = UE::USDLevelSequenceHelper::Private::RoundAsFrameNumber(TickResolution, SubEndTimeSeconds);
 
 		SubSectionRange = TRange<FFrameNumber>{StartFrame, EndFrame};
 	}
@@ -1764,7 +1763,7 @@ void FUsdLevelSequenceHelperImpl::UpdateSubSectionTimeRanges(bool bShowResizedSe
 
 		FFrameRate TickResolution = MovieScene->GetTickResolution();
 		double TimeCodesPerSecond = GetTimeCodesPerSecond();
-		const FFrameNumber StageEndFrame = UsdLevelSequenceHelperImpl::RoundAsFrameNumber(TickResolution, StageEndTimeSeconds);
+		const FFrameNumber StageEndFrame = UE::USDLevelSequenceHelper::Private::RoundAsFrameNumber(TickResolution, StageEndTimeSeconds);
 
 		FLayerTimeInfo* LayerTimeInfo = LayerTimeInfosByLayerIdentifier.Find(*IdentifierAndSeq.Key);
 
@@ -1948,8 +1947,8 @@ void FUsdLevelSequenceHelperImpl::CreateTimeTrack(const FLayerTimeInfo& Info)
 		const double TimeCodesPerSecond = GetTimeCodesPerSecond();
 
 		FFrameRate DestTickRate = MovieScene->GetTickResolution();
-		FFrameNumber StartFrame = UsdLevelSequenceHelperImpl::RoundAsFrameNumber(DestTickRate, StartTimeCode / TimeCodesPerSecond);
-		FFrameNumber EndFrame = UsdLevelSequenceHelperImpl::RoundAsFrameNumber(DestTickRate, EndTimeCode / TimeCodesPerSecond);
+		FFrameNumber StartFrame = UE::USDLevelSequenceHelper::Private::RoundAsFrameNumber(DestTickRate, StartTimeCode / TimeCodesPerSecond);
+		FFrameNumber EndFrame = UE::USDLevelSequenceHelper::Private::RoundAsFrameNumber(DestTickRate, EndTimeCode / TimeCodesPerSecond);
 
 		TRange<FFrameNumber> PlaybackRange(StartFrame, EndFrame);
 
@@ -2142,7 +2141,7 @@ void FUsdLevelSequenceHelperImpl::AddCommonTracks(const UUsdPrimTwin& PrimTwin, 
 
 			if (UMovieScene* MovieScene = AttributeSequence->GetMovieScene())
 			{
-				UsdLevelSequenceHelperImpl::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, Layer, UsdStage};
+				UE::USDLevelSequenceHelper::Private::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, Layer, UsdStage};
 
 				if (bNeedTrackToCompensateResetXformOp)
 				{
@@ -2256,7 +2255,7 @@ void FUsdLevelSequenceHelperImpl::AddCommonTracks(const UUsdPrimTwin& PrimTwin, 
 
 					if (UMovieScene* MovieScene = AttributeSequence->GetMovieScene())
 					{
-						UsdLevelSequenceHelperImpl::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, SequenceLayer, UsdStage};
+						UE::USDLevelSequenceHelper::Private::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, SequenceLayer, UsdStage};
 
 						if (UMovieSceneVisibilityTrack* VisibilityTrack = AddTrack<UMovieSceneVisibilityTrack>(
 								UnrealIdentifiers::HiddenInGamePropertyName,
@@ -2378,7 +2377,7 @@ void FUsdLevelSequenceHelperImpl::AddBoundsTracks(const UUsdPrimTwin& PrimTwin, 
 		return;
 	}
 
-	UsdLevelSequenceHelperImpl::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, TargetLayer, UsdStage};
+	UE::USDLevelSequenceHelper::Private::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, TargetLayer, UsdStage};
 
 	UMovieSceneDoubleVectorTrack* MinTrack = AddTrack<UMovieSceneDoubleVectorTrack>(
 		GET_MEMBER_NAME_CHECKED(UUsdDrawModeComponent, BoundsMin),
@@ -2423,15 +2422,26 @@ void FUsdLevelSequenceHelperImpl::AddBoundsTracks(const UUsdPrimTwin& PrimTwin, 
 	PrimPathByLevelSequenceName.AddUnique(TargetSequence->GetFName(), Prim.GetPrimPath().GetString());
 }
 
-void FUsdLevelSequenceHelperImpl::AddCameraTracks(const UUsdPrimTwin& PrimTwin, const UE::FUsdPrim& Prim)
+namespace UE::USDLevelSequenceHelper::Private
 {
-	TArray<FName> TrackedProperties = {
+	static TSet<FName> TrackedCameraProperties = {
 		UnrealIdentifiers::CurrentFocalLengthPropertyName,
 		UnrealIdentifiers::ManualFocusDistancePropertyName,
 		UnrealIdentifiers::CurrentAperturePropertyName,
 		UnrealIdentifiers::SensorWidthPropertyName,
-		UnrealIdentifiers::SensorHeightPropertyName};
+		UnrealIdentifiers::SensorHeightPropertyName,
+		UnrealIdentifiers::SensorHorizontalOffsetPropertyName,
+		UnrealIdentifiers::SensorVerticalOffsetPropertyName,
+		UnrealIdentifiers::ExposureCompensationPropertyName,
+		UnrealIdentifiers::ProjectionModePropertyName,
+		UnrealIdentifiers::OrthoFarClipPlanePropertyName,
+		UnrealIdentifiers::OrthoNearClipPlanePropertyName,
+		UnrealIdentifiers::CustomNearClipppingPlanePropertyName,
+	};
+}
 
+void FUsdLevelSequenceHelperImpl::AddCameraTracks(const UUsdPrimTwin& PrimTwin, const UE::FUsdPrim& Prim)
+{
 	// For ACineCameraActor the camera component is not the actual root component, so we need to fetch it manually here
 	ACineCameraActor* CameraActor = Cast<ACineCameraActor>(PrimTwin.GetSceneComponent()->GetOwner());
 	if (!CameraActor)
@@ -2444,7 +2454,7 @@ void FUsdLevelSequenceHelperImpl::AddCameraTracks(const UUsdPrimTwin& PrimTwin, 
 		return;
 	}
 
-	for (const FName& PropertyName : TrackedProperties)
+	for (const FName& PropertyName : UE::USDLevelSequenceHelper::Private::TrackedCameraProperties)
 	{
 		TArray<UE::FUsdAttribute> Attrs = UsdUtils::GetAttributesForProperty(Prim, PropertyName);
 		if (Attrs.Num() < 1)
@@ -2478,7 +2488,7 @@ void FUsdLevelSequenceHelperImpl::AddCameraTracks(const UUsdPrimTwin& PrimTwin, 
 				continue;
 			}
 
-			UsdLevelSequenceHelperImpl::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, SequenceLayer, UsdStage};
+			UE::USDLevelSequenceHelper::Private::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, SequenceLayer, UsdStage};
 
 			TArray<double> TimeSamples;
 			if (!Attr.GetTimeSamples(TimeSamples))
@@ -2613,7 +2623,7 @@ void FUsdLevelSequenceHelperImpl::AddLightTracks(const UUsdPrimTwin& PrimTwin, c
 			continue;
 		}
 
-		UsdLevelSequenceHelperImpl::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, PrimLayer, UsdStage};
+		UE::USDLevelSequenceHelper::Private::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, PrimLayer, UsdStage};
 
 		UsdToUnreal::FPropertyTrackReader Reader = UsdToUnreal::CreatePropertyTrackReader(Prim, PropertyPath);
 
@@ -2721,7 +2731,7 @@ void FUsdLevelSequenceHelperImpl::AddSkeletalTracks(const UUsdPrimTwin& PrimTwin
 		return;
 	}
 
-	UsdLevelSequenceHelperImpl::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, SkelAnimationLayer, UsdStage};
+	UE::USDLevelSequenceHelper::Private::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, SkelAnimationLayer, UsdStage};
 
 	// We will mute all SkelAnimation attributes if we mute, so here let's only consider something muted
 	// if it has all attributes muted as well.
@@ -2797,7 +2807,7 @@ void FUsdLevelSequenceHelperImpl::AddGeometryCacheTracks(const UUsdPrimTwin& Pri
 		return;
 	}
 
-	UsdLevelSequenceHelperImpl::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, GeometryCacheLayer, UsdStage};
+	UE::USDLevelSequenceHelper::Private::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, GeometryCacheLayer, UsdStage};
 
 	const bool bIsMuted = false;
 	if (UMovieSceneGeometryCacheTrack* GeometryCacheTrack = AddTrack<
@@ -2873,7 +2883,7 @@ void FUsdLevelSequenceHelperImpl::AddGroomTracks(const UUsdPrimTwin& PrimTwin, c
 		return;
 	}
 
-	UsdLevelSequenceHelperImpl::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, GroomLayer, UsdStage};
+	UE::USDLevelSequenceHelper::Private::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, GroomLayer, UsdStage};
 
 	const bool bIsMuted = false;
 	if (UMovieSceneGroomCacheTrack* GroomCacheTrack = AddTrack<
@@ -2912,7 +2922,7 @@ void FUsdLevelSequenceHelperImpl::AddVolumeTracks(const UUsdPrimTwin& PrimTwin, 
 		return;
 	}
 
-	UsdLevelSequenceHelperImpl::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, PrimLayer, UsdStage};
+	UE::USDLevelSequenceHelper::Private::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, PrimLayer, UsdStage};
 
 	const FName PropertyPath = GET_MEMBER_NAME_CHECKED(UHeterogeneousVolumeComponent, Frame);
 
@@ -3060,7 +3070,7 @@ void FUsdLevelSequenceHelperImpl::AddVolumeTracks(const UUsdPrimTwin& PrimTwin, 
 	PrimPathByLevelSequenceName.AddUnique(PrimSequence->GetFName(), Prim.GetPrimPath().GetString());
 }
 
-namespace UE::LevelSequenceHelper::Private
+namespace UE::USDLevelSequenceHelper::Private
 {
 	template<typename T>
 	TOptional<T> GetAuthoredValue(const UE::FUsdPrim& Prim, const FString& AttrName)
@@ -3081,7 +3091,7 @@ namespace UE::LevelSequenceHelper::Private
 void FUsdLevelSequenceHelperImpl::AddAudioTracks(const UUsdPrimTwin& PrimTwin, const UE::FUsdPrim& Prim)
 {
 	using namespace UnrealIdentifiers;
-	using namespace UE::LevelSequenceHelper::Private;
+	using namespace UE::USDLevelSequenceHelper::Private;
 
 	UAudioComponent* AudioComponent = Cast<UAudioComponent>(PrimTwin.GetSceneComponent());
 	if (!AudioComponent)
@@ -3135,7 +3145,7 @@ void FUsdLevelSequenceHelperImpl::AddAudioTracks(const UUsdPrimTwin& PrimTwin, c
 			return;
 		}
 
-		UsdLevelSequenceHelperImpl::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, SequenceLayer, UsdStage};
+		UE::USDLevelSequenceHelper::Private::FScopedReadOnlyDisable ReadOnlyGuard{MovieScene, SequenceLayer, UsdStage};
 
 		// Since the schema has fallbacks for these, we should always have values here.
 		//
@@ -3506,7 +3516,7 @@ TrackType* FUsdLevelSequenceHelperImpl::AddTrack(
 #endif	  // WITH_EDITOR
 	}
 
-	UsdLevelSequenceHelperImpl::MuteTrack(Track, MovieScene, ComponentBinding.ToString(), Track->GetName(), bIsMuted);
+	UE::USDLevelSequenceHelper::Private::MuteTrack(Track, MovieScene, ComponentBinding.ToString(), Track->GetName(), bIsMuted);
 
 	return Track;
 }
@@ -3732,7 +3742,7 @@ void FUsdLevelSequenceHelperImpl::UpdateControlRigTracks(UUsdPrimTwin& PrimTwin)
 		{
 			UAnimSeqExportOption* NewOptions = NewObject<UAnimSeqExportOption>();
 
-			UsdLevelSequenceHelperImpl::BakeToControlRig(
+			UE::USDLevelSequenceHelper::Private::BakeToControlRig(
 				ComponentToBind->GetWorld(),
 				SkelAnimationSequence,
 				ControlRigClass,
@@ -3860,7 +3870,7 @@ void FUsdLevelSequenceHelperImpl::RefreshSequencer()
 		return;
 	}
 
-	if (TSharedPtr<ISequencer> Sequencer = UsdLevelSequenceHelperImpl::GetOpenedSequencerForLevelSequence(MainLevelSequence))
+	if (TSharedPtr<ISequencer> Sequencer = UE::USDLevelSequenceHelper::Private::GetOpenedSequencerForLevelSequence(MainLevelSequence))
 	{
 		// Don't try refreshing the sequencer if its displaying a stale sequence (e.g. during busy transitions like import) as it
 		// can crash
@@ -4004,8 +4014,8 @@ void FUsdLevelSequenceHelperImpl::UpdateMovieSceneTimeRanges(UMovieScene& MovieS
 		}
 
 		const FFrameRate TickResolution = MovieScene.GetTickResolution();
-		const FFrameNumber StartFrame = UsdLevelSequenceHelperImpl::RoundAsFrameNumber(TickResolution, StartTimeCode / TimeCodesPerSecond);
-		const FFrameNumber EndFrame = UsdLevelSequenceHelperImpl::RoundAsFrameNumber(TickResolution, EndTimeCode / TimeCodesPerSecond);
+		const FFrameNumber StartFrame = UE::USDLevelSequenceHelper::Private::RoundAsFrameNumber(TickResolution, StartTimeCode / TimeCodesPerSecond);
+		const FFrameNumber EndFrame = UE::USDLevelSequenceHelper::Private::RoundAsFrameNumber(TickResolution, EndTimeCode / TimeCodesPerSecond);
 		TRange<FFrameNumber> TimeRange = TRange<FFrameNumber>::Inclusive(StartFrame, EndFrame);
 
 		MovieScene.SetPlaybackRange(TimeRange);
@@ -4340,7 +4350,7 @@ FGuid FUsdLevelSequenceHelperImpl::GetOrCreateComponentBinding(
 
 void FUsdLevelSequenceHelperImpl::HandleMovieSceneChange(UMovieScene& MovieScene)
 {
-	using namespace UsdLevelSequenceHelperImpl;
+	using namespace UE::USDLevelSequenceHelper::Private;
 
 	// It's possible to get this called when the actor and it's level sequences are being all destroyed in one go.
 	// We need the FScopedBlockNotices in this function, but if our StageActor is already being destroyed, we can't reliably
@@ -4440,7 +4450,7 @@ void FUsdLevelSequenceHelperImpl::HandleMovieSceneChange(UMovieScene& MovieScene
 	auto RemoveTimeSamplesForPropertyIfNeeded =
 		[&MovieScene, &RemoveTimeSamplesForAttr](const UE::FUsdPrim& Prim, const FGuid& Guid, const FName& PropertyPath)
 	{
-		if (!UsdLevelSequenceHelperImpl::FindTrackTypeOrDerived<UMovieScenePropertyTrack>(&MovieScene, Guid, PropertyPath))
+		if (!UE::USDLevelSequenceHelper::Private::FindTrackTypeOrDerived<UMovieScenePropertyTrack>(&MovieScene, Guid, PropertyPath))
 		{
 			for (UE::FUsdAttribute& Attr : UsdUtils::GetAttributesForProperty(Prim, PropertyPath))
 			{
@@ -4508,6 +4518,13 @@ void FUsdLevelSequenceHelperImpl::HandleMovieSceneChange(UMovieScene& MovieScene
 						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::CurrentAperturePropertyName);
 						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::SensorWidthPropertyName);
 						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::SensorHeightPropertyName);
+						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::SensorHorizontalOffsetPropertyName);
+						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::SensorVerticalOffsetPropertyName);
+						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::ExposureCompensationPropertyName);
+						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::ProjectionModePropertyName);
+						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::OrthoFarClipPlanePropertyName);
+						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::OrthoNearClipPlanePropertyName);
+						RemoveTimeSamplesForPropertyIfNeeded(UsdPrim, Guid, UnrealIdentifiers::CustomNearClipppingPlanePropertyName);
 					}
 					else if (bIsLight)
 					{
@@ -4609,7 +4626,8 @@ void FUsdLevelSequenceHelperImpl::HandleControlRigSectionChange(UMovieSceneContr
 		return;
 	}
 
-	USkeletalMeshComponent* BoundComponent = Cast<USkeletalMeshComponent>(UsdLevelSequenceHelperImpl::LocateBoundObject(*LevelSequence, *Possessable)
+	USkeletalMeshComponent* BoundComponent = Cast<USkeletalMeshComponent>(
+		UE::USDLevelSequenceHelper::Private::LocateBoundObject(*LevelSequence, *Possessable)
 	);
 	if (!BoundComponent)
 	{
@@ -4658,7 +4676,7 @@ void FUsdLevelSequenceHelperImpl::HandleControlRigSectionChange(UMovieSceneContr
 	}
 	UE::FUsdEditContext EditContext{UsdStage, EditTargetLayer};
 
-	TSharedPtr<ISequencer> PinnedSequencer = UsdLevelSequenceHelperImpl::GetOpenedSequencerForLevelSequence(MainLevelSequence);
+	TSharedPtr<ISequencer> PinnedSequencer = UE::USDLevelSequenceHelper::Private::GetOpenedSequencerForLevelSequence(MainLevelSequence);
 
 	// Fetch a sequence player we can use. We'll almost always have the sequencer opened here (we are responding to a transaction
 	// where the section was changed after all), but its possible to have a fallback too
@@ -4788,7 +4806,7 @@ void FUsdLevelSequenceHelperImpl::HandleTrackChange(UMovieSceneTrack& Track, boo
 		return;
 	}
 
-	UObject* BoundObject = UsdLevelSequenceHelperImpl::LocateBoundObject(*Sequence, *Possessable);
+	UObject* BoundObject = UE::USDLevelSequenceHelper::Private::LocateBoundObject(*Sequence, *Possessable);
 	if (!BoundObject)
 	{
 		return;
@@ -4809,7 +4827,7 @@ void FUsdLevelSequenceHelperImpl::HandleTrackChange(UMovieSceneTrack& Track, boo
 		else
 		{
 #if WITH_EDITOR
-			UsdLevelSequenceHelperImpl::ShowStageActorPropertyTrackWarning(PropertyPath);
+			UE::USDLevelSequenceHelper::Private::ShowStageActorPropertyTrackWarning(PropertyPath);
 #endif	  // WITH_EDITOR
 			MovieScene->RemoveTrack(*PropertyTrack);
 		}
@@ -4847,11 +4865,7 @@ void FUsdLevelSequenceHelperImpl::HandleTrackChange(UMovieSceneTrack& Track, boo
 			// In the scenario where we're trying to make non-decomposed Camera prims work, we only ever want to write out
 			// actual camera properties from the CameraComponent to the Camera prim. We won't write its USceneComponent
 			// properties, as we will use the ones from the ACineCameraActor's parent USceneComponent instead
-			if (PropertyPath == UnrealIdentifiers::CurrentFocalLengthPropertyName
-				|| PropertyPath == UnrealIdentifiers::ManualFocusDistancePropertyName
-				|| PropertyPath == UnrealIdentifiers::ManualFocusDistancePropertyName
-				|| PropertyPath == UnrealIdentifiers::CurrentAperturePropertyName || PropertyPath == UnrealIdentifiers::SensorWidthPropertyName
-				|| PropertyPath == UnrealIdentifiers::SensorHeightPropertyName)
+			if (UE::USDLevelSequenceHelper::Private::TrackedCameraProperties.Contains(PropertyPath))
 			{
 				PrimTwin = StageActor->RootUsdTwin->Find(BoundSceneComponent->GetAttachParent());
 			}
@@ -4859,7 +4873,7 @@ void FUsdLevelSequenceHelperImpl::HandleTrackChange(UMovieSceneTrack& Track, boo
 			else if (PropertyPath == UnrealIdentifiers::TransformPropertyName)
 			{
 				// Let the user know that we currently don't support transform tracks directly on camera components
-				UsdLevelSequenceHelperImpl::ShowTransformTrackOnCameraComponentWarning(BoundSceneComponent);
+				UE::USDLevelSequenceHelper::Private::ShowTransformTrackOnCameraComponentWarning(BoundSceneComponent);
 			}
 #endif	  // WITH_EDITOR
 		}
@@ -4979,7 +4993,7 @@ void FUsdLevelSequenceHelperImpl::HandleTrackChange(UMovieSceneTrack& Track, boo
 			if (PropertyTrack)
 			{
 #if WITH_EDITOR
-				UsdLevelSequenceHelperImpl::ShowVisibilityWarningIfNeeded(PropertyTrack, UsdPrim);
+				UE::USDLevelSequenceHelper::Private::ShowVisibilityWarningIfNeeded(PropertyTrack, UsdPrim);
 #endif
 
 				TSet<FName> PropertyPathsToRefresh;
@@ -5210,13 +5224,13 @@ public:
 	{
 		return false;
 	}
-	void SetPrimLinkCache(UUsdPrimLinkCache* PrimLinkCache){};
-	void SetBBoxCache(TSharedPtr<UE::FUsdGeomBBoxCache> InBBoxCache){};
+	void SetPrimLinkCache(UUsdPrimLinkCache* PrimLinkCache) {};
+	void SetBBoxCache(TSharedPtr<UE::FUsdGeomBBoxCache> InBBoxCache) {};
 	bool HasData() const
 	{
 		return false;
 	};
-	void Clear(){};
+	void Clear() {};
 
 	void CreateLocalLayersSequences()
 	{
@@ -5232,8 +5246,8 @@ public:
 	{
 		return EUsdRootMotionHandling::NoAdditionalRootMotion;
 	}
-	void SetRootMotionHandling(EUsdRootMotionHandling NewValue){};
-	void OnStageActorRenamed(){};
+	void SetRootMotionHandling(EUsdRootMotionHandling NewValue) {};
+	void OnStageActorRenamed() {};
 
 	void AddPrim(UUsdPrimTwin& PrimTwin, bool bForceVisibilityTracks, TOptional<bool> HasAnimatedBounds)
 	{

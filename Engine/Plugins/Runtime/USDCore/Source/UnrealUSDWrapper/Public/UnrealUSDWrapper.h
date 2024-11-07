@@ -515,6 +515,13 @@ namespace UnrealIdentifiers
 	extern UNREALUSDWRAPPER_API FName CurrentAperturePropertyName;
 	extern UNREALUSDWRAPPER_API FName SensorWidthPropertyName;
 	extern UNREALUSDWRAPPER_API FName SensorHeightPropertyName;
+	extern UNREALUSDWRAPPER_API FName SensorHorizontalOffsetPropertyName;
+	extern UNREALUSDWRAPPER_API FName SensorVerticalOffsetPropertyName;
+	extern UNREALUSDWRAPPER_API FName ExposureCompensationPropertyName;
+	extern UNREALUSDWRAPPER_API FName ProjectionModePropertyName;
+	extern UNREALUSDWRAPPER_API FName OrthoFarClipPlanePropertyName;
+	extern UNREALUSDWRAPPER_API FName OrthoNearClipPlanePropertyName;
+	extern UNREALUSDWRAPPER_API FName CustomNearClipppingPlanePropertyName;
 
 	// LightComponentBase properties
 	extern UNREALUSDWRAPPER_API FName IntensityPropertyName;

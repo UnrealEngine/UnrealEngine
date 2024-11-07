@@ -509,31 +509,79 @@ bool UsdToUnreal::ConvertGeomCamera(const UE::FUsdPrim& Prim, UCineCameraCompone
 	UE::FUsdStage Stage = Prim.GetStage();
 	FUsdStageInfo StageInfo(Stage);
 
-	CameraComponent.CurrentFocalLength = UsdToUnreal::ConvertDistance(
-		StageInfo,
-		UsdUtils::GetUsdValue<float>(GeomCamera.GetFocalLengthAttr(), UsdTimeCode)
-	);
-
-	CameraComponent.FocusSettings.ManualFocusDistance = UsdToUnreal::ConvertDistance(
-		StageInfo,
-		UsdUtils::GetUsdValue<float>(GeomCamera.GetFocusDistanceAttr(), UsdTimeCode)
-	);
-
-	if (FMath::IsNearlyZero(CameraComponent.FocusSettings.ManualFocusDistance))
+	if (pxr::UsdAttribute Attr = GeomCamera.GetFocalLengthAttr(); Attr.HasAuthoredValue())
 	{
-		CameraComponent.FocusSettings.FocusMethod = ECameraFocusMethod::DoNotOverride;
+		CameraComponent.SetCurrentFocalLength(UsdToUnreal::ConvertDistance(StageInfo, UsdUtils::GetUsdValue<float>(Attr, UsdTimeCode)));
 	}
 
-	CameraComponent.CurrentAperture = UsdUtils::GetUsdValue<float>(GeomCamera.GetFStopAttr(), UsdTimeCode);
+	if (pxr::UsdAttribute Attr = GeomCamera.GetFocusDistanceAttr(); Attr.HasAuthoredValue())
+	{
+		CameraComponent.FocusSettings.ManualFocusDistance = UsdToUnreal::ConvertDistance(
+			StageInfo,
+			UsdUtils::GetUsdValue<float>(GeomCamera.GetFocusDistanceAttr(), UsdTimeCode)
+		);
 
-	CameraComponent.Filmback.SensorWidth = UsdToUnreal::ConvertDistance(
-		StageInfo,
-		UsdUtils::GetUsdValue<float>(GeomCamera.GetHorizontalApertureAttr(), UsdTimeCode)
-	);
-	CameraComponent.Filmback.SensorHeight = UsdToUnreal::ConvertDistance(
-		StageInfo,
-		UsdUtils::GetUsdValue<float>(GeomCamera.GetVerticalApertureAttr(), UsdTimeCode)
-	);
+		if (FMath::IsNearlyZero(CameraComponent.FocusSettings.ManualFocusDistance))
+		{
+			CameraComponent.FocusSettings.FocusMethod = ECameraFocusMethod::DoNotOverride;
+		}
+		else
+		{
+			CameraComponent.FocusSettings.FocusMethod = ECameraFocusMethod::Manual;
+		}
+	}
+
+	if (pxr::UsdAttribute Attr = GeomCamera.GetFStopAttr(); Attr.HasAuthoredValue())
+	{
+		CameraComponent.SetCurrentAperture(UsdUtils::GetUsdValue<float>(Attr, UsdTimeCode));
+	}
+
+	if (pxr::UsdAttribute Attr = GeomCamera.GetHorizontalApertureAttr(); Attr.HasAuthoredValue())
+	{
+		CameraComponent.Filmback.SensorWidth = UsdToUnreal::ConvertDistance(StageInfo, UsdUtils::GetUsdValue<float>(Attr, UsdTimeCode));
+	}
+
+	if (pxr::UsdAttribute Attr = GeomCamera.GetVerticalApertureAttr(); Attr.HasAuthoredValue())
+	{
+		CameraComponent.Filmback.SensorHeight = UsdToUnreal::ConvertDistance(StageInfo, UsdUtils::GetUsdValue<float>(Attr, UsdTimeCode));
+	}
+
+	if (pxr::UsdAttribute Attr = GeomCamera.GetHorizontalApertureOffsetAttr(); Attr.HasAuthoredValue())
+	{
+		CameraComponent.Filmback.SensorHorizontalOffset = UsdToUnreal::ConvertDistance(StageInfo, UsdUtils::GetUsdValue<float>(Attr, UsdTimeCode));
+	}
+
+	if (pxr::UsdAttribute Attr = GeomCamera.GetVerticalApertureOffsetAttr(); Attr.HasAuthoredValue())
+	{
+		CameraComponent.Filmback.SensorVerticalOffset = UsdToUnreal::ConvertDistance(StageInfo, UsdUtils::GetUsdValue<float>(Attr, UsdTimeCode));
+	}
+
+	if (pxr::UsdAttribute Attr = GeomCamera.GetExposureAttr(); Attr.HasAuthoredValue())
+	{
+		CameraComponent.PostProcessSettings.bOverride_AutoExposureBias = true;
+		CameraComponent.PostProcessSettings.AutoExposureBias = UsdUtils::GetUsdValue<float>(Attr, UsdTimeCode);
+	}
+
+	if (pxr::UsdAttribute Attr = GeomCamera.GetProjectionAttr(); Attr.HasAuthoredValue())
+	{
+		CameraComponent.SetProjectionMode(
+			UsdUtils::GetUsdValue<pxr::TfToken>(Attr, UsdTimeCode) == pxr::UsdGeomTokens->orthographic ? ECameraProjectionMode::Orthographic
+																									   : ECameraProjectionMode::Perspective
+		);
+	}
+
+	if (pxr::UsdAttribute Attr = GeomCamera.GetClippingRangeAttr(); Attr.HasAuthoredValue())
+	{
+		pxr::GfVec2f NearAndFarSceneUnits = UsdUtils::GetUsdValue<pxr::GfVec2f>(Attr, UsdTimeCode);
+		float UENear = UsdToUnreal::ConvertDistance(StageInfo, NearAndFarSceneUnits[0]);
+		float UEFar = UsdToUnreal::ConvertDistance(StageInfo, NearAndFarSceneUnits[1]);
+
+		CameraComponent.SetOrthoNearClipPlane(UENear);
+		CameraComponent.SetOrthoFarClipPlane(UEFar);
+
+		CameraComponent.SetCustomNearClippingPlane(UENear);
+		CameraComponent.bOverride_CustomNearClippingPlane = true;
+	}
 
 	return true;
 }
@@ -1127,7 +1175,7 @@ bool UsdToUnreal::ConvertBoundsTimeSamples(
 			FVector UESpaceUSDMax = UsdToUnreal::ConvertVector(StageInfo, Box.GetMax());
 			UEBox = FBox{
 				TArray<FVector>{UESpaceUSDMin, UESpaceUSDMax}
-			 };
+			};
 		}
 
 		MinXValues.Emplace_GetRef(UEBox.Min.X).InterpMode = InterpMode;
@@ -1224,6 +1272,7 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 
 	if (pxr::UsdGeomCamera Camera{UsdPrim})
 	{
+		TOptional<int32> ClippingPlaneIndex;
 		bool bConvertDistance = true;
 		pxr::UsdAttribute Attr;
 
@@ -1248,10 +1297,60 @@ UsdToUnreal::FPropertyTrackReader UsdToUnreal::CreatePropertyTrackReader(
 		{
 			Attr = Camera.GetVerticalApertureAttr();
 		}
+		else if (PropertyPath == UnrealIdentifiers::SensorHorizontalOffsetPropertyName)
+		{
+			Attr = Camera.GetHorizontalApertureOffsetAttr();
+		}
+		else if (PropertyPath == UnrealIdentifiers::SensorVerticalOffsetPropertyName)
+		{
+			Attr = Camera.GetVerticalApertureOffsetAttr();
+		}
+		else if (PropertyPath == UnrealIdentifiers::ExposureCompensationPropertyName)
+		{
+			Attr = Camera.GetExposureAttr();
+			bConvertDistance = false;
+		}
+		else if (PropertyPath == UnrealIdentifiers::OrthoFarClipPlanePropertyName)
+		{
+			Attr = Camera.GetClippingRangeAttr();
+			ClippingPlaneIndex = 1;	   // Far plane
+		}
+		else if (PropertyPath == UnrealIdentifiers::OrthoNearClipPlanePropertyName)
+		{
+			Attr = Camera.GetClippingRangeAttr();
+			ClippingPlaneIndex = 0;	   // Near plane
+		}
+		else if (PropertyPath == UnrealIdentifiers::CustomNearClipppingPlanePropertyName)
+		{
+			Attr = Camera.GetClippingRangeAttr();
+			ClippingPlaneIndex = 0;	   // Near plane
+		}
+
+		// TODO: Projection mode track reader? Would need new enum flag reader types
 
 		if (Attr)
 		{
-			if (bConvertDistance)
+			if (ClippingPlaneIndex.IsSet() && ClippingPlaneIndex.GetValue() < 2)
+			{
+				pxr::GfVec2f DefaultVec;
+				Attr.Get<pxr::GfVec2f>(&DefaultVec);
+				float DefaultValue = UsdToUnreal::ConvertDistance(StageInfo, DefaultVec[ClippingPlaneIndex.GetValue()]);
+
+				Reader.FloatReader = [Attr, DefaultValue, StageInfo, Index = ClippingPlaneIndex.GetValue()](double UsdTimeCode)
+				{
+					float Result = DefaultValue;
+
+					pxr::GfVec2f DefaultVec;
+					if (Attr.Get<pxr::GfVec2f>(&DefaultVec, UsdTimeCode))
+					{
+						Result = UsdToUnreal::ConvertDistance(StageInfo, DefaultVec[Index]);
+					}
+
+					return Result;
+				};
+				return Reader;
+			}
+			else if (bConvertDistance)
 			{
 				float Default = 0.0;
 				Attr.Get<float>(&Default);
@@ -1821,7 +1920,7 @@ bool UsdToUnreal::ConvertDrawMode(
 		FVector UESpaceUSDMax = UsdToUnreal::ConvertVector(StageInfo, Box.GetMax());
 		FBox UEBox{
 			TArray<FVector>{UESpaceUSDMin, UESpaceUSDMax}
-		 };
+		};
 
 		DrawModeComponent->SetBoundsMin(UEBox.Min);
 		DrawModeComponent->SetBoundsMax(UEBox.Max);
@@ -2133,6 +2232,65 @@ bool UnrealToUsd::ConvertCameraComponent(const UCineCameraComponent& CameraCompo
 	{
 		Attr.Set<float>(UnrealToUsd::ConvertDistance(StageInfo, CameraComponent.Filmback.SensorHeight), UsdTimeCode);
 		UsdUtils::NotifyIfOverriddenOpinion(Attr);
+	}
+
+	if (pxr::UsdAttribute Attr = GeomCamera.CreateHorizontalApertureOffsetAttr())
+	{
+		Attr.Set<float>(UnrealToUsd::ConvertDistance(StageInfo, CameraComponent.Filmback.SensorHorizontalOffset), UsdTimeCode);
+		UsdUtils::NotifyIfOverriddenOpinion(Attr);
+	}
+
+	if (pxr::UsdAttribute Attr = GeomCamera.CreateVerticalApertureOffsetAttr())
+	{
+		Attr.Set<float>(UnrealToUsd::ConvertDistance(StageInfo, CameraComponent.Filmback.SensorVerticalOffset), UsdTimeCode);
+		UsdUtils::NotifyIfOverriddenOpinion(Attr);
+	}
+
+	if (pxr::UsdAttribute Attr = GeomCamera.CreateExposureAttr(); CameraComponent.PostProcessSettings.bOverride_AutoExposureBias)
+	{
+		Attr.Set<float>(CameraComponent.PostProcessSettings.AutoExposureBias, UsdTimeCode);
+		UsdUtils::NotifyIfOverriddenOpinion(Attr);
+	}
+
+	if (pxr::UsdAttribute Attr = GeomCamera.CreateProjectionAttr())
+	{
+		Attr.Set<pxr::TfToken>(
+			CameraComponent.ProjectionMode == ECameraProjectionMode::Orthographic ? pxr::UsdGeomTokens->orthographic
+																				  : pxr::UsdGeomTokens->perspective,
+			UsdTimeCode
+		);
+		UsdUtils::NotifyIfOverriddenOpinion(Attr);
+	}
+
+	// Write clipping planes from the orthographic mode properties, if we're in orthographic mode
+	if (CameraComponent.ProjectionMode == ECameraProjectionMode::Orthographic)
+	{
+		if (pxr::UsdAttribute Attr = GeomCamera.CreateClippingRangeAttr())
+		{
+			Attr.Set<pxr::GfVec2f>(
+				pxr::GfVec2f{
+					UnrealToUsd::ConvertDistance(StageInfo, CameraComponent.OrthoNearClipPlane),
+					UnrealToUsd::ConvertDistance(StageInfo, CameraComponent.OrthoFarClipPlane)
+				},
+				UsdTimeCode
+			);
+			UsdUtils::NotifyIfOverriddenOpinion(Attr);
+		}
+	}
+	else
+	{
+		if (pxr::UsdAttribute Attr = GeomCamera.CreateClippingRangeAttr(); CameraComponent.bOverride_CustomNearClippingPlane)
+		{
+			// We only have a property for near, so let's leave the far plane at its current value
+			pxr::GfVec2f ClippingRangeUsdUnits{1, 1000000};	   // Values copied from the schema, as a fallback
+			Attr.Get(&ClippingRangeUsdUnits, UsdTimeCode);
+
+			ClippingRangeUsdUnits[0] = UnrealToUsd::ConvertDistance(StageInfo, CameraComponent.CustomNearClippingPlane);
+
+			Attr.Set<pxr::GfVec2f>(ClippingRangeUsdUnits, UsdTimeCode);
+
+			UsdUtils::NotifyIfOverriddenOpinion(Attr);
+		}
 	}
 
 	return true;
@@ -4314,12 +4472,14 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 		pxr::GfVec3f UsdMin{
 			FMath::Min(UEBoundsMinUsdSpace[0], UEBoundsMaxUsdSpace[0]),
 			FMath::Min(UEBoundsMinUsdSpace[1], UEBoundsMaxUsdSpace[1]),
-			FMath::Min(UEBoundsMinUsdSpace[2], UEBoundsMaxUsdSpace[2])};
+			FMath::Min(UEBoundsMinUsdSpace[2], UEBoundsMaxUsdSpace[2])
+		};
 
 		pxr::GfVec3f UsdMax{
 			FMath::Max(UEBoundsMinUsdSpace[0], UEBoundsMaxUsdSpace[0]),
 			FMath::Max(UEBoundsMinUsdSpace[1], UEBoundsMaxUsdSpace[1]),
-			FMath::Max(UEBoundsMinUsdSpace[2], UEBoundsMaxUsdSpace[2])};
+			FMath::Max(UEBoundsMinUsdSpace[2], UEBoundsMaxUsdSpace[2])
+		};
 
 		return pxr::VtArray<pxr::GfVec3f>{UsdMin, UsdMax};
 	};
@@ -4486,11 +4646,19 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 	if (const UCineCameraComponent* CameraComponent = Cast<UCineCameraComponent>(&Component))
 	{
 		static TSet<FString> RelevantProperties = {
-			TEXT("CurrentFocalLength"),
-			TEXT("FocusSettings.ManualFocusDistance"),
-			TEXT("CurrentAperture"),
-			TEXT("Filmback.SensorWidth"),
-			TEXT("Filmback.SensorHeight")};
+			UnrealIdentifiers::CurrentFocalLengthPropertyName.ToString(),
+			UnrealIdentifiers::ManualFocusDistancePropertyName.ToString(),
+			UnrealIdentifiers::CurrentAperturePropertyName.ToString(),
+			UnrealIdentifiers::SensorWidthPropertyName.ToString(),
+			UnrealIdentifiers::SensorHeightPropertyName.ToString(),
+			UnrealIdentifiers::SensorHorizontalOffsetPropertyName.ToString(),
+			UnrealIdentifiers::SensorVerticalOffsetPropertyName.ToString(),
+			UnrealIdentifiers::ExposureCompensationPropertyName.ToString(),
+			UnrealIdentifiers::ProjectionModePropertyName.ToString(),
+			UnrealIdentifiers::OrthoFarClipPlanePropertyName.ToString(),
+			UnrealIdentifiers::OrthoNearClipPlanePropertyName.ToString(),
+			UnrealIdentifiers::CustomNearClipppingPlanePropertyName.ToString()
+		};
 
 		if (RelevantProperties.Contains(PropertyPath))
 		{
@@ -4500,6 +4668,19 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 				return false;
 			}
 
+			TFunction<pxr::TfToken(ECameraProjectionMode::Type)> ProjectionConversion = [](ECameraProjectionMode::Type UEMode)
+			{
+				return UEMode == ECameraProjectionMode::Orthographic ? pxr::UsdGeomTokens->orthographic : pxr::UsdGeomTokens->perspective;
+			};
+
+			TFunction<pxr::GfVec2f(const FVector2D& UEVec)> ClippingRangeConversion = [StageInfo](const FVector2D& UEVec)
+			{
+				return pxr::GfVec2f{
+					UnrealToUsd::ConvertDistance(StageInfo, UEVec[0]),	  //
+					UnrealToUsd::ConvertDistance(StageInfo, UEVec[1])
+				};
+			};
+
 			TFunction<const UCineCameraComponent*(void)> ComponentGetter = CreateComponentGetter(CameraComponent);
 
 			pxr::UsdAttribute FocalLengthAttr = GeomCamera.CreateFocalLengthAttr();
@@ -4507,20 +4688,45 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 			pxr::UsdAttribute FStopAttr = GeomCamera.CreateFStopAttr();
 			pxr::UsdAttribute HorizontalApertureAttr = GeomCamera.CreateHorizontalApertureAttr();
 			pxr::UsdAttribute VerticalApertureAttr = GeomCamera.CreateVerticalApertureAttr();
+			pxr::UsdAttribute HorizontalApertureOffsetAttr = GeomCamera.CreateHorizontalApertureOffsetAttr();
+			pxr::UsdAttribute VerticalApertureOffsetAttr = GeomCamera.CreateVerticalApertureOffsetAttr();
+			pxr::UsdAttribute ExposureAttr = GeomCamera.CreateExposureAttr();
+			pxr::UsdAttribute ProjectionAttr = GeomCamera.CreateProjectionAttr();
+			pxr::UsdAttribute ClippingRangeAttr = GeomCamera.CreateClippingRangeAttr();
 
 			TFunction<void(float, double)> FocalLengthSetter = CreateCachedAttrSetter(FocalLengthAttr, DistanceConversion);
 			TFunction<void(float, double)> FocusDistanceSetter = CreateCachedAttrSetter(FocusDistanceAttr, DistanceConversion);
 			TFunction<void(float, double)> FStopSetter = CreateCachedAttrSetter(FStopAttr, NoFloatConversion);
 			TFunction<void(float, double)> HorizontalApertureSetter = CreateCachedAttrSetter(HorizontalApertureAttr, DistanceConversion);
 			TFunction<void(float, double)> VerticalApertureSetter = CreateCachedAttrSetter(VerticalApertureAttr, DistanceConversion);
+			TFunction<void(float, double)> HorizontalApertureOffsetSetter = CreateCachedAttrSetter(HorizontalApertureOffsetAttr, DistanceConversion);
+			TFunction<void(float, double)> VerticalApertureOffsetSetter = CreateCachedAttrSetter(VerticalApertureOffsetAttr, DistanceConversion);
+			TFunction<void(float, double)> ExposureSetter = CreateCachedAttrSetter(ExposureAttr, NoFloatConversion);
+			TFunction<void(ECameraProjectionMode::Type, double)> ProjectionSetter = CreateCachedAttrSetter(ProjectionAttr, ProjectionConversion);
+			TFunction<void(const FVector2D&, double)> ClippingRangeSetter = CreateCachedAttrSetter(ClippingRangeAttr, ClippingRangeConversion);
+
+			float DefaultUEFarPlane = FLT_MAX;
+			if (ClippingRangeAttr)
+			{
+				pxr::GfVec2f ClippingRangeUsdUnits{1, 1000000};	   // Values copied from the schema, as a fallback
+				ClippingRangeAttr.Get(&ClippingRangeUsdUnits, pxr::UsdTimeCode::EarliestTime());
+
+				DefaultUEFarPlane = UsdToUnreal::ConvertDistance(StageInfo, ClippingRangeUsdUnits[1]);
+			}
 
 			BakerType = EBakingType::Camera;
-			BakerFunction = [ComponentGetter,	 //
+			BakerFunction = [DefaultUEFarPlane,
+							 ComponentGetter,	 //
 							 FocalLengthSetter,
 							 FocusDistanceSetter,
 							 FStopSetter,
 							 HorizontalApertureSetter,
-							 VerticalApertureSetter](double UsdTimeCode) mutable
+							 VerticalApertureSetter,
+							 HorizontalApertureOffsetSetter,
+							 VerticalApertureOffsetSetter,
+							 ExposureSetter,
+							 ProjectionSetter,
+							 ClippingRangeSetter](double UsdTimeCode) mutable
 			{
 				TRACE_CPUPROFILER_EVENT_SCOPE(CameraBaker);
 
@@ -4535,6 +4741,36 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 				FStopSetter(CameraComponent->CurrentAperture, UsdTimeCode);
 				HorizontalApertureSetter(CameraComponent->Filmback.SensorWidth, UsdTimeCode);
 				VerticalApertureSetter(CameraComponent->Filmback.SensorHeight, UsdTimeCode);
+				HorizontalApertureOffsetSetter(CameraComponent->Filmback.SensorHorizontalOffset, UsdTimeCode);
+				VerticalApertureOffsetSetter(CameraComponent->Filmback.SensorVerticalOffset, UsdTimeCode);
+
+				if (CameraComponent->PostProcessSettings.bOverride_AutoExposureBias)
+				{
+					ExposureSetter(CameraComponent->PostProcessSettings.AutoExposureBias, UsdTimeCode);
+				}
+
+				ProjectionSetter(CameraComponent->ProjectionMode, UsdTimeCode);
+
+				bool bWriteClippingRange = false;
+				FVector2D UEClippingRange{0, DefaultUEFarPlane};
+				if (CameraComponent->ProjectionMode == ECameraProjectionMode::Perspective)
+				{
+					bWriteClippingRange = CameraComponent->bOverride_CustomNearClippingPlane;
+					if (bWriteClippingRange)
+					{
+						UEClippingRange[0] = CameraComponent->CustomNearClippingPlane;
+					}
+				}
+				else
+				{
+					bWriteClippingRange = true;
+					UEClippingRange[0] = CameraComponent->OrthoNearClipPlane;
+					UEClippingRange[1] = CameraComponent->OrthoFarClipPlane;
+				}
+				if (bWriteClippingRange)
+				{
+					ClippingRangeSetter(UEClippingRange, UsdTimeCode);
+				}
 			};
 		}
 	}
@@ -4831,7 +5067,8 @@ bool UnrealToUsd::CreateComponentPropertyBaker(
 		// attributes are uniform. The only animation we can export from this are the extents
 		static TSet<FString> RelevantProperties = {
 			GET_MEMBER_NAME_CHECKED(UUsdDrawModeComponent, BoundsMin).ToString(),
-			GET_MEMBER_NAME_CHECKED(UUsdDrawModeComponent, BoundsMax).ToString()};
+			GET_MEMBER_NAME_CHECKED(UUsdDrawModeComponent, BoundsMax).ToString()
+		};
 
 		if (RelevantProperties.Contains(PropertyPath))
 		{
@@ -5275,6 +5512,7 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 		if (pxr::UsdGeomCamera Camera{UsdPrim})
 		{
 			bool bConvertDistance = true;
+			TOptional<int32> ClippingPlaneIndex;
 
 			if (PropertyPath == UnrealIdentifiers::CurrentFocalLengthPropertyName)
 			{
@@ -5297,10 +5535,54 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 			{
 				Attr = Camera.CreateVerticalApertureAttr();
 			}
+			else if (PropertyPath == UnrealIdentifiers::SensorHorizontalOffsetPropertyName)
+			{
+				Attr = Camera.CreateHorizontalApertureOffsetAttr();
+			}
+			else if (PropertyPath == UnrealIdentifiers::SensorVerticalOffsetPropertyName)
+			{
+				Attr = Camera.CreateVerticalApertureOffsetAttr();
+			}
+			else if (PropertyPath == UnrealIdentifiers::ExposureCompensationPropertyName)
+			{
+				bConvertDistance = false;
+				Attr = Camera.CreateExposureAttr();
+			}
+			else if (PropertyPath == UnrealIdentifiers::OrthoFarClipPlanePropertyName)
+			{
+				Attr = Camera.CreateClippingRangeAttr();
+				ClippingPlaneIndex = 1;
+			}
+			else if (PropertyPath == UnrealIdentifiers::OrthoNearClipPlanePropertyName)
+			{
+				Attr = Camera.CreateClippingRangeAttr();
+				ClippingPlaneIndex = 0;
+			}
+			else if (PropertyPath == UnrealIdentifiers::CustomNearClipppingPlanePropertyName)
+			{
+				Attr = Camera.CreateClippingRangeAttr();
+				ClippingPlaneIndex = 0;
+			}
+
+			// TODO: Write out animation track for camera projection? Would need a new custom Enum writer type
 
 			if (Attr)
 			{
-				if (bConvertDistance)
+				if (ClippingPlaneIndex.IsSet() && ClippingPlaneIndex.GetValue() < 2)
+				{
+					Result.FloatWriter = [Attr, StageInfo, Index = ClippingPlaneIndex.GetValue()](float UEValue, double UsdTimeCode) mutable
+					{
+						// This is going to correspond to one track, from either near/far planes. So here we first read the
+						// current USD value to use as the base, and then just set either near/far
+						pxr::GfVec2f Value{1, 1000000};	   // Default values, copied directly from the schema as a fallback
+						Attr.Get<pxr::GfVec2f>(&Value);
+
+						Value[Index] = UnrealToUsd::ConvertDistance(StageInfo, UEValue);
+
+						Attr.Set(Value, UsdTimeCode);
+					};
+				}
+				else if (bConvertDistance)
 				{
 					Result.FloatWriter = [Attr, StageInfo](float UEValue, double UsdTimeCode) mutable
 					{
@@ -5760,11 +6042,13 @@ UnrealToUsd::FPropertyTrackWriter UnrealToUsd::CreatePropertyTrackWriter(
 					pxr::GfVec3f UsdMin{
 						FMath::Min(UEBoundsMinUsdSpace[0], UEBoundsMaxUsdSpace[0]),
 						FMath::Min(UEBoundsMinUsdSpace[1], UEBoundsMaxUsdSpace[1]),
-						FMath::Min(UEBoundsMinUsdSpace[2], UEBoundsMaxUsdSpace[2])};
+						FMath::Min(UEBoundsMinUsdSpace[2], UEBoundsMaxUsdSpace[2])
+					};
 					pxr::GfVec3f UsdMax{
 						FMath::Max(UEBoundsMinUsdSpace[0], UEBoundsMaxUsdSpace[0]),
 						FMath::Max(UEBoundsMinUsdSpace[1], UEBoundsMaxUsdSpace[1]),
-						FMath::Max(UEBoundsMinUsdSpace[2], UEBoundsMaxUsdSpace[2])};
+						FMath::Max(UEBoundsMinUsdSpace[2], UEBoundsMaxUsdSpace[2])
+					};
 					pxr::VtArray<pxr::GfVec3f> Extents{UsdMin, UsdMax};
 
 					Attr.Set(Extents, UsdTimeCode);
@@ -6083,6 +6367,28 @@ TArray<UE::FUsdAttribute> UsdUtils::GetAttributesForProperty(const UE::FUsdPrim&
 	{
 		return {UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdGeomTokens->verticalAperture)}};
 	}
+	else if (PropertyPath == SensorHorizontalOffsetPropertyName)
+	{
+		return {UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdGeomTokens->horizontalApertureOffset)}};
+	}
+	else if (PropertyPath == SensorVerticalOffsetPropertyName)
+	{
+		return {UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdGeomTokens->verticalApertureOffset)}};
+	}
+	else if (PropertyPath == ExposureCompensationPropertyName)
+	{
+		return {UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdGeomTokens->exposure)}};
+	}
+	else if (PropertyPath == ProjectionModePropertyName)
+	{
+		return {UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdGeomTokens->projection)}};
+	}
+	else if (PropertyPath == OrthoFarClipPlanePropertyName		  //
+			 || PropertyPath == OrthoNearClipPlanePropertyName	  //
+			 || PropertyPath == CustomNearClipppingPlanePropertyName)
+	{
+		return {UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdGeomTokens->clippingRange)}};
+	}
 
 	// Light attributes
 	else if (PropertyPath == IntensityPropertyName)
@@ -6093,20 +6399,23 @@ TArray<UE::FUsdAttribute> UsdUtils::GetAttributesForProperty(const UE::FUsdPrim&
 				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsIntensity)},
 				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure)},
 				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsWidth)},
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsHeight)}};
+				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsHeight)}
+			};
 		}
 		else if (UsdPrim.IsA<pxr::UsdLuxDiskLight>())
 		{
 			return {
 				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsIntensity)},
 				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure)},
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsRadius)}};
+				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsRadius)}
+			};
 		}
 		else if (UsdPrim.IsA<pxr::UsdLuxDistantLight>())
 		{
 			return {
 				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsIntensity)},
-				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure)}};
+				UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure)}
+			};
 		}
 		else if (UsdPrim.IsA<pxr::UsdLuxSphereLight>())
 		{
@@ -6117,14 +6426,16 @@ TArray<UE::FUsdAttribute> UsdUtils::GetAttributesForProperty(const UE::FUsdPrim&
 					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure)},
 					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsRadius)},
 					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsShapingConeAngle)},
-					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsShapingConeSoftness)}};
+					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsShapingConeSoftness)}
+				};
 			}
 			else
 			{
 				return {
 					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsIntensity)},
 					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsExposure)},
-					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsRadius)}};
+					UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsRadius)}
+				};
 			}
 		}
 	}
@@ -6174,7 +6485,8 @@ TArray<UE::FUsdAttribute> UsdUtils::GetAttributesForProperty(const UE::FUsdPrim&
 	{
 		return {
 			UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsShapingConeAngle)},
-			UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsShapingConeSoftness)}};
+			UE::FUsdAttribute{UsdPrim.GetAttribute(pxr::UsdLuxTokens->inputsShapingConeSoftness)}
+		};
 	}
 	else if (PropertyPath == LightSourceAnglePropertyName)
 	{
@@ -6184,7 +6496,8 @@ TArray<UE::FUsdAttribute> UsdUtils::GetAttributesForProperty(const UE::FUsdPrim&
 	// Bounds component properties
 	// For now we only support bounds animations, but there's nothing preventing us from supporting color/texture/draw mode animations here,
 	// especially since our component works with a "dynamic mesh" approach that already rebuilds its proxy on-demand anyway
-	else if (PropertyPath == GET_MEMBER_NAME_CHECKED(UUsdDrawModeComponent, BoundsMin) || PropertyPath == GET_MEMBER_NAME_CHECKED(UUsdDrawModeComponent, BoundsMax))
+	else if (PropertyPath == GET_MEMBER_NAME_CHECKED(UUsdDrawModeComponent, BoundsMin)
+			 || PropertyPath == GET_MEMBER_NAME_CHECKED(UUsdDrawModeComponent, BoundsMax))
 	{
 		// If we have a model API, let's direct the caller to `extentsHint` instead, as that has priority over
 		// `extent` in case the model API is applied to a boundable and both are authored
@@ -6257,6 +6570,11 @@ TArray<FName> UsdUtils::GetPropertiesForAttribute(const UE::FUsdPrim& Prim, cons
 		{pxr::UsdGeomTokens->fStop, 						{CurrentAperturePropertyName}},
 		{pxr::UsdGeomTokens->horizontalAperture, 			{SensorWidthPropertyName}},
 		{pxr::UsdGeomTokens->verticalAperture, 				{SensorHeightPropertyName}},
+		{pxr::UsdGeomTokens->horizontalApertureOffset, 		{SensorHorizontalOffsetPropertyName}},
+		{pxr::UsdGeomTokens->verticalApertureOffset, 		{SensorVerticalOffsetPropertyName}},
+		{pxr::UsdGeomTokens->exposure, 						{ExposureCompensationPropertyName}},
+		{pxr::UsdGeomTokens->projection, 					{ProjectionModePropertyName}},
+		{pxr::UsdGeomTokens->clippingRange, 				{OrthoFarClipPlanePropertyName, OrthoNearClipPlanePropertyName, CustomNearClipppingPlanePropertyName}},
 
 		{pxr::UsdLuxTokens->inputsIntensity, 				{IntensityPropertyName}},
 		{pxr::UsdLuxTokens->inputsExposure, 				{IntensityPropertyName}}, // In USD true intensity is just a function of "intensity" and "exposure"
@@ -6380,11 +6698,13 @@ bool UnrealToUsd::ConvertDrawModeComponent(
 		pxr::GfVec3f UsdMin{
 			FMath::Min(UEBoundsMinUsdSpace[0], UEBoundsMaxUsdSpace[0]),
 			FMath::Min(UEBoundsMinUsdSpace[1], UEBoundsMaxUsdSpace[1]),
-			FMath::Min(UEBoundsMinUsdSpace[2], UEBoundsMaxUsdSpace[2])};
+			FMath::Min(UEBoundsMinUsdSpace[2], UEBoundsMaxUsdSpace[2])
+		};
 		pxr::GfVec3f UsdMax{
 			FMath::Max(UEBoundsMinUsdSpace[0], UEBoundsMaxUsdSpace[0]),
 			FMath::Max(UEBoundsMinUsdSpace[1], UEBoundsMaxUsdSpace[1]),
-			FMath::Max(UEBoundsMinUsdSpace[2], UEBoundsMaxUsdSpace[2])};
+			FMath::Max(UEBoundsMinUsdSpace[2], UEBoundsMaxUsdSpace[2])
+		};
 
 		pxr::VtArray<pxr::GfVec3f> Extents{UsdMin, UsdMax};
 
@@ -6628,7 +6948,8 @@ namespace UE::USDPrimConversion::Private
 			// definition itself and we'll likely run into trouble if we try writing anything that differs from it
 			const static TSet<FString> FieldsToSkip = {
 				UsdToUnreal::ConvertToken(pxr::SdfFieldKeys->Specifier),
-				UsdToUnreal::ConvertToken(pxr::SdfFieldKeys->TypeName)};
+				UsdToUnreal::ConvertToken(pxr::SdfFieldKeys->TypeName)
+			};
 			if (FieldsToSkip.Contains(FullKeyPath))
 			{
 				continue;
