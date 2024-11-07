@@ -58,8 +58,6 @@ struct FGenericMemoryStats;
 	extern int32 RecursionCounter;
 #endif
 
-extern int32 EnableLegacyCachedOSPageAllocatorFreeMemReporting;
-
 // Canary value used in FFreeBlock
 // A constant value unless we're compiled with fork support in which case there are two values identifying whether the page
 // was allocated pre- or post-fork
@@ -514,14 +512,13 @@ public:
 	CORE_API virtual void OnMallocInitialized() override;
 	CORE_API virtual void OnPreFork() override;
 	CORE_API virtual void OnPostFork() override;
-	virtual uint64 GetFreeCachedMemorySize() const
+	virtual uint64 GetImmediatelyFreeableCachedMemorySize() const override
 	{
-		if (EnableLegacyCachedOSPageAllocatorFreeMemReporting)
-		{
-			return CachedOSPageAllocator.GetCachedFreeTotal();
-		}
-
 		return CachedOSPageAllocator.GetCachedImmediatelyFreeable();
+	}
+	virtual uint64 GetTotalFreeCachedMemorySize() const override
+	{
+		return CachedOSPageAllocator.GetCachedFreeTotal();
 	}
 	// End FMalloc interface.
 

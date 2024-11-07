@@ -251,7 +251,17 @@ public:
 	/**
 	 * Returns the amount of free memory cached by the allocator that can be returned to the system in case of a memory shortage
 	 */
-	virtual uint64 GetFreeCachedMemorySize() const
+	virtual uint64 GetImmediatelyFreeableCachedMemorySize() const
+	{
+		return 0;
+	}
+
+	/**
+	 * Returns the amount of total free memory cached by the allocator.
+	 * This includes memory that can be returned to the system in case of a memory shortage, see GetImmediatelyFreeableCachedMemorySize()
+	 * as well as any memory that can't be returned back to the kernel, but can be used to satisfy some of the allocation requirements.
+	 */
+	virtual uint64 GetTotalFreeCachedMemorySize() const
 	{
 		return 0;
 	}

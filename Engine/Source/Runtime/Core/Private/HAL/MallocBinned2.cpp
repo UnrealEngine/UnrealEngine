@@ -31,13 +31,6 @@ PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 #	define GBinned2MoveOSFreesOffTimeCriticalThreads	UE_DEFAULT_GBinned2MoveOSFreesOffTimeCriticalThreads
 #endif
 
-int32 EnableLegacyCachedOSPageAllocatorFreeMemReporting = 0;
-static FAutoConsoleVariableRef GEnableLegacyCachedOSPageAllocatorFreeMemReportingCVar(
-	TEXT("MallocBinned2.EnableLegacyCachedOSPageAllocatorFreeMemReporting"),
-	EnableLegacyCachedOSPageAllocatorFreeMemReporting,
-	TEXT("Temporary. Whether or not report full amount of cached memory in CachedOSPageAllocator (legacy) or report only the amount of memory immediately available to return to the OS")
-);
-
 #if UE_MB2_ALLOCATOR_STATS
 	std::atomic<int64> AllocatedOSSmallPoolMemory(0);
 
@@ -987,8 +980,9 @@ void FMallocBinned2::DumpAllocatorStats(class FOutputDevice& Ar)
 
 void FMallocBinned2::UpdateStats()
 {
-	//TODO: this will report total cached free memory in the COSPA, however a big chunk of that memory can be immediately freed to the OS
-	CSV_CUSTOM_STAT(FMemory, AllocatorCachedSlackMB, (int32)(CachedOSPageAllocator.GetCachedFreeTotal()/(1024*1024)), ECsvCustomStatOp::Set);
+	//Report total cached free memory in the COSPA and separately report memory that can be immediately freed back the kernel at any time
+	CSV_CUSTOM_STAT(FMemory, AllocatorCachedSlackMB, (int32)(CachedOSPageAllocator.GetCachedFreeTotal() / (1024 * 1024)), ECsvCustomStatOp::Set);
+	CSV_CUSTOM_STAT(FMemory, AllocatorImmediatelyFreeableCachedSlackMB, (int32)(CachedOSPageAllocator.GetCachedImmediatelyFreeable() / (1024 * 1024)), ECsvCustomStatOp::Set);
 
 	CachedOSPageAllocator.UpdateStats();
 	FScopedVirtualMallocTimer::UpdateStats();

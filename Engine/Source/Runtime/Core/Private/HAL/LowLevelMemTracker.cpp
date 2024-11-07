@@ -1996,7 +1996,8 @@ void FLowLevelMemTracker::TickInternal()
 	// Calculate FMalloc unused stat and set it in the Default tracker.
 	const int64 FMallocAmount = DefaultTracker.GetAllocTypeAmount(ELLMAllocType::FMalloc);
 	const int64 FMallocPlatformAmount = PlatformTracker.GetTagAmount(FindOrAddTagData(ELLMTag::FMalloc));
-	int64 FMallocUnused = FMallocPlatformAmount - FMallocAmount;
+	const int64 CachedFreeMemory = GMalloc ? GMalloc->GetTotalFreeCachedMemorySize() : 0;
+	int64 FMallocUnused = FMallocPlatformAmount - FMallocAmount - CachedFreeMemory;
 	if (FMallocPlatformAmount == 0)
 	{
 		// We do not have instrumentation for this allocator, and so can not calculate how much memory it is using
