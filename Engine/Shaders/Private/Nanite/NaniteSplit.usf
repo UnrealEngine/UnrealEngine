@@ -293,6 +293,8 @@ void FSplitTask::RunChild( inout FSplitTask ParentTask, bool bActive, uint Local
 	if ( !bActive )
 		return;
 
+	const uint4 EncodedPatch = Encoded;
+
 	FSplitPatch Patch;
 	Patch.Decode( Encoded );
 		
@@ -306,12 +308,12 @@ void FSplitTask::RunChild( inout FSplitTask ParentTask, bool bActive, uint Local
 		Encoded[ i + 1 ] = EncodeBarycentrics( Barycentrics );
 	}
 
-#if 0 // Do not emit degenerates
+	// Do not emit degenerates or the same patch again.
 	if( Encoded[1] == Encoded[2] ||
 		Encoded[2] == Encoded[3] ||
-		Encoded[3] == Encoded[1] )
+		Encoded[3] == Encoded[1] ||
+		( Encoded[1] == EncodedPatch[1] && Encoded[2] == EncodedPatch[2] && Encoded[3] == EncodedPatch[3] ) )
 		return;
-#endif
 
 	uint WriteOffset = SplitWorkQueue.Add();
 
