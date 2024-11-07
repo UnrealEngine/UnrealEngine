@@ -363,6 +363,44 @@ void FSaveContext::UpdateEditorRealmPackageBuildDependencies()
 #endif
 }
 
+void FSaveContext::AddExportedClassesToDependencies()
+{
+#if WITH_EDITOR
+
+	//first find the list of the existing class in the editor package
+	FName PackageName = GetPackage()->GetFName();
+	FAssetPackageData AssetPackageData;
+	IAssetRegistryInterface::GetPtr()->TryGetAssetPackageData(PackageName, AssetPackageData);
+
+	//Retrieve all the UObjects saved in the package
+	const TSet<FTaggedExport>& ExportsSet = GetHarvestedRealm(ESaveRealm::Game).GetExports();
+
+	//Make a list of unique class saved in the cooked package but not present in the editor package.
+	//Those are the one I want to add as dependencies.
+	TStringBuilder<256> ClassPathName;
+	TSet<FName> ImportedClassesSet(AssetPackageData.ImportedClasses);
+	TSet<const UClass*> UniqueClassesToAdd;
+	for (const FTaggedExport& Export : ExportsSet)
+	{
+		const UClass* ClassToExport = Export.Obj->GetClass();
+
+		ClassPathName.Reset();
+		ClassToExport->GetPathName(nullptr, ClassPathName);
+		bool AlreadyInEditorPackage = ImportedClassesSet.Find(FName(ClassPathName)) != nullptr;
+		if (!AlreadyInEditorPackage)
+		{
+			UniqueClassesToAdd.Add(ClassToExport);
+		}
+	}
+
+	//Finally add those missing class to the dependencies
+	TArray<UE::Cook::FCookDependency>& CookDependencies = GetObjectSaveContext().CookBuildDependencies;
+	for (const UClass* Class : UniqueClassesToAdd)
+		CookDependencies.Add(UE::Cook::FCookDependency::NativeClass(Class));
+
+#endif // WITH_EDITOR
+}
+
 const TCHAR* LexToString(ESaveableStatus Status)
 {
 	static_assert(static_cast<int32>(ESaveableStatus::__Count) == 10);

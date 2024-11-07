@@ -460,6 +460,11 @@ ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 	SaveContext.SetCustomVersions(Harvester.GetCustomVersions());
 	SaveContext.SetTransientPropertyOverrides(Harvester.ReleaseTransientPropertyOverrides());
 
+	if (SaveContext.IsCooking())
+	{
+		SaveContext.AddExportedClassesToDependencies();
+	}
+
 	// Contractually all CookBuildDependencies (which come from PreSave or from Serialize) must be declared by this point.
 	// Copy PackageBuildDependencies from CookBuildDependencies and implement our contract that PackageBuildDependencies
 	// are in the name map.

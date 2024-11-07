@@ -958,6 +958,8 @@ public:
 	*/
 	void UpdateEditorRealmPackageBuildDependencies();
 
+	void AddExportedClassesToDependencies();
+
 	const TMap<TObjectPtr<UObject>, TArray<FName>>& GetSearchableNamesObjectMap() const
 	{
 		return GetHarvestedRealm().GetSearchableNamesObjectMap();
