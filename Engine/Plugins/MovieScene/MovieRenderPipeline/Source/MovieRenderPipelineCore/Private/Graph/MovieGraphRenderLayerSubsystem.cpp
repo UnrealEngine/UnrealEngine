@@ -981,6 +981,8 @@ TSharedRef<SWidget> UMovieGraphConditionGroupQuery_Actor::GetAddMenuContents(con
 	return MenuBuilder.MakeWidget();
 }
 
+#endif
+
 void UMovieGraphConditionGroupQuery_Actor::PostLoad()
 {
 	Super::PostLoad();
@@ -1004,6 +1006,7 @@ void UMovieGraphConditionGroupQuery_Actor::PostLoad()
 #endif	// WITH_EDITOR
 }
 
+#if WITH_EDITOR
 void UMovieGraphConditionGroupQuery_Actor::AddActors(const TArray<AActor*>& InActors, const FMovieGraphConditionGroupQueryContentsChanged& InOnAddFinished, const bool bCloseAddMenu)
 {
 	const FScopedTransaction Transaction(LOCTEXT("AddActorsToCollection", "Add Actors to Collection"));
