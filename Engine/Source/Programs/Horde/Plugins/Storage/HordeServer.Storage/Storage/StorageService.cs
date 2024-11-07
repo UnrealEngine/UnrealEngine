@@ -151,14 +151,6 @@ namespace HordeServer.Storage
 			#region Aliases
 
 			/// <inheritdoc/>
-			public Task AddAliasAsync(string name, BlobLocator locator, int rank = 0, ReadOnlyMemory<byte> data = default, CancellationToken cancellationToken = default)
-				=> _outer.AddAliasAsync(NamespaceId, name, locator, rank, data, cancellationToken);
-
-			/// <inheritdoc/>
-			public Task RemoveAliasAsync(string name, BlobLocator locator, CancellationToken cancellationToken = default)
-				=> _outer.RemoveAliasAsync(NamespaceId, name, locator, cancellationToken);
-
-			/// <inheritdoc/>
 			public async Task<BlobAliasLocator[]> FindAliasesAsync(string alias, int? maxResults, CancellationToken cancellationToken = default)
 			{
 				List<(BlobLocator, AliasInfo)> aliases = await _outer.FindAliasesAsync(NamespaceId, alias, cancellationToken);
@@ -197,15 +189,16 @@ namespace HordeServer.Storage
 			/// <inheritdoc/>
 			public async Task UpdateMetadataAsync(UpdateMetadataRequest request, CancellationToken cancellationToken = default)
 			{
+				if (request.AddAliases.Count > 0)
+				{
+					await _outer.AddAliasesAsync(NamespaceId, request.AddAliases, cancellationToken);
+				}
+				if (request.RemoveAliases.Count > 0)
+				{
+					await _outer.RemoveAliasesAsync(NamespaceId, request.RemoveAliases, cancellationToken);
+				}
+
 				List<Func<CancellationToken, Task>> actions = new List<Func<CancellationToken, Task>>();
-				foreach (AddAliasRequest addAlias in request.AddAliases)
-				{
-					actions.Add(ctx => _outer.AddAliasAsync(NamespaceId, addAlias.Name, addAlias.Target, addAlias.Rank, addAlias.Data, ctx));
-				}
-				foreach (RemoveAliasRequest addAlias in request.RemoveAliases)
-				{
-					actions.Add(ctx => _outer.RemoveAliasAsync(NamespaceId, addAlias.Name, addAlias.Target, ctx));
-				}
 				foreach (AddRefRequest addRef in request.AddRefs)
 				{
 					actions.Add(ctx => _outer.AddRefAsync(NamespaceId, addRef.RefName, new HashedBlobRefValue(addRef.Hash, addRef.Target), addRef.Options, ctx));
@@ -844,56 +837,57 @@ namespace HordeServer.Storage
 
 		#region Nodes
 
-		/// <summary>
-		/// Adds a node alias
-		/// </summary>
-		/// <param name="namespaceId">Namespace to search</param>
-		/// <param name="name">Alias for the node</param>
-		/// <param name="target">Target node for the alias</param>
-		/// <param name="rank">Rank for the alias. Higher ranked aliases are preferred by default.</param>
-		/// <param name="data">Inline data to store with this alias</param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		/// <returns>Sequence of thandles</returns>
-		async Task AddAliasAsync(NamespaceId namespaceId, string name, BlobLocator target, int rank, ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
+		async Task AddAliasesAsync(NamespaceId namespaceId, IEnumerable<AddAliasRequest> addAliases, CancellationToken cancellationToken)
 		{
-			string blobPath = target.BaseLocator.ToString();
-			string blobFragment = target.Fragment.ToString();
+			List<WriteModel<BlobInfo>> writes = new List<WriteModel<BlobInfo>>();
 
-			BlobInfo? blobInfo = await _blobCollection.Find(x => x.NamespaceId == namespaceId && x.Path == blobPath).FirstOrDefaultAsync(cancellationToken);
-			if (blobInfo == null)
+			foreach (AddAliasRequest addAlias in addAliases)
 			{
-				throw new KeyNotFoundException($"Missing blob {blobPath}");
+				string path = addAlias.Target.BaseLocator.ToString();
+				string fragment = addAlias.Target.Fragment.ToString();
+
+				FilterDefinition<BlobInfo> filter =
+					Builders<BlobInfo>.Filter.Expr(x => x.NamespaceId == namespaceId && x.Path == path) &
+					Builders<BlobInfo>.Filter.Not(Builders<BlobInfo>.Filter.ElemMatch(x => x.Aliases, x => x.Name == addAlias.Name && x.Fragment == fragment));
+
+				UpdateDefinition<BlobInfo> update =
+					Builders<BlobInfo>.Update.Push(x => x.Aliases, new AliasInfo(addAlias.Name, fragment, addAlias.Data?.ToArray(), addAlias.Rank));
+
+				writes.Add(new UpdateOneModel<BlobInfo>(filter, update));
 			}
-			if (blobInfo.Aliases != null && blobInfo.Aliases.Any(x => x.Name.Equals(name, StringComparison.Ordinal) && x.Fragment.Equals(blobFragment, StringComparison.Ordinal)))
+
+			await _blobCollection.BulkWriteAsync(writes, new BulkWriteOptions { IsOrdered = false }, cancellationToken);
+
+			foreach (AddAliasRequest addAlias in addAliases)
 			{
-				return;
+				_logger.LogDebug("Added alias {Name} to {Target}", addAlias.Name, addAlias.Target);
 			}
-
-			FilterDefinition<BlobInfo> filter = Builders<BlobInfo>.Filter.Expr(x => x.NamespaceId == blobInfo.NamespaceId && x.Path == blobPath);
-			UpdateDefinition<BlobInfo> update = Builders<BlobInfo>.Update.Push(x => x.Aliases, new AliasInfo(name, blobFragment, data.ToArray(), rank));
-			await _blobCollection.UpdateOneAsync(filter, update, cancellationToken: cancellationToken);
-
-			_logger.LogDebug("Added alias {Name} to {Target}", name, target);
 		}
 
-		/// <summary>
-		/// Removes a node alias
-		/// </summary>
-		/// <param name="namespaceId">Namespace to search</param>
-		/// <param name="name">Alias for the node</param>
-		/// <param name="target">Target node for the alias</param>
-		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		/// <returns>Sequence of thandles</returns>
-		async Task RemoveAliasAsync(NamespaceId namespaceId, string name, BlobLocator target, CancellationToken cancellationToken = default)
+		async Task RemoveAliasesAsync(NamespaceId namespaceId, IEnumerable<RemoveAliasRequest> removeAliases, CancellationToken cancellationToken)
 		{
-			string blobPath = target.BaseLocator.ToString();
-			string blobFragment = target.Fragment.ToString();
+			List<WriteModel<BlobInfo>> writes = new List<WriteModel<BlobInfo>>();
 
-			FilterDefinition<BlobInfo> filter = Builders<BlobInfo>.Filter.Expr(x => x.NamespaceId == namespaceId && x.Path == blobPath);
-			UpdateDefinition<BlobInfo> update = Builders<BlobInfo>.Update.PullFilter(x => x.Aliases, Builders<AliasInfo>.Filter.Expr(x => x.Name == name && x.Fragment == blobFragment));
-			await _blobCollection.UpdateOneAsync(filter, update, cancellationToken: cancellationToken);
+			foreach (RemoveAliasRequest removeAlias in removeAliases)
+			{
+				string path = removeAlias.Target.BaseLocator.ToString();
+				string fragment = removeAlias.Target.Fragment.ToString();
 
-			_logger.LogDebug("Removed alias {Name} from {Target}", name, target);
+				FilterDefinition<BlobInfo> filter = 
+					Builders<BlobInfo>.Filter.Expr(x => x.NamespaceId == namespaceId && x.Path == path);
+
+				UpdateDefinition<BlobInfo> update = 
+					Builders<BlobInfo>.Update.PullFilter(x => x.Aliases, Builders<AliasInfo>.Filter.Expr(x => x.Name == removeAlias.Name && x.Fragment == fragment));
+
+				writes.Add(new UpdateOneModel<BlobInfo>(filter, update));
+			}
+
+			await _blobCollection.BulkWriteAsync(writes, new BulkWriteOptions { IsOrdered = false }, cancellationToken);
+
+			foreach (RemoveAliasRequest removeAlias in removeAliases)
+			{
+				_logger.LogDebug("Removed alias {Name} from {Target}", removeAlias.Name, removeAlias.Target);
+			}
 		}
 
 		/// <summary>

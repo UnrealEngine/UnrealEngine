@@ -182,6 +182,63 @@ namespace HordeServer.Tests.Storage
 			}
 			return handle.GetRefValue();
 		}
+
+		[TestMethod]
+		public async Task AliasTestAsync()
+		{
+			IStorageNamespace store = GetStorageNamespace();
+
+			BlobType type = new BlobType(Guid.Empty, 0);
+
+			IBlobRef blobRef;
+			await using (IBlobWriter writer = store.CreateBlobWriter())
+			{
+				byte[] data = [1, 2, 3];
+				writer.WriteVariableLengthBytes(data);
+				blobRef = await writer.CompleteAsync(type);
+			}
+
+			await store.AddAliasAsync("hello", blobRef, rank: 4);
+			await store.AddAliasAsync("world", blobRef, rank: 4);
+			await store.AddAliasAsync("hello", blobRef, rank: 3); // Will be ignored because alias already exists
+			await store.AddAliasAsync("world", blobRef, rank: 3); // Will be ignored because alias already exists
+
+			BlobAlias[] aliases1 = await store.FindAliasesAsync("hello", 10);
+			Assert.AreEqual(1, aliases1.Length);
+			Assert.AreEqual(4, aliases1[0].Rank);
+
+			BlobAlias[] aliases2 = await store.FindAliasesAsync("world", 10);
+			Assert.AreEqual(1, aliases2.Length);
+			Assert.AreEqual(4, aliases2[0].Rank);
+		}
+
+		[TestMethod]
+		public async Task MultipleAliasTestsAsync()
+		{
+			IStorageNamespace store = GetStorageNamespace();
+
+			BlobType type = new BlobType(Guid.Empty, 0);
+
+			List<IBlobRef> blobRefs = new List<IBlobRef>();
+			await using (IBlobWriter writer = store.CreateBlobWriter())
+			{
+				byte[] data = [1, 2, 3];
+				for (int idx = 0; idx < 100; idx++)
+				{
+					writer.WriteVariableLengthBytes(data);
+					blobRefs.Add(await writer.CompleteAsync(type));
+				}
+				await writer.FlushAsync();
+			}
+
+			await using (IStorageWriter writer = store.CreateWriter())
+			{
+				for (int idx = 0; idx < blobRefs.Count; idx++)
+				{
+					await writer.AddAliasAsync("test", blobRefs[idx]);
+				}
+			}
+		}
 	}
 }
 
