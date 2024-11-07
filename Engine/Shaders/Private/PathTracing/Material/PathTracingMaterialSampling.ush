@@ -61,7 +61,9 @@ float3 EstimateMaterialAlbedo(FPathTracingPayload Payload)
 		}
 		case SHADINGMODELID_THIN_TRANSLUCENT:
 		{
-			Albedo = 1.0 + Payload.FuzzAmount * Payload.FuzzColor;
+			const float F0 = F0RGBToF0(Payload.SpecularColor);
+			Albedo = Payload.HasRefraction() ? lerp(Payload.GetTransmittanceColor(), 1.0, F0) : F0;
+			Albedo += Payload.DiffuseColor + Payload.FuzzAmount * Payload.FuzzColor;
 			Albedo *= Payload.GetMaxLobeWeight();
 			break;
 		}
@@ -180,7 +182,7 @@ void AccumulateAlbedoNormal(inout FPathTracingPayload Payload, float3 PathThroug
 			const float Roughness1 = Payload.RoughnessData.y;
 			const float SpecBlend = Payload.RoughnessData.z;
 			const float RoughnessWeight = lerp(ROUGHNESS_WEIGHT(Roughness0), ROUGHNESS_WEIGHT(Roughness1), SpecBlend);
-			Albedo += PathThroughput * (RoughnessWeight * GlassAlbedo + Payload.FuzzAmount * Payload.FuzzColor);
+			Albedo += PathThroughput * (RoughnessWeight * GlassAlbedo + Payload.DiffuseColor + Payload.FuzzAmount * Payload.FuzzColor);
 			Normal += NormThroughput * RoughnessWeight * Payload.WorldNormal;
 
 		}
@@ -293,10 +295,16 @@ float GetAverageRoughness(FPathTracingPayload Payload)
 			break;
 		}
 		case SHADINGMODELID_SOLID_GLASS:
+		{
+			// NOTE: this case does not contain a diffuse lobe yet
+			AvgRoughness = max(AvgRoughness, Payload.RoughnessData.y);
+			break;
+		}
 		case SHADINGMODELID_THIN_TRANSLUCENT:
 		{
-			// NOTE: these cases do not contain a diffuse lobe yet
 			AvgRoughness = max(AvgRoughness, Payload.RoughnessData.y);
+			float DiffuseFraction = LobeSelectionProb(Payload.DiffuseColor + Payload.FuzzAmount * Payload.FuzzColor, Payload.SpecularColor);
+			AvgRoughness = lerp(1.0, AvgRoughness, DiffuseFraction);
 			break;
 		}
 		case SHADINGMODELID_CLEAR_COAT:
