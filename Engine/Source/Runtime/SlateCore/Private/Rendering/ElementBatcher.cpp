@@ -241,7 +241,7 @@ void FSlateBatchData::MergeRenderBatches()
 		}
 
 		MaxNumFinalVertices = FMath::Max(MaxNumFinalVertices, FinalVertexData.Num());
-		MaxNumFinalIndices = FMath::Max(MaxNumFinalVertices, FinalIndexData.Num());
+		MaxNumFinalIndices = FMath::Max(MaxNumFinalIndices, FinalIndexData.Num());
 	}
 }
 
