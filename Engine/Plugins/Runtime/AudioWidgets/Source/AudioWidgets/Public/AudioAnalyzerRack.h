@@ -21,7 +21,7 @@ namespace AudioWidgets
 	/**
 	 * Interface for something that can be used in an analyzer rack.
 	 */
-	class IAudioAnalyzerRackUnit
+	class IAudioAnalyzerRackUnit : public TSharedFromThis<IAudioAnalyzerRackUnit>
 	{
 	public:
 		virtual ~IAudioAnalyzerRackUnit() {};

@@ -69,7 +69,7 @@ namespace AudioWidgets
 	 * Exponential time-smoothing is applied to the spectrum.
 	 * Can either create an Audio Bus to analyze, or analyze the given Bus.
 	 */
-	class AUDIOWIDGETS_API FAudioSpectrumAnalyzer : public IAudioAnalyzerRackUnit, public TSharedFromThis<FAudioSpectrumAnalyzer>
+	class AUDIOWIDGETS_API FAudioSpectrumAnalyzer : public IAudioAnalyzerRackUnit
 	{
 	public:
 		static const FAudioAnalyzerRackUnitTypeInfo RackUnitTypeInfo;
