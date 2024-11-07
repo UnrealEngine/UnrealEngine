@@ -29,6 +29,7 @@ namespace UE
 	class FUsdVariantSet;
 	class FUsdVariantSets;
 	class FUsdRelationship;
+	class FVtValue;
 
 	namespace Internal
 	{
@@ -76,7 +77,14 @@ namespace UE
 		operator const pxr::UsdPrim&() const;
 #endif	  // #if USE_USD_SDK
 
-		  // Wrapped pxr::UsdPrim functions, refer to the USD SDK documentation
+		  // Wrapped pxr::UsdObject functions, refer to the USD SDK documentation
+	public:
+		bool GetMetadata(const TCHAR* Key, UE::FVtValue& Value) const;
+		bool HasMetadata(const TCHAR* Key) const;
+		bool SetMetadata(const TCHAR* Key, const UE::FVtValue& Value) const;
+		bool ClearMetadata(const TCHAR* Key) const;
+
+		// Wrapped pxr::UsdPrim functions, refer to the USD SDK documentation
 	public:
 		bool SetSpecifier(ESdfSpecifier Specifier);
 

@@ -56,13 +56,13 @@ namespace UsdUtils
 	 * Analogous to pxr::SdfChangeList::Entry::InfoChange, describes a change to an attribute.
 	 * Here we break off PropertyName and Field for simplicity
 	 */
-	struct FAttributeChange
+	struct FFieldChange
 	{
-		FString PropertyName;	  // metersPerUnit, kind, upAxis, etc.
-		FString Field;			  // default, variability, timeSamples, etc.
-		UE::FVtValue OldValue;	  // Can be empty when we create a new attribute opinion
-		UE::FVtValue NewValue;	  // Can be empty when we clear an existing attribute opinion
+		FString Field;						  // default, variability, timeSamples, etc.
+		UE::FVtValue OldValue;				  // Can be empty when we create a new attribute opinion
+		UE::FVtValue NewValue;				  // Can be empty when we clear an existing attribute opinion
 	};
+	using FAttributeChange = FFieldChange;	  // Renamed in 5.6 as this can refer to a relationship, or even prim metadata
 
 	/** Analogous to pxr::SdfChangeList::SubLayerChangeType, describes a change to a sublayer */
 	enum ESubLayerChangeType
@@ -75,7 +75,7 @@ namespace UsdUtils
 	/** Analogous to pxr::SdfChangeList::Entry, describes a generic change to an object */
 	struct FSdfChangeListEntry
 	{
-		TArray<FAttributeChange> AttributeChanges;
+		TArray<FFieldChange> FieldChanges;
 		FPrimChangeFlags Flags;
 		FString OldPath;		  // Empty if Flags.bDidRename is not set
 		FString OldIdentifier;	  // Empty if Flags.bDIdChangeIdentifier is not set
@@ -88,9 +88,7 @@ namespace UsdUtils
 	using FLayerToSdfChangeList = TArray<TPair<UE::FSdfLayerWeak, FSdfChangeList>>;
 
 	/**
-	 * Describes USD object changes by object path.
-	 * The only difference to the USD data structures is that we store them by object path here for convenience, so
-	 * the key can be "/" to signify a stage change, or something like "/MyRoot/SomePrim" to indicate a particular prim change
+	 * Describes USD object changes by object path (an object can be a prim, a property, etc.)
 	 */
 	using FObjectChangesByPath = TMap<FString, TArray<FSdfChangeListEntry>>;
 }	 // namespace UsdUtils

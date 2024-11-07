@@ -13,6 +13,8 @@
 #include "USDIncludesStart.h"
 #include "pxr/base/tf/stringUtils.h"
 #include "pxr/base/vt/value.h"
+#include "pxr/usd/sdf/payload.h"
+#include "pxr/usd/sdf/reference.h"
 #include "pxr/usd/sdf/schema.h"
 #include "pxr/usd/sdf/types.h"
 #include "USDIncludesEnd.h"
@@ -27,7 +29,39 @@ namespace UE::USDValueConversion::Private
 	const static char EscapeChar = '\\';
 	const static char AssetDelimiterChar = '@';
 	const static TCHAR DoubleQuoteTCHAR = '\"';
-}
+
+	// Use a control character here because USD shouldn't normally let this be used for actual SdfPaths
+	const static FString ReferencePayloadDelimiter = TEXT("\x1c");
+
+#if USE_USD_SDK
+	// Functions instead of just variables to make sure we don't run into any bizarre issues with these static variables being
+	// initialized before the TfTypes are registered (not sure if that is possible, but we don't need to find out)
+	template<typename T>
+	const FString& GetSdfTypeName()
+	{
+		const static FString TypeName = *UsdToUnreal::ConvertString(pxr::TfType::Find<T>().GetTypeName());
+		return TypeName;
+	}
+
+	enum EListOpListIndex
+	{
+		Explicit = 0,
+		Added,
+		Deleted,
+		Ordered,
+		Prepended,
+		Appended,
+
+		Num
+	};
+	static_assert((int)EListOpListIndex::Explicit == (int)pxr::SdfListOpType::SdfListOpTypeExplicit);
+	static_assert((int)EListOpListIndex::Added == (int)pxr::SdfListOpType::SdfListOpTypeAdded);
+	static_assert((int)EListOpListIndex::Deleted == (int)pxr::SdfListOpType::SdfListOpTypeDeleted);
+	static_assert((int)EListOpListIndex::Ordered == (int)pxr::SdfListOpType::SdfListOpTypeOrdered);
+	static_assert((int)EListOpListIndex::Prepended == (int)pxr::SdfListOpType::SdfListOpTypePrepended);
+	static_assert((int)EListOpListIndex::Appended == (int)pxr::SdfListOpType::SdfListOpTypeAppended);
+#endif	  // USE_USD_SDK
+}	 // namespace UE::USDValueConversion::Private
 
 #if USE_USD_SDK
 namespace UsdToUnrealImpl
@@ -198,6 +232,90 @@ namespace UsdToUnrealImpl
 			}
 		);
 	}
+
+	template<typename UEType, typename USDType, typename ConverterFunc>
+	void ConvertListOpValue(const pxr::VtValue& InValue, UsdUtils::FConvertedVtValue& OutValue, ConverterFunc Converter)
+	{
+		using namespace pxr;
+		using namespace UsdUtils;
+		using namespace UE::USDValueConversion::Private;
+
+		OutValue.bIsArrayValued = true;
+		OutValue.Entries.SetNum(EListOpListIndex::Num);
+
+		const SdfListOp<USDType>& Val = InValue.UncheckedGet<SdfListOp<USDType>>();
+
+		// Explicit ops only have explicit items
+		if (Val.IsExplicit())
+		{
+			TArray<FConvertedVtValueComponent>& ExplicitItems = OutValue.Entries[EListOpListIndex::Explicit];
+
+			for (const USDType& Item : Val.GetExplicitItems())
+			{
+				ExplicitItems.Add(UsdUtils::FConvertedVtValueComponent(TInPlaceType<UEType>(), Converter(Item)));
+			}
+		}
+		// Non explicit ops may have items in all other lists
+		else
+		{
+			TArray<FConvertedVtValueComponent>& AddedItems = OutValue.Entries[EListOpListIndex::Added];
+			TArray<FConvertedVtValueComponent>& PrependedItems = OutValue.Entries[EListOpListIndex::Prepended];
+			TArray<FConvertedVtValueComponent>& AppendedItems = OutValue.Entries[EListOpListIndex::Appended];
+			TArray<FConvertedVtValueComponent>& DeletedItems = OutValue.Entries[EListOpListIndex::Deleted];
+			TArray<FConvertedVtValueComponent>& OrderedItems = OutValue.Entries[EListOpListIndex::Ordered];
+
+			for (const USDType& Item : Val.GetAddedItems())
+			{
+				FString Converted = Converter(Item);
+				AddedItems.Add(UsdUtils::FConvertedVtValueComponent(TInPlaceType<UEType>(), Converter(Item)));
+			}
+			for (const USDType& Item : Val.GetPrependedItems())
+			{
+				FString Converted = Converter(Item);
+				PrependedItems.Add(UsdUtils::FConvertedVtValueComponent(TInPlaceType<UEType>(), Converter(Item)));
+			}
+			for (const USDType& Item : Val.GetAppendedItems())
+			{
+				FString Converted = Converter(Item);
+				AppendedItems.Add(UsdUtils::FConvertedVtValueComponent(TInPlaceType<UEType>(), Converter(Item)));
+			}
+			for (const USDType& Item : Val.GetDeletedItems())
+			{
+				FString Converted = Converter(Item);
+				DeletedItems.Add(UsdUtils::FConvertedVtValueComponent(TInPlaceType<UEType>(), Converter(Item)));
+			}
+			for (const USDType& Item : Val.GetOrderedItems())
+			{
+				FString Converted = Converter(Item);
+				OrderedItems.Add(UsdUtils::FConvertedVtValueComponent(TInPlaceType<UEType>(), Converter(Item)));
+			}
+		}
+	}
+
+	template<typename SdfRefOrPayload>
+	FString StringifySdfReferenceOrPayload(const SdfRefOrPayload& Reference)
+	{
+		using namespace UE::USDValueConversion::Private;
+
+		FString AssetPath = UsdToUnreal::ConvertString(Reference.GetAssetPath());
+		FString PrimPath = UsdToUnreal::ConvertPath(Reference.GetPrimPath());
+		double Offset = Reference.GetLayerOffset().GetOffset();
+		double Scale = Reference.GetLayerOffset().GetScale();
+
+		// TODO: Apparently there's a full CustomData VtDictionary inside the SdfReference that we should probably also stringify.
+		// This doesn't seem to be used that often (and we never author it anyway), so we'll skip it for now
+
+		return FString::Printf(
+			TEXT("%s%s%s%s%f%s%f"),
+			*AssetPath,
+			*ReferencePayloadDelimiter,
+			*PrimPath,
+			*ReferencePayloadDelimiter,
+			Offset,
+			*ReferencePayloadDelimiter,
+			Scale
+		);
+	}
 }	 // namespace UsdToUnrealImpl
 #endif	  // USE_USD_SDK
 
@@ -209,6 +327,7 @@ namespace UsdToUnreal
 		using namespace pxr;
 		using namespace UsdUtils;
 		using namespace UsdToUnrealImpl;
+		using namespace UE::USDValueConversion::Private;
 
 		OutValue.SourceType = UsdUtils::EUsdBasicDataTypes::None;
 		OutValue.Entries.Reset();
@@ -389,15 +508,58 @@ namespace UsdToUnreal
 		else if (UnderlyingType.IsA<SdfListOp<SdfPath>>())
 		{
 			OutValue.SourceType = EUsdBasicDataTypes::String;
-			OutValue.bIsArrayValued = true;
+			OutValue.ExtraTypeInfo = GetSdfTypeName<SdfListOp<SdfPath>>();
 
-			const SdfListOp<SdfPath>& Val = UsdValue.UncheckedGet<SdfListOp<SdfPath>>();
-			const std::vector<SdfPath>& ItemVec = Val.GetExplicitItems();
-			OutValue.Entries.Reserve(ItemVec.size());
-			for (const pxr::SdfPath& Item : ItemVec)
-			{
-				OutValue.Entries.Add({UsdUtils::FConvertedVtValueComponent(TInPlaceType<FString>(), UsdToUnreal::ConvertPath(Item))});
-			}
+			ConvertListOpValue<FString, SdfPath, FString(const pxr::SdfPath&)>(	   //
+				UsdValue,
+				OutValue,
+				UsdToUnreal::ConvertPath
+			);
+		}
+		else if (UnderlyingType.IsA<SdfListOp<std::string>>())
+		{
+			OutValue.SourceType = EUsdBasicDataTypes::String;
+			OutValue.ExtraTypeInfo = GetSdfTypeName<SdfListOp<std::string>>();
+
+			ConvertListOpValue<FString, std::string, FString(const std::string&)>(	  //
+				UsdValue,
+				OutValue,
+				UsdToUnreal::ConvertString
+			);
+		}
+		else if (UnderlyingType.IsA<SdfListOp<SdfReference>>())
+		{
+			OutValue.SourceType = EUsdBasicDataTypes::String;
+			OutValue.ExtraTypeInfo = GetSdfTypeName<SdfListOp<SdfReference>>();
+
+			ConvertListOpValue<FString, SdfReference>(	  //
+				UsdValue,
+				OutValue,
+				StringifySdfReferenceOrPayload<SdfReference>
+			);
+		}
+		else if (UnderlyingType.IsA<SdfListOp<SdfPayload>>())
+		{
+			OutValue.SourceType = EUsdBasicDataTypes::String;
+			OutValue.ExtraTypeInfo = GetSdfTypeName<SdfListOp<SdfPayload>>();
+
+			ConvertListOpValue<FString, SdfPayload>(	  //
+				UsdValue,
+				OutValue,
+				StringifySdfReferenceOrPayload<SdfPayload>
+			);
+		}
+		// Type most commonly used for the value of the apiSchemas prim metadata
+		else if (UnderlyingType.IsA<SdfListOp<TfToken>>())
+		{
+			OutValue.SourceType = EUsdBasicDataTypes::Token;
+			OutValue.ExtraTypeInfo = GetSdfTypeName<SdfListOp<TfToken>>();
+
+			ConvertListOpValue<FString, TfToken, FString(const pxr::TfToken&)>(	   //
+				UsdValue,
+				OutValue,
+				UsdToUnreal::ConvertToken
+			);
 		}
 		// These types should only appear within metadata, and don't support arrays.
 		// There are more of them (e.g. pxr/usd/usd/crateDataTypes.h), but these are the most common.
@@ -601,6 +763,95 @@ namespace UnrealToUsdImpl
 			}
 		);
 	}
+
+	template<typename UEElementType, typename USDElementType, typename ConverterFunc>
+	void ConvertListOpValue(const UsdUtils::FConvertedVtValue& InValue, pxr::VtValue& OutValue, ConverterFunc Converter)
+	{
+		using namespace pxr;
+		using namespace UsdUtils;
+		using namespace UE::USDValueConversion::Private;
+
+		if (InValue.Entries.Num() == EListOpListIndex::Num)
+		{
+			SdfListOp<USDElementType> NewList;
+
+			bool bAddedItems = false;
+			for (int32 ListIndex = 0; ListIndex < EListOpListIndex::Num; ++ListIndex)
+			{
+				const TArray<FConvertedVtValueComponent>& UEItems = InValue.Entries[ListIndex];
+
+				std::vector<USDElementType> UsdItems;
+				UsdItems.reserve(UEItems.Num());
+
+				for (const FConvertedVtValueComponent& UEItem : UEItems)
+				{
+					if (const UEElementType* Value = UEItem.TryGet<UEElementType>())
+					{
+						UsdItems.push_back(Converter(*Value));
+					}
+				}
+
+				// It's very important that we set ExplicitItems first, and that we only set if they have at
+				// least one item in the list. This because SdfListOp has essentially two "modes":
+				// Explicit and not explicit. Any time we set explicit items and it wasn't in "explicit mode" yet,
+				// it switches to explicit mode and dumps all previous items. Analogously, if we set any of the
+				// non-explicit items and it was previously in "explicit mode", it dumps everything again and
+				// switches to "non-explicit mode". So starting with explicit and only calling SetItems when we
+				// have something prevents us from dumping items when we didn't mean to
+				if (UsdItems.size() > 0)
+				{
+					NewList.SetItems(UsdItems, (SdfListOpType)ListIndex);
+					bAddedItems = true;
+				}
+			}
+
+			if (bAddedItems)
+			{
+				OutValue = NewList;
+			}
+		}
+	}
+
+	template<typename SdfRefOrPayload>
+	SdfRefOrPayload UnstringifySdfReferenceOrPayload(const FString& String)
+	{
+		using namespace UE::USDValueConversion::Private;
+
+		TArray<FString> Elements;
+		const bool bCullEmpty = false;
+		int32 NumElements = String.ParseIntoArray(Elements, *ReferencePayloadDelimiter, bCullEmpty);
+
+		SdfRefOrPayload Result;
+		if (NumElements == 4)
+		{
+			if (Elements[0].Len() > 0)
+			{
+				Result.SetAssetPath(UnrealToUsd::ConvertString(*Elements[0]).Get());
+			}
+
+			if (Elements[1].Len() > 0)
+			{
+				Result.SetPrimPath(UnrealToUsd::ConvertPath(*Elements[1]).Get());
+			}
+
+			pxr::SdfLayerOffset LayerOffset;
+			{
+				double Offset = 0.0f;
+				if (LexTryParseString(Offset, *Elements[2]))
+				{
+					LayerOffset.SetOffset(Offset);
+				}
+
+				double Scale = 1.0f;
+				if (LexTryParseString(Scale, *Elements[3]))
+				{
+					LayerOffset.SetScale(Scale);
+				}
+			}
+			Result.SetLayerOffset(LayerOffset);
+		}
+		return Result;
+	}
 }	 // namespace UnrealToUsdImpl
 #endif	  // USE_USD_SDK
 
@@ -612,6 +863,7 @@ namespace UnrealToUsd
 		using namespace pxr;
 		using namespace UsdUtils;
 		using namespace UnrealToUsdImpl;
+		using namespace UE::USDValueConversion::Private;
 
 		// Always USD Allocs here because we may end up allocating arrays for these compound types,
 		// and those arrays can be moved into the UE::FVtValue's pxr::VtValue and, when set in an
@@ -653,10 +905,65 @@ namespace UnrealToUsd
 				ConvertSimpleValue<double, SdfTimeCode>(InValue, UsdValue);
 				break;
 			case EUsdBasicDataTypes::String:
-				ConvertSimpleValue<FString, std::string>(InValue, UsdValue);
+				if (InValue.ExtraTypeInfo == GetSdfTypeName<SdfListOp<std::string>>())
+				{
+					ConvertListOpValue<FString, std::string>(
+						InValue,
+						UsdValue,
+						[](const FString& Item) -> std::string
+						{
+							return UnrealToUsd::ConvertString(*Item).Get();
+						}
+					);
+				}
+				else if (InValue.ExtraTypeInfo == GetSdfTypeName<SdfListOp<SdfPath>>())
+				{
+					ConvertListOpValue<FString, SdfPath>(
+						InValue,
+						UsdValue,
+						[](const FString& Item) -> SdfPath
+						{
+							return UnrealToUsd::ConvertPath(*Item).Get();
+						}
+					);
+				}
+				else if (InValue.ExtraTypeInfo == GetSdfTypeName<SdfListOp<SdfReference>>())
+				{
+					ConvertListOpValue<FString, SdfReference>(	  //
+						InValue,
+						UsdValue,
+						UnstringifySdfReferenceOrPayload<SdfReference>
+					);
+				}
+				else if (InValue.ExtraTypeInfo == GetSdfTypeName<SdfListOp<SdfPayload>>())
+				{
+					ConvertListOpValue<FString, SdfPayload>(	//
+						InValue,
+						UsdValue,
+						UnstringifySdfReferenceOrPayload<SdfPayload>
+					);
+				}
+				else
+				{
+					ConvertSimpleValue<FString, std::string>(InValue, UsdValue);
+				}
 				break;
 			case EUsdBasicDataTypes::Token:
-				ConvertSimpleValue<FString, TfToken>(InValue, UsdValue);
+				if (InValue.ExtraTypeInfo == GetSdfTypeName<SdfListOp<TfToken>>())
+				{
+					ConvertListOpValue<FString, TfToken>(
+						InValue,
+						UsdValue,
+						[](const FString& Item) -> TfToken
+						{
+							return UnrealToUsd::ConvertToken(*Item).Get();
+						}
+					);
+				}
+				else
+				{
+					ConvertSimpleValue<FString, TfToken>(InValue, UsdValue);
+				}
 				break;
 			case EUsdBasicDataTypes::Asset:
 				ConvertSimpleValue<FString, SdfAssetPath>(InValue, UsdValue);
@@ -732,6 +1039,7 @@ FArchive& operator<<(FArchive& Ar, UsdUtils::FConvertedVtValue& Struct)
 {
 	Ar << Struct.Entries;
 	Ar << Struct.SourceType;
+	Ar << Struct.ExtraTypeInfo;
 	Ar << Struct.bIsArrayValued;
 	Ar << Struct.bIsEmpty;
 	return Ar;
@@ -1022,7 +1330,8 @@ namespace UsdUtils
 		const pxr::SdfListOp<pxr::TfToken>& TokenList = Value.UncheckedGet<pxr::SdfListOp<pxr::TfToken>>();
 
 		FString Result = UE::USDValueConversion::Private::TokenListStringStart;
-		for (const pxr::TfToken& Token : TokenList.GetExplicitItems())
+		TUsdStore<std::vector<pxr::TfToken>> TokenListItems = TokenList.GetAppliedItems();
+		for (const pxr::TfToken& Token : TokenListItems.Get())
 		{
 			const std::string& String = Token.GetString();
 
@@ -2202,7 +2511,8 @@ namespace UE::USDValueConversion::Private
 				FlattenedValues[FlattenedIndex + 0],
 				FlattenedValues[FlattenedIndex + 1],
 				FlattenedValues[FlattenedIndex + 2],
-				FlattenedValues[FlattenedIndex + 3]};
+				FlattenedValues[FlattenedIndex + 3]
+			};
 		}
 
 		return true;
@@ -2281,7 +2591,7 @@ namespace UsdUtils
 		using namespace UE::USDValueConversion::Private;
 
 		static const TMap<FString, TFunction<bool(const FString&, pxr::VtValue&)>> Unstringifiers = {
-	// Basic datatypes
+			// Basic datatypes
 			{TEXT("bool"), WrapInVtValue<bool, UnstringifyInner<bool>>},
 			{TEXT("uchar"), WrapInVtValue<uint8_t, UnstringifyInner<uint8_t>>},
 			{TEXT("int"), WrapInVtValue<int32_t, UnstringifyInner<int32_t>>},
@@ -2314,7 +2624,7 @@ namespace UsdUtils
 			{TEXT("half4"), WrapInVtValue<pxr::GfVec4h, UnstringifyVec<pxr::GfVec4h>>},
 			{TEXT("int4"), WrapInVtValue<pxr::GfVec4i, UnstringifyVec<pxr::GfVec4i>>},
 
- // Array versions of the ones above
+			// Array versions of the ones above
 			{TEXT("bool[]"), WrapInVtValue<pxr::VtArray<bool>, UnstringifyBasicArray<bool>>},
 			{TEXT("uchar[]"), WrapInVtValue<pxr::VtArray<uint8_t>, UnstringifyBasicArray<uint8_t>>},
 			{TEXT("int[]"), WrapInVtValue<pxr::VtArray<int32_t>, UnstringifyBasicArray<int32_t>>},
@@ -2347,9 +2657,9 @@ namespace UsdUtils
 			{TEXT("half4[]"), WrapInVtValue<pxr::VtArray<pxr::GfVec4h>, UnstringifyNumberArray<pxr::GfVec4h, 4>>},
 			{TEXT("int4[]"), WrapInVtValue<pxr::VtArray<pxr::GfVec4i>, UnstringifyNumberArray<pxr::GfVec4i, 4>>},
 
- // // Exotic types found in some scenarios
+			// Exotic types found in some scenarios
 			{TEXT("SdfListOp<TfToken>"), WrapInVtValue<pxr::SdfListOp<pxr::TfToken>, UnstringifyListOpTokens>}, // This is used for apiSchemas
-	// metadata
+																												   // metadata
 		};
 
 		if (const TFunction<bool(const FString&, pxr::VtValue&)>* FoundUnstringifier = Unstringifiers.Find(TypeName))
@@ -2967,7 +3277,7 @@ namespace UsdUtils
 		pxr::SdfListOp<pxr::TfToken> InnerValue;
 		if (UnstringifyListOpTokens(String, InnerValue))
 		{
-			const std::vector<pxr::TfToken>& ItemVector = InnerValue.GetExplicitItems();
+			std::vector<pxr::TfToken> ItemVector = InnerValue.GetAppliedItems();
 			OutValue.Empty(ItemVector.size());
 			for (const pxr::TfToken& InnerElement : ItemVector)
 			{

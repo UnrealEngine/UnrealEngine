@@ -95,6 +95,8 @@ namespace UsdUtils
 		TArray<FConvertedVtValueEntry> Entries;
 
 		EUsdBasicDataTypes SourceType = EUsdBasicDataTypes::None;
+		FString ExtraTypeInfo;	  // Used so that we can serialize something like SdfListOp<Token> as basically a token array, but still get the same
+								  // type when converting back on the other end.
 		bool bIsArrayValued = false;
 		bool bIsEmpty = false;	  // Helps differentiating between empty arrays and having actually no value
 	};

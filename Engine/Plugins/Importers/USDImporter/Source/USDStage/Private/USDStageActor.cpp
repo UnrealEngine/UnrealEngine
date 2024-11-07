@@ -1435,10 +1435,57 @@ void AUsdStageActor::HandleAccumulatedNotices()
 
 		for (const TPair<FString, TArray<UsdUtils::FSdfChangeListEntry>>& InfoChange : AccumulatedInfoChanges)
 		{
-			UE::FSdfPath PrimPath = UE::FSdfPath(*InfoChange.Key).StripAllVariantSelections();
+			UE::FSdfPath ObjectPath{*InfoChange.Key};
+
+			UE::FSdfPath PrimPath = ObjectPath.GetAbsoluteRootOrPrimPath().StripAllVariantSelections();
+
+			FString PropertyName;
+			if (ObjectPath.IsPropertyPath())
+			{
+				PropertyName = ObjectPath.GetName();
+			}
+
+			// Upgrade these to resync so that the prim twins are regenerated, which clears all the existing
+			// animation tracks and adds new ones, automatically re-baking to control rig
+			bool bIsResync = false;
+			static const TSet<FString> PrimResyncProperties = {
+				*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealControlRigPath),
+				*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealUseFKControlRig),
+				*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealControlRigReduceKeys),
+				*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealControlRigReductionTolerance),
+				// For now we need to do this as we need to refresh the material slot info on the info cache if these
+				// update... this is of course way too aggressive, although it's unlikely people will be manually editing these.
+				// TODO: More nuanced info cache updates
+				UnrealIdentifiers::PrimvarsDisplayColor,
+				UnrealIdentifiers::PrimvarsDisplayOpacity,
+				UnrealIdentifiers::DoubleSided,
+				// When we change these UsdGeomModelAPI attributes we may need to create a new component type
+				// for the prim (as it may now need/stop needing an alternate draw mode component)
+				UnrealIdentifiers::ModelDrawMode,
+				UnrealIdentifiers::ModelApplyDrawMode,
+				// Collapsing changes need to resync to build the new collapsed/uncollapsed meshes
+				*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealCollapsingAttr),
+				// Physics collision attribute change needs to rebuild the collision shape
+				*UsdToUnreal::ConvertToken(pxr::UsdPhysicsTokens->physicsCollisionEnabled),
+				*UsdToUnreal::ConvertToken(pxr::UsdPhysicsTokens->physicsApproximation),
+				// We put all of the audio info directly on the section, so if any of these change then we need to re-add the prim
+				// to the sequencer, and potentially generate a new audio asset
+				*UsdToUnreal::ConvertToken(pxr::UsdMediaTokens->filePath),
+				*UsdToUnreal::ConvertToken(pxr::UsdMediaTokens->auralMode),
+				*UsdToUnreal::ConvertToken(pxr::UsdMediaTokens->playbackMode),
+				*UsdToUnreal::ConvertToken(pxr::UsdMediaTokens->startTime),
+				*UsdToUnreal::ConvertToken(pxr::UsdMediaTokens->endTime),
+				*UsdToUnreal::ConvertToken(pxr::UsdMediaTokens->mediaOffset),
+				*UsdToUnreal::ConvertToken(pxr::UsdMediaTokens->gain)
+			};
+			if (PrimPath.IsAbsoluteRootOrPrimPath() && PrimResyncProperties.Contains(PropertyName))
+			{
+				bIsResync = true;
+				bHasResync = true;
+				bNeedsAnimationReload = true;
+			}
 
 			// Upgrade some info changes into resync changes
-			bool bIsResync = false;
 			for (const UsdUtils::FSdfChangeListEntry& ObjectChange : InfoChange.Value)
 			{
 				// This is in charge of resyncing components (and so calling CreateComponents instead of just
@@ -1466,66 +1513,26 @@ void AUsdStageActor::HandleAccumulatedNotices()
 					continue;
 				}
 
-				for (const UsdUtils::FAttributeChange& AttributeChange : ObjectChange.AttributeChanges)
+				// Some stage info should trigger some resyncs because they should trigger reparsing of geometry
+				if (PrimPath.IsAbsoluteRootPath())
 				{
-					static const TSet<FString> StageResyncProperties = {TEXT("metersPerUnit"), TEXT("upAxis")};
-
-					// Upgrade these to resync so that the prim twins are regenerated, which clears all the existing
-					// animation tracks and adds new ones, automatically re-baking to control rig
-					static const TSet<FString> PrimResyncProperties = {
-						*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealControlRigPath),
-						*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealUseFKControlRig),
-						*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealControlRigReduceKeys),
-						*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealControlRigReductionTolerance),
-						// For now we need to do this as we need to refresh the material slot info on the info cache if these
-						// update... this is of course way too aggressive, although it's unlikely people will be manually editing these.
-						// TODO: More nuanced info cache updates
-						UnrealIdentifiers::PrimvarsDisplayColor,
-						UnrealIdentifiers::PrimvarsDisplayOpacity,
-						UnrealIdentifiers::DoubleSided,
-						// When we change these UsdGeomModelAPI attributes we may need to create a new component type
-						// for the prim (as it may now need/stop needing an alternate draw mode component)
-						UnrealIdentifiers::ModelDrawMode,
-						UnrealIdentifiers::ModelApplyDrawMode,
-						// Collapsing changes need to resync to build the new collapsed/uncollapsed meshes
-						*UsdToUnreal::ConvertToken(UnrealIdentifiers::UnrealCollapsingAttr),
-						// Physics collision attribute change needs to rebuild the collision shape
-						*UsdToUnreal::ConvertToken(pxr::UsdPhysicsTokens->physicsCollisionEnabled),
-						*UsdToUnreal::ConvertToken(pxr::UsdPhysicsTokens->physicsApproximation)};
-
-					// Some stage info should trigger some resyncs because they should trigger reparsing of geometry
-					if ((PrimPath.IsAbsoluteRootPath() && StageResyncProperties.Contains(AttributeChange.PropertyName))
-						|| PrimResyncProperties.Contains(AttributeChange.PropertyName))
+					for (const UsdUtils::FAttributeChange& FieldChange : ObjectChange.FieldChanges)
 					{
-						bIsResync = true;
-						bHasResync = true;
-						break;
+						static const TSet<FString> StageResyncProperties = {TEXT("metersPerUnit"), TEXT("upAxis")};
+						if (StageResyncProperties.Contains(FieldChange.Field))
+						{
+							bIsResync = true;
+							bHasResync = true;
+							break;
+						}
 					}
 
-					// We put all of the audio info directly on the section, so if any of these change then we need to re-add the prim
-					// to the sequencer, and potentially generate a new audio asset
-					static const TSet<FString> AudioSectionProperties = {
-						*UsdToUnreal::ConvertToken(pxr::UsdMediaTokens->filePath),
-						*UsdToUnreal::ConvertToken(pxr::UsdMediaTokens->auralMode),
-						*UsdToUnreal::ConvertToken(pxr::UsdMediaTokens->playbackMode),
-						*UsdToUnreal::ConvertToken(pxr::UsdMediaTokens->startTime),
-						*UsdToUnreal::ConvertToken(pxr::UsdMediaTokens->endTime),
-						*UsdToUnreal::ConvertToken(pxr::UsdMediaTokens->mediaOffset),
-						*UsdToUnreal::ConvertToken(pxr::UsdMediaTokens->gain)};
-					if (AudioSectionProperties.Contains(AttributeChange.PropertyName))
+					// Any sublayer change (even offsets) means we need to regenerate our LevelSequence to add (or shift)
+					// the corresponding subsequences
+					if (ObjectChange.SubLayerChanges.Num() > 0)
 					{
-						bIsResync = true;
-						bHasResync = true;
-						break;
+						bNeedsAnimationReload = true;
 					}
-				}
-
-				// Any sublayer change (even offsets) means we need to regenerate our LevelSequence to add (or shift)
-				// the corresponding subsequences
-				if (PrimPath.IsAbsoluteRootPath() && ObjectChange.SubLayerChanges.Num() > 0)
-				{
-					bNeedsAnimationReload = true;
-					break;
 				}
 			}
 
@@ -1534,14 +1541,14 @@ void AUsdStageActor::HandleAccumulatedNotices()
 			// GetPrimAtPath("/Root/Child")), and USD sometimes emits changes with the variant selection path (like during renames).
 			SortedPrimsChangedList.Add(PrimPath, bIsResync);
 		}
-		// Do Resyncs after so that they overwrite pure info changes if we have any
-		for (const TPair<FString, TArray<UsdUtils::FSdfChangeListEntry>>& ResyncChange : AccumulatedResyncChanges)
-		{
-			UE::FSdfPath PrimPath = UE::FSdfPath(*ResyncChange.Key).StripAllVariantSelections();
+	}
+	// Do Resyncs after so that they overwrite pure info changes if we have any
+	for (const TPair<FString, TArray<UsdUtils::FSdfChangeListEntry>>& ResyncChange : AccumulatedResyncChanges)
+	{
+		UE::FSdfPath PrimPath = UE::FSdfPath(*ResyncChange.Key).GetAbsoluteRootOrPrimPath().StripAllVariantSelections();
 
-			const bool bIsResync = true;
-			SortedPrimsChangedList.Add(PrimPath, bIsResync);
-		}
+		const bool bIsResync = true;
+		SortedPrimsChangedList.Add(PrimPath, bIsResync);
 	}
 
 	// During PIE, the PIE and the editor world will respond to notices. We have to prevent any PIE
@@ -4392,7 +4399,8 @@ void AUsdStageActor::OnObjectPropertyChanged(UObject* ObjectBeingModified, FProp
 	const static TSet<FName> TransformProperties = {
 		USceneComponent::GetRelativeLocationPropertyName(),
 		USceneComponent::GetRelativeRotationPropertyName(),
-		USceneComponent::GetRelativeScale3DPropertyName()};
+		USceneComponent::GetRelativeScale3DPropertyName()
+	};
 	const bool bIsTransformChange = TransformProperties.Contains(PropertyChangedEvent.GetPropertyName());
 
 	// When we change an actor property that is just a mirror of a component property (e.g. light intensity, or camera aperture)

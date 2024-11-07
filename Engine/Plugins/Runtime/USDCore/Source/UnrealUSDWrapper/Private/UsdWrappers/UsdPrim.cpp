@@ -11,6 +11,7 @@
 #include "UsdWrappers/UsdRelationship.h"
 #include "UsdWrappers/UsdStage.h"
 #include "UsdWrappers/UsdVariantSets.h"
+#include "UsdWrappers/VtValue.h"
 
 #if USE_USD_SDK
 #include "USDIncludesStart.h"
@@ -54,7 +55,7 @@ namespace UE
 			TUsdStore<pxr::UsdPrim> PxrUsdPrim;
 #endif	  // #if USE_USD_SDK
 		};
-	}	  // namespace Internal
+	}	 // namespace Internal
 
 	FUsdPrim::FUsdPrim()
 	{
@@ -155,6 +156,42 @@ namespace UE
 		return Impl->PxrUsdPrim.Get();
 	}
 #endif	  // #if USE_USD_SDK
+
+	bool FUsdPrim::GetMetadata(const TCHAR* Key, UE::FVtValue& Value) const
+	{
+#if USE_USD_SDK
+		return Impl->PxrUsdPrim.Get().GetMetadata(pxr::TfToken{TCHAR_TO_UTF8(Key)}, &Value.GetUsdValue());
+#else
+		return false;
+#endif	  // #if USE_USD_SDK
+	}
+
+	bool FUsdPrim::HasMetadata(const TCHAR* Key) const
+	{
+#if USE_USD_SDK
+		return Impl->PxrUsdPrim.Get().HasMetadata(pxr::TfToken{TCHAR_TO_UTF8(Key)});
+#else
+		return false;
+#endif	  // #if USE_USD_SDK
+	}
+
+	bool FUsdPrim::SetMetadata(const TCHAR* Key, const UE::FVtValue& Value) const
+	{
+#if USE_USD_SDK
+		return Impl->PxrUsdPrim.Get().SetMetadata(pxr::TfToken{TCHAR_TO_UTF8(Key)}, Value.GetUsdValue());
+#else
+		return false;
+#endif	  // #if USE_USD_SDK
+	}
+
+	bool FUsdPrim::ClearMetadata(const TCHAR* Key) const
+	{
+#if USE_USD_SDK
+		return Impl->PxrUsdPrim.Get().ClearMetadata(pxr::TfToken{TCHAR_TO_UTF8(Key)});
+#else
+		return false;
+#endif	  // #if USE_USD_SDK
+	}
 
 	bool FUsdPrim::SetSpecifier(ESdfSpecifier Specifier)
 	{

@@ -68,6 +68,9 @@ namespace UE
 		bool IsPrimPath() const;
 		bool IsAbsoluteRootOrPrimPath() const;
 		bool IsPrimPropertyPath() const;
+		bool IsPropertyPath() const;
+		bool IsRelationalAttributePath() const;
+		bool IsTargetPath() const;
 		FString GetName() const;
 		FString GetElementString() const;
 		FSdfPath GetAbsoluteRootOrPrimPath() const;

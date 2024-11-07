@@ -43,7 +43,7 @@ namespace UE
 			TUsdStore<pxr::SdfPath> PxrSdfPath;
 #endif	  // #if USE_USD_SDK
 		};
-	}	  // namespace Internal
+	}	 // namespace Internal
 
 	FSdfPath::FSdfPath()
 	{
@@ -242,6 +242,33 @@ namespace UE
 	{
 #if USE_USD_SDK
 		return Impl->PxrSdfPath.Get().IsPrimPropertyPath();
+#else
+		return false;
+#endif	  // #if USE_USD_SDK
+	}
+
+	bool FSdfPath::IsPropertyPath() const
+	{
+#if USE_USD_SDK
+		return Impl->PxrSdfPath.Get().IsPropertyPath();
+#else
+		return false;
+#endif	  // #if USE_USD_SDK
+	}
+
+	bool FSdfPath::IsRelationalAttributePath() const
+	{
+#if USE_USD_SDK
+		return Impl->PxrSdfPath.Get().IsRelationalAttributePath();
+#else
+		return false;
+#endif	  // #if USE_USD_SDK
+	}
+
+	bool FSdfPath::IsTargetPath() const
+	{
+#if USE_USD_SDK
+		return Impl->PxrSdfPath.Get().IsTargetPath();
 #else
 		return false;
 #endif	  // #if USE_USD_SDK
