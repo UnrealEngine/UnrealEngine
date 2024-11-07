@@ -715,10 +715,10 @@ protected:
 	virtual bool VerifyPartIdentifier(uint32 InPartIdentifier) const;
 
 	// Returns whether the gizmo is visible in the viewport.
-	bool IsVisible() const;
+	bool IsVisible(const EViewportContext InViewportContext = EViewportContext::Focused) const;
 
 	// Returns whether the gizmo can interact. Note that this can be true even if the gizmo is not visible to support indirect manipulation.
-	bool CanInteract() const;
+	bool CanInteract(const EViewportContext InViewportContext = EViewportContext::Focused) const;
 	
 protected:
 

@@ -65,29 +65,32 @@ float UEditorTransformGizmoSource::GetGizmoScale() const
 	return GetModeTools().GetWidgetScale();
 }
 
-bool UEditorTransformGizmoSource::GetVisible() const
+bool UEditorTransformGizmoSource::GetVisible(const EViewportContext InViewportContext) const
 {
-	if (const FEditorViewportClient* ViewportClient = GetViewportClient()) 
+	if (const FEditorViewportClient* ViewportClient = GetViewportClient(InViewportContext)) 
 	{
 		if (!ViewportClient->GetShowWidget())
 		{
 			return false;
 		}
 
-		const bool bEngineShowFlagsModeWidget = ViewportClient->EngineShowFlags.ModeWidgets && !ViewportClient->EngineShowFlags.Game;
-		if (!bEngineShowFlagsModeWidget)
+		if (InViewportContext == EViewportContext::Hovered)
 		{
-			return false;
+			const bool bEngineShowFlagsModeWidget = ViewportClient->EngineShowFlags.ModeWidgets && !ViewportClient->EngineShowFlags.Game;
+			if (!bEngineShowFlagsModeWidget)
+			{
+				return false;
+			}
 		}
 		
-		return CanInteract();
+		return CanInteract(InViewportContext);
 	}
 	return false;
 }
 
-bool UEditorTransformGizmoSource::CanInteract() const
+bool UEditorTransformGizmoSource::CanInteract(const EViewportContext InViewportContext) const
 {
-	if (const FEditorViewportClient* ViewportClient = GetViewportClient())
+	if (const FEditorViewportClient* ViewportClient = GetViewportClient(InViewportContext))
 	{
 		const FEditorModeTools& ModeTools = GetModeTools();
 		if (ModeTools.GetShowWidget() && ModeTools.UsesTransformWidget())
@@ -130,7 +133,14 @@ const FEditorModeTools& UEditorTransformGizmoSource::GetModeTools() const
 	return GLevelEditorModeTools();
 }
 
-const FEditorViewportClient* UEditorTransformGizmoSource::GetViewportClient() const
+const FEditorViewportClient* UEditorTransformGizmoSource::GetViewportClient(const EViewportContext InViewportContext) const
 {
+	if (InViewportContext == EViewportContext::Hovered)
+	{
+		if (FEditorViewportClient* Hovered = GetModeTools().GetHoveredViewportClient())
+		{
+			return Hovered;
+		}
+	}
 	return GetModeTools().GetFocusedViewportClient();
 }

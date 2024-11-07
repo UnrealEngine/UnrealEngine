@@ -29,6 +29,12 @@ enum class EGizmoTransformScaleType : uint8
 	PercentageBased
 };
 
+enum class EViewportContext : uint8
+{
+	Hovered,
+	Focused
+};
+
 UINTERFACE()
 class EDITORINTERACTIVETOOLSFRAMEWORK_API UTransformGizmoSource : public UInterface
 {
@@ -65,12 +71,12 @@ public:
 	/* 
 	 * Returns whether the gizmo should be visible. 
 	 */
-	virtual bool GetVisible() const PURE_VIRTUAL(ITransformGizmoSource::GetVisible, return false;);
+	virtual bool GetVisible(const EViewportContext InViewportContext = EViewportContext::Focused) const PURE_VIRTUAL(ITransformGizmoSource::GetVisible, return false;);
 
 	/* 
 	 * Returns whether the gizmo can interact.
 	 */
-	virtual bool CanInteract() const PURE_VIRTUAL(ITransformGizmoSource::CanInteract, return false;);
+	virtual bool CanInteract(const EViewportContext InViewportContext = EViewportContext::Focused) const PURE_VIRTUAL(ITransformGizmoSource::CanInteract, return false;);
 
 	/*
 	 * Get current scale type

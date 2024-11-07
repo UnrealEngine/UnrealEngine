@@ -357,7 +357,7 @@ FTransform UTransformGizmo::GetGizmoTransform() const
 
 void UTransformGizmo::Render(IToolsContextRenderAPI* RenderAPI)
 {
-	if (IsVisible() && GizmoElementRoot && RenderAPI)
+	if (CanInteract() && GizmoElementRoot && RenderAPI)
 	{
 		CurrentTransform = ActiveTarget->GetTransform();
 
@@ -413,7 +413,7 @@ void UTransformGizmo::OnEndHover()
 
 FInputRayHit UTransformGizmo::UpdateHoveredPart(const FInputDeviceRay& PressPos)
 {
-	if (!HitTarget || !IsVisible())
+	if (!HitTarget || !IsVisible(EViewportContext::Hovered))
 	{
 		return FInputRayHit();
 	}
@@ -516,7 +516,7 @@ FInputRayHit UTransformGizmo::CanBeginClickDragSequence(const FInputDeviceRay& P
 {
 	FInputRayHit RayHit;
 		
-	if (IsVisible() && CanInteract() && HitTarget)
+	if (IsVisible(EViewportContext::Hovered) && CanInteract() && HitTarget)
 	{
 		RayHit = HitTarget->IsHit(PressPos);
 		ETransformGizmoPartIdentifier HitPart;
@@ -846,21 +846,21 @@ void UTransformGizmo::UpdateCameraAxisSource()
 	}
 }
 
-bool UTransformGizmo::IsVisible() const
+bool UTransformGizmo::IsVisible(const EViewportContext InViewportContext) const
 {
 	if (TransformGizmoSource)
 	{
-		return bVisible && TransformGizmoSource->GetVisible();
+		return bVisible && TransformGizmoSource->GetVisible(InViewportContext);
 	}	
 	return bVisible;
 }
 
-bool UTransformGizmo::CanInteract() const
+bool UTransformGizmo::CanInteract(const EViewportContext InViewportContext) const
 {
 	const bool bValidMode = CurrentMode > EGizmoTransformMode::None && CurrentMode < EGizmoTransformMode::Max;
 	if (TransformGizmoSource)
 	{
-		return bValidMode && TransformGizmoSource->CanInteract(); 
+		return bValidMode && TransformGizmoSource->CanInteract(InViewportContext);
 	}
 	return bValidMode && bVisible;
 }
