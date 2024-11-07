@@ -696,5 +696,11 @@ struct FStateTreeTestBooleanCondition : public FStateTreeConditionCommonBase
 		return InstanceData.bSuccess;
 	}
 
+	virtual bool Link(FStateTreeLinker& Linker) override
+	{
+		Linker.LinkExternalData(LogHandle);
+		return true;
+	}
+
 	TStateTreeExternalDataHandle<FStateTreeTestLog> LogHandle;
 };
