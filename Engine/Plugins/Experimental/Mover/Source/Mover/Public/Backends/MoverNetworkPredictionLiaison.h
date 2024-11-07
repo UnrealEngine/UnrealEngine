@@ -65,6 +65,7 @@ public:
 
 	// UObject interface
 	void InitializeComponent() override;
+	void UninitializeComponent() override;
 	void OnRegister() override;
 	void RegisterComponentTickFunctions(bool bRegister) override;
 	// End UObject interface

@@ -227,6 +227,14 @@ void UMoverNetworkPredictionLiaisonComponent::InitializeComponent()
 	Super::InitializeComponent();
 }
 
+
+void UMoverNetworkPredictionLiaisonComponent::UninitializeComponent()
+{
+	NetworkPredictionProxy.EndPlay();
+
+	Super::UninitializeComponent();
+}
+
 void UMoverNetworkPredictionLiaisonComponent::OnRegister()
 {
 	Super::OnRegister();
