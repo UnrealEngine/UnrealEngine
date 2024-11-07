@@ -825,9 +825,15 @@ void FNiagaraWorldManager::PreGarbageCollect()
 
 void FNiagaraWorldManager::PostReachabilityAnalysis()
 {
+	// Post garbage collection we must mark parameter stores with UObjects dirty to ensure any objects which are nullptr are updated in the various parameter stores.
+	// We must also mark the component render data as dirty to ensure any material references in renderers are updated as they could also have become nullptr.
 	for (TObjectIterator<UNiagaraComponent> ComponentIt; ComponentIt; ++ComponentIt)
 	{
 		ComponentIt->GetOverrideParameters().MarkUObjectsDirty();
+		if (ComponentIt->GetOverrideParameters().GetUObjects().Num() > 0)
+		{
+			ComponentIt->MarkRenderStateDirty();
+		}
 	}
 }
 
