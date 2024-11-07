@@ -265,7 +265,7 @@ TSharedPtr<const FMassEntityManager> UEditorDataStorage::GetActiveEditorEntityMa
 	return ActiveEditorEntityManager;
 }
 
-UE::Editor::DataStorage::TableHandle UEditorDataStorage::RegisterTable(TConstArrayView<const UScriptStruct*> ColumnList, const FName Name)
+UE::Editor::DataStorage::TableHandle UEditorDataStorage::RegisterTable(TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -286,7 +286,7 @@ UE::Editor::DataStorage::TableHandle UEditorDataStorage::RegisterTable(TConstArr
 }
 
 UE::Editor::DataStorage::TableHandle UEditorDataStorage::RegisterTable(UE::Editor::DataStorage::TableHandle SourceTable,
-	TConstArrayView<const UScriptStruct*> ColumnList, const FName Name)
+	TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name)
 {
 	using namespace UE::Editor::DataStorage;
 
@@ -306,7 +306,7 @@ UE::Editor::DataStorage::TableHandle UEditorDataStorage::RegisterTable(UE::Edito
 	return InvalidTableHandle;
 }
 
-UE::Editor::DataStorage::TableHandle UEditorDataStorage::FindTable(const FName Name)
+UE::Editor::DataStorage::TableHandle UEditorDataStorage::FindTable(const FName& Name)
 {
 	using namespace UE::Editor::DataStorage;
 

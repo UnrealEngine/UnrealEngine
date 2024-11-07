@@ -81,20 +81,20 @@ public:
 	 */
 
 	/** Creates a new table for with the provided columns. Optionally a name can be given which is useful for retrieval later. */
-	virtual TableHandle RegisterTable(TConstArrayView<const UScriptStruct*> ColumnList, const FName Name) = 0;
+	virtual TableHandle RegisterTable(TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name) = 0;
 	template<UE::Editor::DataStorage::TColumnType... Columns>
-	TableHandle RegisterTable(const FName Name);
+	TableHandle RegisterTable(const FName& Name);
 	/** 
 	 * Copies the column information from the provided table and creates a new table for with the provided columns. Optionally a 
 	 * name can be given which is useful for retrieval later.
 	 */
 	virtual TableHandle RegisterTable(TableHandle SourceTable,
-		TConstArrayView<const UScriptStruct*> ColumnList, const FName Name) = 0;
+		TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name) = 0;
 	template<UE::Editor::DataStorage::TColumnType... Columns>
-	TableHandle RegisterTable(TableHandle SourceTable, const FName Name);
+	TableHandle RegisterTable(TableHandle SourceTable, const FName& Name);
 
 	/** Returns a previously created table with the provided name or TypedElementInvalidTableHandle if not found. */
-	virtual TableHandle FindTable(const FName Name) = 0;
+	virtual TableHandle FindTable(const FName& Name) = 0;
 	
 	/**
 	 * @section Row management
@@ -458,14 +458,14 @@ const FactoryT* IEditorDataStorageProvider::FindFactory() const
 }
 
 template<UE::Editor::DataStorage::TColumnType... Columns>
-UE::Editor::DataStorage::TableHandle IEditorDataStorageProvider::RegisterTable(const FName Name)
+UE::Editor::DataStorage::TableHandle IEditorDataStorageProvider::RegisterTable(const FName& Name)
 {
 	return RegisterTable({ Columns::StaticStruct()... }, Name);
 }
 
 template<UE::Editor::DataStorage::TColumnType... Columns>
 UE::Editor::DataStorage::TableHandle IEditorDataStorageProvider::RegisterTable(
-	TableHandle SourceTable, const FName Name)
+	TableHandle SourceTable, const FName& Name)
 {
 	return RegisterTable(SourceTable, { Columns::StaticStruct()... }, Name);
 }
