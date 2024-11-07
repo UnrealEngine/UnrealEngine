@@ -3559,6 +3559,13 @@ void AUsdStageActor::RegenerateLevelSequence()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(AUsdStageActor::RegenerateLevelSequence);
 
+	// Don't check for full authority here because even if we can't write back to the stage (i.e. during PIE) we still
+	// want to listen to it and have valid level sequences
+	if (IsTemplate())
+	{
+		return;
+	}
+
 	// If we're using some property editor that can trigger a stage reload (like the Nanite threshold spinbox),
 	// applying a value may trigger RegenerateLevelSequence -> Can trigger asset editors to open/close/change focus ->
 	// -> Can trigger focus to drop from the property editors -> Can cause the values to be applied from the
@@ -3580,31 +3587,32 @@ void AUsdStageActor::RegenerateLevelSequence()
 		return;
 	}
 
+	// We will update our levelsequence objects (tracks, moviescene, sections, etc.) due to these changes.
+	// We definitely don't want to write anything back to USD when these objects change though.
+	FScopedBlockMonitoringChangesForTransaction BlockMonitoring{LevelSequenceHelper};
+
 	// Don't check for full authority here because even if we can't write back to the stage (i.e. during PIE) we still
 	// want to listen to it and have valid level sequences
-	if (!IsTemplate())
+#if WITH_EDITOR
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
+	const bool bSequencerWasOpened = AssetEditorSubsystem && AssetEditorSubsystem->FindEditorsForAssetAndSubObjects(LevelSequence).Num() > 0;
+#endif	  // WITH_EDITOR
+
+	// We need to guarantee we'll record our change of LevelSequence into the transaction, as Init() will create a new one
+	const bool bMarkDirty = false;
+	Modify(bMarkDirty);
+
+	LevelSequence = LevelSequenceHelper.Init(CurrentStage);
+	LevelSequenceHelper.BindToUsdStageActor(this);
+
+#if WITH_EDITOR
+	if (bSequencerWasOpened && LevelSequence && AssetEditorSubsystem)
 	{
-#if WITH_EDITOR
-		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor ? GEditor->GetEditorSubsystem<UAssetEditorSubsystem>() : nullptr;
-		const bool bSequencerWasOpened = AssetEditorSubsystem && AssetEditorSubsystem->FindEditorsForAssetAndSubObjects(LevelSequence).Num() > 0;
-#endif	  // WITH_EDITOR
-
-		// We need to guarantee we'll record our change of LevelSequence into the transaction, as Init() will create a new one
-		const bool bMarkDirty = false;
-		Modify(bMarkDirty);
-
-		LevelSequence = LevelSequenceHelper.Init(CurrentStage);
-		LevelSequenceHelper.BindToUsdStageActor(this);
-
-#if WITH_EDITOR
-		if (bSequencerWasOpened && LevelSequence && AssetEditorSubsystem)
-		{
-			// Open the LevelSequence editor via the UAssetEditorSubsystem, otherwise calls to CloseAllEditorsForAsset
-			// won't be able to close it
-			AssetEditorSubsystem->OpenEditorForAsset(LevelSequence);
-		}
-#endif	  // WITH_EDITOR
+		// Open the LevelSequence editor via the UAssetEditorSubsystem, otherwise calls to CloseAllEditorsForAsset
+		// won't be able to close it
+		AssetEditorSubsystem->OpenEditorForAsset(LevelSequence);
 	}
+#endif	  // WITH_EDITOR
 }
 
 void AUsdStageActor::RepopulateLevelSequence()
@@ -3616,6 +3624,10 @@ void AUsdStageActor::RepopulateLevelSequence()
 		UE::FSdfPath::AbsoluteRootPath().GetString()
 	);
 	TranslationContext->bIsJustRepopulatingLevelSequence = true;
+
+	// We will update our levelsequence objects (tracks, moviescene, sections, etc.) due to these changes.
+	// We definitely don't want to write anything back to USD when these objects change though.
+	FScopedBlockMonitoringChangesForTransaction BlockMonitoring{LevelSequenceHelper};
 
 	const bool bIsResync = false;
 	UpdatePrim(UE::FSdfPath::AbsoluteRootPath(), bIsResync, *TranslationContext);
