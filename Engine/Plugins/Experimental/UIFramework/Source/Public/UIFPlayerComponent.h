@@ -117,9 +117,9 @@ class UIFRAMEWORK_API UUIFrameworkPlayerComponent : public UActorComponent, publ
 
 	friend FUIFrameworkGameLayerSlotList;
 
+public:
 	UUIFrameworkPlayerComponent();
 
-public:
 	UFUNCTION(BlueprintCallable, BlueprintAuthorityOnly, Category = "UI Framework")
 	void AddWidget(FUIFrameworkGameLayerSlot Widget);
 
