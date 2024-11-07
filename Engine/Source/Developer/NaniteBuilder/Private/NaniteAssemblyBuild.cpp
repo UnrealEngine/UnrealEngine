@@ -182,9 +182,7 @@ static bool MergeAssemblyIntermediate(
 		// Duplicate, transform, and add highest mip level clusters to the mip tail list
 		for (const FMatrix44f& Transform : TransformList)
 		{
-			// NOTE: using matrix with translation + scale removed (as opposed to inverse transform) to match what we do when
-			// transforming assembly part clusters in shader code
-			const FMatrix44f NormalTransform = Transform.RemoveTranslation().GetMatrixWithoutScale();
+			const FMatrix44f NormalTransform = Transform.RemoveTranslation().Inverse().GetTransposed();
 			MergeIntoMipTail(
 				[&](FCluster& NewCluster)
 				{
@@ -196,11 +194,13 @@ static bool MergeAssemblyIntermediate(
 
 						FVector3f& Normal = NewCluster.GetNormal(VertIndex);
 						Normal = NormalTransform.TransformVector(Normal);
+						Normal.Normalize();
 
 						if (SrcDAG.bHasTangents)
 						{
 							FVector3f& TangentX = NewCluster.GetTangentX(VertIndex);
-							TangentX = NormalTransform.TransformVector(Normal);
+							TangentX = Transform.TransformVector(TangentX);
+							TangentX.Normalize();
 						}
 					}
 
@@ -346,6 +346,7 @@ bool BuildAssemblyData(FIntermediateResources& ParentIntermediate, const FInputA
 
 	{
 		FIntermediateResources Temp;
+		Temp.ClusterDAG.Settings = ParentIntermediate.ClusterDAG.Settings;
 
 		// Flatten all hierarchy transforms and merge all part clusters and groups, except for the final mip level of each.
 		if (!BuildAssemblyParts(Temp, MipTailClusters, AssemblyData))

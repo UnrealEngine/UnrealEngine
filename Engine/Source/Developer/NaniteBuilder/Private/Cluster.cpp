@@ -339,7 +339,7 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const uint32 > Children 
 			const FAssemblyPartData& Part = DAG.AssemblyPartData[Group.AssemblyPartIndex];
 			for(const FMatrix44f& Transform : MakeArrayView(&DAG.AssemblyTransforms[Part.FirstTransform], Part.NumTransforms))
 			{
-				const FMatrix44f NormalTransform = Transform.RemoveTranslation().GetMatrixWithoutScale();
+				const FMatrix44f NormalTransform = Transform.RemoveTranslation().Inverse().GetTransposed();
 				for( int32 i = 0; i < Child.Indexes.Num(); i++ )
 				{
 					uint32 NewIndex = TransformAndAddVert( Child, Child.Indexes[i], Transform, NormalTransform, VertHashTable );
@@ -729,13 +729,14 @@ uint32 FCluster::AddVert( const float* Vert, FHashTable& HashTable )
 	return NewIndex;
 }
 
-template<typename TTransformPos, typename TTransformNormal>
+template<typename TTransformPos, typename TTransformNormal, typename TTransformTangent>
 inline uint32 FCluster::AddVertMismatched(
 	const FCluster& Other,
 	uint32 VertIndex,
 	FHashTable& HashTable,
 	TTransformPos&& TransformPos,
-	TTransformNormal&& TransformNormal)
+	TTransformNormal&& TransformNormal,
+	TTransformTangent&& TransformTangent )
 {
 	check( VertexFormat.NumTexCoords		>= Other.VertexFormat.NumTexCoords );
 	check( VertexFormat.NumBoneInfluences	>= Other.VertexFormat.NumBoneInfluences );
@@ -750,7 +751,7 @@ inline uint32 FCluster::AddVertMismatched(
 	GetNormal(TempIndex) = TransformNormal(Other.GetNormal(VertIndex));
 	if (VertexFormat.bHasTangents)
 	{
-		GetTangentX(TempIndex)		= Other.VertexFormat.bHasTangents ? TransformNormal(Other.GetTangentX(VertIndex)) : FVector3f(0.0f);
+		GetTangentX(TempIndex)		= Other.VertexFormat.bHasTangents ? TransformTangent(Other.GetTangentX(VertIndex)) : FVector3f(0.0f);
 		GetTangentYSign(TempIndex)	= Other.VertexFormat.bHasTangents ? Other.GetTangentYSign(VertIndex) : 1.0f;
 	}
 	if (VertexFormat.bHasColors)
@@ -795,8 +796,9 @@ uint32 FCluster::AddVertMismatched( const FCluster& Other, uint32 VertIndex, FHa
 		Other,
 		VertIndex,
 		HashTable,
-		[](const FVector3f& P) { return P; },
-		[](const FVector3f& N) { return N; }
+		[]( const FVector3f& P ) { return P; },
+		[]( const FVector3f& N ) { return N; },
+		[]( const FVector3f& T ) { return T; }
 	);
 }
 
@@ -805,14 +807,25 @@ uint32 FCluster::TransformAndAddVert(
 	uint32 VertIndex,
 	const FMatrix44f& Transform,
 	const FMatrix44f& NormalTransform,
-	FHashTable& HashTable)
+	FHashTable& HashTable )
 {
 	return AddVertMismatched(
 		Other,
 		VertIndex,
 		HashTable,
-		[&Transform](const FVector3f& P) { return Transform.TransformPosition(P); },
-		[&NormalTransform](const FVector3f& N) { return FVector3f(NormalTransform.TransformVector(N)); }
+		[&Transform]( const FVector3f& P ) { return Transform.TransformPosition( P ); },
+		[&NormalTransform]( FVector3f N )
+		{ 
+			N = NormalTransform.TransformVector( N );
+			N.Normalize();
+			return N;
+		},
+		[&Transform]( FVector3f T )
+		{
+			T = Transform.TransformVector( T );
+			T.Normalize();
+			return T;
+		}
 	);
 }
 

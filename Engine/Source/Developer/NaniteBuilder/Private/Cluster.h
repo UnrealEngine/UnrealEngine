@@ -111,8 +111,8 @@ private:
 	uint32		FindVert( uint32 Hash, const float* Vert, FHashTable& HashTable );
 	uint32		AddVert( const float* Vert, FHashTable& HashTable );
 
-				template<typename TTransformPos, typename TTransformNormal>
-	uint32		AddVertMismatched( const FCluster& Other, uint32 VertIndex, FHashTable& HashTable, TTransformPos&& TransformPos, TTransformNormal&& TransformNormal );
+				template<typename TTransformPos, typename TTransformNormal, typename TTransformTangent>
+	uint32		AddVertMismatched( const FCluster& Other, uint32 VertIndex, FHashTable& HashTable, TTransformPos&& TransformPos, TTransformNormal&& TransformNormal, TTransformTangent&& TransformTangent );
 	uint32		AddVertMismatched( const FCluster& Other, uint32 VertIndex, FHashTable& HashTable );
 
 	uint32 TransformAndAddVert(

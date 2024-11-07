@@ -236,7 +236,7 @@ static float BuildCoarseRepresentation(
 	uint8& NumTexCoords,
 	uint32 TargetNumTris,
 	float TargetError,
-	const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings)
+	const FRayTracingFallbackBuildSettings* RayTracingFallbackBuildSettings )
 {
 	TargetNumTris = FMath::Max( TargetNumTris, 64u );
 
@@ -270,51 +270,53 @@ static float BuildCoarseRepresentation(
 	// Rebuild vertex data
 	Verts.Empty(CoarseRepresentation.NumVerts, NumTexCoords);
 
-	for (uint32 Iter = 0, Num = CoarseRepresentation.NumVerts; Iter < Num; ++Iter)
+	for( uint32 Iter = 0, Num = CoarseRepresentation.NumVerts; Iter < Num; ++Iter )
 	{
-		Verts.Position.Emplace(CoarseRepresentation.GetPosition(Iter));
-		Verts.TangentX.Emplace(FVector3f::ZeroVector);
-		Verts.TangentY.Emplace(FVector3f::ZeroVector);
-		Verts.TangentZ.Emplace(CoarseRepresentation.GetNormal(Iter));
+		Verts.Position.Emplace( CoarseRepresentation.GetPosition(Iter) );
+		Verts.TangentX.Emplace( FVector3f::ZeroVector );
+		Verts.TangentY.Emplace( FVector3f::ZeroVector );
+		Verts.TangentZ.Emplace( CoarseRepresentation.GetNormal(Iter) );
 
-		if (NumTexCoords > 0)
+		if( NumTexCoords > 0 )
 		{
 			const FVector2f* UVs = CoarseRepresentation.GetUVs(Iter);
-			for (uint32 UVIndex = 0; UVIndex < NumTexCoords; ++UVIndex)
+			for( uint32 UVIndex = 0; UVIndex < NumTexCoords; ++UVIndex )
 			{
-				Verts.UVs[UVIndex].Emplace(UVs[UVIndex].ContainsNaN() ? FVector2f::ZeroVector : UVs[UVIndex]);
+				Verts.UVs[UVIndex].Emplace( UVs[UVIndex].ContainsNaN() ? FVector2f::ZeroVector : UVs[UVIndex] );
 			}
 		}
 		
-		if (CoarseRepresentation.VertexFormat.bHasColors)
+		if( CoarseRepresentation.VertexFormat.bHasColors )
 		{
-			Verts.Color.Emplace(CoarseRepresentation.GetColor(Iter).ToFColor(false /* sRGB */));
+			Verts.Color.Emplace( CoarseRepresentation.GetColor(Iter).ToFColor(false /* sRGB */) );
 		}
 	}
 
 	// Compute material ranges for coarse representation.
 	CoarseRepresentation.BuildMaterialRanges();
-	check(CoarseRepresentation.MaterialRanges.Num() <= OldSections.Num());
+	check( CoarseRepresentation.MaterialRanges.Num() <= OldSections.Num() );
 
 	// Rebuild section data.
 	Sections.Reset( CoarseRepresentation.MaterialRanges.Num() );
-	for (const FStaticMeshSection& OldSection : OldSections)
+	for( const FStaticMeshSection& OldSection : OldSections )
 	{
 		// Add new sections based on the computed material ranges
 		// Enforce the same material order as OldSections
-		const FMaterialRange* FoundRange = CoarseRepresentation.MaterialRanges.FindByPredicate([&OldSection](const FMaterialRange& Range) { return Range.MaterialIndex == OldSection.MaterialIndex; });
+		const FMaterialRange* FoundRange = CoarseRepresentation.MaterialRanges.FindByPredicate(
+			[&OldSection]( const FMaterialRange& Range ) { return Range.MaterialIndex == OldSection.MaterialIndex; }
+		);
 
 		// Sections can actually be removed from the coarse mesh if their source data doesn't contain enough triangles
-		if (FoundRange)
+		if( FoundRange )
 		{
 			// Copy properties from original mesh sections.
-			FStaticMeshSection Section(OldSection);
+			FStaticMeshSection Section( OldSection );
 
 			// Range of vertices and indices used when rendering this section.
 			Section.FirstIndex = FoundRange->RangeStart * 3;
 			Section.NumTriangles = FoundRange->RangeLength;
-			Section.MinVertexIndex = TNumericLimits<uint32>::Max();
-			Section.MaxVertexIndex = TNumericLimits<uint32>::Min();
+			Section.MinVertexIndex = TNumericLimits< uint32 >::Max();
+			Section.MaxVertexIndex = TNumericLimits< uint32 >::Min();
 
 			for( uint32 TriIndex = FoundRange->RangeStart; TriIndex < FoundRange->RangeStart + FoundRange->RangeLength; TriIndex++ )
 			{
@@ -325,15 +327,16 @@ static float BuildCoarseRepresentation(
 				}
 			}
 
-			Sections.Add(Section);
+			Sections.Add( Section );
 		}
 	}
 	Swap( Indexes, CoarseRepresentation.Indexes );
 
-	FMeshBuildVertexView VertexView = MakeMeshBuildVertexView(Verts);
-	if (NumTexCoords > 0)
+	// If we don't have explicit tangents, calculate them
+	if( !ClusterDAG.bHasTangents && NumTexCoords > 0 )
 	{
-		CalcTangents(VertexView, Indexes);
+		FMeshBuildVertexView VertexView = MakeMeshBuildVertexView(Verts);
+		CalcTangents( VertexView, Indexes );
 	}
 
 	return OutError;

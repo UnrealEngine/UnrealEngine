@@ -195,6 +195,18 @@ static bool PrepareNaniteStaticMeshBuild(
 	const bool bTargetSupportsNanite = DoesTargetPlatformSupportNanite(TargetPlatform);
 	FStaticMeshSourceModel& LOD0SourceModel = StaticMesh->GetSourceModel(0);
 	FStaticMeshSourceModel& HiResSourceModel = StaticMesh->GetHiResSourceModel();
+	const bool bHasHiResSourceModel = HiResSourceModel.IsMeshDescriptionValid();
+
+	if (!bTargetSupportsNanite && bHasHiResSourceModel)
+	{
+		// If the target we're building for doesn't support Nanite and we have a hi-res source model, then we don't need to build
+		// Nanite, since LOD0 will remain unsimplified.
+		// NOTE: This is an optimization for non-Nanite build times and is only valid because we know the DDC key for static mesh
+		// cache will be different for meshes with hi-res source data between Nanite and non-Nanite platforms. Otherwise, this
+		// would have the potential to cause non-Nanite platforms to cache static mesh data without Nanite resources that Nanite
+		// platforms would subsequently load from the DDC.
+		return false;
+	}
 
 	const FMeshDescription* LOD0MeshDescription = LOD0SourceModel.GetOrCacheMeshDescription();
 	if (LOD0MeshDescription == nullptr)
@@ -214,7 +226,7 @@ static bool PrepareNaniteStaticMeshBuild(
 	// NOTE: We also want to use LOD0 for targets that do not support Nanite (even if a hi-res source model was provided)
 	// so that it generates the fallback, in which case the Nanite bulk will be stripped
 	bool bUseHiResSourceModel = false;
-	if (bTargetSupportsNanite && HiResSourceModel.IsMeshDescriptionValid())
+	if (bTargetSupportsNanite && bHasHiResSourceModel)
 	{
 		if (const FMeshDescription* HiResMeshDescription = HiResSourceModel.GetOrCacheMeshDescription())
 		{
@@ -256,12 +268,21 @@ static bool PrepareNaniteStaticMeshBuild(
 	OutContext.Settings = StaticMesh->NaniteSettings;
 	CorrectFallbackSettings(OutContext.Settings, LOD0MeshDescription->Triangles().Num(), bIsAssembly);
 
+	const bool bIsAssemblyPart = ParentContext != nullptr;
+	if (bIsAssemblyPart)
+	{
+		// For now, inherit these from the parent settings
+		// TODO: Nanite-Assemblies - These overrides have to be considered if/when we cache the part intermediates in DDC.
+		OutContext.Settings.bPreserveArea = ParentContext->Settings.bPreserveArea;
+		OutContext.Settings.bExplicitTangents = ParentContext->Settings.bExplicitTangents;
+	}
+
 	OutContext.StaticMesh 				= StaticMesh;
 	OutContext.SourceModel				= bUseHiResSourceModel ? &HiResSourceModel : &LOD0SourceModel;
 	OutContext.TargetPlatform			= TargetPlatform;
-	OutContext.Builder					= ParentContext ? ParentContext->Builder : &Nanite::IBuilderModule::Get();
+	OutContext.Builder					= bIsAssemblyPart ? ParentContext->Builder : &Nanite::IBuilderModule::Get();
 	OutContext.bIsAssembly 				= bIsAssembly;
-	OutContext.bIsAssemblyPart 			= ParentContext != nullptr;
+	OutContext.bIsAssemblyPart 			= bIsAssemblyPart;
 	OutContext.bHiResSourceModel		= bUseHiResSourceModel;
 
 	return true;
