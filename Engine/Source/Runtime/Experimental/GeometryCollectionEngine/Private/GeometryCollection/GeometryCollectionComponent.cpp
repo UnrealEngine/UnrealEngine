@@ -1273,7 +1273,7 @@ void UGeometryCollectionComponent::SetSimulatePhysics(bool bEnabled)
 	if (bEnabled && !PhysicsProxy && RestCollection)
 	{
 		EnsurePhysicsStateCreated();
-		if (!PhysicsProxy && !RestCollection->IsEmpty())
+		if (!PhysicsProxy && !RestCollection->IsEmpty() && DynamicCollection)
 		{
 			RegisterAndInitializePhysicsProxy();
 		}
