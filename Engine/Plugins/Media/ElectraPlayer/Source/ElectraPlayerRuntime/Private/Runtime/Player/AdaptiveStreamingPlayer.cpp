@@ -994,7 +994,6 @@ void FAdaptiveStreamingPlayer::QueryStreamBufferInfo(FStreamBufferInfo& OutStrea
 					}
 				};
 
-#if 0
 				// Ask the renderers what they know they have released into the media sample queue.
 				TArray<IAdaptiveStreamingWrappedRenderer::FEnqueuedSampleInfo> Enqueued;
 				if (InStreamType == EStreamType::Video && VideoRender.Renderer.IsValid())
@@ -1013,7 +1012,6 @@ void FAdaptiveStreamingPlayer::QueryStreamBufferInfo(FStreamBufferInfo& OutStrea
 					tr.End = Enqueued.Last().PTS + Enqueued.Last().Duration;
 					OutStreamBufferInfo.TimeEnqueued.Emplace(MoveTemp(tr));
 				}
-#endif
 
 				// Get the time range of the access units the respective decoder has in its internal pipeline
 				// These AUs are not in the player buffer any more.
