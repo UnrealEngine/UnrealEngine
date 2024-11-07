@@ -10,6 +10,11 @@ namespace UE::Interchange
 
 		while (*InvalidChar)
 		{
+			if (bIsJoint)
+			{
+				//For joint we want to replace any space by a dash
+				OutName.ReplaceCharInline(TCHAR(' '), TCHAR('-'), ESearchCase::CaseSensitive);
+			}
 			OutName.ReplaceCharInline(*InvalidChar, TCHAR('_'), ESearchCase::CaseSensitive);
 			++InvalidChar;
 		}
