@@ -64,7 +64,7 @@ class SetupUninstallCommand : Command
 			throw new InstallException("Administrator access is required for uninstalling");
 		}
 		
-		DirectoryReference installDir = useRegistryPath ? SetupInstallCommand.GetUninstallLocation() : new DirectoryReference(AppContext.BaseDirectory);
+		DirectoryReference installDir = SetupInstallCommand.GetUninstallLocation(useRegistryPath);
 		if (!SetupInstallCommand.ContainsHordeAgentExecutable(installDir))
 		{
 			throw new InstallException($"Directory to uninstall does not contain Horde agent executable");
