@@ -512,6 +512,11 @@ namespace UnrealBuildTool
 			return $"-isystem\"{NormalizeCommandLinePath(IncludePath, CompileEnvironment)}\"";
 		}
 
+		protected virtual DirectoryReference GetResourceDir(CppCompileEnvironment? CompileEnvironment)
+		{
+			return DirectoryReference.Combine(Info.BasePath!, "lib", "clang", Info.ClangVersion.Major.ToString());
+		}
+
 		protected virtual void GetCompileArguments_IncludePaths(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
 			Arguments.AddRange(CompileEnvironment.UserIncludePaths.Select(IncludePath => GetUserIncludePathArgument(IncludePath, CompileEnvironment)));
@@ -574,9 +579,11 @@ namespace UnrealBuildTool
 			Arguments.AddRange(CompileEnvironment.ForceIncludeFiles.Select(ForceIncludeFile => GetForceIncludeFileArgument(ForceIncludeFile, CompileEnvironment)));
 		}
 
-		protected virtual string GetSourceFileArgument(FileItem SourceFile)
+		protected virtual string GetSourceFileArgument(FileItem SourceFile, CppCompileEnvironment CompileEnvironment)
 		{
-			return $"\"{NormalizeCommandLinePath(SourceFile)}\"";
+			// Only pch seems to be ok with getting a vfs path.. so don't provide an environment if not creating pch
+			CppCompileEnvironment? Env = CompileEnvironment.PrecompiledHeaderAction == PrecompiledHeaderAction.Create ? CompileEnvironment : null;
+			return $"\"{NormalizeCommandLinePath(SourceFile, Env)}\"";
 		}
 
 		protected virtual string GetOutputFileArgument(FileItem OutputFile)
@@ -888,6 +895,7 @@ namespace UnrealBuildTool
 		{
 			if (CompileEnvironment.VfsOverlayFile != null)
 			{
+				Arguments.Add($"-resource-dir=\"{NormalizeCommandLinePath(GetResourceDir(CompileEnvironment), CompileEnvironment)}\"");
 				Arguments.Add($"-Xclang -ivfsoverlay\"{NormalizeCommandLinePath(CompileEnvironment.VfsOverlayFile)}\"");
 			}
 		}
@@ -1070,7 +1078,7 @@ namespace UnrealBuildTool
 			CompileAction.ProducedItems.Add(OutputFile);
 
 			// Add the source file path to the command-line.
-			Arguments.Add(GetSourceFileArgument(SourceFile));
+			Arguments.Add(GetSourceFileArgument(SourceFile, CompileEnvironment));
 
 			// Generate the included header dependency list
 			if (!PreprocessDepends)

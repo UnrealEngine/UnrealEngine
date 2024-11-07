@@ -415,6 +415,20 @@ namespace UnrealBuildTool
 				{
 					AddDefinition(Arguments, "__clang_analyzer__");
 				}
+
+				if (CompileEnvironment.VfsOverlayFile != null)
+				{
+					Arguments.Add($"-Xclang -ivfsoverlay\"{NormalizeCommandLinePath(CompileEnvironment.VfsOverlayFile)}\"");
+					Arguments.Add("-fcoverage-compilation-dir=.");
+					Arguments.Add("-fdebug-compilation-dir=.");
+					Arguments.Add("-vctoolsdir=.");
+					Arguments.Add("-winsdkdir=.");
+					Arguments.Add("-winsysroot=.");
+					Arguments.Add("-Xclang -gno-codeview-command-line");
+					Arguments.Add("-fintegrated-cc1");
+					DirectoryReference ResourceDir = DirectoryReference.Combine(EnvVars.CompilerDir!, "lib", "clang", EnvVars.CompilerVersion.Components[0].ToString());
+					Arguments.Add($"-resource-dir=\"{NormalizeCommandLinePath(ResourceDir, CompileEnvironment)}\"");
+				}
 			}
 			else if (Target.StaticAnalyzer == StaticAnalyzer.Default && !CompileEnvironment.bDisableStaticAnalysis)
 			{
