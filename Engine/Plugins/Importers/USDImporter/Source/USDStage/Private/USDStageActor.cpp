@@ -3193,27 +3193,22 @@ void AUsdStageActor::OnObjectsReplaced(const TMap<UObject*, UObject*>& ObjectRep
 
 			NewActor->AssetCache = AssetCache;
 
-			// Move our subobjects to NewActor
-			auto MoveSubobject = [NewActor]<typename T>(TObjectPtr<T>& SourceObjectPtr, TObjectPtr<T>& DestObjectPtr)
-			{
-				if (SourceObjectPtr)
-				{
-					const TCHAR* NewName = nullptr;
+			// We used to just move our subobjects to the new actor here, but from the outside that doesn't look very good:
+			// We'd have the new instance of the actor pointing at the subobjects of the old instance...
+			// Even though we used to rename/reparent the subobjects properly, the code that calls this function
+			// (UEngine::CopyPropertiesForUnrelatedObjects) builds a map from remapped old objects to new objects before it calls us.
+			// Later on, the engine will use stuff like FindAndReplaceReferences to always remap from old subobjects to new subobjects,
+			// undoing any UObject swapping we did here.
+			//
+			// Even if it were possible to influence/prepare for CopyPropertiesForUnrelatedObjects, it's probably a bad idea anyway:
+			// We just want to be a "well behaved UObject" here and not go against the grain. So instead we will now
+			// duplicate/stomp the new objects using the old objects. It seems slightly more aggressive, but from the outside
+			// looking in it should seem better behaved as we're just keeping our new subobject. It should be slower of course,
+			// but recompiling a blueprint deriving from the stage actor is not exactly a hot path
+			NewActor->RootUsdTwin = DuplicateObject(RootUsdTwin, NewActor, NewActor->RootUsdTwin.GetFName());
+			NewActor->UsdInfoCache = DuplicateObject(UsdInfoCache, NewActor, NewActor->UsdInfoCache.GetFName());
+			NewActor->PrimLinkCache = DuplicateObject(PrimLinkCache, NewActor, NewActor->PrimLinkCache.GetFName());
 
-					if (DestObjectPtr)
-					{
-						DestObjectPtr->Rename(NewName, GetTransientPackage());
-					}
-
-					DestObjectPtr = SourceObjectPtr;
-					SourceObjectPtr->Rename(NewName, NewActor);
-
-					SourceObjectPtr = nullptr;
-				}
-			};
-			MoveSubobject(RootUsdTwin, NewActor->RootUsdTwin);
-			MoveSubobject(UsdInfoCache, NewActor->UsdInfoCache);
-			MoveSubobject(PrimLinkCache, NewActor->PrimLinkCache);
 			// We can just keep NewActor's transactor though
 
 			NewActor->BBoxCache = BBoxCache;

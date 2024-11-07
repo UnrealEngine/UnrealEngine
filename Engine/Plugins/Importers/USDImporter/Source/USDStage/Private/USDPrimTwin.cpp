@@ -200,10 +200,11 @@ void UUsdPrimTwin::Serialize(FArchive& Ar)
 {
 	Super::Serialize(Ar);
 
-	// Only when going into/out of PIE we'll duplicate over the prim twin hierarchy.
-	// When duplicating for other reasons our StageActor will LoadUsdStage(), and generate
-	// new prim twins anyway (see AUsdStageActor::PostDuplicate)
-	if (Ar.GetPortFlags() & PPF_DuplicateForPIE)
+	// Keep properties transient as we never want them to be saved to disk, but we need to
+	// duplicate them here so that whenever we duplicate the root twin we also bring our
+	// prim twin hierarchy with it (happens when going into PIE, or when calling DuplicateObject inside
+	// AUsdStageActor::OnObjectsReplaced)
+	if (Ar.GetPortFlags() & PPF_Duplicate)
 	{
 		Ar << Children;
 		Ar << Parent;
