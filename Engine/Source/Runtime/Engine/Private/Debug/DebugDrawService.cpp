@@ -4,10 +4,11 @@
 #include "SceneView.h"
 #include "UObject/Package.h"
 #include "Engine/Canvas.h"
+#include "Misc/ScopeLock.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DebugDrawService)
 
-FCriticalSection UDebugDrawService::DelegatesLock;
+FTransactionallySafeCriticalSection UDebugDrawService::DelegatesLock;
 
 TArray<UDebugDrawService::FDebugDrawMulticastDelegate> UDebugDrawService::Delegates;
 FEngineShowFlags UDebugDrawService::ObservedFlags(ESFIM_Editor);
@@ -25,7 +26,7 @@ FDelegateHandle UDebugDrawService::Register(const TCHAR* Name, const FDebugDrawD
 	FDelegateHandle Result;
 	if (Index != INDEX_NONE)
 	{
-		FScopeLock ScopeLock(&DelegatesLock);
+		UE::TScopeLock ScopeLock(DelegatesLock);
 		if (Index >= Delegates.Num())
 		{
 			Delegates.AddZeroed(Index - Delegates.Num() + 1);
@@ -38,7 +39,7 @@ FDelegateHandle UDebugDrawService::Register(const TCHAR* Name, const FDebugDrawD
 
 void UDebugDrawService::Unregister(const FDelegateHandle HandleToRemove)
 {
-	FScopeLock ScopeLock(&DelegatesLock);
+	UE::TScopeLock ScopeLock(DelegatesLock);
 	for (int32 Flag = 0; Flag < Delegates.Num(); ++Flag)
 	{
 		FDebugDrawMulticastDelegate& MulticastDelegate = Delegates[Flag];
@@ -83,7 +84,7 @@ void UDebugDrawService::Draw(const FEngineShowFlags Flags, UCanvas* Canvas)
 		return;
 	}
 
-	FScopeLock ScopeLock(&DelegatesLock);
+	UE::TScopeLock ScopeLock(DelegatesLock);
 	for (int32 FlagIndex = 0; FlagIndex < Delegates.Num(); ++FlagIndex)
 	{
 		FDebugDrawMulticastDelegate& MulticastDelegate = Delegates[FlagIndex];

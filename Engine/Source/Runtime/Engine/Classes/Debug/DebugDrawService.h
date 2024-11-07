@@ -3,7 +3,7 @@
 
 #include "ShowFlags.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
-#include "HAL/CriticalSection.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "DebugDrawService.generated.h"
 
 class APlayerController;
@@ -45,7 +45,7 @@ private:
 	 *		or
 	 *			RecreateRenderState_Concurrent that will unregister and register delegates from multiple threads.
 	 */
-	static FCriticalSection DelegatesLock;
+	static FTransactionallySafeCriticalSection DelegatesLock;
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FDebugDrawMulticastDelegate, UCanvas*, APlayerController*);
 
