@@ -259,6 +259,8 @@ void PreSavePackage(FSaveContext& SaveContext)
 	{
 		Package->SetPersistentGuid(FGuid::NewGuid());
 	}
+	// Create or cache metadata on the Package so it isn't searched for once we enter the save scope where it is illegal
+	Package->GetMetaData();
 #endif //WITH_EDITOR
 }
 
