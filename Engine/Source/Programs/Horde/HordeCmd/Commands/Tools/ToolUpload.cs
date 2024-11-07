@@ -31,7 +31,7 @@ class ToolUpload(IHordeClient hordeClient) : Command
 		IStorageNamespace storageNamespace = hordeClient.GetStorageNamespace(ToolId);
 		
 		IHashedBlobRef<DirectoryNode> target;
-		await using (IBlobWriter writer = storageNamespace.CreateBlobWriter())
+		await using (IBlobWriter writer = storageNamespace.CreateBlobWriter(ToolId.ToString(), null))
 		{
 			target = await writer.WriteFilesAsync(InputDir);
 		}
