@@ -1144,8 +1144,10 @@ namespace uba
 				continue;
 			}
 			m_sendTimer += con.m_sendTimer;
-			con.m_backend.DeleteConnection(con.m_backendConnection);
+			auto& backend = con.m_backend;
+			void* backendConnection = con.m_backendConnection;
 			it = m_connections.erase(it);
+			backend.DeleteConnection(backendConnection);
 		}
 	}
 
