@@ -333,6 +333,9 @@ public:
 	/** Returns true if this viewport is to be used as a tile source. */
 	bool CanSplitIntoTiles() const;
 
+	/** Returns true if per-view Lumen scene is enabled. */
+	bool ShouldUseLumenPerView() const;
+
 	/** Returns true if this viewport should use the RTT. */
 	bool ShouldUseRenderTargetResource() const;
 
@@ -386,7 +389,7 @@ public:
 	void SetViewportConfigurationData(const UDisplayClusterConfigurationViewport* InConfigurationData);
 
 	/** Support view states for preview. */
-	FSceneViewStateInterface* GetViewState(uint32 ViewIndex);
+	class FSceneViewStateInterface* GetViewState(uint32 ViewIndex);
 
 	/** Cleanup view states. */
 	void CleanupViewState();

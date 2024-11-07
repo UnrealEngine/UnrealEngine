@@ -31,6 +31,7 @@
 #include "EngineUtils.h"
 #include "OpenColorIORendering.h"
 #include "PrimitiveDrawingUtils.h"
+#include "SceneManagement.h"
 #include "SceneView.h"
 #include "UnrealClient.h"
 
@@ -372,6 +373,15 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 	if (UDisplayClusterDisplayDeviceBaseComponent* InDisplayDeviceComponent = GetDisplayDeviceComponent(Configuration->GetPreviewSettings().DisplayDeviceRootActorType))
 	{
 		InDisplayDeviceComponent->SetupSceneView(*ViewportPreview, ContextNum, InOutViewFamily, InOutView);
+	}
+
+	if (ShouldUseLumenPerView())
+	{
+		InOutView.State->AddLumenSceneData(World->Scene);
+	}
+	else
+	{
+		InOutView.State->RemoveLumenSceneData(World->Scene);
 	}
 }
 

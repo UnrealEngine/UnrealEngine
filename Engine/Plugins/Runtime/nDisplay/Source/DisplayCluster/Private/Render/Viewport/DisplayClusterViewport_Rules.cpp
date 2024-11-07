@@ -44,6 +44,40 @@
 #include "Misc/DisplayClusterLog.h"
 #include "Misc/Parse.h"
 
+/** Auxiliary enumeration for CVar “DC.LumenPerView”. */
+enum class EDisplayClusterLumenPerView : uint8
+{
+	// Disabled
+	Disabled = 0,
+
+	// Use only in Cluster.
+	UseOnlyInCluster,
+
+	// Use in both Cluster and Preview.
+	UseEverywhere,
+
+	// Use only in Preview.
+	UseOnlyInPreview,
+
+	// Use only for Inner Frustum in Cluster.
+	UseOnlyForICVXFCameraInCluster,
+
+	MAX = UseOnlyForICVXFCameraInCluster
+};
+
+int32 GDisplayClusterLumenPerView = (uint8)EDisplayClusterLumenPerView::UseOnlyInCluster;
+static FAutoConsoleVariableRef CVarDisplayClusterLumenPerView(
+	TEXT("DC.LumenPerView"),
+	GDisplayClusterLumenPerView,
+	TEXT("Separate Lumen scene cache allocated for each View. (Default = 1)\n")
+	TEXT("Reduces artifacts where views affect one another, at a cost in GPU memory.\n")
+	TEXT(" 0 - Disabled.\n")
+	TEXT(" 1 - Use only in Cluster.\n")
+	TEXT(" 2 - Use in both Cluster and Preview.\n")
+	TEXT(" 3 - Use only in Preview.\n")
+	TEXT(" 4 - Use only for Inner Frustum in Cluster.\n"),
+	ECVF_RenderThreadSafe
+);
 
 ///////////////////////////////////////////////////////////////////////////////////////
 // FDisplayClusterViewport
@@ -443,4 +477,76 @@ uint8 FDisplayClusterViewport::GetPriority() const
 	}
 
 	return OutOrder;
+}
+
+bool FDisplayClusterViewport::ShouldUseLumenPerView() const
+{
+	switch (RenderSettings.CaptureMode)
+	{
+	case EDisplayClusterViewportCaptureMode::Chromakey:
+	case EDisplayClusterViewportCaptureMode::Lightcard:
+		// This type of viewport does not use Lumen
+		return false;
+
+	default:
+		break;
+	}
+
+	const EDisplayClusterLumenPerView LumenPerViewMode = (EDisplayClusterLumenPerView)FMath::Clamp(
+		GDisplayClusterLumenPerView, 0, (uint8)EDisplayClusterLumenPerView::MAX);
+
+	switch (LumenPerViewMode)
+	{
+	// Use only in Cluster.
+	case EDisplayClusterLumenPerView::UseOnlyInCluster:
+		return !Configuration->IsPreviewRendering();
+
+	// Use only in Preview.
+	case EDisplayClusterLumenPerView::UseOnlyInPreview:
+		return Configuration->IsPreviewRendering();
+
+	// Use only for Inner Frustum in Cluster.
+	case EDisplayClusterLumenPerView::UseOnlyForICVXFCameraInCluster:
+		if (Configuration->IsPreviewRendering())
+		{
+			// Not a cluster
+			return false;
+		}
+
+		// Full-frame In-Camera viewport
+		if (EnumHasAnyFlags(RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::InCamera))
+		{
+			return true;
+		}
+
+		// Tile In-Camera viewport
+		if (RenderSettings.TileSettings.GetType() == EDisplayClusterViewportTileType::Tile)
+		{
+			if (FDisplayClusterViewportManager* ViewportManager = Configuration->GetViewportManagerImpl())
+			{
+				TSharedPtr<FDisplayClusterViewport, ESPMode::ThreadSafe> SourceViewport =
+					ViewportManager->ImplFindViewport(RenderSettings.TileSettings.GetSourceViewportId());
+
+				if (SourceViewport.IsValid())
+				{
+					if (EnumHasAnyFlags(SourceViewport->RenderSettingsICVFX.RuntimeFlags, EDisplayClusterViewportRuntimeICVFXFlags::InCamera))
+					{
+						return true;
+					}
+				}
+			}
+		}
+		
+		// Other viewports
+		return false;
+
+	// Use in both Cluster and Preview.
+	case EDisplayClusterLumenPerView::UseEverywhere:
+		return true;
+
+	default:
+		break;
+	}
+
+	return false;
 }

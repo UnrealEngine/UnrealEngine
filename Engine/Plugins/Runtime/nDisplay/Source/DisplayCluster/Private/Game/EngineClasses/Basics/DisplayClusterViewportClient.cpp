@@ -87,14 +87,6 @@ static FAutoConsoleVariableRef CVarDisplayClusterSortViews(
 	ECVF_RenderThreadSafe
 );
 
-int32 GDisplayClusterLumenPerView = 1;
-static FAutoConsoleVariableRef CVarDisplayClusterLumenPerView(
-	TEXT("DC.LumenPerView"),
-	GDisplayClusterLumenPerView,
-	TEXT("Separate Lumen scene cache allocated for each View.  Reduces artifacts where views affect one another, at a cost in GPU memory."),
-	ECVF_RenderThreadSafe
-);
-
 int32 GDisplayClusterDebugDraw = 1;
 static FAutoConsoleVariableRef CVarDisplayClusterDebugDraw(
 	TEXT("DC.DebugDraw"),
@@ -582,7 +574,7 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 					Views.Add(View);
 
 					// Apply viewport context settings to view (crossGPU, visibility, etc)
-					DCView.Viewport->SetupSceneView(DCView.ContextNum, World, ViewFamily, *View);
+					DCView.Viewport->SetupSceneView(DCView.ContextNum, MyWorld, ViewFamily, *View);
 
 					// We don't allow instanced stereo currently
 					View->bIsInstancedStereoEnabled = false;
@@ -626,15 +618,7 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 
 					View->CameraConstrainedViewRect = View->UnscaledViewRect;
 
-					// Enable per-view Lumen scene
-					if (GDisplayClusterLumenPerView)
-					{
-						View->State->AddLumenSceneData(MyWorld->Scene);
-					}
-					else
-					{
-						View->State->RemoveLumenSceneData(MyWorld->Scene);
-					}
+					
 
 					{
 						// Save the location of the view.
