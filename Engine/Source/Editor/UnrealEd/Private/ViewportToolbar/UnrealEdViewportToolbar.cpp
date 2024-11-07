@@ -4,6 +4,7 @@
 
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DebugViewModeHelpers.h"
+#include "EditorInteractiveGizmoManager.h"
 #include "Editor/EditorPerformanceSettings.h"
 #include "EditorViewportClient.h"
 #include "EditorViewportCommands.h"
@@ -714,14 +715,20 @@ FToolMenuEntry CreateTransformsSubmenu()
 									FToolMenuEntry WorldCoords = FToolMenuEntry::InitMenuEntry(
 										FEditorViewportCommands::Get().RelativeCoordinateSystem_World
 									);
-									WorldCoords.UserInterfaceActionType = EUserInterfaceActionType::RadioButton;
 									UnnamedSection.AddEntry(WorldCoords);
 
 									FToolMenuEntry LocalCoords = FToolMenuEntry::InitMenuEntry(
 										FEditorViewportCommands::Get().RelativeCoordinateSystem_Local
 									);
-									LocalCoords.UserInterfaceActionType = EUserInterfaceActionType::RadioButton;
 									UnnamedSection.AddEntry(LocalCoords);
+
+									if (UEditorInteractiveGizmoManager::UsesNewTRSGizmos())
+									{
+										FToolMenuEntry ParentCoords = FToolMenuEntry::InitMenuEntry(
+											FEditorViewportCommands::Get().RelativeCoordinateSystem_Parent
+										);
+										UnnamedSection.AddEntry(ParentCoords);
+									}
 								}
 							)
 						);

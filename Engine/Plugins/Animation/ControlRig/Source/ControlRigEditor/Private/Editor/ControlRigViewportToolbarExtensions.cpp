@@ -141,20 +141,6 @@ void UE::ControlRig::PopulateControlRigViewportToolbarTransformSubmenu(const FNa
 			SelectionSection.AddEntry(Entry);
 		}
 	}
-
-	// Coordinate space submenu.
-	{
-		const FName SubmenuName = UToolMenus::JoinMenuPaths(InMenuName, "CoordinateSystem");
-
-		UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu(SubmenuName);
-		if (Submenu)
-		{
-			FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None);
-			UnnamedSection.AddEntry(
-				FToolMenuEntry::InitMenuEntry(FEditorViewportCommands::Get().RelativeCoordinateSystem_Parent)
-			);
-		}
-	}
 }
 
 void UE::ControlRig::PopulateControlRigViewportToolbarShowSubmenu(
