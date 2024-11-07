@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MassNavMeshPathFollowTask.h"
+#include "Tasks/MassNavMeshPathFollowTask.h"
 #include "MassStateTreeTypes.h"
 #include "SmartObjectRuntime.h"
 #include "MassFindSmartObjectTargetTask.generated.h"
