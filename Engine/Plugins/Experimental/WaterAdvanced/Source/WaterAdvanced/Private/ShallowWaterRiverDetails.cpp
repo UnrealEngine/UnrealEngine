@@ -132,13 +132,15 @@ FReply FShallowWaterRiverDetails::OnResetSelectedSystem()
 			{
 				for (UActorComponent* AC : Actor->GetComponents())
 				{
-					UShallowWaterRiverComponent* ShallowWaterComponent = Cast<UShallowWaterRiverComponent>(AC);
-					if (ShallowWaterComponent)
+					if (AC)
 					{
-						ShallowWaterComponent->RenderState = EShallowWaterRenderState::LiveSim;
-						ShallowWaterComponent->UpdateRenderState();
-						ShallowWaterComponent->Rebuild();
-						ShallowWaterComponent->ReregisterComponent();
+						if (UShallowWaterRiverComponent* ShallowWaterComponent = Cast<UShallowWaterRiverComponent>(AC))
+						{
+							ShallowWaterComponent->RenderState = EShallowWaterRenderState::LiveSim;
+							ShallowWaterComponent->UpdateRenderState();
+							ShallowWaterComponent->Rebuild();
+							ShallowWaterComponent->ReregisterComponent();
+						}
 					}
 				}
 			}
@@ -171,11 +173,13 @@ FReply FShallowWaterRiverDetails::OnBakeSelectedSystem()
 			{
 				for (UActorComponent* AC : Actor->GetComponents())
 				{
-					UShallowWaterRiverComponent* ShallowWaterComponent = Cast<UShallowWaterRiverComponent>(AC);
-					if (ShallowWaterComponent)
+					if (AC)
 					{
-						ShallowWaterComponent->Bake();
-						break;
+						if (UShallowWaterRiverComponent* ShallowWaterComponent = Cast<UShallowWaterRiverComponent>(AC))
+						{
+							ShallowWaterComponent->Bake();
+							break;
+						}
 					}
 				}
 			}

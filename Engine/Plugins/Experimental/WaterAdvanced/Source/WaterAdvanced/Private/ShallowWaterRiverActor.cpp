@@ -539,26 +539,27 @@ void UShallowWaterRiverComponent::Bake()
 				// ConvexElem.VertexData.Add(ElementTM.TransformPosition(Radii * FVector(1, 1, -1)));
 				// ConvexElem.VertexData.Add(ElementTM.TransformPosition(Radii * FVector(1, 1, 1)));
 				
-				const float WorldMaxZForConvex = ConvexToMaxHeight[&ConvexElem];				
-
-				// for each vertex in the convex hull, set the Z to the maximum baked water sim Z height for the convex
-				int32 Idx = 0;
-				for (FVector& Vertex : VertexData)
+				if (const float* WorldMaxZForConvex = ConvexToMaxHeight.Find(&ConvexElem))
 				{
-					FVector VWorld = CurrMeshTransform.TransformPosition(Vertex);					
-					
-					// Only set on top vertices of the convex hull with +Z to push it up
-					if (Idx == 1 || Idx == 3 || Idx == 5 || Idx == 7)
+					// for each vertex in the convex hull, set the Z to the maximum baked water sim Z height for the convex
+					int32 Idx = 0;
+					for (FVector& Vertex : VertexData)
 					{
-						VWorld.Z = WorldMaxZForConvex;
+						FVector VWorld = CurrMeshTransform.TransformPosition(Vertex);					
+					
+						// Only set on top vertices of the convex hull with +Z to push it up
+						if (Idx == 1 || Idx == 3 || Idx == 5 || Idx == 7)
+						{
+							VWorld.Z = *WorldMaxZForConvex;
+						}
+
+						const FVector VLocal = CurrMeshTransform.InverseTransformPosition(VWorld);
+						Vertex.X = VLocal.X;
+						Vertex.Y = VLocal.Y;
+						Vertex.Z = VLocal.Z;
+
+						Idx++;
 					}
-
-					const FVector VLocal = CurrMeshTransform.InverseTransformPosition(VWorld);
-					Vertex.X = VLocal.X;
-					Vertex.Y = VLocal.Y;
-					Vertex.Z = VLocal.Z;
-
-					Idx++;
 				}
 			}			
 
@@ -672,39 +673,55 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 			UMaterialInstanceDynamic* WaterInfoMID = CurrWaterBodyComponent->GetWaterInfoMaterialInstance();
 			if (RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim)
 			{				
-				// override materials on water bodies							
-				WaterMID->SetTextureParameterValue("BakedWaterSimTex", BakedWaterSurfaceTexture);
-				WaterMID->SetVectorParameterValue("BakedWaterSimLocation", SystemPos);
-				WaterMID->SetVectorParameterValue("BakedWaterSimSize", FVector(WorldGridSize.X, WorldGridSize.Y, 1));
-
-				WaterMID->SetTextureParameterValue("BakedWaterSimNormalTex", BakedWaterSurfaceNormalRT);
-				WaterMID->SetTextureParameterValue("NormalDetailTex", NormalDetailRT);
-				WaterMID->SetTextureParameterValue("FoamTex", FoamRT);
-
-				// 
+				// override materials on water bodies
 				
-				float Dx;
-				if (WorldGridSize.X > WorldGridSize.Y)
+				if (WaterMID)
 				{
-					Dx = WorldGridSize.X / ResolutionMaxAxis;
+					WaterMID->SetTextureParameterValue("BakedWaterSimTex", BakedWaterSurfaceTexture);
+					WaterMID->SetVectorParameterValue("BakedWaterSimLocation", SystemPos);
+					WaterMID->SetVectorParameterValue("BakedWaterSimSize", FVector(WorldGridSize.X, WorldGridSize.Y, 1));
+
+					WaterMID->SetTextureParameterValue("BakedWaterSimNormalTex", BakedWaterSurfaceNormalRT);
+					WaterMID->SetTextureParameterValue("NormalDetailTex", NormalDetailRT);
+					WaterMID->SetTextureParameterValue("FoamTex", FoamRT);					
+				
+					float Dx;
+					if (WorldGridSize.X > WorldGridSize.Y)
+					{
+						Dx = WorldGridSize.X / ResolutionMaxAxis;
+					}
+					else					
+					{
+						Dx = WorldGridSize.Y / ResolutionMaxAxis;
+					}				
+					WaterMID->SetScalarParameterValue("BakedWaterSimDx", Dx);
+
+					WaterMID->SetScalarParameterValue("UseBakedSimHack", RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim ? 1 : 0);
 				}
-				else					
+				else
 				{
-					Dx = WorldGridSize.Y / ResolutionMaxAxis;
-				}				
-				WaterMID->SetScalarParameterValue("BakedWaterSimDx", Dx);
+					UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::UpdateRenderState() - Water Component MID is null"));
+					return;
+				}
 
-
-				WaterInfoMID->SetTextureParameterValue("BakedWaterSimTex", BakedWaterSurfaceTexture);
-				WaterInfoMID->SetVectorParameterValue("BakedWaterSimLocation", SystemPos);
-				WaterInfoMID->SetVectorParameterValue("BakedWaterSimSize", FVector(WorldGridSize.X, WorldGridSize.Y, 1));
+				if (WaterInfoMID)
+				{
+					WaterInfoMID->SetTextureParameterValue("BakedWaterSimTex", BakedWaterSurfaceTexture);
+					WaterInfoMID->SetVectorParameterValue("BakedWaterSimLocation", SystemPos);
+					WaterInfoMID->SetVectorParameterValue("BakedWaterSimSize", FVector(WorldGridSize.X, WorldGridSize.Y, 1));
+				}
+				else
+				{
+					UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::UpdateRenderState() - Water Component Water Info MID is null"));
+					return;
+				}
 			}
 
 			CurrWaterBodyComponent->SetUseBakedSimulationForQueriesAndPhysics(
 				RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim || RenderState == EShallowWaterRenderState::BakedSim);
 
 			/*
-			#todo(dmp): I'd prefer if we could set an editor time only static switch to control using baked sims in the material or not
+			// #todo(dmp): I'd prefer if we could set an editor time only static switch to control using baked sims in the material or not
 			TArray<FMaterialParameterInfo> OutMaterialParameterInfos;
 			TArray<FGuid> Guids;
 			WaterMID->GetAllStaticSwitchParameterInfo(OutMaterialParameterInfos, Guids);
@@ -716,9 +733,7 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 					WaterMID->SetStaticSwitchParameterValueEditorOnly(MaterialParameterInfo, RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim);
 				}
 			}
-			*/
-
-			WaterMID->SetScalarParameterValue("UseBakedSimHack", RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim ? 1 : 0);
+			*/			
 		}
 	}
 }
