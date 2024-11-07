@@ -64,6 +64,10 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = USD)
 	TArray<FName> AdditionalMaterialPurposes;
 
+	// apiSchema names to show on the "Add Schema" right-click option, in addition to the standard common schemas
+	UPROPERTY(config, EditAnywhere, Category = USD)
+	TArray<FString> AdditionalCustomSchemaNames;
+
 	// Whether to show on the output log messages, warnings and errors reported directly by the USD SDK
 	UPROPERTY(config, EditAnywhere, Category = USD)
 	bool bLogUsdSdkErrors = true;
