@@ -170,7 +170,7 @@ bool FPCGWorldRaycastElement::PrepareDataInternal(FPCGContext* InContext) const
 		}
 
 		// --- Find the ray origin ---
-		if (!PCGAttributeAccessorHelpers::ExtractAllValues(OriginsData, Settings->OriginInputAttribute, OutState.CachedRayOrigins, Context))
+		if (!PCGAttributeAccessorHelpers::ExtractAllValues(OriginsData, Settings->OriginInputAttribute, OutState.CachedRayOrigins, Context) || OutState.CachedRayOrigins.IsEmpty())
 		{
 			return EPCGTimeSliceInitResult::NoOperation;
 		}
