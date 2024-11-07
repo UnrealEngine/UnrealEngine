@@ -938,7 +938,7 @@ namespace HordeServer.Storage
 						filter &= Builders<BlobInfo>.Filter.Eq(x => x.UpdateIndex, blobInfo.UpdateIndex);
 					}
 
-					UpdateDefinition<BlobInfo> update = Builders<BlobInfo>.Update.Inc(x => x.UpdateIndex!.Value, 1);
+					UpdateDefinition<BlobInfo> update = Builders<BlobInfo>.Update.Set(x => x.UpdateIndex, (blobInfo.UpdateIndex ?? 0) + 1);
 					if (aliases.Count == 0)
 					{
 						update = update.Unset(x => x.Aliases);

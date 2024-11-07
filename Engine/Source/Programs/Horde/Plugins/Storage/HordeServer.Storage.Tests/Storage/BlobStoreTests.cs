@@ -200,16 +200,16 @@ namespace HordeServer.Tests.Storage
 
 			await store.AddAliasAsync("hello", blobRef, rank: 4);
 			await store.AddAliasAsync("world", blobRef, rank: 4);
-			await store.AddAliasAsync("hello", blobRef, rank: 3); // Will be ignored because alias already exists
-			await store.AddAliasAsync("world", blobRef, rank: 3); // Will be ignored because alias already exists
+			await store.AddAliasAsync("hello", blobRef, rank: 3);
+			await store.AddAliasAsync("world", blobRef, rank: 3);
 
 			BlobAlias[] aliases1 = await store.FindAliasesAsync("hello", 10);
 			Assert.AreEqual(1, aliases1.Length);
-			Assert.AreEqual(4, aliases1[0].Rank);
+			Assert.AreEqual(3, aliases1[0].Rank);
 
 			BlobAlias[] aliases2 = await store.FindAliasesAsync("world", 10);
 			Assert.AreEqual(1, aliases2.Length);
-			Assert.AreEqual(4, aliases2[0].Rank);
+			Assert.AreEqual(3, aliases2[0].Rank);
 		}
 
 		[TestMethod]
@@ -223,12 +223,11 @@ namespace HordeServer.Tests.Storage
 			await using (IBlobWriter writer = store.CreateBlobWriter())
 			{
 				byte[] data = [1, 2, 3];
-				for (int idx = 0; idx < 100; idx++)
+				for (int idx = 0; idx < 1000; idx++)
 				{
 					writer.WriteVariableLengthBytes(data);
 					blobRefs.Add(await writer.CompleteAsync(type));
 				}
-				await writer.FlushAsync();
 			}
 
 			await using (IStorageWriter writer = store.CreateWriter())
