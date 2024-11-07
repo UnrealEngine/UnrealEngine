@@ -15635,6 +15635,104 @@ private:
         }
     }
 
+    void ValidateEditableDataDefinitionCanBeInstantiated(const CTypeBase* EditableType, TSRef<CExprDataDefinition> DataDefAst)
+    {
+        // Class and Interface types need to chase their inheritance chains fully. 
+        if (const CClass* ClassType = EditableType->GetNormalType().AsNullable<CClass>())
+        {
+            TSet<const CLogicalScope*> Visited;
+            TArray<const CInterface*> Interfaces;
+
+            if (!ClassType->IsConcrete())
+            {
+                for (const CClass* C = ClassType; C; C = C->_Superclass)
+                {
+                    if (!Visited.Contains(C))
+                    {
+                        Visited.Insert(C);
+
+                        for (const CInterface* ParentInterface : C->_SuperInterfaces)
+                        {
+                            Interfaces.Push(ParentInterface);
+                        }
+
+                        ValidateScopeDataDefinitionCanBeInstantiated(C, DataDefAst);
+                    }
+                }
+
+                while (Interfaces.IsFilled())
+                {
+                    const CInterface* I = Interfaces.Pop();
+                    if (!Visited.Contains(I))
+                    {
+                        Visited.Insert(I);
+                        for (const CInterface* ParentInterface : I->_SuperInterfaces)
+                        {
+                            Interfaces.Push(ParentInterface);
+                        }
+
+                        ValidateScopeDataDefinitionCanBeInstantiated(I, DataDefAst);
+                    }
+                }
+            }
+        }
+        else if (const CInterface* InterfaceType = EditableType->GetNormalType().AsNullable<CInterface>())
+        {
+            TSet<const CInterface*> Visited;
+            TArray<const CInterface*> Interfaces;
+            Interfaces.Push(InterfaceType);
+
+            while (Interfaces.IsFilled())
+            {
+                const CInterface* I = Interfaces.Pop();
+                if (!Visited.Contains(I))
+                {
+                    Visited.Insert(I);
+                    for (const CInterface* ParentInterface : I->_SuperInterfaces)
+                    {
+                        Interfaces.Push(ParentInterface);
+                    }
+
+                    ValidateScopeDataDefinitionCanBeInstantiated(I, DataDefAst);
+                }
+            }
+        }
+        // Container types need to be unwrapped to inspec the inner types. Maps aren't currently editable.
+        else if (const COptionType* OptionalType = EditableType->GetNormalType().AsNullable<COptionType>())
+        {
+            ValidateEditableDataDefinitionCanBeInstantiated(OptionalType->GetInnerType(), DataDefAst);
+        }
+        else if (const CArrayType* ArrayType = EditableType->GetNormalType().AsNullable<CArrayType>())
+        {
+            ValidateEditableDataDefinitionCanBeInstantiated(ArrayType->GetInnerType(), DataDefAst);
+        }
+    }
+
+    void ValidateScopeDataDefinitionCanBeInstantiated(const CLogicalScope* Scope, TSRef<CExprDataDefinition> DataDefAst)
+    {
+        const CClass* EditableAttrClass = _Program->_editable.Get();
+        ULANG_ASSERT(EditableAttrClass != nullptr);
+        const CClass* EditableNonConcreteAttrClass = _Program->_editable_non_concrete.Get();
+        ULANG_ASSERT(EditableNonConcreteAttrClass != nullptr);
+
+        for (const CDataDefinition* DataMember : Scope->GetDefinitionsOfKind<CDataDefinition>())
+        {
+            // Call out any fields that are non-editable and not initialized. Those can't be instantiated as part of an @editable
+            if (!DataMember->HasInitializer() &&
+                !DataMember->HasAttributeClass(EditableAttrClass, *_Program) &&
+                !DataMember->HasAttributeClass(EditableNonConcreteAttrClass, *_Program))
+            {
+                AppendGlitch(
+                    *DataDefAst,
+                    EDiagnostic::ErrSemantic_MissingDataMemberInitializer,
+                    CUTF8String("Non-editable member `%s` of editable data member `%s.%s` must have a default value, be initialized here, or marked editable.",
+                        DataMember->GetScopePath('.', uLang::CScope::EPathMode::PackageRelative).AsCString(),
+                        DataDefAst->_DataMember->GetEnclosingDefinition()->AsNameCString(),
+                        DataDefAst->_DataMember->AsNameCString()));
+            }
+        }
+    }
+
     //-------------------------------------------------------------------------------------------------
     TSPtr<CExpressionBase> AnalyzeDataDefinition(CExprDefinition& DefinitionAst, const SDefinitionElementAnalysis& ElementAnalysis, const SExprCtx& ExprCtx)
     {
@@ -15991,6 +16089,17 @@ private:
                             if (IsEditable != SemanticTypeUtils::EIsEditable::Yes)
                             {
                                 AppendGlitch(*DataDefAst, EDiagnostic::ErrSemantic_AttributeNotAllowed, SemanticTypeUtils::IsEditableToCMessage(IsEditable));
+                            }
+                        });
+
+                    EnqueueDeferredTask(Deferred_FinalValidation, [this, DataDefAst]()
+                        {
+                            if (!DataDefAst->_DataMember->HasInitializer())
+                            {
+                                if (const CTypeBase* EditableType = DataDefAst->_DataMember->GetType())
+                                {
+                                    ValidateEditableDataDefinitionCanBeInstantiated(EditableType, DataDefAst);
+                                }
                             }
                         });
                 }
