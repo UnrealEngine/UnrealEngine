@@ -27,13 +27,14 @@ public:
 
 	struct FComponentInfo
 	{
-		FName Name = NAME_None;
-		uint32 ComponentOffset = INDEX_NONE;
-		bool bIsFloat = false;
-		bool bIsHalf = false;
-		bool bIsInt32 = false;
-		bool bShowAsBool = false;
-		UEnum* Enum = nullptr;
+		FName	Name = NAME_None;
+		uint32	ComponentOffset = INDEX_NONE;
+		bool	bIsFiltered = true;
+		bool	bIsFloat = false;
+		bool	bIsHalf = false;
+		bool	bIsInt32 = false;
+		bool	bShowAsBool = false;
+		UEnum*	Enum = nullptr;
 	};
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnViewDataChanged, bool)
@@ -42,9 +43,11 @@ public:
 	
 	NIAGARAEDITOR_API FNiagaraSimCacheViewModel();
 	NIAGARAEDITOR_API virtual ~FNiagaraSimCacheViewModel() override;
-	
+
+private:
+	TArrayView<FComponentInfo> GetMutableSelectedComponentInfos();
+public:
 	NIAGARAEDITOR_API TConstArrayView<FComponentInfo> GetSelectedComponentInfos() const;
-	NIAGARAEDITOR_API TConstArrayView<FComponentInfo> GetComponentInfos(int32 InEmitterIndex) const;
 
 	NIAGARAEDITOR_API int32 GetNumInstances() const { return NumInstances; }
 	NIAGARAEDITOR_API int32 GetNumFrames() const;
@@ -57,24 +60,30 @@ public:
 
 	void Initialize(TWeakObjectPtr<UNiagaraSimCache> SimCache);
 
-	TConstArrayView<FString> GetComponentFilters() const { return ComponentFilterArray; }
-	void SetComponentFilters(const TArray<FString>& NewComponentFilterArray);
-	bool IsComponentFilterActive() const { return bComponentFilterActive; }
-
 	ESelectionMode GetSelectionMode() const { return SelectionMode; }
-	int32 GetSelectedEmitter() const { return SelectedEmitterIndex; };
+	FName GetSelectedEmitter() const { return SelectedEmitterName; };
 	FNiagaraVariableBase GetSelectedDataInterface() const { return SelectedDataInterface; };
+	FText GetSelectedText() const;
 
 	NIAGARAEDITOR_API const UObject* GetSelectedDataInterfaceStorage() const;
 
 	void SetSelectedSystemInstance();
-	void SetSelectedEmitter(int32 EmitterIndex);
+	void SetSelectedEmitter(FName EmitterName);
 	void SetSelectedDataInterface(FNiagaraVariableBase DIVariable);
 	void SetSelectedDebugData();
+
+	bool IsComponentFilterActive() const;
+	bool IsComponentFiltered(const FString& ComponentNameString) const;
+	bool IsComponentFiltered(FName ComponentName) const;
+	void SetComponentFiltered(const FString& ComponentNameString, bool bFiltered);
+	void ToggleComponentFiltered(const FString& ComponentNameString);
+	void SetAllComponentFiltered(bool bFiltered);
+
+	void RefreshSelection();
 private:
 	void RefreshFromSelectionChanged();
-public:
 
+public:
 	FText GetComponentText(FName ComponentName, int32 InstanceIndex) const;
 	bool IsCacheValid() const;
 	int32 GetNumEmitterLayouts() const;
@@ -123,15 +132,15 @@ private:
 
 	// Handles what is selected currently
 	ESelectionMode			SelectionMode = ESelectionMode::SystemInstance;
-	int32					SelectedEmitterIndex = INDEX_NONE;
+	FName					SelectedEmitterName;
 	FNiagaraVariableBase	SelectedDataInterface;
 
 	// Number of particles in the given frame
 	int32 NumInstances = 0;
 
 	// Cached Component infos for this system
-	TArray<FComponentInfo>				SystemComponentInfos;
-	TArray<TArray<FComponentInfo>>		EmitterComponentInfos;
+	TArray<FComponentInfo>					SystemComponentInfos;
+	TMap<FName, TArray<FComponentInfo>>		EmitterComponentInfos;
 	// TODO: Component infos for Data Interfaces?
 
 	TArray<TSharedRef<FNiagaraSimCacheTreeItem>> RootEntries;
@@ -139,10 +148,6 @@ private:
 
 	TArray<TSharedRef<FNiagaraSimCacheOverviewItem>> BufferEntries;
 
-	// String filters gathered from the overview tree
-	TArray<FString>						ComponentFilterArray;
-	bool								bComponentFilterActive = false;
-	
 	TArray<float>						FloatComponents;
 	TArray<FFloat16>					HalfComponents;
 	TArray<int32>						Int32Components;

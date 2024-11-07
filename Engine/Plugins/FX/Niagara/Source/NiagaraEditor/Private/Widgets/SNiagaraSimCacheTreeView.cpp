@@ -131,33 +131,15 @@ void SSimCacheTreeViewVisibilityWidget::OnCheckStateChanged(ECheckBoxState NewSt
 
 ECheckBoxState SSimCacheTreeViewVisibilityWidget::GetCheckedState() const
 {
-	return IsInFilter()? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-}
-
-bool SSimCacheTreeViewVisibilityWidget::IsInFilter() const
-{
 	TSharedPtr<SNiagaraSimCacheTreeView> TreeView = WeakTreeView.Pin();
 	TSharedPtr<FNiagaraSimCacheTreeItem> TreeItem = WeakTreeItem.Pin();
 
-	if(TreeView.IsValid() && TreeItem.IsValid())
+	if (TreeView.IsValid() && TreeItem.IsValid())
 	{
-		return TreeView->IsItemInFilter(TreeItem);
+		return TreeView->GetFilterCheckedState(TreeItem);
 	}
 
-	return false;
-}
-
-bool SSimCacheTreeViewVisibilityWidget::IsItemSelected() const
-{
-	const TSharedPtr<SNiagaraSimCacheTreeView> TreeView = WeakTreeView.Pin();
-	const TSharedPtr<FNiagaraSimCacheTreeItem> TreeItem = WeakTreeItem.Pin();
-
-	if(TreeView.IsValid() && TreeItem.IsValid())
-	{
-		return TreeView->IsItemSelected(TreeItem.ToSharedRef());
-	}
-
-	return false;
+	return ECheckBoxState::Unchecked;
 }
 
 ///// Tree View Widget
@@ -231,9 +213,6 @@ void SNiagaraSimCacheTreeView::OnGetChildren(TSharedRef<FNiagaraSimCacheTreeItem
 void SNiagaraSimCacheTreeView::OnBufferChanged()
 {
 	TreeView->RequestTreeRefresh();
-	SelectionForFilter.Empty();
-	ViewModel->SetComponentFilters(TArray<FString>());
-	SelectAll();
 
 	TArray<TSharedRef<FNiagaraSimCacheTreeItem>>* RootEntries = ViewModel->GetSelectedRootEntries();
 	if (RootEntries->Num() > 0)
@@ -248,57 +227,45 @@ void SNiagaraSimCacheTreeView::OnSimCacheChanged()
 	SetupRootEntries();
 }
 
-void SNiagaraSimCacheTreeView::RecursiveAddToSelectionFilter(TArray<TSharedRef<FNiagaraSimCacheTreeItem>>& ArrayToAdd)
+ECheckBoxState SNiagaraSimCacheTreeView::GetFilterCheckedState(TSharedPtr<FNiagaraSimCacheTreeItem> InItem) const
 {
-	for(const TSharedRef<FNiagaraSimCacheTreeItem>& Item : ArrayToAdd)
+	// Leaf node we get the state directly
+	if (InItem->Children.Num() == 0)
 	{
-		if(Item->Children.Num() > 0)
+		return ViewModel->IsComponentFiltered(InItem->GetFilterName()) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	}
+
+	// Recurse children to figure out the state
+	TOptional<ECheckBoxState> IsChecked;
+	for (const TSharedRef<FNiagaraSimCacheTreeItem>& ChildItem : InItem->Children)
+	{
+		const ECheckBoxState ChildCheckState = GetFilterCheckedState(ChildItem);
+		if (!IsChecked.IsSet())
 		{
-			RecursiveAddToSelectionFilter(Item->Children);
+			IsChecked = ChildCheckState;
+		}
+		else if (ChildCheckState != IsChecked.GetValue())
+		{
+			return ECheckBoxState::Undetermined;
 		}
 	}
-	SelectionForFilter.Append(ArrayToAdd);
-}
-
-void SNiagaraSimCacheTreeView::RecursiveRemoveFromSelectionFilter(TArray<TSharedRef<FNiagaraSimCacheTreeItem>>& ArrayToRemove)
-{
-	for(TSharedRef<FNiagaraSimCacheTreeItem> Item : ArrayToRemove)
-	{
-		if(Item->Children.Num() > 0)
-		{
-			RecursiveRemoveFromSelectionFilter(Item->Children);
-		}
-		SelectionForFilter.Remove(Item);
-	}
-}
-
-void SNiagaraSimCacheTreeView::UpdateSelectionFilter(TSharedRef<FNiagaraSimCacheTreeItem> ClickedItem)
-{
-	TArray<TSharedRef<FNiagaraSimCacheTreeItem>> SelectedItems = TreeView->GetSelectedItems();
-	SelectedItems.AddUnique(ClickedItem);
-
-	SelectedItems.RemoveAll([](const TSharedRef<FNiagaraSimCacheTreeItem> Item){ return Item->GetType() != ENiagaraSimCacheOverviewItemType::Component; });
-
-	if(IsItemInFilter(ClickedItem))
-	{
-		RecursiveRemoveFromSelectionFilter(SelectedItems);
-	}
-	else
-	{
-		RecursiveAddToSelectionFilter(SelectedItems);
-	}
-
-	UpdateStringFilters();
-}
-
-bool SNiagaraSimCacheTreeView::IsItemInFilter(TSharedPtr<FNiagaraSimCacheTreeItem> InItem) const
-{
-	return ViewModel->GetComponentFilters().Contains(InItem->GetFilterName());
+	return IsChecked.Get(ECheckBoxState::Unchecked);
 }
 
 void SNiagaraSimCacheTreeView::VisibilityButtonClicked(TSharedRef<FNiagaraSimCacheTreeItem> InItem)
 {
-	UpdateSelectionFilter(InItem);
+	// Leaf node, apply the toggle directly
+	if (InItem->Children.Num() == 0)
+	{
+		ViewModel->ToggleComponentFiltered(InItem->GetFilterName());
+		return;
+	}
+
+	// Toggle children
+	for (const TSharedRef<FNiagaraSimCacheTreeItem>& ChildItem : InItem->Children)
+	{
+		VisibilityButtonClicked(ChildItem);
+	}
 }
 
 bool SNiagaraSimCacheTreeView::IsItemSelected(TSharedRef<FNiagaraSimCacheTreeItem> InItem)
@@ -308,22 +275,7 @@ bool SNiagaraSimCacheTreeView::IsItemSelected(TSharedRef<FNiagaraSimCacheTreeIte
 
 void SNiagaraSimCacheTreeView::ClearFilterSelection()
 {
-	SelectionForFilter.Empty();
-	ViewModel->SetComponentFilters(TArray<FString>());
-}
-
-void SNiagaraSimCacheTreeView::UpdateStringFilters()
-{
-	TArray<FString> StringFilters;
-	for(TSharedRef<FNiagaraSimCacheTreeItem> FilterItem : SelectionForFilter)
-	{
-		if(FilterItem->GetType() == ENiagaraSimCacheOverviewItemType::Component)
-		{
-			StringFilters.AddUnique(FilterItem->GetFilterName());
-		}
-	}
-
-	ViewModel->SetComponentFilters(StringFilters);
+	ViewModel->SetAllComponentFiltered(false);
 }
 
 void SNiagaraSimCacheTreeView::SelectAll()
@@ -332,10 +284,8 @@ void SNiagaraSimCacheTreeView::SelectAll()
 	{
 		return;
 	}
-	
-	RecursiveAddToSelectionFilter(*ViewModel->GetSelectedRootEntries());
 
-	UpdateStringFilters();
+	ViewModel->SetAllComponentFiltered(true);
 }
 
 bool SNiagaraSimCacheTreeView::ShouldShowComponentView() const

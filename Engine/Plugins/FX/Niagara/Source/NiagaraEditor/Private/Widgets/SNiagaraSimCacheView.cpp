@@ -369,28 +369,12 @@ void SNiagaraSimCacheView::OnBufferChanged()
 
 bool SNiagaraSimCacheView::GetShouldGenerateWidget(FName Name)
 {
-	TArray<FString> FilterArray;
-	FilterArray = SimCacheViewModel->GetComponentFilters();
-
 	if(!SimCacheViewModel->IsComponentFilterActive())
 	{
 		return true;
 	}
 
-	FString ColumnName = Name.ToString();
-
-	// Always display the instance column
-	if(ColumnName.Equals(NAME_Instance.ToString()))
-	{
-		return true;
-	}
-
-	auto ComponentFilterPred = [&ColumnName](const FString& ComponentFilter)
-	{
-		return ColumnName.Equals(ComponentFilter);
-	};
-	
-	return FilterArray.ContainsByPredicate(ComponentFilterPred);
+	return SimCacheViewModel->IsComponentFiltered(Name);
 }
 
 #undef LOCTEXT_NAMESPACE

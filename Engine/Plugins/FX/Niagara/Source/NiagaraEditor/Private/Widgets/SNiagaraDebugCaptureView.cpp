@@ -228,7 +228,7 @@ void SNiagaraDebugCaptureView::Construct(const FArguments& InArgs, const TShared
 		DebugCaptureToolbarBuilder.AddComboButton(
 			FUIAction(),
 			FOnGetContent::CreateRaw(this, &SNiagaraDebugCaptureView::GenerateFilterMenuContent),
-			FText::GetEmpty(),
+			TAttribute<FText>::Create(TAttribute<FText>::FGetter::CreateSP(SimCacheViewModel.ToSharedRef(), &FNiagaraSimCacheViewModel::GetSelectedText)),
 			LOCTEXT("FilterCombo_Tooltip", "Change filter and selection"),
 			FSlateIcon(FAppStyle::GetAppStyleSetName(),"Icons.Filter")
 		);
@@ -389,27 +389,7 @@ void SNiagaraDebugCaptureView::OnCaptureComplete(UNiagaraSimCache* CapturedSimCa
 	bIsCaptureActive = false;
 	SystemViewModel.Get()->GetSequencer().Get()->Pause();
 				
-	TArray<FGuid> SelectedEmitterHandleIds = SystemViewModel->GetSelectionViewModel()->GetSelectedEmitterHandleIds();
-
-	if(SelectedEmitterHandleIds.Num())
-	{
-		TSharedPtr<FNiagaraEmitterHandleViewModel> SelectedEmitterHandleViewModel = SystemViewModel->GetEmitterHandleViewModelById(SelectedEmitterHandleIds[0]);
-
-		if(SelectedEmitterHandleViewModel.IsValid())
-		{
-			for(int32 i = 0; i < SimCacheViewModel->GetNumEmitterLayouts(); ++i)
-			{
-				if(SimCacheViewModel->GetEmitterLayoutName(i) == SelectedEmitterHandleViewModel->GetName())
-				{
-					if(SimCacheViewModel->GetSelectedEmitter() != i)
-					{
-						SimCacheViewModel->SetSelectedEmitter(i);
-					}
-					break;
-				}
-			}
-		}
-	}
+	SimCacheViewModel->RefreshSelection();
 
 	switch(FrameMode)
 	{

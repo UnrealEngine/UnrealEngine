@@ -12,6 +12,7 @@
 
 class FNiagaraSimCacheViewModel;
 class SNiagaraSimCacheTreeView;
+class SSplitter;
 
 enum class ENiagaraSimCacheOverviewItemType
 {
@@ -31,8 +32,8 @@ struct FNiagaraSimCacheOverviewItem : public TSharedFromThis<FNiagaraSimCacheOve
 	FText GetDisplayNameText() { return DisplayName; }
 	void SetDisplayName(const FText& NewName) { DisplayName = NewName; }
 
-	virtual int32 GetBufferIndex() { return BufferIndex; }
-	void SetBufferIndex(int32 NewIndex) { BufferIndex = NewIndex; }
+	virtual FName GetEmitterName() { return EmitterName; }
+	void SetEmitterName(FName InEmitterName) { EmitterName = InEmitterName; }
 
 	virtual FNiagaraVariableBase GetDataInterface() { return FNiagaraVariableBase(); }
 
@@ -40,7 +41,7 @@ struct FNiagaraSimCacheOverviewItem : public TSharedFromThis<FNiagaraSimCacheOve
 
 	virtual TSharedRef<SWidget> GetRowWidget() { return SNew(STextBlock).Text(GetDisplayNameText()); }
 
-	int32 BufferIndex = INDEX_NONE;
+	FName EmitterName;
 	FText DisplayName;
 };
 
@@ -75,10 +76,14 @@ public:
 	SLATE_END_ARGS()
 
 	void OnSimCacheChanged();
+	void OnViewDataChanged(bool);
 	void Construct(const FArguments& InArgs);
 
+	void RebuildMainWidget();
 	TSharedRef<ITableRow> OnGenerateRowForItem(TSharedRef<FNiagaraSimCacheOverviewItem> Item, const TSharedRef<STableViewBase>& Owner);
 	void OnListSelectionChanged(TSharedPtr<FNiagaraSimCacheOverviewItem> Item, ESelectInfo::Type SelectInfo);
+
+	TSharedPtr<SSplitter> MainWidget;
 
 	TSharedPtr<SListView<TSharedRef<FNiagaraSimCacheOverviewItem>>> BufferListView;
 

@@ -49,8 +49,6 @@ protected:
 	void OnCheckStateChanged(ECheckBoxState NewState);
 	ECheckBoxState GetCheckedState() const;
 	
-	bool IsInFilter() const;
-	bool IsItemSelected() const;
 private:
 	TWeakPtr<FNiagaraSimCacheTreeItem> WeakTreeItem;
 	TWeakPtr<SNiagaraSimCacheTreeView> WeakTreeView;
@@ -66,12 +64,10 @@ SLATE_END_ARGS()
 	void OnSimCacheChanged();
 	void SetupRootEntries();
 	void Construct(const FArguments& InArgs);
-	bool HasSelectionFilter() const {return !SelectionForFilter.IsEmpty();}
-	bool IsItemInFilter(TSharedPtr<FNiagaraSimCacheTreeItem> InItem) const;
+	ECheckBoxState GetFilterCheckedState(TSharedPtr<FNiagaraSimCacheTreeItem> InItem) const;
 	void VisibilityButtonClicked(TSharedRef<FNiagaraSimCacheTreeItem> InItem);
 	bool IsItemSelected(TSharedRef<FNiagaraSimCacheTreeItem> InItem);
 	void ClearFilterSelection();
-	void UpdateStringFilters();
 	void SelectAll();
 	bool ShouldShowComponentView() const;
 
@@ -82,19 +78,11 @@ private:
 
 	void OnBufferChanged();
 
-	void RecursiveAddToSelectionFilter(TArray<TSharedRef<FNiagaraSimCacheTreeItem>>& ArrayToAdd);
-	void RecursiveRemoveFromSelectionFilter(TArray<TSharedRef<FNiagaraSimCacheTreeItem>>& ArrayToRemove);
-	
-	void UpdateSelectionFilter(TSharedRef<FNiagaraSimCacheTreeItem> ClickedItem);
-	
-	
 	TSharedPtr<STreeView<TSharedRef<FNiagaraSimCacheTreeItem>>> TreeView;
 
 	TArray<TSharedRef<FNiagaraSimCacheTreeItem>> ActiveRootEntries;
 
 	TSharedPtr<FNiagaraSimCacheViewModel> ViewModel;
-
-	TArray<TSharedRef<FNiagaraSimCacheTreeItem>> SelectionForFilter;
 };
 
 struct FNiagaraSimCacheTreeItem : FNiagaraSimCacheOverviewItem

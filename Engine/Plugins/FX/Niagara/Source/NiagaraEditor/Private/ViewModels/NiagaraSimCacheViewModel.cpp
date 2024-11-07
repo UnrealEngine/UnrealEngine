@@ -12,6 +12,21 @@
 
 #define LOCTEXT_NAMESPACE "NiagaraSimCacheViewModel"
 
+namespace NiagaraSimCacheViewModelPrivate
+{
+	TOptional<bool> FindComponentFilteredState(FName ComponentName, TArray<FNiagaraSimCacheViewModel::FComponentInfo> Components)
+	{
+		for (const FNiagaraSimCacheViewModel::FComponentInfo& Component : Components)
+		{
+			if (Component.Name == ComponentName)
+			{
+				return Component.bIsFiltered;
+			}
+		}
+		return {};
+	}
+}
+
 FNiagaraSimCacheViewModel::FNiagaraSimCacheViewModel()
 {
 }
@@ -45,14 +60,6 @@ void FNiagaraSimCacheViewModel::Initialize(TWeakObjectPtr<UNiagaraSimCache> InSi
 	OnViewDataChangedDelegate.Broadcast(true);
 }
 
-void FNiagaraSimCacheViewModel::SetComponentFilters(const TArray<FString>& NewComponentFilterArray)
-{
-	bComponentFilterActive = true;
-	ComponentFilterArray.Empty();
-	ComponentFilterArray.Append(NewComponentFilterArray);
-	OnViewDataChangedDelegate.Broadcast(true);
-}
-
 void FNiagaraSimCacheViewModel::SetupPreviewComponentAndInstance()
 {
 	UNiagaraSystem* System = SimCache ? SimCache->GetSystem(true) : nullptr;
@@ -74,32 +81,25 @@ void FNiagaraSimCacheViewModel::SetupPreviewComponentAndInstance()
 	}
 }
 
-TConstArrayView<FNiagaraSimCacheViewModel::FComponentInfo> FNiagaraSimCacheViewModel::GetSelectedComponentInfos() const
+TArrayView<FNiagaraSimCacheViewModel::FComponentInfo> FNiagaraSimCacheViewModel::GetMutableSelectedComponentInfos()
 {
 	if (SelectionMode == ESelectionMode::SystemInstance)
 	{
-		return GetComponentInfos(INDEX_NONE);
+		return SystemComponentInfos;
 	}
 	else if (SelectionMode == ESelectionMode::Emitter)
 	{
-		return GetComponentInfos(SelectedEmitterIndex);
+		if (TArray<FComponentInfo>* ComponentInfos = EmitterComponentInfos.Find(SelectedEmitterName))
+		{
+			return *ComponentInfos;
+		}
 	}
 	return MakeArrayView<FComponentInfo>(nullptr, 0);
 }
 
-TConstArrayView<FNiagaraSimCacheViewModel::FComponentInfo> FNiagaraSimCacheViewModel::GetComponentInfos(int32 InEmitterIndex) const
+TConstArrayView<FNiagaraSimCacheViewModel::FComponentInfo> FNiagaraSimCacheViewModel::GetSelectedComponentInfos() const
 {
-	if( InEmitterIndex == INDEX_NONE)
-	{
-		return SystemComponentInfos;
-	}
-
-	if(EmitterComponentInfos.IsValidIndex(InEmitterIndex))
-	{
-		return EmitterComponentInfos[InEmitterIndex];
-	}
-	
-	return TConstArrayView<FComponentInfo>();
+	return const_cast<FNiagaraSimCacheViewModel*>(this)->GetMutableSelectedComponentInfos();
 }
 
 FText FNiagaraSimCacheViewModel::GetComponentText(const FName ComponentName, const int32 InstanceIndex) const
@@ -167,6 +167,40 @@ void FNiagaraSimCacheViewModel::SetFrameIndex(const int32 InFrameIndex)
 	OnViewDataChangedDelegate.Broadcast(false);
 }
 
+FText FNiagaraSimCacheViewModel::GetSelectedText() const
+{
+	if (SimCache && SimCache->IsCacheValid())
+	{
+		switch (SelectionMode)
+		{
+			case ESelectionMode::SystemInstance:
+				return LOCTEXT("SystemInstance", "System Instance");
+
+			case ESelectionMode::Emitter:
+				return FText::FromName(SelectedEmitterName);
+
+			case ESelectionMode::DataInterface:
+				if ( SelectedDataInterface.IsValid() )
+				{
+					// Data interfaces can have some long names, i.e. SetVariablesxxx.Emitter.DIName, so let's limit to something sensible
+					constexpr int32 MaxStringLength = 32;
+					FString DataInterfaceName = SelectedDataInterface.GetName().ToString();
+					if (DataInterfaceName.Len() > MaxStringLength)
+					{
+						DataInterfaceName.RightChopInline(DataInterfaceName.Len() - MaxStringLength, EAllowShrinking::No);
+						DataInterfaceName.InsertAt(0, TEXT("..."));
+					}
+					return FText::FromString(DataInterfaceName);
+				}
+				break;
+
+			case ESelectionMode::DebugData:
+				return LOCTEXT("DebugData", "Debug Data");
+		}
+	}
+	return FText();
+}
+
 const UObject* FNiagaraSimCacheViewModel::GetSelectedDataInterfaceStorage() const
 {
 	if (SelectionMode == ESelectionMode::DataInterface && SimCache)
@@ -179,16 +213,16 @@ const UObject* FNiagaraSimCacheViewModel::GetSelectedDataInterfaceStorage() cons
 void FNiagaraSimCacheViewModel::SetSelectedSystemInstance()
 {
 	SelectionMode			= ESelectionMode::SystemInstance;
-	SelectedEmitterIndex	= INDEX_NONE;
+	SelectedEmitterName		= NAME_None;
 	SelectedDataInterface	= FNiagaraVariableBase();
 
 	RefreshFromSelectionChanged();
 }
 
-void FNiagaraSimCacheViewModel::SetSelectedEmitter(int32 EmitterIndex)
+void FNiagaraSimCacheViewModel::SetSelectedEmitter(FName EmitterName)
 {
 	SelectionMode			= ESelectionMode::Emitter;
-	SelectedEmitterIndex	= EmitterIndex;
+	SelectedEmitterName		= EmitterName;
 	SelectedDataInterface	= FNiagaraVariableBase();
 
 	RefreshFromSelectionChanged();
@@ -197,7 +231,7 @@ void FNiagaraSimCacheViewModel::SetSelectedEmitter(int32 EmitterIndex)
 void FNiagaraSimCacheViewModel::SetSelectedDataInterface(FNiagaraVariableBase DIVariable)
 {
 	SelectionMode			= ESelectionMode::DataInterface;
-	SelectedEmitterIndex	= INDEX_NONE;
+	SelectedEmitterName		= NAME_None;
 	SelectedDataInterface	= DIVariable;
 
 	RefreshFromSelectionChanged();
@@ -206,17 +240,111 @@ void FNiagaraSimCacheViewModel::SetSelectedDataInterface(FNiagaraVariableBase DI
 void FNiagaraSimCacheViewModel::SetSelectedDebugData()
 {
 	SelectionMode			= ESelectionMode::DebugData;
-	SelectedEmitterIndex	= INDEX_NONE;
+	SelectedEmitterName		= NAME_None;
 	SelectedDataInterface	= FNiagaraVariableBase();
 
 	RefreshFromSelectionChanged();
+}
+
+bool FNiagaraSimCacheViewModel::IsComponentFilterActive() const
+{
+	return SelectionMode == ESelectionMode::SystemInstance || SelectionMode == ESelectionMode::Emitter;
+}
+
+bool FNiagaraSimCacheViewModel::IsComponentFiltered(FName ComponentName) const
+{
+	for (const FComponentInfo& ComponentInfo : GetSelectedComponentInfos())
+	{
+		if (ComponentInfo.Name == ComponentName)
+		{
+			return ComponentInfo.bIsFiltered;
+		}
+	}
+	return false;
+}
+
+bool FNiagaraSimCacheViewModel::IsComponentFiltered(const FString& ComponentNameString) const
+{
+	return IsComponentFiltered(FName(*ComponentNameString));
+}
+
+void FNiagaraSimCacheViewModel::SetComponentFiltered(const FString& ComponentNameString, bool bFiltered)
+{
+	const FName ComponentName(*ComponentNameString);
+	for (FComponentInfo& ComponentInfo : GetMutableSelectedComponentInfos())
+	{
+		if (ComponentInfo.Name == ComponentName)
+		{
+			ComponentInfo.bIsFiltered = bFiltered;
+			OnViewDataChangedDelegate.Broadcast(true);
+			return;
+		}
+	}
+}
+
+void FNiagaraSimCacheViewModel::ToggleComponentFiltered(const FString& ComponentNameString)
+{
+	const FName ComponentName(*ComponentNameString);
+	for (FComponentInfo& ComponentInfo : GetMutableSelectedComponentInfos())
+	{
+		if (ComponentInfo.Name == ComponentName)
+		{
+			ComponentInfo.bIsFiltered = !ComponentInfo.bIsFiltered;
+			OnViewDataChangedDelegate.Broadcast(true);
+			return;
+		}
+	}
+}
+
+void FNiagaraSimCacheViewModel::SetAllComponentFiltered(bool bFiltered)
+{
+	for (FComponentInfo& ComponentInfo : GetMutableSelectedComponentInfos())
+	{
+		ComponentInfo.bIsFiltered = bFiltered;
+	}
+	OnViewDataChangedDelegate.Broadcast(true);
+}
+
+void FNiagaraSimCacheViewModel::RefreshSelection()
+{
+	bool bSelectionValid = false;
+	if (SimCache && SimCache->IsCacheValid())
+	{
+		switch (SelectionMode)
+		{
+			case ESelectionMode::SystemInstance:
+				bSelectionValid = true;
+				break;
+
+			case ESelectionMode::Emitter:
+				bSelectionValid = SimCache->GetEmitterIndex(SelectedEmitterName) != INDEX_NONE;
+				break;
+
+			case ESelectionMode::DataInterface:
+				bSelectionValid = SimCache->GetDataInterfaceStorageObject(SelectedDataInterface) != nullptr;
+				break;
+
+			case ESelectionMode::DebugData:
+				bSelectionValid = SimCache->GetDebugData() != nullptr;
+				break;
+		}
+	}
+
+	if (!bSelectionValid)
+	{
+		SetSelectedSystemInstance();
+	}
+
+	UpdateCachedFrame();
+	UpdateCurrentEntries();
+	OnBufferChangedDelegate.Broadcast();
+	OnViewDataChangedDelegate.Broadcast(true);
 }
 
 void FNiagaraSimCacheViewModel::RefreshFromSelectionChanged()
 {
 	UpdateCachedFrame();
 	UpdateCurrentEntries();
-	bComponentFilterActive = false;
 	OnBufferChangedDelegate.Broadcast();
 	OnViewDataChangedDelegate.Broadcast(true);
 }
@@ -298,12 +426,15 @@ void FNiagaraSimCacheViewModel::UpdateCachedFrame()
 			break;
 
 		case ESelectionMode::Emitter:
-			if (SelectedEmitterIndex >= 0 && SelectedEmitterIndex < SimCache->GetNumEmitters())
+		{
+			const int32 FoundEmitterIndex = SimCache->GetEmitterIndex(SelectedEmitterName);
+			if (FoundEmitterIndex != INDEX_NONE)
 			{
-				EmitterIndex = SelectedEmitterIndex;
-				NumInstances = SimCache->GetEmitterNumInstances(SelectedEmitterIndex, FrameIndex);
+				EmitterIndex = FoundEmitterIndex;
+				NumInstances = SimCache->GetEmitterNumInstances(FoundEmitterIndex, FrameIndex);
 			}
 			break;
+		}
 
 		case ESelectionMode::DataInterface:
 		case ESelectionMode::DebugData:
@@ -331,12 +462,18 @@ void FNiagaraSimCacheViewModel::UpdateCachedFrame()
 
 void FNiagaraSimCacheViewModel::UpdateComponentInfos()
 {
+	// Save filter state
+	TArray<FComponentInfo>					TempSystemComponentInfos;
+	TMap<FName, TArray<FComponentInfo>>		TempEmitterComponentInfos;
+	Swap(TempSystemComponentInfos, SystemComponentInfos);
+	Swap(TempEmitterComponentInfos, EmitterComponentInfos);
+
+	// Clear data
 	SystemComponentInfos.Empty();
 	EmitterComponentInfos.Empty();
 	FoundFloatComponents = 0;
 	FoundHalfComponents = 0;
 	FoundInt32Components = 0;
-	
 	if (SimCache == nullptr)
 	{
 		return;
@@ -364,16 +501,17 @@ void FNiagaraSimCacheViewModel::UpdateComponentInfos()
 		}
 	);
 
-	for (int32 i = 0; i < SimCache->GetNumEmitters(); ++i)
+	for (int32 iEmitter=0; iEmitter < SimCache->GetNumEmitters(); ++iEmitter)
 	{
-		TArray<FComponentInfo>& CurrentComponentInfos = EmitterComponentInfos.AddDefaulted_GetRef();
+		TArray<FComponentInfo>& CurrentComponentInfos = EmitterComponentInfos.Add(SimCache->GetEmitterName(iEmitter));
 
 		FoundFloatComponents = 0;
 		FoundHalfComponents = 0;
 		FoundInt32Components = 0;
 		
-		SimCache->ForEachEmitterAttribute(i,
-		[&](const FNiagaraSimCacheVariable& Variable)
+		SimCache->ForEachEmitterAttribute(
+			iEmitter,
+			[&](const FNiagaraSimCacheVariable& Variable)
 			{
 				// Build component info
 				const FNiagaraTypeDefinition& TypeDef = Variable.Variable.GetType();
@@ -394,17 +532,60 @@ void FNiagaraSimCacheViewModel::UpdateComponentInfos()
 			}
 		);
 	}
+
+	// Restore filter state
+	for (FComponentInfo& ComponentInfo : SystemComponentInfos)
+	{
+		ComponentInfo.bIsFiltered = NiagaraSimCacheViewModelPrivate::FindComponentFilteredState(ComponentInfo.Name, TempSystemComponentInfos).Get(true);
+	}
+
+	for (auto EmitterIt=EmitterComponentInfos.CreateIterator(); EmitterIt; ++EmitterIt)
+	{
+		TArray<FComponentInfo>* TempEmitterComponents = TempEmitterComponentInfos.Find(EmitterIt->Key);
+		if (TempEmitterComponents == nullptr)
+		{
+			continue;
+		}
+
+		for (FComponentInfo& ComponentInfo : EmitterIt->Value)
+		{
+			ComponentInfo.bIsFiltered = NiagaraSimCacheViewModelPrivate::FindComponentFilteredState(ComponentInfo.Name, *TempEmitterComponents).Get(true);
+		}
+	}
 }
 
 void FNiagaraSimCacheViewModel::BuildTreeItemChildren(TSharedPtr<FNiagaraSimCacheTreeItem> InTreeItem, TWeakPtr<SNiagaraSimCacheTreeView> OwningTreeView)
 {
 	FNiagaraSimCacheTreeItem* TreeItem = InTreeItem.Get();
 
-	if(TreeItem && SimCache)
+	if (!TreeItem || !SimCache)
 	{
-		int32 BufferIndex = TreeItem->GetBufferIndex();
-		
-		SimCache->ForEachEmitterAttribute(BufferIndex,
+		return;
+	}
+
+	TOptional<int32> CacheEmitterIndex;
+	switch (InTreeItem->GetType())
+	{
+		case ENiagaraSimCacheOverviewItemType::System:
+			CacheEmitterIndex = INDEX_NONE;
+			break;
+
+		case ENiagaraSimCacheOverviewItemType::Emitter:
+		{
+			const FName EmitterName = TreeItem->GetEmitterName();
+			const int32 EmitterIndex = SimCache->GetEmitterIndex(EmitterName);
+			if (EmitterIndex != INDEX_NONE)
+			{
+				CacheEmitterIndex = EmitterIndex;
+			}
+			break;
+		}
+	}
+	
+	if (CacheEmitterIndex.IsSet())
+	{
+		SimCache->ForEachEmitterAttribute(
+			CacheEmitterIndex.GetValue(),
 			[&](const FNiagaraSimCacheVariable& Variable)
 			{
 				FNiagaraTypeDefinition TypeDef = Variable.Variable.GetType();
@@ -414,7 +595,7 @@ void FNiagaraSimCacheViewModel::BuildTreeItemChildren(TSharedPtr<FNiagaraSimCach
 				CurrentItem->SetDisplayName(FText::FromName(Variable.Variable.GetName()));
 				CurrentItem->SetFilterName(Variable.Variable.GetName().ToString());
 				CurrentItem->TypeDef = TypeDef;
-				CurrentItem->BufferIndex = TreeItem->GetBufferIndex();
+				CurrentItem->EmitterName = TreeItem->GetEmitterName();
 				//CurrentItem->RootItem = TreeItem;
 
 				TreeItem->AddChild(CurrentItem);
@@ -426,7 +607,6 @@ void FNiagaraSimCacheViewModel::BuildTreeItemChildren(TSharedPtr<FNiagaraSimCach
 				return true;
 			}
 		);
-		
 	}
 }
 
@@ -444,7 +624,7 @@ void FNiagaraSimCacheViewModel::RecursiveBuildTreeItemChildren(FNiagaraSimCacheT
 		
 		CurrentItem->SetDisplayName(FText::FromString(PropertyName));
 		CurrentItem->SetFilterName(Parent->GetFilterName().Append(".").Append(PropertyName));
-		CurrentItem->SetBufferIndex(Root->GetBufferIndex());
+		CurrentItem->SetEmitterName(Root->GetEmitterName());
 		//CurrentItem->RootItem = Root;
 
 		Parent->AddChild(CurrentItem);
@@ -509,12 +689,13 @@ void FNiagaraSimCacheViewModel::BuildEntries(TWeakPtr<SNiagaraSimCacheTreeView> 
 	{
 		const TSharedRef<FNiagaraSimCacheEmitterTreeItem> CurrentEmitterItem = MakeShared<FNiagaraSimCacheEmitterTreeItem>(OwningTreeView);
 		const TSharedRef<FNiagaraSimCacheOverviewEmitterItem> CurrentEmitterBufferItem = MakeShared<FNiagaraSimCacheOverviewEmitterItem>();
+		const FName EmitterName = GetEmitterLayoutName(i);
 		
-		CurrentEmitterItem->SetDisplayName(FText::FromName(GetEmitterLayoutName(i)));
-		CurrentEmitterBufferItem->SetDisplayName(FText::FromName(GetEmitterLayoutName(i)));
+		CurrentEmitterItem->SetDisplayName(FText::FromName(EmitterName));
+		CurrentEmitterBufferItem->SetDisplayName(FText::FromName(EmitterName));
 		
-		CurrentEmitterItem->SetBufferIndex(i);
-		CurrentEmitterBufferItem->SetBufferIndex(i);
+		CurrentEmitterItem->SetEmitterName(EmitterName);
+		CurrentEmitterBufferItem->SetEmitterName(EmitterName);
 
 		RootEntries.Add(CurrentEmitterItem);
 		BufferEntries.Add(CurrentEmitterBufferItem);
@@ -533,16 +714,6 @@ void FNiagaraSimCacheViewModel::BuildEntries(TWeakPtr<SNiagaraSimCacheTreeView> 
 			CurrentDataInterfaceBufferItem->SetDisplayName(FText::FromName(Var.GetName()));
 			CurrentDataInterfaceBufferItem->DataInterfaceReference = Var;
 
-			for(int32 i = 0; i < GetNumEmitterLayouts(); i++)
-			{
-				if (Var.GetName().ToString().StartsWith(GetEmitterLayoutName(i).ToString() + "."))
-				{
-					CurrentDataInterfaceItem->SetBufferIndex(i);
-					CurrentDataInterfaceBufferItem->SetBufferIndex(i);
-					break;
-				}
-			}
-		
 			RootEntries.Add(CurrentDataInterfaceItem);
 			BufferEntries.Add(CurrentDataInterfaceBufferItem);
 		}
@@ -571,12 +742,23 @@ void FNiagaraSimCacheViewModel::UpdateCurrentEntries()
 		case ESelectionMode::SystemInstance:
 			SelectedRootEntries.Add(RootEntries[0]);
 			return;
+
 		case ESelectionMode::Emitter:
-			if (RootEntries.IsValidIndex(SelectedEmitterIndex + 1))
+		{
+			TSharedRef<FNiagaraSimCacheTreeItem>* EmitterItem = RootEntries.FindByPredicate(
+				[EmitterName=SelectedEmitterName](const TSharedRef<FNiagaraSimCacheTreeItem>& TreeItem)
+				{
+					return (TreeItem->GetType() == ENiagaraSimCacheOverviewItemType::Emitter) && (TreeItem->GetEmitterName() == EmitterName);
+				}
+			);
+
+			if (EmitterItem)
 			{
-				SelectedRootEntries.Add(RootEntries[SelectedEmitterIndex + 1]);
+				SelectedRootEntries.Add(*EmitterItem);
 			}
 			return;
+		}
+
 		default:
 			//-TODO: DO we need to do something here?
 			break;

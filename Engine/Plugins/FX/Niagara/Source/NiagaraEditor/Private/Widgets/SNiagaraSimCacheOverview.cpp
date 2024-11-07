@@ -39,6 +39,12 @@ void SNiagaraSimCacheOverview::OnSimCacheChanged()
 	{
 		BufferListView->RebuildList();
 	}
+	RebuildMainWidget();
+}
+
+void SNiagaraSimCacheOverview::OnViewDataChanged(bool)
+{
+	RebuildMainWidget();
 }
 
 void SNiagaraSimCacheOverview::Construct(const FArguments& InArgs)
@@ -55,14 +61,37 @@ void SNiagaraSimCacheOverview::Construct(const FArguments& InArgs)
 	.SelectionMode(ESelectionMode::Single);
 
 	ViewModel.Get()->OnSimCacheChanged().AddSP(this, &SNiagaraSimCacheOverview::OnSimCacheChanged);
-
-	const float MinSplitterSlotSize = 30.0f; 
+	ViewModel.Get()->OnViewDataChanged().AddSP(this, &SNiagaraSimCacheOverview::OnViewDataChanged);
 
 	ChildSlot
 	[
-		SNew(SSplitter)
+		SAssignNew(MainWidget, SSplitter)
 		.Orientation(Orient_Vertical)
-		+SSplitter::Slot()
+	];
+
+	RebuildMainWidget();
+}
+
+void SNiagaraSimCacheOverview::RebuildMainWidget()
+{
+	// Skip rebuild if we both things active
+	const bool bNeedsComponentFilter = ViewModel->IsComponentFilterActive() && ViewModel->IsCacheValid();
+	const int32 CurrentNumChildren = MainWidget->GetChildren()->Num();
+	const int32 RequiredNumChildren = bNeedsComponentFilter ? 2 : 1;
+	if (CurrentNumChildren == RequiredNumChildren)
+	{
+		return;
+	}
+
+	//-OPT: We can avoid a total rebuild here
+	while (MainWidget->GetChildren()->Num() > 0)
+	{
+		MainWidget->RemoveAt(0);
+	}
+
+	const float MinSplitterSlotSize = 30.0f;
+
+	MainWidget->AddSlot()
 		.Value(0.2f)
 		.MinSize(MinSplitterSlotSize)
 		[
@@ -89,36 +118,39 @@ void SNiagaraSimCacheOverview::Construct(const FArguments& InArgs)
 				// List View
 				BufferListView.ToSharedRef()
 			]
-		]
-		+SSplitter::Slot()
-		.Value(0.8f)
-		.MinSize(MinSplitterSlotSize)
-		[
-			// Component Details
-			SNew(SSplitter)
-			.Orientation(Orient_Vertical)
-			+SSplitter::Slot()
-			.Resizable(false)
-			.SizeRule(SSplitter::SizeToContent)
+		];
+
+	if (bNeedsComponentFilter)
+	{
+		MainWidget->AddSlot()
+			.Value(0.8f)
+			.MinSize(MinSplitterSlotSize)
 			[
-				// Header
-				SNew(SBorder)
-				.BorderImage(FAppStyle::GetNoBrush())
-				.Padding(5.0f)
+				// Component Details
+				SNew(SSplitter)
+				.Orientation(Orient_Vertical)
+				+SSplitter::Slot()
+				.Resizable(false)
+				.SizeRule(SSplitter::SizeToContent)
 				[
-					SNew(STextBlock)
-					.Text(LOCTEXT("ComponentTreeView", "Component Details"))
+					// Header
+					SNew(SBorder)
+					.BorderImage(FAppStyle::GetNoBrush())
+					.Padding(5.0f)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("ComponentTreeView", "Component Details"))
+					]
 				]
-			]
-			+SSplitter::Slot()
-			.Resizable(false)
-			[
-				// Tree View
-				TreeViewWidget.ToSharedRef()
-			]
+				+SSplitter::Slot()
+				.Resizable(false)
+				[
+					// Tree View
+					TreeViewWidget.ToSharedRef()
+				]
 			
-		]
-	];
+			];
+	}
 }
 
 TSharedRef<ITableRow> SNiagaraSimCacheOverview::OnGenerateRowForItem(TSharedRef<FNiagaraSimCacheOverviewItem> Item, const TSharedRef<STableViewBase>& Owner)
@@ -155,7 +187,7 @@ void SNiagaraSimCacheOverview::OnListSelectionChanged(TSharedPtr<FNiagaraSimCach
 				break;
 
 			case ENiagaraSimCacheOverviewItemType::Emitter:
-				ViewModel->SetSelectedEmitter(Item->GetBufferIndex());
+				ViewModel->SetSelectedEmitter(Item->GetEmitterName());
 				break;
 
 			case ENiagaraSimCacheOverviewItemType::DataInterface:
