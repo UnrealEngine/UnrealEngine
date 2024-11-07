@@ -833,39 +833,10 @@ void FBlueprintEditorUtils::PreloadConstructionScript(USimpleConstructionScript*
 
 void FBlueprintEditorUtils::PatchNewCDOIntoLinker(UObject* CDO, FLinkerLoad* Linker, int32 ExportIndex, FUObjectSerializeContext* InLoadContext)
 {
-	if( (CDO != nullptr) && (Linker != nullptr) && (ExportIndex != INDEX_NONE) && Linker->ExportMap.Num() != 0 )
+	if (CDO != nullptr && Linker != nullptr)
 	{
-		// Get rid of the old thing that was in its place
-		UObject* OldCDO = Linker->ExportMap[ExportIndex].Object;
-		if( OldCDO != nullptr )
-		{
-			EObjectFlags OldObjectFlags = OldCDO->GetFlags();
-			OldCDO->ClearFlags(RF_NeedLoad|RF_NeedPostLoad|RF_NeedPostLoadSubobjects);
-			OldCDO->SetLinker(nullptr, INDEX_NONE);
-			
-			// Copy flags from the old CDO.
-			CDO->SetFlags(OldObjectFlags);
-
-			FUObjectSerializeContext* LoadContext = InLoadContext ? InLoadContext : FUObjectThreadContext::Get().GetSerializeContext();
-
-			// Make sure the new CDO gets PostLoad called on it, so either add it to ObjLoaded list, or replace it if already present.
-			if (LoadContext && !LoadContext->PRIVATE_PatchNewObjectIntoExport(OldCDO, CDO))
-			{
-				if (OldObjectFlags & RF_NeedPostLoad)
-				{
-					LoadContext->AddLoadedObject(CDO);
-				}
-			}
-		}
-
-		// Patch the new CDO in, and update the Export.Object
-		CDO->SetLinker(Linker, ExportIndex);
-		Linker->ExportMap[ExportIndex].Object = CDO;
-
-		PatchCDOSubobjectsIntoExport(OldCDO, CDO);
-
-		// This was set to true when the trash class was invalidated, but now we have a valid object
-		Linker->ExportMap[ExportIndex].bExportLoadFailed = false;
+		Linker->PRIVATE_PatchNewObjectIntoExport(ExportIndex, CDO, InLoadContext);
+		CDO->CheckDefaultSubobjects();
 	}
 }
 
@@ -1444,9 +1415,6 @@ void FBlueprintEditorUtils::PatchCDOSubobjectsIntoExport(UObject* PreviousCDO, U
 				{
 					UObject* NewSubObj = *NewSubObjPtr;
 					FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(OldSubObj, NewSubObj);
-
-					// Recursively patch all nested subobjects into the export table as well.
-					PatchSubObjects(OldSubObj, NewSubObj);
 				}
 				else
 				{

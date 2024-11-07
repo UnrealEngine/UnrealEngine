@@ -637,6 +637,19 @@ FLinkerLoad* FLinkerLoad::FindExistingLinkerForImport(int32 Index) const
 	return FoundLinker;
 }
 
+
+void FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(UObject* OldObject, UObject* NewObject,
+	FUObjectSerializeContext* InLoadContext, bool bHideGarbageObjects)
+{
+	FLinkerLoad* OldObjectLinker = OldObject->GetLinker();
+	// if this thing doesn't have a linker, then it wasn't loaded off disk and all of this is moot
+	if (OldObjectLinker)
+	{
+		OldObjectLinker->PRIVATE_PatchNewObjectIntoExport(OldObject->GetLinkerIndex(), NewObject, InLoadContext,
+			bHideGarbageObjects);
+	}
+}
+
 /**
  * !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
  * CAUTION:  This function is potentially DANGEROUS.  Should only be used when you're really, really sure you know what you're doing.
@@ -650,36 +663,112 @@ FLinkerLoad* FLinkerLoad::FindExistingLinkerForImport(int32 Index) const
  * WARNING!!!	This function is potentially very dangerous!  It should only be used at very specific times, and in very specific cases.
  *				If you're unsure, DON'T TRY TO USE IT!!!
  */
-void FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(UObject* OldObject, UObject* NewObject)
+void FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(int32 OldExportIndex, UObject* NewObject,
+	FUObjectSerializeContext* InLoadContext, bool bHideGarbageObjects)
 {
-	// Cache off the old object's linker and export index.  We'll slide the new object in here.
-	FLinkerLoad* OldObjectLinker = OldObject->GetLinker();
-	// if this thing doesn't have a linker, then it wasn't loaded off disk and all of this is moot
-	if (OldObjectLinker)
+	if (!ExportMap.IsValidIndex(OldExportIndex))
 	{
-		const int32 CachedLinkerIndex = OldObject->GetLinkerIndex();
-		FObjectExport& ObjExport = OldObjectLinker->ExportMap[CachedLinkerIndex];
-		
-		// Since we don't copy the internal flags, the mirrored flags need can't be set on the new object as well
-		const EObjectFlags OldObjectFlags = OldObject->GetFlags() & ~(RF_MirroredGarbage);
+		return;
+	}
 
-		// Detach the old object to make room for the new
-		OldObject->ClearFlags(RF_NeedLoad|RF_NeedPostLoad|RF_NeedPostLoadSubobjects);
-		OldObject->SetLinker(nullptr, INDEX_NONE, true);
+	FObjectExport& ObjExport = ExportMap[OldExportIndex];
+	UObject* OldObject = ObjExport.Object;
 
-		// Copy flags from the old CDO.
-		NewObject->SetFlags(OldObjectFlags);
+	// MarkAsGarbage on an object will make it return IsValidChecked == false, and it should not be used.
+	// SavePackage will refuse to save it in this case, so we likewise should not give a pointer to it to
+	// imports from other packages; it should be treated as if it was deleted and InvalidateExport called
+	// on it instead. This is important during cook for imports of archetype objects that were deleted during
+	// blueprint compile.
+	bool bHideNewObject = bHideGarbageObjects && !IsValidChecked(NewObject);
+
+	if (OldObject != NewObject)
+	{
+		if (OldObject)
+		{
+			// Since we don't copy the internal flags from Old to New, the mirrored flags for internal flags
+			// need to not be copied as well.
+			const EObjectFlags OldObjectFlags = OldObject->GetFlags() & ~(RF_MirroredGarbage);
+
+			// Detach the old object to make room for the new
+			OldObject->ClearFlags(RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects);
+			OldObject->SetLinker(nullptr, INDEX_NONE, true /* bShouldDetachExisting */);
+
+			// Copy flags from the old CDO.
+			NewObject->SetFlags(OldObjectFlags);
+
+			// If the object was in the ObjLoaded queue (exported, but not yet serialized), swap out for our new object
+			FUObjectSerializeContext* LoadContext = InLoadContext ? InLoadContext
+				: FUObjectThreadContext::Get().GetSerializeContext();
+			if (LoadContext)
+			{
+				if (!LoadContext->PRIVATE_PatchNewObjectIntoExport(OldObject, NewObject))
+				{
+					// Make sure the new object gets PostLoad called on it if it needs it:
+					// it wasn't in the queue so add it ObjLoaded list
+					if (OldObjectFlags & RF_NeedPostLoad)
+					{
+						LoadContext->AddLoadedObject(NewObject);
+					}
+				}
+			}
+		}
+
+		// bExportLoadFailed = true may have been previously set to true, and we now have a valid object, so should we
+		// set it to false? Answer: No. Anything reading bExportLoadFailed will have first checked ObjExport.Object and
+		// just returned that if non-null. So bExportLoadFailed is only used if garbage collection happens and the
+		// NewObject is garbage collected. In that case, reloading the old object would be invalid; we need to reexecute
+		// blueprint compile or whatever else figured out how to construct the NewObject, rather than using the data
+		// that was serialized to disk for the old object.
 
 		// Move the new object into the old object's slot, so any references to this object will now reference the new
-		NewObject->SetLinker(OldObjectLinker, CachedLinkerIndex);
-		ObjExport.Object = NewObject;
+		if (!bHideNewObject)
+		{
+			NewObject->SetLinker(this, OldExportIndex);
+			ObjExport.Object = NewObject;
+		}
+	}
+	if (bHideNewObject)
+	{
+		NewObject->ClearFlags(RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects);
+		NewObject->SetLinker(nullptr, INDEX_NONE, true /* bShouldDetachExisting */);
+		ObjExport.bExportLoadFailed = true;
+	}
 
-		// If the object was in the ObjLoaded queue (exported, but not yet serialized), swap out for our new object
-		FUObjectThreadContext::Get().GetSerializeContext()->PRIVATE_PatchNewObjectIntoExport(OldObject, NewObject);
+	// Recursively call PRIVATE_PatchNewObjectIntoExport for every old child object in the linker map that matches
+	// a new child object, and recursively InvalidateExport for every old child object that doesn't have a match.
+	// We need to do this because a change in identity for the outer object implies a change in identity for the
+	// child objects.
+	// We have to use children in the linker map rather than children in the in-memory OldObject because children
+	// of the in-memory OldObject may have been renamed out of OldObject by e.g. blueprint reinstancing.
+	TArray<int32> OldChildExports;
+	FindDirectChildExportsFromExportTable(OldExportIndex, OldChildExports);
+	TMap<FName, UObject*> NewChildMap;
+	if (!bHideNewObject)
+	{
+		TArray<UObject*> NewChildren;
+		GetObjectsWithOuter(NewObject, NewChildren, false /* bIncludeNestedObjects */);
+		NewChildMap.Reserve(NewChildren.Num());
+		for (UObject* NewChild : NewChildren)
+		{
+			NewChildMap.Add(NewChild->GetFName(), NewChild);
+		}
+	}
+	for (int32 OldChildIndex : OldChildExports)
+	{
+		FObjectExport& OldChildExport = ExportMap[OldChildIndex];
+		UObject** NewChildPtr = NewChildMap.Find(OldChildExport.ObjectName);
+		if (NewChildPtr)
+		{
+			PRIVATE_PatchNewObjectIntoExport(OldChildIndex, *NewChildPtr, InLoadContext, bHideGarbageObjects);
+		}
+		else
+		{
+			InvalidateExportIndex(OldChildIndex, bHideGarbageObjects);
+		}
 	}
 }
 
-void FLinkerLoad::InvalidateExport(UObject* OldObject)
+void FLinkerLoad::InvalidateExport(UObject* OldObject, bool bHideGarbageObjects)
 {
 	FLinkerLoad* OldObjectLinker = OldObject->GetLinker();
 	const int32 CachedLinkerIndex = OldObject->GetLinkerIndex();
@@ -688,24 +777,64 @@ void FLinkerLoad::InvalidateExport(UObject* OldObject)
 	{
 		// Prevent any further loading as this export is now invalid
 		OldObject->ClearFlags(RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects);
+		bool bHideObject = bHideGarbageObjects && !IsValidChecked(OldObject);
+		if (bHideObject)
+		{
+			OldObject->SetLinker(nullptr, INDEX_NONE, true /* bShouldDetachExisting */);
+		}
 
 		FObjectExport& ObjExport = OldObjectLinker->ExportMap[CachedLinkerIndex];
 		ObjExport.bExportLoadFailed = true;
-	}
 
-	ForEachObjectWithOuter(OldObject, [OldObjectLinker](UObject* SubObject)
+		// Recursively call InvalidateExport for every child object in the linker map.
+		// We need to do this because an invalidation of an outer implies an invalidation of the child objects.
+		// We have to use children in the linker map rather than children in the in-memory OldObject because children
+		// of the in-memory object may have been renamed out of the object by e.g. blueprint reinstancing.
+		TArray<int32> ChildExports;
+		OldObjectLinker->FindDirectChildExportsFromExportTable(CachedLinkerIndex, ChildExports);
+		for (int32 ChildExport : ChildExports)
 		{
-			FLinkerLoad* OldSubObjectLinker = SubObject->GetLinker();
-			if (OldSubObjectLinker == OldObjectLinker)
-			{
-				const int32 SubObjectCachedLinkerIndex = SubObject->GetLinkerIndex();
-				if (OldObjectLinker->ExportMap.IsValidIndex(SubObjectCachedLinkerIndex))
-				{
-					FObjectExport& ObjExport = OldObjectLinker->ExportMap[SubObjectCachedLinkerIndex];
-					ObjExport.bExportLoadFailed = true;
-				}
-			}
-		});
+			OldObjectLinker->InvalidateExportIndex(ChildExport, bHideGarbageObjects);
+		}
+	}
+}
+
+void FLinkerLoad::FindDirectChildExportsFromExportTable(int32 ExportIndex, TArray<int32>& OutChildExports)
+{
+	int32 NumExports = ExportMap.Num();
+	for (int32 ChildIndex = 0; ChildIndex < NumExports; ++ChildIndex)
+	{
+		const FObjectExport& ChildExport = ExportMap[ChildIndex];
+		if (ChildExport.OuterIndex.IsExport() && ChildExport.OuterIndex.ToExport() == ExportIndex)
+		{
+			OutChildExports.Add(ChildIndex);
+		}
+	}
+}
+
+void FLinkerLoad::InvalidateExportIndex(int32 ExportIndex, bool bHideGarbageObjects)
+{
+	FObjectExport& ObjExport = ExportMap[ExportIndex];
+	UObject* OldObject = ObjExport.Object;
+	if (OldObject)
+	{
+		// Prevent any further loading as this export is now invalid
+		OldObject->ClearFlags(RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects);
+		bool bHideObject = bHideGarbageObjects && !IsValidChecked(OldObject);
+		if (bHideObject)
+		{
+			OldObject->SetLinker(nullptr, INDEX_NONE, true /* bShouldDetachExisting */);
+		}
+	}
+	ObjExport.bExportLoadFailed = true;
+
+	// Recursively call InvalidateExport for every child object in the linker map; see comment in InvalidateExport.
+	TArray<int32> ChildExports;
+	FindDirectChildExportsFromExportTable(ExportIndex, ChildExports);
+	for (int32 ChildExport : ChildExports)
+	{
+		InvalidateExportIndex(ChildExport, bHideGarbageObjects);
+	}
 }
 
 /**

@@ -2578,13 +2578,16 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 		{
 			BPGClass->UpdateCustomPropertyListForPostConstruction();
 
-			// patch new cdo into linker table:
-			if(OldCDO && ReinstancingJob.Reinstancer.IsValid())
+			// patch new class and cdo into linker table:
+			if (ReinstancingJob.Reinstancer.IsValid())
 			{
 				UBlueprint* CurrentBP = CastChecked<UBlueprint>(BPGClass->ClassGeneratedBy);
-				if(FLinkerLoad* CurrentLinker = CurrentBP->GetLinker())
+				UObject* NewCDO = CurrentBP->GeneratedClass->ClassDefaultObject;
+				FLinkerLoad* CurrentLinker = CurrentBP->GetLinker();
+				if (CurrentLinker)
 				{
 					int32 OldCDOIndex = INDEX_NONE;
+					int32 OldClassIndex = INDEX_NONE;
 
 					for (int32 i = 0; i < CurrentLinker->ExportMap.Num(); i++)
 					{
@@ -2597,16 +2600,27 @@ void FBlueprintCompilationManagerImpl::ReinstanceBatch(TArray<FReinstancingJob>&
 						// But in a Control Rig BP, multiple CDO can be in a package because custom UClasses are used to describe 
 						// the layout of RigVM Memory Storage. These UClasses and their CDO are serialzed with the package as well.
 						// Thus, we have to ensure that the export is not just a CDO, but also a CDO with the matching name
-						if ((ThisExport.ObjectFlags & RF_ClassDefaultObject) && (ThisExport.ObjectName == CurrentBP->GeneratedClass->ClassDefaultObject->GetFName()))
+						if ((ThisExport.ObjectFlags & RF_ClassDefaultObject) && (ThisExport.ObjectName == NewCDO->GetFName()))
 						{
 							OldCDOIndex = i;
-							break;
+						}
+						// Likewise we have to search by name for the class.
+						if (ThisExport.ObjectName == BPGClass->GetFName()
+							&& ThisExport.OuterIndex.IsNull() /* The class has to be a direct subobject of the package */
+							)
+						{
+							OldClassIndex = i;
 						}
 					}
 
-					if(OldCDOIndex != INDEX_NONE)
+					if (OldCDOIndex != INDEX_NONE)
 					{
-						FBlueprintEditorUtils::PatchNewCDOIntoLinker(CurrentBP->GeneratedClass->ClassDefaultObject, CurrentLinker, OldCDOIndex, InLoadContext);
+						CurrentLinker->PRIVATE_PatchNewObjectIntoExport(OldCDOIndex, NewCDO, InLoadContext);
+						NewCDO->CheckDefaultSubobjects();
+					}
+					if (OldClassIndex != INDEX_NONE)
+					{
+						CurrentLinker->PRIVATE_PatchNewObjectIntoExport(OldClassIndex, BPGClass, InLoadContext);
 					}
 				}
 			}

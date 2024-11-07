@@ -214,9 +214,7 @@ public:
 	 */
 	static UNREALED_API void LinkExternalDependencies(UBlueprint* Blueprint);
 
-	/**
-	 * Replace subobjects of CDO in linker
-	 */
+	UE_DEPRECATED(5.6, "Use FLinkerLoad::PRIVATE_PatchNewObjectIntoExport instead, which handles the subobjects. And note the comment on that function: both this deprecated function and the LinkerLoad function are coupled to the linker in complicated ways and should only be used in cases of blueprint reinstancing.")
 	static UNREALED_API void PatchCDOSubobjectsIntoExport(UObject* PreviousCDO, UObject* NewCDO);
 
 	/** Recreates class meta data */

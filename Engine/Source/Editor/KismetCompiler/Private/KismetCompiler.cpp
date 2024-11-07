@@ -5105,20 +5105,21 @@ void FKismetCompilerContext::CompileFunctions(EInternalCompilerFlags InternalFla
 
 			if( !Blueprint->HasAnyFlags(RF_BeingRegenerated) )
 			{
-				// Propagate the old CDO's properties to the new
 				if( OldCDO )
 				{
+					// Patch our export table. This also fixes up load flags
 					if (OldLinker && OldGenLinkerIdx != INDEX_NONE)
 					{
-						// If we have a list of objects that are loading, patch our export table. This also fixes up load flags
-						FBlueprintEditorUtils::PatchNewCDOIntoLinker(Blueprint->GeneratedClass->GetDefaultObject(), OldLinker, OldGenLinkerIdx, nullptr);
+						OldLinker->PRIVATE_PatchNewObjectIntoExport(OldGenLinkerIdx, Blueprint->GeneratedClass->GetDefaultObject());
 					}
+					// Also patch (or invalidate if no longer existing) subobjects of the class
+					FLinkerLoad::PRIVATE_PatchNewObjectIntoExport(TargetClass, TargetClass);
 
+					// Propagate the old CDO's properties to the new
 					UEditorEngine::FCopyPropertiesForUnrelatedObjectsParams CopyDetails;
 					CopyDetails.bCopyDeprecatedProperties = Blueprint->bIsRegeneratingOnLoad;
 					CopyDetails.bNotifyObjectReplacement = true; 
 					UEditorEngine::CopyPropertiesForUnrelatedObjects(OldCDO, NewCDO, CopyDetails);
-					FBlueprintEditorUtils::PatchCDOSubobjectsIntoExport(OldCDO, NewCDO);
 				}
 				else
 				{

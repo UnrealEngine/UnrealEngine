@@ -788,7 +788,10 @@ public:
 	 * WARNING!!!	This function is potentially very dangerous!  It should only be used at very specific times, and in very specific cases.
 	 *				If you're unsure, DON'T TRY TO USE IT!!!
 	 */
-	COREUOBJECT_API static void PRIVATE_PatchNewObjectIntoExport(UObject* OldObject, UObject* NewObject);
+	COREUOBJECT_API static void PRIVATE_PatchNewObjectIntoExport(UObject* OldObject, UObject* NewObject,
+		FUObjectSerializeContext* InLoadContext = nullptr, bool bHideGarbageObjects=true);
+	COREUOBJECT_API void PRIVATE_PatchNewObjectIntoExport(int32 OldExportIndex, UObject* NewObject,
+		FUObjectSerializeContext* InLoadContext = nullptr, bool bHideGarbageObjects = true);
 
 	/**
 	 * Wraps a call to the package linker's ResolveAllImports().
@@ -806,7 +809,7 @@ public:
 	 * Invalidates the future loading of a specific object, so that subsequent loads will fail
 	 * This is used to invalidate sub objects of a replaced object that may no longer be valid
 	 */
-	COREUOBJECT_API static void InvalidateExport(UObject* OldObject);
+	COREUOBJECT_API static void InvalidateExport(UObject* OldObject, bool bHideGarbageObjects = true);
 
 #if WITH_EDITOR
 	COREUOBJECT_API static bool GetPreloadingEnabled();
@@ -859,7 +862,16 @@ private:
 	void ReplaceExportIndexes(const FPackageIndex& OldIndex, const FPackageIndex& NewIndex);
 
 #endif // WITH_EDITOR
-
+	/**
+	 * Helper for recursion in PRIVATE_ForceLoadAllDependencies; searches the Export table to find
+	 * all children of the given ExportIndex. Does not search recursively - does not find children of children.
+	 */
+	void FindDirectChildExportsFromExportTable(int32 ExportIndex, TArray<int32>& OutChildExports);
+	/**
+	 * Recursive helper for InvalidateExport. Invalidates an export even if it does not have a UObject* in memory,
+	 * and recursively invalidates child exports.
+	 */
+	void InvalidateExportIndex(int32 ExportIndex, bool bHideGarbageObjects);
 
 	/**
 	 * Validate if the current linker may reference a certain package
