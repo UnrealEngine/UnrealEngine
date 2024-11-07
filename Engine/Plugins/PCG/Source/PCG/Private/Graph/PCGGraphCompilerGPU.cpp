@@ -646,7 +646,9 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 			DataInterface = DataInterfacePCGData;
 			break;
 		}
+		case EPCGDataType::BaseTexture:
 		case EPCGDataType::Texture:
+		case EPCGDataType::RenderTarget:
 		{
 			DataInterface = InOutContext.NewObject_AnyThread<UPCGTextureDataInterface>(InOutComputeGraph);
 			break;

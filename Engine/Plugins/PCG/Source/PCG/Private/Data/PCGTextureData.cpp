@@ -527,6 +527,12 @@ void UPCGTextureData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	AddUIDToCrc(Ar);
 }
 
+FTextureRHIRef UPCGTextureData::GetTextureRHI() const
+{
+	FTextureResource* Resource = Texture.IsValid() ? Texture->GetResource() : nullptr;
+	return Resource ? Resource->GetTextureRHI() : nullptr;
+}
+
 UPCGSpatialData* UPCGTextureData::CopyInternal(FPCGContext* Context) const
 {
 	UPCGTextureData* NewTextureData = FPCGContext::NewObject_AnyThread<UPCGTextureData>(Context);

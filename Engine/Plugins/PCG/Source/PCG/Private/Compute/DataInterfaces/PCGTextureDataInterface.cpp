@@ -20,6 +20,8 @@
 
 void UPCGTextureDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
+	// TODO: Support texture2d array, texture3d. UNiagaraDataInterfaceRenderTarget2D and related are useful references.
+
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("GetTexCoords"))
 		.AddReturnType(EShaderFundamentalType::Float, 2)
@@ -80,28 +82,16 @@ UComputeDataProvider* UPCGTextureDataInterface::CreateDataProvider(TObjectPtr<UO
 	check(!DownstreamInputPinLabelAliases.IsEmpty());
 	const TArray<FPCGTaggedData> TaggedDatas = Binding->InputDataCollection.GetInputsByPin(DownstreamInputPinLabelAliases[0]);
 
-	if (!TaggedDatas.IsEmpty())
+	if (!TaggedDatas.IsEmpty() && ensure(TaggedDatas[0].Data))
 	{
-		ensure(TaggedDatas.Num() == 1); // There should only be one texture data
-		ensure(TaggedDatas[0].Data->IsA<UPCGTextureData>());
+		// There should only be one texture data
+		// TODO: Bindless resources to handle multiple textures
+		ensure(TaggedDatas.Num() == 1); 
 
-		if (const UPCGTextureData* TextureData = Cast<UPCGTextureData>(TaggedDatas[0].Data))
-		{
-			const UTexture* Texture = TextureData->Texture.IsValid() ? TextureData->Texture.Get() : nullptr;
+		const UPCGBaseTextureData* BaseTextureData = Cast<UPCGBaseTextureData>(TaggedDatas[0].Data);
+		ensure(BaseTextureData);
 
-			// TODO: Support texture2d array, texture3d
-			// TODO: Bindless resources to handle multiple textures
-
-			if (Texture)
-			{
-				const FTextureResource* TextureResource = Texture->GetResource();
-
-				if (TextureResource && TextureResource->TextureRHI)
-				{
-					DataProvider->Texture = TextureResource->TextureRHI;
-				}
-			}
-		}
+		DataProvider->TextureRHI = BaseTextureData ? BaseTextureData->GetTextureRHI() : nullptr;
 	}
 
 	return DataProvider;
@@ -109,8 +99,7 @@ UComputeDataProvider* UPCGTextureDataInterface::CreateDataProvider(TObjectPtr<UO
 
 FComputeDataProviderRenderProxy* UPCGTextureDataProvider::GetRenderProxy()
 {
-	FPCGTextureDataProviderProxy* Proxy = new FPCGTextureDataProviderProxy(Texture);
-	return Proxy;
+	return new FPCGTextureDataProviderProxy(TextureRHI);
 }
 
 bool FPCGTextureDataProviderProxy::IsValid(FValidationData const& InValidationData) const
@@ -129,7 +118,7 @@ void FPCGTextureDataProviderProxy::GatherDispatchData(FDispatchData const& InDis
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
-		Parameters.Texture = Texture ? (FRHITexture*)Texture : (FRHITexture*)GBlackTexture->TextureRHI;
+		Parameters.Texture = TextureRHI ? (FRHITexture*)TextureRHI : (FRHITexture*)GBlackTexture->TextureRHI;
 		Parameters.Sampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	}
 }

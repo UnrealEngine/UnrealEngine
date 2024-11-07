@@ -43,14 +43,14 @@ public:
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
 
-	FTextureRHIRef Texture;
+	FTextureRHIRef TextureRHI = nullptr;
 };
 
 class FPCGTextureDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FPCGTextureDataProviderProxy(FTextureRHIRef InTexture)
-		: Texture(InTexture)
+	FPCGTextureDataProviderProxy(FTextureRHIRef InTextureRHI)
+		: TextureRHI(InTextureRHI)
 	{}
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
@@ -61,5 +61,5 @@ public:
 protected:
 	using FParameters = FPCGTextureDataInterfaceParameters;
 
-	FTextureRHIRef Texture = nullptr;
+	FTextureRHIRef TextureRHI = nullptr;
 };

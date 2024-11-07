@@ -47,7 +47,7 @@ namespace PCGComputeConstants
 	constexpr int POINT_STEEPNESS_ATTRIBUTE_ID = 8;
 
 	/** PCG data types supported in GPU node inputs. */
-	constexpr EPCGDataType AllowedInputTypes = EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::Landscape | EPCGDataType::Texture;
+	constexpr EPCGDataType AllowedInputTypes = EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::Landscape | EPCGDataType::BaseTexture;
 
 	/** PCG data types supported in GPU node outputs. */
 	constexpr EPCGDataType AllowedOutputTypes = EPCGDataType::Point | EPCGDataType::Param;

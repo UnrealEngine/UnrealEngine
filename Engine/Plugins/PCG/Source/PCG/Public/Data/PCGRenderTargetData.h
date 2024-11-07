@@ -4,6 +4,8 @@
 
 #include "Data/PCGTextureData.h"
 
+#include "RHI.h"
+
 #include "PCGRenderTargetData.generated.h"
 
 class UTextureRenderTarget2D;
@@ -21,6 +23,9 @@ public:
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	// ~End UPCGData interface
 
+	//~Begin UPCGBaseTextureData interface
+	virtual FTextureRHIRef GetTextureRHI() const override;
+	//~End UPCGBaseTextureData interface
 
 	//~Begin UPCGSpatialData interface
 protected:

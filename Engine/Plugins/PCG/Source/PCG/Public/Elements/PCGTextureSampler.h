@@ -146,6 +146,8 @@ public:
 
 	TObjectPtr<UPCGTextureData> TextureData;
 
+	bool bTransformInitialized = false;
+
 	FTransform Transform;
 
 protected:

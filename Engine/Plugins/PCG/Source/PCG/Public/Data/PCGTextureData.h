@@ -4,6 +4,8 @@
 
 #include "Data/PCGSurfaceData.h"
 
+#include "RHI.h"
+
 #include "PCGTextureData.generated.h"
 
 class UPCGSpatialData;
@@ -78,6 +80,8 @@ public:
 	bool SamplePointLocal(const FVector2D& LocalPosition, FVector4& OutColor, float& OutDensity) const;
 
 	virtual bool IsValid() const;
+
+	virtual FTextureRHIRef GetTextureRHI() const PURE_VIRTUAL(UPCGBaseTextureData::GetTextureResource, return nullptr;);
 
 protected:
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -165,11 +169,15 @@ public:
 	/** Data is successfully initialized and is ready to use. */
 	PCG_API bool IsSuccessfullyInitialized() const { return bSuccessfullyInitialized; }
 
-	// ~Begin UPCGData interface
+	//~Begin UPCGData interface
 	virtual EPCGDataType GetDataType() const override { return EPCGDataType::Texture; }
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
-	// ~End UPCGData interface
+	//~End UPCGData interface
 
+	//~Begin UPCGBaseTextureData interface
+	virtual FTextureRHIRef GetTextureRHI() const override;
+	//~End UPCGBaseTextureData interface
+	
 	//~Begin UPCGSpatialData interface
 protected:
 	virtual UPCGSpatialData* CopyInternal(FPCGContext* Context) const override;

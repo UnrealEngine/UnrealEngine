@@ -47,6 +47,14 @@ void UPCGRenderTargetData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	AddUIDToCrc(Ar);
 }
 
+FTextureRHIRef UPCGRenderTargetData::GetTextureRHI() const
+{
+	// TODO: This makes no attempt to actually acquire the resource after it has been written or, nor does it ensure
+	// resource transitions/barriers. Only works if RT is already populated and does not work if RT is rendered every frame.
+	FTextureResource* Resource = RenderTarget ? RenderTarget->GetResource() : nullptr;
+	return Resource ? Resource->GetTextureRHI() : nullptr;
+}
+
 UPCGSpatialData* UPCGRenderTargetData::CopyInternal(FPCGContext* Context) const
 {
 	UPCGRenderTargetData* NewRenderTargetData = FPCGContext::NewObject_AnyThread<UPCGRenderTargetData>(Context);
