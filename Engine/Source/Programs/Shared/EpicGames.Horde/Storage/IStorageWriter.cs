@@ -148,7 +148,7 @@ namespace EpicGames.Horde.Storage
 		async Task CheckForFlushAsync(CancellationToken cancellationToken = default)
 		{
 			int numItems = _request.AddAliases.Count + _request.RemoveAliases.Count + _request.AddRefs.Count + _request.RemoveRefs.Count;
-			if (numItems > 1000)
+			if (numItems >= 100)
 			{
 				await FlushAsync(cancellationToken);
 			}
@@ -157,8 +157,11 @@ namespace EpicGames.Horde.Storage
 		/// <inheritdoc/>
 		public async Task FlushAsync(CancellationToken cancellationToken = default)
 		{
-			await _storageBackend.UpdateMetadataAsync(_request, cancellationToken);
-			_request = new UpdateMetadataRequest();
+			if (_request.AddAliases.Count > 0 || _request.RemoveAliases.Count > 0 || _request.AddRefs.Count > 0 || _request.RemoveRefs.Count > 0)
+			{
+				await _storageBackend.UpdateMetadataAsync(_request, cancellationToken);
+				_request = new UpdateMetadataRequest();
+			}
 		}
 	}
 }
