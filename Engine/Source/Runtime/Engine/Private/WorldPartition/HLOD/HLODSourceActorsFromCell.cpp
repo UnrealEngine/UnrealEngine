@@ -28,6 +28,8 @@ ULevelStreaming* UWorldPartitionHLODSourceActorsFromCell::LoadSourceActors(bool&
 	UWorldPartitionLevelStreamingDynamic* LevelStreaming = UWorldPartitionLevelStreamingDynamic::LoadInEditor(World, LevelStreamingName, Actors);
 	check(LevelStreaming);
 
+	LevelStreaming->GetWorldPartitionRuntimeCell()->RuntimeCellData->DebugName = HLODActor->GetActorNameOrLabel();
+
 	if (!LevelStreaming->GetLoadSucceeded())
 	{
 		bOutDirty = true;

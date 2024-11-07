@@ -99,6 +99,7 @@ UWorldPartitionLevelStreamingDynamic* UWorldPartitionLevelStreamingDynamic::Load
 
 	// Assign a dummy runtime cell to ensure that code that is testing for IsWorldPartitionRuntimeCell() behaves as expected
 	UWorldPartitionRuntimeLevelStreamingCell* StreamingCell = NewObject<UWorldPartitionRuntimeLevelStreamingCell>(LevelStreaming, NAME_None, RF_Transient);
+	StreamingCell->RuntimeCellData = NewObject<UWorldPartitionRuntimeCellData>(StreamingCell);
 	LevelStreaming->StreamingCell = StreamingCell;
 	
 	LevelStreaming->LevelTransform = FTransform::Identity;
