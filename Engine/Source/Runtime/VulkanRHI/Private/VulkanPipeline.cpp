@@ -224,6 +224,7 @@ FVulkanPipeline::~FVulkanPipeline()
 FVulkanComputePipeline::FVulkanComputePipeline(FVulkanDevice* InDevice, FVulkanComputeShader* InShader)
 	: FVulkanPipeline(InDevice)
 	, FRHIComputePipelineState(InShader)
+	, bUsesBindless(InShader->UsesBindless())
 {
 	INC_DWORD_STAT(STAT_VulkanNumComputePSOs);
 }
@@ -1380,7 +1381,7 @@ bool FVulkanPipelineStateCacheManager::CreateGfxPipelineFromEntry(FVulkanRHIGrap
 		PipelineInfo.pNext = (void*)&PipelineFragmentShadingRate;
 	}
 
-	if (Device->SupportsBindless())
+	if (PSO->UsesBindless())
 	{
 		PipelineInfo.flags |= VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
 	}
@@ -1720,7 +1721,7 @@ FVulkanShaderHashes::FVulkanShaderHashes()
 	Hash = 0;
 }
 
-FVulkanLayout* FVulkanPipelineStateCacheManager::FindOrAddLayout(const FVulkanDescriptorSetsLayoutInfo& DescriptorSetLayoutInfo, bool bGfxLayout)
+FVulkanLayout* FVulkanPipelineStateCacheManager::FindOrAddLayout(const FVulkanDescriptorSetsLayoutInfo& DescriptorSetLayoutInfo, bool bGfxLayout, bool bUsesBindless)
 {
 	FScopeLock Lock(&LayoutMapCS);
 	if (FVulkanLayout** FoundLayout = LayoutMap.Find(DescriptorSetLayoutInfo))
@@ -1729,7 +1730,7 @@ FVulkanLayout* FVulkanPipelineStateCacheManager::FindOrAddLayout(const FVulkanDe
 		return *FoundLayout;
 	}
 
-	FVulkanLayout* Layout = new FVulkanLayout(Device, bGfxLayout);
+	FVulkanLayout* Layout = new FVulkanLayout(Device, bGfxLayout, bUsesBindless);
 	Layout->DescriptorSetLayout.CopyFrom(DescriptorSetLayoutInfo);
 	Layout->Compile(DSetLayoutMap);
 
@@ -1771,54 +1772,54 @@ void FVulkanPipelineStateCacheManager::CreateGfxEntry(const FGraphicsPipelineSta
 		const FBoundShaderStateInput& BSI = PSOInitializer.BoundShaderState;
 
 		FUniformBufferGatherInfo UBGatherInfo;
+		uint32 NumActiveShaders = 0;
+		uint32 NumBindlessShaders = 0;
+
+		auto ProcessShaderStage = [&DescriptorSetLayoutInfo, &UBGatherInfo, &NumActiveShaders, &NumBindlessShaders](VkShaderStageFlagBits StageFlag, ShaderStage::EStage Stage, FVulkanShader* Shader)
+		{
+			if (Shader)
+			{
+				const FVulkanShaderHeader& Header = Shader->GetCodeHeader();
+				DescriptorSetLayoutInfo.ProcessBindingsForStage(StageFlag, Stage, Header, UBGatherInfo);
+				NumActiveShaders++;
+				if (Shader->UsesBindless())
+				{
+					NumBindlessShaders++;
+				}
+			}
+		};
 
 		if (Shaders[ShaderStage::Vertex])
 		{
 			const FVulkanShaderHeader& VSHeader = Shaders[ShaderStage::Vertex]->GetCodeHeader();
 			VertexInputState.Generate(ResourceCast(PSOInitializer.BoundShaderState.VertexDeclarationRHI), VSHeader.InOutMask);
-
-			DescriptorSetLayoutInfo.ProcessBindingsForStage(VK_SHADER_STAGE_VERTEX_BIT, ShaderStage::Vertex, VSHeader, UBGatherInfo);
 		}
 
-		if (Shaders[ShaderStage::Pixel])
+		if (Shaders[ShaderStage::Pixel] && Shaders[ShaderStage::Pixel]->GetCodeHeader().InputAttachmentInfos.Num())
 		{
-			const FVulkanShaderHeader& PSHeader = Shaders[ShaderStage::Pixel]->GetCodeHeader();
-			DescriptorSetLayoutInfo.ProcessBindingsForStage(VK_SHADER_STAGE_FRAGMENT_BIT, ShaderStage::Pixel, PSHeader, UBGatherInfo);
-
-			if (PSHeader.InputAttachmentInfos.Num())
-			{
-				// input attachements can't exist in a first sub-pass
-				check(PSOInitializer.SubpassHint != ESubpassHint::None);
-				check(PSOInitializer.SubpassIndex != 0);
-			}
+			// input attachements can't exist in a first sub-pass
+			check(PSOInitializer.SubpassHint != ESubpassHint::None);
+			check(PSOInitializer.SubpassIndex != 0);
 		}
+
+		ProcessShaderStage(VK_SHADER_STAGE_VERTEX_BIT, ShaderStage::Vertex, Shaders[ShaderStage::Vertex]);
+		ProcessShaderStage(VK_SHADER_STAGE_FRAGMENT_BIT, ShaderStage::Pixel, Shaders[ShaderStage::Pixel]);
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-		if (Shaders[ShaderStage::Mesh])
-		{
-			const FVulkanShaderHeader& MSHeader = Shaders[ShaderStage::Mesh]->GetCodeHeader();
-			DescriptorSetLayoutInfo.ProcessBindingsForStage(VK_SHADER_STAGE_MESH_BIT_EXT, ShaderStage::Mesh, MSHeader, UBGatherInfo);
-		}
-
-		if (Shaders[ShaderStage::Task])
-		{
-			const FVulkanShaderHeader& TSHeader = Shaders[ShaderStage::Task]->GetCodeHeader();
-			DescriptorSetLayoutInfo.ProcessBindingsForStage(VK_SHADER_STAGE_TASK_BIT_EXT, ShaderStage::Task, TSHeader, UBGatherInfo);
-		}
+		ProcessShaderStage(VK_SHADER_STAGE_MESH_BIT_EXT, ShaderStage::Mesh, Shaders[ShaderStage::Mesh]);
+		ProcessShaderStage(VK_SHADER_STAGE_TASK_BIT_EXT, ShaderStage::Task, Shaders[ShaderStage::Task]);
 #endif
 
 #if VULKAN_SUPPORTS_GEOMETRY_SHADERS
-		if (Shaders[ShaderStage::Geometry])
-		{
-			const FVulkanShaderHeader& GSHeader = Shaders[ShaderStage::Geometry]->GetCodeHeader();
-			DescriptorSetLayoutInfo.ProcessBindingsForStage(VK_SHADER_STAGE_GEOMETRY_BIT, ShaderStage::Geometry, GSHeader, UBGatherInfo);
-		}
+		ProcessShaderStage(VK_SHADER_STAGE_GEOMETRY_BIT, ShaderStage::Geometry, Shaders[ShaderStage::Geometry]);
 #endif
+
+		checkf((NumBindlessShaders == 0) || (NumBindlessShaders == NumActiveShaders), TEXT("All shaders must be bindless or non-bindless."));
 
 		// Second pass
 		const int32 NumImmutableSamplers = PSOInitializer.ImmutableSamplerState.ImmutableSamplers.Num();
 		TArrayView<FRHISamplerState*> ImmutableSamplers(NumImmutableSamplers > 0 ? &(FRHISamplerState*&)PSOInitializer.ImmutableSamplerState.ImmutableSamplers[0] : nullptr, NumImmutableSamplers);
-		DescriptorSetLayoutInfo.FinalizeBindings<false>(*Device, UBGatherInfo, ImmutableSamplers);
+		DescriptorSetLayoutInfo.FinalizeBindings<false>(*Device, UBGatherInfo, ImmutableSamplers, (NumBindlessShaders != 0));
 	}
 
 	OutGfxEntry->SubpassIndex = PSOInitializer.SubpassIndex;
@@ -1976,13 +1977,23 @@ FVulkanRHIGraphicsPipelineState::FVulkanRHIGraphicsPipelineState(FVulkanDevice* 
 #endif
 	VulkanShaders[ShaderStage::Pixel] = static_cast<FVulkanPixelShader*>(PSOInitializer_.BoundShaderState.PixelShaderRHI);
 
-	for (int ShaderStageIndex = 0; ShaderStageIndex < ShaderStage::NumGraphicsStages; ShaderStageIndex++)
+	uint32 ActiveShaderCount = 0;
+	uint32 BindlessShaderCount = 0;
+	for (int32 ShaderStageIndex = 0; ShaderStageIndex < ShaderStage::NumGraphicsStages; ShaderStageIndex++)
 	{
 		if (VulkanShaders[ShaderStageIndex] != nullptr)
 		{
 			VulkanShaders[ShaderStageIndex]->AddRef();
+
+			ActiveShaderCount++;
+			if (VulkanShaders[ShaderStageIndex]->UsesBindless())
+			{
+				BindlessShaderCount++;
+			}
 		}
 	}
+	checkf((BindlessShaderCount == 0) || (ActiveShaderCount == BindlessShaderCount), TEXT("Pipelines can't be created with mix of bindless and non-bindless shaders."));
+	bUsesBindless = (BindlessShaderCount != 0);
 
 #if VULKAN_PSO_CACHE_DEBUG
 	PixelShaderRHI = PSOInitializer_.BoundShaderState.PixelShaderRHI;
@@ -2119,7 +2130,7 @@ FGraphicsPipelineStateRHIRef FVulkanPipelineStateCacheManager::RHICreateGraphics
 		SCOPE_CYCLE_COUNTER(STAT_VulkanPSOCreationTime);
 		NewPSO = new FVulkanRHIGraphicsPipelineState(Device, Initializer, Desc, &Key);
 		{
-			FVulkanLayout* Layout = FindOrAddLayout(DescriptorSetLayoutInfo, true);
+			FVulkanLayout* Layout = FindOrAddLayout(DescriptorSetLayoutInfo, true, NewPSO->UsesBindless());
 			NewPSO->Layout = Layout;
 			NewPSO->bHasInputAttachments = Layout->GetDescriptorSetsLayout().HasInputAttachments();
 		}
@@ -2282,8 +2293,8 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipelineF
 	const FVulkanShaderHeader& CSHeader = Shader->GetCodeHeader();
 	FUniformBufferGatherInfo UBGatherInfo;
 	DescriptorSetLayoutInfo.ProcessBindingsForStage(VK_SHADER_STAGE_COMPUTE_BIT, ShaderStage::Compute, CSHeader, UBGatherInfo);
-	DescriptorSetLayoutInfo.FinalizeBindings<true>(*Device, UBGatherInfo, TArrayView<FRHISamplerState*>());
-	FVulkanLayout* Layout = FindOrAddLayout(DescriptorSetLayoutInfo, false);
+	DescriptorSetLayoutInfo.FinalizeBindings<true>(*Device, UBGatherInfo, TArrayView<FRHISamplerState*>(), Shader->UsesBindless());
+	FVulkanLayout* Layout = FindOrAddLayout(DescriptorSetLayoutInfo, false, Shader->UsesBindless());
 	checkSlow(!Layout->IsGfxLayout());
 
 	TRefCountPtr<FVulkanShaderModule> ShaderModule = Shader->GetOrCreateHandle(Layout, Layout->GetDescriptorSetLayoutHash());
@@ -2299,7 +2310,7 @@ FVulkanComputePipeline* FVulkanPipelineStateCacheManager::CreateComputePipelineF
 	PipelineInfo.stage.pName = EntryPoint;
 	PipelineInfo.layout = Layout->GetPipelineLayout();
 
-	if (Device->SupportsBindless())
+	if (Shader->UsesBindless())
 	{
 		PipelineInfo.flags |= VK_PIPELINE_CREATE_DESCRIPTOR_BUFFER_BIT_EXT;
 	}

@@ -187,6 +187,16 @@ public:
 
 	TArray<FUniformBufferStaticSlot>& StaticSlots;
 
+	void SetUsesBindless(bool bValue)
+	{
+		bUsesBindless = bValue;
+	}
+
+	bool UsesBindless() const
+	{
+		return bUsesBindless;
+	}
+
 protected:
 
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
@@ -198,6 +208,7 @@ protected:
 	FVulkanShaderHeader				CodeHeader;
 	TMap<uint32, TRefCountPtr<FVulkanShaderModule>>	ShaderModules;
 	const EShaderFrequency			Frequency;
+	bool							bUsesBindless = false;
 
 protected:
 	class FSpirvContainer

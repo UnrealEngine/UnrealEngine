@@ -114,7 +114,7 @@ public:
 	void ProcessBindingsForStage(VkShaderStageFlagBits StageFlags, ShaderStage::EStage DescSetStage, const FVulkanShaderHeader& CodeHeader, FUniformBufferGatherInfo& OutUBGatherInfo) const;
 
 	template<bool bIsCompute>
-	void FinalizeBindings(const FVulkanDevice& Device, const FUniformBufferGatherInfo& UBGatherInfo, const TArrayView<FRHISamplerState*>& ImmutableSamplers);
+	void FinalizeBindings(const FVulkanDevice& Device, const FUniformBufferGatherInfo& UBGatherInfo, const TArrayView<FRHISamplerState*>& ImmutableSamplers, bool bUsesBindless);
 
 	void GenerateHash(const TArrayView<FRHISamplerState*>& ImmutableSamplers, VkPipelineBindPoint InBindPoint);
 
@@ -928,7 +928,7 @@ private:
 class FVulkanLayout : public VulkanRHI::FDeviceChild
 {
 public:
-	FVulkanLayout(FVulkanDevice* InDevice, bool InGfxLayout);
+	FVulkanLayout(FVulkanDevice* InDevice, bool InGfxLayout, bool InUsesBindless);
 	virtual ~FVulkanLayout();
 
 	bool IsGfxLayout() const
@@ -943,7 +943,7 @@ public:
 
 	inline VkPipelineLayout GetPipelineLayout() const
 	{
-		return Device->SupportsBindless() ? Device->GetBindlessDescriptorManager()->GetPipelineLayout() : PipelineLayout;
+		return bUsesBindless ? Device->GetBindlessDescriptorManager()->GetPipelineLayout() : PipelineLayout;
 	}
 
 	inline bool HasDescriptors() const
@@ -958,6 +958,7 @@ public:
 
 protected:
 	const bool bIsGfxLayout;
+	const bool bUsesBindless;
 	FVulkanDescriptorSetsLayout	DescriptorSetLayout;
 	VkPipelineLayout			PipelineLayout;
 

@@ -148,12 +148,12 @@ struct FVulkanResourceBinder
 	// Even if no resource are bound when bindless is enabled, we still need to process the Resource Table to go through proper validation
 	const bool bBindless;
 
-	FVulkanResourceBinder(FVulkanCommandListContext& InContext, EShaderFrequency InFrequency, PendingStateType* InPendingState)
+	FVulkanResourceBinder(FVulkanCommandListContext& InContext, EShaderFrequency InFrequency, PendingStateType* InPendingState, bool InUsesBindless)
 		: Context(InContext)
 		, Frequency(InFrequency)
 		, Stage((InFrequency == SF_Compute) ? ShaderStage::Compute : ShaderStage::GetStageForFrequency(InFrequency))
 		, PendingState(InPendingState)
-		, bBindless(InContext.GetDevice()->SupportsBindless())
+		, bBindless(InUsesBindless)
 	{
 	}
 
@@ -215,7 +215,7 @@ void FVulkanCommandListContext::SetResourcesFromTables(const ShaderType* Shader)
 
 	if (Frequency == SF_Compute)
 	{
-		FVulkanResourceBinder Binder(*this, Frequency, PendingComputeState);
+		FVulkanResourceBinder Binder(*this, Frequency, PendingComputeState, Shader->UsesBindless());
 		UE::RHI::Private::SetUniformBufferResourcesFromTables(
 			Binder
 			, *Shader
@@ -228,7 +228,7 @@ void FVulkanCommandListContext::SetResourcesFromTables(const ShaderType* Shader)
 	}
 	else
 	{
-		FVulkanResourceBinder Binder(*this, Frequency, PendingGfxState);
+		FVulkanResourceBinder Binder(*this, Frequency, PendingGfxState, Shader->UsesBindless());
 		UE::RHI::Private::SetUniformBufferResourcesFromTables(
 			Binder
 			, *Shader

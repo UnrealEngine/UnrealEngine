@@ -522,7 +522,7 @@ private:
 
 	VkResult CreateVKPipeline(FVulkanRHIGraphicsPipelineState* PSO, FVulkanShader* Shaders[ShaderStage::NumGraphicsStages], const VkGraphicsPipelineCreateInfo& PipelineInfo, FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType PSOCompileType);
 
-	FVulkanLayout* FindOrAddLayout(const FVulkanDescriptorSetsLayoutInfo& DescriptorSetLayoutInfo, bool bGfxLayout);
+	FVulkanLayout* FindOrAddLayout(const FVulkanDescriptorSetsLayoutInfo& DescriptorSetLayoutInfo, bool bGfxLayout, bool bUsesBindless);
 	FVulkanComputePipeline* CreateComputePipelineFromShader(FVulkanComputeShader* Shader);
 
 	/** LRU Related functions */
@@ -673,20 +673,28 @@ public:
 	FVulkanComputePipeline(FVulkanDevice* InDevice, FVulkanComputeShader* InShader);
 	virtual ~FVulkanComputePipeline();
 
-	inline const FVulkanShaderHeader& GetShaderCodeHeader() const
+	const FVulkanShaderHeader& GetShaderCodeHeader() const
 	{
 		return ResourceCast(GetComputeShader())->GetCodeHeader();
 	}
 
-	inline const FVulkanLayout& GetLayout() const
+	const FVulkanLayout& GetLayout() const
 	{
 		return *Layout;
 	}
 
-	inline void Bind(VkCommandBuffer CmdBuffer)
+	void Bind(VkCommandBuffer CmdBuffer)
 	{
 		VulkanRHI::vkCmdBindPipeline(CmdBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, Pipeline);
 	}
+
+	bool UsesBindless() const
+	{
+		return bUsesBindless;
+	}
+
+protected:
+	const bool bUsesBindless;
 };
 
 class FVulkanRHIGraphicsPipelineState : public FRHIGraphicsPipelineState
@@ -749,9 +757,15 @@ public:
 	FVulkanShader::FSpirvCode GetPatchedSpirvCode(FVulkanShader* Shader);
 	void PurgeShaderModules(FVulkanShader*const* Shaders);
 
+	bool UsesBindless() const
+	{
+		return bUsesBindless;
+	}
+
 
 	bool								bHasInputAttachments = false;
 	bool								bIsRegistered;
+	bool								bUsesBindless = false;
 
 	uint64								ShaderKeys[ShaderStage::NumGraphicsStages];
 	TEnumAsByte<EPrimitiveType>			PrimitiveType;

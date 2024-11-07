@@ -22,10 +22,10 @@ extern TAutoConsoleVariable<int32> GDynamicGlobalUBs;
 class FVulkanCommonPipelineDescriptorState : public VulkanRHI::FDeviceChild
 {
 public:
-	FVulkanCommonPipelineDescriptorState(FVulkanDevice* InDevice, uint32 InMaxNumSets)
+	FVulkanCommonPipelineDescriptorState(FVulkanDevice* InDevice, uint32 InMaxNumSets, bool InUsesBindless)
 		: VulkanRHI::FDeviceChild(InDevice)
 		, MaxNumSets(InMaxNumSets)
-		, bUseBindless(InDevice->SupportsBindless())
+		, bUseBindless(InUsesBindless)
 	{
 	}
 
