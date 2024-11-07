@@ -4,16 +4,18 @@
 	HeightFogComponent.cpp: Height fog implementation.
 =============================================================================*/
 
+#include "Components/ExponentialHeightFogComponent.h"
 #include "GameFramework/Info.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Engine/World.h"
 #include "SceneInterface.h"
 #include "Engine/Texture2D.h"
-#include "Components/ExponentialHeightFogComponent.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Net/UnrealNetwork.h"
 #include "Components/BillboardComponent.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(ExponentialHeightFogComponent)
 
 UExponentialHeightFogComponent::UExponentialHeightFogComponent(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
