@@ -224,9 +224,19 @@ struct STATETREEMODULE_API FStateTreeTransitionRequest
 
 	FStateTreeTransitionRequest() = default;
 
-	explicit FStateTreeTransitionRequest(const FStateTreeStateHandle InTargetState, const EStateTreeTransitionPriority InPriority = EStateTreeTransitionPriority::Normal)
+	explicit FStateTreeTransitionRequest(const FStateTreeStateLink& InStateLink)
+		: TargetState(InStateLink.StateHandle)
+		, Fallback(InStateLink.Fallback)
+	{
+	}
+
+	explicit FStateTreeTransitionRequest(
+		const FStateTreeStateHandle InTargetState, 
+		const EStateTreeTransitionPriority InPriority = EStateTreeTransitionPriority::Normal,
+		const EStateTreeSelectionFallback InFallback = EStateTreeSelectionFallback::None)
 		: TargetState(InTargetState)
 		, Priority(InPriority)
+		, Fallback(InFallback)
 	{
 	}
 
@@ -249,6 +259,10 @@ struct STATETREEMODULE_API FStateTreeTransitionRequest
 	/** Priority of the transition. */
 	UPROPERTY(EditDefaultsOnly, Category = "Default")
 	EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal;
+
+	/** Fallback of the transition if it fails to select the target state */
+	UPROPERTY(EditDefaultsOnly, Category = "Default")
+	EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None;
 };
 
 

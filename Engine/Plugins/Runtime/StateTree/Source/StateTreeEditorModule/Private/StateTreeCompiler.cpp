@@ -986,11 +986,6 @@ bool FStateTreeCompiler::CreateStateTransitions()
 
 			CompactTransition.bTransitionEnabled = Transition.bTransitionEnabled;
 
-			if (Transition.State.LinkType == EStateTreeTransitionType::NextSelectableState)
-			{
-				CompactTransition.Fallback = EStateTreeSelectionFallback::NextSelectableSibling;
-			}
-
 			if (Transition.bDelayTransition)
 			{
 				CompactTransition.Delay.Set(Transition.DelayDuration, Transition.DelayRandomVariance);
@@ -1024,7 +1019,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 			}
 			
 			CompactTransition.State = FStateTreeStateHandle::Invalid;
-			if (!ResolveTransitionState(SourceState, Transition.State, CompactTransition.State))
+			if (!ResolveTransitionStateAndFallback(SourceState, Transition.State, CompactTransition.State, CompactTransition.Fallback))
 			{
 				bTransitionSucceeded = false;
 				continue;
@@ -1442,7 +1437,7 @@ T* FStateTreeCompiler::CreateNodeWithSharedInstanceData(UStateTreeState* State, 
 	return RawNode.GetMutablePtr<T>();
 }
 
-bool FStateTreeCompiler::ResolveTransitionState(const UStateTreeState* SourceState, const FStateTreeStateLink& Link, FStateTreeStateHandle& OutTransitionHandle) const 
+bool FStateTreeCompiler::ResolveTransitionStateAndFallback(const UStateTreeState* SourceState, const FStateTreeStateLink& Link, FStateTreeStateHandle& OutTransitionHandle, EStateTreeSelectionFallback& OutFallback) const 
 {
 	if (Link.LinkType == EStateTreeTransitionType::GotoState)
 	{
@@ -1496,26 +1491,31 @@ bool FStateTreeCompiler::ResolveTransitionState(const UStateTreeState* SourceSta
 	else if(Link.LinkType == EStateTreeTransitionType::Failed)
 	{
 		OutTransitionHandle = FStateTreeStateHandle::Failed;
-		return true;
 	}
 	else if(Link.LinkType == EStateTreeTransitionType::Succeeded)
 	{
 		OutTransitionHandle = FStateTreeStateHandle::Succeeded;
-		return true;
 	}
 	else if(Link.LinkType == EStateTreeTransitionType::None)
 	{
 		OutTransitionHandle = FStateTreeStateHandle::Invalid;
-		return true;
 	}
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	else if (Link.LinkType == EStateTreeTransitionType::NotSet)
 	{
 		OutTransitionHandle = FStateTreeStateHandle::Invalid;
-		return false;
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	
+
+	if (Link.LinkType == EStateTreeTransitionType::NextSelectableState)
+	{
+		OutFallback = EStateTreeSelectionFallback::NextSelectableSibling;
+	}
+	else
+	{
+		OutFallback = EStateTreeSelectionFallback::None;
+	}
+
 	return true;
 }
 
@@ -1609,7 +1609,7 @@ bool FStateTreeCompiler::CompileAndValidateNode(const UStateTreeState* SourceSta
 			{
 				FStateTreeStateLink& StateLink = *static_cast<FStateTreeStateLink*>(const_cast<void*>(It->Value));
 
-				if (!ResolveTransitionState(SourceState, StateLink, StateLink.StateHandle))
+				if (!ResolveTransitionStateAndFallback(SourceState, StateLink, StateLink.StateHandle, StateLink.Fallback))
 				{
 					return false;
 				}

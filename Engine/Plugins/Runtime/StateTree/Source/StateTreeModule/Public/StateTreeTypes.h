@@ -1080,7 +1080,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Handle of the linked state. */
 	UPROPERTY()
-	FStateTreeStateHandle StateHandle; 
+	FStateTreeStateHandle StateHandle;
+
+	/** Fallback of the transition if it fails to select the target state */
+	UPROPERTY()
+	EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None;
 };
 
 template<>

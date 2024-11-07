@@ -725,7 +725,7 @@ void FStateTreeExecutionContext::RequestTransition(const FStateTreeTransitionReq
 		
 		STATETREE_LOG(Verbose, TEXT("Request transition to '%s' at priority %s"), *GetSafeStateName(*CurrentlyProcessedFrame, Request.TargetState), *UEnum::GetDisplayValueAsText(Request.Priority).ToString());
 
-		if (RequestTransition(*CurrentlyProcessedFrame, Request.TargetState, Request.Priority))
+		if (RequestTransition(*CurrentlyProcessedFrame, Request.TargetState, Request.Priority, /*TransitionEvent*/nullptr, Request.Fallback))
 		{
 			NextTransitionSource = FStateTreeTransitionSource(EStateTreeTransitionSourceType::ExternalRequest, Request.TargetState, Request.Priority);
 		}
@@ -3170,7 +3170,7 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 
 		if (CurrentFrame)
 		{
-			if (RequestTransition(*CurrentFrame, Request.TargetState, Request.Priority))
+			if (RequestTransition(*CurrentFrame, Request.TargetState, Request.Priority, /*TransitionEvent*/nullptr, Request.Fallback))
 			{
 				NextTransitionSource = FStateTreeTransitionSource(EStateTreeTransitionSourceType::ExternalRequest, Request.TargetState, Request.Priority);
 			}
