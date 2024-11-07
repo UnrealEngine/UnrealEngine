@@ -77,6 +77,7 @@ namespace
 //		TEXT("urn:mpeg:dash:profile:isoff-ext-live:2014"),				// full xlink required
 //		TEXT("urn:mpeg:dash:profile:isoff-common:2014"),				// may contain both ext-on-demand and ext-live additions
 //		TEXT("urn:mpeg:dash:profile:isoff-broadcast:2015"),				// RandomAccess and Switching support required
+		TEXT("urn:mpeg:dash:profile:full:2011"),						// NOTE: Full profile is not supported, but some sources that are a lesser profile are incorrectly saying they require full, so we hope for the best.
 		// Possibly add DASH-IF-IOP profiles?
 //		TEXT(""),
 		// DVB-DASH profiles
