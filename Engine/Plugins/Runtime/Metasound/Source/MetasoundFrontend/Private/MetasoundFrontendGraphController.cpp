@@ -1262,7 +1262,11 @@ namespace Metasound
 		{
 			if (const FMetasoundFrontendClassInput* Desc = FindInputDescriptionWithVertexID(InVertexID))
 			{
-				const FGuid TargetPageID = IDocumentBuilderRegistry::GetChecked().ResolveTargetPageID(*Desc);
+				FGuid TargetPageID = Frontend::DefaultPageID;
+				if (IDocumentBuilderRegistry* DocRegistry = IDocumentBuilderRegistry::Get())
+				{
+					TargetPageID = DocRegistry->ResolveTargetPageID(*Desc);
+				}
 				const FMetasoundFrontendLiteral& DefaultLiteral = Desc->FindConstDefaultChecked(TargetPageID);
 				return DefaultLiteral;
 			}
@@ -1275,7 +1279,11 @@ namespace Metasound
 			{
 				if (ensure(IDataTypeRegistry::Get().IsLiteralTypeSupported(Desc->TypeName, InLiteral.GetType())))
 				{
-					const FGuid TargetPageID = IDocumentBuilderRegistry::GetChecked().ResolveTargetPageID(*Desc);
+					FGuid TargetPageID = Frontend::DefaultPageID;
+					if (IDocumentBuilderRegistry* DocRegistry = IDocumentBuilderRegistry::Get())
+					{
+						TargetPageID = DocRegistry->ResolveTargetPageID(*Desc);
+					}
 					FMetasoundFrontendLiteral& DefaultLiteral = Desc->FindDefaultChecked(TargetPageID);
 					DefaultLiteral = InLiteral;
 					return true;
