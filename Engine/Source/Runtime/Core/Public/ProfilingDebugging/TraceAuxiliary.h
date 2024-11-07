@@ -84,6 +84,10 @@ public:
 		 */
 		File,
 		/**
+		 * Relay connection. Pass user defined I/O functions to write raw trace data.
+		 */
+		Relay,
+		/**
 		 * Don't connect, just start tracing to memory.
 		 */
 		None,
@@ -123,7 +127,7 @@ public:
 	/**
 	 * Start tracing to a target (network connection or file) with an active set of channels. If a connection is
 	 * already active this call does nothing.
-	 * @param Type Type of connection
+	 * @param Type Type of connection. Network or File type. If a custom target is desired use \ref FTraceAuxiliary::Relay.
 	 * @param Target String to use for connection. See /ref EConnectionType for details.
 	 * @param Channels Comma separated list of channels to enable. Default set of channels are enabled if argument is not specified. If the pointer is null no channels are enabled.
 	 * @param Options Optional additional tracing options.
@@ -131,6 +135,17 @@ public:
 	 * @return True when successfully starting the trace, false if the data connection could not be made.
 	 */
 	static CORE_API bool Start(EConnectionType Type, const TCHAR* Target, const TCHAR* Channels = TEXT("default"), FOptions* Options = nullptr, const FLogCategoryAlias& LogCategory = LogCore);
+
+	/**
+	 * Start tracing to a custom target by providing a handle and a write and close function. If a connection is already active this call does nothing.
+	 * @param Handle Anonymous handle to trace to. This will be passed to the writer and close functions.
+	 * @param WriteFunc A function to handle writing of trace data
+	 * @param CloseFunc A function to handle closing of the data stream.
+	 * @param Channels Comma separated list of channels to enable. Default set of channels are enabled if argument is not specified. If the pointer is null no channels are enabled.
+	 * @param Options Optional additional tracing options.
+	 * @return True when successfully starting the trace, false if the data connection could not be made.
+	 */
+	static CORE_API bool Relay(UPTRINT Handle, UE::Trace::IoWriteFunc WriteFunc, UE::Trace::IoCloseFunc CloseFunc, const TCHAR* Channels = TEXT("default"), const FOptions* Options = nullptr);
 
 	/**
 	 * Stop tracing.

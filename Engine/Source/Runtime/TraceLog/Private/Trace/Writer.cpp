@@ -87,7 +87,15 @@ static uint32					GUpdateCounter;		// = 0;
 uint64							GPacketSerial = 1;
 #endif
 
+////////////////////////////////////////////////////////////////////////////////
+struct FWriterState
+{
+	IoWriteFunc* Write;
+	IoCloseFunc* Close;
+};
 
+static FWriterState GWriterState;
+static FWriterState GPendingWriterState;
 
 ////////////////////////////////////////////////////////////////////////////////
 // When a thread terminates we want to recover its trace buffer. To do this we
@@ -317,10 +325,10 @@ static bool Writer_FlushSendBuffer()
 {
 	if( GSendBufferCursor > GSendBuffer )
 	{
-		if (!IoWrite(GDataHandle, GSendBuffer, GSendBufferCursor - GSendBuffer))
+		if (!GWriterState.Write(GDataHandle, GSendBuffer, GSendBufferCursor - GSendBuffer))
 		{
 			UE_TRACE_ERRORMESSAGE(WriteError, GetLastErrorCode());
-			IoClose(GDataHandle);
+			GWriterState.Close(GDataHandle);
 			GDataHandle = 0;
 			return false;
 		}
@@ -354,9 +362,9 @@ static void Writer_SendDataImpl(const void* Data, uint32 Size)
 	// Should rarely happen but if we're asked to send large data send it directly
 	if (Size > GSendBufferSize)
 	{
-		if (!IoWrite(GDataHandle, Data, Size))
+		if (!GWriterState.Write(GDataHandle, Data, Size))
 		{
-			IoClose(GDataHandle);
+			GWriterState.Close(GDataHandle);
 			GDataHandle = 0;
 		}
 	}
@@ -367,10 +375,10 @@ static void Writer_SendDataImpl(const void* Data, uint32 Size)
 		GSendBufferCursor += Size;
 	}
 #else
-	if (!IoWrite(GDataHandle, Data, Size))
+	if (!GWriterState.Write(GDataHandle, Data, Size))
 	{
 		UE_TRACE_ERRORMESSAGE(WriteError, GetLastErrorCode());
-		IoClose(GDataHandle);
+		GWriterState.Close(GDataHandle);
 		GDataHandle = 0;
 	}
 #endif
@@ -534,7 +542,7 @@ static void Writer_Close()
 	if (GDataHandle)
 	{
 		Writer_FlushSendBuffer();
-		IoClose(GDataHandle);
+		GWriterState.Close(GDataHandle);
 	}
 
 	GDataHandle = 0;
@@ -570,6 +578,7 @@ static bool Writer_UpdateConnection()
 		return true;
 	}
 
+	FWriterState PendingWriterState = GPendingWriterState;
 	AtomicStoreRelaxed(&GPendingDataHandle, UPTRINT(0));
 
 	// Extract send flags
@@ -579,14 +588,15 @@ static bool Writer_UpdateConnection()
 	// Reject the pending connection if we've already got a connection
 	if (GDataHandle)
 	{
-		IoClose(PendingDataHandle);
+		GWriterState.Close(PendingDataHandle);
 		return false;
 	}
 
 	// Generate Guid for new connection
 	Writer_CreateGuid(&GTraceGuid);
 
-	AtomicStoreRelaxed(&GDataHandle, PendingDataHandle);
+	GWriterState = PendingWriterState;
+	AtomicStoreRelease(&GDataHandle, PendingDataHandle);
 	if (!Writer_SessionPrologue())
 	{
 		return false;
@@ -660,19 +670,19 @@ static bool Writer_SessionPrologue()
 	FHandshake Handshake;
 	memcpy(&Handshake.SessionGuid, &GSessionGuid, sizeof(FTraceGuid));
 	memcpy(&Handshake.TraceGuid, &GTraceGuid, sizeof(FTraceGuid));
-	bool bOk = IoWrite(GDataHandle, &Handshake, FHandshake::Size);
+	bool bOk = GWriterState.Write(GDataHandle, &Handshake, FHandshake::Size);
 
 	// Stream header
 	const struct {
 		uint8 TransportVersion	= ETransport::TidPacketSync;
 		uint8 ProtocolVersion	= EProtocol::Id;
 	} TransportHeader;
-	bOk &= IoWrite(GDataHandle, &TransportHeader, sizeof(TransportHeader));
+	bOk &= GWriterState.Write(GDataHandle, &TransportHeader, sizeof(TransportHeader));
 
 	if (!bOk)
 	{
 		UE_TRACE_ERRORMESSAGE(WriteError, GetLastErrorCode());
-		IoClose(GDataHandle);
+		GWriterState.Close(GDataHandle);
 		GDataHandle = 0;
 		return false;
 	}
@@ -821,7 +831,7 @@ static void Writer_InternalShutdown()
 	if (GDataHandle)
 	{
 		Writer_FlushSendBuffer();
-		IoClose(GDataHandle);
+		GWriterState.Close(GDataHandle);
 		GDataHandle = 0;
 	}
 
@@ -944,7 +954,7 @@ static UPTRINT Writer_PackSendFlags(UPTRINT DataHandle, uint32 Flags)
 	// Guard against the assumption being wrong.
 	if (DataHandle & 0xffff'0000'0000'0000ull)
 	{
-		IoClose(DataHandle);
+		GWriterState.Close(DataHandle);
 		return 0;
 	}
 
@@ -977,7 +987,9 @@ bool Writer_SendTo(const ANSICHAR* Host, uint32 Flags, uint32 Port)
 		return false;
 	}
 
-	AtomicStoreRelaxed(&GPendingDataHandle, DataHandle);
+	GPendingWriterState = { &IoWrite, &IoClose };
+	
+	AtomicStoreRelease(&GPendingDataHandle, DataHandle);
 	return true;
 #else
 	return false;
@@ -1008,11 +1020,36 @@ bool Writer_WriteTo(const ANSICHAR* Path, uint32 Flags)
 		return false;
 	}
 
-	AtomicStoreRelaxed(&GPendingDataHandle, DataHandle);
+	GPendingWriterState = { &IoWrite, &IoClose };
+	
+	AtomicStoreRelease(&GPendingDataHandle, DataHandle);
 	return true;
 #else
 	return false;
 #endif
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool Writer_RelayTo(UPTRINT InHandle, IoWriteFunc WriteFunc, IoCloseFunc CloseFunc, uint16 Flags)
+{
+	if (AtomicLoadRelaxed(&GPendingDataHandle))
+	{
+		return false;
+	}
+	
+	Writer_InternalInitialize();
+	
+	UPTRINT DataHandle = InHandle;
+	DataHandle = Writer_PackSendFlags(DataHandle, Flags);
+	if (!DataHandle)
+	{
+		return false;
+	}
+
+	GPendingWriterState = { WriteFunc, CloseFunc };
+	
+	AtomicStoreRelease(&GPendingDataHandle, DataHandle);
+	return true;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1142,6 +1179,8 @@ bool Writer_WriteSnapshot(const FSnapshotTarget& Target)
 		const bool bExistingDataHandle = GDataHandle != 0;
 		
 		TStashGlobal DataHandle(GDataHandle);
+		TStashGlobal StateWrite(GWriterState.Write);
+		TStashGlobal StateClose(GWriterState.Close);
 		TStashGlobal PendingDataHandle(GPendingDataHandle);
 		TStashGlobal SyncPacketCountdown(GSyncPacketCountdown, GNumSyncPackets);
 		TStashGlobal TraceStatistics(GTraceStatistics);

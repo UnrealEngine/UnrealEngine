@@ -181,6 +181,8 @@ typedef void		ChannelIterFunc(const ANSICHAR*, bool, void*);
 /*  The callback provides information about a channel and a user provided pointer. 
 	Returning false from the callback will stop the enumeration */
 typedef bool		ChannelIterCallback(const FChannelInfo& Info, void*/*User*/);
+typedef bool		IoWriteFunc(UPTRINT Handle, const void* Data, uint32 Size);
+typedef void		IoCloseFunc(UPTRINT Handle);	
 
 struct FStatistics
 {
@@ -213,6 +215,7 @@ UE_TRACE_API void	Update() UE_TRACE_IMPL();
 UE_TRACE_API void	GetStatistics(FStatistics& Out) UE_TRACE_IMPL();
 UE_TRACE_API bool	SendTo(const TCHAR* Host, uint32 Port=0, uint16 Flags=FSendFlags::None) UE_TRACE_IMPL(false);
 UE_TRACE_API bool	WriteTo(const TCHAR* Path, uint16 Flags=FSendFlags::None) UE_TRACE_IMPL(false);
+UE_TRACE_API bool	RelayTo(UPTRINT InHandle, IoWriteFunc WriteFunc, IoCloseFunc CloseFunc, uint16 Flags = FSendFlags::None) UE_TRACE_IMPL(false);
 UE_TRACE_API bool	WriteSnapshotTo(const TCHAR* Path) UE_TRACE_IMPL(false);
 UE_TRACE_API bool	SendSnapshotTo(const TCHAR* Host, uint32 Port) UE_TRACE_IMPL(false);	
 UE_TRACE_API bool	IsTracing() UE_TRACE_IMPL(false);

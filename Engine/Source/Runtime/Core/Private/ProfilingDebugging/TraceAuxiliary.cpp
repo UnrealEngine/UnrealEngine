@@ -122,6 +122,7 @@ public:
 	void DisableChannels(const TCHAR* ChannelList, const FTraceAuxiliary::FLogCategoryAlias& LogCategory);
 	void DisableChannels(TConstArrayView<uint32> ChannelIds);
 	bool Connect(FTraceAuxiliary::EConnectionType Type, const TCHAR* Parameter, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, uint16 SendFlags);
+	bool ConnectRelay(UPTRINT Handle, UE::Trace::IoWriteFunc WriteFunc, UE::Trace::IoCloseFunc CloseFunc, uint16 SendFlags);
 	bool Stop();
 	void FreezeReadOnlyChannels();
 	void ResumeChannels();
@@ -458,6 +459,39 @@ bool FTraceAuxiliaryImpl::Connect(FTraceAuxiliary::EConnectionType Type, const T
 		UE_LOG_REF(LogCategory, Error, TEXT("Already tracing from unknown source."));
 	}
 
+	return bConnected;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FTraceAuxiliaryImpl::ConnectRelay(UPTRINT Handle, UE::Trace::IoWriteFunc WriteFunc, UE::Trace::IoCloseFunc CloseFunc, uint16 SendFlags)
+{
+	if (UE::Trace::IsTracing())
+	{
+		UE_LOG_REF(LogTrace, Error, TEXT("Already tracing from unknown source."));
+		return true;
+	}
+	
+	const bool bConnected = UE::Trace::RelayTo(Handle, WriteFunc, CloseFunc);
+	if (!bConnected)
+	{
+		UE_LOG(LogTrace, Display, TEXT("Trace started (connected to relay endpoint)"));
+		
+		FString StartedDest = FString::Printf(TEXT("Relay endpoint (Handle: 0x%llx)"), Handle);
+		FTraceAuxiliary::EConnectionType StartedType = FTraceAuxiliary::EConnectionType::Relay;
+		
+		{
+			FWriteScopeLock _(CurrentTargetLock);
+			CurrentTraceTarget.TraceType = StartedType;
+			CurrentTraceTarget.TraceDest = StartedDest;
+		}
+		
+		TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_OnTraceStarted);
+		FTraceAuxiliary::OnTraceStarted.Broadcast(StartedType, StartedDest);
+	}
+	else
+	{
+		UE_LOG(LogTrace, Error, TEXT("Trace failed to connect relay endpoint"));
+	}
 	return bConnected;
 }
 
@@ -1468,15 +1502,15 @@ FTraceAuxiliary::FOnTraceStopped FTraceAuxiliary::OnTraceStopped;
 FTraceAuxiliary::FOnSnapshotSaved FTraceAuxiliary::OnSnapshotSaved;
 
 ////////////////////////////////////////////////////////////////////////////////
-bool FTraceAuxiliary::Start(EConnectionType Type, const TCHAR* Target, const TCHAR* Channels, FOptions* Options, const FLogCategoryAlias& LogCategory)
-{
 #if UE_TRACE_ENABLED
+
+static bool TraceAuxiliaryStartShared(const TCHAR* Channels, const FTraceAuxiliary::FOptions* Options, const FTraceAuxiliary::FLogCategoryAlias& LogCategory)
+{
 	if (GTraceAuxiliary.IsParentProcessAndPreFork())
 	{
 		return false;
 	}
 
-	TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_Start);
 
 	if (GTraceAuxiliary.IsConnected())
 	{
@@ -1502,6 +1536,25 @@ bool FTraceAuxiliary::Start(EConnectionType Type, const TCHAR* Target, const TCH
 		GTraceAuxiliary.EnableCommandlineChannels();
 	}
 
+	return true;
+}
+
+#endif // UE_TRACE_ENABLED
+
+////////////////////////////////////////////////////////////////////////////////
+bool FTraceAuxiliary::Start(EConnectionType Type, const TCHAR* Target, const TCHAR* Channels, FOptions* Options, const FLogCategoryAlias& LogCategory)
+{
+#if UE_TRACE_ENABLED
+	// Use StartCustom function to start a custom trace
+	check(Type != EConnectionType::Relay);
+	
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_Start);
+
+	if (!TraceAuxiliaryStartShared(Channels, Options, LogCategory))
+	{
+		return false;
+	}
+
 	if (Options)
 	{
 		// Truncation is only valid when tracing to file and filename is set.
@@ -1514,6 +1567,24 @@ bool FTraceAuxiliary::Start(EConnectionType Type, const TCHAR* Target, const TCH
 	uint16 SendFlags = (Options && Options->bExcludeTail) ? UE::Trace::FSendFlags::ExcludeTail : 0;
 
 	return GTraceAuxiliary.Connect(Type, Target, LogCategory, SendFlags);
+#else
+	return false;
+#endif
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool FTraceAuxiliary::Relay(UPTRINT Handle, UE::Trace::IoWriteFunc WriteFunc, UE::Trace::IoCloseFunc CloseFunc, const TCHAR* Channels, const FOptions* Options)
+{
+#if UE_TRACE_ENABLED
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_Start);
+	
+	if (!TraceAuxiliaryStartShared(Channels, Options, LogTrace))
+	{
+		return false;
+	}
+	
+	uint16 SendFlags = (Options && Options->bExcludeTail) ? UE::Trace::FSendFlags::ExcludeTail : 0;
+	return GTraceAuxiliary.ConnectRelay(Handle, WriteFunc, CloseFunc, SendFlags);
 #else
 	return false;
 #endif

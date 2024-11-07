@@ -23,6 +23,7 @@ void	Writer_Shutdown();
 void	Writer_Update();
 bool	Writer_SendTo(const ANSICHAR*, uint32, uint32);
 bool	Writer_WriteTo(const ANSICHAR*, uint32);
+bool	Writer_RelayTo(UPTRINT, IoWriteFunc, IoCloseFunc, uint16);
 bool	Writer_WriteSnapshotTo(const ANSICHAR*);
 bool	Writer_SendSnapshotTo(const ANSICHAR*, uint32);	
 bool	Writer_IsTracing();
@@ -110,6 +111,12 @@ bool WriteTo(const TCHAR* InPath, uint16 Flags)
 	char Path[512];
 	ToAnsiCheap(Path, InPath);
 	return Private::Writer_WriteTo(Path, Flags);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+bool RelayTo(UPTRINT InHandle, IoWriteFunc WriteFunc, IoCloseFunc CloseFunc, uint16 Flags)
+{
+	return Private::Writer_RelayTo(InHandle, WriteFunc, CloseFunc, Flags);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
