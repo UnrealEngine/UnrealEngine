@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "HAL/Platform.h"	// For uint64 type decl
 #include "AsyncMessageId.h"
+#include "HAL/Platform.h"	// For uint64 type declaration
 #include "StructUtils/StructView.h"
 
 /**
@@ -11,7 +11,7 @@
  * interested in receiving the data from.
  *
  * Async Message Messages contain some data about when, where, and how the message was queued
- * which make it possible to synconize game state across multiple threads with messages. 
+ * which make it possible to synchronize game state across multiple threads with messages. 
  */
 struct ASYNCMESSAGESYSTEM_API FAsyncMessage final
 {
@@ -29,7 +29,7 @@ public:
 		FConstStructView InPayloadData);
 
 	/**
-	 * Returns this message’s unique ID which listeners use to bind to it. 
+	 * Returns this message's unique ID which listeners use to bind to it. 
 	 */
 	FAsyncMessageId GetMessageId() const;
 
@@ -68,9 +68,14 @@ public:
 	uint32 GetSequenceId() const;
 
 	/**
-	 * Get the payload data associated with this async message.
+	 * Get the mutable payload data associated with this async message.
 	 */
-	FStructView GetPayloadView() const;
+	FStructView GetPayloadView();
+
+	/**
+	 * Get the const payload data associated with this async message.
+	 */
+	FConstStructView GetPayloadView() const;
 
 	/**
 	 * Returns the typed data pointer of this message's payload. Nullptr if the payload is invalid.

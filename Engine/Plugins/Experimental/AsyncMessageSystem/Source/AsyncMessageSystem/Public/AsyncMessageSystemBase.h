@@ -2,17 +2,17 @@
 
 #pragma once
 
+#include "AsyncMessage.h"
 #include "AsyncMessageHandle.h"
 #include "AsyncMessageId.h"
-#include "AsyncMessage.h"
 #include "AsyncMessageStore.h"
 #include <atomic>
 #include "Containers/Map.h"
 #include "Containers/MpscQueue.h"
 #include "StructUtils/StructView.h"
 #include "Templates/SharedPointer.h"
-#include "UObject/WeakObjectPtrTemplates.h"
 #include "UObject/StrongObjectPtr.h"
+#include "UObject/WeakObjectPtrTemplates.h"
 
 /**
  * Base abstract implementation of an async message system which can be used to easily

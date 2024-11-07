@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "Containers/UnrealString.h"	// For FString
-#include "HAL/Platform.h"	// For uint32 type decl
 #include "AsyncMessageId.h"
+#include "Containers/UnrealString.h"	// For FString
+#include "HAL/Platform.h"				// For uint32 type declaration
 
 /**
  * Handle used to identify a bound listener to an Async Message.
@@ -65,7 +65,7 @@ private:
 	/**
 	 * Internal index for message handles which we consider to be invalid.
 	 */
-	static constexpr uint32 InvalidHandleIndex = 0;
+	static constexpr uint32 InvalidHandleIndex = 0u;
 	
 	/**
 	 * The value of this internal handle.

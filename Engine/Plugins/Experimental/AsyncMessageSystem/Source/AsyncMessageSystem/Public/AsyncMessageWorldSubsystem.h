@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Subsystems/WorldSubsystem.h"
 #include "Engine/World.h"
+#include "Subsystems/WorldSubsystem.h"
 
 #include "AsyncMessageWorldSubsystem.generated.h"
 
@@ -15,10 +15,8 @@ class FAsyncMessageSystemBase;
  *
  * An example of using the message system like this is:
  *
- * if (TSharedPtr<IAsyncMessageSystem> Sys = UAsyncMessageWorldSubsystem::GetSharedMessageSystem(GetWorld()))
- * {
- *		Sys->QueueMessageForBroadcast(MessageId, YourPayloadData);
- * }
+ *		TSharedPtr<FAsyncMessageSystemBase> Sys = UAsyncMessageWorldSubsystem::GetSharedMessageSystem(GetWorld());
+ *		Sys->QueueMessageForBroadcast(MessageToQueue, MessagePayloadToQueue);
  */
 UCLASS()
 class ASYNCMESSAGESYSTEM_API UAsyncMessageWorldSubsystem :
@@ -28,37 +26,39 @@ class ASYNCMESSAGESYSTEM_API UAsyncMessageWorldSubsystem :
 GENERATED_BODY()
 
 public:
-
-	template<class TMessageSystemType = FAsyncMessageSystemBase>
-	static TSharedPtr<TMessageSystemType> GetSharedMessageSystem(const UWorld* InWorld)
-	{
-		static_assert(std::is_base_of<FAsyncMessageSystemBase, TMessageSystemType>::value, "TMessageSystemType not derived from FAsyncMessageSystemBase");
-
-		if (InWorld)
-		{
-			if (const UAsyncMessageWorldSubsystem* Sys = InWorld->GetSubsystem<UAsyncMessageWorldSubsystem>())
-			{
-				return Sys->GetSharedMessageSystem<TMessageSystemType>();	
-			}
-		}
 	
-		return nullptr;
-	}
-
+	/**
+	 * Static helper function to get the message system for a world.
+	 * 
+	 * @tparam TMessageSystemType	The type of message system to create, must be a subclass of FAsyncMessageSystemBase
+	 * @param InWorld				The world to get the message system of
+	 * @return						Shared pointer to the given world's message system. Null if the given world is invalid.
+	 */
 	template<class TMessageSystemType = FAsyncMessageSystemBase>
-	TSharedPtr<TMessageSystemType> GetSharedMessageSystem() const
-	{
-		static_assert(std::is_base_of<FAsyncMessageSystemBase, TMessageSystemType>::value, "TMessageSystemType not derived from FAsyncMessageSystemBase");
+	static TSharedPtr<TMessageSystemType> GetSharedMessageSystem(const UWorld* InWorld);
 
-		return StaticCastSharedPtr<TMessageSystemType>(MessageSystem);
-	}
+	/**
+	 * Returns the message system for this world subsystem.
+	 * 
+	 * @tparam TMessageSystemType	The type of message system to create, must be a subclass of FAsyncMessageSystemBase
+	 * @return						Shared pointer to this world subsystem's current message system
+	 */
+	template<class TMessageSystemType = FAsyncMessageSystemBase>
+	TSharedPtr<TMessageSystemType> GetSharedMessageSystem() const;
 	
 protected:
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 	virtual void Deinitialize() override;
 
+	/**
+	 * Creates the MessageSystem for this world subsystem. 
+	 */
 	void InitMessageSystem();
+
+	/**
+	* Shutdown and cleans up this worlds message system. 
+	*/
 	void ShutdownMessageSystem();
 
 	/**
@@ -67,3 +67,31 @@ protected:
 	 */
 	TSharedPtr<FAsyncMessageSystemBase, ESPMode::ThreadSafe> MessageSystem = nullptr;
 };
+
+//////////////////////////////////////////////////////////////
+// Template Definitions
+//////////////////////////////////////////////////////////////
+
+template <class TMessageSystemType>
+TSharedPtr<TMessageSystemType> UAsyncMessageWorldSubsystem::GetSharedMessageSystem(const UWorld* InWorld)
+{
+	static_assert(std::is_base_of<FAsyncMessageSystemBase, TMessageSystemType>::value, "TMessageSystemType not derived from FAsyncMessageSystemBase");
+
+	if (InWorld)
+	{
+		if (const UAsyncMessageWorldSubsystem* Sys = InWorld->GetSubsystem<UAsyncMessageWorldSubsystem>())
+		{
+			return Sys->GetSharedMessageSystem<TMessageSystemType>();	
+		}
+	}
+
+	return nullptr;
+}
+
+template <class TMessageSystemType>
+TSharedPtr<TMessageSystemType> UAsyncMessageWorldSubsystem::GetSharedMessageSystem() const
+{
+	static_assert(std::is_base_of<FAsyncMessageSystemBase, TMessageSystemType>::value, "TMessageSystemType not derived from FAsyncMessageSystemBase");
+
+	return StaticCastSharedPtr<TMessageSystemType>(MessageSystem);
+}

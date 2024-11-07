@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AsyncMessageSystemBase.h"
+
 #include "AsyncMessageSystemLogs.h"
 #include "CoreGlobals.h"
 #include "Misc/App.h"
@@ -162,7 +163,7 @@ bool FAsyncMessageSystemBase::QueueMessageForBroadcast_Impl(const FAsyncMessageI
 	// Note: We have FStructView here, which should give us some reflected data about the type of
 	// payload we are receiving.
 
-	const uint64 QueueTime = FApp::GetCurrentTime();
+	const double QueueTime = FApp::GetCurrentTime();
 	const uint64 QueuedFrame = GFrameCounter;
 	const uint32 ThreadQueuedFrom = FPlatformTLS::GetCurrentThreadId();
 	const uint32 MessageSequence = NextMessageSequence++;

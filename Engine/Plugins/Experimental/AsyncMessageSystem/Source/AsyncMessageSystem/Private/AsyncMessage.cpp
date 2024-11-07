@@ -19,9 +19,11 @@ FAsyncMessage::FAsyncMessage(
 	, PayloadCopy(InPayloadData)	// <-- This is making a copy of the payload data!!! $$$
 									// It calls the explicit FInstancedStruct(const FConstStructView InOther) constructor
 									// which is going to copy the UScriptStruct.
+									// This is the same as : 
+									//		PayloadCopy.InitializeAs(InPayloadData.GetScriptStruct(), InPayloadData.GetMemory());
 									// TODO: Use some custom linear allocator here on the message system to make the copying cheaper
 {
-	
+
 }
 
 double FAsyncMessage::GetQueueTimestamp() const
@@ -59,7 +61,12 @@ FAsyncMessageId FAsyncMessage::GetMessageSourceId() const
 	return MessageSourceId;
 }
 
-FStructView FAsyncMessage::GetPayloadView() const
+FStructView FAsyncMessage::GetPayloadView()
 {
-	return PayloadCopy.GetScriptStruct();
+	return FStructView(PayloadCopy);
+}
+
+FConstStructView FAsyncMessage::GetPayloadView() const
+{
+	return FConstStructView(PayloadCopy);
 }

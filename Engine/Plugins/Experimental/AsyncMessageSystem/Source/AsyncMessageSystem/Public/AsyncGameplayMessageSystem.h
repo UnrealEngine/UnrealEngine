@@ -2,14 +2,14 @@
 
 #pragma once
 
+#include "Async/TaskGraphFwd.h"			// FGraphEventRef
 #include "AsyncMessageSystemBase.h"
 #include "Engine/EngineBaseTypes.h"		// For ELevelTick
-#include "Async/TaskGraphFwd.h"			// FGraphEventRef
 
 class UWorld;
 
 /**
- * Implementation of an async message system which scheudles the processing of messages based on tick groups
+ * Implementation of an async message system which schedules the processing of messages based on tick groups
  * and named thread async tasks, making it integrate nicely with common gameplay frameworks in Unreal.
  */
 class ASYNCMESSAGESYSTEM_API FAsyncGameplayMessageSystem final :

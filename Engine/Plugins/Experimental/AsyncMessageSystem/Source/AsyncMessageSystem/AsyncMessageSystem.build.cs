@@ -7,6 +7,12 @@ namespace UnrealBuildTool.Rules
 		public AsyncMessageSystem(ReadOnlyTargetRules Target) : base(Target)
 		{
 			PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+
+			// Enable truncation warnings in this plugin
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+			
+			// Uncomment this line to make for easier debugging
+			//OptimizeCode = CodeOptimization.Never;
 			
 			PublicDependencyModuleNames.AddRange(
 				new string[] {

@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include "Engine/EngineBaseTypes.h"			// For ETickGround
 #include "Async/TaskGraphInterfaces.h"		// For ENamedThreads
+#include "Engine/EngineBaseTypes.h"			// For ETickGround
 #include "Tasks/TaskPrivate.h"				// For ETaskPriority/EExtendedTaskPriority
 
 /**
@@ -54,7 +54,7 @@ struct ASYNCMESSAGESYSTEM_API FAsyncMessageBindingOptions final
 		 * and UE::Tasks::EExtendedTaskPriority.
 		 * 
 		 * The TaskPriority and ExtendedTaskPriority fields will be used to determine the UE::Tasks to launch
-		 * which wil process your bindings. 
+		 * which will process your bindings. 
 		 */
 		UseTaskPriorities = 2,
 	};

@@ -2,10 +2,9 @@
 
 #pragma once
 
-#include "AsyncMessageBindingOptions.h"
-
-#include "AsyncMessageId.h"
 #include "AsyncMessage.h"
+#include "AsyncMessageBindingOptions.h"
+#include "AsyncMessageId.h"
 #include "Containers/Map.h"
 #include "Containers/Queue.h"
 #include "Templates/SharedPointer.h"

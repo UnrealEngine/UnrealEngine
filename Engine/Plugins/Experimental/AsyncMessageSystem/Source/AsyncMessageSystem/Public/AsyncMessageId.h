@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "UObject/NameTypes.h"			// For FName
 #include "Containers/UnrealString.h"	// For FString
 #include "GameplayTagContainer.h"		// For FGameplayTag
+#include "UObject/NameTypes.h"			// For FName
 
 #include "AsyncMessageId.generated.h"
 
@@ -27,14 +27,14 @@ public:
 	/**
 	 * Constructs a MessageId from the given FName.
 	 *
-	 * Note: This will internally be requesting a gameplay tag representation of this Fname, and will ensure if it is not found.
+	 * Note: This will internally be requesting a gameplay tag representation of this FName, and will ensure if it is not found.
 	 * 
 	 * @param MessageName The FName representation of this MessageId
 	 */
 	FAsyncMessageId(const FName MessageName);
 	
 	/**
-	 * Constructs a FAsyncMessageId from the FName assocaited with the given Gameplay Tag. 
+	 * Constructs a FAsyncMessageId from the FName associated with the given Gameplay Tag. 
 	 * 
 	 * @param MessageTag The gameplay tag to construct a Message Id from
 	 */

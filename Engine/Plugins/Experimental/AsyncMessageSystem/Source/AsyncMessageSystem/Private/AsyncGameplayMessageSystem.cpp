@@ -1,8 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AsyncGameplayMessageSystem.h"
-#include "AsyncMessageSystemLogs.h"
+
 #include "Async/Async.h"
+#include "AsyncMessageSystemLogs.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Tasks/TaskPrivate.h"
@@ -200,7 +201,7 @@ void FAsyncGameplayMessageSystem::StartAsyncProcessForBinding(const FAsyncMessag
 	// });
 	//
 	// We utilize the UE::Tasks system here and translate the ENamedThread because the UE::Tasks system
-	// should have less overhead and better schdueling capabilities in most scenarios
+	// should have less overhead and better scheduling capabilities in most scenarios
 }
 
 void FAsyncGameplayMessageSystem::ExecuteTick(
