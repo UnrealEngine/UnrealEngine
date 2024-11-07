@@ -18,10 +18,12 @@ static const float GDepthBias = 0.001f;
 
 struct FVelocityInterpsVSToPS
 {
+#if !TRANSLUCENCY_VELOCITY_FROM_DEPTH
 	// float4(ScreenPos.xyzw)
 	float4 PackedVelocityA : TEXCOORD6;
 	// float4(PrevScreenPos.xyzw)
 	float4 PackedVelocityC : TEXCOORD7;
+#endif
 	FVertexFactoryInterpolantsVSToPS FactoryInterpolants;
 #if USE_WORLD_POSITION_EXCLUDING_SHADER_OFFSETS && !IS_NANITE_PASS
 	float3 PixelPositionExcludingWPO : TEXCOORD8;
@@ -109,8 +111,10 @@ void MainVertexShader(
 		OutGlobalClipPlaneDistance = dot(ResolvedView.GlobalClippingPlane, float4(TranslatedWorldPosition.xyz, 1));
 #endif
 
+#if !TRANSLUCENCY_VELOCITY_FROM_DEPTH
 		Output.Interps.PackedVelocityA = INVARIANT(ScreenPos);
 		Output.Interps.PackedVelocityC = INVARIANT(PrevScreenPosObj);
+#endif
 	}
 
 // Move all geometry a little bit towards the camera (to not get z fighting with existing zbuffer of the same meshes rendered with slightly different float computations).
@@ -201,8 +205,13 @@ void MainPixelShader(
 	GetMaterialClippingVelocity(MaterialParameters, PixelMaterialInputs, bThinTranslucentMaterial, MaterialOpacity);
 #endif
 
+#if !TRANSLUCENCY_VELOCITY_FROM_DEPTH
 	// 3d velocity, includes camera an object motion
 	float3 Velocity = Calculate3DVelocity(Input.PackedVelocityA, Input.PackedVelocityC);
 
 	OutColor = EncodeVelocityToTexture(Velocity, (GetPrimitiveData(MaterialParameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_HAS_PIXEL_ANIMATION) != 0);
+#else
+	// We only want velocity generated from camera movement and depth so write zero which is the special clear color value.
+	OutColor = 0;
+#endif
 }

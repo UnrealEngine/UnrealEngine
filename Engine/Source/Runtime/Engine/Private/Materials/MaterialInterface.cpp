@@ -1389,6 +1389,11 @@ bool UMaterialInterface::IsTranslucencyWritingVelocity() const
 	return false;
 }
 
+bool UMaterialInterface::IsTranslucencyVelocityFromDepth() const
+{
+	return false;
+}
+
 bool UMaterialInterface::IsTranslucencyWritingFrontLayerTransparency() const
 {
 	return false;

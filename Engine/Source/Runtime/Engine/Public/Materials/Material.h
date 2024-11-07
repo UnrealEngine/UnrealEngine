@@ -988,6 +988,13 @@ public:
 	UPROPERTY(EditAnywhere, Category = Translucency, meta = (DisplayName = "Output Depth and Velocity"))
 	uint8 bOutputTranslucentVelocity : 1;
 
+	/** 
+	 * When true, translucent materials that write velocity will calculate it only based on the written depth and camera movement. 
+	 * This can be useful for translucent volume raycasts which write pixel depth offset and want to calculate velocity based on the output depth.
+	 */
+	UPROPERTY(EditAnywhere, Category = Translucency, meta = (DisplayName = "Velocity From Depth Only", editcondition = "bOutputTranslucentVelocity"))
+	uint8 bIsTranslucencyVelocityFromDepth : 1;
+
 	/** If true the compilation environment will be changed to remove the global COMPILE_SHADERS_FOR_DEVELOPMENT flag. */
 	UPROPERTY(transient, duplicatetransient)
 	uint8 bAllowDevelopmentShaderCompile : 1;
@@ -1208,6 +1215,7 @@ public:
 	ENGINE_API virtual bool IsDitheredLODTransition() const override;
 	ENGINE_API virtual bool IsTranslucencyWritingCustomDepth() const override;
 	ENGINE_API virtual bool IsTranslucencyWritingVelocity() const override;
+	ENGINE_API virtual bool IsTranslucencyVelocityFromDepth() const override;
 	ENGINE_API virtual bool IsTranslucencyWritingFrontLayerTransparency() const override;
 	ENGINE_API virtual bool IsMasked() const override;
 	ENGINE_API virtual bool IsDeferredDecal() const override;

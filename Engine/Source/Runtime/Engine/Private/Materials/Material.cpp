@@ -5020,7 +5020,8 @@ bool UMaterial::CanEditChange(const FProperty* InProperty) const
 			|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, bDisableDepthTest)
 			|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, bUseTranslucencyVertexFog)
 			|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, bComputeFogPerPixel)
-			|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, bOutputTranslucentVelocity))
+			|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, bOutputTranslucentVelocity)
+			|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(UMaterial, bIsTranslucencyVelocityFromDepth))
 		{
 			return MaterialDomain != MD_DeferredDecal && IsTranslucentBlendMode(BlendMode);
 		}
@@ -7196,6 +7197,11 @@ bool UMaterial::IsTranslucencyWritingCustomDepth() const
 bool UMaterial::IsTranslucencyWritingVelocity() const
 {
 	return bOutputTranslucentVelocity && IsTranslucentBlendMode(GetBlendMode());
+}
+
+bool UMaterial::IsTranslucencyVelocityFromDepth() const
+{
+	return bIsTranslucencyVelocityFromDepth;
 }
 
 bool UMaterial::IsTranslucencyWritingFrontLayerTransparency() const

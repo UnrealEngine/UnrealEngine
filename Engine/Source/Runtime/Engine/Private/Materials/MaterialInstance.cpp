@@ -4855,6 +4855,11 @@ bool UMaterialInstance::IsTranslucencyWritingVelocity() const
 	return bOutputTranslucentVelocity && IsTranslucentBlendMode(GetBlendMode());
 }
 
+bool UMaterialInstance::IsTranslucencyVelocityFromDepth() const
+{
+	return Parent ? Parent->IsTranslucencyVelocityFromDepth() : false;
+}
+
 bool UMaterialInstance::IsDitheredLODTransition() const
 {
 	return DitheredLODTransition;
