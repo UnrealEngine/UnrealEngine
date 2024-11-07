@@ -18,6 +18,8 @@
 
 #include "Async/ParallelFor.h"
 
+#define LOCTEXT_NAMESPACE "PCGDataForGPU"
+
 using namespace PCGComputeConstants;
 
 namespace PCGDataForGPUConstants
@@ -539,6 +541,8 @@ namespace PCGDataForGPUHelpers
 	}
 
 	void ComputeCustomFloatPacking(
+		FPCGContext* InContext,
+		const UPCGSettings* InSettings,
 		TArray<FName>& InAttributeNames,
 		const UPCGDataBinding* InBinding,
 		const FPCGDataCollectionDesc& InDataCollectionDescription,
@@ -547,28 +551,32 @@ namespace PCGDataForGPUHelpers
 	{
 		check(InBinding);
 		check(InBinding->Graph);
-		const TMap<FName, FPCGKernelAttributeIDAndType>& GlobalAttributeLookupTable = InBinding->GetAttributeLookupTable();
 
 		uint32 OffsetFloats = 0;
 
 		for (FName AttributeName : InAttributeNames)
 		{
-			const FPCGKernelAttributeIDAndType* FoundAttribute = GlobalAttributeLookupTable.Find(AttributeName);
-			if (!FoundAttribute)
+			// We need to do a lookup here as the user does not provide the full attribute description, only the attribute name. So we see what we can
+			// find in the input data similar to the CPU SM Spawner.
+			FPCGKernelAttributeDesc AttributeDesc;
+			bool bConflictingTypesInData = false;
+			InDataCollectionDescription.GetAttributeDesc(AttributeName, AttributeDesc, bConflictingTypesInData);
+
+			if (bConflictingTypesInData)
 			{
-				continue;
+				// TODO: in future we could partition the execution - run it once per attribute type in input data.
+				PCG_KERNEL_VALIDATION_ERR(InContext, InSettings, /*bQuiet=*/false,
+					FText::Format(LOCTEXT("AttributePackingTypeConflict", "Attribute '{0}' encountered with multiple different types in input data, custom float packing failed."), FText::FromName(AttributeName)));
+
+				OutAttributeIdOffsetStrides.Empty();
+				OutCustomFloatCount = 0;
+
+				return;
 			}
 
-			const EPCGKernelAttributeType AttributeType = FoundAttribute->Type;
-			if (AttributeType == EPCGKernelAttributeType::None)
-			{
-				continue;
-			}
+			const uint32 StrideFloats = GetAttributeTypeStrideBytes(AttributeDesc.Type) / sizeof(float);
 
-			const uint32 AttributeId = static_cast<uint32>(FoundAttribute->Id);
-			const uint32 StrideFloats = GetAttributeTypeStrideBytes(AttributeType) / sizeof(float);
-
-			OutAttributeIdOffsetStrides.Emplace(AttributeId, OffsetFloats, StrideFloats, /*Unused*/0);
+			OutAttributeIdOffsetStrides.Emplace(static_cast<uint32>(AttributeDesc.Index), OffsetFloats, StrideFloats, /*Unused*/0);
 
 			OffsetFloats += StrideFloats;
 		}
@@ -635,6 +643,36 @@ uint32 GetTypeHash(const FPCGKernelAttributeKey& In)
 	return HashCombine(GetTypeHash(In.Type), GetTypeHash(In.Name));
 }
 
+int32 FPCGKernelAttributeTable::GetAttributeId(const FPCGKernelAttributeKey& InAttribute) const
+{
+	return AttributeTable.IndexOfByKey(InAttribute) + PCGComputeConstants::NUM_RESERVED_ATTRS;
+}
+
+int32 FPCGKernelAttributeTable::GetAttributeId(FName InName, EPCGKernelAttributeType InType) const
+{
+	return AttributeTable.IndexOfByKey(FPCGKernelAttributeKey(InName, InType)) + PCGComputeConstants::NUM_RESERVED_ATTRS;
+}
+
+void FPCGKernelAttributeTable::AddAttribute(FName InName, EPCGKernelAttributeType InType)
+{
+	AttributeTable.AddUnique(FPCGKernelAttributeKey(InName, InType));
+}
+
+#if PCG_KERNEL_LOGGING_ENABLED
+void FPCGKernelAttributeTable::DebugLog()
+{
+	const UEnum* PCGKernelAttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
+
+	for (const FPCGKernelAttributeKey& Attribute : AttributeTable)
+	{
+		UE_LOG(LogPCG, Display, TEXT("\tName: %s\t\tID: %d\t\tType: %s"),
+			*Attribute.Name.ToString(),
+			GetAttributeId(Attribute),
+			*PCGKernelAttributeTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(Attribute.Type)).ToString());
+	}
+}
+#endif
+
 bool FPCGKernelAttributeDesc::operator==(const FPCGKernelAttributeDesc& Other) const
 {
 	return Index == Other.Index && Type == Other.Type && Name == Other.Name;
@@ -644,18 +682,17 @@ FPCGDataDesc::FPCGDataDesc(EPCGDataType InType, int InElementCount)
 	: Type(InType)
 	, ElementCount(InElementCount)
 {
-	TArray<FString> StringTableDummy;
-	InitializeAttributeDescs(nullptr, {}, StringTableDummy);
+	InitializeAttributeDescs(/*InData=*/nullptr, /*InBinding*/nullptr);
 }
 
-FPCGDataDesc::FPCGDataDesc(const UPCGData* InData, const TMap<FName, FPCGKernelAttributeIDAndType>& InGlobalAttributeLookupTable, const TArray<FString>& InStringTable)
+FPCGDataDesc::FPCGDataDesc(const UPCGData* InData, const UPCGDataBinding* InBinding)
 {
 	check(InData);
 
 	Type = InData->GetDataType();
 	ElementCount = PCGComputeHelpers::GetElementCount(InData);
 
-	InitializeAttributeDescs(InData, InGlobalAttributeLookupTable, InStringTable);
+	InitializeAttributeDescs(InData, InBinding);
 }
 
 uint64 FPCGDataDesc::ComputePackedSize() const
@@ -680,7 +717,15 @@ bool FPCGDataDesc::HasMetadataAttributes() const
 	});
 }
 
-void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const TMap<FName, FPCGKernelAttributeIDAndType>& InGlobalAttributeLookupTable, const TArray<FString>& InStringTable)
+bool FPCGDataDesc::ContainsAttribute(FName InAttributeName) const
+{
+	return AttributeDescs.ContainsByPredicate([InAttributeName](const FPCGKernelAttributeDesc& AttributeDesc)
+	{
+		return AttributeDesc.Name == InAttributeName;
+	});
+}
+
+void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const UPCGDataBinding* InBinding)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGDataDesc::InitializeAttributeDescs);
 
@@ -690,14 +735,13 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const TMap<F
 	}
 	else { /* TODO: More types! */ }
 
-	if (const UPCGMetadata* Metadata = InData ? InData->ConstMetadata() : nullptr)
+	const UPCGMetadata* Metadata = InData ? InData->ConstMetadata() : nullptr;
+
+	if (InBinding && Metadata)
 	{
 		TArray<FName> AttributeNames;
 		TArray<EPCGMetadataTypes> AttributeTypes;
 		Metadata->GetAttributes(AttributeNames, AttributeTypes);
-
-		TArray<TPair<FPCGKernelAttributeKey, TArray<int32>>> DelayedAttributeKeysAndStringKeys; // Attribute keys that don't exist in the global lookup table must be delayed so we can append them at the end.
-		int NumAttributesFromLUT = 0; // Keep track of how many attributes come from the LUT. This will help give us the starting index for our delayed attributes.
 
 		for (int CustomAttributeIndex = 0; CustomAttributeIndex < AttributeNames.Num(); ++CustomAttributeIndex)
 		{
@@ -731,6 +775,8 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const TMap<F
 				const FPCGMetadataAttributeBase* AttributeBase = Metadata->GetConstAttribute(AttributeName);
 				check(AttributeBase);
 
+				const TArray<FString>& StringTable = InBinding->GetStringTable();
+
 				if (Type == EPCGDataType::Point && ensure(InData->IsA<UPCGPointData>()))
 				{
 					const UPCGPointData* PointData = CastChecked<UPCGPointData>(InData);
@@ -743,19 +789,19 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const TMap<F
 
 						if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FSoftObjectPath>::Id)
 						{
-							StringTableIndex = InStringTable.IndexOfByKey(static_cast<const FPCGMetadataAttribute<FSoftObjectPath>*>(AttributeBase)->GetValue(ValueKey).ToString());
+							StringTableIndex = StringTable.IndexOfByKey(static_cast<const FPCGMetadataAttribute<FSoftObjectPath>*>(AttributeBase)->GetValue(ValueKey).ToString());
 						}
 						else if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FString>::Id)
 						{
-							StringTableIndex = InStringTable.IndexOfByKey(static_cast<const FPCGMetadataAttribute<FString>*>(AttributeBase)->GetValue(ValueKey));
+							StringTableIndex = StringTable.IndexOfByKey(static_cast<const FPCGMetadataAttribute<FString>*>(AttributeBase)->GetValue(ValueKey));
 						}
 						else if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FSoftClassPath>::Id)
 						{
-							StringTableIndex = InStringTable.IndexOfByKey(static_cast<const FPCGMetadataAttribute<FSoftClassPath>*>(AttributeBase)->GetValue(ValueKey).ToString());
+							StringTableIndex = StringTable.IndexOfByKey(static_cast<const FPCGMetadataAttribute<FSoftClassPath>*>(AttributeBase)->GetValue(ValueKey).ToString());
 						}
 						else if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FName>::Id)
 						{
-							StringTableIndex = InStringTable.IndexOfByKey(static_cast<const FPCGMetadataAttribute<FName>*>(AttributeBase)->GetValue(ValueKey).ToString());
+							StringTableIndex = StringTable.IndexOfByKey(static_cast<const FPCGMetadataAttribute<FName>*>(AttributeBase)->GetValue(ValueKey).ToString());
 						}
 						else
 						{
@@ -779,19 +825,19 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const TMap<F
 
 						if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FSoftObjectPath>::Id)
 						{
-							StringTableIndex = InStringTable.IndexOfByKey(static_cast<const FPCGMetadataAttribute<FSoftObjectPath>*>(AttributeBase)->GetValue(MetadataKey).ToString());
+							StringTableIndex = StringTable.IndexOfByKey(static_cast<const FPCGMetadataAttribute<FSoftObjectPath>*>(AttributeBase)->GetValue(MetadataKey).ToString());
 						}
 						else if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FString>::Id)
 						{
-							StringTableIndex = InStringTable.IndexOfByKey(static_cast<const FPCGMetadataAttribute<FString>*>(AttributeBase)->GetValue(MetadataKey));
+							StringTableIndex = StringTable.IndexOfByKey(static_cast<const FPCGMetadataAttribute<FString>*>(AttributeBase)->GetValue(MetadataKey));
 						}
 						else if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FSoftClassPath>::Id)
 						{
-							StringTableIndex = InStringTable.IndexOfByKey(static_cast<const FPCGMetadataAttribute<FSoftClassPath>*>(AttributeBase)->GetValue(MetadataKey).ToString());
+							StringTableIndex = StringTable.IndexOfByKey(static_cast<const FPCGMetadataAttribute<FSoftClassPath>*>(AttributeBase)->GetValue(MetadataKey).ToString());
 						}
 						else if (AttributeBase->GetTypeId() == PCG::Private::MetadataTypes<FName>::Id)
 						{
-							StringTableIndex = InStringTable.IndexOfByKey(static_cast<const FPCGMetadataAttribute<FName>*>(AttributeBase)->GetValue(MetadataKey).ToString());
+							StringTableIndex = StringTable.IndexOfByKey(static_cast<const FPCGMetadataAttribute<FName>*>(AttributeBase)->GetValue(MetadataKey).ToString());
 						}
 						else
 						{
@@ -808,32 +854,20 @@ void FPCGDataDesc::InitializeAttributeDescs(const UPCGData* InData, const TMap<F
 				else { /* TODO: More types! */ }
 			}
 
-			if (const FPCGKernelAttributeIDAndType* AttributeIdAndType = InGlobalAttributeLookupTable.Find(AttributeName))
-			{
-				AttributeDescs.Emplace(AttributeIdAndType->Id, AttributeType, AttributeName, MoveTemp(UniqueStringKeys));
-				++NumAttributesFromLUT;
-			}
-			else
-			{
-				TPair<FPCGKernelAttributeKey, TArray<int32>> AttributeAndStringKeys;
-				AttributeAndStringKeys.Get<0>() = FPCGKernelAttributeKey(AttributeName, AttributeType);
-				AttributeAndStringKeys.Get<1>() = MoveTemp(UniqueStringKeys);
-				DelayedAttributeKeysAndStringKeys.Add(MoveTemp(AttributeAndStringKeys));
-			}
-		}
+			const int32 AttributeId = InBinding->GetAttributeId(AttributeName, AttributeType);
+			ensureMsgf(AttributeId != INDEX_NONE, TEXT("Attribute '%s' type %d was missing from attribute table."), *AttributeName.ToString(), (int32)AttributeType);
 
-		for (int DelayedAttributeIndex = 0; DelayedAttributeIndex < DelayedAttributeKeysAndStringKeys.Num(); ++DelayedAttributeIndex)
-		{
-			const FPCGKernelAttributeKey& AttributeKey = DelayedAttributeKeysAndStringKeys[DelayedAttributeIndex].Get<0>();
-			AttributeDescs.Emplace(NUM_RESERVED_ATTRS + DelayedAttributeIndex + NumAttributesFromLUT + InGlobalAttributeLookupTable.Num(), AttributeKey.Type, AttributeKey.Name, MoveTemp(DelayedAttributeKeysAndStringKeys[DelayedAttributeIndex].Get<1>()));
+			if (AttributeId != INDEX_NONE)
+			{
+				AttributeDescs.Emplace(AttributeId, AttributeType, AttributeName, MoveTemp(UniqueStringKeys));
+			}
 		}
 	}
 }
 
 FPCGDataCollectionDesc FPCGDataCollectionDesc::BuildFromDataCollection(
 	const FPCGDataCollection& InDataCollection,
-	const TMap<FName, FPCGKernelAttributeIDAndType>& InAttributeLookupTable,
-	const TArray<FString>& InStringTable)
+	const UPCGDataBinding* InBinding)
 {
 	FPCGDataCollectionDesc CollectionDesc;
 
@@ -844,7 +878,7 @@ FPCGDataCollectionDesc FPCGDataCollectionDesc::BuildFromDataCollection(
 			continue;
 		}
 
-		CollectionDesc.DataDescs.Emplace(Data.Data, InAttributeLookupTable, InStringTable);
+		CollectionDesc.DataDescs.Emplace(Data.Data, InBinding);
 	}
 
 	return CollectionDesc;
@@ -853,8 +887,7 @@ FPCGDataCollectionDesc FPCGDataCollectionDesc::BuildFromDataCollection(
 FPCGDataCollectionDesc FPCGDataCollectionDesc::BuildFromInputDataCollectionAndInputPinLabel(
 	const FPCGDataCollection& InDataCollection,
 	FName InputPinLabel,
-	const TMap<FName, FPCGKernelAttributeIDAndType>& InAttributeLookupTable,
-	const TArray<FString>& InStringTable)
+	const UPCGDataBinding* InBinding)
 {
 	FPCGDataCollectionDesc CollectionDesc;
 	TArray<FPCGTaggedData> DataForPin = InDataCollection.GetInputsByPin(InputPinLabel);
@@ -866,7 +899,7 @@ FPCGDataCollectionDesc FPCGDataCollectionDesc::BuildFromInputDataCollectionAndIn
 			continue;
 		}
 
-		CollectionDesc.DataDescs.Emplace(Data.Data, InAttributeLookupTable, InStringTable);
+		CollectionDesc.DataDescs.Emplace(Data.Data, InBinding);
 	}
 
 	return CollectionDesc;
@@ -1461,3 +1494,80 @@ void FPCGDataCollectionDesc::Combine(const FPCGDataCollectionDesc& Other)
 {
 	DataDescs.Append(Other.DataDescs);
 }
+
+bool FPCGDataCollectionDesc::GetAttributeDesc(FName InAttributeName, FPCGKernelAttributeDesc& OutAttributeDesc, bool& bOutConflictingTypesFound) const
+{
+	// Will be set to the type of the first attribute across all the data which has a matching name, and then is used to detect if subsequent
+	// attributes are found with conflicting type.
+	EPCGKernelAttributeType FoundType = EPCGKernelAttributeType::Invalid;
+
+	for (const FPCGDataDesc& DataDesc : DataDescs)
+	{
+		for (const FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
+		{
+			if (AttributeDesc.Name == InAttributeName && ensure(AttributeDesc.Type != EPCGKernelAttributeType::Invalid))
+			{
+				if (FoundType == EPCGKernelAttributeType::Invalid)
+				{
+					// Take the first matching attribute.
+					OutAttributeDesc = AttributeDesc;
+					FoundType = AttributeDesc.Type;
+				}
+				else if (FoundType != AttributeDesc.Type)
+				{
+					// Signal conflict found.
+					bOutConflictingTypesFound = true;
+
+					// Can stop iterating once we find a conflict. Signal that a matching attribute was found (despite the conflict).
+					return true;
+				}
+			}
+		}
+	}
+
+	// Signal no conflict found.
+	bOutConflictingTypesFound = false;
+
+	// Signal attribute found or not.
+	return FoundType != EPCGKernelAttributeType::Invalid;
+}
+
+bool FPCGDataCollectionDesc::ContainsAttributeOnAnyData(FName InAttributeName) const
+{
+	return DataDescs.ContainsByPredicate([InAttributeName](const FPCGDataDesc& DataDesc)
+	{
+		return DataDesc.ContainsAttribute(InAttributeName);
+	});
+}
+
+void FPCGDataCollectionDesc::AddAttributeToAllData(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, TArray<int32>* InOptionalUniqueStringKeys)
+{
+	const int32 AttributeId = InBinding->GetAttributeId(InAttribute);
+	if (AttributeId == INDEX_NONE)
+	{
+		return;
+	}
+
+	for (FPCGDataDesc& DataDesc : DataDescs)
+	{
+		bool bAttributeFound = false;
+
+		for (FPCGKernelAttributeDesc& AttributeDesc : DataDesc.AttributeDescs)
+		{
+			if (AttributeDesc.Name == InAttribute.Name)
+			{
+				ensureMsgf(!bAttributeFound, TEXT("Attribute '%s' encountered multiple times in a single data."), *AttributeDesc.Name.ToString());
+				bAttributeFound = true;
+
+				AttributeDesc.Type = InAttribute.Type;
+			}
+		}
+
+		if (!bAttributeFound)
+		{
+			DataDesc.AttributeDescs.Emplace(AttributeId, InAttribute.Type, InAttribute.Name, InOptionalUniqueStringKeys ? *InOptionalUniqueStringKeys : TArray<int32>());
+		}
+	}
+}
+
+#undef LOCTEXT_NAMESPACE

@@ -14,18 +14,17 @@ void UPCGDataBinding::Initialize(
 	const UPCGComputeGraph* InComputeGraph,
 	TWeakObjectPtr<UPCGComponent> InSourceComponent,
 	const FPCGDataCollection& InComputeGraphElementInputData,
-	const TMap<FName, FPCGKernelAttributeIDAndType>& InStaticAttributeTable)
+	const FPCGKernelAttributeTable& InAttributeStaticTable)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataBinding::Initialize);
 	check(InComputeGraph);
 
 	Graph = InComputeGraph;
 	SourceComponent = InSourceComponent;
-	GlobalAttributeLookupTable = InStaticAttributeTable;
+
+	AttributeTable = InAttributeStaticTable;
 
 	InitializeInputData(InComputeGraphElementInputData);
-
-	FillInMissingAttributeTableTypes(InComputeGraphElementInputData);
 
 #if PCG_KERNEL_LOGGING_ENABLED
 	if (Graph->bLogDataDescriptions)
@@ -49,11 +48,7 @@ bool UPCGDataBinding::ComputeCPUOutputPinDataDesc(const UPCGPin* OutputPin, FPCG
 	}
 
 	// Create description from compute graph element input data.
-	OutDesc = FPCGDataCollectionDesc::BuildFromInputDataCollectionAndInputPinLabel(
-		DataForGPU.InputDataCollection,
-		*FoundPinAlias,
-		GetAttributeLookupTable(),
-		GetStringTable());
+	OutDesc = FPCGDataCollectionDesc::BuildFromInputDataCollectionAndInputPinLabel(InputDataCollection, *FoundPinAlias, this);
 
 	return true;
 }
@@ -62,55 +57,45 @@ void UPCGDataBinding::InitializeInputData(const FPCGDataCollection& InComputeGra
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataBinding::InitializeInputData);
 
-	DataForGPU.InputDataCollection = InComputeGraphElementInputData;
+	InputDataCollection = InComputeGraphElementInputData;
 
 	// Link each input pin to the data collection, so that data providers can find the data.
 	for (const TSoftObjectPtr<const UPCGPin>& InputPinPtr : Graph->PinsReceivingDataFromCPU)
 	{
 		if (const UPCGPin* InputPin = InputPinPtr.Get())
 		{
-			DataForGPU.InputPins.Add(InputPin);
+			InputPins.Add(InputPin);
 		}
 	}
 
-	DataForGPU.InputPinLabelAliases = Graph->InputPinLabelAliases;
+	InputPinLabelAliases = Graph->InputPinLabelAliases;
+
+	// Augment static string table with attributes incoming from CPU.
+	AddInputDataAttributesToTable(InComputeGraphElementInputData);
 
 	BuildStringTable();
-
-	BuildInputAttributeTable(InComputeGraphElementInputData);
 }
 
-void UPCGDataBinding::BuildInputAttributeTable(const FPCGDataCollection& InComputeGraphElementInputData)
+void UPCGDataBinding::AddInputDataAttributesToTable(const FPCGDataCollection& InComputeGraphElementInputData)
 {
-	const UEnum* PCGKernelAttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
-	check(PCGKernelAttributeTypeEnum);
-
-	const FPCGDataCollectionDesc Desc = FPCGDataCollectionDesc::BuildFromDataCollection(InComputeGraphElementInputData, GetAttributeLookupTable(), GetStringTable());
-	for (const FPCGDataDesc& DataDesc : Desc.DataDescs)
+	for (const FPCGTaggedData& Data : InComputeGraphElementInputData.TaggedData)
 	{
-		for (const FPCGKernelAttributeDesc& AttrDesc : DataDesc.AttributeDescs)
+		const UPCGMetadata* Metadata = Data.Data ? Data.Data->ConstMetadata() : nullptr;
+		if (!Metadata)
 		{
-			// Skip non-attributes like point properties.
-			if (AttrDesc.Name == NAME_None)
-			{
-				continue;
-			}
+			continue;
+		}
 
-			if (FPCGKernelAttributeIDAndType* AttrIDAndType = InputAttributeTable.Find(AttrDesc.Name))
-			{
-				if (AttrIDAndType->Type != AttrDesc.Type)
-				{
-					UE_LOG(LogPCG, Warning, TEXT("Encountered attribute '%s' multiple times in input data with different types (%s vs %s). Attributes currently must have a single type in compute graphs."),
-						*AttrDesc.Name.ToString(),
-						*PCGKernelAttributeTypeEnum->GetNameStringByValue(static_cast<int64>(AttrDesc.Type)),
-						*PCGKernelAttributeTypeEnum->GetNameStringByValue(static_cast<int64>(AttrIDAndType->Type)));
-				}
-			}
-			else
-			{
-				const FPCGKernelAttributeIDAndType IDAndType(AttrDesc.Index, AttrDesc.Type);
-				InputAttributeTable.Add(AttrDesc.Name, IDAndType);
-			}
+		TArray<FName> AttributeNames;
+		TArray<EPCGMetadataTypes> AttributeTypes;
+		Metadata->GetAttributes(AttributeNames, AttributeTypes);
+
+		for (int Index = 0; Index < AttributeNames.Num(); ++Index)
+		{
+			const FName AttributeName = AttributeNames[Index];
+			const EPCGKernelAttributeType AttributeType = PCGDataForGPUHelpers::GetAttributeTypeFromMetadataType(AttributeTypes[Index]);
+
+			AttributeTable.AddAttribute(AttributeName, AttributeType);
 		}
 	}
 }
@@ -126,7 +111,7 @@ void UPCGDataBinding::BuildStringTable()
 	// Add any strings known statically at compilation time.
 	StringTable.Append(Graph->GetStringTable());
 
-	for (const FPCGTaggedData& Data : DataForGPU.InputDataCollection.TaggedData)
+	for (const FPCGTaggedData& Data : InputDataCollection.TaggedData)
 	{
 		const UPCGMetadata* Metadata = Data.Data ? Data.Data->ConstMetadata() : nullptr;
 		if (!Metadata)
@@ -198,66 +183,21 @@ void UPCGDataBinding::BuildStringTable()
 	}
 }
 
-void UPCGDataBinding::FillInMissingAttributeTableTypes(const FPCGDataCollection& InComputeGraphElementInputData)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataBinding::FillInMissingAttributeTableTypes);
-
-	// Local to loop body but hoisted for perf.
-	TArray<FName> AttributeNames;
-	TArray<EPCGMetadataTypes> AttributeTypes;
-
-	for (TPair<FName, FPCGKernelAttributeIDAndType>& Entry : GlobalAttributeLookupTable)
-	{
-		if (Entry.Value.Type != EPCGKernelAttributeType::None)
-		{
-			continue;
-		}
-
-		for (const FPCGTaggedData& Data : InComputeGraphElementInputData.TaggedData)
-		{
-			AttributeNames.Reset();
-			AttributeTypes.Reset();
-
-			if (const UPCGMetadata* Metadata = Data.Data ? Data.Data->ConstMetadata() : nullptr)
-			{
-				Metadata->GetAttributes(AttributeNames, AttributeTypes);
-			}
-
-			for (int Index = 0; Index < AttributeNames.Num(); ++Index)
-			{
-				if (AttributeNames[Index] == Entry.Key)
-				{
-					Entry.Value.Type = PCGDataForGPUHelpers::GetAttributeTypeFromMetadataType(AttributeTypes[Index]);
-					break;
-				}
-			}
-
-			if (Entry.Value.Type != EPCGKernelAttributeType::None)
-			{
-				break;
-			}
-		}
-	}
-}
-
 void UPCGDataBinding::DebugLogDataDescriptions()
 {
 #if PCG_KERNEL_LOGGING_ENABLED
-	UE_LOG(LogPCG, Display, TEXT("\n### ATTRIBUTE TABLE ###"));
-	for (TPair<FName, FPCGKernelAttributeIDAndType>& AttributeEntry : GlobalAttributeLookupTable)
-	{
-		UE_LOG(LogPCG, Display, TEXT("\tName: %s\t\tID: %d\t\tType: %d"), *AttributeEntry.Get<0>().ToString(), AttributeEntry.Get<1>().Id, AttributeEntry.Get<1>().Type);
-	}
+	const UEnum* PCGDataTypeEnum = StaticEnum<EPCGDataType>();
+	const UEnum* PCGKernelAttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
+	check(PCGDataTypeEnum && PCGKernelAttributeTypeEnum);
+
+	UE_LOG(LogPCG, Display, TEXT("\n### METADATA ATTRIBUTE TABLE ###"));
+	AttributeTable.DebugLog();
 
 	UE_LOG(LogPCG, Display, TEXT("\n### STRING TABLE ###"));
 	for (int32 i = 0; i < StringTable.Num(); ++i)
 	{
 		UE_LOG(LogPCG, Display, TEXT("\t%d: %s"), i, *StringTable[i]);
 	}
-
-	const UEnum* PCGDataTypeEnum = StaticEnum<EPCGDataType>();
-	const UEnum* PCGKernelAttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
-	check(PCGDataTypeEnum && PCGKernelAttributeTypeEnum);
 
 	auto LogDataDescription = [this, PCGDataTypeEnum, PCGKernelAttributeTypeEnum](const FPCGDataCollectionDesc& InDataDesc)
 	{
@@ -266,7 +206,7 @@ void UPCGDataBinding::DebugLogDataDescriptions()
 			const FPCGDataDesc& DataDesc = InDataDesc.DataDescs[DataIndex];
 
 			UE_LOG(LogPCG, Display, TEXT("\t\tData Index %d"), DataIndex);
-			UE_LOG(LogPCG, Display, TEXT("\t\t\tType: %s"), *PCGDataTypeEnum->GetNameStringByValue(static_cast<int64>(DataDesc.Type)));
+			UE_LOG(LogPCG, Display, TEXT("\t\t\tType: %s"), *PCGDataTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(DataDesc.Type)).ToString());
 			UE_LOG(LogPCG, Display, TEXT("\t\t\tElementCount: %d"), DataDesc.ElementCount);
 			UE_LOG(LogPCG, Display, TEXT("\t\t\tAttributes (%d)"), DataDesc.AttributeDescs.Num());
 				
@@ -284,7 +224,7 @@ void UPCGDataBinding::DebugLogDataDescriptions()
 				UE_LOG(LogPCG, Display, TEXT("\t\t\t\tID: %d\t\tName: %s\t\tType: %s\t\tUniqueStringKeys%s"),
 					AttributeDesc.Index,
 					*AttributeDesc.Name.ToString(),
-					*(PCGKernelAttributeTypeEnum->GetNameStringByValue(static_cast<int64>(AttributeDesc.Type))),
+					*PCGKernelAttributeTypeEnum->GetDisplayNameTextByValue(static_cast<int64>(AttributeDesc.Type)).ToString(),
 					UniqueStringKeys.IsEmpty() ? TEXT(": ") : *UniqueStringKeys);
 			}
 		}

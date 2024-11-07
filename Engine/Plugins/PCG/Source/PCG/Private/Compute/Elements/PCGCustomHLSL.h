@@ -65,7 +65,7 @@ public:
 	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo) override;
 
 	virtual bool IsKernelValid(FPCGContext* InContext = nullptr, bool bQuiet = true) const override;
-	virtual FString GetCookedKernelSource(const TMap<FName, FPCGKernelAttributeIDAndType>& GlobalAttributeLookupTable) const override;
+	virtual FString GetCookedKernelSource(const FPCGKernelAttributeTable& InAttributeStaticTable) const override;
 	virtual void GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const override { OutKeys.Append(KernelAttributeKeys); }
 	virtual int ComputeKernelThreadCount(const UPCGDataBinding* Binding) const override;
 	virtual bool ComputeOutputPinDataDesc(const UPCGPin* OutputPin, const UPCGDataBinding* Binding, FPCGDataCollectionDesc& OutDesc) const override;
@@ -101,7 +101,9 @@ protected:
 	/** Enforce required pin settings and set display toggles to drive UI. */
 	void UpdatePinSettings();
 
-	/** Update the kernel keys read/written/created by this node. */
+	/** Update the kernel keys read/written/created by this node. In a pure sense this could register only the created attributes and instead let
+	* read/written attributes get registered by upstream nodes or initialized from input data, but this way we can statically know the attribute IDs
+	* and we can avoid resolving them at execution time. */
 	void UpdateAttributeKeys();
 
 #if WITH_EDITOR

@@ -24,8 +24,8 @@ public:
 	void OnKernelCompilationComplete(int32 InKernelIndex, FComputeKernelCompileResults const& InCompileResults) override;
 	//~End UComputeGraph interface
 
-	/** Get the global attribute information collated during compilation. */
-	const TMap<FName, FPCGKernelAttributeIDAndType>& GetAttributeLookupTable() const { return GlobalAttributeLookupTable; }
+	/** Get the attribute table collated statically during compilation. */
+	const FPCGKernelAttributeTable& GetAttributeStaticTable() const { return AttributeStaticTable; }
 
 	const TArray<FString>& GetStringTable() const { return StringTable; }
 
@@ -58,7 +58,7 @@ public:
 protected:
 	/** Global attribute information collated during compilation. */
 	UPROPERTY()
-	TMap<FName /* Attribute name */, FPCGKernelAttributeIDAndType> GlobalAttributeLookupTable;
+	FPCGKernelAttributeTable AttributeStaticTable;
 
 	/** String table collated during compilation. */
 	UPROPERTY()

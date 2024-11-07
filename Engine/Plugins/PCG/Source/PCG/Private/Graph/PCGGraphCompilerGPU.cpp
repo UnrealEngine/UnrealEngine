@@ -687,29 +687,7 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 
 			for (const FPCGKernelAttributeKey& Key : AttributeKeys)
 			{
-				FPCGKernelAttributeIDAndType* FoundEntry = InOutComputeGraph->GlobalAttributeLookupTable.Find(Key.Name);
-				if (FoundEntry)
-				{
-					// If we already registered this attribute, populate the type if not populated already, or otherwise ensure type matches.
-					if (Key.Type != EPCGKernelAttributeType::None)
-					{
-						if (FoundEntry->Type == EPCGKernelAttributeType::None)
-						{
-							FoundEntry->Type = Key.Type;
-						}
-						else if (Key.Type != FoundEntry->Type)
-						{
-							// TODO: This is more a limitation of the current system rather than an issue with the user's data. Log for bug reports etc but remove this
-							// later when we properly flow attribute table and string table down graph branches.
-							UE_LOG(LogPCG, Warning, TEXT("Attribute '%s' multiply defined with different types (existing: %d, new: %d)."), *Key.Name.ToString(), FoundEntry->Type, Key.Type);
-						}
-					}
-				}
-				else
-				{
-					const FPCGKernelAttributeIDAndType IDAndType(InOutComputeGraph->GlobalAttributeLookupTable.Num() + PCGComputeConstants::NUM_RESERVED_ATTRS, Key.Type);
-					InOutComputeGraph->GlobalAttributeLookupTable.Add(Key.Name, IDAndType);
-				}
+				InOutComputeGraph->AttributeStaticTable.AttributeTable.AddUnique(Key);
 			}
 
 			// Record strings.
@@ -1122,25 +1100,20 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 			KernelSource->EntryPoint = TEXT("Main");
 			KernelSource->GroupSize = FIntVector(PCGComputeConstants::THREAD_GROUP_SIZE, 1, 1);
 
-			KernelSource->SetSource(Settings->GetCookedKernelSource(InOutComputeGraph->GlobalAttributeLookupTable));
+			KernelSource->SetSource(Settings->GetCookedKernelSource(InOutComputeGraph->AttributeStaticTable));
 
 			if (Settings->bDumpCookedHLSL)
 			{
 				UE_LOG(LogPCG, Log, TEXT("Cooked HLSL:\n%s\n"), *KernelSource->GetSource());
 			}
 
+#if PCG_KERNEL_LOGGING_ENABLED
 			if (PCGGraphCompilerGPU::CVarEnableDebugging.GetValueOnAnyThread())
 			{
-				UE_LOG(LogPCG, Warning, TEXT("ATTRIBUTE LOOK-UP TABLE [%s]"), *Settings->GetDefaultNodeTitle().ToString());
-
-				for (const TPair<FName, FPCGKernelAttributeIDAndType>& Pair : InOutComputeGraph->GlobalAttributeLookupTable)
-				{
-					UE_LOG(LogPCG, Warning, TEXT("%s: %s (%s)"),
-						*FString::FromInt(Pair.Value.Id),
-						*Pair.Key.ToString(),
-						*UEnum::GetValueAsString(Pair.Value.Type));
-				}
+				UE_LOG(LogPCG, Display, TEXT("\n### STATIC METADATA ATTRIBUTE TABLE ###"));
+				InOutComputeGraph->AttributeStaticTable.DebugLog();
 			}
+#endif
 
 			// Add functions for external inputs/outputs which must be fulfilled by DIs
 			for (FInterfaceBinding& Binding : KernelWithBindings.InputDataBindings)

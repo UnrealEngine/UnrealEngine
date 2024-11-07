@@ -23,8 +23,8 @@ class UPCGNode;
 class UPCGSettings;
 struct FPCGDataCollectionDesc;
 struct FPCGGPUCompilationContext;
-struct FPCGKernelAttributeIDAndType;
 struct FPCGKernelAttributeKey;
+struct FPCGKernelAttributeTable;
 struct FPCGPinProperties;
 struct FPropertyChangedEvent;
 
@@ -546,9 +546,11 @@ public:
 	/** [EXPERIMENTAL] Produces the node specific portion of kernel shader source text, including the main entry point.
 	* Note: This API function is subject to change without deprecation.
 	*/
-	virtual FString GetCookedKernelSource(const TMap<FName, FPCGKernelAttributeIDAndType>& GlobalAttributeLookupTable) const { return TEXT(""); }
+	virtual FString GetCookedKernelSource(const FPCGKernelAttributeTable& InAttributeStaticTable) const { return TEXT(""); }
 
-	/** [EXPERIMENTAL] Get a list of the attributes read or written by this node.
+	/** [EXPERIMENTAL] Get all the attributes read or written by this node for which we know the name and type statically. In cases that only the
+	* attribute name used by the node is known (example: user specifies SM Spawner instance data attributes by name only, not type), the attribute
+	* is omitted from this list and must be resolved at execution time in the data provider.
 	* Note: This API function is subject to change without deprecation.
 	*/
 	virtual void GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const {}

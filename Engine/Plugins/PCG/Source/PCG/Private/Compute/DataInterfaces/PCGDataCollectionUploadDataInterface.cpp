@@ -25,10 +25,9 @@ UComputeDataProvider* UPCGDataCollectionUploadDataInterface::CreateDataProvider(
 	// TODO: Ideally we could call ProducerSettings->ComputeOutputPinDataDesc() but some settings do not have associated nodes/pins.
 	check(!DownstreamInputPinLabelAliases.IsEmpty());
 	Provider->PinDesc = FPCGDataCollectionDesc::BuildFromInputDataCollectionAndInputPinLabel(
-		Binding->DataForGPU.InputDataCollection,
+		Binding->InputDataCollection,
 		DownstreamInputPinLabelAliases[0],
-		Binding->GetAttributeLookupTable(),
-		Binding->GetStringTable());
+		Binding);
 
 	Provider->DownstreamInputPinLabels = DownstreamInputPinLabelAliases;
 
@@ -42,7 +41,7 @@ FComputeDataProviderRenderProxy* UPCGDataProviderDataCollectionUpload::GetRender
 
 	// Use any downstream input pin label to grab data from the collection.
 	check(!DownstreamInputPinLabels.IsEmpty());
-	PinDesc.PackDataCollection(Binding->DataForGPU.InputDataCollection, DownstreamInputPinLabels[0], Binding->GetStringTable(), PackedDataCollection);
+	PinDesc.PackDataCollection(Binding->InputDataCollection, DownstreamInputPinLabels[0], Binding->GetStringTable(), PackedDataCollection);
 
 	if (PCGComputeHelpers::IsBufferSizeTooLarge(PackedDataCollection.Num() * PackedDataCollection.GetTypeSize()))
 	{

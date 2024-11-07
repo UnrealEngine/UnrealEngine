@@ -183,12 +183,16 @@ UComputeDataProvider* UPCGStaticMeshSpawnerDataInterface::CreateDataProvider(TOb
 	{
 		DataProvider->AttributeIdOffsetStrides = Primitives->AttributeIdOffsetStrides;
 		DataProvider->SelectionCDF = Primitives->SelectionCDF;
-		DataProvider->SelectorAttributeId = Primitives->SelectorAttributeId;
 		DataProvider->PrimitiveStringKeys = Primitives->PrimitiveStringKeys;
 		DataProvider->PrimitiveMeshBounds = Primitives->PrimitiveMeshBounds;
 
-		const FPCGKernelAttributeIDAndType* FoundAttribute = Binding->GetAttributeLookupTable().Find(DataProvider->Settings->OutAttributeName);
-		DataProvider->SelectedMeshAttributeId = ensure(FoundAttribute) ? FoundAttribute->Id : -1;
+		// We only know name at compile time (not type), so we resolved this Id at execution time by inspecting the data arriving on the input pin. 
+		DataProvider->SelectorAttributeId = Primitives->SelectorAttributeId;
+
+		// We know the name and type of the selected mesh attribute statically and declared the attribute in GetKernelAttributeKeys,
+		// so the attribute ID should be present in the attribute table.
+		DataProvider->SelectedMeshAttributeId = Binding->GetAttributeId(DataProvider->Settings->OutAttributeName, EPCGKernelAttributeType::StringKey);
+		ensure(DataProvider->SelectedMeshAttributeId != INDEX_NONE);
 	}
 
 	return DataProvider;

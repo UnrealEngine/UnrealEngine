@@ -34,7 +34,7 @@ struct FPCGSpawnerPrimitives
 	TArray<FUintVector4> AttributeIdOffsetStrides;
 
 	UPROPERTY()
-	int32 SelectorAttributeId = -1;
+	int32 SelectorAttributeId = INDEX_NONE;
 
 	UPROPERTY()
 	TArray<int32> PrimitiveStringKeys;
@@ -49,13 +49,10 @@ class UPCGDataBinding : public UObject
 	GENERATED_BODY()
 
 public:
-	void Initialize(const UPCGComputeGraph* InComputeGraph, TWeakObjectPtr<UPCGComponent> InSourceComponent, const FPCGDataCollection& InComputeGraphElementInputData, const TMap<FName, FPCGKernelAttributeIDAndType>& InStaticAttributeTable);
+	void Initialize(const UPCGComputeGraph* InComputeGraph, TWeakObjectPtr<UPCGComponent> InSourceComponent, const FPCGDataCollection& InComputeGraphElementInputData, const FPCGKernelAttributeTable& InAttributeStaticTable);
 
-	/** Get the global attribute information for this graph instance. */
-	const TMap<FName, FPCGKernelAttributeIDAndType>& GetAttributeLookupTable() const { return GlobalAttributeLookupTable; }
-
-	/** Get the table of attributes present in the compute graph element input data. */
-	const TMap<FName, FPCGKernelAttributeIDAndType>& GetInputAttributeTable() const { return InputAttributeTable; }
+	int32 GetAttributeId(const FPCGKernelAttributeKey& InAttribute) const { return AttributeTable.GetAttributeId(InAttribute); }
+	int32 GetAttributeId(FName InName, EPCGKernelAttributeType InType) const { return AttributeTable.GetAttributeId(InName, InType); }
 
 	/** Get the set of all unique strings entering the compute graph. */
 	const TArray<FString>& GetStringTable() const { return StringTable; }
@@ -66,12 +63,10 @@ public:
 private:
 	void InitializeInputData(const FPCGDataCollection& InComputeGraphElementInputData);
 
-	void BuildInputAttributeTable(const FPCGDataCollection& InComputeGraphElementInputData);
+	/** Loop over all metadata attributes in all input data ensure all attributes are registered in attribute table. */
+	void AddInputDataAttributesToTable(const FPCGDataCollection& InComputeGraphElementInputData);
 
 	void BuildStringTable();
-
-	/** Some attributes in table may be missing type information that we could not infer statically. Fill in missing types from the execution-time data. */
-	void FillInMissingAttributeTableTypes(const FPCGDataCollection& InComputeGraphElementInputData);
 
 	void DebugLogDataDescriptions();
 
@@ -79,27 +74,35 @@ public:
 	UPROPERTY()
 	TWeakObjectPtr<UPCGComponent> SourceComponent;
 
+	/** Compute graph element output data. Data items are labelled with unique virtual output pin labels so that the can be routed correctly by the graph
+	 * executor to downstream nodes. */
 	UPROPERTY()
 	FPCGDataCollection OutputDataCollection;
 
 	UPROPERTY()
 	TObjectPtr<const UPCGComputeGraph> Graph = nullptr;
 
-	// Data collection pointer + set of pins that get data from the collection (cross barrier)
+	/** All the node input pins that have edges that cross from CPU to GPU. */
 	UPROPERTY()
-	FPCGDataForGPU DataForGPU;
+	TSet<TSoftObjectPtr<const UPCGPin>> InputPins;
+
+	/** Input pin label aliases generated during compilation so that every GPU input pin receiving data from CPU has a unique label which can be used
+	 * to retrieve the data for this pin from the compute graph element data collection. */
+	UPROPERTY()
+	TMap<TSoftObjectPtr<const UPCGPin>, FName> InputPinLabelAliases;
+
+	/** Data arriving on compute graph element. Since the compute graph is collapsed to a single element, all data crossing from CPU to GPU is in a single collection. */
+	UPROPERTY()
+	FPCGDataCollection InputDataCollection;
 
 	UPROPERTY()
 	TMap<TObjectPtr<const UPCGSettings>, FPCGSpawnerPrimitives> MeshSpawnersToPrimitives;
 
 protected:
-	/** Attributes read/written/created by kernels. */
+	/** All attributes present in graph at execution time. Coherent across all graph branches. Seeded using statically known created attributes at compile time, then
+	 * augmented with incoming attributes from input data collection at runtime. */
 	UPROPERTY()
-	TMap<FName /* Attribute name */, FPCGKernelAttributeIDAndType> GlobalAttributeLookupTable;
-
-	/** Attributes present across all input data. */
-	UPROPERTY()
-	TMap<FName /* Attribute name */, FPCGKernelAttributeIDAndType> InputAttributeTable;
+	FPCGKernelAttributeTable AttributeTable;
 
 	UPROPERTY()
 	TArray<FString> StringTable;

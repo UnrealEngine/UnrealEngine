@@ -155,7 +155,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		UPCGDataBinding* DataBinding = FPCGContext::NewObject_AnyThread<UPCGDataBinding>(Context);
 		Context->DataBinding.Reset(DataBinding);
 
-		Context->DataBinding->Initialize(Context->ComputeGraph.Get(), Context->SourceComponent, Context->InputData, Context->ComputeGraph->GetAttributeLookupTable());
+		Context->DataBinding->Initialize(Context->ComputeGraph.Get(), Context->SourceComponent, Context->InputData, Context->ComputeGraph->GetAttributeStaticTable());
 
 		// Perform validation after input data is initialized.
 		for (TSoftObjectPtr<const UPCGNode> Node : Context->ComputeGraph->KernelToNode)
@@ -371,7 +371,7 @@ bool FPCGComputeGraphElement::SetupProceduralISMComponents(FPCGContext* InContex
 					continue;
 				}
 
-				if (!InBinding->GetAttributeLookupTable().Find(AttributeName) && !InBinding->GetInputAttributeTable().Find(AttributeName))
+				if (!InputDataDesc.ContainsAttributeOnAnyData(AttributeName))
 				{
 					PCG_KERNEL_VALIDATION_ERR(Context, SpawnerSettings, /*bQuiet=*/false,
 						FText::Format(LOCTEXT("InstanceDataAttributeNotFound", "Instance data attribute '{0}' not found."), FText::FromName(AttributeName)));
@@ -380,66 +380,52 @@ bool FPCGComputeGraphElement::SetupProceduralISMComponents(FPCGContext* InContex
 				}
 			}
 
-			PCGDataForGPUHelpers::ComputeCustomFloatPacking(AttributeNames, InBinding, InputDataDesc, CustomFloatCount, AttributeIdOffsetStrides);
+			PCGDataForGPUHelpers::ComputeCustomFloatPacking(InContext, SpawnerSettings, AttributeNames, InBinding, InputDataDesc, CustomFloatCount, AttributeIdOffsetStrides);
 		}
 
 		TArray<float> PrimitiveSelectionCDF;
-		int32 SelectorAttributeId = -1;
+		int32 SelectorAttributeId = INDEX_NONE;
 		TArray<int32> PrimitiveStringKeys;
 		TArray<FBox> PrimitiveMeshBounds;
 		TArray<FPCGProceduralISMComponentDescriptor> ComponentsToCreate;
 
 		if (const UPCGMeshSelectorByAttribute* SelectorByAttribute = Cast<UPCGMeshSelectorByAttribute>(SpawnerSettings->MeshSelectorParameters))
 		{
-			const FName SelectedName = SelectorByAttribute->AttributeName;
-
-			const FPCGKernelAttributeIDAndType* FoundAttribute = InBinding->GetAttributeLookupTable().Find(SelectedName);
-
-			if (!FoundAttribute)
-			{
-				FoundAttribute = InBinding->GetInputAttributeTable().Find(SelectedName);
-			}
-
-			if (!FoundAttribute)
-			{
-				PCG_KERNEL_VALIDATION_ERR(Context, SpawnerSettings, /*bQuiet=*/false,
-					FText::Format(LOCTEXT("MeshSelectorAttributeNotFound", "Mesh selector attribute '{0}' not found."), FText::FromName(SelectedName)));
-
-				continue;
-			}
-
-			if (FoundAttribute->Type != EPCGKernelAttributeType::StringKey)
-			{
-				PCG_KERNEL_VALIDATION_ERR(Context, SpawnerSettings, /*bQuiet=*/false,
-					FText::Format(LOCTEXT("MeshSelectorAttributeInvalidType", "Mesh selector attribute '{0}' must be of type String Key."), FText::FromName(SelectedName)));
-
-				continue;
-			}
-
-			SelectorAttributeId = FoundAttribute->Id;
+			const FName SelectorName = SelectorByAttribute->AttributeName;
 
 			// Compute how many unique incoming values we will receive.
 			TSet<int32> UniqueStringKeys;
+
 			for (const FPCGDataDesc& Desc : InputDataDesc.DataDescs)
 			{
 				for (const FPCGKernelAttributeDesc& AttributeDesc : Desc.AttributeDescs)
 				{
-					if (AttributeDesc.Name == SelectedName)
+					if (AttributeDesc.Name == SelectorName)
 					{
-						if (AttributeDesc.Type == EPCGKernelAttributeType::StringKey)
-						{
-							UniqueStringKeys.Append(AttributeDesc.UniqueStringKeys);
-						}
-						else
+						if (AttributeDesc.Type != EPCGKernelAttributeType::StringKey)
 						{
 							// Currently only a single type per attribute name is supported (the name/type in the attribute table). It's possible to wire a graph
 							// for which an attribute is present with multiple types. Warn if this is encountered.
 							PCG_KERNEL_VALIDATION_WARN(Context, SpawnerSettings, /*bQuiet=*/false, FText::Format(
 								LOCTEXT("MeshSelectorAttributeNotUsable", "Attribute '{0}' not usable for mesh selection, only attributes of type String Key are supported."),
-								FText::FromName(SelectedName)));
+								FText::FromName(SelectorName)));
+
+							continue;
 						}
+
+						SelectorAttributeId = AttributeDesc.Index;
+						UniqueStringKeys.Append(AttributeDesc.UniqueStringKeys);
 					}
 				}
+			}
+
+			if (SelectorAttributeId == INDEX_NONE)
+			{
+				PCG_KERNEL_VALIDATION_ERR(Context, SpawnerSettings, /*bQuiet=*/false, FText::Format(
+					LOCTEXT("MeshSelectorAttributeNotFound", "Mesh selector attribute '{0}' not found."),
+					FText::FromName(SelectorName)));
+
+				continue;
 			}
 
 			for (int32 StringKey : UniqueStringKeys)

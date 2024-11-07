@@ -57,14 +57,16 @@ public:
 	UPROPERTY()
 	TArray<float> SelectionCDF;
 
+	/** Attribute Id for mesh selector. */
 	UPROPERTY()
-	int32 SelectorAttributeId = -1;
+	int32 SelectorAttributeId = INDEX_NONE;
 
 	UPROPERTY()
 	int32 NumInputPoints = 0;
 
+	/** Output attribute Id for the output selected mesh. */
 	UPROPERTY()
-	int32 SelectedMeshAttributeId = -1;
+	int32 SelectedMeshAttributeId = INDEX_NONE;
 };
 
 class FPCGStaticMeshSpawnerDataProviderProxy : public FComputeDataProviderRenderProxy

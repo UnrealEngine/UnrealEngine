@@ -4,6 +4,7 @@
 
 #include "PCGCommon.h"
 #include "PCGData.h"
+#include "Compute/PCGComputeCommon.h"
 
 #include "PCGDataForGPU.generated.h"
 
@@ -24,8 +25,7 @@ enum class EPCGUnpackDataCollectionResult
 UENUM()
 enum class EPCGKernelAttributeType : uint8
 {
-	None = 0 UMETA(Hidden),
-	Bool,
+	Bool = 1,
 	Int,
 	Float,
 	Float2,
@@ -40,6 +40,7 @@ enum class EPCGKernelAttributeType : uint8
 	Invalid = std::numeric_limits<uint8>::max() UMETA(Hidden),
 };
 
+/** Attribute name and type which uniquely identify an attribute in a compute graph. */
 USTRUCT()
 struct FPCGKernelAttributeKey
 {
@@ -59,30 +60,40 @@ struct FPCGKernelAttributeKey
 	EPCGKernelAttributeType Type = EPCGKernelAttributeType::Float;
 
 	bool operator==(const FPCGKernelAttributeKey& Other) const;
+
 	friend uint32 GetTypeHash(const FPCGKernelAttributeKey& In);
 };
 
+/** Table of attributes used in compute graph with helpers to get unique attribute ID used to read/write attribute in data collection buffers. */
 USTRUCT()
-struct FPCGKernelAttributeIDAndType
+struct FPCGKernelAttributeTable
 {
 	GENERATED_BODY()
 
-	FPCGKernelAttributeIDAndType() = default;
+	FPCGKernelAttributeTable() = default;
 
-	explicit FPCGKernelAttributeIDAndType(int32 InId, EPCGKernelAttributeType InType)
-		: Id(InId)
-		, Type(InType)
-	{}
+	int32 GetAttributeId(const FPCGKernelAttributeKey& InAttribute) const;
 
+	int32 GetAttributeId(FName InName, EPCGKernelAttributeType InType) const;
+
+	void AddAttribute(FName InName, EPCGKernelAttributeType InType);
+
+#if PCG_KERNEL_LOGGING_ENABLED
+	void DebugLog();
+#endif
+
+protected:
 	UPROPERTY()
-	int32 Id = INDEX_NONE;
+	TArray<FPCGKernelAttributeKey> AttributeTable;
 
-	UPROPERTY()
-	EPCGKernelAttributeType Type = EPCGKernelAttributeType::Invalid;
+	friend class FPCGGraphCompilerGPU;
 };
 
+/** Data description for a metadata attribute. Stores identifying name and type as well as the unique attribute ID. */
 struct FPCGKernelAttributeDesc
 {
+	FPCGKernelAttributeDesc() = default;
+
 	explicit FPCGKernelAttributeDesc(int32 InIndex, EPCGKernelAttributeType InType, FName InName)
 		: Index(InIndex)
 		, Type(InType)
@@ -102,6 +113,7 @@ struct FPCGKernelAttributeDesc
 	int32 Index = INDEX_NONE;
 
 	EPCGKernelAttributeType Type = EPCGKernelAttributeType::Float;
+
 	FName Name = NAME_None;
 
 	/* All possible string keys arriving on this attribute (string keys are indices into the string table in the data binding). */
@@ -110,34 +122,37 @@ struct FPCGKernelAttributeDesc
 	bool operator==(const FPCGKernelAttributeDesc& Other) const;
 };
 
+/** Data description for a single data object (UPCGData). */
 struct FPCGDataDesc
 {
 	FPCGDataDesc(EPCGDataType InType, int32 InElementCount);
-	FPCGDataDesc(const UPCGData* InData, const TMap<FName, FPCGKernelAttributeIDAndType>& InGlobalAttributeLookupTable, const TArray<FString>& InStringTable);
+	FPCGDataDesc(const UPCGData* InData, const UPCGDataBinding* InBinding);
 
 	uint64 ComputePackedSize() const;
+
 	bool HasMetadataAttributes() const;
+
+	bool ContainsAttribute(FName InAttributeName) const;
 
 	EPCGDataType Type = EPCGDataType::Point;
 	TArray<FPCGKernelAttributeDesc> AttributeDescs;
 	int32 ElementCount = 0;
 
 private:
-	void InitializeAttributeDescs(const UPCGData* InData, const TMap<FName, FPCGKernelAttributeIDAndType>& InGlobalAttributeLookupTable, const TArray<FString>& InStringTable);
+	void InitializeAttributeDescs(const UPCGData* InData, const UPCGDataBinding* InBinding);
 };
 
+/** Data description for a data collection (FPCGDataCollection). */
 struct FPCGDataCollectionDesc
 {
 	static FPCGDataCollectionDesc BuildFromDataCollection(
 		const FPCGDataCollection& InDataCollection,
-		const TMap<FName, FPCGKernelAttributeIDAndType>& InAttributeLookupTable,
-		const TArray<FString>& InStringTable);
+		const UPCGDataBinding* InBinding);
 
 	static FPCGDataCollectionDesc BuildFromInputDataCollectionAndInputPinLabel(
 		const FPCGDataCollection& InDataCollection,
 		FName InputPinLabel,
-		const TMap<FName, FPCGKernelAttributeIDAndType>& InAttributeLookupTable,
-		const TArray<FString>& InStringTable);
+		const UPCGDataBinding* InBinding);
 
 	/** Computes the size (in bytes) of the header portion of the packed data collection buffer. */
 	uint32 ComputePackedHeaderSizeBytes() const;
@@ -159,24 +174,17 @@ struct FPCGDataCollectionDesc
 	/** Aggregate another data description. */
 	void Combine(const FPCGDataCollectionDesc& Other);
 
+	/** Get description of first attribute with matching name in input data. Returns true if such an attribute found and also signals whether multiple matching attributes
+	* with conflicting names are present. */
+	bool GetAttributeDesc(FName InAttributeName, FPCGKernelAttributeDesc& OutAttributeDesc, bool &bOutConflictingTypesFound) const;
+
+	bool ContainsAttributeOnAnyData(FName InAttributeName) const;
+
+	/** Makes attribute present on all data. If data has existing attribute with same name then the given type will be applied. */
+	void AddAttributeToAllData(FPCGKernelAttributeKey InAttribute, const UPCGDataBinding* InBinding, TArray<int32>* InOptionalUniqueStringKeys = nullptr);
+
+	/** Description of each data in this data collection. */
 	TArray<FPCGDataDesc> DataDescs;
-};
-
-USTRUCT()
-struct FPCGDataForGPU
-{
-	GENERATED_BODY()
-
-	// All the node input pins that have edges that cross from CPU to GPU.
-	UPROPERTY()
-	TSet<TSoftObjectPtr<const UPCGPin>> InputPins;
-
-	UPROPERTY()
-	TMap<TSoftObjectPtr<const UPCGPin>, FName> InputPinLabelAliases;
-
-	// Since the compute graph is collapsed to a single element, all data crossing from CPU to GPU is in a single collection.
-	UPROPERTY()
-	FPCGDataCollection InputDataCollection;
 };
 
 namespace PCGDataForGPUHelpers
@@ -186,6 +194,8 @@ namespace PCGDataForGPUHelpers
 
 	/** Compute how attributes can be packed to custom floats. */
 	void ComputeCustomFloatPacking(
+		FPCGContext* InContext,
+		const UPCGSettings* InSettings,
 		TArray<FName>& InAttributeNames,
 		const UPCGDataBinding* InBinding,
 		const FPCGDataCollectionDesc& InDataCollectionDescription,

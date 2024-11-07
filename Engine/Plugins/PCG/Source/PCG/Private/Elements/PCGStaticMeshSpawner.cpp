@@ -93,7 +93,7 @@ bool UPCGStaticMeshSpawnerSettings::IsKernelValid(FPCGContext* InContext, bool b
 	return true;
 }
 
-FString UPCGStaticMeshSpawnerSettings::GetCookedKernelSource(const TMap<FName, FPCGKernelAttributeIDAndType>& GlobalAttributeLookupTable) const
+FString UPCGStaticMeshSpawnerSettings::GetCookedKernelSource(const FPCGKernelAttributeTable& InAttributeStaticTable) const
 {
 	FString TemplateFile;
 	ensure(LoadShaderSourceFile(TemplateFilePath, EShaderPlatform::SP_PCD3D_SM5, &TemplateFile, nullptr));
@@ -106,6 +106,12 @@ bool UPCGStaticMeshSpawnerSettings::ComputeOutputPinDataDesc(const UPCGPin* Outp
 	check(OutputPin);
 	check(Binding);
 
+	// Code assumes single output pin.
+	if (!ensure(OutputPin->Properties.Label == PCGPinConstants::DefaultOutputLabel))
+	{
+		return false;
+	}
+
 	// First inspect data coming from CPU. Will return description if this node is a CPU node or in a different compute graph.
 	if (Binding->ComputeCPUOutputPinDataDesc(OutputPin, OutDesc))
 	{
@@ -113,70 +119,64 @@ bool UPCGStaticMeshSpawnerSettings::ComputeOutputPinDataDesc(const UPCGPin* Outp
 	}
 
 	const FPCGDataCollectionDesc InputPinDesc = PCGDataForGPUHelpers::ComputeInputPinDataDesc(this, PCGPinConstants::DefaultInputLabel, Binding);
+
+	// First forward input data to output.
 	FPCGDataCollectionDesc OutputPinDesc = InputPinDesc;
 
-	if (ensure(OutputPin->Properties.Label == PCGPinConstants::DefaultOutputLabel))
+	// Add output attribute (selected mesh).
 	{
-		const TMap<FName, FPCGKernelAttributeIDAndType>& GlobalAttributeLookupTable = Binding->GetAttributeLookupTable();
+		// Create unique value keys for the output string.
+		TArray<int32> UniqueStringKeys;
 
-		if (const FPCGKernelAttributeIDAndType* FoundAttributeIDAndType = GlobalAttributeLookupTable.Find(OutAttributeName))
+		if (UPCGMeshSelectorWeighted* SelectorWeighted = Cast<UPCGMeshSelectorWeighted>(MeshSelectorParameters))
 		{
-			// Create attribute description.
-			FPCGKernelAttributeDesc AttributeDesc(FoundAttributeIDAndType->Id, FoundAttributeIDAndType->Type, OutAttributeName);
-
-			// Create unique value keys for the output string.
-			if (UPCGMeshSelectorWeighted* SelectorWeighted = Cast<UPCGMeshSelectorWeighted>(MeshSelectorParameters))
+			// Weighted selection - add explicit strings from settings.
+			for (const FPCGMeshSelectorWeightedEntry& Entry : SelectorWeighted->MeshEntries)
 			{
-				// Weighted selection - add explicit strings from settings.
-				for (const FPCGMeshSelectorWeightedEntry& Entry : SelectorWeighted->MeshEntries)
+				const FString Value = Entry.Descriptor.StaticMesh.ToString();
+				const int32 StringIndex = Binding->GetStringTable().IndexOfByKey(Value);
+				if (ensureAlways(StringIndex != INDEX_NONE))
 				{
-					const FString Value = Entry.Descriptor.StaticMesh.ToString();
-					const int32 StringIndex = Binding->GetStringTable().IndexOfByKey(Value);
-					if (ensureAlways(StringIndex != INDEX_NONE))
-					{
-						AttributeDesc.UniqueStringKeys.Add(StringIndex);
-					}
+					UniqueStringKeys.AddUnique(StringIndex);
 				}
 			}
-			else if (UPCGMeshSelectorByAttribute* SelectorByAttribute = Cast<UPCGMeshSelectorByAttribute>(MeshSelectorParameters))
+		}
+		else if (UPCGMeshSelectorByAttribute* SelectorByAttribute = Cast<UPCGMeshSelectorByAttribute>(MeshSelectorParameters))
+		{
+			// By-attribute selection - pass on strings from input attribute.
+			if (SelectorByAttribute->AttributeName != NAME_None)
 			{
-				// By-attribute selection - pass on strings from input attribute.
-				if (SelectorByAttribute->AttributeName != NAME_None)
+				for (const FPCGDataDesc& InputDataDesc : InputPinDesc.DataDescs)
 				{
-					for (const FPCGDataDesc& InputDataDesc : InputPinDesc.DataDescs)
+					for (const FPCGKernelAttributeDesc& InputAttrDesc : InputDataDesc.AttributeDescs)
 					{
-						for (const FPCGKernelAttributeDesc& InputAttrDesc : InputDataDesc.AttributeDescs)
+						if (InputAttrDesc.Name == SelectorByAttribute->AttributeName)
 						{
-							if (InputAttrDesc.Name == SelectorByAttribute->AttributeName)
+							for (int32 InputStringKey : InputAttrDesc.UniqueStringKeys)
 							{
-								AttributeDesc.UniqueStringKeys.Append(InputAttrDesc.UniqueStringKeys);
+								UniqueStringKeys.AddUnique(InputStringKey);
 							}
 						}
 					}
 				}
 			}
-			else if (MeshSelectorParameters)
-			{
-				UE_LOG(LogPCG, Warning, TEXT("Mesh selector not supported by GPU Static Mesh Spawner: %s"), *MeshSelectorParameters->GetName());
-			}
-
-			for (FPCGDataDesc& DataDesc : OutputPinDesc.DataDescs)
-			{
-				if (const FPCGKernelAttributeIDAndType* IDAndType = GlobalAttributeLookupTable.Find(OutAttributeName))
-				{
-					DataDesc.AttributeDescs.AddUnique(AttributeDesc);
-				}
-			}
 		}
+		else if (MeshSelectorParameters)
+		{
+			UE_LOG(LogPCG, Warning, TEXT("Mesh selector not supported by GPU Static Mesh Spawner: %s"), *MeshSelectorParameters->GetName());
+		}
+
+		OutputPinDesc.AddAttributeToAllData(FPCGKernelAttributeKey(OutAttributeName, EPCGKernelAttributeType::StringKey), Binding, &UniqueStringKeys);
 	}
 
 	OutDesc = OutputPinDesc;
+
 	return true;
 }
 
 void UPCGStaticMeshSpawnerSettings::GetKernelAttributeKeys(TArray<FPCGKernelAttributeKey>& OutKeys) const
 {
-	// Write out attribute.
+	// Register the attribute this node creates.
 	OutKeys.AddUnique(FPCGKernelAttributeKey(OutAttributeName, EPCGKernelAttributeType::StringKey));
 }
 

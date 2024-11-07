@@ -190,21 +190,20 @@ FPCGElementPtr UPCGCustomHLSLSettings::CreateElement() const
 int UPCGCustomHLSLSettings::GetProcessingElemCountForInputPin(const UPCGPin* InputPin, const UPCGDataBinding* Binding) const
 {
 	check(InputPin && Binding);
-	const FPCGDataForGPU& DataForGPU = Binding->DataForGPU;
 
 	// Upper bound estimate of total number of data elements expected to arrive at this pin.
 	int ProcessingElemCount = 0;
 
-	if (DataForGPU.InputPins.Contains(InputPin))
+	if (Binding->InputPins.Contains(InputPin))
 	{
 		FName PinLabel = InputPin->Properties.Label;
-		if (const FName* PinLabelAlias = DataForGPU.InputPinLabelAliases.Find(InputPin))
+		if (const FName* PinLabelAlias = Binding->InputPinLabelAliases.Find(InputPin))
 		{
 			PinLabel = *PinLabelAlias;
 		}
 
 		// Data coming straight from CPU, know its size now so count it.
-		TArray<FPCGTaggedData> DataForPin = DataForGPU.InputDataCollection.GetInputsByPin(PinLabel);
+		TArray<FPCGTaggedData> DataForPin = Binding->InputDataCollection.GetInputsByPin(PinLabel);
 		for (const FPCGTaggedData& Data : DataForPin)
 		{
 			ProcessingElemCount += PCGComputeHelpers::GetElementCount(Data.Data);
@@ -329,8 +328,6 @@ bool UPCGCustomHLSLSettings::ComputeOutputPinDataDesc(const UPCGPin* OutputPin, 
 		PCGComputeHelpers::ComputeOutputPinDataDesc(*Properties, this, Binding, PinDesc);
 	}
 
-	const TMap<FName, FPCGKernelAttributeIDAndType>& GlobalAttributeLookupTable = Binding->GetAttributeLookupTable();
-
 	for (const FPCGKernelAttributeKey& AttributeKey : KernelAttributeKeys)
 	{
 		// Add attributes that will be created for this pin on the GPU.
@@ -345,9 +342,11 @@ bool UPCGCustomHLSLSettings::ComputeOutputPinDataDesc(const UPCGPin* OutputPin, 
 
 			for (FPCGDataDesc& DataDesc : PinDesc.DataDescs)
 			{
-				if (const FPCGKernelAttributeIDAndType* IDAndType = GlobalAttributeLookupTable.Find(AttributeKey.Name))
+				const int32 AttributeId = Binding->GetAttributeId(AttributeKey);
+
+				if (AttributeId != INDEX_NONE)
 				{
-					const FPCGKernelAttributeDesc AttributeDesc(IDAndType->Id, IDAndType->Type, AttributeKey.Name);
+					const FPCGKernelAttributeDesc AttributeDesc(AttributeId, AttributeKey.Type, AttributeKey.Name);
 					DataDesc.AttributeDescs.AddUnique(AttributeDesc);
 				}
 			}
@@ -1450,7 +1449,7 @@ bool UPCGCustomHLSLSettings::IsKernelValid(FPCGContext* InContext, bool bQuiet) 
 	// Validate attributes
 	for (const FPCGKernelAttributeKey& AttributeKey : KernelAttributeKeys)
 	{
-		if (AttributeKey.Type == EPCGKernelAttributeType::None || AttributeKey.Type == EPCGKernelAttributeType::Invalid)
+		if (AttributeKey.Type == EPCGKernelAttributeType::Invalid)
 		{
 			const UEnum* AttributeTypeEnum = StaticEnum<EPCGKernelAttributeType>();
 			check(AttributeTypeEnum);
@@ -1845,7 +1844,7 @@ bool UPCGCustomHLSLSettings::GetGeneratedFunctions(FString* OutFunctions, FText*
 	return true;
 }
 
-FString UPCGCustomHLSLSettings::GetCookedKernelSource(const TMap<FName, FPCGKernelAttributeIDAndType>& GlobalAttributeLookupTable) const
+FString UPCGCustomHLSLSettings::GetCookedKernelSource(const FPCGKernelAttributeTable& InAttributeStaticTable) const
 {
 	const FIntVector GroupSize(PCGComputeConstants::THREAD_GROUP_SIZE, 1, 1);
 
@@ -1861,11 +1860,13 @@ FString UPCGCustomHLSLSettings::GetCookedKernelSource(const TMap<FName, FPCGKern
 	Functions.ReplaceInline(TEXT("\r"), TEXT(""));
 #endif
 
-	for (const TPair<FName, FPCGKernelAttributeIDAndType>& Pair : GlobalAttributeLookupTable)
+	// We inject attribute IDs directly into the source. This is most efficient and saves us passing them into the kernel. However
+	// the trade off is that a shader with a shared source will generate multiple variants if used in different compute graphs with
+	// different attribute IDs.
+	for (const FPCGKernelAttributeKey& AttributeKey : KernelAttributeKeys)
 	{
-		FPCGKernelAttributeKey AttributeKey(Pair.Key, Pair.Value.Type);
 		const FString SourceDefinition = PCGHLSLElement::GetKernelAttributeKeyAsString(AttributeKey);
-		const FString AttributeIndexAsString = FString::FromInt(Pair.Value.Id);
+		const FString AttributeIndexAsString = FString::FromInt(InAttributeStaticTable.GetAttributeId(AttributeKey));
 
 		Source.ReplaceInline(*SourceDefinition, *AttributeIndexAsString);
 		Functions.ReplaceInline(*SourceDefinition, *AttributeIndexAsString);
