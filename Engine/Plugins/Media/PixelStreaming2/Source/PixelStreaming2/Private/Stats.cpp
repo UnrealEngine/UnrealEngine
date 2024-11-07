@@ -200,13 +200,15 @@ namespace UE::PixelStreaming2
 
 	void FStats::FireStatChanged(const FString& PlayerId, FName StatName, float StatValue)
 	{
-		// firing off these delegates is not thread safe so we want to mutex this call.
-		FScopeLock Lock(&StatNotificationCS);
-		if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
-		{
-			Delegates->OnStatChangedNative.Broadcast(PlayerId, StatName, StatValue);
-			Delegates->OnStatChanged.Broadcast(PlayerId, StatName, StatValue);
-		}
+		// Broadcast must be done on the GameThread because the GameThread can remove the delegates.
+		// If removing and broadcast happens simultaneously it causes a datarace failure.
+		AsyncTask(ENamedThreads::GameThread, [PlayerId, StatName, StatValue]() {
+			if (UPixelStreaming2Delegates* Delegates = UPixelStreaming2Delegates::Get())
+			{
+				Delegates->OnStatChangedNative.Broadcast(PlayerId, StatName, StatValue);
+				Delegates->OnStatChanged.Broadcast(PlayerId, StatName, StatValue);
+			}
+		});
 	}
 
 	void FStats::UpdateConsoleAutoComplete(TArray<FAutoCompleteCommand>& AutoCompleteList)
