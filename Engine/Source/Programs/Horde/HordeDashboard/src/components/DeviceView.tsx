@@ -1,4 +1,4 @@
-import { DefaultButton, DetailsList, DetailsListLayoutMode, Dropdown, FocusZone, FocusZoneDirection, IColumn, Icon, IconButton, IGroup, Label, Link as FluentLink, mergeStyleSets, Modal, Pivot, PivotItem, PrimaryButton, ScrollablePane, ScrollbarVisibility, SelectionMode, Spinner, SpinnerSize, Stack, Text, TextField, themeRulesStandardCreator, } from "@fluentui/react";
+import { DefaultButton, DetailsList, DetailsListLayoutMode, Dropdown, FocusZone, FocusZoneDirection, IColumn, Icon, IconButton, IGroup, Label, Link as FluentLink, mergeStyleSets, Modal, Pivot, PivotItem, PrimaryButton, ScrollablePane, ScrollbarVisibility, SelectionMode, Spinner, SpinnerSize, Stack, Text, TextField, themeRulesStandardCreator, TooltipHost, DirectionalHint, } from "@fluentui/react";
 import { observer } from "mobx-react-lite";
 import { observable, action, makeObservable } from "mobx";
 import moment from "moment";
@@ -524,17 +524,20 @@ const DevicePanel: React.FC = observer(() => {
       return <Stack verticalFill={true} verticalAlign="center">
          <Stack horizontal tokens={{ childrenGap: 12 }}>
             {automationTab && <Stack verticalFill={true} verticalAlign="center">
-               <div style={{ cursor: "pointer" }} onClick={(ev) => {
-                  ev.stopPropagation(); ev.preventDefault();
-                  setEditState({
-                     infoShown: true, device: item
-                  })
-                  localState.setHistoryItem(item.device.id);
-               }}>
-                  <Stack horizontal tokens={{ childrenGap: 18 }}>
-                     <Icon style={{ paddingTop: 2 }} iconName="History" />
-                  </Stack>
-               </div>
+               <TooltipHost content="History" delay={0} closeDelay={250}
+                  styles={{root: {display: 'inline-block'}}} directionalHint={DirectionalHint.leftCenter}>
+                  <div style={{ cursor: "pointer" }} onClick={(ev) => {
+                     ev.stopPropagation(); ev.preventDefault();
+                     setEditState({
+                        infoShown: true, device: item
+                     })
+                     localState.setHistoryItem(item.device.id);
+                  }}>
+                     <Stack horizontal tokens={{ childrenGap: 18 }}>
+                        <Icon style={{ padding: 2 }} iconName="History"/>
+                     </Stack>
+                  </div>
+               </TooltipHost>
 
             </Stack>}
             {!!r && <Stack>
@@ -771,7 +774,7 @@ const DevicePanel: React.FC = observer(() => {
    const hasDevices = !!handler.getDevices().length
 
    return (<Stack>
-      {!!telemState && <DevicePoolTelemetryModal onClose={() => setTelemState(false)} />}
+      {!!telemState && <DevicePoolTelemetryModal poolsIn={localState.searchState.filterPools} platformsIn={localState.searchState.filterPlatforms} onClose={() => setTelemState(false)} />}
       {(!!checkoutState.checkinId || !!checkoutState.checkoutId) && <InfoModal />}
       {!!checkoutState.showConfirm && checkedOut.length > 0 && <CheckoutConfirmModal check={checkoutState.showConfirm} devices={checkedOut} onClose={() => setCheckoutState({})} />}
       {editState.infoShown && <DeviceInfoModal handler={handler} deviceIn={editState.device?.device} onEdit={(device) => { setEditState({ infoShown: true, shown: true, device: { device: device } }) }} onClose={() => { setEditState({}); localState.resetHistoryItem(); }} />}
