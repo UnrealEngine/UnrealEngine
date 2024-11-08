@@ -335,7 +335,8 @@ namespace HordeServer.Server
 				}
 				finally
 				{
-					cancellationSource.Cancel();
+					await cancellationSource.CancelAsync();
+
 					try
 					{
 						await nextRequestTask;
