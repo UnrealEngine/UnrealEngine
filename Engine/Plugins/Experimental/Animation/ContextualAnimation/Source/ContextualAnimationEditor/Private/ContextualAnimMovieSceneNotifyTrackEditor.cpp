@@ -312,6 +312,12 @@ void FContextualAnimMovieSceneNotifyTrackEditor::BuildObjectBindingTrackMenu(FMe
 
 void FContextualAnimMovieSceneNotifyTrackEditor::AddNewNotifyTrack()
 {
+	TSharedPtr<ISequencer> SequencerPtr = GetSequencer();
+	if (!SequencerPtr.IsValid())
+	{
+		return;
+	}
+
 	// Copied from AnimTimelineTrack_Notifies.cpp/FAnimTimelineTrack_Notifies::GetNewTrackName()
 	auto GetNewTrackName = [](UAnimSequenceBase* InAnimSequenceBase) -> FName
 	{
@@ -353,7 +359,7 @@ void FContextualAnimMovieSceneNotifyTrackEditor::AddNewNotifyTrack()
 
 	MovieSceneTrack->Initialize(*Animation, NewNotifyTrack);
 
-	GetSequencer()->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+	SequencerPtr->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
 }
 
 bool FContextualAnimMovieSceneNotifyTrackEditor::SupportsType(TSubclassOf<UMovieSceneTrack> Type) const

@@ -353,11 +353,13 @@ TSharedRef<SDockTab> FContextualAnimAssetEditorToolkit::SpawnTab_Timeline(const 
 {
 	check(Args.GetTabId().TabType == FContextualAnimEditorTabs::TimelineID);
 
-	TSharedRef<SDockTab> SpawnedTab =
-		SNew(SDockTab)
-		[
-			ViewModel->GetSequencer()->GetSequencerWidget()
-		];
+	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab).Label(LOCTEXT("TimelineTab_Title", "Timeline"));
+
+	TSharedPtr<ISequencer> SequencerPtr = ViewModel ? ViewModel->GetSequencer() : nullptr;
+	if (ViewModel && ViewModel->GetSequencer() != nullptr)
+	{
+		SpawnedTab->SetContent(SequencerPtr->GetSequencerWidget());
+	}
 
 	return SpawnedTab;
 }
