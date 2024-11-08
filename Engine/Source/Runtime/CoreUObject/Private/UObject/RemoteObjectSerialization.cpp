@@ -584,6 +584,7 @@ public:
 		ArIsObjectReferenceCollector = true;
 		SetIsPersistent(false);
 		InitObjectMap(DeserializedObjects);
+		SetMigratingRemoteObjects(true);
 	}
 
 	virtual FArchive& operator<<(FObjectPtr& Value) override
