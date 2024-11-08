@@ -265,6 +265,8 @@ void VolumeGenerateLightSamplesCS(
 			for (uint LightSampleIndex = 0; LightSampleIndex < NUM_SAMPLES_PER_VOXEL_1D; ++LightSampleIndex)
 			{
 				FLightSample LightSample = InitLightSample();
+				// Temporarily reuse bGuidedAsPartiallyVisibleLight as bCompleted until we don't implement guiding for volumes
+				LightSample.bGuidedAsPartiallyVisibleLight = true;
 				RWVolumeLightSamples[GetSampleCoord(DownsampledVolumeCoord, LightSampleIndex)] = PackLightSample(LightSample);
 			}
 		}

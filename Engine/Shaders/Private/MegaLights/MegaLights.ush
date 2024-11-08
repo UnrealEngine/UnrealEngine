@@ -133,7 +133,7 @@ FLightSample InitLightSample()
 
 uint PackLightSample(FLightSample LightSample)
 {
-	uint PackedLightSample = LightSample.LocalLightIndex & 0x7FFF;
+	uint PackedLightSample = LightSample.LocalLightIndex & 0xFFFF;
 	PackedLightSample |= (f32tof16(LightSample.Weight) & 0x7FFE) << 16;
 	PackedLightSample |= LightSample.bGuidedAsPartiallyVisibleLight ? 0x10000 : 0;
 	PackedLightSample |= LightSample.bVisible ? 0x80000000 : 0;
@@ -143,7 +143,7 @@ uint PackLightSample(FLightSample LightSample)
 FLightSample UnpackLightSample(uint PackedLightSample)
 {
 	FLightSample LightSample = InitLightSample();
-	LightSample.LocalLightIndex = PackedLightSample & 0x7FFF;
+	LightSample.LocalLightIndex = PackedLightSample & 0xFFFF;
 	LightSample.Weight = f16tof32((PackedLightSample >> 16) & 0x7FFE);
 	LightSample.bGuidedAsPartiallyVisibleLight = PackedLightSample & 0x10000 ? true : false;
 	LightSample.bVisible = PackedLightSample & 0x80000000 ? true : false;
