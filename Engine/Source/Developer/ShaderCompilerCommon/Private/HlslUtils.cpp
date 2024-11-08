@@ -912,11 +912,6 @@ bool RemoveUnusedOutputs(FString& InOutSourceCode,
 	{
 		Data.Allocator = Allocator;
 		Data.RemoveUnusedOutputs(ASTNodes);
-		if (!Data.bSuccess)
-		{
-			int i = 0;
-			++i;
-		}
 	};
 	CrossCompiler::FCompilerMessages Messages;
 	if (!CrossCompiler::Parser::Parse(InOutSourceCode, DummyFilename, Messages, InScopedDeclarations, Lambda))
@@ -1996,4 +1991,101 @@ bool PrettyPrintHlslParser(FString& InOutSourceCode, TArray<FString>& OutErrors)
 
 	InOutSourceCode = Out;
 	return true;
+}
+
+namespace UE::ShaderCompilerCommon
+{
+	static void BuildDiagnosticsSourceInfoMsvc(TStringBuilder<1024>& DiagnosticsStringBuilder, const CrossCompiler::FSourceInfo& SourceInfo)
+	{
+		DiagnosticsStringBuilder.Appendf(TEXT("%s(%d,%d): "), SourceInfo.Filename != nullptr ? **SourceInfo.Filename : TEXT("<unknown>"), SourceInfo.Line, SourceInfo.Column);
+	}
+
+	bool ValidateShaderAgainstKnownIssues(const FString& InSourceCode, TArray<FString>& OutErrors, const TCHAR* InSourceCodeFilename)
+	{
+		struct FShaderValidationContext
+		{
+			TArray<FString> Errors;
+
+			void Error(const FString& InMessage, const CrossCompiler::FSourceInfo* SourceInfo = nullptr)
+			{
+				if (SourceInfo)
+				{
+					TStringBuilder<1024> DiagnosticsStringBuilder;
+					BuildDiagnosticsSourceInfoMsvc(DiagnosticsStringBuilder, *SourceInfo);
+					Errors.Add(FString::Printf(TEXT("%s%s"), DiagnosticsStringBuilder.ToString(), *InMessage));
+				}
+				else
+				{
+					Errors.Add(InMessage);
+				}
+			}
+
+			void ValidateDeclarationIdentifier(const TCHAR* InIdentifier, const CrossCompiler::FSourceInfo* SourceInfo = nullptr)
+			{
+				// Validate identifier against fixed set of names that are known to cause problems with FXC
+				if (FCString::Strcmp(InIdentifier, TEXT("sample")) == 0)
+				{
+					Error(FString::Printf(TEXT("Identifier \"%s\" must not be used as parameter or declaration identifier. FXC (D3D11) will misinterpret it as interpolation qualifier type. Consider renaming it to \"Sample\"."), InIdentifier), SourceInfo);
+				}
+				if (FCString::Strcmp(InIdentifier, TEXT("Buffer")) == 0)
+				{
+					Error(FString::Printf(TEXT("Identifier \"%s\" must not be used as parameter or declaration identifier. FXC (D3D11) will misinterpret it as resource type. Consider adding the \"In\" or \"Out\" prefix."), InIdentifier), SourceInfo);
+				}
+			}
+
+			void ValidateFunctionDefinition(CrossCompiler::AST::FFunctionDefinition* FunctionDef)
+			{
+				check(FunctionDef->Prototype != nullptr);
+				for (CrossCompiler::AST::FNode* Parameter : FunctionDef->Prototype->Parameters)
+				{
+					Validate(Parameter);
+				}
+			}
+
+			void Validate(CrossCompiler::AST::FNode* Node)
+			{
+				check(Node);
+				// Validate parameter and variable identifiers
+				if (CrossCompiler::AST::FParameterDeclarator* ParameterDecl = Node->AsParameterDeclarator())
+				{
+					ValidateDeclarationIdentifier(ParameterDecl->Identifier, &ParameterDecl->SourceInfo);
+				}
+				else if (CrossCompiler::AST::FDeclaration* Decl = Node->AsDeclaration())
+				{
+					ValidateDeclarationIdentifier(Decl->Identifier, &Decl->SourceInfo);
+				}
+				else if (CrossCompiler::AST::FFunctionDefinition* FunctionDef = Node->AsFunctionDefinition())
+				{
+					ValidateFunctionDefinition(FunctionDef);
+				}
+			}
+		};
+
+		FShaderValidationContext ValidationContext;
+
+		auto ValidateASTLambda = [&ValidationContext](CrossCompiler::FLinearAllocator* Allocator, CrossCompiler::TLinearArray<CrossCompiler::AST::FNode*>& ASTNodes)
+			{
+				for (CrossCompiler::AST::FNode* Node : ASTNodes)
+				{
+					ValidationContext.Validate(Node);
+				}
+			};
+
+		CrossCompiler::FCompilerMessages Messages;
+		const TCHAR* Filename = InSourceCodeFilename != nullptr ? InSourceCodeFilename : TEXT("ShaderValidation.Transient.usf");
+		if (!CrossCompiler::Parser::Parse(InSourceCode, Filename, Messages, {}, ValidateASTLambda))
+		{
+			OutErrors.Add(FString::Printf(TEXT("ValidateShaderAgainstKnownIssues: Failed to parse input file: %s"), Filename));
+			for (auto& Message : Messages.MessageList)
+			{
+				OutErrors.Add(Message.Message);
+			}
+			return false;
+		}
+
+		// Return validation results
+		const bool bSuccess = ValidationContext.Errors.IsEmpty();
+		OutErrors = MoveTemp(ValidationContext.Errors);
+		return bSuccess;
+	}
 }

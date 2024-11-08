@@ -17,6 +17,7 @@
 #include "Logic/Validators/ValidatorRunExecutable.h"
 #include "Logic/Validators/CrossChangelistValidator.h"
 #include "Logic/Validators/PackageDataValidator.h"
+#include "Logic/Validators/ShaderValidator.h"
 #include "Logic/PreSubmitOperations/VirtualizationOperation.h"
 #include "Logic/Services/CacheDataService.h"
 #include "Logic/Services/SourceControl/SubmitToolPerforce.h"
@@ -224,6 +225,10 @@ void FModelInterface::ParseValidators() const
 		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::PackageDataValidator, ESearchCase::IgnoreCase))
 		{
 			Tasks.Add(MakeShared<FPackageDataValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
+		}
+		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::ShaderValidator, ESearchCase::IgnoreCase))
+		{
+			Tasks.Add(MakeShared<FShaderValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
 		}
 		else
 		{

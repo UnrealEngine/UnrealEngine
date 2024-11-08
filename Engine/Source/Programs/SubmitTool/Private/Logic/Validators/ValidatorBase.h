@@ -25,6 +25,7 @@ namespace SubmitToolParseConstants
 	const FString ContentValidator = TEXT("ContentValidator");
 	const FString TagValidator = TEXT("TagValidator");
 	const FString UBTValidator = TEXT("UBTValidator");
+	const FString ShaderValidator = TEXT("ShaderValidator");
 	const FString CustomValidator = TEXT("CustomValidator");
 	const FString CrossChangelistValidator = TEXT("CrossChangelistValidator");
 	const FString PreflightValidator = TEXT("PreflightValidator");

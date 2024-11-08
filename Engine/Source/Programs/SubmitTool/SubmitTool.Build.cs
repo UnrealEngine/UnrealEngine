@@ -6,7 +6,12 @@ public class SubmitTool : ModuleRules
 {
 	public SubmitTool(ReadOnlyTargetRules Target) : base(Target)
 	{
-		PublicIncludePathModuleNames.Add("Launch");
+		PublicIncludePathModuleNames.AddRange(
+			new string[] {
+				"Launch",
+				"TargetPlatform"
+			}
+		);
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
@@ -16,6 +21,8 @@ public class SubmitTool : ModuleRules
 				"InputCore",
 				"ApplicationCore",
 				"Projects",
+				"RenderCore",
+				"ShaderCompilerCommon",
 				"Slate",
 				"SlateCore",
 				"StandaloneRenderer",
