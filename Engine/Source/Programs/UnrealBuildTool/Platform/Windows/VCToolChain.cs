@@ -173,16 +173,43 @@ namespace UnrealBuildTool
 			return NormalizeCommandLinePath(Item.Location);
 		}
 
+		protected static string NormalizeCommandLinePath(FileSystemReference reference, IReadOnlyDictionary<CppRootPathFolder, DirectoryReference>? RootPaths)
+		{
+			if (RootPaths != null)
+			{
+				foreach (KeyValuePair<CppRootPathFolder, DirectoryReference> item in RootPaths)
+				{
+					if (!reference.IsUnderDirectory(item.Value))
+					{
+						continue;
+					}
+					return $"{CppCompileEnvironment.ClangVfsRootPath}/{item.Key}/{reference.MakeRelativeTo(item.Value).Replace("\\", "/")}";
+				}
+			}
+			return NormalizeCommandLinePath(reference);
+		}
+
+		protected static string NormalizeCommandLinePath(FileItem Item, IReadOnlyDictionary<CppRootPathFolder, DirectoryReference>? RootPaths)
+		{
+			return NormalizeCommandLinePath(Item.Location, RootPaths);
+		}
+
+		public static void AddResponseFile(List<string> Arguments, FileItem ResponseFile)
+		{
+			string ResponseFileString = NormalizeCommandLinePath(ResponseFile);
+			Arguments.Add($"@{Utils.MakePathSafeToUseWithCommandLine(ResponseFileString)}");
+		}
+
 		public static void AddSourceFile(List<string> Arguments, FileItem SourceFile)
 		{
 			string SourceFileString = NormalizeCommandLinePath(SourceFile);
 			Arguments.Add(Utils.MakePathSafeToUseWithCommandLine(SourceFileString));
 		}
 
-		private static void AddIncludePath(List<string> Arguments, DirectoryReference IncludePath, WindowsCompiler Compiler, bool bSystemInclude)
+		private static void AddIncludePath(List<string> Arguments, DirectoryReference IncludePath, WindowsCompiler Compiler, bool bSystemInclude, IReadOnlyDictionary<CppRootPathFolder, DirectoryReference>? RootPaths = null)
 		{
 			// Try to use a relative path to shorten command line length.
-			string IncludePathString = NormalizeCommandLinePath(IncludePath);
+			string IncludePathString = NormalizeCommandLinePath(IncludePath, RootPaths);
 
 			if (Compiler.IsClang() && bSystemInclude)
 			{
@@ -205,19 +232,19 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public static void AddIncludePath(List<string> Arguments, DirectoryReference IncludePath, WindowsCompiler Compiler)
+		public static void AddIncludePath(List<string> Arguments, DirectoryReference IncludePath, WindowsCompiler Compiler, IReadOnlyDictionary<CppRootPathFolder, DirectoryReference>? RootPaths = null)
 		{
-			AddIncludePath(Arguments, IncludePath, Compiler, false);
+			AddIncludePath(Arguments, IncludePath, Compiler, false, RootPaths);
 		}
 
-		public static void AddSystemIncludePath(List<string> Arguments, DirectoryReference IncludePath, WindowsCompiler Compiler)
+		public static void AddSystemIncludePath(List<string> Arguments, DirectoryReference IncludePath, WindowsCompiler Compiler, IReadOnlyDictionary<CppRootPathFolder, DirectoryReference>? RootPaths = null)
 		{
-			AddIncludePath(Arguments, IncludePath, Compiler, true);
+			AddIncludePath(Arguments, IncludePath, Compiler, true, RootPaths);
 		}
 
-		public static void AddForceIncludeFile(List<string> Arguments, FileItem ForceIncludeFile)
+		public static void AddForceIncludeFile(List<string> Arguments, FileItem ForceIncludeFile, IReadOnlyDictionary<CppRootPathFolder, DirectoryReference>? RootPaths)
 		{
-			string ForceIncludeFileString = NormalizeCommandLinePath(ForceIncludeFile);
+			string ForceIncludeFileString = NormalizeCommandLinePath(ForceIncludeFile, RootPaths);
 			Arguments.Add($"/FI\"{ForceIncludeFileString}\"");
 		}
 
@@ -239,10 +266,10 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public static void AddUsingPchFile(List<string> Arguments, FileItem PchThroughHeaderFile, FileItem UsingPchFile)
+		public static void AddUsingPchFile(List<string> Arguments, FileItem PchThroughHeaderFile, FileItem UsingPchFile, IReadOnlyDictionary<CppRootPathFolder, DirectoryReference>? RootPaths)
 		{
-			string PchThroughHeaderFilePath = NormalizeCommandLinePath(PchThroughHeaderFile);
-			string UsingPchFilePath = NormalizeCommandLinePath(UsingPchFile);
+			string PchThroughHeaderFilePath = NormalizeCommandLinePath(PchThroughHeaderFile, RootPaths);
+			string UsingPchFilePath = NormalizeCommandLinePath(UsingPchFile, RootPaths);
 			if (UsingPchFile.Name.EndsWith(".ifc"))
 			{
 				Arguments.Add("/wd4127"); // with header units pragma warning disable is not propagated and this warning is very spammy so explicitly turned off here. Hoping ms will change so warning disable is propgated from HU
@@ -256,7 +283,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public static void AddPreprocessedFile(List<string> Arguments, FileItem PreprocessedFile, ILogger Logger)
+		public static void AddPreprocessedFile(List<string> Arguments, FileItem PreprocessedFile)
 		{
 			string PreprocessedFileString = NormalizeCommandLinePath(PreprocessedFile);
 			Arguments.Add("/P"); // Preprocess
@@ -427,7 +454,7 @@ namespace UnrealBuildTool
 					Arguments.Add("-Xclang -gno-codeview-command-line");
 					Arguments.Add("-fintegrated-cc1");
 					DirectoryReference ResourceDir = DirectoryReference.Combine(EnvVars.CompilerDir!, "lib", "clang", EnvVars.CompilerVersion.Components[0].ToString());
-					Arguments.Add($"-resource-dir=\"{NormalizeCommandLinePath(ResourceDir, CompileEnvironment)}\"");
+					Arguments.Add($"-resource-dir=\"{NormalizeCommandLinePath(ResourceDir, CompileEnvironment.RootPaths)}\"");
 				}
 			}
 			else if (Target.StaticAnalyzer == StaticAnalyzer.Default && !CompileEnvironment.bDisableStaticAnalysis)
@@ -699,7 +726,8 @@ namespace UnrealBuildTool
 
 				// Currently the ASan headers are not default around. They can be found at this location so lets use this until this is resolved in the toolchain
 				// Jira with some more info and the MSVC bug at UE-144727
-				AddSystemIncludePath(Arguments, DirectoryReference.Combine(EnvVars.CompilerDir, "crt", "src"), Target.WindowsPlatform.Compiler);
+				AddSystemIncludePath(Arguments, DirectoryReference.Combine(EnvVars.CompilerDir, "crt", "src"), Target.WindowsPlatform.Compiler,
+					Target.WindowsPlatform.Compiler.IsClang() && CompileEnvironment.VfsOverlayFile != null ? CompileEnvironment.RootPaths : null);
 			}
 
 			if (Target.WindowsPlatform.bEnableLibFuzzer)
@@ -1729,8 +1757,6 @@ namespace UnrealBuildTool
 		{
 			VCCompileAction BaseCompileAction = new VCCompileAction(EnvVars);
 
-			IEnumerable<DirectoryItem> rootPaths = CompileEnvironment.RootPaths.Values.Select(x => DirectoryItem.GetItemByDirectoryReference(x));
-
 			// TODO: Revisit this code. We want to use d1trimfile to make outputs machine independent.
 			// but want to make sure we're not causing any frustration for devs (since __FILE__ will show a relative path with lines below)
 			// Also need to find the equivalent for clang
@@ -1747,14 +1773,14 @@ namespace UnrealBuildTool
 				}
 			}
 #endif
-
-			BaseCompileAction.RootPaths.AddRange(rootPaths);
+			foreach (KeyValuePair<CppRootPathFolder, DirectoryReference> Item in CompileEnvironment.RootPaths)
+			{
+				BaseCompileAction.RootPaths.Add(Item.Key, Item.Value);
+			}
+			BaseCompileAction.VfsOverlayFile = CompileEnvironment.VfsOverlayFile;
 
 			// Add additional response files
-			foreach (FileItem AdditionalRsp in CompileEnvironment.AdditionalResponseFiles)
-			{
-				BaseCompileAction.Arguments.Add($"@\"{NormalizeCommandLinePath(AdditionalRsp.Location)}\"");
-			}
+			BaseCompileAction.AdditionalResponseFiles.AddRange(CompileEnvironment.AdditionalResponseFiles);
 
 			AppendCLArguments_Global(CompileEnvironment, BaseCompileAction.Arguments);
 
@@ -2064,7 +2090,6 @@ namespace UnrealBuildTool
 					CompileAction.AdditionalPrerequisiteItems.AddRange(InlinedFiles);
 				}
 
-				CompileAction.AdditionalPrerequisiteItems.AddRange(CompileEnvironment.ForceIncludeFiles);
 				CompileAction.AdditionalPrerequisiteItems.AddRange(CompileEnvironment.AdditionalPrerequisites);
 
 				if (SourceFile.HasExtension(".ixx"))
@@ -2083,7 +2108,6 @@ namespace UnrealBuildTool
 					CompileDepsAction.DependencyListFile = IfcDepsFile;
 					CompileDepsAction.Arguments.Add($"/sourceDependencies:directives \"{IfcDepsFile.Location}\"");
 					CompileDepsAction.AdditionalPrerequisiteItems.Add(SourceFile);
-					CompileDepsAction.AdditionalPrerequisiteItems.AddRange(CompileEnvironment.ForceIncludeFiles);
 					CompileDepsAction.AdditionalPrerequisiteItems.AddRange(CompileEnvironment.AdditionalPrerequisites);
 					CompileDepsAction.AdditionalProducedItems.Add(IfcDepsFile);
 					Graph.AddAction(CompileDepsAction);
@@ -2624,21 +2648,22 @@ namespace UnrealBuildTool
 		public override CppCompileEnvironment CreateSharedResponseFile(CppCompileEnvironment CompileEnvironment, FileReference OutResponseFile, IActionGraphBuilder Graph)
 		{
 			CppCompileEnvironment NewCompileEnvironment = new CppCompileEnvironment(CompileEnvironment);
+			IReadOnlyDictionary<CppRootPathFolder, DirectoryReference>? rootPaths = Target.WindowsPlatform.Compiler.IsClang() && NewCompileEnvironment.VfsOverlayFile != null ? NewCompileEnvironment.RootPaths : null;
 			List<string> Arguments = new List<string>();
 
 			foreach (DirectoryReference IncludePath in NewCompileEnvironment.UserIncludePaths)
 			{
-				AddIncludePath(Arguments, IncludePath, Target.WindowsPlatform.Compiler);
+				AddIncludePath(Arguments, IncludePath, Target.WindowsPlatform.Compiler, rootPaths);
 			}
 
 			foreach (DirectoryReference IncludePath in NewCompileEnvironment.SystemIncludePaths)
 			{
-				AddSystemIncludePath(Arguments, IncludePath, Target.WindowsPlatform.Compiler);
+				AddSystemIncludePath(Arguments, IncludePath, Target.WindowsPlatform.Compiler, rootPaths);
 			}
 
 			foreach (DirectoryReference IncludePath in EnvVars.IncludePaths)
 			{
-				AddSystemIncludePath(Arguments, IncludePath, Target.WindowsPlatform.Compiler);
+				AddSystemIncludePath(Arguments, IncludePath, Target.WindowsPlatform.Compiler, rootPaths);
 			}
 
 			// Stash shared include paths for validation purposes
@@ -2652,7 +2677,6 @@ namespace UnrealBuildTool
 			FileItem FileItem = FileItem.GetItemByFileReference(OutResponseFile);
 			Graph.CreateIntermediateTextFile(FileItem, Arguments);
 
-			NewCompileEnvironment.AdditionalPrerequisites.Add(FileItem);
 			NewCompileEnvironment.AdditionalResponseFiles.Add(FileItem);
 			NewCompileEnvironment.bHasSharedResponseFile = true;
 
