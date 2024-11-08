@@ -11,6 +11,7 @@
 #include "Internationalization/Text.h"
 #include "Internationalization/TextKey.h"
 #include "Misc/DateTime.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "Serialization/StructuredArchive.h"
 #include "Templates/SharedPointerInternals.h"
 #include "Templates/UnrealTemplate.h"
@@ -649,7 +650,7 @@ private:
 		FTextConstDisplayStringPtr DisplayString;
 
 		/** Critical section preventing concurrent access to the resolved data */
-		mutable FCriticalSection DataCS;
+		mutable FTransactionallySafeCriticalSection DataCS;
 	};
 	typedef TSharedPtr<FStringTableReferenceData, ESPMode::ThreadSafe> FStringTableReferenceDataPtr;
 	typedef TWeakPtr<FStringTableReferenceData, ESPMode::ThreadSafe> FStringTableReferenceDataWeakPtr;
