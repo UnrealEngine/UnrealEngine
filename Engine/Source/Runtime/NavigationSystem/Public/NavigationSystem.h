@@ -300,7 +300,7 @@ class UNavigationSystemV1 : public UNavigationSystemBase
 
 public:
 	NAVIGATIONSYSTEM_API UNavigationSystemV1(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
-	NAVIGATIONSYSTEM_API virtual ~UNavigationSystemV1();
+	NAVIGATIONSYSTEM_API virtual ~UNavigationSystemV1() = default;
 
 	NAVIGATIONSYSTEM_API void GatherDebugLabels(TArray<FString>& InOutDebugLabels) const;
 
@@ -597,6 +597,7 @@ public:
 
 	//~ Begin UObject Interface
 	NAVIGATIONSYSTEM_API virtual void PostInitProperties() override;
+	NAVIGATIONSYSTEM_API virtual void FinishDestroy() override;
 	static NAVIGATIONSYSTEM_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 #if WITH_EDITOR
 	NAVIGATIONSYSTEM_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
@@ -1279,10 +1280,6 @@ protected:
 	TMap<FNavAgentProperties, TWeakObjectPtr<ANavigationData> > AgentToNavDataMap;
 	
 	FNavigationOctreeController DefaultOctreeController;
-
-	/** Map of all custom navigation links, that are relevant for path following */
-	UE_DEPRECATED(5.3, "LinkIds are now based on FNavLinkId. Use CustomNavLinksMap instead, CustomLinksMap is no longer populated or used in the engine.")
-	TMap<uint32, FNavigationSystem::FCustomLinkOwnerInfo> CustomLinksMap;
 
 	TMap<FNavLinkId, FNavigationSystem::FCustomLinkOwnerInfo> CustomNavLinksMap;
 
