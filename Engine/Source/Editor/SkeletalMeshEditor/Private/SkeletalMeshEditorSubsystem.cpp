@@ -14,6 +14,7 @@
 #include "Engine/SkinnedAssetCommon.h"
 #include "FbxMeshUtils.h"
 #include "LODUtilities.h"
+#include "Misc/ScopedSlowTask.h"
 #include "ObjectTools.h"
 #include "PhysicsAssetUtils.h"
 #include "PhysicsEngine/PhysicsAsset.h"
@@ -980,6 +981,110 @@ bool USkeletalMeshEditorSubsystem::AssignPhysicsAsset(USkeletalMesh* TargetMesh,
 	RefreshSkelMeshOnPhysicsAssetChange(TargetMesh);
 
 	return true;
+}
+
+bool USkeletalMeshEditorSubsystem::SetMorphTargetsToGeneratedByEngine(USkeletalMesh* SkeletalMesh, const TArray<FString>& OptionalNames)
+{
+	TArray<FString> MorphTargetNames = SkeletalMesh->K2_GetAllMorphTargetNames();
+	TArray<FString> ToSetGeneratedByEngineMorphTargetNames;
+	if (OptionalNames.IsEmpty())
+	{
+		ToSetGeneratedByEngineMorphTargetNames = MorphTargetNames;
+	}
+	else
+	{
+		for (const FString& OptionalMorphTargetName : OptionalNames)
+		{
+			if (MorphTargetNames.Contains(OptionalMorphTargetName))
+			{
+				ToSetGeneratedByEngineMorphTargetNames.Add(OptionalMorphTargetName);
+			}
+		}
+
+	}
+	if (ToSetGeneratedByEngineMorphTargetNames.IsEmpty())
+	{
+		return false;
+	}
+	bool bPreEditChangeCalled = false;
+	auto DoPreEditChange = [&SkeletalMesh, &bPreEditChangeCalled]()
+		{
+			if (!bPreEditChangeCalled)
+			{
+				bPreEditChangeCalled = true;
+				SkeletalMesh->PreEditChange(nullptr);
+			}
+		};
+	const int32 LodCount = SkeletalMesh->GetLODNum();
+	for (int32 LodIndex = 0; LodIndex < LodCount; ++LodIndex)
+	{
+		FSkeletalMeshLODInfo* LodInfo = SkeletalMesh->GetLODInfo(LodIndex);
+		if (LodInfo)
+		{
+			for (const FString& MorphTargetNameStr : ToSetGeneratedByEngineMorphTargetNames)
+			{
+				constexpr bool bGeneratedByEngineTrue = true;
+				if (LodInfo->ImportedMorphTargetSourceFilename.Contains(MorphTargetNameStr))
+				{
+					FMorphTargetImportedSourceFileInfo& MorphTargetImportedSourceFileInfo = LodInfo->ImportedMorphTargetSourceFilename.FindChecked(MorphTargetNameStr);
+					if(!MorphTargetImportedSourceFileInfo.IsGeneratedByEngine())
+					{
+						DoPreEditChange();
+						MorphTargetImportedSourceFileInfo.SetGeneratedByEngine(bGeneratedByEngineTrue);
+					}
+				}
+				else
+				{
+					DoPreEditChange();
+					LodInfo->ImportedMorphTargetSourceFilename.FindOrAdd(MorphTargetNameStr).SetGeneratedByEngine(bGeneratedByEngineTrue);
+				}
+			}
+		}
+	}
+	if (bPreEditChangeCalled)
+	{
+		SkeletalMesh->PostEditChange();
+	}
+	return bPreEditChangeCalled;
+}
+
+void USkeletalMeshEditorSubsystem::SetMorphTargetsToGeneratedByEngineForAllSkeletalMesh(const TArray<FString>& OptionalNames, const TArray<FName>& OptionalPaths)
+{
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+	TArray<FAssetData> AssetDatas;
+	FARFilter Filter;
+	
+	Filter.ClassPaths.Add(USkeletalMesh::StaticClass()->GetClassPathName());
+	Filter.bRecursiveClasses = false;
+	if (!OptionalPaths.IsEmpty())
+	{
+		Filter.bRecursivePaths = true;
+		Filter.PackagePaths = OptionalPaths;
+		Filter.bIncludeOnlyOnDiskAssets = false;
+	}
+	AssetRegistryModule.Get().GetAssets(Filter, AssetDatas);
+
+	const int32 AssetCount = AssetDatas.Num();
+	FText ProgressText = FText::Format(LOCTEXT("SetMorphTargetsToGeneratedByEngineForAllSkeletalMesh_SlowTask", "Iterating {0} skeletalmeshes..."), FText::AsNumber(AssetCount));
+	FScopedSlowTask Progress(AssetCount, ProgressText);
+	Progress.MakeDialog(true);
+	int32 ModifiedSkeletalMeshCount = 0;
+	for (const FAssetData& SkeletalMeshAsset : AssetDatas)
+	{
+		//Break if user ask to cancel the operation
+		if (Progress.ShouldCancel())
+		{
+			break;
+		}
+		//SkeletalMeshAsset.FindTag()
+		USkeletalMesh* SkeletalMesh = Cast<USkeletalMesh>(SkeletalMeshAsset.GetAsset());
+		if (SetMorphTargetsToGeneratedByEngine(SkeletalMesh, OptionalNames))
+		{
+			ModifiedSkeletalMeshCount++;
+			ProgressText = FText::Format(LOCTEXT("SetMorphTargetsToGeneratedByEngineForAllSkeletalMesh_SlowTask_modified", "Iterating {0} skeletalmeshes... modified count {1}"), FText::AsNumber(AssetCount), FText::AsNumber(ModifiedSkeletalMeshCount));
+		}
+		Progress.EnterProgressFrame(1, ProgressText);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

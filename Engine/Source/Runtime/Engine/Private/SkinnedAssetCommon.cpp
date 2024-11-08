@@ -14,6 +14,7 @@
 #include "SkeletalMeshLegacyCustomVersions.h"
 #include "UObject/CoreObjectVersion.h"
 #include "UObject/EditorObjectVersion.h"
+#include "UObject/FortniteSeasonBranchObjectVersion.h"
 #include "UObject/RenderingObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkinnedAssetCommon)
@@ -23,11 +24,35 @@
 	FSkeletalMeshLODInfo
 -----------------------------------------------------------------------------*/
 
-#if WITH_EDITORONLY_DATA
+namespace UE::MorphTargetSourceHelper
+{
+	const FString& GetGeneratedByEnginePrefix()
+	{
+		static FString GeneratedByEngineStr = TEXT("GeneratedByEngine");
+		return GeneratedByEngineStr;
+	}
+}
 
 const FString& FMorphTargetImportedSourceFileInfo::GetSourceFilename() const
 {
-	return SourceFilename;
+	static FString EmptyString = FString();
+	if(!IsGeneratedByEngine())
+	{
+		return SourceFilename;
+	}
+	return EmptyString;
+}
+
+bool FMorphTargetImportedSourceFileInfo::IsGeneratedByEngine() const
+{
+	return SourceFilename.StartsWith(UE::MorphTargetSourceHelper::GetGeneratedByEnginePrefix());
+}
+
+void FMorphTargetImportedSourceFileInfo::SetGeneratedByEngine(bool bInGeneratedByEngine)
+{
+	FString NewSourceFilename = UE::MorphTargetSourceHelper::GetGeneratedByEnginePrefix();
+	NewSourceFilename += TEXT("_") + FGuid::NewGuid().ToString(EGuidFormats::Base36Encoded);
+	SetSourceFilename(NewSourceFilename);
 }
 
 void FMorphTargetImportedSourceFileInfo::SetSourceFilename(const FString& Filename)
@@ -56,6 +81,8 @@ FArchive& operator<<(FArchive& Ar, FMorphTargetImportedSourceFileInfo& MorphTarg
 	Ar << MorphTargetImportedSourceFileInfo.DerivedDataHash;
 	return Ar;
 }
+
+#if WITH_EDITORONLY_DATA
 
 static void SerializeReductionSettingsForDDC(FArchive& Ar, FSkeletalMeshOptimizationSettings& ReductionSettings)
 {

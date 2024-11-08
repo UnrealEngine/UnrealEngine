@@ -2301,8 +2301,35 @@ void UInterchangeSkeletalMeshFactory::SetupObject_GameThread(const FSetupObjectP
 			TSharedPtr<FInterchangeSkeletalMeshAlternateSkinWeightPostImportTask> SkeletalMeshPostImportTask = nullptr;
 			TArray<FSkinWeightProfileInfo>& SkinProfiles = SkeletalMesh->GetSkinWeightProfiles();
 			SkinProfiles = ImportAssetObjectData.ExistingSkinWeightProfileInfos;
+			//Since SkeletalMesh->SaveLODImportedData can remove invalid profile we can't use an iterator or a for loop
+			//We store all the name in a TArray and we will search for them
+			TArray<FName> ProfileList;
 			for (const FSkinWeightProfileInfo& ProfileInfo : SkinProfiles)
 			{
+				ProfileList.AddUnique(ProfileInfo.Name);
+			}
+			FSkinWeightProfileInfo EmptyProfile = FSkinWeightProfileInfo();
+			EmptyProfile.Name = NAME_None;
+			//Return a profile reference, if it doesn't found any profile, it will return the empty profile
+			auto GetProfileFromName = [&SkinProfiles, &EmptyProfile](const FName ProfileNameToSearch)
+				{
+					for (const FSkinWeightProfileInfo& ProfileInfo : SkinProfiles)
+					{
+						if (ProfileInfo.Name == ProfileNameToSearch)
+						{
+							return ProfileInfo;
+						}
+					}
+					return EmptyProfile;
+				};
+			
+			for(const FName& ProfileName : ProfileList)
+			{
+				const FSkinWeightProfileInfo& ProfileInfo = GetProfileFromName(ProfileName);
+				if (ProfileInfo.Name == NAME_None)
+				{
+					continue;
+				}
 				for (int32 LodIndex = 0; LodIndex < LodCount; ++LodIndex)
 				{
 					if (!SkeletalMesh->IsValidLODIndex(LodIndex)

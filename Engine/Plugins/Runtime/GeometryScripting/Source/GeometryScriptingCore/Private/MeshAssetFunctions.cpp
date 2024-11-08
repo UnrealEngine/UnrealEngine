@@ -1239,6 +1239,14 @@ UDynamicMesh* UGeometryScriptLibrary_StaticMeshFunctions::CopyMorphTargetToSkele
 		return FromDynamicMesh;
 	}
 
+#if WITH_EDITORONLY_DATA
+	if (FSkeletalMeshLODInfo* LodInfo = ToSkeletalMeshAsset->GetLODInfo(TargetLOD.LODIndex))
+	{
+		constexpr bool bGeneratedByEngineTrue = true;
+		LodInfo->ImportedMorphTargetSourceFilename.FindOrAdd(MorphTargetName.ToString()).SetGeneratedByEngine(bGeneratedByEngineTrue);
+	}
+#endif //WITH_EDITORONLY_DATA
+
 	ToSkeletalMeshAsset->CommitMeshDescription(TargetLOD.LODIndex);
 
 	if (Options.bDeferMeshPostEditChange == false)

@@ -105,9 +105,14 @@ struct FMorphTargetImportedSourceFileInfo
 
 	ENGINE_API void SetSourceFilename(const FString& Filename);
 
+	ENGINE_API bool IsGeneratedByEngine() const;
+
+	ENGINE_API void SetGeneratedByEngine(bool bInGeneratedByEngine);
+
 private:
 	UPROPERTY(EditAnywhere, Category = MorphTargetInfo)
 	FString SourceFilename;
+
 	
 	UPROPERTY()
 	FGuid DerivedDataHash;

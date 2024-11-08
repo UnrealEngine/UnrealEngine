@@ -178,9 +178,12 @@ void SRenameMorphTargetDialog::RenameAndClose()
 								if (FMorphTargetImportedSourceFileInfo* MorphTargetImportedSourceFileInfo = LodInfo->ImportedMorphTargetSourceFilename.Find(MorphTargetToRename))
 								{
 									const FString OriginalSourceFile = MorphTargetImportedSourceFileInfo->GetSourceFilename();
+									const bool bIsGeneratedByEngine = MorphTargetImportedSourceFileInfo->IsGeneratedByEngine();
 									LodInfo->ImportedMorphTargetSourceFilename.Remove(MorphTargetToRename);
 									//Add the mapping to the lod info so we can re-import the morph target
-									LodInfo->ImportedMorphTargetSourceFilename.FindOrAdd(NewMorphTargetName).SetSourceFilename(OriginalSourceFile);
+									FMorphTargetImportedSourceFileInfo& NewData = LodInfo->ImportedMorphTargetSourceFilename.FindOrAdd(NewMorphTargetName);
+									NewData.SetSourceFilename(OriginalSourceFile);
+									NewData.SetGeneratedByEngine(bIsGeneratedByEngine);
 								}
 							}
 						}

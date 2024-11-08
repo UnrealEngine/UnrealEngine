@@ -2637,12 +2637,35 @@ bool USkeletalMesh::CommitMeshDescription(
 			{
 				if (!ExistingMorphTargetNames.Contains(MorphTargetName))
 				{
-					UMorphTarget* MorphTarget = NewObject<UMorphTarget>(this, MorphTargetName);
-					MorphTarget->BaseSkelMesh = this;
-					MorphTarget->ClearInternalFlags(EInternalObjectFlags::Async);
-					
-					ExistingMorphTargets.Add(MorphTarget);
-					
+					UMorphTarget* MorphTarget = nullptr;
+					// See if object already exists.
+					UObject* Obj = StaticFindObjectFastInternal(nullptr, this, MorphTargetName, true);
+					if (Obj)
+					{
+						MorphTarget = Cast<UMorphTarget>(Obj);
+						if (MorphTarget)
+						{
+							//Make sure the UObject is not garbage anymore and there is no data
+							MorphTarget->ClearGarbage();
+							MorphTarget->EmptyMorphLODModels();
+							MorphTarget->SetFlags(RF_Standalone);
+						}
+						else
+						{
+							UE_LOG(LogSkeletalMesh, Error, TEXT("Skeletal Mesh (%s) : Commit mesh description, cannot create a morph target name %s because a subobject of class %s already exist"), *GetPathName(), *(MorphTargetName.ToString()), *(Obj->GetClass()->GetName()));
+						}
+					}
+					else
+					{
+						MorphTarget = NewObject<UMorphTarget>(this, MorphTargetName);
+					}
+
+					if (MorphTarget)
+					{
+						MorphTarget->BaseSkelMesh = this;
+						MorphTarget->ClearInternalFlags(EInternalObjectFlags::Async);
+						ExistingMorphTargets.Add(MorphTarget);
+					}
 					bMorphTargetsChanged = true;
 				}
 			}
@@ -4533,7 +4556,10 @@ bool USkeletalMesh::RenameMorphTarget(FName InOldName, FName InNewName)
 		if (const FMorphTargetImportedSourceFileInfo* MorphTargetImportedSourceFileInfo = LODInfoEntry.ImportedMorphTargetSourceFilename.Find(InOldName.ToString()))
 		{
 			const FString OldFilename = MorphTargetImportedSourceFileInfo->GetSourceFilename();
-			LODInfoEntry.ImportedMorphTargetSourceFilename.FindOrAdd(InNewName.ToString()).SetSourceFilename(OldFilename);
+			const bool bOldIsGeneratedByEngine = MorphTargetImportedSourceFileInfo->IsGeneratedByEngine();
+			FMorphTargetImportedSourceFileInfo& NewData = LODInfoEntry.ImportedMorphTargetSourceFilename.FindOrAdd(InNewName.ToString());
+			NewData.SetSourceFilename(OldFilename);
+			NewData.SetGeneratedByEngine(bOldIsGeneratedByEngine);
 			LODInfoEntry.ImportedMorphTargetSourceFilename.Remove(InOldName.ToString());
 		}
 	}
