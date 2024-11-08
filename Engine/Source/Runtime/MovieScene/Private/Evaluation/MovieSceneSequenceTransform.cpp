@@ -373,12 +373,24 @@ TRange<FFrameTime> FMovieSceneNestedSequenceTransform::ComputeTraversedHull(cons
 bool FMovieSceneNestedSequenceTransform::ExtractBoundariesWithinRange(const TRange<FFrameTime>& Range, const TFunctionRef<bool(FFrameTime)>& InVisitor) const
 {
 	EMovieSceneTimeWarpType WarpType = TimeScale.GetType();
+
+	auto VisitorOffsetWrapper = [this, Range, InVisitor](FFrameTime Time)
+	{
+		// Factor the loop offset
+		Time -= this->Offset;
+		if (Range.Contains(Time))
+		{
+			return InVisitor(Time);
+		}
+		return true;
+	};
+
 	switch (WarpType)
 	{
 	case EMovieSceneTimeWarpType::Loop:
-		return TimeScale.AsLoop().ExtractBoundariesWithinRange(Range, InVisitor);
+		return TimeScale.AsLoop().ExtractBoundariesWithinRange(Range, VisitorOffsetWrapper);
 	case EMovieSceneTimeWarpType::LoopFloat:
-		return TimeScale.AsLoopFloat().ExtractBoundariesWithinRange(Range, InVisitor);
+		return TimeScale.AsLoopFloat().ExtractBoundariesWithinRange(Range, VisitorOffsetWrapper);
 	default:
 		return false;
 	}

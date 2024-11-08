@@ -155,7 +155,7 @@ void FEvaluationTreePopulationRules::PopulateNearestSection(TArrayView<UMovieSce
 			}
 			else
 			{
-				ForcedTime = UE::MovieScene::DiscreteInclusiveLower(NodeToCopy.Range())-1;
+				ForcedTime = UE::MovieScene::DiscreteInclusiveLower(NodeToCopy.Range());
 			}
 
 			if (NodeToCopy)
