@@ -282,8 +282,6 @@ protected:
 	virtual void ClearState(const FGameInputEventParams& Params) override;
 	virtual GameInputKind GetSupportedReadingKind() const override;
 
-	float CalculateMouseAcceleration(int32 Delta);
-
 	virtual bool CanProcessVirtualMouse() const;
 
 	TSharedPtr<class ICursor> Cursor;
