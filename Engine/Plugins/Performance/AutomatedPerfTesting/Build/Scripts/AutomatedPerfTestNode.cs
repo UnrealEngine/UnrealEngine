@@ -240,15 +240,17 @@ namespace AutomatedPerfTest
 					// to preserve them until we're ready to make our report on the final iteration.
 					CopyPerfFilesToTempDir(ArtifactPath);
 
-					// Local report generation is an example of how to use the PerfReportTool.
-					if (!Globals.Params.ParseParam("NoLocalReports"))
+					// Local report generation is useful for people conducting tests locally without a centralized server (for A/B testing for instance).
+					// To make it work out of the box, enable by default for non-build machine runs
+					if (Globals.Params.ParseParam("LocalReports") || (!CommandUtils.IsBuildMachine && !Globals.Params.ParseParam("NoLocalReports")))
 					{
 						// NOTE: This does not currently work with long paths due to the CsvTools not properly supporting them.
 						Log.Info("Generating performance reports using PerfReportTool.");
 						GenerateLocalPerfReport(Context.GetRoleContext(UnrealTargetRole.Client).Platform, ArtifactPath);
 					}
 
-					if (Globals.Params.ParseParam("PerfReportServer") &&
+					// On build machines, default to producing PRS report
+					if ((CommandUtils.IsBuildMachine || Globals.Params.ParseParam("PerfReportServer")) &&
 						!Globals.Params.ParseParam("SkipPerfReportServer"))
 					{
 						Dictionary<string, dynamic> CommonDataSourceFields = new Dictionary<string, dynamic>
@@ -349,7 +351,7 @@ namespace AutomatedPerfTest
 			}
 			
 			var ReportConfigDir = Path.Combine(Context.Options.ProjectPath.Directory.FullName, "Build", "Scripts", "PerfReport");
-			var ReportPath = Path.Combine(ReportCacheDir, "Reports", "Performance");
+			var ReportPath = Path.Combine(ArtifactPath, "Reports", "Performance");
 
 			// Csv files may have been output in one of two places.
 			// Check both...
@@ -519,15 +521,43 @@ namespace AutomatedPerfTest
 			}
 		}
 		
-		protected virtual string GetSubtestName()
+		protected virtual string GetSubtestName(TConfigClass Config)
 		{
-			return "Performance";
+			// Options like DoLLM and DoInsightsTrace are heavy enough to be in their own subtest type
+			// Since they are not exclusive, create a yet another subtest type if both are specified
+			if (Config.DoInsightsTrace && Config.DoLLM)
+			{
+				throw new AutomationException($"Running Insights trace with LLM is not a practical test due to LLM's large overhead.");
+			}
+
+			if (Config.DoInsightsTrace)
+			{
+				if (Config.TraceChannels != "default,screenshot,stats")
+				{
+					throw new AutomationException($"Running Insights trace with non-default channels {Config.TraceChannels}, new subtest type is needed to avoid contaminating 'Insights' subtest results.");
+				}
+
+				return "Insights";
+			}
+
+			if (Config.DoLLM)
+			{
+				return "LLM";
+			}
+
+			return "Perf";
 		}
 
 		public override TConfigClass GetConfiguration()
 		{
 			TConfigClass Config = base.GetConfiguration();
 			Config.MaxDuration = Context.TestParams.ParseValue("MaxDuration", 60 * 60);  // 1 hour max
+
+			// set PerfCacheRoot to some sane value
+			if (string.IsNullOrEmpty(Config.PerfCacheRoot))
+			{
+				Config.PerfCacheRoot = Path.Combine(Unreal.RootDirectory.FullName, "GauntletTemp", "PerfCache");
+			}
 
 			UnrealTestRole ClientRole = Config.RequireRole(UnrealTargetRole.Client);
 			// the controller will be added by the subclasses
@@ -536,7 +566,8 @@ namespace AutomatedPerfTest
 			
 			ClientRole.CommandLineParams.Add("-deterministic");
 
-			Log.Info("AutomatedPerfTestNode<>.GetConfiguration(): Config.DoFPSChart={0}, Config.DoCSVProfiler={1}, Config.DoVideoCapture={2}, Config.DoInsightsTrace={3}", Config.DoFPSChart, Config.DoCSVProfiler, Config.DoVideoCapture, Config.DoInsightsTrace);
+			Log.Info("AutomatedPerfTestNode<>.GetConfiguration(): Config.DoFPSChart={0}, Config.DoCSVProfiler={1}, Config.DoVideoCapture={2}, Config.DoInsightsTrace={3}, Config.DoLLM={4}", 
+				Config.DoFPSChart, Config.DoCSVProfiler, Config.DoVideoCapture, Config.DoInsightsTrace, Config.DoLLM);
 			
 			ClientRole.CommandLineParams.AddOrAppendParamValue("AutomatedPerfTest.TestName", Config.TestName);
 
@@ -554,6 +585,12 @@ namespace AutomatedPerfTest
 				}
 			}
 
+			if (Config.DoLLM)
+			{
+				ClientRole.CommandLineParams.Add("llm");
+				ClientRole.CommandLineParams.Add("llmcsv");
+			}
+
 			if (Config.DoFPSChart)
 			{
 				ClientRole.CommandLineParams.Add("AutomatedPerfTest.DoFPSChart");
@@ -569,7 +606,7 @@ namespace AutomatedPerfTest
 				{
 					string.Format("testname={0}", Context.BuildInfo.ProjectName),
 					"gauntletTestType=AutomatedPerfTest",
-					string.Format("gauntletSubTest={0}", GetSubtestName()),
+					string.Format("gauntletSubTest={0}", GetSubtestName(Config)),
 					"testBuildIsPreflight=" + (ReportGenUtils.IsTestingPreflightBuild(OriginalBuildName) ? "1" : "0"),
 					"testBuildVersion=" + OriginalBuildName
 				};
@@ -732,7 +769,18 @@ namespace AutomatedPerfTest
 			return Config;
 		}
 	}
-	
+
+	/// <summary>
+	/// "Standard issue" implementation usable for samples that don't need anything more advanced
+	/// </summary>
+	public class SequenceTest : AutomatedSequencePerfTestNode<AutomatedSequencePerfTestConfig>
+	{
+		public SequenceTest(Gauntlet.UnrealTestContext InContext)
+			: base(InContext)
+		{
+		}
+	}
+
 	/// <summary>
 	/// Implementation of a Gauntlet TestNode for AutomatedPerfTest plugin
 	/// </summary>
@@ -760,6 +808,17 @@ namespace AutomatedPerfTest
 			}
 
 			return Config;
+		}
+	}
+
+	/// <summary>
+	/// "Standard issue" implementation usable for samples that don't need anything more advanced
+	/// </summary>
+	public class MaterialTest : AutomatedMaterialPerfTestNode<AutomatedMaterialPerfTestConfig>
+	{
+		public MaterialTest(Gauntlet.UnrealTestContext InContext)
+			: base(InContext)
+		{
 		}
 	}
 }

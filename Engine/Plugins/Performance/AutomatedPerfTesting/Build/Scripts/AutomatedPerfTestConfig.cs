@@ -40,11 +40,11 @@ namespace AutomatedPerfTest
 		public string DeviceProfileOverride = "";
 		
 		/// <summary>
-		/// If we're running on the build machine
+		/// Whether to do an Insights trace
 		/// </summary>
 		[AutoParamWithNames(false, "AutomatedPerfTest.DoInsightsTrace")]
 		public bool DoInsightsTrace;
-		
+
 		/// <summary>
 		/// Which trace channels to test with
 		/// </summary>
@@ -62,7 +62,13 @@ namespace AutomatedPerfTest
 		/// </summary>
 		[AutoParamWithNames(false, "AutomatedPerfTest.DoFPSChart")]
 		public bool DoFPSChart;
-		
+
+		/// <summary>
+		/// Whether to run the test with -llm
+		/// </summary>
+		[AutoParamWithNames(false, "AutomatedPerfTest.DoLLM")]
+		public bool DoLLM;
+
 		/// <summary>
 		/// Let BuildGraph tell us where we should output the Insights trace after running a test so that we know where to grab it from when we're done
 		/// </summary>
