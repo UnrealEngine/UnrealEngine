@@ -41,7 +41,8 @@ public:
 	struct FCombinedProgress
 	{
 		float BackgroundDownloadProgressPercent = 0.0f;
-		float ProgressPercent = 0.0f;
+		float InstallOnlyProgressPercent = 0.0f;
+		float ProgressPercent = 0.0f; // Download and Install progress combined
 		int32 InstalledBundlesCount = 0;
 		int32 TotalBundlesCount = 0;
 		ECombinedBundleStatus CombinedStatus = ECombinedBundleStatus::Unknown;

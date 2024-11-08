@@ -171,6 +171,7 @@ void FInstallBundleCombinedProgressTracker::SetBundlesToTrackFromContentState(co
 	if (RequiredBundleNames.Num() == 0)
 	{
 		CurrentCombinedProgress.BackgroundDownloadProgressPercent = 1.0f;
+		CurrentCombinedProgress.InstallOnlyProgressPercent = 1.0f;
 		CurrentCombinedProgress.ProgressPercent = 1.0f;
 		CurrentCombinedProgress.CombinedStatus = ECombinedBundleStatus::Finished;
 	}
@@ -299,6 +300,7 @@ void FInstallBundleCombinedProgressTracker::UpdateCombinedProgress()
 {
 	float AllBundleProgressPercent = 0.f;
 	float AllBundleDownloadProgressPercent = 0.f;
+	float AllBundleInstallOnlyProgressPercent = 0.f;
 	int32 InstalledBundlesCount = 0;
 	int32 TotalBundlesCount = 0;
 	
@@ -311,6 +313,7 @@ void FInstallBundleCombinedProgressTracker::UpdateCombinedProgress()
 		{
 			AllBundleProgressPercent += ((*FoundWeight) * BundleStatusPair.Value.Install_Percent);
 			AllBundleDownloadProgressPercent += ((*FoundWeight) * BundleStatusPair.Value.BackgroundDownload_Percent);
+			AllBundleInstallOnlyProgressPercent += ((*FoundWeight) * BundleStatusPair.Value.InstallOnly_Percent);
 			if (FMath::IsNearlyEqual(BundleStatusPair.Value.Install_Percent, 1.0f))
 			{
 				InstalledBundlesCount++;
@@ -321,6 +324,7 @@ void FInstallBundleCombinedProgressTracker::UpdateCombinedProgress()
 
 	CurrentCombinedProgress.ProgressPercent = FMath::Clamp(AllBundleProgressPercent, 0.f, 1.0f);
 	CurrentCombinedProgress.BackgroundDownloadProgressPercent = FMath::Clamp(AllBundleDownloadProgressPercent, 0.f, 1.0f);
+	CurrentCombinedProgress.InstallOnlyProgressPercent = FMath::Clamp(AllBundleInstallOnlyProgressPercent, 0.f, 1.0f);
 	CurrentCombinedProgress.InstalledBundlesCount = InstalledBundlesCount;
 	CurrentCombinedProgress.TotalBundlesCount = TotalBundlesCount;
 }

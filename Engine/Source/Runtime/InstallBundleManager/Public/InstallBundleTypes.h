@@ -417,7 +417,8 @@ struct FInstallBundleSourceProgress
 	FName BundleName;
 
 	float BackgroundDownload_Percent = 0;
-	float Install_Percent = 0;
+	float InstallOnly_Percent = -1; // -1 means the value is not valid and Install_Percent should be used instead
+	float Install_Percent = 0; // Download and Install progress combined
 };
 
 struct FInstallBundleSourcePauseInfo
