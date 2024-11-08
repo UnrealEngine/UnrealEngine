@@ -1,0 +1,250 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "GroomDataflowRendering.h"
+#include "GroomCollectionFacades.h"
+#include "GeometryCollection/GeometryCollection.h"
+
+namespace UE::Groom
+{
+	int32 GGroomDataflowDebugDraw = 0;
+	static FAutoConsoleVariableRef CVarGroomDataflowDebugDraw(
+		 TEXT("p.Groom.Dataflow.DebugDraw"),
+		 GGroomDataflowDebugDraw,
+		 TEXT("Type of information we want to draw for debug (0-DefaultColor, 1-SkinWeights)")
+	 );
+
+	int32 GGroomDataflowBoneIndex = 0;
+	static FAutoConsoleVariableRef CVarGroomDataflowBoneIndex(
+		 TEXT("p.Groom.Dataflow.BoneIndex"),
+		 GGroomDataflowBoneIndex,
+		 TEXT("Bone index we want to visualize the skin weights")
+	 );
+
+	float GGroomDataflowRenderingThickness = 0.5f;
+	static FAutoConsoleVariableRef CVarRestGuidesRenderingThickness(
+		 TEXT("p.Groom.Dataflow.RenderingThickness"),
+		 GGroomDataflowRenderingThickness,
+		 TEXT("Thickness used to render the groom in dataflow editor.")
+	 );
+
+	FORCEINLINE void BuildVertexPositions(const int32 PointIndex, const FVector3f& PointPosition, const FVector3f& SideVector, const float RenderThickness, TArray<FVector3f>& VertexPositions)
+	{
+		const int32 VertexIndex = 2 * PointIndex;
+		
+		const FVector3f PointPositionA = PointPosition + SideVector * RenderThickness;
+		const FVector3f PointPositionB = PointPosition - SideVector * RenderThickness;
+	
+		VertexPositions[VertexIndex] = PointPositionA;
+		VertexPositions[VertexIndex+1] = PointPositionB;
+	}
+	
+	FORCEINLINE void BuildFaceVertices(const int32 PointIndex, const int32 CurveIndex, TArray<FIntVector>& FaceVertices)
+	{
+		const int32 VertexIndex = 2 * PointIndex;
+		const int32 FaceIndex = 2 * (PointIndex - CurveIndex);
+				
+		FaceVertices[FaceIndex] = FIntVector(VertexIndex, VertexIndex + 1, VertexIndex + 3);
+		FaceVertices[FaceIndex+1] = FIntVector(VertexIndex, VertexIndex + 3, VertexIndex + 2);
+	}
+
+	FORCEINLINE void BuildVertexNormals(const int32 PointIndex, const FVector3f& EdgeNormal, TArray<FVector3f>& VertexNormals)
+	{
+		const int32 VertexIndex = 2 * PointIndex;
+
+		VertexNormals[VertexIndex] = EdgeNormal;
+		VertexNormals[VertexIndex+1] = EdgeNormal;
+	}
+
+	template<typename FacadeType>
+	FORCEINLINE void BuildRenderingDatas(const FacadeType& GroomFacade, TArray<FVector3f>& VertexPositions, TArray<FVector3f>& VertexNormals, TArray<FIntVector>& FaceVertices)
+	{
+		const int32 NumPoints = GroomFacade.GetNumPoints();
+		const int32 NumEdges = GroomFacade.GetNumEdges();
+		const int32 NumCurves = GroomFacade.GetNumCurves();
+
+		VertexPositions.SetNum(NumPoints * 2);
+		VertexNormals.SetNum(NumPoints * 2);
+		FaceVertices.SetNum(NumEdges * 2);
+
+		int32 PointOffset = 0;
+		for(int32 CurveIndex = 0; CurveIndex < NumCurves; ++CurveIndex)
+		{
+			for (int32 PointIndex = PointOffset, PointEnd = GroomFacade.GetCurvePointOffsets()[CurveIndex];
+					   PointIndex < PointEnd; ++PointIndex)
+			{
+				// Build 2 vertices for each points
+				const int32 EdgeIndex = (PointIndex == (PointEnd-1)) ? PointIndex-CurveIndex-1 : PointIndex-CurveIndex;
+								
+				const FVector3f SideVector = GroomFacade.GetEdgeRestOrientations()[EdgeIndex].GetAxisX();
+				BuildVertexPositions(PointIndex, GroomFacade.GetPointRestPositions()[PointIndex], SideVector, GGroomDataflowRenderingThickness, VertexPositions);
+
+				const FVector3f NormalVector = GroomFacade.GetEdgeRestOrientations()[EdgeIndex].GetAxisZ();
+				BuildVertexNormals(PointIndex, NormalVector, VertexNormals);
+					
+				// Build 2 faces for each edges perpendicular to the up-vector curve
+				if(PointIndex < (PointEnd-1))
+				{
+					BuildFaceVertices(PointIndex, CurveIndex, FaceVertices);
+				}
+			}
+			PointOffset = GroomFacade.GetCurvePointOffsets()[CurveIndex];
+		}
+	}
+
+	template<typename FacadeType>
+	FORCEINLINE void BuildGeometryDatas(const FacadeType& GroomFacade, TArray<float>& VertexPositions, TArray<int32>& FaceVertices, TArray<int32>& ObjectFaceOffsets, TArray<int32>& ObjectVertexOffsets)
+	{
+		TArray<FVector3f> RenderingPositions, RenderingNormals;
+		TArray<FIntVector> RenderingVertices;
+
+		BuildRenderingDatas(GroomFacade, RenderingPositions, RenderingNormals, RenderingVertices);
+
+		VertexPositions.SetNum(RenderingPositions.Num() * 3);
+		FaceVertices.SetNum(RenderingVertices.Num() * 3);
+
+		int32 VertexIndex = 0;
+		for(const FVector3f& VertexPosition : RenderingPositions)
+		{
+			VertexPositions[VertexIndex++] = VertexPosition.X;
+			VertexPositions[VertexIndex++] = VertexPosition.Y;
+			VertexPositions[VertexIndex++] = VertexPosition.Z;
+		}
+
+		int32 FaceIndex = 0;
+		for(const FIntVector& FaceVertex : RenderingVertices)
+		{
+			FaceVertices[FaceIndex++] = FaceVertex.X;
+			FaceVertices[FaceIndex++] = FaceVertex.Y;
+			FaceVertices[FaceIndex++] = FaceVertex.Z;
+		}
+
+		const int32 NumObjects = GroomFacade.GetNumObjects();
+		ObjectFaceOffsets.SetNum(NumObjects);
+		ObjectVertexOffsets.SetNum(NumObjects);
+		
+		for(int32 ObjectIndex = 0; ObjectIndex < NumObjects; ++ObjectIndex)
+		{
+			const int32 CurveOffset = GroomFacade.GetObjectCurveOffsets()[ObjectIndex]-1;
+			ObjectVertexOffsets[ObjectIndex] = 2 * GroomFacade.GetCurvePointOffsets()[CurveOffset];
+			ObjectFaceOffsets[ObjectIndex] = ObjectVertexOffsets[ObjectIndex] - 2 * CurveOffset;
+		}
+	}
+
+	template<typename FacadeType>
+	FORCEINLINE void SetupGeometryCollection(const FacadeType& GroomFacade, FGeometryCollection& GeometryCollection)
+	{
+		TArray<float> RawVertexPositions;
+		TArray<int32> RawFaceIndices;
+			
+		TArray<int32> ObjectFaceOffsets;
+		TArray<int32> ObjectVertexOffsets;
+
+		BuildGeometryDatas(GroomFacade, RawVertexPositions, RawFaceIndices, ObjectFaceOffsets, ObjectVertexOffsets);
+		FGeometryCollection::Init(&GeometryCollection, RawVertexPositions, RawFaceIndices, false);
+
+		// add a material section
+		TManagedArray<FGeometryCollectionSection>& Sections = GeometryCollection.Sections;
+		GeometryCollection.Resize(GroomFacade.GetNumObjects(), FGeometryCollection::MaterialGroup);
+			
+		int32 FaceOffset = 0;
+		int32 VertexOffset = 0;
+		for(int32 SectionIndex = 0; SectionIndex < GroomFacade.GetNumObjects(); ++SectionIndex)
+		{
+			Sections[SectionIndex].MaterialID = SectionIndex;
+			Sections[SectionIndex].FirstIndex = FaceOffset;
+			Sections[SectionIndex].NumTriangles = ObjectFaceOffsets[SectionIndex] - FaceOffset;
+			Sections[SectionIndex].MinVertexIndex = VertexOffset;
+			Sections[SectionIndex].MaxVertexIndex = ObjectVertexOffsets[SectionIndex] - 1;
+
+			FaceOffset = ObjectFaceOffsets[SectionIndex];
+			VertexOffset = ObjectVertexOffsets[SectionIndex];
+
+			SectionIndex++;
+		}
+	}
+	
+	template<typename FacadeType>
+	FORCEINLINE void RenderGroomCollection(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const Dataflow::FGraphRenderingState& State,
+		const TFunction<void(const FacadeType&, TArray<FLinearColor>&)>& ColorLambda)
+	{
+		if (State.GetRenderOutputs().Num())
+		{
+			const FManagedArrayCollection Default;
+			checkf(State.GetRenderOutputs().Num() == 1, TEXT("Expected FGraphRenderingState object to have one render output"));
+			const FName PrimaryOutput = State.GetRenderOutputs()[0];
+			FManagedArrayCollection Collection = State.GetValue<FManagedArrayCollection>(PrimaryOutput, Default);
+
+			const TSharedRef<const FManagedArrayCollection> GroomCollection = MakeShared<FManagedArrayCollection>(MoveTemp(Collection));
+			const FacadeType GroomFacade(*GroomCollection);
+			if (GroomFacade.IsValid())
+			{
+				TArray<FVector3f> VertexPositions;
+				TArray<FVector3f> VertexNormals;
+				TArray<FIntVector> FaceIndices;
+
+				if (State.GetViewMode().GetName() == Dataflow::FDataflowConstruction3DViewMode::Name)
+				{
+					BuildRenderingDatas(GroomFacade, VertexPositions, VertexNormals, FaceIndices);
+				}
+				else
+				{
+					checkf(false, TEXT("Invalid View Mode for FClothCollection rendering"));
+				}
+
+				TArray<FLinearColor> Colors;
+				Colors.Init(FLinearColor::Blue, VertexPositions.Num());
+				ColorLambda(GroomFacade, Colors);
+ 
+				const int32 GeometryIndex = RenderCollection.StartGeometryGroup(State.GetGuid().ToString());
+				RenderCollection.AddSurface(MoveTemp(VertexPositions), MoveTemp(FaceIndices), MoveTemp(VertexNormals), MoveTemp(Colors));
+				RenderCollection.EndGeometryGroup(GeometryIndex);
+			}
+		}
+	}
+	
+	Dataflow::FRenderKey FGroomGuidesRenderingCallbacks::RenderKey = { "GuidesRender", FName("FGroomCollection") };
+	
+	void FGroomGuidesRenderingCallbacks::Render(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const Dataflow::FGraphRenderingState& State)
+	{
+		RenderGroomCollection<FGroomGuidesFacade>(RenderCollection, State,
+			[](const FGroomGuidesFacade& GuidesFacade, TArray<FLinearColor>& VertexColors)
+			{
+				if(GGroomDataflowDebugDraw == 1)
+				{
+					for(int32 PointIndex = 0, PointEnd = GuidesFacade.GetNumPoints(); PointIndex < PointEnd; ++PointIndex)
+					{
+						const TArray<int32>& BoneIndices = GuidesFacade.GetPointBoneIndices(PointIndex);
+						const TArray<float>& BoneWeights = GuidesFacade.GetPointBoneWeights(PointIndex);
+						for(int32 BoneIndex = 0, BoneEnd = BoneIndices.Num(); BoneIndex < BoneEnd; ++BoneIndex)
+						{
+							if(BoneIndices[BoneIndex] == GGroomDataflowBoneIndex)
+							{
+								VertexColors[2*PointIndex] = FLinearColor::LerpUsingHSV(
+									FLinearColor::Black, FLinearColor::Yellow, BoneWeights[BoneIndex]);
+								VertexColors[2*PointIndex+1] = VertexColors[2*PointIndex];
+							}
+						}	
+					}
+				}
+			});
+	}
+
+	Dataflow::FRenderKey FGroomStrandsRenderingCallbacks::RenderKey = { "StrandsRender", FName("FGroomCollection") };
+	
+	void FGroomStrandsRenderingCallbacks::Render(GeometryCollection::Facades::FRenderingFacade& RenderCollection, const Dataflow::FGraphRenderingState& State)
+	{
+		RenderGroomCollection<FGroomStrandsFacade>(RenderCollection, State, [](const FGroomStrandsFacade& StrandsFacade, TArray<FLinearColor>& VertexColors){});
+	}
+
+	void RegisterRenderingCallbacks()
+	{
+		Dataflow::FRenderingFactory::GetInstance()->RegisterCallbacks(MakeUnique<FGroomGuidesRenderingCallbacks>());
+		Dataflow::FRenderingFactory::GetInstance()->RegisterCallbacks(MakeUnique<FGroomStrandsRenderingCallbacks>());
+	}
+
+	void DeregisterRenderingCallbacks()
+	{
+		Dataflow::FRenderingFactory::GetInstance()->DeregisterCallbacks(FGroomGuidesRenderingCallbacks::RenderKey);
+		Dataflow::FRenderingFactory::GetInstance()->DeregisterCallbacks(FGroomStrandsRenderingCallbacks::RenderKey);
+	}
+}

@@ -43,6 +43,11 @@
 			"Name": "HairCardGeneratorFramework",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "HairStrandsDataflow",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	],
 	"Plugins": [

@@ -1,0 +1,146 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "GroomAssetTerminalNode.h"
+
+#include "GroomCollectionFacades.h"
+#include "GroomEdit.h"
+#include "Dataflow/DataflowObjectInterface.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(GroomAssetTerminalNode)
+
+namespace UE::Groom::Private
+{
+	FORCEINLINE void BuildEditableGuides(const UE::Groom::FGroomGuidesFacade& GuidesFacade, FEditableGroom& EditGroom)
+	{
+		int32 ObjectIndex = 0, CurveIndex = 0;
+		int32 PrevCurve = 0, PrevPoint = 0;;
+		for (FEditableGroomGroup& Group : EditGroom.Groups)
+		{
+			const int32 NextCurve = GuidesFacade.GetObjectCurveOffsets()[ObjectIndex];
+			Group.Guides.SetNum(NextCurve-PrevCurve);
+
+			// Only rebuild the guides since the strands are the same
+			for (FEditableHairGuide& Guide : Group.Guides)
+			{
+				const int32 NextPoint = GuidesFacade.GetCurvePointOffsets()[CurveIndex];
+				const int32 StrandIndex = GuidesFacade.GetCurveStrandIndices()[CurveIndex];
+						
+				Guide.ControlPoints.Reset();
+				for(int32 PointIndex = PrevPoint; PointIndex < NextPoint; ++PointIndex)
+				{
+					Guide.ControlPoints.Add({GuidesFacade.GetPointRestPositions()[PointIndex],
+						FMath::Clamp(static_cast<float>(PointIndex-PrevPoint) / (NextPoint-PrevPoint-1), 0.f, 1.f)});
+				}
+						
+				if(StrandIndex != INDEX_NONE)
+				{
+					Guide.GuideID = CurveIndex;
+					Guide.RootUV = Group.Strands[StrandIndex].RootUV;
+				}
+				
+				PrevPoint = NextPoint;
+				++CurveIndex;
+			}
+			PrevCurve = NextCurve;
+			++ObjectIndex;
+		}
+	}
+
+	FORCEINLINE void CopyCollectionAttributes(const FManagedArrayCollection* InputCollection, FManagedArrayCollection* OutputCollection,
+		const TArray<TTuple<FName, FName>> AttributesToCopy = TArray<TTuple<FName, FName>>())
+	{
+		for(const TTuple<FName, FName>& AttributeToCopy : AttributesToCopy)
+		{
+			const FName& AttributeName = AttributeToCopy.Value;
+			const FName& GroupName = AttributeToCopy.Key;
+
+			if (InputCollection->HasGroup(GroupName))
+			{
+				if(!OutputCollection->HasGroup(GroupName))
+				{
+					OutputCollection->AddGroup(GroupName);
+				}
+				if (InputCollection->NumElements(GroupName) != OutputCollection->NumElements(GroupName))
+				{
+					OutputCollection->EmptyGroup(GroupName);
+					OutputCollection->AddElements(InputCollection->NumElements(GroupName), GroupName);
+				}
+				OutputCollection->CopyAttribute(*InputCollection, AttributeName, GroupName);
+			}
+		}
+	}
+
+	template<typename FacadeType>
+	FORCEINLINE void TransferVerticesAttributes(const FManagedArrayCollection& InCollection, FManagedArrayCollection* OutCollection, const int32 NumPoints)
+	{
+		// Transfer vertices weight maps onto the points to be stored onto the rest collection
+		const TArray<FName> AttributeNames = InCollection.AttributeNames(FacadeType::VerticesGroup);
+		for(const FName& AttributeName : AttributeNames)
+		{
+			if(InCollection.GetAttributeType(AttributeName, FacadeType::VerticesGroup) == EManagedArrayType::FFloatType)
+			{
+				const TManagedArray<float>& VerticesAttribute = InCollection.GetAttribute<float>(AttributeName, FacadeType::VerticesGroup);
+				TManagedArray<float>& PointsAttribute = OutCollection->AddAttribute<float>(AttributeName, FacadeType::PointsGroup);
+				
+				for(int32 PointIndex = 0; PointIndex < NumPoints; ++PointIndex)
+				{
+					PointsAttribute[PointIndex] = 0.5f * (VerticesAttribute[2*PointIndex] + VerticesAttribute[2*PointIndex+1]);
+				}
+			}
+		}
+	}
+}
+
+void FGroomAssetTerminalDataflowNode::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
+{
+	if (UGroomAsset* GroomAsset = Cast<UGroomAsset>(Asset.Get()))
+	{
+		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		UE::Groom::FGroomGuidesFacade GuidesFacade(InCollection);
+
+		FManagedArrayCollection* OutCollection = (GuidesFacade.IsValid()) ? new FManagedArrayCollection() : nullptr;
+
+		if(GuidesFacade.IsValid())
+		{
+			// Only copy the attributes not stored already in the asset
+			const TArray<TTuple<FName, FName>> AttributesToCopy = {
+				{UE::Groom::FGroomGuidesFacade::PointsGroup, UE::Groom::FGroomGuidesFacade::PointBoneIndicesAttribute},
+				{UE::Groom::FGroomGuidesFacade::PointsGroup, UE::Groom::FGroomGuidesFacade::PointBoneWeightsAttribute},
+				{UE::Groom::FGroomGuidesFacade::ObjectsGroup, UE::Groom::FGroomGuidesFacade::ObjectCurveOffsetsAttribute},
+				{UE::Groom::FGroomGuidesFacade::CurvesGroup, UE::Groom::FGroomGuidesFacade::CurvePointOffsetsAttribute}};
+
+			// Copy attributes from input collection
+			UE::Groom::Private::CopyCollectionAttributes(&InCollection, OutCollection, AttributesToCopy);
+			
+			// Transfer vertices weight maps onto the points to be stored onto the rest collection
+			UE::Groom::Private::TransferVerticesAttributes<UE::Groom::FGroomGuidesFacade>(InCollection, OutCollection, GuidesFacade.GetNumPoints());
+
+			// Build an editable groom asset for the strands
+			FEditableGroom EditGroom;
+			ConvertFromGroomAsset(const_cast<UGroomAsset*>(GroomAsset), &EditGroom);
+
+			if(GuidesFacade.GetNumObjects() == EditGroom.Groups.Num())
+			{
+				// Build the editable guides
+				UE::Groom::Private::BuildEditableGuides(GuidesFacade,EditGroom);
+
+				// Convert to groom asset
+				ConvertToGroomAsset(const_cast<UGroomAsset*>(GroomAsset), &EditGroom, EEditableGroomOperations::ControlPoints_Modified);
+			}
+		}
+
+		if(OutCollection)
+		{
+			GroomAsset->GetDataflowSettings().SetRestCollection(OutCollection);
+		}
+	}
+}
+
+void FGroomAssetTerminalDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+	SetValue(Context, InCollection, &Collection);
+}
+
+
+
