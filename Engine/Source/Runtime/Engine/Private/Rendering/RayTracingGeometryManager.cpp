@@ -557,7 +557,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 			}
 			else if (IsRayTracingUsingReferenceBasedResidency() && RegisteredGeometry.Geometry->GetRHI() != nullptr)
 			{
-				RegisteredGeometry.Geometry->Evict();
+				EvictGeometry(RegisteredGeometry);
 			}
 		}
 	}
@@ -571,8 +571,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 			{
 				if (RegisteredGeometry.Geometry->GetRHI() != nullptr)
 				{
-					// TODO: call FRayTracingStreamableAsset::ReleaseForStreaming(...)
-					RegisteredGeometry.Geometry->Evict();
+					EvictGeometry(RegisteredGeometry);
 				}
 			}
 
@@ -748,8 +747,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 
 				check(RegisteredGeometry.Geometry->IsValid() && !RegisteredGeometry.Geometry->IsEvicted());
 
-				// TODO: call FRayTracingStreamableAsset::ReleaseForStreaming(...) instead
-				RegisteredGeometry.Geometry->Evict();
+				EvictGeometry(RegisteredGeometry);
 
 				++Index;
 			}
@@ -1015,6 +1013,14 @@ void FRayTracingGeometryManager::CancelStreamingRequest(FRegisteredGeometry& Reg
 
 		RegisteredGeometry.StreamingRequestIndex = INDEX_NONE;
 	}
+}
+
+void FRayTracingGeometryManager::EvictGeometry(FRegisteredGeometry& RegisteredGeometry)
+{
+	// Cancel associated streaming request if currently in-flight
+	CancelStreamingRequest(RegisteredGeometry);
+
+	RegisteredGeometry.Geometry->Evict();
 }
 
 void FRayTracingGeometryManager::BoostPriority(BuildRequestIndex InRequestIndex, float InBoostValue)

@@ -159,6 +159,10 @@ private:
 
 	void CancelStreamingRequest(FRegisteredGeometry& RegisteredGeometry);
 
+	// Helper function to evict geometry + necessary streaming management
+	// Must call this instead of FRayTracingGeometry::Evict() directly
+	void EvictGeometry(FRegisteredGeometry& RegisteredGeometry);
+
 	TSparseArray<FRayTracingGeometryGroup> RegisteredGroups;
 
 	// Used for keeping track of geometries when ray tracing is dynamic
