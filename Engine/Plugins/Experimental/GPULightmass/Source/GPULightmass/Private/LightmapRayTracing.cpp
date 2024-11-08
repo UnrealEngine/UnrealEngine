@@ -11,9 +11,8 @@ bool IsSupportedVertexFactoryType(const FVertexFactoryType* VertexFactoryType)
 #if RHI_RAYTRACING
 
 FLightmapRayTracingMeshProcessor::FLightmapRayTracingMeshProcessor(FRayTracingMeshCommandContext* InCommandContext)
-	: FRayTracingMeshProcessor(InCommandContext, nullptr, nullptr, ERayTracingMeshCommandsMode::LIGHTMAP_TRACING)
+	: FRayTracingMeshProcessor(InCommandContext, nullptr, nullptr, ERayTracingType::LightMapTracing)
 {
-	FeatureLevel = GMaxRHIFeatureLevel;
 }
 
 IMPLEMENT_GLOBAL_SHADER(FLightmapPathTracingRGS, "/Plugin/GPULightmass/Private/LightmapPathTracing.usf", "LightmapPathTracingMainRG", SF_RayGen);

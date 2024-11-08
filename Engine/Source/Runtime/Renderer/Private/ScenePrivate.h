@@ -2807,11 +2807,7 @@ struct FMeshComputeDispatchCommand
 	FRWBuffer* TargetBuffer;
 };
 
-enum class ERayTracingMeshCommandsMode : uint8 {
-	RAY_TRACING,
-	PATH_TRACING,
-	LIGHTMAP_TRACING,
-};
+enum class ERayTracingType : uint8;
 
 #endif
 
@@ -3090,7 +3086,7 @@ public:
 
 #if RHI_RAYTRACING
 	/** What mode was the cached RT commands prepared for last? */
-	ERayTracingMeshCommandsMode CachedRayTracingMeshCommandsMode;
+	ERayTracingType CachedRayTracingMeshCommandsType;
 #endif
 
 	/** The scene's sky light, if any. */

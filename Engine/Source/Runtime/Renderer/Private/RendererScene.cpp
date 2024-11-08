@@ -106,6 +106,7 @@
 #include "RayTracingDynamicGeometryCollection.h"
 #include "RayTracingSkinnedGeometry.h"
 #include "RayTracing/RayTracingScene.h"
+#include "RayTracing/RayTracingInstanceMask.h"
 #endif
 #include "RHIGPUReadback.h"
 #include "ShaderPrint.h"
@@ -1604,7 +1605,7 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 ,	bScenesPrimitivesNeedStaticMeshElementUpdate(false)
 ,   PathTracingInvalidationCounter(0)
 #if RHI_RAYTRACING
-,   CachedRayTracingMeshCommandsMode(ERayTracingMeshCommandsMode::RAY_TRACING)
+,   CachedRayTracingMeshCommandsType(ERayTracingType::RayTracing)
 #endif
 ,	SkyLight(NULL)
 ,	ConvolvedSkyRenderTargetReadyIndex(-1)

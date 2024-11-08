@@ -2256,9 +2256,9 @@ bool FRayTracingMeshProcessor::ProcessPathTracing(
 	{
 		const bool bUseProceduralPrimitive = MeshBatch.VertexFactory->GetType()->SupportsRayTracingProceduralPrimitive() &&
 			FDataDrivenShaderPlatformInfo::GetSupportsRayTracingProceduralPrimitive(GMaxRHIShaderPlatform);
-		switch (RayTracingMeshCommandsMode)
+		switch (RayTracingType)
 		{
-			case ERayTracingMeshCommandsMode::PATH_TRACING:
+			case ERayTracingType::PathTracing:
 			{
 				// In order to use Substrate simplified materials, Substrate has to be enabled, we have to have _compiled_ the extra permutations _and_ the runtime toggle must be true
 				const bool bUseSimplifiedMaterial = Substrate::IsSubstrateEnabled() &&
@@ -2300,7 +2300,7 @@ bool FRayTracingMeshProcessor::ProcessPathTracing(
 				}
 				break;
 			}
-			case ERayTracingMeshCommandsMode::LIGHTMAP_TRACING:
+			case ERayTracingType::LightMapTracing:
 			{
 				if (NeedsAnyHitShader(MaterialResource))
 				{
@@ -2341,8 +2341,7 @@ bool FRayTracingMeshProcessor::ProcessPathTracing(
 		MaterialRenderProxy,
 		MaterialResource,
 		RayTracingShader,
-		ShaderElementData,
-		ERayTracingViewMaskMode::PathTracing);
+		ShaderElementData);
 
 	return true;
 }

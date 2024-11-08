@@ -37,7 +37,7 @@
 #include "PrimitiveUniformShaderParametersBuilder.h"
 #include "PrimitiveSceneShaderData.h"
 
-RENDERER_API uint8 BlendModeToRayTracingInstanceMask(const EBlendMode BlendMode, bool bIsDitherMasked, bool bCastShadow, ERayTracingViewMaskMode MaskMode);
+RENDERER_API uint8 BlendModeToRayTracingInstanceMask(const EBlendMode BlendMode, bool bIsDitherMasked, bool bCastShadow, ERayTracingType RayTracingType);
 
 class FCopyConvergedLightmapTilesCS : public FGlobalShader
 {
@@ -629,7 +629,7 @@ struct FRayTracingMaskAndStatus
 	bool bAllSegmentsOpaque = true;
 	bool bAnySegmentsCastShadow = false;
 
-	void UpdateInstanceMaskAndStatus(ERHIFeatureLevel::Type FeatureLevel, ERayTracingViewMaskMode MaskMode, TArray<FMeshBatch>& MeshBatches)
+	void UpdateInstanceMaskAndStatus(ERHIFeatureLevel::Type FeatureLevel, TArray<FMeshBatch>& MeshBatches)
 	{
 		for (int32 SegmentIndex = 0; SegmentIndex < MeshBatches.Num(); SegmentIndex++)
 		{
@@ -643,7 +643,7 @@ struct FRayTracingMaskAndStatus
 			bAllSegmentsUnlit &= Material.GetShadingModels().HasOnlyShadingModel(MSM_Unlit) || !MeshBatch.CastShadow;
 			bAllSegmentsOpaque &= Material.GetBlendMode() == EBlendMode::BLEND_Opaque;
 			bAnySegmentsCastShadow |= bSegmentCastsShadow;
-			InstanceMask |= BlendModeToRayTracingInstanceMask(Material.GetBlendMode(), Material.IsDitherMasked(), bSegmentCastsShadow, MaskMode);
+			InstanceMask |= BlendModeToRayTracingInstanceMask(Material.GetBlendMode(), Material.IsDitherMasked(), bSegmentCastsShadow, ERayTracingType::LightMapTracing);
 		}
 	}
 };
@@ -699,7 +699,7 @@ void FCachedRayTracingSceneData::SetupFromSceneRenderState(FSceneRenderState& Sc
 			TArray<FMeshBatch> MeshBatches = Instance.GetMeshBatchesForGBufferRendering(LODIndexToUse);
 
 			FRayTracingMaskAndStatus RayTracingMaskAndStatus;
-			RayTracingMaskAndStatus.UpdateInstanceMaskAndStatus(Scene.FeatureLevel, ERayTracingViewMaskMode::LightMapTracing, MeshBatches);
+			RayTracingMaskAndStatus.UpdateInstanceMaskAndStatus(Scene.FeatureLevel, MeshBatches);
 
 			if (!RayTracingMaskAndStatus.bAllSegmentsUnlit)
 			{
@@ -744,7 +744,7 @@ void FCachedRayTracingSceneData::SetupFromSceneRenderState(FSceneRenderState& Sc
 			TArray<FMeshBatch> MeshBatches = InstanceGroup.GetMeshBatchesForGBufferRendering(LODIndexToUse, FTileVirtualCoordinates{});
 
 			FRayTracingMaskAndStatus RayTracingMaskAndStatus;
-			RayTracingMaskAndStatus.UpdateInstanceMaskAndStatus(Scene.FeatureLevel, ERayTracingViewMaskMode::LightMapTracing, MeshBatches);
+			RayTracingMaskAndStatus.UpdateInstanceMaskAndStatus(Scene.FeatureLevel, MeshBatches);
 
 			if (!RayTracingMaskAndStatus.bAllSegmentsUnlit)
 			{
@@ -1129,7 +1129,7 @@ bool FSceneRenderState::SetupRayTracingScene(FRDGBuilder& GraphBuilder, FSceneUn
 						}
 
 						FRayTracingMaskAndStatus RayTracingMaskAndStatus;
-						RayTracingMaskAndStatus.UpdateInstanceMaskAndStatus(FeatureLevel, ERayTracingViewMaskMode::LightMapTracing, MeshBatches);
+						RayTracingMaskAndStatus.UpdateInstanceMaskAndStatus(FeatureLevel, MeshBatches);
 
 						if (RayTracingMaskAndStatus.bAllSegmentsUnlit)
 						{

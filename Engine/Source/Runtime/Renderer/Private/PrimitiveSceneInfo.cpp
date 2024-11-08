@@ -1005,7 +1005,7 @@ class FCacheRayTracingPrimitivesContext
 public:
 	FCacheRayTracingPrimitivesContext(FScene* Scene)
 		: CommandContext(Commands)
-		, RayTracingMeshProcessor(&CommandContext, Scene, nullptr, Scene->CachedRayTracingMeshCommandsMode)
+		, RayTracingMeshProcessor(&CommandContext, Scene, nullptr, Scene->CachedRayTracingMeshCommandsType)
 	{ }
 
 	FTempRayTracingMeshCommandStorage Commands;
@@ -1151,13 +1151,14 @@ void CacheRayTracingPrimitive(
 		}
 		
 		// Setup the instance mask on the LOD data
-		const ERayTracingViewMaskMode MaskMode = static_cast<ERayTracingViewMaskMode>(Scene->CachedRayTracingMeshCommandsMode);
+		// TODO: do we really need to set the InstanceMask to far field here? Can it not be set through the other codepaths that setup InstanceMask?
 		if (EnumHasAllFlags(OutFlags, ERayTracingPrimitiveFlags::FarField))
 		{
+			const ERayTracingType RayTracingType = Scene->CachedRayTracingMeshCommandsType;
 			for (int32 LODIndex = 0; LODIndex < LODCount; ++LODIndex)
 			{
 				FPrimitiveSceneInfo::FRayTracingLODData& LODData = RayTracingLODData[LODIndex];
-				LODData.CachedMeshCommandFlags.InstanceMask = ComputeRayTracingInstanceMask(ERayTracingInstanceMaskType::FarField, MaskMode);
+				LODData.CachedMeshCommandFlags.InstanceMask = GetFarFieldRayTracingInstanceMask(RayTracingType);
 			}
 		}
 
@@ -1228,7 +1229,7 @@ void FPrimitiveSceneInfo::CacheRayTracingPrimitives(FScene* Scene, const TArrayV
 		else
 		{
 			FCachedRayTracingMeshCommandContext CommandContext(CachedRayTracingMeshCommands);
-			FRayTracingMeshProcessor RayTracingMeshProcessor(&CommandContext, Scene, nullptr, Scene->CachedRayTracingMeshCommandsMode);
+			FRayTracingMeshProcessor RayTracingMeshProcessor(&CommandContext, Scene, nullptr, Scene->CachedRayTracingMeshCommandsType);
 
 			for (FPrimitiveSceneInfo* SceneInfo : SceneInfos)
 			{

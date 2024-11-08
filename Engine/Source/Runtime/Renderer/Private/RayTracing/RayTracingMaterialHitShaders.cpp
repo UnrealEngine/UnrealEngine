@@ -412,13 +412,13 @@ static bool GetRayTracingMeshProcessorShaders(
 	return true;
 }
 
-FRayTracingMeshProcessor::FRayTracingMeshProcessor(FRayTracingMeshCommandContext* InCommandContext, const FScene* InScene, const FSceneView* InViewIfDynamicMeshCommand, ERayTracingMeshCommandsMode InRayTracingMeshCommandsMode)
+FRayTracingMeshProcessor::FRayTracingMeshProcessor(FRayTracingMeshCommandContext* InCommandContext, const FScene* InScene, const FSceneView* InViewIfDynamicMeshCommand, ERayTracingType InRayTracingType)
 	:
 	CommandContext(InCommandContext),
 	Scene(InScene),
 	ViewIfDynamicMeshCommand(InViewIfDynamicMeshCommand),
-	FeatureLevel(InScene ? InScene->GetFeatureLevel() : ERHIFeatureLevel::SM5),
-	RayTracingMeshCommandsMode(InRayTracingMeshCommandsMode)
+	FeatureLevel(InScene ? InScene->GetFeatureLevel() : GMaxRHIFeatureLevel),
+	RayTracingType(InRayTracingType)
 {
 }
 
@@ -451,8 +451,7 @@ bool FRayTracingMeshProcessor::Process(
 		MaterialRenderProxy,
 		MaterialResource,
 		RayTracingShader,
-		ShaderElementData,
-		ERayTracingViewMaskMode::RayTracing);
+		ShaderElementData);
 
 	return true;
 }
@@ -492,8 +491,8 @@ bool FRayTracingMeshProcessor::TryAddMeshBatch(
 	if ((!PrimitiveSceneProxy || PrimitiveSceneProxy->ShouldRenderInMainPass())
 		&& ShouldIncludeDomainInMeshPass(Material.GetMaterialDomain()))
 	{
-		if (RayTracingMeshCommandsMode == ERayTracingMeshCommandsMode::PATH_TRACING ||
-			RayTracingMeshCommandsMode == ERayTracingMeshCommandsMode::LIGHTMAP_TRACING)
+		if (RayTracingType == ERayTracingType::PathTracing ||
+			RayTracingType == ERayTracingType::LightMapTracing)
 		{
 			// Path Tracer has its own process call so that it can attach its own material permutation
 			return ProcessPathTracing(MeshBatch, BatchElementMask, PrimitiveSceneProxy, MaterialRenderProxy, Material);

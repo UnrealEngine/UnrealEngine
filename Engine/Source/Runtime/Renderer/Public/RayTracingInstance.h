@@ -7,47 +7,11 @@
 
 class FRayTracingGeometry;
 
-struct FRayTracingMaskAndFlags
-{
-	FRayTracingMaskAndFlags()
-		: Mask(0xFF)
-		, bForceOpaque(false)
-		, bDoubleSided(false)
-		, bReverseCulling(false)
-		, bAnySegmentsDecal(false)
-		, bAllSegmentsDecal(false)
-		, bAllSegmentsTranslucent(false)
-	{}
-
-	/** Instance mask that can be used to exclude the instance from specific effects (eg. ray traced shadows). */
-	uint8 Mask;
-
-	/** Whether the instance is forced opaque, i.e. anyhit shaders are disabled on this instance. */
-	uint8 bForceOpaque : 1;
-
-	/** Whether ray hits should be registered for front and back faces. */
-	uint8 bDoubleSided : 1;
-	
-	/** Whether front and back facings should be reversed. */
-	uint8 bReverseCulling : 1;
-
-	/** Whether any or all of the segments in the instance are decals. */
-	uint8 bAnySegmentsDecal : 1;
-	uint8 bAllSegmentsDecal : 1;
-
-	/** Whether all of the segments in the instance are translucent. */
-	uint8 bAllSegmentsTranslucent : 1;
-};
-
 enum class ERayTracingInstanceLayer : uint8
 {
 	NearField,
 	FarField,
 };
-
-/** MeshCommands mode shares the same status for ray tracing view mask mode*/
-//@TODO refactor ERayTracingViewMaskMode and ERayTracingMeshCommandsMode to a single header.
-enum class ERayTracingViewMaskMode : uint8;
 
 struct FRayTracingInstance
 {
@@ -81,9 +45,6 @@ struct FRayTracingInstance
 			return MaterialsView;
 		}
 	}
-	
-	UE_DEPRECATED(5.4, "MaskAndFlags is automatically built and cached in RayTracing.cpp")
-	FRayTracingMaskAndFlags MaskAndFlags;
 
 	/** Whether local bounds scale and center translation should be applied to the instance transform. */
 	bool bApplyLocalBoundsTransform = false;

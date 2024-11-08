@@ -282,14 +282,14 @@ namespace RayTracing
 
 	void OnRenderBegin(FScene& Scene, TArray<FViewInfo>& Views, const FViewFamilyInfo& ViewFamily)
 	{
-		const ERayTracingMeshCommandsMode CurrentMode = ViewFamily.EngineShowFlags.PathTracing ? ERayTracingMeshCommandsMode::PATH_TRACING : ERayTracingMeshCommandsMode::RAY_TRACING;
+		const ERayTracingType CurrentType = ViewFamily.EngineShowFlags.PathTracing ? ERayTracingType::PathTracing : ERayTracingType::RayTracing;
 		bool bNaniteCoarseMeshStreamingModeChanged = false;
 #if WITH_EDITOR
 		bNaniteCoarseMeshStreamingModeChanged = Nanite::FCoarseMeshStreamingManager::CheckStreamingMode();
 #endif // WITH_EDITOR
 		const bool bNaniteRayTracingModeChanged = Nanite::GRayTracingManager.CheckModeChanged();
 
-		if (CurrentMode != Scene.CachedRayTracingMeshCommandsMode
+		if (CurrentType != Scene.CachedRayTracingMeshCommandsType
 			|| bNaniteCoarseMeshStreamingModeChanged
 			|| bNaniteRayTracingModeChanged
 			|| bUpdateCachedRayTracingState)
@@ -297,8 +297,8 @@ namespace RayTracing
 			Scene.WaitForCacheRayTracingPrimitivesTask();
 
 			// In some situations, we need to refresh the cached ray tracing mesh commands because they contain data about the currently bound shader. 
-			// This operation is a bit expensive but only happens once as we transition between modes which should be rare.
-			Scene.CachedRayTracingMeshCommandsMode = CurrentMode;
+			// This operation is a bit expensive but only happens once as we transition between RT types which should be rare.
+			Scene.CachedRayTracingMeshCommandsType = CurrentType;
 			Scene.RefreshRayTracingMeshCommandCache();
 			bUpdateCachedRayTracingState = false;
 		}
@@ -310,7 +310,7 @@ namespace RayTracing
 			// In some situations, we need to refresh the cached ray tracing instance.
 			// This assumes that cached instances will keep using the same LOD since CachedRayTracingMeshCommands is not recalculated
 			// eg: Need to update PrimitiveRayTracingFlags
-			// This operation is a bit expensive but only happens once as we transition between modes which should be rare.
+			// This operation is a bit expensive but only happens once as we transition between RT types which should be rare.
 			Scene.RefreshRayTracingInstances();
 			bRefreshRayTracingInstances = false;
 		}
@@ -452,7 +452,7 @@ namespace RayTracing
 							FDynamicRayTracingMeshCommandContext CommandContext(
 								*TaskDynamicCommandStorage, *TaskVisibleShaderBindings,
 								WorkItem.RayTracingGeometry, SegmentIndex, WorkItem.SBTAllocation);
-							FRayTracingMeshProcessor RayTracingMeshProcessor(&CommandContext, &Scene, &View, Scene.CachedRayTracingMeshCommandsMode);
+							FRayTracingMeshProcessor RayTracingMeshProcessor(&CommandContext, &Scene, &View, Scene.CachedRayTracingMeshCommandsType);
 							RayTracingMeshProcessor.AddMeshBatch(MeshBatch, 1, WorkItem.SceneProxy);
 						}
 					}
@@ -869,7 +869,7 @@ namespace RayTracing
 						{
 							const FMeshBatch& MeshBatch = InstanceMaterials[SegmentIndex];
 							FDynamicRayTracingMeshCommandContext CommandContext(View.DynamicRayTracingMeshCommandStorage, View.VisibleRayTracingShaderBindings, Geometry->GetRHI(), SegmentIndex, SBTAllocation);
-							FRayTracingMeshProcessor RayTracingMeshProcessor(&CommandContext, &Scene, &View, Scene.CachedRayTracingMeshCommandsMode);
+							FRayTracingMeshProcessor RayTracingMeshProcessor(&CommandContext, &Scene, &View, Scene.CachedRayTracingMeshCommandsType);
 							RayTracingMeshProcessor.AddMeshBatch(MeshBatch, 1, SceneProxy);
 						}
 					}
