@@ -302,7 +302,7 @@ public:
 	FOnDemandChunkInfo		GetInstalledChunkInfo(const FIoChunkId& ChunkId);
 	void					ReleaseContent(FOnDemandInternalContentHandle& ContentHandle);
 	void					GetReferencedContent(TArray<FSharedOnDemandContainer>& OutContainers, TArray<TBitArray<>>& OutChunkEntryIndices);
-	FOnDemandCacheUsage		GetCacheUsage(ELogOnDemandCacheUsage LogMode = ELogOnDemandCacheUsage::None) const;
+	FOnDemandCacheUsage		GetCacheUsage() const;
 
 private:
 	FIoStatus				GetContainersForInstall(

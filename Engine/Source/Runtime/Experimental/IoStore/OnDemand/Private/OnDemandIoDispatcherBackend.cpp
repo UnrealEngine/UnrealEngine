@@ -1066,6 +1066,7 @@ public:
 	virtual bool IsEnabled() const override;
 	virtual void AbandonCache() override;
 	virtual void ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAnalyticsArray) const override;
+	virtual FOnDemandStreamingCacheUsage GetCacheUsage() const override;
 
 	// Runnable
 	virtual bool Init() override { return true; }
@@ -1654,6 +1655,17 @@ void FOnDemandIoBackend::ReportAnalytics(TArray<FAnalyticsEventAttribute>& OutAn
 
 		Stats.ReportEndPointAnalytics(OutAnalyticsArray);
 	}
+}
+
+FOnDemandStreamingCacheUsage FOnDemandIoBackend::GetCacheUsage() const
+{
+	FOnDemandStreamingCacheUsage Usage;
+	if (Cache.IsValid())
+	{
+		Cache->GetCacheUsage(Usage.TotalSize, Usage.MaxSize);
+	}
+
+	return Usage; 
 }
 
 void FOnDemandIoBackend::ProcessHttpRequests(FHttpClient& HttpClient, FBitWindow& HttpErrors, int32 MaxConcurrentRequests)

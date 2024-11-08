@@ -904,9 +904,6 @@ FIoStatus FOnDemandIoStore::InitializeOnDemandInstallCache()
 	}
 #endif
 
-	// Log initial cache state
-	GetCacheUsage(ELogOnDemandCacheUsage::Default);
-
 	return EIoErrorCode::Ok;
 }
 
@@ -1978,26 +1975,15 @@ void FOnDemandIoStore::GetReferencedContent(TArray<FSharedOnDemandContainer>& Ou
 	}
 }
 
-FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(ELogOnDemandCacheUsage LogMode) const
+FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage() const
 {
-	FOnDemandInstallCacheStorageUsage Usage = InstallCache->GetStorageUsage();
-
-	if (LogMode == ELogOnDemandCacheUsage::Default)
+	FOnDemandCacheUsage CacheUsage;
+	if (InstallCache.IsValid())
 	{
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT(""));
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("* IoStore On Demand Cache Usage"));
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("* \tMax Size:              %" UINT64_FMT), Usage.MaxSize);
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("* \tTotal Size:            %" UINT64_FMT), Usage.TotalSize);
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("* \tReferenced Block Size: %" UINT64_FMT), Usage.ReferencedBlockSize);
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT(""));
+		CacheUsage.InstallCache = InstallCache->GetCacheUsage();
 	}
 
-	return FOnDemandCacheUsage
-	{
-		.MaxSize = Usage.MaxSize,
-		.TotalSize = Usage.TotalSize,
-		.ReferencedBlockSize = Usage.ReferencedBlockSize
-	};
+	return CacheUsage;
 }
 
 ///////////////////////////////////////////////////////////////////////////////

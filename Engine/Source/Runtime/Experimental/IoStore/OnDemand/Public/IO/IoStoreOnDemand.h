@@ -427,18 +427,30 @@ struct FOnDemandGetInstallSizeArgs
 	TArray<FPackageId> PackageIds;
 };
 
-/** Holds information about cache usage */
-struct FOnDemandCacheUsage
+/** Holds information about the install cache usage */
+struct FOnDemandInstallCacheUsage
 {
 	uint64 MaxSize = 0;
 	uint64 TotalSize = 0;
 	uint64 ReferencedBlockSize = 0;
+
+	UE_API friend FStringBuilderBase& operator<<(FStringBuilderBase& Sb, const FOnDemandInstallCacheUsage& CacheUsage);
 };
 
-enum class ELogOnDemandCacheUsage : uint8
+/** Holds information about the stremaing cache usage */
+struct FOnDemandStreamingCacheUsage
 {
-	None = 0,
-	Default,
+	uint64 MaxSize = 0;
+	uint64 TotalSize = 0;
+
+	UE_API friend FStringBuilderBase& operator<<(FStringBuilderBase& Sb, const FOnDemandStreamingCacheUsage& CacheUsage);
+};
+
+/** Holds information about install and streaming cache usage */
+struct FOnDemandCacheUsage
+{
+	FOnDemandInstallCacheUsage InstallCache;
+	FOnDemandStreamingCacheUsage StreamingCache;
 };
 
 /** Token used for signalling an operation to be cancelled. */
@@ -507,7 +519,7 @@ public:
 	  * if there are requests currently being processed. 
 	  * This should only be used for purposes such as debugging telemetry. 
 	  */
-	UE_API TIoStatusOr<FOnDemandCacheUsage> GetCacheUsage(ELogOnDemandCacheUsage LogMode = ELogOnDemandCacheUsage::None) const;
+	UE_API TIoStatusOr<FOnDemandCacheUsage> GetCacheUsage() const;
 
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;

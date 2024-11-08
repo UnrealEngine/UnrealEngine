@@ -2,6 +2,7 @@
 
 #include "IO/IoStoreOnDemand.h"
 
+#include "Containers/StringView.h"
 #include "HAL/FileManager.h"
 #include "HAL/FileManagerGeneric.h"
 #include "HAL/LowLevelMemTracker.h"
@@ -92,11 +93,11 @@ static FAutoConsoleCommand OnDemandCacheUsageCommand(
 			return;
 		}
 
-		const FOnDemandCacheUsage& Usage = MaybeUsage.ValueOrDie();
+		const FOnDemandCacheUsage CacheUsage = MaybeUsage.ConsumeValueOrDie();
 		UE_LOG(LogIoStoreOnDemand, Display, TEXT("iostore.CacheUsage"));
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("\tMaxSize %" UINT64_FMT), Usage.MaxSize);
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("\tTotalSize %" UINT64_FMT), Usage.TotalSize);
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("\tReferencedBlockSize %" UINT64_FMT), Usage.ReferencedBlockSize);
+		TStringBuilder<512> Sb;
+		Sb << TEXTVIEW("InstallCache: ") << CacheUsage.InstallCache << TEXTVIEW(", StreamingCache: ") << CacheUsage.StreamingCache;
+		UE_LOG(LogIoStoreOnDemand, Display, TEXT("%s"), Sb.ToString());
 	}),
 	ECVF_Cheat
 );
@@ -1054,6 +1055,25 @@ TIoStatusOr<FOnDemandToc> FOnDemandToc::LoadFromUrl(FStringView Url, uint32 Retr
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+FStringBuilderBase& operator<<(FStringBuilderBase& Sb, const FOnDemandInstallCacheUsage& CacheUsage)
+{
+	Sb.Appendf(TEXT("MaxSize=%.2lf MiB, TotalSize=%.2lf MiB, ReferencedBlockSize=%.2lf MiB"),
+		double(CacheUsage.MaxSize) / 1024.0 / 1024.0,
+		double(CacheUsage.TotalSize) / 1024.0 / 1024.0,
+		double(CacheUsage.ReferencedBlockSize) / 1024.0 / 1024.0);
+
+	return Sb;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+FStringBuilderBase& operator<<(FStringBuilderBase& Sb, const FOnDemandStreamingCacheUsage& CacheUsage)
+{
+	Sb.Appendf(TEXT("MaxSize=%.2lf MiB, TotalSize=%.2lf MiB"),
+		double(CacheUsage.MaxSize) / 1024.0 / 1024.0, double(CacheUsage.TotalSize) / 1024.0 / 1024.0);
+	return Sb;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 void FIoStoreOnDemandModule::SetBulkOptionalEnabled(bool bInEnabled)
 {
 	if (HttpIoDispatcherBackend.IsValid())
@@ -1187,14 +1207,20 @@ FIoStatus FIoStoreOnDemandModule::GetInstallSizesByMountId(const FOnDemandGetIns
 	return FIoStatus(EIoErrorCode::InvalidCode, NotInitializedError);
 }
 
-TIoStatusOr<FOnDemandCacheUsage> FIoStoreOnDemandModule::GetCacheUsage(ELogOnDemandCacheUsage LogMode) const
+TIoStatusOr<FOnDemandCacheUsage> FIoStoreOnDemandModule::GetCacheUsage() const
 {
-	if (IoStore)
+	if (IoStore.IsValid() == false)
 	{
-		return IoStore->GetCacheUsage(LogMode);
+		return FIoStatus(EIoErrorCode::InvalidCode, NotInitializedError);
 	}
 
-	return FIoStatus(EIoErrorCode::InvalidCode, NotInitializedError);
+	FOnDemandCacheUsage CacheUsage = IoStore->GetCacheUsage();
+	if (HttpIoDispatcherBackend.IsValid())
+	{
+		CacheUsage.StreamingCache = HttpIoDispatcherBackend->GetCacheUsage();
+	}
+
+	return CacheUsage;
 }
 
 void FIoStoreOnDemandModule::InitializeInternal()

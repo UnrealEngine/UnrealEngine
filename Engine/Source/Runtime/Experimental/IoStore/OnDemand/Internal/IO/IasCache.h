@@ -48,6 +48,9 @@ public:
 
 	/** Insert a new chunk into the cache. */
 	virtual FIoStatus Put(const FIoHash& Key, FIoBuffer& Data) = 0;
+
+	/** Get cache usage information. */
+	virtual void GetCacheUsage(uint64& OutDiskSize, uint64& OutMaxDiskSize) const = 0;
 };
 
 struct FIasCacheConfig

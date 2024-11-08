@@ -963,7 +963,7 @@ public:
 	virtual FIoStatus							Purge(TMap<FIoHash, uint64>&& ChunksToIntall) override;
 	virtual FIoStatus							PurgeAllUnreferenced() override;
 	virtual FIoStatus							Flush() override;
-	virtual FOnDemandInstallCacheStorageUsage	GetStorageUsage() override;
+	virtual FOnDemandInstallCacheUsage			GetCacheUsage() override;
 
 private:
 	void										AddReferencesToBlocks(
@@ -1557,7 +1557,7 @@ FIoStatus FOnDemandInstallCache::Flush()
 	return FIoStatus::Ok;
 }
 
-FOnDemandInstallCacheStorageUsage FOnDemandInstallCache::GetStorageUsage()
+FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage()
 {
 	// If this is called from a thread other than the OnDemandIoStore tick thread
 	// then its possible the block info and containers may not be in sync with each other
@@ -1574,7 +1574,7 @@ FOnDemandInstallCacheStorageUsage FOnDemandInstallCache::GetStorageUsage()
 
 	AddReferencesToBlocks(Containers, ChunkEntryIndices, BlockInfo);
 
-	return FOnDemandInstallCacheStorageUsage
+	return FOnDemandInstallCacheUsage
 	{
 		.MaxSize = MaxCacheSize,
 		.TotalSize = TotalCachedBytes,

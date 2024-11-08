@@ -13,6 +13,7 @@ namespace UE::IoStore
 
 class FOnDemandIoStore;
 struct FOnDemandContainer;
+struct FOnDemandInstallCacheUsage;
 
 struct FOnDemandInstallCacheStorageUsage
 {
@@ -31,7 +32,7 @@ public:
 	virtual FIoStatus							Purge(TMap<FIoHash, uint64>&& ChunksToInstall) = 0;
 	virtual FIoStatus							PurgeAllUnreferenced() = 0;
 	virtual FIoStatus							Flush() = 0;
-	virtual FOnDemandInstallCacheStorageUsage	GetStorageUsage() = 0;
+	virtual FOnDemandInstallCacheUsage			GetCacheUsage() = 0;
 };
 
 struct FOnDemandInstallCacheConfig
