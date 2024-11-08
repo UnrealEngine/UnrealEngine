@@ -19,6 +19,7 @@ import { NewBuildV2 } from '../build/NewBuildV2';
 import { AbortJobModal } from './AbortJobModal';
 import { JobDetailsV2 } from './JobDetailsViewCommon';
 import { RetryStepsModal, StepRetryModal, StepRetryType } from './StepRetryModal';
+import { JobSearchSimpleModal } from '../JobSearchSimple';
 
 enum ParameterState {
    Hidden,
@@ -33,6 +34,7 @@ export const JobOperations: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({
    const [abortShown, setAbortShown] = useState(false);
    const [editShown, setEditShown] = useState(false);
    const [retryStepsShown, setRetryStepsShown] = useState(false);
+   const [findJobsShown, setFindJobsShown] = useState(false);
 
    const [parametersState, setParametersState] = useState(query.get("newbuild") ? ParameterState.Clone : ParameterState.Hidden);
 
@@ -117,6 +119,14 @@ export const JobOperations: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({
       onClick: () => { setParametersState(ParameterState.Parameters); }
    });
 
+   if (jobData.change) {
+      opsList.push({
+         key: 'jobops_relatedjobs',
+         text: `Related Jobs`,
+         iconProps: { iconName: "Search" },
+         onClick: () => { setFindJobsShown(true) }
+      });      
+   }
    opsList.push({
       key: 'jobops_edit',
       text: "Edit",
@@ -214,6 +224,7 @@ export const JobOperations: React.FC<{ jobDetails: JobDetailsV2 }> = observer(({
          }} />}
 
       <Stack horizontal>
+         {findJobsShown && <JobSearchSimpleModal changeListIn={jobData.change?.toString()} onClose={() => { setFindJobsShown(false) }} streamIdIn={jobData.streamId} autoloadIn={true} />}
          <Stack grow />
          <Stack horizontal tokens={{ childrenGap: 8 }}>
 

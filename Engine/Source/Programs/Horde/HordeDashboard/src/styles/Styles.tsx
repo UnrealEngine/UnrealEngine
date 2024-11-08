@@ -333,7 +333,7 @@ export const getHordeStyling = () => {
                filter: "brightness(1.15)"
             },
             '.ms-Button-label': {
-               fontSize: '9px',
+               fontSize: '9px !important',
                fontFamily: "Horde Open Sans SemiBold",
                whiteSpace: "nowrap"
             }

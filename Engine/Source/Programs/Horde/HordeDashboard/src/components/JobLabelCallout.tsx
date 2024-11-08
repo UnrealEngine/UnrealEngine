@@ -5,9 +5,10 @@ import { observer } from 'mobx-react-lite';
 import { Callout, DirectionalHint, List, Stack, Text } from "@fluentui/react";
 import React from "react";
 import { Link } from "react-router-dom";
-import { GetLabelStateResponse, StepData } from "../backend/Api";
+import { GetJobResponse, GetLabelStateResponse, StepData } from "../backend/Api";
 import { JobDetails } from "../backend/JobDetails";
 import { StepStatusIcon } from './StatusIcon';
+import backend from 'horde/backend';
 
 type StepItem = {
    step: StepData;
@@ -36,11 +37,11 @@ export class CalloutController {
 
          if (now) {
             this.setStateInternal({});
-            this.details.clear();
+            this.job = undefined;
          } else {
             this.closeTimeout = setTimeout(() => {
                this.setStateInternal({});
-               this.details.clear();
+               this.job = undefined;
             }, 600);
 
          }
@@ -70,14 +71,34 @@ export class CalloutController {
          this.setTimeout = undefined;
          this.pending = undefined;
 
-         if (this.details.id === state.jobId) {
+         if (this.job?.id === state.jobId) {
             this.setStateInternal(state);
             return;
          }
 
-         this.details.set(state.jobId!, undefined, undefined, undefined, 0, () => {
-            this.setStateInternal(state);
-         });
+         if (state.jobId) {
+            let job = this.jobCache.get(state.jobId);
+            const time = this.jobCacheTime.get(state.jobId);
+
+            if (job && time) {
+               if ((Date.now() - time.getTime()) / 1000 > 120) {
+                  job = undefined;                  
+               }
+            }
+
+            if (job) {
+               this.job = job;
+               this.setStateInternal(state);
+            } else {
+               backend.getJob(state.jobId!).then(job => {
+                  this.job = job;
+                  this.jobCache.set(job.id, job);
+                  this.jobCacheTime.set(job.id, new Date());
+                  this.setStateInternal(state);
+               })      
+            }
+         }
+
       }, 800);
 
    }
@@ -90,7 +111,7 @@ export class CalloutController {
 
    @action
    clear() {
-      this.details.clear();
+      this.job = undefined;
       this._state = {};
       this.stateUpdated++;
    }
@@ -107,8 +128,9 @@ export class CalloutController {
    private _state: CalloutState = {};
 
    pending?: CalloutState;
-
-   details = new JobDetails();
+   job?: GetJobResponse;
+   jobCache: Map<string, GetJobResponse> = new Map();
+   jobCacheTime: Map<string, Date> = new Map();
 
    setTimeout: any;
    closeTimeout: any;
@@ -121,13 +143,13 @@ export const JobLabelCallout: React.FC<{ controller: CalloutController }> = obse
    const label = state.label;
    const jobId = state.jobId;
    const target = state.target;
-   const details = controller.details;
+   const job = controller.job;
 
-   if (!label) {
+   if (!label || !job) {
       return <div />;
    }
 
-   const allSteps = details.getSteps();
+   const allSteps = (job.batches ?? []).map(b => b.steps ?? []).flat();
    const steps = allSteps.filter(step => label.steps.indexOf(step.id) !== -1);
    const items = steps.map(step => { return { step: step }; });
 
@@ -141,8 +163,7 @@ export const JobLabelCallout: React.FC<{ controller: CalloutController }> = obse
 
       const stepUrl = `/job/${jobId}?step=${step.id}`;
 
-      const stepId = step.id;
-      const stepName = details.getStepName(stepId);
+      const stepName = step.name;
 
       return <Stack tokens={{ childrenGap: 12 }} >
          <Stack horizontal>
