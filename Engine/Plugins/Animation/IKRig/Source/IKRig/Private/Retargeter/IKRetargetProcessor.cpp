@@ -1912,6 +1912,11 @@ bool UIKRetargetProcessor::InitializeOpStack(const TArray<TObjectPtr<URetargetOp
 		NewOp->bIsInitialized = NewOp->Initialize(this, SourceSkeleton, TargetSkeleton, Log);
 		bAllOpsInitialized &= NewOp->bIsInitialized;
 		OpStack.Add(NewOp);
+
+		// asset instance gets reference to running editor instance
+		#if WITH_EDITOR
+		OpFromAsset->EditorInstance = NewOp;
+		#endif
 	}
 
 	return bAllOpsInitialized;

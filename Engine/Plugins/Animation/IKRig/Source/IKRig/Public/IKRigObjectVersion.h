@@ -19,6 +19,10 @@ struct IKRIG_API FIKRigObjectVersion
 
 		// Chain settings moved to struct to be used in profiles
 		ChainSettingsConvertedToStruct,
+		
+		// Pin Bone "Pin Type" converted into separate trans/rot/scale toggles
+		// Pin Bone "Maintain Offset" converted from bool to enum
+		PinBoneTypeAndOffsetsUpgraded,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

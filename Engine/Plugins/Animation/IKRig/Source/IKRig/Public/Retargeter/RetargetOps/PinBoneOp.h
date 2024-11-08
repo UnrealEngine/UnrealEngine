@@ -2,15 +2,15 @@
 
 #pragma once
 
+#include "Interfaces/Interface_BoneReferenceSkeletonProvider.h"
 #include "Retargeter/IKRetargetOps.h"
 
 #include "PinBoneOp.generated.h"
 
 #define LOCTEXT_NAMESPACE "RetargetOps"
 
-// which skeleton are we referring to?
 UENUM()
-enum class EPinBoneType : uint8
+enum class UE_DEPRECATED(5.6, "Uses bools to include translation/rotation/scale (or combinations therof) separately.") EPinBoneType : uint8
 {
 	FullTransform,
 	TranslateOnly,
@@ -23,30 +23,66 @@ struct FPinBoneData
 {
 	GENERATED_BODY()
 
-	FPinBoneData() = default;
+	void PostSerialize(const FArchive& Ar);
 	
-	FPinBoneData(FName InBoneToPin, FName InBoneToPinTo)
-	: BoneToPin(InBoneToPin)
-	, BoneToPinTo(InBoneToPinTo)
-	, BoneToPinIndex(INDEX_NONE)
-	, BoneToPinToIndex(INDEX_NONE)
-	, OffsetInRefPose(FTransform::Identity){}
+	static const FTransform& GetParentTransform(int32 BoneIndex, const FRetargetSkeleton& Skeleton, const TArray<FTransform>& Pose);
 
-	// The bone copy animation onto.
-	UPROPERTY(EditAnywhere, Category=Settings, DisplayName="CopyToBone")
-	FName BoneToPin;
+	// The bone to be affected by this op. Will have its transform modified to match the BoneToCopyFrom
+	UPROPERTY(EditAnywhere, Category=Settings)
+	FBoneReference BoneToCopyTo;
+	// The bone to copy transform from.
+	UPROPERTY(EditAnywhere, Category=Settings)
+	FBoneReference BoneToCopyFrom;
 
-	// The bone to copy animation from.
-	UPROPERTY(EditAnywhere, Category=Settings, DisplayName="CopyFromBone")
-	FName BoneToPinTo;
-	
-	int32 BoneToPinIndex;
-	int32 BoneToPinToIndex;
-	FTransform OffsetInRefPose;
+	// the local transform of the BoneToCopyTo in the ref pose
+	FTransform LocalRefPoseBoneToCopyTo;
+	// the local transform of the BoneToCopyTo in the ref pose
+	FTransform LocalRefPoseBoneToCopyFrom;
+	// the relative transform between the BoneToCopyFrom and BoneToCopyTo in the reference pose
+	FTransform OffsetFromBoneToCopyFromInRefPose;
+
+	// deprecated properties
+	UPROPERTY(meta=(DeprecatedProperty))
+	FName BoneToPin_DEPRECATED;
+	UPROPERTY(meta=(DeprecatedProperty))
+	FName BoneToPinTo_DEPRECATED;
+};
+
+template<>
+struct TStructOpsTypeTraits<FPinBoneData> : public TStructOpsTypeTraitsBase2<FPinBoneData>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
+};
+
+UENUM()
+enum class EPinBoneTranslationMode : uint8
+{
+	// Copy the global position of BoneToCopyFrom
+	CopyGlobalPosition,
+	// Copy the local translation (relative to parent), in global space, from BoneToCopyFrom to BoneToCopyTo
+	CopyLocalPosition,
+	// Copy the local translation, in global space, from BoneToCopyFrom to BoneToCopyTo and add the difference in lengths in the reference pose
+	CopyLocalPositionRelativeOffset,
+	// Copy the local translation, in global space, from BoneToCopyFrom to BoneToCopyTo and scale by the relative lengths in the reference pose
+	CopyLocalPositionRelativeScaled,
+	// Copy the global position of BoneToCopyFrom, and add the local offset between BoneToCopyFrom and BoneToCopyTo in the reference pose
+	CopyGlobalPositionAndMaintainOffset,
+};
+
+UENUM()
+enum class EPinBoneRotationMode : uint8
+{
+	// no offset is maintained
+	CopyGlobalRotation,
+	// maintains rotation offset between BoneToCopyTo and BoneToCopyFrom in the reference pose
+	MaintainOffsetFromBoneToCopyFrom
 };
 
 UCLASS(BlueprintType, EditInlineNew)
-class IKRIG_API UPinBoneOp : public URetargetOpBase
+class IKRIG_API UPinBoneOp : public URetargetOpBase, public IBoneReferenceSkeletonProvider
 {
 	GENERATED_BODY()
 
@@ -63,20 +99,41 @@ public:
 		const TArray<FTransform>& InSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose) override;
 
-	UPROPERTY(EditAnywhere, Category="OpSettings")
+	// UObject interface
+	virtual void Serialize(FArchive& Ar) override;
+	// ~END UObject interface
+
+	// IBoneReferenceSkeletonProvider overrides.
+	virtual USkeleton* GetSkeleton(bool& bInvalidSkeletonIsError, const IPropertyHandle* PropertyHandle) override;
+	// ~END IBoneReferenceSkeletonProvider overrides.
+
+	// A list of bone-pairs to copy transforms between
+	UPROPERTY(EditAnywhere, Category=Settings)
 	TArray<FPinBoneData> BonesToPin;
 
-	// The bone, on the target skeleton to pin to.
-	UPROPERTY(EditAnywhere, Category=Settings)
+	// Which skeleton to use to copy animation from (usually the target).
+	UPROPERTY(EditAnywhere, Category=Settings, meta=(DisplayName="Skeleton To Copy From"))
 	ERetargetSourceOrTarget PinTo = ERetargetSourceOrTarget::Target;
 
-	// Apply this pin to the full transform, or just translation or rotation only.
+	// Copy the translation of the bone.
 	UPROPERTY(EditAnywhere, Category=Settings)
-	EPinBoneType PinType = EPinBoneType::FullTransform;
+	bool bCopyTranslation = true;
 
-	// Maintain the original offset between the source and target bone
+	// Copy the translation of the bone.
 	UPROPERTY(EditAnywhere, Category=Settings)
-	bool bMaintainOffset = true;
+	bool bCopyRotation = true;
+	
+	// Copy the translation of the bone.
+	UPROPERTY(EditAnywhere, Category=Settings)
+	bool bCopyScale = true;
+
+	// The method used to calculate the translation of the bone.
+	UPROPERTY(EditAnywhere, Category=Settings)
+	EPinBoneTranslationMode TranslationMode;
+
+	// The method used to calculate the rotation of the bone.
+	UPROPERTY(EditAnywhere, Category=Settings)
+	EPinBoneRotationMode RotationMode;
 
 	// A manual offset to apply in global space
 	UPROPERTY(EditAnywhere, Category=Settings)
@@ -90,7 +147,29 @@ public:
 	virtual FText GetNiceName() const override { return FText(LOCTEXT("OpName", "Pin Bone")); };
 	virtual FText WarningMessage() const override { return Message; };
 	FText Message;
+
+private:
+	USkeleton* SourceSkeletonAsset;
+	USkeleton* TargetSkeletonAsset;
 #endif
+
+private:
+
+	FTransform GetNewBoneTransform(
+		const FPinBoneData& PinData,
+		const UIKRetargetProcessor* Processor,
+		const TArray<FTransform>& InSourceGlobalPose,
+		TArray<FTransform>& OutTargetGlobalPose) const;
+
+	UE_DEPRECATED(5.6, "Uses separate translation/rotation offset modes")
+	UPROPERTY()
+	bool bMaintainOffset_DEPRECATED = true;
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.6, "Uses separate translate/rotate/scale checkboxes")
+	UPROPERTY()
+	EPinBoneType PinType_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 #undef LOCTEXT_NAMESPACE

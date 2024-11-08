@@ -29,7 +29,7 @@ public:
 	// override to evaluate this operation and modify the output pose
 	virtual void Run(
 		const UIKRetargetProcessor* Processor,
-		const TArray<FTransform>& InSourceGlobalPose,
+		const TArray<FTransform>& InOutSourceGlobalPose,
 		TArray<FTransform>& OutTargetGlobalPose){};
 
 	UPROPERTY()
@@ -44,6 +44,8 @@ public:
 	virtual FText GetNiceName() const { return FText::FromString(TEXT("Default Op Name")); };
 	// override to display a warning message in the op stack
 	virtual FText WarningMessage() const { return FText::GetEmpty(); };
+	// the instance of this op currently running in the editor
+	mutable URetargetOpBase* EditorInstance;
 #endif
 };
 

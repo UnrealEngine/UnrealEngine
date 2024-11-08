@@ -723,7 +723,8 @@ void FProceduralRetargetAssets::AutoGenerateIKRetargetAsset()
 	// setup a "Pin Bone Op" to pin IK bones to the new target locations
 	const int32 PinBonesOpIndex = RetargetController->AddRetargetOp(UPinBoneOp::StaticClass());
 	UPinBoneOp* PinBoneOp = CastChecked<UPinBoneOp>(RetargetController->GetRetargetOpAtIndex(PinBonesOpIndex));
-	PinBoneOp->bMaintainOffset = false;
+	PinBoneOp->TranslationMode = EPinBoneTranslationMode::CopyGlobalPosition;
+	PinBoneOp->RotationMode = EPinBoneRotationMode::CopyGlobalRotation;
 	const TArray<FBoneToPin>& AllBonesToPin = TargetCharacterizationResults.AutoRetargetDefinition.BonesToPin.GetBonesToPin();
 	for (const FBoneToPin& BonesToPin : AllBonesToPin)
 	{
