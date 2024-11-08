@@ -22,6 +22,7 @@ class UStackBox : public UPanelWidget
 {
 	GENERATED_BODY()
 
+public:
 	UStackBox();
 
 private:

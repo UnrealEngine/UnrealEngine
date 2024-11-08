@@ -45,6 +45,7 @@ class UPostBufferUpdate : public UWidget
 {
 	GENERATED_BODY()
 
+public:
 	UPostBufferUpdate();
 
 private:
