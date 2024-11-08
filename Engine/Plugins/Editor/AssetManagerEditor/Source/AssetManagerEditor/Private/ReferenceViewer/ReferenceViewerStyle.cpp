@@ -117,6 +117,11 @@ FReferenceViewerStyle::FReferenceViewerStyle()
 		);
 	}
 
+	const FTableRowStyle AlternatingTableRowStyle = FTableRowStyle()
+		.SetEvenRowBackgroundBrush(FSlateNoResource())
+		.SetOddRowBackgroundBrush(FSlateNoResource());
+	Set("Graph.ReferencedPropertiesTableRow", AlternatingTableRowStyle);
+
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }
 

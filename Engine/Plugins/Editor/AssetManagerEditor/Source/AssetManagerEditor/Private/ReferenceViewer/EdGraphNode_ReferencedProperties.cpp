@@ -6,6 +6,13 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EdGraphNode_ReferencedProperties)
 
+TSharedRef<FReferencingPropertyDescription> FReferencingPropertyDescription::MakeSharedPropertyDescription(
+	const FReferencingPropertyDescription& InPropertyDescription
+)
+{
+	return MakeShared<FReferencingPropertyDescription>(InPropertyDescription);
+}
+
 FString FReferencingPropertyDescription::GetTypeAsString() const
 {
 	FString TypeString = "";
@@ -53,7 +60,12 @@ UObject* UEdGraphNode_ReferencedProperties::GetReferencedObject() const
 void UEdGraphNode_ReferencedProperties::SetupReferencedPropertiesNode(const TArray<FReferencingPropertyDescription>& InPropertiesDescription
 	, const TObjectPtr<UEdGraphNode_Reference>& InReferencingNode, const TObjectPtr<UEdGraphNode_Reference>& InReferencedNode)
 {
-	ReferencedPropertyDescription = InPropertiesDescription;
+	ReferencedPropertyDescription.Empty();
+	for (const FReferencingPropertyDescription& PropertyDescription : InPropertiesDescription)
+	{
+		ReferencedPropertyDescription.Add(FReferencingPropertyDescription::MakeSharedPropertyDescription(PropertyDescription));
+	}
+
 	ReferencingNode = InReferencingNode;
 	ReferencedNode = InReferencedNode;
 

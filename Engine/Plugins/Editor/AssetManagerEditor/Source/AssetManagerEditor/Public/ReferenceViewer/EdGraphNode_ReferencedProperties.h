@@ -23,6 +23,10 @@ struct FReferencingPropertyDescription
 		None
 	};
 
+	static TSharedRef<FReferencingPropertyDescription> MakeSharedPropertyDescription(
+		const FReferencingPropertyDescription& InPropertyDescription
+	);
+
 	FReferencingPropertyDescription(const FString& InName, const FString& InReferencerName, const FString& InReferencedNodeName, const EAssetReferenceType& InType, const UClass* InClass, bool bInIsIndirect = false) :
 		Name(InName),
 		ReferencerName(InReferencerName),
@@ -55,7 +59,15 @@ struct FReferencingPropertyDescription
 	/** Returns the property type as a string (useful e.g. for tooltips) */
 	FString GetTypeAsString() const;
 
-	const UClass* GetPropertyClass() const { return PropertyClass; }
+	const UClass* GetPropertyClass() const
+	{
+		if (PropertyClass.IsValid())
+		{
+			return PropertyClass.Get();
+		}
+
+		return nullptr;
+	}
 
 	bool IsIndirect() const { return bIsIndirectReference; }
 
@@ -68,10 +80,10 @@ private:
 	FString ReferencedNodeName;
 	EAssetReferenceType Type = EAssetReferenceType::None;
 
-	const UClass* PropertyClass = nullptr;
+	TWeakObjectPtr<const UClass> PropertyClass = nullptr;
 	bool bIsIndirectReference = false;
 };
-
+using FReferencingPropertyDescriptionPtr = TSharedPtr<FReferencingPropertyDescription>;
 
 /**
  * A node to display a list of Node properties which are referencing another Node/Asset
@@ -82,7 +94,10 @@ class ASSETMANAGEREDITOR_API UEdGraphNode_ReferencedProperties : public UEdGraph
 	GENERATED_BODY()
 
 public:
-	const TArray<FReferencingPropertyDescription>& GetReferencedPropertiesDescription() const { return ReferencedPropertyDescription; }
+	const TArray<FReferencingPropertyDescriptionPtr>& GetReferencedPropertiesDescription() const
+	{
+		return ReferencedPropertyDescription;
+	}
 
 	const TObjectPtr<UEdGraphNode_Reference>& GetReferencingNode() const { return ReferencingNode; }
 
@@ -106,7 +121,7 @@ public:
 	FOnPropertiesDescriptionUpdated& OnPropertiesDescriptionUpdated() { return OnPropertiesDescriptionUpdatedDelegate; }
 
 private:
-	TArray<FReferencingPropertyDescription> ReferencedPropertyDescription;
+	TArray<FReferencingPropertyDescriptionPtr> ReferencedPropertyDescription;
 
 	UPROPERTY()
 	TObjectPtr<UEdGraphNode_Reference> ReferencingNode;

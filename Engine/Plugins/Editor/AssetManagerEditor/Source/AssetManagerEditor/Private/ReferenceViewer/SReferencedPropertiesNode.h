@@ -2,9 +2,10 @@
 
 #pragma once
 
-#include "SGraphNode.h"
+#include "ReferenceViewer/EdGraphNode_ReferencedProperties.h"
 #include "ReferenceViewer/EdGraph_ReferenceViewer.h"
-#include "Widgets/SCompoundWidget.h"
+#include "SGraphNode.h"
+#include "Widgets/Views/SListView.h"
 
 class UEdGraphNode_ReferencedProperties;
 
@@ -37,4 +38,10 @@ public:
 	// ~Begin SWidget
 	virtual void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	// ~End SWidget
+
+private:
+	TSharedRef<ITableRow> OnGenerateRow(FReferencingPropertyDescriptionPtr ReferencingPropertyDescription, const TSharedRef<STableViewBase>& TableViewBase) const;
+
+	TArray<FReferencingPropertyDescriptionPtr> ReferencingPropertiesSource;
+	TSharedPtr<SListView<FReferencingPropertyDescriptionPtr>> PropertiesTreeView;
 };
