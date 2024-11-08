@@ -2,6 +2,7 @@
 
 #include "SBlueprintSubPalette.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "BPDelegateDragDropAction.h"
 #include "BPFunctionDragDropAction.h"
 #include "BPVariableDragDropAction.h"
@@ -306,14 +307,6 @@ void SBlueprintSubPalette::Construct(FArguments const& InArgs, TWeakPtr<FBluepri
 }
 
 //------------------------------------------------------------------------------
-EActiveTimerReturnType SBlueprintSubPalette::TriggerRefreshActionsList(double InCurrentTime, float InDeltaTime)
-{
-	RefreshActionsList(true);
-	bIsActiveTimerRegistered = false;
-	return EActiveTimerReturnType::Stop;
-}
-
-//------------------------------------------------------------------------------
 UBlueprint* SBlueprintSubPalette::GetBlueprint() const
 {
 	UBlueprint* BlueprintBeingEdited = NULL;
@@ -436,11 +429,7 @@ void SBlueprintSubPalette::GenerateContextMenuEntries(FMenuBuilder& MenuBuilder)
 //------------------------------------------------------------------------------
 void SBlueprintSubPalette::RequestRefreshActionsList()
 {
-	if (!bIsActiveTimerRegistered)
-	{
-		bIsActiveTimerRegistered = true;
-		RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateSP(this, &SBlueprintSubPalette::TriggerRefreshActionsList));
-	}
+	bIsActiveTimerRegistered = true;
 }
 
 //------------------------------------------------------------------------------
@@ -465,6 +454,21 @@ void SBlueprintSubPalette::OnDatabaseActionsRemoved(UObject* ActionsKey)
 	else
 	{
 		RequestRefreshActionsList();
+	}
+}
+
+void SBlueprintSubPalette::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SGraphPalette::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	if(bIsActiveTimerRegistered)
+	{
+		static FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+		if (!AssetRegistryModule.Get().IsLoadingAssets() && !AssetRegistryModule.Get().IsGathering() && !IsAsyncLoading())
+		{
+			bIsActiveTimerRegistered = false;
+			RefreshActionsList(true);
+		}
 	}
 }
 

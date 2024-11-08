@@ -111,15 +111,14 @@ protected:
 	void OnDatabaseActionsUpdated(UObject* ActionsKey);
 	void OnDatabaseActionsRemoved(UObject* ActionsKey);
 
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+
 	/** Pointer back to the blueprint editor that owns us */
 	TWeakPtr<FBlueprintEditor> BlueprintEditorPtr;
 
 private:
 	/** Immediately calls RefreshActionsList(), doesn't not defer until Tick() like RequestRefreshActionsList() does. */
 	void ForceRefreshActionList();
-
-	/** One-off active timer to trigger a refresh of the action list */
-	EActiveTimerReturnType TriggerRefreshActionsList(double InCurrentTime, float InDeltaTime);
 
 	/**
 	 * Constructs a slate widget for the right-click context menu in this 
