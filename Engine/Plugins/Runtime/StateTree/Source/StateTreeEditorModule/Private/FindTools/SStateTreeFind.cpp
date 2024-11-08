@@ -420,10 +420,24 @@ void SFindInAsset::MakeQueryDelayed()
 	{
 		bSearching = false;
 		TreeView->RequestTreeRefresh();
+		for (const TSharedPtr<FFindResult>& Entry : ItemsFound)
+		{
+			ExpandAll(Entry);
+		}
 	}
 	else
 	{
 		TriggerQueryDelayed();
+	}
+}
+
+void SFindInAsset::ExpandAll(const TSharedPtr<FFindResult>& Entry)
+{
+	TreeView->SetItemExpansion(Entry, true);
+
+	for (const TSharedPtr<FFindResult>& Child : Entry->Children)
+	{
+		ExpandAll(Child);
 	}
 }
 

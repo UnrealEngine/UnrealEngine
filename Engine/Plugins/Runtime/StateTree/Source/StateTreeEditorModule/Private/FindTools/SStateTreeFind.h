@@ -109,6 +109,9 @@ private:
 	/** Callback to build the context menu when right clicking in the tree */
 	TSharedPtr<SWidget> HandleTreeContextMenuOpening();
 
+	/** Expand all item in the tree. */
+	void ExpandAll(const TSharedPtr<FFindResult>& Entry);
+
 private:
 	TWeakPtr<IStateTreeEditorHost> EditorHost;
 
