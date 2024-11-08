@@ -554,9 +554,9 @@ void FClothConstraints::CreateGSRules()
 	{
 		PBDEvolution->SetQuasistatics(bClothDoQuasistatics);
 		const Softs::FSolverVec3& GravityTerm = PBDEvolution->GetGravity(0);
-		GSMainConstraint->ExternalForce[0] = 0.f;
-		GSMainConstraint->ExternalForce[1] = 0.f;
-		GSMainConstraint->ExternalForce[2] = GravityTerm[2];
+		GSMainConstraint->ExternalAcceleration[0] = 0.f;
+		GSMainConstraint->ExternalAcceleration[1] = 0.f;
+		GSMainConstraint->ExternalAcceleration[2] = GravityTerm[2];
 	}
 
 	ConstraintInits[ConstraintInitIndex++] =

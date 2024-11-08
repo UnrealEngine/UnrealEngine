@@ -276,6 +276,11 @@ namespace Chaos::Softs
 		
 		CHAOS_API void ApplyCG(ParticleType& Particles, const T Dt);
 
+		/* Adds external acceleration, e.g. gravity (0,0,-980) cm/s^2 */
+		CHAOS_API void AddExternalAcceleration(const TVec3<T>& Acceleration) { ExternalAcceleration += Acceleration; };
+
+		CHAOS_API void ResetExternalAcceleration() { ExternalAcceleration = TVec3<T>((T)0.); };
+
 	private:
 
 		void ApplySingleParticle(const int32 p, const T Dt, ParticleType& Particles)
@@ -359,7 +364,7 @@ namespace Chaos::Softs
 				else
 				{
 					for (int32 alpha = 0; alpha < 3; alpha++) {
-						ParticleResidual[alpha] = -Dt * Dt * ExternalForce[alpha] * Particles.M(p);
+						ParticleResidual[alpha] = -Dt * Dt * ExternalAcceleration[alpha] * Particles.M(p);
 					}
 				}
 			};
@@ -438,7 +443,7 @@ namespace Chaos::Softs
 		bool IsFirstFrame = true;
 		int32 PassedIters = 0;
 
-		TVec3<T> ExternalForce = TVec3<T>((T)0.);
+		TVec3<T> ExternalAcceleration = TVec3<T>((T)0.);
 
 	};
 

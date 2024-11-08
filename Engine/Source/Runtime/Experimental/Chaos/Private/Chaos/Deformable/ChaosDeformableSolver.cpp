@@ -1806,8 +1806,6 @@ namespace Chaos::Softs
 					this->GSSphereRepulsionConstraints->UpdateSphereRepulsionConstraints(this->Evolution->Particles(), *SurfaceVertices, *ParticleComponentIndex);
 					TArray<TArray<int32>> SphereRepulsionConstraints, SphereRepulsionIncidentElements, SphereRepulsionIncidentElementsLocal;
 					this->GSSphereRepulsionConstraints->ReturnSphereRepulsionConstraints(SphereRepulsionConstraints, SphereRepulsionIncidentElements, SphereRepulsionIncidentElementsLocal);
-					//this->GSMainConstraint->AddDynamicConstraints(SphereRepulsionConstraints, SphereRepulsionIncidentElements, SphereRepulsionIncidentElementsLocal);
-					//this->GSMainConstraint->InitDynamicColor(InParticles);
 					this->GSMainConstraint->AddTransientConstraints(SphereRepulsionConstraints, SphereRepulsionIncidentElements, SphereRepulsionIncidentElementsLocal);
 					this->GSMainConstraint->InitTransientColor(InParticles);
 					this->GSSphereRepulsionConstraints->Init(InParticles, Dt);
@@ -1829,6 +1827,13 @@ namespace Chaos::Softs
 						this->GSSphereRepulsionConstraints->AddSphereRepulsionHessian(p, Dt, ParticleHessian);
 					};
 			}
+		}
+		if (Property.bEnableGravity && Property.bDoQuasistatics) // Quasistatic PBD evolution does not apply gravity, add here
+		{
+			// @todo(flesh): Each proxy may have different sim spaces and therefore different gravity directions
+			const uint32 GroupId = 0;
+			FSolverVec3 GravityDir = Evolution->GetGravity(GroupId);
+			GSMainConstraint->AddExternalAcceleration(GravityDir);
 		}
 	}
 
