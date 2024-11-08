@@ -298,7 +298,7 @@ namespace uba
 
 			conn.m_client = &client;
 
-			if (client.connectionCount.fetch_add(1))
+			if (client.connectionCount.fetch_add(1) == 0)
 			{
 				if (server.m_onConnectionFunction)
 					server.m_onConnectionFunction(clientUid, clientId);
