@@ -2,7 +2,7 @@
 
 #include "Widgets/AlertWidget.h"
 
-#include "Columns/UIPropertiesColumns.h"
+#include "Columns/SlateHeaderColumns.h"
 #include "Elements/Columns/TypedElementAlertColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
@@ -420,7 +420,7 @@ TConstArrayView<const UScriptStruct*> FAlertHeaderWidgetConstructor::GetAddition
 bool FAlertHeaderWidgetConstructor::FinalizeWidget(IEditorDataStorageProvider* DataStorage, 
 	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget)
 {
-	DataStorage->AddColumn(Row, FUIHeaderPropertiesColumn
+	DataStorage->AddColumn(Row, FHeaderWidgetSizeColumn
 		{
 			.ColumnSizeMode = EColumnSizeMode::Fixed,
 			.Width = 24.0f

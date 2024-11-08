@@ -5,13 +5,16 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Widgets/Views/SHeaderRow.h"
 
-#include "UIPropertiesColumns.generated.h"
+#include "SlateHeaderColumns.generated.h"
 
-USTRUCT()
-struct FUIHeaderPropertiesColumn final : public FEditorDataStorageColumn
+/**
+ * Column added to a header widget row to control the sizing when the default behavior is incorrect.
+ */
+USTRUCT(meta = (DisplayName = "Header widget with custom size"))
+struct FHeaderWidgetSizeColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
-	
+
 	EColumnSizeMode::Type ColumnSizeMode;
 
 	/*
@@ -20,6 +23,6 @@ struct FUIHeaderPropertiesColumn final : public FEditorDataStorageColumn
 	 * Manual: Column defaults to this width in slate units and can be user-sized
 	 * FillSized: Column stretches as Fill but is initialized with this width in slate units
 	 */
-	UPROPERTY()
-	float Width = 0.0f;
+	UPROPERTY(meta = (IgnoreForMemberInitializationTest))
+	float Width;
 };

@@ -21,6 +21,7 @@ public class HierarchyTableEditor : ModuleRules
 			"TypedElementFramework",
 			"SceneOutliner",
 			"ToolMenus",
+			"ToolWidgets",
 			"TedsTableViewer"
 		);
 	}

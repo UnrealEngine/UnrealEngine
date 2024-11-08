@@ -8,7 +8,7 @@
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/SBoxPanel.h"
 #include "HierarchyTable.h"
-#include "Columns/UIPropertiesColumns.h"
+#include "Columns/SlateHeaderColumns.h"
 #include "ScopedTransaction.h"
 
 #define LOCTEXT_NAMESPACE "FTypedElementWidgetConstructor_Override"
@@ -137,7 +137,7 @@ TSharedPtr<SWidget> FTypedElementWidgetHeaderConstructor_Override::CreateWidget(
 bool FTypedElementWidgetHeaderConstructor_Override::FinalizeWidget(IEditorDataStorageProvider* DataStorage, 
 	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget)
 {
-	DataStorage->AddColumn(Row, FUIHeaderPropertiesColumn
+	DataStorage->AddColumn(Row, FHeaderWidgetSizeColumn
 		{
 			.ColumnSizeMode = EColumnSizeMode::Fixed,
 			.Width = 24.0f

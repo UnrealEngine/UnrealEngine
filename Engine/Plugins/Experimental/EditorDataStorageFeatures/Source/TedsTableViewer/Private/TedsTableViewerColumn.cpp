@@ -2,7 +2,7 @@
 
 #include "TedsTableViewerColumn.h"
 
-#include "Columns/UIPropertiesColumns.h"
+#include "Columns/SlateHeaderColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
@@ -129,7 +129,7 @@ namespace UE::Editor::DataStorage
 					]
 			];
 		
-		if (const FUIHeaderPropertiesColumn* HeaderProperties = Storage->GetColumn<FUIHeaderPropertiesColumn>(UiRowHandle))
+		if (const FHeaderWidgetSizeColumn* HeaderProperties = Storage->GetColumn<FHeaderWidgetSizeColumn>(UiRowHandle))
 		{
 			float Width = HeaderProperties->Width;
 			switch (HeaderProperties->ColumnSizeMode)
