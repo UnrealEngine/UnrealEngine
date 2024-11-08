@@ -339,9 +339,21 @@ void FHeap::MarkRoots(FIOContext Context)
 	V_DIE_IF(bIsTerminated);
 	FMarkStack MyMarkStack;
 	{
+		// Take a snapshot of the global heap roots so that we don't hold GlobalRootMutex while marking them.
+		// Holding the mutex while marking the roots would risk a deadlock if any marking visitor locks a mutex
+		// that might be held while locking GlobalRootMutex (e.g. to add a root).
+		// Taking a snapshot is sound under the assumption that no code does a CheckForHandshake between
+		// initializing a FGlobalHeapRoot object's outgoing references and adding it to the GlobalRoots array.
+		// Any FGlobalHeapRoot object added to the array during marking must then have initialized its outgoing
+		// references at a point where the write barrier was active.
+		TArray<FGlobalHeapRoot*> RootsSnapshot;
+		{
+			TUniqueLock Lock(GlobalRootMutex);
+			RootsSnapshot = *GlobalRoots;
+		}
+
 		FMarkStackVisitor Visitor(MyMarkStack);
-		TUniqueLock Lock(GlobalRootMutex);
-		for (FGlobalHeapRoot* Root : *GlobalRoots)
+		for (FGlobalHeapRoot* Root : RootsSnapshot)
 		{
 			Root->Visit(Visitor);
 		}
