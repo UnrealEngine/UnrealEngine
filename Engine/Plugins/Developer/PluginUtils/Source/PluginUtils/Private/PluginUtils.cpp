@@ -568,6 +568,7 @@ TSharedPtr<IPlugin> FPluginUtils::CreateAndLoadNewPlugin(const FString& PluginNa
 	ExCreationParams.Descriptor.bExplicitlyLoaded = CreationParams.bExplicitelyLoaded;
 	ExCreationParams.Descriptor.VersePath = CreationParams.VersePath;
 	ExCreationParams.Descriptor.VerseVersion = CreationParams.VerseVersion;
+	ExCreationParams.Descriptor.bEnableSceneGraph = CreationParams.bEnableSceneGraph;
 	ExCreationParams.Descriptor.bEnableVerseAssetReflection = CreationParams.bEnableVerseAssetReflection;
 	ExCreationParams.Descriptor.bEnableIAD = CreationParams.bEnableIAD;
 

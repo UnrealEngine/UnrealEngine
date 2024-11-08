@@ -934,6 +934,9 @@ namespace Vst
         // Whether to allow the use of experimental definitions in this package.
         bool _bAllowExperimental = false;
 
+        // Whether Scene Graph is enabled or not. Impacts the asset digest generated.
+        bool _bEnableSceneGraph = false;
+
         VERSECOMPILER_API TSRef<Module> FindOrAddModule(const CUTF8StringView& ModuleName, const CUTF8StringView& ParentModuleName = CUTF8StringView());
         VERSECOMPILER_API static uLang::TOptional<TSRef<Module>> FindModule(const Node& ModuleContainer, const CUTF8StringView& ModuleName);
     };

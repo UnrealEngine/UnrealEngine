@@ -215,6 +215,7 @@ SBuildResults CToolchain::BuildProject(const CSourceProject& SourceProject, cons
         VstPackage->_UploadedAtFNVersion = PackageSettings.GetUploadedAtFNVersion(BuildContext._Params._UploadedAtFNVersion);
         VstPackage->_VerseVersion = PackageSettings._VerseVersion;
         VstPackage->_bAllowExperimental = PackageSettings._bAllowExperimental;
+        VstPackage->_bEnableSceneGraph = PackageSettings._bEnableSceneGraph;
         if (VstPackage->_FilePath.IsFilled())
         {
             VstPackage->SetWhence(Verse::SLocus(0, 0, 0, 0)); // Set locus to beginning of package file

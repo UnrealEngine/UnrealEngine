@@ -108,6 +108,7 @@ public:
         TArray<CUTF8String>    _DependencyPackages;   // Names of packages this package is dependent on
         TOptional<CUTF8String> _VniDestDir;           // Destination directory for VNI generated C++ code (fully qualified)
         bool                   _bAllowExperimental = false; // If true, this package can use experimental definitions (but cannot publish in UEFN).
+        bool                   _bEnableSceneGraph = false; // If true, Scene Graph is enabled. This impacts the asset digest that is generated.
 
         uint32_t GetUploadedAtFNVersion(uint32_t Default) const
         {

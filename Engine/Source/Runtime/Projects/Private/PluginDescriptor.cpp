@@ -259,6 +259,8 @@ bool FPluginDescriptor::Read(const FJsonObject& Object, FText* OutFailReason /*=
 		}
 	}
 
+	Object.TryGetBoolField(TEXT("EnableSceneGraph"), bEnableSceneGraph);
+	
 	Object.TryGetBoolField(TEXT("EnableVerseAssetReflection"), bEnableVerseAssetReflection);
 
 	Object.TryGetBoolField(TEXT("EnableIAD"), bEnableIAD);
@@ -421,6 +423,15 @@ void FPluginDescriptor::UpdateJson(FJsonObject& JsonObject) const
 	else
 	{
 		JsonObject.RemoveField(TEXT("VerseVersion"));
+	}
+
+	if (bEnableSceneGraph)
+	{
+		JsonObject.SetBoolField(TEXT("EnableSceneGraph"), bEnableSceneGraph);
+	}
+	else
+	{
+		JsonObject.RemoveField(TEXT("EnableSceneGraph"));
 	}
 
 	if (bEnableVerseAssetReflection)

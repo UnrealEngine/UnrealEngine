@@ -121,6 +121,16 @@ public:
 		Descriptor.VerseVersion = InVerseVersion;
 	}
 
+	virtual bool IsSceneGraphEnabled() const override
+	{
+		return Descriptor.bEnableSceneGraph;
+	}
+
+	virtual void SetEnableSceneGraph(bool bInEnableSceneGraph) override
+	{
+		Descriptor.bEnableSceneGraph = bInEnableSceneGraph;
+	}
+
 	virtual EPluginType GetType() const override
 	{
 		return Type;

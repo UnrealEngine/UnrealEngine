@@ -101,6 +101,9 @@ struct FPluginDescriptor
 		If no value is specified, the latest stable version is used. */
 	TOptional<uint32> VerseVersion;
 
+	/** Whether this plugin has SceneGraph enabled, which impacts the generated Verse Asset Digest. */
+	bool bEnableSceneGraph = false;
+
 	/** If to generate Verse source code definitions from assets contained in this plugin */
 	bool bEnableVerseAssetReflection = false;
 

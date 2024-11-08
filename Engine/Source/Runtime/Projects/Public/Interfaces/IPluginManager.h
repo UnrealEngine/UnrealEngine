@@ -227,6 +227,17 @@ public:
 	virtual void SetVerseVersion(TOptional<uint32> InVerseVersion) = 0;
 
 	/**
+	 * Return whether Scene Graph is enabled or not. This impacts which Verse asset digest is generated.
+	 */
+	virtual bool IsSceneGraphEnabled() const = 0;
+
+	/**
+	 * Sets whether Scene Graph is enabled or not. This impacts which Verse asset digest is generated.
+	 * @param bInEnableSceneGraph Whether or not Scene Graph is enabled on the plugin
+	 */
+	virtual void SetEnableSceneGraph(bool bInEnableSceneGraph) = 0;
+
+	/**
 	 * Returns the plugin's location
 	 *
 	 * @return Where the plugin was loaded from
