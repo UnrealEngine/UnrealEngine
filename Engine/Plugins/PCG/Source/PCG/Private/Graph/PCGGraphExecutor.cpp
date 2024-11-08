@@ -353,6 +353,13 @@ TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<
 	check(IsInGameThread());
 	TSet<UPCGComponent*> CancelledComponents;
 	const FPCGGraphExecutor::EExecuteVersion CurrentExecuteVersion = GetExecuteVersion();
+	
+	// Prevent any scheduling while cancelling
+	SchedulingDisabled = true;
+	ON_SCOPE_EXIT
+	{
+		SchedulingDisabled = false;
+	};
 
 	// Visit scheduled tasks
 	{
@@ -1291,6 +1298,12 @@ FPCGGraphExecutor::EExecuteVersion FPCGGraphExecutor::GetExecuteVersion() const
 
 bool FPCGGraphExecutor::ExecuteScheduling(double EndTime, TSharedPtr<FPCGGraphActiveTask>* OutMainThreadTask, bool bForceCheckSleepingTasks)
 {
+	// Can currently be disabled by cancellation
+	if (SchedulingDisabled)
+	{
+		return false;
+	}
+
 	bool bStateChanged = false;
 	const bool bIsInGameThread = IsInGameThread();
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::ExecuteScheduling);

@@ -262,6 +262,7 @@ private:
 	/** Lock level - 1 (top most lock) */
 	UE::FSpinLock ScheduleLock;
 	TArray<FPCGGraphScheduleTask> ScheduledTasks;
+	std::atomic<bool> SchedulingDisabled = false;
 
 	/** Lock level 2 */
 	mutable UE::FSpinLock TasksLock;
