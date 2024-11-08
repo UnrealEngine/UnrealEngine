@@ -118,6 +118,16 @@ public:
 	int32 GetNumVirtualProperties() const;
 
 	/**
+	 * Returns the Property Bag Struct of this Container
+	 */
+	const UPropertyBag* GetPropertyBagStruct() const;
+
+	/**
+	 * Creates new Struct View for this Property Bag UStruct and Memory
+	 */
+	FStructView GetPropertyBagMutableValue();
+
+	/**
 	 * Creates new Struct on Scope for this Property Bag UStruct and Memory
 	 */
 	TSharedPtr<FStructOnScope> CreateStructOnScope();

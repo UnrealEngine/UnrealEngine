@@ -790,6 +790,12 @@ public:
 	* Currently used by the UI class SRCControllerPanelList for user value entry via the RC Controllers panel*/
 	TSharedPtr<FStructOnScope> GetControllerContainerStructOnScope();
 
+	/** Returns the Property Bag Struct of this Container */
+	URCVirtualPropertyContainerBase* GetControllerContainer() const
+	{
+		return ControllerContainer;
+	}
+
 	/** Sets the Controller Container (holds all Virtual Properties) */
 	void SetControllerContainer(URCVirtualPropertyContainerBase* InControllerContainer);
 

@@ -262,6 +262,16 @@ int32 URCVirtualPropertyContainerBase::GetNumVirtualProperties() const
 	return NumPropertiesInBag;
 }
 
+const UPropertyBag* URCVirtualPropertyContainerBase::GetPropertyBagStruct() const
+{
+	return Bag.GetPropertyBagStruct();
+}
+
+FStructView URCVirtualPropertyContainerBase::GetPropertyBagMutableValue()
+{
+	return Bag.GetMutableValue();
+}
+
 TSharedPtr<FStructOnScope> URCVirtualPropertyContainerBase::CreateStructOnScope()
 {
 	return MakeShared<FStructOnScope>(Bag.GetPropertyBagStruct(), Bag.GetMutableValue().GetMemory());
