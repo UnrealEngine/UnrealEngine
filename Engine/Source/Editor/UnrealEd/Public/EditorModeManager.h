@@ -394,7 +394,14 @@ public:
 
 	/**	Broadcasts the CoordSystemChangedEvent event */
 	void BroadcastCoordSystemChanged(ECoordSystem InCoordSystem) { CoordSystemChangedEvent.Broadcast(InCoordSystem); }
-	
+
+	/** Delegate type for triggering when a mode Editing Disallowed changed */
+	DECLARE_EVENT(FEditorModeTools, FIsEditingDisallowedChangedEvent);
+	FIsEditingDisallowedChangedEvent& OnIsEditingDisallowedChanged() { return IsEditingDisallowedChangedEvent; }
+
+	/**	Broadcasts the IsEditingDisallowedChangedEvent event */
+	void BroadcastIsEditingDisallowedChanged() { IsEditingDisallowedChangedEvent.Broadcast(); }
+
 	/**
 	 * Returns the current CoordSystem
 	 * 
@@ -627,6 +634,9 @@ private:
 
 	/** Multicast delegate that is broadcast when the coordinate system is changed */
 	FCoordSystemChangedEvent CoordSystemChangedEvent;
+
+	/** Multicast delegate that is broadcast when a mode Editing Disallowed changed */
+	FIsEditingDisallowedChangedEvent IsEditingDisallowedChangedEvent;
 
 	/** Flag set between calls to StartTracking() and EndTracking() */
 	bool bIsTracking;

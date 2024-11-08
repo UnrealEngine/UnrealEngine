@@ -13,6 +13,7 @@
 #include "LevelInstance/LevelInstanceSubsystem.h"
 #include "LevelInstance/LevelInstanceInterface.h"
 #include "LevelInstance/ILevelInstanceEditorModule.h"
+#include "LevelEditor.h"
 #include "LevelEditorViewport.h"
 #include "LevelEditorActions.h"
 #include "EditorModeManager.h"
@@ -390,6 +391,12 @@ void ULevelInstanceEditorMode::ToggleContextRestrictionCommand()
 	bContextRestriction = !bContextRestriction;
 
 	UpdateEngineShowFlags();
+
+	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+	if (TSharedPtr<ILevelEditor> FirstLevelEditor = LevelEditorModule.GetFirstLevelEditor())
+	{
+		FirstLevelEditor->GetEditorModeManager().BroadcastIsEditingDisallowedChanged();
+	}
 }
 
 bool ULevelInstanceEditorMode::IsContextRestrictionCommandEnabled() const

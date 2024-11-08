@@ -662,6 +662,7 @@ private:
 	FDelegateHandle OnLevelActorDeletedDelegateHandle;
 	FDelegateHandle OnLevelActorAddedDelegateHandle;
 	FDelegateHandle PreSaveWorldHandle;
+	FDelegateHandle OnIsEditingDisallowedChangedHandle;
 	
 	/** Check if we are painting using the VREditor */
 	bool bIsPaintingInVR;
