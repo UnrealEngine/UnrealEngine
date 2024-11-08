@@ -175,7 +175,7 @@ void FSourceControlModule::ShowLoginDialog(const FSourceControlLoginClosed& InOn
 		// Create the window
 		SourceControlLoginWindowPtr = SNew(SWindow)
 			.Title( LOCTEXT("SourceControlLoginTitle", "Revision Control Login") )
-			.HasCloseButton(true)
+			.HasCloseButton(false)
 			.SupportsMaximize(false) 
 			.SupportsMinimize(false)
 			.SizingRule( ESizingRule::Autosized );
@@ -220,14 +220,7 @@ void FSourceControlModule::ShowLoginDialog(const FSourceControlLoginClosed& InOn
 }
 
 void FSourceControlModule::OnSourceControlDialogClosed(const TSharedRef<SWindow>& InWindow)
-{
-#if SOURCE_CONTROL_WITH_SLATE
-	if (!SourceControlLoginPtr->IsConnected())
-	{
-		SetProvider("None");
-	}
-#endif
-	
+{	
 	SourceControlLoginWindowPtr = NULL;
 	SourceControlLoginPtr = NULL;
 	--TemporarilyDisabledCount;

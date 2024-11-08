@@ -50,11 +50,6 @@ public:
 	 */
 	void RefreshSettings();
 
-	bool IsConnected() const
-	{
-		return ConnectionState == ELoginConnectionState::Connected;
-	}
-
 private:
 
 	/** Ticks the source control module (only necessary if the login window is modal) */
