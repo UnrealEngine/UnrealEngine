@@ -195,7 +195,7 @@ namespace EpicGames.Horde.Tests
 			DirectoryInfo tempDir = new DirectoryInfo(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString()));
 			try
 			{
-				await handle.ExtractAsync(tempDir, null, NullLogger.Instance, CancellationToken.None);
+				await handle.ExtractAsync(tempDir, new ExtractOptions(), NullLogger.Instance, CancellationToken.None);
 
 				byte[] outputData = await File.ReadAllBytesAsync(Path.Combine(tempDir.FullName, "test"));
 				Assert.IsTrue(outputData.SequenceEqual(data));

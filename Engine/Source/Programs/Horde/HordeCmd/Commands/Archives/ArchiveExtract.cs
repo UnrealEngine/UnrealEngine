@@ -38,6 +38,10 @@ namespace Horde.Commands.Archives
 		[Description("If set, deletes the contents of the output directory before extraction.")]
 		public bool CleanOutput { get; set; }
 
+		[CommandLine("-VerifyOutput")]
+		[Description("Hashes output data to ensure it is as expected")]
+		public bool VerifyOutput { get; set; }
+
 		public ArchiveExtract(HttpStorageClient storageClient, BundleCache bundleCache)
 			: base(storageClient, bundleCache)
 		{
@@ -51,24 +55,28 @@ namespace Horde.Commands.Archives
 				FileUtils.ForceDeleteDirectoryContents(OutputDir);
 			}
 
+			ExtractOptions options = new ExtractOptions();
+			options.Progress = new ExtractStatsLogger(logger);
+			options.VerifyOutput = VerifyOutput;
+
 			if (File != null)
 			{
 				using MemoryMappedFileCache memoryMappedFileCache = new MemoryMappedFileCache();
 				IStorageNamespace store = BundleStorageNamespace.CreateFromDirectory(File.Directory, BundleCache, memoryMappedFileCache, logger);
 				IBlobRef<DirectoryNode> handle = store.CreateBlobRef<DirectoryNode>(await FileStorageBackend.ReadRefAsync(File));
-				await ExecuteInternalAsync(store, handle, logger);
+				await ExecuteInternalAsync(store, handle, options, logger);
 			}
 			else if (Ref != null)
 			{
 				IStorageNamespace store = GetStorageNamespace();
 				IBlobRef<DirectoryNode> handle = await store.ReadRefAsync<DirectoryNode>(new RefName(Ref));
-				await ExecuteInternalAsync(store, handle, logger);
+				await ExecuteInternalAsync(store, handle, options, logger);
 			}
 			else if (Node != null)
 			{
 				IStorageNamespace store = GetStorageNamespace();
 				IBlobRef<DirectoryNode> handle = store.CreateBlobRef<DirectoryNode>(new BlobLocator(Node));
-				await ExecuteInternalAsync(store, handle, logger);
+				await ExecuteInternalAsync(store, handle, options, logger);
 			}
 			else
 			{
@@ -78,11 +86,11 @@ namespace Horde.Commands.Archives
 			return 0;
 		}
 
-		protected async Task ExecuteInternalAsync(IStorageNamespace store, IBlobRef<DirectoryNode> handle, ILogger logger)
+		protected async Task ExecuteInternalAsync(IStorageNamespace store, IBlobRef<DirectoryNode> handle, ExtractOptions options, ILogger logger)
 		{
 			Stopwatch timer = Stopwatch.StartNew();
 
-			await handle.ExtractAsync(OutputDir.ToDirectoryInfo(), new ExtractStatsLogger(logger), logger, CancellationToken.None);
+			await handle.ExtractAsync(OutputDir.ToDirectoryInfo(), options, logger, CancellationToken.None);
 
 			logger.LogInformation("Elapsed: {Time}s", timer.Elapsed.TotalSeconds);
 

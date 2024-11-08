@@ -1102,7 +1102,7 @@ namespace JobDriver.Execution
 				DirectoryNode? buildGraphDir = await node.TryOpenDirectoryAsync(BuildGraphTempStorageDir, cancellationToken: cancellationToken);
 				if (buildGraphDir != null)
 				{
-					await buildGraphDir.ExtractAsync(new DirectoryInfo(workspaceDir.FullName), logger, cancellationToken);
+					await buildGraphDir.ExtractAsync(new DirectoryInfo(workspaceDir.FullName), new ExtractOptions(), logger, cancellationToken);
 					logger.LogInformation("Copying preprocessed script from {BuildGraphFolderName} into {OutputDir}", BuildGraphTempStorageDir, workspaceDir);
 				}
 				else

@@ -34,6 +34,10 @@ namespace Horde.Commands.Artifacts
 		[Description("If set, deletes the contents of the output directory before extraction.")]
 		public bool CleanOutput { get; set; }
 
+		[CommandLine("-VerifyOutput")]
+		[Description("Hashes output data to ensure it is as expected")]
+		public bool VerifyOutput { get; set; }
+
 		readonly IHordeClient _hordeClient;
 
 		public ArtifactDownload(IHordeClient hordeClient)
@@ -79,7 +83,7 @@ namespace Horde.Commands.Artifacts
 			else
 			{
 				logger.LogError("Either -Id=... or -File=... must be specified.");
-				return 1;
+				return 1; 
 			}
 
 			if (CleanOutput)
@@ -88,8 +92,12 @@ namespace Horde.Commands.Artifacts
 				FileUtils.ForceDeleteDirectoryContents(OutputDir);
 			}
 
+			ExtractOptions options = new ExtractOptions();
+			options.Progress = new ExtractStatsLogger(logger);
+			options.VerifyOutput = VerifyOutput;
+
 			Stopwatch timer = Stopwatch.StartNew();
-			await handle.ExtractAsync(OutputDir.ToDirectoryInfo(), new ExtractStatsLogger(logger), logger, CancellationToken.None);
+			await handle.ExtractAsync(OutputDir.ToDirectoryInfo(), options, logger, CancellationToken.None);
 			logger.LogInformation("Elapsed: {Time}s", timer.Elapsed.TotalSeconds);
 
 			if (Stats)

@@ -315,7 +315,7 @@ namespace UnrealToolbox
 
 				FileUtils.ForceDeleteDirectoryContents(updateDir);
 
-				await deployment.Content.ExtractAsync(updateDir.ToDirectoryInfo(), _logger, cancellationToken);
+				await deployment.Content.ExtractAsync(updateDir.ToDirectoryInfo(), new ExtractOptions(), _logger, cancellationToken);
 
 				selfUpdate.UpdateVersion = updateVersion;
 				_logger.LogInformation("Extracted {UpdateVersion} to {UpdateDir}", updateVersion, updateDir);

@@ -102,7 +102,7 @@ namespace UnrealToolbox.Plugins.Artifacts
 					progress.SetTotalSize(node.Length);
 
 					progress.Status = "Starting...";
-					await blobRef.ExtractAsync(options.OutputDir.ToDirectoryInfo(), progress, TimeSpan.FromSeconds(0.2), _logger, linkedCancellationToken);
+					await blobRef.ExtractAsync(options.OutputDir.ToDirectoryInfo(), new ExtractOptions { Progress = progress, ProgressUpdateFrequency = TimeSpan.FromSeconds(0.2) }, _logger, linkedCancellationToken);
 
 					progress.Status = "Download complete.";
 				}

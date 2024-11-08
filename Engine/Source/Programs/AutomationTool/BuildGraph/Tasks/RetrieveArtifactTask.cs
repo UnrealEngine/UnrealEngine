@@ -187,7 +187,7 @@ namespace AutomationTool.Tasks
 
 			// Upload the files
 			Stopwatch timer = Stopwatch.StartNew();
-			await artifact.Content.ExtractAsync(outputDir.ToDirectoryInfo(), new ExtractStatsLogger(Logger), Logger, CancellationToken.None);
+			await artifact.Content.ExtractAsync(outputDir.ToDirectoryInfo(), new ExtractOptions { Progress = new ExtractStatsLogger(Logger) }, Logger, CancellationToken.None);
 			Logger.LogInformation("Retrieved artifact {ArtifactId} in {Time:n1}s", artifact.Id, timer.Elapsed.TotalSeconds);
 		}
 

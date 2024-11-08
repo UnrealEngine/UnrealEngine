@@ -481,7 +481,7 @@ namespace UnrealToolbox
 
 					DirectoryReference toolDir = GetToolDir(item.Id, deploymentInfo.Id);
 					DirectoryReference.CreateDirectory(toolDir);
-					await deployment.Content.ExtractAsync(toolDir.ToDirectoryInfo(), _logger, cancellationToken);
+					await deployment.Content.ExtractAsync(toolDir.ToDirectoryInfo(), new ExtractOptions(), _logger, cancellationToken);
 
 					await InstallAsync(item, toolDir, deploymentInfo, cancellationToken);
 				}

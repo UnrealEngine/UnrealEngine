@@ -12,7 +12,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 	/// <summary>
 	/// Handle class for blobs exported from a bundle
 	/// </summary>
-	public class ExportHandle : IHashedBlobRef
+	public class ExportHandle : IBlobRef
 	{
 		static readonly Utf8String s_fragmentPrefix = new Utf8String("exp=");
 
@@ -26,22 +26,17 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		/// </summary>
 		public int ExportIdx => _exportIdx;
 
-		readonly IoHash _hash;
 		readonly PacketHandle _packet;
 		readonly int _exportIdx;
 
 		/// <inheritdoc/>
 		public IBlobRef Innermost => this;
 
-		/// <inheritdoc/>
-		public IoHash Hash => _hash;
-
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public ExportHandle(IoHash hash, PacketHandle packet, int exportIdx)
+		public ExportHandle(PacketHandle packet, int exportIdx)
 		{
-			_hash = hash;
 			_packet = packet;
 			_exportIdx = exportIdx;
 		}
@@ -143,5 +138,25 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		/// <inheritdoc/>
 		public override int GetHashCode()
 			=> HashCode.Combine(Packet, ExportIdx);
+	}
+
+	/// <summary>
+	/// Implementation of <see cref="ExportHandle"/> which also contains a hash
+	/// </summary>
+	public class HashedExportHandle : ExportHandle, IHashedBlobRef
+	{
+		readonly IoHash _hash;
+
+		/// <inheritdoc/>
+		public IoHash Hash => _hash;
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public HashedExportHandle(IoHash hash, PacketHandle packet, int exportIdx)
+			: base(packet, exportIdx)
+		{
+			_hash = hash;
+		}
 	}
 }

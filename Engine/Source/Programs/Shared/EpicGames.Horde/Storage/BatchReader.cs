@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Channels;
@@ -19,7 +20,7 @@ namespace EpicGames.Horde.Storage
 	/// <typeparam name="TContext">User defined context type for the request</typeparam>
 	/// <param name="BlobRef">Reference to the blob data</param>
 	/// <param name="Context">User defined context</param>
-	public record class BatchReadRequest<TContext>(IBlobRef BlobRef, TContext Context);
+	public record class BatchReadRequest<TContext>(IHashedBlobRef BlobRef, TContext Context);
 
 	/// <summary>
 	/// Individual response for a blob that was read
@@ -76,7 +77,7 @@ namespace EpicGames.Horde.Storage
 			public int MaxOffset => Handle.PacketOffset + Handle.PacketLength;
 		}
 
-		record class ExportRequest(ExportHandle Handle, TContext Context);
+		record class ExportRequest(IoHash Hash, ExportHandle Handle, TContext Context);
 
 		record class PacketResponse(IReadOnlyMemoryOwner<byte> Data, List<ExportRequest> Exports) : IDisposable
 		{
@@ -89,6 +90,8 @@ namespace EpicGames.Horde.Storage
 
 		// Maximum gap between reads that should be coalesced
 		const long CoalesceReadsBelowSize = 2 * 1024 * 1024;
+
+		readonly bool _verifyHashes;
 
 		readonly Channel<BatchReadRequest<TContext>> _blobRequests;
 		readonly Channel<BatchReadRequest<TContext>> _otherRequests;
@@ -120,8 +123,10 @@ namespace EpicGames.Horde.Storage
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public BatchReader()
+		public BatchReader(bool verifyHashes)
 		{
+			_verifyHashes = verifyHashes;
+
 			_blobRequests = Channel.CreateUnbounded<BatchReadRequest<TContext>>();
 			_otherRequests = Channel.CreateUnbounded<BatchReadRequest<TContext>>();
 			_bundleRequests = Channel.CreateUnbounded<BundleRequest>();
@@ -184,8 +189,9 @@ namespace EpicGames.Horde.Storage
 				try
 				{
 					blobData = await request.BlobRef.ReadBlobDataAsync(cancellationToken);
+					VerifyHash(request.BlobRef, blobData.Data.Span, request.BlobRef.Hash);
 #pragma warning disable CA2000
-					BatchReadResponse<TContext> response = new BatchReadResponse<TContext>([new BatchReadResponseItem<TContext>(blobData, request.Context)]);
+					BatchReadResponse < TContext> response = new BatchReadResponse<TContext>([new BatchReadResponseItem<TContext>(blobData, request.Context)]);
 					await _blobResponses.Writer.WriteAsync(response, cancellationToken);
 #pragma warning restore CA2000
 				}
@@ -198,7 +204,7 @@ namespace EpicGames.Horde.Storage
 
 		#region Grouping requests
 
-		record class PacketExport(FlushedPacketHandle PacketHandle, ExportHandle ExportHandle, TContext Context);
+		record class PacketExport(FlushedPacketHandle PacketHandle, IoHash ExportHash, ExportHandle ExportHandle, TContext Context);
 
 		async Task CreateBundleRequestsAsync(CancellationToken cancellationToken)
 		{
@@ -276,7 +282,7 @@ namespace EpicGames.Horde.Storage
 			List<PacketRequest> packetRequests = new List<PacketRequest>();
 			foreach (IGrouping<int, PacketExport> group in exports.GroupBy(x => x.PacketHandle.PacketOffset))
 			{
-				List<ExportRequest> exportRequests = group.Select(x => new ExportRequest(x.ExportHandle, x.Context)).ToList();
+				List<ExportRequest> exportRequests = group.Select(x => new ExportRequest(x.ExportHash, x.ExportHandle, x.Context)).ToList();
 				PacketRequest packetRequest = new PacketRequest(group.First().PacketHandle, exportRequests);
 				packetRequests.Add(packetRequest);
 			}
@@ -303,7 +309,7 @@ namespace EpicGames.Horde.Storage
 		{
 			if (chunk.BlobRef.Innermost is ExportHandle exportHandle && exportHandle.Packet is FlushedPacketHandle packetHandle)
 			{
-				export = new PacketExport(packetHandle, exportHandle, chunk.Context);
+				export = new PacketExport(packetHandle, chunk.BlobRef.Hash, exportHandle, chunk.Context);
 				return true;
 			}
 			else
@@ -339,6 +345,18 @@ namespace EpicGames.Horde.Storage
 			}
 		}
 
+		void VerifyHash(IBlobRef blobRef, ReadOnlySpan<byte> data, IoHash hash)
+		{
+			if (_verifyHashes)
+			{
+				IoHash actualHash = IoHash.Compute(data);
+				if (actualHash != hash)
+				{
+					throw new InvalidDataException($"Invalid hash while reading {blobRef.GetLocator()}: Expected {hash}, got {actualHash}.");
+				}
+			}
+		}
+
 		#endregion
 		#region Packet reads
 
@@ -365,6 +383,7 @@ namespace EpicGames.Horde.Storage
 						{
 							ExportRequest exportRequest = packetRequest.Exports[idx];
 							BlobData blobData = packetReader.ReadExport(exportRequest.Handle.ExportIdx);
+							VerifyHash(exportRequest.Handle, blobData.Data.Span, exportRequest.Hash);
 							items[idx] = new BatchReadResponseItem<TContext>(blobData, exportRequest.Context);
 						}
 

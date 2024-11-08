@@ -125,7 +125,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 				return _packetWriter.GetExport(exportIdx);
 			}
 
-			public ExportHandle CompleteExport(BlobType type, int size, IReadOnlyList<IBlobRef> imports, IReadOnlyList<AliasInfo> aliases)
+			public HashedExportHandle CompleteExport(BlobType type, int size, IReadOnlyList<IBlobRef> imports, IReadOnlyList<AliasInfo> aliases)
 			{
 				RuntimeAssert(_packetWriter != null);
 				RuntimeAssert(_packetHandle != null);
@@ -133,12 +133,12 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 				IoHash hash = IoHash.Compute(_packetWriter.GetOutputBuffer(size, size).Span);
 
 				int exportIdx = _packetWriter.CompleteExport(size, type, imports);
-				ExportHandle exportHandle = new ExportHandle(hash, _packetHandle, exportIdx);
+				HashedExportHandle exportHandle = new HashedExportHandle(hash, _packetHandle, exportIdx);
 
 				if (aliases.Count > 0)
 				{
 					_pendingExportAliases ??= new List<(ExportHandle, AliasInfo)>();
-					_pendingExportAliases.AddRange(aliases.Select(x => (exportHandle, x)));
+					_pendingExportAliases.AddRange(aliases.Select(x => ((ExportHandle)exportHandle, x)));
 				}
 
 				if (_packetWriter.Length > Math.Min(_bundleOptions.MinCompressionPacketSize, _bundleOptions.MaxBlobSize))
@@ -413,7 +413,7 @@ namespace EpicGames.Horde.Storage.Bundles.V2
 		/// <inheritdoc/>
 		public override async ValueTask<IHashedBlobRef> WriteBlobAsync(BlobType type, int size, IReadOnlyList<IBlobRef> references, IReadOnlyList<AliasInfo> aliases, CancellationToken cancellationToken = default)
 		{
-			ExportHandle exportHandle = _currentBundle.CompleteExport(type, size, references, aliases);
+			HashedExportHandle exportHandle = _currentBundle.CompleteExport(type, size, references, aliases);
 			if (_currentBundle.Length > _bundleOptions.MaxBlobSize)
 			{
 				await WriteCurrentBundleAsync(cancellationToken);

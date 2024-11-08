@@ -190,7 +190,7 @@ namespace UnrealGameSync
 						IBlobRef<DirectoryNode> handle = storageNamespace.CreateBlobRef<DirectoryNode>(deployment.Locator);
 
 						DirectoryNode rootNode = await handle.ReadBlobAsync(cancellationToken: cancellationToken);
-						await rootNode.ExtractAsync(new DirectoryInfo(applicationFolder), new ExtractStatsLogger(0, rootNode.Length, logger), TimeSpan.FromSeconds(5.0), logger, cancellationToken);
+						await rootNode.ExtractAsync(new DirectoryInfo(applicationFolder), new ExtractOptions { Progress = new ExtractStatsLogger(0, rootNode.Length, logger) }, logger, cancellationToken);
 
 						// Update the version
 						if (!TryWriteAllText(syncVersionFile, requiredSyncText))

@@ -104,20 +104,46 @@ namespace EpicGames.Horde.Storage.Nodes
 	}
 
 	/// <summary>
+	/// Options for extracting data
+	/// </summary>
+	public class ExtractOptions
+	{
+		/// <summary>
+		/// Number of async tasks to spawn for reading
+		/// </summary>
+		public int? NumReadTasks { get; set; }
+
+		/// <summary>
+		/// Number of async tasks to spawn for decoding data
+		/// </summary>
+		public int? NumDecodeTasks { get; set; }
+
+		/// <summary>
+		/// Number of async tasks to spawn for writing output
+		/// </summary>
+		public int? NumWriteTasks { get; set; }
+
+		/// <summary>
+		/// Output for progress updates
+		/// </summary>
+		public IProgress<IExtractStats>? Progress { get; set; }
+
+		/// <summary>
+		/// Frequency that the progress object is updated
+		/// </summary>
+		public TimeSpan ProgressUpdateFrequency { get; set; } = TimeSpan.FromSeconds(5.0);
+
+		/// <summary>
+		/// Whether to hash downloaded data to ensure it's correct
+		/// </summary>
+		public bool VerifyOutput { get; set; }
+	}
+
+	/// <summary>
 	/// Extension methods for extracting data from directory nodes
 	/// </summary>
 	public static class DirectoryNodeExtract
 	{
-		/// <summary>
-		/// Utility function to allow extracting a packed directory to disk
-		/// </summary>
-		/// <param name="directoryRef">Directory to update</param>
-		/// <param name="directoryInfo"></param>
-		/// <param name="logger"></param>
-		/// <param name="cancellationToken"></param>
-		public static Task ExtractAsync(this IBlobRef<DirectoryNode> directoryRef, DirectoryInfo directoryInfo, ILogger logger, CancellationToken cancellationToken)
-			=> ExtractAsync(directoryRef, directoryInfo, null, logger, cancellationToken);
-
 		class OutputStats
 		{
 			public int _writtenFiles;
@@ -221,7 +247,7 @@ namespace EpicGames.Horde.Storage.Nodes
 				_chunkWriter = chunkWriter;
 			}
 
-			public async Task WriteAsync(long offset, long length, IBlobRef handle, CancellationToken cancellationToken)
+			public async Task WriteAsync(long offset, long length, IHashedBlobRef handle, CancellationToken cancellationToken)
 			{
 				if (_bufferedChunk != null)
 				{
@@ -252,14 +278,26 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <summary>
 		/// Utility function to allow extracting a packed directory to disk
 		/// </summary>
+		/// <param name="directoryRef">Directory to update</param>
+		/// <param name="directoryInfo"></param>
+		/// <param name="logger"></param>
+		/// <param name="cancellationToken"></param>
+		[Obsolete("Use an ExtractAsync overload that takes an ExtractOptions object")]
+		public static Task ExtractAsync(this IBlobRef<DirectoryNode> directoryRef, DirectoryInfo directoryInfo, ILogger logger, CancellationToken cancellationToken)
+			=> ExtractAsync(directoryRef, directoryInfo, new ExtractOptions(), logger, cancellationToken);
+
+		/// <summary>
+		/// Utility function to allow extracting a packed directory to disk
+		/// </summary>
 		/// <param name="directoryRef">Directory to extract</param>
 		/// <param name="directoryInfo">Direcotry to write to</param>
 		/// <param name="progress">Sink for progress updates</param>
 		/// <param name="logger">Logger for output</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		[Obsolete("Use an ExtractAsync overload that takes an ExtractOptions object")]
 		public static Task ExtractAsync(this IBlobRef<DirectoryNode> directoryRef, DirectoryInfo directoryInfo, IProgress<IExtractStats>? progress, ILogger logger, CancellationToken cancellationToken)
 		{
-			return ExtractAsync(directoryRef, directoryInfo, progress, TimeSpan.FromSeconds(5.0), logger, cancellationToken);
+			return ExtractAsync(directoryRef, directoryInfo, new ExtractOptions { Progress = progress }, logger, cancellationToken);
 		}
 
 		/// <summary>
@@ -271,10 +309,11 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <param name="frequency">Frequency for progress updates</param>
 		/// <param name="logger">Logger for output</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		[Obsolete("Use an ExtractAsync overload that takes an ExtractOptions object")]
 		public static async Task ExtractAsync(this IBlobRef<DirectoryNode> directoryRef, DirectoryInfo directoryInfo, IProgress<IExtractStats>? progress, TimeSpan frequency, ILogger logger, CancellationToken cancellationToken)
 		{
 			DirectoryNode directoryNode = await directoryRef.ReadBlobAsync(cancellationToken);
-			await ExtractAsync(directoryNode, directoryInfo, progress, frequency, logger, cancellationToken);
+			await ExtractAsync(directoryNode, directoryInfo, new ExtractOptions { Progress = progress, ProgressUpdateFrequency = frequency }, logger, cancellationToken);
 		}
 
 		/// <summary>
@@ -284,38 +323,54 @@ namespace EpicGames.Horde.Storage.Nodes
 		/// <param name="directoryInfo">Direcotry to write to</param>
 		/// <param name="logger">Logger for output</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		[Obsolete("Use an ExtractAsync overload that takes an ExtractOptions object")]
 		public static Task ExtractAsync(this DirectoryNode directoryNode, DirectoryInfo directoryInfo, ILogger logger, CancellationToken cancellationToken)
-			=> ExtractAsync(directoryNode, directoryInfo, null, TimeSpan.FromDays(1.0), logger, cancellationToken);
+			=> ExtractAsync(directoryNode, directoryInfo, new ExtractOptions(), logger, cancellationToken);
+
+		/// <summary>
+		/// Utility function to allow extracting a packed directory to disk
+		/// </summary>
+		/// <param name="directoryRef">Directory to extract</param>
+		/// <param name="directoryInfo">Direcotry to write to</param>
+		/// <param name="options">Options for the download</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public static async Task ExtractAsync(this IBlobRef<DirectoryNode> directoryRef, DirectoryInfo directoryInfo, ExtractOptions? options, ILogger logger, CancellationToken cancellationToken)
+		{
+			DirectoryNode directoryNode = await directoryRef.ReadBlobAsync(cancellationToken);
+			await ExtractAsync(directoryNode, directoryInfo, options, logger, cancellationToken);
+		}
 
 		/// <summary>
 		/// Utility function to allow extracting a packed directory to disk
 		/// </summary>
 		/// <param name="directoryNode">Directory to extract</param>
 		/// <param name="directoryInfo">Direcotry to write to</param>
-		/// <param name="progress">Sink for progress updates</param>
-		/// <param name="frequency">Frequency for progress updates</param>
+		/// <param name="options">Options for the download</param>
 		/// <param name="logger">Logger for output</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public static async Task ExtractAsync(this DirectoryNode directoryNode, DirectoryInfo directoryInfo, IProgress<IExtractStats>? progress, TimeSpan frequency, ILogger logger, CancellationToken cancellationToken)
+		public static async Task ExtractAsync(this DirectoryNode directoryNode, DirectoryInfo directoryInfo, ExtractOptions? options, ILogger logger, CancellationToken cancellationToken)
 		{
-			int numReadTasks = 8; //Slowed the read rate to avoid out of memory issues
-			int numDecodeTasks = Math.Min(Environment.ProcessorCount, 16);
-			int numWriteTasks = Math.Min(1 + (int)(directoryNode.Length / (16 * 1024 * 1024)), 16);
-			logger.LogInformation("Using {NumReadTasks} read tasks, {NumDecodeTasks} decode tasks, {NumWriteTasks} write tasks", numReadTasks, numDecodeTasks, numWriteTasks);
+			options ??= new ExtractOptions();
+
+			int numReadTasks = options.NumReadTasks ?? 8; //Slowed the read rate to avoid out of memory issues
+			int numDecodeTasks = options.NumDecodeTasks ?? Math.Min(Environment.ProcessorCount, 16);
+			int numWriteTasks = options.NumWriteTasks ?? Math.Min(1 + (int)(directoryNode.Length / (16 * 1024 * 1024)), 16);
+			logger.LogDebug("Using {NumReadTasks} read tasks, {NumDecodeTasks} decode tasks, {NumWriteTasks} write tasks", numReadTasks, numDecodeTasks, numWriteTasks);
 
 			await using (AsyncPipeline pipeline = new AsyncPipeline(cancellationToken))
 			{
-				using BatchReader<OutputChunk> batchReader = new BatchReader<OutputChunk>();
+				using BatchReader<OutputChunk> batchReader = new BatchReader<OutputChunk>(options.VerifyOutput);
 
 				_ = pipeline.AddTask(ctx => FindOutputChunksRootAsync(directoryInfo, directoryNode, batchReader.RequestWriter, logger, ctx));
 				pipeline.AddBatchReaderTasks(numReadTasks, numDecodeTasks, batchReader);
 
 				OutputStats outputStats = new OutputStats();
-				Task[] writeTasks = pipeline.AddTasks(numWriteTasks, ctx => WriteAsync(batchReader.ResponseReader, outputStats, logger, ctx));
+				Task[] writeTasks = pipeline.AddTasks(numWriteTasks, ctx => WriteAsync(batchReader.ResponseReader, outputStats, options, logger, ctx));
 
-				if (progress != null)
+				if (options.Progress != null)
 				{
-					_ = pipeline.AddTask(ctx => UpdateStatsAsync(batchReader, outputStats, Task.WhenAll(writeTasks), progress, frequency, ctx));
+					_ = pipeline.AddTask(ctx => UpdateStatsAsync(batchReader, outputStats, Task.WhenAll(writeTasks), options.Progress, options.ProgressUpdateFrequency, ctx));
 				}
 
 				await pipeline.WaitForCompletionAsync();
@@ -402,7 +457,7 @@ namespace EpicGames.Horde.Storage.Nodes
 
 		#region Write to disk
 
-		static async Task WriteAsync(ChannelReader<BatchReadResponse<OutputChunk>> batchReader, OutputStats outputStats, ILogger logger, CancellationToken cancellationToken)
+		static async Task WriteAsync(ChannelReader<BatchReadResponse<OutputChunk>> batchReader, OutputStats outputStats, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
 		{
 			const int WriteBatchSize = 64;
 			while (await batchReader.WaitToReadAsync(cancellationToken))
@@ -415,7 +470,7 @@ namespace EpicGames.Horde.Storage.Nodes
 						List<Task> tasks = new List<Task>();
 						foreach (IReadOnlyList<BatchReadResponseItem<OutputChunk>> group in batch.Items.Batch(WriteBatchSize))
 						{
-							tasks.Add(WriteChunksAsync(group.ToArray(), outputStats, logger, cancellationToken));
+							tasks.Add(WriteChunksAsync(group.ToArray(), outputStats, options, logger, cancellationToken));
 						}
 						await Task.WhenAll(tasks);
 					}
@@ -427,7 +482,7 @@ namespace EpicGames.Horde.Storage.Nodes
 			}
 		}
 
-		static async Task WriteChunksAsync(ArraySegment<BatchReadResponseItem<OutputChunk>> chunks, OutputStats outputStats, ILogger logger, CancellationToken cancellationToken)
+		static async Task WriteChunksAsync(ArraySegment<BatchReadResponseItem<OutputChunk>> chunks, OutputStats outputStats, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
 		{
 			for (int chunkIdx = 0; chunkIdx < chunks.Count;)
 			{
@@ -441,7 +496,7 @@ namespace EpicGames.Horde.Storage.Nodes
 
 				try
 				{
-					await ExtractChunksToFileAsync(file, chunks.Slice(chunkIdx, maxChunkIdx - chunkIdx), outputStats, logger, cancellationToken);
+					await ExtractChunksToFileAsync(file, chunks.Slice(chunkIdx, maxChunkIdx - chunkIdx), outputStats, options, logger, cancellationToken);
 					//await ExtractChunksToNullAsync(file, chunks.Slice(chunkIdx, maxChunkIdx - chunkIdx), outputStats, logger, cancellationToken);
 				}
 				catch (OperationCanceledException)
@@ -457,7 +512,7 @@ namespace EpicGames.Horde.Storage.Nodes
 			}
 		}
 
-		static async Task ExtractChunksToFileAsync(OutputFile file, ArraySegment<BatchReadResponseItem<OutputChunk>> chunks, OutputStats stats, ILogger logger, CancellationToken cancellationToken)
+		static async Task ExtractChunksToFileAsync(OutputFile file, ArraySegment<BatchReadResponseItem<OutputChunk>> chunks, OutputStats stats, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
 		{
 			// Open the file for the current chunk
 			int remainingChunks = 0;
@@ -496,6 +551,20 @@ namespace EpicGames.Horde.Storage.Nodes
 			// Set correct permissions on the output file
 			if (remainingChunks == 0)
 			{
+				if (options.VerifyOutput)
+				{
+					IoHash computedHash;
+					using (Stream stream = file.OpenStream())
+					{
+						computedHash = await IoHash.ComputeAsync(stream, cancellationToken);
+					}
+					if (computedHash != file.FileEntry.StreamHash)
+					{
+						throw new InvalidDataException($"File {file.Path} does not have correct hash after extract; expected {file.FileEntry.StreamHash}, got {computedHash}.");
+					}
+					logger.LogDebug("Verified hash of {Path}: {Hash}", file.Path, computedHash);
+				}
+
 				file.FileInfo.Refresh();
 				FileEntry.SetPermissions(file.FileInfo!, file.FileEntry.Flags);
 
@@ -560,35 +629,46 @@ namespace EpicGames.Horde.Storage.Nodes
 		static async Task UpdateStatsAsync(BatchReader<OutputChunk> batchReader, OutputStats outputStats, Task writeTask, IProgress<IExtractStats> progress, TimeSpan frequency, CancellationToken cancellationToken)
 		{
 			Stopwatch timer = Stopwatch.StartNew();
+			double lastOutputTime = 0.0;
 
-			long lastExtractSize = 0;
-			long lastDownloadSize = 0;
+			// Store previous download progress so we can sample the download rate over time
+			double rateAverageOverTime = 5.0;
+			Queue<(double, ExtractStats)> samples = new Queue<(double, ExtractStats)>();
+			samples.Enqueue((0.0, new ExtractStats()));
 
 			Task? completeTask = null;
 			while (completeTask != writeTask)
 			{
-				completeTask = await Task.WhenAny(writeTask, Task.Delay(frequency, cancellationToken));
+				completeTask = await Task.WhenAny(writeTask, Task.Delay(frequency / 4.0, cancellationToken));
+
+				double timeSeconds = timer.Elapsed.TotalSeconds;
 
 				ExtractStats stats = new ExtractStats();
 				stats.NumFiles = Interlocked.CompareExchange(ref outputStats._writtenFiles, 0, 0);
 				stats.ExtractSize = Interlocked.CompareExchange(ref outputStats._writtenBytes, 0, 0);
+				samples.Enqueue((timeSeconds, stats));
 
 				BatchReaderStats batchStats = batchReader.GetStats();
 				stats.DownloadSize = batchStats.BytesRead;
 
-				double elapsedSeconds = timer.Elapsed.TotalSeconds;
-				if (elapsedSeconds > 1.0)
+				(double TimeSeconds, ExtractStats Stats) firstSample;
+				while (samples.TryPeek(out firstSample) && samples.Count > 2 && timeSeconds > firstSample.TimeSeconds + rateAverageOverTime)
 				{
-					stats.ExtractRate = (stats.ExtractSize - lastExtractSize) / elapsedSeconds;
-					stats.DownloadRate = (stats.DownloadSize - lastDownloadSize) / elapsedSeconds;
-
-					lastExtractSize = stats.ExtractSize;
-					lastDownloadSize = stats.DownloadSize;
-
-					timer.Restart();
+					samples.Dequeue();
 				}
 
-				progress.Report(stats);
+				double elapsedSeconds = timeSeconds - firstSample.TimeSeconds;
+				if (elapsedSeconds > 1.0)
+				{
+					stats.ExtractRate = (stats.ExtractSize - firstSample.Stats.ExtractSize) / elapsedSeconds;
+					stats.DownloadRate = (stats.DownloadSize - firstSample.Stats.DownloadSize) / elapsedSeconds;
+				}
+
+				if (timeSeconds > lastOutputTime + frequency.TotalSeconds)
+				{
+					progress.Report(stats);
+					lastOutputTime = timeSeconds;
+				}
 			}
 		}
 
