@@ -8,7 +8,10 @@
 
 UMusicTempometerComponent::UMusicTempometerComponent()
 {
+	SetTickGroup(TG_PrePhysics);
+
 	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.SetPriorityIncludingPrerequisites(true);
 }
 
 void UMusicTempometerComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
