@@ -3,8 +3,10 @@
 #include "DNAUtils.h"
 
 #include "CoreMinimal.h"
+#include "Misc/FileHelper.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "DNACommon.h"
+#include "DNAAsset.h"
 #include "DNAReaderAdapter.h"
 #include "FMemoryResource.h"
 #include "RigLogicMemoryStream.h"
@@ -85,4 +87,21 @@ void WriteDNAToFile(const IDNAReader* Reader, EDNADataLayer Layer, const FString
 	auto DNAStreamWriter = rl4::makeScoped<dna::BinaryStreamWriter>(DNAFileStream.get(), FMemoryResource::Instance());
 	DNAStreamWriter->setFrom(Reader->Unwrap(), CalculateDNADataLayerBitmask(Layer), dna::UnknownLayerPolicy::Preserve, FMemoryResource::Instance());
 	DNAStreamWriter->write();
+}
+
+TObjectPtr<class UDNAAsset> GetDNAAssetFromFile(const FString& InFilePath, UObject* InOuter, EDNADataLayer InLayer)
+{
+	UDNAAsset* DNAAsset = nullptr;
+	TArray<uint8> DNADataAsBuffer;
+	if (FFileHelper::LoadFileToArray(DNADataAsBuffer, *InFilePath))
+	{
+		if (TSharedPtr<IDNAReader> DNAReader = ReadDNAFromBuffer(&DNADataAsBuffer, InLayer))
+		{
+			DNAAsset = NewObject<UDNAAsset>(InOuter);
+			DNAAsset->SetBehaviorReader(DNAReader);
+			DNAAsset->SetGeometryReader(DNAReader);
+		}
+	}
+
+	return DNAAsset;
 }
