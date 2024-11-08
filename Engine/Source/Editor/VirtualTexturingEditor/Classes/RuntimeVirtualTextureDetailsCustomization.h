@@ -65,8 +65,8 @@ protected:
 
 	/** Returns true if BuildStreamedMips button is enabled */
 	bool IsBuildStreamedMipsEnabled() const;
-	/** Do we need to show warning icon to indicate out of date streaming texture */
-	EVisibility IsBuildWarningIconVisible() const;
+	/** Returns true if the streaming texture is up to date */
+	bool IsStreamingTextureValid(FText& OutReason) const;
 	/** Callback for Build button */
 	FReply BuildStreamedMips();
 
