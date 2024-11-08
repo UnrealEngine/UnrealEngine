@@ -10,9 +10,9 @@
 #include "Clang/ClangPlatform.h"
 
 // Base defines, must define these for the platform, there are no defaults
-#define PLATFORM_64BITS					1
+#define PLATFORM_64BITS									1
 // Technically the underlying platform has 128bit atomics, but clang might not issue optimal code
-#define PLATFORM_HAS_128BIT_ATOMICS		0
+#define PLATFORM_HAS_128BIT_ATOMICS						0
 
 // Base defines, defaults are commented out
 #define PLATFORM_LITTLE_ENDIAN							1
@@ -45,11 +45,6 @@
 #define VARARGS																/* Functions with variable arguments */
 #define CDECL																/* Standard C function */
 #define STDCALL																/* Standard calling convention */
-#if UE_BUILD_DEBUG || UE_DISABLE_FORCE_INLINE
-#	define FORCEINLINE				inline 									/* Don't force code to be inline */
-#else
-#	define FORCEINLINE				inline __attribute__ ((always_inline))	/* Force code to be inline */
-#endif
 #define FORCENOINLINE				__attribute__((noinline))				/* Force code to NOT be inline */
 #define FUNCTION_CHECK_RETURN_END	__attribute__ ((warn_unused_result))	/* Warn that callers should not ignore the return value. */
 #define FUNCTION_NO_RETURN_END		__attribute__ ((noreturn))				/* Indicate that the function never returns. */

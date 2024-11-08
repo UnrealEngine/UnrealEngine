@@ -30,11 +30,11 @@ typedef FMacPlatformTypes FPlatformTypes;
 
 // Define ARM64 / X86 here so we can run UBT once for both platforms
 #if __is_target_arch(arm64) || __is_target_arch(arm64e)
-    #define PLATFORM_MAC_ARM64 1
-    #define PLATFORM_MAC_X86 0
+#	define PLATFORM_MAC_ARM64							1
+#	define PLATFORM_MAC_X86								0
 #else
-    #define PLATFORM_MAC_ARM64 0
-    #define PLATFORM_MAC_X86 1
+#	define PLATFORM_MAC_ARM64							0
+#	define PLATFORM_MAC_X86								1
 #endif
 
 // Base defines, must define these for the platform, there are no defaults
@@ -46,15 +46,15 @@ typedef FMacPlatformTypes FPlatformTypes;
 #define PLATFORM_ENABLE_VECTORINTRINSICS_NEON			PLATFORM_MAC_ARM64
 // FMA3 support was added starting from Intel Haswell
 #ifndef PLATFORM_ALWAYS_HAS_FMA3
-	#define PLATFORM_ALWAYS_HAS_FMA3					0
+#	define PLATFORM_ALWAYS_HAS_FMA3						0
 #endif
 //#define PLATFORM_USE_LS_SPEC_FOR_WIDECHAR				1
 #define PLATFORM_COMPILER_DISTINGUISHES_INT_AND_LONG	1
 #define PLATFORM_WCHAR_IS_4_BYTES						1
 #if PLATFORM_MAC_USE_CHAR16
-	#define PLATFORM_TCHAR_IS_CHAR16					1
+#	define PLATFORM_TCHAR_IS_CHAR16						1
 #else
-	#define PLATFORM_TCHAR_IS_4_BYTES					1
+#	define PLATFORM_TCHAR_IS_4_BYTES					1
 #endif
 #define PLATFORM_HAS_BSD_SOCKET_FEATURE_IOCTL			1
 #define PLATFORM_HAS_BSD_SOCKET_FEATURE_POLL			1
@@ -72,13 +72,19 @@ typedef FMacPlatformTypes FPlatformTypes;
 #define PLATFORM_GLOBAL_LOG_CATEGORY					LogMac
 
 #if WITH_EDITOR
-#define PLATFORM_FILE_READER_BUFFER_SIZE				(256*1024)
+#	define PLATFORM_FILE_READER_BUFFER_SIZE				(256*1024)
 #endif
 
 #ifdef PLATFORM_MAC_ARM64
-#define PLATFORM_CACHE_LINE_SIZE	128
+#	define PLATFORM_CACHE_LINE_SIZE						128
 #else
-#define PLATFORM_CACHE_LINE_SIZE	64
+#	define PLATFORM_CACHE_LINE_SIZE						64
 #endif
 
-#define MAC_MAX_PATH 1024
+#define MAC_MAX_PATH									1024
+
+#if UE_BUILD_DEBUG
+#	define FORCEINLINE									inline 									/* Don't force code to be inline */
+#else
+#	define FORCEINLINE									inline __attribute__ ((always_inline))	/* Force code to be inline */
+#endif
