@@ -69,4 +69,8 @@ protected:
 	/** How frequently to search for new candidates. */
 	UPROPERTY(EditAnywhere, Category = Parameter)
 	float SearchInterval = 10.0f;
+	
+	/** If true, search smart objects using current lane position else, use world position. */
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	bool bFindFromLaneLocation = true;
 };
