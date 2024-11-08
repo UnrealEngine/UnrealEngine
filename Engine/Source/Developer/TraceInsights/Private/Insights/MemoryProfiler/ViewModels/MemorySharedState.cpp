@@ -168,12 +168,14 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		return;
 	}
 
+	constexpr int32 GraphTrackOrder = FTimingTrackOrder::First + FTimingTrackOrder::GroupRange / 2;
+
 	if (!MainGraphTrack.IsValid())
 	{
 		MainGraphTrack = CreateMemoryGraphTrack();
 		check(MainGraphTrack);
 
-		MainGraphTrack->SetOrder(FTimingTrackOrder::First);
+		MainGraphTrack->SetOrder(GraphTrackOrder);
 		MainGraphTrack->SetName(TEXT("Main Memory Graph"));
 
 		MainGraphTrack->AddTimelineSeries(FMemoryGraphSeries::ETimelineType::MaxTotalMem);
@@ -194,7 +196,7 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		LiveAllocsGraphTrack = CreateMemoryGraphTrack();
 		check(LiveAllocsGraphTrack);
 
-		LiveAllocsGraphTrack->SetOrder(FTimingTrackOrder::First + 1);
+		LiveAllocsGraphTrack->SetOrder(GraphTrackOrder + 1);
 		LiveAllocsGraphTrack->SetName(TEXT("Live Allocation Count"));
 		LiveAllocsGraphTrack->SetLabelUnit(EGraphTrackLabelUnit::Count, 0);
 
@@ -216,7 +218,7 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		AllocFreeGraphTrack = CreateMemoryGraphTrack();
 		check(AllocFreeGraphTrack);
 
-		AllocFreeGraphTrack->SetOrder(FTimingTrackOrder::First + 2);
+		AllocFreeGraphTrack->SetOrder(GraphTrackOrder + 2);
 		AllocFreeGraphTrack->SetName(TEXT("Alloc/Free Event Count"));
 		AllocFreeGraphTrack->SetLabelUnit(EGraphTrackLabelUnit::Count, 0);
 
@@ -238,7 +240,7 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		SwapMemoryGraphTrack = CreateMemoryGraphTrack();
 		check(SwapMemoryGraphTrack);
 
-		SwapMemoryGraphTrack->SetOrder(FTimingTrackOrder::First + 3);
+		SwapMemoryGraphTrack->SetOrder(GraphTrackOrder + 3);
 		SwapMemoryGraphTrack->SetName(TEXT("Swap Memory Graph"));
 
 		SwapMemoryGraphTrack->AddTimelineSeries(FMemoryGraphSeries::ETimelineType::MaxSwapMem);
@@ -262,7 +264,7 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		PageSwapGraphTrack = CreateMemoryGraphTrack();
 		check(PageSwapGraphTrack);
 
-		PageSwapGraphTrack->SetOrder(FTimingTrackOrder::First + 4);
+		PageSwapGraphTrack->SetOrder(GraphTrackOrder + 4);
 		PageSwapGraphTrack->SetName(TEXT("Page In/Out Event Count"));
 		PageSwapGraphTrack->SetLabelUnit(EGraphTrackLabelUnit::Count, 0);
 

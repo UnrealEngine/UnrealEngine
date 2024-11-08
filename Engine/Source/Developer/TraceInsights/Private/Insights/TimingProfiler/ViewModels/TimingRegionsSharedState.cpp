@@ -107,7 +107,7 @@ void FTimingRegionsSharedState::Tick(Timing::ITimingViewSession& InSession, cons
 	if (!TimingRegionsTrack.IsValid())
 	{
 		TimingRegionsTrack = MakeShared<FTimingRegionsTrack>(*this);
-		TimingRegionsTrack->SetOrder(FTimingTrackOrder::First);
+		TimingRegionsTrack->SetOrder(FTimingTrackOrder::First + 100);
 		TimingRegionsTrack->SetVisibilityFlag(true);
 		InSession.AddScrollableTrack(TimingRegionsTrack);
 	}

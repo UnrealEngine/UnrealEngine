@@ -161,7 +161,7 @@ void FFileActivitySharedState::Tick(Timing::ITimingViewSession& InSession, const
 	if (!IoOverviewTrack.IsValid())
 	{
 		IoOverviewTrack = MakeShared<FOverviewFileActivityTimingTrack>(*this);
-		IoOverviewTrack->SetOrder(FTimingTrackOrder::First);
+		IoOverviewTrack->SetOrder(FTimingTrackOrder::First + 200);
 		IoOverviewTrack->SetVisibilityFlag(bShowHideAllIoTracks);
 		InSession.AddScrollableTrack(IoOverviewTrack);
 	}

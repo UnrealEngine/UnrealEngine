@@ -118,7 +118,7 @@ void FFrameSharedState::Tick(Timing::ITimingViewSession& InSession, const TraceS
 
 	{
 		bool bTracksOrderChanged = false;
-		int32 Order = FTimingTrackOrder::First + 100;
+		int32 Order = FTimingTrackOrder::First + 300;
 		constexpr int32 OrderIncrement = 10;
 		static_assert(FTimingTrackOrder::GroupRange > 100 + OrderIncrement * TraceFrameType_Count, "Order group range too small");
 
