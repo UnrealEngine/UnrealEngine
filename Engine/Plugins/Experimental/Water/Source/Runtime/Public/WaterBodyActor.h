@@ -83,7 +83,7 @@ public:
 
 	virtual void PostActorCreated() override;
 
-	virtual void PopulatePIEDuplicationSeed(AActor::FDuplicationSeedInterface& DuplicationSeed) override;
+	virtual void PreDuplicateFromRoot(FObjectDuplicationParameters& DupParams) override;
 
 	virtual void PostEditMove(bool bFinished) override;
 	virtual void PreEditChange(FProperty* PropertyThatWillChange) override;

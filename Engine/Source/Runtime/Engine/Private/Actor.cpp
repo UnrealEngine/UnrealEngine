@@ -115,16 +115,6 @@ FCriticalSection CSVActorClassNameToCountMapLock;
 #endif // (CSV_PROFILER_STATS && !UE_BUILD_SHIPPING)
 
 #if WITH_EDITOR
-AActor::FDuplicationSeedInterface::FDuplicationSeedInterface(TMap<UObject*, UObject*>& InDuplicationSeed)
-	: DuplicationSeed(InDuplicationSeed)
-{
-}
-
-void AActor::FDuplicationSeedInterface::AddEntry(UObject* Source, UObject* Destination)
-{	
-	DuplicationSeed.Emplace(Source, Destination);
-}
-
 namespace ActorUtils
 {
 	bool CanDeleteOrReplaceCommon(const AActor* InActor, FText& OutReason)

@@ -2362,19 +2362,18 @@ public:
 	ENGINE_API virtual bool IsSelectedInEditor() const override;
 
 	/** DuplicationSeedInterface prevents exposing the entire DupSeed map to every actor and provides a method to do so instead. */
+	UE_DEPRECATED(5.6, "Use PreDuplicateFromRoot instead.")
 	struct FDuplicationSeedInterface
 	{
 	public:
-		FDuplicationSeedInterface(TMap<UObject*, UObject*>& InDuplicationSeed);
+		FDuplicationSeedInterface(TMap<UObject*, UObject*>& InDuplicationSeed) {}
 
 		/** Add a new entry to the duplication seed. */
-		ENGINE_API void AddEntry(UObject* Source, UObject* Dest);
-
-	private:
-		TMap<UObject*, UObject*>& DuplicationSeed;
+		ENGINE_API void AddEntry(UObject* Source, UObject* Dest) {}
 	};
 
 	/** Populate the duplication seed when duplicating the actor for PIE. This allows objects to be remapped to existing objects rather than duplicating. */
+	UE_DEPRECATED(5.6, "Use PreDuplicateFromRoot instead.")
 	virtual void PopulatePIEDuplicationSeed(FDuplicationSeedInterface& DupSeed) {}
 
 	/** Defines if preview should be shown when you select an actor, but none of its children */
@@ -2411,6 +2410,7 @@ public:
 #endif // WITH_EDITOR
 	//~ End UObject Interface
 
+	ENGINE_API virtual void PreDuplicateFromRoot(FObjectDuplicationParameters& DupParams) {}
 	ENGINE_API virtual void PreSaveFromRoot(FObjectPreSaveRootContext ObjectSaveContext);
 	ENGINE_API virtual void PostSaveFromRoot(FObjectPostSaveRootContext ObjectSaveContext);
 

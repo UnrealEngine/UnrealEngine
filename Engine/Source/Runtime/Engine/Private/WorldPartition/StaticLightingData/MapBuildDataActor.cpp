@@ -51,14 +51,17 @@ void AMapBuildDataActor::BeginDestroy()
 }
 
 #if WITH_EDITOR
-void AMapBuildDataActor::PopulatePIEDuplicationSeed(FDuplicationSeedInterface& DupSeed)
+void AMapBuildDataActor::PreDuplicateFromRoot(FObjectDuplicationParameters& DupParams)
 {
-	Super::PopulatePIEDuplicationSeed(DupSeed);
+	Super::PreDuplicateFromRoot(DupParams);
 
-	if (BuildData)
+	if (DupParams.DuplicateMode == EDuplicateMode::PIE)
 	{
-		// Prevent MapBuildData duplication when PIEing, saves a little bit of memory. 
-		DupSeed.AddEntry(BuildData, BuildData);
+		if (BuildData)
+		{
+			// Prevent MapBuildData duplication when PIEing, saves a little bit of memory. 
+			DupParams.DuplicationSeed.Emplace(BuildData, BuildData);
+		}
 	}
 }
 #endif

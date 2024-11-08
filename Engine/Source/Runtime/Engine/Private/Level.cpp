@@ -1497,19 +1497,15 @@ void ULevel::PreDuplicate(FObjectDuplicationParameters& DupParams)
 {
 	Super::PreDuplicate(DupParams);
 
-#if WITH_EDITOR
-	if (DupParams.DuplicateMode == EDuplicateMode::PIE)
+	for (AActor* Actor : Actors)
 	{
-		AActor::FDuplicationSeedInterface DuplicationSeedInterface(DupParams.DuplicationSeed);
-		for (AActor* Actor : Actors)
+		if (Actor)
 		{
-			if (Actor != nullptr)
-			{
-				Actor->PopulatePIEDuplicationSeed(DuplicationSeedInterface);
-			}
+			Actor->PreDuplicateFromRoot(DupParams);
 		}
 	}
 
+#if WITH_EDITOR
 	FExternalPackageHelper::DuplicateExternalPackages(this, DupParams, GetActorPackagingScheme());
 #endif
 }

@@ -40,7 +40,7 @@ protected:
 	virtual void PostUnregisterAllComponents() override;
 #if WITH_EDITOR
 	virtual TUniquePtr<class FWorldPartitionActorDesc> CreateClassActorDesc() const override;
-	virtual void PopulatePIEDuplicationSeed(FDuplicationSeedInterface& DupSeed) override;
+	virtual void PreDuplicateFromRoot(FObjectDuplicationParameters& DupParams) override;
 	virtual void GetStreamingBounds(FBox& OutRuntimeBounds, FBox& OutEditorBounds) const override;
 #endif
 	//~ End AActor Interface.

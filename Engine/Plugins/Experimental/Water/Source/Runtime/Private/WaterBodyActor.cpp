@@ -727,20 +727,23 @@ bool AWaterBody::IsComponentRelevantForNavigation(UActorComponent* Component) co
 }
 
 #if WITH_EDITOR
-void AWaterBody::PopulatePIEDuplicationSeed(AActor::FDuplicationSeedInterface& DuplicationSeed)
+void AWaterBody::PreDuplicateFromRoot(FObjectDuplicationParameters& DupParams)
 {
-	Super::PopulatePIEDuplicationSeed(DuplicationSeed);
+	Super::PreDuplicateFromRoot(DupParams);
 
-	// Avoid copying expensive UStaticMesh when entering pie, instead use the duplication seed to have the PIE instance share the same mesh pointer.
-	TArray<TObjectPtr<UWaterBodyMeshComponent>> MeshComponents = { WaterInfoMeshComponent, DilatedWaterInfoMeshComponent };
-	MeshComponents.Append(WaterBodyStaticMeshComponents);
-
-	for (const TObjectPtr<UWaterBodyMeshComponent>& MeshComponent : MeshComponents)
+	if (DupParams.DuplicateMode == EDuplicateMode::PIE)
 	{
-		if (IsValid(MeshComponent) && IsValid(MeshComponent->GetStaticMesh()))
+		// Avoid copying expensive UStaticMesh when entering pie, instead use the duplication seed to have the PIE instance share the same mesh pointer.
+		TArray<TObjectPtr<UWaterBodyMeshComponent>> MeshComponents = { WaterInfoMeshComponent, DilatedWaterInfoMeshComponent };
+		MeshComponents.Append(WaterBodyStaticMeshComponents);
+
+		for (const TObjectPtr<UWaterBodyMeshComponent>& MeshComponent : MeshComponents)
 		{
-			UStaticMesh* StaticMesh = MeshComponent->GetStaticMesh();
-			DuplicationSeed.AddEntry(StaticMesh, StaticMesh);
+			if (IsValid(MeshComponent) && IsValid(MeshComponent->GetStaticMesh()))
+			{
+				UStaticMesh* StaticMesh = MeshComponent->GetStaticMesh();
+				DupParams.DuplicationSeed.Emplace(StaticMesh, StaticMesh);
+			}
 		}
 	}
 }
