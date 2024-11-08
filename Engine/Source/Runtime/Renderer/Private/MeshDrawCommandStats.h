@@ -169,8 +169,10 @@ private:
 	struct FCollectionCategory
 	{
 		FName Name;					// User supplied name for this category
+		FString PassFriendlyName;	// Pipe delimited names of the passes for this category (FString because append to it as it's being created)
 		TSet<FName> Passes;			// Passes this category cares about
 		TSet<FName> LinkedNames;	// LinkedStats this collection cares about
+		int32 PrimitiveBudget;		// Budget for this category
 	};
 
 	struct FStatCollection
@@ -193,7 +195,7 @@ private:
 
 		TArray<FCollectionCategory> Categories;
 		TMap<FName, TArray<int>> StatToCategoryIndices;
-		TMap<FName, FString> CategoryPassFriendlyNames; //< Pipe delimited passes tracked by this category, used for on screen display
+		FCollectionCategory Untracked;
 		int32 PrimitiveBudget;
 	};
 

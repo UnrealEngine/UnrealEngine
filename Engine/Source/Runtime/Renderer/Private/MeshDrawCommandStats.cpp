@@ -146,40 +146,51 @@ FMeshDrawCommandStatsManager::FMeshDrawCommandStatsManager()
 	// Is it fine to keep the screen message delegate always registered even if we are not showing anything?
 	ScreenMessageDelegate = FRendererOnScreenNotification::Get().AddLambda([this](TMultiMap<FCoreDelegates::EOnScreenMessageSeverity, FText >& OutMessages)
 		{	
-			int32 TotalPrimitivesTracked = 0;
-			int32 TotalPrimitivesUntracked = 0;
+			const bool bShowPassNameStats = CVarMeshDrawCommandStats->GetInt() == (int)MeshDrawStatsCollection::Pass;
+			auto NumberToK = [](int32 InV) -> int32 { return InV / 1000; };
 
+			int32 TotalPrimitivesTracked = 0;
+			
 			const bool bShowStats = CVarMeshDrawCommandStats->GetInt() != (int)MeshDrawStatsCollection::None;
 			if (bShowStats)
 			{
-				OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromString(FString::Printf(TEXT("MeshDrawCommandStats (Triangles / Budget - Category):"), Stats.TotalPrimitives / 1000)));
+				OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromString(FString::Printf(TEXT("MeshDrawCommandStats (Triangles / Budget - Category)"))));
 				int Collection = CVarMeshDrawCommandStats->GetInt();
+				FStatCollection* StatCollection = StatCollections.Find(Collection);
 
-				// Show budgeted stats first.
-				const UMeshDrawCommandStatsSettings* Settings = GetDefault<UMeshDrawCommandStatsSettings>();
-				for (FMeshDrawCommandStatsBudget const& CategoryBudget : Settings->Budgets)
+				// Categories tracked by specific budgets
+				if (StatCollection)
 				{
-					if (CategoryBudget.Collection == Collection)
+					for (const FCollectionCategory& Category : StatCollection->Categories)
 					{
-						uint64* PrimitiveCount = BudgetedPrimitives.Find(CategoryBudget.CategoryName);
+						uint64* PrimitiveCount = BudgetedPrimitives.Find(Category.Name);
 						if (PrimitiveCount && *PrimitiveCount > 0)
 						{
-							FString& PassFriendlyNames = StatCollections[CategoryBudget.Collection].CategoryPassFriendlyNames[CategoryBudget.CategoryName];
-
-							FCoreDelegates::EOnScreenMessageSeverity Severity = CategoryBudget.PrimitiveBudget < *PrimitiveCount ? FCoreDelegates::EOnScreenMessageSeverity::Warning : FCoreDelegates::EOnScreenMessageSeverity::Info;
+							FCoreDelegates::EOnScreenMessageSeverity Severity = Category.PrimitiveBudget < *PrimitiveCount ? FCoreDelegates::EOnScreenMessageSeverity::Warning : FCoreDelegates::EOnScreenMessageSeverity::Info;
 							OutMessages.Add(Severity, FText::FromString(FString::Printf(TEXT("%5" UINT64_FMT "K / %5dK - %s (%s)"), 
-									*PrimitiveCount / 1000, 
-									CategoryBudget.PrimitiveBudget / 1000, 
-									*(CategoryBudget.CategoryName.ToString()),
-									*PassFriendlyNames
+									NumberToK(*PrimitiveCount), 
+									NumberToK(Category.PrimitiveBudget), 
+									*(Category.Name.ToString()),
+									*Category.PassFriendlyName
 							)));
 
 							TotalPrimitivesTracked += *PrimitiveCount;
 						}
 					}
+
+					if (TotalPrimitivesTracked > 0)
+					{
+						int32 CollectionBudget = StatCollection ? StatCollection->PrimitiveBudget : INT32_MAX;
+
+						FCoreDelegates::EOnScreenMessageSeverity Severity = TotalPrimitivesTracked < CollectionBudget ? FCoreDelegates::EOnScreenMessageSeverity::Info : FCoreDelegates::EOnScreenMessageSeverity::Warning;
+						OutMessages.Add(Severity, FText::FromString(FString::Printf(TEXT("%5dK - Total Tracked"), NumberToK(TotalPrimitivesTracked))));
+					}
 				}
 
-				// Show remaining (non-zeroed) stats not coverted by Budgets
+				// Categories which are not tracked by specific budgets
+				int32 TotalPrimitivesUntracked = 0;
+				
+				FString PassFriendlyNames = (StatCollection && StatCollection->Untracked.Passes.Num()) ? FString::Printf(TEXT(" (%s)"), *StatCollection->Untracked.PassFriendlyName) : TEXT(" (All Passes)");
 				for (const TPair<FName, uint64>& Pair : UntrackedPrimitives)
 				{
 					const FName& Name = Pair.Key;
@@ -187,28 +198,26 @@ FMeshDrawCommandStatsManager::FMeshDrawCommandStatsManager()
 
 					if (PrimitiveCount > 0)
 					{
-						OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromString(FString::Printf(TEXT("\t%5dK - %s"), PrimitiveCount / 1000, *(Name.ToString()))));
+						OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("\t%5dK - %s%s"), NumberToK(PrimitiveCount), *(Name.ToString()), *PassFriendlyNames)));
 					}
 
 					TotalPrimitivesUntracked += PrimitiveCount;
 				}
 
-				// Show total budget.
-				FStatCollection* StatCollection = StatCollections.Find(Collection);
-				const int32 PrimitiveBudget = StatCollection != nullptr ? StatCollection->PrimitiveBudget : 0;
-				if (PrimitiveBudget > 0)
+				if (TotalPrimitivesUntracked > 0 && !bShowPassNameStats)
+				{
+					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("%5dK - Total Untracked"), NumberToK(TotalPrimitivesUntracked))));
+				}
+
+				int32 PrimitiveBudget = StatCollection ? StatCollection->PrimitiveBudget : 0;
+				if (PrimitiveBudget)
 				{
 					FCoreDelegates::EOnScreenMessageSeverity Severity = PrimitiveBudget < Stats.TotalPrimitives ? FCoreDelegates::EOnScreenMessageSeverity::Warning : FCoreDelegates::EOnScreenMessageSeverity::Info;
-					OutMessages.Add(Severity, FText::FromString(FString::Printf(TEXT("%5dK / %5dK - Total Budgeted"), TotalPrimitivesTracked / 1000, PrimitiveBudget / 1000)));
-					
-					if (TotalPrimitivesUntracked)
-					{
-						OutMessages.Add(Severity, FText::FromString(FString::Printf(TEXT("%5dK - Total Untracked"), TotalPrimitivesUntracked / 1000)));
-					}
+					OutMessages.Add(Severity, FText::FromString(FString::Printf(TEXT("%5dK / %5dK - Total"), NumberToK(TotalPrimitivesTracked + TotalPrimitivesUntracked), NumberToK(PrimitiveBudget))));
 				}
 				else
 				{
-					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromString(FString::Printf(TEXT("\t%5dK - TOTAL"), Stats.TotalPrimitives / 1000)));
+					OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Info, FText::FromString(FString::Printf(TEXT("\t%5dK - Total"), NumberToK(Stats.TotalPrimitives))));
 				}
 			}
 		});
@@ -437,17 +446,28 @@ void FMeshDrawCommandStatsManager::Update()
 			{
 				FStatCollection& Collection = StatCollections.FindOrAdd(CategoryBudget.Collection);
 
-				FCollectionCategory& Category = Collection.Categories.AddDefaulted_GetRef();
-				Category.Name = CategoryBudget.CategoryName;
+				FCollectionCategory* Category;
 
-				FString& FriendlyNames = Collection.CategoryPassFriendlyNames.FindOrAdd(CategoryBudget.CategoryName);
+				if (CategoryBudget.CategoryName == TEXT("Untracked"))
+				{
+					Category = &Collection.Untracked;
+				}
+				else
+				{
+					Category = &Collection.Categories.AddDefaulted_GetRef();
+				}
+
+				Category->PrimitiveBudget = CategoryBudget.PrimitiveBudget;
+				Category->Name = CategoryBudget.CategoryName;
+
+				FString& FriendlyNames = Category->PassFriendlyName;
 
 				if (CategoryBudget.Passes.Num())
 				{
 					for (int i = 0; i < CategoryBudget.Passes.Num(); i++)
 					{
 						const FName& Pass = CategoryBudget.Passes[i];
-						Category.Passes.Add(Pass);
+						Category->Passes.Add(Pass);
 
 						FriendlyNames += i ? " | " : "";
 						FriendlyNames += Pass.ToString();
@@ -458,11 +478,11 @@ void FMeshDrawCommandStatsManager::Update()
 					FriendlyNames = "All Passes";
 				}
 
-				Category.LinkedNames.Add(CategoryBudget.CategoryName);
+				Category->LinkedNames.Add(CategoryBudget.CategoryName);
 
 				for (FName Name : CategoryBudget.LinkedStatNames)
 				{
-					Category.LinkedNames.Add(Name);
+					Category->LinkedNames.Add(Name);
 				}
 			}
 			
@@ -520,9 +540,9 @@ void FMeshDrawCommandStatsManager::Update()
 						}
 					}
 				}
-				else
+				// Collect untracked from a specific pass or all passes if there is no collection or the Untracked collection doesn't exist
+				else if (!Collection || !Collection->Untracked.Passes.Num() || Collection->Untracked.Passes.Contains(CategoryStat.PassName))
 				{
-					// No collection categories care about this stat, so it was probably missed
 					uint64& Count = UntrackedPrimitives.FindOrAdd(CategoryStat.CategoryName);
 					Count += CategoryStat.PrimitiveCount;
 				}
