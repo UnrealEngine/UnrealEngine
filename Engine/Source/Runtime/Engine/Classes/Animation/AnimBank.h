@@ -22,6 +22,7 @@ struct FPropertyChangedEvent;
 
 struct FReferenceSkeleton;
 class USkinnedAsset;
+class UAnimBankMeshComponent;
 class FAnimBankBuildAsyncCacheTask;
 
 struct FSkinnedAssetMapping
@@ -272,22 +273,180 @@ private:
 #endif
 };
 
+struct FSoftAnimBankItem;
+
 USTRUCT(BlueprintType)
 struct FAnimBankItem
 {
 	GENERATED_USTRUCT_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
-	TObjectPtr<class UAnimBank> BankAsset;
+	TObjectPtr<UAnimBank> BankAsset = nullptr;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
-	int32 SequenceIndex;
+	int32 SequenceIndex = 0;
 
-	FAnimBankItem()
+	ENGINE_API FAnimBankItem();
+	ENGINE_API FAnimBankItem(const FAnimBankItem& InBankItem);
+	ENGINE_API explicit FAnimBankItem(const FSoftAnimBankItem& InBankItem);
+
+	ENGINE_API bool operator!=(const FAnimBankItem& Other) const;
+	ENGINE_API bool operator==(const FAnimBankItem& Other) const;
+};
+
+inline uint32 GetTypeHash(const FAnimBankItem& Key)
+{
+	return HashCombine(GetTypeHash(Key.BankAsset.Get()), GetTypeHash(Key.SequenceIndex));
+}
+
+inline uint32 GetTypeHash(const TArray<FAnimBankItem>& InBankItems)
+{
+	uint32 Hash = 0;
+	for (const FAnimBankItem& BankItem : InBankItems)
 	{
-		BankAsset		= nullptr;
-		SequenceIndex	= 0;
+		Hash = HashCombine(Hash, GetTypeHash(BankItem));
 	}
+	return Hash;
+}
+
+USTRUCT(BlueprintType)
+struct FSoftAnimBankItem
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	TSoftObjectPtr<UAnimBank> BankAsset = nullptr;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Animation)
+	int32 SequenceIndex = 0;
+
+	ENGINE_API FSoftAnimBankItem();
+	ENGINE_API FSoftAnimBankItem(const FSoftAnimBankItem& InBankItem);
+	ENGINE_API explicit FSoftAnimBankItem(const FAnimBankItem& InBankItem);
+
+	ENGINE_API bool operator!=(const FSoftAnimBankItem& Other) const;
+	ENGINE_API bool operator==(const FSoftAnimBankItem& Other) const;
+};
+
+inline uint32 GetTypeHash(const FSoftAnimBankItem& Key)
+{
+	return HashCombine(GetTypeHash(Key.BankAsset.Get()), GetTypeHash(Key.SequenceIndex));
+}
+
+inline uint32 GetTypeHash(const TArray<FSoftAnimBankItem>& InBankItems)
+{
+	uint32 Hash = 0;
+	for (const FSoftAnimBankItem& BankItem : InBankItems)
+	{
+		Hash = HashCombine(Hash, GetTypeHash(BankItem));
+	}
+	return Hash;
+}
+
+USTRUCT()
+struct FAnimBankMeshComponentDescriptor
+{
+	GENERATED_BODY()
+
+	ENGINE_API FAnimBankMeshComponentDescriptor();
+	ENGINE_API explicit FAnimBankMeshComponentDescriptor(ENoInit);
+	ENGINE_API explicit FAnimBankMeshComponentDescriptor(const FAnimBankMeshComponentDescriptor&);
+	ENGINE_API explicit FAnimBankMeshComponentDescriptor(const FSoftAnimBankMeshComponentDescriptor&);
+	ENGINE_API virtual ~FAnimBankMeshComponentDescriptor();
+
+	ENGINE_API UAnimBankMeshComponent* CreateComponent(UObject* Outer, FName Name = NAME_None, EObjectFlags ObjectFlags = EObjectFlags::RF_NoFlags) const;
+
+	ENGINE_API virtual void InitFrom(const UAnimBankMeshComponent* Component, bool bInitBodyInstance = true);
+	ENGINE_API virtual uint32 ComputeHash() const;
+	ENGINE_API virtual void InitComponent(UAnimBankMeshComponent* ISMComponent) const;
+
+	ENGINE_API void PostLoadFixup(UObject* Loader);
+
+	ENGINE_API bool operator!=(const FAnimBankMeshComponentDescriptor& Other) const;
+	ENGINE_API bool operator==(const FAnimBankMeshComponentDescriptor& Other) const;
+
+	friend inline uint32 GetTypeHash(const FAnimBankMeshComponentDescriptor& Key)
+	{
+		return Key.GetTypeHash();
+	}
+
+	uint32 GetTypeHash() const
+	{
+		if (Hash == 0)
+		{
+			ComputeHash();
+		}
+		return Hash;
+	}
+
+public:
+	UPROPERTY()
+	mutable uint32 Hash = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	TEnumAsByte<EComponentMobility::Type> Mobility;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	TSubclassOf<UAnimBankMeshComponent> ComponentClass;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (DisplayAfter = "ComponentClass"))
+	TObjectPtr<class USkinnedAsset> SkinnedAsset;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (DisplayAfter = "SkinnedAsset"))
+	TArray<FAnimBankItem> BankItems;
+};
+
+USTRUCT()
+struct FSoftAnimBankMeshComponentDescriptor
+{
+	GENERATED_BODY()
+
+	ENGINE_API FSoftAnimBankMeshComponentDescriptor();
+	ENGINE_API explicit FSoftAnimBankMeshComponentDescriptor(ENoInit);
+	ENGINE_API explicit FSoftAnimBankMeshComponentDescriptor(const FAnimBankMeshComponentDescriptor&);
+	ENGINE_API explicit FSoftAnimBankMeshComponentDescriptor(const FSoftAnimBankMeshComponentDescriptor&);
+	ENGINE_API virtual ~FSoftAnimBankMeshComponentDescriptor();
+
+	ENGINE_API UAnimBankMeshComponent* CreateComponent(UObject* Outer, FName Name = NAME_None, EObjectFlags ObjectFlags = EObjectFlags::RF_NoFlags) const;
+
+	ENGINE_API virtual void InitFrom(const UAnimBankMeshComponent* Component, bool bInitBodyInstance = true);
+	ENGINE_API virtual uint32 ComputeHash() const;
+	ENGINE_API virtual void InitComponent(UAnimBankMeshComponent* ISMComponent) const;
+
+	ENGINE_API void PostLoadFixup(UObject* Loader);
+
+	ENGINE_API bool operator!=(const FSoftAnimBankMeshComponentDescriptor& Other) const;
+	ENGINE_API bool operator==(const FSoftAnimBankMeshComponentDescriptor& Other) const;
+
+	friend inline uint32 GetTypeHash(const FSoftAnimBankMeshComponentDescriptor& Key)
+	{
+		return Key.GetTypeHash();
+	}
+
+	uint32 GetTypeHash() const
+	{
+		if (Hash == 0)
+		{
+			ComputeHash();
+		}
+		return Hash;
+	}
+
+public:
+	UPROPERTY()
+	mutable uint32 Hash = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	TEnumAsByte<EComponentMobility::Type> Mobility;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings")
+	TSubclassOf<UAnimBankMeshComponent> ComponentClass;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (DisplayAfter = "ComponentClass"))
+	TSoftObjectPtr<class USkinnedAsset> SkinnedAsset;
+
+	UPROPERTY(EditAnywhere, Category = "Component Settings", meta = (DisplayAfter = "SkinnedAsset"))
+	TArray<FSoftAnimBankItem> BankItems;
 };
 
 struct FAnimBankDesc

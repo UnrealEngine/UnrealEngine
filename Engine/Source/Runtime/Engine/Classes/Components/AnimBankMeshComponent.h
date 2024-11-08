@@ -182,7 +182,7 @@ public:
 	virtual int32 AddAnimBankItem(const FAnimBankItem& BankItem);
 
 	bool IsEnabled() const;
-	int32 GetNumInstances() const;
+	int32 GetInstanceCount() const;
 
 #if WITH_EDITOR
 	/** One bit per instance if the instance is selected. */

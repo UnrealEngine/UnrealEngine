@@ -13,6 +13,7 @@
 #include "EngineUtils.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Serialization/ArchiveCrc32.h"
 #include "Logging/MessageLog.h"
 #include "Misc/App.h"
 #include "ReferenceSkeleton.h"
@@ -36,6 +37,8 @@
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #endif
+
+#include "Components/AnimBankMeshComponent.h"
 
 #define LOCTEXT_NAMESPACE "AnimBank"
 
@@ -1339,6 +1342,213 @@ void BuildSkinnedAssetMapping(const USkinnedAsset& Asset, FSkinnedAssetMapping& 
 }
 
 } // UE::AnimBank
+
+FAnimBankItem::FAnimBankItem() = default;
+
+FAnimBankItem::FAnimBankItem(const FAnimBankItem& InBankItem)
+{
+	BankAsset		= InBankItem.BankAsset;
+	SequenceIndex	= InBankItem.SequenceIndex;
+}
+
+FAnimBankItem::FAnimBankItem(const FSoftAnimBankItem& InBankItem)
+{
+	BankAsset		= InBankItem.BankAsset.LoadSynchronous();
+	SequenceIndex	= InBankItem.SequenceIndex;
+}
+
+bool FAnimBankItem::operator!=(const FAnimBankItem& Other) const
+{
+	return !(*this == Other);
+}
+
+bool FAnimBankItem::operator==(const FAnimBankItem& Other) const
+{
+	return BankAsset == Other.BankAsset && SequenceIndex == Other.SequenceIndex;
+}
+
+FSoftAnimBankItem::FSoftAnimBankItem() = default;
+
+FSoftAnimBankItem::FSoftAnimBankItem(const FSoftAnimBankItem& InBankItem)
+{
+	BankAsset		= InBankItem.BankAsset.Get();
+	SequenceIndex	= InBankItem.SequenceIndex;
+}
+
+FSoftAnimBankItem::FSoftAnimBankItem(const FAnimBankItem& InBankItem)
+{
+	BankAsset		= InBankItem.BankAsset.Get();
+	SequenceIndex	= InBankItem.SequenceIndex;
+}
+
+bool FSoftAnimBankItem::operator!=(const FSoftAnimBankItem& Other) const
+{
+	return !(*this == Other);
+}
+
+bool FSoftAnimBankItem::operator==(const FSoftAnimBankItem& Other) const
+{
+	return BankAsset == Other.BankAsset && SequenceIndex == Other.SequenceIndex;
+}
+
+FAnimBankMeshComponentDescriptor::FAnimBankMeshComponentDescriptor()
+{
+	// Make sure we have proper defaults
+	InitFrom(UAnimBankMeshComponent::StaticClass()->GetDefaultObject<UAnimBankMeshComponent>());
+}
+
+FAnimBankMeshComponentDescriptor::FAnimBankMeshComponentDescriptor(ENoInit) {}
+FAnimBankMeshComponentDescriptor::FAnimBankMeshComponentDescriptor(const FAnimBankMeshComponentDescriptor& InDescriptor) = default;
+FAnimBankMeshComponentDescriptor::~FAnimBankMeshComponentDescriptor() = default;
+
+FAnimBankMeshComponentDescriptor::FAnimBankMeshComponentDescriptor(const FSoftAnimBankMeshComponentDescriptor& InDescriptor)
+{
+	SkinnedAsset = InDescriptor.SkinnedAsset.LoadSynchronous();
+	Algo::Transform(InDescriptor.BankItems, BankItems, [](const FSoftAnimBankItem& BankItem) { return FAnimBankItem(BankItem); });
+	// AB-TODO: Algo::Transform(InDescriptor.OverrideMaterials, OverrideMaterials, [](TSoftObjectPtr<UMaterialInterface> Material) { return Material.LoadSynchronous(); });
+	// AB-TODO: OverlayMaterial = InDescriptor.OverlayMaterial.LoadSynchronous();
+	// AB-TODO: Algo::Transform(InDescriptor.RuntimeVirtualTextures, RuntimeVirtualTextures, [](TSoftObjectPtr<URuntimeVirtualTexture> RVT) { return RVT.LoadSynchronous(); });
+	Hash = InDescriptor.Hash;
+}
+
+UAnimBankMeshComponent* FAnimBankMeshComponentDescriptor::CreateComponent(UObject* Outer, FName Name, EObjectFlags ObjectFlags) const
+{
+	UAnimBankMeshComponent* Component = NewObject<UAnimBankMeshComponent>(Outer, ComponentClass, Name, ObjectFlags);
+	InitComponent(Component);
+	return Component;
+}
+
+void FAnimBankMeshComponentDescriptor::InitFrom(const UAnimBankMeshComponent* Template, bool bInitBodyInstance)
+{
+	check(Template);
+
+	ComponentClass = Template->GetClass();
+	Mobility = Template->Mobility;
+	SkinnedAsset = Template->GetSkinnedAsset();
+	BankItems = Template->AnimBankItems;
+}
+
+uint32 FAnimBankMeshComponentDescriptor::ComputeHash() const
+{
+	FAnimBankMeshComponentDescriptor& MutableSelf = *const_cast<FAnimBankMeshComponentDescriptor*>(this);
+	Hash = 0; // we don't want the hash to impact the calculation
+	
+	FArchiveCrc32 CrcArchive;
+	CrcArchive << *this;
+	Hash = CrcArchive.GetCrc();
+
+	return Hash;
+}
+
+void FAnimBankMeshComponentDescriptor::InitComponent(UAnimBankMeshComponent* Component) const
+{
+	Component->SetSkinnedAsset(SkinnedAsset);
+	Component->Mobility = Mobility;
+	Component->AnimBankItems = BankItems;
+}
+
+void FAnimBankMeshComponentDescriptor::PostLoadFixup(UObject* Loader)
+{
+	check(Loader);
+}
+
+bool FAnimBankMeshComponentDescriptor::operator!=(const FAnimBankMeshComponentDescriptor& Other) const
+{
+	return !(*this == Other);
+}
+
+bool FAnimBankMeshComponentDescriptor::operator==(const FAnimBankMeshComponentDescriptor& Other) const
+{
+	return
+		(Hash == 0 || Other.Hash == 0 || Hash == Other.Hash) && // Check hash first, other checks are in case of Hash collision
+		SkinnedAsset == Other.SkinnedAsset &&
+		BankItems == Other.BankItems &&
+		ComponentClass == Other.ComponentClass &&
+		Mobility == Other.Mobility;
+}
+
+FSoftAnimBankMeshComponentDescriptor::FSoftAnimBankMeshComponentDescriptor()
+{
+	// Make sure we have proper defaults
+	InitFrom(UAnimBankMeshComponent::StaticClass()->GetDefaultObject<UAnimBankMeshComponent>());
+}
+
+FSoftAnimBankMeshComponentDescriptor::FSoftAnimBankMeshComponentDescriptor(ENoInit) {}
+FSoftAnimBankMeshComponentDescriptor::FSoftAnimBankMeshComponentDescriptor(const FSoftAnimBankMeshComponentDescriptor& InDescriptor) = default;
+FSoftAnimBankMeshComponentDescriptor::~FSoftAnimBankMeshComponentDescriptor() = default;
+
+FSoftAnimBankMeshComponentDescriptor::FSoftAnimBankMeshComponentDescriptor(const FAnimBankMeshComponentDescriptor& InDescriptor)
+{
+	SkinnedAsset = InDescriptor.SkinnedAsset;
+	Algo::Transform(InDescriptor.BankItems, BankItems, [](const FAnimBankItem& BankItem) { return FSoftAnimBankItem(BankItem); });
+	// AB-TODO: Algo::Transform(InDescriptor.OverrideMaterials, OverrideMaterials, [](TObjectPtr<UMaterialInterface> Material) { return Material; });
+	// AB-TODO: OverlayMaterial = InDescriptor.OverlayMaterial;
+	// AB-TODO: Algo::Transform(InDescriptor.RuntimeVirtualTextures, RuntimeVirtualTextures, [](TObjectPtr<URuntimeVirtualTexture> RVT) { return RVT; });
+	Hash = InDescriptor.Hash;
+}
+
+UAnimBankMeshComponent* FSoftAnimBankMeshComponentDescriptor::CreateComponent(UObject* Outer, FName Name, EObjectFlags ObjectFlags) const
+{
+	UAnimBankMeshComponent* Component = NewObject<UAnimBankMeshComponent>(Outer, ComponentClass, Name, ObjectFlags);
+	InitComponent(Component);
+	return Component;
+}
+
+void FSoftAnimBankMeshComponentDescriptor::InitFrom(const UAnimBankMeshComponent* Template, bool bInitBodyInstance)
+{
+	check(Template);
+
+	ComponentClass = Template->GetClass();
+	Mobility = Template->Mobility;
+	SkinnedAsset = Template->GetSkinnedAsset();
+	BankItems.Reset(Template->AnimBankItems.Num());
+	for (const FAnimBankItem& BankItem : Template->AnimBankItems)
+	{
+		BankItems.Emplace(BankItem);
+	}
+}
+
+uint32 FSoftAnimBankMeshComponentDescriptor::ComputeHash() const
+{
+	Hash = 0; // we don't want the hash to impact the calculation
+	
+	FArchiveCrc32 CrcArchive;
+	CrcArchive << *this;
+	Hash = CrcArchive.GetCrc();
+
+	return Hash;
+}
+
+void FSoftAnimBankMeshComponentDescriptor::InitComponent(UAnimBankMeshComponent* Component) const
+{
+	Component->SetSkinnedAsset(SkinnedAsset.LoadSynchronous());
+	Component->Mobility = Mobility;
+	Component->AnimBankItems.Reset(BankItems.Num());
+	for (const FSoftAnimBankItem& BankItem : BankItems)
+	{
+		Component->AnimBankItems.Emplace(BankItem);
+	}
+}
+
+void FSoftAnimBankMeshComponentDescriptor::PostLoadFixup(UObject* Loader)
+{
+	check(Loader);
+}
+
+bool FSoftAnimBankMeshComponentDescriptor::operator!=(const FSoftAnimBankMeshComponentDescriptor& Other) const
+{
+	return !(*this == Other);
+}
+
+bool FSoftAnimBankMeshComponentDescriptor::operator==(const FSoftAnimBankMeshComponentDescriptor& Other) const
+{
+	return
+		(Hash == 0 || Other.Hash == 0 || Hash == Other.Hash) && // Check hash first, other checks are in case of Hash collision
+		SkinnedAsset == Other.SkinnedAsset &&
+		BankItems == Other.BankItems &&
+		ComponentClass == Other.ComponentClass &&
+		Mobility == Other.Mobility;
+}
 
 #undef LOCTEXT_NAMESPACE
 

@@ -5,10 +5,11 @@
 #include "PCGCrc.h"
 #include "Elements/PCGSplineMeshParams.h"
 #include "MeshSelectors/PCGISMDescriptor.h"
-
+#include "MeshSelectors/PCGAnimBankMeshDescriptor.h"
 #include "Engine/EngineTypes.h"
 #include "Engine/SplineMeshComponentDescriptor.h"
 #include "Engine/World.h"
+#include "Animation/AnimBank.h"
 #include "ISMPartition/ISMComponentDescriptor.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Templates/SubclassOf.h"
@@ -24,6 +25,7 @@ class UMaterialInterface;
 class USplineMeshComponent;
 class UPCGComponent;
 class UPCGManagedISMComponent;
+class UPCGManagedAnimBankMeshComponent;
 class UPCGManagedSplineMeshComponent;
 class UStaticMesh;
 class UWorld;
@@ -67,6 +69,23 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	inline bool operator==(const FPCGISMComponentBuilderParams& Other) const { return Descriptor == Other.Descriptor && NumCustomDataFloats == Other.NumCustomDataFloats && bAllowDescriptorChanges == Other.bAllowDescriptorChanges; }
 };
 
+struct FPCGAnimBankMeshComponentBuilderParams
+{
+	FPCGAnimBankMeshComponentBuilderParams() = default;
+
+	FPCGSoftAnimBankMeshComponentDescriptor Descriptor;
+	int32 NumCustomDataFloats = 0;
+	FPCGCrc SettingsCrc;
+	bool bTransient = false;
+
+	friend inline uint32 GetTypeHash(const FPCGAnimBankMeshComponentBuilderParams& Key)
+	{
+		return HashCombine(GetTypeHash(Key.Descriptor), 1 + Key.NumCustomDataFloats);
+	}
+
+	inline bool operator==(const FPCGAnimBankMeshComponentBuilderParams& Other) const { return Descriptor == Other.Descriptor && NumCustomDataFloats == Other.NumCustomDataFloats; }
+};
+
 struct FPCGSplineMeshComponentBuilderParameters
 {
 	FSplineMeshComponentDescriptor Descriptor;
@@ -103,6 +122,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	static UInstancedStaticMeshComponent* GetOrCreateISMC(AActor* InTargetActor, UPCGComponent* SourceComponent, const FPCGISMComponentBuilderParams& Params);
 	static UPCGManagedISMComponent* GetOrCreateManagedISMC(AActor* InTargetActor, UPCGComponent* SourceComponent, const FPCGISMComponentBuilderParams& Params);
+	static UPCGManagedAnimBankMeshComponent* GetOrCreateManagedABMC(AActor* InTargetActor, UPCGComponent* SourceComponent, const FPCGAnimBankMeshComponentBuilderParams& Params);
 	static USplineMeshComponent* GetOrCreateSplineMeshComponent(AActor* InTargetActor, UPCGComponent* SourceComponent, const FPCGSplineMeshComponentBuilderParameters& Params);
 	static UPCGManagedSplineMeshComponent* GetOrCreateManagedSplineMeshComponent(AActor* InTargetActor, UPCGComponent* SourceComponent, const FPCGSplineMeshComponentBuilderParameters& Params);
 

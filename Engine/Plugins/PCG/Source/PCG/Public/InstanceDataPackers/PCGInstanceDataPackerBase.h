@@ -21,7 +21,7 @@ struct FPCGPackedCustomData
 	int NumCustomDataFloats = 0;
 
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
-    TArray<float> CustomData;
+	TArray<float> CustomData;
 };
 
 UCLASS(Abstract, BlueprintType, Blueprintable, ClassGroup = (Procedural))

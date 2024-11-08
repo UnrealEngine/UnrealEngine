@@ -8,10 +8,12 @@
 
 #include "Engine/SplineMeshComponentDescriptor.h"
 #include "ISMPartition/ISMComponentDescriptor.h"
+#include "Animation/AnimBank.h"
 
 #include "PCGManagedResource.generated.h"
 
 class UActorComponent;
+class UAnimBankMeshComponent;
 class UInstancedStaticMeshComponent;
 class USplineMeshComponent;
 
@@ -288,6 +290,59 @@ protected:
 
 	// Cached raw pointer to ISM component
 	mutable UInstancedStaticMeshComponent* CachedRawComponentPtr = nullptr;
+};
+
+UCLASS(BlueprintType)
+class PCG_API UPCGManagedAnimBankMeshComponent : public UPCGManagedComponent
+{
+	GENERATED_BODY()
+
+public:
+	//~Begin UObject interface
+	virtual void PostLoad() override;
+	//~End UObject interface
+
+	//~Begin UPCGManagedResource interface
+	virtual bool ReleaseIfUnused(TSet<TSoftObjectPtr<AActor>>& OutActorsToDelete) override;
+	//~End UPCGManagedResource interface
+
+	//~Begin UPCGManagedComponents interface
+	virtual void ResetComponent() override;
+	virtual bool SupportsComponentReset() const override{ return true; }
+	virtual void MarkAsUsed() override;
+	virtual void MarkAsReused() override;
+	virtual void ForgetComponent() override;
+	//~End UPCGManagedComponents interface
+
+	UAnimBankMeshComponent* GetComponent() const;
+	void SetComponent(UAnimBankMeshComponent* InComponent);
+
+	void SetDescriptor(const FAnimBankMeshComponentDescriptor& InDescriptor);
+	const FAnimBankMeshComponentDescriptor& GetDescriptor() const { return Descriptor; }
+
+	void SetRootLocation(const FVector& InRootLocation);
+
+	FPCGCrc GetSettingsCrc() const { return SettingsCrc; }
+	void SetSettingsCrc(const FPCGCrc& InSettingsCrc) { SettingsCrc = InSettingsCrc; }
+
+protected:
+	UPROPERTY()
+	bool bHasDescriptor = false;
+
+	UPROPERTY()
+	FAnimBankMeshComponentDescriptor Descriptor;
+
+	UPROPERTY()
+	bool bHasRootLocation = false;
+
+	UPROPERTY()
+	FVector RootLocation = FVector::ZeroVector;
+
+	UPROPERTY()
+	FPCGCrc SettingsCrc;
+
+	// Cached raw pointer to anim bank mesh component
+	mutable UAnimBankMeshComponent* CachedRawComponentPtr = nullptr;
 };
 
 UCLASS(BlueprintType)

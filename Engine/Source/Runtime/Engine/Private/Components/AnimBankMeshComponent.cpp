@@ -79,7 +79,7 @@ public:
 		ProxyData.Flags.bHasPerInstanceEditorData = false;// GIsEditor != 0 && HasPerInstanceHitProxies();
 	#endif
 
-		const int32 InstanceCount = InComponent->GetNumInstances();
+		const int32 InstanceCount = InComponent->GetInstanceCount();
 
 		InstanceTransforms.Reset(InstanceCount);
 		if (ProxyData.Flags.bHasPerInstanceLocalBounds)
@@ -799,13 +799,13 @@ bool UAnimBankMeshComponent::IsEnabled() const
 	USkeletalMesh* SkeletalMeshPtr = Cast<USkeletalMesh>(GetSkinnedAsset());
 	if (SkeletalMeshPtr && SkeletalMeshPtr->GetResourceForRendering())
 	{
-		return GetNumInstances() > 0;
+		return GetInstanceCount() > 0;
 	}
 
 	return false;
 }
 
-int32 UAnimBankMeshComponent::GetNumInstances() const
+int32 UAnimBankMeshComponent::GetInstanceCount() const
 {
 	return InstanceData.Num();
 }
@@ -1341,7 +1341,7 @@ void UAnimBankMeshComponent::ClearInstances()
 	DeletionState = EInstanceDeletionReason::Clearing;
 #endif
 
-	const int32 PrevNumInstances = GetNumInstances();
+	const int32 PrevNumInstances = GetInstanceCount();
 
 	// Clear all the per-instance data
 	InstanceData.Empty();
