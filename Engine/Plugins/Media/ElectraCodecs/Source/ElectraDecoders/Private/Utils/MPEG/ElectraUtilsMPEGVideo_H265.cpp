@@ -128,7 +128,11 @@ namespace ElectraDecodersUtil
 
 			bool ParseBitstreamForNALUs(TArray<FNaluInfo>& OutNALUs, const uint8* InBitstream, uint64 InBitstreamLength)
 			{
-				if (!InBitstream || InBitstreamLength < 3)
+				if (!InBitstream)
+				{
+					return false;
+				}
+				else if (InBitstreamLength < 3)
 				{
 					UE_LOG(LogElectraDecoders, Error, TEXT("Bitstream too short to parse for NALUs"));
 					return false;

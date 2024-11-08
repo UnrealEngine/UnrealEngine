@@ -115,12 +115,10 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H264::DecodeAccessUnit(const F
 		return IElectraDecoder::EDecoderError::None;
 	}
 
+	bool bGotCSD = true;
 	if ((InInputAccessUnit.Flags & EElectraDecoderFlags::IsSyncSample) != EElectraDecoderFlags::None)
 	{
-		if (GetCodecSpecificDataH264(BitstreamParamsH264, InAdditionalOptions, true) != IElectraDecoder::EDecoderError::None)
-		{
-			return IElectraDecoder::EDecoderError::Error;
-		}
+		bGotCSD = GetCodecSpecificDataH264(BitstreamParamsH264, InAdditionalOptions, false) == IElectraDecoder::EDecoderError::None;
 	}
 
 	// We need to isolate the slices that make up this frame.
@@ -129,6 +127,8 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H264::DecodeAccessUnit(const F
 	// Go over each of the NALUs in the bitstream.
 	const uint8* Start = (const uint8*)InInputAccessUnit.Data;
 	const uint8* End = Start + InInputAccessUnit.DataSize;
+	bool bGotSPS = false;
+	bool bGotPPS = false;
 	while(Start < End)
 	{
 		uint32 NaluLength = ((uint32)Start[0] << 24) | ((uint32)Start[1] << 16) | ((uint32)Start[2] << 8) | ((uint32)Start[3]);
@@ -139,6 +139,13 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H264::DecodeAccessUnit(const F
 			if (nut == 5)
 			{
 				bIsIDR = true;
+			}
+
+			bGotCSD |= (bGotSPS && bGotPPS);
+			if (!bGotCSD)
+			{
+				PostError(0, TEXT("No SPS and PPS found in CSD or inband, cannot decode slice"), ERRCODE_INTERNAL_FAILED_TO_DECODE);
+				return IElectraDecoder::EDecoderError::Error;
 			}
 
 			FBitstreamParamsH264::FSliceDecodeInfo& SliceInfo = SliceInfos.Emplace_GetRef();
@@ -176,6 +183,7 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H264::DecodeAccessUnit(const F
 				PostError(0, TEXT("Failed to parse bitstream inband SPS"), ERRCODE_INTERNAL_FAILED_TO_DECODE);
 				return IElectraDecoder::EDecoderError::Error;
 			}
+			bGotSPS = true;
 		}
 		// Inband PPS
 		else if (nut == 8)
@@ -185,6 +193,7 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H264::DecodeAccessUnit(const F
 				PostError(0, TEXT("Failed to parse bitstream inband PPS"), ERRCODE_INTERNAL_FAILED_TO_DECODE);
 				return IElectraDecoder::EDecoderError::Error;
 			}
+			bGotPPS = true;
 		}
 		// SVC / AVC 3D extension?
 		else if (nut == 14 || nut == 20 || nut == 21)
