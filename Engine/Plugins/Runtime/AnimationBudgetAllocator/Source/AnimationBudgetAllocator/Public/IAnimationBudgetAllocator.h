@@ -36,6 +36,11 @@ public:
 	virtual void UnregisterComponent(USkeletalMeshComponentBudgeted* InComponent) = 0;
 
 	/**
+	 * Calls UnregisterComponent on all components currently registered with the allocator.
+	 */
+	virtual void UnregisterAllComponents() = 0;
+
+	/**
 	 * Update the prerequisites of this component. Should be called when prerequisites may have changed externally.
 	 */
 	virtual void UpdateComponentTickPrerequsites(USkeletalMeshComponentBudgeted* InComponent) = 0;

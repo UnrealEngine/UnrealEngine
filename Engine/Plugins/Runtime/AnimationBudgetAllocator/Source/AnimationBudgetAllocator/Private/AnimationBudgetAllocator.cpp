@@ -983,6 +983,18 @@ void FAnimationBudgetAllocator::UnregisterComponent(USkeletalMeshComponentBudget
 	}
 }
 
+void FAnimationBudgetAllocator::UnregisterAllComponents()
+{
+	for (int32 DataIndex = AllComponentData.Num() - 1; DataIndex >= 0; --DataIndex)
+	{
+		FAnimBudgetAllocatorComponentData& ComponentData = AllComponentData[DataIndex];
+		if (IsValid(ComponentData.Component))
+		{
+			UnregisterComponent(ComponentData.Component);
+		}
+	}
+}
+
 void FAnimationBudgetAllocator::UpdateComponentTickPrerequsites(USkeletalMeshComponentBudgeted* InComponent)
 {
 	checkSlow(World == InComponent->GetWorld());

@@ -133,6 +133,7 @@ public:
 	// IAnimationBudgetAllocator interface
 	virtual void RegisterComponent(USkeletalMeshComponentBudgeted* InComponent) override;
 	virtual void UnregisterComponent(USkeletalMeshComponentBudgeted* InComponent) override;
+	virtual void UnregisterAllComponents() override;
 	virtual void UpdateComponentTickPrerequsites(USkeletalMeshComponentBudgeted* InComponent) override;
 	virtual void SetComponentSignificance(USkeletalMeshComponentBudgeted* Component, float Significance, bool bNeverSkip = false, bool bTickEvenIfNotRendered = false, bool bAllowReducedWork = true, bool bForceInterpolate = false) override;
 	virtual void SetComponentTickEnabled(USkeletalMeshComponentBudgeted* Component, bool bShouldTick) override;

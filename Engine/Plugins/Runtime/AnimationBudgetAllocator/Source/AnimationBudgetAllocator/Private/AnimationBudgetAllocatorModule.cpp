@@ -52,6 +52,7 @@ void FAnimationBudgetAllocatorModule::HandleWorldCleanup(UWorld* World, bool bSe
 		//Cleanup components, as this can cause a crash in some conditions during seamless travel as actors can be pulled in
 		//to the travel world.
 		Budgeter->SetEnabled(false);
+		Budgeter->UnregisterAllComponents();
 		delete Budgeter;
 		WorldAnimationBudgetAllocators.Remove(World);
 	}
