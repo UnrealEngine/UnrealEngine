@@ -55,7 +55,6 @@ class FGenericDataDrivenShaderPlatformInfo
 	uint32 bSupportsShaderExecutionReordering : 1; // Does the platform support Shader Execution Reordering extensions?
 	uint32 bSupportsGPUScene : 1;
 	uint32 bSupportsUnrestrictedHalfFloatBuffers : 1;
-	uint32 bSupportsByteBufferComputeShaders : 1;
 	uint32 bSupportsPrimitiveShaders : 1;
 	uint32 bSupportsUInt64ImageAtomics : 1;
 	uint32 bRequiresVendorExtensionsForAtomics : 1;
@@ -443,12 +442,6 @@ public:
 	{
 		check(IsValid(Platform));
 		return Infos[Platform].bSupportsUnrestrictedHalfFloatBuffers;
-	}
-
-	static FORCEINLINE_DEBUGGABLE const bool GetSupportsByteBufferComputeShaders(const FStaticShaderPlatform Platform)
-	{
-		check(IsValid(Platform));
-		return Infos[Platform].bSupportsByteBufferComputeShaders;
 	}
 
 	static FORCEINLINE_DEBUGGABLE const ERHIFeatureSupport GetSupportsWaveOperations(const FStaticShaderPlatform Platform)
