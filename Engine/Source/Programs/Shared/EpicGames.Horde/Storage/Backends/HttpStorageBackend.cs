@@ -364,11 +364,12 @@ namespace EpicGames.Horde.Storage.Backends
 			}
 		}
 
-		static async Task EnsureSuccessAsync(HttpResponseMessage message, CancellationToken cancellationToken)
+		async Task EnsureSuccessAsync(HttpResponseMessage message, CancellationToken cancellationToken)
 		{
 			if (!message.IsSuccessStatusCode)
 			{
 				string response = await message.Content.ReadAsStringAsync(cancellationToken);
+				_logger.LogError("Http response {StatusCode} (Content: {Response})", message.StatusCode, response);
 				throw new StorageException($"Http response {message.StatusCode} (Content: {response})");
 			}
 		}

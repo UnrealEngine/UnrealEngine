@@ -13,6 +13,7 @@ namespace UnrealGameSync
 		{
 			Serilog.ILogger logger = new LoggerConfiguration()
 				.Enrich.FromLogContext()
+				.MinimumLevel.Verbose()
 				.WriteTo.File(new ExpressionTemplate("[{@t:HH:mm:ss.fff} {@l:w3}] {Concat('[', Substring(SourceContext, LastIndexOf(SourceContext, '.') + 1, 14), ']'),16} {Indent}{@m}{@x}\n"), file.FullName, rollingInterval: RollingInterval.Day, rollOnFileSizeLimit: true, fileSizeLimitBytes: 20 * 1024 * 1024, retainedFileCountLimit: 10)
 				.CreateLogger();
 

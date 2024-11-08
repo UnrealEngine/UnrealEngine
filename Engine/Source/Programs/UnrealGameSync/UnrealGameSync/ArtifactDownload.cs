@@ -45,7 +45,11 @@ namespace UnrealGameSync
 				Uri serverUrl = new Uri(baseUri.GetLeftPart(UriPartial.Authority));
 
 				ServiceCollection services = new ServiceCollection();
-				services.AddLogging(builder => builder.AddProvider(loggerProvider));
+				services.AddLogging(builder =>
+				{
+					builder.AddProvider(loggerProvider);
+					builder.SetMinimumLevel(LogLevel.Trace);
+				});
 				services.AddHorde(options =>
 				{
 					options.ServerUrl = serverUrl;
@@ -62,7 +66,11 @@ namespace UnrealGameSync
 				IBlobRef<DirectoryNode>? blobRef = await storageNamespace.ReadRefAsync<DirectoryNode>(refName, cancellationToken: cancellationToken);
 
 				progress.Report("Starting...");
+				ILogger logger = serviceProvider.GetRequiredService<ILogger<ArtifactDownload>>();
+
 				await blobRef.ExtractAsync(outputDir.ToDirectoryInfo(), new CopyProgressAdapter(progress), TimeSpan.FromSeconds(0.2), serviceProvider.GetRequiredService<ILogger<ArtifactDownload>>(), cancellationToken);
+
+				logger.LogInformation("Download complete");
 			}
 		}
 
