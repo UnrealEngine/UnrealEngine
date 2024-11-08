@@ -8,7 +8,7 @@ using EpicGames.Core;
 
 public class Launch : ModuleRules
 {
-	protected virtual bool bAllowSwiftMain => false;
+	protected virtual bool bAllowSwiftMain => Target.IsInPlatformGroup(UnrealPlatformGroup.Apple) && Target.Type != TargetType.Editor;
 	
 	public Launch(ReadOnlyTargetRules Target) : base(Target)
 	{
@@ -242,7 +242,7 @@ public class Launch : ModuleRules
 			}
 		}
 
-		if (bAllowSwiftMain)//Target.IsInPlatformGroup(UnrealPlatformGroup.Apple) && Target.Type != TargetType.Editor)
+		if (bAllowSwiftMain)
 		{
 			SwiftInteropHeader = Path.Combine(ModuleDirectory, "Private/Apple/LaunchCPPToSwift.h");
 		}

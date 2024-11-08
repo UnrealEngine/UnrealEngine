@@ -629,6 +629,8 @@ namespace UnrealBuildTool
 
 			// pass the UE definitions to C++ land for the imported obj-c header
 			Arguments.AddRange(CompileEnvironment.Definitions.Select(x => $"-Xcc -D{x}"));
+
+			Console.WriteLine("Arguments: {0}", string.Join(", ", Arguments));
 		}
 
 		private Action CompileSwiftFile(CppCompileEnvironment CompileEnvironment, FileItem SourceFile, DirectoryReference OutputDir, IActionGraphBuilder Graph, CPPOutput CompileResult)
@@ -815,6 +817,9 @@ namespace UnrealBuildTool
 			{
 				Arguments.Add(" -ld_classic");
 			}
+
+			Arguments.Add($"-L{ApplePlatformSDK.GetToolchainDirectory()}/../lib/swift/{Settings.PlatformDirName}");
+			Arguments.Add("-L/usr/lib/swift");
 		}
 
 		#region Stub Xcode Projects
