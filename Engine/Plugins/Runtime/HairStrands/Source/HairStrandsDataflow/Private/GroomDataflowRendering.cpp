@@ -158,8 +158,6 @@ namespace UE::Groom
 
 			FaceOffset = ObjectFaceOffsets[SectionIndex];
 			VertexOffset = ObjectVertexOffsets[SectionIndex];
-
-			SectionIndex++;
 		}
 	}
 	
