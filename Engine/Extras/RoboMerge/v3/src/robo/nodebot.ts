@@ -21,7 +21,7 @@ import { Context } from './settings';
 import { SlackFile, SlackMessage, SlackMessageField, SlackMessageStyles } from './slack';
 import { PauseState } from './state-interfaces';
 import { newTickJournal, TickJournal } from './tick-journal';
-import { computeTargets, parseDescriptionLines, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
+import { computeTargets, parseDescription, processOtherBotTargets, getIntegrationOwner, getNodeBotFullName, getNodeBotFullNameForLogging } from './targets';
 import { GraphAPI } from '../new/graph';
 
 /**********************************
@@ -1845,22 +1845,21 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			}
 		}
 
-		const parse = (lines: string[]) => parseDescriptionLines({
-			lines,
+		const parseDescCommonParams = {
 			isDefaultBot: this.branch.isDefaultBot,
 			graphBotName: this.graphBotName,
 			cl: change.change,
 			aliasesUpper: this.branchGraph.config.aliases.map(s => s.toUpperCase()),
 			macros: combinedMacros,
 			logger: this.nodeBotLogger
-		})
+		}
 
-		const parsedLines = parse(change.desc.split('\n'))
+		const parsedLines = parseDescription(change.desc, {parser: this.branch.changelistParser, ...parseDescCommonParams})
 
 		const commandOverride = (change.commandOverride || '').trim()
 		if (commandOverride) {
 
-			const parsedOverride = parse(commandOverride.split('|').map(s => s.trim()))
+			const parsedOverride = parseDescription(commandOverride, {lineEnd: '|', ...parseDescCommonParams})
 			if (change.accumulateCommandOverride) {
 				parsedLines.append(parsedOverride)
 			}

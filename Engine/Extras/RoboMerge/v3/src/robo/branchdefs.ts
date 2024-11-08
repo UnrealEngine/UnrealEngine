@@ -17,6 +17,7 @@ export interface BotConfig {
 	nagSchedule: number[] | null
 	nagAcknowledgedSchedule: number[] | null
 	nagAcknowledgedLeeway: number | null
+	changelistParser: string | null
 	triager: string | null
 	checkIntervalSecs: number
 	excludeAuthors: string[]
@@ -46,6 +47,7 @@ const branchBasePrototype = {
 	forceFlowTo: [''],
 	defaultFlow: [''],
 	macros: {} as { [name: string]: string[] } | undefined,
+	changelistParser: null as string | null,
 	resolver: '' as string | null,
 	triager: '' as string | null,
 	nagWhenBlocked: false as boolean | null,
@@ -274,6 +276,7 @@ export class BranchDefs {
 			isDefaultBot: false,
 			noStreamAliases: false,
 			globalNotify: [],
+			changelistParser: null,
 			triager: null,
 			nagSchedule: null,
 			nagAcknowledgedSchedule: null,
