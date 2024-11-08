@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Widgets/SCompoundWidget.h"
+#include "Framework/PropertyViewer/FieldIconFinder.h"
 #include "UObject/Field.h"
 
 class IToolTip;
@@ -23,6 +24,8 @@ public:
 		SLATE_ARGUMENT_DEFAULT(bool, bSanitizeName) = false;
 		/** Override the DisplayName of the container name. */
 		SLATE_ARGUMENT(TOptional<FText>, OverrideDisplayName);
+		/** Override the color settings of the icon. */
+		SLATE_ARGUMENT(TOptional<const FFieldColorSettings>, OverrideIconColorSettings);
 		/** The current highlighted text. */
 		SLATE_ATTRIBUTE(FText, HighlightText)
 	SLATE_END_ARGS()

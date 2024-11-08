@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Framework/PropertyViewer/FieldIconFinder.h"
 #include "Framework/PropertyViewer/PropertyPath.h"
 #include "Widgets/PropertyViewer/SPropertyViewer.h"
 #include "Types/SlateEnums.h"
@@ -224,6 +225,7 @@ private:
 	SPropertyViewer::FOnDragDetected OnDragDetected;
 	SPropertyViewer::FOnGenerateContainer OnGenerateContainer;
 	SPropertyViewer::EPropertyVisibility PropertyVisibility;
+	TOptional<const FFieldColorSettings> OverrideIconColorSettings;
 	bool bSanitizeName = false;
 	bool bShowFieldIcon = false;
 	bool bUseRows = false;

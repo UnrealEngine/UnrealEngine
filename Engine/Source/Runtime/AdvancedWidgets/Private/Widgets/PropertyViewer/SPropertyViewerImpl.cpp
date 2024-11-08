@@ -518,6 +518,8 @@ TSharedRef<SWidget> FPropertyViewerImpl::Construct(const SPropertyViewer::FArgum
 	FilterHandler->SetRootItems(&TreeSource, &FilteredTreeSource);
 	FilterHandler->SetGetChildrenDelegate(FTreeFilter::FOnGetChildren::CreateRaw(this, &FPropertyViewerImpl::HandleGetChildren));
 
+	OverrideIconColorSettings = InArgs._OverrideIconColorSettings;
+
 	TSharedPtr<SHorizontalBox> SearchBox;
 	if (InArgs._bShowSearchBox || InArgs._SearchBoxPreSlot.Widget != SNullWidget::NullWidget || InArgs._SearchBoxPostSlot.Widget != SNullWidget::NullWidget)
 	{
@@ -969,14 +971,16 @@ TSharedRef<ITableRow> FPropertyViewerImpl::HandleGenerateRow(TSharedPtr<FTreeNod
 				ItemWidget = SNew(SFieldName, Class)
 					.bShowIcon(true)
 					.bSanitizeName(bSanitizeName)
-					.OverrideDisplayName(Item->GetOverrideDisplayName());
+					.OverrideDisplayName(Item->GetOverrideDisplayName())
+					.OverrideIconColorSettings(OverrideIconColorSettings);
 			}
 			if (const UScriptStruct* Struct = Cast<const UScriptStruct>(ContainerPin->GetStruct()))
 			{
 				ItemWidget = SNew(SFieldName, Struct)
 					.bShowIcon(true)
 					.bSanitizeName(bSanitizeName)
-					.OverrideDisplayName(Item->GetOverrideDisplayName());
+					.OverrideDisplayName(Item->GetOverrideDisplayName())
+					.OverrideIconColorSettings(OverrideIconColorSettings);
 			}
 		}
 	}
@@ -992,6 +996,7 @@ TSharedRef<ITableRow> FPropertyViewerImpl::HandleGenerateRow(TSharedPtr<FTreeNod
 						.bShowIcon(bShowFieldIcon)
 						.bSanitizeName(bSanitizeName)
 						.OverrideDisplayName(Item->GetOverrideDisplayName())
+						.OverrideIconColorSettings(OverrideIconColorSettings)
 						.HighlightText(HighlightText);
 					Item->PropertyWidget = FieldName;
 					ItemWidget = FieldName;
@@ -1002,6 +1007,7 @@ TSharedRef<ITableRow> FPropertyViewerImpl::HandleGenerateRow(TSharedPtr<FTreeNod
 						.bShowIcon(bShowFieldIcon)
 						.bSanitizeName(bSanitizeName)
 						.OverrideDisplayName(Item->GetOverrideDisplayName())
+						.OverrideIconColorSettings(OverrideIconColorSettings)
 						.HighlightText(HighlightText);
 					Item->PropertyWidget = FieldName;
 					ItemWidget = FieldName;

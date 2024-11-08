@@ -22,7 +22,8 @@ void SFieldName::Construct(const FArguments& InArgs, const UClass* Class)
 	TSharedPtr<SWidget> Icon;
 	if (InArgs._bShowIcon)
 	{
-		Icon = SNew(SFieldIcon, Class);
+		Icon = SNew(SFieldIcon, Class)
+			.OverrideColorSettings(InArgs._OverrideIconColorSettings);
 	}
 
 	FText DisplayName;
@@ -51,7 +52,8 @@ void SFieldName::Construct(const FArguments& InArgs, const UScriptStruct* Struct
 	TSharedPtr<SWidget> Icon;
 	if (InArgs._bShowIcon)
 	{
-		Icon = SNew(SFieldIcon, Struct);
+		Icon = SNew(SFieldIcon, Struct)
+			.OverrideColorSettings(InArgs._OverrideIconColorSettings);
 	}
 
 	FText DisplayName;
@@ -80,7 +82,8 @@ void SFieldName::Construct(const FArguments& InArgs, const FProperty* Property)
 	TSharedPtr<SWidget> Icon;
 	if (InArgs._bShowIcon)
 	{
-		Icon = SNew(SFieldIcon, Property);
+		Icon = SNew(SFieldIcon, Property)
+			.OverrideColorSettings(InArgs._OverrideIconColorSettings);
 	}
 	
 	FText DisplayName;
@@ -109,7 +112,8 @@ void SFieldName::Construct(const FArguments& InArgs, const UFunction* Function)
 	TSharedPtr<SWidget> Icon;
 	if (InArgs._bShowIcon)
 	{
-		Icon = SNew(SFieldIcon, Function);
+		Icon = SNew(SFieldIcon, Function)
+			.OverrideColorSettings(InArgs._OverrideIconColorSettings);
 	}
 
 	FText DisplayName;

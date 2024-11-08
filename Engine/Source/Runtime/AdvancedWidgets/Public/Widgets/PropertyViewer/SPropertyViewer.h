@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Framework/PropertyViewer/FieldIconFinder.h"
 #include "Framework/Views/ITypedTableView.h"
 #include "Templates/TypeHash.h"
 #include "Widgets/SCompoundWidget.h"
@@ -94,6 +95,8 @@ public:
 		SLATE_ARGUMENT_DEFAULT(IFieldExpander*, FieldExpander) = nullptr;
 		/** Callback when a property is modified. */
 		SLATE_ARGUMENT_DEFAULT(INotifyHook*, NotifyHook) = nullptr;
+		/** Override the color settings of the icons. */
+		SLATE_ARGUMENT(TOptional<const FFieldColorSettings>, OverrideIconColorSettings);
 		/** Slot for additional widget to go before the search box. */
 		SLATE_NAMED_SLOT(FArguments, SearchBoxPreSlot)
 		/** Slot for additional widget to go after the search box. */

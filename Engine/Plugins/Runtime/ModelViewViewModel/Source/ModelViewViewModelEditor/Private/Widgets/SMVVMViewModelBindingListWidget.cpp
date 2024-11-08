@@ -6,6 +6,7 @@
 #include "Bindings/MVVMFieldPathHelper.h"
 #include "Blueprint/WidgetTree.h"
 #include "BlueprintEditorSettings.h"
+#include "GraphEditorSettings.h"
 #include "MVVMBlueprintViewModelContext.h"
 #include "MVVMDeveloperProjectSettings.h"
 #include "MVVMSubsystem.h"
@@ -371,11 +372,31 @@ void SSourceBindingList::Construct(const FArguments& InArgs, const UWidgetBluepr
 	bIsBindingToEvent = InArgs._IsBindingToEvent;
 	OnDoubleClicked = InArgs._OnDoubleClicked;
 
+	const UGraphEditorSettings* GraphEditorSettings = GetDefault<UGraphEditorSettings>();
+	UE::PropertyViewer::FFieldColorSettings OverrideIconColorSettings;
+	OverrideIconColorSettings.DefaultTypeColor = GraphEditorSettings->DefaultPinTypeColor;
+	OverrideIconColorSettings.BooleanTypeColor = GraphEditorSettings->BooleanPinTypeColor;
+	OverrideIconColorSettings.ClassTypeColor = GraphEditorSettings->ClassPinTypeColor;
+	OverrideIconColorSettings.EnumTypeColor = GraphEditorSettings->BytePinTypeColor;
+	OverrideIconColorSettings.IntTypeColor = GraphEditorSettings->IntPinTypeColor;
+	OverrideIconColorSettings.FloatTypeColor = GraphEditorSettings->FloatPinTypeColor;
+	OverrideIconColorSettings.NameTypeColor = GraphEditorSettings->NamePinTypeColor;
+	OverrideIconColorSettings.DelegateTypeColor = GraphEditorSettings->DelegatePinTypeColor;
+	OverrideIconColorSettings.ObjectTypeColor = GraphEditorSettings->ObjectPinTypeColor;
+	OverrideIconColorSettings.InterfaceTypeColor = GraphEditorSettings->InterfacePinTypeColor;
+	OverrideIconColorSettings.StringTypeColor = GraphEditorSettings->StringPinTypeColor;
+	OverrideIconColorSettings.TextTypeColor = GraphEditorSettings->TextPinTypeColor;
+	OverrideIconColorSettings.DefaultStructTypeColor = GraphEditorSettings->StructPinTypeColor;
+	OverrideIconColorSettings.StructColors.Add(TBaseStructure<FVector>::Get()->GetStructPathName().ToString(), GraphEditorSettings->VectorPinTypeColor);
+	OverrideIconColorSettings.StructColors.Add(TBaseStructure<FRotator>::Get()->GetStructPathName().ToString(), GraphEditorSettings->RotatorPinTypeColor);
+	OverrideIconColorSettings.StructColors.Add(TBaseStructure<FTransform>::Get()->GetStructPathName().ToString(), GraphEditorSettings->TransformPinTypeColor);
+
 	PropertyViewer = SNew(SPropertyViewer)
 		.FieldIterator(FieldIterator.Get())
 		.FieldExpander(FieldExpander.Get())
 		.PropertyVisibility(SPropertyViewer::EPropertyVisibility::Hidden)
 		.bShowFieldIcon(true)
+		.OverrideIconColorSettings(OverrideIconColorSettings)
 		.bSanitizeName(true)
 		.SelectionMode(InArgs._EnableSelection ? ESelectionMode::Single : ESelectionMode::None)
 		.bShowSearchBox(InArgs._ShowSearchBox)
