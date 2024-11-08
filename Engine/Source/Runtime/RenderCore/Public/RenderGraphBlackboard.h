@@ -122,7 +122,7 @@ public:
 	template <typename StructType>
 	const StructType& GetChecked() const
 	{
-		return GetMutableChecked();
+		return GetMutableChecked<StructType>();
 	}
 
 private:
