@@ -1681,7 +1681,7 @@ export class PerforceContext {
 		args.push(`${depotPath}#${beginRev},${endRev}`)
 
 		try {
-			return await this.execAndParse(roboWorkspace, args)
+			return await this.execAndParse(roboWorkspace, args, {quiet:true})
 		}
 		catch (reason) {
 			if (!isExecP4Error(reason)) {
