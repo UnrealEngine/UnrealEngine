@@ -11,6 +11,7 @@ export interface IStreamChooser {
 export interface IStreamChooserProps {
    defaultStreamId?: string;
    allowAll?: boolean;
+   width?: number;
    onChange?: (streamId: string | undefined) => void;
 
 }
@@ -110,6 +111,6 @@ export const StreamChooser = React.forwardRef<IStreamChooser, IStreamChooserProp
    }
 
    return <div>
-      <DefaultButton style={{ width: 320, textAlign: "left" }} menuProps={templateMenuProps} text={text} />
+      <DefaultButton style={{ width: props.width ?? 320, textAlign: "left" }} menuProps={templateMenuProps} text={text} />
    </div>
 })
