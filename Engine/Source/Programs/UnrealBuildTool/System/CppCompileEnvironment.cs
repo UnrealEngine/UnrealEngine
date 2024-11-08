@@ -328,6 +328,11 @@ namespace UnrealBuildTool
 		public bool bAutoRTFMVerify = false;
 
 		/// <summary>
+		/// Whether we should link closed function declarations statically.
+		/// </summary>
+		public bool bAutoRTFMClosedStaticLinkage = false;
+
+		/// <summary>
 		/// If unity builds are enabled this can be used to override if this specific module will build using Unity.
 		/// This is set using the per module configurations in BuildConfiguration.
 		/// </summary>
@@ -825,6 +830,7 @@ namespace UnrealBuildTool
 			bDisableAutoRTFMInstrumentation = Other.bDisableAutoRTFMInstrumentation;
 			bEnableAutoRTFMVerification = Other.bEnableAutoRTFMVerification;
 			bAutoRTFMVerify = Other.bAutoRTFMVerify;
+			bAutoRTFMClosedStaticLinkage = Other.bAutoRTFMClosedStaticLinkage;
 			bCodeCoverage = Other.bCodeCoverage;
 			OptimizationLevel = Other.OptimizationLevel;
 			FPSemantics = Other.FPSemantics;

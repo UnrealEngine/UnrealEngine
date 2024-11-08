@@ -923,6 +923,14 @@ namespace UnrealBuildTool
 		public bool bAutoRTFMVerify { get; set; } = false;
 
 		/// <summary>
+		/// Whether to link closed function declarations statically.
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		[CommandLine("-AutoRTFMClosedStaticLinkage", Value = "true")]
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		public bool bAutoRTFMClosedStaticLinkage { get; set; } = false;
+
+		/// <summary>
 		/// Whether to compile the Chaos physics plugin.
 		/// </summary>
 		[Obsolete("Deprecated in UE5.1 - No longer used as Chaos is always enabled.")]
