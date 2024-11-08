@@ -67,11 +67,6 @@ public:
 	UFUNCTION(BlueprintPure, Category = State)
 	const FAudioMotorSimInputContext& GetCachedInputData() const { return CachedInputContext; }
 
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	void DebugPrintRuntimeInfo() const;
-	void DebugPrintInputContext() const;
-#endif
-	
 private:
 	FAudioMotorSimRuntimeContext CachedRuntimeContext;
 	
