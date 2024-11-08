@@ -1038,9 +1038,9 @@ public:
 	void ReleaseOwnership();
 
 	// IRefCountedObject interface.
-	virtual uint32 AddRef() const
+	virtual FReturnedRefCountValue AddRef() const
 	{
-		return FRHIResource::AddRef();
+		return FReturnedRefCountValue{FRHIResource::AddRef()};
 	}
 	virtual uint32 Release() const
 	{

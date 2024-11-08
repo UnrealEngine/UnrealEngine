@@ -36,7 +36,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual uint32_t AddRef() override final { return TRefCountingMixin<FEpicRtcEncodedVideoBuffer>::AddRef(); }
+		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcEncodedVideoBuffer>::AddRef(); }
 		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcEncodedVideoBuffer>::Release(); }
 		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcEncodedVideoBuffer>::GetRefCount(); }
 		// End EpicRtcRefCountInterface
@@ -83,7 +83,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual uint32_t AddRef() override final { return TRefCountingMixin<FEpicRtcParameterPairArray>::AddRef(); }
+		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcParameterPairArray>::AddRef(); }
 		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcParameterPairArray>::Release(); }
 		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcParameterPairArray>::GetRefCount(); }
 		// End EpicRtcRefCountInterface
@@ -138,7 +138,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual uint32_t AddRef() override final { return TRefCountingMixin<FEpicRtcScalabilityModeArray>::AddRef(); }
+		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcScalabilityModeArray>::AddRef(); }
 		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcScalabilityModeArray>::Release(); }
 		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcScalabilityModeArray>::GetRefCount(); }
 		// End EpicRtcRefCountInterface
@@ -185,7 +185,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual uint32_t AddRef() override final { return TRefCountingMixin<FEpicRtcVideoCodecInfo>::AddRef(); }
+		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcVideoCodecInfo>::AddRef(); }
 		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcVideoCodecInfo>::Release(); }
 		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcVideoCodecInfo>::GetRefCount(); }
 		// End EpicRtcRefCountInterface
@@ -263,7 +263,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual uint32_t AddRef() override final { return TRefCountingMixin<FVideoCodecInfoArray>::AddRef(); }
+		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FVideoCodecInfoArray>::AddRef(); }
 		virtual uint32_t Release() override final { return TRefCountingMixin<FVideoCodecInfoArray>::Release(); }
 		virtual uint32_t Count() const override final { return TRefCountingMixin<FVideoCodecInfoArray>::GetRefCount(); }
 		// End EpicRtcRefCountInterface
@@ -305,7 +305,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual uint32_t AddRef() override final { return TRefCountingMixin<FEpicRtcVideoResolutionBitrateLimitsArray>::AddRef(); }
+		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcVideoResolutionBitrateLimitsArray>::AddRef(); }
 		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcVideoResolutionBitrateLimitsArray>::Release(); }
 		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcVideoResolutionBitrateLimitsArray>::GetRefCount(); }
 		// End EpicRtcRefCountInterface
@@ -347,7 +347,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual uint32_t AddRef() override final { return TRefCountingMixin<FEpicRtcPixelFormatArray>::AddRef(); }
+		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcPixelFormatArray>::AddRef(); }
 		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcPixelFormatArray>::Release(); }
 		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcPixelFormatArray>::GetRefCount(); }
 		// End EpicRtcRefCountInterface
@@ -384,7 +384,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual uint32_t AddRef() override final { return TRefCountingMixin<FEpicRtcVideoFrameTypeArray>::AddRef(); }
+		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcVideoFrameTypeArray>::AddRef(); }
 		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcVideoFrameTypeArray>::Release(); }
 		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcVideoFrameTypeArray>::GetRefCount(); }
 		// End EpicRtcRefCountInterface
@@ -431,7 +431,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual uint32_t AddRef() override final { return TRefCountingMixin<FEpicRtcInt32Array>::AddRef(); }
+		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcInt32Array>::AddRef(); }
 		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcInt32Array>::Release(); }
 		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcInt32Array>::GetRefCount(); }
 		// End EpicRtcRefCountInterface
@@ -490,7 +490,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual uint32_t AddRef() override final { return TRefCountingMixin<FEpicRtcBoolArray>::AddRef(); }
+		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcBoolArray>::AddRef(); }
 		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcBoolArray>::Release(); }
 		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcBoolArray>::GetRefCount(); }
 		// End EpicRtcRefCountInterface
@@ -559,7 +559,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual uint32_t AddRef() override final { return TRefCountingMixin<FEpicRtcDecodeTargetIndicationArray>::AddRef(); }
+		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcDecodeTargetIndicationArray>::AddRef(); }
 		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcDecodeTargetIndicationArray>::Release(); }
 		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcDecodeTargetIndicationArray>::GetRefCount(); }
 		// End EpicRtcRefCountInterface
@@ -616,7 +616,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual uint32_t AddRef() override final { return TRefCountingMixin<FEpicRtcCodecBufferUsageArray>::AddRef(); }
+		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcCodecBufferUsageArray>::AddRef(); }
 		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcCodecBufferUsageArray>::Release(); }
 		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcCodecBufferUsageArray>::GetRefCount(); }
 		// End EpicRtcRefCountInterface
@@ -672,7 +672,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual uint32_t AddRef() override final { return TRefCountingMixin<FEpicRtcVideoResolutionArray>::AddRef(); }
+		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcVideoResolutionArray>::AddRef(); }
 		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcVideoResolutionArray>::Release(); }
 		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcVideoResolutionArray>::GetRefCount(); }
 		// End EpicRtcRefCountInterface
@@ -750,7 +750,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual uint32_t AddRef() override final { return TRefCountingMixin<FEpicRtcGenericFrameInfoArray>::AddRef(); }
+		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcGenericFrameInfoArray>::AddRef(); }
 		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcGenericFrameInfoArray>::Release(); }
 		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcGenericFrameInfoArray>::GetRefCount(); }
 		// End EpicRtcRefCountInterface
@@ -794,7 +794,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual uint32_t AddRef() override final { return TRefCountingMixin<FEpicRtcGenericFrameInfo>::AddRef(); }
+		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcGenericFrameInfo>::AddRef(); }
 		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcGenericFrameInfo>::Release(); }
 		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcGenericFrameInfo>::GetRefCount(); }
 		// End EpicRtcRefCountInterface
@@ -865,7 +865,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual uint32_t AddRef() override final { return TRefCountingMixin<FEpicRtcFrameDependencyStructure>::AddRef(); }
+		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcFrameDependencyStructure>::AddRef(); }
 		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcFrameDependencyStructure>::Release(); }
 		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcFrameDependencyStructure>::GetRefCount(); }
 		// End EpicRtcRefCountInterface

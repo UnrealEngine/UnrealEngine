@@ -93,7 +93,7 @@ public:
 	{
 	}
 
-	uint32 AddRef() const override
+	FReturnedRefCountValue AddRef() const override
 	{
 		return FThreadSafeRefCountedObject::AddRef();
 	}

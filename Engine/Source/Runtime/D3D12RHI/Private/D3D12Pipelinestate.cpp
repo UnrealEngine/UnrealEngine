@@ -553,7 +553,7 @@ FD3D12PipelineState* FD3D12PipelineStateCacheBase::FindInLowLevelCache(const FD3
 			INC_DWORD_STAT(STAT_PSOGraphicsLowlevelCacheHit);
 			if (FD3D12PipelineState::UsePSORefCounting())
 			{
-				verify((*Found)->AddRef() >= 2);
+				(*Found)->AddRef().CheckAtLeast(2);
 			}
 			return *Found;
 		}
@@ -596,7 +596,7 @@ void FD3D12PipelineStateCacheBase::RemoveFromLowLevelCache(FD3D12PipelineState* 
 	else
 	{
 		// If another thread requested the pipeline state, we need to restore the refcount we just decremented
-		verify(PipelineState->AddRef() >= 2);
+		PipelineState->AddRef().CheckAtLeast(2);
 	}
 }
 

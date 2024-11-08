@@ -8,6 +8,8 @@
 
 #pragma pack(push, 8)
 
+class FReturnedRefCountValue;
+
 /**
  * Interface to share objects over the library boundary by making them reference counted so that they are deleted inside the library.
  */
@@ -18,7 +20,7 @@ public:
      * Increment reference count.
      * @return The reference count, used for testing only.
      */
-    virtual EMRTC_API uint32_t AddRef() = 0;
+    virtual EMRTC_API FReturnedRefCountValue AddRef() = 0;
 
     /**
      * Decrement Reference count and free if no references exist.

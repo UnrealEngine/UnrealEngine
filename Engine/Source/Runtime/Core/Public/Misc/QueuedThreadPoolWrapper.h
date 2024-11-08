@@ -97,9 +97,9 @@ protected:
 		}
 
 	private:
-		uint32 AddRef() const override
+		FReturnedRefCountValue AddRef() const override
 		{
-			return uint32(NumRefs.Increment());
+			return FReturnedRefCountValue{uint32(NumRefs.Increment())};
 		}
 
 		uint32 Release() const override

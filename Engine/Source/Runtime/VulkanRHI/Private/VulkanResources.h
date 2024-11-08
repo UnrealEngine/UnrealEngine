@@ -260,9 +260,9 @@ public:
 	enum { StaticFrequency = ShaderType };
 
 	// IRefCountedObject interface.
-	virtual uint32 AddRef() const override final
+	virtual FReturnedRefCountValue AddRef() const override final
 	{
-		return FRHIResource::AddRef();
+		return FReturnedRefCountValue{FRHIResource::AddRef()};
 	}
 	virtual uint32 Release() const override final
 	{
@@ -305,9 +305,9 @@ public:
 	TRefCountPtr<FVulkanShaderModule> GetOrCreateHandle(uint32 ModuleIdentifier);
 
 	// IRefCountedObject interface.
-	virtual uint32 AddRef() const override final
+	virtual FReturnedRefCountValue AddRef() const override final
 	{
-		return FRHIResource::AddRef();
+		return FReturnedRefCountValue{FRHIResource::AddRef()};
 	}
 	virtual uint32 Release() const override final
 	{

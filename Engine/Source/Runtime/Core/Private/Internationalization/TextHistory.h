@@ -147,7 +147,7 @@ public:
 	FTextHistory& operator=(FTextHistory&) = delete;
 
 	//~ IRefCountedObject
-	virtual uint32 AddRef() const override final { return TRefCountingMixin<FTextHistory>::AddRef(); }
+	virtual FReturnedRefCountValue AddRef() const override final { return TRefCountingMixin<FTextHistory>::AddRef(); }
 	virtual uint32 Release() const override final { return TRefCountingMixin<FTextHistory>::Release(); }
 	virtual uint32 GetRefCount() const override final { return TRefCountingMixin<FTextHistory>::GetRefCount(); }
 

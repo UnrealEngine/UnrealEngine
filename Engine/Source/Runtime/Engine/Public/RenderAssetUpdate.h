@@ -101,9 +101,9 @@ public:
 
 	//****************** IRefCountedObject ****************/
 
-	uint32 AddRef() const final override 
+	FReturnedRefCountValue AddRef() const final override 
 	{ 
-		return (uint32)NumRefs.Increment(); 
+		return FReturnedRefCountValue{(uint32)NumRefs.Increment()};
 	}
 
 	uint32 Release() const final override;

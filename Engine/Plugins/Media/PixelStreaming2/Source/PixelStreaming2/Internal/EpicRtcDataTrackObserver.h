@@ -26,7 +26,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual uint32_t AddRef() override final { return TRefCountingMixin<FEpicRtcDataTrackObserver>::AddRef(); }
+		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcDataTrackObserver>::AddRef(); }
 		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcDataTrackObserver>::Release(); }
 		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcDataTrackObserver>::GetRefCount(); }
 		// End EpicRtcRefCountInterface

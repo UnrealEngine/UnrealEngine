@@ -17,13 +17,57 @@
 #include <atomic>
 #include <type_traits>
 
+/**
+ * Simple wrapper class which holds a refcount; emits a deprecation warning when accessed.
+ * 
+ * It is unsafe to rely on the value of a refcount for any logic, and a non-deprecated
+ * getter function should never be added. In a multi-threaded context, the refcount could
+ * change after inspection. In a transactional context, the refcount may be higher than
+ * expected, as releases are deferred until completion of the transaction.
+ */
+struct FReturnedRefCountValue
+{
+	explicit FReturnedRefCountValue(uint32 InRefCount)
+		: RefCount(InRefCount)	 
+	{
+	}
+	FReturnedRefCountValue(const FReturnedRefCountValue& Other) = default;
+	FReturnedRefCountValue(FReturnedRefCountValue&& Other) = default;
+	FReturnedRefCountValue& operator=(const FReturnedRefCountValue& Other) = default;
+	FReturnedRefCountValue& operator=(FReturnedRefCountValue&& Other) = default;
+
+	UE_DEPRECATED(5.6, "Inspecting an object's refcount is deprecated.")
+	operator uint32() const
+	{
+		return RefCount;
+	}
+
+	void CheckAtLeast(uint32 N) const
+	{
+		// It's harmless to check if your refcount is at least a certain amount. Be aware 
+		// that inside an AutoRTFM transaction, Release() is deferred until commit, so an
+		// object's refcount may be higher than you expected. In other words, when inside
+		// of a transaction, this check may not trigger even when the number of active
+		// reference holders is lower than the passed-in value.
+		checkSlow(RefCount >= N);
+	}
+
+private:
+	uint32 RefCount = 0;
+};
+
 /** A virtual interface for ref counted objects to implement. */
 class IRefCountedObject
 {
 public:
 	virtual ~IRefCountedObject() { }
-	virtual uint32 AddRef() const = 0;
+	virtual FReturnedRefCountValue AddRef() const = 0;
+
+	// TODO (SOL-7350): return FReturnedRefCountValue from Release(); clean up call sites
+	// which rely on its return value.
 	virtual uint32 Release() const = 0;
+
+	// TODO (SOL-7350): mark this function as deprecated; clean up existing callers.
 	virtual uint32 GetRefCount() const = 0;
 };
 
@@ -39,7 +83,7 @@ public:
 	FRefCountBase(const FRefCountBase& Rhs) = delete;
 	FRefCountBase& operator=(const FRefCountBase& Rhs) = delete;
 
-	uint32 AddRef() const
+	FReturnedRefCountValue AddRef() const
 	{
 		uint32 Refs;
 		UE_AUTORTFM_OPEN
@@ -72,7 +116,7 @@ public:
 			};
 		}
 
-		return Refs + 1;
+		return FReturnedRefCountValue{Refs + 1};
 	}
 
 	uint32 Release() const
@@ -146,7 +190,6 @@ private:
 		return (uint32)RefsBeforeRelease;
 	}
 
-
 	mutable std::atomic<int32> NumRefs = 0;
 
 	CORE_API void CheckRefCountIsNonZero() const;
@@ -166,9 +209,9 @@ public:
 	virtual ~FRefCountedObject() { check(!NumRefs); }
 	FRefCountedObject(const FRefCountedObject& Rhs) = delete;
 	FRefCountedObject& operator=(const FRefCountedObject& Rhs) = delete;
-	uint32 AddRef() const
+	FReturnedRefCountValue AddRef() const
 	{
-		return uint32(++NumRefs);
+		return FReturnedRefCountValue{uint32(++NumRefs)};
 	}
 	uint32 Release() const
 	{
@@ -197,9 +240,9 @@ public:
 	virtual ~FThreadSafeRefCountedObject() { check(NumRefs.GetValue() == 0); }
 	FThreadSafeRefCountedObject(const FThreadSafeRefCountedObject& Rhs) = delete;
 	FThreadSafeRefCountedObject& operator=(const FThreadSafeRefCountedObject& Rhs) = delete;
-	uint32 AddRef() const
+	FReturnedRefCountValue AddRef() const
 	{
-		return uint32(NumRefs.Increment());
+		return FReturnedRefCountValue{uint32(NumRefs.Increment())};
 	}
 	uint32 Release() const
 	{
@@ -264,11 +307,12 @@ public:
 	TRefCountingMixin(const TRefCountingMixin&) = delete;
 	TRefCountingMixin& operator=(const TRefCountingMixin&) = delete;
 
-	uint32 AddRef() const
+	FReturnedRefCountValue AddRef() const
 	{
+		uint32 Refs;
+
 		if constexpr (Mode == ERefCountingMode::ThreadSafe)
 		{
-			uint32 Refs;
 			// Memory validation disabled as this is hot code.
 			UE_AUTORTFM_OPEN_NO_VALIDATION
 			{
@@ -302,11 +346,10 @@ public:
 		}
 		else
 		{
-			++RefCount;
+			Refs = RefCount++;
 		}
 
-		// Note: TRefCountPtr doesn't use the return value
-		return 0;
+		return FReturnedRefCountValue{Refs + 1};
 	}
 
 	uint32 Release() const
