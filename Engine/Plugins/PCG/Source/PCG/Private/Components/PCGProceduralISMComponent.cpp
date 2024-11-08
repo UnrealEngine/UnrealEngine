@@ -110,6 +110,8 @@ UPCGManagedProceduralISMComponent* PCGManagedProceduralISMComponent::GetOrCreate
 }
 
 FPCGProceduralISMComponentDescriptor::FPCGProceduralISMComponentDescriptor()
+	: NumInstances(0)
+	, NumCustomFloats(0)
 {
 	*this = FPCGSoftISMComponentDescriptor();
 }
