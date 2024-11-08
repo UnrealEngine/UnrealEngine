@@ -39,6 +39,8 @@ protected:
 	virtual FWorldConditionResult IsTrue(const FWorldConditionContext& Context) const override;
 	virtual void Deactivate(const FWorldConditionContext& Context) const override;
 
+	bool LazyActivateIfNeeded(const FWorldConditionContext& Context) const;
+
 	/** Smart Object's owning actor for which the tags must match the query. The Actor must implement IGameplayTagAssetInterface or have an AbilitySystemComponent. */
 	FWorldConditionContextDataRef SmartObjectActorRef;
 

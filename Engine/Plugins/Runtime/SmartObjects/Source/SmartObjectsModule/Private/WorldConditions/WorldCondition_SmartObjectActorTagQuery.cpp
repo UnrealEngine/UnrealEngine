@@ -55,40 +55,17 @@ bool FWorldCondition_SmartObjectActorTagQuery::Activate(const FWorldConditionCon
 		
 		return false;
 	}
-
-	if (bCanCacheResult)
-	{
-		if (UAbilitySystemComponent* const AbilitySystemComponent = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(SmartObjectActor))
-		{
-			FStateType& State = Context.GetState(*this);
-			ensure(!State.DelegateHandle.IsValid());
-			
-			State.DelegateHandle = AbilitySystemComponent->RegisterGenericGameplayTagEvent().AddLambda([this, InvalidationHandle = Context.GetInvalidationHandle(*this)](const FGameplayTag InTag, int32)
-			{
-				// Get the list of all unique gameplay tags referenced by the query so we can invalidate our result if the added/removed tag is one of them.
-				TArray<FGameplayTag> QueryTags;
-				TagQuery.GetGameplayTagArray(QueryTags);
-				if (QueryTags.Contains(InTag))
-				{
-					InvalidationHandle.InvalidateResult();
-				}
-			});
-		}
-		else if (Cast<IGameplayTagAssetInterface>(SmartObjectActor) == nullptr)
-		{
-			UE_VLOG_UELOG(Context.GetOwner(), LogWorldCondition, Error,
-				TEXT("[%s] The provided 'SmartObjectActor' does not implement IGameplayTagAssetInterface or does not have an AbilitySystemComponent. Owner: %s ; SmartObjectActor: %s"),
-				ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(Context.GetOwner()), *GetNameSafe(SmartObjectActor));
-			
-			return false;
-		}
-	}
-
+	
 	return true;
 }
 
 FWorldConditionResult FWorldCondition_SmartObjectActorTagQuery::IsTrue(const FWorldConditionContext& Context) const
 {
+	if (!LazyActivateIfNeeded(Context))
+	{
+		return FWorldConditionResult(EWorldConditionResultValue::Invalid, false);
+	}
+	
 	const AActor* const SmartObjectActor = Context.GetContextDataPtr<AActor>(SmartObjectActorRef);
 	const IGameplayTagAssetInterface* GameplayTagAssetInterface = Cast<IGameplayTagAssetInterface>(SmartObjectActor);
 	if (GameplayTagAssetInterface == nullptr)
@@ -129,6 +106,36 @@ void FWorldCondition_SmartObjectActorTagQuery::Deactivate(const FWorldConditionC
 		
 		State.DelegateHandle.Reset();
 	}
+}
+
+bool FWorldCondition_SmartObjectActorTagQuery::LazyActivateIfNeeded(const FWorldConditionContext& Context) const
+{
+	FStateType& State = Context.GetState(*this);
+	if (bCanCacheResult && !State.DelegateHandle.IsValid())
+	{
+		const AActor* const SmartObjectActor = SmartObjectActorRef.IsValid() ? Context.GetContextDataPtr<AActor>(SmartObjectActorRef) : nullptr;
+		
+		if (UAbilitySystemComponent* const AbilitySystemComponent = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor_DontCreate(SmartObjectActor))
+		{
+			State.DelegateHandle = AbilitySystemComponent->RegisterGenericGameplayTagEvent().AddLambda([this, InvalidationHandle = Context.GetInvalidationHandle(*this)](const FGameplayTag InTag, int32)
+			{
+				// Get the list of all unique gameplay tags referenced by the query so we can invalidate our result if the added/removed tag is one of them.
+				TArray<FGameplayTag> QueryTags;
+				TagQuery.GetGameplayTagArray(QueryTags);
+				if (QueryTags.Contains(InTag))
+				{
+					InvalidationHandle.InvalidateResult();
+				}
+			});
+		}
+		else if (Cast<IGameplayTagAssetInterface>(SmartObjectActor) == nullptr)
+		{
+			// If we have no ASC AND no IGameplayTagAssetInterface, then we have no way of doing any tag check and the result of this WC is invalid
+			return false;
+		}
+	}
+
+	return true;
 }
 
 #undef LOCTEXT_NAMESPACE
