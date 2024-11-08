@@ -654,7 +654,7 @@ FString FPreflightService::GetAdditionalTasksString(const FPreflightTemplateDefi
 	const TArray<FString>& FilesInCl = bCheckShelveInstead ? ChangelistService->GetShelvedFilesDepotPaths() : ChangelistService->GetFilesDepotPaths();
 	for(const FPreflightAdditionalTask& AdditionalTask : InTemplate.AdditionalTasks)
 	{
-		FString RegexPat = FConfiguration::Substitute(AdditionalTask.RegexPath);
+		FString RegexPat = AdditionalTask.RegexPath.Replace(TEXT("$(StreamRoot)"), *StreamName, ESearchCase::IgnoreCase);
 		FRegexPattern Pattern = FRegexPattern(RegexPat, ERegexPatternFlags::CaseInsensitive);
 		for(const FString& File : FilesInCl)
 		{
