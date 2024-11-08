@@ -58,6 +58,9 @@ public:
 				ElectraConfig.EnabledAnalyticsEvents.Add(EnabledEvent, true);
 			}
 		}
+
+		UE_LOG(LogElectraPlayer, Verbose, TEXT("Found %d enabled ElectraPlayer analytic events."), ElectraConfig.EnabledAnalyticsEvents.Num());
+
 		Electra::Startup(ElectraConfig);
 
 		// Video renderer
