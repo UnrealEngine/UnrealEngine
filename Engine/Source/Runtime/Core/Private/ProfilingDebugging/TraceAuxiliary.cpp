@@ -1,11 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ProfilingDebugging/TraceAuxiliary.h"
-#include "ProfilingDebugging/TagTrace.h"
-#include "ProfilingDebugging/StringsTrace.h"
-#include "Trace/Trace.h"
+
 #include "CoreGlobals.h"
 #include "Misc/ScopeRWLock.h"
+#include "ProfilingDebugging/CountersTrace.h"
+#include "ProfilingDebugging/CsvProfilerConfig.h"
+#include "ProfilingDebugging/StringsTrace.h"
+#include "ProfilingDebugging/TagTrace.h"
+#include "Trace/Trace.h"
 
 #if PLATFORM_WINDOWS
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -27,6 +30,22 @@
 
 #if !defined(UE_TRACE_AUTOSTART)
 	#define UE_TRACE_AUTOSTART 1
+#endif
+
+#if !defined(UE_TRACEAUX_EMIT_STAT_COUNTERS)
+	#define UE_TRACEAUX_EMIT_STAT_COUNTERS (0 && STATS)
+#endif
+
+#if !defined(UE_TRACEAUX_EMIT_TRACE_COUNTERS)
+	#define UE_TRACEAUX_EMIT_TRACE_COUNTERS (1 && COUNTERSTRACE_ENABLED)
+#endif
+
+#if !defined(UE_TRACEAUX_EMIT_LLM_STATS)
+	#define UE_TRACEAUX_EMIT_LLM_STATS (1 && ENABLE_LOW_LEVEL_MEM_TRACKER)
+#endif
+
+#if !defined(UE_TRACEAUX_EMIT_CSV_STATS)
+	#define UE_TRACEAUX_EMIT_CSV_STATS (1 && CSV_PROFILER_STATS)
 #endif
 
 #if UE_TRACE_SERVER_LAUNCH_ENABLED || UE_TRACE_SERVER_CONTROLS_ENABLED
@@ -75,21 +94,48 @@ const FTraceAuxiliary::FChannelPreset GMemoryLightChannels(TEXT("Memory_Light"),
 const TCHAR* GTraceConfigSection = TEXT("Trace.Config");
 static UE::Trace::FInitializeDesc GInitializeDesc;
 
-////////////////////////////////////////////////////////////////////////////////
 CSV_DEFINE_CATEGORY(Trace, true);
 
-////////////////////////////////////////////////////////////////////////////////
+#if UE_TRACEAUX_EMIT_STAT_COUNTERS
 DECLARE_STATS_GROUP(TEXT("TraceLog"), STATGROUP_Trace, STATCAT_Advanced);
-DECLARE_MEMORY_STAT(TEXT("Memory used"), STAT_TraceMemoryUsed, STATGROUP_Trace);
-DECLARE_MEMORY_STAT(TEXT("Block pool"), STAT_TraceBlockPoolAllocated, STATGROUP_Trace);
-DECLARE_MEMORY_STAT(TEXT("Shared buffer"), STAT_TraceSharedAllocated, STATGROUP_Trace);
-DECLARE_MEMORY_STAT(TEXT("Fixed buffer"), STAT_TraceFixedAllocated, STATGROUP_Trace);
-DECLARE_MEMORY_STAT(TEXT("Important event cache"), STAT_TraceCacheAllocated, STATGROUP_Trace);
-DECLARE_MEMORY_STAT(TEXT("Important event cache used"), STAT_TraceCacheUsed, STATGROUP_Trace);
-DECLARE_MEMORY_STAT(TEXT("Important event cache waste"), STAT_TraceCacheWaste, STATGROUP_Trace);
-DECLARE_MEMORY_STAT(TEXT("Sent"), STAT_TraceSent, STATGROUP_Trace);
-DECLARE_MEMORY_STAT(TEXT("Traced"), STAT_TraceTraced, STATGROUP_Trace);
-DECLARE_MEMORY_STAT(TEXT("Emitted"), STAT_TraceEmitted, STATGROUP_Trace);
+DECLARE_MEMORY_STAT(TEXT("Total Memory Used"),             STAT_Trace_MemoryUsed,                 STATGROUP_Trace);
+DECLARE_MEMORY_STAT(TEXT("Block Pool Memory"),             STAT_Trace_Memory_BlockPool,           STATGROUP_Trace);
+DECLARE_MEMORY_STAT(TEXT("Fixed Buffers Memory"),          STAT_Trace_Memory_FixedBuffers,        STATGROUP_Trace);
+DECLARE_MEMORY_STAT(TEXT("Shared Buffers Memory"),         STAT_Trace_Memory_SharedBuffers,       STATGROUP_Trace);
+DECLARE_MEMORY_STAT(TEXT("Important Events Cache"),        STAT_Trace_Memory_Cache,               STATGROUP_Trace);
+DECLARE_MEMORY_STAT(TEXT("Important Events Cache Used"),   STAT_Trace_Memory_Cache_Used,          STATGROUP_Trace);
+DECLARE_MEMORY_STAT(TEXT("Important Events Cache Unused"), STAT_Trace_Memory_Cache_Unused,        STATGROUP_Trace);
+DECLARE_MEMORY_STAT(TEXT("Important Events Cache Wasted"), STAT_Trace_Memory_Cache_Wasted,        STATGROUP_Trace);
+DECLARE_MEMORY_STAT(TEXT("Bytes Emitted"),                 STAT_Trace_Bandwidth_Emitted,          STATGROUP_Trace);
+DECLARE_MEMORY_STAT(TEXT("Bytes Emitted Not Traced"),      STAT_Trace_Bandwidth_EmittedNotTraced, STATGROUP_Trace);
+DECLARE_MEMORY_STAT(TEXT("Bytes Traced"),                  STAT_Trace_Bandwidth_Traced,           STATGROUP_Trace);
+DECLARE_MEMORY_STAT(TEXT("Bytes Sent"),                    STAT_Trace_Bandwidth_Sent,             STATGROUP_Trace);
+DECLARE_MEMORY_STAT(TEXT("Memory Error"),                  STAT_Trace_MemoryError,                STATGROUP_Trace);
+#endif
+
+#if UE_TRACEAUX_EMIT_TRACE_COUNTERS
+TRACE_DECLARE_UNCHECKED_MEMORY_COUNTER(Trace_MemoryUsed,                 TEXT("Trace/MemoryUsed"));
+TRACE_DECLARE_UNCHECKED_MEMORY_COUNTER(Trace_Memory_BlockPool,           TEXT("Trace/Memory/BlockPool"));
+TRACE_DECLARE_UNCHECKED_MEMORY_COUNTER(Trace_Memory_FixedBuffers,        TEXT("Trace/Memory/FixedBuffers"));
+TRACE_DECLARE_UNCHECKED_MEMORY_COUNTER(Trace_Memory_SharedBuffers,       TEXT("Trace/Memory/SharedBuffers"));
+TRACE_DECLARE_UNCHECKED_MEMORY_COUNTER(Trace_Memory_Cache,               TEXT("Trace/Memory/Cache"));
+TRACE_DECLARE_UNCHECKED_MEMORY_COUNTER(Trace_Memory_Cache_Used,          TEXT("Trace/Memory/Cache/Used"));
+TRACE_DECLARE_UNCHECKED_MEMORY_COUNTER(Trace_Memory_Cache_Unused,        TEXT("Trace/Memory/Cache/Unused"));
+TRACE_DECLARE_UNCHECKED_MEMORY_COUNTER(Trace_Memory_Cache_Wasted,        TEXT("Trace/Memory/Cache/Wasted"));
+TRACE_DECLARE_UNCHECKED_MEMORY_COUNTER(Trace_Bandwidth_Emitted,          TEXT("Trace/Bandwidth/Emitted"));
+TRACE_DECLARE_UNCHECKED_MEMORY_COUNTER(Trace_Bandwidth_EmittedNotTraced, TEXT("Trace/Bandwidth/EmittedNotTraced"));
+TRACE_DECLARE_UNCHECKED_MEMORY_COUNTER(Trace_Bandwidth_Traced,           TEXT("Trace/Bandwidth/Traced"));
+TRACE_DECLARE_UNCHECKED_MEMORY_COUNTER(Trace_Bandwidth_Sent,             TEXT("Trace/Bandwidth/Sent"));
+TRACE_DECLARE_UNCHECKED_MEMORY_COUNTER(Trace_MemoryError,                TEXT("Trace/MemoryError"));
+#endif
+
+#if UE_TRACEAUX_EMIT_LLM_STATS
+LLM_DEFINE_TAG(TraceLog);
+LLM_DEFINE_TAG(TraceLog_BlockPool);
+LLM_DEFINE_TAG(TraceLog_FixedBuffers);
+LLM_DEFINE_TAG(TraceLog_SharedBuffers);
+LLM_DEFINE_TAG(TraceLog_Cache);
+#endif
 
 ////////////////////////////////////////////////////////////////////////////////
 enum class ETraceConnectType
@@ -133,7 +179,7 @@ public:
 	void SetTruncateFile(bool bTruncateFile);
 	void UpdateCsvStats() const;
 	void StartWorkerThread();
-	void StartEndFramePump();
+	void RegisterEndFrameCallbacks();
 	bool WriteSnapshot(const TCHAR* InFilePath, const FTraceAuxiliary::FLogCategoryAlias& LogCategory);
 	bool SendSnapshot(const TCHAR* InHost, uint32 InPort, const FTraceAuxiliary::FLogCategoryAlias& LogCategory);
 
@@ -470,21 +516,21 @@ bool FTraceAuxiliaryImpl::ConnectRelay(UPTRINT Handle, UE::Trace::IoWriteFunc Wr
 		UE_LOG_REF(LogTrace, Error, TEXT("Already tracing from unknown source."));
 		return true;
 	}
-	
+
 	const bool bConnected = UE::Trace::RelayTo(Handle, WriteFunc, CloseFunc);
 	if (!bConnected)
 	{
 		UE_LOG(LogTrace, Display, TEXT("Trace started (connected to relay endpoint)"));
-		
+
 		FString StartedDest = FString::Printf(TEXT("Relay endpoint (Handle: 0x%llx)"), Handle);
 		FTraceAuxiliary::EConnectionType StartedType = FTraceAuxiliary::EConnectionType::Relay;
-		
+
 		{
 			FWriteScopeLock _(CurrentTargetLock);
 			CurrentTraceTarget.TraceType = StartedType;
 			CurrentTraceTarget.TraceDest = StartedDest;
 		}
-		
+
 		TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_OnTraceStarted);
 		FTraceAuxiliary::OnTraceStarted.Broadcast(StartedType, StartedDest);
 	}
@@ -830,26 +876,6 @@ void FTraceAuxiliaryImpl::GetActiveChannelsString(FStringBuilderBase& String) co
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void FTraceAuxiliaryImpl::UpdateCsvStats() const
-{
-#if TRACE_PRIVATE_STATISTICS
-	// Only publish CSV stats if we have ever run tracing in order to reduce overhead in most runs.
-	static bool bDoStats = false;
-	if (UE::Trace::IsTracing() || bDoStats)
-	{
-		bDoStats = true;
-
-		UE::Trace::FStatistics Stats;
-		UE::Trace::GetStatistics(Stats);
-
-		CSV_CUSTOM_STAT(Trace, MemoryUsedMb,	double(Stats.MemoryUsed) / 1024.0 / 1024.0, ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT(Trace, CacheUsedMb,		double(Stats.CacheUsed) / 1024.0 / 1024.0, ECsvCustomStatOp::Set);
-		CSV_CUSTOM_STAT(Trace, CacheWasteMb,	double(Stats.CacheWaste) / 1024.0 / 1024.0, ECsvCustomStatOp::Set);
-	}
-#endif
-}
-
-////////////////////////////////////////////////////////////////////////////////
 void FTraceAuxiliaryImpl::StartWorkerThread()
 {
 	if (!bWorkerThreadStarted)
@@ -860,53 +886,122 @@ void FTraceAuxiliaryImpl::StartWorkerThread()
 	}
 }
 
-LLM_DEFINE_TAG(Trace_TraceLog);
-LLM_DEFINE_TAG(Trace_TraceLog_Cache);
-
 ////////////////////////////////////////////////////////////////////////////////
-void FTraceAuxiliaryImpl::StartEndFramePump()
+void TraceAuxiliaryEmitStats(const UE::Trace::FStatistics& Stats)
 {
-	if (!GEndFrameDelegateHandle.IsValid())
-	{
-		// If the worker thread is disabled, pump the update from end frame
-		GEndFrameDelegateHandle = FCoreDelegates::OnEndFrame.AddStatic(UE::Trace::Update);
-	}
-	if (!GEndFrameStatDelegateHandle.IsValid())
-	{
-		// Update stats every frame
-		GEndFrameStatDelegateHandle = FCoreDelegates::OnEndFrame.AddLambda([]()
-		{
-			UE::Trace::FStatistics Stats;
-			UE::Trace::GetStatistics(Stats);
-			SET_MEMORY_STAT(STAT_TraceMemoryUsed, Stats.MemoryUsed);
-			SET_MEMORY_STAT(STAT_TraceBlockPoolAllocated, Stats.BlockPoolAllocated);
-			SET_MEMORY_STAT(STAT_TraceSharedAllocated, Stats.SharedBufferAllocated);
-			SET_MEMORY_STAT(STAT_TraceFixedAllocated, Stats.FixedBufferAllocated);
-			SET_MEMORY_STAT(STAT_TraceCacheAllocated, Stats.CacheAllocated);
-			SET_MEMORY_STAT(STAT_TraceCacheUsed, Stats.CacheUsed);
-			SET_MEMORY_STAT(STAT_TraceCacheWaste, Stats.CacheWaste);
-			SET_MEMORY_STAT(STAT_TraceSent, Stats.BytesSent);
-			SET_MEMORY_STAT(STAT_TraceTraced, Stats.BytesTraced);
-			SET_MEMORY_STAT(STAT_TraceEmitted, Stats.BytesEmitted);
+	uint64 TotalMemoryUsed = Stats.BlockPoolAllocated + Stats.FixedBufferAllocated + Stats.SharedBufferAllocated + Stats.CacheAllocated;
+	//ensure(TotalMemoryUsed == Stats.MemoryUsed);
+	//ensure(Stats.BytesEmitted >= Stats.BytesTraced);
 
-#if ENABLE_LOW_LEVEL_MEM_TRACKER
-			const int64 NonCacheMemory = Stats.MemoryUsed - Stats.CacheAllocated;
-			FLowLevelMemTracker::Get().SetTagAmountForTracker(ELLMTracker::Default, LLM_TAG_NAME(Trace_TraceLog), ELLMTagSet::None, NonCacheMemory, true);
-			FLowLevelMemTracker::Get().SetTagAmountForTracker(ELLMTracker::Default, LLM_TAG_NAME(Trace_TraceLog_Cache), ELLMTagSet::None, Stats.CacheAllocated, true);
+#if UE_TRACEAUX_EMIT_STAT_COUNTERS
+	SET_MEMORY_STAT(STAT_Trace_MemoryUsed, Stats.MemoryUsed);
+	SET_MEMORY_STAT(STAT_Trace_Memory_BlockPool, Stats.BlockPoolAllocated);
+	SET_MEMORY_STAT(STAT_Trace_Memory_FixedBuffers, Stats.FixedBufferAllocated);
+	SET_MEMORY_STAT(STAT_Trace_Memory_SharedBuffers, Stats.SharedBufferAllocated);
+	SET_MEMORY_STAT(STAT_Trace_Memory_Cache, Stats.CacheAllocated);
+	SET_MEMORY_STAT(STAT_Trace_Memory_Cache_Used, Stats.CacheUsed);
+	SET_MEMORY_STAT(STAT_Trace_Memory_Cache_Unused, (int64)Stats.CacheAllocated - (int64)Stats.CacheUsed);
+	SET_MEMORY_STAT(STAT_Trace_Memory_Cache_Wasted, Stats.CacheWaste);
+	SET_MEMORY_STAT(STAT_Trace_Bandwidth_Emitted, Stats.BytesEmitted);
+	SET_MEMORY_STAT(STAT_Trace_Bandwidth_EmittedNotTraced, (int64)Stats.BytesEmitted - (int64)Stats.BytesTraced);
+	SET_MEMORY_STAT(STAT_Trace_Bandwidth_Traced, Stats.BytesTraced);
+	SET_MEMORY_STAT(STAT_Trace_Bandwidth_Sent, Stats.BytesSent);
+	SET_MEMORY_STAT(STAT_Trace_MemoryError, (int64)Stats.MemoryUsed - (int64)TotalMemoryUsed);
 #endif
-		});
-	}
+
+#if UE_TRACEAUX_EMIT_TRACE_COUNTERS
+	TRACE_COUNTER_SET(Trace_MemoryUsed, Stats.MemoryUsed);
+	TRACE_COUNTER_SET(Trace_Memory_BlockPool, Stats.BlockPoolAllocated);
+	TRACE_COUNTER_SET(Trace_Memory_FixedBuffers, Stats.FixedBufferAllocated);
+	TRACE_COUNTER_SET(Trace_Memory_SharedBuffers, Stats.SharedBufferAllocated);
+	TRACE_COUNTER_SET(Trace_Memory_Cache, Stats.CacheAllocated);
+	TRACE_COUNTER_SET(Trace_Memory_Cache_Used, Stats.CacheUsed);
+	TRACE_COUNTER_SET(Trace_Memory_Cache_Unused, (int64)Stats.CacheAllocated - (int64)Stats.CacheUsed);
+	TRACE_COUNTER_SET(Trace_Memory_Cache_Wasted, Stats.CacheWaste);
+	TRACE_COUNTER_SET(Trace_Bandwidth_Emitted, Stats.BytesEmitted);
+	TRACE_COUNTER_SET(Trace_Bandwidth_EmittedNotTraced, (int64)Stats.BytesEmitted - (int64)Stats.BytesTraced);
+	TRACE_COUNTER_SET(Trace_Bandwidth_Traced, Stats.BytesTraced);
+	TRACE_COUNTER_SET(Trace_Bandwidth_Sent, Stats.BytesSent);
+	TRACE_COUNTER_SET(Trace_MemoryError, (int64)Stats.MemoryUsed - (int64)TotalMemoryUsed);
+#endif
+
+#if UE_TRACEAUX_EMIT_LLM_STATS && ENABLE_LOW_LEVEL_MEM_TRACKER
+	FLowLevelMemTracker::Get().SetTagAmountForTracker(ELLMTracker::Default, LLM_TAG_NAME(TraceLog), ELLMTagSet::None, Stats.MemoryUsed, true);
+	FLowLevelMemTracker::Get().SetTagAmountForTracker(ELLMTracker::Default, LLM_TAG_NAME(TraceLog_BlockPool), ELLMTagSet::None, Stats.BlockPoolAllocated, true);
+	FLowLevelMemTracker::Get().SetTagAmountForTracker(ELLMTracker::Default, LLM_TAG_NAME(TraceLog_FixedBuffers), ELLMTagSet::None, Stats.FixedBufferAllocated, true);
+	FLowLevelMemTracker::Get().SetTagAmountForTracker(ELLMTracker::Default, LLM_TAG_NAME(TraceLog_SharedBuffers), ELLMTagSet::None, Stats.SharedBufferAllocated, true);
+	FLowLevelMemTracker::Get().SetTagAmountForTracker(ELLMTracker::Default, LLM_TAG_NAME(TraceLog_Cache), ELLMTagSet::None, Stats.CacheAllocated, true);
+#endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void OnConnectionCallback()
+void TraceAuxiliaryOnTraceUpdateCallback()
+{
+	// This is called each time the Trace system updates.
+	// If the trace system uses a worker thread, this is called from the worker thread.
+
+#if UE_TRACEAUX_EMIT_STAT_COUNTERS || UE_TRACEAUX_EMIT_TRACE_COUNTERS || UE_TRACEAUX_EMIT_LLM_STATS
+	UE::Trace::FStatistics Stats;
+	UE::Trace::GetStatistics(Stats);
+	TraceAuxiliaryEmitStats(Stats);
+#endif
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void TraceAuxiliaryOnEndFrameCallback()
+{
+	// This is called at end of each frame.
+
+	// Reset the trace update callback. From now on, we only trace stats once per frame.
+	UE::Trace::SetUpdateCallback(nullptr);
+
+#if UE_TRACEAUX_EMIT_STAT_COUNTERS || UE_TRACEAUX_EMIT_TRACE_COUNTERS || UE_TRACEAUX_EMIT_LLM_STATS
+	UE::Trace::FStatistics Stats;
+	UE::Trace::GetStatistics(Stats);
+	TraceAuxiliaryEmitStats(Stats);
+#endif
+
+#if UE_TRACEAUX_EMIT_CSV_STATS && TRACE_PRIVATE_STATISTICS
+	// Only publish CSV stats if we have ever run tracing in order to reduce overhead in most runs.
+	static bool bDoCsvStats = false;
+	if (UE::Trace::IsTracing() || bDoCsvStats)
+	{
+		bDoCsvStats = true;
+
+#if !(UE_TRACEAUX_EMIT_STAT_COUNTERS || UE_TRACEAUX_EMIT_TRACE_COUNTERS || UE_TRACEAUX_EMIT_LLM_STATS)
+		UE::Trace::FStatistics Stats;
+		UE::Trace::GetStatistics(Stats);
+#endif
+
+		CSV_CUSTOM_STAT(Trace, MemoryUsedMb,	double(Stats.MemoryUsed) / 1024.0 / 1024.0, ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(Trace, BlockPoolMb,		double(Stats.BlockPoolAllocated) / 1024.0 / 1024.0, ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(Trace, FixedBuffersMb,	double(Stats.FixedBufferAllocated) / 1024.0 / 1024.0, ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(Trace, SharedBuffersMb,	double(Stats.SharedBufferAllocated) / 1024.0 / 1024.0, ECsvCustomStatOp::Set);
+		CSV_CUSTOM_STAT(Trace, CacheMb,			double(Stats.CacheAllocated) / 1024.0 / 1024.0, ECsvCustomStatOp::Set);
+	}
+#endif
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void FTraceAuxiliaryImpl::RegisterEndFrameCallbacks()
+{
+	// Always register end frame updates. This path is short circuited if a worker thread exists.
+	// If the worker thread is disabled, pump the update from end frame.
+	FCoreDelegates::OnEndFrame.AddStatic(UE::Trace::Update);
+
+	// Update stats every frame.
+	FCoreDelegates::OnEndFrame.AddStatic(TraceAuxiliaryOnEndFrameCallback);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void TraceAuxiliaryOnConnectionCallback()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_OnConnection);
 	FTraceAuxiliary::OnConnection.Broadcast();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void OnMessageCallback(const UE::Trace::FMessageEvent& Message)
+void TraceAuxiliaryOnMessageCallback(const UE::Trace::FMessageEvent& Message)
 {
 	#define LOG_WITH_VERBOSITY(Verbosity, Text) \
 		UE_LOG(LogTrace, Verbosity, TEXT("%s"), Text)
@@ -952,7 +1047,7 @@ void OnMessageCallback(const UE::Trace::FMessageEvent& Message)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void OnScopeBeginCallback(const ANSICHAR* ScopeName)
+void TraceAuxiliaryOnScopeBeginCallback(const ANSICHAR* ScopeName)
 {
 #if CPUPROFILERTRACE_ENABLED
 	FCpuProfilerTrace::OutputBeginDynamicEvent(ScopeName);
@@ -960,7 +1055,7 @@ void OnScopeBeginCallback(const ANSICHAR* ScopeName)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void OnScopeEndCallback()
+void TraceAuxiliaryOnScopeEndCallback()
 {
 #if CPUPROFILERTRACE_ENABLED
 	FCpuProfilerTrace::OutputEndEvent();
@@ -968,7 +1063,7 @@ void OnScopeEndCallback()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-static void SetupInitFromConfig(UE::Trace::FInitializeDesc& OutDesc)
+static void TraceAuxiliarySetupInitFromConfig(UE::Trace::FInitializeDesc& OutDesc)
 {
 	if (!GConfig)
 	{
@@ -1120,13 +1215,24 @@ static void TraceAuxiliaryStatus()
 	UE::Trace::FStatistics Stats;
 	UE::Trace::GetStatistics(Stats);
 	constexpr double MiB = 1.0 / (1024.0 * 1024.0);
-	UE_LOG(LogConsoleResponse, Display, TEXT("- Memory used: %.02f MiB"),
+	UE_LOG(LogConsoleResponse, Display, TEXT("- Memory Used: %.02f MiB"),
 		double(Stats.MemoryUsed) * MiB);
-	UE_LOG(LogConsoleResponse, Display, TEXT("- Important Events cache: %.02f MiB (%.02f MiB used + %0.02f MiB unused | %0.02f MiB waste)"),
+	UE_LOG(LogConsoleResponse, Display, TEXT("- Block Pool: %.02f MiB"),
+		double(Stats.BlockPoolAllocated) * MiB);
+	UE_LOG(LogConsoleResponse, Display, TEXT("- Fixed Buffers: %.02f MiB"),
+		double(Stats.FixedBufferAllocated) * MiB);
+	UE_LOG(LogConsoleResponse, Display, TEXT("- Shared Buffers: %.02f MiB"),
+		double(Stats.SharedBufferAllocated) * MiB);
+	UE_LOG(LogConsoleResponse, Display, TEXT("- Important Events Cache: %.02f MiB (%.02f MiB used + %0.02f MiB unused | %0.02f MiB waste)"),
 		double(Stats.CacheAllocated) * MiB,
 		double(Stats.CacheUsed) * MiB,
 		double(Stats.CacheAllocated - Stats.CacheUsed) * MiB,
 		double(Stats.CacheWaste) * MiB);
+	UE_LOG(LogConsoleResponse, Display, TEXT("- Emitted: %.02f MiB"),
+		double(Stats.BytesEmitted) * MiB);
+	UE_LOG(LogConsoleResponse, Display, TEXT("- Traced: %.02f MiB (-%llu bytes)"),
+		double(Stats.BytesTraced) * MiB,
+		Stats.BytesEmitted - Stats.BytesTraced);
 	UE_LOG(LogConsoleResponse, Display, TEXT("- Sent: %.02f MiB"),
 		double(Stats.BytesSent) * MiB);
 
@@ -1547,7 +1653,7 @@ bool FTraceAuxiliary::Start(EConnectionType Type, const TCHAR* Target, const TCH
 #if UE_TRACE_ENABLED
 	// Use StartCustom function to start a custom trace
 	check(Type != EConnectionType::Relay);
-	
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_Start);
 
 	if (!TraceAuxiliaryStartShared(Channels, Options, LogCategory))
@@ -1577,12 +1683,12 @@ bool FTraceAuxiliary::Relay(UPTRINT Handle, UE::Trace::IoWriteFunc WriteFunc, UE
 {
 #if UE_TRACE_ENABLED
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_Start);
-	
+
 	if (!TraceAuxiliaryStartShared(Channels, Options, LogTrace))
 	{
 		return false;
 	}
-	
+
 	uint16 SendFlags = (Options && Options->bExcludeTail) ? UE::Trace::FSendFlags::ExcludeTail : 0;
 	return GTraceAuxiliary.ConnectRelay(Handle, WriteFunc, CloseFunc, SendFlags);
 #else
@@ -1688,7 +1794,7 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 	{
 		return;
 	}
-	
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_Init);
 	UE_MEMSCOPE(TRACE_TAG);
 
@@ -1704,7 +1810,7 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 #if UE_TRACE_ENABLED
 
 	// Setup message callback so we get feedback from TraceLog
-	UE::Trace::SetMessageCallback(&OnMessageCallback);
+	UE::Trace::SetMessageCallback(&TraceAuxiliaryOnMessageCallback);
 
 	FParse::Bool(CommandLine, TEXT("-traceautostart="), GTraceAutoStart);
 	UE_LOG(LogTrace, Verbose, TEXT("Trace auto start = %d."), GTraceAutoStart);
@@ -1724,7 +1830,7 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 	bInitialized = true;
 
 	UE_LOG(LogTrace, Log, TEXT("Initializing trace..."));
-	
+
 	const TCHAR* AppName = TEXT(UE_APP_NAME);
 	const TCHAR* ProjectName = TEXT("");
 #if IS_MONOLITHIC && !IS_PROGRAM
@@ -1780,21 +1886,28 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 	bool bShouldStartWorkerThread = false;
 	StartFromCommandlineArguments(CommandLine, bShouldStartWorkerThread);
 
+	// Emit empty stats once (to ensure all stats/counters start from zero).
+	{
+		UE::Trace::FStatistics Stats;
+		TraceAuxiliaryEmitStats(Stats);
+	}
+
 	// Initialize Trace. The settings are stored in a static for posterity.
 	UE::Trace::FInitializeDesc& Desc = GInitializeDesc;
 	if (FParse::Param(CommandLine, TEXT("tracescopes")))
 	{
-		Desc.OnScopeBeginFunc = &OnScopeBeginCallback;
-		Desc.OnScopeEndFunc = &OnScopeEndCallback;
+		Desc.OnScopeBeginFunc = &TraceAuxiliaryOnScopeBeginCallback;
+		Desc.OnScopeEndFunc = &TraceAuxiliaryOnScopeEndCallback;
 	}
 #if WITH_EDITOR
 	Desc.TailSizeBytes = 32 << 20;
 #endif
-	SetupInitFromConfig(Desc);
+	TraceAuxiliarySetupInitFromConfig(Desc);
 
 	Desc.bUseWorkerThread = bShouldStartWorkerThread;
 	Desc.bUseImportantCache = (FParse::Param(CommandLine, TEXT("tracenocache")) == false);
-	Desc.OnConnectionFunc = &OnConnectionCallback;
+	Desc.OnConnectionFunc = &TraceAuxiliaryOnConnectionCallback;
+	Desc.OnUpdateFunc = &TraceAuxiliaryOnTraceUpdateCallback;
 
 	FGuid SessionGuid;
 	if (!FParse::Value(CommandLine, TEXT("-tracesessionguid="), SessionGuid))
@@ -1836,8 +1949,8 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 	// Setup known on connection callbacks
 	OnConnection.AddStatic(FStringTrace::OnConnection);
 
-	// Always register end frame updates. This path is short circuited if a worker thread exists.
-	GTraceAuxiliary.StartEndFramePump();
+	// Register end frame callbacks
+	GTraceAuxiliary.RegisterEndFrameCallbacks();
 
 	// Initialize callstack tracing with the regular malloc (it might have already been initialized by memory tracing).
 	CallstackTrace_Create(GMalloc);
@@ -1848,10 +1961,6 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 	FParse::Value(CommandLine, TEXT("-samplinginterval="), Microseconds);
 	FPlatformEventsTrace::Init(Microseconds);
 	FPlatformEventsTrace::PostInit();
-
-#if CSV_PROFILER_STATS
-	FCoreDelegates::OnEndFrame.AddRaw(&GTraceAuxiliary, &FTraceAuxiliaryImpl::UpdateCsvStats);
-#endif
 
 	if (GTraceAutoStart)
 	{
@@ -2290,3 +2399,5 @@ bool FTraceServerControls::Stop()
 }
 
 #endif // UE_TRACE_SERVER_CONTROLS_ENABLED
+
+////////////////////////////////////////////////////////////////////////////////

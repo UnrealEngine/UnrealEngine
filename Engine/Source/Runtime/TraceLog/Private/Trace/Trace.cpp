@@ -16,6 +16,7 @@ namespace Private
 
 ////////////////////////////////////////////////////////////////////////////////
 void	Message_SetCallback(OnMessageFunc Callback);
+void	Writer_SetUpdateCallback(OnUpdateFunc Callback);
 void	Writer_MemorySetHooks(AllocFunc, FreeFunc);
 void	Writer_Initialize(const FInitializeDesc&);
 void	Writer_WorkerCreate();
@@ -25,7 +26,7 @@ bool	Writer_SendTo(const ANSICHAR*, uint32, uint32);
 bool	Writer_WriteTo(const ANSICHAR*, uint32);
 bool	Writer_RelayTo(UPTRINT, IoWriteFunc, IoCloseFunc, uint16);
 bool	Writer_WriteSnapshotTo(const ANSICHAR*);
-bool	Writer_SendSnapshotTo(const ANSICHAR*, uint32);	
+bool	Writer_SendSnapshotTo(const ANSICHAR*, uint32);
 bool	Writer_IsTracing();
 bool	Writer_IsTracingTo(uint32 (&OutSessionGuid)[4], uint32 (&OutTraceGuid)[4]);
 bool	Writer_Stop();
@@ -64,6 +65,12 @@ void SetMemoryHooks(AllocFunc Alloc, FreeFunc Free)
 void SetMessageCallback(OnMessageFunc MessageFunc)
 {
 	Private::Message_SetCallback(MessageFunc);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+void SetUpdateCallback(OnUpdateFunc UpdateFunc)
+{
+	Private::Writer_SetUpdateCallback(UpdateFunc);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -146,7 +153,7 @@ bool IsTracingTo(uint32 (&OutSessionGuid)[4], uint32 (&OutTraceGuid)[4])
 {
 	return Private::Writer_IsTracingTo(OutSessionGuid, OutTraceGuid);
 }
-	
+
 ////////////////////////////////////////////////////////////////////////////////
 bool Stop()
 {
@@ -201,7 +208,7 @@ void StartWorkerThread()
 {
 	Private::Writer_WorkerCreate();
 }
-	
+
 ////////////////////////////////////////////////////////////////////////////////
 FChannel* FindChannel(const TCHAR* ChannelName)
 {
@@ -209,7 +216,7 @@ FChannel* FindChannel(const TCHAR* ChannelName)
 	ToAnsiCheap(ChannelNameA, ChannelName);
 	return FChannel::FindChannel(ChannelNameA);
 }
-	
+
 ////////////////////////////////////////////////////////////////////////////////
 FChannel* FindChannel(FChannelId ChannelId)
 {
@@ -234,7 +241,7 @@ UE_TRACE_MINIMAL_EVENT_END()
 UE_TRACE_MINIMAL_EVENT_BEGIN($Trace, ThreadGroupEnd, NoSync|Important)
 UE_TRACE_MINIMAL_EVENT_END()
 
-	
+
 ////////////////////////////////////////////////////////////////////////////////
 void ThreadRegister(const TCHAR* Name, uint32 SystemId, int32 SortHint)
 {

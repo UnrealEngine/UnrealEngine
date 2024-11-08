@@ -53,8 +53,8 @@ enum AnsiString {};
 enum WideString {};
 
 // Reference to a definition event.
-template<typename IdType>	
-struct TEventRef 
+template<typename IdType>
+struct TEventRef
 {
 	using ReferenceType = IdType;
 
@@ -98,7 +98,7 @@ inline uint64 TEventRef<uint64>::GetHash() const
 }
 
 typedef TEventRef<uint8> FEventRef8;
-typedef TEventRef<uint16> FEventRef16;	
+typedef TEventRef<uint16> FEventRef16;
 typedef TEventRef<uint32> FEventRef32;
 typedef TEventRef<uint64> FEventRef64;
 
@@ -107,8 +107,6 @@ TEventRef<IdType> MakeEventRef(IdType InId, uint32 InTypeId)
 {
 	return TEventRef<IdType>(InId, InTypeId);
 }
-
-using OnConnectFunc = void(void);
 
 enum class EMessageType : uint8
 {
@@ -135,7 +133,7 @@ enum class EMessageType : uint8
 	FatalStart			= 0x40,
 	OOMFatal,
 };
-	
+
 struct FMessageEvent
 {
 	/** Type of message */
@@ -147,6 +145,8 @@ struct FMessageEvent
 };
 
 using OnMessageFunc = void(const FMessageEvent&);
+using OnConnectFunc = void(void);
+using OnUpdateFunc = void(void);
 using OnScopeBeginFunc = void(const ANSICHAR*);
 using OnScopeEndFunc = void(void);
 
@@ -158,6 +158,7 @@ struct FInitializeDesc
 	bool				bUseImportantCache	= true;
 	uint32				SessionGuid[4]		= {0,0,0,0}; // leave as zero to generate random
 	OnConnectFunc*		OnConnectionFunc	= nullptr;
+	OnUpdateFunc*		OnUpdateFunc		= nullptr;
 	OnScopeBeginFunc*	OnScopeBeginFunc	= nullptr;
 	OnScopeEndFunc*		OnScopeEndFunc		= nullptr;
 };
@@ -174,11 +175,11 @@ struct FChannelInfo
 };
 
 class FChannel;
-	
+
 typedef void*		AllocFunc(SIZE_T, uint32);
 typedef void		FreeFunc(void*, SIZE_T);
 typedef void		ChannelIterFunc(const ANSICHAR*, bool, void*);
-/*  The callback provides information about a channel and a user provided pointer. 
+/*  The callback provides information about a channel and a user provided pointer.
 	Returning false from the callback will stop the enumeration */
 typedef bool		ChannelIterCallback(const FChannelInfo& Info, void*/*User*/);
 typedef bool		IoWriteFunc(UPTRINT Handle, const void* Data, uint32 Size);
@@ -207,8 +208,9 @@ struct FSendFlags
 
 UE_TRACE_API void	SetMemoryHooks(AllocFunc Alloc, FreeFunc Free) UE_TRACE_IMPL();
 UE_TRACE_API void	SetMessageCallback(OnMessageFunc MessageFunc) UE_TRACE_IMPL();
+UE_TRACE_API void	SetUpdateCallback(OnUpdateFunc UpdateFunc) UE_TRACE_IMPL();
 UE_TRACE_API void	Initialize(const FInitializeDesc& Desc) UE_TRACE_IMPL();
-UE_TRACE_API void	StartWorkerThread() UE_TRACE_IMPL();	
+UE_TRACE_API void	StartWorkerThread() UE_TRACE_IMPL();
 UE_TRACE_API void	Shutdown() UE_TRACE_IMPL();
 UE_TRACE_API void	Panic() UE_TRACE_IMPL();
 UE_TRACE_API void	Update() UE_TRACE_IMPL();
@@ -217,7 +219,7 @@ UE_TRACE_API bool	SendTo(const TCHAR* Host, uint32 Port=0, uint16 Flags=FSendFla
 UE_TRACE_API bool	WriteTo(const TCHAR* Path, uint16 Flags=FSendFlags::None) UE_TRACE_IMPL(false);
 UE_TRACE_API bool	RelayTo(UPTRINT InHandle, IoWriteFunc WriteFunc, IoCloseFunc CloseFunc, uint16 Flags = FSendFlags::None) UE_TRACE_IMPL(false);
 UE_TRACE_API bool	WriteSnapshotTo(const TCHAR* Path) UE_TRACE_IMPL(false);
-UE_TRACE_API bool	SendSnapshotTo(const TCHAR* Host, uint32 Port) UE_TRACE_IMPL(false);	
+UE_TRACE_API bool	SendSnapshotTo(const TCHAR* Host, uint32 Port) UE_TRACE_IMPL(false);
 UE_TRACE_API bool	IsTracing() UE_TRACE_IMPL(false);
 UE_TRACE_API bool	IsTracingTo(uint32 (&OutSessionGuid)[4], uint32 (&OutTraceGuid)[4]) UE_TRACE_IMPL(false);
 UE_TRACE_API bool	Stop() UE_TRACE_IMPL(false);
@@ -228,7 +230,7 @@ UE_TRACE_API void	EnumerateChannels(ChannelIterCallback IterFunc, void* User) UE
 UE_TRACE_API void	ThreadRegister(const TCHAR* Name, uint32 SystemId, int32 SortHint) UE_TRACE_IMPL();
 UE_TRACE_API void	ThreadGroupBegin(const TCHAR* Name) UE_TRACE_IMPL();
 UE_TRACE_API void	ThreadGroupEnd() UE_TRACE_IMPL();
-	
+
 UE_TRACE_API FChannel* FindChannel(const TCHAR* ChannelName) UE_TRACE_IMPL(nullptr);
 UE_TRACE_API FChannel* FindChannel(FChannelId ChannelId) UE_TRACE_IMPL(nullptr);
 
