@@ -33,7 +33,6 @@ namespace UE::Navigation::ModComponent::Private
 		if (AreaClassToReplace)
 		{
 			AreaNavModifier.SetAreaClassToReplace(AreaClassToReplace);
-			AreaNavModifier.SetApplyMode(ENavigationAreaMode::Replace);
 		}
 		return AreaNavModifier;
 	}

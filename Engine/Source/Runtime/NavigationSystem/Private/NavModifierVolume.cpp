@@ -129,7 +129,6 @@ void ANavModifierVolume::GetNavigationData(FNavigationRelevantData& Data) const
 			if (AreaClassToReplace)
 			{
 				AreaMod.SetAreaClassToReplace(AreaClassToReplace);
-				AreaMod.SetApplyMode(ENavigationAreaMode::Replace);
 			}
 			Data.Modifiers.SetMaskFillCollisionUnderneathForNavmesh(true);
 			Data.Modifiers.Add(AreaMod);
