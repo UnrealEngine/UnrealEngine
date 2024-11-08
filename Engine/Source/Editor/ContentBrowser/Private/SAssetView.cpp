@@ -3153,14 +3153,14 @@ void SAssetView::ToggleFilteringRecursively()
 
 bool SAssetView::ShouldFilterRecursively() const
 {
+	// Quick check for conditions that activate the recursive filtering
+	if (bUserSearching)
+	{
+		return true;
+	}
+
 	if (IsFilteringRecursively())
 	{
-		// Quick check for conditions that activate the recursive filtering
-		if (bUserSearching)
-		{
-			return true;
-		}
-
 		if (!BackendFilter.IsEmpty() )
 		{
 			return true;
