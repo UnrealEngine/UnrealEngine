@@ -169,12 +169,14 @@ namespace uba
 			Client(const Guid& uid_, u32 id_) : uid(uid_), id(id_) {}
 			Guid uid;
 			u32 id;
+			Atomic<u32> refCount;
 			Atomic<u32> connectionCount;
 			Atomic<u64> sendBytes;
 			Atomic<u64> recvBytes;
 		};
 		ReaderWriterLock m_clientsLock;
 		UnorderedMap<u32, Client> m_clients;
+		u32 m_clientCounter = 0;
 
 		Timer m_sendTimer;
 		Timer m_encryptTimer;
