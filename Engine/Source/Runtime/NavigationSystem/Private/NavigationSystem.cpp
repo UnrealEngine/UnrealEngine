@@ -921,7 +921,10 @@ UNavigationSystemV1::UNavigationSystemV1(const FObjectInitializer& ObjectInitial
 
 void UNavigationSystemV1::FinishDestroy()
 {
-	CleanUp();
+	if (HasAnyFlags(RF_ClassDefaultObject) == false)
+	{
+		CleanUp(FNavigationSystem::ECleanupMode::CleanupUnsafe);
+	}
 	Super::FinishDestroy();
 }
 
