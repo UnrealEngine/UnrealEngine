@@ -299,17 +299,7 @@ void FRayTracingGeometryManager::ReleaseRayTracingGeometryHandle(RayTracingGeome
 	FRegisteredGeometry& RegisteredGeometry = RegisteredGeometries[Handle];
 
 	// Cancel associated streaming request if currently in-flight
-	if (RegisteredGeometry.StreamingRequestIndex != INDEX_NONE)
-	{
-		FStreamingRequest& StreamingRequest = StreamingRequests[RegisteredGeometry.StreamingRequestIndex];
-		check(StreamingRequest.GeometryHandle == Handle);
-
-		// TODO: Reset on a worker thread 
-		// because it can cause the render thread to block waiting for IO request to complete
-		StreamingRequest.Reset();
-
-		RegisteredGeometry.StreamingRequestIndex = INDEX_NONE;
-	}
+	CancelStreamingRequest(RegisteredGeometry);
 
 	if (RegisteredGeometry.Geometry->GroupHandle != INDEX_NONE)
 	{
@@ -394,22 +384,11 @@ void FRayTracingGeometryManager::SetRayTracingGeometryGroupCurrentFirstLODIndex(
 
 			if (!RegisteredGeometry.Geometry->IsEvicted())
 			{
+				// Cancel associated streaming request if currently in-flight
+				CancelStreamingRequest(RegisteredGeometry);
+
 				// TODO: call FRayTracingStreamableAsset::ReleaseForStreaming(...) instead
 				RegisteredGeometry.Geometry->ReleaseRHIForStreaming(Batcher);
-
-				if (RegisteredGeometry.StreamingRequestIndex != INDEX_NONE)
-				{
-					// cancel and reset pending streaming request
-
-					FStreamingRequest& StreamingRequest = StreamingRequests[RegisteredGeometry.StreamingRequestIndex];
-					checkf(StreamingRequest.GeometryHandle == GeometryHandle, TEXT("Unexpected ray tracing geometry streaming request owner."));
-
-					// TODO: Reset on a worker thread 
-					// because it can cause the render thread to block waiting for IO request to complete
-					StreamingRequest.Reset();
-
-					RegisteredGeometry.StreamingRequestIndex = INDEX_NONE;
-				}
 			}
 		}
 	}
@@ -924,6 +903,7 @@ bool FRayTracingGeometryManager::RequestRayTracingGeometryStreamIn(FRHICommandLi
 		RegisteredGeometry.StreamingRequestIndex = NextStreamingRequestIndex;
 
 		FStreamingRequest& StreamingRequest = StreamingRequests[NextStreamingRequestIndex];
+		checkf(!StreamingRequest.IsValid(), TEXT("Unused streaming request are expected to be in invalid state."));
 		NextStreamingRequestIndex = (NextStreamingRequestIndex + 1) % GRayTracingStreamingMaxPendingRequests;
 		++NumStreamingRequests;
 
@@ -972,15 +952,17 @@ void FRayTracingGeometryManager::ProcessCompletedStreamingRequests(FRHICommandLi
 		const int32 PendingRequestIndex = (StartPendingRequestIndex + Index) % GRayTracingStreamingMaxPendingRequests;
 		FStreamingRequest& PendingRequest = StreamingRequests[PendingRequestIndex];
 
-		if (!PendingRequest.IsValid())
-		{
-			++NumCompletedRequests;
-			continue;
-		}
+		checkf(PendingRequest.IsValid(), TEXT("Pending streaming request should be valid."));
 
 		if (PendingRequest.Request.IsCompleted())
 		{
 			++NumCompletedRequests;
+
+			if (PendingRequest.bCancelled)
+			{
+				PendingRequest.Reset();
+				continue;
+			}
 
 			FRegisteredGeometry& RegisteredGeometry = RegisteredGeometries[PendingRequest.GeometryHandle];
 
@@ -990,11 +972,9 @@ void FRayTracingGeometryManager::ProcessCompletedStreamingRequests(FRHICommandLi
 
 			if (RegisteredGeometry.Geometry->IsEvicted() || RegisteredGeometry.Geometry->LODIndex < Group.CurrentFirstLODIdx)
 			{
-				// skip if geometry was evicted while streaming request was being processed
-				continue;
+				// do nothing since geometry was evicted while streaming request was being processed
 			}
-
-			if (!PendingRequest.Request.IsOk())
+			else if (!PendingRequest.Request.IsOk())
 			{
 				// Retry if IO request failed for some reason
 				RegisteredGeometry.StreamableAsset->IssueRequest(PendingRequest.Request, PendingRequest.RequestBuffer);
@@ -1021,6 +1001,20 @@ void FRayTracingGeometryManager::ProcessCompletedStreamingRequests(FRHICommandLi
 	NumStreamingRequests -= NumCompletedRequests;
 
 	SET_DWORD_STAT(STAT_RayTracingInflightStreamingRequests, NumStreamingRequests);
+}
+
+void FRayTracingGeometryManager::CancelStreamingRequest(FRegisteredGeometry& RegisteredGeometry)
+{
+	if (RegisteredGeometry.StreamingRequestIndex != INDEX_NONE)
+	{
+		FStreamingRequest& StreamingRequest = StreamingRequests[RegisteredGeometry.StreamingRequestIndex];
+		checkf(StreamingRequest.GeometryHandle == RegisteredGeometry.Geometry->RayTracingGeometryHandle,
+			TEXT("Ray tracing geometry streaming request owner mismatch (expected %d, got %d)."), RegisteredGeometry.Geometry->RayTracingGeometryHandle, StreamingRequest.GeometryHandle);
+
+		StreamingRequest.Cancel();
+
+		RegisteredGeometry.StreamingRequestIndex = INDEX_NONE;
+	}
 }
 
 void FRayTracingGeometryManager::BoostPriority(BuildRequestIndex InRequestIndex, float InBoostValue)

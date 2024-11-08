@@ -288,13 +288,13 @@ static TAutoConsoleVariable<int32> CVarStreamingStressTest(
 	ECVF_Cheat);
 
 static TAutoConsoleVariable<int32> CVarStreamingStressTestExtraIOLatency(
-	TEXT("r.Streaming.StressTest.ExtaIOLatency"),
+	TEXT("r.Streaming.StressTest.ExtraIOLatency"),
 	10,
 	TEXT("An extra latency in milliseconds for each stream-in request when doing the stress test."),
 	ECVF_Cheat);
 
 static TAutoConsoleVariable<int32> CVarStreamingStressTestRayTracingExtraIOLatency(
-	TEXT("r.Streaming.StressTest.RayTracing.ExtaIOLatency"),
+	TEXT("r.Streaming.StressTest.RayTracing.ExtraIOLatency"),
 	0,
 	TEXT("An extra latency in milliseconds for each ray tracing stream-in request when doing the stress test."),
 	ECVF_Cheat);

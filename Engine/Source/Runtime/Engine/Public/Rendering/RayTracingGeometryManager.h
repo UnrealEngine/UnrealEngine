@@ -129,23 +129,35 @@ private:
 		FIoBuffer RequestBuffer;
 		FBulkDataBatchRequest Request;
 
-		RayTracingGeometryHandle GeometryHandle;
+		RayTracingGeometryHandle GeometryHandle = INDEX_NONE;
 
-		bool IsValid() const { return GeometryHandle != INDEX_NONE; }
+		bool bCancelled = false;
 
-		void Reset()
+		bool IsValid() const { return (GeometryHandle != INDEX_NONE) || bCancelled; }
+
+		void Cancel()
 		{
 			GeometryHandle = INDEX_NONE;
+			bCancelled = true;
 
 			if (Request.IsPending())
 			{
 				Request.Cancel();
-				Request.Wait(); // Even after calling Cancel(), we still need to Wait() before we can touch the RequestBuffer.
 			}
+		}
+
+		void Reset()
+		{
+			GeometryHandle = INDEX_NONE;
+			bCancelled = false;
+
+			checkf(!Request.IsPending(), TEXT("Can't cancel ray tracing geometry streaming request that is still in-flight."));
 			Request.Reset();
 			RequestBuffer = {};
 		}
 	};
+
+	void CancelStreamingRequest(FRegisteredGeometry& RegisteredGeometry);
 
 	TSparseArray<FRayTracingGeometryGroup> RegisteredGroups;
 
