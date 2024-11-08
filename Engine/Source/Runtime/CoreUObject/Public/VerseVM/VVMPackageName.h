@@ -23,13 +23,9 @@ public:
 	static FString GetVersePackageNameForAssets(const TCHAR* MountPointName);
 	static FString GetVersePackageDirForContent(const TCHAR* MountPointName);
 	static FString GetVersePackageDirForAssets(const TCHAR* MountPointName);
-	static FString GetUClassPackagePath(const TCHAR* VersePackageName, const TCHAR* QualifiedClassName, EVersePackageType* OutPackageType = nullptr);
-	static FString GetUClassPackagePathForVni(const TCHAR* MountPointName, const TCHAR* CppModuleName);
-	static FString GetUClassPackagePathForContent(const TCHAR* MountPointName, const TCHAR* QualifiedClassName);
-	static FString GetUClassPackagePathForAssets(const TCHAR* MountPointName, const TCHAR* QualifiedClassName);
 
 	// The following methods don't have a Verse::Names version yet
-	static FName GetVersePackageNameFromUClassPackagePath(FName UClassPackagePath, EVersePackageType* OutPackageType = nullptr); // Reverse of what the above function does
+	static FName GetVersePackageNameFromUPackagePath(FName UPackagePath, EVersePackageType* OutPackageType = nullptr);
 	static FString GetMountPointName(const TCHAR* VersePackageName);
 	static FName GetCppModuleName(const TCHAR* VersePackageName);
 	static EVersePackageType GetPackageType(const TCHAR* VersePackageName);

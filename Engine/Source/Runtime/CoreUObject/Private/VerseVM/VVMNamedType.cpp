@@ -3,8 +3,9 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMNamedType.h"
 #include "UObject/Class.h"
+#include "UObject/CoreRedirects.h"
+#include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMPackage.h"
-#include "VerseVM/VVMPackageName.h"
 #include "VerseVM/VVMProgram.h"
 
 namespace Verse
@@ -15,71 +16,91 @@ DEFINE_DERIVED_VCPPCLASSINFO(VNamedType)
 template <typename TVisitor>
 void VNamedType::VisitReferencesImpl(TVisitor& Visitor)
 {
-	Visitor.Visit(Name, TEXT("Name"));
-	Visitor.Visit(UEMangledName, TEXT("UEMangledName"));
-	Visitor.Visit(Scope, TEXT("Scope"));
-	Visitor.Visit(AssociatedUEType, TEXT("AssociatedUEType"));
+	Visitor.Visit(Package, TEXT("Package"));
+	Visitor.Visit(RelativePath, TEXT("RelativePath"));
+	Visitor.Visit(BaseName, TEXT("BaseName"));
 	Visitor.Visit(AttributeIndices, TEXT("AttributeIndices"));
 	Visitor.Visit(Attributes, TEXT("Attributes"));
+	Visitor.Visit(AssociatedUEType, TEXT("AssociatedUEType"));
 }
 
-FUtf8StringView VNamedType::GetBaseName() const
-{
-	FUtf8StringView ScratchName = GetName();
-	if (ScratchName.Len() > 0)
-	{
-		int StartOfName = ScratchName.Find(":)");
-		StartOfName = StartOfName == INDEX_NONE ? 0 : StartOfName + 2;
-		int EndOfName = ScratchName.Find("(", StartOfName);
-		EndOfName = EndOfName == INDEX_NONE ? ScratchName.Len() : EndOfName;
-		ScratchName = ScratchName.SubStr(StartOfName, EndOfName - StartOfName);
-	}
-	return ScratchName;
-}
-
-VNamedType::VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UField* InImportType, VArray* InName, VArray* InUEMangledName, bool bInNativeBound)
+VNamedType::VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InPackage, VArray* InRelativePath, VArray* InBaseName, VArray* InAttributeIndices, VArray* InAttributes, UField* InImportType, bool bInNativeBound)
 	: VType(Context, EmergentType)
-	, Scope(Context, InScope)
+	, Package(Context, InPackage)
+	, RelativePath(Context, InRelativePath)
+	, BaseName(Context, InBaseName)
 	, AttributeIndices(Context, InAttributeIndices)
 	, Attributes(Context, InAttributes)
-	, Name(Context, InName)
-	, UEMangledName(Context, InUEMangledName)
 	, bNativeBound(bInNativeBound)
 {
 	if (InImportType != nullptr)
 	{
-		SetUEType(Context, InImportType);
-		Scope->NotifyUsedImport(Context, this);
+		AssociatedUEType.Set(Context, InImportType);
+		Package->NotifyUsedImport(Context, this);
 	}
 }
 
-void VNamedType::SetUEType(FAllocationContext Context, UField* UEType)
+void VNamedType::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
-	AssociatedUEType.Set(Context, UEType);
+	AppendQualifiedName(Builder);
 }
 
-VNamedType::FPackageInfo VNamedType::GetOrCreateUPackage(FAllocationContext Context) const
+void VNamedType::AppendQualifiedName(FUtf8StringBuilderBase& Builder) const
 {
-	UPackage* Package = nullptr;
-	FUtf8StringView TypeName;
-	if (Scope)
+	Builder << "(";
+	Builder << Package->GetRootPath().AsStringView();
+	if (FUtf8StringView Path = RelativePath->AsStringView(); !Path.IsEmpty())
 	{
-		// If we do have a scope, the package name might be influenced by the qualified/mangled class name.
-		FUtf8StringView QualifiedTypeName = UEMangledName ? UEMangledName->AsStringView() : GetBaseName();
-		V_DIE_UNLESS(QualifiedTypeName.Len() > 0);
-		EVersePackageType PackageType;
-		FString PackageName = Verse::FPackageName::GetUClassPackagePath(*Scope->GetName().AsString(), *FString(QualifiedTypeName), &PackageType);
-		Package = Scope->GetOrCreateUPackage(Context, *PackageName);
-		TypeName = PackageType == EVersePackageType::VNI ? QualifiedTypeName : GetBaseName();
+		Builder << "/";
+		Builder << Path;
 	}
-	else
-	{
-		// If we have no scope, then use the transient package and the raw class name
-		Package = GetTransientPackage();
-		TypeName = GetBaseName();
-	}
+	Builder << ":)";
+	Builder << BaseName->AsStringView();
+}
 
-	return {Package, TypeName, FName(TypeName)};
+void VNamedType::AppendMangledName(FUtf8StringBuilderBase& Builder) const
+{
+	if (FUtf8StringView Path = RelativePath->AsStringView(); !Path.IsEmpty())
+	{
+		int32 Slash;
+		while (Path.FindChar(UTF8CHAR('/'), Slash))
+		{
+			Builder << Path.Left(Slash);
+			Builder << "_";
+			Path.RightChopInline(Slash + 1);
+		}
+		Builder << Path;
+		Builder << "_";
+	}
+	Builder << BaseName->AsStringView();
+}
+
+void VNamedType::AddRedirect(ECoreRedirectFlags Kind)
+{
+#if WITH_EDITORONLY_DATA
+	// Verse previously put each individual content and asset class in its own package.
+	// Redirect their old names to support uncooked data that was authored using them.
+
+	FUtf8StringView VersePackageName = Package->GetName().AsStringView();
+
+	EVersePackageType PackageType;
+	TUtf8StringBuilder<Verse::Names::DefaultNameLength> PackageName = Verse::Names::GetUPackagePath(VersePackageName, &PackageType);
+	if (PackageType != EVersePackageType::VNI)
+	{
+		TUtf8StringBuilder<Verse::Names::DefaultNameLength> MangledName;
+		AppendMangledName(MangledName);
+
+		// Redirect the package "/<plugin_name>/_Verse[/Assets]/<mangled_name>" to "/<plugin_name>/_Verse[/Assets]".
+		TUtf8StringBuilder<Verse::Names::DefaultNameLength> OldName(InPlace, PackageName, '/', MangledName);
+		TUtf8StringBuilder<Verse::Names::DefaultNameLength> NewName(InPlace, PackageName);
+		Package->AddRedirect(FCoreRedirect(ECoreRedirectFlags::Type_Package, FString(OldName), FString(NewName)));
+
+		// Redirect the type "<old_package>.<name>" to "<new_package>.<mangled_name>".
+		OldName << '.' << GetBaseName().AsStringView();
+		NewName << '.' << MangledName;
+		Package->AddRedirect(FCoreRedirect(Kind, FString(OldName), FString(NewName)));
+	}
+#endif
 }
 
 } // namespace Verse
