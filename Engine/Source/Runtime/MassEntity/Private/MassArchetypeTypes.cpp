@@ -4,6 +4,7 @@
 #include "MassEntityManager.h"
 #include "MassArchetypeData.h"
 #include "MassEntityUtils.h"
+#include "Containers/StridedView.h"
 
 //-----------------------------------------------------------------------------
 // FMassArchetypeHandle
