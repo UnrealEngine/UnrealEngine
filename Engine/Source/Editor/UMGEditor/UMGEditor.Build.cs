@@ -37,6 +37,7 @@ public class UMGEditor : ModuleRules
 				"EditorWidgets",
 				"KismetCompiler",
 				"BlueprintGraph",
+				"Blutility",
 				"GraphEditor",
 				"Kismet",  // for FWorkflowCentricApplication
 				"Projects",
