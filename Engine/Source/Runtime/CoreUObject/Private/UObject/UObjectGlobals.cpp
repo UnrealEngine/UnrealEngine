@@ -1287,22 +1287,16 @@ bool ResolveName2(UObject*& InPackage, FStringBuilderBase& InOutName, bool Creat
 			
 			if (!bIsScriptPackage && !InPackage)
 			{
-				UE_AUTORTFM_OPEN
-				{
-					InPackage = LoadPackage(Cast<UPackage>(InPackage), *PartialName, LoadFlags, nullptr, InstancingContext);
-				};
+				InPackage = LoadPackage(Cast<UPackage>(InPackage), *PartialName, LoadFlags, nullptr, InstancingContext);
 			}
 
 			if (!InPackage)
 			{
-				UE_AUTORTFM_OPEN
+				InPackage = CreatePackage(*PartialName);
+				if (bIsScriptPackage)
 				{
-					InPackage = CreatePackage(*PartialName);
-					if (bIsScriptPackage)
-					{
-						Cast<UPackage>(InPackage)->SetPackageFlags(PKG_CompiledIn);
-					}
-				};
+					Cast<UPackage>(InPackage)->SetPackageFlags(PKG_CompiledIn);
+				}
 			}
 
 			check(InPackage);

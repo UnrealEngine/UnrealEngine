@@ -628,10 +628,7 @@ UObject* FSoftObjectPath::TryLoad(FUObjectSerializeContext* InLoadContext) const
 			}
 #endif
 
-			UE_AUTORTFM_OPEN
-			{
-				LoadedObject = StaticLoadObject(UObject::StaticClass(), nullptr, *PathString, nullptr, LOAD_None, nullptr, true);
-			};
+			LoadedObject = StaticLoadObject(UObject::StaticClass(), nullptr, *PathString, nullptr, LOAD_None, nullptr, true);
 
 			// Look at core redirects if we didn't find the object
 			if (!LoadedObject && SoftObjectPath::bResolveCoreRedirects)
@@ -639,10 +636,7 @@ UObject* FSoftObjectPath::TryLoad(FUObjectSerializeContext* InLoadContext) const
 				FSoftObjectPath FixupObjectPath = *this;
 				if (FixupObjectPath.FixupCoreRedirects())
 				{
-					UE_AUTORTFM_OPEN
-					{
-						LoadedObject = LoadObject<UObject>(nullptr, *FixupObjectPath.ToString());
-					};
+					LoadedObject = LoadObject<UObject>(nullptr, *FixupObjectPath.ToString());
 				}
 			}
 

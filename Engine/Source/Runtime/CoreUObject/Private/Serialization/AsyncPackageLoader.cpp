@@ -248,13 +248,13 @@ void InitAsyncThread()
 
 			GPackageLoader.Reset(MakeAsyncPackageLoader2(FIoDispatcher::Get()));
 		}
+	}
 
 #if UE_AUTORTFM
-		// If we are using AutoRTFM we need to layer a transactionally safe package loader over
-		// whatever loader was to be used.
-		GPackageLoader.Reset(MakeTransactionallySafeAsyncPackageLoader(GPackageLoader.Release()));
+	// If we are using AutoRTFM we need to layer a transactionally safe package loader over
+	// whatever loader was to be used.
+	GPackageLoader.Reset(MakeTransactionallySafeAsyncPackageLoader(GPackageLoader.Release()));
 #endif
-	}
 
 	FPlatformAtomics::InterlockedIncrement(&GIsLoaderCreated);
 

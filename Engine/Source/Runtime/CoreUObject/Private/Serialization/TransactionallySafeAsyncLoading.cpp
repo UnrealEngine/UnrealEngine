@@ -35,7 +35,6 @@ public:
 
 	bool ShouldAlwaysLoadPackageAsync(const FPackagePath& PackagePath) override
 	{
-		AutoRTFM::UnreachableIfTransactional(UnreachableMessage);
 		return WrappedPackageLoader->ShouldAlwaysLoadPackageAsync(PackagePath);
 	}
 
