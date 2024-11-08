@@ -540,7 +540,11 @@ float FMacWindow::GetDPIScaleFactor() const
 {
 	// @TODO: UE-227397
 	// Currently using cached property to avoid triggering a MainThreadChecker issue.
-	return FPlatformApplicationMisc::IsHighDPIModeEnabled() ? (float)WindowHandle->CachedBackingScaleFactor : 1.0f;
+	if (WindowHandle && FPlatformApplicationMisc::IsHighDPIModeEnabled())
+	{
+		return (float)WindowHandle->CachedBackingScaleFactor;
+	}
+	return 1.0f;
 }
 
 void FMacWindow::SetNativeWindowButtonsVisibility(bool bVisible)
