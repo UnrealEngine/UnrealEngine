@@ -263,7 +263,7 @@ namespace HordeServer.Server
 
 				// Get a task for moving to the next item. This will only complete once the call has closed.
 				using CancellationTokenSource cancellationSource = CancellationTokenSource.CreateLinkedTokenSource(context.CancellationToken);
-				nextRequestTask = reader.MoveNext();
+				nextRequestTask = reader.MoveNext(cancellationSource.Token);
 				try
 				{
 					nextRequestTask = nextRequestTask.ContinueWith(task =>
@@ -319,20 +319,30 @@ namespace HordeServer.Server
 						response.Status = (RpcAgentStatus)agent.Status;
 						await writer.WriteAsync(response);
 					}
-				}
-				finally
-				{
+
 					// Wait for the client to close the stream
 					try
 					{
 						while (await nextRequestTask)
 						{
-							nextRequestTask = reader.MoveNext();
+							nextRequestTask = reader.MoveNext(cancellationSource.Token);
 						}
 					}
 					catch (Exception ex)
 					{
 						_logger.LogDebug(ex, "Ignoring exception while finishing UpdateSession request.");
+					}
+				}
+				finally
+				{
+					cancellationSource.Cancel();
+					try
+					{
+						await nextRequestTask;
+					}
+					catch (OperationCanceledException)
+					{
+						// Ignore
 					}
 				}
 			}
