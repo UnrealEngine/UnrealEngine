@@ -1011,6 +1011,10 @@ private:
 	/** The UHLODLayer in which this actor should be included. */
 	UPROPERTY(EditAnywhere, Category = HLOD, meta = (DisplayName = "HLOD Layer"))
 	TObjectPtr<class UHLODLayer> HLODLayer;
+
+	/** Temporary list of objects that were outered to this actor's external package. Used when detaching/attaching external actor packages during cook. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UObject>> ObjectsDetachedFromExternalPackage;
 #endif
 
 public:
@@ -2406,6 +2410,9 @@ public:
 	ENGINE_API virtual void PostEditMove(bool bFinished);
 #endif // WITH_EDITOR
 	//~ End UObject Interface
+
+	ENGINE_API virtual void PreSaveFromRoot(FObjectPreSaveRootContext ObjectSaveContext);
+	ENGINE_API virtual void PostSaveFromRoot(FObjectPostSaveRootContext ObjectSaveContext);
 
 #if WITH_EDITOR
 	ENGINE_API virtual bool CanEditChangeComponent(const UActorComponent* Component, const FProperty* InProperty) const;

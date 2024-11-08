@@ -873,10 +873,6 @@ private:
 
 	UPROPERTY(Transient)
 	TWeakObjectPtr<UObject> EditorPathOwner;
-
-	/** Temporary map of objects to their associated external packages. Used when detaching/attaching external actors packages during cook. */
-	UPROPERTY(Transient)
-	TMap<TObjectPtr<UObject>, TObjectPtr<UPackage>> ObjectsToExternalPackages;
 #endif // #if WITH_EDITORONLY_DATA
 
 	enum class ERouteActorInitializationState : uint8
@@ -939,6 +935,9 @@ public:
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	//~ End UObject Interface.
 
+	void PreSaveFromRoot(FObjectPreSaveRootContext ObjectSaveContext);
+	void PostSaveFromRoot(FObjectPostSaveRootContext ObjectSaveContext);
+	
 #if	WITH_EDITOR
 	//~Begin ITextureStreamingContainer Interface.
 	virtual void InitializeTextureStreamingContainer(uint32 InPackedTextureStreamingQualityLevelFeatureLevel) override;
@@ -1346,12 +1345,6 @@ public:
 	 * @return the created package
 	 */
 	static ENGINE_API UPackage* CreateActorPackage(UPackage* InLevelPackage, EActorPackagingScheme InActorPackagingScheme, const FString& InActorPath, const UObject* InMountPointContext = nullptr);
-
-	/**
-	 * Detach or reattach all level actors to from/to their external package
-	 * @param bReattach if false will detach actors from their external package until reattach is called, passing true will reattach actors, no-op for non external actors
-	 */
-	ENGINE_API void DetachAttachAllActorsPackages(bool bReattach);
 
 	/** 
 	*  Called after lighting was built and data gets propagated to this level

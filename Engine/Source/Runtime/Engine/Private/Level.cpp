@@ -496,6 +496,40 @@ void ULevel::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collecto
 	Super::AddReferencedObjects( This, Collector );
 }
 
+void ULevel::PreSaveFromRoot(FObjectPreSaveRootContext ObjectSaveContext)
+{
+	for (AActor* Actor : Actors)
+	{
+		if (Actor)
+		{
+			Actor->PreSaveFromRoot(ObjectSaveContext);
+		}
+	}
+
+	// Update components and keep track off whether we need to clean them up afterwards.
+	if(!bAreComponentsCurrentlyRegistered)
+	{
+		UpdateLevelComponents(true);
+		ObjectSaveContext.SetCleanupRequired(true);
+	}
+}
+
+void ULevel::PostSaveFromRoot(FObjectPostSaveRootContext ObjectSaveContext)
+{
+	if( ObjectSaveContext.IsCleanupRequired() )
+	{
+		ClearLevelComponents();
+	}
+
+	for (AActor* Actor : Actors)
+	{
+		if (Actor)
+		{
+			Actor->PostSaveFromRoot(ObjectSaveContext);
+		}
+	}
+}
+
 bool ULevel::TryAddActorToList(AActor* InActor, bool bAddUnique)
 {
 	bool bResult = true;
@@ -4568,65 +4602,6 @@ UPackage* ULevel::CreateActorPackage(UPackage* InLevelPackage, EActorPackagingSc
 		ActorPackage->SetPackageFlags(PKG_PlayInEditor);
 	}
 	return ActorPackage;
-}
-
-void ULevel::DetachAttachAllActorsPackages(bool bReattach)
-{
-	if (bReattach)
-	{
-		for (AActor* Actor : Actors)
-		{
-			if (Actor)
-			{
-				Actor->ReattachExternalPackage();
-			}
-		}
-
-		// Reouter objects previously found in the actors packages to their original packages
-		for (const TPair<TObjectPtr<UObject>, TObjectPtr<UPackage>>& ObjectToPackage : ObjectsToExternalPackages)
-		{
-			UObject* Object = ObjectToPackage.Key;
-			UPackage* Package = ObjectToPackage.Value;
-
-			Object->Rename(nullptr, Package);
-		}
-
-		ObjectsToExternalPackages.Empty();
-	}
-	else
-	{
-		UPackage* LevelPackage = GetPackage();
-
-		check(ObjectsToExternalPackages.IsEmpty());
-
-		for (AActor* Actor : Actors)
-		{
-			if (Actor)
-			{
-				if (UPackage* ActorExternalPackage = Actor->GetExternalPackage())
-				{
-					Actor->DetachExternalPackage();
-
-					// Process objects found in the source actor package
-					TArray<UObject*> Objects;
-					const bool bIncludeNestedSubobjects = false;
-
-					GetObjectsWithPackage(ActorExternalPackage, Objects, bIncludeNestedSubobjects, RF_NoFlags, EInternalObjectFlags::Garbage);
-					for (UObject* Object : Objects)
-					{
-						if (!Cast<AActor>(Object) && Object->GetFName() != NAME_PackageMetaData)
-						{
-							// Move objects in the destination level package
-							Object->Rename(nullptr, LevelPackage);
-
-							// Keep track of which package this object really belongs to
-							ObjectsToExternalPackages.Emplace(Object, ActorExternalPackage);
-						}
-					}
-				}
-			}
-		}
-	}
 }
 
 void ULevel::OnApplyNewLightingData(bool bLightingSuccessful)

@@ -1566,6 +1566,58 @@ AActor* AActor::FindActorInPackage(UPackage* InPackage, bool bEvenIfPendingKill)
 	return Actor;
 }
 
+void AActor::PreSaveFromRoot(FObjectPreSaveRootContext ObjectSaveContext)
+{
+#if WITH_EDITOR
+	if (ObjectSaveContext.IsCooking())
+	{
+		if (UPackage* ActorExternalPackage = GetExternalPackage())
+		{
+			DetachExternalPackage();
+
+			// Process objects found in the actor package
+			TArray<UObject*> Objects;
+			const bool bIncludeNestedSubobjects = false;
+			GetObjectsWithPackage(ActorExternalPackage, Objects, bIncludeNestedSubobjects, RF_NoFlags, EInternalObjectFlags::Garbage);
+
+			UPackage* ActorPackage = GetPackage();
+			for (UObject* Object : Objects)
+			{
+				if (!Cast<AActor>(Object) && Object->GetFName() != NAME_PackageMetaData)
+				{
+					// Move objects in the destination actor package
+					Object->Rename(nullptr, ActorPackage);
+
+					// Keep track of which package to reattach later
+					ObjectsDetachedFromExternalPackage.Add(Object);
+				}
+			}
+		}
+	}
+#endif
+}
+
+void AActor::PostSaveFromRoot(FObjectPostSaveRootContext ObjectSaveContext)
+{
+#if WITH_EDITOR
+	if (ObjectSaveContext.IsCooking())
+	{
+		ReattachExternalPackage();
+
+		if (UPackage* ActorExternalPackage = GetExternalPackage())
+		{
+			// Reouter objects previously found in the actors packages to their original packages
+			for (const TObjectPtr<UObject>& ObjectToReattach : ObjectsDetachedFromExternalPackage)
+			{
+				ObjectToReattach->Rename(nullptr, ActorExternalPackage);
+			}
+		}
+
+		ObjectsDetachedFromExternalPackage.Empty();
+	}
+#endif
+}
+
 bool AActor::Rename( const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags )
 {
 	const bool bRenameTest = ((Flags & REN_Test) != 0);

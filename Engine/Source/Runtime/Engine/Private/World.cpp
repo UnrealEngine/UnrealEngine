@@ -1579,24 +1579,15 @@ void UWorld::PreSaveRoot(FObjectPreSaveRootContext ObjectSaveContext)
 	// Execute all pending actor construction scripts
 	FActorDeferredScriptManager::Get().FinishAllCompilation();
 
-	// if we are cooking this world, convert its persistent level to internal actors before doing so
-	if (ObjectSaveContext.IsCooking())
-	{
-		PersistentLevel->DetachAttachAllActorsPackages(/*bReattach*/false);
-	}
-#endif
-
-	// Update components and keep track off whether we need to clean them up afterwards.
 	if(!PersistentLevel->bAreComponentsCurrentlyRegistered)
 	{
-#if WITH_EDITOR
 		// Even if the World has been CleanedUp we find ourselves in a state where we'll add the components back again (and clean it up afterwards), so we reset the CleanedUp state to allow registration of components to occur.
 		check((bIsWorldInitialized && !IsCleanedUp()) || (IsCleanedUp() && !bIsWorldInitialized)); // since we'll be using bIsWorldInitialized to ensure we restore the CleanedUp state properly we check we can rely on it's value
 		ResetCleanedUpState();
-#endif
-		PersistentLevel->UpdateLevelComponents(true);
-		ObjectSaveContext.SetCleanupRequired(true);
 	}
+#endif
+
+	PersistentLevel->PreSaveFromRoot(ObjectSaveContext);
 }
 
 void UWorld::PostSaveRoot( FObjectPostSaveRootContext ObjectSaveContext )
@@ -1607,24 +1598,16 @@ void UWorld::PostSaveRoot( FObjectPostSaveRootContext ObjectSaveContext )
 		return;
 	}
 
+	PersistentLevel->PostSaveFromRoot(ObjectSaveContext);
+
+#if WITH_EDITOR
 	if( ObjectSaveContext.IsCleanupRequired() )
 	{
-		PersistentLevel->ClearLevelComponents();
-#if WITH_EDITOR
 		if (!bIsWorldInitialized)
 		{
 			// If we resetted the CleanUp state to accommodate save we restore it here. 
 			CleanupWorldTag = ++CleanupWorldGlobalTag;
 		}
-#endif
-	}
-
-#if WITH_EDITOR
-	// if we are cooking this world, convert its persistent level back its proper loading strategy if needed
-	// NOTE: can't use bCleanupIsRequired since we don't want to unregister component if they were registered...
-	if (ObjectSaveContext.IsCooking())
-	{
-		PersistentLevel->DetachAttachAllActorsPackages(/*bReattach*/true);
 	}
 
 	if (!ObjectSaveContext.IsProceduralSave() && !(ObjectSaveContext.GetSaveFlags() & SAVE_FromAutosave))
