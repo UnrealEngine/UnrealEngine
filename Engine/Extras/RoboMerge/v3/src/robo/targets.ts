@@ -4,6 +4,7 @@ import { Branch, MergeAction, MergeMode } from './branch-interfaces';
 import { BranchGraphInterface, PendingChange, Target, TargetInfo } from './branch-interfaces';
 import { BotName, Edge, GraphAPI, Node, makeTargetName } from '../new/graph';
 import { ContextualLogger } from '../common/logger';
+import { Change } from '../common/perforce';
 
 // const NEW_STUFF = false
 
@@ -332,6 +333,10 @@ export class DescriptionParser {
 				this.arguments.push(command.param)
 			}
 		}
+	}
+
+	static getAuthor(_: Change) : string|undefined {
+		return undefined
 	}
 }
 
