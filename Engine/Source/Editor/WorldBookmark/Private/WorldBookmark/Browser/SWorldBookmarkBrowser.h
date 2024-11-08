@@ -2,74 +2,17 @@
 #pragma once
 
 #include "AssetTextFilter.h"
-#include "ContentBrowserItem.h"
 #include "Misc/TextFilter.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UnrealEdMisc.h"
-#include "Widgets/Views/SHeaderRow.h"	
 #include "Widgets/Views/STreeView.h"
+
+#include "WorldBookmark/Browser/BookmarkTreeItem.h"
 
 class UWorldBookmark;
 class IDetailsView;
 class SAssetView;
-
-namespace WorldBookmarkBrowserColumn
-{
-	struct FColumnDefinition
-	{
-		FName Id;
-		FText DisplayText;
-		FText ToolTipText;
-	};
-
-	extern const FColumnDefinition Favorite;
-	extern const FColumnDefinition RecentlyUsed;
-	extern const FColumnDefinition Label;
-	extern const FColumnDefinition World;
-
-	extern const TArray<FName> DefaultHiddenColumns;
-}
-
-struct FWorldBookmarkTreeItem : TSharedFromThis<FWorldBookmarkTreeItem>
-{
-public:
-	FAssetData BookmarkAsset;
-
-	const FSoftObjectPath& GetBookmarkWorld() const;
-
-	bool bInEditingMode = false;
-
-	/** Delegate for when the context menu requests a rename */
-	DECLARE_DELEGATE(FOnRenameRequested);
-	FOnRenameRequested OnRenameRequested;
-
-private:
-	mutable FSoftObjectPath CachedBookmarkWorld;
-};
-
-typedef TSharedPtr<FWorldBookmarkTreeItem> FWorldBookmarkTreeItemPtr;
-typedef TSharedRef<FWorldBookmarkTreeItem> FWorldBookmarkTreeItemRef;
-
-class FWorldBookmarkTableRow : public SMultiColumnTableRow<FWorldBookmarkTreeItemPtr>
-{
-public:
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, FWorldBookmarkTreeItemRef InItem);
-
-private:
-	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
-
-	FText GetLastAccessedText() const;
-	FText GetWorldNameText() const;
-
-	bool OnLabelTextVerifyChanged(const FText& InNewText, FText& OutErrorMessage);
-	void OnLabelTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit);
-	void OnEnterEditingMode();
-	void OnExitEditingMode();
-
-private:
-	TWeakPtr<FWorldBookmarkTreeItem> WeakWorldBookmarkTreeItem;
-};
 
 class SWorldBookmarkBrowser : public SCompoundWidget
 {
@@ -84,16 +27,19 @@ public:
 	void Construct(const FArguments& InArgs);
 
 private:
-	void OnGetChildren(FWorldBookmarkTreeItemPtr InItem, TArray<FWorldBookmarkTreeItemPtr>& OutChildren);
-	TSharedRef<ITableRow> OnGenerateRow(FWorldBookmarkTreeItemPtr InTreeItem, const TSharedRef<STableViewBase>& OwnerTable);
-	void OnSelectedBookmarkChanged(FWorldBookmarkTreeItemPtr InTreeItem, ESelectInfo::Type SelectionType) const;
-	void OnBookmarkDoubleClicked(FWorldBookmarkTreeItemPtr InTreeItem);
+	// ~Begin STreeView delegates
+	void OnGetChildren(FTreeItemPtr InItem, TArray<FTreeItemPtr>& OutChildren);
+	TSharedRef<ITableRow> OnGenerateRow(FTreeItemPtr InTreeItem, const TSharedRef<STableViewBase>& OwnerTable);
+	void OnSelectionChanged(FTreeItemPtr InTreeItem, ESelectInfo::Type SelectionType);
+	void OnMouseButtonDoubleClicked(FTreeItemPtr InTreeItem);
+	TSharedPtr<SWidget> OnContextMenuOpening();
+	void OnItemScrolledIntoView(FTreeItemPtr WorldBookmarkTreeItem, const TSharedPtr<ITableRow>& Widget);
+	// ~End STreeView delegates
+
 	FReply OnCreateNewWorldBookmarkClicked();
 	void OnSearchBoxTextChanged(const FText& InSearchText);
 	void OnColumnSortChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode);
-	TSharedPtr<SWidget> OnContextMenuOpening();
 	TSharedRef<SWidget> GetSettingsMenuContent();
-	void ItemScrolledIntoView(FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem, const TSharedPtr<ITableRow>& Widget);
 
 	/** SWidget interface */
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
@@ -120,6 +66,7 @@ private:
 
 	void OnUncontrolledChangelistModuleChanged();
 
+	FTreeItemPtr GetSelectedTreeItem() const;
 	FWorldBookmarkTreeItemPtr GetSelectedBookmarkTreeItem() const;
 	UWorldBookmark* GetSelectedBookmark() const;
 	void SetSelectedBookmark(UWorldBookmark* InBookmark);
@@ -154,9 +101,9 @@ private:
 	FDelegateHandle OnSettingsChangedHandle;
 	FDelegateHandle OnUncontrolledChangelistModuleChangedHandle;
 
-	TArray<FWorldBookmarkTreeItemPtr>	WorldBookmarkTreeItems;
+	TArray<FTreeItemPtr> TreeItems;
 
-	TSharedPtr<STreeView<FWorldBookmarkTreeItemPtr>> BookmarksView;
+	TSharedPtr<STreeView<FTreeItemPtr>> BookmarksView;
 
 	TSharedPtr<IDetailsView> PropertyView;
 
@@ -166,7 +113,7 @@ private:
 	
 	FText CurrentSearchString;
 	
-	FWorldBookmarkTreeItemPtr BookmarkPendingRename;
+	FTreeItemPtr TreeItemPendingRename;
 
 	bool bIsInTick;
 	bool bPendingRefresh;

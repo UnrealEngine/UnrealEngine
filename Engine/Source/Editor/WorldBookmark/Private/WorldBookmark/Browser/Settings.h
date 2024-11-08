@@ -3,7 +3,7 @@
 
 #include "EditorConfigBase.h"
 
-#include "WorldBookmarkBrowserSettings.generated.h"
+#include "Settings.generated.h"
 
 UCLASS(EditorConfig = "WorldBookmarkBrowser")
 class UWorldBookmarkBrowserSettings : public UEditorConfigBase

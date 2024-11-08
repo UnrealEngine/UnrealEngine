@@ -1,12 +1,23 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
+
 #include "WorldBookmark/Browser/SWorldBookmarkBrowser.h"
+
+#include "WorldBookmark/Browser/Columns.h"
+#include "WorldBookmark/Browser/Icons.h"
+#include "WorldBookmark/Browser/Settings.h"
+#include "WorldBookmark/Browser/BookmarkTreeItem.h"
+#include "WorldBookmark/Browser/BookmarkTableRow.h"
+
+#include "WorldBookmark/WorldBookmark.h"
+#include "WorldBookmark/WorldBookmarkCommands.h"
+#include "WorldBookmark/WorldBookmarkFactory.h"
+#include "WorldBookmark/WorldBookmarkStyle.h"
 
 #include "Algo/AnyOf.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetToolsModule.h"
-#include "AssetViewUtils.h"
 #include "ContentBrowserDataSource.h"
 #include "ContentBrowserModule.h"
 #include "Editor.h"
@@ -29,46 +40,9 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
-#include "WorldBookmark/WorldBookmark.h"
-#include "WorldBookmark/WorldBookmarkCommands.h"
-#include "WorldBookmark/WorldBookmarkFactory.h"
-#include "WorldBookmark/WorldBookmarkStyle.h"
-#include "WorldBookmark/Browser/WorldBookmarkBrowserSettings.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 #define LOCTEXT_NAMESPACE "WorldBookmarkBrowser"
-
-namespace WorldBookmarkBrowserColumn
-{
-	const FColumnDefinition Favorite =
-	{
-		TEXT("Favorite"),
-		LOCTEXT("Column_Favorite_Text", "Favorite"),
-		LOCTEXT("Column_Favorite_Tooltip", "Favorite")
-	};
-
-	const FColumnDefinition RecentlyUsed =
-	{
-		TEXT("RecentlyUsed"),
-		LOCTEXT("Column_RecentlyUsed_Text", "Recently Used"),
-		LOCTEXT("Column_RecentlyUsed_Tooltip", "Recently Used")
-	};
-
-	const FColumnDefinition Label =
-	{
-		TEXT("Label"),
-		LOCTEXT("Column_Label_Text", "Name"),
-		LOCTEXT("Column_Label_Tooltip", "World Bookmark name")
-	};
-
-	const FColumnDefinition World =
-	{
-		TEXT("World"),
-		LOCTEXT("Column_World_Text", "World"),
-		LOCTEXT("Column_World_Tooltip", "World Name")
-	};
-
-	const TArray<FName> DefaultHiddenColumns = { World.Id };
-}
 
 static UWorld* GetCurrentWorld()
 {
@@ -124,32 +98,6 @@ SWorldBookmarkBrowser::~SWorldBookmarkBrowser()
 	UWorldBookmarkBrowserSettings::OnSettingsChanged().Remove(OnSettingsChangedHandle);
 }
 
-static FSlateIcon GetFavoriteWorldBookmarkIcon(bool bIsFavorite)
-{
-	const FName FavoriteIconName = bIsFavorite ? "WorldBookmark.IsFavorite" : "WorldBookmark.IsNotFavorite";
-	return FSlateIcon(FWorldBookmarkStyle::Get().GetStyleSetName(), FavoriteIconName);
-}
-
-static FSlateIcon GetRecentlyUsedWorldBookmarkIcon()
-{
-	const FName RecentlyUsedIconName = "WorldBookmark.RecentlyUsed";
-	return FSlateIcon(FWorldBookmarkStyle::Get().GetStyleSetName(), RecentlyUsedIconName);
-}
-
-static TSharedRef<SWidget> CreateIconWidget(const FSlateIcon& SlateIcon)
-{
-	return SNew(SBox)
-		.Padding(2.0f)
-		.HAlign(HAlign_Center)
-		.VAlign(VAlign_Center)
-		[
-			SNew(SImage)
-				.DesiredSizeOverride(FVector2D(20, 20))
-				.ColorAndOpacity(FSlateColor::UseForeground())
-				.Image(SlateIcon.GetIcon())
-		];
-}
-
 void SWorldBookmarkBrowser::Construct(const FArguments& InArgs)
 {
 	RefreshItems();
@@ -203,15 +151,15 @@ void SWorldBookmarkBrowser::Construct(const FArguments& InArgs)
 		// World
 		+ HeaderRowColumn(WorldBookmarkBrowserColumn::World);
 
-	BookmarksView = SNew(STreeView<FWorldBookmarkTreeItemPtr>)
-		.TreeItemsSource(&WorldBookmarkTreeItems)
+	BookmarksView = SNew(STreeView<FTreeItemPtr>)
+		.TreeItemsSource(&TreeItems)
 		.SelectionMode(ESelectionMode::Single)
 		.OnGetChildren(this, &SWorldBookmarkBrowser::OnGetChildren)
 		.OnGenerateRow(this, &SWorldBookmarkBrowser::OnGenerateRow)
-		.OnSelectionChanged(this, &SWorldBookmarkBrowser::OnSelectedBookmarkChanged)
-		.OnMouseButtonDoubleClick(this, &SWorldBookmarkBrowser::OnBookmarkDoubleClicked)
+		.OnSelectionChanged(this, &SWorldBookmarkBrowser::OnSelectionChanged)
+		.OnMouseButtonDoubleClick(this, &SWorldBookmarkBrowser::OnMouseButtonDoubleClicked)
 		.OnContextMenuOpening(this, &SWorldBookmarkBrowser::OnContextMenuOpening)
-		.OnItemScrolledIntoView(this, &SWorldBookmarkBrowser::ItemScrolledIntoView)
+		.OnItemScrolledIntoView(this, &SWorldBookmarkBrowser::OnItemScrolledIntoView)
 		.HeaderRow
 		(
 			HeaderRow
@@ -421,13 +369,13 @@ TSharedRef<SWidget> SWorldBookmarkBrowser::GetSettingsMenuContent()
 
 FReply SWorldBookmarkBrowser::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
-	bool bIsRenamingAsset = false;
-	if (FWorldBookmarkTreeItemPtr SelectedBookmarkTreeItem = GetSelectedBookmarkTreeItem())
+	bool bIsRenamingItem = false;
+	if (FTreeItemPtr SelectedTreeItem = GetSelectedTreeItem())
 	{
-		bIsRenamingAsset = SelectedBookmarkTreeItem->bInEditingMode;
+		bIsRenamingItem = SelectedTreeItem->bInEditingMode;
 	}
 		
-	if (bIsRenamingAsset || Commands->ProcessCommandBindings(InKeyEvent))
+	if (bIsRenamingItem || Commands->ProcessCommandBindings(InKeyEvent))
 	{
 		return FReply::Handled();
 	}
@@ -450,7 +398,7 @@ void SWorldBookmarkBrowser::RefreshItems()
 
 	UWorldBookmark* PreviousSelection = GetSelectedBookmark();
 
-	WorldBookmarkTreeItems.Reset();
+	TreeItems.Reset();
 
 	FSoftObjectPath CurrentWorldPath = FSoftObjectPath(GetCurrentWorld());
 	
@@ -586,8 +534,7 @@ void SWorldBookmarkBrowser::RefreshItems()
 
 	for (const FAssetData& AssetData : AssetsData)
 	{
-		FWorldBookmarkTreeItemPtr& Item = WorldBookmarkTreeItems.Emplace_GetRef(MakeShared<FWorldBookmarkTreeItem>());
-		Item->BookmarkAsset = AssetData;
+		TreeItems.Emplace_GetRef(MakeShared<FWorldBookmarkTreeItem>(AssetData));
 	}
 
 	SortItems();	
@@ -600,8 +547,11 @@ void SWorldBookmarkBrowser::RefreshItems()
 
 void SWorldBookmarkBrowser::SortItems()
 {
-	WorldBookmarkTreeItems.Sort([this](const FWorldBookmarkTreeItemPtr& A, const FWorldBookmarkTreeItemPtr& B)
+	TreeItems.Sort([this](const FTreeItemPtr& LHS, const FTreeItemPtr& RHS)
 	{
+		const FWorldBookmarkTreeItemPtr& A = StaticCastSharedPtr<FWorldBookmarkTreeItem>(LHS);
+		const FWorldBookmarkTreeItemPtr& B = StaticCastSharedPtr<FWorldBookmarkTreeItem>(RHS);
+
 		auto CompareItems = [&](const TPair<FName, EColumnSortMode::Type>& SortOrder) -> int32
 		{
 			auto ApplySortMode = [&](int32 SortResult) { return SortOrder.Value == EColumnSortMode::Ascending ? SortResult : -SortResult; };
@@ -668,211 +618,34 @@ const FSoftObjectPath& FWorldBookmarkTreeItem::GetBookmarkWorld() const
 	return CachedBookmarkWorld;
 }
 
-void FWorldBookmarkTableRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, FWorldBookmarkTreeItemRef InItem)
+void SWorldBookmarkBrowser::OnGetChildren(FTreeItemPtr InItem, TArray<FTreeItemPtr>& OutChildren)
 {
-	WeakWorldBookmarkTreeItem = InItem;	
-	SMultiColumnTableRow<FWorldBookmarkTreeItemPtr>::Construct(InArgs, OwnerTable);
 }
 
-TSharedRef<SWidget> FWorldBookmarkTableRow::GenerateWidgetForColumn(const FName& ColumnName)
+TSharedRef<ITableRow> SWorldBookmarkBrowser::OnGenerateRow(FTreeItemPtr InTreeItem, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = WeakWorldBookmarkTreeItem.Pin())
+	if (InTreeItem->IsA<FWorldBookmarkTreeItem>())
 	{
-		if (ColumnName == WorldBookmarkBrowserColumn::Favorite.Id)
-		{
-			if (UWorldBookmark* WorldBookmark = Cast<UWorldBookmark>(WorldBookmarkTreeItem->BookmarkAsset.GetAsset()))
-			{
-				if (WorldBookmark->GetIsUserFavorite())
-				{
-					return CreateIconWidget(GetFavoriteWorldBookmarkIcon(true));
-				}
-			}
-		}
-		else if (ColumnName == WorldBookmarkBrowserColumn::RecentlyUsed.Id)
-		{
-			if (UWorldBookmark* WorldBookmark = Cast<UWorldBookmark>(WorldBookmarkTreeItem->BookmarkAsset.GetAsset()))
-			{
-				FTimespan LastLoaded = FDateTime::UtcNow() - WorldBookmark->GetUserLastLoadedTimeStampUTC();
-				if (LastLoaded < FTimespan::FromDays(14))
-				{
-					return CreateIconWidget(GetRecentlyUsedWorldBookmarkIcon());
-				}
-			}
-		}
-		else if (ColumnName == WorldBookmarkBrowserColumn::Label.Id)
-		{
-			TSharedPtr<SInlineEditableTextBlock> InlineEditableTextBlock;
-
-			TSharedRef<SWidget> LabelWidget =
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.Padding(10, 5, 0, 0)
-				.AutoHeight()
-				[
-					SAssignNew(InlineEditableTextBlock, SInlineEditableTextBlock)
-						.Text(FText::FromName(WorldBookmarkTreeItem->BookmarkAsset.AssetName))
-						.OnVerifyTextChanged(this, &FWorldBookmarkTableRow::OnLabelTextVerifyChanged)
-						.OnTextCommitted(this, &FWorldBookmarkTableRow::OnLabelTextCommitted)
-						.OnEnterEditingMode(this, &FWorldBookmarkTableRow::OnEnterEditingMode)
-						.OnExitEditingMode(this, &FWorldBookmarkTableRow::OnExitEditingMode)
-						.IsSelected(this, &FWorldBookmarkTableRow::IsSelected)
-				]
-				+ SVerticalBox::Slot()
-				.Padding(10, 0, 0, 5)
-				.AutoHeight()
-				[
-					SNew(STextBlock)
-						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-						.Text(this, &FWorldBookmarkTableRow::GetLastAccessedText)
-				];
-
-			WorldBookmarkTreeItem->OnRenameRequested.BindSP(InlineEditableTextBlock.Get(), &SInlineEditableTextBlock::EnterEditingMode);
-
-			return LabelWidget;
-		}
-		else if (ColumnName == WorldBookmarkBrowserColumn::World.Id)
-		{
-			return SNew(SBox)
-				.Padding(2.0f)
-				.HAlign(HAlign_Left)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-						.Text(this, &FWorldBookmarkTableRow::GetWorldNameText)
-				];
-		}
+		return SNew(FWorldBookmarkTableRow, OwnerTable, StaticCastSharedPtr<FWorldBookmarkTreeItem>(InTreeItem).ToSharedRef());
 	}
 
-	return SNullWidget::NullWidget;
+	return SNew(STableRow<TSharedPtr<FString>>, OwnerTable);
 }
 
-static FSoftObjectPath GetBookmarkObjectPath(FWorldBookmarkTreeItemPtr InWorldBookmarkTreeItem)
+void SWorldBookmarkBrowser::OnSelectionChanged(FTreeItemPtr InTreeItem, ESelectInfo::Type SelectionType)
 {
-	return InWorldBookmarkTreeItem->BookmarkAsset.GetSoftObjectPath();
-}
-
-static FSoftObjectPath GetRenamedBookmarkObjectPath(FWorldBookmarkTreeItemPtr InWorldBookmarkTreeItem, const FText& InNewAssetName)
-{
-	const FString PackagePath = InWorldBookmarkTreeItem->BookmarkAsset.PackagePath.ToString();
-	const FString NewObjectPath = FString::Format(TEXT("{0}/{1}.{1}"), { *PackagePath, *InNewAssetName.ToString() });
-	return FSoftObjectPath(NewObjectPath);
-}
-
-bool FWorldBookmarkTableRow::OnLabelTextVerifyChanged(const FText& InNewText, FText& OutErrorMessage)
-{
-	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = WeakWorldBookmarkTreeItem.Pin())
-	{
-		const FSoftObjectPath NewObjectPath = GetRenamedBookmarkObjectPath(WorldBookmarkTreeItem, InNewText);
-		return AssetViewUtils::IsValidObjectPathForCreate(NewObjectPath.ToString(), OutErrorMessage);
-	}
-	else
-	{
-		return false;
-	}
-}
-
-void FWorldBookmarkTableRow::OnLabelTextCommitted(const FText& InNewText, ETextCommit::Type InTextCommit)
-{
-	FText ErrorMessage;
-	if (OnLabelTextVerifyChanged(InNewText, ErrorMessage))
-	{
-		if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = WeakWorldBookmarkTreeItem.Pin())
-		{
-			FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
-
-			TArray<FAssetRenameData> AssetsAndNames;
-			const FSoftObjectPath OldObjectPath = GetBookmarkObjectPath(WorldBookmarkTreeItem);
-			const FSoftObjectPath NewObjectPath = GetRenamedBookmarkObjectPath(WorldBookmarkTreeItem, InNewText);
-			new (AssetsAndNames) FAssetRenameData(OldObjectPath, NewObjectPath);
-
-			AssetToolsModule.Get().RenameAssetsWithDialog(AssetsAndNames);
-		}
-	}
-}
-
-void FWorldBookmarkTableRow::OnEnterEditingMode()
-{
-	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = WeakWorldBookmarkTreeItem.Pin())
-	{
-		WorldBookmarkTreeItem->bInEditingMode = true;
-	}
-}
-
-void FWorldBookmarkTableRow::OnExitEditingMode()
-{
-	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = WeakWorldBookmarkTreeItem.Pin())
-	{
-		WorldBookmarkTreeItem->bInEditingMode = false;
-	}
-}
-
-FText FWorldBookmarkTableRow::GetLastAccessedText() const
-{
-	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = WeakWorldBookmarkTreeItem.Pin())
-	{
-		if (UWorldBookmark* WorldBookmark = Cast<UWorldBookmark>(WorldBookmarkTreeItem->BookmarkAsset.GetAsset()))
-		{
-			FDateTime LastLoadedUTC = WorldBookmark->GetUserLastLoadedTimeStampUTC();
-
-			if (LastLoadedUTC != FDateTime::MinValue())
-			{
-				FTimespan UTCOffset = FDateTime::UtcNow() - FDateTime::Now();
-				uint64 AdjustedTicks = LastLoadedUTC.GetTicks() - UTCOffset.GetTicks();
-				FDateTime LastLoadedLocal = FDateTime(AdjustedTicks);
-
-				return FText::Format(LOCTEXT("LastAccessedDateTime", "Last accessed {0}"), FText::AsDateTime(LastLoadedUTC, TEXT("%Y-%m-%d %H:%M")));
-			}
-		}
-	}
-
-	return FText();
-}
-
-FText FWorldBookmarkTableRow::GetWorldNameText() const
-{
-	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = WeakWorldBookmarkTreeItem.Pin())
-	{
-		return FText::FromString(WorldBookmarkTreeItem->GetBookmarkWorld().GetAssetName());
-	}
-
-	return FText();
-}
-
-void SWorldBookmarkBrowser::OnGetChildren(FWorldBookmarkTreeItemPtr InItem, TArray<FWorldBookmarkTreeItemPtr>& OutChildren)
-{
-}
-
-TSharedRef<ITableRow> SWorldBookmarkBrowser::OnGenerateRow(FWorldBookmarkTreeItemPtr InTreeItem, const TSharedRef<STableViewBase>& OwnerTable)
-{
-	return SNew(FWorldBookmarkTableRow, OwnerTable, InTreeItem.ToSharedRef());
-}
-
-void SWorldBookmarkBrowser::OnSelectedBookmarkChanged(FWorldBookmarkTreeItemPtr InTreeItem, ESelectInfo::Type SelectionType) const
-{
-	UWorldBookmark* SelectedWorldBookmark = nullptr;
-
-	if (InTreeItem.IsValid() && InTreeItem->BookmarkAsset.IsValid())
-	{
-		if (UWorldBookmark* WorldBookmark = Cast<UWorldBookmark>(InTreeItem->BookmarkAsset.GetAsset()))
-		{
-			SelectedWorldBookmark = WorldBookmark;
-		}
-	}
-
+	UWorldBookmark* SelectedWorldBookmark = GetSelectedBookmark();
 	PropertyView->SetObject(SelectedWorldBookmark);
 }
 
-void SWorldBookmarkBrowser::OnBookmarkDoubleClicked(FWorldBookmarkTreeItemPtr InTreeItem)
+void SWorldBookmarkBrowser::OnMouseButtonDoubleClicked(FTreeItemPtr InTreeItem)
 {
-	if (InTreeItem.IsValid() && InTreeItem->BookmarkAsset.IsValid())
+	if (UWorldBookmark* WorldBookmark = GetSelectedBookmark())
 	{
-		if (UWorldBookmark* WorldBookmark = Cast<UWorldBookmark>(InTreeItem->BookmarkAsset.GetAsset()))
-		{
-			WorldBookmark->Load();
+		WorldBookmark->Load();
 
-			// Loading an item will update it's last load time - refresh the UI
-			RefreshItems();
-		}
+		// Loading an item will update it's last load time - refresh the UI
+		RefreshItems();
 	}
 }
 
@@ -1167,26 +940,37 @@ bool SWorldBookmarkBrowser::IsValidBookmarkSelected() const
 	return GetSelectedBookmark() != nullptr;
 }
 
-FWorldBookmarkTreeItemPtr SWorldBookmarkBrowser::GetSelectedBookmarkTreeItem() const
+FTreeItemPtr SWorldBookmarkBrowser::GetSelectedTreeItem() const
 {
 	if (!BookmarksView)
 	{
 		return nullptr;
 	}
 
-	const TArray<FWorldBookmarkTreeItemPtr> Selection = BookmarksView->GetSelectedItems();
+	const TArray<FTreeItemPtr> Selection = BookmarksView->GetSelectedItems();
 	if (Selection.Num() != 1)
 	{
 		return nullptr;
 	}
 
-	FWorldBookmarkTreeItemPtr SelectedItem = Selection[0];
-	if (!SelectedItem || !SelectedItem->BookmarkAsset.IsValid())
+	return Selection[0];
+}
+
+FWorldBookmarkTreeItemPtr SWorldBookmarkBrowser::GetSelectedBookmarkTreeItem() const
+{
+	FTreeItemPtr SelectedTreeItem = GetSelectedTreeItem();
+	if (!SelectedTreeItem || !SelectedTreeItem->IsA<FWorldBookmarkTreeItem>())
 	{
 		return nullptr;
 	}
 
-	return SelectedItem;
+	FWorldBookmarkTreeItemPtr SelectedWorldBookmarkTreeItem = StaticCastSharedPtr<FWorldBookmarkTreeItem>(SelectedTreeItem);
+	if (!SelectedWorldBookmarkTreeItem->BookmarkAsset.IsValid())
+	{
+		return nullptr;
+	}
+
+	return SelectedWorldBookmarkTreeItem;
 }
 
 UWorldBookmark* SWorldBookmarkBrowser::GetSelectedBookmark() const
@@ -1209,9 +993,9 @@ void SWorldBookmarkBrowser::SetSelectedBookmark(UWorldBookmark* InBookmark)
 
 	if (InBookmark)
 	{
-		FWorldBookmarkTreeItemPtr* BookmarkTreeItem = WorldBookmarkTreeItems.FindByPredicate([InBookmark](FWorldBookmarkTreeItemPtr InItem)
+		FTreeItemPtr* BookmarkTreeItem = TreeItems.FindByPredicate([InBookmark](FTreeItemPtr InItem)
 		{
-			return InItem->BookmarkAsset == InBookmark;
+			return InItem->IsA<FWorldBookmarkTreeItem>() && InItem->Cast<FWorldBookmarkTreeItem>()->BookmarkAsset == InBookmark;
 		});
 
 		if (BookmarkTreeItem)
@@ -1226,19 +1010,19 @@ void SWorldBookmarkBrowser::SetSelectedBookmark(UWorldBookmark* InBookmark)
 	}
 }
 
-void SWorldBookmarkBrowser::ItemScrolledIntoView(FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem, const TSharedPtr<ITableRow>& Widget)
+void SWorldBookmarkBrowser::OnItemScrolledIntoView(FTreeItemPtr InTreeItem, const TSharedPtr<ITableRow>& InWidget)
 {
-	if (BookmarkPendingRename && WorldBookmarkTreeItem == BookmarkPendingRename)
+	if (TreeItemPendingRename && InTreeItem == TreeItemPendingRename)
 	{
 		// Abort the rename if our widget has lost focus.
 		TSharedPtr<SWindow> OwnerWindow = FSlateApplication::Get().FindWidgetWindow(AsShared());
 		if (OwnerWindow && OwnerWindow->HasAnyUserFocusOrFocusedDescendants())
 		{
 			// We know the tree item is now visible, bring up the editable text block.
-			BookmarkPendingRename->OnRenameRequested.ExecuteIfBound();
+			TreeItemPendingRename->OnRenameRequested.ExecuteIfBound();
 		}
 
-		BookmarkPendingRename.Reset();
+		TreeItemPendingRename.Reset();
 	}
 }
 
@@ -1247,7 +1031,7 @@ void SWorldBookmarkBrowser::RequestRenameSelectedBookmark()
 	if (FWorldBookmarkTreeItemPtr SelectedBookmarkTreeItem = GetSelectedBookmarkTreeItem())
 	{
 		// Before showing the inline editable text block, we must ensure that the tree item is visible.
-		BookmarkPendingRename = SelectedBookmarkTreeItem;
+		TreeItemPendingRename = SelectedBookmarkTreeItem;
 		BookmarksView->RequestScrollIntoView(SelectedBookmarkTreeItem);
 	}
 }

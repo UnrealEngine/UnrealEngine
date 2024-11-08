@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "WorldBookmark/Browser/WorldBookmarkBrowserSettings.h"
-#include "WorldBookmark/Browser/SWorldBookmarkBrowser.h"
+#include "WorldBookmark/Browser/Settings.h"
+
+#include "WorldBookmark/Browser/Columns.h"
 
 TObjectPtr<UWorldBookmarkBrowserSettings> UWorldBookmarkBrowserSettings::Instance = nullptr;
 
