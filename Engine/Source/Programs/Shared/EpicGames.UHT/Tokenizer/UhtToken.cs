@@ -627,12 +627,12 @@ namespace EpicGames.UHT.Tokenizer
 		public static string Join(char separator, IEnumerable<UhtToken> tokens)
 		{
 			StringBuilder builder = new();
-			bool includeSeperator = false;
+			bool includeSeparator = false;
 			foreach (UhtToken token in tokens)
 			{
-				if (!includeSeperator)
+				if (!includeSeparator)
 				{
-					includeSeperator = true;
+					includeSeparator = true;
 				}
 				else
 				{
@@ -652,12 +652,12 @@ namespace EpicGames.UHT.Tokenizer
 		public static string Join(string separator, IEnumerable<UhtToken> tokens)
 		{
 			StringBuilder builder = new();
-			bool includeSeperator = false;
+			bool includeSeparator = false;
 			foreach (UhtToken token in tokens)
 			{
-				if (!includeSeperator)
+				if (!includeSeparator)
 				{
-					includeSeperator = true;
+					includeSeparator = true;
 				}
 				else
 				{

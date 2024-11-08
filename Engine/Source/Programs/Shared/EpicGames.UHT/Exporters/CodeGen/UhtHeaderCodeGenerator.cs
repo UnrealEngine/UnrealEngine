@@ -414,27 +414,27 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 		protected static StringBuilder AppendParameters(StringBuilder builder, UhtFunction function, UhtPropertyTextType textType, string? extraParameter, bool skipParameterName)
 		{
-			bool needsSeperator = false;
+			bool needsSeparator = false;
 
 			builder.Append('(');
 
 			if (extraParameter != null)
 			{
 				builder.Append(extraParameter);
-				needsSeperator = true;
+				needsSeparator = true;
 			}
 
 			foreach (UhtType parameter in function.ParameterProperties.Span)
 			{
 				if (parameter is UhtProperty property)
 				{
-					if (needsSeperator)
+					if (needsSeparator)
 					{
 						builder.Append(", ");
 					}
 					else
 					{
-						needsSeperator = true;
+						needsSeparator = true;
 					}
 					builder.AppendFullDecl(property, textType, skipParameterName);
 				}
