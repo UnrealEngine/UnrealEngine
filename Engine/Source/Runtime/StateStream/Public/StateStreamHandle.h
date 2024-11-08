@@ -58,8 +58,8 @@ class IStateStreamHandleOwner
 public:
 	virtual void Game_AddRef(uint32 HandleId) = 0;
 	virtual void Game_Release(uint32 HandleId) = 0;
-	virtual void Game_Update(uint32 HandleId, const void* DynamicState) = 0;
-	virtual void* Game_Edit(uint32 HandleId) = 0;
+	virtual void Game_Update(uint32 HandleId, const void* DynamicState, double TimeFactor, uint64 UserData) = 0;
+	virtual void* Game_Edit(uint32 HandleId, double TimeFactor, uint64 UserData) = 0;
 	virtual void* Render_GetUserData(uint32 HandleId) = 0;
 };
 
@@ -83,8 +83,8 @@ struct FStateStreamCopyContext
 	F##Type##Handle& operator=(F##Type##Handle&& Other) { FStateStreamHandle::operator=(std::move(Other)); return *this; } \
 	F##Type##Handle& operator=(const F##Type##Handle& Other) { FStateStreamHandle::operator=(Other); return *this; } \
 	~F##Type##Handle() = default; \
-	void Update(const F##Type##DynamicState& Ds) { if (Owner) Owner->Game_Update(Id, &Ds); } \
-	F##Type##DynamicState& Edit() { return *static_cast<F##Type##DynamicState*>(Owner->Game_Edit(Id)); } \
+	void Update(const F##Type##DynamicState& Ds, double TimeFactor = 0) { if (Owner) Owner->Game_Update(Id, &Ds, TimeFactor, 0); } \
+	F##Type##DynamicState& Edit(double TimeFactor = 0) { return *static_cast<F##Type##DynamicState*>(Owner->Game_Edit(Id, TimeFactor, 0)); } \
 	F##Type##Handle(IStateStreamHandleOwner& O, uint32 I) : FStateStreamHandle(O, I) {} \
 	F##Type##Handle(FStateStreamCopyContext& C, const F##Type##Handle& O) : FStateStreamHandle(C, O) {} \
 	void Apply(FStateStreamCopyContext& Context, const FStateStreamHandle& Other) { FStateStreamHandle::Apply(Context, Other); } \
