@@ -2,7 +2,10 @@
 
 #pragma once
 
+#include "GroomAsset.h"
 #include "GroomCacheData.h"
+#include "HairDescription.h"
+#include "Chaos/ChaosCache.h"
 #include "Interfaces/Interface_AssetUserData.h"
 #include "Serialization/BulkData.h"
 #include "GroomCache.generated.h"
@@ -13,7 +16,7 @@ struct FGroomCacheChunk;
  * Implements an asset that is used to store an animated groom
  */
 UCLASS(BlueprintType)
-class HAIRSTRANDSCORE_API UGroomCache : public UObject, public IInterface_AssetUserData
+class HAIRSTRANDSCORE_API UGroomCache : public UObject, public IInterface_AssetUserData, public IChaosCacheData
 {
 	GENERATED_BODY()
 
@@ -29,7 +32,10 @@ public:
 	void Initialize(EGroomCacheType Type);
 	int32 GetStartFrame() const;
 	int32 GetEndFrame() const;
-	float GetDuration() const;
+
+	//~ Begin IChaosCacheData interface
+	virtual float GetDuration() const override;
+	//~ End IChaosCacheData interface
 
 	/** Get the frame number at the specified time within the animation range which might not start at 0 */
 	int32 GetFrameNumberAtTime(const float Time, bool bLooping) const;
@@ -115,3 +121,13 @@ private:
 	EGroomCacheAttributes Attributes;
 	EGroomCacheType Type;
 };
+
+namespace UE::Groom
+{
+	/** Build (create and fill) a groom cache from a processor */
+	HAIRSTRANDSCORE_API void BuildGroomCache(FGroomCacheProcessor& Processor, const FGroomAnimationInfo& AnimInfo, UGroomCache* GroomCache);
+
+	/** Build the groom groups data */
+	HAIRSTRANDSCORE_API bool BuildGroupsData(const FHairDescription& HairDescription, const TArray<FHairGroupPlatformData>& PlatformData,
+		TArray<FHairGroupInfoWithVisibility>& VisibilityData, const TArray<FHairGroupsInterpolation>& InterpolationData, TArray<FGroomCacheInputData>& GroupsData);
+}

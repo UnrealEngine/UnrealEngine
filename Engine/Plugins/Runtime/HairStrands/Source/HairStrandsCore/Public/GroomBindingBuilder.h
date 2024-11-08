@@ -64,7 +64,7 @@ struct HAIRSTRANDSCORE_API FGroomBindingBuilder
 
 namespace GroomBinding_RBFWeighting
 {
-	struct FPointsSampler
+	struct HAIRSTRANDSCORE_API FPointsSampler
 	{
 		FPointsSampler(TArray<bool>& ValidPoints, const FVector3f* PointPositions, const int32 NumSamples);
 

@@ -44,6 +44,7 @@ const FName FGroomCustomAssetEditorToolkit::TabId_PhysicsProperties(TEXT("GroomC
 const FName FGroomCustomAssetEditorToolkit::TabId_PreviewGroomComponent(TEXT("GroomCustomAssetEditor_PreviewGroomComponent"));
 const FName FGroomCustomAssetEditorToolkit::TabId_BindingProperties(TEXT("GroomCustomAssetEditor_BindingProperties"));
 const FName FGroomCustomAssetEditorToolkit::TabId_PreviewSceneProperties(TEXT("GroomCustomAssetEditor_PreviewSceneProperties"));
+const FName FGroomCustomAssetEditorToolkit::TabId_DataflowProperties(TEXT("GroomCustomAssetEditor_DataflowProperties"));
 
 void FGroomCustomAssetEditorToolkit::RegisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
 {
@@ -91,6 +92,11 @@ void FGroomCustomAssetEditorToolkit::RegisterTabSpawners(const TSharedRef<class 
 		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ClassIcon.Material"));
 
+	InTabManager->RegisterTabSpawner(TabId_DataflowProperties, FOnSpawnTab::CreateSP(this, &FGroomCustomAssetEditorToolkit::SpawnTab_DataflowProperties))
+		.SetDisplayName(LOCTEXT("DataflowPropertiesTab", "Dataflow"))
+		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
+		.SetIcon(FSlateIcon(FName("DataflowEditorStyle"), "ClassIcon.Dataflow"));
+
 #if GROOMEDITOR_ENABLE_COMPONENT_PANEL
 	InTabManager->RegisterTabSpawner(TabId_PreviewGroomComponent, FOnSpawnTab::CreateSP(this, &FGroomCustomAssetEditorToolkit::SpawnTab_PreviewGroomComponent))
 		.SetDisplayName(LOCTEXT("PreviewGroomComponentTab", "Preview Component"))
@@ -126,6 +132,7 @@ void FGroomCustomAssetEditorToolkit::UnregisterTabSpawners(const TSharedRef<clas
 #endif
 	InTabManager->UnregisterTabSpawner(TabId_BindingProperties);
 	InTabManager->UnregisterTabSpawner(TabId_PreviewSceneProperties);
+	InTabManager->UnregisterTabSpawner(TabId_DataflowProperties);
 }
 
 void FGroomCustomAssetEditorToolkit::DocPropChanged(UObject *InObject, FPropertyChangedEvent &Property)
@@ -352,6 +359,7 @@ void FGroomCustomAssetEditorToolkit::OnClose()
 #endif
 	DetailView_BindingProperties.Reset();
 	DetailView_PreviewSceneProperties.Reset();
+	DetailView_DataflowProperties.Reset();
 }
 
 static void ListAllBindingAssets(const UGroomAsset* InGroomAsset, TWeakObjectPtr<UGroomBindingAssetList>& Out)
@@ -494,7 +502,8 @@ void FGroomCustomAssetEditorToolkit::InitCustomAssetEditor(const EToolkitMode::T
 #endif
 	DetailView_BindingProperties		= PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 	DetailView_PreviewSceneProperties	= PropertyEditorModule.CreateDetailView(DetailsViewArgs); 
-
+	DetailView_DataflowProperties	= PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+	
 	// Customization
 	DetailView_CardsProperties->SetGenericLayoutDetailsDelegate(FOnGetDetailCustomizationInstance::CreateStatic(&FGroomRenderingDetails::MakeInstance, (IGroomCustomAssetEditorToolkit*)this, EMaterialPanelType::Cards));
 	DetailView_MeshesProperties->SetGenericLayoutDetailsDelegate(FOnGetDetailCustomizationInstance::CreateStatic(&FGroomRenderingDetails::MakeInstance, (IGroomCustomAssetEditorToolkit*)this, EMaterialPanelType::Meshes));
@@ -504,7 +513,8 @@ void FGroomCustomAssetEditorToolkit::InitCustomAssetEditor(const EToolkitMode::T
 	DetailView_LODProperties->SetGenericLayoutDetailsDelegate(FOnGetDetailCustomizationInstance::CreateStatic(&FGroomRenderingDetails::MakeInstance, (IGroomCustomAssetEditorToolkit*)this, EMaterialPanelType::LODs));
 	DetailView_MaterialProperties->SetGenericLayoutDetailsDelegate(FOnGetDetailCustomizationInstance::CreateStatic(&FGroomMaterialDetails::MakeInstance, (IGroomCustomAssetEditorToolkit*)this));
 	DetailView_BindingProperties->SetGenericLayoutDetailsDelegate(FOnGetDetailCustomizationInstance::CreateStatic(&FGroomRenderingDetails::MakeInstance, (IGroomCustomAssetEditorToolkit*)this, EMaterialPanelType::Bindings));
-
+	DetailView_DataflowProperties->SetGenericLayoutDetailsDelegate(FOnGetDetailCustomizationInstance::CreateStatic(&FGroomRenderingDetails::MakeInstance, (IGroomCustomAssetEditorToolkit*)this, EMaterialPanelType::Dataflow));
+	
 	SEditorViewport::FArguments args;
 	
 	// Default layout
@@ -541,6 +551,7 @@ void FGroomCustomAssetEditorToolkit::InitCustomAssetEditor(const EToolkitMode::T
 				#endif
 					->AddTab(TabId_BindingProperties,		ETabState::OpenedTab)
 					->AddTab(TabId_PreviewSceneProperties,	ETabState::OpenedTab)
+					->AddTab(TabId_DataflowProperties,		ETabState::OpenedTab)
 				)
 			)
 		);
@@ -579,6 +590,7 @@ void FGroomCustomAssetEditorToolkit::InitCustomAssetEditor(const EToolkitMode::T
 	FProperty* P6 = FindFProperty<FProperty>(GroomAsset->GetClass(), UGroomAsset::GetHairGroupsMaterialsMemberName());
 	FProperty* P7 = FindFProperty<FProperty>(GroomAsset->GetClass(), UGroomAsset::GetHairGroupsInfoMemberName());
 	FProperty* P9 = FindFProperty<FProperty>(GroomAsset->GetClass(), GET_MEMBER_NAME_CHECKED(UGroomAsset, AssetUserData));
+	FProperty* P10 = FindFProperty<FProperty>(GroomAsset->GetClass(), UGroomAsset::GetDataflowSettingsMemberName());
 
 	P7->SetMetaData(TEXT("Category"), TEXT("Hidden"));
 	P0->RemoveMetaData(TEXT("ShowOnlyInnerProperties"));
@@ -590,6 +602,7 @@ void FGroomCustomAssetEditorToolkit::InitCustomAssetEditor(const EToolkitMode::T
 	P6->RemoveMetaData(TEXT("ShowOnlyInnerProperties"));
 	P7->RemoveMetaData(TEXT("ShowOnlyInnerProperties"));
 	P9->RemoveMetaData(TEXT("ShowOnlyInnerProperties"));
+	P10->RemoveMetaData(TEXT("ShowOnlyInnerProperties"));
 
 	// Override the display name so that it show correct/readable name when the details view is displayed as grid view
 	P0->SetMetaData(TEXT("DisplayName"), TEXT("Interpolation"));
@@ -600,6 +613,7 @@ void FGroomCustomAssetEditorToolkit::InitCustomAssetEditor(const EToolkitMode::T
 	P5->SetMetaData(TEXT("DisplayName"), TEXT("Meshes"));
 	P6->SetMetaData(TEXT("DisplayName"), TEXT("Materials"));
 	P7->SetMetaData(TEXT("DisplayName"), TEXT("Info"));
+	P10->SetMetaData(TEXT("DisplayName"), TEXT("Dataflow"));
 
 	// Set the asset we are editing in the details view
 	if (DetailView_InterpolationProperties.IsValid())
@@ -615,6 +629,11 @@ void FGroomCustomAssetEditorToolkit::InitCustomAssetEditor(const EToolkitMode::T
 	if (DetailView_PhysicsProperties.IsValid())
 	{
 		DetailView_PhysicsProperties->SetObject(Cast<UObject>(GroomAsset));
+	}
+
+	if (DetailView_DataflowProperties.IsValid())
+	{
+		DetailView_DataflowProperties->SetObject(Cast<UObject>(GroomAsset));
 	}
 
 	if (DetailView_CardsProperties.IsValid())
@@ -693,6 +712,7 @@ void FGroomCustomAssetEditorToolkit::InitCustomAssetEditor(const EToolkitMode::T
 			if (LocalToolKit->DetailView_MaterialProperties)		{ LocalToolKit->DetailView_MaterialProperties->ForceRefresh(); }
 			if (LocalToolKit->DetailView_BindingProperties)			{ LocalToolKit->DetailView_BindingProperties->ForceRefresh(); }
 			if (LocalToolKit->DetailView_PreviewSceneProperties)	{ LocalToolKit->DetailView_PreviewSceneProperties->ForceRefresh(); }
+			if (LocalToolKit->DetailView_DataflowProperties)		{ LocalToolKit->DetailView_DataflowProperties->ForceRefresh(); }
 		};
 
 		PropertyListenDelegatesResourceChanged.Add(GroomAsset->GetOnGroomAssetResourcesChanged().AddLambda(InvalidateDetailViews));
@@ -871,6 +891,18 @@ TSharedRef<SDockTab> FGroomCustomAssetEditorToolkit::SpawnTab_PhysicsProperties(
 		.TabColorScale(GetTabColorScale())
 		[
 			DetailView_PhysicsProperties.ToSharedRef()
+		];
+}
+
+TSharedRef<SDockTab> FGroomCustomAssetEditorToolkit::SpawnTab_DataflowProperties(const FSpawnTabArgs& Args)
+{
+	check(Args.GetTabId() == TabId_DataflowProperties);
+
+	return SNew(SDockTab)
+		.Label(LOCTEXT("DataflowPropertiesTab", "Dataflow"))
+		.TabColorScale(GetTabColorScale())
+		[
+			DetailView_DataflowProperties.ToSharedRef()
 		];
 }
 

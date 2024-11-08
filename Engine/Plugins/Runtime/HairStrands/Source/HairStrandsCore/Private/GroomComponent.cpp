@@ -1343,7 +1343,7 @@ public:
 					IGroomCacheStreamingManager::Get().UnmapAnimationData(GroomCache, CurrentFrameIndex);
 					CurrentFramePtr = NextFramePtr;
 					CurrentFrameIndex = NextFrameIndex;
-				}
+				} 
 			}
 			else
 			{
@@ -1456,6 +1456,12 @@ bool UGroomComponent::IsSimulationEnable(int32 GroupIndex, int32 LODIndex) const
 	}
 
 	return bIsSimulationEnable;
+}
+
+bool UGroomComponent::IsDeformationEnable(int32 GroupIndex) const
+{
+	// To enable deformation groom asset should allow it and we must have a mesh deformer locally or being register to a solver component
+	return GroomAsset->IsDeformationEnable(GroupIndex) && (GroomSolver || MeshDeformer);
 }
 
 void UGroomComponent::ReleaseHairSimulation()
@@ -2676,7 +2682,7 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 			bHasAnyNeedSimulation				= bHasAnyNeedSimulation			|| bHasNeedSimulation[GroupIt];
 			bHasAnyNeedGlobalDeformation		= bHasAnyNeedGlobalDeformation	|| bHasNeedGlobalDeformation[GroupIt];
 		}
-		bHasNeedDeformation[GroupIt] = GroomAsset->IsDeformationEnable(GroupIt);
+		bHasNeedDeformation[GroupIt] = IsDeformationEnable(GroupIt);
 		bHasAnyNeedDeformation = bHasAnyNeedDeformation || bHasNeedDeformation[GroupIt];
 	}
 	const bool bHasNeedBindingData = bHasNeedSkinningBinding || bHasAnyNeedGlobalDeformation;
@@ -2768,6 +2774,7 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 	if (GroomCache)
 	{
 		GroomCacheBuffers = GUseGroomCacheStreaming ? MakeShared<FGroomCacheStreamedBuffers, ESPMode::ThreadSafe>(GroomCache) : MakeShared<FGroomCacheBuffers, ESPMode::ThreadSafe>(GroomCache);
+		
 		UpdateGroomCache(ElapsedTime);
 	}
 	else
@@ -2807,6 +2814,7 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 		HairGroupInstance->Debug.SkinningCurrentLocalToWorld	= RegisteredMeshComponent ? RegisteredMeshComponent->GetComponentTransform() : FTransform::Identity;
 		HairGroupInstance->Debug.SkinningPreviousLocalToWorld	= HairGroupInstance->Debug.SkinningCurrentLocalToWorld;
 		HairGroupInstance->Debug.RigidCurrentLocalToWorld		= GetComponentTransform();
+		HairGroupInstance->Debug.RigidRestLocalToWorld			= HairGroupInstance->Debug.RigidCurrentLocalToWorld;
 		HairGroupInstance->Debug.RigidPreviousLocalToWorld		= HairGroupInstance->Debug.RigidCurrentLocalToWorld;
 		HairGroupInstance->LocalToWorld							= HairGroupInstance->GetCurrentLocalToWorld();
 
@@ -2857,7 +2865,7 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 				HairGroupInstance->HairGroupPublicData->LODGlobalInterpolations.Add(LODGlobalInterpolation);
 			}
 			HairGroupInstance->HairGroupPublicData->bIsSimulationCacheEnable = HairGroupInstance->Debug.GroomCacheType == EGroomCacheType::Guides;
-			HairGroupInstance->HairGroupPublicData->bIsDeformationEnable = GroomAsset->IsDeformationEnable(GroupIt);
+			HairGroupInstance->HairGroupPublicData->bIsDeformationEnable = IsDeformationEnable(GroupIt);
 			HairGroupInstance->HairGroupPublicData->SetLODScreenSizes(CPULODScreenSize);
 			HairGroupInstance->HairGroupPublicData->SetLODVisibilities(LODVisibility);
 			HairGroupInstance->HairGroupPublicData->SetLODGeometryTypes(LODGeometryTypes);
@@ -2913,7 +2921,7 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 			const int32 LODIndex = -1;
 			HairGroupInstance->Guides.bIsSimulationEnable = IsSimulationEnable(GroupIt,LODIndex);
 			HairGroupInstance->Guides.bHasGlobalInterpolation = LocalBindingAsset && GroomAsset->IsGlobalInterpolationEnable(GroupIt,LODIndex);
-			HairGroupInstance->Guides.bIsDeformationEnable = GroomAsset->IsDeformationEnable(GroupIt);
+			HairGroupInstance->Guides.bIsDeformationEnable = IsDeformationEnable(GroupIt);
 			HairGroupInstance->Guides.bIsSimulationCacheEnable = HairGroupInstance->HairGroupPublicData->bIsSimulationCacheEnable;
 		}
 
@@ -2982,7 +2990,7 @@ void UGroomComponent::InitResources(bool bIsBindingReloading)
 				}
 
 				// Mesh deformer requires to dynamic resources
-				if (MeshDeformer)
+				if (MeshDeformer || GroomSolver)
 				{
 					bNeedDynamicResources = true;
 
@@ -3459,6 +3467,7 @@ void UGroomComponent::UpdateGroomCache(float Time)
 			{
 				if (UGroomComponent* Component = Cast<UGroomComponent>(WeakComponent.Get()))
 				{
+					
 					Component->MarkRenderTransformDirty();
 				}
 			});
@@ -3616,7 +3625,7 @@ void UGroomComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, F
 				SetRelativeLocation(InvBoneTransform.GetLocation());
 				SetRelativeRotation(InvBoneTransform.GetRotation());
 			}
-		}
+		} 
 	}
 
 	bResetSimulation = bInitSimulation;
@@ -3774,6 +3783,7 @@ void UGroomComponent::SendRenderDynamicData_Concurrent()
 		UMeshDeformerInstance::FEnqueueWorkDesc Desc;
 		Desc.Scene = GetScene();
 		Desc.OwnerName = GroomAsset->GetFName();
+		Desc.ExecutionGroup = UMeshDeformerInstance::ExecutionGroup_BeginInitViews;
 		// TODO: Provide a FEnqueueWorkDesc::FallbackDelegate so that groom appears rest pose if the Enqueue fails.
 		MeshDeformerInstance->EnqueueWork(Desc);
 	}

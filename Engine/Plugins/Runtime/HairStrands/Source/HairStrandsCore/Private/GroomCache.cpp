@@ -5,6 +5,7 @@
 #include "EditorFramework/AssetImportData.h"
 #include "Engine/AssetUserData.h"
 #include "GroomAsset.h"
+#include "GroomBuilder.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -245,6 +246,13 @@ bool UGroomCache::GetGroomDataAtFrameIndex(int32 FrameIndex, FGroomCacheAnimatio
 			Ar.SetUEVer(ArchiveVersion.GetValue());
 		}
 		AnimData.Serialize(Ar);
+
+		// Reset the pointers in order to trigger a read next time
+		for( auto& GroupData : AnimData.GroupsData)
+		{
+			GroupData.VertexData.PositionBuffer = nullptr;
+			GroupData.VertexData.RadiusBuffer = nullptr;
+		}
 	}
 
 	return true;
@@ -351,5 +359,45 @@ void FGroomCacheProcessor::AddGroomSample(TArray<FGroomCacheInputData>&& InputDa
 void FGroomCacheProcessor::TransferChunks(UGroomCache* GroomCache)
 {
 	GroomCache->Chunks = MoveTemp(Chunks);
+}
+
+namespace UE::Groom
+{
+	void BuildGroomCache(FGroomCacheProcessor& Processor, const FGroomAnimationInfo& AnimInfo, UGroomCache* GroomCache)
+	{
+		if (GroomCache)
+		{
+			Processor.TransferChunks(GroomCache);
+			GroomCache->SetGroomAnimationInfo(AnimInfo);
+
+			GroomCache->MarkPackageDirty();
+#if WITH_EDITOR
+			GroomCache->PostEditChange();
+#endif
+		}
+	}
+
+	bool BuildGroupsData(const FHairDescription& HairDescription, const TArray<FHairGroupPlatformData>& PlatformData,
+		TArray<FHairGroupInfoWithVisibility>& VisibilityData, const TArray<FHairGroupsInterpolation>& InterpolationData, TArray<FGroomCacheInputData>& GroupsData)
+	{
+		bool bSuccess = true;
+		FHairDescriptionGroups DescriptionGroups;
+		// Do not add extra control points at the end of curve when hair strip geometry is enabled. This is because groom cache data are 
+		// serialize within the uasset (i.e. do not used intermediate cached/build data), and need the asset to be compatible with or without hair strip geometry.
+		if (FGroomBuilder::BuildHairDescriptionGroups(HairDescription, DescriptionGroups, false /*bAllowAddEndControlPoint*/))
+		{
+			const uint32 GroupCount = DescriptionGroups.HairGroups.Num();
+			if(GroupCount == PlatformData.Num() && GroupCount == VisibilityData.Num() && GroupCount == InterpolationData.Num())
+			{
+				GroupsData.SetNum(GroupCount);
+				for (uint32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)
+				{
+					FGroomBuilder::BuildData(DescriptionGroups.HairGroups[GroupIndex], InterpolationData[GroupIndex], VisibilityData[GroupIndex], GroupsData[GroupIndex].Strands, GroupsData[GroupIndex].Guides);
+				}
+				return true;
+			}
+		}
+		return false;
+	}
 }
 

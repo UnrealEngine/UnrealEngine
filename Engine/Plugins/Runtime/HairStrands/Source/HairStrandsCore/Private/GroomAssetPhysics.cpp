@@ -8,6 +8,7 @@
 FHairSolverSettings::FHairSolverSettings()
 {
 	EnableSimulation = false;
+	bEnableDeformation = false;
 	NiagaraSolver = EGroomNiagaraSolvers::AngularSprings;
 	SubSteps = 5;
 	IterationCount = 5;
@@ -88,6 +89,7 @@ bool FHairSolverSettings::operator==(const FHairSolverSettings& A) const
 {
 	return 
 		EnableSimulation == A.EnableSimulation &&
+		bEnableDeformation == A.bEnableDeformation &&
 		NiagaraSolver == A.NiagaraSolver &&
 		SubSteps == A.SubSteps &&
 		IterationCount == A.IterationCount &&

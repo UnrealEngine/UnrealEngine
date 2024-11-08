@@ -308,7 +308,7 @@ FBox FDataflowSimulationScene::GetBoundingBox() const
 				}
 			}
 		}
-		else
+		else if(PreviewActor)
 		{
 			constexpr bool bIncludeNonColliding = true;
 			SceneBounds += PreviewActor->GetComponentsBoundingBox(bIncludeNonColliding);

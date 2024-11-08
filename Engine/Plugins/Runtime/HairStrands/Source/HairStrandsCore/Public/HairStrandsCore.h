@@ -15,7 +15,7 @@ class UTexture2D;
 //typedef UTexture2D* (TCreateTextureHelper*)(FName Package, const FIntPoint& Resolution);
 typedef void (*TTextureAllocation)(UTexture2D* Out, const FIntPoint& Resolution, uint32 MipCount);
 
-struct FHairAssetHelper
+struct HAIRSTRANDSCORE_API FHairAssetHelper
 {
 	/* Generate a unique asset & package name */
 	typedef void (*TCreateFilename)(const FString& InAssetName, const FString& Suffix, FString& OutPackageName, FString& OutAssetName);
@@ -59,9 +59,9 @@ public:
 	HAIRSTRANDSCORE_API static UGroomBindingAsset* CreateGroomBindingAsset(EGroomBindingMeshType BindingType, UGroomAsset* GroomAsset, UObject* Source, UObject* Target, const int32 NumInterpolationPoints, const int32 MatchingSection);
 	HAIRSTRANDSCORE_API static UGroomBindingAsset* CreateGroomBindingAsset(EGroomBindingMeshType BindingType, const FString& InPackageName, UObject* InParent, UGroomAsset* GroomAsset, UObject* Source, UObject* Target, const int32 NumInterpolationPoints, const int32 MatchingSection);
 
-	static void SaveAsset(UObject* Object);
+	HAIRSTRANDSCORE_API static void SaveAsset(UObject* Object);
 
-	static FHairAssetHelper& AssetHelper();
+	HAIRSTRANDSCORE_API static FHairAssetHelper& AssetHelper();
 	
 #endif
 };

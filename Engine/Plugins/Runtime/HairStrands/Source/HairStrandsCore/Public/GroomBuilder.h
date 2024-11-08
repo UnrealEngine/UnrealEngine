@@ -132,4 +132,4 @@ struct FStrandsPositionOutput
 	bool IsValid() const { return Status == 0; }
 };
 
-HAIRSTRANDSCORE_API bool RequestStrandsPosition(const UGroomComponent* Component, FStrandsPositionOutput* Output);
+HAIRSTRANDSCORE_API bool RequestStrandsPosition(const UGroomComponent* Component, TSharedPtr<FStrandsPositionOutput> Output, const bool bReadGuides = false);

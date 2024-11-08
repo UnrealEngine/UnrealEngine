@@ -16,6 +16,7 @@
 #include "GroomAssetInterpolation.h"
 #include "GroomAssetPhysics.h"
 #include "GroomAssetRendering.h"
+#include "GroomAssetDataflow.h"
 #include "Curves/CurveFloat.h"
 #include "HairStrandsInterface.h"
 #include "Engine/SkeletalMesh.h"
@@ -27,6 +28,7 @@
 #include "GroomAsset.generated.h"
 
 
+class UGroomBindingAsset;
 class UAssetUserData;
 class UMaterialInterface;
 class UNiagaraSystem;
@@ -443,8 +445,8 @@ struct FHairVertexFactoryTypesPerMaterialData
 /**
  * Implements an asset that can be used to store hair strands
  */
-UCLASS(BlueprintType, AutoExpandCategories = ("HairRendering", "HairPhysics", "HairInterpolation"), hidecategories = (Object, "Hidden"))
-class HAIRSTRANDSCORE_API UGroomAsset : public UObject, public IInterface_AssetUserData
+UCLASS(BlueprintType, AutoExpandCategories = ("HairRendering", "HairPhysics", "HairInterpolation", "HairDataflow"), hidecategories = (Object, "Hidden"))
+class HAIRSTRANDSCORE_API UGroomAsset : public UObject, public IInterface_AssetUserData, public IDataflowContentOwner
 {
 	GENERATED_UCLASS_BODY()
 
@@ -461,6 +463,10 @@ private:
 
 	UPROPERTY(EditAnywhere, Category = "HairLOD", meta = (DisplayName = "Auto LOD Bias", ToolTip = "When LOD mode is set to Auto, decrease the screen size at which curves reduction will occur.", ClampMin = "-1", ClampMax = "1", UIMin = "-1.0", UIMax = "1.0"))
 	float AutoLODBias = 0;
+
+	/** Dataflow settings used for any dataflow related operations */
+	UPROPERTY(EditAnywhere, Category = "HairDataflow")
+	FGroomDataflowSettings DataflowSettings;
 
 public:
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomAsset accessor.")
@@ -525,12 +531,12 @@ public:
 
 	/** Minimum LOD to cook */
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomAsset accessor.")
-	UPROPERTY(EditAnywhere, Category = "LOD", meta = (DisplayName = "Minimum LOD"))
+	UPROPERTY(EditAnywhere, Category = "HairLOD", meta = (DisplayName = "Minimum LOD"))
 	FPerPlatformInt MinLOD;
 
 	/** When true all LODs below MinLod will still be cooked */
 	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomAsset accessor.")
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "LOD")
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "HairLOD")
 	FPerPlatformBool DisableBelowMinLodStripping;
 
 	/** The LOD bias to use after LOD stripping, regardless of MinLOD. Computed at cook time */
@@ -539,7 +545,7 @@ public:
 	TArray<float> EffectiveLODBias;
 
 	/** Store strands/cards/meshes data */
-	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomAsset accessor.")
+	UE_DEPRECATED(5.3, "Please do not access this member directly; use UGroomAsset accessor.") 
 	TArray<FHairGroupPlatformData> HairGroupsPlatformData;
 
 private:
@@ -547,6 +553,19 @@ private:
 	TArray<FHairGroupResources> HairGroupsResources;
 
 public:
+
+	/** Static member to retrieve the member name */
+	static FName GetDataflowSettingsMemberName();
+	
+	/** Return the Dataflow settings associated to this groom asset if any, const version. */
+	const FGroomDataflowSettings& GetDataflowSettings() const { return DataflowSettings; }
+
+	/** Return the Dataflow settings associated to this groom asset if any. */
+	FGroomDataflowSettings& GetDataflowSettings() { return DataflowSettings; }
+	
+	/** Set the Dataflow settings associated to this groom asset if any */
+    void SetDataflowSettings(const FGroomDataflowSettings& InDataflowSettings) { DataflowSettings = InDataflowSettings; }
+
 	static FName GetHairGroupsRenderingMemberName();
 	UFUNCTION(BlueprintGetter) TArray<FHairGroupsRendering>& GetHairGroupsRendering();
 	UFUNCTION(BlueprintSetter) void SetHairGroupsRendering(const TArray<FHairGroupsRendering>& In);
@@ -641,6 +660,12 @@ public:
 	virtual void PostLoad() override;
 	virtual void BeginDestroy() override;
 	virtual void Serialize(FArchive& Ar) override;
+
+	//~ Begin IDataflowContentOwner interface 
+	virtual TObjectPtr<UDataflowBaseContent> CreateDataflowContent() override;
+	virtual void WriteDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) const override;
+	virtual void ReadDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) override;
+	//~ End IDataflowContentOwner interface
 
 #if WITH_EDITOR
 	FOnGroomAssetChanged& GetOnGroomAssetChanged() { return OnGroomAssetChanged;  }

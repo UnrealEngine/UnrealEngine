@@ -514,7 +514,8 @@ enum class EHairStrandsBookmark : uint8
 	ProcessCardsAndMeshesInterpolation_ShadowView,
 	ProcessStrandsInterpolation,
 	ProcessDebug,
-	ProcessEndOfFrame
+	ProcessEndOfFrame,
+	ProcessGuideDeformation
 };
 
 enum class EHairInstanceVisibilityType : uint8

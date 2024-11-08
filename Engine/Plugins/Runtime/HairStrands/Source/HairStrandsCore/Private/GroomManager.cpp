@@ -783,6 +783,61 @@ static void RunHairBindingSurfaceUpdate(
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
+// Guide Instance Data
+
+struct FGuideInstanceData
+{
+	int32 HairLODIndex = -1;
+	int32 MeshLODIndex = -1;
+	EGroomCacheType ActiveGroomCacheType = EGroomCacheType::None;
+	EHairBindingType BindingType = EHairBindingType::NoneBinding;
+	bool bSimulationEnable = false;
+	bool bDeformationEnable = false;
+	bool bGlobalDeformationEnable = false;
+
+	FCachedGeometry MeshLODData;
+	FHairGroupInstance* Instance = nullptr;
+
+	bool NeedsMeshUpdate(bool bCheckMeshLODIndex=true) const
+	{
+		return 
+			(!bCheckMeshLODIndex || (bCheckMeshLODIndex && MeshLODIndex >= 0)) &&
+			(BindingType == EHairBindingType::Skinning) && 
+			(bGlobalDeformationEnable || bSimulationEnable || bDeformationEnable);
+	}
+};
+
+/** Gather all the instance Data */
+FORCEINLINE void GatherGuideInstanceData(const FHairStrandsInstances& Instances, FHairTransientResources& TransientResources, TArray<FGuideInstanceData>& GuideInstanceDatas, bool& bHasAnySimCacheInstances)
+{
+	// Gather all instances which require guides or RBF deformations
+	bHasAnySimCacheInstances = false;
+	GuideInstanceDatas.Reserve(Instances.Num());
+	for (FHairStrandsInstance* AbstractInstance : Instances)
+	{
+		FHairGroupInstance* Instance = static_cast<FHairGroupInstance*>(AbstractInstance);
+		if (Instance->GeometryType == EHairGeometryType::NoneGeometry)
+		{
+			continue;
+		}	
+		check(Instance->HairGroupPublicData);
+
+		FGuideInstanceData& InstanceData = GuideInstanceDatas.AddDefaulted_GetRef();
+		InstanceData.Instance 					= Instance;
+		InstanceData.ActiveGroomCacheType 		= GetHairInstanceCacheType(Instance);
+		InstanceData.BindingType 				= Instance->BindingType;
+		InstanceData.HairLODIndex 				= Instance->HairGroupPublicData->LODIndex;
+		InstanceData.bSimulationEnable 			= Instance->HairGroupPublicData->IsSimulationEnable(InstanceData.HairLODIndex);
+		InstanceData.bDeformationEnable 		= Instance->HairGroupPublicData->bIsDeformationEnable;
+		InstanceData.bGlobalDeformationEnable 	= Instance->HairGroupPublicData->IsGlobalInterpolationEnable(InstanceData.HairLODIndex);
+		InstanceData.MeshLODIndex				= Instance->HairGroupPublicData->MeshLODIndex;
+		InstanceData.MeshLODData				= TransientResources.GetMeshLODData(Instance->RegisteredIndex, true /*bSim*/);
+
+		if (InstanceData.ActiveGroomCacheType == EGroomCacheType::Guides)  { bHasAnySimCacheInstances = true; }
+	}	
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
 // Guide interpolation
 
 static void RunHairStrandsInterpolation_Guide(
@@ -800,59 +855,14 @@ static void RunHairStrandsInterpolation_Guide(
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, HairGuideInterpolation, "HairGuideInterpolation");
 	RDG_GPU_STAT_SCOPE(GraphBuilder, HairGuideInterpolation);
 
-	// Update dynamic mesh triangles
-	struct FInstanceData
-	{
-		int32 HairLODIndex = -1;
-		int32 MeshLODIndex = -1;
-		EGroomCacheType ActiveGroomCacheType = EGroomCacheType::None;
-		EHairBindingType BindingType = EHairBindingType::NoneBinding;
-		bool bSimulationEnable = false;
-		bool bDeformationEnable = false;
-		bool bGlobalDeformationEnable = false;
-
-		FCachedGeometry MeshLODData;
-		FHairGroupInstance* Instance = nullptr;
-
-		bool NeedsMeshUpdate(bool bCheckMeshLODIndex=true) const
-		{
-			return 
-				(!bCheckMeshLODIndex || (bCheckMeshLODIndex && MeshLODIndex >= 0)) &&
-				(BindingType == EHairBindingType::Skinning) && 
-				(bGlobalDeformationEnable || bSimulationEnable || bDeformationEnable);
-		}
-	};
-
 	// Gather all instances which require guides or RBF deformations
 	bool bHasAnySimCacheInstances = false;
-	TArray<FInstanceData> InstanceDatas;
-	InstanceDatas.Reserve(Instances.Num());
-	for (FHairStrandsInstance* AbstractInstance : Instances)
-	{
-		FHairGroupInstance* Instance = static_cast<FHairGroupInstance*>(AbstractInstance);
-		if (Instance->GeometryType == EHairGeometryType::NoneGeometry)
-		{
-			continue;
-		}	
-		check(Instance->HairGroupPublicData);
-
-		FInstanceData& InstanceData = InstanceDatas.AddDefaulted_GetRef();
-		InstanceData.Instance 					= Instance;
-		InstanceData.ActiveGroomCacheType 		= GetHairInstanceCacheType(Instance);
-		InstanceData.BindingType 				= Instance->BindingType;
-		InstanceData.HairLODIndex 				= Instance->HairGroupPublicData->LODIndex;
-		InstanceData.bSimulationEnable 			= Instance->HairGroupPublicData->IsSimulationEnable(InstanceData.HairLODIndex);
-		InstanceData.bDeformationEnable 		= Instance->HairGroupPublicData->bIsDeformationEnable;
-		InstanceData.bGlobalDeformationEnable 	= Instance->HairGroupPublicData->IsGlobalInterpolationEnable(InstanceData.HairLODIndex);
-		InstanceData.MeshLODIndex				= Instance->HairGroupPublicData->MeshLODIndex;
-		InstanceData.MeshLODData				= TransientResources.GetMeshLODData(Instance->RegisteredIndex, true /*bSim*/);
-
-		if (InstanceData.ActiveGroomCacheType == EGroomCacheType::Guides)  { bHasAnySimCacheInstances = true; }
-	}	
+	TArray<FGuideInstanceData> InstanceDatas;
+	GatherGuideInstanceData(Instances, TransientResources, InstanceDatas, bHasAnySimCacheInstances);
 
 	// Update dynamic mesh triangles
 	// Guide update need to run only if simulation is enabled, or if RBF is enabled (since RFB are transfer through guides)
-	for (FInstanceData& InstanceData : InstanceDatas)
+	for (FGuideInstanceData& InstanceData : InstanceDatas)
 	{
 		if (InstanceData.NeedsMeshUpdate())
 		{		
@@ -872,7 +882,7 @@ static void RunHairStrandsInterpolation_Guide(
 
 	// RBF sample position update
 	// Guide update need to run only if simulation is enabled, or if RBF is enabled (since RFB are transfer through guides)
-	for (FInstanceData& InstanceData : InstanceDatas)
+	for (FGuideInstanceData& InstanceData : InstanceDatas)
 	{
 		if (InstanceData.NeedsMeshUpdate())
 		{		
@@ -891,7 +901,7 @@ static void RunHairStrandsInterpolation_Guide(
 
 	// RBF weights update
 	// Guide update need to run only if simulation is enabled, or if RBF is enabled (since RFB are transfer through guides)
-	for (FInstanceData& InstanceData : InstanceDatas)
+	for (FGuideInstanceData& InstanceData : InstanceDatas)
 	{
 		if (InstanceData.NeedsMeshUpdate())
 		{
@@ -909,9 +919,10 @@ static void RunHairStrandsInterpolation_Guide(
 	}
 
 	// Update position offset for each instance (GPU)
-	for (FInstanceData& InstanceData : InstanceDatas)
+	for (FGuideInstanceData& InstanceData : InstanceDatas)
 	{
-		if (InstanceData.NeedsMeshUpdate())
+		const bool bRequiresCaching = bHasAnySimCacheInstances && (InstanceData.ActiveGroomCacheType == EGroomCacheType::Guides);
+		if (InstanceData.NeedsMeshUpdate() && !bRequiresCaching)
 		{
 			check(InstanceData.MeshLODIndex >= 0);
 
@@ -940,9 +951,10 @@ static void RunHairStrandsInterpolation_Guide(
 	}
 
 	// Update position offset for each instance (CPU)
-	for (FInstanceData& InstanceData : InstanceDatas)
+	for (FGuideInstanceData& InstanceData : InstanceDatas)
 	{
-		if (InstanceData.MeshLODIndex >= 0 && (InstanceData.BindingType != EHairBindingType::Skinning) && (InstanceData.bSimulationEnable || InstanceData.bDeformationEnable))
+		const bool bRequiresCaching = bHasAnySimCacheInstances && (InstanceData.ActiveGroomCacheType == EGroomCacheType::Guides);
+		if (InstanceData.MeshLODIndex >= 0 && (InstanceData.BindingType != EHairBindingType::Skinning) && !bRequiresCaching && (InstanceData.bSimulationEnable || InstanceData.bDeformationEnable))
 		{		
 			AddHairStrandUpdatePositionOffsetPass(
 				GraphBuilder,
@@ -958,9 +970,45 @@ static void RunHairStrandsInterpolation_Guide(
 			GraphBuilder.UseExternalAccessMode(Register(GraphBuilder, InstanceData.Instance->Guides.DeformedResource->GetPositionOffsetBuffer(FHairStrandsDeformedResource::EFrameType::Current), ERDGImportedBufferFlags::CreateSRV).Buffer, ERHIAccess::SRVMask);
 		}
 	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// Guide Deformation
+
+static void RunHairStrandsDeformation_Guide(
+	FRDGBuilder& GraphBuilder,
+	FSceneInterface* Scene,
+	const FSceneView* View,
+	const uint32 ViewUniqueID,
+	const FHairStrandsInstances& Instances,
+	const FShaderPrintData* ShaderPrintData,
+	FHairTransientResources& TransientResources,
+	FGlobalShaderMap* ShaderMap)
+{
+	check(IsInRenderingThread());
+
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, HairGuideInterpolation, "HairGuideInterpolation");
+	RDG_GPU_STAT_SCOPE(GraphBuilder, HairGuideInterpolation);
+
+	// Gather all instances which require guides or RBF deformations
+	bool bHasAnySimCacheInstances = false;
+	TArray<FGuideInstanceData> InstanceDatas;
+	GatherGuideInstanceData(Instances, TransientResources, InstanceDatas, bHasAnySimCacheInstances);
+
+	// Apply deformation from graph deformer
+	for (FGuideInstanceData& InstanceData : InstanceDatas)
+	{
+		if(InstanceData.Instance->Guides.bIsDeformationEnable && InstanceData.Instance->Guides.DeformedResource && InstanceData.Instance->Guides.DeformedResource->DeformerBuffer.Buffer)
+		{
+			FRDGBufferRef DstBuffer = Register(GraphBuilder, InstanceData.Instance->Guides.DeformedResource->GetBuffer(FHairStrandsDeformedResource::Current), ERDGImportedBufferFlags::None).Buffer;
+			FRDGBufferRef SrcBuffer = Register(GraphBuilder, InstanceData.Instance->Guides.DeformedResource->DeformerBuffer, ERDGImportedBufferFlags::None).Buffer;
+			
+			AddCopyBufferPass(GraphBuilder, DstBuffer, SrcBuffer);
+		}
+	}
 
 	// Apply deformation from RBF
-	for (FInstanceData& InstanceData : InstanceDatas)
+	for (FGuideInstanceData& InstanceData : InstanceDatas)
 	{
 		if (
 			((InstanceData.Instance->Guides.bIsSimulationEnable || InstanceData.Instance->Guides.bIsDeformationEnable || InstanceData.Instance->Guides.bIsSimulationCacheEnable)) ||
@@ -988,7 +1036,7 @@ static void RunHairStrandsInterpolation_Guide(
 	}
 
 	// Apply deformation from skeletal mesh bones
-	for (FInstanceData& InstanceData : InstanceDatas)
+	for (FGuideInstanceData& InstanceData : InstanceDatas)
 	{
 		if (InstanceData.ActiveGroomCacheType == EGroomCacheType::None && InstanceData.Instance->Guides.bIsDeformationEnable && InstanceData.Instance->Guides.DeformedResource && InstanceData.Instance->DeformedComponent && (InstanceData.Instance->DeformedSection != INDEX_NONE))
 		{
@@ -1029,7 +1077,7 @@ static void RunHairStrandsInterpolation_Guide(
 	// Apply guide cache update
 	if (bHasAnySimCacheInstances)
 	{
-		for (FInstanceData& InstanceData : InstanceDatas)
+		for (FGuideInstanceData& InstanceData : InstanceDatas)
 		{
 			if (InstanceData.ActiveGroomCacheType == EGroomCacheType::Guides)
 			{
@@ -1038,7 +1086,7 @@ static void RunHairStrandsInterpolation_Guide(
 				FGroomCacheGroupData* GroomCacheData1 = const_cast<FGroomCacheGroupData*>(&InstanceData.Instance->Debug.GroomCacheBuffers->GetNextFrameBuffer().GroupsData[InstanceData.Instance->Debug.GroupIndex]);
 	
 				const float InterpolationFactor = InstanceData.Instance->Debug.GroomCacheBuffers->GetInterpolationFactor();
-	
+				
 				// Update CPU position offset to GPU
 				InstanceData.Instance->Guides.DeformedResource->SetPositionOffset(FHairStrandsDeformedResource::EFrameType::Current, FMath::Lerp(GroomCacheData0->BoundingBox.GetCenter(), GroomCacheData1->BoundingBox.GetCenter(), InterpolationFactor));
 				AddHairStrandUpdatePositionOffsetPass(
@@ -1294,7 +1342,7 @@ static void RunHairStrandsInterpolation_Strands(
 			AddTransitionPass(GraphBuilder, ShaderMap, View->GetShaderPlatform(), Transitions);
 		}
 	}
-
+	
 	// Update dynamic mesh triangles
 	{
 		TArray<FRDGBufferSRVRef> Transitions;
@@ -3074,10 +3122,10 @@ bool HasHairStrandsTexturesQueries();
 void RunHairStrandsTexturesQueries(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, const struct FShaderPrintData* ShaderPrintData);
 
 bool HasHairStrandsPositionQueries();
-void RunHairStrandsPositionQueries(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, const struct FShaderPrintData* DebugShaderData);
+void RunHairStrandsPositionQueries(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, const struct FShaderPrintData* DebugShaderData, const FSceneView* SceneView);
 #endif
 
-static void RunHairStrandsProcess(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, const struct FShaderPrintData* ShaderPrintData)
+static void RunHairStrandsProcess(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, const struct FShaderPrintData* ShaderPrintData, const FSceneView* SceneView)
 {
 #if WITH_EDITOR
 	if (HasHairStrandsTexturesQueries())
@@ -3087,7 +3135,7 @@ static void RunHairStrandsProcess(FRDGBuilder& GraphBuilder, FGlobalShaderMap* S
 
 	if (HasHairStrandsPositionQueries())
 	{
-		RunHairStrandsPositionQueries(GraphBuilder, ShaderMap, ShaderPrintData);
+		RunHairStrandsPositionQueries(GraphBuilder, ShaderMap, ShaderPrintData, SceneView);
 	}
 #endif
 
@@ -3169,7 +3217,7 @@ void ProcessHairStrandsBookmark(
 		if (bHasHairStardsnProcess)
 		{
 			check(GraphBuilder);
-			RunHairStrandsProcess(*GraphBuilder, Parameters.ShaderMap, Parameters.ShaderPrintData);
+			RunHairStrandsProcess(*GraphBuilder, Parameters.ShaderMap, Parameters.ShaderPrintData, Parameters.View);
 		}
 	}
 	else if (Bookmark == EHairStrandsBookmark::ProcessLODSelection)
@@ -3215,8 +3263,19 @@ void ProcessHairStrandsBookmark(
 	}
 	else if (Bookmark == EHairStrandsBookmark::ProcessGuideInterpolation)
 	{
-
 		RunHairStrandsInterpolation_Guide(
+			*GraphBuilder,
+			Parameters.Scene,
+			Parameters.View,
+			Parameters.ViewUniqueID,
+			*Instances,
+			Parameters.ShaderPrintData,
+			*Parameters.TransientResources,
+			Parameters.ShaderMap);
+	}
+	else if (Bookmark == EHairStrandsBookmark::ProcessGuideDeformation)
+	{
+		RunHairStrandsDeformation_Guide(
 			*GraphBuilder,
 			Parameters.Scene,
 			Parameters.View,

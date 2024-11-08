@@ -37,6 +37,7 @@
 #include "AssetToolsModule.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ToolMenus.h"
+#include "Dataflow/DataflowEditor.h"
 
 #define LOCTEXT_NAMESPACE "AssetTypeActions"
 
@@ -52,8 +53,19 @@ EAssetCommandResult UAssetDefinition_GroomAsset::OpenAssets(const FAssetOpenArgs
 	{
 		if (GroomAsset != nullptr)
 		{
-			TSharedRef<FGroomCustomAssetEditorToolkit> NewCustomAssetEditor(new FGroomCustomAssetEditorToolkit());
-			NewCustomAssetEditor->InitCustomAssetEditor(OpenArgs.GetToolkitMode(), OpenArgs.ToolkitHost, GroomAsset);
+			if(!GroomAsset->GetDataflowSettings().GetDataflowAsset())
+			{
+				TSharedRef<FGroomCustomAssetEditorToolkit> NewCustomAssetEditor(new FGroomCustomAssetEditorToolkit());
+				NewCustomAssetEditor->InitCustomAssetEditor(OpenArgs.GetToolkitMode(), OpenArgs.ToolkitHost, GroomAsset);
+			}
+			else
+			{
+				UAssetEditorSubsystem* const AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+				UDataflowEditor* const AssetEditor = NewObject<UDataflowEditor>(AssetEditorSubsystem, NAME_None, RF_Transient);
+				const TSubclassOf<AActor> ActorClass = StaticLoadClass(AActor::StaticClass(), nullptr,
+					TEXT("/HairStrands/BP_GroomPreview.BP_GroomPreview_C"), nullptr, LOAD_None, nullptr);
+				AssetEditor->Initialize({ GroomAsset}, ActorClass);
+			}
 		}
 	}
 

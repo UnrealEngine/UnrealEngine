@@ -12,6 +12,7 @@
 #include "GlobalShader.h"
 #include "RHIGPUReadback.h"
 #include "ShaderParameterStruct.h"
+#include "SceneView.h"
 
 #include "Async/ParallelFor.h"
 #include "HAL/IConsoleManager.h"
@@ -3883,43 +3884,57 @@ IMPLEMENT_GLOBAL_SHADER(FHairStrandCopyPositionCS, "/Engine/Private/HairStrands/
 static FRDGBufferRef ReadPositions(
 	FRDGBuilder& GraphBuilder,
 	FGlobalShaderMap* ShaderMap,
-	const FHairGroupInstance* Instance)
+	const FHairGroupInstance* Instance,
+	const bool bReadGuides, bool& bHasValidResource)
 {
 	check(Instance);
-
-	FRDGBufferRef OutPositions = nullptr;
-	const uint32 NumVertices = Instance->HairGroupPublicData->GetActiveStrandsPointCount();
+	const uint32 NumVertices = bReadGuides ? Instance->Guides.GetData().GetNumPoints() : Instance->HairGroupPublicData->GetActiveStrandsPointCount();
+	
+	auto ReadData = [](FRDGBuilder& GraphBuilder, FHairStrandsRestResource* InRest, FHairStrandsDeformedResource* InDeformedResource, FRDGBufferSRVRef& InPositions, FRDGBufferSRVRef& InPositionOffset)
+	{
+		if (InDeformedResource)
+		{
+			InPositions = Register(GraphBuilder, InDeformedResource->GetBuffer(FHairStrandsDeformedResource::EFrameType::Current), ERDGImportedBufferFlags::CreateSRV).SRV;
+			InPositionOffset = Register(GraphBuilder, InDeformedResource->GetPositionOffsetBuffer(FHairStrandsDeformedResource::EFrameType::Current), ERDGImportedBufferFlags::CreateSRV).SRV;
+		}
+		else
+		{
+			InPositions = Register(GraphBuilder, InRest->PositionBuffer, ERDGImportedBufferFlags::CreateSRV).SRV;
+			InPositionOffset = Register(GraphBuilder, InRest->PositionOffsetBuffer, ERDGImportedBufferFlags::CreateSRV).SRV;
+		}
+	};
 
 	FRDGBufferSRVRef InPositions = nullptr;
 	FRDGBufferSRVRef InPositionOffset = nullptr;
-	if (Instance->Strands.DeformedResource)
+	if (bReadGuides)
 	{
-		InPositions = Register(GraphBuilder, Instance->Strands.DeformedResource->GetBuffer(FHairStrandsDeformedResource::EFrameType::Current), ERDGImportedBufferFlags::CreateSRV).SRV;
-		InPositionOffset = Register(GraphBuilder, Instance->Strands.DeformedResource->GetPositionOffsetBuffer(FHairStrandsDeformedResource::EFrameType::Current), ERDGImportedBufferFlags::CreateSRV).SRV;
+		ReadData(GraphBuilder, Instance->Guides.RestResource,  Instance->Guides.DeformedResource, InPositions, InPositionOffset);
 	}
 	else
 	{
-		InPositions = Register(GraphBuilder, Instance->Strands.RestResource->PositionBuffer, ERDGImportedBufferFlags::CreateSRV).SRV;
-		InPositionOffset = Register(GraphBuilder, Instance->Strands.RestResource->PositionOffsetBuffer, ERDGImportedBufferFlags::CreateSRV).SRV;
+		ReadData(GraphBuilder, Instance->Strands.RestResource, Instance->Strands.DeformedResource, InPositions, InPositionOffset);
 	}
+	
+	FRDGBufferRef OutPositions = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(FVector4f), NumVertices), TEXT("StrandsPositionForReadback"));
+	bHasValidResource = InPositions && InPositionOffset;
+	if(bHasValidResource)
+	{
+		FHairStrandCopyPositionCS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairStrandCopyPositionCS::FParameters>();
+		Parameters->MaxVertexCount = NumVertices;
+		Parameters->InPositionOffset = InPositionOffset;
+		Parameters->InPositions = InPositions;
+		Parameters->OutPositions = GraphBuilder.CreateUAV(OutPositions, PF_A32B32G32R32F);
 
-	OutPositions = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(FVector4f), NumVertices), TEXT("StrandsPositionForReadback"));
+		FIntVector DispatchCount = FComputeShaderUtils::GetGroupCount(NumVertices, 128);
 
-	FHairStrandCopyPositionCS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairStrandCopyPositionCS::FParameters>();
-	Parameters->MaxVertexCount = NumVertices;
-	Parameters->InPositionOffset = InPositionOffset;
-	Parameters->InPositions = InPositions;
-	Parameters->OutPositions = GraphBuilder.CreateUAV(OutPositions, PF_A32B32G32R32F);
-
-	FIntVector DispatchCount = FComputeShaderUtils::GetGroupCount(NumVertices, 128);
-
-	TShaderMapRef<FHairStrandCopyPositionCS> ComputeShader(ShaderMap);
-	FComputeShaderUtils::AddPass(
-		GraphBuilder,
-		RDG_EVENT_NAME("HairStrands::CopyPositions"),
-		ComputeShader,
-		Parameters,
-		DispatchCount);
+		TShaderMapRef<FHairStrandCopyPositionCS> ComputeShader(ShaderMap);
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("HairStrands::CopyPositions"),
+			ComputeShader,
+			Parameters,
+			DispatchCount);
+	}
 
 	return OutPositions;
 }
@@ -3933,7 +3948,8 @@ struct FStrandsPositionData
 	uint32 CurveCount = 0;
 	uint32 PointCount = 0;
 	const UGroomComponent* Component = nullptr;
-	FStrandsPositionOutput* Output;
+	TSharedPtr<FStrandsPositionOutput> Output;
+	bool bReadGuides = false;
 };
 
 TQueue<FStrandsPositionData*>		GStrandsPositionQueries;
@@ -3944,7 +3960,7 @@ bool HasHairStrandsPositionQueries()
 	return !GStrandsPositionQueries.IsEmpty() || !GStrandsPositionReadbacks.IsEmpty();
 }
 
-void RunHairStrandsPositionQueries(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, const struct FShaderPrintData* DebugShaderData)
+void RunHairStrandsPositionQueries(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, const struct FShaderPrintData* DebugShaderData, const FSceneView* SceneView)
 {
 	// Operations are ordered in reverse to ensure they are processed on independent frames to avoid TDR on heavy grooms.
 
@@ -3953,43 +3969,50 @@ void RunHairStrandsPositionQueries(FRDGBuilder& GraphBuilder, FGlobalShaderMap* 
 		TArray<FStrandsPositionData*> QueryNotReady;
 		FStrandsPositionData* Q = nullptr;
 		while (GStrandsPositionReadbacks.Dequeue(Q))
-		{			
-			if (Q->GPUPositions->IsReady() || Q->ReadbackDelay == 0)
+		{
+			if(Q && Q->Component && Q->Component->GetWorld() &&
+				SceneView && SceneView->Family && (Q->Component->GetWorld()->Scene == SceneView->Family->Scene))
 			{
-				const FHairGroupInstance* Instance = Q->Component->GetGroupInstance(Q->GroupIt);
-
-				check(Q->GroupIt < uint32(Q->Output->Groups.Num()));
-				FStrandsPositionOutput::FGroup& Group = Q->Output->Groups[Q->GroupIt];
-				Group.Reserve(Q->CurveCount);
-
-				FStrandsPositionOutput::FStrand Strand;
-				const FVector4f* Positions = (const FVector4f*)Q->GPUPositions->Lock(sizeof(FVector4f) * Q->PointCount);
-				for (uint32 PointIt = 0; PointIt < Q->PointCount; ++PointIt)
+				if (Q->GPUPositions->IsReady() || Q->ReadbackDelay == 0)
 				{
-					const FVector4f P = Positions[PointIt];
-					check(P.W != HAIR_CONTROLPOINT_START || Strand.Num() == 0);
-					check(P.W != HAIR_CONTROLPOINT_INSIDE || Strand.Num() > 0);
+					const FHairGroupInstance* Instance = Q->Component->GetGroupInstance(Q->GroupIt);
 
-					Strand.Add(FVector3f(P.X, P.Y, P.Z));
-					if (P.W == HAIR_CONTROLPOINT_END)
+					check(Q->GroupIt < uint32(Q->Output->Groups.Num()));
+					FStrandsPositionOutput::FGroup& Group = Q->Output->Groups[Q->GroupIt];
+					Group.Reserve(Q->CurveCount);
+		
+					FStrandsPositionOutput::FStrand Strand;
+					const FVector4f* Positions = (const FVector4f*)Q->GPUPositions->Lock(sizeof(FVector4f) * Q->PointCount);
+					for (uint32 PointIt = 0; PointIt < Q->PointCount; ++PointIt)
 					{
-						Group.Add(Strand);
-						Strand.SetNum(0);
-					}
-				}
-				check(Q->CurveCount == Group.Num());
-				Q->GPUPositions->Unlock();
+						const FVector4f P = Positions[PointIt];
+						check(P.W != HAIR_CONTROLPOINT_START || Strand.Num() == 0);
+						check(P.W != HAIR_CONTROLPOINT_INSIDE || Strand.Num() > 0);
 
-				--Q->Output->Status;
-				check(Q->Output->Status >= 0);
+						Strand.Add(FVector3f(P.X, P.Y, P.Z));
+						if (P.W == HAIR_CONTROLPOINT_END)
+						{
+							Group.Add(Strand);
+							Strand.SetNum(0);
+						}
+					}
+					check(Q->CurveCount == Group.Num());
+					Q->GPUPositions->Unlock();
+
+					--Q->Output->Status;
+					check(Q->Output->Status >= 0);
+				}
+				else
+				{
+					if (Q->ReadbackDelay > 0) { --Q->ReadbackDelay; }
+					QueryNotReady.Add(Q);
+				}
 			}
 			else
 			{
-				if (Q->ReadbackDelay > 0) { --Q->ReadbackDelay; }
 				QueryNotReady.Add(Q);
 			}
 		}
-
 		for (FStrandsPositionData* N : QueryNotReady)
 		{
 			GStrandsPositionReadbacks.Enqueue(N);
@@ -3998,32 +4021,54 @@ void RunHairStrandsPositionQueries(FRDGBuilder& GraphBuilder, FGlobalShaderMap* 
 
 	// 1. Copy positions
 	{
-		FStrandsPositionData* Q;
+		TArray<FStrandsPositionData*> QueryNotReady;
+		FStrandsPositionData* Q = nullptr;
 		while (GStrandsPositionQueries.Dequeue(Q))
 		{
-			check(Q->Component);
-			if (const FHairGroupInstance* Instance = Q->Component->GetGroupInstance(Q->GroupIt))
+			if(Q && Q->Component && Q->Component->GetWorld() &&
+				SceneView && SceneView->Family && (Q->Component->GetWorld()->Scene == SceneView->Family->Scene))
 			{
-				Q->CurveCount = Instance->HairGroupPublicData->GetActiveStrandsCurveCount();
-				Q->PointCount = Instance->HairGroupPublicData->GetActiveStrandsPointCount();
+				check(Q->Component);
+				if (const FHairGroupInstance* Instance = Q->Component->GetGroupInstance(Q->GroupIt))
+				{
+					Q->CurveCount = Q->bReadGuides ? Instance->Guides.GetData().GetNumCurves() : Instance->HairGroupPublicData->GetActiveStrandsCurveCount();
+					Q->PointCount = Q->bReadGuides ? Instance->Guides.GetData().GetNumPoints() : Instance->HairGroupPublicData->GetActiveStrandsPointCount();
 
-				FRDGBufferRef Positions = ReadPositions(GraphBuilder, ShaderMap, Instance);
-				AddEnqueueCopyPass(GraphBuilder, Q->GPUPositions.Get(), Positions, Positions->Desc.GetSize());
-				GStrandsPositionReadbacks.Enqueue(Q);
+					bool bHasValidResources = true;
+					FRDGBufferRef Positions = ReadPositions(GraphBuilder, ShaderMap, Instance, Q->bReadGuides, bHasValidResources);
+					if(bHasValidResources)
+					{
+						AddEnqueueCopyPass(GraphBuilder, Q->GPUPositions.Get(), Positions, Positions->Desc.GetSize());
+						GStrandsPositionReadbacks.Enqueue(Q);
+					}
+					else
+					{
+						--Q->Output->Status;
+						check(Q->Output->Status >= 0);
+					}
+				}
+				else
+				{
+					// If the instance is missing, Q->Output->Groups[GroupIt] remains an empty array
+					// in this case, skip the readback to prevent the query from remaining unfinished
+					--Q->Output->Status;
+					check(Q->Output->Status >= 0);
+				}
 			}
 			else
 			{
-				// If the instance is missing, Q->Output->Groups[GroupIt] remains an empty array
-				// in this case, skip the readback to prevent the query from remaining unfinished
-				--Q->Output->Status;
-				check(Q->Output->Status >= 0);
+				QueryNotReady.Add(Q);
 			}
+		}
+		for (FStrandsPositionData* N : QueryNotReady)
+		{
+			GStrandsPositionQueries.Enqueue(N);
 		}
 	}
 }
 
 #if WITH_EDITOR
-bool RequestStrandsPosition(const UGroomComponent* Component, FStrandsPositionOutput* Output)
+bool RequestStrandsPosition(const UGroomComponent* Component, TSharedPtr<FStrandsPositionOutput> Output, const bool bReadGuides)
 {
 	if (Component == nullptr || Output == nullptr)
 	{
@@ -4042,9 +4087,10 @@ bool RequestStrandsPosition(const UGroomComponent* Component, FStrandsPositionOu
 		Data->PointCount = 0;
 		Data->GPUPositions = MakeUnique<FRHIGPUBufferReadback>(TEXT("Readback.Positions"));
 		Data->Output = Output;
+		Data->bReadGuides = bReadGuides;
 		GStrandsPositionQueries.Enqueue(Data);
 	}
-
+	
 	*Output = FStrandsPositionOutput();
 	Output->Component = Component;
 	Output->Status = GroupCount;

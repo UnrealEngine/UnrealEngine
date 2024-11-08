@@ -29,7 +29,8 @@ enum class EMaterialPanelType
 	Interpolation,
 	LODs,
 	Physics,
-	Bindings
+	Bindings,
+	Dataflow
 };
 
 class FGroomRenderingDetails : public IDetailCustomization

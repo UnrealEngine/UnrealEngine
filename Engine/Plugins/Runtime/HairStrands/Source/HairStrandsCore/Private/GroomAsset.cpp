@@ -1611,7 +1611,7 @@ void UGroomAsset::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedE
 			CachedHairGroupsMeshes.Init(Dirty, GroupCount);
 		}
 	}
-	if(PropertyName == GET_MEMBER_NAME_CHECKED(FHairSolverSettings, NiagaraSolver))
+	else if(PropertyName == GET_MEMBER_NAME_CHECKED(FHairSolverSettings, NiagaraSolver))
 	{
 		UpdatePhysicsSystems();
 	}
@@ -3476,8 +3476,9 @@ bool UGroomAsset::IsVisible(int32 GroupIndex, int32 LODIndex) const
 bool UGroomAsset::IsDeformationEnable(int32 GroupIndex) const
 {
 	return 
-		GetHairGroupsInterpolation().IsValidIndex(GroupIndex) && 
-		GetHairGroupsInterpolation()[GroupIndex].InterpolationSettings.GuideType == EGroomGuideType::Rigged;
+		(GetHairGroupsInterpolation().IsValidIndex(GroupIndex) && 
+		GetHairGroupsInterpolation()[GroupIndex].InterpolationSettings.GuideType == EGroomGuideType::Rigged) ||
+		(GetHairGroupsPhysics().IsValidIndex(GroupIndex) &&	GetHairGroupsPhysics()[GroupIndex].SolverSettings.bEnableDeformation);
 }
 
 bool UGroomAsset::IsSimulationEnable(int32 GroupIndex, int32 LODIndex) const 
@@ -3899,6 +3900,8 @@ DEFINE_GROOM_MEMBER_ACCESSOR_ARRAY(TArray<float>, EffectiveLODBias);
 DEFINE_GROOM_MEMBER_ACCESSOR_ARRAY(TArray<FHairGroupPlatformData>, HairGroupsPlatformData);
 DEFINE_GROOM_MEMBER_ACCESSOR_ARRAY(TArray<FHairGroupInfoWithVisibility>, HairGroupsInfo);
 
+GROOMASSET_DEFINE_MEMBER_NAME(DataflowSettings)
+
 const TArray<FHairGroupResources>& UGroomAsset::GetHairGroupsResources() const
 {
 	return HairGroupsResources;
@@ -3949,4 +3952,42 @@ GROOMASSET_DEFINE_MEMBER_NAME(AutoLODBias)
 float UGroomAsset::GetAutoLODBias() const
 {
 	return AutoLODBias;
+}
+
+TObjectPtr<UDataflowBaseContent> UGroomAsset::CreateDataflowContent()
+{
+	TObjectPtr<UDataflowGroomContent> GroomContent = NewObject<UDataflowGroomContent>(this, UDataflowGroomContent::StaticClass());
+	GroomContent->SetIsSaved(false);
+
+	GroomContent->SetDataflowOwner(this);
+	GroomContent->SetTerminalAsset(this);
+
+	WriteDataflowContent(GroomContent);
+	
+	return GroomContent;
+}
+
+void UGroomAsset::WriteDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) const
+{
+	if(const TObjectPtr<UDataflowGroomContent> GroomContent = Cast<UDataflowGroomContent>(DataflowContent))
+	{
+		GroomContent->SetDataflowAsset(DataflowSettings.GetDataflowAsset());
+		GroomContent->SetDataflowTerminal(DataflowSettings.GetDataflowTerminal());
+
+#if WITH_EDITORONLY_DATA
+		GroomContent->SetAnimationAsset(DataflowSettings.GetPreviewAnimationAsset());
+		GroomContent->SetBindingAsset(DataflowSettings.GetPreviewBindingAsset());
+#endif
+	}
+}
+
+void UGroomAsset::ReadDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent)
+{
+	if(const TObjectPtr<UDataflowGroomContent> GroomContent = Cast<UDataflowGroomContent>(DataflowContent))
+	{
+#if WITH_EDITORONLY_DATA
+		DataflowSettings.SetPreviewAnimationAsset( GroomContent->GetAnimationAsset());
+		DataflowSettings.SetPreviewBindingAsset(GroomContent->GetBindingAsset());
+#endif
+	}
 }

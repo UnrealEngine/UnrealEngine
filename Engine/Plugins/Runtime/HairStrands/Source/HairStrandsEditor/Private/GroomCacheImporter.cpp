@@ -95,14 +95,9 @@ static UGroomCache* CreateGroomCache(EGroomCacheType Type, UObject*& InParent, c
 UGroomCache* FGroomCacheImporter::ProcessToGroomCache(FGroomCacheProcessor& Processor, const FGroomAnimationInfo& AnimInfo, FHairImportContext& ImportContext, const FString& ObjectNameSuffix)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FGroomCacheImporter::ProcessToGroomCache);
-
 	if (UGroomCache* GroomCache = CreateGroomCache(Processor.GetType(), ImportContext.Parent, ObjectNameSuffix, ImportContext.Flags))
 	{
-		Processor.TransferChunks(GroomCache);
-		GroomCache->SetGroomAnimationInfo(AnimInfo);
-
-		GroomCache->MarkPackageDirty();
-		GroomCache->PostEditChange();
+		UE::Groom::BuildGroomCache(Processor, AnimInfo, GroomCache);
 		return GroomCache;
 	}
 	return nullptr;

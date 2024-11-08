@@ -38,7 +38,8 @@ namespace UnrealBuildTool.Rules
 					"Sequencer",
 					"HairCardGeneratorFramework",
 					"CommonMenuExtensions",
-					"RenderCore"
+					"RenderCore",
+					"DataflowEditor"
 				});
 
 			PrivateIncludePathModuleNames.AddRange(

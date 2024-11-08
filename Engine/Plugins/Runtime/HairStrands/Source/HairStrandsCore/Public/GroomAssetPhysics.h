@@ -47,9 +47,13 @@ struct HAIRSTRANDSCORE_API FHairSolverSettings
 	GENERATED_BODY()
 
 	FHairSolverSettings();
+	
+	/** Use deformer for simulation  */
+	UPROPERTY(EditAnywhere, Category = "SolverSettings", meta = (ToolTip = "Use deformer for the groom solver", DisplayName = "Enable Deformer Simulation"))
+	bool bEnableDeformation;
 
-	/** Enable the simulation for the group */
-	UPROPERTY(EditAnywhere, Category = "SolverSettings", meta = (ToolTip = "Enable the simulation on that group"))
+	/** Use niagara for simulation */
+	UPROPERTY(EditAnywhere, Category = "SolverSettings", meta = (ToolTip = "Use niagara for the groom solver", DisplayName = "Enable Niagara Simulation"))
 	bool EnableSimulation;
 
 	/** Niagara solver to be used for simulation */

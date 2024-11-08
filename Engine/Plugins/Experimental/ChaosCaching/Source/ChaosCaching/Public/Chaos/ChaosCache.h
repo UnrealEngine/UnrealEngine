@@ -6,6 +6,7 @@
 #include "CacheEvents.h"
 #include "Containers/Queue.h"
 #include "Curves/RichCurve.h"
+#include "UObject/Interface.h"
 
 #include "Chaos/ChaosCacheInterpolationMode.h"
 
@@ -295,6 +296,21 @@ private:
 	FCacheUserToken& operator=(FCacheUserToken&&) = delete;
 };
 
+/** Interface for the chaos cache data storage. @todo(chaos) : We should probably refactor the chaos cache to allow more custom storage */
+UINTERFACE(MinimalAPI, Blueprintable)
+class UChaosCacheData : public UInterface
+{
+	GENERATED_BODY()
+};
+class IChaosCacheData
+{
+	GENERATED_BODY()
+ 
+public:
+	/** Duration of the chaos cache */
+	virtual float GetDuration() const = 0;
+};
+
 UCLASS(Experimental, MinimalAPI)
 class UChaosCache : public UObject
 {
@@ -374,6 +390,12 @@ public:
 	 */
 	CHAOSCACHING_API const FCacheSpawnableTemplate& GetSpawnableTemplate() const;
 
+	/** Get the cache data asset if defined */
+	IChaosCacheData* GetCacheData() const {return CacheData.GetInterface();}
+
+	/** Set the cache data asset interface */
+	void SetCacheData(IChaosCacheData* InCacheData) {CacheData.SetObject(CastChecked<UObject>(InCacheData)); CacheData.SetInterface(InCacheData);}
+
 	/**
 	 * Evaluates a single particle from the tracks array
 	 * @param InIndex Particle track index (unchecked, ensure valid before call)
@@ -448,6 +470,11 @@ public:
 	}
 
 private:
+
+	/** Optional cache data to store on the chaos cache */
+	UPROPERTY()
+	TScriptInterface<IChaosCacheData> CacheData;
+	
 	CHAOSCACHING_API void FlushPendingFrames_ChannelOnlyReservePass(TQueue<FPendingFrameWrite, EQueueMode::Spsc>& LocalPendingWrites,
 		bool& bCanSimpleCopyChannelData);
 

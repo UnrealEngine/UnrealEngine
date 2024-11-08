@@ -20,6 +20,7 @@ class UGroomCache;
 class UMeshDeformer;
 class UMeshDeformerInstance;
 class UMeshDeformerInstanceSettings;
+class UGroomComponent;
 
 UCLASS(HideCategories = (Object, Physics, Activation, Mobility, "Components|Activation"), editinlinenew, meta = (BlueprintSpawnableComponent), ClassGroup = Rendering)
 class HAIRSTRANDSCORE_API UGroomComponent : public UMeshComponent, public ILODSyncInterface, public INiagaraPhysicsAssetDICollectorInterface
@@ -114,6 +115,9 @@ public:
 
 	/** Check if the simulation is enabled or not */
 	bool IsSimulationEnable(int32 GroupIndex, int32 LODIndex) const;
+
+	/** Check if the deformation is enabled or not (from the rigged guides or from the solver deformer) */
+	bool IsDeformationEnable(int32 GroupIndex) const;
 
 	/** Update Group Description */
 	void UpdateHairGroupsDesc();
@@ -302,6 +306,12 @@ public:
 	float GetAnimationTime() const;
 	bool IsLooping() const { return bLooping; }
 
+	/** Set the groom solver onto the component */
+	void SetGroomSolver(UMeshComponent* InGroomSolver) {GroomSolver = InGroomSolver;}
+
+	/** Get the groom solver from the component */
+	UMeshComponent* GetGroomSolver() const {return GroomSolver.Get();}
+
 	/** Build the local simulation transform that could be used in strands simulation */
 	void BuildSimulationTransform(FTransform& SimulationTransform) const;
 
@@ -360,6 +370,9 @@ private:
 	friend class FGroomComponentRecreateRenderStateContext;
 	friend class FHairStrandsSceneProxy;
 	friend class FHairCardsSceneProxy;
+
+	/** Groom solver pointer */
+	TSoftObjectPtr<UMeshComponent> GroomSolver = nullptr;
 };
 
 #if WITH_EDITORONLY_DATA

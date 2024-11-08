@@ -4817,12 +4817,14 @@ static bool IsLargeCameraMovement(FSceneView& View, const FMatrix& PrevViewMatri
 void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 {
 	FRHICommandListImmediate& RHICmdList = GraphBuilder.RHICmdList;
-
+	
 	if (GetRendererOutput() == ERendererOutput::FinalSceneColor)
 	{
+		FHairStrandsBookmarkParameters Parameters;
+        bool bHasHairStrandsBookmarks = false;
+		
 		if (Views.Num() > 0 && !ViewFamily.EngineShowFlags.HitProxies)
 		{
-			FHairStrandsBookmarkParameters Parameters; 
 			CreateHairStrandsBookmarkParameters(Scene, Views, AllFamilyViews, Parameters, false /*bComputeVisibleInstances*/);
 			Parameters.TransientResources = AllocateHairTransientResources(GraphBuilder, Scene);
 			if (Parameters.HasInstances())
@@ -4838,6 +4840,7 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 					if (Views[0].AllowGPUParticleUpdate())
 					{
 						RunHairStrandsBookmark(GraphBuilder, EHairStrandsBookmark::ProcessGuideInterpolation, Parameters);
+						bHasHairStrandsBookmarks = true;
 					}
 				}
 			}
@@ -4859,6 +4862,11 @@ void FSceneRenderer::PreVisibilityFrameSetup(FRDGBuilder& GraphBuilder)
 		if (FXSystem && Views.IsValidIndex(0))
 		{
 			FXSystem->PreInitViews(GraphBuilder, Views[0].AllowGPUParticleUpdate() && !ViewFamily.EngineShowFlags.HitProxies, AllFamilies, &ViewFamily);
+		}
+
+		if(bHasHairStrandsBookmarks)
+		{
+			RunHairStrandsBookmark(GraphBuilder, EHairStrandsBookmark::ProcessGuideDeformation, Parameters);
 		}
 
 #if WITH_EDITOR

@@ -59,6 +59,10 @@ static void HairStrandsDataToEditableHairStrands(const FHairStrandsDatas& In, TA
 		const uint32 PointCount  = In.StrandsCurves.CurvesCount[StrandsIt];
 		const uint32 PointOffset = In.StrandsCurves.CurvesOffset[StrandsIt];
 
+		const bool bHasValidColor = (In.StrandsPoints.PointsBaseColor.Num() == PointCount);
+		const bool bHasValidRoughness = (In.StrandsPoints.PointsRoughness.Num() == PointCount);
+		const bool bHasValidAO = (In.StrandsPoints.PointsAO.Num() == PointCount);
+
 		Out[StrandsIt].ControlPoints.SetNum(PointCount);
 		for (uint32 PointIt = 0; PointIt < PointCount; ++PointIt)
 		{				
@@ -66,9 +70,19 @@ static void HairStrandsDataToEditableHairStrands(const FHairStrandsDatas& In, TA
 			Out[StrandsIt].ControlPoints[PointIt].Position	= In.StrandsPoints.PointsPosition[EffectiveIndex];
 			Out[StrandsIt].ControlPoints[PointIt].U			= In.StrandsPoints.PointsCoordU[EffectiveIndex];
 			Out[StrandsIt].ControlPoints[PointIt].Radius	= In.StrandsPoints.PointsRadius[EffectiveIndex];
-			Out[StrandsIt].ControlPoints[PointIt].BaseColor	= In.StrandsPoints.PointsBaseColor[EffectiveIndex];
-			Out[StrandsIt].ControlPoints[PointIt].Roughness	= In.StrandsPoints.PointsRoughness[EffectiveIndex];
-			Out[StrandsIt].ControlPoints[PointIt].AO		= In.StrandsPoints.PointsAO[EffectiveIndex];
+			
+			if(bHasValidColor)
+			{
+				Out[StrandsIt].ControlPoints[PointIt].BaseColor	= In.StrandsPoints.PointsBaseColor[EffectiveIndex];
+			}
+			if(bHasValidRoughness)
+			{
+				Out[StrandsIt].ControlPoints[PointIt].Roughness	= In.StrandsPoints.PointsRoughness[EffectiveIndex];
+			}
+			if(bHasValidAO)
+			{
+				Out[StrandsIt].ControlPoints[PointIt].AO		= In.StrandsPoints.PointsAO[EffectiveIndex];
+			}
 		}
 	}
 }
