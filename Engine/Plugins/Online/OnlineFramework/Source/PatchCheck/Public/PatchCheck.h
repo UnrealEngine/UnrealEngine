@@ -25,6 +25,24 @@ enum class EPatchCheckResult : uint8
 };
 PATCHCHECK_API const TCHAR* LexToString(EPatchCheckResult Value);
 
+class IPatchCheckStatsCollector
+{
+public:
+	virtual ~IPatchCheckStatsCollector() = default;
+
+	// Overall process/
+	virtual void OnPatchCheckStarted() = 0;
+	virtual void OnPatchCheckComplete(EPatchCheckResult Result) = 0;
+
+	// Individual stages.
+	virtual void OnPatchCheckStep_DetectEnvironmentStarted() = 0;
+	virtual void OnPatchCheckStep_DetectEnvironmentComplete(bool bSuccess, const FString& Error) = 0;
+	virtual void OnPatchCheckStep_CheckPlatformPatchStarted() = 0;
+	virtual void OnPatchCheckStep_CheckPlatformPatchComplete(bool bSuccess, const FString& Error) = 0;
+	virtual void OnPatchCheckStep_CheckOnlineServicePatchStarted() = 0;
+	virtual void OnPatchCheckStep_CheckOnlineServicePatchComplete(bool bSuccess, const FString& Error) = 0;
+};
+
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnPatchCheckComplete, EPatchCheckResult /*Result*/);
 
 // For backwards compatibility only!
@@ -52,6 +70,8 @@ public:
 	void RemoveEnvironmentWantsPatchCheckBackCompatDelegate(FName Tag);
 
 	FOnPatchCheckComplete& GetOnComplete() { return OnComplete; }
+
+	void RegisterStatsCollector(const TSharedPtr<IPatchCheckStatsCollector>& InStats);
 
 protected:
 	void RefreshConfig();
@@ -82,6 +102,8 @@ protected:
 	void OnDetectPlatformEnvironmentComplete(const FOnlineError& Result);
 
 protected:
+
+	TWeakPtr<IPatchCheckStatsCollector> Stats;
 
 	FOnPatchCheckComplete OnComplete;
 
