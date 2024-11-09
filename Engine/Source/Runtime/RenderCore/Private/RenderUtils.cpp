@@ -1409,6 +1409,13 @@ bool IsWaterVirtualShadowMapFilteringEnabled(const FStaticShaderPlatform Platfor
 	return !IsForwardShadingEnabled(Platform) && bWaterVSMFilteringSupported && bVirtualShadowMapsSupported;
 }
 
+bool DoesRuntimeSupportHeterogeneousVolumes(EShaderPlatform Platform)
+{
+	static const auto CVarHeterogeneousVolumes = IConsoleManager::Get().FindConsoleVariable(TEXT("r.HeterogeneousVolumes"));
+	bool bHeterogeneousVolumesEnabled = CVarHeterogeneousVolumes && CVarHeterogeneousVolumes->GetInt() > 0;
+	return DoesPlatformSupportHeterogeneousVolumes(Platform) && bHeterogeneousVolumesEnabled;
+}
+
 bool DoesPlatformSupportHeterogeneousVolumes(EShaderPlatform Platform)
 {
 	return IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5)

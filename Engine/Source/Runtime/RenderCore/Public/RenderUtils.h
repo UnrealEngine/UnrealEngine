@@ -453,6 +453,11 @@ RENDERCORE_API bool UseNonNaniteVirtualShadowMaps(EShaderPlatform ShaderPlatform
 /** Returns if water should evaluate virtual shadow maps a second time for the water surface. This is for a platform so can be used at cook time. */
 RENDERCORE_API bool IsWaterVirtualShadowMapFilteringEnabled(const FStaticShaderPlatform Platform);
 
+/*
+ * Detect (at runtime) if the runtime supports heterogeneous volumes.
+ */
+RENDERCORE_API bool DoesRuntimeSupportHeterogeneousVolumes(EShaderPlatform Platform);
+
 /**
  * Returns true if Heterogeneous Volumes should be used for the given shader platform.
  */

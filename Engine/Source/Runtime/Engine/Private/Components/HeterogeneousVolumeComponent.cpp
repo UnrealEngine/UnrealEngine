@@ -19,6 +19,7 @@
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "StaticMeshResources.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HeterogeneousVolumeComponent)
 
@@ -644,7 +645,7 @@ void UHeterogeneousVolumeComponent::TickComponent(float DeltaTime, ELevelTick Ti
 		}
 	}
 
-	if (ShouldRender() && MaterialInstanceDynamic)
+	if (ShouldRender() && DoesRuntimeSupportHeterogeneousVolumes(GetWorld()->Scene->GetShaderPlatform()) && MaterialInstanceDynamic)
 	{
 		const int32 SVTParameterIndex = 0;
 		FName SVTParameterName;
