@@ -84,6 +84,8 @@ $ bUseAutoRTFMVerifier : Whether to enable emitting AutoRTFM verification metada
 
 $ bAutoRTFMVerify : Whether to run LLVM verification after the AutoRTFM compiler pass. This is used by our compiler folks to ensure the pass works with the various code-paths UBT can take us down.
 
+$ bAutoRTFMClosedStaticLinkage : Whether to link closed function declarations statically.
+
 $ bUseInlining : Enable inlining for all modules.
 
 $ bUseDebugLiveCodingConsole : Whether to enable support for live coding
