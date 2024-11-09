@@ -367,7 +367,7 @@ namespace UnrealBuildTool
 			{
 				jsonRoots.Add(new()
 				{
-					["name"] = $"{CppCompileEnvironment.ClangVfsRootPath}/{item.Key}",
+					["name"] = item.Key.AsVfsString(),
 					["type"] = "directory-remap",
 					["external-contents"] = item.Value.FullName.Replace('\\', '/')
 				});

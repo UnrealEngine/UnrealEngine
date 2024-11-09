@@ -152,21 +152,94 @@ namespace UnrealBuildTool
 	}
 
 	/// <summary>
-	/// Named root folders
+	/// Named cpp root folders
 	/// </summary>
-	enum CppRootPathFolder
+	public enum CppRootPathFolder
 	{
+		/// <summary>
+		/// Root/Engine folder
+		/// </summary>
 		Engine,
+
+		/// <summary>
+		/// Project folder
+		/// </summary>
 		Project,
+
+		/// <summary>
+		/// UE Root folder 
+		/// </summary>
 		Root,
 
+		/// <summary>
+		/// Compiler folder
+		/// </summary>
 		Compiler,
+
+		/// <summary>
+		/// Toolchain folder (if needed)
+		/// </summary>
 		Toolchain,
+
+		/// <summary>
+		/// WindowsSDK folder (if needed)
+		/// </summary>
 		WinSDK,
 
+		/// <summary>
+		///  Additional platform SDK folder (if needed)
+		/// </summary>
 		PlatformSDK,
 
+		/// <summary>
+		/// Extra folder (if needed)
+		/// </summary>
 		Extra,
+	}
+
+	/// <summary>
+	/// Extension methods for CppRootPathFolder enum
+	/// </summary>
+	public static class CppRootPathFolderExtensions
+	{
+		/// <summary>
+		/// The root of the vfs path
+		/// </summary>
+		static readonly DirectoryReference _vfsRootPath = new(OperatingSystem.IsWindows() ? "Z:/UE" : "/UE");
+
+		/// <summary>
+		/// Convert a root folder to a vfs path
+		/// </summary>
+		/// <param name="folder">The enum value</param>
+		/// <returns>DirectoryReference for the path</returns>
+		public static DirectoryReference AsVfsPath(this CppRootPathFolder folder) => DirectoryReference.Combine(_vfsRootPath, folder.ToString());
+
+		/// <summary>
+		/// Convert a local path to a vfs path
+		/// </summary>
+		/// <param name="folder">The enum value</param>
+		/// <param name="localRoot">The local root directory</param>
+		/// <param name="localPath">The local path to convert</param>
+		/// <returns>DirectoryReference for the path</returns>
+		/// <remarks>localRoot must be an ancestor of localPath</remarks>
+		public static DirectoryReference AsVfsPath(this CppRootPathFolder folder, DirectoryReference localRoot, FileSystemReference localPath) => DirectoryReference.Combine(AsVfsPath(folder), localPath.MakeRelativeTo(localRoot));
+
+		/// <summary>
+		/// Convert a root folder to a vfs path string
+		/// </summary>
+		/// <param name="folder">The enum value</param>
+		/// <returns>string for the path</returns>
+		public static string AsVfsString(this CppRootPathFolder folder) => AsVfsPath(folder).FullName.Replace('\\', '/');
+
+		/// <summary>
+		/// Convert a local path to a vfs path string
+		/// </summary>
+		/// <param name="folder">The enum value</param>
+		/// <param name="localRoot">The local root directory</param>
+		/// <param name="localPath">The local path to convert</param>
+		/// <returns>string for the path</returns>
+		/// <remarks>localRoot must be an ancestor of localPath</remarks>
+		public static string AsVfsString(this CppRootPathFolder folder, DirectoryReference localRoot, FileSystemReference localPath) => AsVfsPath(folder, localRoot, localPath).FullName.Replace('\\', '/');
 	}
 
 	/// <summary>
@@ -604,11 +677,6 @@ namespace UnrealBuildTool
 		public FileItem? VfsOverlayFile = null;
 
 		/// <summary>
-		/// The root of the clang vfs path
-		/// </summary>
-		public static readonly string ClangVfsRootPath = OperatingSystem.IsWindows() ? "Z:/UE" : "/UE";
-
-		/// <summary>
 		/// List of files that need to be up to date before compile can proceed
 		/// </summary>
 		public List<FileItem> AdditionalPrerequisites = new List<FileItem>();
@@ -930,7 +998,7 @@ namespace UnrealBuildTool
 					{
 						continue;
 					}
-					vfsPath = $"{ClangVfsRootPath}/{item.Key}/{reference.MakeRelativeTo(item.Value).Replace("\\", "/")}";
+					vfsPath = item.Key.AsVfsString(item.Value, reference);
 					return true;
 				}
 			}

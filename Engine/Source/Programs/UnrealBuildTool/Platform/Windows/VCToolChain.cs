@@ -183,7 +183,7 @@ namespace UnrealBuildTool
 					{
 						continue;
 					}
-					return $"{CppCompileEnvironment.ClangVfsRootPath}/{item.Key}/{reference.MakeRelativeTo(item.Value).Replace("\\", "/")}";
+					return item.Key.AsVfsString(item.Value, reference);
 				}
 			}
 			return NormalizeCommandLinePath(reference);
