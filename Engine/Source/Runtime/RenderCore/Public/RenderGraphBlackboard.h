@@ -113,7 +113,7 @@ public:
 	template <typename StructType>
 	StructType& GetMutableChecked() const
 	{
-		StructType* Struct = Get<StructType>();
+		StructType* Struct = GetMutable<StructType>();
 		checkf(Struct, TEXT("RDGBlackboard Get failed to find instance of struct '%s' in the blackboard."), GetGeneratedTypeName<StructType>());
 		return *Struct;
 	}
