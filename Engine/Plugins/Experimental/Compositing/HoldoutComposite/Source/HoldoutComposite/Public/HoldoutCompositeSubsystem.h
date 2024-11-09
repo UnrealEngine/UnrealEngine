@@ -44,7 +44,7 @@ public:
 
 	/* Set additional post-process materials to be applied on the separate composited render. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
-	HOLDOUTCOMPOSITE_API void SetCompositePostProcessMaterials(TArray<UMaterial*> InMaterials);
+	HOLDOUTCOMPOSITE_API void SetCompositePostProcessMaterials(TArray<UMaterialInterface*> InMaterials);
 
 	/* Remove all post-process materials to be applied on the separate composited render. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")

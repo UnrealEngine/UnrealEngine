@@ -11,7 +11,7 @@ enum class EHoldoutCompositePassLocation;
 class FViewInfo;
 struct FScreenPassRenderTarget;
 struct FScreenPassTexture;
-class UMaterial;
+class UMaterialInterface;
 
 class FHoldoutCompositeSceneViewExtension : public FWorldSceneViewExtension
 {
@@ -26,7 +26,7 @@ public:
 	void UnregisterPrimitives_GameThread(TArrayView<UPrimitiveComponent*> InPrimitiveComponents, bool bInHoldoutState=false);
 
 	/* Set additional post-process materials to be applied on the separate composited render. */
-	void SetCompositePostProcessMaterials_GameThread(TArrayView<UMaterial*> InMaterials);
+	void SetCompositePostProcessMaterials_GameThread(TArrayView<UMaterialInterface*> InMaterials);
 
 	/* Remove all post-process materials to be applied on the separate composited render. */
 	void ResetCompositePostProcessMaterials_GameThread();
@@ -75,7 +75,7 @@ private:
 	std::atomic<EHoldoutCompositePassLocation> CompositePassLocation;
 
 	/** Post-process material(s) to be applied on the separate composited render.*/
-	TArray<TWeakObjectPtr<UMaterial>> CompositeProcessMaterials;
+	TArray<TWeakObjectPtr<UMaterialInterface>> CompositeProcessMaterials;
 
 	/** Critical section for composite post-process materials. */
 	FCriticalSection MaterialsCS;

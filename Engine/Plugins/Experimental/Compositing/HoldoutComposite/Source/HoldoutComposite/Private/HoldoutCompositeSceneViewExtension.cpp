@@ -273,7 +273,7 @@ void FHoldoutCompositeSceneViewExtension::UnregisterPrimitives_GameThread(TArray
 	}
 }
 
-void FHoldoutCompositeSceneViewExtension::SetCompositePostProcessMaterials_GameThread(TArrayView<UMaterial*> InMaterials)
+void FHoldoutCompositeSceneViewExtension::SetCompositePostProcessMaterials_GameThread(TArrayView<UMaterialInterface*> InMaterials)
 {
 	check(IsInGameThread());
 
@@ -506,9 +506,9 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessCompositePass
 
 	{
 		FScopeLock Lock(&MaterialsCS);
-		for (const TWeakObjectPtr<UMaterial>& MaterialPtr : CompositeProcessMaterials)
+		for (const TWeakObjectPtr<UMaterialInterface>& MaterialPtr : CompositeProcessMaterials)
 		{
-			TStrongObjectPtr<UMaterial> Material = MaterialPtr.Pin();
+			TStrongObjectPtr<UMaterialInterface> Material = MaterialPtr.Pin();
 			if (Material.IsValid())
 			{
 				FPostProcessMaterialInputs PostProcessMaterialInputs;

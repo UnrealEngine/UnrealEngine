@@ -96,7 +96,7 @@ void UHoldoutCompositeSubsystem::UnregisterPrimitives(TArrayView<UPrimitiveCompo
 	}
 }
 
-void UHoldoutCompositeSubsystem::SetCompositePostProcessMaterials(TArray<UMaterial*> InMaterials)
+void UHoldoutCompositeSubsystem::SetCompositePostProcessMaterials(TArray<UMaterialInterface*> InMaterials)
 {
 	if (HoldoutCompositeViewExtension.IsValid())
 	{
