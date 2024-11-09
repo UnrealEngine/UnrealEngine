@@ -958,16 +958,18 @@ namespace UnrealToolbox
 					{
 						// Briefly wait and try again as missing access token check is cheap and in-memory.
 						await Task.WhenAny(updateTask, Task.Delay(TimeSpan.FromSeconds(5), cancellationToken));
-						continue;
+						continue; 
 					}
 					catch (Exception ex)
 					{
 						_logger.LogError(ex, "Exception while checking for tool updates: {Message}", ex.Message);
 					}
-
-					lock (cancellationSource)
+					finally
 					{
-						complete = true;
+						lock (cancellationSource)
+						{
+							complete = true;
+						}
 					}
 				}
 
