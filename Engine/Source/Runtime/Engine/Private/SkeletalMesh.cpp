@@ -6346,12 +6346,6 @@ bool USkeletalMesh::ShouldEvaluatePostProcessAnimBP(int32 LODLevel) const
 /*-----------------------------------------------------------------------------
 USkeletalMeshSocket
 -----------------------------------------------------------------------------*/
-USkeletalMeshSocket::USkeletalMeshSocket(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-	, bForceAlwaysAnimated(true)
-{
-	RelativeScale = FVector(1.0f, 1.0f, 1.0f);
-}
 
 void USkeletalMeshSocket::InitializeSocketFromLocation(const class USkeletalMeshComponent* SkelComp, FVector WorldLocation, FVector WorldNormal)
 {
@@ -6364,6 +6358,62 @@ void USkeletalMeshSocket::InitializeSocketFromLocation(const class USkeletalMesh
 		}
 	}
 }
+
+
+#if WITH_EDITOR
+void USkeletalMeshSocket::SetSocketParent(USkeletalMesh* InSkeletalMesh, FName InBoneName)
+{
+	if (!InSkeletalMesh)
+	{
+		UE_LOG(LogSkeletalMesh, Error, TEXT("SetSocketParent: No skeletal mesh asset given."));
+		return;
+	}
+
+	if (InBoneName == BoneName)
+	{
+		// Nothing more to do.
+		return;
+	}
+
+	// The socket can be owned by either the skeletal mesh or its associated skeleton. We need to ensure that the bone in
+	// question exists on the correct owner so we don't end up with a situation where a skeleton socket refers to a bone that
+	// only exists on the skeletal mesh.
+	if (GetOuter() == InSkeletalMesh)
+	{
+		if (InSkeletalMesh->GetRefSkeleton().FindBoneIndex(InBoneName) == INDEX_NONE)
+		{
+			UE_LOG(LogSkeletalMesh, Error, TEXT("SetSocketParent: The owning skeletal asset (%s) does not contain any bone named '%s'."),
+				*InSkeletalMesh->GetName(), *BoneName.ToString());
+			return;
+		}
+	}
+	else if (GetOuter() == InSkeletalMesh->GetSkeleton())
+	{
+		const USkeleton* Skeleton = InSkeletalMesh->GetSkeleton();
+		if (Skeleton->GetReferenceSkeleton().FindBoneIndex(InBoneName) == INDEX_NONE)
+		{
+			UE_LOG(LogSkeletalMesh, Error, TEXT("SetSocketParent: The owning skeleton (%s) does not contain any bone named '%s'."),
+				*InSkeletalMesh->GetName(), *BoneName.ToString());
+			return;
+		}
+	}
+	else
+	{
+		UE_LOG(LogSkeletalMesh, Error, TEXT("SetSocketParent: Neither the skeletal asset (%s) nor its skeleton are the owners of this socket (%s)."),
+			*InSkeletalMesh->GetName(), *SocketName.ToString());
+	}
+	
+	// Make sure we can undo this change.
+	SetFlags(RF_Transactional);
+	Modify();
+
+	BoneName = InBoneName;
+
+	// Let the world know.
+	ChangedEvent.Broadcast(this, GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(USkeletalMeshSocket, BoneName)));
+}
+#endif
+
 
 FVector USkeletalMeshSocket::GetSocketLocation(const class USkeletalMeshComponent* SkelComp) const
 {
@@ -6399,6 +6449,20 @@ FTransform USkeletalMeshSocket::GetSocketLocalTransform() const
 {
 	return FTransform(RelativeRotation, RelativeLocation, RelativeScale);
 }
+
+#if WITH_EDITOR
+void USkeletalMeshSocket::SetSocketLocalTransform(FTransform InTransform)
+{
+	// Make sure we can undo this change.
+	SetFlags(RF_Transactional);
+	Modify();
+	
+	RelativeLocation = InTransform.GetLocation();
+	RelativeRotation = InTransform.GetRotation().Rotator();
+	RelativeScale = InTransform.GetScale3D();
+}
+#endif
+
 
 FTransform USkeletalMeshSocket::GetSocketTransform(const class USkeletalMeshComponent* SkelComp) const
 {

@@ -20,15 +20,9 @@ class FSkeletonTreeSocketItem : public FSkeletonTreeItem
 public:
 	SKELETON_TREE_ITEM_TYPE(FSkeletonTreeSocketItem, FSkeletonTreeItem)
 
-	FSkeletonTreeSocketItem(USkeletalMeshSocket* InSocket, ESocketParentType InParentType, bool bInIsCustomized, const TSharedRef<class ISkeletonTree>& InSkeletonTree)
-		: FSkeletonTreeItem(InSkeletonTree)
-		, Socket(InSocket)
-		, ParentType(InParentType)
-		, bIsCustomized(bInIsCustomized)
-		, bInlineEditorExpanded(false)
-	{}
-	virtual ~FSkeletonTreeSocketItem()
-	{}
+	FSkeletonTreeSocketItem(USkeletalMeshSocket* InSocket, ESocketParentType InParentType, bool bInIsCustomized, const TSharedRef<class ISkeletonTree>& InSkeletonTree);
+
+	virtual ~FSkeletonTreeSocketItem() override;
 
 	/** ISkeletonTreeItem interface */
 	virtual void GenerateWidgetForNameColumn(TSharedPtr< SHorizontalBox > Box, const TAttribute<FText>& FilterText, FIsSelected InIsSelected) override;
@@ -88,4 +82,6 @@ private:
 	/** Delegate for when the context menu requests a rename */
 	DECLARE_DELEGATE(FOnRenameRequested);
 	FOnRenameRequested OnRenameRequested;
+
+	FDelegateHandle OnSocketChangedDelegate;
 };

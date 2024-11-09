@@ -12,8 +12,9 @@
 UCLASS(hidecategories=Object, hidecategories=Actor, MinimalAPI)
 class USkeletalMeshSocket : public UObject
 {
-	GENERATED_UCLASS_BODY()
+	GENERATED_BODY()
 
+public:
 	/** 
 	 *	Defines a named attachment location on the USkeletalMesh. 
 	 *	These are set up in editor and used as a shortcut instead of specifying 
@@ -27,19 +28,25 @@ class USkeletalMeshSocket : public UObject
 	FName BoneName;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Socket Parameters")
-	FVector RelativeLocation;
+	FVector RelativeLocation = FVector::ZeroVector;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Socket Parameters")
-	FRotator RelativeRotation;
+	FRotator RelativeRotation = FRotator::ZeroRotator;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Socket Parameters")
-	FVector RelativeScale;
+	FVector RelativeScale = FVector::OneVector;
 
 	/** If true then the hierarchy of bones this socket is attached to will always be 
 	    evaluated, even if it had previously been removed due to the current lod setting */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Socket Parameters")
-	bool bForceAlwaysAnimated;
+	bool bForceAlwaysAnimated = true;
 
+#if WITH_EDITOR
+	/** Change the sockets parent to a new bone. The skeleton is used to validate that the bone exists */
+	UFUNCTION(BlueprintCallable, Category="Socket Parameters")
+	ENGINE_API void SetSocketParent(USkeletalMesh* InSkeletalMesh, FName InBoneName);
+#endif
+	
 	UFUNCTION(BlueprintCallable, Category="Components|SkeletalMesh")
 	ENGINE_API FVector GetSocketLocation(const class USkeletalMeshComponent* SkelComp) const;
 
@@ -51,7 +58,14 @@ class USkeletalMeshSocket : public UObject
 	ENGINE_API bool GetSocketMatrix(FMatrix& OutMatrix, const class USkeletalMeshComponent* SkelComp) const;
 
 	/** returns FTransform of Socket local transform */
+	UFUNCTION(BlueprintCallable, Category="Socket Parameters")
 	ENGINE_API FTransform GetSocketLocalTransform() const;
+
+#if WITH_EDITOR
+	/** Sets the relative transform parameters of the socket to the given local FTransform */
+	UFUNCTION(BlueprintCallable, Category="Socket Parameters")
+	ENGINE_API void SetSocketLocalTransform(FTransform InTransform);
+#endif
 
 	/** Utility that returns the current transform for this socket. */
 	ENGINE_API FTransform GetSocketTransform( const class USkeletalMeshComponent* SkelComp ) const;

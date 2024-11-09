@@ -18,6 +18,36 @@
 
 #define LOCTEXT_NAMESPACE "FSkeletonTreeSocketItem"
 
+FSkeletonTreeSocketItem::FSkeletonTreeSocketItem(
+	USkeletalMeshSocket* InSocket,
+	ESocketParentType InParentType,
+	bool bInIsCustomized,
+	const TSharedRef<class ISkeletonTree>& InSkeletonTree
+	) :
+		FSkeletonTreeItem(InSkeletonTree),
+		Socket(InSocket),
+		ParentType(InParentType),
+		bIsCustomized(bInIsCustomized),
+		bInlineEditorExpanded(false)
+{
+	OnSocketChangedDelegate = InSocket->OnPropertyChanged().AddLambda(
+		[SkeletonTree=InSkeletonTree.ToWeakPtr()](const USkeletalMeshSocket*, const FProperty* InProperty)
+	{
+		if (InProperty->GetName() == GET_MEMBER_NAME_CHECKED(USkeletalMeshSocket, BoneName))
+		{
+			if (TSharedPtr<ISkeletonTree> Tree = SkeletonTree.Pin())
+			{
+				Tree->Refresh();
+			}
+		}
+	});
+}
+
+FSkeletonTreeSocketItem::~FSkeletonTreeSocketItem()
+{
+	Socket->OnPropertyChanged().Remove(OnSocketChangedDelegate);
+}
+
 void FSkeletonTreeSocketItem::GenerateWidgetForNameColumn( TSharedPtr< SHorizontalBox > Box, const TAttribute<FText>& FilterText, FIsSelected InIsSelected )
 {
 	const FSlateBrush* SocketIcon = ( ParentType == ESocketParentType::Mesh ) ?
