@@ -27,6 +27,7 @@
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Navigation/SBreadcrumbTrail.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Widgets/ParentWidgetSwitcher.h"
 
 class FContentBrowserItemDataTemporaryContext;
 class FContentBrowserItemDataUpdate;
@@ -246,6 +247,8 @@ public:
 
 	/** Called by the editable text control when the user commits a text change */
 	void OnSearchBoxCommitted(const FText& InSearchText, ETextCommit::Type CommitInfo);
+
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 private:
 
@@ -608,7 +611,7 @@ private:
 	/** Creates various widgets for the content browser main view */
 	TSharedRef<SWidget> CreateToolBar(const FContentBrowserConfig* Config);
 
-	TSharedRef<SWidget> CreateNavigationBar(const FContentBrowserConfig* Config);
+	TSharedRef<SWidget> CreateNavigationToolBar(const FContentBrowserConfig* Config);
 
 	TSharedRef<SWidget> CreateLockButton(const FContentBrowserConfig* Config);
 	TSharedRef<SWidget> CreateAssetView(const FContentBrowserConfig* Config);
@@ -700,6 +703,12 @@ private:
 	
 	/** Combine breadcrumb/text-box widget for showing & changing location */
 	TSharedPtr<SNavigationBar> NavigationBar;
+
+	/** Handles the navigation bar location switching */
+	TSharedPtr<UE::Editor::ContentBrowser::Private::TWidgetSizeParentSwitcher<Orient_Horizontal>> NavigationToolBarParentSwitcher;
+
+	/** The generated navigation toolbar widget */
+	TSharedPtr<SWidget> NavigationToolBarWidget;
 
 	/** The text box used to search for assets */
 	TSharedPtr<SAssetSearchBox> SearchBoxPtr;

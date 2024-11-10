@@ -535,6 +535,11 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 
 		const TSharedRef<SWidget> AssetView = CreateAssetView(Config);
 
+		NavigationToolBarWidget = CreateNavigationToolBar(Config);
+
+		TSharedPtr<SBox> AssetViewNavigationToolBarContainer = nullptr;
+		TSharedPtr<SBox> SourceTreeAndAssetViewNavigationToolBarContainer = nullptr;
+
 		ChildSlot
 		[
 			SNew(SVerticalBox)
@@ -701,7 +706,7 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 									AssetView
 								]
 
-								// Navigation Bar
+								// Navigation ToolBar
 								+ SVerticalBox::Slot()
 								.AutoHeight()
 								.HAlign(HAlign_Fill)
@@ -711,15 +716,38 @@ void SContentBrowser::Construct( const FArguments& InArgs, const FName& InInstan
 									.Padding(FMargin(3))
 									.BorderImage(bIsDrawer ? FStyleDefaults::GetNoBrush() : FAppStyle::Get().GetBrush("Brushes.Panel"))
 									[
-										CreateNavigationBar(Config)
+										SAssignNew(AssetViewNavigationToolBarContainer, SBox)
+										.Padding(0)
+										[
+											NavigationToolBarWidget.ToSharedRef()
+										]
 									]
 								]
 							]
 						]
 					]
+
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(0)
+					[
+						SAssignNew(SourceTreeAndAssetViewNavigationToolBarContainer, SBox)
+						.Padding(0)
+					]
 				]
 			]
 		];
+
+		NavigationToolBarParentSwitcher = MakeShared<UE::Editor::ContentBrowser::Private::TWidgetSizeParentSwitcher<Orient_Horizontal>>(
+			NavigationToolBarWidget,
+			TArray<TSharedPtr<SBox>>{ SourceTreeAndAssetViewNavigationToolBarContainer, AssetViewNavigationToolBarContainer },
+			TArray<FInt16Range>{ FInt16Range(0, 550), FInt16Range(550, 10000) },
+			[this]()
+			{
+				const float Size = this->GetCachedGeometry().GetLocalSize().X;
+				return Size;
+			}
+		);
 	}
 	else
 	{
@@ -1186,7 +1214,7 @@ TSharedRef<SWidget> SContentBrowser::CreateToolBar(const FContentBrowserConfig* 
 	return UToolMenus::Get()->GenerateWidget("ContentBrowser.ToolBar", MenuContext);
 }
 
-TSharedRef<SWidget> SContentBrowser::CreateNavigationBar(const FContentBrowserConfig* Config)
+TSharedRef<SWidget> SContentBrowser::CreateNavigationToolBar(const FContentBrowserConfig* Config)
 {
 	FToolMenuContext MenuContext;
 
@@ -2855,6 +2883,13 @@ void SContentBrowser::OnSearchBoxChanged(const FText& InSearchText)
 void SContentBrowser::OnSearchBoxCommitted(const FText& InSearchText, ETextCommit::Type CommitInfo)
 {
 	SetSearchBoxText(InSearchText);
+}
+
+void SContentBrowser::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	NavigationToolBarParentSwitcher->Update();
+
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 }
 
 FReply SContentBrowser::OnSearchKeyDown(const FGeometry& Geometry, const FKeyEvent& InKeyEvent)
