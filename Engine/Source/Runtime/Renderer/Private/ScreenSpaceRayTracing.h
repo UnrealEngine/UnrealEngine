@@ -3,6 +3,7 @@
 #pragma once
 
 #include "RenderGraph.h"
+#include "SceneView.h"
 #include "ScreenSpaceDenoise.h"
 #include "IndirectLightRendering.h"
 

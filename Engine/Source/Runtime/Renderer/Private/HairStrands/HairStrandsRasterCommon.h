@@ -10,6 +10,7 @@
 #include "RendererInterface.h"
 #include "InstanceCulling/InstanceCullingContext.h"
 #include "HairStrands/HairStrandsData.h"
+#include "SceneView.h"
 
 class FViewInfo;
 class FInstanceCullingManager;
