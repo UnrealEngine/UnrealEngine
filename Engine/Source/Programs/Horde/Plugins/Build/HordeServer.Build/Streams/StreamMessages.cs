@@ -483,22 +483,22 @@ namespace HordeServer.Streams
 	/// </summary>
 	public class GetTemplateScheduleResponseV2
 	{
-		readonly ITemplateSchedule _schedule;
+		readonly ISchedule _schedule;
 
-		/// <inheritdoc cref="ITemplateSchedule.LastTriggerCommitId"/>
+		/// <inheritdoc cref="ISchedule.LastTriggerCommitId"/>
 		[Obsolete("Use LastTriggerCommit instead")]
 		public int LastTriggerChange => _schedule.LastTriggerCommitId?.GetPerforceChangeOrMinusOne() ?? 0;
 
-		/// <inheritdoc cref="ITemplateSchedule.LastTriggerCommitId"/>
+		/// <inheritdoc cref="ISchedule.LastTriggerCommitId"/>
 		public CommitIdWithOrder? LastTriggerCommit => _schedule.LastTriggerCommitId;
 
-		/// <inheritdoc cref="ITemplateSchedule.LastTriggerTimeUtc"/>
+		/// <inheritdoc cref="ISchedule.LastTriggerTimeUtc"/>
 		public DateTime LastTriggerTimeUtc => _schedule.LastTriggerTimeUtc;
 
-		/// <inheritdoc cref="ITemplateSchedule.LastTriggerTimeUtc"/>
+		/// <inheritdoc cref="ISchedule.LastTriggerTimeUtc"/>
 		public IReadOnlyList<JobId> ActiveJobs => _schedule.ActiveJobs;
 
-		internal GetTemplateScheduleResponseV2(ITemplateSchedule schedule)
+		internal GetTemplateScheduleResponseV2(ISchedule schedule)
 		{
 			_schedule = schedule;
 		}

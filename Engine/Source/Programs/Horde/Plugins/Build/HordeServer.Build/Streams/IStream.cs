@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Horde.Commits;
-using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
@@ -80,38 +78,12 @@ namespace HordeServer.Streams
 		/// <summary>
 		/// List of schedules for this template
 		/// </summary>
-		ITemplateSchedule? Schedule { get; }
+		ISchedule? Schedule { get; }
 
 		/// <summary>
 		/// List of template step states
 		/// </summary>
 		IReadOnlyList<ITemplateStep> StepStates { get; }
-	}
-
-	/// <summary>
-	/// Schedule for a template
-	/// </summary>
-	public interface ITemplateSchedule
-	{
-		/// <summary>
-		/// Config for this schedule
-		/// </summary>
-		ScheduleConfig Config { get; }
-
-		/// <summary>
-		/// Last changelist number that this was triggered for
-		/// </summary>
-		CommitIdWithOrder? LastTriggerCommitId { get; }
-
-		/// <summary>
-		/// Gets the last trigger time, in UTC
-		/// </summary>
-		DateTime LastTriggerTimeUtc { get; }
-
-		/// <summary>
-		/// List of jobs that are currently active
-		/// </summary>
-		IReadOnlyList<JobId> ActiveJobs { get; }
 	}
 
 	/// <summary>
@@ -140,17 +112,6 @@ namespace HordeServer.Streams
 	/// </summary>
 	static class StreamExtensions
 	{
-		/// <summary>
-		/// Gets the next trigger time for a schedule
-		/// </summary>
-		/// <param name="schedule"></param>
-		/// <param name="timeZone"></param>
-		/// <returns></returns>
-		public static DateTime? GetNextTriggerTimeUtc(this ITemplateSchedule schedule, TimeZoneInfo timeZone)
-		{
-			return schedule.Config.GetNextTriggerTimeUtc(schedule.LastTriggerTimeUtc, timeZone);
-		}
-
 		/// <summary>
 		/// Converts to a public response object
 		/// </summary>

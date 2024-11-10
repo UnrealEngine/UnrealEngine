@@ -6,6 +6,7 @@ using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
+using HordeServer.Acls;
 using HordeServer.Jobs.Schedules;
 using HordeServer.Server;
 using HordeServer.Utilities;
@@ -19,10 +20,86 @@ namespace HordeServer.Streams
 	/// </summary>
 	public class StreamCollection : IStreamCollection
 	{
+		class Stream : IStream
+		{
+			readonly StreamConfig _config;
+			readonly StreamDoc _document;
+			readonly Dictionary<TemplateId, ITemplateRef> _templateRefs = new Dictionary<TemplateId, ITemplateRef>();
+
+			public StreamDoc Document => _document;
+
+			public StreamId Id => _config.Id;
+			public StreamConfig Config => _config;
+			public IReadOnlyDictionary<TemplateId, ITemplateRef> Templates => _templateRefs;
+			public DateTime? PausedUntil => _document.PausedUntil;
+			public string? PauseComment => _document.PauseComment;
+
+			public Stream(StreamConfig config, StreamDoc document)
+			{
+				_config = config;
+				_document = document;
+
+				foreach(TemplateRefConfig templateRefConfig in config.Templates)
+				{
+					TemplateRefDoc templateRefDoc = _document.Templates[templateRefConfig.Id];
+					_templateRefs[templateRefConfig.Id] = new TemplateRef(templateRefConfig, templateRefDoc);
+				}
+			}
+		}
+
+		class TemplateRef : ITemplateRef
+		{
+			readonly TemplateRefConfig _config;
+			readonly TemplateRefDoc _document;
+			readonly Schedule? _schedule;
+
+			public TemplateRef(TemplateRefConfig config, TemplateRefDoc document)
+			{
+				_config = config;
+				_document = document;
+
+				if(_config.Schedule != null)
+				{
+					_schedule = new Schedule(_config.Schedule, _document.Schedule ?? new ScheduleDoc());
+				}
+			}
+
+			public TemplateId Id => _config.Id;
+			public TemplateRefConfig Config => _config;
+			public ISchedule? Schedule => _schedule;
+			public IReadOnlyList<ITemplateStep> StepStates => (IReadOnlyList<ITemplateStep>?)StepStates ?? Array.Empty<ITemplateStep>();
+		}
+
+		class Schedule : ISchedule
+		{
+			readonly ScheduleConfig _config;
+			readonly ScheduleDoc _document;
+
+			public IReadOnlyList<AclClaimConfig>? Claims => _config.Claims;
+			public bool Enabled => _config.Enabled;
+			public int MaxActive => _config.MaxActive;
+			public int MaxChanges => _config.MaxChanges;
+			public bool RequireSubmittedChange => _config.RequireSubmittedChange;
+			public IScheduleGate? Gate => _config.Gate;
+			public IReadOnlyList<CommitTag> Commits => _config.Commits;
+			public CommitIdWithOrder? LastTriggerCommitId => _document.LastTriggerCommitId;
+			public DateTime LastTriggerTimeUtc => _document.LastTriggerTimeUtc;
+			public IReadOnlyList<JobId> ActiveJobs => _document.ActiveJobs;
+			public IReadOnlyList<ISchedulePattern> Patterns => _config.Patterns;
+			public IReadOnlyList<string>? Files => _config.Files;
+			public IReadOnlyDictionary<string, string> TemplateParameters => _config.TemplateParameters;
+
+			public Schedule(ScheduleConfig config, ScheduleDoc document)
+			{
+				_config = config;
+				_document = document;
+			}
+		}
+
 		/// <summary>
 		/// Information about a stream
 		/// </summary>
-		class StreamDoc : IStream
+		class StreamDoc
 		{
 			[BsonRequired, BsonId]
 			public StreamId Id { get; set; }
@@ -43,27 +120,8 @@ namespace HordeServer.Streams
 				Id = id;
 			}
 
-			#region IStream Implementation
-
-			[BsonIgnore]
-			public StreamConfig Config { get; private set; } = null!;
-
-			[BsonIgnore]
-			IReadOnlyDictionary<TemplateId, ITemplateRef>? _cachedTemplates;
-
-			IReadOnlyDictionary<TemplateId, ITemplateRef> IStream.Templates
-			{
-				get
-				{
-					_cachedTemplates ??= Templates.ToDictionary(x => x.Key, x => (ITemplateRef)x.Value);
-					return _cachedTemplates;
-				}
-			}
-
 			public bool PostLoad(StreamConfig config, DateTime utcNow)
 			{
-				Config = config;
-
 				bool replaceDocument = false;
 
 				Dictionary<TemplateId, TemplateRefDoc> templateRefDocs = new Dictionary<TemplateId, TemplateRefDoc>(config.Templates.Count);
@@ -85,37 +143,21 @@ namespace HordeServer.Streams
 
 				return replaceDocument;
 			}
-
-			#endregion
 		}
 
-		class TemplateRefDoc : ITemplateRef
+		class TemplateRefDoc
 		{
 			[BsonIgnoreIfNull]
-			public TemplateScheduleDoc? Schedule { get; set; }
+			public ScheduleDoc? Schedule { get; set; }
 
 			[BsonIgnoreIfNull]
 			public List<TemplateStepDoc>? StepStates { get; set; }
 
-			#region ITemplateRef implementation
-
-			[BsonIgnore]
-			public TemplateId Id { get; private set; }
-
-			[BsonIgnore]
-			public TemplateRefConfig Config { get; private set; } = null!;
-
-			ITemplateSchedule? ITemplateRef.Schedule => Schedule;
-			IReadOnlyList<ITemplateStep> ITemplateRef.StepStates => (IReadOnlyList<ITemplateStep>?)StepStates ?? Array.Empty<ITemplateStep>();
-
 			public bool PostLoad(TemplateRefConfig config, DateTime utcNow)
 			{
-				Id = config.Id;
-				Config = config;
-
 				bool replaceDocument = false;
 
-				if (Config.Schedule == null)
+				if (config.Schedule == null)
 				{
 					if (Schedule != null)
 					{
@@ -127,13 +169,13 @@ namespace HordeServer.Streams
 				{
 					if (Schedule == null)
 					{
-						Schedule = new TemplateScheduleDoc();
+						Schedule = new ScheduleDoc();
 						Schedule.LastTriggerTimeUtc = utcNow;
 						replaceDocument = true;
 					}
 				}
 
-				Schedule?.PostLoad(this);
+				Schedule?.PostLoad();
 
 				if (StepStates != null)
 				{
@@ -143,11 +185,9 @@ namespace HordeServer.Streams
 
 				return replaceDocument;
 			}
-
-			#endregion
 		}
 
-		class TemplateScheduleDoc : ITemplateSchedule
+		class ScheduleDoc
 		{
 			public CommitIdWithOrder LastTriggerCommitId
 			{
@@ -166,20 +206,8 @@ namespace HordeServer.Streams
 			public DateTime LastTriggerTimeUtc { get; set; }
 			public List<JobId> ActiveJobs { get; set; } = new List<JobId>();
 
-			#region ITemplateSchedule implementation
-
-			[BsonIgnore]
-			TemplateRefDoc? _owner;
-
-			[BsonIgnore]
-			public ScheduleConfig Config => _owner?.Config.Schedule!;
-
-			IReadOnlyList<JobId> ITemplateSchedule.ActiveJobs => ActiveJobs;
-
-			public void PostLoad(TemplateRefDoc owner)
+			public void PostLoad()
 			{
-				_owner = owner;
-
 #pragma warning disable CS0618 // Type or member is obsolete
 				if (LastTriggerTime.HasValue)
 				{
@@ -188,8 +216,6 @@ namespace HordeServer.Streams
 				}
 #pragma warning restore CS0618 // Type or member is obsolete
 			}
-
-			#endregion
 		}
 
 		class TemplateStepDoc : ITemplateStep
@@ -229,7 +255,10 @@ namespace HordeServer.Streams
 
 		/// <inheritdoc/>
 		public async Task<IStream> GetAsync(StreamConfig streamConfig, CancellationToken cancellationToken)
-			=> await GetInternalAsync(streamConfig, cancellationToken);
+		{
+			StreamDoc document = await GetInternalAsync(streamConfig, cancellationToken);
+			return new Stream(streamConfig, document);
+		}
 
 		async Task<StreamDoc> GetInternalAsync(StreamConfig streamConfig, CancellationToken cancellationToken)
 		{
@@ -249,7 +278,17 @@ namespace HordeServer.Streams
 
 		/// <inheritdoc/>
 		public async Task<IReadOnlyList<IStream>> GetAsync(IReadOnlyList<StreamConfig> streamConfigs, CancellationToken cancellationToken)
-			=> await GetInternalAsync(streamConfigs, cancellationToken);
+		{
+			List<Stream> streams = new List<Stream>();
+
+			List<StreamDoc> documents = await GetInternalAsync(streamConfigs, cancellationToken);
+			for(int idx = 0; idx < streamConfigs.Count; idx++)
+			{
+				streams.Add(new Stream(streamConfigs[idx], documents[idx]));
+			}
+
+			return streams;
+		}
 
 		async Task<List<StreamDoc>> GetInternalAsync(IReadOnlyList<StreamConfig> streamConfigs, CancellationToken cancellationToken)
 		{
@@ -291,10 +330,11 @@ namespace HordeServer.Streams
 		/// <inheritdoc/>
 		public async Task<IStream?> TryUpdateTemplateRefAsync(IStream streamInterface, TemplateId templateId, List<UpdateStepStateRequest>? stepStates = null, CancellationToken cancellationToken = default)
 		{
-			StreamDoc stream = (StreamDoc)streamInterface;
+			Stream stream = (Stream)streamInterface;
+			StreamDoc document = stream.Document;
 
 			TemplateRefDoc? templateRef;
-			if (!stream.Templates.TryGetValue(templateId, out templateRef))
+			if (!document.Templates.TryGetValue(templateId, out templateRef))
 			{
 				return null;
 			}
@@ -302,7 +342,7 @@ namespace HordeServer.Streams
 			UpdateDefinitionBuilder<StreamDoc> updateBuilder = Builders<StreamDoc>.Update;
 			List<UpdateDefinition<StreamDoc>> updates = new List<UpdateDefinition<StreamDoc>>();
 
-			Dictionary<TemplateId, TemplateRefDoc> newTemplates = new Dictionary<TemplateId, TemplateRefDoc>(stream.Templates);
+			Dictionary<TemplateId, TemplateRefDoc> newTemplates = new Dictionary<TemplateId, TemplateRefDoc>(document.Templates);
 
 			// clear
 			if (stepStates != null && stepStates.Count == 0)
@@ -372,83 +412,88 @@ namespace HordeServer.Streams
 				return streamInterface;
 			}
 
-			return await TryUpdateStreamAsync(stream, updateBuilder.Combine(updates), cancellationToken);
+			StreamDoc? newStreamDoc = await TryUpdateStreamAsync(document, updateBuilder.Combine(updates), cancellationToken);
+			return (newStreamDoc == null)? null : new Stream(stream.Config, document);
 
 		}
 
 		/// <inheritdoc/>
 		public async Task<IStream?> TryUpdatePauseStateAsync(IStream streamInterface, DateTime? newPausedUntil, string? newPauseComment, CancellationToken cancellationToken)
 		{
-			StreamDoc stream = (StreamDoc)streamInterface;
+			Stream stream = (Stream)streamInterface;
+			StreamDoc document = stream.Document;
 
 			UpdateDefinitionBuilder<StreamDoc> updateBuilder = Builders<StreamDoc>.Update;
 
 			List<UpdateDefinition<StreamDoc>> updates = new List<UpdateDefinition<StreamDoc>>();
-			stream.PausedUntil = newPausedUntil;
-			stream.PauseComment = newPauseComment;
+			document.PausedUntil = newPausedUntil;
+			document.PauseComment = newPauseComment;
 			updates.Add(updateBuilder.Set(x => x.PausedUntil, newPausedUntil));
 			updates.Add(updateBuilder.Set(x => x.PauseComment, newPauseComment));
 
-			return await TryUpdateStreamAsync(stream, updateBuilder.Combine(updates), cancellationToken);
+			StreamDoc? newDocument = await TryUpdateStreamAsync(document, updateBuilder.Combine(updates), cancellationToken);
+			return (newDocument == null)? null : new Stream(stream.Config, newDocument);
 		}
 
 		/// <inheritdoc/>
 		public async Task<IStream?> TryUpdateScheduleTriggerAsync(IStream streamInterface, TemplateId templateId, DateTime? lastTriggerTimeUtc, CommitIdWithOrder? lastTriggerCommitId, List<JobId> newActiveJobs, CancellationToken cancellationToken)
 		{
-			StreamDoc stream = (StreamDoc)streamInterface;
-			TemplateRefDoc template = stream.Templates[templateId];
-			TemplateScheduleDoc schedule = template.Schedule!;
+			Stream stream = (Stream)streamInterface;
+
+			StreamDoc streamDoc = stream.Document;
+			TemplateRefDoc templateRefDoc = streamDoc.Templates[templateId];
+			ScheduleDoc scheduleDoc = templateRefDoc.Schedule!;
 
 			// Build the updates. MongoDB driver cannot parse TemplateRefId in expression tree; need to specify field name explicitly
 			List<UpdateDefinition<StreamDoc>> updates = new List<UpdateDefinition<StreamDoc>>();
-			if (lastTriggerTimeUtc.HasValue && lastTriggerTimeUtc.Value != schedule.LastTriggerTimeUtc)
+			if (lastTriggerTimeUtc.HasValue && lastTriggerTimeUtc.Value != scheduleDoc.LastTriggerTimeUtc)
 			{
-				FieldDefinition<StreamDoc, DateTime> lastTriggerTimeField = $"{nameof(stream.Templates)}.{templateId}.{nameof(template.Schedule)}.{nameof(schedule.LastTriggerTimeUtc)}";
+				FieldDefinition<StreamDoc, DateTime> lastTriggerTimeField = $"{nameof(streamDoc.Templates)}.{templateId}.{nameof(templateRefDoc.Schedule)}.{nameof(scheduleDoc.LastTriggerTimeUtc)}";
 				updates.Add(Builders<StreamDoc>.Update.Set(lastTriggerTimeField, lastTriggerTimeUtc.Value));
 
-				schedule.LastTriggerTimeUtc = lastTriggerTimeUtc.Value;
+				scheduleDoc.LastTriggerTimeUtc = lastTriggerTimeUtc.Value;
 			}
-			if (lastTriggerCommitId != null && lastTriggerCommitId > schedule.LastTriggerCommitId)
+			if (lastTriggerCommitId != null && lastTriggerCommitId > scheduleDoc.LastTriggerCommitId)
 			{
-				FieldDefinition<StreamDoc, string> lastTriggerCommitNameField = $"{nameof(stream.Templates)}.{templateId}.{nameof(template.Schedule)}.{nameof(schedule.LastTriggerCommitName)}";
+				FieldDefinition<StreamDoc, string> lastTriggerCommitNameField = $"{nameof(streamDoc.Templates)}.{templateId}.{nameof(templateRefDoc.Schedule)}.{nameof(scheduleDoc.LastTriggerCommitName)}";
 				updates.Add(Builders<StreamDoc>.Update.Set(lastTriggerCommitNameField, lastTriggerCommitId.Name));
 
-				FieldDefinition<StreamDoc, int> lastTriggerChangeField = $"{nameof(stream.Templates)}.{templateId}.{nameof(template.Schedule)}.LastTriggerChange";
+				FieldDefinition<StreamDoc, int> lastTriggerChangeField = $"{nameof(streamDoc.Templates)}.{templateId}.{nameof(templateRefDoc.Schedule)}.LastTriggerChange";
 				updates.Add(Builders<StreamDoc>.Update.Set(lastTriggerChangeField, lastTriggerCommitId.Order));
 
-				schedule.LastTriggerCommitId = lastTriggerCommitId;
+				scheduleDoc.LastTriggerCommitId = lastTriggerCommitId;
 			}
 			if (newActiveJobs != null)
 			{
-				FieldDefinition<StreamDoc, List<JobId>> field = $"{nameof(stream.Templates)}.{templateId}.{nameof(template.Schedule)}.{nameof(schedule.ActiveJobs)}";
+				FieldDefinition<StreamDoc, List<JobId>> field = $"{nameof(streamDoc.Templates)}.{templateId}.{nameof(templateRefDoc.Schedule)}.{nameof(scheduleDoc.ActiveJobs)}";
 				updates.Add(Builders<StreamDoc>.Update.Set(field, newActiveJobs));
 
-				schedule.ActiveJobs = newActiveJobs;
+				scheduleDoc.ActiveJobs = newActiveJobs;
 			}
 
-			return (updates.Count == 0) ? streamInterface : await TryUpdateStreamAsync(stream, Builders<StreamDoc>.Update.Combine(updates), cancellationToken);
+			if(updates.Count == 0)
+			{
+				return streamInterface;
+			}
+
+			StreamDoc? newStreamDoc = await TryUpdateStreamAsync(streamDoc, Builders<StreamDoc>.Update.Combine(updates), cancellationToken);
+			return (newStreamDoc == null)? null : new Stream(stream.Config, newStreamDoc);
 		}
 
 		/// <summary>
 		/// Update a stream
 		/// </summary>
-		/// <param name="stream">The stream to update</param>
+		/// <param name="streamDoc">The stream to update</param>
 		/// <param name="update">The update definition</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>The updated document, or null the update failed</returns>
-		private async Task<StreamDoc?> TryUpdateStreamAsync(StreamDoc stream, UpdateDefinition<StreamDoc> update, CancellationToken cancellationToken)
+		private async Task<StreamDoc?> TryUpdateStreamAsync(StreamDoc streamDoc, UpdateDefinition<StreamDoc> update, CancellationToken cancellationToken)
 		{
-			FilterDefinition<StreamDoc> filter = Builders<StreamDoc>.Filter.Expr(x => x.Id == stream.Id && x.UpdateIndex == stream.UpdateIndex);
-			update = update.Set(x => x.UpdateIndex, stream.UpdateIndex + 1);
+			FilterDefinition<StreamDoc> filter = Builders<StreamDoc>.Filter.Expr(x => x.Id == streamDoc.Id && x.UpdateIndex == streamDoc.UpdateIndex);
+			update = update.Set(x => x.UpdateIndex, streamDoc.UpdateIndex + 1);
 
 			FindOneAndUpdateOptions<StreamDoc> options = new FindOneAndUpdateOptions<StreamDoc> { ReturnDocument = ReturnDocument.After };
-
-			StreamDoc? result = await _streams.FindOneAndUpdateAsync(filter, update, options, cancellationToken);
-			if (result != null)
-			{
-				result.PostLoad(stream.Config, _clock.UtcNow);
-			}
-			return result;
+			return await _streams.FindOneAndUpdateAsync(filter, update, options, cancellationToken);
 		}
 
 		/// <summary>

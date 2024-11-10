@@ -272,14 +272,14 @@ namespace HordeServer.Jobs.Schedules
 				return false;
 			}
 
-			ITemplateSchedule? schedule = templateRef.Schedule;
+			ISchedule? schedule = templateRef.Schedule;
 			if (schedule == null)
 			{
 				return false;
 			}
 
 			ForwardingLogger scheduleLogger = new ForwardingLogger(_logger, GetAuditLog(streamId, templateId));
-			if (!schedule.Config.Enabled)
+			if (!schedule.Enabled)
 			{
 				scheduleLogger.LogDebug("Schedule is disabled. No builds started.");
 				return false;
@@ -340,12 +340,12 @@ namespace HordeServer.Jobs.Schedules
 		/// <param name="scheduleLogger"></param>
 		/// <param name="cancellationToken"></param>
 		/// <returns>Async task</returns>
-		private async Task TriggerAsync(IStream stream, TemplateId templateId, ITemplateRef templateRef, ITemplateSchedule schedule, int numActiveJobs, DateTime utcNow, ILogger scheduleLogger, CancellationToken cancellationToken)
+		private async Task TriggerAsync(IStream stream, TemplateId templateId, ITemplateRef templateRef, ISchedule schedule, int numActiveJobs, DateTime utcNow, ILogger scheduleLogger, CancellationToken cancellationToken)
 		{
 			// Check we're not already at the maximum number of allowed jobs
-			if (schedule.Config.MaxActive != 0 && numActiveJobs >= schedule.Config.MaxActive)
+			if (schedule.MaxActive != 0 && numActiveJobs >= schedule.MaxActive)
 			{
-				scheduleLogger.LogInformation("Skipping trigger of {StreamId} template {TemplateId} - already have maximum number of jobs running ({NumJobs})", stream.Id, templateId, schedule.Config.MaxActive);
+				scheduleLogger.LogInformation("Skipping trigger of {StreamId} template {TemplateId} - already have maximum number of jobs running ({NumJobs})", stream.Id, templateId, schedule.MaxActive);
 				foreach (JobId jobId in schedule.ActiveJobs)
 				{
 					_logger.LogInformation("Active job for {StreamId} template {TemplateId}: {JobId}", stream.Id, templateId, jobId);
@@ -355,20 +355,20 @@ namespace HordeServer.Jobs.Schedules
 
 			// Minimum changelist number, inclusive
 			CommitIdWithOrder? minCommitId = schedule.LastTriggerCommitId;
-			bool includeMinCommitId = !schedule.Config.RequireSubmittedChange;
+			bool includeMinCommitId = !schedule.RequireSubmittedChange;
 
 			// Maximum changelist number, exclusive
 			CommitIdWithOrder? maxCommitId = null;
 
 			// Get the maximum number of changes to trigger
 			int maxNewChanges = 1;
-			if (schedule.Config.MaxChanges != 0)
+			if (schedule.MaxChanges != 0)
 			{
-				maxNewChanges = schedule.Config.MaxChanges;
+				maxNewChanges = schedule.MaxChanges;
 			}
-			if (schedule.Config.MaxActive != 0)
+			if (schedule.MaxActive != 0)
 			{
-				maxNewChanges = Math.Min(maxNewChanges, schedule.Config.MaxActive - numActiveJobs);
+				maxNewChanges = Math.Min(maxNewChanges, schedule.MaxActive - numActiveJobs);
 			}
 
 			// Create a timer to limit the amount we look back through P4 history
@@ -376,14 +376,14 @@ namespace HordeServer.Jobs.Schedules
 
 			// Create a file filter
 			FileFilter? fileFilter = null;
-			if (schedule.Config.Files != null)
+			if (schedule.Files != null)
 			{
-				fileFilter = new FileFilter(schedule.Config.Files);
+				fileFilter = new FileFilter(schedule.Files);
 			}
 
 			// Cache the Perforce history as we're iterating through changes to improve query performance
 			ICommitCollection commits = _commitService.GetCollection(stream.Config);
-			IAsyncEnumerable<ICommit> commitEnumerable = commits.FindAsync(minCommitId, includeMinCommitId, tags: schedule.Config.GetAllCommitTags(), cancellationToken: cancellationToken);
+			IAsyncEnumerable<ICommit> commitEnumerable = commits.FindAsync(minCommitId, includeMinCommitId, tags: schedule.Commits, cancellationToken: cancellationToken);
 			await using IAsyncEnumerator<ICommit> commitEnumerator = commitEnumerable.GetAsyncEnumerator(cancellationToken);
 
 			// Start as many jobs as possible
@@ -396,9 +396,9 @@ namespace HordeServer.Jobs.Schedules
 				CommitIdWithOrder? commitId;
 				ICommit? commit;
 
-				if (schedule.Config.Gate != null)
+				if (schedule.Gate != null)
 				{
-					commitId = await GetNextChangeForGateAsync(stream.Id, templateId, schedule.Config.Gate, minCommitId, maxCommitId, scheduleLogger, cancellationToken);
+					commitId = await GetNextChangeForGateAsync(stream.Id, templateId, schedule.Gate, minCommitId, maxCommitId, scheduleLogger, cancellationToken);
 					commit = (commitId != null)? await commits.FindAsync(commitId, commitId, 1, null, cancellationToken).FirstOrDefaultAsync(cancellationToken) : null; // May be a change in a different stream
 				}
 				else if (await commitEnumerator.MoveNextAsync(cancellationToken))
@@ -423,14 +423,14 @@ namespace HordeServer.Jobs.Schedules
 					{
 						break;
 					}
-					if (commitId == minCommitId && (schedule.Config.RequireSubmittedChange || triggerChanges.Count > 0))
+					if (commitId == minCommitId && (schedule.RequireSubmittedChange || triggerChanges.Count > 0))
 					{
 						break;
 					}
 				}
 
 				// Adjust the changelist for the desired filter
-				if (commit == null || await ShouldBuildChangeAsync(commit, schedule.Config.GetAllCommitTags(), fileFilter, cancellationToken))
+				if (commit == null || await ShouldBuildChangeAsync(commit, schedule.Commits, fileFilter, cancellationToken))
 				{
 					CommitIdWithOrder codeCommitId = commitId;
 
@@ -508,7 +508,7 @@ namespace HordeServer.Jobs.Schedules
 		/// <param name="fileFilter">Filter for the files to trigger a build</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
-		private async ValueTask<bool> ShouldBuildChangeAsync(ICommit commit, List<CommitTag>? filterTags, FileFilter? fileFilter, CancellationToken cancellationToken)
+		private async ValueTask<bool> ShouldBuildChangeAsync(ICommit commit, IReadOnlyList<CommitTag>? filterTags, FileFilter? fileFilter, CancellationToken cancellationToken)
 		{
 			if (Regex.IsMatch(commit.Description, @"^\s*#\s*skipci", RegexOptions.Multiline))
 			{
@@ -537,7 +537,7 @@ namespace HordeServer.Jobs.Schedules
 		/// <summary>
 		/// Gets the next change to build for a schedule on a gate
 		/// </summary>
-		private async Task<CommitIdWithOrder?> GetNextChangeForGateAsync(StreamId streamId, TemplateId templateRefId, ScheduleGateConfig gate, CommitIdWithOrder? minCommitId, CommitIdWithOrder? maxCommitId, ILogger scheduleLogger, CancellationToken cancellationToken)
+		private async Task<CommitIdWithOrder?> GetNextChangeForGateAsync(StreamId streamId, TemplateId templateRefId, IScheduleGate gate, CommitIdWithOrder? minCommitId, CommitIdWithOrder? maxCommitId, ILogger scheduleLogger, CancellationToken cancellationToken)
 		{
 			for (; ; )
 			{

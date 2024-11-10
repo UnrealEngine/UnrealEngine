@@ -15,6 +15,7 @@ using HordeServer.Server;
 using HordeServer.Streams;
 using HordeServer.Users;
 using Microsoft.Extensions.DependencyInjection;
+using Moq;
 
 namespace HordeServer.Tests.Jobs.Schedules
 {
@@ -129,8 +130,10 @@ namespace HordeServer.Tests.Jobs.Schedules
 			DateTime startTime = new DateTime(2021, 1, 1, 12, 0, 0, DateTimeKind.Utc); // Friday Jan 1, 2021 
 			Clock.UtcNow = startTime;
 
-			ScheduleConfig schedule = new ScheduleConfig { RequireSubmittedChange = false };
-			schedule.Patterns.Add(new SchedulePatternConfig(new List<DayOfWeek> { DayOfWeek.Friday, DayOfWeek.Sunday }, 13 * 60, null, null));
+			Mock<ISchedule> scheduleMock = new Mock<ISchedule>(MockBehavior.Strict);
+			scheduleMock.SetupGet(x => x.Patterns).Returns([new SchedulePatternConfig(new List<DayOfWeek> { DayOfWeek.Friday, DayOfWeek.Sunday }, 13 * 60, null, null)]);
+			
+			ISchedule schedule = scheduleMock.Object;
 
 			DateTime? nextTime = schedule.GetNextTriggerTimeUtc(startTime, TimeZoneInfo.Utc);
 			Assert.AreEqual(startTime + TimeSpan.FromHours(1.0), nextTime!.Value);
@@ -151,8 +154,11 @@ namespace HordeServer.Tests.Jobs.Schedules
 			DateTime startTime = new DateTime(2021, 1, 1, 12, 0, 0, DateTimeKind.Utc); // Friday Jan 1, 2021 
 			Clock.UtcNow = startTime;
 
-			ScheduleConfig schedule = new ScheduleConfig { RequireSubmittedChange = false };
-			schedule.Patterns.Add(new SchedulePatternConfig(null, 13 * 60, 14 * 60, 15));
+			Mock<ISchedule> scheduleMock = new Mock<ISchedule>(MockBehavior.Strict);
+			scheduleMock.SetupGet(x => x.RequireSubmittedChange).Returns(true);
+			scheduleMock.SetupGet(x => x.Patterns).Returns([new SchedulePatternConfig(null, 13 * 60, 14 * 60, 15)]);
+
+			ISchedule schedule = scheduleMock.Object;
 
 			DateTime? nextTime = schedule.GetNextTriggerTimeUtc(startTime, TimeZoneInfo.Utc);
 			Assert.AreEqual(startTime + TimeSpan.FromHours(1.0), nextTime!.Value);
@@ -179,9 +185,15 @@ namespace HordeServer.Tests.Jobs.Schedules
 			DateTime startTime = new DateTime(2021, 1, 1, 0, 0, 0, DateTimeKind.Utc); // Friday Jan 1, 2021 
 			Clock.UtcNow = startTime;
 
-			ScheduleConfig schedule = new ScheduleConfig { RequireSubmittedChange = false };
-			schedule.Patterns.Add(new SchedulePatternConfig(null, 11 * 60, 0, 0));
-			schedule.Patterns.Add(new SchedulePatternConfig(null, 19 * 60, 0, 0));
+			Mock<ISchedule> scheduleMock = new Mock<ISchedule>(MockBehavior.Strict);
+			scheduleMock.SetupGet(x => x.RequireSubmittedChange).Returns(false);
+			scheduleMock.SetupGet(x => x.Patterns).Returns(
+				[
+					new SchedulePatternConfig(null, 11 * 60, 0, 0),
+					new SchedulePatternConfig(null, 19 * 60, 0, 0)
+				]);
+
+			ISchedule schedule = scheduleMock.Object;
 
 			DateTime? nextTime = schedule.GetNextTriggerTimeUtc(startTime, TimeZoneInfo.Utc);
 			Assert.AreEqual(startTime + TimeSpan.FromHours(11), nextTime!.Value);
@@ -250,7 +262,7 @@ namespace HordeServer.Tests.Jobs.Schedules
 			GlobalConfig.CurrentValue.Plugins.GetBuildConfig().TryGetStream(StreamId, out streamConfig);
 
 			IStream stream2 = (await StreamCollection.GetAsync(streamConfig!))!;
-			ITemplateSchedule schedule2 = stream2.Templates.First().Value.Schedule!;
+			ISchedule schedule2 = stream2.Templates.First().Value.Schedule!;
 			Assert.AreEqual(102, schedule2.LastTriggerCommitId!.GetPerforceChange());
 			Assert.AreEqual(Clock.UtcNow, schedule2.LastTriggerTimeUtc);
 

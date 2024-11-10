@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
-using HordeServer.Streams;
 
 namespace HordeServer.Jobs.Schedules
 {
@@ -41,12 +41,6 @@ namespace HordeServer.Jobs.Schedules
 		/// Which commits to run this job for
 		/// </summary>
 		public List<CommitTag>? Commits { get; set; }
-
-		/// <summary>
-		/// The types of changes to run for
-		/// </summary>
-		[Obsolete("Use Commits instead")]
-		public List<ChangeContentFlags>? Filter { get; set; }
 
 		/// <summary>
 		/// Parameters for the template
@@ -95,23 +89,31 @@ namespace HordeServer.Jobs.Schedules
 		public List<JobId> ActiveJobs { get; set; }
 
 		/// <summary>
+		/// Default constructor
+		/// </summary>
+		public GetScheduleResponse()
+		{
+			Patterns = new List<GetSchedulePatternResponse>();
+			TemplateParameters = new Dictionary<string, string>();
+			NextTriggerTimesUTC = new List<DateTime>();
+			ActiveJobs = new List<JobId>();
+		}
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
 		/// <param name="schedule">Schedule to construct from</param>
 		/// <param name="schedulerTimeZone">The scheduler time zone</param>
-		public GetScheduleResponse(ITemplateSchedule schedule, TimeZoneInfo schedulerTimeZone)
+		public GetScheduleResponse(ISchedule schedule, TimeZoneInfo schedulerTimeZone)
 		{
-			Enabled = schedule.Config.Enabled;
-			MaxActive = schedule.Config.MaxActive;
-			MaxChanges = schedule.Config.MaxChanges;
-			RequireSubmittedChange = schedule.Config.RequireSubmittedChange;
-			Gate = (schedule.Config.Gate == null) ? null : new GetScheduleGateResponse(schedule.Config.Gate);
-			Commits = schedule.Config.Commits;
-#pragma warning disable CS0618 // Type or member is obsolete
-			Filter = schedule.Config.Filter;
-#pragma warning restore CS0618 // Type or member is obsolete
-			TemplateParameters = schedule.Config.TemplateParameters;
-			Patterns = schedule.Config.Patterns.ConvertAll(x => new GetSchedulePatternResponse(x));
+			Enabled = schedule.Enabled;
+			MaxActive = schedule.MaxActive;
+			MaxChanges = schedule.MaxChanges;
+			RequireSubmittedChange = schedule.RequireSubmittedChange;
+			Gate = (schedule.Gate == null) ? null : new GetScheduleGateResponse(schedule.Gate);
+			Commits = schedule.Commits?.ToList();
+			TemplateParameters = schedule.TemplateParameters.ToDictionary();
+			Patterns = schedule.Patterns.ConvertAll(x => new GetSchedulePatternResponse(x));
 			LastTriggerCommitId = schedule.LastTriggerCommitId;
 			LastTriggerTime = schedule.LastTriggerTimeUtc;
 			ActiveJobs = new List<JobId>(schedule.ActiveJobs);
@@ -120,7 +122,7 @@ namespace HordeServer.Jobs.Schedules
 			NextTriggerTimesUTC = new List<DateTime>();
 			for (int i = 0; i < 16; i++)
 			{
-				DateTime? nextTime = schedule.Config.GetNextTriggerTimeUtc(curTime, schedulerTimeZone);
+				DateTime? nextTime = schedule.GetNextTriggerTimeUtc(curTime, schedulerTimeZone);
 				if (nextTime == null)
 				{
 					break;
@@ -158,10 +160,10 @@ namespace HordeServer.Jobs.Schedules
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public GetScheduleGateResponse(ScheduleGateConfig config)
+		public GetScheduleGateResponse(IScheduleGate gate)
 		{
-			TemplateId = config.TemplateId;
-			Target = config.Target;
+			TemplateId = gate.TemplateId;
+			Target = gate.Target;
 		}
 	}
 
@@ -200,12 +202,12 @@ namespace HordeServer.Jobs.Schedules
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public GetSchedulePatternResponse(SchedulePatternConfig config)
+		public GetSchedulePatternResponse(ISchedulePattern pattern)
 		{
-			DaysOfWeek = config.DaysOfWeek?.ToList();
-			MinTime = config.MinTime;
-			MaxTime = config.MaxTime;
-			Interval = config.Interval;
+			DaysOfWeek = pattern.DaysOfWeek?.ToList();
+			MinTime = pattern.MinTime;
+			MaxTime = pattern.MaxTime;
+			Interval = pattern.Interval;
 		}
 	}
 

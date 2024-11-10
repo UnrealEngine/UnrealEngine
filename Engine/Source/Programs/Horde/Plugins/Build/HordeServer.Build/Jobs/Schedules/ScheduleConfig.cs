@@ -13,17 +13,11 @@ using HordeServer.Utilities;
 
 namespace HordeServer.Jobs.Schedules
 {
-
 	/// <summary>
 	/// Parameters to create a new schedule
 	/// </summary>
 	public class ScheduleConfig
 	{
-		/// <summary>
-		/// Roles to impersonate for this schedule
-		/// </summary>
-		public List<AclClaimConfig>? Claims { get; set; }
-
 		/// <summary>
 		/// Whether the schedule should be enabled
 		/// </summary>
@@ -53,6 +47,11 @@ namespace HordeServer.Jobs.Schedules
 		/// Commit tags for this schedule
 		/// </summary>
 		public List<CommitTag> Commits { get; set; } = new List<CommitTag>();
+
+		/// <summary>
+		/// Roles to impersonate for this schedule
+		/// </summary>
+		public List<AclClaimConfig>? Claims { get; set; }
 
 		/// <summary>
 		/// The types of changes to run for
@@ -97,32 +96,12 @@ namespace HordeServer.Jobs.Schedules
 		/// New patterns for the schedule
 		/// </summary>
 		public List<SchedulePatternConfig> Patterns { get; set; } = new List<SchedulePatternConfig>();
-
-		/// <summary>
-		/// Get the next time that the schedule will trigger
-		/// </summary>
-		/// <param name="lastTimeUtc">Last time at which the schedule triggered</param>
-		/// <param name="timeZone">Timezone to evaluate the trigger</param>
-		/// <returns>Next time at which the schedule will trigger</returns>
-		public DateTime? GetNextTriggerTimeUtc(DateTime lastTimeUtc, TimeZoneInfo timeZone)
-		{
-			DateTime? nextTriggerTimeUtc = null;
-			foreach (SchedulePatternConfig pattern in Patterns)
-			{
-				DateTime patternTriggerTime = pattern.GetNextTriggerTimeUtc(lastTimeUtc, timeZone);
-				if (nextTriggerTimeUtc == null || patternTriggerTime < nextTriggerTimeUtc)
-				{
-					nextTriggerTimeUtc = patternTriggerTime;
-				}
-			}
-			return nextTriggerTimeUtc;
-		}
 	}
 
 	/// <summary>
 	/// Gate allowing a schedule to trigger.
 	/// </summary>
-	public class ScheduleGateConfig
+	public class ScheduleGateConfig : IScheduleGate
 	{
 		/// <summary>
 		/// The template containing the dependency
@@ -140,7 +119,7 @@ namespace HordeServer.Jobs.Schedules
 	/// <summary>
 	/// Parameters to create a new schedule
 	/// </summary>
-	public class SchedulePatternConfig
+	public class SchedulePatternConfig : ISchedulePattern
 	{
 		/// <summary>
 		/// Days of the week to run this schedule on. If null, the schedule will run every day.
@@ -162,6 +141,8 @@ namespace HordeServer.Jobs.Schedules
 		/// </summary>
 		public ScheduleInterval? Interval { get; set; }
 
+		IReadOnlyList<DayOfWeek>? ISchedulePattern.DaysOfWeek => DaysOfWeek;
+
 		/// <summary>
 		/// Constructor
 		/// </summary>
@@ -182,53 +163,6 @@ namespace HordeServer.Jobs.Schedules
 			MinTime = new ScheduleTimeOfDay(minTime);
 			MaxTime = (maxTime != null) ? new ScheduleTimeOfDay(maxTime.Value) : null;
 			Interval = (interval != null) ? new ScheduleInterval(interval.Value) : null;
-		}
-
-		/// <summary>
-		/// Calculates the trigger index based on the given time in minutes
-		/// </summary>
-		/// <param name="lastTimeUtc">Time for the last trigger</param>
-		/// <param name="timeZone">The timezone for running the schedule</param>
-		/// <returns>Index of the trigger</returns>
-		public DateTime GetNextTriggerTimeUtc(DateTime lastTimeUtc, TimeZoneInfo timeZone)
-		{
-			// Convert last time into the correct timezone for running the scheule
-			DateTimeOffset lastTime = TimeZoneInfo.ConvertTime((DateTimeOffset)lastTimeUtc, timeZone);
-
-			// Get the base time (ie. the start of this day) for anchoring the schedule
-			DateTimeOffset baseTime = new DateTimeOffset(lastTime.Year, lastTime.Month, lastTime.Day, 0, 0, 0, lastTime.Offset);
-			for (; ; )
-			{
-				if (DaysOfWeek == null || DaysOfWeek.Contains(baseTime.DayOfWeek))
-				{
-					// Get the last time in minutes from the start of this day
-					int lastTimeMinutes = (int)(lastTime - baseTime).TotalMinutes;
-
-					// Get the time of the first trigger of this day. If the last time is less than this, this is the next trigger.
-					if (lastTimeMinutes < MinTime.Minutes)
-					{
-						return baseTime.AddMinutes(MinTime.Minutes).UtcDateTime;
-					}
-
-					// Otherwise, get the time for the last trigger in the day.
-					if (Interval != null && Interval.Minutes > 0)
-					{
-						int actualMaxTime = MaxTime?.Minutes ?? ((24 * 60) - 1);
-						if (lastTimeMinutes < actualMaxTime)
-						{
-							int lastIndex = (lastTimeMinutes - MinTime.Minutes) / Interval.Minutes;
-							int nextIndex = lastIndex + 1;
-
-							int nextTimeMinutes = MinTime.Minutes + (nextIndex * Interval.Minutes);
-							if (nextTimeMinutes <= actualMaxTime)
-							{
-								return baseTime.AddMinutes(nextTimeMinutes).UtcDateTime;
-							}
-						}
-					}
-				}
-				baseTime = baseTime.AddDays(1.0);
-			}
 		}
 	}
 
