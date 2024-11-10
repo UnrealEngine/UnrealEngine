@@ -181,8 +181,6 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Symbols", "Symbols", "{24D4
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "HordeServer.Symbols", "Plugins\Symbols\HordeServer.Symbols\HordeServer.Symbols.csproj", "{346F8FD4-6B29-4791-8472-C977A383BF82}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "InstallerCustomActions", "Installer\CustomActions\InstallerCustomActions.csproj", "{6D69FB65-1C64-4219-A297-7FB159AFBBB3}"
-EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "UnrealToolbox", "..\UnrealToolbox\UnrealToolbox.csproj", "{C30C14C0-1531-4FFC-81E9-CBB09EECF2B5}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "UnrealBuildTool.Tests", "..\Shared\UnrealBuildTool.Tests\UnrealBuildTool.Tests.csproj", "{01F04890-45B1-403B-9A68-6617F1F58349}"
