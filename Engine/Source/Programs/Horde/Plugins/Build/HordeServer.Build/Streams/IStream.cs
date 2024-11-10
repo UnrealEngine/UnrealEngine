@@ -6,6 +6,7 @@ using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using Horde.Common.Rpc;
+using HordeServer.Jobs.Schedules;
 
 namespace HordeServer.Streams
 {

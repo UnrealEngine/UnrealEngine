@@ -6,6 +6,7 @@ using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
+using HordeServer.Jobs.Schedules;
 using HordeServer.Server;
 using HordeServer.Utilities;
 using MongoDB.Bson.Serialization.Attributes;
