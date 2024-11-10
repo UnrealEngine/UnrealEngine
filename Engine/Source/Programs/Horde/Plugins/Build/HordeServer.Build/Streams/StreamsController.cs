@@ -99,39 +99,6 @@ namespace HordeServer.Streams
 		}
 
 		/// <summary>
-		/// Query all the streams for a particular project.
-		/// </summary>
-		/// <param name="projectIds">Unique id of the project to query</param>
-		/// <param name="filter">Filter for the properties to return</param>
-		/// <returns>Information about all the projects</returns>
-		[HttpGet]
-		[Route("/api/v2/streams")]
-		[ProducesResponseType(typeof(List<GetStreamResponse>), 200)]
-		public async Task<ActionResult<List<object>>> GetStreamsV2Async([FromQuery(Name = "ProjectId")] string[] projectIds, [FromQuery] PropertyFilter? filter = null)
-		{
-			ProjectId[] projectIdValues = Array.ConvertAll(projectIds, x => new ProjectId(x));
-
-			List<GetStreamResponseV2> responses = new List<GetStreamResponseV2>();
-			foreach (ProjectConfig projectConfig in _buildConfig.Value.Projects)
-			{
-				if (projectIdValues.Length == 0 || projectIdValues.Contains(projectConfig.Id))
-				{
-					foreach (StreamConfig streamConfig in projectConfig.Streams)
-					{
-						if (streamConfig.Authorize(StreamAclAction.ViewStream, User))
-						{
-							IStream stream = await _streamCollection.GetAsync(streamConfig);
-							GetStreamResponseV2 response = await CreateGetStreamResponseV2Async(stream, false);
-							responses.Add(response);
-						}
-					}
-				}
-			}
-
-			return responses.OrderBy(x => x.Id).Select(x => PropertyFilter.Apply(x, filter)).ToList();
-		}
-
-		/// <summary>
 		/// Retrieve information about a specific stream.
 		/// </summary>
 		/// <param name="streamId">Id of the stream to get information about</param>
@@ -155,33 +122,6 @@ namespace HordeServer.Streams
 
 			IStream stream = await _streamCollection.GetAsync(streamConfig, cancellationToken);
 			return PropertyFilter.Apply(await CreateGetStreamResponseAsync(stream, cancellationToken), filter);
-		}
-
-		/// <summary>
-		/// Retrieve information about a specific stream.
-		/// </summary>
-		/// <param name="streamId">Id of the stream to get information about</param>
-		/// <param name="config">The client's cached config revision. If this matches value matches the current config version of the stream, the config object will be omitted from the response.</param>
-		/// <param name="filter">Filter for the properties to return</param>
-		/// <returns>Information about the requested project</returns>
-		[HttpGet]
-		[Route("/api/v2/streams/{streamId}/config")]
-		[ProducesResponseType(typeof(GetStreamResponseV2), 200)]
-		public async Task<ActionResult<object>> GetStreamV2Async(StreamId streamId, [FromQuery] string? config = null, [FromQuery] PropertyFilter? filter = null)
-		{
-			StreamConfig? streamConfig;
-			if (!_buildConfig.Value.TryGetStream(streamId, out streamConfig))
-			{
-				return NotFound(streamId);
-			}
-			if (!streamConfig.Authorize(StreamAclAction.ViewStream, User))
-			{
-				return Forbid(StreamAclAction.ViewStream, streamId);
-			}
-
-			bool includeConfig = !String.Equals(config, streamConfig.Revision, StringComparison.Ordinal);
-			IStream stream = await _streamCollection.GetAsync(streamConfig);
-			return PropertyFilter.Apply(await CreateGetStreamResponseV2Async(stream, includeConfig), filter);
 		}
 
 		/// <summary>
@@ -226,17 +166,6 @@ namespace HordeServer.Streams
 			}
 
 			return stream.ToApiResponse(apiTemplateRefs);
-		}
-
-		async Task<GetStreamResponseV2> CreateGetStreamResponseV2Async(IStream stream, bool includeConfig)
-		{
-			List<GetTemplateRefResponseV2> templates = new List<GetTemplateRefResponseV2>();
-			foreach (ITemplateRef templateRef in stream.Templates.Values)
-			{
-				ITemplate template = await _templateCollection.GetOrAddAsync(templateRef.Config);
-				templates.Add(new GetTemplateRefResponseV2(template, templateRef));
-			}
-			return new GetStreamResponseV2(stream, includeConfig, templates);
 		}
 
 		/// <summary>
