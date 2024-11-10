@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
-using HordeServer.Jobs.Templates;
+using EpicGames.Horde.Jobs.Templates;
 
 namespace HordeServer.Jobs.Graphs
 {

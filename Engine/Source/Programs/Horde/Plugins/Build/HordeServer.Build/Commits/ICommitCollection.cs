@@ -1,8 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Perforce;
-using HordeServer.Jobs.Templates;
 
 namespace HordeServer.Commits
 {

@@ -10,7 +10,6 @@ using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using HordeServer.Issues;
 using HordeServer.Jobs.Schedules;
-using HordeServer.Jobs.Templates;
 using HordeServer.Projects;
 
 #pragma warning disable CA2227 // Change x to be read-only by removing the property setter

@@ -41,7 +41,7 @@ namespace HordeServer.Jobs
 		private readonly ICommitService _commitService;
 		private readonly IPerforceService _perforce;
 		private readonly JobService _jobService;
-		private readonly ITemplateCollection _templateCollection;
+		private readonly ITemplateCollectionInternal _templateCollection;
 		private readonly IArtifactCollection _artifactCollection;
 		private readonly IUserCollection _userCollection;
 		private readonly INotificationService _notificationService;
@@ -52,7 +52,7 @@ namespace HordeServer.Jobs
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public JobsController(IGraphCollection graphs, ICommitService commitService, IPerforceService perforce, JobService jobService, ITemplateCollection templateCollection, IArtifactCollection artifactCollection, IUserCollection userCollection, INotificationService notificationService, AgentService agentService, IOptionsSnapshot<BuildConfig> buildConfig, ILogger<JobsController> logger)
+		public JobsController(IGraphCollection graphs, ICommitService commitService, IPerforceService perforce, JobService jobService, ITemplateCollectionInternal templateCollection, IArtifactCollection artifactCollection, IUserCollection userCollection, INotificationService notificationService, AgentService agentService, IOptionsSnapshot<BuildConfig> buildConfig, ILogger<JobsController> logger)
 		{
 			_graphs = graphs;
 			_commitService = commitService;

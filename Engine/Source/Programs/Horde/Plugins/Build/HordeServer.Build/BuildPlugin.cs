@@ -3,6 +3,7 @@
 using System.Diagnostics.CodeAnalysis;
 using EpicGames.Core;
 using EpicGames.Horde.Artifacts;
+using EpicGames.Horde.Jobs.Templates;
 using HordeServer.Acls;
 using HordeServer.Agents;
 using HordeServer.Agents.Fleet;
@@ -84,7 +85,9 @@ namespace HordeServer
 			services.AddSingleton<IUgsMetadataCollection, UgsMetadataCollection>();
 			services.AddSingleton<ISubscriptionCollection, SubscriptionCollection>();
 			services.AddSingleton<IStreamCollection, StreamCollection>();
-			services.AddSingleton<ITemplateCollection, TemplateCollection>();
+			services.AddSingleton<TemplateCollection>();
+			services.AddSingleton<ITemplateCollection>(sp => sp.GetRequiredService<TemplateCollection>());
+			services.AddSingleton<ITemplateCollectionInternal>(sp => sp.GetRequiredService<TemplateCollection>());
 			services.AddSingleton<ITestDataCollection, TestDataCollection>();
 			services.AddSingleton<IUtilizationDataCollection, UtilizationDataCollection>();
 			services.AddSingleton<ITemplateCollection, TemplateCollection>();

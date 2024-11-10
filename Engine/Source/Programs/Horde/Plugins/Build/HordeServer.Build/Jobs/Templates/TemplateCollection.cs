@@ -14,7 +14,7 @@ namespace HordeServer.Jobs.Templates
 	/// <summary>
 	/// Collection of template documents
 	/// </summary>
-	public sealed class TemplateCollection : ITemplateCollection, IDisposable
+	public sealed class TemplateCollection : ITemplateCollectionInternal, IDisposable
 	{
 		/// <summary>
 		/// Document describing a job template. These objects are considered immutable once created and uniquely referenced by hash, in order to de-duplicate across all job runs.

@@ -1,21 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Core;
+using EpicGames.Horde.Jobs.Templates;
 
 namespace HordeServer.Jobs.Templates
 {
 	/// <summary>
-	/// Interface for a collection of template documents
+	/// Internal implementation of <see cref="ITemplateCollection"/> which
+	/// allows registering new template instances.
 	/// </summary>
-	public interface ITemplateCollection
+	public interface ITemplateCollectionInternal : ITemplateCollection
 	{
-		/// <summary>
-		/// Gets a template by ID
-		/// </summary>
-		/// <param name="templateId">Unique id of the template</param>
-		/// <returns>The template document</returns>
-		Task<ITemplate?> GetAsync(ContentHash templateId);
-
 		/// <summary>
 		/// Gets a template instance from its configuration
 		/// </summary>

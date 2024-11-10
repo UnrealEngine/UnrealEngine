@@ -10,7 +10,6 @@ using EpicGames.Horde.Streams;
 using HordeServer.Jobs;
 using HordeServer.Jobs.Bisect;
 using HordeServer.Jobs.Graphs;
-using HordeServer.Jobs.Templates;
 using HordeServer.Logs;
 using HordeServer.Projects;
 using HordeServer.Streams;

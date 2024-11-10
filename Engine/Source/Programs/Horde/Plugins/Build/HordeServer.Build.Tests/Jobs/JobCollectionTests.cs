@@ -17,7 +17,6 @@ using EpicGames.Horde.Users;
 using HordeServer.Agents.Sessions;
 using HordeServer.Jobs;
 using HordeServer.Jobs.Graphs;
-using HordeServer.Jobs.Templates;
 using HordeServer.Logs;
 using HordeServer.Projects;
 using HordeServer.Streams;

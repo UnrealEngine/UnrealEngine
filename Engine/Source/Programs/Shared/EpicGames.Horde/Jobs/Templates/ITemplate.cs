@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Generic;
 using EpicGames.Core;
-using EpicGames.Horde.Jobs;
-using EpicGames.Horde.Jobs.Templates;
 
+#pragma warning disable CA1716 // Rename virtual/interface member x so that it no longer conflicts with the reserved language keyword 'Default'. Using a reserved keyword as the name of a virtual/interface member makes it harder for consumers in other languages to override/implement the member. 
 #pragma warning disable CA2227 // Change x to be read-only by removing the property setter
 
-namespace HordeServer.Jobs.Templates
+namespace EpicGames.Horde.Jobs.Templates
 {
 	/// <summary>
 	/// Document describing a job template. These objects are considered immutable once created and uniquely referenced by hash, in order to de-duplicate across all job runs.

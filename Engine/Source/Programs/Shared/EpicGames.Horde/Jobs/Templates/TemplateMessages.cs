@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using EpicGames.Core;
-using EpicGames.Horde.Jobs;
-using EpicGames.Horde.Jobs.Templates;
 
 #pragma warning disable CA2227 // Change x to be read-only by removing the property setter
 
-namespace HordeServer.Jobs.Templates
+namespace EpicGames.Horde.Jobs.Templates
 {
 	/// <summary>
 	/// Response describing a template

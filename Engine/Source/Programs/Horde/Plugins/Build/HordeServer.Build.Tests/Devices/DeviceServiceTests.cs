@@ -11,7 +11,6 @@ using EpicGames.Horde.Streams;
 using HordeServer.Devices;
 using HordeServer.Jobs;
 using HordeServer.Jobs.Graphs;
-using HordeServer.Jobs.Templates;
 using HordeServer.Users;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Http;
@@ -751,7 +750,7 @@ namespace HordeServer.Tests.Devices
 			List<IDevicePool> pools = DeviceService!.GetPools();
 			List<IDevicePlatform> platforms = DeviceService!.GetPlatforms();
 			List<IDevice> devices = (await DeviceService!.GetDevicesAsync()).OrderBy(d => d.PoolId.ToString()).ThenBy(d => d.PlatformId.ToString()).ToList();
-			List<IDeviceTelemetry>  telemetry = new List<IDeviceTelemetry>();
+			List<IDeviceTelemetry> telemetry = new List<IDeviceTelemetry>();
 
 			DateTime referencePoint = DateTime.Now - TimeSpan.FromDays(1);
 			AddLoadSpikes(telemetry, devices, pools[0].Id, platforms[0].Id, ref referencePoint, 3, TimeSpan.FromMinutes(3));
