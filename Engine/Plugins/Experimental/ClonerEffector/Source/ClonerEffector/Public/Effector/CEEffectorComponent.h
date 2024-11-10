@@ -19,7 +19,7 @@ class UDynamicMeshComponent;
 UCLASS(
 	MinimalAPI
 	, BlueprintType
-	, HideCategories=(Tags,Activation,LOD,AssetUserData,Navigation,Rendering,Cooking,Physics)
+	, HideCategories=(Tags,Activation,LOD,AssetUserData,Navigation,Rendering,Cooking,Physics,WorldPartition)
 	, DisplayName = "Motion Design Effector Component")
 class UCEEffectorComponent : public USceneComponent
 {

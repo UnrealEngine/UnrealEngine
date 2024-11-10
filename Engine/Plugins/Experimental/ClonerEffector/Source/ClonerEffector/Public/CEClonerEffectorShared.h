@@ -389,6 +389,10 @@ struct FCEClonerEffectorChannelData
 	static constexpr const TCHAR* FrequencyName = TEXT("Frequency");
 	static constexpr const TCHAR* PanName = TEXT("Pan");
 	static constexpr const TCHAR* ColorName = TEXT("Color");
+	static constexpr const TCHAR* DelayInDurationName = TEXT("DelayInDuration");
+	static constexpr const TCHAR* DelayOutDurationName = TEXT("DelayOutDuration");
+	static constexpr const TCHAR* DelaySpringFrequencyName = TEXT("DelaySpringFrequency");
+	static constexpr const TCHAR* DelaySpringFalloffName = TEXT("DelaySpringFalloff");
 
 	/** Forces */
 	static constexpr const TCHAR* OrientationForceRateName = TEXT("OrientationForceRate");
@@ -426,6 +430,10 @@ struct FCEClonerEffectorChannelData
 	float Frequency = 1.f;
 	FVector Pan = FVector::ZeroVector;
 	FLinearColor Color = FLinearColor::Transparent;
+	float DelayInDuration = 0.f;
+	float DelayOutDuration = 0.f;
+	float DelaySpringFrequency = 0.f;
+	float DelaySpringFalloff = 0.f;
 
 	/** Forces parameters */
 	float OrientationForceRate = 0.f;

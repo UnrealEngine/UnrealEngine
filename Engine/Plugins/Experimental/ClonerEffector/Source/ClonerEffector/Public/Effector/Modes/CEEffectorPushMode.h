@@ -54,7 +54,7 @@ protected:
 
 	/** Relative direction computed for the push effect on each clone */
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Mode")
-	ECEClonerEffectorPushDirection PushDirection = ECEClonerEffectorPushDirection::Forward;
+	ECEClonerEffectorPushDirection PushDirection = ECEClonerEffectorPushDirection::Effector;
 
 private:
 #if WITH_EDITOR

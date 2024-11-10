@@ -19,7 +19,7 @@ class USceneComponent;
 UCLASS(MinimalAPI
 	, BlueprintType
 	, AutoExpandCategories=(ClonerComponent)
-	, HideCategories=(Rendering,Replication,Collision,HLOD,Physics,Networking,Input,Actor,Cooking,LevelInstance,Streaming,DataLayers)
+	, HideCategories=(Rendering,Replication,Collision,HLOD,Physics,Networking,Input,Actor,Cooking,LevelInstance,Streaming,DataLayers,WorldPartition)
 	, DisplayName = "Motion Design Cloner Actor")
 class ACEClonerActor : public AActor
 {

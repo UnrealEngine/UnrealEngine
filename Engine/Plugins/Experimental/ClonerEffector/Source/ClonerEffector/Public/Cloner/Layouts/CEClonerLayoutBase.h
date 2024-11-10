@@ -20,6 +20,8 @@ enum class ECEClonerLayoutAssetVersion : uint8
 	CachedVersion,
 	/** Cull clones feature added */
 	CullEffector,
+	/** Delay clones feature added */
+	DelayEffector,
 	LatestVersionPlusOne,
 	LatestVersion = LatestVersionPlusOne - 1
 };

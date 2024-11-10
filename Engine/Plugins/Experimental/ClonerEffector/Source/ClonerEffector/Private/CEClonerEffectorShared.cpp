@@ -46,6 +46,10 @@ void FCEClonerEffectorChannelData::Write(UNiagaraDataChannelWriter* InWriter) co
 	InWriter->WriteFloat(FrequencyName, Identifier, Frequency);
 	InWriter->WriteVector(PanName, Identifier, Pan);
 	InWriter->WriteLinearColor(ColorName, Identifier, Color);
+	InWriter->WriteFloat(DelayInDurationName, Identifier, DelayInDuration);
+	InWriter->WriteFloat(DelayOutDurationName, Identifier, DelayOutDuration);
+	InWriter->WriteFloat(DelaySpringFrequencyName, Identifier, DelaySpringFrequency);
+	InWriter->WriteFloat(DelaySpringFalloffName, Identifier, DelaySpringFalloff);
 
 	/** Forces */
 	InWriter->WriteFloat(OrientationForceRateName, Identifier, OrientationForceRate);
@@ -87,6 +91,10 @@ void FCEClonerEffectorChannelData::Read(const UNiagaraDataChannelReader* InReade
 	Frequency = InReader->ReadFloat(FrequencyName, Identifier, bIsValid);
 	Pan = InReader->ReadVector(PanName, Identifier, bIsValid);
 	Color = InReader->ReadLinearColor(ColorName, Identifier, bIsValid);
+	DelayInDuration = InReader->ReadFloat(DelayInDurationName, Identifier, bIsValid);
+	DelayOutDuration = InReader->ReadFloat(DelayOutDurationName, Identifier, bIsValid);
+	DelaySpringFrequency = InReader->ReadFloat(DelaySpringFrequencyName, Identifier, bIsValid);
+	DelaySpringFalloff = InReader->ReadFloat(DelaySpringFalloffName, Identifier, bIsValid);
 
 	/** Forces */
 	OrientationForceRate = InReader->ReadFloat(OrientationForceRateName, Identifier, bIsValid);
