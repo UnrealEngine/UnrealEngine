@@ -651,18 +651,18 @@ namespace HordeServer.Tests.Jobs.Schedules
 			templateConfig.Id = TemplateId;
 			templateConfig.Name = "Test";
 			templateConfig.Parameters.Add(
-				new TextParameterData
+				new TemplateTextParameterConfig
 				{
 					Argument = "-Text=",
 					Default = "Default",
 					ScheduleOverride = "Scheduled"
 				});
 			templateConfig.Parameters.Add(
-				new ListParameterData
+				new TemplateListParameterConfig
 				{
-					Items = new List<ListParameterItemData>
+					Items = new List<TemplateListParameterItemConfig>
 					{
-						new ListParameterItemData
+						new TemplateListParameterItemConfig
 						{
 							ArgumentIfEnabled = "-List=Default",
 							ArgumentIfDisabled = "-List=Scheduled",
@@ -672,7 +672,7 @@ namespace HordeServer.Tests.Jobs.Schedules
 					}
 				});
 			templateConfig.Parameters.Add(
-				new BoolParameterData
+				new TemplateBoolParameterConfig
 				{
 					ArgumentIfEnabled = "-Bool=Default",
 					ArgumentIfDisabled = "-Bool=Scheduled",

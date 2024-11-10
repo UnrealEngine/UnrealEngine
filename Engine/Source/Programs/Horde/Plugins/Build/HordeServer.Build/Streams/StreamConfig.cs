@@ -313,7 +313,7 @@ namespace HordeServer.Streams
 			foreach (TemplateRefConfig template in Templates)
 			{
 				HashSet<ParameterId> parameterIds = new HashSet<ParameterId>();
-				foreach (ParameterData parameter in template.Parameters)
+				foreach (TemplateParameterConfig parameter in template.Parameters)
 				{
 					parameter.PostLoad(parameterIds);
 				}

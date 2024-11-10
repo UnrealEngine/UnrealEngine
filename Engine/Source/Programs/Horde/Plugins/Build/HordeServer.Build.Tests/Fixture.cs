@@ -138,6 +138,6 @@ namespace HordeServer.Tests
 		public string? SubmitNewChange { get; init; } = null;
 		public string? SubmitDescription { get; init; } = null;
 		public IReadOnlyList<string> Arguments { get; init; } = [];
-		public IReadOnlyList<Parameter> Parameters { get; init; } = [];
+		public IReadOnlyList<ITemplateParameter> Parameters { get; init; } = [];
 	}
 }

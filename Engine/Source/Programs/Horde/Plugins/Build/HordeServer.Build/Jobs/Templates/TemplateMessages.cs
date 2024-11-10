@@ -2,6 +2,7 @@
 
 using EpicGames.Core;
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Templates;
 
 #pragma warning disable CA2227 // Change x to be read-only by removing the property setter
 
@@ -55,7 +56,7 @@ namespace HordeServer.Jobs.Templates
 		/// <summary>
 		/// List of parameters for this template
 		/// </summary>
-		public List<ParameterData> Parameters { get; set; }
+		public List<GetTemplateParameterResponse> Parameters { get; set; }
 
 		/// <summary>
 		/// Parameterless constructor for serialization
@@ -65,7 +66,7 @@ namespace HordeServer.Jobs.Templates
 			Name = null!;
 			AllowPreflights = true;
 			Arguments = new List<string>();
-			Parameters = new List<ParameterData>();
+			Parameters = new List<GetTemplateParameterResponse>();
 		}
 
 		/// <summary>
@@ -82,7 +83,24 @@ namespace HordeServer.Jobs.Templates
 			InitialAgentType = template.InitialAgentType;
 			SubmitNewChange = template.SubmitNewChange;
 			Arguments = new List<string>(template.Arguments);
-			Parameters = template.Parameters.ConvertAll(x => x.ToData());
+			Parameters = template.Parameters.ConvertAll(x => CreateParameterResponse(x));
+		}
+
+		static GetTemplateParameterResponse CreateParameterResponse(ITemplateParameter parameter)
+		{
+			return parameter switch
+			{
+				ITemplateBoolParameter boolParameter
+					=> new GetTemplateBoolParameterResponse(boolParameter),
+
+				ITemplateTextParameter textParameter
+					=> new GetTemplateTextParameterResponse(textParameter),
+
+				ITemplateListParameter listParameter
+					=> new GetTemplateListParameterResponse(listParameter),
+
+				_ => throw new NotImplementedException()
+			};
 		}
 	}
 
@@ -113,6 +131,240 @@ namespace HordeServer.Jobs.Templates
 			: base(template)
 		{
 			Id = template.Hash.ToString();
+		}
+	}
+
+	/// <summary>
+	/// Base class for template parameters
+	/// </summary>
+	[JsonKnownTypes(typeof(GetTemplateBoolParameterResponse), typeof(GetTemplateTextParameterResponse), typeof(GetTemplateListParameterResponse))]
+	public abstract class GetTemplateParameterResponse : ITemplateParameter
+	{
+		void ITemplateParameter.GetArguments(IReadOnlyDictionary<ParameterId, string> parameters, bool scheduledBuild, List<string> arguments)
+			=> throw new NotSupportedException();
+
+		void ITemplateParameter.GetDefaultParameters(Dictionary<ParameterId, string> parameters, bool scheduledBuild)
+			=> throw new NotSupportedException();
+	}
+
+	/// <summary>
+	/// Allows the user to toggle an option on or off
+	/// </summary>
+	[JsonDiscriminator("Bool")]
+	public class GetTemplateBoolParameterResponse : GetTemplateParameterResponse, ITemplateBoolParameter
+	{
+		/// <inheritdoc/>
+		public ParameterId Id { get; set; }
+
+		/// <inheritdoc/>
+		public string Label { get; set; }
+
+		/// <inheritdoc/>
+		public string? ArgumentIfEnabled { get; set; }
+
+		/// <inheritdoc/>
+		public List<string>? ArgumentsIfEnabled { get; set; }
+
+		/// <inheritdoc/>
+		public string? ArgumentIfDisabled { get; set; }
+
+		/// <inheritdoc/>
+		public List<string>? ArgumentsIfDisabled { get; set; }
+
+		/// <inheritdoc/>
+		public bool Default { get; set; }
+
+		/// <inheritdoc/>
+		public bool? ScheduleOverride { get; set; }
+
+		/// <inheritdoc/>
+		public string? ToolTip { get; set; }
+
+		IReadOnlyList<string>? ITemplateBoolParameter.ArgumentsIfEnabled => ArgumentsIfEnabled;
+		IReadOnlyList<string>? ITemplateBoolParameter.ArgumentsIfDisabled => ArgumentsIfDisabled;
+
+		/// <summary>
+		/// Default constructor
+		/// </summary>
+		public GetTemplateBoolParameterResponse()
+		{
+			Label = String.Empty;
+		}
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public GetTemplateBoolParameterResponse(ITemplateBoolParameter parameter)
+		{
+			Id = parameter.Id;
+			Label = parameter.Label;
+			ArgumentIfEnabled = parameter.ArgumentIfEnabled;
+			ArgumentsIfEnabled = parameter.ArgumentsIfEnabled?.ToList();
+			ArgumentIfDisabled = parameter.ArgumentIfDisabled;
+			ArgumentsIfDisabled = parameter.ArgumentsIfDisabled?.ToList();
+			Default = parameter.Default;
+			ScheduleOverride = parameter.ScheduleOverride;
+			ToolTip = parameter.ToolTip;
+		}
+	}
+
+	/// <summary>
+	/// Free-form text entry parameter
+	/// </summary>
+	[JsonDiscriminator("Text")]
+	public class GetTemplateTextParameterResponse : GetTemplateParameterResponse, ITemplateTextParameter
+	{
+		/// <inheritdoc/>
+		public ParameterId Id { get; set; }
+
+		/// <inheritdoc/>
+		public string Label { get; set; }
+
+		/// <inheritdoc/>
+		public string Argument { get; set; }
+
+		/// <inheritdoc/>
+		public string Default { get; set; }
+
+		/// <inheritdoc/>
+		public string? ScheduleOverride { get; set; }
+
+		/// <inheritdoc/>
+		public string? Hint { get; set; }
+
+		/// <inheritdoc/>
+		public string? Validation { get; set; }
+
+		/// <inheritdoc/>
+		public string? ValidationError { get; set; }
+
+		/// <inheritdoc/>
+		public string? ToolTip { get; set; }
+
+		/// <summary>
+		/// Default constructor
+		/// </summary>
+		public GetTemplateTextParameterResponse()
+		{
+			Label = String.Empty;
+			Argument = String.Empty;
+			Default = String.Empty;
+		}
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public GetTemplateTextParameterResponse(ITemplateTextParameter parameter)
+		{
+			Id = parameter.Id;
+			Label = parameter.Label;
+			Argument = parameter.Argument;
+			Default = parameter.Default;
+			ScheduleOverride = parameter.ScheduleOverride;
+			Hint = parameter.Hint;
+			Validation = parameter.Validation;
+			ValidationError = parameter.ValidationError;
+			ToolTip = parameter.ToolTip;
+		}
+	}
+
+	/// <summary>
+	/// Allows the user to select a value from a constrained list of choices
+	/// </summary>
+	[JsonDiscriminator("List")]
+	public class GetTemplateListParameterResponse : GetTemplateParameterResponse, ITemplateListParameter
+	{
+		/// <inheritdoc/>
+		public string Label { get; }
+
+		/// <inheritdoc/>
+		public TemplateListParameterStyle Style { get; }
+
+		/// <inheritdoc cref="ITemplateListParameter.Items"/>
+		public List<GetTemplateListParameterItemResponse> Items { get; set; }
+
+		/// <inheritdoc/>
+		public string? ToolTip { get; }
+
+		IReadOnlyList<ITemplateListParameterItem> ITemplateListParameter.Items => Items;
+
+		/// <summary>
+		/// Default constructor
+		/// </summary>
+		public GetTemplateListParameterResponse()
+		{
+			Label = String.Empty;
+			Items = new List<GetTemplateListParameterItemResponse>();
+		}
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public GetTemplateListParameterResponse(ITemplateListParameter parameter)
+		{
+			Label = parameter.Label;
+			Style = parameter.Style;
+			Items = parameter.Items.ConvertAll(x => new GetTemplateListParameterItemResponse(x));
+		}
+	}
+
+	/// <summary>
+	/// Possible option for a list parameter
+	/// </summary>
+	public class GetTemplateListParameterItemResponse : ITemplateListParameterItem
+	{
+		/// <inheritdoc/>
+		public ParameterId Id { get; set; }
+
+		/// <inheritdoc/>
+		public string? Group { get; set; }
+
+		/// <inheritdoc/>
+		public string Text { get; set; }
+
+		/// <inheritdoc/>
+		public string? ArgumentIfEnabled { get; set; }
+
+		/// <inheritdoc/>
+		public List<string>? ArgumentsIfEnabled { get; set; }
+
+		/// <inheritdoc/>
+		public string? ArgumentIfDisabled { get; set; }
+
+		/// <inheritdoc/>
+		public List<string>? ArgumentsIfDisabled { get; set; }
+
+		/// <inheritdoc/>
+		public bool Default { get; set; }
+
+		/// <inheritdoc/>
+		public bool? ScheduleOverride { get; set; }
+
+		IReadOnlyList<string>? ITemplateListParameterItem.ArgumentsIfEnabled => ArgumentsIfEnabled;
+		IReadOnlyList<string>? ITemplateListParameterItem.ArgumentsIfDisabled => ArgumentsIfDisabled;
+
+		/// <summary>
+		/// Default constructor
+		/// </summary>
+		public GetTemplateListParameterItemResponse()
+		{
+			Text = String.Empty;
+		}
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public GetTemplateListParameterItemResponse(ITemplateListParameterItem item)
+		{
+			Id = item.Id;
+			Group = item.Group;
+			Text = item.Text;
+			ArgumentIfEnabled = item.ArgumentIfEnabled;
+			ArgumentsIfEnabled = item.ArgumentsIfEnabled?.ToList();
+			ArgumentIfDisabled = item.ArgumentIfDisabled;
+			ArgumentsIfDisabled = item.ArgumentsIfDisabled?.ToList();
+			Default = item.Default;
+			ScheduleOverride = item.ScheduleOverride;
 		}
 	}
 }

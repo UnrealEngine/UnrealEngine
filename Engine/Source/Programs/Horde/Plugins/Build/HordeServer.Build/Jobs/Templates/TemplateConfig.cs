@@ -79,7 +79,7 @@ namespace HordeServer.Jobs.Templates
 		/// Parameters for this template
 		/// </summary>
 		[ConfigMergeStrategy(ConfigMergeStrategy.Append)]
-		public List<ParameterData> Parameters { get; set; } = new List<ParameterData>();
+		public List<TemplateParameterConfig> Parameters { get; set; } = new List<TemplateParameterConfig>();
 
 		/// <summary>
 		/// Default settings for jobs
@@ -97,19 +97,13 @@ namespace HordeServer.Jobs.Templates
 	/// <summary>
 	/// Base class for template parameters
 	/// </summary>
-	[JsonKnownTypes(typeof(TextParameterData), typeof(ListParameterData), typeof(BoolParameterData))]
-	public abstract class ParameterData
+	[JsonKnownTypes(typeof(TemplateTextParameterConfig), typeof(TemplateListParameterConfig), typeof(TemplateBoolParameterConfig))]
+	public abstract class TemplateParameterConfig
 	{
 		/// <summary>
 		/// Callback after a parameter has been read.
 		/// </summary>
 		public abstract void PostLoad(HashSet<ParameterId> parameterIds);
-
-		/// <summary>
-		/// Convert to a parameter object
-		/// </summary>
-		/// <returns><see cref="Parameter"/> object</returns>
-		public abstract Parameter ToModel();
 
 		/// <summary>
 		/// Adds the given parameter id to the set of known ids, or create a new one
@@ -164,298 +158,10 @@ namespace HordeServer.Jobs.Templates
 	}
 
 	/// <summary>
-	/// Free-form text entry parameter
-	/// </summary>
-	[JsonDiscriminator("Text")]
-	public class TextParameterData : ParameterData
-	{
-		/// <summary>
-		/// Identifier for this parameter
-		/// </summary>
-		public ParameterId Id { get; set; }
-
-		/// <summary>
-		/// Name of the parameter associated with this parameter.
-		/// </summary>
-		public string Label { get; set; }
-
-		/// <summary>
-		/// Argument to pass to the executor
-		/// </summary>
-		public string Argument { get; set; }
-
-		/// <summary>
-		/// Default value for this argument
-		/// </summary>
-		public string Default { get; set; }
-
-		/// <summary>
-		/// Override for the default value for this parameter when running a scheduled build
-		/// </summary>
-		public string? ScheduleOverride { get; set; }
-
-		/// <summary>
-		/// Hint text for this parameter
-		/// </summary>
-		public string? Hint { get; set; }
-
-		/// <summary>
-		/// Regex used to validate this parameter
-		/// </summary>
-		public string? Validation { get; set; }
-
-		/// <summary>
-		/// Message displayed if validation fails, informing user of valid values.
-		/// </summary>
-		public string? ValidationError { get; set; }
-
-		/// <summary>
-		/// Tool-tip text to display
-		/// </summary>
-		public string? ToolTip { get; set; }
-
-		/// <summary>
-		/// Private constructor for serialization
-		/// </summary>
-		public TextParameterData()
-		{
-			Label = null!;
-			Argument = null!;
-			Default = String.Empty;
-		}
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="id">Identifier for this parameter</param>
-		/// <param name="label">Label to show next to the parameter</param>
-		/// <param name="argument">Argument to pass this value with</param>
-		/// <param name="defaultValue">Default value for this parameter</param>
-		/// <param name="scheduleOverride">Default value for scheduled builds</param>
-		/// <param name="hint">Hint text to display for this parameter</param>
-		/// <param name="validation">Regex used to validate entries</param>
-		/// <param name="validationError">Message displayed to explain validation issues</param>
-		/// <param name="toolTip">Tool tip text to display</param>
-		public TextParameterData(ParameterId id, string label, string argument, string defaultValue, string? scheduleOverride, string? hint, string? validation, string? validationError, string? toolTip)
-		{
-			Id = id;
-			Label = label;
-			Argument = argument;
-			Default = defaultValue;
-			ScheduleOverride = scheduleOverride;
-			Hint = hint;
-			Validation = validation;
-			ValidationError = validationError;
-			ToolTip = toolTip;
-		}
-
-		/// <inheritdoc/>
-		public override void PostLoad(HashSet<ParameterId> parameterIds)
-		{
-			Id = AddParameterId(Id, Label, parameterIds);
-		}
-
-		/// <inheritdoc/>
-		public override Parameter ToModel()
-		{
-			return new TextParameter(Id, Label, Argument, Default, ScheduleOverride, Hint, Validation, ValidationError, ToolTip);
-		}
-	}
-
-	/// <summary>
-	/// Style of list parameter
-	/// </summary>
-	public enum ListParameterStyle
-	{
-		/// <summary>
-		/// Regular drop-down list. One item is always selected.
-		/// </summary>
-		List,
-
-		/// <summary>
-		/// Drop-down list with checkboxes
-		/// </summary>
-		MultiList,
-
-		/// <summary>
-		/// Tag picker from list of options
-		/// </summary>
-		TagPicker,
-	}
-
-	/// <summary>
-	/// Possible option for a list parameter
-	/// </summary>
-	public class ListParameterItemData
-	{
-		/// <summary>
-		/// Identifier for this parameter
-		/// </summary>
-		public ParameterId Id { get; set; }
-
-		/// <summary>
-		/// Optional group heading to display this entry under, if the picker style supports it.
-		/// </summary>
-		public string? Group { get; set; }
-
-		/// <summary>
-		/// Name of the parameter associated with this list.
-		/// </summary>
-		public string Text { get; set; }
-
-		/// <summary>
-		/// Argument to pass with this parameter.
-		/// </summary>
-		public string? ArgumentIfEnabled { get; set; }
-
-		/// <summary>
-		/// Arguments to pass with this parameter.
-		/// </summary>
-		public List<string>? ArgumentsIfEnabled { get; set; }
-
-		/// <summary>
-		/// Argument to pass with this parameter.
-		/// </summary>
-		public string? ArgumentIfDisabled { get; set; }
-
-		/// <summary>
-		/// Arguments to pass if this parameter is disabled.
-		/// </summary>
-		public List<string>? ArgumentsIfDisabled { get; set; }
-
-		/// <summary>
-		/// Whether this item is selected by default
-		/// </summary>
-		public bool Default { get; set; }
-
-		/// <summary>
-		/// Overridden value for this property in schedule builds
-		/// </summary>
-		public bool? ScheduleOverride { get; set; }
-
-		/// <summary>
-		/// Private constructor for serialization
-		/// </summary>
-		public ListParameterItemData()
-		{
-			Text = null!;
-		}
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="id">Identifier for this parameter</param>
-		/// <param name="group">The group to put this parameter in</param>
-		/// <param name="text">Text to display for this option</param>
-		/// <param name="argumentIfEnabled">Argument to pass for this item if it's enabled</param>
-		/// <param name="argumentsIfEnabled">Argument to pass for this item if it's enabled</param>
-		/// <param name="argumentIfDisabled">Argument to pass for this item if it's enabled</param>
-		/// <param name="argumentsIfDisabled">Argument to pass for this item if it's enabled</param>
-		/// <param name="defaultValue">Whether this item is selected by default</param>
-		/// <param name="scheduleOverride">Overridden value for this item for scheduled builds</param>
-		public ListParameterItemData(ParameterId id, string? group, string text, string? argumentIfEnabled, List<string>? argumentsIfEnabled, string? argumentIfDisabled, List<string>? argumentsIfDisabled, bool defaultValue, bool? scheduleOverride)
-		{
-			Id = id;
-			Group = group;
-			Text = text;
-			ArgumentIfEnabled = argumentIfEnabled;
-			ArgumentsIfEnabled = argumentsIfEnabled;
-			ArgumentIfDisabled = argumentIfDisabled;
-			ArgumentsIfDisabled = argumentsIfDisabled;
-			Default = defaultValue;
-			ScheduleOverride = scheduleOverride;
-		}
-
-		/// <summary>
-		/// Converts this data to a model object
-		/// </summary>
-		/// <returns>New <see cref="ListParameterItem"/> object</returns>
-		public ListParameterItem ToModel()
-		{
-			return new ListParameterItem(Id, Group, Text, ArgumentIfEnabled, ArgumentsIfEnabled, ArgumentIfDisabled, ArgumentsIfDisabled, Default, ScheduleOverride);
-		}
-	}
-
-	/// <summary>
-	/// Allows the user to select a value from a constrained list of choices
-	/// </summary>
-	[JsonDiscriminator("List")]
-	public class ListParameterData : ParameterData
-	{
-		/// <summary>
-		/// Label to display next to this parameter. Defaults to the parameter name.
-		/// </summary>
-		public string Label { get; set; }
-
-		/// <summary>
-		/// The type of list parameter
-		/// </summary>
-		public ListParameterStyle Style { get; set; }
-
-		/// <summary>
-		/// List of values to display in the list
-		/// </summary>
-		public List<ListParameterItemData> Items { get; set; }
-
-		/// <summary>
-		/// Tool tip text to display
-		/// </summary>
-		public string? ToolTip { get; set; }
-
-		/// <summary>
-		/// Private constructor
-		/// </summary>
-		public ListParameterData()
-		{
-			Label = null!;
-			Items = null!;
-		}
-
-		/// <summary>
-		/// List of possible values
-		/// </summary>
-		/// <param name="label">Label to show next to this parameter</param>
-		/// <param name="style">Type of picker to show</param>
-		/// <param name="items">Entries for this list</param>
-		/// <param name="toolTip">Tool tip text to display</param>
-		public ListParameterData(string label, ListParameterStyle style, List<ListParameterItemData> items, string? toolTip)
-		{
-			Label = label;
-			Style = style;
-			Items = items;
-			ToolTip = toolTip;
-		}
-
-		/// <inheritdoc/>
-		public override void PostLoad(HashSet<ParameterId> parameterIds)
-		{
-			foreach (ListParameterItemData item in Items)
-			{
-				item.Id = AddParameterId(item.Id, $"{Label}.{item.Text}", parameterIds);
-
-				if (!String.IsNullOrEmpty(item.ArgumentIfEnabled) && item.ArgumentsIfEnabled != null && item.ArgumentsIfEnabled.Count > 0)
-				{
-					throw new InvalidDataException("Cannot specify both 'ArgumentIfEnabled' and 'ArgumentsIfEnabled'");
-				}
-				if (!String.IsNullOrEmpty(item.ArgumentIfDisabled) && item.ArgumentsIfDisabled != null && item.ArgumentsIfDisabled.Count > 0)
-				{
-					throw new InvalidDataException("Cannot specify both 'ArgumentIfDisabled' and 'ArgumentsIfDisabled'");
-				}
-			}
-		}
-
-		/// <inheritdoc/>
-		public override Parameter ToModel()
-		{
-			return new ListParameter(Label, Style, Items.ConvertAll(x => x.ToModel()), ToolTip);
-		}
-	}
-
-	/// <summary>
 	/// Allows the user to toggle an option on or off
 	/// </summary>
 	[JsonDiscriminator("Bool")]
-	public class BoolParameterData : ParameterData
+	public class TemplateBoolParameterConfig : TemplateParameterConfig
 	{
 		/// <summary>
 		/// Identifier for this parameter
@@ -505,7 +211,7 @@ namespace HordeServer.Jobs.Templates
 		/// <summary>
 		/// Private constructor for serialization
 		/// </summary>
-		public BoolParameterData()
+		public TemplateBoolParameterConfig()
 		{
 			Label = null!;
 		}
@@ -522,7 +228,7 @@ namespace HordeServer.Jobs.Templates
 		/// <param name="defaultValue">Whether this option is enabled by default</param>
 		/// <param name="scheduleOverride">Override for scheduled builds</param>
 		/// <param name="toolTip">The tool tip text to display</param>
-		public BoolParameterData(ParameterId id, string label, string? argumentIfEnabled, List<string>? argumentsIfEnabled, string? argumentIfDisabled, List<string>? argumentsIfDisabled, bool defaultValue, bool? scheduleOverride, string? toolTip)
+		public TemplateBoolParameterConfig(ParameterId id, string label, string? argumentIfEnabled, List<string>? argumentsIfEnabled, string? argumentIfDisabled, List<string>? argumentsIfDisabled, bool defaultValue, bool? scheduleOverride, string? toolTip)
 		{
 			Id = id;
 			Label = label;
@@ -549,11 +255,252 @@ namespace HordeServer.Jobs.Templates
 				throw new InvalidDataException("Cannot specify both 'ArgumentIfDisabled' and 'ArgumentsIfDisabled'");
 			}
 		}
+	}
+
+	/// <summary>
+	/// Free-form text entry parameter
+	/// </summary>
+	[JsonDiscriminator("Text")]
+	public class TemplateTextParameterConfig : TemplateParameterConfig
+	{
+		/// <summary>
+		/// Identifier for this parameter
+		/// </summary>
+		public ParameterId Id { get; set; }
+
+		/// <summary>
+		/// Name of the parameter associated with this parameter.
+		/// </summary>
+		public string Label { get; set; }
+
+		/// <summary>
+		/// Argument to pass to the executor
+		/// </summary>
+		public string Argument { get; set; }
+
+		/// <summary>
+		/// Default value for this argument
+		/// </summary>
+		public string Default { get; set; }
+
+		/// <summary>
+		/// Override for the default value for this parameter when running a scheduled build
+		/// </summary>
+		public string? ScheduleOverride { get; set; }
+
+		/// <summary>
+		/// Hint text for this parameter
+		/// </summary>
+		public string? Hint { get; set; }
+
+		/// <summary>
+		/// Regex used to validate this parameter
+		/// </summary>
+		public string? Validation { get; set; }
+
+		/// <summary>
+		/// Message displayed if validation fails, informing user of valid values.
+		/// </summary>
+		public string? ValidationError { get; set; }
+
+		/// <summary>
+		/// Tool-tip text to display
+		/// </summary>
+		public string? ToolTip { get; set; }
+
+		/// <summary>
+		/// Private constructor for serialization
+		/// </summary>
+		public TemplateTextParameterConfig()
+		{
+			Label = null!;
+			Argument = null!;
+			Default = String.Empty;
+		}
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		/// <param name="id">Identifier for this parameter</param>
+		/// <param name="label">Label to show next to the parameter</param>
+		/// <param name="argument">Argument to pass this value with</param>
+		/// <param name="defaultValue">Default value for this parameter</param>
+		/// <param name="scheduleOverride">Default value for scheduled builds</param>
+		/// <param name="hint">Hint text to display for this parameter</param>
+		/// <param name="validation">Regex used to validate entries</param>
+		/// <param name="validationError">Message displayed to explain validation issues</param>
+		/// <param name="toolTip">Tool tip text to display</param>
+		public TemplateTextParameterConfig(ParameterId id, string label, string argument, string defaultValue, string? scheduleOverride, string? hint, string? validation, string? validationError, string? toolTip)
+		{
+			Id = id;
+			Label = label;
+			Argument = argument;
+			Default = defaultValue;
+			ScheduleOverride = scheduleOverride;
+			Hint = hint;
+			Validation = validation;
+			ValidationError = validationError;
+			ToolTip = toolTip;
+		}
 
 		/// <inheritdoc/>
-		public override Parameter ToModel()
+		public override void PostLoad(HashSet<ParameterId> parameterIds)
 		{
-			return new BoolParameter(Id, Label, ArgumentIfEnabled, ArgumentsIfEnabled, ArgumentIfDisabled, ArgumentsIfDisabled, Default, ScheduleOverride, ToolTip);
+			Id = AddParameterId(Id, Label, parameterIds);
+		}
+	}
+
+	/// <summary>
+	/// Allows the user to select a value from a constrained list of choices
+	/// </summary>
+	[JsonDiscriminator("List")]
+	public class TemplateListParameterConfig : TemplateParameterConfig
+	{
+		/// <summary>
+		/// Label to display next to this parameter. Defaults to the parameter name.
+		/// </summary>
+		public string Label { get; set; }
+
+		/// <summary>
+		/// The type of list parameter
+		/// </summary>
+		public TemplateListParameterStyle Style { get; set; }
+
+		/// <summary>
+		/// List of values to display in the list
+		/// </summary>
+		public List<TemplateListParameterItemConfig> Items { get; set; }
+
+		/// <summary>
+		/// Tool tip text to display
+		/// </summary>
+		public string? ToolTip { get; set; }
+
+		/// <summary>
+		/// Private constructor
+		/// </summary>
+		public TemplateListParameterConfig()
+		{
+			Label = null!;
+			Items = null!;
+		}
+
+		/// <summary>
+		/// List of possible values
+		/// </summary>
+		/// <param name="label">Label to show next to this parameter</param>
+		/// <param name="style">Type of picker to show</param>
+		/// <param name="items">Entries for this list</param>
+		/// <param name="toolTip">Tool tip text to display</param>
+		public TemplateListParameterConfig(string label, TemplateListParameterStyle style, List<TemplateListParameterItemConfig> items, string? toolTip)
+		{
+			Label = label;
+			Style = style;
+			Items = items;
+			ToolTip = toolTip;
+		}
+
+		/// <inheritdoc/>
+		public override void PostLoad(HashSet<ParameterId> parameterIds)
+		{
+			foreach (TemplateListParameterItemConfig item in Items)
+			{
+				item.Id = AddParameterId(item.Id, $"{Label}.{item.Text}", parameterIds);
+
+				if (!String.IsNullOrEmpty(item.ArgumentIfEnabled) && item.ArgumentsIfEnabled != null && item.ArgumentsIfEnabled.Count > 0)
+				{
+					throw new InvalidDataException("Cannot specify both 'ArgumentIfEnabled' and 'ArgumentsIfEnabled'");
+				}
+				if (!String.IsNullOrEmpty(item.ArgumentIfDisabled) && item.ArgumentsIfDisabled != null && item.ArgumentsIfDisabled.Count > 0)
+				{
+					throw new InvalidDataException("Cannot specify both 'ArgumentIfDisabled' and 'ArgumentsIfDisabled'");
+				}
+			}
+		}
+	}
+
+	/// <summary>
+	/// Possible option for a list parameter
+	/// </summary>
+	public class TemplateListParameterItemConfig
+	{
+		/// <summary>
+		/// Identifier for this parameter
+		/// </summary>
+		public ParameterId Id { get; set; }
+
+		/// <summary>
+		/// Optional group heading to display this entry under, if the picker style supports it.
+		/// </summary>
+		public string? Group { get; set; }
+
+		/// <summary>
+		/// Name of the parameter associated with this list.
+		/// </summary>
+		public string Text { get; set; }
+
+		/// <summary>
+		/// Argument to pass with this parameter.
+		/// </summary>
+		public string? ArgumentIfEnabled { get; set; }
+
+		/// <summary>
+		/// Arguments to pass with this parameter.
+		/// </summary>
+		public List<string>? ArgumentsIfEnabled { get; set; }
+
+		/// <summary>
+		/// Argument to pass with this parameter.
+		/// </summary>
+		public string? ArgumentIfDisabled { get; set; }
+
+		/// <summary>
+		/// Arguments to pass if this parameter is disabled.
+		/// </summary>
+		public List<string>? ArgumentsIfDisabled { get; set; }
+
+		/// <summary>
+		/// Whether this item is selected by default
+		/// </summary>
+		public bool Default { get; set; }
+
+		/// <summary>
+		/// Overridden value for this property in schedule builds
+		/// </summary>
+		public bool? ScheduleOverride { get; set; }
+
+		/// <summary>
+		/// Private constructor for serialization
+		/// </summary>
+		public TemplateListParameterItemConfig()
+		{
+			Text = null!;
+		}
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		/// <param name="id">Identifier for this parameter</param>
+		/// <param name="group">The group to put this parameter in</param>
+		/// <param name="text">Text to display for this option</param>
+		/// <param name="argumentIfEnabled">Argument to pass for this item if it's enabled</param>
+		/// <param name="argumentsIfEnabled">Argument to pass for this item if it's enabled</param>
+		/// <param name="argumentIfDisabled">Argument to pass for this item if it's enabled</param>
+		/// <param name="argumentsIfDisabled">Argument to pass for this item if it's enabled</param>
+		/// <param name="defaultValue">Whether this item is selected by default</param>
+		/// <param name="scheduleOverride">Overridden value for this item for scheduled builds</param>
+		public TemplateListParameterItemConfig(ParameterId id, string? group, string text, string? argumentIfEnabled, List<string>? argumentsIfEnabled, string? argumentIfDisabled, List<string>? argumentsIfDisabled, bool defaultValue, bool? scheduleOverride)
+		{
+			Id = id;
+			Group = group;
+			Text = text;
+			ArgumentIfEnabled = argumentIfEnabled;
+			ArgumentsIfEnabled = argumentsIfEnabled;
+			ArgumentIfDisabled = argumentIfDisabled;
+			ArgumentsIfDisabled = argumentsIfDisabled;
+			Default = defaultValue;
+			ScheduleOverride = scheduleOverride;
 		}
 	}
 }
+
