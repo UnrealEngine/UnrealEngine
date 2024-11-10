@@ -61,10 +61,6 @@
 #include "AssetRegistry/AssetBundleData.h"
 #include "AssetRegistry/AssetData.h"
 
-#include "../../../ApplicationCore/Public/GenericPlatform/ICursor.h"
-#include "../../../ApplicationCore/Public/GenericPlatform/IInputInterface.h"
-#include "../../../ApplicationCore/Public/GenericPlatform/InputDeviceMappingPolicy.h"
-
 #endif
 
 #if !CPP      //noexport class

@@ -4,7 +4,7 @@
 
 // BEGIN EPIC MOD
 #include "CoreTypes.h"
-#include "../../../LiveCodingServer/Private/External/LC_Hook.h"
+#include "LC_Hook.h"
 #include "Windows/WindowsHWrapper.h"
 // END EPIC MOD
 #include "LC_ProcessTypes.h"

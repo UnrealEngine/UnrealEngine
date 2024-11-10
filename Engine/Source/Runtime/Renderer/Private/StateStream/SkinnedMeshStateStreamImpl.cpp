@@ -5,9 +5,9 @@
 #include "Rendering/RenderCommandPipes.h"
 #include "ScenePrivate.h"
 #include "SkeletalMeshSceneProxy.h"
+#include "SkeletalRenderPublic.h"
 #include "SkinnedMeshSceneProxyDesc.h"
 #include "StateStreamCreator.h"
-#include "../../../Engine/Private/SkeletalRenderGPUSkin.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

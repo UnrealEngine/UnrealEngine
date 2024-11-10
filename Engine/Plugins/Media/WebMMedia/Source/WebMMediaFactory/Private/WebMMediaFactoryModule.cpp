@@ -15,7 +15,7 @@
 #include "UObject/NameTypes.h"
 #include "HAL/PlatformProperties.h"
 
-#include "../../WebMMedia/Public/IWebMMediaModule.h"
+#include "WebMMedia/Public/IWebMMediaModule.h"
 
 
 DEFINE_LOG_CATEGORY(LogWebMMediaFactory);

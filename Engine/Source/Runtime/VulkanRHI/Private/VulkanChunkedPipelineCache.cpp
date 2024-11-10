@@ -54,7 +54,7 @@ public:
 	FScopedTimeToLog(FString, class FOutputDevice* output = nullptr) {};
 };
 #endif
-#include "../../Core/Public/Containers/LockFreeList.h"
+#include "Containers/LockFreeList.h"
 
 #if PLATFORM_ANDROID && USE_ANDROID_FILE
 // TODO:

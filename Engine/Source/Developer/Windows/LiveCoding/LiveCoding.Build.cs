@@ -40,6 +40,11 @@ public class LiveCoding : ModuleRules
         	PrivateDefinitions.Add("LC_DEBUG=0");
         }
 
+		if (Target.Platform == UnrealTargetPlatform.Win64)
+		{
+			PrivateIncludePaths.Add("Developer/Windows/LiveCodingServer/Private/External");
+		}
+
 		PublicAdditionalLibraries.Add(Path.Combine(ModuleDirectory, "Private", "External", "LC_JumpToSelf.lib"));
 	}
 }
