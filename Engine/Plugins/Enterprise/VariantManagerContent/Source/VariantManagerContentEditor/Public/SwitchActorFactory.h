@@ -14,7 +14,3 @@ class USwitchActorFactory : public UActorFactory
 {
 	GENERATED_UCLASS_BODY()
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

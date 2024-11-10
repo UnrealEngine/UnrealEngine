@@ -200,7 +200,3 @@ void operator<<(FStructuredArchiveSlot Slot, TSubclassOf<T>& SubclassOf)
 {
 	SubclassOf.Serialize(Slot);
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

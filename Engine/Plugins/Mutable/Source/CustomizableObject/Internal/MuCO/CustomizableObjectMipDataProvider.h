@@ -166,8 +166,3 @@ public:
 	TSharedPtr<FMutableUpdateContext> UpdateContext;
 
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "MuR/Parameters.h"
-#include "MuR/System.h"
-#endif

@@ -127,7 +127,3 @@ private:
 
 	void UpdateIsEngineCollectingGarbage(bool bIsCollectingGarbage);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "GameFramework/Actor.h"
-#endif

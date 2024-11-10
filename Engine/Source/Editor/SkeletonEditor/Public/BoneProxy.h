@@ -8,9 +8,6 @@
 #include "UObject/Object.h"
 #include "UObject/WeakObjectPtr.h"
 #include "IPersonaPreviewScene.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "SAdvancedTransformInputBox.h"
-#endif
 #include "BoneProxy.generated.h"
 
 class UDebugSkelMeshComponent;

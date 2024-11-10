@@ -104,13 +104,3 @@ public:
 
 /** Logging category */
 GAUNTLET_API DECLARE_LOG_CATEGORY_EXTERN(LogGauntlet, Log, All);
-
-
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Modules/ModuleManager.h"
-#include "Tickable.h"
-#include "UObject/GCObject.h"
-#endif

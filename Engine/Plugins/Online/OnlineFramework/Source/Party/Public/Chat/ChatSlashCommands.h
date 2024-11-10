@@ -142,9 +142,3 @@ private:
 	*/
 	void CacheStringDataForLocalization() const;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Engine/LocalPlayer.h"
-#include "Internationalization/Internationalization.h"
-#include "UObject/Object.h"
-#endif

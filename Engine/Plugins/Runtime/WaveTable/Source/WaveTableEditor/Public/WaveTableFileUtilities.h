@@ -15,7 +15,3 @@ namespace WaveTable::Editor
 		void WAVETABLEEDITOR_API LoadPCMChannel(const FString& InFilePath, int32 InChannelIndex, TArray<float>& OutPCMData);
 	} // namespace FileUtilities
 } // namespace WaveTable::Editor
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Containers/UnrealString.h"
-#endif

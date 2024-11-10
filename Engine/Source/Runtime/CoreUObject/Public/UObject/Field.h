@@ -1116,7 +1116,3 @@ inline FieldType* FindFProperty(const TCHAR* InFieldPath)
 	FField* FoundField = FindFPropertyByPath(InFieldPath);
 	return CastField<FieldType>(FoundField);
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

@@ -26,8 +26,3 @@ public:
 	UFUNCTION(Exec)
 	static FInterchangeTestFunctionResult CheckIfErrorOrWarningWasGenerated(UInterchangeResultsContainer* ResultsContainer, TSubclassOf<UInterchangeResult> ErrorOrWarningClass);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "InterchangeResultsContainer.h"
-#include "InterchangeTestFunction.h"
-#endif

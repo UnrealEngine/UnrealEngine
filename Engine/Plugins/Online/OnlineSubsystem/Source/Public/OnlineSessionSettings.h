@@ -657,10 +657,3 @@ void ONLINESUBSYSTEM_API DumpSession(const FOnlineSession* Session);
  * @param SessionSettings the session to log the information for
  */
 void ONLINESUBSYSTEM_API DumpSessionSettings(const FOnlineSessionSettings* SessionSettings);
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Online/OnlineSessionNames.h"
-#include "OnlineSubsystemPackage.h"
-#endif

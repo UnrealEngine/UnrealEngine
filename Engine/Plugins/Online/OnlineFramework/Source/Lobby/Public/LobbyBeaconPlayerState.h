@@ -82,7 +82,3 @@ private:
 	/** Delegate fired when party owner changes */
 	FOnPlayerStateChanged PartyOwnerChangedEvent;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

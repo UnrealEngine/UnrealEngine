@@ -179,7 +179,3 @@ public:
 	UFUNCTION(Exec)
 	static FInterchangeTestFunctionResult CheckBoundingBoxSize(UStaticMesh* Mesh, FVector3f ExpectedSize);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "InterchangeTestFunction.h"
-#endif

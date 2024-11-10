@@ -173,12 +173,3 @@ protected:
 	 */
 	virtual void UpdatePivotOffset();
 };
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "EditorGeometry.h"
-#include "Engine/EngineBaseTypes.h"
-#include "InputCoreTypes.h"
-#endif

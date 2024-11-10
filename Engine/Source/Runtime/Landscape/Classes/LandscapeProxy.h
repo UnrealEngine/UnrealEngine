@@ -19,10 +19,6 @@
 #include "ILandscapeSplineInterface.h"
 #include "Engine/Texture2DArray.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "LandscapeComponent.h"
-#endif
-
 #if WITH_EDITOR
 #include "WorldPartition/WorldPartitionHandle.h"
 #endif

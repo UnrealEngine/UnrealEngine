@@ -159,7 +159,3 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_ShadowColor)
 	FLinearColor ShadowColor = FLinearColor::Black;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Framework/Text/TextLayout.h"
-#endif

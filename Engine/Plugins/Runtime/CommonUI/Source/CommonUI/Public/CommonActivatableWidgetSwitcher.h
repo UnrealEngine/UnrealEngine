@@ -43,8 +43,3 @@ private:
 
 	TOptional<TWeakObjectPtr<UCommonActivatableWidget>> WeakOwningActivatableWidget;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Misc/Optional.h"
-#include "UObject/WeakObjectPtrTemplates.h"
-#endif

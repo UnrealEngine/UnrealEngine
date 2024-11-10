@@ -77,9 +77,3 @@ protected:
 	TSharedPtr<SToolInputAssetComboPanel> AlphaAssetPicker;
 	FDelegateHandle AlphaTextureUpdateHandle;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "IPropertyTypeCustomization.h"
-#include "Widgets/Input/SComboBox.h"
-#include "Widgets/Views/STileView.h"
-#endif

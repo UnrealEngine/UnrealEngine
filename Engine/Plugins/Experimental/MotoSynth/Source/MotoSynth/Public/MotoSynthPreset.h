@@ -251,12 +251,3 @@ public:
 	TSharedRef<FMotoSynthEnginePreviewer> EnginePreviewer = MakeShared<FMotoSynthEnginePreviewer>();
 #endif
 };
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Async/AsyncWork.h"
-#include "CoreMinimal.h"
-#include "DSP/BufferVectorOperations.h"
-#include "Engine/EngineTypes.h"
-#endif

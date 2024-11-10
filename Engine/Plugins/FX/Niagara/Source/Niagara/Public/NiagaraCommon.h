@@ -16,14 +16,6 @@
 #include "NiagaraTypes.h"
 #include "NiagaraTypeRegistry.h"
 #include "NiagaraCore.h"
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Engine/BlueprintGeneratedClass.h"
-#include "Engine/TextureRenderTarget2D.h"
-#include "NiagaraCompileHashVisitor.h"
-#include "RHIDefinitions.h"
-#endif
-
 #include "Templates/RefCounting.h"
 
 #include "NiagaraCommon.generated.h"

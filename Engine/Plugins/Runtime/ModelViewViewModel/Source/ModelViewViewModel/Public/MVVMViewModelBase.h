@@ -121,10 +121,3 @@ private:
 private:
 	UE::MVVM::FMVVMFieldNotificationDelegates NotificationDelegates;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "FieldNotification/FieldNotificationDeclaration.h"
-#include "Types/MVVMAvailableBinding.h"
-#include "Types/MVVMBindingName.h"
-#endif

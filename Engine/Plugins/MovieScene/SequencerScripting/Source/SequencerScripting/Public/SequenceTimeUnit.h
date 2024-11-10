@@ -10,7 +10,3 @@ enum class UE_DEPRECATED(5.4, "ESequenceTimeUnit is deprecated, please use EMovi
 	DisplayRate,
 	TickResolution
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

@@ -155,9 +155,3 @@ protected:
 	bool bInputDragCaptured;
 
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "BaseGizmos/GizmoActor.h"
-#include "BaseGizmos/TransformProxy.h"
-#include "CoreMinimal.h"
-#endif

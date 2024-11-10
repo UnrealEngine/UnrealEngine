@@ -112,7 +112,3 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta=(ScriptMethod))
 	static void SetEndFrame(UPARAM(ref) FSequencerScriptingRange& Range, int32 End);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "SequencerScriptingRange.h"
-#endif

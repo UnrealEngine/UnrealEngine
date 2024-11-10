@@ -8,15 +8,6 @@
 #include "Field/FieldSystemActor.h"
 #include "Field/FieldSystemNodes.h"
 #include "GameFramework/Actor.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Field/FieldSystemObjects.h"
-#include "GeometryCollection/GeometryCollection.h"
-#include "GeometryCollection/GeometryCollectionSimulationTypes.h"
-#include "GeometryCollection/GeometryCollectionSimulationCoreTypes.h"
-#include "GeometryCollectionObject.h"
-#include "GeometryCollectionProxyData.h"
-#include "Physics/Experimental/PhysScene_Chaos.h"
-#endif
 #include "GeometryCollectionEditorSelection.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/GeometryCollectionDamagePropagationData.h"

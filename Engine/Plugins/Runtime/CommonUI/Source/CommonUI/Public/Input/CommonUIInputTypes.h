@@ -95,9 +95,3 @@ struct COMMONUI_API FBindUIActionArgs
 	DECLARE_DELEGATE(FOnHoldActionReleased);
 	FOnHoldActionReleased OnHoldActionReleased;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "InputCoreTypes.h"
-#include "Misc/EnumRange.h"
-#include "UIActionBindingHandle.h"
-#endif

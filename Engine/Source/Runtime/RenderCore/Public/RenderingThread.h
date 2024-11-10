@@ -29,9 +29,6 @@
 #include "Trace/Trace.h"
 #include "Async/Mutex.h"
 #include "Tasks/Pipe.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "RenderDeferredCleanup.h"
-#endif
 
 namespace UE { namespace Trace { class FChannel; } }
 

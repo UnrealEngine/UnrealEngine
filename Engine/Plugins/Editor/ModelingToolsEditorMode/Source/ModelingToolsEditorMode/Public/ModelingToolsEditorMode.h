@@ -189,11 +189,3 @@ private:
 	// Used to unbind extension tool commands
 	TFunction<const UE::IInteractiveToolCommandsInterface& ()> ExtensionToolCommandsGetter;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "EdModeInteractiveToolsContext.h"
-#include "InputState.h"
-#include "InteractiveToolManager.h"
-#include "ModelingToolsActions.h"
-#endif

@@ -370,10 +370,3 @@ private:
 
 	friend class FMovieSceneBindingPropertyInfoListCustomization;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "ISequencer.h"
-#include "MovieSceneBindingProxy.h"
-#include "SequencerUtilities.h"
-#endif

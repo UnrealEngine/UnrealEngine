@@ -10,12 +10,6 @@
 #include "Misc/AssetRegistryInterface.h"
 #include "Misc/Optional.h"
 #include "UObject/Interface.h"
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AssetRegistry/AssetData.h"
-#include "CoreMinimal.h"
-#endif
-
 #include "IAssetRegistry.generated.h"
 
 #ifndef ASSET_REGISTRY_STATE_DUMPING_ENABLED

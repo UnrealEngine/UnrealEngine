@@ -22,9 +22,3 @@ private:
 	static TArray<TSharedRef<FTokenizedMessage>> TokenizedErrorMessages;
 	static FCriticalSection MessageLock;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Logging/TokenizedMessage.h"
-#endif

@@ -165,16 +165,3 @@ namespace Online
 };
 
 #undef IMPLEMENT_GET_INTERFACE
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Interfaces/OnlineAchievementsInterface.h"
-#include "Interfaces/OnlineChatInterface.h"
-#include "Interfaces/OnlineEventsInterface.h"
-#include "Interfaces/OnlinePartyInterface.h"
-#include "Interfaces/OnlinePresenceInterface.h"
-#include "Interfaces/OnlinePurchaseInterface.h"
-#include "Interfaces/OnlineStatsInterface.h"
-#include "Interfaces/OnlineUserInterface.h"
-#include "OnlineSessionSettings.h"
-#endif

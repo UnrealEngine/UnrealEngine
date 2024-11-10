@@ -1599,25 +1599,3 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = "Results")
 		bool bCancelledByPythonError;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CascadeToNiagaraConverterModule.h"
-#include "CoreMinimal.h"
-#include "NiagaraMessages.h"
-#include "Particles/Acceleration/ParticleModuleAccelerationDragScaleOverLife.h"
-#include "Particles/Acceleration/ParticleModuleAccelerationOverLifetime.h"
-#include "Particles/Attractor/ParticleModuleAttractorParticle.h"
-#include "Particles/Camera/ParticleModuleCameraOffset.h"
-#include "Particles/Collision/ParticleModuleCollisionBase.h"
-#include "Particles/Location/ParticleModuleLocationPrimitiveCylinder.h"
-#include "Particles/Orientation/ParticleModuleOrientationAxisLock.h"
-#include "Particles/ParticleModuleRequired.h"
-#include "Particles/ParticleSpriteEmitter.h"
-#include "Particles/SubUVAnimation.h"
-#include "Particles/Trail/ParticleModuleTrailSource.h"
-#include "Particles/TypeData/ParticleModuleTypeDataGpu.h"
-#include "Particles/TypeData/ParticleModuleTypeDataMesh.h"
-#include "Particles/TypeData/ParticleModuleTypeDataRibbon.h"
-#include "Particles/Velocity/ParticleModuleVelocityInheritParent.h"
-#include "ViewModels/Stack/NiagaraStackGraphUtilities.h"
-#endif

@@ -140,10 +140,3 @@ protected:
 
 	TAttribute<TArray<FMeterChannelInfo>> MeterChannelInfoAttribute;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Framework/SlateDelegates.h"
-#include "Styling/CoreStyle.h"
-#include "Styling/SlateTypes.h"
-#endif

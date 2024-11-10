@@ -15,9 +15,6 @@
 #include "GameplayTask.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Navigation/PathFollowingComponent.h"
-#endif
 #include "Perception/AIPerceptionListenerInterface.h"
 #include "GenericTeamAgentInterface.h"
 #include "VisualLogger/VisualLoggerDebugSnapshotInterface.h"

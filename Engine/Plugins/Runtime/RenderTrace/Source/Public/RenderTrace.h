@@ -45,8 +45,3 @@ private:
 	uint32 LastRequestID = 0;
 	TArray<TSharedPtr<struct FRenderTraceTask>> RequestsInFlight;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

@@ -11,8 +11,3 @@ namespace UE::Online {
 ONLINESERVICESCOMMONENGINEUTILS_API int32 GetPortFromNetDriver(FName InstanceName);
 
 /* UE::Online */ }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Online/CoreOnline.h"
-#endif

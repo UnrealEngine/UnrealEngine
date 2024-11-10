@@ -54,9 +54,3 @@ private:
 
 	bool bNeedInitialGizmos{false};
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AssetEditorGizmoFactory.h"
-#include "UObject/Interface.h"
-#include "UnrealWidgetFwd.h"
-#endif

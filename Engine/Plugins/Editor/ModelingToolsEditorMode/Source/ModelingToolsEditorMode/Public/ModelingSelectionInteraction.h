@@ -256,10 +256,3 @@ protected:
 	virtual void OnTerminateDragSequence() override;
 
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "BaseGizmos/TransformGizmoUtil.h"
-#include "Mechanics/PolyLassoMarqueeMechanic.h"
-#include "Mechanics/RectangleMarqueeMechanic.h"
-#include "Selections/GeometrySelection.h"
-#endif

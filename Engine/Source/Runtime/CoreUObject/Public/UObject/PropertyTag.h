@@ -126,7 +126,3 @@ private:
 
 	static thread_local const FPropertyTag* CurrentPropertyTag;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

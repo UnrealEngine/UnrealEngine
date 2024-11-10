@@ -205,7 +205,3 @@ inline FString ToLogString(const FOnlineError& Error)
 } // namespace UE::Online
 
 #undef LOCTEXT_NAMESPACE
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

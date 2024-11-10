@@ -364,8 +364,3 @@ inline const TCHAR* LexToString(EPurchaseTransactionState State)
 	default: return TEXT("Unknown");
 	}
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "OnlineError.h"
-#endif

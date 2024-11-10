@@ -19,10 +19,6 @@
 #include "UObject/UObjectAnnotation.h"
 #include "Engine/Brush.h"
 #include "Engine/Engine.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Settings/LevelEditorPlaySettings.h"
-#include "Settings/LevelEditorViewportSettings.h"
-#endif
 #include "Misc/CompilationResult.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
@@ -34,12 +30,6 @@
 #include "Templates/UniqueObj.h"
 #include "Editor/AssetReferenceFilter.h"
 #include "RHIShaderPlatform.h"
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Model.h"
-#include "RHI.h"
-#endif
-
 #include "EditorEngine.generated.h"
 
 class APlayerStart;

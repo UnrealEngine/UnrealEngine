@@ -230,9 +230,3 @@ struct FMeshSelectedMaterialInfo
 		, SelectedMaterialIndex(0)
 	{}
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Engine/Texture.h"
-#include "Engine/TextureRenderTarget2D.h"
-#include "Materials/MaterialInterface.h"
-#endif

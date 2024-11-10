@@ -8,12 +8,6 @@
 #include "Rendering/DrawElementPayloads.h"
 #include "Tasks/Task.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Fonts/FontCache.h"
-#include "Rendering/ShaderResourceManager.h"
-#include "DrawElementPayloads.h"
-#endif
-
 class FSlateRenderBatch;
 class FSlateDrawLayerHandle;
 class FSlateResourceHandle;

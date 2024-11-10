@@ -75,9 +75,3 @@ protected:
 
 } // namespace MovieScene
 } // namespace UE
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Math/Vector.h"
-#include "SceneView.h"
-#include "UnrealClient.h"
-#endif

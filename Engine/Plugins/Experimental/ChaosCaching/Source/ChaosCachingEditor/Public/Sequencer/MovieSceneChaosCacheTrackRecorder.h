@@ -74,10 +74,3 @@ private:
 	/** The frame at the start of this recording section */
 	FFrameNumber RecordStartFrame;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Channels/MovieSceneFloatChannel.h"
-#include "Chaos/CacheManagerActor.h"
-#include "CoreMinimal.h"
-#endif

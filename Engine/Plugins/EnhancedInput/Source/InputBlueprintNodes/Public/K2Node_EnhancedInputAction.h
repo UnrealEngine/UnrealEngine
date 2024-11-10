@@ -86,10 +86,3 @@ private:
 	FNodeTextCache CachedTooltip;
 	FNodeTextCache CachedNodeTitle;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "EdGraph/EdGraph.h"
-#include "InputAction.h"
-#include "Textures/SlateIcon.h"
-#endif

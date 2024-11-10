@@ -317,12 +317,3 @@ void UMeshPaintingSubsystem::ApplyBrushToVertex(const FVector& VertexPosition, c
 		InOutValue = FMath::LerpStable(OldValue, PaintValue, PaintStrength);
 	}	
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "EdModeInteractiveToolsContext.h"
-#include "IMeshPaintComponentAdapter.h"
-#include "InteractiveToolManager.h"
-#include "Kismet/BlueprintFunctionLibrary.h"
-#include "MeshPaintingToolsetTypes.h"
-#endif

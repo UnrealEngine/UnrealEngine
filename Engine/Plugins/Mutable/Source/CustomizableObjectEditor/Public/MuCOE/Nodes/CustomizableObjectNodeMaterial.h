@@ -327,8 +327,3 @@ class CUSTOMIZABLEOBJECTEDITOR_API UCustomizableObjectNodeMaterialPinDataScalar 
 {
 	GENERATED_BODY()
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "MaterialTypes.h"
-#include "MuCOE/CustomizableObjectEditor_Deprecated.h"
-#endif

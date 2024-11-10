@@ -150,7 +150,3 @@ protected:
 	UPROPERTY(VisibleAnywhere, Category = GeometryCache)
 	TArray<int32> TopologyRanges;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

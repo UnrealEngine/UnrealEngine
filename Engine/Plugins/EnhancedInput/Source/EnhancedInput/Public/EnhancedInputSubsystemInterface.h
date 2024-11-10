@@ -506,9 +506,3 @@ private:
 	void ShowDebugActionModifiers(UCanvas* Canvas, const UInputAction* Action);
 	static void PurgeDebugVisualizations();
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "EnhancedActionKeyMapping.h"
-#include "InputMappingQuery.h"
-#endif

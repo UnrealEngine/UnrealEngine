@@ -784,12 +784,3 @@ private:
 	FDelegateHandle BlueprintCompiledHandle;
 #endif
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Blueprint/UserWidget.h"
-#include "CoreMinimal.h"
-#include "FieldNotification/FieldId.h"
-#include "Types/MVVMBindingMode.h"
-#include "Types/MVVMBindingName.h"
-#include "View/MVVMView.h"
-#endif

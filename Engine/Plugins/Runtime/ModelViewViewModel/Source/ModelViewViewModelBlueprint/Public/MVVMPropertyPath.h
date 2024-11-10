@@ -316,7 +316,3 @@ struct TStructOpsTypeTraits<FMVVMBlueprintPropertyPath> : public TStructOpsTypeT
 		WithPostSerialize = true,
 	};
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Types/MVVMBindingName.h"
-#endif

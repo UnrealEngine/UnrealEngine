@@ -36,8 +36,3 @@ protected:
 	virtual void Clear(UBlackboardComponent& OwnerComp, uint8* MemoryBlock) override;
 	virtual bool IsEmpty(const UBlackboardComponent& OwnerComp, const uint8* MemoryBlock) const override;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "GameplayTagContainer.h"
-#endif

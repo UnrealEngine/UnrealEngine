@@ -10,17 +10,6 @@
 #include "BoneProxy.h"
 #include "UObject/GCObject.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Styling/SlateColor.h"
-#include "Layout/Visibility.h"
-#include "Widgets/SWidget.h"
-#include "Fonts/SlateFontInfo.h"
-#include "Widgets/Views/STableViewBase.h"
-#include "Widgets/Views/STableRow.h"
-#include "Widgets/Input/SComboButton.h"
-#endif
-
-
 class SComboButton;
 class SWidget;
 class UDebugSkelMeshComponent;

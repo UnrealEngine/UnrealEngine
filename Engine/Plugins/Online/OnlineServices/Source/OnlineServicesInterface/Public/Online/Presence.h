@@ -433,7 +433,3 @@ END_ONLINE_STRUCT_META()
 /* UE::Online */ }
 
 #undef LOCTEXT_NAMESPACE
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Online/OnlineAsyncOpHandle.h"
-#endif

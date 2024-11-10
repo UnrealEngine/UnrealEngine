@@ -125,8 +125,3 @@ private:
 
 	TSharedPtr<SMenuAnchor> MenuAnchor;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Settings/LevelEditorViewportSettings.h"
-#include "Styling/SlateTypes.h"
-#endif

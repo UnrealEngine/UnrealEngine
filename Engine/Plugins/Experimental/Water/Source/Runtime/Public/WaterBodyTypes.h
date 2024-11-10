@@ -202,7 +202,3 @@ struct FSolverSafeWaterBodyData
 };
 
 /* async structs end here */
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

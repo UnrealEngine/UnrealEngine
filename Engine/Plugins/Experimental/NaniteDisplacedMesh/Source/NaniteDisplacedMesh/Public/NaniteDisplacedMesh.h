@@ -238,8 +238,3 @@ private:
 	static FOnNaniteDisplacmentMeshDependenciesChanged OnDependenciesChanged;
 #endif
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Misc/QueuedThreadPool.h"
-#endif

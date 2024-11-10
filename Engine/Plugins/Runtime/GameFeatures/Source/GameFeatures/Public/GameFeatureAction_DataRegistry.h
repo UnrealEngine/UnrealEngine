@@ -45,7 +45,3 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Registry Data")
 	bool bPreloadInCommandlets;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

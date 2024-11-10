@@ -96,7 +96,3 @@ GEOMETRYFLOW_DECLARE_BASIC_USTRUCT_TYPES(Name, FNameSetting, (int)EDataTypes::Na
 
 }	// end namespace GeometryFlow
 }	// end namespace UE
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "GeometryFlowMovableData.h"
-#endif

@@ -145,7 +145,3 @@ private:
 	friend FConversationCompiler;
 	friend UConversationRegistry;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Engine/Blueprint.h"
-#endif

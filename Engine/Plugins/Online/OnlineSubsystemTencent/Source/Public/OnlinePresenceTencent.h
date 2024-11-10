@@ -134,9 +134,3 @@ inline EOnlinePresenceState::Type RailOnlineStateToOnlinePresence(rail::EnumRail
 
 #endif // WITH_TENCENT_RAIL_SDK
 #endif // WITH_TENCENTSDK
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "HAL/Platform.h"
-#include "CoreMinimal.h"
-#include "Interfaces/OnlinePresenceInterface.h"
-#endif

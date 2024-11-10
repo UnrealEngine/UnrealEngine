@@ -163,8 +163,3 @@ struct SYNTHESIS_API FPatchId
 	UPROPERTY()
 	int32 Id = INDEX_NONE;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

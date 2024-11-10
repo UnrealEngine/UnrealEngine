@@ -4,14 +4,6 @@
 
 #include "EngineUtils.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "UObject/UObjectGlobals.h"
-#include "LandscapeSplinesComponent.h"
-#include "LandscapeSplineControlPoint.h"
-#include "LandscapeSplineSegment.h"
-#endif
-
 class ULandscapeSplineControlPoint;
 class ULandscapeSplinesComponent;
 class ULandscapeSplineSegment;

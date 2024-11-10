@@ -90,8 +90,3 @@ private:
 	/** The global Sequencer runner that runs all the shakes and camera animations */
 	TSharedPtr<FMovieSceneEntitySystemRunner> Runner;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

@@ -220,8 +220,3 @@ private:
 	// WeakPtr because the root itself can be the primary active node - results in a circular ref leak using a full SharedPtr here
 	TWeakPtr<FActivatableTreeNode> LeafmostActiveNode;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Input/CommonUIInputSettings.h"
-#include "Input/UIActionBinding.h"
-#endif

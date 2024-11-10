@@ -655,7 +655,3 @@ public:
 protected:
 	Audio::FEpicSynth1 EpicSynth1;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

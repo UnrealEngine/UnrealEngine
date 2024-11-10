@@ -11,9 +11,6 @@
 #include "GameplayEffectTypes.h"
 #include "GameplayPrediction.h"
 #include "GameplayAbilitySpec.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Abilities/GameplayAbilityRepAnimMontage.h"
-#endif
 #include "Abilities/GameplayAbilityTargetTypes.h"
 
 #include "GameplayAbilityTypes.generated.h"

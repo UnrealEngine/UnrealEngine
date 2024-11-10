@@ -5,13 +5,6 @@
 #include "HitProxies.h"
 #include "UObject/WeakObjectPtr.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "MovieSceneTrack.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "Sections/MovieSceneSkeletalAnimationSection.h"
-#endif
-
 class UMovieSceneSkeletalAnimationSection;
 class  USkeletalMeshComponent;
 

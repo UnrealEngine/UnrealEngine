@@ -57,7 +57,3 @@ public:
 	 */
 	PLATFORMCRYPTO_API TUniquePtr<FEncryptionContext> CreateContext();
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

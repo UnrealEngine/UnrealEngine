@@ -455,9 +455,3 @@ auto LoadConfig(IOnlineConfigProvider& Provider, const TArray<FString>& SectionH
 }
 
 /* UE::Online */ }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Algo/Transform.h"
-#include "Misc/ConfigCacheIni.h"
-#include "Online/SchemaTypes.h"
-#endif

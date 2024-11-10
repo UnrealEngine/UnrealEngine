@@ -229,8 +229,3 @@ class COMMONUI_API UCommonActivatableWidgetQueue : public UCommonActivatableWidg
 protected:
 	virtual void OnWidgetAddedToList(UCommonActivatableWidget& AddedWidget) override;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Components/Widget.h"
-#include "Slate/SCommonAnimatedSwitcher.h"
-#endif

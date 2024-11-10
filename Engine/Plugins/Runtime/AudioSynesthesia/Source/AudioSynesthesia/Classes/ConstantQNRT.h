@@ -169,8 +169,3 @@ class AUDIOSYNESTHESIA_API UConstantQNRT : public UAudioSynesthesiaNRT
 		virtual FName GetAnalyzerNRTFactoryName() const override;
 
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AudioMixerBlueprintLibrary.h"
-#endif

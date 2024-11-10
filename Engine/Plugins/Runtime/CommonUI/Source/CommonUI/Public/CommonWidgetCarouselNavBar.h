@@ -67,7 +67,3 @@ protected:
 	UPROPERTY()
 	TArray<TObjectPtr<UCommonButtonBase>> Buttons;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Components/PanelWidget.h"
-#endif

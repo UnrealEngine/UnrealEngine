@@ -123,7 +123,3 @@ enum {MAX_VARIABLE_SIZE = 0x0FFF };
 #else
 #define P_ARG_GC_BARRIER(X) X
 #endif
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

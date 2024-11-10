@@ -67,10 +67,3 @@ public:
 	virtual void CustomizeDetails(IDetailLayoutBuilder& DetailLayout) override;
 };
 #endif // WITH_EDITOR
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Layout/Visibility.h"
-#include "Misc/Attribute.h"
-#include "PropertyHandle.h"
-#endif

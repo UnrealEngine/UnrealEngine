@@ -18,8 +18,3 @@ public:
 	/** Set the current custom asset. */
 	virtual void SetCustomAsset(UCustomizableObjectPopulationClass* InCustomAsset) {};
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Toolkits/IToolkitHost.h"
-#endif

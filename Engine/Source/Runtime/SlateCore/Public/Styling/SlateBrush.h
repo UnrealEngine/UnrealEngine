@@ -7,9 +7,6 @@
 #include "Styling/SlateColor.h"
 #include "Layout/Margin.h"
 #include "Rendering/SlateResourceHandle.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Textures/SlateShaderResource.h"
-#endif
 #include "Types/SlateBox2.h"
 #include "Types/SlateVector2.h"
 #include "SlateBrush.generated.h"

@@ -137,11 +137,3 @@ struct AUDIOWIDGETS_API FAudioMeterStyle : public FSlateWidgetStyle
 		MeterPeakImage.UnlinkColors();
 	}
 };
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Components/Widget.h"
-#include "CoreMinimal.h"
-#include "Widgets/SWidget.h"
-#endif

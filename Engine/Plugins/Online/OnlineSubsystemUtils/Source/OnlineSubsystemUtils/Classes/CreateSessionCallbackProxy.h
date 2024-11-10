@@ -60,8 +60,3 @@ private:
 	// The world context object in which this call is taking place
 	UObject* WorldContextObject;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Interfaces/OnlineSessionInterface.h"
-#endif

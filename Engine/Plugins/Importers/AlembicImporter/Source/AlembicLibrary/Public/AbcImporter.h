@@ -223,10 +223,3 @@ private:
 	/** ABC file representation for currently opened filed */
 	class FAbcFile* AbcFile;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AbcPolyMesh.h"
-#include "Animation/AnimSequence.h"
-#include "Animation/MorphTarget.h"
-#include "CoreMinimal.h"
-#endif

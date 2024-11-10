@@ -196,10 +196,3 @@ private:
 	FCriticalSection ListHeadCriticalSection;
 #endif
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AudioMixerTypes.h"
-#include "Components/SynthComponent.h"
-#include "CoreMinimal.h"
-#include "Net/VoiceDataCommon.h"
-#endif

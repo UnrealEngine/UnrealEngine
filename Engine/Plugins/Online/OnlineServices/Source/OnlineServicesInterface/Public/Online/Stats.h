@@ -216,8 +216,3 @@ END_ONLINE_STRUCT_META()
 /* Meta*/ }
 
 /* UE::Online */ }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Online/OnlineAsyncOpHandle.h"
-#include "Online/Schema.h"
-#endif

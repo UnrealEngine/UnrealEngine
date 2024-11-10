@@ -34,7 +34,3 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AndroidFileServer")
 	static TEnumAsByte<EAFSActiveType::Type> IsFileServerRunning();
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

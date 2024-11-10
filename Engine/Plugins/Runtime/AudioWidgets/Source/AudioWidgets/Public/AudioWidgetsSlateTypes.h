@@ -367,9 +367,3 @@ struct AUDIOWIDGETS_API FSampledSequenceValueGridOverlayStyle : public FSlateWid
 	FSampledSequenceValueGridOverlayStyle& SetDesiredHeight(const float InDesiredHeight) { DesiredHeight = InDesiredHeight; return *this; }
 
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Styling/SlateStyle.h"
-#include "Styling/SlateStyleMacros.h"
-#include "Styling/StyleDefaults.h"
-#endif

@@ -131,8 +131,3 @@ protected:
 	/** if set, execution requests will be postponed */
 	uint8 bIsPaused : 1;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "StateTreeExecutionContext.h"
-#include "Tasks/AITask.h"
-#endif

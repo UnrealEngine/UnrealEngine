@@ -308,9 +308,3 @@ private:
 	mutable FOnSocialToolkitDestroyed OnSocialToolkitDestroyedEvent;
 	mutable FOnPartyMembershipChanged OnPartyJoinedEvent;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Engine/EngineBaseTypes.h"
-#include "Interactions/SocialInteractionHandle.h"
-#include "OnlineSubsystem.h"
-#endif

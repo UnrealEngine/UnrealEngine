@@ -125,8 +125,3 @@ namespace WaveTable
 
 	};
 } // namespace WaveTable
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "DSP/Filter.h"
-#include "WaveTableSettings.h"
-#endif

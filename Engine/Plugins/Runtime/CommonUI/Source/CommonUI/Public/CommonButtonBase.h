@@ -1013,8 +1013,3 @@ protected:
 	COMMONUI_API virtual void InitializeStaticBitfields() const override;
 	//~ End UWidgetBinaryStateRegistration Interface
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CommonUITypes.h"
-#include "Misc/Optional.h"
-#endif

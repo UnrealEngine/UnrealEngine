@@ -53,10 +53,3 @@ public:
 	virtual UEnhancedInputLibrary* GetLibrary() = 0;
 
 };
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "EnhancedInputLibrary.h"
-#endif

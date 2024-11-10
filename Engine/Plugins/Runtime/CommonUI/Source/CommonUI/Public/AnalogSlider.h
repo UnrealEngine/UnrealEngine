@@ -40,9 +40,3 @@ public:
 protected:
 	TSharedPtr<SAnalogSlider> MyAnalogSlider;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CommonInputSubsystem.h"
-#include "SAnalogSlider.h"
-#include "Types/NavigationMetaData.h"
-#endif

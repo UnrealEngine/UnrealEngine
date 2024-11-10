@@ -247,11 +247,3 @@ private:
 
 	FOnLoadGuardStateChangedEvent OnLoadingStateChangedEvent;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Animation/CurveSequence.h"
-#include "CommonUITypes.h"
-#include "Engine/AssetManager.h"
-#include "Engine/StreamableManager.h"
-#include "ICommonUIModule.h"
-#endif

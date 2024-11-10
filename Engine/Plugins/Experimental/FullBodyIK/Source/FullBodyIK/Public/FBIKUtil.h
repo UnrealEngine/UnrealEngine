@@ -14,9 +14,3 @@ namespace FBIKUtil
 	bool FULLBODYIK_API CanCrossProduct(const FVector& Vector1, const FVector& Vector2);
 	bool FULLBODYIK_API GetBoneChain(URigHierarchy* Hierarchy, const FRigElementKey& Root, const FRigElementKey& Current, TArray<FRigElementKey>& ChainIndices);
 };
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

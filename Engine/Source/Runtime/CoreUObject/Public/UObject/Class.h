@@ -74,12 +74,6 @@
 #include "UObject/ObjectPtr.h"
 #include <type_traits>
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Misc/PackageAccessTracking.h"
-#include "Misc/PackageAccessTrackingOps.h"
-#include "UObject/Package.h"
-#endif
-
 class FArchive;
 class FEditPropertyChain;
 class FField;
@@ -4558,10 +4552,6 @@ UE_DECLARE_CORE_VARIANT_TYPE(Ray3,		Ray);
 UE_DECLARE_CORE_VARIANT_TYPE(Sphere3, Sphere);
 
 #undef UE_DECLARE_CORE_VARIANT_TYPE
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_5
 #include "Templates/IsTriviallyDestructible.h"

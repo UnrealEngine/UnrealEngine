@@ -145,9 +145,3 @@ private:
 	TBitArray<> InstanceBitArray; // index into DataStore->Instances
 	TModelDataStore<ModelDef>* DataStore;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Chaos/ParticleHandle.h"
-#include "Chaos/Particles.h"
-#include "NetworkPredictionSimulation.h"
-#endif

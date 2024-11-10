@@ -541,10 +541,3 @@ DECLARE_MULTICAST_DELEGATE(FDataRegistrySubsystemInitializedCallback);
 
 
 DATAREGISTRY_API DECLARE_LOG_CATEGORY_EXTERN(LogDataRegistry, Log, All);
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Engine/AssetManagerTypes.h"
-#include "Engine/StreamableManager.h"
-#include "Misc/AssetRegistryInterface.h"
-#endif

@@ -31,7 +31,3 @@ public:
 private:
 	static uint16 GetEvaluationPriority() { return uint16(0x1000); }  // One more than spawn tracks.
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

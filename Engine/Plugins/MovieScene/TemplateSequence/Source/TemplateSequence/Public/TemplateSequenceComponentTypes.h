@@ -54,9 +54,3 @@ private:
 
 } // namespace MovieScene
 } // namespace UE
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Sections/TemplateSequenceSection.h"
-#endif

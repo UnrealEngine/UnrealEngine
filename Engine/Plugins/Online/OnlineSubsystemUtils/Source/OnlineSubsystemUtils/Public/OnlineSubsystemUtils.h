@@ -13,16 +13,6 @@
 #include "Interfaces/OnlineUserCloudInterface.h"
 #include "Interfaces/VoiceInterface.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Interfaces/OnlineEntitlementsInterface.h"
-#include "CoreMinimal.h"
-#include "EngineGlobals.h"
-#include "Online.h"
-#include "Interfaces/OnlineSessionInterface.h"
-#include "VoipListenerSynthComponent.h"
-#endif
-
-
 class UWorld;
 class UAudioComponent;
 class UVoipListenerSynthComponent;

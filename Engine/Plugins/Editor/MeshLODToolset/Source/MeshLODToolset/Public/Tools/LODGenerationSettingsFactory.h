@@ -22,9 +22,3 @@ class UStaticMeshLODGenerationSettingsFactory : public UFactory
 	virtual bool ShouldShowInNewMenu() const override { return true; }
 	//~ Begin UFactory Interface	
 };
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

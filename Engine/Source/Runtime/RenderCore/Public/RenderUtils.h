@@ -8,16 +8,6 @@
 #include "RHIFeatureLevel.h"
 #include "ReadOnlyCVARCache.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "RHI.h"
-#include "RenderResource.h"
-#include "RHIDefinitions.h"
-#include "PackedNormal.h"
-#include "RenderMath.h"
-#include "GlobalRenderResources.h"
-#include "ShaderPlatformCachedIniValue.h"
-#endif
-
 class ITargetPlatform;
 struct IPooledRenderTarget;
 enum class ERayTracingMode : uint8;

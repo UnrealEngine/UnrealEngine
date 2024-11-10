@@ -111,9 +111,3 @@ private:
 	mutable FOnChannelDisplayNameChanged OnChannelDisplayNameChangedEvent;
 
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "SocialChatMessage.h"
-#include "User/ISocialUserList.h"
-#include "User/SocialUser.h"
-#endif

@@ -257,9 +257,3 @@ public:
 
 
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "MovieSceneScriptingChannel.h"
-#include "SequencerScriptingRange.h"
-#include "Templates/SubclassOf.h"
-#endif

@@ -251,12 +251,3 @@ protected:
 	friend class FMotoSynthSourceConverter; // allow async worker to raise flags upon completion
 #endif
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Async/AsyncWork.h"
-#include "CoreMinimal.h"
-#include "DSP/BufferVectorOperations.h"
-#include "DSP/DelayStereo.h"
-#include "Engine/EngineTypes.h"
-#include "MotoSynthPreset.h"
-#endif

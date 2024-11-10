@@ -96,10 +96,3 @@ public:
 #endif
 
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Channels/MovieSceneFloatChannel.h"
-#include "CoreMinimal.h"
-#include "GeometryCache.h"
-#include "GeometryCacheComponent.h"
-#endif

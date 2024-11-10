@@ -269,8 +269,3 @@ private:
 	/** Delta seconds between frames calculated with UWorld::GetRealTimeSeconds */
 	float RealTimeDeltaSeconds = 0.0f;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "EnhancedActionKeyMapping.h"
-#endif

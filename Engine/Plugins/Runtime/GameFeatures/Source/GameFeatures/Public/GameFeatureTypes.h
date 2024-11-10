@@ -104,7 +104,3 @@ ENUM_CLASS_FLAGS(EGameFeatureURLOptions);
 
 const TCHAR* LexToString(EGameFeatureURLOptions);
 void LexFromString(EGameFeatureURLOptions& ValueOut, const FStringView& StringIn);
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "GameFeatureTypesFwd.h"
-#endif

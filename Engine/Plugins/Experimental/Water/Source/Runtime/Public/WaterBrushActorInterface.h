@@ -3,10 +3,6 @@
 #pragma once
 
 #include "UObject/Interface.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Engine/TextureRenderTarget2D.h"
-#endif
 #include "WaterBrushActorInterface.generated.h"
 
 struct FWaterCurveSettings;

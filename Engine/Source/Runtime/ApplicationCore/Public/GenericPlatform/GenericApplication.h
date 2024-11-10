@@ -16,12 +16,6 @@
 #include "GenericPlatform/GenericWindow.h"
 #include "GenericPlatform/GenericWindowDefinition.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#if WITH_ACCESSIBILITY
-#include "GenericPlatform/Accessibility/GenericAccessibleInterfaces.h"
-#endif
-#endif
-
 class FGenericAccessibleMessageHandler;
 class FSlateApplication;
 class IAnalyticsProvider;

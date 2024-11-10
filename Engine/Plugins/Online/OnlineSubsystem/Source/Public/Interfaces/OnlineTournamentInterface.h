@@ -811,8 +811,3 @@ public:
 	virtual void DumpCachedTeamInfo(const FUniqueNetIdRef UserId) const = 0;
 #endif // !UE_BUILD_SHIPPING
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "OnlineSubsystemTypes.h"
-#endif

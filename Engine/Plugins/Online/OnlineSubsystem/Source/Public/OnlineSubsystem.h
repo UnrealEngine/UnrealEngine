@@ -698,7 +698,3 @@ ONLINESUBSYSTEM_API int32 GetBeaconPortFromSessionSettings(const class FOnlineSe
 
 /** Temp solution for some hardcoded access to logged in user 0, please avoid using this */
 ONLINESUBSYSTEM_API FUniqueNetIdPtr GetFirstSignedInUser(IOnlineIdentityPtr IdentityInt);
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

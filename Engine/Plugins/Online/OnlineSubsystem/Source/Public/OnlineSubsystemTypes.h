@@ -1137,10 +1137,3 @@ public:
  * @param OutPairs the split key/value pairs
  */
 ONLINESUBSYSTEM_API void ParseOnlineSubsystemConfigPairs(TArrayView<const FString> InEntries, TArray<TPair<FString, FString>>& OutPairs);
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Online/OnlineBase.h"
-#include "OnlineSubsystemNames.h"  // can be removed once we have no more temporary FUniqueNetId subtypes
-#include "OnlineSubsystemPackage.h"
-#endif

@@ -111,7 +111,3 @@ public:
 	/** Virtual destructor. */
 	virtual ~ILoginFlowModule() { }
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "ILoginFlowManager.h"
-#endif

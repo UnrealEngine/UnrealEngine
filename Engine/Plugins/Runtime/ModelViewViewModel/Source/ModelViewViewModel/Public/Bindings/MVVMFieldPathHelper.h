@@ -70,10 +70,3 @@ namespace UE::MVVM::FieldPathHelper
 	[[nodiscard]] MODELVIEWVIEWMODEL_API TValueOrError<const UStruct*, void> GetFieldAsContainer(const UE::MVVM::FMVVMConstFieldVariant Field);
 
 } // namespace
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Templates/ValueOrError.h"
-#include "Types/MVVMFieldContext.h"
-#include "UObject/FieldPath.h"
-#endif

@@ -18,7 +18,3 @@ enum class EMVVMExecutionMode : uint8
 	/** When the binding can be triggered from multiple fields, use Delayed. Else, uses Immediate. */
 	DelayedWhenSharedElseImmediate = 3 UMETA(DisplayName="Auto"),
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

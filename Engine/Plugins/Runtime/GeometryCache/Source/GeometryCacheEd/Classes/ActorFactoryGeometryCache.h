@@ -19,7 +19,3 @@ class UActorFactoryGeometryCache : public UActorFactory
 	virtual void PostSpawnActor(UObject* Asset, AActor* NewActor) override;
 	// End UActorFactory Interface
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

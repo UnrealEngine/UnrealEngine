@@ -146,8 +146,3 @@ protected:
 };
 } // namespace MovieScene
 } // namespace UE
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "GameFramework/Actor.h"
-#include "TrajectoryCache.h"
-#endif

@@ -58,15 +58,3 @@ private:
 private:
 	bool bDefaultDataLoaded;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CommonUITypes.h"
-#include "CoreMinimal.h"
-#include "Engine/StreamableManager.h"
-#include "ICommonUIModule.h"
-#include "InputCoreTypes.h"
-#include "Templates/SharedPointer.h"
-#include "Templates/SubclassOf.h"
-#include "UObject/Object.h"
-#include "UObject/SoftObjectPath.h"
-#endif

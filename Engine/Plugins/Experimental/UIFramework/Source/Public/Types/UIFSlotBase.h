@@ -81,7 +81,3 @@ struct FUIFrameworkSimpleSlot : public FUIFrameworkSlotBase
 	UPROPERTY(BlueprintReadWrite, Category = "UI Framework")
 	TEnumAsByte<EVerticalAlignment> VerticalAlignment = EVerticalAlignment::VAlign_Fill;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Engine/EngineTypes.h"
-#endif

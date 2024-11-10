@@ -786,11 +786,3 @@ struct FNiagaraDataInterfaceProxyChaosDestruction : public FNiagaraDataInterface
 
 	TMap<FNiagaraSystemInstanceID, FNiagaraDIChaosDestruction_GPUData> SystemsToGPUInstanceData;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Chaos/ChaosSolverActor.h"
-#include "CoreMinimal.h"
-#include "EventsData.h"
-#include "GeometryCollection/GeometryCollectionActor.h"
-#include "RenderGraphDefinitions.h"
-#endif

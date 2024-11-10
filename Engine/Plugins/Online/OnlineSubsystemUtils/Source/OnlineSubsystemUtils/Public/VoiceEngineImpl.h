@@ -389,12 +389,3 @@ protected:
 };
 
 typedef TSharedPtr<FVoiceEngineImpl, ESPMode::ThreadSafe> FVoiceEngineImplPtr;
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Containers/VersePathFwd.h"
-#include "CoreMinimal.h"
-#include "Interfaces/VoiceCodec.h"
-#include "OnlineSubsystemTypes.h"
-#include "VoicePacketImpl.h"
-#include "VoipListenerSynthComponent.h"
-#endif

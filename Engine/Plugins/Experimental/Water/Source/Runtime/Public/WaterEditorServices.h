@@ -32,7 +32,3 @@ public:
 	virtual bool GetShouldUpdateWaterMeshDuringInteractiveChanges() const = 0;
 };
 #endif // WITH_EDITORONLY_DATA
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

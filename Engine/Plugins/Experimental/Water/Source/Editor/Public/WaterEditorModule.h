@@ -51,10 +51,3 @@ private:
 
 	FDelegateHandle OnLoadCollisionProfileConfigHandle;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Engine/EngineTypes.h"
-#include "IAssetTypeActions.h"
-#include "Toolkits/AssetEditorToolkit.h"
-#endif

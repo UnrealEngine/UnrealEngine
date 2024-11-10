@@ -157,8 +157,3 @@ const FName SEARCH_PRESENCE = FName(TEXT("PRESENCESEARCH"));
 // User attributes for searching (FSessionMatchmakingUser::Attributes)
 /** Team a user is searching for */
 #define SEARCH_USER_ATTRIBUTE_TEAM TEXT("TEAM")
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

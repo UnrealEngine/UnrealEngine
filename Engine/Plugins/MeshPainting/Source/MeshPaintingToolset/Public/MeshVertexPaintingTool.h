@@ -249,10 +249,3 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMeshVertexWeightPaintingToolProperties> WeightProperties;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Components/MeshComponent.h"
-#include "CoreMinimal.h"
-#include "MeshPaintHelpers.h"
-#include "UObject/NoExportTypes.h"
-#endif

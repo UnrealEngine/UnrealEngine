@@ -58,8 +58,3 @@ private:
 	// Match outcome for all other players (win/loss/tie)
 	EMPMatchOutcome::Outcome OtherPlayersOutcome;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Interfaces/OnlineTurnBasedInterface.h"
-#endif

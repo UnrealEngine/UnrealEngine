@@ -44,10 +44,3 @@ public:
 	virtual bool CanTranscodeToSoundfieldFormat(FName DestinationFormat, const ISoundfieldEncodingSettingsProxy& DestinationEncodingSettings) override;
 	//~End ISoundfieldFactory
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AudioMixerDevice.h"
-#include "CoreMinimal.h"
-#include "IAudioExtensionPlugin.h"
-#include "SoundFieldRendering.h"
-#endif

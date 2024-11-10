@@ -44,9 +44,3 @@ private:
 	/** Online Services (OSSv2) utilities singleton */
 	TUniquePtr<UE::Online::IOnlineServicesEngineUtils> OnlineServicesUtils;
 };
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

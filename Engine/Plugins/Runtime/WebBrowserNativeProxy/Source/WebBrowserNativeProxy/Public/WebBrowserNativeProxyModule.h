@@ -59,8 +59,3 @@ public:
 	DECLARE_EVENT_OneParam(IWebBrowserNativeProxyModule, FOnBrowserAvailableEvent, const TSharedRef<IWebBrowserWindow>& /*Browser*/);
 	virtual FOnBrowserAvailableEvent& OnBrowserAvailable() = 0;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "IWebBrowserSingleton.h"
-#endif

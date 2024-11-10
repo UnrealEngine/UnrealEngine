@@ -106,11 +106,3 @@ struct GAMEPLAYTAGSEDITOR_API FRestrictedGameplayTagCustomizationPublic
 {
 	static TSharedRef<IPropertyTypeCustomization> MakeInstance();
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "GameplayTagContainer.h"
-#include "GameplayTagContainerCustomizationOptions.h"
-#include "GameplayTagCustomizationOptions.h"
-#include "IPropertyTypeCustomization.h"
-#endif

@@ -12,10 +12,6 @@
 #include "Styling/SlateBrush.h"
 #include "Components/SlateWrapperTypes.h"
 #include "Blueprint/DragDropOperation.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Blueprint/UserWidget.h"
-#include "Slate/SGameLayerManager.h"
-#endif
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "WidgetBlueprintLibrary.generated.h"
 

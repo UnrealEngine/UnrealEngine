@@ -195,10 +195,3 @@ class AUDIOWIDGETS_API UAudioFrequencyRadialSlider : public UAudioRadialSlider
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AudioWidgetsStyle.h"
-#include "SAudioRadialSlider.h"
-#include "Styling/StyleColors.h"
-#include "Widgets/SWidget.h"
-#endif

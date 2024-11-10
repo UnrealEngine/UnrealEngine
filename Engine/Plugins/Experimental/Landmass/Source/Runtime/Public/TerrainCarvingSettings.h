@@ -43,7 +43,3 @@ struct FLandmassTerrainCarvingSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = TerrainCarvingSettings)
 	int32 Priority;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

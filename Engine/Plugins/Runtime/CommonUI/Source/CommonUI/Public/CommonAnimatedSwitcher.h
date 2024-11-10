@@ -107,7 +107,3 @@ protected:
 private:
 	void SetActiveWidgetIndex_Internal(int32 Index);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Components/Widget.h"
-#endif

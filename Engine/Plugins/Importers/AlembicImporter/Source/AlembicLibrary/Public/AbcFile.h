@@ -177,8 +177,3 @@ protected:
 
 	TMap<FString, FString> CustomAttributes;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "UObject/NoExportTypes.h"
-#include "CoreMinimal.h"
-#endif

@@ -168,9 +168,3 @@ public:
 	/** Name given to default OSS instances (disambiguates for PIE) */
 	static const FName DefaultInstanceName;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "OnlineSubsystemPackage.h"
-#endif

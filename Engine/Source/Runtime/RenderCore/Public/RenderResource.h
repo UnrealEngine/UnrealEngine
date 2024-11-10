@@ -12,30 +12,6 @@
 #include "RenderTimer.h"
 #include "CoreGlobals.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Containers/Array.h"
-#include "Containers/ResourceArray.h"
-#include "Containers/DynamicRHIResourceArray.h"
-#include "Containers/EnumAsByte.h"
-#include "Containers/List.h"
-#include "Containers/ResourceArray.h"
-#include "Containers/UnrealString.h"
-#include "CoreMinimal.h"
-#include "HAL/CriticalSection.h"
-#include "Math/Color.h"
-#include "Math/UnrealMathSSE.h"
-#include "Math/Vector.h"
-#include "Misc/AssertionMacros.h"
-#include "PixelFormat.h"
-#include "RenderCore.h"
-#include "RHI.h"
-#include "RHICommandList.h"
-#include "RHIDefinitions.h"
-#include "RenderingThread.h"
-#include "Serialization/MemoryLayout.h"
-#include "DataDrivenShaderPlatformInfo.h"
-#endif
-
 class FRenderCommandPipe;
 class FRDGPooledBuffer;
 class FResourceArrayInterface;
@@ -603,9 +579,3 @@ private:
 		((ResourceType*)this)->ReleaseResource();
 	}
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "RayTracingGeometry.h"
-#include "RenderUtils.h"
-#include "GlobalRenderResources.h"
-#endif

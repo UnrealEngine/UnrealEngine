@@ -38,7 +38,3 @@ MEMORYUSAGEQUERIES_API bool GatherDependenciesForPackages(const IMemoryUsageInfo
 #endif
 
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Engine/Console.h"
-#endif

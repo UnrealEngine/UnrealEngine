@@ -168,8 +168,3 @@ public:
 	/** Return a proxy object which is used to iterate through function parameters of interest */
 	FParameters GetParameters() const { return FParameters(CheckFunction); } 
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Engine/EngineTypes.h"
-#endif

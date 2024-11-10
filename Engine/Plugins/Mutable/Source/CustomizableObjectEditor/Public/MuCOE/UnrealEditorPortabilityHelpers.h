@@ -49,9 +49,3 @@ inline FString Helper_GetPinName(const UEdGraphPin* Pin)
 {
 	return Pin ? Pin->PinName.ToString() : FString();
 }
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Framework/Commands/InputChord.h"
-#include "MuCO/ICustomizableObjectModule.h"
-#endif

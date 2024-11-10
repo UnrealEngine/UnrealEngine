@@ -39,7 +39,3 @@ private:
 
 	TMap< int, TSharedPtr<SEditableTextBox>> NameEditBoxes;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Types/SlateEnums.h"
-#endif

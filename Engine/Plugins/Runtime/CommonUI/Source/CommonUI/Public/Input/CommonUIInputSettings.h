@@ -148,8 +148,3 @@ private:
 	UPROPERTY(EditAnywhere, Config, Category = AnalogCursor)
 	FCommonAnalogCursorSettings AnalogCursorSettings;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Input/CommonUIInputTypes.h"
-#include "UObject/Object.h"
-#endif

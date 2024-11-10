@@ -49,8 +49,3 @@ private:
 	// Object that is inheriting from UTurnBasedMatchInterface. Replicated properties will be serialize into the platform specific match data object.
 	UTurnBasedMatchInterface* TurnBasedMatchInterface;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Interfaces/TurnBasedMatchInterface.h"
-#endif

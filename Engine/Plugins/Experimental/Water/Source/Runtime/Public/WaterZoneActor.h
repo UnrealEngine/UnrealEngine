@@ -265,11 +265,3 @@ private:
 #endif // WITH_EDITORONLY_DATA
 };
 DEFINE_ACTORDESC_TYPE(AWaterZone, FWaterZoneActorDesc);
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Components/BoxComponent.h"
-#include "CoreMinimal.h"
-#include "Engine/TextureRenderTarget2D.h"
-#include "MaterialShared.h"
-#include "WorldPartition/WorldPartitionActorDesc.h"
-#endif

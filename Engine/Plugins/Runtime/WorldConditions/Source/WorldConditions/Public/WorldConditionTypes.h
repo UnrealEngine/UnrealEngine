@@ -292,7 +292,3 @@ protected:
 	/** Type of the context data, copied from the descriptor. */
 	EWorldConditionContextDataType Type = EWorldConditionContextDataType::Dynamic;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "GameplayTagContainer.h"
-#endif

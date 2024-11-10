@@ -17,7 +17,3 @@ public:
 	virtual int32 Main(const FString& CmdLineParams) override;
 	//~ End UCommandlet Interface
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

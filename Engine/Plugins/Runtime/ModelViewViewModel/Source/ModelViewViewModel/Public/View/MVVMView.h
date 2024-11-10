@@ -267,11 +267,3 @@ private:
 	UPROPERTY(VisibleAnywhere, Transient, Category = "View")
 	bool bHasDefaultTickBinding = false;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "FieldNotification/FieldId.h"
-#include "FieldNotification/IFieldValueChanged.h"
-#include "Templates/SubclassOf.h"
-#include "Types/MVVMBindingName.h"
-#endif

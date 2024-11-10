@@ -13,7 +13,3 @@ namespace NetworkPredictionDebug
 	NETWORKPREDICTION_API UObject* FindReplicatedObjectOnPIEServer(UObject* ClientObject);
 	NETWORKPREDICTION_API FNetworkGUID FindObjectNetGUID(UObject* Obj);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Misc/NetworkGuid.h"
-#endif

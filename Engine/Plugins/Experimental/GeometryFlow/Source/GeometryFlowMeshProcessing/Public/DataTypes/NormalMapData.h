@@ -32,7 +32,3 @@ GEOMETRYFLOW_DECLARE_BASIC_TYPES_NULL_SERIALIZE(NormalMapImage, FNormalMapImage,
 
 }	// end namespace GeometryFlow
 }	// end namespace UE
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "GeometryFlowMovableData.h"
-#endif

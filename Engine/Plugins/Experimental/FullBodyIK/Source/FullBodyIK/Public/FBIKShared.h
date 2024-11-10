@@ -74,8 +74,3 @@ struct FSolverInput
 	bool bUseJacobianTranspose = false;
 };
 
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Rigs/RigHierarchyDefines.h"
-#endif

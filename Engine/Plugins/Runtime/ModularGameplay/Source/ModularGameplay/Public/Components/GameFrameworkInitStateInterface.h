@@ -86,7 +86,3 @@ protected:
 	/** Default handle created from calling BindOnActorInitStateChanged */
 	FDelegateHandle ActorInitStateChangedHandle;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "GameFrameworkComponentDelegates.h"
-#endif

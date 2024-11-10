@@ -56,8 +56,3 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = Blueprints, meta = (Bitmask, BitmaskEnum = "/Script/EnhancedInput.ETriggerEvent"))
 	uint8 VisibleEventPinsByDefault;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "EnhancedInputDeveloperSettings.h"
-#endif

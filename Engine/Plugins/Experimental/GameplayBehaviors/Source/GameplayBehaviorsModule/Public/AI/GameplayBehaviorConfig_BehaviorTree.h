@@ -26,7 +26,3 @@ protected:
 	UPROPERTY(EditAnywhere, Category = SmartObject)
 	uint32 bRevertToPreviousBTOnFinish : 1;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "BehaviorTree/BehaviorTree.h"
-#endif

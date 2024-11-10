@@ -347,13 +347,3 @@ private:
 	UPROPERTY()
 	TArray<FName> CompiledFieldNames;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Templates/ValueOrError.h"
-#include "Types/MVVMFieldContext.h"
-#include "Types/MVVMFieldVariant.h"
-#include "Types/MVVMFunctionContext.h"
-#include "Types/MVVMObjectVariant.h"
-#include "UObject/FieldPath.h"
-#endif

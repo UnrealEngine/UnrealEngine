@@ -20,8 +20,3 @@ public:
 	// Register a custom audio analyzer rack unit type
 	AUDIOWIDGETS_API void RegisterAudioAnalyzerRackUnitType(const AudioWidgets::FAudioAnalyzerRackUnitTypeInfo* RackUnitTypeInfo);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AudioWidgetsStyle.h"
-#include "Modules/ModuleManager.h"
-#endif

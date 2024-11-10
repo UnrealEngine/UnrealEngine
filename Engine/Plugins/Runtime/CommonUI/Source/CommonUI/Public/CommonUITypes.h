@@ -293,10 +293,3 @@ public:
 
 DECLARE_DYNAMIC_DELEGATE_OneParam(FOnItemClicked, UUserWidget*, Widget);
 DECLARE_DYNAMIC_DELEGATE_TwoParams(FOnItemSelected, UUserWidget*, Widget, bool, Selected);
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Blueprint/UserWidget.h"
-#include "CommonInputBaseTypes.h"
-#include "Misc/EnumRange.h"
-#include "Styling/SlateTypes.h"
-#endif

@@ -52,9 +52,3 @@ class ENHANCEDINPUT_API UEnhancedInputActionValueBinding : public UInputDelegate
 	virtual void BindToInputComponent(UInputComponent* InputComponent, UObject* ObjectToBindTo) const override;
 	//~ End UInputDelegateBinding Interface
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Engine/EngineBaseTypes.h"
-#include "EnhancedPlayerInput.h"
-#endif

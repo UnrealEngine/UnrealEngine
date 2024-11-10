@@ -38,8 +38,3 @@ class FDynamicMeshTransferNode : public TTransferNode<FDynamicMesh3, (int)EMeshP
 
 }	// end namespace GeometryFlow
 }	// end namespace UE
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "BaseNodes/TransferNode.h"
-#include "DynamicMesh/DynamicMesh3.h"
-#endif

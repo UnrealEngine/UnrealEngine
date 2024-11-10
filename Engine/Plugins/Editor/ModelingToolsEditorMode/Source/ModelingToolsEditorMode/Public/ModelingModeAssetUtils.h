@@ -58,7 +58,3 @@ MODELINGTOOLSEDITORMODE_API bool AutoSaveAsset(UObject* Asset);
 
 }
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

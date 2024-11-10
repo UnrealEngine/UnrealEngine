@@ -40,7 +40,3 @@ struct FFBIKDebugOption
 		DrawWorldOffset.SetLocation(FVector(30.f, 0.f, 0.f));
 	}
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

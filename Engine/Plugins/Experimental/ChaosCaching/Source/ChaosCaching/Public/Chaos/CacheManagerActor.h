@@ -407,8 +407,3 @@ public:
 	CHAOSCACHING_API AChaosCachePlayer(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Adapters/CacheAdapter.h"
-#include "Chaos/Core.h"
-#endif

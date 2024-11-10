@@ -110,10 +110,3 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Input")
 	static void FlushPlayerInput(APlayerController* PlayerController);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "EnhancedInputSubsystems.h"
-#include "InputActionValue.h"
-#include "InputMappingQuery.h"
-#endif

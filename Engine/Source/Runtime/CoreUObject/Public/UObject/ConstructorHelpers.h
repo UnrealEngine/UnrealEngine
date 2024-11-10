@@ -10,10 +10,6 @@
 #include "Templates/SubclassOf.h"
 #include "UObject/GCObject.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "UObject/Package.h"
-#endif
-
 namespace ConstructorHelpersInternal
 {
 	template<typename T>

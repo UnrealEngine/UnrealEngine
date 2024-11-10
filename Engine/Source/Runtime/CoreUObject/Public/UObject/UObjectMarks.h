@@ -131,7 +131,3 @@ COREUOBJECT_API void GetObjectsWithAllMarks(TArray<UObject *>& Results, EObjectM
  * @param	Marks		Logical OR of OBJECTMARK_'s to test
  */
 COREUOBJECT_API void GetObjectsWithAnyMarks(TArray<UObject *>& Results, EObjectMark Marks);
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

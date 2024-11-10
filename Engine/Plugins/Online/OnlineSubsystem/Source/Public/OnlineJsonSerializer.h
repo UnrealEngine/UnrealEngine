@@ -28,9 +28,3 @@ typedef FJsonSerializable FOnlineJsonSerializable;
 typedef FJsonSerializerWriter<> FOnlineJsonSerializerWriter;
 
 typedef TMap<FString, FVariantData> FJsonSerializeableKeyValueMapVariant;
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "OnlineKeyValuePair.h"
-#endif

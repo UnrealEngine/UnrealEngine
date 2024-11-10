@@ -203,14 +203,3 @@ private:
 	bool bRPMWasSet = false;
 	bool bUpdateRPMCalculations = false;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Async/AsyncWork.h"
-#include "AudioDevice.h"
-#include "CoreMinimal.h"
-#include "Curves/CurveFloat.h"
-#include "DSP/BufferVectorOperations.h"
-#include "Engine/EngineTypes.h"
-#include "MotoSynthPreset.h"
-#include "MotoSynthSourceAsset.h"
-#endif

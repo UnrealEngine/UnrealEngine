@@ -191,7 +191,3 @@ protected:
 
 	FRemoteSessionImageReceiveStats	ReceiveStats;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "HAL/RunnableThread.h"
-#endif

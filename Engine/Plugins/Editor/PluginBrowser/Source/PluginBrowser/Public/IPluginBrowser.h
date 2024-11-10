@@ -58,8 +58,3 @@ public:
 	/** Can optionally be bound to override the "restart required" button behavior. */
 	virtual FSimpleDelegate& OnRestartClicked() = 0;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

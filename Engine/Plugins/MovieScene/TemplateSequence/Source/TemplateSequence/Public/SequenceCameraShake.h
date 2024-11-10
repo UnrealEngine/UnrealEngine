@@ -85,9 +85,3 @@ private:
 	/** State tracking */
 	FCameraShakeState State;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CameraAnimationSequence.h"
-#include "CineCameraComponent.h"
-#include "EntitySystem/MovieSceneEntityIDs.h"
-#endif

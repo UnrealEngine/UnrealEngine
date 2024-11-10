@@ -161,7 +161,3 @@ private:
 	FIntPoint ExtentInTiles_DEPRECATED = FIntPoint(64, 64);
 #endif // WITH_EDITORONLY_DATA
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

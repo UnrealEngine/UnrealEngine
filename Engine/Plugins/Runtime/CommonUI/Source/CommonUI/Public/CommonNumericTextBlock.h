@@ -222,8 +222,3 @@ private:
 		float Duration;
 	} SizeInterpolationState;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CommonUserWidget.h"
-#include "Tickable.h"
-#endif

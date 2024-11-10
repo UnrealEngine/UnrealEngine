@@ -63,10 +63,3 @@ private:
 
 	bool bSuppressOnDirtyEvents = false;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Engine/EngineTypes.h"
-#include "TickableEditorObject.h"
-#include "WaterModule.h"
-#endif

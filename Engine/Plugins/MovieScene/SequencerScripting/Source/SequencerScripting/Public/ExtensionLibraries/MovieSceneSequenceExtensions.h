@@ -650,11 +650,3 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Sequence", meta = (ScriptMethod))
 	static bool AreMarkedFramesLocked(UMovieSceneSequence* Sequence);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "MovieScene.h" // only for FMovieSceneMarkedFrame in the .gen.cpp
-#include "MovieSceneBindingProxy.h"
-#include "MovieSceneTrack.h"
-#include "SequencerScriptingRange.h"
-#include "Templates/SubclassOf.h"
-#endif

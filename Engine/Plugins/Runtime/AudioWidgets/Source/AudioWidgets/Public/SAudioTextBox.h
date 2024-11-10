@@ -102,12 +102,3 @@ protected:
 	/** Used to convert and format value text strings **/
 	static const FVariablePrecisionNumericInterface NumericInterface;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Fonts/FontMeasure.h"
-#include "Framework/Application/SlateApplication.h"
-#include "Styling/CoreStyle.h"
-#include "Widgets/Images/SImage.h"
-#include "Widgets/Input/SEditableText.h"
-#include "Widgets/Layout/SBorder.h"
-#endif

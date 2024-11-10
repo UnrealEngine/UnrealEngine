@@ -42,9 +42,3 @@ private:
 	TArray<FGeometryCacheMeshData> MeshSamples;
 	TArray<float> MeshSampleTimes;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "GeometryCacheMeshData.h"
-#endif

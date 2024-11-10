@@ -353,8 +353,3 @@ private:
 	friend FMutableUpdateCandidate;
 };
 
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "MuCO/CustomizableObject.h"
-#include "MuCO/CustomizableObjectParameterTypeDefinitions.h"
-#endif

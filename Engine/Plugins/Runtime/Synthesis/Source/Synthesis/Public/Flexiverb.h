@@ -93,10 +93,3 @@ namespace Audio
 		int32 ScatteringMatrixLength;
 	};
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "DSP/AllPassFilter.h"
-#include "DSP/Filter.h"
-#include "DSP/OnePole.h"
-#endif

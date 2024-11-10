@@ -20,7 +20,3 @@ public:
 	virtual TSharedRef<SWidget> GenerateShowMenu() const override;
 	// ~End of SCommonEditorViewportToolbarBase interface
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

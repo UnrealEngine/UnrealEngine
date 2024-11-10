@@ -18,19 +18,6 @@
 #include "UObject/Object.h"
 #include "UObject/ObjectMacros.h"
 #include "Particles/FXBudget.h"
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "NiagaraBakerSettings.h"
-#include "NiagaraCommon.h"
-#include "NiagaraDataSet.h"
-#include "NiagaraEmitterInstance.h"
-#include "NiagaraSystemStaticBuffers.h"
-#include "Particles/ParticlePerfStats.h"
-#include "Components/PrimitiveComponent.h"
-#include "NiagaraDataInterfacePlatformSet.h"
-#endif
-
-
 #include "NiagaraSystem.generated.h"
 
 class FNiagaraActiveCompilation;

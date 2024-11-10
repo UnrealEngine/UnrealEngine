@@ -219,8 +219,3 @@ private:
 
 	void ApplyFontSizeMultiplier() const;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CommonUITypes.h"
-#include "Widgets/Layout/SScrollBox.h"
-#endif

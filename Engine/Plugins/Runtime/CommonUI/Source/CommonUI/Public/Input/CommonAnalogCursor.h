@@ -119,7 +119,3 @@ private:
 	int32 ShoulderButtonStatus = EShoulderButtonFlags::None;
 #endif
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Layout/Geometry.h"
-#endif

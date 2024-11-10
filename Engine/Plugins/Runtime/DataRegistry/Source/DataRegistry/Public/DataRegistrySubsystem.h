@@ -298,7 +298,3 @@ class ADataRegistryTestActor : public AActor
 	void AsyncReadComplete(const FDataRegistryAcquireResult& Result);
 };
 */
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Engine/DataTable.h"
-#endif

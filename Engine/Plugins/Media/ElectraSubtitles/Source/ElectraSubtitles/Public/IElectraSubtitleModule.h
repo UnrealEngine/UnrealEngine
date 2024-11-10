@@ -81,11 +81,3 @@ public:
 	}
 #endif
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Features/IModularFeatures.h"
-#include "IElectraSubtitleDecoder.h"
-#include "Modules/ModuleManager.h"
-#endif

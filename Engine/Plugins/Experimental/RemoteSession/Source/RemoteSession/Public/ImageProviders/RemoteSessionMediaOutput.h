@@ -52,7 +52,3 @@ private:
 
 	TSharedPtr<FRemoteSessionImageChannel> ImageChannel;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Channels/RemoteSessionImageChannel.h"
-#endif

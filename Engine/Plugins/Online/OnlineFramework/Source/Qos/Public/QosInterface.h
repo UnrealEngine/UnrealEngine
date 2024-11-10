@@ -148,9 +148,3 @@ private:
 	/** Reference to the evaluator for making datacenter determinations */
 	TObjectPtr<UQosRegionManager> RegionManager;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "QosRegionManager.h"
-#endif

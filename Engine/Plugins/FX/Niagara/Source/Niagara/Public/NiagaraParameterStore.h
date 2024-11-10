@@ -3,12 +3,6 @@
 #pragma once
 
 #include "NiagaraTypes.h"
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "NiagaraCommon.h"
-#include "NiagaraDataInterface.h"
-#endif
-
 #include "NiagaraParameterStore.generated.h"
 
 // When not cooked, sort by actual name to ensure deterministic cooked data

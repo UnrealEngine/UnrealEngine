@@ -288,10 +288,3 @@ protected:
 	// cache of dynamic mesh representation for each lod, imported and renderdata.
 	TUniquePtr< UE::Geometry::LODManagerHelper::FDynamicMeshLODCache > DynamicMeshCache;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Drawing/PreviewGeometryActor.h"
-#include "DynamicMesh/MeshTangents.h"
-#include "PreviewMesh.h"
-#endif

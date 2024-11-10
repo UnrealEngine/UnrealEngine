@@ -12,7 +12,3 @@ UE_TRACE_CHANNEL_EXTERN(MessagingChannel, UDPMESSAGING_API);
 #else
 #define SCOPED_MESSAGING_TRACE(TraceName)
 #endif
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Logging/LogMacros.h"
-#endif

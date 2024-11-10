@@ -29,8 +29,3 @@ public:
 	bool IsCompatibleWith(const TSubclassOf<UMVVMViewModelBase>& OtherClass) const;
 	bool IsCompatibleWith(const UMVVMViewModelBase* Other) const;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "MVVMViewModelBase.h"
-#endif

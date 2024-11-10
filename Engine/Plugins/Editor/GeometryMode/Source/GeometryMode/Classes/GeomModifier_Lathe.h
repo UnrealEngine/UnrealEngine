@@ -38,10 +38,3 @@ protected:
 private:
 	void Apply( int32 InTotalSegments, int32 InSegments, EAxis::Type InAxis );
 };
-
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

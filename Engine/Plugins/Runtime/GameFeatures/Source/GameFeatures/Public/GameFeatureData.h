@@ -110,8 +110,3 @@ protected:
 	UPROPERTY(EditAnywhere, Category="Game Feature | Asset Manager", meta=(TitleProperty="PrimaryAssetType"))
 	TArray<FPrimaryAssetTypeInfo> PrimaryAssetTypesToScan;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Engine/AssetManagerTypes.h"
-#endif

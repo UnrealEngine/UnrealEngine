@@ -19,7 +19,3 @@ public:
 	virtual void StartOutput() override;
 	virtual void StopOutput() override;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AudioMotorSimTypes.h"
-#endif

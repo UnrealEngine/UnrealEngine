@@ -133,9 +133,3 @@ private:
 
 	void OnSequenceLoaded(const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "MovieSceneBindingOwnerInterface.h"
-#include "TemplateSequencePlayer.h"
-#endif

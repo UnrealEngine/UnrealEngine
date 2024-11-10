@@ -274,8 +274,3 @@ private:
 	// list of pak files that have been requested
 	TArray<TSharedRef<FPakFile>> DownloadRequests;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

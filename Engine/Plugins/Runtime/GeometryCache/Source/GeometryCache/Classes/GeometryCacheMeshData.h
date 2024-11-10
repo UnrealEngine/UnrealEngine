@@ -178,9 +178,3 @@ struct GEOMETRYCACHE_API FGeometryCacheMeshData
 private:
 	mutable uint64 Hash;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "DynamicMeshBuilder.h"
-#include "UObject/GeometryObjectVersion.h"
-#endif

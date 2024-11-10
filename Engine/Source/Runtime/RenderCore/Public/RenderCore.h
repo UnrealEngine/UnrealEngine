@@ -8,20 +8,6 @@
 
 #include "Stats/Stats.h" // IWYU pragma: keep
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "HAL/PlatformTime.h"
-#include "Logging/LogMacros.h"
-#include "Math/Matrix.h"
-#include "Math/UnrealMathSSE.h"
-#include "Math/Vector2D.h"
-#include "Math/Vector4.h"
-#include "RHIDefinitions.h"
-#include "Stats/Stats.h"
-#include "RenderTimer.h"
-#include "HDRHelper.h"
-#endif
-
 DECLARE_LOG_CATEGORY_EXTERN(LogRendererCore, Log, All);
 
 /**

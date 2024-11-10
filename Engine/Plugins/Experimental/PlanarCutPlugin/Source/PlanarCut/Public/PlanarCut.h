@@ -595,10 +595,3 @@ void PLANARCUT_API ConvertGeometryCollectionToDynamicMesh(
 	bool bAllowInvisible = false,
 	bool bSetPolygroupPerBone = true
 );
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "GeometryCollection/Facades/CollectionMeshFacade.h"
-#include "MeshDescription.h"
-#include "Voronoi/Voronoi.h"
-#endif

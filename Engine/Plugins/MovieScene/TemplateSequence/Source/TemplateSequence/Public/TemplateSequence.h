@@ -70,7 +70,3 @@ public:
 	UPROPERTY()
 	TMap<FGuid, FName> BoundActorComponents;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "MovieScene.h"
-#endif

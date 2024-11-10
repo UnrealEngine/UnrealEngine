@@ -198,11 +198,3 @@ public:
 	 */
 	virtual void SetInviteFlags(UWorld* World, const FJoinabilitySettings& Settings);
 };
-
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "OnlineSubsystem.h"
-#endif

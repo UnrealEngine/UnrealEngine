@@ -214,14 +214,3 @@ public:
 	const float GetOutputValue(const float InSliderValue);
 	const float GetSliderValue(const float OutputValue);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Curves/CurveFloat.h"
-#include "SAudioTextBox.h"
-#include "Widgets/Images/SImage.h"
-#include "Widgets/Input/SEditableText.h"
-#include "Widgets/Input/SSlider.h"
-#include "Widgets/Layout/SConstraintCanvas.h"
-#include "Widgets/Layout/SWidgetSwitcher.h"
-#include "Widgets/SOverlay.h"
-#endif

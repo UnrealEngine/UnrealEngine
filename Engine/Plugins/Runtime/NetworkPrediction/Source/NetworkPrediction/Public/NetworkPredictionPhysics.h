@@ -164,12 +164,3 @@ struct NETWORKPREDICTION_API FGenericPhysicsModelDef : FNetworkPredictionModelDe
 	static const TCHAR* GetName() { return TEXT("Generic Physics Actor"); }
 	static constexpr int32 GetSortPriority() { return (int32)ENetworkPredictionSortPriority::Physics; }
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Chaos/ParticleHandle.h"
-#include "CoreMinimal.h"
-#include "NetworkPredictionLog.h"
-#include "NetworkPredictionTrace.h"
-#include "RewindData.h"
-#endif

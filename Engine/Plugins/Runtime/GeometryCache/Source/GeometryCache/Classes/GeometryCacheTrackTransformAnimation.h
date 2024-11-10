@@ -30,7 +30,3 @@ class GEOMETRYCACHE_API UDEPRECATED_GeometryCacheTrack_TransformAnimation : publ
 private:
 	FGeometryCacheMeshData MeshData;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

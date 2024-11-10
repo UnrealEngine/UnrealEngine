@@ -167,12 +167,3 @@ public:
 private:
 	mutable TUniquePtr<UE::MVVM::ConversionFunctionLibrary::FCollection> ConversionFunctionCollection;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "MVVMBlueprintView.h"
-#include "Templates/SubclassOf.h"
-#include "Types/MVVMBindingMode.h"
-#include "Types/MVVMBindingSource.h"
-#include "Types/MVVMExecutionMode.h"
-#include "Types/MVVMFieldVariant.h"
-#endif

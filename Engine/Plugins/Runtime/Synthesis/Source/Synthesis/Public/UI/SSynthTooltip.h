@@ -29,13 +29,3 @@ private:
 	bool bIsVisible;
 
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Styling/CoreStyle.h"
-#include "Styling/SlateColor.h"
-#include "Styling/SlateTypes.h"
-#include "Styling/SlateWidgetStyleAsset.h"
-#include "Widgets/SWindow.h"
-#include "Widgets/Text/STextBlock.h"
-#endif

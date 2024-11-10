@@ -92,7 +92,3 @@ extern ONLINESUBSYSTEM_API const FName SAMSUNG_SUBSYSTEM;
 #ifndef EOS_SUBSYSTEM
 extern ONLINESUBSYSTEM_API const FName EOS_SUBSYSTEM;
 #endif
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

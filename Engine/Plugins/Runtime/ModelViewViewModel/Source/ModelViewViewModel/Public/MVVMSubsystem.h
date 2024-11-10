@@ -109,8 +109,3 @@ public:
 	[[nodiscard]] TValueOrError<bool, FText> IsBindingValid(FDirectionalBindingArgs Args) const;
 	[[nodiscard]] TValueOrError<bool, FText> IsBindingValid(FBindingArgs Args) const;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Templates/ValueOrError.h"
-#include "Types/MVVMBindingName.h"
-#endif

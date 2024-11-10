@@ -45,9 +45,3 @@ public:
 	TSharedPtr<FAssetTypeActions_InterchangePipelineBase> PipelineBase_TypeActions;
 	TSharedPtr<FAssetTypeActions_InterchangePythonPipelineBase> PythonPipelineBase_TypeActions;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Styling/ISlateStyle.h"
-#endif

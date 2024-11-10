@@ -99,9 +99,3 @@ public:
 
 	virtual bool ShowProfileManagementOptions() = 0;
 };
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Toolkits/IToolkitHost.h"
-#endif

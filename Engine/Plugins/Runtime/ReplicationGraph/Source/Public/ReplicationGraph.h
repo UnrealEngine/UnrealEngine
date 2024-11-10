@@ -1581,10 +1581,3 @@ struct FReplicationGraphDestructionSettings
 	float OutOfRangeDistanceCheckThresholdSquared;
 	float MaxPendingListDistanceSquared; 
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Engine/PackageMapClient.h"
-#include "GameFramework/PlayerController.h"
-#include "Misc/EngineVersion.h"
-#endif

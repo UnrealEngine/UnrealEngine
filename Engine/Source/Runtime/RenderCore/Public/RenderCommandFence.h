@@ -51,7 +51,3 @@ private:
 	/** Task that represents completion of this fence **/
 	mutable UE::Tasks::FTask CompletionTask;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

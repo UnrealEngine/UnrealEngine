@@ -41,9 +41,3 @@ public:
 	 * @param NodeType Node types to reconstruct. */
 	virtual void ReconstructAllChildNodes(UCustomizableObjectNode& StartNode, const UClass& NodeType) {}
 };
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Toolkits/IToolkitHost.h"
-#endif

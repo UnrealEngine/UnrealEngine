@@ -205,8 +205,3 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = "Defaults")
 	TSoftClassPtr<UMVVMViewModelContextResolver> DefaultResolverValue;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Components/Widget.h"
-#include "CoreMinimal.h"
-#endif

@@ -193,9 +193,3 @@ protected:
 	FName CollisionGroupLayerName = TEXT("Default");
 	
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "DataTypes/NormalMapData.h"
-#include "DataTypes/TextureImageData.h"
-#include "MeshProcessingNodes/MeshDeleteTrianglesNode.h"
-#endif

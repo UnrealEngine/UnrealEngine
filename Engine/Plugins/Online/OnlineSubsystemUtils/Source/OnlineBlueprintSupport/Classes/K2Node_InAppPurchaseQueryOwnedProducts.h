@@ -10,7 +10,3 @@ class ONLINEBLUEPRINTSUPPORT_API UK2Node_InAppPurchaseQueryOwnedProducts : publi
 {
 	GENERATED_UCLASS_BODY()
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

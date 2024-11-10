@@ -36,7 +36,3 @@ public:
 	UFUNCTION(Exec)
 	static FInterchangeTestFunctionResult CheckSectionInterpolationMode(const ULevelSequence* LevelSequence, int32 SectionIndex, ERichCurveInterpMode ExpectedInterpolationMode);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "InterchangeTestFunction.h"
-#endif

@@ -153,7 +153,3 @@ protected:
 
 	bool bAlwaysHideOverride = false;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CommonUITypes.h"
-#endif

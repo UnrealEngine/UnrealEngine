@@ -642,7 +642,3 @@ COREUOBJECT_API FString ToValidCPPIdentifierChars(TCHAR Char);
 	@return A corresponding string that contains only valid c++ characters and is prefixed with Prefix
 */
 COREUOBJECT_API FString UnicodeToCPPIdentifier(const FString& InName, bool bDeprecated, const TCHAR* Prefix);
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

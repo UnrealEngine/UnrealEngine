@@ -212,10 +212,3 @@ private:
 	// Holds a delegate that is executed when the slider's value changed.
 	FOnFloatValueChanged OnValueChanged;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Styling/CoreStyle.h"
-#include "Styling/SlateTypes.h"
-#include "UI/SSynthTooltip.h"
-#endif

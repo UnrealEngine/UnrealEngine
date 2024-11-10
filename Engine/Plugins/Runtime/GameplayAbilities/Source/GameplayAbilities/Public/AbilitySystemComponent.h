@@ -22,12 +22,6 @@
 #include "Abilities/GameplayAbility.h"
 #include "AbilitySystemReplicationProxyInterface.h"
 #include "Net/Core/PushModel/PushModel.h"
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Abilities/GameplayAbilityTypes.h"
-#include "GameplayEffectTypes.h"
-#endif
-
 #include "AbilitySystemComponent.generated.h"
 
 class AGameplayAbilityTargetActor;

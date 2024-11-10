@@ -149,7 +149,3 @@ public:
 	uint8 bUseAsyncPath : 1;
 
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "BuoyancyManager.h"
-#endif

@@ -9,11 +9,6 @@
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Framework/Application/SlateApplication.h"
-#include "Styling/SlateTypes.h"
-#endif
-
 /**
  * Helper class that is designed to fire before any UI has a chance to process input so that
  * we can properly set the current input type of the application.

@@ -20,9 +20,3 @@ private:
 	/** Triggers the In-App Purchase Finalize Transaction for the specifed user */
 	void Trigger(const FInAppPurchaseReceiptInfo2& InAppPurchaseReceipt, class APlayerController* PlayerController);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "InAppPurchaseCallbackProxy2.h"
-#include "Interfaces/OnlinePurchaseInterface.h"
-#endif

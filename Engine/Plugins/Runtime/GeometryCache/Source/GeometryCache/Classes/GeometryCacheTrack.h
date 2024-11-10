@@ -205,7 +205,3 @@ struct GEOMETRYCACHE_API FVisibilitySample
 	static const FVisibilitySample VisibleSample;
 	static const FVisibilitySample InvisibleSample;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

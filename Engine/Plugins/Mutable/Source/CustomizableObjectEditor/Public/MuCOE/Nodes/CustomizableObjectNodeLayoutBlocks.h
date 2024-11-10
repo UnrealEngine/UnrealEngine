@@ -54,8 +54,3 @@ public:
 		return FindPin(TEXT("Layout"));
 	}
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "MuCOE/CustomizableObjectLayout.h"
-#endif

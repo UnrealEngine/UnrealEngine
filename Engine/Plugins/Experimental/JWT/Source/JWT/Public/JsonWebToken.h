@@ -209,8 +209,3 @@ private:
 	/** The decoded signature. */
 	TOptional<TArray<uint8>> Signature;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "JwtGlobals.h"
-#endif

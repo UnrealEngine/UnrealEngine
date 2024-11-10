@@ -63,8 +63,3 @@ struct FWaterUtils
 
 	static FVector4f PackFlowData(float VelocityMagnitude, float DirectionAngle);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Engine/TextureRenderTarget2D.h"
-#endif

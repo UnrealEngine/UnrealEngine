@@ -254,9 +254,3 @@ protected:
 
 	friend class ALobbyBeaconHost;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "GameFramework/OnlineReplStructs.h"
-#include "UObject/TextProperty.h"
-#endif

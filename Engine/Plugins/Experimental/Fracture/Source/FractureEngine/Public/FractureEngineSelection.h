@@ -48,9 +48,3 @@ public:
 	static bool IsBoneSelectionValid(const FManagedArrayCollection& Collection, const TArray<int32>& SelectedBones);
 	static bool IsSelectionValid(const FManagedArrayCollection& Collection, const TArray<int32>& SelectedItems, const FName ItemGroup);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Containers/Array.h"
-#include "Dataflow/DataflowSelection.h"
-#include "GeometryCollection/GeometryCollection.h"
-#endif

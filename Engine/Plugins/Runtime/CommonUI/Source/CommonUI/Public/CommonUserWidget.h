@@ -102,7 +102,3 @@ private:
 	TArray<FUIActionBindingHandle> ActionBindings;
 	TArray<TWeakObjectPtr<const UWidget>> ScrollRecipients;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CommonUITypes.h"
-#endif

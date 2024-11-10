@@ -13,15 +13,6 @@
 #include "RHIFwd.h"
 #include "Serialization/MemoryLayout.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "GlobalShader.h"
-#include "HAL/IConsoleManager.h"
-#include "RHI.h"
-#include "ShaderParameters.h"
-#include "ShaderParameterUtils.h"
-#endif
-
 class FScene;
 class FUniformExpressionSet;
 class FViewUniformShaderParameters;

@@ -254,8 +254,3 @@ public:
 };
 
 typedef FEncryptionContextOpenSSL FEncryptionContext;
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "PlatformCryptoTypes.h"
-#endif

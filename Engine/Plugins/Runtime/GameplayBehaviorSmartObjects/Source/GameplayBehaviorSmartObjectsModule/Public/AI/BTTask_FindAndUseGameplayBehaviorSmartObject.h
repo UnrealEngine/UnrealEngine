@@ -62,7 +62,3 @@ protected:
 
 	FQueryFinishedSignature EQSQueryFinishedDelegate; 
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AI/AITask_UseGameplayBehaviorSmartObject.h"
-#endif

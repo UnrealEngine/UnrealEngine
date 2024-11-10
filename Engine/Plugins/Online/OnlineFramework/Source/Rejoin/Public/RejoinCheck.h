@@ -321,8 +321,3 @@ inline const TCHAR* ToString(ERejoinAttemptResult Result)
 
 	return TEXT("");
 }
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Engine/EngineTypes.h"
-#endif

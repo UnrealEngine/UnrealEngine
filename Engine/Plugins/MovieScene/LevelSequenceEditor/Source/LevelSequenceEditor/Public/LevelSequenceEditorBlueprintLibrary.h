@@ -349,10 +349,3 @@ public:
 	 */
 	static void SetSequencer(TSharedRef<ISequencer> InSequencer);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Misc/QualifiedFrameTime.h"
-#include "MovieSceneBindingProxy.h"
-#include "MovieSceneObjectBindingID.h"
-#include "MovieSceneSequencePlayer.h"
-#endif

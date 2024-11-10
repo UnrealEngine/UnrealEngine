@@ -409,12 +409,6 @@ private:
 	TFunction<FGeomCacheTrackProxy*()> CreateTrackProxy;
 };
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "PrimitiveViewRelevance.h"
-#include "StaticMeshResources.h"
-#endif
-
 #if !defined(GEOMETRY_CACHE_SCENE_PROXY_ISPC_ENABLED_DEFAULT)
 #define GEOMETRY_CACHE_SCENE_PROXY_ISPC_ENABLED_DEFAULT 1
 #endif

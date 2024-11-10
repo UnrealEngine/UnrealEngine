@@ -1067,9 +1067,3 @@ TUniquePtr<IOnlineExecHandler> MakeExecHandler(T* Object, bool(T::*Function)(UWo
 }
 
 /* UE::Online */ }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Online/OnlineAsyncOp.h"
-#include "Online/OnlineServicesRegistry.h"
-#include "Online/OnlineUtils.h"
-#endif

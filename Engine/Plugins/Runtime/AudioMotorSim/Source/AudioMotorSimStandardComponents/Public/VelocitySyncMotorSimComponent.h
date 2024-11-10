@@ -38,7 +38,3 @@ private:
 	float NoThrottleTimeElapsed = 0.f;
 	float InterpTimeLeft = 0.f;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AudioMotorSimTypes.h"
-#endif

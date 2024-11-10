@@ -96,8 +96,3 @@ inline TArray<int> FindAllConnectionsToNode(FGraph::FHandle ToNodeID, const TArr
 
 }	// end namespace GeometryFlow
 }	// end namespace UE
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "BaseNodes/SwitchNode.h"
-#include "GeometryFlowCoreNodes.h"
-#endif

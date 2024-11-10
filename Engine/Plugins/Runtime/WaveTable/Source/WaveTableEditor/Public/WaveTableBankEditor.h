@@ -155,9 +155,3 @@ namespace WaveTable
 		};
 	} // namespace Editor
 } // namespace WaveTable
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Curves/CurveOwnerInterface.h"
-#include "Toolkits/IToolkitHost.h"
-#include "WaveTableCurveEditorViewStacked.h"
-#endif

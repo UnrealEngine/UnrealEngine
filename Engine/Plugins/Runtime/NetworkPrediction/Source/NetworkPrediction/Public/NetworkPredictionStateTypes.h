@@ -69,8 +69,3 @@ struct TSyncAuxPair
 	TSyncAuxPair(const TSyncAuxPair<T>& Other)
 		: Sync(Other.Sync), Aux(Other.Aux) { }
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Misc/EnumClassFlags.h"
-#include "NetworkPredictionConditionalState.h"
-#endif

@@ -927,8 +927,3 @@ struct FNetworkPredictionDriver : FNetworkPredictionDriverBase<ModelDef>
 {
 
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "NetworkPredictionModelDef.h"
-#include "NetworkPredictionReplicationProxy.h"
-#endif

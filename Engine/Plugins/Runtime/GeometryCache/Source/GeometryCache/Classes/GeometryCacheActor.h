@@ -26,7 +26,3 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Components|GeometryCache")
 	UGeometryCacheComponent* GetGeometryCacheComponent() const;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

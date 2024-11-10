@@ -456,11 +456,3 @@ protected:
 	/** @return a pointer to the game instance */
 	UGameInstance* GetGameInstance() const;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Engine/EngineTypes.h"
-#include "InstallBundleTypes.h"
-#include "Interfaces/OnlineIdentityInterface.h"
-#include "PatchCheck.h"
-#endif

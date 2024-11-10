@@ -449,8 +449,3 @@ private:
 	/** Custom Animation speed in the viewport. Transient setting. */
 	float CustomAnimationSpeed = 1.0f;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Components/SkeletalMeshComponent.h"
-#include "Editor/UnrealEdTypes.h"
-#endif

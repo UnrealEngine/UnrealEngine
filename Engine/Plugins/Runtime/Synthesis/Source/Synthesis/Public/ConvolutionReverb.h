@@ -262,9 +262,3 @@ namespace Audio
 		bool bIsConvertingOutputChannelFormat;
 	};
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "DSP/AlignedBlockBuffer.h"
-#include "DSP/BufferVectorOperations.h"
-#endif

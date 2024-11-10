@@ -66,11 +66,3 @@ protected:
 
 	FOnRerouteInputDelegate RerouteBlockedInput;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Input/Reply.h"
-#include "InputCoreTypes.h"
-#include "InputKeyEventArgs.h"
-#include "UObject/ObjectMacros.h"
-#endif

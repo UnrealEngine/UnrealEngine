@@ -57,7 +57,3 @@ enum class EChannelCloseReason : uint8
 };
 
 COREUOBJECT_API const TCHAR* LexToString(const EChannelCloseReason Value);
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

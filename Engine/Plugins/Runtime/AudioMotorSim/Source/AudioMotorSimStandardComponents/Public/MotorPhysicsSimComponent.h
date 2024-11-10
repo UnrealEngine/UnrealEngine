@@ -85,7 +85,3 @@ private:
 
 	float InterpGearRatio(const int32 InGear) const;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AudioMotorSimTypes.h"
-#endif

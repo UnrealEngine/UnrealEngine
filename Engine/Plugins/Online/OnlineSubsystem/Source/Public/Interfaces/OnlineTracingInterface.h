@@ -42,8 +42,3 @@ protected:
 
 	virtual void EndContextImpl(FName ContextName) = 0;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Containers/Array.h"
-#include "CoreMinimal.h"
-#endif

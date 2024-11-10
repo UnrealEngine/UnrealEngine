@@ -2118,7 +2118,3 @@ ONLINESUBSYSTEM_API FString ToDebugString(const IOnlinePartyJoinInfo& JoinInfo);
 ONLINESUBSYSTEM_API FString ToDebugString(const FOnlineKeyValuePairs<FString, FVariantData>& KeyValAttrs);
 /** Dump state about the party data for debugging */
 ONLINESUBSYSTEM_API FString ToDebugString(const FOnlinePartyData& PartyData);
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

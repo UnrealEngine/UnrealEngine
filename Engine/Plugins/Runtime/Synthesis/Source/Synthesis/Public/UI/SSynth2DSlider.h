@@ -200,9 +200,3 @@ private:
 	FOnFloatValueChanged OnValueChangedX;
 	FOnFloatValueChanged OnValueChangedY;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Styling/CoreStyle.h"
-#include "Styling/SlateTypes.h"
-#endif

@@ -102,9 +102,3 @@ private:
 	/** Shared implementation */
 	TSharedPtr<ImagePlateFrameCache::FImagePlateSequenceCache, ESPMode::ThreadSafe> Impl;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Async/Future.h"
-#include "CoreMinimal.h"
-#include "GameFramework/Actor.h"
-#endif

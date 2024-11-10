@@ -41,7 +41,3 @@ private:
 	/** Pointer to the view model that owns this sequence. */
 	TWeakPtr<FContextualAnimViewModel> ViewModelPtr;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

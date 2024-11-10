@@ -328,9 +328,3 @@ namespace Chaos
 		TSparseArray<TUniquePtr<TUserData>> UserDataMap_PT;
 	};
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "PhysicsInterfaceDeclaresCore.h"
-#include "UObject/WeakObjectPtr.h"
-#endif

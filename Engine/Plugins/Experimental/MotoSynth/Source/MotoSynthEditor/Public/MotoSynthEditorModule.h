@@ -20,7 +20,3 @@ public:
 private:
 	void RegisterMenus();
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Modules/ModuleManager.h"
-#endif

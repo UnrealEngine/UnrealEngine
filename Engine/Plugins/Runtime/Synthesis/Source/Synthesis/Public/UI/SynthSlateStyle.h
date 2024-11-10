@@ -88,13 +88,3 @@ protected:
 
 	static ISynthSlateResources* SynthSlateResources;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Brushes/SlateImageBrush.h"
-#include "Components/Widget.h"
-#include "CoreMinimal.h"
-#include "Styling/SlateStyle.h"
-#include "Styling/SlateTypes.h"
-#include "Widgets/SWidget.h"
-#endif

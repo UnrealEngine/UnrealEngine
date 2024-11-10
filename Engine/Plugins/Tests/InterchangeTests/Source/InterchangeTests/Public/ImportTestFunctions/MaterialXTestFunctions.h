@@ -30,8 +30,3 @@ public:
 	UFUNCTION(Exec, meta = (DisplayName = "MX: Check Input Is Connected"))
 	static FInterchangeTestFunctionResult CheckInputConnected(const UMaterialInterface* MaterialInterface, const FString& InputName, bool bIsConnected);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "ImportTestFunctionsBase.h"
-#include "InterchangeTestFunction.h"
-#endif

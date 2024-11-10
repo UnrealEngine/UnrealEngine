@@ -139,7 +139,3 @@ protected:
 	/** Whether or not the mesh is visible in the first Frame */
 	bool bFirstFrameVisibility;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Components.h"
-#endif

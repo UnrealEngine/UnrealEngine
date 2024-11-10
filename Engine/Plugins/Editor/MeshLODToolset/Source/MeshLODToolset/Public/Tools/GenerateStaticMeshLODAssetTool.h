@@ -341,12 +341,3 @@ protected:
 
 	bool ValidateSettings() const;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Drawing/PreviewGeometryActor.h"
-#include "ModelingOperators.h" //IDynamicMeshOperatorFactory
-#include "Physics/CollisionPropertySets.h"
-#include "PreviewMesh.h"
-#include "UObject/NoExportTypes.h"
-#endif

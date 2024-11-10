@@ -33,12 +33,6 @@
 #include "Traits/IsCharEncodingCompatibleWith.h"
 #include "UObject/NameTypes.h"
 #include "AutoRTFM/AutoRTFM.h"
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Async/TaskGraphInterfaces.h"
-#endif
-
-
 #include <atomic>
 
 class FCsvProfiler;

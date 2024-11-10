@@ -78,8 +78,3 @@ struct FMutableStateUIMetadata : public FMutableUIMetadata
 
 	friend FArchive& operator<<(FArchive& Ar, FMutableStateUIMetadata& Struct);
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "MuCO/UnrealPortabilityHelpers.h"
-#endif

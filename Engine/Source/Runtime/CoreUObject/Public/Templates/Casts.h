@@ -538,7 +538,3 @@ namespace UE::CoreUObject::Private
 }
 
 #define dynamic_cast UE::CoreUObject::Private::DynamicCast
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

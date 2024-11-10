@@ -17,7 +17,3 @@ public:
 	virtual bool ShouldShowInNewMenu() const override;
     //~ End UFactory Interface
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

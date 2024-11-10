@@ -532,7 +532,3 @@ inline TArray<FUniqueNetIdRepl> GetPartyMemberIds(const USocialParty* SocialPart
 	return {};
 }
 } // UE::OnlineFramework::Party
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "PartyBeaconState.h"
-#endif

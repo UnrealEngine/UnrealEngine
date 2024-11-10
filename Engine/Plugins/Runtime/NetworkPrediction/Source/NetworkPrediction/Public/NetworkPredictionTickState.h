@@ -148,7 +148,3 @@ struct FVariableTickState
 		return FServiceTimeStep{PendingFrame, PendingFrame+1, PendingFrameData.TotalMS + PendingFrameData.DeltaMS};
 	}
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "NetworkPredictionSimulation.h"
-#endif

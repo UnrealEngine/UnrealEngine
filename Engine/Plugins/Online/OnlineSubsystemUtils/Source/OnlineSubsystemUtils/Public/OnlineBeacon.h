@@ -131,8 +131,3 @@ protected:
 	/** overridden to return that player controllers are capable of RPCs */
 	ONLINESUBSYSTEMUTILS_API virtual bool HasNetOwner() const override;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Engine/PendingNetGame.h"
-#endif

@@ -73,13 +73,3 @@ struct SYNTHESIS_API FSynthKnobStyle : public FSlateWidgetStyle
 	FSynthKnobStyle& SetKnobSize(const ESynthKnobSize& InKnobSize){ KnobSize = InKnobSize; return *this; }
 
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Brushes/SlateImageBrush.h"
-#include "Components/Widget.h"
-#include "CoreMinimal.h"
-#include "Styling/SlateTypes.h"
-#include "UI/SynthSlateStyle.h"
-#include "Widgets/SWidget.h"
-#endif

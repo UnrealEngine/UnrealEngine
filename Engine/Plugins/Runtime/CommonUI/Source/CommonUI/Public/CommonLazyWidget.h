@@ -74,7 +74,3 @@ private:
 
 	FOnLazyContentChangedEvent OnContentChangedEvent;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Components/Widget.h"
-#endif

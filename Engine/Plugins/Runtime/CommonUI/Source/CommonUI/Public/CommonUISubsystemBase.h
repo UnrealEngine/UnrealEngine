@@ -54,8 +54,3 @@ private:
 
 	TWeakPtr<class IAnalyticsProviderET> AnalyticProviderWeakPtr;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Engine/DataTable.h"
-#include "Styling/SlateBrush.h"
-#endif

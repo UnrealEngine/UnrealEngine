@@ -292,9 +292,3 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TMap<TObjectPtr<UCommonInputActionDomain>, FActionDomainSortedRootList> ActionDomainRootNodes;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CommonInputBaseTypes.h"
-#include "CommonUIInputTypes.h"
-#include "Misc/Passkey.h"
-#endif

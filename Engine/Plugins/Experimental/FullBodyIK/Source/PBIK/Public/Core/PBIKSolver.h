@@ -306,8 +306,3 @@ private:
 	PBIK::FDebugDraw DebugDraw;
 	friend PBIK::FDebugDraw;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "PBIKBody.h"
-#include "PBIKConstraint.h"
-#endif

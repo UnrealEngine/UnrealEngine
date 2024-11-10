@@ -226,9 +226,3 @@ class AUDIOWIDGETS_API UAudioFrequencySlider : public UAudioSliderBase
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Curves/CurveFloat.h"
-#include "Styling/StyleColors.h"
-#include "Widgets/SWidget.h"
-#endif

@@ -6,23 +6,10 @@
 #include "CommonUIRichTextData.h"
 #include "NativeGameplayTags.h"
 #include "Styling/SlateBrush.h"
-
-class UMaterialInterface;
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CommonUITypes.h"
-#include "CoreMinimal.h"
-#include "GameplayTagContainer.h"
-#include "ICommonUIModule.h"
-#include "Templates/SharedPointer.h"
-#include "UObject/Object.h"
-#include "UObject/SoftObjectPath.h"
-#include "CommonTextBlock.h"
-#endif
-
 #include "CommonUISettings.generated.h"
 
 class UMaterial;
+class UMaterialInterface;
 
 COMMONUI_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_PlatformTrait_PlayInEditor);
 

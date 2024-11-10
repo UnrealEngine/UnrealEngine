@@ -23,11 +23,6 @@
 #include "String/HexToBytes.h"
 #include "Templates/UnrealTemplate.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Async/AsyncWork.h"
-#endif
-
-
 class FCbFieldView;
 class FCbWriter;
 class FMemoryImageWriter;

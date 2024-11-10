@@ -171,9 +171,3 @@ public:
 	UPROPERTY(transient)
 	FSubmixEffectDelaySettings DynamicSettings;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AudioEffect.h"
-#include "CoreMinimal.h"
-#include "DSP/Delay.h"
-#endif

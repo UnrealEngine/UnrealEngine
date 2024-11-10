@@ -36,8 +36,3 @@ ONLINESERVICESCOMMON_API void SerializeFromBuffer(FNboSerializeFromBuffer& Packe
 /* NboSerializerCommonSvc */ }
 
 /* UE::Online */ }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Online/NboSerializer.h"
-#include "Online/SessionsCommon.h"
-#endif

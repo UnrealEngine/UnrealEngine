@@ -50,8 +50,3 @@ protected:
 	UFUNCTION()
 	static const TArray<FName>& GetRegisteredPlatforms();
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CommonUITypes.h"
-#include "CoreMinimal.h"
-#endif

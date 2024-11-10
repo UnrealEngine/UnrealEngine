@@ -2,10 +2,6 @@
 
 #pragma once
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "SceneTextures.h"
-#endif
-
 /*
 * Stencil layout during basepass / deferred decals:
 *		BIT ID    | USE

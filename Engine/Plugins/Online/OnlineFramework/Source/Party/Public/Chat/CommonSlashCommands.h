@@ -66,10 +66,3 @@ private:
 	void HandleChannelCreated(USocialChatChannel& NewChannel);
 	void HandleChannelLeft(USocialChatChannel& LeavingChannel);
 };
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Chat/SocialChatChannel.h"
-#include "SocialTypes.h"
-#endif

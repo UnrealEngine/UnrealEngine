@@ -30,9 +30,3 @@ public:
 	static UConversationInstance* StartConversationFromGraph(const FGameplayTag& ConversationEntryTag, AActor* Instigator, const FGameplayTag& InstigatorTag,
 		AActor* Target, const FGameplayTag& TargetTag, const UConversationDatabase* Graph);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "ConversationInstance.h"
-#include "CoreMinimal.h"
-#include "GameplayTagContainer.h"
-#endif

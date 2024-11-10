@@ -328,7 +328,3 @@ private:
 	TBitArray<> InstanceBitArray; // Indices into DataStore->ServerRecv_IndependentTick that we are managing
 	TModelDataStore<ModelDef>* DataStore;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "NetworkPredictionSimulation.h"
-#endif

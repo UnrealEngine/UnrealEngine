@@ -16,8 +16,3 @@ public:
 	virtual uint32 GetCategories() override { return EAssetTypeCategories::Physics; }
 	virtual UThumbnailInfo* GetThumbnailInfo(UObject* Asset) const override;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Toolkits/IToolkitHost.h"
-#endif

@@ -262,8 +262,3 @@ public:
 	// The source action that this instance is created from
 	const UInputAction* GetSourceAction() const { return SourceAction; }
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "InputMappingQuery.h"
-#endif

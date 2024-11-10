@@ -132,13 +132,3 @@ protected:
 protected:
 	PROPERTY_BINDING_IMPLEMENTATION(float, Value);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Components/ContentWidget.h"
-#include "Components/TextBlock.h"
-#include "CoreMinimal.h"
-#include "UI/SSynthKnob.h"
-#include "UI/SSynthTooltip.h"
-#include "UI/SynthTypes.h"
-#include "Widgets/SWidget.h"
-#endif

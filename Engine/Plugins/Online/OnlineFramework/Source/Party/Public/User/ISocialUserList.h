@@ -103,7 +103,3 @@ public:
 
 	virtual void SetAllowSortDuringUpdate(bool bIsEnabled) = 0;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "SocialUser.h"
-#endif

@@ -108,8 +108,3 @@ private:
 	/** True until the async task completes, then false */
 	bool bShouldTick;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Engine/EngineTypes.h"
-#endif

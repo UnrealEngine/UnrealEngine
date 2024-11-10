@@ -130,7 +130,3 @@ private:
 	FNumericProperty* UnderlyingProp; // The property which represents the underlying type of the enum
 	TObjectPtr<UEnum> Enum; // The enum represented by this property
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

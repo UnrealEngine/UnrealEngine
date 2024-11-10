@@ -125,7 +125,3 @@ namespace Chaos
 	template<EThreadContext Id>
 	using TThreadRigidParticle = std::conditional_t<Id == EThreadContext::External, FPBDRigidParticle, FPBDRigidParticleHandle>;
 }
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Framework/Threading.h"
-#endif

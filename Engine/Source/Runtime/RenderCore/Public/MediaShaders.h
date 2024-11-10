@@ -6,28 +6,6 @@
 #include "GlobalShader.h"
 #include "ShaderParameterStruct.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Math/Color.h"
-#include "Math/Matrix.h"
-#include "Math/UnrealMathSSE.h"
-#include "Math/Vector.h"
-#include "Math/Vector2D.h"
-#include "Math/Vector4.h"
-#include "PipelineStateCache.h"
-#include "RHI.h"
-#include "RHICommandList.h"
-#include "RHIDefinitions.h"
-#include "RenderGraphDefinitions.h"
-#include "RenderResource.h"
-#include "Serialization/MemoryLayout.h"
-#include "Shader.h"
-#include "ShaderParameterMacros.h"
-#include "ShaderPermutation.h"
-#include "ShaderPermutation.h"
-#include "Templates/RefCounting.h"
-#include "Templates/UnrealTemplate.h"
-#endif
-
 class FPointerTableBase;
 class FRDGBuilder;
 class FRDGTexture;

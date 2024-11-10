@@ -59,8 +59,3 @@ private:
 	// Used to remap materials into the compact list so we can use MIDs
 	TArray<TArray<int32>> MaterialRemapTable;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "GeometryCacheComponent.h"
-#endif

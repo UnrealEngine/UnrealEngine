@@ -40,10 +40,3 @@ public:
 	static void SetValueAsGameplayTagForBlackboardComp(UBlackboardComponent* BlackboardComp, const FName& KeyName, FGameplayTagContainer GameplayTagValue);
 
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "BehaviorTree/BehaviorTreeTypes.h"
-#include "CoreMinimal.h"
-#include "GameplayBehavior.h"
-#include "GameplayTagContainer.h"
-#endif

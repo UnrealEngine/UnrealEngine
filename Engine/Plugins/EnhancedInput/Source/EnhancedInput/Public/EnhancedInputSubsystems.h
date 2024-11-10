@@ -154,9 +154,3 @@ protected:
 	UPROPERTY(Transient) 
 	TMap<TObjectPtr<const UInputAction>, FInjectedInput> ContinuouslyInjectedInputs;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "EnhancedInputWorldProcessor.h"
-#include "Subsystems/EngineSubsystem.h"
-#endif

@@ -23,7 +23,3 @@ public:
 	virtual void StartOutput() = 0;
 	virtual void StopOutput() = 0;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AudioMotorSimTypes.h"
-#endif

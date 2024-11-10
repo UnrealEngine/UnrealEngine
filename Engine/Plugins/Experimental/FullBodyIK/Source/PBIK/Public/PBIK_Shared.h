@@ -108,8 +108,3 @@ struct PBIK_API FPBIKBoneSetting
 		Settings.PreferredAngles.Roll = PreferredAngles.X;
 	}
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Core/PBIKSolver.h"
-#include "CoreMinimal.h"
-#endif

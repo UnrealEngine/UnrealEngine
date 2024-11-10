@@ -27,10 +27,6 @@
 #include "EngineStats.h"
 #include "SlateGlobals.h"
 #include "Animation/WidgetAnimationEvents.h"
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Blueprint/WidgetBlueprintGeneratedClass.h"
-#endif
-
 #include "UserWidget.generated.h"
 
 class Error;

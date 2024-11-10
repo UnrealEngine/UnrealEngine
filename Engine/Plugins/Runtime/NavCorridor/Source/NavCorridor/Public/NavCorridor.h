@@ -145,8 +145,3 @@ struct NAVCORRIDOR_API FNavCorridor : public TSharedFromThis<FNavCorridor>
 	/** Portal points defining the corridor. */
 	TArray<FNavCorridorPortal> Portals;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "NavMesh/NavMeshPath.h"
-#include "NavigationData.h"
-#endif

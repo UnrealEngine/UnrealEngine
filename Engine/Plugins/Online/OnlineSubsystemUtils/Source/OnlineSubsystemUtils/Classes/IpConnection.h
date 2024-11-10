@@ -147,8 +147,3 @@ protected:
 	 */
 	virtual void HandleConnectionTimeout(const FString& ErrorStr) override;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Async/TaskGraphInterfaces.h"
-#include "SocketTypes.h"
-#endif

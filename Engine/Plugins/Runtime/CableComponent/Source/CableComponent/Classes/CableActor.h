@@ -15,7 +15,3 @@ class CABLECOMPONENT_API ACableActor : public AActor
 	UPROPERTY(Category=Cable, VisibleAnywhere, BlueprintReadOnly)
 	TObjectPtr<class UCableComponent> CableComponent;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

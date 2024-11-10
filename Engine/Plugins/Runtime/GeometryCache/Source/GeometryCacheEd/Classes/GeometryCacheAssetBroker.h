@@ -14,7 +14,3 @@ public:
 	virtual UObject* GetAssetFromComponent(UActorComponent* InComponent) override;
 	// End IComponentAssetBroker Implementation
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

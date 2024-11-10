@@ -169,10 +169,3 @@ private:
 	TMap<UObject*, FDelegateHandle> DelegateHandles;
 #endif
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "DSP/Dsp.h"
-#include "EffectConvolutionReverb.h"
-#endif

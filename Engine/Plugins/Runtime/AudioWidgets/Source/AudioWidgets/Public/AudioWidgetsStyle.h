@@ -23,9 +23,3 @@ private:
 	FAudioWidgetsStyle();
 	~FAudioWidgetsStyle();
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Styling/SlateStyleMacros.h"
-#include "Styling/SlateStyleRegistry.h"
-#include "Styling/SlateTypes.h"
-#endif

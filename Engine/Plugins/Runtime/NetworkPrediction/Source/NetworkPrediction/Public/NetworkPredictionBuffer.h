@@ -234,8 +234,3 @@ struct TNetworkPredictionBuffer<ElementType, true>
 private:
 	ElementType Element;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Containers/ArrayView.h"
-#include "Containers/UnrealString.h"
-#endif

@@ -23,8 +23,3 @@ private:
 	void HandlePreSavePackage(UPackage* Package, FObjectPreSaveContext ObjectSaveContext);
 	void HandleBeginPIE(bool bIsSimulating);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "Modules/ModuleManager.h"
-#endif

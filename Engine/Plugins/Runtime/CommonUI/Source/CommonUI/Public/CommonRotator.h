@@ -98,11 +98,3 @@ protected:
 	/** The index of the current text item */
 	int32 SelectedIndex;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CommonBorder.h"
-#include "CommonTextBlock.h"
-#include "CommonUITypes.h"
-#include "CommonUserWidget.h"
-#include "Types/NavigationMetaData.h"
-#endif

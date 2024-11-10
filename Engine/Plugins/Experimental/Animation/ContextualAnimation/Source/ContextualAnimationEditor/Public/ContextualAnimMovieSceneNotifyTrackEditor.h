@@ -81,9 +81,3 @@ public:
 
 	static void PaintNotifyName(FSequencerSectionPainter& Painter, int32 LayerId, const FString& InEventString, float PixelPos, bool bIsEventValid);
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "BoneContainer.h"
-#include "ContextualAnimTypes.h"
-#include "CoreMinimal.h"
-#endif

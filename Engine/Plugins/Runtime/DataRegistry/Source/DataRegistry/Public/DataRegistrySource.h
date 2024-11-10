@@ -188,9 +188,3 @@ protected:
 	/** Delegate handle for OnNewAssetSearchRoot */
 	FDelegateHandle NewAssetSearchRootHandle;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "AssetRegistry/AssetData.h"
-#include "Templates/SubclassOf.h"
-#endif

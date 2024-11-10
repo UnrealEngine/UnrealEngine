@@ -182,10 +182,3 @@ namespace JacobianIK
 		FCalculateTargetVectorDelegate OnCalculateTargetVector,
 		const FSolverParameter& SolverParam);
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "FBIKConstraint.h"
-#include "UObject/ObjectMacros.h"
-#endif

@@ -646,7 +646,3 @@ protected:
 	// Return true if the given path corresponds to a material or texture in SourceMaterials
 	bool IsSourceAsset(const FString& AssetPath) const;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Graphs/GenerateMeshLODGraph.h"
-#endif

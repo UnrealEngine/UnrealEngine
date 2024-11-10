@@ -215,7 +215,3 @@ private:
 	/** Mapping of beacon types to the OnBeaconConnected delegates */
 	TMap<FString, FOnBeaconConnected> OnBeaconConnectedMapping;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

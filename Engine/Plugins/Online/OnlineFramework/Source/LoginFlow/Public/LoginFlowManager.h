@@ -111,8 +111,3 @@ private:
 	/** Properties related to the current account creation attempt */
 	TUniquePtr<FAccountCreationFlowProperties> PendingAccountCreation;
 };
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "ILoginFlowModule.h"
-#endif

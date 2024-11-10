@@ -215,11 +215,3 @@ public:
 private:
 	static TUniquePtr<FVariantManager> VariantManager;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CapturableProperty.h"
-#include "CoreMinimal.h"
-#include "Variant.h"
-#include "VariantManager.h"
-#include "VariantSet.h"
-#endif

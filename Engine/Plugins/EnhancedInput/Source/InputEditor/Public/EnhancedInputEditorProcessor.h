@@ -49,7 +49,3 @@ protected:
 	/** The value of the mouse cursor from the most recent mouse event */
 	FVector2D CachedCursorDelta = FVector2D::ZeroVector;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif

@@ -209,7 +209,3 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UWidget> LocalUMGWidget;
 };
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "Templates/NonNullPointer.h"
-#endif

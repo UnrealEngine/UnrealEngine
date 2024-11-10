@@ -51,11 +51,3 @@ private:
 	// @todo document
 	void ApplyClip( bool InSplit, bool InFlipNormal );
 };
-
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "InputCoreTypes.h"
-#endif

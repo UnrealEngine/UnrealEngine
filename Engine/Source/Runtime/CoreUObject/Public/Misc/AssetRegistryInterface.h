@@ -13,10 +13,6 @@
 #include "UObject/NameTypes.h"
 #include "UObject/TopLevelAssetPath.h"
 
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#endif
-
 class FLinkerSave;
 class FStructuredArchiveRecord;
 class ITargetPlatform;

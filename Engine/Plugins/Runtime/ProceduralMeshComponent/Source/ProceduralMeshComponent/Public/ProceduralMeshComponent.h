@@ -345,10 +345,3 @@ private:
 
 	friend class FProceduralMeshSceneProxy;
 };
-
-
-
-#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_2
-#include "CoreMinimal.h"
-#include "PhysicsEngine/ConvexElem.h"
-#endif
