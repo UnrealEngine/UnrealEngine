@@ -12,7 +12,6 @@ using EpicGames.Horde.Common;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Logs;
 using EpicGames.Horde.Streams;
-using HordeCommon;
 using HordeCommon.Rpc.Messages;
 using HordeCommon.Rpc.Tasks;
 using HordeServer.Acls;
@@ -1037,7 +1036,7 @@ namespace HordeServer.Jobs
 
 				// The changelist number to display the badge for
 				int change;
-				if (label.Change == RpcLabelChange.Code)
+				if (label.Change == LabelChange.Code)
 				{
 					change = job.CodeCommitId?.GetPerforceChange() ?? 0;
 				}

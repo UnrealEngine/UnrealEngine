@@ -5,7 +5,6 @@ using EpicGames.Core;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
-using HordeCommon;
 using HordeServer.Server;
 using Microsoft.Extensions.Caching.Memory;
 using MongoDB.Bson;
@@ -160,7 +159,7 @@ namespace HordeServer.Jobs.Graphs
 			public string? UgsProject { get; set; }
 
 			[BsonIgnoreIfNull]
-			public RpcLabelChange Change { get; set; }
+			public LabelChange Change { get; set; }
 
 			public List<NodeRef> RequiredNodes { get; set; }
 			public List<NodeRef> IncludedNodes { get; set; }
@@ -174,7 +173,7 @@ namespace HordeServer.Jobs.Graphs
 				IncludedNodes = new List<NodeRef>();
 			}
 
-			public Label(string? dashboardName, string? dashboardCategory, string? ugsName, string? ugsProject, RpcLabelChange change, List<NodeRef> requiredNodes, List<NodeRef> includedNodes)
+			public Label(string? dashboardName, string? dashboardCategory, string? ugsName, string? ugsProject, LabelChange change, List<NodeRef> requiredNodes, List<NodeRef> includedNodes)
 			{
 				DashboardName = dashboardName;
 				DashboardCategory = dashboardCategory;

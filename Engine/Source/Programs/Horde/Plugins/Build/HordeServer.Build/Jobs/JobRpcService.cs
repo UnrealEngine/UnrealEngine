@@ -687,7 +687,7 @@ namespace HordeServer.Jobs
 					newLabel.DashboardCategory = String.IsNullOrEmpty(label.DashboardCategory) ? null : label.DashboardCategory;
 					newLabel.UgsName = String.IsNullOrEmpty(label.UgsName) ? null : label.UgsName;
 					newLabel.UgsProject = String.IsNullOrEmpty(label.UgsProject) ? null : label.UgsProject;
-					newLabel.Change = label.Change;
+					newLabel.Change = (LabelChange)label.Change;
 					newLabel.RequiredNodes = label.RequiredNodes.ToList();
 					newLabel.IncludedNodes = label.IncludedNodes.ToList();
 					newLabels.Add(newLabel);

@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using System.Collections.Generic;
 using EpicGames.Horde.Issues;
-using HordeServer.Utilities;
 
 namespace HordeServer.Jobs.Graphs
 {
@@ -51,7 +52,7 @@ namespace HordeServer.Jobs.Graphs
 	/// <summary>
 	/// Set of annotations for a node
 	/// </summary>
-	public class NodeAnnotations : CaseInsensitiveDictionary<string>, IReadOnlyNodeAnnotations
+	public class NodeAnnotations : Dictionary<string, string>, IReadOnlyNodeAnnotations
 	{
 		/// <summary>
 		/// Empty annotation dictionary
@@ -83,6 +84,7 @@ namespace HordeServer.Jobs.Graphs
 		/// Constructor
 		/// </summary>
 		public NodeAnnotations()
+			: base(StringComparer.OrdinalIgnoreCase)
 		{
 		}
 
@@ -91,6 +93,7 @@ namespace HordeServer.Jobs.Graphs
 		/// </summary>
 		/// <param name="annotations"></param>
 		public NodeAnnotations(IReadOnlyDictionary<string, string> annotations)
+			: this()
 		{
 			Merge(annotations);
 		}

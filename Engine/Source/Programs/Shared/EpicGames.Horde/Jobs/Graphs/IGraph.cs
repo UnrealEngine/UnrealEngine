@@ -1,12 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using EpicGames.Core;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Jobs;
-using HordeCommon;
-using MongoDB.Bson.Serialization.Attributes;
+//using HordeCommon;
+//using MongoDB.Bson.Serialization.Attributes;
 
 #pragma warning disable CA2227 // Change x to be read-only by removing the property setter
 
@@ -261,7 +264,6 @@ namespace HordeServer.Jobs.Graphs
 		/// <summary>
 		/// Private constructor for serialization
 		/// </summary>
-		[BsonConstructor]
 		private NodeRef()
 		{
 			GroupIdx = 0;
@@ -352,6 +354,22 @@ namespace HordeServer.Jobs.Graphs
 	}
 
 	/// <summary>
+	/// Change at which to display a label
+	/// </summary>
+	public enum LabelChange
+	{
+		/// <summary>
+		/// The current changelist
+		/// </summary>
+		Current = 0,
+
+		/// <summary>
+		/// The last code changelist
+		/// </summary>
+		Code = 1
+	}
+
+	/// <summary>
 	/// Label indicating the status of a set of nodes
 	/// </summary>
 	public interface ILabel
@@ -379,7 +397,7 @@ namespace HordeServer.Jobs.Graphs
 		/// <summary>
 		/// Which change to display the label on
 		/// </summary>
-		public RpcLabelChange Change { get; }
+		public LabelChange Change { get; }
 
 		/// <summary>
 		/// List of required nodes for the aggregate to be valid
@@ -649,7 +667,7 @@ namespace HordeServer.Jobs.Graphs
 		/// <summary>
 		/// Which change the label applies to
 		/// </summary>
-		public RpcLabelChange Change { get; set; }
+		public LabelChange Change { get; set; }
 
 		/// <summary>
 		/// Nodes which must be part of the job for the aggregate to be valid
