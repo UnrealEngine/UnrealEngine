@@ -274,7 +274,8 @@ namespace UnrealBuildTool
 				{
 					ModePreference = _connectionMode,
 					Encryption = _encryption,
-					Ports = { { UbaPortName, UbaPort }, { UbaProxyPortName, UbaProxyPort } }
+					Ports = { { UbaPortName, UbaPort }, { UbaProxyPortName, UbaProxyPort } },
+					InactivityTimeoutMs = 90000
 				};
 				
 				await ResolveClusterIdAsync(hordeConfig, requirements, requestId, cmr, workerLogger, cancellationToken);
