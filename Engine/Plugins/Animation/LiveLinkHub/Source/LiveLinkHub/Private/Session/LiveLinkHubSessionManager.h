@@ -10,6 +10,7 @@
 #include "Engine/Engine.h"
 #include "HAL/CriticalSection.h"
 #include "IDesktopPlatform.h"
+#include "ILiveLinkRecordingSessionInfo.h"
 #include "LiveLinkHubClient.h"
 #include "LiveLinkHubLog.h"
 #include "LiveLinkSourceSettings.h"
@@ -56,15 +57,21 @@ public:
 };
 
 class FLiveLinkHubSessionManager : public ILiveLinkHubSessionManager
+	, public ILiveLinkRecordingSessionInfo
 {
 public:
 	FLiveLinkHubSessionManager()
 	{
+		IModularFeatures::Get().RegisterModularFeature(ILiveLinkRecordingSessionInfo::GetModularFeatureName(), this);
+
 		FScopeLock Lock(&CurrentSessionCS);
 		CurrentSession = MakeShared<FLiveLinkHubSession>(OnClientAddedToSessionDelegate, OnClientRemovedFromSessionDelegate);
 	}
 
-	virtual ~FLiveLinkHubSessionManager() override = default;
+	virtual ~FLiveLinkHubSessionManager() override
+	{
+		IModularFeatures::Get().UnregisterModularFeature(ILiveLinkRecordingSessionInfo::GetModularFeatureName(), this);
+	}
 
 	//~ Begin LiveLinkHubSessionManager
 	virtual FOnClientAddedToSession& OnClientAddedToSession() override
@@ -217,9 +224,97 @@ public:
 	virtual const FString& GetLastConfigPath() const override
 	{
 		return LastConfigPath;
-	}
-	
+	}	
 	//~ End LiveLinkHubSessionManager
+
+	//~ Begin ILiveLinkRecordingSessionInfo interface
+	virtual FString GetSessionName() const override
+	{
+		FScopeLock Lock(&CurrentSessionCS);
+		if (ensure(CurrentSession))
+		{
+			return CurrentSession->SessionData->RecordingSessionName;
+		}
+
+		return FString();
+	}
+
+	virtual FString GetSlateName() const override
+	{
+		FScopeLock Lock(&CurrentSessionCS);
+		if (ensure(CurrentSession))
+		{
+			return CurrentSession->SessionData->RecordingSlateName;
+		}
+
+		return FString();
+	}
+
+	virtual int32 GetTakeNumber() const override
+	{
+		FScopeLock Lock(&CurrentSessionCS);
+		if (ensure(CurrentSession))
+		{
+			return CurrentSession->SessionData->RecordingTakeNumber;
+		}
+
+		return -1;
+	}
+
+	virtual bool SetSessionName(FStringView InSessionName) override
+	{
+		FScopeLock Lock(&CurrentSessionCS);
+		if (ensure(CurrentSession))
+		{
+			CurrentSession->SessionData->RecordingSessionName = InSessionName;
+			OnSessionNameChangedDelegate.Broadcast(InSessionName);
+			return true;
+		}
+
+		return false;
+	}
+
+	virtual bool SetSlateName(FStringView InSlateName) override
+	{
+		FScopeLock Lock(&CurrentSessionCS);
+		if (ensure(CurrentSession))
+		{
+			CurrentSession->SessionData->RecordingSlateName = InSlateName;
+			OnSlateNameChangedDelegate.Broadcast(InSlateName);
+			return true;
+		}
+
+		return false;
+	}
+
+	virtual bool SetTakeNumber(int32 InTakeNumber) override
+	{
+		FScopeLock Lock(&CurrentSessionCS);
+		if (ensure(CurrentSession))
+		{
+			CurrentSession->SessionData->RecordingTakeNumber = InTakeNumber;
+			OnTakeNumberChangedDelegate.Broadcast(InTakeNumber);
+			return true;
+		}
+
+		return false;
+	}
+
+	virtual FOnSessionStringChanged& OnSessionNameChanged() override
+	{
+		return OnSessionNameChangedDelegate;
+	}
+
+	virtual FOnSessionStringChanged& OnSlateNameChanged() override
+	{
+		return OnSlateNameChangedDelegate;
+	}
+
+	virtual FOnSessionIntChanged& OnTakeNumberChanged() override
+	{
+		return OnTakeNumberChangedDelegate;
+	}
+	//~ End ILiveLinkRecordingSessionInfo interface
 
 private:
 	/** Load a session from disk and restore its content. */
@@ -310,14 +405,28 @@ private:
 private:
 	/** Session that holds the current configuration of the hub (Clients, sources, subjects). */
 	TSharedPtr<FLiveLinkHubSession> CurrentSession;
+
 	/** Last path where we saved a session config file. */
 	FString LastConfigPath;
+
 	/** Delegate triggered when a client is added to the current session. */
 	FOnClientAddedToSession OnClientAddedToSessionDelegate;
+
 	/** Delegate triggered when a client is removed from the current session. */
 	FOnClientRemovedFromSession OnClientRemovedFromSessionDelegate;
+
 	/** Delegate triggered when the current session is changed. */
 	FOnActiveSessionChanged OnActiveSessionChangedDelegate;
+
+	/** Delegate triggered when the recording session name is changed. */
+	FOnSessionStringChanged OnSessionNameChangedDelegate;
+
+	/** Delegate triggered when the recording slate name is changed. */
+	FOnSessionStringChanged OnSlateNameChangedDelegate;
+
+	/** Delegate triggered when the recording take number is changed. */
+	FOnSessionIntChanged OnTakeNumberChangedDelegate;
+
 	/** Critical section used to synchronize access to the current session. */
 	mutable FCriticalSection CurrentSessionCS;
 };

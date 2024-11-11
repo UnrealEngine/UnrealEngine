@@ -11,6 +11,7 @@
 #include "Recording/LiveLinkHubRecordingController.h"
 #include "SLiveLinkHubSettings.h"
 #include "SLiveLinkHubStatusBar.h"
+#include "SLiveLinkRecordingSessionInfo.h"
 #include "SLiveLinkTimecode.h"
 
 #include "Widgets/Images/SImage.h"
@@ -18,6 +19,7 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/STimecode.h"
 #include "Widgets/Text/STextBlock.h"
@@ -91,16 +93,15 @@ void SLiveLinkHubTabViewBase::Construct(const FArguments& InArgs)
 					]
 #endif
 					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Right)
 					.VAlign(VAlign_Center)
+					.FillWidth(1.0)
 					[
 						SNew(SHorizontalBox)
 						+ SHorizontalBox::Slot()
-						.Padding(2.f)
-						.VAlign(VAlign_Center)
 						.AutoWidth()
+						.VAlign(VAlign_Center)
 						[
-							LiveLinkHub->GetRecordingController()->MakeRecordToolbarEntry()
+							SNew(SLiveLinkTimecode)
 						]
 						+ SHorizontalBox::Slot()
 						.Padding(2.f)
@@ -111,10 +112,35 @@ void SLiveLinkHubTabViewBase::Construct(const FArguments& InArgs)
 							.Orientation(Orient_Vertical)
 						]
 						+ SHorizontalBox::Slot()
-						.AutoWidth()
-	                    .VAlign(VAlign_Center)
+						.FillWidth(1.0)
 						[
-							SNew(SLiveLinkTimecode)
+							SNew(SSpacer)
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.VAlign(VAlign_Center)
+						[
+							SNew(SLiveLinkRecordingSessionInfo)
+						]
+						+ SHorizontalBox::Slot()
+						.Padding(2.f)
+						.VAlign(VAlign_Center)
+						.AutoWidth()
+						[
+							SNew(SSeparator)
+							.Orientation(Orient_Vertical)
+						]
+						+ SHorizontalBox::Slot()
+						.FillWidth(1.0)
+						[
+							SNew(SSpacer)
+						]
+						+ SHorizontalBox::Slot()
+						.Padding(2.f)
+						.VAlign(VAlign_Center)
+						.AutoWidth()
+						[
+							LiveLinkHub->GetRecordingController()->MakeRecordToolbarEntry()
 						]
 						+ SHorizontalBox::Slot()
 						.Padding(2.f)

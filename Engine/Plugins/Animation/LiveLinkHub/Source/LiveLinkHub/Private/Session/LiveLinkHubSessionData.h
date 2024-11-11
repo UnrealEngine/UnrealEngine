@@ -38,6 +38,18 @@ public:
 	UPROPERTY()
 	FLiveLinkHubCustomTimeStepSettings CustomTimeStepSettings;
 
+	/** Recording metadata - session name */
+	UPROPERTY()
+	FString RecordingSessionName;
+
+	/** Recording metadata - slate name */
+	UPROPERTY()
+	FString RecordingSlateName;
+
+	/** Recording metadata - take number */
+	UPROPERTY()
+	int32 RecordingTakeNumber;
+
 	/** Whether the hub should be used as a timecode source for connected clients. */
 	UPROPERTY()
 	bool bUseLiveLinkHubAsTimecodeSource = false;
