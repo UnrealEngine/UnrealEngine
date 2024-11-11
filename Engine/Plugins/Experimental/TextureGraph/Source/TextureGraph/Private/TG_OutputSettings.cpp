@@ -83,3 +83,18 @@ void FTG_OutputSettings::Initialize(FString PathName,FName InName /*= "Output"*/
 	FolderPath = FName(DefaultDirectory);
 	TextureFormat = ETG_TextureFormat::BGRA8;
 }
+
+FArchive& operator<<(FArchive& Ar, FTG_OutputSettings& T)
+{
+	Ar << T.BaseName;
+	Ar << T.OutputName;
+	Ar << T.FolderPath;
+	Ar << T.Width;
+	Ar << T.Height;
+	Ar << T.TextureFormat;
+	Ar << T.TexturePresetType;
+	Ar << T.LODGroup;
+	Ar << T.Compression;
+	Ar << T.bSRGB;
+	return Ar;
+}

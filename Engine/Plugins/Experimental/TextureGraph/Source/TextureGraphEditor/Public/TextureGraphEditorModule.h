@@ -14,6 +14,7 @@ class FTG_EditorGraphNodeFactory;
 class FTG_EditorGraphPanelPinFactory;
 typedef TArray<TSharedPtr<IAssetTypeActions>> AssetTypeActionsArray;
 extern const FName TG_EditorAppIdentifier;
+extern const FName TG_InstanceEditorAppIdentifier;
 
 class TEXTUREGRAPHEDITOR_API FTextureGraphEditorModule : public IModuleInterface
 {

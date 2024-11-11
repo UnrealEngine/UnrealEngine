@@ -237,6 +237,11 @@ TSharedRef<SDockTab> FTG_InstanceImpl::SpawnTab_TG_Properties(const FSpawnTabArg
 		[
 			DetailsView.ToSharedRef()
 		];
+
+	if (TextureGraphInstance)
+	{
+		DetailsView->SetObject(TextureGraphInstance, true);
+	}
 	return DetailsTab.ToSharedRef();
 }
 
@@ -662,7 +667,6 @@ void FTG_InstanceImpl::UpdateExportSettingsUI()
 }
 void FTG_InstanceImpl::UpdateParametersUI()
 {
-	
 	// Create a new object to set for the view.
 	Parameters = NewObject<UTG_Parameters>();
 
@@ -985,6 +989,9 @@ TSharedRef<SDockTab> FTG_ExporterUtility::CreateTGExporterTab(const FSpawnTabArg
 
 void FTG_ExporterUtility::SetTextureGraphToExport(UTextureGraphBase* InTextureGraph)
 {
+	// force open export window
+	FGlobalTabmanager::Get()->TryInvokeTab(FTG_EditorTabs::TextureExporterTabId);
+	
 	if (InTextureGraph->IsA<UTextureGraph>())
 	{
 		TextureGraphInstance = NewObject<UTextureGraphInstance>();
@@ -998,15 +1005,9 @@ void FTG_ExporterUtility::SetTextureGraphToExport(UTextureGraphBase* InTextureGr
 		{
 			TextureGraphInstance->Construct(FString());
 		}
+		TextureGraphInstance->Initialize();
 	}
-	
-	// force open export window
-	FGlobalTabmanager::Get()->TryInvokeTab(FTG_EditorTabs::TextureExporterTabId);
-	
-	
-	
 	Impl->SetTextureGraphToExport(TextureGraphInstance);
-	
 }
 
 #undef LOCTEXT_NAMESPACE 

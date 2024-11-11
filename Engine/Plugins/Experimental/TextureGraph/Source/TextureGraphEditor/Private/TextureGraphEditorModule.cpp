@@ -25,6 +25,7 @@
 #define LOCTEXT_NAMESPACE "FTextureGraphEditorModule"
 
 const FName TG_EditorAppIdentifier = FName(TEXT("TG_EditorApp"));
+const FName TG_InstanceEditorAppIdentifier = FName(TEXT("TG_InstanceEditorApp"));
 
 void FTextureGraphEditorModule::StartupModule()
 {

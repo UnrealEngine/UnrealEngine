@@ -43,7 +43,6 @@ bool FTG_Argument::IsArray() const
 {
 	return CPPTypeName == TEXT("FTG_VariantArray");
 }
-
 bool FTG_Argument::IsVariant() const
 {
 	if (CPPTypeName == TEXT("FTG_Variant"))

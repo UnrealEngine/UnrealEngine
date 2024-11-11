@@ -40,8 +40,16 @@ void UTextureGraphInstance::Construct(FString InName)
 
 void UTextureGraphInstance::CopyParamsToRuntimeGraph()
 {
-	check (RuntimeGraph);
 	RuntimeGraph->SetInputParamsFromVarMap(InputParams);
+
+	if (!OutputSettingsMap.IsEmpty())
+	{
+		RuntimeGraph->SetOutputSettings(OutputSettingsMap);
+	}
+	else
+	{
+		UpdateOutputSettingsFromGraph();
+	}
 }
 
 void UTextureGraphInstance::Update(MixUpdateCyclePtr InCycle)
@@ -54,14 +62,11 @@ void UTextureGraphInstance::Update(MixUpdateCyclePtr InCycle)
 
 	// Now Evaluate the Graph!
 	FTG_EvaluationContext EvaluationContext;
-	EvaluationContext.Inputs = InputParams;
 	EvaluationContext.Cycle = InCycle;
 	EvaluationContext.Cycle->PushMix(this);
 	
 	if (Graph()->Validate(InCycle))
 		Graph()->Evaluate(&EvaluationContext);
-	
-	InputParams = Graph()->GetInputParamsVarMap();
 	
 	EvaluationContext.Cycle->PopMix();
 	
@@ -83,16 +88,52 @@ void UTextureGraphInstance::SetParent(const TObjectPtr<UTextureGraphBase>& Paren
 		RuntimeGraph = TStrongObjectPtr<UTG_Graph>(DuplicateObject(Parent->Graph(), GetTransientPackage()));
 		Settings = DuplicateObject(Parent->GetSettings(), this);
 
-		// copy InputParams from Parent if it is an instance
+		// copy InputParams and ExportSettings from Parent if it is an instance
 		if (Parent.IsA<UTextureGraphInstance>())
 		{
-			InputParams = Cast<UTextureGraphInstance>(Parent)->InputParams;	
+			InputParams = Cast<UTextureGraphInstance>(Parent)->InputParams;
+			OutputSettingsMap = Cast<UTextureGraphInstance>(Parent)->OutputSettingsMap;
 		}
 		else
 		{
 			InputParams = Graph()->GetInputParamsVarMap();
+			
+			// recreate fresh output settings from graph
+			UpdateOutputSettingsFromGraph();
 		}
 	}
+}
+
+void UTextureGraphInstance::PreSave(FObjectPreSaveContext SaveContext)
+{
+	Super::PreSave(SaveContext);
+
+	// save local param changes from graph updates before saving
+	InputParams = Graph()->GetInputParamsVarMap();
+	UpdateOutputSettingsFromGraph();
+}
+
+bool UTextureGraphInstance::CheckOutputSettingsMatch(const TObjectPtr<UTextureGraphBase>& Parent) const
+{
+	if (OutputSettingsMap.IsEmpty())
+		return false;
+
+	FTG_Ids OutputIds = Parent->Graph()->GetOutputParamIds();
+
+	if (OutputIds.Num() != OutputSettingsMap.Num())
+		return false;
+
+	bool returnValue = true;
+	for(FTG_Id OutputId : OutputIds)
+	{
+		returnValue &= OutputSettingsMap.Contains(OutputId);
+	}
+	return returnValue;
+}
+void UTextureGraphInstance::UpdateOutputSettingsFromGraph()
+{
+	Graph()->CollectOutputSettings(OutputSettingsMap);
+	//TODO: Keep values if names match
 }
 
 UTG_Graph* UTextureGraphInstance::Graph()

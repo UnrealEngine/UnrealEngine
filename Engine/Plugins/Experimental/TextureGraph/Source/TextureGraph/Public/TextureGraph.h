@@ -84,8 +84,11 @@ private:
 	TStrongObjectPtr<UTG_Graph>	RuntimeGraph;		// The runtime graph instance to use for the sub-graph
 public:
 	
-	UPROPERTY(EditAnywhere, Category=TextureGraphInstance)
+	UPROPERTY()
 	FTG_VarMap InputParams;
+
+	UPROPERTY()
+	TMap<FTG_Id, FTG_OutputSettings> OutputSettingsMap;
 	
 	/** Parent Texture Graph. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=TextureGraphInstance, AssetRegistrySearchable)
@@ -95,9 +98,15 @@ public:
 
 	void CopyParamsToRuntimeGraph();
 	void Update(MixUpdateCyclePtr InCycle) override;
-	void SetParent(const TObjectPtr<UTextureGraphBase>& Parent);
+	bool CheckOutputSettingsMatch(const TObjectPtr<UTextureGraphBase>& Parent) const;
+	void UpdateOutputSettingsFromGraph();
 	
-	virtual const UTG_Graph* Graph() const override { return RuntimeGraph.Get(); };
+	void SetParent(const TObjectPtr<UTextureGraphBase>& Parent);
+
+	// Override PreSave method of UObject
+	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+	
+	virtual const UTG_Graph* Graph() const override { return RuntimeGraph.Get(); }
 	virtual UTG_Graph* Graph() override;
 	void Initialize();
 };

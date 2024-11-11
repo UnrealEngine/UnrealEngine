@@ -9,6 +9,8 @@
 #include "TG_Node.h"
 
 #include <functional>
+
+#include "TG_OutputSettings.h"
 #include "TG_Graph.generated.h"
 
 // Graph Traversal
@@ -159,7 +161,7 @@ public:
     // Connect a output pin from a node to the specified input pin of the to node
     // Return true if the edge is created or false if couldn't create the edge
 	bool Connect(UTG_Node& NodeFrom, FTG_Name& PinFrom, UTG_Node& NodeTo, FTG_Name& PinTo);
-
+	
     // Check that the connection from PinFrom to PInTO doesn't create a loop
 	static bool ConnectionCausesLoop(const UTG_Pin* PinFrom, const UTG_Pin* PinTo);
 
@@ -240,8 +242,18 @@ public:
 	// along with their names optionally
 	int GetAllOutputParamValues(TArray<FTG_Variant>& OutVariants, TArray<FName>* OutNames = nullptr) const;
 
+	// Get a map of input parameter vars from the graph
 	FTG_VarMap GetInputParamsVarMap();
+
+	// Apply an override map of input parameter vars to the graph
     void SetInputParamsFromVarMap(FTG_VarMap InMap);
+
+	// get a map of output settings from the graph
+	void CollectOutputSettings(TMap<FTG_Id, FTG_OutputSettings>& OutExportSettingsMap) const;
+
+	// Apply an override map of output settings to the graph
+	void SetOutputSettings(const TMap<FTG_Id, FTG_OutputSettings>& OutputSettingsMap);
+
     //////////////////////////////////////////////////////////////////////////
 	// Traverseal of the graph and evaluation 
 	//////////////////////////////////////////////////////////////////////////

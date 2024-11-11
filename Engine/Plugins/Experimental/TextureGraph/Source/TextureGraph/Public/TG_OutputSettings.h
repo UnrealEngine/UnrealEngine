@@ -85,7 +85,8 @@ struct TEXTUREGRAPH_API FTG_OutputSettings
 	bool bSRGB = false;
 
 	FString GetFullOutputName() { return  FString::Format(TEXT("{0}"), { BaseName.ToString()});}
-
+	friend FArchive& operator<<(FArchive& Ar, FTG_OutputSettings& T);
+	
 	bool operator==(const FTG_OutputSettings& Other) const
 	{
 		return OutputName == Other.OutputName && BaseName == Other.BaseName;

@@ -23,7 +23,7 @@ class TEXTUREGRAPH_API UTG_AsyncRenderTask : public UTG_AsyncTask
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "TextureGraph" , meta=(DisplayName="Texture Graph Render (Async)" , BlueprintInternalUseOnly = "true"))
-	static UTG_AsyncRenderTask* TG_AsyncRenderTask(UTextureGraph* InTextureGraph);
+	static UTG_AsyncRenderTask* TG_AsyncRenderTask(UTextureGraphBase* InTextureGraph);
 
 	virtual void Activate() override;
 
@@ -45,9 +45,9 @@ private:
 
 	TArray<BlobPtr> OutputBlobs;
 
-	UTextureGraph* OriginalTextureGraphPtr;
+	UTextureGraphBase* OriginalTextureGraphPtr;
 
-	UTextureGraph* TextureGraphPtr;
+	UTextureGraphBase* TextureGraphPtr;
 
 	bool bShouldDestroyOnRenderComplete = false;
 

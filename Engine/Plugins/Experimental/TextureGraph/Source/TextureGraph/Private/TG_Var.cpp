@@ -694,7 +694,6 @@ void VarArchiveSerializer_float(FTG_Var::VarArchiveSerialInfo& Info)
 {
 	Generic_Simple_ArSerializer<float>(Info);
 }
-
 void VarArchiveSerializer_bool(FTG_Var::VarArchiveSerialInfo& Info)
 {
 	Generic_Simple_ArSerializer<bool>(Info);
@@ -739,6 +738,10 @@ void VarArchiveSerializer_UTexture(FTG_Var::VarArchiveSerialInfo& Info)
 	}
 
 }
+void VarArchiveSerializer_FTG_OutputSettings(FTG_Var::VarArchiveSerialInfo& Info)
+{
+	Generic_Simple_ArSerializer<TObjectPtr<UTexture>>(Info);
+}
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 FTG_Var::VarArchiveSerializerMap FTG_Var::DefaultArchiveSerializers
 (
@@ -752,7 +755,8 @@ FTG_Var::VarArchiveSerializerMap FTG_Var::DefaultArchiveSerializers
 		VAR_ARCHIVE_SERIALIZER_DEF(FVector4f),
 		VAR_ARCHIVE_SERIALIZER_DEF(FVector2f),
 		VAR_ARCHIVE_SERIALIZER_DEF(FLinearColor),
-		VAR_ARCHIVE_SERIALIZER_DEF(FTG_VariantArray)
+		VAR_ARCHIVE_SERIALIZER_DEF(FTG_VariantArray),
+		VAR_ARCHIVE_SERIALIZER_DEF(FTG_OutputSettings)
 	}
 ); 
 

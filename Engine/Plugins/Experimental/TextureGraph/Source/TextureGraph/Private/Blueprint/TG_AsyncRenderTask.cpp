@@ -19,7 +19,7 @@ UTG_AsyncRenderTask::UTG_AsyncRenderTask(const FObjectInitializer& ObjectInitial
 	
 }
 
-UTG_AsyncRenderTask* UTG_AsyncRenderTask::TG_AsyncRenderTask( UTextureGraph* InTextureGraph)
+UTG_AsyncRenderTask* UTG_AsyncRenderTask::TG_AsyncRenderTask( UTextureGraphBase* InTextureGraph)
 {
 	UTG_AsyncRenderTask* Task = NewObject<UTG_AsyncRenderTask>();
 	Task->SetFlags(RF_Standalone);

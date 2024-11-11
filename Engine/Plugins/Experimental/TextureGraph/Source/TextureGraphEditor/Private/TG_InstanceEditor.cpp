@@ -73,9 +73,13 @@ void FTG_InstanceEditor::InitEditor(const EToolkitMode::Type Mode, const TShared
 	InstanceImpl->Initialize();
 
 	TextureGraphInstance = InTextureGraph;
-	FAssetEditorToolkit::InitAssetEditor(Mode, InitToolkitHost, TG_EditorAppIdentifier, InstanceImpl->GetDefaultLayout(), /*bCreateDefaultToolbar*/ true, /*bCreateDefaultStandaloneMenu*/ true, InTextureGraph);
-    
-	InstanceImpl->SetTextureGraphToExport(InTextureGraph);
+	if (!InTextureGraph->Graph())
+	{
+		TextureGraphInstance->Construct(FString());
+	}
+	FAssetEditorToolkit::InitAssetEditor(Mode, InitToolkitHost, TG_InstanceEditorAppIdentifier, InstanceImpl->GetDefaultLayout(), /*bCreateDefaultToolbar*/ true, /*bCreateDefaultStandaloneMenu*/ true, TextureGraphInstance);
+	
+	InstanceImpl->SetTextureGraphToExport(TextureGraphInstance);
 	
 
 // 	// Add analytics tag

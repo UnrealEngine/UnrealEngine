@@ -4,9 +4,11 @@
 #include "TG_Graph.h"
 #include "Expressions/TG_Expression.h"
 #include "Expressions/Output/TG_Expression_Output.h"
+#include "TG_OutputSettings.h"
 #include "TG_CustomVersion.h"
 
 #include "Algo/Reverse.h"
+#include "Expressions/Input/TG_Expression_OutputSettings.h"
 #include "UObject/ObjectSaveContext.h"
 
 #if WITH_EDITOR
@@ -462,6 +464,41 @@ bool UTG_Graph::Connect(UTG_Node& NodeFrom, FTG_Name& PinFromName, UTG_Node& Nod
 	return true;
 }
 
+void UTG_Graph::CollectOutputSettings(TMap<FTG_Id, FTG_OutputSettings>& OutExportSettingsMap) const
+{
+	ForEachNodes([&](const UTG_Node* Node, uint32 Index)
+	{
+		if (UTG_Expression_Output* OutputExpression = dynamic_cast<UTG_Expression_Output*>(Node->GetExpression()))
+		{
+			UTG_Pin* SettingsPin = Node->GetPin(GET_MEMBER_NAME_CHECKED(UTG_Expression_Output, OutputSettings));
+			
+			// skip connected pins as they will be exposed as Input Parameters
+			if (!SettingsPin->IsConnected())
+			{
+				OutExportSettingsMap.Add(Node->Id, OutputExpression->OutputSettings);
+			}
+		}
+	});
+}
+
+void UTG_Graph::SetOutputSettings(const TMap<FTG_Id, FTG_OutputSettings>& OutputSettingsMap)
+{
+	ForEachNodes([&](const UTG_Node* Node, uint32 Index)
+	{
+		if (UTG_Expression_Output* OutputExpression = dynamic_cast<UTG_Expression_Output*>(Node->GetExpression()))
+		{
+			const FTG_OutputSettings* OutputSettingsToSet = OutputSettingsMap.Find(Node->Id);
+			if (OutputSettingsToSet)
+			{
+				OutputExpression->OutputSettings = *OutputSettingsToSet;
+				UTG_Pin* SettingsPin = Node->GetPin(GET_MEMBER_NAME_CHECKED(UTG_Expression_Output, OutputSettings));
+				SettingsPin->FromString(OutputSettingsToSet->ToString());
+			}
+		}
+	});
+}
+
+
 bool UTG_Graph::Validate(MixUpdateCyclePtr Cycle)
 {
 	// TODO: Add any graph level validation steps here
@@ -871,7 +908,9 @@ FTG_VarMap UTG_Graph::GetInputParamsVarMap()
 		{
 			if (ParamPin->IsInput())
 			{
-				Map.VarArguments.Add(ParamPin->GetAliasName(), { *ParamPin->EditSelfVar(), ParamPin->GetArgument() });
+				const auto VarId = ParamPin->GetVarId();
+				FTG_Var* Var = GetVar(VarId);
+				Map.VarArguments.Add(ParamPin->GetAliasName(), { *Var, ParamPin->GetArgument() });
 			}
 		}
 	};
@@ -886,13 +925,16 @@ void UTG_Graph::SetInputParamsFromVarMap(FTG_VarMap InMap)
 		UTG_Pin* Pin = Cast<UTG_Pin>(GetPin(InputId));
 		FTG_Var* VarToCopy = InMap.GetVar(Pin->GetAliasName());
 		const FTG_Argument* VarArgument = InMap.GetVarArgument(Pin->GetAliasName());
+
 		if (VarToCopy)
 		{
-			Pin->EditSelfVar()->CopyFrom(VarToCopy);
+			const auto VarId = Pin->GetVarId();
+			FTG_Var* Var = GetVar(VarId);
+			Var->CopyFrom(VarToCopy);
 
 			UTG_Expression* OwnerExpression = Pin->GetNodePtr()->GetExpression();
 			// also copy to expression
-			OwnerExpression->CopyVarToExpressionArgument(*VarArgument, Pin->EditSelfVar());
+			OwnerExpression->CopyVarToExpressionArgument(*VarArgument, Var);
 		}
 	};
 	
