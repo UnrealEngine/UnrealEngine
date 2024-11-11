@@ -80,11 +80,6 @@ namespace PCGGraphExecutor
 		true,
 		TEXT("Controls whether tasks are culled at execution time, for example in response to an deactivated dynamic branch pin"));
 
-	TAutoConsoleVariable<bool> CVarExecuteV2(
-		TEXT("pcg.Graph.ExecuteV2"),
-		true,
-		TEXT("Enables the new execute allowing tasks to run out of tick"));
-
 	TAutoConsoleVariable<int32> CVarMaxWorkerTasks(
 		TEXT("pcg.Graph.MaxWorkerTasks"),
 		32,
@@ -352,7 +347,6 @@ TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<
 {
 	check(IsInGameThread());
 	TSet<UPCGComponent*> CancelledComponents;
-	const FPCGGraphExecutor::EExecuteVersion CurrentExecuteVersion = GetExecuteVersion();
 	
 	// Prevent any scheduling while cancelling
 	SchedulingDisabled = true;
@@ -483,7 +477,7 @@ TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<
 		{
 			TArray<TTuple<TSharedPtr<FPCGGraphActiveTask>, UE::Tasks::TTask<bool>>> CancelledActiveTasks;
 			{
-				auto CancelActiveTasks = [CurrentExecuteVersion, &CancelledComponents, &CancelledActiveTasks](TArray<TSharedPtr<FPCGGraphActiveTask>>& InActiveTasks)
+				auto CancelActiveTasks = [&CancelledComponents, &CancelledActiveTasks](TArray<TSharedPtr<FPCGGraphActiveTask>>& InActiveTasks)
 				{
 					for (int32 ActiveTaskIndex = InActiveTasks.Num() - 1; ActiveTaskIndex >= 0; --ActiveTaskIndex)
 					{
@@ -497,13 +491,9 @@ TSet<UPCGComponent*> FPCGGraphExecutor::Cancel(TFunctionRef<bool(TWeakObjectPtr<
 
 							CancelledActiveTasks.Add({ ActiveTask, MoveTemp(TaskHandle) });
 							
-							// Avoid removing if using old execution path as it doesn't keep a sharedptr to the executing task (which would have been a way of allowing removal here, but since that path is going away, lets keep it this way)
-							if (CurrentExecuteVersion == EExecuteVersion::V2)
-							{
-								check(ActiveTask->TaskIndex == ActiveTaskIndex);
-								PCGGraphExecutor::RemoveAtFromActiveTaskArrayNoLock(InActiveTasks, ActiveTaskIndex);
-								ActiveTask->TaskIndex = INDEX_NONE;
-							}
+							check(ActiveTask->TaskIndex == ActiveTaskIndex);
+							PCGGraphExecutor::RemoveAtFromActiveTaskArrayNoLock(InActiveTasks, ActiveTaskIndex);
+							ActiveTask->TaskIndex = INDEX_NONE;
 						}
 					}
 				};
@@ -965,11 +955,6 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 		}
 	}
 
-	if (ActiveTask.Context->AsyncState.NumAvailableTasks > 0)
-	{
-		CurrentlyUsedThreads -= ActiveTask.Context->AsyncState.NumAvailableTasks;
-	}
-
 	if (bTaskWasBypassed || bTaskFullyExecuted)
 	{
 #if WITH_EDITOR
@@ -1214,7 +1199,7 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 		// The reason is that some nodes like SpawnActor / CreateTargetActor have TemplateActor subobjects that need PostLoad calls to function properly
 		// If a node supports being prepared outside of the GameThread it needs to make sure that it and its sub-object do not depend on PostLoad being called.
 		// This is true for most nodes as they only run some deprecation code in their PostLoad which isn't needed after duplication
-		const bool bSkipPostLoad = GetExecuteVersion() == EExecuteVersion::V2 && !IsInGameThread();
+		const bool bSkipPostLoad = !IsInGameThread();
 		Task.Context->InitializeSettings(bSkipPostLoad);
 		
 		Task.Context->TaskId = Task.NodeId;
@@ -1241,38 +1226,6 @@ void FPCGGraphExecutor::PrepareForExecute(FPCGGraphTask& Task, FCachedResult*& O
 #endif
 }
 
-void FPCGGraphExecutor::Execute()
-{
-#if WITH_EDITOR
-	if (PCGSystemSwitches::CVarPausePCGExecution.GetValueOnAnyThread())
-	{
-		UpdateGenerationNotification();
-		return;
-	}
-#endif // WITH_EDITOR
-
-	if (GetExecuteVersion() == EExecuteVersion::V2)
-	{
-		ExecuteVersion = EExecuteVersion::V2;
-		ExecuteV2();
-	}
-	else
-	{
-		ExecuteVersion = EExecuteVersion::V1;
-		ExecuteV1();
-	}
-
-	// Allow switching execute method if we are done
-	if (GetNonScheduledRemainingTaskCount() == 0)
-	{
-		ExecuteVersion = EExecuteVersion::None;
-
-		// TODO: Remove when removing V1 code path
-		// Reset as V2 doesn't properly maintain that value (doesn't need to) and it will cause a failed check when going from V2 to V1
-		CurrentlyUsedThreads = 0;
-	}
-}
-
 double FPCGGraphExecutor::GetTickBudgetInSeconds() const
 {
 #if WITH_EDITOR
@@ -1283,17 +1236,6 @@ double FPCGGraphExecutor::GetTickBudgetInSeconds() const
 #endif
 
 	return PCGGraphExecutor::CVarTimePerFrame.GetValueOnAnyThread() / 1000.0;
-}
-
-FPCGGraphExecutor::EExecuteVersion FPCGGraphExecutor::GetExecuteVersion() const
-{
-	if (ExecuteVersion == EExecuteVersion::None)
-	{
-		check(GetNonScheduledRemainingTaskCount() == 0);
-		return PCGGraphExecutor::CVarExecuteV2.GetValueOnAnyThread() ? EExecuteVersion::V2 : EExecuteVersion::V1;
-	}
-
-	return ExecuteVersion;
 }
 
 bool FPCGGraphExecutor::ExecuteScheduling(double EndTime, TSharedPtr<FPCGGraphActiveTask>* OutMainThreadTask, bool bForceCheckSleepingTasks)
@@ -1545,22 +1487,30 @@ bool FPCGGraphExecutor::ExecuteScheduling(double EndTime, TSharedPtr<FPCGGraphAc
  * - [CachingResults] exists only to keep GC references to PCG Data that has been read from the Cache but hasn't yet been moved to the [TaskOutputs]
  * 
  * - [CVars]
- *   pcg.Graph.ExecuteV2 : To enable this pipeline (this will be removed once stability is considered on par with previous impl.)
  *   pcg.GraphMultithreading : Enables multithreading on this execution pipeline, without that flag most multithreading happens only in PCGAsync.h/.cpp
  *	 pcg.Graph.MaxWorkerTasks : Limits the number of UE::Tasks that [FPCGGraphExecutor::ExecuteScheduling] can launch
  *   pcg.DisableAsyncTimeSlicing : Disables timeslicing in UE::Tasks launched by [FPCGGraphExecutor::ExecuteScheduling]
  *   pcg.Async.OutOfTickBudgetInMilliseconds : Timeslicing budget for UE::Tasks launched by [FPCGGraphExecutor::ExecuteScheduling]
  *   pcg.DisableAsyncTimeSlicingOnGameThread : Disables timeslicing on GameThread execution
  */
-void FPCGGraphExecutor::ExecuteV2()
+void FPCGGraphExecutor::Execute()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::Execute);
 
+#if WITH_EDITOR
+	if (PCGSystemSwitches::CVarPausePCGExecution.GetValueOnAnyThread())
+	{
+		UpdateGenerationNotification();
+		return;
+	}
+#endif // WITH_EDITOR
+
 	ProcessScheduledTasks();
+
 #if WITH_EDITOR
 	// Update Notifications before capturing StartTime so that this call doesn't eat up task budget
 	UpdateGenerationNotification();
-#endif
+#endif // WITH_EDITOR
 				
 	bool bContinueExecute = GetNonScheduledRemainingTaskCount() > 0;
 	bool bFirstLoop = true;
@@ -1583,286 +1533,6 @@ void FPCGGraphExecutor::ExecuteV2()
 			const bool bIsDone = (MainThreadTask->bWasCancelled || MainThreadTask->Element->Execute(MainThreadTask->Context.Get()));
 #endif
 			PostTaskExecute(MainThreadTask, bIsDone);
-		}
-	}
-
-	ExecuteTasksEnded();
-}
-
-void FPCGGraphExecutor::ExecuteV1()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::Execute);
-
-	ProcessScheduledTasks();
-		
-	// TODO: change this if we support tasks that are not framebound
-	bool bHasAlreadyCheckedSleepingTasks = false;
-
-#if WITH_EDITOR
-	// Update Notifications before capturing StartTime so that this call doesn't eat up task budget
-	UpdateGenerationNotification();
-#endif
-
-	const float MaxPercentageOfThreadsToUse = FMath::Clamp(CVarMaxPercentageOfThreadsToUse.GetValueOnAnyThread(), 0.0f, 1.0f);
-	const int32 MaxNumThreads = FMath::Max(0, FMath::Min((int32)(FPlatformMisc::NumberOfCoresIncludingHyperthreads() * MaxPercentageOfThreadsToUse), CVarMaxNumTasks.GetValueOnAnyThread() - 1));
-	const bool bAllowMultiDispatch = PCGGraphExecutor::CVarGraphMultithreading.GetValueOnAnyThread();
-	
-	const double StartTime = FPlatformTime::Seconds();
-	const double EndTime = StartTime + GetTickBudgetInSeconds();
-
-	while (ReadyTasks.Num() > 0 || ActiveTasks.Num() > 0 || (!bHasAlreadyCheckedSleepingTasks && SleepingTasks.Num() > 0))
-	{
-		// If we only have sleeping tasks, we will go through this loop only once. If all tasks are still sleeping after one iteration,
-		// we will wake them up only at next tick. It will avoid spinning for our whole frametime budget.
-		bHasAlreadyCheckedSleepingTasks = ReadyTasks.Num() == 0 && ActiveTasks.Num() == 0 && SleepingTasks.Num() > 0;
-
-		// First: if we have free resources, move ready tasks to the active tasks
-		bool bMainThreadAvailable = (ActiveTasks.Num() == 0 || !ActiveTasks[0]->CanExecuteOnlyOnMainThread());
-		int32 NumAvailableThreads = FMath::Max(0, MaxNumThreads - CurrentlyUsedThreads);
-
-		const bool bMainThreadWasAvailable = bMainThreadAvailable;
-		const int32 TasksAlreadyLaunchedCount = ActiveTasks.Num();
-
-		bool bHasDispatchedTasks = !ActiveTasks.IsEmpty();
-
-		auto CannotDispatchMoreTasks = [&bMainThreadAvailable, &NumAvailableThreads, &bHasDispatchedTasks, bAllowMultiDispatch]
-		{
-			return ((!bAllowMultiDispatch && bHasDispatchedTasks) || (!bMainThreadAvailable && NumAvailableThreads == 0));
-		};
-
-		if (!CannotDispatchMoreTasks())
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::Execute::PrepareTasks);
-			// Sort tasks by priority (highest priority should be at the end)
-			// TODO
-			auto TaskDispatchBookKeeping = [&bMainThreadAvailable, &NumAvailableThreads, &bHasDispatchedTasks](bool bIsMainThreadTask)
-			{
-				bHasDispatchedTasks = true;
-
-				if (bIsMainThreadTask || NumAvailableThreads == 0)
-				{
-					bMainThreadAvailable = false;
-				}
-				else
-				{
-					--NumAvailableThreads;
-				}
-			};
-
-			// First, wake up any sleeping tasks that can be reactivated
-			for (int32 SleepingTaskIndex = SleepingTasks.Num() - 1; SleepingTaskIndex >= 0; --SleepingTaskIndex)
-			{
-				if (CannotDispatchMoreTasks())
-				{
-					break;
-				}
-
-				TSharedPtr<FPCGGraphActiveTask>& SleepingTask = SleepingTasks[SleepingTaskIndex];
-
-				if (SleepingTask->Context->bIsPaused)
-				{
-					continue; // still sleeping
-				}
-
-				// Validate that we can start this task now
-				const bool bIsMainThreadTask = SleepingTask->CanExecuteOnlyOnMainThread();
-
-				if (!bIsMainThreadTask || bMainThreadAvailable)
-				{
-					PCGGraphExecutor::AddToActiveTaskArrayNoLock(ActiveTasks, SleepingTask);
-
-					// Move task up front if it has to run on the main thread
-					if (bIsMainThreadTask && ActiveTasks.Num() > 1)
-					{
-						ActiveTasks.Swap(0, ActiveTasks.Num() - 1);
-						ActiveTasks[0]->TaskIndex = 0;
-						ActiveTasks[ActiveTasks.Num() - 1]->TaskIndex = ActiveTasks.Num() - 1;
-					}
-
-					TaskDispatchBookKeeping(bIsMainThreadTask);
-
-					PCGGraphExecutor::RemoveAtFromActiveTaskArrayNoLock(SleepingTasks, SleepingTaskIndex);
-				}
-			}
-
-			for (int32 ReadyTaskIndex = ReadyTasks.Num() - 1; ReadyTaskIndex >= 0; --ReadyTaskIndex)
-			{
-				if (CannotDispatchMoreTasks())
-				{
-					break;
-				}
-
-				FPCGGraphTask& Task = ReadyTasks[ReadyTaskIndex];
-				check(Task.bHasDoneSetup && Task.bHasDonePrepareForExecute);
-
-				// Validate that we can start this task now
-				const bool bIsMainThreadTask = Task.CanExecuteOnlyOnMainThread();
-
-				if (!bIsMainThreadTask || bMainThreadAvailable)
-				{
-					FPCGGraphActiveTask& ActiveTask = *ActiveTasks.Emplace_GetRef(MakeShared<FPCGGraphActiveTask>());
-					ActiveTask.TaskIndex = ActiveTasks.Num() - 1;
-					ActiveTask.Inputs = MoveTemp(Task.Inputs);
-					ActiveTask.Element = Task.Element;
-					ActiveTask.NodeId = Task.NodeId;
-					ActiveTask.Context = TUniquePtr<FPCGContext>(Task.Context);
-					ActiveTask.StackIndex = Task.StackIndex;
-					ActiveTask.StackContext = Task.StackContext;
-#if WITH_EDITOR
-					ActiveTask.bIsBypassed = Task.bIsBypassed;
-#endif
-
-					// Move the task up front if it needs to run on the main thread
-					if (bIsMainThreadTask && ActiveTasks.Num() > 1)
-					{
-						ActiveTasks.Swap(0, ActiveTasks.Num() - 1);
-						ActiveTasks[0]->TaskIndex = 0;
-						ActiveTasks[ActiveTasks.Num() - 1]->TaskIndex = ActiveTasks.Num() - 1;
-					}
-
-					TaskDispatchBookKeeping(bIsMainThreadTask);
-
-					ReadyTasks.RemoveAtSwap(ReadyTaskIndex);
-				}
-			}
-		}
-
-		check(NumAvailableThreads >= 0);
-
-		const int32 NumTasksToLaunch = ActiveTasks.Num() - TasksAlreadyLaunchedCount;
-
-		// Assign resources
-		if (NumTasksToLaunch > 0)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::Execute::AssignResources);
-			const int32 NumAdditionalThreads = ((NumTasksToLaunch > 0) ? (NumAvailableThreads / NumTasksToLaunch) : 0);
-			check(NumAdditionalThreads >= 0);
-
-			for (int32 ExecutionIndex = 0; ExecutionIndex < ActiveTasks.Num(); ++ExecutionIndex)
-			{
-				FPCGGraphActiveTask& ActiveTask = *ActiveTasks[ExecutionIndex];
-
-				// Tasks that were already launched already have assigned tasks, so don't touch them
-				if (ActiveTask.Context->AsyncState.NumAvailableTasks == 0)
-				{
-					ActiveTask.Context->AsyncState.NumAvailableTasks = 1 + NumAdditionalThreads;
-					CurrentlyUsedThreads += ActiveTask.Context->AsyncState.NumAvailableTasks;
-				}
-			}
-		}
-
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::Execute::StartTasks);
-			for (int32 ExecutionIndex = 1; ExecutionIndex < ActiveTasks.Num(); ++ExecutionIndex)
-			{
-				FPCGGraphActiveTask& ActiveTask = *ActiveTasks[ExecutionIndex];
-				check(!ActiveTask.Context->bIsPaused);
-
-	#if WITH_EDITOR
-				if (!ActiveTask.bIsBypassed)
-	#endif
-				{
-					check(!ActiveTask.CanExecuteOnlyOnMainThread());
-					ActiveTask.Context->AsyncState.EndTime = EndTime;
-					ActiveTask.Context->AsyncState.bIsRunningOnMainThread = false;
-					ActiveTask.StartExecuting();
-					ActiveTask.ExecutingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [&ActiveTask]()
-					{
-						TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::ExecuteAsyncTask);
-						return ActiveTask.Element->Execute(ActiveTask.Context.Get());
-					});
-				}
-			}
-		}
-				
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::Execute::ExecuteTasks);
-			bool bMainTaskDone = false;
-			// Execute main thread task
-			if (!ActiveTasks.IsEmpty())
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::Execute::ExecuteTasks::MainThreadTask);
-				FPCGGraphActiveTask& MainThreadTask = *ActiveTasks[0];
-				check(!MainThreadTask.Context->bIsPaused);
-				MainThreadTask.Context->AsyncState.EndTime = EndTime;
-				MainThreadTask.Context->AsyncState.bIsRunningOnMainThread = true;
-				MainThreadTask.StartExecuting();
-
-#if WITH_EDITOR
-				if(MainThreadTask.bIsBypassed || MainThreadTask.bWasCancelled || MainThreadTask.Element->Execute(MainThreadTask.Context.Get()))
-#else
-				if(MainThreadTask.bWasCancelled || MainThreadTask.Element->Execute(MainThreadTask.Context.Get()))
-#endif
-				{
-					bMainTaskDone = true;
-				}
-			}
-
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::Execute::ExecuteTasks::WaitForTasks);
-
-				// Then wait after all futures - start from the back so we can more easily manage the ActiveTasks array
-				for (int32 ExecutionIndex = ActiveTasks.Num() - 1; ExecutionIndex > 0; --ExecutionIndex)
-				{
-					FPCGGraphActiveTask& ActiveTask = *ActiveTasks[ExecutionIndex];
-					bool bTaskDone = false;
-					// Wait on the future if any
-					if (ActiveTask.ExecutingTask.IsValid())
-					{
-						ActiveTask.ExecutingTask.Wait();
-						bTaskDone = ActiveTask.ExecutingTask.GetResult();
-					}
-
-					if (bTaskDone || ActiveTasks[ExecutionIndex]->bWasCancelled)
-					{
-						PostTaskExecute(ActiveTasks[ExecutionIndex], true);
-					}
-				}
-			}
-
-			if (bMainTaskDone)
-			{
-				PostTaskExecute(ActiveTasks[0], true);
-			}
-		}
-
-		// Any paused tasks at that point should relinquish their resources
-		if (ActiveTasks.Num() > 0)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphExecutor::Execute::ExecuteTasks::CheckSleepingTasks);
-			for (int32 ActiveTaskIndex = ActiveTasks.Num() - 1; ActiveTaskIndex >= 0; --ActiveTaskIndex)
-			{
-				// Any paused tasks at that point should relinquish their resources
-				TSharedPtr<FPCGGraphActiveTask> ActiveTask = ActiveTasks[ActiveTaskIndex];
-#if WITH_EDITOR
-				check(ActiveTask->bIsExecutingTask || ActiveTask->bIsBypassed);
-#else
-				check(ActiveTask->bIsExecutingTask);
-#endif
-
-				// Any task that asks to be paused or now needs to run on the main thread but doesn't have that slot currently will be moved to the sleeping queue
-				const bool bTaskShouldBePutAside = (ActiveTask->Context->bIsPaused || (ActiveTaskIndex > 0 && ActiveTask->CanExecuteOnlyOnMainThread()));
-				if (bTaskShouldBePutAside)
-				{
-					if (ActiveTask->Context->AsyncState.NumAvailableTasks > 0)
-					{
-						CurrentlyUsedThreads -= ActiveTask->Context->AsyncState.NumAvailableTasks;
-					}
-					ActiveTask->Context->AsyncState.NumAvailableTasks = 0;
-
-					PCGGraphExecutor::AddToActiveTaskArrayNoLock(SleepingTasks, ActiveTask);
-					PCGGraphExecutor::RemoveAtFromActiveTaskArrayNoLock(ActiveTasks, ActiveTaskIndex);
-				}
-
-				ActiveTask->StopExecuting();
-			}
-		}
-
-		check(ActiveTasks.Num() > 0 || CurrentlyUsedThreads == 0);
-
-		if (FPlatformTime::Seconds() >= EndTime)
-		{
-			break;
 		}
 	}
 

@@ -172,8 +172,6 @@ private:
 	void SetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData) { SetExecutionCacheData(InGraphExecutionTaskId, EExecutionCacheDataType::LandscapeHeightData, InData); }
 	void SetOriginalActorPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData) { SetExecutionCacheData(InGraphExecutionTaskId, EExecutionCacheDataType::OriginalActorData, InData); }
 
-	void ExecuteV1();
-	void ExecuteV2();
 	double GetTickBudgetInSeconds() const;
 		
 	struct FCachedResult
@@ -323,9 +321,6 @@ private:
 
 	std::atomic<bool> bNeedToExecuteTasksEnded = false;
 
-	/** Runtime information */
-	int32 CurrentlyUsedThreads = 0;
-
 #if WITH_EDITOR
 	TWeakPtr<IPCGEditorProgressNotification> GenerationProgressNotification;
 	double GenerationProgressNotificationStartTime = 0.0;
@@ -333,17 +328,6 @@ private:
 #endif
 
 	TObjectPtr<UWorld> World = nullptr;
-
-	// Temporary while the 2 schedulers exist
-	enum class EExecuteVersion : uint8
-	{
-		None,
-		V1,
-		V2
-	};
-	EExecuteVersion ExecuteVersion = EExecuteVersion::None;
-
-	EExecuteVersion GetExecuteVersion() const;
 
 	// Handler that we can use as a Weak ptr to determine if the Executor is still valid
 	class FGameThreadHandler : public TSharedFromThis<FGameThreadHandler>
