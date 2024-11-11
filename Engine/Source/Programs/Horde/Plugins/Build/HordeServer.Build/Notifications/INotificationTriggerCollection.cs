@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Horde.Notifications;
 using EpicGames.Horde.Users;
-using MongoDB.Bson;
 
 #pragma warning disable CA1030 // Conside making FireAsync an event
 
@@ -18,7 +18,7 @@ namespace HordeServer.Notifications
 		/// <param name="triggerId">The trigger id</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>New trigger document</returns>
-		Task<INotificationTrigger> FindOrAddAsync(ObjectId triggerId, CancellationToken cancellationToken);
+		Task<INotificationTrigger> FindOrAddAsync(NotificationTriggerId triggerId, CancellationToken cancellationToken);
 
 		/// <summary>
 		/// Finds an existing trigger with the given id, or adds one if it does not exist
@@ -26,7 +26,7 @@ namespace HordeServer.Notifications
 		/// <param name="triggerId"></param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
-		Task<INotificationTrigger?> GetAsync(ObjectId triggerId, CancellationToken cancellationToken);
+		Task<INotificationTrigger?> GetAsync(NotificationTriggerId triggerId, CancellationToken cancellationToken);
 
 		/// <summary>
 		/// Deletes a trigger
@@ -34,7 +34,7 @@ namespace HordeServer.Notifications
 		/// <param name="triggerId">The unique trigger id</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Async task</returns>
-		Task DeleteAsync(ObjectId triggerId, CancellationToken cancellationToken);
+		Task DeleteAsync(NotificationTriggerId triggerId, CancellationToken cancellationToken);
 
 		/// <summary>
 		/// Deletes a trigger
@@ -42,7 +42,7 @@ namespace HordeServer.Notifications
 		/// <param name="triggerIds">The unique trigger id</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Async task</returns>
-		Task DeleteAsync(List<ObjectId> triggerIds, CancellationToken cancellationToken);
+		Task DeleteAsync(List<NotificationTriggerId> triggerIds, CancellationToken cancellationToken);
 
 		/// <summary>
 		/// Fires the trigger, and marks notifications has having been sent

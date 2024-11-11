@@ -890,7 +890,7 @@ namespace HordeServer.Jobs
 			claims.Add(new AclClaimConfig(HordeClaimTypes.LeaseStream, streamConfig.Id.ToString()));
 			claims.Add(new AclClaimConfig(HordeClaimTypes.LeaseProject, streamConfig.ProjectConfig.Id.ToString()));
 			claims.Add(new AclClaimConfig(HordeClaimTypes.LeaseTemplate, job.TemplateId.ToString()));
-			claims.AddRange(job.Claims);
+			claims.AddRange(job.Claims.ConvertAll(x => new AclClaimConfig(x.Type, x.Value)));
 
 			// Encode the payload
 			ExecuteJobTask task = new ExecuteJobTask();

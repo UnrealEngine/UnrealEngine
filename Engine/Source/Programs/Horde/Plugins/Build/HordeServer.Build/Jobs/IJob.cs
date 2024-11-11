@@ -14,13 +14,11 @@ using EpicGames.Horde.Jobs.Bisect;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Logs;
+using EpicGames.Horde.Notifications;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Ugs;
 using EpicGames.Horde.Users;
-using HordeServer.Acls;
 using HordeServer.Jobs.Timing;
-using HordeServer.Streams;
-//using HordeServer.Ugs;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
 using MongoDB.Driver;
@@ -162,7 +160,7 @@ namespace HordeServer.Jobs
 		/// <summary>
 		/// Claims inherited from the user that started this job
 		/// </summary>
-		public IReadOnlyList<AclClaimConfig> Claims { get; }
+		public IReadOnlyList<IAclClaim> Claims { get; }
 
 		/// <summary>
 		/// Array of jobstep runs
@@ -202,7 +200,7 @@ namespace HordeServer.Jobs
 		/// <summary>
 		/// Unique id for notifications
 		/// </summary>
-		public ObjectId? NotificationTriggerId { get; }
+		public NotificationTriggerId? NotificationTriggerId { get; }
 
 		/// <summary>
 		/// Whether to show badges in UGS for this job
@@ -227,7 +225,7 @@ namespace HordeServer.Jobs
 		/// <summary>
 		/// Mapping of label ids to notification trigger ids for notifications
 		/// </summary>
-		public IReadOnlyDictionary<int, ObjectId> LabelIdxToTriggerId { get; }
+		public IReadOnlyDictionary<int, NotificationTriggerId> LabelIdxToTriggerId { get; }
 
 		/// <summary>
 		/// List of reports for this step
@@ -301,7 +299,7 @@ namespace HordeServer.Jobs
 		/// <param name="jobTrigger">New downstream job id</param>
 		/// <param name="cancellationReason">Optional reason why the job was canceled</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		Task<IJob?> TryUpdateJobAsync(string? name = null, Priority? priority = null, bool? autoSubmit = null, int? autoSubmitChange = null, string? autoSubmitMessage = null, UserId? abortedByUserId = null, ObjectId? notificationTriggerId = null, List<JobReport>? reports = null, List<string>? arguments = null, KeyValuePair<int, ObjectId>? labelIdxToTriggerId = null, KeyValuePair<TemplateId, JobId>? jobTrigger = null, string? cancellationReason = null, CancellationToken cancellationToken = default);
+		Task<IJob?> TryUpdateJobAsync(string? name = null, Priority? priority = null, bool? autoSubmit = null, int? autoSubmitChange = null, string? autoSubmitMessage = null, UserId? abortedByUserId = null, NotificationTriggerId? notificationTriggerId = null, List<JobReport>? reports = null, List<string>? arguments = null, KeyValuePair<int, NotificationTriggerId>? labelIdxToTriggerId = null, KeyValuePair<TemplateId, JobId>? jobTrigger = null, string? cancellationReason = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Updates the state of a batch
@@ -333,7 +331,7 @@ namespace HordeServer.Jobs
 		/// <param name="newCancellationReason">The reason the job step was canceled</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>True if the job was updated, false if it was deleted in the meantime</returns>
-		Task<IJob?> TryUpdateStepAsync(JobStepBatchId batchId, JobStepId stepId, JobStepState newState = default, JobStepOutcome newOutcome = default, JobStepError? newError = null, bool? newAbortRequested = null, UserId? newAbortByUserId = null, LogId? newLogId = null, ObjectId? newNotificationTriggerId = null, UserId? newRetryByUserId = null, Priority? newPriority = null, List<JobReport>? newReports = null, Dictionary<string, string?>? newProperties = null, string? newCancellationReason = null, CancellationToken cancellationToken = default);
+		Task<IJob?> TryUpdateStepAsync(JobStepBatchId batchId, JobStepId stepId, JobStepState newState = default, JobStepOutcome newOutcome = default, JobStepError? newError = null, bool? newAbortRequested = null, UserId? newAbortByUserId = null, LogId? newLogId = null, NotificationTriggerId? newNotificationTriggerId = null, UserId? newRetryByUserId = null, Priority? newPriority = null, List<JobReport>? newReports = null, Dictionary<string, string?>? newProperties = null, string? newCancellationReason = null, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Attempts to update the node groups to be executed for a job. Fails if another write happens in the meantime.
@@ -1504,7 +1502,7 @@ namespace HordeServer.Jobs
 		/// <summary>
 		/// Unique id for notifications
 		/// </summary>
-		public ObjectId? NotificationTriggerId { get; }
+		public NotificationTriggerId? NotificationTriggerId { get; }
 
 		/// <summary>
 		/// Time at which the batch transitioned to the ready state (UTC).

@@ -5,6 +5,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text;
 using EpicGames.Core;
+using EpicGames.Horde.Acls;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Leases;
 using EpicGames.Horde.Agents.Pools;
@@ -15,6 +16,7 @@ using EpicGames.Horde.Jobs.Bisect;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Logs;
+using EpicGames.Horde.Notifications;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using HordeServer.Acls;
@@ -76,7 +78,7 @@ namespace HordeServer.Jobs
 			bool IJob.PromoteIssuesByDefault => _document.PromoteIssuesByDefault;
 			DateTime IJob.CreateTimeUtc => _document.GetCreateTimeOrDefault();
 			JobOptions? IJob.JobOptions => _document.JobOptions;
-			IReadOnlyList<AclClaimConfig> IJob.Claims => _document.Claims;
+			IReadOnlyList<IAclClaim> IJob.Claims => _document.Claims;
 			IReadOnlyList<IJobStepBatch> IJob.Batches => Batches;
 			IReadOnlyDictionary<ParameterId, string> IJob.Parameters => _document.Parameters;
 			IReadOnlyList<string> IJob.Arguments => _document.Arguments;
@@ -84,12 +86,12 @@ namespace HordeServer.Jobs
 			IReadOnlyList<string> IJob.AdditionalArguments => _document.AdditionalArguments;
 			IReadOnlyDictionary<string, string> IJob.Environment => _document.Environment;
 			IReadOnlyList<int> IJob.Issues => _document.ReferencedByIssues;
-			ObjectId? IJob.NotificationTriggerId => _document.NotificationTriggerId;
+			NotificationTriggerId? IJob.NotificationTriggerId => _document.NotificationTriggerId;
 			bool IJob.ShowUgsBadges => _document.ShowUgsBadges;
 			bool IJob.ShowUgsAlerts => _document.ShowUgsAlerts;
 			string? IJob.NotificationChannel => _document.NotificationChannel;
 			string? IJob.NotificationChannelFilter => _document.NotificationChannelFilter;
-			IReadOnlyDictionary<int, ObjectId> IJob.LabelIdxToTriggerId => _document._labelNotifications.ToDictionary(x => x._labelIdx, x => x._triggerId);
+			IReadOnlyDictionary<int, NotificationTriggerId> IJob.LabelIdxToTriggerId => _document._labelNotifications.ToDictionary(x => x._labelIdx, x => x._triggerId);
 			IReadOnlyList<IJobReport>? IJob.Reports => _document.Reports;
 			IReadOnlyList<IChainedJob> IJob.ChainedJobs => _document.ChainedJobs;
 			DateTime IJob.UpdateTimeUtc => _document.UpdateTimeUtc ?? _document.UpdateTime?.UtcDateTime ?? DateTime.UnixEpoch;
@@ -220,13 +222,13 @@ namespace HordeServer.Jobs
 				return _collection.CreateJobObject(newDocument, newGraph);
 			}
 
-			public async Task<IJob?> TryUpdateJobAsync(string? name = null, Priority? priority = null, bool? autoSubmit = null, int? autoSubmitChange = null, string? autoSubmitMessage = null, UserId? abortedByUserId = null, ObjectId? notificationTriggerId = null, List<JobReport>? reports = null, List<string>? arguments = null, KeyValuePair<int, ObjectId>? labelIdxToTriggerId = null, KeyValuePair<TemplateId, JobId>? jobTrigger = null, string? cancellationReason = null, CancellationToken cancellationToken = default)
+			public async Task<IJob?> TryUpdateJobAsync(string? name = null, Priority? priority = null, bool? autoSubmit = null, int? autoSubmitChange = null, string? autoSubmitMessage = null, UserId? abortedByUserId = null, NotificationTriggerId? notificationTriggerId = null, List<JobReport>? reports = null, List<string>? arguments = null, KeyValuePair<int, NotificationTriggerId>? labelIdxToTriggerId = null, KeyValuePair<TemplateId, JobId>? jobTrigger = null, string? cancellationReason = null, CancellationToken cancellationToken = default)
 			{
 				JobDocument? newDocument = await _collection.TryUpdateJobAsync(Document, Graph, name, priority, autoSubmit, autoSubmitChange, autoSubmitMessage, abortedByUserId, notificationTriggerId, reports, arguments, labelIdxToTriggerId, jobTrigger, cancellationReason, cancellationToken);
 				return _collection.CreateJobObject(newDocument, Graph);
 			}
 
-			public async Task<IJob?> TryUpdateStepAsync(JobStepBatchId batchId, JobStepId stepId, JobStepState newState = JobStepState.Unspecified, JobStepOutcome newOutcome = JobStepOutcome.Unspecified, JobStepError? newError = null, bool? newAbortRequested = null, UserId? newAbortByUserId = null, LogId? newLogId = null, ObjectId? newNotificationTriggerId = null, UserId? newRetryByUserId = null, Priority? newPriority = null, List<JobReport>? newReports = null, Dictionary<string, string?>? newProperties = null, string? newCancellationReason = null, CancellationToken cancellationToken = default)
+			public async Task<IJob?> TryUpdateStepAsync(JobStepBatchId batchId, JobStepId stepId, JobStepState newState = JobStepState.Unspecified, JobStepOutcome newOutcome = JobStepOutcome.Unspecified, JobStepError? newError = null, bool? newAbortRequested = null, UserId? newAbortByUserId = null, LogId? newLogId = null, NotificationTriggerId? newNotificationTriggerId = null, UserId? newRetryByUserId = null, Priority? newPriority = null, List<JobReport>? newReports = null, Dictionary<string, string?>? newProperties = null, string? newCancellationReason = null, CancellationToken cancellationToken = default)
 			{
 				JobDocument? newDocument = await _collection.TryUpdateStepAsync(_document, _graph, batchId, stepId, newState, newOutcome, newError, newAbortRequested, newAbortByUserId, newLogId, newNotificationTriggerId, newRetryByUserId, newPriority, newReports, newProperties, newCancellationReason, cancellationToken);
 				return _collection.CreateJobObject(newDocument, Graph);
@@ -310,7 +312,7 @@ namespace HordeServer.Jobs
 			JobStepOutcome IJobStep.Outcome => Document.Outcome;
 			JobStepError IJobStep.Error => Document.Error;
 			LogId? IJobStep.LogId => Document.LogId;
-			ObjectId? IJobStep.NotificationTriggerId => Document.NotificationTriggerId;
+			NotificationTriggerId? IJobStep.NotificationTriggerId => Document.NotificationTriggerId;
 			DateTime? IJobStep.ReadyTimeUtc => Document.ReadyTime?.UtcDateTime;
 			DateTime? IJobStep.StartTimeUtc => Document.StartTime?.UtcDateTime;
 			DateTime? IJobStep.FinishTimeUtc => Document.FinishTime?.UtcDateTime;
@@ -500,7 +502,7 @@ namespace HordeServer.Jobs
 			public Dictionary<string, string> Environment { get; set; } = new Dictionary<string, string>();
 
 			public List<int> ReferencedByIssues { get; set; } = new List<int>();
-			public ObjectId? NotificationTriggerId { get; set; }
+			public NotificationTriggerId? NotificationTriggerId { get; set; }
 			public bool ShowUgsBadges { get; set; }
 			public bool ShowUgsAlerts { get; set; }
 			public string? NotificationChannel { get; set; }
@@ -656,7 +658,7 @@ namespace HordeServer.Jobs
 			public LogId? LogId { get; set; }
 
 			[BsonIgnoreIfNull]
-			public ObjectId? NotificationTriggerId { get; set; }
+			public NotificationTriggerId? NotificationTriggerId { get; set; }
 
 			[BsonIgnoreIfNull]
 			public DateTimeOffset? ReadyTime { get; set; }
@@ -745,7 +747,7 @@ namespace HordeServer.Jobs
 		class LabelNotificationDocument
 		{
 			public int _labelIdx;
-			public ObjectId _triggerId;
+			public NotificationTriggerId _triggerId;
 		}
 
 		/// <summary>
@@ -1167,7 +1169,7 @@ namespace HordeServer.Jobs
 		}
 
 		/// <inheritdoc/>
-		async Task<JobDocument?> TryUpdateJobAsync(JobDocument jobDocument, IGraph graph, string? name, Priority? priority, bool? autoSubmit, int? autoSubmitChange, string? autoSubmitMessage, UserId? abortedByUserId, ObjectId? notificationTriggerId, List<JobReport>? reports, List<string>? arguments, KeyValuePair<int, ObjectId>? labelIdxToTriggerId, KeyValuePair<TemplateId, JobId>? jobTrigger, string? cancellationReason, CancellationToken cancellationToken)
+		async Task<JobDocument?> TryUpdateJobAsync(JobDocument jobDocument, IGraph graph, string? name, Priority? priority, bool? autoSubmit, int? autoSubmitChange, string? autoSubmitMessage, UserId? abortedByUserId, NotificationTriggerId? notificationTriggerId, List<JobReport>? reports, List<string>? arguments, KeyValuePair<int, NotificationTriggerId>? labelIdxToTriggerId, KeyValuePair<TemplateId, JobId>? jobTrigger, string? cancellationReason, CancellationToken cancellationToken)
 		{
 			// Create the update 
 			UpdateDefinitionBuilder<JobDocument> updateBuilder = Builders<JobDocument>.Update;
@@ -1412,7 +1414,7 @@ namespace HordeServer.Jobs
 		}
 
 		/// <inheritdoc/>
-		async Task<JobDocument?> TryUpdateStepAsync(JobDocument jobDocument, IGraph graph, JobStepBatchId batchId, JobStepId stepId, JobStepState newState, JobStepOutcome newOutcome, JobStepError? newError, bool? newAbortRequested, UserId? newAbortByUserId, LogId? newLogId, ObjectId? newNotificationTriggerId, UserId? newRetryByUserId, Priority? newPriority, List<JobReport>? newReports, Dictionary<string, string?>? newProperties, string? newCancellationReason, CancellationToken cancellationToken)
+		async Task<JobDocument?> TryUpdateStepAsync(JobDocument jobDocument, IGraph graph, JobStepBatchId batchId, JobStepId stepId, JobStepState newState, JobStepOutcome newOutcome, JobStepError? newError, bool? newAbortRequested, UserId? newAbortByUserId, LogId? newLogId, NotificationTriggerId? newNotificationTriggerId, UserId? newRetryByUserId, Priority? newPriority, List<JobReport>? newReports, Dictionary<string, string?>? newProperties, string? newCancellationReason, CancellationToken cancellationToken)
 		{
 			jobDocument = Clone(jobDocument);
 

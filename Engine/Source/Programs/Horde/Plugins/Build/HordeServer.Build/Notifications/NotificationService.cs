@@ -6,6 +6,7 @@ using System.Security.Claims;
 using EpicGames.Core;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
+using EpicGames.Horde.Notifications;
 using EpicGames.Horde.Users;
 using EpicGames.Redis;
 using HordeServer.Agents;
@@ -202,7 +203,7 @@ namespace HordeServer.Notifications
 		}
 
 		/// <inheritdoc/>
-		public async Task<bool> UpdateSubscriptionsAsync(ObjectId triggerId, ClaimsPrincipal user, bool? email, bool? slack, CancellationToken cancellationToken)
+		public async Task<bool> UpdateSubscriptionsAsync(NotificationTriggerId triggerId, ClaimsPrincipal user, bool? email, bool? slack, CancellationToken cancellationToken)
 		{
 			UserId? userId = user.GetUserId();
 			if (userId == null)
@@ -217,7 +218,7 @@ namespace HordeServer.Notifications
 		}
 
 		/// <inheritdoc/>
-		public async Task<INotificationSubscription?> GetSubscriptionsAsync(ObjectId triggerId, ClaimsPrincipal user, CancellationToken cancellationToken)
+		public async Task<INotificationSubscription?> GetSubscriptionsAsync(NotificationTriggerId triggerId, ClaimsPrincipal user, CancellationToken cancellationToken)
 		{
 			UserId? userId = user.GetUserId();
 			if (userId == null)
@@ -486,7 +487,7 @@ namespace HordeServer.Notifications
 		/// <param name="fireTrigger">If true, the trigger is fired and cannot be reused</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
-		private async Task<INotificationTrigger?> GetNotificationTriggerAsync(ObjectId? triggerId, bool fireTrigger, CancellationToken cancellationToken)
+		private async Task<INotificationTrigger?> GetNotificationTriggerAsync(NotificationTriggerId? triggerId, bool fireTrigger, CancellationToken cancellationToken)
 		{
 			if (triggerId == null)
 			{
@@ -581,7 +582,7 @@ namespace HordeServer.Notifications
 			return Task.CompletedTask;
 		}
 
-		private async Task<IReadOnlyList<IUser>> GetUsersToNotifyAsync(EventRecord? eventRecord, ObjectId? notificationTriggerId, bool fireTrigger, CancellationToken cancellationToken)
+		private async Task<IReadOnlyList<IUser>> GetUsersToNotifyAsync(EventRecord? eventRecord, NotificationTriggerId? notificationTriggerId, bool fireTrigger, CancellationToken cancellationToken)
 		{
 			List<UserId> userIds = new List<UserId>();
 
@@ -747,8 +748,8 @@ namespace HordeServer.Notifications
 						eventId = new LabelCompleteEventRecord(job.StreamId, job.TemplateId, label.DashboardCategory, label.DashboardName, newLabel.Outcome);
 					}
 
-					ObjectId? triggerId;
-					if (job.LabelIdxToTriggerId.TryGetValue(labelIdx, out ObjectId newTriggerId))
+					NotificationTriggerId? triggerId;
+					if (job.LabelIdxToTriggerId.TryGetValue(labelIdx, out NotificationTriggerId newTriggerId))
 					{
 						triggerId = newTriggerId;
 					}

@@ -417,7 +417,7 @@ namespace HordeServer.Acls
 	/// <summary>
 	/// New claim to create
 	/// </summary>
-	public class AclClaimConfig
+	public class AclClaimConfig : IAclClaim
 	{
 		/// <summary>
 		/// The claim type

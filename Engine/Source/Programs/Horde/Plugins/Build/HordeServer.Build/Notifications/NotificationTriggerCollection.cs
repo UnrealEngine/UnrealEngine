@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Horde.Notifications;
 using EpicGames.Horde.Users;
 using HordeServer.Server;
 using HordeServer.Users;
@@ -52,6 +53,7 @@ namespace HordeServer.Notifications
 			public List<SubscriptionDocument> Subscriptions { get; set; } = new List<SubscriptionDocument>();
 			public int UpdateIndex { get; set; }
 
+			NotificationTriggerId INotificationTrigger.Id => new NotificationTriggerId(BinaryIdUtils.FromObjectId(Id));
 			IReadOnlyList<INotificationSubscription> INotificationTrigger.Subscriptions => Subscriptions;
 		}
 
@@ -70,9 +72,11 @@ namespace HordeServer.Notifications
 		}
 
 		/// <inheritdoc/>
-		public async Task<INotificationTrigger?> GetAsync(ObjectId triggerId, CancellationToken cancellationToken)
+		public async Task<INotificationTrigger?> GetAsync(NotificationTriggerId triggerId, CancellationToken cancellationToken)
 		{
-			TriggerDocument? trigger = await _triggers.Find(x => x.Id == triggerId).FirstOrDefaultAsync(cancellationToken);
+			ObjectId triggerObjectId = BinaryIdUtils.ToObjectId(triggerId.Id);
+
+			TriggerDocument? trigger = await _triggers.Find(x => x.Id == triggerObjectId).FirstOrDefaultAsync(cancellationToken);
 			if (trigger != null)
 			{
 				for (int idx = 0; idx < trigger.Subscriptions.Count; idx++)
@@ -98,7 +102,7 @@ namespace HordeServer.Notifications
 		}
 
 		/// <inheritdoc/>
-		public async Task<INotificationTrigger> FindOrAddAsync(ObjectId triggerId, CancellationToken cancellationToken)
+		public async Task<INotificationTrigger> FindOrAddAsync(NotificationTriggerId triggerId, CancellationToken cancellationToken)
 		{
 			for (; ; )
 			{
@@ -113,7 +117,7 @@ namespace HordeServer.Notifications
 				try
 				{
 					TriggerDocument newDocument = new TriggerDocument();
-					newDocument.Id = triggerId;
+					newDocument.Id = BinaryIdUtils.ToObjectId(triggerId.Id);
 					await _triggers.InsertOneAsync(newDocument, (InsertOneOptions?)null, cancellationToken);
 					return newDocument;
 				}
@@ -139,7 +143,8 @@ namespace HordeServer.Notifications
 			TriggerDocument document = (TriggerDocument)trigger;
 			int nextUpdateIndex = document.UpdateIndex + 1;
 
-			FilterDefinition<TriggerDocument> filter = Builders<TriggerDocument>.Filter.Expr(x => x.Id == trigger.Id && x.UpdateIndex == document.UpdateIndex);
+			ObjectId triggerObjectId = BinaryIdUtils.ToObjectId(trigger.Id.Id);
+			FilterDefinition<TriggerDocument> filter = Builders<TriggerDocument>.Filter.Expr(x => x.Id == triggerObjectId && x.UpdateIndex == document.UpdateIndex);
 			UpdateDefinition<TriggerDocument> update = transaction.ToUpdateDefinition().Set(x => x.UpdateIndex, nextUpdateIndex);
 
 			UpdateResult result = await _triggers.UpdateOneAsync(filter, update, null, cancellationToken);
@@ -154,15 +159,17 @@ namespace HordeServer.Notifications
 		}
 
 		/// <inheritdoc/>
-		public async Task DeleteAsync(ObjectId triggerId, CancellationToken cancellationToken)
+		public async Task DeleteAsync(NotificationTriggerId triggerId, CancellationToken cancellationToken)
 		{
-			await _triggers.DeleteOneAsync(x => x.Id == triggerId, cancellationToken);
+			ObjectId triggerObjectId = BinaryIdUtils.ToObjectId(triggerId.Id);
+			await _triggers.DeleteOneAsync(x => x.Id == triggerObjectId, cancellationToken);
 		}
 
 		/// <inheritdoc/>
-		public async Task DeleteAsync(List<ObjectId> triggerIds, CancellationToken cancellationToken)
+		public async Task DeleteAsync(List<NotificationTriggerId> triggerIds, CancellationToken cancellationToken)
 		{
-			FilterDefinition<TriggerDocument> filter = Builders<TriggerDocument>.Filter.In(x => x.Id, triggerIds);
+			List<ObjectId> triggerObjectIds = triggerIds.ConvertAll(x => BinaryIdUtils.ToObjectId(x.Id));
+			FilterDefinition<TriggerDocument> filter = Builders<TriggerDocument>.Filter.In(x => x.Id, triggerObjectIds);
 			await _triggers.DeleteManyAsync(filter, cancellationToken);
 		}
 

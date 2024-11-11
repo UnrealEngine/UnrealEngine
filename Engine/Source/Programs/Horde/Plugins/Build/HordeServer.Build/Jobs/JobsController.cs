@@ -7,6 +7,7 @@ using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Logs;
+using EpicGames.Horde.Notifications;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using HordeServer.Acls;
@@ -382,7 +383,7 @@ namespace HordeServer.Jobs
 				return Forbid(NotificationAclAction.CreateSubscription, jobId);
 			}
 
-			ObjectId triggerId = job.NotificationTriggerId ?? ObjectId.GenerateNewId();
+			NotificationTriggerId triggerId = job.NotificationTriggerId ?? new NotificationTriggerId(BinaryIdUtils.CreateNew());
 
 			job = await _jobService.UpdateJobAsync(job, null, null, null, null, triggerId, null, null, cancellationToken: cancellationToken);
 			if (job == null)
@@ -1713,10 +1714,10 @@ namespace HordeServer.Jobs
 				return NotFound(jobId, batchId, stepId);
 			}
 
-			ObjectId? triggerId = step.NotificationTriggerId;
+			NotificationTriggerId? triggerId = step.NotificationTriggerId;
 			if (triggerId == null)
 			{
-				triggerId = ObjectId.GenerateNewId();
+				triggerId = new NotificationTriggerId(BinaryIdUtils.CreateNew());
 				if (await _jobService.UpdateStepAsync(job, batchId, stepId, streamConfig, JobStepState.Unspecified, JobStepOutcome.Unspecified, newNotificationTriggerId: triggerId, cancellationToken: cancellationToken) == null)
 				{
 					return NotFound(jobId, batchId, stepId);
@@ -1788,7 +1789,7 @@ namespace HordeServer.Jobs
 		[Route("/api/v1/jobs/{jobId}/labels/{labelIndex}/notifications")]
 		public async Task<ActionResult> UpdateLabelNotificationsAsync(JobId jobId, int labelIndex, [FromBody] UpdateNotificationsRequest request, CancellationToken cancellationToken)
 		{
-			ObjectId triggerId;
+			NotificationTriggerId triggerId;
 			for (; ; )
 			{
 				IJob? job = await _jobService.GetJobAsync(jobId, cancellationToken);
@@ -1807,16 +1808,16 @@ namespace HordeServer.Jobs
 					return Forbid(NotificationAclAction.CreateSubscription, jobId);
 				}
 
-				ObjectId newTriggerId;
+				NotificationTriggerId newTriggerId;
 				if (job.LabelIdxToTriggerId.TryGetValue(labelIndex, out newTriggerId))
 				{
 					triggerId = newTriggerId;
 					break;
 				}
 
-				newTriggerId = ObjectId.GenerateNewId();
+				newTriggerId = new NotificationTriggerId(BinaryIdUtils.CreateNew());
 
-				IJob? newJob = await _jobService.UpdateJobAsync(job, labelIdxToTriggerId: new KeyValuePair<int, ObjectId>(labelIndex, newTriggerId), cancellationToken: cancellationToken);
+				IJob? newJob = await _jobService.UpdateJobAsync(job, labelIdxToTriggerId: new KeyValuePair<int, NotificationTriggerId>(labelIndex, newTriggerId), cancellationToken: cancellationToken);
 				if (newJob != null)
 				{
 					triggerId = newTriggerId;
