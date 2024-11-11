@@ -87,7 +87,9 @@ struct FSubstrateSheenData
 		aInv = LTC.x;
 		bInv = LTC.y;
 		Scale = FuzzAmount * LTC.z;
-		Attenuation = 1 - FuzzAmount;
+
+		FBxDFEnergyTermsA EnergyTerms = ComputeClothEnergyTermsA(FuzzRoughness, V.z);
+		Attenuation = lerp(1.0f, ComputeEnergyPreservation(EnergyTerms), FuzzAmount);
 #else
 		Roughness = MakeRoughnessSafe(FuzzRoughness, SUBSTRATE_MIN_FUZZ_ROUGHNESS);
 		FBxDFEnergyTermsA Fuzz = ComputeClothEnergyTermsA(Roughness, V.z);
