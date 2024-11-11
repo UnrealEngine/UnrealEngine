@@ -36,7 +36,14 @@ enum class EJsonObjectConversionFlags
 	 * Write text in its complex exported format (eg, NSLOCTEXT(...)) rather than as a simple string.
 	 * @note This is required to correctly support localization
 	 */
-	WriteTextAsComplexString = 1 << 1
+	WriteTextAsComplexString = 1 << 1,
+
+	/**
+	 * suppress _ClassName key written for persistent objects that allows them to be
+	 * deserialized later. This can be useful for times when writing to Json and you don't
+	 * need to reserialize back into UObjects, as the _ClassName would be unnecessary.
+	*/
+	SuppressClassNameForPersistentObject = 1 << 2,
 };
 
 ENUM_CLASS_FLAGS(EJsonObjectConversionFlags)

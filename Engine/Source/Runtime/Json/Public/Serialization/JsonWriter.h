@@ -109,10 +109,7 @@ public:
 	void WriteObjectStart()
 	{
 		check(CanWriteObjectWithoutIdentifier());
-		if (PreviousTokenWritten != EJsonToken::None )
-		{
-			WriteCommaIfNeeded();
-		}
+		WriteCommaIfNeeded();
 
 		if ( PreviousTokenWritten != EJsonToken::None )
 		{
@@ -156,10 +153,7 @@ public:
 	void WriteArrayStart()
 	{
 		check(CanWriteValueWithoutIdentifier());
-		if ( PreviousTokenWritten != EJsonToken::None )
-		{
-			WriteCommaIfNeeded();
-		}
+		WriteCommaIfNeeded();
 
 		if ( PreviousTokenWritten != EJsonToken::None )
 		{
@@ -364,7 +358,7 @@ protected:
 
 	FORCEINLINE void WriteCommaIfNeeded()
 	{
-		if ( PreviousTokenWritten != EJsonToken::CurlyOpen && PreviousTokenWritten != EJsonToken::SquareOpen && PreviousTokenWritten != EJsonToken::Identifier)
+		if ( PreviousTokenWritten != EJsonToken::CurlyOpen && PreviousTokenWritten != EJsonToken::SquareOpen && PreviousTokenWritten != EJsonToken::Identifier && PreviousTokenWritten != EJsonToken::None)
 		{
 			PrintPolicy::WriteChar(Stream, CharType(','));
 		}

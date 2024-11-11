@@ -187,8 +187,11 @@ TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValue(FProperty* Property, co
 		if (Object && (ObjectProperty->HasAnyPropertyFlags(CPF_PersistentInstance) || (OuterProperty && OuterProperty->HasAnyPropertyFlags(CPF_PersistentInstance))))
 		{
 			TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
+			if (!EnumHasAnyFlags(ConversionFlags, EJsonObjectConversionFlags::SuppressClassNameForPersistentObject))
+			{
+				Out->SetStringField(ObjectClassNameKey, Object->GetClass()->GetPathName());
+			}
 
-			Out->SetStringField(ObjectClassNameKey, Object->GetClass()->GetPathName());
 			if (FJsonObjectConverter::UStructToJsonObject(ObjectProperty->GetObjectPropertyValue(Value)->GetClass(), Object, Out, CheckFlags, SkipFlags, ExportCb, ConversionFlags))
 			{
 				TSharedRef<FJsonValueObject> JsonObject = MakeShared<FJsonValueObject>(Out);
