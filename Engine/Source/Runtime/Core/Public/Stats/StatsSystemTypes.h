@@ -14,7 +14,6 @@
 #include "CoreGlobals.h"
 #include "CoreTypes.h"
 #include "Delegates/Delegate.h"
-#include "HAL/CriticalSection.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/PlatformCrt.h"
 #include "HAL/PlatformMemory.h"
@@ -29,6 +28,7 @@
 #include "Misc/CString.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/SourceLocation.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/MiscTrace.h"
 #include "Stats/StatsCommon.h"
@@ -1688,7 +1688,7 @@ class FStartupMessages
 	friend class FStatsThread;
 
 	TArray64<FStatMessage> DelayedMessages;
-	FCriticalSection CriticalSection;
+	FTransactionallySafeCriticalSection CriticalSection;
 
 public:
 	/** Adds a thread metadata. */

@@ -247,7 +247,7 @@ void FStartupMessages::AddThreadMetadata(const FName InThreadName, uint32 InThre
 void FStartupMessages::AddMetadata(FName InStatName, const TCHAR* InStatDesc, const char* InGroupName, const char* InGroupCategory, const TCHAR* InGroupDesc, bool bShouldClearEveryFrame, EStatDataType::Type InStatType, bool bCycleStat, bool bSortByName, FPlatformMemory::EMemoryCounterRegion InMemoryRegion /*= FPlatformMemory::MCR_Invalid*/)
 {
 	LLM_SCOPE(ELLMTag::Stats);
-	FScopeLock Lock(&CriticalSection);
+	UE::TScopeLock Lock(CriticalSection);
 
 	DelayedMessages.Emplace(InGroupName, EStatDataType::ST_None, "Groups", InGroupCategory, InGroupDesc, false, false, bSortByName);
 	DelayedMessages.Emplace(InStatName, InStatType, InGroupName, InGroupCategory, InStatDesc, bShouldClearEveryFrame, bCycleStat, bSortByName, InMemoryRegion);
@@ -888,7 +888,7 @@ private:
 				SCOPE_CYCLE_COUNTER(STAT_StatsNewParseMeta);
 				TArray64<FStatMessage> MetaMessages;
 				{
-					FScopeLock Lock(&FStartupMessages::Get().CriticalSection);
+					UE::TScopeLock Lock(FStartupMessages::Get().CriticalSection);
 					Exchange(FStartupMessages::Get().DelayedMessages, MetaMessages);
 				}
 				if (MetaMessages.Num())
