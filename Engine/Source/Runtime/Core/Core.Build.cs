@@ -298,7 +298,7 @@ public class Core : ModuleRules
 
 	protected virtual bool SupportsBinaryConfig(ReadOnlyTargetRules Target)
 	{
-		return Target.Platform != UnrealTargetPlatform.Android;
+		return true;// Target.Platform != UnrealTargetPlatform.Android;
 	}
 
 	// Decide if validating memory allocator (aka MallocStomp) can be used on the current plVatform.
