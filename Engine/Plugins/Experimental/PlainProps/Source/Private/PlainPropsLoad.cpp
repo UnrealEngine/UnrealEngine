@@ -824,19 +824,26 @@ public:
 		
 	static void CopyRangeValues(const FConstructedItems& Items, FByteReader& ByteIt, FBitCacheReader&, const FLoadBatch& Batch, FUnpackedLeafType Leaf)
 	{
-		check(Items.Size == SizeOf(Leaf.Width));
-		if (Leaf.Type != ELeafType::Bool)
+		if (Items.Size == SizeOf(Leaf.Width))
 		{
-			FMemory::Memcpy(Items.Data, ByteIt.GrabBytes(Items.NumBytes()), Items.NumBytes());
-		}
-		else
-		{
-			FBoolRangeView Bits(ByteIt.GrabBytes(Align(Items.Num, 8)/8), Items.Num);
-			uint8* It = Items.Data;
-			for (bool bBit : Bits)
+			if (Leaf.Type != ELeafType::Bool)
 			{
-				reinterpret_cast<bool&>(*It++) = bBit;
+				FMemory::Memcpy(Items.Data, ByteIt.GrabBytes(Items.NumBytes()), Items.NumBytes());
 			}
+			else
+			{
+				FBoolRangeView Bits(ByteIt.GrabBytes(Align(Items.Num, 8)/8), Items.Num);
+				uint8* It = Items.Data;
+				for (bool bBit : Bits)
+				{
+					reinterpret_cast<bool&>(*It++) = bBit;
+				}
+			}
+		}
+		else // Strided
+		{
+			check(Items.Size > SizeOf(Leaf.Width));
+			check(false); // todo
 		}
 	}
 	
@@ -1120,6 +1127,15 @@ FStructLoadView FMemberLoader::GrabStruct()
 void LoadRange(void* Dst, FRangeLoadView Src, TConstArrayView<FRangeBinding> Bindings)
 {
 	FRangeLoader::LoadView(static_cast<uint8*>(Dst), Src, Bindings);
+}
+
+void LoadRange(void* Dst, FByteReader& SrcBytes, FBitCacheReader& SrcBits, ERangeSizeType MaxSize, FRangeLoadSchema Schema, TConstArrayView<FRangeBinding> Bindings)
+{
+	if (uint64 Num = GrabRangeNum(MaxSize, SrcBytes, SrcBits))
+	{
+		FMemoryView Values = GrabRangeValues(Num, Schema.ItemType, SrcBytes);
+		LoadRange(Dst, {Schema, Num, Values}, Bindings);
+	}
 }
 
 void LoadStruct(void* Dst, FStructLoadView Src)

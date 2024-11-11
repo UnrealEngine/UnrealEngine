@@ -280,6 +280,14 @@ public:
 	PLAINPROPS_API FRangeSaverBase(FScratchAllocator& Scratch, uint64 Num, SIZE_T ItemSize);
 
 protected:
+	template<typename BuiltItemType>
+	inline void AddBuiltItem(BuiltItemType Item)
+	{
+		check(It < End);
+		reinterpret_cast<BuiltItemType&>(*It) = Item;
+		It += sizeof(Item);
+	}
+
 	[[nodiscard]] FTypedRange Finalize(FMemberSchema RangeSchema)
 	{
 		check(It == End);
@@ -310,9 +318,7 @@ public:
 
 	void AddItem(const T& Item)
 	{
-		check(It < End);
-		reinterpret_cast<BuiltItemType&>(*It) = Schema.SaveItem(Item, Ctx);
-		It += ItemSize;
+		FRangeSaverBase::AddBuiltItem(Schema.SaveItem(Item, Ctx));
 	}
 
 	[[nodiscard]] FTypedRange Finalize(ERangeSizeType MaxSize)
@@ -325,33 +331,29 @@ private:
 	const FSaveContext&			Ctx;
 };
 
-// Saves an untyped homogeneous range - all items must have same type
-class FAnyRangeSaver : public FRangeSaverBase
+template<Arithmetic LeafType>
+class TLeafRangeSaver : public FRangeSaverBase
 {
 public:
-	using FRangeSaverBase::FRangeSaverBase;
+	TLeafRangeSaver(FScratchAllocator& Scratch, uint64 Num) : FRangeSaverBase(Scratch, Num, sizeof(LeafType)) {}
+	inline void AddItem(LeafType Item) {FRangeSaverBase::AddBuiltItem(Item); }
 	using FRangeSaverBase::Finalize;
+};
 
-	inline void AddLeaf(const void* Item, SIZE_T ItemSize)
-	{
-		check(It < End);
-		FMemory::Memcpy(It, Item, ItemSize);
-		It += ItemSize;
-	}
-	
-	inline void AddRange(const FBuiltRange* Item)
-	{
-		check(It < End);
-		reinterpret_cast<const FBuiltRange*&>(*It) = Item;
-		It += sizeof(Item);
-	}
+class FNestedRangeSaver : public FRangeSaverBase
+{
+public:
+	FNestedRangeSaver(FScratchAllocator& Scratch, uint64 Num) : FRangeSaverBase(Scratch, Num, sizeof(FBuiltRange*)) {}
+	inline void AddItem(const FBuiltRange* Item) {	FRangeSaverBase::AddBuiltItem(Item); }
+	using FRangeSaverBase::Finalize;
+};
 
-	inline void AddStruct(const FBuiltStruct* Item)
-	{
-		check(It < End);
-		reinterpret_cast<const FBuiltStruct*&>(*It) = Item;
-		It += sizeof(Item);
-	}
+class FStructRangeSaver : public FRangeSaverBase
+{
+public:
+	FStructRangeSaver(FScratchAllocator& Scratch, uint64 Num) : FRangeSaverBase(Scratch, Num, sizeof(FBuiltStruct*)) {}
+	inline void AddItem(const FBuiltStruct* Item) {	FRangeSaverBase::AddBuiltItem(Item); }
+	using FRangeSaverBase::Finalize;
 };
 
 } // namespace PlainProps
