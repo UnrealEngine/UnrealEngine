@@ -19,6 +19,7 @@ using HordeServer.Agents.Pools;
 using HordeServer.Artifacts;
 using HordeServer.Commits;
 using HordeServer.Devices;
+using HordeServer.Jobs;
 using HordeServer.Perforce;
 using HordeServer.Plugins;
 using HordeServer.Projects;
@@ -178,6 +179,25 @@ namespace HordeServer
 
 				pool.Workspaces = newWorkspaces;
 				pool.AutoSdkConfig = newAutoSdkConfig;
+			}
+		}
+
+		/// <summary>
+		/// Determines if the user is authorized to perform an action on a particular stream
+		/// </summary>
+		/// <param name="job">Job to authorize for</param>
+		/// <param name="action">The action being performed</param>
+		/// <param name="user">The principal to authorize</param>
+		/// <returns>True if the action is authorized</returns>
+		public bool Authorize(IJob? job, AclAction action, ClaimsPrincipal user)
+		{
+			if (job != null && TryGetStream(job.StreamId, out StreamConfig? streamConfig))
+			{
+				return streamConfig.Authorize(action, user);
+			}
+			else
+			{
+				return Authorize(action, user);
 			}
 		}
 

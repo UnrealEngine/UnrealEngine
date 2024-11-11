@@ -162,7 +162,13 @@ namespace HordeServer.Jobs
 				throw new StructuredRpcException(StatusCode.PermissionDenied, "Not authenticated to access job {JobId}", request.JobId);
 			}
 
-			return job.ToRpcResponse();
+			RpcGetJobResponse response = new RpcGetJobResponse();
+			response.StreamId = job.StreamId.ToString();
+			response.Change = job.CommitId.GetPerforceChange();
+			response.CodeChange = job.CodeCommitId?.GetPerforceChange() ?? 0;
+			response.PreflightChange = job.PreflightCommitId?.GetPerforceChange() ?? 0;
+			response.Arguments.Add(job.Arguments);
+			return response;
 		}
 
 		/// <summary>

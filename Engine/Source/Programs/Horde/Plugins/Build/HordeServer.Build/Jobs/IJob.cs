@@ -17,7 +17,6 @@ using EpicGames.Horde.Logs;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Ugs;
 using EpicGames.Horde.Users;
-using Horde.Common.Rpc;
 using HordeServer.Acls;
 using HordeServer.Jobs.Timing;
 using HordeServer.Streams;
@@ -397,26 +396,6 @@ namespace HordeServer.Jobs
 	/// </summary>
 	public static class JobExtensions
 	{
-		/// <summary>
-		/// Determines if the user is authorized to perform an action on a particular stream
-		/// </summary>
-		/// <param name="buildConfig">Current global config instance</param>
-		/// <param name="job">Job to authorize for</param>
-		/// <param name="action">The action being performed</param>
-		/// <param name="user">The principal to authorize</param>
-		/// <returns>True if the action is authorized</returns>
-		public static bool Authorize(this BuildConfig buildConfig, IJob? job, AclAction action, ClaimsPrincipal user)
-		{
-			if (job != null && buildConfig.TryGetStream(job.StreamId, out StreamConfig? streamConfig))
-			{
-				return streamConfig.Authorize(action, user);
-			}
-			else
-			{
-				return buildConfig.Authorize(action, user);
-			}
-		}
-
 		/// <summary>
 		/// Gets the current job state
 		/// </summary>
@@ -1164,22 +1143,6 @@ namespace HordeServer.Jobs
 					}
 				}
 			}
-		}
-
-		/// <summary>
-		/// Creates an RPC response object
-		/// </summary>
-		/// <param name="job">The job document</param>
-		/// <returns></returns>
-		public static RpcGetJobResponse ToRpcResponse(this IJob job)
-		{
-			RpcGetJobResponse response = new RpcGetJobResponse();
-			response.StreamId = job.StreamId.ToString();
-			response.Change = job.CommitId.GetPerforceChange();
-			response.CodeChange = job.CodeCommitId?.GetPerforceChange() ?? 0;
-			response.PreflightChange = job.PreflightCommitId?.GetPerforceChange() ?? 0;
-			response.Arguments.Add(job.Arguments);
-			return response;
 		}
 
 		/// <summary>
