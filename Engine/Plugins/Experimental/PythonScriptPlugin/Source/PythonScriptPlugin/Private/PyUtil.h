@@ -652,6 +652,12 @@ namespace PyUtil
 	 * @return True if Python was in an error state, false otherwise.
 	 */
 	bool ReThrowPythonError(FString* OutError = nullptr);
+
+	/**
+	 * Run the Python garbage collector to clean-up objects that have internal reference cycles that can be broken.
+	 * @see https://github.com/python/cpython/blob/main/InternalDocs/garbage_collector.md#optimization-generations
+	 */
+	void CollectGarbage(int32 Generations = 2);
 }
 
 #endif	// WITH_PYTHON

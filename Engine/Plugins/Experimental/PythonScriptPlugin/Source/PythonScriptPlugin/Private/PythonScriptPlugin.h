@@ -194,6 +194,8 @@ private:
 
 	void OnAssetUpdated(const UObject* InObj);
 
+	void OnPreGarbageCollect();
+
 #if WITH_EDITOR
 	void OnPrepareToCleanseEditorObject(UObject* InObject);
 

@@ -119,7 +119,7 @@ DEFINE_FUNCTION(UPythonScriptLibrary::execExecutePythonScript)
 		}
 
 		// Execute the Python command
-		FPyObjectPtr PyResult = FPyObjectPtr::StealReference(FPythonScriptPlugin::Get()->EvalString(*PythonScript, TEXT("<string>"), Py_file_input, PyTempGlobalDict, PyTempGlobalDict));
+		FPyObjectPtr PyResult = FPyObjectPtr::StealReference(FPythonScriptPlugin::Get()->EvalString(*PythonScript, TEXT("<string>"), Py_file_input, PyTempGlobalDict, PyTempLocalDict));
 
 		// Read the output values from the Python context
 		if (PyResult)

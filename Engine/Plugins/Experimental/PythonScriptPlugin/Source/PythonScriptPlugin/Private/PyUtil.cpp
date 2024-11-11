@@ -1657,6 +1657,29 @@ bool ReThrowPythonError(FString* OutError)
 	return bFetchedError;
 }
 
+void CollectGarbage(int32 Generations)
+{
+	if (Generations == 2)
+	{
+		// The C API hardcodes Generations == 2 
+		PyGC_Collect();
+	}
+	else
+	{
+		// The Python API allows Generations to be overridden
+		if (FPyObjectPtr PyGCModule = FPyObjectPtr::StealReference(PyImport_ImportModule("gc")))
+		{
+			PyObject* PyGCDict = PyModule_GetDict(PyGCModule);
+
+			if (PyObject* PyCollectFunc = PyDict_GetItemString(PyGCDict, "collect"))
+			{
+				FPyObjectPtr PyCollectResult = FPyObjectPtr::StealReference(PyObject_CallFunction(PyCollectFunc, PyCStrCast("i"), Generations));
+				// PyCollectResult is unused, but the FPyObjectPtr handles its ref-count
+			}
+		}
+	}
+}
+
 }
 
 #endif	// WITH_PYTHON

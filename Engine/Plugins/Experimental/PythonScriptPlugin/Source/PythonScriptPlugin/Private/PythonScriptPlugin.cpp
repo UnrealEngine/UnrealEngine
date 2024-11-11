@@ -1139,6 +1139,9 @@ void FPythonScriptPlugin::InitializePython()
 	// We have to take this again prior to calling Py_Finalize, and all other code will lock on-demand via FPyScopedGIL
 	PyMainThreadState = PyEval_SaveThread();
 
+	// Hook into the UE GC so that we can clean-up Python cycles that may be keeping UObjects alive
+	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddRaw(this, &FPythonScriptPlugin::OnPreGarbageCollect);
+
 #if WITH_EDITOR
 	// Initialize the Content Browser integration
 	if (GIsEditor && !IsRunningCommandlet() && GetDefault<UPythonScriptPluginUserSettings>()->bEnableContentBrowserIntegration)
@@ -1211,6 +1214,8 @@ void FPythonScriptPlugin::ShutdownPython()
 
 	// Notify any external listeners
 	OnPythonShutdownDelegate.Broadcast();
+
+	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().RemoveAll(this);
 
 	FTSTicker::GetCoreTicker().RemoveTicker(TickHandle);
 	if (ModuleDelayedHandle.IsValid())
@@ -1891,6 +1896,12 @@ void FPythonScriptPlugin::OnAssetUpdated(const UObject* InObj)
 			PyWrapperTypeRegistry.NotifyModulesDirtied(DirtyModules);
 		}
 	}
+}
+
+void FPythonScriptPlugin::OnPreGarbageCollect()
+{
+	FPyScopedGIL GIL;
+	PyUtil::CollectGarbage();
 }
 
 #if WITH_EDITOR
