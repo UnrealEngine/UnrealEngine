@@ -921,7 +921,11 @@ FText SReferenceViewer::GetAddressBarText() const
 			}
 			else if (CurrentGraphRootPackageNames.Num() > 1)
 			{
-				return FText::Format(LOCTEXT("AddressBarMultiplePackagesText", "{0} and {1} others"), FText::FromString(CurrentGraphRootPackageNames[0].ToString()), FText::AsNumber(CurrentGraphRootPackageNames.Num()));
+				return FText::Format(
+					LOCTEXT("AddressBarMultiplePackagesText", "{0} and {1} others"),
+					FText::FromString(CurrentGraphRootPackageNames[0].ToString()),
+					FText::AsNumber(CurrentGraphRootPackageNames.Num() - 1)
+				);
 			}
 			else
 			{
