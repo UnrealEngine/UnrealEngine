@@ -169,6 +169,11 @@ public:
 
 protected:
 	mutable bool bHasError = false;
+
+#if !UE_BUILD_SHIPPING
+	// If this sound matches a cvar filter for extra logging.
+	bool bWantsExtraLogging = false;
+#endif
 	FSoundWaveProxyPtr StreamingSoundWave;
 };
 

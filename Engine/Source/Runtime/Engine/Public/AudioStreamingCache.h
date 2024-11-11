@@ -229,6 +229,7 @@ private:
 		int32 NumTimesTouched;
 
 		uint64 TimeLoadStartedCycles = 0;
+		uint64 TimeLoadEndedCycles = 0;
 		// Amount of time spent loading the audio file.
 		float TimeToLoadMs;
 
@@ -262,6 +263,7 @@ private:
 
 		void Reset()
 		{
+			TimeLoadEndedCycles = 0;
 			NumTotalChunks = 0;
 			NumTimesTouched = 0;
 			TimeLoadStartedCycles = 0;
@@ -296,7 +298,13 @@ private:
 		TWeakPtr<FSoundWaveData, ESPMode::ThreadSafe> SoundWaveWeakPtr;
 
 		FThreadSafeBool bIsLoaded;
-		
+
+#if !UE_BUILD_SHIPPING
+		// if the chunk belongs to a sound that wants more logging. This should be under LogAudio so its'
+		// with the other extra logging.
+		bool bWantsExtraLogging = false;
+#endif
+
 		// How many disparate consumers have called GetLoadedChunk.
 		FThreadSafeCounter NumConsumers;
 
