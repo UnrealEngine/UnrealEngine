@@ -1792,6 +1792,10 @@ public:
 private:
 	uint32 bMarkedObjectsPendingKill:1;
 
+#if WITH_EDITOR
+	uint32 bWorldWasCleanedUp: 1;
+#endif
+
 	uint32 CleanupWorldTag;
 	static uint32 CleanupWorldGlobalTag;
 
