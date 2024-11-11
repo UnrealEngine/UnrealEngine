@@ -20,26 +20,27 @@ struct FTimerHandle;
 class EDITORTELEMETRY_API FEditorTelemetry
 {
 public:
-	FEditorTelemetry() {};
-	~FEditorTelemetry() {};
+
+	FEditorTelemetry() = default;
+	~FEditorTelemetry() = default;
 
 	static FEditorTelemetry& Get();
 
 	void StartSession();
 	void EndSession();
 
+	/** Useful event recording functions */
+	void RecordEvent_Cooking(TArray<FAnalyticsEventAttribute> Attributes = {});
+	void RecordEvent_Loading(const FString& Context, double LoadingSeconds, TArray<FAnalyticsEventAttribute> Attributes = {});
+	void RecordEvent_CoreSystems(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
+	void RecordEvent_DDCResource(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
+	void RecordEvent_DDCSummary(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
+	void RecordEvent_Zen(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
+	void RecordEvent_VirtualAssets(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
+	void RegisterCollectionWorkflowDelegates(FTelemetryRouter& Router);
+
 private:	
 
-	/** Various event handling functions */
-	static void RecordEvent_Cooking(TArray<FAnalyticsEventAttribute> Attributes = {});
-	static void RecordEvent_Loading(const FString& LoadingName, double LoadingSeconds, TArray<FAnalyticsEventAttribute> Attributes = {});
-	static void RecordEvent_CoreSystems(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
-	static void RecordEvent_DDCResource(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
-	static void RecordEvent_DDCSummary(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
-	static void RecordEvent_IAS(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
-	static void RecordEvent_Zen(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
-	static void RecordEvent_VirtualAssets(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
-	static void RegisterCollectionWorkflowDelegates(FTelemetryRouter& Router);
 	void HitchSamplerCallback();
 	void HeartbeatCallback();
 	

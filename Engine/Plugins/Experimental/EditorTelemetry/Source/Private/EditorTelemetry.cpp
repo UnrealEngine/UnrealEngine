@@ -999,20 +999,7 @@ void FEditorTelemetry::StartSession()
 
 				if (EnumHasAllFlags(Flags, UE::Virtualization::EAnalyticsFlags::Flush))
 				{
-					if (TSharedPtr<IAnalyticsProvider> Provider = FStudioTelemetry::Get().GetProvider().Pin())
-					{
-						Provider->FlushEvents();
-
-						// It is quite likely that one of the analytics providers is sending data via the FHttpManager so we
-						// need to flush that as well to make sure that the message is sent. If the virtualization system has
-						// requested that we flush then it is quite likely that the process is to be terminated in which case
-						// not flushing the FHttpManager will result in analytics not being properly recorded.
-						if (FHttpModule* HttpModule = FModuleManager::GetModulePtr<FHttpModule>("HTTP"))
-						{
-							FHttpManager& HttpManager = HttpModule->GetHttpManager();
-							HttpManager.Flush(EHttpFlushReason::FullFlush);
-						}	
-					}
+					FStudioTelemetry::Get().FlushEvents();
 				}
 			});
 	}
