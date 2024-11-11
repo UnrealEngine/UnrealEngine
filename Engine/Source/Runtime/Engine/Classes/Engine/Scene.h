@@ -933,13 +933,10 @@ struct FPostProcessSettings
 	uint8 bOverride_LocalExposureBlurredLuminanceKernelSizePercent:1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
-	uint8 bOverride_LocalExposureUseSoftThresholds:1;
+	uint8 bOverride_LocalExposureHighlightThresholdStrength :1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
-	uint8 bOverride_LocalExposureHighlightThresholdSmoothness :1;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
-	uint8 bOverride_LocalExposureShadowThresholdSmoothness :1;
+	uint8 bOverride_LocalExposureShadowThresholdStrength :1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Overrides, meta=(PinHiddenByDefault, InlineEditConditionToggle))
 	uint8 bOverride_LocalExposureMiddleGreyBias:1;
@@ -1956,21 +1953,17 @@ struct FPostProcessSettings
 	UPROPERTY(interp, BlueprintReadWrite, Category="Lens|Local Exposure", meta=(UIMin = "0.0", UIMax = "100.0", editcondition = "bOverride_LocalExposureBlurredLuminanceKernelSizePercent", DisplayName = "Blurred Luminance Kernel Size Percent"))
 	float LocalExposureBlurredLuminanceKernelSizePercent;
 
-	/** Enables soft thresholds. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Lens|Local Exposure", AdvancedDisplay, meta = (editcondition = "bOverride_LocalExposureUseSoftThresholds", DisplayName = "Use Soft Thresholds (Experimental)"))
-	uint32 LocalExposureUseSoftThresholds : 1;
-
 	/** 
-	 * Smoothness of transition between regions considered highlights (only relevant when using Soft Thresholds).
+	 * Strength of the highlight threshold.
 	*/
-	UPROPERTY(interp, BlueprintReadWrite, Category="Lens|Local Exposure", AdvancedDisplay, meta=(UIMin = "0.0", UIMax = "1.0", editcondition = "bOverride_LocalExposureHighlightThresholdSmoothness", DisplayName = "Highlight Threshold Smoothness"))
-	float LocalExposureHighlightThresholdSmoothness;
+	UPROPERTY(interp, BlueprintReadWrite, Category="Lens|Local Exposure", AdvancedDisplay, meta=(UIMin = "0.0", UIMax = "1.0", editcondition = "bOverride_LocalExposureHighlightThresholdStrength", DisplayName = "Highlight Threshold Strength"))
+	float LocalExposureHighlightThresholdStrength;
 
 	/**
-	 * Smoothness of transition between regions considered shadows (only relevant when using Soft Thresholds).
+	 * Strength of the shadow threshold.
 	*/
-	UPROPERTY(interp, BlueprintReadWrite, Category="Lens|Local Exposure", AdvancedDisplay, meta=(UIMin = "0.0", UIMax = "1.0", editcondition = "bOverride_LocalExposureShadowThresholdSmoothness", DisplayName = "Shadow Threshold Smoothness"))
-	float LocalExposureShadowThresholdSmoothness;
+	UPROPERTY(interp, BlueprintReadWrite, Category="Lens|Local Exposure", AdvancedDisplay, meta=(UIMin = "0.0", UIMax = "1.0", editcondition = "bOverride_LocalExposureShadowThresholdStrength", DisplayName = "Shadow Threshold Strength"))
+	float LocalExposureShadowThresholdStrength;
 
 	/**
 	 * Logarithmic adjustment for the local exposure middle grey.

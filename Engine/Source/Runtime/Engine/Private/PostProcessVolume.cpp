@@ -175,13 +175,6 @@ bool APostProcessVolume::CanEditChange(const FProperty* InProperty) const
 				return Settings.AutoExposureMethod == EAutoExposureMethod::AEM_Histogram;
 			}
 
-			// Parameters that are only used when using soft thhresholds
-			if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FPostProcessSettings, LocalExposureHighlightThresholdSmoothness) ||
-				PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FPostProcessSettings, LocalExposureShadowThresholdSmoothness))
-			{
-				return Settings.LocalExposureUseSoftThresholds != 0;
-			}
-
 			// Parameters that are only used for the Sum of Gaussian bloom / not the texture based fft bloom
 			if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FPostProcessSettings, BloomThreshold) ||
 				PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FPostProcessSettings, BloomSizeScale) ||

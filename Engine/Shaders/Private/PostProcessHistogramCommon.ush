@@ -43,10 +43,8 @@ float2 LocalExposure_BilateralGridUVScale;
 
 float LocalExposure_HighlightThreshold;
 float LocalExposure_ShadowThreshold;
-uint LocalExposure_bUseSoftThreshold;
-uint LocalExposure_bSoftThresholdUseSmoothStep;
-float LocalExposure_HighlightThresholdSmoothness;
-float LocalExposure_ShadowThresholdSmoothness;
+float LocalExposure_HighlightThresholdStrength;
+float LocalExposure_ShadowThresholdStrength;
 
 float CalculateEyeAdaptationLuminance(float3 Color)
 {
@@ -257,45 +255,21 @@ float CalculateLogLocalExposure(float LogLum, float BaseLogLum, float LogMiddleG
 
 	// Apply threshold
 	float ThresholdOffset = 0;
-
-	if(LocalExposure_bUseSoftThreshold != 0)
 	{
-		float Blend;
+		float M;
+		float T;
 		if (BaseCentered > 0)
 		{
-			if (LocalExposure_bSoftThresholdUseSmoothStep)
-			{
-				Blend = smoothstep(LocalExposure_HighlightThreshold, LocalExposure_HighlightThreshold + 1.0f / (1.0f - LocalExposure_HighlightThresholdSmoothness), BaseCentered);
-			}
-			else
-			{
-				Blend = saturate((BaseCentered - LocalExposure_HighlightThreshold) * (1.0f - LocalExposure_HighlightThresholdSmoothness));
-			}
+			M = max(0.0f, BaseCentered - LocalExposure_HighlightThreshold);
+			T = smoothstep(LocalExposure_HighlightThreshold, LocalExposure_HighlightThreshold + 1.0f / (1.0f - LocalExposure_HighlightThresholdStrength), abs(BaseCentered));
 		}
 		else
 		{
-			if (LocalExposure_bSoftThresholdUseSmoothStep)
-			{
-				Blend = smoothstep(LocalExposure_ShadowThreshold, LocalExposure_ShadowThreshold + 1.0f / (1.0f - LocalExposure_ShadowThresholdSmoothness), abs(BaseCentered));
-			}
-			else
-			{
-				Blend = saturate((abs(BaseCentered) - LocalExposure_ShadowThreshold) * (1.0f - LocalExposure_ShadowThresholdSmoothness));
-			}
+			M = min(0.0f, BaseCentered + LocalExposure_ShadowThreshold);
+			T = smoothstep(LocalExposure_ShadowThreshold, LocalExposure_ShadowThreshold + 1.0f / (1.0f - LocalExposure_ShadowThresholdStrength), abs(BaseCentered));
 		}
 
-		ContrastScale = lerp(1, ContrastScale, Blend);
-	}
-	else
-	{
-		if (BaseCentered > 0)
-		{
-			ThresholdOffset = BaseCentered - max(0.0f, BaseCentered - LocalExposure_HighlightThreshold);
-		}
-		else
-		{
-			ThresholdOffset = BaseCentered - min(0.0f, BaseCentered + LocalExposure_ShadowThreshold);
-		}
+		ThresholdOffset = (BaseCentered - M) * (1 - T);
 
 		BaseCentered -= ThresholdOffset;
 	}

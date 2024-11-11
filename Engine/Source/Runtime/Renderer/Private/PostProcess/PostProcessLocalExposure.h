@@ -15,10 +15,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLocalExposureParameters, )
 	SHADER_PARAMETER(FVector2f, BilateralGridUVScale)
 	SHADER_PARAMETER(float, HighlightThreshold)
 	SHADER_PARAMETER(float, ShadowThreshold)
-	SHADER_PARAMETER(uint32, bUseSoftThreshold)
-	SHADER_PARAMETER(uint32, bSoftThresholdUseSmoothStep)
-	SHADER_PARAMETER(float, HighlightThresholdSmoothness)
-	SHADER_PARAMETER(float, ShadowThresholdSmoothness)
+	SHADER_PARAMETER(float, HighlightThresholdStrength)
+	SHADER_PARAMETER(float, ShadowThresholdStrength)
 END_SHADER_PARAMETER_STRUCT()
 
 FLocalExposureParameters GetLocalExposureParameters(const FViewInfo& View, FIntPoint ViewRectSize, const FEyeAdaptationParameters& EyeAdaptationParameters);

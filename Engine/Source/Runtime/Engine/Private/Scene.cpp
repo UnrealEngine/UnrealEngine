@@ -517,9 +517,8 @@ FPostProcessSettings::FPostProcessSettings()
 	LocalExposureDetailStrength = 1.0f;
 	LocalExposureBlurredLuminanceBlend = 0.6f;
 	LocalExposureBlurredLuminanceKernelSizePercent = 50.0f;
-	LocalExposureUseSoftThresholds = false;
-	LocalExposureHighlightThresholdSmoothness = 0.6f;
-	LocalExposureShadowThresholdSmoothness = 0.6f;
+	LocalExposureHighlightThresholdStrength = 1.0f;
+	LocalExposureShadowThresholdStrength = 1.0f;
 	LocalExposureMiddleGreyBias = 0.0f;
 
 	// next value might get overwritten by r.DefaultFeature.LensFlare
