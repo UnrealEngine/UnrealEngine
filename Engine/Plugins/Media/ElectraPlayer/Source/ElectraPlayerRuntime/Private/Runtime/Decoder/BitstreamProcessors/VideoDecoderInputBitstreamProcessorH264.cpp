@@ -139,7 +139,6 @@ IVideoDecoderInputBitstreamProcessor::EProcessResult FVideoDecoderInputBitstream
 	}
 
 	// Must have either both SPS and PPS or neither.
-	check(bHaveInbandSPS == bHaveInbandPPS);
 	if (bHaveInbandSPS != bHaveInbandPPS)
 	{
 		InbandSPSPPS.Empty();
