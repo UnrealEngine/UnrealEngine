@@ -14,6 +14,7 @@ struct FStateTreeEditorNode;
 
 class UStateTreeEditorData;
 class SStateTreeView;
+class SBorder;
 class SInlineEditableTextBlock;
 class SScrollBox;
 class FStateTreeViewModel;
@@ -28,11 +29,14 @@ public:
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, TWeakObjectPtr<UStateTreeState> InState, const TSharedPtr<SScrollBox>& ViewBox, TSharedPtr<FStateTreeViewModel> InStateTreeViewModel);
+	~SStateTreeViewRow();
+
 	void RequestRename() const;
 
 private:
 	TSharedRef<SWidget> MakeTasksWidget(const TSharedPtr<SScrollBox>& ViewBox);
 	TSharedRef<SWidget> MakeConditionsWidget(const TSharedPtr<SScrollBox>& ViewBox);
+	void MakeFlagsWidget();
 
 	FSlateColor GetTitleColor(const float Alpha = 1.0f, const float Lighten = 0.0f) const;
 	FSlateColor GetActiveStateColor() const;
@@ -117,8 +121,13 @@ private:
 	TOptional<EItemDropZone> HandleCanAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TWeakObjectPtr<UStateTreeState> TargetState) const;
 	FReply HandleAcceptDrop(const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, TWeakObjectPtr<UStateTreeState> TargetState) const;
 
+	void HandleAssetChanged();
+
 	TSharedPtr<FStateTreeViewModel> StateTreeViewModel;
 	TWeakObjectPtr<UStateTreeState> WeakState;
 	TWeakObjectPtr<UStateTreeEditorData> WeakEditorData;
 	TSharedPtr<SInlineEditableTextBlock> NameTextBlock;
+	TSharedPtr<SBorder> FlagsContainer;
+
+	FDelegateHandle AssetChangedHandle;
 };

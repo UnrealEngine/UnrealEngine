@@ -47,7 +47,16 @@ bool UStateTreeEditingSubsystem::CompileStateTree(const gsl::not_null<UStateTree
 		
 		UE_LOG(LogStateTreeEditor, Error, TEXT("Failed to compile '%s', errors follow."), *InStateTree->GetFullName());
 		InOutLog.DumpToLog(LogStateTreeEditor);
-	}	
+	}
+
+	// Notify the UI that something changed. Make sure to not request a new viewmodel. That way, we are not creating new viewmodel when cooking/PIE.
+	if (UStateTreeEditingSubsystem* StateTreeEditingSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStateTreeEditingSubsystem>() : nullptr)
+	{
+		if (TSharedPtr<FStateTreeViewModel> ViewModel = StateTreeEditingSubsystem->StateTreeViewModels.FindRef(FObjectKey(InStateTree)))
+		{
+			ViewModel->NotifyAssetChangedExternally();
+		}
+	}
 
 	return bCompilationResult;
 }

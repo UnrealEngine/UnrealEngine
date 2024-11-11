@@ -10,6 +10,7 @@ struct FObjectKey;
 struct FOptionalSize;
 
 class FDetailWidgetRow;
+class FStateTreeViewModel;
 class IDetailChildrenBuilder;
 class IPropertyHandle;
 class IPropertyUtilities;
@@ -44,6 +45,8 @@ public:
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> StructPropertyHandle, IDetailChildrenBuilder& StructBuilder, IPropertyTypeCustomizationUtils& StructCustomizationUtils) override;
 
 private:
+	void MakeFlagsWidget();
+
 	bool ShouldResetToDefault(TSharedPtr<IPropertyHandle> PropertyHandle) const;
 	void ResetToDefault(TSharedPtr<IPropertyHandle> PropertyHandle);
 	void OnCopyNode();
@@ -115,15 +118,18 @@ private:
 	void OnDeleteAllNodes() const;
 	void OnDuplicateNode() const;
 	void OnRenameNode() const;
+	void HandleAssetChanged();
 
-	UScriptStruct* BaseScriptStruct = nullptr;
-	UClass* BaseClass = nullptr;
+	TWeakObjectPtr<UScriptStruct> BaseScriptStruct;
+	TWeakObjectPtr<UClass> BaseClass;
 	TSharedPtr<SWidgetSwitcher> NameSwitcher;
 	TSharedPtr<SInlineEditableTextBlock> NameEdit;
 	TSharedPtr<SBorder> RowBorder; 
+	TSharedPtr<SBorder> FlagsContainer; 
 
-	UStateTreeEditorData* EditorData = nullptr;
-	UStateTree* StateTree = nullptr;
+	TWeakObjectPtr<UStateTreeEditorData> EditorData;
+	TWeakObjectPtr<UStateTree> StateTree;
+	TSharedPtr<FStateTreeViewModel> StateTreeViewModel;
 	
 	TSharedPtr<IPropertyUtilities> PropUtils;
 	TSharedPtr<IPropertyHandle> StructProperty;
@@ -136,4 +142,5 @@ private:
 	TSharedPtr<IPropertyHandle> OperandProperty;
 
 	FDelegateHandle OnBindingChangedHandle;
+	FDelegateHandle OnChangedAssetHandle;
 };

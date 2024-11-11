@@ -49,6 +49,8 @@ void SStateTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 	const UStateTreeState* State = InState.Get();
 	WeakEditorData = State != nullptr ? State->GetTypedOuter<UStateTreeEditorData>() : nullptr;
 
+	AssetChangedHandle = StateTreeViewModel->GetOnAssetChanged().AddSP(this, &SStateTreeViewRow::HandleAssetChanged);
+
 	ConstructInternal(STableRow::FArguments()
 		.OnDragDetected(this, &SStateTreeViewRow::HandleDragDetected)
 		.OnDragLeave(this, &SStateTreeViewRow::HandleDragLeave)
@@ -305,7 +307,7 @@ void SStateTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 											.AutoWidth()
 											.Padding(FMargin(0.0f))
 											[
-												SAssignNew(FlagBorder, SBorder)
+												SAssignNew(FlagsContainer, SBorder)
 												.BorderImage(FStyleDefaults::GetNoBrush())
 											]
 
@@ -466,60 +468,16 @@ void SStateTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 		];
 	}
 
-	if (EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewDisplayNodeType(), EStateTreeEditorUserSettingsNodeType::Flag))
+
+	MakeFlagsWidget();
+}
+
+
+SStateTreeViewRow::~SStateTreeViewRow()
+{
+	if (StateTreeViewModel)
 	{
-		const UStateTree* StateTree = StateTreeViewModel->GetStateTree();
-		if (State && StateTree)
-		{
-			if (const FCompactStateTreeState* RuntimeState = StateTree->GetStateFromHandle(StateTree->GetStateHandleFromId(State->ID)))
-			{
-				if (RuntimeState->bHasTickTasks || RuntimeState->bHasTickTasksOnlyOnEvents || RuntimeState->bHasTransitionTasks)
-				{
-					TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox);
-					if (RuntimeState->bHasTickTasks)
-					{
-						Box->AddSlot()
-						.AutoWidth()
-						.VAlign(VAlign_Center)
-						[
-							SNew(SImage)
-							.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Flags.Tick"))
-							.ColorAndOpacity(IconTint)
-							.ToolTipText(LOCTEXT("NodeTick", "The node ticks at runtime."))
-						];
-					}
-
-					if (!RuntimeState->bHasTickTasks && RuntimeState->bHasTickTasksOnlyOnEvents)
-					{
-						Box->AddSlot()
-						.AutoWidth()
-						.VAlign(VAlign_Center)
-						[
-							SNew(SImage)
-							.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Flags.TickOnEvent"))
-							.ColorAndOpacity(IconTint)
-							.ToolTipText(LOCTEXT("NodeTickEvent", "The node ticks on event at runtime."))
-						];
-					}
-
-					if (RuntimeState->bHasTransitionTasks)
-					{
-						Box->AddSlot()
-						.AutoWidth()
-						.VAlign(VAlign_Center)
-						[
-							SNew(SImage)
-							.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transitions"))
-							.ColorAndOpacity(IconTint)
-							.ToolTipText(LOCTEXT("NodeTickTransition", "The node ticks on to trigger transition."))
-						];
-					}
-
-					FlagBorder->SetPadding(FMargin(4.f, 4.f, 4.f, 4.f));
-					FlagBorder->SetContent(Box);
-				}
-			}
-		}
+		StateTreeViewModel->GetOnAssetChanged().Remove(AssetChangedHandle);
 	}
 }
 
@@ -924,6 +882,69 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeConditionsWidget(const TSharedPtr<SSc
 	}
 
 	return ConditionsBox;
+}
+
+void SStateTreeViewRow::MakeFlagsWidget()
+{
+	FlagsContainer->SetPadding(FMargin(0.0f));
+	FlagsContainer->SetContent(SNullWidget::NullWidget);
+
+	const UStateTree* StateTree = StateTreeViewModel ? StateTreeViewModel->GetStateTree() : nullptr;
+	const UStateTreeState* State = WeakState.Get();
+	const bool bDisplayFlags = EnumHasAllFlags(GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewDisplayNodeType(), EStateTreeEditorUserSettingsNodeType::Flag);
+	static constexpr FLinearColor IconTint = FLinearColor(1.0f, 1.0f, 1.0f, 0.5f);
+
+	if (bDisplayFlags && State && StateTree)
+	{
+		if (const FCompactStateTreeState* RuntimeState = StateTree->GetStateFromHandle(StateTree->GetStateHandleFromId(State->ID)))
+		{
+			if (RuntimeState->bHasTickTasks || RuntimeState->bHasTickTasksOnlyOnEvents || RuntimeState->bHasTransitionTasks)
+			{
+				TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox);
+				if (RuntimeState->bHasTickTasks)
+				{
+					Box->AddSlot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SImage)
+						.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Flags.Tick"))
+						.ColorAndOpacity(IconTint)
+						.ToolTipText(LOCTEXT("NodeTick", "The node ticks at runtime."))
+					];
+				}
+
+				if (!RuntimeState->bHasTickTasks && RuntimeState->bHasTickTasksOnlyOnEvents)
+				{
+					Box->AddSlot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SImage)
+						.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Flags.TickOnEvent"))
+						.ColorAndOpacity(IconTint)
+						.ToolTipText(LOCTEXT("NodeTickEvent", "The node ticks on event at runtime."))
+					];
+				}
+
+				if (RuntimeState->bHasTransitionTasks)
+				{
+					Box->AddSlot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SImage)
+						.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transitions"))
+						.ColorAndOpacity(IconTint)
+						.ToolTipText(LOCTEXT("NodeTickTransition", "The node ticks on to trigger transition."))
+					];
+				}
+
+				FlagsContainer->SetPadding(FMargin(4.0f));
+				FlagsContainer->SetContent(Box);
+			}
+		}
+	}
 }
 
 void SStateTreeViewRow::RequestRename() const
@@ -2134,6 +2155,11 @@ FReply SStateTreeViewRow::HandleAcceptDrop(const FDragDropEvent& DragDropEvent, 
 	}
 
 	return FReply::Unhandled();
+}
+
+void SStateTreeViewRow::HandleAssetChanged()
+{
+	MakeFlagsWidget();
 }
 
 #undef LOCTEXT_NAMESPACE
