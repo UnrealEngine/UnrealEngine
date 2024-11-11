@@ -39,11 +39,50 @@ UObject* UMovieSceneSpawnableActorBindingBase::SpawnObjectInternal(UWorld* World
 
 	AActor* ActorTemplate = GetActorTemplate();
 
+	FString SpawnLabel;
+
+#if WITH_EDITOR
+	const IConsoleVariable* AllowSetActorLabelCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("LevelSequence.EnableReadableActorLabelsForSpawnables"));
+	const bool bAllowSetActorLabel = AllowSetActorLabelCvar && AllowSetActorLabelCvar->GetBool();
+	
+	// Historically, setting the actor label has caused performance issues in some scenarios (by causing async loading flushes); however, there's no
+	// evidence for this anymore, so the cvar is here to turn off this behavior if needed.
+	if ((WorldContext->WorldType == EWorldType::Editor) || bAllowSetActorLabel)
+	{
+		if (FMovieScenePossessable* Possessable = MovieScene.FindPossessable(BindingId))
+		{
+			UMovieSceneSequence*                Sequence          = MovieScene.GetTypedOuter<UMovieSceneSequence>();
+			const FMovieSceneBindingReferences* BindingReferences = Sequence ? Sequence->GetBindingReferences() : nullptr;
+
+			if (ActorTemplate && BindingReferences && BindingReferences->GetReferences(BindingId).Num() > 1)
+			{
+				// If there are multiple bound objects, use the Object Template actor label instead of the possessable name
+				SpawnLabel = ActorTemplate->GetActorLabel();
+			}
+			else
+			{
+				SpawnLabel = Possessable->GetName();
+			}
+		}
+		else
+		{
+			SpawnLabel = GetDesiredBindingName();
+			if (SpawnLabel.Len() == 0)
+			{
+				SpawnLabel = SpawnName.ToString();
+			}
+		}
+	}
+#endif
+
 	// Spawn the actor
 	FActorSpawnParameters SpawnInfo;
 	{
 		SpawnInfo.Name = SpawnName;
 		SpawnInfo.ObjectFlags = SpawnObjectFlags;
+#if WITH_EDITOR
+		SpawnInfo.InitialActorLabel = SpawnLabel;
+#endif
 		SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		// allow pre-construction variables to be set.
 		SpawnInfo.bDeferConstruction = true;

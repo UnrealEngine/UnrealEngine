@@ -122,25 +122,28 @@ namespace FActorEditorUtils
 
 	bool ValidateActorName(const FText& InName, FText& OutErrorMessage)
 	{
-		FText TrimmedLabel = FText::TrimPrecedingAndTrailing(InName);
+		return ValidateActorLabel(FStringView(InName.ToString()), OutErrorMessage);
+	}
 
-		if (TrimmedLabel.IsEmpty())
+	bool ValidateActorLabel(FStringView InName, FText& OutErrorMessage)
+	{
+		InName.TrimStartAndEndInline();
+
+		if (InName.Len() == 0)
 		{
-			OutErrorMessage = LOCTEXT("RenameFailed_LeftBlank", "Names cannot be left blank");
+			OutErrorMessage = LOCTEXT("ValidateActorNameString_Empty", "Actor names cannot be empty");
 			return false;
 		}
 
-		if (TrimmedLabel.ToString().Len() >= NAME_SIZE)
+		if (InName.Len() >= NAME_SIZE)
 		{
-			FFormatNamedArguments Arguments;
-			Arguments.Add(TEXT("CharCount"), NAME_SIZE);
-			OutErrorMessage = FText::Format(LOCTEXT("RenameFailed_TooLong", "Names must be less than {CharCount} characters long."), Arguments);
+			OutErrorMessage = FText::Format(LOCTEXT("ValidateActorNameString_TooLong", "Names must be less than {0} characters long."), NAME_SIZE);
 			return false;
 		}
 
-		if (FName(*TrimmedLabel.ToString()) == NAME_None)
+		if (InName.Compare("None", ESearchCase::IgnoreCase) == 0)
 		{
-			OutErrorMessage = LOCTEXT("RenameFailed_ReservedNameNone", "\"None\" is a reserved term and cannot be used for actor names");
+			OutErrorMessage = LOCTEXT("ValidateActorNameString_ReservedNameNone", "\"None\" is a reserved term and cannot be used for actor names");
 			return false;
 		}
 

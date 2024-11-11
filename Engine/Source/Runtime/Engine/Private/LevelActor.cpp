@@ -678,7 +678,14 @@ AActor* UWorld::SpawnActor( UClass* Class, FTransform const* UserTransformPtr, c
 #endif
 
 #if WITH_EDITOR
-	Actor->ClearActorLabel(); // Clear label on newly spawned actors
+	if (SpawnParameters.InitialActorLabel.Len() != 0)
+	{
+		Actor->SetInitialActorLabel(SpawnParameters.InitialActorLabel);
+	}
+	else
+	{
+		Actor->ClearActorLabel(); // Clear label on newly spawned actors
+	}
 
 	// Generate the actor's Guid
 	FGuid ActorGuid;

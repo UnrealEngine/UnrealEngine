@@ -93,37 +93,6 @@ UObject* UMovieSceneSpawnableBindingBase::SpawnObject(const FGuid& BindingId, in
 			}
 		}
 #endif
-
-#if WITH_EDITOR
-		// Historically, setting the actor label has caused performance issues in some scenarios (by causing async loading flushes); however, there's no
-		// evidence for this anymore, so the cvar is here to turn off this behavior if needed.
-		if ((WorldContext->WorldType == EWorldType::Editor) || CVarEnableReadableActorLabelsForSpawnables->GetBool())
-		{
-			FString BindingName = GetDesiredBindingName();
-			FString ActorLabel = !BindingName.IsEmpty() ? BindingName : SpawnName.ToString();
-
-			if (FMovieScenePossessable* Possessable = MovieScene.FindPossessable(BindingId))
-			{
-				ActorLabel = Possessable->GetName();
-
-				if (UMovieSceneSequence* Sequence = MovieScene.GetTypedOuter<UMovieSceneSequence>())
-				{
-					if (const FMovieSceneBindingReferences* BindingReferences = Sequence->GetBindingReferences())
-					{
-						if (BindingReferences->GetReferences(BindingId).Num() > 1)
-						{
-							// If there are multiple bound objects, use the Object Template actor label instead of the possessable name
-							if (AActor* ActorTemplate = Cast<AActor>(GetObjectTemplate()))
-							{
-								ActorLabel = ActorTemplate->GetActorLabel();
-							}
-						}
-					}
-				}
-			}
-			SpawnedActor->SetActorLabel(ActorLabel);
-		}
-#endif
 	}
 
 	// Allows derived classes to perform post-spawn logic such as mesh setup on actors.

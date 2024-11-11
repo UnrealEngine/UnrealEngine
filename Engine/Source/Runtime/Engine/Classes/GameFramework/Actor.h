@@ -2699,6 +2699,9 @@ public:
 	/** Advanced - clear the actor label. */
 	ENGINE_API void ClearActorLabel();
 
+	/** Advanced - only to be called by UWorld::SpawnActor to set an initial label for this actor */
+	void SetInitialActorLabel(FStringView InitialLabel);
+
 	/**
 	 * Returns if this actor's current label is editable.  Actor labels are only available in development builds.
 	 * @return	The editable status of the actor's label

@@ -386,8 +386,13 @@ void RenameBindingRecursive(FSequencer* Sequencer, UMovieScene* MovieScene, FMov
 
 void FLevelEditorSequencerIntegration::OnActorLabelChanged(AActor* ChangedActor)
 {
-	// Sync up the spawnable or possessable name with the actor label if it is changed in editor (but not in PIE)
-	const bool bPIEWorld = ChangedActor != nullptr && ChangedActor->GetWorld() != nullptr && ChangedActor->GetWorld()->IsPlayInEditor();
+	// Sync up the spawnable or possessable name with the actor label if it is changed in editor (but not in PIE or for preview actors)
+	if (ChangedActor == nullptr || ChangedActor->bIsEditorPreviewActor)
+	{
+		return;
+	}
+
+	const bool bPIEWorld = ChangedActor->GetWorld() != nullptr && ChangedActor->GetWorld()->IsPlayInEditor();
 	if (bPIEWorld)
 	{
 		return;

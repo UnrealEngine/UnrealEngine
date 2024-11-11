@@ -67,4 +67,13 @@ namespace FActorEditorUtils
 	 */ 
 	ENGINE_API bool ValidateActorName(const FText& InName, FText& OutErrorMessage);
 
+	/**
+	 * Validates that a name is suitable for an actor
+	 *
+	 * @param InName			The proposed actor name
+	 * @param OutErrorMessage	Any error messages generated as a result of validation
+	 * @return true if the actor name is valid, false if not.
+	 */ 
+	ENGINE_API bool ValidateActorLabel(FStringView InName, FText& OutErrorMessage);
+
 };

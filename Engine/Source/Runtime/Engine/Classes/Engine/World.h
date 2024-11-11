@@ -433,6 +433,9 @@ struct ENGINE_API FActorSpawnParameters
 	/* The UPackage to set the Actor in. If left as NULL the Package will not be set and the actor will be saved in the same package as the persistent level. */
 	class	UPackage* OverridePackage;
 
+	/** Optional initial editor label to apply to the actor */
+	FStringView InitialActorLabel;
+
 	/** The Guid to set to this actor. Should only be set when reinstancing blueprint actors. */
 	FGuid	OverrideActorGuid;
 #endif

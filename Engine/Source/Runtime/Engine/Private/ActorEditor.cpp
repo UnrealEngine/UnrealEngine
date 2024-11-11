@@ -1248,23 +1248,36 @@ void AActor::SetActorLabel(const FString& NewActorLabelDirty, bool bMarkDirty)
 		//Invalid actor name
 		UE_LOG(LogActor, Warning, TEXT("SetActorLabel failed: %s"), *OutErrorMessage.ToString());
 	}
+	// Only update the label if it has actually changed. We pass 'false' to GetActorLabel to prevent it
+	//    creating a redundant name and broadcasting PostEditChangeProperty and OnActorLabelChanged unnecessarily
+	else if (FCString::Strcmp(*NewActorLabel, *GetActorLabel(false)) != 0)
+	{
+		// Store new label
+		Modify(bMarkDirty);
+		ActorLabel = MoveTemp(NewActorLabel);
+
+		FPropertyChangedEvent PropertyEvent(FindFProperty<FProperty>(AActor::StaticClass(), "ActorLabel"));
+		PostEditChangeProperty(PropertyEvent);
+
+		FCoreDelegates::OnActorLabelChanged.Broadcast(this);
+	}
+}
+
+void AActor::SetInitialActorLabel(FStringView InitialLabel)
+{
+	if (!ensureMsgf(bHasFinishedSpawning == false, TEXT("It is invalid to call AActor::SetInitialActorLabel after it has finished spawning.")))
+	{
+		return;
+	}
+
+	FText OutErrorMessage;
+	if (!FActorEditorUtils::ValidateActorLabel(InitialLabel, OutErrorMessage))
+	{
+		UE_LOG(LogActor, Warning, TEXT("SetActorLabel failed: %s"), *OutErrorMessage.ToString());
+	}
 	else
 	{
-		// First, update the actor label
-		{
-			// Has anything changed?
-			if (FCString::Strcmp(*NewActorLabel, *GetActorLabel()) != 0)
-			{
-				// Store new label
-				Modify(bMarkDirty);
-				ActorLabel = MoveTemp(NewActorLabel);
-
-				FPropertyChangedEvent PropertyEvent(FindFProperty<FProperty>(AActor::StaticClass(), "ActorLabel"));
-				PostEditChangeProperty(PropertyEvent);
-
-				FCoreDelegates::OnActorLabelChanged.Broadcast(this);
-			}
-		}
+		ActorLabel = FString(InitialLabel);
 	}
 }
 
