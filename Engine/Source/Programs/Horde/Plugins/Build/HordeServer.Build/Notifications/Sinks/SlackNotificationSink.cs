@@ -30,7 +30,6 @@ using HordeServer.Configuration;
 using HordeServer.Devices;
 using HordeServer.Issues;
 using HordeServer.Issues.External;
-using HordeServer.Jobs;
 using HordeServer.Logs;
 using HordeServer.Perforce;
 using HordeServer.Server;

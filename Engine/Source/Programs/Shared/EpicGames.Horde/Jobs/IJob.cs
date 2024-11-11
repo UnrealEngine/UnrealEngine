@@ -1,31 +1,33 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Security.Claims;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde.Acls;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Leases;
 using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Agents.Sessions;
+using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Commits;
-using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Bisect;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
+using EpicGames.Horde.Jobs.Timing;
 using EpicGames.Horde.Logs;
 using EpicGames.Horde.Notifications;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Ugs;
 using EpicGames.Horde.Users;
-using HordeServer.Jobs.Timing;
 using Microsoft.Extensions.Logging;
-using MongoDB.Bson;
-using MongoDB.Driver;
 
 #pragma warning disable CA1716
 
-namespace HordeServer.Jobs
+namespace EpicGames.Horde.Jobs
 {
 	/// <summary>
 	/// Document describing a job
@@ -1775,7 +1777,7 @@ namespace HordeServer.Jobs
 		/// <summary>
 		/// The artifact id
 		/// </summary>
-		ObjectId? ArtifactId { get; }
+		ArtifactId? ArtifactId { get; }
 
 		/// <summary>
 		/// Inline data for the report
@@ -1795,7 +1797,7 @@ namespace HordeServer.Jobs
 		public JobReportPlacement Placement { get; set; }
 
 		/// <inheritdoc/>
-		public ObjectId? ArtifactId { get; set; }
+		public ArtifactId? ArtifactId { get; set; }
 
 		/// <inheritdoc/>
 		public string? Content { get; set; }

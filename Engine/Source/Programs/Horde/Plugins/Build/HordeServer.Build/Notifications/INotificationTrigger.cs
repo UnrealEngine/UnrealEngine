@@ -2,7 +2,6 @@
 
 using EpicGames.Horde.Notifications;
 using EpicGames.Horde.Users;
-using MongoDB.Bson;
 
 namespace HordeServer.Notifications
 {

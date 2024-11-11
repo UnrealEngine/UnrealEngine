@@ -3,7 +3,6 @@
 using EpicGames.Horde.Devices;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Users;
-using HordeServer.Jobs;
 using MongoDB.Bson;
 
 namespace HordeServer.Devices

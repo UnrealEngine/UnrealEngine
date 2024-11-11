@@ -6,6 +6,7 @@ using EpicGames.Horde.Commits;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
+using EpicGames.Horde.Jobs.Timing;
 using EpicGames.Horde.Logs;
 using EpicGames.Horde.Notifications;
 using EpicGames.Horde.Streams;
@@ -15,7 +16,6 @@ using HordeServer.Agents;
 using HordeServer.Commits;
 using HordeServer.Jobs.Graphs;
 using HordeServer.Jobs.Templates;
-using HordeServer.Jobs.Timing;
 using HordeServer.Notifications;
 using HordeServer.Perforce;
 using HordeServer.Server;
@@ -26,7 +26,6 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
-using MongoDB.Bson;
 
 namespace HordeServer.Jobs
 {

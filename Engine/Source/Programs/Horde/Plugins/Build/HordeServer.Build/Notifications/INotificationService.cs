@@ -9,7 +9,6 @@ using HordeServer.Agents;
 using HordeServer.Configuration;
 using HordeServer.Devices;
 using HordeServer.Issues;
-using HordeServer.Jobs;
 using HordeServer.Streams;
 using HordeServer.Users;
 

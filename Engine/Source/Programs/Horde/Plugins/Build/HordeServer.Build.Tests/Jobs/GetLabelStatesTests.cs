@@ -2,7 +2,6 @@
 
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Graphs;
-using HordeServer.Jobs;
 using Moq;
 
 namespace HordeServer.Tests.Jobs

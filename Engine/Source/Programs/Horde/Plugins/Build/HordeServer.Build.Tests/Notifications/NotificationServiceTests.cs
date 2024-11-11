@@ -9,7 +9,6 @@ using HordeServer.Agents.Pools;
 using HordeServer.Configuration;
 using HordeServer.Devices;
 using HordeServer.Issues;
-using HordeServer.Jobs;
 using HordeServer.Logs;
 using HordeServer.Notifications;
 using HordeServer.Streams;

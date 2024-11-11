@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Timing;
 using MongoDB.Bson.Serialization.Attributes;
 
 namespace HordeServer.Jobs.Timing

@@ -3,8 +3,23 @@
 using System.Diagnostics.CodeAnalysis;
 using Microsoft.Extensions.Logging;
 
-namespace HordeServer.Jobs.Timing
+namespace EpicGames.Horde.Jobs.Timing
 {
+	/// <summary>
+	/// Timing information for a particular job
+	/// </summary>
+	public interface IJobTiming
+	{
+		/// <summary>
+		/// Gets timing information for a particular step
+		/// </summary>
+		/// <param name="name">Name of the node being executed</param>
+		/// <param name="logger">Logger for diagnostic messages</param>
+		/// <param name="timing">Receives the timing information for the given step</param>
+		/// <returns>True if the timing was found</returns>
+		public bool TryGetStepTiming(string name, ILogger logger, [NotNullWhen(true)] out IJobStepTiming? timing);
+	}
+
 	/// <summary>
 	/// Information about the timing for an individual step
 	/// </summary>
@@ -24,20 +39,5 @@ namespace HordeServer.Jobs.Timing
 		/// Time spent executing this node
 		/// </summary>
 		public float? AverageDuration { get; }
-	}
-
-	/// <summary>
-	/// Timing information for a particular job
-	/// </summary>
-	public interface IJobTiming
-	{
-		/// <summary>
-		/// Gets timing information for a particular step
-		/// </summary>
-		/// <param name="name">Name of the node being executed</param>
-		/// <param name="logger">Logger for diagnostic messages</param>
-		/// <param name="timing">Receives the timing information for the given step</param>
-		/// <returns>True if the timing was found</returns>
-		public bool TryGetStepTiming(string name, ILogger logger, [NotNullWhen(true)] out IJobStepTiming? timing);
 	}
 }

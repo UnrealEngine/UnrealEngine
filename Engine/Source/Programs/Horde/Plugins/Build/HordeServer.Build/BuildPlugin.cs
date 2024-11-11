@@ -36,6 +36,7 @@ using HordeServer.Ugs;
 using HordeServer.Users;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
+using MongoDB.Bson.Serialization;
 
 namespace HordeServer
 {
@@ -55,6 +56,14 @@ namespace HordeServer
 		{
 			_serverInfo = serverInfo;
 			_staticConfig = staticConfig;
+		}
+
+		/// <summary>
+		/// Static constructor
+		/// </summary>
+		static BuildPlugin()
+		{
+			BsonSerializer.RegisterSerializer(new JobStepRefIdSerializer());
 		}
 
 		/// <inheritdoc/>
