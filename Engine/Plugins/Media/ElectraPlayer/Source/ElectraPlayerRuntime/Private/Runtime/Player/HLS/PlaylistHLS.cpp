@@ -101,7 +101,7 @@ public:
 	FResult GetNextSegment(TSharedPtrTS<IStreamSegment>& OutSegment, TSharedPtrTS<const IStreamSegment> InCurrentSegment, const FPlayStartOptions& InOptions) override;
 	FResult GetRetrySegment(TSharedPtrTS<IStreamSegment>& OutSegment, TSharedPtrTS<const IStreamSegment> InCurrentSegment, const FPlayStartOptions& InOptions, bool bInReplaceWithFillerData) override;
 	void IncreaseSegmentFetchDelay(const FTimeValue& InIncreaseAmount) override;
-	void GetSegmentInformation(TArray<FSegmentInformation>& OutSegmentInformation, FTimeValue& OutAverageSegmentDuration, TSharedPtrTS<const IStreamSegment> InCurrentSegment, const FTimeValue& InLookAheadTime, const FString& InAdaptationSetID, const FString& InRepresentationID) override;
+	void GetAverageSegmentDuration(FTimeValue& OutAverageSegmentDuration, const FString& InAdaptationSetID, const FString& InRepresentationID) override;
 
 	enum class ENextSegType
 	{
@@ -2611,7 +2611,7 @@ void FActiveHLSPlaylist::FPlayPeriod::GetActiveMediaPlaylists(TArray<TSharedPtr<
 	}
 }
 
-void FActiveHLSPlaylist::FPlayPeriod::GetSegmentInformation(TArray<FSegmentInformation>& /*OutSegmentInformation*/, FTimeValue& OutAverageSegmentDuration, TSharedPtrTS<const IStreamSegment> /*InCurrentSegment*/, const FTimeValue& /*InLookAheadTime*/, const FString& InAdaptationSetID, const FString& /*InRepresentationID*/)
+void FActiveHLSPlaylist::FPlayPeriod::GetAverageSegmentDuration(FTimeValue& OutAverageSegmentDuration, const FString& InAdaptationSetID, const FString& /*InRepresentationID*/)
 {
 	// The segments of a variant should have equal durations across all variants.
 	// For renditions they should be similar (although they can't really be due to probably different codecs (AAC has different block sizes than AC3)).

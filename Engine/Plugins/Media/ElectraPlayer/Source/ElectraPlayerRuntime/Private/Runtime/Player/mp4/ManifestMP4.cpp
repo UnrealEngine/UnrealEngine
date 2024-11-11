@@ -27,7 +27,6 @@
 
 
 DECLARE_CYCLE_STAT(TEXT("FPlayPeriodMP4::FindSegment"), STAT_ElectraPlayer_MP4_FindSegment, STATGROUP_ElectraPlayer);
-DECLARE_CYCLE_STAT(TEXT("FPlayPeriodMP4::GetSegmentInformation"), STAT_ElectraPlayer_MP4_GetSegmentInformation, STATGROUP_ElectraPlayer);
 
 namespace Electra
 {
@@ -632,21 +631,14 @@ IManifest::FResult FManifestMP4Internal::FPlayPeriodMP4::GetRetrySegment(TShared
 
 //-----------------------------------------------------------------------------
 /**
- * Returns segment information for the next n segments.
- *
- * @param OutSegmentInformation
- * @param OutAverageSegmentDuration
- * @param CurrentSegment
- * @param LookAheadTime
- * @param AdaptationSet
- * @param Representation
+ * Returns the average segment duration.
  */
-void FManifestMP4Internal::FPlayPeriodMP4::GetSegmentInformation(TArray<FSegmentInformation>& OutSegmentInformation, FTimeValue& OutAverageSegmentDuration, TSharedPtrTS<const IStreamSegment> CurrentSegment, const FTimeValue& LookAheadTime, const FString& AdaptationSetID, const FString& RepresentationID)
+void FManifestMP4Internal::FPlayPeriodMP4::GetAverageSegmentDuration(FTimeValue& OutAverageSegmentDuration, const FString& AdaptationSetID, const FString& RepresentationID)
 {
 	TSharedPtrTS<FTimelineAssetMP4> ma = MediaAsset.Pin();
 	if (ma.IsValid())
 	{
-		ma->GetSegmentInformation(OutSegmentInformation, OutAverageSegmentDuration, CurrentSegment, LookAheadTime, AdaptationSetID, RepresentationID);
+		ma->GetAverageSegmentDuration(OutAverageSegmentDuration, AdaptationSetID, RepresentationID);
 	}
 }
 
@@ -1333,17 +1325,10 @@ IManifest::FResult FManifestMP4Internal::FTimelineAssetMP4::GetLoopingSegment(TS
 }
 
 
-void FManifestMP4Internal::FTimelineAssetMP4::GetSegmentInformation(TArray<IManifest::IPlayPeriod::FSegmentInformation>& OutSegmentInformation, FTimeValue& OutAverageSegmentDuration, TSharedPtrTS<const IStreamSegment> CurrentSegment, const FTimeValue& LookAheadTime, const FString& AdaptationSetID, const FString& RepresentationID)
+void FManifestMP4Internal::FTimelineAssetMP4::GetAverageSegmentDuration(FTimeValue& OutAverageSegmentDuration, const FString& AdaptationSetID, const FString& RepresentationID)
 {
-	SCOPE_CYCLE_COUNTER(STAT_ElectraPlayer_MP4_GetSegmentInformation);
-	CSV_SCOPED_TIMING_STAT(ElectraPlayer, MP4_GetSegmentInformation);
-
 	// This is not expected to be called. And if it does we return a dummy entry.
-	OutAverageSegmentDuration.SetFromSeconds(60.0);
-	OutSegmentInformation.Empty();
-	IManifest::IPlayPeriod::FSegmentInformation& si = OutSegmentInformation.AddDefaulted_GetRef();
-	si.ByteSize = 1024 * 1024 * 1024;
-	si.Duration.SetFromSeconds(60.0);
+	OutAverageSegmentDuration.SetFromSeconds(5.0);
 }
 
 TSharedPtrTS<IParserISO14496_12> FManifestMP4Internal::FTimelineAssetMP4::GetMoovBoxParser()

@@ -24,7 +24,6 @@
 
 
 DECLARE_CYCLE_STAT(TEXT("FRepresentation::FindSegment"), STAT_ElectraPlayer_DASH_FindSegment, STATGROUP_ElectraPlayer);
-DECLARE_CYCLE_STAT(TEXT("FDASHPlayPeriod::GetSegmentInformation"), STAT_ElectraPlayer_DASH_GetSegmentInformation, STATGROUP_ElectraPlayer);
 
 namespace Electra
 {
@@ -209,7 +208,7 @@ public:
 	IManifest::FResult GetNextSegment(TSharedPtrTS<IStreamSegment>& OutSegment, TSharedPtrTS<const IStreamSegment> CurrentSegment, const FPlayStartOptions& Options) override;
 	IManifest::FResult GetRetrySegment(TSharedPtrTS<IStreamSegment>& OutSegment, TSharedPtrTS<const IStreamSegment> CurrentSegment, const FPlayStartOptions& Options, bool bReplaceWithFillerData) override;
 	void IncreaseSegmentFetchDelay(const FTimeValue& IncreaseAmount) override;
-	void GetSegmentInformation(TArray<FSegmentInformation>& OutSegmentInformation, FTimeValue& OutAverageSegmentDuration, TSharedPtrTS<const IStreamSegment> CurrentSegment, const FTimeValue& LookAheadTime, const FString& AdaptationSetID, const FString& RepresentationID) override;
+	void GetAverageSegmentDuration(FTimeValue& OutAverageSegmentDuration, const FString& AdaptationSetID, const FString& RepresentationID) override;
 
 private:
 	ELECTRA_IMPL_DEFAULT_ERROR_METHODS(DASHManifest);
@@ -1844,12 +1843,8 @@ void FDASHPlayPeriod::IncreaseSegmentFetchDelay(const FTimeValue& IncreaseAmount
 }
 
 
-void FDASHPlayPeriod::GetSegmentInformation(TArray<FSegmentInformation>& OutSegmentInformation, FTimeValue& OutAverageSegmentDuration, TSharedPtrTS<const IStreamSegment> CurrentSegment, const FTimeValue& LookAheadTime, const FString& AdaptationSetID, const FString& RepresentationID)
+void FDASHPlayPeriod::GetAverageSegmentDuration(FTimeValue& OutAverageSegmentDuration, const FString& AdaptationSetID, const FString& RepresentationID)
 {
-	SCOPE_CYCLE_COUNTER(STAT_ElectraPlayer_DASH_GetSegmentInformation);
-	CSV_SCOPED_TIMING_STAT(ElectraPlayer, DASH_GetSegmentInformation);
-
-	OutSegmentInformation.Empty();
 	OutAverageSegmentDuration.SetToInvalid();
 
 	TSharedPtrTS<FManifestDASHInternal> Manifest = GetCurrentManifest();
@@ -1865,7 +1860,7 @@ void FDASHPlayPeriod::GetSegmentInformation(TArray<FSegmentInformation>& OutSegm
 				TSharedPtrTS<FManifestDASHInternal::FRepresentation> Repr = AdaptationSet->GetRepresentationByUniqueID(RepresentationID);
 				if (Repr.IsValid())
 				{
-					Repr->GetSegmentInformation(OutSegmentInformation, OutAverageSegmentDuration, CurrentSegment, LookAheadTime, AdaptationSet);
+					Repr->GetAverageSegmentDuration(OutAverageSegmentDuration, AdaptationSet);
 				}
 			}
 		}
@@ -3673,13 +3668,8 @@ FManifestDASHInternal::FRepresentation::ESearchResult FManifestDASHInternal::FRe
 
 
 
-void FManifestDASHInternal::FRepresentation::GetSegmentInformation(TArray<IManifest::IPlayPeriod::FSegmentInformation>& OutSegmentInformation, FTimeValue& OutAverageSegmentDuration, TSharedPtrTS<const IStreamSegment> CurrentSegment, const FTimeValue& LookAheadTime, const TSharedPtrTS<IPlaybackAssetAdaptationSet>& AdaptationSet)
+void FManifestDASHInternal::FRepresentation::GetAverageSegmentDuration(FTimeValue& OutAverageSegmentDuration, const TSharedPtrTS<IPlaybackAssetAdaptationSet>& AdaptationSet)
 {
-	FTimeValue TimeToGo(LookAheadTime);
-	FTimeValue FixedSegmentDuration = FTimeValue(FTimeValue::MillisecondsToHNS(2000));
-	const int32 FixedBitrate = GetBitrate();
-	const FStreamSegmentRequestCommon* CurrentRequest = static_cast<const FStreamSegmentRequestCommon*>(CurrentSegment.Get());
-
 	// This is the same as in FindSegment(), only with no error checking since this method here is not critical.
 	TSharedPtrTS<FDashMPD_RepresentationType> MPDRepresentation = Representation.Pin();
 	if (MPDRepresentation.IsValid())
@@ -3722,20 +3712,13 @@ void FManifestDASHInternal::FRepresentation::GetSegmentInformation(TArray<IManif
 							uint32 SidxTimescale = Sidx->GetTimescale();
 							if (SidxTimescale)
 							{
-								int64 LocalSearchTime = CurrentRequest ? FTimeValue(CurrentRequest->Segment.Time + CurrentRequest->Segment.Duration, CurrentRequest->Segment.Timescale).GetAsTimebase(SidxTimescale) : 0;
-								int64 CurrentT = 0;
-								for(int32 nI=0, nIMax=Sidx->GetNumEntries(); nI<nIMax && TimeToGo>FTimeValue::GetZero(); ++nI)
+								int64 DurationSum = 0;
+								for(int32 nI=0, nIMax=Sidx->GetNumEntries(); nI<nIMax; ++nI)
 								{
-									const IParserISO14496_12::ISegmentIndex::FEntry& SegmentInfo = Sidx->GetEntry(nI);
-									if (CurrentT >= LocalSearchTime)
-									{
-										FTimeValue sd(SegmentInfo.SubSegmentDuration, SidxTimescale);
-										int64 ss = bExact ? SegmentInfo.Size : (int64)(FixedBitrate * sd.GetAsSeconds() / 8);
-										OutSegmentInformation.Emplace(IManifest::IPlayPeriod::FSegmentInformation({sd, ss}));
-										TimeToGo -= sd;
-									}
-									CurrentT += SegmentInfo.SubSegmentDuration;
+									DurationSum += Sidx->GetEntry(nI).SubSegmentDuration;
 								}
+								OutAverageSegmentDuration.SetFromND(DurationSum / Sidx->GetNumEntries(), SidxTimescale);
+								return;
 							}
 						}
 					}
@@ -3749,30 +3732,24 @@ void FManifestDASHInternal::FRepresentation::GetSegmentInformation(TArray<IManif
 						auto Selements = SegmentTimeline->GetS_Elements();
 						if (MPDTimescale)
 						{
-							int64 LocalSearchTime = CurrentRequest ? FTimeValue(CurrentRequest->Segment.Time + CurrentRequest->Segment.Duration, CurrentRequest->Segment.Timescale).GetAsTimebase(MPDTimescale) : 0;
-							int64 CurrentT = 0;
-							for(int32 nI=0, nIMax=Selements.Num(); nI<nIMax && TimeToGo>FTimeValue::GetZero(); ++nI)
+							int64 DurationSum = 0;
+							int64 NumElements = 0;
+							for(int32 nI=0, nIMax=Selements.Num(); nI<nIMax; ++nI)
 							{
-								FTimeValue sd(Selements[nI].D, MPDTimescale);
-								int64 ss = (int64)(FixedBitrate * sd.GetAsSeconds() / 8);
-								int32 R = Selements[nI].R;
-								// Note: If the repeat count is negative here then we don't care. We just repeat the same element until we are done.
-								//       There is no real need to be that precise to complicate the logic here.
-								//       We also do not care if there are gaps or overlaps in the timeline.
-								if (R < 0)
+								// How many times does this entry repeat?
+								int32 RCount = Selements[nI].R + 1;
+								// If until the end of the period, for which we don't know how long that is exactly,
+								// we use a repeat count guess of 10, since a single repeat might skew the average if it is
+								// differing too much from the other duration values.
+								if (RCount <= 0)
 								{
-									R = MAX_int32;
+									RCount = 10;
 								}
-								for(int32 nJ=R; nJ>=0  && TimeToGo>FTimeValue::GetZero(); --nJ)
-								{
-									if (CurrentT >= LocalSearchTime)
-									{
-										OutSegmentInformation.Emplace(IManifest::IPlayPeriod::FSegmentInformation({sd, ss}));
-										TimeToGo -= sd;
-									}
-									CurrentT += Selements[nI].D;
-								}
+								DurationSum += Selements[nI].D * RCount;
+								NumElements += RCount;
 							}
+							OutAverageSegmentDuration.SetFromND(DurationSum / NumElements, MPDTimescale);
+							return;
 						}
 					}
 					else
@@ -3782,25 +3759,17 @@ void FManifestDASHInternal::FRepresentation::GetSegmentInformation(TArray<IManif
 						uint32 MPDTimescale = GET_ATTR(SegmentTemplate, GetTimescale(), IsSet(), TMediaOptionalValue<uint32>(1)).Value();
 						if (Duration.IsSet() && Duration.Value() && MPDTimescale)
 						{
-							FixedSegmentDuration.SetFromND(Duration.Value(), MPDTimescale);
+							OutAverageSegmentDuration.SetFromND(Duration.Value(), MPDTimescale);
+							return;
 						}
 					}
 				}
 			}
 		}
 	}
-	// Nothing we could get from the actual representation. Cook up some default values.
-	int64 FixedSegmentSize = static_cast<int64>(FixedBitrate * (FixedSegmentDuration.GetAsSeconds() / 8));
-	while(TimeToGo > FTimeValue::GetZero())
-	{
-		OutSegmentInformation.Emplace(IManifest::IPlayPeriod::FSegmentInformation({FixedSegmentDuration, FixedSegmentSize}));
-		TimeToGo -= FixedSegmentDuration;
-	}
-	// Set up average duration.
-	if (OutSegmentInformation.Num())
-	{
-		OutAverageSegmentDuration = (LookAheadTime - TimeToGo) / OutSegmentInformation.Num();
-	}
+	// Nothing we could get from the actual representation.
+	// Set some commonly used duration.
+	OutAverageSegmentDuration.SetFromMilliseconds(4000);
 }
 
 

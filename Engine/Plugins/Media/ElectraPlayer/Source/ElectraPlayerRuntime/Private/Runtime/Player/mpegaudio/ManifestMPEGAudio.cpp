@@ -27,7 +27,6 @@
 #define USE_LOW_LATENCY_DESCRIPTOR 0
 
 DECLARE_CYCLE_STAT(TEXT("FPlayPeriodMPEGAudio::FindSegment"), STAT_ElectraPlayer_MPEGAudio_FindSegment, STATGROUP_ElectraPlayer);
-DECLARE_CYCLE_STAT(TEXT("FPlayPeriodMPEGAudio::GetSegmentInformation"), STAT_ElectraPlayer_MPEGAudio_GetSegmentInformation, STATGROUP_ElectraPlayer);
 
 namespace Electra
 {
@@ -657,21 +656,14 @@ IManifest::FResult FManifestMPEGAudioInternal::FPlayPeriodMPEGAudio::GetRetrySeg
 
 //-----------------------------------------------------------------------------
 /**
- * Returns segment information for the next n segments.
- *
- * @param OutSegmentInformation
- * @param OutAverageSegmentDuration
- * @param CurrentSegment
- * @param LookAheadTime
- * @param AdaptationSet
- * @param Representation
+ * Returns the average segment duration.
  */
-void FManifestMPEGAudioInternal::FPlayPeriodMPEGAudio::GetSegmentInformation(TArray<FSegmentInformation>& OutSegmentInformation, FTimeValue& OutAverageSegmentDuration, TSharedPtrTS<const IStreamSegment> CurrentSegment, const FTimeValue& LookAheadTime, const FString& AdaptationSetID, const FString& RepresentationID)
+void FManifestMPEGAudioInternal::FPlayPeriodMPEGAudio::GetAverageSegmentDuration(FTimeValue& OutAverageSegmentDuration, const FString& AdaptationSetID, const FString& RepresentationID)
 {
 	TSharedPtrTS<FTimelineAssetMPEGAudio> ma = MediaAsset.Pin();
 	if (ma.IsValid())
 	{
-		ma->GetSegmentInformation(OutSegmentInformation, OutAverageSegmentDuration, CurrentSegment, LookAheadTime, AdaptationSetID, RepresentationID);
+		ma->GetAverageSegmentDuration(OutAverageSegmentDuration, AdaptationSetID, RepresentationID);
 	}
 }
 
@@ -1059,17 +1051,10 @@ IManifest::FResult FManifestMPEGAudioInternal::FTimelineAssetMPEGAudio::GetLoopi
 }
 
 
-void FManifestMPEGAudioInternal::FTimelineAssetMPEGAudio::GetSegmentInformation(TArray<IManifest::IPlayPeriod::FSegmentInformation>& OutSegmentInformation, FTimeValue& OutAverageSegmentDuration, TSharedPtrTS<const IStreamSegment> CurrentSegment, const FTimeValue& LookAheadTime, const FString& AdaptationSetID, const FString& RepresentationID)
+void FManifestMPEGAudioInternal::FTimelineAssetMPEGAudio::GetAverageSegmentDuration(FTimeValue& OutAverageSegmentDuration, const FString& AdaptationSetID, const FString& RepresentationID)
 {
-	SCOPE_CYCLE_COUNTER(STAT_ElectraPlayer_MPEGAudio_GetSegmentInformation);
-	CSV_SCOPED_TIMING_STAT(ElectraPlayer, MPEGAudio_GetSegmentInformation);
-
 	// This is not expected to be called. And if it does we return a dummy entry.
-	OutAverageSegmentDuration.SetFromSeconds(60.0);
-	OutSegmentInformation.Empty();
-	IManifest::IPlayPeriod::FSegmentInformation& si = OutSegmentInformation.AddDefaulted_GetRef();
-	si.ByteSize = 16384;
-	si.Duration.SetFromSeconds(1.0);
+	OutAverageSegmentDuration.SetFromSeconds(5.0);
 }
 
 FErrorDetail FManifestMPEGAudioInternal::FAdaptationSetMPEGAudio::CreateFrom(const FMPEGAudioInfoHeader& InHeader, const FString& URL)

@@ -553,23 +553,10 @@ namespace Electra
 			 */
 			virtual void IncreaseSegmentFetchDelay(const FTimeValue& IncreaseAmount) = 0;
 
-			struct FSegmentInformation
-			{
-				FTimeValue	Duration;
-				int64		ByteSize = 0;
-			};
-
 			/**
-			 * Obtains information on the stream segmentation of a particular stream starting at a given current reference segment (optional, if not given returns suitable default values).
-			 *
-			 * @param OutSegmentInformation
-			 * @param OutAverageSegmentDuration
-			 * @param CurrentSegment
-			 * @param LookAheadTime
-			 * @param AdaptationSetID
-			 * @param RepresentationID
+			 * Returns the average segment duration.
 			 */
-			virtual void GetSegmentInformation(TArray<FSegmentInformation>& OutSegmentInformation, FTimeValue& OutAverageSegmentDuration, TSharedPtrTS<const IStreamSegment> CurrentSegment, const FTimeValue& LookAheadTime, const FString& AdaptationSetID, const FString& RepresentationID) = 0;
+			virtual void GetAverageSegmentDuration(FTimeValue& OutAverageSegmentDuration, const FString& AdaptationSetID, const FString& RepresentationID) = 0;
 		};
 
 		//! Finds the playback period the specified start time falls into.

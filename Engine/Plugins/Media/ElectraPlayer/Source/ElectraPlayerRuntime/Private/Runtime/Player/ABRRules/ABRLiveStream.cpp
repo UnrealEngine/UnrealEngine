@@ -847,8 +847,7 @@ void FABRLiveStream::RepresentationsChanged(EStreamType InStreamType, TSharedPtr
 
 		if (Representations.Num())
 		{
-			TArray<IManifest::IPlayPeriod::FSegmentInformation> NextSegments;
-			InCurrentPlayPeriod->GetSegmentInformation(NextSegments, WorkVars->AverageSegmentDuration, nullptr, FTimeValue(FTimeValue::MillisecondsToHNS(1000)), Representations[0]->AdaptationSetUniqueID, Representations[0]->RepresentationUniqueID);
+			InCurrentPlayPeriod->GetAverageSegmentDuration(WorkVars->AverageSegmentDuration, Representations[0]->AdaptationSetUniqueID, Representations[0]->RepresentationUniqueID);
 			for(auto &Rep : Representations)
 			{
 				if (Rep->Bitrate > WorkVars->HighestQualityStreamBitrate)
