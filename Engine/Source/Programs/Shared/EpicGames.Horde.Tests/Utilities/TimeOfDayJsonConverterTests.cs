@@ -1,10 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using EpicGames.Horde.Utilities;
 using HordeServer.Utilities;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace HordeServer.Tests.Utilities
+namespace EpicGames.Horde.Tests.Utilities
 {
 	[TestClass]
 	public class TimeOfDayJsonConverterTests

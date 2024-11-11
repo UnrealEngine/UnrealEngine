@@ -1,10 +1,11 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace HordeServer.Utilities
+namespace EpicGames.Horde.Utilities
 {
 	/// <summary>
 	/// Converts TimeSpan intervals from formats like "30m", "1h30m", etc...

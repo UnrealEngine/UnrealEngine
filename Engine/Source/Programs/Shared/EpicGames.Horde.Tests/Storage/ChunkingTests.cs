@@ -15,7 +15,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace EpicGames.Horde.Tests
+namespace EpicGames.Horde.Tests.Storage
 {
 	[TestClass]
 	public class ChunkingTests

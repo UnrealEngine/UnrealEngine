@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using EpicGames.Horde.Compute;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace EpicGames.Horde.Tests;
+namespace EpicGames.Horde.Tests.Compute;
 
 [TestClass]
 public class RequestIdAllocatorTests

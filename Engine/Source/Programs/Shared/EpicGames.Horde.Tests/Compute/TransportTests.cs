@@ -10,7 +10,7 @@ using EpicGames.Horde.Compute;
 using EpicGames.Horde.Compute.Transports;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace EpicGames.Horde.Tests
+namespace EpicGames.Horde.Tests.Compute
 {
 	[TestClass]
 	public class TransportTests

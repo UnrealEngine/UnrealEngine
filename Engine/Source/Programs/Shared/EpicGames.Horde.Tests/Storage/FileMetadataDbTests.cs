@@ -8,7 +8,7 @@ using EpicGames.Core;
 using EpicGames.Horde.Storage;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace EpicGames.Horde.Tests
+namespace EpicGames.Horde.Tests.Storage
 {
 	[TestClass]
 	public class FileMetadataDbTests

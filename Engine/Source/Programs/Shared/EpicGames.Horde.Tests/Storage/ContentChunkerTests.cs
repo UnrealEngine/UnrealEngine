@@ -10,7 +10,7 @@ using EpicGames.Horde.Storage;
 using EpicGames.Horde.Storage.Nodes;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace EpicGames.Horde.Tests
+namespace EpicGames.Horde.Tests.Storage
 {
 	[TestClass]
 	public class ContentChunkerTests

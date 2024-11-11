@@ -10,7 +10,7 @@ using EpicGames.Horde.Storage.Clients;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace EpicGames.Horde.Tests
+namespace EpicGames.Horde.Tests.Storage
 {
 	[TestClass]
 	public class StorageNamespaceTests

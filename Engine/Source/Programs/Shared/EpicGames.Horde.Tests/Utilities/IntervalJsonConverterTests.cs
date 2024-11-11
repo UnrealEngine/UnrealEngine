@@ -3,10 +3,11 @@
 using System;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using EpicGames.Horde.Utilities;
 using HordeServer.Utilities;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace HordeServer.Tests.Utilities
+namespace EpicGames.Horde.Tests.Utilities
 {
 	[TestClass]
 	public class IntervalJsonConverterTests

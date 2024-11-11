@@ -13,7 +13,7 @@ using EpicGames.Horde.Compute.Transports;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace EpicGames.Horde.Tests
+namespace EpicGames.Horde.Tests.Compute
 {
 	[TestClass]
 	public class BufferTests

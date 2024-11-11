@@ -7,7 +7,7 @@ using EpicGames.Core;
 using EpicGames.Horde.Storage.Bundles;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace EpicGames.Horde.Tests
+namespace EpicGames.Horde.Tests.Storage
 {
 	[TestClass]
 	public class CompressionTests

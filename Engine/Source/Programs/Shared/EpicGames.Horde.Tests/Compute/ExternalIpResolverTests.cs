@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 using EpicGames.Horde.Compute;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace EpicGames.Horde.Tests;
+namespace EpicGames.Horde.Tests.Compute;
 
 [TestClass]
 public class ExternalIpResolverTests

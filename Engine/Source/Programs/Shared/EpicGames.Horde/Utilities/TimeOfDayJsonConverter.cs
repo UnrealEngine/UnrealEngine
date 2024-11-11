@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
-namespace HordeServer.Utilities
+namespace EpicGames.Horde.Utilities
 {
 	/// <summary>
 	/// Parses a time of day into a number of minutes since midnight

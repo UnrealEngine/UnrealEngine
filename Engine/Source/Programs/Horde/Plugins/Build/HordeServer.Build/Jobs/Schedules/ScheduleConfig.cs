@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Jobs.Templates;
+using EpicGames.Horde.Utilities;
 using HordeServer.Acls;
 using HordeServer.Streams;
 using HordeServer.Utilities;
