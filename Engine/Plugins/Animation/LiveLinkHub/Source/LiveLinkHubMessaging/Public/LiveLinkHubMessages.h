@@ -54,7 +54,7 @@ struct LIVELINKHUBMESSAGING_API FLiveLinkHubCustomTimeStepSettings
 
 	/** Desired frame rate to lock the editor. This corresponds to the LiveLinkDataRate in ULiveLinkCustomTimeStep */
 	UPROPERTY()
-	FFrameRate CustomTimeStepRate;
+	FFrameRate CustomTimeStepRate = FFrameRate(60, 1);
 
 	/** Assign the frame lock settings to the engine. */
 	void AssignCustomTimeStepToEngine() const;

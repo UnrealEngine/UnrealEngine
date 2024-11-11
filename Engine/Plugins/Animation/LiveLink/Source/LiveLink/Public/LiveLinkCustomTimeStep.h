@@ -45,6 +45,7 @@ public:
 	LIVELINK_API virtual ECustomTimeStepSynchronizationState GetSynchronizationState() const override;
 	LIVELINK_API virtual FFrameRate GetFixedFrameRate() const override;
 	LIVELINK_API virtual FFrameRate GetSyncRate() const override;
+	LIVELINK_API virtual FString GetDisplayName() const override;
 
 	//~ UGenlockedCustomTimeStep interface
 	LIVELINK_API virtual uint32 GetLastSyncCountDelta() const override;

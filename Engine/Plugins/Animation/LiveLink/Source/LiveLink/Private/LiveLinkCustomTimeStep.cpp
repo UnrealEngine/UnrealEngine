@@ -7,7 +7,10 @@
 #include "ILiveLinkClient.h"
 #include "Misc/App.h"
 
-
+namespace LiveLinkCustomTimeStepUtils
+{
+	static const FString NoSubjectSelected = TEXT("<NO_SUBJECT>");
+}
 
 bool ULiveLinkCustomTimeStep::Initialize(UEngine* InEngine)
 {
@@ -101,6 +104,16 @@ FFrameRate ULiveLinkCustomTimeStep::GetFixedFrameRate() const
 FFrameRate ULiveLinkCustomTimeStep::GetSyncRate() const
 {
 	return LiveLinkDataRate;
+}
+
+FString ULiveLinkCustomTimeStep::GetDisplayName() const
+{
+	const FString PlainName = GetFName().GetPlainNameString();
+	const FText FrameRate = GetFixedFrameRate().ToPrettyText();
+	const int32 NameIndex = GetFName().GetNumber();
+	const FString& SubjectName = !SubjectKey.SubjectName.IsNone() ? SubjectKey.SubjectName.ToString() : LiveLinkCustomTimeStepUtils::NoSubjectSelected;
+
+	return FString::Printf(TEXT("%s %s - %s (%d)"), *PlainName, *FrameRate.ToString(), *SubjectName, NameIndex);
 }
 
 uint32 ULiveLinkCustomTimeStep::GetLastSyncCountDelta() const

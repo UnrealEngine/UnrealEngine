@@ -9,10 +9,18 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(FixedFrameRateCustomTimeStep)
 
-
 UFixedFrameRateCustomTimeStep::UFixedFrameRateCustomTimeStep(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
+}
+
+FString UFixedFrameRateCustomTimeStep::GetDisplayName() const
+{
+	const FString PlainName = GetFName().GetPlainNameString();
+	const FText FrameRate = GetFixedFrameRate().ToPrettyText();
+	const int32 NameIndex = GetFName().GetNumber();
+
+	return FString::Printf(TEXT("%s %s (%d)"), *PlainName, *FrameRate.ToString(), NameIndex);
 }
 
 void UFixedFrameRateCustomTimeStep::WaitForFixedFrameRate() const
@@ -54,4 +62,3 @@ FFrameRate UFixedFrameRateCustomTimeStep::GetFixedFrameRate_PureVirtual() const
 {
 	return FFrameRate(24, 1);
 }
-

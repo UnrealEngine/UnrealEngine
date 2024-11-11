@@ -24,6 +24,10 @@ class UFixedFrameRateCustomTimeStep : public UEngineCustomTimeStep
 	GENERATED_UCLASS_BODY()
 
 public:
+	//~ Begin UEngineCustomTimeStep interface
+	TIMEMANAGEMENT_API virtual FString GetDisplayName() const override;
+	//~ End UEngineCustomTimeStep
+
 	/** Get The fixed FrameRate */
 	TIMEMANAGEMENT_API virtual FFrameRate GetFixedFrameRate() const PURE_VIRTUAL(UFixedFrameRateCustomTimeStep::GetFixedFrameRate, return GetFixedFrameRate_PureVirtual(););
 

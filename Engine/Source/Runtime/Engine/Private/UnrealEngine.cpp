@@ -18533,7 +18533,7 @@ int32 UEngine::RenderStatFPS(UWorld* World, FViewport* Viewport, FCanvas* Canvas
 	if (CustomTimeStep)
 	{
 		ECustomTimeStepSynchronizationState State = CustomTimeStep->GetSynchronizationState();
-		FString CustomTimeStepName = CustomTimeStep->GetName();
+		FString CustomTimeStepName = CustomTimeStep->GetDisplayName();
 		int32 NewX = X - Font->GetStringSize(*CustomTimeStepName);
 		switch (State)
 		{
