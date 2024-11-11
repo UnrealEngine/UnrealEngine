@@ -1450,6 +1450,8 @@ public:
 	NAVIGATIONSYSTEM_API const TMap<FIntPoint, struct FRecastInternalDebugData>* GetDebugDataMap() const;
 #endif
 
+	const FNavLinkGenerationJumpDownConfig& GetNavLinkJumpDownConfig() const { return NavLinkJumpDownConfig; }
+
 protected:
 
 	NAVIGATIONSYSTEM_API void UpdatePolyRefBitsPreview();
