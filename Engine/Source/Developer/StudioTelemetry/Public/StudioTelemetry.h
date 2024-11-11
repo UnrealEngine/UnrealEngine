@@ -10,17 +10,16 @@
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
 
-class FAnalyticsProviderMulticast;
+class FAnalyticsProviderBroadcast;
 /**
- * Studio Telemetry Plugin API
+ * Studio Telemetry API
  * 
  * Notes:
- * Telemetry for Common Editor and Core Engine is collected automatically via the EditorTelemetry plugin.
- * Telemetry Sessions are started and ended automatically with the plugin initialization and shutdown. As such telemetry will not be captured prior to the plugin initialization.
- * Developers are encouraged to add their own telemetry via this API or to intercept the event recording via the supplied callback on the SetRecordEventCallback API below.
- * It is strongly recommended that developers implement their own IAnalyticsProviderModule where custom recording of telemetry events is desired.
+ * Interface for adding Studio level Telemetry to products. Studio Telemetry will never function in shipping builds.
+ * Developers are encouraged to add post their own development telemetry events via this API.
+ * Developers can implement their own IAnalyticsProviderModule where custom recording of Studio Telemetry events to their own Analytics Backend is desired.
  * Custom AnalyticsProviders can be added to the plugin via the .ini. See FAnalyticsProviderLog or FAnalyticsProviderET for example.
- * Telemetry events are recored to all registered IAnalyticsProviders supplied in the .ini file using the FAnalyticsProviderMulticast provider, except where specifically recorded with the RecordEvent(ProviderName,.. ) API below
+ * Telemetry events are recored to all registered IAnalyticsProviders supplied in the .ini file using the FAnalyticsProviderBroadcast provider, except where specifically recorded with the RecordEvent(ProviderName,.. ) API below
  */
 class FStudioTelemetry : public IModuleInterface
 {
@@ -29,7 +28,7 @@ public:
 	typedef TFunction<void(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attrs)> OnRecordEventCallback;
 
 	/** Check whether the module is available*/
-	static STUDIOTELEMETRY_API bool IsAvailable() { return FModuleManager::Get().IsModuleLoaded("StudioTelemetry"); }
+	static STUDIOTELEMETRY_API bool IsAvailable() { return FStudioTelemetry::Get().IsSessionRunning(); }
 
 	/** Access to the module singleton*/
 	static STUDIOTELEMETRY_API FStudioTelemetry& Get();
@@ -42,6 +41,12 @@ public:
 
 	/** Access to the tracer for the system*/
 	STUDIOTELEMETRY_API TWeakPtr<IAnalyticsTracer> GetTracer();
+
+	/** Starts a new analytics session*/
+	STUDIOTELEMETRY_API void StartSession();
+
+	/** Ends an existing analytics session*/
+	STUDIOTELEMETRY_API void EndSession();
 
 	/** Is Session Running */
 	STUDIOTELEMETRY_API bool IsSessionRunning() const;
@@ -115,16 +120,6 @@ public:
 
 private:
 
-	/** IModuleInterface implementation */
-	STUDIOTELEMETRY_API virtual void StartupModule()  final;
-	STUDIOTELEMETRY_API virtual void ShutdownModule()  final;
-
-	/** Starts a new analytics session*/
-	void StartSession();
-
-	/** Ends an existing analytics session*/
-	void EndSession();
-
 	/** Configure the plugin*/
 	void LoadConfiguration();
 
@@ -137,7 +132,7 @@ private:
 	};
 	
 	FCriticalSection						CriticalSection;
-	TSharedPtr<FAnalyticsProviderMulticast>	AnalyticsProvider;
+	TSharedPtr<FAnalyticsProviderBroadcast>	AnalyticsProvider;
 	TSharedPtr<IAnalyticsTracer>			AnalyticsTracer;
 	OnRecordEventCallback					RecordEventCallback;
 	FGuid									SessionGUID;

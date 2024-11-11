@@ -20,11 +20,5 @@
 			"Type": "Editor",
 			"LoadingPhase": "PostConfigInit"
 		}
-	],
-	"Plugins": [
-		{
-			"Name": "StudioTelemetry",
-			"Enabled": true
-		}
 	]
 }

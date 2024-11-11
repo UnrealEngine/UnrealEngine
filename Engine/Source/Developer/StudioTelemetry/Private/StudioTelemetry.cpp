@@ -8,7 +8,7 @@
 #endif
 
 #include "Analytics.h"
-#include "AnalyticsProviderMulticast.h"
+#include "AnalyticsProviderBroadcast.h"
 #include "AnalyticsTracer.h"
 #include "BuildSettings.h"
 #include "RHI.h"
@@ -45,33 +45,157 @@ void FStudioTelemetry::SetRecordEventCallback(OnRecordEventCallback Callback )
 	}
 }
 
-void FStudioTelemetry::StartupModule()
+
+void FStudioTelemetry::StartSession()
 {
-#if !UE_BUILD_SHIPPING
-	UE_LOG(LogStudioTelemetry, Display, TEXT("Starting StudioTelemetry Module"));
+	if (IsSessionRunning())
+	{
+		return;
+	}
 
 	// Load the configuration
-	FStudioTelemetry::Get().LoadConfiguration();
+	LoadConfiguration();
 
-	// Create the provider and start the analytics session
-	FStudioTelemetry::Get().StartSession();
+	if (Config.bSendTelemetry == false)
+	{
+		// We did not wish to send any telemetry events
+		return;
+	}
+
+	FScopeLock ScopeLock(&CriticalSection);
+
+	AnalyticsProvider = FAnalyticsProviderBroadcast::CreateAnalyticsProvider();
+
+	if (AnalyticsProvider.IsValid())
+	{
+		TArray<FAnalyticsEventAttribute> DefaultEventAttributes;
+
+		const FString UserID = FPlatformProcess::UserName(false);
+		const FString ProjectName = FApp::GetProjectName();
+		FString ComputerName = FPlatformProcess::ComputerName();
+
+		FString ProjectIDString;
+		GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectID"), ProjectIDString, GGameIni);
+
+		FGuid ProjectID;
+
+		if (!ProjectIDString.IsEmpty())
+		{
+			TArray<FString> Elements;
+			if (ProjectIDString.ParseIntoArray(Elements, TEXT("=")) == 5)
+			{
+				ProjectID = FGuid(FCString::Atoi(*(Elements[1])), FCString::Atoi(*(Elements[2])), FCString::Atoi(*(Elements[3])), FCString::Atoi(*(Elements[4])));
+			}
+			else
+			{
+				ProjectID = FGuid(ProjectIDString);
+			}
+		}
+
+		FGuid SessionID = FApp::GetInstanceId();
+
+		FString SessionLabel;
+		FParse::Value(FCommandLine::Get(), TEXT("SessionLabel="), SessionLabel);
+
+		// Set the default event attributes, these will always be sent to telemetry for every event
+		DefaultEventAttributes.Emplace(TEXT("ProjectName"), ProjectName);
+		DefaultEventAttributes.Emplace(TEXT("ProjectID"), ProjectID);
+
+		DefaultEventAttributes.Emplace(TEXT("Session_ID"), SessionID.ToString(EGuidFormats::DigitsWithHyphensInBraces));
+		DefaultEventAttributes.Emplace(TEXT("Session_Label"), SessionLabel);
+		DefaultEventAttributes.Emplace(TEXT("Session_StartUTC"), FDateTime::UtcNow().ToUnixTimestampDecimal());
+
+		DefaultEventAttributes.Emplace(TEXT("Build_Configuration"), LexToString(FApp::GetBuildConfiguration()));
+		DefaultEventAttributes.Emplace(TEXT("Build_IsInternalBuild"), FEngineBuildSettings::IsInternalBuild());
+		DefaultEventAttributes.Emplace(TEXT("Build_IsPerforceBuild"), FEngineBuildSettings::IsPerforceBuild());
+		DefaultEventAttributes.Emplace(TEXT("Build_IsPromotedBuild"), FApp::GetEngineIsPromotedBuild() == 0 ? false : true);
+		DefaultEventAttributes.Emplace(TEXT("Build_BranchName"), FApp::GetBranchName().ToLower());
+		DefaultEventAttributes.Emplace(TEXT("Build_Changelist"), BuildSettings::GetCurrentChangelist());
+
+		DefaultEventAttributes.Emplace(TEXT("Config_IsEditor"), GIsEditor);
+		DefaultEventAttributes.Emplace(TEXT("Config_IsUnattended"), FApp::IsUnattended());
+		DefaultEventAttributes.Emplace(TEXT("Config_IsBuildMachine"), GIsBuildMachine);
+		DefaultEventAttributes.Emplace(TEXT("Config_IsRunningCommandlet"), IsRunningCommandlet());
+		DefaultEventAttributes.Emplace(TEXT("Config_IsDebuggerPresent"), FPlatformMisc::IsDebuggerPresent());
+
+		// Only send user data if requested
+		if (Config.bSendUserData == true)
+		{
+			DefaultEventAttributes.Emplace(TEXT("User_ID"), UserID);
+			DefaultEventAttributes.Emplace(TEXT("Application_Commandline"), FCommandLine::Get());
+		}
+
+		// Only send hardware data if requested
+		if (Config.bSendHardwareData == true)
+		{
+			DefaultEventAttributes.Emplace(TEXT("Hardware_Platform"), FString(FPlatformProperties::IniPlatformName()));
+			DefaultEventAttributes.Emplace(TEXT("Hardware_GPU"), GRHIAdapterName);
+			DefaultEventAttributes.Emplace(TEXT("Hardware_CPU"), FPlatformMisc::GetCPUBrand());
+			DefaultEventAttributes.Emplace(TEXT("Hardware_CPU_Cores_Physical"), FPlatformMisc::NumberOfCores());
+			DefaultEventAttributes.Emplace(TEXT("Hardware_CPU_Cores_Logical"), FPlatformMisc::NumberOfCoresIncludingHyperthreads());
+			DefaultEventAttributes.Emplace(TEXT("Hardware_RAM"), static_cast<uint64>(FPlatformMemory::GetStats().TotalPhysical));
+			DefaultEventAttributes.Emplace(TEXT("Hardware_ComputerName"), ComputerName);
+		}
+
+		// Only send OS data if requested
+		if (Config.bSendOSData == true)
+		{
+			FString OSVersionLabel;
+			FString OSSubVersionLabel;
+
+			FPlatformMisc::GetOSVersions(OSVersionLabel, OSSubVersionLabel);
+
+			DefaultEventAttributes.Emplace(TEXT("OS_Version"), FPlatformMisc::GetOSVersion());
+			DefaultEventAttributes.Emplace(TEXT("OS_VersionLabel"), OSVersionLabel);
+			DefaultEventAttributes.Emplace(TEXT("OS_VersionSubLabel"), OSSubVersionLabel);
+			DefaultEventAttributes.Emplace(TEXT("OS_ID"), FPlatformMisc::GetOperatingSystemId());
+		}
+
+#if WITH_EDITOR
+		if (!FHorde::GetJobId().IsEmpty())
+		{
+			// Only send Horde data if applicable
+			DefaultEventAttributes.Emplace(TEXT("Horde_ServerURL"), FHorde::GetServerURL());
+			DefaultEventAttributes.Emplace(TEXT("Horde_TemplateID"), FHorde::GetTemplateId());
+			DefaultEventAttributes.Emplace(TEXT("Horde_TemplateName"), FHorde::GetTemplateName());
+			DefaultEventAttributes.Emplace(TEXT("Horde_JobURL"), FHorde::GetJobURL());
+			DefaultEventAttributes.Emplace(TEXT("Horde_JobID"), FHorde::GetJobId());
+			DefaultEventAttributes.Emplace(TEXT("Horde_StepName"), FHorde::GetStepName());
+			DefaultEventAttributes.Emplace(TEXT("Horde_StepID"), FHorde::GetStepId());
+			DefaultEventAttributes.Emplace(TEXT("Horde_StepURL"), FHorde::GetStepURL());
+			DefaultEventAttributes.Emplace(TEXT("Horde_BatchID"), FHorde::GetBatchId());
+		}
 #endif
-}
 
-void FStudioTelemetry::ShutdownModule()
-{
-#if !UE_BUILD_SHIPPING
-	// End the session and destroy analytics provider
-	FStudioTelemetry::Get().EndSession();
+		// Set up the analytics provider
+		AnalyticsProvider->SetUserID(UserID);
+		AnalyticsProvider->SetSessionID(SessionID.ToString(EGuidFormats::DigitsWithHyphensInBraces));
+		AnalyticsProvider->SetDefaultEventAttributes(MoveTemp(DefaultEventAttributes));
+		AnalyticsProvider->SetRecordEventCallback(RecordEventCallback);
 
-	UE_LOG(LogStudioTelemetry, Display, TEXT("Shutdown StudioTelemetry Module"));
-#endif
+		// Start the analytics session
+		AnalyticsProvider->StartSession();
+
+		// Create the IAnalyticsTracer interface
+		AnalyticsTracer = FAnalytics::Get().CreateAnalyticsTracer();
+		AnalyticsTracer->SetProvider(AnalyticsProvider);
+		AnalyticsTracer->StartSession();
+
+		// Bind the pre-exit callback
+		FCoreDelegates::OnEnginePreExit.AddRaw(&FStudioTelemetry::Get(), &FStudioTelemetry::EndSession);
+
+		OnStartSession.Broadcast();
+
+		UE_LOG(LogStudioTelemetry, Log, TEXT("Started StudioTelemetry Session"));
+	}
 }
 
 void FStudioTelemetry::EndSession()
 {
 	if (IsSessionRunning())
 	{
+		FScopeLock ScopeLock(&CriticalSection);
+
 		OnEndSession.Broadcast();
 
 		// End session for the tracer and the provider
@@ -125,167 +249,31 @@ void FStudioTelemetry::LoadConfiguration()
 	FParse::Bool(FCommandLine::Get(), TEXT("ST_SendOSData="), Config.bSendOSData);
 }
 
-void FStudioTelemetry::StartSession()
-{
-	if (Config.bSendTelemetry == false)
-	{
-		// We did not wish to send any telemetry events
-		return;
-	}
-
-	AnalyticsProvider = FAnalyticsProviderMulticast::CreateAnalyticsProvider();
-
-	if (AnalyticsProvider.IsValid())
-	{
-		TArray<FAnalyticsEventAttribute> DefaultEventAttributes;
-
-		const FString UserID = FPlatformProcess::UserName(false);
-		const FString ProjectName = FApp::GetProjectName();
-		FString ComputerName = FPlatformProcess::ComputerName();
-		
-		FString ProjectIDString;
-		GConfig->GetString(TEXT("/Script/EngineSettings.GeneralProjectSettings"), TEXT("ProjectID"), ProjectIDString, GGameIni);
-
-		FGuid ProjectID;
-
-		if (!ProjectIDString.IsEmpty())
-		{
-			TArray<FString> Elements;
-			if (ProjectIDString.ParseIntoArray(Elements, TEXT("=")) == 5)
-			{
-				ProjectID = FGuid(FCString::Atoi(*(Elements[1])), FCString::Atoi(*(Elements[2])), FCString::Atoi(*(Elements[3])), FCString::Atoi(*(Elements[4])));
-			}
-			else
-			{
-				ProjectID = FGuid(ProjectIDString);
-			}
-		}
-
-		FGuid SessionID = FApp::GetInstanceId();
-		
-		FString SessionLabel;
-		FParse::Value(FCommandLine::Get(), TEXT("SessionLabel="), SessionLabel);
-
-		// Set the default event attributes, these will always be sent to telemetry for every event
-		DefaultEventAttributes.Emplace(TEXT("ProjectName"), ProjectName);
-		DefaultEventAttributes.Emplace(TEXT("ProjectID"), ProjectID);
-
-		DefaultEventAttributes.Emplace(TEXT("Session_ID"), SessionID.ToString(EGuidFormats::DigitsWithHyphensInBraces));
-		DefaultEventAttributes.Emplace(TEXT("Session_Label"), SessionLabel);
-		DefaultEventAttributes.Emplace(TEXT("Session_StartUTC"), FDateTime::UtcNow().ToUnixTimestampDecimal());
-
-		DefaultEventAttributes.Emplace(TEXT("Build_Configuration"), LexToString(FApp::GetBuildConfiguration()));
-		DefaultEventAttributes.Emplace(TEXT("Build_IsInternalBuild"), FEngineBuildSettings::IsInternalBuild());
-		DefaultEventAttributes.Emplace(TEXT("Build_IsPerforceBuild"), FEngineBuildSettings::IsPerforceBuild());
-		DefaultEventAttributes.Emplace(TEXT("Build_IsPromotedBuild"), FApp::GetEngineIsPromotedBuild() == 0 ? false : true);
-		DefaultEventAttributes.Emplace(TEXT("Build_BranchName"), FApp::GetBranchName().ToLower());
-		DefaultEventAttributes.Emplace(TEXT("Build_Changelist"), BuildSettings::GetCurrentChangelist());
-
-		DefaultEventAttributes.Emplace(TEXT("Config_IsEditor"), GIsEditor);
-		DefaultEventAttributes.Emplace(TEXT("Config_IsUnattended"), FApp::IsUnattended());
-		DefaultEventAttributes.Emplace(TEXT("Config_IsBuildMachine"), GIsBuildMachine);
-		DefaultEventAttributes.Emplace(TEXT("Config_IsRunningCommandlet"), IsRunningCommandlet());
-		DefaultEventAttributes.Emplace(TEXT("Config_IsDebuggerPresent"), FPlatformMisc::IsDebuggerPresent());
-
-		// Only send user data if requested
-		if (Config.bSendUserData == true)
-		{
-			DefaultEventAttributes.Emplace(TEXT("User_ID"), UserID);
-			DefaultEventAttributes.Emplace(TEXT("Application_Commandline"), FCommandLine::Get());
-		}
-
-		// Only send hardware data if requested
-		if (Config.bSendHardwareData == true)
-		{
-			DefaultEventAttributes.Emplace(TEXT("Hardware_Platform"), FString(FPlatformProperties::IniPlatformName()));
-			DefaultEventAttributes.Emplace(TEXT("Hardware_GPU"), GRHIAdapterName);
-			DefaultEventAttributes.Emplace(TEXT("Hardware_CPU"), FPlatformMisc::GetCPUBrand());
-			DefaultEventAttributes.Emplace(TEXT("Hardware_CPU_Cores_Physical"), FPlatformMisc::NumberOfCores());
-			DefaultEventAttributes.Emplace(TEXT("Hardware_CPU_Cores_Logical"), FPlatformMisc::NumberOfCoresIncludingHyperthreads());
-			DefaultEventAttributes.Emplace(TEXT("Hardware_RAM"), static_cast<uint64>(FPlatformMemory::GetStats().TotalPhysical));
-			DefaultEventAttributes.Emplace(TEXT("Hardware_ComputerName"), ComputerName);
-		}
-
-		// Only send OS data if requested
-		if (Config.bSendOSData==true)
-		{
-			FString OSVersionLabel;
-			FString OSSubVersionLabel;
-
-			FPlatformMisc::GetOSVersions(OSVersionLabel, OSSubVersionLabel);
-
-			DefaultEventAttributes.Emplace(TEXT("OS_Version"), FPlatformMisc::GetOSVersion());
-			DefaultEventAttributes.Emplace(TEXT("OS_VersionLabel"), OSVersionLabel);
-			DefaultEventAttributes.Emplace(TEXT("OS_VersionSubLabel"), OSSubVersionLabel);
-			DefaultEventAttributes.Emplace(TEXT("OS_ID"), FPlatformMisc::GetOperatingSystemId());	
-		}
-		
-#if WITH_EDITOR
-		if (!FHorde::GetJobId().IsEmpty())
-		{
-			// Only send Horde data if applicable
-			DefaultEventAttributes.Emplace(TEXT("Horde_ServerURL"), FHorde::GetServerURL());
-			DefaultEventAttributes.Emplace(TEXT("Horde_TemplateID"), FHorde::GetTemplateId());
-			DefaultEventAttributes.Emplace(TEXT("Horde_TemplateName"), FHorde::GetTemplateName());
-			DefaultEventAttributes.Emplace(TEXT("Horde_JobURL"), FHorde::GetJobURL());
-			DefaultEventAttributes.Emplace(TEXT("Horde_JobID"), FHorde::GetJobId());
-			DefaultEventAttributes.Emplace(TEXT("Horde_StepName"), FHorde::GetStepName());
-			DefaultEventAttributes.Emplace(TEXT("Horde_StepID"), FHorde::GetStepId());
-			DefaultEventAttributes.Emplace(TEXT("Horde_StepURL"), FHorde::GetStepURL());
-			DefaultEventAttributes.Emplace(TEXT("Horde_BatchID"), FHorde::GetBatchId());
-		}
-#endif
-		
-		// Set up the analytics provider
-		AnalyticsProvider->SetUserID(UserID);
-		AnalyticsProvider->SetSessionID(SessionID.ToString(EGuidFormats::DigitsWithHyphensInBraces));
-		AnalyticsProvider->SetDefaultEventAttributes(MoveTemp(DefaultEventAttributes));
-		AnalyticsProvider->SetRecordEventCallback(RecordEventCallback);
-		
-		// Start the analytics session
-		AnalyticsProvider->StartSession();
-
-		// Create the IAnalyticsTracer interface
-		AnalyticsTracer = FAnalytics::Get().CreateAnalyticsTracer();
-		AnalyticsTracer->SetProvider(AnalyticsProvider);
-		AnalyticsTracer->StartSession();
-
-		// Bind the pre-exit callback
-		FCoreDelegates::OnEnginePreExit.AddRaw(&FStudioTelemetry::Get(), &FStudioTelemetry::EndSession);
-
-		OnStartSession.Broadcast();
-
-		UE_LOG(LogStudioTelemetry, Log, TEXT("Started StudioTelemetry Session"));
-	}
-}
-
 void FStudioTelemetry::RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
+	FScopeLock ScopeLock(&CriticalSection);
 	if (AnalyticsProvider.IsValid())
 	{
-		FScopeLock ScopeLock(&CriticalSection);
 		AnalyticsProvider->RecordEvent(EventName, Attributes);
+		OnRecordEvent.Broadcast(EventName, Attributes);
 	}
-
-	OnRecordEvent.Broadcast(EventName, Attributes);
 }
 
 void FStudioTelemetry::RecordEvent(const FName CategoryName, const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
+	FScopeLock ScopeLock(&CriticalSection);
 	if (AnalyticsProvider.IsValid())
 	{
-		FScopeLock ScopeLock(&CriticalSection);
 		AnalyticsProvider->RecordEvent(EventName, Attributes);
+		OnRecordEvent.Broadcast(EventName, Attributes);
 	}
-
-	OnRecordEvent.Broadcast(EventName, Attributes);
 }
 
 void FStudioTelemetry::FlushEvents()
 {
+	FScopeLock ScopeLock(&CriticalSection);
 	if (AnalyticsProvider.IsValid())
 	{
-		FScopeLock ScopeLock(&CriticalSection);
 		AnalyticsProvider->FlushEvents();
 	}
 }

@@ -25,10 +25,6 @@
 		{
 			"Name": "SQLiteCore",
 			"Enabled": true
-		},
-		{
-			"Name": "StudioTelemetry",
-			"Enabled": true
 		}
 	]
 }

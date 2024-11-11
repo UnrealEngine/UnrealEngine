@@ -3,7 +3,10 @@
 #include "AnalyticsHorde.h"
 #include "AnalyticsET.h"
 #include "IAnalyticsProviderET.h"
+
+#if WITH_EDITOR
 #include "Horde.h"
+#endif
 
 IMPLEMENT_MODULE( FAnalyticsHorde, AnalyticsHorde );
 
@@ -21,6 +24,7 @@ TSharedPtr<IAnalyticsProvider> FAnalyticsHorde::CreateAnalyticsProvider(const FA
 	{
 		TSharedPtr<IAnalyticsProviderET> AnalyicsProviderET = FAnalyticsET::Get().CreateAnalyticsProviderET(GetConfigValue);
 
+#if WITH_EDITOR
 		// Check if we have specifcied a Horde URL in the environment. This allows jobs running on Horde to send telemetry directly to the server they were run on
 		const FString HordeServerURL = FHorde::GetServerURL();
 
@@ -29,6 +33,7 @@ TSharedPtr<IAnalyticsProvider> FAnalyticsHorde::CreateAnalyticsProvider(const FA
 			TArray<FString> AltDomains;
 			AnalyicsProviderET->SetURLEndpoint(HordeServerURL, AltDomains);
 		}
+#endif
 		
 		return AnalyicsProviderET;
 	}

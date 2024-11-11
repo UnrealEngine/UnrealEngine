@@ -18,10 +18,10 @@
  * ProviderModule=AnalyticsLog
  * UsageType=Editor
  * 
- * This instructs the Multicast provider to create a Provider from the AnalyticsLog module via the IANalyticsProviderModule interface. 
+ * This instructs the Broadcast provider to create a Provider from the AnalyticsLog module via the IANalyticsProviderModule interface. 
  * See FAnalayticsLog and FAnalyticsProviderLog for more details.
  */
-class FAnalyticsProviderMulticast : public IAnalyticsProvider
+class FAnalyticsProviderBroadcast : public IAnalyticsProvider
 {
 public:
 
@@ -30,9 +30,9 @@ public:
 	typedef TFunction<void(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attrs)> OnRecordEvent;
 
 
-	FAnalyticsProviderMulticast();
+	FAnalyticsProviderBroadcast();
 
-	static TSharedPtr<FAnalyticsProviderMulticast> CreateAnalyticsProvider();
+	static TSharedPtr<FAnalyticsProviderBroadcast> CreateAnalyticsProvider();
 
 	virtual bool StartSession(const TArray<FAnalyticsEventAttribute>& Attributes = {}) override;
 	virtual void EndSession() override;

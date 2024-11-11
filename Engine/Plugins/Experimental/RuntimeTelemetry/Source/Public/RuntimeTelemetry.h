@@ -24,6 +24,9 @@ public:
 private:	
 
 	void RecordEvent_IoStoreOnDemand(const FString& Context);
+	void RecordEvent_LLMSystemMemory(const FString& Context);
+	void RecordEvent_LLMAssetClassMemory(const FString& Context);
+	void RecordEvent_LLMAssetMemory(const FString& Context);
 };
 
 

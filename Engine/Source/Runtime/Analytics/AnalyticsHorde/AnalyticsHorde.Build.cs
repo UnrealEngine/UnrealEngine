@@ -6,20 +6,23 @@ namespace UnrealBuildTool.Rules
 	{
 		public AnalyticsHorde(ReadOnlyTargetRules Target) : base(Target)
 		{
-			PublicDependencyModuleNames.AddRange(
+			PrivateDependencyModuleNames.AddRange(
 				new string[] {
-						"Core"
+				"Core",
+				"CoreUObject",
+				"Analytics",
+				"AnalyticsET"
 				}
 			);
 
-			PrivateDependencyModuleNames.AddRange(
-				new string[] {
-				"CoreUObject",
-				"Analytics",
-				"AnalyticsET",
-				"Horde"
+			if (Target.bBuildEditor)
+			{
+					PrivateDependencyModuleNames.AddRange(
+						new string[] {
+						"Horde"
+						}
+					);
 				}
-			);
-		}
+			}
 	}
 }

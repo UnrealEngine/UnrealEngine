@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AnalyticsProviderMulticast.h"
-#include "StudioTelemetryLog.h"
+#include "AnalyticsProviderBroadcast.h"
 #include "Analytics.h"
 #include "Interfaces/IAnalyticsProviderModule.h"
 #include "AnalyticsProviderConfigurationDelegate.h"
@@ -18,18 +17,18 @@ FString GetAnalyticsProviderConfiguration(const FString& Name, bool)
 	return Result;
 }
 
-TSharedPtr<FAnalyticsProviderMulticast> FAnalyticsProviderMulticast::CreateAnalyticsProvider()
+TSharedPtr<FAnalyticsProviderBroadcast> FAnalyticsProviderBroadcast::CreateAnalyticsProvider()
 {
-	return MakeShared<FAnalyticsProviderMulticast>();
+	return MakeShared<FAnalyticsProviderBroadcast>();
 }
 
-TWeakPtr<IAnalyticsProvider> FAnalyticsProviderMulticast::GetAnalyticsProvider(const FString& Name)
+TWeakPtr<IAnalyticsProvider> FAnalyticsProviderBroadcast::GetAnalyticsProvider(const FString& Name)
 {
 	TSharedPtr<IAnalyticsProvider>* ProviderPtr = Providers.Find(Name);
 	return ProviderPtr != nullptr ? *ProviderPtr : TSharedPtr<IAnalyticsProvider>();
 }
 
-FAnalyticsProviderMulticast::FAnalyticsProviderMulticast()
+FAnalyticsProviderBroadcast::FAnalyticsProviderBroadcast()
 {
 	const FString TelemetryProviderSection(TEXT("StudioTelemetry.Provider"));
 
@@ -89,7 +88,7 @@ FAnalyticsProviderMulticast::FAnalyticsProviderMulticast()
 				else
 				{
 					// Must always specify a usage type
-					UE_LOG(LogStudioTelemetry, Warning, TEXT("There must be a valid UsageType specified for analytics provider %s"), *ProviderSection);
+					UE_LOG(LogAnalytics, Warning, TEXT("There must be a valid UsageType specified for analytics provider %s"), *ProviderSection);
 					continue;
 				}
 
@@ -103,12 +102,12 @@ FAnalyticsProviderMulticast::FAnalyticsProviderMulticast()
 
 					if ( Name.IsEmpty() )
 					{ 
-						UE_LOG(LogStudioTelemetry, Error, TEXT("There must be a valid Name specified for analytics provider %s."), *ProviderSection);
+						UE_LOG(LogAnalytics, Error, TEXT("There must be a valid Name specified for analytics provider %s."), *ProviderSection);
 						continue;
 					}
 					else if (Providers.Find(Name) )
 					{
-						UE_LOG(LogStudioTelemetry, Warning, TEXT("An analytics provider with name %s already exists."), *Name);
+						UE_LOG(LogAnalytics, Warning, TEXT("An analytics provider with name %s already exists."), *Name);
 						continue;
 					}
 
@@ -117,24 +116,24 @@ FAnalyticsProviderMulticast::FAnalyticsProviderMulticast()
 	
 					if (AnalyticsProvider.IsValid())
 					{
-						UE_LOG(LogStudioTelemetry, Display, TEXT("Created an analytics provider %s from module %s configuration %s [%s]"), *Name, *ProviderModuleName, *GEngineIni, *ProviderSection);
+						UE_LOG(LogAnalytics, Display, TEXT("Created an analytics provider %s from module %s configuration %s [%s]"), *Name, *ProviderModuleName, *GEngineIni, *ProviderSection);
 						Providers.Add(Name, AnalyticsProvider);
 					}
 					else
 					{
-						UE_LOG(LogStudioTelemetry, Warning, TEXT("Unable to create an analytics provider %s from module %s configuration %s [%s]"), *Name, *ProviderModuleName, *GEngineIni, *ProviderSection);
+						UE_LOG(LogAnalytics, Warning, TEXT("Unable to create an analytics provider %s from module %s configuration %s [%s]"), *Name, *ProviderModuleName, *GEngineIni, *ProviderSection);
 					}
 				}
 				else
 				{
-					UE_LOG(LogStudioTelemetry, Warning, TEXT("There must be a valid ProviderModule specified for analytics provider %s"), *ProviderSection);
+					UE_LOG(LogAnalytics, Warning, TEXT("There must be a valid ProviderModule specified for analytics provider %s"), *ProviderSection);
 				}
 			}
 		}
 	}
 }
 
-bool FAnalyticsProviderMulticast::SetSessionID(const FString& InSessionID)
+bool FAnalyticsProviderBroadcast::SetSessionID(const FString& InSessionID)
 {
 	SessionID = InSessionID;
 
@@ -148,12 +147,12 @@ bool FAnalyticsProviderMulticast::SetSessionID(const FString& InSessionID)
 	return bResult;
 }
 
-FString FAnalyticsProviderMulticast::GetSessionID() const
+FString FAnalyticsProviderBroadcast::GetSessionID() const
 {
 	return SessionID;
 }
 
-void FAnalyticsProviderMulticast::SetUserID(const FString& InUserID)
+void FAnalyticsProviderBroadcast::SetUserID(const FString& InUserID)
 {
 	UserID = InUserID;
 
@@ -163,12 +162,12 @@ void FAnalyticsProviderMulticast::SetUserID(const FString& InUserID)
 	}
 }
 
-FString FAnalyticsProviderMulticast::GetUserID() const
+FString FAnalyticsProviderBroadcast::GetUserID() const
 {
 	return UserID;
 }
 
-void FAnalyticsProviderMulticast::SetDefaultEventAttributes(TArray<FAnalyticsEventAttribute>&& Attributes)
+void FAnalyticsProviderBroadcast::SetDefaultEventAttributes(TArray<FAnalyticsEventAttribute>&& Attributes)
 {
 	DefaultEventAttributes = Attributes;
 
@@ -178,22 +177,22 @@ void FAnalyticsProviderMulticast::SetDefaultEventAttributes(TArray<FAnalyticsEve
 	}
 }
 
-TArray<FAnalyticsEventAttribute> FAnalyticsProviderMulticast::GetDefaultEventAttributesSafe() const
+TArray<FAnalyticsEventAttribute> FAnalyticsProviderBroadcast::GetDefaultEventAttributesSafe() const
 {
 	return DefaultEventAttributes;
 }
 
-int32 FAnalyticsProviderMulticast::GetDefaultEventAttributeCount() const
+int32 FAnalyticsProviderBroadcast::GetDefaultEventAttributeCount() const
 {
 	return DefaultEventAttributes.Num();
 }
 
-FAnalyticsEventAttribute FAnalyticsProviderMulticast::GetDefaultEventAttribute(int AttributeIndex) const
+FAnalyticsEventAttribute FAnalyticsProviderBroadcast::GetDefaultEventAttribute(int AttributeIndex) const
 {
 	return DefaultEventAttributes[AttributeIndex];
 }
 
-bool FAnalyticsProviderMulticast::StartSession(const TArray<FAnalyticsEventAttribute>& Attributes)
+bool FAnalyticsProviderBroadcast::StartSession(const TArray<FAnalyticsEventAttribute>& Attributes)
 {
 	bool bResult = true;
 
@@ -204,7 +203,7 @@ bool FAnalyticsProviderMulticast::StartSession(const TArray<FAnalyticsEventAttri
 	return bResult;
 }
 
-void FAnalyticsProviderMulticast::EndSession()
+void FAnalyticsProviderBroadcast::EndSession()
 {
 	for (TProviders::TConstIterator it(Providers);it;++it)
 	{
@@ -214,12 +213,12 @@ void FAnalyticsProviderMulticast::EndSession()
 		Provider.Reset();
 	}
 
-	Providers.Reset();
+	Providers.Reset();	
 }
 
-void FAnalyticsProviderMulticast::FlushEvents()
+void FAnalyticsProviderBroadcast::FlushEvents()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FAnalyticsProviderMulticast::FlushEvents);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAnalyticsProviderBroadcast::FlushEvents);
 
 	for (TProviders::TConstIterator it(Providers); it; ++it)
 	{
@@ -235,15 +234,15 @@ void FAnalyticsProviderMulticast::FlushEvents()
 	}
 }
 
-void FAnalyticsProviderMulticast::SetRecordEventCallback(OnRecordEvent Callback)
+void FAnalyticsProviderBroadcast::SetRecordEventCallback(OnRecordEvent Callback)
 {
 	RecordEventCallback = Callback;
 }
 
-void FAnalyticsProviderMulticast::RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
+void FAnalyticsProviderBroadcast::RecordEvent(const FString& EventName, const TArray<FAnalyticsEventAttribute>& Attributes)
 {
 #if UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT
-	// Expose events that have duplicate aatibute names. This is is not handled by the analytics backends in any reliable way.
+	// Expose events that have duplicate attribute names. This is is not handled by the analytics backends in any reliable way.
 	for (int32 index0 = 0; index0 < Attributes.Num(); ++index0)
 	{
 		for (int32 index1 = index0 + 1; index1 < Attributes.Num(); ++index1)
