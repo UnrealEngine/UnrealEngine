@@ -114,7 +114,7 @@ static void VulkanTextureDestroyed(const FRHITextureDesc& TextureDesc, uint64 Si
 
 inline void FVulkanTexture::InternalLockWrite(FVulkanCommandListContext& Context, FVulkanTexture* Surface, const VkBufferImageCopy& Region, VulkanRHI::FStagingBuffer* StagingBuffer)
 {
-	FVulkanCommandBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetUploadCmdBuffer();
+	FVulkanCommandBuffer* CmdBuffer = Context.GetUploadCmdBuffer();
 	ensure(CmdBuffer->IsOutsideRenderPass());
 	VkCommandBuffer StagingCommandBuffer = CmdBuffer->GetHandle();
 
@@ -139,7 +139,7 @@ inline void FVulkanTexture::InternalLockWrite(FVulkanCommandListContext& Context
 
 	if (GVulkanSubmitOnTextureUnlock != 0)
 	{
-		Context.GetCommandBufferManager()->SubmitUploadCmdBuffer();
+		Context.SubmitUploadCmdBuffer();
 	}
 }
 
@@ -729,7 +729,7 @@ void FVulkanTexture::InternalMoveSurface(FVulkanDevice& InDevice, FVulkanCommand
 	Image = MovedImage;
 
 	// Move is used for defrag, which uses layouts stored in the queue, update the layout stored there
-	Context.GetQueue()->GetLayoutManager().SetFullLayout(*this, OriginalLayout);
+	Context.Queue.GetLayoutManager().SetFullLayout(*this, OriginalLayout);
 }
 
 void FVulkanTexture::DestroySurface()
@@ -885,7 +885,7 @@ void FVulkanTexture::SetInitialImageState(FVulkanCommandListContext& Context, Vk
 	// Can't use TransferQueue as Vulkan requires that queue to also have Gfx or Compute capabilities...
 	//#todo-rco: This function is only used during loading currently, if used for regular RHIClear then use the ActiveCmdBuffer
 	// NOTE: Transient resources' memory might have belonged to another resource earlier in the ActiveCmdBuffer, so we can't use UploadCmdBuffer
-	FVulkanCommandBuffer* CmdBuffer = bIsTransientResource ? Context.GetCommandBufferManager()->GetActiveCmdBuffer() : Context.GetCommandBufferManager()->GetUploadCmdBuffer();
+	FVulkanCommandBuffer* CmdBuffer = bIsTransientResource ? Context.GetActiveCmdBuffer() : Context.GetUploadCmdBuffer();
 	ensure(CmdBuffer->IsOutsideRenderPass());
 
 	VkImageSubresourceRange SubresourceRange = FVulkanPipelineBarrier::MakeSubresourceRange(FullAspectMask);
@@ -1081,7 +1081,7 @@ static void DoAsyncReallocateTexture2D(FVulkanCommandListContext& Context, FVulk
 	const uint32 SourceFirstMip = OldTexture->GetNumMips() - NumSharedMips;
 	const uint32 DestFirstMip = NewTexture->GetNumMips() - NumSharedMips;
 
-	FVulkanCommandBuffer* CmdBuffer = Context.GetCommandBufferManager()->GetUploadCmdBuffer();
+	FVulkanCommandBuffer* CmdBuffer = Context.GetUploadCmdBuffer();
 	ensure(CmdBuffer->IsOutsideRenderPass());
 
 	VkCommandBuffer StagingCommandBuffer = CmdBuffer->GetHandle();
@@ -2188,7 +2188,7 @@ void FVulkanTexture::Move(FVulkanDevice& InDevice, FVulkanCommandListContext& Co
 	}
 
 	// Move is used for defrag, which uses layouts stored in the queue
-	const FVulkanImageLayout* OriginalLayout = Context.GetQueue()->GetLayoutManager().GetFullLayout(Image);
+	const FVulkanImageLayout* OriginalLayout = Context.Queue.GetLayoutManager().GetFullLayout(Image);
 	check(OriginalLayout && OriginalLayout->AreAllSubresourcesSameLayout());
 
 	const ETextureCreateFlags UEFlags = GetDesc().Flags;
@@ -2219,7 +2219,7 @@ void FVulkanTexture::Evict(FVulkanDevice& InDevice, FVulkanCommandListContext& C
 	}
 
 	// Eviction layouts are read from the queue
-	const FVulkanImageLayout* OriginalLayout = Context.GetQueue()->GetLayoutManager().GetFullLayout(Image);
+	const FVulkanImageLayout* OriginalLayout = Context.Queue.GetLayoutManager().GetFullLayout(Image);
 	if (OriginalLayout && OriginalLayout->AreAllSubresourcesSameLayout())
 	{
 		check(0 == CpuReadbackBuffer);

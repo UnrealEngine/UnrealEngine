@@ -843,8 +843,7 @@ void BuildAccelerationStructure(
 		}
 	}
 
-	FVulkanCommandBufferManager& CommandBufferManager = *CommandContext.GetCommandBufferManager();
-	FVulkanCommandBuffer* const CmdBuffer = CommandBufferManager.GetActiveCmdBuffer();
+	FVulkanCommandBuffer* const CmdBuffer = CommandContext.GetActiveCmdBuffer();
 
 	// Force a memory barrier to make sure all previous builds ops are finished before building the TLAS
 	AddAccelerationStructureBuildBarrier(CmdBuffer->GetHandle());
@@ -854,8 +853,8 @@ void BuildAccelerationStructure(
 	// Acceleration structure build barrier is used here to ensure that the acceleration structure build is complete before any rays are traced
 	AddAccelerationStructureBuildBarrier(CmdBuffer->GetHandle());
 
-	CommandBufferManager.SubmitActiveCmdBuffer();
-	CommandBufferManager.PrepareForNewActiveCommandBuffer();
+	CommandContext.SubmitActiveCmdBuffer();
+	CommandContext.PrepareForNewActiveCommandBuffer();
 
 	Scene.bBuilt = true;
 }
@@ -974,7 +973,7 @@ void FVulkanRayTracingShaderTable::SetSlot(EShaderFrequency Frequency, uint32 Ds
 VkStridedDeviceAddressRegionKHR FVulkanRayTracingShaderTable::CommitRayGenShader(FVulkanCommandListContext& Context, uint32 SrcHandleIndex, TConstArrayView<uint8> SrcHandleData)
 {
 	VkStridedDeviceAddressRegionKHR RayGenRegion;
-	uint8* pMappedMemory = Context.GetTempBlockAllocator().Alloc(HandleSize, Context.GetCommandBufferManager()->GetActiveCmdBuffer(), &RayGenRegion);
+	uint8* pMappedMemory = Context.GetTempBlockAllocator().Alloc(HandleSize, Context.GetActiveCmdBuffer(), &RayGenRegion);
 
 	FMemory::Memcpy(pMappedMemory, &SrcHandleData[SrcHandleIndex * HandleSize], HandleSize);
 
@@ -1290,7 +1289,7 @@ void FVulkanCommandListContext::RHIBuildAccelerationStructures(const TArrayView<
 
 		FVkRtBLASBuildData& BuildData = TempBuildData.AddDefaulted_GetRef();
 		GetBLASBuildData(
-			Device->GetInstanceHandle(),
+			Device.GetInstanceHandle(),
 			MakeArrayView(Geometry->Initializer.Segments),
 			Geometry->Initializer.GeometryType,
 			Geometry->Initializer.IndexBuffer,
@@ -1322,7 +1321,7 @@ void FVulkanCommandListContext::RHIBuildAccelerationStructures(const TArrayView<
 		Geometry->SetupHitGroupSystemParameters();
 	}
 	
-	FVulkanCommandBuffer* const CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
+	FVulkanCommandBuffer* const CmdBuffer = GetActiveCmdBuffer();
 	VulkanDynamicAPI::vkCmdBuildAccelerationStructuresKHR(CmdBuffer->GetHandle(), Params.Num(), BuildGeometryInfos.GetData(), BuildRangeInfos.GetData());
 
 	// Add an acceleration structure build barrier after each acceleration structure build batch.
@@ -1331,8 +1330,8 @@ void FVulkanCommandListContext::RHIBuildAccelerationStructures(const TArrayView<
 	// are complete before BLAS is used again on the GPU.
 	AddAccelerationStructureBuildBarrier(CmdBuffer->GetHandle());
 
-	CommandBufferManager->SubmitActiveCmdBuffer();
-	CommandBufferManager->PrepareForNewActiveCommandBuffer();
+	SubmitActiveCmdBuffer();
+	PrepareForNewActiveCommandBuffer();
 
 	for (const FRayTracingGeometryBuildParams& P : Params)
 	{
@@ -1341,7 +1340,7 @@ void FVulkanCommandListContext::RHIBuildAccelerationStructures(const TArrayView<
 		ERayTracingAccelerationStructureFlags GeometryBuildFlags = GetRayTracingAccelerationStructureBuildFlags(Geometry->Initializer);
 		if (ShouldCompactAfterBuild(GeometryBuildFlags))
 		{
-			Device->GetRayTracingCompactionRequestHandler()->RequestCompact(Geometry);
+			Device.GetRayTracingCompactionRequestHandler()->RequestCompact(Geometry);
 			Geometry->bHasPendingCompactionRequests = true;
 		}
 	}
@@ -1790,7 +1789,7 @@ bool FVulkanRayTracingCompactedSizeQueryPool::TryGetResults(uint32 NumResults)
 		return false;
 	}
 
-	VkResult Result = VulkanRHI::vkGetQueryPoolResults(Device->GetInstanceHandle(), QueryPool, 0, NumResults, NumResults * sizeof(uint64), QueryOutput.GetData(), sizeof(uint64), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
+	VkResult Result = VulkanRHI::vkGetQueryPoolResults(Device.GetInstanceHandle(), QueryPool, 0, NumResults, NumResults * sizeof(uint64), QueryOutput.GetData(), sizeof(uint64), VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
 	if (Result == VK_SUCCESS)
 	{
 		return true;
@@ -1801,7 +1800,7 @@ bool FVulkanRayTracingCompactedSizeQueryPool::TryGetResults(uint32 NumResults)
 FVulkanRayTracingCompactionRequestHandler::FVulkanRayTracingCompactionRequestHandler(FVulkanDevice* const InDevice)
 	: VulkanRHI::FDeviceChild(InDevice)
 {
-	QueryPool = new FVulkanRayTracingCompactedSizeQueryPool(InDevice, GVulkanRayTracingMaxBatchedCompaction);
+	QueryPool = new FVulkanRayTracingCompactedSizeQueryPool(*InDevice, GVulkanRayTracingMaxBatchedCompaction);
 
 	ActiveRequests.Reserve(GVulkanRayTracingMaxBatchedCompaction);
 	ActiveBLASes.Reserve(GVulkanRayTracingMaxBatchedCompaction);
@@ -1915,8 +1914,7 @@ void FVulkanRayTracingCompactionRequestHandler::Update(FVulkanCommandListContext
 		// clear out all of the pending requests, don't allow the array to shrink
 		PendingRequests.RemoveAt(0, ActiveRequests.Num(), EAllowShrinking::No);
 
-		FVulkanCommandBufferManager& CommandBufferManager = *InCommandContext.GetCommandBufferManager();
-		FVulkanCommandBuffer* const CmdBuffer = CommandBufferManager.GetActiveCmdBuffer();
+		FVulkanCommandBuffer* const CmdBuffer = InCommandContext.GetActiveCmdBuffer();
 
 		// Barrier here is not stricly necessary as it is added after the build.
 		// AddAccelerationStructureBuildBarrier(CmdBuffer->GetHandle());
@@ -1932,8 +1930,8 @@ void FVulkanRayTracingCompactionRequestHandler::Update(FVulkanCommandListContext
 
 		QueryPool->EndBatch(CmdBuffer);
 
-		CommandBufferManager.SubmitActiveCmdBuffer();
-		CommandBufferManager.PrepareForNewActiveCommandBuffer();
+		InCommandContext.SubmitActiveCmdBuffer();
+		InCommandContext.PrepareForNewActiveCommandBuffer();
 	}
 }
 
@@ -1944,7 +1942,7 @@ bool FVulkanRayTracingCompactionRequestHandler::IsUsingCmdBuffer(FVulkanCommandB
 }
 
 
-static FVulkanPipelineBarrier SetRayGenResources(FVulkanDevice* Device, FVulkanCommandBuffer* const CmdBuffer, const FRayTracingShaderBindings& InGlobalResourceBindings, FVulkanRayTracingShaderTable* ShaderTable)
+static FVulkanPipelineBarrier SetRayGenResources(FVulkanDevice& Device, FVulkanCommandBuffer* const CmdBuffer, const FRayTracingShaderBindings& InGlobalResourceBindings, FVulkanRayTracingShaderTable* ShaderTable)
 {
 	TArray<const FVulkanUniformBuffer*> UniformBuffers;
 	UniformBuffers.Reserve(UE_ARRAY_COUNT(InGlobalResourceBindings.UniformBuffers));
@@ -1985,7 +1983,7 @@ static FVulkanPipelineBarrier SetRayGenResources(FVulkanDevice* Device, FVulkanC
 				NumSkippedSlots++;
 			}
 		}
-		Device->GetBindlessDescriptorManager()->RegisterUniformBuffers(*CmdBuffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, StageUBs);
+		Device.GetBindlessDescriptorManager()->RegisterUniformBuffers(*CmdBuffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, StageUBs);
 	}
 
 	// Add all the UBs references by the shader table
@@ -2150,7 +2148,7 @@ void FVulkanCommandListContext::RHIRayTraceDispatch(
 	FVulkanRayTracingShader* RayGenShader = ResourceCast(InRayGenShader);
 	FVulkanRayTracingShaderTable* ShaderTable = ResourceCast(InSBT);
 
-	FVulkanCommandBuffer* const CmdBuffer = GetCommandBufferManager()->GetActiveCmdBuffer();
+	FVulkanCommandBuffer* const CmdBuffer = GetActiveCmdBuffer();
 	VulkanRHI::vkCmdBindPipeline(CmdBuffer->GetHandle(), VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, Pipeline->GetPipeline());
 
 	checkSlow(InRayGenShader->GetFrequency() == SF_RayGen);
@@ -2187,7 +2185,7 @@ void FVulkanCommandListContext::RHIRayTraceDispatchIndirect(
 	FVulkanRayTracingShader* RayGenShader = ResourceCast(InRayGenShader);
 	FVulkanRayTracingShaderTable* ShaderTable = ResourceCast(InSBT);
 
-	FVulkanCommandBuffer* const CmdBuffer = GetCommandBufferManager()->GetActiveCmdBuffer();
+	FVulkanCommandBuffer* const CmdBuffer = GetActiveCmdBuffer();
 	VulkanRHI::vkCmdBindPipeline(CmdBuffer->GetHandle(), VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, Pipeline->GetPipeline());
 
 	checkSlow(InRayGenShader->GetFrequency() == SF_RayGen);

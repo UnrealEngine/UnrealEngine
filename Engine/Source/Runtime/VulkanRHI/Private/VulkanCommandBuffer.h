@@ -15,7 +15,7 @@ extern int32 GVulkanUseCmdBufferTimingForGPUTime;
 
 class FVulkanDevice;
 class FVulkanCommandBufferPool;
-class FVulkanCommandBufferManager;
+class FVulkanContextCommon;
 class FVulkanRenderTargetLayout;
 class FVulkanQueue;
 class FVulkanDescriptorPoolSetContainer;
@@ -30,22 +30,16 @@ namespace VulkanRHI
 class FVulkanCommandBuffer
 {
 protected:
-	friend class FVulkanCommandBufferManager;
 	friend class FVulkanCommandBufferPool;
 	friend class FVulkanQueue;
 
-	FVulkanCommandBuffer(FVulkanDevice* InDevice, FVulkanCommandBufferPool* InCommandBufferPool, bool bInIsUploadOnly);
+	FVulkanCommandBuffer(FVulkanDevice& InDevice, FVulkanCommandBufferPool* InCommandBufferPool, bool bInIsUploadOnly);
 	~FVulkanCommandBuffer();
 
 public:
 	FVulkanCommandBufferPool* GetOwner()
 	{
 		return CommandBufferPool;
-	}
-
-	FVulkanDevice* GetDevice()
-	{
-		return Device;
 	}
 
 	bool IsUniformBufferBarrierAdded() const
@@ -212,8 +206,10 @@ public:
 	};
 	void AddPendingTimestampQuery(uint64 Index, uint64 Count, VkQueryPool PoolHandle, VkBuffer BufferHandle, bool bBlocking);
 
+	// Public immutable reference to be accessed directly
+	FVulkanDevice& Device;
+
 private:
-	FVulkanDevice* Device;
 	VkCommandBuffer CommandBufferHandle;
 	double SubmittedTime = 0.0f;
 
@@ -239,7 +235,7 @@ private:
 	volatile uint64 SubmittedFenceCounter;
 
 	void RefreshFenceStatus();
-	void InitializeTimings(FVulkanCommandListContext* InContext);
+	void InitializeTimings(FVulkanContextCommon* InContext);
 
 	FVulkanCommandBufferPool* CommandBufferPool;
 
@@ -260,176 +256,49 @@ public:
 	TMap<uint32, class FVulkanTypedDescriptorPoolSet*> TypedDescriptorPoolSets;
 
 	friend class FVulkanDynamicRHI;
-	friend class FVulkanLayoutManager;
+	friend FVulkanLayoutManager;
+	friend FVulkanContextCommon;
 };
 
 class FVulkanCommandBufferPool
 {
 public:
-	FVulkanCommandBufferPool(FVulkanDevice* InDevice, FVulkanCommandBufferManager& InMgr);
+	FVulkanCommandBufferPool(FVulkanDevice& InDevice, FVulkanContextCommon& InContext);
 	~FVulkanCommandBufferPool();
 
 	void RefreshFenceStatus(FVulkanCommandBuffer* SkipCmdBuffer = nullptr);
 
-	inline VkCommandPool GetHandle() const
+	VkCommandPool GetHandle() const
 	{
 		return Handle;
 	}
 
-	inline FCriticalSection* GetCS()
+	FCriticalSection* GetCS()
 	{
 		return &CS;
 	}
 
 	void FreeUnusedCmdBuffers(FVulkanQueue* Queue, bool bTrimMemory);
 
-	inline FVulkanCommandBufferManager& GetMgr()
+	FVulkanContextCommon& GetContext()
 	{
-		return Mgr;
+		return Context;
 	}
 
 private:
+	FVulkanDevice& Device;
+	FVulkanContextCommon& Context;
+
 	VkCommandPool Handle;
 
 	TArray<FVulkanCommandBuffer*> CmdBuffers;
 	TArray<FVulkanCommandBuffer*> FreeCmdBuffers;
 
 	FCriticalSection CS;
-	FVulkanDevice* Device;
-
-	FVulkanCommandBufferManager& Mgr;
 
 	FVulkanCommandBuffer* Create(bool bIsUploadOnly);
 
-
 	void Create(uint32 QueueFamilyIndex);
-	friend class FVulkanCommandBufferManager;
-};
 
-class FVulkanCommandBufferManager
-{
-public:
-	FVulkanCommandBufferManager(FVulkanDevice* InDevice, FVulkanCommandListContext* InContext);
-	~FVulkanCommandBufferManager();
-
-	void Init(FVulkanCommandListContext* InContext);
-
-	inline FVulkanCommandBuffer* GetActiveCmdBuffer()
-	{
-		if (UploadCmdBuffer)
-		{
-			SubmitUploadCmdBuffer();
-		}
-
-		return ActiveCmdBuffer;
-	}
-
-	inline FVulkanCommandBuffer* GetActiveCmdBufferDirect()
-	{
-		return ActiveCmdBuffer;
-	}
-
-
-	inline bool HasPendingUploadCmdBuffer() const
-	{
-		return UploadCmdBuffer != nullptr;
-	}
-
-	inline bool HasPendingActiveCmdBuffer() const
-	{
-		return ActiveCmdBuffer != nullptr;
-	}
-
-	VULKANRHI_API FVulkanCommandBuffer* GetUploadCmdBuffer();
-
-	VULKANRHI_API void SubmitUploadCmdBuffer(uint32 NumSignalSemaphores = 0, VkSemaphore* SignalSemaphores = nullptr);
-
-	void SubmitActiveCmdBuffer(TArrayView<VulkanRHI::FSemaphore*> SignalSemaphores);
-
-	void SubmitActiveCmdBuffer()
-	{
-		SubmitActiveCmdBuffer(MakeArrayView<VulkanRHI::FSemaphore*>(nullptr, 0));
-	}
-
-	void SubmitActiveCmdBuffer(VulkanRHI::FSemaphore* SignalSemaphore)
-	{
-		SubmitActiveCmdBuffer(MakeArrayView<VulkanRHI::FSemaphore*>(&SignalSemaphore, 1));
-	}
-
-	/** Regular SACB() expects not-ended and would rotate the command buffer immediately, but Present has a special logic */
-	void SubmitActiveCmdBufferFromPresent(VulkanRHI::FSemaphore* SignalSemaphore = nullptr);
-
-	void WaitForCmdBuffer(FVulkanCommandBuffer* CmdBuffer, float TimeInSecondsToWait = 10.0f);
-
-
-	void AddQueryPoolForReset(VkQueryPool Pool, uint32 Size);
-	void FlushResetQueryPools();
-
-	// Update the fences of all cmd buffers except SkipCmdBuffer
-	void RefreshFenceStatus(FVulkanCommandBuffer* SkipCmdBuffer = nullptr)
-	{
-		Pool.RefreshFenceStatus(SkipCmdBuffer);
-	}
-
-	void PrepareForNewActiveCommandBuffer();
-
-	inline VkCommandPool GetHandle() const
-	{
-		return Pool.GetHandle();
-	}
-
-#if (RHI_NEW_GPU_PROFILER == 0)
-	uint32 CalculateGPUTime();
-#endif
-
-	void FreeUnusedCmdBuffers(bool bTrimMemory);
-
-	inline FVulkanCommandListContext* GetCommandListContext()
-	{
-		return Context;
-	}
-
-	inline FVulkanQueue* GetQueue()
-	{
-		return Queue;
-	}
-
-	inline void NotifyDeletedImage(VkImage Image)
-	{
-		if (UploadCmdBuffer)
-		{
-			UploadCmdBuffer->GetLayoutManager().NotifyDeletedImage(Image);
-		}
-		if (ActiveCmdBuffer)
-		{
-			ActiveCmdBuffer->GetLayoutManager().NotifyDeletedImage(Image);
-		}
-	}
-
-private:
-	struct FQueryPoolReset
-	{
-		VkQueryPool Pool; 
-		uint32 Size;
-	};
-	
-	FVulkanDevice* Device;
-	FVulkanCommandListContext* Context;
-	FVulkanCommandBufferPool Pool;
-	FVulkanQueue* Queue;
-	FVulkanCommandBuffer* ActiveCmdBuffer;
-	FVulkanCommandBuffer* UploadCmdBuffer;
-	TArray<FQueryPoolReset> PoolResets;
-
-	/** This semaphore is used to prevent overlaps between the (current) graphics cmdbuf and next upload cmdbuf. */
-	VulkanRHI::FSemaphore* ActiveCmdBufferSemaphore;
-
-	/** Holds semaphores associated with the recent upload cmdbuf(s) - waiting to be added to the next graphics cmdbuf as WaitSemaphores. */
-	TArray<VulkanRHI::FSemaphore*> RenderingCompletedSemaphores;
-	
-	/** This semaphore is used to prevent overlaps between (current) upload cmdbuf and next graphics cmdbuf. */
-	VulkanRHI::FSemaphore* UploadCmdBufferSemaphore;
-	
-	/** Holds semaphores associated with the recent upload cmdbuf(s) - waiting to be added to the next graphics cmdbuf as WaitSemaphores. */
-	TArray<VulkanRHI::FSemaphore*> UploadCompletedSemaphores;
+	friend FVulkanContextCommon;
 };

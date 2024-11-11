@@ -1320,11 +1320,11 @@ void FVulkanDevice::InitGPU()
 	// always look in the saved directory (for the cache from previous run that wasn't moved over to stage directory)
 	CacheFilenames.Add(VulkanRHI::GetPipelineCacheFilename());
 
-	ImmediateContext = new FVulkanCommandListContextImmediate(GVulkanRHI, this, GfxQueue);
+	ImmediateContext = new FVulkanCommandListContextImmediate(GVulkanRHI, *this, *GfxQueue);
 
 	if (GfxQueue->GetFamilyIndex() != ComputeQueue->GetFamilyIndex() && GRHIAllowAsyncComputeCvar.GetValueOnAnyThread() != 0)
 	{
-		ComputeContext = new FVulkanCommandListContextImmediate(GVulkanRHI, this, ComputeQueue);
+		ComputeContext = new FVulkanCommandListContextImmediate(GVulkanRHI, *this, *ComputeQueue);
 	}
 	else
 	{
@@ -1337,7 +1337,7 @@ void FVulkanDevice::InitGPU()
 		int32 Num = FTaskGraphInterface::Get().GetNumWorkerThreads();
 		for (int32 Index = 0; Index < Num; Index++)
 		{
-			FVulkanCommandListContext* CmdContext = new FVulkanCommandListContext(GVulkanRHI, this, GfxQueue, ImmediateContext);
+			FVulkanCommandListContext* CmdContext = new FVulkanCommandListContext(GVulkanRHI, *this, *GfxQueue, ImmediateContext);
 			CommandContexts.Add(CmdContext);
 		}
 	}
@@ -1498,7 +1498,7 @@ void FVulkanDevice::WaitUntilIdle()
 	VERIFYVULKANRESULT(VulkanRHI::vkDeviceWaitIdle(Device));
 
 	//#todo-rco: Loop through all contexts!
-	GetImmediateContext().GetCommandBufferManager()->RefreshFenceStatus();
+	GetImmediateContext().RefreshFenceStatus();
 }
 
 const VkComponentMapping& FVulkanDevice::GetFormatComponentMapping(EPixelFormat UEFormat) const
@@ -1529,16 +1529,15 @@ void FVulkanDevice::PrepareForCPURead()
 
 void FVulkanDevice::SubmitCommands(FVulkanCommandListContext* Context)
 {
-	FVulkanCommandBufferManager* CmdMgr = Context->GetCommandBufferManager();
-	if (CmdMgr->HasPendingUploadCmdBuffer())
+	if (Context->HasPendingUploadCmdBuffer())
 	{
-		CmdMgr->SubmitUploadCmdBuffer();
+		Context->SubmitUploadCmdBuffer();
 	}
-	if (CmdMgr->HasPendingActiveCmdBuffer())
+	if (Context->HasPendingActiveCmdBuffer())
 	{
-		CmdMgr->SubmitActiveCmdBuffer();
+		Context->SubmitActiveCmdBuffer();
 	}
-	CmdMgr->PrepareForNewActiveCommandBuffer();
+	Context->PrepareForNewActiveCommandBuffer();
 }
 
 void FVulkanDevice::SubmitCommandsAndFlushGPU()
@@ -1592,7 +1591,7 @@ FVulkanCommandListContext* FVulkanDevice::AcquireDeferredContext()
 	FScopeLock Lock(&GContextCS);
 	if (CommandContexts.Num() == 0)
 	{
-		return new FVulkanCommandListContext(GVulkanRHI, this, GfxQueue, ImmediateContext);
+		return new FVulkanCommandListContext(GVulkanRHI, *this, *GfxQueue, ImmediateContext);
 	}
 	return CommandContexts.Pop(EAllowShrinking::No);
 }

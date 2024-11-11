@@ -19,12 +19,12 @@
 
 class FVulkanDevice;
 class FVulkanQueue;
+class FVulkanContextCommon;
 class FVulkanCommandBuffer;
 class FVulkanTexture;
 class FVulkanBuffer;
 class FVulkanLayout;
 class FVulkanOcclusionQuery;
-class FVulkanCommandBufferManager;
 struct FRHITransientHeapAllocation;
 struct FVulkanPendingBufferLock;
 
@@ -771,28 +771,34 @@ protected:
 	EImageOwnerType ImageOwnerType;
 };
 
-class FVulkanQueryPool : public VulkanRHI::FDeviceChild
+class FVulkanQueryPool
 {
 public:
-	FVulkanQueryPool(FVulkanDevice* InDevice, FVulkanCommandBufferManager* CommandBufferManager, uint32 InMaxQueries, VkQueryType InQueryType, bool bInShouldAddReset = true);
+	FVulkanQueryPool(FVulkanDevice& InDevice, FVulkanContextCommon* InCommonContext, uint32 InMaxQueries, VkQueryType InQueryType, bool bInShouldAddReset = true);
 	virtual ~FVulkanQueryPool();
 
-	inline uint32 GetMaxQueries() const
+	uint32 GetMaxQueries() const
 	{
 		return MaxQueries;
 	}
 
-	inline VkQueryPool GetHandle() const
+	VkQueryPool GetHandle() const
 	{
 		return QueryPool;
 	}
 
-	inline uint64 GetResultValue(uint32 Index) const
+	uint64 GetResultValue(uint32 Index) const
 	{
 		return QueryOutput[Index];
 	}
 
+	FVulkanDevice& GetDevice()
+	{
+		return Device;
+	}
+
 protected:
+	FVulkanDevice& Device;
 	VkQueryPool QueryPool;
 	VkEvent ResetEvent;
 	const uint32 MaxQueries;
@@ -803,8 +809,8 @@ protected:
 class FVulkanOcclusionQueryPool : public FVulkanQueryPool
 {
 public:
-	FVulkanOcclusionQueryPool(FVulkanDevice* InDevice, FVulkanCommandBufferManager* CommandBufferManager, uint32 InMaxQueries)
-		: FVulkanQueryPool(InDevice, CommandBufferManager, InMaxQueries, VK_QUERY_TYPE_OCCLUSION)
+	FVulkanOcclusionQueryPool(FVulkanDevice& InDevice, FVulkanContextCommon* InContext, uint32 InMaxQueries)
+		: FVulkanQueryPool(InDevice, InContext, InMaxQueries, VK_QUERY_TYPE_OCCLUSION)
 	{
 		AcquiredIndices.AddZeroed(Align(InMaxQueries, 64) / 64);
 		AllocatedQueries.AddZeroed(InMaxQueries);
@@ -893,8 +899,8 @@ protected:
 class FVulkanTimingQueryPool : public FVulkanQueryPool
 {
 public:
-	FVulkanTimingQueryPool(FVulkanDevice* InDevice, FVulkanCommandBufferManager* CommandBufferManager, uint32 InBufferSize)
-		: FVulkanQueryPool(InDevice, CommandBufferManager, InBufferSize * 2, VK_QUERY_TYPE_TIMESTAMP, false)
+	FVulkanTimingQueryPool(FVulkanDevice& InDevice, FVulkanContextCommon* InContext, uint32 InBufferSize)
+		: FVulkanQueryPool(InDevice, InContext, InBufferSize * 2, VK_QUERY_TYPE_TIMESTAMP, false)
 		, BufferSize(InBufferSize)
 	{
 		TimestampListHandles.AddZeroed(InBufferSize * 2);

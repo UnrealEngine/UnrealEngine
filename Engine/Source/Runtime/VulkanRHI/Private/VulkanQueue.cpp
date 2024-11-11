@@ -82,7 +82,7 @@ void FVulkanQueue::Submit(FVulkanCommandBuffer* CmdBuffer, uint32 NumSignalSemap
 
 	if (GWaitForIdleOnSubmit != 0)
 	{
-		FVulkanCommandBufferManager* CmdBufferMgr = &CmdBuffer->GetOwner()->GetMgr();
+		FVulkanContextCommon& Context = CmdBuffer->GetOwner()->GetContext();
 
 		switch(GWaitForIdleOnSubmit)
 		{
@@ -93,11 +93,11 @@ void FVulkanQueue::Submit(FVulkanCommandBuffer* CmdBuffer, uint32 NumSignalSemap
 				break;
 
 			case 2:
-				bShouldStall = (CmdBufferMgr->HasPendingUploadCmdBuffer() && CmdBufferMgr->GetUploadCmdBuffer() == CmdBuffer);
+				bShouldStall = (Context.HasPendingUploadCmdBuffer() && Context.GetUploadCmdBuffer() == CmdBuffer);
 				break;
 
 			case 3:
-				bShouldStall = (CmdBufferMgr->HasPendingActiveCmdBuffer() && CmdBufferMgr->GetActiveCmdBufferDirect() == CmdBuffer);
+				bShouldStall = (Context.HasPendingActiveCmdBuffer() && Context.GetActiveCmdBufferDirect() == CmdBuffer);
 				break;
 		}
 	}

@@ -1152,10 +1152,10 @@ private:
 		switch (RequestedPipeline)
 		{
 		case ERHIPipeline::Graphics:
-			checkf(!Context.GetDevice()->IsRealAsyncComputeContext(&Context), TEXT("The %s pipeline for this transition is the Graphics queue, but it's submitted on the AsyncCompute queue."), IsBeginTransition ? TEXT("BEGIN") : TEXT("END"));
+			checkf(!Context.Device.IsRealAsyncComputeContext(&Context), TEXT("The %s pipeline for this transition is the Graphics queue, but it's submitted on the AsyncCompute queue."), IsBeginTransition ? TEXT("BEGIN") : TEXT("END"));
 			break;
 		case ERHIPipeline::AsyncCompute:
-			checkf(Context.GetDevice()->IsRealAsyncComputeContext(&Context), TEXT("The %s pipeline for this transition is the AsyncCompute queue, but it's submitted on the Graphics queue."), IsBeginTransition ? TEXT("BEGIN") : TEXT("END"));
+			checkf(Context.Device.IsRealAsyncComputeContext(&Context), TEXT("The %s pipeline for this transition is the AsyncCompute queue, but it's submitted on the Graphics queue."), IsBeginTransition ? TEXT("BEGIN") : TEXT("END"));
 			break;
 		default:
 			checkNoEntry();
@@ -1189,11 +1189,11 @@ void FTransitionProcessor<VkMemoryBarrier, VkBufferMemoryBarrier, VkImageMemoryB
 
 	if (SrcPipelines == ERHIPipeline::AsyncCompute)
 	{
-		MergedSrcStageMask &= Context.GetDevice()->GetComputeQueue()->GetSupportedStageBits();
+		MergedSrcStageMask &= Context.Device.GetComputeQueue()->GetSupportedStageBits();
 	}
 	if (DstPipelines == ERHIPipeline::AsyncCompute)
 	{
-		MergedDstStageMask &= Context.GetDevice()->GetComputeQueue()->GetSupportedStageBits();
+		MergedDstStageMask &= Context.Device.GetComputeQueue()->GetSupportedStageBits();
 	}
 
 	// Submit merged stage masks with arrays of barriers
@@ -1368,14 +1368,14 @@ void FTransitionProcessor<VkMemoryBarrier2, VkBufferMemoryBarrier2, VkImageMemor
 		for (int32 Index = BufferBatchStartIndex; Index < BufferBarriers.Num(); ++Index)
 		{
 			VkBufferMemoryBarrier2& BufferBarrier = BufferBarriers[Index];
-			BufferBarrier.srcStageMask &= Context.GetDevice()->GetComputeQueue()->GetSupportedStageBits();
+			BufferBarrier.srcStageMask &= Context.Device.GetComputeQueue()->GetSupportedStageBits();
 			BufferBarrier.srcAccessMask &= (VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
 		}
 
 		for (int32 Index = ImageBatchStartIndex; Index < ImageBarriers.Num(); ++Index)
 		{
 			VkImageMemoryBarrier2& Barrier = ImageBarriers[Index];
-			Barrier.srcStageMask &= Context.GetDevice()->GetComputeQueue()->GetSupportedStageBits();
+			Barrier.srcStageMask &= Context.Device.GetComputeQueue()->GetSupportedStageBits();
 			Barrier.srcAccessMask &= (VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
 		}
 	}
@@ -1385,14 +1385,14 @@ void FTransitionProcessor<VkMemoryBarrier2, VkBufferMemoryBarrier2, VkImageMemor
 		for (int32 Index = BufferBatchStartIndex; Index < BufferBarriers.Num(); ++Index)
 		{
 			VkBufferMemoryBarrier2& BufferBarrier = BufferBarriers[Index];
-			BufferBarrier.dstStageMask &= Context.GetDevice()->GetComputeQueue()->GetSupportedStageBits();
+			BufferBarrier.dstStageMask &= Context.Device.GetComputeQueue()->GetSupportedStageBits();
 			BufferBarrier.dstAccessMask &= (VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
 		}
 
 		for (int32 Index = ImageBatchStartIndex; Index < ImageBarriers.Num(); ++Index)
 		{
 			VkImageMemoryBarrier2& Barrier = ImageBarriers[Index];
-			Barrier.dstStageMask &= Context.GetDevice()->GetComputeQueue()->GetSupportedStageBits();
+			Barrier.dstStageMask &= Context.Device.GetComputeQueue()->GetSupportedStageBits();
 			Barrier.dstAccessMask &= (VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
 		}
 	}
@@ -1540,7 +1540,7 @@ static TArray<VulkanRHI::FSemaphore*> ExtractTransitionSemaphores(TArrayView<con
 
 void FVulkanCommandListContext::RHIBeginTransitions(TArrayView<const FRHITransition*> Transitions)
 {
-	if (Device->SupportsParallelRendering())
+	if (Device.SupportsParallelRendering())
 	{
 		FTransitionProcessor<VkMemoryBarrier2, VkBufferMemoryBarrier2, VkImageMemoryBarrier2> Processor(*this, true);
 		Processor.Process(Transitions);
@@ -1555,28 +1555,28 @@ void FVulkanCommandListContext::RHIBeginTransitions(TArrayView<const FRHITransit
 	TArray<VulkanRHI::FSemaphore*> SignalSemaphores = ExtractTransitionSemaphores(Transitions);
 	if (SignalSemaphores.Num() > 0)
 	{
-		CommandBufferManager->SubmitActiveCmdBuffer(SignalSemaphores);
-		CommandBufferManager->PrepareForNewActiveCommandBuffer();
+		SubmitActiveCmdBuffer(SignalSemaphores);
+		PrepareForNewActiveCommandBuffer();
 	}
 }
 
 void FVulkanCommandListContext::RHIEndTransitions(TArrayView<const FRHITransition*> Transitions)
 {
-	const ERHIPipeline CurrentPipeline = Device->IsRealAsyncComputeContext(this) ? ERHIPipeline::AsyncCompute : ERHIPipeline::Graphics;
+	const ERHIPipeline CurrentPipeline = Device.IsRealAsyncComputeContext(this) ? ERHIPipeline::AsyncCompute : ERHIPipeline::Graphics;
 	TArray<VulkanRHI::FSemaphore*> WaitSemaphores = ExtractTransitionSemaphores(Transitions, CurrentPipeline);
 	if (WaitSemaphores.Num() > 0)
 	{
-		if (CommandBufferManager->HasPendingActiveCmdBuffer())
+		if (HasPendingActiveCmdBuffer())
 		{
-			CommandBufferManager->SubmitActiveCmdBuffer();
-			CommandBufferManager->PrepareForNewActiveCommandBuffer();
+			SubmitActiveCmdBuffer();
+			PrepareForNewActiveCommandBuffer();
 		}
 
 		FVulkanCommandBuffer& CmdBuffer = GetCommandBuffer();
 		CmdBuffer.AddWaitSemaphore(VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, WaitSemaphores);
 	}
 
-	if (Device->SupportsParallelRendering())
+	if (Device.SupportsParallelRendering())
 	{
 		FTransitionProcessor<VkMemoryBarrier2, VkBufferMemoryBarrier2, VkImageMemoryBarrier2> Processor(*this, false);
 		Processor.Process(Transitions);
@@ -1824,7 +1824,7 @@ void FVulkanPipelineBarrier::Execute(FVulkanCommandBuffer* CmdBuffer)
 {
 	if (MemoryBarriers.Num() != 0 || BufferBarriers.Num() != 0 || ImageBarriers.Num() != 0)
 	{
-		if (CmdBuffer->GetDevice()->SupportsParallelRendering())
+		if (CmdBuffer->Device.SupportsParallelRendering())
 		{
 			VkDependencyInfo DependencyInfo;
 			DependencyInfo.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
@@ -1987,7 +1987,7 @@ VkImageLayout FVulkanLayoutManager::GetDefaultLayout(FVulkanCommandBuffer* CmdBu
 	{
 		if (VulkanTexture.IsDepthOrStencilAspect())
 		{
-			const bool bSupportsParallelRendering = CmdBuffer->GetDevice()->SupportsParallelRendering();
+			const bool bSupportsParallelRendering = CmdBuffer->Device.SupportsParallelRendering();
 			if (bSupportsParallelRendering)
 			{
 				return VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL;
@@ -2050,7 +2050,7 @@ VkImageLayout FVulkanLayoutManager::SetExpectedLayout(FVulkanCommandBuffer* CmdB
 
 		if (!SrcLayout)
 		{
-			FVulkanLayoutManager& QueueLayoutMgr = CmdBuffer->GetOwner()->GetMgr().GetCommandListContext()->GetQueue()->GetLayoutManager();
+			FVulkanLayoutManager& QueueLayoutMgr = CmdBuffer->GetOwner()->GetContext().Queue.GetLayoutManager();
 			SrcLayout = QueueLayoutMgr.Layouts.Find(VulkanTexture.Image);
 		}
 

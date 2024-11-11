@@ -10,7 +10,6 @@
 #include "VulkanRHIPrivate.h"
 #include "VulkanGPUProfiler.h"
 
-class FVulkanCommandBufferManager;
 class FVulkanDevice;
 class FVulkanDynamicRHI;
 class FVulkanOcclusionQueryPool;
@@ -20,10 +19,146 @@ class FVulkanQueue;
 class FVulkanSwapChain;
 
 
-class FVulkanCommandListContext : public IRHICommandContext
+class FVulkanContextCommon
 {
 public:
-	FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, FVulkanDevice* InDevice, FVulkanQueue* InQueue, FVulkanCommandListContext* InImmediate);
+	FVulkanContextCommon(FVulkanDevice& InDevice, FVulkanQueue& InQueue);
+	~FVulkanContextCommon();
+
+	FVulkanCommandBuffer* GetActiveCmdBuffer()
+	{
+		if (UploadCmdBuffer)
+		{
+			SubmitUploadCmdBuffer();
+		}
+
+		return ActiveCmdBuffer;
+	}
+
+	FVulkanCommandBuffer* GetActiveCmdBufferDirect()
+	{
+		return ActiveCmdBuffer;
+	}
+
+	FVulkanCommandBuffer& GetCommandBuffer()
+	{
+		FVulkanCommandBuffer* CommandBuffer = GetActiveCmdBuffer();
+		check(CommandBuffer);
+		return *CommandBuffer;
+	}
+
+	bool HasPendingUploadCmdBuffer() const
+	{
+		return UploadCmdBuffer != nullptr;
+	}
+
+	bool HasPendingActiveCmdBuffer() const
+	{
+		return ActiveCmdBuffer != nullptr;
+	}
+
+	VULKANRHI_API FVulkanCommandBuffer* GetUploadCmdBuffer();
+
+	VULKANRHI_API void SubmitUploadCmdBuffer(uint32 NumSignalSemaphores = 0, VkSemaphore* SignalSemaphores = nullptr);
+
+	void SubmitActiveCmdBuffer(TArrayView<VulkanRHI::FSemaphore*> SignalSemaphores);
+
+	void SubmitActiveCmdBuffer()
+	{
+		SubmitActiveCmdBuffer(MakeArrayView<VulkanRHI::FSemaphore*>(nullptr, 0));
+	}
+
+	void SubmitActiveCmdBuffer(VulkanRHI::FSemaphore* SignalSemaphore)
+	{
+		SubmitActiveCmdBuffer(MakeArrayView<VulkanRHI::FSemaphore*>(&SignalSemaphore, 1));
+	}
+
+	/** Regular SACB() expects not-ended and would rotate the command buffer immediately, but Present has a special logic */
+	void SubmitActiveCmdBufferFromPresent(VulkanRHI::FSemaphore* SignalSemaphore = nullptr);
+
+	void WaitForCmdBuffer(FVulkanCommandBuffer* CmdBuffer, float TimeInSecondsToWait = 10.0f);
+
+
+	void AddQueryPoolForReset(VkQueryPool Pool, uint32 Size);
+	void FlushResetQueryPools();
+
+	// Update the fences of all cmd buffers except SkipCmdBuffer
+	void RefreshFenceStatus(FVulkanCommandBuffer* SkipCmdBuffer = nullptr)
+	{
+		Pool.RefreshFenceStatus(SkipCmdBuffer);
+	}
+
+	void PrepareForNewActiveCommandBuffer();
+
+	VkCommandPool GetHandle() const
+	{
+		return Pool.GetHandle();
+	}
+
+#if (RHI_NEW_GPU_PROFILER == 0)
+	uint32 CalculateGPUTime();
+#endif
+
+	void FreeUnusedCmdBuffers(bool bTrimMemory);
+
+	void NotifyDeletedImage(VkImage Image)
+	{
+		if (UploadCmdBuffer)
+		{
+			UploadCmdBuffer->GetLayoutManager().NotifyDeletedImage(Image);
+		}
+		if (ActiveCmdBuffer)
+		{
+			ActiveCmdBuffer->GetLayoutManager().NotifyDeletedImage(Image);
+		}
+
+		Queue.NotifyDeletedImage(Image);
+	}
+
+	uint64 GetFrameCounter() const
+	{
+		return FrameCounter;
+	}
+
+	// Public immutable references, access them directly
+	FVulkanDevice& Device;
+	FVulkanQueue& Queue;
+
+protected:
+	// Number of times EndFrame() has been called on this context
+	uint64 FrameCounter = 0;
+
+private:
+	FVulkanCommandBufferPool Pool;
+	struct FQueryPoolReset
+	{
+		VkQueryPool Pool;
+		uint32 Size;
+	};
+	TArray<FQueryPoolReset> PoolResets;
+
+	FVulkanCommandBuffer* ActiveCmdBuffer = nullptr;
+	FVulkanCommandBuffer* UploadCmdBuffer = nullptr;
+
+	// This semaphore is used to prevent overlaps between the (current) graphics cmdbuf and next upload cmdbuf.
+	VulkanRHI::FSemaphore* ActiveCmdBufferSemaphore = nullptr;
+
+	// Holds semaphores associated with the recent upload cmdbuf(s) - waiting to be added to the next graphics cmdbuf as WaitSemaphores.
+	TArray<VulkanRHI::FSemaphore*> RenderingCompletedSemaphores;
+
+	// This semaphore is used to prevent overlaps between (current) upload cmdbuf and next graphics cmdbuf.
+	VulkanRHI::FSemaphore* UploadCmdBufferSemaphore = nullptr;
+
+	// Holds semaphores associated with the recent upload cmdbuf(s) - waiting to be added to the next graphics cmdbuf as WaitSemaphores.
+	TArray<VulkanRHI::FSemaphore*> UploadCompletedSemaphores;
+};
+
+
+
+class FVulkanCommandListContext : public FVulkanContextCommon, public IRHICommandContext
+{
+public:
+	FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, FVulkanDevice& InDevice, FVulkanQueue& InQueue, FVulkanCommandListContext* InImmediate);
 	virtual ~FVulkanCommandListContext();
 
 	static inline FVulkanCommandListContext& GetVulkanContext(IRHICommandContext& CmdContext)
@@ -128,13 +263,6 @@ public:
 		uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings,
 		ERayTracingBindingType BindingType) final override;
 
-	inline FVulkanCommandBufferManager* GetCommandBufferManager()
-	{
-		return CommandBufferManager;
-	}
-
-	FVulkanCommandBuffer& GetCommandBuffer();
-
 	inline VulkanRHI::FTempBlockAllocator& GetTempBlockAllocator()
 	{
 		return *TempBlockAllocator;
@@ -158,12 +286,6 @@ public:
 		}
 	}
 
-	inline void NotifyDeletedImage(VkImage Image)
-	{
-		CommandBufferManager->NotifyDeletedImage(Image);
-		Queue->NotifyDeletedImage(Image);
-	}
-
 	inline FVulkanRenderPass* GetCurrentRenderPass()
 	{
 		return CurrentRenderPass;
@@ -172,16 +294,6 @@ public:
 	inline FVulkanFramebuffer* GetCurrentFramebuffer()
 	{
 		return CurrentFramebuffer;
-	}
-
-	inline uint64 GetFrameCounter() const
-	{
-		return FrameCounter;
-	}
-
-	inline FVulkanQueue* GetQueue()
-	{
-		return Queue;
 	}
 
 	void WriteBeginTimestamp(FVulkanCommandBuffer* CmdBuffer);
@@ -196,11 +308,6 @@ public:
 	}
 #endif
 
-	inline FVulkanDevice* GetDevice() const
-	{
-		return Device;
-	}
-
 	void BeginRecursiveCommand()
 	{
 		// Nothing to do
@@ -213,8 +320,6 @@ public:
 protected:
 	FVulkanDynamicRHI* RHI;
 	FVulkanCommandListContext* Immediate;
-	FVulkanDevice* Device;
-	FVulkanQueue* Queue;
 	bool bSubmitAtNextSafePoint;
 	bool bUniformBufferUploadRenderPassDirty = true;
 
@@ -224,8 +329,6 @@ protected:
 	VulkanRHI::FTempBlockAllocator* TempBlockAllocator = nullptr;
 
 	TArray<FString> EventStack;
-
-	FVulkanCommandBufferManager* CommandBufferManager = nullptr;
 
 	FVulkanRenderPass* CurrentRenderPass = nullptr;
 	FVulkanFramebuffer* CurrentFramebuffer = nullptr;
@@ -277,9 +380,6 @@ private:
 	friend class FVulkanDevice;
 	friend class FVulkanDynamicRHI;
 
-	// Number of times EndFrame() has been called on this context
-	uint64 FrameCounter;
-
 #if RHI_NEW_GPU_PROFILER
 	void RegisterGPUWork(uint32 NumPrimitives = 0, uint32 NumVertices = 0)	{ checkNoEntry(); } // @todo - new gpu profiler
 	void RegisterGPUDispatch(FIntVector GroupCount)	                        { checkNoEntry(); } // @todo - new gpu profiler
@@ -302,28 +402,8 @@ private:
 class FVulkanCommandListContextImmediate : public FVulkanCommandListContext
 {
 public:
-	FVulkanCommandListContextImmediate(FVulkanDynamicRHI* InRHI, FVulkanDevice* InDevice, FVulkanQueue* InQueue);
+	FVulkanCommandListContextImmediate(FVulkanDynamicRHI* InRHI, FVulkanDevice& InDevice, FVulkanQueue& InQueue);
 };
-
-#if 0 // @todo: RHI command list refactor - todo
-struct FVulkanCommandContextContainer : public IRHICommandContextContainer, public VulkanRHI::FDeviceChild
-{
-	FVulkanCommandListContext* CmdContext;
-
-	FVulkanCommandContextContainer(FVulkanDevice* InDevice);
-
-	virtual IRHICommandContext* GetContext() override final;
-	virtual void FinishContext() override final;
-	virtual void SubmitAndFreeContextContainer(int32 Index, int32 Num) override final;
-
-	/** Custom new/delete with recycling */
-	void* operator new(size_t Size);
-	void operator delete(void* RawMemory);
-
-private:
-	friend class FVulkanDevice;
-};
-#endif
 
 struct FVulkanContextArray : public TRHIPipelineArray<FVulkanCommandListContext*>
 {

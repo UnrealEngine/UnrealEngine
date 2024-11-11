@@ -11,7 +11,7 @@
 #include "VulkanConfiguration.h"
 
 class FVulkanCommandBuffer;
-class FVulkanCommandListContext;
+class FVulkanContextCommon;
 class FVulkanDevice;
 class FVulkanTimingQueryPool;
 
@@ -20,11 +20,11 @@ class FVulkanTimingQueryPool;
 class FVulkanGPUTiming : public FGPUTiming
 {
 public:
-	FVulkanGPUTiming(FVulkanCommandListContext* InCmd, FVulkanDevice* InDevice)
+	FVulkanGPUTiming(FVulkanContextCommon* InContext, FVulkanDevice* InDevice)
 		: Device(InDevice)
+		, Context(InContext)
 		, bIsTiming(false)
 		, bEndTimestampIssued(false)
-		, CmdContext(InCmd)
 	{
 	}
 
@@ -84,7 +84,8 @@ private:
 	 */
 	static void PlatformStaticInitialize(void* UserData);
 
-	FVulkanDevice* Device;
+	FVulkanDevice* Device = nullptr;
+	FVulkanContextCommon* Context = nullptr;
 
 	/** Whether we are currently timing the GPU: between StartTiming() and EndTiming(). */
 	bool bIsTiming;
@@ -93,7 +94,6 @@ private:
 	uint64 PreviousTime = 0;
 	uint32 NumPendingQueries = 0;
 	TQueue<uint32> PendingQueries;
-	FVulkanCommandListContext* CmdContext;
 	FVulkanTimingQueryPool* Pool = nullptr;
 };
 
@@ -101,9 +101,9 @@ private:
 class FVulkanEventNode : public FGPUProfilerEventNode
 {
 public:
-	FVulkanEventNode(const TCHAR* InName, FGPUProfilerEventNode* InParent, FVulkanCommandListContext* InCmd, FVulkanDevice* InDevice) :
+	FVulkanEventNode(const TCHAR* InName, FGPUProfilerEventNode* InParent, FVulkanContextCommon* InContext, FVulkanDevice* InDevice) :
 		FGPUProfilerEventNode(InName, InParent),
-		Timing(InCmd, InDevice)
+		Timing(InContext, InDevice)
 	{
 		// Initialize Buffered timestamp queries 
 		Timing.Initialize();
@@ -139,8 +139,8 @@ class FVulkanEventNodeFrame : public FGPUProfilerEventNodeFrame
 {
 public:
 
-	FVulkanEventNodeFrame(FVulkanCommandListContext* InCmd, FVulkanDevice* InDevice)
-		: RootEventTiming(InCmd, InDevice)
+	FVulkanEventNodeFrame(FVulkanContextCommon* InContext, FVulkanDevice* InDevice)
+		: RootEventTiming(InContext, InDevice)
 	{
 		RootEventTiming.Initialize();
 	}
@@ -174,7 +174,7 @@ struct FVulkanGPUProfiler : public FGPUProfiler
 	/** GPU hitch profile histories */
 	TIndirectArray<FVulkanEventNodeFrame> GPUHitchEventNodeFrames;
 
-	FVulkanGPUProfiler(FVulkanCommandListContext* InCmd, FVulkanDevice* InDevice);
+	FVulkanGPUProfiler(FVulkanContextCommon* InContext, FVulkanDevice* InDevice);
 
 	virtual ~FVulkanGPUProfiler();
 
@@ -191,7 +191,7 @@ struct FVulkanGPUProfiler : public FGPUProfiler
 
 	bool bCommandlistSubmitted;
 	FVulkanDevice* Device;
-	FVulkanCommandListContext* CmdContext;
+	FVulkanContextCommon* CmdContext;
 
 #if VULKAN_SUPPORTS_GPU_CRASH_DUMPS
 	void PrepareCrashMarkerkBuffer();

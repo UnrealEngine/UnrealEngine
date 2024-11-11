@@ -40,7 +40,6 @@ class FVulkanShader;
 class FVulkanDescriptorSetsLayout;
 class FVulkanGfxPipeline;
 class FVulkanRenderPass;
-class FVulkanCommandBufferManager;
 class FValidationContext;
 
 

@@ -80,7 +80,7 @@ void FVulkanGPUTiming::Initialize(uint32 PoolSize)
 	if (FVulkanPlatform::SupportsTimestampRenderQueries() && GIsSupported)
 	{
 		check(!Pool);
-		Pool = new FVulkanTimingQueryPool(Device, CmdContext->GetCommandBufferManager(), PoolSize);
+		Pool = new FVulkanTimingQueryPool(*Device, Context, PoolSize);
 		Pool->ResultsBuffer = Device->GetStagingManager().AcquireBuffer(Pool->GetMaxQueries() * sizeof(uint64) * 2, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 		Pool->MappedPointer = (uint64*)Pool->ResultsBuffer->GetMappedPointer();
 	}
@@ -110,7 +110,7 @@ void FVulkanGPUTiming::StartTiming(FVulkanCommandBuffer* CmdBuffer)
 	{
 		if (CmdBuffer == nullptr)
 		{
-			CmdBuffer = CmdContext->GetCommandBufferManager()->GetActiveCmdBuffer();
+			CmdBuffer = Context->GetActiveCmdBuffer();
 		}
 
 		// In case we aren't reading queries, remove oldest
@@ -143,7 +143,7 @@ void FVulkanGPUTiming::StartTiming(FVulkanCommandBuffer* CmdBuffer)
 		VulkanRHI::vkCmdWriteTimestamp(CmdBuffer->GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, Pool->GetHandle(), QueryStartIndex);
 		Pool->TimestampListHandles[QueryStartIndex].CmdBuffer = CmdBuffer;
 		Pool->TimestampListHandles[QueryStartIndex].FenceCounter = CmdBuffer->GetFenceSignaledCounter();
-		Pool->TimestampListHandles[QueryStartIndex].FrameCount = CmdContext->GetFrameCounter();
+		Pool->TimestampListHandles[QueryStartIndex].FrameCount = Context->GetFrameCounter();
 		Pool->TimestampListHandles[QueryStartIndex].Attempts = 0;
 		bIsTiming = true;
 	}
@@ -160,7 +160,7 @@ void FVulkanGPUTiming::EndTiming(FVulkanCommandBuffer* CmdBuffer)
 	{
 		if (CmdBuffer == nullptr)
 		{
-			CmdBuffer = CmdContext->GetCommandBufferManager()->GetActiveCmdBuffer();
+			CmdBuffer = Context->GetActiveCmdBuffer();
 		}
 		check(Pool->CurrentTimestamp < Pool->BufferSize);
 		const uint32 QueryStartIndex = Pool->CurrentTimestamp * 2;
@@ -176,7 +176,7 @@ void FVulkanGPUTiming::EndTiming(FVulkanCommandBuffer* CmdBuffer)
 		Pool->TimestampListHandles[QueryStartIndex].FenceCounter = CmdBuffer->GetFenceSignaledCounter();
 		Pool->TimestampListHandles[QueryEndIndex].CmdBuffer = CmdBuffer;
 		Pool->TimestampListHandles[QueryEndIndex].FenceCounter = CmdBuffer->GetFenceSignaledCounter();
-		Pool->TimestampListHandles[QueryEndIndex].FrameCount = CmdContext->GetFrameCounter();
+		Pool->TimestampListHandles[QueryEndIndex].FrameCount = Context->GetFrameCounter();
 		Pool->TimestampListHandles[QueryEndIndex].Attempts = 0;
 		Pool->NumIssuedTimestamps = FMath::Min<uint32>(Pool->NumIssuedTimestamps + 1, Pool->BufferSize);
 
@@ -261,7 +261,7 @@ void FVulkanGPUTiming::RefreshPendingQueries(FVulkanCommandBuffer& CmdBuffer)
 			{
 				QuerySyncPoint.CmdBuffer = &CmdBuffer;
 				QuerySyncPoint.FenceCounter = CmdBuffer.GetFenceSignaledCounter();
-				QuerySyncPoint.FrameCount = CmdContext->GetFrameCounter();
+				QuerySyncPoint.FrameCount = Context->GetFrameCounter();
 				++QuerySyncPoint.Attempts;
 
 				CmdBuffer.AddPendingTimestampQuery(
@@ -288,7 +288,7 @@ uint64 FVulkanGPUTiming::GetTiming(bool bGetCurrentResultsAndBlock)
 
 		uint64 TotalTime = 0;
 
-		uint64_t FrameCount = CmdContext->GetFrameCounter();
+		uint64_t FrameCount = Context->GetFrameCounter();
 
 		// If these timings have been processed return the same time
 		if (PreviousFrame == FrameCount)
@@ -371,11 +371,11 @@ uint64 FVulkanGPUTiming::GetTiming(bool bGetCurrentResultsAndBlock)
 					// CPU wait for query results to be ready.
 					if (bWaitForStart && StartQuerySyncPoint.FenceCounter >= StartQuerySyncPoint.CmdBuffer->GetFenceSignaledCounter())
 					{
-						CmdContext->GetCommandBufferManager()->WaitForCmdBuffer(StartQuerySyncPoint.CmdBuffer);
+						Context->WaitForCmdBuffer(StartQuerySyncPoint.CmdBuffer);
 					}
 					if (bWaitForEnd && EndQuerySyncPoint.FenceCounter >= EndQuerySyncPoint.CmdBuffer->GetFenceSignaledCounter())
 					{
-						CmdContext->GetCommandBufferManager()->WaitForCmdBuffer(EndQuerySyncPoint.CmdBuffer);
+						Context->WaitForCmdBuffer(EndQuerySyncPoint.CmdBuffer);
 					}
 				}
 
@@ -443,10 +443,10 @@ float FVulkanEventNode::GetTiming()
 	return Result;
 }
 
-FVulkanGPUProfiler::FVulkanGPUProfiler(FVulkanCommandListContext* InCmd, FVulkanDevice* InDevice)
+FVulkanGPUProfiler::FVulkanGPUProfiler(FVulkanContextCommon* InContext, FVulkanDevice* InDevice)
 	: bCommandlistSubmitted(false)
 	, Device(InDevice)
-	, CmdContext(InCmd)
+	, CmdContext(InContext)
 	, bBeginFrame(false)
 {
 	BeginFrame();
@@ -555,7 +555,7 @@ void FVulkanGPUProfiler::EndFrame()
 	{
 		if (bTrackingEvents)
 		{
-			CmdContext->GetDevice()->SubmitCommandsAndFlushGPU();
+			CmdContext->Device.SubmitCommandsAndFlushGPU();
 
 			SetEmitDrawEvents(bOriginalGEmitDrawEvents);
 			UE_LOG(LogRHI, Warning, TEXT(""));
@@ -763,7 +763,7 @@ void FVulkanGPUFence::Wait(FRHICommandListImmediate& RHICmdList, FRHIGPUMask GPU
 {
 	if (!Poll())
 	{
-		FVulkanDynamicRHI::Get().GetDevice()->GetImmediateContext().GetCommandBufferManager()->WaitForCmdBuffer(CmdBuffer);
+		FVulkanDynamicRHI::Get().GetDevice()->GetImmediateContext().WaitForCmdBuffer(CmdBuffer);
 	}
 }
 

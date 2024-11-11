@@ -4169,7 +4169,7 @@ namespace VulkanRHI
 
 						// Defrag works from the queue for layouts
 						// Only work with straightforward targets that are in a single layout
-						const FVulkanImageLayout* OriginalLayout = Context.GetQueue()->GetLayoutManager().GetFullLayout(Texture->Image);
+						const FVulkanImageLayout* OriginalLayout = Context.Queue.GetLayoutManager().GetFullLayout(Texture->Image);
 						if (OriginalLayout && OriginalLayout->AreAllSubresourcesSameLayout() && (OriginalLayout->MainLayout != VK_IMAGE_LAYOUT_UNDEFINED))
 						{
 							FVulkanAllocation Allocation;

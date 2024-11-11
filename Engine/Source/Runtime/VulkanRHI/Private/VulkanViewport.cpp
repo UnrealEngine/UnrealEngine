@@ -281,7 +281,7 @@ void FVulkanViewport::WaitForFrameEventCompletion()
 				if (!GWaitForIdleOnSubmit)
 				{
 					// The wait has already happened if GWaitForIdleOnSubmit is set
-					LastFrameCommandBuffer->GetOwner()->GetMgr().WaitForCmdBuffer(LastFrameCommandBuffer);
+					LastFrameCommandBuffer->GetOwner()->GetContext().WaitForCmdBuffer(LastFrameCommandBuffer);
 				}
 			}
 		}
@@ -752,7 +752,7 @@ void FVulkanViewport::CreateSwapchain(FVulkanSwapChainRecreateInfo* RecreateInfo
 		BackBufferImages.SetNum(Images.Num());
 		RenderingDoneSemaphores.SetNum(Images.Num());
 
-		FVulkanCommandBuffer* CmdBuffer = Device->GetImmediateContext().GetCommandBufferManager()->GetUploadCmdBuffer();
+		FVulkanCommandBuffer* CmdBuffer = Device->GetImmediateContext().GetUploadCmdBuffer();
 		ensure(CmdBuffer->IsOutsideRenderPass());
 
 		VkClearColorValue ClearColor;
@@ -790,7 +790,7 @@ void FVulkanViewport::CreateSwapchain(FVulkanSwapChainRecreateInfo* RecreateInfo
 #endif
 		}
 		
-		Device->GetImmediateContext().GetCommandBufferManager()->SubmitUploadCmdBuffer();
+		Device->GetImmediateContext().SubmitUploadCmdBuffer();
 
 		RHIBackBuffer = new FVulkanBackBuffer(*Device, this, PixelFormat, SizeX, SizeY, TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_ResolveTargetable);
 	}
@@ -1040,7 +1040,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext* Context, FVulkanCommand
 				// One of the rare cases we'll let parallel rendering check the tracking (legacy path already checked as a fallback)
 				if (!TrackedLayout && Device->SupportsParallelRendering())
 				{
-					TrackedLayout = Context->GetQueue()->GetLayoutManager().GetFullLayout(BackBufferImages[AcquiredImageIndex]->Image);
+					TrackedLayout = Context->Queue.GetLayoutManager().GetFullLayout(BackBufferImages[AcquiredImageIndex]->Image);
 				}
 
 				VkImageLayout LastLayout = TrackedLayout ? TrackedLayout->MainLayout : VK_IMAGE_LAYOUT_UNDEFINED;
@@ -1058,9 +1058,9 @@ bool FVulkanViewport::Present(FVulkanCommandListContext* Context, FVulkanCommand
 	}
 
 	CmdBuffer->End();
-	FVulkanCommandBufferManager* ImmediateCmdBufMgr = Device->GetImmediateContext().GetCommandBufferManager();
-	ImmediateCmdBufMgr->FlushResetQueryPools();
-	checkf(ImmediateCmdBufMgr->GetActiveCmdBufferDirect() == CmdBuffer, TEXT("Present() is submitting something else than the active command buffer"));
+	FVulkanCommandListContextImmediate& ImmediateContext = Device->GetImmediateContext();
+	ImmediateContext.FlushResetQueryPools();
+	checkf(ImmediateContext.GetActiveCmdBufferDirect() == CmdBuffer, TEXT("Present() is submitting something else than the active command buffer"));
 	if (SupportsStandardSwapchain())
 	{
 		if (LIKELY(!bFailedToDelayAcquireBackbuffer))
@@ -1072,7 +1072,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext* Context, FVulkanCommand
 			
 			VulkanRHI::FSemaphore* SignalSemaphore = (AcquiredImageIndex >= 0 ? RenderingDoneSemaphores[AcquiredImageIndex] : nullptr);
 			// submit through the CommandBufferManager as it will add the proper semaphore
-			ImmediateCmdBufMgr->SubmitActiveCmdBufferFromPresent(SignalSemaphore);
+			ImmediateContext.SubmitActiveCmdBufferFromPresent(SignalSemaphore);
 		}
 		else
 		{
@@ -1096,7 +1096,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext* Context, FVulkanCommand
 	else
 	{
 		// Submit active command buffer if not supporting standard swapchain (e.g. XR devices).
-		ImmediateCmdBufMgr->SubmitActiveCmdBufferFromPresent(nullptr);
+		ImmediateContext.SubmitActiveCmdBufferFromPresent(nullptr);
 	}
 
 	//Flush all commands
@@ -1162,9 +1162,9 @@ bool FVulkanViewport::Present(FVulkanCommandListContext* Context, FVulkanCommand
 	//}
 
 	// PrepareForNewActiveCommandBuffer might be called by swapchain re-creation routine. Skip prepare if we already have an open active buffer.
-	if (ImmediateCmdBufMgr->GetActiveCmdBuffer() && !ImmediateCmdBufMgr->GetActiveCmdBuffer()->HasBegun())
+	if (ImmediateContext.GetActiveCmdBuffer() && !ImmediateContext.GetActiveCmdBuffer()->HasBegun())
 	{
-		ImmediateCmdBufMgr->PrepareForNewActiveCommandBuffer();
+		ImmediateContext.PrepareForNewActiveCommandBuffer();
 	}
 
 	AcquiredImageIndex = -1;

@@ -184,7 +184,7 @@ struct FVulkanResourceBinder
 		{
 			FVulkanTexture* VulkanTexture = ResourceCast(TextureRHI);
 			const ERHIAccess RHIAccess = (Frequency == SF_Compute) ? ERHIAccess::SRVCompute : ERHIAccess::SRVGraphics;
-			const VkImageLayout ExpectedLayout = FVulkanLayoutManager::GetDefaultLayout(Context.GetCommandBufferManager()->GetActiveCmdBuffer(), *VulkanTexture, RHIAccess);
+			const VkImageLayout ExpectedLayout = FVulkanLayoutManager::GetDefaultLayout(Context.GetActiveCmdBuffer(), *VulkanTexture, RHIAccess);
 			PendingState->SetTextureForUBResource(Stage, Index, VulkanTexture, ExpectedLayout);
 		}
 	}
@@ -375,7 +375,7 @@ void FVulkanCommandListContext::RHISetUAVParameter(FRHIComputeShader* ComputeSha
 void FVulkanCommandListContext::RHISetShaderTexture(FRHIGraphicsShader* ShaderRHI, uint32 TextureIndex, FRHITexture* NewTextureRHI)
 {
 	FVulkanTexture* VulkanTexture = ResourceCast(NewTextureRHI);
-	const VkImageLayout ExpectedLayout = FVulkanLayoutManager::GetDefaultLayout(GetCommandBufferManager()->GetActiveCmdBuffer(), *VulkanTexture, ERHIAccess::SRVGraphics);
+	const VkImageLayout ExpectedLayout = FVulkanLayoutManager::GetDefaultLayout(GetActiveCmdBuffer(), *VulkanTexture, ERHIAccess::SRVGraphics);
 
 	ShaderStage::EStage Stage = GetAndVerifyShaderStage(ShaderRHI, PendingGfxState);
 	PendingGfxState->SetTextureForStage(Stage, TextureIndex, VulkanTexture, ExpectedLayout);
@@ -388,7 +388,7 @@ void FVulkanCommandListContext::RHISetShaderTexture(FRHIComputeShader* ComputeSh
 	check(PendingComputeState->GetCurrentShader() == ComputeShader);
 
 	FVulkanTexture* VulkanTexture = ResourceCast(NewTextureRHI);
-	const VkImageLayout ExpectedLayout = FVulkanLayoutManager::GetDefaultLayout(GetCommandBufferManager()->GetActiveCmdBuffer(), *VulkanTexture, ERHIAccess::SRVCompute);
+	const VkImageLayout ExpectedLayout = FVulkanLayoutManager::GetDefaultLayout(GetActiveCmdBuffer(), *VulkanTexture, ERHIAccess::SRVCompute);
 	PendingComputeState->SetTextureForStage(TextureIndex, VulkanTexture, ExpectedLayout);
 	NewTextureRHI->SetLastRenderTime((float)FPlatformTime::Seconds());
 }
@@ -485,7 +485,7 @@ void FVulkanCommandListContext::RHISetStaticUniformBuffer(FUniformBufferStaticSl
 
 void FVulkanCommandListContext::RHISetUniformBufferDynamicOffset(FUniformBufferStaticSlot InSlot, uint32 InOffset)
 {
-	check(IsAligned(InOffset, Device->GetLimits().minUniformBufferOffsetAlignment));
+	check(IsAligned(InOffset, Device.GetLimits().minUniformBufferOffsetAlignment));
 
 	FVulkanUniformBuffer* UniformBuffer = ResourceCast(GlobalUniformBuffers[InSlot]);
 
@@ -895,11 +895,11 @@ void FVulkanCommandListContext::RHISetDepthBounds(float MinDepth, float MaxDepth
 
 void FVulkanCommandListContext::RequestSubmitCurrentCommands()
 {
-	if (Device->GetComputeQueue() == Queue)
+	if (Device.GetComputeQueue() == &Queue)
 	{
-		if (CommandBufferManager->HasPendingUploadCmdBuffer())
+		if (HasPendingUploadCmdBuffer())
 		{
-			CommandBufferManager->SubmitUploadCmdBuffer();
+			SubmitUploadCmdBuffer();
 		}
 		bSubmitAtNextSafePoint = true;
 		SafePointSubmit();
@@ -913,23 +913,23 @@ void FVulkanCommandListContext::RequestSubmitCurrentCommands()
 
 void FVulkanCommandListContext::InternalSubmitActiveCmdBuffer()
 {
-	CommandBufferManager->SubmitActiveCmdBuffer();
-	CommandBufferManager->PrepareForNewActiveCommandBuffer();
+	SubmitActiveCmdBuffer();
+	PrepareForNewActiveCommandBuffer();
 }
 
 void FVulkanCommandListContext::PrepareForCPURead()
 {
 	ensure(IsImmediate());
-	FVulkanCommandBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
+	FVulkanCommandBuffer* CmdBuffer = GetActiveCmdBuffer();
 	if (CmdBuffer && CmdBuffer->HasBegun())
 	{
 		check(!CmdBuffer->IsInsideRenderPass());
 
-		CommandBufferManager->SubmitActiveCmdBuffer();
+		SubmitActiveCmdBuffer();
 		if (!GWaitForIdleOnSubmit)
 		{
 			// The wait has already happened if GWaitForIdleOnSubmit is set
-			CommandBufferManager->WaitForCmdBuffer(CmdBuffer);
+			WaitForCmdBuffer(CmdBuffer);
 		}
 	}
 }
@@ -946,12 +946,12 @@ void FVulkanCommandListContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferR
 	{
 		if (StagingBuffer->StagingBuffer)
 		{
-			Device->GetStagingManager().ReleaseBuffer(nullptr, StagingBuffer->StagingBuffer);
+			Device.GetStagingManager().ReleaseBuffer(nullptr, StagingBuffer->StagingBuffer);
 		}
 
-		VulkanRHI::FStagingBuffer* ReadbackStagingBuffer = Device->GetStagingManager().AcquireBuffer(NumBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
+		VulkanRHI::FStagingBuffer* ReadbackStagingBuffer = Device.GetStagingManager().AcquireBuffer(NumBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
 		StagingBuffer->StagingBuffer = ReadbackStagingBuffer;
-		StagingBuffer->Device = Device;
+		StagingBuffer->Device = &Device;
 	}
 
 	StagingBuffer->QueuedNumBytes = NumBytes;
@@ -966,7 +966,7 @@ void FVulkanCommandListContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferR
 
 void FVulkanCommandListContext::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
 {
-	FVulkanCommandBuffer* CmdBuffer = CommandBufferManager->GetActiveCmdBuffer();
+	FVulkanCommandBuffer* CmdBuffer = GetActiveCmdBuffer();
 	FVulkanGPUFence* Fence = ResourceCast(FenceRHI);
 
 	Fence->CmdBuffer = CmdBuffer;
@@ -994,17 +994,16 @@ IRHIComputeContext* FVulkanDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipelin
 
 	FVulkanCommandListContext* CmdContext = Device->AcquireDeferredContext();
 
-	FVulkanCommandBufferManager* CmdMgr = CmdContext->GetCommandBufferManager();
-	FVulkanCommandBuffer* CmdBuffer = CmdMgr->GetActiveCmdBuffer();
+	FVulkanCommandBuffer* CmdBuffer = CmdContext->GetActiveCmdBuffer();
 	if (!CmdBuffer)
 	{
-		CmdMgr->PrepareForNewActiveCommandBuffer();
-		CmdBuffer = CmdMgr->GetActiveCmdBuffer();
+		CmdContext->PrepareForNewActiveCommandBuffer();
+		CmdBuffer = CmdContext->GetActiveCmdBuffer();
 	}
 	else if (CmdBuffer->IsSubmitted())
 	{
-		CmdMgr->PrepareForNewActiveCommandBuffer();
-		CmdBuffer = CmdMgr->GetActiveCmdBuffer();
+		CmdContext->PrepareForNewActiveCommandBuffer();
+		CmdBuffer = CmdContext->GetActiveCmdBuffer();
 	}
 	if (!CmdBuffer->HasBegun())
 	{
@@ -1031,24 +1030,23 @@ void FVulkanDynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
 	{
 		FVulkanPlatformCommandList* PlatformCmdList = ResourceCast(Ptr);
 		FVulkanCommandListContext* CurrentContext = PlatformCmdList->CmdContext;
-		FVulkanCommandBufferManager* CmdBufMgr = CurrentContext->GetCommandBufferManager();
 
 		if (CurrentContext->IsImmediate())
 		{
 			CurrentContext->RequestSubmitCurrentCommands();
-			FVulkanCommandBuffer* CmdBuffer = CmdBufMgr->GetActiveCmdBuffer();
+			FVulkanCommandBuffer* CmdBuffer = CurrentContext->GetActiveCmdBuffer();
 			if (CmdBuffer && CmdBuffer->HasBegun() && CmdBuffer->IsOutsideRenderPass())
 			{
 				CurrentContext->SafePointSubmit();
 			}
-			CmdBufMgr->RefreshFenceStatus();
+			CurrentContext->RefreshFenceStatus();
 		}
 		else
 		{
-			check(!CmdBufMgr->HasPendingUploadCmdBuffer());  // todo-jn
-			FVulkanCommandBuffer* CmdBuffer = CmdBufMgr->GetActiveCmdBuffer();
+			check(!CurrentContext->HasPendingUploadCmdBuffer());  // todo-jn
+			FVulkanCommandBuffer* CmdBuffer = CurrentContext->GetActiveCmdBuffer();
 			check(!CmdBuffer->IsInsideRenderPass());
-			CmdBufMgr->SubmitActiveCmdBuffer();
+			CurrentContext->SubmitActiveCmdBuffer();
 
 			Device->ReleaseDeferredContext(CurrentContext);
 		}

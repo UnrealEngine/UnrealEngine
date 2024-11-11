@@ -247,8 +247,7 @@ void* FVulkanBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode Loc
 			Device->PrepareForCPURead();
 		
 			FVulkanCommandListContextImmediate& Context = Device->GetImmediateContext();
-			FVulkanCommandBufferManager* CommandBufferManager = Context.GetCommandBufferManager();
-			FVulkanCommandBuffer* CmdBuffer = CommandBufferManager->GetUploadCmdBuffer();
+			FVulkanCommandBuffer* CmdBuffer = Context.GetUploadCmdBuffer();
 				
 			// Make sure any previous tasks have finished on the source buffer.
 			VkMemoryBarrier BarrierBefore = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT };
@@ -270,7 +269,7 @@ void* FVulkanBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode Loc
 			VulkanRHI::vkCmdPipelineBarrier(CmdBuffer->GetHandle(), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &BarrierAfter, 0, nullptr, 0, nullptr);
 				
 			// Force upload.
-			CommandBufferManager->SubmitUploadCmdBuffer();
+			Context.SubmitUploadCmdBuffer();
 			Device->WaitUntilIdle();
 
 			// Flush.
@@ -287,7 +286,7 @@ void* FVulkanBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode Loc
 			PendingLock.StagingBuffer = StagingBuffer;
 			AddPendingBufferLock(this, PendingLock);
 
-			CommandBufferManager->PrepareForNewActiveCommandBuffer();
+			Context.PrepareForNewActiveCommandBuffer();
 		}
 	}
 	else
