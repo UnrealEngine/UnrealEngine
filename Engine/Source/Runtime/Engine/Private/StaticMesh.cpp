@@ -1124,6 +1124,22 @@ static inline void InitOrUpdateResource(FRHICommandListBase& RHICmdList, FRender
 	}
 }
 
+void FStaticMeshVertexBuffers::InitCompVF(FLocalVertexFactory* VertexFactory, int32 LightMapCoordinateIndex, bool bOverrideColorVertexBuffer, FLocalVertexFactory::FDataType& OutData) const
+{
+	PositionVertexBuffer.BindPositionVertexBuffer(VertexFactory, OutData);
+	StaticMeshVertexBuffer.BindTangentVertexBuffer(VertexFactory, OutData);
+	StaticMeshVertexBuffer.BindPackedTexCoordVertexBuffer(VertexFactory, OutData);
+	StaticMeshVertexBuffer.BindLightMapVertexBuffer(VertexFactory, OutData, LightMapCoordinateIndex);
+	if (bOverrideColorVertexBuffer)
+	{
+		FColorVertexBuffer::BindDefaultColorVertexBuffer(VertexFactory, OutData, FColorVertexBuffer::NullBindStride::FColorSizeForComponentOverride);
+	}
+	else
+	{
+		ColorVertexBuffer.BindColorVertexBuffer(VertexFactory, OutData);
+	}
+}
+
 void FStaticMeshVertexBuffers::InitModelBuffers(TArray<FModelVertex>& Vertices)
 {
 	if (Vertices.Num())

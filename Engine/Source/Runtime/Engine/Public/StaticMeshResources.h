@@ -356,6 +356,7 @@ struct FStaticMeshVertexBuffers
 	}
 
 	void ENGINE_API InitModelBuffers(TArray<FModelVertex>& Vertices);
+	void ENGINE_API InitCompVF(FLocalVertexFactory* VertexFactory, int32 LightMapCoordinateIndex, bool bOverrideColorVertexBuffer, FLocalVertexFactory::FDataType& OutDat) const;
 
 	inline void ENGINE_API InitModelVF(FRHICommandListBase& RHICmdList, FLocalVertexFactory* VertexFactory)
 	{

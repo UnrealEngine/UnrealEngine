@@ -2051,7 +2051,21 @@ void FSkeletalMeshObjectGPUSkin::GetUsedVertexFactoryData(
 
 	if (GPUSkinTechnique != ESkeletalMeshGPUSkinTechnique::Inline || FGPUSkinCache::IsGPUSkinCacheRayTracingSupported())
 	{
-		VertexFactoryDataList.AddUnique(FPSOPrecacheVertexFactoryData(&FGPUSkinPassthroughVertexFactory::StaticType));
+		const FVertexFactoryType* GPUSkinVFType = &FGPUSkinPassthroughVertexFactory::StaticType;
+		bool bSupportsManualVertexFetch = GPUSkinVFType->SupportsManualVertexFetch(GMaxRHIFeatureLevel);
+		if (!bSupportsManualVertexFetch)
+		{
+			FVertexDeclarationElementList VertexElements;
+			bool bOverrideColorVertexBuffer = false;
+			FGPUSkinPassthroughVertexFactory::FDataType Data;
+			LODRenderData.StaticVertexBuffers.InitCompVF(nullptr /*VertexFactory*/, 0, bOverrideColorVertexBuffer, Data);
+			FGPUSkinPassthroughVertexFactory::GetVertexElements(GMaxRHIFeatureLevel, EVertexInputStreamType::Default, bSupportsManualVertexFetch, Data, VertexElements);
+			VertexFactoryDataList.AddUnique(FPSOPrecacheVertexFactoryData(GPUSkinVFType, VertexElements));
+		}
+		else
+		{
+			VertexFactoryDataList.AddUnique(FPSOPrecacheVertexFactoryData(&FGPUSkinPassthroughVertexFactory::StaticType));
+		}
 	}
 
 	if (GPUSkinTechnique != ESkeletalMeshGPUSkinTechnique::MeshDeformer)

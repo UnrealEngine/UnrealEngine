@@ -1654,27 +1654,6 @@ void UStaticMeshComponent::InitResources()
 	}
 }
 
-void InitStaticMeshVertexFactoryComponents(
-	const FStaticMeshVertexBuffers& VertexBuffers,
-	FLocalVertexFactory* VertexFactory,
-	int32 LightMapCoordinateIndex,
-	bool bOverrideColorVertexBuffer,
-	FLocalVertexFactory::FDataType& OutData)
-{
-	VertexBuffers.PositionVertexBuffer.BindPositionVertexBuffer(VertexFactory, OutData);
-	VertexBuffers.StaticMeshVertexBuffer.BindTangentVertexBuffer(VertexFactory, OutData);
-	VertexBuffers.StaticMeshVertexBuffer.BindPackedTexCoordVertexBuffer(VertexFactory, OutData);
-	VertexBuffers.StaticMeshVertexBuffer.BindLightMapVertexBuffer(VertexFactory, OutData, LightMapCoordinateIndex);
-	if (bOverrideColorVertexBuffer)
-	{
-		FColorVertexBuffer::BindDefaultColorVertexBuffer(VertexFactory, OutData, FColorVertexBuffer::NullBindStride::FColorSizeForComponentOverride);
-	}
-	else
-	{
-		VertexBuffers.ColorVertexBuffer.BindColorVertexBuffer(VertexFactory, OutData);
-	}
-}
-
 void UStaticMeshComponent::CollectPSOPrecacheDataImpl(
 	const FVertexFactoryType* VFType, 
 	const FPSOPrecacheParams& BasePrecachePSOParams, 
@@ -1774,7 +1753,7 @@ void UStaticMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Base
 		int32 LODLightMapCoordinateIndex = LightMapCoordinateIndex < NumTexCoords ? LightMapCoordinateIndex : NumTexCoords - 1;
 		bool bOverrideColorVertexBuffer = LODIndex < LODData.Num() && LODData[LODIndex].OverrideVertexColors != nullptr;
 		FLocalVertexFactory::FDataType Data;
-		InitStaticMeshVertexFactoryComponents(LODRenderData.VertexBuffers, nullptr /*VertexFactory*/, LODLightMapCoordinateIndex, bOverrideColorVertexBuffer, Data);
+		LODRenderData.VertexBuffers.InitCompVF(nullptr /*VertexFactory*/, LODLightMapCoordinateIndex, bOverrideColorVertexBuffer, Data);
 		FLocalVertexFactory::GetVertexElements(GMaxRHIFeatureLevel, EVertexInputStreamType::Default, bSupportsManualVertexFetch, Data, Elements);
 	};
 	
