@@ -398,7 +398,7 @@ bool UObject::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 		if ( Redirector == NULL )
 		{
 			// create a UObjectRedirector with the same name as the old object we are redirecting
-			Redirector = NewObject<UObjectRedirector>(OldOuter, OldName, RF_Standalone | RF_Public);
+			Redirector = NewObject<UObjectRedirector>(OldOuter, OldName, RF_Standalone | RF_Public, nullptr, false, nullptr, GetExternalPackage());
 		}
 
 		// point the redirector object to this object
