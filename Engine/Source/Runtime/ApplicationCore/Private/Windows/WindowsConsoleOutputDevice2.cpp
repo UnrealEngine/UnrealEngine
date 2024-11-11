@@ -2799,6 +2799,8 @@ void FWindowsConsoleOutputDevice2::Show( bool ShowWindow )
 			ConsolePosY = CW_USEDEFAULT;
 		}
 
+		FParse::Value(FCommandLine::Get(), TEXT("ConsoleIncludeFilter="), ConsoleIncludeFilterStr);
+
 		FString ConsoleTitle;
 
 		if (!FParse::Value(FCommandLine::Get(), TEXT("ConsoleTitle="), ConsoleTitle))
