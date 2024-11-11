@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Core;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Issues;
+using EpicGames.Horde.Ugs;
 using EpicGames.Horde.Users;
 using HordeServer.Issues;
 using HordeServer.Logs;
@@ -119,10 +121,44 @@ namespace HordeServer.Ugs
 				}
 				if (String.IsNullOrEmpty(metadata.Project) || projectSet.Contains(metadata.Project))
 				{
-					response.Items.Add(new GetUgsMetadataResponse(metadata));
+					response.Items.Add(CreateGetUgsMetadataResponse(metadata));
 				}
 			}
 			return response;
+		}
+
+		static GetUgsMetadataResponse CreateGetUgsMetadataResponse(IUgsMetadata metadata)
+		{
+			return new GetUgsMetadataResponse
+			{
+				Change = metadata.Change,
+				Project = metadata.Project,
+				Users = metadata.Users?.ConvertAll(x => CreateGetUgsUserResponse(x)),
+				Badges = metadata.Badges?.ConvertAll(x => CreateGetUgsBadgeResponse(x))
+			};
+		}
+
+		static GetUgsUserResponse CreateGetUgsUserResponse(IUgsUserData userData)
+		{
+			return new GetUgsUserResponse
+			{
+				User = userData.User,
+				SyncTime = userData.SyncTime,
+				Vote = (userData.Vote == UgsUserVote.None) ? (UgsUserVote?)null : userData.Vote,
+				Comment = userData.Comment,
+				Investigating = userData.Investigating,
+				Starred = userData.Starred
+			};
+		}
+
+		static GetUgsBadgeResponse CreateGetUgsBadgeResponse(IUgsBadgeData badgeData)
+		{
+			return new GetUgsBadgeResponse
+			{
+				Name = badgeData.Name,
+				Url = badgeData.Url,
+				State = badgeData.State
+			};
 		}
 
 		/// <summary>
@@ -272,7 +308,29 @@ namespace HordeServer.Ugs
 			IUser? owner = details.Issue.OwnerId.HasValue ? await _userCollection.GetCachedUserAsync(details.Issue.OwnerId.Value, cancellationToken) : null;
 			IUser? nominatedBy = details.Issue.NominatedById.HasValue ? await _userCollection.GetCachedUserAsync(details.Issue.NominatedById.Value, cancellationToken) : null;
 
-			return new GetUgsIssueResponse(details, owner, nominatedBy, notify, buildUrl);
+			return CreateGetUgsIssueResponse(details, owner, nominatedBy, notify, buildUrl);
+		}
+
+		static GetUgsIssueResponse CreateGetUgsIssueResponse(IIssueDetails details, IUser? owner, IUser? nominatedBy, bool notify, Uri? buildUrl)
+		{
+			IIssue issue = details.Issue;
+
+			return new GetUgsIssueResponse
+			{
+				Id = issue.Id,
+				CreatedAt = issue.CreatedAt,
+				RetrievedAt = DateTime.UtcNow,
+				Summary = issue.Summary,
+				Owner = owner?.Login,
+				NominatedBy = nominatedBy?.Login,
+				AcknowledgedAt = issue.AcknowledgedAt,
+				FixChange = issue.FixCommitId?.GetPerforceChange(),
+				ResolvedAt = issue.ResolvedAt,
+				BNotify = notify,
+				BWarning = issue.Severity == IssueSeverity.Warning,
+				BuildUrl = buildUrl,
+				Streams = details.Spans.Select(x => x.StreamName ?? x.StreamId.ToString()).Distinct().ToList()
+			};
 		}
 
 		/// <summary>

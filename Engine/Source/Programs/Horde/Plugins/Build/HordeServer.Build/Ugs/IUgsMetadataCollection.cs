@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Horde.Ugs;
+
 namespace HordeServer.Ugs
 {
 	/// <summary>

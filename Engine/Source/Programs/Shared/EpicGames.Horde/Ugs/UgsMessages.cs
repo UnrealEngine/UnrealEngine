@@ -1,14 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
-using EpicGames.Core;
 using EpicGames.Horde.Issues;
-using HordeServer.Issues;
-using HordeServer.Users;
 
 #pragma warning disable CA2227 //  Change x to be read-only by removing the property setter
 
-namespace HordeServer.Ugs
+namespace EpicGames.Horde.Ugs
 {
 	/// <summary>
 	/// Review by a user of a particular change
@@ -160,7 +159,7 @@ namespace HordeServer.Ugs
 		/// <summary>
 		/// Name of the user
 		/// </summary>
-		public string User { get; set; }
+		public string User { get; set; } = String.Empty;
 
 		/// <summary>
 		/// Time that the change was synced
@@ -186,20 +185,6 @@ namespace HordeServer.Ugs
 		/// Whether this changelist is starred
 		/// </summary>
 		public bool? Starred { get; set; }
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="userData">The user data object</param>
-		internal GetUgsUserResponse(IUgsUserData userData)
-		{
-			User = userData.User;
-			SyncTime = userData.SyncTime;
-			Vote = (userData.Vote == UgsUserVote.None) ? (UgsUserVote?)null : userData.Vote;
-			Comment = userData.Comment;
-			Investigating = userData.Investigating;
-			Starred = userData.Starred;
-		}
 	}
 
 	/// <summary>
@@ -210,7 +195,7 @@ namespace HordeServer.Ugs
 		/// <summary>
 		/// Name of the badge
 		/// </summary>
-		public string Name { get; set; }
+		public string Name { get; set; } = String.Empty;
 
 		/// <summary>
 		/// Url for the badge
@@ -221,17 +206,6 @@ namespace HordeServer.Ugs
 		/// Current status of the badge
 		/// </summary>
 		public UgsBadgeState State { get; set; }
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="badgeData">The badge data object</param>
-		internal GetUgsBadgeResponse(IUgsBadgeData badgeData)
-		{
-			Name = badgeData.Name;
-			Url = badgeData.Url;
-			State = badgeData.State;
-		}
 	}
 
 	/// <summary>
@@ -258,18 +232,6 @@ namespace HordeServer.Ugs
 		/// Badges for this change
 		/// </summary>
 		public List<GetUgsBadgeResponse>? Badges { get; set; }
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="metadata">Metadata object</param>
-		internal GetUgsMetadataResponse(IUgsMetadata metadata)
-		{
-			Change = metadata.Change;
-			Project = metadata.Project;
-			Users = metadata.Users?.ConvertAll(x => new GetUgsUserResponse(x));
-			Badges = metadata.Badges?.ConvertAll(x => new GetUgsBadgeResponse(x));
-		}
 	}
 
 	/// <summary>
@@ -445,7 +407,7 @@ namespace HordeServer.Ugs
 		/// <summary>
 		/// The summary text for this issue
 		/// </summary>
-		public string Summary { get; set; }
+		public string Summary { get; set; } = String.Empty;
 
 		/// <summary>
 		/// Owner of the issue
@@ -490,33 +452,7 @@ namespace HordeServer.Ugs
 		/// <summary>
 		/// List of streams affected by this issue
 		/// </summary>
-		public List<string> Streams { get; set; }
-
-		/// <summary>
-		/// Constructs a new issue
-		/// </summary>
-		/// <param name="details">Issue to construct from</param>
-		/// <param name="owner"></param>
-		/// <param name="nominatedBy"></param>
-		/// <param name="notify">Whether to notify the user about this issue</param>
-		/// <param name="buildUrl">Link to the last build for this issue</param>
-		public GetUgsIssueResponse(IIssueDetails details, IUser? owner, IUser? nominatedBy, bool notify, Uri? buildUrl)
-		{
-			IIssue issue = details.Issue;
-			Id = issue.Id;
-			CreatedAt = issue.CreatedAt;
-			RetrievedAt = DateTime.UtcNow;
-			Summary = issue.Summary;
-			Owner = owner?.Login;
-			NominatedBy = nominatedBy?.Login;
-			AcknowledgedAt = issue.AcknowledgedAt;
-			FixChange = issue.FixCommitId?.GetPerforceChange();
-			ResolvedAt = issue.ResolvedAt;
-			BNotify = notify;
-			BWarning = issue.Severity == IssueSeverity.Warning;
-			BuildUrl = buildUrl;
-			Streams = details.Spans.Select(x => x.StreamName ?? x.StreamId.ToString()).Distinct().ToList();
-		}
+		public List<string> Streams { get; set; } = new List<string>();
 	}
 
 	/// <summary>
