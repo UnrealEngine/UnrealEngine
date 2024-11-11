@@ -259,6 +259,39 @@ namespace ERigTransformStorageType
 	};
 }
 
+class CONTROLRIG_API FRigCompactTransform
+{
+public:
+	FRigCompactTransform(FTransform& InTransform);
+
+	enum ERepresentation : uint8
+	{
+		Float_Zero_Identity_One = 0,
+		Float_Zero_Identity_Uniform = 1,
+		Float_Zero_Identity_NonUniform = 2,
+		Float_Zero_Quat_One = 3,
+		Float_Zero_Quat_Uniform = 4,
+		Float_Zero_Quat_NonUniform = 5,
+		Float_Position_Identity_One = 6,
+		Float_Position_Identity_Uniform = 7,
+		Float_Position_Identity_NonUniform = 8,
+		Float_Position_Quat_One = 9,
+		Float_Position_Quat_Uniform = 10,
+		Float_Position_Quat_NonUniform = 11,
+		Double_Complete = 12,
+		Last = Double_Complete,
+		Max = Last + 1 
+	};
+
+	void Serialize(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings, ERepresentation* OutRepresentation = nullptr);
+	void Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings, ERepresentation* OutRepresentation = nullptr);
+	void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings, ERepresentation* OutRepresentation = nullptr);
+
+private:
+
+	FTransform& Transform;
+};
+
 USTRUCT(BlueprintType)
 struct CONTROLRIG_API FRigTransformDirtyState
 {
@@ -419,8 +452,8 @@ public:
 	, Storage(nullptr)
 	{}
 
-	void Save(FArchive& Ar, const FRigTransformDirtyState& InDirtyState);
-	void Load(FArchive& Ar, FRigTransformDirtyState& InDirtyState);
+	void Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings, const FRigTransformDirtyState& InDirtyState);
+	void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings, FRigTransformDirtyState& InDirtyState);
 	
 	const FTransform& Get() const;
 
@@ -485,8 +518,8 @@ public:
     , Global()
 	{}
 
-	void Save(FArchive& Ar, const FRigLocalAndGlobalDirtyState& InDirtyState);
-	void Load(FArchive& Ar, FRigLocalAndGlobalDirtyState& OutDirtyState);
+	void Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings, const FRigLocalAndGlobalDirtyState& InDirtyState);
+	void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings, FRigLocalAndGlobalDirtyState& OutDirtyState);
 
 	FRigLocalAndGlobalTransform& operator =(const FRigLocalAndGlobalTransform& InOther);
 
@@ -574,8 +607,8 @@ public:
 		operator[](InTransformType).Set(InTransform);
 	}
 
-	void Save(FArchive& Ar, const FRigCurrentAndInitialDirtyState& InDirtyState);
-	void Load(FArchive& Ar, FRigCurrentAndInitialDirtyState& OutDirtyState);
+	void Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings, const FRigCurrentAndInitialDirtyState& InDirtyState);
+	void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings, FRigCurrentAndInitialDirtyState& OutDirtyState);
 
 	bool operator == (const FRigCurrentAndInitialTransform& Other) const
 	{
@@ -816,12 +849,6 @@ public:
 	virtual int32 GetElementTypeIndex() const { return ElementTypeIndex; }
 	static int32 GetElementTypeCount() { return EElementIndex::Max; }
 
-	enum ESerializationPhase
-	{
-		StaticData,
-		InterElementData
-	};
-
 protected:
 	// Only derived types should be able to construct this one.
 	explicit FRigBaseElement(URigHierarchy* InOwner, ERigElementType InElementType)
@@ -871,9 +898,9 @@ protected:
 public:
 
 	virtual UScriptStruct* GetScriptStruct() const { return FRigBaseElement::StaticStruct(); }
-	void Serialize(FArchive& Ar, ESerializationPhase SerializationPhase);
-	virtual void Save(FArchive& Ar, ESerializationPhase SerializationPhase);
-	virtual void Load(FArchive& Ar, ESerializationPhase SerializationPhase);
+	void Serialize(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings);
+	virtual void Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings);
+	virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings);
 
 	const FName& GetFName() const { return Key.Name; }
 	const FString& GetName() const
@@ -1027,8 +1054,8 @@ struct CONTROLRIG_API FRigTransformElement : public FRigBaseElement
 	}
 	virtual ~FRigTransformElement() override {}
 
-	virtual void Save(FArchive& A, ESerializationPhase SerializationPhase) override;
-	virtual void Load(FArchive& Ar, ESerializationPhase SerializationPhase) override;
+	virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
+	virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
 
 	virtual void CopyPose(FRigBaseElement* InOther, bool bCurrent, bool bInitial, bool bWeights) override;
 
@@ -1104,8 +1131,8 @@ struct CONTROLRIG_API FRigSingleParentElement : public FRigTransformElement
 	FRigSingleParentElement() = default;
 	virtual ~FRigSingleParentElement() override {}
 
-	virtual void Save(FArchive& A, ESerializationPhase SerializationPhase) override;
-	virtual void Load(FArchive& Ar, ESerializationPhase SerializationPhase) override;
+	virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
+	virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
 
 	FRigTransformElement* ParentElement = nullptr;
 
@@ -1246,8 +1273,8 @@ struct CONTROLRIG_API FRigMultiParentElement : public FRigTransformElement
 	FRigMultiParentElement() = default;	
 	virtual ~FRigMultiParentElement() override {}
 
-	virtual void Save(FArchive& A, ESerializationPhase SerializationPhase) override;
-	virtual void Load(FArchive& Ar, ESerializationPhase SerializationPhase) override;
+	virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
+	virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
 
 	virtual void CopyPose(FRigBaseElement* InOther, bool bCurrent, bool bInitial, bool bWeights) override;
 	
@@ -1296,8 +1323,8 @@ public:
 	
 	virtual ~FRigBoneElement() override {}
 
-	virtual void Save(FArchive& A, ESerializationPhase SerializationPhase) override;
-	virtual void Load(FArchive& Ar, ESerializationPhase SerializationPhase) override;
+	virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
+	virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
 
 private:
 	explicit FRigBoneElement(URigHierarchy* InOwner)
@@ -1698,8 +1725,8 @@ struct CONTROLRIG_API FRigControlElement final : public FRigMultiParentElement
 		return true;
 	}
 
-	virtual void Save(FArchive& A, ESerializationPhase SerializationPhase) override;
-	virtual void Load(FArchive& Ar, ESerializationPhase SerializationPhase) override;
+	virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
+	virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
 
 	virtual void CopyPose(FRigBaseElement* InOther, bool bCurrent, bool bInitial, bool bWeights) override;
 
@@ -1745,8 +1772,8 @@ struct CONTROLRIG_API FRigCurveElement final : public FRigBaseElement
 
 	virtual int32 GetNumCurves() const override { return 1; }
 
-	virtual void Save(FArchive& A, ESerializationPhase SerializationPhase) override;
-	virtual void Load(FArchive& Ar, ESerializationPhase SerializationPhase) override;
+	virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
+	virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
 
 	virtual void CopyPose(FRigBaseElement* InOther, bool bCurrent, bool bInitial, bool bWeights) override;
 
@@ -1935,8 +1962,8 @@ public:
 	
 	virtual ~FRigPhysicsElement() override {}
 
-	virtual void Save(FArchive& A, ESerializationPhase SerializationPhase) override;
-	virtual void Load(FArchive& Ar, ESerializationPhase SerializationPhase) override;
+	virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
+	virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
 
 private:
 	explicit FRigPhysicsElement(URigHierarchy* InOwner)
@@ -1965,8 +1992,8 @@ public:
 	
 	virtual ~FRigReferenceElement() override {}
 
-	virtual void Save(FArchive& A, ESerializationPhase SerializationPhase) override;
-	virtual void Load(FArchive& Ar, ESerializationPhase SerializationPhase) override;
+	virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
+	virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
 
 	FTransform GetReferenceWorldTransform(const FRigVMExecuteContext* InContext, bool bInitial) const;
 
@@ -2081,8 +2108,8 @@ struct CONTROLRIG_API FRigConnectorElement final : public FRigBaseElement
 
 	virtual ~FRigConnectorElement() override {}
 	
-	virtual void Save(FArchive& A, ESerializationPhase SerializationPhase) override;
-	virtual void Load(FArchive& Ar, ESerializationPhase SerializationPhase) override;
+	virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
+	virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
 
 	FRigConnectorState GetConnectorState(const URigHierarchy* InHierarchy) const;
 
@@ -2142,8 +2169,8 @@ struct CONTROLRIG_API FRigSocketElement final : public FRigSingleParentElement
 			
 	virtual ~FRigSocketElement() override {}
 	
-	virtual void Save(FArchive& A, ESerializationPhase SerializationPhase) override;
-	virtual void Load(FArchive& Ar, ESerializationPhase SerializationPhase) override;
+	virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
+	virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
 
 	FRigSocketState GetSocketState(const URigHierarchy* InHierarchy) const;
 

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "TransformNoScale.h"
 #include "EulerTransform.h"
+#include "ControlRigObjectVersion.h"
 #include "RigHierarchyDefines.generated.h"
 
 class URigHierarchy;
@@ -146,6 +147,30 @@ enum class ERigEvent : uint8
 
 	/** MAX - invalid */
 	Max UMETA(Hidden),
+};
+
+struct CONTROLRIG_API FRigHierarchySerializationSettings
+{
+	FRigHierarchySerializationSettings(const FArchive& InArchive);
+	
+	enum ESerializationPhase
+	{
+		StaticData,
+		InterElementData
+	};
+
+	void Save(FArchive& InArchive);
+	void Load(FArchive& InArchive);
+
+	FControlRigObjectVersion::Type ControlRigVersion = FControlRigObjectVersion::LatestVersion;
+	bool bIsSerializingToPackage = false;
+	bool bUseCompressedArchive = false;
+	bool bStoreCompactTransforms = true;
+	bool bSerializeLocalTransform = true;
+	bool bSerializeGlobalTransform = true;
+	bool bSerializeInitialTransform = true;
+	bool bSerializeCurrentTransform = true;
+	ESerializationPhase SerializationPhase = ESerializationPhase::StaticData;
 };
 
 /** When setting control values what to do with regards to setting key.*/

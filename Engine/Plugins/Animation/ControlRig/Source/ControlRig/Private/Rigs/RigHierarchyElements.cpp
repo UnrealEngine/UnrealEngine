@@ -25,33 +25,33 @@ FRigBaseElement::~FRigBaseElement()
 	}
 }
 
-void FRigBaseElement::Serialize(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigBaseElement::Serialize(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
 	Ar.UsingCustomVersion(FControlRigObjectVersion::GUID);
 
 	if (Ar.IsLoading())
 	{
-		Load(Ar, SerializationPhase);
+		Load(Ar, InSettings);
 	}
 	else
 	{
-		Save(Ar, SerializationPhase);
+		Save(Ar, InSettings);
 	}
 }
 
-void FRigBaseElement::Save(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigBaseElement::Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	if(SerializationPhase == ESerializationPhase::StaticData)
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::StaticData)
 	{
 		Ar << Key;
 	}
 }
 
-void FRigBaseElement::Load(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigBaseElement::Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
 	checkf(Owner != nullptr, TEXT("Loading should not happen on a rig element without an owner"));
 	
-	if(SerializationPhase == ESerializationPhase::StaticData)
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::StaticData)
 	{
 		FRigElementKey LoadedKey;
 	
@@ -264,6 +264,278 @@ void FRigBaseElement::CopyFrom(const FRigBaseElement* InOther)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+// FRigCompactTransform
+////////////////////////////////////////////////////////////////////////////////
+
+FRigCompactTransform::FRigCompactTransform(FTransform& InTransform)
+: Transform(InTransform)
+{
+}
+
+void FRigCompactTransform::Serialize(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings, ERepresentation* OutRepresentation)
+{
+	if(Ar.IsLoading())
+	{
+		Load(Ar, InSettings, OutRepresentation);
+	}
+	else if(Ar.IsSaving())
+	{
+		Save(Ar, InSettings, OutRepresentation);
+	}
+}
+
+void FRigCompactTransform::Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings, ERepresentation* OutRepresentation)
+{
+	uint8 State = Float_Zero_Identity_One;
+	if(!InSettings.bStoreCompactTransforms)
+	{
+		State = Double_Complete;
+		if(OutRepresentation)
+		{
+			*OutRepresentation = (ERepresentation)State;
+		}
+		Ar << State;
+		Ar << Transform;
+		return;
+	}
+
+	FVector3f Position(Transform.GetLocation());
+	if(!Position.IsNearlyZero(UE_SMALL_NUMBER))
+	{
+		State += 6;
+	}
+	FQuat4f Rotation(Transform.GetRotation());
+	if(!Rotation.IsIdentity(UE_SMALL_NUMBER))
+	{
+		State += 3;
+	}
+	FVector3f Scale(Transform.GetScale3D());
+	float ScaleX = Scale.X;
+
+	if(!Scale.IsUniform(UE_SMALL_NUMBER))
+	{
+		State += 2;
+	}
+	else if(!FMath::IsNearlyEqual(Scale.X, 1.f, UE_SMALL_NUMBER))
+	{
+		State += 1;
+	}
+
+	if(OutRepresentation)
+	{
+		*OutRepresentation = (ERepresentation)State;
+	}
+
+	Ar << State;
+	switch(State)
+	{
+		case Float_Zero_Identity_One:
+		{
+			// don't store anything
+			break;
+		}
+		case Float_Zero_Identity_Uniform:
+		{
+			Ar << ScaleX;
+			break;
+		}
+		case Float_Zero_Identity_NonUniform:
+		{
+			Ar << Scale;
+			break;
+		}
+		case Float_Zero_Quat_One:
+		{
+			Ar << Rotation;
+			break;
+		}
+		case Float_Zero_Quat_Uniform:
+		{
+			Ar << Rotation;
+			Ar << ScaleX;
+			break;
+		}
+		case Float_Zero_Quat_NonUniform:
+		{
+			Ar << Rotation;
+			Ar << Scale;
+			break;
+		}
+		case Float_Position_Identity_One:
+		{
+			Ar << Position;
+			break;
+		}
+		case Float_Position_Identity_Uniform:
+		{
+			Ar << Position;
+			Ar << ScaleX;
+			break;
+		}
+		case Float_Position_Identity_NonUniform:
+		{
+			Ar << Position;
+			Ar << Scale;
+			break;
+		}
+		case Float_Position_Quat_One:
+		{
+			Ar << Position;
+			Ar << Rotation;
+			break;
+		}
+		case Float_Position_Quat_Uniform:
+		{
+			Ar << Position;
+			Ar << Rotation;
+			Ar << ScaleX;
+			break;
+		}
+		case Float_Position_Quat_NonUniform:
+		{
+			Ar << Position;
+			Ar << Rotation;
+			Ar << Scale;
+			break;
+		}
+		case Double_Complete:
+		default:
+		{
+			Ar << Transform;
+			break;
+		}
+	}
+}
+
+void FRigCompactTransform::Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings, ERepresentation* OutRepresentation)
+{
+	if(InSettings.ControlRigVersion < FControlRigObjectVersion::RigHierarchyCompactTransformSerialization)
+	{
+		Ar << Transform;
+		return;
+	}
+
+	uint8 State = Float_Zero_Identity_One;
+	Ar << State;
+
+	if(OutRepresentation)
+	{
+		*OutRepresentation = (ERepresentation)State;
+	}
+
+	if(State == Double_Complete)
+	{
+		Ar << Transform;
+		return;
+	}
+	
+	Transform = FTransform::Identity;
+	FVector3f Position = FVector3f::ZeroVector;
+	FQuat4f Rotation = FQuat4f::Identity;
+	FVector3f Scale = FVector3f::OneVector;
+	float ScaleX = 1.f;
+
+	switch(State)
+	{
+		case Float_Zero_Identity_One:
+		{
+			// don't load anything
+			break;
+		}
+		case Float_Zero_Identity_Uniform:
+		{
+			Ar << ScaleX;
+			Transform.SetScale3D({ScaleX, ScaleX, ScaleX});
+			break;
+		}
+		case Float_Zero_Identity_NonUniform:
+		{
+			Ar << Scale;
+			Transform.SetScale3D(FVector(Scale));
+			break;
+		}
+		case Float_Zero_Quat_One:
+		{
+			Ar << Rotation;
+			Transform.SetRotation(FQuat(Rotation));
+			break;
+		}
+		case Float_Zero_Quat_Uniform:
+		{
+			Ar << Rotation;
+			Ar << ScaleX;
+			Transform.SetRotation(FQuat(Rotation));
+			Transform.SetScale3D({ScaleX, ScaleX, ScaleX});
+			break;
+		}
+		case Float_Zero_Quat_NonUniform:
+		{
+			Ar << Rotation;
+			Ar << Scale;
+			Transform.SetRotation(FQuat(Rotation));
+			Transform.SetScale3D(FVector(Scale));
+			break;
+		}
+		case Float_Position_Identity_One:
+		{
+			Ar << Position;
+			Transform.SetLocation(FVector(Position));
+			break;
+		}
+		case Float_Position_Identity_Uniform:
+		{
+			Ar << Position;
+			Ar << ScaleX;
+			Transform.SetLocation(FVector(Position));
+			Transform.SetScale3D({ScaleX, ScaleX, ScaleX});
+			break;
+		}
+		case Float_Position_Identity_NonUniform:
+		{
+			Ar << Position;
+			Ar << Scale;
+			Transform.SetLocation(FVector(Position));
+			Transform.SetScale3D(FVector(Scale));
+			break;
+		}
+		case Float_Position_Quat_One:
+		{
+			Ar << Position;
+			Ar << Rotation;
+			Transform.SetLocation(FVector(Position));
+			Transform.SetRotation(FQuat(Rotation));
+			break;
+		}
+		case Float_Position_Quat_Uniform:
+		{
+			Ar << Position;
+			Ar << Rotation;
+			Ar << ScaleX;
+			Transform.SetLocation(FVector(Position));
+			Transform.SetRotation(FQuat(Rotation));
+			Transform.SetScale3D({ScaleX, ScaleX, ScaleX});
+			break;
+		}
+		case Float_Position_Quat_NonUniform:
+		{
+			Ar << Position;
+			Ar << Rotation;
+			Ar << Scale;
+			Transform.SetLocation(FVector(Position));
+			Transform.SetRotation(FQuat(Rotation));
+			Transform.SetScale3D(FVector(Scale));
+			break;
+		}
+		case Double_Complete:
+		default:
+		{
+			Ar << Transform;
+			break;
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
 // FRigTransformDirtyState
 ////////////////////////////////////////////////////////////////////////////////
 
@@ -374,22 +646,36 @@ void FRigCurrentAndInitialDirtyState::UnlinkStorage(FRigReusableElementStorage<b
 // FRigComputedTransform
 ////////////////////////////////////////////////////////////////////////////////
 
-void FRigComputedTransform::Save(FArchive& Ar, const FRigTransformDirtyState& InDirtyState)
+void FRigComputedTransform::Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings, const FRigTransformDirtyState& InDirtyState)
 {
 	FTransform Transform = Get();
 	bool bDirty = InDirtyState.Get();
-	
-	Ar << Transform;
+
 	Ar << bDirty;
+	if(!bDirty)
+	{
+		FRigCompactTransform(Transform).Save(Ar, InSettings);
+	}
 }
 
-void FRigComputedTransform::Load(FArchive& Ar, FRigTransformDirtyState& InDirtyState)
+void FRigComputedTransform::Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings, FRigTransformDirtyState& InDirtyState)
 {
 	FTransform Transform = FTransform::Identity;
 	bool bDirty = false;
 
-	Ar << Transform;
-	Ar << bDirty;
+	if(InSettings.ControlRigVersion < FControlRigObjectVersion::RigHierarchyCompactTransformSerialization)
+	{
+		Ar << Transform;
+		Ar << bDirty;
+	}
+	else
+	{
+		Ar << bDirty;
+		if(!bDirty)
+		{
+			FRigCompactTransform(Transform).Load(Ar, InSettings);
+		}
+	}
 
 	Set(Transform);
 	(void)InDirtyState.Set(bDirty);
@@ -432,16 +718,46 @@ void FRigComputedTransform::UnlinkStorage(FRigReusableElementStorage<FTransform>
 // FRigLocalAndGlobalTransform
 ////////////////////////////////////////////////////////////////////////////////
 
-void FRigLocalAndGlobalTransform::Save(FArchive& Ar, const FRigLocalAndGlobalDirtyState& InDirtyState)
+void FRigLocalAndGlobalTransform::Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings, const FRigLocalAndGlobalDirtyState& InDirtyState)
 {
-	Local.Save(Ar, InDirtyState.Local);
-	Global.Save(Ar, InDirtyState.Global);
+	if(InSettings.bSerializeLocalTransform)
+	{
+		if(!InSettings.bSerializeGlobalTransform)
+		{
+			check(!InDirtyState.Local.Get());
+		}
+		Local.Save(Ar, InSettings, InDirtyState.Local);
+	}
+	if(InSettings.bSerializeGlobalTransform)
+	{
+		if(!InSettings.bSerializeLocalTransform)
+		{
+			check(!InDirtyState.Global.Get());
+		}
+		Global.Save(Ar, InSettings, InDirtyState.Global);
+	}
 }
 
-void FRigLocalAndGlobalTransform::Load(FArchive& Ar, FRigLocalAndGlobalDirtyState& OutDirtyState)
+void FRigLocalAndGlobalTransform::Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings, FRigLocalAndGlobalDirtyState& OutDirtyState)
 {
-	Local.Load(Ar, OutDirtyState.Local);
-	Global.Load(Ar, OutDirtyState.Global);
+	if(InSettings.bSerializeLocalTransform)
+	{
+		Local.Load(Ar, InSettings, OutDirtyState.Local);
+		if(!InSettings.bSerializeGlobalTransform)
+		{
+			check(!OutDirtyState.Local.Get());
+			OutDirtyState.Global.Set(true);
+		}
+	}
+	if(InSettings.bSerializeGlobalTransform)
+	{
+		Global.Load(Ar, InSettings, OutDirtyState.Global);
+		if(!InSettings.bSerializeLocalTransform)
+		{
+			check(!OutDirtyState.Global.Get());
+			OutDirtyState.Local.Set(true);
+		}
+	}
 }
 
 FRigLocalAndGlobalTransform& FRigLocalAndGlobalTransform::operator=(const FRigLocalAndGlobalTransform& InOther)
@@ -467,16 +783,33 @@ void FRigLocalAndGlobalTransform::UnlinkStorage(FRigReusableElementStorage<FTran
 // FRigCurrentAndInitialTransform
 ////////////////////////////////////////////////////////////////////////////////
 
-void FRigCurrentAndInitialTransform::Save(FArchive& Ar, const FRigCurrentAndInitialDirtyState& InDirtyState)
+void FRigCurrentAndInitialTransform::Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings, const FRigCurrentAndInitialDirtyState& InDirtyState)
 {
-	Current.Save(Ar, InDirtyState.Current);
-	Initial.Save(Ar, InDirtyState.Initial);
+	if(InSettings.bSerializeCurrentTransform)
+	{
+		Current.Save(Ar, InSettings, InDirtyState.Current);
+	}
+	if(InSettings.bSerializeInitialTransform)
+	{
+		Initial.Save(Ar, InSettings, InDirtyState.Initial);
+	}
 }
 
-void FRigCurrentAndInitialTransform::Load(FArchive& Ar, FRigCurrentAndInitialDirtyState& OutDirtyState)
+void FRigCurrentAndInitialTransform::Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings, FRigCurrentAndInitialDirtyState& OutDirtyState)
 {
-	Current.Load(Ar, OutDirtyState.Current);
-	Initial.Load(Ar, OutDirtyState.Initial);
+	if(InSettings.bSerializeCurrentTransform)
+	{
+		Current.Load(Ar, InSettings, OutDirtyState.Current);
+	}
+	if(InSettings.bSerializeInitialTransform)
+	{
+		Initial.Load(Ar, InSettings, OutDirtyState.Initial);
+		if(!InSettings.bSerializeCurrentTransform)
+		{
+			Current = Initial;
+			OutDirtyState.Current = OutDirtyState.Initial;
+		}
+	}
 }
 
 FRigCurrentAndInitialTransform& FRigCurrentAndInitialTransform::operator=(const FRigCurrentAndInitialTransform& InOther)
@@ -677,23 +1010,23 @@ FRigBaseComponent* FRigComponentHandle::Get()
 
 const FRigBaseElement::EElementIndex FRigTransformElement::ElementTypeIndex = TransformElement;
 
-void FRigTransformElement::Save(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigTransformElement::Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Save(Ar, SerializationPhase);
+	Super::Save(Ar, InSettings);
 
-	if(SerializationPhase == ESerializationPhase::StaticData)
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::StaticData)
 	{
-		GetTransform().Save(Ar, GetDirtyState());
+		GetTransform().Save(Ar, InSettings, GetDirtyState());
 	}
 }
 
-void FRigTransformElement::Load(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigTransformElement::Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Load(Ar, SerializationPhase);
+	Super::Load(Ar, InSettings);
 
-	if(SerializationPhase == ESerializationPhase::StaticData)
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::StaticData)
 	{
-		GetTransform().Load(Ar, GetDirtyState());
+		GetTransform().Load(Ar, InSettings, GetDirtyState());
 	}
 }
 
@@ -779,11 +1112,11 @@ void FRigTransformElement::UnlinkStorage(FRigReusableElementStorage<FTransform>&
 
 const FRigBaseElement::EElementIndex FRigSingleParentElement::ElementTypeIndex = SingleParentElement;
 
-void FRigSingleParentElement::Save(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigSingleParentElement::Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Save(Ar, SerializationPhase);
+	Super::Save(Ar, InSettings);
 
-	if(SerializationPhase == ESerializationPhase::InterElementData)
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::InterElementData)
 	{
 		FRigElementKey ParentKey;
 		if(ParentElement)
@@ -794,11 +1127,11 @@ void FRigSingleParentElement::Save(FArchive& Ar, ESerializationPhase Serializati
 	}
 }
 
-void FRigSingleParentElement::Load(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigSingleParentElement::Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Load(Ar, SerializationPhase);
+	Super::Load(Ar, InSettings);
 
-	if(SerializationPhase == ESerializationPhase::InterElementData)
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::InterElementData)
 	{
 		FRigElementKey ParentKey;
 		Ar << ParentKey;
@@ -832,16 +1165,16 @@ void FRigSingleParentElement::CopyFrom(const FRigBaseElement* InOther)
 
 const FRigBaseElement::EElementIndex FRigMultiParentElement::ElementTypeIndex = MultiParentElement;
 
-void FRigMultiParentElement::Save(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigMultiParentElement::Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Save(Ar, SerializationPhase);
+	Super::Save(Ar, InSettings);
 
-	if(SerializationPhase == ESerializationPhase::StaticData)
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::StaticData)
 	{
 		int32 NumParents = ParentConstraints.Num();
 		Ar << NumParents;
 	}
-	else if(SerializationPhase == ESerializationPhase::InterElementData)
+	else if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::InterElementData)
 	{
 		for(int32 ParentIndex = 0; ParentIndex < ParentConstraints.Num(); ParentIndex++)
 		{
@@ -858,17 +1191,17 @@ void FRigMultiParentElement::Save(FArchive& Ar, ESerializationPhase Serializatio
 	}
 }
 
-void FRigMultiParentElement::Load(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigMultiParentElement::Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Load(Ar, SerializationPhase);
+	Super::Load(Ar, InSettings);
 
-	if(SerializationPhase == ESerializationPhase::StaticData)
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::StaticData)
 	{
 		if (Ar.CustomVer(FControlRigObjectVersion::GUID) < FControlRigObjectVersion::RemovedMultiParentParentCache)
 		{
 			FRigCurrentAndInitialTransform Parent;
 			FRigCurrentAndInitialDirtyState DirtyState;
-			Parent.Load(Ar, DirtyState);
+			Parent.Load(Ar, InSettings, DirtyState);
 		}
 
 		int32 NumParents = 0;
@@ -876,7 +1209,7 @@ void FRigMultiParentElement::Load(FArchive& Ar, ESerializationPhase Serializatio
 
 		ParentConstraints.SetNum(NumParents);
 	}
-	else if(SerializationPhase == ESerializationPhase::InterElementData)
+	else if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::InterElementData)
 	{
 		for(int32 ParentIndex = 0; ParentIndex < ParentConstraints.Num(); ParentIndex++)
 		{
@@ -985,11 +1318,11 @@ static_assert(sizeof(FRigBoneElement) <= 736, "FRigBoneElement was optimized to 
 
 const FRigBaseElement::EElementIndex FRigBoneElement::ElementTypeIndex = BoneElement;
 
-void FRigBoneElement::Save(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigBoneElement::Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Save(Ar, SerializationPhase);
+	Super::Save(Ar, InSettings);
 
-	if(SerializationPhase == ESerializationPhase::StaticData)
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::StaticData)
 	{
 		static const UEnum* BoneTypeEnum = StaticEnum<ERigBoneType>();
 		FName TypeName = BoneTypeEnum->GetNameByValue((int64)BoneType);
@@ -997,11 +1330,11 @@ void FRigBoneElement::Save(FArchive& Ar, ESerializationPhase SerializationPhase)
 	}
 }
 
-void FRigBoneElement::Load(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigBoneElement::Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Load(Ar, SerializationPhase);
+	Super::Load(Ar, InSettings);
 
-	if(SerializationPhase == ESerializationPhase::StaticData)
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::StaticData)
 	{
 		static const UEnum* BoneTypeEnum = StaticEnum<ERigBoneType>();
 		FName TypeName;
@@ -1530,28 +1863,28 @@ FRigCurrentAndInitialDirtyState& FRigControlElement::GetShapeDirtyState()
 
 const FRigBaseElement::EElementIndex FRigControlElement::ElementTypeIndex = ControlElement;
 
-void FRigControlElement::Save(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigControlElement::Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Save(Ar, SerializationPhase);
+	Super::Save(Ar, InSettings);
 
-	if(SerializationPhase == ESerializationPhase::StaticData)
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::StaticData)
 	{
 		Settings.Save(Ar);
-		GetOffsetTransform().Save(Ar, GetOffsetDirtyState());
-		GetShapeTransform().Save(Ar, GetShapeDirtyState());
+		GetOffsetTransform().Save(Ar, InSettings, GetOffsetDirtyState());
+		GetShapeTransform().Save(Ar, InSettings, GetShapeDirtyState());
 		PreferredEulerAngles.Save(Ar);
 	}
 }
 
-void FRigControlElement::Load(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigControlElement::Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Load(Ar, SerializationPhase);
+	Super::Load(Ar, InSettings);
 
-	if(SerializationPhase == ESerializationPhase::StaticData)
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::StaticData)
 	{
 		Settings.Load(Ar);
-		GetOffsetTransform().Load(Ar, GetOffsetDirtyState());
-		GetShapeTransform().Load(Ar, GetShapeDirtyState());
+		GetOffsetTransform().Load(Ar, InSettings, GetOffsetDirtyState());
+		GetShapeTransform().Load(Ar, InSettings, GetShapeDirtyState());
 
 		if (Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::PreferredEulerAnglesForControls)
 		{
@@ -1629,11 +1962,11 @@ void FRigControlElement::UnlinkStorage(FRigReusableElementStorage<FTransform>& I
 
 const FRigBaseElement::EElementIndex FRigCurveElement::ElementTypeIndex = CurveElement;
 
-void FRigCurveElement::Save(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigCurveElement::Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Save(Ar, SerializationPhase);
+	Super::Save(Ar, InSettings);
 
-	if(SerializationPhase == ESerializationPhase::StaticData)
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::StaticData)
 	{
 		float Value = Get();
 		Ar << bIsValueSet;
@@ -1641,11 +1974,11 @@ void FRigCurveElement::Save(FArchive& Ar, ESerializationPhase SerializationPhase
 	}
 }
 
-void FRigCurveElement::Load(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigCurveElement::Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Load(Ar, SerializationPhase);
+	Super::Load(Ar, InSettings);
 
-	if(SerializationPhase == ESerializationPhase::StaticData)
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::StaticData)
 	{
 		if (Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::CurveElementValueStateFlag)
 		{
@@ -1795,22 +2128,22 @@ void FRigPhysicsSettings::Load(FArchive& Ar)
 
 const FRigBaseElement::EElementIndex FRigPhysicsElement::ElementTypeIndex = PhysicsElement;
 
-void FRigPhysicsElement::Save(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigPhysicsElement::Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Save(Ar, SerializationPhase);
+	Super::Save(Ar, InSettings);
 
-	if(SerializationPhase == ESerializationPhase::StaticData)
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::StaticData)
 	{
 		Ar << Solver;
 		Settings.Save(Ar);
 	}
 }
 
-void FRigPhysicsElement::Load(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigPhysicsElement::Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Load(Ar, SerializationPhase);
+	Super::Load(Ar, InSettings);
 
-	if(SerializationPhase == ESerializationPhase::StaticData)
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::StaticData)
 	{
 		Ar << Solver;
 		Settings.Load(Ar);
@@ -1832,14 +2165,14 @@ void FRigPhysicsElement::CopyFrom(const FRigBaseElement* InOther)
 
 const FRigBaseElement::EElementIndex FRigReferenceElement::ElementTypeIndex = ReferenceElement;
 
-void FRigReferenceElement::Save(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigReferenceElement::Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Save(Ar, SerializationPhase);
+	Super::Save(Ar, InSettings);
 }
 
-void FRigReferenceElement::Load(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigReferenceElement::Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Load(Ar, SerializationPhase);
+	Super::Load(Ar, InSettings);
 }
 
 void FRigReferenceElement::CopyFrom(const FRigBaseElement* InOther)
@@ -1982,21 +2315,21 @@ uint32 GetTypeHash(const FRigConnectorSettings& Settings)
 
 const FRigBaseElement::EElementIndex FRigConnectorElement::ElementTypeIndex = ConnectorElement;
 
-void FRigConnectorElement::Save(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigConnectorElement::Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Save(Ar, SerializationPhase);
+	Super::Save(Ar, InSettings);
 
-	if(SerializationPhase == ESerializationPhase::StaticData)
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::StaticData)
 	{
 		Settings.Save(Ar);
 	}
 }
 
-void FRigConnectorElement::Load(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigConnectorElement::Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Load(Ar, SerializationPhase);
+	Super::Load(Ar, InSettings);
 
-	if(SerializationPhase == ESerializationPhase::StaticData)
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::StaticData)
 	{
 		Settings.Load(Ar);
 	}
@@ -2036,14 +2369,14 @@ const FName FRigSocketElement::DescriptionMetaName = TEXT("SocketDescription");
 const FName FRigSocketElement::DesiredParentMetaName = TEXT("SocketDesiredParent");
 const FLinearColor FRigSocketElement::SocketDefaultColor = FLinearColor::White;
 
-void FRigSocketElement::Save(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigSocketElement::Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Save(Ar, SerializationPhase);
+	Super::Save(Ar, InSettings);
 }
 
-void FRigSocketElement::Load(FArchive& Ar, ESerializationPhase SerializationPhase)
+void FRigSocketElement::Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
 {
-	Super::Load(Ar, SerializationPhase);
+	Super::Load(Ar, InSettings);
 }
 
 FRigSocketState FRigSocketElement::GetSocketState(const URigHierarchy* InHierarchy) const

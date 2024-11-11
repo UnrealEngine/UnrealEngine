@@ -113,6 +113,9 @@ struct CONTROLRIG_API FControlRigObjectVersion
 		// Added the notion of components to the rig hierarchy
 		RigHierarchyStoresComponents,
 
+		// Improve transform compactness when serializing the hierarchy
+		RigHierarchyCompactTransformSerialization,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

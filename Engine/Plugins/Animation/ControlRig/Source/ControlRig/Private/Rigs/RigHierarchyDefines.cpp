@@ -10,6 +10,54 @@
 #include "RigVMPythonUtils.h"
 #endif
 
+FRigHierarchySerializationSettings::FRigHierarchySerializationSettings(const FArchive& InArchive)
+{
+	const bool bIsDuplicating = (InArchive.GetPortFlags() & PPF_Duplicate) != 0;
+	bIsSerializingToPackage =
+		!bIsDuplicating &&
+		InArchive.IsPersistent() &&
+		!InArchive.IsObjectReferenceCollector() &&
+		!InArchive.ShouldSkipBulkData() &&
+		!InArchive.IsTransacting();
+
+	ControlRigVersion = (FControlRigObjectVersion::Type)InArchive.CustomVer(FControlRigObjectVersion::GUID);
+}
+
+void FRigHierarchySerializationSettings::Save(FArchive& InArchive)
+{
+	int32 ControlRigVersionInt = (int32)ControlRigVersion;
+	int32 SerializationPhaseInt = (int32)SerializationPhase;
+
+	InArchive << ControlRigVersionInt;
+	InArchive << bIsSerializingToPackage;
+	InArchive << bUseCompressedArchive;
+	InArchive << bStoreCompactTransforms;
+	InArchive << bSerializeLocalTransform;
+	InArchive << bSerializeGlobalTransform;
+	InArchive << bSerializeInitialTransform;
+	InArchive << bSerializeCurrentTransform;
+	InArchive << SerializationPhaseInt;
+}
+
+void FRigHierarchySerializationSettings::Load(FArchive& InArchive)
+{
+	int32 ControlRigVersionInt = INDEX_NONE;
+	int32 SerializationPhaseInt = INDEX_NONE;
+
+	InArchive << ControlRigVersionInt;
+	InArchive << bIsSerializingToPackage;
+	InArchive << bUseCompressedArchive;
+	InArchive << bStoreCompactTransforms;
+	InArchive << bSerializeLocalTransform;
+	InArchive << bSerializeGlobalTransform;
+	InArchive << bSerializeInitialTransform;
+	InArchive << bSerializeCurrentTransform;
+	InArchive << SerializationPhaseInt;
+
+	ControlRigVersion = (FControlRigObjectVersion::Type)ControlRigVersionInt;
+	SerializationPhase = (ESerializationPhase)SerializationPhaseInt;
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // FRigControlLimitEnabled
 ////////////////////////////////////////////////////////////////////////////////

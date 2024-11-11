@@ -188,6 +188,9 @@ void URigHierarchy::Save(FArchive& Ar)
 	FScopeLock Lock(&ElementsLock);
 	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, FString::Printf(TEXT("URigHierarchy(%s)"), *GetName()));
 
+	Ar.UsingCustomVersion(FAnimObjectVersion::GUID);
+	Ar.UsingCustomVersion(FControlRigObjectVersion::GUID);
+
 	if(Ar.IsTransacting())
 	{
 		Ar << TransformStackIndex;
@@ -209,24 +212,26 @@ void URigHierarchy::Save(FArchive& Ar)
 	// this ensures cache validity.
 	EnsureCacheValidity();
 
+	// by computing all transforms we can be sure that initial & current,
+	// and local & global each are correct.
 	ComputeAllTransforms();
 
+	FRigHierarchySerializationSettings SerializationSettings(Ar);
+	if(SerializationSettings.bIsSerializingToPackage)
+	{
+		SerializationSettings.bSerializeGlobalTransform = false;
+		SerializationSettings.bSerializeCurrentTransform = false;
+		SerializationSettings.bUseCompressedArchive = true;
+	}
+	
+	SerializationSettings.Save(Ar);
+
 	FArchive* ArchiveForElements = &Ar;
-
-	const bool bIsDuplicating = (Ar.GetPortFlags() & PPF_Duplicate) != 0;
-	bool bUseCompressedArchive =
-		!bIsDuplicating &&
-		Ar.IsPersistent() &&
-		!Ar.IsObjectReferenceCollector() &&
-		!Ar.ShouldSkipBulkData() &&
-		!Ar.IsTransacting();
-
-	Ar << bUseCompressedArchive;
 
 	TArray<uint8> UncompressedBytes;
 	TArray<FName> UniqueNames;
 	FRigHierarchyMemoryWriter MemoryWriter(UncompressedBytes, UniqueNames, Ar.IsPersistent());
-	if(bUseCompressedArchive)
+	if(SerializationSettings.bUseCompressedArchive)
 	{
 		MemoryWriter.UsingCustomVersion(FAnimObjectVersion::GUID);
 		MemoryWriter.UsingCustomVersion(FControlRigObjectVersion::GUID);
@@ -246,16 +251,18 @@ void URigHierarchy::Save(FArchive& Ar)
 		*ArchiveForElements << Key;
 	}
 
+	SerializationSettings.SerializationPhase = FRigHierarchySerializationSettings::StaticData;
 	for(int32 ElementIndex = 0; ElementIndex < ElementCount; ElementIndex++)
 	{
 		FRigBaseElement* Element = Elements[ElementIndex];
-		Element->Serialize(*ArchiveForElements, FRigBaseElement::StaticData);
+		Element->Serialize(*ArchiveForElements, SerializationSettings);
 	}
 
+	SerializationSettings.SerializationPhase = FRigHierarchySerializationSettings::InterElementData;
 	for(int32 ElementIndex = 0; ElementIndex < ElementCount; ElementIndex++)
 	{
 		FRigBaseElement* Element = Elements[ElementIndex];
-		Element->Serialize(*ArchiveForElements, FRigBaseElement::InterElementData);
+		Element->Serialize(*ArchiveForElements, SerializationSettings);
 	}
 
 	*ArchiveForElements << PreviousNameMap;
@@ -296,7 +303,7 @@ void URigHierarchy::Save(FArchive& Ar)
 		}
 	}
 
-	if(bUseCompressedArchive)
+	if(SerializationSettings.bUseCompressedArchive)
 	{
 		// It is possible for compression to actually increase the size of the data, so we over allocate here to handle that.
 		int32 UncompressedSize = UncompressedBytes.Num();
@@ -372,11 +379,16 @@ void URigHierarchy::Load(FArchive& Ar)
 	
 	Reset();
 
-	bool bUseCompressedArchive = false;
-	if(Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::RigHierarchyCompressElements)
+	FRigHierarchySerializationSettings SerializationSettings(Ar);
+	if(Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::RigHierarchyCompactTransformSerialization)
 	{
-		Ar << bUseCompressedArchive;
+		SerializationSettings.Load(Ar);
 	}
+	else if(Ar.CustomVer(FControlRigObjectVersion::GUID) >= FControlRigObjectVersion::RigHierarchyCompressElements)
+	{
+		Ar << SerializationSettings.bUseCompressedArchive;
+	}
+	SerializationSettings.SerializationPhase = FRigHierarchySerializationSettings::StaticData;
 
 	FArchive* ArchiveForElements = &Ar;
 
@@ -384,7 +396,7 @@ void URigHierarchy::Load(FArchive& Ar)
 	TArray<uint8> UncompressedBytes;
 	TArray<uint8> CompressedBytes;
 	TArray<FName> UniqueNames;
-	if(bUseCompressedArchive)
+	if(SerializationSettings.bUseCompressedArchive)
 	{
 		// this block is not going to be entered if we are in an older asset
 		// ( < FControlRigObjectVersion::RigHierarchyCompressElements ) since
@@ -419,7 +431,7 @@ void URigHierarchy::Load(FArchive& Ar)
 	int32 NumTransforms = 0;
 	int32 NumDirtyStates = 0;
 	int32 NumCurves = 0;
-
+	
 	const bool bAllocateStoragePerElement = ArchiveForElements->CustomVer(FControlRigObjectVersion::GUID) < FControlRigObjectVersion::RigHierarchyIndirectElementStorage;
 	for(int32 ElementIndex = 0; ElementIndex < ElementCount; ElementIndex++)
 	{
@@ -437,7 +449,7 @@ void URigHierarchy::Load(FArchive& Ar)
 		if(bAllocateStoragePerElement)
 		{
 			AllocateDefaultElementStorage(Element, false);
-			Element->Load(*ArchiveForElements, FRigBaseElement::StaticData);
+			Element->Load(*ArchiveForElements, SerializationSettings);
 		}
 		else
 		{
@@ -507,15 +519,16 @@ void URigHierarchy::Load(FArchive& Ar)
 			}
 
 			Element->LinkStorage(ElementTransforms.GetStorage(), ElementDirtyStates.GetStorage(), ElementCurves.GetStorage());
-			Element->Load(*ArchiveForElements, FRigBaseElement::StaticData);
+			Element->Load(*ArchiveForElements, SerializationSettings);
 		}
 	}
 	IncrementTopologyVersion();
 
+	SerializationSettings.SerializationPhase = FRigHierarchySerializationSettings::InterElementData;
 	for(int32 ElementIndex = 0; ElementIndex < ElementCount; ElementIndex++)
 	{
 		FRigBaseElement* Element = Elements[ElementIndex];
-		Element->Load(*ArchiveForElements, FRigBaseElement::InterElementData);
+		Element->Load(*ArchiveForElements, SerializationSettings);
 	}
 
 	IncrementTopologyVersion();

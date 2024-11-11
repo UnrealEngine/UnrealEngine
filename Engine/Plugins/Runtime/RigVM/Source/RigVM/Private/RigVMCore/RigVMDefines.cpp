@@ -4,6 +4,8 @@
 
 #if UE_RIGVM_ARCHIVETRACE_ENABLE
 
+#include "RigVMModule.h"
+
 TMap<FArchive*, TSharedPtr<FRigVMArchiveTrace>> FRigVMArchiveTrace::ActiveTraces;
 FCriticalSection FRigVMArchiveTrace::AddRemoveTracesMutex;
 
