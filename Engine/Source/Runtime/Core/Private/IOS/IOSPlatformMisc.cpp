@@ -427,40 +427,47 @@ FString GetIOSDeviceIDString()
 	return CachedResult;
 }
 
+static void MatchIOSDeviceMapping(const FString& DeviceIDString, const TCHAR* DeviceMappingSection, FString& IOSDeviceProfileName)
+{
+	TArray<FString> Mappings;
+	if (ensure(GConfig->GetSection(DeviceMappingSection, Mappings, GDeviceProfilesIni)))
+	{
+		for (const FString& MappingString : Mappings)
+		{
+			FString MappingRegex, ProfileName;
+			if (MappingString.Split(TEXT("="), &MappingRegex, &ProfileName))
+			{
+				const FRegexPattern RegexPattern(MappingRegex);
+				FRegexMatcher RegexMatcher(RegexPattern, *DeviceIDString);
+				if (RegexMatcher.FindNext())
+				{
+					FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Matched %s as %s") LINE_TERMINATOR, *MappingRegex, *ProfileName);
+					IOSDeviceProfileName = ProfileName;
+					break;
+				}
+			}
+			else
+			{
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Invalid %s: %s") LINE_TERMINATOR, DeviceMappingSection, *MappingString);
+			}
+		}
+	}
+}
 
 const TCHAR* FIOSPlatformMisc::GetDefaultDeviceProfileName()
 {
 	static FString IOSDeviceProfileName;
 	if (IOSDeviceProfileName.Len() == 0)
-	{
-		IOSDeviceProfileName = TEXT("IOS");
-
+	{		
 		FString DeviceIDString = GetIOSDeviceIDString();
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Device Type: %s") LINE_TERMINATOR, *DeviceIDString);
-
-		TArray<FString> Mappings;
-		if (ensure(GConfig->GetSection(TEXT("IOSDeviceMappings"), Mappings, GDeviceProfilesIni)))
+		
+		MatchIOSDeviceMapping( DeviceIDString, TEXT("IOSDeviceMappings"), IOSDeviceProfileName );
+		if (IOSDeviceProfileName.Len() == 0)
 		{
-			for (const FString& MappingString : Mappings)
-			{
-				FString MappingRegex, ProfileName;
-				if (MappingString.Split(TEXT("="), &MappingRegex, &ProfileName))
-				{
-					const FRegexPattern RegexPattern(MappingRegex);
-					FRegexMatcher RegexMatcher(RegexPattern, *DeviceIDString);
-					if (RegexMatcher.FindNext())
-					{
-						FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Matched %s as %s") LINE_TERMINATOR, *MappingRegex, *ProfileName);
-						IOSDeviceProfileName = ProfileName;
-						break;
-					}
-				}
-				else
-				{
-					FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Invalid IOSDeviceMappings: %s") LINE_TERMINATOR, *MappingString);
-				}
-			}
+			MatchIOSDeviceMapping( DeviceIDString, TEXT("IOSFallbackDeviceMappings"), IOSDeviceProfileName );	
 		}
+		check(IOSDeviceProfileName.Len() > 0)
 	}
 
 	return *IOSDeviceProfileName;
