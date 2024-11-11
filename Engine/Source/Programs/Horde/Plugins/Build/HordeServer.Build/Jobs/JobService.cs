@@ -380,9 +380,9 @@ namespace HordeServer.Jobs
 		/// Evaluate a change query to determine which CL to run a job at
 		/// </summary>
 		/// <returns></returns>
-		public async Task<CommitIdWithOrder?> EvaluateChangeQueriesAsync(StreamId streamId, List<ChangeQueryConfig> queries, List<CommitTag>? commitTags, ICommitCollection commits, CancellationToken cancellationToken)
+		public async Task<CommitIdWithOrder?> EvaluateChangeQueriesAsync(StreamId streamId, IEnumerable<IChangeQuery> queries, List<CommitTag>? commitTags, ICommitCollection commits, CancellationToken cancellationToken)
 		{
-			foreach (ChangeQueryConfig query in queries)
+			foreach (IChangeQuery query in queries)
 			{
 				CommitIdWithOrder? commitId = await EvaluateChangeQueryAsync(streamId, query, commitTags, commits, cancellationToken);
 				if (commitId != null)
@@ -397,7 +397,7 @@ namespace HordeServer.Jobs
 		/// Evaluate a change query to determine which CL to run a job at
 		/// </summary>
 		/// <returns></returns>
-		public async ValueTask<CommitIdWithOrder?> EvaluateChangeQueryAsync(StreamId streamId, ChangeQueryConfig query, List<CommitTag>? commitTags, ICommitCollection commits, CancellationToken cancellationToken)
+		public async ValueTask<CommitIdWithOrder?> EvaluateChangeQueryAsync(StreamId streamId, IChangeQuery query, List<CommitTag>? commitTags, ICommitCollection commits, CancellationToken cancellationToken)
 		{
 			if (query.Condition == null || query.Condition.Evaluate(propertyName => GetTagPropertyValues(propertyName, commitTags)))
 			{
@@ -415,7 +415,7 @@ namespace HordeServer.Jobs
 				// Find the job with the given result
 				if (query.TemplateId != null)
 				{
-					List<JobStepOutcome> outcomes = query.Outcomes ?? new List<JobStepOutcome> { JobStepOutcome.Success };
+					IReadOnlyList<JobStepOutcome> outcomes = query.Outcomes ?? new List<JobStepOutcome> { JobStepOutcome.Success };
 
 					IReadOnlyList<IJob> jobs = await FindJobsAsync(new FindJobOptions(StreamId: streamId, Templates: new[] { query.TemplateId.Value }, Target: query.Target, State: new[] { JobStepState.Completed }, Outcome: outcomes.ToArray(), ExcludeUserJobs: true, ExcludeCancelled: true), count: 1, cancellationToken: cancellationToken);
 					if (jobs.Count > 0)

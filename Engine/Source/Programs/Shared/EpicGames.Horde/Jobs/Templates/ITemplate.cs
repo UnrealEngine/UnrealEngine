@@ -2,6 +2,8 @@
 
 using System.Collections.Generic;
 using EpicGames.Core;
+using EpicGames.Horde.Commits;
+using EpicGames.Horde.Common;
 
 #pragma warning disable CA1716 // Rename virtual/interface member x so that it no longer conflicts with the reserved language keyword 'Default'. Using a reserved keyword as the name of a virtual/interface member makes it harder for consumers in other languages to override/implement the member. 
 #pragma warning disable CA2227 // Change x to be read-only by removing the property setter
@@ -324,5 +326,41 @@ namespace EpicGames.Horde.Jobs.Templates
 				parameter.GetDefaultParameters(parameters, scheduledBuild);
 			}
 		}
+	}
+
+	/// <summary>
+	/// Query selecting the base changelist to use
+	/// </summary>
+	public interface IChangeQuery
+	{
+		/// <summary>
+		/// Name of this query, for display on the dashboard.
+		/// </summary>
+		string? Name { get; }
+
+		/// <summary>
+		/// Condition to evaluate before deciding to use this query. May query tags in a preflight.
+		/// </summary>
+		Condition? Condition { get; }
+
+		/// <summary>
+		/// The template id to query
+		/// </summary>
+		TemplateId? TemplateId { get; }
+
+		/// <summary>
+		/// The target to query
+		/// </summary>
+		string? Target { get; }
+
+		/// <summary>
+		/// Whether to match a job that produced warnings
+		/// </summary>
+		IReadOnlyList<JobStepOutcome>? Outcomes { get; }
+
+		/// <summary>
+		/// Finds the last commit with this tag
+		/// </summary>
+		CommitTag? CommitTag { get; }
 	}
 }

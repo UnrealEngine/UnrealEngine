@@ -4,6 +4,8 @@ using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.Horde;
+using EpicGames.Horde.Commits;
+using EpicGames.Horde.Common;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
 using HordeServer.Configuration;
@@ -92,6 +94,31 @@ namespace HordeServer.Jobs.Templates
 		/// </summary>
 		[JsonIgnore]
 		internal ContentHash? CachedHash { get; set; }
+	}
+
+	/// <summary>
+	/// Query selecting the base changelist to use
+	/// </summary>
+	public class ChangeQueryConfig : IChangeQuery
+	{
+		/// <inheritdoc/>
+		public string? Name { get; set; }
+
+		/// <inheritdoc/>
+		public Condition? Condition { get; set; }
+
+		/// <inheritdoc/>
+		public TemplateId? TemplateId { get; set; }
+
+		/// <inheritdoc/>
+		public string? Target { get; set; }
+
+		/// <inheritdoc/>
+		public List<JobStepOutcome>? Outcomes { get; set; }
+		IReadOnlyList<JobStepOutcome>? IChangeQuery.Outcomes => Outcomes;
+
+		/// <inheritdoc/>
+		public CommitTag? CommitTag { get; set; }
 	}
 
 	/// <summary>

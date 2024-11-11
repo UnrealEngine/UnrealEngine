@@ -347,7 +347,7 @@ namespace HordeServer.Streams
 		/// <summary>
 		/// List of queries for the default changelist
 		/// </summary>
-		public List<ChangeQueryConfig>? DefaultChange { get; set; }
+		public List<ChangeQueryMessage>? DefaultChange { get; set; }
 
 		/// <summary>
 		/// Whether the user is allowed to create jobs from this template
@@ -375,7 +375,7 @@ namespace HordeServer.Streams
 			Schedule = (templateRef.Schedule != null) ? new GetScheduleResponse(templateRef.Schedule, schedulerTimeZone) : null;
 			ChainedJobs = (templateRef.Config.ChainedJobs != null && templateRef.Config.ChainedJobs.Count > 0) ? templateRef.Config.ChainedJobs : null;
 			StepStates = stepStates;
-			DefaultChange = templateRef.Config.DefaultChange;
+			DefaultChange = templateRef.Config.DefaultChange?.ConvertAll(x => new ChangeQueryMessage(x));
 			CanRun = canRun;
 		}
 	}

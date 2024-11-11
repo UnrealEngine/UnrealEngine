@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.Linq;
 using System.Text.Json.Serialization;
 using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Commits;
@@ -188,37 +189,45 @@ namespace EpicGames.Horde.Jobs
 	/// <summary>
 	/// Query selecting the base changelist to use
 	/// </summary>
-	public class ChangeQueryConfig
+	public class ChangeQueryMessage : IChangeQuery
 	{
-		/// <summary>
-		/// Name of this query, for display on the dashboard.
-		/// </summary>
+		/// <inheritdoc/>
 		public string? Name { get; set; }
 
-		/// <summary>
-		/// Condition to evaluate before deciding to use this query. May query tags in a preflight.
-		/// </summary>
+		/// <inheritdoc/>
 		public Condition? Condition { get; set; }
 
-		/// <summary>
-		/// The template id to query
-		/// </summary>
+		/// <inheritdoc/>
 		public TemplateId? TemplateId { get; set; }
 
-		/// <summary>
-		/// The target to query
-		/// </summary>
+		/// <inheritdoc/>
 		public string? Target { get; set; }
 
-		/// <summary>
-		/// Whether to match a job that produced warnings
-		/// </summary>
+		/// <inheritdoc cref="IChangeQuery.Outcomes"/>
 		public List<JobStepOutcome>? Outcomes { get; set; }
+		IReadOnlyList<JobStepOutcome>? IChangeQuery.Outcomes => Outcomes;
+
+		/// <inheritdoc/>
+		public CommitTag? CommitTag { get; set; }
 
 		/// <summary>
-		/// Finds the last commit with this tag
+		/// Constructor
 		/// </summary>
-		public CommitTag? CommitTag { get; set; }
+		public ChangeQueryMessage()
+		{ }
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public ChangeQueryMessage(IChangeQuery other)
+		{
+			Name = other.Name;
+			Condition = other.Condition;
+			TemplateId = other.TemplateId;
+			Target = other.Target;
+			Outcomes = other.Outcomes?.ToList();
+			CommitTag = other.CommitTag;
+		}
 	}
 
 	/// <summary>
@@ -268,16 +277,16 @@ namespace EpicGames.Horde.Jobs
 		/// Parameters to use when selecting the change to execute at.
 		/// </summary>
 		[Obsolete("Use ChangeQueries instead")]
-		public ChangeQueryConfig? ChangeQuery
+		public ChangeQueryMessage? ChangeQuery
 		{
 			get => (ChangeQueries != null && ChangeQueries.Count > 0) ? ChangeQueries[0] : null;
-			set => ChangeQueries = (value == null) ? null : new List<ChangeQueryConfig> { value };
+			set => ChangeQueries = (value == null) ? null : new List<ChangeQueryMessage> { value };
 		}
 
 		/// <summary>
 		/// List of change queries to evaluate
 		/// </summary>
-		public List<ChangeQueryConfig>? ChangeQueries { get; set; }
+		public List<ChangeQueryMessage>? ChangeQueries { get; set; }
 
 		/// <summary>
 		/// The preflight changelist number
