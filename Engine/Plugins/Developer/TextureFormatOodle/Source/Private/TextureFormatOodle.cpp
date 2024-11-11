@@ -1035,11 +1035,27 @@ public:
 		const FOodleTextureVTable * VTable = GetOodleTextureVTable(DesiredOodleTextureSdkVersion);
 		if (VTable == nullptr)
 		{
-			UE_LOG(LogTextureFormatOodle,Verbose,
-				TEXT("Unsupported OodleTextureSdkVersion: %s ; instead using: %s"),
-				*DesiredOodleTextureSdkVersion.ToString(),
-				*OodleTextureVersionLatest.ToString()
-				);
+			// This gets called every time a key gets generated, which is every time IsCachedForPlatformData gets called by
+			// the cooker. It gets out of hand quickly, and we don't really need to see it more than once for each one that's
+			// wrong. This technically means that in the editor, if they hit it twice rebuilding separate things they'll only
+			// see the warning once. Hopefully that's good enough. This should be a rare thing.
+			static UE::FMutex BadVersionLock;
+			static TSet<FName> SeenBadVersion;
+
+			bool bAlreadySeen = false;
+			
+			BadVersionLock.Lock();
+			SeenBadVersion.Add(DesiredOodleTextureSdkVersion, &bAlreadySeen);
+			BadVersionLock.Unlock();
+			
+			if (!bAlreadySeen)
+			{
+				UE_LOG(LogTextureFormatOodle,Warning,
+					TEXT("Unsupported OodleTextureSdkVersion: %s ; instead using: %s"),
+					*DesiredOodleTextureSdkVersion.ToString(),
+					*OodleTextureVersionLatest.ToString()
+					);
+			}
 			
 			return OodleTextureVersionLatest;
 		}
