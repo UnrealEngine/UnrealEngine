@@ -162,6 +162,12 @@ public:
 		return GVirtualMGPU ? 1 : GetMask();
 	}
 
+	// Direct use of the internal mask is discouraged, but it can be useful for debugging to display
+	FORCEINLINE SGPU_CONSTEXPR uint32 GetForDisplay() const
+	{
+		return GetMask();
+	}
+
 	FORCEINLINE SGPU_CONSTEXPR FRHIGPUMask operator &(FRHIGPUMask Rhs) const
 	{
 		return FRHIGPUMask(GetMask() & Rhs.GetMask());

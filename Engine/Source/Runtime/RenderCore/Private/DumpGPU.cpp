@@ -2352,7 +2352,7 @@ static const TCHAR* GetPassEventNameWithGPUMask(const FRDGPass* Pass, FString& O
 		// Prepend GPU mask on the event name of each pass, so you can see which GPUs the pass ran on.  Putting the mask at the
 		// front rather than the back makes all the masks line up, and easier to read (or ignore if you don't care about them).
 		// Also, it's easy to globally search for passes with a particular GPU mask using name search in the dump browser.
-		OutNameStorage = FString::Printf(TEXT("[%x] %s"), Pass->GetGPUMask().GetNative(), Pass->GetEventName().GetTCHAR());
+		OutNameStorage = FString::Printf(TEXT("[%x] %s"), Pass->GetGPUMask().GetForDisplay(), Pass->GetEventName().GetTCHAR());
 		return *OutNameStorage;
 	}
 	else

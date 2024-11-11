@@ -203,6 +203,12 @@ static TAutoConsoleVariable<int32> CVarSplitScreenDebugLumenScene(
 	TEXT("For split screen debugging, allocate a separate Lumen scene for the second view."),
 	ECVF_Default);
 
+static TAutoConsoleVariable<int32> CVarSplitScreenDebugMGPU(
+	TEXT("r.SplitScreenDebug.MGPU"),
+	1,
+	TEXT("For split screen debugging, if MGPU is active, run the second view on the other GPU.  Uses two scene renderers."),
+	ECVF_Default);
+
 #endif  // !UE_BUILD_SHIPPING
 
 bool UseCachedMeshDrawCommands()
@@ -3661,6 +3667,23 @@ static void GetCrossGPUTransfers(FSceneRenderer* SceneRenderer, TArray<FCrossGPU
 					if (!ViewInfo.GPUMask.Contains(RenderTargetGPUIndex))
 					{
 						OutTransfers.Add(FCrossGPUTransfer(TransferRect, ViewInfo.GPUMask.GetFirstIndex(), RenderTargetGPUIndex));
+
+						// If multiple families write to the same render target via MGPU, mask cross GPU copies after the first view family
+						// to the view rect.
+						for (const FSceneViewFamily* ViewFamily : SceneRenderer->AllFamilies)
+						{
+							if (ViewFamily == &SceneRenderer->ViewFamily)
+							{
+								// Exit if we found the current view family
+								break;
+							}
+							else if (ViewFamily->RenderTarget == SceneRenderer->ViewFamily.RenderTarget)
+							{
+								// We found another view family writing to the same target, set the TransferRect
+								OutTransfers.Last().TransferRect = ViewInfo.UnscaledViewRect;
+								break;
+							}
+						}
 					}
 				}
 			}
@@ -3759,6 +3782,7 @@ void FSceneRenderer::DoCrossGPUTransfers(FRDGBuilder& GraphBuilder, FRDGTextureR
 				for (const FCrossGPUTransfer& Transfer : LocalTransfers)
 				{
 					TransferParams.Add(FTransferResourceParams(RenderTargetTexture->GetRHI(), Transfer.SrcGPUIndex, Transfer.DestGPUIndex, false, false));
+					TransferParams.Last().SetRect(Transfer.TransferRect);
 				}
 
 				// Transition resources on destination GPU and signal when transition has finished
@@ -3780,6 +3804,7 @@ void FSceneRenderer::DoCrossGPUTransfers(FRDGBuilder& GraphBuilder, FRDGTextureR
 				for (const FCrossGPUTransfer& Transfer : LocalTransfers)
 				{
 					TransferParams.Add(FTransferResourceParams(RenderTargetTexture->GetRHI(), Transfer.SrcGPUIndex, Transfer.DestGPUIndex, true, false));
+					TransferParams.Last().SetRect(Transfer.TransferRect);
 				}
 
 				RHICmdList.TransferResources(TransferParams);
@@ -3827,6 +3852,7 @@ void FSceneRenderer::FlushCrossGPUTransfers(FRDGBuilder& GraphBuilder)
 					for (const FCrossGPUTransfer& Transfer : Target.Transfers)
 					{
 						TransferParams.Add(FTransferResourceParams(PassParameters->Textures[TargetIndex].GetTexture()->GetRHI(), Transfer.SrcGPUIndex, Transfer.DestGPUIndex, true, true));
+						TransferParams.Last().SetRect(Transfer.TransferRect);
 					}
 				}
 
@@ -4692,11 +4718,40 @@ void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type
 }
 
 #if !UE_BUILD_SHIPPING
-FSceneViewFamily* FSceneRenderer::CreateSplitScreenDebugViewFamily(const FSceneViewFamily& InFamily)
+void FSceneRenderer::CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& InFamily, TArrayView<const FSceneViewFamily*>& OutFamilies, TArray<const FSceneViewFamily*, TFixedAllocator<2>>& OutFamiliesStorage)
 {
-	FSceneViewFamily* Family = new FSceneViewFamily(InFamily);
-	Family->ScreenPercentageInterface = InFamily.ScreenPercentageInterface->Fork_GameThread(InFamily);
-	Family->Views.SetNumZeroed(2);
+	// We either generate a single family with 2 views, or two families with 1 view each for MGPU
+	int32 NumFamilies;
+	int32 NumViewsPerFamily;
+	if (GNumExplicitGPUsForRendering > 1 && CVarSplitScreenDebugMGPU.GetValueOnGameThread())
+	{
+		NumFamilies = 2;
+		NumViewsPerFamily = 1;
+	}
+	else
+	{
+		NumFamilies = 1;
+		NumViewsPerFamily = 2;
+	}
+
+	TArray<FSceneViewFamily*, TFixedAllocator<2>> Families;
+	TArray<const FSceneView**, TFixedAllocator<2>> ViewPointers;
+	TArray<FSceneViewFamily*, TFixedAllocator<2>> ViewParents;
+
+	for (int32 FamilyIndex = 0; FamilyIndex < NumFamilies; FamilyIndex++)
+	{
+		FSceneViewFamily* Family = new FSceneViewFamily(InFamily);
+
+		Families.Add(Family);
+		Family->ScreenPercentageInterface = InFamily.ScreenPercentageInterface->Fork_GameThread(InFamily);
+		Family->Views.SetNumZeroed(NumViewsPerFamily);
+
+		for (int32 ViewIndex = 0; ViewIndex < NumViewsPerFamily; ViewIndex++)
+		{
+			ViewPointers.Add(&Family->Views[ViewIndex]);
+			ViewParents.Add(Family);
+		}
+	}
 
 	FIntRect OriginalViewRect = InFamily.Views[0]->SceneViewInitOptions.ViewRect;
 
@@ -4802,7 +4857,7 @@ FSceneViewFamily* FSceneRenderer::CreateSplitScreenDebugViewFamily(const FSceneV
 		InitOptions.SetViewRectangle(ViewRect);
 
 		// Set view family to dynamically allocated copy
-		InitOptions.ViewFamily = Family;
+		InitOptions.ViewFamily = ViewParents[ViewIndex];
 
 		// Use new static view state for second view
 		if (ViewIndex == 1)
@@ -4820,37 +4875,59 @@ FSceneViewFamily* FSceneRenderer::CreateSplitScreenDebugViewFamily(const FSceneV
 			// Add or remove optional Lumen scene for second view state
 			if (CVarSplitScreenDebugLumenScene.GetValueOnGameThread())
 			{
-				GSecondViewState->AddLumenSceneData(Family->Scene, 1.0f);
+				GSecondViewState->AddLumenSceneData(ViewParents[ViewIndex]->Scene, 1.0f);
 			}
 			else
 			{
-				GSecondViewState->RemoveLumenSceneData(Family->Scene);
+				GSecondViewState->RemoveLumenSceneData(ViewParents[ViewIndex]->Scene);
 			}
 
 			InitOptions.SceneViewStateInterface = GSecondViewState;
 		}
 
 		FSceneView* View = new FSceneView(InitOptions);
-		View->PrimaryViewIndex = ViewIndex;
+		View->PrimaryViewIndex = NumViewsPerFamily == 1 ? 0 : ViewIndex;
 		View->FinalPostProcessSettings = InFamily.Views[0]->FinalPostProcessSettings;
 
-		Family->Views[ViewIndex] = View;
+		*ViewPointers[ViewIndex] = View;
+
+		// Set up second view for multi-GPU
+		if (NumFamilies > 1 && ViewIndex == 1)
+		{
+			FSceneViewFamily* Family = ViewParents[ViewIndex];
+
+			// Prevent the render target from being cleared, and enable cross GPU transfers
+			Family->bAdditionalViewFamily = true;
+			Family->bMultiGPUForkAndJoin = true;
+
+			// Set the view to run on the second GPU
+			View->bOverrideGPUMask = true;
+			View->GPUMask = FRHIGPUMask::FromIndex(ViewIndex);
+		}
 	}
 
-	return Family;
+	// Copy the view families to the const output array
+	for (FSceneViewFamily* Family : Families)
+	{
+		OutFamiliesStorage.Add(Family);
+	}
+	OutFamilies = OutFamiliesStorage;
 }
 
-void FSceneRenderer::DestroySplitScreenDebugViewFamily(FSceneViewFamily* Family)
+void FSceneRenderer::DestroySplitScreenDebugViewFamilies(TArrayView<const FSceneViewFamily*> Families)
 {
-	for (int32 ViewIndex = 0; ViewIndex < Family->Views.Num(); ViewIndex++)
+	for (const FSceneViewFamily* Family : Families)
 	{
-		delete Family->Views[ViewIndex];
+		for (int32 ViewIndex = 0; ViewIndex < Family->Views.Num(); ViewIndex++)
+		{
+			delete Family->Views[ViewIndex];
+		}
+		delete Family;
 	}
-	delete Family;
 }
 #endif  // !UE_BUILD_SHIPPING
 
-void FSceneRenderer::CreateSceneRenderers(TArrayView<const FSceneViewFamily*> InViewFamilies, FHitProxyConsumer* HitProxyConsumer, TArray<FSceneRenderer*>& OutSceneRenderers)
+void FSceneRenderer::CreateSceneRenderers(TArrayView<const FSceneViewFamily*> InViewFamilies, FHitProxyConsumer* HitProxyConsumer, bool bAllowSplitScreenDebug, TArray<FSceneRenderer*>& OutSceneRenderers)
 {
 	OutSceneRenderers.Empty(InViewFamilies.Num());
 
@@ -4861,13 +4938,11 @@ void FSceneRenderer::CreateSceneRenderers(TArrayView<const FSceneViewFamily*> In
 
 #if !UE_BUILD_SHIPPING
 	bool bSplitScreenDebug = false;
-	if (CVarSplitScreenDebugEnable.GetValueOnGameThread() > 0)
+	TArray<const FSceneViewFamily*, TFixedAllocator<2>> DebugViewFamilyStorage;
+	if (CVarSplitScreenDebugEnable.GetValueOnGameThread() > 0 && bAllowSplitScreenDebug && InViewFamilies.Num() == 1 && InViewFamilies[0]->bSplitScreenDebugAllowed && InViewFamilies[0]->Views.Num() == 1)
 	{
-		if (InViewFamilies.Num() == 1 && InViewFamilies[0]->bSplitScreenDebugAllowed && InViewFamilies[0]->Views.Num() == 1)
-		{
-			InViewFamilies[0] = CreateSplitScreenDebugViewFamily(*InViewFamilies[0]);
-			bSplitScreenDebug = true;
-		}
+		CreateSplitScreenDebugViewFamilies(*InViewFamilies[0], InViewFamilies, DebugViewFamilyStorage);
+		bSplitScreenDebug = true;
 	}
 #endif
 
@@ -4906,7 +4981,7 @@ void FSceneRenderer::CreateSceneRenderers(TArrayView<const FSceneViewFamily*> In
 #if !UE_BUILD_SHIPPING
 	if (bSplitScreenDebug)
 	{
-		DestroySplitScreenDebugViewFamily(const_cast<FSceneViewFamily*>(InViewFamilies[0]));
+		DestroySplitScreenDebugViewFamilies(InViewFamilies);
 	}
 #endif
 }
@@ -4920,7 +4995,7 @@ FSceneRenderer* FSceneRenderer::CreateSceneRenderer(const FSceneViewFamily* InVi
 	TArray<const FSceneViewFamily*> InViewFamilies;
 	InViewFamilies.Add(InViewFamily);
 
-	CreateSceneRenderers(InViewFamilies, HitProxyConsumer, SceneRenderers);
+	CreateSceneRenderers(InViewFamilies, HitProxyConsumer, /*bAllowSplitScreenDebug=*/ false, SceneRenderers);
 
 	return SceneRenderers[0];
 }
@@ -5667,7 +5742,7 @@ void FRendererModule::BeginRenderingViewFamilies(FCanvas* Canvas, TConstArrayVie
 			SceneCaptureUpdateDeferredCapturesInternal(Scene, ViewFamiliesConst);
 		}
 
-		FSceneRenderer::CreateSceneRenderers(ViewFamiliesConst, Canvas->GetHitProxyConsumer(), SceneRenderers);
+		FSceneRenderer::CreateSceneRenderers(ViewFamiliesConst, Canvas->GetHitProxyConsumer(), /*bAllowSplitScreenDebug=*/ true, SceneRenderers);
 
 		if (!bShowHitProxies)
 		{

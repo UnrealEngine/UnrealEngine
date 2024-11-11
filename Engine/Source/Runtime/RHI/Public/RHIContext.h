@@ -169,6 +169,27 @@ struct FTransferResourceParams
 		check(InBuffer);
 	}
 
+	void SetRect(const FIntRect& Rect)
+	{
+		// Do nothing if this isn't a texture
+		if (!Texture)
+		{
+			return;
+		}
+
+		// Reset the extents to default (zero), if the rect is empty or covers the full extent of the texture.  Forces a more efficient full resource copy.
+		if (Rect.IsEmpty() || (Rect.Min.X == 0 && Rect.Min.Y == 0 && Rect.Max.X == Texture->GetDesc().Extent.X && Rect.Max.Y == Texture->GetDesc().Extent.Y))
+		{
+			Min = FIntVector3(0);
+			Max = FIntVector3(0);
+			return;
+		}
+
+		// Initialize the extent
+		Min = FIntVector3(Rect.Min.X, Rect.Min.Y, 0);
+		Max = FIntVector3(Rect.Max.X, Rect.Max.Y, 1);
+	}
+
 	// The texture which must be must be allocated on both GPUs 
 	FTextureRHIRef Texture;
 	// Or alternately, a buffer that's allocated on both GPUs
