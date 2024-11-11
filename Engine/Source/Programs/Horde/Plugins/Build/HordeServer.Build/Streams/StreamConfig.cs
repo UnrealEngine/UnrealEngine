@@ -743,23 +743,17 @@ namespace HordeServer.Streams
 	/// <summary>
 	/// Trigger for another template
 	/// </summary>
-	public class ChainedJobTemplateConfig
+	public class ChainedJobTemplateConfig : IChainedJobTemplate
 	{
-		/// <summary>
-		/// Name of the target that needs to complete before starting the other template
-		/// </summary>
+		/// <inheritdoc/>
 		[Required]
 		public string Trigger { get; set; } = String.Empty;
 
-		/// <summary>
-		/// Id of the template to trigger
-		/// </summary>
+		/// <inheritdoc/>
 		[Required]
 		public TemplateId TemplateId { get; set; }
 
-		/// <summary>
-		/// Whether to use the default change for the template rather than the change for the parent job.
-		/// </summary>
+		/// <inheritdoc/>
 		public bool UseDefaultChangeForTemplate { get; set; }
 	}
 

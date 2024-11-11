@@ -10,6 +10,7 @@ using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using HordeServer.Acls;
 using HordeServer.Commits;
+using HordeServer.Jobs;
 using HordeServer.Jobs.Schedules;
 using HordeServer.Server;
 using HordeServer.Utilities;
@@ -115,9 +116,18 @@ namespace HordeServer.Streams
 			}
 
 			public TemplateId Id => _config.Id;
+			public ITemplate Template => throw new NotImplementedException();
 			public TemplateRefConfig Config => _config;
 			public ISchedule? Schedule => _schedule;
 			public IReadOnlyList<ITemplateStep> StepStates => (IReadOnlyList<ITemplateStep>?)_document.StepStates ?? Array.Empty<ITemplateStep>();
+
+			bool ITemplateRef.ShowUgsBadges => _config.ShowUgsBadges;
+			bool ITemplateRef.ShowUgsAlerts => _config.ShowUgsAlerts;
+			string? ITemplateRef.NotificationChannel => _config.NotificationChannel;
+			string? ITemplateRef.NotificationChannelFilter => _config.NotificationChannelFilter;
+			string? ITemplateRef.TriageChannel => _config.TriageChannel;
+			IReadOnlyList<IChainedJobTemplate>? ITemplateRef.ChainedJobs => _config.ChainedJobs;
+			IReadOnlyList<IChangeQuery>? ITemplateRef.DefaultChange => _config.DefaultChange;
 		}
 
 		class Schedule : ISchedule

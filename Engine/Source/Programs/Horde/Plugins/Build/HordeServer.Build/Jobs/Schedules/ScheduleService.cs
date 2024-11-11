@@ -366,6 +366,12 @@ namespace HordeServer.Jobs.Schedules
 				return;
 			}
 
+			TemplateRefConfig? templateRefConfig;
+			if (!streamConfig.TryGetTemplate(templateRef.Id, out templateRefConfig))
+			{
+				return;
+			}
+
 			// Minimum changelist number, inclusive
 			CommitIdWithOrder? minCommitId = schedule.LastTriggerCommitId;
 			bool includeMinCommitId = !schedule.RequireSubmittedChange;
@@ -483,7 +489,7 @@ namespace HordeServer.Jobs.Schedules
 			}
 
 			// Get the matching template
-			ITemplate template = await _templateCollection.GetOrAddAsync(templateRef.Config);
+			ITemplate template = await _templateCollection.GetOrAddAsync(templateRefConfig);
 
 			// Register the graph for it
 			IGraph graph = await _graphs.AddAsync(template, cancellationToken);
@@ -502,7 +508,7 @@ namespace HordeServer.Jobs.Schedules
 			{
 				cancellationToken.ThrowIfCancellationRequested();
 
-				CreateJobOptions options = new CreateJobOptions(templateRef.Config);
+				CreateJobOptions options = new CreateJobOptions(templateRefConfig);
 				options.Priority = template.Priority;
 				template.GetDefaultParameters(options.Parameters, true);
 				template.GetArgumentsForParameters(options.Parameters, options.Arguments);

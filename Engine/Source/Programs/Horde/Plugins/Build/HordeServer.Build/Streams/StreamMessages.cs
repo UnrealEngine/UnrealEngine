@@ -465,7 +465,7 @@ namespace HordeServer.Streams
 		/// <summary>
 		/// List of templates to trigger
 		/// </summary>
-		public List<ChainedJobTemplateConfig>? ChainedJobs { get; set; }
+		public List<GetChainedJobTemplateResponse>? ChainedJobs { get; set; }
 
 		/// <summary>
 		/// List of step states
@@ -496,15 +496,48 @@ namespace HordeServer.Streams
 		{
 			Id = id.ToString();
 			Hash = template.Hash.ToString();
-			ShowUgsBadges = templateRef.Config.ShowUgsBadges;
-			ShowUgsAlerts = templateRef.Config.ShowUgsAlerts;
-			NotificationChannel = templateRef.Config.NotificationChannel;
-			NotificationChannelFilter = templateRef.Config.NotificationChannelFilter;
+			ShowUgsBadges = templateRef.ShowUgsBadges;
+			ShowUgsAlerts = templateRef.ShowUgsAlerts;
+			NotificationChannel = templateRef.NotificationChannel;
+			NotificationChannelFilter = templateRef.NotificationChannelFilter;
 			Schedule = (templateRef.Schedule != null) ? new GetScheduleResponse(templateRef.Schedule, schedulerTimeZone) : null;
-			ChainedJobs = (templateRef.Config.ChainedJobs != null && templateRef.Config.ChainedJobs.Count > 0) ? templateRef.Config.ChainedJobs : null;
+			ChainedJobs = (templateRef.ChainedJobs != null && templateRef.ChainedJobs.Count > 0) ? templateRef.ChainedJobs.ConvertAll(x => new GetChainedJobTemplateResponse(x)) : null;
 			StepStates = stepStates;
-			DefaultChange = templateRef.Config.DefaultChange?.ConvertAll(x => new ChangeQueryMessage(x));
+			DefaultChange = templateRef.DefaultChange?.ConvertAll(x => new ChangeQueryMessage(x));
 			CanRun = canRun;
+		}
+	}
+
+	/// <summary>
+	/// Trigger for another template
+	/// </summary>
+	public class GetChainedJobTemplateResponse : IChainedJobTemplate
+	{
+		/// <inheritdoc/>
+		public string Trigger { get; set; }
+
+		/// <inheritdoc/>
+		public TemplateId TemplateId { get; set; }
+
+		/// <inheritdoc/>
+		public bool UseDefaultChangeForTemplate { get; set; }
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public GetChainedJobTemplateResponse()
+		{
+			Trigger = String.Empty;
+		}
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public GetChainedJobTemplateResponse(IChainedJobTemplate other)
+		{
+			Trigger = other.Trigger;
+			TemplateId = other.TemplateId;
+			UseDefaultChangeForTemplate = other.UseDefaultChangeForTemplate;
 		}
 	}
 

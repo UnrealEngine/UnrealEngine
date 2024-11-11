@@ -18,62 +18,62 @@ namespace EpicGames.Horde.Jobs.Templates
 		/// <summary>
 		/// Hash of this template
 		/// </summary>
-		public ContentHash Hash { get; }
+		ContentHash Hash { get; }
 
 		/// <summary>
 		/// Name of the template.
 		/// </summary>
-		public string Name { get; }
+		string Name { get; }
 
 		/// <summary>
 		/// Description for the template
 		/// </summary>
-		public string? Description { get; }
+		string? Description { get; }
 
 		/// <summary>
 		/// Priority of this job
 		/// </summary>
-		public Priority? Priority { get; }
+		Priority? Priority { get; }
 
 		/// <summary>
 		/// Whether to allow preflights for this job type
 		/// </summary>
-		public bool AllowPreflights { get; }
+		bool AllowPreflights { get; }
 
 		/// <summary>
 		/// Whether to always issues for jobs using this template
 		/// </summary>
-		public bool UpdateIssues { get; }
+		bool UpdateIssues { get; }
 
 		/// <summary>
 		/// Whether to promote issues by default for jobs using this template
 		/// </summary>
-		public bool PromoteIssuesByDefault { get; }
+		bool PromoteIssuesByDefault { get; }
 
 		/// <summary>
 		/// Agent type to use for parsing the job state
 		/// </summary>
-		public string? InitialAgentType { get; }
+		string? InitialAgentType { get; }
 
 		/// <summary>
 		/// Path to a file within the stream to submit to generate a new changelist for jobs
 		/// </summary>
-		public string? SubmitNewChange { get; }
+		string? SubmitNewChange { get; }
 
 		/// <summary>
 		/// Description for new changelists
 		/// </summary>
-		public string? SubmitDescription { get; }
+		string? SubmitDescription { get; }
 
 		/// <summary>
 		/// Optional predefined user-defined properties for this job
 		/// </summary>
-		public IReadOnlyList<string> Arguments { get; }
+		IReadOnlyList<string> Arguments { get; }
 
 		/// <summary>
 		/// Parameters for this template
 		/// </summary>
-		public IReadOnlyList<ITemplateParameter> Parameters { get; }
+		IReadOnlyList<ITemplateParameter> Parameters { get; }
 	}
 
 	/// <summary>

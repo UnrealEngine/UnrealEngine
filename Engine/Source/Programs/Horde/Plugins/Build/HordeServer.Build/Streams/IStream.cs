@@ -401,9 +401,29 @@ namespace HordeServer.Streams
 		TemplateId Id { get; }
 
 		/// <summary>
-		/// Configuration of this template ref
+		/// Whether to show badges in UGS for these jobs
 		/// </summary>
-		TemplateRefConfig Config { get; }
+		bool ShowUgsBadges { get; }
+
+		/// <summary>
+		/// Whether to show alerts in UGS for these jobs
+		/// </summary>
+		bool ShowUgsAlerts { get; }
+
+		/// <summary>
+		/// Notification channel for this template. Overrides the stream channel if set.
+		/// </summary>
+		string? NotificationChannel { get; }
+
+		/// <summary>
+		/// Notification channel filter for this template. Can be a combination of "Success", "Failure" and "Warnings" separated by pipe characters.
+		/// </summary>
+		string? NotificationChannelFilter { get; }
+
+		/// <summary>
+		/// Triage channel for this template. Overrides the stream channel if set.
+		/// </summary>
+		string? TriageChannel { get; }
 
 		/// <summary>
 		/// List of schedules for this template
@@ -411,9 +431,40 @@ namespace HordeServer.Streams
 		ISchedule? Schedule { get; }
 
 		/// <summary>
+		/// List of chained job triggers
+		/// </summary>
+		IReadOnlyList<IChainedJobTemplate>? ChainedJobs { get; }
+
+		/// <summary>
 		/// List of template step states
 		/// </summary>
 		IReadOnlyList<ITemplateStep> StepStates { get; }
+
+		/// <summary>
+		/// Default change to use for this job
+		/// </summary>
+		IReadOnlyList<IChangeQuery>? DefaultChange { get; }
+	}
+
+	/// <summary>
+	/// Trigger for another template
+	/// </summary>
+	public interface IChainedJobTemplate
+	{
+		/// <summary>
+		/// Name of the target that needs to complete before starting the other template
+		/// </summary>
+		string Trigger { get; }
+
+		/// <summary>
+		/// Id of the template to trigger
+		/// </summary>
+		TemplateId TemplateId { get; }
+
+		/// <summary>
+		/// Whether to use the default change for the template rather than the change for the parent job.
+		/// </summary>
+		bool UseDefaultChangeForTemplate { get; }
 	}
 
 	/// <summary>
