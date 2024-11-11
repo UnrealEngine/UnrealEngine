@@ -180,7 +180,7 @@ void FObjectProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value,
 			Slot << (*ObjectPtr);
 		}
 #if !(UE_BUILD_TEST || UE_BUILD_SHIPPING) 
-		if (UnderlyingArchive.IsLoading() || UnderlyingArchive.IsModifyingWeakAndStrongReferences())
+		if (!UnderlyingArchive.IsSaving())
 		{
 			CheckValidObject(Value, CurrentValue);
 		}
@@ -223,11 +223,8 @@ void FObjectProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value,
 				//        to accommodate this (as it depends on finding itself as the set value)
 #endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 
-				if (UnderlyingArchive.IsLoading() || UnderlyingArchive.IsModifyingWeakAndStrongReferences())
-				{
-					TObjectPtr<UObject> CurrentValue(*ObjectPtr);
-					CheckValidObject(Value, CurrentValue);
-				}
+				TObjectPtr<UObject> CurrentValue(*ObjectPtr);
+				CheckValidObject(Value, CurrentValue);
 			}
 		}
 		else
@@ -324,10 +321,7 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 		//        to accommodate this (as it depends on finding itself as the set value)
 #endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 
-		if (SerializingArchive.IsLoading() || SerializingArchive.IsModifyingWeakAndStrongReferences())
-		{
-			CheckValidObject(Value, ObjectValue);
-		}
+		CheckValidObject(Value, ObjectValue);
 	}
 }
 
