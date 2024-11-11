@@ -9,10 +9,14 @@ public class WorkspaceMenuStructure : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"Core",
-				"EditorStyle",
 				"SlateCore",
 				"Slate"
 			}
 		);
+		
+		if (Target.bCompileAgainstEditor)
+		{
+			PublicDependencyModuleNames.Add("EditorStyle");
+		}
 	}
 }

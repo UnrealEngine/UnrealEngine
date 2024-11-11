@@ -3,7 +3,9 @@
 #include "WorkspaceMenuStructureModule.h"
 
 #include "Framework/Docking/WorkspaceItem.h"
+#if WITH_EDITOR
 #include "Interfaces/IEditorStyleModule.h"
+#endif
 #include "Internationalization/Internationalization.h"
 #include "Misc/AssertionMacros.h"
 #include "Styling/AppStyle.h"
@@ -221,8 +223,10 @@ private:
 
 void FWorkspaceMenuStructureModule::StartupModule()
 {
+#if WITH_EDITOR
 	// The workspace menu categories rely on icons from the editor style.
 	FModuleManager::LoadModuleChecked<IEditorStyleModule>("EditorStyle");
+#endif
 
 	WorkspaceMenuStructure = MakeShareable(new FWorkspaceMenuStructure);
 }
