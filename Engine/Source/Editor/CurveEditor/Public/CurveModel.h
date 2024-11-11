@@ -192,12 +192,48 @@ public:
 public:
 
 	/**
-	 * Retrieve all key attributes that pertain to the specified input key handles
+	 * Retrieve ALL key attributes that pertain to the specified input key handles.
+	 *
+	 * This function is legacy. Prefer use of GetKeyAttributesIncludingAutoComputed or GetKeyAttributesExcludingAutoComputed.
+	 * @see GetKeyAttributesIncludingAutoComputed (introduced 5.6).
 	 *
 	 * @param InKeys                Array of key handles to get attributes for
 	 * @param OutAttributes         Array to receive key attributes, one per index of InKeys
 	 */
 	virtual void GetKeyAttributes(TArrayView<const FKeyHandle> InKeys, TArrayView<FKeyAttributes> OutAttributes) const
+	{}
+
+	/**
+	 * Gets the value of ALL attributes including those that are auto-computed.
+	 * Use this version if you want to know values e.g. the tangents or weights. Useful for UI code that visualizes tangents.
+	 * The result is not intended to be passed to SetKeyAttributes; calling SetKeyAttributes would correct the passed in attributes to reflect the user settings.
+	 *
+	 * Typically, attributes reflect the settings that the user has manually configured for the keys, so certain attributes may remain unset.
+	 * For instance, when TangentMode == RCTM_Auto, tangents and weights are automatically computed, meaning attributes like ArriveTangent are not explicitly set.
+	 * Setting ArriveTangent would imply a user-defined value, which is incompatible with TangentMode == RCTM_Auto.
+	 *
+	 * In some situations, you don't want to know the values the user has set but the values as they would be used for evaluation, e.g. tangents,
+	 * weights, etc. For these cases, you can use GetKeyAttributesIncludingAutoComputed.
+	 */
+	virtual void GetKeyAttributesIncludingAutoComputed(TArrayView<const FKeyHandle> InKeys, TArrayView<FKeyAttributes> OutAttributes) const
+	{
+		GetKeyAttributes(InKeys, OutAttributes);
+	}
+
+	/**
+	 * Gets the attributes set by the user. This specifically excludes auto-computed values.
+	 * Use this version if you want the "true" state of the keys. You can pass the result of this to SetKeyAttributes. Useful e.g. for copy-pasting keys.
+	 * 
+	 * Typically, attributes reflect the settings that the user has manually configured for the keys, so certain attributes may remain unset.
+	 * For instance, when TangentMode == RCTM_Auto, tangents and weights are automatically computed, meaning attributes like ArriveTangent are not explicitly set.
+	 * Setting ArriveTangent would imply a user-defined value, which is incompatible with TangentMode == RCTM_Auto.
+	 *
+	 * This function returns only user-set values.
+	 *  
+	 * @param InKeys                Array of key handles to get attributes for
+	 * @param OutAttributes         Array to receive key attributes, one per index of InKeys
+	 */
+	virtual void GetKeyAttributesExcludingAutoComputed(TArrayView<const FKeyHandle> InKeys, TArrayView<FKeyAttributes> OutAttributes) const
 	{}
 
 	/**

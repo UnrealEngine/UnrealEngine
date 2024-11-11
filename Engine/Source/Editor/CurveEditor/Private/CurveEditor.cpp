@@ -1403,7 +1403,8 @@ void FCurveEditor::CopySelection() const
 					TArrayView<const FKeyHandle> KeyHandles = Pair.Value.AsArray();
 
 					Curve->GetKeyPositions(KeyHandles, CopyableCurveKeys->KeyPositions);
-					Curve->GetKeyAttributes(KeyHandles, CopyableCurveKeys->KeyAttributes);
+					// We need to get the attributes as they were specified by the user: so call the version that skips auto-computed values.
+					Curve->GetKeyAttributesExcludingAutoComputed(KeyHandles, CopyableCurveKeys->KeyAttributes);
 
 					for (int KeyIndex = 0; KeyIndex < CopyableCurveKeys->KeyPositions.Num(); ++KeyIndex)
 					{
