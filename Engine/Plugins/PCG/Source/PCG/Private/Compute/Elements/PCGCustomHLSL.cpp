@@ -422,7 +422,7 @@ bool UPCGCustomHLSLSettings::ComputeOutputPinDataDesc(const UPCGPin* OutputPin, 
 								const bool bIsString = InputAttributeDesc.Type == EPCGKernelAttributeType::StringKey || InputAttributeDesc.Type == EPCGKernelAttributeType::Name;
 								if (bIsString && InputAttributeDesc.Name == AttributeDesc.Name)
 								{
-									AttributeDesc.UniqueStringKeys.Append(InputAttributeDesc.UniqueStringKeys);
+									AttributeDesc.AddUniqueStringKeys(InputAttributeDesc.GetUniqueStringKeys());
 									bFoundMatchingAttribute = true;
 									break;
 								}
@@ -444,7 +444,7 @@ bool UPCGCustomHLSLSettings::ComputeOutputPinDataDesc(const UPCGPin* OutputPin, 
 								{
 									if (InputAttributeDesc.Type == EPCGKernelAttributeType::StringKey || InputAttributeDesc.Type == EPCGKernelAttributeType::Name)
 									{
-										AttributeDesc.UniqueStringKeys.Append(InputAttributeDesc.UniqueStringKeys);
+										AttributeDesc.AddUniqueStringKeys(InputAttributeDesc.GetUniqueStringKeys());
 									}
 								}
 							}

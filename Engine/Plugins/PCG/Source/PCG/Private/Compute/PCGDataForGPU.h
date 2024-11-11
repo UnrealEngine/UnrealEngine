@@ -92,6 +92,7 @@ protected:
 /** Data description for a metadata attribute. Stores identifying name and type as well as the unique attribute ID. */
 struct FPCGKernelAttributeDesc
 {
+public:
 	FPCGKernelAttributeDesc() = default;
 
 	explicit FPCGKernelAttributeDesc(int32 InIndex, EPCGKernelAttributeType InType, FName InName)
@@ -109,6 +110,13 @@ struct FPCGKernelAttributeDesc
 	{
 	}
 
+	const TArray<int32>& GetUniqueStringKeys() const { return UniqueStringKeys; }
+
+	void AddUniqueStringKeys(const TArray<int32>& InOtherStringKeys);
+
+	bool operator==(const FPCGKernelAttributeDesc& Other) const;
+
+public:
 	// Attribute Id
 	int32 Index = INDEX_NONE;
 
@@ -116,10 +124,9 @@ struct FPCGKernelAttributeDesc
 
 	FName Name = NAME_None;
 
+private:
 	/* All possible string keys arriving on this attribute (string keys are indices into the string table in the data binding). */
 	TArray<int32> UniqueStringKeys;
-
-	bool operator==(const FPCGKernelAttributeDesc& Other) const;
 };
 
 /** Data description for a single data object (UPCGData). */

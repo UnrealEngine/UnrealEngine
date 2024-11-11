@@ -414,7 +414,7 @@ bool FPCGComputeGraphElement::SetupProceduralISMComponents(FPCGContext* InContex
 						}
 
 						SelectorAttributeId = AttributeDesc.Index;
-						UniqueStringKeys.Append(AttributeDesc.UniqueStringKeys);
+						UniqueStringKeys.Append(AttributeDesc.GetUniqueStringKeys());
 					}
 				}
 			}

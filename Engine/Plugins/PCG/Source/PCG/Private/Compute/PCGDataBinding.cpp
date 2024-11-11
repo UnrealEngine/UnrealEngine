@@ -215,7 +215,7 @@ void UPCGDataBinding::DebugLogDataDescriptions()
 				const FPCGKernelAttributeDesc& AttributeDesc = DataDesc.AttributeDescs[AttributeIndex];
 
 				FString UniqueStringKeys;
-				for (int32 StringKey : AttributeDesc.UniqueStringKeys)
+				for (int32 StringKey : AttributeDesc.GetUniqueStringKeys())
 				{
 					UniqueStringKeys += TEXT(", ");
 					UniqueStringKeys += FString::Format(TEXT("{0}"), { StringKey });

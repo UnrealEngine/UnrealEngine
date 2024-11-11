@@ -161,7 +161,7 @@ bool UPCGAnimBankMeshSpawnerSettings::ComputeOutputPinDataDesc(const UPCGPin* Ou
 					{
 						if (InputAttrDesc.Name == SelectorByAttribute->AttributeName)
 						{
-							for (int32 InputStringKey : InputAttrDesc.UniqueStringKeys)
+							for (int32 InputStringKey : InputAttrDesc.GetUniqueStringKeys())
 							{
 								UniqueStringKeys.AddUnique(InputStringKey);
 							}

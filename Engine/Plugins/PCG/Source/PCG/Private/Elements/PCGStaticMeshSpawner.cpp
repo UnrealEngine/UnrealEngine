@@ -152,7 +152,7 @@ bool UPCGStaticMeshSpawnerSettings::ComputeOutputPinDataDesc(const UPCGPin* Outp
 					{
 						if (InputAttrDesc.Name == SelectorByAttribute->AttributeName)
 						{
-							for (int32 InputStringKey : InputAttrDesc.UniqueStringKeys)
+							for (int32 InputStringKey : InputAttrDesc.GetUniqueStringKeys())
 							{
 								UniqueStringKeys.AddUnique(InputStringKey);
 							}

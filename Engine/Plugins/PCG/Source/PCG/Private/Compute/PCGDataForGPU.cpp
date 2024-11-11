@@ -673,6 +673,14 @@ void FPCGKernelAttributeTable::DebugLog()
 }
 #endif
 
+void FPCGKernelAttributeDesc::AddUniqueStringKeys(const TArray<int32>& InOtherStringKeys)
+{
+	for (int32 OtherStringKey : InOtherStringKeys)
+	{
+		UniqueStringKeys.AddUnique(OtherStringKey);
+	}
+}
+
 bool FPCGKernelAttributeDesc::operator==(const FPCGKernelAttributeDesc& Other) const
 {
 	return Index == Other.Index && Type == Other.Type && Name == Other.Name;
