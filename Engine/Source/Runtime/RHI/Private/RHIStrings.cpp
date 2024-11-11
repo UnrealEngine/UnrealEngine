@@ -325,6 +325,7 @@ FString GetBufferUsageFlagsName(EBufferUsageFlags BufferUsage)
 		case BUF_ShaderResource:		return TEXT("BUF_ShaderResource");
 		case BUF_KeepCPUAccessible:		return TEXT("BUF_KeepCPUAccessible");
 		case BUF_FastVRAM:				return TEXT("BUF_FastVRAM");
+		case EBufferUsageFlags::NNE:	return TEXT("BUF_NNE");
 		case BUF_Shared:				return TEXT("BUF_Shared");
 		case BUF_AccelerationStructure:	return TEXT("BUF_AccelerationStructure");
 		case BUF_VertexBuffer:			return TEXT("BUF_VertexBuffer");
@@ -335,6 +336,7 @@ FString GetBufferUsageFlagsName(EBufferUsageFlags BufferUsage)
 		case BUF_RayTracingScratch:		return TEXT("BUF_RayTracingScratch");
 		case BUF_NullResource:			return TEXT("BUF_NullResource");
 		case BUF_UniformBuffer:			return TEXT("BUF_UniformBuffer");
+		case BUF_ReservedResource:		return TEXT("BUF_ReservedResource");
 		}
 	});
 }
