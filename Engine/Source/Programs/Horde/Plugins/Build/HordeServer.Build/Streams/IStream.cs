@@ -9,7 +9,6 @@ using EpicGames.Horde.Projects;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using Horde.Common.Rpc;
-using HordeServer.Commits;
 using HordeServer.Jobs.Schedules;
 
 namespace HordeServer.Streams

@@ -11,7 +11,6 @@ using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Streams;
 using HordeCommon.Rpc.Messages;
 using HordeServer.Agents;
-using HordeServer.Commits;
 using HordeServer.Jobs;
 using HordeServer.Jobs.Templates;
 using HordeServer.Logs;

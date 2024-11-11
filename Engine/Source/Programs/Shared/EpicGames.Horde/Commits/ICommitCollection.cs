@@ -1,10 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-using EpicGames.Horde.Commits;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using EpicGames.Horde.Jobs.Templates;
-using EpicGames.Perforce;
 
-namespace HordeServer.Commits
+namespace EpicGames.Horde.Commits
 {
 	/// <summary>
 	/// VCS abstraction. Provides information about commits to a particular stream.
@@ -113,7 +116,7 @@ namespace HordeServer.Commits
 			ICommit? commit = await commitCollection.FindAsync(null, null, maxResults: 1, cancellationToken: cancellationToken).FirstOrDefaultAsync(cancellationToken);
 			if (commit == null)
 			{
-				throw new PerforceException("No changes found for stream.");
+				throw new Exception("No changes found for stream.");
 			}
 			return commit;
 		}

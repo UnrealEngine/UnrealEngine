@@ -12,7 +12,6 @@ using EpicGames.Horde.Commits;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using EpicGames.Perforce;
-using HordeServer.Commits;
 using HordeServer.Streams;
 using HordeServer.Users;
 using HordeServer.Utilities;

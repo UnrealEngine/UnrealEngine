@@ -5,7 +5,6 @@ using EpicGames.Core;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
-using HordeServer.Commits;
 using HordeServer.Perforce;
 using HordeServer.Streams;
 using HordeServer.Users;
@@ -34,10 +33,10 @@ namespace HordeServer.Tests.Stubs.Services
 		public class Commit : ICommit
 		{
 			public StreamId StreamId { get; }
-			
+
 			public int Number { get; }
 			CommitIdWithOrder ICommit.Id => CommitIdWithOrder.FromPerforceChange(Number);
-	
+
 			public int OriginalChange { get; }
 			CommitIdWithOrder ICommit.OriginalCommitId => CommitIdWithOrder.FromPerforceChange(OriginalChange);
 

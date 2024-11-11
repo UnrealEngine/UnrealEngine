@@ -8,7 +8,6 @@ using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using EpicGames.Perforce;
 using EpicGames.Redis;
-using HordeServer.Commits;
 using HordeServer.Server;
 using HordeServer.Streams;
 using HordeServer.Users;
@@ -790,7 +789,7 @@ namespace HordeServer.Perforce
 
 						Task task = updateEvent.Task;
 
-						await foreach(ICommit commit in FindCachedCommitsInAscendingOrderAsync(minChange, tags, cancellationToken))
+						await foreach (ICommit commit in FindCachedCommitsInAscendingOrderAsync(minChange, tags, cancellationToken))
 						{
 							yield return commit;
 							minChange = commit.Id.GetPerforceChange();
