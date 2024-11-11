@@ -2,8 +2,6 @@
 
 #pragma once
 
-#if ELECTRA_HTTPSTREAM_GENERIC_UE
-
 #include "CoreMinimal.h"
 #include "Templates/SharedPointer.h"
 #include "ParameterDictionary.h"
@@ -19,5 +17,3 @@ public:
 };
 
 typedef FPlatformElectraHTTPStreamGeneric FPlatformElectraHTTPStream;
-
-#endif // ELECTRA_HTTPSTREAM_GENERIC_UE

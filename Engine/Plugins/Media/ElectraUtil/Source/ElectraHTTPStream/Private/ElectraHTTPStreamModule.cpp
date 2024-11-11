@@ -6,7 +6,7 @@
 #include "Modules/ModuleManager.h"
 #include "IElectraHTTPStreamModule.h"
 
-#include "PlatformElectraHTTPStream.h"
+#include "Generic/GenericElectraHTTPStream.h"
 
 #define LOCTEXT_NAMESPACE "ElectraHTTPStreamModule"
 

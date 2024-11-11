@@ -2,8 +2,6 @@
 
 #include "Generic/GenericElectraHTTPStream.h"
 
-#if ELECTRA_HTTPSTREAM_GENERIC_UE
-
 #include "Http.h"
 
 #include "HAL/IConsoleManager.h"
@@ -864,5 +862,3 @@ TSharedPtr<IElectraHTTPStream, ESPMode::ThreadSafe> FPlatformElectraHTTPStreamGe
 	}
 	return New;
 }
-
-#endif // ELECTRA_HTTPSTREAM_GENERIC_UE
