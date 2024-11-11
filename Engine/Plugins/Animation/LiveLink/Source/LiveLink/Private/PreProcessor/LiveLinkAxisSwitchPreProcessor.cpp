@@ -1,13 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PreProcessor/LiveLinkAxisSwitchPreProcessor.h"
+
 #include "Roles/LiveLinkAnimationRole.h"
 #include "Roles/LiveLinkAnimationTypes.h"
 #include "Roles/LiveLinkTransformRole.h"
 #include "Roles/LiveLinkTransformTypes.h"
+#include "Roles/LiveLinkLocatorRole.h"
+#include "Roles/LiveLinkLocatorTypes.h"
 #include "UObject/ReleaseObjectVersion.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LiveLinkAxisSwitchPreProcessor)
+
 
 namespace LiveLinkAxisSwitchPreProcessor
 {
@@ -109,6 +113,50 @@ namespace LiveLinkAxisSwitchPreProcessor
 		}
 
 		Transform.SetComponents(NewOrientation.GetNormalized(), NewLocation, NewScale);
+	}
+}
+
+/**
+ * 
+ */
+namespace LiveLinkLocationSwitchPreprocessor
+{
+	float LiveLinkAxisToVectorMember(ELiveLinkAxis InAxis, const FVector& Origin)
+	{
+		const uint8 Value = static_cast<uint8>(InAxis) % 3;
+		return Origin[Value];
+	}
+
+	float AxisSign(ELiveLinkAxis InAxis)
+	{
+		return static_cast<uint8>(InAxis) < 3 ? 1.f : -1.f;
+	}
+
+	ELiveLinkAxis AxisAbs(ELiveLinkAxis InAxis)
+	{
+		const uint8 Value = static_cast<uint8>(InAxis) % 3;
+		return static_cast<ELiveLinkAxis>(Value);
+	} 
+
+	void SwitchTranslation(FVector& Translation, ELiveLinkAxis FrontAxis, ELiveLinkAxis RightAxis, ELiveLinkAxis UpAxis, bool bUseOffsetPosition, FVector OffsetPosition, bool bUseOffsetOrientation, FRotator OffsetOrientation)
+	{
+		FVector Location = Translation;
+		FVector NewLocation;
+		NewLocation[0] = LiveLinkAxisToVectorMember(FrontAxis, Location) * AxisSign(FrontAxis);
+		NewLocation[1] = LiveLinkAxisToVectorMember(RightAxis, Location) * AxisSign(RightAxis);
+		NewLocation[2] = LiveLinkAxisToVectorMember(UpAxis, Location) * AxisSign(UpAxis);
+
+		// Apply any offsets after the remapping
+		if (bUseOffsetPosition)
+		{
+			NewLocation += OffsetPosition;
+		}
+		if (bUseOffsetOrientation)
+		{
+			NewLocation = OffsetOrientation.RotateVector(NewLocation); //Note this is executed after the axes are flipped/swapped
+		}
+
+		Translation = NewLocation;
 	}
 }
 
@@ -244,3 +292,43 @@ void ULiveLinkTransformAxisSwitchPreProcessor::Serialize(FArchive& Ar)
 #endif
 }
 
+/**
+ * ULiveLinkTransformAxisSwitchPreProcessor::FLiveLinkLocatorAxisSwitchPreProcessorWorker
+ */
+
+TSubclassOf<ULiveLinkRole> ULiveLinkLocatorAxisSwitchPreProcessor::FLiveLinkLocatorAxisSwitchPreProcessorWorker::GetRole() const
+	{
+		return ULiveLinkLocatorRole::StaticClass();
+	}
+
+bool ULiveLinkLocatorAxisSwitchPreProcessor::FLiveLinkLocatorAxisSwitchPreProcessorWorker::PreProcessFrame(FLiveLinkFrameDataStruct& InOutFrame) const
+{
+	FLiveLinkLocatorFrameData& LocatorData = *InOutFrame.Cast<FLiveLinkLocatorFrameData>();
+
+	for (FVector& Location : LocatorData.Locators)
+	{
+		LiveLinkLocationSwitchPreprocessor::SwitchTranslation(Location, FrontAxis, RightAxis, UpAxis, bUseOffsetPosition, OffsetPosition, bUseOffsetOrientation, OffsetOrientation);
+	}
+	return true;
+}
+
+ULiveLinkFramePreProcessor::FWorkerSharedPtr ULiveLinkLocatorAxisSwitchPreProcessor::FetchWorker()
+{
+	if (!Instance.IsValid())
+	{
+		Instance = MakeShared<FLiveLinkLocatorAxisSwitchPreProcessorWorker, ESPMode::ThreadSafe>();
+		Instance->FrontAxis = FrontAxis;
+		Instance->RightAxis = RightAxis;
+		Instance->UpAxis = UpAxis;
+		Instance->bUseOffsetPosition = bUseOffsetPosition;
+		Instance->bUseOffsetOrientation = bUseOffsetOrientation;
+		Instance->OffsetPosition = OffsetPosition;
+		Instance->OffsetOrientation = OffsetOrientation;
+	}
+	return Instance;
+}
+
+TSubclassOf<ULiveLinkRole> ULiveLinkLocatorAxisSwitchPreProcessor::GetRole() const
+{
+	return ULiveLinkLocatorRole::StaticClass();
+}

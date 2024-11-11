@@ -117,3 +117,26 @@ public:
 	virtual TSubclassOf<ULiveLinkRole> GetRole() const override;
 	virtual ULiveLinkFramePreProcessor::FWorkerSharedPtr FetchWorker() override;
 };
+
+/**
+ * Allows to switch any axis of an incoming locator subject with another axis.
+ * @note For example the Z-Axis of an incoming transform can be set to the (optionally negated) Y-Axis of the transform in UE.
+ * @note This implies that translation, rotation and scale will be affected by switching an axis.
+ */
+UCLASS(meta = (DisplayName = "Locator Axis Switch"))
+class LIVELINK_API ULiveLinkLocatorAxisSwitchPreProcessor : public ULiveLinkTransformAxisSwitchPreProcessor
+{
+	GENERATED_BODY()
+
+public:
+	class FLiveLinkLocatorAxisSwitchPreProcessorWorker : public ULiveLinkTransformAxisSwitchPreProcessor::FLiveLinkTransformAxisSwitchPreProcessorWorker
+	{
+	public:
+		virtual TSubclassOf<ULiveLinkRole> GetRole() const override;
+		virtual bool PreProcessFrame(FLiveLinkFrameDataStruct& InOutFrame) const override;
+	};
+
+	public:
+	virtual TSubclassOf<ULiveLinkRole> GetRole() const override;
+	virtual ULiveLinkFramePreProcessor::FWorkerSharedPtr FetchWorker() override;
+};
