@@ -77,6 +77,7 @@ void UGameFeatureOptionalContentInstaller::EnableCellularDownloading(bool bEnabl
 	}
 
 	bAllowCellDownload = bEnable;
+	BundleManager->SetCellularPreference(bAllowCellDownload ? 1 : 0);
 
 	// Update flags on active requests
 	for ( TPair<FString, FGFPInstall>& Pair : ActiveGFPInstalls)

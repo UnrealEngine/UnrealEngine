@@ -37,6 +37,7 @@ public:
 public:
 	virtual void Initialize() override;
 	virtual void Shutdown() override;
+	virtual void SetCellularPreference(int32 Value) override;
 	virtual bool IsGenericImplementation() const override { return false; }
 	bool Tick(float DeltaTime);
 	
@@ -128,6 +129,7 @@ protected:
 	void OnNetworkConnectionChanged(ENetworkConnectionType ConnectionType);
 	FDelegateHandle OnNetworkConnectionChangedDelegateHandle;
 
+	int32 CellularPreference = 0;
 protected:
 	//Used to determine the state of AndroidBackgroundHTTP in our configrules
 	enum class EAndroidBackgroundDownloadConfigRulesSetting : uint8

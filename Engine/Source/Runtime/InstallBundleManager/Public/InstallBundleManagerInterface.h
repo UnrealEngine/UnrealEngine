@@ -191,6 +191,14 @@ public:
 	INSTALLBUNDLEMANAGER_API void UpdateContentRequestFlags(FName BundleName, EInstallBundleRequestFlags AddFlags, EInstallBundleRequestFlags RemoveFlags);
 	virtual void UpdateContentRequestFlags(TArrayView<const FName> BundleNames, EInstallBundleRequestFlags AddFlags, EInstallBundleRequestFlags RemoveFlags) = 0;
 	virtual void SetCellularPreference(int32 Value) = 0;
+	// Unblocks any pending downloads that are waiting for opting into using cellular data.
+	// Semantic wrapper until we get a better API. 
+	virtual void UnblockAnyDownloadsWaitingForCellularOptIn()
+	{
+		// Some platforms like Android clears cellular preference internally after some time,
+		// we need to constantly set it per request to unblock any pending downloads.
+		SetCellularPreference(1);
+	}
 
 	virtual void SetCacheSize(FName CacheName, uint64 CacheSize) = 0;
 

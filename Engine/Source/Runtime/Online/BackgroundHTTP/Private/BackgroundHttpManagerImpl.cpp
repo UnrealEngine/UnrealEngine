@@ -347,13 +347,6 @@ void FBackgroundHttpManagerImpl::CleanUpDataAfterCompletingRequest(const FBackgr
 	}
 }
 
-void FBackgroundHttpManagerImpl::SetCellularPreference(int32 Value)
-{
-#if PLATFORM_ANDROID
-	FAndroidMisc::SetCellularPreference(Value);
-#endif
-}
-
 bool FBackgroundHttpManagerImpl::AssociateWithAnyExistingRequest(const FBackgroundHttpRequestPtr Request)
 {
 	bool bDidAssociateWithExistingRequest = false;

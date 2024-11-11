@@ -178,6 +178,9 @@ void FAndroidPlatformBackgroundHttpManager::Initialize()
 	//and now that we are foregrounded we should wait to do that work until requested again.
 	FUEWorkManagerNativeWrapper::CancelBackgroundWork(BackgroundHTTPWorkID);
 
+	//Update cellular preference in case if download was allowed to go over cellular from notification.
+	CellularPreference = FPlatformMisc::GetCellularPreference();
+
 	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnWorkerStart.BindSP(this, &FAndroidPlatformBackgroundHttpManager::Java_OnWorkerStart);
 	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnWorkerStop.BindSP(this, &FAndroidPlatformBackgroundHttpManager::Java_OnWorkerStop);
 	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnProgress.BindSP(this, &FAndroidPlatformBackgroundHttpManager::Java_OnDownloadProgress);
@@ -185,7 +188,7 @@ void FAndroidPlatformBackgroundHttpManager::Initialize()
 	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnMetrics.BindSP(this, &FAndroidPlatformBackgroundHttpManager::Java_OnDownloadMetrics);
 	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnAllComplete.BindSP(this, &FAndroidPlatformBackgroundHttpManager::Java_OnAllDownloadsComplete);
 	FAndroidBackgroundDownloadDelegates::AndroidBackgroundDownload_OnTickWorkerThread.BindSP(this, &FAndroidPlatformBackgroundHttpManager::Java_OnTick);
-
+ 
 	AndroidBackgroundHTTPManagerDefaultLocalizedText.InitFromIniSettings("AndroidFetchBackgroundDownload");
 	FBackgroundHttpManagerImpl::Initialize();
 }
@@ -209,6 +212,12 @@ bool FAndroidPlatformBackgroundHttpManager::Tick(float DeltaTime)
 	UpdateRequestProgress();
 
 	return true;
+}
+
+void FAndroidPlatformBackgroundHttpManager::SetCellularPreference(int32 Value)
+{
+	CellularPreference = Value;
+	FPlatformMisc::SetCellularPreference(Value);
 }
 
 void FAndroidPlatformBackgroundHttpManager::ActivatePendingRequests()
@@ -241,6 +250,9 @@ void FAndroidPlatformBackgroundHttpManager::ActivatePendingRequests()
 	{
 		UE_CLOG(bHasPendingRequests, LogBackgroundHttpManager, Display, TEXT("Found PendingRequests to activate"));
 		UE_CLOG(bForceActiveRequestsToRequeue, LogBackgroundHttpManager, Display, TEXT("Forcing Found ActiveRequests to requeue"));
+
+		// UEDownloadWorker.java actively reads and _removes_ this setting, so setting it every time we schedule a request.
+		FPlatformMisc::SetCellularPreference(CellularPreference);
 
 		const bool bIsOptional = false;
 
