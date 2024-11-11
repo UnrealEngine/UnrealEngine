@@ -173,7 +173,7 @@ public:
 	virtual IDetailGroup& AddGroup(FName GroupName, const FText& LocalizedDisplayName, bool bForAdvanced = false, bool bStartExpanded = false) = 0;
 
 	/**
-	 * Gets the default propeties of this category
+	 * Gets the default properties of this category
 	 *
 	 * @param OutAllProperties		The list of property handles that will be populated
 	 * @param bSimpleProperties		true to get simple properties

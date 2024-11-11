@@ -1121,7 +1121,7 @@ TEST_CLASS(ObjectBuilder_PostSpawnErrors, "TestFramework.CQTest.Actor")
 		Try("UStructProperty", Struct);
 	}
 
-	TEST_METHOD(SetEnumPropery_PostSpawn_Errors)
+	TEST_METHOD(SetEnumProperty_PostSpawn_Errors)
 	{
 		TObjectBuilder<ATestActorWithProperties> Builder(Spawner);
 		Builder.Spawn();

@@ -149,7 +149,7 @@ public:
 	void SetOnPropertyValueChanged( const FSimpleDelegate& InOnPropertyValueChanged );
 	void SetOnPropertyValueChangedWithData(const TDelegate<void(const FPropertyChangedEvent&)>& InOnPropertyValueChanged);
 	/**
-	 * Sets a delegate to call when the propery value of a child changes
+	 * Sets a delegate to call when the property value of a child changes
 	 */
 	void SetOnChildPropertyValueChanged( const FSimpleDelegate& InOnChildPropertyValueChanged );
 	void SetOnChildPropertyValueChangedWithData(const TDelegate<void(const FPropertyChangedEvent&)>& InOnChildPropertyValueChanged);
@@ -159,7 +159,7 @@ public:
 	void SetOnPropertyValuePreChange(const FSimpleDelegate& InOnPropertyValuePreChange);
 
 	/**
-	 * Sets a delegate to call when the propery value of a child is about to change
+	 * Sets a delegate to call when the property value of a child is about to change
 	 */
 	void SetOnChildPropertyValuePreChange(const FSimpleDelegate& InOnChildPropertyValuePreChange);
 

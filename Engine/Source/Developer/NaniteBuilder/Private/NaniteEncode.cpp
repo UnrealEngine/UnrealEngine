@@ -2907,9 +2907,9 @@ static void WritePages(
 
 		// Write clusters in SOA layout
 		{
-			const uint32 NumClusterFloat4Propeties = sizeof(FPackedCluster) / 16;
-			uint8* Dst = PageWriter.Append_Ptr<uint8>(NumClusterFloat4Propeties * 16 * PackedClusters.Num());
-			for (uint32 float4Index = 0; float4Index < NumClusterFloat4Propeties; float4Index++)
+			const uint32 NumClusterFloat4Properties = sizeof(FPackedCluster) / 16;
+			uint8* Dst = PageWriter.Append_Ptr<uint8>(NumClusterFloat4Properties * 16 * PackedClusters.Num());
+			for (uint32 float4Index = 0; float4Index < NumClusterFloat4Properties; float4Index++)
 			{
 				for (const FPackedCluster& PackedCluster : PackedClusters)
 				{

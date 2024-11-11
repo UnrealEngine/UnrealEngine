@@ -30,7 +30,7 @@ void UE::LevelSnapshots::Private::FPropertyIterator::IterateProperties(UStruct* 
 			
 		if (!HandleStructProperty(*PropertyIt, PropertyCallback, StructCallback))
 		{
-			HandleCollectionPropeties(*PropertyIt, PropertyCallback, StructCallback);
+			HandleCollectionProperties(*PropertyIt, PropertyCallback, StructCallback);
 		}
 	}
 }
@@ -45,7 +45,7 @@ bool UE::LevelSnapshots::Private::FPropertyIterator::HandleStructProperty(FPrope
 	return false;
 }
 
-void UE::LevelSnapshots::Private::FPropertyIterator::HandleCollectionPropeties(FProperty* Property, TFunctionRef<void(FProperty*)> PropertyCallback, TFunctionRef<void(UStruct*)> StructCallback)
+void UE::LevelSnapshots::Private::FPropertyIterator::HandleCollectionProperties(FProperty* Property, TFunctionRef<void(FProperty*)> PropertyCallback, TFunctionRef<void(UStruct*)> StructCallback)
 {
 	if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 	{

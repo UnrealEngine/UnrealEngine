@@ -49,7 +49,7 @@ private:
 	TSharedPtr<IPropertyHandle> BoneNameProperty;
 	TSharedPtr<IPropertyHandle> IncludeBoneProperty;
 
-	// Parent propery, as array to identify repeated values.
+	// Parent property, as array to identify repeated values.
 	TSharedPtr<IPropertyHandleArray> ParentArrayProperty;
 
 	// Widget to select the bone to remove

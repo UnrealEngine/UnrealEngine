@@ -227,7 +227,7 @@ struct FRawDistribution
 	/**
 	 * Return the UDistribution* variable if the given StructProperty
 	 * points to a FRawDistribution* struct
-	 * @param Property Some UStructProperyy
+	 * @param Property Some UStructProperty
 	 * @param Data Memory that owns the property
 	 * @return The UDisitribution* object if this is a FRawDistribution* struct, 
 	 *         or NULL otherwise

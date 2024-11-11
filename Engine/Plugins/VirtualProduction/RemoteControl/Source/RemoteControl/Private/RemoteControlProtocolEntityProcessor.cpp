@@ -345,7 +345,7 @@ namespace UE::RemoteControl::ProtocolEntityProcessor
 			}
 			else if (FNumericProperty* NumericProperty = CastField<FNumericProperty>(Property))
 			{
-				if (FFloatProperty* FloatPropery = CastField<FFloatProperty>(Property))
+				if (FFloatProperty* FloatProperty = CastField<FFloatProperty>(Property))
 				{
 					const float* ValuePtr = Property->ContainerPtrToValuePtr<float>(Outer);
 					const float FloatValue = ValuePtr ? *ValuePtr : 0.f;

@@ -33,7 +33,7 @@ private:
 	// Property to change after bone has been picked
 	TSharedPtr<IPropertyHandle> BoneNameProperty;
 
-	// Parent propery, as array to identify repeated values.
+	// Parent property, as array to identify repeated values.
 	TSharedPtr<IPropertyHandleArray> ParentArrayProperty;
 
 	TSharedPtr<SBoneSelectionWidget> SelectionWidget;

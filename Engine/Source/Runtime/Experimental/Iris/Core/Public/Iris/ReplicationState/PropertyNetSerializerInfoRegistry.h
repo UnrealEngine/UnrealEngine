@@ -123,7 +123,7 @@ struct TSimplePropertyNetSerializerInfo : public FPropertyNetSerializerInfo
 	virtual FNetSerializerConfig* BuildNetSerializerConfig(void* NetSerializerConfigBuffer, const FProperty* Property) const override { return new (NetSerializerConfigBuffer) ConfigType; }
 };
 
-// Helper to implement simple default PropetyNetSerializerInfo for structs
+// Helper to implement simple default PropertyNetSerializerInfo for structs
 struct FNamedStructPropertyNetSerializerInfo : public TSimplePropertyNetSerializerInfo<FStructProperty>
 {
 	typedef TSimplePropertyNetSerializerInfo<FStructProperty> Super;

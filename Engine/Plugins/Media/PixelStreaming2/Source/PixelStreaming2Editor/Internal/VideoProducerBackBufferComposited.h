@@ -27,7 +27,7 @@ namespace UE::EditorPixelStreaming2
 		FOnFrameSizeChanged OnFrameSizeChanged;
 
 	private:
-		// Our class to keep window and texture information. Use of this struct prevents SWindow propeties being updated composition as well
+		// Our class to keep window and texture information. Use of this struct prevents SWindow properties being updated composition as well
 		// as preventing deletion of our staging textures pre composition
 		class FTexturedWindow
 		{

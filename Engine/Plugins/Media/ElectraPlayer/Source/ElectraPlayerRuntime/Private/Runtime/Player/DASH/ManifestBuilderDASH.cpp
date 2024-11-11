@@ -189,7 +189,7 @@ namespace DASHUrlHelpers
 	}
 
 	/**
-	 * Collects UrlQueryInfo and/or ExtUrlQueryInfo/ExtHttpHeaderInfo elements from EssentialProperty and SupplementalPropery elements
+	 * Collects UrlQueryInfo and/or ExtUrlQueryInfo/ExtHttpHeaderInfo elements from EssentialProperty and SupplementalProperty elements
 	 * beginning at the specified element up the MPD hierarchy.
 	 * At most one element matching the requested type will be returned per hierarchy level in accordance with the specification (see I.2.1).
 	 * Results are added in hierarchy order, eg. MPD, Period, Adaptation, Representation

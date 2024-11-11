@@ -289,7 +289,7 @@ ARecastNavMesh::~ARecastNavMesh()
 }
 
 #if WITH_EDITOR
-bool ARecastNavMesh::CanEditChange(const FProperty* InPropery) const
+bool ARecastNavMesh::CanEditChange(const FProperty* InProperty) const
 {
 	return false;
 }

@@ -1041,8 +1041,8 @@ void UNiagaraDataInterfaceUObjectPropertyReader::BuildShaderParameters(FNiagaraS
 {
 	ShaderParametersBuilder.AddNestedStruct<FShaderParameters>();
 
-	const int32 ProperyOffsetsSize = FMath::Max(FMath::DivideAndRoundUp(ShaderParametersBuilder.GetGeneratedFunctions().Num(), 4), 1);
-	ShaderParametersBuilder.AddLooseParamArray<FUintVector4>(TEXT("PropertyOffsets"), ProperyOffsetsSize);
+	const int32 PropertyOffsetsSize = FMath::Max(FMath::DivideAndRoundUp(ShaderParametersBuilder.GetGeneratedFunctions().Num(), 4), 1);
+	ShaderParametersBuilder.AddLooseParamArray<FUintVector4>(TEXT("PropertyOffsets"), PropertyOffsetsSize);
 }
 
 void UNiagaraDataInterfaceUObjectPropertyReader::SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const
@@ -1064,8 +1064,8 @@ void UNiagaraDataInterfaceUObjectPropertyReader::SetShaderParameters(const FNiag
 	ShaderParameters->PropertyData			= InstanceData_RT.PropertyData.SRV;
 
 	check((InstanceData_RT.PropertyOffsets.Num() % 4) == 0 && InstanceData_RT.PropertyOffsets.Num() > 0);
-	const int32 ProperyOffsetsSize = InstanceData_RT.PropertyOffsets.Num() / 4;
-	TArrayView<FUintVector4> PropertyOffsets = Context.GetParameterLooseArray<FUintVector4>(ProperyOffsetsSize);
+	const int32 PropertyOffsetsSize = InstanceData_RT.PropertyOffsets.Num() / 4;
+	TArrayView<FUintVector4> PropertyOffsets = Context.GetParameterLooseArray<FUintVector4>(PropertyOffsetsSize);
 	FMemory::Memcpy(PropertyOffsets.GetData(), InstanceData_RT.PropertyOffsets.GetData(), InstanceData_RT.PropertyOffsets.Num() * InstanceData_RT.PropertyOffsets.GetTypeSize());
 }
 

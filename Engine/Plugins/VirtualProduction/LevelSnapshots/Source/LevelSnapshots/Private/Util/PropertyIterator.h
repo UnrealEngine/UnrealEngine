@@ -22,7 +22,7 @@ namespace UE::LevelSnapshots::Private
 	
 		void IterateProperties(UStruct* Struct, TFunctionRef<void(FProperty*)> Callback, TFunctionRef<void(UStruct*)> StructCallback);
 		bool HandleStructProperty(FProperty* Property, TFunctionRef<void(FProperty*)> PropertyCallback, TFunctionRef<void(UStruct*)> StructCallback);
-		void HandleCollectionPropeties(FProperty* Property, TFunctionRef<void(FProperty*)> PropertyCallback, TFunctionRef<void(UStruct*)> StructCallback);
+		void HandleCollectionProperties(FProperty* Property, TFunctionRef<void(FProperty*)> PropertyCallback, TFunctionRef<void(UStruct*)> StructCallback);
 	};
 
 }

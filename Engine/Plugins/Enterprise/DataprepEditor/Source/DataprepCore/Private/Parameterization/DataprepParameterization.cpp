@@ -397,36 +397,36 @@ namespace DataprepParameterization
 		// Todo (what happen if the bottom property changed its type)
 
 		// Find missing or new properties and update the cache of the property link
-		FProperty* PropetyAtCurrentLevel = nullptr;
+		FProperty* PropertyAtCurrentLevel = nullptr;
 		TArray<FDataprepPropertyLink>& PropertyChain = Binding.PropertyChain;
 		while ( LevelIndex < PropertyChain.Num() && CurrentOuter )
 		{
 			FDataprepPropertyLink& PropertyLink = Binding.PropertyChain[LevelIndex];
-			PropetyAtCurrentLevel = FindFProperty<FProperty>(CurrentOuter.Get<UStruct>(), PropertyLink.PropertyName);
-			if (!PropetyAtCurrentLevel)
+			PropertyAtCurrentLevel = FindFProperty<FProperty>(CurrentOuter.Get<UStruct>(), PropertyLink.PropertyName);
+			if (!PropertyAtCurrentLevel)
 			{
 				if ( UStruct* OuterAsStruct = CurrentOuter.Get<UStruct>() )
 				{
 					OuterAsStruct = OuterAsStruct->GetSuperStruct();
-					while ( !PropetyAtCurrentLevel && OuterAsStruct )
+					while ( !PropertyAtCurrentLevel && OuterAsStruct )
 					{
-						PropetyAtCurrentLevel = FindFProperty<FProperty>(OuterAsStruct, PropertyLink.PropertyName);
+						PropertyAtCurrentLevel = FindFProperty<FProperty>(OuterAsStruct, PropertyLink.PropertyName);
 						OuterAsStruct = OuterAsStruct->GetSuperStruct();
 					}
 				}
 			}
 
-			PropertyLink.CachedProperty = PropetyAtCurrentLevel;
-			CurrentOuter = GetOuterForPropertyFinding( PropetyAtCurrentLevel);
+			PropertyLink.CachedProperty = PropertyAtCurrentLevel;
+			CurrentOuter = GetOuterForPropertyFinding( PropertyAtCurrentLevel);
 			LevelIndex++;
 		}
 
 		// If the current outer is null it's because the last property we checked is not supported
 		if ( LevelIndex == PropertyChain.Num() && CurrentOuter )
 		{
-			PropetyAtCurrentLevel = PropertyChain.Last().CachedProperty.Get();
+			PropertyAtCurrentLevel = PropertyChain.Last().CachedProperty.Get();
 			FValueTypeValidationData ValueTypeValidationData;
-			PopulateValueTypeValidationData( PropetyAtCurrentLevel, ValueTypeValidationData );
+			PopulateValueTypeValidationData( PropertyAtCurrentLevel, ValueTypeValidationData );
 
 			// 4.25 development hotfix
 			if ( Binding.ValueTypeValidationData.Num() == 0 )
@@ -437,7 +437,7 @@ namespace DataprepParameterization
 			// Perf Note: We might be able to cache this validation and some part of this function at some point
 			if ( ValueTypeValidationData == Binding.ValueTypeValidationData )
 			{
-				return PropetyAtCurrentLevel;
+				return PropertyAtCurrentLevel;
 			}
 			else
 			{
@@ -461,12 +461,12 @@ namespace DataprepParameterization
 
 	void CopyValue(FProperty& DestinationProperty, void* DestinationAddress, FProperty& SourceProperty, void* SourceAddress)
 	{
-		FFieldClass* ProperyClass = DestinationProperty.GetClass();
+		FFieldClass* PropertyClass = DestinationProperty.GetClass();
 		// We only support copying value of properties when they are from the same class (this is not a warranty that this is safe, it's only a validation heuristic)
-		check( ProperyClass == SourceProperty.GetClass() );
+		check(PropertyClass == SourceProperty.GetClass() );
 
 		// Bool properties are special because each property can have their own mask and offset from there base address (probably to support bitfields)
-		if ( ProperyClass == FBoolProperty::StaticClass())
+		if (PropertyClass == FBoolProperty::StaticClass())
 		{
 			const bool bSourceValue = static_cast<FBoolProperty&>( SourceProperty ).GetPropertyValue( SourceAddress );
 			static_cast<FBoolProperty&>( DestinationProperty ).SetPropertyValue( DestinationAddress, bSourceValue );
@@ -1500,9 +1500,9 @@ FProperty* UDataprepParameterization::AddPropertyToClass(const FName& Parameteri
 
 void UDataprepParameterization::PushParametrizationValueToBindings(FName ParameterName)
 {
-	if ( FProperty* ParameterizationPropeterty = NameToParameterizationProperty.FindRef( ParameterName ) )
+	if ( FProperty* ParameterizationProperty = NameToParameterizationProperty.FindRef( ParameterName ) )
 	{
-		void* AddressOfParameterValue = DataprepParameterization::GetAddressOf( *ParameterizationPropeterty, DefaultParameterisation, INDEX_NONE );
+		void* AddressOfParameterValue = DataprepParameterization::GetAddressOf( *ParameterizationProperty, DefaultParameterisation, INDEX_NONE );
 
 		if ( AddressOfParameterValue )
 		{
@@ -1521,7 +1521,7 @@ void UDataprepParameterization::PushParametrizationValueToBindings(FName Paramet
 						ObjectBinded->PreEditChange( PropertyChangedChainEvent.PropertyChain );
 						ObjectsModified.Add( Binding->ObjectBinded );
 						ObjectBinded->Modify();
-						DataprepParameterization::CopyValue( *BindingProperty, AddressOfBindingValue, *ParameterizationPropeterty, AddressOfParameterValue );
+						DataprepParameterization::CopyValue( *BindingProperty, AddressOfBindingValue, *ParameterizationProperty, AddressOfParameterValue );
 						ObjectBinded->PostEditChangeChainProperty( PropertyChangedChainEvent );
 					}
 					else

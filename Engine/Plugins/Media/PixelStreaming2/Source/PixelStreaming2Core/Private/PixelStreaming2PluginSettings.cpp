@@ -742,7 +742,7 @@ void UPixelStreaming2PluginSettings::PostEditChangeProperty(FPropertyChangedEven
 		FNumericProperty* UnderlyingProp = EnumProperty->GetUnderlyingProperty();
 		void*			  PropertyAddress = EnumProperty->ContainerPtrToValuePtr<void>(this);
 
-		// Get the string value of the change propery
+		// Get the string value of the change property
 		FString ConsoleString = EnumProperty->GetEnum()->GetNameStringByValue(UnderlyingProp->GetSignedIntPropertyValue(PropertyAddress));
 
 		// If the property has MappedConsoleVariable metadata fetch it and set it to the enums string value

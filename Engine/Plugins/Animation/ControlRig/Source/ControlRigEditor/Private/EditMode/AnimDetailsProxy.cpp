@@ -3574,7 +3574,7 @@ TArray<TPair< UControlRigControlsProxy*, FName>> UControlRigDetailPanelControlPr
 		}
 	});
 
-	auto SelectChildProxiesFromIndex = ([&GetPropertiesToSelect,&PropertiesToSelect](UControlRigControlsProxy *ParentProxy, const FName& InPropretyName,int32 StartIndex, int32 ChildIndex)
+	auto SelectChildProxiesFromIndex = ([&GetPropertiesToSelect,&PropertiesToSelect](UControlRigControlsProxy *ParentProxy, const FName& InPropertyName,int32 StartIndex, int32 ChildIndex)
 	{
 			//now we need to select all of the child proxies before this and including this
 			for (int32 Index = StartIndex; Index <= ChildIndex; ++Index)
@@ -3595,7 +3595,7 @@ TArray<TPair< UControlRigControlsProxy*, FName>> UControlRigDetailPanelControlPr
 					}
 					else  //select from the name up
 					{
-						SecondName = InPropretyName;
+						SecondName = InPropertyName;
 						GetPropertiesToSelect(ChildProxy, FirstName, SecondName, Direction);
 					}
 				}

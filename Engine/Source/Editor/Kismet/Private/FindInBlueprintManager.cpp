@@ -664,24 +664,24 @@ namespace BlueprintSearchMetaDataHelpers
 		 *  arrays are not interesting if they are empty or if they are filled with un-interesting types
 		 *  objects may not have interesting values when dug into
 		 */
-		bool bValidPropetyValue = true;
+		bool bValidPropertyValue = true;
 		if(InJsonValue->Type == EJson::Boolean || InJsonValue->Type == EJson::None || InJsonValue->Type == EJson::Null)
 		{
-			bValidPropetyValue = false;
+			bValidPropertyValue = false;
 		}
 		else if(InJsonValue->Type == EJson::String)
 		{
 			FString temp = InJsonValue->AsString();
 			if(InJsonValue->AsString().IsEmpty())
 			{
-				bValidPropetyValue = false;
+				bValidPropertyValue = false;
 			}
 		}
 		else if(InJsonValue->Type == EJson::Number)
 		{
 			if(InJsonValue->AsNumber() == 0.0)
 			{
-				bValidPropetyValue = false;
+				bValidPropertyValue = false;
 			}
 		}
 		else if(InJsonValue->Type == EJson::Array)
@@ -693,14 +693,14 @@ namespace BlueprintSearchMetaDataHelpers
 				// the values may not be interesting, so that index values can be obtained)
 				if(JsonArray[0]->Type != EJson::Array && JsonArray[0]->Type != EJson::String && JsonArray[0]->Type != EJson::Number && JsonArray[0]->Type != EJson::Object)
 				{
-					bValidPropetyValue = false;
+					bValidPropertyValue = false;
 				}
 			}
 		}
 		else if(InJsonValue->Type == EJson::Object)
 		{
 			// Start it out as not being valid, if we find any sub-items that are searchable, it will be marked to TRUE
-			bValidPropetyValue = false;
+			bValidPropertyValue = false;
 
 			// Go through all value/key pairs to see if any of them are searchable, remove the ones that are not
 			const TSharedPtr<FJsonObject>& JsonObject = InJsonValue->AsObject();
@@ -717,13 +717,13 @@ namespace BlueprintSearchMetaDataHelpers
 				}
 				else
 				{
-					bValidPropetyValue = true;
+					bValidPropertyValue = true;
 				}
 			}
 			
 		}
 
-		return bValidPropetyValue;
+		return bValidPropertyValue;
 	}
 
 	/**

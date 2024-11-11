@@ -26,7 +26,7 @@ private:
 	float ConvertToPercentage(float Input) const;
 	float ConvertToDecimal(float Input) const;
 
-	TSharedPtr<IPropertyHandle> TerminationCriterionPopertyHandle;
+	TSharedPtr<IPropertyHandle> TerminationCriterionPropertyHandle;
 	TSharedPtr<IPropertyHandle> ReductionMethodPropertyHandle;
 	TSharedPtr<IPropertyHandle> NumTrianglesPercentagePropertyHandle;
 	TSharedPtr<IPropertyHandle> MaxDeviationPercentagePropertyHandle;

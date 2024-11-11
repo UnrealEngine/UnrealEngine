@@ -754,7 +754,7 @@ void FilterEdPoly
 			// This will happen once in a blue moon when a polygon is barely outside the
 			// coplanar threshold and is split up into a new polygon that is
 			// is barely inside the coplanar threshold.  To handle this, just classify
-			// it as front and it will be handled propery.
+			// it as front and it will be handled properly.
 			FBSPOps::GErrors++;
 // 			UE_LOG(LogEditorBsp, Warning, TEXT("FilterEdPoly: Encountered out-of-place coplanar") );
 			goto Front;

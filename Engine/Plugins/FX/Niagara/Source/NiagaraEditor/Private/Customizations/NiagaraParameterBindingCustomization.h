@@ -15,7 +15,6 @@ class FDetailWidgetRow;
 class IDetailChildrenBuilder;
 struct FEdGraphSchemaAction;
 struct FGraphActionListBuilderBase;
-class IPropetyHandle;
 class IPropertyTypeCustomizationUtils;
 class SWidget;
 

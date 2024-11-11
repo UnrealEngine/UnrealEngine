@@ -838,7 +838,7 @@ public:
 			else if (FLiteralTypeHelper::IsBoolean(&Term->Type, CoerceProperty))
 			{
 				// Bitfields in struct literals were being treated as full bytes, but instructions like
-				// EX_LetBool provide the destination as the CoercePoperty, even though they are going
+				// EX_LetBool provide the destination as the CoerceProperty, even though they are going
 				// to allocate a full byte for us to write to. To disambiguate I have added bCallerRequiresBit
 				// when a calling expressing allocates only a single bit for us to write to:
 				bool bValue = Term->Name.ToBool();
