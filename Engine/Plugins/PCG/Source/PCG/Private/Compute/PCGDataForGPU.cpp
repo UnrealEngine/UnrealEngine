@@ -1042,6 +1042,13 @@ void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InData
 	for (int32 DataIndex = 0; DataIndex < InputData.Num(); ++DataIndex)
 	{
 		const FPCGDataDesc& DataDesc = DataDescs[DataIndex];
+
+		// No work to do if there are no elements to process.
+		if (DataDesc.ElementCount <= 0)
+		{
+			continue;
+		}
+
 		const UPCGMetadata* Metadata = InputData[DataIndex].Data ? InputData[DataIndex].Data->ConstMetadata() : nullptr;
 		if (!ensure(Metadata))
 		{
@@ -1287,6 +1294,12 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 			OutTaggedData.Data = OutPointData;
 			OutTaggedData.Pin = InPin;
 
+			// No work to do if there are no elements to process.
+			if (NumElements == 0)
+			{
+				continue;
+			}
+
 			// Loop over attributes.
 			for (const FPCGKernelAttributeDesc& AttributeDesc : AttributeDescs)
 			{
@@ -1464,6 +1477,12 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 			FPCGTaggedData& OutTaggedData = OutData.Emplace_GetRef();
 			OutTaggedData.Data = OutParamData;
 			OutTaggedData.Pin = InPin;
+
+			// No work to do if there are no elements to process.
+			if (NumElements == 0)
+			{
+				continue;
+			}
 
 			// Loop over attributes.
 			for (const FPCGKernelAttributeDesc& AttributeDesc : AttributeDescs)

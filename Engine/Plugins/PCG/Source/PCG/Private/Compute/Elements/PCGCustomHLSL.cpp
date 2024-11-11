@@ -786,7 +786,7 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 			"float3 {0}_GetScale(uint DataIndex, uint ElementIndex);\n"
 			"float3 {0}_GetBoundsMin(uint DataIndex, uint ElementIndex);\n"
 			"float3 {0}_GetBoundsMax(uint DataIndex, uint ElementIndex);\n"
-			"float3 {0}_GetColor(uint DataIndex, uint ElementIndex);\n"
+			"float4 {0}_GetColor(uint DataIndex, uint ElementIndex);\n"
 			"float {0}_GetDensity(uint DataIndex, uint ElementIndex);\n"
 			"int {0}_GetSeed(uint DataIndex, uint ElementIndex);\n"
 			"float {0}_GetSteepness(uint DataIndex, uint ElementIndex);\n"
