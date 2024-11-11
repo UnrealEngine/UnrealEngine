@@ -18,7 +18,7 @@
 // callstacks causing these allocations in heap profiles.
 //
 // In the context of this API, a "heap" is memory associated with an allocator.
-// An example for allocator is the malloc-family of libc functions (malloc /
+// An example of an allocator is the malloc-family of libc functions (malloc /
 // calloc / posix_memalign).
 //
 // A very simple custom allocator would look like this:
@@ -41,7 +41,8 @@
 // void* my_malloc(size_t size) {
 //   void* ptr = [code to somehow allocate get size bytes];
 //   AHeapProfile_reportAllocation(g_heap_id, static_cast<uintptr_t>(ptr),
-//   size); return ptr;
+//                                 size);
+//   return ptr;
 // }
 //
 // void my_free(void* ptr) {
@@ -55,11 +56,12 @@
 // See https://perfetto.dev/docs/data-sources/native-heap-profiler for more
 // information on heapprofd in general.
 
-#ifndef INCLUDE_PERFETTO_PROFILING_MEMORY_HEAP_PROFILE_H_
-#define INCLUDE_PERFETTO_PROFILING_MEMORY_HEAP_PROFILE_H_
+#ifndef SRC_PROFILING_MEMORY_INCLUDE_PERFETTO_HEAP_PROFILE_H_
+#define SRC_PROFILING_MEMORY_INCLUDE_PERFETTO_HEAP_PROFILE_H_
 
-#include <inttypes.h>
 #include <stdlib.h>
+
+#include <cinttypes>
 
 #pragma GCC diagnostic push
 
@@ -81,7 +83,15 @@ typedef struct AHeapInfo AHeapInfo;
 typedef struct AHeapProfileEnableCallbackInfo AHeapProfileEnableCallbackInfo;
 typedef struct AHeapProfileDisableCallbackInfo AHeapProfileDisableCallbackInfo;
 
-// Get sampling interval of the profiling session that was started.
+typedef void (*_Nonnull AHeapInfo_EnableCallback)(
+    void* _Nullable data,
+    const AHeapProfileEnableCallbackInfo* _Nonnull session_info);
+
+typedef void (*_Nonnull AHeapInfo_DisableCallback)(
+    void* _Nullable data,
+    const AHeapProfileDisableCallbackInfo* _Nonnull session_info);
+
+// Get sampling interval (in bytes) of the profiling session that was started.
 uint64_t AHeapProfileEnableCallbackInfo_getSamplingInterval(
     const AHeapProfileEnableCallbackInfo* _Nonnull session_info);
 
@@ -108,9 +118,7 @@ AHeapInfo* _Nullable AHeapInfo_create(const char* _Nonnull heap_name);
 // this callback is called when profiling of the heap is requested.
 AHeapInfo* _Nullable AHeapInfo_setEnabledCallback(
     AHeapInfo* _Nullable info,
-    void (*_Nonnull callback)(
-        void* _Nullable,
-        const AHeapProfileEnableCallbackInfo* _Nonnull session_info),
+    AHeapInfo_EnableCallback callback,
     void* _Nullable data);
 
 // Set disabled callback in AHeapInfo.
@@ -121,9 +129,7 @@ AHeapInfo* _Nullable AHeapInfo_setEnabledCallback(
 // this callback is called when profiling of the heap ends.
 AHeapInfo* _Nullable AHeapInfo_setDisabledCallback(
     AHeapInfo* _Nullable info,
-    void (*_Nonnull callback)(
-        void* _Nullable,
-        const AHeapProfileDisableCallbackInfo* _Nonnull session_info),
+    AHeapInfo_DisableCallback callback,
     void* _Nullable data);
 
 // Register heap described in AHeapInfo.
@@ -133,16 +139,14 @@ AHeapInfo* _Nullable AHeapInfo_setDisabledCallback(
 // The returned heap_id can be used in AHeapProfile_reportAllocation and
 // AHeapProfile_reportFree.
 //
-// Takes ownership of info.
+// Takes ownership of |info|.
 uint32_t AHeapProfile_registerHeap(AHeapInfo* _Nullable info);
 
-// Called by libc upon receipt of the profiling signal.
-// DO NOT CALL EXCEPT FROM LIBC!
-// TODO(fmayer): Maybe move this out of this header.
-bool AHeapProfile_initSession(void* _Nullable (*_Nonnull malloc_fn)(size_t),
-                              void (*_Nonnull free_fn)(void* _Nullable));
-
 // Reports an allocation of |size| on the given |heap_id|.
+//
+// The |alloc_id| needs to be a unique identifier for the allocation, and can
+// can be used in AHeapProfile_reportFree to report the allocation has been
+// freed.
 //
 // If a profiling session is active, this function decides whether the reported
 // allocation should be sampled. If the allocation is sampled, it will be
@@ -187,4 +191,4 @@ void AHeapProfile_reportFree(uint32_t heap_id, uint64_t alloc_id);
 
 #pragma GCC diagnostic pop
 
-#endif  // INCLUDE_PERFETTO_PROFILING_MEMORY_HEAP_PROFILE_H_
+#endif  // SRC_PROFILING_MEMORY_INCLUDE_PERFETTO_HEAP_PROFILE_H_
