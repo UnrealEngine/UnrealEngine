@@ -896,7 +896,7 @@ void UCrowdManager::CreateCrowdManager()
 		// if navigation mesh is found
 		UpdateNavData();
 
-		UE_CLOG(MyNavData == nullptr, LogCrowdFollowing, Error, TEXT("Unable to find RecastNavMesh instance while trying to create UCrowdManager instance"));
+		UE_CLOG(MyNavData == nullptr, LogCrowdFollowing, Warning, TEXT("Unable to find RecastNavMesh instance while trying to create UCrowdManager instance"));
 		return;
 	}
 
