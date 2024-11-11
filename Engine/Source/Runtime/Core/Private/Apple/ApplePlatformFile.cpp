@@ -17,6 +17,9 @@
 #include "Templates/Function.h"
 #include <sys/stat.h>
 
+#include "Async/MappedFileHandle.h"
+#include <sys/mman.h>
+
 // make an FTimeSpan object that represents the "epoch" for time_t (from a stat struct)
 const FDateTime MacEpoch(1970, 1, 1);
 
@@ -477,6 +480,126 @@ __thread FFileHandleApple* FFileHandleApple::ActiveHandles[ FFileHandleApple::AC
 __thread double FFileHandleApple::AccessTimes[ FFileHandleApple::ACTIVE_HANDLE_COUNT ];
 #endif
 
+static SIZE_T FileMappingAlignment = FPlatformMemory::GetConstants().PageSize;
+
+class FMappedFileRegion final : public IMappedFileRegion
+{
+public:
+	class FMappedFileHandle* Parent;
+	const uint8* AlignedPtr;
+	uint64 AlignedSize;
+	
+	FMappedFileRegion(const uint8* InMappedPtr, const uint8* InAlignedPtr, size_t InMappedSize, uint64 InAlignedSize, const FString& InDebugFilename, size_t InDebugOffsetIntoFile, class FMappedFileHandle* InParent)
+		: IMappedFileRegion(InMappedPtr, InMappedSize, InDebugFilename, InDebugOffsetIntoFile)
+		, Parent(InParent)
+		, AlignedPtr(InAlignedPtr)
+		, AlignedSize(InAlignedSize)
+	{
+	}
+	
+	~FMappedFileRegion();
+	
+	virtual void PreloadHint(int64 PreloadOffset = 0, int64 BytesToPreload = MAX_int64) override
+	{
+		int64 Size = GetMappedSize();
+		const uint8* Ptr = GetMappedPtr();
+		int32 FoolTheOptimizer = 0;
+		while (Size > 0)
+		{
+			FoolTheOptimizer += Ptr[0];
+			Size -= 4096;
+			Ptr += 4096;
+		}
+		if (FoolTheOptimizer == 0xbadf00d)
+		{
+			FPlatformProcess::Sleep(0.0f); // this will more or less never happen, but we can't let the optimizer strip these reads
+		}
+	}
+	
+};
+
+class FMappedFileHandle final : public IMappedFileHandle
+{
+	const uint8* MappedPtr;
+	FString Filename;
+	int32 NumOutstandingRegions;
+	int FileHandle;
+	
+public:
+	
+	FMappedFileHandle(int InFileHandle, int64 FileSize, const FString& InFilename)
+		: IMappedFileHandle(FileSize)
+		, MappedPtr(nullptr)
+#if !UE_BUILD_SHIPPING
+		, Filename(InFilename)
+#endif
+		, NumOutstandingRegions(0)
+		, FileHandle(InFileHandle)
+	{
+	}
+
+	~FMappedFileHandle()
+	{
+		// can't delete the file before you delete all outstanding regions
+		UE_CLOG(NumOutstandingRegions, LogHAL, Fatal, TEXT("Cleaning mapped file with alive mapped regions."));
+		close(FileHandle);
+	}
+	
+	virtual IMappedFileRegion* MapRegion(int64 Offset = 0, int64 BytesToMap = MAX_int64, FFileMappingFlags Flags = EMappedFileFlags::ENone) override
+	{
+		LLM_PLATFORM_SCOPE(ELLMTag::PlatformMMIO);
+		check(Offset < GetFileSize()); // don't map zero bytes and don't map off the end of the file
+		BytesToMap = FMath::Min<int64>(BytesToMap, GetFileSize() - Offset);
+		check(BytesToMap > 0); // don't map zero bytes
+		
+		const int64 AlignedOffset = AlignDown(Offset, FileMappingAlignment);
+		//File mapping can extend beyond file size. It's OK, kernel will just fill any leftover page data with zeros
+		const int64 AlignedSize = Align(BytesToMap + Offset - AlignedOffset, FileMappingAlignment);
+		
+		int Protection = PROT_READ;
+		int InternalFlags = 0;
+		if (EnumHasAnyFlags(Flags.Flags, EMappedFileFlags::EFileWritable))
+		{
+			Protection |= PROT_WRITE;
+			InternalFlags |= MAP_SHARED;
+		}
+		else
+		{
+			InternalFlags |= MAP_PRIVATE;
+		}
+
+		const uint8* AlignedMapPtr = (const uint8 *)mmap(NULL, AlignedSize, Protection, InternalFlags, FileHandle, AlignedOffset);
+		if (AlignedMapPtr == (const uint8*)-1 || AlignedMapPtr == nullptr)
+		{
+			UE_LOG(LogHAL, Warning, TEXT("Failed to map memory %s, error is %d"), *Filename, errno);
+			return nullptr;
+		}
+		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, AlignedMapPtr, AlignedSize));
+
+		// create a mapping for this range
+		const uint8* MapPtr = AlignedMapPtr + Offset - AlignedOffset;
+		FMappedFileRegion* Result = new FMappedFileRegion(MapPtr, AlignedMapPtr, BytesToMap, AlignedSize, Filename, Offset, this);
+		NumOutstandingRegions++;
+		return Result;
+	}
+	
+	void UnMap(FMappedFileRegion* Region)
+	{
+		LLM_PLATFORM_SCOPE(ELLMTag::PlatformMMIO);
+		check(NumOutstandingRegions > 0);
+		NumOutstandingRegions--;
+		
+		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, (void*)Region->AlignedPtr));
+		int Res = munmap((void*)Region->AlignedPtr, Region->AlignedSize);
+		checkf(Res == 0, TEXT("Failed to unmap, error is %d, errno is %d [params: %x, %d]"), Res, errno, MappedPtr, GetFileSize());
+	}
+};
+
+FMappedFileRegion::~FMappedFileRegion()
+{
+	Parent->UnMap(this);
+}
+
 /**
  * Mac File I/O implementation
 **/
@@ -738,6 +861,51 @@ IFileHandle* FApplePlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, 
 		TRACE_PLATFORMFILE_FAIL_OPEN(Filename);
 		return nullptr;
 	}
+}
+
+FOpenMappedResult FApplePlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions)
+{
+	FString NormalizedFilename = NormalizeFilename(Filename);
+	
+	// check the read path
+	FString FinalPath = ConvertToPlatformPath(NormalizedFilename, false, false);
+	FILE* FP;
+	const char* OpenMode = EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite) ? "r+" : "r";
+	FP = fopen(TCHAR_TO_UTF8(*FinalPath), OpenMode);
+	if(FP == nullptr)
+	{
+		// if not in the read path, check the private write path
+		FinalPath = ConvertToPlatformPath(NormalizedFilename, true, false);
+		FP = fopen(TCHAR_TO_UTF8(*FinalPath), OpenMode);
+
+		if(FP == nullptr)
+		{
+			// if not in the private write path, check the public write path
+			FinalPath = ConvertToPlatformPath(NormalizedFilename, true, true);
+			FP = fopen(TCHAR_TO_UTF8(*FinalPath), OpenMode);
+		}
+	}
+	
+	if (FP != nullptr)
+	{
+		int32 Handle = fileno(FP);
+	
+		if (Handle != -1)
+		{
+			struct stat FileInfo;
+			FileInfo.st_size = -1;
+			// check the read path
+			if(fstat(Handle, &FileInfo) == -1)
+			{
+				return MakeError(FString::Printf(TEXT("FApplePlatformFile::OpenMappedEx failed to get file info for file '%s'"), *NormalizedFilename));
+			}
+			uint64 FileSize = FileInfo.st_size;
+
+			return MakeValue(new FMappedFileHandle(Handle, FileSize, FinalPath));
+		}
+	}
+	
+	return MakeError(FString::Printf(TEXT("FApplePlatformFile::OpenMappedEx failed to open file '%s' in '%s' mode"), *NormalizedFilename, EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite) ? TEXT("write") : TEXT("read")));
 }
 
 bool FApplePlatformFile::DirectoryExists(const TCHAR* Directory)

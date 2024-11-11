@@ -42,7 +42,6 @@ public:
 
 	virtual IFileHandle* OpenRead(const TCHAR* Filename, bool bAllowWrite = false) override;
 	virtual IFileHandle* OpenWrite(const TCHAR* Filename, bool bAppend = false, bool bAllowRead = false) override;
-	virtual FOpenMappedResult OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None) override;
 
 	virtual bool DirectoryExists(const TCHAR* Directory) override;
 	virtual bool CreateDirectory(const TCHAR* Directory) override;
@@ -56,8 +55,7 @@ public:
 	
 private:
 	bool IterateDirectoryCommon(const TCHAR* Directory, const TFunctionRef<bool(struct dirent*)>& Visitor);
-
-	FString ConvertToIOSPath(const FString& Filename, bool bForWrite, bool bIsPublicWrite);
+	FString ConvertToPlatformPath(const FString& Filename, bool bForWrite, bool bIsPublicWrite);
 
 	FString ReadDirectory;
 	FString WriteDirectory;
