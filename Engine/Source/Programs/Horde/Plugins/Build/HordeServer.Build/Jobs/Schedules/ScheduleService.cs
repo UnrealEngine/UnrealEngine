@@ -220,7 +220,12 @@ namespace HordeServer.Jobs.Schedules
 			BuildConfig buildConfig = _buildConfig.CurrentValue;
 			foreach (StreamConfig streamConfig in buildConfig.Streams)
 			{
-				IStream stream = await _streamCollection.GetAsync(streamConfig, cancellationToken);
+				IStream? stream = await _streamCollection.GetAsync(streamConfig.Id, cancellationToken);
+				if (stream == null)
+				{
+					continue;
+				}
+
 				foreach ((TemplateId templateId, ITemplateRef templateRef) in stream.Templates)
 				{
 					if (templateRef.Schedule != null)
@@ -233,7 +238,7 @@ namespace HordeServer.Jobs.Schedules
 								double score = QueueItem.GetScoreFromTime(nextTriggerTimeUtc.Value);
 								queueItems.Add(new SortedSetEntry<QueueItem>(new QueueItem(stream.Id, templateId), score));
 
-								await _streamCollection.UpdateScheduleTriggerAsync(stream, templateId, utcNow, cancellationToken: cancellationToken);
+								await stream.TryUpdateScheduleTriggerAsync(templateId, utcNow, cancellationToken: cancellationToken);
 							}
 						}
 					}
@@ -267,7 +272,7 @@ namespace HordeServer.Jobs.Schedules
 				return false;
 			}
 
-			IStream? stream = await _streamCollection.GetAsync(streamConfig, cancellationToken);
+			IStream? stream = await _streamCollection.GetAsync(streamConfig.Id, cancellationToken);
 			if (stream == null || !stream.Templates.TryGetValue(templateId, out ITemplateRef? templateRef))
 			{
 				return false;
@@ -304,7 +309,7 @@ namespace HordeServer.Jobs.Schedules
 					removeJobIds.Add(activeJobId);
 				}
 			}
-			await _streamCollection.UpdateScheduleTriggerAsync(stream, templateId, removeJobs: removeJobIds, cancellationToken: cancellationToken);
+			await stream.TryUpdateScheduleTriggerAsync(templateId, removeJobs: removeJobIds, cancellationToken: cancellationToken);
 
 			// If the stream is paused, bail out
 			if (stream.IsPaused(utcNow))
@@ -497,7 +502,7 @@ namespace HordeServer.Jobs.Schedules
 
 				IJob newJob = await _jobService.CreateJobAsync(null, stream.Config, templateId, template.Hash, graph, template.Name, commitId, codeCommitId, options, cancellationToken);
 				scheduleLogger.LogInformation("Started new job for {StreamId} template {TemplateId} at CL {Change} (Code CL {CodeChange}): {JobId}", stream.Id, templateId, commitId, codeCommitId, newJob.Id);
-				await _streamCollection.UpdateScheduleTriggerAsync(stream, templateId, utcNow, commitId, new List<JobId> { newJob.Id }, new List<JobId>(), cancellationToken);
+				await stream.TryUpdateScheduleTriggerAsync(templateId, utcNow, commitId, new List<JobId> { newJob.Id }, new List<JobId>(), cancellationToken);
 			}
 		}
 

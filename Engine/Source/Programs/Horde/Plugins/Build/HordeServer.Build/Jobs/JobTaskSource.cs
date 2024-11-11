@@ -370,7 +370,7 @@ namespace HordeServer.Jobs
 
 			// Query all the current streams
 			BuildConfig buildConfig = _buildConfig.CurrentValue;
-			IReadOnlyList<IStream> streamsList = await _streamCollection.GetAsync(buildConfig.Streams, cancellationToken);
+			IReadOnlyList<IStream> streamsList = await _streamCollection.FindAsync(buildConfig.Streams.Select(x => x.Id).ToList(), cancellationToken);
 			Dictionary<StreamId, IStream> streams = streamsList.ToDictionary(x => x.Id, x => x);
 
 			// Find all the pools which are valid (ie. have at least one online agent)

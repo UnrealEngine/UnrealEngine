@@ -71,7 +71,7 @@ namespace HordeServer.Streams
 		{
 			ProjectId[] projectIdValues = Array.ConvertAll(projectIds, x => new ProjectId(x));
 
-			List<StreamConfig> streamConfigs = new List<StreamConfig>();
+			List<StreamId> streamIds = new List<StreamId>();
 			foreach (ProjectConfig projectConfig in _buildConfig.Value.Projects)
 			{
 				if (projectIdValues.Length == 0 || projectIdValues.Contains(projectConfig.Id))
@@ -80,13 +80,13 @@ namespace HordeServer.Streams
 					{
 						if (streamConfig.Authorize(StreamAclAction.ViewStream, User))
 						{
-							streamConfigs.Add(streamConfig);
+							streamIds.Add(streamConfig.Id);
 						}
 					}
 				}
 			}
 
-			IReadOnlyList<IStream> streams = await _streamCollection.GetAsync(streamConfigs, cancellationToken);
+			IReadOnlyList<IStream> streams = await _streamCollection.FindAsync(streamIds, cancellationToken);
 
 			List<GetStreamResponse> responses = new List<GetStreamResponse>();
 			foreach (IStream stream in streams)
@@ -120,7 +120,12 @@ namespace HordeServer.Streams
 				return Forbid(StreamAclAction.ViewStream, streamId);
 			}
 
-			IStream stream = await _streamCollection.GetAsync(streamConfig, cancellationToken);
+			IStream? stream = await _streamCollection.GetAsync(streamConfig.Id, cancellationToken);
+			if(stream == null)
+			{
+				return NotFound(streamId);
+			}
+
 			return PropertyFilter.Apply(await CreateGetStreamResponseAsync(stream, cancellationToken), filter);
 		}
 
@@ -406,19 +411,17 @@ namespace HordeServer.Streams
 				return Forbid(AdminAclAction.AdminWrite);
 			}
 
-			StreamConfig? streamConfig;
-			if (!_buildConfig.Value.TryGetStream(streamId, out streamConfig))
+			IStream? stream = await _streamCollection.GetAsync(streamId);
+			if(stream == null)
 			{
 				return NotFound(streamId);
 			}
-
-			IStream stream = await _streamCollection.GetAsync(streamConfig);
 			if (!stream.Templates.ContainsKey(templateRefId))
 			{
 				return NotFound(streamId, templateRefId);
 			}
 
-			await _streamCollection.TryUpdateTemplateRefAsync(stream, templateRefId, update.StepStates);
+			await stream.TryUpdateTemplateRefAsync(templateRefId, update.StepStates);
 			return Ok();
 		}
 	}
