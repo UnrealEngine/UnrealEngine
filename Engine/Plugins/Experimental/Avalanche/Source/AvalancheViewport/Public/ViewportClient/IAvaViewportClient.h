@@ -15,8 +15,6 @@ class FAvaSnapOperation;
 class FAvaViewportPostProcessManager;
 class FEditorViewportClient;
 class IAvaBoundsProviderInterface;
-class IAvaViewportDataProvider;
-class IAvaViewportDataProxy;
 class ILevelEditor;
 class UCameraComponent;
 struct FAvaVisibleArea;
@@ -106,15 +104,6 @@ public:
 	 * corner, the mouse position to resolve to 250x150.
 	 */
 	virtual FVector2f GetConstrainedZoomedViewportMousePosition() const = 0;
-
-	/** Provides access to any viewport-specific data that is available through a third party. */
-	virtual TSharedPtr<IAvaViewportDataProxy> GetViewportDataProxy() const = 0;
-
-	/** Sets the third party viewport data provider. */
-	virtual void SetViewportDataProxy(const TSharedPtr<IAvaViewportDataProxy>& InDataProxy) = 0;
-
-	/** Uses the data proxy to fetch the data provider, if available. */
-	virtual IAvaViewportDataProvider* GetViewportDataProvider() const = 0;
 
 	/** Gets an active snap operation on this viewport. */
 	virtual TSharedPtr<FAvaSnapOperation> GetSnapOperation() const = 0;

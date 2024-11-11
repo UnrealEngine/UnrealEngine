@@ -65,7 +65,6 @@ protected:
 	void UnbindDelegates();
 	ULevel* GetLoadedLevel() const;
 	void ResolveScene(const ULevel* InLevel);
-	AActor* FindStartupCameraActor(FName InStartupCameraName, UAvaPlayable** OutParentPlayable);
 
 	void LoadSubPlayables(const UWorld* InLevelInstance);
 	void UnloadSubPlayables();

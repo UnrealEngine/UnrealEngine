@@ -118,23 +118,4 @@ void UAvaMRQRundownPageSetting::SetupForPipelineImpl(UMoviePipeline* InPipeline)
 
 	FAvaRemoteControlRebind::RebindUnboundEntities(RemoteControlPreset, Level);
 	Page.GetRemoteControlValues().ApplyEntityValuesToRemoteControlPreset(RemoteControlPreset);
-
-	// todo: ideally, _getUObject should not be used here, and instead the Viewport Data Provider gotten directly through an interface call
-	if (IAvaViewportDataProvider* ViewportDataProvider = Cast<IAvaViewportDataProvider>(Scene->_getUObject()))
-	{
-		if (APlayerController* PlayerController = World->GetFirstPlayerController())
-		{
-			FName StartupCameraName = ViewportDataProvider->GetStartupCameraName();
-
-			TObjectPtr<AActor>* ViewTarget = World->PersistentLevel->Actors.FindByPredicate([StartupCameraName](TObjectPtr<AActor> InActor)
-			{
-				return InActor && InActor->GetFName() == StartupCameraName;
-			});
-
-			if (ViewTarget)
-			{
-				PlayerController->SetViewTarget(*ViewTarget);
-			}
-		}
-	}
 }

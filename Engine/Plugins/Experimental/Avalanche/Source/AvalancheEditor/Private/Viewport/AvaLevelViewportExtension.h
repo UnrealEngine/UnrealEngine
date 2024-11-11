@@ -6,21 +6,19 @@
 #include "Templates/SharedPointer.h"
 #include "UObject/WeakObjectPtr.h"
 #include "UObject/WeakObjectPtrTemplates.h"
-#include "Viewport/Interaction/IAvaViewportDataProxy.h"
 
 class AActor;
 class FUICommandInfo;
 class IAvaEditor;
-class IAvaViewportDataProxy;
 class UObject;
 class UWorld;
 enum class EMapChangeType : uint8;
 struct FViewportTypeDefinition;
 
-class FAvaLevelViewportExtension : public FAvaViewportExtension, public IAvaViewportDataProxy
+class FAvaLevelViewportExtension : public FAvaViewportExtension
 {
 public:
-	UE_AVA_INHERITS(FAvaLevelViewportExtension, FAvaViewportExtension, IAvaViewportDataProxy);
+	UE_AVA_INHERITS(FAvaLevelViewportExtension, FAvaViewportExtension);
 
 	static TArray<TSharedPtr<IAvaViewportClient>> GetLevelEditorViewportClients();
 
@@ -47,10 +45,6 @@ public:
 	//~ Begin IAvaViewportProvider
 	virtual bool IsDroppingPreviewActor() const override;
 	//~ End IAvaViewportProvider
-
-	//~ Begin IAvaViewportDataProxy
-	virtual IAvaViewportDataProvider* GetViewportDataProvider() const override;
-	//~ End IAvaViewportDataProxy
 
 private:
 	FDelegateHandle OnMapChangedHandle;

@@ -8,18 +8,9 @@
 #include "SAvaLevelViewportFrame.h"
 #include "ViewportClient/AvaLevelViewportClient.h"
 
-FAvaLevelViewportLayoutEntity::FAvaLevelViewportLayoutEntity(const FAssetEditorViewportConstructionArgs& InArgs, 
-	TSharedPtr<ILevelEditor> InLevelEditor, TSharedPtr<IAvaViewportDataProxy> InDataProxy)
+FAvaLevelViewportLayoutEntity::FAvaLevelViewportLayoutEntity(const FAssetEditorViewportConstructionArgs& InArgs, TSharedPtr<ILevelEditor> InLevelEditor)
 {
 	Viewport = SNew(SAvaLevelViewportFrame, InArgs, InLevelEditor);
-
-	if (InDataProxy.IsValid())
-	{
-		if (TSharedPtr<FAvaLevelViewportClient> AvaViewportClient = Viewport->GetViewportClient())
-		{
-			AvaViewportClient->SetViewportDataProxy(InDataProxy);
-		}
-	}
 }
 
 FName FAvaLevelViewportLayoutEntity::GetStaticType()

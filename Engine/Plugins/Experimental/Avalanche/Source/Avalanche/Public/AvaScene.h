@@ -10,7 +10,6 @@
 #include "IAvaSequenceProvider.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/WeakObjectPtr.h"
-#include "Viewport/Interaction/IAvaViewportDataProvider.h"
 #include "AvaScene.generated.h"
 
 class IAvaSequencePlaybackObject;
@@ -24,7 +23,7 @@ class ISequencer;
 #endif
 
 UCLASS(MinimalAPI, NotPlaceable, Hidden, NotBlueprintable, NotBlueprintType, DisplayName = "Motion Design Scene")
-class AAvaScene : public AActor, public IAvaSequenceProvider, public IAvaSceneInterface, public IAvaViewportDataProvider, public IAvaRemoteControlInterface
+class AAvaScene : public AActor, public IAvaSequenceProvider, public IAvaSceneInterface, public IAvaRemoteControlInterface
 {
 	GENERATED_BODY()
 
@@ -109,13 +108,6 @@ public:
 	virtual void BeginDestroy() override;
 	//~ End UObject
 
-	//~ Begin IAvaViewportDataProvider
-	virtual FName GetStartupCameraName() const override { return StartupCameraName; }
-#if WITH_EDITOR
-	virtual void SetStartupCameraName(FName InName) override;
-#endif
-	//~ End IAvaViewportDataProvider
-
 	void RegisterObjects();
 	void UnregisterObjects();
 
@@ -131,9 +123,6 @@ protected:
 
 	UPROPERTY()
 	TObjectPtr<URemoteControlPreset> RemoteControlPreset;
-
-	UPROPERTY()
-	FName StartupCameraName = NAME_None;
 
 	/** A List of All Animations, including those that are nested in other Animations */
 	UPROPERTY()

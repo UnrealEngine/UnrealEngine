@@ -24,7 +24,6 @@
 #include "Selection/AvaSelectionProviderSubsystem.h"
 #include "Viewport/Interaction/AvaSnapPoint.h"
 #include "Viewport/Interaction/IAvaSnapPointGenerator.h"
-#include "Viewport/Interaction/IAvaViewportDataProvider.h"
 #include "ViewportClient/IAvaViewportClient.h"
 
 namespace UE::AvaViewport::Private

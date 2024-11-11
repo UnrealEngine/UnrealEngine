@@ -6,7 +6,6 @@
 #include "AvaViewportSettings.h"
 #include "Engine/Texture.h"
 #include "ScopedTransaction.h"
-#include "Viewport/Interaction/IAvaViewportDataProvider.h"
 #include "ViewportClient/AvaLevelViewportClient.h"
 #include "Visualizers/IAvaViewportBoundingBoxVisualizer.h"
 #include "Visualizers/IAvaViewportPostProcessVisualizer.h"
@@ -494,26 +493,10 @@ void SAvaLevelViewport::BeginPostProcessInfoTransaction()
 		return;
 	}
 
-	IAvaViewportDataProvider* DataProvider = ViewportClient->GetViewportDataProvider();
-
-	if (!DataProvider)
-	{
-		return;
-	}
-
-	UObject* DataObject = DataProvider->ToUObject();
-
-	if (!DataObject)
-	{
-		return;
-	}
-
 	if (!PostProcessInfoTransaction.IsValid())
 	{
 		PostProcessInfoTransaction = MakeShared<FScopedTransaction>(LOCTEXT("PostProcessSettingsChange", "Post Process Settings Change"));
 	}
-
-	DataObject->Modify();
 }
 
 void SAvaLevelViewport::EndPostProcessInfoTransaction()

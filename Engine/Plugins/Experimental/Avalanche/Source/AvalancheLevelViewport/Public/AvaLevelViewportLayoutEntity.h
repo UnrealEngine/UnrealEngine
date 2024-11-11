@@ -5,7 +5,6 @@
 #include "LevelViewportLayout.h"
 #include "Templates/SharedPointer.h"
 
-class IAvaViewportDataProxy;
 class ILevelEditor;
 class SAvaLevelViewportFrame;
 struct FAssetEditorViewportConstructionArgs;
@@ -13,8 +12,7 @@ struct FAssetEditorViewportConstructionArgs;
 class AVALANCHELEVELVIEWPORT_API FAvaLevelViewportLayoutEntity : public ILevelViewportLayoutEntity
 {
 public:
-	FAvaLevelViewportLayoutEntity(const FAssetEditorViewportConstructionArgs& InArgs, TSharedPtr<ILevelEditor> InLevelEditor,
-		TSharedPtr<IAvaViewportDataProxy> InDataProxy);
+	FAvaLevelViewportLayoutEntity(const FAssetEditorViewportConstructionArgs& InArgs, TSharedPtr<ILevelEditor> InLevelEditor);
 
 	static FName GetStaticType();
 

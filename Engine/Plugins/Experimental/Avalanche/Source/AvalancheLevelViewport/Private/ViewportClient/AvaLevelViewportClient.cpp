@@ -24,8 +24,6 @@
 #include "Selection/AvaSelectionProviderSubsystem.h"
 #include "SLevelViewport.h"
 #include "UnrealEdGlobals.h"
-#include "Viewport/Interaction/IAvaViewportDataProvider.h"
-#include "Viewport/Interaction/IAvaViewportDataProxy.h"
 #include "Visualizers/IAvaViewportBoundingBoxVisualizer.h"
 
 #define LOCTEXT_NAMESPACE "AvaLevelViewportClient"
@@ -167,26 +165,7 @@ void FAvaLevelViewportClient::SetViewTarget(TWeakObjectPtr<AActor> InViewTarget)
 
 	UCameraComponent* CameraComponent = ActiveCameraComponentWeak.Get();
 	AActor* ViewTarget = CameraComponent ? CameraComponent->GetOwner() : nullptr;
-
 	SetActorLock(ViewTarget);
-
-	if (ViewTarget)
-	{
-		if (IAvaViewportDataProvider* DataProvider = GetViewportDataProvider())
-		{
-			FName ViewTargetName = ViewTarget->GetFName();
-
-			if (DataProvider->GetStartupCameraName() != ViewTargetName)
-			{
-				if (UObject* Object = DataProvider->ToUObject())
-				{
-					Object->Modify();
-				}
-
-				DataProvider->SetStartupCameraName(ViewTargetName);
-			}
-		}
-	}
 }
 
 void FAvaLevelViewportClient::SetCinematicViewTarget(AActor* InCinematicViewTarget)
@@ -739,36 +718,6 @@ void FAvaLevelViewportClient::SetActiveCameraComponent(UCameraComponent* InCamer
 	{
 		bLockedCameraView = false;
 		ActiveCameraComponentWeak.Reset();
-	}
-}
-
-void FAvaLevelViewportClient::SetViewportDataProxy(const TSharedPtr<IAvaViewportDataProxy>& InDataProxy)
-{
-	ViewportDataProxyWeak = InDataProxy;
-
-	if (TSharedPtr<SAvaLevelViewport> AvaLevelViewport = AvaLevelViewportWeak.Pin())
-	{
-		AvaLevelViewport->OnViewportDataProxyChanged();
-	}
-
-	if (IAvaViewportDataProvider* Provider = InDataProxy->GetViewportDataProvider())
-	{
-		FName StartupCameraName = Provider->GetStartupCameraName();
-
-		if (StartupCameraName != NAME_None)
-		{
-			if (UWorld* WorldLocal = GetWorld())
-			{
-				for (AActor* Actor : TActorRange<AActor>(WorldLocal))
-				{
-					if (Actor->GetFName() == StartupCameraName)
-					{
-						SetViewTarget(Actor);
-						break;
-					}					
-				}
-			}
-		}
 	}
 }
 

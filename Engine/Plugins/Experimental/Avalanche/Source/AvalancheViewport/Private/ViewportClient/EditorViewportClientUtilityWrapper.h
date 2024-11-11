@@ -43,8 +43,6 @@ public:
 	virtual FVector2f GetConstrainedViewportMousePosition() const override;
 	virtual FVector2f GetUnconstrainedZoomedViewportMousePosition() const override;
 	virtual FVector2f GetConstrainedZoomedViewportMousePosition() const override;
-	virtual TSharedPtr<IAvaViewportDataProxy> GetViewportDataProxy() const override { return nullptr; } // No support
-	virtual void SetViewportDataProxy(const TSharedPtr<IAvaViewportDataProxy>& InDataProxy) override {} // No support
 	virtual TSharedPtr<FAvaSnapOperation> GetSnapOperation() const override { return nullptr; } // No support
 	virtual TSharedPtr<FAvaSnapOperation> StartSnapOperation() override { return nullptr; } // No support
 	virtual bool EndSnapOperation(FAvaSnapOperation* InSnapOperation) override { return false; } // No support

@@ -9,7 +9,6 @@
 #include "Math/Transform.h"
 #include "Math/Vector.h"
 #include "Math/Vector2D.h"
-#include "Viewport/Interaction/IAvaViewportDataProxy.h"
 
 FVector2f FAvaViewportClientUtilityProvider::GetViewportWidgetSize() const
 {
@@ -184,16 +183,6 @@ void FAvaViewportClientUtilityProvider::WorldPositionToViewportPosition(const FV
 			OutDistance
 		);
 	}
-}
-
-IAvaViewportDataProvider* FAvaViewportClientUtilityProvider::GetViewportDataProvider() const
-{
-	if (TSharedPtr<IAvaViewportDataProxy> DataProxy = GetViewportDataProxy())
-	{
-		return DataProxy->GetViewportDataProvider();
-	}
-
-	return nullptr;
 }
 
 void FAvaViewportClientUtilityProvider::OnCameraCut(AActor* InTarget, bool bInJumpCut)

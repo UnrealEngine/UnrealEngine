@@ -76,8 +76,6 @@ public:
 	bool RemoveGuide(TSharedPtr<SAvaLevelViewportGuide> InGuidetoRemove);
 	void SaveGuides();
 
-	void OnViewportDataProxyChanged();
-
 	bool CanToggleOverlay() const;
 	void ExecuteToggleOverlay();
 

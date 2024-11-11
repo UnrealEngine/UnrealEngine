@@ -51,76 +51,6 @@ namespace UE::AvaMedia::LevelStreamingPlayable::Private
 		return AvaScene;
 	}
 
-	AActor* FindActorByName(const ULevel* InLevel, const FName& InActorName)
-	{
-		for (AActor* Actor : InLevel->Actors)
-		{
-			if (Actor && Actor->GetFName() == InActorName)
-			{
-				return Actor;
-			}
-		}
-		return nullptr;
-	}
-
-	bool IsCameraActor(const AActor* InActor)
-	{
-		return InActor->IsA<ACameraActor>();
-	}
-	
-	AActor* FindFirstCameraActor(const ULevel* InLevel)
-	{
-		for (AActor* Actor : InLevel->Actors)
-		{
-			if (Actor && IsCameraActor(Actor))
-			{
-				return Actor;
-			}
-		}
-		return nullptr;
-	}
-
-	FName GetStartupCameraName(const AAvaScene* InAvaScene)
-	{
-		return InAvaScene ? InAvaScene->GetStartupCameraName() : NAME_None;
-	}
-
-	AActor* FindCameraActor(const ULevel* InLevel, FName InStartupCameraName)
-	{
-		if (InStartupCameraName != NAME_None)
-		{
-			AActor* CameraActor = FindActorByName(InLevel, InStartupCameraName);
-			if (CameraActor && IsCameraActor(CameraActor))
-			{
-				return CameraActor;
-			}
-		}
-		return nullptr;
-	}
-
-	AActor* FindStartupCameraActor(const ULevel* InLevel, FName InStartupCameraName, const AAvaScene* InAvaScene)
-	{
-		if (!IsValid(InLevel))
-		{
-			return nullptr;
-		}
-
-		// 1- Find by name from the parent scene.
-		if (AActor* FoundCameraActor = FindCameraActor(InLevel, InStartupCameraName))
-		{
-			return FoundCameraActor;
-		}
-
-		// 2- Find by name from dependent scene (if any). Dependent levels may not have an ava scene.
-		if (AActor* FoundCameraActor = FindCameraActor(InLevel, GetStartupCameraName(InAvaScene)))
-		{
-			return FoundCameraActor;
-		}
-
-		// 3- For now we fallback to looking for the first camera actor in the level.
-		return FindFirstCameraActor(InLevel);
-	}
-
 	EAvaPlayableStatus GetPlayableStatusFromLevelStreamingState(ELevelStreamingState InState, bool bInShouldBeLoaded)
 	{
 		switch (InState)
@@ -603,37 +533,6 @@ void UAvaPlayableLevelStreaming::ResolveScene(const ULevel* InLevel)
 			UE_LOG(LogAvaPlayable, Error, TEXT("Loaded level \"%s\" is not an Motion Design level."), *LevelStreaming->PackageNameToLoad.ToString());
 		}
 	}
-}
-
-AActor* UAvaPlayableLevelStreaming::FindStartupCameraActor(FName InStartupCameraName, UAvaPlayable** OutParentPlayable)
-{
-	using namespace UE::AvaMedia::LevelStreamingPlayable;
-
-	// TODO: Configurable priorities for camera selection.
-	
-	if (InStartupCameraName == NAME_None && Scene)
-	{
-		InStartupCameraName = Scene->GetStartupCameraName();
-	}
-	
-	if (AActor* FoundCameraActor = Private::FindStartupCameraActor(GetLoadedLevel(), InStartupCameraName, Scene))
-	{
-		if (OutParentPlayable)
-		{
-			*OutParentPlayable = this;
-		}
-		return FoundCameraActor;
-	}
-
-	for (UAvaPlayableLevelStreaming* SubPlayable : SubPlayables)
-	{
-		if (AActor* FoundCameraActor = SubPlayable->FindStartupCameraActor(InStartupCameraName, OutParentPlayable))
-		{
-			return FoundCameraActor;
-		}
-	}
-	
-	return nullptr;
 }
 
 bool UAvaPlayableLevelStreaming::InitPlayable(const FPlayableCreationInfo& InPlayableInfo)

@@ -19,7 +19,6 @@
 #include "Sequencer/AvaSequencerExtension.h"
 #include "SLevelViewport.h"
 #include "UnrealEdGlobals.h"
-#include "Viewport/Interaction/IAvaViewportDataProvider.h"
 #include "ViewportClient/IAvaViewportClient.h"
 
 #define LOCTEXT_NAMESPACE "AvaLevelViewportExtension"
@@ -339,9 +338,9 @@ void FAvaLevelViewportExtension::SetViewportType(const TSharedRef<FUICommandInfo
 FViewportTypeDefinition FAvaLevelViewportExtension::MakeViewportTypeDefinition()
 {
 	return FViewportTypeDefinition(
-		[ThisWeak = SharedThis(this).ToWeakPtr()](const FAssetEditorViewportConstructionArgs& InArgs, TSharedPtr<ILevelEditor> InLevelEditor)
+		[](const FAssetEditorViewportConstructionArgs& InArgs, TSharedPtr<ILevelEditor> InLevelEditor)
 		{
-			return MakeShared<FAvaLevelViewportLayoutEntity>(InArgs, InLevelEditor, ThisWeak.Pin());
+			return MakeShared<FAvaLevelViewportLayoutEntity>(InArgs, InLevelEditor);
 		}
 		, FAvaEditorCommands::Get().SetMotionDesignViewportType);
 }
@@ -549,11 +548,6 @@ void FAvaLevelViewportExtension::SetActiveCamera(AActor* InActiveCameraActor, bo
 			ViewportClient->OnCameraCut(InActiveCameraActor, bInJumpCut);
 		}
 	}
-}
-
-IAvaViewportDataProvider* FAvaLevelViewportExtension::GetViewportDataProvider() const
-{
-	return GetSceneObject<IAvaViewportDataProvider>();
 }
 
 void FAvaLevelViewportExtension::ExecuteResetLocation()

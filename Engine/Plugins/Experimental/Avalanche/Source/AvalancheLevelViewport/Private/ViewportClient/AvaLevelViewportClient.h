@@ -19,8 +19,6 @@ class FAvaViewportPostProcessManager;
 class FEditorViewportClient;
 class IAvaBoundsProviderInterface;
 class IAvaViewportBoundingBoxVisualizer;
-class IAvaViewportDataProvider;
-class IAvaViewportDataProxy;
 class SAvaLevelViewport;
 class UCameraComponent;
 struct FAvaSnapPoint;
@@ -99,8 +97,6 @@ public:
 	virtual FVector2f GetConstrainedViewportMousePosition() const override;
 	virtual FVector2f GetUnconstrainedZoomedViewportMousePosition() const override;
 	virtual FVector2f GetConstrainedZoomedViewportMousePosition() const override;
-	virtual TSharedPtr<IAvaViewportDataProxy> GetViewportDataProxy() const override { return ViewportDataProxyWeak.Pin(); }
-	virtual void SetViewportDataProxy(const TSharedPtr<IAvaViewportDataProxy>& InDataProxy) override;
 	virtual TSharedPtr<FAvaSnapOperation> GetSnapOperation() const override { return SnapOperationWeak.Pin(); };
 	virtual TSharedPtr<FAvaSnapOperation> StartSnapOperation() override;
 	virtual bool EndSnapOperation(FAvaSnapOperation* InSnapOperation) override;
@@ -126,8 +122,6 @@ protected:
 	TWeakObjectPtr<UCameraComponent> ActiveCameraComponentWeak;
 
 	TWeakPtr<FAvaSnapOperation> SnapOperationWeak;
-
-	TWeakPtr<IAvaViewportDataProxy> ViewportDataProxyWeak;
 
 	TSharedPtr<FAvaDragOperation> DragOperation;
 

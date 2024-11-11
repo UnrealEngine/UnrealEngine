@@ -21,7 +21,6 @@
 #include "SortHelper.h"
 #include "SViewportToolBar.h"
 #include "ToolMenus.h"
-#include "Viewport/Interaction/IAvaViewportDataProvider.h"
 #include "ViewportClient/AvaLevelViewportClient.h"
 #include "Widgets/DataTypes/AvaUserInputDialogDataTypeText.h"
 #include "Widgets/Images/SImage.h"
@@ -968,25 +967,9 @@ void SAvaLevelViewport::OnVirtualSizeSliderBegin()
 		return;
 	}
 
-	IAvaViewportDataProvider* DataProvider = ViewportClient->GetViewportDataProvider();
-
-	if (!DataProvider)
-	{
-		return;
-	}
-
-	UObject* DataProviderObject = DataProvider->ToUObject();
-
-	if (!DataProviderObject)
-	{
-		return;
-	}
-
 	VirtualSizeComponentSliderTransaction = MakeShared<FScopedTransaction>(
 		LOCTEXT("SetCustomVirtualSize", "Set Custom Virtual Size")
 	);
-
-	DataProviderObject->Modify();
 }
 
 void SAvaLevelViewport::OnVirtualSizeComponentSliderEnd(int32 InNewSize)

@@ -87,8 +87,6 @@ AAvaScene::AAvaScene()
 
 	RemoteControlPreset = CreateDefaultSubobject<URemoteControlPreset>(TEXT("RemoteControlPreset"));
 
-	StartupCameraName = NAME_None;
-
 #if WITH_EDITOR
 	if (!HasAnyFlags(EObjectFlags::RF_ClassDefaultObject))
 	{
@@ -352,13 +350,6 @@ void AAvaScene::BeginDestroy()
 	WorldTagGetterDelegate.Reset();
 #endif
 }
-
-#if WITH_EDITOR
-void AAvaScene::SetStartupCameraName(FName InName)
-{
-	StartupCameraName = InName;
-}
-#endif
 
 void AAvaScene::RegisterObjects()
 {

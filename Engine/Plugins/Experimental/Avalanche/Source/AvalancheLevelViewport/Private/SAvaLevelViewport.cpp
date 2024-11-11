@@ -19,7 +19,6 @@
 #include "ScopedTransaction.h"
 #include "Subsystems/PanelExtensionSubsystem.h"
 #include "Types/ISlateMetaData.h"
-#include "Viewport/Interaction/IAvaViewportDataProvider.h"
 #include "ViewportClient/AvaLevelViewportClient.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Layout/SBorder.h"
@@ -479,13 +478,6 @@ void SAvaLevelViewport::LoadGuides()
 		return;
 	}
 
-	IAvaViewportDataProvider* DataProvider = ViewportClient->GetViewportDataProvider();
-
-	if (!DataProvider)
-	{
-		return;
-	}
-
 	UAvaViewportDataSubsystem* DataSubsystem = UAvaViewportDataSubsystem::Get(ViewportClient->GetViewportWorld());
 
 	if (!DataSubsystem)
@@ -573,13 +565,6 @@ void SAvaLevelViewport::SaveGuides()
 	}
 
 	Data->GuideData = GuideInfos;
-}
-
-void SAvaLevelViewport::OnViewportDataProxyChanged()
-{
-	ReloadGuides();
-	LoadPostProcessInfo();
-	LoadVirtualSizeSettings();
 }
 
 bool SAvaLevelViewport::MatchesContext(const FTransactionContext& InContext,

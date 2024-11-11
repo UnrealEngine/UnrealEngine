@@ -24,7 +24,6 @@ public:
 	virtual FVector2f GetVirtualViewportScale() const override;
 	virtual float GetAverageVirtualViewportScale() const override;
 	virtual FVector2D GetZoomedFrustumSizeAtDistance(double InDistance) const override;
-	virtual IAvaViewportDataProvider* GetViewportDataProvider() const override;
 	virtual void OnCameraCut(AActor* InTarget, bool bInJumpCut) override;
 	//~ End IAvaViewportClient
 
