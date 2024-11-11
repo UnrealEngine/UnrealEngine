@@ -552,45 +552,21 @@ namespace HordeServer.Streams
 	}
 
 	/// <summary>
-	/// Style for rendering a tab
-	/// </summary>
-	public enum TabStyle
-	{
-		/// <summary>
-		/// Regular job list
-		/// </summary>
-		Normal,
-
-		/// <summary>
-		/// Omit job names, show condensed view
-		/// </summary>
-		Compact,
-	}
-
-	/// <summary>
 	/// Information about a page to display in the dashboard for a stream
 	/// </summary>
-	public class TabConfig
+	public class TabConfig : IStreamTab
 	{
-		/// <summary>
-		/// Title of this page
-		/// </summary>
+		/// <inheritdoc/>
 		[Required]
 		public string Title { get; set; } = null!;
 
-		/// <summary>
-		/// Type of this tab
-		/// </summary>
+		/// <inheritdoc/>
 		public string Type { get; set; } = "Jobs";
 
-		/// <summary>
-		/// Presentation style for this page
-		/// </summary>
+		/// <inheritdoc/>
 		public TabStyle Style { get; set; }
 
-		/// <summary>
-		/// Whether to show job names on this page
-		/// </summary>
+		/// <inheritdoc/>
 		public bool ShowNames
 		{
 			get => _showNames ?? (Style != TabStyle.Compact);
@@ -598,79 +574,48 @@ namespace HordeServer.Streams
 		}
 		bool? _showNames;
 
-		/// <summary>
-		/// Whether to show all user preflights 
-		/// </summary>
+		/// <inheritdoc/>
 		public bool? ShowPreflights { get; set; }
 
-		/// <summary>
-		/// Names of jobs to include on this page. If there is only one name specified, the name column does not need to be displayed.
-		/// </summary>
+		/// <inheritdoc cref="IStreamTab.JobNames"/>
 		public List<string>? JobNames { get; set; }
+		IReadOnlyList<string>? IStreamTab.JobNames => JobNames;
 
-		/// <summary>
-		/// List of job template names to show on this page.
-		/// </summary>
+		/// <inheritdoc cref="IStreamTab.Templates"/>
 		public List<TemplateId>? Templates { get; set; }
+		IReadOnlyList<TemplateId>? IStreamTab.Templates => Templates;
 
-		/// <summary>
-		/// Columns to display for different types of aggregates
-		/// </summary>
+		/// <inheritdoc cref="IStreamTab.Columns"/>
 		public List<TabColumnConfig>? Columns { get; set; }
-	}
-
-	/// <summary>
-	/// Type of a column in a jobs tab
-	/// </summary>
-	public enum TabColumnType
-	{
-		/// <summary>
-		/// Contains labels
-		/// </summary>
-		Labels,
-
-		/// <summary>
-		/// Contains parameters
-		/// </summary>
-		Parameter
+		IReadOnlyList<IStreamTabColumn>? IStreamTab.Columns => Columns;
 	}
 
 	/// <summary>
 	/// Describes a column to display on the jobs page
 	/// </summary>
-	public class TabColumnConfig
+	public class TabColumnConfig : IStreamTabColumn
 	{
-		/// <summary>
-		/// The type of column
-		/// </summary>
+		/// <inheritdoc/>
 		public TabColumnType Type { get; set; } = TabColumnType.Labels;
 
-		/// <summary>
-		/// Heading for this column
-		/// </summary>
+		/// <inheritdoc/>
 		[Required]
 		public string Heading { get; set; } = null!;
 
-		/// <summary>
-		/// Category of aggregates to display in this column. If null, includes any aggregate not matched by another column.
-		/// </summary>
+		/// <inheritdoc/>
 		public string? Category { get; set; }
 
-		/// <summary>
-		/// Parameter to show in this column
-		/// </summary>
+		/// <inheritdoc/>
 		public string? Parameter { get; set; }
 
-		/// <summary>
-		/// Relative width of this column.
-		/// </summary>
+		/// <inheritdoc/>
 		public int? RelativeWidth { get; set; }
 	}
 
 	/// <summary>
 	/// Mapping from a BuildGraph agent type to a set of machines on the farm
 	/// </summary>
-	public class AgentConfig
+	public class AgentConfig : IAgentType
 	{
 		/// <summary>
 		/// Base agent config to inherit settings from
@@ -696,6 +641,7 @@ namespace HordeServer.Streams
 		/// Environment variables to be set when executing the job
 		/// </summary>
 		public Dictionary<string, string>? Environment { get; set; }
+		IReadOnlyDictionary<string, string>? IAgentType.Environment => Environment;
 
 		/// <summary>
 		/// Tokens to allocate for this agent type
@@ -725,87 +671,59 @@ namespace HordeServer.Streams
 	/// <summary>
 	/// Information about a workspace type
 	/// </summary>
-	public class WorkspaceConfig
+	public class WorkspaceConfig : IWorkspaceType
 	{
-		/// <summary>
-		/// Base workspace to derive from
-		/// </summary>
+		/// <inheritdoc/>
 		public string? Base { get; set; }
 
-		/// <summary>
-		/// Name of the Perforce server cluster to use
-		/// </summary>
+		/// <inheritdoc/>
 		public string? Cluster { get; set; }
 
-		/// <summary>
-		/// The Perforce server and port (eg. perforce:1666)
-		/// </summary>
+		/// <inheritdoc/>
 		public string? ServerAndPort { get; set; }
 
-		/// <summary>
-		/// User to log into Perforce with (defaults to buildmachine)
-		/// </summary>
+		/// <inheritdoc/>
 		public string? UserName { get; set; }
 
-		/// <summary>
-		/// Password to use to log into the workspace
-		/// </summary>
+		/// <inheritdoc/>
 		public string? Password { get; set; }
 
-		/// <summary>
-		/// Identifier to distinguish this workspace from other workspaces. Defaults to the workspace type name.
-		/// </summary>
+		/// <inheritdoc/>
 		public string? Identifier { get; set; }
 
-		/// <summary>
-		/// Override for the stream to sync
-		/// </summary>
+		/// <inheritdoc/>
 		public string? Stream { get; set; }
 
-		/// <summary>
-		/// Custom view for the workspace
-		/// </summary>
+		/// <inheritdoc cref="IWorkspaceType.View"/>
 		[ConfigMergeStrategy(ConfigMergeStrategy.Append)]
 		public List<string>? View { get; set; }
+		IReadOnlyList<string>? IWorkspaceType.View => View;
 
-		/// <summary>
-		/// Whether to use an incrementally synced workspace
-		/// </summary>
+		/// <inheritdoc/>
 		public bool? Incremental { get; set; }
 
-		/// <summary>
-		/// Whether to use the AutoSDK
-		/// </summary>
+		/// <inheritdoc/>
 		public bool? UseAutoSdk { get; set; }
 
-		/// <summary>
-		/// View for the AutoSDK paths to sync. If null, the whole thing will be synced.
-		/// </summary>
+		/// <inheritdoc cref="IWorkspaceType.AutoSdkView"/>
 		[ConfigMergeStrategy(ConfigMergeStrategy.Append)]
 		public List<string>? AutoSdkView { get; set; }
+		IReadOnlyList<string>? IWorkspaceType.AutoSdkView => AutoSdkView;
 
-		/// <summary>
-		/// Method to use when syncing/materializing data from Perforce
-		/// </summary>
+		/// <inheritdoc/>
 		public string? Method { get; set; } = null;
 
-		/// <summary>
-		/// Minimum disk space that must be available *after* syncing this workspace (in megabytes)
-		/// If not available, the job will be aborted.
-		/// </summary>
+		/// <inheritdoc/>
 		public long? MinScratchSpace { get; set; } = null;
 
-		/// <summary>
-		/// Threshold for when to trigger an automatic conform of agent. Measured in megabytes free on disk.
-		/// Set to null or 0 to disable.
-		/// </summary>
+		/// <inheritdoc/>
 		public long? ConformDiskFreeSpace { get; set; } = null;
 	}
 
 	/// <summary>
 	/// Specifies defaults for running a preflight
 	/// </summary>
-	public class DefaultPreflightConfig
+	public class DefaultPreflightConfig : IDefaultPreflight
 	{
 		/// <summary>
 		/// The template id to query
@@ -817,6 +735,9 @@ namespace HordeServer.Streams
 		/// </summary>
 		[Obsolete("Set on template instead")]
 		public ChangeQueryConfig? Change { get; set; }
+
+		[Obsolete("Set on template instead")]
+		IChangeQuery? IDefaultPreflight.Change => Change;
 	}
 
 	/// <summary>

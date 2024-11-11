@@ -2,11 +2,14 @@
 
 using EpicGames.Core;
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
+using EpicGames.Horde.Projects;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using HordeServer.Acls;
+using HordeServer.Commits;
 using HordeServer.Jobs.Schedules;
 using HordeServer.Server;
 using HordeServer.Utilities;
@@ -35,6 +38,29 @@ namespace HordeServer.Streams
 			public IReadOnlyDictionary<TemplateId, ITemplateRef> Templates => _templateRefs;
 			public DateTime? PausedUntil => _document.PausedUntil;
 			public string? PauseComment => _document.PauseComment;
+
+			ProjectId IStream.ProjectId => _config.ProjectConfig.Id;
+			string IStream.Name => _config.Name;
+			string? IStream.ConfigPath => _config.Path;
+			string IStream.ConfigRevision =>_config.Revision;
+			int IStream.Order => _config.Order;
+			string? IStream.NotificationChannel => _config.NotificationChannel;
+			string? IStream.NotificationChannelFilter => _config.NotificationChannelFilter;
+			string? IStream.TriageChannel => _config.TriageChannel;
+			IReadOnlyList<IStreamTab> IStream.Tabs => _config.Tabs;
+			IDefaultPreflight? IStream.DefaultPreflight => _config.DefaultPreflight;
+
+			IReadOnlyDictionary<string, IAgentType>? _cachedAgentTypes;
+			IReadOnlyDictionary<string, IAgentType> IStream.AgentTypes
+				=> _cachedAgentTypes ??= _config.AgentTypes.ToDictionary(x => x.Key, x => (IAgentType)x.Value);
+
+			IReadOnlyDictionary<string, IWorkspaceType>? _cachedWorkspaceTypes;
+			IReadOnlyDictionary<string, IWorkspaceType> IStream.WorkspaceTypes
+				=> _cachedWorkspaceTypes ??= _config.WorkspaceTypes.ToDictionary(x => x.Key, x => (IWorkspaceType)x.Value);
+
+			IReadOnlyList<IWorkflow> IStream.Workflows => _config.Workflows;
+
+			ICommitCollection IStream.Commits => _collection._commitService.GetCollection(_config);
 
 			public Stream(StreamCollection collection, StreamConfig config, StreamDoc document)
 			{
@@ -264,15 +290,17 @@ namespace HordeServer.Streams
 		}
 
 		readonly IMongoCollection<StreamDoc> _streams;
+		readonly ICommitService _commitService;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
 		readonly IClock _clock;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public StreamCollection(IMongoService mongoService, IOptionsMonitor<BuildConfig> buildConfig, IClock clock)
+		public StreamCollection(IMongoService mongoService, ICommitService commitService, IOptionsMonitor<BuildConfig> buildConfig, IClock clock)
 		{
 			_streams = mongoService.GetCollection<StreamDoc>("Streams");
+			_commitService = commitService;
 			_buildConfig = buildConfig;
 			_clock = clock;
 		}

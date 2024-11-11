@@ -1,10 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.ComponentModel.DataAnnotations;
+using EpicGames.Core;
+using EpicGames.Horde.Agents.Pools;
+using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
+using EpicGames.Horde.Projects;
+using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
-using HordeServer.Issues;
 using HordeServer.Jobs.Schedules;
 
 #pragma warning disable CA2227 // Change x to be read-only by removing the property setter
@@ -19,12 +23,12 @@ namespace HordeServer.Streams
 		/// <summary>
 		/// Unique id of the stream
 		/// </summary>
-		public string Id { get; set; }
+		public StreamId Id { get; set; }
 
 		/// <summary>
 		/// Unique id of the project containing this stream
 		/// </summary>
-		public string ProjectId { get; set; }
+		public ProjectId ProjectId { get; set; }
 
 		/// <summary>
 		/// Name of the stream
@@ -69,22 +73,22 @@ namespace HordeServer.Streams
 		/// <summary>
 		/// Default template to use for preflights
 		/// </summary>
-		public DefaultPreflightConfig? DefaultPreflight { get; set; }
+		public DefaultPreflightMessage? DefaultPreflight { get; set; }
 
 		/// <summary>
 		/// List of tabs to display for this stream
 		/// </summary>
-		public List<TabConfig> Tabs { get; set; }
+		public List<GetStreamTabResponse> Tabs { get; set; }
 
 		/// <summary>
 		/// Map of agent name to type
 		/// </summary>
-		public Dictionary<string, AgentConfig> AgentTypes { get; set; }
+		public Dictionary<string, GetAgentTypeResponse> AgentTypes { get; set; }
 
 		/// <summary>
 		/// Map of workspace name to type
 		/// </summary>
-		public Dictionary<string, WorkspaceConfig>? WorkspaceTypes { get; set; }
+		public Dictionary<string, GetWorkspaceTypeResponse>? WorkspaceTypes { get; set; }
 
 		/// <summary>
 		/// Templates for jobs in this stream
@@ -104,7 +108,7 @@ namespace HordeServer.Streams
 		/// <summary>
 		/// Workflows for this stream
 		/// </summary>
-		public List<WorkflowConfig> Workflows { get; set; }
+		public List<GetWorkflowResponse> Workflows { get; set; }
 
 		/// <summary>
 		/// Constructor
@@ -113,24 +117,150 @@ namespace HordeServer.Streams
 		/// <param name="templates">Templates for this stream</param>
 		public GetStreamResponse(IStream stream, List<GetTemplateRefResponse> templates)
 		{
-			Id = stream.Id.ToString();
-			ProjectId = stream.Config.ProjectConfig.Id.ToString();
-			Name = stream.Config.Name;
-			ConfigPath = stream.Config.Path ?? String.Empty;
-			ConfigRevision = stream.Config.Revision;
-			Order = stream.Config.Order;
-			NotificationChannel = stream.Config.NotificationChannel;
-			NotificationChannelFilter = stream.Config.NotificationChannelFilter;
-			TriageChannel = stream.Config.TriageChannel;
-			DefaultPreflightTemplate = stream.Config.DefaultPreflight?.TemplateId?.ToString();
-			DefaultPreflight = stream.Config.DefaultPreflight;
-			Tabs = stream.Config.Tabs;
-			AgentTypes = stream.Config.AgentTypes;
-			WorkspaceTypes = stream.Config.WorkspaceTypes;
+			Id = stream.Id;
+			ProjectId = stream.ProjectId;
+			Name = stream.Name;
+			ConfigPath = stream.ConfigPath ?? String.Empty;
+			ConfigRevision = stream.ConfigRevision;
+			Order = stream.Order;
+			NotificationChannel = stream.NotificationChannel;
+			NotificationChannelFilter = stream.NotificationChannelFilter;
+			TriageChannel = stream.TriageChannel;
+			DefaultPreflightTemplate = stream.DefaultPreflight?.TemplateId?.ToString();
+			DefaultPreflight = (stream.DefaultPreflight == null) ? null : new DefaultPreflightMessage(stream.DefaultPreflight);
+			Tabs = stream.Tabs.ConvertAll(x => new GetStreamTabResponse(x));
+			AgentTypes = stream.AgentTypes.ToDictionary(x => x.Key, x => new GetAgentTypeResponse(x.Value));
+			WorkspaceTypes = stream.WorkspaceTypes.ToDictionary(x => x.Key, x => new GetWorkspaceTypeResponse(x.Value));
 			Templates = templates;
+			Workflows = stream.Workflows.ConvertAll(x => new GetWorkflowResponse(x));
 			PausedUntil = stream.PausedUntil;
 			PauseComment = stream.PauseComment;
-			Workflows = stream.Config.Workflows;
+		}
+	}
+
+	/// <summary>
+	/// Information about the default preflight to run
+	/// </summary>
+	public class DefaultPreflightMessage : IDefaultPreflight
+	{
+		/// <inheritdoc/>
+		public TemplateId? TemplateId { get; set; }
+
+		/// <inheritdoc/>
+		public ChangeQueryMessage? Change { get; set; }
+		IChangeQuery? IDefaultPreflight.Change => Change;
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public DefaultPreflightMessage()
+		{ }
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public DefaultPreflightMessage(IDefaultPreflight other)
+		{
+			TemplateId = other.TemplateId;
+			Change = (other.Change == null) ? null : new ChangeQueryMessage(other.Change);
+		}
+	}
+
+	/// <summary>
+	/// Information about a page to display in the dashboard for a stream
+	/// </summary>
+	public class GetStreamTabResponse : IStreamTab
+	{
+		/// <inheritdoc/>
+		public string Title { get; set; }
+
+		/// <inheritdoc/>
+		public string Type { get; set; }
+
+		/// <inheritdoc/>
+		public TabStyle Style { get; set; }
+
+		/// <inheritdoc/>
+		public bool ShowNames { get; set; }
+
+		/// <inheritdoc/>
+		public bool? ShowPreflights { get; set; }
+
+		/// <inheritdoc cref="IStreamTab.JobNames"/>
+		public List<string>? JobNames { get; set; }
+		IReadOnlyList<string>? IStreamTab.JobNames => JobNames;
+
+		/// <inheritdoc cref="IStreamTab.Templates"/>
+		public List<TemplateId>? Templates { get; set; }
+		IReadOnlyList<TemplateId>? IStreamTab.Templates => Templates;
+
+		/// <inheritdoc cref="IStreamTab.Columns"/>
+		public List<GetStreamTabColumnResponse>? Columns { get; set; }
+		IReadOnlyList<IStreamTabColumn>? IStreamTab.Columns => Columns;
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public GetStreamTabResponse()
+		{
+			Title = String.Empty;
+			Type = String.Empty;
+		}
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public GetStreamTabResponse(IStreamTab other)
+		{
+			Title = other.Title;
+			Type = other.Type;
+			Style = other.Style;
+			ShowNames = other.ShowNames;
+			ShowPreflights = other.ShowPreflights;
+			JobNames = other.JobNames?.ToList();
+			Templates = other.Templates?.ToList();
+			Columns = other.Columns?.ConvertAll(x => new GetStreamTabColumnResponse(x));
+		}
+	}
+
+	/// <summary>
+	/// Describes a column to display on the jobs page
+	/// </summary>
+	public class GetStreamTabColumnResponse : IStreamTabColumn
+	{
+		/// <inheritdoc/>
+		public TabColumnType Type { get; set; }
+
+		/// <inheritdoc/>
+		public string Heading { get; set; }
+
+		/// <inheritdoc/>
+		public string? Category { get; set; }
+
+		/// <inheritdoc/>
+		public string? Parameter { get; set; }
+
+		/// <inheritdoc/>
+		public int? RelativeWidth { get; set; }
+
+		/// <summary>
+		/// Default constructor
+		/// </summary>
+		public GetStreamTabColumnResponse()
+		{
+			Heading = String.Empty;
+		}
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public GetStreamTabColumnResponse(IStreamTabColumn other)
+		{
+			Type = other.Type;
+			Heading = other.Heading;
+			Category = other.Category;
+			Parameter = other.Parameter;
+			RelativeWidth = other.RelativeWidth;
 		}
 	}
 
@@ -142,7 +272,7 @@ namespace HordeServer.Streams
 		/// <summary>
 		/// Pool of agents to use for this agent type
 		/// </summary>
-		public string Pool { get; set; }
+		public PoolId Pool { get; set; }
 
 		/// <summary>
 		/// Name of the workspace to sync
@@ -162,92 +292,90 @@ namespace HordeServer.Streams
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="pool">Pool of agents to use for this agent type</param>
-		/// <param name="workspace">Name of the workspace to sync</param>
-		/// <param name="tempStorageDir">Path to the temp storage directory</param>
-		/// <param name="environment">Environment variables to be set when executing this job</param>
-		public GetAgentTypeResponse(string pool, string? workspace, string? tempStorageDir, Dictionary<string, string>? environment)
+		public GetAgentTypeResponse()
+		{ }
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public GetAgentTypeResponse(IAgentType other)
 		{
-			Pool = pool;
-			Workspace = workspace;
-			TempStorageDir = tempStorageDir;
-			Environment = environment;
+			Pool = other.Pool;
+			Workspace = other.Workspace;
+			TempStorageDir = other.TempStorageDir;
+			Environment = other.Environment?.ToDictionary();
 		}
 	}
 
 	/// <summary>
 	/// Information about a workspace type
 	/// </summary>
-	public class GetWorkspaceTypeResponse
+	public class GetWorkspaceTypeResponse : IWorkspaceType
 	{
-		/// <summary>
-		/// The Perforce server cluster
-		/// </summary>
+		/// <inheritdoc/>
 		public string? Cluster { get; set; }
 
-		/// <summary>
-		/// The Perforce server and port (eg. perforce:1666)
-		/// </summary>
+		/// <inheritdoc/>
 		public string? ServerAndPort { get; set; }
 
-		/// <summary>
-		/// User to log into Perforce with (defaults to buildmachine)
-		/// </summary>
+		/// <inheritdoc/>
 		public string? UserName { get; set; }
 
-		/// <summary>
-		/// Identifier to distinguish this workspace from other workspaces. Defaults to the workspace type name.
-		/// </summary>
+		/// <inheritdoc/>
+		string? IWorkspaceType.Password => throw new NotSupportedException();
+
+		/// <inheritdoc/>
 		public string? Identifier { get; set; }
 
-		/// <summary>
-		/// Override for the stream to sync
-		/// </summary>
+		/// <inheritdoc/>
 		public string? Stream { get; set; }
 
-		/// <summary>
-		/// Custom view for the workspace
-		/// </summary>
+		/// <inheritdoc cref="IWorkspaceType.View"/>
 		public List<string>? View { get; set; }
+		IReadOnlyList<string>? IWorkspaceType.View => View;
 
-		/// <summary>
-		/// Whether to use an incrementally synced workspace
-		/// </summary>
-		public bool Incremental { get; set; }
+		/// <inheritdoc/>
+		public bool? Incremental { get; set; }
 
-		/// <summary>
-		/// Whether to use the AutoSDK
-		/// </summary>
-		public bool UseAutoSdk { get; set; }
+		/// <inheritdoc/>
+		public bool? UseAutoSdk { get; set; }
+
+		/// <inheritdoc cref="IWorkspaceType.AutoSdkView"/>
+		public List<string>? AutoSdkView { get; set; }
+		IReadOnlyList<string>? IWorkspaceType.AutoSdkView => AutoSdkView;
+
+		/// <inheritdoc/>
+		public string? Method { get; set; } = null;
+
+		/// <inheritdoc/>
+		public long? MinScratchSpace { get; set; } = null;
+
+		/// <inheritdoc/>
+		public long? ConformDiskFreeSpace { get; set; } = null;
 
 		/// <summary>
 		/// Default constructor
 		/// </summary>
 		public GetWorkspaceTypeResponse()
-		{
-		}
+		{ }
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		/// <param name="cluster">The server cluster</param>
-		/// <param name="serverAndPort">The perforce server</param>
-		/// <param name="userName">The perforce user name</param>
-		/// <param name="identifier">Identifier to distinguish this workspace from other workspaces. Defaults to the workspace type name.</param>
-		/// <param name="stream">Override for the stream to sync</param>
-		/// <param name="view">Custom view for the workspace</param>
-		/// <param name="incremental">Whether to use an incrementally synced workspace</param>
-		/// <param name="useAutoSdk">Whether to use the AutoSDK</param>
-		public GetWorkspaceTypeResponse(string? cluster, string? serverAndPort, string? userName, string? identifier, string? stream, List<string>? view, bool incremental, bool useAutoSdk)
+		public GetWorkspaceTypeResponse(IWorkspaceType other)
 		{
-			Cluster = cluster;
-			ServerAndPort = serverAndPort;
-			UserName = userName;
-			Identifier = identifier;
-			Stream = stream;
-			View = view;
-			Incremental = incremental;
-			UseAutoSdk = useAutoSdk;
+			Cluster = other.Cluster;
+			ServerAndPort = other.ServerAndPort;
+			UserName = other.UserName;
+			Identifier = other.Identifier;
+			Stream = other.Stream;
+			View = other.View?.ToList();
+			Incremental = other.Incremental;
+			UseAutoSdk = other.UseAutoSdk;
+			AutoSdkView = other.AutoSdkView?.ToList();
+			Method = other.Method;
+			MinScratchSpace = other.MinScratchSpace;
+			ConformDiskFreeSpace = other.ConformDiskFreeSpace;
 		}
 	}
 

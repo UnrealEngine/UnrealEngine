@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
+using EpicGames.Horde.Projects;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using Horde.Common.Rpc;
+using HordeServer.Commits;
 using HordeServer.Jobs.Schedules;
 
 namespace HordeServer.Streams
@@ -42,14 +46,74 @@ namespace HordeServer.Streams
 		StreamId Id { get; }
 
 		/// <summary>
-		/// Configuration settings for the stream
+		/// Project that this stream belongs to
 		/// </summary>
-		StreamConfig Config { get; }
+		ProjectId ProjectId { get; }
+
+		/// <summary>
+		/// Name of the stream
+		/// </summary>
+		string Name { get; }
+
+		/// <summary>
+		/// Path to the config file for this stream
+		/// </summary>
+		string? ConfigPath { get; }
+
+		/// <summary>
+		/// Current revision of the config file
+		/// </summary>
+		string ConfigRevision { get; }
+
+		/// <summary>
+		/// Order for this stream on the dashboard
+		/// </summary>
+		int Order { get; }
+
+		/// <summary>
+		/// Notification channel for all jobs in this stream
+		/// </summary>
+		string? NotificationChannel { get; }
+
+		/// <summary>
+		/// Notification channel filter for this template. Can be Success, Failure, or Warnings.
+		/// </summary>
+		string? NotificationChannelFilter { get; }
+
+		/// <summary>
+		/// Channel to post issue triage notifications
+		/// </summary>
+		string? TriageChannel { get; }
+
+		/// <summary>
+		/// Tabs for this stream on the dashboard
+		/// </summary>
+		IReadOnlyList<IStreamTab> Tabs { get; }
+
+		/// <summary>
+		/// Agent types configured for this stream
+		/// </summary>
+		IReadOnlyDictionary<string, IAgentType> AgentTypes { get; }
+
+		/// <summary>
+		/// Workspace types configured for this stream
+		/// </summary>
+		IReadOnlyDictionary<string, IWorkspaceType> WorkspaceTypes { get; }
 
 		/// <summary>
 		/// List of templates available for this stream
 		/// </summary>
 		IReadOnlyDictionary<TemplateId, ITemplateRef> Templates { get; }
+
+		/// <summary>
+		/// Workflows configured for this stream
+		/// </summary>
+		IReadOnlyList<IWorkflow> Workflows { get; }
+
+		/// <summary>
+		/// Default settings for preflights against this stream
+		/// </summary>
+		IDefaultPreflight? DefaultPreflight { get; }
 
 		/// <summary>
 		/// Stream is paused for builds until specified time
@@ -60,6 +124,11 @@ namespace HordeServer.Streams
 		/// Comment/reason for why the stream was paused
 		/// </summary>
 		string? PauseComment { get; }
+
+		/// <summary>
+		/// Commits for this stream
+		/// </summary>
+		ICommitCollection Commits { get; }
 
 		/// <summary>
 		/// Get the latest stream state
@@ -96,6 +165,230 @@ namespace HordeServer.Streams
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns></returns>
 		Task<IStream?> TryUpdateTemplateRefAsync(TemplateId templateRefId, List<UpdateStepStateRequest>? stepStates = null, CancellationToken cancellationToken = default);
+	}
+
+	/// <summary>
+	/// Style for rendering a tab
+	/// </summary>
+	public enum TabStyle
+	{
+		/// <summary>
+		/// Regular job list
+		/// </summary>
+		Normal,
+
+		/// <summary>
+		/// Omit job names, show condensed view
+		/// </summary>
+		Compact,
+	}
+
+	/// <summary>
+	/// Information about a page to display in the dashboard for a stream
+	/// </summary>
+	public interface IStreamTab
+	{
+		/// <summary>
+		/// Title of this page
+		/// </summary>
+		string Title { get; }
+
+		/// <summary>
+		/// Type of this tab
+		/// </summary>
+		string Type { get; }
+
+		/// <summary>
+		/// Presentation style for this page
+		/// </summary>
+		TabStyle Style { get; }
+
+		/// <summary>
+		/// Whether to show job names on this page
+		/// </summary>
+		bool ShowNames { get; }
+
+		/// <summary>
+		/// Whether to show all user preflights 
+		/// </summary>
+		bool? ShowPreflights { get; }
+
+		/// <summary>
+		/// Names of jobs to include on this page. If there is only one name specified, the name column does not need to be displayed.
+		/// </summary>
+		IReadOnlyList<string>? JobNames { get; }
+
+		/// <summary>
+		/// List of job template names to show on this page.
+		/// </summary>
+		IReadOnlyList<TemplateId>? Templates { get; }
+
+		/// <summary>
+		/// Columns to display for different types of aggregates
+		/// </summary>
+		IReadOnlyList<IStreamTabColumn>? Columns { get; }
+	}
+
+	/// <summary>
+	/// Type of a column in a jobs tab
+	/// </summary>
+	public enum TabColumnType
+	{
+		/// <summary>
+		/// Contains labels
+		/// </summary>
+		Labels,
+
+		/// <summary>
+		/// Contains parameters
+		/// </summary>
+		Parameter
+	}
+
+	/// <summary>
+	/// Describes a column to display on the jobs page
+	/// </summary>
+	public interface IStreamTabColumn
+	{
+		/// <summary>
+		/// The type of column
+		/// </summary>
+		TabColumnType Type { get; }
+
+		/// <summary>
+		/// Heading for this column
+		/// </summary>
+		string Heading { get; }
+
+		/// <summary>
+		/// Category of aggregates to display in this column. If null, includes any aggregate not matched by another column.
+		/// </summary>
+		string? Category { get; }
+
+		/// <summary>
+		/// Parameter to show in this column
+		/// </summary>
+		string? Parameter { get; }
+
+		/// <summary>
+		/// Relative width of this column.
+		/// </summary>
+		int? RelativeWidth { get; }
+	}
+
+	/// <summary>
+	/// Mapping from a BuildGraph agent type to a set of machines on the farm
+	/// </summary>
+	public interface IAgentType
+	{
+		/// <summary>
+		/// Pool of agents to use for this agent type
+		/// </summary>
+		PoolId Pool { get; }
+
+		/// <summary>
+		/// Name of the workspace to sync
+		/// </summary>
+		string? Workspace { get; }
+
+		/// <summary>
+		/// Path to the temporary storage dir
+		/// </summary>
+		string? TempStorageDir { get; }
+
+		/// <summary>
+		/// Environment variables to be set when executing the job
+		/// </summary>
+		IReadOnlyDictionary<string, string>? Environment { get; }
+	}
+
+	/// <summary>
+	/// Information about a workspace type
+	/// </summary>
+	public interface IWorkspaceType
+	{
+		/// <summary>
+		/// Name of the Perforce server cluster to use
+		/// </summary>
+		string? Cluster { get; }
+
+		/// <summary>
+		/// The Perforce server and port (eg. perforce:1666)
+		/// </summary>
+		string? ServerAndPort { get; }
+
+		/// <summary>
+		/// User to log into Perforce with (defaults to buildmachine)
+		/// </summary>
+		string? UserName { get; }
+
+		/// <summary>
+		/// Password to use to log into the workspace
+		/// </summary>
+		string? Password { get; }
+
+		/// <summary>
+		/// Identifier to distinguish this workspace from other workspaces. Defaults to the workspace type name.
+		/// </summary>
+		string? Identifier { get; }
+
+		/// <summary>
+		/// Override for the stream to sync
+		/// </summary>
+		string? Stream { get; }
+
+		/// <summary>
+		/// Custom view for the workspace
+		/// </summary>
+		IReadOnlyList<string>? View { get; }
+
+		/// <summary>
+		/// Whether to use an incrementally synced workspace
+		/// </summary>
+		bool? Incremental { get; }
+
+		/// <summary>
+		/// Whether to use the AutoSDK
+		/// </summary>
+		bool? UseAutoSdk { get; }
+
+		/// <summary>
+		/// View for the AutoSDK paths to sync. If null, the whole thing will be synced.
+		/// </summary>
+		IReadOnlyList<string>? AutoSdkView { get; }
+
+		/// <summary>
+		/// Method to use when syncing/materializing data from Perforce
+		/// </summary>
+		string? Method { get; }
+
+		/// <summary>
+		/// Minimum disk space that must be available *after* syncing this workspace (in megabytes)
+		/// If not available, the job will be aborted.
+		/// </summary>
+		long? MinScratchSpace { get; }
+
+		/// <summary>
+		/// Threshold for when to trigger an automatic conform of agent. Measured in megabytes free on disk.
+		/// Set to null or 0 to disable.
+		/// </summary>
+		long? ConformDiskFreeSpace { get; }
+	}
+
+	/// <summary>
+	/// Specifies defaults for running a preflight
+	/// </summary>
+	public interface IDefaultPreflight
+	{
+		/// <summary>
+		/// The template id to query
+		/// </summary>
+		TemplateId? TemplateId { get; }
+
+		/// <summary>
+		/// Query for the change to use
+		/// </summary>
+		IChangeQuery? Change { get; }
 	}
 
 	/// <summary>

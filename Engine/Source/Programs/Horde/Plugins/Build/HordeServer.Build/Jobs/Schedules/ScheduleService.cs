@@ -359,6 +359,13 @@ namespace HordeServer.Jobs.Schedules
 				return;
 			}
 
+			// Get the stream config
+			StreamConfig? streamConfig;
+			if (!_buildConfig.CurrentValue.TryGetStream(stream.Id, out streamConfig))
+			{
+				return;
+			}
+
 			// Minimum changelist number, inclusive
 			CommitIdWithOrder? minCommitId = schedule.LastTriggerCommitId;
 			bool includeMinCommitId = !schedule.RequireSubmittedChange;
@@ -388,7 +395,7 @@ namespace HordeServer.Jobs.Schedules
 			}
 
 			// Cache the Perforce history as we're iterating through changes to improve query performance
-			ICommitCollection commits = _commitService.GetCollection(stream.Config);
+			ICommitCollection commits = stream.Commits;
 			IAsyncEnumerable<ICommit> commitEnumerable = commits.FindAsync(minCommitId, includeMinCommitId, tags: schedule.Commits, cancellationToken: cancellationToken);
 			await using IAsyncEnumerator<ICommit> commitEnumerator = commitEnumerable.GetAsyncEnumerator(cancellationToken);
 
@@ -500,7 +507,7 @@ namespace HordeServer.Jobs.Schedules
 				template.GetDefaultParameters(options.Parameters, true);
 				template.GetArgumentsForParameters(options.Parameters, options.Arguments);
 
-				IJob newJob = await _jobService.CreateJobAsync(null, stream.Config, templateId, template.Hash, graph, template.Name, commitId, codeCommitId, options, cancellationToken);
+				IJob newJob = await _jobService.CreateJobAsync(null, streamConfig, templateId, template.Hash, graph, template.Name, commitId, codeCommitId, options, cancellationToken);
 				scheduleLogger.LogInformation("Started new job for {StreamId} template {TemplateId} at CL {Change} (Code CL {CodeChange}): {JobId}", stream.Id, templateId, commitId, codeCommitId, newJob.Id);
 				await stream.TryUpdateScheduleTriggerAsync(templateId, utcNow, commitId, new List<JobId> { newJob.Id }, new List<JobId>(), cancellationToken);
 			}
