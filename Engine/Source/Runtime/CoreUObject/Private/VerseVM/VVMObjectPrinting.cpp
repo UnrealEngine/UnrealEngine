@@ -105,7 +105,7 @@ void VObject::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationCon
 
 	if (!IsCellFormat(Format))
 	{
-		EmergentType->Type->StaticCast<VClass>().AppendQualifiedName(Builder);
+		Builder << EmergentType->Type->StaticCast<VClass>().GetName();
 		Builder << UTF8TEXT("{");
 	}
 

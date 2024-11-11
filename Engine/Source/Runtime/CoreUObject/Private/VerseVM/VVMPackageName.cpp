@@ -37,9 +37,29 @@ FString FPackageName::GetVersePackageDirForAssets(const TCHAR* MountPointName)
 	return *Verse::Names::GetVersePackageDirForAssets(FStringView(MountPointName));
 }
 
-FName FPackageName::GetVersePackageNameFromUPackagePath(FName UPackagePath, EVersePackageType* OutPackageType /* = nullptr */)
+FString FPackageName::GetUClassPackagePathForVni(const TCHAR* MountPointName, const TCHAR* CppModuleName)
 {
-	FString Path = UPackagePath.ToString();
+	return *Verse::Names::GetUClassPackagePathForVni(FStringView(MountPointName), FStringView(CppModuleName));
+}
+
+FString FPackageName::GetUClassPackagePathForContent(const TCHAR* MountPointName, const TCHAR* QualifiedClassName)
+{
+	return *Verse::Names::GetUClassPackagePathForContent(FStringView(MountPointName), FStringView(QualifiedClassName));
+}
+
+FString FPackageName::GetUClassPackagePathForAssets(const TCHAR* MountPointName, const TCHAR* QualifiedClassName)
+{
+	return *Verse::Names::GetUClassPackagePathForAssets(FStringView(MountPointName), FStringView(QualifiedClassName));
+}
+
+FString FPackageName::GetUClassPackagePath(const TCHAR* VersePackageName, const TCHAR* QualifiedClassName, EVersePackageType* OutPackageType /* = nullptr */)
+{
+	return *Verse::Names::GetUClassPackagePath(FStringView(VersePackageName), FStringView(QualifiedClassName), OutPackageType);
+}
+
+FName FPackageName::GetVersePackageNameFromUClassPackagePath(FName UClassPackagePath, EVersePackageType* OutPackageType /* = nullptr */)
+{
+	FString Path = UClassPackagePath.ToString();
 	const TCHAR* Ch = *Path;
 
 	auto ParsePart = [&Ch]() {
@@ -68,6 +88,7 @@ FName FPackageName::GetVersePackageNameFromUPackagePath(FName UPackagePath, EVer
 	// Is this a VNI package?
 	if (ParsedVniSubPath == Verse::Names::GetVniSubPath<TCHAR>() && ParsedCppModuleName.Len() > 0)
 	{
+		// Yes, all VNI classes are combined in a single UPackage with the name of the UBT module
 		if (OutPackageType)
 		{
 			*OutPackageType = EVersePackageType::VNI;
@@ -76,8 +97,9 @@ FName FPackageName::GetVersePackageNameFromUPackagePath(FName UPackagePath, EVer
 	}
 
 	// Is this an assets package?
-	if (ParsedVniSubPath == Verse::Names::GetAssetsSubPath<TCHAR>() && ParsedCppModuleName.Len() == 0)
+	if (ParsedVniSubPath == Verse::Names::GetAssetsSubPath<TCHAR>() && ParsedCppModuleName.Len() > 0)
 	{
+		// Yes, each class is stored in its own UPackage
 		if (OutPackageType)
 		{
 			*OutPackageType = EVersePackageType::Assets;
@@ -86,8 +108,9 @@ FName FPackageName::GetVersePackageNameFromUPackagePath(FName UPackagePath, EVer
 	}
 
 	// Is this a content package?
-	if (ParsedVniSubPath.Len() == 0 && ParsedCppModuleName.Len() == 0)
+	if (ParsedVniSubPath.Len() > 0 && ParsedCppModuleName.Len() == 0)
 	{
+		// Yes, each class is stored in its own UPackage
 		if (OutPackageType)
 		{
 			*OutPackageType = EVersePackageType::Content;
@@ -115,28 +138,26 @@ namespace Private
 template <typename CharType>
 EVersePackageType GetPackageType(const CharType* VersePackageName)
 {
-	if (const CharType* Slash = TCString<CharType>::Strchr(VersePackageName, (CharType)'/'))
+	// Is this a VNI or assets package?
+	const CharType* Slash = TCString<CharType>::Strchr(VersePackageName, (CharType)'/');
+	if (Slash)
 	{
+		// Assets or VNI?
 		if (TCString<CharType>::Strcmp(Slash + 1, Verse::Names::GetAssetsSubPathForPackageName<CharType>()) == 0)
 		{
 			return EVersePackageType::Assets;
 		}
-		else
-		{
-			return EVersePackageType::VNI;
-		}
+
+		return EVersePackageType::VNI;
 	}
-	else
+
+	if (TStringView<CharType>(VersePackageName).EndsWith(Verse::Names::GetPublishedPackageNameSuffix<CharType>()))
 	{
-		if (TStringView<CharType>(VersePackageName).EndsWith(Verse::Names::GetPublishedPackageNameSuffix<CharType>()))
-		{
-			return EVersePackageType::PublishedContent;
-		}
-		else
-		{
-			return EVersePackageType::Content;
-		}
+		return EVersePackageType::PublishedContent;
 	}
+
+	// No, each class is stored in its own UPackage
+	return EVersePackageType::Content;
 }
 } // namespace Private
 

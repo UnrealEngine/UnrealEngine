@@ -4,7 +4,6 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "Containers/StringFwd.h"
-#include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMNamedType.h"
 
 namespace Verse
@@ -39,10 +38,12 @@ struct VEnumeration : VNamedType
 	 * @param bNative       `true` if this represents a native class (i.e. defined in C++).
 	 * @param Enumerators   The members of this enumeration.
 	 */
-	static VEnumeration& New(FAllocationContext Context, VPackage* Package, VArray* RelativePath, VArray* EnumName, VArray* AttributeIndices, VArray* Attributes, UEnum* ImportEnum, bool bNative, const TArray<VEnumerator*>& Enumerators);
+	static VEnumeration& New(FAllocationContext Context, VPackage* Scope, VArray* AttributeIndices, VArray* Attributes, UEnum* ImportEnum, VArray* Name, VArray* UEMangledName, bool bNative, const TArray<VEnumerator*>& Enumerators);
+
+	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 private:
-	COREUOBJECT_API VEnumeration(FAllocationContext Context, VPackage* InPackage, VArray* InRelativePath, VArray* InEnumName, VArray* InAttributeIndices, VArray* InAttributes, UEnum* InImportEnum, bool bInNative, const TArray<VEnumerator*>& InEnumerators);
+	COREUOBJECT_API VEnumeration(FAllocationContext Context, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UEnum* InImportEnum, VArray* InName, VArray* InUEMangledName, bool bInNative, const TArray<VEnumerator*>& InEnumerators);
 
 	/// Creates an associated UEnum for this VEnumeration
 	COREUOBJECT_API UEnum* CreateUEType(FAllocationContext Context);

@@ -50,6 +50,12 @@ struct VNameValueMap
 		return GetValue(Index).StaticCast<CellType>();
 	}
 
+	void AddValue(FAllocationContext Context, FUtf8StringView Name, VValue Value)
+	{
+		NameAndValues->AddValue(Context, VArray::New(Context, Name));
+		NameAndValues->AddValue(Context, Value);
+	}
+
 	void AddValue(FAllocationContext Context, VArray& Name, VValue Value)
 	{
 		NameAndValues->AddValue(Context, VValue(Name));

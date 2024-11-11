@@ -249,8 +249,10 @@ FString DecodeName(FStringView Path)
 
 } // namespace Private
 
+namespace Private
+{
 template <typename CharType>
-TStringBuilderWithBuffer<CharType, DefaultNameLength> GetDecoratedName(TStringView<CharType> Path, TStringView<CharType> Module, TStringView<CharType> Name)
+FORCEINLINE_DEBUGGABLE TStringBuilderWithBuffer<CharType, DefaultNameLength> GetDecoratedName(TStringView<CharType> Path, TStringView<CharType> Module, TStringView<CharType> Name)
 {
 	if (!Module.IsEmpty())
 	{
@@ -262,139 +264,230 @@ TStringBuilderWithBuffer<CharType, DefaultNameLength> GetDecoratedName(TStringVi
 	}
 }
 
-template TUtf8StringBuilder<DefaultNameLength> GetDecoratedName(FUtf8StringView Path, FUtf8StringView Module, FUtf8StringView Name);
-template TStringBuilder<DefaultNameLength> GetDecoratedName(FStringView Path, FStringView Module, FStringView Name);
-
 template <typename CharType>
-TStringBuilderWithBuffer<CharType, DefaultNameLength> GetDecoratedName(TStringView<CharType> Path, TStringView<CharType> Name)
+FORCEINLINE_DEBUGGABLE TStringBuilderWithBuffer<CharType, DefaultNameLength> GetDecoratedName(TStringView<CharType> Path, TStringView<CharType> Name)
 {
 	return GetDecoratedName(Path, TStringView<CharType>(), Name);
 }
 
-template TUtf8StringBuilder<DefaultNameLength> GetDecoratedName(FUtf8StringView Path, FUtf8StringView Name);
-template TStringBuilder<DefaultNameLength> GetDecoratedName(FStringView Path, FStringView Name);
-
 template <typename CharType>
-TStringBuilderWithBuffer<CharType, DefaultNameLength> GetVersePackageNameForVni(TStringView<CharType> MountPointName, TStringView<CharType> CppModuleName)
+FORCEINLINE_DEBUGGABLE TStringBuilderWithBuffer<CharType, DefaultNameLength> GetVersePackageNameForVni(TStringView<CharType> MountPointName, TStringView<CharType> CppModuleName)
 {
 	return TStringBuilderWithBuffer<CharType, DefaultNameLength>(InPlace, MountPointName, '/', CppModuleName);
 }
 
-template TUtf8StringBuilder<DefaultNameLength> GetVersePackageNameForVni(FUtf8StringView MountPointName, FUtf8StringView CppModuleName);
-template TStringBuilder<DefaultNameLength> GetVersePackageNameForVni(FStringView MountPointName, FStringView CppModuleName);
-
 template <typename CharType>
-TStringBuilderWithBuffer<CharType, DefaultNameLength> GetVersePackageNameForContent(TStringView<CharType> MountPointName)
+FORCEINLINE_DEBUGGABLE TStringBuilderWithBuffer<CharType, DefaultNameLength> GetVersePackageNameForContent(TStringView<CharType> MountPointName)
 {
 	return TStringBuilderWithBuffer<CharType, DefaultNameLength>(InPlace, MountPointName);
 }
 
-template TUtf8StringBuilder<DefaultNameLength> GetVersePackageNameForContent(FUtf8StringView MountPointName);
-template TStringBuilder<DefaultNameLength> GetVersePackageNameForContent(FStringView MountPointName);
-
 template <typename CharType>
-TStringBuilderWithBuffer<CharType, DefaultNameLength> GetVersePackageNameForPublishedContent(TStringView<CharType> MountPointName)
+FORCEINLINE_DEBUGGABLE TStringBuilderWithBuffer<CharType, DefaultNameLength> GetVersePackageNameForPublishedContent(TStringView<CharType> MountPointName)
 {
 	return TStringBuilderWithBuffer<CharType, DefaultNameLength>(InPlace, MountPointName, GetPublishedPackageNameSuffix<CharType>());
 }
 
-template TUtf8StringBuilder<DefaultNameLength> GetVersePackageNameForPublishedContent(FUtf8StringView MountPointName);
-template TStringBuilder<DefaultNameLength> GetVersePackageNameForPublishedContent(FStringView MountPointName);
-
 template <typename CharType>
-TStringBuilderWithBuffer<CharType, DefaultNameLength> GetVersePackageNameForAssets(TStringView<CharType> MountPointName)
+FORCEINLINE_DEBUGGABLE TStringBuilderWithBuffer<CharType, DefaultNameLength> GetVersePackageNameForAssets(TStringView<CharType> MountPointName)
 {
 	return TStringBuilderWithBuffer<CharType, DefaultNameLength>(InPlace, MountPointName, '/', GetAssetsSubPathForPackageName<CharType>());
 }
 
-template TUtf8StringBuilder<DefaultNameLength> GetVersePackageNameForAssets(FUtf8StringView MountPointName);
-template TStringBuilder<DefaultNameLength> GetVersePackageNameForAssets(FStringView MountPointName);
-
 template <typename CharType>
-TStringBuilderWithBuffer<CharType, DefaultNameLength> GetVersePackageDirForContent(TStringView<CharType> MountPointName)
+FORCEINLINE_DEBUGGABLE TStringBuilderWithBuffer<CharType, DefaultNameLength> GetVersePackageDirForContent(TStringView<CharType> MountPointName)
 {
 	return TStringBuilderWithBuffer<CharType, DefaultNameLength>(InPlace, '/', MountPointName, '/', GetVerseSubPath<CharType>(), '/');
 }
 
-template TUtf8StringBuilder<DefaultNameLength> GetVersePackageDirForContent(FUtf8StringView MountPointName);
-template TStringBuilder<DefaultNameLength> GetVersePackageDirForContent(FStringView MountPointName);
-
 template <typename CharType>
-TStringBuilderWithBuffer<CharType, DefaultNameLength> GetVersePackageDirForAssets(TStringView<CharType> MountPointName)
+FORCEINLINE_DEBUGGABLE TStringBuilderWithBuffer<CharType, DefaultNameLength> GetVersePackageDirForAssets(TStringView<CharType> MountPointName)
 {
 	return TStringBuilderWithBuffer<CharType, DefaultNameLength>(InPlace, '/', MountPointName, '/', GetVerseSubPath<CharType>(), '/', GetAssetsSubPath<CharType>(), '/');
 }
 
-template TUtf8StringBuilder<DefaultNameLength> GetVersePackageDirForAssets(FUtf8StringView MountPointName);
-template TStringBuilder<DefaultNameLength> GetVersePackageDirForAssets(FStringView MountPointName);
-
 template <typename CharType>
-TStringBuilderWithBuffer<CharType, DefaultNameLength> GetUPackagePathForVni(TStringView<CharType> MountPointName, TStringView<CharType> CppModuleName)
+FORCEINLINE_DEBUGGABLE TStringBuilderWithBuffer<CharType, DefaultNameLength> GetUClassPackagePathForVni(TStringView<CharType> MountPointName, TStringView<CharType> CppModuleName)
 {
 	return TStringBuilderWithBuffer<CharType, DefaultNameLength>(InPlace, '/', MountPointName, '/', GetVerseSubPath<CharType>(), '/', GetVniSubPath<CharType>(), '/', CppModuleName);
 }
 
-template TUtf8StringBuilder<DefaultNameLength> GetUPackagePathForVni(FUtf8StringView MountPointName, FUtf8StringView CppModuleName);
-template TStringBuilder<DefaultNameLength> GetUPackagePathForVni(FStringView MountPointName, FStringView CppModuleName);
-
 template <typename CharType>
-TStringBuilderWithBuffer<CharType, DefaultNameLength> GetUPackagePathForContent(TStringView<CharType> MountPointName)
+FORCEINLINE_DEBUGGABLE TStringBuilderWithBuffer<CharType, DefaultNameLength> GetUClassPackagePathForContent(TStringView<CharType> MountPointName, TStringView<CharType> QualifiedClassName)
 {
-	return TStringBuilderWithBuffer<CharType, DefaultNameLength>(InPlace, '/', MountPointName, '/', GetVerseSubPath<CharType>());
+	return TStringBuilderWithBuffer<CharType, DefaultNameLength>(InPlace, '/', MountPointName, '/', GetVerseSubPath<CharType>(), '/', QualifiedClassName);
 }
 
-template TUtf8StringBuilder<DefaultNameLength> GetUPackagePathForContent(FUtf8StringView MountPointName);
-template TStringBuilder<DefaultNameLength> GetUPackagePathForContent(FStringView MountPointName);
-
 template <typename CharType>
-TStringBuilderWithBuffer<CharType, DefaultNameLength> GetUPackagePathForAssets(TStringView<CharType> MountPointName)
+FORCEINLINE_DEBUGGABLE TStringBuilderWithBuffer<CharType, DefaultNameLength> GetUClassPackagePathForAssets(TStringView<CharType> MountPointName, TStringView<CharType> QualifiedClassName)
 {
-	return TStringBuilderWithBuffer<CharType, DefaultNameLength>(InPlace, '/', MountPointName, '/', GetVerseSubPath<CharType>(), '/', GetAssetsSubPath<CharType>());
+	return TStringBuilderWithBuffer<CharType, DefaultNameLength>(InPlace, '/', MountPointName, '/', GetVerseSubPath<CharType>(), '/', GetAssetsSubPath<CharType>(), '/', QualifiedClassName);
 }
 
-template TUtf8StringBuilder<DefaultNameLength> GetUPackagePathForAssets(FUtf8StringView MountPointName);
-template TStringBuilder<DefaultNameLength> GetUPackagePathForAssets(FStringView MountPointName);
-
 template <typename CharType>
-TStringBuilderWithBuffer<CharType, DefaultNameLength> GetUPackagePath(TStringView<CharType> VersePackageName, EVersePackageType* OutPackageType)
+FORCEINLINE_DEBUGGABLE TStringBuilderWithBuffer<CharType, DefaultNameLength> GetUClassPackagePath(TStringView<CharType> VersePackageName, TStringView<CharType> QualifiedClassName, EVersePackageType* OutPackageType = nullptr)
 {
+	ensure(!QualifiedClassName.IsEmpty()); // Must not be the empty string
+
 	// Ast package names are either
 	// "<plugin_name>" for the content Verse package in a plugin, or
 	// "<plugin_name>/<vni_module_name>" for VNI Verse packages inside plugins
 	// "<plugin_name>/Assets" for reflected assets Verse packages inside plugins
 
-	if (const CharType* Slash = TCString<CharType>::Strchr(VersePackageName.GetData(), CharType('/')))
+	// Is this a VNI or assets package?
+	const CharType* Slash = TCString<CharType>::Strchr(VersePackageName.GetData(), CharType('/'));
+	if (Slash)
 	{
-		TStringView<CharType> MountPointName = VersePackageName.Left(int32(Slash - VersePackageName.GetData()));
+		// Assets or VNI?
 		if (TCString<CharType>::Strcmp(Slash + 1, GetAssetsSubPathForPackageName<CharType>()) == 0)
 		{
+			// Assets, each class is stored in its own UPackage
 			if (OutPackageType)
 			{
 				*OutPackageType = EVersePackageType::Assets;
 			}
-			return GetUPackagePathForAssets(MountPointName);
+			return GetUClassPackagePathForAssets(VersePackageName.Left(int32(Slash - VersePackageName.GetData())), QualifiedClassName);
 		}
-		else
-		{
-			if (OutPackageType)
-			{
-				*OutPackageType = EVersePackageType::VNI;
-			}
-			return GetUPackagePathForVni(MountPointName, TStringView<CharType>(Slash + 1));
-		}
-	}
-	else
-	{
+
+		// VNI: All VNI classes are combined in a single UPackage with the name of the UBT module
 		if (OutPackageType)
 		{
-			*OutPackageType = EVersePackageType::Content;
+			*OutPackageType = EVersePackageType::VNI;
 		}
-		return GetUPackagePathForContent(VersePackageName);
+		return GetUClassPackagePathForVni(VersePackageName.Left(int32(Slash - VersePackageName.GetData())), TStringView<CharType>(Slash + 1));
 	}
+
+	// No, each class is stored in its own UPackage
+	if (OutPackageType)
+	{
+		*OutPackageType = EVersePackageType::Content;
+	}
+	TString<CharType> ContentClassName(QualifiedClassName);
+	ContentClassName.ReplaceCharInline(CharType('.'), CharType('_'), ESearchCase::CaseSensitive);
+	return GetUClassPackagePathForContent(VersePackageName, TStringView<CharType>(ContentClassName));
 }
 
-template TUtf8StringBuilder<DefaultNameLength> GetUPackagePath(FUtf8StringView VersePackageName, EVersePackageType* OutPackageType);
-template TStringBuilder<DefaultNameLength> GetUPackagePath(FStringView VersePackageName, EVersePackageType* OutPackageType);
+} // namespace Private
+
+TStringBuilderWithBuffer<UTF8CHAR, DefaultNameLength> GetDecoratedName(FUtf8StringView Path, FUtf8StringView Module, FUtf8StringView Name)
+{
+	return Private::GetDecoratedName(Path, Module, Name);
+}
+
+TStringBuilderWithBuffer<TCHAR, DefaultNameLength> GetDecoratedName(FStringView Path, FStringView Module, FStringView Name)
+{
+	return Private::GetDecoratedName(Path, Module, Name);
+}
+
+TStringBuilderWithBuffer<UTF8CHAR, DefaultNameLength> GetDecoratedName(FUtf8StringView Path, FUtf8StringView Name)
+{
+	return Private::GetDecoratedName(Path, Name);
+}
+
+TStringBuilderWithBuffer<TCHAR, DefaultNameLength> GetDecoratedName(FStringView Path, FStringView Name)
+{
+	return Private::GetDecoratedName(Path, Name);
+}
+
+TStringBuilderWithBuffer<UTF8CHAR, DefaultNameLength> GetVersePackageNameForVni(FUtf8StringView MountPointName, FUtf8StringView CppModuleName)
+{
+	return Private::GetVersePackageNameForVni(MountPointName, CppModuleName);
+}
+
+TStringBuilderWithBuffer<TCHAR, DefaultNameLength> GetVersePackageNameForVni(FStringView MountPointName, FStringView CppModuleName)
+{
+	return Private::GetVersePackageNameForVni(MountPointName, CppModuleName);
+}
+
+TStringBuilderWithBuffer<UTF8CHAR, DefaultNameLength> GetVersePackageNameForContent(FUtf8StringView MountPointName)
+{
+	return Private::GetVersePackageNameForContent(MountPointName);
+}
+
+TStringBuilderWithBuffer<TCHAR, DefaultNameLength> GetVersePackageNameForContent(FStringView MountPointName)
+{
+	return Private::GetVersePackageNameForContent(MountPointName);
+}
+
+TStringBuilderWithBuffer<UTF8CHAR, DefaultNameLength> GetVersePackageNameForPublishedContent(FUtf8StringView MountPointName)
+{
+	return Private::GetVersePackageNameForPublishedContent(MountPointName);
+}
+
+TStringBuilderWithBuffer<TCHAR, DefaultNameLength> GetVersePackageNameForPublishedContent(FStringView MountPointName)
+{
+	return Private::GetVersePackageNameForPublishedContent(MountPointName);
+}
+
+TStringBuilderWithBuffer<UTF8CHAR, DefaultNameLength> GetVersePackageNameForAssets(FUtf8StringView MountPointName)
+{
+	return Private::GetVersePackageNameForAssets(MountPointName);
+}
+
+TStringBuilderWithBuffer<TCHAR, DefaultNameLength> GetVersePackageNameForAssets(FStringView MountPointName)
+{
+	return Private::GetVersePackageNameForAssets(MountPointName);
+}
+
+TStringBuilderWithBuffer<UTF8CHAR, DefaultNameLength> GetVersePackageDirForContent(FUtf8StringView MountPointName)
+{
+	return Private::GetVersePackageDirForContent(MountPointName);
+}
+
+TStringBuilderWithBuffer<TCHAR, DefaultNameLength> GetVersePackageDirForContent(FStringView MountPointName)
+{
+	return Private::GetVersePackageDirForContent(MountPointName);
+}
+
+TStringBuilderWithBuffer<UTF8CHAR, DefaultNameLength> GetVersePackageDirForAssets(FUtf8StringView MountPointName)
+{
+	return Private::GetVersePackageDirForAssets(MountPointName);
+}
+
+TStringBuilderWithBuffer<TCHAR, DefaultNameLength> GetVersePackageDirForAssets(FStringView MountPointName)
+{
+	return Private::GetVersePackageDirForAssets(MountPointName);
+}
+
+TStringBuilderWithBuffer<UTF8CHAR, DefaultNameLength> GetUClassPackagePathForVni(FUtf8StringView MountPointName, FUtf8StringView CppModuleName)
+{
+	return Private::GetUClassPackagePathForVni(MountPointName, CppModuleName);
+}
+
+TStringBuilderWithBuffer<TCHAR, DefaultNameLength> GetUClassPackagePathForVni(FStringView MountPointName, FStringView CppModuleName)
+{
+	return Private::GetUClassPackagePathForVni(MountPointName, CppModuleName);
+}
+
+TStringBuilderWithBuffer<UTF8CHAR, DefaultNameLength> GetUClassPackagePathForContent(FUtf8StringView MountPointName, FUtf8StringView QualifiedClassName)
+{
+	return Private::GetUClassPackagePathForContent(MountPointName, QualifiedClassName);
+}
+
+TStringBuilderWithBuffer<TCHAR, DefaultNameLength> GetUClassPackagePathForContent(FStringView MountPointName, FStringView QualifiedClassName)
+{
+	return Private::GetUClassPackagePathForContent(MountPointName, QualifiedClassName);
+}
+
+TStringBuilderWithBuffer<UTF8CHAR, DefaultNameLength> GetUClassPackagePathForAssets(FUtf8StringView MountPointName, FUtf8StringView QualifiedClassName)
+{
+	return Private::GetUClassPackagePathForAssets(MountPointName, QualifiedClassName);
+}
+
+TStringBuilderWithBuffer<TCHAR, DefaultNameLength> GetUClassPackagePathForAssets(FStringView MountPointName, FStringView QualifiedClassName)
+{
+	return Private::GetUClassPackagePathForAssets(MountPointName, QualifiedClassName);
+}
+
+TStringBuilderWithBuffer<UTF8CHAR, DefaultNameLength> GetUClassPackagePath(FUtf8StringView VersePackageName, FUtf8StringView QualifiedClassName, EVersePackageType* OutPackageType /* = nullptr */)
+{
+	return Private::GetUClassPackagePath(VersePackageName, QualifiedClassName, OutPackageType);
+}
+
+TStringBuilderWithBuffer<TCHAR, DefaultNameLength> GetUClassPackagePath(FStringView VersePackageName, FStringView QualifiedClassName, EVersePackageType* OutPackageType /* = nullptr */)
+{
+	return Private::GetUClassPackagePath(VersePackageName, QualifiedClassName, OutPackageType);
+}
 
 FString VersePropToUEName(FStringView VerseName, bool* bWasVerseName /* = nullptr */)
 {

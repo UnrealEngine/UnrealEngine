@@ -2638,15 +2638,15 @@ ECoreRedirectFlags FCoreRedirects::GetFlagsForTypeName(FName PackageName, FName 
 {
 	if (PackageName == GLongCoreUObjectPackageName)
 	{
-		if (TypeName == NAME_Class || TypeName == NAME_VerseClass)
+		if (TypeName == NAME_Class)
 		{
 			return ECoreRedirectFlags::Type_Class;
 		}
-		else if (TypeName == NAME_ScriptStruct || TypeName == NAME_VerseStruct)
+		else if (TypeName == NAME_ScriptStruct)
 		{
 			return ECoreRedirectFlags::Type_Struct;
 		}
-		else if (TypeName == NAME_Enum || TypeName == NAME_VerseEnum)
+		else if (TypeName == NAME_Enum)
 		{
 			return ECoreRedirectFlags::Type_Enum;
 		}

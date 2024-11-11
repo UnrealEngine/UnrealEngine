@@ -117,10 +117,6 @@ REGISTER_NAME(106,ScriptStruct)
 REGISTER_NAME(107,Function)
 REGISTER_NAME(108,Pawn)
 
-REGISTER_NAME(109,VerseClass)
-REGISTER_NAME(110,VerseStruct)
-REGISTER_NAME(111,VerseEnum)
-
 // Special types continued
 REGISTER_NAME(150, Int32Vector)
 REGISTER_NAME(151, Int64Vector)
