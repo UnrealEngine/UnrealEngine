@@ -4,11 +4,10 @@
 
 #include "Tasks/Task.h"
 #include "Async/Fundamental/Task.h"
-#include "Components/ActorComponent.h"
-#include "Components/PrimitiveComponent.h"
 
 class ULevel;
 class FSceneInterface;
+class UPrimitiveComponent;
 
 struct FAsyncRegisterLevelContext;
 
@@ -71,7 +70,6 @@ private:
 struct FAsyncRegisterLevelContext
 {
 public:
-	using FPrimitiveBatch = FRegisterComponentContext::FPrimitiveBatch;
 	static TUniquePtr<FAsyncRegisterLevelContext> CreateInstance(ULevel* InLevel);
 	FAsyncRegisterLevelContext(ULevel* InLevel);
 	void AddPrimitive(UPrimitiveComponent* InComponent);
