@@ -11,8 +11,8 @@ namespace UE {
 namespace Trace {
 namespace Private {
 
-bool GetErrorMessage(char* OutBuffer, uint32 BufferSize, int32 ErrorCode);	
-	
+bool GetErrorMessage(char* OutBuffer, uint32 BufferSize, int32 ErrorCode);
+
 /**
  * Utility macro to format messages
  */
@@ -22,21 +22,21 @@ bool GetErrorMessage(char* OutBuffer, uint32 BufferSize, int32 ErrorCode);
 
 #define UE_TRACE_MESSAGE(Type, Msg) \
 	Message_Send(EMessageType::Type, #Type, Msg);
-	
+
 #define UE_TRACE_MESSAGE_F(Type, Fmt, ...) \
 	{\
 		char Buff[UE_TRACE_MESSAGE_FMT_MAX_SIZE];\
 		snprintf(Buff, UE_TRACE_MESSAGE_FMT_MAX_SIZE, Fmt, __VA_ARGS__);\
 		Message_Send(EMessageType::Type, #Type, Buff);\
 	}
-	
+
 #define UE_TRACE_ERRORMESSAGE(Type, ErrorCode)\
 	{\
 		char ErrorMessageBuffer[UE_TRACE_MESSAGE_ERR_MAX_SIZE] = {'\0'};\
 		GetErrorMessage(ErrorMessageBuffer, UE_TRACE_MESSAGE_ERR_MAX_SIZE, ErrorCode);\
 		UE_TRACE_MESSAGE_F(Type, "(error code %d): '%s'", ErrorCode, ErrorMessageBuffer)\
 	}
-	
+
 #define UE_TRACE_ERRORMESSAGE_F(Type, ErrorCode, ContextFmt, ...)\
 	{\
 		char ErrorMessageBuffer[UE_TRACE_MESSAGE_ERR_MAX_SIZE];\
@@ -55,14 +55,14 @@ bool GetErrorMessage(char* OutBuffer, uint32 BufferSize, int32 ErrorCode);
 /**
  * Initialize messages. Saves the provided callback if specified.
  */
-void Message_SetCallback(UE::Trace::OnMessageFunc Callback);
-	
+void Message_SetCallback(UE::Trace::OnMessageFunc* Callback);
+
 /**
  * Sends a message to the registered callback. Description string is not
  * expected to outlive the function call.
  */
 void Message_Send(EMessageType Type, const char* TypeStr, const char* Description = nullptr);
-	
+
 
 } } } // namespace UE::Trace::Private
 

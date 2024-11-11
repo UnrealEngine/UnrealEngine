@@ -37,7 +37,7 @@ namespace Private {
 
 ////////////////////////////////////////////////////////////////////////////////
 int32			Encode(const void*, int32, void*, int32);
-void			Writer_SetUpdateCallback(OnUpdateFunc Callback);
+void			Writer_SetUpdateCallback(OnUpdateFunc* Callback);
 void			Writer_SendData(uint32, uint8* __restrict, uint32);
 void			Writer_InitializeTail(int32);
 void			Writer_ShutdownTail();
@@ -722,9 +722,9 @@ static uint32			GSleepTimeInMS = 17;
 static volatile uint32	GUpdateInProgress = 1;	// Don't allow updates until initialized
 
 ////////////////////////////////////////////////////////////////////////////////
-void Writer_SetUpdateCallback(OnUpdateFunc Callback)
+void Writer_SetUpdateCallback(OnUpdateFunc* Callback)
 {
-	GOnUpdate = Callback;
+	AtomicStoreRelaxed(&GOnUpdate, Callback);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -747,7 +747,7 @@ static void Writer_WorkerUpdateInternal()
 	}
 #endif
 
-	if (OnUpdateFunc* OnUpdate = GOnUpdate)
+	if (OnUpdateFunc* OnUpdate = AtomicLoadRelaxed(&GOnUpdate))
 	{
 		OnUpdate();
 	}
@@ -937,7 +937,7 @@ void Writer_Initialize(const FInitializeDesc& Desc)
 
 	// Store callback on connection
 	GOnConnection = Desc.OnConnectionFunc;
-	GOnUpdate = Desc.OnUpdateFunc;
+	AtomicStoreRelaxed(&GOnUpdate, Desc.OnUpdateFunc);
 
 	// Allow the worker thread to start updating
 	AtomicStoreRelease(&GUpdateInProgress, uint32(0));

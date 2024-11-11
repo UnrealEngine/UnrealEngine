@@ -15,8 +15,8 @@ namespace Private
 {
 
 ////////////////////////////////////////////////////////////////////////////////
-void	Message_SetCallback(OnMessageFunc Callback);
-void	Writer_SetUpdateCallback(OnUpdateFunc Callback);
+void	Message_SetCallback(OnMessageFunc* Callback);
+void	Writer_SetUpdateCallback(OnUpdateFunc* Callback);
 void	Writer_MemorySetHooks(AllocFunc, FreeFunc);
 void	Writer_Initialize(const FInitializeDesc&);
 void	Writer_WorkerCreate();
@@ -62,13 +62,13 @@ void SetMemoryHooks(AllocFunc Alloc, FreeFunc Free)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void SetMessageCallback(OnMessageFunc MessageFunc)
+void SetMessageCallback(OnMessageFunc* MessageFunc)
 {
 	Private::Message_SetCallback(MessageFunc);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-void SetUpdateCallback(OnUpdateFunc UpdateFunc)
+void SetUpdateCallback(OnUpdateFunc* UpdateFunc)
 {
 	Private::Writer_SetUpdateCallback(UpdateFunc);
 }
