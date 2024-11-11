@@ -70,7 +70,7 @@ FWorldConditionResult FWorldCondition_SmartObjectActorTagQuery::IsTrue(const FWo
 	const IGameplayTagAssetInterface* GameplayTagAssetInterface = Cast<IGameplayTagAssetInterface>(SmartObjectActor);
 	if (GameplayTagAssetInterface == nullptr)
 	{
-		if (const UAbilitySystemComponent* const AbilitySystemComponent = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor(SmartObjectActor))
+		if (const UAbilitySystemComponent* const AbilitySystemComponent = UAbilitySystemGlobals::GetAbilitySystemComponentFromActor_DontCreate(SmartObjectActor))
 		{
 			GameplayTagAssetInterface = AbilitySystemComponent;
 		}
@@ -130,7 +130,9 @@ bool FWorldCondition_SmartObjectActorTagQuery::LazyActivateIfNeeded(const FWorld
 		}
 		else if (Cast<IGameplayTagAssetInterface>(SmartObjectActor) == nullptr)
 		{
-			// If we have no ASC AND no IGameplayTagAssetInterface, then we have no way of doing any tag check and the result of this WC is invalid
+			UE_VLOG_UELOG(Context.GetOwner(), LogWorldCondition, Verbose,
+				TEXT("[%s] The provided 'SmartObjectActor' does not implement IGameplayTagAssetInterface or does not have an AbilitySystemComponent. The result of this WC is invalid. Owner: %s ; SmartObjectActor: %s"),
+				ANSI_TO_TCHAR(__FUNCTION__), *GetNameSafe(Context.GetOwner()), *GetNameSafe(SmartObjectActor));
 			return false;
 		}
 	}
