@@ -2,6 +2,7 @@
 
 using EpicGames.Core;
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using HordeServer.Commits;
 using HordeServer.Jobs.Graphs;

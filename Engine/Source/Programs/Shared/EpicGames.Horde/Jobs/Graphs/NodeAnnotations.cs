@@ -4,7 +4,7 @@ using System;
 using System.Collections.Generic;
 using EpicGames.Horde.Issues;
 
-namespace HordeServer.Jobs.Graphs
+namespace EpicGames.Horde.Jobs.Graphs
 {
 	/// <summary>
 	/// Interface which wraps a generic key/value dictionary to provide specific node annotations

@@ -14,6 +14,7 @@ using EpicGames.Horde.Agents;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Logs;
 using EpicGames.Horde.Streams;
@@ -30,7 +31,6 @@ using HordeServer.Devices;
 using HordeServer.Issues;
 using HordeServer.Issues.External;
 using HordeServer.Jobs;
-using HordeServer.Jobs.Graphs;
 using HordeServer.Logs;
 using HordeServer.Perforce;
 using HordeServer.Server;
@@ -1266,9 +1266,9 @@ namespace HordeServer.Notifications.Sinks
 							Uri? swarmLink = GetSwarmLinkForSpan(span);
 							if (swarmLink != null)
 							{
-								suspectMessage +=  $"<{swarmLink}|View changes in Swarm>";
+								suspectMessage += $"<{swarmLink}|View changes in Swarm>";
 							}
-							
+
 							Uri? robomergeTrackChangesLink = GetRobomergeTrackChangesUrlForSpan(span);
 							if (robomergeTrackChangesLink != null)
 							{
@@ -1373,7 +1373,7 @@ namespace HordeServer.Notifications.Sinks
 			}
 
 			await UpdateReactionsAsync(triageChannel, issue, fixFailedSpan, eventId, threadId, cancellationToken);
-			
+
 			if (issue.ExternalIssueKey != null)
 			{
 				string extIssueEventId = $"issue_{issue.Id}_ext_{issue.ExternalIssueKey}";
@@ -1381,7 +1381,7 @@ namespace HordeServer.Notifications.Sinks
 				await PostSingleMessageToThreadAsync(triageChannel, extIssueEventId, threadId, extIssueMessage, cancellationToken);
 			}
 		}
-		
+
 		private async Task UpdateReactionsAsync(string triageChannel, IIssue issue, IIssueSpan? fixFailedSpan, string eventId, SlackMessageId threadId, CancellationToken cancellationToken)
 		{
 			ReactionFlags reactions = ReactionFlags.None;
@@ -1405,10 +1405,10 @@ namespace HordeServer.Notifications.Sinks
 			{
 				reactions |= ReactionFlags.AssignedButNotAcknowledged;
 			}
-			
+
 			string reactionEventId = $"{eventId}_reactions";
 			string reactionStateDigest = ((int)reactions).ToString();
-			
+
 			MessageStateDocument? reactionState = await GetMessageStateAsync(triageChannel, reactionEventId, cancellationToken);
 			if ((reactionState == null && reactions != ReactionFlags.None) || (reactionState != null && reactionState.Digest != reactionStateDigest))
 			{
@@ -1420,7 +1420,7 @@ namespace HordeServer.Notifications.Sinks
 				{
 					await _slackClient.RemoveReactionAsync(threadId, "eyes", cancellationToken);
 				}
-				
+
 				if ((reactions & ReactionFlags.Quarantined) != 0)
 				{
 					await _slackClient.AddReactionAsync(threadId, "mask", cancellationToken);
@@ -1429,7 +1429,7 @@ namespace HordeServer.Notifications.Sinks
 				{
 					await _slackClient.RemoveReactionAsync(threadId, "mask", cancellationToken);
 				}
-				
+
 				if ((reactions & ReactionFlags.FixFailed) != 0)
 				{
 					await _slackClient.AddReactionAsync(threadId, "x", cancellationToken);
@@ -1438,7 +1438,7 @@ namespace HordeServer.Notifications.Sinks
 				{
 					await _slackClient.RemoveReactionAsync(threadId, "x", cancellationToken);
 				}
-				
+
 				if ((reactions & ReactionFlags.Resolved) != 0)
 				{
 					await _slackClient.AddReactionAsync(threadId, "tick", cancellationToken);
@@ -1447,7 +1447,7 @@ namespace HordeServer.Notifications.Sinks
 				{
 					await _slackClient.RemoveReactionAsync(threadId, "tick", cancellationToken);
 				}
-				
+
 				if ((reactions & ReactionFlags.AssignedButNotAcknowledged) != 0)
 				{
 					await _slackClient.AddReactionAsync(threadId, "mailbox", cancellationToken);
@@ -1456,11 +1456,11 @@ namespace HordeServer.Notifications.Sinks
 				{
 					await _slackClient.RemoveReactionAsync(threadId, "mailbox", cancellationToken);
 				}
-				
+
 				await AddOrUpdateMessageStateAsync(triageChannel, reactionEventId, null, reactionStateDigest, threadId, cancellationToken);
 			}
 		}
-		
+
 		Uri? GetSwarmLinkForSpan(IIssueSpan span)
 		{
 			if (_settings.P4SwarmUrl == null || span.LastSuccess == null)

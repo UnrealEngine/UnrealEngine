@@ -5,6 +5,7 @@ using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Projects;
 using EpicGames.Horde.Streams;
@@ -48,7 +49,7 @@ namespace HordeServer.Tests
 
 		private async Task PopulateAsync(ConfigService configService, IGraphCollection graphCollection, ITemplateCollectionInternal templateCollection, JobService jobService, AgentService agentService, IPluginCollection pluginCollection, ServerSettings serverSettings)
 		{
-			GraphStub fg = new (ContentHash.Empty, 1122);
+			GraphStub fg = new(ContentHash.Empty, 1122);
 			Template = await templateCollection.GetOrAddAsync(new TemplateConfig { Name = "Test template" });
 			Graph = await graphCollection.AddAsync(Template);
 
@@ -114,7 +115,7 @@ namespace HordeServer.Tests
 			Agent1 = await agentService.CreateAgentAsync(new CreateAgentOptions(new AgentId(Agent1Name), false, ""));
 		}
 	}
-	
+
 	internal class GraphStub(ContentHash id, int schema = 1) : IGraph
 	{
 		public ContentHash Id { get; set; } = id;
@@ -124,7 +125,7 @@ namespace HordeServer.Tests
 		public IReadOnlyList<ILabel> Labels { get; set; } = [];
 		public IReadOnlyList<IGraphArtifact> Artifacts { get; set; } = [];
 	}
-	
+
 	internal class TemplateStub(ContentHash hash, string name) : ITemplate
 	{
 		public ContentHash Hash { get; } = hash;

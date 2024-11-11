@@ -2,7 +2,7 @@
 
 using System;
 using System.Collections.Generic;
-using HordeServer.Jobs.Graphs;
+using EpicGames.Horde.Jobs.Graphs;
 
 namespace EpicGames.Horde.Issues
 {

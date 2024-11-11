@@ -3,8 +3,8 @@
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Logs;
-using HordeServer.Jobs.Graphs;
 using MongoDB.Bson;
 
 namespace HordeServer.Issues

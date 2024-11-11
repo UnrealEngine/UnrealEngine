@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Graphs;
 using HordeServer.Agents;
 using HordeServer.Configuration;
 using HordeServer.Devices;
 using HordeServer.Issues;
 using HordeServer.Jobs;
-using HordeServer.Jobs.Graphs;
 using HordeServer.Logs;
 using HordeServer.Streams;
 using HordeServer.Users;

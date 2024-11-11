@@ -7,6 +7,7 @@ using EpicGames.Core;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Logs;
 using EpicGames.Horde.Streams;
@@ -16,7 +17,6 @@ using EpicGames.Redis.Utility;
 using HordeServer.Auditing;
 using HordeServer.Commits;
 using HordeServer.Jobs;
-using HordeServer.Jobs.Graphs;
 using HordeServer.Logs;
 using HordeServer.Server;
 using HordeServer.Streams;
@@ -102,7 +102,7 @@ namespace HordeServer.Issues
 			[BsonIgnore]
 			public CommitId? FixCommitId
 			{
-				get => (FixCommitName != null)? new CommitId(FixCommitName) : (FixChange != null)? CommitId.FromPerforceChange(FixChange.Value) : null;
+				get => (FixCommitName != null) ? new CommitId(FixCommitName) : (FixChange != null) ? CommitId.FromPerforceChange(FixChange.Value) : null;
 				set => (FixCommitName, FixChange) = (value?.Name, null);
 			}
 
@@ -521,7 +521,7 @@ namespace HordeServer.Issues
 			[BsonIgnore]
 			public CommitIdWithOrder CommitId
 			{
-				get => (CommitName != null)? new CommitIdWithOrder(CommitName, CommitOrder) : CommitIdWithOrder.FromPerforceChange(CommitOrder);
+				get => (CommitName != null) ? new CommitIdWithOrder(CommitName, CommitOrder) : CommitIdWithOrder.FromPerforceChange(CommitOrder);
 				set => (CommitName, CommitOrder) = (value.Name, value.Order);
 			}
 
@@ -536,7 +536,7 @@ namespace HordeServer.Issues
 			[BsonIgnore]
 			public CommitIdWithOrder? SourceCommitId
 			{
-				get => (SourceCommitName != null)? new CommitIdWithOrder(SourceCommitName, SourceCommitOrder ?? 0) : (SourceCommitOrder != null)? CommitIdWithOrder.FromPerforceChange(SourceCommitOrder.Value) : null;
+				get => (SourceCommitName != null) ? new CommitIdWithOrder(SourceCommitName, SourceCommitOrder ?? 0) : (SourceCommitOrder != null) ? CommitIdWithOrder.FromPerforceChange(SourceCommitOrder.Value) : null;
 				set => (SourceCommitName, SourceCommitOrder) = (value?.Name, value?.Order);
 			}
 
@@ -567,7 +567,7 @@ namespace HordeServer.Issues
 			[BsonIgnore]
 			public CommitIdWithOrder CommitId
 			{
-				get => (CommitName != null)? new CommitIdWithOrder(CommitName, CommitOrder) : CommitIdWithOrder.FromPerforceChange(CommitOrder);
+				get => (CommitName != null) ? new CommitIdWithOrder(CommitName, CommitOrder) : CommitIdWithOrder.FromPerforceChange(CommitOrder);
 				set => (CommitName, CommitOrder) = (value.Name, value.Order);
 			}
 

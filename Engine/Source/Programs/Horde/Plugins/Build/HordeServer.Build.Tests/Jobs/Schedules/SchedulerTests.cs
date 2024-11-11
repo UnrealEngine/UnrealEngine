@@ -2,11 +2,11 @@
 
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Projects;
 using EpicGames.Horde.Streams;
 using HordeServer.Jobs;
-using HordeServer.Jobs.Graphs;
 using HordeServer.Jobs.Schedules;
 using HordeServer.Jobs.Templates;
 using HordeServer.Logs;
@@ -132,7 +132,7 @@ namespace HordeServer.Tests.Jobs.Schedules
 
 			Mock<ISchedule> scheduleMock = new Mock<ISchedule>(MockBehavior.Strict);
 			scheduleMock.SetupGet(x => x.Patterns).Returns([new SchedulePatternConfig(new List<DayOfWeek> { DayOfWeek.Friday, DayOfWeek.Sunday }, 13 * 60, null, null)]);
-			
+
 			ISchedule schedule = scheduleMock.Object;
 
 			DateTime? nextTime = schedule.GetNextTriggerTimeUtc(startTime, TimeZoneInfo.Utc);

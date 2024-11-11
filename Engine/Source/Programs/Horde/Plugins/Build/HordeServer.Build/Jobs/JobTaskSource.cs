@@ -10,6 +10,7 @@ using EpicGames.Horde.Agents.Leases;
 using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Common;
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Logs;
 using EpicGames.Horde.Streams;
 using HordeCommon.Rpc.Messages;

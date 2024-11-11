@@ -3,6 +3,7 @@
 using EpicGames.Core;
 using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Streams;
 using HordeServer.Agents.Pools;
 using HordeServer.Jobs;

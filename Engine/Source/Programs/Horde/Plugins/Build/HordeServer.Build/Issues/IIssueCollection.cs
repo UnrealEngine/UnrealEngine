@@ -3,13 +3,13 @@
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Logs;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 using HordeServer.Auditing;
 using HordeServer.Jobs;
-using HordeServer.Jobs.Graphs;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -245,23 +245,23 @@ namespace HordeServer.Issues
 	/// <param name="WorkflowThreadUrl">The workflow thread url associated with the issue</param>
 	public record class UpdateIssueOptions
 	(
-		IssueSeverity? Severity = null, 
-		string? Summary = null, 
-		string? UserSummary = null, 
-		string? Description = null, 
-		bool? Promoted = null, 
-		UserId? OwnerId = null, 
-		UserId? NominatedById = null, 
-		bool? Acknowledged = null, 
-		UserId? DeclinedById = null, 
-		CommitId? FixCommitId = null, 
-		bool? FixSystemic = null, 
-		UserId? ResolvedById = null, 
-		List<ObjectId>? ExcludeSpanIds = null, 
-		DateTime? LastSeenAt = null, 
-		string? ExternalIssueKey = null, 
-		UserId? QuarantinedById = null, 
-		UserId? ForceClosedById = null, 
+		IssueSeverity? Severity = null,
+		string? Summary = null,
+		string? UserSummary = null,
+		string? Description = null,
+		bool? Promoted = null,
+		UserId? OwnerId = null,
+		UserId? NominatedById = null,
+		bool? Acknowledged = null,
+		UserId? DeclinedById = null,
+		CommitId? FixCommitId = null,
+		bool? FixSystemic = null,
+		UserId? ResolvedById = null,
+		List<ObjectId>? ExcludeSpanIds = null,
+		DateTime? LastSeenAt = null,
+		string? ExternalIssueKey = null,
+		UserId? QuarantinedById = null,
+		UserId? ForceClosedById = null,
 		Uri? WorkflowThreadUrl = null
 	);
 

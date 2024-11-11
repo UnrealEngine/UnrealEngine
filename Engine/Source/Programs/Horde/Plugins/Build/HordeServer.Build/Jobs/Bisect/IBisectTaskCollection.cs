@@ -3,8 +3,8 @@
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Bisect;
+using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Users;
-using HordeServer.Jobs.Graphs;
 using Microsoft.Extensions.Logging;
 
 namespace HordeServer.Jobs.Bisect

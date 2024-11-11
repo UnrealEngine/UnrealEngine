@@ -15,6 +15,7 @@ using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Replicators;
 using EpicGames.Horde.Streams;
@@ -27,7 +28,6 @@ using HordeServer.Configuration;
 using HordeServer.Issues;
 using HordeServer.Jobs;
 using HordeServer.Jobs.Bisect;
-using HordeServer.Jobs.Graphs;
 using HordeServer.Jobs.Schedules;
 using HordeServer.Jobs.Templates;
 using HordeServer.Notifications;
@@ -273,7 +273,7 @@ namespace HordeServer.Streams
 		{
 			Id = id;
 			ProjectConfig = projectConfig;
-			
+
 			AclAction[] aclActions = AclConfig.GetActions(
 				[
 					typeof(BisectTaskAclAction),

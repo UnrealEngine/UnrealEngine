@@ -3,7 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using HordeServer.Jobs.Graphs;
+using EpicGames.Horde.Jobs.Graphs;
 
 #pragma warning disable CA2227 //  Change x to be read-only by removing the property setter
 

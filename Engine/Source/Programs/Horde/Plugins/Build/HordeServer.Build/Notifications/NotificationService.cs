@@ -5,6 +5,7 @@ using System.Diagnostics.Metrics;
 using System.Security.Claims;
 using EpicGames.Core;
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Users;
 using EpicGames.Redis;
 using HordeServer.Agents;

@@ -7,13 +7,10 @@ using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using EpicGames.Core;
 using EpicGames.Horde.Artifacts;
-using EpicGames.Horde.Jobs;
-//using HordeCommon;
-//using MongoDB.Bson.Serialization.Attributes;
 
 #pragma warning disable CA2227 // Change x to be read-only by removing the property setter
 
-namespace HordeServer.Jobs.Graphs
+namespace EpicGames.Horde.Jobs.Graphs
 {
 	/// <summary>
 	/// A unique dependency graph instance
