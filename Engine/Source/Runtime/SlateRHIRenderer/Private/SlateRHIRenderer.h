@@ -24,6 +24,7 @@ class USlateRHIRendererSettings;
 class ISlateStyle;
 class SWindow;
 struct FSlatePostSettings;
+struct FSlateDrawWindowsCommand;
 
 extern FMatrix CreateSlateProjectionMatrix(uint32 Width, uint32 Height);
 
@@ -111,6 +112,8 @@ private:
 	FSlateDrawWindowPassOutputs DrawWindow_RenderThread(FRDGBuilder& GraphBuilder, const FSlateDrawWindowPassInputs& Inputs);
 
 	void PresentWindow_RenderThread(FRHICommandListImmediate& RHICmdList, const FSlateDrawWindowPassInputs& DrawPassInputs, const FSlateDrawWindowPassOutputs& DrawPassOutputs);
+
+	void DrawWindows_RenderThread(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSlateDrawWindowPassInputs> Windows, TConstArrayView<FRenderThreadUpdateContext> DeferredUpdates);
 
 	/** Loads all known textures from Slate styles */
 	void LoadUsedTextures();
