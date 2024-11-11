@@ -21,6 +21,11 @@
 #include "MegaLightsShading.ush"
 #include "../Lumen/LumenReflectionDenoiserCommon.ush"
 
+// For now, allow register spilling when Substrate is enabled, until we reduce register usage
+#if SUBSTRATE_ENABLED
+#pragma warning(disable:7203)
+#endif
+
 ADAPTIVE_LICM
 
 RWTexture2D<float3> RWResolvedDiffuseLighting;
