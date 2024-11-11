@@ -1,5 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Issues;
@@ -7,10 +12,9 @@ using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Schedules;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Projects;
-using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 
-namespace HordeServer.Streams
+namespace EpicGames.Horde.Streams
 {
 	/// <summary>
 	/// Exception thrown when stream validation fails
@@ -490,8 +494,77 @@ namespace HordeServer.Streams
 	/// <summary>
 	/// Extension methods for streams
 	/// </summary>
-	static class StreamExtensions
+	public static class StreamExtensions
 	{
+		/// <summary>
+		/// Updates an existing stream
+		/// </summary>
+		/// <param name="stream">The stream to update</param>
+		/// <param name="newPausedUntil">The new datetime for pausing builds</param>
+		/// <param name="newPauseComment">The reason for pausing</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Async task object</returns>
+		public static async Task<IStream?> TryUpdatePauseStateAsync(this IStream? stream, DateTime? newPausedUntil = null, string? newPauseComment = null, CancellationToken cancellationToken = default)
+		{
+			for (; stream != null; stream = await stream.RefreshAsync(cancellationToken))
+			{
+				IStream? newStream = await stream.TryUpdatePauseStateAsync(newPausedUntil, newPauseComment, cancellationToken);
+				if (newStream != null)
+				{
+					return newStream;
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Attempts to update the last trigger time for a schedule
+		/// </summary>
+		/// <param name="stream">The stream to update</param>
+		/// <param name="templateRefId">The template ref id</param>
+		/// <param name="lastTriggerTimeUtc"></param>
+		/// <param name="lastTriggerCommitId"></param>
+		/// <param name="addJobs">Jobs to add</param>
+		/// <param name="removeJobs">Jobs to remove</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>True if the stream was updated</returns>
+		public static async Task<IStream?> TryUpdateScheduleTriggerAsync(this IStream stream, TemplateId templateRefId, DateTime? lastTriggerTimeUtc = null, CommitIdWithOrder? lastTriggerCommitId = null, List<JobId>? addJobs = null, List<JobId>? removeJobs = null, CancellationToken cancellationToken = default)
+		{
+			IStream? newStream = stream;
+			while (newStream != null)
+			{
+				ITemplateRef? templateRef;
+				if (!newStream.Templates.TryGetValue(templateRefId, out templateRef))
+				{
+					break;
+				}
+				if (templateRef.Schedule == null)
+				{
+					break;
+				}
+
+				IEnumerable<JobId> newActiveJobs = templateRef.Schedule.ActiveJobs;
+				if (removeJobs != null)
+				{
+					newActiveJobs = newActiveJobs.Except(removeJobs);
+				}
+				if (addJobs != null)
+				{
+					newActiveJobs = newActiveJobs.Union(addJobs);
+				}
+
+				newStream = await newStream.TryUpdateScheduleTriggerAsync(templateRefId, lastTriggerTimeUtc, lastTriggerCommitId, newActiveJobs.ToList(), cancellationToken);
+
+				if (newStream != null)
+				{
+					return newStream;
+				}
+
+				newStream = await stream.RefreshAsync(cancellationToken);
+			}
+			return null;
+		}
+
 		/// <summary>
 		/// Check if stream is paused for new builds
 		/// </summary>

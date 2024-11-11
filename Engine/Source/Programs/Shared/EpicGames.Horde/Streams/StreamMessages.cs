@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.Linq;
 using EpicGames.Core;
 using EpicGames.Horde.Agents.Pools;
 using EpicGames.Horde.Issues;
@@ -8,12 +11,11 @@ using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Schedules;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Projects;
-using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
 
 #pragma warning disable CA2227 // Change x to be read-only by removing the property setter
 
-namespace HordeServer.Streams
+namespace EpicGames.Horde.Streams
 {
 	/// <summary>
 	/// Response describing a stream

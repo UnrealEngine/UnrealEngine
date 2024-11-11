@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Globalization;
-using HordeServer.Streams;
+using EpicGames.Horde.Streams;
 
 namespace HordeServer.Tests.Streams
 {
