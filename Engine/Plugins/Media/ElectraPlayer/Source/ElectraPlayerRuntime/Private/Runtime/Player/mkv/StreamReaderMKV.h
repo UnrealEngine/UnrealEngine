@@ -47,7 +47,7 @@ public:
 
 
 	// Which tracks are enabled and will be extracted.
-	TArray<uint64> EnabledTrackIDs;			
+	TArray<uint64> EnabledTrackIDs;
 
 	// The generated MKV asset
 	TSharedPtrTS<ITimelineMediaAsset> MediaAsset;
@@ -66,7 +66,7 @@ public:
 	int64 TimestampSequenceIndex = 0;
 
 	// Type of the stream for which the request was generated
-	EStreamType PrimaryStreamType = EStreamType::Unsupported;			
+	EStreamType PrimaryStreamType = EStreamType::Unsupported;
 	// Where to start in the file
 	int64 FileStartOffset = -1;
 	// Where to end in the file (for HTTP range GET requests)
@@ -271,7 +271,7 @@ private:
 	TSharedPtrTS<IElectraHttpManager::FRequest> HTTPRequest;
 	FMediaEvent WorkSignal;
 	FReadBuffer ReadBuffer;
-	FMediaCriticalSection MetricUpdateLock;
+	FCriticalSection MetricUpdateLock;
 	TMap<uint64, FSelectedTrackData> ActiveTrackMap;
 	static uint32 UniqueDownloadID;
 };

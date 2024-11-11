@@ -235,7 +235,7 @@ void FStreamReaderMKV::HTTPUpdateStats(const FTimeValue& CurrentTime, const IEle
 	TSharedPtrTS<FStreamSegmentRequestMKV> SegmentRequest = CurrentRequest;
 	if (SegmentRequest.IsValid())
 	{
-		FMediaCriticalSection::ScopedLock lock(MetricUpdateLock);
+		FScopeLock lock(&MetricUpdateLock);
 		SegmentRequest->ConnectionInfo = Request->ConnectionInfo;
 		// Update the current download stats which we report periodically to the ABR.
 		Metrics::FSegmentDownloadStats& ds = SegmentRequest->DownloadStats;

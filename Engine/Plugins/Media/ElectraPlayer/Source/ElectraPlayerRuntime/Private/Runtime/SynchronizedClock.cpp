@@ -19,9 +19,9 @@ namespace Electra
 		virtual FTimeValue MapToSyncTime(const FTimeValue& InTimeToMap) override;
 
 	private:
-		FMediaCriticalSection	Lock;
-		FTimeValue				BaseUTCTime;
-		int64					BaseSystemTime;
+		FCriticalSection Lock;
+		FTimeValue BaseUTCTime;
+		int64 BaseSystemTime;
 	};
 
 
@@ -81,5 +81,3 @@ namespace Electra
 
 
 } // namespace Electra
-
-

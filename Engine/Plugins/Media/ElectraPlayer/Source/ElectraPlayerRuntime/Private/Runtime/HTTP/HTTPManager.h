@@ -178,13 +178,13 @@ namespace Electra
 			}
 			void Clear()
 			{
-				FMediaCriticalSection::ScopedLock lock(Lock);
+				FScopeLock lock(&Lock);
 				ProgressDelegate.Unbind();
 				CompletionDelegate.Unbind();
 			}
 			int32 CallProgressDelegate(const FRequest* Request)
 			{
-				FMediaCriticalSection::ScopedLock lock(Lock);
+				FScopeLock lock(&Lock);
 				if (ProgressDelegate.IsBound())
 				{
 					return ProgressDelegate.Execute(Request);
@@ -193,15 +193,15 @@ namespace Electra
 			}
 			void CallCompletionDelegate(const FRequest* Request)
 			{
-				FMediaCriticalSection::ScopedLock lock(Lock);
+				FScopeLock lock(&Lock);
 				if (CompletionDelegate.IsBound())
 				{
 					CompletionDelegate.Execute(Request);
 				}
 			}
-			FMediaCriticalSection	Lock;
-			FProgressDelegate		ProgressDelegate;
-			FCompletionDelegate		CompletionDelegate;
+			FCriticalSection Lock;
+			FProgressDelegate ProgressDelegate;
+			FCompletionDelegate CompletionDelegate;
 		};
 
 		struct FParams

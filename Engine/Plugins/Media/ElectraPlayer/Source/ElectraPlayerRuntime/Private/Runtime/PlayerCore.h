@@ -11,5 +11,4 @@
 #include "Core/MediaSemaphore.h"
 #include "Core/MediaEventSignal.h"
 #include "Core/MediaInterlocked.h"
-#include "Core/MediaCriticalSection.h"
 #include "Core/MediaMessageQueue.h"
