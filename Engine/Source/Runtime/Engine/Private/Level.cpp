@@ -1779,6 +1779,7 @@ void ULevel::IncrementalUpdateComponents(int32 NumComponentsToUpdate, bool bReru
 	Context.SetIncrementalUpdateTimeLimitMs(InContext ? InContext->GetIncrementalUpdateTimeLimitMs() : 0);
 	Context.SetIncrementalUpdateNumComponentsToUpdate(NumComponentsToUpdate);
 	Context.SetIncrementalUpdateAddPrimitiveBatchSize(InContext ? InContext->GetIncrementalUpdateAddPrimitiveBatchSize() : 0);
+	Context.SetAsyncRegisterLevelContext(AsyncRegisterLevelContext.Get());
 
 	bool bAllowLoop;
 	do
@@ -1838,6 +1839,7 @@ void ULevel::IncrementalUpdateComponents(int32 NumComponentsToUpdate, bool bReru
 #endif
 
 		case EIncrementalComponentState::Finalize:
+			check(!AsyncRegisterLevelContext.IsValid() || !AsyncRegisterLevelContext->HasRemainingWork());
 			IncrementalComponentState = EIncrementalComponentState::Init;
 			CurrentActorIndexForIncrementalUpdate = 0;
 			bAreComponentsCurrentlyRegistered = true;
@@ -1916,8 +1918,20 @@ bool ULevel::IncrementalPreRegisterComponents(FRegisterComponentContext& Context
 	return false;
 }
 
+void ULevel::CreateAsyncRegisterLevelContext()
+{
+	check(!AsyncRegisterLevelContext.IsValid());
+	AsyncRegisterLevelContext = FAsyncRegisterLevelContext::CreateInstance(this);
+}
+
+void ULevel::DestroyAsyncRegisterLevelContext()
+{
+	AsyncRegisterLevelContext.Reset();
+}
+
 bool ULevel::IncrementalRegisterComponents(FRegisterComponentContext& Context)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULevel::IncrementalRegisterComponents());
 	const int32 NumComponentsToUpdate = Context.GetIncrementalUpdateNumComponentsToUpdate();
 
 	if (OwningWorld)
@@ -1971,11 +1985,11 @@ bool ULevel::IncrementalRegisterComponents(FRegisterComponentContext& Context)
 
 	if (CurrentActorIndexForIncrementalUpdate >= Actors.Num())
 	{
-		// We need to process pending adds prior to rerunning the construction scripts, which may internally
-		// perform removals / adds themselves.
-		Context.Process();
-		CurrentActorIndexForIncrementalUpdate = 0;
-		return true;
+		if (Context.OnIncrementalRegisterComponentsDone())
+		{
+			CurrentActorIndexForIncrementalUpdate = 0;
+			return true;
+		}
 	}
 
 	return false;

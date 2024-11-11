@@ -29,6 +29,7 @@ class ULevel;
 class UWorld;
 class UPrimitiveComponent;
 struct FSimpleMemberReference;
+struct FAsyncRegisterLevelContext;
 class IPrimitiveComponent;
 
 ENGINE_API extern int32 GEnableDeferredPhysicsCreation;
@@ -36,42 +37,22 @@ ENGINE_API extern int32 GEnableDeferredPhysicsCreation;
 class FRegisterComponentContext
 {
 public:
-	FRegisterComponentContext(UWorld* InWorld)
-		: World(InWorld)
-		, IncrementalUpdateTimeLimitMs(0)
-		, IncrementalUpdateAddPrimitiveBatchSize(0)
-		, IncrementalUpdateNumComponentsToUpdate(0)
-	{}
+	using FPrimitiveBatch = TArray<UPrimitiveComponent*, FConcurrentLinearArrayAllocator>;
 
-	~FRegisterComponentContext()
-	{
-		Process();
-	}
+	FRegisterComponentContext(UWorld* InWorld);
+	~FRegisterComponentContext();
 
-	FRegisterComponentContext& SetIncrementalUpdateTimeLimitMs(double Value) { IncrementalUpdateTimeLimitMs = Value; return *this; }
-	FRegisterComponentContext& SetIncrementalUpdateAddPrimitiveBatchSize(int32 Value) { IncrementalUpdateAddPrimitiveBatchSize = Value; return *this; }
-	FRegisterComponentContext& SetIncrementalUpdateNumComponentsToUpdate(int32 Value) { IncrementalUpdateNumComponentsToUpdate = Value; return *this; }
+	FRegisterComponentContext& SetIncrementalUpdateTimeLimitMs(double Value);
+	FRegisterComponentContext& SetIncrementalUpdateAddPrimitiveBatchSize(int32 Value);
+	FRegisterComponentContext& SetIncrementalUpdateNumComponentsToUpdate(int32 Value);
+	FRegisterComponentContext& SetAsyncRegisterLevelContext(FAsyncRegisterLevelContext* Value);
 
 	double GetIncrementalUpdateTimeLimitMs() const { return IncrementalUpdateTimeLimitMs; }
 	int32 GetIncrementalUpdateAddPrimitiveBatchSize() const { return IncrementalUpdateAddPrimitiveBatchSize; }
 	int32 GetIncrementalUpdateNumComponentsToUpdate() const { return IncrementalUpdateNumComponentsToUpdate; }
 
-	void AddPrimitive(UPrimitiveComponent* PrimitiveComponent)
-	{
-		checkSlow(!AddPrimitiveBatches.Contains(PrimitiveComponent));
-		AddPrimitiveBatches.Add(PrimitiveComponent);
-		
-		if ((IncrementalUpdateAddPrimitiveBatchSize > 0) && (AddPrimitiveBatches.Num() > IncrementalUpdateAddPrimitiveBatchSize))
-		{
-			Process();
-		}
-	}
-
-	void AddSendRenderDynamicData(UPrimitiveComponent* PrimitiveComponent)
-	{
-		checkSlow(!SendRenderDynamicDataPrimitives.Contains(PrimitiveComponent));
-		SendRenderDynamicDataPrimitives.Add(PrimitiveComponent);
-	}
+	void AddPrimitive(UPrimitiveComponent* PrimitiveComponent);
+	void AddSendRenderDynamicData(UPrimitiveComponent* PrimitiveComponent);
 
 	ENGINE_API static void SendRenderDynamicData(FRegisterComponentContext* Context, UPrimitiveComponent* PrimitiveComponent);
 
@@ -81,12 +62,18 @@ public:
 	void Process();
 
 private:
+	bool OnIncrementalRegisterComponentsDone();
+
 	UWorld* World;
 	double	IncrementalUpdateTimeLimitMs;
 	int32	IncrementalUpdateAddPrimitiveBatchSize;
 	int32	IncrementalUpdateNumComponentsToUpdate;
-	TArray<UPrimitiveComponent*, FConcurrentLinearArrayAllocator> AddPrimitiveBatches;
-	TArray<UPrimitiveComponent*, FConcurrentLinearArrayAllocator> SendRenderDynamicDataPrimitives;
+	FAsyncRegisterLevelContext* AsyncRegisterLevelContext;
+	
+	FPrimitiveBatch AddPrimitiveBatches;
+	FPrimitiveBatch SendRenderDynamicDataPrimitives;
+
+	friend class ULevel;
 };
 
 #if WITH_EDITOR

@@ -41,6 +41,7 @@
 #include "ObjectCacheContext.h"
 #include "AutoRTFM/AutoRTFM.h"
 #include "UObject/RemoteObjectTransfer.h"
+#include "Streaming/AsyncRegisterLevelContext.h"
 
 #if WITH_EDITOR
 #include "Kismet2/ComponentEditorUtils.h"
@@ -119,22 +120,126 @@ FAutoConsoleVariableRef CVarPrecachePSOsOnComponentRecreateRenderContext(
 	TEXT("If > 0, re-creating a component's render context will also re-precache the component's PSOs.")
 );
 
+FRegisterComponentContext::FRegisterComponentContext(UWorld* InWorld)
+	: World(InWorld)
+	, IncrementalUpdateTimeLimitMs(0)
+	, IncrementalUpdateAddPrimitiveBatchSize(0)
+	, IncrementalUpdateNumComponentsToUpdate(0)
+	, AsyncRegisterLevelContext(nullptr)
+{}
+
+FRegisterComponentContext::~FRegisterComponentContext()
+{
+	Process();
+
+	// Make sure level incremental registration has completed its asynchronous tasks
+	check(!AsyncRegisterLevelContext || !AsyncRegisterLevelContext->IsRunningAsync());
+}
+
+void FRegisterComponentContext::AddPrimitive(UPrimitiveComponent* PrimitiveComponent)
+{
+	if (AsyncRegisterLevelContext)
+	{
+		AsyncRegisterLevelContext->AddPrimitive(PrimitiveComponent);
+	}
+	else
+	{
+		checkSlow(!AddPrimitiveBatches.Contains(PrimitiveComponent));
+		AddPrimitiveBatches.Add(PrimitiveComponent);
+		if ((IncrementalUpdateAddPrimitiveBatchSize > 0) && (AddPrimitiveBatches.Num() >= IncrementalUpdateAddPrimitiveBatchSize))
+		{
+			Process();
+		}
+	}
+}
+
+void FRegisterComponentContext::AddSendRenderDynamicData(UPrimitiveComponent* PrimitiveComponent)
+{
+	if (AsyncRegisterLevelContext)
+	{
+		AsyncRegisterLevelContext->AddSendRenderDynamicData(PrimitiveComponent);
+	}
+	else
+	{
+		checkSlow(!SendRenderDynamicDataPrimitives.Contains(PrimitiveComponent));
+		SendRenderDynamicDataPrimitives.Add(PrimitiveComponent);
+	}
+}
+
+void FRegisterComponentContext::SendRenderDynamicData(FRegisterComponentContext* Context, UPrimitiveComponent* PrimitiveComponent)
+{
+	if (Context)
+	{
+		Context->AddSendRenderDynamicData(PrimitiveComponent);
+	}
+	else
+	{
+		PrimitiveComponent->SendRenderDynamicData_Concurrent();
+	}
+}
+
+FRegisterComponentContext& FRegisterComponentContext::SetIncrementalUpdateTimeLimitMs(double Value)
+{
+	IncrementalUpdateTimeLimitMs = Value;
+	return *this;
+}
+
+FRegisterComponentContext& FRegisterComponentContext::SetIncrementalUpdateAddPrimitiveBatchSize(int32 Value)
+{
+	IncrementalUpdateAddPrimitiveBatchSize = Value;
+	return *this;
+}
+
+FRegisterComponentContext& FRegisterComponentContext::SetIncrementalUpdateNumComponentsToUpdate(int32 Value)
+{
+	IncrementalUpdateNumComponentsToUpdate = Value;
+	return *this;
+}
+
+FRegisterComponentContext& FRegisterComponentContext::SetAsyncRegisterLevelContext(FAsyncRegisterLevelContext* Value)
+{
+	AsyncRegisterLevelContext = Value;
+	return *this;
+}
+
+bool FRegisterComponentContext::OnIncrementalRegisterComponentsDone()
+{
+	// We need to process pending adds prior to rerunning the construction scripts, which may internally
+	// perform removals / adds themselves.
+	if (AsyncRegisterLevelContext)
+	{
+		// Notify the context that we registered all actor components
+		AsyncRegisterLevelContext->SetIncrementalRegisterComponentsDone(true);
+		AsyncRegisterLevelContext->Tick();
+		return !AsyncRegisterLevelContext->HasRemainingWork();
+	}
+	else
+	{
+		Process();
+		return true;
+	}
+}
+
 void FRegisterComponentContext::Process()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRegisterComponentContext::Process)
-
+	if (AsyncRegisterLevelContext)
+	{
+		AsyncRegisterLevelContext->Tick();
+	}
+	else
+	{
 	if (AddPrimitiveBatches.Num())
 	{
+			FSceneInterface* Scene = World->Scene;
+			const bool bAppCanEverRender = FApp::CanEverRender();
+
 		bool bSingleThreaded = !FApp::ShouldUseThreadingForPerformance();
 #if WITH_EDITOR
 		// This is required for async static mesh compilation in case a scene proxy is not async aware.
 		// A stall until the compilation is finished might occur, and this is only supported on the game thread for now.
 		bSingleThreaded |= FStaticMeshCompilingManager::Get().IsAsyncStaticMeshCompilationEnabled();
 #endif
-
-		FSceneInterface* Scene = World->Scene;
-		const bool bAppCanEverRender = FApp::CanEverRender();
-
 		ParallelFor(AddPrimitiveBatches.Num(),
 			[&](int32 Index)
 			{
@@ -176,16 +281,8 @@ void FRegisterComponentContext::Process()
 	SendRenderDynamicDataPrimitives.Empty();
 }
 
-void FRegisterComponentContext::SendRenderDynamicData(FRegisterComponentContext* Context, UPrimitiveComponent* PrimitiveComponent)
-{
-	if (Context)
-	{
-		Context->AddSendRenderDynamicData(PrimitiveComponent);
-	}
-	else
-	{
-		PrimitiveComponent->SendRenderDynamicData_Concurrent();
-	}
+	check(AddPrimitiveBatches.IsEmpty());
+	check(SendRenderDynamicDataPrimitives.IsEmpty());
 }
 
 void UpdateAllPrimitiveSceneInfosForSingleComponent(UActorComponent* InComponent, TSet<FSceneInterface*>* InScenesToUpdateAllPrimitiveSceneInfosForBatching /* = nullptr*/)

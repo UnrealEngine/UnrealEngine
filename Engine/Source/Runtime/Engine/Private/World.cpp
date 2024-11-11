@@ -130,6 +130,7 @@
 #include "Net/NetPing.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ProfilingDebugging/CountersTrace.h"
+#include "Streaming/AsyncRegisterLevelContext.h"
 
 #if UE_WITH_IRIS
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
@@ -3260,6 +3261,7 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 		
 		// Mark level as being the one in process of being made visible.
 		CurrentLevelPendingVisibility = Level;
+		FLevelRegistrationAccessor::CreateAsyncRegisterLevelContext(Level);
 
 		// Add to the UWorld's array of levels, which causes it to be rendered et al.
 		Levels.AddUnique( Level );
@@ -3375,6 +3377,15 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 		// from disk rather than duplicated
 		const bool bRerunConstructionScript = !FPlatformProperties::RequiresCookedData() && (!bIsGameWorld || !Level->bHasRerunConstructionScripts);
 
+		FAsyncRegisterLevelContext* AsyncRegisterLevelContext = FLevelRegistrationAccessor::GetAsyncRegisterLevelContext(Level);
+		auto SetLevelContextCanLaunchNewTasks = [AsyncRegisterLevelContext](bool bValue)
+		{
+			if (AsyncRegisterLevelContext)
+			{
+				AsyncRegisterLevelContext->SetCanLaunchNewTasks(bValue);
+			}
+		};
+
 		// Incremental update components
 		{
 			// Prepare context used to store batch/parallelize AddPrimitive calls
@@ -3385,6 +3396,8 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 				.SetIncrementalUpdateAddPrimitiveBatchSize(FMath::Max<int32>(0, GLevelStreamingAddPrimitiveGranularity));
 
 			// Incrementally update components.
+			bool bTimeLimitExceeded = false;
+			bool bHasRunningTasks = false;
 			const int32 NumComponentsToUpdate = (!bConsiderTimeLimit || !bIsGameWorld || IsRunningCommandlet() ? 0 : GLevelStreamingComponentsRegistrationGranularity);
 			do
 			{
@@ -3393,8 +3406,22 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 				{
 					break;
 				}
-			} while (!IsTimeLimitExceeded(TEXT("updating components"), StartTime, Level, TimeLimit));
+				bTimeLimitExceeded = IsTimeLimitExceeded(TEXT("updating components"), StartTime, Level, TimeLimit);
+				bHasRunningTasks = AsyncRegisterLevelContext ? AsyncRegisterLevelContext->IsRunningAsync() : false;
+				if (AsyncRegisterLevelContext && bTimeLimitExceeded && bHasRunningTasks)
+				{
+					// Block level context to launch new tasks since we reached the time limit
+					SetLevelContextCanLaunchNewTasks(false);
+				}
+			} while (!bTimeLimitExceeded || bHasRunningTasks);
+			
+			// Block level context to launch new tasks since we exit the IncrementalUpdateComponents scope
+			SetLevelContextCanLaunchNewTasks(false);
 		}
+
+		check(!Level->bAreComponentsCurrentlyRegistered || !AsyncRegisterLevelContext || !AsyncRegisterLevelContext->HasRemainingWork());
+		// Allow level context to launch new tasks
+		SetLevelContextCanLaunchNewTasks(true);
 
 		// We are done once all components are attached.
 		Level->bAlreadyUpdatedComponents	= Level->bAreComponentsCurrentlyRegistered;
@@ -3479,6 +3506,7 @@ void UWorld::AddToWorld( ULevel* Level, const FTransform& LevelTransform, bool b
 
 		// Finished making level visible - allow other levels to be added to the world.
 		CurrentLevelPendingVisibility = nullptr;
+		FLevelRegistrationAccessor::DestroyAsyncRegisterLevelContext(Level);
 
 		if (bIsGameWorld && !Level->bClientOnlyVisible)
 		{

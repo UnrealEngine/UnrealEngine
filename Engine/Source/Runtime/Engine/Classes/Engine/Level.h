@@ -17,6 +17,7 @@
 #include "Engine/TextureStreamingTypes.h"
 #include "Misc/EditorPathObjectInterface.h"
 #include "Components/ActorComponent.h"
+#include "Streaming/AsyncRegisterLevelContext.h"
 #include <atomic>
 
 #include "Level.generated.h"
@@ -836,6 +837,10 @@ private:
 		return PreUnregisteringActorComponents.Num() > 0;
 	}
 
+	ENGINE_API void CreateAsyncRegisterLevelContext();
+	ENGINE_API void DestroyAsyncRegisterLevelContext();
+	
+	TUniquePtr<FAsyncRegisterLevelContext> AsyncRegisterLevelContext;
 	TSet<UActorComponent*> PreUnregisteringActorComponents;
 	TSet<UActorComponent*> PreRegisteringActorComponents;
 	friend struct FLevelRegistrationAccessor;
@@ -1558,6 +1563,22 @@ private:
 		return InLevel->HasPreUnregisteringComponents();
 	}
 
+	ENGINE_API static void CreateAsyncRegisterLevelContext(ULevel* InLevel)
+	{
+		InLevel->CreateAsyncRegisterLevelContext();
+	}
+
+	ENGINE_API static void DestroyAsyncRegisterLevelContext(ULevel* InLevel)
+	{
+		InLevel->DestroyAsyncRegisterLevelContext();
+	}
+
+	ENGINE_API static FAsyncRegisterLevelContext* GetAsyncRegisterLevelContext(ULevel* InLevel)
+	{
+		return InLevel ? InLevel->AsyncRegisterLevelContext.Get() : nullptr;
+	}
+
+	friend class FRegisterComponentContext;
 	friend class UActorComponent;
 	friend class UWorld;
 };
