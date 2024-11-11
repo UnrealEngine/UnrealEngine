@@ -3307,6 +3307,9 @@ namespace AutomationScripts
 					SC.CustomConfig,
 					Params.ConfigOverrideParams.ToArray());
 
+			ConfigHierarchy PlatformEngineConfig;
+			bool bHasPlatformEngineConfig = Params.EngineConfigs.TryGetValue(SC.StageTargetPlatform.PlatformType, out PlatformEngineConfig);
+
 			// in standard runs, ProjectPackagingSettings/bCompressed is read by the program invoking this script
 			//	and used to pass "-compressed" on the command line
 			// so typically "-compressed" == ProjectPackagingSettings/bCompressed
@@ -3392,6 +3395,33 @@ namespace AutomationScripts
 					PakParams.bCompressed = Params.Compressed;
 				}
 				bAnyCompressed = bAnyCompressed || PakParams.bCompressed;
+			}
+
+			// Only consider enabling the OnDemand override if we are NOT forcing uncompressed data but compression has not been
+			// enabled by the normal means.
+
+			string OnDemandCompressionFormat;
+			PlatformEngineConfig.GetString("Ias", "CompressionFormatOverride", out OnDemandCompressionFormat);
+			
+			if (!Params.ForceUncompressed && !Params.Compressed && !string.IsNullOrWhiteSpace(OnDemandCompressionFormat))
+			{
+				bool bHasOnDemandContainers = false;
+				foreach (CreatePakParams PakParams in PakParamsList)
+				{
+					if (PakParams.bOnDemand)
+					{
+						PakParams.bCompressed = true;
+						bHasOnDemandContainers = true;
+					}
+				}
+
+				if (bHasOnDemandContainers)
+				{
+					bAnyCompressed = true;
+					CompressionFormats = OnDemandCompressionFormat;
+					Logger.LogInformation("Overriding to CompressionFormatOverride = {IasCompressionFormat}", OnDemandCompressionFormat);
+					// Note that the compression method will still be set by ini:Game:[/Script/UnrealEd.ProjectPackagingSettings]:PackageCompressionMethod
+				}
 			}
 
 			if (bAnyCompressed && !string.IsNullOrWhiteSpace(CompressionFormats))
@@ -3534,9 +3564,6 @@ namespace AutomationScripts
 				}
 			}
 
-			ConfigHierarchy PlatformEngineConfig;
-			bool bHasPlatformEngineConfig = false;
-			bHasPlatformEngineConfig = Params.EngineConfigs.TryGetValue(SC.StageTargetPlatform.PlatformType, out PlatformEngineConfig);
 			string BulkOption = "";
 			if (bHasPlatformEngineConfig)
 			{
