@@ -460,20 +460,6 @@ namespace UnrealBuildTool
 		{
 			base.GetCompilerArguments_Sanitizers(CompileEnvironment, Arguments);
 
-			// ASan
-			if (Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer))
-			{
-				// Force using the ANSI allocator if ASan is enabled
-				Arguments.Add("-DFORCE_ANSI_ALLOCATOR=1");
-			}
-
-			// TSan
-			if (Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer))
-			{
-				// Force using the ANSI allocator if TSan is enabled
-				Arguments.Add("-DFORCE_ANSI_ALLOCATOR=1");
-			}
-
 			// UBSan
 			if (Options.HasFlag(ClangToolChainOptions.EnableUndefinedBehaviorSanitizer))
 			{
@@ -487,7 +473,6 @@ namespace UnrealBuildTool
 				// -fsanitize-memory-track-origins adds a 1.5x-2.5x slow down ontop of MSan normal amount of overhead
 				// -fsanitize-memory-track-origins=1 is faster but collects only allocation points but not intermediate stores
 				Arguments.Add("-fsanitize-memory-track-origins");
-				Arguments.Add("-DFORCE_ANSI_ALLOCATOR=1");
 			}
 
 			// LibFuzzer

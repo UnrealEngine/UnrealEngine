@@ -282,6 +282,16 @@ namespace UnrealBuildTool
 
 			// Disable chaining PCHs for the moment because it is crashing clang
 			Target.bChainPCHs = false;
+
+			if (Target.StaticAllocator == StaticAllocatorType.None)
+			{
+				// default to FMallocBinned2 as it uses less Virtual Memory Areas
+				Target.StaticAllocator = StaticAllocatorType.Binned2;
+			}
+			if (Target.LinuxPlatform.bEnableAddressSanitizer || Target.LinuxPlatform.bEnableThreadSanitizer || Target.LinuxPlatform.bEnableMemorySanitizer)
+			{
+				Target.StaticAllocator = StaticAllocatorType.Ansi;
+			}
 		}
 
 		public override bool CanUseXGE()

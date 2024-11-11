@@ -403,6 +403,33 @@ namespace UnrealBuildTool
 	}
 
 	/// <summary>
+	/// List of supported allocators to select in compile time for target.
+	/// Can be none for Desktop\Editor targets where allocator can be changed with command line.
+	/// </summary>
+	public enum StaticAllocatorType
+	{
+		/// <summary>
+		/// Default C allocator
+		/// </summary>
+		Ansi,
+
+		/// <summary>
+		/// Binned malloc
+		/// </summary>
+		Binned2,
+
+		/// <summary>
+		/// Newer VM-based binned malloc, 64 bit only
+		/// </summary>
+		Binned3,
+
+		/// <summary>
+		/// Default for Desktop\Editor targets that allows allocator selection to be overriden with a command line
+		/// </summary>
+		None,
+	}
+
+	/// <summary>
 	/// Utility class for EngineIncludeOrderVersion defines
 	/// </summary>
 	public static class EngineIncludeOrderHelper
@@ -2837,6 +2864,12 @@ namespace UnrealBuildTool
 		/// </summary>
 		[ConfigSubObject]
 		public WindowsTargetRules WindowsPlatform { get; init; } // Requires 'this' parameter; initialized in constructor
+
+		/// <summary>
+		/// Statically selected allocator to use
+		/// </summary>
+		[RequiresUniqueBuildEnvironment]
+		public StaticAllocatorType StaticAllocator { get; set; } = StaticAllocatorType.None;
 
 		/// <summary>
 		/// Checks if the target needs to care about sdk version - if not, we can share the target between projects that are on differnet sdk versions.

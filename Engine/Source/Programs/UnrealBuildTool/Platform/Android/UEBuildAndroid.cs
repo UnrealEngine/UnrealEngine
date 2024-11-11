@@ -220,6 +220,15 @@ namespace UnrealBuildTool
 			{
 				Target.DisablePlugins.AddRange(Array.Empty<string>());
 			}
+
+			if (Target.StaticAllocator == StaticAllocatorType.None)
+			{
+				Target.StaticAllocator = StaticAllocatorType.Binned3;
+			}
+			if (Target.AndroidPlatform.bEnableAddressSanitizer || Target.AndroidPlatform.bEnableHWAddressSanitizer)
+			{
+				Target.StaticAllocator = StaticAllocatorType.Ansi;
+			}
 		}
 
 		public override bool CanUseXGE()

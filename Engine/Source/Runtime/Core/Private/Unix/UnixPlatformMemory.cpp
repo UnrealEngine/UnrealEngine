@@ -45,9 +45,6 @@
   #endif // defined(_M_X64) || defined(__x86_64__) || defined (__amd64__) 
 #endif // ifndef UE4_DO_ROOT_PRIVILEGE_CHECK
 
-// Set rather to use BinnedMalloc2 for binned malloc, can be overridden below
-#define USE_MALLOC_BINNED2 (1)
-
 // Set to 1 if we should try to use /proc/self/smaps_rollup in FUnixPlatformMemory::GetExtendedStats().
 // There is a potential tradeoff in that smaps_rollup appears to be quite a bit faster in
 //   straight testing, but it also looks like it blocks mmap() calls on other threads until it finishes.

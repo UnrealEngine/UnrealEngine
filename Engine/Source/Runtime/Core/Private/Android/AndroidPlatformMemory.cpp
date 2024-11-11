@@ -430,12 +430,6 @@ EPlatformMemorySizeBucket FAndroidPlatformMemory::GetMemorySizeBucket()
 	return FGenericPlatformMemory::GetMemorySizeBucket();
 }
 
-// Set rather to use BinnedMalloc2 for binned malloc, can be overridden below
-#define USE_MALLOC_BINNED2 PLATFORM_ANDROID_ARM64
-#if !defined(USE_MALLOC_BINNED3)
-	#define USE_MALLOC_BINNED3 (0)
-#endif
-
 FMalloc* FAndroidPlatformMemory::BaseAllocator()
 {
 	static FMalloc* Instance = nullptr;
@@ -457,7 +451,7 @@ FMalloc* FAndroidPlatformMemory::BaseAllocator()
 
 	const bool bHeapProfilingSupported = AndroidHeapProfiling::Init();
 
-#if USE_MALLOC_BINNED3 && PLATFORM_ANDROID_ARM64
+#if USE_MALLOC_BINNED3
 	if (bHeapProfilingSupported)
 	{
 		return (Instance = new FMallocProfilingProxy<FMallocBinned3>());

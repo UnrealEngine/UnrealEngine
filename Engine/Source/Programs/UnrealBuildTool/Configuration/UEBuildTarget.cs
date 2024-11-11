@@ -5724,6 +5724,19 @@ namespace UnrealBuildTool
 				}
 			}
 
+			// Setup defines for statically selected allocator type
+			string[] Mapping = {
+				"FORCE_ANSI_ALLOCATOR",
+				"USE_MALLOC_BINNED2",
+				"USE_MALLOC_BINNED3",
+			};
+
+			for (int i = 0; i < (int)StaticAllocatorType.None; ++i)
+			{
+				string EnabledValue = Rules.StaticAllocator == (StaticAllocatorType)i ? "=1" : "=0";
+				GlobalCompileEnvironment.Definitions.Add(Mapping[i] + EnabledValue);
+			}
+
 			// Initialize the compile and link environments for the platform, configuration, and project.
 			BuildPlatform.SetUpEnvironment(Rules, GlobalCompileEnvironment, GlobalLinkEnvironment);
 			BuildPlatform.SetUpConfigurationEnvironment(Rules, GlobalCompileEnvironment, GlobalLinkEnvironment);

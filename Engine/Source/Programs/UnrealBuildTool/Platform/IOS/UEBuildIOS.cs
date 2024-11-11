@@ -145,6 +145,30 @@ namespace UnrealBuildTool
 		/// </summary>
 		[CommandLine("-EnableUBSan")]
 		public bool bEnableUndefinedBehaviorSanitizer = false;
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public IOSTargetRules()
+		{
+			string? AddressSanitizer = Environment.GetEnvironmentVariable("ENABLE_ADDRESS_SANITIZER");
+			if (AddressSanitizer != null && AddressSanitizer == "YES")
+			{
+				bEnableAddressSanitizer = true;
+			}
+
+			string? ThreadSanitizer = Environment.GetEnvironmentVariable("ENABLE_THREAD_SANITIZER");
+			if (ThreadSanitizer != null && ThreadSanitizer == "YES")
+			{
+				bEnableThreadSanitizer = true;
+			}
+
+			string? UndefSanitizerMode = Environment.GetEnvironmentVariable("ENABLE_UNDEFINED_BEHAVIOR_SANITIZER");
+			if (UndefSanitizerMode != null && UndefSanitizerMode == "YES")
+			{
+				bEnableUndefinedBehaviorSanitizer = true;
+			}
+		}
 	}
 
 	/// <summary>
@@ -769,6 +793,16 @@ namespace UnrealBuildTool
 			}
 
 			Target.bCheckSystemHeadersForModification = false;
+
+			if (Target.StaticAllocator == StaticAllocatorType.None)
+			{
+				// Prefer MB2 as MB3 requires extended virtual address space entitlement
+				Target.StaticAllocator = StaticAllocatorType.Binned2;
+			}
+			if (Target.IOSPlatform.bEnableAddressSanitizer)
+			{
+				Target.StaticAllocator = StaticAllocatorType.Ansi;
+			}
 		}
 
 		public override void ValidateModule(UEBuildModule Module, ReadOnlyTargetRules Target)

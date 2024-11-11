@@ -133,12 +133,6 @@ void FWindowsPlatformMemory::Init()
 	DumpStats( *GLog );
 }
 
-// Set rather to use BinnedMalloc2 for binned malloc, can be overridden below
-#define USE_MALLOC_BINNED2 (1)
-#if !defined(USE_MALLOC_BINNED3)
-	#define USE_MALLOC_BINNED3 (0)
-#endif
-
 FMalloc* FWindowsPlatformMemory::BaseAllocator()
 {
 	static FMalloc* Instance = nullptr;

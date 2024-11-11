@@ -61,6 +61,30 @@ namespace UnrealBuildTool
 		/// </summary>
 		[ConfigFile(ConfigHierarchyType.Engine, "/Script/MacTargetPlatform.MacTargetSettings", "bEnableRayTracing")]
 		public bool bEnableRayTracing = false;
+
+		/// <summary>
+		/// Constructor
+		/// </summary>
+		public MacTargetRules()
+		{
+			string? AddressSanitizer = Environment.GetEnvironmentVariable("ENABLE_ADDRESS_SANITIZER");
+			if (AddressSanitizer != null && AddressSanitizer == "YES")
+			{
+				bEnableAddressSanitizer = true;
+			}
+
+			string? ThreadSanitizer = Environment.GetEnvironmentVariable("ENABLE_THREAD_SANITIZER");
+			if (ThreadSanitizer != null && ThreadSanitizer == "YES")
+			{
+				bEnableThreadSanitizer = true;
+			}
+
+			string? UndefSanitizerMode = Environment.GetEnvironmentVariable("ENABLE_UNDEFINED_BEHAVIOR_SANITIZER");
+			if (UndefSanitizerMode != null && UndefSanitizerMode == "YES")
+			{
+				bEnableUndefinedBehaviorSanitizer = true;
+			}
+		}
 	}
 
 	/// <summary>
@@ -360,11 +384,14 @@ namespace UnrealBuildTool
 				Target.GlobalDefinitions.Add("HAS_METAL=0");
 			}
 
-			// Force using the ANSI allocator if ASan is enabled
-			string? AddressSanitizer = Environment.GetEnvironmentVariable("ENABLE_ADDRESS_SANITIZER");
-			if (Target.MacPlatform.bEnableAddressSanitizer || (AddressSanitizer != null && AddressSanitizer == "YES"))
+			if (Target.StaticAllocator == StaticAllocatorType.None)
 			{
-				Target.GlobalDefinitions.Add("FORCE_ANSI_ALLOCATOR=1");
+				Target.StaticAllocator = StaticAllocatorType.Binned3;
+			}
+			// Force using the ANSI allocator if ASan is enabled
+			if (Target.MacPlatform.bEnableAddressSanitizer)
+			{
+				Target.StaticAllocator = StaticAllocatorType.Ansi;
 			}
 
 			Target.GlobalDefinitions.Add("GL_SILENCE_DEPRECATION=1");
@@ -614,19 +641,15 @@ namespace UnrealBuildTool
 		{
 			ClangToolChainOptions Options = ClangToolChainOptions.None;
 
-			string? AddressSanitizer = Environment.GetEnvironmentVariable("ENABLE_ADDRESS_SANITIZER");
-			string? ThreadSanitizer = Environment.GetEnvironmentVariable("ENABLE_THREAD_SANITIZER");
-			string? UndefSanitizerMode = Environment.GetEnvironmentVariable("ENABLE_UNDEFINED_BEHAVIOR_SANITIZER");
-
-			if (Target.MacPlatform.bEnableAddressSanitizer || (AddressSanitizer != null && AddressSanitizer == "YES"))
+			if (Target.MacPlatform.bEnableAddressSanitizer)
 			{
 				Options |= ClangToolChainOptions.EnableAddressSanitizer;
 			}
-			if (Target.MacPlatform.bEnableThreadSanitizer || (ThreadSanitizer != null && ThreadSanitizer == "YES"))
+			if (Target.MacPlatform.bEnableThreadSanitizer)
 			{
 				Options |= ClangToolChainOptions.EnableThreadSanitizer;
 			}
-			if (Target.MacPlatform.bEnableUndefinedBehaviorSanitizer || (UndefSanitizerMode != null && UndefSanitizerMode == "YES"))
+			if (Target.MacPlatform.bEnableUndefinedBehaviorSanitizer)
 			{
 				Options |= ClangToolChainOptions.EnableUndefinedBehaviorSanitizer;
 			}

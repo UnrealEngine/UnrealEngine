@@ -733,5 +733,7 @@ namespace UnrealBuildTool
 				return _bWithAutomationTestsPrivate.Value;
 			}
 		}
+
+		public StaticAllocatorType StaticAllocator => Inner.StaticAllocator;
 	}
 }

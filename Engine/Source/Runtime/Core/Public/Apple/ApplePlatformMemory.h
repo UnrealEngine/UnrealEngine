@@ -14,16 +14,6 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// if USE_MALLOC_BINNED3 isn't configured disable it by default
-#ifndef USE_MALLOC_BINNED3
-	#define USE_MALLOC_BINNED3 0
-#endif // USE_MALLOC_BINNED3
-
-
-// if USE_MALLOC_BINNED2 isn't configured enable it if USE_MALLOC_BINNED3 isn't true
-#ifndef USE_MALLOC_BINNED2
-#define USE_MALLOC_BINNED2 !USE_MALLOC_BINNED3
-#endif // USE_MALLOC_BINNED2
 
 // Support for passing LLM alloc data to XCode Instruments.
 // Use USE_APPLE_SUPPORT_INSTRUMENTED_ALLOCS to enable it.

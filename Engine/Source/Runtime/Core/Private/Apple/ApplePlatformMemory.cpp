@@ -337,13 +337,6 @@ void FApplePlatformMemory::SetAllocatorToUse()
 	}
     else if (USE_MALLOC_BINNED2)
     {
-        if(!CanOverallocateVirtualMemory())
-        {
-			NSLog(@"MallocBinned2 requested but com.apple.developer.kernel.extended-virtual-addressing entitlement not found. Check your entitlements. Falling back to Ansi.\n");
-            AllocatorToUse = EMemoryAllocatorToUse::Ansi;
-            return;
-        }
-
 		NSLog(@"Using MallocBinned2 allocator.\n");
         AllocatorToUse = EMemoryAllocatorToUse::Binned2;
         return;

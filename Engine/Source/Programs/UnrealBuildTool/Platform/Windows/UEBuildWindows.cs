@@ -1335,6 +1335,15 @@ namespace UnrealBuildTool
 
 				ValidateToolchainVersion(Target);
 			}
+
+			if (Target.StaticAllocator == StaticAllocatorType.None)
+			{
+				Target.StaticAllocator = StaticAllocatorType.Binned2;
+			}
+			if (Target.WindowsPlatform.bEnableAddressSanitizer)
+			{
+				Target.StaticAllocator = StaticAllocatorType.Ansi;
+			}
 		}
 
 		static bool _toolchainWarningLogged = false;
