@@ -20,7 +20,6 @@ public class TurnkeySupport : ModuleRules
 				"SlateCore",
 				"TargetPlatform",
 				"DesktopPlatform",
-				"WorkspaceMenuStructure",
 				"MessageLog",
  				"Projects",
  				"ToolMenus",
