@@ -428,7 +428,14 @@ namespace MenuExtension_MetaSoundSourceTemplate
 				}
 			}
 
-			// Sync content browser to newly created assets
+			// Sync content browser to newly created valid assets
+			// Assets can be invalid if multiple assets are created with the same name 
+			// then force overwritten within the same operation
+			ObjectsToSync.RemoveAllSwap([](const UObject* InObject)
+			{
+				return !InObject || !InObject->IsValidLowLevelFast();
+			});
+
 			if (ObjectsToSync.Num() > 0)
 			{
 				FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
