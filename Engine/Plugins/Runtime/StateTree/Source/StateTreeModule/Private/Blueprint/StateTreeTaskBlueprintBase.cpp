@@ -12,11 +12,10 @@
 //----------------------------------------------------------------------//
 //  UStateTreeTaskBlueprintBase
 //----------------------------------------------------------------------//
-
 UStateTreeTaskBlueprintBase::UStateTreeTaskBlueprintBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, bShouldStateChangeOnReselect(true)
-	, bShouldCallTick(true)
+	, bShouldCallTick(false) // for when a child overrides the Tick
 	, bShouldCallTickOnlyOnEvents(false)
 	, bShouldCopyBoundPropertiesOnTick(true)
 	, bShouldCopyBoundPropertiesOnExitState(true)
@@ -115,7 +114,25 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	bShouldCopyBoundPropertiesOnTick = InstanceData.bShouldCopyBoundPropertiesOnTick;
 	bShouldCopyBoundPropertiesOnExitState = InstanceData.bShouldCopyBoundPropertiesOnExitState;
 
+	// The flags on the FStateTreeTaskBase are not saved.
+	TaskFlags = (bShouldStateChangeOnReselect ? 0x01 : 0)
+		| (bShouldCallTick ? 0x02 : 0)
+		| (bShouldCallTickOnlyOnEvents ? 0x04 : 0)
+		| (bShouldCopyBoundPropertiesOnTick ? 0x08 : 0)
+		| (bShouldCopyBoundPropertiesOnExitState ? 0x10 : 0);
+
 	return EDataValidationResult::Valid;
+}
+
+bool FStateTreeBlueprintTaskWrapper::Link(FStateTreeLinker& Linker)
+{
+	bShouldStateChangeOnReselect = (TaskFlags & 0x01) != 0;
+	bShouldCallTick = (TaskFlags & 0x02) != 0;
+	bShouldCallTickOnlyOnEvents = (TaskFlags & 0x04) != 0;
+	bShouldCopyBoundPropertiesOnTick = (TaskFlags & 0x08) != 0;
+	bShouldCopyBoundPropertiesOnExitState = (TaskFlags & 0x10) != 0;
+
+	return Super::Link(Linker);
 }
 
 EStateTreeRunStatus FStateTreeBlueprintTaskWrapper::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
