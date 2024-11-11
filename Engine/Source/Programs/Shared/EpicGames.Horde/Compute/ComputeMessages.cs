@@ -105,6 +105,12 @@ namespace EpicGames.Horde.Compute
 		/// Encryption mode to request. Server can still override.
 		/// </summary>
 		public Encryption? Encryption { get; set; }
+		
+		/// <summary>
+		/// Maximum duration (in milliseconds) that communication can be inactive between
+		/// the compute client and task-running agent before the connection is terminated.
+		/// </summary>
+		public int? InactivityTimeoutMs { get; set; }
 	}
 
 	/// <summary>

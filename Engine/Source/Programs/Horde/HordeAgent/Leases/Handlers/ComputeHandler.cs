@@ -51,12 +51,12 @@ namespace HordeAgent.Leases.Handlers
 			TcpClient? tcpClient = null;
 			try
 			{
-				const int TimeoutSeconds = 30;
+				TimeSpan timeout = TimeSpan.FromMilliseconds(computeTask.InactivityTimeoutMs <= 0 ? 30000 : computeTask.InactivityTimeoutMs);
 
-				tcpClient = await _listenerService.WaitForClientAsync(new ByteString(computeTask.Nonce.Memory), TimeSpan.FromSeconds(TimeoutSeconds), cancellationToken);
+				tcpClient = await _listenerService.WaitForClientAsync(new ByteString(computeTask.Nonce.Memory), timeout, cancellationToken);
 				if (tcpClient == null)
 				{
-					logger.LogInformation("Timed out waiting for connection after {Time}s", TimeoutSeconds);
+					logger.LogInformation("Timed out waiting for connection after {Time} ms", (int)timeout.TotalMilliseconds);
 					return LeaseResult.Success;
 				}
 
@@ -65,7 +65,7 @@ namespace HordeAgent.Leases.Handlers
 				using (CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
 				{
 					await using ComputeTransport innerTransport = await CreateTransportAsync(computeTask, tcpClient.Client, cts.Token);
-					await using IdleTimeoutTransport idleTimeoutTransport = new(innerTransport);
+					await using IdleTimeoutTransport idleTimeoutTransport = new(innerTransport, timeout);
 
 					await using BackgroundTask timeoutTask = BackgroundTask.StartNew(ctx => idleTimeoutTransport.StartWatchdogTimerAsync(cts, logger, ctx));
 					try

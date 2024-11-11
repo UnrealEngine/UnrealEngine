@@ -119,6 +119,7 @@ namespace HordeServer.Compute
 				RequesterPublicIp = request.Connection?.ClientPublicIp,
 				UsePublicIp = request.Connection?.PreferPublicIp,
 				Encryption = ComputeService.ConvertEncryptionToProto(request.Connection?.Encryption),
+				InactivityTimeoutMs = request.Connection?.InactivityTimeoutMs,
 				UserId = User.GetUserId(),
 			};
 

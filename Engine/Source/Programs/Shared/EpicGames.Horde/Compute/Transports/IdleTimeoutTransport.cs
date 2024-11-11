@@ -82,7 +82,7 @@ public class IdleTimeoutTransport : ComputeTransport
 			TimeSpan remainingTime = NoDataTimeout - TimeSinceActivity;
 			if (remainingTime < TimeSpan.Zero)
 			{
-				logger.LogWarning("Terminating compute transport due to timeout (last tick at {Time})", DateTime.UtcNow - TimeSinceActivity);
+				logger.LogWarning("Terminating compute transport due to timeout ({Timeout} ms with last tick at {Time})", (int)NoDataTimeout.TotalMilliseconds, DateTime.UtcNow - TimeSinceActivity);
 				await cts.CancelAsync();
 				break;
 			}
