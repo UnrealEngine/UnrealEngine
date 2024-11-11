@@ -170,7 +170,7 @@ namespace HordeServer.Streams
 				}
 			}
 
-			return stream.ToApiResponse(apiTemplateRefs);
+			return new GetStreamResponse(stream, apiTemplateRefs);
 		}
 
 		/// <summary>
