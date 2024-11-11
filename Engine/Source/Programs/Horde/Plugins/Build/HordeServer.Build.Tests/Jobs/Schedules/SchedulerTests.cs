@@ -451,7 +451,7 @@ namespace HordeServer.Tests.Jobs.Schedules
 			IStream stream = await StreamCollection.GetAsync(config);
 
 			// Create the TriggerNext step and mark it as complete
-			IGraph graphA = await GraphCollection.AddAsync(newTemplate1, null);
+			IGraph graphA = await GraphCollection.AddAsync(newTemplate1);
 			NewGroup groupA = new NewGroup("win", new List<NewNode> { new NewNode("TriggerNext") });
 			graphA = await GraphCollection.AppendAsync(graphA, new List<NewGroup> { groupA });
 
@@ -550,7 +550,7 @@ namespace HordeServer.Tests.Jobs.Schedules
 			Assert.IsNotNull(template2);
 
 			// Create the graph
-			IGraph graphA = await GraphCollection.AddAsync(template1, null);
+			IGraph graphA = await GraphCollection.AddAsync(template1);
 			NewGroup groupA = new NewGroup("win", new List<NewNode> { new NewNode("TriggerNext") });
 			graphA = await GraphCollection.AppendAsync(graphA, new List<NewGroup> { groupA });
 

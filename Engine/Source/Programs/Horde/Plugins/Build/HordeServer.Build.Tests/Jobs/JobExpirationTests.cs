@@ -42,7 +42,7 @@ namespace HordeServer.Tests.Jobs
 
 			ITemplate template = await TemplateCollection.GetOrAddAsync(streamConfig.Templates[0]);
 
-			IGraph graph = await GraphCollection.AddAsync(template, null);
+			IGraph graph = await GraphCollection.AddAsync(template);
 
 			return await JobService.CreateJobAsync(null, streamConfig, templateId, template.Hash, graph, "Hello", CommitIdWithOrder.FromPerforceChange(1234), CommitIdWithOrder.FromPerforceChange(1233), options);
 		}

@@ -57,7 +57,7 @@ namespace HordeServer.Tests.Jobs
 
 			ITemplate template = await TemplateCollection.GetOrAddAsync(streamConfig.Templates[0]);
 
-			IGraph graph = await GraphCollection.AddAsync(template, null);
+			IGraph graph = await GraphCollection.AddAsync(template);
 
 			IJob job = await JobService.CreateJobAsync(null, streamConfig, templateRefId1, template.Hash, graph, "Hello", CommitIdWithOrder.FromPerforceChange(1234), CommitIdWithOrder.FromPerforceChange(1233), options);
 			Assert.AreEqual(1, job.ChainedJobs.Count);
@@ -255,7 +255,7 @@ namespace HordeServer.Tests.Jobs
 			await AgentService.CreateSessionAsync(agent, new RpcAgentCapabilities(), null);
 
 			ITemplate template = await TemplateCollection.GetOrAddAsync(new TemplateConfig { Name = "Test template" });
-			IGraph graph = await GraphCollection.AddAsync(template, null);
+			IGraph graph = await GraphCollection.AddAsync(template);
 
 			NewGroup groupA = new NewGroup("win", new List<NewNode>());
 			groupA.Nodes.Add(new NewNode("Compile"));

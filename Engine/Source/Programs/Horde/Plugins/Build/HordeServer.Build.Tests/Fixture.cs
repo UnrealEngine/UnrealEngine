@@ -50,7 +50,7 @@ namespace HordeServer.Tests
 		{
 			GraphStub fg = new (ContentHash.Empty, 1122);
 			Template = await templateCollection.GetOrAddAsync(new TemplateConfig { Name = "Test template" });
-			Graph = await graphCollection.AddAsync(Template, null);
+			Graph = await graphCollection.AddAsync(Template);
 
 			TemplateRefId1 = new TemplateId("template1");
 			TemplateRefId2 = new TemplateId("template2");

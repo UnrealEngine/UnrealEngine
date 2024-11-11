@@ -186,7 +186,7 @@ namespace HordeServer.Tests.Devices
 			Mock<ITemplate> templateMock = new Mock<ITemplate>(MockBehavior.Strict);
 			templateMock.SetupGet(x => x.InitialAgentType).Returns((string?)null);
 
-			IGraph baseGraph = await GraphCollection.AddAsync(templateMock.Object, null);
+			IGraph baseGraph = await GraphCollection.AddAsync(templateMock.Object);
 
 			CreateJobOptions options = new CreateJobOptions();
 			options.Arguments.Add("-Target=Run Tests");

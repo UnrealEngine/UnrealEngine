@@ -148,7 +148,7 @@ namespace HordeServer.Tests.Jobs.Bisect
 			Mock<ITemplate> templateMock = new Mock<ITemplate>(MockBehavior.Strict);
 			templateMock.SetupGet(x => x.InitialAgentType).Returns((string?)null);
 
-			IGraph graph = await GraphCollection.AddAsync(templateMock.Object, null);
+			IGraph graph = await GraphCollection.AddAsync(templateMock.Object);
 			graph = await GraphCollection.AppendAsync(graph, groups);
 
 			// Create two job runs, one which fails, one that succeeds.

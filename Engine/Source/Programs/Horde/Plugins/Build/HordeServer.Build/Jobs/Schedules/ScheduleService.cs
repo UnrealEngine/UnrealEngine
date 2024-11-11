@@ -473,7 +473,7 @@ namespace HordeServer.Jobs.Schedules
 			ITemplate template = await _templateCollection.GetOrAddAsync(templateRef.Config);
 
 			// Register the graph for it
-			IGraph graph = await _graphs.AddAsync(template, stream.Config.InitialAgentType, cancellationToken);
+			IGraph graph = await _graphs.AddAsync(template, cancellationToken);
 
 			// We may need to submit a new change for any new jobs. This only makes sense if there's one change.
 			if (template.SubmitNewChange != null)

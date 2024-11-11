@@ -156,7 +156,7 @@ namespace HordeServer.Jobs.Bisect
 			}
 
 			ITemplate template = await _templateCollection.GetOrAddAsync(templateRefConfig);
-			IGraph graph = await _graphCollection.AddAsync(template, streamConfig.InitialAgentType, cancellationToken);
+			IGraph graph = await _graphCollection.AddAsync(template, cancellationToken);
 
 			CreateJobOptions options = new CreateJobOptions(templateRefConfig);
 			options.StartedByBisectTaskId = bisectTask.Id;

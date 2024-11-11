@@ -1179,7 +1179,7 @@ namespace HordeServer.Jobs
 
 					ITemplate template = await _templateCollection.GetOrAddAsync(templateRefConfig);
 
-					IGraph triggerGraph = await _graphs.AddAsync(template, streamConfig.InitialAgentType);
+					IGraph triggerGraph = await _graphs.AddAsync(template, cancellationToken);
 
 					CommitIdWithOrder? commitId = null;
 					CommitIdWithOrder? codeCommitId;

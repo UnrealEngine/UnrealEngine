@@ -933,6 +933,8 @@ namespace HordeServer.Streams
 		{
 			StreamConfig = streamConfig;
 
+			InitialAgentType ??= streamConfig.InitialAgentType;
+
 			if (Id.IsEmpty)
 			{
 				Id = new TemplateId(StringId.Sanitize(Name));

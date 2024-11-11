@@ -14,10 +14,9 @@ namespace HordeServer.Jobs.Graphs
 		/// Adds a graph from a template
 		/// </summary>
 		/// <param name="template">The template</param>
-		/// <param name="streamInitialAgentType">Default agent type for the stream</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>New graph</returns>
-		Task<IGraph> AddAsync(ITemplate template, string? streamInitialAgentType, CancellationToken cancellationToken = default);
+		Task<IGraph> AddAsync(ITemplate template, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Creates a graph by appending groups and aggregates to an existing graph.
