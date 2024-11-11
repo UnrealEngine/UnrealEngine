@@ -399,7 +399,7 @@ public:
 				
 				if (FoundScrollBar->IsNeeded())
 				{
-					if (ScrollBar.IsValid())
+					if (ScrollBar.IsValid() && ScrollBar != FoundScrollBar)
 					{
 						ErrorCode = 2;
 						return nullptr;

@@ -24,6 +24,8 @@ public:
 	{
 		ViewModel = InViewModel;
 		AddMetadata(FDriverMetaData::Id("Suite"));
+		
+		TSharedRef<SScrollBar> TilesScrollbar = SNew(SScrollBar);
 
 		SAssignNew(WindowContents, SVerticalBox)
 		+ SVerticalBox::Slot()
@@ -150,13 +152,36 @@ public:
 			+ SHorizontalBox::Slot()
 			.Padding(5, 5)
 			[
-				SAssignNew(DocumentTiles, STileView<TSharedRef<FDocumentInfo>>)
-				.ItemHeight(48)
-				.ItemWidth(80)
-				.SelectionMode(ESelectionMode::None)
-				.ListItemsSource(&InViewModel->GetDocuments())
-				.OnGenerateTile(this, &SAutomationDriverSpecSuiteImpl::GenerateListRow)
+				SNew(SHorizontalBox)
 				.Tag("Tiles")
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(SBox)
+					.WidthOverride(16.0f)
+					[
+						TilesScrollbar
+					]
+				]
+				+ SHorizontalBox::Slot()
+				[
+					SAssignNew(DocumentTiles, STileView<TSharedRef<FDocumentInfo>>)
+					.ItemHeight(48)
+					.ItemWidth(80)
+					.SelectionMode(ESelectionMode::None)
+					.ListItemsSource(&InViewModel->GetDocuments())
+					.OnGenerateTile(this, &SAutomationDriverSpecSuiteImpl::GenerateListRow)
+					.ExternalScrollbar(TilesScrollbar)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				[
+					SNew(SBox)
+					.WidthOverride(16.0f)
+					[
+						TilesScrollbar
+					]
+				]
 			]
 			+ SHorizontalBox::Slot()
 			.Padding(5, 5)
