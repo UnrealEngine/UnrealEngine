@@ -96,7 +96,7 @@ void UFleshAsset::WriteDataflowContent(const TObjectPtr<UDataflowBaseContent>& D
 		SkeletalContent->SetSkeletalMesh(SkeletalMesh, true);
 
 #if WITH_EDITORONLY_DATA
-		SkeletalContent->SetAnimationAsset(PreviewAnimationAsset.Get());
+		SkeletalContent->SetAnimationAsset(PreviewAnimationAsset.LoadSynchronous());
 		SkeletalContent->SolverTiming = PreviewSolverTiming;
 		SkeletalContent->SolverEvolution = PreviewSolverEvolution;
 		SkeletalContent->SolverCollisions = PreviewSolverCollisions;
