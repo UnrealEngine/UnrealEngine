@@ -33,6 +33,9 @@ class UWorldBookmark : public UObject
 	/** Update a set of states for the bookmark. */
 	void UpdateStates(const TArray<TSubclassOf<UEditorState>>& InStatesToUpdate);
 
+	/** Return true if the world bookmark contains states that can be restored. */
+	bool HasEditorStates() const;
+
 	/** Return true if this bookmark was flagged as being a favorite bookmark of the user. */
 	bool GetIsUserFavorite() const;
 

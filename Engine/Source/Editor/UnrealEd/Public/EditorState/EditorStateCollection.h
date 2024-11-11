@@ -46,6 +46,11 @@ struct FEditorStateCollection
 		ForEachState(this, InFunc, InEditorStateTypeFilter);
 	}
 
+	bool HasStates() const
+	{
+		return !EditorStates.IsEmpty();
+	}
+
 	TArray<UEditorState*> GetStates() const
 	{
 		TArray<UEditorState*> Values;

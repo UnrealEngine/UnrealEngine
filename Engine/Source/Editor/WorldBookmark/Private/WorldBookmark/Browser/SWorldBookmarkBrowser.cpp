@@ -232,16 +232,10 @@ void SWorldBookmarkBrowser::Construct(const FArguments& InArgs)
 			]
 		]
 
-		// Details Propery View
+		// Details Property View
 		+ SSplitter::Slot()
 		[
-			SNew(SVerticalBox)
-
-			+ SVerticalBox::Slot()
-			.Padding(2, 4, 0, 0)
-			[
-				PropertyView.ToSharedRef()
-			]
+			SAssignNew(DetailsBox, SVerticalBox)
 		]
 	];
 
@@ -286,6 +280,8 @@ void SWorldBookmarkBrowser::Construct(const FArguments& InArgs)
 	Commands->MapAction(FWorldBookmarkCommands::Get().MoveCameraToLocation,
 		FExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::GoToSelectedBookmarkLocation),
 		FCanExecuteAction::CreateSP(this, &SWorldBookmarkBrowser::CanGoToSelectedBookmarkLocation));
+
+	UpdateDetailsView(/*InSelectedWorldBookmark=*/nullptr);
 }
 
 TSharedRef<SWidget> SWorldBookmarkBrowser::GetSettingsMenuContent()
@@ -382,10 +378,10 @@ FReply SWorldBookmarkBrowser::OnKeyDown(const FGeometry& MyGeometry, const FKeyE
 	return FReply::Unhandled();
 }
 
-void SWorldBookmarkBrowser::RefreshItems()
+void SWorldBookmarkBrowser::RefreshItems(bool bForceRefresh)
 {
 	// Never perform a refresh outside of the tick method
-	if (!bIsInTick)
+	if (!bIsInTick && !bForceRefresh)
 	{
 		bPendingRefresh = true;
 		return;
@@ -636,6 +632,7 @@ void SWorldBookmarkBrowser::OnSelectionChanged(FTreeItemPtr InTreeItem, ESelectI
 {
 	UWorldBookmark* SelectedWorldBookmark = GetSelectedBookmark();
 	PropertyView->SetObject(SelectedWorldBookmark);
+	UpdateDetailsView(SelectedWorldBookmark);
 }
 
 void SWorldBookmarkBrowser::OnMouseButtonDoubleClicked(FTreeItemPtr InTreeItem)
@@ -661,8 +658,8 @@ FReply SWorldBookmarkBrowser::OnCreateNewWorldBookmarkClicked()
 		// Show it in the content browser
 		GEditor->SyncBrowserToObject(NewWorldBookmark);
 
-		// Refresh the bookmark browser to ensure the new bookmark is shown
-		RefreshItems();
+		// Force refresh the bookmark browser, to ensure the new bookmark tree item is created
+		RefreshItems(/*bForceRefresh=*/true);
 
 		// Make sure the new bookmark is selected
 		SetSelectedBookmark(NewWorldBookmark);
@@ -1130,6 +1127,46 @@ void SWorldBookmarkBrowser::Tick(const FGeometry& AllottedGeometry, const double
 	}
 
 	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+}
+
+void SWorldBookmarkBrowser::UpdateDetailsView(UWorldBookmark* SelectedWorldBookmark)
+{
+	DetailsBox->ClearChildren();
+
+	// Show message if no bookmark is selected
+	if (SelectedWorldBookmark == nullptr)
+	{
+		DetailsBox->AddSlot()
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Top)
+			.Padding(2.0f, 24.0f, 2.0f, 2.0f)
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("NoBookmarkSelected", "Select a world bookmark to view details."))
+					.TextStyle(FAppStyle::Get(), "HintText")
+			];
+	}
+	// Show message if bookmark has no data
+	else if (!SelectedWorldBookmark->HasEditorStates())
+	{
+		DetailsBox->AddSlot()
+			.HAlign(HAlign_Center)
+			.Padding(2.0f, 24.0f, 2.0f, 2.0f)
+			[
+				SNew(STextBlock)
+					.Text(LOCTEXT("UninitializedBookmarkSelected", "Bookmark is empty. Update it to view details."))
+					.TextStyle(FAppStyle::Get(), "HintText")
+			];
+	}
+	// Show details property
+	else
+	{
+		DetailsBox->AddSlot()
+			.Padding(2, 4, 0, 0)
+			[
+				PropertyView.ToSharedRef()
+			];
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

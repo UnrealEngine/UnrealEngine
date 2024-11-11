@@ -127,6 +127,16 @@ bool UWorldBookmark::CanLoad(FText* FailureReason) const
 		return false;
 	}
 
+	if (!HasEditorStates())
+	{
+		if (FailureReason)
+		{
+			*FailureReason = LOCTEXT("CanLoadFailure_IsUninitialized", "Can't load empty bookmark");
+		}
+
+		return false;
+	}
+
 	return true;
 }
 
@@ -241,6 +251,11 @@ void UWorldBookmark::UpdateStates(const TArray<TSubclassOf<UEditorState>>& InSta
 
 		UE_LOG(LogWorldBookmark, Error, TEXT("Failed to update bookmark: %s"), *CanUpdateFailureReason.ToString());
 	}
+}
+
+bool UWorldBookmark::HasEditorStates() const
+{
+	return EditorState.HasStates();
 }
 
 bool UWorldBookmark::GetIsUserFavorite() const

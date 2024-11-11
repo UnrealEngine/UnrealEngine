@@ -45,7 +45,7 @@ private:
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 
-	void RefreshItems();
+	void RefreshItems(bool bForceRefresh = false);
 	void SortItems();
 
 	EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
@@ -90,6 +90,8 @@ private:
 	void PlayFromSelectedBookmarkLocation();
 	void GoToSelectedBookmarkLocation();
 
+	void UpdateDetailsView(UWorldBookmark* InSelectedWorldBookmark);
+
 private:
 	FDelegateHandle OnAssetAddedHandle;
 	FDelegateHandle OnAssetRemovedHandle;
@@ -104,8 +106,8 @@ private:
 	TArray<FTreeItemPtr> TreeItems;
 
 	TSharedPtr<STreeView<FTreeItemPtr>> BookmarksView;
-
 	TSharedPtr<IDetailsView> PropertyView;
+	TSharedPtr<SVerticalBox> DetailsBox;
 
 	TSharedPtr<FUICommandList> Commands;
 
