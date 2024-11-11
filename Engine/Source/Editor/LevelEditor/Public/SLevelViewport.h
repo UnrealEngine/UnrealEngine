@@ -401,8 +401,11 @@ public:
 	/** Actions to perform whenever the viewports floating buttons are pressed */
 	void OnFloatingButtonClicked();
 
-	/** Get the visibility for viewport toolbar */
+	UE_DEPRECATED(5.6, "Call GetOptionsMenuVisibility() instead.")
 	EVisibility GetToolbarVisibility() const;
+
+	/** Get the visibility for viewport toolbar's options menu. */
+	EVisibility GetOptionsMenuVisibility() const;
 
 	/** Get the visibility for items considered to be part of the 'full' viewport toolbar */
 	EVisibility GetFullToolbarVisibility() const { return (bShowToolbarAndControls && bShowFullToolbar) ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed; }

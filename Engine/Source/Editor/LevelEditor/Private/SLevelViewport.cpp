@@ -4967,10 +4967,14 @@ void SLevelViewport::OnFloatingButtonClicked()
 	LevelViewportClient->SetLastKeyViewport();
 }
 
-/** Get the visibility for viewport toolbar */
 EVisibility  SLevelViewport::GetToolbarVisibility() const
-{ 
-	return bShowToolbarAndControls ? EVisibility::Visible : EVisibility::Collapsed; 
+{
+	return GetOptionsMenuVisibility();
+}
+
+EVisibility SLevelViewport::GetOptionsMenuVisibility() const
+{
+	return bShowToolbarAndControls ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
 void SLevelViewport::RemoveAllPreviews(const bool bRemoveFromDesktopViewport /**= true*/)

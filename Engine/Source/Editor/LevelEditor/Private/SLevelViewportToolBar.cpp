@@ -124,6 +124,7 @@ void SLevelViewportToolBar::Construct( const FArguments& InArgs )
 
 	const FMargin ToolbarSlotPadding(4.0f, 1.0f);
 
+	// clang-format off
 	ChildSlot
 	[
 		SNew(SBorder)
@@ -142,7 +143,7 @@ void SLevelViewportToolBar::Construct( const FArguments& InArgs )
 				[
 					SNew( SEditorViewportToolbarMenu )
 					.ParentToolBar( SharedThis( this ) )
-					.Visibility(Viewport.Pin().Get(), &SLevelViewport::GetToolbarVisibility)
+					.Visibility(Viewport.Pin().Get(), &SLevelViewport::GetOptionsMenuVisibility)
 					.Image("EditorViewportToolBar.OptionsDropdown")
 					.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("EditorViewportToolBar.MenuDropdown")))
 					.OnGetMenuContent( this, &SLevelViewportToolBar::GenerateOptionsMenu )
@@ -333,7 +334,8 @@ void SLevelViewportToolBar::Construct( const FArguments& InArgs )
 			]
 		]
 	];
-	
+	// clang-format on
+
 	SViewportToolBar::Construct(SViewportToolBar::FArguments());
 }
 
