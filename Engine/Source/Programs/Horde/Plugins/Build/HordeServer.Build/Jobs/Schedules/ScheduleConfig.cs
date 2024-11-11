@@ -1,16 +1,10 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.ComponentModel.DataAnnotations;
-using System.Diagnostics.CodeAnalysis;
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using EpicGames.Core;
 using EpicGames.Horde.Commits;
+using EpicGames.Horde.Jobs.Schedules;
 using EpicGames.Horde.Jobs.Templates;
-using EpicGames.Horde.Utilities;
-using HordeServer.Acls;
 using HordeServer.Streams;
-using HordeServer.Utilities;
 
 namespace HordeServer.Jobs.Schedules
 {
@@ -52,7 +46,7 @@ namespace HordeServer.Jobs.Schedules
 		/// <summary>
 		/// Roles to impersonate for this schedule
 		/// </summary>
-		public List<AclClaimConfig>? Claims { get; set; }
+		public List<ScheduleClaimConfig>? Claims { get; set; }
 
 		/// <summary>
 		/// The types of changes to run for
@@ -97,6 +91,20 @@ namespace HordeServer.Jobs.Schedules
 		/// New patterns for the schedule
 		/// </summary>
 		public List<SchedulePatternConfig> Patterns { get; set; } = new List<SchedulePatternConfig>();
+	}
+
+	/// <summary>
+	/// Claim to grant to leases running a scheduled job
+	/// </summary>
+	public class ScheduleClaimConfig : IScheduleClaim
+	{
+		/// <inheritdoc/>
+		[Required]
+		public string Type { get; set; } = String.Empty;
+
+		/// <inheritdoc/>
+		[Required]
+		public string Value { get; set; } = String.Empty;
 	}
 
 	/// <summary>
@@ -164,80 +172,6 @@ namespace HordeServer.Jobs.Schedules
 			MinTime = new ScheduleTimeOfDay(minTime);
 			MaxTime = (maxTime != null) ? new ScheduleTimeOfDay(maxTime.Value) : null;
 			Interval = (interval != null) ? new ScheduleInterval(interval.Value) : null;
-		}
-	}
-
-	/// <summary>
-	/// Time of day value for a schedule
-	/// </summary>
-	[JsonSchemaString]
-	[JsonConverter(typeof(ScheduleTimeOfDayJsonConverter))]
-	public record class ScheduleTimeOfDay(int Minutes)
-	{
-		/// <summary>
-		/// Parse a string as a time of day
-		/// </summary>
-		[return: NotNullIfNotNull("text")]
-		public static ScheduleTimeOfDay? Parse(string? text)
-			=> (text != null) ? new ScheduleTimeOfDay((int)TimeOfDayJsonConverter.Parse(text).TotalMinutes) : null;
-	}
-
-	class ScheduleTimeOfDayJsonConverter : JsonConverter<ScheduleTimeOfDay>
-	{
-		/// <inheritdoc/>
-		public override ScheduleTimeOfDay? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-		{
-			if (reader.TokenType == JsonTokenType.Number)
-			{
-				return new ScheduleTimeOfDay(reader.GetInt32());
-			}
-			else
-			{
-				return ScheduleTimeOfDay.Parse(reader.GetString());
-			}
-		}
-
-		/// <inheritdoc/>
-		public override void Write(Utf8JsonWriter writer, ScheduleTimeOfDay value, JsonSerializerOptions options)
-		{
-			writer.WriteNumberValue(value.Minutes);
-		}
-	}
-
-	/// <summary>
-	/// Time of day value for a schedule
-	/// </summary>
-	[JsonSchemaString]
-	[JsonConverter(typeof(ScheduleIntervalJsonConverter))]
-	public record class ScheduleInterval(int Minutes)
-	{
-		/// <summary>
-		/// Parse a string as a time of day
-		/// </summary>
-		[return: NotNullIfNotNull("text")]
-		public static ScheduleInterval? Parse(string? text)
-			=> (text != null) ? new ScheduleInterval((int)IntervalJsonConverter.Parse(text).TotalMinutes) : null;
-	}
-
-	class ScheduleIntervalJsonConverter : JsonConverter<ScheduleInterval>
-	{
-		/// <inheritdoc/>
-		public override ScheduleInterval? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-		{
-			if (reader.TokenType == JsonTokenType.Number)
-			{
-				return new ScheduleInterval(reader.GetInt32());
-			}
-			else
-			{
-				return ScheduleInterval.Parse(reader.GetString());
-			}
-		}
-
-		/// <inheritdoc/>
-		public override void Write(Utf8JsonWriter writer, ScheduleInterval value, JsonSerializerOptions options)
-		{
-			writer.WriteNumberValue(value.Minutes);
 		}
 	}
 }

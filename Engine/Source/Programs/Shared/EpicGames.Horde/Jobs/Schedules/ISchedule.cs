@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using EpicGames.Horde.Commits;
-using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
-using HordeServer.Acls;
 
-namespace HordeServer.Jobs.Schedules
+namespace EpicGames.Horde.Jobs.Schedules
 {
 	/// <summary>
 	/// Schedule for a template
@@ -45,7 +46,7 @@ namespace HordeServer.Jobs.Schedules
 		/// <summary>
 		/// Roles to impersonate for this schedule
 		/// </summary>
-		IReadOnlyList<AclClaimConfig>? Claims { get; }
+		IReadOnlyList<IScheduleClaim>? Claims { get; }
 
 		/// <summary>
 		/// Last changelist number that this was triggered for
@@ -79,6 +80,22 @@ namespace HordeServer.Jobs.Schedules
 	}
 
 	/// <summary>
+	/// Claim granted to a schedule
+	/// </summary>
+	public interface IScheduleClaim
+	{
+		/// <summary>
+		/// The claim type
+		/// </summary>
+		string Type { get; }
+
+		/// <summary>
+		/// The claim value
+		/// </summary>
+		string Value { get; }
+	}
+
+	/// <summary>
 	/// Required gate for starting a schedule
 	/// </summary>
 	public interface IScheduleGate
@@ -86,12 +103,12 @@ namespace HordeServer.Jobs.Schedules
 		/// <summary>
 		/// The template containing the dependency
 		/// </summary>
-		public TemplateId TemplateId { get; }
+		TemplateId TemplateId { get; }
 
 		/// <summary>
 		/// Target to wait for
 		/// </summary>
-		public string Target { get; }
+		string Target { get; }
 	}
 
 	/// <summary>

@@ -2,7 +2,6 @@
 
 using System;
 using EpicGames.Horde.Utilities;
-using HordeServer.Utilities;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
 namespace EpicGames.Horde.Tests.Utilities

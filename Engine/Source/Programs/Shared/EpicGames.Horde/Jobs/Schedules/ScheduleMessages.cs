@@ -1,11 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using EpicGames.Core;
 using EpicGames.Horde.Commits;
-using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Jobs.Templates;
 
-namespace HordeServer.Jobs.Schedules
+#pragma warning disable CA2227 // Change x to be read-only by removing the property setter
+
+namespace EpicGames.Horde.Jobs.Schedules
 {
 	/// <summary>
 	/// Response describing a schedule

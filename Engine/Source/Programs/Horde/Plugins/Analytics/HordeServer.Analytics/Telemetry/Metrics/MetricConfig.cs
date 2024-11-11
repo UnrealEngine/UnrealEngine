@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using EpicGames.Core;
 using EpicGames.Horde.Telemetry;
 using EpicGames.Horde.Telemetry.Metrics;
+using EpicGames.Horde.Utilities;
 using HordeServer.Acls;
 using HordeServer.Configuration;
 using HordeServer.Utilities;

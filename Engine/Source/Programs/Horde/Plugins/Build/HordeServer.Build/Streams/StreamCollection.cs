@@ -4,13 +4,12 @@ using EpicGames.Core;
 using EpicGames.Horde.Commits;
 using EpicGames.Horde.Issues;
 using EpicGames.Horde.Jobs;
+using EpicGames.Horde.Jobs.Schedules;
 using EpicGames.Horde.Jobs.Templates;
 using EpicGames.Horde.Projects;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
-using HordeServer.Acls;
 using HordeServer.Commits;
-using HordeServer.Jobs;
 using HordeServer.Jobs.Schedules;
 using HordeServer.Server;
 using HordeServer.Utilities;
@@ -43,7 +42,7 @@ namespace HordeServer.Streams
 			ProjectId IStream.ProjectId => _config.ProjectConfig.Id;
 			string IStream.Name => _config.Name;
 			string? IStream.ConfigPath => _config.Path;
-			string IStream.ConfigRevision =>_config.Revision;
+			string IStream.ConfigRevision => _config.Revision;
 			int IStream.Order => _config.Order;
 			string? IStream.NotificationChannel => _config.NotificationChannel;
 			string? IStream.NotificationChannelFilter => _config.NotificationChannelFilter;
@@ -135,7 +134,7 @@ namespace HordeServer.Streams
 			readonly ScheduleConfig _config;
 			readonly ScheduleDoc _document;
 
-			public IReadOnlyList<AclClaimConfig>? Claims => _config.Claims;
+			public IReadOnlyList<IScheduleClaim>? Claims => _config.Claims;
 			public bool Enabled => _config.Enabled;
 			public int MaxActive => _config.MaxActive;
 			public int MaxChanges => _config.MaxChanges;
