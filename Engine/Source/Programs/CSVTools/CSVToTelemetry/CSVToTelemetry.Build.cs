@@ -19,6 +19,7 @@ public class CSVToTelemetry : ModuleRules
 			"HTTP",
 			"Projects",
 			"RSA",
+			"StudioTelemetry",
 			"TargetPlatform"
 		});
 	}
