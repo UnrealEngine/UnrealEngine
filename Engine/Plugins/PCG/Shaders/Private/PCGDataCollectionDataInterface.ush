@@ -32,7 +32,9 @@ RWByteAddressBuffer {DataInterfaceName}_DataCollectionBuffer;
 #define POINT_STEEPNESS_ID 8
 #define POINT_METADATA_ENTRY_ID 9
 
-#define INVALID_DENSITY 1.#INF
+// Used to represent invalid/removed points. We use a value slightly less than max float,
+// as not all platforms support float infinity in shaders.
+#define INVALID_DENSITY 3.402823e+38f
 
 #define DATA_COLLECTION_HEADER_SIZE_BYTES 4
 #define DATA_HEADER_SIZE_BYTES 1036

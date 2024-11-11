@@ -60,6 +60,10 @@ namespace PCGComputeConstants
 	constexpr uint32 MAX_PRIMITIVE_COMPONENTS_PER_SPAWNER = 256;
 
 	constexpr uint32 THREAD_GROUP_SIZE = 64;
+
+	// Used to represent invalid/removed points. We use a value slightly less than max float,
+	// as not all platforms support float infinity in shaders.
+	constexpr float INVALID_DENSITY = 3.402823e+38f;
 }
 
 namespace PCGComputeHelpers

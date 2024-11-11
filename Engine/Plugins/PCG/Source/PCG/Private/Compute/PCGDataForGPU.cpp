@@ -1426,7 +1426,7 @@ EPCGUnpackDataCollectionResult FPCGDataCollectionDesc::UnpackDataCollection(FPCG
 			// TODO: It may be more efficient to create a mapping from input point index to final output point index and do everything in one pass.
 			auto DiscardInvalidPoints = [&OutPoints](int32 Index, FPCGPoint& OutPoint) -> bool
 			{
-				if (!FMath::IsFinite(OutPoints[Index].Density))
+				if (OutPoints[Index].Density == PCGComputeConstants::INVALID_DENSITY)
 				{
 					return false;
 				}
