@@ -67,7 +67,7 @@ namespace HordeServer.Streams
 			public TemplateId Id => _config.Id;
 			public TemplateRefConfig Config => _config;
 			public ISchedule? Schedule => _schedule;
-			public IReadOnlyList<ITemplateStep> StepStates => (IReadOnlyList<ITemplateStep>?)StepStates ?? Array.Empty<ITemplateStep>();
+			public IReadOnlyList<ITemplateStep> StepStates => (IReadOnlyList<ITemplateStep>?)_document.StepStates ?? Array.Empty<ITemplateStep>();
 		}
 
 		class Schedule : ISchedule
