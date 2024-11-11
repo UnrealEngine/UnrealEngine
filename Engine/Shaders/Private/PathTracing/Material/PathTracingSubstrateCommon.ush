@@ -86,9 +86,11 @@ struct FSubstrateSheenData
 		float4 LTC = SheenLTC_Cofficients(V.z, FuzzRoughness, View.SheenLTCTexture, View.SheenLTCSampler);
 		aInv = LTC.x;
 		bInv = LTC.y;
-		Scale = FuzzAmount * LTC.z;
+		const float DirectionalAlbedo = LTC.z;
+		Scale = FuzzAmount * DirectionalAlbedo;
 
-		FBxDFEnergyTermsA EnergyTerms = ComputeClothEnergyTermsA(FuzzRoughness, V.z);
+		FBxDFEnergyTermsA EnergyTerms = (FBxDFEnergyTermsA)1.0f;
+		EnergyTerms.E = DirectionalAlbedo;
 		Attenuation = lerp(1.0f, ComputeEnergyPreservation(EnergyTerms), FuzzAmount);
 #else
 		Roughness = MakeRoughnessSafe(FuzzRoughness, SUBSTRATE_MIN_FUZZ_ROUGHNESS);
