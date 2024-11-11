@@ -95,13 +95,24 @@ template < typename Functor > GSErrCode TryFunctionCatchAndLog(const utf8_t* InF
 	{
 		if (gs.GetFileName() != nullptr)
 		{
-			UE_AC_DebugF("%s - GS Exception %s - %d : %s, %s, %d\n", InFctName, gs.GetName(), gs.GetID(),
+			#if AC_VERSION > 27
+			UE_AC_DebugF("%s - GS Exception %s - %d : %s, %s, %d\n", InFctName, gs.GetName(), gs.GetErrCode(),
 						 gs.GetMessage().ToUtf8(), gs.GetFileName(), gs.GetLineNumber());
+			#else
+			UE_AC_DebugF("%s - GS Exception %s - %d : %s, %s, %d\n", InFctName, gs.GetName(), gs.GetID(),
+				gs.GetMessage().ToUtf8(), gs.GetFileName(), gs.GetLineNumber());
+			#endif
 		}
 		else
 		{
-			UE_AC_DebugF("%s - GS Exception %s - %d : %s\n", InFctName, gs.GetName(), gs.GetID(),
+			#if AC_VERSION > 27
+			UE_AC_DebugF("%s - GS Exception %s - %d : %s\n", InFctName, gs.GetName(), gs.GetErrCode(),
 						 gs.GetMessage().ToUtf8());
+			#else
+			UE_AC_DebugF("%s - GS Exception %s - %d : %s\n", InFctName, gs.GetName(), gs.GetID(),
+				gs.GetMessage().ToUtf8());
+			#endif
+
 		}
 	}
 	catch (...)

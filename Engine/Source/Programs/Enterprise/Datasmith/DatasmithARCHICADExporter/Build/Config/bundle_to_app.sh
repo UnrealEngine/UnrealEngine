@@ -15,4 +15,5 @@ mv DatasmithARCHICAD24Exporter.bundle DatasmithARCHICAD24Exporter.app
 mv DatasmithARCHICAD25Exporter.bundle DatasmithARCHICAD25Exporter.app
 mv DatasmithARCHICAD26Exporter.bundle DatasmithARCHICAD26Exporter.app
 mv DatasmithARCHICAD27Exporter.bundle DatasmithARCHICAD27Exporter.app
+mv DatasmithARCHICAD28Exporter.bundle DatasmithARCHICAD28Exporter.app
 popd

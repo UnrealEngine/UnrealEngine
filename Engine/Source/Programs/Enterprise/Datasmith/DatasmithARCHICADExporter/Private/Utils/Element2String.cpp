@@ -5,6 +5,11 @@
 #include "TAssValueName.h"
 #include "LibPartInfo.h"
 
+#if AC_VERSION > 27
+#include "ACAPI/IFCObjectAccessor.hpp"
+#include "ACAPI/IFCPropertyAccessor.hpp"
+#endif
+
 BEGIN_NAMESPACE_UE_AC
 
 utf8_string GetHotLinkInfo(const API_Element& InElement)
@@ -398,6 +403,7 @@ utf8_string FElement2String::GetIFCAttributesAsString(const API_Guid& InElementG
 {
 	utf8_string IFCAttributesString;
 
+	#if AC_VERSION < 28
 	GS::Array< API_IFCAttribute > Attributes;
 	bool						  bStoredOnly = false;
 	GSErrCode					  GSErr = ACAPI_Element_GetIFCAttributes(InElementGuid, bStoredOnly, &Attributes);
@@ -423,15 +429,176 @@ utf8_string FElement2String::GetIFCAttributesAsString(const API_Guid& InElementG
 			UE_AC_DebugF("FElement2String::GetIFCAttributesAsString - Error=%d getting IFC attributes\n", GSErr);
 		}
 	}
+	#else
+	API_Elem_Head Head{};
+	Head.guid = InElementGuid;
+	auto ElementObjectID = IFCAPI::GetObjectAccessor().CreateElementObjectID(Head);
+	if (ElementObjectID.IsOk())
+	{
+		auto IFCAttributes = IFCAPI::PropertyAccessor(*ElementObjectID).GetAttributes();
+		if (IFCAttributes.IsOk())
+		{
+			IFCAttributesString += Utf8StringFormat("\t\tIFCAtributes Nb=%zu\n", IFCAttributes->size());
+			for (const auto& IfcAttribute : *IFCAttributes)
+			{
+				if (IfcAttribute.GetValue().has_value())
+				{
+					IFCAttributesString += Utf8StringFormat(
+						"\t\t\tName=%s, Type=%s, %s=%s\n", IfcAttribute.GetName().ToUtf8(), IfcAttribute.GetValueType().ToUtf8(),
+						IfcAttribute.GetValue().has_value() ? "Value" : "Default", IfcAttribute.GetValue().value().ToUtf8());
+				}
+			}
+		}
+		else
+		{
+			UE_AC_DebugF("FElement2String::GetIFCAttributesAsString - Error=%s IFCAPI::PropertyAccessor(*ElementObjectID).GetAttributes()\n", GetErrorName(IFCAttributes.UnwrapErr().kind));
+		}
+	}
+	else
+	{
+		UE_AC_DebugF("FElement2String::GetIFCAttributesAsString - Error=%s IFCAPI::GetObjectAccessor().CreateElementObjectID\n", GetErrorName(ElementObjectID.UnwrapErr().kind));
+	}
+	#endif
 
 	return IFCAttributesString;
 }
+
+const GS::UniString TrueString("True");
+const GS::UniString FalseString("False");
+const GS::UniString UnknownString("Unknown");
+const GS::UniString SeparatorString(", ");
+
+#if AC_VERSION > 27
+GS::UniString FElement2String::GetValueTypePostfix(const GS::UniString& InValueType)
+{
+	return GS::UniString::Printf(" (%T)", InValueType.ToPrintf());
+}
+
+GS::UniString FElement2String::PropertyValueToString(const IFCAPI::v1::Value& InValue)
+{
+	GS::UniString result;
+
+	auto anyValue = InValue.GetAnyValue();
+	if (anyValue.has_value()) 
+	{
+		if (std::holds_alternative<Int64>(*anyValue)) 
+		{
+			result.Append(GS::ValueToUniString(std::get<Int64>(*anyValue)));
+		}
+		else if (std::holds_alternative<double>(*anyValue)) 
+		{
+			result.Append(GS::ValueToUniString(std::get<double>(*anyValue)));
+		}
+		else if (std::holds_alternative<bool>(*anyValue)) 
+		{
+			result.Append(std::get<bool>(*anyValue) ? TrueString : FalseString);
+		}
+		else if (std::holds_alternative<IFCAPI::IfcLogical>(*anyValue)) 
+		{
+			switch (std::get<IFCAPI::IfcLogical>(*anyValue)) 
+			{
+			case IFCAPI::IfcLogical::Unknown: result.Append(UnknownString); break;
+			case IFCAPI::IfcLogical::False: result.Append(FalseString); break;
+			case IFCAPI::IfcLogical::True: result.Append(TrueString); break;
+			}
+		}
+		else if (std::holds_alternative<GS::UniString>(*anyValue)) 
+		{
+			result.Append(std::get<GS::UniString>(*anyValue));
+		}
+	}
+
+	if (!result.IsEmpty())
+	{
+		result.Append(GetValueTypePostfix(InValue.GetType()));
+	}
+
+	return result;
+}
+
+GS::UniString FElement2String::Concatenate(const GS::Array<GS::UniString>& InStrings, const GS::UniString& InSeparator)
+{
+	GS::UniString result;
+
+	for (const auto& item : InStrings) 
+	{
+		if (!result.IsEmpty())
+		{
+			result.Append(InSeparator);
+		}
+
+		result.Append(item);
+	}
+
+	return result;
+}
+
+GS::UniString FElement2String::ConcatenatePropertyValues(const std::vector<IFCAPI::Value>& InValues, const GS::UniString& InSeparator)
+{
+	GS::Array<GS::UniString> valueStrings;
+
+	for (const auto& value : InValues)
+	{
+		valueStrings.Push(PropertyValueToString(value));
+	}
+
+	return Concatenate(valueStrings, InSeparator);
+}
+
+GS::UniString FElement2String::PropertyBoundedValueToString(const IFCAPI::PropertyBoundedValue& InBoundedValue)
+{
+	GS::UniString result;
+	GS::UniString lowerBoundValue = PropertyValueToString(InBoundedValue.GetLowerBoundValue());
+	GS::UniString upperBoundValue = PropertyValueToString(InBoundedValue.GetUpperBoundValue());
+	GS::UniString setPointValue = PropertyValueToString(InBoundedValue.GetSetPointValue());
+
+	if (!lowerBoundValue.IsEmpty() || !upperBoundValue.IsEmpty()) 
+	{
+		result.Append("[");
+		result.Append(lowerBoundValue);
+		result.Append(" ... ");
+		result.Append(upperBoundValue);
+		result.Append("]");
+	}
+
+	if (!setPointValue.IsEmpty()) 
+	{
+		if (!result.IsEmpty())
+		{
+			result.Append(SeparatorString);
+		}
+		result.Append(setPointValue);
+	}
+
+	return result;
+}
+
+GS::UniString FElement2String::PropertyTableValueToString(const IFCAPI::PropertyTableValue& InTableValue)
+{
+	GS::Array<GS::UniString> names;
+	auto definingValues = InTableValue.GetDefiningValues();
+	auto definedValues = InTableValue.GetDefinedValues();
+
+	if (!DBVERIFY(definingValues.size() == definedValues.size()))
+	{
+		return "";
+	}
+
+	for (size_t i = 0; i < definingValues.size(); ++i)
+	{
+		names.Push(PropertyValueToString(definingValues[i]) + ": " + PropertyValueToString(definedValues[i]));
+	}
+
+	return Concatenate(names, SeparatorString);
+}
+#endif //AC_VERSION > 27
 
 // Tool:Return IFC properties as a string
 utf8_string FElement2String::GetIFCPropertiesAsString(const API_Guid& InElementGuid)
 {
 	utf8_string IFCPropertiesString;
 
+	#if AC_VERSION < 28
 	GS::Array< API_IFCProperty > Properties;
 	bool						 bStoredOnly = false;
 	GSErrCode					 GSErr = ACAPI_Element_GetIFCProperties(InElementGuid, bStoredOnly, &Properties);
@@ -543,6 +710,81 @@ utf8_string FElement2String::GetIFCPropertiesAsString(const API_Guid& InElementG
 			UE_AC_DebugF("FElement2String::GetIFCPropertiesAsString - Error=%d getting IFC attributes\n", GSErr);
 		}
 	}
+	#else
+	API_Elem_Head Head{};
+	Head.guid = InElementGuid;
+	const auto ElementObjectID = IFCAPI::GetObjectAccessor().CreateElementObjectID(Head);
+	if (ElementObjectID.IsOk())
+	{
+		const auto LocalProperties = IFCAPI::PropertyAccessor(*ElementObjectID).GetLocalProperties();
+		if (LocalProperties.IsOk())
+		{
+			IFCPropertiesString += Utf8StringFormat("\t\tIFCProperties Nb=%zu\n", LocalProperties->size());
+			for (const auto& Property : *LocalProperties)
+			{
+				IFCPropertiesString += Utf8StringFormat("\t\t\tSet=%s, Name=%s",
+					Property.GetPropertySetName().ToUtf8(),
+					Property.GetName().ToUtf8());
+
+				auto propertyVariant = Property.GetTyped();
+
+				if (std::holds_alternative<IFCAPI::v1::PropertySingleValue>(propertyVariant)) 
+				{
+					const auto& propertyCast = std::get<IFCAPI::v1::PropertySingleValue>(propertyVariant);
+					IFCPropertiesString += PropertyValueToString(propertyCast.GetNominalValue()).ToUtf8();
+					IFCPropertiesString += "\n";
+				}
+				else if (std::holds_alternative<IFCAPI::v1::PropertyListValue>(propertyVariant)) 
+				{
+					const auto& propertyCast = std::get<IFCAPI::v1::PropertyListValue>(propertyVariant);
+					IFCPropertiesString += "{";
+					IFCPropertiesString += ConcatenatePropertyValues(propertyCast.GetListValues(), SeparatorString).ToUtf8();
+					IFCPropertiesString += "}\n";
+				}
+				else if (std::holds_alternative<IFCAPI::v1::PropertyBoundedValue>(propertyVariant)) 
+				{
+					const auto& propertyCast = std::get<IFCAPI::v1::PropertyBoundedValue>(propertyVariant);
+					IFCPropertiesString += PropertyBoundedValueToString(propertyCast).ToUtf8();
+					IFCPropertiesString += "\n";
+
+				}
+				else if (std::holds_alternative<IFCAPI::v1::PropertyEnumeratedValue>(propertyVariant)) 
+				{
+					const auto& propertyCast = std::get<IFCAPI::v1::PropertyEnumeratedValue>(propertyVariant);
+					GS::Array<GS::UniString> names;
+					for (const auto& value : propertyCast.GetEnumerationValues())
+					{
+						names.Push(PropertyValueToString(value));
+					}
+					IFCPropertiesString += "(";
+					IFCPropertiesString += Concatenate(names, SeparatorString).ToUtf8();
+					IFCPropertiesString += ")\n";
+				}
+				else 
+				{
+					const auto& propertyCast = std::get<IFCAPI::v1::PropertyTableValue>(propertyVariant);
+					IFCPropertiesString += PropertyTableValueToString(propertyCast).ToUtf8();
+				}
+			}
+		}
+		else
+		{
+			if (LocalProperties.UnwrapErr().kind != APIERR_BADPARS)
+			{
+				UE_AC_DebugF("FElement2String::GetIFCPropertiesAsString - IFCAPI::PropertyAccessor().GetLocalProperties returned error %s\n",
+					GetErrorName(LocalProperties.UnwrapErr().kind));
+			}
+		}
+	}
+	else
+	{
+		if (ElementObjectID.UnwrapErr().kind != APIERR_BADPARS)
+		{
+			UE_AC_DebugF("FElement2String::GetIFCPropertiesAsString - IFCAPI::GetObjectAccessor().CreateElementObjectID returned error %s\n",
+				GetErrorName(ElementObjectID.UnwrapErr().kind));
+		}
+	}
+	#endif
 
 	return IFCPropertiesString;
 }

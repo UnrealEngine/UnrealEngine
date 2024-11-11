@@ -55,7 +55,11 @@ class FSynchronizer
 	static GSErrCode Initialize();
 
 	// Intra add-ons command handler
+	#if AC_VERSION < 28
 	static GSErrCode __ACENV_CALL SyncCommandHandler(GSHandle ParHdl, GSPtr ResultData, bool SilentMode) noexcept;
+	#else
+	static GSErrCode SyncCommandHandler(GSHandle ParHdl, GSPtr ResultData, bool SilentMode) noexcept;
+	#endif
 
 	// Process intra add-ons command
 	static GSErrCode DoSyncCommand(GSHandle ParHdl);

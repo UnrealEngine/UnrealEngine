@@ -38,6 +38,9 @@ pushd "$UE_SDKS_ROOT/HostMac/Mac/Archicad"
 
 	chmod 777 27/Support/Tools/OSX/ResConv
 	/usr/bin/xattr -r -d com.apple.quarantine 27/Support/Tools/OSX/ResConv
+
+	chmod 777 28/Support/Tools/OSX/ResConv
+	/usr/bin/xattr -r -d com.apple.quarantine 28/Support/Tools/OSX/ResConv
 popd
 
 OurDylibFolder=$projectPath/Dylibs

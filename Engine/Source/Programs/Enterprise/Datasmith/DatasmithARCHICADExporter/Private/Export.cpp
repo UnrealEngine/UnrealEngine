@@ -17,7 +17,11 @@ enum : GSType
 
 const utf8_t* StrFileExtension = "udatasmith";
 
+#if AC_VERSION < 28
 static GSErrCode __ACENV_CALL SaveToDatasmithFile(const API_IOParams* IOParams, Modeler::SightPtr sight)
+#else
+static GSErrCode SaveToDatasmithFile(const API_IOParams* IOParams, Modeler::SightPtr sight)
+#endif
 {
 	GSErrCode GSErr = TryFunctionCatchAndAlert("FExport::SaveDatasmithFile", [&IOParams, &sight]() -> GSErrCode {
 		return FExport::SaveDatasmithFile(*IOParams, *sight.GetPtr());

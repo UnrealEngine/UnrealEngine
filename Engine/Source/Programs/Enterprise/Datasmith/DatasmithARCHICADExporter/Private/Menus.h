@@ -28,7 +28,11 @@ class FMenus
 
   private:
 	// Menu command handler
+	#if AC_VERSION < 28
 	static GSErrCode __ACENV_CALL MenuCommandHandler(const API_MenuParams* MenuParams) noexcept;
+	#else
+	static GSErrCode MenuCommandHandler(const API_MenuParams* MenuParams) noexcept;
+	#endif
 
 	// Process menu command
 	static GSErrCode DoMenuCommand(const API_MenuParams& InMenuParams);

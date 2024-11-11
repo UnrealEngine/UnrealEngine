@@ -52,15 +52,23 @@ GSErrCode FMenus::Initialize()
 	for (short IndexMenu = kStrListMenuItemSnapshot; IndexMenu <= kStrListMenuItemAbout && GSErr == NoError;
 		 IndexMenu++)
 	{
+		#if AC_VERSION < 28
 		GSErr = ACAPI_Install_MenuHandler(LocalizeResId(IndexMenu), MenuCommandHandler);
+		#else
+		GSErr = ACAPI_MenuItem_InstallMenuHandler(LocalizeResId(IndexMenu), MenuCommandHandler);
+		#endif
 	}
 	if (GSErr != NoError)
 	{
 		UE_AC_DebugF("FMenus::Initialize - ACAPI_Install_MenuHandler error=%s\n", GetErrorName(GSErr));
 	}
 #endif
-
+	
+	#if AC_VERSION < 28
 	GSErr = ACAPI_Install_MenuHandler(LocalizeResId(kStrListMenuDatasmith), MenuCommandHandler);
+	#else
+	GSErr = ACAPI_MenuItem_InstallMenuHandler(LocalizeResId(kStrListMenuDatasmith), MenuCommandHandler);
+	#endif
 	if (GSErr != NoError)
 	{
 		UE_AC_DebugF("FMenus::Initialize - ACAPI_Install_MenuHandler error=%s\n", GetErrorName(GSErr));
@@ -140,7 +148,11 @@ void FMenus::AutoSyncChanged()
 }
 
 // Menu command handler
+#if AC_VERSION < 28
 GSErrCode __ACENV_CALL FMenus::MenuCommandHandler(const API_MenuParams* MenuParams) noexcept
+#else
+GSErrCode FMenus::MenuCommandHandler(const API_MenuParams* MenuParams) noexcept
+#endif
 {
 	return TryFunctionCatchAndAlert("FMenus::DoMenuCommand",
 									[&MenuParams]() -> GSErrCode { return FMenus::DoMenuCommand(*MenuParams); });

@@ -133,9 +133,11 @@ FAssValueName::SAssValueName TAssEnumName< API_ElemVariationID >::AssEnumName[] 
 	ValueName(APIVarId_LabelCWJunction),
 #endif
 
+#if AC_VERSION < 28
 	{ APIVarId_SymbStair, 		"SymbStair" },
+#endif
+
 	{ APIVarId_WallEnd, 		"WallEnd" },
-	{ APIVarId_SymbStair, 		"SymbStair" },
 	{ APIVarId_Door, 			"Door" },
 	{ APIVarId_Object, 			"Object" },
 	{ APIVarId_GridElement, 	"GridElement" },

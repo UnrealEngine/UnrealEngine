@@ -2,8 +2,14 @@
 
 #include "MetaData.h"
 #include "Utils/ElementTools.h"
+#include "Utils/Element2String.h"
 #include "Version.h"
 #include "SyncData.h"
+
+#if AC_VERSION > 27
+#include "ACAPI/IFCObjectAccessor.hpp"
+#include "ACAPI/IFCPropertyAccessor.hpp"
+#endif
 
 BEGIN_NAMESPACE_UE_AC
 
@@ -127,8 +133,13 @@ void FMetaData::AddMetaDataProperty(API_VariantType variantType, const GS::UniSt
 {
 	static const GS::UniString StringUndefinedLocalized(GetGSName(kName_Undefined));
 
+	#if AC_VERSION > 27
+	if (PropertyValue.IsEmpty() || PropertyValue.IsEqual(StringUndefined, GS::CaseInsensitive) ||
+		PropertyValue.IsEqual(StringUndefinedLocalized, GS::CaseInsensitive))
+	#else
 	if (PropertyValue.IsEmpty() || PropertyValue.IsEqual(StringUndefined, GS::UniString::CaseInsensitive) ||
 		PropertyValue.IsEqual(StringUndefinedLocalized, GS::UniString::CaseInsensitive))
+	#endif
 		return;
 
 	EDatasmithKeyValuePropertyType PropertyValueType; // = EDatasmithKeyValuePropertyType::String;
@@ -232,6 +243,7 @@ void FMetaData::ExportCategories(const API_Guid& ElementId)
 
 void FMetaData::ExportIFCType(const API_Guid& ElementId)
 {
+	#if AC_VERSION < 28
 	GS::UniString IfcType;
 	GS::UniString TypeObjectIfcType;
 	GSErrCode	  GSErr = ACAPI_Element_GetIFCType(ElementId, &IfcType, &TypeObjectIfcType);
@@ -252,6 +264,35 @@ void FMetaData::ExportIFCType(const API_Guid& ElementId)
 	{
 		UE_AC_DebugF("FMetaData::ExportIFCType - ACAPI_Element_GetIFCType returned error %s", GetErrorName(GSErr));
 	}
+	#else
+	API_Elem_Head Head{};
+	Head.guid = ElementId;
+	auto ElementObjectID = IFCAPI::GetObjectAccessor().CreateElementObjectID(Head);
+	if (ElementObjectID.IsOk())
+	{
+		auto IfcType = IFCAPI::GetObjectAccessor().GetIFCType(*ElementObjectID);
+		if (IfcType.IsOk())
+		{
+			static const GS::UniString KeyIfcType("IFC_Type");
+			AddMetaDataProperty(API_PropertyStringValueType, KeyIfcType, *IfcType);
+		}
+		else
+		{
+			UE_AC_DebugF("FMetaData::ExportIFCType - IFCAPI::GetObjectAccessor().GetIFCType returned error %s", GetErrorName(IfcType.UnwrapErr().kind));
+		}
+
+		auto TypeObjectIfcType = IFCAPI::GetObjectAccessor().GetTypeObjectIFCType(*ElementObjectID);
+		if (TypeObjectIfcType.IsOk())
+		{
+			static const GS::UniString KeyIfcType("IFC_ObjectType");
+			AddMetaDataProperty(API_PropertyStringValueType, KeyIfcType, *TypeObjectIfcType);
+		}
+		else
+		{
+			UE_AC_DebugF("FMetaData::ExportIFCType - IFCAPI::GetObjectAccessor().GetTypeObjectIFCType returned error %s", GetErrorName(TypeObjectIfcType.UnwrapErr().kind));
+		}
+	}
+	#endif
 }
 
 void FMetaData::ExportIFCProperties(const API_Guid& ElementId)
@@ -259,8 +300,11 @@ void FMetaData::ExportIFCProperties(const API_Guid& ElementId)
 	static const GS::UniString StringIFC("IFC_");
 	static const GS::UniString StringLower("_lower");
 	static const GS::UniString StringUpper("_upper");
+	static const GS::UniString SetPoint("_setpoint");
 
 	GS::Array< API_IFCProperty > IFCProperties;
+
+	#if AC_VERSION < 28
 	GSErrCode					 GSErr = ACAPI_Element_GetIFCProperties(ElementId, false, &IFCProperties);
 	if (GSErr == NoError)
 	{
@@ -326,12 +370,96 @@ void FMetaData::ExportIFCProperties(const API_Guid& ElementId)
 						 GetErrorName(GSErr));
 		}
 	}
+	#else
+	API_Elem_Head Head{};
+	Head.guid = ElementId;
+	const auto ElementObjectID = IFCAPI::GetObjectAccessor().CreateElementObjectID(Head);
+	if (ElementObjectID.IsOk())
+	{
+		const auto LocalProperties = IFCAPI::PropertyAccessor(*ElementObjectID).GetLocalProperties();
+		if (LocalProperties.IsOk())
+		{
+			for (const auto& Property : *LocalProperties)
+			{
+				auto PropertyVariant = Property.GetTyped();
+				GS::UniString KeyName = StringIFC + Property.GetName();
+				GS::UniString ValueName;
+
+				if (std::holds_alternative<IFCAPI::v1::PropertySingleValue>(PropertyVariant))
+				{
+					const auto& PropertyCast = std::get<IFCAPI::v1::PropertySingleValue>(PropertyVariant);
+					ValueName = FElement2String::PropertyValueToString(PropertyCast.GetNominalValue());
+					AddMetaDataProperty(API_PropertyStringValueType, KeyName, ValueName);
+					
+				}
+				else if (std::holds_alternative<IFCAPI::v1::PropertyListValue>(PropertyVariant))
+				{
+					const auto& PropertyCast = std::get<IFCAPI::v1::PropertyListValue>(PropertyVariant);
+					Int32 i = 0;
+					for (const auto& value : PropertyCast.GetListValues())
+					{
+						ValueName = FElement2String::PropertyValueToString(value);
+						AddMetaDataProperty(API_PropertyStringValueType, KeyName + '_' + GS::ValueToUniString(++i), ValueName);
+					}
+				}
+				else if (std::holds_alternative<IFCAPI::v1::PropertyBoundedValue>(PropertyVariant))
+				{
+					const auto& PropertyCast = std::get<IFCAPI::v1::PropertyBoundedValue>(PropertyVariant);
+
+					ValueName = FElement2String::PropertyValueToString(PropertyCast.GetLowerBoundValue());
+					AddMetaDataProperty(API_PropertyStringValueType, KeyName + "_" + StringLower, ValueName);
+
+					ValueName = FElement2String::PropertyValueToString(PropertyCast.GetUpperBoundValue());
+					AddMetaDataProperty(API_PropertyStringValueType, KeyName + "_" + StringUpper, ValueName);
+
+					ValueName = FElement2String::PropertyValueToString(PropertyCast.GetSetPointValue());
+					AddMetaDataProperty(API_PropertyStringValueType, KeyName + "_" + SetPoint, ValueName);
+
+				}
+				else if (std::holds_alternative<IFCAPI::v1::PropertyEnumeratedValue>(PropertyVariant))
+				{
+					const auto& PropertyCast = std::get<IFCAPI::v1::PropertyEnumeratedValue>(PropertyVariant);
+					Int32 i = 0;
+					for (const auto& value : PropertyCast.GetEnumerationValues())
+					{
+						ValueName = FElement2String::PropertyValueToString(value);
+						AddMetaDataProperty(API_PropertyStringValueType, KeyName + '_' + GS::ValueToUniString(++i), ValueName);
+					}
+					
+				}
+				else
+				{
+					const auto& PropertyCast = std::get<IFCAPI::v1::PropertyTableValue>(PropertyVariant);
+					auto DefiningValues = PropertyCast.GetDefiningValues();
+					auto DefinedValues = PropertyCast.GetDefinedValues();
+
+					for (size_t i = 0; i < DefiningValues.size(); ++i)
+					{
+						ValueName =  FElement2String::PropertyValueToString(DefinedValues[i]);
+						AddMetaDataProperty(API_PropertyStringValueType, KeyName + '_' + FElement2String::PropertyValueToString(DefiningValues[i]), ValueName);
+					}
+				}
+			}
+		}
+		else if (LocalProperties.UnwrapErr().kind != APIERR_BADPARS)
+        {
+            UE_AC_DebugF("FElement2String::GetIFCPropertiesAsString - IFCAPI::PropertyAccessor().GetLocalProperties returned error %s\n",
+                GetErrorName(LocalProperties.UnwrapErr().kind));
+        }
+	}
+	else if (ElementObjectID.UnwrapErr().kind != APIERR_BADPARS)
+    {
+        UE_AC_DebugF("FElement2String::GetIFCPropertiesAsString - IFCAPI::GetObjectAccessor().CreateElementObjectID returned error %s\n",
+            GetErrorName(ElementObjectID.UnwrapErr().kind));
+    }
+	#endif
 }
 
 void FMetaData::ExportIFCAttributes(const API_Guid& ElementId)
 {
 	static const GS::UniString StringIFCAttribute("IFC_Attribute_");
 
+	#if AC_VERSION < 28
 	GS::Array< API_IFCAttribute > IFCAttributes;
 	GSErrCode					  GSErr = ACAPI_Element_GetIFCAttributes(ElementId, false, &IFCAttributes);
 	if (GSErr == NoError)
@@ -350,6 +478,36 @@ void FMetaData::ExportIFCAttributes(const API_Guid& ElementId)
 						 GetErrorName(GSErr));
 		}
 	}
+	#else
+	API_Elem_Head Head{};
+	Head.guid = ElementId;
+	auto ElementObjectID = IFCAPI::GetObjectAccessor().CreateElementObjectID(Head);
+	if (ElementObjectID.IsOk())
+	{
+		auto IFCAttributes = IFCAPI::PropertyAccessor(*ElementObjectID).GetAttributes();
+		if (IFCAttributes.IsOk())
+		{
+			for (const auto& IfcAttribute : *IFCAttributes)
+			{
+				if (IfcAttribute.GetValue().has_value())
+				{
+					AddMetaDataProperty(API_PropertyStringValueType, StringIFCAttribute + IfcAttribute.GetName(),
+						IfcAttribute.GetValue().value());
+				} 
+			}
+		}
+		else if (IFCAttributes.UnwrapErr().kind != APIERR_BADPARS)
+        {
+            UE_AC_DebugF("FMetaData::ExportIFCAttributes -  IFCAPI::PropertyAccessor().GetAttributes() returned error %s\n",
+                GetErrorName(IFCAttributes.UnwrapErr().kind));
+        }
+	}
+	else if (ElementObjectID.UnwrapErr().kind != APIERR_BADPARS)
+    {
+        UE_AC_DebugF("FMetaData::ExportIFCAttributes - IFCAPI::GetObjectAccessor().CreateElementObjectID returned error %s\n",
+            GetErrorName(ElementObjectID.UnwrapErr().kind));
+    }
+	#endif
 }
 
 void FMetaData::ExportProperties(const API_Guid& ElementId)

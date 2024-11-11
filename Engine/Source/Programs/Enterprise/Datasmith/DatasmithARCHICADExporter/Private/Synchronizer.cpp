@@ -133,8 +133,13 @@ GSErrCode FSynchronizer::Initialize()
 }
 
 // Intra add-ons command handler
+#if AC_VERSION < 28
 GSErrCode __ACENV_CALL FSynchronizer::SyncCommandHandler(GSHandle ParHdl, GSPtr /* ResultData */,
 														 bool /* SilentMod */) noexcept
+#else
+GSErrCode FSynchronizer::SyncCommandHandler(GSHandle ParHdl, GSPtr /* ResultData */,
+	bool /* SilentMod */) noexcept
+#endif
 {
 	return TryFunctionCatchAndAlert("FSynchronizer::DoSyncCommand",
 									[ParHdl]() -> GSErrCode { return FSynchronizer::DoSyncCommand(ParHdl); });
@@ -174,7 +179,11 @@ GSErrCode FSynchronizer::DoSyncCommand(GSHandle ParHdl)
 		UE_AC_DebugF("FSynchronizer::DoSyncCommand - APIAny_GetMDCLParameterID 1 error %s\n", GetErrorName(GSErr));
 		return GSErr;
 	}
+	#if AC_VERSION > 27
+	if (CHCompareCStrings(Param.name, "Reason", GS::CaseSensitive) != 0 || Param.type != MDCLPar_string)
+	#else
 	if (CHCompareCStrings(Param.name, "Reason", CS_CaseSensitive) != 0 || Param.type != MDCLPar_string)
+	#endif
 	{
 		UE_AC_DebugF("FSynchronizer::DoSyncCommand - Invalid parameters (type=%d) %s\n", Param.type, Param.name);
 		return APIERR_BADPARS;

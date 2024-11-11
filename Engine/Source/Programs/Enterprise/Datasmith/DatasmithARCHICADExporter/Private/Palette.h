@@ -63,8 +63,13 @@ class FPalette
 
 	static void SetPaletteMenuTexts(bool PaletteIsOn, bool PaletteIsVisible);
 
+#	if AC_VERSION < 28
 	static GSErrCode __ACENV_CALL APIPaletteControlCallBack(Int32 referenceID, API_PaletteMessageID messageID,
-															GS::IntPtr /*param*/);
+		GS::IntPtr /*param*/);
+	#else
+	static GSErrCode APIPaletteControlCallBack(Int32 referenceID, API_PaletteMessageID messageID,
+		GS::IntPtr /*param*/);
+	#endif
 
 	static short DGCALLBACK CntlDlgCallBack(short message, short dialID, short item, DGUserData userData,
 											DGMessageData MsgData);

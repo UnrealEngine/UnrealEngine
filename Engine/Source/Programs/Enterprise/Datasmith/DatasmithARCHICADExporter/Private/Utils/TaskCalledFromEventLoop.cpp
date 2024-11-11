@@ -49,14 +49,22 @@ GSErrCode FTaskCalledFromEventLoop::DoTasks(GSHandle ParamHandle)
 			return GSErr;
 		}
 		TSharedPtr< FTaskCalledFromEventLoop > TaskPtr;
+		#if AC_VERSION > 27
+		if (CHCompareCStrings(Param.name, "TaskSharedRef", GS::CaseSensitive) == 0 && Param.type == MDCLPar_pointer)
+		#else
 		if (CHCompareCStrings(Param.name, "TaskSharedRef", CS_CaseSensitive) == 0 && Param.type == MDCLPar_pointer)
+		#endif
 		{
 			TSharedRef< FTaskCalledFromEventLoop >* TaskRefPtr =
 				reinterpret_cast< TSharedRef< FTaskCalledFromEventLoop >* >(Param.ptr_par);
 			TaskPtr = *TaskRefPtr;
 			delete TaskRefPtr;
 		}
+		#if AC_VERSION > 27
+		else if (CHCompareCStrings(Param.name, "TaskWeakPtr", GS::CaseSensitive) == 0 && Param.type == MDCLPar_pointer)
+		#else
 		else if (CHCompareCStrings(Param.name, "TaskWeakPtr", CS_CaseSensitive) == 0 && Param.type == MDCLPar_pointer)
+		#endif
 		{
 			TWeakPtr< FTaskCalledFromEventLoop >* TaskWeakPtrPtr =
 				reinterpret_cast< TWeakPtr< FTaskCalledFromEventLoop >* >(Param.ptr_par);

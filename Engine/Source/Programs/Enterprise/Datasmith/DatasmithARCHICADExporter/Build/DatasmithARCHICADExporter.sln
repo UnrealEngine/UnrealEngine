@@ -1,7 +1,7 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 16
-VisualStudioVersion = 16.0.30907.101
+# Visual Studio Version 17
+VisualStudioVersion = 17.10.34928.147
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "DatasmithARCHICAD23Exporter", "VSProj23\DatasmithARCHICAD23Exporter.vcxproj", "{37856728-77DB-42E0-AD54-20803E4E2FC7}"
 EndProject
@@ -17,6 +17,8 @@ EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "DatasmithARCHICAD26Exporter", "VSProj26\DatasmithARCHICAD26Exporter.vcxproj", "{B3EBED6E-E2DD-4F24-8AFC-2EEAF6635883}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "DatasmithARCHICAD27Exporter", "VSProj27\DatasmithARCHICAD27Exporter.vcxproj", "{9E96B4E7-DD01-421B-A94C-38AE65BA5773}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "DatasmithARCHICAD28Exporter", "VSProj28\DatasmithARCHICAD28Exporter.vcxproj", "{D0509514-D541-47D4-AD6B-E0918A93E149}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -66,6 +68,14 @@ Global
 		{9E96B4E7-DD01-421B-A94C-38AE65BA5773}.ReleaseUE|x64.Build.0 = ReleaseUE|x64
 		{9E96B4E7-DD01-421B-A94C-38AE65BA5773}.ReleaseUEWDbg|x64.ActiveCfg = ReleaseUEWDbg|x64
 		{9E96B4E7-DD01-421B-A94C-38AE65BA5773}.ReleaseUEWDbg|x64.Build.0 = ReleaseUEWDbg|x64
+		{D0509514-D541-47D4-AD6B-E0918A93E149}.Debug|x64.ActiveCfg = Debug|x64
+		{D0509514-D541-47D4-AD6B-E0918A93E149}.Debug|x64.Build.0 = Debug|x64
+		{D0509514-D541-47D4-AD6B-E0918A93E149}.Release|x64.ActiveCfg = Release|x64
+		{D0509514-D541-47D4-AD6B-E0918A93E149}.Release|x64.Build.0 = Release|x64
+		{D0509514-D541-47D4-AD6B-E0918A93E149}.ReleaseUE|x64.ActiveCfg = ReleaseUE|x64
+		{D0509514-D541-47D4-AD6B-E0918A93E149}.ReleaseUE|x64.Build.0 = ReleaseUE|x64
+		{D0509514-D541-47D4-AD6B-E0918A93E149}.ReleaseUEWDbg|x64.ActiveCfg = ReleaseUEWDbg|x64
+		{D0509514-D541-47D4-AD6B-E0918A93E149}.ReleaseUEWDbg|x64.Build.0 = ReleaseUEWDbg|x64
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -10,17 +10,30 @@
 #include <cstdarg>
 #include <time.h>
 
-#if AC_VERSION > 26
+#if AC_VERSION > 26 
 class API_PenType;
+
+#if AC_VERSION < 28
 GSErrCode ACAPI_ProjectOperation_Quit() { return ACAPI_ProjectOperation_Quit(0); }
-GSErrCode ACAPI_GraphicalOverride_GetOverrideRule (API_OverrideRule& rule) { return GS::NoError; }
-GSErrCode ACAPI_GraphicalOverride_CreateOverrideRule (API_OverrideRule& rule) { const API_Guid _Guid{};  return ACAPI_GraphicalOverride_CreateOverrideRule(rule, _Guid); }
-GSErrCode ACAPI_Preferences_SetOldVersion (Int32 version, GSSize nByte, const void* data, unsigned short platformSign, API_FTypeID oldPlanFileID) { return GS::NoError; }
+GSErrCode ACAPI_GraphicalOverride_GetOverrideRule(API_OverrideRule& rule) { return GS::NoError; }
+GSErrCode ACAPI_GraphicalOverride_CreateOverrideRule(API_OverrideRule& rule) { const API_Guid _Guid{};  return ACAPI_GraphicalOverride_CreateOverrideRule(rule, _Guid); }
+GSErrCode ACAPI_Preferences_SetOldVersion(Int32 version, GSSize nByte, const void* data, unsigned short platformSign, API_FTypeID oldPlanFileID) { return GS::NoError; }
+#endif
+
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-enum-compare-conditional"
+#endif //__clang__
 
 // Definition of most of the methods from previous versions of the ArchiCAD SDK
 // Include once to avoid linkage errors for multiple implementations.
 #include "ACAPI_MigrationHeader.hpp"
-#endif
+
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif //__clang__
+
+#endif // AC_VERSION > 26 
 
 #if PLATFORM_WINDOWS && (__cplusplus < 201103L)
 	#define va_copy(destination, source) ((destination) = (source))

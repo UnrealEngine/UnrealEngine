@@ -58,8 +58,12 @@ FAssValueName::SAssValueName TAssEnumName< ModelerAPI::Element::Type >::AssEnumN
 	EnumName(ModelerAPI::Element, BalusterSetElement),
 #endif
 #if AC_VERSION >= 23
+
+	#if AC_VERSION < 28
 	EnumName(ModelerAPI::Element, AnalyticalSupportElement),
 	EnumName(ModelerAPI::Element, AnalyticalLinkElement),
+	#endif
+
 	EnumName(ModelerAPI::Element, Opening),
 	EnumName(ModelerAPI::Element, Openingframeinfill),
 	EnumName(ModelerAPI::Element, Openingpatchinfill),

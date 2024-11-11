@@ -24,11 +24,11 @@ VRevision = 0
 VBetaOrRevision = b // b for beta or . for revision
 VAddOn = $(VMajor).$(VMinor)$(VBetaOrRevision)$(VRevision)
 
-CurrentYear = 2022
+CurrentYear = 2024
 
 FRAMEWORK_SEARCH_PATHS = $(FRAMEWORK_SEARCH_PATHS) $(AC_SDK_PATH)/Support/Frameworks
 
-LIBRARY_SEARCH_PATHS = "Dylibs" "$(AC_SDK_PATH)/Support/Lib/Mactel" "$(AC_SDK_PATH)/Support/Lib"
+LIBRARY_SEARCH_PATHS = "Dylibs" "$(AC_SDK_PATH)/Support/Lib"
 
 REZ_SEARCH_PATHS = RO "$(AC_SDK_PATH)/Support/Inc" "$(AC_SDK_PATH)/Support/Modules/DGLib"
 

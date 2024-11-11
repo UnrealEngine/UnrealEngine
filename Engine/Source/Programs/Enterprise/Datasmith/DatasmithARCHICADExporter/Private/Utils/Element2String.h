@@ -3,6 +3,10 @@
 #pragma once
 
 #include "AddonTools.h"
+#if AC_VERSION > 27
+#include "ACAPI/IFCValue.hpp"
+#include "ACAPI/IFCProperty.hpp"
+#endif
 
 BEGIN_NAMESPACE_UE_AC
 
@@ -48,6 +52,20 @@ class FElement2String
 
 	// Tool:Return property objects as a string
 	static utf8_string GetPropertyObjectsAsString(const API_Elem_Head& InElementHeader);
+
+#if AC_VERSION > 27
+	static GS::UniString GetValueTypePostfix(const GS::UniString& InValueType);
+
+	static GS::UniString PropertyValueToString(const IFCAPI::v1::Value& InValue);
+
+	static GS::UniString Concatenate(const GS::Array<GS::UniString>& InStrings, const GS::UniString& InSeparator);
+
+	static GS::UniString ConcatenatePropertyValues(const std::vector<IFCAPI::Value>& InValues, const GS::UniString& InSeparator);
+
+	static GS::UniString PropertyBoundedValueToString(const IFCAPI::v1::PropertyBoundedValue& InBoundedValue);
+
+	static GS::UniString PropertyTableValueToString(const IFCAPI::PropertyTableValue& InTableValue);
+#endif //AC_VERSION > 27
 
   private:
 	// Tool:Return parameters as a string

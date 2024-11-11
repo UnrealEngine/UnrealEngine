@@ -39,8 +39,13 @@ void ShowAlert(const UE_AC_Error& InException, const utf8_t* InFct)
 
 void ShowAlert(const GS::GSException& inGSException, const utf8_t* InFct)
 {
-	UE_AC_DebugF("Caught a GS exception (%d) \"%s\" in %s\n", (int)inGSException.GetID(), inGSException.GetName(),
+	#if AC_VERSION > 27
+	UE_AC_DebugF("Caught a GS exception (%d) \"%s\" in %s\n", (int)inGSException.GetErrCode(), inGSException.GetName(),
 				 InFct);
+	#else
+	UE_AC_DebugF("Caught a GS exception (%d) \"%s\" in %s\n", (int)inGSException.GetID(), inGSException.GetName(),
+		InFct);
+	#endif
 
 	DGResAlert(ACAPI_GetOwnResModule(), LocalizeResId(kAlertACDBError));
 }

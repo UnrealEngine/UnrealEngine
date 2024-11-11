@@ -217,7 +217,15 @@ void FMeshCacheIndexor::ReadFromFile()
 				MeshName.resize(MeshNameSize);
 				NoErrorCall(GSErr, Reader.ReadBin(const_cast< char* >(MeshName.c_str()), MeshNameSize));
 			}
-			NoErrorCall(GSErr, strlen(MeshName.c_str()) == MeshNameSize ? NoError : ErrIO);
+			
+			if (strlen(MeshName.c_str()) == MeshNameSize)
+			{
+				NoErrorCall(GSErr, NoError);
+			}
+			else
+			{
+				NoErrorCall(GSErr, ErrIO);
+			}
 
 			TUniquePtr< FMeshDimensions > Dimensions = MakeUnique< FMeshDimensions >();
 			NoErrorCall(GSErr, Reader.Read(Dimensions->Area));
@@ -226,7 +234,15 @@ void FMeshCacheIndexor::ReadFromFile()
 			NoErrorCall(GSErr, Reader.Read(Dimensions->Width));
 			int32 Mark = 0;
 			NoErrorCall(GSErr, Reader.Read(Mark));
-			NoErrorCall(GSErr, Mark == 0x600DF00D ? NoError : ErrIO);
+
+			if (Mark == 0x600DF00D)
+			{
+				NoErrorCall(GSErr, NoError);
+			}
+			else
+			{
+				NoErrorCall(GSErr, ErrIO);
+			}
 
 			if (GSErr == NoError)
 			{
@@ -594,7 +610,11 @@ void FSyncDatabase::ResetMeshClasses()
 {
 	for (auto& IterMeshClass : MeshClasses)
 	{
+		#if AC_VERSION < 28
 		FMeshClass& MeshClass = **IterMeshClass.value;
+		#else
+		FMeshClass& MeshClass = *IterMeshClass.value.Get();
+		#endif
 		MeshClass.InstancesCount = 0;
 		MeshClass.TransformCount = 0;
 	}
@@ -605,7 +625,11 @@ void FSyncDatabase::CleanMeshClasses(const FSyncContext& InSyncContext)
 	int MeshClassesForgetCount = 0;
 	for (auto& IterMeshClass : MeshClasses)
 	{
+		#if AC_VERSION < 28
 		FMeshClass& MeshClass = **IterMeshClass.value;
+		#else
+		FMeshClass& MeshClass = *IterMeshClass.value.Get();
+		#endif
 		if (MeshClass.InstancesCount == 0 && MeshClass.ElementType != ModelerAPI::Element::Type::UndefinedElement)
 		{
 			MeshClass.ElementType = ModelerAPI::Element::Type::UndefinedElement;

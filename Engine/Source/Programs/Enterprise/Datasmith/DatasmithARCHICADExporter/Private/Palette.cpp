@@ -417,8 +417,13 @@ FAssValueName::SAssValueName TAssEnumName< API_PaletteMessageID >::AssEnumName[]
 };
 // clang-format on
 
+#if AC_VERSION < 28
 GSErrCode __ACENV_CALL FPalette::APIPaletteControlCallBack(Int32 ReferenceID, API_PaletteMessageID MessageID,
 														   GS::IntPtr Param)
+#else
+GSErrCode FPalette::APIPaletteControlCallBack(Int32 ReferenceID, API_PaletteMessageID MessageID,
+	GS::IntPtr Param)
+#endif
 {
 	GSErrCode GSErr = APIERR_GENERAL;
 	try
