@@ -590,7 +590,7 @@ public:
 * typed graph network that is read by the MoviePipeline. There is an editor-only representation of
 * this graph (UMoviePipelineEdGraph).
 */
-UCLASS()
+UCLASS(BlueprintType)
 class MOVIERENDERPIPELINECORE_API UMovieGraphConfig : public UObject
 {
 	GENERATED_BODY()
