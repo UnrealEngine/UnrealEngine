@@ -842,6 +842,12 @@ void UControlRigBlueprint::SetPreviewMesh(USkeletalMesh* PreviewMesh, bool bMark
 	}
 
 	PreviewSkeletalMesh = PreviewMesh;
+
+	if(IsControlRigModule())
+	{
+		SourceHierarchyImport.Reset();
+		SourceCurveImport.Reset();
+	}
 #endif
 }
 
@@ -941,6 +947,9 @@ void UControlRigBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		TGuardValue<bool> SuspendNotifGuardOnDebuggedHierarchy(DebuggedHierarchy->GetSuspendNotificationsFlag(), true);
 
 		UpdateExposedModuleConnectors();
+
+		SourceHierarchyImport.Reset();
+		SourceCurveImport.Reset();
 	}
 
 	if (IsControlRigModule())

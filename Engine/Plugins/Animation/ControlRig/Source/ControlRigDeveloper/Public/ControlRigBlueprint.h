@@ -314,7 +314,7 @@ private:
 
 	/** The default skeletal mesh to use when previewing this asset */
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(AssetRegistrySearchable)
+	UPROPERTY(AssetRegistrySearchable, EditAnywhere, Category="Control Rig Blueprint")
 	TSoftObjectPtr<USkeletalMesh> PreviewSkeletalMesh;
 #endif
 
