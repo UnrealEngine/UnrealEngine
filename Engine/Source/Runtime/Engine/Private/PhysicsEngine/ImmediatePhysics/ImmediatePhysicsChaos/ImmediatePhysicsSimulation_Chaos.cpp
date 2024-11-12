@@ -20,6 +20,7 @@
 #include "ChaosDebugDraw/ChaosDDScene.h"
 #include "ChaosDebugDraw/ChaosDDTimeline.h"
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
+#include "Chaos/PBDJointConstraintUtilities.h"
 #include "Stats/StatsTrace.h"
 
 //UE_DISABLE_OPTIMIZATION
@@ -1087,17 +1088,20 @@ namespace ImmediatePhysics_Chaos
 						FVec3 ConstraintExtents = FVec3(0);
 						for (const FJointHandle* Joint : Implementation->JointHandles)
 						{
-							const Chaos::TVec2<const FActorHandle*>& JointActors = Joint->GetActorHandles();
-							FVec3 JointArm = FVec3(0);
-							if (JointActors[0] == Actor)
+							if (!FPBDJointUtilities::GetLinearIsFree(Joint->GetConstraint()->GetSettings()))
 							{
-								JointArm = Actor->GetLocalCoMTransform().InverseTransformPositionNoScale(Joint->GetConstraint()->GetSettings().ConnectorTransforms[0].GetTranslation());
+								const Chaos::TVec2<const FActorHandle*>& JointActors = Joint->GetActorHandles();
+								FVec3 JointArm = FVec3(0);
+								if (JointActors[0] == Actor)
+								{
+									JointArm = Actor->GetLocalCoMTransform().InverseTransformPositionNoScale(Joint->GetConstraint()->GetSettings().ConnectorTransforms[0].GetTranslation());
+								}
+								else if (JointActors[1] == Actor)
+								{
+									JointArm = Actor->GetLocalCoMTransform().InverseTransformPositionNoScale(Joint->GetConstraint()->GetSettings().ConnectorTransforms[1].GetTranslation());
+								}
+								ConstraintExtents = FVec3::Max(ConstraintExtents, JointArm.GetAbs());
 							}
-							else if (JointActors[1] == Actor)
-							{
-								JointArm = Actor->GetLocalCoMTransform().InverseTransformPositionNoScale(Joint->GetConstraint()->GetSettings().ConnectorTransforms[1].GetTranslation());
-							}
-							ConstraintExtents = FVec3::Max(ConstraintExtents, JointArm.GetAbs());
 						}
 
 						const FVec3f CoMExtents = FVec3f::Max(FVec3f(CollisionExtents), FVec3f(ConstraintExtents));

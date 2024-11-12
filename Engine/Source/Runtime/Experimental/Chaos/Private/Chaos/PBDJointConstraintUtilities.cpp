@@ -9,6 +9,9 @@
 
 namespace Chaos
 {
+	bool bExcludeFreeJointInertiaConditioning = true;
+	FAutoConsoleVariableRef CVarChaosExcludeFreeJointInertiaConditioning(TEXT("p.Chaos.ExcludeFreeJointForInertiaConditioning"), bExcludeFreeJointInertiaConditioning, TEXT("Exclude the effects from free joints when computing inertia conditioning"));
+
 	FReal GetSwingAngleY(const FRotation3& RSwing)
 	{
 		return 4.0f * FMath::Atan2(RSwing.Y, 1.0f + RSwing.W);
@@ -881,5 +884,11 @@ namespace Chaos
 			}
 			return CX;
 		}
+	}
+
+	bool FPBDJointUtilities::GetLinearIsFree(const FPBDJointSettings& JointSettings)
+	{
+		return JointSettings.LinearMotionTypes == TVector<EJointMotionType, 3>(EJointMotionType::Free)
+			&& JointSettings.bLinearPositionDriveEnabled == TVector<bool, 3>(false) && bExcludeFreeJointInertiaConditioning;
 	}
 }

@@ -4,6 +4,7 @@
 #include "Chaos/ConstraintHandle.h"
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/PBDJointConstraints.h"
+#include "Chaos/PBDJointConstraintUtilities.h"
 
 namespace Chaos
 {
@@ -94,11 +95,14 @@ namespace Chaos
 			FVec3 ConstraintArm = FVec3(0);
 			if (const FPBDJointConstraintHandle* Joint = Constraint->As<FPBDJointConstraintHandle>())
 			{
-				const TVector<FGeometryParticleHandle*, 2> JointParticles = Joint->GetConstrainedParticles();
-				check((Rigid == JointParticles[0]) || (Rigid == JointParticles[1]));
-				const int32 JointParticleIndex = (Rigid == JointParticles[0]) ? 0 : 1;
-				const FVec3& ActorJointArm = Joint->GetSettings().ConnectorTransforms[JointParticleIndex].GetTranslation();
-				ConstraintArm = CoMTransform.InverseTransformPosition(ActorJointArm);
+				if (!Chaos::FPBDJointUtilities::GetLinearIsFree(Joint->GetSettings()))
+				{
+					const TVector<FGeometryParticleHandle*, 2> JointParticles = Joint->GetConstrainedParticles();
+					check((Rigid == JointParticles[0]) || (Rigid == JointParticles[1]));
+					const int32 JointParticleIndex = (Rigid == JointParticles[0]) ? 0 : 1;
+					const FVec3& ActorJointArm = Joint->GetSettings().ConnectorTransforms[JointParticleIndex].GetTranslation();
+					ConstraintArm = CoMTransform.InverseTransformPosition(ActorJointArm);
+				}
 			}
 
 			ConstraintExtents = FVec3::Max(ConstraintExtents, ConstraintArm.GetAbs());
