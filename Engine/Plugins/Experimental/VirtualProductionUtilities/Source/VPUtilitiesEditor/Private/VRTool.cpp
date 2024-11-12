@@ -4,6 +4,7 @@
 #include "GameFramework/InputSettings.h"
 #include "Engine/InputDelegateBinding.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 
 AVRTool::AVRTool(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -65,3 +66,4 @@ void AVRTool::SetReceivesEditorInput(bool bInValue)
 		RemoveEditorInput();
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

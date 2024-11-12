@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "IVPUtilitiesEditorModule.h"
 #include "UObject/StrongObjectPtr.h"
-#include "VPCustomUIHandler.h"
+
 
 DECLARE_LOG_CATEGORY_EXTERN(LogVPUtilitiesEditor, Log, Log);
 
@@ -49,7 +49,5 @@ private:
 
 	/** Virtual production role identifier for the notification bar. */
 	static const FName VPRoleNotificationBarIdentifier;
-
-	/** UI Handler for virtual scouting. */
-	TStrongObjectPtr<UVPCustomUIHandler> CustomUIHandler;
+	
 };

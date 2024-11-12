@@ -16,7 +16,7 @@
 #include "Engine/Selection.h"
 #endif
 
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FVPCameraRigSpawnParams::FVPCameraRigSpawnParams()
 	: bUseWorldSpace(true)
 	, bUseFirstPointAsSpawnLocation(false)
@@ -236,3 +236,4 @@ ACameraRig_Rail* UVPCameraBlueprintLibrary::SpawnCameraRigFromSelectedActors(UOb
 	UE_LOG(LogVPUtilities, Warning, TEXT("UVPCameraBlueprintLibrary::SpawnCameraRigFromSelectedActors - Only callable from editor"));
 	return nullptr;
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

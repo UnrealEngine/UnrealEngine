@@ -40,9 +40,6 @@ void FVPUtilitiesEditorModule::StartupModule()
 
 	FVPUtilitiesEditorStyle::Register();
 
-	CustomUIHandler.Reset(NewObject<UVPCustomUIHandler>());
-	CustomUIHandler->Init();
-
 	SGenlockProviderTab::RegisterNomadTabSpawner(WorkspaceMenu::GetMenuStructure().GetLevelEditorVirtualProductionCategory());
 	STimecodeProviderTab::RegisterNomadTabSpawner();
 
@@ -61,13 +58,6 @@ void FVPUtilitiesEditorModule::ShutdownModule()
 	UnregisterSettings();
 	STimecodeProviderTab::UnregisterNomadTabSpawner();
 	SGenlockProviderTab::UnregisterNomadTabSpawner();
-
-	if (UObjectInitialized())
-	{
-		CustomUIHandler->Uninit();
-	}
-
-	CustomUIHandler.Reset();
 
 	FVPUtilitiesEditorStyle::Unregister();
 }
@@ -208,12 +198,7 @@ bool FVPUtilitiesEditorModule::OnSettingsModified()
 	{
 		OSCServer->Stop();
 	}
-
-	IConsoleVariable* GizmoCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("VI.ShowTransformGizmo"));
-	GizmoCVar->Set(Settings->bUseTransformGizmo);
-
-	IConsoleVariable* InertiaCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("VI.HighSpeedInertiaDamping"));
-	InertiaCVar->Set(Settings->bUseGripInertiaDamping ? Settings->InertiaDamping : 0);
+	
 	return true;
 }
 

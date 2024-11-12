@@ -17,6 +17,7 @@
 
 LLM_DEFINE_TAG(VirtualProductionUtilities_VPScoutingSubsystem);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 /* UVPScoutingSubsystem name
  *****************************************************************************/
 const FName UVPScoutingSubsystem::VProdPanelID = FName(TEXT("VirtualProductionPanel"));
@@ -426,3 +427,4 @@ void UVPScoutingSubsystem::ToggleRotationGridSnapping()
 {
 	FLevelEditorActionCallbacks::RotationGridSnap_Clicked();
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

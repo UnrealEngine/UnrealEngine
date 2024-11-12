@@ -27,8 +27,9 @@ enum class EVProdPanelIDs : uint8
 /*
  * Base class of the helper class defined in BP
  */
+
 UCLASS(Abstract, Blueprintable, MinimalAPI, meta = (ShowWorldContextPin))
-class UVPScoutingSubsystemHelpersBase : public UObject
+class UE_DEPRECATED(5.5,"Code will be removed from UE5.7") UVPScoutingSubsystemHelpersBase : public UObject
 {
 	GENERATED_BODY()
 };
@@ -37,20 +38,25 @@ class UVPScoutingSubsystemHelpersBase : public UObject
 /*
  * Base class of the gesture manager defined in BP
  */
+
 UCLASS(Abstract, Blueprintable, MinimalAPI, meta = (ShowWorldContextPin))
-class UVPScoutingSubsystemGestureManagerBase : public UObject, public FTickableEditorObject
+class UE_DEPRECATED(5.5,"This class will be removed from UE5.7") UVPScoutingSubsystemGestureManagerBase : public UObject, public FTickableEditorObject
 {
 	GENERATED_BODY()
 
 public:
 	UVPScoutingSubsystemGestureManagerBase();
 
-	UFUNCTION(BlueprintNativeEvent, CallInEditor, BlueprintCallable, Category = "Tick")
+	UE_DEPRECATED(5.5,"Code will be removed from UE5.7")
+	UFUNCTION(BlueprintNativeEvent, CallInEditor, BlueprintCallable, Category = "Tick", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	void EditorTick(float DeltaSeconds);
 
-	UFUNCTION(BlueprintNativeEvent, CallInEditor, BlueprintCallable, Category = "VR")
+	UE_DEPRECATED(5.5,"Code will be removed from UE5.7")
+	UFUNCTION(BlueprintNativeEvent, CallInEditor, BlueprintCallable, Category = "VR", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	void OnVREditingModeEnter();
-	UFUNCTION(BlueprintNativeEvent, CallInEditor, BlueprintCallable, Category = "VR")
+	
+	UE_DEPRECATED(5.5,"Code will be removed from UE5.7")
+	UFUNCTION(BlueprintNativeEvent, CallInEditor, BlueprintCallable, Category = "VR", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	void OnVREditingModeExit();
 
 	//~ Begin UObject interface
@@ -73,8 +79,10 @@ private:
 /*
  * Subsystem used for VR Scouting
  */
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UCLASS()
-class UVPScoutingSubsystem : public UEditorSubsystem
+class UE_DEPRECATED(5.5,"This class will be removed from UE5.7") UVPScoutingSubsystem : public UEditorSubsystem
 {
 	GENERATED_BODY()
 
@@ -85,46 +93,57 @@ public:
 	virtual void Deinitialize() override;
 
 	/** Subsystems can't have any Blueprint implementations, so we attach this class for any BP logic that we to provide. */
-	UPROPERTY(Transient, BlueprintReadOnly, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Property will be removed from UE5.7")
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Virtual Production",  meta=(DeprecatedProperty, DeprecationMessage="This property is deprecated"))
 	TObjectPtr<UVPScoutingSubsystemHelpersBase> VPSubsystemHelpers;
 
 	/** GestureManager that manage some user input in VR editor. */
-	UPROPERTY(Transient, BlueprintReadOnly, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Property will be removed from UE5.7")
+	UPROPERTY(Transient, BlueprintReadOnly, Category = "Virtual Production", meta=(DeprecatedProperty, DeprecationMessage="This property is deprecated"))
 	TObjectPtr<UVPScoutingSubsystemGestureManagerBase> GestureManager;
 
 	/** bool to keep track of whether the settings menu panel in the main menu is open*/
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Main Menu")
+	UE_DEPRECATED(5.5,"Property will be removed from UE5.7")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Main Menu", meta=(DeprecatedProperty, DeprecationMessage="This property is deprecated"))
 	bool IsSettingsMenuOpen;
 
 	/** This is a multiplier for grip nav speed so we can keep the grip nav value in the range 0-1 and increase this variable if we need a bigger range */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Property will be removed from UE5.7")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Virtual Production", meta=(DeprecatedProperty, DeprecationMessage="This property is deprecated"))
 	float GripNavSpeedCoeff;
 
 	// @todo: Guard against user-created name collisions
 	/** Open a widget UI in front of the user. Opens default VProd UI (defined via the 'Virtual Scouting User Interface' setting) if null. */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	void ToggleVRScoutingUI(UPARAM(ref) FVREditorFloatingUICreationContext& CreationContext);
 
 	/** Hide VR Sequencer Window*/
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	void HideInfoDisplayPanel();
 
 	/** Check whether a widget UI is open*/
-	UFUNCTION(BlueprintPure, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintPure, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	bool IsVRScoutingUIOpen(const FName& PanelID);
 
 	/** Get UI panel Actor from the passed ID */
-	UFUNCTION(BlueprintPure, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintPure, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	AVREditorFloatingUI* GetPanelActor(const FName& PanelID) const;
 
 	/** Get UI panel widget from the passed ID */
-	UFUNCTION(BlueprintPure, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintPure, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	UUserWidget* GetPanelWidget(const FName& PanelID) const;
 
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static TArray<UVREditorInteractor*> GetActiveEditorVRControllers();
 
-	UFUNCTION(BlueprintPure, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintPure, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static const FName GetVProdPanelID(const EVProdPanelIDs Panel)
 	{
 		switch (Panel)
@@ -148,94 +167,118 @@ public:
 		return VProdPanelID;
 	};
 
-	UFUNCTION(BlueprintPure, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintPure, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static FString GetDirectorName();
 
-	UFUNCTION(BlueprintPure, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintPure, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static FString GetShowName();
 
+	
 	/** Whether the VR user wants to use the metric system instead of imperial */
-	UFUNCTION(BlueprintPure, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintPure, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static bool IsUsingMetricSystem();
 
 	/** Set whether the VR user wants to use the metric system instead of imperial */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static void SetIsUsingMetricSystem(const bool bInUseMetricSystem);
 	
 	/** Whether the VR user wants to have the transform gizmo enabled */
-	UFUNCTION(BlueprintPure, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintPure, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static bool IsUsingTransformGizmo();
 
 	/** Set whether the VR user wants to have the transform gizmo enabled */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static void SetIsUsingTransformGizmo(const bool bInIsUsingTransformGizmo);
 
 	/** Set value of cvar "VI.ShowTransformGizmo" */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static void SetShowTransformGizmoCVar(const bool bInShowTransformGizmoCVar);
 
 	/** Get flight speed for scouting in VR */
-	UFUNCTION(BlueprintPure, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintPure, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static float GetFlightSpeed();
 
 	/** Set flight speed for scouting in VR */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static void SetFlightSpeed(const float InFlightSpeed);
 
 	/** Get grip nav speed for scouting in VR */
-	UFUNCTION(BlueprintPure, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintPure, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static float GetGripNavSpeed();
 
 	/** Set grip nav speed for scouting in VR */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static void SetGripNavSpeed(const float InGripNavSpeed);
 
 	/** Whether grip nav inertia is enabled when scouting in VR */
-	UFUNCTION(BlueprintPure, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintPure, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static bool IsUsingInertiaDamping();
 
 	/** Set whether grip nav inertia is enabled when scouting in VR */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static void SetIsUsingInertiaDamping(const bool bInIsUsingInertiaDamping);
 
 	/** Set value of cvar "VI.HighSpeedInertiaDamping" */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static void SetInertiaDampingCVar(const float InInertiaDamping);
 
 	/** Whether the helper system on the controllers is enabled */
-	UFUNCTION(BlueprintPure, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintPure, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static bool IsHelperSystemEnabled();
 
 	/** Set whether the helper system on the controllers is enabled   */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static void SetIsHelperSystemEnabled(const bool bInIsHelperSystemEnabled);
 
 	/** Get VR Editor Mode object */
-	UFUNCTION(BlueprintPure, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintPure, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static UVREditorMode* GetVREditorMode();
 
 	/** Enter VR Mode */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static bool EnterVRMode();
 
 	/** Exit VR Mode */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static void ExitVRMode();
 
 	/** Whether location grid snapping is enabled */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static bool IsLocationGridSnappingEnabled();
 
 	/** Toggle location grid snapping */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static void ToggleLocationGridSnapping();
 
 	/** Whether rotation grid snapping is enabled */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static bool IsRotationGridSnappingEnabled();
 
 	/** Toggle rotation grid snapping */
-	UFUNCTION(BlueprintCallable, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Function will be removed from UE5.7")
+	UFUNCTION(BlueprintCallable, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	static void ToggleRotationGridSnapping();
 
 private:
@@ -253,3 +296,5 @@ private:
 	static const FName VProdPanelMeasureID;
 	static const FName VProdPanelGafferID;
 };
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

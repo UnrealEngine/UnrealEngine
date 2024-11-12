@@ -9,7 +9,6 @@
 
 class UVPContextMenu;
 
-
 UINTERFACE(BlueprintType)
 class UVPContextMenuProvider : public UInterface
 {
@@ -22,6 +21,7 @@ class IVPContextMenuProvider : public IInterface
 	GENERATED_BODY()
 
 public:
-	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, CallInEditor, Category = "Virtual Production")
+	UE_DEPRECATED(5.5,"Code will be removed from UE5.7")
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, CallInEditor, Category = "Virtual Production", meta=(DeprecatedFunction, DeprecationMessage="This function will be removed from UE5.7"))
 	void OnCreateContextMenu();
 };

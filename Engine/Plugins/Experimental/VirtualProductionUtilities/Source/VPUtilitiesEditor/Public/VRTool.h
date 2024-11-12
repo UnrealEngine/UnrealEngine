@@ -9,8 +9,9 @@
 /**
  * Base class for virtual production VR tools
  */
+
 UCLASS()
-class AVRTool : public AVPTransientEditorTickableActorBase
+class UE_DEPRECATED(5.5,"This class will be removed from UE5.7") AVRTool : public AVPTransientEditorTickableActorBase
 {
 	GENERATED_BODY()
 
@@ -27,10 +28,10 @@ class AVRTool : public AVPTransientEditorTickableActorBase
 	{
 		return EditorOnlyInputComponent.Get();
 	}
-
+	
 	UFUNCTION(BlueprintSetter, Category = "Input|Editor")
 	void SetReceivesEditorInput(bool bInValue);
-
+	
 	UFUNCTION(BlueprintGetter, BlueprintPure, Category = "Input|Editor")
 	bool GetReceivesEditorInput() const
 	{
@@ -41,15 +42,15 @@ private:
 
 	/** Creates the EditorOnlyInputComponent if it does not already exist and registers all subobject callbacks to it */
 	void CreateEditorInput();
-
+	
 	/** Removes the EditorOnlyInputComponent from this utility actor */
 	void RemoveEditorInput();
-
-	UPROPERTY(Transient, DuplicateTransient)
+	
+	UPROPERTY(Transient, DuplicateTransient, meta=(DeprecatedProperty, DeprecationMessage="This is deprecated"))
 	TObjectPtr<UInputComponent> EditorOnlyInputComponent;
 
 	/** If set to true, then this actor will be able to recieve input delegate callbacks when in the editor. */
-	UPROPERTY(EditAnywhere, Category = "Input|Editor", BlueprintSetter = SetReceivesEditorInput, BlueprintGetter = GetReceivesEditorInput)
+	UPROPERTY(EditAnywhere, Category = "Input|Editor", BlueprintSetter = SetReceivesEditorInput, BlueprintGetter = GetReceivesEditorInput, meta=(DeprecatedProperty, DeprecationMessage="This is deprecated"))
 	bool bReceivesEditorInput = false;
 
 };
