@@ -165,7 +165,15 @@ void FISMComponentDescriptorBase::InitFrom(const UStaticMeshComponent* Template,
 
 	if (bInitBodyInstance)
 	{
-		BodyInstance.CopyBodyInstancePropertiesFrom(&Template->BodyInstance);
+		// If we are building this batch live in the editor, then the Body Properties will be in a different runtime state.
+		if (Template->BodyInstance.BodySetup.Get() == nullptr)
+		{
+			BodyInstance.CopyBodyInstancePropertiesFrom(&Template->BodyInstance);
+		}
+		else
+		{
+			BodyInstance.CopyRuntimeBodyInstancePropertiesFrom(&Template->BodyInstance);
+		}
 	}
 }
 
