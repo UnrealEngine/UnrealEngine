@@ -54,10 +54,10 @@ using namespace Chaos;
 		float TraceLength = OutTrace.Start.Z - OutTrace.End.Z;
 	}
 
-	void FSuspensionSimModule::OnConstruction_External(Chaos::FClusterUnionPhysicsProxy* Proxy)
+	void FSuspensionSimModule::OnConstruction_External(const Chaos::FPhysicsObjectHandle& PhysicsObject)
 	{
 		Chaos::EnsureIsInGameThreadContext();
-		CreateConstraint(Proxy);
+		CreateConstraint(PhysicsObject);
 	}
 
 	void FSuspensionSimModule::OnTermination_External()
@@ -112,49 +112,39 @@ using namespace Chaos;
 
 	}
 
-	void FSuspensionSimModule::Animate(Chaos::FClusterUnionPhysicsProxy* Proxy)
+	void FSuspensionSimModule::Animate()
 	{
-		if (FPBDRigidClusteredParticleHandle* ClusterChild = GetClusterParticle(Proxy))
-		{
-			float CurrentSpringLength = GetSpringLength();
+		FVector Movement = -Setup().SuspensionAxis * (Setup().MaxRaise + GetSpringLength());
 
-			FVector RestPos = GetInitialParticleTransform().GetTranslation();
-
-			FVector Movement = Setup().SuspensionAxis * (Setup().MaxRaise + CurrentSpringLength);
-			Movement = GetComponentTransform().TransformVector(Movement);
-			FVector NewPos = RestPos - Movement;
-			ClusterChild->ChildToParent().SetTranslation(NewPos); // local frame for module
-		}
+		AnimationData.AnimFlags = EAnimationFlags::AnimatePosition;
+		AnimationData.AnimationLocOffset = Movement;
 	}
 
-	void FSuspensionSimModule::CreateConstraint(Chaos::FClusterUnionPhysicsProxy* Proxy)
+
+	void FSuspensionSimModule::CreateConstraint(const Chaos::FPhysicsObjectHandle& PhysicsObject)
 	{
 		Chaos::EnsureIsInGameThreadContext();
+
 		const FVector& LocalOffset = GetInitialParticleTransform().GetLocation();
 
-		if (Proxy)
+		if (FChaosScene* Scene = static_cast<FChaosScene*>(FPhysicsObjectExternalInterface::GetScene({ &PhysicsObject, 1 })))
 		{
-			const FPhysicsObjectHandle& PhysicsObject = Proxy->GetPhysicsObjectHandle();
-
-			if (FChaosScene* Scene = static_cast<FChaosScene*>(FPhysicsObjectExternalInterface::GetScene({ &PhysicsObject, 1 })))
+			FLockedWritePhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockWrite(Scene);
+			if (const FGeometryParticle* Particle = Interface->GetParticle(PhysicsObject))
 			{
-				FLockedWritePhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockWrite(Scene);
-				if (const FGeometryParticle* Particle = Interface->GetParticle(PhysicsObject))
-				{
-					ConstraintHandle = FPhysicsInterface::CreateSuspension(PhysicsObject, LocalOffset);
+				ConstraintHandle = FPhysicsInterface::CreateSuspension(PhysicsObject, LocalOffset);
 
-					if (ConstraintHandle.IsValid())
+				if (ConstraintHandle.IsValid())
+				{
+					if (FSuspensionConstraint* Constraint = static_cast<FSuspensionConstraint*>(ConstraintHandle.Constraint))
 					{
-						if (FSuspensionConstraint* Constraint = static_cast<FSuspensionConstraint*>(ConstraintHandle.Constraint))
-						{
-							Constraint->SetHardstopStiffness(1.0f);
-							Constraint->SetSpringStiffness(Setup().SpringRate * 0.25f);
-							Constraint->SetSpringPreload(Setup().SpringPreload);
-							Constraint->SetSpringDamping(Setup().SpringDamping * 5.0f);
-							Constraint->SetMinLength(-Setup().MaxRaise);
-							Constraint->SetMaxLength(Setup().MaxDrop);
-							Constraint->SetAxis(-Setup().SuspensionAxis);
-						}
+						Constraint->SetHardstopStiffness(1.0f);
+						Constraint->SetSpringStiffness(Setup().SpringRate * 0.25f);
+						Constraint->SetSpringPreload(Setup().SpringPreload);
+						Constraint->SetSpringDamping(Setup().SpringDamping * 5.0f);
+						Constraint->SetMinLength(-Setup().MaxRaise);
+						Constraint->SetMaxLength(Setup().MaxDrop);
+						Constraint->SetAxis(-Setup().SuspensionAxis);
 					}
 				}
 			}
@@ -233,10 +223,6 @@ using namespace Chaos;
 			SpringDisplacementVector = -Sim->Setup().SuspensionAxis * Sim->SpringDisplacement + Sim->GetAnimationOffset();
 			SpringSpeed = Sim->SpringSpeed;
 			ImpactNormal = Sim->GetImpactNormal();
-
-			AnimFlags = EAnimationFlags::AnimatePosition;
-			AnimationLocOffset = SpringDisplacementVector;
-
 		}
 	}
 

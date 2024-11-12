@@ -214,6 +214,8 @@ public:
 	void Apply(TArray<Chaos::FPBDRigidParticleHandle*>& Particles
 		, TArray<Chaos::FPBDRigidClusteredParticleHandle*>& ClusterParticles);
 
+	void Apply(Chaos::FPBDRigidParticleHandle* Particle);
+
 private:
 
 	template<typename TransformType>

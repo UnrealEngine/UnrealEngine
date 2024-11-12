@@ -4,6 +4,7 @@
 
 #include "Chaos/GeometryParticlesfwd.h"
 #include "Chaos/ParticleHandleFwd.h"
+#include "Chaos/PhysicsObject.h"
 #include "Logging/LogMacros.h"
 #include "SimModule/ModuleFactoryRegister.h"
 #include "SimModule/ModuleInput.h"
@@ -43,6 +44,13 @@ namespace Chaos
 	const FName RollControlName("Roll");
 	const FName YawControlName("Yaw");
 
+	namespace EAnimationFlags
+	{
+		static uint16 AnimateNone = 0x00000000;
+		static uint16 AnimatePosition = 0x00000001;
+		static uint16 AnimateRotation = 0x00000002;
+	}
+
 	struct CHAOSVEHICLESCORE_API FModuleHitResults
 	{
 		int SimIndex;
@@ -60,6 +68,26 @@ namespace Chaos
 		FInputInterface* ControlInputs = nullptr;
 		bool bKeepVehicleAwake = false;
 	};
+
+	struct CHAOSVEHICLESCORE_API FSimModuleAnimationData
+	{
+		FSimModuleAnimationData() 
+			: BoneName(NAME_None)
+			, AnimFlags(EAnimationFlags::AnimateNone)
+			, AnimationLocOffset(FVector::ZeroVector)
+			, AnimationRotOffset(FRotator::ZeroRotator)
+			, CombinedRotation(FQuat::Identity)
+			, AnimationSetupIndex(-1)
+			{}
+
+		FName BoneName;
+		uint16 AnimFlags = EAnimationFlags::AnimateNone;
+		FVector AnimationLocOffset;
+		FRotator AnimationRotOffset;
+		FQuat CombinedRotation;
+		int AnimationSetupIndex;
+	};
+
 
 	/**
 	 * Code common between all simulation building blocks settings
@@ -250,8 +278,6 @@ namespace Chaos
 
 		ISimulationModuleBase()
 			: SimModuleTree(nullptr)
-			, BoneName(NAME_None)
-			, AnimationSetupIndex(-1)
 			, SimTreeIndex(INVALID_IDX)
 			, StateFlags(Enabled)
 			, TransformIndex(INVALID_IDX)
@@ -291,7 +317,7 @@ namespace Chaos
 		/*
 		* Any post construction initialisation - called from Game Thread
 		*/
-		virtual void OnConstruction_External(Chaos::FClusterUnionPhysicsProxy* Proxy) {}
+		virtual void OnConstruction_External(const Chaos::FPhysicsObjectHandle& PhysicsObject) {}
 
 		/*
 		* Any cleaning up required - called from game thread
@@ -301,12 +327,12 @@ namespace Chaos
 		/**
 		 * The main Simulation function that is called from the physics async callback thread
 		 */
-		virtual void Simulate(Chaos::FClusterUnionPhysicsProxy* Proxy, float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) 
+		virtual void Simulate(IPhysicsProxyBase* Proxy, Chaos::FPBDRigidParticleHandle* ParticleHandle, float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem)
 		{
 			Simulate(DeltaTime, Inputs, VehicleModuleSystem);
 		}
 
-		virtual void OnContactModification(Chaos::FCollisionContactModifier& Modifier, Chaos::FClusterUnionPhysicsProxy* Proxy) {}
+		virtual void OnContactModification(Chaos::FCollisionContactModifier& Modifier, IPhysicsProxyBase* Proxy) {}
 
 		/**
 		* The main Simulation function that is called from the physics async callback thread
@@ -316,15 +342,16 @@ namespace Chaos
 		/**
 		 * Animate/modify the childToParent transforms, to say rotate a wheel, or rudder, etc
 		 */
-		virtual void Animate(Chaos::FClusterUnionPhysicsProxy* Proxy) {}
+		virtual void Animate() {}
 
 		void SetAnimationEnabled(bool bInEnabled) { bAnimationEnabled = bInEnabled; }
 		bool IsAnimationEnabled() { return bAnimationEnabled; }
 
 		void SetAnimationData(const FName& BoneNameIn, const FVector& AnimationOffsetIn, int AnimationSetupIndexIn);
+		const FSimModuleAnimationData& GetAnimationData() const { return AnimationData; }
 		const FVector& GetAnimationOffset() const { return AnimationOffset; }
-		const FName& GetBoneName() const { return BoneName; }
-		int GetAnimationSetupIndex() { return AnimationSetupIndex; }
+		const FName& GetBoneName() const { return AnimationData.BoneName; }
+		int GetAnimationSetupIndex() { return AnimationData.AnimationSetupIndex; }
 
 		/**
 		 * Option to draw debug for this module requires CVar p.Chaos.DebugDraw.Enabled 1
@@ -438,12 +465,9 @@ namespace Chaos
 
 		Chaos::FPBDRigidParticleHandle* GetParticleFromUniqueIndex(int32 ParticleUniqueIdx, TArray<Chaos::FPBDRigidParticleHandle*>& Particles);
 
-
 	protected:
 
 		FSimModuleTree* SimModuleTree;	// A pointer back to the simulation tree where we are stored
-		FName BoneName;
-		int AnimationSetupIndex;
 		int SimTreeIndex;	// Index of this SimModule in the FSimModuleTree
 		eSimModuleState StateFlags;	// TODO: make this more like flags
 		int TransformIndex; // Index of this Sim Module's node in Geometry Collection Transform array
@@ -460,7 +484,7 @@ namespace Chaos
 		bool bClustered;
 		bool bAnimationEnabled;
 		FVector AnimationOffset; 
-		FVector AnimationRotation;
+		FSimModuleAnimationData AnimationData;
 
 		// for headless chaos testing
 		FVector AppliedForce;
@@ -508,13 +532,6 @@ namespace Chaos
 
 	using FModuleNetDataArray = TArray<TSharedPtr<FModuleNetData>>;
 
-	namespace EAnimationFlags
-	{
-		static uint16 AnimateNone = 0x00000000;
-		static uint16 AnimatePosition = 0x00000001;
-		static uint16 AnimateRotation = 0x00000002;
-	}
-	
 	struct CHAOSVEHICLESCORE_API FSimOutputData : public FSimulationModuleTypeContainer, public TSimulationModuleTypeableBase<FSimOutputData>
 	{
 		DEFINE_CHAOSSIMTYPENAME(FSimOutputData);
@@ -527,10 +544,7 @@ namespace Chaos
 		virtual void Lerp(const FSimOutputData& InCurrent, const FSimOutputData& InNext, float Alpha);
 
 		bool bEnabled = true;
-		int AnimationSetupIndex;
-		uint16 AnimFlags;
-		FVector AnimationLocOffset;
-		FRotator AnimationRotOffset;
+		FSimModuleAnimationData AnimationData;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		virtual FString ToString() { return FString(); }

@@ -144,19 +144,19 @@ public:
 	virtual  void SetSpringLength(float InLength, float WheelRadius) override;
 	virtual void GetWorldRaycastLocation(const FTransform& BodyTransform, float WheelRadius, Chaos::FSpringTrace& OutTrace) override;
 
-	virtual void OnConstruction_External(Chaos::FClusterUnionPhysicsProxy* Proxy) override;
+	virtual void OnConstruction_External(const Chaos::FPhysicsObjectHandle& PhysicsObject) override;
 	virtual void OnTermination_External() override;
 
 	virtual void Simulate(float DeltaTime, const Chaos::FAllInputs& Inputs, Chaos::FSimModuleTree& VehicleModuleSystem) override;
 
-	virtual void Animate(Chaos::FClusterUnionPhysicsProxy* Proxy) override;
+	virtual void Animate() override;
 
 	const FVector& GetRestLocation() const { return Setup().RestOffset; }
 
 	void UpdateConstraint();
 
 protected:
-	void CreateConstraint(Chaos::FClusterUnionPhysicsProxy* Proxy);
+	void CreateConstraint(const Chaos::FPhysicsObjectHandle& PhysicsObject);
 	void DestroyConstraint();
 
 private:

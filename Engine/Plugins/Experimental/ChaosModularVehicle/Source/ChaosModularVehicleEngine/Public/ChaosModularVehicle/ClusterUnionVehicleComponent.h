@@ -4,6 +4,7 @@
 
 #include "PhysicsEngine/ClusterUnionComponent.h"
 #include "ChaosModularVehicle/ModularVehicleSocket.h"
+#include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
 
 #include "ClusterUnionVehicleComponent.generated.h"
 

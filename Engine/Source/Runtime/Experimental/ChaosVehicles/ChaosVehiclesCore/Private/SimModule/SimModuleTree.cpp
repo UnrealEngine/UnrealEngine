@@ -5,6 +5,7 @@
 #include "Chaos/GeometryParticlesfwd.h"
 #include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 #include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "Chaos/PhysicsObjectInternalInterface.h"
 #include "Chaos/DebugDrawQueue.h"
 #include "VehicleUtility.h"
@@ -220,17 +221,17 @@ void FSimModuleTree::DeleteNode(int AtIndex)
 }
 
 
-void FSimModuleTree::Simulate(float DeltaTime, FAllInputs& Inputs, FClusterUnionPhysicsProxy* PhysicsProxy)
+void FSimModuleTree::Simulate(float DeltaTime, FAllInputs& Inputs, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* RootParticle)
 {
 	SCOPE_CYCLE_COUNTER(STAT_ModularVehicle_SimulateTree);
 
 	if (IsSimulationEnabled())
 	{
-		if (PhysicsProxy)
+		if (PhysicsProxy && RootParticle)
 		{
-			UpdateVehicleState(PhysicsProxy);
+			UpdateVehicleState(RootParticle);
 
-			UpdateModuleVelocites(PhysicsProxy, Inputs.GetControls().InputsNonZero() || Inputs.bKeepVehicleAwake);
+			UpdateModuleVelocites(PhysicsProxy, RootParticle, Inputs.GetControls().InputsNonZero() || Inputs.bKeepVehicleAwake);
 		}
 
 		TArray<int> RootNodes;
@@ -238,13 +239,13 @@ void FSimModuleTree::Simulate(float DeltaTime, FAllInputs& Inputs, FClusterUnion
 
 		if (SimTreeProcessingOrder == ESimTreeProcessingOrder::LeafFirstBFS)
 		{
-			SimulateNodeBFS(DeltaTime, Inputs, RootNodes, PhysicsProxy);
+			SimulateNodeBFS(DeltaTime, Inputs, RootNodes, PhysicsProxy, RootParticle);
 		}
 		else
 		{
 			for (int RootIndex : RootNodes)
 			{
-				SimulateNode(DeltaTime, Inputs, RootIndex, PhysicsProxy);
+				SimulateNode(DeltaTime, Inputs, RootIndex, PhysicsProxy, RootParticle);
 			}
 		}
 
@@ -252,7 +253,7 @@ void FSimModuleTree::Simulate(float DeltaTime, FAllInputs& Inputs, FClusterUnion
 
 }
 
-void FSimModuleTree::OnContactModification(FCollisionContactModifier& Modifier, FClusterUnionPhysicsProxy* PhysicsProxy)
+void FSimModuleTree::OnContactModification(FCollisionContactModifier& Modifier, IPhysicsProxyBase* PhysicsProxy)
 {
 	TArray<int> RootNodes;
 	GetRootNodes(RootNodes);
@@ -262,7 +263,7 @@ void FSimModuleTree::OnContactModification(FCollisionContactModifier& Modifier, 
 	}
 }
 
-void FSimModuleTree::SimulateNode(float DeltaTime, FAllInputs& Inputs, int NodeIndex, FClusterUnionPhysicsProxy* PhysicsProxy)
+void FSimModuleTree::SimulateNode(float DeltaTime, FAllInputs& Inputs, int NodeIndex, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* ParticleHandle)
 {
 	if (ISimulationModuleBase* Module = AccessSimModule(NodeIndex))
 	{
@@ -270,11 +271,12 @@ void FSimModuleTree::SimulateNode(float DeltaTime, FAllInputs& Inputs, int NodeI
 		{
 			if (Module->IsEnabled())
 			{
-				Module->Simulate(PhysicsProxy, DeltaTime, Inputs, *this);
+				Module->Simulate(PhysicsProxy, ParticleHandle, DeltaTime, Inputs, *this);
 
 				if (IsAnimationEnabled() && Module->IsAnimationEnabled())
 				{
-					Module->Animate(PhysicsProxy);
+					Module->Animate();
+					UpdateClusterUnionTransformsIfRequired(PhysicsProxy, Module);
 				}
 			}
 		}
@@ -283,7 +285,7 @@ void FSimModuleTree::SimulateNode(float DeltaTime, FAllInputs& Inputs, int NodeI
 		{
 			for (int ChildIdx : GetChildren(NodeIndex))
 			{
-				SimulateNode(DeltaTime, Inputs, ChildIdx, PhysicsProxy);
+				SimulateNode(DeltaTime, Inputs, ChildIdx, PhysicsProxy, ParticleHandle);
 			}
 		}
 
@@ -291,11 +293,12 @@ void FSimModuleTree::SimulateNode(float DeltaTime, FAllInputs& Inputs, int NodeI
 		{
 			if (Module->IsEnabled())
 			{
-				Module->Simulate(PhysicsProxy, DeltaTime, Inputs, *this);
+				Module->Simulate(PhysicsProxy, ParticleHandle, DeltaTime, Inputs, *this);
 
 				if (IsAnimationEnabled() && Module->IsAnimationEnabled())
 				{
-					Module->Animate(PhysicsProxy);
+					Module->Animate();
+					UpdateClusterUnionTransformsIfRequired(PhysicsProxy, Module);
 				}
 			}
 		}
@@ -303,7 +306,35 @@ void FSimModuleTree::SimulateNode(float DeltaTime, FAllInputs& Inputs, int NodeI
 	}
 }
 
-void FSimModuleTree::SimulateNodeBFS(float DeltaTime, FAllInputs& Inputs, const TArray<int>& RootNodes, FClusterUnionPhysicsProxy* PhysicsProxy)
+
+void FSimModuleTree::UpdateClusterUnionTransformsIfRequired(IPhysicsProxyBase* PhysicsProxy, ISimulationModuleBase* Module)
+{
+	if (PhysicsProxy && Module && PhysicsProxy->GetType() == EPhysicsProxyType::ClusterUnionProxy)
+	{
+		if (FClusterUnionPhysicsProxy* CUProxy = static_cast<FClusterUnionPhysicsProxy*>(PhysicsProxy))
+		{
+			if (FPBDRigidClusteredParticleHandle* Particle = Module->GetClusterParticle(CUProxy))
+			{
+				const FSimModuleAnimationData& AnimData = Module->GetAnimationData();
+				uint16 AnimFlags = AnimData.AnimFlags;
+				if (AnimFlags == Chaos::EAnimationFlags::AnimateRotation)
+				{
+					const FQuat& RestRotation = Module->GetInitialParticleTransform().GetRotation();
+					Particle->ChildToParent().SetRotation(RestRotation * AnimData.CombinedRotation);
+				}
+
+				if (AnimFlags == Chaos::EAnimationFlags::AnimatePosition)
+				{
+					FVector Movement = Module->GetComponentTransform().TransformVector(AnimData.AnimationLocOffset);
+					FVector RestPos = Module->GetInitialParticleTransform().GetTranslation();
+					Particle->ChildToParent().SetTranslation(RestPos + Movement);
+				}
+			}
+		}
+	}
+}
+
+void FSimModuleTree::SimulateNodeBFS(float DeltaTime, FAllInputs& Inputs, const TArray<int>& RootNodes, IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* ParticleHandle)
 {
 	TQueue<int> Queue;
 	TArray<int> Stack;
@@ -340,18 +371,19 @@ void FSimModuleTree::SimulateNodeBFS(float DeltaTime, FAllInputs& Inputs, const 
 		{
 			if (Module->IsEnabled())
 			{
-				Module->Simulate(PhysicsProxy, DeltaTime, Inputs, *this);
+				Module->Simulate(PhysicsProxy, ParticleHandle, DeltaTime, Inputs, *this);
 
 				if (IsAnimationEnabled() && Module->IsAnimationEnabled())
 				{
-					Module->Animate(PhysicsProxy);
+					Module->Animate();
+					UpdateClusterUnionTransformsIfRequired(PhysicsProxy, Module);
 				}
 			}
 		}
 	}
 }
 
-void FSimModuleTree::OnContactModificationInternal(int NodeIndex, FCollisionContactModifier& Modifier, FClusterUnionPhysicsProxy* PhysicsProxy)
+void FSimModuleTree::OnContactModificationInternal(int NodeIndex, FCollisionContactModifier& Modifier, IPhysicsProxyBase* PhysicsProxy)
 {
 	if (ISimulationModuleBase* Module = AccessSimModule(NodeIndex))
 	{
@@ -398,88 +430,53 @@ void FSimModuleTree::GetRootNodes(TArray<int>& RootNodesOut)
 	}
 }
 
-void FSimModuleTree::UpdateModuleVelocites(FGeometryCollectionPhysicsProxy* PhysicsProxy)
+void FSimModuleTree::UpdateModuleVelocites(IPhysicsProxyBase* PhysicsProxy, Chaos::FPBDRigidParticleHandle* RootParticle, bool bWake)
 {
-	check(PhysicsProxy);
+	check(RootParticle);
+	Chaos::EnsureIsInPhysicsThreadContext();
 
-	// capture the velocities at the start of each sim iteration
-	for (int i = 0; i < SimulationModuleTree.Num(); i++)
+	if (PhysicsProxy && bWake && !SimulationModuleTree.IsEmpty())
 	{
-		if (ISimulationModuleBase* Module = SimulationModuleTree[i].SimModule)
+		if (PhysicsProxy->GetType() == EPhysicsProxyType::ClusterUnionProxy)
 		{
-			if (Chaos::FPBDRigidClusteredParticleHandle* ParentParticle = PhysicsProxy->GetSolverClusterHandle_Internal(Module->GetTransformIndex()))
+			if (FClusterUnionPhysicsProxy* CUProxy = static_cast<FClusterUnionPhysicsProxy*>(PhysicsProxy))
 			{
-				const FTransform BodyTransform(ParentParticle->GetR(), ParentParticle->GetX());
-
-				if (Module->IsBehaviourType(eSimModuleTypeFlags::Velocity))
+				if (bWake && !SimulationModuleTree.IsEmpty())
 				{
-					Chaos::FPBDRigidClusteredParticleHandle* Particle = nullptr;
-					if (Module->IsClustered())
-					{
-						Particle = PhysicsProxy->GetSolverClusterHandle_Internal(Module->GetTransformIndex());
-					}
-					else
-					{
-						Particle = PhysicsProxy->GetParticle_Internal(Module->GetTransformIndex());
-					}
+					const FPhysicsObjectHandle& PhysicsObject = CUProxy->GetPhysicsObjectHandle();
 
-					if (Particle)
-					{
-						FVector WorldLocation = BodyTransform.TransformPosition(Module->GetParentRelativeTransform().GetLocation());
-						const Chaos::FVec3 Arm = WorldLocation - Particle->GetX();
-
-						FVector WorldVelocity = Particle->GetV() - Chaos::FVec3::CrossProduct(Arm, Particle->GetW());
-						FVector LocalLinearVelocity = BodyTransform.InverseTransformVector(WorldVelocity);
-						LocalLinearVelocity = Module->GetClusteredTransform().InverseTransformVector(LocalLinearVelocity);
-
-						FVector LocalAngular = BodyTransform.InverseTransformVector(Particle->GetW());
-						LocalAngular = Module->GetClusteredTransform().InverseTransformVector(LocalAngular);
-
-						Module->SetLocalLinearVelocity(LocalLinearVelocity);
-						Module->SetLocalAngularVelocity(LocalAngular);
-					}
-			
+					Chaos::FWritePhysicsObjectInterface_Internal WriteInterface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
+					WriteInterface.WakeUp({ &PhysicsObject, 1 });
 				}
 			}
+
+		}
+
+		if (PhysicsProxy->GetType() == EPhysicsProxyType::SingleParticleProxy)
+		{
+			if (FSingleParticlePhysicsProxy* ParticleProxy = static_cast<FSingleParticlePhysicsProxy*>(PhysicsProxy))
+			{
+				const FPhysicsObjectHandle& PhysicsObject = ParticleProxy->GetPhysicsObject();
+
+				Chaos::FWritePhysicsObjectInterface_Internal WriteInterface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
+				WriteInterface.WakeUp({ &PhysicsObject, 1 });
+			}
+
 		}
 	}
 
-}
-
-void FSimModuleTree::UpdateModuleVelocites(FClusterUnionPhysicsProxy* PhysicsProxy, bool bWake)
-{
-	check(PhysicsProxy);
-	Chaos::EnsureIsInPhysicsThreadContext();
-
-	if (Chaos::FClusterUnionPhysicsProxy::FInternalParticle* ParentParticle = PhysicsProxy->GetParticle_Internal())
+	if (RootParticle)
 	{
-		if (bWake && !SimulationModuleTree.IsEmpty())
-		{
-			const FPhysicsObjectHandle& PhysicsObject = PhysicsProxy->GetPhysicsObjectHandle();
-			
-			Chaos::FWritePhysicsObjectInterface_Internal WriteInterface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
-			WriteInterface.WakeUp( { &PhysicsObject, 1 });
-		}
-
 		// capture the velocities at the start of each sim iteration
 		for (int i = 0; i < SimulationModuleTree.Num(); i++)
 		{
 			if (ISimulationModuleBase* Module = SimulationModuleTree[i].SimModule)
 			{
-				const FTransform BodyTransform(ParentParticle->GetR(), ParentParticle->GetX());
+				const FTransform BodyTransform(RootParticle->GetR(), RootParticle->GetX());
 
 				if (Module->IsBehaviourType(eSimModuleTypeFlags::Velocity))
 				{
-					const Chaos::FClusterUnionPhysicsProxy::FInternalParticle* Particle = nullptr;
-					if (Module->IsClustered())
-					{
-						Particle = ParentParticle;
-					}
-					else
-					{
-						//				Particle = Particles[Module->GetTransformIndex()];
-					}
-
+					Chaos::FPBDRigidParticleHandle* Particle = RootParticle;
 					if (Particle)
 					{
 						const FTransform& OffsetTransform = Module->GetComponentTransform();
@@ -508,20 +505,20 @@ void FSimModuleTree::UpdateModuleVelocites(FClusterUnionPhysicsProxy* PhysicsPro
 	}
 }
 
-void FSimModuleTree::UpdateVehicleState(FClusterUnionPhysicsProxy* PhysicsProxy)
+void FSimModuleTree::UpdateVehicleState(Chaos::FPBDRigidParticleHandle* RootParticle)
 {
-	check(PhysicsProxy);
+	check(RootParticle);
 	Chaos::EnsureIsInPhysicsThreadContext();
 
-	if (Chaos::FClusterUnionPhysicsProxy::FInternalParticle* ParentParticle = PhysicsProxy->GetParticle_Internal())
+	if (RootParticle)
 	{
-		const FTransform BodyTransform(ParentParticle->GetR(), ParentParticle->GetX());
+		const FTransform BodyTransform(RootParticle->GetR(), RootParticle->GetX());
 
 		VehicleState.ForwardDir = BodyTransform.GetUnitAxis(EAxis::X);
 		VehicleState.UpDir = BodyTransform.GetUnitAxis(EAxis::Z);
 		VehicleState.RightDir = BodyTransform.GetUnitAxis(EAxis::Y);
-		VehicleState.ForwardSpeedKmh = Chaos::CmSToKmH(FVector::DotProduct(ParentParticle->GetV(), VehicleState.ForwardDir));
-		VehicleState.AngularVelocityRad = ParentParticle->GetW();
+		VehicleState.ForwardSpeedKmh = Chaos::CmSToKmH(FVector::DotProduct(RootParticle->GetV(), VehicleState.ForwardDir));
+		VehicleState.AngularVelocityRad = RootParticle->GetW();
 	}
 
 }

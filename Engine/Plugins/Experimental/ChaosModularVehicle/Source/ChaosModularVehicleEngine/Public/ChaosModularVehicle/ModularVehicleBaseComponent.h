@@ -64,11 +64,13 @@ struct CHAOSMODULARVEHICLEENGINE_API FModuleAnimationSetup
 {
 	GENERATED_USTRUCT_BODY()
 
-	FModuleAnimationSetup(FName BoneNameIn)
+	FModuleAnimationSetup(FName BoneNameIn, int TransformIndexIn)
 		: BoneName(BoneNameIn)
 		, RotOffset(FRotator::ZeroRotator)
 		, LocOffset(FVector::ZeroVector)
+		, CombinedRotation(FQuat::Identity)
 		, AnimFlags(0)
+		, TransformIndex(TransformIndexIn)
 	{
 	}
 
@@ -76,14 +78,18 @@ struct CHAOSMODULARVEHICLEENGINE_API FModuleAnimationSetup
 		: BoneName(NAME_None)
 		, RotOffset(FRotator::ZeroRotator)
 		, LocOffset(FVector::ZeroVector)
+		, CombinedRotation(FQuat::Identity)
 		, AnimFlags(0)
+		, TransformIndex(INDEX_NONE)
 	{
 	}
 
-	FName BoneName;
+	FName BoneName;		// required for skeletal mesh
 	FRotator RotOffset;
 	FVector LocOffset;
+	FQuat CombinedRotation;
 	uint16 AnimFlags;
+	int TransformIndex; // required for non skeletal mesh case
 };
 
 
@@ -125,7 +131,11 @@ public:
 
 	void ProduceInput(int32 PhysicsStep, int32 NumSteps);
 
-	void CreateAssociatedSimComponents(USceneComponent* AttachedComponent, int ParentIndex, int TransformIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut);
+	// Create sim components hierarchy from parent component - used by original cluster code union path
+	virtual void CreateAssociatedSimComponents(USceneComponent* AttachedComponent, int ParentIndex, int TransformIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut);
+
+	// Create sim components in hierarchy from parent component - used by code path that does not rely on cluster union
+	virtual void CreateIndependentSimComponents(USceneComponent* RootComponent, USceneComponent* AttachedComponent, int ParentIndex, int TransformIndex, Chaos::FSimTreeUpdates& TreeUpdatesOut);
 
 	void PreTickGT(float DeltaTime);
 	void UpdateState(float DeltaTime);
@@ -263,18 +273,32 @@ public:
 	TArray<FModuleAnimationSetup>& AccessModuleAnimationSetups() { return ModuleAnimationSetups; }
 	const TArray<FModuleAnimationSetup>& GetModuleAnimationSetups() const { return ModuleAnimationSetups; }
 
+	void SetPhysicsProxy(IPhysicsProxyBase* PhysicsProxy) { CachedPhysicsProxy = PhysicsProxy; }
+	void SetPhysicsProxyIfNotAlreadySpecified(IPhysicsProxyBase* PhysicsProxy)
+	{ 
+		if (CachedPhysicsProxy == nullptr) 
+		{
+			CachedPhysicsProxy = PhysicsProxy; 
+		}
+	}
+
 protected:
 
 	void CreateVehicleSim();
 	void DestroyVehicleSim();
 	void UpdatePhysicalProperties();
 	void AddOverlappingComponentsToCluster();
-	void AddGeometryCollectionsFromOwnedActor();
+	bool AddGeometryCollectionsFromOwnedActor();
 	void SetupSkeletalAnimationStructure();
 	void AssimilateComponentInputs(TArray<FModuleInputSetup>& OutCombinedInputs);
+	void CacheRootPhysicsObject(IPhysicsProxyBase* Proxy);
+
 	// #TODO reinstate? virtual void GenerateInputModifiers(const TArray<FModuleInputSetup>& CombinedInputConfiguration);
 	// #TODO reinstate? virtual void ApplyInputModifiers(float DeltaTime, const FModuleInputContainer& RawValue);
+	void AddSimulationComponentsFromOwnedActor(); // This version does not require cluster unions or geometry collections as parent components
 
+	virtual void AddComponentToSimulationImpl(UPrimitiveComponent* Component, const TArray<FClusterUnionBoneData>& BonesData, const TArray<FClusterUnionBoneData>& RemovedBoneIDs, bool bIsNew);
+	virtual void RemoveComponentFromSimulationImpl(UPrimitiveComponent* Component, const TArray<FClusterUnionBoneData>& RemovedBonesData);
 
 	void ActionTreeUpdates(Chaos::FSimTreeUpdates* NextTreeUpdates);
 
@@ -282,9 +306,9 @@ protected:
 	int32 FindParentsLastSimComponent(const USceneComponent* AttachedComponent);
 
 	IPhysicsProxyBase* GetPhysicsProxy() const;
+	int GenerateNewGuid();
 
-
-	int32 FindComponentAddOrder(UPrimitiveComponent* InComponent);
+	int32 FindComponentAddOrder(USceneComponent* InComponent);
 	bool FindAndRemoveNextPendingUpdate(int32 NextIndex, Chaos::FSimTreeUpdates* OutData);
 
 	// replicated state of vehicle 
@@ -327,6 +351,13 @@ public:
 
 	void LogInputSetup();
 
+	int AddSimModule(Chaos::ISimulationModuleBase* NewModule, const FTransform& ComponentTransform, int ParentIndex, int TransformIndex);
+	void RemoveSimModule(int ModuleGuid);
+	void FinalizeModuleUpdates();
+
+	void EnableModuleCreationFromActorComponents(bool bEnable) { bEnableModuleCreationFromActorComponents = bEnable; }
+	Chaos::FSimTreeUpdates StoredTreeUpdates;
+
 	TArray<AActor*> ActorsToIgnore;
 	EChaosAsyncVehicleDataType CurAsyncType;
 	FModularVehicleAsyncInput* CurAsyncInput;
@@ -348,7 +379,7 @@ public:
 
 	TArray<FAsyncOutputWrapper> OutputsWaitingOn;
 	TUniquePtr<FPhysicsVehicleOutput> PVehicleOutput;	/* physics simulation data output from the async physics thread */
-	TUniquePtr<FModularVehicleSimulationCU> VehicleSimulationPT;	/* simulation code running on the physics thread async callback */
+	TUniquePtr<FModularVehicleSimulation> VehicleSimulationPT;	/* simulation code running on the physics thread async callback */
 
 private:
 
@@ -359,13 +390,14 @@ private:
 	float PrevSteeringInput = 0.0f;
 
 	int32 LastComponentAddIndex = INDEX_NONE;
-	TMap<TObjectKey<UPrimitiveComponent>, Chaos::FSimTreeUpdates> PendingTreeUpdates;
+	TMap<TObjectKey<USceneComponent>, Chaos::FSimTreeUpdates> PendingTreeUpdates;
 
 	int32 NextConstructionIndex = 0;
 
 	int32 ClusteringCount = 0;
 
 	bool bIsLocallyControlled;
+	bool bEnableModuleCreationFromActorComponents = true;
 
 	TArray<FModuleAnimationSetup> ModuleAnimationSetups;
 
@@ -375,4 +407,7 @@ private:
 	TObjectPtr<UVehicleInputProducerBase> InputProducer = nullptr;
 
 	FModuleInputContainer InputsContainer;
+
+	Chaos::FPhysicsObjectHandle RootPhysicsObject = nullptr;
+	mutable IPhysicsProxyBase* CachedPhysicsProxy = nullptr;
 };

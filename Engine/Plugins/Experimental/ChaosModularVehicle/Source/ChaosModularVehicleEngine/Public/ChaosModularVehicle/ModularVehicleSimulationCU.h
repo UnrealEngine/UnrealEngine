@@ -2,12 +2,15 @@
 
 #pragma once
 
-#include "GeometryCollection/GeometryCollectionComponent.h"
 #include "ChaosModularVehicle/ChaosSimModuleManagerAsyncCallback.h"
 #include "SimModule/SimModuleTree.h"
 #include "SimModule/SimModulesInclude.h"
 #include "ModularVehicleBuilder.h"
+#include "Chaos/ParticleHandle.h"
+#include "Chaos/ParticleHandleFwd.h"
 #include "Misc/TransactionallySafeRWLock.h"
+
+DECLARE_LOG_CATEGORY_EXTERN(LogModularVehicleSim, Log, All);
 
 struct FModularVehicleAsyncInput;
 struct FChaosSimModuleManagerAsyncOutput;
@@ -29,21 +32,22 @@ struct CHAOSMODULARVEHICLEENGINE_API FModularVehicleDebugParams
 namespace Chaos
 {
 	class FClusterUnionPhysicsProxy;
+	class FSingleParticlePhysicsProxy;
 }
 
 
-class CHAOSMODULARVEHICLEENGINE_API FModularVehicleSimulationCU
+class CHAOSMODULARVEHICLEENGINE_API FModularVehicleSimulation
 {
 public:
 	using FInputNameMap = FInputInterface::FInputNameMap;
 
-	FModularVehicleSimulationCU(bool InUsingNetworkPhysicsPrediction, int8 InNetMode)
+	FModularVehicleSimulation(bool InUsingNetworkPhysicsPrediction, int8 InNetMode)
 		: bUsingNetworkPhysicsPrediction(InUsingNetworkPhysicsPrediction)
 		, NetMode(InNetMode)
 	{
 	}
 
-	virtual ~FModularVehicleSimulationCU()
+	virtual ~FModularVehicleSimulation()
 	{
 		SimModuleTree.Reset();
 	}
@@ -55,17 +59,17 @@ public:
 		FTransactionallySafeWriteScopeLock InputConfigLock(InputConfigurationLock);
 		InputNameMap = InNameMap; 
 	}
+	void CacheRootParticle(IPhysicsProxyBase* Proxy);
 
 	/** Update called from Physics Thread */
 	virtual void Simulate(UWorld* InWorld, float DeltaSeconds, const FModularVehicleAsyncInput& InputData, FModularVehicleAsyncOutput& OutputData, IPhysicsProxyBase* Proxy);
-	virtual void Simulate_ClusterUnion(UWorld* InWorld, float DeltaSeconds, const FModularVehicleAsyncInput& InputData, FModularVehicleAsyncOutput& OutputData, Chaos::FClusterUnionPhysicsProxy* Proxy);
+	virtual void SimulateModuleTree(UWorld* InWorld, float DeltaSeconds, const FModularVehicleAsyncInput& InputData, FModularVehicleAsyncOutput& OutputData, IPhysicsProxyBase* Proxy);
 
 	virtual void OnContactModification(Chaos::FCollisionContactModifier& Modifier, IPhysicsProxyBase* Proxy);
 
-	void ApplyDeferredForces(FGeometryCollectionPhysicsProxy* RigidHandle);
-	void ApplyDeferredForces(Chaos::FClusterUnionPhysicsProxy* Proxy);
+	void ApplyDeferredForces(IPhysicsProxyBase* Proxy);
 
-	void PerformAdditionalSimWork(UWorld* InWorld, const FModularVehicleAsyncInput& InputData, Chaos::FClusterUnionPhysicsProxy* Proxy, Chaos::FAllInputs& AllInputs);
+	void PerformAdditionalSimWork(UWorld* InWorld, const FModularVehicleAsyncInput& InputData, IPhysicsProxyBase* Proxy, Chaos::FAllInputs& AllInputs);
 
 	void FillOutputState(FModularVehicleAsyncOutput& Output);
 
@@ -89,4 +93,7 @@ public:
 
 	int8 NetMode;
 
+	Chaos::FPBDRigidParticleHandle* RootParticle = nullptr; // cached root particle
+
 };
+

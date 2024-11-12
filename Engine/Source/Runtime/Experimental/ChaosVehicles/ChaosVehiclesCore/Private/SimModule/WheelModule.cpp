@@ -206,20 +206,20 @@ namespace Chaos
 		IntegrateAngularVelocity(DeltaTime, Setup().WheelInertia, Setup().MaxRotationVel);
 	}
 
-	void FWheelSimModule::Animate(Chaos::FClusterUnionPhysicsProxy* Proxy)
+	void FWheelSimModule::Animate()
 	{
-		if (Proxy)
-		{
-			if (FPBDRigidClusteredParticleHandle* ClusterChild = GetClusterParticle(Proxy))
-			{
-				float Direction = Setup().ReverseDirection ? -1.0f : 1.0f;
-				FQuat Rot = (Setup().Axis == Chaos::EWheelAxis::Y) ? FQuat(FVector(1, 0, 0), -GetAngularPosition() * Direction) : FQuat(FVector(0, 1, 0), GetAngularPosition() * Direction);
-				FQuat Steer = FQuat(FVector(0, 0, 1), FMath::DegreesToRadians(GetSteerAngleDegrees()));
+		float Direction = Setup().ReverseDirection ? -1.0f : 1.0f;
+		FQuat Rot = (Setup().Axis == Chaos::EWheelAxis::Y) ? FQuat(FVector(1, 0, 0), -GetAngularPosition() * Direction) : FQuat(FVector(0, 1, 0), GetAngularPosition() * Direction);
+		FQuat Steer = FQuat(FVector(0, 0, 1), FMath::DegreesToRadians(GetSteerAngleDegrees()));
 
-				FTransform InitialTransform = GetInitialParticleTransform();
-				ClusterChild->ChildToParent().SetRotation(InitialTransform.GetRotation() * Steer * Rot);
-			}
-		}
+		float AngularPositionDegrees = -AngularPosition * 180.0f / PI;
+		float SteeringAngleDegrees = SteerAngleDegrees;
+
+		AnimationData.AnimFlags = EAnimationFlags::AnimateRotation;
+		AnimationData.AnimationRotOffset.Pitch = AngularPositionDegrees;
+		AnimationData.AnimationRotOffset.Yaw = SteeringAngleDegrees;
+		AnimationData.CombinedRotation = (Steer * Rot);
+
 	}
 
 	bool FWheelSimModule::GetDebugString(FString& StringOut) const
@@ -245,10 +245,6 @@ namespace Chaos
 			RPM = Sim->GetRPM();
 			AngularPositionDegrees = -Sim->AngularPosition * 180.0f / PI;
 			SteeringAngleDegrees = Sim->SteerAngleDegrees;
-
-			AnimFlags = EAnimationFlags::AnimateRotation;
-			AnimationRotOffset.Pitch = AngularPositionDegrees;
-			AnimationRotOffset.Yaw = SteeringAngleDegrees;
 		}
 	}
 

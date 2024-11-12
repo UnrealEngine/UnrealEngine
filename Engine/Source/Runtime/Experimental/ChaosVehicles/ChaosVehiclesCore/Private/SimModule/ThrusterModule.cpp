@@ -32,15 +32,10 @@ namespace Chaos
 		AddLocalForceAtPosition(Steer.RotateVector(Force), Setup().ForceOffset, true, false, false, FColor::Magenta);
 	}
 
-	void FThrusterSimModule::Animate(Chaos::FClusterUnionPhysicsProxy* Proxy)
+	void FThrusterSimModule::Animate()
 	{
-		if (FPBDRigidClusteredParticleHandle* ClusterChild = GetClusterParticle(Proxy))
-		{
-			FQuat Steer = FQuat(Setup().SteeringAxis, FMath::DegreesToRadians(SteerAngleDegrees));
-
-			ClusterChild->ChildToParent().SetRotation(GetInitialParticleTransform().GetRotation() * Steer);
-		}
-
+		AnimationData.AnimFlags = EAnimationFlags::AnimateRotation;
+		AnimationData.AnimationRotOffset.Yaw = SteerAngleDegrees;
 	}
 
 } // namespace Chaos

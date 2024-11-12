@@ -15,7 +15,7 @@ void ISimulationModuleBase::AddLocalForceAtPosition(const FVector& Force, const 
 	AppliedForce = Force;
 	if (SimModuleTree)
 	{
-		SimModuleTree->AccessDeferredForces().Add(FDeferredForcesModular::FApplyForceAtPositionData(ComponentTransform, TransformIndex, ParticleIdx.Idx, Force, Position, bAllowSubstepping, bIsLocalForce, bLevelSlope, DebugColorIn));
+		SimModuleTree->AccessDeferredForces().Add(FDeferredForcesModular::FApplyForceAtPositionData(ComponentTransform, TransformIndex, ParticleIdx.Idx, Force, GetParentRelativeTransform().GetTranslation()+Position, bAllowSubstepping, bIsLocalForce, bLevelSlope, DebugColorIn));
 	}
 }
 
@@ -33,7 +33,7 @@ void ISimulationModuleBase::AddLocalForce(const FVector& Force, bool bAllowSubst
 	AppliedForce = Force;
 	if (SimModuleTree)
 	{
-		SimModuleTree->AccessDeferredForces().Add(FDeferredForcesModular::FApplyForceData(ComponentTransform, TransformIndex, ParticleIdx.Idx, Force, bAllowSubstepping, bIsLocalForce, bLevelSlope, DebugColorIn));
+		SimModuleTree->AccessDeferredForces().Add(FDeferredForcesModular::FApplyForceAtPositionData(ComponentTransform, TransformIndex, ParticleIdx.Idx, Force, GetParentRelativeTransform().GetTranslation(), bAllowSubstepping, bIsLocalForce, bLevelSlope, DebugColorIn));
 	}
 }
 
@@ -68,7 +68,7 @@ FVehicleBlackboard* ISimulationModuleBase::GetSimBlackboard()
 	return SimModuleTree ? SimModuleTree->GetSimBlackboard() : nullptr;
 }
 
-FPBDRigidClusteredParticleHandle* ISimulationModuleBase::GetClusterParticle(Chaos::FClusterUnionPhysicsProxy* Proxy)
+FPBDRigidClusteredParticleHandle* ISimulationModuleBase::GetClusterParticle(FClusterUnionPhysicsProxy* Proxy)
 { 
 	if (ParticleIdx.IsValid() && CachedParticle && (CachedParticle->UniqueIdx() == ParticleIdx))
 	{
@@ -113,9 +113,9 @@ FPBDRigidParticleHandle* ISimulationModuleBase::GetParticleFromUniqueIndex(int32
 
 void ISimulationModuleBase::SetAnimationData(const FName& BoneNameIn, const FVector& AnimationOffsetIn, int AnimationSetupIndexIn)
 {
-	BoneName = BoneNameIn;
+	AnimationData.BoneName = BoneNameIn;
+	AnimationData.AnimationSetupIndex = AnimationSetupIndexIn;
 	AnimationOffset = AnimationOffsetIn;
-	AnimationSetupIndex = AnimationSetupIndexIn;
 }
 
 bool ISimulationModuleBase::GetDebugString(FString& StringOut) const
@@ -143,7 +143,8 @@ void FSimOutputData::FillOutputState(const ISimulationModuleBase* SimModule)
 {
 	if (SimModule)
 	{
-		AnimationSetupIndex = SimModule->AnimationSetupIndex;
+		AnimationData = SimModule->GetAnimationData();
+		AnimationData.AnimationLocOffset += SimModule->GetAnimationOffset();
 	}
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -157,16 +158,17 @@ void FSimOutputData::FillOutputState(const ISimulationModuleBase* SimModule)
 
 void FSimOutputData::Lerp(const FSimOutputData& InCurrent, const FSimOutputData& InNext, float Alpha)
 {
-	AnimationSetupIndex = InNext.AnimationSetupIndex;
-	AnimFlags = InNext.AnimFlags;
-	if (AnimFlags & EAnimationFlags::AnimatePosition)
+	AnimationData.AnimationSetupIndex = InNext.AnimationData.AnimationSetupIndex;
+	AnimationData.AnimFlags = InNext.AnimationData.AnimFlags;
+	AnimationData.CombinedRotation = InNext.AnimationData.CombinedRotation;
+	if (AnimationData.AnimFlags & EAnimationFlags::AnimatePosition)
 	{
-		AnimationLocOffset = FMath::Lerp(InCurrent.AnimationLocOffset, InNext.AnimationLocOffset, Alpha);
+		AnimationData.AnimationLocOffset = FMath::Lerp(InCurrent.AnimationData.AnimationLocOffset, InNext.AnimationData.AnimationLocOffset, Alpha);
 	}
 
-	if (AnimFlags & EAnimationFlags::AnimateRotation)
+	if (AnimationData.AnimFlags & EAnimationFlags::AnimateRotation)
 	{
-		AnimationRotOffset = FMath::Lerp(InCurrent.AnimationRotOffset, InNext.AnimationRotOffset, Alpha);
+		AnimationData.AnimationRotOffset = FMath::Lerp(InCurrent.AnimationData.AnimationRotOffset, InNext.AnimationData.AnimationRotOffset, Alpha);
 	}
 }
 

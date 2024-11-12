@@ -200,15 +200,7 @@ void FModularVehicleAsyncInput::ApplyDeferredForces() const
 {
 	if (Vehicle && Proxy && Vehicle->VehicleSimulationPT)
 	{
-		if (Proxy->GetType() == EPhysicsProxyType::ClusterUnionProxy)
-		{
-			Vehicle->VehicleSimulationPT->ApplyDeferredForces(static_cast<Chaos::FClusterUnionPhysicsProxy*>(Proxy));
-		}
-		else if (Proxy->GetType() == EPhysicsProxyType::GeometryCollectionType)
-		{
-			Vehicle->VehicleSimulationPT->ApplyDeferredForces(static_cast<FGeometryCollectionPhysicsProxy*>(Proxy));
-		}
-
+		Vehicle->VehicleSimulationPT->ApplyDeferredForces(Proxy);
 	}
 
 }
@@ -220,7 +212,7 @@ void FModularVehicleAsyncInput::ProcessInputs()
 		return;
 	}
 
-	FModularVehicleSimulationCU* VehicleSim = GetVehicle()->VehicleSimulationPT.Get();
+	FModularVehicleSimulation* VehicleSim = GetVehicle()->VehicleSimulationPT.Get();
 
 	if (VehicleSim == nullptr || !GetVehicle()->bUsingNetworkPhysicsPrediction || GetVehicle()->GetWorld() == nullptr)
 	{
@@ -264,7 +256,7 @@ void FNetworkModularVehicleInputs::ApplyData(UActorComponent* NetworkComponent) 
 	{
 		if (UModularVehicleBaseComponent* ModularBaseComponent = Cast<UModularVehicleBaseComponent>(NetworkComponent))
 		{
-			if (FModularVehicleSimulationCU* VehicleSimulation = ModularBaseComponent->VehicleSimulationPT.Get())
+			if (FModularVehicleSimulation* VehicleSimulation = ModularBaseComponent->VehicleSimulationPT.Get())
 			{
 				VehicleSimulation->VehicleInputs = VehicleInputs;
 			}
@@ -278,7 +270,7 @@ void FNetworkModularVehicleInputs::BuildData(const UActorComponent* NetworkCompo
 	{
 		if (const UModularVehicleBaseComponent* ModularBaseComponent = Cast<const UModularVehicleBaseComponent>(NetworkComponent))
 		{
-			if (const FModularVehicleSimulationCU* VehicleSimulation = ModularBaseComponent->VehicleSimulationPT.Get())
+			if (const FModularVehicleSimulation* VehicleSimulation = ModularBaseComponent->VehicleSimulationPT.Get())
 			{
 				VehicleInputs = VehicleSimulation->VehicleInputs;
 			}
@@ -404,7 +396,7 @@ void FNetworkModularVehicleStates::ApplyData(UActorComponent* NetworkComponent) 
 {
 	if (UModularVehicleBaseComponent* ModularBaseComponent = Cast<UModularVehicleBaseComponent>(NetworkComponent))
 	{
-		if (FModularVehicleSimulationCU* VehicleSimulation = ModularBaseComponent->VehicleSimulationPT.Get())
+		if (FModularVehicleSimulation* VehicleSimulation = ModularBaseComponent->VehicleSimulationPT.Get())
 		{
 			VehicleSimulation->AccessSimComponentTree()->SetSimState(ModuleData);
 		}
@@ -415,7 +407,7 @@ void FNetworkModularVehicleStates::BuildData(const UActorComponent* NetworkCompo
 {
 	if (NetworkComponent)
 	{
-		if (const FModularVehicleSimulationCU* VehicleSimulation = Cast<const UModularVehicleBaseComponent>(NetworkComponent)->VehicleSimulationPT.Get())
+		if (const FModularVehicleSimulation* VehicleSimulation = Cast<const UModularVehicleBaseComponent>(NetworkComponent)->VehicleSimulationPT.Get())
 		{
 			VehicleSimulation->GetSimComponentTree()->SetNetState(ModuleData);
 		}

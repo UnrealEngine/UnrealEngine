@@ -146,7 +146,7 @@ namespace Chaos
 
 		virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) override;
 
-		virtual void Animate(Chaos::FClusterUnionPhysicsProxy* Proxy) override;
+		virtual void Animate() override;
 
 		virtual bool IsBehaviourType(eSimModuleTypeFlags InType) const override { return (InType & TorqueBased) || (InType & Velocity); }
 

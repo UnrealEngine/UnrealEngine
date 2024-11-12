@@ -333,7 +333,50 @@ void FDeferredForcesModular::Apply(TArray<Chaos::FPBDRigidParticleHandle*>& Part
 	ApplyTorqueDatas.Empty();
 }
 
+void FDeferredForcesModular::Apply(Chaos::FPBDRigidParticleHandle* RigidHandle)
+{
+	if (!GCoreModularVehicleDebugParams.DisableForces)
+	{
+		FTransform RelativeTransform;
 
+		for (const FApplyForceData& Data : ApplyForceDatas)
+		{
+			if (RigidHandle)
+			{
+				AddForce(RigidHandle, Data, RelativeTransform);
+			}
+		}
+
+		for (const FApplyForceAtPositionData& Data : ApplyForceAtCOMDatas)
+		{
+			if (RigidHandle)
+			{
+				AddForceAtCOM(RigidHandle, Data);
+			}
+		}
+
+		for (const FApplyForceAtPositionData& Data : ApplyForceAtPositionDatas)
+		{
+			if (RigidHandle)
+			{
+				AddForceAtPosition(RigidHandle, Data, RelativeTransform);
+			}
+		}
+
+		for (const FAddTorqueInRadiansData& Data : ApplyTorqueDatas)
+		{
+			if (RigidHandle)
+			{
+				AddTorque(RigidHandle, Data, RelativeTransform);
+			}
+		}
+	}
+
+	ApplyForceDatas.Empty();
+	ApplyForceAtCOMDatas.Empty();
+	ApplyForceAtPositionDatas.Empty();
+	ApplyTorqueDatas.Empty();
+}
 
 void AddForce_Implementation(Chaos::FPBDRigidParticleHandle* RigidHandle, const FTransform& ParticleOffsetTransform, const FVector& LocalForce, const FTransform& OffsetTransform, bool bLevelSlope, const FColor& DebugColor)
 {

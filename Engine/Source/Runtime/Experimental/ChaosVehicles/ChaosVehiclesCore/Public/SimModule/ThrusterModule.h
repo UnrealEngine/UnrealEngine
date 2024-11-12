@@ -58,7 +58,7 @@ namespace Chaos
 
 		virtual void Simulate(float DeltaTime, const FAllInputs& Inputs, FSimModuleTree& VehicleModuleSystem) override;
 
-		virtual void Animate(Chaos::FClusterUnionPhysicsProxy* Proxy) override;
+		virtual void Animate() override;
 
 		float GetSteerAngleDegrees() const { return SteerAngleDegrees; }
 
