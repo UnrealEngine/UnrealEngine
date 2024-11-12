@@ -718,6 +718,9 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 			OperationData.InFilterMetadata->AddAttributesFiltered(OriginalParamData->Metadata, TSet<FName>(), EPCGMetadataFilterMode::ExcludeAttributes);
 			OperationData.OutFilterMetadata->AddAttributesFiltered(OriginalParamData->Metadata, TSet<FName>(), EPCGMetadataFilterMode::ExcludeAttributes);
 
+			// Will be set individually in batches
+			OperationData.FilterBitArray.SetNumUninitialized(OriginalParamData->Metadata ? OriginalParamData->Metadata->GetItemCountForChild() : 0);
+
 			InFilterData = InFilterParamData;
 			OutFilterData = OutFilterParamData;
 		}
@@ -808,26 +811,12 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 					return false;
 				}
 
-				auto AddElement = [&OperationData](bool bInFilter, int32 Index)
-				{
-					if (OperationData.bIsInputPointData)
-					{
-						OperationData.FilterBitArray[Index] = bInFilter;
-					}
-					else
-					{
-						UPCGMetadata* Metadata = bInFilter ? OperationData.InFilterMetadata : OperationData.OutFilterMetadata;
-						check(Metadata && OperationData.OriginalMetadata);
-						PCGMetadataEntryKey EntryKey = Metadata->AddEntry();
-						Metadata->SetAttributes(Index, OperationData.OriginalMetadata, EntryKey);
-					}
-				};
-
+				check(Range == 0 || OperationData.FilterBitArray.IsValidIndex(StartIndex + Range - 1));
 				for (int32 j = 0; j < Range; ++j)
 				{
 					if (bShouldSample && SkipTests[j])
 					{
-						AddElement(true, StartIndex + j);
+						OperationData.FilterBitArray[StartIndex + j] = true;
 						continue;
 					}
 
@@ -835,14 +824,7 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 						PCGAttributeFilterHelpers::ApplyRange(TargetValues[j], FirstThresholdValues[j], SecondThresholdValues[j], FirstThreshold.bInclusive, SecondThreshold->bInclusive) : 
 						PCGAttributeFilterHelpers::ApplyCompare(TargetValues[j], FirstThresholdValues[j], Operator));
 
-					if (bShouldKeep)
-					{
-						AddElement(true, StartIndex + j);
-					}
-					else
-					{
-						AddElement(false, StartIndex + j);
-					}
+					OperationData.FilterBitArray[StartIndex + j] = bShouldKeep;
 				}
 			}
 
@@ -871,6 +853,39 @@ bool FPCGAttributeFilterElementBase::DoFiltering(FPCGContext* Context, EPCGAttri
 					{
 						OperationData.OutFilterPoints->Add((*OperationData.OriginalPoints)[Index]);
 					}
+				}
+			}
+			else
+			{
+				check(OperationData.OriginalMetadata);
+
+				if (!OperationData.FilterBitArray.IsEmpty())
+				{
+					check(OperationData.FilterBitArray.Num() == OperationData.OriginalMetadata->GetItemCountForChild())
+
+					TArray<PCGMetadataEntryKey, TInlineAllocator<256>> InEntryKeys;
+					TArray<PCGMetadataEntryKey, TInlineAllocator<256>> OutEntryKeys;
+
+					const int32 NumInFilterMetadata = OperationData.FilterBitArray.CountSetBits();
+					const int32 NumOutFilterMetadata = OperationData.OriginalMetadata->GetItemCountForChild() - NumInFilterMetadata;
+
+					InEntryKeys.Reserve(NumInFilterMetadata);
+					OutEntryKeys.Reserve(NumOutFilterMetadata);
+
+					for (int32 Index = 0; Index < OperationData.FilterBitArray.Num(); ++Index)
+					{
+						if (OperationData.FilterBitArray[Index])
+						{
+							InEntryKeys.Add(Index);
+						}
+						else
+						{
+							OutEntryKeys.Add(Index);
+						}
+					}
+
+					OperationData.InFilterMetadata->SetAttributes(InEntryKeys, OperationData.OriginalMetadata, /*InOutOptionalKeys=*/nullptr, Context);
+					OperationData.OutFilterMetadata->SetAttributes(OutEntryKeys, OperationData.OriginalMetadata, /*InOutOptionalKeys=*/nullptr, Context);
 				}
 			}
 

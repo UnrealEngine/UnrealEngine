@@ -1374,7 +1374,7 @@ void UPCGMetadata::SetPointAttributes(const TArrayView<const FPCGPoint>& InPoint
 
 void UPCGMetadata::SetAttributes(const TArrayView<const PCGMetadataEntryKey>& InOriginalKeys, const UPCGMetadata* InMetadata, const TArrayView<PCGMetadataEntryKey>* InOutOptionalKeys, FPCGContext* OptionalContext)
 {
-	if (!InMetadata || InMetadata->GetAttributeCount() == 0 || GetAttributeCount() == 0)
+	if (!InMetadata || InMetadata->GetAttributeCount() == 0 || GetAttributeCount() == 0 || InOriginalKeys.IsEmpty())
 	{
 		return;
 	}
@@ -1414,6 +1414,7 @@ void UPCGMetadata::SetAttributes(const TArrayView<const PCGMetadataEntryKey>& In
 	}
 	else
 	{
+		InKeys.Append(InOriginalKeys);
 		OutKeys.Init(PCGInvalidEntryKey, InOriginalKeys.Num());
 	}
 
