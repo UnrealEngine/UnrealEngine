@@ -1665,7 +1665,7 @@ private:
             {
                 TSRef<CExprInvocation> IrNode = NewIrNode<CExprInvocation>(
                     AstNode._CallsiteBracketStyle,
-                    Move(IrCallee),
+                    IrCallee, // Don't move IrCallee since if the ResultType coercion fails, we'll use it below.
                     Move(CoercedIrArgument.AsRef()));
                 IrNode->SetResolvedCalleeType(AstNode.GetResolvedCalleeType());
                 IrNode->SetResultType(&PrototypeCalleeType->GetReturnType());

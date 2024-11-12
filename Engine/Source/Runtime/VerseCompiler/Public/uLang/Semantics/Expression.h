@@ -1403,24 +1403,20 @@ public:
     };
     EBracketingStyle _CallsiteBracketStyle = EBracketingStyle::Undefined;
 
-    CExprInvocation(EBracketingStyle CallsiteBracketStyle, TSRef<CExpressionBase>&& Callee, TSRef<CExpressionBase>&& Argument)
+    template<typename TCallee, typename TArgument>
+    CExprInvocation(EBracketingStyle CallsiteBracketStyle, TCallee&& Callee, TArgument&& Argument)
         : _CallsiteBracketStyle(CallsiteBracketStyle)
-        , _Callee(Move(Callee))
-        , _Argument(Move(Argument))
+        , _Callee(ForwardArg<TCallee>(Callee))
+        , _Argument(ForwardArg<TArgument>(Argument))
     {}
 
-    CExprInvocation(EBracketingStyle CallsiteBracketStyle, const TSRef<CExpressionBase>& Callee, const TSRef<CExpressionBase>& Argument)
-        : _CallsiteBracketStyle(CallsiteBracketStyle)
-        , _Callee(Callee)
-        , _Argument(Argument)
-    {}
-
+    template<typename TCallee, typename TArgument>
     CExprInvocation(EBracketingStyle CallsiteBracketStyle,
-                    const TSRef<CExpressionBase>& Callee,
-                    const TSRef<CExpressionBase>& Argument,
+                    TCallee&& Callee,
+                    TArgument&& Argument,
                     const CFunctionType* ResolvedCalleeType,
                     const CTypeBase* ResultType)
-     : CExprInvocation(CallsiteBracketStyle, Callee, Argument)
+     : CExprInvocation(CallsiteBracketStyle, ForwardArg<TCallee>(Callee), ForwardArg<TArgument>(Argument))
     {
         SetResolvedCalleeType(ResolvedCalleeType);
         SetResultType(ResultType);
