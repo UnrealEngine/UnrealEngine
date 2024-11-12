@@ -12,6 +12,7 @@
 #include "Video/VideoDecoder.h"
 
 #include "epic_rtc/core/video/video_decoder.h"
+#include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
 #include <atomic>
 #include <type_traits>
@@ -62,7 +63,7 @@ namespace UE::PixelStreaming2
 	};
 
 	template <std::derived_from<FVideoResource> TVideoResource>
-	class TEpicRtcVideoDecoder : public EpicRtcVideoDecoderInterface, public TRefCountingMixin<TEpicRtcVideoDecoder<TVideoResource>>
+	class TEpicRtcVideoDecoder : public EpicRtcVideoDecoderInterface
 	{
 	public:
 		TEpicRtcVideoDecoder(EpicRtcVideoCodecInfoInterface* CodecInfo);
@@ -97,9 +98,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<TEpicRtcVideoDecoder>::AddRef(); }
-		virtual uint32_t Release() override final { return TRefCountingMixin<TEpicRtcVideoDecoder>::Release(); }
-		virtual uint32_t Count() const override final { return TRefCountingMixin<TEpicRtcVideoDecoder>::GetRefCount(); }
+		EPICRTC_REFCOUNT_INTERFACE_IN_PLACE
 		// End EpicRtcRefCountInterface
 	};
 } // namespace UE::PixelStreaming2

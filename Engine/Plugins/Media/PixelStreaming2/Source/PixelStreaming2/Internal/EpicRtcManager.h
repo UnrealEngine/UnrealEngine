@@ -8,6 +8,7 @@
 #include "EpicRtcRoomObserver.h"
 #include "EpicRtcSessionObserver.h"
 #include "EpicRtcVideoTrackObserverFactory.h"
+#include "Templates/RefCounting.h"
 
 #include "epic_rtc/core/conference.h"
 #include "epic_rtc/core/room.h"

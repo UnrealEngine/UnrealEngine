@@ -5,6 +5,7 @@
 #include "PixelCaptureBufferI420.h"
 
 #include "epic_rtc/core/video/video_buffer.h"
+#include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
 namespace UE::PixelStreaming2
 {
@@ -40,9 +41,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcVideoBufferI420>::AddRef(); }
-		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcVideoBufferI420>::Release(); }
-		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcVideoBufferI420>::GetRefCount(); }
+		EPICRTC_REFCOUNT_INTERFACE_IN_PLACE
 		// End EpicRtcRefCountInterface
 
 	private:

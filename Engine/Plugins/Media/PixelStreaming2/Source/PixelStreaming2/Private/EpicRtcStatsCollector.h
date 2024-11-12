@@ -7,10 +7,11 @@
 #include "Templates/SharedPointer.h"
 
 #include "epic_rtc/core/stats.h"
+#include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
 namespace UE::PixelStreaming2
 {
-	class FEpicRtcStatsCollector : public EpicRtcStatsCollectorCallbackInterface, public TRefCountingMixin<FEpicRtcStatsCollector>
+	class FEpicRtcStatsCollector : public EpicRtcStatsCollectorCallbackInterface
 	{
 	public:
 		FEpicRtcStatsCollector() = default;
@@ -21,10 +22,9 @@ namespace UE::PixelStreaming2
 		// End EpicRtcStatsCollectorCallbackInterface interface
 
 		// Begin EpicRtcRefCountInterface
-		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcStatsCollector>::AddRef(); }
-		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcStatsCollector>::Release(); }
-		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcStatsCollector>::GetRefCount(); }
+		EPICRTC_REFCOUNT_INTERFACE_IN_PLACE
 		// End EpicRtcStatsCollectorCallbackInterface interface
+	public:
 
 		DECLARE_EVENT_TwoParams(FEpicRtcStatsCollector, FOnStatsReady, const FString&, const EpicRtcConnectionStats&);
 		FOnStatsReady OnStatsReady;

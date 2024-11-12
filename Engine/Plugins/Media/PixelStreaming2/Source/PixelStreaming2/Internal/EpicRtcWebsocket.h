@@ -6,12 +6,13 @@
 #include "Tickable.h"
 
 #include "epic_rtc/plugins/signalling/websocket.h"
+#include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
 class IWebSocket;
 
 namespace UE::PixelStreaming2
 {
-	class PIXELSTREAMING2_API FEpicRtcWebsocket : public EpicRtcWebsocketInterface, public FTickableGameObject, public TRefCountingMixin<FEpicRtcWebsocket>
+	class PIXELSTREAMING2_API FEpicRtcWebsocket : public EpicRtcWebsocketInterface, public FTickableGameObject
 	{
 	public:
 		FEpicRtcWebsocket(bool bKeepAlive = true, TSharedPtr<IWebSocket> WebSocket = nullptr);
@@ -58,9 +59,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcWebsocket>::AddRef(); }
-		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcWebsocket>::Release(); }
-		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcWebsocket>::GetRefCount(); }
+		EPICRTC_REFCOUNT_INTERFACE_IN_PLACE
 		// End EpicRtcRefCountInterface
 	};
 

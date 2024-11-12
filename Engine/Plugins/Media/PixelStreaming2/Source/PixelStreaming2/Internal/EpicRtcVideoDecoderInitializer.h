@@ -6,11 +6,12 @@
 #include "Video/VideoConfig.h"
 
 #include "epic_rtc/core/video/video_decoder.h"
+#include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
 namespace UE::PixelStreaming2
 {
 
-	class PIXELSTREAMING2_API FEpicRtcVideoDecoderInitializer : public EpicRtcVideoDecoderInitializerInterface, public TRefCountingMixin<FEpicRtcVideoDecoderInitializer>
+	class PIXELSTREAMING2_API FEpicRtcVideoDecoderInitializer : public EpicRtcVideoDecoderInitializerInterface
 	{
 	public:
 		FEpicRtcVideoDecoderInitializer() = default;
@@ -27,9 +28,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcVideoDecoderInitializer>::AddRef(); }
-		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcVideoDecoderInitializer>::Release(); }
-		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcVideoDecoderInitializer>::GetRefCount(); }
+		EPICRTC_REFCOUNT_INTERFACE_IN_PLACE
 		// End EpicRtcRefCountInterface
 	};
 

@@ -141,7 +141,7 @@ namespace UE::PixelStreaming2
 		bool bConnected = false;
 	};
 
-	class FMockWebSocketFactory : public EpicRtcWebsocketFactoryInterface, public TRefCountingMixin<FMockWebSocketFactory>
+	class FMockWebSocketFactory : public EpicRtcWebsocketFactoryInterface
 	{
 	public:
 		~FMockWebSocketFactory()
@@ -181,9 +181,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FMockWebSocketFactory>::AddRef(); }
-		virtual uint32_t Release() override final { return TRefCountingMixin<FMockWebSocketFactory>::Release(); }
-		virtual uint32_t Count() const override final { return TRefCountingMixin<FMockWebSocketFactory>::GetRefCount(); }
+		EPICRTC_REFCOUNT_INTERFACE_IN_PLACE
 		// End EpicRtcRefCountInterface
 
 	private:

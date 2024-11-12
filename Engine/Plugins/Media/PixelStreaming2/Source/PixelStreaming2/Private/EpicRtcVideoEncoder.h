@@ -15,11 +15,12 @@
 #include "Video/VideoEncoder.h"
 
 #include "epic_rtc/core/video/video_encoder.h"
+#include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
 namespace UE::PixelStreaming2
 {
 	template <std::derived_from<FVideoResource> TVideoResource>
-	class TEpicRtcVideoEncoder : public EpicRtcVideoEncoderInterface, public TRefCountingMixin<TEpicRtcVideoEncoder<TVideoResource>>
+	class TEpicRtcVideoEncoder : public EpicRtcVideoEncoderInterface
 	{
 	public:
 		TEpicRtcVideoEncoder(EpicRtcVideoCodecInfoInterface* InCodecInfo);
@@ -72,9 +73,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<TEpicRtcVideoEncoder>::AddRef(); }
-		virtual uint32_t Release() override final { return TRefCountingMixin<TEpicRtcVideoEncoder>::Release(); }
-		virtual uint32_t Count() const override final { return TRefCountingMixin<TEpicRtcVideoEncoder>::GetRefCount(); }
+		EPICRTC_REFCOUNT_INTERFACE_IN_PLACE
 		// End EpicRtcRefCountInterface
 	};
 } // namespace UE::PixelStreaming2

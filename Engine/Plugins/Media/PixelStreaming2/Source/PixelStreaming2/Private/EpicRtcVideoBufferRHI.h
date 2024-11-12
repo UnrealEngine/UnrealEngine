@@ -5,10 +5,11 @@
 #include "Video/Resources/VideoResourceRHI.h"
 
 #include "epic_rtc/core/video/video_buffer.h"
+#include "epic_rtc_helper/memory/ref_count_impl_helper.h"
 
 namespace UE::PixelStreaming2
 {
-	class FEpicRtcVideoBufferRHI : public EpicRtcVideoBufferInterface, public TRefCountingMixin<FEpicRtcVideoBufferRHI>
+	class FEpicRtcVideoBufferRHI : public EpicRtcVideoBufferInterface
 	{
 	public:
 		FEpicRtcVideoBufferRHI(TSharedPtr<FVideoResourceRHI> VideoResourceRHI)
@@ -50,9 +51,7 @@ namespace UE::PixelStreaming2
 
 	public:
 		// Begin EpicRtcRefCountInterface
-		virtual FReturnedRefCountValue AddRef() override final { return TRefCountingMixin<FEpicRtcVideoBufferRHI>::AddRef(); }
-		virtual uint32_t Release() override final { return TRefCountingMixin<FEpicRtcVideoBufferRHI>::Release(); }
-		virtual uint32_t Count() const override final { return TRefCountingMixin<FEpicRtcVideoBufferRHI>::GetRefCount(); }
+		EPICRTC_REFCOUNT_INTERFACE_IN_PLACE
 		// End EpicRtcRefCountInterface
 
 	private:
