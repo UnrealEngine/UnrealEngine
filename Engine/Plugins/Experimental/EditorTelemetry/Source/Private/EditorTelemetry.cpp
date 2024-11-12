@@ -307,12 +307,54 @@ void FEditorTelemetry::RecordEvent_VirtualAssets(const FString& Context, TArray<
 	}
 }
 
+void FEditorTelemetry::RecordEvent_MemoryLLM(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes)
+{
+#if ENABLE_LOW_LEVEL_MEM_TRACKER
+	if (FStudioTelemetry::Get().IsSessionRunning())
+	{
+		auto RecordLLMMemoryEvent = [&Attributes](const FString& Context, const FString& TagSet, TMap<FName, uint64>& LLMTrackedMemoryMap)
+			{
+				for (TMap<FName, uint64>::TConstIterator It(LLMTrackedMemoryMap); It; ++It)
+				{
+					const int SchemaVersion = 2;
+
+					TArray<FAnalyticsEventAttribute> EventAttributes = Attributes;
+
+					EventAttributes.Emplace(TEXT("SchemaVersion"), SchemaVersion);
+					EventAttributes.Emplace(TEXT("Context"), Context);
+					EventAttributes.Emplace(TEXT("TagSet"), TagSet);
+					EventAttributes.Emplace(TEXT("Name"), It->Key);
+					EventAttributes.Emplace(TEXT("Size"), It->Value);
+
+					FStudioTelemetry::Get().RecordEvent("Core.Memory.LLM", EventAttributes);
+				}
+			};
+
+		// None TagSet
+		TMap<FName, uint64> LLMTrackedNoneMemory;
+		FLowLevelMemTracker::Get().GetTrackedTagsNamesWithAmount(LLMTrackedNoneMemory, ELLMTracker::Default, ELLMTagSet::None);
+		RecordLLMMemoryEvent(Context, TEXT("None"), LLMTrackedNoneMemory);
+
+		// AssetClasses TagSet
+		TMap<FName, uint64> LLMTrackedAssetClassesMemory;
+		FLowLevelMemTracker::Get().GetTrackedTagsNamesWithAmount(LLMTrackedAssetClassesMemory, ELLMTracker::Default, ELLMTagSet::AssetClasses);
+		RecordLLMMemoryEvent(Context, TEXT("AssetClasses"), LLMTrackedAssetClassesMemory);
+
+		// Asset TagSet	
+		TMap<FName, uint64> LLMTrackedAssetMemory;
+		FLowLevelMemTracker::Get().GetTrackedTagsNamesWithAmount(LLMTrackedAssetMemory, ELLMTracker::Default, ELLMTagSet::Assets);
+		RecordLLMMemoryEvent(Context, TEXT("Assets"), LLMTrackedAssetMemory);
+	}
+#endif
+}
+
 void FEditorTelemetry::RecordEvent_CoreSystems(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes)
 {
 	FEditorTelemetry::RecordEvent_DDCResource(Context, Attributes);
 	FEditorTelemetry::RecordEvent_DDCSummary(Context, Attributes);
 	FEditorTelemetry::RecordEvent_Zen(Context, Attributes);
 	FEditorTelemetry::RecordEvent_VirtualAssets(Context, Attributes);
+	FEditorTelemetry::RecordEvent_MemoryLLM(Context, Attributes);
 }
 
 void FEditorTelemetry::RegisterCollectionWorkflowDelegates(FTelemetryRouter& Router)

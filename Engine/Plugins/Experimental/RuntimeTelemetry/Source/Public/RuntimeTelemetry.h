@@ -22,8 +22,8 @@ public:
 	void EndSession();
 
 	/** Useful event recording functions */
-	void RecordEvent_IoStoreOnDemand(const FString& Context);
-	void RecordEvent_MemoryLLM(const FString& Context);
+	void RecordEvent_IoStoreOnDemand(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
+	void RecordEvent_MemoryLLM(const FString& Context, TArray<FAnalyticsEventAttribute> Attributes = {});
 	
 private:	
 
