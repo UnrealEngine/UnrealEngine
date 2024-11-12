@@ -997,7 +997,6 @@ namespace uba
 		info.workingDir = currentDir.data;
 		info.logFile = InternalGetChildLogFile(temp);
 		info.priorityClass = m_startInfo.priorityClass;
-		info.outputStatsThresholdMs = m_startInfo.outputStatsThresholdMs;
 		info.logLineUserData = this;
 		info.logLineFunc = [](void* userData, const tchar* line, u32 length, LogEntryType type) { ((ProcessImpl*)userData)->LogLine(false, TString(line, length), type); };
 		info.startSuspended = startSuspended;
@@ -1211,12 +1210,6 @@ namespace uba
 			m_parentProcess->m_sessionStats.Add(m_sessionStats);
 			m_parentProcess->m_storageStats.Add(m_storageStats);
 			m_parentProcess->m_kernelStats.Add(m_kernelStats);
-		}
-
-		if (m_startInfo.outputStatsThresholdMs && TimeToMs(m_processStats.GetTotalTime()) > m_startInfo.outputStatsThresholdMs)
-		{
-			m_session.PrintProcessStats(m_processStats, logName.data);
-			m_processStats.Print(m_session.m_logger, GetFrequency());
 		}
 
 		return false;

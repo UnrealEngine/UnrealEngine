@@ -65,7 +65,6 @@ namespace uba
 			writer.WriteU32(*(u32*)&weight);
 			writer.WriteBool(trackInputs);
 			writer.WriteBool(writeOutputFilesOnFail);
-			writer.WriteU64(outputStatsThresholdMs);
 		}
 
 		void Read(BinaryReader& reader)
@@ -84,7 +83,6 @@ namespace uba
 			
 			trackInputs = reader.ReadBool();
 			writeOutputFilesOnFail = reader.ReadBool();
-			outputStatsThresholdMs = reader.ReadU64();
 
 			description = descriptionStr.c_str();
 			application = applicationStr.c_str();

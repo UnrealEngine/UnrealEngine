@@ -17,7 +17,6 @@ namespace uba
 		StringBuffer<128> name;
 		u32 maxProcessCount = 1;
 		u32 defaultPriorityClass = 0x00004000; // BELOW_NORMAL_PRIORITY_CLASS;
-		u32 outputStatsThresholdMs = 0;
 		u32 maxIdleSeconds = ~0u;
 		u8 memWaitLoadPercent = 80; // When memory usage goes above this percent, no new processes will be spawned until back below
 		u8 memKillLoadPercent = 90; // When memory usage goes above this percent, newest processes will be killed to bring it back below
@@ -109,7 +108,6 @@ namespace uba
 		u32 m_sessionId = 0;
 		u32 m_uiLanguage = 0;
 		u32 m_defaultPriorityClass;
-		u32 m_outputStatsThresholdMs = 0;
 		u32 m_maxIdleSeconds = ~0u;
 		u32 m_killRandomIndex = ~0u;
 		u32 m_killRandomCounter = 0;

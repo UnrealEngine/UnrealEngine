@@ -38,7 +38,6 @@ namespace uba
 		m_useStorage = info.useStorage;
 		m_downloadDetoursLib = info.downloadDetoursLib;
 		m_defaultPriorityClass = info.defaultPriorityClass;
-		m_outputStatsThresholdMs = info.outputStatsThresholdMs;
 		m_maxIdleSeconds = info.maxIdleSeconds;
 		m_disableCustomAllocator = info.disableCustomAllocator;
 		m_useBinariesAsVersion = info.useBinariesAsVersion;
@@ -1702,7 +1701,6 @@ namespace uba
 					startInfo.uiLanguage = int(m_uiLanguage);
 					startInfo.priorityClass = m_defaultPriorityClass;
 					startInfo.useCustomAllocator = !m_disableCustomAllocator;
-					startInfo.outputStatsThresholdMs = m_outputStatsThresholdMs != 0 ? m_outputStatsThresholdMs : startInfo.outputStatsThresholdMs;
 					startInfo.rules = GetRules(startInfo);
 
 					StringBuffer<> logFile;

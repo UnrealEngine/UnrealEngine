@@ -504,7 +504,6 @@ extern "C"
 		info->workingDir = TStrdup(workingDir);
 		info->description = TStrdup(description);
 		info->priorityClass = priorityClass;
-		info->outputStatsThresholdMs = outputStatsThresholdMs;
 		info->trackInputs = trackInputs;
 		info->logFile = TStrdup(logFile);
 		info->exitedFunc = exit;

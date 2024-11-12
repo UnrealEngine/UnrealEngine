@@ -85,7 +85,6 @@ namespace uba
 		logger.Info(TC("  -config=<file>          Config file that contains options for various systems"));
 		logger.Info(TC("  -quic                   Use Quic instead of tcp backend."));
 		logger.Info(TC("  -name=<name>            The identifier of this agent. Defaults to \"%s\" on this machine"), DefaultAgentName);
-		logger.Info(TC("  -stats[=<threshold>]    Print stats for each process if higher than threshold"));
 		logger.Info(TC("  -verbose                Print debug information to console"));
 		logger.Info(TC("  -log                    Log all processes detouring information to file (only works with debug builds)"));
 		logger.Info(TC("  -nocustomalloc          Disable custom allocator for processes. If you see odd crashes this can be tested"));
@@ -407,7 +406,6 @@ namespace uba
 		u32 maxWorkerCount = DefaultProcessorCount;
 		float mulProcessValue = 1.0f;
 		u32 maxConnectionCount = DefaultMaxConnectionCount;
-		u32 outputStatsThresholdMs = 0;
 		u32 storageCapacityGb = DefaultCapacityGb;
 		StringBuffer<256> host;
 		StringBuffer<256> named;
@@ -522,13 +520,6 @@ namespace uba
 				if (!ExpandEnvironmentVariables(value))
 					return false;
 				configFile.Append(value);
-			}
-			else if (name.Equals(TC("-stats")))
-			{
-				if (value.IsEmpty())
-					outputStatsThresholdMs = 1;
-				else if (!value.Parse(outputStatsThresholdMs))
-					return PrintHelp(TC("Invalid for -stats"));
 			}
 			else if (name.Equals(TC("-host")))
 			{
@@ -1199,7 +1190,6 @@ namespace uba
 			info.maxProcessCount = maxProcessCount;
 			info.dedicated = poll;
 			info.maxIdleSeconds = maxIdleSeconds;
-			info.outputStatsThresholdMs = outputStatsThresholdMs;
 			info.name.Append(agentName);
 			info.extraInfo = extraInfo.data;
 			info.deleteSessionsOlderThanSeconds = 1; // Delete all old sessions
