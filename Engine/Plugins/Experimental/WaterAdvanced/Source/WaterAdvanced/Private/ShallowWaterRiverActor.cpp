@@ -663,6 +663,12 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 
 	for (AWaterBody* CurrWaterBody : AllWaterBodies)
 	{
+		if (!CurrWaterBody)
+		{
+			UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::UpdateRenderState() - Water Body Actor is null"));
+			continue;
+		}
+
 		TObjectPtr<UWaterBodyComponent> CurrWaterBodyComponent = CurrWaterBody->GetWaterBodyComponent();
 
 		if (CurrWaterBodyComponent != nullptr)
