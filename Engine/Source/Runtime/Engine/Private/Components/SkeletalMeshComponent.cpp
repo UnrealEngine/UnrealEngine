@@ -505,8 +505,6 @@ void USkeletalMeshComponent::PostInitProperties()
 			AnimationMode = EAnimationMode::AnimationSingleNode;
 		}
 #endif
-
-		PrimaryComponentTick.bRunOnAnyThread = !bEnableAnimation;
 	}
 }
 
@@ -748,6 +746,9 @@ void USkeletalMeshComponent::OnRegister()
 	// Ensure we have an empty list of linked instances on registration. Ready for the initialization below 
 	// to correctly populate that list.
 	ResetLinkedAnimInstances();
+
+	// Ensure the primary tick function is set to tick off the game thread if we are not using internal animation
+	PrimaryComponentTick.bRunOnAnyThread = !bEnableAnimation;
 
 	if(bEnableAnimation)
 	{
