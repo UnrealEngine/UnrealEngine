@@ -21,6 +21,19 @@ struct FNDIArrayImplHelper<float> : public FNDIArrayImplHelperBase<float>
 	static const FNiagaraTypeDefinition& GetTypeDefinition() { return FNiagaraTypeDefinition::GetFloatDef(); }
 	static const float GetDefaultValue() { return 0.0f; }
 
+	static void CopyCpuToCpuMemory(float* Dest, const float* Src, int32 NumElements)
+	{
+		FMemory::Memcpy(Dest, Src, NumElements * sizeof(float));
+	}
+
+	static void CopyCpuToCpuMemory(float* Dest, const double* Src, int32 NumElements)
+	{
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			Dest[i] = float(Src[i]);
+		}
+	}
+
 	static void AppendValueToString(const float Value, FString& OutString)
 	{
 		OutString.Appendf(TEXT("%f"), Value);
