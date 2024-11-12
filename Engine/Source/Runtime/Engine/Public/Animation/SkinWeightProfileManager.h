@@ -63,22 +63,7 @@ public:
 		RETURN_QUICK_DECLARE_CYCLE_STAT(FSkinWeightProfileManagerAsyncTask, STATGROUP_TaskGraphTasks);
 	}
 
-	ENamedThreads::Type GetDesiredThread()
-	{
-#if WITH_EDITOR
-		// Force task to run on GT since it can cause a stall waiting for RT
-		return ENamedThreads::GameThread;
-#else
-
-#if PLATFORM_ANDROID
-		return IsRunningRHIInSeparateThread() ? ENamedThreads::RHIThread : ENamedThreads::ActualRenderingThread;
-#else
-		return ENamedThreads::AnyBackgroundHiPriTask;
-#endif
-
-#endif 		
-	}
-
+	ENamedThreads::Type GetDesiredThread(); 
 	static ESubsequentsMode::Type GetSubsequentsMode() { return ESubsequentsMode::TrackSubsequents; }
 	void DoTask(ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent);
 };
