@@ -209,19 +209,63 @@ void FDataLayerEditorModule::RegisterMenus()
 	FillExternalDataLayerMenuAction.CanExecuteAction = FToolMenuCanExecuteAction::CreateLambda([this](const FToolMenuContext& InContext)
 	{
 		TArray<AActor*> SelectedActors = GetSelectedActors();
+		if (Algo::AnyOf(GetSelectedActors(), [](AActor* Actor) { return Actor && !Actor->IsUserManaged(); }))
+		{
+			return false;
+		}
 		UExternalDataLayerManager* ExternalDataLayerManager = SelectedActors.Num() ? UExternalDataLayerManager::GetExternalDataLayerManager(SelectedActors[0]) : nullptr;
 		return ExternalDataLayerManager && ExternalDataLayerManager->HasInjectedExternalDataLayerAssets();
 	});
 
+	FToolUIAction ApplyActorEditorContextDataLayersToActorAction;
+	ApplyActorEditorContextDataLayersToActorAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda([this](const FToolMenuContext& InContext)
+	{
+		FScopedTransaction Transaction(LOCTEXT("ApplyActorEditorContextDataLayersToActors", "Apply Actor Editor Context Data Layers To Actor(s)"));
+		if (!UDataLayerEditorSubsystem::Get()->ApplyActorEditorContextDataLayersToActors(GetSelectedActors()))
+		{
+			const FText WarningMessage = LOCTEXT("ApplyActorEditorContextDataLayersToActorFailed", "Failed apply actor editor context data layers to actor(s)");
+			const FText DetailedMessage = LOCTEXT("ApplyActorEditorContextDataLayersToActorFailedDetailed", "See log for details.");
+			UE::Private::DataLayerEditorModule::LogWarningAndNotify(WarningMessage, DetailedMessage);
+		}
+	});
+
+	auto FillDataLayerMenu = [this, ApplyActorEditorContextDataLayersToActorAction, FillExternalDataLayerMenu, FillExternalDataLayerMenuAction](UToolMenu* SubMenu)
+	{
+		FToolMenuSection& DataLayerSection = SubMenu->AddSection("Data Layer");
+		DataLayerSection.AddMenuEntry(
+			"ApplyActorEditorContextDataLayersToActorsMenu",
+			LOCTEXT("ApplyActorEditorContextDataLayersToActorMenuEntry", "Apply Actor Editor Context"),
+			LOCTEXT("ApplyActorEditorContextDataLayersToActorMenu_ToolTip", "Applies the Actor Editor Context's Current Data Layers to the actor(s)"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "DataLayer.Editor"),
+			ApplyActorEditorContextDataLayersToActorAction);
+
+		DataLayerSection.AddSubMenu(
+			"ExternalDataLayerSubMenu",
+			LOCTEXT("ExternalDataLayerSubMenu", "External Data Layer"),
+			LOCTEXT("ExternalDataLayerSubMenu_ToolTip", "External Data Layer Utils"),
+			FNewToolMenuDelegate::CreateLambda(FillExternalDataLayerMenu),
+			FillExternalDataLayerMenuAction,
+			EUserInterfaceActionType::Button,
+			false,
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "DataLayer.External"));
+	};
+
+	FToolUIAction FillDataLayerMenuAction;
+	FillExternalDataLayerMenuAction.IsActionVisibleDelegate = FToolMenuCanExecuteAction::CreateLambda([this](const FToolMenuContext& InContext)
+	{
+		UWorld* EditorWorld = GEditor->GetEditorWorldContext().World();
+		return EditorWorld && EditorWorld->IsPartitionedWorld();
+	});
+
 	ActorSection.AddSubMenu(
 		"ExternalDataLayerSubMenu",
-		LOCTEXT("ExternalDataLayerSubMenu", "External Data Layer"),
-		LOCTEXT("ExternalDataLayerSubMenu_ToolTip", "External Data Layer Utils"),
-		FNewToolMenuDelegate::CreateLambda(FillExternalDataLayerMenu),
-		FillExternalDataLayerMenuAction,
+		LOCTEXT("DataLayerSubMenu", "Data Layer"),
+		LOCTEXT("DataLayerSubMenu_ToolTip", "Data Layer Utils"),
+		FNewToolMenuDelegate::CreateLambda(FillDataLayerMenu),
+		FillDataLayerMenuAction,
 		EUserInterfaceActionType::Button,
 		false,
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "DataLayer.External"));
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "DataLayer.Editor"));
 }
 
 TArray<AActor*> FDataLayerEditorModule::GetSelectedActors() const

@@ -20,8 +20,8 @@ class APartitionActor: public AActor
 public:
 	ENGINE_API APartitionActor(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	//~ Begin AActor Interface
 #if WITH_EDITOR
+	//~ Begin AActor Interface
 	virtual bool CanChangeIsSpatiallyLoadedFlag() const override { return false; }
 	ENGINE_API virtual TUniquePtr<class FWorldPartitionActorDesc> CreateClassActorDesc() const override;
 	ENGINE_API virtual uint32 GetDefaultGridSize(UWorld* InWorld) const PURE_VIRTUAL(APartitionActor, return 0;)
@@ -29,8 +29,10 @@ public:
 	virtual bool ShouldIncludeGridSizeInLabel() const { return false; }
 	virtual FGuid GetGridGuid() const { return FGuid(); }
 	ENGINE_API virtual bool IsUserManaged() const override;
-#endif
 	//~ End AActor Interface
+
+	ENGINE_API virtual bool IsPartitionActorNameAffectedByDataLayers() const { return true; }
+#endif
 
 #if WITH_EDITORONLY_DATA
 	ENGINE_API uint32 GetGridSize() const;

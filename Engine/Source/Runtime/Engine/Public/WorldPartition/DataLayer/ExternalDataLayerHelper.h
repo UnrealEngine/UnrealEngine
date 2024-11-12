@@ -12,6 +12,22 @@ class UExternalDataLayerInstance;
 struct FExternalDataLayerUID;
 struct FAssetData;
 
+struct FMoveToExternalDataLayerParams
+{
+	FMoveToExternalDataLayerParams()
+		: ExternalDataLayerInstance (nullptr)
+		, bAllowNonUserManaged(false)
+	{}
+
+	FMoveToExternalDataLayerParams(const UExternalDataLayerInstance* InExternalDataLayerInstance, bool bInAllowNonUserManaged = false)
+		: ExternalDataLayerInstance(InExternalDataLayerInstance)
+		, bAllowNonUserManaged(bInAllowNonUserManaged)
+	{}
+
+	const UExternalDataLayerInstance* ExternalDataLayerInstance;
+	bool bAllowNonUserManaged;
+};
+
 class FExternalDataLayerHelper
 {
 public:
@@ -64,7 +80,7 @@ private:
 	 * Validates that all actors can change their External Data Layer to the new provided value (supports passing null) 
 	 * Returns false if any actor fails and fills OutFailureReason with the reason (if non-null). 
 	 */
-	ENGINE_API static bool CanMoveActorsToExternalDataLayer(const TArray<AActor*>& InActors, const UExternalDataLayerInstance* InExternalDataLayerInstance, FText* OutFailureReason = nullptr);
+	ENGINE_API static bool CanMoveActorsToExternalDataLayer(const TArray<AActor*>& InActors, const FMoveToExternalDataLayerParams& InParams, FText* OutFailureReason = nullptr);
 
 	/** 
 	 * Changes all actors External Data Layer to the new provided value (supports passing null)
@@ -72,7 +88,14 @@ private:
 	 */
 	ENGINE_API static bool MoveActorsToExternalDataLayer(const TArray<AActor*>& InActors, const UExternalDataLayerInstance* InExternalDataLayerInstance, FText* OutFailureReason = nullptr);
 
+	/**
+	 * Changes all actors External Data Layer to the new provided value (supports passing null)
+	 * Returns false if any actor fails and fills OutFailureReason with the reason (if non-null).
+	 */
+	ENGINE_API static bool MoveActorsToExternalDataLayer(const TArray<AActor*>& InActors, const FMoveToExternalDataLayerParams& InParams, FText* OutFailureReason = nullptr);
+
 	friend class FDataLayerEditorModule;
+	friend class UActorPartitionSubsystem;
 	friend class UDataLayerEditorSubsystem;
 	friend class UExternalDataLayerEngineSubsystem;
 	friend class UContentBundleEditingSubmodule;

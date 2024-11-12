@@ -68,6 +68,8 @@
 #include "WorldPartition/DataLayer/WorldDataLayers.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/IWorldPartitionEditorModule.h"
+#include "ActorPartition/PartitionActor.h"
+#include "ActorPartition/ActorPartitionSubsystem.h"
 
 class SWidget;
 
@@ -2001,6 +2003,100 @@ bool UDataLayerEditorSubsystem::SetDataLayerShortName(UDataLayerInstance* DataLa
 	}
 
 	return false;
+}
+
+bool UDataLayerEditorSubsystem::MoveActorToDataLayers(AActor* InActor, const TArray<UDataLayerInstance*>& InDataLayerInstances)
+{
+	UWorld* World = GetWorld();
+	UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(World);
+	if (!DataLayerManager)
+	{
+		return false;
+	}
+
+	TSet<UDataLayerInstance*> AllDataLayerInstance(DataLayerManager->GetDataLayerInstances());
+	for (UDataLayerInstance* DataLayerInstance : InDataLayerInstances)
+	{
+		if (!AllDataLayerInstance.Contains(DataLayerInstance))
+		{
+			UE_LOG(LogWorldPartition, Warning, TEXT("Can't move actor %s to Data Layers: Invalid Data Layer %s"), *InActor->GetActorNameOrLabel(), *DataLayerInstance->GetDataLayerShortName());
+			return false;
+		}
+	}
+
+	TSet<const UDataLayerInstance*> ActorDataLayers(InActor->GetDataLayerInstances());
+	TSet<const UDataLayerInstance*> NewDataLayers(InDataLayerInstances);
+	if ((ActorDataLayers.Num() == NewDataLayers.Num()) &&
+		(ActorDataLayers.Intersect(NewDataLayers).Num() == ActorDataLayers.Num()))
+	{
+		return true;
+	}
+
+	// Data Layers of partition actors impact their name. In this case, use a dedicated function that will do the move operation.
+	APartitionActor* PartitionActor = Cast<APartitionActor>(InActor);
+	if (PartitionActor && PartitionActor->IsPartitionActorNameAffectedByDataLayers())
+	{
+		UActorPartitionSubsystem* ActorPartitionSubsystem = UWorld::GetSubsystem<UActorPartitionSubsystem>(World);
+		if (!ActorPartitionSubsystem || !ActorPartitionSubsystem->MoveActorToDataLayers(PartitionActor, InDataLayerInstances))
+		{
+			return false;
+		}
+	}
+	else
+	{
+		// Test moving from/to new External Data Layer
+		const UExternalDataLayerAsset* OldExternalDataLayerAsset = InActor->GetExternalDataLayerAsset();
+		const UDataLayerInstance* const* ExternalDataLayerInstance = Algo::FindByPredicate(InDataLayerInstances, [](const UDataLayerInstance* DataLayerInstance) { return DataLayerInstance->IsA<UExternalDataLayerInstance>(); });
+		const UExternalDataLayerInstance* NewExternalDataLayerInstance = ExternalDataLayerInstance ? Cast<UExternalDataLayerInstance>(*ExternalDataLayerInstance) : nullptr;
+		const UExternalDataLayerAsset* NewExternalDataLayerAsset = NewExternalDataLayerInstance ? NewExternalDataLayerInstance->GetExternalDataLayerAsset() : nullptr;
+		constexpr bool bAllowNonUserManaged = true;
+		FMoveToExternalDataLayerParams Params(NewExternalDataLayerInstance, bAllowNonUserManaged);
+		if ((OldExternalDataLayerAsset != NewExternalDataLayerAsset))
+		{
+			FText FailureReason;
+			if (!FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer({ InActor }, Params, &FailureReason))
+			{
+				UE_LOG(LogWorldPartition, Warning, TEXT("Can't move actor %s to External Data Layer. %s"), *InActor->GetName(), *FailureReason.ToString());
+				return false;
+			}
+		}
+
+		// Move to new Data Layers (except for the External Data Layer)
+		RemoveActorFromAllDataLayers(InActor);
+		for (UDataLayerInstance* DataLayerInstance : InDataLayerInstances)
+		{
+			if (!DataLayerInstance->IsA<UExternalDataLayerInstance>())
+			{
+				AddActorToDataLayer(InActor, DataLayerInstance);
+			}
+		}
+		// Move to new External Data Layer
+		if (OldExternalDataLayerAsset != NewExternalDataLayerAsset)
+		{
+			verify(FExternalDataLayerHelper::MoveActorsToExternalDataLayer({ InActor }, Params));
+		}
+	}
+	return true;
+}
+
+bool UDataLayerEditorSubsystem::ApplyActorEditorContextDataLayersToActors(const TArray<AActor*>& InActors)
+{
+	UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(GetWorld());
+	if (!DataLayerManager)
+	{
+		return false;
+	}
+	TArray<UDataLayerInstance*> DataLayerInstances = DataLayerManager->GetActorEditorContextDataLayers();
+
+	bool bSuccess = true;
+	for (AActor* Actor : InActors)
+	{
+		if (!MoveActorToDataLayers(Actor, DataLayerInstances))
+		{
+			bSuccess = false;
+		}
+	}
+	return bSuccess;
 }
 
 //~ Begin Deprecated

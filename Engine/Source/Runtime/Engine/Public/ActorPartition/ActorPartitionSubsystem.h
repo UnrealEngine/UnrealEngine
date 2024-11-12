@@ -172,6 +172,12 @@ public:
 	ENGINE_API virtual void Deinitialize() override;
 
 	ENGINE_API void ForEachRelevantActor(const TSubclassOf<APartitionActor>& InActorClass, const FBox& IntersectionBounds, TFunctionRef<bool(APartitionActor*)>InOperation) const;
+
+	/**
+	 * Updates the partition actor data layers to match the provided ones.
+	 * The partition actor name and its external package will change accordingly.
+	 */
+	ENGINE_API bool MoveActorToDataLayers(APartitionActor* InActor, const TArray<UDataLayerInstance*>& InDataLayerInstances);
 #endif
 	ENGINE_API bool IsLevelPartition() const;
 
@@ -181,6 +187,8 @@ protected:
 private:
 
 #if WITH_EDITOR
+	APartitionActor* GetActor(const FActorPartitionIdentifier& InActorPartitionId, const FCellCoord& InCellCoords, bool bInCreate, uint32 InGridSize, bool bInBoundsSearch, TFunctionRef<void(APartitionActor*)> InActorCreated = [](APartitionActor*) {});
+
 	void OnActorPartitionHashInvalidated(const FCellCoord& Hash);
 	void OnWorldPartitionInitialized(UWorldPartition* InWorldPartition);
 

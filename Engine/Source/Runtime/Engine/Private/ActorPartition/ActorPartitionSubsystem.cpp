@@ -12,8 +12,11 @@
 #include "EngineUtils.h"
 
 #if WITH_EDITOR
+#include "Algo/Transform.h"
+#include "WorldPartition/WorldPartitionLog.h"
 #include "WorldPartition/DataLayer/DataLayerManager.h"
 #include "WorldPartition/ContentBundle/ContentBundleEngineSubsystem.h"
+#include "DeletedObjectPlaceholder.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ActorPartitionSubsystem)
@@ -409,34 +412,39 @@ APartitionActor* UActorPartitionSubsystem::GetActor(const FActorPartitionGetPara
 
 APartitionActor* UActorPartitionSubsystem::GetActor(const TSubclassOf<APartitionActor>& InActorClass, const FCellCoord& InCellCoords, bool bInCreate, const FGuid& InGuid, uint32 InGridSize, bool bInBoundsSearch, TFunctionRef<void(APartitionActor*)> InActorCreated)
 {
-	const uint32 GridSize = InGridSize > 0 ? InGridSize : InActorClass->GetDefaultObject<APartitionActor>()->GetDefaultGridSize(GetWorld());
-	
 	UWorld* World = GetWorld();
 	FGuid ContentBundleGuid = UContentBundleEngineSubsystem::Get()->GetEditingContentBundleGuid();
 	const UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(World);
 	const uint32 DataLayerEditorContextHash = DataLayerManager ? DataLayerManager->GetDataLayerEditorContextHash() : FDataLayerEditorContext::EmptyHash;
 	FActorPartitionIdentifier ActorPartitionId(InActorClass, InGuid, FActorPartitionContextHash::Get(ContentBundleGuid, DataLayerEditorContextHash));
+	return GetActor(ActorPartitionId, InCellCoords, bInCreate, InGridSize, bInBoundsSearch, InActorCreated);
+}
+
+APartitionActor* UActorPartitionSubsystem::GetActor(const FActorPartitionIdentifier& InActorPartitionId, const FCellCoord& InCellCoords, bool bInCreate, uint32 InGridSize, bool bInBoundsSearch, TFunctionRef<void(APartitionActor*)> InActorCreated)
+{
+	UWorld* World = GetWorld();
+	const uint32 GridSize = InGridSize > 0 ? InGridSize : InActorPartitionId.GetClass()->GetDefaultObject<APartitionActor>()->GetDefaultGridSize(World);
 	TMap<FActorPartitionIdentifier, TWeakObjectPtr<APartitionActor>>* ActorsPerId = PartitionedActors.Find(InCellCoords);
 	APartitionActor* FoundActor = nullptr;
 	if (!ActorsPerId)
 	{
-		FoundActor = ActorPartition->GetActor(ActorPartitionId, bInCreate, InCellCoords, GridSize, bInBoundsSearch, InActorCreated);
+		FoundActor = ActorPartition->GetActor(InActorPartitionId, bInCreate, InCellCoords, GridSize, bInBoundsSearch, InActorCreated);
 		if (FoundActor)
 		{
-			PartitionedActors.Add(InCellCoords).Add(ActorPartitionId, FoundActor);
+			PartitionedActors.Add(InCellCoords).Add(InActorPartitionId, FoundActor);
 		}
 	}
 	else
 	{
-		TWeakObjectPtr<APartitionActor>* ActorPtr = ActorsPerId->Find(ActorPartitionId);
+		TWeakObjectPtr<APartitionActor>* ActorPtr = ActorsPerId->Find(InActorPartitionId);
 		if (!ActorPtr || !ActorPtr->IsValid())
 		{
-			FoundActor = ActorPartition->GetActor(ActorPartitionId, bInCreate, InCellCoords, GridSize, bInBoundsSearch, InActorCreated);
+			FoundActor = ActorPartition->GetActor(InActorPartitionId, bInCreate, InCellCoords, GridSize, bInBoundsSearch, InActorCreated);
 			if (FoundActor)
 			{
 				if (!ActorPtr)
 				{
-					ActorsPerId->Add(ActorPartitionId, FoundActor);
+					ActorsPerId->Add(InActorPartitionId, FoundActor);
 				}
 				else
 				{
@@ -451,6 +459,157 @@ APartitionActor* UActorPartitionSubsystem::GetActor(const TSubclassOf<APartition
 	}
 	
 	return FoundActor;
+}
+
+bool UActorPartitionSubsystem::MoveActorToDataLayers(APartitionActor* InActor, const TArray<UDataLayerInstance*>& InDataLayerInstances)
+{
+	auto ChangeActorExternalPackage = [](AActor* InActor, const UPackage* InOldActorPackage, UPackage* InNewActorPackage)
+	{
+		const bool bShouldDirty = true;
+		const bool bLevelPackageWasDirty = InActor->GetLevel()->GetPackage()->IsDirty();
+
+		InActor->SetPackageExternal(false, bShouldDirty);
+
+		// Get all other dependant objects in the old actor package
+		TArray<UObject*> DependantObjects;
+		ForEachObjectWithPackage(InOldActorPackage, [&DependantObjects](UObject* Object)
+		{
+			if (!Cast<UMetaData>(Object) && !Cast<UDeletedObjectPlaceholder>(Object) && !Cast<AActor>(Object))
+			{
+				DependantObjects.Add(Object);
+			}
+			return true;
+		}, false, RF_NoFlags, EInternalObjectFlags::Garbage); // Skip garbage objects (like child actors destroyed when de-externalizing the actor)
+
+		InActor->SetPackageExternal(true, bShouldDirty, InNewActorPackage);
+		check(InNewActorPackage == InActor->GetExternalPackage());
+
+		// Move dependant objects into the new actor package
+		for (UObject* DependantObject : DependantObjects) //-V1078
+		{
+			DependantObject->Rename(nullptr, InNewActorPackage, REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty);
+		}
+
+		// Restore level package dirty flag
+		if (!bLevelPackageWasDirty)
+		{
+			InActor->GetLevel()->GetPackage()->SetDirtyFlag(false);
+		}
+	};
+
+	if (!InActor->IsPartitionActorNameAffectedByDataLayers())
+	{
+		UE_LOG(LogWorldPartition, Warning, TEXT("Failed to move actor %s to Data Layers: Use UDataLayerEditorSubsystem::MoveActorToDataLayers instead."), *InActor->GetName());
+		return false;
+	}
+
+	UWorld* World = InActor->GetWorld();
+	TArray<FName> DataLayerInstanceNames;
+	Algo::Transform(InDataLayerInstances, DataLayerInstanceNames, [](UDataLayerInstance* DataLayerInstance) { return DataLayerInstance->GetDataLayerFName(); });
+	const uint32 DataLayerEditorContextHash = FDataLayerEditorContext(World, DataLayerInstanceNames).GetHash();
+	const FActorPartitionIdentifier ActorPartitionId(InActor->GetClass(), InActor->GetGridGuid(), FActorPartitionContextHash::Get(InActor->GetContentBundleGuid(), DataLayerEditorContextHash));
+	const TUniquePtr<FWorldPartitionActorDesc> ActorDesc = InActor->CreateActorDesc();
+	const FPartitionActorDesc* PartitionActorDesc = (const FPartitionActorDesc*)ActorDesc.Get();
+	const UActorPartitionSubsystem::FCellCoord CellCoord(PartitionActorDesc->GridIndexX, PartitionActorDesc->GridIndexY, PartitionActorDesc->GridIndexZ, InActor->GetLevel());
+	const FString NewActorName = APartitionActor::GetActorName(CellCoord.Level->GetTypedOuter<UWorld>(), ActorPartitionId, InActor->GetGridSize(), CellCoord.X, CellCoord.Y, CellCoord.Z);
+	const FString& OldActorName = InActor->GetName();
+
+	// Test if there's nothing to do
+	if (OldActorName == NewActorName)
+	{
+		return true;
+	}
+
+	// Test moving from/to new External Data Layer
+	const UExternalDataLayerAsset* OldExternalDataLayerAsset = InActor->GetExternalDataLayerAsset();
+	const UDataLayerInstance* const* ExternalDataLayerInstance = Algo::FindByPredicate(InDataLayerInstances, [](const UDataLayerInstance* DataLayerInstance) { return DataLayerInstance->IsA<UExternalDataLayerInstance>(); });
+	const UExternalDataLayerInstance* NewExternalDataLayerInstance = ExternalDataLayerInstance ? Cast<UExternalDataLayerInstance>(*ExternalDataLayerInstance) : nullptr;
+	const UExternalDataLayerAsset* NewExternalDataLayerAsset = NewExternalDataLayerInstance ? NewExternalDataLayerInstance->GetExternalDataLayerAsset() : nullptr;
+	constexpr bool bAllowNonUserManaged = true;
+	FMoveToExternalDataLayerParams Params(NewExternalDataLayerInstance, bAllowNonUserManaged);
+	if ((OldExternalDataLayerAsset != NewExternalDataLayerAsset))
+	{
+		FText FailureReason;
+		if (!FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer({ InActor }, Params, &FailureReason))
+		{
+			UE_LOG(LogWorldPartition, Warning, TEXT("Can't move actor %s to External Data Layer. %s"), *InActor->GetName(), *FailureReason.ToString());
+			return false;
+		}
+	}
+
+	// Find any existing actor with this setup
+	constexpr bool bCreate = false;
+	constexpr bool bBoundsSearch = false;
+	if (APartitionActor* ExistingActor = GetActor(ActorPartitionId, CellCoord, bCreate, InActor->GetGridSize(), bBoundsSearch); ExistingActor && (ExistingActor != InActor))
+	{
+		UE_LOG(LogEngine, Warning, TEXT("Failed to move actor %s to Data Layers: Another partition actor %s already exists."), *InActor->GetName(), *ExistingActor->GetName());
+		return false;
+	}
+
+	// Update PartitionedActors
+	TMap<FActorPartitionIdentifier, TWeakObjectPtr<APartitionActor>>* ActorsPerId = PartitionedActors.Find(CellCoord);
+	if (ActorsPerId)
+	{
+		for (auto It = ActorsPerId->CreateIterator(); It; ++It)
+		{
+			if (It.Value().Get() == InActor)
+			{
+				It.RemoveCurrent();
+				break;
+			}
+		}
+	}
+	else
+	{
+		ActorsPerId = &PartitionedActors.Add(CellCoord);
+	}
+	ActorsPerId->Add(ActorPartitionId, InActor);
+
+	// Handle the case where the actor already exists, but is in the undo stack (was deleted)
+	if (UObject* ExistingObject = StaticFindObject(nullptr, CellCoord.Level, *NewActorName))
+	{
+		AActor* ExistingActor = CastChecked<AActor>(ExistingObject);
+		check(!IsValidChecked(ExistingActor));
+		ExistingActor->Modify();
+		// Don't go through AActor::Rename here because we aren't changing outers (the actor's level). 
+		// We just want to rename that actor out of the way.
+		ExistingActor->UObject::Rename(nullptr, nullptr, REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional);
+	}
+
+	// Create new actor package
+	TStringBuilderWithBuffer<TCHAR, NAME_SIZE> NewActorPath;
+	NewActorPath += CellCoord.Level->GetPathName();
+	NewActorPath += TEXT(".");
+	NewActorPath += NewActorName;
+	UPackage* NewActorPackage = ULevel::CreateActorPackage(CellCoord.Level->GetPackage(), CellCoord.Level->GetActorPackagingScheme(), *NewActorPath);
+	
+	// Swap content from the old external package to the new one
+	const UPackage* OldActorPackage = InActor->GetExternalPackage();
+	ChangeActorExternalPackage(InActor, OldActorPackage, NewActorPackage);
+
+	// Update name and label
+	InActor->Rename(*NewActorName, nullptr, REN_NonTransactional | REN_DontCreateRedirectors | REN_DoNotDirty);
+	APartitionActor::SetLabelForActor(InActor, ActorPartitionId, InActor->GetGridSize(), CellCoord.X, CellCoord.Y, CellCoord.Z);
+
+	// Move to new Data Layers (except for the External Data Layer)
+	const bool bIncludeExternalDataLayerAsset = false;
+	for (const UDataLayerAsset* DataLayerAsset : InActor->GetDataLayerAssets(bIncludeExternalDataLayerAsset))
+	{
+		FAssignActorDataLayer::RemoveDataLayerAsset(InActor, DataLayerAsset);
+	}
+	for (const UDataLayerInstance* DataLayerInstance : InDataLayerInstances)
+	{
+		if (const UDataLayerAsset* DataLayerAsset = !DataLayerInstance->IsA<UExternalDataLayerInstance>() ? DataLayerInstance->GetAsset() : nullptr)
+		{
+			FAssignActorDataLayer::AddDataLayerAsset(InActor, DataLayerAsset);
+		}
+	}
+	// Move to new External Data Layer
+	if (OldExternalDataLayerAsset != NewExternalDataLayerAsset)
+	{
+		verify(FExternalDataLayerHelper::MoveActorsToExternalDataLayer({ InActor }, Params));
+	}
+	return true;
 }
 
 #endif // WITH_EDITOR

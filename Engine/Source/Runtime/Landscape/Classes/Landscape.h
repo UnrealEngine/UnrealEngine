@@ -277,6 +277,10 @@ public:
 
 	LANDSCAPE_API static void SplitHeightmap(ULandscapeComponent* Comp, ALandscapeProxy* TargetProxy = nullptr, class FMaterialUpdateContext* InOutUpdateContext = nullptr, TArray<class FComponentRecreateRenderStateContext>* InOutRecreateRenderStateContext = nullptr, bool InReregisterComponent = true);
 	
+	//~ Begin APartitionActor Interface
+	virtual bool IsPartitionActorNameAffectedByDataLayers() const { return false; }
+	//~ End APartitionActor Interface
+
 	//~ Begin UObject Interface.
 	virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;

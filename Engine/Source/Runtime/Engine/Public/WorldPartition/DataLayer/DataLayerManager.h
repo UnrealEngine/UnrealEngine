@@ -241,6 +241,7 @@ private:
 	friend class UActorDescContainerInstance;
 	friend class AWorldSettings;
 	friend class AActor;
+	friend class FDataLayerEditorModule;
 #endif
 
 #if WITH_EDITORONLY_DATA

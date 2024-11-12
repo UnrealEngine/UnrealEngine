@@ -131,9 +131,9 @@ namespace UE::Private::ExternalDataLayerHelper
 	}
 }
 
-bool FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer(const TArray<AActor*>& InActors, const UExternalDataLayerInstance* InExternalDataLayerInstance, FText* OutFailureReason)
+bool FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer(const TArray<AActor*>& InActors, const FMoveToExternalDataLayerParams& InParams, FText* OutFailureReason)
 {
-	auto CanMoveActorToExternalDataLayer = [](AActor* InActor, const UExternalDataLayerInstance* InExternalDataLayerInstance, FText& OutFailureReason)
+	auto CanMoveActorToExternalDataLayer = [](AActor* InActor, const FMoveToExternalDataLayerParams& InParams, FText& OutFailureReason)
 	{
 		const TArray<UClass*> IgnoreClasses;
 		const TArray<UPackage*> IgnorePackages;
@@ -147,7 +147,7 @@ bool FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer(const TArray<AAc
 			return false;
 		}
 
-		if (!InActor->IsUserManaged() && !InActor->GetExternalPackage()->HasAnyPackageFlags(PKG_NewlyCreated))
+		if (!InParams.bAllowNonUserManaged && !InActor->IsUserManaged() && !InActor->GetExternalPackage()->HasAnyPackageFlags(PKG_NewlyCreated))
 		{
 			OutFailureReason = FText::Format(LOCTEXT("CantMoveActorToEDL_NotUserManaged", "Actor {0} cannot be manually modified."), FText::FromString(InActor->GetName()));
 			return false;
@@ -164,7 +164,7 @@ bool FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer(const TArray<AAc
 		FExternalDataLayerHelper::IsExternalDataLayerPath(OldPackage->GetPathName(), &OldExternalDataLayerUIDFromPackage);
 		const UExternalDataLayerAsset* OldExternalDataLayerAsset = InActor->GetExternalDataLayerAsset();
 		const FExternalDataLayerUID OldExternalDataLayerUIDFromAsset = OldExternalDataLayerAsset ? OldExternalDataLayerAsset->GetUID() : FExternalDataLayerUID();
-		const UExternalDataLayerAsset* NewExternalDataLayerAsset = InExternalDataLayerInstance ? InExternalDataLayerInstance->GetExternalDataLayerAsset() : nullptr;
+		const UExternalDataLayerAsset* NewExternalDataLayerAsset = InParams.ExternalDataLayerInstance ? InParams.ExternalDataLayerInstance->GetExternalDataLayerAsset() : nullptr;
 
 		// Detect if old actor package and EDL asset mismatch (this can happen during the replace actor process).
 		// In this case, skip the optimization that tries to detect no change that are relying on OldExternalDataLayerAsset (as it's unreliable).
@@ -190,9 +190,9 @@ bool FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer(const TArray<AAc
 			return false;
 		}
 
-		if (InExternalDataLayerInstance && InExternalDataLayerInstance->IsReadOnly())
+		if (InParams.ExternalDataLayerInstance && InParams.ExternalDataLayerInstance->IsReadOnly())
 		{
-			OutFailureReason = FText::Format(LOCTEXT("CantMoveActorToEDL_ReadOnlyExternalDataLayer", "External Data Layer is read-only."), FText::FromString(InExternalDataLayerInstance->GetDataLayerShortName()));
+			OutFailureReason = FText::Format(LOCTEXT("CantMoveActorToEDL_ReadOnlyExternalDataLayer", "External Data Layer is read-only."), FText::FromString(InParams.ExternalDataLayerInstance->GetDataLayerShortName()));
 			return false;
 		}
 
@@ -269,7 +269,7 @@ bool FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer(const TArray<AAc
 	for (AActor* Actor : InActors)
 	{
 		FText FailureReason;
-		if (!CanMoveActorToExternalDataLayer(Actor, InExternalDataLayerInstance, FailureReason))
+		if (!CanMoveActorToExternalDataLayer(Actor, InParams, FailureReason))
 		{
 			if (OutFailureReason)
 			{
@@ -284,11 +284,16 @@ bool FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer(const TArray<AAc
 
 bool FExternalDataLayerHelper::MoveActorsToExternalDataLayer(const TArray<AActor*>& InActors, const UExternalDataLayerInstance* InExternalDataLayerInstance, FText* OutFailureReason)
 {
-	auto MoveActorToExternalDataLayer = [](AActor* InActor, const UExternalDataLayerInstance* InExternalDataLayerInstance)
+	return MoveActorsToExternalDataLayer(InActors, FMoveToExternalDataLayerParams(InExternalDataLayerInstance), OutFailureReason);
+}
+
+bool FExternalDataLayerHelper::MoveActorsToExternalDataLayer(const TArray<AActor*>& InActors, const FMoveToExternalDataLayerParams& InParams, FText* OutFailureReason)
+{
+	auto MoveActorToExternalDataLayer = [](AActor* InActor, const FMoveToExternalDataLayerParams& InParams)
 	{
 		check(InActor->IsMainPackageActor());
 		const UPackage* OldActorPackage = InActor->GetExternalPackage();
-		const UExternalDataLayerAsset* NewExternalDataLayerAsset = InExternalDataLayerInstance ? InExternalDataLayerInstance->GetExternalDataLayerAsset() : nullptr;
+		const UExternalDataLayerAsset* NewExternalDataLayerAsset = InParams.ExternalDataLayerInstance ? InParams.ExternalDataLayerInstance->GetExternalDataLayerAsset() : nullptr;
 		const bool bShouldDirty = true;
 		const bool bLevelPackageWasDirty = InActor->GetLevel()->GetPackage()->IsDirty();
 		InActor->SetPackageExternal(false, bShouldDirty);
@@ -345,7 +350,7 @@ bool FExternalDataLayerHelper::MoveActorsToExternalDataLayer(const TArray<AActor
 	};
 	
 	// First, validate that the whole operation can be done without any validation errors
-	if (!CanMoveActorsToExternalDataLayer(InActors, InExternalDataLayerInstance, OutFailureReason))
+	if (!CanMoveActorsToExternalDataLayer(InActors, InParams, OutFailureReason))
 	{
 		return false;
 	}
@@ -353,7 +358,7 @@ bool FExternalDataLayerHelper::MoveActorsToExternalDataLayer(const TArray<AActor
 	// Change all actors External Data Layer asset
 	for (AActor* Actor : InActors)
 	{
-		if (ensure(MoveActorToExternalDataLayer(Actor, InExternalDataLayerInstance)))
+		if (ensure(MoveActorToExternalDataLayer(Actor, InParams)))
 		{
 			// Basic validation on the actor and its new External Data Layer asset
 			UExternalDataLayerManager* ExternalDataLayerManager = UExternalDataLayerManager::GetExternalDataLayerManager(Actor);

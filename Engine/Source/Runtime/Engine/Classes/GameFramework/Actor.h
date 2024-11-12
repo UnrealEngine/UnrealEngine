@@ -4739,6 +4739,7 @@ private:
 	friend class UExternalDataLayerInstance;
 	friend class ULevelInstanceSubsystem;
 	friend class FExternalDataLayerHelper;
+	friend class UActorPartitionSubsystem;
 };
 
 struct FSetActorIsInLevelInstance
