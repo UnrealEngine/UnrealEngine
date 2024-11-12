@@ -352,6 +352,10 @@
 		{
 			"Name": "RuntimeTests",
 			"Enabled": true
+		},
+		{
+			"Name": "AutomatedPerfTesting",
+			"Enabled": true
 		}
 	]
 }

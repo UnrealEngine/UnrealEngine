@@ -736,6 +736,39 @@ namespace AutomatedPerfTest
 	/// Implementation of a Gauntlet TestNode for AutomatedPerfTest plugin
 	/// </summary>
 	/// <typeparam name="TConfigClass"></typeparam>
+	public abstract class AutomatedReplayPerfTestNode<TConfigClass> : AutomatedPerfTestNode<TConfigClass>
+		where TConfigClass : AutomatedReplayPerfTestConfig, new()
+	{
+		public AutomatedReplayPerfTestNode(UnrealTestContext InContext) : base(InContext)
+		{
+		}
+
+		public override TConfigClass GetConfiguration()
+		{
+			TConfigClass Config = base.GetConfiguration();
+
+			Config.DataSourceName = Config.GetDataSourceName(Context.BuildInfo.ProjectName, "Replay");
+
+			// extend the role(s) that we initialized in the base class
+			if (Config.GetRequiredRoles(UnrealTargetRole.Client).Any())
+			{
+				foreach (UnrealTestRole ClientRole in Config.GetRequiredRoles(UnrealTargetRole.Client))
+				{
+					ClientRole.Controllers.Add("AutomatedReplayPerfTest");
+					ClientRole.CommandLineParams.AddUnique($"AutomatedPerfTest.ReplayPerfTest.ReplayName",
+								Config.ReplayName);
+					Log.Info($"AutomatedPerfTest.ReplayPerfTest.ReplayName={Config.ReplayName}");
+				}
+			}
+
+			return Config;
+		}
+	}
+
+	/// <summary>
+	/// Implementation of a Gauntlet TestNode for AutomatedPerfTest plugin
+	/// </summary>
+	/// <typeparam name="TConfigClass"></typeparam>
 	public abstract class AutomatedStaticCameraPerfTestNode<TConfigClass> : AutomatedPerfTestNode<TConfigClass>
 		where TConfigClass : AutomatedStaticCameraPerfTestConfig, new()
 	{
@@ -817,6 +850,17 @@ namespace AutomatedPerfTest
 	public class MaterialTest : AutomatedMaterialPerfTestNode<AutomatedMaterialPerfTestConfig>
 	{
 		public MaterialTest(Gauntlet.UnrealTestContext InContext)
+			: base(InContext)
+		{
+		}
+	}
+
+	/// <summary>
+	/// "Standard issue" implementation usable for samples that don't need anything more advanced
+	/// </summary>
+	public class ReplayTest : AutomatedReplayPerfTestNode<AutomatedReplayPerfTestConfig>
+	{
+		public ReplayTest(Gauntlet.UnrealTestContext InContext)
 			: base(InContext)
 		{
 		}

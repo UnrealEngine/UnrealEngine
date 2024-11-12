@@ -323,12 +323,7 @@ void UAutomatedPerfTestControllerBase::SetupTest()
 		TryStartVideoCapture();
 	}
 	
-	GameMode = GetWorld() ? GetWorld()->GetAuthGameMode() : NULL;
-
-	if(GameMode && GameMode->GetClass()->ImplementsInterface(UAutomatedPerfTestInterface::StaticClass()))
-	{
-		IAutomatedPerfTestInterface::Execute_SetupTest(GameMode);
-	}
+	SetupGameModeInstance();
 
 	// Subclasses should implement their own transitions from SetupTest to RunTest depending on their needs
 
@@ -467,6 +462,16 @@ void UAutomatedPerfTestControllerBase::TakeScreenshot(FString ScreenshotName)
 	else
 	{
 		FScreenshotRequest::RequestScreenshot(ScreenshotName, false, false);
+	}
+}
+
+void UAutomatedPerfTestControllerBase::SetupGameModeInstance()
+{
+	GameMode = GetWorld() ? GetWorld()->GetAuthGameMode() : NULL;
+
+	if (GameMode && GameMode->GetClass()->ImplementsInterface(UAutomatedPerfTestInterface::StaticClass()))
+	{
+		IAutomatedPerfTestInterface::Execute_SetupTest(GameMode);
 	}
 }
 

@@ -126,6 +126,8 @@ protected:
 	
 	virtual void UnbindAllDelegates();
 
+	void SetupGameModeInstance();
+
 private:
 	FString TraceChannels;
 	FString TestDatetime;

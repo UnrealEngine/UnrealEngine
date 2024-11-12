@@ -133,6 +133,15 @@ namespace AutomatedPerfTest
 		public string MapSequenceComboName;
 	}
 
+	public class AutomatedReplayPerfTestConfig : AutomatedPerfTestConfigBase
+	{
+		/// <summary>
+		/// Which replay to run the test on
+		/// </summary>
+		[AutoParamWithNames("", "AutomatedPerfTest.ReplayPerfTest.ReplayName")]
+		public string ReplayName;
+	}
+
 	public class AutomatedStaticCameraPerfTestConfig : AutomatedPerfTestConfigBase
 	{
 		/// <summary>
