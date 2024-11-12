@@ -1165,7 +1165,7 @@ namespace uba
 			return;
 
 		SCOPED_WRITE_LOCK(m_clientsLock, lock);
-		for (auto it=m_clients.begin(); it!= m_clients.end(); ++it)
+		for (auto it=m_clients.begin(); it!=m_clients.end();)
 		{
 			if (it->second.refCount)
 				++it;
