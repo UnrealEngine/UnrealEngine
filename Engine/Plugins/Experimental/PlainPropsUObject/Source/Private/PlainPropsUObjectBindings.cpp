@@ -10,6 +10,7 @@
 #include "Misc/CoreDelegates.h"
 #include "Misc/DefinePrivateMemberPtr.h"
 #include "UObject/AnsiStrProperty.h"
+#include "UObject/Class.h"
 #include "UObject/EnumProperty.h"
 #include "UObject/FieldPathProperty.h"
 #include "UObject/PropertyOptional.h"
@@ -23,6 +24,100 @@
 
 namespace PlainProps::UE
 {
+
+struct FDefaultStruct
+{
+	UScriptStruct::ICppStructOps&		Ops;
+	alignas(16) uint8					Instance[0];
+};
+
+static FDefaultStruct* NewDefault(UScriptStruct::ICppStructOps& Ops)
+{
+	check(Ops.GetAlignment() <= 16);
+	uint32 Size = sizeof(FDefaultStruct) + Ops.GetSize();
+	FDefaultStruct Header = {Ops};
+	FDefaultStruct* Out = new (FMemory::MallocZeroed(Size)) FDefaultStruct(Header);
+	Ops.Construct(Out->Instance);
+	return Out;
+}
+
+static void DeleteDefault(uint8* Instance)
+{
+	FDefaultStruct* Struct = reinterpret_cast<FDefaultStruct*>(Instance - offsetof(FDefaultStruct, Instance));
+	if (Struct->Ops.HasDestructor())
+	{
+		Struct->Ops.Destruct(Instance);
+	}
+	FMemory::Free(Struct);
+}
+
+static void ReserveZeroes(/* in-out */ FMutableMemoryView& Zeroes, SIZE_T Size, uint32 Alignment)
+{
+	Size +=  FMath::Max<int32>(0, Alignment - 16);
+	Size = Align(Size, 4096);
+	if (Zeroes.GetSize() < Size)
+	{
+		FMemory::Free(Zeroes.GetData());
+		Zeroes = FMutableMemoryView(FMemory::MallocZeroed(Size, 16), Size);
+	}
+}
+
+FDefaultStructs::~FDefaultStructs()
+{
+	for (TPair<FStructSchemaId, uint8*> Instance : Instances)
+	{
+		DeleteDefault(Instance.Value);
+	}
+}
+
+void FDefaultStructs::Bind(FStructSchemaId Id, const UScriptStruct* Struct)
+{
+	const EStructFlags Flags = Struct->StructFlags;
+	const SIZE_T Size = Struct->GetStructureSize();
+	const uint32 Alignment = Struct->GetMinAlignment();
+
+	if (Id.Idx >= static_cast<uint32>(Instanced.Num()))
+	{
+		Instanced.SetNum(FMath::RoundUpToPowerOfTwo64(Id.Idx + 1), false);
+	}
+
+	UScriptStruct::ICppStructOps* Ops = Struct->GetCppStructOps();
+	if (!!(Flags & STRUCT_ZeroConstructor) || Ops == nullptr)
+	{
+		ReserveZeroes(Zeroes, Size, Alignment);
+	}
+	else
+	{
+		check(Ops->GetSize() == Size);
+		FDefaultStruct* Default = NewDefault(*Ops);
+		if (FMemory::MemIsZero(Default->Instance, Size))
+		{
+			DeleteDefault(Default->Instance);
+			ReserveZeroes(Zeroes, Size, Alignment);
+		}
+		else
+		{
+			Instanced[Id.Idx] = true;
+			Instances.Add(Id, Default->Instance);
+		}
+	}
+}
+
+void FDefaultStructs::Drop(FStructSchemaId Id)
+{
+	if (Instanced[Id.Idx])
+	{
+		Instanced[Id.Idx] = false;
+		DeleteDefault(Instances.FindAndRemoveChecked(Id));
+	}
+}
+
+const void* FDefaultStructs::Get(FStructSchemaId Id)
+{
+	return Instanced[Id.Idx] ? Instances.FindChecked(Id) : Zeroes.GetData(); 
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
 
 FCommonUObjectIds::FCommonUObjectIds(TIdIndexer<FName>& Names)
 : Core(				Names.MakeScope("/Script/Core"))
@@ -2229,7 +2324,13 @@ void BindStruct(FStructSchemaId Id, UStruct* Struct)
 	{
 		Binder.BindMember(Property);
 	}
-	GUE.Schemas.BindStruct(Id, Id, Binder.GetMembers()); 
+	GUE.Schemas.BindStruct(Id, Id, Binder.GetMembers());
+	
+	// Don't bind CDOs, object defaults are passed in from top and objects aren't owned by containers 
+	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))
+	{
+		GUE.Defaults.Bind(Id, static_cast<const UScriptStruct*>(Struct));
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

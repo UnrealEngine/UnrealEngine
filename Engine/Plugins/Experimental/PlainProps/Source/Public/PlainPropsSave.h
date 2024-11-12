@@ -11,15 +11,11 @@ struct FBuiltRange;
 struct FBuiltStruct;
 class FCustomBindings;
 class FDeclarations;
+struct IDefaultStructs;
 struct ILeafRangeBinding;
 struct FRangeMemberBinding;
 class FSchemaBindings;
 class FScratchAllocator;
-
-// Temporary data structure, will be replaced by something more sophisticated
-// perhaps deduplicating all zero-memory defaults
-struct FDefaultStruct { FStructSchemaId Id; const void* Struct; };
-using FDefaultStructs = TConstArrayView<FDefaultStruct>;
 
 struct FSaveContext
 {
@@ -27,11 +23,11 @@ struct FSaveContext
 	const FSchemaBindings&		Schemas;
 	FCustomBindings&			Customs;
 	FScratchAllocator&			Scratch;
-	FDefaultStructs				Defaults;
+	IDefaultStructs*			Defaults = nullptr;
 };
 
 template<typename Runtime>
-FSaveContext MakeSaveContext(FDefaultStructs Defaults, FScratchAllocator& Scratch)
+FSaveContext MakeSaveContext(FScratchAllocator& Scratch, IDefaultStructs* Defaults)
 {
 	return { Runtime::GetTypes(), Runtime::GetSchemas(), Runtime::GetCustoms(), Scratch, Defaults };
 }

@@ -6,10 +6,27 @@
 #include "PlainPropsDeclare.h"
 #include "PlainPropsIndex.h"
 #include "PlainPropsTypes.h"
+#include "Containers/Map.h"
 #include "UObject/NameTypes.h"
 
 namespace PlainProps::UE
 {
+
+struct FDefaultStruct;
+
+class FDefaultStructs final : IDefaultStructs
+{
+public:
+	~FDefaultStructs();
+	void								Bind(FStructSchemaId Id, const UScriptStruct* Struct);
+	void								Drop(FStructSchemaId Id);
+	virtual const void*					Get(FStructSchemaId Id) override;
+
+private:
+	FMutableMemoryView					Zeroes;
+	TBitArray<>							Instanced;
+	TMap<FStructSchemaId, uint8*>		Instances;
+};
 
 struct FCommonUObjectIds
 {
@@ -48,6 +65,7 @@ struct FGlobals
 	FCustomBindings				Customs;
 	FCustomBindings				DeltaCustoms;
 	FCommonUObjectIds			CommonIds;
+	FDefaultStructs				Defaults;
 };
 PLAINPROPSUOBJECT_API extern FGlobals GUE;
 

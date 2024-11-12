@@ -564,6 +564,14 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+// Lookup default instances when saving struct ranges
+struct IDefaultStructs
+{
+	virtual const void* Get(FStructSchemaId Id) = 0;
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 struct FStructBindIds : IStructBindIds
 {
 	FStructBindIds(const FCustomBindings& InCustoms, const FSchemaBindings& InSchemas)

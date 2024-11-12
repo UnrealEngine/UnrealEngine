@@ -123,6 +123,8 @@ struct TNonLeafRangeSaver
 	}
 };
 
+struct FDefaultStruct { FStructSchemaId Id; const void* Struct; };
+
 using FInternalNestedRangeSaver = TNonLeafRangeSaver<FBuiltRange*, FRangeMemberBinding>;
 using FInternalStructRangeSaver = TNonLeafRangeSaver<FBuiltStruct*, FStructSchemaId>;
 using FInternalStructRangeDeltaSaver = TNonLeafRangeSaver<FBuiltStruct*, FDefaultStruct>;
@@ -198,9 +200,10 @@ FBuiltRange* SaveLeafRange(const void* Range, const ILeafRangeBinding& Binding, 
 
 [[nodiscard]] static FBuiltRange* SaveStructRange(const void* Range, const IItemRangeBinding& ItemBinding, const FSaveContext& Ctx, FStructSchemaId Id)
 {
-	if (const FDefaultStruct* Defaults = Algo::FindBy(Ctx.Defaults, Id, &FDefaultStruct::Id))
+	if (Ctx.Defaults)
 	{
-		return SaveNonLeafRange<FInternalStructRangeDeltaSaver>(Range, ItemBinding, Ctx, *Defaults);
+		FDefaultStruct Default = { Id, Ctx.Defaults->Get(Id) };
+		return SaveNonLeafRange<FInternalStructRangeDeltaSaver>(Range, ItemBinding, Ctx, Default);
 	}
 	else
 	{
