@@ -206,7 +206,7 @@ namespace uba
 			auto fileNameKey = ToStringKeyLower(t);
 			auto insres = g_mappedFileTable.m_lookup.try_emplace(fileNameKey);
 			FileInfo& info = insres.first->second;
-			info.originalName = g_memoryBlock.Strdup(include.data());
+			info.originalName = g_memoryBlock.Strdup(include).data;
 			info.name = info.originalName;
 			info.size = 0;
 			info.fileNameKey = fileNameKey;

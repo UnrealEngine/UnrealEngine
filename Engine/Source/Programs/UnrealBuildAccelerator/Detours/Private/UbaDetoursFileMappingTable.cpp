@@ -41,7 +41,7 @@ namespace uba
 			if (!insres.second)
 				continue;
 			info.fileNameKey = g;
-			info.name = m_memoryBlock.Strdup(mappedFileName.data);
+			info.name = m_memoryBlock.Strdup(mappedFileName).data;
 			//info.refCount = 0;
 			info.size = size;
 			//info.dwDesiredAccess = GENERIC_READ;
@@ -216,7 +216,7 @@ namespace uba
 			StringBuffer<> name;
 			reader.ReadString(name);
 			u64 fileSize = reader.ReadU64();
-			info.name = g_mappedFileTable.m_memoryBlock.Strdup(name.data);
+			info.name = g_mappedFileTable.m_memoryBlock.Strdup(name).data;
 			info.size = fileSize;
 		}
 	}

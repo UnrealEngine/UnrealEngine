@@ -379,7 +379,7 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 	u32 lastDesiredAccess = info.lastDesiredAccess;
 	if (insres.second)
 	{
-		info.originalName = g_memoryBlock.Strdup(fileName.data);
+		info.originalName = g_memoryBlock.Strdup(fileName).data;
 		info.name = info.originalName;
 		if (!keepInMemory)
 		{
@@ -396,7 +396,7 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 	else
 	{
 		if (!info.originalName)
-			info.originalName = g_memoryBlock.Strdup(fileName.data);
+			info.originalName = g_memoryBlock.Strdup(fileName).data;
 		if (isWrite)
 		{
 			//UBA_ASSERT(!info.isFileMap);
@@ -1547,7 +1547,7 @@ UBA_EXPORT int UBA_WRAPPER(rename)(const char* oldpath, const char* newpath)
 		auto findIt = g_mappedFileTable.m_lookup.find(oldKey);
 		if (findIt != g_mappedFileTable.m_lookup.end())
 			info = findIt->second;
-		info.originalName = g_memoryBlock.Strdup(fixedNewPath.data);
+		info.originalName = g_memoryBlock.Strdup(fixedNewPath).data;
 		info.name = info.originalName;
 	}
 
@@ -2144,7 +2144,7 @@ UBA_EXPORT int UBA_WRAPPER(dladdr)(const void *addr, Dl_info *info)
 	{
 		StringBuffer<> newPath;
 		newPath.Append(g_virtualApplication.data).Append(info->dli_fname + g_exeDir.count - 1); // TODO: Make g_handledLibraries a map and store the real path
-		info->dli_fname = g_memoryBlock.Strdup(newPath.data);
+		info->dli_fname = g_memoryBlock.Strdup(newPath).data;
 	}
 	DEBUG_LOG_TRUE("dladdr", "%s -> %i", info->dli_fname, res);
 	return res;
