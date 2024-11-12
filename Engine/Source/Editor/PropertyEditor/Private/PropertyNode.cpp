@@ -3529,7 +3529,7 @@ TSharedRef<FEditPropertyChain> FPropertyNode::BuildPropertyChain( FProperty* InP
 
 	const FPropertyNode* ItemNode = this;
 
-	const FComplexPropertyNode* ComplexNode = FindComplexParent();
+	const FComplexPropertyNode* ComplexNode = FindObjectItemParent();
 	FProperty* MemberProperty = InProperty;
 
 	do
