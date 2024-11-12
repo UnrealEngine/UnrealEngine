@@ -5817,6 +5817,8 @@ void ULandscapeEditLayerPersistent::RenderLayer(ILandscapeEditLayerRenderer::FRe
 					{
 						FlushCopyQuads();
 						check(CurrentSourceTextureResources.IsEmpty());
+
+						CurrentDestinationArrayIndex = InSingleQuadParams.DestinationArrayIndex;
 					}
 					CurrentSourceTextureResources.Add(InSingleQuadParams.SourceTextureResource);
 				}
