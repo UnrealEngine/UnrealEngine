@@ -375,13 +375,16 @@ void FDisplayClusterViewport::SetupSceneView(uint32 ContextNum, class UWorld* Wo
 		InDisplayDeviceComponent->SetupSceneView(*ViewportPreview, ContextNum, InOutViewFamily, InOutView);
 	}
 
-	if (ShouldUseLumenPerView())
+	if (InOutView.State && World && World->Scene)
 	{
-		InOutView.State->AddLumenSceneData(World->Scene);
-	}
-	else
-	{
-		InOutView.State->RemoveLumenSceneData(World->Scene);
+		if (ShouldUseLumenPerView())
+		{
+			InOutView.State->AddLumenSceneData(World->Scene);
+		}
+		else
+		{
+			InOutView.State->RemoveLumenSceneData(World->Scene);
+		}
 	}
 }
 
