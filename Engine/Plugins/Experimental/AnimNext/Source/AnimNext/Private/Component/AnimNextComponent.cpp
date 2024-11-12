@@ -44,7 +44,10 @@ void UAnimNextComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	SetEnabled(true);
+	if (InitMethod == EAnimNextModuleInitMethod::InitializeAndRun)
+	{
+		SetEnabled(true);
+	}
 }
 
 void UAnimNextComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
