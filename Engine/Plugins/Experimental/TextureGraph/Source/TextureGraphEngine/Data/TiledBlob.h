@@ -124,18 +124,18 @@ public:
 	FORCEINLINE bool				TiledTarget() const { return bTiledTarget; }
 	FORCEINLINE bool&				TiledTarget() { return bTiledTarget; }
 	FORCEINLINE bool				IsWellDefined() { return !IsLateBound() && GetWidth() > 0 && GetHeight() > 0; }
-	FORCEINLINE bool				IsValidTileIndex(int32 TileX, int32 TileY) const
+	FORCEINLINE bool				IsValidTileIndex(int32 RowId, int32 ColId) const
 	{
-		return TileX < static_cast<int32>(Tiles.Rows()) && TileY < static_cast<int32>(Tiles.Cols());
+		return RowId < static_cast<int32>(Tiles.Rows()) && ColId < static_cast<int32>(Tiles.Cols());
 	}
 
-	FORCEINLINE BlobRef				GetTile(int32 TileX, int32 TileY) const 
+	FORCEINLINE BlobRef				GetTile(int32 RowId, int32 ColId) const 
 	{
 		if (Tiles.Rows() == 1 && Tiles.Cols() == 1)
 			return BlobRef(Tiles[0][0], false);
 
-		check(IsValidTileIndex(TileX, TileY));
-		return BlobRef(Tiles[TileX][TileY], false);
+		check(IsValidTileIndex(RowId, ColId));
+		return BlobRef(Tiles[RowId][ColId], false);
 	}
 	FORCEINLINE BlobPtr				GetSingleBlob() const { return SingleBlob; }
 
@@ -180,7 +180,7 @@ public:
 	virtual AsyncBufferResultPtr	Unbind(const BlobTransform* Transform, const ResourceBindInfo& BindInfo) override;
 	virtual AsyncBufferResultPtr	Flush(const ResourceBindInfo& BindInfo) override;
 	virtual bool					IsFinalised() const override { return bIsFinalised; }
-	virtual void					SetTile(int32 TileX, int32 TileY, BlobRef Tile) override;
+	virtual void					SetTile(int32 RowId, int32 ColId, BlobRef Tile) override;
 	virtual AsyncBufferResultPtr	MakeSingleBlob() override;
 	virtual void					CopyResolveLateBound(BlobPtr RHS) override;
 	virtual bool					IsPromise() const override { return true; }

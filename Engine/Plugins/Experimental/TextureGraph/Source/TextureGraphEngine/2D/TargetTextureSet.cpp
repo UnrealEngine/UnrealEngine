@@ -128,29 +128,28 @@ void TargetTextureSet::Free()
 
 void TargetTextureSet::BindOnTextureUpdate(RenderMaterial_BPPtr InMaterial, FMaterialMappingInfo MaterialMappingInfo) const
 {
-	TextureReadyCallback bindCallback = [this, InMaterial, MaterialMappingInfo](TiledBlobRef texture) mutable
+	TextureReadyCallback bindCallback = [this, InMaterial, MaterialMappingInfo](TiledBlobRef Texture) mutable
 	{
-		Util::OnGameThread([this, texture, InMaterial, MaterialMappingInfo]()
+		Util::OnGameThread([this, Texture, InMaterial, MaterialMappingInfo]()
 			{
 				ResourceBindInfo BindInfo;
 				BindInfo.Dev = Device_FX::Get();
-				if (texture)
+				if (Texture)
 				{
 					BindInfo.Target = MaterialMappingInfo.MaterialInput.ToString();
 					//TODO: Need to move it into the Resource Bind Info
 
 					// Linear textures are now being displayed in linear gamma.
 					// So turning off the conversion to match UE's convention.
-					// InMaterial->SetInt(TEXT("sRGB"), texture.get()->GetDescriptor().bIsSRGB ? 1 : 0);
+					// InMaterial->SetInt(TEXT("sRGB"), Texture.get()->GetDescriptor().bIsSRGB ? 1 : 0);
 					FString GrayScaleParam = "Is" + BindInfo.Target + "GrayScale";
 					
-					InMaterial->SetInt(FName(GrayScaleParam), texture.get()->GetDescriptor().ItemsPerPoint == 1 ? 1 : 0);
+					InMaterial->SetInt(FName(GrayScaleParam), Texture.get()->GetDescriptor().ItemsPerPoint == 1 ? 1 : 0);
 
-					texture->OnFinalise().then([=]()
+					Texture->OnFinalise().then([=]()
 					{
-						texture->Bind(InMaterial.get(), BindInfo);
+						Texture->Bind(InMaterial.get(), BindInfo);
 					});
-					
 				}
 			});
 	};

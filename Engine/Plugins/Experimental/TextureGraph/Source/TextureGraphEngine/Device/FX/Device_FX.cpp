@@ -202,35 +202,14 @@ AsyncDeviceBufferRef Device_FX::CombineFromTiles(const CombineSplitArgs& Combine
 	const T_Tiles<DeviceBufferRef>& Tiles = CombineArgs.Tiles;
 	auto Buffer = CombineArgs.Buffer;
 	auto IsArray = CombineArgs.IsArray;
+	CHashPtr BufferHash = CombineArgs.BufferHash;
 
 	check(Tiles.Rows() > 1 && Tiles.Cols() > 1);
-
-	/// check whether the buffers are compatible
 	bool bIsCompatible = true;
 	BufferDescriptor Desc = Tiles[0][0]->Descriptor();
-	CHashPtrVec TileHashes(Tiles.Rows() * Tiles.Cols());
-
-	for (int32 TileX = 0; TileX < Tiles.Rows() && bIsCompatible; TileX++)
-	{
-		for (int32 TileY = 0; TileY < Tiles.Cols() && bIsCompatible; TileY++)
-		{
-			DeviceBufferRef Tile = Tiles[TileX][TileY];
-			CHashPtr TileHash = Tile->Hash(false);
-			check(TileHash && TileHash->IsValid());
-			bIsCompatible &= Tile->IsCompatible(this);
-			TileHashes[TileY * Tiles.Cols() + TileX] = TileHash;
-		}
-	}
-
-	CHashPtr BufferHash = CHash::ConstructFromSources(TileHashes);
-	if (Buffer)
-		Buffer->SetHash(BufferHash);
 
 	Desc.Width = Desc.Width * Tiles.Cols();
 	Desc.Height = Desc.Height * Tiles.Rows();
-
-	/// Tiles must have been made compatible beforehand
-	check(bIsCompatible);
 
 	/// If any of the buffers is not compatible, then we fallback to the default implementation
 	if (!bIsCompatible)
@@ -275,11 +254,11 @@ AsyncDeviceBufferRef Device_FX::FillTextureArray_Deferred(DeviceBufferRef Buffer
 			FRHICommandListImmediate& DevRHI = RHI();
 
 			int32 Index = 0;
-			for (int32 TileX = 0; TileX < Tiles.Rows(); TileX++)
+			for (int32 RowId = 0; RowId < Tiles.Rows(); RowId++)
 			{
-				for (int32 TileY = 0; TileY < Tiles.Cols(); TileY++, Index++)
+				for (int32 ColId = 0; ColId < Tiles.Cols(); ColId++, Index++)
 				{
-					DeviceBuffer_FX* TileBuffer = static_cast<DeviceBuffer_FX*>(Tiles[TileX][TileY].get());
+					DeviceBuffer_FX* TileBuffer = static_cast<DeviceBuffer_FX*>(Tiles[RowId][ColId].get());
 					TexPtr TileTex = TileBuffer->GetTexture();
 
 					check(TileTex);
@@ -348,14 +327,14 @@ AsyncDeviceBufferRef Device_FX::DrawTilesToBuffer_Deferred(DeviceBufferRef Buffe
 
 				SetGraphicsPipelineState(DevRHI, GraphicsPSOInit, 0);
 
-				for (int32 TileX = 0; TileX < Tiles.Rows(); TileX++)
+				for (int32 RowId = 0; RowId < Tiles.Rows(); RowId++)
 				{
-					for (int32 TileY = 0; TileY < Tiles.Cols(); TileY++)
+					for (int32 ColId = 0; ColId < Tiles.Cols(); ColId++)
 					{
-						DeviceBuffer_FX* TileBuffer = static_cast<DeviceBuffer_FX*>(Tiles[TileX][TileY].get());
+						DeviceBuffer_FX* TileBuffer = static_cast<DeviceBuffer_FX*>(Tiles(RowId, ColId).get());
 						TexPtr TileTex = TileBuffer->GetTexture();
 
-						UE_LOG(LogDevice, Verbose, TEXT("Combine tiles: %s [%d, %d] => %llu [%s]"), *FXBuffer->GetName(), TileX, TileY, TileBuffer->Hash(false)->Value(), *TileBuffer->GetName());
+						UE_LOG(LogDevice, Verbose, TEXT("Combine tiles: %s [%d, %d] => %llu [%s]"), *FXBuffer->GetName(), RowId, ColId, TileBuffer->Hash(false)->Value(), *TileBuffer->GetName());
 
 						check(TileTex);
 
@@ -368,8 +347,8 @@ AsyncDeviceBufferRef Device_FX::DrawTilesToBuffer_Deferred(DeviceBufferRef Buffe
 				//// This was here but shouldn't be needed if default state is SRV 
 				///		DevRHI.Transition(FRHITransitionInfo(TileResource, ERHIAccess::Unknown, ERHIAccess::SRVGraphics));
 
-						int32 X1 = TileX * SrcTextureWidth;
-						int32 Y1 = TileY * SrcTextureHeight;
+						int32 X1 = ColId * SrcTextureWidth;
+						int32 Y1 = RowId * SrcTextureHeight;
 
 						DevRHI.SetViewport(X1, Y1, 0, X1 + ViewportWidth, Y1 + ViewportHeight, 0);
 
@@ -412,27 +391,27 @@ AsyncDeviceBufferRef Device_FX::SplitToTiles_Internal(const CombineSplitArgs& Sp
 
 			/// This texture must have been created beforehand AND it must be a render target
 			TexPtr SrcTex = FXBuffer->GetTexture();
-			FTextureRHIRef sourceResource = ((UTextureRenderTarget2D*)SrcTex->GetTexture())->GetRenderTargetResource()->GetRenderTargetTexture();
+			FTextureRHIRef SourceRes = ((UTextureRenderTarget2D*)SrcTex->GetTexture())->GetRenderTargetResource()->GetRenderTargetTexture();
 
-			for (int32 TileX = 0; TileX < Tiles.Rows(); TileX++)
+			for (int32 RowId = 0; RowId < Tiles.Rows(); RowId++)
 			{
-				for (int32 TileY = 0; TileY < Tiles.Cols(); TileY++)
+				for (int32 ColId = 0; ColId < Tiles.Cols(); ColId++)
 				{
 					/// Using RHI to split Tiles to Buffer
-					DeviceBuffer_FX* TileBuffer = static_cast<DeviceBuffer_FX*>(Tiles[TileX][TileY].get());
+					DeviceBuffer_FX* TileBuffer = static_cast<DeviceBuffer_FX*>(Tiles[RowId][ColId].get());
 					TexPtr TileTex = TileBuffer->GetTexture();
 					check(TileTex);
 					check(TileTex->GetRenderTarget());
 
-					FTextureRHIRef texture2Dres = ((FTextureRenderTarget2DResource*)TileTex->GetRenderTarget()->GetResource())->GetTextureRHI();
+					FTextureRHIRef Texture2DRes = ((FTextureRenderTarget2DResource*)TileTex->GetRenderTarget()->GetResource())->GetTextureRHI();
 
 					FRHICopyTextureInfo CopyInfo;
-					CopyInfo.SourcePosition = FIntVector(TileX * TileTex->GetWidth(), TileY * TileTex->GetHeight(), 0);
+					CopyInfo.SourcePosition = FIntVector(RowId * TileTex->GetHeight(), ColId * TileTex->GetWidth(), 0);
 					CopyInfo.DestPosition = FIntVector(0, 0, 0);
 					CopyInfo.Size = FIntVector(TileTex->GetWidth(), TileTex->GetHeight(), 0);
 
 					FRHICommandListImmediate& DevRHI = GRHICommandList.GetImmediateCommandList();
-					DevRHI.CopyTexture(sourceResource, texture2Dres, CopyInfo);
+					DevRHI.CopyTexture(SourceRes, Texture2DRes, CopyInfo);
 				}
 			}
 
@@ -461,14 +440,14 @@ AsyncDeviceBufferRef Device_FX::SplitToTiles(const CombineSplitArgs& SplitArgs)
 
 	/// first of all we need to ensure that all the Tiles are ready
 
-	for (int32 TileX = 0; TileX < Tiles.Rows(); TileX++)
+	for (int32 RowId = 0; RowId < Tiles.Rows(); RowId++)
 	{
-		for (int32 TileY = 0; TileY < Tiles.Cols(); TileY++)
+		for (int32 ColId = 0; ColId < Tiles.Cols(); ColId++)
 		{
-			if (!Tiles[TileX][TileY])
+			if (!Tiles[RowId][ColId])
 			{
-				DeviceBufferRef Tile = Tiles[TileX][TileY];
-				TileDesc.Name = FString::Format(TEXT("{0}-{1}.{2}"), { Buffer->Descriptor().Name, TileX, TileY });
+				DeviceBufferRef Tile = Tiles[RowId][ColId];
+				TileDesc.Name = FString::Format(TEXT("{0}-{1}.{2}"), { Buffer->Descriptor().Name, RowId, ColId });
 				DeviceBuffer_FX* FXBuffer = new DeviceBuffer_FX(this, TileDesc, nullptr);
 				DeviceBufferRef FXBufferRef = AddNewRef_Internal(FXBuffer);
 
@@ -888,21 +867,24 @@ Device_FX* Device_FX::Get()
 	if (TextureGraphEngine::IsDestroying())
 		throw std::runtime_error("Engine is shutting down!");
 
-	Device* dev = TextureGraphEngine::GetDeviceManager()->GetDevice(DeviceType::FX);
-	check(dev);
-	return static_cast<Device_FX*>(dev);
+	Device* Dev = TextureGraphEngine::GetDeviceManager()->GetDevice(DeviceType::FX);
+	check(Dev);
+	return static_cast<Device_FX*>(Dev);
 }
 
-void Device_FX::InitTiles_Texture(BlobUPtr* Tiles, size_t NumRows, size_t NumCols, const BufferDescriptor& InTileDesc, bool bInitRaw)
+void Device_FX::InitTiles_Texture(T_Tiles<BlobPtr>* Tiles, const BufferDescriptor& InTileDesc, bool bInitRaw)
 {
+	size_t NumRows = Tiles->Rows();
+	size_t NumCols = Tiles->Cols();
+
 	BufferDescriptor TileDesc = InTileDesc;
 	TileDesc.Format = TextureHelper::FindOptimalSupportedFormat(InTileDesc.Format);
 
-	for (int32 TileX = 0; TileX < NumRows; TileX++)
+	for (int32 RowId = 0; RowId < NumRows; RowId++)
 	{
-		for (int32 TileY = 0; TileY < NumCols; TileY++)
+		for (int32 ColId = 0; ColId < NumCols; ColId++)
 		{
-			TileDesc.Name = TextureHelper::CreateTileName(InTileDesc.Name, TileX, TileY);
+			TileDesc.Name = TextureHelper::CreateTileName(InTileDesc.Name, RowId, ColId);
 
 			TexDescriptor TextureTileDesc(TileDesc);
 			TexPtr TileTex = std::make_shared<Tex>(TextureTileDesc);
@@ -910,20 +892,20 @@ void Device_FX::InitTiles_Texture(BlobUPtr* Tiles, size_t NumRows, size_t NumCol
 			/// prepare over here
 			//DeviceBuffer_FX* FXBuffer = new DeviceBuffer_FX(Device_FX::Get(), TileTex, TileDesc.ToBufferDescriptor(), (CHashPtr)nullptr);
 			//DeviceBuffer_FXPtr FXBuffer = std::make_shared<DeviceBuffer_FX>;
-			BlobUPtr TileBlob = std::make_unique<Blob>(Device_FX::Get()->CreateFromTex(TileTex, bInitRaw));
-			Tiles[TileX * NumCols + TileY] = std::move(TileBlob);
+			BlobPtr TileBlob = std::make_shared<Blob>(Device_FX::Get()->CreateFromTex(TileTex, bInitRaw));
+			(*Tiles)[RowId][ColId] = TileBlob;
 		}
 	}
 }
 
 void Device_FX::InitTiles_RenderTargets(BlobUPtr* Tiles, size_t NumRows, size_t NumCols, const BufferDescriptor& InTileDesc, bool bInitRaw)
 {
-	for (int32 TileX = 0; TileX < NumRows; TileX++)
+	for (int32 RowId = 0; RowId < NumRows; RowId++)
 	{
-		for (int32 TileY = 0; TileY < NumCols; TileY++)
+		for (int32 ColId = 0; ColId < NumCols; ColId++)
 		{
 			TexDescriptor TileDesc(InTileDesc);
-			TileDesc.Name = TextureHelper::CreateTileName(InTileDesc.Name, TileX, TileY);
+			TileDesc.Name = TextureHelper::CreateTileName(InTileDesc.Name, RowId, ColId);
 
 			TexPtr TileTex = std::make_shared<Tex>(TileDesc);
 			TileTex->InitRT();
@@ -931,7 +913,7 @@ void Device_FX::InitTiles_RenderTargets(BlobUPtr* Tiles, size_t NumRows, size_t 
 			/// prepare over here
 			//DeviceBuffer_FXPtr FXBuffer = std::make_shared<DeviceBuffer_FX>(Device_FX::Get(), TileTex, TileDesc.ToBufferDescriptor(), (CHashPtr)nullptr);
 			BlobUPtr TileBlob = std::make_unique<Blob>(Device_FX::Get()->CreateFromTex(TileTex, bInitRaw));
-			Tiles[TileX * NumCols + TileY] = std::move(TileBlob);
+			Tiles[RowId * NumCols + ColId] = std::move(TileBlob);
 		}
 	}
 }

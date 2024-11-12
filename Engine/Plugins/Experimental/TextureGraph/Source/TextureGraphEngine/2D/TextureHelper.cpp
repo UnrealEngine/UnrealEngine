@@ -1064,10 +1064,10 @@ void TextureHelper::RawFromMem_Tiled(const uint8* SrcData, size_t SrcDataLength,
 			uint8* DstData = new uint8[TileSize];
 			memset(DstData, 0, TileSize);
 
-			Tiles[ColIndex][RowIndex] = DstData;
+			Tiles[RowIndex][ColIndex] = DstData;
 
-			BufferDescriptor thisTileDesc = DstTileDesc;
-			thisTileDesc.Name = TextureHelper::CreateTileName(SrcDesc.Name, ColIndex, RowIndex);
+			BufferDescriptor ThisTileDesc = DstTileDesc;
+			ThisTileDesc.Name = TextureHelper::CreateTileName(SrcDesc.Name, ColIndex, RowIndex);
 		}
 	}
 	
@@ -1079,24 +1079,24 @@ void TextureHelper::RawFromMem_Tiled(const uint8* SrcData, size_t SrcDataLength,
 		int RowIndex = FMath::Abs(Y / TileHeight);
 		for (int ColIndex = 0; ColIndex < NumCols; ColIndex++)
 		{
-			uint8* Tile = Tiles[ColIndex][RowIndex];
+			uint8* Tile = Tiles[RowIndex][ColIndex];
 			uint8* Dst = Tile + ((Y % TileHeight) * DstTilePitch);
 			const uint8* Src = SrcData + (ColIndex * SrcTilePitch) + (Y * SrcPitch);
 			Converter(Dst, DstTilePitch, DstTileDesc, Src, SrcTilePitch, SrcDesc);
 		}
 	});
 
-	for (size_t TileX = 0; TileX < NumRows; TileX++)
+	for (size_t RowId = 0; RowId < NumRows; RowId++)
 	{
-		for (size_t TileY = 0; TileY < NumCols; TileY++)
+		for (size_t ColId = 0; ColId < NumCols; ColId++)
 		{
 			BufferDescriptor ThisTileDesc = DstTileDesc;
-			ThisTileDesc.Name = TextureHelper::CreateTileName(SrcDesc.Name, TileX, TileY);
+			ThisTileDesc.Name = TextureHelper::CreateTileName(SrcDesc.Name, RowId, ColId);
 
 			/// Only TileSize use it for actual hashing calculation
-			HashType TileHashValue = DataUtil::Hash(Tiles[TileX][TileY], TileSize);
+			HashType TileHashValue = DataUtil::Hash(Tiles[RowId][ColId], TileSize);
 			CHashPtr TileHash = std::make_shared<CHash>(TileHashValue, true);
-			RawTiles[TileX][TileY] = std::make_shared<RawBuffer>(Tiles[TileX][TileY], ActualTileSize, ThisTileDesc, TileHash);
+			RawTiles[RowId][ColId] = std::make_shared<RawBuffer>(Tiles[RowId][ColId], ActualTileSize, ThisTileDesc, TileHash);
 		}
 	}
 }
@@ -1143,10 +1143,10 @@ RawBufferPtr TextureHelper::CombineRaw_Tiles(const RawBufferPtrTiles& Tiles, CHa
 		size_t DstPitch = Desc.Pitch();
 
 		Data = new uint8 [DstPitch * Desc.Height];
-		CHashPtrVec TileHashes; 
+		T_Tiles<CHashPtr> TileHashes(0, 0); 
 
 		if (HashValue == nullptr || HashValue->IsNull())
-			TileHashes.resize(NumRows * NumCols);
+			TileHashes.Resize(NumRows, NumCols);
 
 		ParallelFor(TotalTiles, [&](int32 TileIndex)
 		{
@@ -1165,12 +1165,12 @@ RawBufferPtr TextureHelper::CombineRaw_Tiles(const RawBufferPtrTiles& Tiles, CHa
 			if (HashValue == nullptr || HashValue->IsNull())
 			{
 				CHashPtr TileHash = Tile->Hash();
-				TileHashes[ColIndex * NumRows + RowIndex] = TileHash;
+				TileHashes[RowIndex][ColIndex] = TileHash;
 			}
 		});
 
 		if (HashValue == nullptr || HashValue->IsNull())
-			HashValue = CHash::ConstructFromSources(TileHashes);
+			HashValue = CHash::ConstructFromSources(TileHashes.Tiles());
 
 		DataLength = Desc.Size();
 

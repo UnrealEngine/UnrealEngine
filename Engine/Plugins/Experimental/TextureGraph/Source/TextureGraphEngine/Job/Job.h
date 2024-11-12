@@ -82,8 +82,8 @@ protected:
 	typedef TMap<HashType, IndexPair> JobLUT;
 
 	/// Binds/Unbinds args for individual tiles or the entire blob if its a non-tiled job
-	virtual AsyncJobArgResultPtr	BindArgs(JobRunInfo NewRunInfo, BlobTransformPtr TransformObj, int32 TileX, int32 TileY);
-	virtual AsyncJobArgResultPtr	UnbindArgs(JobRunInfo NewRunInfo, BlobTransformPtr TransformObj, int32 TileX, int32 TileY);
+	virtual AsyncJobArgResultPtr	BindArgs(JobRunInfo NewRunInfo, BlobTransformPtr TransformObj, int32 RowId, int32 ColId);
+	virtual AsyncJobArgResultPtr	UnbindArgs(JobRunInfo NewRunInfo, BlobTransformPtr TransformObj, int32 RowId, int32 ColId);
 
 	/// Binds/Unbinds args for all the tiles at once and returns a promise
 	virtual AsyncInt				BindArgs_All(JobRunInfo RunInfo);
@@ -92,13 +92,13 @@ protected:
 	typedef std::function			<AsyncJobArgResultPtr(JobRunInfo, BlobTransformPtr, int32, int32)> Bind_Unbind_Func;
 	virtual AsyncInt				Bind_Or_Unbind_All_Generic(JobRunInfo NewRunInfo, Bind_Unbind_Func BFunc);
 
-	virtual AsyncJobResultPtr		RunTile(JobRunInfo RunInfo, int32 TileX, int32 TileY);
+	virtual AsyncJobResultPtr		RunTile(JobRunInfo RunInfo, int32 RowId, int32 ColId);
 	virtual AsyncJobResultPtr		RunSingle(JobRunInfo RunInfo);
 	virtual AsyncJobResultPtr		FinaliseTiles(JobRunInfo RunInfo);
-	void							SetTileResult(int32 TileX, int32 TileY, JobResultPtr TileResult);
+	void							SetTileResult(int32 RowId, int32 ColId, JobResultPtr TileResult);
 	virtual AsyncPrepareResult		PrepareTargets(JobBatch* batch);
 
-	AsyncTransformResultPtr			ExecTransform(JobRunInfo RunInfo, BlobTransformPtr TransformObj , int32 TileX, int32 TileY, CHashPtr jobHash);
+	AsyncTransformResultPtr			ExecTransform(JobRunInfo RunInfo, BlobTransformPtr TransformObj , int32 RowId, int32 ColId, CHashPtr jobHash);
 	virtual void					MarkJobDone();
 	virtual bool					IsDiscard() const;
 
@@ -125,8 +125,8 @@ public:
 	virtual void					AddResultToBlobber();
 
 	virtual CHashPtr				Hash() const;
-	virtual CHashPtr				TileHash(int32 TileX, int32 TileY) const;
-	virtual CHashPtr				CalcTileHash(int32 TileX, int32 TileY) const;
+	virtual CHashPtr				TileHash(int32 RowId, int32 ColId) const;
+	virtual CHashPtr				CalcTileHash(int32 RowId, int32 ColId) const;
 	virtual bool					CanHandleTiles() const;
 	virtual bool					CheckDefaultArgs() const;
 
@@ -158,7 +158,7 @@ public:
 	virtual Device*					GetTargetDevice() const override;
 	virtual ENamedThreads::Type		GetExecutionThread() const override;
 	virtual bool					IsAsync() const override;
-	bool							GetTileInvalidation(int32 TileX, int32 TileY) const;
+	bool							GetTileInvalidation(int32 RowId, int32 ColId) const;
 
 	virtual void					GetDependencies(JobPtrVec& Prior, JobPtrVec& After, JobRunInfo RunInfo);
 
@@ -191,10 +191,10 @@ public:
 	FORCEINLINE const JobRunInfo&	GetRunInfo() const { return RunInfo; }
 	FORCEINLINE const RenderMesh*	GetMesh() const { return Mesh; }
 	FORCEINLINE void				SetMesh(RenderMesh* NewMesh) { Mesh = NewMesh; }
-	FORCEINLINE JobResultPtr		GetTileResult(int32 TileX, int32 TileY) const
+	FORCEINLINE JobResultPtr		GetTileResult(int32 RowId, int32 ColId) const
 	{
-		if (TileX >= 0 && TileY >= 0)
-			return TileResults[TileX][TileY];
+		if (RowId >= 0 && ColId >= 0)
+			return TileResults[RowId][ColId];
 		return FinalJobResult;
 	}
 

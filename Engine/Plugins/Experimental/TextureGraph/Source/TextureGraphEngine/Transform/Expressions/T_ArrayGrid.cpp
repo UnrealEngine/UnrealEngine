@@ -48,31 +48,39 @@ public:
 		bool bIsWellDefined = true;
 		uint32 MaxRowHeight = 0;
 		uint32 MaxColWidth = 0;
+		size_t HashIndex = 0;
 
 		/// First of all we combine all the tiles into a single result
-		for (int32 X = 0; X < NumCols; X++)
+		for (int32 ArrRowIter = 0; ArrRowIter < NumRows; ArrRowIter++)
 		{
-			int32 ColIndex = X * InNumCols;
-			for (int32 Y = 0; Y < NumRows; Y++)
+			int32 RowIndex = ArrRowIter * InNumCols;
+			for (int32 ArrColIter = 0; ArrColIter < NumCols; ArrColIter++)
 			{
-				int32 TileIndex = Y * NumCols + X;
+				int32 TileIndex = ArrRowIter * NumCols + ArrColIter;
 				check(TileIndex < Inputs.Num());
 				TiledBlobPtr Input = Inputs[TileIndex];
-				int32 RowIndex = Y * InNumRows;
+				int32 ColIndex = ArrColIter * InNumCols;
 
 				MaxRowHeight = std::max(MaxRowHeight, Input->GetHeight());
 				MaxColWidth = std::max(MaxColWidth, Input->GetWidth());
 
-				InputHashes[TileIndex] = Input->Hash();
-				check(InputHashes[TileIndex]);
+				check(HashIndex < InputHashes.size());
+				check(Input->Hash());
+				InputHashes[HashIndex++] = Input->Hash();
+
 				bIsWellDefined &= Input->IsWellDefined();
 
-				for (int32 TileX = 0; TileX < Input->Rows(); TileX++)
+				/// Ok here we copy the tiles over to the result tiles. However, there can be situations where the 
+				/// input has fewer tiles than the output (1x1 as opposed to 8x8 for instance). In this case
+				/// we just copy clamped (RowId, ColId) over to the destination
+				for (int32 RowId = 0; RowId < InNumRows; RowId++)
 				{
-					for (int32 TileY = 0; TileY < Input->Cols(); TileY++)
+					int32 InputRowId = std::min<int32>(RowId, (int32)Input->Rows() - 1);
+					for (int32 ColId = 0; ColId < InNumCols; ColId++)
 					{
-						BlobPtr Tile = Input->GetTile(TileX, TileY);
-						ResultTiles[RowIndex + TileX][ColIndex + TileY] = Tile;
+						int32 InputColId = std::min<int32>(ColId, (int32)Input->Cols() - 1);
+						BlobPtr Tile = Input->GetTile(InputRowId, InputColId);
+						ResultTiles[RowIndex + RowId][ColIndex + ColId] = Tile;
 
 						if (Tile)
 							bIsWellDefined &= Tile->IsWellDefined();
@@ -132,6 +140,13 @@ TiledBlobPtr T_ArrayGrid::Create(MixUpdateCyclePtr Cycle, BufferDescriptor& InDe
 
 	int32 InNumRows = Cycle->GetMix()->GetNumXTiles();
 	int32 InNumCols = Cycle->GetMix()->GetNumYTiles();
+
+	for (int32 InputIndex = 0; InputIndex < Inputs.Num(); InputIndex++)
+	{
+		InNumRows = std::min<int32>(InNumRows, (int32)Inputs[InputIndex]->Rows());
+		InNumCols = std::min<int32>(InNumCols, (int32)Inputs[InputIndex]->Cols());
+	}
+
 	CHashPtrVec InputHashes(Inputs.Num());
 	bool bIsWellDefined = true;
 	uint32 MaxRowHeight = 0;
@@ -149,6 +164,10 @@ TiledBlobPtr T_ArrayGrid::Create(MixUpdateCyclePtr Cycle, BufferDescriptor& InDe
 		Desc.Width = Desc.Height = 0;
 		TiledBlob_PromisePtr CombinedResultTiled = std::make_shared<TiledBlob_Promise>(Desc, InNumRows * NumRows, InNumCols * NumCols, Hash);
 		JobUPtr JobObj = std::make_unique<Job_ArrayGrid>(Cycle->GetMix(), TargetId, Inputs, NumRows, NumCols, MaxColWidth, MaxRowHeight, InDesiredOutputDesc, CombinedResultTiled);
+
+		for (int32 InputIndex = 0; InputIndex < Inputs.Num(); InputIndex++)
+			JobObj->AddArg(WithUnbounded(ARG_BLOB(Inputs[InputIndex], "Input")));
+
 		TiledBlobPtr CombinedResultOne = T_CombineTiledBlob::Create(Cycle, InDesiredOutputDesc, TargetId, CombinedResultTiled, std::move(JobObj));
 		FinalResult = T_SplitToTiles::Create(Cycle, TargetId, CombinedResultOne);
 	}
@@ -161,7 +180,9 @@ TiledBlobPtr T_ArrayGrid::Create(MixUpdateCyclePtr Cycle, BufferDescriptor& InDe
 		/// The we combine those tiles into a single result
 		TiledBlobPtr CombinedResultTiled = TiledBlob::InitFromTiles(DesiredOutputDesc, ResultTiles);
 		TiledBlobPtr CombinedResultOne = T_CombineTiledBlob::Create(Cycle, DesiredOutputDesc, TargetId, CombinedResultTiled);
-		FinalResult = T_SplitToTiles::Create(Cycle, TargetId, CombinedResultOne);
+
+		if (DesiredOutputDesc.Width > 1 && DesiredOutputDesc.Height > 1)
+			FinalResult = T_SplitToTiles::Create(Cycle, TargetId, CombinedResultOne);
 	}
 
 	return FinalResult;

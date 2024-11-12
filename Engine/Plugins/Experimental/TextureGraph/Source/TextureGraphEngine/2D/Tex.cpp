@@ -1082,7 +1082,7 @@ AsyncTiledBlobRef Tex::ToSingleBlob(CHashPtr Hash, bool TransferToRT /* = false 
 #endif
 }
 
-AsyncTiledBlobRef Tex::ToBlob(int32 XTiles, int32 YTiles, uint32 Width /* = 0 */, uint32 Height /* = 0 */, bool TransferToRT /* = false */)
+AsyncTiledBlobRef Tex::ToBlob(int32 NumRows, int32 NumCols, uint32 Width /* = 0 */, uint32 Height /* = 0 */, bool TransferToRT /* = false */)
 {
 	check(IsInGameThread());
 
@@ -1108,7 +1108,7 @@ AsyncTiledBlobRef Tex::ToBlob(int32 XTiles, int32 YTiles, uint32 Width /* = 0 */
 	} 
 #endif 
 
-	if (!TextureHelper::CanSplitToTiles(CheckSizeX, CheckSizeY, XTiles, YTiles))
+	if (!TextureHelper::CanSplitToTiles(CheckSizeX, CheckSizeY, NumRows, NumCols))
 	{
 		/// TOOD: need to properly calculate Hash over here
 		return ToSingleBlob(nullptr, TransferToRT);
@@ -1119,24 +1119,24 @@ AsyncTiledBlobRef Tex::ToBlob(int32 XTiles, int32 YTiles, uint32 Width /* = 0 */
 	if (Desc.bMipMaps && IsValid(Texture))
 		TransferToRT = true;	//Force transfer if desc has mips generation on and we are not RT.
 
-	uint32 WidthTilesOffset = Width % XTiles;
+	uint32 WidthTilesOffset = Width % NumCols;
 	if (WidthTilesOffset != 0)
 	{
-		Width += (XTiles - WidthTilesOffset);
+		Width += (NumCols - WidthTilesOffset);
 		Desc.Width = Width;
 		TransferToRT = true;
 	} 
 
-	uint32 HeightTilesOffset = Height % YTiles;
+	uint32 HeightTilesOffset = Height % NumRows;
 	if (HeightTilesOffset != 0)
 	{
-		Height += (YTiles - HeightTilesOffset);
+		Height += (NumRows - HeightTilesOffset);
 		Desc.Height = Height;
 		TransferToRT = true;
 	} 
 
-	uint32 TileWidth = Width / XTiles;
-	uint32 TileHeight = Height / YTiles;
+	uint32 TileWidth = Width / NumRows;
+	uint32 TileHeight = Height / NumCols;
 
 	if ((TransferToRT && !IsValid(RT)) || !IsValid(Texture) || IsValidVirtualTexture())		// For cases where we want to transfer UTexture2D to UTextureRenderTarget2D
 	{
@@ -1146,10 +1146,11 @@ AsyncTiledBlobRef Tex::ToBlob(int32 XTiles, int32 YTiles, uint32 Width /* = 0 */
 		Texture = SaveTexture;
 	}
 
-	BlobUPtr* TilesPtr = new BlobUPtr [XTiles * YTiles];
+	//BlobUPtr* TilesPtr = new BlobUPtr [NumRows * NumCols];
+	T_Tiles<BlobPtr>* TilesPtr = new T_Tiles<BlobPtr>(NumRows, NumCols);
 	const BufferDescriptor TileDesc = Desc.ToBufferDescriptor(TileWidth, TileHeight);
 
-	Device_FX::InitTiles_Texture(TilesPtr, XTiles, YTiles, TileDesc, false);
+	Device_FX::InitTiles_Texture(TilesPtr, TileDesc, false);
 
 	return Device_FX::Get()->Use()
 		.then([=, this]() mutable
@@ -1172,15 +1173,15 @@ AsyncTiledBlobRef Tex::ToBlob(int32 XTiles, int32 YTiles, uint32 Width /* = 0 */
 			bool bIsNowRT = RT != nullptr;	// Have we shifted to being an RT now?
 
 			DeviceBufferRef Buffer = bIsNowRT ? Device_FX::Get()->CreateFromRT(RT, Desc.ToBufferDescriptor()) : Device_FX::Get()->CreateFromTexture(Texture, Desc.ToBufferDescriptor());
-			T_Tiles<DeviceBufferRef> TileBuffers(XTiles, YTiles);
+			T_Tiles<DeviceBufferRef> TileBuffers(NumRows, NumCols);
 
-			for (int32 TileX = 0; TileX < XTiles; TileX++)
+			for (int32 RowId = 0; RowId < NumRows; RowId++)
 			{
-				for (int32 TileY = 0; TileY < YTiles; TileY++)
+				for (int32 ColId = 0; ColId < NumCols; ColId++)
 				{
-					BlobUPtr& Tile = TilesPtr[TileX * YTiles + TileY];
+					BlobPtr& Tile = (*TilesPtr)[RowId][ColId];
 					check(Tile);
-					TileBuffers[TileX][TileY] = Tile->GetBufferRef();
+					TileBuffers[RowId][ColId] = Tile->GetBufferRef();
 				}
 			}
 
@@ -1188,19 +1189,19 @@ AsyncTiledBlobRef Tex::ToBlob(int32 XTiles, int32 YTiles, uint32 Width /* = 0 */
 			HashObj = Buffer->Hash(false);
 			check(HashObj && HashObj->IsFinal());
 			
-			CombineSplitArgs SplitArgs { Buffer, TileBuffers};
+			CombineSplitArgs SplitArgs { Buffer, TileBuffers };
 
 			return Device::SplitToTiles_Generic(SplitArgs);
 		})
 		.then([=, this]() mutable
 		{
-			BlobPtrTiles ResultTiles(XTiles, YTiles);
+			BlobPtrTiles ResultTiles(NumRows, NumCols);
 
-			for (int32 TileX = 0; TileX < XTiles; TileX++)
+			for (int32 RowId = 0; RowId < NumRows; RowId++)
 			{
-				for (int32 TileY = 0; TileY < YTiles; TileY++)
+				for (int32 ColId = 0; ColId < NumCols; ColId++)
 				{
-					BlobUPtr& Tile = TilesPtr[TileX * YTiles + TileY];
+					BlobPtr& Tile = (*TilesPtr)[RowId][ColId]; // [RowId * NumCols + ColId] ;
 					check(Tile);
 
 					//check(Tile->IsFinalised());
@@ -1213,7 +1214,7 @@ AsyncTiledBlobRef Tex::ToBlob(int32 XTiles, int32 YTiles, uint32 Width /* = 0 */
 
 					/// Add the tiled blobs to blobber for re-using later
 					/// We do this here since the SplitToTiles function is where the RawObj Hash is updated and we add to blobber after that.
-					ResultTiles[TileX][TileY] = TextureGraphEngine::GetBlobber()->AddResult(TileHash, std::move(Tile));
+					ResultTiles[RowId][ColId] = TextureGraphEngine::GetBlobber()->AddResult(TileHash, Tile);
 				}
 			}
 
@@ -1232,7 +1233,7 @@ AsyncTiledBlobRef Tex::ToBlob(int32 XTiles, int32 YTiles, uint32 Width /* = 0 */
 			
 			auto TiledBlobRef = TextureGraphEngine::GetBlobber()->AddTiledResult(TiledBlobObj);
 
-			delete[] TilesPtr;
+			delete TilesPtr;
 
 			return TiledBlobRef;
 		});

@@ -687,30 +687,30 @@ AsyncDeviceBufferRef Device::CombineFromTiles(const CombineSplitArgs& CombineArg
 
 	check(Tiles.Rows() > 1 && Tiles.Cols() > 1);
 
-	RawBufferPtrTiles rawTiles(Tiles.Rows(), Tiles.Cols());
-	CHashPtrVec Hashes(Tiles.Rows() * Tiles.Cols());
+	RawBufferPtrTiles RawTiles(Tiles.Rows(), Tiles.Cols());
+	T_Tiles<CHashPtr> Hashes(Tiles.Rows(), Tiles.Cols());
 
-	for (size_t TileX = 0; TileX < Tiles.Rows(); TileX++)
+	for (size_t RowId = 0; RowId < Tiles.Rows(); RowId++)
 	{
-		for (size_t TileY = 0; TileY < Tiles.Cols(); TileY++)
+		for (size_t ColId = 0; ColId < Tiles.Cols(); ColId++)
 		{
-			RawBufferPtr TileRawBuffer = Tiles[TileX][TileY]->Raw_Now();
+			RawBufferPtr TileRawBuffer = Tiles[RowId][ColId]->Raw_Now();
 			check(TileRawBuffer);
-			rawTiles[TileX][TileY] = TileRawBuffer;
+			RawTiles[RowId][ColId] = TileRawBuffer;
 
-			CHashPtr TileHash = Tiles[TileX][TileY]->Hash();
+			CHashPtr TileHash = Tiles[RowId][ColId]->Hash();
 
 			if (TileHash == 0)
 				TileHash = TileRawBuffer->Hash();
 
-			Hashes[TileY * Tiles.Rows() + TileX] = TileHash;
+			Hashes[RowId][ColId] = TileHash;
 		}
 	}
 
-	CHashPtr Hash = CHash::ConstructFromSources(Hashes);
+	CHashPtr Hash = CHash::ConstructFromSources(Hashes.Tiles());
 	
 	/// We've already calculated the Hash from all the child blobs
-	RawBufferPtr Raw = TextureHelper::CombineRaw_Tiles(rawTiles, Hash, Buffer->IsTransient());
+	RawBufferPtr Raw = TextureHelper::CombineRaw_Tiles(RawTiles, Hash, Buffer->IsTransient());
 
 	Buffer->UpdateRaw(Raw);
 
@@ -726,8 +726,8 @@ AsyncDeviceBufferRef Device::SplitToTiles_Generic(const CombineSplitArgs& SplitA
 	RawBufferPtr Raw = Buffer->Raw_Now();
 	check(Raw);
 
-	int32 TileWidth = Raw->Width() / Tiles.Rows();
-	int32 TileHeight = Raw->Height() / Tiles.Cols();
+	int32 TileWidth = Raw->Width() / Tiles.Cols();
+	int32 TileHeight = Raw->Height() / Tiles.Rows();
 
 	check(TileWidth > 0);
 	check(TileHeight > 0);
@@ -738,12 +738,12 @@ AsyncDeviceBufferRef Device::SplitToTiles_Generic(const CombineSplitArgs& SplitA
 	check(RawTileBuffers.Cols() == Tiles.Cols());
 
 	std::vector<AsyncBufferResultPtr> Promises;
-	for (int32 TileX = 0; TileX < Tiles.Rows(); TileX++)
+	for (int32 RowId = 0; RowId < Tiles.Rows(); RowId++)
 	{
-		for (int32 TileY = 0; TileY < Tiles.Cols(); TileY++)
+		for (int32 ColId = 0; ColId < Tiles.Cols(); ColId++)
 		{
-			DeviceBufferRef Tile = Tiles[TileX][TileY];
-			RawBufferPtr RawTile = RawTileBuffers[TileX][TileY];
+			DeviceBufferRef Tile = Tiles[RowId][ColId];
+			RawBufferPtr RawTile = RawTileBuffers[RowId][ColId];
 			check(RawTile);
 
 			AsyncBufferResultPtr TilePromise = Tile->UpdateRaw(RawTile);

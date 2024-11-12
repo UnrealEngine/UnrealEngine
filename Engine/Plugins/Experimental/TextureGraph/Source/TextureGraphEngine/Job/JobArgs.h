@@ -31,8 +31,8 @@ struct TEXTUREGRAPHENGINE_API JobArgBindInfo
 	Job*							JobObj = nullptr;	/// The job that this is associated with
 	const JobBatch*					Batch = nullptr;	/// What is the batch that we're going to be part of (can be nullptr)
 	size_t							JobIndex = 0;		/// The index of this job
-	int32							TileX = -1;			/// The x-tile index that we're binding for or -1 if it needs to be bound as one
-	int32							TileY = -1;			/// The y-tile index tile that we're binding for or -1 if it needs to be bound as one
+	int32							RowId = -1;			/// The row index that we're binding for or -1 if it needs to be bound as one
+	int32							ColId = -1;			/// The col index tile that we're binding for or -1 if it needs to be bound as one
 	Device*							Dev = nullptr;		/// The device to which this is going to be bound to
 	BlobTransformPtr				Transform;			/// The transformation function to which the argument will be bound
 	uint32							LODLevel = 0;		/// What is the lod level that we'll be binding this to

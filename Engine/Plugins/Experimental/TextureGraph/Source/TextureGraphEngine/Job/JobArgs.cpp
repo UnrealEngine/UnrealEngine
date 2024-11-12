@@ -35,11 +35,11 @@ JobArg_Blob::JobArg_Blob(TiledBlobPtr BlobObj, const ResourceBindInfo& BindInfo)
 
 #if DEBUG_BLOB_REF_KEEPING == 1
 	/// Check whether all the tiles are valid and available
-	//for (size_t TileX = 0; TileX < BlobObj->Rows(); TileX++)
+	//for (size_t RowId = 0; RowId < BlobObj->Rows(); RowId++)
 	//{
-	//	for (size_t TileY = 0; TileY < BlobObj->Cols(); TileY++) 
+	//	for (size_t ColId = 0; ColId < BlobObj->Cols(); ColId++) 
 	//	{
-	//		BlobRef Tile = BlobObj->Tile(TileX, TileY);
+	//		BlobRef Tile = BlobObj->Tile(RowId, ColId);
 	//		check(!Tile.expired());
 	//	}
 	//}
@@ -168,13 +168,13 @@ AsyncJobArgResultPtr JobArg_Blob::Bind(JobArgBindInfo JobBindInfo)
 			{
 				// Collect the individual tile textures from the root tiled BlobObj in an array
 				std::vector<TexPtr> TileTexObjs;
-				for (int TileX = 0; TileX < 2; TileX++)
+				for (int RowId = 0; RowId < 2; RowId++)
 				{
-					for (int TileY = 0; TileY < 2; TileY++)
+					for (int ColId = 0; ColId < 2; ColId++)
 					{
-						if (RootBlob->IsValidTileIndex(TileX + 2 * JobBindInfo.TileX, TileY + 2 * JobBindInfo.TileY))
+						if (RootBlob->IsValidTileIndex(RowId + 2 * JobBindInfo.RowId, ColId + 2 * JobBindInfo.ColId))
 						{
-							auto Tile = RootBlob->GetTile(TileX + 2 * JobBindInfo.TileX, TileY + 2 * JobBindInfo.TileY);
+							auto Tile = RootBlob->GetTile(RowId + 2 * JobBindInfo.RowId, ColId + 2 * JobBindInfo.ColId);
 							auto TileBuffer = std::static_pointer_cast<DeviceBuffer_FX>(Tile->GetBufferRef().GetPtr());
 							TileTexObjs.push_back(TileBuffer->GetTexture());
 						}
@@ -202,30 +202,30 @@ AsyncJobArgResultPtr JobArg_Blob::Bind(JobArgBindInfo JobBindInfo)
 			{
 				// Collect the individual tile textures from the root tiled BlobObj in an array
 				std::vector<TexPtr> Textures;
-				auto MainX = JobBindInfo.TileX;
-				auto MainY = JobBindInfo.TileY;
-				auto GridX = RootBlob->Cols();
-				auto GridY = RootBlob->Rows();
+				auto MainRow = JobBindInfo.RowId;
+				auto MainCol = JobBindInfo.ColId;
+				auto GridRow = RootBlob->Rows();
+				auto GridCol = RootBlob->Cols();
 
-				for (int TileX = 0; TileX < 3; TileX++)
+				for (int RowId = 0; RowId < 3; RowId++)
 				{
-					for (int TileY = 0; TileY < 3; TileY++)
+					for (int ColId = 0; ColId < 3; ColId++)
 					{
 						// Compute the true tile index
-						auto InnerTileX = (MainX - 1 + TileX);
-						auto InnerTileY = (MainY - 1 + TileY);
-						if (InnerTileX < 0)
-							InnerTileX = GridX - 1;
-						if (InnerTileX >= GridX)
-							InnerTileX = 0;
-						if (InnerTileY < 0)
-							InnerTileY = GridY - 1;
-						if (InnerTileY >= GridY)
-							InnerTileY = 0;
+						auto InnerRowId = (MainRow - 1 + RowId);
+						auto InnerColId = (MainCol - 1 + ColId);
+						if (InnerRowId < 0)
+							InnerRowId = GridRow - 1;
+						if (InnerRowId >= GridRow)
+							InnerRowId = 0;
+						if (InnerColId < 0)
+							InnerColId = GridCol - 1;
+						if (InnerColId >= GridCol)
+							InnerColId = 0;
 
-						if (RootBlob->IsValidTileIndex(InnerTileX, InnerTileY))
+						if (RootBlob->IsValidTileIndex(InnerRowId, InnerColId))
 						{
-							auto Tile = RootBlob->GetTile(InnerTileX, InnerTileY);
+							auto Tile = RootBlob->GetTile(InnerRowId, InnerColId);
 							auto TileBuffer = std::static_pointer_cast<DeviceBuffer_FX>(Tile->GetBufferRef().GetPtr());
 							Textures.push_back(TileBuffer->GetTexture());
 						}
@@ -289,8 +289,8 @@ AsyncJobArgResultPtr JobArg_Blob::Bind(JobArgBindInfo JobBindInfo)
 		check(BlobToBind);
 
 		bool bArgCanHandleTiles = CanHandleTiles();
-		if (bArgCanHandleTiles && transform->CanHandleTiles() && JobBindInfo.TileX >= 0 && JobBindInfo.TileY >= 0)
-			BlobToBind = BlobObjRef.get()->GetTile(JobBindInfo.TileX, JobBindInfo.TileY).lock();
+		if (bArgCanHandleTiles && transform->CanHandleTiles() && JobBindInfo.RowId >= 0 && JobBindInfo.ColId >= 0)
+			BlobToBind = BlobObjRef.get()->GetTile(JobBindInfo.RowId, JobBindInfo.ColId).lock();
 
 		FString TransformName = CurrentJob->GetTransform()->GetName();
 
@@ -332,9 +332,9 @@ AsyncJobArgResultPtr JobArg_Blob::Unbind(JobArgBindInfo JobBindInfo)
 		BlobPtr blobToBind = GetRootBlob(JobBindInfo);
 
 		bool bCanArgHandleTiles = CanHandleTiles();
-		if (bCanArgHandleTiles && transform->CanHandleTiles() && JobBindInfo.TileX >= 0 && JobBindInfo.TileY >= 0)
+		if (bCanArgHandleTiles && transform->CanHandleTiles() && JobBindInfo.RowId >= 0 && JobBindInfo.ColId >= 0)
 		{
-			blobToBind = BlobObjRef.get()->GetTile(JobBindInfo.TileX, JobBindInfo.TileY).lock();
+			blobToBind = BlobObjRef.get()->GetTile(JobBindInfo.RowId, JobBindInfo.ColId).lock();
 		}
 
 		ArgBindInfo.BatchId = JobBindInfo.Batch->GetBatchId();
@@ -348,10 +348,10 @@ AsyncJobArgResultPtr JobArg_Blob::Unbind(JobArgBindInfo JobBindInfo)
 	}
 }
 
-bool JobArg_Blob::IsLateBound(uint32 TileX, uint32 TileY) const
+bool JobArg_Blob::IsLateBound(uint32 RowId, uint32 ColId) const
 {
 	TiledBlobPtr BlobObj = BlobObjRef.get();
-	BlobRef TileXY = BlobObj->GetTile(TileX, TileY);
+	BlobRef TileXY = BlobObj->GetTile(RowId, ColId);
 
 	/// If the tile isn't even there then it's definitely late bound
 	if (TileXY.IsNull())
@@ -366,10 +366,10 @@ const BufferDescriptor* JobArg_Blob::GetDescriptor() const
 	return BlobObjRef ? &BlobObjRef->GetDescriptor() : nullptr;
 }
 
-CHashPtr JobArg_Blob::TileHash(uint32 TileX, uint32 TileY) const
+CHashPtr JobArg_Blob::TileHash(uint32 RowId, uint32 ColId) const
 {
 	TiledBlobPtr BlobObj = BlobObjRef.get();
-	return BlobObj->GetTile(TileX, TileY)->Hash();
+	return BlobObj->GetTile(RowId, ColId)->Hash();
 }
 
 CHashPtr JobArg_Blob::Hash() const
@@ -402,7 +402,7 @@ CHashPtr JobArg_Mesh::Hash() const
 	return Mesh->Hash(); 
 }
 
-CHashPtr JobArg_Mesh::TileHash(uint32 TileX, uint32 TileY) const
+CHashPtr JobArg_Mesh::TileHash(uint32 RowId, uint32 ColId) const
 {
 	return Mesh->Hash();
 }
@@ -416,15 +416,15 @@ AsyncJobArgResultPtr JobArg_TileInfo::Bind(JobArgBindInfo JobBindInfo)
 
 	TiledBlobPtr Result = JobObj->GetResult();
 	float TileWidth = Result->GetWidth() / Result->Cols();
-	float tileHeight = Result->GetHeight() / Result->Rows();
+	float TileHeight = Result->GetHeight() / Result->Rows();
 
-	Value.TileX = JobBindInfo.TileX;
+	Value.TileX = JobBindInfo.ColId;
 	Value.TileCountX = Result->Cols();
 	Value.TileWidth = TileWidth;
 	
-	Value.TileY = JobBindInfo.TileY;
+	Value.TileY = JobBindInfo.RowId;
 	Value.TileCountY = Result->Rows();
-	Value.TileHeight = tileHeight;
+	Value.TileHeight = TileHeight;
 
 	Transform->BindStruct<FTileInfo>(Value, ArgBindInfo);
 	
@@ -443,14 +443,14 @@ CHashPtr JobArg_TileInfo::Hash() const
 	return HashValue;
 }
 
-CHashPtr JobArg_TileInfo::TileHash(uint32 TileX, uint32 TileY) const
+CHashPtr JobArg_TileInfo::TileHash(uint32 RowId, uint32 ColId) const
 {
 	HashTypeVec StructHash =
 	{
-		MX_HASH_VAL_DEF(TileX),
+		MX_HASH_VAL_DEF(RowId),
 		MX_HASH_VAL_DEF(Value.TileCountX),
 		MX_HASH_VAL_DEF(Value.TileWidth),
-		MX_HASH_VAL_DEF(TileY),
+		MX_HASH_VAL_DEF(ColId),
 		
 		MX_HASH_VAL_DEF(Value.TileCountY),
 		MX_HASH_VAL_DEF(Value.TileHeight),
@@ -467,12 +467,12 @@ CHashPtr JobArg_ForceTiling::Hash() const
 	return TileHash(-1, -1);
 }
 
-CHashPtr JobArg_ForceTiling::TileHash(uint32 TileX, uint32 TileY) const
+CHashPtr JobArg_ForceTiling::TileHash(uint32 RowId, uint32 ColId) const
 {
 	HashTypeVec StructHash =
 	{
-		MX_HASH_VAL_DEF(TileX),
-		MX_HASH_VAL_DEF(TileY),
+		MX_HASH_VAL_DEF(RowId),
+		MX_HASH_VAL_DEF(ColId),
 	};
 	
 	return std::make_shared<CHash>(DataUtil::Hash(StructHash), true);

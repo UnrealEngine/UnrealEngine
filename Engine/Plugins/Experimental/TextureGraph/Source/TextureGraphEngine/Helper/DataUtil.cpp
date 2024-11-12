@@ -138,7 +138,7 @@ CHash::CHash(HashType Value, bool bInIsFinal) : bIsFinal(bInIsFinal), Timestamp(
 		HashValue = Value;
 }
 
-CHash::CHash(CHashPtrVec Sources) : Timestamp(FDateTime::Now())
+CHash::CHash(const CHashPtrVec& Sources) : Timestamp(FDateTime::Now())
 {
 	check(Sources.size() > 0);
 	bIsFinal = true;
@@ -171,7 +171,7 @@ CHash::CHash(CHashPtrVec Sources) : Timestamp(FDateTime::Now())
 	}
 }
 
-CHashPtr CHash::ConstructFromSources(CHashPtrVec Sources)
+CHashPtr CHash::ConstructFromSources(const CHashPtrVec& Sources)
 {
 	CHashPtr HashValue = CHashPtr(new CHash(Sources));
 

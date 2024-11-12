@@ -56,7 +56,7 @@ Job::~Job()
 	Args.Empty();
 }
 
-AsyncJobArgResultPtr Job::BindArgs(JobRunInfo InRunInfo, BlobTransformPtr TransformObj, int32 TileX, int32 TileY)
+AsyncJobArgResultPtr Job::BindArgs(JobRunInfo InRunInfo, BlobTransformPtr TransformObj, int32 RowId, int32 ColId)
 {
 	if (!Args.Num())
 		return cti::make_ready_continuable(std::make_shared<JobArgResult>());
@@ -66,7 +66,7 @@ AsyncJobArgResultPtr Job::BindArgs(JobRunInfo InRunInfo, BlobTransformPtr Transf
 
 	for (size_t ArgIndex = 0; ArgIndex < Args.Num(); ArgIndex++)
 	{
-		JobArgBindInfo ArgBindInfo = { this, InRunInfo.Batch, ArgIndex, TileX, TileY, InRunInfo.Dev, TransformObj, InRunInfo.Batch->GetCycle()->LODLevel() };
+		JobArgBindInfo ArgBindInfo = { this, InRunInfo.Batch, ArgIndex, RowId, ColId, InRunInfo.Dev, TransformObj, InRunInfo.Batch->GetCycle()->LODLevel() };
 
 		if (!Args[ArgIndex]->Unbounded())
 			Promises.emplace_back(std::forward<AsyncJobArgResultPtr>(Args[ArgIndex]->Bind(ArgBindInfo)));
@@ -80,7 +80,7 @@ AsyncJobArgResultPtr Job::BindArgs(JobRunInfo InRunInfo, BlobTransformPtr Transf
 	});
 }
 
-AsyncJobArgResultPtr Job::UnbindArgs(JobRunInfo InRunInfo, BlobTransformPtr TransformObj, int32 TileX, int32 TileY)
+AsyncJobArgResultPtr Job::UnbindArgs(JobRunInfo InRunInfo, BlobTransformPtr TransformObj, int32 RowId, int32 ColId)
 {
 	if (!Args.Num())
 		return cti::make_ready_continuable(std::make_shared<JobArgResult>());
@@ -90,7 +90,7 @@ AsyncJobArgResultPtr Job::UnbindArgs(JobRunInfo InRunInfo, BlobTransformPtr Tran
 
 	for (size_t ArgIndex = 0; ArgIndex < Args.Num(); ArgIndex++)
 	{
-		JobArgBindInfo ArgBindInfo = { this, InRunInfo.Batch, ArgIndex, TileX, TileY, InRunInfo.Dev, TransformObj, InRunInfo.Batch->GetCycle()->LODLevel() };
+		JobArgBindInfo ArgBindInfo = { this, InRunInfo.Batch, ArgIndex, RowId, ColId, InRunInfo.Dev, TransformObj, InRunInfo.Batch->GetCycle()->LODLevel() };
 
 		if (!Args[ArgIndex]->Unbounded())
 			Promises.emplace_back(std::forward<AsyncJobArgResultPtr>(Args[ArgIndex]->Unbind(ArgBindInfo)));
@@ -112,13 +112,13 @@ AsyncInt Job::Bind_Or_Unbind_All_Generic(JobRunInfo InRunInfo, Bind_Unbind_Func 
 
 		std::vector<AsyncJobArgResultPtr> Promises;
 
-		for (size_t TileX = 0; TileX < TileInvalidationMatrix.Rows(); TileX++)
+		for (size_t RowId = 0; RowId < TileInvalidationMatrix.Rows(); RowId++)
 		{
-			for (size_t TileY = 0; TileY < TileInvalidationMatrix.Rows(); TileY++)
+			for (size_t ColId = 0; ColId < TileInvalidationMatrix.Rows(); ColId++)
 			{
-				if (TileInvalidationMatrix[TileX][TileY])
+				if (TileInvalidationMatrix[RowId][ColId])
 				{
-					Promises.push_back(BFunc(InRunInfo, TileResults[TileX][TileY]->Transform, TileX, TileY));
+					Promises.push_back(BFunc(InRunInfo, TileResults[RowId][ColId]->Transform, RowId, ColId));
 				}
 			}
 		}
@@ -204,7 +204,7 @@ CHashPtr Job::Hash() const
 	return HashValue;
 }
 
-CHashPtr Job::CalcTileHash(int32 TileX, int32 TileY) const
+CHashPtr Job::CalcTileHash(int32 RowId, int32 ColId) const
 {
 	CHashPtrVec ArgHashes;
 	ArgHashes.reserve(Args.Num() + 1); /// +1 for the Transform
@@ -217,8 +217,8 @@ CHashPtr Job::CalcTileHash(int32 TileX, int32 TileY) const
 		{
 			CHashPtr ArgHash;
 
-			if (TileX >= 0 && TileY >= 0)
-				ArgHash = Arg->TileHash(TileX, TileY);
+			if (RowId >= 0 && ColId >= 0)
+				ArgHash = Arg->TileHash(RowId, ColId);
 			else
 				ArgHash = Arg->Hash();
 
@@ -236,7 +236,7 @@ CHashPtr Job::CalcTileHash(int32 TileX, int32 TileY) const
 	/// For the full job hash calculation we can append something to differentiate it from 
 	/// any of the tiles. Otherwise we won't be able to differentiate between the two
 	/// when someone queries it from the blobber. 
-	if (TileX < 0 && TileY < 0)
+	if (RowId < 0 && ColId < 0)
 	{
 		ArgHashes.push_back(std::make_shared<CHash>(DataUtil::Hash_Int32(-1), true));
 		ArgHashes.push_back(std::make_shared<CHash>(DataUtil::Hash_Int32(-1), true));
@@ -268,9 +268,9 @@ CHashPtr Job::CalcTileHash(int32 TileX, int32 TileY) const
 	return CHash::ConstructFromSources(ArgHashes);
 }
 
-CHashPtr Job::TileHash(int32 TileX, int32 TileY) const
+CHashPtr Job::TileHash(int32 RowId, int32 ColId) const
 {
-	return TextureGraphEngine::GetBlobber()->AddGloballyUniqueHash(CalcTileHash(TileX, TileY));
+	return TextureGraphEngine::GetBlobber()->AddGloballyUniqueHash(CalcTileHash(RowId, ColId));
 }
 
 BufferDescriptor Job::GetCombinedDesc(BufferDescriptor& ArgsDescCombined, size_t& Count) const
@@ -375,12 +375,12 @@ bool Job::CanHandleTiles() const
 	return true;
 }
 
-void Job::SetTileResult(int32 TileX, int32 TileY, JobResultPtr TileResult)
+void Job::SetTileResult(int32 RowId, int32 ColId, JobResultPtr TileResult)
 {
 	check(TileResult->HashValue);
 
-	if (TileX >= 0 && TileY >= 0)
-		TileResults[TileX][TileY] = TileResult;
+	if (RowId >= 0 && ColId >= 0)
+		TileResults[RowId][ColId] = TileResult;
 	else
 		FinalJobResult = TileResult;
 }
@@ -574,17 +574,17 @@ AsyncJobResultPtr Job::FinaliseTiles(JobRunInfo InRunInfo)
 	{
 		if (CanHandleTiles())
 		{
-			for (size_t TileX = 0; TileX < TileResults.Rows(); TileX++)
+			for (size_t RowId = 0; RowId < TileResults.Rows(); RowId++)
 			{
-				for (size_t TileY = 0; TileY < TileResults.Rows(); TileY++)
+				for (size_t ColId = 0; ColId < TileResults.Rows(); ColId++)
 				{
-					JobResultPtr JobResult = TileResults[TileX][TileY];
+					JobResultPtr JobResult = TileResults[RowId][ColId];
 					auto BlobObj = JobResult->BlobObj.lock();
 
 					if (BlobObj)
 					{
 						UE_LOG(LogJob, VeryVerbose, TEXT("FINISHED: %llu => %s"), JobResult->HashValue->Value(), *BlobObj->Name());
-						result->SetTile(TileX, TileY, BlobObj);
+						result->SetTile(RowId, ColId, BlobObj);
 					}
 				}
 			}
@@ -630,27 +630,27 @@ bool Job::CheckCulled(JobRunInfo InRunInfo)
 	size_t NumCols = ResultPromise->Cols();
 	BlobPtrTiles Tiles(NumRows, NumCols);
 
-	for (size_t TileX = 0; TileX < ResultPromise->Rows(); TileX++)
+	for (size_t RowId = 0; RowId < ResultPromise->Rows(); RowId++)
 	{
-		for (size_t TileY = 0; TileY < ResultPromise->Cols(); TileY++)
+		for (size_t ColId = 0; ColId < ResultPromise->Cols(); ColId++)
 		{
 			/// Check if any of the arguments are late bound
 			for (const JobArgPtr& Arg : Args)
 			{
-				if (Arg->IsLateBound(TileX, TileY))
+				if (Arg->IsLateBound(RowId, ColId))
 					return false;
 			}
 
-			CHashPtr ResultTileHash = TileHash(TileX, TileY);
+			CHashPtr ResultTileHash = TileHash(RowId, ColId);
 			BlobRef TileBlob = TextureGraphEngine::GetBlobber()->FindSingle(ResultTileHash->Value());
 
 			/// Couldn't find the result. Must run the job
 			if (!TileBlob)
 				return false;
 
-			UE_LOG(LogJob, VeryVerbose, TEXT("[Job - %s] matched tile: %d, %d"), *GetName(), (int32)TileX, (int32)TileY);
+			UE_LOG(LogJob, VeryVerbose, TEXT("[Job - %s] matched tile: %d, %d"), *GetName(), (int32)RowId, (int32)ColId);
 
-			Tiles[TileX][TileY] = TileBlob;
+			Tiles[RowId][ColId] = TileBlob;
 		}
 	}
 
@@ -765,11 +765,11 @@ AsyncPrepareResult Job::PrepareTargets(JobBatch* Batch)
 	bool bIsDiscard = IsDiscard(); /// In the case we are replaying the job for debug purpose, do not cache the result
 	std::unordered_map<HashType, BlobRef> DuplicatesThisJob;
 
-	for (size_t TileX = 0; TileX < ResultPromise->Rows(); TileX++)
+	for (size_t RowId = 0; RowId < ResultPromise->Rows(); RowId++)
 	{
-		for (size_t TileY = 0; TileY < ResultPromise->Cols(); TileY++)
+		for (size_t ColId = 0; ColId < ResultPromise->Cols(); ColId++)
 		{
-			CHashPtr ResultTileHash = bCanHandleTiles ? TileHash(TileX, TileY) : TileHash(-1, -1);
+			CHashPtr ResultTileHash = bCanHandleTiles ? TileHash(RowId, ColId) : TileHash(-1, -1);
 			BlobRef TileBlob = !(Batch->IsNoCache() || bIsNoCache) ? TextureGraphEngine::GetBlobber()->FindSingle(ResultTileHash->Value()) : BlobRef();
 
 			if (!TileBlob && DuplicatesThisJob.size())
@@ -783,7 +783,7 @@ AsyncPrepareResult Job::PrepareTargets(JobBatch* Batch)
 			if (!TileBlob || !bCanHandleTiles)
 			{
 				CHashPtr TileHashCopy;
-				ResultTileDesc.Name = TextureHelper::CreateTileName(ResultDesc.Name, TileX, TileY);
+				ResultTileDesc.Name = TextureHelper::CreateTileName(ResultDesc.Name, RowId, ColId);
 				ResultTileDesc.bIsTransient = bIsDiscard;
 
 				TileHashCopy = std::make_shared<CHash>(ResultTileHash); /// Make a copy of the hash
@@ -796,7 +796,7 @@ AsyncPrepareResult Job::PrepareTargets(JobBatch* Batch)
 
 				check(TileBlobNew->GetWidth() > 0 && TileBlobNew->GetHeight() > 0);
 
-				TileInvalidationMatrix[TileX][TileY] = true;
+				TileInvalidationMatrix[RowId][ColId] = true;
 
 				BlobCacheOptions CacheOpt;
 				CacheOpt.Discard = bIsDiscard;
@@ -806,17 +806,17 @@ AsyncPrepareResult Job::PrepareTargets(JobBatch* Batch)
 			}
 			else
 			{
-				UE_LOG(LogJob, VeryVerbose, TEXT("Transform: %s (Tile: %d, %d) => %s"), *Transform->GetName(), (int32)TileX, (int32)TileY, *TileBlob->Name());
-				TileInvalidationMatrix[TileX][TileY] = false;
+				UE_LOG(LogJob, VeryVerbose, TEXT("Transform: %s (Tile: %d, %d) => %s"), *Transform->GetName(), (int32)RowId, (int32)ColId, *TileBlob->Name());
+				TileInvalidationMatrix[RowId][ColId] = false;
 			}
 
 			if (bCanHandleTiles)
 			{
 				JobResultPtr TileResult = std::make_shared<JobResult>(TileBlob, ResultTileHash);
 
-				if (TileInvalidationMatrix[TileX][TileY])
+				if (TileInvalidationMatrix[RowId][ColId])
 				{
-					FString TransformCloneName = FString::Printf(TEXT("%s-%llu,%llu"), *Transform->GetName(), TileX, TileY);
+					FString TransformCloneName = FString::Printf(TEXT("%s-%llu,%llu"), *Transform->GetName(), RowId, ColId);
 					BlobTransformPtr TransformClone = Transform->DuplicateInstance(TransformCloneName);
 
 					if (TransformClone)
@@ -826,10 +826,10 @@ AsyncPrepareResult Job::PrepareTargets(JobBatch* Batch)
 						DuplicatesThisJob[ResultTileHash->Value()] = TileBlob;
 				}
 
-				TileResults[TileX][TileY] = TileResult;
+				TileResults[RowId][ColId] = TileResult;
 			}
 
-			ResultPromise->SetTile(TileX, TileY, TileBlob);
+			ResultPromise->SetTile(RowId, ColId, TileBlob);
 		}
 	}
 
@@ -879,21 +879,21 @@ AsyncPrepareResult Job::PrepareResources(JobBatch* Batch)
 		});
 	}
 
-AsyncJobResultPtr Job::RunTile(JobRunInfo InRunInfo, int32 TileX, int32 TileY)
+AsyncJobResultPtr Job::RunTile(JobRunInfo InRunInfo, int32 RowId, int32 ColId)
 {
-	if (TileX >= 0 && TileY >= 0)
+	if (RowId >= 0 && ColId >= 0)
 	{
-		if (!TileInvalidationMatrix[TileX][TileY])
-			return cti::make_ready_continuable(TileResults[TileX][TileY]);
+		if (!TileInvalidationMatrix[RowId][ColId])
+			return cti::make_ready_continuable(TileResults[RowId][ColId]);
 	}
 
 	CHashPtr JobHash = FinalJobResult->HashValue;
 	BlobTransformPtr ResultTransform = FinalJobResult->Transform;
 
-	if (TileX >= 0 && TileY >= 0)
+	if (RowId >= 0 && ColId >= 0)
 	{
-		ResultTransform = TileResults[TileX][TileY]->Transform;
-		JobHash = TileResults[TileX][TileY]->HashValue;
+		ResultTransform = TileResults[RowId][ColId]->Transform;
+		JobHash = TileResults[RowId][ColId]->HashValue;
 	}
 
 	check(ResultTransform);
@@ -901,12 +901,12 @@ AsyncJobResultPtr Job::RunTile(JobRunInfo InRunInfo, int32 TileX, int32 TileY)
 	UE_LOG(LogJob, VeryVerbose, TEXT("No cached results for hash: %llu [Recalculating ...]"), JobHash->Value());
 
 	/// wait for the Transform to finish
-	ExecTransform(InRunInfo, ResultTransform, TileX, TileY, JobHash).apply(cti::transforms::wait());
+	ExecTransform(InRunInfo, ResultTransform, RowId, ColId, JobHash).apply(cti::transforms::wait());
 
 	if (ResultTransform->GeneratesData() && CanHandleTiles())
 	{
-		TileResults[TileX][TileY]->HashValue = JobHash;
-		return cti::make_ready_continuable(TileResults[TileX][TileY]);
+		TileResults[RowId][ColId]->HashValue = JobHash;
+		return cti::make_ready_continuable(TileResults[RowId][ColId]);
 	}
 	else
 	{
@@ -917,7 +917,7 @@ AsyncJobResultPtr Job::RunTile(JobRunInfo InRunInfo, int32 TileX, int32 TileY)
 	return cti::make_ready_continuable(FinalJobResult);
 }
 
-AsyncTransformResultPtr Job::ExecTransform(JobRunInfo InRunInfo, BlobTransformPtr TransformObj, int32 TileX, int32 TileY, CHashPtr jobHash)
+AsyncTransformResultPtr Job::ExecTransform(JobRunInfo InRunInfo, BlobTransformPtr TransformObj, int32 RowId, int32 ColId, CHashPtr JobHash)
 {
 	TransformArgs TransArgs;
 	TransArgs.Dev = RunInfo.Dev;
@@ -930,9 +930,9 @@ AsyncTransformResultPtr Job::ExecTransform(JobRunInfo InRunInfo, BlobTransformPt
 	{
 		TransArgs.Target = GetResultRef();
 
-		if (TileX >= 0 && TileY >= 0 && Result->TiledTarget())
+		if (RowId >= 0 && ColId >= 0 && Result->TiledTarget())
 		{
-			BlobRef TileResult = Result->GetTile(TileX, TileY);
+			BlobRef TileResult = Result->GetTile(RowId, ColId);
 			
 			/// This should've been prepared in the PrepareResources function
 			check(TileResult);
@@ -944,11 +944,11 @@ AsyncTransformResultPtr Job::ExecTransform(JobRunInfo InRunInfo, BlobTransformPt
 			TransArgs.Target = TileResult.get();
 
 			/// Set the job result preemptively
-			JobResultPtr TileJobResult = std::make_shared<JobResult>(TransArgs.Target, jobHash);
+			JobResultPtr TileJobResult = std::make_shared<JobResult>(TransArgs.Target, JobHash);
 			TileJobResult->Transform = TransformObj;
 			TileJobResult->BlobObj = TileResult;
 
-			SetTileResult(TileX, TileY, TileJobResult);
+			SetTileResult(RowId, ColId, TileJobResult);
 		}
 	}
 
@@ -1002,25 +1002,25 @@ AsyncJobResultPtr Job::Run(JobRunInfo InRunInfo)
 		}
 		else
 		{
-			for (int32 TileX = 0; TileX < (int32)LocalMatrix.Rows(); TileX++)
+			for (int32 RowId = 0; RowId < (int32)LocalMatrix.Rows(); RowId++)
 			{
-				for (int32 TileY = 0; TileY < (int32)LocalMatrix.Cols(); TileY++)
+				for (int32 ColId = 0; ColId < (int32)LocalMatrix.Cols(); ColId++)
 				{
-					LocalMatrix[TileX][TileY] = true;
+					LocalMatrix(RowId, ColId) = true;
 				}
 			}
 		}
 
 		std::vector<std::decay_t<AsyncJobResultPtr>, std::allocator<std::decay_t<AsyncJobResultPtr>>> Promises;
-		for (int32 TileX = 0; TileX < (int32)LocalMatrix.Rows(); TileX++)
+		for (int32 RowId = 0; RowId < (int32)LocalMatrix.Rows(); RowId++)
 		{
-			for (int32 TileY = 0; TileY < (int32)LocalMatrix.Cols(); TileY++)
+			for (int32 ColId = 0; ColId < (int32)LocalMatrix.Cols(); ColId++)
 			{
-				bool InvalidateThisTile = LocalMatrix[TileX][TileY];
-				if (InvalidateThisTile)
+				int32 InvalidateThisTile = LocalMatrix[RowId][ColId];
+				if (InvalidateThisTile != 0)
 				{
 					Promises.reserve(1 + Promises.size());
-					Promises.emplace_back(std::forward<AsyncJobResultPtr>(RunTile(InRunInfo, TileX, TileY)));
+					Promises.emplace_back(std::forward<AsyncJobResultPtr>(RunTile(InRunInfo, RowId, ColId)));
 				}
 				else
 				{
@@ -1336,16 +1336,16 @@ void Job::ResetForReplay(bool noCache)
 	}
 }
 
-bool Job::GetTileInvalidation(int32 TileX, int32 TileY) const
+bool Job::GetTileInvalidation(int32 RowId, int32 ColId) const
 {
-	if (TileX >= 0 && TileY >= 0)
+	if (RowId >= 0 && ColId >= 0)
 	{
-		check(TileX < (int32)TileInvalidationMatrix.Rows());
-		check(TileY < (int32)TileInvalidationMatrix.Cols());
+		check(RowId < (int32)TileInvalidationMatrix.Rows());
+		check(ColId < (int32)TileInvalidationMatrix.Cols());
 
-		return TileInvalidationMatrix[TileX][TileY];
+		return TileInvalidationMatrix[RowId][ColId] != 0;
 	}
 
-	return TileInvalidationMatrix[0][0];
+	return TileInvalidationMatrix(0, 0) != 0;
 }
 

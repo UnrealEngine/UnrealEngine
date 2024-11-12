@@ -86,10 +86,10 @@ public:
 	typedef BinCache<HashType, BlobCacheEntryPtr> BlobLRUCache;
 
 private:
-	typedef std::unordered_map<HashType, BlobCacheEntry> BlobLUT;
-	typedef std::unordered_map<HashType, CHashPtr> HashMappingTable;
-	typedef std::vector<BlobCacheEntryPtr> BlobCacheEntryPtrVec;
-	typedef std::vector<CHashPtr> CHashPtrVec;
+	using BlobLUT					= std::unordered_map<HashType, BlobCacheEntry>;
+	using HashMappingTable			= std::unordered_map<HashType, CHashPtr>;
+	using BlobCacheEntryPtrVec		= std::vector<BlobCacheEntryPtr>;
+	using CHashPtrVec				= std::vector<CHashPtr>;
 
 	//typedef std::map<HashType, std::vector<HashType>> TempHashTable;
 	mutable FCriticalSection		BlobLookupLock;				/// Mutex for the actions (mutable because FScopeLock needs non-const object)

@@ -33,20 +33,14 @@ void MixTargetUpdate::InvalidateTile(int32 Row, int32 Col)
 
 void MixTargetUpdate::InvalidateAllTiles()
 {
-	for (size_t RowIndex = 0; RowIndex < InvalidationMatrix.Rows(); RowIndex++)
-	{
-		std::vector<bool>& Column = InvalidationMatrix[RowIndex];
-		std::fill(Column.begin(), Column.end(), true);
-	}
+	for (size_t Index = 0; Index < InvalidationMatrix.Length(); Index++)
+		InvalidationMatrix.Tiles()[Index] = 1;
 }
 
 void MixTargetUpdate::InvalidateNoTiles()
 {
-	for (size_t RowIndex = 0; RowIndex < InvalidationMatrix.Rows(); RowIndex++)
-	{
-		std::vector<bool>& Column = InvalidationMatrix[RowIndex];
-		std::fill(Column.begin(), Column.end(), false);
-	}
+	for (size_t Index = 0; Index < InvalidationMatrix.Length(); Index++)
+		InvalidationMatrix.Tiles()[Index] = 0;
 }
 
 //////////////////////////////////////////////////////////////////////////

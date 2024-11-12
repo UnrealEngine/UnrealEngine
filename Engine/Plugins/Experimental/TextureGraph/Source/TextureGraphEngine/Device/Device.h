@@ -37,6 +37,7 @@ struct CombineSplitArgs
 	DeviceBufferRef					Buffer;						/// Main buffer that should be used for combining to or split from
 	const T_Tiles<DeviceBufferRef>& Tiles;						/// Tiles that needs to be merged or split
 	bool							IsArray = false;			/// if operating buffer should be treated as Array 
+	CHashPtr						BufferHash;					/// Precalculated buffer hash that might be available. Otherwise nullptr
 };
 
 //////////////////////////////////////////////////////////////////////////

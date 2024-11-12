@@ -173,7 +173,7 @@ private:
 	void							HandleLinkUpdated(CHashPtr LinkUpdated);
 
 									/// DO NOT MAKE THIS C'TOR PUBLIC. Use ConstructFromSources instead
-	explicit						CHash(CHashPtrVec Sources);
+	explicit						CHash(const CHashPtrVec& Sources);
 
 public:
 									CHash(HashType Value, bool bInIsFinal);
@@ -183,7 +183,7 @@ public:
 	bool							operator == (const CHash& RHS) const;
 	HashTypeVec						GetIntermediateHashes() const;
 
-	static CHashPtr					ConstructFromSources(CHashPtrVec Sources);
+	static CHashPtr					ConstructFromSources(const CHashPtrVec& Sources);
 	static CHashPtr					UpdateHash(CHashPtr NewHash, CHashPtr PrevHash);
 
 	//////////////////////////////////////////////////////////////////////////
@@ -215,22 +215,23 @@ class TEXTUREGRAPHENGINE_API T_Tiles
 {
 public:
 	typedef std::vector<Type>		TypeVec;
-	typedef std::vector<TypeVec>	Type_Tiles;
 
 protected:
-	Type_Tiles						TilesVec;			/// The tiles 
+	TypeVec							TilesVec;			/// The tiles 
 	size_t							NumRows = 0;		/// Number of rows
-	size_t							NumCols = 0;			/// Number of columns
+	size_t							NumCols = 0;		/// Number of columns
 
 public:
 	T_Tiles(size_t InNumRows, size_t InNumCols) : NumRows(InNumRows), NumCols(InNumCols)
 	{
-		TilesVec.resize(InNumRows);
-		for (size_t TileX = 0; TileX < InNumRows; TileX++)
-			TilesVec[TileX].resize(InNumCols);
+		if (NumRows > 0 && NumCols > 0)
+			TilesVec.resize(NumRows * NumCols);
 	}
 
-	T_Tiles(const Type_Tiles& tiles) : TilesVec(tiles), NumRows(TilesVec.size()), NumCols(TilesVec.size() ? TilesVec[0].size() : 0)
+	T_Tiles(const TypeVec& RHS, size_t InNumRows, size_t InNumCols) 
+		: TilesVec(RHS)
+		, NumRows(InNumRows)
+		, NumCols(InNumCols)
 	{
 	}
 
@@ -238,34 +239,35 @@ public:
 	{
 		NumRows = InNumRows;
 		NumCols = InNumCols;
-		TilesVec.resize(NumRows);
-		for (size_t TileX = 0; TileX < InNumRows; TileX++)
-			TilesVec[TileX].resize(InNumCols);
+		if (NumRows > 0 && NumCols > 0)
+			TilesVec.resize(NumRows * NumCols);
 	}
+
+	FORCEINLINE size_t				Length() const { return NumRows * NumCols; }
 
 	template<typename Functor>
 	FORCEINLINE void				ForEach(Functor Func) const
 	{
-		for (size_t TileX = 0; TileX < NumRows; ++TileX)
+		for (size_t RowId = 0; RowId < NumRows; ++RowId)
 		{
-			for (size_t TileY = 0; TileY < NumCols; ++TileY)
+			for (size_t ColId = 0; ColId < NumCols; ++ColId)
 			{
-				Func(TileX, TileY);
+				Func(RowId, ColId);
 			}
 		}
 	}
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
 	//////////////////////////////////////////////////////////////////////////
-	FORCEINLINE const TypeVec&		operator[](size_t TileX) const { check(TileX < NumRows); return TilesVec[TileX]; }
-	FORCEINLINE TypeVec&			operator[](size_t TileX) { check(TileX < NumRows); return TilesVec[TileX]; }
-	FORCEINLINE const Type&			operator()(size_t TileX, size_t TileY) const { check(TileX < NumRows && TileY < NumCols); const TypeVec& Row = TilesVec[TileX]; return Row[TileY]; }
-	FORCEINLINE Type&				operator()(size_t TileX, size_t TileY) { check(TileX < NumRows && TileY < NumCols); TypeVec& Row = TilesVec[TileX]; return Row[TileY]; }
+	FORCEINLINE const Type*			operator[](size_t RowId) const { check(RowId < NumRows); return (TilesVec.data() + (RowId * NumCols)); }
+	FORCEINLINE Type*				operator[](size_t RowId) { check(RowId < NumRows); return (TilesVec.data() + (RowId * NumCols)); }
+	FORCEINLINE const Type&			operator()(size_t RowId, size_t ColId) const { check(RowId < NumRows && ColId < NumCols); return TilesVec[RowId * NumCols + ColId]; }
+	FORCEINLINE Type&				operator()(size_t RowId, size_t ColId) { check(RowId < NumRows && ColId < NumCols); return TilesVec[RowId * NumCols + ColId]; }
 	FORCEINLINE size_t				Rows() const { return NumRows; }
 	FORCEINLINE size_t				Cols() const { return NumCols; }
-	FORCEINLINE const Type_Tiles&	Tiles() const { return TilesVec; }
-	FORCEINLINE Type_Tiles&			Tiles() { return TilesVec; }
+	FORCEINLINE const TypeVec&		Tiles() const { return TilesVec; }
+	FORCEINLINE TypeVec&			Tiles() { return TilesVec; }
 	FORCEINLINE void				Clear() { TilesVec.clear(); }
 };
 
-typedef T_Tiles<bool>				TileInvalidateMatrix;
+using TileInvalidateMatrix			= T_Tiles<int32>;

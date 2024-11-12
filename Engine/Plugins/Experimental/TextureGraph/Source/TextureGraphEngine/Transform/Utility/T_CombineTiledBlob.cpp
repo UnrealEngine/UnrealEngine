@@ -38,6 +38,20 @@ TiledBlobPtr T_CombineTiledBlob::Create(MixUpdateCyclePtr Cycle, BufferDescripto
 	}
 
 	return SourceTex;
+#if 0
+	RenderMaterial_FXPtr RenderMaterial = TextureGraphEngine::GetMaterialManager()->CreateMaterialOfType_FX<Fx_FullScreenCopy>(TEXT("T_CombineTiledBlob"));
+	JobUPtr JobObj = std::make_unique<Job>(Cycle->GetMix(), TargetId, std::static_pointer_cast<BlobTransform>(RenderMaterial));
+	JobObj
+		->AddArg(ARG_BLOB(SourceTex, "SourceTexture"))
+		->SetTiled(false)
+		;
+
+	TiledBlobPtr Result = JobObj->InitResult(JobObj->GetName(), &DesiredOutputDesc, 1, 1);
+	Cycle->AddJob(TargetId, std::move(JobObj));
+	Result->MakeSingleBlob();
+
+	return Result;
+#endif
 }
 
 
@@ -52,7 +66,6 @@ Device* CombineTiledBlob_Transform::TargetDevice(size_t DevIndex) const
 {
 	return Device_FX::Get();
 }
-
 
 bool CombineTiledBlob_Transform::GeneratesData() const 
 {
@@ -73,16 +86,16 @@ AsyncTransformResultPtr	CombineTiledBlob_Transform::Exec(const TransformArgs& Ar
 
 	T_Tiles<DeviceBufferRef> Tiles(Source->Rows(), Source->Cols());
 
-	for (int32 TileX = 0; TileX < Source->Rows(); TileX++)
+	for (int32 RowId = 0; RowId < Source->Rows(); RowId++)
 	{
-		for (int32 TileY = 0; TileY < Source->Cols(); TileY++)
+		for (int32 ColId = 0; ColId < Source->Cols(); ColId++)
 		{
-			check(Source->GetTile(TileX, TileY));
+			check(Source->GetTile(RowId, ColId));
 
-			BlobPtr Tile = Source->GetTile(TileX, TileY);
+			BlobPtr Tile = Source->GetTile(RowId, ColId);
 			check(Tile->GetBufferRef());
 
-			Tiles[TileX][TileY] = Tile->GetBufferRef();
+			Tiles[RowId][ColId] = Tile->GetBufferRef();
 		}
 	}
 

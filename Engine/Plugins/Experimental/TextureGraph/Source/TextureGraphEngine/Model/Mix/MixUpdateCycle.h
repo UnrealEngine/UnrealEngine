@@ -54,7 +54,7 @@ public:
 	FORCEINLINE const 
 		TileInvalidateMatrix&		GetInvalidationMatrix() const { return InvalidationMatrix; }
 	FORCEINLINE bool				CheckIsValid(int32 Row, int32 Col) const { return (size_t)Row < InvalidationMatrix.Rows() && (size_t)Col < InvalidationMatrix.Cols(); }
-	FORCEINLINE bool				IsInvalidated(int32 Row, int32 Col) const { check(CheckIsValid(Row, Col)); return InvalidationMatrix[Row][Col]; }
+	FORCEINLINE bool				IsInvalidated(int32 Row, int32 Col) const { check(CheckIsValid(Row, Col)); return InvalidationMatrix(Row, Col) != 0; }
 	FORCEINLINE MixTextureSet&		GetLastRender() { return LastRender; }
 	FORCEINLINE int32				GetTargetId() const { return TargetId; }
 	FORCEINLINE JobPtrW				GetLastAddedJob() const { return LastAddedJob; }

@@ -32,12 +32,12 @@ TiledBlob::TiledBlob(const BufferDescriptor& InDesc, const BlobPtrTiles& Tiles)
 
 	bIsFinalised = true;
 
-	for (size_t TileX = 0; TileX < Tiles.Rows() && bIsFinalised; TileX++)
+	for (size_t RowId = 0; RowId < Tiles.Rows() && bIsFinalised; RowId++)
 	{
-		for (size_t TileY = 0; TileY < Tiles.Cols() && bIsFinalised; TileY++)
+		for (size_t ColId = 0; ColId < Tiles.Cols() && bIsFinalised; ColId++)
 		{
-			check(Tiles[TileX][TileY]);
-			BlobPtr Tile = Tiles[TileX][TileY];
+			check(Tiles[RowId][ColId]);
+			BlobPtr Tile = Tiles[RowId][ColId];
 
 			/// Cannot have tiled BlobObj as part of another tiled BlobObj
 			check(!Tile->IsTiled());
@@ -59,12 +59,12 @@ std::shared_ptr<TiledBlob> TiledBlob::InitFromTiles(const BufferDescriptor& InDe
 	
 	TiledBlobPtr TBlob = std::make_shared<TiledBlob>(Desc, Tiles);
 
-	for (size_t TileX = 0; TileX < Tiles.Rows(); TileX++)
+	for (size_t RowId = 0; RowId < Tiles.Rows(); RowId++)
 	{
-		for (size_t TileY = 0; TileY < Tiles.Cols(); TileY++)
+		for (size_t ColId = 0; ColId < Tiles.Cols(); ColId++)
 		{
-			check(Tiles[TileX][TileY]);
-			BlobPtr Tile = Tiles[TileX][TileY];
+			check(Tiles[RowId][ColId]);
+			BlobPtr Tile = Tiles[RowId][ColId];
 
 			/// Cannot have tiled BlobObj as part of another tiled BlobObj
 			check(!Tile->IsTiled());
@@ -78,7 +78,7 @@ std::shared_ptr<TiledBlob> TiledBlob::InitFromTiles(const BufferDescriptor& InDe
 }
 
 TiledBlob::TiledBlob(BlobRef BlobObj)
-	: TiledBlob(BlobObj->GetDescriptor(), BlobPtrTiles({{BlobObj}}))
+	: TiledBlob(BlobObj->GetDescriptor(), BlobPtrTiles({BlobObj}, 1, 1))
 {
 	/// Cannot have tiled BlobObj inside another
 	check(BlobObj && !BlobObj->IsTiled());
@@ -92,13 +92,13 @@ TiledBlob::TiledBlob(DeviceBufferRef Buffer)
 	/// no hash to calculate so far
 }
 
-TiledBlob::TiledBlob(const BufferDescriptor& InDesc, size_t NumTilesX, size_t NumTilesY, CHashPtr InHashValue)
+TiledBlob::TiledBlob(const BufferDescriptor& InDesc, size_t NumRows, size_t NumCols, CHashPtr InHashValue)
 	: Blob(InDesc, InHashValue)
-	, Tiles(NumTilesX, NumTilesY)
+	, Tiles(NumRows, NumCols)
 	, HashValue(InHashValue)
 	, Desc(InDesc)
 {
-	check(NumTilesX > 0 && NumTilesY > 0);
+	check(NumRows > 0 && NumCols > 0);
 	
 	if (Desc.Format != BufferFormat::LateBound)
 	{
@@ -154,11 +154,11 @@ bool TiledBlob::HasBlobAsTile(Blob* BlobObj) const
 	check(IsInGameThread());
 	check(BlobObj);
 
-	for (size_t TileX = 0; TileX < Tiles.Rows(); TileX++)
+	for (size_t RowId = 0; RowId < Tiles.Rows(); RowId++)
 	{
-		for (size_t TileY = 0; TileY < Tiles.Cols(); TileY++)
+		for (size_t ColId = 0; ColId < Tiles.Cols(); ColId++)
 		{
-			if (Tiles[TileX][TileY] == BlobObj)
+			if (Tiles[RowId][ColId] == BlobObj)
 				return true;
 		}
 	}
@@ -176,8 +176,8 @@ void TiledBlob::SetTiles(const BlobPtrTiles& InTiles)
 void TiledBlob::SetTile(int32 X, int32 Y, BlobRef Tile)
 {
 #if DEBUG_BLOB_REF_KEEPING == 1
-	if (Tiles[TileX][TileY])
-		Tiles[TileX][TileY]->RemoveOwner(this);
+	if (Tiles[RowId][ColId])
+		Tiles[RowId][ColId]->RemoveOwner(this);
 #endif
 
 	auto Self = shared_from_this();
@@ -365,18 +365,18 @@ AsyncBufferResultPtr TiledBlob::CombineTiles(bool bTouch, bool bIsArray, uint64 
 		return cti::make_ready_continuable(std::make_shared<BufferResult>());
 	}
 
-	T_Tiles<DeviceBufferRef> TileBuffers(Tiles.Rows(), Tiles.Cols());
+	T_Tiles<DeviceBufferRef> TileBuffers(Rows(), Cols());
 
-	for (int32 TileX = 0; TileX < Tiles.Rows(); TileX++)
+	for (int32 RowId = 0; RowId < Rows(); RowId++)
 	{
-		for (int32 TileY = 0; TileY < Tiles.Cols(); TileY++)
+		for (int32 ColId = 0; ColId < Cols(); ColId++)
 		{
-			check(Tiles[TileX][TileY]);
+			check(Tiles[RowId][ColId]);
 
-			const BlobPtr Tile = Tiles[TileX][TileY];
+			const BlobPtr Tile = GetTile(RowId, ColId);
 			check(Tile->GetBufferRef());
 
-			TileBuffers[TileX][TileY] = Tile->GetBufferRef();
+			TileBuffers[RowId][ColId] = Tile->GetBufferRef();
 
 			/// Touch the Tiles here
 			if (bTouch)
@@ -391,7 +391,13 @@ AsyncBufferResultPtr TiledBlob::CombineTiles(bool bTouch, bool bIsArray, uint64 
 	/// We've already calculated the hash from all the child blobs
 	UE_LOG(LogData, VeryVerbose, TEXT("*** Combine TiledBlob: %s [Hash: %llu] [T0: %s] ***"), *Desc.Name, HashValue->Value(), *Tile0->Name());
 
-	const CombineSplitArgs CombineArgs { Buffer, TileBuffers, bIsArray };
+	const CombineSplitArgs CombineArgs 
+	{ 
+		.Buffer = Buffer, 
+		.Tiles = TileBuffers, 
+		.IsArray = bIsArray,
+		.BufferHash = HashValue
+	};
 
 	return Dev->CombineFromTiles(CombineArgs).then([this](DeviceBufferRef CombinedBuffer)
 	{
@@ -404,11 +410,11 @@ AsyncBufferResultPtr TiledBlob::CombineTiles(bool bTouch, bool bIsArray, uint64 
 
 void TiledBlob::TouchTiles(uint64 BatchId)
 {
-	for (size_t TileX = 0; TileX < Tiles.Rows(); TileX++)
+	for (size_t RowId = 0; RowId < Tiles.Rows(); RowId++)
 	{
-		for (size_t TileY = 0; TileY < Tiles.Cols(); TileY++)
+		for (size_t ColId = 0; ColId < Tiles.Cols(); ColId++)
 		{
-			const BlobPtr& Tile = Tiles[TileX][TileY];
+			const BlobPtr& Tile = Tiles[RowId][ColId];
 			Tile->Touch(BatchId);
 		}
 	}
@@ -433,14 +439,14 @@ AscynCHashPtr TiledBlob::CalcHash()
 	std::vector<std::decay_t<AscynCHashPtr>, std::allocator<std::decay_t<AscynCHashPtr>>> Promises;
 	std::unordered_map<HashType, bool> handled;
 
-	size_t NumTilesX = Tiles.Rows();
-	size_t NumTilesY = Tiles.Cols();
+	size_t NumRows = Tiles.Rows();
+	size_t NumCols = Tiles.Cols();
 
-	for (size_t TileX = 0; TileX < NumTilesX; TileX++)
+	for (size_t RowId = 0; RowId < NumRows; RowId++)
 	{
-		for (size_t TileY = 0; TileY < NumTilesY; TileY++)
+		for (size_t ColId = 0; ColId < NumCols; ColId++)
 		{
-			BlobPtr Tile = Tiles[TileX][TileY];
+			BlobPtr Tile = Tiles[RowId][ColId];
 			CHashPtr TileHash = Tile->Hash();
 
 			if (Tile && 
@@ -502,8 +508,8 @@ void TiledBlob::CalcHashNow() const
 
 	HashValue = nullptr;
 
-	const size_t NumTilesX = Tiles.Rows();
-	const size_t NumTilesY = Tiles.Cols();
+	const size_t NumRows = Tiles.Rows();
+	const size_t NumCols = Tiles.Cols();
 	bool CalculateDim = false;
 
 	if (!Desc.Width || !Desc.Height)
@@ -514,16 +520,16 @@ void TiledBlob::CalcHashNow() const
 		CalculateDim = true;
 	}
 
-	CHashPtrVec TileHashes(NumTilesX * NumTilesY);
+	T_Tiles<CHashPtr> TileHashes(NumRows, NumCols);
 
-	for (size_t TileX = 0; TileX < NumTilesX; TileX++)
+	for (size_t RowId = 0; RowId < NumRows; RowId++)
 	{
-		if (CalculateDim && TileX == 0)
-			Desc.Width += Tiles[TileX][0]->GetWidth();
+		if (CalculateDim && RowId == 0)
+			Desc.Width += Tiles[RowId][0]->GetWidth();
 
-		for (size_t TileY = 0; TileY < NumTilesY; TileY++)
+		for (size_t ColId = 0; ColId < NumCols; ColId++)
 		{
-			BlobPtr Tile = Tiles[TileX][TileY];
+			BlobPtr Tile = Tiles[RowId][ColId];
 
 			if (!Tile)
 				return;
@@ -533,14 +539,14 @@ void TiledBlob::CalcHashNow() const
 			if (!TileHash)
 				return;
 
-			TileHashes[TileY * NumTilesX + TileX] = TileHash;
+			TileHashes[RowId][ColId] = TileHash;
 
-			if (CalculateDim && TileY == 0)
-				Desc.Width += Tiles[TileY][0]->GetWidth();
+			if (CalculateDim && ColId == 0)
+				Desc.Width += Tiles[ColId][0]->GetWidth();
 		}
 	}
 
-	const_cast<TiledBlob*>(this)->SetHash(CHash::ConstructFromSources(TileHashes));
+	const_cast<TiledBlob*>(this)->SetHash(CHash::ConstructFromSources(TileHashes.Tiles()));
 }
 
 CHashPtr TiledBlob::Hash() const
@@ -558,16 +564,16 @@ AsyncDeviceBufferRef TiledBlob::TransferTo(Device* Target)
 	/// Go through my Tile blobs and make sure they are compatible with the Target
 	std::vector<AsyncDeviceBufferRef> Promises;
 
-	for (size_t TileX = 0; TileX < Tiles.Rows(); TileX++)
+	for (size_t RowId = 0; RowId < Tiles.Rows(); RowId++)
 	{
-		for (size_t TileY = 0; TileY < Tiles.Cols(); TileY++)
+		for (size_t ColId = 0; ColId < Tiles.Cols(); ColId++)
 		{
-			BlobPtr Tile = Tiles[TileX][TileY];
+			BlobPtr Tile = Tiles[RowId][ColId];
 			check(Tile);
 
 			if (!Tile->GetBufferRef()->IsCompatible(Target))
 			{
-				UE_LOG(LogData, Log, TEXT("TransferTo %s TiledBlob: %s Tile [%d, %d]"), *TargetName, *Desc.Name, TileX, TileY);
+				UE_LOG(LogData, Log, TEXT("TransferTo %s TiledBlob: %s Tile [%d, %d]"), *TargetName, *Desc.Name, RowId, ColId);
 				Promises.emplace_back(Tile->TransferTo(Target));
 			}
 		}
@@ -629,15 +635,15 @@ AsyncBufferResultPtr TiledBlob::Bind(const BlobTransform* Transform, const Resou
 
 			//T_Tiles<DeviceBufferRef> Tiles(Tiles.Rows(), Tiles.Cols());
 
-			//for (int32 TileX = 0; TileX < Tiles.Rows(); TileX++)
+			//for (int32 RowId = 0; RowId < Tiles.Rows(); RowId++)
 			//{
-			//	for (int32 TileY = 0; TileY < Tiles.Cols(); TileY++)
+			//	for (int32 ColId = 0; ColId < Tiles.Cols(); ColId++)
 			//	{
-			//		check(Tiles[TileX][TileY]->Buffer());
-			//		Tiles[TileX][TileY] = Tiles[TileX][TileY]->Buffer();
+			//		check(Tiles[RowId][ColId]->Buffer());
+			//		Tiles[RowId][ColId] = Tiles[RowId][ColId]->Buffer();
 
 			//		/// Touch the Tiles here
-			//		Tiles[TileX][TileY]->Touch();
+			//		Tiles[RowId][ColId]->Touch();
 			//	}
 			//}
 
@@ -666,13 +672,13 @@ AsyncBufferResultPtr TiledBlob::Bind(const BlobTransform* Transform, const Resou
 			{
 				RawBufferPtrTiles Tiles(Tiles.Rows(), Tiles.Cols());
 
-				for (size_t TileX = 0; TileX < Tiles.Rows(); TileX++)
+				for (size_t RowId = 0; RowId < Tiles.Rows(); RowId++)
 				{
-					for (size_t TileY = 0; TileY < Tiles.Cols(); TileY++)
+					for (size_t ColId = 0; ColId < Tiles.Cols(); ColId++)
 					{
-						RawBufferPtr TileRaw = Tiles[TileX][TileY]->Raw();
+						RawBufferPtr TileRaw = Tiles[RowId][ColId]->Raw();
 						check(TileRaw);
-						Tiles[TileX][TileY] = TileRaw;
+						Tiles[RowId][ColId] = TileRaw;
 					}
 				}
 
@@ -798,20 +804,20 @@ AsyncBufferResultPtr TiledBlob::Unbind(const BlobTransform* Transform, const Res
 AsyncBufferResultPtr TiledBlob::TileBuffer(DeviceBufferRef Buffer, BlobPtrTiles& Tiles)
 {
 	SCOPE_CYCLE_COUNTER(STAT_TiledBlob_TileBuffer)
-	const size_t NumTilesX = Tiles.Rows();
-	const size_t NumTilesY = Tiles.Cols();
-	T_Tiles<DeviceBufferRef>* TilesBuffers = new T_Tiles<DeviceBufferRef>(NumTilesX, NumTilesY);
+	const size_t NumRows = Tiles.Rows();
+	const size_t NumCols = Tiles.Cols();
+	T_Tiles<DeviceBufferRef>* TilesBuffers = new T_Tiles<DeviceBufferRef>(NumRows, NumCols);
 		
 	int totalTiles = Tiles.Rows() * Tiles.Cols();
 
 	/// Incase the Buffer is present in Tiles, it would be copied over. This is to avoid allocation of RenderTarget
 	/// This allocation is being done on prepare resources due to optimization (e.g lazy evaluation)
-	for (size_t TileX = 0; TileX < NumTilesX; TileX++)
+	for (size_t RowId = 0; RowId < NumRows; RowId++)
 	{
-		for (size_t TileY = 0; TileY < NumTilesY; TileY++)
+		for (size_t ColId = 0; ColId < NumCols; ColId++)
 		{
-			check(Tiles[TileX][TileY]);
-			TilesBuffers->Tiles()[TileX][TileY] = Tiles[TileX][TileY]->GetBufferRef();
+			check(Tiles[RowId][ColId]);
+			(*TilesBuffers)(RowId, ColId) = Tiles[RowId][ColId]->GetBufferRef();
 		}
 	}
 
@@ -821,13 +827,13 @@ AsyncBufferResultPtr TiledBlob::TileBuffer(DeviceBufferRef Buffer, BlobPtrTiles&
 
 	return Buffer->GetOwnerDevice()->SplitToTiles(splitArgs).then([Buffer, &Tiles, TilesBuffers](DeviceBufferRef) mutable
 	{
-		for (size_t TileX = 0; TileX < Tiles.Rows(); TileX++)
+		for (size_t RowId = 0; RowId < Tiles.Rows(); RowId++)
 		{
-			for (size_t TileY = 0; TileY < Tiles.Cols(); TileY++)
+			for (size_t ColId = 0; ColId < Tiles.Cols(); ColId++)
 			{
-				DeviceBufferRef TileBuffer = (*TilesBuffers)[TileX][TileY];
+				DeviceBufferRef TileBuffer = (*TilesBuffers)[RowId][ColId];
 				BlobPtr Tile = std::make_shared<Blob>(TileBuffer);
-				Tiles[TileX][TileY] = BlobRef(Tile);
+				Tiles[RowId][ColId] = BlobRef(Tile);
 			}
 		}
 
@@ -843,13 +849,13 @@ AsyncBufferResultPtr TiledBlob::Flush(const ResourceBindInfo& BindInfo)
 {
 	if (!Tiles.Rows() || !Tiles.Cols())
 	{
-		int32 NumTilesX = BindInfo.NumTilesX;
-		int32 NumTilesY = BindInfo.NumTilesY;
+		int32 NumRows = BindInfo.NumTilesX;
+		int32 NumCols = BindInfo.NumTilesY;
 
-		check(NumTilesX > 0 && NumTilesY > 0);
+		check(NumRows > 0 && NumCols > 0);
 		check(Buffer);
 
-		Tiles.Resize(NumTilesX, NumTilesY);
+		Tiles.Resize(NumRows, NumCols);
 	}
 
 	bReady = false;
@@ -877,11 +883,11 @@ bool TiledBlob::IsValid() const
 	/// Otherwise, iterate over the Tiles and check for the validity of each of the Tiles
 	bool Valid = true;
 	
-	for (size_t TileX = 0; TileX < Rows() && Valid; TileX++)
+	for (size_t RowId = 0; RowId < Rows() && Valid; RowId++)
 	{
-		for (size_t TileY = 0; TileY < Cols() && Valid; TileY++)
+		for (size_t ColId = 0; ColId < Cols() && Valid; ColId++)
 		{
-			Valid &= Tiles[TileX][TileY] && Tiles[TileX][TileY]->IsValid();
+			Valid &= Tiles[RowId][ColId] && Tiles[RowId][ColId]->IsValid();
 		}
 	}
 
@@ -909,13 +915,13 @@ bool TiledBlob::CanCalculateHash() const
 {
 	check(IsInGameThread());
 
-	for (size_t TileX = 0; TileX < Tiles.Rows(); TileX++)
+	for (size_t RowId = 0; RowId < Tiles.Rows(); RowId++)
 	{
-		for (size_t TileY = 0; TileY < Tiles.Cols(); TileY++)
+		for (size_t ColId = 0; ColId < Tiles.Cols(); ColId++)
 		{
-			check(Tiles[TileX][TileY]);
+			check(Tiles[RowId][ColId]);
 
-			BlobPtr TileBlob = Tiles[TileX][TileY];
+			BlobPtr TileBlob = Tiles[RowId][ColId];
 			DeviceBufferRef TileBuffer = TileBlob->GetBufferRef();
 			CHashPtr TileHash = TileBuffer->Hash();
 
@@ -988,12 +994,12 @@ void TiledBlob::SetLODLevel(int32 Level, BlobPtr Blob_, BlobPtrW LODParent_, Blo
 	{
 		Util::OnGameThread([this, BlobObj, Self, Level, LODParent_, LODSource_, AddToBlobber]()
 		{
-			for (size_t TileX = 0; TileX < Rows(); TileX++)
+			for (size_t RowId = 0; RowId < Rows(); RowId++)
 			{
-				for (size_t TileY = 0; TileY < Cols(); TileY++)
+				for (size_t ColId = 0; ColId < Cols(); ColId++)
 				{
-					BlobRef mipBlobXY = BlobObj->GetTile(TileX, TileY);
-					BlobRef baseBlobXY = Self->GetTile(TileX, TileY);
+					BlobRef mipBlobXY = BlobObj->GetTile(RowId, ColId);
+					BlobRef baseBlobXY = Self->GetTile(RowId, ColId);
 
 					baseBlobXY->SetLODLevel(Level, mipBlobXY.get(), LODParent_, LODSource_, AddToBlobber);
 				}
@@ -1009,12 +1015,12 @@ void TiledBlob::FinaliseNow(bool bNoCalcHash, CHashPtr FixedHash)
 	UE_LOG(LogJob, Verbose, TEXT("Finalised tiled BlobObj: %s"), *Desc.Name);
 
 	/// Debug: check that all Tiles are valid
-	for (int32 TileX = 0; TileX < Tiles.Rows(); TileX++)
+	for (int32 RowId = 0; RowId < Tiles.Rows(); RowId++)
 	{
-		for (int32 TileY = 0; TileY < Tiles.Cols(); TileY++)
+		for (int32 ColId = 0; ColId < Tiles.Cols(); ColId++)
 		{
-			check(Tiles[TileX][TileY]);
-			BlobPtr Tile = Tiles[TileX][TileY];
+			check(Tiles[RowId][ColId]);
+			BlobPtr Tile = Tiles[RowId][ColId];
 			Tile->FinaliseNow(bNoCalcHash, nullptr);
 		}
 	}
@@ -1035,7 +1041,7 @@ TiledBlob_Promise::TiledBlob_Promise(DeviceBufferRef Buffer) : TiledBlob(Buffer)
 {
 }
 
-TiledBlob_Promise::TiledBlob_Promise(const BufferDescriptor& Desc, size_t NumTilesX, size_t NumTilesY, CHashPtr Hash) : TiledBlob(Desc, NumTilesX, NumTilesY, Hash)
+TiledBlob_Promise::TiledBlob_Promise(const BufferDescriptor& Desc, size_t NumRows, size_t NumCols, CHashPtr Hash) : TiledBlob(Desc, NumRows, NumCols, Hash)
 {
 }
 
@@ -1158,15 +1164,15 @@ AsyncBufferResultPtr TiledBlob_Promise::Finalise(bool bNoCalcHash, CHashPtr Fixe
 	return TiledBlob::TileBuffer(Buffer, Tiles)
 		.then([this, bNoCalcHash, FixedHash](BufferResultPtr Result) mutable
 		{
-			CHashPtrVec TileHashes(Tiles.Rows() * Tiles.Cols());
+			T_Tiles<CHashPtr> TileHashes(Tiles.Rows(), Tiles.Cols());
 
-			for (int32 TileX = 0; TileX < Tiles.Rows(); TileX++)
+			for (int32 RowId = 0; RowId < Tiles.Rows(); RowId++)
 			{
-				for (int32 TileY = 0; TileY < Tiles.Cols(); TileY++)
+				for (int32 ColId = 0; ColId < Tiles.Cols(); ColId++)
 				{
-					check(Tiles[TileX][TileY]);
+					check(Tiles[RowId][ColId]);
 
-					BlobPtr Tile = Tiles[TileX][TileY];
+					BlobPtr Tile = Tiles[RowId][ColId];
 					if (!bNoCalcHash)
 						Tile->CalcHash();
 					else
@@ -1174,12 +1180,12 @@ AsyncBufferResultPtr TiledBlob_Promise::Finalise(bool bNoCalcHash, CHashPtr Fixe
 						CHashPtr TileHash = Tile->Hash();
 						check(TileHash);
 
-						TileHashes[TileY * Tiles.Rows() + TileX] = TileHash;
+						TileHashes[RowId][ColId] = TileHash;
 					}
 				}
 			}
 
-			CHashPtr fullHash = CHash::ConstructFromSources(TileHashes);
+			CHashPtr FullHash = CHash::ConstructFromSources(TileHashes.Tiles());
 			
 			/// Clear the Buffer here. We don't need it anymore
 			ResetBuffer();
@@ -1188,7 +1194,7 @@ AsyncBufferResultPtr TiledBlob_Promise::Finalise(bool bNoCalcHash, CHashPtr Fixe
 			bTiledTarget = true;
 
 			/// Tiled blobs always recalculate their has to match those of the children
-			FinaliseNow(true, fullHash);
+			FinaliseNow(true, FullHash);
 
 			return Result;
 		});
@@ -1210,9 +1216,9 @@ void TiledBlob_Promise::OnFinaliseInternal(BlobReadyCallback Callback) const
 	Callbacks.push_back(std::move(Callback));
 }
 
-void TiledBlob_Promise::SetTile(int32 TileX, int32 TileY, BlobRef InTile)
+void TiledBlob_Promise::SetTile(int32 RowId, int32 ColId, BlobRef InTile)
 {
-	check(IsValidTileIndex(TileX, TileY));
+	check(IsValidTileIndex(RowId, ColId));
 	check(!InTile.expired());
 
 	BlobPtr Tile = InTile.lock();
@@ -1220,7 +1226,7 @@ void TiledBlob_Promise::SetTile(int32 TileX, int32 TileY, BlobRef InTile)
 	/// Cannot have tiled BlobObj as part of another tiled BlobObj
 	check(!Tile->IsTiled());
 
-	TiledBlob::SetTile(TileX, TileY, InTile);
+	TiledBlob::SetTile(RowId, ColId, InTile);
 
 	if (bMakeSingleBlob && Rows() == 1 && Cols() == 1)
 		Buffer = Tile->GetBufferRef();

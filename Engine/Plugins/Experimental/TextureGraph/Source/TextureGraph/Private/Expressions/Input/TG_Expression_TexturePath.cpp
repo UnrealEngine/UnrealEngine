@@ -45,12 +45,12 @@ bool UTG_Expression_TexturePath::ValidateInputPath(FString& ValidatedPath) const
 		{
 			LocalPath = FPaths::ChangeExtension(LocalPath, PathExt);
 		}
-		ValidatedPath = LocalPath;
+		ValidatedPath = FPaths::ConvertRelativePathToFull(LocalPath);
 		return true;
 	}
-	else if(FPaths::FileExists(LocalPath) || FPaths::DirectoryExists(LocalPath))
+	else if(FPaths::FileExists(LocalPath) || FPaths::DirectoryExists(LocalPath) || FPaths::DirectoryExists(Path))
 	{
-		ValidatedPath = LocalPath;
+		ValidatedPath = FPaths::ConvertRelativePathToFull(LocalPath);
 		return true;
 	}
 
@@ -70,39 +70,42 @@ void UTG_Expression_TexturePath::Evaluate(FTG_EvaluationContext* InContext)
 {
 	Super::Evaluate(InContext);
 
+	/// This is our default state
+	Output.SetNum(1);
+	Output.Set(0, FTG_Texture::GetBlack());
+
 	FString LocalPath;
 	bool bValidation = ValidateInputPath(LocalPath);
 
 	if (!Path.IsEmpty() && bValidation)
 	{
-		if (FPaths::FileExists(Path))
+		FPaths::MakePlatformFilename(LocalPath);
+		if (FPaths::FileExists(LocalPath))
 		{
 			Output.SetNum(1);
 			FTG_Texture Item = LoadStaticImage(InContext, LocalPath, nullptr);
 			Output.Set(0, Item);
 		}
-		else if (FPaths::DirectoryExists(Path))
+		else if (FPaths::DirectoryExists(LocalPath))
 		{
 			FFileManagerGeneric FileManager;
 			TArray<FString> Files;
-			FileManager.FindFiles(Files, *Path);
+			FileManager.FindFiles(Files, *LocalPath);
 
-			Output.SetNum(Files.Num());
-
-			/// Now load a texture against all the files
-			for (int32 Index = 0; Index < Files.Num(); Index++)
+			if (!Files.IsEmpty())
 			{
-				const FString& File = Files[Index];
-				FString Filename = FPaths::Combine(Path, File);
-				FTG_Texture Item = LoadStaticImage(InContext, Filename, nullptr);
-				Output.Set(Index, Item);
+				Output.SetNum(Files.Num());
+
+				/// Now load a texture against all the files
+				for (int32 Index = 0; Index < Files.Num(); Index++)
+				{
+					const FString& File = Files[Index];
+					FString Filename = FPaths::Combine(LocalPath, File);
+					FTG_Texture Item = LoadStaticImage(InContext, Filename, nullptr);
+					Output.Set(Index, Item);
+				}
 			}
 		}
-	}
-	else
-	{
-		Output.SetNum(1);
-		Output.Set(0, FTG_Texture::GetBlack());
 	}
 
 	//For the connected pin we will report error here in eveluate because it does not have the updated value during validation.
