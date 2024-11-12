@@ -534,3 +534,186 @@ TEST_CASE("Benchmarks.PopAllOnAbortHandlers")
 		REQUIRE(!bHit);
 	};
 }
+
+TEST_CASE("Benchmarks.PopOnCommitHandler")
+{
+	constexpr unsigned int Count = 16 * 128;
+
+	BENCHMARK("PopOnCommitSingleKey")
+	{
+		bool bHit = false;
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PushOnCommitHandler(&bHit, [&] { bHit = true; });
+				AutoRTFM::PopOnCommitHandler(&bHit);
+			}
+		});
+		REQUIRE(!bHit);
+	};
+
+	BENCHMARK("PopOnCommitMultiKey")
+	{
+		bool bHits[Count] = { false };
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PushOnCommitHandler(&bHits[Index], [&bHits, Index] { bHits[Index] = true; });
+				AutoRTFM::PopOnCommitHandler(&bHits[Index]);
+			}
+		});
+
+		for (unsigned int Index = 0; Index < Count; Index++)
+		{
+			REQUIRE(!bHits[Index]);
+		}
+	};
+
+	BENCHMARK("PopOnCommitShortSingleKey")
+	{
+		bool bHit = false;
+		unsigned int CallbackCounter = 0;
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::OnCommit([&] { CallbackCounter++; });
+			}
+
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PushOnCommitHandler(&bHit, [&] { bHit = true; });
+			}
+
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PopOnCommitHandler(&bHit);
+			}
+		});
+		REQUIRE(!bHit);
+		REQUIRE(Count == CallbackCounter);
+	};
+
+	BENCHMARK("PopOnCommitLongSingleKey")
+	{
+		bool bHit = false;
+		unsigned int CallbackCounter = 0;
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PushOnCommitHandler(&bHit, [&] { bHit = true; });
+			}
+
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::OnCommit([&] { CallbackCounter++; });
+			}
+
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PopOnCommitHandler(&bHit);
+			}
+		});
+		REQUIRE(!bHit);
+		REQUIRE(Count == CallbackCounter);
+	};
+
+	BENCHMARK("PopOnCommitShortMultiKey")
+	{
+		bool bHits[Count] = { false };
+		unsigned int CallbackCounter = 0;
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::OnCommit([&] { CallbackCounter++; });
+			}
+
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PushOnCommitHandler(&bHits[Index], [&bHits, Index] { bHits[Index] = true; });
+			}
+
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PopOnCommitHandler(&bHits[Index]);
+			}
+		});
+
+		for (unsigned int Index = 0; Index < Count; Index++)
+		{
+			REQUIRE(!bHits[Index]);
+		}
+		REQUIRE(Count == CallbackCounter);
+	};
+
+	BENCHMARK("PopOnCommitLongMultiKey")
+	{
+		bool bHits[Count] = { false };
+		unsigned int CallbackCounter = 0;
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PushOnCommitHandler(&bHits[Index], [&bHits, Index] { bHits[Index] = true; });
+			}
+
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::OnCommit([&] { CallbackCounter++; });
+			}
+
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PopOnCommitHandler(&bHits[Index]);
+			}
+		});
+
+		for (unsigned int Index = 0; Index < Count; Index++)
+		{
+			REQUIRE(!bHits[Index]);
+		}
+		REQUIRE(Count == CallbackCounter);
+	};
+}
+
+TEST_CASE("Benchmarks.PopAllOnCommitHandlers")
+{
+	constexpr unsigned int Count = 16 * 128;
+
+	BENCHMARK("Pop")
+	{
+		bool bHit = false;
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PushOnCommitHandler(&bHit, [&] { bHit = true; });
+			}
+
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PopOnCommitHandler(&bHit);
+			}
+		});
+		REQUIRE(!bHit);
+	};
+
+	BENCHMARK("PopAll")
+	{
+		bool bHit = false;
+		AutoRTFM::Testing::Commit([&]
+		{
+			for (unsigned int Index = 0; Index < Count; Index++)
+			{
+				AutoRTFM::PushOnCommitHandler(&bHit, [&] { bHit = true; });
+			}
+
+			AutoRTFM::PopAllOnCommitHandlers(&bHit);
+		});
+		REQUIRE(!bHit);
+	};
+}
