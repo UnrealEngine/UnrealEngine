@@ -157,6 +157,12 @@ void FMovieSceneTrackEditor::AnimatablePropertyChanged( FOnKeyProperty OnKeyProp
 			}
 		}
 
+		// If a handle was created, something new has been added to Sequencer, so its selection state must be synchronized
+		if (KeyPropertyResult.bHandleCreated)
+		{
+			Sequencer.Pin()->ExternalSelectionHasChanged();
+		}
+
 		UpdatePlaybackRange();
 	}
 }
