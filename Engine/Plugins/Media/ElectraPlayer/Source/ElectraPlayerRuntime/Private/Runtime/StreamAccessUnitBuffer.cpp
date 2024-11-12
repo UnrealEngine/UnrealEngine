@@ -91,7 +91,10 @@ namespace Electra
 			bEndOfTrack = false;
 			PlayableDurationPushedSinceEOT.SetToZero();
 		}
-		if (AU->DropState == FAccessUnit::EDropState::None)
+		check(AU->EarliestPTS.IsValid());
+		check(AU->LatestPTS.IsValid());
+		const bool bIsPlayableAU = AU->PTS >= AU->EarliestPTS && (AU->PTS + AU->Duration) < AU->LatestPTS;
+		if (bIsPlayableAU)
 		{
 			PlayableDurationPushedSinceEOT += AU->Duration;
 		}

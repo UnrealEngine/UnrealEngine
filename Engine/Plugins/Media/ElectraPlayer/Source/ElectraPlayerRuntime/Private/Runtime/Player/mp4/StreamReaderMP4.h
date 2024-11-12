@@ -70,7 +70,6 @@ public:
 	uint32												PlaybackSequenceID;
 	int32												Bitrate;
 	bool												bStartingOnMOOF;			//!< when using the 'sidx' a segment is expected to start on a 'moof', otherwise inside an 'mdat'.
-	bool												bIsContinuationSegment;		//!< true if this segment continues where the previous left off and no sync samples should be expected.
 	bool												bIsFirstSegment;			//!< true if this segment is the first to start with or the first after a seek.
 	bool												bIsLastSegment;				//!< true if this segment is the last.
 

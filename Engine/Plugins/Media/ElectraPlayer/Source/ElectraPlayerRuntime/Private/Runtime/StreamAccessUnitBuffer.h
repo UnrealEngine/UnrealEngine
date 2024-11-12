@@ -61,28 +61,19 @@ namespace Electra
 			FStreamCodecInformation			ParsedInfo;
 		};
 
-
-		enum EDropState
-		{
-			None = 0,
-			TooEarly = 1,
-			TooLate = 2,
-		};
-
+		TSharedPtrTS<CodecData>		AUCodecData;					//!< If set, points to constant sideband data for this access unit.
+		TSharedPtrTS<const FBufferSourceInfo>	BufferSourceInfo;
+		TUniquePtr<TMap<uint32, TArray<uint8>>> DynamicSidebandData;	//!< If set, contains a map of dynamically changing sideband data for just this access unit.
 		EStreamType					ESType;							//!< Type of elementary stream this is an access unit of.
 		FTimeValue					PTS;							//!< PTS
 		FTimeValue					DTS;							//!< DTS
 		FTimeValue					Duration;						//!< Duration
-		FTimeValue					PTO;							//!< Media local presentation time offset.
 		FTimeValue					EarliestPTS;					//!< Earliest PTS at which to present samples. If this is larger than PTS the sample is not to be presented.
 		FTimeValue					LatestPTS;						//!< Latest PTS at which to present samples. If this is less than PTS the sample is not to be presented.
 		FTimeValue					ProducerReferenceTime;			//!< If set, the wallclock time of the producer when this AU was encoded or captured
 		int64						SequenceIndex;
-		uint32						AUSize;							//!< Size of this access unit
 		void*						AUData;							//!< Access unit data
-		TSharedPtrTS<CodecData>		AUCodecData;					//!< If set, points to constant sideband data for this access unit.
-		TUniquePtr<TMap<uint32, TArray<uint8>>> DynamicSidebandData;	//!< If set, contains a map of dynamically changing sideband data for just this access unit.
-		uint8						DropState;						//!< If set this access unit is not to be rendered. If possible also not to be decoded.
+		uint32						AUSize;							//!< Size of this access unit
 		bool						bIsFirstInSequence;				//!< true for the first AU in a segment
 		bool						bIsLastInPeriod;				//!< true if this is the last AU in the playing period.
 		bool						bIsSyncSample;					//!< true if this is a sync sample (keyframe)
@@ -90,7 +81,6 @@ namespace Electra
 		bool						bTrackChangeDiscontinuity;		//!< True if this is the first AU after a track change.
 		bool						bIsSideloaded;					//!< True if the payload is not streamed but loaded from a sidecar file.
 
-		TSharedPtrTS<const FBufferSourceInfo>	BufferSourceInfo;
 
 		static FAccessUnit* Create(IAccessUnitMemoryProvider* MemProvider)
 		{
@@ -161,7 +151,6 @@ namespace Electra
 			PTS.SetToInvalid();
 			DTS.SetToInvalid();
 			Duration.SetToInvalid();
-			PTO.SetToZero();
 			EarliestPTS.SetToInvalid();
 			LatestPTS.SetToInvalid();
 			SequenceIndex = 0;
@@ -169,7 +158,6 @@ namespace Electra
 			AUSize = 0;
 			AUData = nullptr;
 			AUMemoryProvider = nullptr;
-			DropState = EDropState::None;
 			bIsFirstInSequence = false;
 			bIsLastInPeriod = false;
 			bIsSyncSample = false;
@@ -205,7 +193,6 @@ namespace Electra
 			FrontDTS.SetToInvalid();
 			SmallestPTS.SetToInvalid();
 			LargestPTSPlusDur.SetToInvalid();
-			PushedDuration.SetToZero();
 			PlayableDuration.SetToZero();
 			CurrentMemInUse = 0;
 			NumCurrentAccessUnits = 0;
@@ -214,16 +201,15 @@ namespace Electra
 			bLastPushWasBlocked = false;
 		}
 
-		FTimeValue			FrontDTS;
-		FTimeValue			SmallestPTS;
-		FTimeValue			LargestPTSPlusDur;
-		FTimeValue			PushedDuration;
-		FTimeValue			PlayableDuration;
-		int64				CurrentMemInUse;
-		int64				NumCurrentAccessUnits;
-		bool				bEndOfData;
-		bool				bEndOfTrack;
-		bool				bLastPushWasBlocked;
+		FTimeValue FrontDTS;
+		FTimeValue SmallestPTS;
+		FTimeValue LargestPTSPlusDur;
+		FTimeValue PlayableDuration;
+		int64 CurrentMemInUse;
+		int64 NumCurrentAccessUnits;
+		bool bEndOfData;
+		bool bEndOfTrack;
+		bool bLastPushWasBlocked;
 	};
 
 
@@ -251,7 +237,6 @@ namespace Electra
 			: FrontDTS(FTimeValue::GetInvalid())
 			, SmallestPTS(FTimeValue::GetInvalid())
 			, LargestPTSPlusDur(FTimeValue::GetInvalid())
-			, PushedDuration(FTimeValue::GetZero())
 			, PlayableDuration(FTimeValue::GetZero())
 			, CurrentMemInUse(0)
 			, bEndOfData(false)
@@ -282,12 +267,6 @@ namespace Electra
 			return CurrentMemInUse;
 		}
 
-		//! Returns the amount of playable duration.
-		FTimeValue GetPlayableDuration() const
-		{
-			return PlayableDuration;
-		}
-
 		//! Returns all vital statistics.
 		void GetStats(FAccessUnitBufferInfo& OutStats) const
 		{
@@ -295,7 +274,6 @@ namespace Electra
 			OutStats.FrontDTS = FrontDTS;
 			OutStats.SmallestPTS = SmallestPTS;
 			OutStats.LargestPTSPlusDur = LargestPTSPlusDur;
-			OutStats.PushedDuration = PushedDuration;
 			OutStats.PlayableDuration = PlayableDuration;
 			OutStats.CurrentMemInUse = CurrentMemInUse;
 			OutStats.NumCurrentAccessUnits = AccessUnits.Num();
@@ -313,14 +291,17 @@ namespace Electra
 			bEndOfData = false;
 			bEndOfTrack = false;
 			ExternalInfo = ExternalInfo ? ExternalInfo : &ZeroExternalInfo;
-			if (CanPush(AU, Limit, ExternalInfo))
+			check(AU->EarliestPTS.IsValid());
+			check(AU->LatestPTS.IsValid());
+			const bool bIsPlayableAU = AU->PTS >= AU->EarliestPTS && (AU->PTS + AU->Duration) < AU->LatestPTS;
+			if (!bIsPlayableAU || CanPush(AU, Limit, ExternalInfo))
 			{
 				bLastPushWasBlocked = false;
 				AccessUnits.Push(AU);
 				int64 memSize = AU->TotalMemSize();
 				CurrentMemInUse += memSize;
 
-				if (AU->DropState == FAccessUnit::EDropState::None)
+				if (bIsPlayableAU)
 				{
 					if (!FrontDTS.IsValid())
 					{
@@ -338,8 +319,6 @@ namespace Electra
 					}
 					PlayableDuration += AU->Duration;
 				}
-
-				PushedDuration += AU->Duration;
 				NumInSemaphore.Release();
 				return true;
 			}
@@ -382,7 +361,8 @@ namespace Electra
 
 				if (!AccessUnits.IsEmpty())
 				{
-					if (AccessUnits.FrontRef()->DropState == FAccessUnit::EDropState::None)
+					const bool bIsPlayableAU = AccessUnits.FrontRef()->PTS >= AccessUnits.FrontRef()->EarliestPTS && (AccessUnits.FrontRef()->PTS + AccessUnits.FrontRef()->Duration) < AccessUnits.FrontRef()->LatestPTS;
+					if (bIsPlayableAU)
 					{
 						FrontDTS = AccessUnits.FrontRef()->DTS;
 					}
@@ -391,17 +371,20 @@ namespace Electra
 						FrontDTS.SetToInvalid();
 						for(int32 i=1; i<AccessUnits.Num(); ++i)
 						{
-							if (AccessUnits[i]->DropState == FAccessUnit::EDropState::None)
+							const bool bNextIsPlayableAU = AccessUnits[i]->PTS >= AccessUnits[i]->EarliestPTS && (AccessUnits[i]->PTS + AccessUnits[i]->Duration) < AccessUnits[i]->LatestPTS;
+							if (bNextIsPlayableAU)
 							{
 								FrontDTS = AccessUnits[i]->DTS;
 								break;
 							}
 						}
 					}
+
 					SmallestPTS.SetToPositiveInfinity();
 					for(int32 i=0,iMax=AccessUnits.Num(),j=0; i<iMax; ++i)
 					{
-						if (AccessUnits[i]->DropState == FAccessUnit::EDropState::None)
+						const bool bNextIsPlayableAU = AccessUnits[i]->PTS >= AccessUnits[i]->EarliestPTS && (AccessUnits[i]->PTS + AccessUnits[i]->Duration) < AccessUnits[i]->LatestPTS;
+						if (bNextIsPlayableAU)
 						{
 							if (AccessUnits[i]->PTS < SmallestPTS)
 							{
@@ -415,11 +398,11 @@ namespace Electra
 							}
 						}
 					}
-					if (OutAU->DropState == FAccessUnit::EDropState::None)
+					const bool bWasPlayableAU = OutAU->PTS >= OutAU->EarliestPTS && (OutAU->PTS + OutAU->Duration) < OutAU->LatestPTS;
+					if (bWasPlayableAU)
 					{
 						PlayableDuration -= OutAU->Duration;
 					}
-					PushedDuration -= OutAU->Duration;
 				}
 				else
 				{
@@ -427,7 +410,6 @@ namespace Electra
 					SmallestPTS.SetToInvalid();
 					LargestPTSPlusDur.SetToInvalid();
 					PlayableDuration.SetToZero();
-					PushedDuration.SetToZero();
 				}
 				return true;
 			}
@@ -544,7 +526,6 @@ namespace Electra
 			bEndOfTrack = false;
 			bLastPushWasBlocked = false;
 			FrontDTS.SetToInvalid();
-			PushedDuration.SetToZero();
 			PlayableDuration.SetToZero();
 		}
 
@@ -599,13 +580,6 @@ namespace Electra
 			}
 			check(Limit->MaxDuration > FTimeValue::GetZero());
 			check(AU->Duration.IsValid() && !AU->Duration.IsInfinity());
-			// If tagged with a drop state we unconditionally accept the AU. These are early ones that won't get decoded.
-			// They should appear at the beginning and end of a stream only and since we need the following data that
-			// will be decoded we have to accept those first.
-			if (AU->DropState != 0)
-			{
-				return true;
-			}
 			if (ExternalInfo == nullptr)
 			{
 				// Max allowed duration ok?
@@ -618,19 +592,18 @@ namespace Electra
 			}
 		}
 
-		mutable FCriticalSection					AccessLock;
-		FExternalBufferInfo							ZeroExternalInfo;
-		TMediaQueueDynamicNoLock<FAccessUnit*>		AccessUnits;
-		FMediaSemaphore								NumInSemaphore;
-		FTimeValue									FrontDTS;					//!< DTS of first AU in buffer
-		FTimeValue									SmallestPTS;				//!< Smallest PTS in buffer
-		FTimeValue									LargestPTSPlusDur;			//!< Largest PTS plus the AU duration in buffer
-		FTimeValue									PushedDuration;
-		FTimeValue									PlayableDuration;
-		int64										CurrentMemInUse = 0;
-		bool										bEndOfData = false;
-		bool										bEndOfTrack = false;
-		bool										bLastPushWasBlocked = false;
+		mutable FCriticalSection AccessLock;
+		FExternalBufferInfo ZeroExternalInfo;
+		TMediaQueueDynamicNoLock<FAccessUnit*> AccessUnits;
+		FMediaSemaphore NumInSemaphore;
+		FTimeValue FrontDTS;
+		FTimeValue SmallestPTS;
+		FTimeValue LargestPTSPlusDur;
+		FTimeValue PlayableDuration;
+		int64 CurrentMemInUse = 0;
+		bool bEndOfData = false;
+		bool bEndOfTrack = false;
+		bool bLastPushWasBlocked = false;
 	};
 
 

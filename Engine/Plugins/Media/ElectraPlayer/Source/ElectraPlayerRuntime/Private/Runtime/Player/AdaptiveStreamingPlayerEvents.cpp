@@ -71,8 +71,8 @@ void FAdaptiveStreamingPlayer::DispatchBufferUtilizationEvent(EStreamType Buffer
 		Metrics::FBufferStats stats;
 		stats.BufferType = BufferType;
 		stats.MaxDurationInSeconds = BufferConfig ? BufferConfig->MaxDuration.GetAsSeconds() : 0.0;
-		stats.DurationInUse 	   = BufferStats->PushedDuration.GetAsSeconds();
-		stats.BytesInUse		   = BufferStats->CurrentMemInUse;
+		stats.DurationInUse = BufferStats->PlayableDuration.GetAsSeconds();
+		stats.BytesInUse = BufferStats->CurrentMemInUse;
 		DispatchEvent(FMetricEvent::ReportBufferUtilization(stats));
 	}
 }

@@ -760,16 +760,13 @@ IManifest::FResult FManifestMKVInternal::FTimelineAssetMKV::GetStartingSegment(T
 			FTimeValue StreamDuration = MKVParser->GetDuration();
 			if (StreamDuration.IsValid() && StreamDuration <= StartPosition.Time && (SearchType == ESearchType::After || SearchType == ESearchType::StrictlyAfter || SearchType == ESearchType::Closest))
 			{
-				firstTimestamp.SetFromTimeFraction(StreamDuration);
+				firstTimestamp = StreamDuration;
 				Error = UEMEDIA_ERROR_END_OF_STREAM;
 			}
 			else
 			{
 				Error = TrackIt->StartAtTime(StartPosition.Time, SearchMode);
-				if (Error == UEMEDIA_ERROR_OK)
-				{
-					firstTimestamp = TrackIt->GetTimestamp();
-				}
+				firstTimestamp = Error == UEMEDIA_ERROR_OK ? TrackIt->GetTimestamp() : StreamDuration;
 			}
 			if (Error == UEMEDIA_ERROR_OK || Error == UEMEDIA_ERROR_END_OF_STREAM)
 			{
@@ -783,9 +780,9 @@ IManifest::FResult FManifestMKVInternal::FTimelineAssetMKV::GetStartingSegment(T
 				req->FirstPTS = firstTimestamp;
 				req->PrimaryStreamType = ReprType;
 				req->Bitrate = Repr->GetBitrate();
-				req->bIsContinuationSegment = false;
 				// Set the PTS range for which to present samples.
 				req->EarliestPTS = bFrameAccurateSearch ? StartPosition.Time : firstTimestamp;
+				check(req->EarliestPTS.IsValid());
 				req->LastPTS = PlayRangeEnd;
 				req->TimestampSequenceIndex = InSequenceState.GetSequenceIndex();
 				// Set info from the track iterator if found
@@ -859,7 +856,6 @@ IManifest::FResult FManifestMKVInternal::FTimelineAssetMKV::GetNextSegment(TShar
 					req->SegmentDuration = TrackIt->GetClusterDuration();
 					req->Bitrate = Request->Bitrate;
 					req->PrimaryStreamType = Request->PrimaryStreamType;
-					req->bIsContinuationSegment = true;
 					req->bIsFirstSegment = false;
 					req->bIsLastSegment = TrackIt->IsLastCluster() || TrackIt->GetTimestamp() + TrackIt->GetClusterDuration() >= Request->LastPTS;
 					req->EarliestPTS = Request->EarliestPTS;
@@ -897,7 +893,6 @@ IManifest::FResult FManifestMKVInternal::FTimelineAssetMKV::GetRetrySegment(TSha
 		req->NextCueUniqueID = Request->NextCueUniqueID;
 		req->PlaybackSequenceID = Request->PlaybackSequenceID;
 		req->Bitrate = Request->Bitrate;
-		req->bIsContinuationSegment = Request->bIsContinuationSegment;
 		req->bIsFirstSegment = Request->bIsFirstSegment;
 		req->bIsLastSegment = Request->bIsLastSegment;
 		req->bIsEOSSegment = Request->bIsEOSSegment;

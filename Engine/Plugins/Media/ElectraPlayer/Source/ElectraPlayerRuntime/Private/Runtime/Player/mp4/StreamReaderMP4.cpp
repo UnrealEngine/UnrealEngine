@@ -34,7 +34,6 @@ FStreamSegmentRequestMP4::FStreamSegmentRequestMP4()
 	Bitrate 			   = 0;
 	PlaybackSequenceID     = ~0U;
 	bStartingOnMOOF 	   = false;
-	bIsContinuationSegment = false;
 	bIsFirstSegment		   = false;
 	bIsLastSegment		   = false;
 	bAllTracksAtEOS 	   = false;
@@ -536,20 +535,6 @@ void FStreamReaderMP4::HandleRequest()
 
 					AccessUnit->AUSize = (uint32) SampleSize;
 					AccessUnit->AUCodecData = SelectedTrack.CSD;
-					AccessUnit->DropState = FAccessUnit::EDropState::None;
-					// If this is a continuation then we must not tag samples as being too early.
-					if (!Request->bIsContinuationSegment)
-					{
-						if (AccessUnit->PTS + AccessUnit->Duration < Request->FirstPTS)
-						{
-							AccessUnit->DropState |= FAccessUnit::EDropState::TooEarly;
-						}
-					}
-					if (AccessUnit->PTS >= AccessUnit->LatestPTS)
-					{
-						AccessUnit->DropState |= FAccessUnit::EDropState::TooLate;
-					}
-
 					// Set the sequence index member and update all timestamps with it as well.
 					AccessUnit->SequenceIndex = Request->TimestampSequenceIndex;
 					AccessUnit->DTS.SetSequenceIndex(Request->TimestampSequenceIndex);

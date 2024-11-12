@@ -568,7 +568,6 @@ private:
 
 		void SelectPrimaryTrackData(const TSharedPtrTS<FStreamSegmentRequestCommon>& InRequest);
 		EEmitResult EmitSamples(EEmitType InEmitType);
-		void UpdateAUDropState(FAccessUnit* InAU);
 
 		// Methods from IGenericDataReader
 		int64 ReadData(void* IntoBuffer, int64 NumBytesToRead, int64 InFromOffset) override;

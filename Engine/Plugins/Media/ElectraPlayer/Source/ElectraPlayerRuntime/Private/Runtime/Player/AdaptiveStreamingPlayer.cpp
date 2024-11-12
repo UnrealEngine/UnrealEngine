@@ -202,7 +202,6 @@ void FAdaptiveStreamingPlayer::GetStreamBufferUtilization(FAccessUnitBufferInfo&
 			{
 				FAccessUnitBufferInfo info;
 				Buffer->GetStats(info);
-				OutInfo.PushedDuration += info.PushedDuration;
 				OutInfo.PlayableDuration += info.PlayableDuration;
 				OutInfo.CurrentMemInUse += info.CurrentMemInUse;
 				OutInfo.NumCurrentAccessUnits += info.NumCurrentAccessUnits;

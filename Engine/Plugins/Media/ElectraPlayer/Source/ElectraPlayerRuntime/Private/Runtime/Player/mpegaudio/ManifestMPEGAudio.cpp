@@ -929,6 +929,7 @@ IManifest::FResult FManifestMPEGAudioInternal::FTimelineAssetMPEGAudio::GetStart
 				TSharedPtrTS<FStreamSegmentRequestMPEGAudio> req(new FStreamSegmentRequestMPEGAudio);
 				OutSegment = req;
 				req->MediaAsset = SharedThis(this);
+				check(StartTime.IsValid() && PlayRangeEnd.IsValid());
 				req->FirstPTS = StartTime;
 				req->EarliestPTS = StartTime;
 				req->LastPTS = PlayRangeEnd;

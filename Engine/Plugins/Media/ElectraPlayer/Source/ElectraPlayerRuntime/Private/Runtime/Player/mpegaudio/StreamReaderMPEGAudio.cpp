@@ -427,7 +427,7 @@ void FStreamReaderMPEGAudio::HandleRequest()
 		{
 			LiveRequest->Handle->SetHeader(TEXT("Icy-Metadata"), TEXT("1"));
 		}
-		LiveRequest->MaxDataBytes = (int32) (PlayerSessionServices->GetOptionValue(MPEGAudio::OptionKeyMPEGAudioMaxPreloadBufferDuration).SafeGetTimeValue(FTimeValue().SetFromMilliseconds(1000 * 90)).GetAsSeconds() * Request->GetBitrate() / 8);
+		LiveRequest->MaxDataBytes = Utils::Min((int32) (PlayerSessionServices->GetOptionValue(MPEGAudio::OptionKeyMPEGAudioMaxPreloadBufferDuration).SafeGetTimeValue(FTimeValue().SetFromMilliseconds(1000 * 180)).GetAsSeconds() * Request->GetBitrate() / 8), (int32)(8<<20));
 		LiveRequest->Handle->SetActivityTimeout(PlayerSessionServices->GetOptionValue(MPEGAudio::OptionKeyMPEGAudioLoadNoDataTimeout).SafeGetTimeValue(FTimeValue().SetFromMilliseconds(1000 * 5)).GetAsSeconds());
 		LiveRequest->Handle->ProcessRequest();
 	}
@@ -670,12 +670,6 @@ void FStreamReaderMPEGAudio::HandleRequest()
 
 					AccessUnit->AUSize = (uint32) NextAUFrameSize;
 					AccessUnit->AUCodecData = AUCodecData;
-					AccessUnit->DropState = FAccessUnit::EDropState::None;
-					if (AccessUnit->PTS >= AccessUnit->LatestPTS)
-					{
-						AccessUnit->DropState |= FAccessUnit::EDropState::TooLate;
-					}
-
 					// Set the sequence index member and update all timestamps with it as well.
 					AccessUnit->SequenceIndex = Request->TimestampSequenceIndex;
 					AccessUnit->DTS.SetSequenceIndex(Request->TimestampSequenceIndex);

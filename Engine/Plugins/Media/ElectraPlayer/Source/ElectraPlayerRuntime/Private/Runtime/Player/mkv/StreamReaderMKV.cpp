@@ -491,11 +491,6 @@ void FStreamReaderMKV::HandleRequest()
 					AccessUnit->LatestPTS = Request->LastPTS;
 
 					AccessUnit->AUCodecData = SelectedTrack.CSD;
-					AccessUnit->DropState = FAccessUnit::EDropState::None;
-					if (!SelectedTrack.bNeedToRecalculateDurations)
-					{
-						UpdateAUDropState(AccessUnit, Request);
-					}
 
 					// Set the sequence index member and update all timestamps with it as well.
 					AccessUnit->SequenceIndex = Request->TimestampSequenceIndex;
@@ -711,23 +706,6 @@ void FStreamReaderMKV::HandleRequest()
 	Parameters.EventListener->OnFragmentClose(Request);
 }
 
-void FStreamReaderMKV::UpdateAUDropState(FAccessUnit* InAU, const TSharedPtrTS<FStreamSegmentRequestMKV>& InRequest)
-{
-	// If this is a continuation then we must not tag samples as being too early.
-	if (!InRequest->bIsContinuationSegment)
-	{
-		if (InAU->PTS + InAU->Duration < InRequest->FirstPTS)
-		{
-			InAU->DropState |= FAccessUnit::EDropState::TooEarly;
-		}
-	}
-	if (InAU->PTS >= InAU->LatestPTS)
-	{
-		InAU->DropState |= FAccessUnit::EDropState::TooLate;
-	}
-}
-
-
 FStreamReaderMKV::EEmitResult FStreamReaderMKV::EmitSamples(EEmitType InEmitType, const TSharedPtrTS<FStreamSegmentRequestMKV>& InRequest)
 {
 	EEmitResult Result = EEmitResult::SentNothing;
@@ -765,7 +743,6 @@ FStreamReaderMKV::EEmitResult FStreamReaderMKV::EmitSamples(EEmitType InEmitType
 							if (i < td.SortedAccessUnitFIFO.Num()-1)
 							{
 								td.AccessUnitFIFO[0].AU->Duration = td.SortedAccessUnitFIFO[i+1].PTS - td.SortedAccessUnitFIFO[i].PTS;
-								UpdateAUDropState(td.AccessUnitFIFO[0].AU, InRequest);
 							}
 							else if (InEmitType == EEmitType::KnownDurationOnly)
 							{

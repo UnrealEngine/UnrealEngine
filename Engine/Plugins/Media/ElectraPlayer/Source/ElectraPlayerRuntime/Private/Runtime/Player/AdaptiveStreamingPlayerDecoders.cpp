@@ -815,7 +815,7 @@ bool FAdaptiveStreamingPlayer::IsSeamlessBufferSwitchPossible(EStreamType InStre
 		Buffer->PeekAndAddRef(PeekedAU);
 		if (PeekedAU)
 		{
-			bool bFirstIsRenderedKeyframe = PeekedAU->bIsSyncSample && ((!PeekedAU->EarliestPTS.IsValid() && PeekedAU->DropState == 0) || (PeekedAU->EarliestPTS.IsValid() && PeekedAU->PTS >= PeekedAU->EarliestPTS));
+			bool bFirstIsRenderedKeyframe = PeekedAU->bIsSyncSample && (!PeekedAU->EarliestPTS.IsValid() || (PeekedAU->EarliestPTS.IsValid() && PeekedAU->PTS >= PeekedAU->EarliestPTS));
 			FAccessUnit::Release(PeekedAU);
 			return bFirstIsRenderedKeyframe;
 		}

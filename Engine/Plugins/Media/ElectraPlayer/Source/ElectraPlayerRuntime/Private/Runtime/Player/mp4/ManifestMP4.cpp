@@ -996,9 +996,9 @@ IManifest::FResult FManifestMP4Internal::FTimelineAssetMP4::GetStartingSegment(T
 					// Get the track duration. If the start time is outside the track this could be a deliberate seek past the end of the video track
 					// into a longer audio track. We do not want to snap to the last video IDR frame then.
 					FTimeFraction TrackDuration = Track->GetDuration();
+					firstTimestamp.SetFromTimeFraction(TrackDuration);
 					if (TrackDuration.IsValid() && FTimeValue().SetFromTimeFraction(TrackDuration) <= StartPosition.Time && (SearchType == ESearchType::After || SearchType == ESearchType::StrictlyAfter || SearchType == ESearchType::Closest))
 					{
-						firstTimestamp.SetFromTimeFraction(TrackDuration);
 						err = UEMEDIA_ERROR_END_OF_STREAM;
 					}
 					else
@@ -1032,21 +1032,21 @@ IManifest::FResult FManifestMP4Internal::FTimelineAssetMP4::GetStartingSegment(T
 					// Time found. Set up the fragment request.
 					TSharedPtrTS<FStreamSegmentRequestMP4> req(new FStreamSegmentRequestMP4);
 					OutSegment = req;
-
-					req->MediaAsset 			= SharedThis(this);
-					req->PrimaryTrackIterator   = TrackIt;
-					req->FirstPTS   			= firstTimestamp;
-					req->PrimaryStreamType  	= EStreamType::Video;
-					req->FileStartOffset		= firstByteOffset;
-					req->FileEndOffset  		= -1;
-					req->Bitrate				= Repr->GetBitrate();
-					req->bStartingOnMOOF		= false;
-					req->bIsContinuationSegment = false;
-					req->bIsFirstSegment		= true;
-					req->bIsLastSegment			= true;
-					req->SegmentDuration		= GetDuration() - req->FirstPTS;
+					req->MediaAsset = SharedThis(this);
+					req->PrimaryTrackIterator = TrackIt;
+					check(firstTimestamp.IsValid());
+					req->FirstPTS = firstTimestamp;
+					req->PrimaryStreamType = EStreamType::Video;
+					req->FileStartOffset = firstByteOffset;
+					req->FileEndOffset = -1;
+					req->Bitrate = Repr->GetBitrate();
+					req->bStartingOnMOOF = false;
+					req->bIsFirstSegment = true;
+					req->bIsLastSegment = true;
+					req->SegmentDuration = GetDuration() - req->FirstPTS;
 					// Set the PTS range for which to present samples.
 					req->EarliestPTS = bFrameAccurateSearch ? StartPosition.Time : firstTimestamp;
+					check(PlayRangeEnd.IsValid());
 					req->LastPTS = PlayRangeEnd;
 					req->TimestampSequenceIndex = InSequenceState.GetSequenceIndex();
 
@@ -1079,15 +1079,14 @@ IManifest::FResult FManifestMP4Internal::FTimelineAssetMP4::GetStartingSegment(T
 					{
 						TSharedPtrTS<FStreamSegmentRequestMP4> req(new FStreamSegmentRequestMP4);
 						OutSegment = req;
-						req->MediaAsset 			= SharedThis(this);
-						req->FirstPTS   			= firstTimestamp;
-						req->PrimaryStreamType  	= EStreamType::Video;
-						req->Bitrate				= Repr->GetBitrate();
-						req->bStartingOnMOOF		= false;
-						req->bIsContinuationSegment = false;
-						req->bIsFirstSegment		= false;
-						req->bIsLastSegment			= true;
-						req->bAllTracksAtEOS		= true;
+						req->MediaAsset = SharedThis(this);
+						req->FirstPTS = firstTimestamp;
+						req->PrimaryStreamType = EStreamType::Video;
+						req->Bitrate = Repr->GetBitrate();
+						req->bStartingOnMOOF = false;
+						req->bIsFirstSegment = false;
+						req->bIsLastSegment = true;
+						req->bAllTracksAtEOS = true;
 						// Set the PTS range for which to present samples.
 						req->EarliestPTS = bFrameAccurateSearch ? StartPosition.Time : firstTimestamp;
 						req->LastPTS = PlayRangeEnd;
@@ -1140,9 +1139,9 @@ IManifest::FResult FManifestMP4Internal::FTimelineAssetMP4::GetStartingSegment(T
 					// Get the track duration. If the start time is outside the track this could be a deliberate seek past the end of the audio track
 					// for which we return EOS.
 					FTimeFraction TrackDuration = Track->GetDuration();
+					firstTimestamp.SetFromTimeFraction(TrackDuration);
 					if (TrackDuration.IsValid() && FTimeValue().SetFromTimeFraction(TrackDuration) <= StartPosition.Time && (SearchType == ESearchType::After || SearchType == ESearchType::StrictlyAfter || SearchType == ESearchType::Closest))
 					{
-						firstTimestamp.SetFromTimeFraction(TrackDuration);
 						err = UEMEDIA_ERROR_END_OF_STREAM;
 					}
 					else
@@ -1176,21 +1175,21 @@ IManifest::FResult FManifestMP4Internal::FTimelineAssetMP4::GetStartingSegment(T
 					// Time found. Set up the fragment request.
 					TSharedPtrTS<FStreamSegmentRequestMP4> req(new FStreamSegmentRequestMP4);
 					OutSegment = req;
-
-					req->MediaAsset 			= SharedThis(this);
-					req->PrimaryTrackIterator   = TrackIt;
-					req->FirstPTS   			= firstTimestamp;
-					req->PrimaryStreamType  	= EStreamType::Audio;
-					req->FileStartOffset		= firstByteOffset;
-					req->FileEndOffset  		= -1;
-					req->Bitrate				= Repr->GetBitrate();
-					req->bStartingOnMOOF		= false;
-					req->bIsContinuationSegment = false;
-					req->bIsFirstSegment		= true;
-					req->bIsLastSegment			= true;
-					req->SegmentDuration		= GetDuration() - req->FirstPTS;
+					req->MediaAsset = SharedThis(this);
+					req->PrimaryTrackIterator = TrackIt;
+					check(firstTimestamp.IsValid());
+					req->FirstPTS = firstTimestamp;
+					req->PrimaryStreamType = EStreamType::Audio;
+					req->FileStartOffset = firstByteOffset;
+					req->FileEndOffset = -1;
+					req->Bitrate = Repr->GetBitrate();
+					req->bStartingOnMOOF = false;
+					req->bIsFirstSegment = true;
+					req->bIsLastSegment = true;
+					req->SegmentDuration = GetDuration() - req->FirstPTS;
 					// Set the PTS range for which to present samples.
 					req->EarliestPTS = bFrameAccurateSearch ? StartPosition.Time : firstTimestamp;
+					check(PlayRangeEnd.IsValid());
 					req->LastPTS = PlayRangeEnd;
 					req->TimestampSequenceIndex = InSequenceState.GetSequenceIndex();
 
@@ -1222,15 +1221,14 @@ IManifest::FResult FManifestMP4Internal::FTimelineAssetMP4::GetStartingSegment(T
 					// Regardless of there being a video stream or not we return an EOS request.
 					TSharedPtrTS<FStreamSegmentRequestMP4> req(new FStreamSegmentRequestMP4);
 					OutSegment = req;
-					req->MediaAsset 			= SharedThis(this);
-					req->FirstPTS   			= firstTimestamp;
-					req->PrimaryStreamType  	= EStreamType::Audio;
-					req->Bitrate				= Repr->GetBitrate();
-					req->bStartingOnMOOF		= false;
-					req->bIsContinuationSegment = false;
-					req->bIsFirstSegment		= false;
-					req->bIsLastSegment			= true;
-					req->bAllTracksAtEOS		= true;
+					req->MediaAsset = SharedThis(this);
+					req->FirstPTS = firstTimestamp;
+					req->PrimaryStreamType = EStreamType::Audio;
+					req->Bitrate = Repr->GetBitrate();
+					req->bStartingOnMOOF = false;
+					req->bIsFirstSegment = false;
+					req->bIsLastSegment = true;
+					req->bAllTracksAtEOS = true;
 					// Set the PTS range for which to present samples.
 					req->EarliestPTS = bFrameAccurateSearch ? StartPosition.Time : firstTimestamp;
 					req->LastPTS = PlayRangeEnd;
@@ -1281,10 +1279,9 @@ IManifest::FResult FManifestMP4Internal::FTimelineAssetMP4::GetNextSegment(TShar
 			if (res.GetType() == IManifest::FResult::EType::Found)
 			{
 				FStreamSegmentRequestMP4* NextRequest = static_cast<FStreamSegmentRequestMP4*>(OutSegment.Get());
-				NextRequest->bIsContinuationSegment = true;
-				NextRequest->bIsFirstSegment		= false;
-				NextRequest->EarliestPTS			= Request->EarliestPTS;
-				NextRequest->LastPTS				= Request->LastPTS;
+				NextRequest->bIsFirstSegment = false;
+				NextRequest->EarliestPTS = Request->EarliestPTS;
+				NextRequest->LastPTS = Request->LastPTS;
 				if (NextRequest->SegmentInternalSize > 0)
 				{
 					return res;
@@ -1308,10 +1305,9 @@ IManifest::FResult FManifestMP4Internal::FTimelineAssetMP4::GetRetrySegment(TSha
 		if (res.GetType() == IManifest::FResult::EType::Found)
 		{
 			FStreamSegmentRequestMP4* RetryRequest = static_cast<FStreamSegmentRequestMP4*>(OutSegment.Get());
-			RetryRequest->bIsContinuationSegment = true;
-			RetryRequest->NumOverallRetries 	 = Request->NumOverallRetries + 1;
-			RetryRequest->EarliestPTS			 = Request->EarliestPTS;
-			RetryRequest->LastPTS				 = Request->LastPTS;
+			RetryRequest->NumOverallRetries = Request->NumOverallRetries + 1;
+			RetryRequest->EarliestPTS = Request->EarliestPTS;
+			RetryRequest->LastPTS = Request->LastPTS;
 			return res;
 		}
 	}

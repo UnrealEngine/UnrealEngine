@@ -1845,7 +1845,6 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 					AccessUnit->bIsDummyData = false;
 					AccessUnit->AUCodecData = CurrentlyActiveTrackData->CSD;
 					AccessUnit->BufferSourceInfo = CurrentlyActiveTrackData->BufferSourceInfo;
-					AccessUnit->DropState = FAccessUnit::EDropState::None;
 
 					FTimeValue Duration(AUDuration, TrackTimescale);
 					AccessUnit->Duration = Duration;
@@ -1855,7 +1854,6 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 					AccessUnit->DTS += TimeOffset + CurrentlyActiveTrackData->TimeMappingOffset;
 					AccessUnit->PTS.SetFromND(AUPTS - CurrentlyActiveTrackData->PTO, TrackTimescale);
 					AccessUnit->PTS += TimeOffset + CurrentlyActiveTrackData->TimeMappingOffset;
-					AccessUnit->PTO.SetFromND(CurrentlyActiveTrackData->PTO, TrackTimescale);
 
 					// Remember the first AU's DTS for this stream type in the segment
 					if (!InRequest->TimestampVars.Local.First[stIdx].IsValid())
@@ -1904,19 +1902,13 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 					AccessUnit->DTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
 					AccessUnit->PTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
 
-					if (InRequest->Segment.bFrameAccuracyRequired)
+					AccessUnit->EarliestPTS.SetFromND(CurrentlyActiveTrackData->MediaLocalFirstAUTime - CurrentlyActiveTrackData->PTO, TrackTimescale);
+					AccessUnit->EarliestPTS += TimeOffset;
+					if (InRequest->Segment.bFrameAccuracyRequired && InRequest->FrameAccurateStartTime.IsValid())
 					{
-						if (InRequest->FrameAccurateStartTime.IsValid())
-						{
-							AccessUnit->EarliestPTS = InRequest->FrameAccurateStartTime;
-						}
-						else
-						{
-							AccessUnit->EarliestPTS.SetFromND(CurrentlyActiveTrackData->MediaLocalFirstAUTime - CurrentlyActiveTrackData->PTO, TrackTimescale);
-							AccessUnit->EarliestPTS += TimeOffset;
-						}
-						AccessUnit->EarliestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
+						AccessUnit->EarliestPTS = InRequest->FrameAccurateStartTime;
 					}
+					AccessUnit->EarliestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
 					if (CurrentlyActiveTrackData->MediaLocalLastAUTime != TNumericLimits<int64>::Max())
 					{
 						AccessUnit->LatestPTS.SetFromND(CurrentlyActiveTrackData->MediaLocalLastAUTime - CurrentlyActiveTrackData->PTO, TrackTimescale);
@@ -2224,6 +2216,11 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 	FTimeValue PTO(InRequest->Segment.PTO, InRequest->Segment.Timescale);
 	FTimeValue EarliestPTS(InRequest->Segment.MediaLocalFirstAUTime, InRequest->Segment.Timescale, InRequest->TimestampSequenceIndex);
 	EarliestPTS += TimeOffset - PTO;
+	if (InRequest->Segment.bFrameAccuracyRequired && InRequest->FrameAccurateStartTime.IsValid())
+	{
+		EarliestPTS = InRequest->FrameAccurateStartTime;
+	}
+	EarliestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
 	FTimeValue LastPTS;
 	if (!bDoNotTruncateAtPresentationEnd && InRequest->Segment.MediaLocalLastAUTime != TNumericLimits<int64>::Max())
 	{
@@ -2234,6 +2231,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 	{
 		LastPTS.SetToPositiveInfinity();
 	}
+	LastPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
 	bool bIsFirstFrame = true;
 	FAccessUnit *AccessUnit = nullptr;
 	auto PrepareAccessUnit = [this, &AccessUnit](int64 NumToRead) -> void*
@@ -2317,10 +2315,7 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 					AccessUnit->DTS += TimeOffset;
 					AccessUnit->DTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
 					AccessUnit->Duration = Action->GetDuration();
-					if (InRequest->Segment.bFrameAccuracyRequired)
-					{
-						AccessUnit->EarliestPTS = EarliestPTS;
-					}
+					AccessUnit->EarliestPTS = EarliestPTS;
 					AccessUnit->LatestPTS = LastPTS;
 
 					AccessUnit->bIsFirstInSequence = CurrentlyActiveTrackData->bIsFirstInSequence;
@@ -2328,7 +2323,6 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 					AccessUnit->bIsDummyData = false;
 					AccessUnit->AUCodecData = CurrentlyActiveTrackData->CSD;
 					AccessUnit->BufferSourceInfo = CurrentlyActiveTrackData->BufferSourceInfo;
-					AccessUnit->DropState = FAccessUnit::EDropState::None;
 					AccessUnit->SequenceIndex = InRequest->TimestampSequenceIndex;
 
 					// VP9 codec?
@@ -2499,6 +2493,24 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 	const int32 PrimaryStreamTypeIndex = StreamTypeToArrayIndex(PrimaryStreamType);
 
 	bool bTimeCheckPassed = InRequest->TimestampVars.Next.bCheck == false;
+
+	FTimeValue EarliestPTS;
+	EarliestPTS.SetFromHNS(InRequest->Segment.MediaLocalFirstAUTime);
+	if (InRequest->Segment.bFrameAccuracyRequired && InRequest->FrameAccurateStartTime.IsValid())
+	{
+		EarliestPTS = InRequest->FrameAccurateStartTime;
+	}
+	EarliestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
+	FTimeValue LatestPTS;
+	if (InRequest->Segment.MediaLocalLastAUTime != TNumericLimits<int64>::Max())
+	{
+		LatestPTS.SetFromHNS(InRequest->Segment.MediaLocalLastAUTime);
+	}
+	else
+	{
+		LatestPTS.SetToPositiveInfinity();
+	}
+	LatestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
 
 	while(!bDone && !HasErrored() && !HasReadBeenAborted())
 	{
@@ -2824,37 +2836,17 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 				AccessUnit->DTS += TimeOffset;
 				AccessUnit->DTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
 				AccessUnit->Duration = CurrentlyActiveTrackData->DefaultDurationFromCSD;
-
-				PTS += AccessUnit->Duration;
-				DTS += AccessUnit->Duration;
-
-				if (InRequest->Segment.bFrameAccuracyRequired)
-				{
-					if (InRequest->FrameAccurateStartTime.IsValid())
-					{
-						AccessUnit->EarliestPTS = InRequest->FrameAccurateStartTime;
-						AccessUnit->EarliestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
-					}
-				}
-
-				if (InRequest->Segment.MediaLocalLastAUTime != TNumericLimits<int64>::Max())
-				{
-					AccessUnit->LatestPTS.SetFromHNS(InRequest->Segment.MediaLocalLastAUTime);
-				}
-				else
-				{
-					AccessUnit->LatestPTS.SetToPositiveInfinity();
-				}
-				AccessUnit->LatestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
-
+				AccessUnit->EarliestPTS = EarliestPTS;
+				AccessUnit->LatestPTS = LatestPTS;
 				AccessUnit->bIsFirstInSequence = CurrentlyActiveTrackData->bIsFirstInSequence;
 				AccessUnit->bIsSyncSample = pp.bIsSyncFrame;
 				AccessUnit->bIsDummyData = false;
 				AccessUnit->AUCodecData = CurrentlyActiveTrackData->CSD;
 				AccessUnit->BufferSourceInfo = CurrentlyActiveTrackData->BufferSourceInfo;
-				AccessUnit->DropState = FAccessUnit::EDropState::None;
 				AccessUnit->SequenceIndex = InRequest->TimestampSequenceIndex;
 
+				PTS += AccessUnit->Duration;
+				DTS += AccessUnit->Duration;
 				CurrentlyActiveTrackData->bIsFirstInSequence = false;
 
 				// Add to the track AU FIFO unless we already reached the last sample of the time range.
@@ -3025,6 +3017,25 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 		check(TimeMappingOffset.IsValid());
 		const int32 stIdx = StreamTypeToArrayIndex(CurrentlyActiveTrackData->StreamType);
 		bool bTimeCheckPassed = InRequest->TimestampVars.Next.bCheck == false;
+
+		FTimeValue EarliestPTS;
+		EarliestPTS.SetFromHNS(InRequest->Segment.MediaLocalFirstAUTime);
+		if (InRequest->Segment.bFrameAccuracyRequired && InRequest->FrameAccurateStartTime.IsValid())
+		{
+			EarliestPTS = InRequest->FrameAccurateStartTime;
+		}
+		EarliestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
+		FTimeValue LatestPTS;
+		if (InRequest->Segment.MediaLocalLastAUTime != TNumericLimits<int64>::Max())
+		{
+			LatestPTS.SetFromHNS(InRequest->Segment.MediaLocalLastAUTime);
+		}
+		else
+		{
+			LatestPTS.SetToPositiveInfinity();
+		}
+		LatestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
+
 		while(!bDone && !HasErrored() && !HasReadBeenAborted())
 		{
 			// We now wait for the next few bytes to arrive so we can get the packet size
@@ -3263,36 +3274,16 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 				AccessUnit->PTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
 				AccessUnit->DTS = AccessUnit->PTS;
 				AccessUnit->Duration = CurrentlyActiveTrackData->DefaultDurationFromCSD;
-
-				PTS += AccessUnit->Duration;
-
-				if (InRequest->Segment.bFrameAccuracyRequired)
-				{
-					if (InRequest->FrameAccurateStartTime.IsValid())
-					{
-						AccessUnit->EarliestPTS = InRequest->FrameAccurateStartTime;
-						AccessUnit->EarliestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
-					}
-				}
-
-				if (InRequest->Segment.MediaLocalLastAUTime != TNumericLimits<int64>::Max())
-				{
-					AccessUnit->LatestPTS.SetFromHNS(InRequest->Segment.MediaLocalLastAUTime);
-				}
-				else
-				{
-					AccessUnit->LatestPTS.SetToPositiveInfinity();
-				}
-				AccessUnit->LatestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
-
+				AccessUnit->EarliestPTS = EarliestPTS;
+				AccessUnit->LatestPTS = LatestPTS;
 				AccessUnit->bIsFirstInSequence = CurrentlyActiveTrackData->bIsFirstInSequence;
 				AccessUnit->bIsSyncSample = true;
 				AccessUnit->bIsDummyData = false;
 				AccessUnit->AUCodecData = CurrentlyActiveTrackData->CSD;
 				AccessUnit->BufferSourceInfo = CurrentlyActiveTrackData->BufferSourceInfo;
-				AccessUnit->DropState = FAccessUnit::EDropState::None;
 				AccessUnit->SequenceIndex = InRequest->TimestampSequenceIndex;
 
+				PTS += AccessUnit->Duration;
 				CurrentlyActiveTrackData->bIsFirstInSequence = false;
 
 				// Add to the track AU FIFO unless we already reached the last sample of the time range.
@@ -3434,6 +3425,28 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 
 		uint32 TrackTimescale = InRequest->Segment.Timescale;
 
+		FTimeValue TimeOffset = InRequest->PeriodStart + InRequest->AST + InRequest->AdditionalAdjustmentTime;
+		const bool bDoNotTruncateAtPresentationEnd = PlayerSessionService->GetOptionValue(OptionKeyDoNotTruncateAtPresentationEnd).SafeGetBool(false);
+		FTimeValue PTO(InRequest->Segment.PTO, InRequest->Segment.Timescale);
+		FTimeValue EarliestPTS(InRequest->Segment.MediaLocalFirstAUTime, InRequest->Segment.Timescale, InRequest->TimestampSequenceIndex);
+		EarliestPTS += TimeOffset - PTO;
+		if (InRequest->Segment.bFrameAccuracyRequired && InRequest->FrameAccurateStartTime.IsValid())
+		{
+			EarliestPTS = InRequest->FrameAccurateStartTime;
+		}
+		EarliestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
+		FTimeValue LatestPTS;
+		if (!bDoNotTruncateAtPresentationEnd && InRequest->Segment.MediaLocalLastAUTime != TNumericLimits<int64>::Max())
+		{
+			LatestPTS.SetFromND(InRequest->Segment.MediaLocalLastAUTime, InRequest->Segment.Timescale, InRequest->TimestampSequenceIndex);
+			LatestPTS += TimeOffset - PTO;
+		}
+		else
+		{
+			LatestPTS.SetToPositiveInfinity();
+		}
+		LatestPTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
+
 		// Create an access unit
 		FAccessUnit *AccessUnit = FAccessUnit::Create(Parameters.MemoryProvider);
 		AccessUnit->ESType = InRequest->GetType();
@@ -3447,15 +3460,14 @@ FStreamSegmentReaderCommon::FStreamHandler::EHandleResult FStreamSegmentReaderCo
 		AccessUnit->bIsSideloaded = true;
 		AccessUnit->BufferSourceInfo = CurrentlyActiveTrackData->BufferSourceInfo;
 		AccessUnit->SequenceIndex = InRequest->TimestampSequenceIndex;
-		AccessUnit->DropState = FAccessUnit::EDropState::None;
 
 		// Sideloaded files coincide with the period start
-		FTimeValue TimeOffset = InRequest->PeriodStart + InRequest->AST + InRequest->AdditionalAdjustmentTime;
 		AccessUnit->DTS = TimeOffset;
 		AccessUnit->PTS = TimeOffset;
-		AccessUnit->PTO.SetFromND(InRequest->Segment.PTO, TrackTimescale);
 		AccessUnit->DTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
 		AccessUnit->PTS.SetSequenceIndex(InRequest->TimestampSequenceIndex);
+		AccessUnit->EarliestPTS = EarliestPTS;
+		AccessUnit->LatestPTS = LatestPTS;
 
 		FTimeValue Duration(InRequest->Segment.Duration, TrackTimescale);
 		AccessUnit->Duration = Duration;
@@ -3521,19 +3533,16 @@ void FStreamSegmentReaderCommon::FStreamHandler::InsertFillerData(TSharedPtrTS<F
 	}
 	FTimeValue PTO(InRequest->Segment.PTO, InRequest->Segment.Timescale, 0);
 	FTimeValue Earliest;
+	Earliest.SetFromND(InRequest->Segment.MediaLocalFirstAUTime - InRequest->Segment.PTO, InRequest->Segment.Timescale);
+	Earliest += TimeOffset;
 	if (InRequest->Segment.bFrameAccuracyRequired)
 	{
 		if (InRequest->FrameAccurateStartTime.IsValid())
 		{
 			Earliest = InRequest->FrameAccurateStartTime;
 		}
-		else
-		{
-			Earliest.SetFromND(InRequest->Segment.MediaLocalFirstAUTime - InRequest->Segment.PTO, InRequest->Segment.Timescale);
-			Earliest += TimeOffset;
-		}
-		Earliest.SetSequenceIndex(InRequest->TimestampSequenceIndex);
 	}
+	Earliest.SetSequenceIndex(InRequest->TimestampSequenceIndex);
 
 	bool bDoNotTruncateAtPresentationEnd = PlayerSessionService->GetOptionValue(OptionKeyDoNotTruncateAtPresentationEnd).SafeGetBool(false);
 	FTimeValue Latest;
@@ -3576,20 +3585,12 @@ void FStreamSegmentReaderCommon::FStreamHandler::InsertFillerData(TSharedPtrTS<F
 		AccessUnit->SequenceIndex = InRequest->TimestampSequenceIndex;
 		AccessUnit->DTS = NextExpectedDTS;
 		AccessUnit->PTS = NextExpectedDTS;
-		AccessUnit->PTO = PTO;
 		AccessUnit->EarliestPTS = Earliest;
 		AccessUnit->LatestPTS = Latest;
 
-		// Calculate the drop on the fragment local NextExpectedDTS/PTS.
-		AccessUnit->DropState = FAccessUnit::EDropState::None;
-		if (NextExpectedDTS + AccessUnit->Duration < Earliest)
-		{
-			AccessUnit->DropState |= FAccessUnit::EDropState::TooEarly;
-		}
 		bool bIsLast = false;
 		if (NextExpectedDTS > Latest)
 		{
-			AccessUnit->DropState |= FAccessUnit::EDropState::TooLate;
 			bIsLast = AccessUnit->bIsLastInPeriod = true;
 		}
 
@@ -3783,7 +3784,6 @@ FStreamSegmentReaderCommon::FStreamHandler::EEmitResult FStreamSegmentReaderComm
 					if (i < CurrentlyActiveTrackData->SortedAccessUnitFIFO.Num()-1)
 					{
 						CurrentlyActiveTrackData->AccessUnitFIFO[0].AU->Duration = CurrentlyActiveTrackData->SortedAccessUnitFIFO[i+1].PTS - CurrentlyActiveTrackData->SortedAccessUnitFIFO[i].PTS;
-						UpdateAUDropState(CurrentlyActiveTrackData->AccessUnitFIFO[0].AU);
 						if (!CurrentlyActiveTrackData->AverageDuration.IsValid() || CurrentlyActiveTrackData->AverageDuration.IsZero())
 						{
 							CurrentlyActiveTrackData->AverageDuration = CurrentlyActiveTrackData->AccessUnitFIFO[0].AU->Duration;
@@ -3805,10 +3805,6 @@ FStreamSegmentReaderCommon::FStreamHandler::EEmitResult FStreamSegmentReaderComm
 					break;
 				}
 			}
-		}
-		else
-		{
-			UpdateAUDropState(CurrentlyActiveTrackData->AccessUnitFIFO[0].AU);
 		}
 
 		FAccessUnit* pNext = CurrentlyActiveTrackData->AccessUnitFIFO[0].AU;
@@ -3888,19 +3884,6 @@ FStreamSegmentReaderCommon::FStreamHandler::EEmitResult FStreamSegmentReaderComm
 	}
 	return Result;
 }
-
-void FStreamSegmentReaderCommon::FStreamHandler::UpdateAUDropState(FAccessUnit* InAU)
-{
-	if (InAU->PTS + InAU->Duration < InAU->EarliestPTS)
-	{
-		InAU->DropState |= FAccessUnit::EDropState::TooEarly;
-	}
-	if (InAU->PTS >= InAU->LatestPTS)
-	{
-		InAU->DropState |= FAccessUnit::EDropState::TooLate;
-	}
-}
-
 
 
 
