@@ -32,6 +32,12 @@ FAutoConsoleVariableRef CVarAlignReadBufferSize(
 	GAlignReadBufferRenderingBufferSize,
 	TEXT("The alignment size (in instances) to allocate in blocks for rendering read buffers. i.e. 64*1024 = 256k for a float buffer"));
 
+int32 GReadBufferD3D11StaticAllocation = true;
+FAutoConsoleVariableRef CVarReadBufferD3D11StaticAllocation(
+	TEXT("r.ReadBuffer.D3D11StaticAllocation"),
+	GReadBufferD3D11StaticAllocation,
+	TEXT("Whether to allocate the read buffer as Static instead of Dynamic in D3D11, to work around driver inefficiencies."));
+
 struct FDynamicReadBufferPool
 {
 	/** List of vertex buffers. */
@@ -147,7 +153,14 @@ FGlobalDynamicReadBuffer::FAllocation FGlobalDynamicReadBuffer::AllocateInternal
 			const uint32 NewBufferSize = FMath::Max(AlignedNum, (uint32)GMinReadBufferRenderingBufferSize);
 			Buffer = new FDynamicAllocReadBuffer();
 			BufferPool->Buffers.Add(Buffer);
-			Buffer->Initialize(*RHICmdList, TEXT("FGlobalDynamicReadBuffer_AllocateInternal"), sizeof(Type), NewBufferSize, Format, BUF_Dynamic);
+			// Use static in D3D11 because we're running out of zeroed pages, and that causes the upload of this buffer to take a very long time. Static uses more memory and might be slightly less efficient
+			// on the GPU, but it beats stalling for tens of milliseconds when committing the buffer.
+			EBufferUsageFlags Flags = BUF_Dynamic;
+			if (GReadBufferD3D11StaticAllocation && GDynamicRHI->GetInterfaceType() == ERHIInterfaceType::D3D11)
+			{
+				Flags = BUF_Static;
+			}
+			Buffer->Initialize(*RHICmdList, TEXT("FGlobalDynamicReadBuffer_AllocateInternal"), sizeof(Type), NewBufferSize, Format, Flags);
 		}
 
 		// Lock the buffer if needed.
