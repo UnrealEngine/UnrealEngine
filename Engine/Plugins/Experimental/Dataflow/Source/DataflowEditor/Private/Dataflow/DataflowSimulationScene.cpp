@@ -225,7 +225,9 @@ void FDataflowSimulationScene::RecordSimulationCache()
 	else
 	{
 		bIsRecordingCache = true;
-        SimulationTime = TimeRange[0];
+		const float DeltaTime = (SceneDescription->CacheParams.FrameRate > 0) ?
+			(1.0f / SceneDescription->CacheParams.FrameRate) : 0.0f; 
+        SimulationTime = TimeRange[0] - DeltaTime;
 		if(AChaosCacheManager* CacheManager = Cast<AChaosCacheManager>(RootSceneActor))
 		{
 			GetWorld()->GetSubsystem<UDataflowSimulationManager>()->SetSimulationEnabled(true);

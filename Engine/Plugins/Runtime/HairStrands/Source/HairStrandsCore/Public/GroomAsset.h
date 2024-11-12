@@ -799,6 +799,9 @@ public:
 
 	uint8 GenerateClassStripFlags(FArchive& Ar);
 
+	/** Enable the simulation cache and recompute the cached derived data */
+	void ValidateSimulationCache();
+
 private:
 	void ApplyStripFlags(uint8 StripFlags, const class ITargetPlatform* CookTarget);
 

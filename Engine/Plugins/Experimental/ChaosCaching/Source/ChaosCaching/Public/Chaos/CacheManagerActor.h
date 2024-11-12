@@ -130,6 +130,9 @@ struct FObservedComponent
 
 	/** Check if the Observed component is enabled for a specific cache mode */
 	CHAOSCACHING_API bool IsEnabled(ECacheMode CacheMode) const;
+	
+	/** Gets the chaos cache from the observed component */
+	CHAOSCACHING_API UChaosCache* GetChaosCache() const {return Cache;}
 
 	/** Gets the component from the internal component ref */
 	CHAOSCACHING_API UPrimitiveComponent* GetComponent(AActor* OwningActor);

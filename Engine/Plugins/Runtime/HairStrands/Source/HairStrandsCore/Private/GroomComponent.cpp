@@ -3968,9 +3968,7 @@ void UGroomComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 		{
 			if (!GroomAsset->GetEnableSimulationCache())
 			{
-				GroomAsset->Modify();
-				GroomAsset->SetEnableSimulationCache(true);
-				GroomAsset->CacheDerivedDatas();
+				GroomAsset->ValidateSimulationCache();
 				break;
 			}
 		}

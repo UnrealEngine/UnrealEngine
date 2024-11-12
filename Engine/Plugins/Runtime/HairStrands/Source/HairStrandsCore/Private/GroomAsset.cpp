@@ -3991,3 +3991,14 @@ void UGroomAsset::ReadDataflowContent(const TObjectPtr<UDataflowBaseContent>& Da
 #endif
 	}
 }
+
+void UGroomAsset::ValidateSimulationCache()
+{
+	Modify();
+	SetEnableSimulationCache(true);
+
+#if WITH_EDITORONLY_DATA
+	CacheDerivedDatas();
+#endif
+}
+
