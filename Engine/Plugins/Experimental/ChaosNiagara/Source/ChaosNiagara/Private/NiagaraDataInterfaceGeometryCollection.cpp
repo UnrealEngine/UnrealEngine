@@ -66,6 +66,7 @@ namespace NDIGeometryCollectionLocal
 		{
 			InitialVersion = 0,
 			DIRefactor = 1,
+			AddedElementIndexOutput = 2,
 			
 			VersionPlusOne,
 			LatestVersion = VersionPlusOne - 1
@@ -230,6 +231,11 @@ void FNDIGeometryCollectionData::Update(UNiagaraDataInterfaceGeometryCollection*
 			if (ResolvedSource.Component.IsValid())
 			{
 				ResolvedSource.Component->Bounds.GetBox().GetCenterAndExtents(Origin, Extents);
+			}
+			else
+			{
+				// if the extent is 0 then some functions won't work with the preview collection, as it doesn't have a component
+				Extents = FVector::OneVector * UE_FLOAT_HUGE_DISTANCE;
 			}
 
 			FNiagaraLWCConverter LwcConverter = SystemInstance->GetLWCConverter();
@@ -696,6 +702,7 @@ void UNiagaraDataInterfaceGeometryCollection::GetFunctionsInternal(TArray<FNiaga
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Closest Distance")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetPositionDef(), TEXT("Closest Position")));
 		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetVec3Def(), TEXT("Closest Velocity")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Element Index")));
 		NIAGARA_ADD_FUNCTION_SOURCE_INFO(Sig)
 
 		OutFunctions.Add(Sig);
@@ -1009,7 +1016,7 @@ bool UNiagaraDataInterfaceGeometryCollection::GetFunctionHLSL(const FNiagaraData
 bool UNiagaraDataInterfaceGeometryCollection::UpgradeFunctionCall(FNiagaraFunctionSignature& FunctionSignature)
 {
 	// upgrade old functions to the latest version
-	if (FunctionSignature.FunctionVersion < NDIGeometryCollectionLocal::FGeometryCollectionDIFunctionVersion::DIRefactor)
+	if (FunctionSignature.FunctionVersion < NDIGeometryCollectionLocal::FGeometryCollectionDIFunctionVersion::AddedElementIndexOutput)
 	{
 		TArray<FNiagaraFunctionSignature> AllFunctions;
 		GetFunctionsInternal(AllFunctions);
