@@ -1403,11 +1403,11 @@ ByteAddressBuffer GPUSceneLights;
 FLightSceneData GetLightSceneData(uint LightId)
 {
 #if 0
-	return GPUSceneLightsBuffer.Load<FLightSceneData>(LightId * sizeof(FLightSceneData));
+	return GPUSceneLightsBuffer.Load<FLightSceneData>(LightId * SIZEOF_LIGHT_SCENE_DATA);
 #else
 	FLightSceneData Output;
 
-	uint Offset = LightId * (uint)sizeof(FLightSceneData);
+	uint Offset = LightId * (uint)SIZEOF_LIGHT_SCENE_DATA;
 
 	LoadAndIncrementOffset(Output.WorldPosition.High, GPUSceneLightsBuffer, Offset);
 	LoadAndIncrementOffset(Output.WorldPosition.Low, GPUSceneLightsBuffer, Offset);

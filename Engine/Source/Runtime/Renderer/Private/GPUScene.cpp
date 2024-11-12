@@ -36,6 +36,12 @@
 #define FORCEINLINE_GPUSCENE FORCEINLINE
 //#define FORCEINLINE_GPUSCENE
 
+static_assert(
+	sizeof(FLightSceneData) == SIZEOF_LIGHT_SCENE_DATA,
+	"FLightSceneData has changed without update to SIZEOF_LIGHT_SCENE_DATA. "
+	"This macro is required because sizeof() is not available in FXC and therefore not available for PCD3D_SM5 targets."
+);
+
 // Defaults to being disabled, enable using the command line argument: -CsvCategory GPUScene
 CSV_DEFINE_CATEGORY(GPUScene, false);
 
