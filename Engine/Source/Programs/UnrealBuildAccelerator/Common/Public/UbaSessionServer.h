@@ -96,6 +96,7 @@ namespace uba
 		void OnCancelled(RemoteProcess* process);
 		ProcessHandle ProcessRemoved(u32 processId);
 
+		ProcessHandle GetProcess(u32 processId);
 		TString GetProcessDescription(u32 processId);
 
 		virtual bool PrepareProcess(ProcessStartInfoHolder& startInfo, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir) override final;
