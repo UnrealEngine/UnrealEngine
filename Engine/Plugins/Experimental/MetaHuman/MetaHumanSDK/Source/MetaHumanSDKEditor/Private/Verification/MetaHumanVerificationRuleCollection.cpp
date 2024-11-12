@@ -17,9 +17,6 @@ void UMetaHumanVerificationRuleCollection::ApplyAllRules(UObject* Target, UMetaH
 	check(Target);
 	check(OutReport);
 	OutReport->SetSubject(Target->GetName());
-	OutReport->AddInfo(LOCTEXT("", "This is an info"));
-	OutReport->AddWarning(LOCTEXT("", "This is a warning"));
-	OutReport->AddError(LOCTEXT("", "This is an error"));
 	for (const TObjectPtr<UMetaHumanVerificationRuleBase>& Rule : Rules)
 	{
 		Rule->Verify(Target, OutReport);
