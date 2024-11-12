@@ -829,7 +829,16 @@ void UMetasoundEditorGraphMemberDefaultFloat::SortPageDefaults()
 bool UMetasoundEditorGraphMemberDefaultFloat::Synchronize()
 {
 	using namespace Metasound::Editor;
-	return MemberDefaultsPrivate::SynchronizePageDefault<FMetasoundEditorMemberPageDefaultFloat, float>(FindMember(), Defaults);
+	const bool bModified = MemberDefaultsPrivate::SynchronizePageDefault<FMetasoundEditorMemberPageDefaultFloat, float>(FindMember(), Defaults);
+	if (bModified)
+	{
+		// Broadcast on value changed
+		for (const FMetasoundEditorMemberPageDefaultFloat& PageDefault : Defaults)
+		{
+			OnDefaultValueChanged.Broadcast(PageDefault.PageID, PageDefault.Value);
+		}
+	}
+	return bModified;
 }
 
 void UMetasoundEditorGraphMemberDefaultFloat::SetInitialRange()

@@ -1771,7 +1771,7 @@ public:
 #endif // WITH_EDITORONLY_DATA
 };
 
-UCLASS()
+UCLASS(BlueprintType)
 class METASOUNDFRONTEND_API UMetaSoundFrontendMemberMetadata : public UObject
 {
 	GENERATED_BODY()

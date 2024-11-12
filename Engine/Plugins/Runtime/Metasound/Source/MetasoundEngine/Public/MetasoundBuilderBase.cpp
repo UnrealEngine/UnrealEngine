@@ -730,10 +730,27 @@ TArray<FMetaSoundNodeHandle> UMetaSoundBuilderBase::FindInterfaceOutputNodes(FNa
 
 FMetaSoundNodeHandle UMetaSoundBuilderBase::FindGraphInputNode(FName InputName, EMetaSoundBuilderResult& OutResult)
 {
-	if (const FMetasoundFrontendNode* GraphInputNode = Builder.FindGraphInputNode(InputName))
+	FMetaSoundBuilderNodeOutputHandle NodeOutputHandle;
+	FName DataTypeName;
+	return FindGraphInputNode(InputName, DataTypeName, NodeOutputHandle, OutResult);
+}
+
+FMetaSoundNodeHandle UMetaSoundBuilderBase::FindGraphInputNode(FName InputName, FName& DataTypeName, FMetaSoundBuilderNodeOutputHandle& NodeOutputHandle, EMetaSoundBuilderResult& OutResult)
+{
+	const FMetasoundFrontendNode* GraphInputNode = Builder.FindGraphInputNode(InputName);
+	const FMetasoundFrontendClassInput* ClassInput = Builder.FindGraphInput(InputName);
+
+	if (GraphInputNode && ClassInput)
 	{
 		OutResult = EMetaSoundBuilderResult::Succeeded;
-		return FMetaSoundNodeHandle { GraphInputNode->GetID() };
+		DataTypeName = ClassInput->TypeName;
+
+		check(!GraphInputNode->Interface.Outputs.IsEmpty())
+		const FMetasoundFrontendVertex& OutputVertex = GraphInputNode->Interface.Outputs[0];
+		const FGuid NodeID = GraphInputNode->GetID();
+		NodeOutputHandle.NodeID = NodeID;
+		NodeOutputHandle.VertexID = OutputVertex.VertexID;
+		return FMetaSoundNodeHandle { NodeID };
 	}
 
 	UE_LOG(LogMetaSound, Display, TEXT("Failed to find graph input by name '%s' with builder '%s'"), *InputName.ToString(), *GetName());
@@ -741,17 +758,34 @@ FMetaSoundNodeHandle UMetaSoundBuilderBase::FindGraphInputNode(FName InputName, 
 	return { };
 }
 
-FMetaSoundNodeHandle UMetaSoundBuilderBase::FindGraphOutputNode(FName OutputName, EMetaSoundBuilderResult& OutResult)
+FMetaSoundNodeHandle UMetaSoundBuilderBase::FindGraphOutputNode(FName OutputName, FName& DataTypeName, FMetaSoundBuilderNodeInputHandle& NodeInputHandle, EMetaSoundBuilderResult& OutResult)
 {
-	if (const FMetasoundFrontendNode* GraphOutputNode = Builder.FindGraphOutputNode(OutputName))
+	const FMetasoundFrontendNode* GraphOutputNode = Builder.FindGraphOutputNode(OutputName);
+	const FMetasoundFrontendClassOutput* ClassOutput = Builder.FindGraphOutput(OutputName);
+	if (GraphOutputNode && ClassOutput)
 	{
 		OutResult = EMetaSoundBuilderResult::Succeeded;
-		return FMetaSoundNodeHandle{ GraphOutputNode->GetID() };
+		DataTypeName = ClassOutput->TypeName;
+
+		check(!GraphOutputNode->Interface.Inputs.IsEmpty())
+		const FMetasoundFrontendVertex& InputVertex = GraphOutputNode->Interface.Inputs[0];
+		const FGuid NodeID = GraphOutputNode->GetID();
+		NodeInputHandle.NodeID = NodeID;
+		NodeInputHandle.VertexID = InputVertex.VertexID;
+
+		return FMetaSoundNodeHandle{ NodeID };
 	}
 
 	UE_LOG(LogMetaSound, Display, TEXT("Failed to find graph output by name '%s' with builder '%s'"), *OutputName.ToString(), *GetName());
 	OutResult = EMetaSoundBuilderResult::Failed;
 	return { };
+}
+
+FMetaSoundNodeHandle UMetaSoundBuilderBase::FindGraphOutputNode(FName OutputName, EMetaSoundBuilderResult& OutResult)
+{
+	FMetaSoundBuilderNodeInputHandle NodeInputHandle;
+	FName DataTypeName;
+	return FindGraphOutputNode(OutputName, DataTypeName, NodeInputHandle, OutResult);
 }
 
 #if WITH_EDITOR
@@ -781,6 +815,39 @@ Metasound::Frontend::FDocumentModifyDelegates& UMetaSoundBuilderBase::GetBuilder
 const FMetaSoundFrontendDocumentBuilder& UMetaSoundBuilderBase::GetConstBuilder() const
 {
 	return Builder;
+}
+
+FMetasoundFrontendLiteral UMetaSoundBuilderBase::GetGraphInputDefault(FName InputName, EMetaSoundBuilderResult& OutResult) const
+{
+	if (const FMetasoundFrontendLiteral* Default = Builder.GetGraphInputDefault(InputName))
+	{
+		OutResult = EMetaSoundBuilderResult::Succeeded;
+		return *Default;
+	}
+	OutResult = EMetaSoundBuilderResult::Failed;
+	return { };
+}
+
+TArray<FName> UMetaSoundBuilderBase::GetGraphInputNames(EMetaSoundBuilderResult& OutResult) const
+{
+	TArray<FName> GraphInputNames;
+	const FMetasoundFrontendGraphClass& RootGraph = Builder.GetConstDocumentChecked().RootGraph;
+	for (const FMetasoundFrontendClassInput& Input : RootGraph.Interface.Inputs)
+	{
+		GraphInputNames.Emplace(Input.Name);
+	}
+	return GraphInputNames;
+}
+
+TArray<FName> UMetaSoundBuilderBase::GetGraphOutputNames(EMetaSoundBuilderResult& OutResult) const
+{
+	TArray<FName> GraphOutputNames;
+	const FMetasoundFrontendGraphClass& RootGraph = Builder.GetConstDocumentChecked().RootGraph;
+	for (const FMetasoundFrontendClassOutput& Output : RootGraph.Interface.Outputs)
+	{
+		GraphOutputNames.Emplace(Output.Name);
+	}
+	return GraphOutputNames;
 }
 
 int32 UMetaSoundBuilderBase::GetLastTransactionRegistered() const

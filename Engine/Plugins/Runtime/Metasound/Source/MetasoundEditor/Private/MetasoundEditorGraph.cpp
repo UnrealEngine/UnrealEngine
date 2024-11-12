@@ -1091,8 +1091,6 @@ void UMetasoundEditorGraphInput::UpdateFrontendDefaultLiteral(bool bPostTransact
 			});
 			Builder.SetGraphInputDefaults(MemberName, MoveTemp(NewDefaults));
 		}
-
-		GraphPrivate::UpdatePreviewParameter(GetOwningGraph(), MemberName, *Literal);
 	}
 }
 

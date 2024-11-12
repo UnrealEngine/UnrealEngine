@@ -2,8 +2,9 @@
 #include "Audio/AudioWidgetSubsystem.h"
 
 #include "AssetRegistry/ARFilter.h"
-#include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryHelpers.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Blueprint/BlueprintSupport.h"
 #include "Blueprint/UserWidget.h"
 #include "Engine/Blueprint.h"
@@ -65,7 +66,8 @@ const TArray<FAssetData> UAudioWidgetSubsystem::GetBlueprintAssetData(UClass* In
 	FARFilter Filter;
 	Filter.ClassPaths.Add(UBlueprint::StaticClass()->GetClassPathName());
 	Filter.ClassPaths.Add(FTopLevelAssetPath(TEXT("/Script/UMGEditor"), TEXT("WidgetBlueprint")));
-	Filter.TagsAndValues.Add(FBlueprintTags::ImplementedInterfaces);
+	Filter.ClassPaths.Add(FTopLevelAssetPath(TEXT("/Script/Blutility"), TEXT("EditorUtilityWidget")));
+	Filter.bRecursiveClasses = true;
 
 	AssetRegistryModule.Get().EnumerateAssets(Filter, [FoundAssets = &AssetData, InInterfaceClass](const FAssetData& InAssetData)
 	{
@@ -82,6 +84,13 @@ const TArray<FAssetData> UAudioWidgetSubsystem::GetBlueprintAssetData(UClass* In
 
 bool UAudioWidgetSubsystem::ImplementsInterface(const FAssetData& InAssetData, UClass* InInterfaceClass)
 {
+	UClass* NativeClass = UAssetRegistryHelpers::FindAssetNativeClass(InAssetData);
+	// Native interfaces can't use the BP tag system
+	if (InAssetData.GetClass()->ImplementsInterface(InInterfaceClass))
+	{
+		return true;
+	}
+
 	const FString ImplementedInterfaces = InAssetData.GetTagValueRef<FString>(FBlueprintTags::ImplementedInterfaces);
 	if (!ImplementedInterfaces.IsEmpty())
 	{

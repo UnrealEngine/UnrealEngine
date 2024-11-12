@@ -3,7 +3,6 @@
 #pragma once
 
 #include "AudioParameterControllerInterface.h"
-#include "CoreMinimal.h"
 #include "MetasoundLiteral.h"
 
 #include <type_traits>
@@ -15,7 +14,7 @@
 // The EMetasoundFrontendLiteralType's are matched to Metasound::ELiteralType`s 
 // by giving them the same value. This supports easy conversion from one type to
 // another.
-UENUM()
+UENUM(BlueprintType)
 enum class EMetasoundFrontendLiteralType : uint8
 {
 
@@ -162,6 +161,12 @@ public:
 	void Clear();
 
 	static FMetasoundFrontendLiteral GetInvalid();
+
+	friend bool operator==(const FMetasoundFrontendLiteral& A, const FMetasoundFrontendLiteral& B)
+	{
+		return A.IsEqual(B);
+	}
+
 
 private:
 	// Remove all values.

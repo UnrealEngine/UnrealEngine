@@ -46,6 +46,7 @@ class SMetasoundPalette;
 class FSlateRect;
 class IDetailsView;
 class IToolkitHost;
+class UUserWidget;
 
 struct FMetaSoundFrontendDocumentBuilder;
 
@@ -448,6 +449,8 @@ namespace Metasound::Editor
 		/** Creates all internal widgets for the tabs to point at */
 		void CreateInternalWidgets(UObject& MetaSound);
 
+		UUserWidget* CreateUserPresetWidget();
+
 		/** Builds the toolbar widget for the Metasound editor */
 		void ExtendToolbarInternal();
 
@@ -494,6 +497,8 @@ namespace Metasound::Editor
 
 		/** Show the Metasound object's settings in the Details panel */
 		void EditMetasoundSettings();
+
+		TSharedPtr<FTabManager::FStack> GraphCanvasTabStack;
 
 		/** Add an input to the currently selected node */
 		void AddInput();
@@ -562,6 +567,9 @@ namespace Metasound::Editor
 		/** Widget showing render performance information that overlays the graph */
 		TSharedPtr<SRenderStats> RenderStatsWidget;
 
+		/** User defined widget shown when editing a preset.*/
+		TStrongObjectPtr<UUserWidget> UserPresetWidget;
+
 		TUniquePtr<FGraphConnectionManager> GraphConnectionManager;
 
 		/** Command list for this editor */
@@ -611,6 +619,7 @@ namespace Metasound::Editor
 		private:
 			virtual void OnBuilderReloaded(Frontend::FDocumentModifyDelegates& OutDelegates) override;
 			void OnPageSet(const Frontend::FDocumentMutatePageArgs& Args);
+			void OnInputDefaultChanged(int32 Index);
 		};
 
 		TSharedPtr<FDocumentListener> DocListener;

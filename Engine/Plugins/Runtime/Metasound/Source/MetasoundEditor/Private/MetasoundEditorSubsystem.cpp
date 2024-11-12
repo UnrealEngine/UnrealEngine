@@ -7,6 +7,7 @@
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundEditorGraph.h"
+#include "MetasoundEditorBuilderListener.h"
 #include "MetasoundEditorGraphBuilder.h"
 #include "MetasoundEditorGraphSchema.h"
 #include "MetasoundEditorGraphMemberDefaults.h"
@@ -399,6 +400,21 @@ void UMetaSoundEditorSubsystem::RegisterGraphWithFrontend(UObject& InMetaSound, 
 void UMetaSoundEditorSubsystem::RegisterToolbarExtender(TSharedRef<FExtender> InExtender)
 {
 	EditorToolbarExtenders.AddUnique(InExtender);
+}
+
+UMetaSoundEditorBuilderListener* UMetaSoundEditorSubsystem::AddBuilderDelegateListener(UMetaSoundBuilderBase* InBuilder, EMetaSoundBuilderResult& OutResult)
+{
+	if (InBuilder)
+	{
+		UMetaSoundEditorBuilderListener* Listener = NewObject<UMetaSoundEditorBuilderListener>(GetTransientPackage(), FName(), RF_Public | RF_Transient);
+		Listener->Init(InBuilder);
+		OutResult = EMetaSoundBuilderResult::Succeeded;
+		return Listener;
+	}
+
+	UE_LOG(LogMetaSound, Warning, TEXT("Add Builder Delegate Listener called with invalid builder, listener will not be created."));
+	OutResult = EMetaSoundBuilderResult::Failed;
+	return nullptr;
 }
 
 void UMetaSoundEditorSubsystem::SetFocusedPage(UMetaSoundBuilderBase* Builder, FName PageName, bool bOpenEditor, EMetaSoundBuilderResult& OutResult) const

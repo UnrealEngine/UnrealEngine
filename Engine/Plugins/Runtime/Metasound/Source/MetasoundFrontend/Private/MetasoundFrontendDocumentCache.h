@@ -144,6 +144,11 @@ namespace Metasound::Frontend
 		void OnRemovingInput(int32 IndexBeingRemoved);
 		void OnRemovingOutput(int32 IndexBeingRemoved);
 
+#if WITH_EDITOR
+		void OnInputDataTypeChanged(int32 Index);
+		void OnOutputDataTypeChanged(int32 Index);
+#endif // WITH_EDITOR
+
 		// Cache of Input name to array index of input
 		TMap<FName, int32> InputNameToIndex;
 

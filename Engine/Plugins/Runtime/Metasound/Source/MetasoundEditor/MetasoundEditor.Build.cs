@@ -30,7 +30,9 @@ namespace UnrealBuildTool.Rules
 					"ToolMenus",
 					"ToolWidgets",
 					"WaveTable",
-					"WaveTableEditor"
+					"WaveTableEditor",
+					"UMG"
+
 				}
 			);
 

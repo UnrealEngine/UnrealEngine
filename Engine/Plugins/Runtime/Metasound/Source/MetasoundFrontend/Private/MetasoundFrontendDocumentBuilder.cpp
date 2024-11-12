@@ -2442,6 +2442,16 @@ const FGuid& FMetaSoundFrontendDocumentBuilder::GetBuildPageID() const
 	return BuildPageID;
 }
 
+const FMetasoundFrontendLiteral* FMetaSoundFrontendDocumentBuilder::GetGraphInputDefault(FName InputName, const FGuid* InPageID) const
+{
+	if (const FMetasoundFrontendClassInput* GraphInput = FindGraphInput(InputName))
+	{
+		const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
+		return GraphInput->FindConstDefault(PageID);
+	}
+	return nullptr;
+}
+
 EMetasoundFrontendVertexAccessType FMetaSoundFrontendDocumentBuilder::GetNodeInputAccessType(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID) const
 {
 	using namespace Metasound::Frontend;
@@ -4026,6 +4036,10 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphInputDataType(FName InputName, F
 				return false;
 			}
 
+#if WITH_EDITOR
+			DocumentDelegates->InterfaceDelegates.OnInputDataTypeChanged.Broadcast(*Index);
+#endif // WITH_EDITOR
+
 			RemoveUnusedDependencies();
 
 #if WITH_EDITORONLY_DATA
@@ -4359,6 +4373,9 @@ bool FMetaSoundFrontendDocumentBuilder::SetGraphOutputDataType(FName OutputName,
 		{
 			return false;
 		}
+#if WITH_EDITOR
+		DocumentDelegates->InterfaceDelegates.OnOutputDataTypeChanged.Broadcast(*Index);
+#endif // WITH_EDITOR
 
 #if WITH_EDITORONLY_DATA
 		ClearMemberMetadata(GraphOutput.NodeID);

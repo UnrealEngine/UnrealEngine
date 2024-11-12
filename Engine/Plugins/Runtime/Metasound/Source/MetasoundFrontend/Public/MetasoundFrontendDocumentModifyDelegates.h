@@ -38,11 +38,22 @@ namespace Metasound::Frontend
 		FOnMetaSoundFrontendDocumentMutateInterfaceArray OnRemovingInterface;
 
 		FOnMetaSoundFrontendDocumentMutateArray OnInputAdded;
+
+// Currently only used in editor contexts  
+// so only enabled there to avoid unnecessary delegate overhead
+// but may be changed in the future 
+#if WITH_EDITOR
+		FOnMetaSoundFrontendDocumentMutateArray OnInputDataTypeChanged;
+#endif // WITH_EDITOR
 		FOnMetaSoundFrontendDocumentMutateArray OnInputDefaultChanged;
+
 		FOnMetaSoundFrontendDocumentRenameVertex OnInputNameChanged;
 		FOnMetaSoundFrontendDocumentMutateArray OnRemovingInput;
 
 		FOnMetaSoundFrontendDocumentMutateArray OnOutputAdded;
+#if WITH_EDITOR
+		FOnMetaSoundFrontendDocumentMutateArray OnOutputDataTypeChanged;
+#endif // WITH_EDITOR
 		FOnMetaSoundFrontendDocumentRenameVertex OnOutputNameChanged;
 		FOnMetaSoundFrontendDocumentMutateArray OnRemovingOutput;
 	};

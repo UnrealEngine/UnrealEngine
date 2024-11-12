@@ -405,10 +405,16 @@ namespace Metasound::Frontend
 		OutDelegates.OnInputAdded.AddSP(this, &FDocumentGraphInterfaceCache::OnInputAdded);
 		OutDelegates.OnInputDefaultChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnInputDefaultChanged);
 		OutDelegates.OnOutputAdded.AddSP(this, &FDocumentGraphInterfaceCache::OnOutputAdded);
+
 		OutDelegates.OnRemovingInput.AddSP(this, &FDocumentGraphInterfaceCache::OnRemovingInput);
 		OutDelegates.OnRemovingOutput.AddSP(this, &FDocumentGraphInterfaceCache::OnRemovingOutput);
+
 		OutDelegates.OnInputNameChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnInputNameChanged);
 		OutDelegates.OnOutputNameChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnOutputNameChanged);
+#if WITH_EDITOR
+		OutDelegates.OnInputDataTypeChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnInputDataTypeChanged);
+		OutDelegates.OnOutputDataTypeChanged.AddSP(this, &FDocumentGraphInterfaceCache::OnOutputDataTypeChanged);
+#endif // WITH_EDITOR
 	}
 
 	void FDocumentGraphInterfaceCache::OnInputAdded(int32 NewIndex)
@@ -420,6 +426,13 @@ namespace Metasound::Frontend
 
 		++TransactionCount;
 	}
+
+#if WITH_EDITOR
+	void FDocumentGraphInterfaceCache::OnInputDataTypeChanged(int32 Index)
+	{
+		++TransactionCount;
+	}
+#endif // WITH_EDITOR
 
 	void FDocumentGraphInterfaceCache::OnInputDefaultChanged(int32 NewIndex)
 	{
@@ -445,6 +458,13 @@ namespace Metasound::Frontend
 
 		++TransactionCount;
 	}
+
+#if WITH_EDITOR
+	void FDocumentGraphInterfaceCache::OnOutputDataTypeChanged(int32 Index)
+	{
+		++TransactionCount;
+	}
+#endif // WITH_EDITOR
 
 	void FDocumentGraphInterfaceCache::OnOutputNameChanged(FName OldName, FName NewName)
 	{

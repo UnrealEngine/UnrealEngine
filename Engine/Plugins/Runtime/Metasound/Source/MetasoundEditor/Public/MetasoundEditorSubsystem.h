@@ -13,6 +13,7 @@
 
 // Forward Declarations
 class UMetaSoundBuilderBase;
+class UMetaSoundEditorBuilderListener;
 class UMetasoundEditorGraphMember;
 class UMetasoundEditorGraphMemberDefaultLiteral;
 
@@ -88,6 +89,10 @@ public:
 	bool IsPageAuditionPlatformCookTarget(FName InPageName) const;
 	bool IsPageAuditionPlatformCookTarget(const FGuid& InPageID) const;
 
+	// Add a builder listener for a builder which is used to add and remove custom editor builder delegates.
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder|Editor", meta = (ExpandEnumAsExecs = "OutResult"))
+	UPARAM(DisplayName = "Builder Listener") UMetaSoundEditorBuilderListener* AddBuilderDelegateListener(UMetaSoundBuilderBase* InBuilder, EMetaSoundBuilderResult& OutResult);
+	
 	// Wraps RegisterGraphWithFrontend logic in Frontend with any additional logic required to refresh editor & respective editor object state.
 	// @param InMetaSound - MetaSound to register
 	// @param bInForceSynchronize - Forces the synchronize flag for all open graphs being registered by this call (all referenced graphs and
