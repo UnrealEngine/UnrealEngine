@@ -48,6 +48,7 @@ protected:
 	static FText GetLocalizedName(FString Name);
 
 	static EVisibility GetTargetLandscapeSelectorVisibility();
+	static FText GetLandscapeDisplayName(ALandscape* InLandscape);
 	static FText GetTargetLandscapeName();
 	static TSharedRef<SWidget> GetTargetLandscapeMenu();
 	static void OnChangeTargetLandscape(TWeakObjectPtr<ULandscapeInfo> LandscapeInfo);
