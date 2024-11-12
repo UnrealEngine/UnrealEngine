@@ -401,7 +401,7 @@ namespace EpicGames.Horde.Compute.Clients
 				case Encryption.Aes:
 #pragma warning disable CA2000 // Dispose objects before losing scope
 					TcpTransport tcpTransport = new(socket);
-					return new AesTransport(tcpTransport, StringUtils.ParseHexString(response.Key), StringUtils.ParseHexString(response.Nonce));
+					return new AesTransport(tcpTransport, StringUtils.ParseHexString(response.Key));
 #pragma warning restore CA2000 // Restore CA2000
 
 				case Encryption.None:

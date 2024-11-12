@@ -2,226 +2,161 @@
 
 using System;
 using System.Buffers;
-using System.Buffers.Binary;
-using System.IO.Pipelines;
+using System.IO;
 using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
-using EpicGames.Core;
 
-#pragma warning disable VSTHRD003 // Avoid awaiting or returning a Task representing work that was not started within your context as that can lead to deadlocks.
+namespace EpicGames.Horde.Compute.Transports;
 
-namespace EpicGames.Horde.Compute.Transports
+/// <summary>
+/// Transport layer that adds AES encryption on top of an underlying transport implementation.
+/// Key must be exchanged separately (e.g. via the HTTPS request to negotiate a lease with the server).
+/// </summary>
+public sealed class AesTransport : ComputeTransport
 {
 	/// <summary>
-	/// Transport layer that adds AES encryption on top of an underlying transport implementation. Key must be exchanged separately
-	/// (eg. via the HTTPS request to negotiate a lease with the server).
+	/// Length of the required encryption key. 
 	/// </summary>
-	public sealed class AesTransport : ComputeTransport
+	public const int KeyLength = 32;
+	
+	/// <summary>
+	/// Length of the nonce. This should be a cryptographically random number, and does not have to be secret.
+	/// </summary>
+	public const int NonceLength = 12;
+	
+	private const int TagSize = 16; // AES-GCM tag size in bytes
+	private const int BufferLength = sizeof(int); // Length of buffer stored as int
+	private const int HeaderLength = BufferLength + NonceLength;
+	private readonly ComputeTransport _inner;
+	private readonly bool _leaveInnerOpen;
+	private readonly AesGcm _aes;
+	private readonly SemaphoreSlim _sendSemaphore = new(1, 1);
+	private readonly SemaphoreSlim _recvSemaphore = new(1, 1);
+	private bool _disposed;
+
+	/// <summary>
+	/// Constructor
+	/// </summary>
+	/// <param name="inner">The underlying transport implementation that will be encrypted</param>
+	/// <param name="key">Encryption key. Should be generated with a cryptographically secure random number generator</param>
+	/// <param name="leaveInnerOpen">Whether to dispose the inner transport when this instance is disposed</param>
+	public AesTransport(ComputeTransport inner, ReadOnlySpan<byte> key, bool leaveInnerOpen = false)
 	{
-		/// <summary>
-		/// Length of the required encrption key. 
-		/// </summary>
-		public const int KeyLength = 32;
-
-		/// <summary>
-		/// Length of the nonce. This should be a cryptographically random number, and does not have to be secret.
-		/// </summary>
-		public const int NonceLength = 12;
-
-		const int HeaderLength = sizeof(int); // Unencrypted size of the message
-		const int FooterLength = 16; // 16-byte auth tag for encryption
-
-		readonly ComputeTransport _inner;
-		readonly bool _leaveInnerOpen;
-		readonly Pipe _readPipe;
-		readonly AesGcm _aesGcm;
-
-		ReadOnlySequence<byte> _readBuffer;
-
-		readonly byte[] _readNonce;
-		readonly byte[] _writeNonce;
-
-		readonly IMemoryOwner<byte> _writeBufferOwner;
-		Task _lastWriteTask = Task.CompletedTask;
-		int _writeBufferOffset = 0;
-
-		const int WritePacketSize = 64 * 1024;
-		readonly BackgroundTask _backgroundReadTask;
-
-		/// <inheritdoc/>
-		public long Position { get; private set; }
-
-		/// <summary>
-		/// Constructor
-		/// </summary>
-		/// <param name="inner">The underlying transport implementation</param>
-		/// <param name="key">AES encryption key (256 bits / 32 bytes)</param>
-		/// <param name="nonce">Cryptographic nonce to identify the connection. Must be longer than <see cref="NonceLength"/>.</param>
-		/// <param name="leaveInnerOpen">Whether inner compute transport should be disposed</param>
-		public AesTransport(ComputeTransport inner, ReadOnlySpan<byte> key, ReadOnlySpan<byte> nonce, bool leaveInnerOpen = false)
+		_inner = inner;
+		_leaveInnerOpen = leaveInnerOpen;
+		
+		if (key.Length != KeyLength)
 		{
-			if (key.Length != KeyLength)
-			{
-				throw new ArgumentException($"Key must be {KeyLength} bytes", nameof(key));
-			}
-			if (nonce.Length < NonceLength)
-			{
-				throw new ArgumentException($"Nonce must be at least {NonceLength} bytes", nameof(nonce));
-			}
-
-			_inner = inner;
-			_readPipe = new Pipe();
-#pragma warning disable SYSLIB0053 // Type or member is obsolete
-			_aesGcm = new AesGcm(key);
-#pragma warning restore SYSLIB0053 // Type or member is obsolete
-			_readNonce = nonce.Slice(0, NonceLength).ToArray();
-			_writeNonce = nonce.Slice(0, NonceLength).ToArray();
-			_leaveInnerOpen = leaveInnerOpen;
-			_backgroundReadTask = BackgroundTask.StartNew(BackgroundReadAsync);
-
-			_writeBufferOwner = MemoryPool<byte>.Shared.Rent(WritePacketSize * 2);
+			throw new ArgumentException("Key must be 32 bytes", nameof(key)); // AES-256
 		}
 
-		/// <inheritdoc/>
-		public override async ValueTask DisposeAsync()
+		_aes = new AesGcm(key.ToArray(), TagSize);
+	}
+	
+	/// <summary>
+	/// Create a random key for this transport
+	/// </summary>
+	/// <returns>A cryptographically random key</returns>
+	public static byte[] CreateKey() => RandomNumberGenerator.GetBytes(KeyLength);
+	
+	/// <inheritdoc/>
+	public override async ValueTask SendAsync(ReadOnlySequence<byte> buffer, CancellationToken cancellationToken)
+	{
+		await _sendSemaphore.WaitAsync(cancellationToken);
+		try
 		{
-			await _lastWriteTask;
-			await _backgroundReadTask.DisposeAsync();
-			_writeBufferOwner.Dispose();
-			_aesGcm.Dispose();
+			int bufferLength = (int)buffer.Length;
+			
+			// Message format: [length (4 bytes)][nonce (12 bytes)][encrypted data][tag (16 bytes)]
+			int messageSize = HeaderLength + bufferLength + TagSize;
+			byte[] message = new byte[messageSize];
+			BitConverter.TryWriteBytes(message.AsSpan(0, BufferLength), bufferLength);
+			RandomNumberGenerator.Fill(message.AsSpan(BufferLength, NonceLength));
+			
+			// Copy sequence to contiguous array for encryption
+			byte[] plaintext = buffer.ToArray();
+			
+			_aes.Encrypt(
+				message.AsSpan(BufferLength, NonceLength),
+				plaintext,
+				message.AsSpan(HeaderLength, bufferLength),
+				message.AsSpan(HeaderLength + bufferLength, TagSize));
+			
+			await _inner.SendAsync(message, cancellationToken);
+		}
+		finally
+		{
+			_sendSemaphore.Release();
+		}
+	}
+	
+	/// <inheritdoc/>
+	public override async ValueTask<int> RecvAsync(Memory<byte> buffer, CancellationToken cancellationToken)
+	{
+		await _recvSemaphore.WaitAsync(cancellationToken);
+		try
+		{
+			byte[] headerData = new byte[HeaderLength];
+			await _inner.RecvFullAsync(headerData, cancellationToken);
+			int bufferLength = BitConverter.ToInt32(headerData.AsSpan(0, BufferLength));
+			
+			const int MaxMessageSize = 100 * 1024 * 1024; // 100MB
+			if (bufferLength is <= 0 or > MaxMessageSize)
+			{
+				throw new InvalidDataException($"Invalid frame length: {bufferLength}");
+			}
+			
+			// Once we know the buffer size, read the encrypted data from underlying transport
+			byte[] encryptedBuffer = new byte[bufferLength + TagSize];
+			await _inner.RecvFullAsync(encryptedBuffer, cancellationToken);
+			
+			// Decrypt the message
+			byte[] plaintext = new byte[bufferLength];
+			try
+			{
+				_aes.Decrypt(
+					headerData.AsSpan(BufferLength, NonceLength),
+					encryptedBuffer.AsSpan(0, bufferLength),
+					encryptedBuffer.AsSpan(bufferLength, TagSize),
+					plaintext);
+			}
+			catch (CryptographicException)
+			{
+				throw new InvalidDataException("Decryption failed - data may be corrupted or tampered with");
+			}
+			
+			// Copy decrypted data to the output buffer which be smaller than actual decrypted buffer
+			int bytesToCopy = Math.Min(plaintext.Length, buffer.Length);
+			plaintext.AsSpan(0, bytesToCopy).CopyTo(buffer.Span);
+			return bytesToCopy;
+		}
+		finally
+		{
+			_recvSemaphore.Release();
+		}
+	}
+	
+	/// <inheritdoc/>
+	public override ValueTask MarkCompleteAsync(CancellationToken cancellationToken)
+	{
+		return _inner.MarkCompleteAsync(cancellationToken);
+	}
+	
+	/// <inheritdoc/>
+	public override async ValueTask DisposeAsync()
+	{
+		if (!_disposed)
+		{
+			_disposed = true;
+			_aes.Dispose();
+			_sendSemaphore.Dispose();
+			_recvSemaphore.Dispose();
+			
 			if (!_leaveInnerOpen)
 			{
 				await _inner.DisposeAsync();
 			}
 		}
-
-		/// <summary>
-		/// Creates an encryption key
-		/// </summary>
-		public static byte[] CreateKey() => RandomNumberGenerator.GetBytes(KeyLength);
-
-		async Task BackgroundReadAsync(CancellationToken cancellationToken)
-		{
-			using IMemoryOwner<byte> buffer = MemoryPool<byte>.Shared.Rent(128 * 1024);
-			Memory<byte> memory = buffer.Memory;
-
-			int size = 0;
-			for (; ; )
-			{
-				// Read more data into the buffer
-				int read = await _inner.RecvAsync(memory.Slice(size), cancellationToken);
-				if (read == 0)
-				{
-					break;
-				}
-				size += read;
-
-				// Wait until we've got a complete encryption packet
-				int prevSize = size;
-				size = Decrypt(memory.Slice(0, size).Span);
-				memory.Slice(prevSize - size, size).CopyTo(memory);
-			}
-
-			await _readPipe.Writer.CompleteAsync();
-		}
-
-		int Decrypt(Span<byte> span)
-		{
-			while (span.Length >= HeaderLength)
-			{
-				ReadOnlySpan<byte> header = span.Slice(0, HeaderLength);
-
-				int length = BinaryPrimitives.ReadInt32LittleEndian(header);
-				if (span.Length < HeaderLength + length + FooterLength)
-				{
-					break;
-				}
-
-				ReadOnlySpan<byte> cipherText = span.Slice(HeaderLength, length);
-				ReadOnlySpan<byte> tag = span.Slice(HeaderLength + length, FooterLength);
-				Span<byte> plainText = _readPipe.Writer.GetSpan(length).Slice(0, length);
-
-				_aesGcm.Decrypt(_readNonce, cipherText, tag, plainText, header);
-				IncrementNonce(_readNonce);
-
-				_readPipe.Writer.Advance(length);
-
-				span = span.Slice(HeaderLength + length + FooterLength);
-			}
-			return span.Length;
-		}
-
-		/// <inheritdoc/>
-		public override async ValueTask<int> RecvAsync(Memory<byte> buffer, CancellationToken cancellationToken)
-		{
-			int sizeRead = 0;
-			while (sizeRead == 0)
-			{
-				// Try to get more data into the read buffer
-				if (_readBuffer.Length == 0)
-				{
-					ReadResult result = await _readPipe.Reader.ReadAsync(cancellationToken);
-					_readBuffer = result.Buffer;
-				}
-
-				// Copy as much of the next chunk as we can
-				int copySize = Math.Min(buffer.Length, _readBuffer.First.Length);
-				_readBuffer.First.Slice(0, copySize).CopyTo(buffer);
-				buffer = buffer.Slice(copySize);
-				_readBuffer = _readBuffer.Slice(copySize);
-				sizeRead += copySize;
-				Position += copySize;
-			}
-			return sizeRead;
-		}
-
-		/// <inheritdoc/>
-		public override async ValueTask SendAsync(ReadOnlySequence<byte> buffer, CancellationToken cancellationToken)
-		{
-			while (buffer.Length > 0)
-			{
-				ReadOnlyMemory<byte> plainText = buffer.First;
-
-				int maxSize = WritePacketSize - HeaderLength - FooterLength;
-				if (plainText.Length > maxSize)
-				{
-					plainText = plainText.Slice(0, maxSize);
-				}
-
-				Memory<byte> writeBuffer = _writeBufferOwner.Memory.Slice(_writeBufferOffset, HeaderLength + plainText.Length + FooterLength);
-				Encrypt(plainText.Span, writeBuffer.Span);
-
-				Position += plainText.Length;
-
-				await _lastWriteTask;
-				_lastWriteTask = _inner.SendAsync(writeBuffer, cancellationToken).AsTask();
-
-				buffer = buffer.Slice(plainText.Length);
-				_writeBufferOffset ^= WritePacketSize;
-			}
-		}
-
-		void Encrypt(ReadOnlySpan<byte> input, Span<byte> output)
-		{
-			int length = input.Length;
-
-			Span<byte> header = output.Slice(0, HeaderLength);
-			BinaryPrimitives.WriteInt32LittleEndian(header, input.Length);
-
-			Span<byte> cipherText = output.Slice(HeaderLength, input.Length);
-			Span<byte> tag = output.Slice(HeaderLength + length, FooterLength);
-
-			_aesGcm.Encrypt(_writeNonce, input, cipherText, tag, header);
-			IncrementNonce(_writeNonce);
-		}
-
-		static void IncrementNonce(byte[] nonce)
-		{
-			BinaryPrimitives.WriteInt64LittleEndian(nonce, BinaryPrimitives.ReadInt64LittleEndian(nonce) + 1);
-		}
-
-		/// <inheritdoc/>
-		public override ValueTask MarkCompleteAsync(CancellationToken cancellationToken) => _inner.MarkCompleteAsync(cancellationToken);
 	}
 }

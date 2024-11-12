@@ -135,7 +135,7 @@ namespace HordeAgent.Leases.Handlers
 
 				case ComputeEncryption.Aes:
 #pragma warning disable CA2000 // Dispose objects before losing scope
-					return new AesTransport(new TcpTransport(socket), computeTask.Key.ToByteArray(), computeTask.Nonce.ToByteArray());
+					return new AesTransport(new TcpTransport(socket), computeTask.Key.ToByteArray());
 #pragma warning restore CA2000 // Restore CA2000
 
 				case ComputeEncryption.Unspecified:
