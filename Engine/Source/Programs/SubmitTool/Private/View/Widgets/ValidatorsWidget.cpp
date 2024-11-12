@@ -44,13 +44,19 @@ void SValidatorsWidget::Construct(const FArguments& InArgs)
 	];
 
 	OnFilesRefreshed = ModelInterface->FileRefreshedCallback.AddLambda([this] { RefreshValidatorView(); });
-	OnPrepareSubmit = ModelInterface->PrepareSubmitCallBack.AddLambda([this] { RefreshValidatorView(true); });
+	OnPrepareSubmit = FModelInterface::OnStateChanged.AddLambda([this] (const ESubmitToolAppState InFrom, const ESubmitToolAppState InTo)
+		{ 
+			if (InTo == ESubmitToolAppState::Submitting || InFrom == ESubmitToolAppState::Submitting)
+			{
+				RefreshValidatorView(InTo == ESubmitToolAppState::Submitting);
+			}
+		});
 }
 
 SValidatorsWidget::~SValidatorsWidget()
 {
 	ModelInterface->FileRefreshedCallback.Remove(OnFilesRefreshed);
-	ModelInterface->PrepareSubmitCallBack.Remove(OnPrepareSubmit);
+	FModelInterface::OnStateChanged.Remove(OnPrepareSubmit);
 }
 
 TSharedRef<SWidget> SValidatorsWidget::BuildValidatorsView(bool bListPreSubmitOperations)

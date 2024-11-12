@@ -151,6 +151,12 @@ int RunSubmitTool(const TCHAR* CommandLine, const FGuid& InSessionID)
 				Tab->GetParentWindow()->Resize(FDeprecateSlateVector2D(1024, 768));
 			}
 
+
+			if (UserPrefs->bWindowMaximized)
+			{
+				Tab->GetParentWindow()->Maximize();
+			}
+
 			// Loop the engine
 			while(!IsEngineExitRequested())
 			{

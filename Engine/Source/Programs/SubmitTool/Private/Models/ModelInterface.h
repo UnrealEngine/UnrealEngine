@@ -84,6 +84,7 @@ namespace SubmitToolAppState {
 
 DECLARE_MULTICAST_DELEGATE(FPreSubmitCallBack)
 DECLARE_MULTICAST_DELEGATE(FFilesRefresh)
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStateChanged, const ESubmitToolAppState /*InFrom*/, const ESubmitToolAppState /*InTo*/)
 
 class FModelInterface
 {
@@ -135,6 +136,7 @@ public:
 	bool HasSubmitToolTag() const;
 	bool IsValidationRunning() const												{ return ValidationService->GetIsAnyTaskRunning(); }
 	const TArray<TWeakPtr<const FValidatorBase>>& GetValidators() const				{ return ValidationService->GetTasks(); }
+	const TArray<TWeakPtr<const FValidatorBase>>& GetPreSubmitOperations() const	{ return PresubmitOperationsService->GetTasks(); }
 	void CancelValidations(const FName& InValidatorId = FName()) const				{ ValidationService->StopTasks(InValidatorId); }
 	void CheckForFileEdits() const													{ ValidationService->CheckForLocalFileEdit(); }
 
@@ -203,6 +205,7 @@ public:
 	bool ValidateIntegrationOptions(bool bSilent) const	{ return FNIntegrationService->ValidateIntegrationOptions(bSilent); }
 
 
+	static FOnStateChanged OnStateChanged;
 	FPreSubmitCallBack PrepareSubmitCallBack;
 	FFilesRefresh FileRefreshedCallback;
 	bool bSubmitOnSuccessfulValidation = false;

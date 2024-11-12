@@ -125,6 +125,12 @@ bool FTasksService::QueueForExecution(const TSharedPtr<FValidatorBase>& InTask, 
 		return false;
 	}
 
+	if ((!InTask->IsRelevantToCL() && !InbForceRun))
+	{
+		InTask->SetNotApplicable();
+		return false;
+	}
+
 	if(!InTask->GetHasPassed() || InbForceRun)
 	{
 		if(InTask->Definition->DependsOn.Num() > 0)

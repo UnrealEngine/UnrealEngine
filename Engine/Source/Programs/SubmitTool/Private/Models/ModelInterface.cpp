@@ -23,6 +23,7 @@
 #include "Logic/Services/SourceControl/SubmitToolPerforce.h"
 
 ESubmitToolAppState FModelInterface::SubmitToolState = ESubmitToolAppState::Initializing;
+FOnStateChanged FModelInterface::OnStateChanged;
 
 FModelInterface::FModelInterface(const FSubmitToolParameters& InParameters) :
 	Parameters(InParameters)
@@ -823,10 +824,12 @@ bool FModelInterface::Tick(float InDeltaTime)
 
 void FModelInterface::ChangeState(ESubmitToolAppState newState, bool bForce)
 {
+	const ESubmitToolAppState CurrentState = SubmitToolState;
 	if(bForce)
 	{
 		UE_LOG(LogSubmitToolDebug, Log, TEXT("Transitioned state from '%s' to '%s'"), *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(SubmitToolState)), *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(newState)));
 		SubmitToolState = newState;
+		OnStateChanged.Broadcast(CurrentState, SubmitToolState);
 	}
 	else
 	{
@@ -837,6 +840,7 @@ void FModelInterface::ChangeState(ESubmitToolAppState newState, bool bForce)
 			{
 				UE_LOG(LogSubmitToolDebug, Log, TEXT("Transitioned state from '%s' to '%s'"), *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(SubmitToolState)), *StaticEnum<ESubmitToolAppState>()->GetNameStringByValue(static_cast<int64>(newState)));
 				SubmitToolState = newState;
+				OnStateChanged.Broadcast(CurrentState, SubmitToolState);
 			}
 			else
 			{

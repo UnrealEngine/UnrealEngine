@@ -20,6 +20,9 @@ struct FSubmitToolUserPrefs
 	
 	UPROPERTY()
 	bool bExpandFilesInCL = false;
+	
+	UPROPERTY()
+	bool bWindowMaximized = false;
 
 	UPROPERTY()
 	FVector2D WindowPosition = FVector2D();
