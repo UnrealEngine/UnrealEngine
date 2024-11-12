@@ -254,7 +254,12 @@ void AChaosVDParticleActor::UpdateGeometry(const Chaos::FConstImplicitObjectPtr&
 	OutExtractedGeometryDataHandles.Reserve(ObjectsToGenerateNum);
 
 	// Heightfields need to be created as Static meshes and use normal Static Mesh components because we need LODs for them due to their high triangle count
-	const bool bHasToUseStaticMeshComponent = Chaos::VisualDebugger::Cvars::bForceStaticMeshComponentUse || FChaosVDGeometryBuilder::DoesImplicitContainType(InImplicitObject, Chaos::ImplicitObjectType::HeightField);
+	//const bool bHasToUseStaticMeshComponent = Chaos::VisualDebugger::Cvars::bForceStaticMeshComponentUse || FChaosVDGeometryBuilder::DoesImplicitContainType(InImplicitObject, Chaos::ImplicitObjectType::HeightField);
+	
+	// There is an issue (UE-229467) with ChaosVDStaticMeshComponent where the geometry key gets stored in an incorrect type, and in consequence, pending update to these components are not cleared out when the component
+    // is returned to the pool. As fixing that will break binary compatibility, for now we make landscapes use ISMC instead
+    constexpr bool bHasToUseStaticMeshComponent = false;
+
 	constexpr int32 LODsToGenerateNum = 3;
 	constexpr int32 LODsToGenerateNumForInstancedStaticMesh = 0;
 
