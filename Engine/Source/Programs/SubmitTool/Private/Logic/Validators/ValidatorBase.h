@@ -141,10 +141,17 @@ public:
 		State = EValidationStates::Queued;
 	}
 
+	void SetNotApplicable()
+	{
+		State = EValidationStates::Skipped;
+	}
+
 	virtual bool Activate();
 
 	virtual void InvalidateLocalFileModifications();
 	virtual bool EvaluateTagSkip();
+	virtual bool IsRelevantToCL() const;
+
 
 	const FString GetStatusText() const;
 	const EValidationStates GetValidatorState() const

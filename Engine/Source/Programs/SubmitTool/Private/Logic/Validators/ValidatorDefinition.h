@@ -107,12 +107,6 @@ struct FValidatorDefinition
 	/// 
 	UPROPERTY()
 	TArray<FName> ExecutionBlockGroups;
-	
-	///
-	///	Name of the UI Section this Validator is part of
-	/// 
-	UPROPERTY()
-	FName UIGroup;
 
 	///
 	///	If this Validator runs on files marked for delete

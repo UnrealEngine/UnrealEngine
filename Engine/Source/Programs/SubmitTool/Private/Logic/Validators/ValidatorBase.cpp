@@ -171,6 +171,11 @@ const FString FValidatorBase::GetStatusText() const
 
 	if(State == EValidationStates::Skipped || State == EValidationStates::Not_Run)
 	{
+		if (State == EValidationStates::Skipped && !IsRelevantToCL())
+		{
+			return TEXT("Not Applicable");
+		}
+
 		return StateStr;
 	}
 
@@ -261,6 +266,15 @@ bool FValidatorBase::EvaluateTagSkip()
 	}
 
 	return false;
+}
+
+bool FValidatorBase::IsRelevantToCL() const
+{
+	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
+
+	TArray<FSourceControlStateRef> IncrementallySkippedFiles;
+	TArray<FSourceControlStateRef> OutFiles;
+	return AppliesToCL(ChangelistService->GetCLDescription(), ChangelistService->GetFilesInCL(), ServiceProvider.Pin()->GetService<FTagService>()->GetTagsArray(), OutFiles, IncrementallySkippedFiles, false);
 }
 
 void FValidatorBase::SetSelectedOption(const FString& InOptionName, const FString& InOptionValue)

@@ -36,11 +36,17 @@ public:
 	SLATE_END_ARGS()
 	
 	void Construct(const FArguments& InArgs);
+	virtual ~SValidatorsWidget();
 
 private:
+
+	TSharedRef<SWidget> BuildValidatorsView(bool bListPreSubmitOperations = false);
+	void RefreshValidatorView(bool bListPreSubmitOperations = false);
+
 	FModelInterface* ModelInterface;
 	
 	TSharedPtr<SListView<TWeakPtr<const FValidatorBase>>> ValidatorsListView;
+	TSharedPtr<SListView<TWeakPtr<const FValidatorBase>>> PreSubmitListView;
 	
 	TMap<FName, TArray<TWeakPtr<const FValidatorBase>>> Validators;
 	TArray<FValidatorColumn> Columns;
@@ -54,4 +60,6 @@ private:
 	FName SortByColumn;
     EColumnSortMode::Type SortMode;
 	FOnViewValidatorLog OnViewLog;
+	FDelegateHandle OnFilesRefreshed;
+	FDelegateHandle OnPrepareSubmit;
 };
