@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using EpicGames.Core;
 using JsonExtensions;
@@ -584,6 +585,21 @@ namespace UnrealBuildTool
 		/// <param name="bBuildRequiresCookedData">Whether the configuration requires cooked content (typically UEBuildConfiguration.bBuildRequiresCookedData for UBT callers)</param>
 		public bool IsCompiledInConfiguration(UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, string TargetName, TargetType TargetType, bool bBuildDeveloperTools, bool bBuildRequiresCookedData)
 		{
+			return IsCompiledInConfiguration(Platform, Configuration, TargetName, TargetType, bBuildDeveloperTools, bBuildRequiresCookedData, out string? _);
+		}
+
+		/// <summary>
+		/// Determines whether the given plugin module is part of the current build.
+		/// </summary>
+		/// <param name="Platform">The platform being compiled for</param>
+		/// <param name="Configuration">The target configuration being compiled for</param>
+		/// <param name="TargetName">Name of the target being built</param>
+		/// <param name="TargetType">The type of the target being compiled</param>
+		/// <param name="bBuildDeveloperTools">Whether the configuration includes developer tools (typically UEBuildConfiguration.bBuildDeveloperTools for UBT callers)</param>
+		/// <param name="bBuildRequiresCookedData">Whether the configuration requires cooked content (typically UEBuildConfiguration.bBuildRequiresCookedData for UBT callers)</param>
+		/// <param name="invalidReason">Out parameter, reason why this plugin module is invalid</param>
+		public bool IsCompiledInConfiguration(UnrealTargetPlatform Platform, UnrealTargetConfiguration Configuration, string TargetName, TargetType TargetType, bool bBuildDeveloperTools, bool bBuildRequiresCookedData, [NotNullWhen(false)] out string? invalidReason)
+		{
 			// Check the platform is allowed
 			// important note: we don't check the length of the platform allow list, because if an unknown platform was read in, but was not valid, the 
 			// list will exist but be empty. In this case, we need to disallow all platforms from building, otherwise, build errors will occur when
@@ -591,36 +607,42 @@ namespace UnrealBuildTool
 
 			if (PlatformAllowList != null && !PlatformAllowList.Contains(Platform))
 			{
+				invalidReason = $"PlatformAllowList does not include {Platform}";
 				return false;
 			}
 
 			// Check the platform is not denied
 			if (PlatformDenyList != null && PlatformDenyList.Contains(Platform))
 			{
+				invalidReason = $"PlatformDenyList includes {Platform}";
 				return false;
 			}
 
 			// Check the target is allowed
 			if (TargetAllowList != null && TargetAllowList.Length > 0 && !TargetAllowList.Contains(TargetType))
 			{
+				invalidReason = $"TargetAllowList does not include {TargetType}";
 				return false;
 			}
 
 			// Check the target is not denied
 			if (TargetDenyList != null && TargetDenyList.Contains(TargetType))
 			{
+				invalidReason = $"PlatformDenyList includes {TargetType}";
 				return false;
 			}
 
 			// Check the target configuration is allowed
 			if (TargetConfigurationAllowList != null && TargetConfigurationAllowList.Length > 0 && !TargetConfigurationAllowList.Contains(Configuration))
 			{
+				invalidReason = $"TargetConfigurationAllowList does not include {Configuration}";
 				return false;
 			}
 
 			// Check the target configuration is not denied
 			if (TargetConfigurationDenyList != null && TargetConfigurationDenyList.Contains(Configuration))
 			{
+				invalidReason = $"TargetConfigurationDenyList includes {Configuration}";
 				return false;
 			}
 
@@ -629,12 +651,19 @@ namespace UnrealBuildTool
 				// Check the program name is on the allow list. Note that this behavior is slightly different to other allow/deny checks; we will allow a module of any type if it's explicitly allowed for this program.
 				if (ProgramAllowList != null && ProgramAllowList.Length > 0)
 				{
-					return ProgramAllowList.Contains(TargetName);
+					if (!ProgramAllowList.Contains(TargetName))
+					{
+						invalidReason = $"ProgramAllowList does not include {TargetName}";
+						return false;
+					}
+					invalidReason = null;
+					return true;
 				}
 
 				// Check the program name is not denied
 				if (ProgramDenyList != null && ProgramDenyList.Contains(TargetName))
 				{
+					invalidReason = $"ProgramDenyList includes {TargetName}";
 					return false;
 				}
 			}
@@ -643,17 +672,20 @@ namespace UnrealBuildTool
 				// Check that the TargetName is allowed
 				if (GameTargetAllowList != null && GameTargetAllowList.Length > 0 && !GameTargetAllowList.Contains(TargetName))
 				{
+					invalidReason = $"GameTargetAllowList does not include {TargetName}";
 					return false;
 				}
 				
 				// Check that the TargetName is not denied
 				if (GameTargetDenyList != null && GameTargetDenyList.Contains(TargetName))
 				{
+					invalidReason = $"GameTargetDenyList includes {TargetName}";
 					return false;
 				}
 			}
-			
+
 			// Check the module is compatible with this target.
+			invalidReason = $"Module Type {Type} not supported for Target Type {TargetType}";
 			switch (Type)
 			{
 				case ModuleHostType.Runtime:

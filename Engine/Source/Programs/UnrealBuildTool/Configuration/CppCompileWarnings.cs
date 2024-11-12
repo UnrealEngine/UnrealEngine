@@ -101,6 +101,30 @@ namespace UnrealBuildTool
 		#region -- Rules Validation Warning Settings --
 
 		/// <summary>
+		/// How to treat module unsupported validation messages
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine("-ModuleUnsupportedWarningLevel=")]
+		public WarningLevel ModuleUnsupportedWarningLevel
+		{
+			get => ResolveWarning(null, ParentCppCompileWarnings?.ModuleUnsupportedWarningLevel, _moduleUnsupportedWarningLevel);
+			set => _moduleUnsupportedWarningLevel = value;
+		}
+		private WarningLevel _moduleUnsupportedWarningLevel;
+
+		/// <summary>
+		/// How to treat plugin specific module unsupported validation messages
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration")]
+		[CommandLine("-PluginModuleUnsupportedWarningLevel=")]
+		public WarningLevel PluginModuleUnsupportedWarningLevel
+		{
+			get => ResolveWarning(null, ParentCppCompileWarnings?.PluginModuleUnsupportedWarningLevel, _pluginModuleUnsupportedWarningLevel);
+			set => _pluginModuleUnsupportedWarningLevel = value;
+		}
+		private WarningLevel _pluginModuleUnsupportedWarningLevel;
+
+		/// <summary>
 		/// How to treat general module include path validation messages
 		/// </summary>
 		[XmlConfigFile(Category = "BuildConfiguration")]
@@ -283,6 +307,9 @@ namespace UnrealBuildTool
 			_pchPerformanceIssueWarningLevel = WarningLevel.Off;
 
 			// Rules Validation Warning Settings
+			_moduleUnsupportedWarningLevel = WarningLevel.Warning;
+			_pluginModuleUnsupportedWarningLevel = WarningLevel.Off;
+
 			_moduleIncludePathWarningLevel = WarningLevel.Off;
 			_moduleIncludePrivateWarningLevel = WarningLevel.Off;
 			_moduleIncludeSubdirectoryWarningLevel = WarningLevel.Off;
@@ -306,6 +333,9 @@ namespace UnrealBuildTool
 			_pchPerformanceIssueWarningLevel = WarningLevel.Off;
 
 			// Rules Validation Warning Settings
+			_moduleUnsupportedWarningLevel = WarningLevel.Warning;
+			_pluginModuleUnsupportedWarningLevel = WarningLevel.Off;
+
 			_moduleIncludePathWarningLevel = WarningLevel.Off;
 			_moduleIncludePrivateWarningLevel = WarningLevel.Off;
 			_moduleIncludeSubdirectoryWarningLevel = WarningLevel.Off;
