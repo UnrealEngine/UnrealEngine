@@ -1430,7 +1430,7 @@ namespace uba
 		StringBuffer<> testPath(fixedFilePath);
 		if (CaseInsensitiveFs)
 			testPath.MakeLower();
-		StringKey testKey = ToStringKeyLower(testPath);
+		StringKey testKey = ToStringKey(testPath);
 		UBA_ASSERTF(testKey == result, TC("Key mismatch for %s"), fixedFilePath.data);
 #endif
 
