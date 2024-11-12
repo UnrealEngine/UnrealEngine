@@ -8,6 +8,7 @@ namespace uba
 {
 	class ApplicationRules;
 	class ProcessHandle;
+	using VfsHandle = u64;
 
 	struct ProcessStartInfo
 	{
@@ -28,6 +29,8 @@ namespace uba
 		bool writeOutputFilesOnFail = false;	// If set to true, output files will be written to disk regardless if process succeeds or not
 		const tchar* breadcrumbs = TC("");		// If not empty, write additional information to the UBA trace file
 		bool startSuspended = false;			// Start process suspended.. a bit internal atm and only supported on windows
+
+		VfsHandle vfsHandle = 0;				// Handle if using vfs. Handle is generated through Session::RegisterVfs
 
 		using LogLineCallback = void(void* userData, const tchar* line, u32 length, LogEntryType type);
 		LogLineCallback* logLineFunc = nullptr;	// Callback for when log entries happens

@@ -7,6 +7,7 @@
 #include "UbaFileMapping.h"
 #include "UbaProcessHandle.h"
 #include "UbaProcessStartInfo.h"
+#include "UbaRootPaths.h"
 #include "UbaSessionCreateInfo.h"
 #include "UbaStats.h"
 #include "UbaTrace.h"
@@ -60,6 +61,7 @@ namespace uba
 		bool RegisterNewFile(const tchar* filePath); // Tell uba a new file on disk has been added by some other system while session is running
 		bool RegisterVirtualFile(const tchar* filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize);
 		void RegisterDeleteFile(const tchar* filePath); // Tell uba a file on disk has been deleted by some other system while session is running
+		VfsHandle RegisterVfs(const void* vfsData, uba::u64 vfsDataSize);
 
 		using CustomServiceFunction = Function<u32(Process& handle, const void* recv, u32 recvSize, void* send, u32 sendCapacity)>;
 		void RegisterCustomService(CustomServiceFunction&& function); // Register a custom service (that can be communicated with from the remote agents)
@@ -161,7 +163,11 @@ namespace uba
 		void WriteSummary(BinaryWriter& writer, const Function<void(Logger& logger)>& summaryFunc);
 		float UpdateCpuLoad();
 
+		struct VfsEntry { Vector<u8> memory; RootPaths roots; Vector<std::string> localsAnsi; };
+		void PopulateVfsEntry(VfsEntry& entry, const void* vfsData, uba::u64 vfsDataSize);
+
 		bool ExtractSymbolsFromObjectFile(const CloseFileMessage& msg, const tchar* fileName, u64 fileSize);
+		bool FormatClangDepsFile(VfsHandle vfsHandle, MemoryBlock& destData, const void* sourceData, u64 sourceSize, const tchar* hint);
 		
 		void ThreadTraceLoop();
 		virtual void TraceSessionUpdate();
@@ -241,6 +247,9 @@ namespace uba
 
 		ReaderWriterLock m_virtualSourceFilesLock;
 		UnorderedMap<StringKey, FileMappingHandle> m_virtualSourceFiles;
+
+		ReaderWriterLock m_vfsLookupLock;
+		UnorderedMap<VfsHandle, VfsEntry> m_vfsLookup;
 
 		u32 m_wantsOnCloseIdCounter = 1;
 

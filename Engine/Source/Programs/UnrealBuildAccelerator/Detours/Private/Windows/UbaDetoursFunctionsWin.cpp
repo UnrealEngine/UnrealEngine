@@ -115,7 +115,7 @@ int g_uiLanguage;
 
 StringBuffer<256> g_exeDir;
 
-wchar_t* g_virtualCommandLineW;
+const wchar_t* g_virtualCommandLineW;
 char* g_virtualCommandLineA;
 
 constexpr u32 TrackInputsMemCapacity = 512 * 1024;
@@ -230,6 +230,11 @@ u64 g_memoryFileIndexCounter = ~u64(0) - 1000000; // I really hope this will not
 
 ObjFilesPreloader g_objFilesPreloader;
 
+
+struct VfsEntry { StringView vfs; StringView local; };
+VfsEntry g_vfsEntries[32];
+u32 g_vfsEntryCount;
+u32 g_vfsMatchingLength;
 
 struct SuppressCreateFileDetourScope
 {
@@ -891,6 +896,36 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		mappedFileTableHandle = (HANDLE)reader.ReadU64();
 		mappedFileTableSize = reader.ReadU32();
 		mappedFileTableCount = reader.ReadU32();
+
+
+		if (u16 vfsSize = reader.ReadU16())
+		{
+			BinaryReader vfsReader(reader.GetPositionData(), 0, vfsSize);
+			while (vfsReader.GetLeft())
+			{
+				u32 index = g_vfsEntryCount++;
+				VfsEntry& vfsEntry = g_vfsEntries[index];
+				StringBuffer<> str;
+				vfsReader.ReadString(str);
+				vfsEntry.vfs = g_memoryBlock.Strdup(str);
+				if (index == 0)
+					g_vfsMatchingLength = vfsEntry.vfs.count;
+				else
+				{
+					u32 shortest = Min(g_vfsMatchingLength, vfsEntry.vfs.count);
+					for (u32 i=0; i!=shortest; ++i)
+					{
+						if (g_vfsEntries[0].vfs.data[i] == vfsEntry.vfs.data[i])
+							continue;
+						shortest = i;
+						break;
+					}
+					g_vfsMatchingLength = shortest;
+				}
+				vfsReader.ReadString(str.Clear());
+				vfsEntry.local = g_memoryBlock.Strdup(str);
+			}
+		}
 		DEBUG_LOG_PIPE(L"Init", L"");
 	}
 
@@ -917,7 +952,7 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		buf.Append(g_virtualApplicationDir);
 		TString realCmdLine(buf.data);
 		realCmdLine += (cmdLine + g_exeDir.count);
-		g_virtualCommandLineW = g_memoryBlock.Strdup(realCmdLine.c_str());
+		g_virtualCommandLineW = g_memoryBlock.Strdup(realCmdLine).data;
 	}
 	//else
 	//	g_virtualCommandLineW = g_memoryBlock.Strdup(cmdLine);

@@ -310,6 +310,22 @@ namespace uba
 				}, 1, TC("EnsureApp"));
 		}
 
+		if (VfsHandle vfsHandle = startInfo.vfsHandle)
+		{
+			SCOPED_WRITE_LOCK(m_vfsLookupLock, vfsLock);
+			auto insres2 = m_vfsLookup.try_emplace(vfsHandle);
+			if (insres2.second)
+			{
+				StackBinaryWriter<128> writer;
+				NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetVfs, writer);
+				writer.WriteU64(vfsHandle);
+				StackBinaryReader<8*1024> reader;
+				if (!msg.Send(reader, m_stats.getApplicationMsg))
+					return false;
+				PopulateVfsEntry(insres2.first->second, reader.GetPositionData(), reader.GetLeft());
+			}
+		}
+
 		while (handledCount < modules.size())
 			m_client.DoWork();
 

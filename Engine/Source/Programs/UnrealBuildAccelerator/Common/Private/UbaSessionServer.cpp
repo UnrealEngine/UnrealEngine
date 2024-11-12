@@ -987,17 +987,26 @@ namespace uba
 			if (shouldWriteToDisk)
 			{
 				bool writeCompressed = false;
-				if (m_storeObjFilesCompressed)
+
+				ProcessHandle h = GetProcess(processId);
+				if (!h.IsValid())
+					return m_logger.Error(TC("Failed to find process for id %u when receiving SendFileToServer message"), processId);
+
+				VfsHandle vfsHandle = h.GetStartInfo().vfsHandle;
+
+				Storage::FormattingFunc formattingFunc;
+				if (vfsHandle && destination.EndsWith(TC(".d")))
 				{
-					SCOPED_READ_LOCK(m_processesLock, lock);
-					auto findIt = m_processes.find(processId);
-					if (findIt != m_processes.end())
-					{
-						auto& process = *(RemoteProcess*)findIt->second.m_process;
-						writeCompressed = process.m_startInfo.rules->StoreFileCompressed(destination);
-					}
+					formattingFunc = [this, vfsHandle](MemoryBlock& destData, const void* sourceData, u64 sourceSize, const tchar* hint)
+						{
+							return FormatClangDepsFile(vfsHandle, destData, sourceData, sourceSize, hint);
+						};
 				}
-				success = m_storage.CopyOrLink(casKey, destination.data, attributes, writeCompressed);
+				else if (m_storeObjFilesCompressed)
+				{
+					writeCompressed = h.GetStartInfo().rules->StoreFileCompressed(destination);
+				}
+				success = m_storage.CopyOrLink(casKey, destination.data, attributes, writeCompressed, formattingFunc);
 				if (!success)
 					m_logger.Error(TC("Failed to copy cas from %s to %s (%s)"), CasKeyString(casKey).str, destination.data, GetProcessDescription(processId).c_str());
 			}
@@ -1412,6 +1421,19 @@ namespace uba
 
 		if (m_remoteProcessReturnedEvent)
 			m_remoteProcessReturnedEvent(*process);
+		return true;
+	}
+
+	bool SessionServer::HandleGetVfs(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	{
+		VfsHandle vfsHandle = reader.ReadU64();
+		SCOPED_READ_LOCK(m_vfsLookupLock, lock);
+		auto findIt = m_vfsLookup.find(vfsHandle);
+		if (findIt == m_vfsLookup.end())
+			return m_logger.Error(TC("Remote process use vfs handle %llu which does not exist"), vfsHandle);
+		VfsEntry& vfsEntry = findIt->second;
+		lock.Leave();
+		writer.WriteBytes(vfsEntry.memory.data(), vfsEntry.memory.size());
 		return true;
 	}
 

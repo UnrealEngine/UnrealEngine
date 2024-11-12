@@ -2426,7 +2426,7 @@ namespace uba
 		return out != CasKeyZero;
 	}
 
-	bool StorageImpl::CopyOrLink(const CasKey& casKey, const tchar* destination, u32 fileAttributes, bool writeCompressed)
+	bool StorageImpl::CopyOrLink(const CasKey& casKey, const tchar* destination, u32 fileAttributes, bool writeCompressed, const FormattingFunc& formattingFunc)
 	{
 		UBA_ASSERT(casKey != CasKeyZero);
 		UBA_ASSERT(fileAttributes);
@@ -2544,7 +2544,27 @@ namespace uba
 
 				u64 sizeOnDisk = decompressedSize;
 
-				if (writeCompressed)
+				if (formattingFunc)
+				{
+					UBA_ASSERT(!writeCompressed);
+					u8* slot = m_bufferSlots.Pop();
+					auto _ = MakeGuard([&](){ m_bufferSlots.Push(slot); });
+
+					if (!DecompressMemoryToMemory(readData, slot, decompressedSize, casFile.data, destination))
+						return false;
+
+					if (!destinationFile.CreateWrite(false, DefaultAttributes(), 0, m_tempPath.data))
+						return false;
+
+					MemoryBlock block(5*1024*1024);
+
+					if (!formattingFunc(block, slot, decompressedSize, destination))
+						return false;
+
+					if (!destinationFile.Write(block.memory, block.writtenSize))
+						return false;
+				}
+				else if (writeCompressed)
 				{
 					u64 compressedFileSize = mappedView.size;
 					if (!mappedView.memory)

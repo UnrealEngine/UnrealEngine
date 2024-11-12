@@ -690,6 +690,21 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		return res;
 	}
 
+	if (g_vfsEntryCount)
+	{
+		if (fileName.count >= g_vfsMatchingLength && Equals(fileName.data, g_vfsEntries[0].vfs.data, g_vfsMatchingLength, true))
+		{
+			for (u32 i=0, e=g_vfsEntryCount; i!=e; ++i)
+			{
+				VfsEntry& entry = g_vfsEntries[i];
+				if (!fileName.StartsWith(entry.vfs.data))
+					continue;
+				StringBuffer<> temp2(fileName.data + entry.vfs.count);
+				fileName.Clear().Append(entry.local).Append(temp2);
+			}
+		}
+	}
+
 	u32 dirTableOffset = ~u32(0);
 
 	//UBA_ASSERT(CreateDisposition != FILE_SUPERSEDE);
@@ -891,7 +906,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 #endif
 		* hFileHandle = makeListDirectoryHandle(listHandle);
 
-		listHandle->originalName = g_memoryBlock.Strdup(fileName.data);
+		listHandle->originalName = g_memoryBlock.Strdup(fileName).data;
 
 		IoStatusBlock->Information = 1;
 		IoStatusBlock->Pointer = nullptr;
@@ -914,7 +929,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	if (insres.second)
 	{
 		u64 size = InvalidValue;
-		info.originalName = g_memoryBlock.Strdup(fileName.data);
+		info.originalName = g_memoryBlock.Strdup(fileName).data;
 		info.name = info.originalName;
 		if (!keepInMemory && !isSystemOrTempFile)
 		{
@@ -932,7 +947,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	else
 	{
 		if (!info.originalName)
-			info.originalName = g_memoryBlock.Strdup(fileName.data);
+			info.originalName = g_memoryBlock.Strdup(fileName).data;
 		if (isWrite)
 		{
 			bool lastWasWrite = IsContentWrite(info.lastDesiredAccess, 0);
@@ -1412,7 +1427,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 				auto insres = g_mappedFileTable.m_lookup.try_emplace(fileNameKey);
 				FileInfo& newInfo = insres.first->second;
 				newInfo = fi;
-				newInfo.originalName = g_memoryBlock.Strdup(fo->newName.c_str());
+				newInfo.originalName = g_memoryBlock.Strdup(fo->newName).data;
 				newInfo.name = newInfo.originalName;
 				newInfo.fileNameKey = fileNameKey;
 				UBA_ASSERT(!fo->deleteOnClose);

@@ -21,7 +21,7 @@ DWORD Local_GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWORD c
 		return len + 1;
 	}
 
-	wchar_t* newLongPath = nullptr;
+	const wchar_t* newLongPath = nullptr;
 	DWORD res = 0;
 
 	if (g_runningRemote)
@@ -40,7 +40,7 @@ DWORD Local_GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWORD c
 			reader.ReadString(longName);
 		}
 
-		newLongPath = g_memoryBlock.Strdup(longName.data);
+		newLongPath = g_memoryBlock.Strdup(longName).data;
 
 		if (longName.count == 0)
 		{
@@ -86,7 +86,7 @@ LPWSTR Detoured_GetCommandLineW()
 		return str;
 	}
 	DEBUG_LOG_DETOURED(L"GetCommandLineW", L"");
-	return g_virtualCommandLineW;
+	return (LPWSTR)g_virtualCommandLineW;
 }
 
 DWORD Detoured_GetCurrentDirectoryW(DWORD nBufferLength, LPWSTR lpBuffer)

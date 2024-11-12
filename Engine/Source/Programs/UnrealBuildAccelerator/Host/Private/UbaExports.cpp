@@ -393,6 +393,10 @@ extern "C"
 	{
 		return new uba::ProcessHandle(server->RunProcessRacing(raceAgainstRemoteProcessId));
 	}
+	uba::u64 SessionServer_RegisterVfs(uba::SessionServer* server, const void* vfsData, uba::u64 vfsDataSize)
+	{
+		return server->RegisterVfs(vfsData, vfsDataSize);
+	}
 	void SessionServer_SetMaxRemoteProcessCount(uba::SessionServer* server, uba::u32 count)
 	{
 		return server->SetMaxRemoteProcessCount(count);
@@ -507,6 +511,21 @@ extern "C"
 		info->trackInputs = trackInputs;
 		info->logFile = TStrdup(logFile);
 		info->exitedFunc = exit;
+		return info;
+	}
+
+	uba::ProcessStartInfo* ProcessStartInfo_Create2(const uba::tchar* application, const uba::tchar* arguments, const uba::tchar* workingDir, const uba::tchar* description, uba::u32 priorityClass, uba::u64 vfsHandle, bool trackInputs, const uba::tchar* logFile, ProcessHandle_ExitCallback* exit)
+	{
+		auto info = new uba::ProcessStartInfo();
+		info->application = TStrdup(application);
+		info->arguments = TStrdup(arguments);
+		info->workingDir = TStrdup(workingDir);
+		info->description = TStrdup(description);
+		info->priorityClass = priorityClass;
+		info->trackInputs = trackInputs;
+		info->logFile = TStrdup(logFile);
+		info->exitedFunc = exit;
+		info->vfsHandle = vfsHandle;
 		return info;
 	}
 

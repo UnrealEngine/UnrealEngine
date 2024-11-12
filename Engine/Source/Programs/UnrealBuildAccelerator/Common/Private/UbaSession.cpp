@@ -942,7 +942,24 @@ namespace uba
 		CheckDirectoryTableOverflow(dirTable);
 		return dirTable.m_memorySize;
 	}
-	
+
+	VfsHandle Session::RegisterVfs(const void* vfsData, uba::u64 vfsDataSize)
+	{
+		CasKey key = ToCasKey(CasKeyHasher().Update(vfsData, vfsDataSize), false);
+		VfsHandle vfsHandle = key.a;
+
+		SCOPED_WRITE_LOCK(m_vfsLookupLock, lock);
+		auto insres = m_vfsLookup.try_emplace(vfsHandle);
+		VfsEntry& entry = insres.first->second;
+		if (!insres.second)
+		{
+			UBA_ASSERT(memcmp(entry.memory.data(), vfsData, vfsDataSize) == 0);
+			return vfsHandle;
+		}
+		PopulateVfsEntry(entry, vfsData, vfsDataSize);
+		return vfsHandle;
+	}
+
 	void Session::CheckDirectoryTableOverflow(DirectoryTable& dirTable)
 	{
 		if (dirTable.m_memorySize < DirTableMemSize - 1024*1024)
@@ -2306,39 +2323,57 @@ namespace uba
 				}
 				else
 				{
-
-					// Seems like best combo (for windows at least) is to use writes with overlap and max 16 at the same time.
-					// On one machine we get twice as fast without overlap if no bottleneck. On another machine (ntfs compression on) we get twice as slow without overlap
-					// Both machines behaves well with overlap AND bottleneck. Both machine are 128 logical core thread rippers.
-					bool useFileMapForWrite = fileSize > 0; // ::CreateFileMappingW does not work for zero-length files
-					bool useOverlap = false;//fileSize > 8 * 1024 * 1024;
-
-
-					u32 attributes = DefaultAttributes();
-					if (useOverlap)
-						attributes |= FILE_FLAG_OVERLAPPED;
-
 					FileAccessor destinationFile(m_logger, file.name.c_str());
 
-					if (useFileMapForWrite)
+					VfsHandle vfsHandle = process.GetStartInfo().vfsHandle;
+					if (vfsHandle && StringView(file.name).EndsWith(TC(".d")))
 					{
-						if (!destinationFile.CreateMemoryWrite(false, attributes, fileSize, m_tempPath.data))
+						// Need to turn paths back into local paths
+
+						if (!destinationFile.CreateWrite(false, DefaultAttributes(), 0, m_tempPath.data))
 							return false;
-						MapMemoryCopy(destinationFile.GetData(), mem, fileSize);
+
+						MemoryBlock block(5*1024*1024);
+						if (!FormatClangDepsFile(vfsHandle, block, mem, fileSize, file.name.c_str()))
+							return false;
+
+						if (!destinationFile.Write(block.memory, block.writtenSize))
+							return false;
 					}
 					else
 					{
-						if (!destinationFile.CreateWrite(false, attributes, fileSize, m_tempPath.data))
-							return false;
 
-						#if PLATFORM_WINDOWS
-						//shouldBottleneck = fileSize > 64 * 1024 * 1024;
-						//if (shouldBottleneck)
-						//	bottleneck.Enter();
-						#endif
+						// Seems like best combo (for windows at least) is to use writes with overlap and max 16 at the same time.
+						// On one machine we get twice as fast without overlap if no bottleneck. On another machine (ntfs compression on) we get twice as slow without overlap
+						// Both machines behaves well with overlap AND bottleneck. Both machine are 128 logical core thread rippers.
+						bool useFileMapForWrite = fileSize > 0; // ::CreateFileMappingW does not work for zero-length files
+						bool useOverlap = false;//fileSize > 8 * 1024 * 1024;
 
-						if (!destinationFile.Write(mem, fileSize))
-							return false;
+
+						u32 attributes = DefaultAttributes();
+						if (useOverlap)
+							attributes |= FILE_FLAG_OVERLAPPED;
+
+						if (useFileMapForWrite)
+						{
+							if (!destinationFile.CreateMemoryWrite(false, attributes, fileSize, m_tempPath.data))
+								return false;
+							MapMemoryCopy(destinationFile.GetData(), mem, fileSize);
+						}
+						else
+						{
+							if (!destinationFile.CreateWrite(false, attributes, fileSize, m_tempPath.data))
+								return false;
+
+							#if PLATFORM_WINDOWS
+							//shouldBottleneck = fileSize > 64 * 1024 * 1024;
+							//if (shouldBottleneck)
+							//	bottleneck.Enter();
+							#endif
+
+							if (!destinationFile.Write(mem, fileSize))
+								return false;
+						}
 					}
 
 					if (u64 time = file.lastWriteTime)
@@ -2970,6 +3005,24 @@ namespace uba
 		return m_cpuLoad;
 	}
 
+	void Session::PopulateVfsEntry(VfsEntry& entry, const void* vfsData, uba::u64 vfsDataSize)
+	{
+		entry.memory.resize(vfsDataSize);
+		memcpy(entry.memory.data(), vfsData, vfsDataSize);
+
+		BinaryReader reader((const u8*)vfsData, 0, vfsDataSize);
+		while (reader.GetLeft())
+		{
+			StringBuffer<> temp;
+			reader.ReadString(temp);
+			entry.roots.RegisterRoot(m_logger, temp.data);
+			reader.ReadString(temp.Clear());
+			char ansi[512];
+			temp.Parse(ansi, 512);
+			entry.localsAnsi.emplace_back(ansi);
+		}
+	}
+
 	bool Session::ExtractSymbolsFromObjectFile(const CloseFileMessage& msg, const tchar* fileName, u64 fileSize)
 	{
 		if (!msg.mappingHandle)
@@ -3037,6 +3090,28 @@ namespace uba
 		writtenFile.name = insres.first->first;
 
 		return true;
+	}
+
+	bool Session::FormatClangDepsFile(VfsHandle vfsHandle, MemoryBlock& destData, const void* sourceData, u64 sourceSize, const tchar* hint)
+	{
+		SCOPED_READ_LOCK(m_vfsLookupLock, lock);
+		auto findIt = m_vfsLookup.find(vfsHandle);
+		UBA_ASSERT(findIt != m_vfsLookup.end());
+		VfsEntry& vfsEntry = findIt->second;
+		lock.Leave();
+
+		auto handleString = [&](const char* str, u64 strLen, u32 rootPos)
+			{
+				if (rootPos == ~0u)
+				{
+					memcpy(destData.Allocate(strLen, 1, TC("")), str, strLen);
+					return;
+				}
+				auto& path = vfsEntry.localsAnsi[(*str - RootPaths::RootStartByte)/3];
+				memcpy(destData.Allocate(path.size(), 1, TC("")), path.c_str(), path.size());
+			};
+
+		return vfsEntry.roots.NormalizeString<char>(m_logger, (const char*)sourceData, sourceSize, handleString, true, hint);
 	}
 
 	void Session::ThreadTraceLoop()
