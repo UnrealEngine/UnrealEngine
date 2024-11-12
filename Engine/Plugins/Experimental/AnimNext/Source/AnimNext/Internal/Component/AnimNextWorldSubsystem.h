@@ -133,6 +133,11 @@ protected:
 	FRWLock InstancesLock;
 	FRWLock PendingLock;
 
+#if WITH_EDITOR
+	// Handle used to hook module compilation
+	FDelegateHandle OnModuleCompiledHandle;
+#endif
+
 	// Handle used to hook into pre-world tick
 	FDelegateHandle OnWorldPreActorTickHandle;
 

@@ -19,7 +19,7 @@ UAnimNextWorldSubsystem::UAnimNextWorldSubsystem()
 	if(!HasAnyFlags(RF_ClassDefaultObject))
 	{
 #if WITH_EDITOR
-		UAnimNextModule::OnModuleCompiled().AddUObject(this, &UAnimNextWorldSubsystem::OnModuleCompiled);
+		OnModuleCompiledHandle = UAnimNextModule::OnModuleCompiled().AddUObject(this, &UAnimNextWorldSubsystem::OnModuleCompiled);
 #endif
 
 		// Kick off root task at the start of each world tick
@@ -40,7 +40,7 @@ UAnimNextWorldSubsystem::~UAnimNextWorldSubsystem()
 	if(!HasAnyFlags(RF_ClassDefaultObject))
 	{
 #if WITH_EDITOR
-		UAnimNextModule::OnModuleCompiled().RemoveAll(this);
+		UAnimNextModule::OnModuleCompiled().Remove(OnModuleCompiledHandle);
 #endif
 
 		FWorldDelegates::OnWorldPreActorTick.Remove(OnWorldPreActorTickHandle);
