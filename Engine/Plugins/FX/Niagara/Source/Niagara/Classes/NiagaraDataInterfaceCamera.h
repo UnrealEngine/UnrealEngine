@@ -4,6 +4,7 @@
 #include "NiagaraCommon.h"
 #include "NiagaraShared.h"
 #include "NiagaraDataInterface.h"
+#include "Engine/ViewportSplitScreen.h"
 #include "NiagaraDataInterfaceCamera.generated.h"
 
 struct FDistanceData
@@ -17,6 +18,7 @@ struct FCameraDataInterface_InstanceData
 	FNiagaraPosition CameraLocation = FVector::ZeroVector;
 	FRotator CameraRotation = FRotator::ZeroRotator;
 	float CameraFOV = 0.0f;
+	ESplitScreenType::Type SplitscreenMode = ESplitScreenType::Type::None;
 	FNiagaraLWCConverter LWCConverter;
 
 	TQueue<FDistanceData, EQueueMode::Mpsc> DistanceSortQueue;
@@ -30,6 +32,7 @@ class UNiagaraDataInterfaceCamera : public UNiagaraDataInterface
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FShaderParameters, )
 		SHADER_PARAMETER(FVector3f, SystemLWCTile)
+		SHADER_PARAMETER(int32, SplitscreenMode)
 	END_SHADER_PARAMETER_STRUCT();
 
 public:
@@ -53,6 +56,7 @@ public:
 	NIAGARA_API virtual void DestroyPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance) override;
 	virtual int32 PerInstanceDataSize() const override { return sizeof(FCameraDataInterface_InstanceData); }
 	NIAGARA_API virtual bool PerInstanceTick(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds) override;
+	virtual void ProvidePerInstanceDataForRenderThread(void* DataForRenderThread, void* PerInstanceData, const FNiagaraSystemInstanceID& SystemInstance) override;
 #if WITH_EDITORONLY_DATA
 	NIAGARA_API virtual bool AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const override;
 	NIAGARA_API virtual bool GetFunctionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int FunctionInstanceIndex, FString& OutHLSL) override;
@@ -77,6 +81,7 @@ public:
 	NIAGARA_API void GetClosestParticles(FVectorVMExternalFunctionContext& Context);
 	NIAGARA_API void GetCameraFOV(FVectorVMExternalFunctionContext& Context);
 	NIAGARA_API void GetCameraProperties(FVectorVMExternalFunctionContext& Context);
+	NIAGARA_API void GetGetSplitScreenInfo(FVectorVMExternalFunctionContext& Context);
 
 protected:
 #if WITH_EDITORONLY_DATA
@@ -94,15 +99,7 @@ private:
 	static NIAGARA_API const FName GetCameraPropertiesName;
 	static NIAGARA_API const FName GetFieldOfViewName;
 	static NIAGARA_API const FName GetTAAJitterName;
+	static NIAGARA_API const FName GetSplitScreenName;
 	static NIAGARA_API const FName ApplyPreViewTranslationToPosition;
 	static NIAGARA_API const FName RemovePreViewTranslationFromPosition;
-};
-
-struct FNiagaraDataIntefaceProxyCameraQuery : public FNiagaraDataInterfaceProxy
-{
-	// There's nothing in this proxy.
-	virtual int32 PerInstanceDataPassedToRenderThreadSize() const override
-	{
-		return 0;
-	}
 };

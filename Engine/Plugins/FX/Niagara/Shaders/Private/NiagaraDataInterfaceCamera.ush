@@ -1,10 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 float3 {ParameterName}_SystemLWCTile;
+int {ParameterName}_SplitscreenMode;
 
 void GetFieldOfView_{ParameterName}(out float Out_FieldOfViewAngle)
 {
 	Out_FieldOfViewAngle = degrees(View.FieldOfViewWideAngles.x);
+}
+
+void GetSplitscreenInfo_{ParameterName}(out int Out_CurrentSplitscreenMode)
+{
+	Out_CurrentSplitscreenMode = {ParameterName}_SplitscreenMode;
 }
 
 void GetTAAJitter_{ParameterName}(out float2 Out_CurrentJitter, out float2 Out_PreviousJitter)
