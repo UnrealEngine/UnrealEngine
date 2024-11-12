@@ -536,6 +536,7 @@ bool UPCGDataCollectionDataProvider::ProcessReadBackData(FPCGComputeGraphContext
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataCollectionDataProvider::ProcessReadBackData);
 	check(InContext);
 	check(ProducerSettings);
+	check(IsInGameThread());
 
 	if (!ensure(bReadbackComplete))
 	{
