@@ -18,14 +18,24 @@ void FMaterialXBase::UpdateDocumentRecursively(MaterialX::GraphElementPtr Graph)
 	AddTexCoordToTiledImageNodes(Graph);
 
 	static std::set<std::string> SkippedCategories{
+		mx::Category::ACEScgToLinRec709,
+		mx::Category::AdobeRgbToLinRec709,
+		mx::Category::Distance,
 		mx::Category::Extract,
+		mx::Category::LinAdobeRgbToLinRec709,
+		mx::Category::LinDisplayP3ToLinRec709,
+		mx::Category::Noise3D,
 		mx::Category::OpenPBRSurface,
+		mx::Category::Overlay,
 		mx::Category::Place2D,
 		mx::Category::Ramp4,
+		mx::Category::Refract,
 		mx::Category::Saturate,
 		mx::Category::Separate2,
 		mx::Category::Separate3,
 		mx::Category::Separate4,
+		mx::Category::SrgbDisplayP3ToLinRec709,
+		mx::Category::SrgbTextureToLinRec709,
 		mx::Category::StandardSurface,
 		mx::Category::UsdPreviewSurface
 	};

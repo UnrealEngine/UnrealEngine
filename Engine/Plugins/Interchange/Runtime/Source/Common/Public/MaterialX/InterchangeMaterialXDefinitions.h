@@ -482,6 +482,7 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* CrossProduct = "crossproduct";
 		static constexpr const char* Determinant = "determinant";
 		static constexpr const char* Divide = "divide";
+		static constexpr const char* Distance = "distance";
 		static constexpr const char* DotProduct = "dotproduct";
 		static constexpr const char* Exp = "exp";
 		static constexpr const char* Floor = "floor";
@@ -497,8 +498,12 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* NormalMap = "normalmap";
 		static constexpr const char* Place2D = "place2d";
 		static constexpr const char* Power = "power";
+		static constexpr const char* Reflect = "reflect";
+		static constexpr const char* Refract = "refract";
 		static constexpr const char* Rotate2D = "rotate2d";
 		static constexpr const char* Rotate3D = "rotate3d";
+		static constexpr const char* Round = "round";
+		static constexpr const char* SafePower = "safepower";
 		static constexpr const char* Sign = "sign";
 		static constexpr const char* Sin = "sin";
 		static constexpr const char* Sqrt = "sqrt";
@@ -508,7 +513,8 @@ MATERIALX_NAMESPACE_BEGIN
 		static constexpr const char* TransformNormal = "transformnormal";
 		static constexpr const char* TransformPoint = "transformpoint";
 		static constexpr const char* TransformVector = "transformvector";
-		static constexpr const char* Transpose = "transpose";		
+		static constexpr const char* Transpose = "transpose";
+		static constexpr const char* TriangleWave = "trianglewave";
 		// Compositing nodes
 		static constexpr const char* Burn = "burn";
 		static constexpr const char* Difference = "difference";
@@ -620,6 +626,16 @@ MATERIALX_NAMESPACE_BEGIN
 		// Convolution
 		static constexpr const char* Blur = "blur";
 		static constexpr const char* HeightToNormal = "heighttonormal";
+		// ColorTransform
+		static constexpr const char* ACEScgToLinRec709 = "acescg_to_lin_rec709";
+		static constexpr const char* AdobeRgbToLinRec709 = "adobergb_to_lin_rec709";
+		static constexpr const char* G18Rec709ToLinRec709 = "g18_rec709_to_lin_rec709";
+		static constexpr const char* G22ApP1ToLinRec709 = "g22_ap1_to_lin_rec709";
+		static constexpr const char* LinAdobeRgbToLinRec709 = "lin_adobergb_to_lin_rec709";
+		static constexpr const char* LinDisplayP3ToLinRec709 = "lin_displayp3_to_lin_rec709";
+		static constexpr const char* Rec709DisplayToLinRec709 = "rec709_display_to_lin_rec709";
+		static constexpr const char* SrgbDisplayP3ToLinRec709 = "srgb_displayp3_to_lin_rec709";
+		static constexpr const char* SrgbTextureToLinRec709 = "srgb_texture_to_lin_rec709";
 	}
 
 	namespace NodeDefinition

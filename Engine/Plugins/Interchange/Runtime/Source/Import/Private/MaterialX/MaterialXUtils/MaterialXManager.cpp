@@ -89,7 +89,10 @@ FMaterialXManager::FMaterialXManager()
 		{{MaterialX::Category::Outside,        TEXT("in")},          TEXT("A")},			  // Outside is treated as Multiply node
 		{{MaterialX::Category::Outside,        TEXT("mask")},        TEXT("B")},			  // Outside is treated as Multiply node
 		{{MaterialX::Category::Power,          TEXT("in1")},         TEXT("Base")},
-		{{MaterialX::Category::Power,	       TEXT("in2")},         TEXT("Exponent")},
+		{{MaterialX::Category::Power,          TEXT("in2")},         TEXT("Exponent")},
+		{{MaterialX::Category::Refract,        TEXT("in")},          TEXT("Ray Direction")},
+		{{MaterialX::Category::Refract,        TEXT("normal")},      TEXT("Surface Normal")},
+		{{MaterialX::Category::Refract,        TEXT("ior")},         TEXT("Refractive Index Origin")},
 		{{MaterialX::Category::Rotate2D,       TEXT("in")},          TEXT("Coordinate")},
 		{{MaterialX::Category::Rotate2D,       TEXT("amount")},      TEXT("Time")},
 		{{MaterialX::Category::Rotate3D,       TEXT("amount")},      TEXT("RotationAngle")},
@@ -115,6 +118,7 @@ FMaterialXManager::FMaterialXManager()
 		{MaterialX::Category::Cos,          TEXT("Cosine")},
 		{MaterialX::Category::CrossProduct, TEXT("Crossproduct")},
 		{MaterialX::Category::Divide,       TEXT("Divide")},
+		{MaterialX::Category::Distance,     TEXT("Distance")},
 		{MaterialX::Category::DotProduct,   TEXT("Dotproduct")},
 		{MaterialX::Category::Exp,          TEXT("Exponential")},
 		{MaterialX::Category::Floor,        TEXT("Floor")},
@@ -129,6 +133,7 @@ FMaterialXManager::FMaterialXManager()
 		{MaterialX::Category::Power,        TEXT("Power")},
 		{MaterialX::Category::RampLR,       TEXT("MaterialXRampLeftRight")},
 		{MaterialX::Category::RampTB,       TEXT("MaterialXRampTopBottom")},
+		{MaterialX::Category::Round,        TEXT("Round")},
 		{MaterialX::Category::Sign,         TEXT("Sign")},
 		{MaterialX::Category::Sin,          TEXT("Sine")},
 		{MaterialX::Category::SplitLR,      TEXT("MaterialXSplitLeftRight")},
@@ -214,7 +219,13 @@ FMaterialXManager::FMaterialXManager()
 		TEXT("Value"),
 		TEXT("VectorInput"),
 		TEXT("X"),
-		TEXT("Y")
+		TEXT("Y"),
+
+		// case for Refract material function
+		TEXT("Ray Direction"),
+		TEXT("Surface Normal"),
+		TEXT("Refractive Index Origin"),
+		TEXT("Refractive Index Target"),
 	}
 	, MaterialXContainerDelegates{
 		{mx::Category::OpenPBRSurface, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXOpenPBRSurfaceShader::MakeInstance)},
@@ -254,6 +265,14 @@ FMaterialXManager::FMaterialXManager()
 			{mx::Category::RoughnessDual,			FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_Roughness_Dual.MX_Roughness_Dual")}},
 			// Math
 			{mx::Category::Place2D,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_Place2D.MX_Place2D")}},
+			{mx::Category::Refract,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/Engine/Functions/Engine_MaterialFunctions01/Vectors/Refract.Refract")}},
+			//ColorTransform
+			{mx::Category::ACEScgToLinRec709,		FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_ACEScgToRec709.MX_ACEScgToRec709")}},
+			{mx::Category::AdobeRgbToLinRec709,		FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_AdobeRGBToRec709.MX_AdobeRGBToRec709")}},
+			{mx::Category::LinAdobeRgbToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_LinearAdobeRGBToRec709.MX_LinearAdobeRGBToRec709")}},
+			{mx::Category::LinDisplayP3ToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_LinearDisplayP3ToRec709.MX_LinearDisplayP3ToRec709")}},
+			{mx::Category::SrgbDisplayP3ToLinRec709,FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_SrgbDisplayP3ToRec709.MX_SrgbDisplayP3ToRec709")}},
+			{mx::Category::SrgbTextureToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_SrgbToRec709.MX_SrgbToRec709")}},
 		};
 
 		if(bIsSubstrateEnabled)
@@ -397,6 +416,13 @@ namespace UE::Interchange::MaterialX
 															    TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_Roughness_Anisotropy.MX_Roughness_Anisotropy'"), 
 															    TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_Roughness_Dual.MX_Roughness_Dual'"),
 																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_Place2D.MX_Place2D'"),
+																TEXT("MaterialFunction'/Engine/Functions/Engine_MaterialFunctions01/Vectors/Refract.Refract'"),
+																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_ACEScgToRec709.MX_ACEScgToRec709'"),
+																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_AdobeRGBToRec709.MX_AdobeRGBToRec709'"),
+																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_LinearDisplayP3ToRec709.MX_LinearDisplayP3ToRec709'"),
+																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_LinearAdobeRGBToRec709.MX_LinearAdobeRGBToRec709'"),
+																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_SrgbToRec709.MX_SrgbToRec709'"),
+																TEXT("MaterialFunction'/InterchangeAssets/Functions/MX_SrgbDisplayP3ToRec709.MX_SrgbDisplayP3ToRec709'"),
 															  });
 
 		return bPackagesLoaded;

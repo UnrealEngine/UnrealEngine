@@ -289,6 +289,9 @@ protected:
 	/** <normalmap> */
 	void ConnectNormalMapInputToOutput(const FConnectNode& Connect);
 
+	/** <refract> */
+	void ConnectRefractInputToOutput(const FConnectNode& Connect);
+
 	/** End Connect MaterialX nodes*/
 
 	/**
@@ -451,9 +454,10 @@ protected:
 	 * Retrieve the Interchange parent name of a MaterialX node. Useful when a node is a combination of several nodes connected to different inputs, such as Noise3D.
 	 *
 	 * @param Node - The node whose parent name is retrieved.
+	 * @param ConnectedInput - The connected input to the Node, may be null, may happen at the top of a graph when there's upstream/downstream connection
 	 * @return The node of the parent.
 	 */
-	FString GetAttributeParentName(MaterialX::NodePtr Node) const;
+	FString GetAttributeParentName(MaterialX::NodePtr Node, MaterialX::InputPtr ConnectedInput) const;
 
 	/**
 	 * Ensure that we put in the node container the unique name, 2 nodes in a same file may have the same name as long as their parent's name is different, we just traverse the whole hierarchy to have a unique name

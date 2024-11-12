@@ -42,6 +42,7 @@ int32 UMaterialExpressionMaterialXOverlay::Compile(FMaterialCompiler* Compiler, 
 	int32 IndexAlpha = Alpha.GetTracedInput().Expression ? Alpha.Compile(Compiler) : Compiler->Constant(ConstAlpha);
 
 	int32 OneIndex = Compiler->Constant(1.f);
+	int32 TwoIndex = Compiler->Constant(2.f);
 	auto OneMinus = [&](int32 index)
 	{
 		return Compiler->Sub(OneIndex, index);
@@ -49,13 +50,13 @@ int32 UMaterialExpressionMaterialXOverlay::Compile(FMaterialCompiler* Compiler, 
 
 	int32 IndexA = A.Compile(Compiler);
 	int32 IndexB = B.Compile(Compiler);
-	int32 Screen = OneMinus(Compiler->Mul(OneMinus(IndexA), OneMinus(IndexB)));
+	int32 Screen = OneMinus(Compiler->Mul(TwoIndex, Compiler->Mul(OneMinus(IndexA), OneMinus(IndexB))));
 
-	int32 Overlay = Compiler->If(IndexA,
+	int32 Overlay = Compiler->If(IndexB,
 								 Compiler->Constant(0.5f),
 								 Screen,
 								 Screen,
-								 Compiler->Mul(Compiler->Mul(Compiler->Constant(2.f), IndexA), IndexB),
+								 Compiler->Mul(Compiler->Mul(TwoIndex, IndexA), IndexB),
 								 Compiler->Constant(0.00001f));
 
 	return Compiler->Lerp(IndexB, Overlay, IndexAlpha);
@@ -81,6 +82,7 @@ bool UMaterialExpressionMaterialXOverlay::GenerateHLSLExpression(FMaterialHLSLGe
 
 	FTree& Tree = Generator.GetTree();
 	const FExpression* ExpressionOne = Tree.NewConstant(1.f);
+	const FExpression* ExpressionTwo = Tree.NewConstant(2.f);
 
 	auto NewOneMinus = [&](const FExpression* Input)
 	{
@@ -88,9 +90,9 @@ bool UMaterialExpressionMaterialXOverlay::GenerateHLSLExpression(FMaterialHLSLGe
 	};
 
 	const FExpression* ExpressionOverlay = Generator.GenerateBranch(Scope,
-																	Tree.NewLess(ExpressionA, Tree.NewConstant(0.5f)),
-																	Tree.NewMul(Tree.NewMul(Tree.NewConstant(2.f), ExpressionA), ExpressionB),
-																	NewOneMinus(Tree.NewMul(NewOneMinus(ExpressionA), NewOneMinus(ExpressionB))));
+																	Tree.NewLess(ExpressionB, Tree.NewConstant(0.5f)),
+																	Tree.NewMul(Tree.NewMul(ExpressionTwo, ExpressionA), ExpressionB),
+																	NewOneMinus(Tree.NewMul(ExpressionTwo, Tree.NewMul(NewOneMinus(ExpressionA), NewOneMinus(ExpressionB)))));
 
 	OutExpression = Tree.NewLerp(ExpressionB, ExpressionOverlay, ExpressionAlpha);
 

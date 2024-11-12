@@ -86,7 +86,10 @@ namespace UE::Interchange::MaterialFactory::Internal
 		{
 			// MaterialFuncCall appends the type to the input name when calling GetInputName
 			// and the InputName in FExpressionInput is optional so we'll check both here to be safe
-			if (MaterialExpression.GetInputName(It.Index) == *InputName || It->InputName == *InputName)
+			// Sometimes we have to retrieve the input name as is because some Expressions override it based on different factors and we have no mechanism to keep tracks of it
+			if (MaterialExpression.GetInputName(It.Index) == *InputName || 
+				It->InputName == *InputName || 
+				MaterialExpression.UMaterialExpression::GetInputName(It.Index) == *InputName)
 			{
 				return It.Index;
 			}
