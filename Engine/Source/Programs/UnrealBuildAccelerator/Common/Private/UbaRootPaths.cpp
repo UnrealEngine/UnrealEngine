@@ -87,7 +87,7 @@ namespace uba
 		return true;
 	}
 
-	const RootPaths::Root* RootPaths::FindRoot(const StringBufferBase& path) const
+	const RootPaths::Root* RootPaths::FindRoot(const StringView& path) const
 	{
 		if (path.count < m_shortestRoot)
 			return nullptr;
@@ -132,7 +132,7 @@ namespace uba
 				wasNormalized |= rootPos != ~0u;
 				hasher.Update(str, strLen);
 			};
-		if (!NormalizeString<char>(logger, (const char*)file.GetData(), file.GetSize(), hashString, filename))
+		if (!NormalizeString<char>(logger, (const char*)file.GetData(), file.GetSize(), hashString, false, filename))
 			return CasKeyZero;
 
 		return AsNormalized(ToCasKey(hasher, false), wasNormalized);

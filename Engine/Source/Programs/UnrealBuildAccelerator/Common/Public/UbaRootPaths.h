@@ -24,11 +24,11 @@ namespace uba
 			bool includeInKey;
 		};
 
-		const Root* FindRoot(const StringBufferBase& path) const;
+		const Root* FindRoot(const StringView& path) const;
 		const TString& GetRoot(u32 index) const;
 
 		template<typename CharType, typename Func>
-		bool NormalizeString(Logger& logger, const CharType* str, u64 strLen, const Func& func, const tchar* hint, const tchar* hint2 = TC("")) const;
+		bool NormalizeString(Logger& logger, const CharType* str, u64 strLen, const Func& func, bool allowPathsWithoutRoot, const tchar* hint, const tchar* hint2 = TC("")) const;
 
 		CasKey NormalizeAndHashFile(Logger& logger, const tchar* filename) const;
 
@@ -45,7 +45,7 @@ namespace uba
 
 
 	template<typename CharType, typename Func>
-	bool RootPaths::NormalizeString(Logger& logger, const CharType* str, u64 strLen, const Func& func, const tchar* hint, const tchar* hint2) const
+	bool RootPaths::NormalizeString(Logger& logger, const CharType* str, u64 strLen, const Func& func, bool allowPathsWithoutRoot, const tchar* hint, const tchar* hint2) const
 	{
 		auto strEnd = str + strLen;
 		auto searchPos = str;
@@ -82,6 +82,15 @@ namespace uba
 			auto root = FindRoot(path);
 			if (!root)
 			{
+				if (allowPathsWithoutRoot)
+				{
+					u32 len = 1;
+					destPos += len;
+					func(searchPos, len, ~0u);
+					searchPos += len;
+					continue;
+				}
+
 				if (auto lastQuote = path.Last('\"'))
 					path.Resize(lastQuote - path.data);
 				if (auto lineEnd = path.Last('\r'))
