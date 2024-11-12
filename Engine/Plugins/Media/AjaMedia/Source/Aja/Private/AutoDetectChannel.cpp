@@ -219,12 +219,6 @@ namespace AJA
 				::Sleep(SleepMilli);
 			}
 
-			if (!NewCard->AcquireStreamForApplicationWithReference('UE5.', static_cast<uint32_t>(AJAProcess::GetPid())))
-			{
-				UE_LOG(LogTemp,  Display, TEXT("AutoDetectChannel: Couldn't acquire stream for Unreal Engine application on device '%S'."), NewCard->GetDisplayName().c_str());
-				return false;
-			}
-
 			// save the service level.
 			NTV2EveryFrameTaskMode TaskMode;
 			NewCard->GetEveryFrameServices(TaskMode);
@@ -284,7 +278,6 @@ namespace AJA
 			}
 
 			NewCard->SetEveryFrameServices(TaskMode);
-			NewCard->ReleaseStreamForApplication('UE5.', static_cast<uint32_t>(AJAProcess::GetPid()));
 
 			return true;
 		}
