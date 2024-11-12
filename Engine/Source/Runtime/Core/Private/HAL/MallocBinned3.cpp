@@ -4,7 +4,7 @@
 
 PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 
-#if PLATFORM_64BITS && PLATFORM_HAS_FPlatformVirtualMemoryBlock
+#if PLATFORM_HAS_FPlatformVirtualMemoryBlock
 #include "Misc/ScopeLock.h"
 #include "Templates/Function.h"
 #include "GenericPlatform/GenericPlatformProcess.h"
@@ -16,18 +16,17 @@ PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 
 
 #if UE_MB3_USE_CACHED_PAGE_ALLOCATOR_FOR_LARGE_ALLOCS
-#include "HAL/Allocators/CachedOSPageAllocator.h"
-#define UE_MB3_MAX_CACHED_OS_FREES (64)
-#define UE_MB3_MAX_CACHED_OS_FREES_BYTE_LIMIT (64*1024*1024)
+#	include "HAL/Allocators/CachedOSPageAllocator.h"
+#	define UE_MB3_MAX_CACHED_OS_FREES (64)
+#	define UE_MB3_MAX_CACHED_OS_FREES_BYTE_LIMIT (64*1024*1024)
 
-typedef TCachedOSPageAllocator<UE_MB3_MAX_CACHED_OS_FREES, UE_MB3_MAX_CACHED_OS_FREES_BYTE_LIMIT> TBinned3CachedOSPageAllocator;
+	typedef TCachedOSPageAllocator<UE_MB3_MAX_CACHED_OS_FREES, UE_MB3_MAX_CACHED_OS_FREES_BYTE_LIMIT> TBinned3CachedOSPageAllocator;
 
-TBinned3CachedOSPageAllocator& GetCachedOSPageAllocator()
-{
-	static TBinned3CachedOSPageAllocator Singleton;
-	return Singleton;
-}
-
+	TBinned3CachedOSPageAllocator& GetCachedOSPageAllocator()
+	{
+		static TBinned3CachedOSPageAllocator Singleton;
+		return Singleton;
+	}
 #endif
 
 #if UE_MB3_ALLOCATOR_STATS
@@ -54,7 +53,7 @@ TBinned3CachedOSPageAllocator& GetCachedOSPageAllocator()
 	TAtomic<int32> MemoryRangeFreeTotalCount(0);
 #endif
 
-uint16 FMallocBinned3::SmallBinSizesReversedShifted[UE_MB3_SMALL_POOL_COUNT + 1] = { 0 };
+uint16 FMallocBinned3::SmallBinSizesShifted[UE_MB3_SMALL_POOL_COUNT + 1] = { 0 };
 
 #if !BINNED3_USE_SEPARATE_VM_PER_POOL
 	uint8* FMallocBinned3::Binned3BaseVMPtr = nullptr;
@@ -67,6 +66,44 @@ uint16 FMallocBinned3::SmallBinSizesReversedShifted[UE_MB3_SMALL_POOL_COUNT + 1]
 FMallocBinned3* FMallocBinned3::MallocBinned3 = nullptr;
 // Mapping of sizes to small table indices
 uint8 FMallocBinned3::MemSizeToPoolIndex[1 + (UE_MB3_MAX_SMALL_POOL_SIZE >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT)] = { 0 };
+
+template <class T>
+static void SetCanaryInternal(T& PoolInfo, typename T::ECanary ShouldBe, bool bPreexisting, bool bGuarnteedToBeNew)
+{
+	if (bPreexisting)
+	{
+		if (bGuarnteedToBeNew)
+		{
+			UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, should be 0x%x. This block is both preexisting and guaranteed to be new; which makes no sense."), int32(PoolInfo.Canary), int32(ShouldBe));
+		}
+		if (ShouldBe == T::ECanary::Unassigned)
+		{
+			if (PoolInfo.Canary != T::ECanary::Assigned)
+			{
+				UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, will be 0x%x because this block should be preexisting and in use."), int32(PoolInfo.Canary), int32(ShouldBe));
+			}
+		}
+		else if (PoolInfo.Canary != ShouldBe)
+		{
+			UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, should be 0x%x because this block should be preexisting."), int32(PoolInfo.Canary), int32(ShouldBe));
+		}
+	}
+	else
+	{
+		if (bGuarnteedToBeNew)
+		{
+			if (PoolInfo.Canary != T::ECanary::Unassigned)
+			{
+				UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, will be 0x%x. This block is guaranteed to be new yet is it already assigned."), int32(PoolInfo.Canary), int32(ShouldBe));
+			}
+		}
+		else if (PoolInfo.Canary != ShouldBe && PoolInfo.Canary != T::ECanary::Unassigned)
+		{
+			UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, will be 0x%x does not have an expected value."), int32(PoolInfo.Canary), int32(ShouldBe));
+		}
+	}
+	PoolInfo.Canary = ShouldBe;
+}
 
 /** Information about a piece of free memory. */
 struct FFreeBlock
@@ -128,17 +165,17 @@ struct FMallocBinned3::FPoolInfoSmall		//This is more like BlockInfoSmall as it 
 {
 	enum ECanary
 	{
-		SmallUnassigned = 0x3,
-		SmallAssigned = 0x1
+		Unassigned = 0x3,
+		Assigned = 0x1
 	};
 
 	uint32 Canary : 2;
 	uint32 Taken : 15;
-	uint32 NoFirstFreeIndex : 1;	// if a small block info has a FirstFreeIndex as it's only 14 bits and can't store UINT_MAX to say there's no first free index
+	uint32 NoFirstFreeIndex : 1;	// if set to 0 means there are free bins and we can lookup FirstFreeIndex, otherwise means the block is exhausted
 	uint32 FirstFreeIndex : 14;
 
 	FPoolInfoSmall()
-		: Canary(ECanary::SmallUnassigned)
+		: Canary(ECanary::Unassigned)
 		, Taken(0)
 		, NoFirstFreeIndex(1)
 		, FirstFreeIndex(0)
@@ -156,44 +193,12 @@ struct FMallocBinned3::FPoolInfoSmall		//This is more like BlockInfoSmall as it 
 
 	void SetCanary(ECanary ShouldBe, bool bPreexisting, bool bGuarnteedToBeNew)
 	{
-		if (bPreexisting)
-		{
-			if (bGuarnteedToBeNew)
-			{
-				UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, should be 0x%x. This block is both preexisting and guaranteed to be new; which makes no sense."), int32(Canary), int32(ShouldBe));
-			}
-			if (ShouldBe == ECanary::SmallUnassigned)
-			{
-				if (Canary != ECanary::SmallAssigned)
-				{
-					UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, will be 0x%x because this block should be preexisting and in use."), int32(Canary), int32(ShouldBe));
-				}
-			}
-			else if (Canary != ShouldBe)
-			{
-				UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, should be 0x%x because this block should be preexisting."), int32(Canary), int32(ShouldBe));
-			}
-		}
-		else
-		{
-			if (bGuarnteedToBeNew)
-			{
-				if (Canary != ECanary::SmallUnassigned)
-				{
-					UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, will be 0x%x. This block is guaranteed to be new yet is it already assigned."), int32(Canary), int32(ShouldBe));
-				}
-			}
-			else if (Canary != ShouldBe && Canary != ECanary::SmallUnassigned)
-			{
-				UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, will be 0x%x does not have an expected value."), int32(Canary), int32(ShouldBe));
-			}
-		}
-		Canary = ShouldBe;
+		SetCanaryInternal(*this, ShouldBe, bPreexisting, bGuarnteedToBeNew);
 	}
 
 	bool HasFreeBin() const
 	{
-		CheckCanary(ECanary::SmallAssigned);
+		CheckCanary(ECanary::Assigned);
 		return !NoFirstFreeIndex;
 	}
 
@@ -224,7 +229,7 @@ struct FMallocBinned3::FPoolInfoSmall		//This is more like BlockInfoSmall as it 
 };
 
 FMallocBinned3::FPoolInfo::FPoolInfo()
-	: Canary(ECanary::LargeUnassigned)
+	: Canary(ECanary::Unassigned)
 	, AllocSize(0)
 	, VMSizeDivVirtualSizeAlignment(0)
 	, CommitSize(0)
@@ -241,39 +246,7 @@ void FMallocBinned3::FPoolInfo::CheckCanary(ECanary ShouldBe) const
 
 void FMallocBinned3::FPoolInfo::SetCanary(ECanary ShouldBe, bool bPreexisting, bool bGuarnteedToBeNew)
 {
-	if (bPreexisting)
-	{
-		if (bGuarnteedToBeNew)
-		{
-			UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, should be 0x%x. This block is both preexisting and guaranteed to be new; which makes no sense."), int32(Canary), int32(ShouldBe));
-		}
-		if (ShouldBe == ECanary::LargeUnassigned)
-		{
-			if (Canary != ECanary::LargeAssigned)
-			{
-				UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, will be 0x%x because this block should be preexisting and in use."), int32(Canary), int32(ShouldBe));
-			}
-		}
-		else if (Canary != ShouldBe)
-		{
-			UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, should be 0x%x because this block should be preexisting."), int32(Canary), int32(ShouldBe));
-		}
-	}
-	else
-	{
-		if (bGuarnteedToBeNew)
-		{
-			if (Canary != ECanary::LargeUnassigned)
-			{
-				UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, will be 0x%x. This block is guaranteed to be new yet is it already assigned."), int32(Canary), int32(ShouldBe));
-			}
-		}
-		else if (Canary != ShouldBe && Canary != ECanary::LargeUnassigned)
-		{
-			UE_LOG(LogMemory, Fatal, TEXT("MallocBinned3 Corruption Canary was 0x%x, will be 0x%x does not have an expected value."), int32(Canary), int32(ShouldBe));
-		}
-	}
-	Canary = ShouldBe;
+	SetCanaryInternal(*this, ShouldBe, bPreexisting, bGuarnteedToBeNew);
 }
 
 uint32 FMallocBinned3::FPoolInfo::GetOSRequestedBytes() const
@@ -288,20 +261,20 @@ uint32 FMallocBinned3::FPoolInfo::GetOsCommittedBytes() const
 
 uint32 FMallocBinned3::FPoolInfo::GetOsVMPages() const
 {
-	CheckCanary(ECanary::LargeAssigned);
+	CheckCanary(ECanary::Assigned);
 	return VMSizeDivVirtualSizeAlignment;
 }
 
 void FMallocBinned3::FPoolInfo::SetOSAllocationSize(uint32 InRequestedBytes)
 {
-	CheckCanary(ECanary::LargeAssigned);
+	CheckCanary(ECanary::Assigned);
 	AllocSize = InRequestedBytes;
 	check(AllocSize > 0 && CommitSize >= AllocSize && VMSizeDivVirtualSizeAlignment * FPlatformMemory::FPlatformVirtualMemoryBlock::GetVirtualSizeAlignment() >= CommitSize);
 }
 
 void FMallocBinned3::FPoolInfo::SetOSAllocationSizes(uint32 InRequestedBytes, UPTRINT InCommittedBytes, uint32 InVMSizeDivVirtualSizeAlignment)
 {
-	CheckCanary(ECanary::LargeAssigned);
+	CheckCanary(ECanary::Assigned);
 	AllocSize = InRequestedBytes;
 	CommitSize = InCommittedBytes;
 	VMSizeDivVirtualSizeAlignment = InVMSizeDivVirtualSizeAlignment;
@@ -336,7 +309,7 @@ struct FMallocBinned3::Private
 			bGuaranteedToBeNew = true;
 			Allocator.SmallPoolTables[InPoolIndex].NumEverUsedBlocks = BlockIndex + 1;
 		}
-		Result->SetCanary(FPoolInfoSmall::ECanary::SmallAssigned, false, bGuaranteedToBeNew);
+		Result->SetCanary(FPoolInfoSmall::ECanary::Assigned, false, bGuaranteedToBeNew);
 		return Result;
 	}
 
@@ -368,7 +341,7 @@ struct FMallocBinned3::Private
 				}
 				FPoolInfoSmall* NodePool = &NodePoolBlock[OutBlockIndex % Allocator.SmallPoolInfosPerPlatformPage];
 
-				NodePool->CheckCanary(FPoolInfoSmall::ECanary::SmallAssigned);
+				NodePool->CheckCanary(FPoolInfoSmall::ECanary::Assigned);
 
 				const bool bWasExhaused = NodePool->NoFirstFreeIndex;
 
@@ -387,7 +360,7 @@ struct FMallocBinned3::Private
 				check(NodePool->Taken >= 1);
 				if (--NodePool->Taken == 0)
 				{
-					NodePool->SetCanary(FPoolInfoSmall::ECanary::SmallUnassigned, true, false);
+					NodePool->SetCanary(FPoolInfoSmall::ECanary::Unassigned, true, false);
 					Table.BlocksAllocatedBits.FreeBit(OutBlockIndex);
 
 					const uint64 AllocSize = Allocator.SmallPoolTables[InPoolIndex].NumMemoryPagesPerBlock * Allocator.OsAllocationGranularity;
@@ -448,7 +421,7 @@ FMallocBinned3::FPoolInfoSmall* FMallocBinned3::PushNewPoolToFront(FMallocBinned
 	check(IsAligned(Free, OsAllocationGranularity));
 	// Create pool
 	FPoolInfoSmall* Result = Private::GetOrCreatePoolInfoSmall(*this, InPoolIndex, BlockIndex);
-	Result->CheckCanary(FPoolInfoSmall::ECanary::SmallAssigned);
+	Result->CheckCanary(FPoolInfoSmall::ECanary::Assigned);
 	Result->Taken = 0;
 	Result->FirstFreeIndex = 0;
 	Result->NoFirstFreeIndex = 0;
@@ -589,6 +562,8 @@ FMallocBinned3::FMallocBinned3()
 		SmallPoolTables[Index].TotalFreeCount.store(0, std::memory_order_relaxed);
 #endif
 
+		SmallBinSizesShifted[Index + 1] = (SizeTable[Index].BinSize >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT);
+
 		const int64 TotalNumberOfBlocks = UE_MB3_MAX_MEMORY_PER_POOL_SIZE / (SizeTable[Index].NumMemoryPagesPerBlock * OsAllocationGranularity);
 		const uint32 Size = Align(sizeof(FPoolInfoSmall**) * (TotalNumberOfBlocks + SmallPoolInfosPerPlatformPage - 1) / SmallPoolInfosPerPlatformPage, PLATFORM_CACHE_LINE_SIZE);
 		RequiredMetaMem += Size;
@@ -638,13 +613,6 @@ FMallocBinned3::FMallocBinned3()
 		}
 		check(PoolIndex < 256);
 		*IndexEntry++ = uint8(PoolIndex);
-	}
-
-	// now reverse the pool sizes for cache coherency
-	for (uint32 Index = 0; Index != UE_MB3_SMALL_POOL_COUNT; ++Index)
-	{
-		uint32 Partner = UE_MB3_SMALL_POOL_COUNT - Index - 1;
-		SmallBinSizesReversedShifted[Index] = (SizeTable[Partner].BinSize >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT);
 	}
 
 	AllocateHashBuckets();
@@ -766,7 +734,7 @@ void* FMallocBinned3::MallocExternal(SIZE_T Size, uint32 Alignment)
 		{
 			Pool = PushNewPoolToFront(Table, Table.BinSize, PoolIndex, BlockIndex);
 			
-			//Indicates that we run out of Pool memory (512 MB) for this bin type
+			// Indicates that we run out of reserved virtual memory for the pool (UE_MB3_MAX_MEMORY_PER_POOL_SIZE) for this bin type
 			if (!Pool)
 			{
 				if ((PoolIndex + 1) < UE_MB3_SMALL_POOL_COUNT)
@@ -866,7 +834,7 @@ void* FMallocBinned3::MallocExternal(SIZE_T Size, uint32 Alignment)
 #endif
 
 	// Create pool.
-	FPoolInfo* Pool = Internal::GetOrCreatePoolInfo(*this, Result, FPoolInfo::ECanary::LargeAssigned, false);
+	FPoolInfo* Pool = Internal::GetOrCreatePoolInfo(*this, Result, FPoolInfo::ECanary::Assigned);
 	check(Size > 0 && Size <= AlignedSize && AlignedSize >= FPlatformMemory::FPlatformVirtualMemoryBlock::GetCommitAlignment());
 #if UE_MB3_USE_CACHED_PAGE_ALLOCATOR_FOR_LARGE_ALLOCS
 	Pool->SetOSAllocationSizes(Size, AlignedSize, AlignedSize / FPlatformMemory::FPlatformVirtualMemoryBlock::GetCommitAlignment());
@@ -879,16 +847,16 @@ void* FMallocBinned3::MallocExternal(SIZE_T Size, uint32 Alignment)
 
 void* FMallocBinned3::ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 {
+	const uint64 PoolIndex = PoolIndexFromPtr(Ptr);
 	if (NewSize == 0)
 	{
-		FMallocBinned3::FreeExternal(Ptr);
+		FMallocBinned3::FreeExternal(Ptr, PoolIndex);
 		return nullptr;
 	}
 	static_assert(DEFAULT_ALIGNMENT <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT, "DEFAULT_ALIGNMENT is assumed to be zero"); // used below
 	check(FMath::IsPowerOfTwo(Alignment));
 	check(Alignment <= OsAllocationGranularity);
 
-	const uint64 PoolIndex = PoolIndexFromPtr(Ptr);
 	if (PoolIndex < UE_MB3_SMALL_POOL_COUNT)
 	{
 		check(Ptr); // null is an OS allocation because it will not fall in our VM block
@@ -907,7 +875,7 @@ void* FMallocBinned3::ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignmen
 		// Reallocate and copy the data across
 		void* Result = FMallocBinned3::MallocExternal(NewSize, Alignment);
 		FMemory::Memcpy(Result, Ptr, FMath::Min<SIZE_T>(NewSize, BinSize));
-		FMallocBinned3::FreeExternal(Ptr);
+		FMallocBinned3::FreeExternal(Ptr, PoolIndex);
 		return Result;
 	}
 	if (!Ptr)
@@ -938,7 +906,7 @@ void* FMallocBinned3::ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignmen
 		void* Result = FMallocBinned3::MallocExternal(NewSize, Alignment);
 		SIZE_T CopySize = FMath::Min<SIZE_T>(NewSize, PoolOSRequestedBytes);
 		FMemory::Memcpy(Result, Ptr, CopySize);
-		FMallocBinned3::FreeExternal(Ptr);
+		FMallocBinned3::FreeExternal(Ptr, PoolIndex);
 		return Result;
 	}
 
@@ -952,11 +920,10 @@ void* FMallocBinned3::ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignmen
 	return Ptr;
 }
 
-void FMallocBinned3::FreeExternal(void* Ptr)
+void FMallocBinned3::FreeExternal(void* Ptr, uint64 PoolIndex)
 {
 	NOALLOC_SCOPE_CYCLE_COUNTER(STAT_FMallocBinned3_FreeExternal);
 
-	const uint64 PoolIndex = PoolIndexFromPtr(Ptr);
 	if (PoolIndex < UE_MB3_SMALL_POOL_COUNT)
 	{
 		check(Ptr); // null is an OS allocation because it will not fall in our VM block
@@ -1018,7 +985,7 @@ void FMallocBinned3::FreeExternal(void* Ptr)
 #endif
 
 			checkf(PoolOSRequestedBytes <= PoolOsBytes, TEXT("FMallocBinned3::FreeExternal %u %u"), int32(PoolOSRequestedBytes), int32(PoolOsBytes));
-			Pool->SetCanary(FPoolInfo::ECanary::LargeUnassigned, true, false);
+			Pool->SetCanary(FPoolInfo::ECanary::Unassigned, true, false);
 		}
 
 		// Free an OS allocation.
@@ -1182,6 +1149,7 @@ void FMallocBinned3::DumpAllocatorStats(class FOutputDevice& Ar)
 	Ar.Logf(TEXT("Allocator Stats for Binned3 are not in this build set UE_MB3_ALLOCATOR_STATS 1 in MallocBinned3.cpp"));
 #endif
 }
+
 #if !UE_MB3_INLINE
 	#if PLATFORM_USES_FIXED_GMalloc_CLASS && !FORCE_ANSI_ALLOCATOR && USE_MALLOC_BINNED3
 		//#define FMEMORY_INLINE_FUNCTION_DECORATOR  FORCEINLINE
@@ -1189,6 +1157,7 @@ void FMallocBinned3::DumpAllocatorStats(class FOutputDevice& Ar)
 		#include "FMemory.inl"
 	#endif
 #endif
-#endif
+
+#endif //~PLATFORM_HAS_FPlatformVirtualMemoryBlock
 
 PRAGMA_RESTORE_UNSAFE_TYPECAST_WARNINGS

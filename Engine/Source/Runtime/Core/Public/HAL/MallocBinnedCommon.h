@@ -595,7 +595,7 @@ protected:
 		/**
 		* Gets the PoolInfo for a large block memory address. If no valid info exists one is created.
 		*/
-		static PoolInfo* GetOrCreatePoolInfo(AllocType& Allocator, void* InPtr, typename PoolInfo::ECanary Kind, bool bPreexisting)
+		static PoolInfo* GetOrCreatePoolInfo(AllocType& Allocator, void* InPtr, typename PoolInfo::ECanary Kind)
 		{
 			/**
 			* Creates an array of PoolInfo structures for tracking allocations.
@@ -631,13 +631,13 @@ protected:
 				{
 					Collision->BucketIndex = BucketIndexCollision;
 					Collision->FirstPool = CreatePoolArray(Allocator.NumPoolsPerPage);
-					Collision->FirstPool[PoolIndex].SetCanary(Kind, bPreexisting, true);
+					Collision->FirstPool[PoolIndex].SetCanary(Kind, false, true);
 					return &Collision->FirstPool[PoolIndex];
 				}
 
 				if (Collision->BucketIndex == BucketIndexCollision)
 				{
-					Collision->FirstPool[PoolIndex].SetCanary(Kind, bPreexisting, false);
+					Collision->FirstPool[PoolIndex].SetCanary(Kind, false, false);
 					return &Collision->FirstPool[PoolIndex];
 				}
 
@@ -672,11 +672,11 @@ protected:
 			if (!NewBucket->FirstPool)
 			{
 				NewBucket->FirstPool = CreatePoolArray(Allocator.NumPoolsPerPage);
-				NewBucket->FirstPool[PoolIndex].SetCanary(Kind, bPreexisting, true);
+				NewBucket->FirstPool[PoolIndex].SetCanary(Kind, false, true);
 			}
 			else
 			{
-				NewBucket->FirstPool[PoolIndex].SetCanary(Kind, bPreexisting, false);
+				NewBucket->FirstPool[PoolIndex].SetCanary(Kind, false, false);
 			}
 
 			NewBucket->BucketIndex = BucketIndexCollision;

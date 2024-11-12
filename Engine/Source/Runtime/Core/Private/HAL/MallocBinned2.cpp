@@ -31,6 +31,8 @@ PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 #	define GBinned2MoveOSFreesOffTimeCriticalThreads	UE_DEFAULT_GBinned2MoveOSFreesOffTimeCriticalThreads
 #endif
 
+namespace
+{
 #if UE_MB2_ALLOCATOR_STATS
 	std::atomic<int64> AllocatedOSSmallPoolMemory(0);
 
@@ -49,7 +51,7 @@ PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 // Bin sizes are based around getting the maximum amount of allocations per pool, with as little alignment waste as possible.
 // Bin sizes should be close to even divisors of the system page size, and well distributed.
 // They must be 16-byte aligned as well.
-static constexpr uint16 SmallBinSizes[] =
+constexpr uint16 SmallBinSizesInternal[] =
 {
 	16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, // +16
 //	Bin		|	Divider | Slack leftover per page (64KB)
@@ -95,9 +97,11 @@ static constexpr uint16 SmallBinSizes[] =
 #endif
 };
 
-MS_ALIGN(PLATFORM_CACHE_LINE_SIZE) static uint8 UnusedAlignPadding[PLATFORM_CACHE_LINE_SIZE] GCC_ALIGN(PLATFORM_CACHE_LINE_SIZE) = { 0 };
-uint16 FMallocBinned2::SmallBinSizesReversed[UE_MB2_SMALL_POOL_COUNT] = { 0 };
-uint32 FMallocBinned2::PageSize = 0;
+static uint32 GMB2PageSize = 0;
+
+} //~nameless namespace
+
+uint16 FMallocBinned2::SmallBinSizes[UE_MB2_SMALL_POOL_COUNT] = { 0 };
 FMallocBinned2* FMallocBinned2::MallocBinned2 = nullptr;
 // Mapping of sizes to small table indices
 uint8 FMallocBinned2::MemSizeToPoolIndex[1 + (UE_MB2_MAX_SMALL_POOL_SIZE >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT)] = { 0 };
@@ -275,7 +279,7 @@ struct FMallocBinned2::Private
 				Free->BinSize = InBinSize;
 				Free->CanaryAndForkState = Allocator.CurrentCanary;
 				Free->PoolIndex = InPoolIndex;
-				NodePool->FirstFreeBlock   = Free;
+				NodePool->FirstFreeBlock = Free;
 
 				// Free this pool.
 				check(NodePool->Taken >= 1);
@@ -288,10 +292,10 @@ struct FMallocBinned2::Private
 					NodePool->Unlink();
 					{
 						FScopeLock InnerLock(&Allocator.ExternalAllocMutex);
-						Allocator.CachedOSPageAllocator.Free(BasePtrOfNode, Allocator.PageSize);
+						Allocator.CachedOSPageAllocator.Free(BasePtrOfNode, GMB2PageSize);
 					}
 #if UE_MB2_ALLOCATOR_STATS
-					AllocatedOSSmallPoolMemory.fetch_sub((int64)Allocator.PageSize, std::memory_order_relaxed);
+					AllocatedOSSmallPoolMemory.fetch_sub((int64)GMB2PageSize, std::memory_order_relaxed);
 #endif
 				}
 
@@ -302,9 +306,9 @@ struct FMallocBinned2::Private
 		}
 	}
 
+#if BINNED2_FORK_SUPPORT
 	static void CheckThreadFreeBlockListsForFork()
 	{
-#if BINNED2_FORK_SUPPORT
 		if(GMallocBinnedPerThreadCaches)
 		{
 			FScopeLock Lock(&GetFreeBlockListsRegistrationMutex());
@@ -312,8 +316,8 @@ struct FMallocBinned2::Private
 			UE_CLOG(List.Num() == 1 && List[0] != FPerThreadFreeBlockLists::Get(), LogMemory, Fatal, TEXT("There was a thread-local free list at fork time which did not belong to the main forking thread. No other threads should be alive at fork time. If threads are spawned before forking, they must be killed and FMallocBinned2::ClearAndDisableTLSCachesOnCurrentThread() must be called."));
 			UE_CLOG(List.Num() > 1, LogMemory, Fatal, TEXT("There were multiple thread-local free lists at fork time. No other threads should be alive at fork time. If threads are spawned before forking, they must be killed and FMallocBinned2::ClearAndDisableTLSCachesOnCurrentThread() must be called."));
 		}
-#endif
 	}
+#endif
 };
 
 MallocBinnedPrivate::TGlobalRecycler<UE_MB2_SMALL_POOL_COUNT> FMallocBinned2::Private::GGlobalRecycler;
@@ -348,36 +352,33 @@ void FMallocBinned2::FPoolList::LinkToFront(FPoolInfo* Pool)
 
 FMallocBinned2::FPoolInfo& FMallocBinned2::FPoolList::PushNewPoolToFront(FMallocBinned2& Allocator, uint32 InBinSize, uint32 InPoolIndex)
 {
-	const uint32 LocalPageSize = Allocator.PageSize;
-
-	// Allocate memory.
 	LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
 
 	void* FreePtr;
 	{
 		FScopeLock Lock(&Allocator.ExternalAllocMutex);
-		FreePtr = Allocator.CachedOSPageAllocator.Allocate(LocalPageSize, FMemory::AllocationHints::SmallPool);
+		FreePtr = Allocator.CachedOSPageAllocator.Allocate(GMB2PageSize, FMemory::AllocationHints::SmallPool);
 	}
 	if (!FreePtr)
 	{
-		OutOfMemory(LocalPageSize);
+		OutOfMemory(GMB2PageSize);
 	}
 
 #if !UE_USE_VERYLARGEPAGEALLOCATOR || !UE_MB2_BOOKKEEPING_AT_THE_END_OF_LARGEBLOCK
-	FFreeBlock* Free = new (FreePtr) FFreeBlock(LocalPageSize, InBinSize, InPoolIndex, Allocator.CurrentCanary);
-	check(IsAligned(Free, LocalPageSize));
+	FFreeBlock* Free = new (FreePtr) FFreeBlock(GMB2PageSize, InBinSize, InPoolIndex, Allocator.CurrentCanary);
+	check(IsAligned(Free, GMB2PageSize));
 #else
 	FFreeBlock* FreeBlockPtr = GetPoolHeaderFromPointer(FreePtr);
-	FFreeBlock* Free = new (FreeBlockPtr) FFreeBlock(LocalPageSize, InBinSize, InPoolIndex, Allocator.CurrentCanary);
+	FFreeBlock* Free = new (FreeBlockPtr) FFreeBlock(GMB2PageSize, InBinSize, InPoolIndex, Allocator.CurrentCanary);
 #endif
 
 #if UE_MB2_ALLOCATOR_STATS
-	AllocatedOSSmallPoolMemory.fetch_add((int64)LocalPageSize, std::memory_order_relaxed);
+	AllocatedOSSmallPoolMemory.fetch_add((int64)GMB2PageSize, std::memory_order_relaxed);
 #endif
 
 	FScopeLock Lock(&Allocator.ExternalAllocMutex);
 	// Create pool
-	FPoolInfo* Result = Internal::GetOrCreatePoolInfo(Allocator, Free, FPoolInfo::ECanary::FirstFreeBlockIsPtr, false);
+	FPoolInfo* Result = Internal::GetOrCreatePoolInfo(Allocator, Free, FPoolInfo::ECanary::FirstFreeBlockIsPtr);
 	Result->Link(Front);
 	Result->Taken          = 0;
 	Result->FirstFreeBlock = Free;
@@ -390,36 +391,33 @@ FMallocBinned2::FMallocBinned2()
 	static bool bOnce = false;
 	check(!bOnce); // this is now a singleton-like thing and you cannot make multiple copies
 	bOnce = true;
+
+	FMemory::Memcpy(SmallBinSizes, SmallBinSizesInternal);
 	
-	static_assert(sizeof(FFreeBlock) <= SmallBinSizes[0], "sizeof(FFreeBlock)  must be fit in smallest allocation size handled by FMallocBinned2.");
-	static_assert(sizeof(FMallocBinned2::FBundleNode) <= SmallBinSizes[0], "sizeof(FBundleNode) must fit in smallest allocation size handled by FMallocBinned2.");
+	static_assert(sizeof(FFreeBlock) <= SmallBinSizesInternal[0], "sizeof(FFreeBlock)  must be fit in smallest allocation size handled by FMallocBinned2.");
+	static_assert(sizeof(FMallocBinned2::FBundleNode) <= SmallBinSizesInternal[0], "sizeof(FBundleNode) must fit in smallest allocation size handled by FMallocBinned2.");
 
-	for (uint32 Index = 0; Index != UE_MB2_SMALL_POOL_COUNT; ++Index)
-	{
-		const uint32 Partner = UE_MB2_SMALL_POOL_COUNT - Index - 1;
-		SmallBinSizesReversed[Index] = SmallBinSizes[Partner];
-	}
 	const FGenericPlatformMemoryConstants Constants = FPlatformMemory::GetConstants();
-	PageSize = Constants.BinnedPageSize;
-	OsAllocationGranularity = Constants.BinnedAllocationGranularity ? Constants.BinnedAllocationGranularity : PageSize;
-	NumPoolsPerPage = PageSize / sizeof(FPoolInfo);
-	PtrToPoolMapping.Init(PageSize, NumPoolsPerPage, Constants.AddressStart, Constants.AddressLimit);
+	GMB2PageSize = Constants.BinnedPageSize;
+	OsAllocationGranularity = Constants.BinnedAllocationGranularity ? Constants.BinnedAllocationGranularity : GMB2PageSize;
+	NumPoolsPerPage = GMB2PageSize / sizeof(FPoolInfo);
+	PtrToPoolMapping.Init(GMB2PageSize, NumPoolsPerPage, Constants.AddressStart, Constants.AddressLimit);
 
-	checkf(FMath::IsPowerOfTwo(PageSize), TEXT("OS page size must be a power of two"));
-	checkf(Constants.AddressLimit > PageSize, TEXT("OS address limit must be greater than the page size")); // Check to catch 32 bit overflow in AddressLimit
-	checkf(PageSize % UE_MB2_LARGE_ALLOC == 0, TEXT("OS page size must be a multiple of UE_MB2_LARGE_ALLOC"));
+	checkf(FMath::IsPowerOfTwo(GMB2PageSize), TEXT("OS page size must be a power of two"));
+	checkf(Constants.AddressLimit > GMB2PageSize, TEXT("OS address limit must be greater than the page size")); // Check to catch 32 bit overflow in AddressLimit
+	checkf(GMB2PageSize % UE_MB2_LARGE_ALLOC == 0, TEXT("OS page size must be a multiple of UE_MB2_LARGE_ALLOC"));
 
-	static_assert(SmallBinSizes[UE_MB2_SMALL_POOL_COUNT - 1] == UE_MB2_MAX_SMALL_POOL_SIZE, "UE_MB2_MAX_SMALL_POOL_SIZE must equal the largest bin size");
-	static_assert(sizeof(FMallocBinned2::FFreeBlock) <= SmallBinSizes[0], "Pool header must be able to fit into the smallest bin");
-	static_assert(UE_ARRAY_COUNT(SmallBinSizes) == UE_MB2_SMALL_POOL_COUNT, "Number of bins in SmallBinSizes must match UE_MB2_SMALL_POOL_COUNT");
-	static_assert(UE_ARRAY_COUNT(SmallBinSizes) <= 256, "Number of bins in SmallBinSizes fit in one byte");
+	static_assert(SmallBinSizesInternal[UE_MB2_SMALL_POOL_COUNT - 1] == UE_MB2_MAX_SMALL_POOL_SIZE, "UE_MB2_MAX_SMALL_POOL_SIZE must equal the largest bin size");
+	static_assert(sizeof(FMallocBinned2::FFreeBlock) <= SmallBinSizesInternal[0], "Pool header must be able to fit into the smallest bin");
+	static_assert(UE_ARRAY_COUNT(SmallBinSizesInternal) == UE_MB2_SMALL_POOL_COUNT, "Number of bins in SmallBinSizesInternal must match UE_MB2_SMALL_POOL_COUNT");
+	static_assert(UE_ARRAY_COUNT(SmallBinSizesInternal) <= 256, "Number of bins in SmallBinSizesInternal fit in one byte");
 	static_assert(sizeof(FFreeBlock) <= UE_MBC_MIN_SMALL_POOL_ALIGNMENT, "Free block struct must be small enough to fit into the smallest bin.");
 
 	// Init pool tables.
 	for (uint32 Index = 0; Index != UE_MB2_SMALL_POOL_COUNT; ++Index)
 	{
 		checkf(Index == 0 || SmallBinSizes[Index - 1] < SmallBinSizes[Index], TEXT("Small bin sizes must be strictly increasing"));
-		checkf(SmallBinSizes[Index] <= PageSize, TEXT("Small bin size must be small enough to fit into a page"));
+		checkf(SmallBinSizes[Index] <= GMB2PageSize, TEXT("Small bin size must be small enough to fit into a page"));
 		checkf(SmallBinSizes[Index] % UE_MBC_MIN_SMALL_POOL_ALIGNMENT == 0, TEXT("Small bin size must be a multiple of UE_MBC_MINIMUM_ALIGNMENT"));
 
 		SmallPoolTables[Index].BinSize = SmallBinSizes[Index];
@@ -438,13 +436,6 @@ FMallocBinned2::FMallocBinned2()
 		}
 		check(PoolIndex < 256);
 		*IndexEntry++ = uint8(PoolIndex);
-	}
-
-	// now reverse the pool sizes for cache coherency
-	for (uint32 Index = 0; Index != UE_MB2_SMALL_POOL_COUNT; ++Index)
-	{
-		const uint32 Partner = UE_MB2_SMALL_POOL_COUNT - Index - 1;
-		SmallBinSizesReversed[Index] = SmallBinSizes[Partner];
 	}
 
 	AllocateHashBuckets();
@@ -620,7 +611,7 @@ void* FMallocBinned2::MallocExternalLarge(SIZE_T Size, uint32 Alignment)
 	Size = Align(FMath::Max((SIZE_T)1, Size), Alignment);
 
 	checkf(FMath::IsPowerOfTwo(Alignment), TEXT("Invalid Malloc alignment: '%u' is not a power of two"), Alignment);
-	checkf(Alignment <= PageSize, TEXT("Invalid Malloc alignment: '%u' is greater than the page size '%u'"), Alignment, PageSize);
+	checkf(Alignment <= GMB2PageSize, TEXT("Invalid Malloc alignment: '%u' is greater than the page size '%u'"), Alignment, GMB2PageSize);
 	checkf(IsSupportedSize(Size), TEXT("Invalid Malloc size: '%" SIZE_T_FMT "'"), Size);
 
 	const SIZE_T AlignedSize = Align(Size, OsAllocationGranularity);
@@ -642,11 +633,11 @@ void* FMallocBinned2::MallocExternalLarge(SIZE_T Size, uint32 Alignment)
 			OutOfMemory(AlignedSize);
 		}
 
-		Pool = Internal::GetOrCreatePoolInfo(*this, Result, FPoolInfo::ECanary::FirstFreeBlockIsOSAllocSize, false);
+		Pool = Internal::GetOrCreatePoolInfo(*this, Result, FPoolInfo::ECanary::FirstFreeBlockIsOSAllocSize);
 	}
 
 	UE_CLOG(!IsAligned(Result, Alignment) ,LogMemory, Fatal, TEXT("FMallocBinned2 alignment was too large for OS. Alignment=%d   Ptr=%p"), Alignment, Result);
-	check(IsAligned(Result, PageSize) && IsOSAllocation(Result));
+	check(IsAligned(Result, GMB2PageSize) && IsOSAllocation(Result));
 
 #if UE_MB2_ALLOCATOR_STATS
 	AllocatedLargePoolMemory.fetch_add(Size, std::memory_order_relaxed);
@@ -748,7 +739,7 @@ void* FMallocBinned2::ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignmen
 	NewSize = Align(FMath::Max((SIZE_T)1, NewSize), Alignment);
 
 	checkf(FMath::IsPowerOfTwo(Alignment), TEXT("Invalid Realloc alignment: '%u' is not a power of two"), Alignment);
-	checkf(Alignment <= PageSize, TEXT("Invalid Realloc alignment: '%u' is greater than the page size '%u'"), Alignment, PageSize);
+	checkf(Alignment <= GMB2PageSize, TEXT("Invalid Realloc alignment: '%u' is greater than the page size '%u'"), Alignment, GMB2PageSize);
 	checkf(IsSupportedSize(NewSize), TEXT("Invalid Realloc size: '%" SIZE_T_FMT "'"), NewSize);
 
 #if UE_MB2_ALLOCATOR_STATS
@@ -943,7 +934,7 @@ void FMallocBinned2::DumpAllocatorStats(class FOutputDevice& Ar)
 	const uint64 OSPageAllocatorCachedFreeSize           = CachedOSPageAllocator.GetCachedFreeTotal();
 
 	Ar.Logf(TEXT("FMallocBinned2 Mem report"));
-	Ar.Logf(TEXT("Constants.BinnedPageSize = %d"), int32(PageSize));
+	Ar.Logf(TEXT("Constants.BinnedPageSize = %d"), int32(GMB2PageSize));
 	Ar.Logf(TEXT("Constants.BinnedAllocationGranularity = %d"), int32(OsAllocationGranularity));
 	Ar.Logf(TEXT("Small Pool Allocations: %fmb  (including bin size padding)"), ((double)TotalAllocatedSmallPoolMemory) / (1024.0f * 1024.0f));
 	Ar.Logf(TEXT("Small Pool OS Allocated: %fmb"), ((double)AllocatedOSSmallPoolMemory.load(std::memory_order_relaxed)) / (1024.0f * 1024.0f));

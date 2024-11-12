@@ -4,7 +4,7 @@
 
 #include "CoreTypes.h"
 
-#if PLATFORM_64BITS && PLATFORM_HAS_FPlatformVirtualMemoryBlock
+#if PLATFORM_HAS_FPlatformVirtualMemoryBlock
 #include "HAL/Allocators/CachedOSPageAllocator.h"
 #include "HAL/Allocators/PooledVirtualMemoryAllocator.h"
 #include "HAL/CriticalSection.h"
@@ -94,8 +94,8 @@ public:
 	{
 		enum class ECanary : uint32
 		{
-			LargeUnassigned = 0x39431234,
-			LargeAssigned = 0x17ea5678,
+			Unassigned = 0x39431234,
+			Assigned = 0x17ea5678,
 		};
 
 		FPoolInfo();
@@ -116,8 +116,8 @@ public:
 		void SetOSAllocationSize(uint32 InRequestedBytes);
 		void SetOSAllocationSizes(uint32 InRequestedBytes, UPTRINT InCommittedBytes, uint32 InVMSizeDivVirtualSizeAlignment);
 
-	private:
 		ECanary	Canary;
+	private:
 		uint32 AllocSize;						// Number of bytes allocated
 		uint32 VMSizeDivVirtualSizeAlignment;	// Number of VM bytes allocated aligned for OS
 		uint32 CommitSize;						// Number of bytes committed by the OS
@@ -136,8 +136,8 @@ private:
 		//uint32 BlockSize;					// Size of a block. A block contains N bins in a way to minimize tail memory waste
 		uint32 NumMemoryPagesPerBlock;		// Num memory pages needed to allocate one block. 
 
-		FBitTree BlocksAllocatedBits;		// One bits in here mean the virtual memory is committed
-		FBitTree BlocksExhaustedBits;		// One bit in here means the pool is completely full
+		FBitTree BlocksAllocatedBits;		// A bit per per block, one indicates a committed block
+		FBitTree BlocksExhaustedBits;		// One here means that the block is completely full
 
 		uint32 NumEverUsedBlocks;
 		FPoolInfoSmall** PoolInfos;			// Book keeping info about every allocated area for this bin's pool
@@ -304,12 +304,12 @@ public:
 			if (Lists)
 			{
 				const uint32 PoolIndex = BoundSizeToPoolIndex(Size, MemSizeToPoolIndex);
-				const uint32 BinSize = PoolIndexToBinSize(PoolIndex);
 				Result = Lists->Malloc(PoolIndex);
 #if UE_MB3_ALLOCATOR_STATS
 				if (Result)
 				{
 					SmallPoolTables[PoolIndex].HeadEndAlloc(Size);
+					const uint32 BinSize = PoolIndexToBinSize(PoolIndex);
 					Lists->AllocatedMemory += BinSize;
 				}
 #endif
@@ -395,7 +395,7 @@ public:
 			if (Lists)
 			{
 				const int32 BinSize = PoolIndexToBinSize(PoolIndex);
-				if (Lists->Free(Ptr, PoolIndex, BinSize))
+				if (Lists->Free(Ptr, PoolIndex, BinSize))	//TODO: move BinSize into the FPerThreadFreeBlockLists list itself to avoid doing a lookup here
 				{
 #if UE_MB3_ALLOCATOR_STATS
 					SmallPoolTables[PoolIndex].HeadEndFree();
@@ -405,7 +405,7 @@ public:
 				}
 			}
 		}
-		FreeExternal(Ptr);
+		FreeExternal(Ptr, PoolIndex);
 	}
 
 	FORCEINLINE bool GetSmallAllocationSize(void* Ptr, SIZE_T& SizeOut) const
@@ -441,7 +441,7 @@ public:
 
 	CORE_API void* MallocExternal(SIZE_T Size, uint32 Alignment);
 	CORE_API void* ReallocExternal(void* Ptr, SIZE_T NewSize, uint32 Alignment);
-	CORE_API void FreeExternal(void *Ptr);
+	CORE_API void FreeExternal(void *Ptr, uint64 PoolIndex);
 
 	CORE_API virtual void GetAllocatorStats( FGenericMemoryStats& out_Stats ) override;
 	/** Dumps current allocator stats to the log. */
@@ -449,7 +449,7 @@ public:
 	
 	// +1 enables PoolIndexToBinSize(~0u / -1) dummy access that helps avoid PoolIndex == 0 branching in Realloc(),
 	// see ((!PoolIndex) | (NewSize > PoolIndexToBinSize(static_cast<uint32>(PoolIndex - 1)))
-	static uint16 SmallBinSizesReversedShifted[UE_MB3_SMALL_POOL_COUNT + 1]; // this is reversed to get the smallest elements on our main cache line
+	static uint16 SmallBinSizesShifted[UE_MB3_SMALL_POOL_COUNT + 1];
 	static FMallocBinned3* MallocBinned3;
 
 #if !BINNED3_USE_SEPARATE_VM_PER_POOL
@@ -466,7 +466,7 @@ public:
 
 	FORCEINLINE uint32 PoolIndexToBinSize(uint32 PoolIndex) const
 	{
-		return uint32(SmallBinSizesReversedShifted[UE_MB3_SMALL_POOL_COUNT - PoolIndex - 1]) << UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT;
+		return uint32(SmallBinSizesShifted[PoolIndex + 1]) << UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT;
 	}
 
 	void FreeBundles(FBundleNode* Bundles, uint32 PoolIndex);
@@ -490,5 +490,5 @@ PRAGMA_RESTORE_UNSAFE_TYPECAST_WARNINGS
 		#include "FMemory.inl" // IWYU pragma: export
 	#endif
 #endif
-#endif
 
+#endif	//~PLATFORM_HAS_FPlatformVirtualMemoryBlock

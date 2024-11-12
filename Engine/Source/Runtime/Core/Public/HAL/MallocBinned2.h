@@ -27,10 +27,10 @@ struct FGenericMemoryStats;
 #define UE_MB2_LARGE_ALLOC					65536		// Alignment of OS-allocated pointer - pool-allocated pointers will have a non-aligned pointer
 
 #if AGGRESSIVE_MEMORY_SAVING
-#	define UE_MB2_MAX_SMALL_POOL_SIZE		(13104)		// Maximum bin size in SmallBinSizes in cpp file
+#	define UE_MB2_MAX_SMALL_POOL_SIZE		(13104)		// Maximum bin size in SmallBinSizesInternal in cpp file
 #	define UE_MB2_SMALL_POOL_COUNT			48
 #else
-#	define UE_MB2_MAX_SMALL_POOL_SIZE		(32768-16)	// Maximum bin size in SmallBinSizes in cpp file
+#	define UE_MB2_MAX_SMALL_POOL_SIZE		(32768-16)	// Maximum bin size in SmallBinSizesInternal in cpp file
 #	define UE_MB2_SMALL_POOL_COUNT			51
 #endif
 
@@ -545,9 +545,8 @@ public:
 	/** Dumps current allocator stats to the log. */
 	CORE_API virtual void DumpAllocatorStats(class FOutputDevice& Ar) override;
 	
-	static CORE_API uint16 SmallBinSizesReversed[UE_MB2_SMALL_POOL_COUNT]; // this is reversed to get the smallest elements on our main cache line
+	static CORE_API uint16 SmallBinSizes[UE_MB2_SMALL_POOL_COUNT];
 	static CORE_API FMallocBinned2* MallocBinned2;
-	static CORE_API uint32 PageSize;
 	// Mapping of sizes to small table indices
 	static CORE_API uint8 MemSizeToPoolIndex[1 + (UE_MB2_MAX_SMALL_POOL_SIZE >> UE_MBC_MIN_SMALL_POOL_ALIGNMENT_SHIFT)];
 
@@ -556,7 +555,7 @@ public:
 
 	FORCEINLINE uint32 PoolIndexToBinSize(uint32 PoolIndex) const
 	{
-		return SmallBinSizesReversed[UE_MB2_SMALL_POOL_COUNT - PoolIndex - 1];
+		return SmallBinSizes[PoolIndex];
 	}
 
 	void FreeBundles(FBundleNode* Bundles, uint32 PoolIndex);
