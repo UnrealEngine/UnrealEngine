@@ -869,7 +869,7 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 				bool bTaskReady = true;
 				for (const FPCGGraphTaskInput& Input : InCompiledTasks[Successor].Inputs)
 				{
-					if (RemainingTasks.Contains(Input.TaskId))
+					if (RemainingTasks.Contains(Input.TaskId) || ReadyTasks.Contains(Input.TaskId))
 					{
 						bTaskReady = false;
 						break;
