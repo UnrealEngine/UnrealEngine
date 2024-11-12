@@ -394,6 +394,20 @@ namespace
 }
 
 template <typename CharType>
+TJsonValueString<CharType>::TJsonValueString(const TString<CharType>& InString)
+: Value(InString)
+{
+	Type = EJson::String;
+}
+
+template <typename CharType>
+TJsonValueString<CharType>::TJsonValueString(TString<CharType>&& InString)
+: Value(MoveTemp(InString))
+{
+	Type = EJson::String;
+}
+
+template <typename CharType>
 bool TJsonValueString<CharType>::TryGetString(FString& OutString) const
 {
 	if constexpr (std::is_same_v<FString, TString<CharType>>)
@@ -469,6 +483,20 @@ struct TJsonValueNumberType<UTF8CHAR>
 		return TEXT("Utf8NumberString");
 	}
 };
+}
+
+template <typename CharType>
+ TJsonValueNumberString<CharType>::TJsonValueNumberString(const TString<CharType>& InString)
+ : Value(InString)
+ {
+	Type = EJson::Number;
+}
+
+template <typename CharType>
+ TJsonValueNumberString<CharType>::TJsonValueNumberString(TString<CharType>&& InString)
+ : Value(MoveTemp(InString))
+ {
+	Type = EJson::Number;
 }
 
 template <typename CharType>

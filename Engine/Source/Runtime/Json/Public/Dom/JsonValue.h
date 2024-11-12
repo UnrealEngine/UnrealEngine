@@ -143,8 +143,8 @@ template <typename CharType>
 class TJsonValueString : public FJsonValue
 {
 public:
-	TJsonValueString(const TString<CharType>& InString) : Value(InString) {Type = EJson::String;}
-	TJsonValueString(TString<CharType>&& InString) : Value(MoveTemp(InString)) {Type = EJson::String;}
+	JSON_API TJsonValueString(const TString<CharType>& InString);
+	JSON_API TJsonValueString(TString<CharType>&& InString);
 
 	JSON_API virtual bool TryGetString(FString& OutString) const override;	
 	JSON_API virtual bool TryGetUtf8String(FUtf8String& OutString) const override;
@@ -203,9 +203,8 @@ template <typename CharType>
 class TJsonValueNumberString : public FJsonValue
 {
 public:
-	TJsonValueNumberString(const TString<CharType>& InString) : Value(InString) { Type = EJson::Number; }
-
-	TJsonValueNumberString(TString<CharType>&& InString) : Value(MoveTemp(InString)) { Type = EJson::Number; }
+	JSON_API TJsonValueNumberString(const TString<CharType>& InString);
+	JSON_API TJsonValueNumberString(TString<CharType>&& InString);
 
 	JSON_API virtual bool TryGetString(FString& OutString) const override;	
 	JSON_API virtual bool TryGetUtf8String(FUtf8String& OutString) const override;
