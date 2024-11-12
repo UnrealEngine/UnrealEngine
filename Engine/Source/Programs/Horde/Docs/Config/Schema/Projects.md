@@ -199,7 +199,7 @@ Information about a workspace type
 
 Name | Description
 ---- | -----------
-`base` | `string`<br>Base workspace to derive from
+`base` | `string`<br>
 `cluster` | `string`<br>Name of the Perforce server cluster to use
 `serverAndPort` | `string`<br>The Perforce server and port (eg. perforce:1666)
 `userName` | `string`<br>User to log into Perforce with (defaults to buildmachine)
