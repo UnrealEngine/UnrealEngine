@@ -1,7 +1,15 @@
 @echo off
 setlocal
 
-set OPENUSD_VERSION=24.08
+rem Copyright Epic Games, Inc. All Rights Reserved.
+
+set LIBRARY_NAME=OpenUSD
+set REPOSITORY_NAME=OpenUSD
+
+set BUILD_SCRIPT_NAME=%~n0%~x0
+set BUILD_SCRIPT_DIR=%~dp0
+
+set LIBRARY_VERSION=24.08
 
 rem This path may be adjusted to point to wherever the OpenUSD source is
 rem located. It is typically obtained by either downloading a zip/tarball of
@@ -13,7 +21,7 @@ rem next to this build script:
 rem     git apply <build script dir>/OpenUSD_v2408_*.patch
 rem Note also that this path may be emitted as part of OpenUSD error messages,
 rem so it is suggested that it not reveal any sensitive information.
-set OPENUSD_SOURCE_LOCATION=C:\OpenUSD_src
+set OPENUSD_SOURCE_LOCATION=C:\%REPOSITORY_NAME%_src
 
 rem Set as VS2015 for backwards compatibility even though VS2022 is used
 rem when building.
@@ -21,15 +29,15 @@ set COMPILER_VERSION_NAME=VS2015
 set TOOLCHAIN_NAME=vc14
 set ARCH_NAME=x64
 
-set UE_ENGINE_LOCATION=%~dp0\..\..\..\..\..\..
+set UE_ENGINE_LOCATION=%BUILD_SCRIPT_DIR%\..\..\..\..\..\..
 
 set UE_THIRD_PARTY_LOCATION=%UE_ENGINE_LOCATION%\Source\ThirdParty
 set TBB_LOCATION=%UE_THIRD_PARTY_LOCATION%\Intel\TBB\IntelTBB-2019u8
 set TBB_INCLUDE_LOCATION=%TBB_LOCATION%\include
 set TBB_LIB_LOCATION=%TBB_LOCATION%\lib\Win64\%TOOLCHAIN_NAME%
-set BOOST_LOCATION=%UE_THIRD_PARTY_LOCATION%\Boost\boost-1_82_0
+set BOOST_LOCATION=%UE_THIRD_PARTY_LOCATION%\Boost\Deploy\boost-1.85.0
 set BOOST_INCLUDE_LOCATION=%BOOST_LOCATION%\include
-set BOOST_LIB_LOCATION=%BOOST_LOCATION%\lib\Win64
+set BOOST_LIB_LOCATION=%BOOST_LOCATION%\%COMPILER_VERSION_NAME%\%ARCH_NAME%\lib
 set IMATH_LOCATION=%UE_THIRD_PARTY_LOCATION%\Imath\Deploy\Imath-3.1.9
 set IMATH_LIB_LOCATION=%IMATH_LOCATION%\%COMPILER_VERSION_NAME%\%ARCH_NAME%\lib
 set IMATH_CMAKE_LOCATION=%IMATH_LIB_LOCATION%\cmake\Imath
@@ -49,14 +57,13 @@ set PYTHON_SOURCE_LOCATION=%UE_THIRD_PARTY_LOCATION%\Python3\Win64
 set PYTHON_INCLUDE_LOCATION=%PYTHON_SOURCE_LOCATION%\include
 set PYTHON_LIBRARY_LOCATION=%PYTHON_SOURCE_LOCATION%\libs\python311.lib
 
-set UE_MODULE_USD_LOCATION=%~dp0
+set UE_MODULE_USD_LOCATION=%BUILD_SCRIPT_DIR%
 
 set BUILD_LOCATION=%UE_MODULE_USD_LOCATION%\Intermediate
 
 rem OpenUSD build products are written into a deployment directory and must
 rem then be manually copied from there into place.
-set INSTALL_LOCATION=%BUILD_LOCATION%\Deploy\OpenUSD-%OPENUSD_VERSION%
-set INSTALL_INCLUDE_LOCATION=%INSTALL_LOCATION%\include
+set INSTALL_LOCATION=%BUILD_LOCATION%\Deploy\%REPOSITORY_NAME%-%LIBRARY_VERSION%
 
 if exist %BUILD_LOCATION% (
     rmdir %BUILD_LOCATION% /S /Q)
@@ -64,8 +71,11 @@ if exist %BUILD_LOCATION% (
 mkdir %BUILD_LOCATION%
 pushd %BUILD_LOCATION%
 
-echo Configuring build for OpenUSD version %OPENUSD_VERSION%...
+set NUM_CPU=8
+
+echo Configuring build for %LIBRARY_NAME% version %LIBRARY_VERSION%...
 cmake -G "Visual Studio 17 2022" %OPENUSD_SOURCE_LOCATION%^
+    -A %ARCH_NAME%^
     -DCMAKE_INSTALL_PREFIX="%INSTALL_LOCATION%"^
     -DCMAKE_PREFIX_PATH="%IMATH_CMAKE_LOCATION%;%MATERIALX_CMAKE_LOCATION%"^
     -DTBB_INCLUDE_DIR="%TBB_INCLUDE_LOCATION%"^
@@ -95,11 +105,11 @@ cmake -G "Visual Studio 17 2022" %OPENUSD_SOURCE_LOCATION%^
     -DCMAKE_CXX_FLAGS="/Zm150 /DBOOST_ALL_NO_LIB"
 if %errorlevel% neq 0 exit /B %errorlevel%
 
-echo Building OpenUSD for Release...
-cmake --build . --config Release -j8
+echo Building %LIBRARY_NAME% for Release...
+cmake --build . --config Release -j%NUM_CPU%
 if %errorlevel% neq 0 exit /B %errorlevel%
 
-echo Installing OpenUSD for Release...
+echo Installing %LIBRARY_NAME% for Release...
 cmake --install . --config Release
 if %errorlevel% neq 0 exit /B %errorlevel%
 
@@ -118,13 +128,13 @@ if exist "%INSTALL_LIB_LOCATION%\*.pdb" (
     move "%INSTALL_LIB_LOCATION%\*.pdb" "%INSTALL_BIN_LOCATION%"
 )
 
-echo Moving built-in OpenUSD plugins to UsdResources plugins directory...
+echo Moving built-in %LIBRARY_NAME% plugins to UsdResources plugins directory...
 set INSTALL_RESOURCES_LOCATION=%INSTALL_LOCATION%\Resources\UsdResources\Win64
 set INSTALL_RESOURCES_PLUGINS_LOCATION=%INSTALL_RESOURCES_LOCATION%\plugins
 mkdir %INSTALL_RESOURCES_LOCATION%
 move "%INSTALL_LIB_LOCATION%\usd" "%INSTALL_RESOURCES_PLUGINS_LOCATION%"
 
-echo Moving OpenUSD plugin shared libraries to bin directory...
+echo Moving %LIBRARY_NAME% plugin shared libraries to bin directory...
 set INSTALL_PLUGIN_LOCATION=%INSTALL_LOCATION%\plugin
 set INSTALL_PLUGIN_USD_LOCATION=%INSTALL_PLUGIN_LOCATION%\usd
 move "%INSTALL_PLUGIN_USD_LOCATION%\*.dll" "%INSTALL_BIN_LOCATION%"
@@ -132,13 +142,13 @@ if exist "%INSTALL_PLUGIN_USD_LOCATION%\*.pdb" (
     move "%INSTALL_PLUGIN_USD_LOCATION%\*.pdb" "%INSTALL_BIN_LOCATION%"
 )
 
-echo Moving OpenUSD plugin import libraries to lib directory...
+echo Moving %LIBRARY_NAME% plugin import libraries to lib directory...
 move "%INSTALL_PLUGIN_USD_LOCATION%\*.lib" "%INSTALL_LIB_LOCATION%"
 
-echo Removing top-level OpenUSD plugins plugInfo.json file...
+echo Removing top-level %LIBRARY_NAME% plugins plugInfo.json file...
 del "%INSTALL_PLUGIN_USD_LOCATION%\plugInfo.json"
 
-echo Moving OpenUSD plugin resource directories to UsdResources plugins directory
+echo Moving %LIBRARY_NAME% plugin resource directories to UsdResources plugins directory
 move "%INSTALL_PLUGIN_USD_LOCATION%\hdStorm" "%INSTALL_RESOURCES_PLUGINS_LOCATION%"
 move "%INSTALL_PLUGIN_USD_LOCATION%\hioAvif" "%INSTALL_RESOURCES_PLUGINS_LOCATION%"
 move "%INSTALL_PLUGIN_USD_LOCATION%\sdrGlslfx" "%INSTALL_RESOURCES_PLUGINS_LOCATION%"

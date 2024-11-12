@@ -2,7 +2,13 @@
 
 set -e
 
-OPENUSD_VERSION=24.08
+LIBRARY_NAME=OpenUSD
+REPOSITORY_NAME=OpenUSD
+
+BUILD_SCRIPT_NAME="$(basename $BASH_SOURCE)"
+BUILD_SCRIPT_DIR=`cd $(dirname "$BASH_SOURCE"); pwd`
+
+LIBRARY_VERSION=24.08
 
 # This path may be adjusted to point to wherever the OpenUSD source is located.
 # It is typically obtained by either downloading a zip/tarball of the source
@@ -14,21 +20,19 @@ OPENUSD_VERSION=24.08
 #     git apply <build script dir>/OpenUSD_v2408_*.patch
 # Note also that this path may be emitted as part of OpenUSD error messages, so
 # it is suggested that it not reveal any sensitive information.
-OPENUSD_SOURCE_LOCATION="/tmp/OpenUSD_src"
+OPENUSD_SOURCE_LOCATION="/tmp/${REPOSITORY_NAME}_src"
 
 ARCH_NAME=x86_64-unknown-linux-gnu
 
-SCRIPT_DIR=`cd -- "$( dirname -- "${BASH_SOURCE[0]}" )" &> /dev/null && pwd`
-
-UE_ENGINE_LOCATION=`cd $SCRIPT_DIR/../../../../../..; pwd`
+UE_ENGINE_LOCATION=`cd $BUILD_SCRIPT_DIR/../../../../../..; pwd`
 
 UE_THIRD_PARTY_LOCATION="$UE_ENGINE_LOCATION/Source/ThirdParty"
 TBB_LOCATION="$UE_THIRD_PARTY_LOCATION/Intel/TBB/IntelTBB-2019u8"
 TBB_INCLUDE_LOCATION="$TBB_LOCATION/include"
 TBB_LIB_LOCATION="$TBB_LOCATION/lib/Linux"
-BOOST_LOCATION="$UE_THIRD_PARTY_LOCATION/Boost/boost-1_82_0"
+BOOST_LOCATION="$UE_THIRD_PARTY_LOCATION/Boost/Deploy/boost-1.85.0"
 BOOST_INCLUDE_LOCATION="$BOOST_LOCATION/include"
-BOOST_LIB_LOCATION="$BOOST_LOCATION/lib/Unix/$ARCH_NAME"
+BOOST_LIB_LOCATION="$BOOST_LOCATION/Unix/$ARCH_NAME/lib"
 IMATH_LOCATION="$UE_THIRD_PARTY_LOCATION/Imath/Deploy/Imath-3.1.9"
 IMATH_LIB_LOCATION="$IMATH_LOCATION/Unix/$ARCH_NAME"
 IMATH_CMAKE_LOCATION="$IMATH_LIB_LOCATION/lib/cmake/Imath"
@@ -48,13 +52,13 @@ PYTHON_SOURCE_LOCATION="$UE_THIRD_PARTY_LOCATION/Python3/Linux"
 PYTHON_INCLUDE_LOCATION="$PYTHON_SOURCE_LOCATION/include"
 PYTHON_LIBRARY_LOCATION="$PYTHON_SOURCE_LOCATION/lib/libpython3.11.a"
 
-UE_MODULE_USD_LOCATION=$SCRIPT_DIR
+UE_MODULE_USD_LOCATION=$BUILD_SCRIPT_DIR
 
 BUILD_LOCATION="$UE_MODULE_USD_LOCATION/Intermediate"
 
 # OpenUSD build products are written into a deployment directory and must then
 # be manually copied from there into place.
-INSTALL_LOCATION="$BUILD_LOCATION/Deploy/OpenUSD-$OPENUSD_VERSION"
+INSTALL_LOCATION="$BUILD_LOCATION/Deploy/$REPOSITORY_NAME-$LIBRARY_VERSION"
 
 rm -rf $BUILD_LOCATION
 
@@ -65,10 +69,10 @@ pushd $BUILD_LOCATION > /dev/null
 # that the toolchain is setup and verify that this name matches.
 TOOLCHAIN_NAME=v23_clang-18.1.0-rockylinux8
 
-UE_TOOLCHAIN_LOCATION="$UE_ENGINE_LOCATION/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$TOOLCHAIN_NAME/$ARCH_NAME"
+UE_TOOLCHAIN_LOCATION="$UE_ENGINE_LOCATION/Extras/ThirdPartyNotUE/SDKs/HostLinux/Linux_x64/$TOOLCHAIN_NAME"
 
-C_COMPILER="$UE_TOOLCHAIN_LOCATION/bin/clang"
-CXX_COMPILER="$UE_TOOLCHAIN_LOCATION/bin/clang++"
+C_COMPILER="$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/bin/clang"
+CXX_COMPILER="$UE_TOOLCHAIN_LOCATION/$ARCH_NAME/bin/clang++"
 
 CXX_FLAGS="-std=c++11 -fPIC -nostdinc++ -I$UE_THIRD_PARTY_LOCATION/Unix/LibCxx/include/c++/v1 -I$PYTHON_INCLUDE_LOCATION"
 CXX_LINKER="-stdlib=libc++ -L$UE_THIRD_PARTY_LOCATION/Unix/LibCxx/lib/Unix/$ARCH_NAME/ -lc++ -lc++abi $PYTHON_LIBRARY_LOCATION -lm -lc -lgcc_s -lgcc -lutil"
@@ -113,13 +117,13 @@ CMAKE_ARGS=(
 
 NUM_CPU=`grep -c ^processor /proc/cpuinfo`
 
-echo Configuring build for OpenUSD version $OPENUSD_VERSION...
-cmake -G "Unix Makefiles" $OPENUSD_SOURCE_LOCATION "${CMAKE_ARGS[@]}"
+echo Configuring Release build for $LIBRARY_NAME version $LIBRARY_VERSION...
+cmake -G "Unix Makefiles" $OPENUSD_SOURCE_LOCATION -DCMAKE_BUILD_TYPE=Release "${CMAKE_ARGS[@]}"
 
-echo Building OpenUSD for Release...
+echo Building $LIBRARY_NAME for Release...
 cmake --build . -j$NUM_CPU
 
-echo Installing OpenUSD for Release...
+echo Installing $LIBRARY_NAME for Release...
 cmake --install .
 
 popd > /dev/null
@@ -130,21 +134,21 @@ INSTALL_LIB_LOCATION="$INSTALL_LOCATION/lib"
 echo Removing command-line tools...
 rm -rf "$INSTALL_BIN_LOCATION"
 
-echo Moving built-in OpenUSD plugins to UsdResources plugins directory...
+echo Moving built-in $LIBRARY_NAME plugins to UsdResources plugins directory...
 INSTALL_RESOURCES_LOCATION="$INSTALL_LOCATION/Resources/UsdResources/Linux"
 INSTALL_RESOURCES_PLUGINS_LOCATION="$INSTALL_RESOURCES_LOCATION/plugins"
 mkdir -p $INSTALL_RESOURCES_LOCATION
 mv "$INSTALL_LIB_LOCATION/usd" "$INSTALL_RESOURCES_PLUGINS_LOCATION"
 
-echo Moving OpenUSD plugin shared libraries to lib directory...
+echo Moving $LIBRARY_NAME plugin shared libraries to lib directory...
 INSTALL_PLUGIN_LOCATION="$INSTALL_LOCATION/plugin"
 INSTALL_PLUGIN_USD_LOCATION="$INSTALL_PLUGIN_LOCATION/usd"
 mv $INSTALL_PLUGIN_USD_LOCATION/*.so "$INSTALL_LIB_LOCATION"
 
-echo Removing top-level OpenUSD plugins plugInfo.json file...
+echo Removing top-level $LIBRARY_NAME plugins plugInfo.json file...
 rm -f "$INSTALL_PLUGIN_USD_LOCATION/plugInfo.json"
 
-echo Moving OpenUSD plugin resource directories to UsdResources plugins directory
+echo Moving $LIBRARY_NAME plugin resource directories to UsdResources plugins directory
 mv "$INSTALL_PLUGIN_USD_LOCATION/hioAvif" "$INSTALL_RESOURCES_PLUGINS_LOCATION"
 mv "$INSTALL_PLUGIN_USD_LOCATION/sdrGlslfx" "$INSTALL_RESOURCES_PLUGINS_LOCATION"
 mv "$INSTALL_PLUGIN_USD_LOCATION/usdAbc" "$INSTALL_RESOURCES_PLUGINS_LOCATION"
