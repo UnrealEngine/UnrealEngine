@@ -33,6 +33,7 @@ public class CoreUObject : ModuleRules
 			new string[]
 			{
 				"TargetPlatform",
+				"ApplicationCore",
 			}
 		);
 
