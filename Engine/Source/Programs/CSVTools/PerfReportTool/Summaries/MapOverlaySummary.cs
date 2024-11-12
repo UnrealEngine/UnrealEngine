@@ -99,7 +99,7 @@ namespace PerfSummaries
 			}
 			else
 			{
-				transform = Array.ConvertAll(transformtext.Split(',', StringSplitOptions.RemoveEmptyEntries), float.Parse);
+				transform = Array.ConvertAll(transformtext.Split(' ', StringSplitOptions.RemoveEmptyEntries), float.Parse);
 			}
 
 			title = element.GetSafeAttribute(vars, "title", "Events");
