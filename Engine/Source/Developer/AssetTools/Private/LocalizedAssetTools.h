@@ -29,6 +29,8 @@ public:
 
 	virtual void OpenLocalizedVariantsListMessageDialog(const FText& Header, const FText& Message, const TArray<FText>& FileList) const override;
 
+	virtual ELocalizedVariantsInclusion OpenIncludeLocalizedVariantsListDialog( const TArray<FText>& FileList, ELocalizedVariantsInclusion RecommendedBehavior = ELocalizedVariantsInclusion::Include, bool bAllowOperationCanceling = true, ELocalizedVariantsInclusion UnattendedDefaultBehavior = ELocalizedVariantsInclusion::Exclude) const override;
+
 	virtual const FText& GetRevisionControlIsNotAvailableWarningText() const override;
 
 	virtual const FText& GetFilesNeedToBeOnDiskWarningText() const override;

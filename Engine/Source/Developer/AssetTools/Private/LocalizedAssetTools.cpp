@@ -11,13 +11,144 @@
 #include "ISourceControlModule.h"
 #include "ISourceControlProvider.h"
 #include "Logging/LogMacros.h"
+#include "Misc/App.h"
 #include "Misc/MessageDialog.h"
 #include "SFileListReportDialog.h"
 #include "SourceControlHelpers.h"
 #include "SourceControlPreferences.h"
 #include "UObject/UObjectGlobals.h"
+#include "Widgets/Input/SButton.h"
 
 #define LOCTEXT_NAMESPACE "LocalizedAssetTools"
+
+class SIncludeLocalizedVariantsDialog : public SFileListReportDialog
+{
+private:
+	bool bAllowOperationCanceling = true;
+	ELocalizedVariantsInclusion RecommendedBehavior = ELocalizedVariantsInclusion::Include;
+	ELocalizedVariantsInclusion Result = ELocalizedVariantsInclusion::Include;
+
+public:
+	static ELocalizedVariantsInclusion OpenIncludeListDialog(const FText& InTitle, const FText& InHeader, const TArray<FText>& InFiles, ELocalizedVariantsInclusion RecommendedBehavior = ELocalizedVariantsInclusion::Include, bool bAllowOperationCanceling = true, ELocalizedVariantsInclusion UnattendedDefaultBehavior = ELocalizedVariantsInclusion::Exclude)
+	{
+		// Make sure that if bAllowOperationCanceling is false then the default behavior should never be "Cancel".
+		ensureAlways(bAllowOperationCanceling || (!bAllowOperationCanceling && RecommendedBehavior != ELocalizedVariantsInclusion::Cancel));
+
+		if (FApp::IsUnattended() || GIsRunningUnattendedScript)
+		{
+			return UnattendedDefaultBehavior;
+		}
+
+		TSharedRef<SIncludeLocalizedVariantsDialog> FileListReportDialogRef = SNew(SIncludeLocalizedVariantsDialog).Header(InHeader).Files(InFiles);
+
+		FileListReportDialogRef->bAllowOperationCanceling = bAllowOperationCanceling;
+		FileListReportDialogRef->RecommendedBehavior = RecommendedBehavior;
+		FileListReportDialogRef->Result = RecommendedBehavior;
+
+		FileListReportDialogRef->bOpenAsModal = true;
+		FileListReportDialogRef->bAllowTitleBarX = bAllowOperationCanceling;
+		FileListReportDialogRef->Title = InTitle;
+		CreateWindow(FileListReportDialogRef);
+
+		// Modal window is closed so the result should be accessible now
+
+		return FileListReportDialogRef->Result;
+	}
+
+protected:
+	FReply OnIncludeSelected()
+	{
+		Result = ELocalizedVariantsInclusion::Include;
+		return CloseWindow();
+	}
+
+	FReply OnExcludeSelected()
+	{
+		Result = ELocalizedVariantsInclusion::Exclude;
+		return CloseWindow();
+	}
+
+	FReply OnCancelSelected()
+	{
+		Result = ELocalizedVariantsInclusion::Cancel;
+		return CloseWindow();
+	}
+
+	virtual void OnClosedWithTitleBarX(const TSharedRef<SWindow>& Window)
+	{
+		if (bAllowOperationCanceling)
+		{
+			Result = ELocalizedVariantsInclusion::Cancel;
+		}
+
+		// Otherwise, Result is already defined, let's use that value
+	}
+
+	virtual TSharedRef<SHorizontalBox> ConstructButtons(const FArguments& InArgs) override
+	{
+		TSharedRef<SHorizontalBox> HorizontalBox = SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(4, 0)
+			.HAlign(HAlign_Right)
+			[
+				SNew(SButton)
+					.OnClicked(this, &SIncludeLocalizedVariantsDialog::OnIncludeSelected)
+					.Text(LOCTEXT("IncludeLocalizedVariantsDialogIncludeButtonText", "Include"))
+					.ButtonStyle(FAppStyle::Get(), RecommendedBehavior == ELocalizedVariantsInclusion::Include ? "FlatButton.Primary" : "FlatButton.Default")
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(4, 0)
+			.HAlign(HAlign_Right)
+			[
+				SNew(SButton)
+					.OnClicked(this, &SIncludeLocalizedVariantsDialog::OnExcludeSelected)
+					.Text(LOCTEXT("IncludeLocalizedVariantsDialogExcludeButtonText", "Exclude"))
+					.ButtonStyle(FAppStyle::Get(), RecommendedBehavior == ELocalizedVariantsInclusion::Exclude ? "FlatButton.Primary" : "FlatButton.Default")
+			];
+
+		if (bAllowOperationCanceling)
+		{
+			HorizontalBox->AddSlot()
+				.AutoWidth()
+				.Padding(4, 0)
+				.HAlign(HAlign_Right)
+				[
+					SNew(SButton)
+						.OnClicked(this, &SIncludeLocalizedVariantsDialog::OnCancelSelected)
+						.Text(LOCTEXT("IncludeLocalizedVariantsDialogCancelButtonText", "Cancel"))
+						.ButtonStyle(FAppStyle::Get(), RecommendedBehavior == ELocalizedVariantsInclusion::Cancel ? "FlatButton.Primary" : "FlatButton.Default")
+				];
+		}
+
+		return HorizontalBox;
+	}
+
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override
+	{
+		if (InKeyEvent.GetKey() == EKeys::Enter)
+		{
+			switch (RecommendedBehavior)
+			{
+			case ELocalizedVariantsInclusion::Include:
+				return OnIncludeSelected();
+			case ELocalizedVariantsInclusion::Exclude:
+				return OnExcludeSelected();
+			case ELocalizedVariantsInclusion::Cancel:
+			default:
+				return OnCancelSelected();
+				break;
+			}
+		}
+		else if(InKeyEvent.GetKey() == EKeys::Escape)
+		{
+			return OnCancelSelected();
+		}
+
+		return SFileListReportDialog::OnKeyDown(MyGeometry, InKeyEvent);
+	}
+};
 
 FLocalizedAssetTools::FLocalizedAssetTools() : 
 	RevisionControlIsNotAvailableWarningText(LOCTEXT("RevisionControlIsRequiredToChangeLocalizableAssets", "Revision Control is required to move/rename/delete localizable assets for this project and it is currently not accessible."))
@@ -210,8 +341,8 @@ ELocalizedAssetsResult FLocalizedAssetTools::GetLocalizedVariants(const TArray<F
 void FLocalizedAssetTools::OpenRevisionControlRequiredDialog() const
 {
 	FText WarningText = RevisionControlIsNotAvailableWarningText;
-	const FText AvoidWarningText = LOCTEXT("HowToFixRevisionControlIsRequiredToChangeLocalizableAssets", "If you want to disable this project option, it is located under:\n\tProject Settings/\n\tEditor/\n\tRevision Control/\n\tRequires Revision Control To Rename Localizable Assets\n\nThis option is there to prevent breaking paths between a source asset and its localized variants if they are not on disk.");
-	FMessageDialog::Open(EAppMsgType::Ok, WarningText.Format(LOCTEXT("RevisionControlIsRequiredToChangeLocalizableAssetsDialog", "{0}\n\n{1}"), WarningText, AvoidWarningText));
+	const FText AvoidWarningText = LOCTEXT("HowToFixRevisionControlIsRequiredToManageLocalizableAssets", "If you want to disable this project option, it is located under:\n\tProject Settings/\n\tEditor/\n\tRevision Control/\n\tRequires Revision Control To Manage Localizable Assets\n\nThis option is there to prevent breaking paths between a source asset and its localized variants if they are not on disk.");
+	FMessageDialog::Open(EAppMsgType::Ok, WarningText.Format(LOCTEXT("RevisionControlIsRequiredToManageLocalizableAssetsDialog", "{0}\n\n{1}"), WarningText, AvoidWarningText));
 }
 
 void FLocalizedAssetTools::OpenFilesInRevisionControlRequiredDialog(const TArray<FText>& FileList) const
@@ -223,7 +354,17 @@ void FLocalizedAssetTools::OpenFilesInRevisionControlRequiredDialog(const TArray
 
 void FLocalizedAssetTools::OpenLocalizedVariantsListMessageDialog(const FText& Header, const FText& Message, const TArray<FText>& FileList) const
 {
-	SFileListReportDialog::OpenDialog(Header, Message, FileList, true);
+	SFileListReportDialog::OpenListDialog(Header, Message, FileList, true);
+}
+
+ELocalizedVariantsInclusion FLocalizedAssetTools::OpenIncludeLocalizedVariantsListDialog(const TArray<FText>& FileList, ELocalizedVariantsInclusion RecommendedBehavior /*= ELocalizedVariantsInclusion::Include*/, bool bAllowOperationCanceling /*= true*/, ELocalizedVariantsInclusion UnattendedDefaultBehavior /*= ELocalizedVariantsInclusion::Exclude*/) const
+{
+	return SIncludeLocalizedVariantsDialog::OpenIncludeListDialog(LOCTEXT("IncludeLocalizedVariantsDialogTitle", "Include Localized Variants"),
+		LOCTEXT("IncludeLocalizedVariantsDialogHeader", "The current operation could also apply to the following localized variants (or source asset). Do you want to include them in the current operation ?"),
+		FileList,
+		RecommendedBehavior,
+		bAllowOperationCanceling,
+		UnattendedDefaultBehavior);
 }
 
 const FText& FLocalizedAssetTools::GetRevisionControlIsNotAvailableWarningText() const

@@ -30,6 +30,16 @@ enum class ELocalizedAssetsResult : uint8
 	RevisionControlNotAvailable,
 };
 
+enum class ELocalizedVariantsInclusion : uint8
+{
+	/** Include localized variants (and possibly source assets) to an operation */
+	Include,
+	/** Exclude localized variants (or related source asset) from an operation */
+	Exclude,
+	/** Cancel the current operation if the user do not want to choose between Including or Excluding localized variants. */
+	Cancel
+};
+
 class ILocalizedAssetTools
 {
 public:
@@ -52,6 +62,9 @@ public:
 
 	/** Open a dialog with a file list (localized variants) with a custom message */
 	virtual void OpenLocalizedVariantsListMessageDialog(const FText& Header, const FText& Message, const TArray<FText>& FileList) const = 0;
+
+	/** Open a dialog to ask to include/exclude localized variants from an operation */
+	virtual ELocalizedVariantsInclusion OpenIncludeLocalizedVariantsListDialog(const TArray<FText>& FileList, ELocalizedVariantsInclusion RecommendedBehavior = ELocalizedVariantsInclusion::Include, bool bAllowOperationCanceling = true, ELocalizedVariantsInclusion UnattendedDefaultBehavior = ELocalizedVariantsInclusion::Exclude) const = 0;
 
 	/** Get shared text to warn that some files need to be on disk (not only in Revision Control) */
 	virtual const FText& GetFilesNeedToBeOnDiskWarningText() const = 0;

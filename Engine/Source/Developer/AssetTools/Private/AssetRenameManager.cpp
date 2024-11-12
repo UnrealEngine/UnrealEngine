@@ -359,9 +359,20 @@ bool FAssetRenameManager::RenameAssetsAndVariants(const TArray<FAssetRenameData>
 			}
 			if (!NewAssetsAdded.IsEmpty())
 			{
-				LocalizedAssetTools->OpenLocalizedVariantsListMessageDialog(LOCTEXT("AddedLocalizedVariantsHeader", "Renaming localized variants too"),
-					LOCTEXT("AddedLocalizedVariantsMessage", "The following localized variants (or source assets) are also going to be renamed alongside the selected assets."),
-					NewAssetsAdded);
+				ELocalizedVariantsInclusion InclusionResult = LocalizedAssetTools->OpenIncludeLocalizedVariantsListDialog(NewAssetsAdded);
+				switch (InclusionResult)
+				{
+				case ELocalizedVariantsInclusion::Exclude:
+					AssetsAndVariants = InAssetsRenameData;
+					break;
+				case ELocalizedVariantsInclusion::Cancel:
+					AssetsAndVariants = InAssetsRenameData;
+					return false;
+				case ELocalizedVariantsInclusion::Include:
+				default:
+					// The inclusion is already done at this point. Only the exclude/cancel options need to do some revert work.
+					break;
+				}
 			}
 		}
 	}
@@ -2020,7 +2031,7 @@ int32 FAssetRenameManager::ReportFailures(const TArray<FAssetRenameDataWithRefer
 	{
 		if (bWithDialog)
 		{
-			SFileListReportDialog::OpenDialog(LOCTEXT("FailedRenamesDialog", "Failed Renames"),
+			SFileListReportDialog::OpenListDialog(LOCTEXT("FailedRenamesDialog", "Failed Renames"),
 				LOCTEXT("RenameFailureTitle", "The following assets could not be renamed."),
 				FailedRenames);
 		}
