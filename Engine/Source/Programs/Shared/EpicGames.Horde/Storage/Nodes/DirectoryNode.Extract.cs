@@ -512,8 +512,51 @@ namespace EpicGames.Horde.Storage.Nodes
 			}
 		}
 
+		class PlatformFileLock : IDisposable
+		{
+			static readonly SemaphoreSlim? s_semaphore = CreateSemaphore();
+
+			bool _locked;
+
+			private PlatformFileLock()
+				=> _locked = true;
+
+			public static async ValueTask<PlatformFileLock?> CreateAsync(CancellationToken cancellationToken)
+			{
+				if (s_semaphore != null)
+				{
+					await s_semaphore.WaitAsync(cancellationToken);
+					return new PlatformFileLock();
+				}
+				return null;
+			}
+
+			public void Dispose()
+			{
+				if (_locked)
+				{
+					s_semaphore?.Release();
+					_locked = true;
+				}
+			}
+
+			static SemaphoreSlim? CreateSemaphore()
+			{
+				if (OperatingSystem.IsMacOS())
+				{
+					return new SemaphoreSlim(32);
+				}
+				else
+				{
+					return null;
+				}
+			}
+		}
+
 		static async Task ExtractChunksToFileAsync(OutputFile file, ArraySegment<BatchReadResponseItem<OutputChunk>> chunks, OutputStats stats, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
 		{
+			using PlatformFileLock? fileLock = await PlatformFileLock.CreateAsync(cancellationToken);
+
 			// Open the file for the current chunk
 			int remainingChunks = 0;
 			await using (FileStream stream = file.OpenStream())
