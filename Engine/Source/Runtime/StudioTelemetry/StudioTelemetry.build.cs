@@ -33,8 +33,7 @@ public class StudioTelemetry : ModuleRules
 			PrivateDependencyModuleNames.AddRange(
 				new string[] {
 					"AnalyticsLog",
-					"AnalyticsHorde",
-					"Horde"
+					"AnalyticsHorde"
 				}
 			);
 		}
