@@ -134,6 +134,7 @@ FModelInterface::FModelInterface(const FSubmitToolParameters& InParameters) :
 					{
 						UE_LOG(LogSubmitTool, Warning, TEXT("User has opted in to automatically submit on validation successful but not all validations succeeded. Fix optional validation errors or submit manually if you want to bypass them."));
 						FDialogFactory::ShowInformationDialog(FText::FromString(TEXT("Auto-Submit Cancelled")), FText::FromString(TEXT("Submit tool couldn't auto submit because there were optional validations that failed.\n\nFix these errors or manually submit if you are certain that you should ignore them.")));
+						bSubmitOnSuccessfulValidation = false;
 					}
 				}
 			}

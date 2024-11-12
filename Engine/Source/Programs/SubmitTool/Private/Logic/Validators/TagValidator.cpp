@@ -19,6 +19,24 @@ bool FTagValidator::Validate(const FString& InCLDescription, const TArray<FSourc
 		bResult = false;
 	}
 
+	TArray<FString> DescriptionLines;
+	InCLDescription.ParseIntoArrayLines(DescriptionLines, true);
+	bool bHasDescription = false;
+	for (const FString& Line : DescriptionLines)
+	{
+		if (!Line.TrimStart().StartsWith(TEXT("#")))
+		{
+			bHasDescription = true;
+			break;
+		}
+	}
+
+	if (!bHasDescription)
+	{
+		LogFailure(FString::Printf(TEXT("[%s] Please introduce at least one description line that doesn't start with a tag"), *GetValidatorName()));
+		bResult = false;
+	}
+
 	// Wait for the GetUsersAndGroups asynchronously to finish validation
 	ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetUsersAndGroups(FOnUsersAndGroupsGet::FDelegate::CreateLambda([this, InTags](TArray<TSharedPtr<FUserData>>& InP4Users, TArray<TSharedPtr<FString>>& InP4Groups)
 		{
