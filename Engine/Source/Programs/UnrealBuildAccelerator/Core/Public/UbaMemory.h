@@ -26,6 +26,8 @@
 
 namespace uba
 {
+	struct StringView;
+
 	template<typename T>
 	constexpr inline T AlignUp(T arg, uintptr_t alignment) { return T(((uintptr_t)arg+(alignment-1)) & ~(alignment-1)); }
 
@@ -101,6 +103,7 @@ namespace uba
 		void* AllocateNoLock(u64 bytes, u64 alignment, const tchar* hint);
 		void ReserveNoLock(u64 bytes, const tchar* hint);
 		void Free(void* p);
+		StringView Strdup(const StringView& str);
 		tchar* Strdup(const tchar* str);
 		void Swap(MemoryBlock& other);
 		

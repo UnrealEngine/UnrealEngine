@@ -2,6 +2,7 @@
 
 #include "UbaMemory.h"
 #include "UbaPlatform.h"
+#include "UbaStringBuffer.h"
 
 #if PLATFORM_LINUX
 #include <linux/mman.h>
@@ -138,14 +139,18 @@ namespace uba
 			aligned_free(p);
 	}
 
+	StringView MemoryBlock::Strdup(const StringView& str)
+	{
+		u64 memSize = (str.count + 1) * sizeof(tchar);
+		void* mem = Allocate(memSize, sizeof(tchar), TC("Strdup"));
+		const void* src = str.data;
+		memcpy(mem, src, memSize);
+		return StringView((tchar*)mem, str.count);
+	}
+
 	tchar* MemoryBlock::Strdup(const tchar* str)
 	{
-		u64 len = TStrlen(str);
-		u64 memSize = (len + 1) * sizeof(tchar);
-		void* mem = Allocate(memSize, sizeof(tchar), TC("Strdup"));
-		const void* src = str;
-		memcpy(mem, src, memSize);
-		return (tchar*)mem;
+		return (tchar*)Strdup(ToView(str)).data;
 	}
 
 	void MemoryBlock::Swap(MemoryBlock& other)
