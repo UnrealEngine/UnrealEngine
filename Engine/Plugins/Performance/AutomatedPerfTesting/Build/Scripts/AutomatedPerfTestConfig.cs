@@ -54,7 +54,7 @@ namespace AutomatedPerfTest
 		/// <summary>
 		/// If we're running on the build machine
 		/// </summary>
-		[AutoParamWithNames(true, "AutomatedPerfTest.DoCSVProfiler")]
+		[AutoParamWithNames(false, "AutomatedPerfTest.DoCSVProfiler")]
 		public bool DoCSVProfiler;
 		
 		/// <summary>
@@ -91,7 +91,7 @@ namespace AutomatedPerfTest
 		/// If true, will look for the shipping configuration of Unreal Insights in order to parse Insights trace files
 		/// This should be True unless you need to test an issue in parsing the Insights file itself.
 		/// </summary>
-		[AutoParamWithNames(true, "AutomatedPerfTest.UseShippingInsights")]
+		[AutoParamWithNames(false, "AutomatedPerfTest.UseShippingInsights")]
 		public bool UseShippingInsights;
 		
 		public string DataSourceName;
