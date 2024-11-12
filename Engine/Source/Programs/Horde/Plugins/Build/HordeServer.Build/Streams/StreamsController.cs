@@ -96,7 +96,7 @@ namespace HordeServer.Streams
 				responses.Add(response);
 			}
 
-			return responses.OrderBy(x => x.Id).Select(x => PropertyFilter.Apply(x, filter)).ToList();
+			return responses.OrderBy(x => x.Id.Id.Text, Utf8StringComparer.Ordinal).Select(x => PropertyFilter.Apply(x, filter)).ToList();
 		}
 
 		/// <summary>
