@@ -311,20 +311,8 @@ namespace uba
 		}
 
 		if (RootsHandle rootsHandle = startInfo.rootsHandle)
-		{
-			SCOPED_WRITE_LOCK(m_rootsLookupLock, rootsLock);
-			auto insres2 = m_rootsLookup.try_emplace(rootsHandle);
-			if (insres2.second)
-			{
-				StackBinaryWriter<128> writer;
-				NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetRoots, writer);
-				writer.WriteU64(rootsHandle);
-				StackBinaryReader<8*1024> reader;
-				if (!msg.Send(reader, m_stats.getApplicationMsg))
-					return false;
-				PopulateRootsEntry(insres2.first->second, reader.GetPositionData(), reader.GetLeft());
-			}
-		}
+			if (!SendRootsHandle(rootsHandle))
+				return false;
 
 		while (handledCount < modules.size())
 			m_client.DoWork();
@@ -1495,6 +1483,22 @@ namespace uba
 		writer.WriteU32(m_sessionId);
 		writer.WriteString(text);
 		msg.Send();
+	}
+
+	bool SessionClient::SendRootsHandle(RootsHandle rootsHandle)
+	{
+		SCOPED_WRITE_LOCK(m_rootsLookupLock, rootsLock);
+		auto insres2 = m_rootsLookup.try_emplace(rootsHandle);
+		if (!insres2.second)
+			return true;
+		StackBinaryWriter<128> writer;
+		NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetRoots, writer);
+		writer.WriteU64(rootsHandle);
+		StackBinaryReader<8*1024> reader;
+		if (!msg.Send(reader, m_stats.getApplicationMsg))
+			return false;
+		PopulateRootsEntry(insres2.first->second, reader.GetPositionData(), reader.GetLeft());
+		return true;
 	}
 
 	void SessionClient::SendSummary(const Function<void(Logger&)>& extraInfo)
