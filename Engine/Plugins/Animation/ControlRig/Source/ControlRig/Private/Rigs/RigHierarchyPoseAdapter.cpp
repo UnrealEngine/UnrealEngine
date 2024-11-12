@@ -41,7 +41,7 @@ bool FRigHierarchyPoseAdapter::IsUpdateToDate(const URigHierarchy* InHierarchy) 
 	{
 		return false;
 	}
-	return LastTopologyVersion != InHierarchy->GetTopologyVersion();
+	return LastTopologyVersion == InHierarchy->GetTopologyVersion();
 }
 
 TTuple<FRigComputedTransform*, FRigTransformDirtyState*> FRigHierarchyPoseAdapter::GetElementTransformStorage(
