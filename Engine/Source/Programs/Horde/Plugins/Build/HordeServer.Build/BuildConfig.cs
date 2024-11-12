@@ -224,7 +224,7 @@ namespace HordeServer
 			}
 
 			auth ??= AuthorizeArtifactType(ArtifactTypes, type, action, user);
-			return auth ?? Acl.Authorize(action, user);
+			return auth ?? Acl.TryAuthorize(action, user) ?? user.HasClaim(HordeClaimTypes.LeaseStream, streamId.ToString());
 		}
 
 		static bool? AuthorizeArtifactType(IReadOnlyList<ArtifactTypeConfig> artifactTypes, ArtifactType artifactType, AclAction action, ClaimsPrincipal user)
