@@ -103,6 +103,11 @@ namespace UE::PixelStreaming2
 		return nullptr;
 	}
 
+	void FVideoCapturer::ResetFrameCapturer()
+	{
+		CreateFrameCapturer();
+	}
+
 	void FVideoCapturer::OnSimulcastEnabledChanged(IConsoleVariable* Var)
 	{
 		CreateFrameCapturer();

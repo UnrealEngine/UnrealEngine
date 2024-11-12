@@ -35,6 +35,8 @@ namespace UE::PixelStreaming2
 
 		TSharedPtr<IPixelCaptureOutputFrame> RequestFormat(int32 Format, int32 LayerIndex = -1);
 
+		void ResetFrameCapturer();
+
 		/**
 		 * This is broadcast each time a frame exits the adapt process. Used to synchronize framerates with input rates.
 		 * This should be called once per frame taking into consideration all the target formats and layers within the frame.

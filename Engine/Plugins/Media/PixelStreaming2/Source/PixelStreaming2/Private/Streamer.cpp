@@ -165,6 +165,8 @@ namespace UE::PixelStreaming2
 			AllConnectionsClosedHandle = Delegates->OnAllConnectionsClosedNative.AddSP(AsShared(), &FStreamer::TriggerMouseLeave);
 		}
 
+		VideoCapturer->ResetFrameCapturer();
+
 		// Broadcast the preconnection event just before we do `TryConnect`
 		StreamingPreConnectionEvent.Broadcast(this);
 
