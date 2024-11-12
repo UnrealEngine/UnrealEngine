@@ -61,7 +61,7 @@ void FPackageDataValidator::CheckForVirtualizedContent(const TArray<FSourceContr
 
 			for (const FSourceControlStateRef& FileState : InFilteredFilesInCL)
 			{
-				for(const FString Extension : ExcludedExtensions)
+				for(const FString& Extension : ExcludedExtensions)
 				{
 					if (CancelToken.IsCanceled())
 					{

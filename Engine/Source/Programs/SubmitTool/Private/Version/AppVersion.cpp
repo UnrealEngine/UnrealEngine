@@ -38,7 +38,7 @@ FString FAppVersion::GetVersion()
 			{ TEXT("Application"), SUBMIT_TOOL_APPNAME },
 			{ TEXT("ApplicatonVersion"), SUBMIT_TOOL_VERSION_STRING },
 			{ TEXT("BuildType"), BuildType },
-			{ TEXT("BuildId"), GetBuildId() }
+			{ TEXT("BuildId"), SUBMIT_TOOL_CHANGELIST_STRING }
 		};
 
 		Version = FString::Format(TEXT("{Application}-{BuildType}-{ApplicatonVersion}.{BuildId}"), FormatArgs);
