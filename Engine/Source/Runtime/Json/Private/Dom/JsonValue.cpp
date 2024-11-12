@@ -455,8 +455,8 @@ FString TJsonValueString<CharType>::GetType() const
 	return TJsonValueStringType<CharType>::GetType();
 }
 
-template class TJsonValueString<TCHAR>;
-template class TJsonValueString<UTF8CHAR>;
+template class JSON_API TJsonValueString<TCHAR>;
+template class JSON_API TJsonValueString<UTF8CHAR>;
 
 namespace
 {
@@ -533,8 +533,8 @@ FString TJsonValueNumberString<CharType>::GetType() const
 	return TJsonValueNumberType<CharType>::GetType();
 }
 
-template class TJsonValueNumberString<TCHAR>;
-template class TJsonValueNumberString<UTF8CHAR>;
+template class JSON_API TJsonValueNumberString<TCHAR>;
+template class JSON_API TJsonValueNumberString<UTF8CHAR>;
 
 SIZE_T FJsonValueArray::GetAllocatedSize() const
 {
