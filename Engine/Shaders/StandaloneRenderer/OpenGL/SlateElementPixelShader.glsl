@@ -59,13 +59,11 @@ vec3 powScalar(vec3 values, float power)
 
 vec3 LinearTo709Branchless(vec3 lin)
 {
-	lin = maxWithScalar(6.10352e-5, lin); // minimum positive non-denormal (fixes black problem on DX11 AMD and NV)
 	return min(lin * 4.5, powScalar(maxWithScalar(0.018, lin), 0.45) * 1.099 - 0.099);
 }
 
 vec3 LinearToSrgbBranchless(vec3 lin)
 {
-	lin = maxWithScalar(6.10352e-5, lin); // minimum positive non-denormal (fixes black problem on DX11 AMD and NV)
 	return min(lin * 12.92, powScalar(maxWithScalar(0.00313067, lin), 1.0/2.4) * 1.055 - 0.055);
 	// Possible that mobile GPUs might have native pow() function?
 	//return min(lin * 12.92, exp2(log2(max(lin, 0.00313067)) * (1.0/2.4) + log2(1.055)) - 0.055);

@@ -1902,13 +1902,11 @@ vec3 LinearToWebGLDisplayGamma(vec3 Color)
 
 vec3 LinearToRec709(vec3 lin) 
 {
-	lin = max(vec3(6.10352e-5), lin);
 	return min(lin * vec3(4.5), pow(max(lin, vec3(0.018)), vec3(0.45)) * vec3(1.099) - vec3(0.099));
 }
 
 vec3 Rec709ToLinear(vec3 Color)
 {
-	Color = max(vec3(6.10352e-5), Color);
 	Color.r = Color.r > 0.081 ? pow((Color.r + 0.099) / 1.099, (1.0 / 0.45)) : Color.r / 4.5;
 	Color.g = Color.g > 0.081 ? pow((Color.g + 0.099) / 1.099, (1.0 / 0.45)) : Color.g / 4.5;
 	Color.b = Color.b > 0.081 ? pow((Color.b + 0.099) / 1.099, (1.0 / 0.45)) : Color.b / 4.5;
@@ -1917,13 +1915,11 @@ vec3 Rec709ToLinear(vec3 Color)
 
 vec3 LinearToSRGB(vec3 lin) 
 {
-	lin = max(vec3(6.10352e-5), lin);
 	return min(lin * vec3(12.92), pow(max(lin, vec3(0.00313067)), vec3(1.0/2.4)) * vec3(1.055) - vec3(0.055));
 }
 
 vec3 SRGBToLinear(vec3 Color) 
 {
-	Color = max(vec3(6.10352e-5), Color);
 	Color.r = Color.r > 0.04045 ? pow(Color.r * (1.0 / 1.055) + 0.0521327, 2.4) : Color.r * (1.0 / 12.92);
 	Color.g = Color.g > 0.04045 ? pow(Color.g * (1.0 / 1.055) + 0.0521327, 2.4) : Color.g * (1.0 / 12.92);
 	Color.b = Color.b > 0.04045 ? pow(Color.b * (1.0 / 1.055) + 0.0521327, 2.4) : Color.b * (1.0 / 12.92);
