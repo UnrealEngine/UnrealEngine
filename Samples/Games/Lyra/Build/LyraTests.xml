@@ -137,6 +137,23 @@
 			<Property Name="BuildAndTestExtendedRequirements" Value="$(BuildAndTestExtendedRequirements);$(ProjectName) Localize"/>
 		</Do>
 
+		<!-- Smartling Example -->
+		<Option Name="Smartling_ProjectId" DefaultValue="" Description="Smartling ProjectId"/>
+		<Option Name="Smartling_UserId" DefaultValue="" Description="Smartling User Id"/>
+		<Option Name="Smartling_APISecret" DefaultValue="" Description="Smartling API Secret"/>
+		<Do If="'$(Smartling_ProjectId)' != '' And '$(Smartling_UserId)' != '' And '$(Smartling_APISecret)' != ''">
+			<Agent Name="Localization" Type="$(XLoc_AgentType)">
+				<Node Name="$(ProjectName) Localize" Requires="$(PreNodeName)Compile Editor Win64">
+					<Command Name="Localize" Arguments="-LocalizationProvider=Smartling_Sample -UEProjectDirectory=$(ProjectPath) -UEProjectName=$(ProjectName) -LocalizationProjectNames=$(ProjectsIncludedInLocalization) -LocalizationBranch=&quot;$(EscapedBranch)&quot; -SmartlingProjectId=&quot;$(Smartling_ProjectId)&quot; -SmartlingUserId=&quot;$(Smartling_UserId)&quot; -SmartlingAPISecret=&quot;$(Smartling_APISecret)&quot;" />
+				</Node>
+			</Agent>
+
+			<!-- Append Localize to the list of things to do. -->
+			<Label Category="Localize" Name="Localize" Requires="$(ProjectName) Localize" />
+			<Property Name="BuildAndTestExtendedRequirements" Value="$(BuildAndTestExtendedRequirements);$(ProjectName) Localize"/>
+		</Do>
+
+
 		<!-- Crowdin Example -->
 
 		<Option Name="Crowdin_ProjectId" DefaultValue="" Description="Crowdin ProjectId"/>
