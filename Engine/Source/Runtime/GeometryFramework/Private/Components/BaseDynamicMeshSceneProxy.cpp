@@ -871,16 +871,6 @@ void FBaseDynamicMeshSceneProxy::GetDistanceFieldAtlasData(const class FDistance
 	}
 }
 
-
-void FBaseDynamicMeshSceneProxy::GetDistanceFieldInstanceData(TArray<FRenderTransform>& InstanceLocalToPrimitiveTransforms) const
-{
-	check(InstanceLocalToPrimitiveTransforms.IsEmpty());
-	if (DistanceField.IsValid() && bDistanceFieldValid)
-	{
-		InstanceLocalToPrimitiveTransforms.Add(FRenderTransform::Identity);
-	}
-}
-
 bool FBaseDynamicMeshSceneProxy::HasDistanceFieldRepresentation() const 
 {
 	return CastsDynamicShadow() && AffectsDistanceFieldLighting() && bDistanceFieldValid && DistanceField.IsValid();

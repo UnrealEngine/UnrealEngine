@@ -73,7 +73,6 @@ struct FUpdateInstanceCommand : public TPrimitiveUpdatePayloadBase<EPrimitiveUpd
 	FPrimitiveSceneProxy* PrimitiveSceneProxy{ nullptr };
 	FBoxSphereBounds WorldBounds;
 	FBoxSphereBounds LocalBounds;
-	FBoxSphereBounds StaticMeshBounds;
 };
 
 struct FUpdateInstanceFromComputeCommand : public TPrimitiveUpdatePayloadBase<EPrimitiveUpdateId::UpdateInstanceFromCompute, EPrimitiveUpdateDirtyFlags::CullingBounds | EPrimitiveUpdateDirtyFlags::InstanceData>

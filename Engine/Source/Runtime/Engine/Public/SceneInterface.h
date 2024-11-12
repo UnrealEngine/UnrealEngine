@@ -144,11 +144,11 @@ public:
 	virtual void UpdatePrimitiveAttachment(UPrimitiveComponent* Primitive) = 0;
 
 	/**
-	 * Updates all the instances that have been updated through the InstanceUpdateCmdBuffer on the UPrimitiveComponent.
+	 * Call to notify that an instace proxy update has been queued for the primitive.
 	 *
 	 * @param Primitive - primitive component to update
 	 */
-	virtual void UpdatePrimitiveInstances(UInstancedStaticMeshComponent* Primitive) = 0;
+	virtual void UpdatePrimitiveInstances(UPrimitiveComponent* Primitive) = 0;	
 
 	/** 
 	 * Updates the custom primitive data of a primitive component which has already been added to the scene. 
@@ -537,8 +537,10 @@ public:
 	
 	virtual void UpdateCustomPrimitiveData(FPrimitiveSceneDesc* Primitive, const FCustomPrimitiveData& CustomPrimitiveData) = 0;
 
-	virtual void UpdatePrimitiveInstances(FInstancedStaticMeshSceneDesc* Primitive) = 0;	
+	virtual void UpdatePrimitiveInstances(FPrimitiveSceneDesc* Primitive) = 0;	
 
+	UE_DEPRECATED(5.6, "StaticMeshBounds is no longer a parameter of this interface, please update FPrimitiveSceneDesc version.")
+	virtual void UpdatePrimitiveInstances(FInstancedStaticMeshSceneDesc* Primitive) = 0;	
 
 	/**
 	 * Release this scene and remove it from the rendering thread

@@ -502,7 +502,7 @@ public:
 		SelfShadowBias = 0;
 	}
 	UE_DEPRECATED(5.4, "Use generic instance data through GetInstanceSceneDataBuffers().")
-	virtual void GetDistanceFieldInstanceData(TArray<FRenderTransform>& InstanceLocalToPrimitiveTransforms) const
+	virtual void GetDistanceFieldInstanceData(TArray<FRenderTransform>& InstanceLocalToPrimitiveTransforms) const final
 	{
 	}
 
@@ -522,9 +522,6 @@ public:
 	 *	Called in the rendering thread.
 	 */
 	virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) {}
-
-	UE_DEPRECATED(5.4, "CreateRenderThreadResources now requires a command list.")
-	virtual void CreateRenderThreadResources() final {}
 
 	/**
 	 *	Called when the rendering thread removes the proxy from the scene.
@@ -547,9 +544,6 @@ public:
 	 * Called in the thread that owns the proxy; game or rendering.
 	 */
 	virtual void OnTransformChanged(FRHICommandListBase& RHICmdList) { }
-
-	UE_DEPRECATED(5.4, "OnTransformChanged now takes a command list.")
-	void OnTransformChanged() { OnTransformChanged(FRHICommandListImmediate::Get()); }
 
 	/**
 	 * Called to notify the proxy that the level has been fully added to
@@ -1012,28 +1006,16 @@ public:
 	 */
 	ENGINE_API virtual void ApplyWorldOffset(FRHICommandListBase& RHICmdList, FVector InOffset);
 
-	UE_DEPRECATED(5.4, "ApplyWorldOffset now takes a command list.")
-	void ApplyWorldOffset(FVector InOffset) { ApplyWorldOffset(FRHICommandListImmediate::Get(), InOffset); }
-
 	/**
 	 * Applies a "late in the frame" adjustment to the proxy's existing transform
 	 * @param LateUpdateTransform - The post-transform to be applied to the LocalToWorld matrix
 	 */
 	ENGINE_API virtual void ApplyLateUpdateTransform(FRHICommandListBase& RHICmdList, const FMatrix& LateUpdateTransform);
 
-	UE_DEPRECATED(5.4, "ApplyWorldOffset now takes a command list.")
-	void ApplyLateUpdateTransform(const FMatrix& LateUpdateTransform) { ApplyLateUpdateTransform(FRHICommandListImmediate::Get(), LateUpdateTransform); }
-
 	/**
 	 * Updates the primitive proxy's uniform buffer.
 	 */
 	ENGINE_API void UpdateUniformBuffer(FRHICommandList& RHICmdList);
-
-	UE_DEPRECATED(5.3, "UpdateUniformBuffer now takes a command list.")
-	inline void UpdateUniformBuffer()
-	{
-		UpdateUniformBuffer(FRHICommandListImmediate::Get());
-	}
 
 	/**
 	 * Apply the unform shader parameter settings for the proxy to the builder.
@@ -1671,7 +1653,9 @@ protected:
 	 * @param InLocalBounds - Primitive local space bounds.
 	 * @param InStaticMeshBounds - Bounds of the primitive mesh instance.
 	 */
-	ENGINE_API virtual void UpdateInstances_RenderThread(FRHICommandListBase& RHICmdList, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds, const FBoxSphereBounds& InStaticMeshBounds);
+	UE_DEPRECATED(5.6, "StaticMeshBounds is no longer a parameter of this interface, please update the implementation.")
+	ENGINE_API virtual void UpdateInstances_RenderThread(FRHICommandListBase& RHICmdList, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds, const FBoxSphereBounds& InStaticMeshBounds) final;
+	ENGINE_API virtual void UpdateInstances_RenderThread(FRHICommandListBase& RHICmdList, const FBoxSphereBounds& InBounds, const FBoxSphereBounds& InLocalBounds);
 
 	/** Updates selection for the primitive proxy. This is called in the rendering thread by SetSelection_GameThread. */
 	void SetSelection_RenderThread(const bool bInParentSelected, const bool bInIndividuallySelected);
@@ -1684,13 +1668,6 @@ protected:
 
 	/** Allows child implementations to do render-thread work when bEvaluateWorldPositionOffset changes */
 	virtual void OnEvaluateWorldPositionOffsetChanged_RenderThread() {}
-
-	/**
-	 * Sets the instance local bounds for the specified instance index, and optionally will pad the bounds extents to
-	 * accomodate Max World Position Offset Distance.
-	 */
-	UE_DEPRECATED(5.4, "This does not do anything as this has been refactored.")
-	inline void SetInstanceLocalBounds(uint32 InstanceIndex, const FRenderBounds& InBounds, bool bPadForWPO = true) { }
 
 	ENGINE_API FRenderBounds PadInstanceLocalBounds(const FRenderBounds& InBounds);
 };

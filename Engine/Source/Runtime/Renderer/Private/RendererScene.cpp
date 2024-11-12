@@ -2223,7 +2223,7 @@ void FScene::UpdateInstanceCullDistance(UPrimitiveComponent* Primitive, float St
 	UpdatePrimitiveInternal(Primitive->GetSceneProxy(), FUpdateInstanceCullDistanceData(FVector2f(StartCullDistance, EndCullDistance)));
 }
 
-void FScene::UpdatePrimitiveInstances(UInstancedStaticMeshComponent* Primitive)
+void FScene::UpdatePrimitiveInstances(UPrimitiveComponent* Primitive)
 {
 	SCOPE_CYCLE_COUNTER(STAT_UpdatePrimitiveInstanceGT);
 	SCOPED_NAMED_EVENT(FScene_UpdatePrimitiveInstance, FColor::Yellow);	
@@ -2239,9 +2239,6 @@ void FScene::UpdatePrimitiveInstances(UInstancedStaticMeshComponent* Primitive)
 	UpdateParams.PrimitiveSceneProxy = Primitive->GetSceneProxy();
 	UpdateParams.WorldBounds = Primitive->Bounds;
 	UpdateParams.LocalBounds = static_cast<UPrimitiveComponent*>(Primitive)->GetLocalBounds();
-
-	// #todo (jnadro) This code should not be dependent on static mesh bounds.		
-	UpdateParams.StaticMeshBounds = Primitive->GetStaticMesh()->GetBounds();
 
 	UpdatePrimitiveInstances(UpdateParams);
 }
@@ -2273,13 +2270,18 @@ void FScene::UpdatePrimitiveInstancesFromCompute(FPrimitiveSceneInfo* PrimitiveS
 
 void FScene::UpdatePrimitiveInstances(FInstancedStaticMeshSceneDesc* Primitive)
 {
+	UpdatePrimitiveInstances(*Primitive);
+}
+
+void FScene::UpdatePrimitiveInstances(FPrimitiveSceneDesc* Primitive)
+{
 	SCOPE_CYCLE_COUNTER(STAT_UpdatePrimitiveInstanceGT);
 	SCOPED_NAMED_EVENT(FScene_UpdatePrimitiveInstance, FColor::Yellow);
 
 	// If the primitive doesn't have a scene info object yet, it must be added from scratch.
 	if (!Primitive->GetSceneProxy())
 	{
-		AddPrimitive(*Primitive);
+		AddPrimitive(Primitive);
 		return;
 	}
 	
@@ -2287,9 +2289,6 @@ void FScene::UpdatePrimitiveInstances(FInstancedStaticMeshSceneDesc* Primitive)
 	UpdateParams.PrimitiveSceneProxy = Primitive->GetSceneProxy();
 	UpdateParams.WorldBounds = Primitive->GetBounds();
 	UpdateParams.LocalBounds = Primitive->GetLocalBounds();
-
-	// #todo (jnadro) This code should not be dependent on static mesh bounds.		
-	UpdateParams.StaticMeshBounds = Primitive->GetStaticMesh()->GetBounds();
 
 	UpdatePrimitiveInstances(UpdateParams);
 }
@@ -6386,7 +6385,7 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 #endif
 
 			// Update the Proxy's data.
-			PrimitiveSceneProxy->UpdateInstances_RenderThread(GraphBuilder.RHICmdList, UpdateInstance.WorldBounds, UpdateInstance.LocalBounds, UpdateInstance.StaticMeshBounds);
+			PrimitiveSceneProxy->UpdateInstances_RenderThread(GraphBuilder.RHICmdList, UpdateInstance.WorldBounds, UpdateInstance.LocalBounds);
 
 			if (!RHISupportsVolumeTextures(GetFeatureLevel())
 				&& (PrimitiveSceneProxy->IsMovable() || PrimitiveSceneProxy->NeedsUnbuiltPreviewLighting() || PrimitiveSceneProxy->GetLightmapType() == ELightmapType::ForceVolumetric))
@@ -6970,7 +6969,7 @@ public:
 
 	/** Updates the transform of a primitive which has already been added to the scene. */
 	virtual void UpdatePrimitiveTransform(UPrimitiveComponent* Primitive) override {}
-	virtual void UpdatePrimitiveInstances(UInstancedStaticMeshComponent* Primitive) override {}
+	virtual void UpdatePrimitiveInstances(UPrimitiveComponent* Primitive) override {}
 	virtual void UpdatePrimitiveOcclusionBoundsSlack(UPrimitiveComponent* Primitive, float NewSlack) override {}
 	virtual void UpdatePrimitiveDrawDistance(UPrimitiveComponent* Primitive, float MinDrawDistance, float MaxDrawDistance, float VirtualTextureMaxDrawDistance) override {}
 	virtual void UpdateInstanceCullDistance(UPrimitiveComponent* Primitive, float StartCullDistance, float EndCullDistance) {}
@@ -7118,7 +7117,8 @@ public:
 	virtual void BatchReleasePrimitives(TArrayView<FPrimitiveSceneDesc*> InPrimitives) override {};
 
 	virtual void UpdateCustomPrimitiveData(FPrimitiveSceneDesc* Primitive, const FCustomPrimitiveData&) override {}
-	virtual void UpdatePrimitiveInstances(FInstancedStaticMeshSceneDesc* Primitive) override {};
+	virtual void UpdatePrimitiveInstances(FPrimitiveSceneDesc* Primitive) override {};
+	virtual void UpdatePrimitiveInstances(FInstancedStaticMeshSceneDesc* Primitive) override {};	
 
 	virtual void StartUpdatePrimitiveTransform(int32 NumPrimitives) override {}
 	virtual void FinishUpdatePrimitiveTransform() override {}
