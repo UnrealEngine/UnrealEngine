@@ -225,6 +225,9 @@ public:
 	UPROPERTY()
 	TArray<TObjectPtr<UVerseClass>> DirectInterfaces;
 
+	UPROPERTY()
+	TArray<TFieldPath<FProperty>> PropertiesWrittenByInitCDO;
+
 #if WITH_VERSE_COMPILER && WITH_EDITORONLY_DATA
 	/** Path name this class had before it was marked as DEAD */
 	FString PreviousPathName;
