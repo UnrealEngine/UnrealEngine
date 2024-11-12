@@ -628,6 +628,7 @@ namespace HordeServer.Storage
 		{
 			await _blobTicker.DisposeAsync();
 			await _refTicker.DisposeAsync();
+			await _statsTicker.DisposeAsync();
 			await _gcTicker.DisposeAsync();
 			await _lengthScanTicker.DisposeAsync();
 		}
