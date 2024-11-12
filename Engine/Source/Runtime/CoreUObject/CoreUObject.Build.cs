@@ -33,7 +33,6 @@ public class CoreUObject : ModuleRules
 			new string[]
 			{
 				"TargetPlatform",
-				"ApplicationCore",
 			}
 		);
 
@@ -70,6 +69,11 @@ public class CoreUObject : ModuleRules
 		if (Target.bBuildWithEditorOnlyData)
 		{
 			PrivateDependencyModuleNames.Add("DerivedDataCache");
+		}
+
+		if (Target.bCompileAgainstApplicationCore)
+		{
+			PrivateIncludePathModuleNames.Add("ApplicationCore");
 		}
 
 		PrivateDefinitions.Add("UE_DEFINE_LEGACY_MATH_CONSTANT_MACRO_NAMES=0");
