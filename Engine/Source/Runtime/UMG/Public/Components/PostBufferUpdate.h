@@ -46,7 +46,7 @@ class UPostBufferUpdate : public UWidget
 	GENERATED_BODY()
 
 public:
-	UPostBufferUpdate();
+	UMG_API UPostBufferUpdate();
 
 private:
 

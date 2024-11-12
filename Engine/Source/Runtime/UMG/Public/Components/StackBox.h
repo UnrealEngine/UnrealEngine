@@ -23,7 +23,7 @@ class UStackBox : public UPanelWidget
 	GENERATED_BODY()
 
 public:
-	UStackBox();
+	UMG_API UStackBox();
 
 private:
 	/** The orientation of the stack box. */
