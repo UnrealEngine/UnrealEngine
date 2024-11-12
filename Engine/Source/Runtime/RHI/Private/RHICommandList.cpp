@@ -1466,13 +1466,11 @@ void FRHICommandListExecutor::LatchBypass()
 	{
 		if (FParse::Param(FCommandLine::Get(), TEXT("forcerhibypass")) && CVarRHICmdBypass.GetValueOnRenderThread() == 0)
 		{
-			IConsoleVariable* BypassVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RHICmdBypass"));
-			BypassVar->Set(1, ECVF_SetByCommandline);
+			CVarRHICmdBypass->Set(1, ECVF_SetByCommandline);
 		}
 		else if (FParse::Param(FCommandLine::Get(), TEXT("parallelrendering")) && CVarRHICmdBypass.GetValueOnRenderThread() >= 1)
 		{
-			IConsoleVariable* BypassVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.RHICmdBypass"));
-			BypassVar->Set(0, ECVF_SetByCommandline);
+			CVarRHICmdBypass->Set(0, ECVF_SetByCommandline);
 		}
 	});
 
