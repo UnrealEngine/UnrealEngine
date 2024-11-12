@@ -118,7 +118,7 @@ namespace EpicGames.Horde.Tests.Compute
 			await RunAgentTestsAsync(localSocket, agentSocket, cts.Token);
 		}
 
-		private static async Task<(Socket client, Socket server)> CreateSocketsAsync(CancellationToken cancellationToken)
+		internal static async Task<(Socket client, Socket server)> CreateSocketsAsync(CancellationToken cancellationToken)
 		{
 			int port = GetAvailablePort();
 			using TcpListener listener = new (IPAddress.Loopback, port);

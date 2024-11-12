@@ -50,9 +50,6 @@ namespace EpicGames.Horde.Tests.Compute
 			byte[] key = new byte[AesTransport.KeyLength];
 			new Random(1).NextBytes(key);
 
-			byte[] nonce = new byte[AesTransport.NonceLength];
-			new Random(2).NextBytes(nonce);
-
 			byte[] input = RandomNumberGenerator.GetBytes(256 * 1024);
 			new Random(0).NextBytes(input);
 
@@ -62,7 +59,7 @@ namespace EpicGames.Horde.Tests.Compute
 				using MemoryStream memoryStream = new MemoryStream();
 				await using (StreamTransport streamTransport = new StreamTransport(memoryStream))
 				{
-					await using (AesTransport aesTransport = new AesTransport(streamTransport, key, nonce))
+					await using (AesTransport aesTransport = new AesTransport(streamTransport, key))
 					{
 						await aesTransport.SendAsync(input, CancellationToken.None);
 					}
@@ -75,7 +72,7 @@ namespace EpicGames.Horde.Tests.Compute
 				using MemoryStream memoryStream = new MemoryStream(encrypted);
 				await using (StreamTransport streamTransport = new StreamTransport(memoryStream))
 				{
-					await using (AesTransport aesTransport = new AesTransport(streamTransport, key, nonce))
+					await using (AesTransport aesTransport = new AesTransport(streamTransport, key))
 					{
 						for (int offset = 0; offset < output.Length;)
 						{
