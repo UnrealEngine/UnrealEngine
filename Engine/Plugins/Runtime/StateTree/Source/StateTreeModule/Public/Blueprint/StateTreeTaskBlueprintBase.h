@@ -149,5 +149,5 @@ struct STATETREEMODULE_API FStateTreeBlueprintTaskWrapper : public FStateTreeTas
 	TSubclassOf<UStateTreeTaskBlueprintBase> TaskClass = nullptr;
 
 	UPROPERTY()
-	uint8 TaskFlags;
+	uint8 TaskFlags = 0;
 };
