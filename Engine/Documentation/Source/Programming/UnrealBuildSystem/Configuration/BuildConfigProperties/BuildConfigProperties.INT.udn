@@ -60,6 +60,10 @@ $ SwitchUnhandledEnumeratorWarningLevel : Indicates what warning/error level to 
 
 $ PCHPerformanceIssueWarningLevel : Indicates what warning/error level to treat potential PCH performance issues.
 
+$ ModuleUnsupportedWarningLevel : How to treat module unsupported validation messages
+
+$ PluginModuleUnsupportedWarningLevel : How to treat plugin specific module unsupported validation messages
+
 $ ModuleIncludePathWarningLevel : How to treat general module include path validation messages
 
 $ ModuleIncludePrivateWarningLevel : How to treat private module include path validation messages, where a module is adding an include path that exposes private headers
