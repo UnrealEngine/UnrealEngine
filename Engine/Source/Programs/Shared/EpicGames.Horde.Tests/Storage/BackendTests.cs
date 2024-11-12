@@ -46,7 +46,7 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task TestFileBackendAsync()
 		{
-			using (TempDir tempDir = new TempDir("Cache"))
+			using (TempDir tempDir = new TempDir("Cache-" + DateTime.UtcNow.Ticks))
 			{
 				using MemoryMappedFileCache memoryMappedFileCache = new MemoryMappedFileCache();
 				FileStorageBackend backend = new FileStorageBackend(tempDir.Location, memoryMappedFileCache, NullLogger.Instance);
@@ -57,7 +57,7 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task TestFileBackendFileMappingAsync()
 		{
-			using (TempDir tempDir = new TempDir("Cache"))
+			using (TempDir tempDir = new TempDir("Cache-" + DateTime.UtcNow.Ticks))
 			{
 				using MemoryMappedFileCache memoryMappedFileCache = new MemoryMappedFileCache();
 				FileStorageBackend backend = new FileStorageBackend(tempDir.Location, memoryMappedFileCache, NullLogger.Instance);
@@ -81,7 +81,7 @@ namespace EpicGames.Horde.Tests.Storage
 		[TestMethod]
 		public async Task TestCacheBackendAsync()
 		{
-			using (TempDir tempDir = new TempDir("Cache"))
+			using (TempDir tempDir = new TempDir("Cache-" + DateTime.UtcNow.Ticks))
 			{
 				using StorageBackendCache cache = new StorageBackendCache(tempDir.Location, 12, NullLogger.Instance);
 
