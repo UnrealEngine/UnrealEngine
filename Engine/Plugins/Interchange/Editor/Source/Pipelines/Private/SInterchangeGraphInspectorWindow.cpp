@@ -515,8 +515,9 @@ void SInterchangeGraphInspectorWindow::Construct(const FArguments& InArgs)
 			[
 				SNew(SButton)
 				.HAlign(HAlign_Center)
-				.Text(LOCTEXT("InspectorGraphWindow_Close", "Ok"))
+				.Text(LOCTEXT("InspectorGraphWindow_Close", "Dismiss"))
 				.OnClicked(this, &SInterchangeGraphInspectorWindow::OnCloseDialog)
+				.Visibility(bPreview ? EVisibility::Collapsed : EVisibility::Visible)
 			]
 		]
 	];

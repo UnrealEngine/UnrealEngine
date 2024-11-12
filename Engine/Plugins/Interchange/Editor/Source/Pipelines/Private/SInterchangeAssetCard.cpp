@@ -43,8 +43,17 @@ void SInterchangeAssetCard::RefreshCard(UInterchangeBaseNodeContainer* InPreview
 	CardAssetToImportCount = 0;
 	CardAssetDisabledCount = 0;
 	CardTooltip.Reset();
+	FString ImportAssets;
+	FString IgnoreAssets;
+
+	auto FillStringData = [](FString& StringData, const FString& DisplayLabel)
+		{
+			StringData += TEXT("\n\t");
+			StringData += DisplayLabel;
+		};
+
 	//Query the data we need to update the card
-	InPreviewNodeContainer->IterateNodesOfType<UInterchangeFactoryBaseNode>([this](const FString& NodeUid, UInterchangeFactoryBaseNode* FactoryNode)
+	InPreviewNodeContainer->IterateNodesOfType<UInterchangeFactoryBaseNode>([this, &FillStringData, &ImportAssets, &IgnoreAssets](const FString& NodeUid, UInterchangeFactoryBaseNode* FactoryNode)
 		{
 			if (!FactoryNode || !FactoryNode->GetObjectClass() || !FactoryNode->GetObjectClass()->IsChildOf(AssetClass))
 			{
@@ -52,21 +61,28 @@ void SInterchangeAssetCard::RefreshCard(UInterchangeBaseNodeContainer* InPreview
 			}
 
 			CardAssetCount++;
-			if (!CardTooltip.IsEmpty())
-			{
-				CardTooltip += TEXT("\n");
-			}
 			if (FactoryNode->IsEnabled())
 			{
-				CardTooltip += TEXT("Import asset ") + FactoryNode->GetDisplayLabel();
+				FillStringData(ImportAssets, FactoryNode->GetDisplayLabel());
 				CardAssetToImportCount++;
 			}
 			else
 			{
-				CardTooltip += TEXT("Ignore asset ") + FactoryNode->GetDisplayLabel();
+				FillStringData(IgnoreAssets, FactoryNode->GetDisplayLabel());
 				CardAssetDisabledCount++;
 			}
 		});
+
+	if (!ImportAssets.IsEmpty())
+	{
+		CardTooltip += LOCTEXT("CardImportAssetTooltipPrefix", "Import Assets:").ToString();
+		CardTooltip += ImportAssets;
+	}
+	if (!IgnoreAssets.IsEmpty())
+	{
+		CardTooltip += LOCTEXT("CardIgnoreAssetTooltipPrefix", "Ignore Assets:").ToString();
+		CardTooltip += IgnoreAssets;
+	}
 }
 
 bool SInterchangeAssetCard::RefreshHasConflicts(const TArray<FInterchangeConflictInfo>& InConflictInfos)
