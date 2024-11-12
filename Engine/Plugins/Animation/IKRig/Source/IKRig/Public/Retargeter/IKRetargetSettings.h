@@ -310,6 +310,10 @@ struct IKRIG_API FRetargetGlobalSettings
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = RetargetPhases)
 	bool bEnablePost = true;
 
+	/** Range 0.01 to +inf. Default 1. Scales the incoming source pose. Affects entire skeleton and all IK goals.*/
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Scale, meta = (ClampMin = "0.01", UIMin = "0.01", UIMax = "10.0"))
+	float SourceScaleFactor = 1.0f;
+
 	/** Enable IK Warping.
 	 * These options allow for global modifications to all IK Goals that have "Affected by IK Warping" turned on (the default).
 	 * "Affected by IK Warping" can be found in the IK settings of a retarget chain. */

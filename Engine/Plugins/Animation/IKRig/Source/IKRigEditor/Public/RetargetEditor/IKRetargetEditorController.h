@@ -318,7 +318,7 @@ public:
 	// render the skeleton's in the viewport (either source or target)
 	void RenderSkeleton(FPrimitiveDrawInterface* PDI, ERetargetSourceOrTarget SourceOrTarget) const;
 
-	void UpdateMeshOffset(ERetargetSourceOrTarget SourceOrTarget) const;
+	void UpdateSkeletalMeshComponents() const;
 
 private:
 

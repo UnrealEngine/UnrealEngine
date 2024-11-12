@@ -316,28 +316,34 @@ UIKRetargetAnimInstance* FIKRetargetEditorController::GetAnimInstance(
 	return SourceOrTarget == ERetargetSourceOrTarget::Source ? SourceAnimInstance.Get() : TargetAnimInstance.Get();
 }
 
-void FIKRetargetEditorController::UpdateMeshOffset(ERetargetSourceOrTarget SourceOrTarget) const
+void FIKRetargetEditorController::UpdateSkeletalMeshComponents() const
 {
-	const UIKRetargeter* Asset = AssetController->GetAsset();
-	if (!Asset)
+	auto UpdateMeshComponent = [this](ERetargetSourceOrTarget SourceOrTarget)
 	{
-		return;
-	}
+		const UIKRetargeter* Asset = AssetController->GetAsset();
+		if (!Asset)
+		{
+			return;
+		}
+		
+		USceneComponent* Component = GetSkeletalMeshComponent(SourceOrTarget);
+		if (!Component)
+		{
+			return;
+		}
 
-	const bool bIsSource  = SourceOrTarget == ERetargetSourceOrTarget::Source;
-	USceneComponent* Component = bIsSource ? SourceRootComponent : GetSkeletalMeshComponent(ERetargetSourceOrTarget::Target);
-    if (!Component)
-    {
-    	return;
-    }
-	
-	const FVector Position = bIsSource ? Asset->SourceMeshOffset : Asset->TargetMeshOffset;
-	const float Scale = bIsSource ? 1.0f : Asset->TargetMeshScale;
-	constexpr bool bSweep = false;
-	constexpr FHitResult* OutSweepHitResult = nullptr;
-	constexpr ETeleportType Teleport = ETeleportType::ResetPhysics;
-	Component->SetWorldLocation(Position, bSweep, OutSweepHitResult, Teleport);
-	Component->SetWorldScale3D(FVector(Scale,Scale,Scale));
+		const bool bIsSource  = SourceOrTarget == ERetargetSourceOrTarget::Source;
+		const FVector Position = bIsSource ? Asset->SourceMeshOffset : Asset->TargetMeshOffset;
+		const float Scale = bIsSource ? Asset->GetGlobalSettings().SourceScaleFactor : Asset->TargetMeshScale;
+		constexpr bool bSweep = false;
+		constexpr FHitResult* OutSweepHitResult = nullptr;
+		constexpr ETeleportType Teleport = ETeleportType::TeleportPhysics;
+		Component->SetWorldLocation(Position, bSweep, OutSweepHitResult, Teleport);
+		Component->SetWorldScale3D(FVector(Scale,Scale,Scale));
+	};
+
+	UpdateMeshComponent(ERetargetSourceOrTarget::Source);
+	UpdateMeshComponent(ERetargetSourceOrTarget::Target);
 }
 
 bool FIKRetargetEditorController::GetCameraTargetForSelection(FSphere& OutTarget) const
@@ -1566,13 +1572,15 @@ void FIKRetargetEditorController::FixZeroHeightRetargetRoot(ERetargetSourceOrTar
 		return;
 	}
 
+	const float ScaleFactor = SourceOrTarget == ERetargetSourceOrTarget::Source ? GetGlobalSettings().SourceScaleFactor : 1.0f;
 	FRetargetSkeleton DummySkeleton;
 	DummySkeleton.Initialize(
 		SkeletalMesh,
 		TArray<FBoneChain>(),
 		CurrentRetargetPoseName,
 		&CurrentRetargetPose,
-		RetargetRootBoneName);
+		RetargetRootBoneName,
+		ScaleFactor);
 
 	const int32 RootBoneIndex = DummySkeleton.FindBoneIndexByName(RetargetRootBoneName);
 	if (RootBoneIndex == INDEX_NONE)

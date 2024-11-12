@@ -27,7 +27,8 @@ void FRetargetSkeleton::Initialize(
 	const TArray<FBoneChain>& BoneChains,
 	const FName InRetargetPoseName,
 	const FIKRetargetPose* RetargetPose,
-	const FName RetargetRootBone)
+	const FName RetargetRootBone,
+	const float ScaleFactor)
 {
 	// reset all skeleton data
 	Reset();
@@ -63,7 +64,7 @@ void FRetargetSkeleton::Initialize(
 
 	// update retarget pose to reflect custom offsets (applies stored offsets)
 	// NOTE: this must be done AFTER generating IsBoneInAnyTargetChain array above
-	GenerateRetargetPose(InRetargetPoseName, RetargetPose, RetargetRootBone);
+	GenerateRetargetPose(InRetargetPoseName, RetargetPose, RetargetRootBone, ScaleFactor);
 }
 
 void FRetargetSkeleton::Reset()
@@ -78,11 +79,13 @@ void FRetargetSkeleton::Reset()
 void FRetargetSkeleton::GenerateRetargetPose(
 	const FName InRetargetPoseName,
 	const FIKRetargetPose* InRetargetPose,
-	const FName RetargetRootBone)
+	const FName RetargetRootBone,
+	const float ScaleFactor)
 {
 	// record the name of the retarget pose (prevents re-initialization if profile swaps it)
 	RetargetPoseName = InRetargetPoseName;
 	RetargetPoseVersion = InRetargetPose->GetVersion();
+	RetargetPoseScale = ScaleFactor;
 	
 	// initialize retarget pose to the skeletal mesh reference pose
 	RetargetLocalPose = SkeletalMesh->GetRefSkeleton().GetRefBonePose();
@@ -129,7 +132,21 @@ void FRetargetSkeleton::GenerateRetargetPose(
 		RetargetLocalPose[BoneIndex].SetRotation(LocalBoneRotation);
 	}
 
+	// update global transforms based on local pose modified by the retarget pose offsets
 	UpdateGlobalTransformsBelowBone(-1, RetargetLocalPose, RetargetGlobalPose);
+
+	// scale the retarget pose
+	if (!FMath::IsNearlyEqual(ScaleFactor, 1.0f))
+	{
+		// scale translations of global transforms
+		for (FTransform& BoneTransform : RetargetGlobalPose)
+		{
+			BoneTransform.SetTranslation(BoneTransform.GetTranslation() * ScaleFactor);
+		}
+
+		// update the local transforms
+		UpdateLocalTransformsBelowBone(-1, RetargetLocalPose, RetargetGlobalPose);
+	}
 }
 
 int32 FRetargetSkeleton::FindBoneIndexByName(const FName InName) const
@@ -160,7 +177,7 @@ void FRetargetSkeleton::UpdateLocalTransformsBelowBone(
 	TArray<FTransform>& OutLocalPose,
 	const TArray<FTransform>& InGlobalPose) const
 {
-	check(BoneNames.IsValidIndex(StartBoneIndex));
+	check(BoneNames.IsValidIndex(StartBoneIndex+1));
 	check(BoneNames.Num() == OutLocalPose.Num());
 	check(BoneNames.Num() == InGlobalPose.Num());
 	
@@ -332,8 +349,9 @@ void FTargetSkeleton::Initialize(
 	const FName RetargetRootBone)
 {
 	Reset();
-	
-	FRetargetSkeleton::Initialize(InSkeletalMesh, BoneChains, InRetargetPoseName, RetargetPose, RetargetRootBone);
+
+	constexpr float TargetSkeletonScaleFactor = 1.0f;
+	FRetargetSkeleton::Initialize(InSkeletalMesh, BoneChains, InRetargetPoseName, RetargetPose, RetargetRootBone, TargetSkeletonScaleFactor);
 
 	// make storage for per-bone "Is Retargeted" flag (used for hierarchy updates)
 	// these are bones that are in a target chain that is mapped to a source chain (ie, will actually be retargeted)
@@ -1565,7 +1583,8 @@ void UIKRetargetProcessor::Initialize(
 		SourceIKRig->GetRetargetChains(),
 		RetargeterAsset->GetCurrentRetargetPoseName(ERetargetSourceOrTarget::Source),
 		RetargeterAsset->GetCurrentRetargetPose(ERetargetSourceOrTarget::Source),
-		SourceIKRig->GetRetargetRoot());
+		SourceIKRig->GetRetargetRoot(),
+		GlobalSettings.SourceScaleFactor);
 	TargetSkeleton.Initialize(
 		TargetSkeletalMesh,
 		TargetIKRig->GetRetargetChains(),
@@ -1923,7 +1942,7 @@ bool UIKRetargetProcessor::InitializeOpStack(const TArray<TObjectPtr<URetargetOp
 }
 
 TArray<FTransform>&  UIKRetargetProcessor::RunRetargeter(
-	const TArray<FTransform>& InSourceGlobalPose,
+	TArray<FTransform>& InSourceGlobalPose,
 	const TMap<FName, float>& SpeedValuesFromCurves,
 	const float DeltaTime,
 	const FRetargetProfile& Settings)
@@ -1950,6 +1969,15 @@ TArray<FTransform>&  UIKRetargetProcessor::RunRetargeter(
 		ensureMsgf(bHasNoScale, TEXT("Found scale values on incoming pose in retarget processor. Scale should be baked into translation and set to 1,1,1. "));
 	}
 #endif
+
+	// scale the input pose
+	if (!FMath::IsNearlyEqual(GlobalSettings.SourceScaleFactor, 1.0f))
+	{
+		for (FTransform& SourceBoneTransform : InSourceGlobalPose)
+		{
+			SourceBoneTransform.SetTranslation(SourceBoneTransform.GetTranslation() * GlobalSettings.SourceScaleFactor);
+		}
+	}
 	
 	// start from retarget pose
 	TargetSkeleton.OutputGlobalPose = TargetSkeleton.RetargetGlobalPose;
@@ -2552,6 +2580,10 @@ FName UIKRetargetProcessor::GetRetargetRoot(ERetargetSourceOrTarget SourceOrTarg
 
 void UIKRetargetProcessor::ApplySettingsFromProfile(const FRetargetProfile& Profile)
 {
+	// assign global settings
+	// NOTE: must be done before updating retarget pose because it uses the scale factors in the global settings
+	GlobalSettings = Profile.GlobalSettings;
+	
 	// assign retarget poses specified in the profile
 	UpdateRetargetPoseAtRuntime(Profile.SourceRetargetPoseName, ERetargetSourceOrTarget::Source);
 	UpdateRetargetPoseAtRuntime(Profile.TargetRetargetPoseName, ERetargetSourceOrTarget::Target);
@@ -2564,9 +2596,6 @@ void UIKRetargetProcessor::ApplySettingsFromProfile(const FRetargetProfile& Prof
 
 	// assign root settings
 	RootRetargeter.Settings = Profile.RootSettings;
-	
-	// assign global settings
-	GlobalSettings = Profile.GlobalSettings;
 }
 
 void UIKRetargetProcessor::UpdateRetargetPoseAtRuntime(
@@ -2583,7 +2612,8 @@ void UIKRetargetProcessor::UpdateRetargetPoseAtRuntime(
 	FRetargetSkeleton& RetargetSkeleton = bIsSource ? SourceSkeleton : TargetSkeleton;
 	const bool bSameRetargetPose = RetargetSkeleton.RetargetPoseName == NewRetargetPoseName;
 	const bool bSameVersion = RetargetSkeleton.RetargetPoseVersion == NewRetargetPose->GetVersion();
-	if (bSameRetargetPose && bSameVersion)
+	const bool bSameGlobalScale = bIsSource ? FMath::IsNearlyEqual(RetargetSkeleton.RetargetPoseScale, GlobalSettings.SourceScaleFactor) : true;
+	if (bSameRetargetPose && bSameVersion && bSameGlobalScale)
 	{
 		return; // retarget pose has not changed since it was initialized
 	}
@@ -2595,7 +2625,8 @@ void UIKRetargetProcessor::UpdateRetargetPoseAtRuntime(
 	}
 
 	// re-generate the retarget pose
-	RetargetSkeleton.GenerateRetargetPose(NewRetargetPoseName, NewRetargetPose, RootBoneName);
+	const float ScaleFactor = SourceOrTarget == ERetargetSourceOrTarget::Source ? GlobalSettings.SourceScaleFactor : 1.0f;
+	RetargetSkeleton.GenerateRetargetPose(NewRetargetPoseName, NewRetargetPose, RootBoneName, ScaleFactor);
 
 	// re-initialize the bone chains using the newly generated retarget pose
 	const UIKRigDefinition* SourceIKRig = RetargeterAsset->GetIKRig(ERetargetSourceOrTarget::Source);

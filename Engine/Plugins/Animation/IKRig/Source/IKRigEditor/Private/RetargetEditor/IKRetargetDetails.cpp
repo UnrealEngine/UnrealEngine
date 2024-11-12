@@ -1391,6 +1391,10 @@ void FRetargetGlobalSettingsCustomization::CustomizeDetails(IDetailLayoutBuilder
 	// replace the "Settings" struct property
 	IDetailCategoryBuilder& SettingsCategory = DetailBuilder.EditCategory(FName("Global Settings"));
 
+	// global scale group
+	IDetailGroup& SourceScaleGroup = SettingsCategory.AddGroup("GlobalScaleFactor", LOCTEXT("GlobalScale_Label", "Global Scale Factor"), false, true);
+	SourceScaleGroup.AddPropertyRow( GetPropertyHandle(GET_MEMBER_NAME_STRING_CHECKED(FRetargetGlobalSettings, SourceScaleFactor)));
+	
 	// phases group
 	IDetailGroup& AlphaGroup = SettingsCategory.AddGroup("Phases", LOCTEXT("Phases_Label", "Global Retarget Phases"), false, true);
 	AlphaGroup.AddPropertyRow(GetPropertyHandle(GET_MEMBER_NAME_STRING_CHECKED(FRetargetGlobalSettings, bEnableRoot)));

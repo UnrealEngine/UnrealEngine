@@ -30,8 +30,11 @@ struct IKRIG_API FRetargetSkeleton
 	TArray<int32> ParentIndices;			// per-bone indices of parent bones (the hierarchy)
 	TArray<FTransform> RetargetLocalPose;	// local space retarget pose
 	TArray<FTransform> RetargetGlobalPose;	// global space retarget pose
+	
 	FName RetargetPoseName;					// the name of the retarget pose this was initialized with
 	int32 RetargetPoseVersion;				// the version of the retarget pose this was initialized with (transient)
+	float RetargetPoseScale;				// the scale of the retarget pose this was initialized with (transient)
+	
 	USkeletalMesh* SkeletalMesh;			// the skeletal mesh this was initialized with
 	TArray<FName> ChainThatContainsBone;	// record which chain is actually controlling each bone
 
@@ -40,14 +43,16 @@ struct IKRIG_API FRetargetSkeleton
 		const TArray<FBoneChain>& BoneChains,
 		const FName InRetargetPoseName,
 		const FIKRetargetPose* RetargetPose,
-		const FName RetargetRootBone);
+		const FName RetargetRootBone,
+		const float ScaleFactor);
 
 	void Reset();
 
 	void GenerateRetargetPose(
 		const FName InRetargetPoseName,
 		const FIKRetargetPose* InRetargetPose,
-		const FName RetargetRootBone);
+		const FName RetargetRootBone,
+		const float ScaleFactor);
 
 	int32 FindBoneIndexByName(const FName InName) const;
 
@@ -496,7 +501,7 @@ public:
 	* @return The retargeted Component/Global space pose for the target skeleton
 	*/
 	TArray<FTransform>& RunRetargeter(
-		const TArray<FTransform>& InSourceGlobalPose,
+		TArray<FTransform>& InSourceGlobalPose,
 		const TMap<FName, float>& SpeedValuesFromCurves,
 		const float DeltaTime,
 		const FRetargetProfile& Settings);

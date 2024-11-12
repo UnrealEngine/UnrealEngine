@@ -505,9 +505,8 @@ FString FIKRetargetEditor::GetWorldCentricTabPrefix() const
 
 void FIKRetargetEditor::Tick(float DeltaTime)
 {
-	// update with latest offsets
-	EditorController->UpdateMeshOffset(ERetargetSourceOrTarget::Source);
-	EditorController->UpdateMeshOffset(ERetargetSourceOrTarget::Target);
+	// update with latest offsets and scale values
+	EditorController->UpdateSkeletalMeshComponents();
 
 	// retargeter IK planting must be reset when time is reversed or playback jumps ahead 
 	const float CurrentTime = EditorController->SourceAnimInstance->GetCurrentTime();
