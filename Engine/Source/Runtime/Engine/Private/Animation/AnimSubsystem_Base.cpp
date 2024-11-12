@@ -13,6 +13,8 @@ void FAnimSubsystem_Base::OnPostLoadDefaults(FAnimSubsystemPostLoadDefaultsConte
 
 void FAnimSubsystem_Base::PatchValueHandlers(UClass* InClass)
 {
+	FScopeLock Lock(&ValueHandlersCriticalSection);
+	
 	ExposedValueHandlers.Reset();
 
 	void* SparseClassData = const_cast<void*>(InClass->GetSparseClassData(EGetSparseClassDataMethod::ReturnIfNull));
@@ -30,4 +32,20 @@ void FAnimSubsystem_Base::PatchValueHandlers(UClass* InClass)
 			}
 		}
 	}
+}
+
+// Unlike the copy assignment operator, the copy constructor doesn't take a lock (it is not called during UClass::CreateSparseClassData)
+FAnimSubsystem_Base::FAnimSubsystem_Base(const FAnimSubsystem_Base& Other)
+	: ExposedValueHandlers(Other.ExposedValueHandlers)
+{
+}
+
+FAnimSubsystem_Base& FAnimSubsystem_Base::operator =(const FAnimSubsystem_Base& Other)
+{
+	// Need to perform a lock as copying can race with PatchValueHandlers in async loading thread-enabled builds
+	FScopeLock Lock(&ValueHandlersCriticalSection);
+
+	ExposedValueHandlers = Other.ExposedValueHandlers;
+
+	return *this;
 }

@@ -14,6 +14,12 @@ struct FAnimSubsystem_Base : public FAnimSubsystem
 
 	friend class UAnimBlueprintExtension_Base;
 
+	// Override copy/copy-assignment to avoid racing base class PatchValueHandlers with copying
+	// derived class sparse class data
+	FAnimSubsystem_Base() = default;
+	ENGINE_API FAnimSubsystem_Base(const FAnimSubsystem_Base& Other);
+	ENGINE_API FAnimSubsystem_Base& operator =(const FAnimSubsystem_Base& Other);
+	
 	// FAnimSubsystem interface
 	ENGINE_API virtual void OnPostLoadDefaults(FAnimSubsystemPostLoadDefaultsContext& InContext) override;
 
@@ -22,5 +28,6 @@ struct FAnimSubsystem_Base : public FAnimSubsystem
 	ENGINE_API void PatchValueHandlers(UClass* InClass);
 
 private:
+	FCriticalSection ValueHandlersCriticalSection;
 	TArray<FExposedValueHandler> ExposedValueHandlers;
 };
