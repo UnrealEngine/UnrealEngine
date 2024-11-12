@@ -310,19 +310,19 @@ namespace uba
 				}, 1, TC("EnsureApp"));
 		}
 
-		if (VfsHandle vfsHandle = startInfo.vfsHandle)
+		if (RootsHandle rootsHandle = startInfo.rootsHandle)
 		{
-			SCOPED_WRITE_LOCK(m_vfsLookupLock, vfsLock);
-			auto insres2 = m_vfsLookup.try_emplace(vfsHandle);
+			SCOPED_WRITE_LOCK(m_rootsLookupLock, rootsLock);
+			auto insres2 = m_rootsLookup.try_emplace(rootsHandle);
 			if (insres2.second)
 			{
 				StackBinaryWriter<128> writer;
-				NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetVfs, writer);
-				writer.WriteU64(vfsHandle);
+				NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetRoots, writer);
+				writer.WriteU64(rootsHandle);
 				StackBinaryReader<8*1024> reader;
 				if (!msg.Send(reader, m_stats.getApplicationMsg))
 					return false;
-				PopulateVfsEntry(insres2.first->second, reader.GetPositionData(), reader.GetLeft());
+				PopulateRootsEntry(insres2.first->second, reader.GetPositionData(), reader.GetLeft());
 			}
 		}
 

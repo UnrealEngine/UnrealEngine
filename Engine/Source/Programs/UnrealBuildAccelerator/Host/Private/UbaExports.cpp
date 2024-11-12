@@ -393,9 +393,9 @@ extern "C"
 	{
 		return new uba::ProcessHandle(server->RunProcessRacing(raceAgainstRemoteProcessId));
 	}
-	uba::u64 SessionServer_RegisterVfs(uba::SessionServer* server, const void* vfsData, uba::u64 vfsDataSize)
+	uba::u64 SessionServer_RegisterRoots(uba::SessionServer* server, const void* rootsData, uba::u64 rootsDataSize)
 	{
-		return server->RegisterVfs(vfsData, vfsDataSize);
+		return server->RegisterRoots(rootsData, rootsDataSize);
 	}
 	void SessionServer_SetMaxRemoteProcessCount(uba::SessionServer* server, uba::u32 count)
 	{
@@ -514,7 +514,7 @@ extern "C"
 		return info;
 	}
 
-	uba::ProcessStartInfo* ProcessStartInfo_Create2(const uba::tchar* application, const uba::tchar* arguments, const uba::tchar* workingDir, const uba::tchar* description, uba::u32 priorityClass, uba::u64 vfsHandle, bool trackInputs, const uba::tchar* logFile, ProcessHandle_ExitCallback* exit)
+	uba::ProcessStartInfo* ProcessStartInfo_Create2(const uba::tchar* application, const uba::tchar* arguments, const uba::tchar* workingDir, const uba::tchar* description, uba::u32 priorityClass, uba::u64 rootsHandle, bool trackInputs, const uba::tchar* logFile, ProcessHandle_ExitCallback* exit)
 	{
 		auto info = new uba::ProcessStartInfo();
 		info->application = TStrdup(application);
@@ -525,7 +525,7 @@ extern "C"
 		info->trackInputs = trackInputs;
 		info->logFile = TStrdup(logFile);
 		info->exitedFunc = exit;
-		info->vfsHandle = vfsHandle;
+		info->rootsHandle = rootsHandle;
 		return info;
 	}
 
@@ -655,9 +655,9 @@ extern "C"
 		return cacheClient->WriteToCache(*rootPaths, bucket, process->GetStartInfo(), inputs, inputsSize, outputs, outputsSize, logLinesWriter.GetData(), logLinesWriter.GetPosition(), process->GetId());
 	}
 
-	bool CacheClient_WriteToCache2(uba::CacheClient* cacheClient, uba::RootPaths* rootPaths, uba::u32 bucket, const uba::ProcessHandle* process, const uba::u8* inputs, uba::u32 inputsSize, const uba::u8* outputs, uba::u32 outputsSize, const uba::u8* logLines, uba::u32 logLinesSize)
+	bool CacheClient_WriteToCache2(uba::CacheClient* cacheClient, uba::u32 bucket, const uba::ProcessHandle* process, const uba::u8* inputs, uba::u32 inputsSize, const uba::u8* outputs, uba::u32 outputsSize, const uba::u8* logLines, uba::u32 logLinesSize)
 	{
-		return cacheClient->WriteToCache(*rootPaths, bucket, process->GetStartInfo(), inputs, inputsSize, outputs, outputsSize, logLines, logLinesSize, process->GetId());
+		return cacheClient->WriteToCache(bucket, process->GetStartInfo(), inputs, inputsSize, outputs, outputsSize, logLines, logLinesSize, process->GetId());
 	}
 
 	uba::u32 CacheClient_FetchFromCache(uba::CacheClient* cacheClient, uba::RootPaths* rootPaths, uba::u32 bucket, const uba::ProcessStartInfo& info)

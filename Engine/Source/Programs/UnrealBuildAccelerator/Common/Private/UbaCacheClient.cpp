@@ -124,6 +124,13 @@ namespace uba
 
 	CacheClient::~CacheClient() = default;
 
+	bool CacheClient::WriteToCache(u32 bucketId, const ProcessStartInfo& info, const u8* inputs, u64 inputsSize, const u8* outputs, u64 outputsSize, const u8* logLines, u64 logLinesSize, u32 processId)
+	{
+		RootPaths rootPaths;
+		m_session.PopulateCacheRoots(rootPaths, info.rootsHandle);
+		return WriteToCache(rootPaths, bucketId, info, inputs, inputsSize, outputs, outputsSize, logLines, logLinesSize, processId);
+	}
+
 	bool CacheClient::WriteToCache(const RootPaths& rootPaths, u32 bucketId, const ProcessStartInfo& info, const u8* inputs, u64 inputsSize, const u8* outputs, u64 outputsSize, const u8* logLines, u64 logLinesSize, u32 processId)
 	{
 		if (!m_connected)

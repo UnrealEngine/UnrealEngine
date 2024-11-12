@@ -943,21 +943,21 @@ namespace uba
 		return dirTable.m_memorySize;
 	}
 
-	VfsHandle Session::RegisterVfs(const void* vfsData, uba::u64 vfsDataSize)
+	RootsHandle Session::RegisterRoots(const void* rootsData, uba::u64 rootsDataSize)
 	{
-		CasKey key = ToCasKey(CasKeyHasher().Update(vfsData, vfsDataSize), false);
-		VfsHandle vfsHandle = key.a;
+		CasKey key = ToCasKey(CasKeyHasher().Update(rootsData, rootsDataSize), false);
+		RootsHandle rootsHandle = key.a;
 
-		SCOPED_WRITE_LOCK(m_vfsLookupLock, lock);
-		auto insres = m_vfsLookup.try_emplace(vfsHandle);
-		VfsEntry& entry = insres.first->second;
+		SCOPED_WRITE_LOCK(m_rootsLookupLock, lock);
+		auto insres = m_rootsLookup.try_emplace(rootsHandle);
+		RootsEntry& entry = insres.first->second;
 		if (!insres.second)
 		{
-			UBA_ASSERT(memcmp(entry.memory.data(), vfsData, vfsDataSize) == 0);
-			return vfsHandle;
+			UBA_ASSERT(memcmp(entry.memory.data(), rootsData, rootsDataSize) == 0);
+			return rootsHandle;
 		}
-		PopulateVfsEntry(entry, vfsData, vfsDataSize);
-		return vfsHandle;
+		PopulateRootsEntry(entry, rootsData, rootsDataSize);
+		return rootsHandle;
 	}
 
 	void Session::CheckDirectoryTableOverflow(DirectoryTable& dirTable)
@@ -1561,6 +1561,28 @@ namespace uba
 	u32 Session::CreateProcessId()
 	{
 		return ++m_processIdCounter;
+	}
+
+	bool Session::PopulateCacheRoots(RootPaths& out, RootsHandle rootsHandle)
+	{
+		if (!rootsHandle)
+			return true;
+		SCOPED_READ_LOCK(m_rootsLookupLock, lock)
+		auto findIt = m_rootsLookup.find(rootsHandle);
+		if (findIt == m_rootsLookup.end())
+			return m_logger.Error(TC("Roots handle %llu does not exist"), rootsHandle);
+
+		RootsEntry& entry = findIt->second;
+		BinaryReader reader((const u8*)entry.memory.data(), 0, entry.memory.size());
+		while (reader.GetLeft())
+		{
+			u8 index = reader.ReadByte();(void)index; // RootPaths index;
+			reader.SkipString();
+			StringBuffer<> rootPath;
+			reader.ReadString(rootPath.Clear());
+			out.RegisterRoot(m_logger, rootPath.data, true, index);
+		}
+		return true;
 	}
 
 	void Session::ProcessAdded(Process& process, u32 sessionId)
@@ -2325,8 +2347,8 @@ namespace uba
 				{
 					FileAccessor destinationFile(m_logger, file.name.c_str());
 
-					VfsHandle vfsHandle = process.GetStartInfo().vfsHandle;
-					if (vfsHandle && StringView(file.name).EndsWith(TC(".d")))
+					RootsHandle rootsHandle = process.GetStartInfo().rootsHandle;
+					if (rootsHandle && StringView(file.name).EndsWith(TC(".d")))
 					{
 						// Need to turn paths back into local paths
 
@@ -2334,7 +2356,7 @@ namespace uba
 							return false;
 
 						MemoryBlock block(5*1024*1024);
-						if (!FormatClangDepsFile(vfsHandle, block, mem, fileSize, file.name.c_str()))
+						if (!FormatClangDepsFile(rootsHandle, block, mem, fileSize, file.name.c_str()))
 							return false;
 
 						if (!destinationFile.Write(block.memory, block.writtenSize))
@@ -3005,20 +3027,29 @@ namespace uba
 		return m_cpuLoad;
 	}
 
-	void Session::PopulateVfsEntry(VfsEntry& entry, const void* vfsData, uba::u64 vfsDataSize)
+	void Session::PopulateRootsEntry(RootsEntry& entry, const void* rootsData, uba::u64 rootsDataSize)
 	{
-		entry.memory.resize(vfsDataSize);
-		memcpy(entry.memory.data(), vfsData, vfsDataSize);
+		entry.memory.resize(rootsDataSize);
+		memcpy(entry.memory.data(), rootsData, rootsDataSize);
 
-		BinaryReader reader((const u8*)vfsData, 0, vfsDataSize);
+		BinaryReader reader((const u8*)rootsData, 0, rootsDataSize);
 		while (reader.GetLeft())
 		{
+			u8 index = reader.ReadByte();(void)index; // RootPaths index;
 			StringBuffer<> temp;
 			reader.ReadString(temp);
 			entry.roots.RegisterRoot(m_logger, temp.data);
 			reader.ReadString(temp.Clear());
 			char ansi[512];
-			temp.Parse(ansi, 512);
+			u32 ansiPos = 0;
+			for (u32 i=0;i!=temp.count;++i)
+			{
+				char c = (char)temp[i];
+				if (c == ' ')
+					ansi[ansiPos++] = '\\';
+				ansi[ansiPos++] = c;
+			}
+			ansi[ansiPos] = 0;
 			entry.localsAnsi.emplace_back(ansi);
 		}
 	}
@@ -3092,12 +3123,12 @@ namespace uba
 		return true;
 	}
 
-	bool Session::FormatClangDepsFile(VfsHandle vfsHandle, MemoryBlock& destData, const void* sourceData, u64 sourceSize, const tchar* hint)
+	bool Session::FormatClangDepsFile(RootsHandle rootsHandle, MemoryBlock& destData, const void* sourceData, u64 sourceSize, const tchar* hint)
 	{
-		SCOPED_READ_LOCK(m_vfsLookupLock, lock);
-		auto findIt = m_vfsLookup.find(vfsHandle);
-		UBA_ASSERT(findIt != m_vfsLookup.end());
-		VfsEntry& vfsEntry = findIt->second;
+		SCOPED_READ_LOCK(m_rootsLookupLock, lock);
+		auto findIt = m_rootsLookup.find(rootsHandle);
+		UBA_ASSERT(findIt != m_rootsLookup.end());
+		RootsEntry& rootsEntry = findIt->second;
 		lock.Leave();
 
 		auto handleString = [&](const char* str, u64 strLen, u32 rootPos)
@@ -3107,11 +3138,11 @@ namespace uba
 					memcpy(destData.Allocate(strLen, 1, TC("")), str, strLen);
 					return;
 				}
-				auto& path = vfsEntry.localsAnsi[(*str - RootPaths::RootStartByte)/3];
+				auto& path = rootsEntry.localsAnsi[(*str - RootPaths::RootStartByte)/3];
 				memcpy(destData.Allocate(path.size(), 1, TC("")), path.c_str(), path.size());
 			};
 
-		return vfsEntry.roots.NormalizeString<char>(m_logger, (const char*)sourceData, sourceSize, handleString, true, hint);
+		return rootsEntry.roots.NormalizeString<char>(m_logger, (const char*)sourceData, sourceSize, handleString, true, hint);
 	}
 
 	void Session::ThreadTraceLoop()

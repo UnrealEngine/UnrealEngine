@@ -992,14 +992,14 @@ namespace uba
 				if (!h.IsValid())
 					return m_logger.Error(TC("Failed to find process for id %u when receiving SendFileToServer message"), processId);
 
-				VfsHandle vfsHandle = h.GetStartInfo().vfsHandle;
+				RootsHandle rootsHandle = h.GetStartInfo().rootsHandle;
 
 				Storage::FormattingFunc formattingFunc;
-				if (vfsHandle && destination.EndsWith(TC(".d")))
+				if (rootsHandle && destination.EndsWith(TC(".d")))
 				{
-					formattingFunc = [this, vfsHandle](MemoryBlock& destData, const void* sourceData, u64 sourceSize, const tchar* hint)
+					formattingFunc = [this, rootsHandle](MemoryBlock& destData, const void* sourceData, u64 sourceSize, const tchar* hint)
 						{
-							return FormatClangDepsFile(vfsHandle, destData, sourceData, sourceSize, hint);
+							return FormatClangDepsFile(rootsHandle, destData, sourceData, sourceSize, hint);
 						};
 				}
 				else if (m_storeObjFilesCompressed)
@@ -1424,16 +1424,16 @@ namespace uba
 		return true;
 	}
 
-	bool SessionServer::HandleGetVfs(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	bool SessionServer::HandleGetRoots(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
 	{
-		VfsHandle vfsHandle = reader.ReadU64();
-		SCOPED_READ_LOCK(m_vfsLookupLock, lock);
-		auto findIt = m_vfsLookup.find(vfsHandle);
-		if (findIt == m_vfsLookup.end())
-			return m_logger.Error(TC("Remote process use vfs handle %llu which does not exist"), vfsHandle);
-		VfsEntry& vfsEntry = findIt->second;
+		RootsHandle rootsHandle = reader.ReadU64();
+		SCOPED_READ_LOCK(m_rootsLookupLock, lock);
+		auto findIt = m_rootsLookup.find(rootsHandle);
+		if (findIt == m_rootsLookup.end())
+			return m_logger.Error(TC("Remote process use roots handle %llu which does not exist"), rootsHandle);
+		RootsEntry& rootsEntry = findIt->second;
 		lock.Leave();
-		writer.WriteBytes(vfsEntry.memory.data(), vfsEntry.memory.size());
+		writer.WriteBytes(rootsEntry.memory.data(), rootsEntry.memory.size());
 		return true;
 	}
 

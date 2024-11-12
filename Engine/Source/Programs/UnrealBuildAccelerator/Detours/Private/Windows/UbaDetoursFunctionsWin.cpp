@@ -903,10 +903,17 @@ void Init(const DetoursPayload& payload, u64 startTime)
 			BinaryReader vfsReader(reader.GetPositionData(), 0, vfsSize);
 			while (vfsReader.GetLeft())
 			{
-				u32 index = g_vfsEntryCount++;
-				VfsEntry& vfsEntry = g_vfsEntries[index];
+				vfsReader.ReadByte(); // Index, unused
 				StringBuffer<> str;
 				vfsReader.ReadString(str);
+				if (!str.count)
+				{
+					vfsReader.SkipString();
+					continue;
+				}
+
+				u32 index = g_vfsEntryCount++;
+				VfsEntry& vfsEntry = g_vfsEntries[index];
 				vfsEntry.vfs = g_memoryBlock.Strdup(str);
 				if (index == 0)
 					g_vfsMatchingLength = vfsEntry.vfs.count;

@@ -77,7 +77,7 @@ namespace uba
 		UBA_SESSION_MESSAGE(ProcessInputs) \
 		UBA_SESSION_MESSAGE(ProcessFinished) \
 		UBA_SESSION_MESSAGE(ProcessReturned) \
-		UBA_SESSION_MESSAGE(GetVfs) \
+		UBA_SESSION_MESSAGE(GetRoots) \
 		UBA_SESSION_MESSAGE(VirtualAllocFailed) \
 		UBA_SESSION_MESSAGE(GetTraceInformation) \
 		UBA_SESSION_MESSAGE(Ping) \

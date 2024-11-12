@@ -65,7 +65,7 @@ namespace uba
 			writer.WriteU32(*(u32*)&weight);
 			writer.WriteBool(trackInputs);
 			writer.WriteBool(writeOutputFilesOnFail);
-			writer.WriteU64(vfsHandle);
+			writer.WriteU64(rootsHandle);
 		}
 
 		void Read(BinaryReader& reader)
@@ -84,7 +84,7 @@ namespace uba
 			
 			trackInputs = reader.ReadBool();
 			writeOutputFilesOnFail = reader.ReadBool();
-			vfsHandle = reader.ReadU64();
+			rootsHandle = reader.ReadU64();
 
 			description = descriptionStr.c_str();
 			application = applicationStr.c_str();

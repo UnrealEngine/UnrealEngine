@@ -728,19 +728,19 @@ namespace uba
 		writer.WriteU32(response.mappedFileTableSize);
 		writer.WriteU32(response.mappedFileTableCount);
 
-		if (!m_startInfo.vfsHandle)
+		if (!m_startInfo.rootsHandle)
 		{
 			writer.WriteU16(0);
 			return true;
 		}
 
-		SCOPED_READ_LOCK(m_session.m_vfsLookupLock, lock);
-		auto findIt = m_session.m_vfsLookup.find(m_startInfo.vfsHandle);
-		if (findIt == m_session.m_vfsLookup.end())
-			return m_session.m_logger.Error(TC("Process use vfs handle %llu which does not exist"), m_startInfo.vfsHandle);
-		Session::VfsEntry& vfsEntry = findIt->second;
-		writer.WriteU16(u16(vfsEntry.memory.size()));
-		writer.WriteBytes(vfsEntry.memory.data(), vfsEntry.memory.size());
+		SCOPED_READ_LOCK(m_session.m_rootsLookupLock, lock);
+		auto findIt = m_session.m_rootsLookup.find(m_startInfo.rootsHandle);
+		if (findIt == m_session.m_rootsLookup.end())
+			return m_session.m_logger.Error(TC("Process use roots handle %llu which does not exist"), m_startInfo.rootsHandle);
+		Session::RootsEntry& rootsEntry = findIt->second;
+		writer.WriteU16(u16(rootsEntry.memory.size()));
+		writer.WriteBytes(rootsEntry.memory.data(), rootsEntry.memory.size());
 		return true;
 	}
 	
@@ -1014,7 +1014,7 @@ namespace uba
 		info.logLineUserData = this;
 		info.logLineFunc = [](void* userData, const tchar* line, u32 length, LogEntryType type) { ((ProcessImpl*)userData)->LogLine(false, TString(line, length), type); };
 		info.startSuspended = startSuspended;
-		info.vfsHandle = m_startInfo.vfsHandle;
+		info.rootsHandle = m_startInfo.rootsHandle;
 
 		ProcessImpl* parent = isChild ? this : nullptr;
 		ProcessHandle h = m_session.InternalRunProcess(info, true, parent, true);
