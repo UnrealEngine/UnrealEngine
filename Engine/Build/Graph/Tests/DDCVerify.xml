@@ -20,7 +20,7 @@
 
 	<Option Name="WithUBA" Restrict="true|false" DefaultValue="true" Description="Whether to use UBA compile or not"/>
 	<Property Name="UBACompileArgs" Value=""/>
-	<Property Name="UBACompileArgs" Value="-UBA -ActionStallReportTime=300 -UBALinkRemote -UBAPrintSummary" If="$(WithUBA)"/>
+	<Property Name="UBACompileArgs" Value="-UBA -ActionStallReportTime=300 -UBALinkRemote" If="$(WithUBA)"/>
 	
 	<!-- DDC Verify Options -->
 	<Option Name="DDCVerifyDefaultRate" Restrict="\d*" DefaultValue="1" Description="The default verification rate in percent"/>
