@@ -121,6 +121,11 @@ namespace uba
 		return *this;
 	}
 
+	bool ProcessHandle::IsValid() const
+	{
+		return m_process != nullptr;
+	}
+
 	const ProcessStartInfo& ProcessHandle::GetStartInfo() const
 	{
 		UBA_ASSERT(m_process);
