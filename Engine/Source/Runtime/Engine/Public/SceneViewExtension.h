@@ -92,21 +92,32 @@ class FViewport;
 
 
 /** This is used to add more flexibility to Post Processing, so that users can subscribe to any after Post Processing Pass events. */
-FUNC_DECLARE_DELEGATE(FAfterPassCallbackDelegate, FScreenPassTexture /*ReturnSceneColor*/, FRDGBuilder& /*GraphBuilder*/, const FSceneView& /*View*/, const FPostProcessMaterialInputs& /*Inputs*/)
-using FAfterPassCallbackDelegateArray = TArray<FAfterPassCallbackDelegate, SceneRenderingAllocator>;
+FUNC_DECLARE_DELEGATE(FPostProcessingPassDelegate, FScreenPassTexture /*ReturnSceneColor*/, FRDGBuilder& /*GraphBuilder*/, const FSceneView& /*View*/, const FPostProcessMaterialInputs& /*Inputs*/)
+using FPostProcessingPassDelegateArray = TArray<FPostProcessingPassDelegate, SceneRenderingAllocator>;
 
+// Soft deprecation of the previous after pass delegate names
+using FAfterPassCallbackDelegate = FPostProcessingPassDelegate;
+using FAfterPassCallbackDelegateArray = FPostProcessingPassDelegateArray;
 
 class ISceneViewExtension
 {
 public:
 
+	// Each post-processing pass immediately precedes a PPM blend location, if it exists. See comments below.
 	enum class EPostProcessingPass : uint32
 	{
-		SSRInput,
-		MotionBlur,
-		Tonemap,
+		BeforeDOF,				// BL_SceneColorBeforeDOF
+		AfterDOF,				// BL_SceneColorAfterDOF
+		TranslucencyAfterDOF,	// BL_TranslucencyAfterDOF
+		SSRInput,				// BL_SSRInput
+
+		// The following post-processing passes may be last, and therefore receive a valid OverrideOutput render target.
+		ReplacingTonemapper,	// BL_ReplacingTonemapper
+		MotionBlur,				// BL_SceneColorBeforeBloom
+		Tonemap,				// BL_SceneColorAfterTonemapping
 		FXAA,
 		VisualizeDepthOfField,
+
 		MAX
 	};
 
@@ -181,11 +192,11 @@ public:
 	virtual void PrePostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessingInputs& Inputs) {};
 
 	/**
-	* This will be called at the beginning of post processing to make sure that each view extension gets a chance to subscribe to an after pass event.
+	* This will be called at the beginning of post processing to make sure that each view extension gets a chance to subscribe to a post-processing pass event.
 	*  - The pass MUST write to the override output texture if it is active (this occurs when the pass is the last in the post processing chain writing to the back buffer).
-	*    For performance reasons it is recommended to only subscribe to a pass when the pass will produce a GPU resource. Calling 
+	*    For performance reasons it is recommended to only subscribe to a pass when the pass will produce a GPU resource.
 	*/
-	virtual void SubscribeToPostProcessingPass(EPostProcessingPass Pass, const FSceneView& InView, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled) {}
+	virtual void SubscribeToPostProcessingPass(EPostProcessingPass Pass, const FSceneView& InView, FPostProcessingPassDelegateArray& InOutPassCallbacks, bool bIsPassEnabled) {}
 
 	/**
 	 * Allows to render content after the 3D content scene, useful for debugging
@@ -226,7 +237,7 @@ public:
 	virtual void PostRenderBasePass_RenderThread(FRHICommandListImmediate& RHICmdList, FSceneView& InView) {};
 
 	UE_DEPRECATED(5.5, "SubscribeToPostProcessingPass now takes a SceneView")
-	virtual void SubscribeToPostProcessingPass(EPostProcessingPass Pass, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled) {}
+	virtual void SubscribeToPostProcessingPass(EPostProcessingPass Pass, FPostProcessingPassDelegateArray& InOutPassCallbacks, bool bIsPassEnabled) {}
 
 	///////////////////////////////////////////////////////////////////////////////////////
 
@@ -316,13 +327,6 @@ public:
 		const TArray<TWeakPtr<ISceneViewExtension, ESPMode::ThreadSafe>>& InExtensions, 
 		const FSceneViewExtensionContext& InContext,
 		const TFunctionRef<void(const FSceneViewExtensionRef&)>& Func);
-
-	/**
-	 * Gathers all ViewExtensions that want to be active for a given viewport (@see ISceneViewExtension::IsActiveThisFrame()).
-	 * The list is sorted by priority (@see ISceneViewExtension::GetPriority())
-	 */
-	UE_DEPRECATED(4.27, "Deprecated. Please use GatherActiveExtensions by passing an FSceneViewExtensionContext parameter")
-	ENGINE_API const TArray<FSceneViewExtensionRef> GatherActiveExtensions(class FViewport* InViewport = nullptr) const;
 
 	/**
      * Gathers all ViewExtensions that want to be active in a given context (@see ISceneViewExtension::IsActiveThisFrame()).
