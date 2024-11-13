@@ -62,7 +62,7 @@ UE_TRACE_CHANNEL_EXTERN(IoStoreChannel, CORE_API);
 	UE_TRACE_METADATA_EVENT_END()
 
 	#define TRACE_IOSTORE_METADATA_SCOPE_TAG(TagName) \
-		auto TagNameRef = UE_TRACE_CHANNELEXPR_IS_ENABLED(MetadataChannel|IoStoreChannel) ? FStringTrace::GetNameRef(TagName) : UE::Trace::FEventRef32(0,0);\
+		auto TagNameRef = bool(MetadataChannel) && bool(IoStoreChannel) ? FStringTrace::GetNameRef(TagName) : UE::Trace::FEventRef32(0,0); \
 		UE_TRACE_METADATA_SCOPE(IoStoreTag, IoStoreChannel) \
 			<< IoStoreTag.Tag(TagNameRef);
 #else

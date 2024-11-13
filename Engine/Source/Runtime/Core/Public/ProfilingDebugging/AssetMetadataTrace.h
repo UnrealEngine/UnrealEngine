@@ -54,12 +54,12 @@ UE_TRACE_EVENT_END()
  * Utility macro to create an asset scope by specifying object name, class name and package name explicitly
  */
 #define UE_TRACE_METADATA_SCOPE_ASSET_FNAME(ObjectName, ObjClassName, PackageName) \
-	auto MetaNameRef = UE_TRACE_CHANNELEXPR_IS_ENABLED(MetadataChannel) ? FStringTrace::GetNameRef(ObjectName) : UE::Trace::FEventRef32(0,0);\
-	auto ClassNameRef = UE_TRACE_CHANNELEXPR_IS_ENABLED(MetadataChannel) ? FStringTrace::GetNameRef(ObjClassName) : UE::Trace::FEventRef32(0,0);\
-	auto PackageNameRef = UE_TRACE_CHANNELEXPR_IS_ENABLED(MetadataChannel) ? FStringTrace::GetNameRef(PackageName) : UE::Trace::FEventRef32(0,0);\
-	UE_TRACE_METADATA_SCOPE(Asset, AssetMetadataChannel)\
-		<< Asset.Name(MetaNameRef)\
-		<< Asset.Class(ClassNameRef)\
+	auto MetaNameRef = bool(MetadataChannel) && bool(AssetMetadataChannel) ? FStringTrace::GetNameRef(ObjectName) : UE::Trace::FEventRef32(0,0); \
+	auto ClassNameRef = bool(MetadataChannel) && bool(AssetMetadataChannel) ? FStringTrace::GetNameRef(ObjClassName) : UE::Trace::FEventRef32(0,0); \
+	auto PackageNameRef = bool(MetadataChannel) && bool(AssetMetadataChannel) ? FStringTrace::GetNameRef(PackageName) : UE::Trace::FEventRef32(0,0); \
+	UE_TRACE_METADATA_SCOPE(Asset, AssetMetadataChannel) \
+		<< Asset.Name(MetaNameRef) \
+		<< Asset.Class(ClassNameRef) \
 		<< Asset.Package(PackageNameRef);
 
 /*
@@ -74,9 +74,9 @@ UE_TRACE_EVENT_END()
  */
 #define UE_TRACE_PACKAGE_NAME(UPackageId, PackageName) \
 	if (!PackageName.IsNone()) \
-	{\
-		auto PackageNameRef = UE_TRACE_CHANNELEXPR_IS_ENABLED(MetadataChannel) ? FStringTrace::GetNameRef(PackageName) : UE::Trace::FEventRef32(0,0);\
-		UE_TRACE_LOG(Package, PackageMapping, AssetMetadataChannel ) \
+	{ \
+		auto PackageNameRef = bool(MetadataChannel) && bool(AssetMetadataChannel) ? FStringTrace::GetNameRef(PackageName) : UE::Trace::FEventRef32(0,0); \
+		UE_TRACE_LOG(Package, PackageMapping, MetadataChannel | AssetMetadataChannel) \
 			<< PackageMapping.Id(UPackageId.Value()) \
 			<< PackageMapping.Package(PackageNameRef); \
 	}
