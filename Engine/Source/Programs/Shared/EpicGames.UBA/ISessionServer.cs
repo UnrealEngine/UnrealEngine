@@ -179,6 +179,14 @@ namespace EpicGames.UBA
 		public abstract IProcess RunProcessRemote(ProcessStartInfo info, IProcess.ExitedEventHandler? exitedEventHandler, double weight = 1.0, byte[]? knownInputs = null, uint knownInputsCount = 0, bool canExecuteCrossArchitecture = false);
 
 		/// <summary>
+		/// Register roots data and get handle back
+		/// </summary>
+		/// <param name="rootsData">Buffer containing roots used for cache and vfs. Format is multiples of byte/utf8string/utf8string. rootindex/vfspath/localpath</param>
+		/// <param name="rootsDataSize">Size of buffer in bytes</param>
+		/// <returns>The remote process being run</returns>
+		public abstract ulong RegisterRoots(byte[] rootsData, uint rootsDataSize);
+
+		/// <summary>
 		/// Refresh cached information about directories
 		/// </summary>
 		/// <param name="directories">The directories to refresh</param>

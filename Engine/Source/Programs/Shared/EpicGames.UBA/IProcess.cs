@@ -77,6 +77,11 @@ namespace EpicGames.UBA
 		/// Arbitary user data to pass along with the process
 		/// </summary>
 		public object? UserData { get; set; }
+
+		/// <summary>
+		/// RootsHandle for process used to convert paths
+		/// </summary>
+		public ulong RootsHandle { get; set; }
 	}
 
 	/// <summary>

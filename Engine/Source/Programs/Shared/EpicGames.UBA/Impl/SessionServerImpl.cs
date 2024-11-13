@@ -110,6 +110,9 @@ namespace EpicGames.UBA.Impl
 		static extern nint SessionServer_RunProcessRemote(nint server, nint info, float weight, byte[]? knownInputs, uint knownInputsCount, bool allowCrossArchitecture);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
+		static extern ulong SessionServer_RegisterRoots(nint server, byte[] rootsData, uint rootsDataSize);
+
+		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void SessionServer_SetMaxRemoteProcessCount(nint server, uint count);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
@@ -208,6 +211,8 @@ namespace EpicGames.UBA.Impl
 			_remoteProcesses.AddOrUpdate(process.Hash, process, (k, v) => process);
 			return process;
 		}
+
+		public ulong RegisterRoots(byte[] rootsData, uint rootsDataSize) => SessionServer_RegisterRoots(_handle, rootsData, rootsDataSize);
 
 		public void DisableRemoteExecution() => SessionServer_DisableRemoteExecution(_handle);
 
