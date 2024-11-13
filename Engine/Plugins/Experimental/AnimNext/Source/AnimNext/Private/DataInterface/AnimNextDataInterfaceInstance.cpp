@@ -271,13 +271,15 @@ namespace UE::AnimNext::Private
 
 		const FStructProperty* StructProperty = CastFieldChecked<FStructProperty>(InProperty);
 		check(StructProperty->Struct);
+		check(RequestedStruct);
 
-		if (RequestedStruct != nullptr && CanCastTo(StructProperty->Struct, RequestedStruct) == false)
+		if (CanCastTo(StructProperty->Struct, RequestedStruct) == false)
 		{
 			return EPropertyBagResult::TypeMismatch;
 		}
 
-		StructProperty->CopyCompleteValue(OutValue, Address);
+		// We dont use the property here to avoid copying more than we need if we are 'casting' from derived to base
+		RequestedStruct->CopyScriptStruct(OutValue, Address, 1);
 
 		return EPropertyBagResult::Success;
 	}
