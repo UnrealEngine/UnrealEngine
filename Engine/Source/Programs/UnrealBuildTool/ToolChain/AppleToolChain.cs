@@ -909,13 +909,38 @@ namespace UnrealBuildTool
 			Environment.CurrentDirectory = CurrentCWD;
 		}
 
-		internal static int FinalizeAppWithXcode(DirectoryReference XcodeProject, UnrealTargetPlatform Platform, UnrealArchitectures Architectures, string SchemeName, string Configuration, string Action, string ExtraOptions, ILogger Logger)
+		static string IdOrNameParam(string Id)
+		{
+			string OldFormat = "^[0-9,a-f]{40}$";
+			string NewFormat = "^[0-9,A-F]{8}-[0-9,A-F]{16}$";
+			if (Regex.Match(Id, OldFormat).Success || Regex.Match(Id, NewFormat).Success)
+			{
+				return $"id={Id}";
+			}
+			return $"name={Id}";
+		}
+
+		internal static int FinalizeAppWithXcode(DirectoryReference XcodeProject, UnrealTargetPlatform Platform, UnrealArchitectures Architectures, bool bUseAutomaticCodeSigning, string SchemeName, string Configuration, string Action, string ExtraOptions, ILogger Logger, List<string>? DestinationIds=null)
 		{
 			// Acquire a different mutex to the regular UBT instance, since this mode will be called as part of a build. We need the mutex to ensure that building two modular configurations 
 			// in parallel don't clash over writing shared *.modules files (eg. DebugGame and Development editors).
 			string MutexName = GlobalSingleInstanceMutex.GetUniqueMutexForPath("UnrealBuildTool_XcodeBuild", Unreal.RootDirectory);
 			using (new GlobalSingleInstanceMutex(MutexName, true))
 			{
+				string DestinationParam;
+				// use generic:
+				//   - for Mac, the destination seems to want name="My Mac", not the real name of the Mac
+				//   - when no destinations were supplied
+				//   - when using manual codesigning because the main use of this is to update provisioning information (reducing potential for issues)
+				if (Platform == UnrealTargetPlatform.Mac || DestinationIds == null || DestinationIds.Count == 0 || !bUseAutomaticCodeSigning)
+				{
+					DestinationParam = $"-destination generic/platform=\"{AppleExports.GetDestinationPlatform(Platform, Architectures)}\"";
+				}
+				else
+				{
+					string DestPlatform = AppleExports.GetDestinationPlatform(Platform, Architectures);
+					DestinationParam = string.Join(" ", DestinationIds.Select(x => $"-destination \"platform={DestPlatform},{IdOrNameParam(x)}\""));
+				}
 				List<string> Arguments = new()
 				{
 					"UBT_NO_POST_DEPLOY=true",
@@ -924,7 +949,7 @@ namespace UnrealBuildTool
 					$"-workspace \"{XcodeProject.FullName}\"",
 					$"-scheme \"{SchemeName}\"",
 					$"-configuration \"{Configuration}\"",
-					$"-destination generic/platform=\"{AppleExports.GetDestinationPlatform(Platform, Architectures)}\"",
+					DestinationParam,
 					"-hideShellScriptEnvironment",
 					// xcode gets confused it we _just_ wrote out entitlements while generating the temp project, and it thinks it was modified _during_ building
 					// but it wasn't, it was written before the build started
@@ -932,6 +957,8 @@ namespace UnrealBuildTool
 					ExtraOptions,
 					//$"-sdk {SDKName}",
 				};
+
+				Console.WriteLine("params: {0}", String.Join(" ", Arguments));
 
 				Process LocalProcess = new Process();
 				LocalProcess.StartInfo = new ProcessStartInfo("/usr/bin/env", String.Join(" ", Arguments));
