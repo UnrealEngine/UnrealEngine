@@ -91,7 +91,8 @@ void FMassArchetypeData::Initialize(const FMassEntityManager& EntityManager, con
 	EntityListOffsetWithinChunk = 0;
 }
 
-void FMassArchetypeData::InitializeWithSimilar(const FMassEntityManager& EntityManager, const FMassArchetypeData& BaseArchetype, FMassArchetypeCompositionDescriptor&& NewComposition, const uint32 ArchetypeDataVersion)
+void FMassArchetypeData::InitializeWithSimilar(const FMassEntityManager& EntityManager, const FMassArchetypeData& BaseArchetype
+	, FMassArchetypeCompositionDescriptor&& NewComposition, UE::Mass::FArchetypeGroups&& InGroups, const uint32 ArchetypeDataVersion)
 {
 	checkf(IsInitialized() == false, TEXT("Trying to InitializeWithSimilar but this archetype has already been initialized"));
 
@@ -111,6 +112,8 @@ void FMassArchetypeData::InitializeWithSimilar(const FMassEntityManager& EntityM
 		NumEntitiesPerChunk = BaseArchetype.NumEntitiesPerChunk;
 	}
 	ChunkFragmentsTemplate = BaseArchetype.ChunkFragmentsTemplate;
+
+	Groups.Set(Forward<UE::Mass::FArchetypeGroups>(InGroups));
 
 	EntityListOffsetWithinChunk = 0;
 }
@@ -1357,6 +1360,11 @@ void FMassArchetypeData::BatchSetFragmentValues(TConstArrayView<FMassArchetypeEn
 
 		EntitiesHandled += RangeLength;
 	}
+}
+
+bool FMassArchetypeData::IsEquivalent(const FMassArchetypeCompositionDescriptor& OtherCompositionDescriptor, const UE::Mass::FArchetypeGroups& OtherGroups) const
+{
+	return CompositionDescriptor.IsEquivalent(OtherCompositionDescriptor) && Groups == OtherGroups;
 }
 
 //-----------------------------------------------------------------------------

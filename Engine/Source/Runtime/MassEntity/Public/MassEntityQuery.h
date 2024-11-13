@@ -9,6 +9,7 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityTypes.h"
 #include "MassArchetypeTypes.h"
+#include "MassArchetypeGroup.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassExternalSubsystemTraits.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
@@ -108,6 +109,7 @@ public:
 	{
 		FMassFragmentRequirements::Reset();
 		FMassSubsystemRequirements::Reset();
+		ResetGrouping();
 		DirtyCachedData();
 	}
 
@@ -164,7 +166,11 @@ public:
 	void ClearChunkFilter() { ChunkCondition.Reset(); }
 
 	bool HasChunkFilter() const { return bool(ChunkCondition); }
-	
+
+	void GroupBy(UE::Mass::FArchetypeGroupType GroupType);
+	void GroupBy(UE::Mass::FArchetypeGroupType GroupType, const TFunction<bool(const UE::Mass::FArchetypeGroupID, const UE::Mass::FArchetypeGroupID)>& Predicate);
+	void ResetGrouping();
+
 #if WITH_ARCHETYPE_MATCH_OVERRIDE
 	template<typename T> requires TArchetypeMatchOverrideConcept<T>
 	void SetArchetypeMatchOverride(const T& Override);
@@ -195,6 +201,9 @@ private:
 		FMassExternalSubsystemBitSet MutableSubsystemsBitSet;
 	};
 
+	void SortArchetypes(const int32 FirstNewArchetype);
+	void BuildOrderedArchetypeIndices(const int32 StartingIndex = 0);
+
 	/** 
 	 * This function represents a condition that will be called for every chunk to be processed before the actual 
 	 * execution function is called. The chunk fragment requirements are already bound and ready to be used by the time 
@@ -206,7 +215,16 @@ private:
 	uint32 LastUpdatedArchetypeDataVersion = 0;
 
 	TArray<FMassArchetypeHandle> ValidArchetypes;
+	TArray<int32> OrderedArchetypeIndices;
 	TArray<FMassQueryRequirementIndicesMapping> ArchetypeFragmentMapping;
+
+	struct FArchetypeGroupingStep
+	{
+		UE::Mass::FArchetypeGroupType GroupType;
+		TFunction<bool(const UE::Mass::FArchetypeGroupID, const UE::Mass::FArchetypeGroupID)> Predicate;
+	};
+	TArray<FArchetypeGroupingStep> GroupSortingSteps;
+	TArray<TArray<UE::Mass::FArchetypeGroupID>> CachedGroupIDs;
 
 	/** 
 	 * Controls whether ParallelForEachEntityChunk created dedicated command buffer for each job. This is required 

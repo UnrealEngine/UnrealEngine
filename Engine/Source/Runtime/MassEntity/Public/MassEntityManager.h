@@ -16,6 +16,7 @@
 #include "MassRequirementAccessDetector.h"
 #include "Templates/FunctionFwd.h"
 #include "MassEntityManagerStorage.h"
+#include "MassArchetypeGroup.h"
 
 
 struct FInstancedStruct;
@@ -345,6 +346,28 @@ public:
 	 */
 	void BatchDestroyEntityChunks(const FMassArchetypeEntityCollection& Collection);
 	void BatchDestroyEntityChunks(TConstArrayView<FMassArchetypeEntityCollection> Collections);
+
+	/**
+	 * Assigns all entities indicated by Collections to a given archetype group.
+	 * Note that depending on their individual composition each entity can end up in a different archetype.
+	 * @paramm GroupHandle indicates the target group. Passing an invalid group handle will get logged as warning and ignored.
+	 */
+	void BatchGroupEntities(const UE::Mass::FArchetypeGroupHandle GroupHandle, TConstArrayView<FMassArchetypeEntityCollection> Collections);
+
+	/**
+	 * Assigns all entities indicated by InEntities to a given archetype group.
+	 * Note that depending on their individual composition each entity can end up in a different archetype.
+	 * @paramm GroupHandle indicates the target group. Passing an invalid group handle will get logged as warning and ignored.
+	 */
+	void BatchGroupEntities(const UE::Mass::FArchetypeGroupHandle GroupHandle, TConstArrayView<FMassEntityHandle> InEntities);
+
+	/**
+	 * Fetches FArchetypeGroupType instance (copy) associated with the given GroupName. A new group type
+	 * is created if GroupName has not been used in the past.f
+	 */
+	UE::Mass::FArchetypeGroupType FinOrAddArchetypeGroupType(const FName GroupName);
+
+	const UE::Mass::FArchetypeGroups& GetGroupsForArchetype(const FMassArchetypeHandle& ArchetypeHandle) const;
 
 	void AddFragmentToEntity(FMassEntityHandle Entity, const UScriptStruct* FragmentType);
 	void AddFragmentToEntity(FMassEntityHandle Entity, const UScriptStruct* FragmentType, const FStructInitializationCallback& Initializer);
@@ -1026,8 +1049,8 @@ protected:
 	 */
 	FMassArchetypeHandle InternalCreateSimilarArchetype(const TSharedPtr<FMassArchetypeData>& SourceArchetype, const FMassTagBitSet& OverrideTags);
 	FMassArchetypeHandle InternalCreateSimilarArchetype(const TSharedPtr<FMassArchetypeData>& SourceArchetype, const FMassFragmentBitSet& OverrideFragments);
-
-	FMassArchetypeHandle InternalCreateSimilarArchetype(const FMassArchetypeData& SourceArchetypeRef, FMassArchetypeCompositionDescriptor&& NewComposition);
+	FMassArchetypeHandle InternalCreateSimilarArchetype(const TSharedPtr<FMassArchetypeData>& SourceArchetype, UE::Mass::FArchetypeGroups&& GroupsOverride);
+	FMassArchetypeHandle InternalCreateSimilarArchetype(const FMassArchetypeData& SourceArchetypeRef, FMassArchetypeCompositionDescriptor&& NewComposition, UE::Mass::FArchetypeGroups&& GroupsOverride);
 
 	void InternalAppendFragmentsAndTagsToArchetypeCompositionDescriptor(FMassArchetypeCompositionDescriptor& InOutComposition,
 		TConstArrayView<const UScriptStruct*> FragmentsAndTagsList) const;
@@ -1185,6 +1208,10 @@ private:
 
 	FMassObserverManager ObserverManager;
 
+	TMap<const FName, const int32> GroupNameToTypeIndex;
+	// @todo we'll probably have some "GroupTypeInformation" here in the future
+	TArray<const FName> GroupTypes;
+
 #if WITH_MASSENTITY_DEBUG
 	FMassRequirementAccessDetector RequirementAccessDetector;
 	FString DebugName;
@@ -1198,4 +1225,10 @@ private:
 	bool bFirstCommandFlush = true;
 
 	FDelegateHandle OnPostForkHandle;
+
+	//-----------------------------------------------------------------------------
+	// DEPRECATED
+	//-----------------------------------------------------------------------------
+	UE_DEPRECATED(5.5, "This flavor of InternalCreateSimilarArchetype is deprecaded due to the introduction of archetype grouping. Use InternalCreateSimilarArchetype with a FArchetypeGroups parameter instead")
+	FMassArchetypeHandle InternalCreateSimilarArchetype(const FMassArchetypeData& SourceArchetypeRef, FMassArchetypeCompositionDescriptor&& NewComposition);
 };

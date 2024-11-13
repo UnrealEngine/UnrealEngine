@@ -410,21 +410,21 @@ FMassArchetypeHandle FMassEntityManager::GetOrCreateSuitableArchetype(const FMas
 		FMassArchetypeCompositionDescriptor NewDescriptor = ArchetypeData.GetCompositionDescriptor();
 		NewDescriptor.SharedFragments = SharedFragmentBitSet;
 		NewDescriptor.ConstSharedFragments = ConstSharedFragmentBitSet;
-		return CreateArchetype(NewDescriptor);
+		return CreateArchetype(NewDescriptor, CreationParams);
 	}
 	return ArchetypeHandle;
 }
 
 FMassArchetypeHandle FMassEntityManager::CreateArchetype(const FMassArchetypeCompositionDescriptor& Composition, const FMassArchetypeCreationParams& CreationParams)
 {
-	const uint32 TypeHash = Composition.CalculateHash();
+	const uint32 TypeHash = HashCombine(Composition.CalculateHash(), GetTypeHash(UE::Mass::FArchetypeGroups()));
 
 	TArray<TSharedPtr<FMassArchetypeData>>& HashRow = FragmentHashToArchetypeMap.FindOrAdd(TypeHash);
 
 	TSharedPtr<FMassArchetypeData> ArchetypeDataPtr;
 	for (const TSharedPtr<FMassArchetypeData>& Ptr : HashRow)
 	{
-		if (Ptr->IsEquivalent(Composition))
+		if (Ptr->IsEquivalent(Composition, /*Groups=*/{}))
 		{
 #if WITH_MASSENTITY_DEBUG
 			// Keep track of all names for this archetype.
@@ -476,7 +476,7 @@ FMassArchetypeHandle FMassEntityManager::InternalCreateSimilarArchetype(const TS
 		, SourceArchetypeRef.GetChunkFragmentBitSet()
 		, SourceArchetypeRef.GetSharedFragmentBitSet()
 		, SourceArchetypeRef.GetConstSharedFragmentBitSet());
-	return InternalCreateSimilarArchetype(SourceArchetypeRef, MoveTemp(NewComposition));
+	return InternalCreateSimilarArchetype(SourceArchetypeRef, MoveTemp(NewComposition), {});
 }
 
 FMassArchetypeHandle FMassEntityManager::InternalCreateSimilarArchetype(const TSharedPtr<FMassArchetypeData>& SourceArchetype, const FMassFragmentBitSet& OverrideFragments)
@@ -488,19 +488,27 @@ FMassArchetypeHandle FMassEntityManager::InternalCreateSimilarArchetype(const TS
 		, SourceArchetypeRef.GetChunkFragmentBitSet()
 		, SourceArchetypeRef.GetSharedFragmentBitSet()
 		, SourceArchetypeRef.GetConstSharedFragmentBitSet());
-	return InternalCreateSimilarArchetype(SourceArchetypeRef, MoveTemp(NewComposition));
+	return InternalCreateSimilarArchetype(SourceArchetypeRef, MoveTemp(NewComposition), {});
 }
 
-FMassArchetypeHandle FMassEntityManager::InternalCreateSimilarArchetype(const FMassArchetypeData& SourceArchetypeRef, FMassArchetypeCompositionDescriptor&& NewComposition)
+FMassArchetypeHandle FMassEntityManager::InternalCreateSimilarArchetype(const TSharedPtr<FMassArchetypeData>& SourceArchetype, UE::Mass::FArchetypeGroups&& GroupsOverride)
 {
-	const uint32 TypeHash = NewComposition.CalculateHash();
+	checkSlow(SourceArchetype.IsValid());
+	const FMassArchetypeData& SourceArchetypeRef = *SourceArchetype.Get();
+	FMassArchetypeCompositionDescriptor NewComposition = SourceArchetype->GetCompositionDescriptor();
+	return InternalCreateSimilarArchetype(SourceArchetypeRef, MoveTemp(NewComposition), Forward<UE::Mass::FArchetypeGroups>(GroupsOverride));
+}
+
+FMassArchetypeHandle FMassEntityManager::InternalCreateSimilarArchetype(const FMassArchetypeData& SourceArchetypeRef, FMassArchetypeCompositionDescriptor&& NewComposition, UE::Mass::FArchetypeGroups&& Groups)
+{
+	const uint32 TypeHash = HashCombine(NewComposition.CalculateHash(), GetTypeHash(Groups));
 
 	TArray<TSharedPtr<FMassArchetypeData>>& HashRow = FragmentHashToArchetypeMap.FindOrAdd(TypeHash);
 
 	TSharedPtr<FMassArchetypeData> ArchetypeDataPtr;
 	for (const TSharedPtr<FMassArchetypeData>& Ptr : HashRow)
 	{
-		if (Ptr->IsEquivalent(NewComposition))
+		if (Ptr->IsEquivalent(NewComposition, Groups))
 		{
 			ArchetypeDataPtr = Ptr;
 			break;
@@ -514,7 +522,7 @@ FMassArchetypeHandle FMassEntityManager::InternalCreateSimilarArchetype(const FM
 
 		// Create a new archetype
 		FMassArchetypeData* NewArchetype = new FMassArchetypeData(FMassArchetypeCreationParams(SourceArchetypeRef));
-		NewArchetype->InitializeWithSimilar(*this, SourceArchetypeRef, MoveTemp(NewComposition), ArchetypeDataVersion);
+		NewArchetype->InitializeWithSimilar(*this, SourceArchetypeRef, MoveTemp(NewComposition), Forward<UE::Mass::FArchetypeGroups>(Groups), ArchetypeDataVersion);
 		NewArchetype->CopyDebugNamesFrom(SourceArchetypeRef);
 
 		ArchetypeDataPtr = HashRow.Add_GetRef(MakeShareable(NewArchetype));
@@ -924,6 +932,75 @@ void FMassEntityManager::BatchDestroyEntityChunks(TConstArrayView<FMassArchetype
 			GetEntityStorageInterface().ForceRelease(EntitiesRemoved);
 		}
 	}
+}
+
+void FMassEntityManager::BatchGroupEntities(const UE::Mass::FArchetypeGroupHandle GroupHandle, TConstArrayView<FMassArchetypeEntityCollection> Collections)
+{
+	if (GroupHandle.IsValid() == false)
+	{
+		UE_LOG(LogMass, Warning, TEXT("%hs called with an invalid GroupHandle"), __FUNCTION__);
+		return;
+	}
+
+	TArray<FMassEntityHandle> EntitiesBeingMoved;
+
+	for (const FMassArchetypeEntityCollection& EntityCollection : Collections)
+	{
+		if (EntityCollection.GetArchetype().IsValid())
+		{
+			FMassArchetypeData& CurrentArchetype = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(EntityCollection.GetArchetype());
+			if (CurrentArchetype.IsInGroup(GroupHandle) == false)
+			{
+				UE::Mass::FArchetypeGroups NewGroups = CurrentArchetype.GetGroups();
+				NewGroups.Add(GroupHandle);
+
+				const FMassArchetypeHandle NewArchetypeHandle = InternalCreateSimilarArchetype(EntityCollection.GetArchetype().DataPtr, MoveTemp(NewGroups));
+
+				EntitiesBeingMoved.Reset();
+				CurrentArchetype.BatchMoveEntitiesToAnotherArchetype(EntityCollection, *NewArchetypeHandle.DataPtr.Get(), EntitiesBeingMoved
+				// we need something like the following to support observers
+				//, bTagsAddedAreObserved ? &NewArchetypeEntityRanges : nullptr
+				);
+
+				for (const FMassEntityHandle& Entity : EntitiesBeingMoved)
+				{
+					check(GetEntityStorageInterface().IsValidIndex(Entity.Index));
+					GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
+				}
+			}
+		}
+	}
+}
+
+void FMassEntityManager::BatchGroupEntities(const UE::Mass::FArchetypeGroupHandle GroupHandle, TConstArrayView<FMassEntityHandle> InEntities)
+{
+	TArray<FMassArchetypeEntityCollection> Collections;
+	UE::Mass::Utils::CreateEntityCollections(*this, InEntities, FMassArchetypeEntityCollection::FoldDuplicates, Collections);
+	BatchGroupEntities(GroupHandle, Collections);
+}
+
+UE::Mass::FArchetypeGroupType FMassEntityManager::FinOrAddArchetypeGroupType(const FName GroupName)
+{
+	const int32* FoundGroupIndex = GroupNameToTypeIndex.Find(GroupName);
+	if (LIKELY(FoundGroupIndex))
+	{
+		return UE::Mass::FArchetypeGroupType(*FoundGroupIndex);
+	}
+
+	const int32 NewGroupIndex = GroupTypes.Add(GroupName);
+	GroupNameToTypeIndex.Add(GroupName, NewGroupIndex);
+	return UE::Mass::FArchetypeGroupType(NewGroupIndex);
+}
+
+const UE::Mass::FArchetypeGroups& FMassEntityManager::GetGroupsForArchetype(const FMassArchetypeHandle& ArchetypeHandle) const
+{
+	if (ArchetypeHandle.IsValid() == false)
+	{
+		static UE::Mass::FArchetypeGroups DummyGroups;
+		return DummyGroups;
+	}
+
+	return ArchetypeHandle.DataPtr->GetGroups();
 }
 
 void FMassEntityManager::AddFragmentToEntity(FMassEntityHandle Entity, const UScriptStruct* FragmentType)
@@ -2106,4 +2183,9 @@ const FMassArchetypeEntityCollection& FMassEntityManager::FEntityCreationContext
 {
 	static FMassArchetypeEntityCollection EmptyCollection;
 	return EntityCollections.Num() ? EntityCollections[0] : EmptyCollection;
+}
+
+FMassArchetypeHandle FMassEntityManager::InternalCreateSimilarArchetype(const FMassArchetypeData& SourceArchetypeRef, FMassArchetypeCompositionDescriptor&& NewComposition)
+{
+	return InternalCreateSimilarArchetype(SourceArchetypeRef, Forward<FMassArchetypeCompositionDescriptor>(NewComposition), {});
 }

@@ -102,6 +102,8 @@ void FMassEntityQuery::CacheArchetypes(const FMassEntityManager& InEntityManager
 		bUpdateArchetypes = true;
 		EntitySubsystemHash = InEntityManagerHash;
 		ValidArchetypes.Reset();
+		OrderedArchetypeIndices.Reset();
+		CachedGroupIDs.Reset();
 		LastUpdatedArchetypeDataVersion = 0;
 		ArchetypeFragmentMapping.Reset();
 
@@ -166,6 +168,15 @@ void FMassEntityQuery::CacheArchetypes(const FMassEntityManager& InEntityManager
 				{
 					ArchetypeData.GetRequirementsSharedFragmentMapping(SharedFragmentRequirements, ArchetypeFragmentMapping[i].SharedFragments);
 				}
+			}
+
+			if (GroupSortingSteps.Num())
+			{
+				SortArchetypes(FirstNewArchetype);
+			}
+			else
+			{
+				BuildOrderedArchetypeIndices(FirstNewArchetype);
 			}
 		}
 	}
@@ -256,11 +267,12 @@ void FMassEntityQuery::ForEachEntityChunk(FMassEntityManager& EntityManager, FMa
 			// it's important to set requirements after caching archetypes due to that call potentially sorting the requirements and the order is relevant here.
 			ExecutionContext.SetFragmentRequirements(*this);
 
-			for (int i = 0; i < ValidArchetypes.Num(); ++i)
+			checkSlow(OrderedArchetypeIndices.Num() == ValidArchetypes.Num());
+			for (const int32 ArchetypeIndex : OrderedArchetypeIndices)
 			{
-				const FMassArchetypeHandle& ArchetypeHandle = ValidArchetypes[i];
+				const FMassArchetypeHandle& ArchetypeHandle = ValidArchetypes[ArchetypeIndex];
 				FMassArchetypeData& ArchetypeData = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(ArchetypeHandle);
-				ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction, ArchetypeFragmentMapping[i], ChunkCondition);
+				ArchetypeData.ExecuteFunction(ExecutionContext, ExecuteFunction, ArchetypeFragmentMapping[ArchetypeIndex], ChunkCondition);
 				ExecutionContext.ClearFragmentViews();
 			}
 		}
@@ -491,6 +503,119 @@ bool FMassEntityQuery::HasMatchingEntities(FMassEntityManager& InEntityManager)
 		}
 	}
 	return false;
+}
+
+void FMassEntityQuery::GroupBy(UE::Mass::FArchetypeGroupType GroupType)
+{
+	GroupBy(GroupType, [](const UE::Mass::FArchetypeGroupID A, const UE::Mass::FArchetypeGroupID B)
+	{
+		return A < B;
+	});
+}
+
+void FMassEntityQuery::GroupBy(UE::Mass::FArchetypeGroupType GroupType, const TFunction<bool(const UE::Mass::FArchetypeGroupID, const UE::Mass::FArchetypeGroupID)>& Predicate)
+{
+	GroupSortingSteps.Emplace(GroupType, Predicate);
+	IncrementChangeCounter();
+}
+
+void FMassEntityQuery::ResetGrouping()
+{
+	GroupSortingSteps.Reset();
+	IncrementChangeCounter();
+}
+
+void FMassEntityQuery::BuildOrderedArchetypeIndices(const int32 StartingIndex)
+{
+	if (StartingIndex == 0)
+	{
+		OrderedArchetypeIndices.Reset();
+	}
+	OrderedArchetypeIndices.SetNumUninitialized(ValidArchetypes.Num());
+	for (int32 ArchetypeIndex = StartingIndex; ArchetypeIndex < ValidArchetypes.Num(); ++ArchetypeIndex)
+	{
+		OrderedArchetypeIndices[ArchetypeIndex] = ArchetypeIndex;
+	}
+}
+
+void FMassEntityQuery::SortArchetypes(const int32 FirstNewArchetypeIndex)
+{
+	if (GroupSortingSteps.Num() == 0)
+	{
+		return;
+	}
+
+	check(CachedEntityManager);
+
+	// first we need to cache the required group IDs from the new archetypes
+	CachedGroupIDs.SetNum(ValidArchetypes.Num());
+	OrderedArchetypeIndices.SetNumUninitialized(ValidArchetypes.Num());
+
+	for (int32 NewArchetypeIndex = FirstNewArchetypeIndex; NewArchetypeIndex < ValidArchetypes.Num(); ++NewArchetypeIndex)
+	{
+		OrderedArchetypeIndices[NewArchetypeIndex] = NewArchetypeIndex;
+
+		TArray<UE::Mass::FArchetypeGroupID>& ArchetypeGroupIDs = CachedGroupIDs[NewArchetypeIndex];
+		ArchetypeGroupIDs.Reserve(GroupSortingSteps.Num());
+
+		const UE::Mass::FArchetypeGroups& ArchetypeGroups = CachedEntityManager->GetGroupsForArchetype(ValidArchetypes[NewArchetypeIndex]);
+
+		for (const FArchetypeGroupingStep& Step : GroupSortingSteps)
+		{
+			// ArchetypeGroups.GetID will return InvalidArchetypeGroupID if the given group type is not in ArchetypeGroups.
+			// This is what we want.
+			ArchetypeGroupIDs.Add(ArchetypeGroups.GetID(Step.GroupType));
+		}
+	}
+
+	TConstArrayView<TArray<UE::Mass::FArchetypeGroupID>> GroupIDs = MakeConstArrayView(CachedGroupIDs);
+	TArray<TTuple<int32, int32>> Ranges;
+	Ranges.Add({0, OrderedArchetypeIndices.Num()});
+	int32 MaxRangeSize = OrderedArchetypeIndices.Num();
+	int32 Step = 0;
+	int32 RangesProcessed = 0;
+
+	while (Step < GroupSortingSteps.Num() && MaxRangeSize > 1)
+	{
+		const bool bLastIteration = (Step == GroupSortingSteps.Num() - 1);
+		const int32 RangesThisIteration = Ranges.Num();
+		MaxRangeSize = 0;
+		for (; RangesProcessed < RangesThisIteration; ++RangesProcessed)
+		{
+			const TTuple<int32, int32>& Range = Ranges[RangesProcessed];
+			const int32 RangeLength = Range.Get<1>() - Range.Get<0>();
+			MakeArrayView(&OrderedArchetypeIndices[Range.Get<0>()], RangeLength)
+				.Sort([Step, &GroupIDs, Sorter = GroupSortingSteps[Step].Predicate](const int32 A, const int32 B)
+				{
+					return Sorter(GroupIDs[A][Step], GroupIDs[B][Step]);
+				});
+
+			// figure out new ranges
+			if (bLastIteration == false)
+			{
+				int32 SubRangeStart = Range.Get<0>();
+				UE::Mass::FArchetypeGroupID PrevValue = GroupIDs[OrderedArchetypeIndices[SubRangeStart]][Step];
+				for (int32 Index = SubRangeStart + 1; Index < Range.Get<1>(); ++Index)
+				{
+					const UE::Mass::FArchetypeGroupID NewValue = GroupIDs[OrderedArchetypeIndices[Index]][Step];
+					if (NewValue != PrevValue)
+					{
+						PrevValue = NewValue;
+						Ranges.Push({SubRangeStart, Index});
+						MaxRangeSize = FMath::Max(MaxRangeSize, Index - SubRangeStart);
+						SubRangeStart = Index;
+					}
+				}
+
+				// the loop above doesn't create any ranges when there's no change in GroupID among processed archetypes.
+				// Similarly, it doesn't store the "last" range. We're addressing this now.
+				Ranges.Push({SubRangeStart, Range.Get<1>()});
+			}
+		}
+
+		check(MaxRangeSize >= 1 || bLastIteration);
+		++Step;
+	};
 }
 
 const FMassQueryRequirementIndicesMapping& FMassEntityQuery::GetRequirementsMappingForArchetype(const FMassArchetypeHandle ArchetypeHandle) const

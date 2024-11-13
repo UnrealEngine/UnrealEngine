@@ -4,6 +4,7 @@
 
 #include "MassEntityHandle.h"
 #include "MassArchetypeTypes.h"
+#include "MassArchetypeGroup.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassEntityManager.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
@@ -173,6 +174,8 @@ private:
 	
 	TMap<const UScriptStruct*, int32> FragmentIndexMap;
 
+	UE::Mass::FArchetypeGroups Groups;
+
 	int32 NumEntitiesPerChunk;
 	SIZE_T TotalBytesPerEntity = 0;
 	int32 EntityListOffsetWithinChunk;
@@ -215,15 +218,15 @@ public:
 		return GetSharedFragmentValues(Entity.Index);
 	}
 
+	const UE::Mass::FArchetypeGroups& GetGroups() const;
+	bool IsInGroup(const UE::Mass::FArchetypeGroupHandle GroupHandle) const;
+
 	/** Method to iterate on all the fragment types */
 	void ForEachFragmentType(TFunction< void(const UScriptStruct* /*FragmentType*/)> Function) const;
 	bool HasFragmentType(const UScriptStruct* FragmentType) const;
 	bool HasTagType(const UScriptStruct* FragmentType) const { check(FragmentType); return CompositionDescriptor.Tags.Contains(*FragmentType); }
 
-	bool IsEquivalent(const FMassArchetypeCompositionDescriptor& OtherCompositionDescriptor) const
-	{
-		return CompositionDescriptor.IsEquivalent(OtherCompositionDescriptor);
-	}
+	bool IsEquivalent(const FMassArchetypeCompositionDescriptor& OtherCompositionDescriptor, const UE::Mass::FArchetypeGroups& OtherGroups) const;
 
 	void Initialize(const FMassEntityManager& EntityManager, const FMassArchetypeCompositionDescriptor& InCompositionDescriptor, const uint32 ArchetypeDataVersion);
 
@@ -231,7 +234,8 @@ public:
 	 * A special way of initializing an archetype resulting in a copy of BaseArchetype's setup with OverrideTags
 	 * replacing original tags of BaseArchetype
 	 */
-	void InitializeWithSimilar(const FMassEntityManager& EntityManager, const FMassArchetypeData& BaseArchetype, FMassArchetypeCompositionDescriptor&& NewComposition, const uint32 ArchetypeDataVersion);
+	void InitializeWithSimilar(const FMassEntityManager& EntityManager, const FMassArchetypeData& BaseArchetype
+		, FMassArchetypeCompositionDescriptor&& NewComposition, UE::Mass::FArchetypeGroups&& InGroups, const uint32 ArchetypeDataVersion);
 
 	void AddEntity(FMassEntityHandle Entity, const FMassArchetypeSharedFragmentValues& InSharedFragmentValues);
 	void RemoveEntity(FMassEntityHandle Entity);
@@ -448,3 +452,21 @@ struct FMassArchetypeHelper
 	MASSENTITY_API static bool DoesArchetypeMatchRequirements(const FMassArchetypeData& Archetype, const FMassFragmentRequirements& Requirements);
 	MASSENTITY_API static bool DoesArchetypeMatchRequirements(const FMassArchetypeCompositionDescriptor& ArchetypeComposition, const FMassFragmentRequirements& Requirements);
 };
+
+//-----------------------------------------------------------------------------
+// INLINES
+//-----------------------------------------------------------------------------
+inline const UE::Mass::FArchetypeGroups& FMassArchetypeData::GetGroups() const
+{
+	return Groups;
+}
+
+inline bool FMassArchetypeData::IsInGroup(const UE::Mass::FArchetypeGroupHandle GroupHandle) const
+{
+	if (GroupHandle.IsValid())
+	{
+		UE::Mass::FArchetypeGroupID FoundGroupID = Groups.GetID(GroupHandle.GetGroupType());
+		return FoundGroupID.IsValid() && FoundGroupID == GroupHandle.GetGroupID();
+	}
+	return false;
+}
