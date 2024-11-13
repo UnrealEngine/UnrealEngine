@@ -781,6 +781,9 @@ protected:
 	/** Scans the respective PackagePath for public assets to include in PackagesToCook */
 	ENGINE_API virtual void GatherPublicAssetsForPackage(FName PackagePath, TArray<FName>& PackagesToCook) const;
 
+	/** Scans the respective PackagePath for public assets to include in AssetsToCook */
+	ENGINE_API virtual void GatherPublicAssetsForPackage(FName PackagePath, TSet<FSoftObjectPath>& AssetsToCook) const;
+
 	/** Called right before PIE starts, will refresh asset directory and can be overriden to preload assets */
 	ENGINE_API virtual void PreBeginPIE(bool bStartSimulate);
 
