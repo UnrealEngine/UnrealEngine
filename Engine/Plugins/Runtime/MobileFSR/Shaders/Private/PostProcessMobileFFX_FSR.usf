@@ -62,10 +62,12 @@ float2 VPColor_ViewportMin;
 	AH4 FsrEasuRH(AF2 p) { AH4 res = InputTexture.GatherRed  (samLinearClamp, p, ASU2(0, 0)); return res; }
 	AH4 FsrEasuGH(AF2 p) { AH4 res = InputTexture.GatherGreen(samLinearClamp, p, ASU2(0, 0)); return res; }
 	AH4 FsrEasuBH(AF2 p) { AH4 res = InputTexture.GatherBlue (samLinearClamp, p, ASU2(0, 0)); return res; }
+	AH4 FsrEasuAH(AF2 p) { AH4 res = InputTexture.GatherAlpha(samLinearClamp, p, ASU2(0, 0)); return res; }
 	AH4 FsrEasuRHO(AF2 p, ASW2 o) { AH4 res = InputTexture.GatherRed  (samLinearClamp, p, o); return res; }
 	AH4 FsrEasuGHO(AF2 p, ASW2 o) { AH4 res = InputTexture.GatherGreen(samLinearClamp, p, o); return res; }
 	AH4 FsrEasuBHO(AF2 p, ASW2 o) { AH4 res = InputTexture.GatherBlue (samLinearClamp, p, o); return res; }
-	AH3 FsrEasuSampleH(AF2 p) { AH3 res = InputTexture.SampleLevel(samLinearClamp, p, 0).xyz; return res; }
+	AH4 FsrEasuAHO(AF2 p, ASW2 o) { AH4 res = InputTexture.GatherAlpha(samLinearClamp, p, o); return res; }
+	AH4 FsrEasuSampleH(AF2 p) { AH4 res = InputTexture.SampleLevel(samLinearClamp, p, 0);     return res; }
 #else
 	#include "ffx_a.ush"
 	Texture2D InputTexture;
@@ -74,6 +76,7 @@ float2 VPColor_ViewportMin;
 	AF4 FsrEasuRF(AF2 p) { AF4 res = InputTexture.GatherRed  (samLinearClamp, p, ASU2(0, 0)); return res; }
 	AF4 FsrEasuGF(AF2 p) { AF4 res = InputTexture.GatherGreen(samLinearClamp, p, ASU2(0, 0)); return res; }
 	AF4 FsrEasuBF(AF2 p) { AF4 res = InputTexture.GatherBlue (samLinearClamp, p, ASU2(0, 0)); return res; }
+	AF4 FsrEasuAF(AF2 p) { AF4 res = InputTexture.GatherAlpha(samLinearClamp, p, ASU2(0, 0)); return res; }
 #endif
 
 // should be included after ffx_a.ush, defines FSR_OUTPUTDEVICE
@@ -98,24 +101,22 @@ AF4 FidelityFXSuperResolution(AU2 gxy)
 // FSR / EASU()
 //
 #if ENABLE_FP16
-	AH3 Gamma2Color = AH3(0,0,0);
+	AH4 Gamma2Color = AH4(0,0,0,0);
 	#if ES3_1_PROFILE	
 		FsrEasuL(Gamma2Color, gxy, Const0, Const1, Const2, Const3);
 	#else
 		FsrEasuH(Gamma2Color, gxy, Const0, Const1, Const2, Const3);
 	#endif
 #else
-	AF3 Gamma2Color = AF3(0,0,0);
+	AF4 Gamma2Color = AF4(0,0,0,0);
 	FsrEasuF(Gamma2Color, gxy, Const0, Const1, Const2, Const3);
 #endif // ENABLE_FP16
 
-	AF3 OutColor = AF3(Gamma2Color);
+#if !USE_PASSTHROUGH_ALPHA
+	Gamma2Color.a = 1;
+#endif // !USE_PASSTHROUGH_ALPHA
 
-#if ENABLE_FP16
-	return AH4(OutColor, 1);
-#else
-	return AF4(OutColor, 1);
-#endif
+	return Gamma2Color;
 }
 
 
