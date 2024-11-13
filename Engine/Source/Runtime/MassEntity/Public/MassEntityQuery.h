@@ -201,8 +201,16 @@ private:
 		FMassExternalSubsystemBitSet MutableSubsystemsBitSet;
 	};
 
-	void SortArchetypes(const int32 FirstNewArchetype);
-	void BuildOrderedArchetypeIndices(const int32 StartingIndex = 0);
+	/**
+	 * Incrementally sorts all ValidArchetypes to fill OrderedArchetypeIndices with the expected order of archetype processing.
+	 * This function will only ever get called when there are actual sorting steps registered (@see GroupBy)
+	 */
+	void SortArchetypes(const int32 FirstNewArchetypeIndex = 0);
+	/**
+	 * An alternative to SortArchetypes that will get called in the absence of archetype sorting steps to maintain OrderedArchetypeIndices
+	 * and have it reflect the order of ValidArchetypes.
+	 */
+	void BuildOrderedArchetypeIndices(const int32 FirstNewArchetypeIndex = 0);
 
 	/** 
 	 * This function represents a condition that will be called for every chunk to be processed before the actual 

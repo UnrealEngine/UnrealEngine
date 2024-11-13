@@ -267,6 +267,7 @@ void FMassEntityQuery::ForEachEntityChunk(FMassEntityManager& EntityManager, FMa
 			// it's important to set requirements after caching archetypes due to that call potentially sorting the requirements and the order is relevant here.
 			ExecutionContext.SetFragmentRequirements(*this);
 
+			// note that this checkSlow is here on purpose, for debugging purposes, not data verification purposes.
 			checkSlow(OrderedArchetypeIndices.Num() == ValidArchetypes.Num());
 			for (const int32 ArchetypeIndex : OrderedArchetypeIndices)
 			{
@@ -525,14 +526,10 @@ void FMassEntityQuery::ResetGrouping()
 	IncrementChangeCounter();
 }
 
-void FMassEntityQuery::BuildOrderedArchetypeIndices(const int32 StartingIndex)
+void FMassEntityQuery::BuildOrderedArchetypeIndices(const int32 FirstNewArchetypeIndex)
 {
-	if (StartingIndex == 0)
-	{
-		OrderedArchetypeIndices.Reset();
-	}
 	OrderedArchetypeIndices.SetNumUninitialized(ValidArchetypes.Num());
-	for (int32 ArchetypeIndex = StartingIndex; ArchetypeIndex < ValidArchetypes.Num(); ++ArchetypeIndex)
+	for (int32 ArchetypeIndex = FirstNewArchetypeIndex; ArchetypeIndex < ValidArchetypes.Num(); ++ArchetypeIndex)
 	{
 		OrderedArchetypeIndices[ArchetypeIndex] = ArchetypeIndex;
 	}
@@ -542,6 +539,7 @@ void FMassEntityQuery::SortArchetypes(const int32 FirstNewArchetypeIndex)
 {
 	if (GroupSortingSteps.Num() == 0)
 	{
+		BuildOrderedArchetypeIndices(FirstNewArchetypeIndex);
 		return;
 	}
 
