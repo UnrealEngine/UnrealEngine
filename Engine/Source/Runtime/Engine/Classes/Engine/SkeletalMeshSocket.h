@@ -9,7 +9,7 @@
 #include "UObject/ScriptMacros.h"
 #include "SkeletalMeshSocket.generated.h"
 
-UCLASS(hidecategories=Object, hidecategories=Actor, MinimalAPI)
+UCLASS(hidecategories=Object, hidecategories=Actor, BlueprintType, MinimalAPI)
 class USkeletalMeshSocket : public UObject
 {
 	GENERATED_BODY()
