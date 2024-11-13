@@ -198,6 +198,13 @@ public class SplashActivity extends Activity
 			GameActivityIntent.setAction(intentAction);
 		}
 
+		// pass the data if available
+		Uri intentData = intentFromActivity.getData();
+		if (intentData != null)
+		{
+			GameActivityIntent.setData(intentData);
+		}
+
 		// make a list of ungranted dangerous permissions in manifest required at start of GameActivity and request any we still need
 		ArrayList<String> ungrantedPermissions = getUngrantedPermissions(this, getDangerousPermissions(pm, packageName), permissionsRequiredAtStart);
 		if (ungrantedPermissions.size() > 0)

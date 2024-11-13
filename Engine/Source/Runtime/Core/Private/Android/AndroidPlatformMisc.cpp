@@ -101,6 +101,14 @@ static FAutoConsoleVariableRef CAndroidMemoryStateChangeThreshold(
 	ECVF_Default
 );
 
+static bool GAndroidBroadcastIntentData = false;
+static FAutoConsoleVariableRef CVarAndroidBroadcastIntentData(
+	TEXT("android.BroadcastIntentData"),
+	GAndroidBroadcastIntentData,
+	TEXT("Whether to broadcast intent data, retry every frame if delegate is not bound"),
+	ECVF_Default
+);
+
 #if STATS || ENABLE_STATNAMEDEVENTS
 int32 FAndroidMisc::TraceMarkerFileDescriptor = -1;
 
@@ -1653,6 +1661,52 @@ bool FAndroidMisc::IsAllowedRemoteNotifications()
 #else
 	return false;
 #endif
+}
+
+static void HandleNewIntentUri_GameThread(const FString& IntentUri)
+{
+	static FString ProtocolActivationUri;
+	static FTSTicker::FDelegateHandle ProtocolActivationTickerHandle;
+
+	ProtocolActivationUri = IntentUri;
+
+	if (GAndroidBroadcastIntentData && !ProtocolActivationUri.IsEmpty())
+	{
+		if (!ProtocolActivationTickerHandle.IsValid())
+		{
+			ProtocolActivationTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+				[](float)
+				{
+					if (FCoreDelegates::OnActivatedByProtocol.IsBound())
+					{
+						FCoreDelegates::OnActivatedByProtocol.Broadcast(ProtocolActivationUri, PLATFORMUSERID_NONE);
+
+						ProtocolActivationUri.Reset();
+						ProtocolActivationTickerHandle.Reset();
+						return false; // remove from ticker
+					}
+
+					return true; // try again next tick
+				}
+			));
+		}
+	}
+	else if (ProtocolActivationTickerHandle.IsValid())
+	{
+		FTSTicker::GetCoreTicker().RemoveTicker(ProtocolActivationTickerHandle);
+		ProtocolActivationTickerHandle.Reset();
+	}
+}
+
+void FAndroidMisc::HandleNewIntentUri(const FString& IntentUri)
+{
+	if (!IntentUri.IsEmpty())
+	{
+		FFunctionGraphTask::CreateAndDispatchWhenReady([IntentUri]()
+			{
+				HandleNewIntentUri_GameThread(IntentUri);
+			}, TStatId(), NULL, ENamedThreads::GameThread);
+	}
 }
 
 TArray<uint8> FAndroidMisc::GetSystemFontBytes()

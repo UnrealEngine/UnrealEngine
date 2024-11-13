@@ -179,6 +179,7 @@ extern bool AndroidThunkCpp_IsVirtualKeyboardShown();
 extern bool AndroidThunkCpp_IsWebViewShown();
 extern void AndroidThunkCpp_RestartApplication(const FString& IntentString);
 extern FString AndroidThunkCpp_GetIntentExtrasString(const FString& Key);
+extern FString AndroidThunkCpp_GetIntentDataAsString();
 
 // Base path for file accesses
 extern FString GFilePathBase;
@@ -731,6 +732,8 @@ int32 AndroidMain(struct android_app* state)
 #endif
 
 	FAndroidStats::Init(FParse::Param(FCommandLine::Get(), TEXT("hwcpipe")));
+
+	FAndroidMisc::HandleNewIntentUri(AndroidThunkCpp_GetIntentDataAsString());
 
 	BootTimingPoint("Tick loop starting");
 	DumpBootTiming();

@@ -70,6 +70,7 @@ public:
 	static jmethodID AndroidThunkJava_GetIntentExtrasBoolean;
 	static jmethodID AndroidThunkJava_GetIntentExtrasInt;
 	static jmethodID AndroidThunkJava_GetIntentExtrasString;
+	static jmethodID AndroidThunkJava_GetIntentDataAsString;
 	static jmethodID AndroidThunkJava_SetSustainedPerformanceMode;
 	static jmethodID AndroidThunkJava_PushSensorEvents;
 	static jmethodID AndroidThunkJava_SetOrientation;

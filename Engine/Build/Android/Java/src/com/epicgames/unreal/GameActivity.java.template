@@ -3992,6 +3992,10 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 		super.onNewIntent(newIntent);
 		setIntent(newIntent);
 //$${gameActivityOnNewIntentAdditions}$$
+		if (newIntent.getData() != null)
+		{
+			nativeHandleNewIntentData(newIntent.getData().toString());
+		}
 	}
 
 	public void onTrimMemory(int level)
@@ -6340,6 +6344,15 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 		return _extrasBundle.getString(key);
 	}
 
+	public String AndroidThunkJava_GetIntentDataAsString()
+	{
+		if (getIntent() == null || getIntent().getData() == null)
+		{
+			return null;
+		}
+		return getIntent().getData().toString();
+	}
+
 	public void AndroidThunkJava_SetSustainedPerformanceMode(final boolean bEnable)
 	{
 		if (ANDROID_BUILD_VERSION >= 24)
@@ -7204,6 +7217,8 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 	public native void nativeCrashContextSetDoubleKey(String Key, double Value);
 
 	public native void nativeNetworkChanged();
+
+	public native void nativeHandleNewIntentData(String intentUri);
 
 	static
 	{
