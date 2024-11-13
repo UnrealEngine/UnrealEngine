@@ -12,10 +12,13 @@ namespace UnrealToolbox
 		public const string CloseEventName = "UnrealToolbox-Close";
 		public const string RefreshEventName = "UnrealToolbox-Refresh"; // Note: this event is set by InstallerCustomActions when agent is installed.
 		public const string SettingsEventName = "UnrealToolbox-Settings";
+		public const string CommandEventName = "UnrealToolbox-Command";
 
 		public static SelfUpdateState? Update { get; private set; }
 
-		public static FileReference? LogFile { get; } = GetLogFile();
+		public static DirectoryReference DataDir { get; } = GetDataDir();
+
+		public static FileReference LogFile { get; } = FileReference.Combine(DataDir, "Log.txt");
 
 		[STAThread]
 		public static int Main(string[] args)
@@ -62,16 +65,24 @@ namespace UnrealToolbox
 				settingsEvent.Set();
 			}
 
+			using EventWaitHandle commandEvent = new EventWaitHandle(false, EventResetMode.AutoReset, CommandEventName);
+			foreach (string arg in args)
+			{
+				const string UrlArgument = "-Url=";
+				if (arg.StartsWith(UrlArgument, StringComparison.OrdinalIgnoreCase))
+				{
+					CommandHelper.Enqueue(new Command { Type = CommandType.OpenUrl, Argument = arg.Substring(UrlArgument.Length) });
+					commandEvent.Set();
+				}
+			}
+
 			using SingleInstanceMutex mutex = new SingleInstanceMutex(MutexName);
 			if (!mutex.Wait(0))
 			{
 				return 1;
 			}
 
-			if (LogFile != null)
-			{
-				Log.AddFileWriter("Default", LogFile);
-			}
+			Log.AddFileWriter("Default", LogFile);
 
 			AppBuilder builder = BuildAvaloniaApp();
 			try
@@ -97,14 +108,17 @@ namespace UnrealToolbox
 				.LogToTrace();
 		}
 
-		static FileReference? GetLogFile()
+		static DirectoryReference GetDataDir()
 		{
 			DirectoryReference? appDataDir = DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData);
 			if (appDataDir == null)
 			{
-				return null;
+				return DirectoryReference.GetCurrentDirectory();
 			}
-			return FileReference.Combine(appDataDir, "Epic Games", "Unreal Toolbox", "Log.txt");
+			else
+			{
+				return DirectoryReference.Combine(appDataDir, "Epic Games", "Unreal Toolbox");
+			}
 		}
 	}
 

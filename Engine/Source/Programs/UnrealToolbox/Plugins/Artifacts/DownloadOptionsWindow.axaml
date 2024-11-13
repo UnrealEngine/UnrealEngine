@@ -23,10 +23,10 @@
 
 		<Border Classes="Card" CornerRadius="5 5 0 0">
 			<StackPanel Spacing="5" Margin="0">
-				<Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto">
-					<TextBlock Foreground="Gray" Text="No file selected" IsVisible="{Binding !ShowInputFile}" VerticalAlignment="Center"/>
-					<TextBlock Text="{Binding InputFile}" IsVisible="{Binding ShowInputFile}" VerticalAlignment="Center"/>
-					<Button Content="Browse..." Margin="16 0 0 0" Width="120" Grid.Column="1" Grid.RowSpan="2" Command="{Binding SelectInputFileAsync}"/>
+				<Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto">
+					<ui:ProgressRing Width="16" Height="16" IsVisible="{Binding ShowUrlSpinner}" VerticalAlignment="Center" Grid.Row="0" Grid.Column="0" Margin="0 0 8 0"/>
+					<SelectableTextBlock Text="{Binding InputText}" VerticalAlignment="Center" Grid.Column="1"/>
+					<Button Content="Browse..." Margin="16 0 0 0" Width="120" Grid.Column="2" Command="{Binding SelectInputFileAsync}" IsVisible="{Binding ShowBrowse}"/>
 				</Grid>
 			</StackPanel>
 		</Border>
@@ -58,7 +58,7 @@
 			<StackPanel Spacing="5" Margin="0">
 				<Grid ColumnDefinitions="*,Auto" Grid.Column="2" Grid.Row="1">
 					<HyperlinkButton Content="{Binding OutputDir}" Command="{Binding OpenOutputDir}" Margin="0" Padding="0"/>
-					<Button Margin="16 0 0 0" Grid.Column="1" Command="{Binding SelectInputFileAsync}" Width="120">Browse...</Button>
+					<Button Margin="16 0 0 0" Grid.Column="1" Command="{Binding SelectOutputDirAsync}" Width="120">Browse...</Button>
 				</Grid>
 			</StackPanel>
 		</Border>
@@ -67,7 +67,7 @@
 			<TextBlock Classes="SettingHeader">Error</TextBlock>
 
 			<Border Classes="Card">
-				<TextBlock Text="{Binding ErrorMessage}" Foreground="Red"/>
+				<TextBlock Text="{Binding ErrorMessage}" Foreground="Red" TextWrapping="Wrap"/>
 			</Border>
 		</StackPanel>
 

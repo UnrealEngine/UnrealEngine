@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Diagnostics;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
@@ -10,6 +11,7 @@ using Avalonia.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Win32;
 using UnrealToolbox.Plugins.Artifacts;
 using UnrealToolbox.Plugins.HordeAgent;
 using UnrealToolbox.Plugins.HordeProxy;
@@ -98,6 +100,40 @@ namespace UnrealToolbox
 			_settingsThreadStop = new ManualResetEvent(false);
 			_settingsThread = new Thread(WaitForEvents);
 			_settingsThread.Start();
+
+			RegisterProtocolHandlers();
+		}
+
+		void RegisterProtocolHandlers()
+		{
+			List<string> protocols = new List<string>();
+			foreach (IToolboxPlugin plugin in _serviceProvider.GetServices<IToolboxPlugin>())
+			{
+				protocols.AddRange(plugin.UrlProtocols);
+			}
+
+			if (OperatingSystem.IsWindows())
+			{
+				string exeFile = Path.ChangeExtension(Assembly.GetExecutingAssembly().Location, ".exe");
+				foreach (string protocol in protocols)
+				{
+					using (RegistryKey baseKey = Registry.CurrentUser.CreateSubKey("SOFTWARE\\Classes\\horde-artifact"))
+					{
+						baseKey.SetValue(null, $"URL:{protocol} protocol");
+						baseKey.SetValue("URL Protocol", "");
+
+						using (RegistryKey iconKey = baseKey.CreateSubKey("DefaultIcon"))
+						{
+							iconKey.SetValue(null, $"\"{exeFile}\",0");
+						}
+
+						using (RegistryKey commandKey = baseKey.CreateSubKey("shell\\open\\command"))
+						{
+							commandKey.SetValue(null, $"\"{exeFile}\" -url=\"%1\" -quiet");
+						}
+					}
+				}
+			}
 		}
 
 		private void WaitForEvents()
@@ -105,9 +141,10 @@ namespace UnrealToolbox
 			using EventWaitHandle closeEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.CloseEventName);
 			using EventWaitHandle refreshEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.RefreshEventName);
 			using EventWaitHandle settingsEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.SettingsEventName);
+			using EventWaitHandle commandEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.CommandEventName);
 			for (; ; )
 			{
-				int index = WaitHandle.WaitAny(new[] { closeEvent, refreshEvent, settingsEvent, _settingsThreadStop! });
+				int index = WaitHandle.WaitAny(new[] { closeEvent, refreshEvent, settingsEvent, commandEvent, _settingsThreadStop! });
 				if (index == 0)
 				{
 					Dispatcher.UIThread.Post(() => CloseMainThread());
@@ -120,6 +157,10 @@ namespace UnrealToolbox
 				{
 					Dispatcher.UIThread.Post(() => OpenSettings());
 				}
+				else if (index == 3)
+				{
+					Dispatcher.UIThread.Post(() => ExecuteCommands());
+				}
 				else
 				{
 					break;
@@ -130,6 +171,37 @@ namespace UnrealToolbox
 		void CloseMainThread()
 		{
 			((IClassicDesktopStyleApplicationLifetime)ApplicationLifetime!).Shutdown();
+		}
+
+		void ExecuteCommands()
+		{
+			List<Command> commands = CommandHelper.DequeueAll();
+			foreach (Command command in commands)
+			{
+				try
+				{
+					ExecuteCommand(command);
+				}
+				catch (Exception ex)
+				{
+					_logger.LogError(ex, "Error executing command: {Message}", ex.Message);
+				}
+			}
+		}
+
+		void ExecuteCommand(Command command)
+		{
+			if (command.Type == CommandType.OpenUrl)
+			{
+				Uri url = new Uri(command.Argument!);
+				foreach (IToolboxPlugin plugin in _serviceProvider.GetServices<IToolboxPlugin>())
+				{
+					if (plugin.HandleUrl(url))
+					{
+						break;
+					}
+				}
+			}
 		}
 
 		private void UpdateReady()

@@ -13,7 +13,7 @@ using Microsoft.Extensions.Hosting;
 
 namespace UnrealToolbox.Plugins.HordeProxy
 {
-	class HordeProxyPlugin : IToolboxPlugin
+	class HordeProxyPlugin : ToolboxPluginBase
 	{
 		readonly BackgroundTask _serverTask;
 		readonly IHordeClientProvider _hordeClientProvider;
@@ -27,11 +27,11 @@ namespace UnrealToolbox.Plugins.HordeProxy
 
 		public event Action? OnStatusChanged;
 
-		public string Name => "Horde Proxy";
+		public override string Name => "Horde Proxy";
 
 		public string Status => _status;
 
-		public IconSource Icon => new SymbolIconSource() { Symbol = Symbol.Filter };
+		public override IconSource Icon => new SymbolIconSource() { Symbol = Symbol.Filter };
 
 		public HordeProxyPlugin(IHordeClientProvider hordeClientProvider)
 		{
@@ -47,10 +47,10 @@ namespace UnrealToolbox.Plugins.HordeProxy
 			_serverTask = BackgroundTask.StartNew(RunServerAsync);
 		}
 
-		public bool HasSettingsPage()
+		public override bool HasSettingsPage()
 			=> true;
 
-		public Control CreateSettingsPage(SettingsContext context)
+		public override Control CreateSettingsPage(SettingsContext context)
 			=> new HordeProxySettingsPage(this);
 
 		void SetStatus(string status)
@@ -75,26 +75,21 @@ namespace UnrealToolbox.Plugins.HordeProxy
 			}
 		}
 
-		public async ValueTask DisposeAsync()
+		public override async ValueTask DisposeAsync()
 		{
+			await base.DisposeAsync();
+
 			_hordeClientProvider.OnStateChanged -= OnStateChanged;
 			await _serverTask.DisposeAsync();
 		}
 
-		public bool Refresh()
+		public override bool Refresh()
 			=> false;
 
 		void OnStateChanged()
 		{
 			_restartServerEvent.Pulse();
 		}
-
-		public void PopulateContextMenu(NativeMenu contextMenu)
-		{
-		}
-
-		public ToolboxPluginStatus GetStatus()
-			=> ToolboxPluginStatus.Default;
 
 		async Task RunServerAsync(CancellationToken cancellationToken)
 		{

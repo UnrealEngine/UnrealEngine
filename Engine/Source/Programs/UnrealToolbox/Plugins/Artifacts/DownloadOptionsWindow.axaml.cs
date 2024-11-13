@@ -16,14 +16,24 @@ namespace UnrealToolbox.Plugins.Artifacts
 			: this(null, null)
 		{ }
 
-		public DownloadOptionsWindow(string? artifactFile, IHordeClientProvider? hordeClientProvider)
+		public DownloadOptionsWindow(Uri? artifactUrl, IHordeClientProvider? hordeClientProvider)
 		{
-			InitializeComponent();
-
 			_viewModel = new DownloadOptionsViewModel(this, hordeClientProvider);
-			_viewModel.InputFile = artifactFile;
+			_viewModel.ArtifactUrl = artifactUrl;
 
 			DataContext = _viewModel;
+
+			InitializeComponent();
+		}
+
+		protected override void OnOpened(EventArgs e)
+		{
+			base.OnOpened(e);
+
+			if (_viewModel != null && _viewModel.ArtifactUrl != null)
+			{
+				_ = _viewModel.RefreshArtifactAsync();
+			}
 		}
 
 		public async Task SelectInputFileAsync()
@@ -33,25 +43,12 @@ namespace UnrealToolbox.Plugins.Artifacts
 
 		void Start_Click(object? sender, RoutedEventArgs args)
 		{
-			DownloadOptions? options;
-			try
+			DownloadOptions? options = _viewModel.GetDownloadOptions();
+			if (options != null)
 			{
-				options = _viewModel.GetDownloadOptions();
+				_result.TrySetResult(options);
+				Close();
 			}
-			catch (Exception ex)
-			{
-				_viewModel.ErrorMessage = $"Unable to read artifact descriptor from {_viewModel.InputFile}: {ex.Message}";
-				return;
-			}
-
-			if (options == null)
-			{
-				_viewModel.ErrorMessage = $"Unable to read artifact descriptor from {_viewModel.InputFile}";
-				return;
-			}
-
-			_result.TrySetResult(options);
-			Close();
 		}
 
 		void Cancel_Click(object? sender, RoutedEventArgs args)

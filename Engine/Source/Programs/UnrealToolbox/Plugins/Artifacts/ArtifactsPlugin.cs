@@ -11,16 +11,19 @@ using Microsoft.Win32;
 
 namespace UnrealToolbox.Plugins.Artifacts
 {
-	class ArtifactsPlugin : IToolboxPlugin
+	class ArtifactsPlugin : ToolboxPluginBase
 	{
 		readonly IHordeClientProvider _hordeClientProvider;
 		readonly ILogger _logger;
 
-		public string Name
+		public override string Name
 			=> "Artifact Downloader";
 
-		public IconSource Icon
+		public override IconSource Icon
 			=> new SymbolIconSource() { Symbol = Symbol.Download };
+
+		public override IReadOnlyList<string> UrlProtocols
+			=> new[] { "horde-artifact" };
 
 		public ArtifactsPlugin(IHordeClientProvider hordeClientProvider, ILogger<ArtifactsPlugin> logger)
 		{
@@ -28,19 +31,18 @@ namespace UnrealToolbox.Plugins.Artifacts
 			_logger = logger;
 		}
 
-		public bool Refresh()
-			=> false;
+		public override bool HandleUrl(Uri url)
+		{
+			if (!url.Scheme.Equals("horde-artifact", StringComparison.OrdinalIgnoreCase))
+			{
+				return false;
+			}
 
-		public ToolboxPluginStatus GetStatus()
-			=> ToolboxPluginStatus.Default;
+			_ = DownloadAsync(url, CancellationToken.None);
+			return true;
+		}
 
-		public bool HasSettingsPage()
-			=> false;
-
-		public Control CreateSettingsPage(SettingsContext context)
-			=> throw new NotSupportedException();
-
-		public void PopulateContextMenu(NativeMenu contextMenu)
+		public override void PopulateContextMenu(NativeMenu contextMenu)
 		{
 			NativeMenuItem menuItem = new NativeMenuItem("Open artifact...");
 			menuItem.Click += MenuItem_Click;
@@ -49,25 +51,22 @@ namespace UnrealToolbox.Plugins.Artifacts
 
 		private void MenuItem_Click(object? sender, EventArgs e)
 		{
-			_ = DownloadAsync((string?)null, CancellationToken.None);
+			_ = DownloadAsync(null, CancellationToken.None);
 		}
 
-		public ValueTask DisposeAsync()
-			=> default;
-
-		public async Task DownloadAsync(string? artifactFile, CancellationToken cancellationToken)
+		public async Task DownloadAsync(Uri? artifactUrl, CancellationToken cancellationToken)
 		{
-			DownloadOptionsWindow window = new DownloadOptionsWindow(artifactFile, _hordeClientProvider);
+			DownloadOptionsWindow window = new DownloadOptionsWindow(artifactUrl, _hordeClientProvider);
 			window.Show();
 
 			DownloadOptions? options = await window.Result;
 			if (options != null)
 			{
-				await DownloadAsync(options, cancellationToken);
+				await DownloadDataAsync(options, cancellationToken);
 			}
 		}
 
-		public async Task DownloadAsync(DownloadOptions options, CancellationToken cancellationToken)
+		public async Task DownloadDataAsync(DownloadOptions options, CancellationToken cancellationToken)
 		{
 			DownloadProgressViewModel progress = new DownloadProgressViewModel();
 

@@ -15,7 +15,7 @@ using System.Text.Json.Serialization;
 
 namespace UnrealToolbox.Plugins.HordeAgent
 {
-	class HordeAgentPlugin : IToolboxPlugin
+	class HordeAgentPlugin : ToolboxPluginBase
 	{
 		record struct IdleStat(string Name, long Value, long MinValue);
 
@@ -39,16 +39,16 @@ namespace UnrealToolbox.Plugins.HordeAgent
 		ToolboxPluginStatus? _status;
 		ToolboxPluginStatus? _reportStatus; // Updated with _status when nothing is currently being installed
 
-		public string Name => "Horde Agent";
+		public override string Name => "Horde Agent";
 
-		public IconSource Icon => new SymbolIconSource() { Symbol = Symbol.People };
+		public override IconSource Icon => new SymbolIconSource() { Symbol = Symbol.People };
 
 		public bool IsEnabled { get; private set; }
 
-		public bool HasSettingsPage()
+		public override bool HasSettingsPage()
 			=> IsEnabled;
 
-		public Control CreateSettingsPage(SettingsContext context)
+		public override Control CreateSettingsPage(SettingsContext context)
 			=> new HordeAgentSettingsPage(context, this);
 
 		public void UpdateSettings(HordeAgentSettings settings)
@@ -91,7 +91,7 @@ namespace UnrealToolbox.Plugins.HordeAgent
 			_tickPauseStateTask = BackgroundTask.StartNew(ctx => TickPauseStateAsync(ctx));
 		}
 
-		public bool Refresh()
+		public override bool Refresh()
 		{
 			if (OperatingSystem.IsWindows())
 			{
@@ -195,7 +195,7 @@ namespace UnrealToolbox.Plugins.HordeAgent
 			};
 		}
 
-		public void PopulateContextMenu(NativeMenu contextMenu)
+		public override void PopulateContextMenu(NativeMenu contextMenu)
 		{
 			if (IsEnabled)
 			{
@@ -205,8 +205,10 @@ namespace UnrealToolbox.Plugins.HordeAgent
 			}
 		}
 
-		public async ValueTask DisposeAsync()
+		public override async ValueTask DisposeAsync()
 		{
+			await base.DisposeAsync();
+
 			await _tickPauseStateTask.DisposeAsync();
 			await _clientTask.DisposeAsync();
 		}
@@ -269,7 +271,7 @@ namespace UnrealToolbox.Plugins.HordeAgent
 			_host.UpdateStatus();
 		}
 
-		public ToolboxPluginStatus GetStatus()
+		public override ToolboxPluginStatus GetStatus()
 		{
 			if (_settings.Mode == AgentMode.Disabled)
 			{

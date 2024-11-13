@@ -12,18 +12,55 @@ using FluentAvalonia.UI.Controls;
 
 namespace UnrealToolbox.Plugins.Artifacts
 {
+	record class ArtifactInfo(string? Name, string? Type, string? Description, Uri? JobUrl, IReadOnlyList<string>? Keys, IReadOnlyList<string>? Metadata, Uri BaseUrl, RefName RefName);
+
 	partial class DownloadOptionsViewModel : ObservableObject
 	{
 		readonly Window _window;
 
-		public ArtifactDescriptor? Descriptor { get; private set; }
+		[ObservableProperty]
+		[NotifyPropertyChangedFor(nameof(InputText))]
+		Uri? _artifactUrl;
 
-		public bool ShowInputFile => !String.IsNullOrEmpty(InputFile);
+		[ObservableProperty]
+		bool _showUrlSpinner;
 
 		[ObservableProperty]
 		[NotifyPropertyChangedFor(nameof(AllowStart))]
-		[NotifyPropertyChangedFor(nameof(ShowInputFile))]
-		string? _inputFile;
+		[NotifyPropertyChangedFor(nameof(ShowArtifactInfo))]
+		[NotifyPropertyChangedFor(nameof(HasArtifactName))]
+		[NotifyPropertyChangedFor(nameof(ArtifactName))]
+		[NotifyPropertyChangedFor(nameof(HasArtifactType))]
+		[NotifyPropertyChangedFor(nameof(ArtifactType))]
+		[NotifyPropertyChangedFor(nameof(HasArtifactDescription))]
+		[NotifyPropertyChangedFor(nameof(ArtifactDescription))]
+		[NotifyPropertyChangedFor(nameof(HasArtifactJobUrl))]
+		[NotifyPropertyChangedFor(nameof(ArtifactJobUrl))]
+		[NotifyPropertyChangedFor(nameof(ArtifactKeys))]
+		[NotifyPropertyChangedFor(nameof(ArtifactMetadata))]
+		ArtifactInfo? _artifact;
+
+		public string InputText
+		{
+			get
+			{
+				if (ArtifactUrl == null)
+				{
+					return "No file selected.";
+				}
+				else if (ArtifactUrl.IsFile)
+				{
+					return ArtifactUrl.LocalPath;
+				}
+				else
+				{
+					return ArtifactUrl.ToString();
+				}
+			}
+		}
+
+		public bool ShowBrowse
+			=> ArtifactUrl == null || ArtifactUrl.IsFile;
 
 		[ObservableProperty]
 		string _outputDir = Directory.GetCurrentDirectory();
@@ -32,44 +69,48 @@ namespace UnrealToolbox.Plugins.Artifacts
 		[NotifyPropertyChangedFor(nameof(ShowErrorMessage))]
 		string _errorMessage = String.Empty;
 
-		[ObservableProperty]
-		bool _showArtifactInfo = false;
+		public bool ShowArtifactInfo
+			=> Artifact != null;
 
 		public bool HasArtifactName => !String.IsNullOrEmpty(ArtifactName);
 
-		[ObservableProperty]
-		[NotifyPropertyChangedFor(nameof(HasArtifactName))]
-		string _artifactName = String.Empty;
+		public string ArtifactName
+			=> Artifact?.Name ?? String.Empty;
 
-		public bool HasArtifactType => !String.IsNullOrEmpty(ArtifactType);
+		public bool HasArtifactType => !String.IsNullOrEmpty(Artifact?.Type);
 
-		[ObservableProperty]
-		[NotifyPropertyChangedFor(nameof(HasArtifactType))]
-		string _artifactType = String.Empty;
+		public string ArtifactType
+			=> Artifact?.Type ?? String.Empty;
 
-		public bool HasArtifactDescription => !String.IsNullOrEmpty(ArtifactDescription);
+		public bool HasArtifactDescription
+			=> !String.IsNullOrEmpty(ArtifactDescription);
 
-		[ObservableProperty]
-		[NotifyPropertyChangedFor(nameof(HasArtifactDescription))]
-		string _artifactDescription = String.Empty;
+		public string ArtifactDescription
+			=> Artifact?.Description ?? String.Empty;
 
-		public bool HasArtifactJobUrl => !String.IsNullOrEmpty(ArtifactJobUrl);
+		public bool HasArtifactJobUrl
+			=> !String.IsNullOrEmpty(ArtifactJobUrl);
 
-		[ObservableProperty]
-		[NotifyPropertyChangedFor(nameof(HasArtifactJobUrl))]
-		string _artifactJobUrl = String.Empty;
+		public string ArtifactJobUrl
+			=> Artifact?.JobUrl?.ToString() ?? String.Empty;
 
-		[ObservableProperty]
-		string _artifactKeys = String.Empty;
+		public string ArtifactKeys
+		{
+			get
+			{
+				List<string> keysList = (Artifact?.Keys ?? new List<string>()).Where(x => !x.StartsWith("job:", StringComparison.OrdinalIgnoreCase)).ToList();
+				return (keysList.Count == 0) ? "(None)" : String.Join(", ", keysList);
+			}
+		}
 
-		[ObservableProperty]
-		string _artifactMetadata = String.Empty;
+		public string ArtifactMetadata
+			=> (Artifact?.Metadata == null) ? "(None)" : String.Join(", ", Artifact.Metadata);
 
 		public bool ShowErrorMessage
 			=> ErrorMessage.Length > 0;
 
 		public bool AllowStart
-			=> !String.IsNullOrEmpty(InputFile);
+			=> Artifact != null;
 
 		readonly IHordeClientProvider? _hordeClientProvider;
 
@@ -81,7 +122,7 @@ namespace UnrealToolbox.Plugins.Artifacts
 
 		public DownloadOptions? GetDownloadOptions()
 		{
-			if (Descriptor == null)
+			if (Artifact == null)
 			{
 				return null;
 			}
@@ -90,15 +131,76 @@ namespace UnrealToolbox.Plugins.Artifacts
 				return null;
 			}
 
-			return new DownloadOptions(Descriptor.BaseUrl, Descriptor.RefName, new DirectoryReference(OutputDir));
+			return new DownloadOptions(Artifact.BaseUrl, Artifact.RefName, new DirectoryReference(OutputDir));
+		}
+
+		public async Task<bool> RefreshArtifactAsync()
+		{
+			ShowUrlSpinner = true;
+			try
+			{
+				Uri? artifactUrl = ArtifactUrl;
+				if (artifactUrl == null)
+				{
+					Artifact = null;
+
+					ErrorMessage = String.Empty;
+					return false;
+				}
+				else if (artifactUrl.IsFile)
+				{
+					FileReference file = new FileReference(artifactUrl.LocalPath);
+					if (!FileReference.Exists(file))
+					{
+						ErrorMessage = "Artifact descriptor not found.";
+						return false;
+					}
+
+					ArtifactDescriptor descriptor = await ArtifactDescriptor.ReadAsync(file, CancellationToken.None);
+					Artifact = new ArtifactInfo(descriptor.Name, descriptor.Type, descriptor.Description, descriptor.JobUrl, descriptor.Keys, descriptor.Metadata, descriptor.BaseUrl, descriptor.RefName);
+
+					ErrorMessage = String.Empty;
+					return true;
+				}
+				else
+				{
+					using IHordeClientRef clientRef = _hordeClientProvider!.GetClientRef();
+					using HordeHttpClient httpClient = clientRef.Client.CreateHttpClient();
+
+					if (artifactUrl.Host != httpClient.BaseUrl.Host)
+					{
+						ErrorMessage = $"Given url targets server {artifactUrl.Host} rather than configured server {httpClient.BaseUrl.Host}";
+						return false;
+					}
+
+					GetArtifactResponse response = await HordeHttpRequest.GetAsync<GetArtifactResponse>(httpClient.HttpClient, artifactUrl.PathAndQuery, CancellationToken.None);
+
+					Uri baseUrl = new Uri(httpClient.BaseUrl, artifactUrl.PathAndQuery);
+					Artifact = new ArtifactInfo(response.Name.ToString(), response.Type.ToString(), response.Description, null, response.Keys, response.Metadata, baseUrl, "default");
+
+					ErrorMessage = String.Empty;
+					return true;
+				}
+			}
+			catch (Exception ex)
+			{
+				ErrorMessage = ex.Message;
+				return false;
+			}
+			finally
+			{
+				ShowUrlSpinner = false;
+			}
 		}
 
 		public async Task<bool> SelectUrlAsync()
 		{
+			string text = ArtifactUrl?.ToString() ?? String.Empty;
+
 			TextBox urlTextBox = new TextBox();
-			urlTextBox.Text = InputFile;
-			urlTextBox.SelectionStart = InputFile?.Length ?? 0;
-			urlTextBox.SelectionEnd = InputFile?.Length ?? 0;
+			urlTextBox.Text = text;
+			urlTextBox.SelectionStart = text.Length;
+			urlTextBox.SelectionEnd = text.Length;
 
 			ContentDialog dialog = new ContentDialog()
 			{
@@ -114,40 +216,8 @@ namespace UnrealToolbox.Plugins.Artifacts
 				return false;
 			}
 
-			try
-			{
-				Uri url = new Uri(urlTextBox.Text);
-				using IHordeClientRef clientRef = _hordeClientProvider!.GetClientRef();
-				using HordeHttpClient httpClient = clientRef.Client.CreateHttpClient();
-
-				string path = url.ToString();
-				if (url.GetLeftPart(UriPartial.Authority) == httpClient.BaseUrl.GetLeftPart(UriPartial.Authority))
-				{
-					path = url.PathAndQuery;
-				}
-
-				GetArtifactResponse response = await HordeHttpRequest.GetAsync<GetArtifactResponse>(httpClient.HttpClient, path, CancellationToken.None);
-
-				ArtifactName = response.Name.ToString();
-				ArtifactType = response.Type.ToString();
-				ArtifactDescription = response.Description ?? String.Empty;
-				ArtifactJobUrl = String.Empty;
-
-				List<string> keys = (response.Keys ?? new List<string>()).Where(x => !x.StartsWith("job:", StringComparison.OrdinalIgnoreCase)).ToList();
-				ArtifactKeys = (keys.Count == 0) ? "(None)" : String.Join(", ", keys);
-				ArtifactMetadata = (response.Metadata == null) ? "(None)" : String.Join(", ", response.Metadata);
-
-				InputFile = url.ToString();
-				ShowArtifactInfo = true;
-				ErrorMessage = String.Empty;
-
-				return true;
-			}
-			catch (Exception ex)
-			{
-				ErrorMessage = ex.Message;
-				return false;
-			}
+			ArtifactUrl = new Uri(urlTextBox.Text);
+			return await RefreshArtifactAsync();
 		}
 
 		public async Task<bool> SelectInputFileAsync()
@@ -168,37 +238,8 @@ namespace UnrealToolbox.Plugins.Artifacts
 				return false;
 			}
 
-			InputFile = localPath;
-
-			FileReference file = new FileReference(InputFile);
-			if (!FileReference.Exists(file))
-			{
-				ErrorMessage = "Artifact descriptor not found.";
-				return false;
-			}
-
-			try
-			{
-				Descriptor = await ArtifactDescriptor.ReadAsync(file, CancellationToken.None);
-
-				ArtifactName = Descriptor.Name ?? String.Empty;
-				ArtifactType = Descriptor.Type ?? String.Empty;
-				ArtifactDescription = Descriptor.Description ?? String.Empty;
-				ArtifactJobUrl = Descriptor.JobUrl?.ToString() ?? String.Empty;
-
-				List<string> keys = (Descriptor.Keys ?? new List<string>()).Where(x => !x.StartsWith("job:", StringComparison.OrdinalIgnoreCase)).ToList();
-				ArtifactKeys = (keys.Count == 0) ? "(None)" : String.Join(", ", keys);
-				ArtifactMetadata = (Descriptor.Metadata == null) ? "(None)" : String.Join(", ", Descriptor.Metadata);
-
-				ShowArtifactInfo = true;
-				ErrorMessage = String.Empty;
-				return true;
-			}
-			catch (Exception ex)
-			{
-				ErrorMessage = ex.ToString();
-				return false;
-			}
+			ArtifactUrl = new Uri(new Uri("file://"), localPath);
+			return await RefreshArtifactAsync();
 		}
 
 		public void OpenJobUrl()
