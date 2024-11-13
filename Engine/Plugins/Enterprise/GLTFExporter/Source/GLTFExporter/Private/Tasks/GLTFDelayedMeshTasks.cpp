@@ -13,6 +13,7 @@
 #include "StaticMeshResources.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshModel.h"
+#include "SkeletalMeshAttributes.h"
 
 #include "Converters/GLTFMaterialUtilities.h"
 #include "Rendering/PositionVertexBuffer.h"
@@ -22,6 +23,10 @@
 #include "LandscapeLayerInfoObject.h"
 #include "Converters/GLTFMeshAttributesArray.h"
 #include "Utilities/GLTFLandscapeComponentDataInterface.h"
+
+#if WITH_EDITORONLY_DATA
+#include "Utilities/MeshParsingUtilities.h"
+#endif
 
 namespace
 {
@@ -181,220 +186,52 @@ void FGLTFDelayedStaticAndSplineMeshTask::Process()
 }
 
 #if WITH_EDITORONLY_DATA
+
 void FGLTFDelayedStaticAndSplineMeshTask::ProcessMeshDescription(const TArray<FStaticMaterial>& MaterialSlots, const FGLTFMeshData* MeshData)
 {
 	FMeshDescription* MeshDescription = StaticMesh->GetMeshDescription(LODIndex);
-	const FPolygonGroupArray& PolygonGroups = MeshDescription->PolygonGroups();
 
-	if (PolygonGroups.Num() != JsonMesh->Primitives.Num()
-		|| PolygonGroups.Num() != MaterialSlots.Num())
+	using namespace UE::MeshParser;
+
+	FMeshDescriptionParser MeshDescriptionParser(MeshDescription, MaterialSlots);
+
+	constexpr bool bExportVertexSkinWeights_False = false;
+	constexpr int32 SkeletonInfluenceCountPerGroup_4 = 4;
+	FExportConfigs ExportConfigs(bExportVertexSkinWeights_False, Builder.ExportOptions->bExportVertexColors, SplineMeshComponent, SkeletonInfluenceCountPerGroup_4);
+
+	TArray<FMeshPrimitiveDescription> MeshPrimitiveDescriptions;
+	MeshDescriptionParser.Parse(MeshPrimitiveDescriptions, ExportConfigs);
+	
+	if (MeshPrimitiveDescriptions.Num() != JsonMesh->Primitives.Num())
 	{
 		return;
 	}
 
-	FStaticMeshConstAttributes Attributes(*MeshDescription);
-	TVertexAttributesConstRef<FVector3f> VertexPositions = Attributes.GetVertexPositions();
-	TVertexInstanceAttributesConstRef<FVector3f> VertexInstanceNormals = Attributes.GetVertexInstanceNormals();
-	TVertexInstanceAttributesConstRef<FVector3f> VertexInstanceTangents = Attributes.GetVertexInstanceTangents();
-	TVertexInstanceAttributesConstRef<float> VertexInstanceBinormalSigns = Attributes.GetVertexInstanceBinormalSigns();
-	TVertexInstanceAttributesConstRef<FVector2f> VertexInstanceUVs = Attributes.GetVertexInstanceUVs();
-	TVertexInstanceAttributesConstRef<FVector4f> VertexInstanceColors = Attributes.GetVertexInstanceColors();
-	TPolygonGroupAttributesConstRef<FName> PolygonGroupMaterialSlotNames = Attributes.GetPolygonGroupMaterialSlotNames();
-	TEdgeAttributesConstRef<bool> EdgeHardnesses = Attributes.GetEdgeHardnesses();
-
-	const int32 VertexCount = MeshDescription->Vertices().Num();
-	const int32 VertexInstanceCount = MeshDescription->VertexInstances().Num();
-
-	bool bHasVertexColors = Builder.ExportOptions->bExportVertexColors && MeshDescription->VertexInstanceAttributes().HasAttribute(MeshAttribute::VertexInstance::Color);
-	int32 UVCount = VertexInstanceUVs.GetNumChannels();
-
 	int32 PrimitiveIndex = 0;
-	int32 NumberOfPrimitives = MeshDescription->PolygonGroups().Num();
-	for (const FPolygonGroupID& PolygonGroupID : MeshDescription->PolygonGroups().GetElementIDs())
+	for (FMeshPrimitiveDescription& MeshPrimitiveDescription : MeshPrimitiveDescriptions)
 	{
-		const TArrayView<const FTriangleID>& TriangleIDs = MeshDescription->GetPolygonGroupTriangles(PolygonGroupID);
-
-		if (TriangleIDs.Num() == 0)
+		if (MeshPrimitiveDescription.IsEmpty())
 		{
 			PrimitiveIndex++;
-			//Do not export empty primitives.
 			continue;
 		}
 
-		FName MaterialSlotName = PolygonGroupMaterialSlotNames[PolygonGroupID];
 		FGLTFJsonPrimitive& JsonPrimitive = JsonMesh->Primitives[PrimitiveIndex];
 
-		int32 MaterialIndex = INDEX_NONE;
-		{
-			for (size_t MatIndex = 0; MatIndex < MaterialSlots.Num(); MatIndex++)
-			{
-				if (MaterialSlots[MatIndex].ImportedMaterialSlotName == MaterialSlotName)
-				{
-					MaterialIndex = MatIndex;
-					break;
-				}
-			}
-
-			if (MaterialIndex == INDEX_NONE)
-			{
-				MaterialIndex = PolygonGroupID.GetValue();
-			}
-			if (!MaterialSlots.IsValidIndex(MaterialIndex))
-			{
-				MaterialIndex = 0;
-			}
-		}
-
-		TArray<int32> OriginalIndices;
-		TArray<FVector3f> OriginalPositions;
-		TArray<FColor> OriginalVertexColors;
-		TArray<FVector3f> OriginalNormals;
-		TArray<FVector4f> OriginalTangents;
-		TArray<TArray<FVector2f>> OriginalUVs;
-
-		OriginalIndices.Reserve(VertexInstanceCount);
-		OriginalPositions.SetNumZeroed(VertexInstanceCount);
-		OriginalVertexColors.SetNumZeroed(VertexInstanceCount);
-		OriginalNormals.SetNumZeroed(VertexInstanceCount);
-		OriginalTangents.SetNumZeroed(VertexInstanceCount);
-		for (size_t UVIndex = 0; UVIndex < UVCount; UVIndex++)
-		{
-			OriginalUVs.Add(TArray<FVector2f>());
-			OriginalUVs[UVIndex].SetNumZeroed(VertexInstanceCount);
-		}
-
-		for (const FTriangleID& TriangleID : TriangleIDs)
-		{
-			TArrayView<const FVertexInstanceID> TriangleVertexInstanceIDs = MeshDescription->GetTriangleVertexInstances(TriangleID);
-			for (const FVertexInstanceID& VertexInstanceID : TriangleVertexInstanceIDs)
-			{
-				OriginalIndices.Add(VertexInstanceID);
-
-				FVector3f Position = VertexPositions[MeshDescription->GetVertexInstanceVertex(VertexInstanceID).GetValue()];
-				OriginalPositions[VertexInstanceID] = Position;
-
-				OriginalNormals[VertexInstanceID] = VertexInstanceNormals[VertexInstanceID];
-				OriginalTangents[VertexInstanceID] = FVector4f(VertexInstanceTangents[VertexInstanceID], VertexInstanceBinormalSigns[VertexInstanceID]);
-
-				for (size_t UVIndex = 0; UVIndex < UVCount; UVIndex++)
-				{
-					OriginalUVs[UVIndex][VertexInstanceID] = VertexInstanceUVs.Get(VertexInstanceID, UVIndex);
-				}
-			}
-		}
-
-		if (bHasVertexColors)
-		{
-			for (const FTriangleID& TriangleID : TriangleIDs)
-			{
-				TArrayView<const FVertexInstanceID> TriangleVertexInstanceIDs = MeshDescription->GetTriangleVertexInstances(TriangleID);
-				for (const FVertexInstanceID& VertexInstanceID : TriangleVertexInstanceIDs)
-				{
-					const FVector4f& SourceVertexColor = VertexInstanceColors[VertexInstanceID];
-					OriginalVertexColors[VertexInstanceID] = FLinearColor(SourceVertexColor).ToFColor(true);
-				}
-			}
-		}
-
-		FGLTFIndexArray Indices;
-		FGLTFPositionArray PositionBuffer;
-		FGLTFColorArray VertexColorBuffer;
-		FGLTFNormalArray Normals;
-		FGLTFTangentArray Tangents;
-		TArray<FGLTFUVArray> UVs;
-
-		//Remap Containers to contain only used data sets (per primitive)
-		// + Fill glTF Containers.
-		{
-			TArray<int32> SortedIndices = OriginalIndices;
-			TMap<int32, int32> IndexRemapper;
-			{
-				SortedIndices.Sort();
-
-				TSet<int32> SortedUniqueIndices;
-				SortedUniqueIndices.Append(SortedIndices);
-				SortedIndices.Empty();
-
-				SortedIndices = SortedUniqueIndices.Array();
-
-				for (size_t NewIndex = 0; NewIndex < SortedIndices.Num(); NewIndex++)
-				{
-					IndexRemapper.Add(SortedIndices[NewIndex], NewIndex);
-				}
-			}
-
-			int32 PrimtiveVertexCount = IndexRemapper.Num();
-
-			Indices.Reserve(PrimtiveVertexCount);
-			PositionBuffer.SetNumZeroed(PrimtiveVertexCount);
-			VertexColorBuffer.SetNumZeroed(PrimtiveVertexCount);
-			Normals.SetNumZeroed(PrimtiveVertexCount);
-			Tangents.SetNumZeroed(PrimtiveVertexCount);
-
-			UVs.AddDefaulted(UVCount);
-			for (size_t UVIndex = 0; UVIndex < UVCount; UVIndex++)
-			{
-				UVs[UVIndex].SetNumZeroed(PrimtiveVertexCount);
-			}
-
-			for (const int32& OriginalIndex : OriginalIndices)
-			{
-				int32 NewIndex = IndexRemapper[OriginalIndex];
-				Indices.Add(NewIndex);
-
-				FVector3f Position = OriginalPositions[OriginalIndex];
-				if (SplineMeshComponent)
-				{
-					//SplineMeshComponent provided
-					//Fix the Positions for Splines:
-					const FTransform3f SliceTransform = FTransform3f(SplineMeshComponent->CalcSliceTransform(USplineMeshComponent::GetAxisValueRef(Position, SplineMeshComponent->ForwardAxis)));
-					USplineMeshComponent::GetAxisValueRef(Position, SplineMeshComponent->ForwardAxis) = 0;
-					Position = SliceTransform.TransformPosition(Position);
-				}
-
-				PositionBuffer[NewIndex] = Position;
-
-				if (bHasVertexColors)
-				{
-					VertexColorBuffer[NewIndex] = OriginalVertexColors[OriginalIndex];
-				}
-
-				Normals[NewIndex] = OriginalNormals[OriginalIndex];
-				Tangents[NewIndex] = OriginalTangents[OriginalIndex];
-
-				for (size_t UVIndex = 0; UVIndex < UVCount; UVIndex++)
-				{
-					UVs[UVIndex][NewIndex] = OriginalUVs[UVIndex][OriginalIndex];
-				}
-			}
-		}
-
-		if (Tangents.Num() > 0 && DoesBufferHasZeroVector(Tangents))
-		{
-			//Do not Export Tangents list that is zeroed out.
-			Tangents.Reset();
-		}
-
-		if (Normals.Num() > 0 && DoesBufferHasZeroVector(Normals))
-		{
-			//Do not Export Normals list that is zeroed out.
-			Normals.Reset();
-		}
-
 		//Set glTF Primitive:
-		JsonPrimitive.Indices = Builder.AddUniqueIndexAccessor(Indices, StaticMesh->GetName() + (NumberOfPrimitives > 1 ? (TEXT("_") + FString::FromInt(PrimitiveIndex)) : TEXT("")));
-		JsonPrimitive.Attributes.Position = Builder.AddUniquePositionAccessor(PositionBuffer);
-		if (bHasVertexColors) JsonPrimitive.Attributes.Color0 = Builder.AddUniqueColorAccessor(VertexColorBuffer);
-		JsonPrimitive.Attributes.Normal = Builder.AddUniqueNormalAccessor(Normals);
-		JsonPrimitive.Attributes.Tangent = Builder.AddUniqueTangentAccessor(Tangents);
-		JsonPrimitive.Attributes.TexCoords.AddUninitialized(UVCount);
-		for (size_t UVIndex = 0; UVIndex < UVCount; UVIndex++)
+		JsonPrimitive.Indices = Builder.AddUniqueIndexAccessor(MeshPrimitiveDescription.Indices, StaticMesh->GetName() + (MeshDescriptionParser.MeshDetails.NumberOfPrimitives > 1 ? (TEXT("_") + FString::FromInt(PrimitiveIndex)) : TEXT("")));
+		JsonPrimitive.Attributes.Position = Builder.AddUniquePositionAccessor(MeshPrimitiveDescription.Positions);
+		if (!MeshPrimitiveDescription.VertexColors.IsEmpty()) JsonPrimitive.Attributes.Color0 = Builder.AddUniqueColorAccessor(MeshPrimitiveDescription.VertexColors);
+		JsonPrimitive.Attributes.Normal = Builder.AddUniqueNormalAccessor(MeshPrimitiveDescription.Normals);
+		JsonPrimitive.Attributes.Tangent = Builder.AddUniqueTangentAccessor(MeshPrimitiveDescription.Tangents);
+		JsonPrimitive.Attributes.TexCoords.AddUninitialized(MeshDescriptionParser.MeshDetails.UVCount);
+		for (size_t UVIndex = 0; UVIndex < MeshDescriptionParser.MeshDetails.UVCount; UVIndex++)
 		{
-			JsonPrimitive.Attributes.TexCoords[UVIndex] = Builder.AddUniqueUVAccessor(UVs[UVIndex]);
+			JsonPrimitive.Attributes.TexCoords[UVIndex] = Builder.AddUniqueUVAccessor(FGLTFUVArray(MeshPrimitiveDescription.UVs[UVIndex]));
 		}
 		//
-		const UMaterialInterface* Material = Materials.IsValidIndex(MaterialIndex) ? Materials[MaterialIndex] : MaterialSlots[MaterialIndex].MaterialInterface;
-		JsonPrimitive.Material = Builder.AddUniqueMaterial(Material, MeshData, { MaterialIndex });
+		const UMaterialInterface* Material = Materials.IsValidIndex(MeshPrimitiveDescription.MaterialIndex) ? Materials[MeshPrimitiveDescription.MaterialIndex] : MaterialSlots[MeshPrimitiveDescription.MaterialIndex].MaterialInterface;
+		JsonPrimitive.Material = Builder.AddUniqueMaterial(Material, MeshData, { MeshPrimitiveDescription.MaterialIndex });
 
 		//Validations:
 		if (JsonPrimitive.Attributes.Position == nullptr)
@@ -568,206 +405,71 @@ void FGLTFDelayedSkeletalMeshTask::Process()
 #if WITH_EDITORONLY_DATA
 void FGLTFDelayedSkeletalMeshTask::ProcessSourceModel(const TArray<FSkeletalMaterial>& MaterialSlots, const FGLTFMeshData* MeshData)
 {
-	FSkeletalMeshModel* ImportedSkeletalMeshModel = SkeletalMesh->GetImportedModel();
-	if (!ImportedSkeletalMeshModel->LODModels.IsValidIndex(LODIndex))
+	if (SkeletalMesh->GetNumSourceModels() < LODIndex)
 	{
-		//TODO: Log Error
+		return;
+	}
+	const FSkeletalMeshSourceModel& MeshSourceModel = SkeletalMesh->GetSourceModel(LODIndex);
+	const FMeshDescription* MeshDescription = MeshSourceModel.GetMeshDescription();
+
+	using namespace UE::MeshParser;
+	
+	FMeshDescriptionParser MeshDescriptionParser(MeshDescription, MaterialSlots);
+	
+	constexpr bool bExportVertexSkinWeights_True = true;
+	constexpr int32 SkeletonInfluenceCountPerGroup_4 = 4;
+	FExportConfigs ExportConfigs(bExportVertexSkinWeights_True, Builder.ExportOptions->bExportVertexColors, nullptr, SkeletonInfluenceCountPerGroup_4);
+	
+
+	TArray<FMeshPrimitiveDescription> MeshPrimitiveDescriptions;
+	MeshDescriptionParser.Parse(MeshPrimitiveDescriptions, ExportConfigs);
+
+	if (MeshPrimitiveDescriptions.Num() != JsonMesh->Primitives.Num())
+	{
 		return;
 	}
 
-	bool bExportVertexColors = Builder.ExportOptions->bExportVertexColors;
-
-	FSkeletalMeshLODModel& SourceModel = ImportedSkeletalMeshModel->LODModels[LODIndex];
-	const int32 SectionCount = SourceModel.Sections.Num();
-	const int32 NumTexCoords = SourceModel.NumTexCoords;
-
-	if (JsonMesh->Primitives.Num() != SectionCount)
+	int32 PrimitiveIndex = 0;
+	for (FMeshPrimitiveDescription& MeshPrimitiveDescription : MeshPrimitiveDescriptions)
 	{
-		//TODO: Log Error
-		return;
-	}
-
-	TArray<FSoftSkinVertex> SoftSkinVertices;
-	SourceModel.GetNonClothVertices(SoftSkinVertices);
-
-	int32 ClothSectionVertexRemoveOffset = 0;
-	for (int32 SectionIndex = 0; SectionIndex < SectionCount; ++SectionIndex)
-	{
-		FGLTFJsonPrimitive& JsonPrimitive = JsonMesh->Primitives[SectionIndex];
-
-		const FSkelMeshSection& Section = SourceModel.Sections[SectionIndex];
-		//Section.MaterialIndex
-		if (Section.HasClothingData() || !(MaterialSlots.IsValidIndex(Section.MaterialIndex)))
+		if (MeshPrimitiveDescription.IsEmpty())
 		{
-			ClothSectionVertexRemoveOffset += Section.GetNumVertices();
+			PrimitiveIndex++;
 			continue;
 		}
 
-		int32 TriangleCount = Section.NumTriangles;
+		FGLTFJsonPrimitive& JsonPrimitive = JsonMesh->Primitives[PrimitiveIndex];
 
-		TArray<int32> OriginalIndices;
-		OriginalIndices.Reserve(TriangleCount * 3);
-
-		// Copy over the index buffer into the FBX polygons set.
-		for (int32 TriangleIndex = 0; TriangleIndex < TriangleCount; ++TriangleIndex)
+		//Set  Primitive:
+		JsonPrimitive.Indices = Builder.AddUniqueIndexAccessor(MeshPrimitiveDescription.Indices, SkeletalMesh->GetName() + (MeshDescriptionParser.MeshDetails.NumberOfPrimitives > 1 ? (TEXT("_") + FString::FromInt(PrimitiveIndex)) : TEXT("")));
+		JsonPrimitive.Attributes.Position = Builder.AddUniquePositionAccessor(MeshPrimitiveDescription.Positions);
+		if (!MeshPrimitiveDescription.VertexColors.IsEmpty()) JsonPrimitive.Attributes.Color0 = Builder.AddUniqueColorAccessor(MeshPrimitiveDescription.VertexColors);
+		JsonPrimitive.Attributes.Normal = Builder.AddUniqueNormalAccessor(MeshPrimitiveDescription.Normals);
+		JsonPrimitive.Attributes.Tangent = Builder.AddUniqueTangentAccessor(MeshPrimitiveDescription.Tangents);
+		JsonPrimitive.Attributes.TexCoords.AddUninitialized(MeshDescriptionParser.MeshDetails.UVCount);
+		for (size_t UVIndex = 0; UVIndex < MeshDescriptionParser.MeshDetails.UVCount; UVIndex++)
 		{
-			for (int32 PointIndex = 0; PointIndex < 3; PointIndex++)
-			{
-				int32 VertexPositionIndex = SourceModel.IndexBuffer[Section.BaseIndex + ((TriangleIndex * 3) + PointIndex)] - ClothSectionVertexRemoveOffset;
-				OriginalIndices.Add(VertexPositionIndex);
-			}
+			JsonPrimitive.Attributes.TexCoords[UVIndex] = Builder.AddUniqueUVAccessor(MeshPrimitiveDescription.UVs[UVIndex]);
 		}
 
-		struct UIndexProcessedHelper
-		{
-			int32 NewIndex;
-			bool Processed;
-			UIndexProcessedHelper(const int32& Index)
-				: NewIndex(Index)
-				, Processed(false)
-			{
-
-			}
-		};
-
-		TMap<int32, UIndexProcessedHelper> IndexRemapper;
-		{
-			TArray<int32> SortedIndices = OriginalIndices;
-			SortedIndices.Sort();
-
-			TSet<int32> SortedUniqueIndices;
-			SortedUniqueIndices.Append(SortedIndices);
-			SortedIndices.Empty();
-
-			SortedIndices = SortedUniqueIndices.Array();
-
-			for (size_t NewIndex = 0; NewIndex < SortedIndices.Num(); NewIndex++)
-			{
-				IndexRemapper.Add(SortedIndices[NewIndex], NewIndex);
-			}
-		}
-
-		FGLTFIndexArray Indices;
-		FGLTFPositionArray PositionBuffer;
-		FGLTFColorArray VertexColorBuffer;
-		FGLTFNormalArray Normals;
-		FGLTFTangentArray Tangents;
-		TArray<FGLTFUVArray> UVs;
-		TArray<FGLTFJointInfluenceArray> JointInfluences; //Per Group
-		TArray<FGLTFJointWeightArray> JointWeights; //Per Group
-
-		int32 PrimtiveVertexCount = IndexRemapper.Num();
-
-		Indices.Reserve(OriginalIndices.Num());
-
-		PositionBuffer.SetNumZeroed(PrimtiveVertexCount);
-		VertexColorBuffer.SetNumZeroed(PrimtiveVertexCount);
-		Normals.SetNumZeroed(PrimtiveVertexCount);
-		Tangents.SetNumZeroed(PrimtiveVertexCount);
-
-		UVs.AddDefaulted(NumTexCoords);
-		for (size_t UVIndex = 0; UVIndex < NumTexCoords; UVIndex++)
-		{
-			UVs[UVIndex].SetNumZeroed(PrimtiveVertexCount);
-		}
-
-		const uint32 GroupCount = (Section.GetMaxBoneInfluences() + 3) / 4;
 		if (Builder.ExportOptions->bExportVertexSkinWeights)
 		{
-			// TODO: report warning or option to limit groups (of joints and weights) since most viewers don't support more than one?
-			JointInfluences.AddDefaulted(GroupCount);
-			JointWeights.AddDefaulted(GroupCount);
-			for (size_t GroupIndex = 0; GroupIndex < GroupCount; GroupIndex++)
+			int32 GroupCount = MeshPrimitiveDescription.JointInfluences.Num();
+			if (GroupCount == MeshPrimitiveDescription.JointWeights.Num())
 			{
-				JointInfluences[GroupIndex].SetNumZeroed(PrimtiveVertexCount);
-				JointWeights[GroupIndex].SetNumZeroed(PrimtiveVertexCount);
-			}
-		}
-
-		for (const int32& OriginalIndex : OriginalIndices)
-		{
-			UIndexProcessedHelper& IndexProcessedHelper = IndexRemapper[OriginalIndex];
-			int32 NewIndex = IndexProcessedHelper.NewIndex;
-
-			Indices.Add(NewIndex);
-
-			if (IndexProcessedHelper.Processed)
-			{
-				continue;
-			}
-			IndexProcessedHelper.Processed = true;
-
-			const FSoftSkinVertex& OriginalSoftSkinVertex = SoftSkinVertices[OriginalIndex];
-
-
-			PositionBuffer[NewIndex] = OriginalSoftSkinVertex.Position;
-
-			if (bExportVertexColors)
-			{
-				VertexColorBuffer[NewIndex] = OriginalSoftSkinVertex.Color;
-			}
-
-			Normals[NewIndex] = OriginalSoftSkinVertex.TangentZ;
-			Tangents[NewIndex] = OriginalSoftSkinVertex.TangentX;
-
-			for (size_t UVIndex = 0; UVIndex < NumTexCoords; UVIndex++)
-			{
-				UVs[UVIndex][NewIndex] = OriginalSoftSkinVertex.UVs[UVIndex];
-			}
-
-			if (Builder.ExportOptions->bExportVertexSkinWeights)
-			{
-				for (size_t GroupIndex = 0; GroupIndex < GroupCount; GroupIndex++)
+				JsonPrimitive.Attributes.Joints.AddUninitialized(GroupCount);
+				JsonPrimitive.Attributes.Weights.AddUninitialized(GroupCount);
+				for (size_t GroupCountIndex = 0; GroupCountIndex < GroupCount; GroupCountIndex++)
 				{
-					for (size_t GroupBoneInfluenceCounter = 0; GroupBoneInfluenceCounter < 4; GroupBoneInfluenceCounter++)
-					{
-						int8 InfluenceIndex = GroupIndex * 4 + GroupBoneInfluenceCounter;
-
-						JointInfluences[GroupIndex][NewIndex][GroupBoneInfluenceCounter] = Section.BoneMap[OriginalSoftSkinVertex.InfluenceBones[InfluenceIndex]];
-						JointWeights[GroupIndex][NewIndex][GroupBoneInfluenceCounter] = OriginalSoftSkinVertex.InfluenceWeights[InfluenceIndex];
-					}
+					JsonPrimitive.Attributes.Joints[GroupCountIndex] = Builder.AddUniqueJointAccessor(MeshPrimitiveDescription.JointInfluences[GroupCountIndex]);
+					JsonPrimitive.Attributes.Weights[GroupCountIndex] = Builder.AddUniqueWeightAccessor(MeshPrimitiveDescription.JointWeights[GroupCountIndex]);
 				}
 			}
 		}
 
-		if (Tangents.Num() > 0 && DoesBufferHasZeroVector(Tangents))
-		{
-			//Do not Export Tangents list that is zeroed out.
-			Tangents.Reset();
-		}
-
-		if (Normals.Num() > 0 && DoesBufferHasZeroVector(Normals))
-		{
-			//Do not Export Normals list that is zeroed out.
-			Normals.Reset();
-		}
-
-		//Set glTF Primitive:
-		JsonPrimitive.Indices = Builder.AddUniqueIndexAccessor(Indices, SkeletalMesh->GetName() + (SectionCount > 1 ? (TEXT("_") + FString::FromInt(SectionIndex)) : TEXT("")));
-		JsonPrimitive.Attributes.Position = Builder.AddUniquePositionAccessor(PositionBuffer);
-		if (bExportVertexColors) JsonPrimitive.Attributes.Color0 = Builder.AddUniqueColorAccessor(VertexColorBuffer);
-		JsonPrimitive.Attributes.Normal = Builder.AddUniqueNormalAccessor(Normals);
-		JsonPrimitive.Attributes.Tangent = Builder.AddUniqueTangentAccessor(Tangents);
-		JsonPrimitive.Attributes.TexCoords.AddUninitialized(NumTexCoords);
-		for (size_t UVIndex = 0; UVIndex < NumTexCoords; UVIndex++)
-		{
-			JsonPrimitive.Attributes.TexCoords[UVIndex] = Builder.AddUniqueUVAccessor(UVs[UVIndex]);
-		}
-
-		if (Builder.ExportOptions->bExportVertexSkinWeights)
-		{
-			JsonPrimitive.Attributes.Joints.AddUninitialized(GroupCount);
-			JsonPrimitive.Attributes.Weights.AddUninitialized(GroupCount);
-			for (size_t GroupCountIndex = 0; GroupCountIndex < GroupCount; GroupCountIndex++)
-			{
-				JsonPrimitive.Attributes.Joints[GroupCountIndex] = Builder.AddUniqueJointAccessor(JointInfluences[GroupCountIndex]);
-				JsonPrimitive.Attributes.Weights[GroupCountIndex] = Builder.AddUniqueWeightAccessor(JointWeights[GroupCountIndex]);
-			}
-		}
-
 		//
-		const UMaterialInterface* Material = Materials.IsValidIndex(Section.MaterialIndex) ? Materials[Section.MaterialIndex] : MaterialSlots[Section.MaterialIndex].MaterialInterface;
-		JsonPrimitive.Material = Builder.AddUniqueMaterial(Material, MeshData, { SectionIndex });
+		const UMaterialInterface* Material = Materials.IsValidIndex(MeshPrimitiveDescription.MaterialIndex) ? Materials[MeshPrimitiveDescription.MaterialIndex] : MaterialSlots[MeshPrimitiveDescription.MaterialIndex].MaterialInterface;
+		JsonPrimitive.Material = Builder.AddUniqueMaterial(Material, MeshData, { MeshPrimitiveDescription.MaterialIndex });
 
 		//Validations:
 		if (JsonPrimitive.Attributes.Position == nullptr)
@@ -779,6 +481,8 @@ void FGLTFDelayedSkeletalMeshTask::ProcessSourceModel(const TArray<FSkeletalMate
 					*JsonMesh->Name
 				));
 		}
+
+		PrimitiveIndex++;
 	}
 }
 #endif

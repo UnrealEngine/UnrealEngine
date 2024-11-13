@@ -50,7 +50,8 @@ public class GLTFExporter : ModuleRules
 				"Landscape",
 				"InterchangeEngine",
 				"InterchangeCore",
-				"InterchangeFactoryNodes"
+				"InterchangeFactoryNodes",
+				"SkeletalMeshDescription"
 			}
 		);
 
