@@ -2170,8 +2170,11 @@ private:
 	/** Reverb Effects activated without volumes - Game Thread owned */
 	TMap<FName, FActivatedReverb> ActivatedReverbs;
 
+	/** Most recently activated in-flight reverb going from the GT to the AT */
+	TSharedPtr<FActivatedReverb> PendingActivatedReverb;
+
 	/** The activated reverb that currently has the highest priority - Audio Thread owned */
-	FActivatedReverb HighestPriorityActivatedReverb;
+	FActivatedReverb HighestPriorityActivatedReverb_AudioThread;
 
 	/** The current audio volume settings the listener is in. */
 	FAudioVolumeSettings CurrentAudioVolumeSettings;
@@ -2273,7 +2276,7 @@ private:
 
 	void UpdateReferencedSoundWaves();
 	TArray<USoundWave*> ReferencedSoundWaves_AudioThread;
-	FCriticalSection ReferencedSoundWaveCritSec;
+	FCriticalSection AudioThreadReferenceCritSec;
 
 	TArray<USoundWave*> PrecachingSoundWaves;
 
