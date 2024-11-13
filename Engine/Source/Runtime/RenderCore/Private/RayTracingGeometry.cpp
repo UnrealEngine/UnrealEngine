@@ -101,18 +101,11 @@ void FRayTracingGeometry::MakeResident(FRHICommandList& RHICmdList)
 void FRayTracingGeometry::Evict()
 {
 	check(!EnumHasAllFlags(GeometryState, EGeometryStateFlags::Evicted) && RayTracingGeometryRHI != nullptr);
+	checkf(!EnumHasAllFlags(GeometryState, EGeometryStateFlags::StreamedIn), TEXT("Ray tracing geometry must be streamed out before it can be evicted."));
 
 	RemoveBuildRequest();
 	RayTracingGeometryRHI.SafeRelease();
 	EnumAddFlags(GeometryState, EGeometryStateFlags::Evicted);
-
-	if (EnumHasAllFlags(GeometryState, EGeometryStateFlags::StreamedIn))
-	{
-		EnumRemoveFlags(GeometryState, EGeometryStateFlags::StreamedIn);
-		EnumRemoveFlags(GeometryState, EGeometryStateFlags::Valid);
-
-		Initializer.Type = ERayTracingGeometryInitializerType::StreamingDestination;
-	}
 	
 	GRayTracingGeometryManager->RefreshRegisteredGeometry(RayTracingGeometryHandle);
 	

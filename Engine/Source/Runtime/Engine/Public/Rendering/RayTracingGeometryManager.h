@@ -159,9 +159,13 @@ private:
 
 	void CancelStreamingRequest(FRegisteredGeometry& RegisteredGeometry);
 
+	// Helper function to stream out geometry
+	// Must call this instead of FRayTracingGeometry::ReleaseRHIForStreaming() directly
+	void StreamOutGeometry(FRHIResourceReplaceBatcher& Batcher, FRegisteredGeometry& RegisteredGeometry);
+
 	// Helper function to evict geometry + necessary streaming management
 	// Must call this instead of FRayTracingGeometry::Evict() directly
-	void EvictGeometry(FRegisteredGeometry& RegisteredGeometry);
+	void EvictGeometry(FRHICommandListBase& RHICmdList, FRegisteredGeometry& RegisteredGeometry);
 
 	TSparseArray<FRayTracingGeometryGroup> RegisteredGroups;
 

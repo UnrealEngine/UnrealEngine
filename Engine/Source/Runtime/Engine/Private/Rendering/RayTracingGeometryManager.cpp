@@ -387,8 +387,7 @@ void FRayTracingGeometryManager::SetRayTracingGeometryGroupCurrentFirstLODIndex(
 				// Cancel associated streaming request if currently in-flight
 				CancelStreamingRequest(RegisteredGeometry);
 
-				// TODO: call FRayTracingStreamableAsset::ReleaseForStreaming(...) instead
-				RegisteredGeometry.Geometry->ReleaseRHIForStreaming(Batcher);
+				StreamOutGeometry(Batcher, RegisteredGeometry);
 			}
 		}
 	}
@@ -557,7 +556,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 			}
 			else if (IsRayTracingUsingReferenceBasedResidency() && RegisteredGeometry.Geometry->GetRHI() != nullptr)
 			{
-				EvictGeometry(RegisteredGeometry);
+				EvictGeometry(RHICmdList, RegisteredGeometry);
 			}
 		}
 	}
@@ -571,7 +570,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 			{
 				if (RegisteredGeometry.Geometry->GetRHI() != nullptr)
 				{
-					EvictGeometry(RegisteredGeometry);
+					EvictGeometry(RHICmdList, RegisteredGeometry);
 				}
 			}
 
@@ -747,7 +746,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 
 				check(RegisteredGeometry.Geometry->IsValid() && !RegisteredGeometry.Geometry->IsEvicted());
 
-				EvictGeometry(RegisteredGeometry);
+				EvictGeometry(RHICmdList, RegisteredGeometry);
 
 				++Index;
 			}
@@ -1015,10 +1014,33 @@ void FRayTracingGeometryManager::CancelStreamingRequest(FRegisteredGeometry& Reg
 	}
 }
 
-void FRayTracingGeometryManager::EvictGeometry(FRegisteredGeometry& RegisteredGeometry)
+void FRayTracingGeometryManager::StreamOutGeometry(FRHIResourceReplaceBatcher& Batcher, FRegisteredGeometry& RegisteredGeometry)
+{
+	if (EnumHasAllFlags(RegisteredGeometry.Geometry->GetGeometryState(), FRayTracingGeometry::EGeometryStateFlags::StreamedIn))
+	{
+		if (RegisteredGeometry.StreamableAsset != nullptr)
+		{
+			RegisteredGeometry.StreamableAsset->ReleaseForStreaming(Batcher);
+		}
+		else
+		{
+			RegisteredGeometry.Geometry->ReleaseRHIForStreaming(Batcher);
+		}
+	}
+}
+
+void FRayTracingGeometryManager::EvictGeometry(FRHICommandListBase& RHICmdList, FRegisteredGeometry& RegisteredGeometry)
 {
 	// Cancel associated streaming request if currently in-flight
 	CancelStreamingRequest(RegisteredGeometry);
+
+	// Both FRayTracingGeometry::ReleaseRHIForStreaming(...) and FRayTracingGeometry::Evict()
+	// call FRayTracingGeometryManager:::RefreshRegisteredGeometry(...) which is unecessary
+	// however there's no straightforward way to avoid that
+	// TODO: investigate possible improvements
+
+	FRHIResourceReplaceBatcher Batcher(RHICmdList, 1);
+	StreamOutGeometry(Batcher, RegisteredGeometry);
 
 	RegisteredGeometry.Geometry->Evict();
 }
