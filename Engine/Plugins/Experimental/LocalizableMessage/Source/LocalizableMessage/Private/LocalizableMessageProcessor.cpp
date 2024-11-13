@@ -65,7 +65,7 @@ FText FLocalizableMessageProcessor::Localize(const FLocalizableMessage& Message,
 		FTextId TextId;
 		if (UE::LocalizableMessageTextInterop::MessageKeyToTextId(Message.Key, TextId))
 		{
-			UE_AUTORTFM_OPEN{ LocalizedText = FText::AsLocalizable_Advanced(TextId.GetNamespace(), TextId.GetKey(), Message.DefaultText); };
+			LocalizedText = FText::AsLocalizable_Advanced(TextId.GetNamespace(), TextId.GetKey(), Message.DefaultText);
 		}
 	}
 

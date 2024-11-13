@@ -683,17 +683,13 @@ void WriteTextFormatToBuffer(FString& Buffer, const FString& TokenMarker, const 
 
 uint16 FTextHistory::GetGlobalHistoryRevision() const
 {
-	uint32 PackedRevision = GlobalAndLocalRevisions.load();
-	// We store global revision in higher 16 bits 
-	uint16 GlobalRevision = static_cast<uint16>(PackedRevision >> 16);
+	UE::TScopeLock _(Mutex);
 	return GlobalRevision;
 }
 
 uint16 FTextHistory::GetLocalHistoryRevision() const
 {
-	uint32 PackedRevision = GlobalAndLocalRevisions.load();
-	// Local revision is stored in the lower 16 bits 
-	uint16 LocalRevision = static_cast<uint16>(PackedRevision & 0x0000ffff);
+	UE::TScopeLock _(Mutex);
 	return LocalRevision;
 }
 
@@ -705,43 +701,43 @@ void FTextHistory::UpdateDisplayStringIfOutOfDate()
 		uint16 CurrentLocalRevision = 0;
 		FTextLocalizationManager::Get().GetTextRevisions(GetTextId(), CurrentGlobalRevision, CurrentLocalRevision);
 
-		uint32 GlobalAndLocalRevisionsCopy = GlobalAndLocalRevisions.load();
-		uint16 GlobalRevision = static_cast<uint16>(GlobalAndLocalRevisionsCopy >> 16);
-		uint16 LocalRevision = static_cast<uint16>(GlobalAndLocalRevisionsCopy & 0x0000ffff);
+		// GlobalRevision and LocalRevision can be updated by concurrent threads!
+		UE::TScopeLock _(Mutex);
+
 		if (GlobalRevision != CurrentGlobalRevision || LocalRevision != CurrentLocalRevision)
 		{
-			uint32 UpdatedGlobalAndLocalRevision = static_cast<uint32>(CurrentLocalRevision);
-			UpdatedGlobalAndLocalRevision |= static_cast<uint32>(CurrentGlobalRevision) << 16;
-			// We ensure that no other thread has updated any of the revision counters 
-			bool bUpdatedByThisThread = GlobalAndLocalRevisions.compare_exchange_strong(GlobalAndLocalRevisionsCopy, UpdatedGlobalAndLocalRevision);
-			if (bUpdatedByThisThread)
-			{
-				UpdateDisplayString();
-			}
-			// Else another thread had already updated the revision counters and updated the text. No need to do anything 
+			GlobalRevision = CurrentGlobalRevision;
+			LocalRevision = CurrentLocalRevision;
+
+			UpdateDisplayString();
 		}
 	}
 }
 
 void FTextHistory::MarkDisplayStringOutOfDate()
 {
-	GlobalAndLocalRevisions.store(0);
+	// GlobalRevision and LocalRevision can be updated by concurrent threads!
+	UE::TScopeLock _(Mutex);
+
+	GlobalRevision = 0;
+	LocalRevision = 0;
 }
 
 void FTextHistory::MarkDisplayStringUpToDate()
 {
-	if (CanUpdateDisplayString())
+	const bool bCanUpdate = CanUpdateDisplayString();
+
+	// GlobalRevision and LocalRevision can be updated by concurrent threads!
+	UE::TScopeLock _(Mutex);
+
+	if (bCanUpdate)
 	{
-		uint16 GlobalRevision = 0;
-		uint16 LocalRevision = 0;
 		FTextLocalizationManager::Get().GetTextRevisions(GetTextId(), GlobalRevision, LocalRevision);
-		uint32 UpdatedGlobalAndLocalRevision = static_cast<uint32>(LocalRevision);
-		UpdatedGlobalAndLocalRevision |= static_cast<uint32>(GlobalRevision) << 16;
-		GlobalAndLocalRevisions.store(UpdatedGlobalAndLocalRevision);
 	}
 	else
 	{
-		GlobalAndLocalRevisions.store(0);
+		GlobalRevision = 0;
+		LocalRevision = 0;
 	}
 }
 

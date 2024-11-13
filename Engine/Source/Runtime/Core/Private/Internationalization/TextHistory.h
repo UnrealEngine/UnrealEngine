@@ -16,7 +16,7 @@
 #include "Templates/SharedPointerInternals.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
-#include <atomic>
+#include "Misc/TransactionallySafeMutex.h"
 
 class ITextGenerator;
 struct FDecimalNumberFormattingRules;
@@ -236,12 +236,12 @@ protected:
 	void MarkDisplayStringUpToDate();
 
 private:
-	/**
-	 * The global and local revision indices of this text history  packed into a std::atomic<uint32> for thread safety.
-	 * Global revision index of this history, rebuilds this text history when it is out of sync with the FTextLocalizationManager. Stored in the higher 16 bits
-	 * Local revision index of this history, rebuilds this text history when it is out of sync with the FTextLocalizationManager. Stored in the lower 16 bits.
-	 */
-	std::atomic<uint32> GlobalAndLocalRevisions {0};
+	/** Global revision index of this history, rebuilds when it is out of sync with the FTextLocalizationManager */
+	uint16 GlobalRevision = 0;
+	/** Local revision index of this history, rebuilds when it is out of sync with the FTextLocalizationManager */
+	uint16 LocalRevision = 0;
+	/** Mutex to prevent races when multiple threads are updating out of date state. */
+	mutable FTransactionallySafeMutex Mutex = FTransactionallySafeMutex();
 };
 
 /** A potentially localized piece of source text (may have a TextId). */

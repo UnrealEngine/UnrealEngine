@@ -3,9 +3,9 @@
 #pragma once
 
 #include "Containers/Map.h"
-#include "HAL/CriticalSection.h"
 #include "HAL/Platform.h"
 #include "Internationalization/Text.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 
 class FTextId;
 
@@ -41,5 +41,5 @@ public:
 
 private:
 	TMap<FTextId, FText> CachedText;
-	FCriticalSection CachedTextCS;
+	FTransactionallySafeCriticalSection CachedTextCS;
 };
