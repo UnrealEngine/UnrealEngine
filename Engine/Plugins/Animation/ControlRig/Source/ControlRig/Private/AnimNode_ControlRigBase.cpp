@@ -146,6 +146,15 @@ void FAnimNode_ControlRig_PoseAdapter::PreUnlinked(URigHierarchy* InHierarchy)
 	FRigHierarchyPoseAdapter::PreUnlinked(InHierarchy);
 }
 
+bool FAnimNode_ControlRig_PoseAdapter::IsUpdateToDate(const URigHierarchy* InHierarchy) const
+{
+	if(!FRigHierarchyPoseAdapter::IsUpdateToDate(InHierarchy))
+	{
+		return false;
+	}
+	return !LocalPose.IsEmpty() && !GlobalPose.IsEmpty(); 
+}
+
 void FAnimNode_ControlRig_PoseAdapter::UnlinkTransformStorage()
 {
 	check(Hierarchy);

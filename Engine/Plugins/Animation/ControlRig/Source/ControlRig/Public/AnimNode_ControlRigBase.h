@@ -70,7 +70,8 @@ protected:
 
 	virtual void PostLinked(URigHierarchy* InHierarchy) override;
 	virtual void PreUnlinked(URigHierarchy* InHierarchy) override;
-
+	virtual bool IsUpdateToDate(const URigHierarchy* InHierarchy) const override;
+	
 	void ConvertToLocalPose();
 	void ConvertToGlobalPose();
 	const FTransform& GetLocalTransform(int32 InIndex);
