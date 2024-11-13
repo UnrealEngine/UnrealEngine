@@ -1403,6 +1403,11 @@ namespace UnrealBuildTool
 		public bool? bRequiresImplementModule { get; set; }
 
 		/// <summary>
+		/// Module can provide ExtraRootPath. This will be part of the rootpaths table and is needed if module is using paths outside normal environment
+		/// </summary>
+		public string? ExtraRootPath { get; set; }
+
+		/// <summary>
 		/// If this module has associated Verse code, this is the Verse root path of it
 		/// </summary>
 		public string? VersePath { get; set; }

@@ -2419,6 +2419,15 @@ namespace UnrealBuildTool
 				}
 			}
 
+			if (Rules.ExtraRootPath != null)
+			{
+				DirectoryReference? ExtraRootPath = DirectoryReference.FromString(Rules.ExtraRootPath);
+				if (ExtraRootPath != null)
+				{
+					Result.RootPaths[CppRootPathFolder.Extra] = ExtraRootPath;
+				}
+			}
+
 			// Project root path should only be added if the module needs it, to prevent violating shared environment actions
 			if (Target.ProjectFile != null && (!Result.bUseSharedBuildEnvironment || Result.AllIncludePath.Any(x => x.IsUnderDirectory(Target.ProjectFile.Directory))))
 			{
