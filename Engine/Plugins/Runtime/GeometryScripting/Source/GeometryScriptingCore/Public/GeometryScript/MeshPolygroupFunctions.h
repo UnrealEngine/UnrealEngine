@@ -34,6 +34,42 @@ public:
 		UGeometryScriptDebug* Debug = nullptr );
 
 	/**
+	 * Add an extended polygroup layer with the given name. If a layer with that name is already on the mesh, that existing layer will be returned and no new layer will be added.
+	 * 
+	 * @param TargetMesh Mesh to update
+	 * @param LayerName Name of the PolyGroup layer
+	 * @param GroupLayer PolyGroup layer with the requested name
+	 * @param bAlreadyExisted If true, the layer already existed and did not need to be added (and the output GroupLayer will refer to that existing layer)
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Add Named PolyGroup Layer"))
+	static UPARAM(DisplayName = "Target Mesh") UDynamicMesh* 
+	AddNamedPolygroupLayer( 
+		UDynamicMesh* TargetMesh, 
+		FName LayerName,
+		FGeometryScriptGroupLayer& GroupLayer,
+		bool& bAlreadyExisted,
+		UGeometryScriptDebug* Debug = nullptr );
+
+	/**
+	 * Find an extended PolyGroup layer by its name. If there are multiple layers with the same name, returns the first such layer.
+	 * 
+	 * @param TargetMesh Mesh to search
+	 * @param LayerName Name of the PolyGroup layer to find
+	 * @param GroupLayer PolyGroup layer with the requested name (if Outcome is Success)
+	 * @param Outcome Whether the requested layer was found
+	 */
+	UFUNCTION(BlueprintCallable, Category = "GeometryScript|PolyGroups", meta = (ScriptMethod, DisplayName = "Find Extended PolyGroup Layer By Name", ExpandEnumAsExecs = "Outcome"))
+	static UPARAM(DisplayName = "Target Mesh") const UDynamicMesh*
+	FindExtendedPolygroupLayerByName(
+		const UDynamicMesh* TargetMesh,
+		FName LayerName,
+		FGeometryScriptGroupLayer &GroupLayer,
+		EGeometryScriptSearchOutcomePins& Outcome,
+		UGeometryScriptDebug* Debug = nullptr);
+
+
+
+	/**
 	* Resets the triangle PolyGroup assignments within a PolyGroup Layer to the given Clear Value (or 0 if no Clear Value is specified).
 	* Note, this will have no effect if PolyGroups have not been enabled on the mesh, or if the requested Group Layer does not exist. 
 	*/

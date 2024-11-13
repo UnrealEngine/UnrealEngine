@@ -131,8 +131,79 @@ UDynamicMesh* UGeometryScriptLibrary_MeshPolygroupFunctions::SetNumExtendedPolyg
 	return TargetMesh;
 }
 
+UDynamicMesh* UGeometryScriptLibrary_MeshPolygroupFunctions::AddNamedPolygroupLayer(
+	UDynamicMesh* TargetMesh,
+	FName LayerName,
+	FGeometryScriptGroupLayer& GroupLayer,
+	bool& bAlreadyExisted,
+	UGeometryScriptDebug* Debug)
+{
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("AddNamedPolygroupLayer_InvalidInput", "AddNamedPolygroupLayer: TargetMesh is Null"));
+		return TargetMesh;
+	}
 
+	TargetMesh->EditMesh([&GroupLayer, &bAlreadyExisted, LayerName](FDynamicMesh3& EditMesh)
+	{
+		if (EditMesh.HasAttributes() == false)
+		{
+			EditMesh.EnableAttributes();
+		}
+		const int32 InitialNumLayers = EditMesh.Attributes()->NumPolygroupLayers();
+		for (int32 LayerIdx = 0; LayerIdx < InitialNumLayers; ++LayerIdx)
+		{
+			if (EditMesh.Attributes()->GetPolygroupLayer(LayerIdx)->GetName() == LayerName)
+			{
+				GroupLayer.bDefaultLayer = false;
+				GroupLayer.ExtendedLayerIndex = LayerIdx;
+				return;
+			}
+		}
+		// layer not found -- add it
+		EditMesh.Attributes()->SetNumPolygroupLayers(InitialNumLayers + 1);
+		EditMesh.Attributes()->GetPolygroupLayer(InitialNumLayers)->SetName(LayerName);
+		GroupLayer.bDefaultLayer = false;
+		GroupLayer.ExtendedLayerIndex = InitialNumLayers;
+	}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, false);
 
+	return TargetMesh;
+}
+
+const UDynamicMesh* UGeometryScriptLibrary_MeshPolygroupFunctions::FindExtendedPolygroupLayerByName(
+	const UDynamicMesh* TargetMesh,
+	FName LayerName,
+	FGeometryScriptGroupLayer& GroupLayer,
+	EGeometryScriptSearchOutcomePins& Outcome,
+	UGeometryScriptDebug* Debug)
+{
+	Outcome = EGeometryScriptSearchOutcomePins::NotFound;
+	if (TargetMesh == nullptr)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("FindExtendedPolygroupLayerByName_InvalidInput", "FindExtendedPolygroupLayerByName: TargetMesh is Null"));
+		return TargetMesh;
+	}
+
+	TargetMesh->ProcessMesh([&Outcome, &GroupLayer, LayerName](const FDynamicMesh3& EditMesh)
+	{
+		if (!EditMesh.HasAttributes())
+		{
+			return;
+		}
+		for (int32 LayerIndex = 0; LayerIndex < EditMesh.Attributes()->NumPolygroupLayers(); ++LayerIndex)
+		{
+			if (EditMesh.Attributes()->GetPolygroupLayer(LayerIndex)->GetName() == LayerName)
+			{
+				Outcome = EGeometryScriptSearchOutcomePins::Found;
+				GroupLayer.bDefaultLayer = false;
+				GroupLayer.ExtendedLayerIndex = LayerIndex;
+				return;
+			}
+		}
+	});
+
+	return TargetMesh;
+}
 
 UDynamicMesh* UGeometryScriptLibrary_MeshPolygroupFunctions::ClearPolygroups( 
 	UDynamicMesh* TargetMesh, 
