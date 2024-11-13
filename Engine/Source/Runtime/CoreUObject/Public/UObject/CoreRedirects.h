@@ -13,7 +13,7 @@
 #include "Containers/UnrealString.h"
 #include "CoreMinimal.h"
 #include "CoreTypes.h"
-#include "HAL/CriticalSection.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/EnumClassFlags.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
@@ -515,7 +515,10 @@ private:
 		void ReadUnlock();
 
 	private:
-		FRWLock InternalLock;
+		uint32 LoadWriteLockOwnerThreadIdRelaxed() const;
+		void StoreWriteLockOwnerThreadId(uint32 ThreadId, std::memory_order Order = std::memory_order_seq_cst);
+
+		FTransactionallySafeRWLock InternalLock;
 		std::atomic<uint32> WriteLockOwnerThreadId = 0;
 		int32 RecursionCount = 0;
 	};
