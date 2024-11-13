@@ -253,7 +253,10 @@ struct FMegaLightsMaterial
 		#endif
 	}
 
-	#if !SUBSTRATE_ENABLED
+	#if SUBSTRATE_ENABLED
+	uint ClosureIndex;
+	float PDF;
+	#else
 	FGBufferData GBuffer;
 	#endif
 };

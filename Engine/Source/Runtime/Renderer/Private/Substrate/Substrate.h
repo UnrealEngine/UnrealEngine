@@ -27,6 +27,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FSubstrateCommonParameters, )
 	SHADER_PARAMETER(uint32, bRoughDiffuse)
 	SHADER_PARAMETER(uint32, PeelLayersAboveDepth)
 	SHADER_PARAMETER(uint32, bRoughnessTracking)
+	SHADER_PARAMETER(uint32, bStochasticLighting)
 END_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FSubstrateBasePassUniformParameters, )
@@ -70,6 +71,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FSubstrateGlobalUniformParameters, RENDERER
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, ClosureOffsetTexture)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ClosureTileBuffer)
 	SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint>, ClosureTileCountBuffer)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint4>, SampledMaterialTexture)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
 BEGIN_SHADER_PARAMETER_STRUCT(FSubstratePublicParameters, RENDERER_API)
@@ -118,6 +120,7 @@ struct FSubstrateSceneData
 	int32 PeelLayersAboveDepth = -1;
 	bool bRoughDiffuse = false;
 	bool bRoughnessTracking = false;
+	bool bStochasticLighting = false;
 
 	int32 SliceStoringDebugSubstrateTreeDataWithoutMRT = -1;
 	int32 SliceStoringDebugSubstrateTreeData = -1;
@@ -138,6 +141,8 @@ struct FSubstrateSceneData
 	FRDGTextureUAVRef OpaqueRoughRefractionTextureUAV = nullptr;
 
 	FRDGTextureRef ClosureOffsetTexture = nullptr;
+
+	FRDGTextureRef SampledMaterialTexture = nullptr;
 
 	// Used when the subsurface luminance is separated from the scene color
 	FRDGTextureRef SeparatedSubSurfaceSceneColor = nullptr;
@@ -242,6 +247,7 @@ void AddSubstrateMaterialClassificationPass(FRDGBuilder& GraphBuilder, const FMi
 void AddSubstrateDBufferPass(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const FDBufferTextures& DBufferTextures, const TArray<FViewInfo>& Views);
 
 void AddSubstrateStencilPass(FRDGBuilder& GraphBuilder, const TArray<FViewInfo>& Views, const FMinimalSceneTextures& SceneTextures);
+void AddSubstrateSampleMaterialPass(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const TArray<FViewInfo>& Views);
 
 void AddSubstrateOpaqueRoughRefractionPasses(
 	FRDGBuilder& GraphBuilder,

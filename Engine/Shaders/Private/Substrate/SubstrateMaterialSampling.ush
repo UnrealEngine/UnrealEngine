@@ -1,0 +1,64 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+ 
+#pragma once
+
+#include "/Engine/Private/Common.ush"
+#include "/Engine/Private/Substrate/Substrate.ush"
+
+struct FSubstrateSampledMaterial
+{
+	float3 WorldNormal;
+	float  Roughness;
+	float3 DiffuseAlbedo;
+	float3 SpecularAlbedo;
+	float  PDF;
+	uint   ClosureIndex;
+
+	bool bNeedResolve;
+	bool bIsSimple;
+	bool bIsValid;
+	bool bIsHair;
+	bool bAllowSpatialFilter;
+	bool bNeedsSeparateSubsurfaceLightAccumulation;
+};
+
+FSubstrateSampledMaterial UnpackSampledMaterial(uint4 In)
+{
+	const float4 DataY = UnpackRGBA8(In.y);
+	const float4 DataZ = UnpackRGBA8(In.z);
+
+	FSubstrateSampledMaterial Out;
+	Out.WorldNormal        = SubstrateUnpackNormal24(In.x);
+	Out.DiffuseAlbedo      = DataY.xyz;
+	Out.Roughness          = DataY.w;
+	Out.SpecularAlbedo     = DataZ.xyz;
+	Out.ClosureIndex       = BitFieldExtractU32(In.x, 4, 24);
+	Out.bNeedResolve       = BitFieldExtractU32(In.z, 1, 24);
+	Out.bIsSimple          = BitFieldExtractU32(In.z, 1, 25);
+	Out.bIsValid           = BitFieldExtractU32(In.z, 1, 26);
+	Out.bIsHair            = BitFieldExtractU32(In.z, 1, 27);
+	Out.bAllowSpatialFilter= BitFieldExtractU32(In.z, 1, 28);
+	Out.bNeedsSeparateSubsurfaceLightAccumulation = BitFieldExtractU32(In.z, 1, 29);
+	Out.PDF                = f16tof32(In.w);
+	return Out;
+}
+
+uint4 PackSampledMaterial(FSubstrateSampledMaterial In)
+{
+	const uint DataX = (In.ClosureIndex & 0xF) << 24;
+	const uint DataZ = 
+		((In.bNeedResolve								? 0x1 : 0x0) << 24) |
+		((In.bIsSimple									? 0x1 : 0x0) << 25) |
+		((In.bIsValid									? 0x1 : 0x0) << 26) |
+		((In.bIsHair									? 0x1 : 0x0) << 27) |
+		((In.bAllowSpatialFilter						? 0x1 : 0x0) << 28) |
+		((In.bNeedsSeparateSubsurfaceLightAccumulation	? 0x1 : 0x0) << 29) ;
+
+
+	uint4 Out;
+	Out.x = SubstratePackNormal24(In.WorldNormal) | DataX;
+	Out.y = PackRGBA8(float4(In.DiffuseAlbedo, In.Roughness));
+	Out.z = PackRGBA8(float4(In.SpecularAlbedo, 0)) | DataZ;
+	Out.w = f32tof16(In.PDF);
+	return Out;
+}

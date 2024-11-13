@@ -17,7 +17,7 @@
 #include "EngineAnalytics.h"
 #include "SystemTextures.h"
 #include "DBufferTextures.h"
-
+#include "MegaLights/MegaLights.h"
 
 
 // The project setting for Substrate
@@ -69,6 +69,12 @@ static TAutoConsoleVariable<int32> CVarSubstrateTileCoord8Bits(
 	TEXT("Format of tile coord. This variable is read-only."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarSubstrateStochasticLighting(
+	TEXT("r.Substrate.StochasticLighting"),
+	0,
+	TEXT("Enable stochastic lighting to get better performance."),
+	ECVF_RenderThreadSafe);
+
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FSubstrateGlobalUniformParameters, "Substrate");
 
 void FSubstrateViewData::Reset()
@@ -105,9 +111,17 @@ const TCHAR* ToString(ESubstrateTileType Type)
 	return TEXT("Unknown");
 }
 
+namespace MegaLights
+{
+	uint32 GetStateFrameIndex(FSceneViewState*);
+}
 
 namespace Substrate
 {
+bool IsStochasticLightingEnabled()
+{
+	return CVarSubstrateStochasticLighting.GetValueOnRenderThread() > 0;
+}
 
 bool UsesSubstrateMaterialBuffer(EShaderPlatform In)
 {
@@ -289,9 +303,14 @@ static void InitialiseSubstrateViewData(FRDGBuilder& GraphBuilder, FViewInfo& Vi
 	}
 }
 
-static bool NeedClosureOffsets(const FScene* Scene, const FViewInfo& View)
+static bool NeedsSampledMaterials(const FSceneViewFamily& ViewFamily)
 {
-	return  ShouldRenderLumenDiffuseGI(Scene, View) || ShouldRenderLumenReflections(View) || Substrate::ShouldRenderSubstrateDebugPasses(View);
+	return IsStochasticLightingEnabled() && MegaLights::IsEnabled(ViewFamily);
+}
+
+static bool NeedsClosureOffsets(const FScene* Scene, const FViewInfo& View)
+{
+	return  ShouldRenderLumenDiffuseGI(Scene, View) || ShouldRenderLumenReflections(View) || NeedsSampledMaterials(*View.Family) || Substrate::ShouldRenderSubstrateDebugPasses(View);
 }
 
 static void RecordSubstrateAnalytics(EShaderPlatform InPlatform)
@@ -373,7 +392,7 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 		Out.ViewsMaxClosurePerPixel = 0;
 		for (const FViewInfo& View : SceneRenderer.Views)
 		{
-			bNeedsClosureOffsets = bNeedsClosureOffsets || NeedClosureOffsets(SceneRenderer.Scene, View);
+			bNeedsClosureOffsets = bNeedsClosureOffsets || NeedsClosureOffsets(SceneRenderer.Scene, View);
 			bNeedsUAV = bNeedsUAV || IsDBufferPassEnabled(View.GetShaderPlatform()) || DoesPlatformSupportNanite(SceneRenderer.ShaderPlatform, true);
 			Out.ViewsMaxBytesPerPixel = FMath::Max(Out.ViewsMaxBytesPerPixel, View.SubstrateViewData.MaxBytesPerPixel);
 			Out.ViewsMaxClosurePerPixel = FMath::Max(Out.ViewsMaxClosurePerPixel, View.SubstrateViewData.MaxClosurePerPixel);
@@ -467,6 +486,12 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 			Out.ClosureOffsetTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(SceneTextureExtent, PF_R32_UINT, FClearValueBinding::None, TexCreate_UAV | TexCreate_ShaderResource), TEXT("Substrate.ClosureOffsets"));
 			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Out.ClosureOffsetTexture), 0u);
 		}
+
+		if (NeedsSampledMaterials(SceneRenderer.ViewFamily))
+		{
+			Out.SampledMaterialTexture = GraphBuilder.CreateTexture(FRDGTextureDesc::Create2D(SceneTextureExtent, PF_R32G32B32A32_UINT, FClearValueBinding::None, TexCreate_UAV | TexCreate_ShaderResource), TEXT("Substrate.SampledMaterial"));
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Out.SampledMaterialTexture), 0u); // Needed?
+		}
 	}
 	else
 	{
@@ -494,6 +519,7 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FSceneRenderer
 	Out.bRoughDiffuse = IsRoughDiffuseEnabled();
 	Out.PeelLayersAboveDepth = FMath::Max(CVarSubstrateDebugPeelLayersAboveDepth.GetValueOnRenderThread(), 0);
 	Out.bRoughnessTracking = CVarSubstrateDebugRoughnessTracking.GetValueOnRenderThread() > 0 ? 1 : 0;
+	Out.bStochasticLighting = IsStochasticLightingEnabled();
 
 	if (bNeedsMaterialBuffer)
 	{
@@ -532,6 +558,7 @@ static FSubstrateCommonParameters GetSubstrateCommonParameter()
 	Out.MaxClosurePerPixel	= 0u;
 	Out.PeelLayersAboveDepth= 0u;
 	Out.bRoughnessTracking 	= 0u;
+	Out.bStochasticLighting	= 0u;
 	return Out;
 }
 
@@ -543,6 +570,7 @@ static FSubstrateCommonParameters GetSubstrateCommonParameter(const FSubstrateSc
 	Out.MaxClosurePerPixel 	= In.EffectiveMaxClosurePerPixel;
 	Out.PeelLayersAboveDepth= In.PeelLayersAboveDepth;
 	Out.bRoughnessTracking 	= In.bRoughnessTracking ? 1u : 0u;
+	Out.bStochasticLighting	= In.bStochasticLighting ? 1u : 0u;
 	return Out;
 }
 
@@ -611,6 +639,7 @@ static void BindSubstrateGlobalUniformParameters(FRDGBuilder& GraphBuilder, cons
 		OutSubstrateUniformParameters.ClosureOffsetTexture = SubstrateSceneData->ClosureOffsetTexture;
 		OutSubstrateUniformParameters.ClosureTileCountBuffer = SubstrateViewData->ClosureTileCountBuffer ? GraphBuilder.CreateSRV(SubstrateViewData->ClosureTileCountBuffer, PF_R32_UINT) : nullptr;
 		OutSubstrateUniformParameters.ClosureTileBuffer = SubstrateViewData->ClosureTileBuffer ? GraphBuilder.CreateSRV(SubstrateViewData->ClosureTileBuffer, PF_R32_UINT) : nullptr;
+		OutSubstrateUniformParameters.SampledMaterialTexture = SubstrateSceneData->SampledMaterialTexture;
 
 		if (OutSubstrateUniformParameters.ClosureOffsetTexture == nullptr)
 		{
@@ -632,6 +661,12 @@ static void BindSubstrateGlobalUniformParameters(FRDGBuilder& GraphBuilder, cons
 			OutSubstrateUniformParameters.TopLayerTexture = SystemTextures.DefaultNormal8Bit;
 			OutSubstrateUniformParameters.OpaqueRoughRefractionTexture = SystemTextures.Black;
 		}
+
+		if (SubstrateSceneData->SampledMaterialTexture == nullptr)
+		{
+			const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
+			OutSubstrateUniformParameters.SampledMaterialTexture = SystemTextures.Black;
+		}
 	}
 	else
 	{
@@ -650,6 +685,7 @@ static void BindSubstrateGlobalUniformParameters(FRDGBuilder& GraphBuilder, cons
 		OutSubstrateUniformParameters.ClosureOffsetTexture = SystemTextures.Black;
 		OutSubstrateUniformParameters.ClosureTileCountBuffer = DefaultBuffer;
 		OutSubstrateUniformParameters.ClosureTileBuffer = DefaultBuffer;
+		OutSubstrateUniformParameters.SampledMaterialTexture = SystemTextures.Black;
 	}
 }
 
@@ -1293,6 +1329,78 @@ void AddSubstrateStencilPass(
 	}
 }
 
+class FSubstrateSampleMaterialPassCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FSubstrateSampleMaterialPassCS);
+	SHADER_USE_PARAMETER_STRUCT(FSubstrateSampleMaterialPassCS, FGlobalShader);
+
+	class FWaveOps : SHADER_PERMUTATION_BOOL("PERMUTATION_WAVE_OPS");
+	using FPermutationDomain = TShaderPermutationDomain<FWaveOps>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(uint32, MegaLightsStateFrameIndex)
+		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
+		SHADER_PARAMETER_STRUCT_REF(FBlueNoise, BlueNoise)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTexturesStruct)
+		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSubstrateCommonParameters, Substrate)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<SUBSTRATE_TOP_LAYER_TYPE>, TopLayerTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<uint>, MaterialTextureArray)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, ClosureOffsetTexture)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<uint4>, RWMaterialData)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static uint32 GetGroupSize()
+	{
+		return SUBSTRATE_TILE_SIZE;
+	}	
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return GetMaxSupportedFeatureLevel(Parameters.Platform) >= ERHIFeatureLevel::SM5 && Substrate::IsSubstrateEnabled();
+	}
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("SHADER_SAMPLE_MATERIAL"), 1);
+	}
+};
+IMPLEMENT_GLOBAL_SHADER(FSubstrateSampleMaterialPassCS, "/Engine/Private/Substrate/SubstrateMaterialSampling.usf", "SubstrateMaterialSamplingCS", SF_Compute);
+
+static void AddSubstrateInternalSampleMaterialPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, const FMinimalSceneTextures& SceneTextures, const FSubstrateSceneData& SubstrateSceneData, FRDGTextureUAVRef Out)
+{
+	FRDGTextureRef MaterialData = nullptr;
+	FSubstrateSampleMaterialPassCS::FPermutationDomain PermutationVector;
+	TShaderMapRef<FSubstrateSampleMaterialPassCS> ComputeShader(View.ShaderMap, PermutationVector);
+	FSubstrateSampleMaterialPassCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FSubstrateSampleMaterialPassCS::FParameters>();
+
+	FBlueNoise BlueNoise = GetBlueNoiseGlobalParameters();
+	TUniformBufferRef<FBlueNoise> BlueNoiseUniformBuffer = CreateUniformBufferImmediate(BlueNoise, EUniformBufferUsage::UniformBuffer_SingleDraw);
+
+	PassParameters->SceneTexturesStruct = SceneTextures.UniformBuffer;
+	PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
+	PassParameters->Substrate = GetSubstrateCommonParameter(SubstrateSceneData);
+	PassParameters->ClosureOffsetTexture = SubstrateSceneData.ClosureOffsetTexture;
+	PassParameters->TopLayerTexture = SubstrateSceneData.TopLayerTexture;
+	PassParameters->MaterialTextureArray = SubstrateSceneData.MaterialTextureArraySRV;
+	PassParameters->RWMaterialData = Out;
+	PassParameters->MegaLightsStateFrameIndex = MegaLights::GetStateFrameIndex(View.ViewState);
+	PassParameters->BlueNoise = BlueNoiseUniformBuffer;
+	ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
+
+	const FIntVector DispatchCount = FIntVector(
+		FMath::DivideAndRoundUp(uint32(View.ViewRect.Size().X), FSubstrateSampleMaterialPassCS::GetGroupSize()), 
+		FMath::DivideAndRoundUp(uint32(View.ViewRect.Size().Y), FSubstrateSampleMaterialPassCS::GetGroupSize()), 
+		1);
+	
+	// TODO add tiles type
+	FComputeShaderUtils::AddPass(
+		GraphBuilder,
+		RDG_EVENT_NAME("Substrate::MaterialSampling"),
+		ComputeShader,
+		PassParameters, 
+		DispatchCount);
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void AppendSubstrateMRTs(const FSceneRenderer& SceneRenderer, uint32& RenderTargetCount, TArrayView<FTextureRenderTargetBinding> RenderTargets)
@@ -1604,6 +1712,42 @@ void AddSubstrateDBufferPass(FRDGBuilder& GraphBuilder, const FMinimalSceneTextu
 		DBufferPass(bDbufferTiles ? ESubstrateTileType::EDecalComplex : ESubstrateTileType::EComplex);
 		DBufferPass(bDbufferTiles ? ESubstrateTileType::EDecalSingle : ESubstrateTileType::ESingle);
 		DBufferPass(bDbufferTiles ? ESubstrateTileType::EDecalSimple : ESubstrateTileType::ESimple);
+	}
+}
+
+void AddSubstrateSampleMaterialPass(FRDGBuilder& GraphBuilder, const FMinimalSceneTextures& SceneTextures, const TArray<FViewInfo>& Views)
+{
+	if (Substrate::IsSubstrateEnabled())
+	{
+		FRDGTextureUAVRef RWSampledMaterialTexture = nullptr;
+		bool bNeedSampleMaterial = false;
+		for (const FViewInfo& View : Views)
+		{
+			if (NeedsSampledMaterials(*View.Family))
+			{
+				if (const FSubstrateSceneData* SubstrateSceneData = View.SubstrateViewData.SceneData)
+				{
+					bNeedSampleMaterial = true;
+					RWSampledMaterialTexture = GraphBuilder.CreateUAV(SubstrateSceneData->SampledMaterialTexture, ERDGUnorderedAccessViewFlags::SkipBarrier);
+					break;
+				}
+			}
+		}
+
+		if (bNeedSampleMaterial)
+		{
+			RDG_EVENT_SCOPE(GraphBuilder, "Substrate::SampleMaterial");
+			for (const FViewInfo& View : Views)
+			{
+				if (MegaLights::IsEnabled(*View.Family))
+				{
+					if (const FSubstrateSceneData* SubstrateSceneData = View.SubstrateViewData.SceneData)
+					{
+						AddSubstrateInternalSampleMaterialPass(GraphBuilder, View, SceneTextures, *SubstrateSceneData, RWSampledMaterialTexture);
+					}
+				}
+			}
+		}
 	}
 }
 

@@ -304,6 +304,7 @@ DEFINE_GPU_DRAWCALL_STAT(VirtualTextureUpdate);
 DECLARE_GPU_STAT(UploadDynamicBuffers);
 DECLARE_GPU_STAT(PostOpaqueExtensions);
 DEFINE_GPU_STAT(CustomRenderPasses);
+DECLARE_GPU_STAT(Substrate);
 
 DECLARE_GPU_STAT_NAMED(NaniteVisBuffer, TEXT("Nanite VisBuffer"));
 
@@ -2570,8 +2571,12 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 		// This needs to run before virtual shadow map, in order to have ready&cleared classified SSS data
 		if (Substrate::IsSubstrateEnabled() && !bHasRayTracedOverlay)
 		{
+			RDG_EVENT_SCOPE_STAT(GraphBuilder, Substrate, "Substrate");
+			RDG_GPU_STAT_SCOPE(GraphBuilder, Substrate);
+
 			Substrate::AddSubstrateMaterialClassificationPass(GraphBuilder, SceneTextures, DBufferTextures, Views);
 			Substrate::AddSubstrateDBufferPass(GraphBuilder, SceneTextures, DBufferTextures, Views);
+			Substrate::AddSubstrateSampleMaterialPass(GraphBuilder, SceneTextures, Views);
 		}
 
 		// Copy lighting channels out of stencil before deferred decals which overwrite those values

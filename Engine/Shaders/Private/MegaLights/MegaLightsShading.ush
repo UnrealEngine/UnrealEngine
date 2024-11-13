@@ -5,6 +5,10 @@
 // Change this to force recompilation of all Mega Lights shaders
 #pragma message("UESHADERMETADATA_VERSION B76D477D-F999-493C-B83B-FEDB8EF08E38")
 
+// Experimental - Stochastic lighting for Substrate
+// Select and light stochastically a single Slab for material containing several layers
+#define SUBSTRATE_STOCHASTIC_LIGHTING 0
+
 // Allow complex special materials (Glints, Specular LUT, ...)
 // TODO: Make many light use Substrate's tiles for better occupancy
 #define SUBSTRATE_COMPLEXSPECIALPATH 1
@@ -14,10 +18,39 @@
 #include "../Substrate/Substrate.ush"
 #include "../Substrate/SubstrateEvaluation.ush"
 #include "../Substrate/SubstrateDeferredLighting.ush"
+#include "../Substrate/SubstrateMaterialSampling.ush"
+#include "../Substrate/SubstrateTile.ush"
 
 FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForceSimpleShading = false)
 #if SUBSTRATE_ENABLED
 {
+	#if SUBSTRATE_STOCHASTIC_LIGHTING
+	if (Substrate.bStochasticLighting)
+	{
+		const FSubstrateSampledMaterial SampledMaterial = UnpackSampledMaterial(Substrate.SampledMaterialTexture[ScreenCoord]);
+
+		FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
+		Out.WorldNormal = SampledMaterial.WorldNormal;
+		Out.WorldNormalForPositionBias = SampledMaterial.WorldNormal;
+		Out.Depth = ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.Load(int3(ScreenCoord, 0)).r);
+		Out.Roughness = SampledMaterial.Roughness;
+		Out.bAllowSpatialFilter = SampledMaterial.bAllowSpatialFilter;
+
+		Out.bIsValid = SampledMaterial.bIsValid;
+		Out.bIsSimple = SampledMaterial.bIsSimple;
+		Out.bIsHair = SampledMaterial.bIsHair;
+
+		Out.bNeedsSeparateSubsurfaceLightAccumulation = SampledMaterial.bNeedsSeparateSubsurfaceLightAccumulation;
+		Out.DiffuseColor = SampledMaterial.DiffuseAlbedo;
+		Out.SpecularColor = SampledMaterial.SpecularAlbedo;
+		Out.ClosureIndex = SampledMaterial.ClosureIndex;
+		Out.PDF = SampledMaterial.PDF;
+
+		return Out;
+	}
+	else
+	#endif // SUBSTRATE_STOCHASTIC_LIGHTING
+	{
 	const FSubstrateTopLayerData TopLayerData = SubstrateUnpackTopLayerData(Substrate.TopLayerTexture.Load(uint3(ScreenCoord, 0)));
 	FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
 	Out.WorldNormal = TopLayerData.WorldNormal;
@@ -25,6 +58,8 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	Out.Depth = ConvertFromDeviceZ(SceneTexturesStruct.SceneDepthTexture.Load(int3(ScreenCoord, 0)).r);
 	Out.Roughness = TopLayerData.Roughness;
 	Out.bAllowSpatialFilter = true;
+	Out.ClosureIndex = 0;
+	Out.PDF = 1.f;
 
 #if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
 
@@ -71,6 +106,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 #endif //SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
 
 	return Out;
+	}
 }
 #else
 {
@@ -154,6 +190,22 @@ FDeferredLightingSplit GetMegaLightsSplitLighting(
 				SubstrateShadowTermInputParameters.LightAttenuation = LightAttenuation;
 				SubstrateShadowTermInputParameters.Dither = Dither;
 
+				// When using stochastic material selection, 
+				// * Seek the selected closure
+				// * Force single closure evaluation
+				#if SUBSTRATE_STOCHASTIC_LIGHTING
+				const bool bStochasticLighting = Substrate.bStochasticLighting > 0;
+				if (bStochasticLighting)
+				{
+					if (SubstratePixelHeader.ClosureCount > 1)
+					{
+						const uint AddressOffset = UnpackClosureOffsetAtIndex(Substrate.ClosureOffsetTexture[SubstrateAddressing.PixelCoords], Material.ClosureIndex, SubstratePixelHeader.ClosureCount);
+						SubstrateSeekClosure(SubstrateAddressing, AddressOffset);
+					}
+					SubstratePixelHeader.ClosureCount = 1;
+				}
+				#endif
+
 				FSubstrateDeferredLighting SubstrateLighting = SubstrateDeferredLighting(
 					LightData,
 					V,
@@ -170,6 +222,17 @@ FDeferredLightingSplit GetMegaLightsSplitLighting(
 				Out.SpecularLighting = float4(SubstrateLighting.TotalSpecularLighting, 0);
 				// SUBSTRATE_TODO - Accumulate Luminance separately
 				Out.LightingLuminance = Luminance(SubstrateLighting.TotalDiffuseLighting + SubstrateLighting.TotalSpecularLighting);
+
+				#if SUBSTRATE_STOCHASTIC_LIGHTING
+				// Account for the probability of having chosen this slab
+				if (bStochasticLighting)
+				{
+					const float InvPdf = 1.f / Material.PDF;
+					Out.DiffuseLighting   *= InvPdf;
+					Out.SpecularLighting  *= InvPdf;
+					Out.LightingLuminance *= InvPdf;
+				}
+				#endif
 			}
 		}
 	return Out;
