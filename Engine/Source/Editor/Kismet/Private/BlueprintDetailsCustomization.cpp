@@ -3633,6 +3633,14 @@ static bool ShouldAllowWildcard(UK2Node_EditablePinBase* TargetNode)
 	return false;
 }
 
+FBlueprintGraphArgumentLayout::~FBlueprintGraphArgumentLayout()
+{
+	if (IsValid(TargetNode) && TargetNode->HasValidBlueprint() && GraphChangedHandler != FDelegateHandle())
+	{
+		TargetNode->GetGraph()->RemoveOnGraphChangedHandler(GraphChangedHandler);
+	}
+}
+
 void FBlueprintGraphArgumentLayout::GenerateHeaderRowContent( FDetailWidgetRow& NodeRow )
 {
 	const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
@@ -3718,6 +3726,7 @@ void FBlueprintGraphArgumentLayout::GenerateHeaderRowContent( FDetailWidgetRow& 
 
 void FBlueprintGraphArgumentLayout::GenerateChildContent( IDetailChildrenBuilder& ChildrenBuilder )
 {
+	bool bMadePinWidgets = false;
 	if (bHasDefaultValue)
 	{
 		UEdGraphPin* FoundPin = GetPin();
@@ -3732,6 +3741,7 @@ void FBlueprintGraphArgumentLayout::GenerateChildContent( IDetailChildrenBuilder
 
 			if (!FoundPin->PinType.bIsReference && !bTypeWithNoDefaults)
 			{
+				bMadePinWidgets = true;
 				DefaultValuePinWidget = FNodeFactory::CreatePinWidget(FoundPin);
 				DefaultValuePinWidget->SetOnlyShowDefaultValue(true);
 				TSharedRef<SWidget> DefaultValueWidget = DefaultValuePinWidget->GetDefaultValueWidget();
@@ -3819,7 +3829,15 @@ void FBlueprintGraphArgumentLayout::GenerateChildContent( IDetailChildrenBuilder
 		}
 	}
 		
-	
+	if(bMadePinWidgets)
+	{
+		// add a listener to the owning graph so we can clean up our pin widgets:
+		if (TargetNode && TargetNode->HasValidBlueprint())
+		{
+			GraphChangedHandler = TargetNode->GetGraph()->AddOnGraphChangedHandler(
+				FOnGraphChanged::FDelegate::CreateSP(this, &FBlueprintGraphArgumentLayout::OnArgumentGraphChanged));
+		}
+	}
 }
 
 void FBlueprintGraphArgumentLayout::OnRemoveClicked()
@@ -3841,6 +3859,16 @@ void FBlueprintGraphArgumentLayout::OnRemoveClicked()
 				GraphActionDetails->OnParamsChanged(Node, true);
 			}
 		}
+	}
+}
+
+void FBlueprintGraphArgumentLayout::OnArgumentGraphChanged(const FEdGraphEditAction& Action)
+{
+	TSharedPtr<FBaseBlueprintGraphActionDetails> GraphActionDetails = GraphActionDetailsPtr.Pin();
+	if (GraphActionDetails.IsValid())
+	{
+		GraphActionDetails->OnPostEditorRefresh();
+		DefaultValuePinWidget.Reset();
 	}
 }
 

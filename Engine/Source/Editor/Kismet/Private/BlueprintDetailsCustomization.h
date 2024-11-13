@@ -526,6 +526,7 @@ public:
 		, TargetNode(InTargetNode)
 		, bHasDefaultValue(bInHasDefaultValue)
 		, ArgumentName(InArgName) {}
+	virtual ~FBlueprintGraphArgumentLayout();
 
 private:
 	/** IDetailCustomNodeBuilder Interface*/
@@ -546,6 +547,8 @@ private:
 
 	/** Callbacks for all the functionality for modifying arguments */
 	void OnRemoveClicked();
+
+	void OnArgumentGraphChanged(const FEdGraphEditAction& Action);
 
 	FText OnGetArgNameText() const;
 	FText OnGetArgToolTipText() const;
@@ -591,6 +594,9 @@ private:
 
 	/** The SGraphPin widget created to show/edit default value */
 	TSharedPtr<SGraphPin> DefaultValuePinWidget;
+
+	/** Delegate handle for node changes */
+	FDelegateHandle GraphChangedHandler;
 };
 
 // local variables in the details view only support read-only mode at the moment.
