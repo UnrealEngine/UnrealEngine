@@ -4,6 +4,8 @@
 
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 
+#include "Data/PCGTextureData.h"
+
 #include "RHIResources.h"
 #include "ComputeFramework/ComputeDataProvider.h"
 
@@ -44,14 +46,14 @@ public:
 	//~ End UComputeDataProvider Interface
 
 	FTextureRHIRef TextureRHI = nullptr;
+
+	EPCGTextureFilter Filter = EPCGTextureFilter::Bilinear;
 };
 
 class FPCGTextureDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FPCGTextureDataProviderProxy(FTextureRHIRef InTextureRHI)
-		: TextureRHI(InTextureRHI)
-	{}
+	FPCGTextureDataProviderProxy(FTextureRHIRef InTextureRHI, EPCGTextureFilter InFilter);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
@@ -62,4 +64,6 @@ protected:
 	using FParameters = FPCGTextureDataInterfaceParameters;
 
 	FTextureRHIRef TextureRHI = nullptr;
+
+	FSamplerStateRHIRef SamplerRHI = nullptr;
 };
