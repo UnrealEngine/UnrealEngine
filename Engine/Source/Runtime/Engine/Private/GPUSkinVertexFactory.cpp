@@ -289,17 +289,17 @@ void FGPUBaseSkinVertexFactory::FShaderDataType::UpdateBoneData(FRHICommandList&
 		//  sizeof(FMatrix) == 64
 		// PLATFORM_CACHE_LINE_SIZE (128) / 64 = 2
 
+#if INTEL_ISPC
 		if (bGPUSkin_CopyBones_ISPC_Enabled)
 		{
-#if INTEL_ISPC
 			ispc::UpdateBoneData_CopyBones(
 				(ispc::FMatrix3x4*)&ChunkMatrices[0],
 				(ispc::FMatrix44f*)&ReferenceToLocalMatrices[0],
 				BoneMap.GetData(),
 				NumBones);
-#endif
 		}
 		else
+#endif
 		{
 			constexpr int32 PreFetchStride = 2; // FPlatformMisc::Prefetch stride
 			for (uint32 BoneIdx = 0; BoneIdx < NumBones; BoneIdx++)
