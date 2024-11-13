@@ -43,7 +43,7 @@ namespace AutomationTool
 		static void Domain_ProcessExit(object sender, EventArgs e)
 		{
 			// Kill all spawned processes (Console instead of Log because logging is closed at this time anyway)
-			if (ShouldKillProcesses && RuntimePlatform.IsWindows)
+			if (ShouldKillProcesses && OperatingSystem.IsWindows())
 			{			
 				ProcessManager.KillAll();
 			}
@@ -226,7 +226,7 @@ namespace AutomationTool
 				// Try to kill process before app domain exits to leave the other KillAll call to extreme edge cases
 				NoThrow(() =>
 				{
-					if (ShouldKillProcesses && RuntimePlatform.IsWindows) ProcessManager.KillAll();
+					if (ShouldKillProcesses && OperatingSystem.IsWindows()) ProcessManager.KillAll();
 				}, "Kill All Processes");
 			}
 		}

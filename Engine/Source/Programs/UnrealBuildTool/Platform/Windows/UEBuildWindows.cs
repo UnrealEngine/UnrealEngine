@@ -740,7 +740,7 @@ namespace UnrealBuildTool
 			get
 			{
 				DirectoryReference? NetFxSdkDir;
-				if (RuntimePlatform.IsWindows && MicrosoftPlatformSDK.TryGetNetFxSdkInstallDir(out NetFxSdkDir))
+				if (OperatingSystem.IsWindows() && MicrosoftPlatformSDK.TryGetNetFxSdkInstallDir(out NetFxSdkDir))
 				{
 					return NetFxSdkDir.FullName;
 				}

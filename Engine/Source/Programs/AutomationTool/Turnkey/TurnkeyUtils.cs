@@ -293,7 +293,7 @@ namespace Turnkey
 				ProjectNames.AddRange(ProjectsByType[CurrentMode].Select(x => (CurrentMode == ProjectMode.Recent) ? x.FullName : x.GetFileNameWithoutAnyExtensions()));
 
 				// and finally a manual entry option
-				if (RuntimePlatform.IsWindows)
+				if (OperatingSystem.IsWindows())
 				{
 					ProjectNames.Add("[Browse...]");
 				}

@@ -354,7 +354,7 @@ namespace UnrealBuildTool
 				// valid directories will have a source.properties with the Pkg.Revision (there is no guarantee we can use the directory name as revision)
 				foreach (string CandidateDir in Subdirs)
 				{
-					string AaptFilename = Path.Combine(CandidateDir, RuntimePlatform.IsWindows ? "aapt.exe" : "aapt");
+					string AaptFilename = Path.Combine(CandidateDir, OperatingSystem.IsWindows() ? "aapt.exe" : "aapt");
 					string RevisionString = "";
 					uint RevisionValue = 0;
 
@@ -1330,11 +1330,11 @@ namespace UnrealBuildTool
 
 		private static string GetPlatformNDKHostName()
 		{
-			if (RuntimePlatform.IsLinux)
+			if (OperatingSystem.IsLinux())
 			{
 				return "linux-x86_64";
 			}
-			else if (RuntimePlatform.IsMac)
+			else if (OperatingSystem.IsMacOS())
 			{
 				return "darwin-x86_64";
 			}
@@ -4287,7 +4287,7 @@ namespace UnrealBuildTool
 			string BuildToolsVersion = GetBuildToolsVersion();
 
 			// cache some tools paths
-			//string NDKBuildPath = Environment.ExpandEnvironmentVariables("%NDKROOT%/ndk-build" + (RuntimePlatform.IsWindows ? ".cmd" : ""));
+			//string NDKBuildPath = Environment.ExpandEnvironmentVariables("%NDKROOT%/ndk-build" + (OperatingSystem.IsWindows() ? ".cmd" : ""));
 			//bool HasNDKPath = File.Exists(NDKBuildPath);
 
 			// set up some directory info
@@ -4805,11 +4805,11 @@ namespace UnrealBuildTool
 
 					// sign the APK
 					string BuildToolsPath = Path.Combine(Environment.ExpandEnvironmentVariables("%ANDROID_HOME%"), "Build-Tools", BuildToolsVersion);
-					string APKSignerExecutable = Path.Combine(BuildToolsPath, "apksigner" + (RuntimePlatform.IsWindows ? ".bat" : ""));
+					string APKSignerExecutable = Path.Combine(BuildToolsPath, "apksigner" + (OperatingSystem.IsWindows() ? ".bat" : ""));
 
 					ProcessStartInfo StartInfo = new ProcessStartInfo();
 					StartInfo.WorkingDirectory = IntermediateAndroidPath;
-					if (RuntimePlatform.IsWindows)
+					if (OperatingSystem.IsWindows())
 					{
 						StartInfo.FileName = "cmd.exe";
 						StartInfo.ArgumentList.Add("/c");
@@ -5292,7 +5292,7 @@ popd
 				if (!bSkipGradleBuild)
 				{
 					string GradleScriptPath = Path.Combine(UnrealBuildGradlePath, "gradlew");
-					if (!RuntimePlatform.IsWindows)
+					if (!OperatingSystem.IsWindows())
 					{
 						// fix permissions for Mac/Linux
 						RunCommandLineProgramWithException(UnrealBuildGradlePath, "/bin/sh", String.Format("-c 'chmod 0755 \"{0}\"'", GradleScriptPath.Replace("'", "'\"'\"'")), Logger, "Fix gradlew permissions");
@@ -5325,7 +5325,7 @@ popd
 
 							// For build machine, get a list of current java.exe tasks already running to ignore for cleanup
 							List<int> PreviousJavaProcesses = new List<int>();
-							if (bIsBuildMachine && RuntimePlatform.IsWindows)
+							if (bIsBuildMachine && OperatingSystem.IsWindows())
 							{
 								string Output;
 								int ExitCode = RunCommandLineProgramAndReturnResultOutput(UnrealBuildGradlePath, "cmd.exe", "/c tasklist.exe /NH /FI \"imagename eq java.exe\"", Logger, out Output, "Collecting existing java.exe processes");
@@ -5348,9 +5348,9 @@ popd
 							}
 
 							// Use gradle to build the .apk file
-							string ShellExecutable = RuntimePlatform.IsWindows ? "cmd.exe" : "/bin/sh";
-							string ShellParametersBegin = RuntimePlatform.IsWindows ? "/c " : "-c '";
-							string ShellParametersEnd = RuntimePlatform.IsWindows ? "" : "'";
+							string ShellExecutable = OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
+							string ShellParametersBegin = OperatingSystem.IsWindows() ? "/c " : "-c '";
+							string ShellParametersEnd = OperatingSystem.IsWindows() ? "" : "'";
 							RunCommandLineProgramWithExceptionAndFiltering(UnrealBuildGradlePath, ShellExecutable, ShellParametersBegin + "\"" + GradleScriptPath + "\" " + GradleOptions + ShellParametersEnd, Logger, "Making .apk with Gradle...");
 
 							if (!String.IsNullOrEmpty(GradleSecondCallOptions))
@@ -5365,7 +5365,7 @@ popd
 								//RunCommandLineProgramWithException(UnrealBuildGradlePath, ShellExecutable, ShellParametersBegin + "\"" + GradleScriptPath + "\" " + GradleOptions + ShellParametersEnd, "Listing all tasks...");
 
 								// on Windows sometimes minifyReleaseWithR8 is keeping a lock on classes.dex so kill java.exe not previously running
-								if (RuntimePlatform.IsWindows)
+								if (OperatingSystem.IsWindows())
 								{
 									string Output;
 									int ExitCode = RunCommandLineProgramAndReturnResultOutput(UnrealBuildGradlePath, "cmd.exe", "/c tasklist.exe /NH /FI \"imagename eq java.exe\"", Logger, out Output, "Collecting existing java.exe processes");
@@ -5726,7 +5726,7 @@ popd
 					File.WriteAllText(GradlePropertiesFilename, GradlePropertiesContent);
 
 					string GradleScriptPath = Path.Combine(UnrealBuildGradlePath, "gradlew");
-					if (!RuntimePlatform.IsWindows)
+					if (!OperatingSystem.IsWindows())
 					{
 						// fix permissions for Mac/Linux
 						RunCommandLineProgramWithException(UnrealBuildGradlePath, "/bin/sh", String.Format("-c 'chmod 0755 \"{0}\"'", GradleScriptPath.Replace("'", "'\"'\"'")), Logger, "Fix gradlew permissions");
@@ -5753,9 +5753,9 @@ popd
 					//Directory.CreateDirectory(Path.GetDirectoryName(DestApkName));
 
 					// Use gradle to build the .apk file
-					string ShellExecutable = RuntimePlatform.IsWindows ? "cmd.exe" : "/bin/sh";
-					string ShellParametersBegin = RuntimePlatform.IsWindows ? "/c " : "-c '";
-					string ShellParametersEnd = RuntimePlatform.IsWindows ? "" : "'";
+					string ShellExecutable = OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
+					string ShellParametersBegin = OperatingSystem.IsWindows() ? "/c " : "-c '";
+					string ShellParametersEnd = OperatingSystem.IsWindows() ? "" : "'";
 					RunCommandLineProgramWithExceptionAndFiltering(UnrealBuildGradlePath, ShellExecutable, ShellParametersBegin + "\"" + GradleScriptPath + "\" " + GradleOptions + ShellParametersEnd, Logger, "Making .aab with Gradle...");
 
 					if (!String.IsNullOrEmpty(GradleSecondCallOptions))
@@ -5788,7 +5788,7 @@ popd
 						string UnrealBuildGradlePath = Path.Combine(UnrealBuildPath, "gradle");
 
 						string GradleScriptPath = Path.Combine(UnrealBuildGradlePath, "gradlew");
-						if (!RuntimePlatform.IsWindows)
+						if (!OperatingSystem.IsWindows())
 						{
 							// fix permissions for Mac/Linux
 							RunCommandLineProgramWithException(UnrealBuildGradlePath, "/bin/sh", String.Format("-c 'chmod 0755 \"{0}\"'", GradleScriptPath.Replace("'", "'\"'\"'")), Logger, "Fix gradlew permissions");
@@ -5815,9 +5815,9 @@ popd
 						//Directory.CreateDirectory(Path.GetDirectoryName(DestApkName));
 
 						// Use gradle to build the .apk file
-						string ShellExecutable = RuntimePlatform.IsWindows ? "cmd.exe" : "/bin/sh";
-						string ShellParametersBegin = RuntimePlatform.IsWindows ? "/c " : "-c '";
-						string ShellParametersEnd = RuntimePlatform.IsWindows ? "" : "'";
+						string ShellExecutable = OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
+						string ShellParametersBegin = OperatingSystem.IsWindows() ? "/c " : "-c '";
+						string ShellParametersEnd = OperatingSystem.IsWindows() ? "" : "'";
 						RunCommandLineProgramWithExceptionAndFiltering(UnrealBuildGradlePath, ShellExecutable, ShellParametersBegin + "\"" + GradleScriptPath + "\" " + GradleOptions + ShellParametersEnd, Logger, "Making .aab with Gradle...");
 
 						if (!String.IsNullOrEmpty(GradleSecondCallOptions))

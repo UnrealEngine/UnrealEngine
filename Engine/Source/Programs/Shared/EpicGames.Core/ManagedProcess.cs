@@ -128,7 +128,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Determines support for using job objects
 		/// </summary>
-		internal static bool SupportsJobObjects => RuntimePlatform.IsWindows;
+		internal static bool SupportsJobObjects => OperatingSystem.IsWindows();
 
 		/// <summary>
 		/// Constructor

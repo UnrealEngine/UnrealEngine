@@ -1336,15 +1336,15 @@ namespace EpicGames.Core
 
 		private static string GetAutoSDKHostPlatform()
 		{
-			if (RuntimePlatform.IsWindows)
+			if (OperatingSystem.IsWindows())
 			{
 				return "Win64";
 			}
-			else if (RuntimePlatform.IsMac)
+			else if (OperatingSystem.IsMacOS())
 			{
 				return "Mac";
 			}
-			else if (RuntimePlatform.IsLinux)
+			else if (OperatingSystem.IsLinux())
 			{
 				return "Linux";
 			}
@@ -1710,7 +1710,7 @@ namespace EpicGames.Core
 		/// <param name="Hook">Hook type</param>
 		protected virtual string GetHookExecutableName(SDKHookType Hook)
 		{
-			if (RuntimePlatform.IsWindows)
+			if (OperatingSystem.IsWindows())
 			{
 				if (Hook == SDKHookType.Uninstall)
 				{
@@ -1965,7 +1965,7 @@ namespace EpicGames.Core
 
 					// actually perform the PATH stripping / adding.
 					string? OrigPathVar = Environment.GetEnvironmentVariable("PATH");
-					string PathDelimiter = RuntimePlatform.IsWindows ? ";" : ":";
+					string PathDelimiter = OperatingSystem.IsWindows() ? ";" : ":";
 					string[] PathVars = [];
 					if (!String.IsNullOrEmpty(OrigPathVar))
 					{

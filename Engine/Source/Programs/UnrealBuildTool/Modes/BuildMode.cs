@@ -322,12 +322,12 @@ namespace UnrealBuildTool
 				Dictionary<string, string> Variables = GetTargetVariables(TargetDescriptor);
 
 				// Get the output path to the script
-				string ScriptExtension = RuntimePlatform.IsWindows ? ".bat" : ".sh";
+				string ScriptExtension = OperatingSystem.IsWindows() ? ".bat" : ".sh";
 				FileReference ScriptFile = FileReference.Combine(Directory, String.Format("{0}-{1}{2}", FilePrefix, ScriptFiles.Count + 1, ScriptExtension));
 
 				// Write it to disk
 				List<string> Contents = new List<string>();
-				if (RuntimePlatform.IsWindows)
+				if (OperatingSystem.IsWindows())
 				{
 					Contents.Insert(0, "@echo off");
 				}
@@ -1296,7 +1296,7 @@ namespace UnrealBuildTool
 				return;
 			}
 
-			if (!RuntimePlatform.IsWindows)
+			if (!OperatingSystem.IsWindows())
 			{
 				return;
 			}

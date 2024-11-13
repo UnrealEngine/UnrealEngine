@@ -1530,7 +1530,8 @@ namespace UnrealBuildTool
 			}
 
 			// Check that each project module with a dependency on a plugin module, that the plugin is either enabled by default or it's enabled by the uproject file.
-			if (ProjectDescriptor?.Modules?.Any(x => x.Name == module.Name) == true)
+			ModuleDescriptor? moduleDescriptor = ProjectDescriptor?.Modules?.FirstOrDefault(x => x.Name == module.Name);
+			if (moduleDescriptor != null)
 			{
 				string projectName = ProjectFile?.FullName ?? TargetRulesFile.GetFileName();
 
@@ -1548,6 +1549,7 @@ namespace UnrealBuildTool
 					// Is the modules plugin enabled by default?
 					if (dependencyPluginInfo != null && dependencyPluginInfo.IsEnabledByDefault(bAllowEnginePluginsEnabledByDefault) == false)
 					{
+						ModuleDescriptor? dependencyModuleInfo = dependencyPluginInfo.Descriptor.Modules?.FirstOrDefault(x => x.Name == dependencyModule.Name);
 						// Try and find the project plugin reference in the plugins list.
 						PluginReferenceDescriptor? projectPluginReference = ProjectDescriptor?.Plugins?.FirstOrDefault(x => x.Name == dependencyPluginInfo.Name);
 						if (projectPluginReference != null)
@@ -5697,7 +5699,7 @@ namespace UnrealBuildTool
 				UEBuildBinary ExecutableBinary = Binaries[0];
 
 				bool IsCurrentPlatform;
-				if (!RuntimePlatform.IsWindows)
+				if (!OperatingSystem.IsWindows())
 				{
 					IsCurrentPlatform = Platform == UnrealTargetPlatform.Mac || (UEBuildPlatform.IsPlatformInGroup(Platform, UnrealPlatformGroup.Unix) && Platform == BuildHostPlatform.Current.Platform);
 				}

@@ -1001,7 +1001,7 @@ namespace AutomationScripts
 		private static bool StartUnrealTrace()
 		{
 			// [TEMPORARY] - UnrealTrace server is currently only available on Windows
-			if (!RuntimePlatform.IsWindows)
+			if (!OperatingSystem.IsWindows())
 			{
 				return true;
 			}

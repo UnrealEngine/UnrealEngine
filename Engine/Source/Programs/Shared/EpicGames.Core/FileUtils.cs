@@ -93,12 +93,12 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Comparer that should be used for native path comparisons
 		/// </summary>
-		public static IEqualityComparer<string> PlatformPathComparer { get; } = RuntimePlatform.IsLinux ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+		public static IEqualityComparer<string> PlatformPathComparer { get; } = OperatingSystem.IsLinux() ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
 
 		/// <summary>
 		/// Utf8 string comparer that should be used for native path comparisons
 		/// </summary>
-		public static IEqualityComparer<Utf8String> PlatformPathComparerUtf8 { get; } = RuntimePlatform.IsLinux ? Utf8StringComparer.Ordinal : Utf8StringComparer.OrdinalIgnoreCase;
+		public static IEqualityComparer<Utf8String> PlatformPathComparerUtf8 { get; } = OperatingSystem.IsLinux() ? Utf8StringComparer.Ordinal : Utf8StringComparer.OrdinalIgnoreCase;
 
 		/// <summary>
 		/// Read all text for a file
@@ -170,7 +170,7 @@ namespace EpicGames.Core
 		/// <returns>String containing locking information</returns>
 		public static string? GetFileLockInfo(string fileName)
 		{
-			if (RuntimePlatform.IsWindows)
+			if (OperatingSystem.IsWindows())
 			{
 				List<FileLockInfoWin32>? lockInfoList;
 				try
@@ -201,7 +201,7 @@ namespace EpicGames.Core
 		/// <param name="fileName">Name of the file to delete</param>
 		public static void ForceDeleteFile(string fileName)
 		{
-			if (RuntimePlatform.IsWindows)
+			if (OperatingSystem.IsWindows())
 			{
 				ForceDeleteFileWin32(fileName);
 			}
@@ -217,7 +217,7 @@ namespace EpicGames.Core
 		/// <param name="file">The file to delete</param>
 		public static void ForceDeleteFile(FileInfo file)
 		{
-			if (RuntimePlatform.IsWindows)
+			if (OperatingSystem.IsWindows())
 			{
 				ForceDeleteFileWin32(file.FullName);
 				file.Refresh();
@@ -245,7 +245,7 @@ namespace EpicGames.Core
 		/// <param name="location">The file to delete</param>
 		public static void ForceDeleteFile(FileReference location)
 		{
-			if (RuntimePlatform.IsWindows)
+			if (OperatingSystem.IsWindows())
 			{
 				ForceDeleteFileWin32(location.FullName);
 			}
@@ -261,7 +261,7 @@ namespace EpicGames.Core
 		/// <param name="directoryName">Directory to delete</param>
 		public static void ForceDeleteDirectory(string directoryName)
 		{
-			if (RuntimePlatform.IsWindows)
+			if (OperatingSystem.IsWindows())
 			{
 				ForceDeleteLongDirectoryWin32("\\\\?\\" + directoryName);
 			}
@@ -279,7 +279,7 @@ namespace EpicGames.Core
 		{
 			if (directory.Exists)
 			{
-				if (RuntimePlatform.IsWindows)
+				if (OperatingSystem.IsWindows())
 				{
 					ForceDeleteLongDirectoryWin32("\\\\?\\" + directory.FullName);
 				}
@@ -335,7 +335,7 @@ namespace EpicGames.Core
 		/// <param name="directory">Directory to delete</param>
 		public static void ForceDeleteDirectoryContents(DirectoryInfo directory)
 		{
-			if (RuntimePlatform.IsWindows)
+			if (OperatingSystem.IsWindows())
 			{
 				ForceDeleteLongDirectoryContentsWin32(directory.FullName);
 			}

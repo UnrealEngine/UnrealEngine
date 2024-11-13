@@ -34,7 +34,7 @@ namespace UnrealBuildTool
 		[SupportedOSPlatform("windows")]
 		protected override string? GetInstalledSDKVersion()
 		{
-			if (!RuntimePlatform.IsWindows)
+			if (!OperatingSystem.IsWindows())
 			{
 				return null;
 			}

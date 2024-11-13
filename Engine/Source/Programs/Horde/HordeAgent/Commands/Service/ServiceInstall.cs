@@ -55,7 +55,7 @@ namespace HordeAgent.Commands.Service
 		/// <returns>Exit code</returns>
 		public override Task<int> ExecuteAsync(ILogger logger)
 		{
-			if (!RuntimePlatform.IsWindows)
+			if (!OperatingSystem.IsWindows())
 			{
 				logger.LogError("This command requires Windows");
 				return Task.FromResult(1);

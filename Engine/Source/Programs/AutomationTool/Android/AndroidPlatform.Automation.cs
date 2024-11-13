@@ -773,7 +773,7 @@ public class AndroidPlatform : Platform
 
 	public static string GetStorageQueryCommand(bool bForcePC = false)
     {
-		if (!bForcePC && !RuntimePlatform.IsWindows)
+		if (!bForcePC && !OperatingSystem.IsWindows())
 		{
 			return "shell 'echo $EXTERNAL_STORAGE'";
 		}
@@ -1493,7 +1493,7 @@ public class AndroidPlatform : Platform
 					File.WriteAllText(SymbolizeBatchName, string.Join(LineEnding, UniversalSymbolizeBatchLines) + LineEnding);
 				}
 
-				if (!RuntimePlatform.IsWindows)
+				if (!OperatingSystem.IsWindows())
 				{
 					if (bHaveAPK)
 					{
@@ -2243,7 +2243,7 @@ public class AndroidPlatform : Platform
 
 	private static IProcessResult RunAdbCommand(string SerialNumber, string Args, string Input = null, ERunOptions Options = ERunOptions.Default, bool bShouldLogCommand = false)
 	{
-		string AdbCommand = Environment.ExpandEnvironmentVariables("%ANDROID_HOME%/platform-tools/adb" + (RuntimePlatform.IsWindows ? ".exe" : ""));
+		string AdbCommand = Environment.ExpandEnvironmentVariables("%ANDROID_HOME%/platform-tools/adb" + (OperatingSystem.IsWindows() ? ".exe" : ""));
 		if (Options.HasFlag(ERunOptions.AllowSpew) || Options.HasFlag(ERunOptions.SpewIsVerbose))
 		{
 			LastSpewFilename = "";
@@ -2254,7 +2254,7 @@ public class AndroidPlatform : Platform
 
 	private string RunAndLogAdbCommand(ProjectParams Params, string SerialNumber, string Args, out int SuccessCode)
 	{
-		string AdbCommand = Environment.ExpandEnvironmentVariables("%ANDROID_HOME%/platform-tools/adb" + (RuntimePlatform.IsWindows ? ".exe" : ""));
+		string AdbCommand = Environment.ExpandEnvironmentVariables("%ANDROID_HOME%/platform-tools/adb" + (OperatingSystem.IsWindows() ? ".exe" : ""));
 		LastSpewFilename = "";
 		return RunAndLog(CmdEnv, AdbCommand, GetAdbCommandLine(SerialNumber, Args), out SuccessCode, SpewFilterCallback: new ProcessResult.SpewFilterCallbackType(ADBSpewFilter));
 	}
@@ -3939,7 +3939,7 @@ public class AndroidPlatform : Platform
 		uint BestVersion = 0;
 		foreach (string CandidateDir in Subdirs)
 		{
-			string AaptFilename = Path.Combine(CandidateDir, RuntimePlatform.IsWindows ? "aapt.exe" : "aapt");
+			string AaptFilename = Path.Combine(CandidateDir, OperatingSystem.IsWindows() ? "aapt.exe" : "aapt");
 			uint RevisionValue = 0;
 
 			if (File.Exists(AaptFilename))

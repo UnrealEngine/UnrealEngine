@@ -2139,7 +2139,7 @@ namespace UnrealBuildTool
 		{
 			if (ShouldGenerateIntelliSenseData() && Targets.Any())
 			{
-				string ProgressInfoText = RuntimePlatform.IsWindows ? "Binding IntelliSense data..." : "Generating data for project indexing...";
+				string ProgressInfoText = OperatingSystem.IsWindows() ? "Binding IntelliSense data..." : "Generating data for project indexing...";
 				using (ProgressWriter Progress = new ProgressWriter(ProgressInfoText, true, Logger))
 				{
 					// Ignore projects for platforms we can't build for

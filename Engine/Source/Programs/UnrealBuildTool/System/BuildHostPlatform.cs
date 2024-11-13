@@ -42,15 +42,15 @@ namespace UnrealBuildTool
 			{
 				if (CurrentPlatform == null)
 				{
-					if (RuntimePlatform.IsWindows)
+					if (OperatingSystem.IsWindows())
 					{
 						CurrentPlatform = new WindowsBuildHostPlatform();
 					}
-					else if (RuntimePlatform.IsMac)
+					else if (OperatingSystem.IsMacOS())
 					{
 						CurrentPlatform = new MacBuildHostPlatform();
 					}
-					else if (RuntimePlatform.IsLinux)
+					else if (OperatingSystem.IsLinux())
 					{
 						CurrentPlatform = new LinuxBuildHostPlatform();
 					}

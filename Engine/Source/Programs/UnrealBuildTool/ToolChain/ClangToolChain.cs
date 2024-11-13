@@ -303,7 +303,7 @@ namespace UnrealBuildTool
 
 					// Extract CompileScore data from traces
 					FileReference ScoreDataExtractor = FileReference.Combine(Unreal.RootDirectory, "Engine", "Extras", "ThirdPartyNotUE", "CompileScore", "ScoreDataExtractor.exe");
-					if (RuntimePlatform.IsWindows && FileReference.Exists(ScoreDataExtractor))
+					if (OperatingSystem.IsWindows() && FileReference.Exists(ScoreDataExtractor))
 					{
 						FileItem CompileScoreOutput = FileItem.GetItemByFileReference(FileReference.Combine(Makefile.ProjectIntermediateDirectory, $"{Target.Name}.scor"));
 
@@ -639,7 +639,7 @@ namespace UnrealBuildTool
 			}
 
 			// https://clang.llvm.org/docs/ClangCommandLineReference.html#cmdoption-clang-fdiagnostics-format
-			if (RuntimePlatform.IsWindows)
+			if (OperatingSystem.IsWindows())
 			{
 				Arguments.Add("-fdiagnostics-format=msvc");
 			}
@@ -1238,7 +1238,7 @@ namespace UnrealBuildTool
 			FileReference ResponseFileName = GetResponseFileName(CompileEnvironment, TargetFile);
 			List<string> ResponseFileContents = ExpandResponseFileContents(FileArguments);
 
-			if (RuntimePlatform.IsWindows)
+			if (OperatingSystem.IsWindows())
 			{
 				// Enables Clang Cmd Line Work Around
 				// Clang reads the response file and computes the total cmd line length.
@@ -1349,7 +1349,7 @@ namespace UnrealBuildTool
 				PreprocessResponseFileContents.AddRange(PreprocessGlobalArguments);
 				PreprocessResponseFileContents.AddRange(PreprocessFileArguments);
 
-				if (RuntimePlatform.IsWindows)
+				if (OperatingSystem.IsWindows())
 				{
 					int CmdLineLength = Info.Clang.ToString().Length + String.Join(' ', ResponseFileContents).Length;
 					bool bIsInDangerZone = CmdLineLength >= ClangCmdlineDangerZone && CmdLineLength <= ClangCmdLineMaxSize;

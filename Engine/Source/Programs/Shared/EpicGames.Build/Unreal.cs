@@ -448,11 +448,11 @@ namespace UnrealBuildBase
 		/// </summary>
 		private static DirectoryReference GetUserSettingDirectory()
 		{
-			if (RuntimePlatform.IsMac)
+			if (OperatingSystem.IsMacOS())
 			{
 				return new DirectoryReference(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Personal), "Library", "Application Support", "Epic"));
 			}
-			else if (RuntimePlatform.IsLinux)
+			else if (OperatingSystem.IsLinux())
 			{
 				return new DirectoryReference(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Epic"));
 			}
@@ -485,7 +485,7 @@ namespace UnrealBuildBase
 			string PersonalFolder = Environment.GetFolderPath(Environment.SpecialFolder.Personal);
 			if (!String.IsNullOrEmpty(PersonalFolder))
 			{
-				if (RuntimePlatform.IsMac || RuntimePlatform.IsLinux)
+				if (OperatingSystem.IsMacOS() || OperatingSystem.IsLinux())
 				{
 					return new DirectoryReference(System.IO.Path.Combine(PersonalFolder, "Documents"));
 				}
@@ -508,7 +508,7 @@ namespace UnrealBuildBase
 				// this likely can't fail, but just in case, fallback to preview implementation
 				string machineName = System.Net.Dns.GetHostName();
 
-				if (RuntimePlatform.IsMac && machineName.EndsWith(".local"))
+				if (OperatingSystem.IsMacOS() && machineName.EndsWith(".local"))
 				{
 					machineName = machineName.Replace(".local", "");
 				}

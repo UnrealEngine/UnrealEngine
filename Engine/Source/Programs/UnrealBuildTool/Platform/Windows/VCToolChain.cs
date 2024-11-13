@@ -2307,7 +2307,7 @@ namespace UnrealBuildTool
 
 						// Extract CompileScore data from traces
 						FileReference ScoreDataExtractor = FileReference.Combine(Unreal.RootDirectory, "Engine", "Extras", "ThirdPartyNotUE", "CompileScore", "ScoreDataExtractor.exe");
-						if (RuntimePlatform.IsWindows && FileReference.Exists(ScoreDataExtractor))
+						if (OperatingSystem.IsWindows() && FileReference.Exists(ScoreDataExtractor))
 						{
 							FileItem CompileScoreOutput = FileItem.GetItemByFileReference(FileReference.Combine(Makefile.ProjectIntermediateDirectory, $"{Target.Name}.scor"));
 

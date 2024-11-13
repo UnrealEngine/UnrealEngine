@@ -145,7 +145,7 @@ namespace Turnkey.Commands
 					// if the -outputdir option was specified, use that, otherwise ask user for directory
 					if (OutputDir == null)
 					{
-						//if (RuntimePlatform.IsWindows)
+						//if (OperatingSystem.IsWindows())
 						//{
 						//	string ChosenFile = null;
 						//	System.Threading.Thread t = new System.Threading.Thread(x =>

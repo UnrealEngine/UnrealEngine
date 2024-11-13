@@ -1023,7 +1023,7 @@ namespace UnrealBuildTool
 		public static int GetLogicalProcessorCount()
 		{
 			// This function uses Windows P/Invoke calls; if we're not running on Windows, just return the default.
-			if (RuntimePlatform.IsWindows)
+			if (OperatingSystem.IsWindows())
 			{
 				const int ERROR_INSUFFICIENT_BUFFER = 122;
 
@@ -1066,7 +1066,7 @@ namespace UnrealBuildTool
 					}
 				}
 			}
-			else if (RuntimePlatform.IsLinux)
+			else if (OperatingSystem.IsLinux())
 			{
 				// query socket/logical core pairings.  There should not be duplicates in this list since each hyperthread
 				// will show up as it's own logical "cpu".  Including the socket number allows us to count multi-processor
@@ -1089,7 +1089,7 @@ namespace UnrealBuildTool
 		/// <returns>The number of physical cores, or -1 if it could not be obtained</returns>
 		public static int GetPhysicalProcessorCount()
 		{
-			if (RuntimePlatform.IsWindows)
+			if (OperatingSystem.IsWindows())
 			{
 				const int ERROR_INSUFFICIENT_BUFFER = 122;
 
@@ -1129,7 +1129,7 @@ namespace UnrealBuildTool
 					}
 				}
 			}
-			else if (RuntimePlatform.IsMac)
+			else if (OperatingSystem.IsMacOS())
 			{
 				ulong Size = 4;
 				if (0 == sysctlbyname("hw.physicalcpu", out int Value, ref Size, IntPtr.Zero, 0))
@@ -1137,7 +1137,7 @@ namespace UnrealBuildTool
 					return Value;
 				}
 			}
-			else if (RuntimePlatform.IsLinux)
+			else if (OperatingSystem.IsLinux())
 			{
 				// query socket/physical core pairings.  There will be duplicates in this if there are hyperthreads
 				// using the HashSet ensures that those duplicates are removed and we only count the first "cpu" found
@@ -1280,7 +1280,7 @@ namespace UnrealBuildTool
 			// On Mac, MemoryInfo.MemoryLoadBytes includes memory used to cache disk-backed files ("Cached Files" in
 			// Activity Monitor), which can result in a significant over-estimate of memory pressure.
 			// We treat memory used for caching of disk-backed files as free for use in compilation tasks.
-			if (RuntimePlatform.IsMac)
+			if (OperatingSystem.IsMacOS())
 			{
 				// host_statistics64() flavor, from <mach/host_info.h>
 				int HOST_VM_INFO64 = 4;
@@ -1334,7 +1334,7 @@ namespace UnrealBuildTool
 		public static bool GetTotalCpuUtilization(out float Utilization)
 		{
 			Utilization = 0.0f;
-			if (RuntimePlatform.IsWindows)
+			if (OperatingSystem.IsWindows())
 			{
 				const uint ERROR_SUCCESS = 0;
 				if (!CpuInitialized)
@@ -1425,7 +1425,7 @@ namespace UnrealBuildTool
 				// limiting based on total system memory and relying on the OS to swap out other processes to make room is fine.
 				// That said only Mac has been extensively tested here in this scenario, and does tend to have faster disk access
 				// than other platforms. So for now we'll change Mac and leave Windows/Linux using the old behavior
-				long AvailableMemoryBytes = RuntimePlatform.IsMac ? GetTotalSystemMemoryBytes() : GetFreeMemoryBytes();
+				long AvailableMemoryBytes = OperatingSystem.IsMacOS() ? GetTotalSystemMemoryBytes() : GetFreeMemoryBytes();
 
 				if (AvailableMemoryBytes != -1)
 				{
@@ -1866,7 +1866,7 @@ namespace UnrealBuildTool
 				// ignored
 			}
 
-			if (RuntimePlatform.IsWindows)
+			if (OperatingSystem.IsWindows())
 			{
 				try
 				{

@@ -87,7 +87,7 @@ namespace HordeAgent.Leases.Handlers
 					}
 
 					executable = "HordeAgent";
-					if (RuntimePlatform.IsWindows)
+					if (OperatingSystem.IsWindows())
 					{
 						executable += ".exe";
 					}

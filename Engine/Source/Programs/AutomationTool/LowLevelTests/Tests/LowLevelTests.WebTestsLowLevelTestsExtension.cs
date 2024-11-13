@@ -42,8 +42,8 @@ namespace LowLevelTests
 		{
 			ProcessStartInfo StartInfo = new ProcessStartInfo();
 			StartInfo.WorkingDirectory = WebTestsServerDir();
-			StartInfo.FileName = RuntimePlatform.IsWindows ? "cmd.exe" : "/bin/sh";
-			StartInfo.Arguments = RuntimePlatform.IsWindows ? "/c createenv.bat" : "-c './createenv.sh'";
+			StartInfo.FileName = OperatingSystem.IsWindows() ? "cmd.exe" : "/bin/sh";
+			StartInfo.Arguments = OperatingSystem.IsWindows() ? "/c createenv.bat" : "-c './createenv.sh'";
 			StartInfo.UseShellExecute = false;
 			StartInfo.CreateNoWindow = true;
 
@@ -58,7 +58,7 @@ namespace LowLevelTests
 		private void AsyncLaunchWebServerProcess()
 		{
 			string WorkingDir = WebTestsServerDir();
-			string PythonFile = Path.Combine(WorkingDir, "env", RuntimePlatform.IsWindows ? "Scripts" : "bin", RuntimePlatform.IsWindows ? "python.exe" : "python");
+			string PythonFile = Path.Combine(WorkingDir, "env", OperatingSystem.IsWindows() ? "Scripts" : "bin", OperatingSystem.IsWindows() ? "python.exe" : "python");
 
 			ProcessStartInfo StartInfo = new ProcessStartInfo();
 			StartInfo.WorkingDirectory = WorkingDir;

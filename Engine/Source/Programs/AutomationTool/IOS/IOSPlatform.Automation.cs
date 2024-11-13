@@ -1514,7 +1514,7 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 			PlatformGameConfig.GetBool("/Script/IOSRuntimeSettings.IOSRuntimeSettings", "bGenerateXCArchive", out bXCArchive);
 		}
 
-		if (bXCArchive && !RuntimePlatform.IsWindows)
+		if (bXCArchive && !OperatingSystem.IsWindows())
 		{
 			// Always put the archive in the current user's Library/Developer/Xcode/Archives path if not on the build machine
 			string ArchivePath = "/Users/" + Environment.UserName + "/Library/Developer/Xcode/Archives";
@@ -1667,7 +1667,7 @@ Console.WriteLine("target receipt executable path: {0}", InExecutablePath);
 			Text.AppendLine("</plist>");
 			File.WriteAllText(Path.Combine(ArchiveName, "Info.plist"), Text.ToString());
 		}
-		else if (bXCArchive && RuntimePlatform.IsWindows)
+		else if (bXCArchive && OperatingSystem.IsWindows())
 		{
 			Logger.LogWarning("Can not produce an XCArchive on windows");
 		}

@@ -1052,7 +1052,7 @@ namespace AutomationTool
 				if (ValidateName(element, name))
 				{
 					string envVarName = name;
-					if (!RuntimePlatform.IsWindows)
+					if (!OperatingSystem.IsWindows())
 					{
 						// Non-windows platforms don't allow dashes in variable names. The engine platform layer substitutes underscores for them.
 						envVarName = envVarName.Replace("-", "_", StringComparison.Ordinal);

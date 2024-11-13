@@ -139,7 +139,7 @@ public class Nftables
 
 	private async Task<string> GetNftablesVersionAsync(CancellationToken cancellationToken)
 	{
-		if (!RuntimePlatform.IsLinux)
+		if (!OperatingSystem.IsLinux())
 		{
 			throw new NftablesException("nftables can only run under Linux");
 		}

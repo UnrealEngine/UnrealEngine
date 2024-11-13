@@ -517,7 +517,7 @@ class BuildHlslcc : BuildCommand
 	}
 	private static void SetupStaticBuildEnvironment()
 	{
-		if (RuntimePlatform.IsWindows)
+		if (OperatingSystem.IsWindows())
 		{
 			string VS2022Path = GetMsDevExe(WindowsCompiler.VisualStudio2022);
 			if (VS2022Path != null)

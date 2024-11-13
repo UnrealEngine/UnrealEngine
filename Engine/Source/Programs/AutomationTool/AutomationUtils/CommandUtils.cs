@@ -2250,11 +2250,11 @@ namespace AutomationTool
 				}
 				else
 				{
-					if (RuntimePlatform.IsMac)
+					if (OperatingSystem.IsMacOS())
 					{
 						CachedRootBuildStorageDirectory = CombinePaths("/Volumes", "Builds");
 					}
-					else if (RuntimePlatform.IsLinux)
+					else if (OperatingSystem.IsLinux())
 					{
 						CachedRootBuildStorageDirectory = CombinePaths("/mnt", "Builds");
 					}
@@ -2477,7 +2477,7 @@ namespace AutomationTool
 		public static IEnumerable<string> LegacyUnzipFiles(string ZipFileName, string BaseDirectory, bool OverwriteFiles = true)
 		{
 			List<string> OutputFileNames = new List<string>();
-			if (!RuntimePlatform.IsWindows)
+			if (!OperatingSystem.IsWindows())
 			{
 				CommandUtils.CreateDirectory(BaseDirectory);
 

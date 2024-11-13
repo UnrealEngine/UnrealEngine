@@ -94,7 +94,7 @@ namespace EpicGames.Perforce
 		public static string GetExecutable()
 		{
 			string perforceFileName = "p4.exe";
-			if (!RuntimePlatform.IsWindows)
+			if (!OperatingSystem.IsWindows())
 			{
 				string[] p4Paths = {
 					"/usr/bin/p4", // Default path

@@ -1,28 +1,31 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-using System.Runtime.InteropServices;
+using System;
 
 namespace EpicGames.Core
 {
 	/// <summary>
-	/// Allows testing different platforsm
+	/// Allows testing different platforms
 	/// </summary>
 	public static class RuntimePlatform
 	{
 		/// <summary>
 		/// Whether we are currently running on Linux.
 		/// </summary>
-		public static readonly bool IsLinux = RuntimeInformation.IsOSPlatform(OSPlatform.Linux);
+		[Obsolete("Replace with OperatingSystem.IsLinux()")]
+		public static bool IsLinux => OperatingSystem.IsLinux();
 
 		/// <summary>
 		/// Whether we are currently running on a MacOS platform.
 		/// </summary>
-		public static readonly bool IsMac = RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
+		[Obsolete("Replace with OperatingSystem.IsMacOS()")]
+		public static bool IsMac => OperatingSystem.IsMacOS();
 
 		/// <summary>
 		/// Whether we are currently running a Windows platform.
 		/// </summary>
-		public static readonly bool IsWindows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+		[Obsolete("Replace with OperatingSystem.IsWindows()")]
+		public static bool IsWindows => OperatingSystem.IsWindows();
 
 		/// <summary>
 		/// The platform type
@@ -48,11 +51,11 @@ namespace EpicGames.Core
 		/// <summary>
 		/// The current runtime platform
 		/// </summary>
-		public static readonly Type Current = IsWindows ? Type.Windows : IsMac ? Type.Mac : Type.Linux;
+		public static readonly Type Current = OperatingSystem.IsWindows() ? Type.Windows : OperatingSystem.IsMacOS() ? Type.Mac : Type.Linux;
 
 		/// <summary>
 		/// The extension executables have on the current platform
 		/// </summary>
-		public static readonly string ExeExtension = IsWindows ? ".exe" : "";
+		public static readonly string ExeExtension = OperatingSystem.IsWindows() ? ".exe" : "";
 	}
 }

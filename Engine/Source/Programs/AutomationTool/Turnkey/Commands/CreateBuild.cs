@@ -67,7 +67,7 @@ namespace Turnkey.Commands
 			string OutputDir = TurnkeyUtils.ParseParamValue("OutputDir", null, CommandOptions);
 			if (OutputDir == null)
 			{
-				//if (RuntimePlatform.IsWindows)
+				//if (OperatingSystem.IsWindows())
 				//{
 				//	string ChosenFile = null;
 				//	System.Threading.Thread t = new System.Threading.Thread(x =>
