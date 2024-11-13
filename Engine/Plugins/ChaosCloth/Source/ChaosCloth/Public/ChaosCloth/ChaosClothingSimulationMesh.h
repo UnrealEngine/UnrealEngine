@@ -193,8 +193,12 @@ namespace Chaos
 #define CHAOS_SKIN_PHYSICS_MESH_ISPC_ENABLED_DEFAULT 1
 #endif
 
+#if !defined(USE_ISPC_KERNEL_CONSOLE_VARIABLES_IN_SHIPPING)
+#define USE_ISPC_KERNEL_CONSOLE_VARIABLES_IN_SHIPPING 0
+#endif
+
 // Support run-time toggling on supported platforms in non-shipping configurations
-#if !INTEL_ISPC || UE_BUILD_SHIPPING
+#if !INTEL_ISPC || (UE_BUILD_SHIPPING && !USE_ISPC_KERNEL_CONSOLE_VARIABLES_IN_SHIPPING)
 static constexpr bool bChaos_SkinPhysicsMesh_ISPC_Enabled = INTEL_ISPC && CHAOS_SKIN_PHYSICS_MESH_ISPC_ENABLED_DEFAULT;
 #else
 extern bool bChaos_SkinPhysicsMesh_ISPC_Enabled;
