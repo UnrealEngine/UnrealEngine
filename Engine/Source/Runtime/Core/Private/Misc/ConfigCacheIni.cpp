@@ -6780,6 +6780,30 @@ class FIniExec : public FSelfRegisteringExec
 			return true;
 		}
 
+		if (FParse::Command(&Cmd, TEXT("AddTrackedDyn")))
+		{
+			TCHAR BranchName[256];
+			TCHAR Filename[1024];
+
+			if (FParse::Token(Cmd, BranchName, UE_ARRAY_COUNT(BranchName), true) &&
+				FParse::Token(Cmd, Filename, UE_ARRAY_COUNT(Filename), true))
+			{
+				FConfigBranch* Branch = GConfig->FindBranch(NAME_None, BranchName);
+				UE::DynamicConfig::PerformDynamicConfig("TrackedDyn", [Branch, Filename](FConfigModificationTracker* ChangeTracker)
+					{
+						FDynamicLayerInfo Info { Filename, "TrackedDyn", (uint16)DynamicLayerPriority::Unknown };
+						Branch->AddDynamicLayersToHierarchy({ Info });
+					});
+			}
+		}
+
+		if (FParse::Command(&Cmd, TEXT("RemoveTrackedDyn")))
+		{
+			UE::DynamicConfig::PerformDynamicConfig("TrackedDyn", [](FConfigModificationTracker* ChangeTracker)
+				{
+					FConfigCacheIni::RemoveTagFromAllBranches("TrackedDyn", ChangeTracker);
+				});
+		}
 
 		if (FParse::Command(&Cmd, TEXT("Diff")))
 		{
@@ -6834,7 +6858,6 @@ class FIniExec : public FSelfRegisteringExec
 			TCHAR FileName[256];
 			if (FParse::Token(Cmd, FileName, UE_ARRAY_COUNT(FileName), true))
 			{
-				FConfigModificationTracker ChangeTracker;
 				FString FilenameBase = FPaths::GetBaseFilename(FileName);
 				FConfigBranch* Branch = GConfig->FindBranch(*FilenameBase, FilenameBase);
 				

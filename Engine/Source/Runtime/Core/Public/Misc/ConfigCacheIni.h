@@ -508,6 +508,10 @@ public:
 	
 	// section -> tracker
 	TMap<FString, FCVarTracker> CVars;
+
+	// sometimes reloading all instances/subclasses of a class causes trouble, so we 
+	TArray<FString> ClassesToSkipSubclasses;
+	TArray<FString> ClassesToSkipInstances;
 };
 
 class FConfigCommandStreamSection : public FConfigSectionMap

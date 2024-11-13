@@ -623,13 +623,40 @@ void UObjectBaseUtility::ReloadObjectsFromModifiedConfigSections(const FConfigMo
 	// Now that we have a list of classes to update, we can iterate objects and reload
 	for (const UClass* ClassToReload : ClassesToReload)
 	{
-		TArray<UObject*> ClassObjectsToReload;
-		GetObjectsOfClass(ClassToReload, ClassObjectsToReload, true, RF_NoFlags);
-		for (UObject* ReloadObject : ClassObjectsToReload)
+		bool bReloadInstances = true;
+		bool bReloadSubclasses = true;
+
+		if (ChangeTracker->ClassesToSkipSubclasses.Num() || ChangeTracker->ClassesToSkipInstances.Num())
 		{
-			if (IsValid(ReloadObject))
+			FString ClassPath = ClassToReload->GetPathName();
+			bReloadInstances = !ChangeTracker->ClassesToSkipInstances.Contains(ClassPath);
+			bReloadSubclasses = !ChangeTracker->ClassesToSkipSubclasses.Contains(ClassPath);
+		}
+
+		TArray<UObject*> ClassObjectsToReload;
+		if (bReloadInstances)
+		{
+			GetObjectsOfClass(ClassToReload, ClassObjectsToReload, bReloadSubclasses, RF_NoFlags);
+			for (UObject* ReloadObject : ClassObjectsToReload)
 			{
-				ReloadObjectImpl(ReloadObject);
+				if (IsValid(ReloadObject))
+				{
+					ReloadObjectImpl(ReloadObject);
+				}
+			}
+		}
+		else
+		{
+			// if not the instances, then just reload the CDO of the class
+			ReloadObjectImpl(ClassToReload->GetDefaultObject());
+			if (bReloadSubclasses)
+			{
+				TArray<UClass*> Results;
+				GetDerivedClasses(ClassToReload, Results, true);
+				for (UClass* Subclass : Results)
+				{
+					ReloadObjectImpl(Subclass->GetDefaultObject());
+				}
 			}
 		}
 	}

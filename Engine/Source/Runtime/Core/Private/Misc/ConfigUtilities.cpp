@@ -56,8 +56,22 @@ void PerformDynamicConfig(FName Tag, TFunction<void(class FConfigModificationTra
 			}
 		}
 
-		// reload any config uobjects that were updated (assuming the uobject system is in use)
-		ReloadObjects.Broadcast(&ChangeTracker);
+		if (ReloadObjects.IsBound())
+		{
+			// check for any object-reload control in each branch that was modified
+			for (const auto& BranchPair : ChangeTracker.ModifiedSectionsPerBranch)
+			{
+				// @todo: if this ever needs to look in other config systems for some reason, then we'd have to move this
+				// code probably into AddDynamicLayerStringToHierarchy/AddDynamicLayersToHierarchy (they could call a helper
+				// in ConfigTracker and pass it the branch)
+				FString IniNameString = BranchPair.Key.ToString();
+				GConfig->GetArray(TEXT("DynamicLayerClassReloadControl"), TEXT("SkipReloadInstances"), ChangeTracker.ClassesToSkipInstances, IniNameString);
+				GConfig->GetArray(TEXT("DynamicLayerClassReloadControl"), TEXT("SkipReloadSubclasses"), ChangeTracker.ClassesToSkipSubclasses, IniNameString);
+			}
+
+			// reload any config uobjects that were updated (assuming the uobject system is in use)
+			ReloadObjects.Broadcast(&ChangeTracker);
+		}
 		
 		// if we updated GDeviceProfilesIni, then fixup active DP if needed
 		TSet<FString>* DPSections = ChangeTracker.ModifiedSectionsPerBranch.Find(*GDeviceProfilesIni);
