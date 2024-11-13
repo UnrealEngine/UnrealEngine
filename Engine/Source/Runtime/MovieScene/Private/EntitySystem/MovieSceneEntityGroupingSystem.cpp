@@ -40,7 +40,7 @@ bool FEntityGroupBuilder::RemoveEntityFromGroup(const FMovieSceneEntityID& InEnt
 			using FEntityGroupingHandlerInfo = UMovieSceneEntityGroupingSystem::FEntityGroupingHandlerInfo;
 
 			const int32 NumRemoved = PreviousGroup->Entities.Remove(InEntity);
-			ensure(NumRemoved == 1);
+			ensureAlwaysMsgf(NumRemoved == 1, TEXT("Expected 1 entry to be removed from group by got %d instead."), NumRemoved);
 			if (PreviousGroup->Entities.Num() == 0)
 			{
 				// The group is now empty! Let's remove it.

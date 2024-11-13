@@ -12,6 +12,7 @@
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/MovieScenePropertyBinding.h"
 #include "EntitySystem/MovieScenePropertyRegistry.h"
+#include "EntitySystem/MovieSceneInitialValueSystem.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Systems/MovieScenePiecewiseDoubleBlenderSystem.h"
 
@@ -76,6 +77,8 @@ UMovieScenePropertyInstantiatorSystem::UMovieScenePropertyInstantiatorSystem(con
 
 		DefineComponentProducer(GetClass(), BuiltInComponents->BlendChannelInput);
 		DefineComponentProducer(GetClass(), BuiltInComponents->SymbolicTags.CreatesEntities);
+
+		DefineImplicitPrerequisite(GetClass(), UMovieSceneInitialValueSystem::StaticClass());
 	}
 }
 

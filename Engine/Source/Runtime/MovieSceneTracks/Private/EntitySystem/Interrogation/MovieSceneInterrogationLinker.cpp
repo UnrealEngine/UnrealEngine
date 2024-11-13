@@ -68,12 +68,6 @@ struct FSystemInterrogatorEntityTracker
 };
 
 
-TEntitySystemLinkerExtensionID<IInterrogationExtension> IInterrogationExtension::GetExtensionID()
-{
-	static TEntitySystemLinkerExtensionID<IInterrogationExtension> ID = UMovieSceneEntitySystemLinker::RegisterExtension<IInterrogationExtension>();
-	return ID;
-}
-
 FInterrogationChannels::FInterrogationChannels()
 {
 	// Always add a bit for the default channel

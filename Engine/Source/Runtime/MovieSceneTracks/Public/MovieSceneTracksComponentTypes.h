@@ -657,8 +657,15 @@ using FEulerTransformPropertyTraits     = TIndirectPropertyTraits<FEulerTransfor
 using FComponentTransformPropertyTraits = TDirectPropertyTraits<FIntermediate3DTransform>;
 using FRotatorPropertyTraits            = TDirectPropertyTraits<FRotator>;
 using FStringPropertyTraits             = TDirectPropertyTraits<FString>;
+
+using FBoolParameterTraits              = TDirectPropertyTraits<bool, false>;
+using FByteParameterTraits              = TDirectPropertyTraits<uint8, false>;
+using FIntegerParameterTraits           = TDirectPropertyTraits<int32, false>;
 using FFloatParameterTraits             = TIndirectPropertyTraits<float, double, false>;
 using FColorParameterTraits             = TIndirectPropertyTraits<FLinearColor, FIntermediateColor>;
+using FVector2ParameterTraits           = TIndirectPropertyTraits<FVector2f, FFloatIntermediateVector>;
+using FVector3ParameterTraits           = TIndirectPropertyTraits<FVector3f, FFloatIntermediateVector>;
+using FTransformParameterTraits         = TIndirectPropertyTraits<FEulerTransform, FIntermediate3DTransform>;
 
 struct FMovieSceneTracksComponentTypes
 {
@@ -704,6 +711,20 @@ struct FMovieSceneTracksComponentTypes
 	TComponentTypeID<FName> VectorParameterName;
 	TComponentTypeID<FName> ColorParameterName;
 	TComponentTypeID<FName> TransformParameterName;
+
+	TComponentTypeID<FName> GenericParameterName;
+
+	struct
+	{
+		TPropertyComponents<FBoolParameterTraits>      Bool;
+		TPropertyComponents<FByteParameterTraits>      Byte;
+		TPropertyComponents<FIntegerParameterTraits>   Integer;
+		TPropertyComponents<FFloatParameterTraits>     Scalar;
+		TPropertyComponents<FVector2ParameterTraits>   Vector2;
+		TPropertyComponents<FVector3ParameterTraits>   Vector3;
+		TPropertyComponents<FColorParameterTraits>     Color;
+		TPropertyComponents<FTransformParameterTraits> Transform;
+	} Parameters;
 
 	TComponentTypeID<FMaterialParameterInfo> ScalarMaterialParameterInfo;
 	TComponentTypeID<FMaterialParameterInfo> ColorMaterialParameterInfo;

@@ -18,9 +18,18 @@ namespace UE
 namespace MovieScene
 {
 
+struct FInitialValueProcessorEntry
+{
+	FComponentTypeID InitialValueType;
+	FEntityComponentFilter Filter;
+	TSharedPtr<IInitialValueProcessor> Processor;
+};
+
+TArray<FInitialValueProcessorEntry> GInitialValueProcessors;
+
 struct FInitialValueMutation : IMovieSceneEntityMutation
 {
-	TSortedMap<FComponentTypeID, IInitialValueProcessor*> PropertyTypeToProcessor;
+	TMultiMap<FComponentTypeID, int32> InitialValueTypeToProcessor;
 	FInitialValueCache* InitialValueCache;
 	FBuiltInComponentTypes* BuiltInComponents;
 	FComponentMask AnyInitialValue;
@@ -30,24 +39,28 @@ struct FInitialValueMutation : IMovieSceneEntityMutation
 		BuiltInComponents = FBuiltInComponentTypes::Get();
 
 		InitialValueCache = Linker->FindExtension<FInitialValueCache>();
-		for (const FPropertyDefinition& Definition : BuiltInComponents->PropertyRegistry.GetProperties())
-		{
-			IInitialValueProcessor* Processor = Definition.Handler->GetInitialValueProcessor();
-			if (Processor && Definition.InitialValueType && Linker->EntityManager.ContainsComponent(Definition.PropertyType))
-			{
-				Processor->Initialize(Linker, &Definition, InitialValueCache);
 
-				AnyInitialValue.Set(Definition.InitialValueType);
-				PropertyTypeToProcessor.Add(Definition.InitialValueType, Processor);
+		const int32 NumProcessors = GInitialValueProcessors.Num();
+		for (int32 Index = 0; Index < NumProcessors; ++Index)
+		{
+			const FInitialValueProcessorEntry& Entry = GInitialValueProcessors[Index];
+
+			if (Linker->EntityManager.ContainsComponent(Entry.InitialValueType) &&
+				(!Entry.Filter.IsValid() || Linker->EntityManager.Contains(Entry.Filter))
+				)
+			{
+				Entry.Processor->Initialize(Linker, InitialValueCache);
+				AnyInitialValue.Set(Entry.InitialValueType);
+				InitialValueTypeToProcessor.Add(Entry.InitialValueType, Index);
 			}
 		}
 	}
 
 	~FInitialValueMutation()
 	{
-		for (TPair<FComponentTypeID, IInitialValueProcessor*> Pair : PropertyTypeToProcessor)
+		for (TPair<FComponentTypeID, int32> Pair : InitialValueTypeToProcessor)
 		{
-			Pair.Value->Finalize();
+			GInitialValueProcessors[Pair.Value].Processor->Finalize();
 		}
 	}
 
@@ -69,10 +82,13 @@ struct FInitialValueMutation : IMovieSceneEntityMutation
 	{
 		FComponentTypeID InitialValueType = FComponentMask::BitwiseAND(AllocationType, AnyInitialValue, EBitwiseOperatorFlags::MinSize).First();
 
-		IInitialValueProcessor* Processor = PropertyTypeToProcessor.FindRef(InitialValueType);
-		if (ensure(Processor))
+		for (auto IndexIt = InitialValueTypeToProcessor.CreateConstKeyIterator(InitialValueType); IndexIt; ++IndexIt)
 		{
-			Processor->Process(Allocation, AllocationType);
+			const FInitialValueProcessorEntry& Entry = GInitialValueProcessors[IndexIt.Value()];
+			if (!Entry.Filter.IsValid() || Entry.Filter.Match(AllocationType))
+			{
+				Entry.Processor->Process(Allocation, AllocationType);
+			}
 		}
 	}
 };
@@ -84,22 +100,31 @@ UMovieSceneInitialValueSystem::UMovieSceneInitialValueSystem(const FObjectInitia
 	: Super(ObjInit)
 {
 	SystemCategories = UE::MovieScene::EEntitySystemCategory::Core;
+}
 
-	if (HasAnyFlags(RF_ClassDefaultObject))
-	{
-		DefineImplicitPrerequisite(UMovieScenePropertyInstantiatorSystem::StaticClass(), StaticClass());
-		DefineImplicitPrerequisite(UMovieSceneInterrogatedPropertyInstantiatorSystem::StaticClass(), StaticClass());
-	}
+void UMovieSceneInitialValueSystem::RegisterProcessor(
+	UE::MovieScene::FComponentTypeID InitialValueComponent,
+	TSharedPtr<UE::MovieScene::IInitialValueProcessor> Processor,
+	UE::MovieScene::FEntityComponentFilter&& OptionalFilter)
+{
+	using namespace UE::MovieScene;
+
+	Processor->PopulateFilter(OptionalFilter);
+
+	GInitialValueProcessors.Add(FInitialValueProcessorEntry{
+		InitialValueComponent,
+		MoveTemp(OptionalFilter),
+		MoveTemp(Processor)
+	});
 }
 
 bool UMovieSceneInitialValueSystem::IsRelevantImpl(UMovieSceneEntitySystemLinker* InLinker) const
 {
 	using namespace UE::MovieScene;
 
-	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
-	for (const FPropertyDefinition& Definition : BuiltInComponents->PropertyRegistry.GetProperties())
+	for (const FInitialValueProcessorEntry& Entry : GInitialValueProcessors)
 	{
-		if (InLinker->EntityManager.ContainsComponent(Definition.InitialValueType))
+		if (InLinker->EntityManager.ContainsComponent(Entry.InitialValueType))
 		{
 			return true;
 		}
@@ -169,7 +194,7 @@ void UMovieSceneInitialValueSystem::OnRun(FSystemTaskPrerequisites& InPrerequisi
 		// When there is no caching extension, or we are interrogating we simply initialize any initial values directly without going through the cache
 		FEntityComponentFilter Filter;
 		Filter.Any(Mutation.AnyInitialValue);
-		Filter.Any({ BuiltInComponents->BoundObject, BuiltInComponents->Interrogation.OutputKey });
+		//Filter.Any({ BuiltInComponents->Interrogation.OutputKey });
 		Filter.All({ BuiltInComponents->Tags.NeedsLink });
 		Filter.None({ BuiltInComponents->Tags.HasAssignedInitialValue, BuiltInComponents->Tags.Ignored });
 

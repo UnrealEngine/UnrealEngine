@@ -651,6 +651,9 @@ void UMovieScenePiecewiseDoubleBlenderSystem::OnSchedulePersistentTasks(UE::Movi
 
 	FTaskID SyncTask = TaskScheduler->AddNullTask();
 
+	// Do not use weights when ExternalBlending is present
+	FComponentTypeIDFilter WeightFilter(BuiltInComponents->Tags.ExternalBlending, false);
+
 	if (AccumulationBuffers.Absolute.Num() != 0)
 	{
 		for (TPair<FComponentTypeID, TArray<FBlendResult>>& Pair : AccumulationBuffers.Absolute)
@@ -658,7 +661,7 @@ void UMovieScenePiecewiseDoubleBlenderSystem::OnSchedulePersistentTasks(UE::Movi
 			FTaskID AbsoluteTask = FEntityTaskBuilder()
 			.Read(Pair.Key.ReinterpretCast<double>())
 			.Read(BuiltInComponents->BlendChannelInput)
-			.ReadOptional(BuiltInComponents->WeightAndEasingResult)
+			.ReadOptional(BuiltInComponents->WeightAndEasingResult, WeightFilter)
 			.FilterAll({ BuiltInComponents->Tags.AbsoluteBlend, GetBlenderTypeTag() })
 			.FilterAny(BlendedResultMask)
 			.FilterNone({ BuiltInComponents->Tags.Ignored })
@@ -678,7 +681,7 @@ void UMovieScenePiecewiseDoubleBlenderSystem::OnSchedulePersistentTasks(UE::Movi
 			FTaskID RelativeTask = FEntityTaskBuilder()
 			.Read(Pair.Key.ReinterpretCast<double>())
 			.Read(BuiltInComponents->BlendChannelInput)
-			.ReadOptional(BuiltInComponents->WeightAndEasingResult)
+			.ReadOptional(BuiltInComponents->WeightAndEasingResult, WeightFilter)
 			.FilterAll({ BuiltInComponents->Tags.RelativeBlend, GetBlenderTypeTag() })
 			.FilterAny(BlendedResultMask)
 			.FilterNone({ BuiltInComponents->Tags.Ignored })
@@ -698,7 +701,7 @@ void UMovieScenePiecewiseDoubleBlenderSystem::OnSchedulePersistentTasks(UE::Movi
 			FTaskID AdditiveTask = FEntityTaskBuilder()
 			.Read(Pair.Key.ReinterpretCast<double>())
 			.Read(BuiltInComponents->BlendChannelInput)
-			.ReadOptional(BuiltInComponents->WeightAndEasingResult)
+			.ReadOptional(BuiltInComponents->WeightAndEasingResult, WeightFilter)
 			.FilterAll({ BuiltInComponents->Tags.AdditiveBlend, GetBlenderTypeTag() })
 			.FilterAny(BlendedResultMask)
 			.FilterNone({ BuiltInComponents->Tags.Ignored })
@@ -715,7 +718,7 @@ void UMovieScenePiecewiseDoubleBlenderSystem::OnSchedulePersistentTasks(UE::Movi
 	{
 		FTaskID AdditiveFromBaseTask = FEntityTaskBuilder()
 		.Read(BuiltInComponents->BlendChannelInput)
-		.ReadOptional(BuiltInComponents->WeightAndEasingResult)
+		.ReadOptional(BuiltInComponents->WeightAndEasingResult, WeightFilter)
 		.FilterAll({ BuiltInComponents->Tags.AdditiveFromBaseBlend, GetBlenderTypeTag() })
 		.FilterAny(BlendedResultMask)
 		.FilterNone({ BuiltInComponents->Tags.Ignored })
@@ -831,12 +834,15 @@ void UMovieScenePiecewiseDoubleBlenderSystem::OnRun(FSystemTaskPrerequisites& In
 
 	FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
 
+	// Do not use weights when ExternalBlending is present
+	FComponentTypeIDFilter WeightFilter(BuiltInComponents->Tags.ExternalBlending, false);
+
 	FSystemTaskPrerequisites Prereqs;
 	if (AccumulationBuffers.Absolute.Num() != 0)
 	{
 		FGraphEventRef Task = FEntityTaskBuilder()
 		.Read(BuiltInComponents->BlendChannelInput)
-		.ReadOptional(BuiltInComponents->WeightAndEasingResult)
+		.ReadOptional(BuiltInComponents->WeightAndEasingResult, WeightFilter)
 		.FilterAll({ BuiltInComponents->Tags.AbsoluteBlend, GetBlenderTypeTag() })
 		.FilterAny(BlendedResultMask)
 		.FilterNone({ BuiltInComponents->Tags.Ignored })
@@ -853,7 +859,7 @@ void UMovieScenePiecewiseDoubleBlenderSystem::OnRun(FSystemTaskPrerequisites& In
 	{
 		FGraphEventRef Task = FEntityTaskBuilder()
 		.Read(BuiltInComponents->BlendChannelInput)
-		.ReadOptional(BuiltInComponents->WeightAndEasingResult)
+		.ReadOptional(BuiltInComponents->WeightAndEasingResult, WeightFilter)
 		.FilterAll({ BuiltInComponents->Tags.RelativeBlend, GetBlenderTypeTag() })
 		.FilterAny(BlendedResultMask)
 		.FilterNone({ BuiltInComponents->Tags.Ignored })
@@ -870,7 +876,7 @@ void UMovieScenePiecewiseDoubleBlenderSystem::OnRun(FSystemTaskPrerequisites& In
 	{
 		FGraphEventRef Task = FEntityTaskBuilder()
 		.Read(BuiltInComponents->BlendChannelInput)
-		.ReadOptional(BuiltInComponents->WeightAndEasingResult)
+		.ReadOptional(BuiltInComponents->WeightAndEasingResult, WeightFilter)
 		.FilterAll({ BuiltInComponents->Tags.AdditiveBlend, GetBlenderTypeTag() })
 		.FilterAny(BlendedResultMask)
 		.FilterNone({ BuiltInComponents->Tags.Ignored })
@@ -910,7 +916,7 @@ void UMovieScenePiecewiseDoubleBlenderSystem::OnRun(FSystemTaskPrerequisites& In
 	{
 		FGraphEventRef Task = FEntityTaskBuilder()
 		.Read(BuiltInComponents->BlendChannelInput)
-		.ReadOptional(BuiltInComponents->WeightAndEasingResult)
+		.ReadOptional(BuiltInComponents->WeightAndEasingResult, WeightFilter)
 		.FilterAll({ BuiltInComponents->Tags.AdditiveFromBaseBlend, GetBlenderTypeTag() })
 		.FilterAny(BlendedResultMask)
 		.FilterNone({ BuiltInComponents->Tags.Ignored })
@@ -1193,6 +1199,9 @@ FGraphEventRef UMovieScenePiecewiseDoubleBlenderSystem::DispatchDecomposeTask(co
 		}
 	};
 
+	// Do not use weights when ExternalBlending is present
+	FComponentTypeIDFilter WeightFilter(BuiltInComponents->Tags.ExternalBlending, false);
+
 	if (Params.Query.bConvertFromSourceEntityIDs)
 	{
 		return FEntityTaskBuilder()
@@ -1201,7 +1210,7 @@ FGraphEventRef UMovieScenePiecewiseDoubleBlenderSystem::DispatchDecomposeTask(co
 			.Read(ResultComponentType)
 			.ReadOptional(BuiltInComponents->BlendingOrder)
 			.ReadOptional(BaseValueComponentType)
-			.ReadOptional(BuiltInComponents->WeightAndEasingResult)
+			.ReadOptional(BuiltInComponents->WeightAndEasingResult, WeightFilter)
 			.FilterAll({ Params.PropertyTag, GetBlenderTypeTag() })
 			.Dispatch_PerAllocation<FChannelResultTask>(&Linker->EntityManager, FSystemTaskPrerequisites(), nullptr, Params, Output);
 	}
@@ -1213,7 +1222,7 @@ FGraphEventRef UMovieScenePiecewiseDoubleBlenderSystem::DispatchDecomposeTask(co
 			.Read(ResultComponentType)
 			.ReadOptional(BuiltInComponents->BlendingOrder)
 			.ReadOptional(BaseValueComponentType)
-			.ReadOptional(BuiltInComponents->WeightAndEasingResult)
+			.ReadOptional(BuiltInComponents->WeightAndEasingResult, WeightFilter)
 			.FilterAll({ Params.PropertyTag, GetBlenderTypeTag() })
 			.Dispatch_PerAllocation<FChannelResultTask>(&Linker->EntityManager, FSystemTaskPrerequisites(), nullptr, Params, Output);
 	}

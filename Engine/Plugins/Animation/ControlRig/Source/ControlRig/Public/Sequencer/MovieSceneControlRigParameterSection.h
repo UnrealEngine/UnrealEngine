@@ -20,6 +20,7 @@
 #include "Sequencer/MovieSceneControlRigSpaceChannel.h"
 #include "ConstraintChannel.h"
 #include "KeyParams.h"
+#include "EntitySystem/IMovieSceneEntityProvider.h"
 #include "MovieSceneControlRigParameterSection.generated.h"
 
 class UAnimSequence;
@@ -177,7 +178,9 @@ struct FMovieSceneControlRigSpaceChannel;
  * Movie scene section that controls animation controller animation
  */
 UCLASS()
-class CONTROLRIG_API UMovieSceneControlRigParameterSection : public UMovieSceneParameterSection, public IMovieSceneConstrainedSection
+class CONTROLRIG_API UMovieSceneControlRigParameterSection : public UMovieSceneParameterSection
+															, public IMovieSceneConstrainedSection
+
 {
 	GENERATED_BODY()
 
@@ -214,6 +217,10 @@ public:
 
 	void ChangeControlRotationOrder(const FName& InControlName, const TOptional<EEulerRotationOrder>& CurrentOrder, 
 		const  TOptional<EEulerRotationOrder>& NewOrder, EMovieSceneKeyInterpolation Interpolation);
+
+	virtual void ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
+	virtual bool PopulateEvaluationFieldImpl(const TRange<FFrameNumber>& EffectiveRange, const FMovieSceneEvaluationFieldEntityMetaData& InMetaData, FMovieSceneEntityComponentFieldBuilder* OutFieldBuilder) override;
+	//mz todo virtual void InterrogateEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;
 
 private:
 
@@ -548,6 +555,10 @@ protected:
 	virtual void OnBindingIDsUpdated(const TMap<UE::MovieScene::FFixedObjectBindingID, UE::MovieScene::FFixedObjectBindingID>& OldFixedToNewFixedMap, FMovieSceneSequenceID LocalSequenceID, TSharedRef<UE::MovieScene::FSharedPlaybackState> SharedPlaybackState) override;
 	virtual void GetReferencedBindings(TArray<FGuid>& OutBindings) override;
 	virtual void PreSave(FObjectPreSaveContext SaveContext) override;
+	virtual bool IsBlendingHandledExternally() const
+	{
+		return BlendType.Get() == EMovieSceneBlendType::Absolute;
+	}
 
 #if WITH_EDITOR
 	virtual void PostDuplicate(bool bDuplicateForPIE) override;

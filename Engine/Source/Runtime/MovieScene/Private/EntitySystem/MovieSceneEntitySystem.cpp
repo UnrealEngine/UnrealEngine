@@ -4,6 +4,7 @@
 #include "EntitySystem/MovieSceneEntitySystemTypes.h"
 #include "EntitySystem/MovieSceneEntitySystemLinker.h"
 #include "EntitySystem/MovieSceneComponentRegistry.h"
+#include "EntitySystem/MovieSceneTaskScheduler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneEntitySystem)
 
@@ -631,6 +632,11 @@ UE::MovieScene::EEntitySystemCategory UMovieSceneEntitySystem::RegisterCustomSys
 	NextCustomCategory = (EEntitySystemCategory)((uint32)NextCustomCategory << 1);
 	check(NextCustomCategory != EEntitySystemCategory::Last);
 	return Result;
+}
+
+bool UMovieSceneEntitySystem::IsCustomSchedulingEnabled()
+{
+	return UE::MovieScene::FEntitySystemScheduler::IsCustomSchedulingEnabled();
 }
 
 void UMovieSceneEntitySystem::SortByFlowOrder(TArray<uint16>& InOutGlobalNodeIDs)

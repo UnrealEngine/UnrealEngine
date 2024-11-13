@@ -371,7 +371,7 @@ struct FColorHandler : TPropertyComponentHandler<FColorPropertyTraits, double, d
 
 struct FFloatParameterHandler : TPropertyComponentHandler<FFloatParameterTraits, double>
 {
-	virtual IInitialValueProcessor* GetInitialValueProcessor() override
+	virtual TSharedPtr<IInitialValueProcessor> MakeInitialValueProcessor(const FPropertyDefinition& Definition) override
 	{
 		return nullptr;
 	}
@@ -379,7 +379,7 @@ struct FFloatParameterHandler : TPropertyComponentHandler<FFloatParameterTraits,
 
 struct FColorParameterHandler : TPropertyComponentHandler<FColorParameterTraits, double, double, double, double>
 {
-	virtual IInitialValueProcessor* GetInitialValueProcessor() override
+	virtual TSharedPtr<IInitialValueProcessor> MakeInitialValueProcessor(const FPropertyDefinition& Definition) override
 	{
 		return nullptr;
 	}
@@ -568,6 +568,15 @@ FMovieSceneTracksComponentTypes::FMovieSceneTracksComponentTypes()
 	ComponentRegistry->NewPropertyType(FloatParameter, TEXT("float parameter"));
 	ComponentRegistry->NewPropertyType(ColorParameter, TEXT("color parameter"));
 
+	ComponentRegistry->NewPropertyType(Parameters.Bool, TEXT("Bool parameter"));
+	ComponentRegistry->NewPropertyType(Parameters.Byte, TEXT("Byte parameter"));
+	ComponentRegistry->NewPropertyType(Parameters.Integer, TEXT("Integer parameter"));
+	ComponentRegistry->NewPropertyType(Parameters.Scalar, TEXT("Scalar parameter"));
+	ComponentRegistry->NewPropertyType(Parameters.Vector2, TEXT("Vector2 parameter"));
+	ComponentRegistry->NewPropertyType(Parameters.Vector3, TEXT("Vector3 parameter"));
+	ComponentRegistry->NewPropertyType(Parameters.Color, TEXT("Color parameter"));
+	ComponentRegistry->NewPropertyType(Parameters.Transform, TEXT("Transform parameter"));
+
 	Bool.MetaDataComponents.Initialize(ComponentRegistry, TEXT("Bool Bitfield"));
 	Color.MetaDataComponents.Initialize(ComponentRegistry, TEXT("Color Type"));
 	FloatVector.MetaDataComponents.Initialize(ComponentRegistry, TEXT("Num Float Vector Channels"));
@@ -605,6 +614,7 @@ FMovieSceneTracksComponentTypes::FMovieSceneTracksComponentTypes()
 	ComponentRegistry->NewComponentType(&VectorParameterName,    TEXT("Vector Parameter Name"), EComponentTypeFlags::CopyToChildren | EComponentTypeFlags::CopyToOutput);
 	ComponentRegistry->NewComponentType(&ColorParameterName,     TEXT("Color Parameter Name"), EComponentTypeFlags::CopyToChildren | EComponentTypeFlags::CopyToOutput);
 	ComponentRegistry->NewComponentType(&TransformParameterName, TEXT("Transform Parameter Name"), EComponentTypeFlags::CopyToChildren | EComponentTypeFlags::CopyToOutput);
+	ComponentRegistry->NewComponentType(&GenericParameterName,   TEXT("Parameter Name"), EComponentTypeFlags::CopyToChildren | EComponentTypeFlags::CopyToOutput);
 
 	ComponentRegistry->NewComponentType(&ScalarMaterialParameterInfo, TEXT("Scalar Material Parameter Info"), EComponentTypeFlags::CopyToChildren | EComponentTypeFlags::CopyToOutput);
 	ComponentRegistry->NewComponentType(&ColorMaterialParameterInfo, TEXT("Color Material Parameter Info"), EComponentTypeFlags::CopyToChildren | EComponentTypeFlags::CopyToOutput);
@@ -738,6 +748,11 @@ FMovieSceneTracksComponentTypes::FMovieSceneTracksComponentTypes()
 	.SetBlenderSystem<UMovieScenePiecewiseDoubleBlenderSystem>()
 	.Commit(FFloatParameterHandler());
 
+	BuiltInComponents->PropertyRegistry.DefineProperty(Parameters.Scalar, TEXT("Scalar Parameters"))
+	.AddSoleChannel(BuiltInComponents->DoubleResult[0])
+	.SetBlenderSystem<UMovieScenePiecewiseDoubleBlenderSystem>()
+	.Commit();
+
 	// --------------------------------------------------------------------------------------------
 	// Set up color parameters
 	BuiltInComponents->PropertyRegistry.DefineCompositeProperty(ColorParameter, TEXT("Apply Color Parameters"))
@@ -747,6 +762,14 @@ FMovieSceneTracksComponentTypes::FMovieSceneTracksComponentTypes()
 	.AddComposite(BuiltInComponents->DoubleResult[3], &FIntermediateColor::A)
 	.SetBlenderSystem<UMovieScenePiecewiseDoubleBlenderSystem>()
 	.Commit(FColorParameterHandler());
+
+	BuiltInComponents->PropertyRegistry.DefineCompositeProperty(Parameters.Color, TEXT("Color Parameters"))
+	.AddComposite(BuiltInComponents->DoubleResult[0], &FIntermediateColor::R)
+	.AddComposite(BuiltInComponents->DoubleResult[1], &FIntermediateColor::G)
+	.AddComposite(BuiltInComponents->DoubleResult[2], &FIntermediateColor::B)
+	.AddComposite(BuiltInComponents->DoubleResult[3], &FIntermediateColor::A)
+	.SetBlenderSystem<UMovieScenePiecewiseDoubleBlenderSystem>()
+	.Commit();
 
 	Accessors.Byte.Add(
 		USkeletalMeshComponent::StaticClass(), USkeletalMeshComponent::GetAnimationModePropertyNameChecked(),
@@ -766,6 +789,19 @@ FMovieSceneTracksComponentTypes::FMovieSceneTracksComponentTypes()
 	.SetCustomAccessors(&Accessors.FloatVector)
 	.Commit(FFloatVectorHandler());
 
+	BuiltInComponents->PropertyRegistry.DefineCompositeProperty(Parameters.Vector2, TEXT("Vector2 Parameters"))
+	.AddComposite(BuiltInComponents->DoubleResult[0], &FFloatIntermediateVector::X)
+	.AddComposite(BuiltInComponents->DoubleResult[1], &FFloatIntermediateVector::Y)
+	.SetBlenderSystem<UMovieScenePiecewiseDoubleBlenderSystem>()
+	.Commit();
+
+	BuiltInComponents->PropertyRegistry.DefineCompositeProperty(Parameters.Vector3, TEXT("Vector3 Parameters"))
+	.AddComposite(BuiltInComponents->DoubleResult[0], &FFloatIntermediateVector::X)
+	.AddComposite(BuiltInComponents->DoubleResult[1], &FFloatIntermediateVector::Y)
+	.AddComposite(BuiltInComponents->DoubleResult[2], &FFloatIntermediateVector::Z)
+	.SetBlenderSystem<UMovieScenePiecewiseDoubleBlenderSystem>()
+	.Commit();
+
 	BuiltInComponents->PropertyRegistry.DefineCompositeProperty(DoubleVector, TEXT("Apply DoubleVector Properties"))
 	.AddComposite(BuiltInComponents->DoubleResult[0], &FDoubleIntermediateVector::X)
 	.AddComposite(BuiltInComponents->DoubleResult[1], &FDoubleIntermediateVector::Y)
@@ -778,6 +814,19 @@ FMovieSceneTracksComponentTypes::FMovieSceneTracksComponentTypes()
 	// --------------------------------------------------------------------------------------------
 	// Set up FEulerTransform properties
 	BuiltInComponents->PropertyRegistry.DefineCompositeProperty(EulerTransform, TEXT("Apply FEulerTransform Properties"))
+	.AddComposite(BuiltInComponents->DoubleResult[0], &FIntermediate3DTransform::T_X)
+	.AddComposite(BuiltInComponents->DoubleResult[1], &FIntermediate3DTransform::T_Y)
+	.AddComposite(BuiltInComponents->DoubleResult[2], &FIntermediate3DTransform::T_Z)
+	.AddComposite(BuiltInComponents->DoubleResult[3], &FIntermediate3DTransform::R_X)
+	.AddComposite(BuiltInComponents->DoubleResult[4], &FIntermediate3DTransform::R_Y)
+	.AddComposite(BuiltInComponents->DoubleResult[5], &FIntermediate3DTransform::R_Z)
+	.AddComposite(BuiltInComponents->DoubleResult[6], &FIntermediate3DTransform::S_X)
+	.AddComposite(BuiltInComponents->DoubleResult[7], &FIntermediate3DTransform::S_Y)
+	.AddComposite(BuiltInComponents->DoubleResult[8], &FIntermediate3DTransform::S_Z)
+	.SetBlenderSystem<UMovieScenePiecewiseDoubleBlenderSystem>()
+	.Commit();
+
+	BuiltInComponents->PropertyRegistry.DefineCompositeProperty(Parameters.Transform, TEXT("Transform Parameters"))
 	.AddComposite(BuiltInComponents->DoubleResult[0], &FIntermediate3DTransform::T_X)
 	.AddComposite(BuiltInComponents->DoubleResult[1], &FIntermediate3DTransform::T_Y)
 	.AddComposite(BuiltInComponents->DoubleResult[2], &FIntermediate3DTransform::T_Z)

@@ -32,6 +32,12 @@ struct FBoundObjectPreAnimatedStateTraits : FPreAnimatedStateTraits
 
 	MOVIESCENE_API void Initialize(FPreAnimatedStorageID InStorageID, FPreAnimatedStateExtension* InParentExtension);
 
+	template<typename T>
+	T ResolveComponent(T&& In)
+	{
+		return Forward<T>(In);
+	}
+
 	/* Defined as a template rather than a variadic function to prevent error C4840 */
 	template<typename... T>
 	FPreAnimatedStorageGroupHandle FindGroup(UObject* BoundObject, T&&... Unused)

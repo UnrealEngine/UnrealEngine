@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Sequencer/ControlRigParameterTrackEditor.h"
+#include "Sequencer/MovieSceneControlRigSystem.h"
 #include "MVVM/Extensions/ITrackExtension.h"
 #include "MVVM/ViewModels/OutlinerViewModel.h"
 #include "MVVM/ViewModels/TrackModel.h"
@@ -10,6 +11,7 @@
 #include "MVVM/ViewModels/ViewModelIterators.h"
 #include "MVVM/ViewModels/OutlinerViewModel.h"
 #include "MVVM/Selection/Selection.h"
+#include "EntitySystem/Interrogation/MovieSceneInterrogationLinker.h"
 #include "Animation/AnimMontage.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "Sequencer/MovieSceneControlRigParameterSection.h"
@@ -4346,44 +4348,105 @@ void FControlRigParameterTrackEditor::AddControlKeys(
 
 bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(UObject* Object, UControlRig* InControlRig, FName RigControlName, UMovieSceneTrack* Track, UMovieSceneSection* SectionToKey, FFrameNumber EvaluateTime, FGeneratedTrackKeys& GeneratedTotalKeys, float Weight) const
 {
+	using namespace UE::MovieScene;
+
+	// Start off with stable names for population since we shouldn't encounter any duplicates
+	FControlRigParameterValues ParameterBufferValues(EControlRigParameterBufferIndexStability::Stable);
+
+	if (UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate())
+	{
+		FFrameRate TickResolution = GetSequencer()->GetFocusedTickResolution();
+		FMovieSceneEvaluationTrack EvalTrack = CastChecked<UMovieSceneControlRigParameterTrack>(Track)->GenerateTrackTemplate(Track);
+		FMovieSceneInterrogationData InterrogationData;
+		GetSequencer()->GetEvaluationTemplate().CopyActuators(InterrogationData.GetAccumulator());
+		//use the EvaluateTime to do the evaluation, may be different than the actually time we key
+		FMovieSceneContext Context(FMovieSceneEvaluationRange(EvaluateTime, GetSequencer()->GetFocusedTickResolution()));
+		EvalTrack.Interrogate(Context, InterrogationData, Object);
+		int32 ChannelIndex = 0;
+		FChannelMapInfo* pChannelIndex = nullptr;
+
+		// Add the legacy interrogated data to the parameter buffer
+		for (const FFloatInterrogationData& Val : InterrogationData.Iterate<FFloatInterrogationData>(UMovieSceneControlRigParameterSection::GetFloatInterrogationKey()))
+		{
+			ParameterBufferValues.Add(Val.ParameterName, Val.Val);
+		}
+		for (const FVector2DInterrogationData& Val : InterrogationData.Iterate<FVector2DInterrogationData>(UMovieSceneControlRigParameterSection::GetVector2DInterrogationKey()))
+		{
+			FVector3f Vector((float)Val.Val.X, (float)Val.Val.Y, 0.f);
+			ParameterBufferValues.Add(Val.ParameterName, Vector);
+		}
+		for (const FVectorInterrogationData& Val : InterrogationData.Iterate<FVectorInterrogationData>(UMovieSceneControlRigParameterSection::GetVectorInterrogationKey()))
+		{
+			FVector3f Vector((float)Val.Val.X, (float)Val.Val.Y, (float)Val.Val.Z);
+			ParameterBufferValues.Add(Val.ParameterName, Vector);
+		}
+		for (const FEulerTransformInterrogationData& Val : InterrogationData.Iterate<FEulerTransformInterrogationData>(UMovieSceneControlRigParameterSection::GetTransformInterrogationKey()))
+		{
+			ParameterBufferValues.Add(Val.ParameterName, Val.Val);
+		}
+	}
+	else
+	{
+		// Create the interrogator.
+		FSystemInterrogator Interrogator;
+		Interrogator.TrackImportedEntities(true);
+
+		TGuardValue<FEntityManager*> DebugVizGuard(GEntityManagerForDebuggingVisualizers, &Interrogator.GetLinker()->EntityManager);
+
+
+		// Run an interrogation on the track at the specified time.
+		FInterrogationKey InterrogationKey(FInterrogationKey::Default());
+		FInterrogationChannel InterrogationChannel = Interrogator.AllocateChannel(InControlRig, FMovieScenePropertyBinding());
+		InterrogationKey.Channel = InterrogationChannel;
+		Interrogator.ImportTrack(Track, InterrogationChannel);
+
+		Interrogator.AddInterrogation(EvaluateTime);
+		Interrogator.Update();
+
+		// Find the CR System
+		UMovieSceneControlRigParameterEvaluatorSystem* ControlRigSystem   = Interrogator.GetLinker()->FindSystem<UMovieSceneControlRigParameterEvaluatorSystem>();
+		const FControlRigParameterBuffer*              ParameterBufferPtr = ControlRigSystem ? ControlRigSystem->FindParameters(CastChecked<UMovieSceneControlRigParameterTrack>(Track)) : nullptr;
+
+		if (!ensure(ParameterBufferPtr))
+		{
+			return false;
+		}
+
+		ParameterBufferValues = ParameterBufferPtr->Values;
+	}
+
+	// Make searching faster by hashing the values
+	ParameterBufferValues.OptimizeForLookup();
+
 	FFrameRate TickResolution = GetSequencer()->GetFocusedTickResolution();
-	FMovieSceneEvaluationTrack EvalTrack = CastChecked<UMovieSceneControlRigParameterTrack>(Track)->GenerateTrackTemplate(Track);
 
-	FMovieSceneInterrogationData InterrogationData;
-	GetSequencer()->GetEvaluationTemplate().CopyActuators(InterrogationData.GetAccumulator());
-
-	//use the EvaluateTime to do the evaluation, may be different than the actually time we key
-	FMovieSceneContext Context(FMovieSceneEvaluationRange(EvaluateTime, GetSequencer()->GetFocusedTickResolution()));
-	EvalTrack.Interrogate(Context, InterrogationData, Object);
 	TArray<FRigControlElement*> Controls = InControlRig->AvailableControls();
 	UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(SectionToKey);
 	FMovieSceneChannelProxy& Proxy = SectionToKey->GetChannelProxy();
-	int32 ChannelIndex = 0;
-	FChannelMapInfo* pChannelIndex = nullptr;
+
 	for (FRigControlElement* ControlElement : Controls)
 	{
 		if (!InControlRig->GetHierarchy()->IsAnimatable(ControlElement))
 		{
 			continue;
 		}
+
+		FName ControlName = ControlElement->GetFName();
+		const FChannelMapInfo* pChannelIndex = Section->ControlChannelMap.Find(ControlName);
+		if (!pChannelIndex || pChannelIndex->GeneratedKeyIndex == INDEX_NONE)
+		{
+			continue;
+		}
+
 		switch (ControlElement->Settings.ControlType)
 		{
 		case ERigControlType::Float:
 		case ERigControlType::ScaleFloat:
 		{
-			for (const FFloatInterrogationData& Val : InterrogationData.Iterate<FFloatInterrogationData>(UMovieSceneControlRigParameterSection::GetFloatInterrogationKey()))
+			float Value = 0.f;
+			if (ParameterBufferValues.Find<float>(ControlName, Value))
 			{
-				if ((Val.ParameterName == ControlElement->GetFName()))
-				{
-					pChannelIndex = Section->ControlChannelMap.Find(ControlElement->GetFName());
-					if (pChannelIndex && pChannelIndex->GeneratedKeyIndex != INDEX_NONE)
-					{
-						ChannelIndex = pChannelIndex->GeneratedKeyIndex;
-						float FVal = (float)Val.Val;
-						GeneratedTotalKeys[ChannelIndex]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void *)&FVal, Weight);
-					}
-					break;
-				}
+				GeneratedTotalKeys[pChannelIndex->GeneratedKeyIndex]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void *)&Value, Weight);
 			}
 			break;
 		}
@@ -4396,21 +4459,11 @@ bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(U
 		}
 		case ERigControlType::Vector2D:
 		{
-			for (const FVector2DInterrogationData& Val : InterrogationData.Iterate<FVector2DInterrogationData>(UMovieSceneControlRigParameterSection::GetVector2DInterrogationKey()))
+			FVector3f Value;
+			if (ParameterBufferValues.Find(ControlName, Value))
 			{
-				if ((Val.ParameterName == ControlElement->GetFName()))
-				{
-					pChannelIndex = Section->ControlChannelMap.Find(ControlElement->GetFName());
-					if (pChannelIndex && pChannelIndex->GeneratedKeyIndex != INDEX_NONE)
-					{
-						ChannelIndex = pChannelIndex->GeneratedKeyIndex;
-						float FVal = (float)Val.Val.X;
-						GeneratedTotalKeys[ChannelIndex]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void *)&FVal, Weight);
-						FVal = (float)Val.Val.Y;
-						GeneratedTotalKeys[ChannelIndex + 1]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void *)&FVal, Weight);
-					}
-					break;
-				}
+				GeneratedTotalKeys[pChannelIndex->GeneratedKeyIndex  ]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void *)&Value.X, Weight);
+				GeneratedTotalKeys[pChannelIndex->GeneratedKeyIndex+1]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void *)&Value.Y, Weight);
 			}
 			break;
 		}
@@ -4418,23 +4471,12 @@ bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(U
 		case ERigControlType::Scale:
 		case ERigControlType::Rotator:
 		{
-			for (const FVectorInterrogationData& Val : InterrogationData.Iterate<FVectorInterrogationData>(UMovieSceneControlRigParameterSection::GetVectorInterrogationKey()))
+			FVector3f Value;
+			if (ParameterBufferValues.Find(ControlName, Value))
 			{
-				if ((Val.ParameterName == ControlElement->GetFName()))
-				{
-					pChannelIndex = Section->ControlChannelMap.Find(ControlElement->GetFName());
-					if (pChannelIndex && pChannelIndex->GeneratedKeyIndex != INDEX_NONE)
-					{
-						ChannelIndex = pChannelIndex->GeneratedKeyIndex;
-						float FVal = (float)Val.Val.X;
-						GeneratedTotalKeys[ChannelIndex]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&FVal, Weight);
-						FVal = (float)Val.Val.Y;
-						GeneratedTotalKeys[ChannelIndex + 1]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&FVal, Weight);
-						FVal = (float)Val.Val.Z;
-						GeneratedTotalKeys[ChannelIndex + 2]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&FVal, Weight);			
-					}
-					break;
-				}
+				GeneratedTotalKeys[pChannelIndex->GeneratedKeyIndex  ]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void *)&Value.X, Weight);
+				GeneratedTotalKeys[pChannelIndex->GeneratedKeyIndex+1]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void *)&Value.Y, Weight);
+				GeneratedTotalKeys[pChannelIndex->GeneratedKeyIndex+2]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void *)&Value.Z, Weight);
 			}
 			break;
 		}
@@ -4443,46 +4485,36 @@ bool FControlRigParameterTrackEditor::ModifyOurGeneratedKeysByCurrentAndWeight(U
 		case ERigControlType::TransformNoScale:
 		case ERigControlType::EulerTransform:
 		{
-			for (const FEulerTransformInterrogationData& Val : InterrogationData.Iterate<FEulerTransformInterrogationData>(UMovieSceneControlRigParameterSection::GetTransformInterrogationKey()))
+
+			FEulerTransform Value;
+			if (ParameterBufferValues.Find(ControlName, Value))
 			{
+				FVector3f  CurrentPos(Value.GetLocation());
+				FRotator3f CurrentRot(Value.Rotator());
 
-				if ((Val.ParameterName == ControlElement->GetFName()))
+				int32 ChannelIndex = pChannelIndex->bDoesHaveSpace ? pChannelIndex->GeneratedKeyIndex + 1 : pChannelIndex->GeneratedKeyIndex;
+
+				GeneratedTotalKeys[ChannelIndex]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentPos.X, Weight);
+				GeneratedTotalKeys[ChannelIndex + 1]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentPos.Y, Weight);
+				GeneratedTotalKeys[ChannelIndex + 2]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentPos.Z, Weight);
+
+				GeneratedTotalKeys[ChannelIndex + 3]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentRot.Roll, Weight);
+				GeneratedTotalKeys[ChannelIndex + 4]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentRot.Pitch, Weight);
+				GeneratedTotalKeys[ChannelIndex + 5]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentRot.Yaw, Weight);
+
+				if (ControlElement->Settings.ControlType == ERigControlType::Transform || ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
 				{
-					pChannelIndex = Section->ControlChannelMap.Find(ControlElement->GetFName());
-					if (pChannelIndex && pChannelIndex->GeneratedKeyIndex != INDEX_NONE)
-					{
-						ChannelIndex = pChannelIndex->GeneratedKeyIndex;
-
-						if (pChannelIndex->bDoesHaveSpace)
-						{
-							++ChannelIndex;
-						}
-						
-						FVector3f CurrentPos = (FVector3f)Val.Val.GetLocation();
-						FRotator3f CurrentRot = FRotator3f(Val.Val.Rotator());
-						GeneratedTotalKeys[ChannelIndex]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentPos.X, Weight);
-						GeneratedTotalKeys[ChannelIndex + 1]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentPos.Y, Weight);
-						GeneratedTotalKeys[ChannelIndex + 2]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentPos.Z, Weight);
-
-						GeneratedTotalKeys[ChannelIndex + 3]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentRot.Roll, Weight);
-						GeneratedTotalKeys[ChannelIndex + 4]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentRot.Pitch, Weight);
-						GeneratedTotalKeys[ChannelIndex + 5]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentRot.Yaw, Weight);
-
-						if (ControlElement->Settings.ControlType == ERigControlType::Transform || ControlElement->Settings.ControlType == ERigControlType::EulerTransform)
-						{
-							FVector3f CurrentScale = (FVector3f)Val.Val.GetScale3D();
-							GeneratedTotalKeys[ChannelIndex + 6]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentScale.X, Weight);
-							GeneratedTotalKeys[ChannelIndex + 7]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentScale.Y, Weight);
-							GeneratedTotalKeys[ChannelIndex + 8]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentScale.Z, Weight);
-						}
-					}
-					break;
+					FVector3f CurrentScale(Value.GetScale3D());
+					GeneratedTotalKeys[ChannelIndex + 6]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentScale.X, Weight);
+					GeneratedTotalKeys[ChannelIndex + 7]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentScale.Y, Weight);
+					GeneratedTotalKeys[ChannelIndex + 8]->ModifyByCurrentAndWeight(Proxy, EvaluateTime, (void*)&CurrentScale.Z, Weight);
 				}
 			}
 			break;
 		}
 		}
 	}
+
 	return true;
 }
 

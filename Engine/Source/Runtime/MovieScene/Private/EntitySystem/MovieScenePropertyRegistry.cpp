@@ -5,6 +5,7 @@
 #include "UObject/Class.h"
 #include "UObject/Object.h"
 #include "EntitySystem/MovieScenePropertyBinding.h"
+#include "EntitySystem/MovieSceneInitialValueSystem.h"
 #include "MovieSceneCommonHelpers.h"
 
 
@@ -207,6 +208,20 @@ TOptional<FResolvedProperty> FPropertyRegistry::ResolveProperty(UObject* Object,
 	return FResolvedProperty(TInPlaceType<TSharedPtr<FTrackInstancePropertyBindings>>(), SlowBindings);
 }
 
+
+void FPropertyDefinition::SetupInitialValueProcessor() const
+{
+	if (InitialValueType)
+	{
+		TSharedPtr<IInitialValueProcessor> InitialValueProcessor = Handler->MakeInitialValueProcessor(*this);
+		if (InitialValueProcessor)
+		{
+			FEntityComponentFilter Filter;
+			InitialValueProcessor->PopulateFilter(Filter);
+			UMovieSceneInitialValueSystem::RegisterProcessor(InitialValueType, MoveTemp(InitialValueProcessor), MoveTemp(Filter));
+		}
+	}
+}
 
 } // namespace MovieScene
 } // namespace UE

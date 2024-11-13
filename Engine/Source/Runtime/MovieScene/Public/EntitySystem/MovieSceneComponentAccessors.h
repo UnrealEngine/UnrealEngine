@@ -51,9 +51,17 @@ struct FWriteAccess : FComponentAccess
 struct FOptionalComponentAccess
 {
 	FComponentTypeID ComponentType;
+	FComponentTypeIDFilter Condition;
 
-	FORCEINLINE void PreLockComponentData(const FEntityAllocation* Allocation, FPreLockedDataPtr* PrelockedComponentData) const
+	FORCEINLINE void PreLockComponentData(FEntityAllocationIteratorItem Item, FPreLockedDataPtr* PrelockedComponentData) const
 	{
+		if (!Condition.Passes(Item.GetAllocationType()))
+		{
+			return;
+		}
+
+		const FEntityAllocation* Allocation = Item.GetAllocation();
+
 		const FComponentHeader* Header = Allocation->FindComponentHeader(ComponentType);
 		if (Header)
 		{
@@ -64,11 +72,11 @@ struct FOptionalComponentAccess
 };
 struct FOptionalReadAccess : FOptionalComponentAccess
 {
-	FOptionalReadAccess(FComponentTypeID InComponentType) : FOptionalComponentAccess{ InComponentType } {}
+	FOptionalReadAccess(FComponentTypeID InComponentType, FComponentTypeIDFilter InConditionType = FComponentTypeIDFilter()) : FOptionalComponentAccess{ InComponentType, InConditionType } {}
 };
 struct FOptionalWriteAccess : FOptionalComponentAccess
 {
-	FOptionalWriteAccess(FComponentTypeID InComponentType) : FOptionalComponentAccess{ InComponentType } {}
+	FOptionalWriteAccess(FComponentTypeID InComponentType, FComponentTypeIDFilter InConditionType = FComponentTypeIDFilter()) : FOptionalComponentAccess{ InComponentType, InConditionType } {}
 };
 
 
@@ -95,7 +103,39 @@ struct FEntityIDAccess
 	}
 };
 
+struct FFilterMatchPassthrough
+{
+	using AccessType = bool;
+	//static constexpr int32 PreLockedDataNum = 1;
 
+	FORCEINLINE void PreLockComponentData(FEntityAllocationIteratorItem Item, FPreLockedDataPtr* PrelockedComponentData) const
+	{
+		// Must be relative to the base allocation ptr
+		const bool bFilterMatch = Filter.Match(Item.GetAllocationType());
+
+		// We abuse the pointer here by using either the allocation ptr itself as 'true' and a nullptr as 'false'
+		if (bFilterMatch)
+		{
+			PrelockedComponentData->Reset(nullptr);
+		}
+		else
+		{
+			const FEntityAllocation* Allocation = Item.GetAllocation();
+			PrelockedComponentData->Reset(Allocation, Allocation);
+		}
+	}
+	FORCEINLINE bool ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
+	{
+		return Ptr->Resolve<FEntityAllocation>(Allocation) != nullptr;
+	}
+
+	FORCEINLINE bool LockComponentData(FEntityAllocationIteratorItem Item, FEntityAllocationWriteContext WriteContext) const
+	{
+		return Filter.Match(Item.GetAllocationType());
+	}
+
+	FEntityComponentFilter Filter;
+};
 
 template<typename T>
 struct TReadAccess : FReadAccess
@@ -147,12 +187,21 @@ struct FErasedOptionalReadAccess : FReadAccess
 {
 	static constexpr int32 PreLockedDataNum = 1;
 
-	FErasedOptionalReadAccess(FComponentTypeID InComponentTypeID)
+	FComponentTypeIDFilter Condition;
+
+	FErasedOptionalReadAccess(FComponentTypeID InComponentTypeID, FComponentTypeIDFilter InCondition)
 		: FReadAccess{ InComponentTypeID }
+		, Condition(InCondition)
 	{}
 
-	FORCEINLINE void PreLockComponentData(const FEntityAllocation* Allocation, FPreLockedDataPtr* PrelockedComponentData) const
+	FORCEINLINE void PreLockComponentData(FEntityAllocationIteratorItem Item, FPreLockedDataPtr* PrelockedComponentData) const
 	{
+		if (!Condition.Passes(Item.GetAllocationType()))
+		{
+			return;
+		}
+
+		const FEntityAllocation* Allocation = Item.GetAllocation();
 		const FComponentHeader* Header = Allocation->FindComponentHeader(ComponentType);
 		if (Header)
 		{
@@ -165,9 +214,14 @@ struct FErasedOptionalReadAccess : FReadAccess
 		// Resolve using the same base ptr as PreLockComponentData
 		return FReadErasedOptional(Ptr->Resolve<const FComponentHeader>(Allocation));
 	}
-	FORCEINLINE FOptionalComponentReader LockComponentData(const FEntityAllocation* Allocation, FEntityAllocationWriteContext WriteContext) const
+	FORCEINLINE FOptionalComponentReader LockComponentData(FEntityAllocationIteratorItem Item, FEntityAllocationWriteContext WriteContext) const
 	{
-		return Allocation->TryReadComponentsErased(ComponentType);
+		if (!Condition.Passes(Item.GetAllocationType()))
+		{
+			return FOptionalComponentReader();
+		}
+
+		return Item.GetAllocation()->TryReadComponentsErased(ComponentType);
 	}
 };
 
@@ -229,8 +283,8 @@ struct TOptionalReadAccess : FOptionalReadAccess
 	using AccessType = const T;
 	static constexpr int32 PreLockedDataNum = 1;
 
-	TOptionalReadAccess(FComponentTypeID InComponentTypeID)
-		: FOptionalReadAccess{InComponentTypeID}
+	TOptionalReadAccess(FComponentTypeID InComponentTypeID, FComponentTypeIDFilter InConditionType = FComponentTypeIDFilter())
+		: FOptionalReadAccess{InComponentTypeID, InConditionType}
 	{}
 
 	FORCEINLINE TReadOptional<T> ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
@@ -253,8 +307,8 @@ struct TOptionalWriteAccess : FOptionalWriteAccess
 	using AccessType = T;
 	static constexpr int32 PreLockedDataNum = 1;
 
-	TOptionalWriteAccess(FComponentTypeID InComponentTypeID)
-		: FOptionalWriteAccess{ InComponentTypeID }
+	TOptionalWriteAccess(FComponentTypeID InComponentTypeID, FComponentTypeIDFilter InConditionType = FComponentTypeIDFilter())
+		: FOptionalWriteAccess{ InComponentTypeID, InConditionType }
 	{}
 
 	FORCEINLINE TWriteOptional<T> ResolvePreLockedComponentData(const FEntityAllocation* Allocation, const FPreLockedDataPtr* Ptr, FEntityAllocationWriteContext WriteContext) const
@@ -299,11 +353,11 @@ struct TReadOneOfAccessor
 		: ComponentTypes{ InComponentTypeIDs... }
 	{}
 
-	void PreLockComponentData(const FEntityAllocation* Allocation, FPreLockedDataPtr* PrelockedComponentData) const
+	void PreLockComponentData(FEntityAllocationIteratorItem Item, FPreLockedDataPtr* PrelockedComponentData) const
 	{
 		for (int32 Index = 0; Index < sizeof...(T); ++Index)
 		{
-			ComponentTypes[Index].PreLockComponentData(Allocation, &PrelockedComponentData[Index]);
+			ComponentTypes[Index].PreLockComponentData(Item, &PrelockedComponentData[Index]);
 		}
 	}
 
@@ -335,11 +389,11 @@ struct TReadOneOrMoreOfAccessor
 		: ComponentTypes{ InComponentTypeIDs... }
 	{}
 
-	void PreLockComponentData(const FEntityAllocation* Allocation, FPreLockedDataPtr* PrelockedComponentData) const
+	void PreLockComponentData(FEntityAllocationIteratorItem Item, FPreLockedDataPtr* PrelockedComponentData) const
 	{
 		for (int32 Index = 0; Index < sizeof...(T); ++Index)
 		{
-			ComponentTypes[Index].PreLockComponentData(Allocation, &PrelockedComponentData[Index]);
+			ComponentTypes[Index].PreLockComponentData(Item, &PrelockedComponentData[Index]);
 		}
 	}
 
@@ -360,6 +414,9 @@ struct TReadOneOrMoreOfAccessor
 
 
 inline void AddAccessorToFilter(const FEntityIDAccess*, FEntityComponentFilter* OutFilter)
+{
+}
+inline void AddAccessorToFilter(const FFilterMatchPassthrough*, FEntityComponentFilter* OutFilter)
 {
 }
 inline void AddAccessorToFilter(const FComponentAccess* In, FEntityComponentFilter* OutFilter)
@@ -542,9 +599,23 @@ bool HasBeenWrittenToSince(const TReadOneOrMoreOfAccessor<T...>* In, FEntityAllo
 	return bAnyWrittenTo;
 }
 
+template<typename T>
+auto GetComponentAtIndex(T* InAccessor, int32 Index)
+	-> decltype(DeclVal<T>().ComponentAtIndex(0))
+{
+	return InAccessor->ComponentAtIndex(Index);
+}
 
+inline bool GetComponentAtIndex(const bool* BoolPassthrough, int32 Index)
+{
+	return *BoolPassthrough;
+}
 
 inline bool IsAccessorValid(const FEntityIDAccess*)
+{
+	return true;
+}
+inline bool IsAccessorValid(const FFilterMatchPassthrough*)
 {
 	return true;
 }

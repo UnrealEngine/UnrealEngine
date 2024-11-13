@@ -1900,6 +1900,11 @@ struct TControlRigParameterActuatorTransform : TMovieSceneBlendingActuator<FCont
 
 void FMovieSceneControlRigParameterTemplate::Evaluate(const FMovieSceneEvaluationOperand& Operand, const FMovieSceneContext& Context, const FPersistentEvaluationData& PersistentData, FMovieSceneExecutionTokens& ExecutionTokens) const
 {
+	if (!UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate())
+	{
+		return;
+	}
+
 	const FFrameTime Time = Context.GetTime();
 
 	const UMovieSceneControlRigParameterSection* Section = Cast<UMovieSceneControlRigParameterSection>(GetSourceSection());
@@ -2439,6 +2444,11 @@ FMovieSceneAnimTypeID FMovieSceneControlRigParameterTemplate::GetAnimTypeID()
 void FMovieSceneControlRigParameterTemplate::Interrogate(const FMovieSceneContext& Context, FMovieSceneInterrogationData& Container, UObject* BindingOverride) const
 {
 	MOVIESCENE_DETAILED_SCOPE_CYCLE_COUNTER(MovieSceneEval_ControlRigTemplateParameter_Evaluate)
+
+	if (!UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate())
+	{
+		return;
+	}
 
 	const FFrameTime Time = Context.GetTime();
 

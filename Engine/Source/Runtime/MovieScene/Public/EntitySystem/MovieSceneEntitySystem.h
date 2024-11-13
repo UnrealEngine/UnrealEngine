@@ -215,6 +215,13 @@ public:
 	 */
 	MOVIESCENE_API void Disable();
 
+
+	/**
+	 * Checks whether custom task sheduling is enabled or not
+	 * @see FEntitySystemScheduler
+	 */
+	MOVIESCENE_API static bool IsCustomSchedulingEnabled();
+
 protected:
 
 	MOVIESCENE_API virtual bool IsReadyForFinishDestroy() override;

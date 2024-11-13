@@ -773,6 +773,8 @@ public:
 
 		FComponentTypeID Ignored;
 
+		FComponentTypeID ExternalBlending;
+
 		FComponentTypeID AlwaysCacheInitialValue;
 
 		FComponentTypeID DontOptimizeConstants;

@@ -90,6 +90,11 @@ struct FPropertyDefinition
 		return MetaDataTypes[Index].ReinterpretCast<T>();
 	}
 
+	/**
+	 * Sets up an initial value processor for this property type
+	 */
+	MOVIESCENE_API void SetupInitialValueProcessor() const;
+
 	/** Pointer to a custom getter/setter registry for short circuiting the UObject VM. Must outlive this definitions lifetime (usually these are static or singletons) */
 	ICustomPropertyRegistration* CustomPropertyRegistration = nullptr;
 

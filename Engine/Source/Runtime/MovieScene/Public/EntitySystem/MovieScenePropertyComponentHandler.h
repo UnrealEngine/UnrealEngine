@@ -45,39 +45,53 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 	TSortedMap<FInterrogationChannel, StorageType> ValuesByChannel;
 
 	FBuiltInComponentTypes* BuiltInComponents;
-	IInterrogationExtension* Interrogation;
-	const FPropertyDefinition* PropertyDefinition;
+
+	ICustomPropertyRegistration* CustomPropertyRegistration;
+	TComponentTypeID<StorageType> InitialValueType;
+	TTuple<TComponentTypeID<MetaDataTypes>...> MetaDataComponents;
 	FCustomAccessorView CustomAccessors;
 
-	FEntityAllocationWriteContext WriteContext;
+	// Transient properties reset on each usage.
+	IInterrogationExtension* Interrogation;
 	TPropertyValueStorage<PropertyTraits>* CacheStorage;
 
-	TInitialValueProcessorImpl()
-		: WriteContext(FEntityAllocationWriteContext::NewAllocation())
-	{
-		BuiltInComponents = FBuiltInComponentTypes::Get();
+	FEntityAllocationWriteContext WriteContext;
 
+	TInitialValueProcessorImpl(
+		TComponentTypeID<StorageType> InInitialValueType,
+		TArrayView<const FComponentTypeID> InMetaDataComponents,
+		ICustomPropertyRegistration* InCustomPropertyRegistration
+	)
+		: BuiltInComponents(FBuiltInComponentTypes::Get())
+		, CustomPropertyRegistration(InCustomPropertyRegistration)
+		, InitialValueType(InInitialValueType)
+		, MetaDataComponents(InMetaDataComponents[MetaDataIndices].ReinterpretCast<MetaDataTypes>()...)
+		, WriteContext(FEntityAllocationWriteContext::NewAllocation())
+	{
 		Interrogation = nullptr;
 		CacheStorage = nullptr;
 	}
 
-	virtual void Initialize(UMovieSceneEntitySystemLinker* Linker, const FPropertyDefinition* Definition, FInitialValueCache* InitialValueCache) override
+	virtual void Initialize(UMovieSceneEntitySystemLinker* Linker, FInitialValueCache* InitialValueCache) override
 	{
-		PropertyDefinition = Definition;
 		Interrogation = Linker->FindExtension<IInterrogationExtension>();
 		WriteContext  = FEntityAllocationWriteContext(Linker->EntityManager);
 
-		check(PropertyDefinition->MetaDataTypes.Num() == PropertyTraits::MetaDataType::Num);
-
-		if (PropertyDefinition->CustomPropertyRegistration)
+		if (CustomPropertyRegistration)
 		{
-			CustomAccessors = PropertyDefinition->CustomPropertyRegistration->GetAccessors();
+			CustomAccessors = CustomPropertyRegistration->GetAccessors();
 		}
 
 		if (InitialValueCache)
 		{
-			CacheStorage = InitialValueCache->GetStorage<PropertyTraits>(Definition->InitialValueType);
+			CacheStorage = InitialValueCache->GetStorage<PropertyTraits>(InitialValueType);
 		}
+	}
+
+	virtual void PopulateFilter(FEntityComponentFilter& OutFilter) const override
+	{
+		// These initializers must have bound objects
+		OutFilter.All({ BuiltInComponents->BoundObject });
 	}
 
 	virtual void Process(const FEntityAllocation* Allocation, const FComponentMask& AllocationType) override
@@ -101,18 +115,17 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 		ValuesByChannel.Empty();
 		Interrogation = nullptr;
 		CacheStorage = nullptr;
-		CustomAccessors = FCustomAccessorView();
 	}
 
 	void VisitAllocation(const FEntityAllocation* Allocation)
 	{
 		const int32 Num = Allocation->Num();
 
-		TComponentWriter<StorageType> InitialValues = Allocation->WriteComponents(PropertyDefinition->InitialValueType.ReinterpretCast<StorageType>(), WriteContext);
+		TComponentWriter<StorageType> InitialValues = Allocation->WriteComponents(InitialValueType, WriteContext);
 		TComponentReader<UObject*>    BoundObjects  = Allocation->ReadComponents(BuiltInComponents->BoundObject);
 
 		TTuple< TComponentReader<MetaDataTypes>... > MetaData(
-			Allocation->ReadComponents(PropertyDefinition->GetMetaDataComponent<MetaDataTypes>(MetaDataIndices))...
+			Allocation->ReadComponents(MetaDataComponents.template Get<MetaDataIndices>())...
 		);
 
 		if (TOptionalComponentReader<FCustomPropertyIndex> CustomIndices = Allocation->TryReadComponents(BuiltInComponents->CustomPropertyIndex))
@@ -148,11 +161,11 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 		const int32 Num = Allocation->Num();
 
 		TComponentWriter<FInitialValueIndex> InitialValueIndices = Allocation->WriteComponents(BuiltInComponents->InitialValueIndex, WriteContext);
-		TComponentWriter<StorageType>        InitialValues       = Allocation->WriteComponents(PropertyDefinition->InitialValueType.ReinterpretCast<StorageType>(), WriteContext);
+		TComponentWriter<StorageType>        InitialValues       = Allocation->WriteComponents(InitialValueType, WriteContext);
 		TComponentReader<UObject*>           BoundObjects        = Allocation->ReadComponents(BuiltInComponents->BoundObject);
 
 		TTuple< TComponentReader<MetaDataTypes>... > MetaData(
-			Allocation->ReadComponents(PropertyDefinition->GetMetaDataComponent<MetaDataTypes>(MetaDataIndices))...
+			Allocation->ReadComponents(MetaDataComponents.template Get<MetaDataIndices>())...
 		);
 
 		if (TOptionalComponentReader<FCustomPropertyIndex> CustomIndices = Allocation->TryReadComponents(BuiltInComponents->CustomPropertyIndex))
@@ -223,11 +236,11 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 	{
 		const int32 Num = Allocation->Num();
 
-		TComponentWriter<StorageType>       InitialValues = Allocation->WriteComponents(PropertyDefinition->InitialValueType.ReinterpretCast<StorageType>(), WriteContext);
+		TComponentWriter<StorageType>       InitialValues = Allocation->WriteComponents(InitialValueType, WriteContext);
 		TComponentReader<FInterrogationKey> OutputKeys    = Allocation->ReadComponents(BuiltInComponents->Interrogation.OutputKey);
 
 		TTuple< TComponentReader<MetaDataTypes>... > MetaData(
-			Allocation->ReadComponents(PropertyDefinition->GetMetaDataComponent<MetaDataTypes>(MetaDataIndices))...
+			Allocation->ReadComponents(MetaDataComponents.template Get<MetaDataIndices>())...
 		);
 
 		const FSparseInterrogationChannelInfo& SparseChannelInfo = Interrogation->GetSparseChannelInfo();
@@ -301,7 +314,18 @@ struct TInitialValueProcessorImpl<PropertyTraits, TPropertyMetaData<MetaDataType
 
 template<typename PropertyTraits>
 struct TInitialValueProcessor : TInitialValueProcessorImpl<PropertyTraits, typename PropertyTraits::MetaDataType, TMakeIntegerSequence<int, PropertyTraits::MetaDataType::Num>>
-{};
+{
+	using Super = TInitialValueProcessorImpl<PropertyTraits, typename PropertyTraits::MetaDataType, TMakeIntegerSequence<int, PropertyTraits::MetaDataType::Num>>;
+
+	TInitialValueProcessor() = delete;
+
+	TInitialValueProcessor(
+		TComponentTypeID<typename PropertyTraits::StorageType> InInitialValueType,
+		TArrayView<const FComponentTypeID> InMetaDataComponents,
+		ICustomPropertyRegistration* InCustomPropertyRegistration
+	) : Super(InInitialValueType, InMetaDataComponents, InCustomPropertyRegistration)
+	{}
+};
 
 template<typename T, typename U = decltype(T::bIsComposite)>
 constexpr bool IsCompositePropertyTraits(T*)
@@ -424,10 +448,13 @@ struct TPropertyComponentHandlerImpl<PropertyTraits, TPropertyMetaData<MetaDataT
 		}
 	}
 
-	virtual IInitialValueProcessor* GetInitialValueProcessor() override
+	virtual TSharedPtr<IInitialValueProcessor> MakeInitialValueProcessor(const FPropertyDefinition& Definition) override
 	{
-		static TInitialValueProcessor<PropertyTraits> Processor;
-		return &Processor;
+		return MakeShared<TInitialValueProcessor<PropertyTraits>>(
+			Definition.InitialValueType.ReinterpretCast<StorageType>(),
+			Definition.MetaDataTypes,
+			Definition.CustomPropertyRegistration
+			);
 	}
 
 	virtual void RecomposeBlendOperational(const FPropertyDefinition& PropertyDefinition, TArrayView<const FPropertyCompositeDefinition> Composites, const FValueDecompositionParams& InParams, UMovieSceneBlenderSystem* Blender, FConstPropertyComponentView InCurrentValue, FPropertyComponentArrayView OutResult) override
@@ -653,12 +680,14 @@ struct TPropertyDefinitionBuilder
 	void Commit()
 	{
 		Definition->Handler = TPropertyComponentHandler<PropertyTraits, typename PropertyTraits::StorageType>();
+		Definition->SetupInitialValueProcessor();
 	}
 
 	template<typename HandlerType>
 	void Commit(HandlerType&& InHandler)
 	{
 		Definition->Handler = Forward<HandlerType>(InHandler);
+		Definition->SetupInitialValueProcessor();
 	}
 
 protected:
@@ -744,12 +773,14 @@ struct TCompositePropertyDefinitionBuilder
 	void Commit()
 	{
 		Definition->Handler = TPropertyComponentHandler<PropertyTraits, Composites...>();
+		Definition->SetupInitialValueProcessor();
 	}
 	
 	template<typename HandlerType>
 	void Commit(HandlerType&& InHandler)
 	{
 		Definition->Handler = Forward<HandlerType>(InHandler);
+		Definition->SetupInitialValueProcessor();
 	}
 
 private:

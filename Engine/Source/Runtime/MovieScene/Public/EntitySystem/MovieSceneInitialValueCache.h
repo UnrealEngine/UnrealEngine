@@ -211,6 +211,23 @@ struct TPropertyValueStorage : IPropertyValueStorage
 
 
 	/**
+	 * Add a cached value for the specified object and a propertypath, returning a unique index for the value
+	 * @note: Value must not have been cached previously - doing so will result in a failed assertion
+	 *
+	 * @param BoundObject            The object instance to cache the property from.
+	 * @param InValue                The value to cache
+	 * @param PropertyPath           The path of the property
+	 * @return A tuple containing the cached value and its index
+	 */
+	FInitialValueIndex AddInitialValue(UObject* BoundObject, const StorageType& InValue, const FName& PropertyPath)
+	{
+		FKeyType Key{ FObjectKey(BoundObject), FPropertyKey(TInPlaceType<FName>(), PropertyPath)};
+
+		return AddInitialValue(Key, InValue);
+	}
+
+
+	/**
 	 * Find an initial value index given its object and fast ptr offset
 	 */
 	TOptional<FInitialValueIndex> FindPropertyIndex(UObject* BoundObject, uint16 ResolvedPropertyOffset)

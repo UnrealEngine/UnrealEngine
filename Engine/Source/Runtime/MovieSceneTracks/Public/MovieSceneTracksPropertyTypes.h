@@ -46,6 +46,33 @@ struct FFloatIntermediateVector
 	FFloatIntermediateVector(double InX, double InY, double InZ, double InW)
 		: X(InX), Y(InY), Z(InZ), W(InW)
 	{}
+
+	FVector2f AsVector2f() const
+	{
+		return FVector2f(static_cast<float>(X), static_cast<float>(Y));
+	}
+	FVector2d AsVector2d() const
+	{
+		return FVector2d(X, Y);
+	}
+
+	FVector3f AsVector3f() const
+	{
+		return FVector3f(static_cast<float>(X), static_cast<float>(Y), static_cast<float>(Z));
+	}
+	FVector3d AsVector3d() const
+	{
+		return FVector3d(X, Y, Z);
+	}
+
+	FVector4f AsVector4f() const
+	{
+		return FVector4f(static_cast<float>(X), static_cast<float>(Y), static_cast<float>(Z), static_cast<float>(W));
+	}
+	FVector4d AsVector4d() const
+	{
+		return FVector4d(X, Y, Z, W);
+	}
 };
 struct FDoubleIntermediateVector
 {
@@ -176,6 +203,10 @@ struct FIntermediate3DTransform
 	FVector GetScale() const
 	{
 		return FVector(S_X, S_Y, S_Z);
+	}
+	FEulerTransform AsEuler() const
+	{
+		return FEulerTransform(GetTranslation(), GetRotation(), GetScale());
 	}
 
 	MOVIESCENETRACKS_API void ApplyTo(USceneComponent* SceneComponent) const;

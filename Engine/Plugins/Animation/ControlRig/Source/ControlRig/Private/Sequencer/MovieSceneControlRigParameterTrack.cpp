@@ -4,6 +4,7 @@
 #include "Compilation/MovieSceneCompilerRules.h"
 #include "Evaluation/MovieSceneEvaluationTrack.h"
 #include "MovieSceneCommonHelpers.h"
+#include "EntitySystem/MovieSceneEntitySystem.h"
 #include "Sequencer/MovieSceneControlRigParameterTemplate.h"
 #include "MovieScene.h"
 #include "MovieSceneTimeHelpers.h"
@@ -12,6 +13,7 @@
 #include "Rigs/RigHierarchyController.h"
 #include "UObject/Package.h"
 #include "Async/Async.h"
+#include "Sequencer/MovieSceneControlRigSystem.h"
 
 #if WITH_EDITOR
 #include "ScopedTransaction.h"
@@ -20,6 +22,32 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneControlRigParameterTrack)
 
 #define LOCTEXT_NAMESPACE "MovieSceneParameterControlRigTrack"
+
+namespace UE::MovieScene
+{
+	bool GUseLegacyControlRigTemplate = true;
+	FAutoConsoleVariableRef CVarUseLegacyControlRigTemplate(
+		TEXT("ControlRig.UseLegacySequencerTemplate"),
+		GUseLegacyControlRigTemplate,
+		TEXT("(Default: true) Specifies whether to use legacy template evaluation for control rig tracks in Sequencer."),
+		ECVF_Default
+	);
+
+	bool GCanUseLegacyControlRigTemplate = true;
+	FAutoConsoleVariableRef CVarCanUseLegacyControlRigTemplate(
+		TEXT("ControlRig.CanUseLegacySequencerTemplate"),
+		GCanUseLegacyControlRigTemplate,
+		TEXT("(Default: true) Specifies whether control rig tracks compile their legacy template as a back up. When disabled, ControlRig.UseLegacySequencerTemplate has no effect."),
+		ECVF_Default
+	);
+
+} // namespace UE::MovieScene
+
+bool UMovieSceneControlRigParameterTrack::ShouldUseLegacyTemplate()
+{
+	// We use the legacy template if we were asked to, or if we're not using the custom scheduler (since the code is not implemented there....)
+	return UE::MovieScene::GUseLegacyControlRigTemplate || !UMovieSceneEntitySystem::IsCustomSchedulingEnabled();
+}
 
 FColor UMovieSceneControlRigParameterTrack::AbsoluteRigTrackColor = FColor(65, 89, 194, 65);
 FColor UMovieSceneControlRigParameterTrack::LayeredRigTrackColor = FColor(173, 151, 114);
@@ -44,7 +72,10 @@ UMovieSceneControlRigParameterTrack::UMovieSceneControlRigParameterTrack(const F
 	SupportedBlendTypes = FMovieSceneBlendTypeField::None();
 	SupportedBlendTypes.Add(EMovieSceneBlendType::Additive);
 	SupportedBlendTypes.Add(EMovieSceneBlendType::Absolute);
-	SupportedBlendTypes.Add(EMovieSceneBlendType::Override);
+	if (ShouldUseLegacyTemplate() == false)
+	{
+		SupportedBlendTypes.Add(EMovieSceneBlendType::Override);
+	}
 }
 
 void UMovieSceneControlRigParameterTrack::BeginDestroy()
@@ -56,9 +87,15 @@ void UMovieSceneControlRigParameterTrack::BeginDestroy()
 	}
 }
 
+// UMovieSceneTrack interface
 FMovieSceneEvalTemplatePtr UMovieSceneControlRigParameterTrack::CreateTemplateForSection(const UMovieSceneSection& InSection) const
 {
-	return FMovieSceneControlRigParameterTemplate(*CastChecked<UMovieSceneControlRigParameterSection>(&InSection), *this);
+	if (UE::MovieScene::GCanUseLegacyControlRigTemplate)
+	{
+		return FMovieSceneControlRigParameterTemplate(*CastChecked<UMovieSceneControlRigParameterSection>(&InSection), *this);
+	}
+
+	return FMovieSceneEvalTemplatePtr();
 }
 
 bool UMovieSceneControlRigParameterTrack::SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const
@@ -710,6 +747,11 @@ void UMovieSceneControlRigParameterTrack::RenameParameterName(const FName& OldPa
 
 void UMovieSceneControlRigParameterTrack::ReplaceControlRig(UControlRig* NewControlRig, bool RecreateChannels)
 {
+	if (ControlRig == NewControlRig)
+	{
+		return;
+	}
+
 	if (IsValid(ControlRig))
 	{
 		ControlRig->OnPostConstruction_AnyThread().RemoveAll(this);

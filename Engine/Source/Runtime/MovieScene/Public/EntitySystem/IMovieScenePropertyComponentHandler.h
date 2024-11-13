@@ -18,6 +18,7 @@ struct FEntityAllocation;
 struct FInitialValueCache;
 struct FPropertyDefinition;
 struct IPreAnimatedStorage;
+struct FEntityComponentFilter;
 struct FSystemSubsequentTasks;
 struct FSystemTaskPrerequisites;
 struct FValueDecompositionParams;
@@ -136,7 +137,9 @@ struct IInitialValueProcessor
 	virtual ~IInitialValueProcessor(){}
 
 	/** Initialize this processor before any allocations are visited */
-	virtual void Initialize(UMovieSceneEntitySystemLinker* Linker, const FPropertyDefinition* Definition, FInitialValueCache* InitialValueCache) = 0;
+	virtual void Initialize(UMovieSceneEntitySystemLinker* Linker, FInitialValueCache* InitialValueCache) = 0;
+	/** Populate a filter that controls whether this processor will run on a given allocation or not */
+	virtual void PopulateFilter(FEntityComponentFilter& OutFilter) const = 0;
 	/** Process all initial values for the specified allocation */
 	virtual void Process(const FEntityAllocation* Allocation, const FComponentMask& AllocationType) = 0;
 	/** Finish processing */
@@ -218,7 +221,7 @@ struct IPropertyComponentHandler
 	/**
 	 * Retrieve an initial value processor interface for this property type
 	 */
-	virtual IInitialValueProcessor* GetInitialValueProcessor() = 0;
+	virtual TSharedPtr<IInitialValueProcessor> MakeInitialValueProcessor(const FPropertyDefinition& Definition) = 0;
 };
 
 

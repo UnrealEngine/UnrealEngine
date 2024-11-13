@@ -103,11 +103,11 @@ public:
 #if UE_MOVIESCENE_ENTITY_DEBUG
 		FString InitialValueDebugName = FString(TEXT("Initial ")) + DebugName;
 
-		OutComponents.PropertyTag = NewTag(DebugName, EComponentTypeFlags::CopyToChildren);
-		NewComponentType(&OutComponents.InitialValue, *InitialValueDebugName, EComponentTypeFlags::Preserved);
+		OutComponents.PropertyTag = NewTag(DebugName, EComponentTypeFlags::CopyToChildren | EComponentTypeFlags::CopyToOutput);
+		NewComponentType(&OutComponents.InitialValue, *InitialValueDebugName, EComponentTypeFlags::Preserved | EComponentTypeFlags::MigrateToOutput);
 #else
-		OutComponents.PropertyTag = NewTag(nullptr, EComponentTypeFlags::CopyToChildren);
-		NewComponentType(&OutComponents.InitialValue, nullptr, EComponentTypeFlags::Preserved);
+		OutComponents.PropertyTag = NewTag(nullptr, EComponentTypeFlags::CopyToChildren | EComponentTypeFlags::CopyToOutput);
+		NewComponentType(&OutComponents.InitialValue, nullptr, EComponentTypeFlags::Preserved | EComponentTypeFlags::MigrateToOutput);
 #endif
 	}
 
