@@ -104,6 +104,19 @@ namespace PropertyCustomizationHelpers
 		FSimpleDelegate OnClickAction;
 	};
 
+	TSharedRef<SWidget> MakeCustomButton(const FSlateBrush* IconBrush, FSimpleDelegate OnClicked,
+		TAttribute<FText> ToolTipText, TAttribute<bool> IsEnabled, TAttribute<EVisibility> IsVisible)
+	{
+		return
+			SNew(SPropertyEditorButton)
+			.Text(ToolTipText)
+			.Image(IconBrush)
+			.OnClickAction(OnClicked)
+			.IsEnabled(IsEnabled)
+			.Visibility(IsVisible)
+			.IsFocusable(false);
+	}
+
 	TSharedRef<SWidget> MakeResetButton(FSimpleDelegate OnResetClicked, TAttribute<FText> OptionalToolTipText /*= FText()*/, TAttribute<bool> IsEnabled /*= true*/)
 	{
 		return
