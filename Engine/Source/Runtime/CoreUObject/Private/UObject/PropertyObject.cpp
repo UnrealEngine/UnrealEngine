@@ -223,8 +223,11 @@ void FObjectProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value,
 				//        to accommodate this (as it depends on finding itself as the set value)
 #endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 
-				TObjectPtr<UObject> CurrentValue(*ObjectPtr);
-				CheckValidObject(Value, CurrentValue);
+				if (!UnderlyingArchive.IsSaving())
+				{
+					TObjectPtr<UObject> CurrentValue(*ObjectPtr);
+					CheckValidObject(Value, CurrentValue);
+				}
 			}
 		}
 		else
@@ -321,7 +324,10 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 		//        to accommodate this (as it depends on finding itself as the set value)
 #endif // USE_CIRCULAR_DEPENDENCY_LOAD_DEFERRING
 
-		CheckValidObject(Value, ObjectValue);
+		if (!SerializingArchive.IsSaving())
+		{
+			CheckValidObject(Value, ObjectValue);
+		}
 	}
 }
 
