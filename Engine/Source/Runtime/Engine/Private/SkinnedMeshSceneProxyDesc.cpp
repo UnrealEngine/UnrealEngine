@@ -209,7 +209,9 @@ bool FSkinnedMeshSceneProxyDesc::HasValidNaniteData() const
 bool FSkinnedMeshSceneProxyDesc::ShouldNaniteSkin() const
 {
 	const EShaderPlatform ShaderPlatform = GetScene() ? GetScene()->GetShaderPlatform() : GMaxRHIShaderPlatform;
-	return ShouldRenderNaniteSkinnedMeshes() && UseNanite(ShaderPlatform) && HasValidNaniteData();
+	// Force disable Nanite on first person primitives as they cause issues when used together with bOwnerNoSee/bOnlyOwnerSee, which is often the case for FirstPerson.
+	const bool bIsFirstPersonRelevant = bIsFirstPerson || bIsFirstPersonWorldSpaceRepresentation;
+	return ShouldRenderNaniteSkinnedMeshes() && UseNanite(ShaderPlatform) && HasValidNaniteData() && !bIsFirstPersonRelevant;
 }
 
 FSkeletalMeshObject* FSkinnedMeshSceneProxyDesc::CreateMeshObject(const FSkinnedMeshSceneProxyDesc& Desc)

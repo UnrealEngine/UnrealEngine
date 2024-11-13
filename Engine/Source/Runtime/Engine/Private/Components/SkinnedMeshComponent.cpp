@@ -1654,7 +1654,9 @@ bool USkinnedMeshComponent::IsMaterialSlotNameValid(FName MaterialSlotName) cons
 bool USkinnedMeshComponent::ShouldNaniteSkin()
 {
 	const EShaderPlatform ShaderPlatform = GetScene() ? GetScene()->GetShaderPlatform() : GMaxRHIShaderPlatform;
-	return ShouldRenderNaniteSkinnedMeshes() && UseNanite(ShaderPlatform) && HasValidNaniteData();
+	// Force disable Nanite on first person primitives as they cause issues when used together with bOwnerNoSee/bOnlyOwnerSee, which is often the case for FirstPerson.
+	const bool bIsFirstPersonRelevant = FirstPersonPrimitiveType != EFirstPersonPrimitiveType::None;
+	return ShouldRenderNaniteSkinnedMeshes() && UseNanite(ShaderPlatform) && HasValidNaniteData() && !bIsFirstPersonRelevant;
 }
 
 bool USkinnedMeshComponent::ShouldCPUSkin() const

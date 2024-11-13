@@ -2468,6 +2468,16 @@ FLODMask FStaticMeshSceneProxy::GetLODMask(const FSceneView* View) const
 
 namespace Nanite
 {
+	bool IsStaticMeshFirstPersonRelevant(const UStaticMeshComponent& Component)
+	{
+		return Component.FirstPersonPrimitiveType != EFirstPersonPrimitiveType::None;
+	}
+
+	bool IsStaticMeshFirstPersonRelevant(const FStaticMeshSceneProxyDesc& Component)
+	{
+		return Component.bIsFirstPerson || Component.bIsFirstPersonWorldSpaceRepresentation;
+	}
+
 	template<class T> 
 	bool ShouldCreateNaniteProxy(const T& Component, FMaterialAudit* OutNaniteMaterials)
 	{
@@ -2478,7 +2488,9 @@ namespace Nanite
 		const bool bForceFallback = false;
 	#endif
 
-		if (bForceFallback || Component.bDisallowNanite || Component.bForceDisableNanite)
+		// Force disable Nanite on first person primitives as they cause issues when used together with bOwnerNoSee/bOnlyOwnerSee, which is often the case for FirstPerson.
+		const bool bIsFirstPersonRelevant = IsStaticMeshFirstPersonRelevant(Component);
+		if (bForceFallback || Component.bDisallowNanite || Component.bForceDisableNanite || bIsFirstPersonRelevant)
 		{
 			// Regardless of the static mesh asset supporting Nanite, this component does not want Nanite to be used
 			return false;
