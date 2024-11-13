@@ -8,17 +8,20 @@ namespace UnrealToolbox.Plugins.Artifacts
 	partial class DownloadOptionsWindow : Window
 	{
 		readonly DownloadOptionsViewModel _viewModel;
+		readonly JsonConfig<DownloadSettings>? _settings;
 		readonly TaskCompletionSource<DownloadOptions?> _result = new TaskCompletionSource<DownloadOptions?>();
 
 		public Task<DownloadOptions?> Result => _result.Task;
 
 		public DownloadOptionsWindow()
-			: this(null, null)
+			: this(null, null, null)
 		{ }
 
-		public DownloadOptionsWindow(Uri? artifactUrl, IHordeClientProvider? hordeClientProvider)
+		public DownloadOptionsWindow(Uri? artifactUrl, JsonConfig<DownloadSettings>? settings, IHordeClientProvider? hordeClientProvider)
 		{
-			_viewModel = new DownloadOptionsViewModel(this, hordeClientProvider);
+			_settings = settings;
+
+			_viewModel = new DownloadOptionsViewModel(this, _settings?.Current.OutputDir, hordeClientProvider);
 			_viewModel.ArtifactUrl = artifactUrl;
 
 			DataContext = _viewModel;
@@ -46,6 +49,13 @@ namespace UnrealToolbox.Plugins.Artifacts
 			DownloadOptions? options = _viewModel.GetDownloadOptions();
 			if (options != null)
 			{
+				if (_settings != null)
+				{
+					DownloadSettings newSettings = new DownloadSettings(_settings.Current);
+					newSettings.OutputDir = options.OutputDir?.ToString();
+					_settings.UpdateSettings(newSettings);
+				}
+
 				_result.TrySetResult(options);
 				Close();
 			}

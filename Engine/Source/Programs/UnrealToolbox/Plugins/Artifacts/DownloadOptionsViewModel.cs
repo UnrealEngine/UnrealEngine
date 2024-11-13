@@ -64,7 +64,7 @@ namespace UnrealToolbox.Plugins.Artifacts
 			=> ArtifactUrl == null || ArtifactUrl.IsFile;
 
 		[ObservableProperty]
-		string _outputDir = Directory.GetCurrentDirectory();
+		string _outputDir;
 
 		[ObservableProperty]
 		[NotifyPropertyChangedFor(nameof(ShowErrorMessage))]
@@ -115,9 +115,10 @@ namespace UnrealToolbox.Plugins.Artifacts
 
 		readonly IHordeClientProvider? _hordeClientProvider;
 
-		public DownloadOptionsViewModel(Window window, IHordeClientProvider? hordeClientProvider)
+		public DownloadOptionsViewModel(Window window, string? outputDir, IHordeClientProvider? hordeClientProvider)
 		{
 			_window = window;
+			_outputDir = outputDir ?? Directory.GetCurrentDirectory();
 			_hordeClientProvider = hordeClientProvider;
 		}
 

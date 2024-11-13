@@ -14,6 +14,7 @@ namespace UnrealToolbox.Plugins.Artifacts
 	class ArtifactsPlugin : ToolboxPluginBase
 	{
 		readonly IHordeClientProvider _hordeClientProvider;
+		readonly JsonConfig<DownloadSettings> _settings;
 		readonly ILogger _logger;
 
 		public override string Name
@@ -28,6 +29,8 @@ namespace UnrealToolbox.Plugins.Artifacts
 		public ArtifactsPlugin(IHordeClientProvider hordeClientProvider, ILogger<ArtifactsPlugin> logger)
 		{
 			_hordeClientProvider = hordeClientProvider;
+			_settings = new JsonConfig<DownloadSettings>(FileReference.Combine(Program.DataDir, "Artifacts.json"));
+			_settings.LoadSettings();
 			_logger = logger;
 		}
 
@@ -56,7 +59,7 @@ namespace UnrealToolbox.Plugins.Artifacts
 
 		public async Task DownloadAsync(Uri? artifactUrl, CancellationToken cancellationToken)
 		{
-			DownloadOptionsWindow window = new DownloadOptionsWindow(artifactUrl, _hordeClientProvider);
+			DownloadOptionsWindow window = new DownloadOptionsWindow(artifactUrl, _settings, _hordeClientProvider);
 			window.Show();
 
 			DownloadOptions? options = await window.Result;

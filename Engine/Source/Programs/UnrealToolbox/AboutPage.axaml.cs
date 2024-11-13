@@ -15,7 +15,7 @@ namespace UnrealToolbox
 			string version = Program.Update?.CurrentVersionString ?? "No version information present.";
 			_versionText.Text = version;
 			
-			string settingsDir = ToolCatalog.GetBaseDir().FullName;
+			string settingsDir = Program.DataDir.FullName;
 			_settingsDirButton.Click += (sender, args) => OpenFolder(settingsDir);
 			_settingsDirText.Text = settingsDir;
 			

@@ -21,7 +21,7 @@
 
 		<TextBlock Classes="SettingHeader">Source</TextBlock>
 
-		<Border Classes="Card" CornerRadius="5 5 0 0">
+		<Border Classes="Card">
 			<StackPanel Spacing="5" Margin="0">
 				<Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto">
 					<ui:ProgressRing Width="16" Height="16" IsVisible="{Binding ShowUrlSpinner}" VerticalAlignment="Center" Grid.Row="0" Grid.Column="0" Margin="0 0 8 0"/>
@@ -30,7 +30,7 @@
 				</Grid>
 			</StackPanel>
 		</Border>
-		<Border Classes="Card" CornerRadius="0 0 5 5" BorderThickness="1 0 1 1" IsVisible="{Binding ShowArtifactInfo}">
+		<Border Classes="Card" BorderThickness="1 0 1 1" IsVisible="{Binding ShowArtifactInfo}">
 			<Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto">
 				<TextBlock Margin="0 1" Theme="{StaticResource CaptionTextBlockStyle}" Text="Name" Padding="0" Grid.Row="0" IsVisible="{Binding HasArtifactName}"/>
 				<TextBlock Margin="42 1" Theme="{StaticResource CaptionTextBlockStyle}" Text="{Binding ArtifactName}" Padding="0" Grid.Row="0" Grid.Column="1" IsVisible="{Binding HasArtifactName}"/>
@@ -54,7 +54,7 @@
 
 		<TextBlock Classes="SettingHeader">Output</TextBlock>
 
-		<Border Classes="Card" CornerRadius="10 0 10 0">
+		<Border Classes="Card">
 			<StackPanel Spacing="5" Margin="0">
 				<Grid ColumnDefinitions="*,Auto" Grid.Column="2" Grid.Row="1">
 					<HyperlinkButton Content="{Binding OutputDir}" Command="{Binding OpenOutputDir}" Margin="0" Padding="0"/>

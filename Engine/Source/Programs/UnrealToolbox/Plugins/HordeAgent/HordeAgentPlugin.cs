@@ -81,9 +81,7 @@ namespace UnrealToolbox.Plugins.HordeAgent
 			_toolCatalog = toolCatalog;
 			_logger = logger;
 
-			DirectoryReference? settingsRoot = DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData);
-			settingsRoot ??= DirectoryReference.GetCurrentDirectory();
-			_settingsFile = FileReference.Combine(settingsRoot, "Epic Games", "Unreal Toolbox", "HordeAgent.json");
+			_settingsFile = FileReference.Combine(Program.DataDir, "HordeAgent.json");
 
 			LoadSettings();
 

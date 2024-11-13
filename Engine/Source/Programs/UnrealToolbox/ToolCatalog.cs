@@ -254,15 +254,8 @@ namespace UnrealToolbox
 			UpdateMainThread();
 		}
 		
-		public static DirectoryReference GetBaseDir()
-		{
-			DirectoryReference? dir = DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData);
-			dir ??= DirectoryReference.GetCurrentDirectory();
-			return DirectoryReference.Combine(dir, "Epic Games", "Unreal Toolbox");
-		}
-		
-		public static DirectoryReference GetToolsDir() => DirectoryReference.Combine(GetBaseDir(), "Tools");
-		public static FileReference GetConfigFile() => FileReference.Combine(GetBaseDir(), "Tools.json");
+		public static DirectoryReference GetToolsDir() => DirectoryReference.Combine(Program.DataDir, "Tools");
+		public static FileReference GetConfigFile() => FileReference.Combine(Program.DataDir, "Tools.json");
 
 		void PostMainThreadUpdate()
 		{
