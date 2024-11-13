@@ -168,10 +168,6 @@ public:
 	UObject*				TemplateForGetArchetypeFromLoader;
 	bool					bForceSimpleIndexToObject;
 	bool					bLockoutLegacyOperations;
-	
-	/** Set to true during IDO generation to skip non-loose properties during serialization.
-	 * In any other context, this would end up skipping *every* property */
-	UE_INTERNAL bool bSkipKnownProperties;
 
 	/** True if Loader is FAsyncArchive  */
 	bool					bIsAsyncLoader;
@@ -409,8 +405,6 @@ public:
 	COREUOBJECT_API static void AddGameNameRedirect(const FName OldName, const FName NewName);
 
 	virtual bool SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializationParams& Params) override;
-
-	virtual bool ShouldSkipProperty(const FProperty* InProperty) const override;
 
 private:
 

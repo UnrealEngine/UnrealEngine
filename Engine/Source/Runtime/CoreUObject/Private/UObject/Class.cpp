@@ -1392,19 +1392,14 @@ void UStruct::LoadTaggedPropertiesFromText(FStructuredArchive::FSlot Slot, uint8
 				Tag.ArrayIndex = ItemIndex;
 				Tag.Name = PropertyName;
 
-				const auto SetInitialized = [SerializeContext](const UStruct* Struct, void* Data, const FProperty* Property, int32 ArrayIndex)
+				if (Tag.SerializeType == EPropertyTagSerializeType::Skipped)
 				{
 				#if WITH_EDITORONLY_DATA
 					if (SerializeContext->bTrackInitializedProperties)
 					{
-						UE::FInitializedPropertyValueState(Struct, Data).Set(Property, ArrayIndex);
+						UE::FInitializedPropertyValueState(this, Data).Set(Property, ItemIndex);
 					}
 				#endif
-				};
-
-				if (Tag.SerializeType == EPropertyTagSerializeType::Skipped)
-				{
-					SetInitialized(this, Data, Property, ItemIndex);
 					continue;
 				}
 
@@ -1421,11 +1416,13 @@ void UStruct::LoadTaggedPropertiesFromText(FStructuredArchive::FSlot Slot, uint8
 					continue;
 				}
 
+				bool bSerialized = false;
+
 				switch (Property->ConvertFromType(Tag, ItemSlot.GetValue(), Data, DefaultsStruct, Defaults))
 				{
 				case EConvertFromTypeResult::Converted:
 				case EConvertFromTypeResult::Serialized:
-					SetInitialized(this, Data, Property, ItemIndex);
+					bSerialized = true;
 					break;
 
 				case EConvertFromTypeResult::UseSerializeItem:
@@ -1443,7 +1440,7 @@ void UStruct::LoadTaggedPropertiesFromText(FStructuredArchive::FSlot Slot, uint8
 
 						// This property is ok.
 						Tag.SerializeTaggedProperty(ItemSlot.GetValue(), Property, DestAddress, DefaultsFromParent);
-						SetInitialized(this, Data, Property, ItemIndex);
+						bSerialized = true;
 					}
 					break;
 
@@ -1453,6 +1450,20 @@ void UStruct::LoadTaggedPropertiesFromText(FStructuredArchive::FSlot Slot, uint8
 				default:
 					check(false);
 				}
+
+			#if WITH_EDITORONLY_DATA
+				if (bSerialized)
+				{
+					if (SerializeContext->bTrackInitializedProperties)
+					{
+						UE::FInitializedPropertyValueState(this, Data).Set(Property, ItemIndex);
+					}
+					if (SerializeContext->bTrackSerializedProperties)
+					{
+						UE::FSerializedPropertyValueState(this, Data).Set(Property, ItemIndex);
+					}
+				}
+			#endif
 			}
 		}
 	}
@@ -1759,13 +1770,6 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 
 				Tag.SetProperty(Property);
 
-#if WITH_EDITORONLY_DATA
-				if (SerializeContext->bTrackSerializedProperties && Property)
-				{
-					UE::FSerializedPropertyValueState(this, Data).Set(Property, Tag.ArrayIndex);
-				}
-#endif
-
 				bool bTryStoreUnknownPropertyPath = false;
 
 				if (Property)
@@ -1923,11 +1927,14 @@ void UStruct::SerializeVersionedTaggedProperties(FStructuredArchive::FSlot Slot,
 						*Tag.Name.ToString(), *GetName(), *WriteToString<64>(Tag.GetType()), Loaded, Tag.Size, *UnderlyingArchive.GetArchiveName(),
 						Property ? *Property->GetName() : TEXT(""), *GetFullName());
 
-
 				#if WITH_EDITORONLY_DATA
 					if (SerializeContext->bTrackInitializedProperties && Property)
 					{
 						UE::FInitializedPropertyValueState(this, Data).Set(Property, Tag.ArrayIndex);
+					}
+					if (SerializeContext->bTrackSerializedProperties && Property)
+					{
+						UE::FSerializedPropertyValueState(this, Data).Set(Property, Tag.ArrayIndex);
 					}
 				#endif
 				}

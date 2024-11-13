@@ -617,17 +617,6 @@ void FPropertyBagRepository::PostEditChangeChainProperty(const UObject* Object, 
 #endif
 }
 
-UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchive* Archive)
-{
-	FPropertyBagRepositoryLock LockRepo(this);
-	FPropertyBagAssociationData& BagData = AssociatedData.FindOrAdd(Owner);
-	if(!BagData.InstanceDataObject)
-	{
-		CreateInstanceDataObjectUnsafe(Owner, BagData, Archive);
-	}
-	return BagData.InstanceDataObject;
-}
-
 UObject* FPropertyBagRepository::DuplicateInstanceDataObject(UObject* SourceOwner, UObject* DestOwner)
 {
 	FPropertyBagRepositoryLock LockRepo(this);
@@ -807,9 +796,15 @@ FString FPropertyBagRepository::GetReferencerName() const
 	return TEXT("FPropertyBagRepository");
 }
 
-void FPropertyBagRepository::CreateInstanceDataObjectUnsafe(UObject* Owner, FPropertyBagAssociationData& BagData, FArchive* Archive)
+UObject* FPropertyBagRepository::CreateInstanceDataObject(UObject* Owner, FArchive& Archive, int64 PreSerializeOffset)
 {
-	check(!BagData.InstanceDataObject);	// No repeated calls
+	FPropertyBagRepositoryLock LockRepo(this);
+	FPropertyBagAssociationData& BagData = AssociatedData.FindOrAdd(Owner);
+	if (BagData.InstanceDataObject)
+	{
+		return BagData.InstanceDataObject;
+	}
+
 	TSharedPtr<FPropertyPathNameTree> PropertyTree = FUnknownPropertyTree(Owner).Find();
 	const FUnknownEnumNames EnumNames(Owner);
 	const FUnknownEnumNames* EnumNamesPtr = !EnumNames.IsEmpty() ? &EnumNames : nullptr;
@@ -836,38 +831,33 @@ void FPropertyBagRepository::CreateInstanceDataObjectUnsafe(UObject* Owner, FPro
 	// enable impersonation so that the IDO gets loaded instead of Owner
 	TGuardValue<bool> ScopedImpersonateProperties(LoadContext->bImpersonateProperties, true);
 
-	FLinkerLoad* Linker = Owner->GetLinker();
-	if (Archive && Archive != Linker)
-	{
-		// re-deserialize Owner but redirect it into the IDO instead using impersonation
-		{
-			FGuardValue_Bitfield(Archive->ArMergeOverrides, true);
-			Owner->Serialize(*Archive);
-		}
-		
-		// copy data from owner to IDO
-		CopyTaggedProperties(Owner, BagData.InstanceDataObject);
-	}
-	else if (Linker)
+	if (FLinkerLoad* Linker = Owner->GetLinker())
 	{
 		Owner->SetFlags(RF_NeedLoad);
 		{
-			TGuardValue<bool> ScopedSkipKnownProperties(Linker->bSkipKnownProperties, true);
 			FGuardValue_Bitfield(Linker->ArMergeOverrides, true);
 			Linker->Preload(Owner);
 		}
-
-		// copy data from owner to IDO
-		CopyTaggedProperties(Owner, BagData.InstanceDataObject);
 	}
 	else
 	{
-		ensureMsgf(PropertyTree == nullptr,
-			TEXT("Linker missing when generating IDO for an object with unknown properties. The unknown properties will be lost. Path: %s"),
-			*Owner->GetPathName());
-		// copy data from owner to IDO
-		CopyTaggedProperties(Owner, BagData.InstanceDataObject);
+		const int64 PostSerializeOffset = Archive.Tell();
+		Archive.Seek(PreSerializeOffset);
+
+		{
+			FGuardValue_Bitfield(Archive.ArMergeOverrides, true);
+			Owner->Serialize(Archive);
+		}
+
+		if (!ensureMsgf(Archive.Tell() == PostSerializeOffset,
+						TEXT("Serializing %s into its IDO consumed %" INT64_FMT " bytes when %" INT64_FMT " bytes were expected."),
+						*Owner->GetPathName(), Archive.Tell() - PreSerializeOffset, PostSerializeOffset - PreSerializeOffset))
+		{
+			Archive.Seek(PostSerializeOffset);
+		}
 	}
+
+	return BagData.InstanceDataObject;
 }
 
 FScopedIDOSerializationContext::FScopedIDOSerializationContext(UObject* InObject, FArchive& InArchive)
@@ -914,7 +904,7 @@ FScopedIDOSerializationContext::~FScopedIDOSerializationContext()
 {
 	if (bCreateIDO)
 	{
-		FinishCreatingInstanceDataObject();
+		FPropertyBagRepository::Get().CreateInstanceDataObject(Object, Archive, PreSerializeOffset);
 	}
 
 	// Restore the parts of the serialize context that the constructor modified.
@@ -926,33 +916,6 @@ FScopedIDOSerializationContext::~FScopedIDOSerializationContext()
 	SerializeContext->bTrackUnknownProperties = bSavedTrackUnknownProperties;
 	SerializeContext->bTrackUnknownEnumNames = bSavedTrackUnknownEnumNames;
 	SerializeContext->bImpersonateProperties = bSavedImpersonateProperties;
-}
-
-void FScopedIDOSerializationContext::FinishCreatingInstanceDataObject() const
-{
-	if (&Archive == Object->GetLinker())
-	{
-		// when using the linker, the repository will handle offsets
-		FPropertyBagRepository::Get().CreateInstanceDataObject(Object, &Archive);
-	}
-	// Check that we haven't already created an IDO for this object so we can skip further work.
-	// This double processing can happen at re-instancing time during CPFUO.
-	else if (FPropertyBagRepository::Get().FindInstanceDataObject(Object) == nullptr)
-	{
-		const int64 PostSerializeOffset = Archive.Tell();
-	
-		// CreateInstanceDataObject will re-call DstObject->Serialize(*this) so set the seek pointer back before DestObject in the archive
-		Archive.Seek(PreSerializeOffset);
-			
-		FPropertyBagRepository::Get().CreateInstanceDataObject(Object, &Archive);
-
-		// make sure seek pointer is back to where it should be
-		if (!ensure(Archive.Tell() == PostSerializeOffset))
-		{
-			// for some reason CreateInstanceDataObject read a different amount of data than expected... reset seek pointer back to where it should be
-			Archive.Seek(PostSerializeOffset);
-		}
-	}
 }
 
 // Not sure this is necessary.

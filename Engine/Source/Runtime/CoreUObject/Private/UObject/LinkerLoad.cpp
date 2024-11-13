@@ -1118,7 +1118,6 @@ FLinkerLoad::FLinkerLoad(UPackage* InParent, const FPackagePath& InPackagePath, 
 , TemplateForGetArchetypeFromLoader(nullptr)
 , bForceSimpleIndexToObject(false)
 , bLockoutLegacyOperations(false)
-, bSkipKnownProperties(false)
 , bIsAsyncLoader(false)
 , bIsDestroyingLoader(false)
 #if WITH_EDITOR
@@ -7372,22 +7371,6 @@ bool FLinkerLoad::SerializeBulkData(FBulkData& BulkData, const FBulkDataSerializ
 	}
 
 	return true;
-}
-
-bool FLinkerLoad::ShouldSkipProperty(const FProperty* InProperty) const
-{
-	if (bSkipKnownProperties)
-	{
-#if WITH_METADATA
-		static const FName NAME_IsLooseMetadata(ANSITEXTVIEW("IsLoose"));
-		static const FName NAME_ContainsLoosePropertiesMetadata(ANSITEXTVIEW("ContainsLooseProperties"));
-		if (!InProperty->GetBoolMetaData(NAME_IsLooseMetadata) && !InProperty->GetBoolMetaData(NAME_ContainsLoosePropertiesMetadata))
-#endif // WITH_METADATA
-		{
-			return true;
-		}
-	}
-	return FArchiveUObject::ShouldSkipProperty(InProperty);
 }
 
 void FLinkerLoad::SerializeBulkMeta(UE::BulkData::Private::FBulkMetaData& Meta, FBulkDataCookedIndex& CookedIndex, int64& DuplicateSerialOffset, int32 ElementSize)

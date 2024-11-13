@@ -57,14 +57,20 @@ public:
 	void ShrinkMaps();
 
 	// Future version for reworked InstanceDataObjects - track InstanceDataObject rather than bag (directly):
+
 	/**
-	 * Instantiate an InstanceDataObject object representing all fields within the bag, tracked against the owner object.
-	 * @param Owner			- Associated in world object.
-	 * @param Archive		- used to read value of new archive from. Leave this set to nullptr to use the object's linker or copy Owner
-	 * @return				- Custom InstanceDataObject object, UClass derived from associated bag.
+	 * Instantiate an InstanceDataObject object for the owner and serialize it from the archive.
+	 *
+	 * Creates an InstanceDataObject class containing the union of the fields in the owner and its associated
+	 * unknown property tree.
+	 *
+	 * @param Owner		Object from which to construct an InstanceDataObject.
+	 * @param Archive	Archive to serialize the IDO from. May be the linker for the Owner.
+	 * @param Offset	Offset to seek Archive to before serializing the object. Ignored if Archive is the linker.
+	 * @return			The InstanceDataObject object, UClass derived from associated unknown property tree.
 	 */
-	COREUOBJECT_API UObject* CreateInstanceDataObject(UObject* Owner, FArchive* Archive = nullptr);
-	COREUOBJECT_API UObject* DuplicateInstanceDataObject(UObject* SourceOwner, UObject* DestOwner);
+	UObject* CreateInstanceDataObject(UObject* Owner, FArchive& Archive, int64 Offset);
+	UObject* DuplicateInstanceDataObject(UObject* SourceOwner, UObject* DestOwner);
 
 	// called at the end of postload to copy data from Owner to its IDO
 	COREUOBJECT_API void PostLoadInstanceDataObject(const UObject* Owner);
@@ -147,9 +153,6 @@ private:
 
 	// Delete owner reference and disassociate all data. Returns success.
 	bool RemoveAssociationUnsafe(const UObject* Owner);
-
-	// Instantiate InstanceDataObject within BagData. Returns InstanceDataObject object. 
-	void CreateInstanceDataObjectUnsafe(UObject* Owner, FPropertyBagAssociationData& BagData, FArchive* Archive = nullptr);
 };
 
 #endif // WITH_EDITORONLY_DATA
@@ -159,9 +162,10 @@ private:
 struct FScopedIDOSerializationContext
 {
 #if WITH_EDITORONLY_DATA
-	COREUOBJECT_API FScopedIDOSerializationContext(UObject* InObject, FArchive& Archive);
+	COREUOBJECT_API FScopedIDOSerializationContext(UObject* Object, FArchive& Archive);
 	COREUOBJECT_API ~FScopedIDOSerializationContext();
 
+private:
 	FArchive& Archive;
 	UObject* const Object;
 	const int64 PreSerializeOffset;
@@ -173,12 +177,8 @@ struct FScopedIDOSerializationContext
 	bool bSavedTrackUnknownEnumNames;
 	bool bSavedImpersonateProperties;
 	bool bCreateIDO;
-
-private:
-	// if we're loading and IDO should be created, this will be called when the context falls out of scope
-	void FinishCreatingInstanceDataObject() const;
 #else
-	inline FScopedIDOSerializationContext(UObject* InObject, FArchive& Archive) {}
+	inline FScopedIDOSerializationContext(UObject* Object, FArchive& Archive) {}
 #endif
 
 	FScopedIDOSerializationContext(const FScopedIDOSerializationContext&) = delete;
