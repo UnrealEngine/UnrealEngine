@@ -36,7 +36,7 @@ FAnimNode_ControlRig::FAnimNode_ControlRig()
 
 FAnimNode_ControlRig::~FAnimNode_ControlRig()
 {
-	if(ControlRig)
+	if(ControlRig && ControlRig.IsResolved())
 	{
 		ControlRig->OnInitialized_AnyThread().RemoveAll(this);
 	}
