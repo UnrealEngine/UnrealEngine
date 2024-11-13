@@ -911,11 +911,11 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			
 					if (ChangeType & EPropertyChangeType::ArrayMove)
 					{
-						UE_LOG(LogOverridableObject, Warning, TEXT("ArrayMove change type is not going to change anything as ordering of object isn't supported yet"));
+						UE_LOG(LogOverridableObject, Log, TEXT("ArrayMove change type is not going to change anything as ordering of object isn't supported yet"));
 						return;
 					}
 
-					UE_LOG(LogOverridableObject, Warning, TEXT("Property change type is not supported will default to full array override"));
+					UE_LOG(LogOverridableObject, Verbose, TEXT("Property change type is not supported will default to full array override"));
 				}
 				// Can only forward to subobject if we have a valid index
 				else if (ArrayHelper.IsValidIndex(ArrayIndex))
@@ -1126,7 +1126,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 			
 			if (ChangeType & EPropertyChangeType::ArrayMove)
 			{
-				UE_LOG(LogOverridableObject, Warning, TEXT("ArrayMove change type is not going to change anything as ordering of object isn't supported yet"));
+				UE_LOG(LogOverridableObject, Log, TEXT("ArrayMove change type is not going to change anything as ordering of object isn't supported yet"));
 				return;
 			}
 
@@ -1136,7 +1136,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 				return;
 			}
 
-			UE_LOG(LogOverridableObject, Warning, TEXT("Property change type is not supported will default to full array override"));;
+			UE_LOG(LogOverridableObject, Verbose, TEXT("Property change type is not supported will default to full array override"));;
 		}
 		// Can only forward to subobject if we have a valid index
 		else if (MapHelper.IsValidIndex(InternalMapIndex))
@@ -1204,7 +1204,7 @@ void FOverriddenPropertySet::NotifyPropertyChange(FOverriddenPropertyNode* Paren
 		return;
 	}
 
-	UE_CLOG(NextPropertyIterator, LogOverridableObject, Warning, TEXT("Unsupported property type(%s), fallback to overriding entire property"), *Property->GetName());
+	UE_CLOG(NextPropertyIterator, LogOverridableObject, Verbose, TEXT("Unsupported property type(%s), fallback to overriding entire property"), *Property->GetName());
 	if (Notification == EPropertyNotificationType::PostEdit)
 	{
 		if (SubPropertyNode)
