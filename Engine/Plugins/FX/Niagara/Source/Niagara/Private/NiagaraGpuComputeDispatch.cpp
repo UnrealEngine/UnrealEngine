@@ -1320,14 +1320,14 @@ void FNiagaraGpuComputeDispatch::ExecuteTicks(FRDGBuilder& GraphBuilder, TConstS
 				ComputeContext->SetTranslucentDataToRender(nullptr);
 				ComputeContext->SetDataToRender(CurrentData);
 
-#if WITH_MGPU
+			#if WITH_MGPU
 				if (bCrossGPUTransferEnabled)
 				{
 					AddCrossGPUTransfer(GraphBuilder.RHICmdList, CurrentData->GetGPUBufferFloat().Buffer);
 					AddCrossGPUTransfer(GraphBuilder.RHICmdList, CurrentData->GetGPUBufferHalf().Buffer);
 					AddCrossGPUTransfer(GraphBuilder.RHICmdList, CurrentData->GetGPUBufferInt().Buffer);
 				}
-#endif // WITH_MGPU
+			#endif // WITH_MGPU
 
 				if (bIsLastViewFamily)
 				{
@@ -1336,10 +1336,12 @@ void FNiagaraGpuComputeDispatch::ExecuteTicks(FRDGBuilder& GraphBuilder, TConstS
 				}
 				else
 				{
+				#if WITH_MGPU
 					// Track the previous data to render for multi-view, so additional view families can render using consistent data with
 					// the first view family, and add it to array marking that we need to clean it up on the last view family.
 					ComputeContext->SetMultiViewPreviousDataToRender(FinalSimStageDataBuffer);
 					NeedsMultiViewPreviousDataClear.Emplace(ComputeContext);
+				#endif //WITH_MGPU
 
 					// Mark CurrentData as not to be used until PostOpaqueRender.  Render data generated before PostOpaqueRender should use
 					// previous frame data (MultiViewPreviousDataToRender, set above), instead of CurrentData.  Setting the ready stage back to

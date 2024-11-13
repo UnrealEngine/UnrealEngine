@@ -264,10 +264,10 @@ private:
 	};
 	TArray<FDebugReadbackInfo> GpuDebugReadbackInfos;
 
+#if WITH_MGPU
 	// List of items that need MultiViewPreviousDataToRender to be cleaned up on the last view family
 	TArray<FNiagaraComputeExecutionContext*> NeedsMultiViewPreviousDataClear;
 
-#if WITH_MGPU
 	// Cross GPU transfer arrays need to be mutable, so they can be written from const MultiGPUResourceModified utility functions
 	bool bCrossGPUTransferEnabled = false;
 	mutable TArray<FTransferResourceParams> CrossGPUTransferBuffers;

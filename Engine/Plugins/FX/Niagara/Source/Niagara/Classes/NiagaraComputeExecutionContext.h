@@ -79,8 +79,12 @@ struct FNiagaraComputeExecutionContext : public INiagaraComputeDataBufferInterfa
 		}
 		else
 		{
+		#if WITH_MGPU
 			// Non-translucent rendering uses previous frame (older) data, which is MultiViewPreviousDataToRender if present
 			return MultiViewPreviousDataToRender ? MultiViewPreviousDataToRender : DataToRender;
+		#else //WITH_MGPU
+			return DataToRender;
+		#endif //WITH_MGPU
 		}
 	}
 	// End: INiagaraComputeDataBufferInterface
@@ -97,7 +101,9 @@ struct FNiagaraComputeExecutionContext : public INiagaraComputeDataBufferInterfa
 
 	void SetDataToRender(FNiagaraDataBuffer* InDataToRender);
 	void SetTranslucentDataToRender(FNiagaraDataBuffer* InTranslucentDataToRender);
+#if WITH_MGPU
 	void SetMultiViewPreviousDataToRender(FNiagaraDataBuffer* InMultiViewPreviousDataToRender);
+#endif //WITH_MGPU
 
 	int32 GetConstantBufferSize() const;
 	uint8* WriteConstantBufferInstanceData(uint8* InTargetBuffer, FNiagaraComputeInstanceData& InstanceData) const;
@@ -167,8 +173,10 @@ public:
 	// Optional buffer which can be used to render translucent data with no latency (i.e. this frames data)
 	FNiagaraDataBufferRef TranslucentDataToRender = nullptr;
 
+#if WITH_MGPU
 	// For MultiView, we need to track the previous frame's data for rendering systems on other view families
 	FNiagaraDataBufferRef MultiViewPreviousDataToRender = nullptr;
+#endif //WITH_MGPU
 
 	// Game thread spawn info will be sent to the render thread inside FNiagaraComputeInstanceData
 	FNiagaraGpuSpawnInfo GpuSpawnInfo_GT;

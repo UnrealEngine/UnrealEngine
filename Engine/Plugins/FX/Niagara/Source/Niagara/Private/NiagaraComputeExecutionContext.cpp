@@ -242,10 +242,12 @@ void FNiagaraComputeExecutionContext::SetTranslucentDataToRender(FNiagaraDataBuf
 	TranslucentDataToRender = InTranslucentDataToRender;
 }
 
+#if WITH_MGPU
 void FNiagaraComputeExecutionContext::SetMultiViewPreviousDataToRender(FNiagaraDataBuffer* InMultiViewPreviousDataToRender)
 {
 	MultiViewPreviousDataToRender = InMultiViewPreviousDataToRender;
 }
+#endif //WITH_MGPU
 
 int32 FNiagaraComputeExecutionContext::GetConstantBufferSize() const
 {
