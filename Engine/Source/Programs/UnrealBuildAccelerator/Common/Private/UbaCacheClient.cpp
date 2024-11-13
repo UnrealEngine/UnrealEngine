@@ -1197,9 +1197,9 @@ namespace uba
 	{
 		if (!m_useRoots)
 			return false;
-		if (path.EndsWith(TC(".dep.json"))) // Contains absolute paths (dep file for msvc)
+		if (path.EndsWith(TC(".json"))) // Contains absolute paths (dep files for msvc and vfsoverlay files for clang)
 			return true;
-		if (path.EndsWith(TC(".d"))) // Contains absolute paths (dep file for clang)
+		if (path.EndsWith(TC(".d"))) // Contains absolute paths (dep files for clang)
 			return true;
 		if (path.EndsWith(TC(".tlh"))) // Contains absolute path in a comment
 			return true;

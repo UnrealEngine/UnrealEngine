@@ -623,7 +623,7 @@ extern "C"
 		CacheClientCreateInfo info{writer, storage, *networkClient, *session};
 		info.Apply(GetConfig());
 
-		info.reportMissReason = reportMissReason;
+		info.reportMissReason |= reportMissReason;
 		return new CacheClient(info);
 	}
 
