@@ -109,7 +109,7 @@ namespace EpicGames.Core
 			[JsonConverter(typeof(JsonStringEnumConverter))]
 			public EPackageOverrideType OverrideModuleType { get; set; } = EPackageOverrideType.None;
 			public string BaseDirectory { get; set; } = String.Empty;
-			public string IncludeBase { get; set; } = String.Empty; // The include path which all UHT-generated includes should be relative to
+			public List<string> IncludePaths { get; set; } = []; // The include paths which all UHT-generated includes should be relative to
 			public string OutputDirectory { get; set; } = String.Empty;
 			public List<string> ClassesHeaders { get; set; } = [];
 			public List<string> PublicHeaders { get; set; } = [];

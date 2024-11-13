@@ -101,7 +101,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// The include search path for generated headers to include other headers
 		/// </summary>
-		public DirectoryReference ModuleIncludeBase;
+		public DirectoryReference[] ModuleIncludePaths;
 
 		/// <summary>
 		/// Module type
@@ -182,7 +182,7 @@ namespace UnrealBuildTool
 			string ModuleName, 
 			FileReference ModuleRulesFile, 
 			DirectoryReference[] ModuleDirectories, 
-			DirectoryReference ModuleIncludeBase, 
+			DirectoryReference[] ModuleIncludePaths, 
 			UHTModuleType ModuleType, 
 			DirectoryItem GeneratedCodeDirectory, 
 			EGeneratedCodeVersion GeneratedCodeVersion, 
@@ -196,7 +196,7 @@ namespace UnrealBuildTool
 			this.ModuleName = ModuleName;
 			this.ModuleRulesFile = ModuleRulesFile;
 			this.ModuleDirectories = ModuleDirectories;
-			this.ModuleIncludeBase = ModuleIncludeBase;
+			this.ModuleIncludePaths = ModuleIncludePaths;
 			this.ModuleType = ModuleType.ToString();
 			OverrideModuleType = OverrideType.ToString();
 			PublicUObjectClassesHeaders = new List<FileItem>();
@@ -218,7 +218,7 @@ namespace UnrealBuildTool
 			ModuleName = Reader.ReadString()!;
 			ModuleRulesFile = Reader.ReadFileReference();
 			ModuleDirectories = Reader.ReadArray<DirectoryReference>(Reader.ReadDirectoryReferenceNotNull)!;
-			ModuleIncludeBase = Reader.ReadDirectoryReference()!;
+			ModuleIncludePaths = Reader.ReadArray<DirectoryReference>(Reader.ReadDirectoryReferenceNotNull)!;
 			ModuleType = Reader.ReadString()!;
 			OverrideModuleType = Reader.ReadString()!;
 			PublicUObjectClassesHeaders = Reader.ReadList(() => Reader.ReadFileItem())!;
@@ -241,7 +241,7 @@ namespace UnrealBuildTool
 			Writer.WriteString(ModuleName);
 			Writer.WriteFileReference(ModuleRulesFile);
 			Writer.WriteArray<DirectoryReference>(ModuleDirectories, Writer.WriteDirectoryReference);
-			Writer.WriteDirectoryReference(ModuleIncludeBase);
+			Writer.WriteArray<DirectoryReference>(ModuleIncludePaths, Writer.WriteDirectoryReference);
 			Writer.WriteString(ModuleType);
 			Writer.WriteString(OverrideModuleType);
 			Writer.WriteList(PublicUObjectClassesHeaders, Item => Writer.WriteFileItem(Item));
@@ -430,32 +430,6 @@ namespace UnrealBuildTool
 			}
 		}
 
-		static DirectoryReference FindIncludeBase(UEBuildModuleCPP Module, ILogger Logger)
-		{
-			// Plugin Source directory may be an available include path for modules under a UPlugin (see UEBuildTarget.FindOrCreateModuleByName)
-			if (Module.Rules.Plugin != null)
-			{
-				DirectoryReference PluginSourceDirectoryName = DirectoryReference.Combine(Module.Rules.Plugin.Directory, "Source");
-				if (Module.Rules.File.IsUnderDirectory(PluginSourceDirectoryName))
-				{
-					return PluginSourceDirectoryName;
-				}
-			}
-
-			// Project Source directory is always an available include path for modules under a UProject (see UEBuildTarget.FindOrCreateModuleByName)
-			if (Module.Rules.Target.ProjectFile != null)
-			{
-				DirectoryReference ProjectSourceDirectoryName = DirectoryReference.Combine(Module.Rules.Target.ProjectFile.Directory, "Source");
-				if (Module.Rules.File.IsUnderDirectory(ProjectSourceDirectoryName))
-				{
-					return ProjectSourceDirectoryName;
-				}
-			}
-
-			// Otherwise use Engine/Source
-			return Unreal.EngineSourceDirectory;
-		}
-
 		public static void SetupUObjectModules(
 			IEnumerable<UEBuildModuleCPP> ModulesToGenerateHeadersFor,
 			UnrealTargetPlatform Platform, 
@@ -487,13 +461,14 @@ namespace UnrealBuildTool
 					UEBuildModuleCPP Module = ModulesSortedByType[Idx];
 
 					DirectoryItem GeneratedCodeDirectory = DirectoryItem.GetItemByDirectoryReference(Module.GeneratedCodeDirectoryUHT!);
-					DirectoryReference ModuleIncludeBase = FindIncludeBase(Module, Logger);
+
+					DirectoryReference[] ModuleIncludePaths = Module.PublicIncludePaths.Union(Module.InternalIncludePaths).Union(Module.PrivateIncludePaths).ToArray();
 
 					UHTModuleInfo Info = new UHTModuleInfo(
 						Module.Name,
 						Module.RulesFile,
 						Module.ModuleDirectories,
-						ModuleIncludeBase,
+						ModuleIncludePaths,
 						ModuleToType[Module],
 						GeneratedCodeDirectory,
 						GeneratedCodeVersion,
@@ -1063,7 +1038,7 @@ namespace UnrealBuildTool
 						ModuleType = (UHTModuleType)Enum.Parse(typeof(UHTModuleType), UObjectModule.ModuleType),
 						OverrideModuleType = (EPackageOverrideType)Enum.Parse(typeof(EPackageOverrideType), UObjectModule.OverrideModuleType),
 						BaseDirectory = UObjectModule.ModuleDirectories[0].FullName,
-						IncludeBase = UObjectModule.ModuleIncludeBase.FullName,
+						IncludePaths = UObjectModule.ModuleIncludePaths.Select(IncludePath => IncludePath.FullName).ToList(),
 						OutputDirectory = Path.GetDirectoryName(UObjectModule.GeneratedCPPFilenameBase)!,
 						ClassesHeaders = UObjectModule.PublicUObjectClassesHeaders.Select((Header) => Header.AbsolutePath).ToList(),
 						PublicHeaders = UObjectModule.PublicUObjectHeaders.Select((Header) => Header.AbsolutePath).ToList(),
