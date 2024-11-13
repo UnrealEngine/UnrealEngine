@@ -722,31 +722,43 @@ namespace GeometryScriptBakeLocals
 
 		// Initialize the color overlay on the TargetMesh
 		FDynamicMesh3& TargetMeshRef = TargetMesh->GetMeshRef();
-		TargetMeshRef.EnableAttributes();
-		TargetMeshRef.Attributes()->DisablePrimaryColors();
-		TargetMeshRef.Attributes()->EnablePrimaryColors();
+		if (BakeOptions.TopologyMode == EGeometryScriptBakeVertexTopology::CreateNew)
+		{
+			TargetMeshRef.EnableAttributes();
+			TargetMeshRef.Attributes()->EnablePrimaryColors();
+			TargetMeshRef.Attributes()->PrimaryColors()->ClearElements();
 
-		FDynamicMeshNormalOverlay* NormalOverlay = TargetMeshRef.Attributes()->PrimaryNormals();
-		FDynamicMeshUVOverlay* UVOverlay = TargetMeshRef.Attributes()->PrimaryUV();
-		TargetMeshRef.Attributes()->PrimaryColors()->CreateFromPredicate(
-			[&BakeOptions, NormalOverlay, UVOverlay](int ParentVID, int TriIDA, int TriIDB) -> bool
-			{
-				auto OverlayCanShare = [&] (auto Overlay) -> bool
+			FDynamicMeshNormalOverlay* NormalOverlay = TargetMeshRef.Attributes()->PrimaryNormals();
+			FDynamicMeshUVOverlay* UVOverlay = TargetMeshRef.Attributes()->PrimaryUV();
+			TargetMeshRef.Attributes()->PrimaryColors()->CreateFromPredicate(
+				[&BakeOptions, NormalOverlay, UVOverlay](int ParentVID, int TriIDA, int TriIDB) -> bool
 				{
-					return Overlay ? Overlay->AreTrianglesConnected(TriIDA, TriIDB) : true;
-				};
+					auto OverlayCanShare = [TriIDA, TriIDB] (auto Overlay) -> bool
+					{
+						return Overlay ? Overlay->AreTrianglesConnected(TriIDA, TriIDB) : true;
+					};
 				
-				bool bCanShare = true;
-				if (BakeOptions.bSplitAtNormalSeams)
-				{
-					bCanShare = bCanShare && OverlayCanShare(NormalOverlay);
-				}
-				if (BakeOptions.bSplitAtUVSeams)
-				{
-					bCanShare = bCanShare && OverlayCanShare(UVOverlay);
-				}
-				return bCanShare;
-			}, 0.0f);
+					bool bCanShare = true;
+					if (BakeOptions.bSplitAtNormalSeams)
+					{
+						bCanShare = bCanShare && OverlayCanShare(NormalOverlay);
+					}
+					if (BakeOptions.bSplitAtUVSeams)
+					{
+						bCanShare = bCanShare && OverlayCanShare(UVOverlay);
+					}
+					return bCanShare;
+				}, 0.0f);
+		}
+		else
+		{
+			if (!TargetMeshRef.Attributes() ||
+				!TargetMeshRef.Attributes()->PrimaryColors())
+			{
+				UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, LOCTEXT("BakeVertex_InvalidVertexColorTopology", "BakeVertex: Topology Mode was set to UseExisting, but existing colors were not found."));
+				return nullptr;
+			}
+		}
 
 		if (bIsBakeToSelf || BakeTypes.OutputMode == EGeometryScriptBakeOutputMode::PerChannel)
 		{

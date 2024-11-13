@@ -96,6 +96,15 @@ enum class EGeometryScriptBakeNormalSpace : uint8
 	Object
 };
 
+UENUM(BlueprintType)
+enum class EGeometryScriptBakeVertexTopology : uint8
+{
+	/* Create new vertex color topology */
+	CreateNew,
+	/* Use existing vertex color topology */
+	UseExisting
+};
+
 struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeTypes
 {
 };
@@ -268,6 +277,10 @@ USTRUCT(BlueprintType)
 struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptBakeVertexOptions
 {
 	GENERATED_BODY()
+
+	/** Option to generate new vertex color topology or reuse existing vertex color topology. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	EGeometryScriptBakeVertexTopology TopologyMode = EGeometryScriptBakeVertexTopology::CreateNew;
 
 	/** If true, compute a separate vertex color for each unique normal on a vertex */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)

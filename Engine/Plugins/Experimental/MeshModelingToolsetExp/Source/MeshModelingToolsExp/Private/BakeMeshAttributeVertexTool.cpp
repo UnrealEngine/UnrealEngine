@@ -317,6 +317,7 @@ void UBakeMeshAttributeVertexTool::Setup()
 	Settings->WatchProperty(Settings->OutputTypeB, [this](int32) { OpState |= EBakeOpState::Evaluate; UpdateOnModeChange(); });
 	Settings->WatchProperty(Settings->OutputTypeA, [this](int32) { OpState |= EBakeOpState::Evaluate; UpdateOnModeChange(); });
 	Settings->WatchProperty(Settings->PreviewMode, [this](EBakeVertexChannel) { UpdateVisualization(); });
+	Settings->WatchProperty(Settings->TopologyMode, [this](EBakeVertexTopology) { bColorTopologyValid = false; OpState |= EBakeOpState::Evaluate; });
 	Settings->WatchProperty(Settings->bSplitAtNormalSeams, [this](bool) { bColorTopologyValid = false; OpState |= EBakeOpState::Evaluate; });
 	Settings->WatchProperty(Settings->bSplitAtUVSeams, [this](bool) { bColorTopologyValid = false; OpState |= EBakeOpState::Evaluate; });
 
@@ -602,34 +603,52 @@ void UBakeMeshAttributeVertexTool::UpdateVisualization()
 void UBakeMeshAttributeVertexTool::UpdateColorTopology()
 {
 	// Update PreviewMesh color topology
-	PreviewMesh->EditMesh([this](FDynamicMesh3& Mesh)
+	if (Settings->TopologyMode == EBakeVertexTopology::CreateNew)
 	{
-		Mesh.EnableAttributes();
-		Mesh.Attributes()->EnablePrimaryColors();
-		Mesh.Attributes()->PrimaryColors()->ClearElements();
+		PreviewMesh->EditMesh([this](FDynamicMesh3& Mesh)
+		{
+			Mesh.EnableAttributes();
+			Mesh.Attributes()->EnablePrimaryColors();
+			Mesh.Attributes()->PrimaryColors()->ClearElements();
 
-		FDynamicMeshNormalOverlay* NormalOverlay = Mesh.Attributes()->PrimaryNormals();
-		FDynamicMeshUVOverlay* UVOverlay = Mesh.Attributes()->PrimaryUV();
-		Mesh.Attributes()->PrimaryColors()->CreateFromPredicate(
-			[&](int /*ParentVID*/, int TriIDA, int TriIDB) -> bool
-			{
-				auto OverlayCanShare = [TriIDA, TriIDB] (auto Overlay) -> bool
+			FDynamicMeshNormalOverlay* NormalOverlay = Mesh.Attributes()->PrimaryNormals();
+			FDynamicMeshUVOverlay* UVOverlay = Mesh.Attributes()->PrimaryUV();
+			Mesh.Attributes()->PrimaryColors()->CreateFromPredicate(
+				[this, NormalOverlay, UVOverlay](int /*ParentVID*/, int TriIDA, int TriIDB) -> bool
 				{
-					return Overlay ? Overlay->AreTrianglesConnected(TriIDA, TriIDB) : true;
-				};
+					auto OverlayCanShare = [TriIDA, TriIDB] (auto Overlay) -> bool
+					{
+						return Overlay ? Overlay->AreTrianglesConnected(TriIDA, TriIDB) : true;
+					};
 				
-				bool bCanShare = true;
-				if (Settings->bSplitAtNormalSeams)
-				{
-					bCanShare = bCanShare && OverlayCanShare(NormalOverlay);
-				}
-				if (Settings->bSplitAtUVSeams)
-				{
-					bCanShare = bCanShare && OverlayCanShare(UVOverlay);
-				}
-				return bCanShare;
-			}, 0.0f);
-	});
+					bool bCanShare = true;
+					if (Settings->bSplitAtNormalSeams)
+					{
+						bCanShare = bCanShare && OverlayCanShare(NormalOverlay);
+					}
+					if (Settings->bSplitAtUVSeams)
+					{
+						bCanShare = bCanShare && OverlayCanShare(UVOverlay);
+					}
+					return bCanShare;
+				}, 0.0f);
+		});
+	}
+	else
+	{
+		PreviewMesh->EditMesh([this](FDynamicMesh3& Mesh)
+		{
+			// Copy original color overlay from TargetMesh
+			Mesh.EnableAttributes();
+			Mesh.Attributes()->EnablePrimaryColors();
+			Mesh.Attributes()->PrimaryColors()->ClearElements();
+			
+			if (TargetMesh->Attributes() && TargetMesh->Attributes()->PrimaryColors())
+			{
+				Mesh.Attributes()->PrimaryColors()->Copy(*TargetMesh->Attributes()->PrimaryColors());
+			}
+		});
+	}
 
 	// Copy source vertex colors onto new color overlay topology.
 	UpdateSourceVertexColors();
@@ -689,6 +708,7 @@ void UBakeMeshAttributeVertexTool::UpdateResult()
 	BakeSettings.OutputTypePerChannel[1] = static_cast<EBakeMapType>(Settings->OutputTypeG);
 	BakeSettings.OutputTypePerChannel[2] = static_cast<EBakeMapType>(Settings->OutputTypeB);
 	BakeSettings.OutputTypePerChannel[3] = static_cast<EBakeMapType>(Settings->OutputTypeA);
+	BakeSettings.TopologyMode = Settings->TopologyMode;
 	BakeSettings.bSplitAtNormalSeams = Settings->bSplitAtNormalSeams;
 	BakeSettings.bSplitAtUVSeams = Settings->bSplitAtUVSeams;
 	BakeSettings.bProjectionInWorldSpace = InputMeshSettings->bProjectionInWorldSpace;
@@ -702,6 +722,19 @@ void UBakeMeshAttributeVertexTool::UpdateResult()
 	OpState &= ~EBakeOpState::Invalid;
 
 	// Validate bake inputs
+	if (NumColorElements <= 0)
+	{
+		if (Settings->TopologyMode == EBakeVertexTopology::UseExisting)
+		{
+			GetToolManager()->DisplayMessage(LOCTEXT("InvalidExistingVertexColorTopology", "Topology Mode is set to UseExisting, but no valid existing vertex color topology was found."), EToolMessageLevel::UserWarning);
+		}
+		else
+		{
+			GetToolManager()->DisplayMessage(LOCTEXT("InvalidNewVertexColorTopology", "Invalid vertex color topology."), EToolMessageLevel::UserWarning);
+		}
+		OpState |= EBakeOpState::Invalid;
+	}
+	
 	const FImageDimensions Dimensions(NumColorElements, 1);
 	if (CachedBakeSettings.OutputMode == EBakeVertexOutput::RGBA)
 	{

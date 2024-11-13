@@ -33,6 +33,16 @@ public:
 
 
 UENUM()
+enum class EBakeVertexTopology
+{
+	/* Generate new vertex color topology, optionally using normal and UV seams to determine splits */
+	CreateNew,
+	/* Use existing vertex color topology on the Target Mesh */
+	UseExisting
+};
+
+
+UENUM()
 enum class EBakeVertexOutput
 {
 	/* Bake vertex data to RGBA */
@@ -97,12 +107,16 @@ public:
 	UPROPERTY(EditAnywhere, Category = BakeOutput, meta = (TransientToolProperty))
 	EBakeVertexChannel PreviewMode = EBakeVertexChannel::RGBA;
 
+	/** The vertex color topology to use for the bake */
+	UPROPERTY(EditAnywhere, Category = BakeOutput, meta = (TransientToolProperty))
+	EBakeVertexTopology TopologyMode = EBakeVertexTopology::CreateNew;
+
 	/** If true, compute a separate vertex color for each unique normal on a vertex */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = BakeOutput)
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = BakeOutput, meta=(EditCondition="TopologyMode == EBakeVertexTopology::CreateNew"))
 	bool bSplitAtNormalSeams = false;
 
 	/** If true, Compute a separate vertex color for each unique UV on a vertex. */
-	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = BakeOutput, meta=(DisplayName = "Split at UV Seams"))
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = BakeOutput, meta=(DisplayName = "Split at UV Seams", EditCondition="TopologyMode == EBakeVertexTopology::CreateNew"))
 	bool bSplitAtUVSeams = false;
 };
 
@@ -176,6 +190,7 @@ protected:
 		EBakeMapType OutputType = EBakeMapType::TangentSpaceNormal;
 		EBakeMapType OutputTypePerChannel[4] = { EBakeMapType::None, EBakeMapType::None, EBakeMapType::None, EBakeMapType::None };
 		EBakeVertexChannel PreviewMode = EBakeVertexChannel::RGBA;
+		EBakeVertexTopology TopologyMode = EBakeVertexTopology::CreateNew;
 		float ProjectionDistance = 3.0;
 		bool bProjectionInWorldSpace = false;
 		bool bSplitAtNormalSeams = false;
@@ -189,6 +204,7 @@ protected:
 				OutputTypePerChannel[1] == Other.OutputTypePerChannel[1] &&
 				OutputTypePerChannel[2] == Other.OutputTypePerChannel[2] &&
 				OutputTypePerChannel[3] == Other.OutputTypePerChannel[3] &&
+				TopologyMode == Other.TopologyMode &&
 				bProjectionInWorldSpace == Other.bProjectionInWorldSpace &&
 				ProjectionDistance == Other.ProjectionDistance &&
 				bSplitAtNormalSeams == Other.bSplitAtNormalSeams &&
