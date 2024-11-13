@@ -1107,11 +1107,11 @@ void UMoverNetworkPhysicsLiaisonComponent::OnPreSimulate_Internal(const FPhysics
 			Output.FloorResult.FloorDist,
 			WalkableSlopeCosine
 			});
-
-		ConstraintHandle->SetGroundParticle(nullptr);
 	}
 	else
 	{
+		ConstraintHandle->SetGroundParticle(nullptr);
+
 		OutputSyncState.SetMovementBase(nullptr);
 
 		ConstraintHandle->SetData({
