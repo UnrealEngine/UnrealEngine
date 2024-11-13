@@ -28,10 +28,10 @@ public:
 	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
 	//~ End UComputeDataInterface Interface
 
-	void SetDebugBufferSize(uint32 InDebugBufferSize) { DebugBufferSize = InDebugBufferSize; }
+	void SetDebugBufferSize(uint32 InDebugBufferSizeFloats) { DebugBufferSizeFloats = InDebugBufferSizeFloats; }
 
 private:
-	uint32 DebugBufferSize = 0;
+	uint32 DebugBufferSizeFloats = 0;
 };
 
 /** Compute Framework Data Provider for each custom compute kernel. */
@@ -45,15 +45,15 @@ public:
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
 
-	uint32 DebugBufferSize = 0;
+	uint32 DebugBufferSizeFloats = 0;
 	std::atomic<bool> bOperationComplete = false;
 };
 
 class FPCGDebugDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FPCGDebugDataProviderProxy(uint32 InDebugBufferSize, FReadbackCallback InAsyncReadbackCallback_RenderThread)
-		: DebugBufferSize(InDebugBufferSize)
+	FPCGDebugDataProviderProxy(uint32 InDebugBufferSizeFloats, FReadbackCallback InAsyncReadbackCallback_RenderThread)
+		: DebugBufferSizeFloats(InDebugBufferSizeFloats)
 		, AsyncReadbackCallback_RenderThread(InAsyncReadbackCallback_RenderThread)
 	{}
 
@@ -69,6 +69,6 @@ protected:
 
 	FRDGBufferRef DebugBuffer = nullptr;
 	FRDGBufferUAVRef DebugBufferUAV = nullptr;
-	uint32 DebugBufferSize = 0;
+	uint32 DebugBufferSizeFloats = 0;
 	FReadbackCallback AsyncReadbackCallback_RenderThread;
 };

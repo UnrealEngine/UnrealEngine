@@ -82,7 +82,12 @@ void FPCGDataProviderDataCollectionUploadProxy::AllocateResources(FRDGBuilder& G
 		TEXT("PCGDataCollectionUploadBuffer");
 #endif
 
-	const FRDGBufferDesc Desc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), PackedDataCollection.Num());
+	FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(sizeof(uint32) * PackedDataCollection.Num());
+	if (ReadbackMode != EPCGReadbackMode::None)
+	{
+		Desc.Usage |= BUF_SourceCopy;
+	}
+
 	Buffer = GraphBuilder.CreateBuffer(Desc, DebugName);
 	BufferUAV = GraphBuilder.CreateUAV(Buffer);
 

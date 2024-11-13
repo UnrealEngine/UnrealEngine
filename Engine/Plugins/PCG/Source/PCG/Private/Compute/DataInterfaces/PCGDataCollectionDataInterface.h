@@ -94,7 +94,7 @@ public:
 	TWeakObjectPtr<UPCGDataBinding> Binding;
 	FPCGDataCollectionDesc PinDesc;
 
-	EPCGReadbackMode ReadbackMode;
+	EPCGReadbackMode ReadbackMode = EPCGReadbackMode::None;
 
 	FName OutputPinLabel;
 	FName OutputPinLabelAlias;
@@ -128,7 +128,7 @@ public:
 protected:
 	uint32 SizeBytes = 0;
 
-	EPCGReadbackMode ReadbackMode;
+	EPCGReadbackMode ReadbackMode = EPCGReadbackMode::None;
 
 	using FParameters = FPCGDataCollectionDataInterfaceParameters;
 
