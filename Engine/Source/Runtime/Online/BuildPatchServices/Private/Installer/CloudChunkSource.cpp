@@ -949,8 +949,11 @@ namespace BuildPatchServices
 
 		void OnDownloadComplete(int32 RequestId, const FDownloadRef& Download)
 		{
-			FScopeLock ScopeLock(&CompletedDownloadsCS);
-			CompletedDownloads.Add(RequestId, Download);
+			{
+				FScopeLock ScopeLock(&CompletedDownloadsCS);
+				CompletedDownloads.Add(RequestId, Download);
+			}
+			WakeupMainThreadFn();
 		}
 
 		FConstructorCloudChunkSourceConfig Configuration;
