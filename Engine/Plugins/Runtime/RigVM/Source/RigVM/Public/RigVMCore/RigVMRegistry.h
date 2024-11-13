@@ -313,6 +313,8 @@ public:
 
 	static inline const FLazyName TemplateNameMetaName = FLazyName(TEXT("TemplateName"));
 
+	static void OnEngineInit();
+
 protected:
 
 
@@ -418,6 +420,9 @@ protected:
 
 	// This is true if the engine has ever refreshed the engine types
 	bool bEverRefreshedEngineTypes;
+
+	// This is true if the dispatch factories and functions have been greedily loaded once during engine init
+	bool bEverRefreshedDispatchFactoriesAfterEngineInit;
 
 	friend struct FRigVMStruct;
 	friend struct FRigVMTemplate;

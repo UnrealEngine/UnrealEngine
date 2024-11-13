@@ -205,9 +205,11 @@ struct RIGVM_API FRigVMTemplateArgument
 	// returns the direction of the argument
 	ERigVMPinDirection GetDirection() const { return Direction; }
 
+#if WITH_EDITOR
 	// returns true if this argument supports a given type across a set of permutations
 	bool SupportsTypeIndex(TRigVMTypeIndex InTypeIndex, TRigVMTypeIndex* OutTypeIndex = nullptr, const bool bLockRegistry = true) const;
 	bool SupportsTypeIndex_NoLock(TRigVMTypeIndex InTypeIndex, TRigVMTypeIndex* OutTypeIndex = nullptr) const;
+#endif
 
 	// returns the flat list of types (including duplicates) of this argument
 	void GetAllTypes(TArray<TRigVMTypeIndex>& OutTypes, const bool bLockRegistry = true) const;
@@ -260,10 +262,8 @@ struct RIGVM_API FRigVMTemplateArgument
 	// returns an array of all of the supported types
 	TArray<TRigVMTypeIndex> GetSupportedTypeIndices(const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
 
-#if WITH_EDITOR
 	// returns an array of all supported types as strings. this is used for automated testing only.
 	TArray<FString> GetSupportedTypeStrings(const TArray<int32>& InPermutationIndices = TArray<int32>()) const;
-#endif
 	
 	// returns true if an argument is singleton (same type for all variants)
 	bool IsSingleton(const TArray<int32>& InPermutationIndices = TArray<int32>(), const bool bLockRegistry = true) const;
@@ -279,10 +279,12 @@ struct RIGVM_API FRigVMTemplateArgument
 
 	RIGVM_API friend uint32 GetTypeHash_NoLock(const FRigVMTemplateArgument& InArgument);
 
+#if WITH_EDITOR
 	// Get the map of types to permutation indices
 	const TArray<int32>& GetPermutations(const TRigVMTypeIndex InType, bool bLockRegistry = true) const;
 	const TArray<int32>& GetPermutations_NoLock(const TRigVMTypeIndex InType) const;
 	void InvalidatePermutations(const TRigVMTypeIndex InType);
+#endif
 
 protected:
 
@@ -291,7 +293,9 @@ protected:
 	ERigVMPinDirection Direction = ERigVMPinDirection::IO;
 
 	TArray<TRigVMTypeIndex> TypeIndices;
+#if WITH_EDITOR
 	mutable TMap<TRigVMTypeIndex, TArray<int32>> TypeToPermutations;
+#endif
 
 	bool bUseCategories = false;
 	TArray<ETypeCategory> TypeCategories;
@@ -309,7 +313,10 @@ protected:
 	static FRigVMTemplateArgument Make_NoLock(FProperty* InProperty, FRigVMRegistry_NoLock& InRegistry);
 
 	void EnsureValidExecuteType_NoLock(FRigVMRegistry_NoLock& InRegistry);
+
+#if WITH_EDITOR
 	void UpdateTypeToPermutations();
+#endif
 
 	friend struct FRigVMTemplate;
 	friend struct FRigVMDispatchFactory;
@@ -437,8 +444,10 @@ public:
 	// returns true if this template supports a given execute context struct
 	bool SupportsExecuteContextStruct(const UScriptStruct* InExecuteContextStruct) const;
 
+#if WITH_EDITOR
 	// returns true if a given arg supports a type
 	bool ArgumentSupportsTypeIndex(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex, TRigVMTypeIndex* OutTypeIndex = nullptr) const;
+#endif
 
 	// returns the number of permutations supported by this template
 	int32 NumPermutations() const { return Permutations.Num(); }

@@ -17,15 +17,14 @@
 #include "Interfaces/IPluginManager.h"
 
 // When the object system has been completely loaded, load in all the engine types that we haven't registered already in InitializeIfNeeded 
-static FDelayedAutoRegisterHelper GRigVMRegistrySingletonHelper(EDelayedRegisterRunPhase::EndOfEngineInit, []() -> void
-{
-	FRigVMRegistry_RWLock::Get().RefreshEngineTypes();
-});
+static FDelayedAutoRegisterHelper GRigVMRegistrySingletonHelper(EDelayedRegisterRunPhase::EndOfEngineInit, &FRigVMRegistry_NoLock::OnEngineInit);
 
+static TAutoConsoleVariable<bool> CVarRigVMUpdateDispatchFactoriesGreedily(TEXT("RigVM.UpdateDispatchFactoriesGreedily"), true, TEXT("Set this to false to avoid loading dispatch factories during engine init / plugin mount."));
 
 FRigVMRegistry_NoLock::FRigVMRegistry_NoLock() :
 	bIsRefreshingEngineTypes(false),
-	bEverRefreshedEngineTypes(false)
+	bEverRefreshedEngineTypes(false),
+	bEverRefreshedDispatchFactoriesAfterEngineInit(false)
 {
 }
 
@@ -459,29 +458,26 @@ void FRigVMRegistry_NoLock::RefreshEngineTypes_NoLock()
 
 bool FRigVMRegistry_NoLock::RefreshFunctionsAndDispatches_NoLock()
 {
-	bool bRegistryChanged = false;
-	for (TObjectIterator<UScriptStruct> ScriptStructIt; ScriptStructIt; ++ScriptStructIt)
+	if(!CVarRigVMUpdateDispatchFactoriesGreedily->GetBool())
 	{
-		UScriptStruct* ScriptStruct = *ScriptStructIt;
-		if(ScriptStruct->IsChildOf(FRigVMStruct::StaticStruct()) && ScriptStruct != FRigVMStruct::StaticStruct())
+		return false;
+	}
+
+	// nothing to do for functions for now - they are registered by their static initialize
+
+	bool bRegistryChanged = false;
+
+	// factories are also registered by RegisterFactory_NoLock, so we don't need to visit all
+	// currently known UScriptStructs. By the time we get here the factories are registered.
+	for(const FRigVMDispatchFactory* Factory : Factories)
+	{
+		// pulling on the template will cause the template to be initialized.
+		// that may introduce a certain cost - which we don't want to experience during
+		// the game.
+		if(Factory->CachedTemplate == nullptr)
 		{
-			// nothing to do here - functions are registered by their static initialize
-		}
-		else if(ScriptStruct->IsChildOf(FRigVMDispatchFactory::StaticStruct()) && ScriptStruct != FRigVMDispatchFactory::StaticStruct())
-		{
-			// factories are also registered by their static initialize,
-			// but particularly in shipping it's expensive to update factories lazily.
-			if(const FRigVMDispatchFactory* Factory = FindOrAddDispatchFactory_NoLock(ScriptStruct))
-			{
-				// pulling on the template will cause the template to be initialized.
-				// that may introduce a certain cost - which we don't want to experience during
-				// the game.
-				if(Factory->CachedTemplate == nullptr)
-				{
-					(void)Factory->GetTemplate_NoLock();
-					bRegistryChanged = true;
-				}
-			}
+			(void)Factory->GetTemplate_NoLock();
+			bRegistryChanged = true;
 		}
 	}
 	return bRegistryChanged; 
@@ -506,6 +502,11 @@ bool FRigVMRegistry_NoLock::OnAssetRemoved_NoLock(const FAssetData& InAssetData)
 
 bool FRigVMRegistry_NoLock::OnPluginLoaded_NoLock(IPlugin& InPlugin)
 {
+	// only update the functions / dispatches once the engine has initialized.
+	if(!bEverRefreshedDispatchFactoriesAfterEngineInit)
+	{
+		return false;
+	}
 	return RefreshFunctionsAndDispatches_NoLock();
 }
 
@@ -990,6 +991,13 @@ void FRigVMRegistry_NoLock::RemoveTypeInCategory_NoLock(FRigVMTemplateArgument::
 		FRigVMTemplate& Template = Templates[TemplateIndex];
 		Template.HandleTypeRemoval(InTypeIndex);
 	}
+}
+
+void FRigVMRegistry_NoLock::OnEngineInit()
+{
+	FRigVMRegistry_RWLock& Registry = FRigVMRegistry_RWLock::Get();
+	Registry.RefreshEngineTypes();
+	Registry.bEverRefreshedDispatchFactoriesAfterEngineInit = true;
 }
 
 // This function needs to be in cpp file instead of header file
@@ -1924,7 +1932,9 @@ const FRigVMTemplate* FRigVMRegistry_NoLock::AddTemplateFromArguments_NoLock(con
 			const TRigVMTypeIndex FirstTypeIndex = Argument.GetTypeIndex_NoLock(0);
 			if(IsWildCardType_NoLock(FirstTypeIndex))
 			{
+#if WITH_EDITOR
 				Argument.InvalidatePermutations(FirstTypeIndex);
+#endif
 				if(IsArrayType_NoLock(FirstTypeIndex))
 				{
 					Argument.TypeCategories.Add(FRigVMTemplateArgument::ETypeCategory_ArrayAnyValue);
@@ -2004,10 +2014,12 @@ const FRigVMTemplate* FRigVMRegistry_NoLock::AddTemplateFromArguments_NoLock(con
 		}
 	}
 
+#if WITH_EDITOR
 	for(FRigVMTemplateArgument& Argument : Template.Arguments)
 	{
 		Argument.UpdateTypeToPermutations();
 	}
+#endif
 
 	Template.Permutations.Init(INDEX_NONE, NumPermutations);
 	Template.RecomputeTypesHashToPermutations(TypeCaches);
