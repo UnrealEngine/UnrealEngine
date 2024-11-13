@@ -220,6 +220,11 @@ private:
 
 	struct FArchetypeGroupingStep
 	{
+		FArchetypeGroupingStep() = default;
+		FArchetypeGroupingStep(UE::Mass::FArchetypeGroupType InGroupType, const TFunction<bool(const UE::Mass::FArchetypeGroupID, const UE::Mass::FArchetypeGroupID)>& InPredicate)
+			: GroupType(InGroupType), Predicate(InPredicate)
+		{
+		}
 		UE::Mass::FArchetypeGroupType GroupType;
 		TFunction<bool(const UE::Mass::FArchetypeGroupID, const UE::Mass::FArchetypeGroupID)> Predicate;
 	};
