@@ -2,9 +2,9 @@
 
 #define BINKRHIFUNCTIONS
 #define BINKTEXTURESCLEANUP
-#include "../../BinkMediaPlayerSDK/include/egttypes.h"
-#include "../../BinkMediaPlayerSDK/include/binktiny.h"
-#include "../../BinkMediaPlayerSDK/include/binktextures.h"
+#include "egttypes.h"
+#include "binktiny.h"
+#include "binktextures.h"
 
 #include "BinkShaders.h"
 #include "PipelineStateCache.h"

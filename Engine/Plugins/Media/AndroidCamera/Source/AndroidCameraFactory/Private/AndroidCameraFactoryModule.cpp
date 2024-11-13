@@ -2,15 +2,13 @@
 
 #include "AndroidCameraFactoryPrivate.h"
 
+#include "IAndroidCameraModule.h"
 #include "Internationalization/Internationalization.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "IMediaModule.h"
 #include "IMediaPlayerFactory.h"
-
-#include "../../AndroidCamera/Public/IAndroidCameraModule.h"
-
 
 DEFINE_LOG_CATEGORY(LogAndroidCameraFactory);
 
