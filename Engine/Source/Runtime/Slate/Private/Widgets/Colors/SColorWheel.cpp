@@ -151,13 +151,27 @@ bool SColorWheel::ProcessMouseAction(const FGeometry& MyGeometry, const FPointer
 	FVector2f LocalMouseCoordinate;
 	if (bDragging)
 	{
-		FVector2f Delta = MouseEvent.GetCursorDelta();
+		constexpr float WheelSensitivity = 0.35f;
+		FVector2f Delta = MouseEvent.GetCursorDelta() * WheelSensitivity;
 		if (MouseEvent.IsControlDown())
 		{
 			Delta *= CtrlMultiplier.Get();
 		}
 
 		LocalMouseCoordinate = LastWheelPosition + Delta;
+
+		// Clamp mouse position to the circle geometry
+		const float CircleRadius = MyGeometry.GetLocalSize().X / 2.0f;
+
+		const FVector2f CirclePosition = LocalMouseCoordinate - FVector2f(CircleRadius);
+		const float DistanceFromCenter = FMath::Sqrt((CirclePosition.X * CirclePosition.X) + (CirclePosition.Y * CirclePosition.Y));
+
+		if (DistanceFromCenter > CircleRadius)
+		{
+			const float Angle = FMath::Atan2(CirclePosition.Y, CirclePosition.X);
+			LocalMouseCoordinate = FVector2f(FMath::Cos(Angle), FMath::Sin(Angle)) * CircleRadius + FVector2f(CircleRadius);
+		}
+
 		LastWheelPosition = LocalMouseCoordinate;
 	}
 	else

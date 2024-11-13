@@ -151,13 +151,20 @@ void SColorSpectrum::ProcessMouseAction(const FGeometry& MyGeometry, const FPoin
 	FVector2f LocalMouseCoordinate;
 	if (bDragging)
 	{
-		FVector2f Delta = MouseEvent.GetCursorDelta();
+		constexpr float SpectrumSensitivity = 0.4f;
+		FVector2f Delta = MouseEvent.GetCursorDelta() * SpectrumSensitivity;
 		if (MouseEvent.IsControlDown())
 		{
 			Delta *= CtrlMultiplier.Get();
 		}
 
 		LocalMouseCoordinate = LastSpectrumPosition + Delta;
+
+		// Clamp mouse position to spectrum geometry
+		const FVector2f SpectrumSize = MyGeometry.GetLocalSize();
+		LocalMouseCoordinate.X = FMath::Clamp(LocalMouseCoordinate.X, 0.0f, SpectrumSize.X);
+		LocalMouseCoordinate.Y = FMath::Clamp(LocalMouseCoordinate.Y, 0.0f, SpectrumSize.Y);
+
 		LastSpectrumPosition = LocalMouseCoordinate;
 	}
 	else
