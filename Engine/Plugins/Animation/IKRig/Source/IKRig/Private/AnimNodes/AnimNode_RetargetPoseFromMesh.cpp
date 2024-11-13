@@ -170,7 +170,7 @@ void FAnimNode_RetargetPoseFromMesh::PreUpdate(const UAnimInstance* InAnimInstan
 	}
 
 	const TObjectPtr<USkeletalMeshComponent> TargetMeshComponent = InAnimInstance->GetSkelMeshComponent();
-	if (EnsureProcessorIsInitialized(TargetMeshComponent))
+	if (InitializeRetargetProcessor(TargetMeshComponent))
 	{
 		CopyBoneTransformsFromSource(TargetMeshComponent);
 
@@ -278,7 +278,7 @@ UIKRetargetProcessor* FAnimNode_RetargetPoseFromMesh::GetRetargetProcessor() con
 	return Processor;
 }
 
-bool FAnimNode_RetargetPoseFromMesh::EnsureProcessorIsInitialized(const TObjectPtr<USkeletalMeshComponent> TargetMeshComponent)
+bool FAnimNode_RetargetPoseFromMesh::InitializeRetargetProcessor(const TObjectPtr<USkeletalMeshComponent> TargetMeshComponent)
 {
 	// has user supplied a retargeter asset?
 	if (!IKRetargeterAsset)

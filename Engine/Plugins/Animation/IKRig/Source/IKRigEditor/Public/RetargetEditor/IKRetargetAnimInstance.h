@@ -62,6 +62,8 @@ public:
 
 	UIKRetargetProcessor* GetRetargetProcessor();
 
+	void ForceInitializeProcessor(const TObjectPtr<USkeletalMeshComponent> TargetComponent);
+
 	const TArray<FTransform>& GetLocalRetargetPose() const { return PreviewPoseNode.GetLocalRetargetPose(); };
 	const TArray<FTransform>& GetGlobalRetargetPose() const { return PreviewPoseNode.GetGlobalRetargetPose(); };
 

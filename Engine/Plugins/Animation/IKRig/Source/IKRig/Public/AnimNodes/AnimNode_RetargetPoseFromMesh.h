@@ -73,10 +73,11 @@ struct IKRIG_API FAnimNode_RetargetPoseFromMesh : public FAnimNode_Base
 	void CreateRetargetProcessorIfNeeded(UObject* Outer);
 	UIKRetargetProcessor* GetRetargetProcessor() const;
 
-private:
-
 	/** returns true if processor is setup and ready to go, false otherwise */
-	bool EnsureProcessorIsInitialized(const TObjectPtr<USkeletalMeshComponent> TargetMeshComponent);
+	bool InitializeRetargetProcessor(const TObjectPtr<USkeletalMeshComponent> TargetMeshComponent);
+
+private:
+	
 	/** copies the source mesh pose (on main thread) */
 	void CopyBoneTransformsFromSource(USkeletalMeshComponent* TargetMeshComponent);
 	/** indirection to account for Leader Pose Component setup */

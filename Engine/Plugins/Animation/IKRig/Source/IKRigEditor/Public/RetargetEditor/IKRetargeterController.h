@@ -378,7 +378,6 @@ struct FScopedReinitializeIKRetargeter
 	{
 		if (--Controller->ReinitializeScopeCounter == 0)
 		{
-			Controller->GetAsset()->IncrementVersion();
 			Controller->BroadcastNeedsReinitialized();
 		}
 	};

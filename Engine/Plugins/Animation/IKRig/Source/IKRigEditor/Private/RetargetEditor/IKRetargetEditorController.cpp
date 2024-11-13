@@ -260,8 +260,10 @@ void FIKRetargetEditorController::ReinitializeRetargeterNoUIRefresh() const
 	// clear the output log
 	ClearOutputLog();
 
-	// force running instances to reinitialize on next tick
-	AssetController->GetAsset()->IncrementVersion();
+	if(UIKRetargetAnimInstance* AnimInstance = TargetAnimInstance.Get())
+	{
+		return AnimInstance->ForceInitializeProcessor(GetSkeletalMeshComponent(ERetargetSourceOrTarget::Target));
+	}
 }
 
 void FIKRetargetEditorController::HandleIKRigReplaced(ERetargetSourceOrTarget SourceOrTarget)
