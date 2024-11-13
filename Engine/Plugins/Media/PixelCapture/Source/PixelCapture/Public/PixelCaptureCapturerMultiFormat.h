@@ -84,7 +84,7 @@ public:
 	/**
 	 * Listen on this to be notified when a frame completes all capture formats/layers.
 	 */
-	DECLARE_MULTICAST_DELEGATE(FOnComplete);
+	DECLARE_TS_MULTICAST_DELEGATE(FOnComplete);
 	FOnComplete OnComplete;
 
 protected:
