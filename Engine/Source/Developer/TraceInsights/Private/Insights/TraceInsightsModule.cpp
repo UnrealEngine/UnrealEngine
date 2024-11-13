@@ -495,6 +495,13 @@ void FTraceInsightsModule::StartAnalysisForTraceFile(const TCHAR* InTraceFile, b
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+uint16 FTraceInsightsModule::StartAnalysisWithDirectTrace()
+{
+	return FInsightsManager::Get()->ListenForDirectTrace();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FTraceInsightsModule::OnWindowClosedEvent(const TSharedRef<SWindow>&)
 {
 	for (TSharedRef<IInsightsComponent>& Component : Components)

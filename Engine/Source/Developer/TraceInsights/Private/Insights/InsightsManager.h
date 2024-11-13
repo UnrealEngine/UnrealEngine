@@ -226,6 +226,9 @@ public:
 	 */
 	void LoadTraceFile(const FString& TraceFilename, bool InAutoQuit = false);
 
+
+	uint16 ListenForDirectTrace();
+
 	bool OnDragOver(const FDragDropEvent& DragDropEvent);
 	bool OnDrop(const FDragDropEvent& DragDropEvent);
 

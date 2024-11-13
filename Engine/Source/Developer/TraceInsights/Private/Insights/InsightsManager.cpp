@@ -812,6 +812,28 @@ void FInsightsManager::LoadTraceFile(const FString& InTraceFilename, bool InAuto
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+uint16 FInsightsManager::ListenForDirectTrace()
+{
+	constexpr uint32 TraceId = 0; 
+	FString TraceName(TEXT("DirectTrace"));
+	TUniquePtr<UE::Trace::FDirectSocketStream> TraceData = MakeUnique<UE::Trace::FDirectSocketStream>();
+	const uint16 Port = TraceData->StartListening();
+	
+	Session = AnalysisService->StartAnalysis(TraceId, *TraceName, MoveTemp(TraceData));
+
+	if (Session)
+	{
+		CurrentTraceId = TraceId;
+		CurrentTraceFilename = TraceName;
+		bIsSessionInfoSet = false;
+		OnSessionChanged();
+	}
+
+	return Port;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 bool FInsightsManager::OnDragOver(const FDragDropEvent& DragDropEvent)
 {
 	TSharedPtr<FExternalDragOperation> DragDropOp = DragDropEvent.GetOperationAs<FExternalDragOperation>();

@@ -229,6 +229,14 @@ public:
 	 */
 	virtual void StartAnalysisForTraceFile(const TCHAR* InTraceFile, bool InAutoQuit = false) = 0;
 
+	/**
+	 * Starts analysis for a direct connection from the tracing application (might be self). Notice that
+	 * analysis doesn't actually start until a connection has been made.
+	 * 
+	 * @return Port used for listening to incoming connections. 0 if failed to open port.
+	 */
+	virtual uint16 StartAnalysisWithDirectTrace() = 0;
+
 	//////////////////////////////////////////////////
 
 	/**
