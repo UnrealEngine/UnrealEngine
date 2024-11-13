@@ -593,17 +593,23 @@ namespace NamedNodes
 					return MakeError();
 				}
 
-				const UFunction* Function = Field.GetFunction();
+				if (const UFunction* Function = Field.GetFunction())
+				{
+					FGraphNodeCreator<UK2Node_CallFunction> CallFunctionCreator(*FunctionGraph);
+					UK2Node_CallFunction* FunctionNode = CallFunctionCreator.CreateNode();
+					FunctionNode->SetFromFunction(Function);
+					FunctionNode->AllocateDefaultPins();
+					CallFunctionCreator.Finalize();
 
-				FGraphNodeCreator<UK2Node_CallFunction> CallFunctionCreator(*FunctionGraph);
-				UK2Node_CallFunction* FunctionNode = CallFunctionCreator.CreateNode();
-				FunctionNode->SetFromFunction(Function);
-				FunctionNode->AllocateDefaultPins();
-				CallFunctionCreator.Finalize();
-
-				NewNode = FunctionNode;
-				NewPreviousProperty = UE::MVVM::BindingHelper::GetReturnProperty(Function);
-				NewPreviousDataPin = FindNewOutputPin(NewNode);
+					NewNode = FunctionNode;
+					NewPreviousProperty = UE::MVVM::BindingHelper::GetReturnProperty(Function);
+					NewPreviousDataPin = FindNewOutputPin(NewNode);
+				}
+				else
+				{
+					ensure(false);
+					return MakeError();
+				}
 			}
 			else
 			{
