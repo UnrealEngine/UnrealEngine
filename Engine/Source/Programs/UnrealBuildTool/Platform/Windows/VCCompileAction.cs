@@ -192,7 +192,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Root paths for this action (generally engine root project root, toolchain root, sdk root)
 		/// </summary>
-		public SortedDictionary<CppRootPathFolder, DirectoryReference> RootPaths { get; } = new SortedDictionary<CppRootPathFolder, DirectoryReference>();
+		public CppRootPaths RootPaths { get; set; }
 
 		/// <inheritdoc/>
 		public bool bCanExecuteRemotely { get; set; }
@@ -225,7 +225,6 @@ namespace UnrealBuildTool
 		#region Implementation of IAction
 
 		IEnumerable<FileItem> IExternalAction.DeleteItems => DeleteItems;
-		IEnumerable<DirectoryItem> IExternalAction.RootPaths => RootPaths.Values.Select(x => DirectoryItem.GetItemByDirectoryReference(x));
 		public DirectoryReference WorkingDirectory => Unreal.EngineSourceDirectory;
 		string IExternalAction.CommandDescription
 		{
@@ -380,6 +379,8 @@ namespace UnrealBuildTool
 			CompilerExe = FileItem.GetItemByFileReference(Environment.CompilerPath);
 			CompilerType = Environment.Compiler;
 			ToolChainVersion = Environment.ToolChainVersion.ToString();
+
+			RootPaths = new();
 		}
 
 		/// <summary>
@@ -425,7 +426,7 @@ namespace UnrealBuildTool
 			AdditionalPrerequisiteItems = new List<FileItem>(InAction.AdditionalPrerequisiteItems);
 			AdditionalProducedItems = new List<FileItem>(InAction.AdditionalProducedItems);
 			DeleteItems = new List<FileItem>(InAction.DeleteItems);
-			RootPaths = new SortedDictionary<CppRootPathFolder, DirectoryReference>(InAction.RootPaths, null);
+			RootPaths = new(InAction.RootPaths);
 		}
 
 		/// <summary>
@@ -473,7 +474,7 @@ namespace UnrealBuildTool
 			AdditionalPrerequisiteItems = Reader.ReadList(() => Reader.ReadFileItem())!;
 			AdditionalProducedItems = Reader.ReadList(() => Reader.ReadFileItem())!;
 			DeleteItems = Reader.ReadList(() => Reader.ReadFileItem())!;
-			RootPaths = new(Reader.ReadDictionary(() => (CppRootPathFolder)Reader.ReadInt(), () => Reader.ReadCompactDirectoryReference())!, null);
+			RootPaths = new(Reader);
 		}
 
 		/// <inheritdoc/>
@@ -518,7 +519,7 @@ namespace UnrealBuildTool
 			Writer.WriteList(AdditionalPrerequisiteItems, Item => Writer.WriteFileItem(Item));
 			Writer.WriteList(AdditionalProducedItems, Item => Writer.WriteFileItem(Item));
 			Writer.WriteList(DeleteItems, Item => Writer.WriteFileItem(Item));
-			Writer.WriteDictionary(RootPaths, Key => Writer.WriteInt((int)Key), Value => Writer.WriteCompactDirectoryReference(Value));
+			RootPaths.Write(Writer);
 		}
 
 		/// <summary>
@@ -537,7 +538,7 @@ namespace UnrealBuildTool
 
 		public List<string> GetCompilerArguments(ILogger Logger)
 		{
-			IReadOnlyDictionary<CppRootPathFolder, DirectoryReference>? rootPaths = CompilerType.IsClang() && VfsOverlayFile != null ? RootPaths : null;
+			CppRootPaths? rootPaths = CompilerType.IsClang() && VfsOverlayFile != null ? RootPaths : null;
 			List<string> Arguments = new List<string>();
 
 			if (SourceFile != null)

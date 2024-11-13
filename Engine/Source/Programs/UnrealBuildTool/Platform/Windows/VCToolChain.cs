@@ -173,7 +173,7 @@ namespace UnrealBuildTool
 			return NormalizeCommandLinePath(Item.Location);
 		}
 
-		protected static string NormalizeCommandLinePath(FileSystemReference reference, IReadOnlyDictionary<CppRootPathFolder, DirectoryReference>? RootPaths)
+		protected static string NormalizeCommandLinePath(FileSystemReference reference, CppRootPaths? RootPaths)
 		{
 			if (RootPaths != null)
 			{
@@ -189,7 +189,7 @@ namespace UnrealBuildTool
 			return NormalizeCommandLinePath(reference);
 		}
 
-		protected static string NormalizeCommandLinePath(FileItem Item, IReadOnlyDictionary<CppRootPathFolder, DirectoryReference>? RootPaths)
+		protected static string NormalizeCommandLinePath(FileItem Item, CppRootPaths? RootPaths)
 		{
 			return NormalizeCommandLinePath(Item.Location, RootPaths);
 		}
@@ -206,7 +206,7 @@ namespace UnrealBuildTool
 			Arguments.Add(Utils.MakePathSafeToUseWithCommandLine(SourceFileString));
 		}
 
-		private static void AddIncludePath(List<string> Arguments, DirectoryReference IncludePath, WindowsCompiler Compiler, bool bSystemInclude, IReadOnlyDictionary<CppRootPathFolder, DirectoryReference>? RootPaths = null)
+		private static void AddIncludePath(List<string> Arguments, DirectoryReference IncludePath, WindowsCompiler Compiler, bool bSystemInclude, CppRootPaths? RootPaths = null)
 		{
 			// Try to use a relative path to shorten command line length.
 			string IncludePathString = NormalizeCommandLinePath(IncludePath, RootPaths);
@@ -232,17 +232,17 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public static void AddIncludePath(List<string> Arguments, DirectoryReference IncludePath, WindowsCompiler Compiler, IReadOnlyDictionary<CppRootPathFolder, DirectoryReference>? RootPaths = null)
+		public static void AddIncludePath(List<string> Arguments, DirectoryReference IncludePath, WindowsCompiler Compiler, CppRootPaths? RootPaths = null)
 		{
 			AddIncludePath(Arguments, IncludePath, Compiler, false, RootPaths);
 		}
 
-		public static void AddSystemIncludePath(List<string> Arguments, DirectoryReference IncludePath, WindowsCompiler Compiler, IReadOnlyDictionary<CppRootPathFolder, DirectoryReference>? RootPaths = null)
+		public static void AddSystemIncludePath(List<string> Arguments, DirectoryReference IncludePath, WindowsCompiler Compiler, CppRootPaths? RootPaths = null)
 		{
 			AddIncludePath(Arguments, IncludePath, Compiler, true, RootPaths);
 		}
 
-		public static void AddForceIncludeFile(List<string> Arguments, FileItem ForceIncludeFile, IReadOnlyDictionary<CppRootPathFolder, DirectoryReference>? RootPaths)
+		public static void AddForceIncludeFile(List<string> Arguments, FileItem ForceIncludeFile, CppRootPaths? RootPaths)
 		{
 			string ForceIncludeFileString = NormalizeCommandLinePath(ForceIncludeFile, RootPaths);
 			Arguments.Add($"/FI\"{ForceIncludeFileString}\"");
@@ -266,7 +266,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		public static void AddUsingPchFile(List<string> Arguments, FileItem PchThroughHeaderFile, FileItem UsingPchFile, IReadOnlyDictionary<CppRootPathFolder, DirectoryReference>? RootPaths)
+		public static void AddUsingPchFile(List<string> Arguments, FileItem PchThroughHeaderFile, FileItem UsingPchFile, CppRootPaths? RootPaths)
 		{
 			string PchThroughHeaderFilePath = NormalizeCommandLinePath(PchThroughHeaderFile, RootPaths);
 			string UsingPchFilePath = NormalizeCommandLinePath(UsingPchFile, RootPaths);
@@ -1769,10 +1769,7 @@ namespace UnrealBuildTool
 				}
 			}
 #endif
-			foreach (KeyValuePair<CppRootPathFolder, DirectoryReference> Item in CompileEnvironment.RootPaths)
-			{
-				BaseCompileAction.RootPaths.Add(Item.Key, Item.Value);
-			}
+			BaseCompileAction.RootPaths = CompileEnvironment.RootPaths;
 			BaseCompileAction.VfsOverlayFile = CompileEnvironment.VfsOverlayFile;
 
 			// Add additional response files
@@ -2404,7 +2401,7 @@ namespace UnrealBuildTool
 			foreach (FileItem RCFile in InputFiles)
 			{
 				Action CompileAction = Graph.CreateAction(ActionType.Compile);
-				CompileAction.RootPaths.AddRange(CompileEnvironment.RootPaths.Values.Select(x => DirectoryItem.GetItemByDirectoryReference(x)));
+				CompileAction.RootPaths = CompileEnvironment.RootPaths;
 				CompileAction.CommandDescription = "Resource";
 				CompileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 				CompileAction.CommandPath = EnvVars.ResourceCompilerPath;
@@ -2616,7 +2613,7 @@ namespace UnrealBuildTool
 			CompileAction.CommandVersion = EnvVars.ToolChainVersion.ToString();
 			CompileAction.bShouldOutputStatusDescription = false;
 			CompileAction.bCanExecuteRemotely = false; // Incompatible with remote distribution
-			CompileAction.RootPaths.AddRange(CompileEnvironment.RootPaths.Values.Select(x => DirectoryItem.GetItemByDirectoryReference(x)));
+			CompileAction.RootPaths = CompileEnvironment.RootPaths;
 			CompileAction.ArtifactMode = ArtifactMode.Enabled;
 		}
 
@@ -2644,7 +2641,7 @@ namespace UnrealBuildTool
 		public override CppCompileEnvironment CreateSharedResponseFile(CppCompileEnvironment CompileEnvironment, FileReference OutResponseFile, IActionGraphBuilder Graph)
 		{
 			CppCompileEnvironment NewCompileEnvironment = new CppCompileEnvironment(CompileEnvironment);
-			IReadOnlyDictionary<CppRootPathFolder, DirectoryReference>? rootPaths = Target.WindowsPlatform.Compiler.IsClang() && NewCompileEnvironment.VfsOverlayFile != null ? NewCompileEnvironment.RootPaths : null;
+			CppRootPaths? rootPaths = Target.WindowsPlatform.Compiler.IsClang() && NewCompileEnvironment.VfsOverlayFile != null ? NewCompileEnvironment.RootPaths : null;
 			List<string> Arguments = new List<string>();
 
 			foreach (DirectoryReference IncludePath in NewCompileEnvironment.UserIncludePaths)
@@ -2985,7 +2982,7 @@ namespace UnrealBuildTool
 
 			// Create an action that invokes the linker.
 			Action LinkAction = Graph.CreateAction(ActionType.Link);
-			LinkAction.RootPaths.AddRange(LinkEnvironment.RootPaths.Values.Select(x => DirectoryItem.GetItemByDirectoryReference(x)));
+			LinkAction.RootPaths = LinkEnvironment.RootPaths;
 			string ReadableArch = UnrealArchitectureConfig.ForPlatform(LinkEnvironment.Platform).ConvertToReadableArchitecture(LinkEnvironment.Architecture);
 			LinkAction.CommandDescription += $"Link [{ReadableArch}]";
 			LinkAction.WorkingDirectory = Unreal.EngineSourceDirectory;

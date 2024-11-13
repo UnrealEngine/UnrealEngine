@@ -689,9 +689,9 @@ namespace UnrealBuildTool
 				// And since pch contains absolute paths we unfortunately can't share cache data between machines that have different paths
 				if (action.ArtifactMode.HasFlag(ArtifactMode.AbsolutePath))
 				{
-					foreach (DirectoryItem root in action.RootPaths)
+					foreach (KeyValuePair<CppRootPathFolder, DirectoryReference> kv in action.RootPaths)
 					{
-						hasher.Update(System.Text.Encoding.UTF8.GetBytes(root.FullName));
+						hasher.Update(System.Text.Encoding.UTF8.GetBytes(kv.Value.FullName));
 					}
 				}
 
@@ -702,9 +702,9 @@ namespace UnrealBuildTool
 		IRootPaths GetActionRootPaths(LinkedAction action)
 		{
 			IRootPaths rootPaths = IRootPaths.Create(_ubaLogger!);
-			foreach (DirectoryItem root in action.RootPaths)
+			foreach (KeyValuePair<CppRootPathFolder, DirectoryReference> kv in action.RootPaths)
 			{
-				rootPaths.RegisterRoot(root.FullName, true);
+				rootPaths.RegisterRoot(kv.Value.FullName, true);
 			}
 
 			DirectoryReference? autoSdkDir;

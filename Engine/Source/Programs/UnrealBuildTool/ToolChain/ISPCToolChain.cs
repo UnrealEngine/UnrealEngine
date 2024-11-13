@@ -447,12 +447,10 @@ namespace UnrealBuildTool
 				}
 			}
 
-			IEnumerable<DirectoryItem> RootPaths = CompileEnvironment.RootPaths.Values.Select(x => DirectoryItem.GetItemByDirectoryReference(x));
-
 			foreach (FileItem ISPCFile in InputFiles)
 			{
 				Action CompileAction = Graph.CreateAction(ActionType.Compile);
-				CompileAction.RootPaths.AddRange(RootPaths);
+				CompileAction.RootPaths = CompileEnvironment.RootPaths;
 
 				CompileAction.CommandDescription = $"Generate Header [{ISPCArch}]";
 				CompileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
@@ -649,12 +647,10 @@ namespace UnrealBuildTool
 				}
 			}
 
-			IEnumerable<DirectoryItem> RootPaths = CompileEnvironment.RootPaths.Values.Select(x => DirectoryItem.GetItemByDirectoryReference(x));
-
 			foreach (FileItem ISPCFile in InputFiles)
 			{
 				Action CompileAction = Graph.CreateAction(ActionType.Compile);
-				CompileAction.RootPaths.AddRange(RootPaths);
+				CompileAction.RootPaths = CompileEnvironment.RootPaths;
 				CompileAction.CommandDescription = $"Compile [{ISPCArch}]";
 				CompileAction.WorkingDirectory = Unreal.EngineSourceDirectory;
 				CompileAction.CommandPath = new FileReference(GetISPCHostCompilerPath(BuildHostPlatform.Current.Platform));
@@ -824,7 +820,7 @@ namespace UnrealBuildTool
 								CompileAction.CommandVersion = $"{CompileAction.CommandVersion} Compressed";
 							}
 
-							PostCompileAction.RootPaths.AddRange(RootPaths);
+							PostCompileAction.RootPaths = CompileEnvironment.RootPaths;
 							PostCompileAction.ArtifactMode = ArtifactMode.Enabled;
 
 							// Disable remote execution to workaround mismatched case on XGE

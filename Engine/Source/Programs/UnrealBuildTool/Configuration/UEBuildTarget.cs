@@ -3071,15 +3071,6 @@ namespace UnrealBuildTool
 				stripAction.bCanExecuteRemotely = false; // Can run remotely but is so fast so it would be a waste
 				stripAction.ArtifactMode = ArtifactMode.Enabled;
 
-				List<DirectoryItem> rootPaths = new();
-				rootPaths.Add(DirectoryItem.GetItemByDirectoryReference(Unreal.EngineDirectory));
-				if (ProjectFile != null && (!CompileEnvironment.bUseSharedBuildEnvironment || CompileEnvironment.AllIncludePath.Any(x => x.IsUnderDirectory(ProjectFile.Directory))))
-				{
-					rootPaths.Add(DirectoryItem.GetItemByDirectoryReference(ProjectFile.Directory));
-				}
-				rootPaths.Add(DirectoryItem.GetItemByDirectoryReference(Unreal.RootDirectory));
-				stripAction.RootPaths = rootPaths;
-
 				Makefile.OutputItems.AddRange(stripAction.ProducedItems);
 			}
 

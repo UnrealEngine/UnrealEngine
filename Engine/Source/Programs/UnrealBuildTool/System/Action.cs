@@ -98,7 +98,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Root paths for this action (generally engine root project root, toolchain root, sdk root)
 		/// </summary>
-		IEnumerable<DirectoryItem> RootPaths { get; }
+		CppRootPaths RootPaths { get; }
 
 		/// <summary>
 		/// For C++ source files, specifies a dependency list file used to check changes to header files
@@ -250,7 +250,7 @@ namespace UnrealBuildTool
 		/// Root paths for this action (generally engine root project root, toolchain root, sdk root)
         /// Order needs to be mainted, so a list is used
 		/// </summary>
-		public List<DirectoryItem> RootPaths { get; set; } = new();
+		public CppRootPaths RootPaths { get; set; } = new();
 
 		/// <summary>
 		/// For C++ source files, specifies a dependency list file used to check changes to header files
@@ -356,8 +356,6 @@ namespace UnrealBuildTool
 		IEnumerable<FileItem> IExternalAction.PrerequisiteItems => PrerequisiteItems;
 		IEnumerable<FileItem> IExternalAction.ProducedItems => ProducedItems;
 		IEnumerable<FileItem> IExternalAction.DeleteItems => DeleteItems;
-        IEnumerable<DirectoryItem> IExternalAction.RootPaths => RootPaths;
-
         public Action(ActionType InActionType)
 		{
 			ActionType = InActionType;
@@ -376,7 +374,7 @@ namespace UnrealBuildTool
 			PrerequisiteItems = new(InOther.PrerequisiteItems);
 			ProducedItems = new(InOther.ProducedItems);
 			DeleteItems = new(InOther.DeleteItems);
-            RootPaths = new(InOther.RootPaths);
+			RootPaths = new(InOther.RootPaths);
 			DependencyListFile = InOther.DependencyListFile;
 			WorkingDirectory = InOther.WorkingDirectory;
 			CommandPath = InOther.CommandPath;
@@ -424,8 +422,8 @@ namespace UnrealBuildTool
 			PrerequisiteItems = Reader.ReadSortedSet(() => Reader.ReadFileItem())!;
 			ProducedItems = Reader.ReadSortedSet(() => Reader.ReadFileItem())!;
 			DeleteItems = Reader.ReadSortedSet(() => Reader.ReadFileItem())!;
-            RootPaths = Reader.ReadList(() => Reader.ReadDirectoryItem())!;
-            DependencyListFile = Reader.ReadFileItem();
+			RootPaths = new(Reader);
+			DependencyListFile = Reader.ReadFileItem();
 			bUseActionHistory = Reader.ReadBool();
 			bIsHighPriority = Reader.ReadBool();
 			Weight = Reader.ReadDouble();
@@ -459,7 +457,7 @@ namespace UnrealBuildTool
 			Writer.WriteSortedSet(PrerequisiteItems, Item => Writer.WriteFileItem(Item));
 			Writer.WriteSortedSet(ProducedItems, Item => Writer.WriteFileItem(Item));
 			Writer.WriteSortedSet(DeleteItems, Item => Writer.WriteFileItem(Item));
-            Writer.WriteList(RootPaths, Item => Writer.WriteDirectoryItem(Item));
+			RootPaths.Write(Writer);
 			Writer.WriteFileItem(DependencyListFile);
 			Writer.WriteBool(bUseActionHistory);
 			Writer.WriteBool(bIsHighPriority);
@@ -579,9 +577,12 @@ namespace UnrealBuildTool
 				Action.DeleteItems.UnionWith(DeleteItems.Select(x => FileItem.GetItemByPath(x)));
 			}
 
-			if (Object.TryGetStringArrayField("RootPaths", out string[]? RootPaths))
+			if (Object.TryGetObjectArrayField("RootPaths", out JsonObject[]? RootPaths))
 			{
-                Action.RootPaths.AddRange(RootPaths.Select(x => DirectoryItem.GetItemByPath(x)));
+				foreach (JsonObject Root in RootPaths)
+				{
+					Action.RootPaths[Root.GetEnumField<CppRootPathFolder>("Root")] = DirectoryReference.FromString(Root.GetStringField("Path"))!;
+				}
 			}
 
 			if (Object.TryGetStringField("DependencyListFile", out string? DependencyListFile))
@@ -686,9 +687,12 @@ namespace UnrealBuildTool
 			Writer.WriteArrayEnd();
 
 			Writer.WriteArrayStart("RootPaths");
-			foreach (DirectoryItem RootPath in Action.RootPaths)
+			foreach (KeyValuePair<CppRootPathFolder, DirectoryReference> RootPath in Action.RootPaths)
 			{
-				Writer.WriteValue(RootPath.FullName);
+				Writer.WriteObjectStart();
+				Writer.WriteEnumValue("Root", RootPath.Key);
+				Writer.WriteValue("Path", RootPath.Value.FullName);
+				Writer.WriteObjectEnd();
 			}
 			Writer.WriteArrayEnd();
 
@@ -777,7 +781,7 @@ namespace UnrealBuildTool
 		public IEnumerable<FileItem> PrerequisiteItems => Inner.PrerequisiteItems;
 		public IEnumerable<FileItem> ProducedItems => Inner.ProducedItems;
 		public IEnumerable<FileItem> DeleteItems => Inner.DeleteItems;
-		public IEnumerable<DirectoryItem> RootPaths => Inner.RootPaths;
+		public CppRootPaths RootPaths => Inner.RootPaths;
 		public FileItem? DependencyListFile => Inner.DependencyListFile;
 		public DirectoryReference WorkingDirectory => Inner.WorkingDirectory;
 		public FileReference CommandPath => Inner.CommandPath;

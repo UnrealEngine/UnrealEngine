@@ -243,6 +243,50 @@ namespace UnrealBuildTool
 	}
 
 	/// <summary>
+	/// Encapsulates the roots used for cache and vfs
+	/// </summary>
+	class CppRootPaths : IEnumerable<KeyValuePair<CppRootPathFolder, DirectoryReference>>
+	{
+		public CppRootPaths()
+		{
+			Lookup = [];
+		}
+
+		public CppRootPaths(BinaryArchiveReader Reader)
+		{
+			Lookup = new(Reader.ReadDictionary(() => (CppRootPathFolder)Reader.ReadInt(), () => Reader.ReadCompactDirectoryReference())!, null);
+		}
+
+		public CppRootPaths(CppRootPaths Other)
+		{
+			Lookup = new(Other.Lookup);
+		}
+
+		public void Write(BinaryArchiveWriter Writer)
+		{
+			Writer.WriteDictionary(Lookup, Key => Writer.WriteInt((int)Key), Value => Writer.WriteCompactDirectoryReference(Value));
+		}
+
+		public DirectoryReference this[CppRootPathFolder key]
+		{
+			set => Lookup[key] = value;
+		}
+
+		public IEnumerator<KeyValuePair<CppRootPathFolder, DirectoryReference>> GetEnumerator()
+		{
+			return Lookup.GetEnumerator();
+		}
+
+		System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator()
+		{
+			return Lookup.GetEnumerator();
+		}
+
+		private readonly SortedDictionary<CppRootPathFolder, DirectoryReference> Lookup;
+	}
+
+
+	/// <summary>
 	/// Encapsulates the compilation output of compiling a set of C++ files.
 	/// </summary>
 	class CPPOutput
@@ -312,7 +356,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Root paths for this environment. Used for Clang VFS and UBA
 		/// </summary>
-		public readonly SortedDictionary<CppRootPathFolder, DirectoryReference> RootPaths;
+		public readonly CppRootPaths RootPaths;
 
 		/// <summary>
 		/// Templates for shared precompiled headers
@@ -863,7 +907,7 @@ namespace UnrealBuildTool
 			Configuration = Other.Configuration;
 			Architectures = new(Other.Architectures);
 			MetadataCache = Other.MetadataCache;
-			RootPaths = new(Other.RootPaths, null);
+			RootPaths = new(Other.RootPaths);
 			SharedPCHs = Other.SharedPCHs;
 			PrecompiledHeaderIncludeFilename = Other.PrecompiledHeaderIncludeFilename;
 			PrecompiledHeaderAction = Other.PrecompiledHeaderAction;

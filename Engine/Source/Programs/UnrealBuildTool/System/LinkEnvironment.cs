@@ -36,7 +36,7 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// Root paths for this environment. Used for Clang VFS and UBA
 		/// </summary>
-		public readonly SortedDictionary<CppRootPathFolder, DirectoryReference> RootPaths;
+		public readonly CppRootPaths RootPaths;
 
 		/// <summary>
 		/// On Mac, indicates the path to the target's application bundle
@@ -391,7 +391,7 @@ namespace UnrealBuildTool
 			Platform = Other.Platform;
 			Configuration = Other.Configuration;
 			Architectures = Other.Architectures;
-			RootPaths = new(Other.RootPaths, null);
+			RootPaths = new(Other.RootPaths);
 			BundleDirectory = Other.BundleDirectory;
 			OutputDirectory = Other.OutputDirectory;
 			IntermediateDirectory = Other.IntermediateDirectory;
