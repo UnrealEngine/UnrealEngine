@@ -217,12 +217,15 @@ void UAnimNextRigVMAssetEditorData::PostLoad()
 
 void UAnimNextRigVMAssetEditorData::PostLoadExternalPackages()
 {
-	FExternalPackageHelper::LoadObjectsFromExternalPackages<UAnimNextRigVMAssetEntry>(this, [this](UAnimNextRigVMAssetEntry* InLoadedEntry)
+	if(bUsesExternalPackages)
 	{
-		check(IsValid(InLoadedEntry));
-		InLoadedEntry->Initialize(this);
-		Entries.Add(InLoadedEntry);
-	});
+		FExternalPackageHelper::LoadObjectsFromExternalPackages<UAnimNextRigVMAssetEntry>(this, [this](UAnimNextRigVMAssetEntry* InLoadedEntry)
+		{
+			check(IsValid(InLoadedEntry));
+			InLoadedEntry->Initialize(this);
+			Entries.Add(InLoadedEntry);
+		});
+	}
 
 	// Internal entries should be empty if we are externally packaged
 	ensure(bUsesExternalPackages == InternalEntries.IsEmpty());
