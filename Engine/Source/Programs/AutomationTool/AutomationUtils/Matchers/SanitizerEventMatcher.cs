@@ -65,7 +65,8 @@ namespace AutomationUtils.Matchers
 		public static readonly Regex SummaryPattern = new Regex(
 			@"^[\s\t]*SUMMARY:\s+(?<SanitizerName>\w+)Sanitizer:\s*" +
 			@"(?<SummaryReason>.+)\s" +
-			@"(?<SourceFile>(\/|\w:).+?)" +
+			@"\(?(?<SourceFile>(\/|\w:).+?)\)?" +
+			@"(\s*\(BuildId:.*\))?" +
 			@"(:(?<Line>\d+?))?" +
 			@"(:(?<Column>\d+?))?\s+?in\s+?" +
 			@"(?<Symbol>.+)$", RegexOptions.Multiline | RegexOptions.ExplicitCapture);
