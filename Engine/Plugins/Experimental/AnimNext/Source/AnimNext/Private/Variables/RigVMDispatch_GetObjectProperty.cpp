@@ -21,6 +21,32 @@ FName FRigVMDispatch_GetObjectProperty::GetArgumentNameForOperandIndex(int32 InO
 	return ArgumentNames[InOperandIndex];
 }
 
+void FRigVMDispatch_GetObjectProperty::RegisterDependencyTypes_NoLock(FRigVMRegistry_NoLock& InRegistry) const
+{
+	static UScriptStruct* const AllowedStructTypes[] =
+	{
+		FAnimNextFieldPath::StaticStruct(),
+	};
+
+	InRegistry.RegisterStructTypes_NoLock(AllowedStructTypes);
+	for(UScriptStruct* const ScriptStruct : AllowedStructTypes)
+	{
+		InRegistry.FindOrAddType_NoLock(FRigVMTemplateArgumentType(ScriptStruct));
+	}
+
+	static TPair<UClass*, FRigVMRegistry::ERegisterObjectOperation> const AllowedObjectTypes[] =
+	{
+		{ UObject::StaticClass(), FRigVMRegistry::ERegisterObjectOperation::Class },
+	};
+
+	InRegistry.RegisterObjectTypes_NoLock(AllowedObjectTypes);
+
+	for(const TPair<UClass*, FRigVMRegistry::ERegisterObjectOperation>& ObjectType : AllowedObjectTypes)
+	{
+		InRegistry.FindOrAddType_NoLock(FRigVMTemplateArgumentType(ObjectType.Key));
+	}
+}
+
 const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_GetObjectProperty::GetArgumentInfos() const
 {
 	static TArray<FRigVMTemplateArgumentInfo> Infos;
