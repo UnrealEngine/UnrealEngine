@@ -94,6 +94,14 @@ struct GEOMETRYSCRIPTINGCORE_API FGeometryScriptTransferMeshVertexColorsOptions
 	/** The strength of each post-processing smoothing iteration. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (UIMin = 0, UIMax = 1, ClampMin = 0, ClampMax = 1, EditCondition = "TransferMethod == ETransferVertexColorMethod::Inpaint"))
 	float SmoothingStrength = 0.0f;
+
+	/** Creates vertex instances per triangle to be able to have per-face vertex colors. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options)
+	bool bHardEdges = false;
+	
+	/** Ratio used to blend a vertex between its position and the center of the face (0 = vertex position, 1 = face centroid) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Options, meta = (UIMin = 0, UIMax = 1, ClampMin = 0, ClampMax = 1))
+	float BiasRatio = UE_KINDA_SMALL_NUMBER;
 };
 
 

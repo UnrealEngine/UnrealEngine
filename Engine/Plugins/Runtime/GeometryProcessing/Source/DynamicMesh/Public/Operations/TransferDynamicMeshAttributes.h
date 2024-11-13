@@ -110,6 +110,12 @@ public:
 	/** MatchedVertices[VertexID] is set to true for a target mesh vertex ID with a match found, false otherwise. */
 	TArray<bool> MatchedVertices;
 
+	/** Creates vertex instances per triangle to be able to have per-face vertex colors. */
+	bool bHardEdges = false;
+	
+	/** Ratio used to blend a vertex between its position and the center of the face (0 = vertex position, 1 = face centroid) */
+	float BiasRatio = UE_KINDA_SMALL_NUMBER;
+
 protected:
 		
 	/** Source mesh we are transferring colors from. */
@@ -178,6 +184,11 @@ protected:
 	 */
 	bool FindClosestPointOnSourceSurface(const FVector3d& InPoint, const FTransformSRT3d& InToWorld, int32& OutTriID, FVector3d& OutBary) const;
 
+	/**
+     * Transfer the colors from the source mesh to the given target mesh using the closest point algorithm.
+     * @return the number of matching vertices / elements
+	 */
+	int32 TransferUsingClosestPoint(FDynamicMesh3& InOutTargetMesh, const TUniquePtr<FMeshNormals>& InTargetMeshNormals);
 };
 
 } // end namespace UE::Geometry

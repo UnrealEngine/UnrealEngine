@@ -510,6 +510,8 @@ UDynamicMesh* UGeometryScriptLibrary_MeshVertexColorFunctions::TransferVertexCol
 		FTransferVertexColorAttribute TransferColors(&ReadMesh);
 		TransferColors.TransferMethod = static_cast<FTransferVertexColorAttribute::ETransferMethod>(Options.TransferMethod);
 		TransferColors.bUseParallel = true;
+		TransferColors.bHardEdges = Options.bHardEdges;
+		TransferColors.BiasRatio = Options.BiasRatio;
 
 		TargetMesh->EditMesh([&](FDynamicMesh3& EditMesh)
 		{
