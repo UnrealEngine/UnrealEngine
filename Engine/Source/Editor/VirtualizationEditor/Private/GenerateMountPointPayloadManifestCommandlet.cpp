@@ -436,6 +436,8 @@ bool UGenerateMountPointPayloadManifestCommandlet::TryParseOutputPathFromCmdline
 		OutputFilePath = Builder.ToView();
 	}
 
+	FPaths::NormalizeFilename(OutputFilePath);
+
 	UE_LOGFMT(LogVirtualization, Display, "Final output will be written to {OutputFilePath}", OutputFilePath);
 
 	return true;
