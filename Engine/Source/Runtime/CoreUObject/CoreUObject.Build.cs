@@ -76,6 +76,7 @@ public class CoreUObject : ModuleRules
 			PrivateIncludePathModuleNames.Add("ApplicationCore");
 		}
 
+		PrivateIncludePaths.Add(System.IO.Path.Combine(ModuleDirectory, "Tests"));
 		PrivateDefinitions.Add("UE_DEFINE_LEGACY_MATH_CONSTANT_MACRO_NAMES=0");
 	}
 }
