@@ -2231,7 +2231,7 @@ Done:
 			break;
 		}
 
-		const auto* Peek = Parser.Scanner.GetCurrentToken();
+		const CrossCompiler::FHlslToken* Peek = Parser.Scanner.GetCurrentToken();
 		if (!Peek)
 		{
 			return ParseResultError();
@@ -2273,7 +2273,7 @@ Done:
 			return EParseResult::Ignore;
 		}
 
-		Parser.Scanner.SourceError(TEXT("Unable to match rule!"));
+		Parser.Scanner.SourceError(FString::Printf(TEXT("Unable to match rule! [Token=\"%s\"]"), *Peek->String));
 		return ParseResultError();
 	}
 
