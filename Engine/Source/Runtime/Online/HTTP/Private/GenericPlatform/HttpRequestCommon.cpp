@@ -290,7 +290,25 @@ void FHttpRequestCommon::HandleRequestFailed(TSharedPtr<IHttpResponse> InRespons
 
 	SetStatus(EHttpRequestStatus::Failed);
 
+	LogFailure();
+
 	OnProcessRequestComplete().ExecuteIfBound(SharedThis(this), InResponse, false);
+}
+
+#define UE_HTTP_LOG_AS_WARNING_IF(Condition, Format, ...) \
+	if (Condition) \
+	{ \
+		UE_LOG(LogHttp, Warning, Format, ##__VA_ARGS__); \
+	} \
+	else \
+	{ \
+		UE_LOG(LogHttp, Verbose, Format, ##__VA_ARGS__); \
+	}
+
+void FHttpRequestCommon::LogFailure() const
+{
+	const bool bAborted = (bCanceled || bTimedOut || bActivityTimedOut);
+	UE_HTTP_LOG_AS_WARNING_IF(!bAborted && !FHttpModule::Get().GetHttpManager().ShouldDisableFailedLog(GetURL()), TEXT("%p %s %s completed with reason '%s' after %.2fs"), this, *GetVerb(), *GetURL(), LexToString(GetFailureReason()), ElapsedTime);
 }
 
 void FHttpRequestCommon::SetStatus(EHttpRequestStatus::Type InCompletionStatus)
@@ -706,27 +724,17 @@ void FHttpRequestCommon::CloseRequestPayloadDefaultImpl()
 	}
 }
 
-#define UE_HTTP_LOG_RESPONSE_PRIVATE(Condition, Format, ...) \
-	if (Condition) \
-	{ \
-		UE_LOG(LogHttp, Warning, Format, ##__VA_ARGS__); \
-	} \
-	else \
-	{ \
-		UE_LOG(LogHttp, Verbose, Format, ##__VA_ARGS__); \
-	}
-
 void FHttpRequestCommon::LogResponse(const TSharedPtr<IHttpResponse>& InResponse)
 {
 	bool bShouldLogResponse = FHttpModule::Get().GetHttpManager().ShouldLogResponse(GetURL());
-	UE_HTTP_LOG_RESPONSE_PRIVATE(bShouldLogResponse, TEXT("%p %s %s completed with code %d after %.2fs. Content length: %ld"), this, *GetVerb(), *GetURL(), InResponse->GetResponseCode(), ElapsedTime, InResponse->GetContentLength());
+	UE_HTTP_LOG_AS_WARNING_IF(bShouldLogResponse, TEXT("%p %s %s completed with code %d after %.2fs. Content length: %ld"), this, *GetVerb(), *GetURL(), InResponse->GetResponseCode(), ElapsedTime, InResponse->GetContentLength());
 
 	TArray<FString> AllHeaders = InResponse->GetAllHeaders();
 	for (const FString& HeaderStr : AllHeaders)
 	{
 		if (!HeaderStr.StartsWith(TEXT("Authorization")) && !HeaderStr.StartsWith(TEXT("Set-Cookie")))
 		{
-			UE_HTTP_LOG_RESPONSE_PRIVATE(bShouldLogResponse, TEXT("%p Response Header %s"), this, *HeaderStr);
+			UE_HTTP_LOG_AS_WARNING_IF(bShouldLogResponse, TEXT("%p Response Header %s"), this, *HeaderStr);
 		}
 	}
 

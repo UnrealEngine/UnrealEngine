@@ -107,6 +107,7 @@ protected:
 	HTTP_API bool OpenRequestPayloadDefaultImpl();
 	HTTP_API void CloseRequestPayloadDefaultImpl();
 
+	HTTP_API void LogFailure() const;
 	HTTP_API void LogResponse(const TSharedPtr<IHttpResponse>& InResponse);
 	HTTP_API bool TriggerMockFailure();
 

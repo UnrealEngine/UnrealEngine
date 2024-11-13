@@ -33,6 +33,12 @@ TAutoConsoleVariable<FString> CVarHttpUrlPatternsToLogResponse(
 	ECVF_SaveForNextBoot
 );
 
+TAutoConsoleVariable<FString> CVarHttpUrlPatternsToDisableFailedLog(
+	TEXT("http.UrlPatternsToDisableFailedLog"),
+	TEXT(""),
+	TEXT("List of url patterns to disable failed log: \"epicgames.com unrealengine.com ...\"")
+);
+
 TAutoConsoleVariable<FString> CVarHttpUrlPatternsToMockFailure(
 	TEXT("http.UrlPatternsToMockFailure"),
 	TEXT(""),
@@ -113,6 +119,9 @@ void FHttpManager::Initialize()
 
 	UpdateUrlPatternsToLogResponse(CVarHttpUrlPatternsToLogResponse.AsVariable());
 	CVarHttpUrlPatternsToLogResponse.AsVariable()->OnChangedDelegate().AddRaw(this, &FHttpManager::UpdateUrlPatternsToLogResponse);
+
+	UpdateUrlPatternsToDisableFailedLog(CVarHttpUrlPatternsToDisableFailedLog.AsVariable());
+	CVarHttpUrlPatternsToDisableFailedLog.AsVariable()->OnChangedDelegate().AddRaw(this, &FHttpManager::UpdateUrlPatternsToDisableFailedLog);
 
 	UpdateUrlPatternsToMockFailure(CVarHttpUrlPatternsToMockFailure.AsVariable());
 	CVarHttpUrlPatternsToMockFailure.AsVariable()->OnChangedDelegate().AddRaw(this, &FHttpManager::UpdateUrlPatternsToMockFailure);
@@ -691,12 +700,33 @@ void FHttpManager::UpdateUrlPatternsToLogResponse(IConsoleVariable* CVar)
 	UrlPatternsToLogResponseStr.ParseIntoArray(UrlPatternsToLogResponse, TEXT(" "));
 }
 
-bool FHttpManager::ShouldLogResponse(FStringView Url)
+bool FHttpManager::ShouldLogResponse(FStringView Url) const
 {
 	const FScopeLock CacheLock(&UrlPatternsToLogResponseCriticalSection);
 	for (const FString& UrlPatternToLogResponse : UrlPatternsToLogResponse)
 	{
 		if (Url.Contains(UrlPatternToLogResponse))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void FHttpManager::UpdateUrlPatternsToDisableFailedLog(IConsoleVariable* CVar)
+{
+	const FScopeLock CacheLock(&UrlPatternsToDisableFailedLogCriticalSection);
+	const FString UrlPatternsToDisableFailedLogStr = CVar->AsVariable()->GetString();
+	UrlPatternsToDisableFailedLogStr.ParseIntoArray(UrlPatternsToDisableFailedLog, TEXT(" "));
+}
+
+bool FHttpManager::ShouldDisableFailedLog(FStringView Url) const
+{
+	const FScopeLock CacheLock(&UrlPatternsToDisableFailedLogCriticalSection);
+	for (const FString& UrlPatternToDisableFailedLog : UrlPatternsToDisableFailedLog)
+	{
+		if (Url.Contains(UrlPatternToDisableFailedLog))
 		{
 			return true;
 		}
@@ -725,7 +755,7 @@ void FHttpManager::UpdateUrlPatternsToMockFailure(IConsoleVariable* CVar)
 	}
 }
 
-TOptional<int32> FHttpManager::GetMockFailure(FStringView Url)
+TOptional<int32> FHttpManager::GetMockFailure(FStringView Url) const
 {
 	TOptional<int32> Result;
 	const FScopeLock CacheLock(&UrlPatternsToMockFailureCriticalSection);

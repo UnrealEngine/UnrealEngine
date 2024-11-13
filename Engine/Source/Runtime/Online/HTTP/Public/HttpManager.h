@@ -337,6 +337,7 @@ protected:
 	HTTP_API bool HasAnyBoundDelegate() const;
 
 	HTTP_API void UpdateUrlPatternsToLogResponse(IConsoleVariable* CVar);
+	HTTP_API void UpdateUrlPatternsToDisableFailedLog(IConsoleVariable* CVar);
 	HTTP_API void UpdateUrlPatternsToMockFailure(IConsoleVariable* CVar);
 
 	HTTP_API void AddRequest(const FHttpRequestRef& Request);
@@ -410,10 +411,13 @@ protected:
 	bool bUseEventLoop = true;
 
 	TArray<FString> UrlPatternsToLogResponse;
-	FCriticalSection UrlPatternsToLogResponseCriticalSection;
+	mutable FCriticalSection UrlPatternsToLogResponseCriticalSection;
+
+	TArray<FString> UrlPatternsToDisableFailedLog;
+	mutable FCriticalSection UrlPatternsToDisableFailedLogCriticalSection;
 
 	TMap<FString, int32> UrlPatternsToMockFailure;
-	FCriticalSection UrlPatternsToMockFailureCriticalSection;
+	mutable FCriticalSection UrlPatternsToMockFailureCriticalSection;
 
 PACKAGE_SCOPE:
 
@@ -450,7 +454,8 @@ PACKAGE_SCOPE:
 	/** Record platform specific stats */
 	HTTP_API void RecordPlatformStats(const FHttpStatsPlatform& PlatformStats);
 
-	HTTP_API bool ShouldLogResponse(FStringView Url);
+	HTTP_API bool ShouldLogResponse(FStringView Url) const;
+	HTTP_API bool ShouldDisableFailedLog(FStringView Url) const;
 
-	HTTP_API TOptional<int32> GetMockFailure(FStringView Url);
+	HTTP_API TOptional<int32> GetMockFailure(FStringView Url) const;
 };
