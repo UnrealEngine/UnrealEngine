@@ -10,6 +10,11 @@
 
 class UDataflow; 
 
+namespace UE::Dataflow
+{
+	struct FFactoryParameters;
+}
+
 UCLASS()
 class DATAFLOWEDITOR_API UDataflowSchema : public UEdGraphSchema
 {
@@ -30,6 +35,8 @@ public:
 	//~ End UEdGraphSchema Interface
 
 	static FLinearColor GetTypeColor(const FName& Type);
+private:
+	static bool CanPinBeConnectedToNode(const UEdGraphPin* Pin, const UE::Dataflow::FFactoryParameters& NodeParameters);
 };
 
 class FDataflowConnectionDrawingPolicy : public FConnectionDrawingPolicy, public FGCObject

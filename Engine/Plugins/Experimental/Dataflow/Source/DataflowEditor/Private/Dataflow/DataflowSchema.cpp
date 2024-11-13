@@ -105,6 +105,42 @@ void UDataflowSchema::GetContextMenuActions(class UToolMenu* Menu, class UGraphN
 	}
 	Super::GetContextMenuActions(Menu, Context);
 }
+bool UDataflowSchema::CanPinBeConnectedToNode(const UEdGraphPin* Pin, const UE::Dataflow::FFactoryParameters& NodeParameters)
+{
+	if (Pin == nullptr)
+	{
+		// if there's no pulled pin, then all nodes are compatible by default 
+		return true; 
+	}
+	if (NodeParameters.DefaultNodeObject)
+	{
+		const FName PinType = Pin->PinType.PinCategory;
+		if (Pin->Direction == EEdGraphPinDirection::EGPD_Output)
+		{
+			const TArray<FDataflowInput*> Inputs = NodeParameters.DefaultNodeObject->GetInputs();
+			for (const FDataflowInput* Input : Inputs)
+			{
+				if (Input && Input->SupportsType(PinType))
+				{
+					return true;
+				}
+			}
+		}
+		else if (Pin->Direction == EEdGraphPinDirection::EGPD_Input)
+		{
+			const TArray<FDataflowOutput*> Outputs = NodeParameters.DefaultNodeObject->GetOutputs();
+			for (const FDataflowOutput* Output : Outputs)
+			{
+				if (Output && Output->SupportsType(PinType))
+				{
+					return true;
+				}
+			}
+		}
+	}
+	return false;
+}
+
 
 void UDataflowSchema::GetGraphContextActions(FGraphContextMenuBuilder& ContextMenuBuilder) const
 {
@@ -112,10 +148,14 @@ void UDataflowSchema::GetGraphContextActions(FGraphContextMenuBuilder& ContextMe
 	{
 		for (UE::Dataflow::FFactoryParameters NodeParameters : Factory->RegisteredParameters())
 		{
-			if (TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> Action =
-				FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::CreateAction(ContextMenuBuilder.CurrentGraph, NodeParameters.TypeName, NodeParameters.DisplayName))
+			// contextual filtering ( if pin is null always return true )
+			if (UDataflowSchema::CanPinBeConnectedToNode(ContextMenuBuilder.FromPin, NodeParameters))
 			{
-				ContextMenuBuilder.AddAction(Action);
+				if (TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> Action =
+					FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::CreateAction(ContextMenuBuilder.CurrentGraph, NodeParameters.TypeName, NodeParameters.DisplayName))
+				{
+					ContextMenuBuilder.AddAction(Action);
+				}
 			}
 		}
 	}

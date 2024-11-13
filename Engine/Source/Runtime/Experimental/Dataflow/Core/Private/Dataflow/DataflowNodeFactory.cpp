@@ -52,9 +52,8 @@ namespace UE::Dataflow
 		// gets modified to NewDisplayName = DisplayName + _v<VERSION>
 		// 
 		// Update DisplayName with version from TypeName
-		FString NewDisplayNameString = Parameters.DisplayName.ToString() + "_" + Parameters.NodeVersion.ToString();
-
-		FFactoryParameters NewParameters(Parameters.TypeName, FName(*NewDisplayNameString), Parameters.Category, Parameters.Tags, Parameters.ToolTip, Parameters.bIsDeprecated, Parameters.bIsExperimental, Parameters.NodeVersion);
+		FFactoryParameters NewParameters{ Parameters };
+		NewParameters.DisplayName = FName(Parameters.DisplayName.ToString() + "_" + Parameters.NodeVersion.ToString());
 
 		if (ClassMap.Contains(NewParameters.TypeName))
 		{
