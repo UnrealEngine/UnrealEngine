@@ -412,6 +412,19 @@ struct FNDIArrayImplHelper<int32> : public FNDIArrayImplHelperBase<int32>
 	static const FNiagaraTypeDefinition& GetTypeDefinition() { return FNiagaraTypeDefinition::GetIntDef(); }
 	static const int32 GetDefaultValue() { return 0; }
 
+	static void CopyCpuToCpuMemory(int32* Dest, const int32* Src, int32 NumElements)
+	{
+		FMemory::Memcpy(Dest, Src, NumElements * sizeof(int32));
+	}
+
+	static void CopyCpuToCpuMemory(int32* Dest, const int64* Src, int32 NumElements)
+	{
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			Dest[i] = int32(Src[i]);
+		}
+	}
+
 	static int32 AtomicAdd(int32* Dest, int32 Value)
 	{
 		return FPlatformAtomics::InterlockedAdd(Dest, Value);
