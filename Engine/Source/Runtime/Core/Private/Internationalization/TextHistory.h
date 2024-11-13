@@ -16,6 +16,7 @@
 #include "Templates/SharedPointerInternals.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/NameTypes.h"
+#include <atomic>
 
 class ITextGenerator;
 struct FDecimalNumberFormattingRules;
@@ -155,8 +156,8 @@ public:
 	//~ ITextData
 	virtual const FString& GetSourceString() const override { return GetDisplayString(); }
 	virtual FTextConstDisplayStringPtr GetLocalizedString() const override { return nullptr; }
-	virtual uint16 GetGlobalHistoryRevision() const override final { return GlobalRevision; }
-	virtual uint16 GetLocalHistoryRevision() const override final { return LocalRevision; }
+	virtual uint16 GetGlobalHistoryRevision() const override final;
+	virtual uint16 GetLocalHistoryRevision() const override final;
 	virtual const FTextHistory& GetTextHistory() const override final { return *this; }
 	virtual FTextHistory& GetMutableTextHistory() override final { return *this; }
 
@@ -235,11 +236,12 @@ protected:
 	void MarkDisplayStringUpToDate();
 
 private:
-	/** Global revision index of this history, rebuilds when it is out of sync with the FTextLocalizationManager */
-	uint16 GlobalRevision = 0;
-
-	/** Local revision index of this history, rebuilds when it is out of sync with the FTextLocalizationManager */
-	uint16 LocalRevision = 0;
+	/**
+	 * The global and local revision indices of this text history  packed into a std::atomic<uint32> for thread safety.
+	 * Global revision index of this history, rebuilds this text history when it is out of sync with the FTextLocalizationManager. Stored in the higher 16 bits
+	 * Local revision index of this history, rebuilds this text history when it is out of sync with the FTextLocalizationManager. Stored in the lower 16 bits.
+	 */
+	std::atomic<uint32> GlobalAndLocalRevisions {0};
 };
 
 /** A potentially localized piece of source text (may have a TextId). */
