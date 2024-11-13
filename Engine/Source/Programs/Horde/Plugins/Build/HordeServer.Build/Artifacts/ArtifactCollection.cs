@@ -296,9 +296,13 @@ namespace HordeServer.Artifacts
 			await _artifactExpiryCollection.UpdateOneAsync(streamFilter, streamUpdate, new UpdateOptions { IsUpsert = true }, cancellationToken);
 		}
 		/// <inheritdoc/>
-		public async IAsyncEnumerable<IArtifact> FindAsync(StreamId? streamId = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, ArtifactName? name = null, ArtifactType? type = null, IEnumerable<string>? keys = null, int maxResults = 100, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+		public async IAsyncEnumerable<IArtifact> FindAsync(ArtifactId[]? ids = null, StreamId? streamId = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, ArtifactName? name = null, ArtifactType? type = null, IEnumerable<string>? keys = null, int maxResults = 100, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 		{
 			FilterDefinition<ArtifactDocument> filter = FilterDefinition<ArtifactDocument>.Empty;
+			if (ids != null && ids.Length > 0)
+			{
+				filter &= Builders<ArtifactDocument>.Filter.In(x => x.Id, ids.ConvertAll(x => BinaryIdUtils.ToObjectId(x.Id)));
+			}
 			if (streamId != null)
 			{
 				filter &= Builders<ArtifactDocument>.Filter.Eq(x => x.StreamId, streamId.Value);

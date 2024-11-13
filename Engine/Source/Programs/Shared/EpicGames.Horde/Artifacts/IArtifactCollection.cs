@@ -30,6 +30,7 @@ namespace EpicGames.Horde.Artifacts
 		/// <summary>
 		/// Finds artifacts with the given keys.
 		/// </summary>
+		/// <param name="ids">Identifiers to return</param>
 		/// <param name="streamId">Stream to find artifacts for</param>
 		/// <param name="minCommitId">Minimum commit for the artifacts (inclusive)</param>
 		/// <param name="maxCommitId">Maximum commit for the artifacts (inclusive)</param>
@@ -39,7 +40,7 @@ namespace EpicGames.Horde.Artifacts
 		/// <param name="maxResults">Maximum number of results to return</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Sequence of artifacts. Ordered by descending CL order, then by descending order in which they were created.</returns>
-		IAsyncEnumerable<IArtifact> FindAsync(StreamId? streamId = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, ArtifactName? name = null, ArtifactType? type = null, IEnumerable<string>? keys = null, int maxResults = 100, CancellationToken cancellationToken = default);
+		IAsyncEnumerable<IArtifact> FindAsync(ArtifactId[]? ids = null, StreamId? streamId = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, ArtifactName? name = null, ArtifactType? type = null, IEnumerable<string>? keys = null, int maxResults = 100, CancellationToken cancellationToken = default);
 
 		/// <summary>
 		/// Gets an artifact by ID
@@ -48,5 +49,27 @@ namespace EpicGames.Horde.Artifacts
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>The artifact document</returns>
 		Task<IArtifact?> GetAsync(ArtifactId artifactId, CancellationToken cancellationToken = default);
+	}
+
+	/// <summary>
+	/// Extension methods for artifacts
+	/// </summary>
+	public static class ArtifactCollectionExtensions
+	{
+		/// <summary>
+		/// Finds artifacts with the given keys.
+		/// </summary>
+		/// <param name="artifactCollection">Collection to operate on</param>
+		/// <param name="streamId">Stream to find artifacts for</param>
+		/// <param name="minCommitId">Minimum commit for the artifacts (inclusive)</param>
+		/// <param name="maxCommitId">Maximum commit for the artifacts (inclusive)</param>
+		/// <param name="name">Name of the artifact to search for</param>
+		/// <param name="type">The artifact type</param>
+		/// <param name="keys">Set of keys, all of which must all be present on any returned artifacts</param>
+		/// <param name="maxResults">Maximum number of results to return</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Sequence of artifacts. Ordered by descending CL order, then by descending order in which they were created.</returns>
+		public static IAsyncEnumerable<IArtifact> FindAsync(this IArtifactCollection artifactCollection, StreamId? streamId = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, ArtifactName? name = null, ArtifactType? type = null, IEnumerable<string>? keys = null, int maxResults = 100, CancellationToken cancellationToken = default)
+			=> artifactCollection.FindAsync(null, streamId, minCommitId, maxCommitId, name, type, keys, maxResults, cancellationToken);
 	}
 }

@@ -174,9 +174,30 @@ namespace EpicGames.Horde
 		/// <param name="maxResults">Maximum number of results to return</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		/// <returns>Information about all the artifacts</returns>
-		public async Task<List<GetArtifactResponse>> FindArtifactsAsync(StreamId? streamId = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, ArtifactName? name = null, ArtifactType? type = null, IEnumerable<string>? keys = null, int maxResults = 100, CancellationToken cancellationToken = default)
+		public Task<List<GetArtifactResponse>> FindArtifactsAsync(StreamId? streamId = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, ArtifactName? name = null, ArtifactType? type = null, IEnumerable<string>? keys = null, int maxResults = 100, CancellationToken cancellationToken = default)
+			=> FindArtifactsAsync(null, streamId, minCommitId, maxCommitId, name, type, keys, maxResults, cancellationToken);
+
+		/// <summary>
+		/// Finds artifacts with a certain type with an optional streamId
+		/// </summary>
+		/// <param name="ids">Identifiers to return</param>
+		/// <param name="streamId">Stream to look for the artifact in</param>
+		/// <param name="minCommitId">The minimum change number for the artifacts</param>
+		/// <param name="maxCommitId">The minimum change number for the artifacts</param>
+		/// <param name="name">Name of the artifact</param>
+		/// <param name="type">Type to find</param>
+		/// <param name="keys">Keys for artifacts to return</param>
+		/// <param name="maxResults">Maximum number of results to return</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Information about all the artifacts</returns>
+		public async Task<List<GetArtifactResponse>> FindArtifactsAsync(IEnumerable<ArtifactId>? ids, StreamId? streamId = null, CommitId? minCommitId = null, CommitId? maxCommitId = null, ArtifactName? name = null, ArtifactType? type = null, IEnumerable<string>? keys = null, int maxResults = 100, CancellationToken cancellationToken = default)
 		{
 			QueryStringBuilder queryParams = new QueryStringBuilder();
+
+			if (ids != null)
+			{
+				queryParams.Add("id", ids.Select(x => x.ToString()));
+			}
 
 			if (streamId != null)
 			{
