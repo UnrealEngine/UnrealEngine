@@ -25,7 +25,7 @@ public:
 	PLAINPROPS_API FWriter(const FIdIndexerBase& DeclaredIds, const IStructBindIds& BindIds, const FBuiltSchemas& InSchemas, ESchemaFormat Format);
 	PLAINPROPS_API ~FWriter();
 	
-	PLAINPROPS_API bool								Uses(FNameId BuiltId) const;
+	PLAINPROPS_API TConstArrayView<FNameId>			GetUsedNames() const;
 	PLAINPROPS_API FOptionalStructSchemaId			GetWriteId(FStructSchemaId BuiltId) const;
 
 	PLAINPROPS_API void								WriteSchemas(TArray64<uint8>& Out) const;

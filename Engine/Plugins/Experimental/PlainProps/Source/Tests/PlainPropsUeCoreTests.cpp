@@ -213,12 +213,10 @@ TArray64<uint8> FBatchSaver::Write() const
 	// Filter out declared but unused names and ids
 	FWriter Writer(GNames, BindIds, Schemas, ESchemaFormat::StableNames);
 	TArray<FName> UsedNames;
-	for (uint32 Idx = 0, Num = GNames.NumNames(); Idx < Num; ++Idx)
+	UsedNames.Reserve(Writer.GetUsedNames().Num());
+	for (FNameId Name : Writer.GetUsedNames())
 	{
-		if (Writer.Uses({Idx}))
-		{
-			UsedNames.Add(GNames.ResolveName({Idx}));
-		}
+		UsedNames.Add(GNames.ResolveName(Name));
 	}
 	
 	// Write ids. Just copying in-memory FNames, a stable format might use SaveNameBatch().

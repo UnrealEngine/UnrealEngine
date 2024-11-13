@@ -35,6 +35,7 @@ struct FWriteIds
 	TArray<FNestedScope>				KeptScopes;
 	TArray<FParametricType>				KeptParametrics;
 	TArray<FTypeId>						KeptParameters;
+	TArray<FNameId>						KeptNames;
 
 	FNameId								Remap(FNameId Old) const				{ return Names[Old.Idx].Get(); }
 	FMemberId							Remap(FMemberId Old) const				{ return { Remap(Old.Id) }; }
@@ -69,6 +70,7 @@ struct FUsedIds
 	TBitArray<> Names;
 	TBitArray<> NestedScopes;
 	TBitArray<> ParametricTypes;
+	TArray<FNameId> KeptNames;
 
 
 	explicit FUsedIds(const FIdIndexerBase& InIds)
@@ -76,7 +78,9 @@ struct FUsedIds
 	, Names(false, Ids.NumNames())
 	, NestedScopes(false, Ids.GetNestedScopes().Num())
 	, ParametricTypes(false, Ids.GetParametricTypes().Num())
-	{}
+	{
+		KeptNames.Reserve(16 * (Ids.NumEnums() + Ids.NumStructs()));
+	}
 
 	template<class PartialSchemaType>
 	void DetectUsage(const TArray<PartialSchemaType>& Schemas)
@@ -94,7 +98,11 @@ struct FUsedIds
 
 	void MarkUsed(FNameId Name)
 	{
-		Names[Name.Idx] = true;
+		if (!Names[Name.Idx])
+		{
+			Names[Name.Idx] = true;
+			KeptNames.Add(Name);
+		}
 	}
 	
 	void MarkUsed(FOptionalConcreteTypenameId Name)
@@ -212,11 +220,17 @@ FWriteIds::FWriteIds(const FIdIndexerBase& Ids, const IStructBindIds& InBindIds,
 
 	if (Format == ESchemaFormat::StableNames)
 	{
-		// Generate new name indices
+		// Generate new name indices in the deterministic order of traversing the built schemas
 		FUsedIds Used(Ids);
 		Used.DetectUsage(Schemas.Structs);
 		Used.DetectUsage(Schemas.Enums);
-		MakeRemapping(Names, Used.Names);
+
+		KeptNames = MoveTemp(Used.KeptNames);
+		Names.SetNum(Ids.NumNames());
+		for (uint32 Idx = 0, Num = IntCastChecked<uint32>(KeptNames.Num()); Idx < Num; ++Idx)
+		{
+			Names[KeptNames[Idx].Idx] = FNameId{ Idx };
+		}
 
 		// Generate new nested scope and parametric type mappings
 		KeptScopes.Reserve(MakeRemapping(/* out */ NestedScopes, Used.NestedScopes));
@@ -781,9 +795,9 @@ FWriter::FWriter(const FIdIndexerBase& AllIds, const IStructBindIds& BindIds, co
 FWriter::~FWriter()
 {}
 
-bool FWriter::Uses(FNameId BuiltId) const
+TConstArrayView<FNameId> FWriter::GetUsedNames() const
 {
-	return !!NewIds->Names[BuiltId.Idx];
+	return NewIds->KeptNames;
 }
 
 FOptionalStructSchemaId FWriter::GetWriteId(FStructSchemaId BuiltId) const

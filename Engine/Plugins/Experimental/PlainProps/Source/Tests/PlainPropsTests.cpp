@@ -224,13 +224,10 @@ TArray64<uint8> FTestBatchBuilder::Write()
 	// Write names
 	TArray64<uint8> Out;
 	TArray64<uint8> Tmp;
-	uint32 OldNameIdx = 0;
-	for (const FAnsiString& Name : Names)
+	for (FNameId Name : Writer.GetUsedNames())
 	{
-		if (Writer.Uses({OldNameIdx++}))
-		{
-			WriteData(Tmp, *Name, Name.Len() + 1);
-		}
+		const FAnsiString& Str = ResolveName(Name);
+		WriteData(Tmp, *Str, Str.Len() + 1);
 	}
 	WriteU32(Out, TestMagics[0]);
 	WriteSkippableSlice(Out, Tmp);
