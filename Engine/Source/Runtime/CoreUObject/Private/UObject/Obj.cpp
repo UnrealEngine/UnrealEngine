@@ -3192,8 +3192,9 @@ void UObject::LoadConfig(UClass* ConfigClass/*=nullptr*/, const TCHAR* InFilenam
 
 					const int32 Size = Array->Inner->GetElementSize();
 
-					// Only override default properties if there is something to override them with.
-					if (!List.IsEmpty())
+					// Only override default properties if there is something to override them with, or
+					// if the config system had a "initialize to empty" entry
+					if (!List.IsEmpty() || Sec->EmptyInitializedKeys.Contains(KeyName))
 					{
 						ArrayHelper.EmptyAndAddValues(List.Num());
 						for (int32 i = List.Num() - 1, c = 0; i >= 0; i--, c++)

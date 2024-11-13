@@ -134,6 +134,9 @@ public:
 		Remove,
 		// !Foo=ClearArray
 		Clear,
+		// ^Array=Empty, means that this will clear any existing entries from an array property, unlike
+		// Clear which will leave the array propperty untouched (as nothing is in GConfig for the key) 
+		InitializeToEmpty,
 		// @Array=StructKey
 		ArrayOfStructKey,
 		// *Array=PerObjectConfigStructKey
@@ -466,6 +469,11 @@ public:
 #if UE_WITH_CONFIG_TRACKING
 	TRefCountPtr<UE::ConfigAccessTracking::FSection> SectionAccess;
 #endif
+	
+	// a set of (array) keys that have been initialized to empty - this is needed to we can tell the difference between
+	// wanting the array to be cleared out in LoadConfig, vs not being specified at all. a bool can be initialized to false
+	// or not specified at all, but an array has no way to differentiate without this
+	TSet<FName> EmptyInitializedKeys;
 
 	// dyanmic modification will disable saving for this section
 	bool bCanSave = true;
@@ -588,7 +596,7 @@ private:
 	// This holds per-object config class names, with their ArrayOfStructKeys. Since the POC sections are all unique,
 	// we can't track it just in that section. This is expected to be empty/small
 	TMap<FString, TMap<FName, FString> > PerObjectConfigArrayOfStructKeys;
-
+	
 	// if this is set, then we track changes made to sections for saving or replaying later (currently unused)
 	FConfigCommandStream* ChangeTracker = nullptr;
 	

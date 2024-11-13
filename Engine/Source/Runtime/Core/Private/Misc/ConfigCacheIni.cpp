@@ -53,6 +53,7 @@ namespace
 		{ '!', FConfigValue::EValueType::Clear },
 		{ '@', FConfigValue::EValueType::ArrayOfStructKey },
 		{ '*', FConfigValue::EValueType::POCArrayOfStructKey },
+		{ '^', FConfigValue::EValueType::InitializeToEmpty },
 	};
 }
 
@@ -1412,6 +1413,17 @@ void FConfigFile::ProcessCommand(FConfigSection* Section, FStringView SectionNam
 			// Remove if present.
 			Section->Remove(Key);
 			Section->CompactStable();
+			
+			// clear any empty initialization, which will reset it to using code defaults if nothing else adds anything else
+			Section->EmptyInitializedKeys.Remove(Key);
+			break;
+		case FConfigValue::EValueType::InitializeToEmpty:
+			// track a key to show uniqueness for arrays of structs
+			Section->EmptyInitializedKeys.Add(Key);
+			
+			// also clear any existing entries
+			Section->Remove(Key);
+			Section->CompactStable();
 			break;
 		case FConfigValue::EValueType::ArrayOfStructKey:
 			// track a key to show uniqueness for arrays of structs
@@ -1622,7 +1634,7 @@ void FillFileFromBuffer(FileType* File, FStringView Buffer, bool bHandleSymbolCo
 					if (bHandleSymbolCommands)
 					{
 						TCHAR Cmd = Start[0];
-						if (Cmd == '+' || Cmd == '-' || Cmd == '.' || Cmd == '!' || Cmd == '@' || Cmd == '*')
+						if (Cmd == '+' || Cmd == '-' || Cmd == '.' || Cmd == '!' || Cmd == '@' || Cmd == '*' || Cmd == '^')
 						{
 							Start++;
 							LineLen--;
@@ -2615,18 +2627,17 @@ int32 FConfigFile::GetArray(const TCHAR* Section, const TCHAR* Key, TArray<FStri
 {
 	Value.Empty();
 	const FConfigSection* Sec = FindSection(Section);
+	FName KeyName(Key);
 	if (Sec != nullptr)
 	{
-		Sec->MultiFind(Key, Value, true);
+		Sec->MultiFind(KeyName, Value, true);
+		// if we have values, or we were initialized to empty
+		return Value.Num() || Sec->EmptyInitializedKeys.Contains(KeyName);
 	}
 #if !UE_BUILD_SHIPPING
-	else
-	{
-		CheckLongSectionNames(Section, this);
-	}
+	CheckLongSectionNames(Section, this);
 #endif
-
-	return Value.Num();
+	return false;
 }
 
 bool FConfigFile::DoesSectionExist(const TCHAR* Section) const
