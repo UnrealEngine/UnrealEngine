@@ -369,7 +369,7 @@ namespace UnrealBuildTool
 				{
 					["name"] = item.Key.AsVfsString(),
 					["type"] = "directory-remap",
-					["external-contents"] = item.Value.FullName.Replace('\\', '/')
+					["external-contents"] = item.Value.FullName
 				});
 			}
 
