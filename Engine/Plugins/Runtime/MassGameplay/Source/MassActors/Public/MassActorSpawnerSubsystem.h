@@ -209,6 +209,18 @@ public:
 	}
 
 	/**
+	 * Checks whether the given handle has already been released.
+	 * Note that the function will return `false` for invalid handles - the function is intended
+	 * to check whether a given "valid" handle that the caller has access to has already been released.
+	 */
+	bool IsHandleReleased(const FMassActorSpawnRequestHandle SpawnRequestHandle) const
+	{
+		return IsSpawnRequestHandleValid(SpawnRequestHandle) == false
+			&& SpawnRequestHandleManager.GetHandles().IsValidIndex(SpawnRequestHandle.GetIndex())
+			&& SpawnRequestHandleManager.GetHandles()[SpawnRequestHandle.GetIndex()].IsValid() == false;
+	}
+
+	/**
 	 * Destroy an actor 
 	 * @param Actor to destroy
 	 * @param bImmediate to do the destruction immediately, otherwise will be queued up for later
