@@ -310,10 +310,6 @@ namespace uba
 				}, 1, TC("EnsureApp"));
 		}
 
-		if (RootsHandle rootsHandle = startInfo.rootsHandle)
-			if (!SendRootsHandle(rootsHandle))
-				return false;
-
 		while (handledCount < modules.size())
 			m_client.DoWork();
 
@@ -422,6 +418,16 @@ namespace uba
 		}
 
 		return m_storage.CopyOrLink(casKey, out.data, fileAttributes);
+	}
+
+	bool SessionClient::GetInitResponse(InitResponse& out, const InitMessage& msg)
+	{
+		if (!Session::GetInitResponse(out, msg))
+			return false;
+		if (RootsHandle rootsHandle = msg.process.GetStartInfo().rootsHandle)
+			if (!SendRootsHandle(rootsHandle))
+				return false;
+		return true;
 	}
 
 	bool SessionClient::CreateFile(CreateFileResponse& out, const CreateFileMessage& msg)

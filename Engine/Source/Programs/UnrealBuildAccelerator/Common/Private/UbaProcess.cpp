@@ -714,7 +714,7 @@ namespace uba
 
 	bool ProcessImpl::HandleInit(BinaryReader& reader, BinaryWriter& writer)
 	{
-		InitMessage msg;
+		InitMessage msg { *this };
 		InitResponse response;
 		m_messageSuccess = m_session.GetInitResponse(response, msg) && m_messageSuccess;
 		writer.WriteBool(m_echoOn);

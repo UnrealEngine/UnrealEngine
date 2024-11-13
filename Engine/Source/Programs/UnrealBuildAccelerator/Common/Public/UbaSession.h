@@ -298,6 +298,7 @@ namespace uba
 
 	struct InitMessage
 	{
+		ProcessImpl& process;
 	};
 
 	struct InitResponse
