@@ -515,6 +515,18 @@ struct FStaticMaterial
 	FMeshUVChannelInfo			UVChannelData;
 };
 
+USTRUCT()
+struct FStaticMaterialMinimalInfo
+{
+	GENERATED_USTRUCT_BODY()
+
+	FStaticMaterialMinimalInfo(FName InMaterialSlotName = NAME_None, FString InMaterialObjectPath = FString())
+		: MaterialSlotName(InMaterialSlotName), MaterialObjectPath(InMaterialObjectPath)
+		{}
+
+	FName MaterialSlotName;
+	FString MaterialObjectPath;
+};
 
 enum EImportStaticMeshVersion
 {
@@ -937,18 +949,31 @@ private:
 	UPROPERTY(BlueprintGetter = GetStaticMaterials, BlueprintSetter = SetStaticMaterials, Category = StaticMesh)
 	TArray<FStaticMaterial> StaticMaterials;
 
+	TArray<FStaticMaterialMinimalInfo> StaticMaterialsInfoCache;
+	mutable FCriticalSection MaterialsInfoCriticalSection;
+	ENGINE_API void UpdateStaticMaterialsInfoCache(const TArray<FStaticMaterial>& InMaterials);
+	ENGINE_API const FString ExportStaticMaterialsInfo() const;
+
 #if WITH_EDITORONLY_DATA
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UStaticMesh>> AssemblyReferenceCache;
 #endif
 
 public:
-	static FName GetStaticMaterialsName()
+	ENGINE_API static FName GetStaticMaterialsName()
 	{
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return GET_MEMBER_NAME_CHECKED(UStaticMesh, StaticMaterials);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+
+	ENGINE_API const TArray<FStaticMaterialMinimalInfo> GetCopyOfStaticMaterialsInfo() const
+	{
+		FScopeLock Lock(&MaterialsInfoCriticalSection);
+		return StaticMaterialsInfoCache;
+	}
+
+	ENGINE_API static const TArray<FStaticMaterialMinimalInfo> ImportStaticMaterialsInfo(const FString& InData);
 
 	TArray<FStaticMaterial>& GetStaticMaterials()
 	{
@@ -973,6 +998,7 @@ public:
 		WaitUntilAsyncPropertyReleased(EStaticMeshAsyncProperties::StaticMaterials);
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		StaticMaterials = InStaticMaterials;
+		UpdateStaticMaterialsInfoCache(StaticMaterials);
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
