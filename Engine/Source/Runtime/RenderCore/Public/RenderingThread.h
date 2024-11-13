@@ -36,6 +36,21 @@ namespace UE { namespace Trace { class FChannel; } }
 // Render thread API
 ////////////////////////////////////
 
+namespace FFrameEndSync
+{
+	enum class EFlushMode
+	{
+		// Blocks the caller until the N - m frame has completed, where m is driven by various config.
+		EndFrame,
+
+		// Blocks the caller until all rendering work is completed on the CPU. Does not sync with the GPU.
+		Threads
+	};
+
+	// Syncs the game thread based on progress throughout the rendering pipeline.
+	RENDERCORE_API void Sync(EFlushMode FlushMode);
+};
+
 /**
  * Whether the renderer is currently running in a separate thread.
  * If this is false, then all rendering commands will be executed immediately instead of being enqueued in the rendering command buffer.

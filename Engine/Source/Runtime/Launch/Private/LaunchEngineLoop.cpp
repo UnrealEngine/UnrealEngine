@@ -6085,7 +6085,7 @@ void FEngineLoop::Tick()
 
 		// This could be perhaps moved down to get greater parallelism
 		// Sync game and render/RHI threads.
-		FFrameEndSync::Sync();
+		FFrameEndSync::Sync(FFrameEndSync::EFlushMode::EndFrame);
 
 		// tick core ticker, threads & deferred commands
 		{

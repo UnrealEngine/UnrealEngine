@@ -1529,7 +1529,7 @@ void FSlateRHIRenderer::FlushCommands() const
 
 void FSlateRHIRenderer::Sync() const
 {
-	FFrameEndSync::Sync();
+	FFrameEndSync::Sync(FFrameEndSync::EFlushMode::EndFrame);
 }
 
 void FSlateRHIRenderer::BeginFrame() const

@@ -375,9 +375,9 @@ namespace FFrameEndSync
 	 * @param bFullSync - when true, blocks the caller until all rendering work is completed,
 	 * otherwise only blocks until the N - m frame has completed, where m is driven by various config.
 	 */
+	UE_DEPRECATED(5.6, "Use FFrameEndSync::Sync defined in RenderingThread.h, which takes an enum.")
 	ENGINE_API void Sync(bool bFullSync = false);
 };
-
 
 /** Public interface to FEngineLoop so we can call it from editor or editor code */
 class IEngineLoop

@@ -75,9 +75,6 @@ int32 RunChaosVisualDebugger(const TCHAR* CommandLine)
 		}
 	}
 
-	// Make sure all rendering thread work is done before we attempt to exit the program
-	FFrameEndSync::Sync(true);
-
 	GEngineLoop.Exit();
 
 	return Result;
