@@ -287,6 +287,7 @@ struct COREUOBJECT_API FStructTracker
 	TSet<uint32> StructTypeToIndexSet;
 	TArray<TWeakObjectPtr<const UStruct>, TInlineAllocator<64>> StructTypesList;
 	uint32 SerializationHash = 0;
+	uint32 bIsSerializable : 1 = true;
 	const FBaseStructGetter BaseStructGetter;
 };
 
