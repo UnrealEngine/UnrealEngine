@@ -101,12 +101,6 @@ void FOnlineServicesEOSGSPlatformFactory::TearDown()
 
 IEOSPlatformHandlePtr FOnlineServicesEOSGSPlatformFactory::CreatePlatform(FName InstanceName, FName InstanceConfigName)
 {
-	const FName EOSSharedModuleName = TEXT("EOSShared");
-	if (!FModuleManager::Get().IsModuleLoaded(EOSSharedModuleName))
-	{
-		FModuleManager::Get().LoadModuleChecked(EOSSharedModuleName);
-	}
-
 	IEOSSDKManager* const SDKManager = IEOSSDKManager::Get();
 	if (!SDKManager)
 	{
