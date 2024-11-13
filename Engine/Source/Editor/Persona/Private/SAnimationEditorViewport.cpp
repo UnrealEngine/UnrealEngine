@@ -46,6 +46,7 @@
 #include "ViewportToolbar/AnimViewportContext.h"
 #include "ViewportToolbar/AnimationEditorMenus.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
+#include "Widgets/Text/SRichTextBlock.h"
 
 #define LOCTEXT_NAMESPACE "PersonaViewportToolbar"
 
@@ -140,8 +141,13 @@ TSharedRef<FEditorViewportClient> SAnimationEditorViewport::MakeEditorViewportCl
 
 TSharedPtr<SWidget> SAnimationEditorViewport::MakeViewportToolbar()
 {
-	return SAssignNew(ViewportToolbar, SAnimViewportToolBar, TabBodyPtr.Pin(), SharedThis(this))
-		.Visibility_Lambda(
+	// clang-format off
+	TSharedRef<SVerticalBox> ToolbarWidget =
+		SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		[
+			SAssignNew(ViewportToolbar, SAnimViewportToolBar, TabBodyPtr.Pin(), SharedThis(this))
+			.Visibility_Lambda(
 			[]() -> EVisibility
 			{
 				if (!UE::UnrealEd::ShowOldViewportToolbars())
@@ -150,17 +156,46 @@ TSharedPtr<SWidget> SAnimationEditorViewport::MakeViewportToolbar()
 				}
 
 				return EVisibility::SelfHitTestInvisible;
-			}
-		)
-		.Cursor(EMouseCursor::Default)
-		.Extenders(Extenders)
-		.ContextName(ContextName)
-		.ShowShowMenu(bShowShowMenu)
-		.ShowLODMenu(bShowLODMenu)
-		.ShowPlaySpeedMenu(bShowPlaySpeedMenu)
-		.ShowFloorOptions(bShowFloorOptions)
-		.ShowTurnTable(bShowTurnTable)
-		.ShowPhysicsMenu(bShowPhysicsMenu);
+			})
+			.Cursor(EMouseCursor::Default)
+			.Extenders(Extenders)
+			.ContextName(ContextName)
+			.ShowShowMenu(bShowShowMenu)
+			.ShowLODMenu(bShowLODMenu)
+			.ShowPlaySpeedMenu(bShowPlaySpeedMenu)
+			.ShowFloorOptions(bShowFloorOptions)
+			.ShowTurnTable(bShowTurnTable)
+			.ShowPhysicsMenu(bShowPhysicsMenu)
+		];
+	// clang-format on
+
+	if (TSharedPtr<SAnimationEditorViewportTabBody> ViewportTab = TabBodyPtr.Pin())
+	{
+		if (TSharedPtr<IPinnedCommandList> PinnedCommands = ViewportTab->GetPinnedCommands())
+		{
+			ToolbarWidget->AddSlot()
+			.AutoHeight()
+			[
+				PinnedCommands.ToSharedRef()
+			];
+		}
+
+		// clang-format off
+		ToolbarWidget->AddSlot()
+		.AutoHeight()
+		.Padding(FMargin(4.0f, 3.0f, 0.0f, 0.0f))
+		[
+			// Display text (e.g., item being previewed)
+			SNew(SRichTextBlock)
+			.Visibility(EVisibility::SelfHitTestInvisible)
+			.DecoratorStyleSet(&FAppStyle::Get())
+			.Text(ViewportTab.Get(), &SAnimationEditorViewportTabBody::GetDisplayString)
+			.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("AnimViewport.MessageText"))
+		];
+		// clang-format on
+	}
+
+	return ToolbarWidget;
 }
 
 TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
@@ -254,7 +289,10 @@ TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
 
 	FToolMenuContext ViewportToolbarContext;
 	{
-		ViewportToolbarContext.AppendCommandList(GetCommandList());
+		if (TSharedPtr<SAnimationEditorViewportTabBody> TabBody = TabBodyPtr.Pin())
+		{
+			ViewportToolbarContext.AppendCommandList(TabBody->GetCommandList());
+		}
 
 		// Add extenders
 		{
@@ -701,8 +739,6 @@ FReply SAnimationEditorViewportTabBody::OnKeyDown(const FGeometry& MyGeometry, c
 
 void SAnimationEditorViewportTabBody::Construct(const FArguments& InArgs, const TSharedRef<class IPersonaPreviewScene>& InPreviewScene, const TSharedRef<class FAssetEditorToolkit>& InAssetEditorToolkit, int32 InViewportIndex)
 {
-	UICommandList = MakeShareable(new FUICommandList_Pinnable);
-
 	PreviewScenePtr = StaticCastSharedRef<FAnimationEditorPreviewScene>(InPreviewScene);
 	AssetEditorToolkitPtr = InAssetEditorToolkit;
 	BlueprintEditorPtr = InArgs._BlueprintEditor;
@@ -1390,6 +1426,8 @@ void SAnimationEditorViewportTabBody::BindCommands()
 			ConstCastSharedRef<FUICommandList>(AssetEditorToolkit->GetToolkitCommands());
 		ToolkitCommandList->Append(UICommandList->AsShared());
 	}
+
+	PinnedCommands->BindCommandList(UICommandList.ToSharedRef());
 }
 
 void SAnimationEditorViewportTabBody::OnSetTurnTableSpeed(int32 SpeedIndex)
@@ -2344,6 +2382,8 @@ void SAnimationEditorViewportTabBody::CreatePinnedCommands()
 	PinnedCommands =
 		PinnedCommandListModule.CreatePinnedCommandList((ContextName != NAME_None) ? ContextName : TEXT("PersonaViewport"));
 	PinnedCommands->SetStyle(&FAppStyle::Get(), TEXT("ViewportPinnedCommandList"));
+
+	UICommandList = MakeShareable(new FUICommandList_Pinnable);
 }
 
 TSharedPtr<FAnimationViewportClient> SAnimationEditorViewportTabBody::GetAnimationViewportClient() const

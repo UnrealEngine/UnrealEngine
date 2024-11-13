@@ -38,7 +38,6 @@
 #include "BufferVisualizationMenuCommands.h"
 #include "IPinnedCommandList.h"
 #include "UICommandList_Pinnable.h"
-#include "Widgets/Text/SRichTextBlock.h"
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
 #include "SCommonEditorViewportToolbarBase.h"
@@ -271,21 +270,6 @@ void SAnimViewportToolBar::Construct(
 				LeftToolbar
 			]
 		]
-		+ SVerticalBox::Slot()
-		.AutoHeight()
-		[
-			PinnedCommands.IsValid() ? PinnedCommands.ToSharedRef() : SNullWidget::NullWidget
-		]
-		+ SVerticalBox::Slot()
-		.Padding(FMargin(4.0f, 3.0f, 0.0f, 0.0f))
-		[
-			// Display text (e.g., item being previewed)
-			SNew(SRichTextBlock)
-			.Visibility(EVisibility::SelfHitTestInvisible)
-			.DecoratorStyleSet(&FAppStyle::Get())
-			.Text(InViewport.Get(), &SAnimationEditorViewportTabBody::GetDisplayString)
-			.TextStyle(&FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("AnimViewport.MessageText"))
-		]
 	];
 	// clang-format on
 
@@ -304,8 +288,6 @@ void SAnimViewportToolBar::Construct(
 			TEXT("FOVWidget"),
 			LOCTEXT("Viewport_FOVLabel", "Field Of View")
 		);
-
-		PinnedCommands->BindCommandList(InViewport->GetCommandList().ToSharedRef());
 	}
 
 	// We assign the viewport pointer here rather than initially, as SViewportToolbar::Construct
