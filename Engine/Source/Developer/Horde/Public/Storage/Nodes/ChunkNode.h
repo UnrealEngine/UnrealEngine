@@ -4,16 +4,17 @@
 
 #include "CoreMinimal.h"
 #include "IO/IoHash.h"
-#include "../BlobType.h"
-#include "../BlobHandle.h"
-#include "../BlobWriter.h"
-#include "../../SharedBufferView.h"
+#include "Storage/BlobHandle.h"
+#include "Storage/BlobType.h"
+#include "Storage/BlobWriter.h"
+#include "SharedBufferView.h"
 #include "Hash/Blake3.h"
 #include "Hash/BuzHash.h"
 
 /**
  * Options for chunking data
  */
+
 struct HORDE_API FChunkingOptions
 {
 	static const FChunkingOptions Default;

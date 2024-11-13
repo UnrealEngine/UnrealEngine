@@ -4,7 +4,7 @@
 #include "Storage/Bundles/V2/ExportHandle.h"
 #include "Storage/Bundles/V2/PacketHandle.h"
 #include "Storage/Blob.h"
-#include "../../../HordePlatform.h"
+#include "HordePlatform.h"
 
 FPacketReader::FPacketReader(TSharedRef<FStorageClient> InStorageClient, FBlobHandle InBundleHandle, FPacketHandle InPacketHandle, FPacket InPacket)
 	: StorageClient(MoveTemp(InStorageClient))

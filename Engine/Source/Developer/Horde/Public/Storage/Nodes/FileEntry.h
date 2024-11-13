@@ -5,8 +5,9 @@
 #include "CoreMinimal.h"
 #include "Containers/Utf8String.h"
 #include "IO/IoHash.h"
-#include "../BlobHandle.h"
-#include "../../SharedBufferView.h"
+#include "SharedBufferView.h"
+#include "Storage/BlobHandle.h"
+
 
 class FBlobReader;
 class FBlobWriter;

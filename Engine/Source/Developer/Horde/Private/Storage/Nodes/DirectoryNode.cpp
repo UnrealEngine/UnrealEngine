@@ -4,7 +4,7 @@
 #include "Storage/Blob.h"
 #include "Storage/BlobReader.h"
 #include "Storage/BlobWriter.h"
-#include "../../HordePlatform.h"
+#include "HordePlatform.h"
 
 const FBlobType FDirectoryNode::BlobType(FGuid(0x0714EC11, 0x4D07291A, 0x8AE77F86, 0x799980D6), 1);
 

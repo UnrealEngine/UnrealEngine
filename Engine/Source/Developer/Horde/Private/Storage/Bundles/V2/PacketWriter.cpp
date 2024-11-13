@@ -4,7 +4,7 @@
 #include "Storage/Bundles/Bundle.h"
 #include "Storage/BlobWriter.h"
 #include "Memory/SharedBuffer.h"
-#include "../../../HordePlatform.h"
+#include "HordePlatform.h"
 
 FPacketWriter::FPacketWriter(FBlobHandle InBundleHandle, FBlobHandle InPacketHandle)
 	: BundleHandle(MoveTemp(InBundleHandle))

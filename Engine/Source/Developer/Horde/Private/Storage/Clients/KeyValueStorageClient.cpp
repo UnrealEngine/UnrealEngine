@@ -2,7 +2,7 @@
 
 #include "Storage/Clients/KeyValueStorageClient.h"
 #include "Storage/Blob.h"
-#include "../../HordePlatform.h"
+#include "HordePlatform.h"
 
 class FKeyValueStorageClient::FHandleData : public FBlobHandleData
 {

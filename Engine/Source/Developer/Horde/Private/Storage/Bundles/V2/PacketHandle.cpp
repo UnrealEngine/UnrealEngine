@@ -3,7 +3,7 @@
 #include "Storage/Bundles/V2/PacketHandle.h"
 #include "Storage/Bundles/V2/PacketReader.h"
 #include "Storage/Bundles/V2/ExportHandle.h"
-#include "../../../HordePlatform.h"
+#include "HordePlatform.h"
 
 // --------------------------------------------------------------------------------------------------------
 

@@ -6,7 +6,7 @@
 #include "Storage/Bundles/V2/BundleWriter.h"
 #include "Storage/Bundles/V2/ExportHandle.h"
 #include "Storage/Bundles/V2/PacketHandle.h"
-#include "../../HordePlatform.h"
+#include "HordePlatform.h"
 
 // ---------------------------------------------------------------------------------
 

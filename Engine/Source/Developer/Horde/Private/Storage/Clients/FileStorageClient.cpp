@@ -6,7 +6,7 @@
 #include <iostream>
 #include <sstream>
 #include <fstream>
-#include "../../HordePlatform.h"
+#include "HordePlatform.h"
 
 FFileStorageClient::FFileStorageClient(std::filesystem::path InRootDir)
 	: RootDir(std::move(InRootDir))

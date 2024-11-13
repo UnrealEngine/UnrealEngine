@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Storage/Bundles/V2/ExportHandle.h"
-#include "../../../HordePlatform.h"
+#include "HordePlatform.h"
 
 const char FExportHandleData::Type[] = "FExportHandleData";
 const FUtf8StringView FExportHandleData::FragmentPrefix("exp=");

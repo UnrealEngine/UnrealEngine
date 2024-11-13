@@ -4,8 +4,8 @@
 #include "Storage/Bundles/Bundle.h"
 #include "Storage/BlobWriter.h"
 #include "Storage/ChunkedBufferWriter.h"
-#include "../../../HordePlatform.h"
 #include "Serialization/VarInt.h"
+#include "HordePlatform.h"
 
 const FBlobType FPacket::BlobType(FGuid(0xCD9A04EF, 0x47D3CAC1, 0x492A05A6, 0x51E63081), 1);
 

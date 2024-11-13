@@ -4,9 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Utf8String.h"
+#include "SharedBufferView.h"
 #include "Storage/BlobType.h"
-#include "../BundleCompression.h"
-#include "../../../SharedBufferView.h"
+#include "Storage/Bundles/BundleCompression.h"
 
 class FChunkedBufferWriter;
 struct FPacketImport;

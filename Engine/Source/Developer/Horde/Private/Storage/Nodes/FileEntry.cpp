@@ -4,7 +4,7 @@
 #include "IO/IoHash.h"
 #include "Storage/BlobReader.h"
 #include "Storage/BlobWriter.h"
-#include "../../HordePlatform.h"
+#include "HordePlatform.h"
 
 FFileEntry::FFileEntry(FBlobHandleWithHash InTarget, FUtf8String InName, EFileEntryFlags InFlags, int64 InLength, const FIoHash& InHash, FSharedBufferView InCustomData)
 	: Target(MoveTemp(InTarget))
