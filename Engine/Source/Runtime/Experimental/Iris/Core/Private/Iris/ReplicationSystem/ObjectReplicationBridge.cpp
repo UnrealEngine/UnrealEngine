@@ -796,7 +796,12 @@ void UObjectReplicationBridge::UnregisterInstance(FNetRefHandle RefHandle)
 {
 	if (RefHandle.IsDynamic())
 	{
-		UObject* Instance = GetObjectFromReferenceHandle(RefHandle);
+		const UObject* Instance = GetObjectFromReferenceHandle(RefHandle);
+		// In particular for subobjects its likely to get duplicate calls to UnregisterInstance in which case GetObjectFromReferenceHandle will fail to retrieve the instance. We really want to pass a valid object pointer to avoid a slow path iterating over every NetRefHandle.
+		if (!Instance)
+		{
+			Instance = NetRefHandleManager->GetReplicatedObjectInstance(NetRefHandleManager->GetInternalIndex(RefHandle));
+		}
 		GetObjectReferenceCache()->RemoveReference(RefHandle, Instance);
 	}
 }
