@@ -117,7 +117,6 @@ protected:
 	void OnLogVerbosityChanged(const FLogCategoryName& CategoryName, ELogVerbosity::Type OldVerbosity, ELogVerbosity::Type NewVerbosity);
 
 #if EOSSDK_RUNTIME_LOAD_REQUIRED
-	void LoadSDKHandle();
 	void* SDKHandle = nullptr;
 #endif
 
