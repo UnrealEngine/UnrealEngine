@@ -113,8 +113,8 @@ static int32 GetNumSamples(
 			UVs[k] += Vert1.UVs[ UVIndex ] * Barycentrics[k].Y;
 			UVs[k] += Vert2.UVs[ UVIndex ] * Barycentrics[k].Z;
 
-			UVs[k].X *= DisplacementMaps[ MaterialIndex ].SizeX;
-			UVs[k].Y *= DisplacementMaps[ MaterialIndex ].SizeY;
+			UVs[k].X *= (float)DisplacementMaps[ MaterialIndex ].SizeX;
+			UVs[k].Y *= (float)DisplacementMaps[ MaterialIndex ].SizeY;
 		}
 
 		FVector2f Edge01 = UVs[1] - UVs[0];
