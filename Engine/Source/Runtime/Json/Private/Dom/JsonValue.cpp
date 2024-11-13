@@ -3,6 +3,15 @@
 #include "Dom/JsonValue.h"
 #include "Dom/JsonObject.h"
 
+FJsonValue::FJsonValue()
+: Type(EJson::None) 
+{
+}
+
+FJsonValue::~FJsonValue()
+{
+}
+
 double FJsonValue::AsNumber() const
 {
 	double Number = 0.0;
@@ -53,13 +62,13 @@ bool FJsonValue::AsBool() const
 }
 
 
-const TArray< TSharedPtr<FJsonValue> >& FJsonValue::AsArray() const
+const TArray<TSharedPtr<FJsonValue>>& FJsonValue::AsArray() const
 {
 	const TArray<TSharedPtr<FJsonValue>>* Array = nullptr;
 
 	if (!TryGetArray(Array))
 	{
-		static const TArray< TSharedPtr<FJsonValue> > EmptyArray;
+		static const TArray<TSharedPtr<FJsonValue>> EmptyArray;
 		Array = &EmptyArray;
 		ErrorMessage(TEXT("Array"));
 	}
@@ -102,7 +111,8 @@ bool TryConvertNumber(const FJsonValue& InValue, T& OutNumber)
 // Need special handling for int64/uint64, due to overflow in the numeric limits.
 // 2^63-1 and 2^64-1 cannot be exactly represented as a double, so TNumericLimits<>::Max() gets rounded up to exactly 2^63 or 2^64 by the compiler's implicit cast to double.
 // This breaks the overflow check in TryConvertNumber. We use "<" rather than "<=" along with the exact power-of-two double literal to fix this.
-template <> bool TryConvertNumber<uint64>(const FJsonValue& InValue, uint64& OutNumber)
+template <> 
+bool TryConvertNumber<uint64>(const FJsonValue& InValue, uint64& OutNumber)
 {
 	double Double;
 	if (InValue.TryGetNumber(Double) && Double >= 0.0 && Double < 18446744073709551616.0)
@@ -114,7 +124,8 @@ template <> bool TryConvertNumber<uint64>(const FJsonValue& InValue, uint64& Out
 	return false;
 }
 
-template <> bool TryConvertNumber<int64>(const FJsonValue& InValue, int64& OutNumber)
+template <>
+bool TryConvertNumber<int64>(const FJsonValue& InValue, int64& OutNumber)
 {
 	double Double;
 	if (InValue.TryGetNumber(Double) && Double >= -9223372036854775808.0 && Double < 9223372036854775808.0)
@@ -127,6 +138,10 @@ template <> bool TryConvertNumber<int64>(const FJsonValue& InValue, int64& OutNu
 }
 
 // -----------------------------------
+bool FJsonValue::TryGetNumber(double& OutNumber) const
+{
+	return false;
+}
 
 bool FJsonValue::TryGetNumber(float& OutNumber) const
 {
@@ -181,6 +196,51 @@ bool FJsonValue::TryGetNumber(int64& OutNumber) const
 	return TryConvertNumber(*this, OutNumber);
 }
 
+bool FJsonValue::TryGetString(FString& OutString) const
+{
+	return false;
+}
+
+bool FJsonValue::TryGetUtf8String(FUtf8String& OutString) const
+{
+	return false;
+}
+
+bool FJsonValue::TryGetBool(bool& OutBool) const
+{
+	return false;
+}
+
+bool FJsonValue::TryGetArray(const TArray<TSharedPtr<FJsonValue>>*& OutArray) const
+{
+	return false;
+}
+	
+bool FJsonValue::TryGetArray(TArray<TSharedPtr<FJsonValue>>*& OutArray)
+{
+	return false;
+}
+
+bool FJsonValue::TryGetObject(const TSharedPtr<FJsonObject>*& Object) const
+{
+	return false;
+}
+
+bool FJsonValue::TryGetObject(TSharedPtr<FJsonObject>*& Object)
+{
+	return false;
+}
+
+bool FJsonValue::PreferStringRepresentation() const
+{
+	return false;
+}
+
+SIZE_T FJsonValue::GetMemoryFootprint() const
+{
+	return sizeof(*this);
+}
+
 //static 
 bool FJsonValue::CompareEqual( const FJsonValue& Lhs, const FJsonValue& Rhs )
 {
@@ -215,8 +275,8 @@ bool FJsonValue::CompareEqual( const FJsonValue& Lhs, const FJsonValue& Rhs )
 
 	case EJson::Array:
 		{
-			const TArray< TSharedPtr<FJsonValue> >& LhsArray = Lhs.AsArray();
-			const TArray< TSharedPtr<FJsonValue> >& RhsArray = Rhs.AsArray();
+			const TArray<TSharedPtr<FJsonValue>>& LhsArray = Lhs.AsArray();
+			const TArray<TSharedPtr<FJsonValue>>& RhsArray = Rhs.AsArray();
 
 			if (LhsArray.Num() != RhsArray.Num())
 			{
@@ -450,13 +510,101 @@ bool TJsonValueString<CharType>::TryGetNumber(double& OutDouble) const
 }
 
 template <typename CharType>
+bool TJsonValueString<CharType>::TryGetNumber(int32& OutValue) const
+{
+	LexFromString(OutValue, *Value);
+	return true;
+}	
+
+template <typename CharType>
+bool TJsonValueString<CharType>::TryGetNumber(uint32& OutValue) const
+{
+	LexFromString(OutValue, *Value);
+	return true;
+}
+
+template <typename CharType>
+bool TJsonValueString<CharType>::TryGetNumber(int64& OutValue) const
+{
+	LexFromString(OutValue, *Value);
+	return true; 
+}
+
+template <typename CharType>
+bool TJsonValueString<CharType>::TryGetNumber(uint64& OutValue) const
+{
+	LexFromString(OutValue, *Value);
+	return true;
+}
+
+template <typename CharType>
+bool TJsonValueString<CharType>::TryGetBool(bool& OutBool) const
+{
+	OutBool = Value.ToBool();
+	return true;
+}
+
+template <typename CharType>
+SIZE_T TJsonValueString<CharType>::GetMemoryFootprint() const
+{
+	return sizeof(*this) + GetAllocatedSize();
+}
+
+template <typename CharType>
 FString TJsonValueString<CharType>::GetType() const
 {
 	return TJsonValueStringType<CharType>::GetType();
 }
 
+template <typename CharType>
+SIZE_T TJsonValueString<CharType>::GetAllocatedSize() const
+{
+	return Value.GetAllocatedSize();
+}
+
 template class JSON_API TJsonValueString<TCHAR>;
 template class JSON_API TJsonValueString<UTF8CHAR>;
+
+
+FJsonValueNumber::FJsonValueNumber(double InNumber)
+: Value(InNumber)
+{
+	Type = EJson::Number;
+}
+
+bool FJsonValueNumber::TryGetNumber(double& OutNumber) const
+{
+	OutNumber = Value;
+	return true;
+}
+
+bool FJsonValueNumber::TryGetBool(bool& OutBool) const
+{
+	OutBool = (Value != 0.0);
+	return true;
+}
+
+bool FJsonValueNumber::TryGetString(FString& OutString) const
+{
+	OutString = FString::SanitizeFloat(Value, 0);
+	return true;
+}
+
+bool FJsonValueNumber::TryGetUtf8String(FUtf8String& OutString) const
+{
+	OutString = FUtf8String::SanitizeFloat(Value, 0);
+	return true;
+}
+
+SIZE_T FJsonValueNumber::GetMemoryFootprint() const
+{
+	return sizeof(*this);
+}
+
+FString FJsonValueNumber::GetType() const
+{
+	return TEXT("Number");
+}
 
 namespace
 {
@@ -486,16 +634,16 @@ struct TJsonValueNumberType<UTF8CHAR>
 }
 
 template <typename CharType>
- TJsonValueNumberString<CharType>::TJsonValueNumberString(const TString<CharType>& InString)
- : Value(InString)
- {
+TJsonValueNumberString<CharType>::TJsonValueNumberString(const TString<CharType>& InString)
+: Value(InString)
+{
 	Type = EJson::Number;
 }
 
 template <typename CharType>
- TJsonValueNumberString<CharType>::TJsonValueNumberString(TString<CharType>&& InString)
- : Value(MoveTemp(InString))
- {
+TJsonValueNumberString<CharType>::TJsonValueNumberString(TString<CharType>&& InString)
+: Value(MoveTemp(InString))
+{
 	Type = EJson::Number;
 }
 
@@ -528,13 +676,167 @@ bool TJsonValueNumberString<CharType>::TryGetUtf8String(FUtf8String& OutString) 
 }
 
 template <typename CharType>
+bool TJsonValueNumberString<CharType>::TryGetNumber(double& OutDouble) const
+{
+	return LexTryParseString(OutDouble, *Value);
+}
+
+template <typename CharType>
+bool TJsonValueNumberString<CharType>::TryGetNumber(float &OutDouble) const
+{
+	return LexTryParseString(OutDouble, *Value);
+}
+
+template <typename CharType>
+bool TJsonValueNumberString<CharType>::TryGetNumber(int8& OutValue) const
+{
+	return LexTryParseString(OutValue, *Value);
+}
+
+template <typename CharType>
+bool TJsonValueNumberString<CharType>::TryGetNumber(int16& OutValue) const
+{
+	return LexTryParseString(OutValue, *Value);
+}
+
+template <typename CharType>
+bool TJsonValueNumberString<CharType>::TryGetNumber(int32& OutValue) const
+{
+	return LexTryParseString(OutValue, *Value);
+}
+
+template <typename CharType>
+bool TJsonValueNumberString<CharType>::TryGetNumber(int64& OutValue) const
+{
+	return LexTryParseString(OutValue, *Value);
+}
+
+template <typename CharType>
+bool TJsonValueNumberString<CharType>::TryGetNumber(uint8& OutValue) const
+{
+	return LexTryParseString(OutValue, *Value);
+}
+
+template <typename CharType>
+bool TJsonValueNumberString<CharType>::TryGetNumber(uint16& OutValue) const
+{
+	return LexTryParseString(OutValue, *Value);
+}
+
+template <typename CharType>
+bool TJsonValueNumberString<CharType>::TryGetNumber(uint32& OutValue) const
+{
+	return LexTryParseString(OutValue, *Value);
+}
+
+template <typename CharType>
+bool TJsonValueNumberString<CharType>::TryGetNumber(uint64& OutValue) const
+{
+	return LexTryParseString(OutValue, *Value);
+}
+
+template <typename CharType>
+bool TJsonValueNumberString<CharType>::TryGetBool(bool& OutBool) const
+{
+	OutBool = Value.ToBool();
+	return true;
+}
+
+template <typename CharType>
+bool TJsonValueNumberString<CharType>::PreferStringRepresentation() const
+{
+	return true;
+}
+
+template <typename CharType>
+SIZE_T TJsonValueNumberString<CharType>::GetMemoryFootprint() const
+{
+	return sizeof(*this) + GetAllocatedSize();
+}
+
+template <typename CharType>
 FString TJsonValueNumberString<CharType>::GetType() const
 {
 	return TJsonValueNumberType<CharType>::GetType();
 }
 
+template <typename CharType>
+SIZE_T TJsonValueNumberString<CharType>::GetAllocatedSize() const
+{
+	return Value.GetAllocatedSize();
+}
+
 template class JSON_API TJsonValueNumberString<TCHAR>;
 template class JSON_API TJsonValueNumberString<UTF8CHAR>;
+
+FJsonValueBoolean::FJsonValueBoolean(bool InBool)
+: Value(InBool) 
+{
+	Type = EJson::Boolean;
+}
+
+bool FJsonValueBoolean::TryGetNumber(double& OutNumber) const
+{
+	OutNumber = Value ? 1 : 0;
+	return true;
+}
+
+bool FJsonValueBoolean::TryGetBool(bool& OutBool) const
+{
+	OutBool = Value;
+	return true;
+}
+
+bool FJsonValueBoolean::TryGetString(FString& OutString) const
+{
+	OutString = Value ? TEXT("true") : TEXT("false");
+	return true;
+}
+
+bool FJsonValueBoolean::TryGetUtf8String(FUtf8String& OutString) const
+{
+	OutString = Value ? UTF8TEXT("true") : UTF8TEXT("false");
+	return true;
+}
+
+SIZE_T FJsonValueBoolean::GetMemoryFootprint() const
+{
+	return sizeof(*this);
+}
+
+FString FJsonValueBoolean::GetType() const
+{
+	return TEXT("Boolean");
+}
+
+FJsonValueArray::FJsonValueArray(const TArray<TSharedPtr<FJsonValue>>& InArray)
+: Value(InArray)
+{
+	Type = EJson::Array;
+}
+
+FJsonValueArray::FJsonValueArray(TArray<TSharedPtr<FJsonValue>>&& InArray)
+: Value(MoveTemp(InArray))
+{
+	Type = EJson::Array;
+}
+
+bool FJsonValueArray::TryGetArray(const TArray<TSharedPtr<FJsonValue>>*& OutArray) const
+{
+	OutArray = &Value;
+	return true;
+}
+
+bool FJsonValueArray::TryGetArray(TArray<TSharedPtr<FJsonValue>>*& OutArray)
+{
+	OutArray = &Value;
+	return true;
+}
+
+SIZE_T FJsonValueArray::GetMemoryFootprint() const
+{
+	 return sizeof(*this) + GetAllocatedSize(); 
+}
 
 SIZE_T FJsonValueArray::GetAllocatedSize() const
 {
@@ -547,11 +849,58 @@ SIZE_T FJsonValueArray::GetAllocatedSize() const
 	return SizeBytes;
 }
 
+FString FJsonValueArray::GetType() const
+{
+	return TEXT("Array");
+}	
+
+FJsonValueObject::FJsonValueObject(TSharedPtr<FJsonObject> InObject)
+: Value(MoveTemp(InObject))
+{
+	Type = EJson::Object;
+}
+
+bool FJsonValueObject::TryGetObject(const TSharedPtr<FJsonObject>*& OutObject) const
+{
+	OutObject = &Value;
+	return true;
+}
+
+bool FJsonValueObject::TryGetObject(TSharedPtr<FJsonObject>*& OutObject)
+{
+	OutObject = &Value;
+	return true;
+}
+
+SIZE_T FJsonValueObject::GetMemoryFootprint() const
+{
+	return sizeof(*this) + GetAllocatedSize();
+}
+
 SIZE_T FJsonValueObject::GetAllocatedSize() const
 {
 	return Value.IsValid() ? Value->GetMemoryFootprint() : 0;
 }
 
+FString FJsonValueObject::GetType() const
+{
+	return TEXT("Object");
+}
+
+FJsonValueNull::FJsonValueNull()
+{
+	Type = EJson::Null;
+}
+
+SIZE_T FJsonValueNull::GetMemoryFootprint() const
+{
+	return sizeof(*this);
+}
+
+FString FJsonValueNull::GetType() const
+{
+	return TEXT("Null");
+}
 
 namespace UE::Json
 {
