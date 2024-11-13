@@ -147,7 +147,7 @@ public:
 protected:
 	// Optional: when moving on a base, input may be relative to this object
 	UPROPERTY(BlueprintReadOnly, Category = Mover)
-	TObjectPtr<UPrimitiveComponent> MovementBase;
+	TWeakObjectPtr<UPrimitiveComponent> MovementBase;
 
 	// Optional: for movement bases that are skeletal meshes, this is the bone we're based on. Only valid if MovementBase is set.
 	UPROPERTY(BlueprintReadOnly, Category = Mover)
@@ -197,7 +197,7 @@ public:
 	bool UpdateCurrentMovementBase();
 
 	// Queries
-	UPrimitiveComponent* GetMovementBase() const { return MovementBase; }
+	UPrimitiveComponent* GetMovementBase() const { return MovementBase.Get(); }
 	FName GetMovementBaseBoneName() const { return MovementBaseBoneName; }
 	FVector GetCapturedMovementBasePos() const { return MovementBasePos; }
 	FQuat GetCapturedMovementBaseQuat() const { return MovementBaseQuat; }
