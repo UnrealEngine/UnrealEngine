@@ -663,9 +663,8 @@ void FTopomaker::Sew()
 	CheckSelfConnectedEdge(EdgeLengthTolerance, BorderVertices);
 
 	// basic case: merge pair of edges connected together at both extremities i.e. pair of edges with same extremity active vertices.
+	// #cadkernel_check: Commenting the line below prevent the creation of the mesh in UE-228246. Why?
 	TopomakerTools::MergeCoincidentEdges(BorderVertices, EdgeLengthTolerance);
-
-	//MergeUnconnectedSuccessiveEdges();
 
 	// advance case: two partially coincident edges connected at one extremity i.e. coincident along the shortest edge
 	BorderVertices.Reset();
