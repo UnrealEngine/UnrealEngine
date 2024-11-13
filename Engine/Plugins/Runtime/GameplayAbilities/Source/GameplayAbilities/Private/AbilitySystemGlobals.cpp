@@ -252,22 +252,6 @@ UAbilitySystemComponent* UAbilitySystemGlobals::GetAbilitySystemComponentFromAct
 	return nullptr;
 }
 
-UAbilitySystemComponent* UAbilitySystemGlobals::GetAbilitySystemComponentFromActor_DontCreate(const AActor* Actor, bool LookForComponent)
-{
-	if (const IAbilitySystemInterface* const ASI = Cast<IAbilitySystemInterface>(Actor))
-	{
-		return ASI->GetAbilitySystemComponent_DontCreate();
-	}
-
-	if (Actor && LookForComponent)
-	{
-		// Fall back to a component search to better support BP-only actors
-		return Actor->FindComponentByClass<UAbilitySystemComponent>();
-	}
-
-	return nullptr;
-}
-
 bool UAbilitySystemGlobals::ShouldPredictTargetGameplayEffects() const
 {
 	return GetDefault<UGameplayAbilitiesDeveloperSettings>()->PredictTargetGameplayEffects;

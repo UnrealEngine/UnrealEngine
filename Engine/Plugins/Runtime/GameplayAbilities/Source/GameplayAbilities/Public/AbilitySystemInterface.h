@@ -22,10 +22,4 @@ class GAMEPLAYABILITIES_API IAbilitySystemInterface
 
 	/** Returns the ability system component to use for this actor. It may live on another actor, such as a Pawn using the PlayerState's component */
 	virtual UAbilitySystemComponent* GetAbilitySystemComponent() const = 0;
-	
-	/** If the implementer supports this, avoid creating the ASC if it's nullptr. */
-	virtual UAbilitySystemComponent* GetAbilitySystemComponent_DontCreate() const
-	{
-		return GetAbilitySystemComponent();
-	}
 };

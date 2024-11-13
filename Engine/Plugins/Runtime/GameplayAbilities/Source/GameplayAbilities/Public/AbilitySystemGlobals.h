@@ -71,9 +71,6 @@ class GAMEPLAYABILITIES_API UAbilitySystemGlobals : public UObject
 
 	/** Searches the passed in actor for an ability system component, will use IAbilitySystemInterface or fall back to a component search */
 	static UAbilitySystemComponent* GetAbilitySystemComponentFromActor(const AActor* Actor, bool LookForComponent=true);
-	
-	/** Same as 'GetAbilitySystemComponentFromActor', but calls the DontCreate method on the interface */
-	static UAbilitySystemComponent* GetAbilitySystemComponentFromActor_DontCreate(const AActor* Actor, bool LookForComponent=true);
 
 	/** Should allocate a project specific AbilityActorInfo struct. Caller is responsible for deallocation */
 	virtual FGameplayAbilityActorInfo* AllocAbilityActorInfo() const;

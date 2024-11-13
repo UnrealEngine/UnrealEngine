@@ -16,7 +16,6 @@ struct SMARTOBJECTSMODULE_API FWorldCondition_SmartObjectActorTagQueryState
 
 /**
  * World condition to match tags of the Smart Object's owning Actor (which must implement IGameplayTagAssetInterface or have an AbilitySystemComponent).
- * Avoids creating an AbilitySystemComponent if the actor does not have it.
  */
 USTRUCT(meta=(DisplayName="Match Gameplay tags on SmartObject actor"))
 struct SMARTOBJECTSMODULE_API FWorldCondition_SmartObjectActorTagQuery : public FSmartObjectWorldConditionBase
@@ -39,9 +38,6 @@ protected:
 	virtual bool Activate(const FWorldConditionContext& Context) const override;
 	virtual FWorldConditionResult IsTrue(const FWorldConditionContext& Context) const override;
 	virtual void Deactivate(const FWorldConditionContext& Context) const override;
-
-	/** Used to register to a gameplay tag change event if the WC can be cached. */
-	bool LazyActivateIfNeeded(const FWorldConditionContext& Context) const;
 
 	/** Smart Object's owning actor for which the tags must match the query. The Actor must implement IGameplayTagAssetInterface or have an AbilitySystemComponent. */
 	FWorldConditionContextDataRef SmartObjectActorRef;
