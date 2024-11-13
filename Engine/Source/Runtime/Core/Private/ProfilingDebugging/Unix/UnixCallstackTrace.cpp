@@ -50,7 +50,7 @@ FBacktracer* FBacktracer::Get()
 uint32 FBacktracer::GetBacktraceId(void* ReturnAddress)
 {
 #if !UE_BUILD_SHIPPING
-	uint64 StackFrames[256];
+	uint64 StackFrames[UE_CALLSTACK_TRACE_MAX_FRAMES];
 	int32 NumStackFrames = FPlatformStackWalk::CaptureStackBackTrace(StackFrames, UE_ARRAY_COUNT(StackFrames));
 	if (NumStackFrames > 0)
 	{

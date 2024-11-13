@@ -87,7 +87,7 @@ FORCEINLINE uint32 FBacktracer::GetBacktraceId(uint64* StackFrames, uint32 NumSt
 FORCEINLINE uint32 FBacktracer::GetBacktraceId(void* ReturnAddress)
 {
 #if !UE_BUILD_SHIPPING
-	uint64 StackFrames[64];
+	uint64 StackFrames[UE_CALLSTACK_TRACE_MAX_FRAMES];
 
 #if UE_CALLSTACK_TRACE_ANDROID_USE_STACK_FRAMES_WALKING
 	uint32 NumStackFrames = FPlatformStackWalk::CaptureStackBackTraceViaFramePointerWalking(StackFrames, UE_ARRAY_COUNT(StackFrames));

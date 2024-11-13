@@ -595,7 +595,7 @@ const FBacktracer::FFunction* FBacktracer::LookupFunction(UPTRINT Address, FLook
 uint32 FBacktracer::GetBacktraceId(void* AddressOfReturnAddress) 
 {
 	FLookupState LookupState = {};
-	uint64 Frames[256];
+	uint64 Frames[UE_CALLSTACK_TRACE_MAX_FRAMES];
 
 	UPTRINT* StackPointer = (UPTRINT*)AddressOfReturnAddress;
 
@@ -795,7 +795,7 @@ uint32 FBacktracer::GetBacktraceId(void* AddressOfReturnAddress)
 uint32 FBacktracer::GetBacktraceId(uint64 ReturnAddress)
 {
 #if !UE_BUILD_SHIPPING
-	uint64 StackFrames[256];
+	uint64 StackFrames[UE_CALLSTACK_TRACE_MAX_FRAMES];
 	int32 NumStackFrames = FPlatformStackWalk::CaptureStackBackTrace(StackFrames, UE_ARRAY_COUNT(StackFrames));
 	if (NumStackFrames > 0)
 	{

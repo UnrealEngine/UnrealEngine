@@ -19,6 +19,10 @@
 	#define UE_CALLSTACK_TRACE_ENABLED 0
 #endif
 
+#if !defined(UE_CALLSTACK_TRACE_MAX_FRAMES)
+	#define UE_CALLSTACK_TRACE_MAX_FRAMES 255
+#endif
+
 ////////////////////////////////////////////////////////////////////////////////
 #if UE_CALLSTACK_TRACE_ENABLED
 
