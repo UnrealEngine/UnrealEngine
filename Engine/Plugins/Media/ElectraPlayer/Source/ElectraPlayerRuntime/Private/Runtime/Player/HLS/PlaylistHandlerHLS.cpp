@@ -963,6 +963,8 @@ bool FPlaylistHandlerHLS::BuildMediaPlaylist(TSharedPtr<FMediaPlaylistHLS, ESPMo
 		}
 	};
 
+	FTimeValue LongestMediaSegmentDuration;
+	LongestMediaSegmentDuration.SetToZero();
 	// Then process all other elements.
 	const TArray<TUniquePtr<FPlaylistParserHLS::FElement>>& Elements = InPlaylist->GetElements();
 	for(int32 nElem=0; nElem<Elements.Num(); ++nElem)
@@ -1018,6 +1020,12 @@ bool FPlaylistHandlerHLS::BuildMediaPlaylist(TSharedPtr<FMediaPlaylistHLS, ESPMo
 				Segment.ByteRange = CurrentByteRange.GetValue();
 			}
 			Segment.Duration.SetFromTimeFraction(FTimeFraction().SetFromFloatString(Elements[nElem]->ElementValue.GetValue()));
+
+			// Track the longest segment duration to see if it aligns with the #EXT-X-TARGET-DURATION
+			if (Segment.Duration > LongestMediaSegmentDuration)
+			{
+				LongestMediaSegmentDuration = Segment.Duration;
+			}
 
 			if (NewMediaPlaylist->bHasProgramDateTime)
 			{
@@ -1302,6 +1310,15 @@ bool FPlaylistHandlerHLS::BuildMediaPlaylist(TSharedPtr<FMediaPlaylistHLS, ESPMo
 			//       as they appear and update a single option structure.
 			ParseServerControl(NewMediaPlaylist->ServerControl, Elements[nElem]);
 		}
+	}
+
+	// Check that the segments are within the target duration
+	int64 MaxSegDurationInt = FMath::CeilToInt(LongestMediaSegmentDuration.GetAsSeconds());
+	int64 TargetDuration = FMath::CeilToInt(NewMediaPlaylist->TargetDuration.GetAsSeconds());
+	if (MaxSegDurationInt > TargetDuration)
+	{
+		LogMessage(IInfoLog::ELevel::Warning, FString::Printf(TEXT("HLS (RFC-8216) violation: Longest playlist #EXTINF segment duration of %.4f is longer than the specified #EXT-TARGET-DURATION of %i, adjusting."), LongestMediaSegmentDuration.GetAsSeconds(), (int32)TargetDuration));
+		NewMediaPlaylist->TargetDuration = LongestMediaSegmentDuration;
 	}
 
 	// If PDT is given in the playlist, but none of its values are valid, treat it as absent PDTs.
