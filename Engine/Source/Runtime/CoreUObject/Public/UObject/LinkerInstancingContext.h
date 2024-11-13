@@ -134,6 +134,11 @@ public:
 		return FString::Printf(TEXT("%s_InstanceOf_%s"), *InOuterPackageName, *InPackageName);
 	}
 
+	static FName GetInstancedPackageName(FName InOuterPackageName, FName InPackageName)
+	{
+		return *GetInstancedPackageName(InOuterPackageName.ToString(), InPackageName.ToString());
+	}
+
 	COREUOBJECT_API void FixupSoftObjectPath(FSoftObjectPath& InOutSoftObjectPath) const;
 
 private:

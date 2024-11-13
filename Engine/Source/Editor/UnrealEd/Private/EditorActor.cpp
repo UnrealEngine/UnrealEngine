@@ -1213,8 +1213,8 @@ bool UUnrealEdEngine::DeleteActors(const TArray<AActor*>& InActorsToDelete, UWor
 		if (LevelsAlreadyModified.Find(Level) == INDEX_NONE)
 		{
 			LevelsAlreadyModified.Add(Level);
-			// Don't mark the level dirty when deleting external actors and the level is in `use external actors` mode.
-			bool bShouldDirty = !(Actor->IsPackageExternal() && Level->IsUsingExternalActors());
+			// Don't mark the level dirty when deleting a transient actor, or an external actor when the level is in `use external actors` mode.
+			bool bShouldDirty = !Actor->HasAllFlags(RF_Transient) && (!Actor->IsPackageExternal() || !Level->IsUsingExternalActors());
 			Level->Modify(bShouldDirty);
 		}
 

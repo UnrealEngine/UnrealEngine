@@ -4269,7 +4269,7 @@ COREUOBJECT_API TArray<const TCHAR*> ParsePropertyFlags(EPropertyFlags InFlags)
 		TEXT("CPF_EditConst"),
 		TEXT("CPF_GlobalConfig"),
 		TEXT("CPF_InstancedReference"),
-		TEXT("0x0000000000100000"),
+		TEXT("CPF_ExperimentalExternalObjects"),
 		TEXT("CPF_DuplicateTransient"),
 		TEXT("0x0000000000400000"),
 		TEXT("0x0000000000800000"),

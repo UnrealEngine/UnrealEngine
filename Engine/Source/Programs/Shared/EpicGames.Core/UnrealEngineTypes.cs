@@ -1041,7 +1041,10 @@ namespace EpicGames.Core
 		/// </summary>
 		InstancedReference = 0x0000000000080000,
 
-		// Unused = 0x0000000000100000,
+		/// <summary>
+		/// Property saves objects in separate files, breaks hard links and reload them based on discovery.
+		/// </summary>
+		ExperimentalExternalObjects = 0x0000000000100000,
 
 		/// <summary>
 		/// Property should always be reset to the default value during any type of duplication (copy/paste, binary duplication, etc.)

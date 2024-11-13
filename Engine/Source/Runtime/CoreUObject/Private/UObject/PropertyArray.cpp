@@ -437,12 +437,18 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 			TArray<int32> RemovedIndices;
 			TArray<int32> AddedIndices;
 
-			bool bReplaceArray = false;
-			if (!Defaults || !UnderlyingArchive.DoDelta() || UnderlyingArchive.IsTransacting())
-			{
-				bReplaceArray = true;
-			}
-			else
+			// We filter out external objects if:
+			//	- We're an array of objects.
+			//	- We have the ExperimentalExternalObjects flag.
+			//	- We're writing to a persistent archive.
+			//	- We have at least one external entity object.
+			// For now, this will be considered as a full array replacement.
+			FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Inner);
+			const bool bFilterExternalObjects = ObjectProperty && HasAnyPropertyFlags(CPF_ExperimentalExternalObjects) && UnderlyingArchive.IsPersistent();
+
+			bool bReplaceArray = !Defaults || !UnderlyingArchive.DoDelta() || UnderlyingArchive.IsTransacting();
+
+			if (!bReplaceArray)
 			{
 				const FObjectPropertyBase* InnerObjectProperty = CastField<FObjectPropertyBase>(Inner);
 				EOverriddenPropertyOperation ArrayOverrideOp = EOverriddenPropertyOperation::None;
@@ -464,13 +470,12 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 
 					if (OverriddenProperties && ArrayOverrideOp != EOverriddenPropertyOperation::None)
 					{
-
-						auto FindObject = [InnerObjectProperty](const FOverriddenPropertyNodeID ObjectToFind, FScriptArrayHelper& ArrayHelper) -> int32
+						auto FindObject = [InnerObjectProperty, bFilterExternalObjects](const FOverriddenPropertyNodeID ObjectToFind, FScriptArrayHelper& ArrayHelper) -> int32
 						{
 							const int32 ArrayNum = ArrayHelper.Num();
 							for (int i = 0; i < ArrayNum; ++i)
 							{
-								if (UObject* CurrentObject = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i)))
+								if (UObject* CurrentObject = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i)); CurrentObject && (!bFilterExternalObjects || !CurrentObject->IsPackageExternal()))
 								{
 									if (ObjectToFind == FOverriddenPropertyNodeID(*CurrentObject))
 									{
@@ -487,7 +492,7 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 								FName ObjectNameToFind = ObjectToFind.Object->GetFName();
 								for (int i = 0; i < ArrayNum; ++i)
 								{
-									if (UObject* CurrentObject = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i)))
+									if (UObject* CurrentObject = InnerObjectProperty->GetObjectPropertyValue(ArrayHelper.GetElementPtr(i)); CurrentObject && (!bFilterExternalObjects || !CurrentObject->IsPackageExternal()))
 									{
 										if (CurrentObject->GetFName() == ObjectNameToFind)
 										{
@@ -513,6 +518,9 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 								{
 								case EOverriddenPropertyOperation::Remove:
 									{
+										// We don't support removing external entities from overriden arrays yet
+										checkf(!Pair.Key.Object || !Pair.Key.Object->IsPackageExternal(), TEXT("Unsupported remove operation on item %s(0x%p)"), *GetNameSafe(Pair.Key.Object), Pair.Key.Object.Get());
+
 										const int32 DefaultIndex = FindObject(Pair.Key, DefaultsArrayHelper);
 										if (DefaultIndex != INDEX_NONE)
 										{
@@ -529,7 +537,10 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 										const int32 Index = FindObject(Pair.Key, ArrayHelper);
 										if (Index != INDEX_NONE)
 										{
-											AddedIndices.Add(Index);
+											if (!bFilterExternalObjects || !Pair.Key.Object->IsPackageExternal())
+											{
+												AddedIndices.Add(Index);
+											}
 										}
 										else
 										{
@@ -547,18 +558,21 @@ void FArrayProperty::SerializeItem(FStructuredArchive::FSlot Slot, void* Value, 
 				}
 			}
 
-			int32 NumReplaced = bReplaceArray ? ArrayHelper.Num() : INDEX_NONE;
-			FStructuredArchive::FArray ReplacedArray = Record.EnterArray(TEXT("Replaced"), NumReplaced);
 			if (bReplaceArray)
 			{
-				const int32 ArrayNum = ArrayHelper.Num();
-				for (int32 i = 0; i < ArrayNum; ++i)
+				int32 NumReplaced = ArrayHelper.Num();
+				FStructuredArchive::FArray ReplacedArray = Record.EnterArray(TEXT("Replaced"), NumReplaced);
+
+				for (int32 i = 0; i < NumReplaced; ++i)
 				{
 					SerializeContainerItem(ReplacedArray.EnterElement(), ArrayHelper.GetRawPtr(i));
 				}
 			}
 			else
 			{
+				int32 NumReplaced = INDEX_NONE;
+				Record.EnterArray(TEXT("Replaced"), NumReplaced);
+
 				checkf(Defaults, TEXT("Expecting overridable serialization to have defaults to compare to"));
 				FScriptArrayHelper DefaultsArrayHelper(this, Defaults);
 
