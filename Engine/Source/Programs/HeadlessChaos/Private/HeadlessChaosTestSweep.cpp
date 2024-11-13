@@ -1042,4 +1042,155 @@ namespace ChaosTest
 		Result = SweepSphere(TriangleMesh, FVec3(20, 20, 0), FVec3(0, 0, 0), 1);
 		EXPECT_EQ(Result.bResult, true);
 	}
+
+	// All front-face hits (sweeping opposed to the normal) should generate valid hits.
+	TEST_F(FTriangleMeshSweepFixture, SphereInFront_SweepOpposedToNormal_HitIsExpected)
+	{
+		FMeshInitData InitData = CreateSimpleTriInitData();
+		const FSweepResultData Result = SweepSphere(InitData, FVec3(20, 20, 50), FVec3(0, 0, -1));
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, 25, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(20, 20, 0), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(0, 0, 1), KINDA_SMALL_NUMBER);
+		EXPECT_EQ(Result.FaceId, 0);
+	}
+
+	TEST_F(FTriangleMeshSweepFixture, SphereInFrontWithInitialOverlap_SweepOpposedToNormal_HitIsExpected)
+	{
+		FMeshInitData InitData = CreateSimpleTriInitData();
+		FSweepResultData Result = SweepSphere(InitData, FVec3(20, 20, 10), FVec3(0, 0, -1));
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, -15, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(20, 20, 0), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(0, 0, 1), KINDA_SMALL_NUMBER);
+		EXPECT_EQ(Result.FaceId, 0);
+	}
+
+	TEST_F(FTriangleMeshSweepFixture, SphereBehindWithInitialOverlap_SweepOpposedToNormal_HitIsExpected)
+	{
+		FMeshInitData InitData = CreateSimpleTriInitData();
+		FSweepResultData Result = SweepSphere(InitData, FVec3(20, 20, -10), FVec3(0, 0, -1));
+
+		EXPECT_EQ(Result.bResult, true);
+		EXPECT_NEAR(Result.TOI, -15, KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Position, FVec3(20, 20, 0), KINDA_SMALL_NUMBER);
+		EXPECT_VECTOR_NEAR(Result.Normal, FVec3(0, 0, -1), KINDA_SMALL_NUMBER);
+		EXPECT_EQ(Result.FaceId, 0);
+	}
+
+	struct FTriangleMeshBackfaceSweepFixture : public FTriangleMeshSweepFixture
+	{
+		static constexpr FReal ValueWithinParallelEpsilon = UE_SMALL_NUMBER;
+		static constexpr FReal ValueOutsideParallelEpsilon = 4 * UE_KINDA_SMALL_NUMBER;
+	};
+
+	TEST_F(FTriangleMeshBackfaceSweepFixture, SphereBehind_SweepOpposedToNormal_HitIsNotExpected)
+	{
+		FMeshInitData InitData = CreateSimpleTriInitData();
+		FSweepResultData Result = SweepSphere(InitData, FVec3(20, 20, -50), FVec3(0, 0, -1));
+
+		EXPECT_EQ(Result.bResult, false);
+	}
+
+	// All back-face hits (sweeping along the normal) should not generate a valid hit.
+	TEST_F(FTriangleMeshBackfaceSweepFixture, SphereBehind_SweepAlongNormal_HitIsNotExpected)
+	{
+		FMeshInitData InitData = CreateSimpleTriInitData();
+		FSweepResultData Result = SweepSphere(InitData, FVec3(20, 20, -50), FVec3(0, 0, 1));
+
+		EXPECT_EQ(Result.bResult, false);
+	}
+
+	TEST_F(FTriangleMeshBackfaceSweepFixture, SphereBehindWithInitialOverlap_SweepAlongNormal_HitIsNotExpected)
+	{
+		FMeshInitData InitData = CreateSimpleTriInitData();
+		FSweepResultData Result = SweepSphere(InitData, FVec3(20, 20, -10), FVec3(0, 0, 1));
+
+		EXPECT_EQ(Result.bResult, false);
+	}
+
+	TEST_F(FTriangleMeshBackfaceSweepFixture, SphereInFrontWithInitialOverlap_SweepAlongNormal_HitIsNotExpected)
+	{
+		FMeshInitData InitData = CreateSimpleTriInitData();
+		FSweepResultData Result = SweepSphere(InitData, FVec3(20, 20, 10), FVec3(0, 0, 1));
+
+		EXPECT_EQ(Result.bResult, false);
+	}
+
+	TEST_F(FTriangleMeshBackfaceSweepFixture, SphereInFront_SweepAlongNormal_HitIsNotExpected)
+	{
+		FMeshInitData InitData = CreateSimpleTriInitData();
+		FSweepResultData Result = SweepSphere(InitData, FVec3(20, 20, 50), FVec3(0, 0, 1));
+
+		EXPECT_EQ(Result.bResult, false);
+	}
+
+	// Parallel checks are more interesting. If there is an initial overlap then no hit should be generated. 
+	// This parallel checks uses an epsilon to determine the boundaries.
+	TEST_F(FTriangleMeshBackfaceSweepFixture, SphereWithInitialOverlap_SweepExactlyParallel_HitIsExpected)
+	{
+		FMeshInitData InitData = CreateSimpleTriInitData();
+		FSweepResultData Result = SweepSphere(InitData, FVec3(20, 20, 10), FVec3(1, 0, 0));
+
+		EXPECT_EQ(Result.bResult, true);
+	}
+
+	TEST_F(FTriangleMeshBackfaceSweepFixture, SphereWithInitialOverlap_SweepOpposedToNormalWithinParallelEpsilon_HitIsExpected)
+	{
+		FMeshInitData InitData = CreateSimpleTriInitData();
+		FSweepResultData Result = SweepSphere(InitData, FVec3(20, 20, 10), FVec3(1, 0, ValueWithinParallelEpsilon));
+
+		EXPECT_EQ(Result.bResult, true);
+	}
+
+	TEST_F(FTriangleMeshBackfaceSweepFixture, SphereWithInitialOverlap_SweepOpposedToNormalOutsideParallelEpsilon_HitIsNotExpected)
+	{
+		FMeshInitData InitData = CreateSimpleTriInitData();
+		FSweepResultData Result = SweepSphere(InitData, FVec3(20, 20, 10), FVec3(1, 0, ValueOutsideParallelEpsilon));
+
+		EXPECT_EQ(Result.bResult, false);
+	}
+
+	TEST_F(FTriangleMeshBackfaceSweepFixture, SphereWithInitialOverlap_SweepAlongNormalWithinParallelEpsilon_HitIsExpected)
+	{
+		FMeshInitData InitData = CreateSimpleTriInitData();
+		FSweepResultData Result = SweepSphere(InitData, FVec3(20, 20, 10), FVec3(1, 0, -ValueWithinParallelEpsilon));
+
+		EXPECT_EQ(Result.bResult, true);
+	}
+
+	TEST_F(FTriangleMeshBackfaceSweepFixture, SphereWithInitialOverlap_SweepAlongNormalOutsideParallelEpsilon_HitIsExpected)
+	{
+		FMeshInitData InitData = CreateSimpleTriInitData();
+		FSweepResultData Result = SweepSphere(InitData, FVec3(20, 20, 10), FVec3(1, 0, 4 * -ValueOutsideParallelEpsilon));
+
+		EXPECT_EQ(Result.bResult, true);
+	}
+
+	// Need a few extra tests for parallel to validate that no initial overlap always returns false.
+	TEST_F(FTriangleMeshBackfaceSweepFixture, SphereInAabbWithNoInitialOverlap_SweepExactlyParallel_HitIsNotExpected)
+	{
+		FMeshInitData InitData = CreateSimpleTriInitData();
+		FSweepResultData Result = SweepSphere(InitData, FVec3(0, 100, 0), FVec3(1, -1, 0));
+
+		EXPECT_EQ(Result.bResult, false);
+	}
+
+	TEST_F(FTriangleMeshBackfaceSweepFixture, SphereInAabbWithNoInitialOverlap_AlongNormalWithinPositiveEpsilon_HitIsNotExpected)
+	{
+		FMeshInitData InitData = CreateSimpleTriInitData();
+		FSweepResultData Result = SweepSphere(InitData, FVec3(0, 100, 0), FVec3(1, -1, ValueWithinParallelEpsilon));
+
+		EXPECT_EQ(Result.bResult, false);
+	}
+
+	TEST_F(FTriangleMeshBackfaceSweepFixture, SphereInAabbWithNoInitialOverlap_AlongNormalWithinNegativeEpsilon_HitIsNotExpected)
+	{
+		FMeshInitData InitData = CreateSimpleTriInitData();
+		FSweepResultData Result = SweepSphere(InitData, FVec3(0, 100, 0), FVec3(1, -1, -ValueWithinParallelEpsilon));
+
+		EXPECT_EQ(Result.bResult, false);
+	}
 }

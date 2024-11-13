@@ -1293,10 +1293,34 @@ struct FTriangleMeshSweepVisitor
 		FTriangleRegister Tri(A, B, C);
 		const VectorRegister4Float TriNormal = VectorCross(VectorSubtract(B, A), VectorSubtract(C, A));
 
-		const VectorRegister4Float IsBackFace = VectorCompareGT(VectorMultiply(VectorDot3(TriNormal, VectorScaledDirNormalized), VectorCullsBackFaceSweepsCode), VectorZero());
+		bool bIsParallelSweepAndCullsBackFace = false;
 		if (CullsBackFaceSweepsCode != 0)
 		{
-			if (VectorMaskBits(IsBackFace))
+			// For the parallel epsilon check to be consistent, we must normalize the triangle normal
+			const VectorRegister4Float ReciprocalNormalLen = VectorReciprocalLen(TriNormal);
+			const VectorRegister4Float NormalizedNormal = VectorMultiply(TriNormal, ReciprocalNormalLen);
+			const VectorRegister4Float NDotD = VectorDot3(NormalizedNormal, VectorScaledDirNormalized);
+
+			const VectorRegister4Float PositiveEpsilon = MakeVectorRegister(UE_KINDA_SMALL_NUMBER, UE_KINDA_SMALL_NUMBER, UE_KINDA_SMALL_NUMBER, UE_KINDA_SMALL_NUMBER);
+			const VectorRegister4Float NegativeEpsilon = VectorNegate(PositiveEpsilon);
+			const VectorRegister4Float IsAlongPositiveNormal = VectorCompareGT(NDotD, PositiveEpsilon);
+			const VectorRegister4Float IsAlongNegativeNormal = VectorCompareLT(NDotD, NegativeEpsilon);
+
+			const VectorRegister4Float IsAlongPositiveNormalMask = VectorMultiply(VectorCullsBackFaceSweepsCode, IsAlongPositiveNormal);
+			const VectorRegister4Float IsAlongNegativeNormalMask = VectorMultiply(VectorCullsBackFaceSweepsCode, IsAlongNegativeNormal);
+
+			const bool bIsBackFace = VectorMaskBits(IsAlongPositiveNormalMask) != 0;
+			const bool bIsFrontFace = VectorMaskBits(IsAlongNegativeNormalMask) != 0;
+			bIsParallelSweepAndCullsBackFace = (!bIsBackFace && !bIsFrontFace);
+
+			// If this is a definitive back-face hit, always skip, even if there is an initial overlap.
+			if (bIsBackFace)
+			{
+				return true;
+			}
+			// If this is parallel, we want to skip if there's no initial intersection. 
+			// This is an early-out check to avoid calling GJK if there's no bounding volume intersection.
+			if (bIsParallelSweepAndCullsBackFace)
 			{
 				// Don't cull the back face if there is a chance that we are initially overlapping.
 				const VectorRegister4Float MinBounds = VectorMin(VectorMin(A, B), C);
@@ -1324,8 +1348,9 @@ struct FTriangleMeshSweepVisitor
 		}
 		if(bIsHitting)
 		{
-			// Don't return back faces if they are not initially overlapping
-			if (Time > 0 && VectorMaskBits(IsBackFace))
+			// Parallel sweeps should still be culled (if culls back-face is enabled) if there is no initial intersection. 
+			// We still want to keep a sweep if there is initial intersection.
+			if (Time > 0 && bIsParallelSweepAndCullsBackFace)
 			{
 				return true;
 			}
