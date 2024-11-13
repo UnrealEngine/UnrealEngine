@@ -36,7 +36,8 @@ namespace UE::Editor::DataStorage
 
 		TEDSTABLEVIEWER_API ~FTedsTableViewerColumn();
 		
-		TEDSTABLEVIEWER_API	TSharedPtr<SWidget> ConstructRowWidget(RowHandle InRowHandle) const;
+		TEDSTABLEVIEWER_API	TSharedPtr<SWidget> ConstructRowWidget(RowHandle InRowHandle, 
+			TFunction<void(IEditorDataStorageProvider&, const RowHandle&)> WidgetRowSetupDelegate = nullptr) const;
 		
 		TEDSTABLEVIEWER_API SHeaderRow::FColumn::FArguments ConstructHeaderRowColumn() const;
 		

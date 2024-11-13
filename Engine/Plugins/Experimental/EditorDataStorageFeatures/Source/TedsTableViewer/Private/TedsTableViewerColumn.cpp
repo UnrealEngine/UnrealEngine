@@ -47,7 +47,7 @@ namespace UE::Editor::DataStorage
 		UnRegisterQueries();
 	}
 
-	TSharedPtr<SWidget> FTedsTableViewerColumn::ConstructRowWidget(RowHandle InRowHandle) const
+	TSharedPtr<SWidget> FTedsTableViewerColumn::ConstructRowWidget(RowHandle InRowHandle, TFunction<void(IEditorDataStorageProvider&, const RowHandle&)> WidgetRowSetupDelegate/* = nullptr*/) const
 	{
 		TSharedPtr<SWidget> RowWidget;
 		
@@ -69,6 +69,11 @@ namespace UE::Editor::DataStorage
 			if(FTypedElementSlateWidgetReferenceColumn* WidgetReferenceColumn = Storage->GetColumn<FTypedElementSlateWidgetReferenceColumn>(UiRowHandle))
 			{
 				WidgetReferenceColumn->WidgetConstructor = CellWidgetConstructor;
+			}
+
+			if (WidgetRowSetupDelegate)
+			{
+				WidgetRowSetupDelegate(*Storage, UiRowHandle);
 			}
 
 			RowWidget = StorageUi->ConstructWidget(UiRowHandle, *CellWidgetConstructor, WidgetMetaData);

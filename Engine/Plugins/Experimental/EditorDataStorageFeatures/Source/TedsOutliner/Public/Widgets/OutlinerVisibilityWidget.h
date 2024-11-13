@@ -1,0 +1,164 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Elements/Interfaces/TypedElementDataStorageFactory.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
+#include "Internationalization/Text.h"
+#include "UObject/ObjectMacros.h"
+#include "Widgets/Images/SImage.h"
+#include "ScopedTransaction.h"
+#include "SceneOutlinerFwd.h"
+
+#include "OutlinerVisibilityWidget.generated.h"
+
+class IEditorDataStorageProvider;
+class UScriptStruct;
+
+UCLASS()
+class UOutlinerVisibilityWidgetFactory : public UEditorDataStorageFactory
+{
+	GENERATED_BODY()
+
+public:
+	~UOutlinerVisibilityWidgetFactory() override = default;
+
+	TEDSOUTLINER_API void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage, IEditorDataStorageUiProvider& DataStorageUi) const override;
+
+public:
+
+	static FName VisibilityWidgetPurpose;
+};
+
+UCLASS()
+class UOutlinerVisibilityHeaderFactory : public UEditorDataStorageFactory
+{
+	GENERATED_BODY()
+
+public:
+	~UOutlinerVisibilityHeaderFactory() override = default;
+
+	TEDSOUTLINER_API void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage, IEditorDataStorageUiProvider& DataStorageUi) const override;
+
+public:
+
+	static FName VisibilityHeaderPurpose;
+};
+
+USTRUCT()
+struct FOutlinerVisibilityWidgetConstructor : public FSimpleWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	TEDSOUTLINER_API FOutlinerVisibilityWidgetConstructor();
+	~FOutlinerVisibilityWidgetConstructor() override = default;
+
+	TEDSOUTLINER_API virtual TSharedPtr<SWidget> CreateWidget(
+		IEditorDataStorageProvider* DataStorage,
+		IEditorDataStorageUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow, 
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+};
+
+USTRUCT()
+struct FOutlinerVisibilityHeaderConstructor : public FSimpleWidgetConstructor
+{
+	GENERATED_BODY()
+
+public:
+	TEDSOUTLINER_API FOutlinerVisibilityHeaderConstructor();
+	~FOutlinerVisibilityHeaderConstructor() override = default;
+
+	TEDSOUTLINER_API virtual TSharedPtr<SWidget> CreateWidget(
+		IEditorDataStorageProvider* DataStorage,
+		IEditorDataStorageUiProvider* DataStorageUi,
+		UE::Editor::DataStorage::RowHandle TargetRow,
+		UE::Editor::DataStorage::RowHandle WidgetRow, 
+		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+};
+
+/** Widget responsible for managing the visibility for a single item */
+class TEDSOUTLINER_API STEDSVisibilityWidget : public SImage
+{
+	using RowHandle = UE::Editor::DataStorage::RowHandle;
+
+public:
+	SLATE_BEGIN_ARGS(STEDSVisibilityWidget) {}
+	SLATE_END_ARGS()
+
+	/** Construct this widget */
+	void Construct(const FArguments& InArgs, const RowHandle& InTargetRow, const RowHandle& InWidgetRow);
+
+protected:
+
+	/** Returns whether the widget is enabled or not */
+	virtual bool IsEnabled() const { return true; }
+
+	/** Get the brush for this widget */
+	virtual const FSlateBrush* GetBrush() const;
+
+	/** Start a new drag/drop operation for this widget */
+	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+
+	/** If a visibility drag drop operation has entered this widget, set its item to the new visibility state */
+	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+
+	FReply HandleClick();
+
+	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+
+	/** Called when the mouse button is pressed down on this widget */
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+
+	/** Process a mouse up message */
+	virtual FReply OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+
+	/** Called when this widget had captured the mouse, but that capture has been revoked for some reason. */
+	virtual void OnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent) override;
+
+	/** Whether visibility change should propagate down to children. */
+	virtual bool ShouldPropagateVisibilityChangeOnChildren() const { return true; }
+
+	virtual FSlateColor GetForegroundColor() const;
+
+	/** Check if the TargetRow Object is Visible */
+	bool IsVisible() const;
+
+	/** Check if the TargetRow Object is Selected */
+	bool IsSelected() const;
+
+	/** Set the item this widget is responsible for to be hidden or shown */
+	void SetIsVisible(RowHandle InRow, const bool bVisible);
+
+	RowHandle TargetRow;
+	RowHandle WidgetRow;
+
+	// Pointer to the outliner tree item associated with this widget. 
+	TWeakPtr<ISceneOutlinerTreeItem> TreeItem;
+
+	/** Scoped undo transaction */
+	TUniquePtr<FScopedTransaction> UndoTransaction;
+
+	/** Visibility brushes for the various states */
+	const FSlateBrush* VisibleHoveredBrush;
+	const FSlateBrush* VisibleNotHoveredBrush;
+	const FSlateBrush* NotVisibleHoveredBrush;
+	const FSlateBrush* NotVisibleNotHoveredBrush;
+
+private:
+
+	// Commit the visibility state into the Rows DataStorage. Will trigger a SyncBackToWorld manually but the object is never dirtied.
+	static void CommitVisibility(IEditorDataStorageProvider& DataStorage, RowHandle Row, bool bVisible);
+
+	// Recursive internal method to set visibility on a TreeItem and all of it's children.
+	static void SetVisibility_Recursive(IEditorDataStorageProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bVisible);
+
+	// Returns the tree item associated with this widget.
+	FSceneOutlinerTreeItemPtr GetTreeItem() const;
+
+	static IEditorDataStorageProvider* GetDataStorage();
+	static IEditorDataStorageProvider* GetDataStorageUI();
+	static IEditorDataStorageCompatibilityProvider* GetDataStorageCompatibility();
+};

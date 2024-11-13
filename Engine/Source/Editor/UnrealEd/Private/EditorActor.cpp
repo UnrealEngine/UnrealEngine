@@ -77,6 +77,11 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "SceneInterface.h"
 #include "SDeleteReferencedActorDialog.h"
+#include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
+#include "Elements/Common/EditorDataStorageFeatures.h"
+#include "Elements/Common/EditorDataStorageFeatures.h"
+#include "Elements/Columns/TypedElementVisibilityColumns.h"
+#include "Elements/Columns/TypedElementMiscColumns.h"
 
 #define LOCTEXT_NAMESPACE "UnrealEd.EditorActor"
 
@@ -1477,6 +1482,30 @@ void UUnrealEdEngine::edactReplaceClassWithClass(UWorld* InWorld, UClass* SrcCla
 	NoteSelectionChange();
 }
 
+static void SetActorVisibility(AActor* Actor, bool bVisible)
+{
+	using namespace UE::Editor::DataStorage;
+
+	// Save the actor to the transaction buffer to support undo/redo, but do
+	// not call Modify, as we do not want to dirty the actor's package and
+	// we're only editing temporary, transient values
+	SaveToTransactionBuffer(Actor, false);
+
+	if (const IEditorDataStorageCompatibilityProvider* DataStoreCompat = GetDataStorageFeature<IEditorDataStorageCompatibilityProvider>(CompatibilityFeatureName))
+	{
+		RowHandle Row = DataStoreCompat->FindRowWithCompatibleObject(Actor);
+		if (IEditorDataStorageProvider* DataStore = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName))
+		{
+			FVisibleInEditorColumn* VisibilityColumn = DataStore->GetColumn<FVisibleInEditorColumn>(Row);
+			if (VisibilityColumn)
+			{
+				VisibilityColumn->bIsVisibleInEditor = bVisible;
+			}
+			DataStore->AddColumn<FTypedElementSyncBackToWorldTag>(Row);
+		}
+	}
+}
+
 void UUnrealEdEngine::edactHideSelected( UWorld* InWorld )
 {
 	// Assemble a list of actors to hide.
@@ -1503,11 +1532,7 @@ void UUnrealEdEngine::edactHideSelected( UWorld* InWorld )
 		{
 			AActor* Actor = ActorsToHide[ ActorIndex ];
 			
-			// Save the actor to the transaction buffer to support undo/redo, but do
-			// not call Modify, as we do not want to dirty the actor's package and
-			// we're only editing temporary, transient values
-			SaveToTransactionBuffer(Actor, false);
-			Actor->SetIsTemporarilyHiddenInEditor( true );
+			SetActorVisibility(Actor, false);
 			SelectedActors->Deselect( Actor );
 		}
 
@@ -1546,11 +1571,7 @@ void UUnrealEdEngine::edactHideUnselected( UWorld* InWorld )
 		AActor* Actor = *It;
 		if( !FActorEditorUtils::IsABuilderBrush(Actor) && !Actor->IsActorOrSelectionParentSelected() && !Actor->IsHiddenEd() )
 		{
-			// Save the actor to the transaction buffer to support undo/redo, but do
-			// not call Modify, as we do not want to dirty the actor's package and
-			// we're only editing temporary, transient values
-			SaveToTransactionBuffer(Actor, false);
-			Actor->SetIsTemporarilyHiddenInEditor( true );
+			SetActorVisibility(Actor, false);
 		}
 	}
 
@@ -1585,11 +1606,7 @@ void UUnrealEdEngine::edactUnHideAll( UWorld* InWorld )
 		AActor* Actor = *It;
 		if( !FActorEditorUtils::IsABuilderBrush(Actor) && Actor->IsTemporarilyHiddenInEditor() )
 		{
-			// Save the actor to the transaction buffer to support undo/redo, but do
-			// not call Modify, as we do not want to dirty the actor's package and
-			// we're only editing temporary, transient values
-			SaveToTransactionBuffer(Actor, false);
-			Actor->SetIsTemporarilyHiddenInEditor( false );
+			SetActorVisibility(Actor, true);
 		}
 	}
 
@@ -1777,11 +1794,7 @@ void UUnrealEdEngine::edactUnhideSelected( UWorld* InWorld )
 		{
 			AActor* Actor = ActorsToShow[ ActorIndex ];
 			
-			// Save the actor to the transaction buffer to support undo/redo, but do
-			// not call Modify, as we do not want to dirty the actor's package and
-			// we're only editing temporary, transient values
-			SaveToTransactionBuffer(Actor, false);
-			Actor->SetIsTemporarilyHiddenInEditor( false );
+			SetActorVisibility(Actor, true);
 		}
 	}
 

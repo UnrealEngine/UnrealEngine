@@ -3,11 +3,13 @@
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 
 #include "ActorTreeItem.h"
+#include "Columns/TedsOutlinerColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementPackageColumns.h"
 #include "Elements/Columns/TypedElementTransformColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
+#include "Elements/Columns/TypedElementVisibilityColumns.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
@@ -265,20 +267,20 @@ public:
 		using namespace UE::Editor::DataStorage;
 		using namespace UE::Editor::Outliner;
 		
-		RowHandle RowHandle = InvalidRowHandle;
+		RowHandle TargetRowHandle = InvalidRowHandle;
 
 		TSharedPtr<SWidget> RowWidget;
 
 		if(const FTedsOutlinerTreeItem* TedsItem = TreeItem->CastTo<FTedsOutlinerTreeItem>())
 		{
-			RowHandle = TedsItem->GetRowHandle();
+			TargetRowHandle = TedsItem->GetRowHandle();
 			
 		}
 		else if (const FActorTreeItem* ActorItem = TreeItem->CastTo<FActorTreeItem>())
 		{
 			if (AActor* Actor = ActorItem->Actor.Get())
 			{
-				RowHandle = StorageCompatibility.FindRowWithCompatibleObject(Actor);
+				TargetRowHandle = StorageCompatibility.FindRowWithCompatibleObject(Actor);
 			}
 		}
 		else if(FallbackColumn)
@@ -286,9 +288,13 @@ public:
 			RowWidget = FallbackColumn->ConstructRowWidget(TreeItem, Row);
 		}
 
-		if(Storage.IsRowAssigned(RowHandle))
+		if(Storage.IsRowAssigned(TargetRowHandle))
 		{
-			RowWidget = TableViewerColumnImpl->ConstructRowWidget(RowHandle);
+			RowWidget = TableViewerColumnImpl->ConstructRowWidget(TargetRowHandle,
+				[&](IEditorDataStorageProvider& DataStorage, const RowHandle& WidgetRow)
+				{
+					DataStorage.AddColumn(WidgetRow, FTedsOutlinerColumn{ .Outliner = OwningOutliner });
+				});
 		}
 
 		if(RowWidget)
@@ -380,6 +386,7 @@ void FSceneOutlinerTedsQueryBinder::SetupDefaultColumnMapping()
 {
 	// Map the type column from the TEDS to the default Outliner type column, so we can show type info for objects not in TEDS
 	TEDSToOutlinerDefaultColumnMapping.Add(FTypedElementClassTypeInfoColumn::StaticStruct(), FSceneOutlinerBuiltInColumnTypes::ActorInfo());
+	TEDSToOutlinerDefaultColumnMapping.Add(FVisibleInEditorColumn::StaticStruct(), FSceneOutlinerBuiltInColumnTypes::Gutter());
 }
 
 FName FSceneOutlinerTedsQueryBinder::FindOutlinerColumnFromTEDSColumns(TConstArrayView<TWeakObjectPtr<const UScriptStruct>> TEDSColumns) const

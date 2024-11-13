@@ -33,7 +33,8 @@ public class TedsOutliner : ModuleRules
 					"ToolMenus",
 					"ApplicationCore",
 					"TedsTableViewer",
-					"ToolWidgets"
+					"ToolWidgets",
+					"InputCore"
 				});
 
 			DynamicallyLoadedModuleNames.AddRange(new string[] {});
