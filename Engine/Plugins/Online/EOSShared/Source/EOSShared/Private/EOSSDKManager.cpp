@@ -150,73 +150,52 @@ namespace
 		}
 	}
 #endif // !NO_LOGGING
-
-#if EOSSDK_RUNTIME_LOAD_REQUIRED
-	static void* GetSdkDllHandle()
-	{
-		void* Result = nullptr;
-
-		const FString ProjectBinaryPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory(), TEXT(EOSSDK_RUNTIME_LIBRARY_NAME)));
-		if (FPaths::FileExists(ProjectBinaryPath))
-		{
-			Result = FPlatformProcess::GetDllHandle(*ProjectBinaryPath);
-		}
-
-		if (!Result)
-		{
-			const FString EngineBinaryPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory(), TEXT(EOSSDK_RUNTIME_LIBRARY_NAME)));
-			if (FPaths::FileExists(EngineBinaryPath))
-			{
-				Result = FPlatformProcess::GetDllHandle(*EngineBinaryPath);
-			}
-		}
-
-		if (!Result)
-		{
-			Result = FPlatformProcess::GetDllHandle(TEXT(EOSSDK_RUNTIME_LIBRARY_NAME));
-		}
-
-		if (!Result)
-		{
-			bool bDllLoadFailureIsFatal = false;
-			GConfig->GetBool(TEXT("EOSSDK"), TEXT("bDllLoadFailureIsFatal"), bDllLoadFailureIsFatal, GEngineIni);
-			if (bDllLoadFailureIsFatal)
-			{
-				FPlatformMisc::MessageBoxExt(
-					EAppMsgType::Ok,
-					*FText::Format(NSLOCTEXT("EOSShared", "DllLoadFail", "Failed to load {0}. Please verify your installation. Exiting..."), FText::FromString(TEXT(EOSSDK_RUNTIME_LIBRARY_NAME))).ToString(),
-					TEXT("Error")
-				);
-				UE_LOG(LogEOSSDK, Fatal, TEXT("Failed to load EOSSDK binary"));
-			}
-		}
-
-		return Result;
-	}
-#endif
 }
 
-
-// if the platform wants to preload the EOS runtime library, then use the auto registration system to kick off
-// the GetDllHandle call at a specified time. it is assumed that calling GetDllHandle here will not conflict
-// with the call in FEOSSDKManager::FEOSSDKManager, and will only speed it up, even if it's not complete before
-// the later one is called. if that's not the case, we will need an FEvent or similar to block the constructor
-// until this is complete
-#if EOSSDK_RUNTIME_LOAD_REQUIRED && defined(EOS_DLL_PRELOAD_PHASE)
-
-#include "Misc/DelayedAutoRegister.h"
-#include "Async/Async.h"
-
-static FDelayedAutoRegisterHelper GKickoffDll(EDelayedRegisterRunPhase::EOS_DLL_PRELOAD_PHASE, []
+#if EOSSDK_RUNTIME_LOAD_REQUIRED
+void FEOSSDKManager::LoadSDKHandle()
 {
-	Async(EAsyncExecution::Thread, []
-	{
-		LLM_SCOPE(ELLMTag::RealTimeCommunications);
-		SCOPED_BOOT_TIMING("Preloading EOS module");
-		GetSdkDllHandle();
-	});
-});
+	check(SDKHandle == nullptr);
 
+	const FString RuntimeLibraryName = OnRequestRuntimeLibraryName.IsBound()
+		? OnRequestRuntimeLibraryName.Execute()
+		: TEXT(EOSSDK_RUNTIME_LIBRARY_NAME);
+
+	const FString ProjectBinaryPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory(), *RuntimeLibraryName));
+	if (FPaths::FileExists(ProjectBinaryPath))
+	{
+		SDKHandle = FPlatformProcess::GetDllHandle(*ProjectBinaryPath);
+	}
+
+	if (!SDKHandle)
+	{
+		const FString EngineBinaryPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries"), FPlatformProcess::GetBinariesSubdirectory(), *RuntimeLibraryName));
+		if (FPaths::FileExists(EngineBinaryPath))
+		{
+			SDKHandle = FPlatformProcess::GetDllHandle(*EngineBinaryPath);
+		}
+	}
+
+	if (!SDKHandle)
+	{
+		SDKHandle = FPlatformProcess::GetDllHandle(*RuntimeLibraryName);
+	}
+
+	if (!SDKHandle)
+	{
+		bool bDllLoadFailureIsFatal = false;
+		GConfig->GetBool(TEXT("EOSSDK"), TEXT("bDllLoadFailureIsFatal"), bDllLoadFailureIsFatal, GEngineIni);
+		if (bDllLoadFailureIsFatal)
+		{
+			FPlatformMisc::MessageBoxExt(
+				EAppMsgType::Ok,
+				*FText::Format(NSLOCTEXT("EOSShared", "DllLoadFail", "Failed to load {0}. Please verify your installation. Exiting..."), FText::FromString(*RuntimeLibraryName)).ToString(),
+				TEXT("Error")
+			);
+			UE_LOG(LogEOSSDK, Fatal, TEXT("Failed to load EOSSDK binary"));
+		}
+	}
+}
 #endif
 
 FEOSSDKManager::FEOSSDKManager()
@@ -245,7 +224,7 @@ EOS_EResult FEOSSDKManager::Initialize()
 	if (SDKHandle == nullptr)
 	{
 		LLM_SCOPE(ELLMTag::RealTimeCommunications);
-		SDKHandle = GetSdkDllHandle();
+		LoadSDKHandle();
 	}
 	if (SDKHandle == nullptr)
 	{

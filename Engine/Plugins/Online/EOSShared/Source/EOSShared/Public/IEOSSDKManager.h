@@ -91,6 +91,7 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FEOSSDKManagerOnPreCreateNamedPlatform, con
 DECLARE_MULTICAST_DELEGATE_OneParam(FEOSSDKManagerOnPreCreatePlatform, EOS_Platform_Options& Options);
 DECLARE_MULTICAST_DELEGATE_OneParam(FEOSSDKManagerOnPlatformCreated, const IEOSPlatformHandlePtr& PlatformHandle);
 DECLARE_MULTICAST_DELEGATE_OneParam(FEOSSDKManagerOnPreReleasePlatform, const EOS_HPlatform& PlatformHandle);
+DECLARE_DELEGATE_RetVal(FString, FEOSSDKManagerOnRequestRuntimeLibraryName);
 
 class IEOSSDKManager : public IModularFeature
 {
@@ -158,6 +159,7 @@ public:
 	FEOSSDKManagerOnPreCreatePlatform OnPreCreatePlatform;
 	FEOSSDKManagerOnPlatformCreated OnPlatformCreated;
 	FEOSSDKManagerOnPreReleasePlatform OnPreReleasePlatform;
+	FEOSSDKManagerOnRequestRuntimeLibraryName OnRequestRuntimeLibraryName;
 };
 
 #endif // WITH_EOS_SDK
