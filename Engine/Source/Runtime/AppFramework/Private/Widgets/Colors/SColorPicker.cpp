@@ -960,8 +960,8 @@ FLinearColor SColorPicker::GetGradientEndColor( EColorPickerChannels Channel ) c
 	case EColorPickerChannels::Green:		return FLinearColor::Green;
 	case EColorPickerChannels::Blue:		return FLinearColor::Blue;
 	case EColorPickerChannels::Alpha:		return FLinearColor::White;
-	case EColorPickerChannels::Saturation:	return FLinearColor(CurrentColorHSV.R, 1.0f, CurrentColorHSV.B, 1.0f).HSVToLinearRGB();
-	case EColorPickerChannels::Value:		return FLinearColor::White;
+	case EColorPickerChannels::Saturation:	return FLinearColor(CurrentColorHSV.R, 1.0f, 1.0f, 1.0f).HSVToLinearRGB();
+	case EColorPickerChannels::Value:		return FLinearColor(CurrentColorHSV.R, CurrentColorHSV.G, 1.0f, 1.0f).HSVToLinearRGB();
 	default:								return FLinearColor();
 	}
 }
@@ -975,8 +975,8 @@ FLinearColor SColorPicker::GetGradientStartColor( EColorPickerChannels Channel )
 	case EColorPickerChannels::Green:		return FLinearColor::Black;
 	case EColorPickerChannels::Blue:		return FLinearColor::Black;
 	case EColorPickerChannels::Alpha:		return FLinearColor::Transparent;
-	case EColorPickerChannels::Saturation:	return FLinearColor(CurrentColorHSV.R, 0.0f, CurrentColorHSV.B, 1.0f).HSVToLinearRGB();
-	case EColorPickerChannels::Value:		return FLinearColor::Black;
+	case EColorPickerChannels::Saturation:	return FLinearColor(CurrentColorHSV.R, 0.0f, 1.0f, 1.0f).HSVToLinearRGB();
+	case EColorPickerChannels::Value:		return FLinearColor(CurrentColorHSV.R, CurrentColorHSV.G, 0.0f, 1.0f).HSVToLinearRGB();
 	default:								return FLinearColor();
 	}
 }

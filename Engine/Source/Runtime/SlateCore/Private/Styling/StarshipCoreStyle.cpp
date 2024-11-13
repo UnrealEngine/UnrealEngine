@@ -1968,6 +1968,16 @@ void FStarshipCoreStyle::SetupColorPickerStyles(TSharedRef<FStyle>& Style)
 		Style->Set("ColorPicker.SpinBoxSelectorHorizontal", new IMAGE_BRUSH("Starship/Common/color-grading-spinbox-selector-v", FVector2f(1.0f, 3.0f)));
 	}
 
+	// SColorSlider defaults...
+	{
+		FSpinBoxStyle ColorSliderSpinBox = Style->GetWidgetStyle<FSpinBoxStyle>("SpinBox");
+		ColorSliderSpinBox.SetActiveFillBrush(FSlateRoundedBoxBrush(FStyleColors::Input, InputFocusRadius, FLinearColor::Transparent, InputFocusThickness));
+		ColorSliderSpinBox.SetHoveredFillBrush(FSlateRoundedBoxBrush(FStyleColors::Input, InputFocusRadius, FLinearColor::Transparent, InputFocusThickness));
+		ColorSliderSpinBox.SetInactiveFillBrush(FSlateRoundedBoxBrush(FStyleColors::Input, InputFocusRadius, FLinearColor::Transparent, InputFocusThickness));
+
+		Style->Set("ColorSlider.SpinBox", ColorSliderSpinBox);
+	}
+
 	// SColorSpectrum defaults...
 	{
 		Style->Set("ColorSpectrum.Spectrum", new IMAGE_BRUSH("Common/ColorSpectrum", FVector2f(256.f, 256.f)));
