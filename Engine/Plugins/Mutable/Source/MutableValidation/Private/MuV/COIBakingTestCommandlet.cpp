@@ -1,7 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "../../Public/MuV/COIBakingTestCommandlet.h"
-
+#include "MuV/COIBakingTestCommandlet.h"
 #include "CustomizableObjectCompilationUtility.h"
 #include "ScopedLogSection.h"
 #include "ValidationUtils.h"
