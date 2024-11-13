@@ -21,6 +21,8 @@
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
 #include "SubtitleManager.h"
+#include "Subtitles/ISubtitlesAndClosedCaptionsModule.h"
+#include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 #include "DerivedDataCacheInterface.h"
 #include "EditorFramework/AssetImportData.h"
 #include "ProfilingDebugging/CookStats.h"
@@ -3356,6 +3358,16 @@ void USoundWave::Parse(FAudioDevice* AudioDevice, const UPTRINT NodeWaveInstance
 		}
 
 		WaveInstance = &HandleStart(ActiveSound, NodeWaveInstanceHash);
+
+		IModularFeatures& ModularFeatures = IModularFeatures::Get();
+		if (ModularFeatures.IsModularFeatureAvailable(ISubtitlesAndClosedCaptionsModule::GetModularFeatureName()))
+		{
+			const ISubtitlesAndClosedCaptionsModule& SubtitlesModule = ModularFeatures.GetModularFeature<ISubtitlesAndClosedCaptionsModule>(ISubtitlesAndClosedCaptionsModule::GetModularFeatureName());
+			if (const UAssetUserData * Subtitle{ GetAssetUserDataOfClass(SubtitlesModule.GetAssetUserDataClass()) })
+			{
+				FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(*Subtitle);
+			}
+		}
 	}
 	else
 	{
