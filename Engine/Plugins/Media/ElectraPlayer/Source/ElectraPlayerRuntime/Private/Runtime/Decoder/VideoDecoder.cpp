@@ -160,6 +160,7 @@ private:
 	TArray<TSharedPtrTS<FDecoderInput>>										InDecoderInput;
 	TSharedPtrTS<FDecoderInput>												CurrentAccessUnit;
 	TOptional<int64>														CurrentSequenceIndex;
+	TOptional<int64>														NextExpectedDTSHNS;
 	EDecodingState															CurrentDecodingState = EDecodingState::NormalDecoding;
 	EDecodingState															NextDecodingStateAfterDrain = EDecodingState::NormalDecoding;
 	bool																	bIsDecoderClean = true;
@@ -751,7 +752,24 @@ FVideoDecoderImpl::EAUChangeFlags FVideoDecoderImpl::GetAndPrepareInputAU()
 				{
 					NewAUFlags |= EAUChangeFlags::Discontinuity;
 				}
+				else if (DecoderConfig::bCheckForDTSTimejump && NextExpectedDTSHNS.IsSet() && NextExpectedDTSHNS.GetValue() > CurrentAccessUnit->AccessUnit->DTS.GetAsHNS() + DecoderConfig::BackwardsTimejumpThresholdHNS)
+				{
+					if (DecoderConfig::bDrainDecoderOnDetectedBackwardsTimejump)
+					{
+						LogMessage(IInfoLog::ELevel::Warning, FString::Printf(TEXT("Video timestamp jumped back unexpectedly by %.4fs. Draining the decoder before continuing."), (NextExpectedDTSHNS.GetValue() - CurrentAccessUnit->AccessUnit->DTS.GetAsHNS()) / 10000000.0));
+						NewAUFlags |= EAUChangeFlags::Discontinuity;
+					}
+					else
+					{
+						LogMessage(IInfoLog::ELevel::Warning, FString::Printf(TEXT("Video timestamp jumped back unexpectedly by %.4fs."), (NextExpectedDTSHNS.GetValue() - CurrentAccessUnit->AccessUnit->DTS.GetAsHNS()) / 10000000.0));
+					}
+				}
+				else if (DecoderConfig::bCheckForDTSTimejump && NextExpectedDTSHNS.IsSet() && NextExpectedDTSHNS.GetValue() < CurrentAccessUnit->AccessUnit->DTS.GetAsHNS() - DecoderConfig::ForwardTimejumpThresholdHNS)
+				{
+					LogMessage(IInfoLog::ELevel::Warning, FString::Printf(TEXT("Video timestamp jumped forward unexpectedly by %.4fs."), (CurrentAccessUnit->AccessUnit->DTS.GetAsHNS() - NextExpectedDTSHNS.GetValue()) / 10000000.0));
+				}
 				CurrentSequenceIndex = CurrentAccessUnit->AccessUnit->PTS.GetSequenceIndex();
+				NextExpectedDTSHNS = (CurrentAccessUnit->AccessUnit->DTS + CurrentAccessUnit->AccessUnit->Duration).GetAsHNS();
 
 				// The very first access unit can't have differences to the one before so we clear the flags.
 				if (bIsFirstAccessUnit)
@@ -900,7 +918,6 @@ IElectraDecoder::EOutputStatus FVideoDecoderImpl::HandleOutput()
 							Any elements in the list that are far too old we remove since it is not likely for the decoder to
 							emit those frames at all and we don't want our list to grow too long.
 						*/
-						const int64 kTooOldThresholdHNS = 20000000;	// 2 seconds
 						for(int32 i=0; i<InDecoderInput.Num(); ++i)
 						{
 							if (InDecoderInput[i]->PTS == CurrentDecoderOutput->GetUserValue())
@@ -909,7 +926,7 @@ IElectraDecoder::EOutputStatus FVideoDecoderImpl::HandleOutput()
 								InDecoderInput.RemoveAt(i);
 								break;
 							}
-							else if (InDecoderInput[i]->PTS + kTooOldThresholdHNS < (int64)CurrentDecoderOutput->GetUserValue())
+							else if (InDecoderInput[i]->PTS + DecoderConfig::RemovalOfOldDecoderInputThresholdHNS < (int64)CurrentDecoderOutput->GetUserValue())
 							{
 								InDecoderInput.RemoveAt(i);
 								--i;
@@ -1049,7 +1066,7 @@ FVideoDecoderImpl::ENextDecodingState FVideoDecoderImpl::HandleDecoding()
 				if ((DecAU.Flags & EElectraDecoderFlags::DoNotOutput) == EElectraDecoderFlags::None)
 				{
 					InDecoderInput.Emplace(CurrentAccessUnit);
-					InDecoderInput.Sort([](const TSharedPtr<FDecoderInput, ESPMode::ThreadSafe>& a, const TSharedPtr<FDecoderInput, ESPMode::ThreadSafe>& b)
+					InDecoderInput.StableSort([](const TSharedPtr<FDecoderInput, ESPMode::ThreadSafe>& a, const TSharedPtr<FDecoderInput, ESPMode::ThreadSafe>& b)
 					{
 						return a->PTS < b->PTS;
 					});
@@ -1307,6 +1324,7 @@ bool FVideoDecoderImpl::CheckForFlush()
 		ReplayAccessUnit.Reset();
 		InDecoderInput.Empty();
 		CurrentSequenceIndex.Reset();
+		NextExpectedDTSHNS.Reset();
 		CurrentAccessUnit.Reset();
 		bIsDecoderClean = true;
 		bInDummyDecodeMode = false;
@@ -1582,6 +1600,7 @@ void FVideoDecoderImpl::WorkerThread()
 	NextAccessUnits.Empty();
 	InDecoderInput.Empty();
 	CurrentSequenceIndex.Reset();
+	NextExpectedDTSHNS.Reset();
 	ReplayAccessUnit.Reset();
 	ReplayAccessUnits.Empty();
 	ReplayingAccessUnits.Empty();

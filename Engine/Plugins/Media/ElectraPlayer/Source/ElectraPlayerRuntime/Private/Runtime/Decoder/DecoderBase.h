@@ -12,6 +12,22 @@ namespace Electra
 	class IAccessUnitBufferListener;
 	class IDecoderOutputBufferListener;
 
+	namespace DecoderConfig
+	{
+		// Should we check if the DTS of the input AU jumps?
+		static const bool bCheckForDTSTimejump = true;
+		// When checking the AU DTS, how much does it need to jump back before triggering a decoder drain?
+		static const int64 BackwardsTimejumpThresholdHNS = 10 * 1000 * 500;						// 500ms
+		// Drain the decoder when a timejump is being detected?
+		static const bool bDrainDecoderOnDetectedBackwardsTimejump = false;
+		// When checking the AU DTS, how much does it need to jump forward before logging a warning?
+		static const int64 ForwardTimejumpThresholdHNS = 10 * 1000 * 500;						// 500ms
+
+		// After what time decoder inputs are to be flushed in case some decoder implementation drops
+		// output which we would otherwise keep the source AU around for.
+		static const int64 RemovalOfOldDecoderInputThresholdHNS = 10 * 1000 * 1000 * 10;		// 10 seconds
+	};
+
 
 	/**
 	 *
@@ -83,12 +99,12 @@ namespace Electra
 		{
 			return DecoderInstance;
 		}
-		
+
 		EStreamType GetStreamType() const
 		{
 			return StreamType;
 		}
-		
+
 		FStreamCodecInformation::ECodec GetCodec() const
 		{
 			return Codec;
@@ -96,16 +112,16 @@ namespace Electra
 
 	private:
 		FDecoderMessage(EReason InReason, IDecoderBase* InDecoderInstance, EStreamType InStreamType, FStreamCodecInformation::ECodec InCodec)
-			: Reason(InReason)
+			: Codec(InCodec)
 			, DecoderInstance(InDecoderInstance)
 			, StreamType(InStreamType)
-			, Codec(InCodec)
+			, Reason(InReason)
 		{
 		}
-		EReason							Reason;
-		IDecoderBase*					DecoderInstance;
-		EStreamType						StreamType;
-		FStreamCodecInformation::ECodec	Codec;
+		FStreamCodecInformation::ECodec Codec;
+		IDecoderBase* DecoderInstance;
+		EStreamType StreamType;
+		EReason Reason;
 	};
 
 
