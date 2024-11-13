@@ -27,6 +27,7 @@ bool FAutoRTFMNetDriverTests::RunTest(const FString & Parameters)
 	ActorChannel->OpenedLocally = true;
 	ActorChannel->Connection = Connection;
 	Connection->Channels.Add(ActorChannel);
+	Connection->OpenChannels.Add(ActorChannel);
 
 	FString Description;
 

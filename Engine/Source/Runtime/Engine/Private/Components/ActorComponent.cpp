@@ -543,7 +543,11 @@ UActorComponent::UActorComponent(const FObjectInitializer& ObjectInitializer /*=
 	, PhysicsStateAsyncCreationState(EPhysicsStateAsyncCreationState::None)
 	, PhysicsStateAsyncCreationScene(nullptr)
 {
-	OwnerPrivate = GetTypedOuter<AActor>();
+	// OwnerPrivate must be valid until destruction, even after aborting.
+	UE_AUTORTFM_OPEN_NO_VALIDATION
+	{
+		OwnerPrivate = GetTypedOuter<AActor>();
+	};
 
 	PrimaryComponentTick.TickGroup = TG_DuringPhysics;
 	PrimaryComponentTick.bStartWithTickEnabled = true;
