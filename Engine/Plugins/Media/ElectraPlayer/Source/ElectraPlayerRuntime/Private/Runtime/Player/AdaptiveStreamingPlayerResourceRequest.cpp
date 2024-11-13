@@ -186,6 +186,7 @@ void FHTTPResourceRequest::StaticDataReady()
 			bInCallback = true;
 			CompletedCallback.ExecuteIfBound(AsShared());
 			bInCallback = false;
+			bHasFinished = true;
 		}
 	}
 }
