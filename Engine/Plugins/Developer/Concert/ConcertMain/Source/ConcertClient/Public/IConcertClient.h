@@ -364,24 +364,6 @@ public:
 	 */
 	virtual void DisconnectSession() = 0;
 
-	UE_DEPRECATED(5.2,"Use SetSendReceiveState to change live update status.")
-	virtual void ResumeSession()
-	{
-		SetSendReceiveState(EConcertSendReceiveState::Default);
-	}
-
-	UE_DEPRECATED(5.2,"Use SetSendReceiveState to change live update status.")
-	virtual void SuspendSession()
-	{
-		SetSendReceiveState(EConcertSendReceiveState::SendOnly);
-	}
-
-	UE_DEPRECATED(5.2,"Use GetSendReceiveState to query the live update status.")
-	virtual bool IsSessionSuspended() const
-	{
-		return GetSendReceiveState() == EConcertSendReceiveState::SendOnly;
-	}
-
 	/** Get the send/receive state for this session. */
 	virtual EConcertSendReceiveState GetSendReceiveState() const = 0;
 

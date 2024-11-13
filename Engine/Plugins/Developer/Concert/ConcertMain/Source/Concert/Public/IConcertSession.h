@@ -391,27 +391,6 @@ public:
 	/** Disconnect  gracefully from the server session */
 	virtual void Disconnect() = 0;
 
-	/** Resume live-updates for this session (must be paired with a call to Suspend) */
-	UE_DEPRECATED(5.2,"Use SetSendReceiveState to change live update status.")
-	virtual void Resume()
-	{
-		SetSendReceiveState(EConcertSendReceiveState::Default);
-	};
-
-	/** Suspend live-updates for this session */
-	UE_DEPRECATED(5.2,"Use SetSendReceiveState to change live update status.")
-	virtual void Suspend()
-	{
-		SetSendReceiveState(EConcertSendReceiveState::SendOnly);
-	}
-
-	/** Does this session currently have live-updates suspended? */
-	UE_DEPRECATED(5.2,"Use GetSendReceiveState to query the live update status.")
-	virtual bool IsSuspended() const
-	{
-		return GetSendReceiveState() == EConcertSendReceiveState::SendOnly;
-	}
-
 	/** Manager for helping sequence custom events on client sessions. */
 	virtual FConcertSequencedCustomEventManager& GetSequencedEventManager() = 0;
 

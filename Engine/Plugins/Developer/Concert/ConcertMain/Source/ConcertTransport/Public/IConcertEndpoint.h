@@ -277,28 +277,10 @@ protected:
 		Response->SetRequestMessageId(RequestMessageId);
 	}
 
-	/** 
-	 * Add a Request Handler
-	 */
-	UE_DEPRECATED(5.1, "Types names are now represented by path names. Please use a version of this function that takes an FTopLevelAssetPath as MessageType.")
-	virtual void InternalAddRequestHandler(const FName& RequestMessageType, const TSharedRef<IConcertRequestHandler>& Handler)
-	{
-		InternalAddRequestHandler(UClass::TryConvertShortTypeNameToPathName<UStruct>(RequestMessageType.ToString()), Handler);
-	}
-
 	/**
 	 * Add a Request Handler
 	 */
 	virtual void InternalAddRequestHandler(const FTopLevelAssetPath& RequestMessageType, const TSharedRef<IConcertRequestHandler>& Handler) = 0;
-
-	/**
-	 * Remove an Request Handler
-	 */
-	UE_DEPRECATED(5.1, "Types names are now represented by path names. Please use a version of this function that takes an FTopLevelAssetPath as MessageType.")
-	virtual void InternalRemoveRequestHandler(const FName& RequestMessageType)
-	{
-		InternalRemoveRequestHandler(UClass::TryConvertShortTypeNameToPathName<UStruct>(RequestMessageType.ToString()));
-	}
 
 	/**
 	 * Remove an Request Handler
@@ -308,25 +290,7 @@ protected:
 	/**
 	 * Add an Event Handler
 	 */
-	UE_DEPRECATED(5.1, "Types names are now represented by path names. Please use a version of this function that takes an FTopLevelAssetPath as MessageType.")
-	virtual void InternalAddEventHandler(const FName& EventMessageType, const TSharedRef<IConcertEventHandler>& Handler)
-	{
-		InternalAddEventHandler(UClass::TryConvertShortTypeNameToPathName<UStruct>(EventMessageType.ToString()), Handler);
-	}
-
-	/**
-	 * Add an Event Handler
-	 */
 	virtual void InternalAddEventHandler(const FTopLevelAssetPath& EventMessageType, const TSharedRef<IConcertEventHandler>& Handler) = 0;
-
-	/**
-	 * Remove an Event Handler
-	 */
-	UE_DEPRECATED(5.1, "Types names are now represented by path names. Please use a version of this function that takes an FTopLevelAssetPath as MessageType.")
-	virtual void InternalRemoveEventHandler(const FName& EventMessageType)
-	{
-		InternalRemoveEventHandler(UClass::TryConvertShortTypeNameToPathName<UStruct>(EventMessageType.ToString()));
-	}
 
 	/**
 	 * Remove an Event Handler
@@ -336,25 +300,7 @@ protected:
 	/**
 	 * Subscribe to an Event
 	 */
-	UE_DEPRECATED(5.1, "Types names are now represented by path names. Please use a version of this function that takes an FTopLevelAssetPath as MessageType.")
-	virtual void InternalSubscribeToEvent(const FName& EventMessageType)
-	{
-		InternalSubscribeToEvent(UClass::TryConvertShortTypeNameToPathName<UStruct>(EventMessageType.ToString()));
-	}
-
-	/**
-	 * Subscribe to an Event
-	 */
 	virtual void InternalSubscribeToEvent(const FTopLevelAssetPath& EventMessageType) = 0;
-
-	/**
-	 * Unsubscribe from an Event
-	 */
-	UE_DEPRECATED(5.1, "Types names are now represented by path names. Please use a version of this function that takes an FTopLevelAssetPath as MessageType.")
-	virtual void InternalUnsubscribeFromEvent(const FName& EventMessageType)
-	{
-		InternalUnsubscribeFromEvent(UClass::TryConvertShortTypeNameToPathName<UStruct>(EventMessageType.ToString()));
-	}
 
 	/**
 	 * Unsubscribe from an Event
