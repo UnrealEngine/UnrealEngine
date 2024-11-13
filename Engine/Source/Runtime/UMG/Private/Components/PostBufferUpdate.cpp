@@ -14,6 +14,7 @@
 UPostBufferUpdate::UPostBufferUpdate()
 {
 	bPerformDefaultPostBufferUpdate = true;
+	bUpdateOnlyPaintArea = false;
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	BuffersToUpdate = {};
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -35,6 +36,7 @@ void UPostBufferUpdate::SetPerformDefaultPostBufferUpdate(bool bInPerformDefault
 TSharedRef<SWidget> UPostBufferUpdate::RebuildWidget()
 {
 	MyPostBufferUpdate = SNew(SPostBufferUpdate)
+		.bUsePaintGeometry(bUpdateOnlyPaintArea)
 		.bPerformDefaultPostBufferUpdate(bPerformDefaultPostBufferUpdate);
 
 	bool bSetBuffersToUpdate = true;
@@ -88,6 +90,7 @@ void UPostBufferUpdate::SynchronizeProperties()
 	}
 
 	MyPostBufferUpdate->SetPerformDefaultPostBufferUpdate(bPerformDefaultPostBufferUpdate);
+	MyPostBufferUpdate->SetUsePaintGeometry(bUpdateOnlyPaintArea);
 
 	bool bSetBuffersToUpdate = true;
 

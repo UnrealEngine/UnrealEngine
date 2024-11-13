@@ -125,6 +125,14 @@ static TAutoConsoleVariable<int32> CVarRenderThreadTimeIncludesDependentWaits(
 	ECVF_Default
 );
 
+#if WITH_SLATE_DEBUGGING
+static TAutoConsoleVariable<bool> CVarSlateDumpNumDefaultPostBufferUpdates(
+	TEXT("Slate.DumpNumDefaultPostBufferUpdates"),
+	false,
+	TEXT("Dump number of slate default post buffer updates in a frame. Updates every 60f. See also: Slate.DumpNumWidgetPostBufferUpdates.")
+);
+#endif // WITH_SLATE_DEBUGGING
+
 static bool IsVSyncRequired(const FSlateElementBatcher& ElementBatcher)
 {
 	bool bLockToVsync = ElementBatcher.RequiresVsync();
@@ -699,8 +707,35 @@ FSlateDrawWindowPassOutputs FSlateRHIRenderer::DrawWindow_RenderThread(FRDGBuild
 		// The post process input texture will be the separate viewport texture if it exists, or the swap chain.
 		FScreenPassTexture PostProcessInputTexture(RegisterExternalTexture(GraphBuilder, ViewportTextureRHI ? ViewportTextureRHI : SwapChainTextureRHI, TEXT("ViewportTexture")));
 
+#if WITH_SLATE_DEBUGGING
+		static uint64 LastFrameDumpNumUpdates = GFrameCounterRenderThread;
+		static uint32 NumDefaultPostBufferUpdatesThisFrame = 0;
+		if (CVarSlateDumpNumDefaultPostBufferUpdates.GetValueOnRenderThread() && LastFrameDumpNumUpdates != GFrameCounterRenderThread)
+		{
+			LastFrameDumpNumUpdates = GFrameCounterRenderThread;
+
+			uint64 OnScreenTraceKey = 192312;
+			FString NumUpdates = FString::Printf(TEXT("Num Default Post Buffer Updates: %u"), NumDefaultPostBufferUpdatesThisFrame);
+
+			if (LastFrameDumpNumUpdates % 60 == 0)
+			{
+				UE_LOG(LogSlate, Log, TEXT("%s"), *NumUpdates);
+				GEngine->AddOnScreenDebugMessage(OnScreenTraceKey, 15.f, FColor::Cyan, NumUpdates);
+			}
+
+			NumDefaultPostBufferUpdatesThisFrame = 0;
+		}
+#endif // WITH_SLATE_DEBUGGING
+
 		for (int32 PostProcessIndex = 0; PostProcessIndex < Inputs.PostProcessUpdateRequests.Num(); ++PostProcessIndex)
 		{
+#if WITH_SLATE_DEBUGGING
+			if (CVarSlateDumpNumDefaultPostBufferUpdates.GetValueOnRenderThread())
+			{
+				NumDefaultPostBufferUpdatesThisFrame++;
+			}
+#endif // WITH_SLATE_DEBUGGING
+
 			const FSlatePostProcessUpdateRequest& Request = Inputs.PostProcessUpdateRequests[PostProcessIndex];
 			const FScreenPassTexture PostProcessOutputTexture(PostProcessTextures[PostProcessIndex]);
 

@@ -50,6 +50,12 @@ public:
 
 private:
 
+	/**
+	 * True if we should only update the buffer within the bounds of this widget
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Behavior", meta = (AllowPrivateAccess = "true"))
+	bool bUpdateOnlyPaintArea;
+
 	/** 
 	 * True if we should do the default post buffer update of the scene before any UI.
 	 * If any PostBufferUpdate widget has this set as false, be default scene copy / processing will not occur.

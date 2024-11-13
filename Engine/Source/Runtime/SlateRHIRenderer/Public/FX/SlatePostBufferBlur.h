@@ -16,7 +16,7 @@ class SLATERHIRENDERER_API FSlatePostBufferBlurProxy : public FSlateRHIPostBuffe
 public:
 
 	//~ Begin FSlateRHIPostBufferProcessorProxy Interface
-	virtual void PostProcess_Renderthread(FRDGBuilder& GraphBuilder, const FScreenPassTexture& InputTexture, const FScreenPassTexture& OutputTexture) override;
+	virtual void PostProcess_Renderthread(FRDGBuilder& GraphBuilder, const FScreenPassTexture& InputTexture, const FScreenPassTexture& OutputTexture, const FProcessorProxyInputs& Inputs) override;
 	virtual void OnUpdateValuesRenderThread() override;
 	//~ End FSlateRHIPostBufferProcessorProxy Interface
 

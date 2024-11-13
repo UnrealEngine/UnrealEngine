@@ -486,6 +486,48 @@ void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProc
 	Inputs.Strength         = Strength;
 	Inputs.DownsampleAmount = DownsampleAmount;
 
+	if (SimpleInputs.bUsePaintGeometry && !SimpleInputs.PaintGeometry.GetLocalSize().IsNearlyZero())
+	{
+		const FSlateRenderTransform& RenderTransform = SimpleInputs.PaintGeometry.GetAccumulatedRenderTransform();
+		const FVector2f LocalSize = FVector2f(SimpleInputs.PaintGeometry.GetLocalSize());
+
+		// Determine the four corners of the quad
+		FVector2f TopLeft = FVector2f::ZeroVector;
+		FVector2f TopRight = FVector2f(LocalSize.X, 0.f);
+		FVector2f BotLeft = FVector2f(0.f, LocalSize.Y);
+		FVector2f BotRight = FVector2f(LocalSize.X, LocalSize.Y);
+
+		FVector2f WorldTopLeft = TransformPoint(RenderTransform, TopLeft).RoundToVector();
+		FVector2f WorldBotRight = TransformPoint(RenderTransform, BotRight).RoundToVector();
+
+		// Note: For now we just use transform for scale, this is here for reference if needed
+		//const FVector2f Position = SimpleInputs.PaintGeometry.DrawPosition;
+		//const float Scale = SimpleInputs.PaintGeometry.DrawScale;
+		//FVector2f SizeUV = (WorldBotRight - WorldTopLeft) / WindowSize;
+
+		FIntRect InputProcessingRect = FIntRect(WorldTopLeft.IntPoint(), WorldBotRight.IntPoint());
+		FIntRect OutputProcessingRect = FIntRect(WorldTopLeft.IntPoint(), WorldBotRight.IntPoint());
+
+#if WITH_EDITOR
+		// Our output rect can be offset due to being in a PIE viewport subregion, offset to account for this
+		if (Inputs.InputRect.Min.X > 0 || Inputs.InputRect.Min.Y > 0)
+		{
+			// Note: Subtract offset since our transform already has the PIE viewport offset
+			FVector2f ViewportOffset = FVector2f(Inputs.InputRect.Min.X, Inputs.InputRect.Min.Y);
+			WorldTopLeft -= ViewportOffset;
+			WorldBotRight -= ViewportOffset;
+			OutputProcessingRect = FIntRect(WorldTopLeft.IntPoint(), WorldBotRight.IntPoint());
+		}
+#endif 
+
+		if (InputProcessingRect.Width() <= Inputs.InputRect.Width() && InputProcessingRect.Height() <= Inputs.InputRect.Height()
+			&& OutputProcessingRect.Width() <= Inputs.OutputRect.Width() && OutputProcessingRect.Height() <= Inputs.OutputRect.Height())
+		{
+			Inputs.InputRect = InputProcessingRect;
+			Inputs.OutputRect = OutputProcessingRect;
+		}
+	}
+
 	AddSlatePostProcessBlurPass(GraphBuilder, Inputs);
 }
 

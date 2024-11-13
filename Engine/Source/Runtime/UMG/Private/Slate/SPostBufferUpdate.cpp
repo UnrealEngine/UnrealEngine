@@ -22,6 +22,14 @@
 #include "SlateRHIRendererSettings.h"
 #include "TextureResource.h"
 
+#if WITH_SLATE_DEBUGGING
+static TAutoConsoleVariable<bool> CVarSlateDumpNumWidgetPostBufferUpdates(
+	TEXT("Slate.DumpNumWidgetPostBufferUpdates"),
+	false,
+	TEXT("Dump number of slate widget-driven post buffer updates in a frame. Updates every 60f. See also: Slate.DumpNumDefaultPostBufferUpdates.")
+);
+#endif // WITH_SLATE_DEBUGGING
+
 /**
  * Custom Slate drawer to update slate post buffer
  */
@@ -42,6 +50,9 @@ public:
 	/** True if buffers to update has been initialized. Used to ensure 'BuffersToUpdate_Renderthread' is only set once at initialization. */
 	bool bBuffersToUpdateInitialized = false;
 
+	/** True if we should use the subregion rect */
+	bool bUsePaintGeometry_Renderthread = false;
+
 	/** 
 	 * Buffers that we should update, all of these buffers will be affected by 'bPerformDefaultPostBufferUpdate' if disabled 
 	 * This value is read by the Renderthread, so all non-initialization updates must be done via a render command.
@@ -53,6 +64,9 @@ public:
 
 	/** Proxies used to update a post processor within a frame */
 	TMap<ESlatePostRT, TSharedPtr<FSlatePostProcessorUpdaterProxy>> ProcessorUpdaters;
+
+	/** Paint geometry to use for subregion processing */
+	FPaintGeometry PaintGeometry_Renderthread = FPaintGeometry();
 };
 
 /////////////////////////////////////////////////////
@@ -61,7 +75,6 @@ public:
 void FPostBufferUpdater::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDrawPassInputs& Inputs)
 {
 	const USlateRHIRendererSettings* RendererSettings = USlateRHIRendererSettings::Get();
-
 	if (!RendererSettings)
 	{
 		return;
@@ -122,15 +135,48 @@ void FPostBufferUpdater::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDra
 	// Provided output texture is actually the input into our custom post process texture.
 	const FScreenPassTexture InputTexture(Inputs.OutputTexture, Inputs.SceneViewRect);
 
+#if WITH_SLATE_DEBUGGING
+	static uint64 LastFrameDumpNumUpdates = GFrameCounterRenderThread;
+	static uint32 NumWidgetPostBufferUpdatesThisFrame = 0;
+	if (CVarSlateDumpNumWidgetPostBufferUpdates.GetValueOnRenderThread() && LastFrameDumpNumUpdates != GFrameCounterRenderThread)
+	{
+		LastFrameDumpNumUpdates = GFrameCounterRenderThread;
+
+		uint64 OnScreenTraceKey = 202323;
+		FString NumUpdates = FString::Printf(TEXT("Num Widget Post Buffer Updates: %u"), NumWidgetPostBufferUpdatesThisFrame);
+
+		if (LastFrameDumpNumUpdates % 60 == 0)
+		{
+			UE_LOG(LogSlate, Log, TEXT("%s"), *NumUpdates);
+			GEngine->AddOnScreenDebugMessage(OnScreenTraceKey, 15.f, FColor::Cyan, NumUpdates);
+		}
+
+		NumWidgetPostBufferUpdatesThisFrame = 0;
+	}
+#endif // WITH_SLATE_DEBUGGING
+
 	for (const FActivePostBuffer& ActivePostBuffer : ActivePostBuffers)
 	{
 		if (ActivePostBuffer.Texture)
 		{
+#if WITH_SLATE_DEBUGGING
+			if (CVarSlateDumpNumWidgetPostBufferUpdates.GetValueOnRenderThread())
+			{
+				NumWidgetPostBufferUpdatesThisFrame++;
+			}
+#endif // WITH_SLATE_DEBUGGING
+
 			const FScreenPassTexture OutputTexture(ActivePostBuffer.Texture);
 	
 			if (ActivePostBuffer.Proxy)
 			{
-				ActivePostBuffer.Proxy->PostProcess_Renderthread(GraphBuilder, InputTexture, OutputTexture);
+				FProcessorProxyInputs ProcessorProxyInputs = FProcessorProxyInputs();
+				if (bUsePaintGeometry_Renderthread)
+				{
+					ProcessorProxyInputs.PaintGeometry = PaintGeometry_Renderthread;
+					ProcessorProxyInputs.bUsePaintGeometry = true;
+				}
+				ActivePostBuffer.Proxy->PostProcess_Renderthread(GraphBuilder, InputTexture, OutputTexture, ProcessorProxyInputs);
 			}
 			else
 			{
@@ -188,7 +234,8 @@ void SPostBufferUpdate::PrivateRegisterAttributes(FSlateAttributeInitializer& At
 }
 
 SPostBufferUpdate::SPostBufferUpdate()
-	: bPerformDefaultPostBufferUpdate(true)
+	: bUsePaintGeometry(false)
+	, bPerformDefaultPostBufferUpdate(true)
 	, BuffersToUpdate({})
 	, PostBufferUpdater(nullptr)
 {
@@ -197,6 +244,7 @@ SPostBufferUpdate::SPostBufferUpdate()
 void SPostBufferUpdate::Construct(const FArguments& InArgs)
 {
 #if !UE_SERVER
+	bUsePaintGeometry = InArgs._bUsePaintGeometry;
 	bPerformDefaultPostBufferUpdate = InArgs._bPerformDefaultPostBufferUpdate;
 
 	BuffersToUpdate = {};
@@ -205,6 +253,30 @@ void SPostBufferUpdate::Construct(const FArguments& InArgs)
 	if (PostBufferUpdater)
 	{
 		PostBufferUpdater->bPerformDefaultPostBufferUpdate = bPerformDefaultPostBufferUpdate;
+
+		// Safe to set RT values here on construct
+		PostBufferUpdater->bUsePaintGeometry_Renderthread = bUsePaintGeometry;
+	}
+#endif // !UE_SERVER
+}
+
+void SPostBufferUpdate::SetUsePaintGeometry(bool bInUsePaintGeometry)
+{
+#if !UE_SERVER
+	bUsePaintGeometry = bInUsePaintGeometry;
+
+	if (PostBufferUpdater)
+	{
+		TWeakPtr<FPostBufferUpdater> TempWeakPostBufferUpdater = PostBufferUpdater;
+		bool bTempUsePaintGeometry = bUsePaintGeometry;
+
+		ENQUEUE_RENDER_COMMAND(FUpdateValuesRenderThreadFX_UsePaintGeometry)([TempWeakPostBufferUpdater, bTempUsePaintGeometry](FRHICommandListImmediate& RHICmdList)
+		{
+			if (TSharedPtr<FPostBufferUpdater> PostBufferUpdater = TempWeakPostBufferUpdater.Pin())
+			{
+				PostBufferUpdater->bUsePaintGeometry_Renderthread = bTempUsePaintGeometry;
+			}
+		});
 	}
 #endif // !UE_SERVER
 }
@@ -284,6 +356,23 @@ int32 SPostBufferUpdate::OnPaint( const FPaintArgs& Args, const FGeometry& Allot
 #if !UE_SERVER
 	FSlateRect RenderBoundingRect = AllottedGeometry.GetRenderBoundingRect();
 	FPaintGeometry PaintGeometry(RenderBoundingRect.GetTopLeft(), RenderBoundingRect.GetSize(), AllottedGeometry.GetAccumulatedLayoutTransform().GetScale());
+
+	if (PostBufferUpdater && bUsePaintGeometry)
+	{
+		PaintGeometry.CommitTransformsIfUsingLegacyConstructor();
+
+		TWeakPtr<FPostBufferUpdater> TempWeakPostBufferUpdater = PostBufferUpdater;
+
+		ENQUEUE_RENDER_COMMAND(FUpdateValuesRenderThreadFX_PaintGeometry)([TempWeakPostBufferUpdater, PaintGeometry](FRHICommandListImmediate& RHICmdList)
+		{
+			if (TSharedPtr<FPostBufferUpdater> PostBufferUpdater = TempWeakPostBufferUpdater.Pin())
+			{
+				PostBufferUpdater->PaintGeometry_Renderthread = PaintGeometry;
+				PostBufferUpdater->bUsePaintGeometry_Renderthread = true;
+			}
+		});
+	}
+
 	FSlateDrawElement::MakeCustom(OutDrawElements, LayerId, PostBufferUpdater);
 #endif // !UE_SERVER
 
@@ -291,7 +380,7 @@ int32 SPostBufferUpdate::OnPaint( const FPaintArgs& Args, const FGeometry& Allot
 	return ++LayerId;
 }
 
-FVector2D SPostBufferUpdate::ComputeDesiredSize( float ) const
+FVector2D SPostBufferUpdate::ComputeDesiredSize(float LayoutScaleMultiplier) const
 {
 	return FVector2D::ZeroVector;
 }

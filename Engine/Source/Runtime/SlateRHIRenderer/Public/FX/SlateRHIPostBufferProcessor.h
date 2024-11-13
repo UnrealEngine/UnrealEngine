@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Engine/TextureRenderTarget2D.h"
+#include "Layout/PaintGeometry.h"
 #include "Rendering/RenderingCommon.h"
 #include "Rendering/SlateRenderer.h"
 #include "UObject/Object.h"
@@ -14,6 +15,15 @@
 
 class USlateRHIPostBufferProcessor;
 
+struct FProcessorProxyInputs
+{
+	/** Region to clip, if needed */
+	FPaintGeometry PaintGeometry = FPaintGeometry();
+
+	/** True implies we should clip our processing region */
+	bool bUsePaintGeometry = false;
+};
+
 /**
  * Proxy for post buffer processor that the renderthread uses to perform processing
  * This proxy exists because generally speaking usage on UObjects on the renderthread
@@ -23,12 +33,20 @@ class SLATERHIRENDERER_API FSlateRHIPostBufferProcessorProxy : public TSharedFro
 {
 
 public:
+
 	virtual ~FSlateRHIPostBufferProcessorProxy()
 	{
 	}
 
 	/** Called on the render thread to run a post processing operation on the input texture and produce the output texture. */
 	virtual void PostProcess_Renderthread(FRDGBuilder& GraphBuilder, const FScreenPassTexture& InputTexture, const FScreenPassTexture& OutputTexture)
+	{
+		FProcessorProxyInputs ProcessorProxyInputs = FProcessorProxyInputs();
+		PostProcess_Renderthread(GraphBuilder, InputTexture, OutputTexture, ProcessorProxyInputs);
+	}
+
+	/** Same as PostProcess_Renderthread above, but with a inputs struct used for widget specific processing */
+	virtual void PostProcess_Renderthread(FRDGBuilder& GraphBuilder, const FScreenPassTexture& InputTexture, const FScreenPassTexture& OutputTexture, const FProcessorProxyInputs& Inputs)
 	{
 	}
 

@@ -54,8 +54,12 @@ class SPostBufferUpdate
 
 public:
 	SLATE_BEGIN_ARGS( SPostBufferUpdate )
-		: _bPerformDefaultPostBufferUpdate( true )
+		: _bUsePaintGeometry(false)
+		, _bPerformDefaultPostBufferUpdate(true)
 		{ }
+
+		/** True if we should perform the default post buffer update */
+		SLATE_ARGUMENT(bool, bUsePaintGeometry)
 
 		/** True if we should perform the default post buffer update */
 		SLATE_ARGUMENT(bool, bPerformDefaultPostBufferUpdate)
@@ -72,6 +76,8 @@ public:
 	UMG_API void Construct( const FArguments& InArgs );
 
 public:
+	/** Set if we should use paint geometry */
+	UMG_API void SetUsePaintGeometry(bool bInUsePaintGeometry);
 
 	/** Set if we should perform the default post buffer update */
 	UMG_API void SetPerformDefaultPostBufferUpdate(bool bInPerformDefaultPostBufferUpdate);
@@ -107,10 +113,13 @@ public:
 protected:
 
 	//~Begin Widget Interface
-	UMG_API virtual FVector2D ComputeDesiredSize(float) const override;
+	UMG_API virtual FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const override;
 	//~End Widget Interface
 
 private:
+
+	/** True if we should limit processing to our paint geometry */
+	bool bUsePaintGeometry;
 
 	/** True if we should perform the default post buffer update */
 	bool bPerformDefaultPostBufferUpdate;
