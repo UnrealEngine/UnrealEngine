@@ -56,6 +56,10 @@
 #define SUBSTRATE_SSS_TRANSMISSION 0
 #endif
 
+#ifndef SUBSTRATE_DIFFUSE_COLOR_BOOST
+#define SUBSTRATE_DIFFUSE_COLOR_BOOST 0
+#endif
+
 ///////////////////////////////////////////////////////////////////////////////
 // Substrate Macros for reducing permutation boiler plate
 // 
@@ -450,6 +454,10 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 				// When rendering reflection captures, the BSDF roughness has already been forced to 1 using View.RoughnessOverrideParameter (see SubstrateSanitizeBSDF).
 				EnvBRDFApproxFullyRough(DiffuseColor, F0, F90);
 			}
+
+		#if SUBSTRATE_DIFFUSE_COLOR_BOOST
+			DiffuseColor = ApplyDiffuseColorBoost(DiffuseColor, LumenHardwareRayTracingUniformBuffer.DiffuseColorBoost);
+		#endif
 
 			float Alpha2Spec = Pow4(SafeRoughness);
 

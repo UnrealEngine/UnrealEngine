@@ -15,6 +15,7 @@
 #define MATERIAL_FULLY_ROUGH 0
 #define SUBSTRATE_COMPLEXSPECIALPATH 1
 #define SUBSTRATE_GLINTS_ALLOWED 0
+#define SUBSTRATE_DIFFUSE_COLOR_BOOST 1
 
 #ifndef SUPPORT_LIGHT_FUNCTION
 #define SUPPORT_LIGHT_FUNCTION 0
@@ -22,6 +23,7 @@
 
 #include "../SceneTextureParameters.ush"
 #include "RayTracingCommon.ush"
+#include "../Lumen/LumenDiffuseColorBoost.ush"
 
 //////////////////////////////////////////////////////////////////////////////////////////
 // Include continuous
@@ -101,7 +103,7 @@ RAY_TRACING_ENTRY_MISS(RayTracingLightingMS, FPackedMaterialClosestHitPayload, P
 		SubstrateShadowTermInputParameters.LightAttenuation						= LightAttenuation;
 		SubstrateShadowTermInputParameters.Dither								= Dither;
 
-		// RayTracing + Lighting + Substrate is too expenssive (as in uses too many registers) to be supported on some platofrms
+		// RayTracing + Lighting + Substrate is too expensive (as in uses too many registers) to be supported on some platforms
 		FSubstrateDeferredLighting Lighting = SubstrateDeferredLighting(
 			LightData,
 			V,
@@ -118,6 +120,10 @@ RAY_TRACING_ENTRY_MISS(RayTracingLightingMS, FPackedMaterialClosestHitPayload, P
 	// LWC_TODO - lighting wants translated world space
 	float SurfaceShadow = 1.0f;
 	FGBufferData GBufferData = GetGBufferDataFromPayload(Payload);
+	if (PackedPayload.IsIndirectLightingRay())
+	{
+		GBufferData.DiffuseColor = ApplyDiffuseColorBoost(GBufferData.DiffuseColor, LumenHardwareRayTracingUniformBuffer.DiffuseColorBoost);
+	}
 	float3 LightContribution = GetDynamicLighting(TranslatedWorldPosition, CameraVector, GBufferData, 1.0f, LightData, LightAttenuation, Dither, SVPos, SurfaceShadow).xyz;
 #endif // SUBSTRATE_ENABLED
 

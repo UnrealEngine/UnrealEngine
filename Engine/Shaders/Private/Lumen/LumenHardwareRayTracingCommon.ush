@@ -57,7 +57,7 @@ float3 CalcPrevTranslatedWorldPositionFromGPUSceneInstanceIndex(float3 Translate
 
 #ifndef LUMEN_HARDWARE_INLINE_RAYTRACING
 #define LUMEN_HARDWARE_INLINE_RAYTRACING 0
-#endif
+#endif	
 
 #ifndef RECURSIVE_REFRACTION_TRACES
 #define RECURSIVE_REFRACTION_TRACES 0
@@ -722,7 +722,7 @@ FLumenHitLightingMaterial GetLumenHitLightingMaterial(FPackedMaterialClosestHitP
 	}
 	#endif // SUBSTRATE_ENABLED
 
-	LumenMaterial.DiffuseColor = DiffuseAndSubsurfaceColor;
+	LumenMaterial.DiffuseColor = ApplyDiffuseColorBoost(DiffuseAndSubsurfaceColor, DiffuseColorBoost);
 #if SUBSTRATE_ENABLED
 	LumenMaterial.ApproxFullyRoughSpecularColor = SpecularColor; // Match behavior in LumenCardPixelShader.usf
 #else

@@ -11,6 +11,7 @@
 #include "SceneRendering.h"
 #include "RayTracingMaterialHitShaders.h"
 #include "RayTracingTypes.h"
+#include "Lumen/LumenHardwareRayTracingCommon.h"
 
 static TAutoConsoleVariable<int32> CVarRayTracingLightFunction(
 	TEXT("r.RayTracing.LightFunction"),
@@ -478,6 +479,7 @@ class FRayTracingLightingMS : public FGlobalShader
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRayTracingLightGrid, LightDataPacked)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
+		SHADER_PARAMETER_STRUCT_REF(FLumenHardwareRayTracingUniformBufferParameters, LumenHardwareRayTracingUniformBuffer)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -784,6 +786,7 @@ void FDeferredShadingSceneRenderer::SetupRayTracingLightingMissShader(FRHIComman
 	FRayTracingLightingMS::FParameters MissParameters;
 	MissParameters.ViewUniformBuffer = View.ViewUniformBuffer;
 	MissParameters.LightDataPacked = View.RayTracingLightGridUniformBuffer;
+	MissParameters.LumenHardwareRayTracingUniformBuffer = View.LumenHardwareRayTracingUniformBuffer;
 
 	// Allow FRayTracingShaderBindingsWriter
 	// #yuriy-todo: ResourceBinder here appears to only be used to fill OutUniformBuffers. Add a dedicated helper for this? 
