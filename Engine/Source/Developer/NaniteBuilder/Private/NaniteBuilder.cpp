@@ -653,8 +653,6 @@ bool FBuilderModule::Build(
 
 	const bool bIsAssembly = InputAssemblyData != nullptr && InputAssemblyData->IsValid();
 
-	PreprocessMesh( InputMeshData, Settings );
-
 	// NOTE: The fallback is reduced if the base Nanite mesh will also reduce the input. (For assemblies, it's always "reduced" even if
 	// it's not because we can't use only the input mesh data to generate a fallback)
 	const bool bFallbackIsReduced = 

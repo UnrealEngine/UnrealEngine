@@ -95,6 +95,45 @@ static FVector2f GetErrorBounds(
 	return FVector2f( Error.GetMin(), Error.GetMax() );
 }
 
+static int32 GetNumSamples(
+	const FVector3f Barycentrics[3],
+	const FLerpVert& Vert0,
+	const FLerpVert& Vert1,
+	const FLerpVert& Vert2,
+	int32 MaterialIndex,
+	int32 UVIndex,
+	TArrayView< FDisplacementMap > DisplacementMaps )
+{
+	if( DisplacementMaps.IsValidIndex( MaterialIndex ) )
+	{
+		FVector2f UVs[3];
+		for( int k = 0; k < 3; k++ )
+		{
+			UVs[k]  = Vert0.UVs[ UVIndex ] * Barycentrics[k].X;
+			UVs[k] += Vert1.UVs[ UVIndex ] * Barycentrics[k].Y;
+			UVs[k] += Vert2.UVs[ UVIndex ] * Barycentrics[k].Z;
+
+			UVs[k].X *= DisplacementMaps[ MaterialIndex ].SizeX;
+			UVs[k].Y *= DisplacementMaps[ MaterialIndex ].SizeY;
+		}
+
+		FVector2f Edge01 = UVs[1] - UVs[0];
+		FVector2f Edge12 = UVs[2] - UVs[1];
+		FVector2f Edge20 = UVs[0] - UVs[2];
+
+		float MaxEdgeLength = FMath::Sqrt( FMath::Max3(
+			Edge01.SizeSquared(),
+			Edge12.SizeSquared(),
+			Edge20.SizeSquared() ) );
+
+		float AreaInTexels = FMath::Abs( 0.5f * ( Edge01 ^ Edge12 ) );
+
+		return FMath::CeilToInt( FMath::Max( MaxEdgeLength, AreaInTexels ) );
+	}
+
+	return 1;
+}
+
 void TessellateAndDisplace(
 	FMeshBuildVertexData& Verts,
 	TArray< uint32 >& Indexes,
@@ -196,6 +235,21 @@ void TessellateAndDisplace(
 				Displacement0,
 				Displacement1,
 				Displacement2,
+				MaterialIndex,
+				Settings.DisplacementUVChannel,
+				DisplacementMaps );
+		},
+		[&](const FVector3f Barycentrics[3],
+			const FLerpVert& Vert0,
+			const FLerpVert& Vert1,
+			const FLerpVert& Vert2,
+			int32 MaterialIndex )
+		{
+			return GetNumSamples(
+				Barycentrics,
+				Vert0,
+				Vert1,
+				Vert2,
 				MaterialIndex,
 				Settings.DisplacementUVChannel,
 				DisplacementMaps );

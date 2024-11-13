@@ -17,10 +17,12 @@ FAdaptiveTessellator::FAdaptiveTessellator(
 	float		InSampleRate,
 	bool		bCrackFree,
 	FDispFunc	InGetDisplacement,
-	FBoundsFunc	InGetErrorBounds
+	FBoundsFunc	InGetErrorBounds,
+	FNumFunc	InGetNumSamples
 )
 	: GetDisplacement( InGetDisplacement )
 	, GetErrorBounds( InGetErrorBounds )
+	, GetNumSamples( InGetNumSamples )
 	, TargetError( InTargetError * InTargetError )	// squared distance
 	, SampleRate( InSampleRate )
 	, Verts( InVerts )
@@ -411,19 +413,34 @@ void FAdaptiveTessellator::FindSplitBVH( uint32 TriIndex )
 
 			if( ChildNode.ErrorMax > BestError * 1.25f + TargetError )
 			{
-#if 0
-				bool bSmallEnough =
-					LengthSquared( Barycentrics[0], Barycentrics[1], EdgeLengths * EdgeLengths ) < SampleRate * SampleRate &&
-					LengthSquared( Barycentrics[1], Barycentrics[2], EdgeLengths * EdgeLengths ) < SampleRate * SampleRate &&
-					LengthSquared( Barycentrics[2], Barycentrics[0], EdgeLengths * EdgeLengths ) < SampleRate * SampleRate;
-#else
-				float ChildArea = Barycentric::SubtriangleArea( Barycentrics[0], Barycentrics[1], Barycentrics[2], TriArea );
-				bool bSmallEnough = ChildArea < SampleArea * 16.0f;
-#endif
+				int32 NumSamples = 64;
 
-				if( bSmallEnough || ChildNode.Level == 12 || ChildNode.ErrorMax - ChildNode.ErrorMin < TargetError )
+				bool bStopTraversal = ChildNode.Level == 12 || ChildNode.ErrorMax - ChildNode.ErrorMin < TargetError;
+				if( !bStopTraversal )
 				{
-					const int32 NumSamples = FMath::Min( 64, FMath::CeilToInt( ChildArea / SampleArea ) );
+				#if 0
+					bool bSmallEnough =
+						LengthSquared( Barycentrics[0], Barycentrics[1], EdgeLengths * EdgeLengths ) < SampleRate * SampleRate &&
+						LengthSquared( Barycentrics[1], Barycentrics[2], EdgeLengths * EdgeLengths ) < SampleRate * SampleRate &&
+						LengthSquared( Barycentrics[2], Barycentrics[0], EdgeLengths * EdgeLengths ) < SampleRate * SampleRate;
+				#else
+					float ChildArea = Barycentric::SubtriangleArea( Barycentrics[0], Barycentrics[1], Barycentrics[2], TriArea );
+					bool bSmallEnough = ChildArea < SampleArea * 16.0f;
+
+					NumSamples = FMath::Min( NumSamples, FMath::CeilToInt( ChildArea / SampleArea ) );
+				#endif
+
+					bStopTraversal = bSmallEnough;
+				}
+
+				if( !bStopTraversal )
+				{
+					NumSamples = FMath::Min( NumSamples, GetNumSamples( Barycentrics, Vert0, Vert1, Vert2, MaterialIndexes[ TriIndex ] ) );
+					bStopTraversal = NumSamples <= 16;
+				}
+
+				if( bStopTraversal )
+				{
 					for( int32 i = 0; i < NumSamples; i++ )
 					{
 						// Hammersley sequence

@@ -159,6 +159,47 @@ static FVector2f UserGetErrorBounds(
 #endif
 }
 
+static int32 UserGetNumSamples(
+	const FVector3f Barycentrics[3],
+	const FLerpVert& Vert0,
+	const FLerpVert& Vert1,
+	const FLerpVert& Vert2,
+	int32 MaterialIndex,
+	TArrayView< Nanite::FDisplacementMap > DisplacementMaps )
+{
+	// Assume index is constant across triangle
+	int32 DisplacementIndex = FMath::FloorToInt( Vert0.UVs[1].X );
+
+	if( DisplacementMaps.IsValidIndex( DisplacementIndex ) )
+	{
+		FVector2f UVs[3];
+		for( int k = 0; k < 3; k++ )
+		{
+			UVs[k]  = Vert0.UVs[0] * Barycentrics[k].X;
+			UVs[k] += Vert1.UVs[0] * Barycentrics[k].Y;
+			UVs[k] += Vert2.UVs[0] * Barycentrics[k].Z;
+
+			UVs[k].X *= DisplacementMaps[ DisplacementIndex ].SizeX;
+			UVs[k].Y *= DisplacementMaps[ DisplacementIndex ].SizeY;
+		}
+
+		FVector2f Edge01 = UVs[1] - UVs[0];
+		FVector2f Edge12 = UVs[2] - UVs[1];
+		FVector2f Edge20 = UVs[0] - UVs[2];
+
+		float MaxEdgeLength = FMath::Sqrt( FMath::Max3(
+			Edge01.SizeSquared(),
+			Edge12.SizeSquared(),
+			Edge20.SizeSquared() ) );
+
+		float AreaInTexels = FMath::Abs( 0.5f * ( Edge01 ^ Edge12 ) );
+
+		return FMath::CeilToInt( FMath::Max( MaxEdgeLength, AreaInTexels ) );
+	}
+
+	return 1;
+}
+
 bool DisplaceNaniteMesh(
 	const FNaniteDisplacedMeshParams& Parameters,
 	const uint32 NumTextureCoord,
@@ -328,6 +369,20 @@ bool DisplaceNaniteMesh(
 				Displacement0,
 				Displacement1,
 				Displacement2,
+				MaterialIndex,
+				DisplacementMaps );
+		},
+		[&](const FVector3f Barycentrics[3],
+			const FLerpVert& Vert0,
+			const FLerpVert& Vert1,
+			const FLerpVert& Vert2,
+			int32 MaterialIndex )
+		{
+			return UserGetNumSamples(
+				Barycentrics,
+				Vert0,
+				Vert1,
+				Vert2,
 				MaterialIndex,
 				DisplacementMaps );
 		} );

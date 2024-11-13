@@ -37,6 +37,14 @@ class FAdaptiveTessellator
 		int32				// MaterialIndex
 	) >;
 
+	using FNumFunc = TFunctionRef< int32 ( 
+		const FVector3f[3],	// Barycentrics[3],
+		const FLerpVert&,	// Vert0,
+		const FLerpVert&,	// Vert1,
+		const FLerpVert&,	// Vert2,
+		int32				// MaterialIndex
+	) >;
+
 public:
 	NANITEUTILITIES_API FAdaptiveTessellator(
 		TArray< FLerpVert >&	InVerts,
@@ -46,12 +54,14 @@ public:
 		float		InSampleRate,
 		bool		bCrackFree,
 		FDispFunc	InGetDisplacement,
-		FBoundsFunc	InGetErrorBounds
+		FBoundsFunc	InGetErrorBounds,
+		FNumFunc	InGetNumSamples
 	);
 
 protected:
 	FDispFunc	GetDisplacement;
 	FBoundsFunc	GetErrorBounds;
+	FNumFunc	GetNumSamples;
 
 	float	TargetError;
 	float	SampleRate;
