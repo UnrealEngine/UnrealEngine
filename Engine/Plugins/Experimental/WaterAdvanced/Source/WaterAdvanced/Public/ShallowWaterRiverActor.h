@@ -79,6 +79,9 @@ public:
 	TArray<TObjectPtr<AActor>> BottomContourActors;
 
 	UPROPERTY(EditAnywhere, Category = "Collisions")
+	TArray<FName> BottomContourTags;
+
+	UPROPERTY(EditAnywhere, Category = "Collisions")
 	float BottomContourCaptureOffset = 1000.f;
 
 	virtual void PostLoad() override;
