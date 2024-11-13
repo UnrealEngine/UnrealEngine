@@ -32,6 +32,35 @@ EDataValidationResult UInputMappingContext::IsDataValid(FDataValidationContext& 
 }
 #endif	// WITH_EDITOR
 
+bool UInputMappingContext::ShouldFilterMappingByInputMode() const
+{
+	return InputModeFilterOptions != EMappingContextInputModeFilterOptions::DoNotFilter;
+}
+
+FGameplayTagQuery UInputMappingContext::GetInputModeQuery() const
+{
+	switch (InputModeFilterOptions)
+	{
+	case EMappingContextInputModeFilterOptions::UseProjectDefaultQuery:
+		{
+			return GetDefault<UEnhancedInputDeveloperSettings>()->DefaultMappingContextInputModeQuery;	
+		}
+		break;
+	case EMappingContextInputModeFilterOptions::UseCustomQuery:
+		{
+			return InputModeQueryOverride;
+		}
+		break;
+	case EMappingContextInputModeFilterOptions::DoNotFilter:
+	default:
+		{
+			ensureMsgf(false, TEXT("Unexpected filter options %u, returning default"), (uint8)InputModeFilterOptions);
+			return FGameplayTagQuery{};	
+		}
+		break;
+	}
+}
+
 bool UInputMappingContext::ShouldShowInputModeQuery()
 {
 	return GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering;

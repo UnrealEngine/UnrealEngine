@@ -4,6 +4,7 @@
 
 #include "Engine/DeveloperSettingsBackedByCVars.h"
 #include "Engine/PlatformSettings.h"
+#include "GameplayTagContainer.h"
 #include "EnhancedInputDeveloperSettings.generated.h"
 
 class UInputMappingContext;
@@ -122,7 +123,7 @@ public:
 	 * @see IEnhancedInputSubsystemInterface::RebuildControlMappings
 	 * @see UEnhancedPlayerInput::CurrentInputMode
 	 */
-	UPROPERTY(config, EditAnywhere, Category = "Enhanced Input")
+	UPROPERTY(config, EditAnywhere, Category = "Enhanced Input|Input Modes")
 	uint8 bEnableInputModeFiltering : 1;
 	
 	/** If true, then the world subsystem will be created. */
@@ -135,4 +136,16 @@ public:
  	 */
 	UPROPERTY(config, EditAnywhere, Category = "Enhanced Input|World Subsystem", meta=(editCondition = "bEnableWorldSubsystem", ConsoleVariable="EnhancedInput.bShouldLogAllWorldSubsystemInputs"))
 	uint8 bShouldLogAllWorldSubsystemInputs : 1;
+
+	/**
+	 * This value will be used to populate the default InputModeQuery on Input Mapping Contexts.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Enhanced Input|Input Modes", meta = (EditCondition="bEnableInputModeFiltering"))
+	FGameplayTagQuery DefaultMappingContextInputModeQuery;
+
+	/**
+	 * The default input mode which will be set when a UEnhancedPlayerInput object is created.
+	 */
+	UPROPERTY(config, EditAnywhere, Category = "Enhanced Input|Input Modes", meta = (EditCondition="bEnableInputModeFiltering"))
+	FGameplayTagContainer DefaultInputMode;
 };

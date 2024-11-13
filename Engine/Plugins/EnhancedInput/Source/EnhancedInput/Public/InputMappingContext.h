@@ -12,6 +12,33 @@ struct FKey;
 class UInputAction;
 
 /**
+ * Options for an input mapping context being filtered based on the current input mode of the player.
+ */
+UENUM()
+enum class EMappingContextInputModeFilterOptions : uint8
+{
+	/**
+	 * This mapping context should use the project's default input mode query.
+	 * 
+	 * @see UEnhancedInputDeveloperSettings::DefaultMappingContextInputModeQuery
+	 * 
+	 * (Project Settings -> Engine -> Enhanced Input -> Input Modes)
+	 */
+	UseProjectDefaultQuery,
+
+	/**
+	 * This mapping context should use a custom input mode query instead of the project default.
+	 */
+	UseCustomQuery,
+
+	/**
+	 * This Input mapping context should not be filtered based on the current mode, effectively ignoring
+	 * the current mode.
+	 */
+	DoNotFilter
+};
+
+/**
 * UInputMappingContext : A collection of key to action mappings for a specific input context
 * Could be used to:
 *	Store predefined controller mappings (allow switching between controller config variants). TODO: Build a system allowing redirects of UInputMappingContexts to handle this.
@@ -35,34 +62,48 @@ public:
 	virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif
 
-	/**
-	 * If true, then the InputModeQuery must match the current input mode in order for these mappings to be processed.
-	 * If false, then the mappings on this context will not be filtered by the input mode.
-	 * 
-	 * @Note: bEnableInputModeFiltering must be enabled in the UEnhancedInputDeveloperSettings for this to be considered.
-	 */
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Input Modes", meta = (EditCondition="ShouldShowInputModeQuery()"))
-	bool bFilterMappingsByQuery = false;
+protected:
 	
 	/**
-	 * Tag Query which will be matched against the current Enhanced Input Subsystem's input mode. 
+     * Defines how this input mapping context should be filtered based on the current input mode. 
+     *
+     * Default is Use Project Default Query.
+     * 
+     * @Note: bEnableInputModeFiltering must be enabled in the UEnhancedInputDeveloperSettings for this to be considered.
+     */
+    UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Input Modes", meta = (EditCondition="ShouldShowInputModeQuery()"))
+	EMappingContextInputModeFilterOptions InputModeFilterOptions = EMappingContextInputModeFilterOptions::UseProjectDefaultQuery;
+	
+	/**
+	 * Tag Query which will be matched against the current Enhanced Input Subsystem's input mode if bOverrideProjectDefaultInputMode is true. 
 	 *
 	 * If this tag query does not match with the current input mode tag container, then the mappings
 	 * will not be processed.
 	 *
 	 * @Note: bEnableInputModeFiltering must be enabled in the UEnhancedInputDeveloperSettings for this to be considered.
 	 */
-	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Input Modes", meta = (EditCondition="bFilterMappingsByQuery && ShouldShowInputModeQuery()"))
-	FGameplayTagQuery InputModeQuery;
+	UPROPERTY(config, BlueprintReadOnly, EditAnywhere, Category = "Input Modes", meta = (EditConditionHides, EditCondition="ShouldShowInputModeQuery() && InputModeFilterOptions == EMappingContextInputModeFilterOptions::UseCustomQuery"))
+	FGameplayTagQuery InputModeQueryOverride;
 
+public:
+
+	/**
+	* @return True if this mapping context should be filtered based on the current input mode.
+	*/
+	bool ShouldFilterMappingByInputMode() const;
+
+	/**
+	 * @return The tag query which should be used when deciding whether this mapping context should be filterd
+	 * out based on the current input mode or not. 
+	 */
+	FGameplayTagQuery GetInputModeQuery() const;
+	
 	// Localized context descriptor
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = "Description", DisplayName = "Description")
 	FText ContextDescription;
 
 	friend class FInputContextDetails;
 	friend class FActionMappingsNodeBuilderEx;
-
-public:
 
 	UFUNCTION()
 	static bool ShouldShowInputModeQuery();

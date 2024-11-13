@@ -807,7 +807,6 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 	
 	const FGameplayTagContainer& CurrentInputMode = PlayerInput->GetCurrentInputMode();
 	const bool bInputModeFilteringEnabled = GetDefault<UEnhancedInputDeveloperSettings>()->bEnableInputModeFiltering;
-	const bool bIsCurrentInputModeEmpty = CurrentInputMode.IsEmpty();
 	
 	// Clear existing mappings, but retain the mapping array for later processing
 	TArray<FEnhancedActionKeyMapping> OldMappings(MoveTemp(PlayerInput->EnhancedActionMappings));
@@ -879,8 +878,8 @@ void IEnhancedInputSubsystemInterface::RebuildControlMappings()
 		// Check if this mapping context can be applied in our current input mode on the player
 		// If it can't, then we will not process its mappings..
 		if (bInputModeFilteringEnabled &&
-			MappingContext->bFilterMappingsByQuery &&
-			!MappingContext->InputModeQuery.Matches(CurrentInputMode))
+			MappingContext->ShouldFilterMappingByInputMode() &&
+			!MappingContext->GetInputModeQuery().Matches(CurrentInputMode))
 		{
 			UE_LOG(LogEnhancedInput, Log, TEXT("[%hs] Not applying mappings from IMC '%s' because it does not meet the requirements of the current input mode '%s'"),
 				__func__, *GetNameSafe(MappingContext), *CurrentInputMode.ToString());

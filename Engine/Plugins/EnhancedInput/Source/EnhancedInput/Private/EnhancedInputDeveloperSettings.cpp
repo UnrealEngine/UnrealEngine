@@ -35,4 +35,6 @@ UEnhancedInputDeveloperSettings::UEnhancedInputDeveloperSettings(const FObjectIn
 	, bShouldLogAllWorldSubsystemInputs(false)
 {
 	PlatformSettings.Initialize(UEnhancedInputPlatformSettings::StaticClass());
+	DefaultMappingContextInputModeQuery = FGameplayTagQuery::BuildQuery(FGameplayTagQueryExpression().AllTagsMatch().AddTag(UE::EnhancedInput::InputMode_Default));
+	DefaultInputMode = FGameplayTagContainer(UE::EnhancedInput::InputMode_Default);
 }

@@ -34,6 +34,11 @@ namespace UE
 	}
 }
 
+namespace UE::EnhancedInput
+{
+	UE_DEFINE_GAMEPLAY_TAG_COMMENT(InputMode_Default, "EnhancedInput.Modes.Default", "The default input mode for Enhanced Input");	
+}
+
 UEnhancedPlayerInput::UEnhancedPlayerInput()
 	: Super()
 	, bIsFlushingInputThisFrame(false)
@@ -46,9 +51,14 @@ UEnhancedPlayerInput::UEnhancedPlayerInput()
 		return;
 	}
 
+	const UEnhancedInputDeveloperSettings* Settings = GetDefault<UEnhancedInputDeveloperSettings>();
+	check(Settings);
+	
+	CurrentInputMode = Settings->DefaultInputMode;
+
 	if (UE::Input::EnableDefaultMappingContexts)
 	{
-		for (const FDefaultContextSetting& DefaultContext : GetDefault<UEnhancedInputDeveloperSettings>()->DefaultMappingContexts)
+		for (const FDefaultContextSetting& DefaultContext : Settings->DefaultMappingContexts)
 		{
 			if (const UInputMappingContext* IMC = DefaultContext.InputMappingContext.LoadSynchronous())
 			{

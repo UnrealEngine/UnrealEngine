@@ -5,6 +5,7 @@
 #include "GameFramework/PlayerInput.h"
 #include "InputAction.h"
 #include "GameplayTagContainer.h"
+#include "NativeGameplayTags.h"
 
 #include "EnhancedPlayerInput.generated.h"
 
@@ -19,6 +20,15 @@ class UEnhancedInputUserSettings;
 enum class ETriggerEventInternal : uint8;
 enum class EKeyEvent : uint8;
 class UInputMappingContext;
+
+namespace UE::EnhancedInput
+{
+	/**
+	 * The default input mode of Enhanced Input. Every Input Mapping Context will it's default filtering query set to
+	 * check for this exact tag. 
+	 */
+	ENHANCEDINPUT_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(InputMode_Default);
+};
 
 // ContinuouslyInjectedInputs Map is not managed.
 // Continuous input injections seem to be getting garbage collected and
