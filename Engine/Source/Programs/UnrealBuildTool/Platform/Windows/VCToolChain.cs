@@ -200,9 +200,9 @@ namespace UnrealBuildTool
 			Arguments.Add($"@{Utils.MakePathSafeToUseWithCommandLine(ResponseFileString)}");
 		}
 
-		public static void AddSourceFile(List<string> Arguments, FileItem SourceFile)
+		public static void AddSourceFile(List<string> Arguments, FileItem SourceFile, CppRootPaths? RootPaths)
 		{
-			string SourceFileString = NormalizeCommandLinePath(SourceFile);
+			string SourceFileString = NormalizeCommandLinePath(SourceFile, RootPaths);
 			Arguments.Add(Utils.MakePathSafeToUseWithCommandLine(SourceFileString));
 		}
 

@@ -543,7 +543,7 @@ namespace UnrealBuildTool
 
 			if (SourceFile != null)
 			{
-				VCToolChain.AddSourceFile(Arguments, SourceFile);
+				VCToolChain.AddSourceFile(Arguments, SourceFile, rootPaths);
 			}
 
 			foreach (FileItem AdditionalRsp in AdditionalResponseFiles)
