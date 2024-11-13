@@ -1236,6 +1236,43 @@ struct CUSTOMIZABLEOBJECT_API FMutableMeshComponentData
 };
 
 
+
+/** Strongly typed index for the index of a component in a UCustomizableObject. */
+USTRUCT()
+struct FCustomizableObjectComponentIndex
+{
+	GENERATED_BODY()
+
+private:
+
+	int32 Index = 0;
+
+public:
+
+	explicit inline FCustomizableObjectComponentIndex(int32 InIndex=0)
+		: Index(InIndex)
+	{
+	}
+
+	inline void Invalidate()
+	{
+		Index = INDEX_NONE;
+	}
+
+	inline bool IsValid() const
+	{
+		return Index != INDEX_NONE;
+	}
+
+	inline int32 GetValue() const
+	{
+		return Index;
+	}
+
+	inline bool operator==(const FCustomizableObjectComponentIndex&) const = default;
+};
+
+
 UCLASS()
 class CUSTOMIZABLEOBJECT_API UCustomizableObjectPrivate : public UObject
 {
@@ -1400,6 +1437,8 @@ public:
 #endif
 
 	void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion);
+
+	FName GetComponentName(FCustomizableObjectComponentIndex ObjectComponentIndex) const;
 	
 	/** Cache of generated SkeletalMeshes */
 	FMeshCache MeshCache;

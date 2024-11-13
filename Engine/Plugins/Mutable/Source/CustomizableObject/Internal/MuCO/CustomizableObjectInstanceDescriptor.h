@@ -18,6 +18,7 @@ class UCustomizableObject;
 class UCustomizableObjectInstance;
 class FDescriptorHash;
 class FMutableUpdateCandidate;
+struct FCustomizableObjectComponentIndex;
 
 typedef TMap<const UCustomizableObjectInstance*, FMutableUpdateCandidate> FMutableInstanceUpdateMap;
 

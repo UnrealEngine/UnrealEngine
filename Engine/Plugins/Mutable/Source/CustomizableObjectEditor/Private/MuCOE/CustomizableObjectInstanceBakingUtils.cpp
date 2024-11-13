@@ -437,7 +437,7 @@ bool BakeCustomizableObjectInstance(
 	const int32 NumObjectComponents = InstanceCO->GetComponentCount();
 	for (int32 ObjectComponentIndex = 0; ObjectComponentIndex < NumObjectComponents; ++ObjectComponentIndex)
 	{
-		FName ComponentName = InstanceCO->GetComponentName(FCustomizableObjectComponentIndex(ObjectComponentIndex));
+		FName ComponentName = InstanceCO->GetPrivate()->GetComponentName(FCustomizableObjectComponentIndex(ObjectComponentIndex));
 		USkeletalMesh* Mesh = InInstance.GetComponentMeshSkeletalMesh(ComponentName);
 
 		if (!Mesh)

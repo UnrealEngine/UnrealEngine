@@ -135,7 +135,7 @@ void SCustomizableObjecEditorTextureAnalyzer::FillTextureAnalyzerTable(UCustomiz
 
 		for (int32 ObjectComponentIndex = 0; ObjectComponentIndex < CustomizableObject->GetComponentCount(); ++ObjectComponentIndex)
 		{
-			const FName ComponentName = CustomizableObject->GetComponentName(FCustomizableObjectComponentIndex(ObjectComponentIndex));
+			const FName ComponentName = CustomizableObject->GetPrivate()->GetComponentName(FCustomizableObjectComponentIndex(ObjectComponentIndex));
 			
 			if (const USkeletalMesh* SkeletalMesh = PreviewInstance->GetComponentMeshSkeletalMesh(ComponentName))
 			{

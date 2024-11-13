@@ -108,7 +108,7 @@ void FLogBenchmarkUtil::GetInstancesStats(int32& OutNumInstances, int32& OutNumB
 		UCustomizableObject* CO = Instance->GetCustomizableObject();
 		if (CO)
 		{
-			TSet<FName> InstanceComponents = Instance->GetComponents();
+			TArray<FName> InstanceComponents = Instance->GetComponentNames();
 			for (FName ComponentName: InstanceComponents)
 			{
 				if (Instance->GetComponentMeshSkeletalMesh(ComponentName))
@@ -321,7 +321,7 @@ void FLogBenchmarkUtil::FinishUpdateMesh(const TSharedRef<FUpdateContextPrivate>
 	uint32 TriangleCount = 0;	
 	for (int32 ComponentIndex = 0; ComponentIndex < Object->GetComponentCount(); ComponentIndex++)
 	{
-		const FName ComponentName = Object->GetComponentName(FCustomizableObjectComponentIndex(ComponentIndex));
+		const FName ComponentName = Object->GetPrivate()->GetComponentName(FCustomizableObjectComponentIndex(ComponentIndex));
 		
 		// Process the generated components (not null)
 		if (const USkeletalMesh* InstanceSkeletalMesh = Instance->GetComponentMeshSkeletalMesh(ComponentName))

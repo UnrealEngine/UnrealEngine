@@ -109,7 +109,7 @@ void FCustomizableObjectInstanceUpdateUtility::OnInstanceUpdateResult(const FUpd
 
 		UCustomizableObject* CO = Instance->GetCustomizableObject();
 
-		TSet<FName> InstanceComponents = Instance->GetComponents();
+		TArray<FName> InstanceComponents = Instance->GetComponentNames();
 		for (FName ComponentName : InstanceComponents)
 		{
 			TStrongObjectPtr<USkeletalMeshComponent> SkeletalComponent = TStrongObjectPtr(NewObject<USkeletalMeshComponent>());

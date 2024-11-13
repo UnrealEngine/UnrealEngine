@@ -104,8 +104,9 @@ private:
 	TObjectPtr<UCustomizableObjectInstance> UsedCustomizableObjectInstance;
 
 	// If no CustomizableSkeletalComponent is associated, this Index will be used
+	// DEPRECATED
 	UPROPERTY()
-	FCustomizableObjectComponentIndex UsedComponentIndex_DEPRECATED;
+	int32 UsedComponentIndex;
 
 	/** Only used if the UsedComponentIndex is INDEX_NONE. */
 	UPROPERTY()

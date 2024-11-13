@@ -52,7 +52,7 @@ void UCustomizableObjectInstanceFactory::PostSpawnActor(UObject* Asset, AActor* 
 
 	for (int32 ObjectComponentIndex = 0; ObjectComponentIndex < Object->GetComponentCount(); ++ObjectComponentIndex)
 	{
-		const FName& ComponentName = Object->GetComponentName(FCustomizableObjectComponentIndex(ObjectComponentIndex));
+		const FName& ComponentName = Object->GetPrivate()->GetComponentName(FCustomizableObjectComponentIndex(ObjectComponentIndex));
 		
 		USkeletalMesh* SkeletalMesh = Instance->GetComponentMeshSkeletalMesh(ComponentName);
 		if (!SkeletalMesh)
@@ -121,7 +121,7 @@ bool UCustomizableObjectInstanceFactory::CanCreateActorFrom(const FAssetData& As
     {
         if (UCustomizableObjectInstance* CustomizableObjectInstance = Cast<UCustomizableObjectInstance>(AssetData.GetAsset()))
         {
-			TSet<FName> ComponentNames = CustomizableObjectInstance->GetComponents();
+			TArray<FName> ComponentNames = CustomizableObjectInstance->GetComponentNames();
 
 			// If there is a valid component with skeletal mesh
 			// TODO: This is not accurate in the future, if we have components that have grooms or clothing instead.

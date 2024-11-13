@@ -1461,11 +1461,11 @@ int32 UCustomizableObject::GetComponentCount() const
 }
 
 
-FName UCustomizableObject::GetComponentName(FCustomizableObjectComponentIndex ObjectComponentIndex) const
+FName UCustomizableObjectPrivate::GetComponentName(FCustomizableObjectComponentIndex ObjectComponentIndex) const
 {
-	if (IsCompiled())
+	if (GetPublic()->IsCompiled())
 	{
-		const TArray<FName>& ComponentNames = GetPrivate()->GetModelResources().ComponentNamesPerObjectComponent;
+		const TArray<FName>& ComponentNames = GetModelResources().ComponentNamesPerObjectComponent;
 		if (ComponentNames.IsValidIndex(ObjectComponentIndex.GetValue()))
 		{
 			return ComponentNames[ObjectComponentIndex.GetValue()];
@@ -1473,6 +1473,12 @@ FName UCustomizableObject::GetComponentName(FCustomizableObjectComponentIndex Ob
 	}
 
 	return NAME_None;
+}
+
+
+FName UCustomizableObject::GetComponentName(int32 ComponentIndex) const
+{
+	return GetPrivate()->GetComponentName(FCustomizableObjectComponentIndex(ComponentIndex));
 }
 
 

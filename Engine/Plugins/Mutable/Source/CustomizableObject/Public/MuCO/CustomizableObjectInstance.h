@@ -30,7 +30,7 @@ struct FGameplayTagContainer;
 struct FPropertyChangedEvent;
 struct FTexturePlatformData;
 struct FMutableModelImageProperties;
-
+struct FCustomizableObjectComponentIndex;
 
 /**
  * Represents what kind of saving procedure was performed to save the package
@@ -587,9 +587,9 @@ public:
 	// ------------------------------------------------------------
 
 	/** Return the list of names of components generated for this instance. 
-	* This only has values when the instaance has been completely generated. 
-	*/
-	TSet<FName> GetComponents() const;
+	* This only has values when the instance has been completely generated. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
+	TArray<FName> GetComponentNames() const;
 
 	// ------------------------------------------------------------
 

@@ -7273,9 +7273,9 @@ bool UCustomizableObjectInstance::HasAnyParameters() const
 }
 
 
-TSet<FName> UCustomizableObjectInstance::GetComponents() const
+TArray<FName> UCustomizableObjectInstance::GetComponentNames() const
 {
-	TSet<FName> GeneratedComponents;
+	TArray<FName> GeneratedComponents;
 
 	// For now, the instances don't really hold a direct array of generated components FNames. 
 	// They can be identified with the ones having a valid SkeletalMesh in the SkeletalMeshes array, but this will 
@@ -7403,7 +7403,7 @@ void UCustomizableObjectInstance::ForEachAnimInstance(int32 ObjectComponentIndex
 	UCustomizableObject* CO = GetCustomizableObject();
 	if (CO)
 	{
-		FName ComponentName = CO->GetComponentName(FCustomizableObjectComponentIndex(ObjectComponentIndex));
+		FName ComponentName = CO->GetPrivate()->GetComponentName(FCustomizableObjectComponentIndex(ObjectComponentIndex));
 		MutablePrivate::InternalForEachAnimInstance<>(GetPrivate(), ComponentName, Delegate);
 	}
 }
@@ -7415,7 +7415,7 @@ void UCustomizableObjectInstance::ForEachAnimInstance(int32 ObjectComponentIndex
 	UCustomizableObject* CO = GetCustomizableObject();
 	if (CO)
 	{
-		FName ComponentName = CO->GetComponentName(FCustomizableObjectComponentIndex(ObjectComponentIndex));
+		FName ComponentName = CO->GetPrivate()->GetComponentName(FCustomizableObjectComponentIndex(ObjectComponentIndex));
 		MutablePrivate::InternalForEachAnimInstance<>(GetPrivate(), ComponentName, Delegate);
 	}
 }
