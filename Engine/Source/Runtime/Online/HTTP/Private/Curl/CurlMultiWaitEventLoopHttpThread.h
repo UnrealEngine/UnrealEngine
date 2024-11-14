@@ -9,6 +9,7 @@
 
 #include "EventLoopHttpThread.h"
 #include "EventLoop/EventLoop.h"
+#include "EventLoop/BSDSocket/EventLoopNotifier.h"
 #include "Templates/Function.h"
 
 #if PLATFORM_MICROSOFT
@@ -67,6 +68,7 @@ private:
 	UE::EventLoop::IEventLoop& EventLoop;
 	FParams Params;
 	int32 EmptySequentialWaitCount;
+	FEventLoopNotifier EventLoopNotifier;
 };
 
 class FCurlMultiWaitEventLoopHttpThread

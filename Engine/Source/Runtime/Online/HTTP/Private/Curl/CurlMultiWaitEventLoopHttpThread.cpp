@@ -26,16 +26,23 @@ FCurlMultiWaitIOManager::FCurlMultiWaitIOManager(UE::EventLoop::IEventLoop& InEv
 
 bool FCurlMultiWaitIOManager::Init()
 {
+	if (!ensure(EventLoopNotifier.Init()))
+	{
+		UE_LOG(LogHttp, Warning, TEXT("Socket notifier init failed, multi-wait eventloop performance may degrade!"));
+	}
+
 	check(Params.ProcessCurlRequests);
 	return true;
 }
 
 void FCurlMultiWaitIOManager::Shutdown()
 {
+	EventLoopNotifier.Shutdown();
 }
 
 void FCurlMultiWaitIOManager::Notify()
 {
+	EventLoopNotifier.Notify();
 }
 
 void FCurlMultiWaitIOManager::Poll(FTimespan WaitTime)
@@ -50,30 +57,49 @@ void FCurlMultiWaitIOManager::Poll(FTimespan WaitTime)
 
 	Params.ProcessCurlRequests();
 
-	// The maximum wait time affects how quickly new requests are started / canceled.
-	// Todo: add early wakeup handling.
-	const FTimespan MaxWaitTime = FTimespan::FromMilliseconds(10);
-	FTimespan CurrentWaitTime = FMath::Min(WaitTime, MaxWaitTime);
-
-	// A call to curl_multi_wait will return immediately with no FDs set when a timer is fired or
-	// when there are no sockets being handled. When it returns early the first time assume that a
-	// timer has fired. On the second iteration assume that no FDs are set and instead sleep for
-	// the duration.
-	if (EmptySequentialWaitCount > 1)
+	int32 FileDescriptorRead = EventLoopNotifier.GetFileDescriptorRead();
+	if (FileDescriptorRead != INVALID_SOCKET)
 	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlMultiWaitIOManager_Poll_Sleep);
-		FPlatformProcess::SleepNoStats(CurrentWaitTime.GetTotalSeconds());
-		EmptySequentialWaitCount = 0;
+		struct curl_waitfd EarlyWakeUpWait;
+		EarlyWakeUpWait.fd = FileDescriptorRead;
+		EarlyWakeUpWait.events = CURL_WAIT_POLLIN; /* wait for input */
+		EarlyWakeUpWait.revents = 0; /* clear it */
+
+		const int64 TimeoutMs = FMath::RoundToPositiveInfinity(WaitTime.GetTotalMilliseconds());
+		int NumFDs = 0;
+
+		CheckMultiCodeOk(curl_multi_wait(Params.MultiHandle, &EarlyWakeUpWait, 1, TimeoutMs, &NumFDs));
+		if (EarlyWakeUpWait.revents > 0)
+		{
+			EventLoopNotifier.Clear();
+		}
 	}
 	else
 	{
-		QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlMultiWaitIOManager_Poll_MultiWait);
-		const int64 TimeoutMs = FMath::RoundToPositiveInfinity(WaitTime.GetTotalMilliseconds());
-		int NumFDs = 0;
-		CheckMultiCodeOk(curl_multi_wait(Params.MultiHandle, nullptr, 0, TimeoutMs, &NumFDs));
+		// The maximum wait time affects how quickly new requests are started / canceled.
+		const FTimespan MaxWaitTime = FTimespan::FromMilliseconds(10);
+		FTimespan CurrentWaitTime = FMath::Min(WaitTime, MaxWaitTime);
 
-		// Track how many sequential calls had no FDs set.
-		EmptySequentialWaitCount = (NumFDs != 0) ? 0 : ++EmptySequentialWaitCount;
+		// A call to curl_multi_wait will return immediately with no FDs set when a timer is fired or
+		// when there are no sockets being handled. When it returns early the first time assume that a
+		// timer has fired. On the second iteration assume that no FDs are set and instead sleep for
+		// the duration.
+		if (EmptySequentialWaitCount > 1)
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlMultiWaitIOManager_Poll_Sleep);
+			FPlatformProcess::SleepNoStats(CurrentWaitTime.GetTotalSeconds());
+			EmptySequentialWaitCount = 0;
+		}
+		else
+		{
+			QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlMultiWaitIOManager_Poll_MultiWait);
+			const int64 TimeoutMs = FMath::RoundToPositiveInfinity(WaitTime.GetTotalMilliseconds());
+			int NumFDs = 0;
+			CheckMultiCodeOk(curl_multi_wait(Params.MultiHandle, nullptr, 0, TimeoutMs, &NumFDs));
+
+			// Track how many sequential calls had no FDs set.
+			EmptySequentialWaitCount = (NumFDs != 0) ? 0 : ++EmptySequentialWaitCount;
+		}
 	}
 }
 

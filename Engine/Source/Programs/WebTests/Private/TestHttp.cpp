@@ -40,6 +40,7 @@
 extern TAutoConsoleVariable<bool> CVarHttpInsecureProtocolEnabled;
 extern TAutoConsoleVariable<bool> CVarHttpRetrySystemNonGameThreadSupportEnabled;
 extern TAutoConsoleVariable<int32> CVarHttpMaxConcurrentRequests;
+extern TAutoConsoleVariable<int32> CVarHttpEventLoopEnableChance;
 extern TAutoConsoleVariable<FString> CVarHttpUrlPatternsToMockFailure;
 
 class FMockHttpModule : public FHttpModule
@@ -113,8 +114,11 @@ public:
 		, WebServerHttpPort(8000)
 		, bRunHeavyTests(false)
 		, bRetryEnabled(true)
+		, bEventLoopEnabled(true)
 	{
 		ParseSettingsFromCommandLine();
+
+		CVarHttpEventLoopEnableChance->Set(bEventLoopEnabled ? 100 : 0);
 
 		bRetryEnabled &= CVarHttpRetrySystemNonGameThreadSupportEnabled.GetValueOnAnyThread();
 
@@ -157,6 +161,7 @@ public:
 		FParse::Value(FCommandLine::Get(), TEXT("web_server_ip="), WebServerIp);
 		FParse::Bool(FCommandLine::Get(), TEXT("run_heavy_tests="), bRunHeavyTests);
 		FParse::Bool(FCommandLine::Get(), TEXT("retry_enabled="), bRetryEnabled);
+		FParse::Bool(FCommandLine::Get(), TEXT("eventloop_enabled="), bEventLoopEnabled);
 		FParse::Value(FCommandLine::Get(), TEXT("web_server_unix_socket="), WebServerUnixSocket);
 	}
 
@@ -192,6 +197,7 @@ public:
 	FMockHttpModule* HttpModule = nullptr;
 	bool bRunHeavyTests;
 	bool bRetryEnabled;
+	bool bEventLoopEnabled;
 	FHttpTestLogLevelInitializer HttpTestLogLevelInitializer;
 	TSharedPtr<FMockRetryManager> HttpRetryManager;
 };
@@ -926,15 +932,98 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can run parallel stream downloa
 	}
 }
 
-TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 32 bits", HTTP_TAG)
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can early wake up when adding new request", HTTP_TAG)
+{
+	const double StartTime = FPlatformTime::Seconds();
+
+	// First request will wait for a long time before receiving any update
+	TSharedRef<IHttpRequest> HttpRequestSlow = FHttpModule::Get().CreateRequest();
+	HttpRequestSlow ->SetURL(UrlStreamDownload(1, HTTP_TEST_TIMEOUT_CHUNK_SIZE, /*ChunkLatency=*/3));
+	HttpRequestSlow->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
+
+	HttpRequestSlow->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequestSlow, FHttpResponsePtr HttpResponse, bool bSucceeded)
+	{
+		CHECK(!bSucceeded);
+	});
+	HttpRequestSlow->ProcessRequest();
+
+	FPlatformProcess::Sleep(1);
+
+	// Second request will complete immediately
+	TSharedRef<IHttpRequest> HttpRequestFast = FHttpModule::Get().CreateRequest();
+	HttpRequestFast->SetURL(UrlStreamDownload(3, HTTP_TEST_TIMEOUT_CHUNK_SIZE, /*ChunkLatency=*/ 0));
+	HttpRequestFast->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
+	HttpRequestFast->OnProcessRequestComplete().BindLambda([StartTime, HttpRequestSlow](FHttpRequestPtr HttpRequestFast, FHttpResponsePtr HttpResponse, bool bSucceeded)
+	{
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+
+		const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
+		CHECK(DurationInSeconds < 2.0f);
+
+		CHECK(HttpRequestSlow->GetStatus() == EHttpRequestStatus::Processing);
+		HttpRequestSlow->CancelRequest();
+	});
+	HttpRequestFast->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can run a lot of small download requests with good performance", HTTP_TAG)
 {
 	if (!bRunHeavyTests)
 	{
 		return;
 	}
 
+	const double StartTime = FPlatformTime::Seconds();
+
+	int32 NumRequests = 10000;
+	FEvent* Event = FPlatformProcess::GetSynchEventFromPool(true);
+
+	std::atomic<int32> RunningRequests = 0;
+	for (int32 i = 0; i < NumRequests; ++i)
+	{
+		TSharedRef<IHttpRequest> HttpRequest = FHttpModule::Get().CreateRequest();
+		HttpRequest->SetURL(UrlStreamDownload(3, HTTP_TEST_TIMEOUT_CHUNK_SIZE, /*ChunkLatency=*/ 0));
+		HttpRequest->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
+
+		HttpRequest->OnProcessRequestComplete().BindLambda([Event, &RunningRequests](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
+		{
+			CHECK(bSucceeded);
+			REQUIRE(HttpResponse != nullptr);
+			CHECK(HttpResponse->GetResponseCode() == 200);
+			--RunningRequests;
+		});
+
+		// Add requests constantly to validate early wake up performance instead of adding all at beginning
+		while (RunningRequests > 20)
+		{
+			FPlatformProcess::Sleep(0.0f);
+		}
+
+		++RunningRequests;
+		HttpRequest->ProcessRequest();
+	}
+
+	WaitUntilAllHttpRequestsComplete();
+
+	const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
+
+	UE_LOG(LogHttp, Log, TEXT("%d small download requests spent %.2fs to complete!"), NumRequests, DurationInSeconds);
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 32 bits with good performance", HTTP_TAG)
+{
+	if (!bRunHeavyTests)
+	{
+		return;
+	}
+
+	const double StartTime = FPlatformTime::Seconds();
+
 	// 5 * 1024 * 1024 * 1024 BYTES = 5368709120 BYTES = 5 GB
-	uint64 Chunks = 5 * 1024;
+	uint64 DataSizeInGB = 5;
+	uint64 Chunks = DataSizeInGB * 1024;
 	uint64 ChunkSize = 1024 * 1024;
 
 	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
@@ -957,6 +1046,12 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 3
 		CHECK(HttpResponse->GetResponseCode() == 200);
 	});
 	HttpRequest->ProcessRequest();
+
+	WaitUntilAllHttpRequestsComplete();
+
+	const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
+
+	UE_LOG(LogHttp, Log, TEXT("%d GB of big download request spent %.2fs to complete!"), DataSizeInGB, DurationInSeconds);
 }
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http upload from memory", HTTP_TAG)

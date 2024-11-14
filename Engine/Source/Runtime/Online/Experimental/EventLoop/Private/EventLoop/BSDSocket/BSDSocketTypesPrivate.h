@@ -42,6 +42,10 @@ typedef int32 SOCKLEN;
 #include <netinet/tcp.h>
 #endif // PLATFORM_HAS_BSD_SOCKET_FEATURE_NODELAY
 
+#if HAS_EVENTLOOP_NOTIFIER_EVENTFD && !HAS_PLATFORM_EVENTLOOP_NOTIFIER_EVENTFD
+#include <sys/eventfd.h>
+#endif // HAS_EVENTLOOP_NOTIFIER_EVENTFD
+
 #define ioctlsocket ioctl
 #endif // HAS_EVENTLOOP_PLATFORM_BSD_SOCKET_HEADER
 
