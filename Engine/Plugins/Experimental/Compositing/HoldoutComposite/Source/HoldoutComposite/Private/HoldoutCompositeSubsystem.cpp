@@ -71,13 +71,13 @@ void UHoldoutCompositeSubsystem::RegisterPrimitive(UPrimitiveComponent* InPrimit
 	RegisterPrimitives(PrimitiveComponents, bInHoldoutState);
 }
 
-void UHoldoutCompositeSubsystem::RegisterPrimitives(TArrayView<UPrimitiveComponent*> InPrimitiveComponents, bool bInHoldoutState)
+void UHoldoutCompositeSubsystem::RegisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, bool bInHoldoutState)
 {
 	const bool bValidSettings = ValidateProjectSettings();
 
 	if (bValidSettings && HoldoutCompositeViewExtension.IsValid())
 	{
-		HoldoutCompositeViewExtension->RegisterPrimitives_GameThread(MoveTemp(InPrimitiveComponents), bInHoldoutState);
+		HoldoutCompositeViewExtension->RegisterPrimitives_GameThread(InPrimitiveComponents, bInHoldoutState);
 	}
 }
 
@@ -88,15 +88,15 @@ void UHoldoutCompositeSubsystem::UnregisterPrimitive(UPrimitiveComponent* InPrim
 	UnregisterPrimitives(PrimitiveComponents, bInHoldoutState);
 }
 
-void UHoldoutCompositeSubsystem::UnregisterPrimitives(TArrayView<UPrimitiveComponent*> InPrimitiveComponents, bool bInHoldoutState)
+void UHoldoutCompositeSubsystem::UnregisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, bool bInHoldoutState)
 {
 	if (HoldoutCompositeViewExtension.IsValid())
 	{
-		HoldoutCompositeViewExtension->UnregisterPrimitives_GameThread(MoveTemp(InPrimitiveComponents), bInHoldoutState);
+		HoldoutCompositeViewExtension->UnregisterPrimitives_GameThread(InPrimitiveComponents, bInHoldoutState);
 	}
 }
 
-void UHoldoutCompositeSubsystem::SetCompositePostProcessMaterials(TArray<UMaterialInterface*> InMaterials)
+void UHoldoutCompositeSubsystem::SetCompositePostProcessMaterials(const TArray<UMaterialInterface*>& InMaterials)
 {
 	if (HoldoutCompositeViewExtension.IsValid())
 	{
@@ -109,6 +109,22 @@ void UHoldoutCompositeSubsystem::ResetCompositePostProcessMaterials()
 	if (HoldoutCompositeViewExtension.IsValid())
 	{
 		HoldoutCompositeViewExtension->ResetCompositePostProcessMaterials_GameThread();
+	}
+}
+
+void UHoldoutCompositeSubsystem::OverrideCompositeSettings(const FHoldoutCompositeSettings& InSettings)
+{
+	if (HoldoutCompositeViewExtension.IsValid())
+	{
+		HoldoutCompositeViewExtension->OverrideCompositeSettings_GameThread(InSettings);
+	}
+}
+
+void UHoldoutCompositeSubsystem::ResetCompositeSettings()
+{
+	if (HoldoutCompositeViewExtension.IsValid())
+	{
+		HoldoutCompositeViewExtension->ResetCompositeSettings_GameThread();
 	}
 }
 

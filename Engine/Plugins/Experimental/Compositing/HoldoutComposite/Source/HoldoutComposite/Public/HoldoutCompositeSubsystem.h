@@ -8,6 +8,7 @@
 #include "HoldoutCompositeSubsystem.generated.h"
 
 class FHoldoutCompositeSceneViewExtension;
+struct FHoldoutCompositeSettings;
 class SNotificationItem;
 class UPrimitiveComponent;
 class URendererSettings;
@@ -33,22 +34,30 @@ public:
 	HOLDOUTCOMPOSITE_API void RegisterPrimitive(UPrimitiveComponent* InPrimitiveComponent, bool bInHoldoutState=true);
 
 	/* Register multiple primitives for compositing. */
-	HOLDOUTCOMPOSITE_API void RegisterPrimitives(TArrayView<UPrimitiveComponent*> InPrimitiveComponents, bool bInHoldoutState=true);
+	HOLDOUTCOMPOSITE_API void RegisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, bool bInHoldoutState=true);
 
 	/* Unregister a single primitive from compositing. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
 	HOLDOUTCOMPOSITE_API void UnregisterPrimitive(UPrimitiveComponent* InPrimitiveComponent, bool bInHoldoutState=false);
 
 	/* Unregister multiple primitives from compositing. */
-	HOLDOUTCOMPOSITE_API void UnregisterPrimitives(TArrayView<UPrimitiveComponent*> InPrimitiveComponents, bool bInHoldoutState=false);
+	HOLDOUTCOMPOSITE_API void UnregisterPrimitives(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, bool bInHoldoutState=false);
 
 	/* Set additional post-process materials to be applied on the separate composited render. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
-	HOLDOUTCOMPOSITE_API void SetCompositePostProcessMaterials(TArray<UMaterialInterface*> InMaterials);
+	HOLDOUTCOMPOSITE_API void SetCompositePostProcessMaterials(const TArray<UMaterialInterface*>& InMaterials);
 
 	/* Remove all post-process materials to be applied on the separate composited render. */
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
 	HOLDOUTCOMPOSITE_API void ResetCompositePostProcessMaterials();
+
+	/* Override project default composite settings for the active holdout composite passes. */
+	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
+	HOLDOUTCOMPOSITE_API void OverrideCompositeSettings(const FHoldoutCompositeSettings& InSettings);
+
+	/* Revert composite settings back to project defaults. */
+	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
+	HOLDOUTCOMPOSITE_API void ResetCompositeSettings();
 
 private:
 

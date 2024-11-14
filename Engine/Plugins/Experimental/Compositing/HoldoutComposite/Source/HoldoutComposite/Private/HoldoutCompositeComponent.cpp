@@ -15,58 +15,48 @@
 
 #define LOCTEXT_NAMESPACE "HoldoutComposite"
 
-namespace
+namespace UE
 {
-	// Ensure that the primitive class is allowed by checking against plugin settings.
-	bool IsAllowedPrimitiveClass(const UPrimitiveComponent* InPrimitiveComponent)
+	namespace HoldoutComposite
 	{
-		const UHoldoutCompositeSettings* Settings = GetDefault<UHoldoutCompositeSettings>();
-		if (ensure(Settings))
+		namespace Private
 		{
-			for (const FSoftClassPath& ObjectClass : Settings->DisabledPrimitiveClasses)
+			// Find list of primitives from the parent component and its children. We need to traverse children to support objects such as UText3DComponent.
+			static TArray<UPrimitiveComponent*> FindPrimitiveComponents(USceneComponent* InParentComponent)
 			{
-				UClass* TransactionClass = ObjectClass.TryLoadClass<UObject>();
-				if (TransactionClass && InPrimitiveComponent->IsA(TransactionClass))
+				const UHoldoutCompositePluginSettings* PluginSettings = GetDefault<UHoldoutCompositePluginSettings>();
+				check(PluginSettings);
+
+				TArray<UPrimitiveComponent*> OutPrimitiveComponents;
+
+				if (IsValid(InParentComponent))
 				{
-					return false;
-				}
-			}
-		}
-
-		return true;
-	}
-
-	// Find list of primitives from the parent component and its children. We need to traverse children to support objects such as UText3DComponent.
-	static TArray<UPrimitiveComponent*> FindPrimitiveComponents(USceneComponent* InParentComponent)
-	{
-		TArray<UPrimitiveComponent*> OutPrimitiveComponents;
-
-		if (IsValid(InParentComponent))
-		{
-			if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InParentComponent))
-			{
-				if (IsAllowedPrimitiveClass(PrimitiveComponent))
-				{
-					OutPrimitiveComponents.Add(PrimitiveComponent);
-				}
-			}
-
-			TArray<USceneComponent*> ParentChildComponents;
-			InParentComponent->GetChildrenComponents(true /*bIncludeAllDescendants*/, ParentChildComponents);
-
-			for (USceneComponent* ParentChild : ParentChildComponents)
-			{
-				if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(ParentChild))
-				{
-					if (IsAllowedPrimitiveClass(PrimitiveComponent))
+					if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(InParentComponent))
 					{
-						OutPrimitiveComponents.Add(PrimitiveComponent);
+						if (PluginSettings->IsAllowedPrimitiveClass(PrimitiveComponent))
+						{
+							OutPrimitiveComponents.Add(PrimitiveComponent);
+						}
+					}
+
+					TArray<USceneComponent*> ParentChildComponents;
+					InParentComponent->GetChildrenComponents(true /*bIncludeAllDescendants*/, ParentChildComponents);
+
+					for (USceneComponent* ParentChild : ParentChildComponents)
+					{
+						if (UPrimitiveComponent* PrimitiveComponent = Cast<UPrimitiveComponent>(ParentChild))
+						{
+							if (PluginSettings->IsAllowedPrimitiveClass(PrimitiveComponent))
+							{
+								OutPrimitiveComponents.Add(PrimitiveComponent);
+							}
+						}
 					}
 				}
+
+				return OutPrimitiveComponents;
 			}
 		}
-
-		return OutPrimitiveComponents;
 	}
 }
 
@@ -106,7 +96,7 @@ void UHoldoutCompositeComponent::OnAttachmentChanged()
 	USceneComponent* SceneComponent = GetAttachParent();
 	if (IsValid(SceneComponent))
 	{
-		TArray<UPrimitiveComponent*> ParentPrimitives = FindPrimitiveComponents(SceneComponent);
+		TArray<UPrimitiveComponent*> ParentPrimitives = UE::HoldoutComposite::Private::FindPrimitiveComponents(SceneComponent);
 		if (ParentPrimitives.IsEmpty())
 		{
 #if WITH_EDITOR
@@ -154,7 +144,7 @@ void UHoldoutCompositeComponent::RegisterCompositeImpl()
 	}
 
 	UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
-	TArray<UPrimitiveComponent*> ParentPrimitives = FindPrimitiveComponents(GetAttachParent());
+	TArray<UPrimitiveComponent*> ParentPrimitives = UE::HoldoutComposite::Private::FindPrimitiveComponents(GetAttachParent());
 
 	if (IsValid(Subsystem) && !ParentPrimitives.IsEmpty())
 	{
@@ -165,7 +155,7 @@ void UHoldoutCompositeComponent::RegisterCompositeImpl()
 void UHoldoutCompositeComponent::UnregisterCompositeImpl()
 {
 	UHoldoutCompositeSubsystem* Subsystem = UWorld::GetSubsystem<UHoldoutCompositeSubsystem>(GetWorld());
-	TArray<UPrimitiveComponent*> ParentPrimitives = FindPrimitiveComponents(GetAttachParent());
+	TArray<UPrimitiveComponent*> ParentPrimitives = UE::HoldoutComposite::Private::FindPrimitiveComponents(GetAttachParent());
 
 	if (IsValid(Subsystem) && !ParentPrimitives.IsEmpty())
 	{

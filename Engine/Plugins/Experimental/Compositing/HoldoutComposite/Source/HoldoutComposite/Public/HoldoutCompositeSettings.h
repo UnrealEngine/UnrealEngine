@@ -9,6 +9,9 @@
 
 #include "HoldoutCompositeSettings.generated.h"
 
+class UPrimitiveComponent;
+
+/* Post-processing location of the main holdout composite pass. */
 UENUM()
 enum class EHoldoutCompositePassLocation
 {
@@ -17,15 +20,55 @@ enum class EHoldoutCompositePassLocation
 };
 
 /**
+ * Settings for the active composite (default values can be overriden by the composite actor).
+ */
+USTRUCT(BlueprintType)
+struct HOLDOUTCOMPOSITE_API FHoldoutCompositeSettings
+{
+	GENERATED_BODY()
+
+	/** Constructor */
+	FHoldoutCompositeSettings();
+
+	/** When enabled, the view global exposure is applied onto the separate render when composited. */
+	UPROPERTY(config, EditAnywhere, Category = HoldoutComposite)
+	bool bFollowSceneExposure;
+
+	/** When enabled, the separate composited render is also used to update screen-space reflections. */
+	UPROPERTY(config, EditAnywhere, Category = HoldoutComposite)
+	bool bUpdateSSR;
+
+	/** Enables the development shader debug feature that routes the Base Color output to Emissive for the separate render. Non-shipping PC build only. */
+	UPROPERTY(config, EditAnywhere, Category = HoldoutComposite)
+	bool bEnableUnlitViewmode;
+
+	/** When enabled, the TSR lens distortion (r.TSR.LensDistortion / Scene View Extension (Experimental) on lens files) is also applied on the separate composited render. */
+	UPROPERTY(config, EditAnywhere, Category = HoldoutComposite, DisplayName = "Apply TSR Lens Distortion")
+	bool bApplyTSRLensDistortion;
+
+	/** When enabled, FXAA is applied on the separate composited render. */
+	UPROPERTY(config, EditAnywhere, Category = HoldoutComposite, DisplayName = "Apply FXAA")
+	bool bApplyFXAA;
+
+	/** Composite (scene view extension) pass location, which defaults to "After Tonemap". "End Of Post Processing" may be used to push the composite pass after additional post-process materials (such as the regular lens distortion) and OCIO. */
+	UPROPERTY(config, EditAnywhere, Category = HoldoutComposite, AdvancedDisplay)
+	EHoldoutCompositePassLocation CompositePassLocation;
+
+	/** Composite (scene view extension) pass priority, which defaults to before OpenColorIO. */
+	UPROPERTY(config, EditAnywhere, Category = HoldoutComposite, AdvancedDisplay)
+	int32 CompositePassPriority;
+};
+
+/**
  * Settings for the HoldoutComposite module.
  */
-UCLASS(config = HoldoutComposite, defaultconfig, meta = (DisplayName = "Holdout Composite"), MinimalAPI)
-class UHoldoutCompositeSettings : public UDeveloperSettings
+UCLASS(config = Engine, meta = (DisplayName = "Holdout Composite"), MinimalAPI)
+class UHoldoutCompositePluginSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
 public:
-	UHoldoutCompositeSettings();
+	UHoldoutCompositePluginSettings();
 
 	//~ Begin UDeveloperSettings interface
 	virtual FName GetCategoryName() const;
@@ -36,36 +79,17 @@ public:
 	//~ End UDeveloperSettings interface
 
 public:
-	/** When enabled, the view global exposure is applied onto the separate render when composited. */
-	UPROPERTY(config, EditAnywhere, Category = General)
-	bool bFollowSceneExposure;
 
-	/** When enabled, the separate composited render is also used to update screen-space reflections. */
-	UPROPERTY(config, EditAnywhere, Category = General)
-	bool bSupportSSR;
-
-	/** Enables the development shader debug feature that routes the Base Color output to Emissive for the separate render. Non-shipping PC build only. */
-	UPROPERTY(config, EditAnywhere, Category = General)
-	bool bSupportUnlitViewmode;
-
-	/** When enabled, the TSR lens distortion (r.TSR.LensDistortion / Scene View Extension (Experimental) on lens files) is also applied on the separate composited render. */
-	UPROPERTY(config, EditAnywhere, Category = General, DisplayName="Apply TSR Lens Distortion")
-	bool bApplyTSRLensDistortion;
-
-	/** When enabled, FXAA is applied on the separate composited render. */
-	UPROPERTY(config, EditAnywhere, Category = General, DisplayName = "Apply FXAA")
-	bool bApplyFXAA;
+	// Ensure that the primitive class is allowed by checking against plugin settings.
+	bool IsAllowedPrimitiveClass(const UPrimitiveComponent* InPrimitiveComponent) const;
 
 	/** Primitive component classes that do not support the holdout composite.*/
 	UPROPERTY(config, EditAnywhere, Category = General)
 	TArray<FSoftClassPath> DisabledPrimitiveClasses;
 
-	/** Composite (scene view extension) pass location, which defaults to "After Tonemap". "End Of Post Processing" may be used to push the composite pass after additional post-process materials (such as the regular lens distortion) and OCIO. */
-	UPROPERTY(config, EditAnywhere, Category = General, AdvancedDisplay)
-	EHoldoutCompositePassLocation CompositePassLocation;
-
-	/** Composite (scene view extension) pass priority, which defaults to before OpenColorIO. */
-	UPROPERTY(config, EditAnywhere, Category = General, AdvancedDisplay)
-	int32 CompositePassPriority;
+	/** Default holdout composite settings.*/
+	UPROPERTY(config, EditAnywhere, Category = General, meta = (ShowOnlyInnerProperties))
+	FHoldoutCompositeSettings DefaultCompositeSettings;
 };
+
 

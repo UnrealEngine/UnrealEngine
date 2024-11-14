@@ -7,10 +7,13 @@
 #include "RendererInterface.h"
 #include "Containers/ContainersFwd.h"
 
+#include "HoldoutCompositeSettings.h"
+
 enum class EHoldoutCompositePassLocation;
 class FViewInfo;
 struct FScreenPassRenderTarget;
 struct FScreenPassTexture;
+struct FHoldoutCompositeSettings;
 class UMaterialInterface;
 
 class FHoldoutCompositeSceneViewExtension : public FWorldSceneViewExtension
@@ -20,13 +23,19 @@ public:
 	~FHoldoutCompositeSceneViewExtension();
 
 	/* Register primitives for compositing. */
-	void RegisterPrimitives_GameThread(TArrayView<UPrimitiveComponent*> InPrimitiveComponents, bool bInHoldoutState=true);
+	void RegisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, bool bInHoldoutState=true);
 
 	/* Unregister primitives for compositing. */
-	void UnregisterPrimitives_GameThread(TArrayView<UPrimitiveComponent*> InPrimitiveComponents, bool bInHoldoutState=false);
+	void UnregisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, bool bInHoldoutState=false);
+
+	/* Override the composite settings. */
+	void OverrideCompositeSettings_GameThread(const FHoldoutCompositeSettings& InSettings);
+
+	/* Reset composite settings back to plugin settings default. */
+	void ResetCompositeSettings_GameThread();
 
 	/* Set additional post-process materials to be applied on the separate composited render. */
-	void SetCompositePostProcessMaterials_GameThread(TArrayView<UMaterialInterface*> InMaterials);
+	void SetCompositePostProcessMaterials_GameThread(const TArray<UMaterialInterface*>& InMaterials);
 
 	/* Remove all post-process materials to be applied on the separate composited render. */
 	void ResetCompositePostProcessMaterials_GameThread();
@@ -53,6 +62,12 @@ protected:
 	virtual bool IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const override;
 	//~ End ISceneViewExtension Interface
 
+	/* Update composite settings. */
+	void UpdateSettings_GameThread(const FHoldoutCompositeSettings& InSettings);
+
+	/* Thread-safe getter for composite settings. */
+	const FHoldoutCompositeSettings& GetSettings() const;
+
 private:
 
 	FRDGTextureRef GetCustomRenderPassTexture(FRDGBuilder& GraphBuilder, const FSceneView& InView) const;
@@ -67,12 +82,9 @@ private:
 	// Custom render pass render targets for each active view
 	TMap<uint32, TRefCountPtr<IPooledRenderTarget>> CustomRenderTargetPerView_RenderThread;
 
-	// Duplicate flags from plugin settings for thread-safety
-	std::atomic_bool bFollowSceneExposure;
-	std::atomic_bool bSupportSSR;
-	std::atomic_bool bApplyTSRLensDistortion;
-	std::atomic_bool bApplyFXAA;
-	std::atomic<EHoldoutCompositePassLocation> CompositePassLocation;
+	// Composite settings and its render-thread copy
+	FHoldoutCompositeSettings CompositeSettings;
+	FHoldoutCompositeSettings CompositeSettings_RenderThread;
 
 	/** Post-process material(s) to be applied on the separate composited render.*/
 	TArray<TWeakObjectPtr<UMaterialInterface>> CompositeProcessMaterials;

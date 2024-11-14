@@ -2,32 +2,52 @@
 
 #include "HoldoutCompositeSettings.h"
 
+#include "Components/PrimitiveComponent.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HoldoutCompositeSettings)
 
-UHoldoutCompositeSettings::UHoldoutCompositeSettings()
+
+FHoldoutCompositeSettings::FHoldoutCompositeSettings()
 	: bFollowSceneExposure(false)
-	, bSupportSSR(true)
-	, bSupportUnlitViewmode(true)
+	, bUpdateSSR(true)
+	, bEnableUnlitViewmode(true)
 	, bApplyTSRLensDistortion(true)
 	, bApplyFXAA(false)
-	, DisabledPrimitiveClasses()
 	, CompositePassLocation(EHoldoutCompositePassLocation::AfterTonemap)
 	, CompositePassPriority(100 + 1 /* OPENCOLORIO_SCENE_VIEW_EXTENSION_PRIORITY + 1 */)
 { }
 
-FName UHoldoutCompositeSettings::GetCategoryName() const
+UHoldoutCompositePluginSettings::UHoldoutCompositePluginSettings()
+	: DisabledPrimitiveClasses()
+	, DefaultCompositeSettings()
+{ }
+
+FName UHoldoutCompositePluginSettings::GetCategoryName() const
 {
 	return TEXT("Plugins");
 }
 
 #if WITH_EDITOR
-FText UHoldoutCompositeSettings::GetSectionText() const
+FText UHoldoutCompositePluginSettings::GetSectionText() const
 {
 	return NSLOCTEXT("HoldoutCompositeSettings", "HoldoutCompositeSettingsSection", "Holdout Composite");
 }
 
-FName UHoldoutCompositeSettings::GetSectionName() const
+FName UHoldoutCompositePluginSettings::GetSectionName() const
 {
 	return TEXT("Holdout Composite");
+}
+bool UHoldoutCompositePluginSettings::IsAllowedPrimitiveClass(const UPrimitiveComponent* InPrimitiveComponent) const
+{
+	for (const FSoftClassPath& ObjectClass : DisabledPrimitiveClasses)
+	{
+		UClass* TransactionClass = ObjectClass.TryLoadClass<UObject>();
+		if (TransactionClass && InPrimitiveComponent->IsA(TransactionClass))
+		{
+			return false;
+		}
+	}
+
+	return true;
 }
 #endif

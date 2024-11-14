@@ -2,8 +2,8 @@
 
 #include "HoldoutCompositeSceneViewExtension.h"
 
-#include "HoldoutCompositeSettings.h"
 #include "HoldoutCompositeModule.h"
+#include "HoldoutComposite.h"
 
 #include "Components/PrimitiveComponent.h"
 #include "Containers/Map.h"
@@ -224,18 +224,18 @@ private:
 
 FHoldoutCompositeSceneViewExtension::FHoldoutCompositeSceneViewExtension(const FAutoRegister& AutoReg, UWorld* InWorld)
 	: FWorldSceneViewExtension(AutoReg, InWorld)
-	, bFollowSceneExposure(false)
-	, bSupportSSR(true)
-	, bApplyTSRLensDistortion(true)
-	, CompositePassLocation(EHoldoutCompositePassLocation::AfterTonemap)
 {
+	const UHoldoutCompositePluginSettings* PluginSettings = GetDefault<UHoldoutCompositePluginSettings>();
+	check(PluginSettings);
+
+	CompositeSettings = CompositeSettings_RenderThread = PluginSettings->DefaultCompositeSettings;
 }
 
 FHoldoutCompositeSceneViewExtension::~FHoldoutCompositeSceneViewExtension()
 {
 }
 
-void FHoldoutCompositeSceneViewExtension::RegisterPrimitives_GameThread(TArrayView<UPrimitiveComponent*> InPrimitiveComponents, bool bInHoldoutState)
+void FHoldoutCompositeSceneViewExtension::RegisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, bool bInHoldoutState)
 {
 	check(IsInGameThread());
 
@@ -254,7 +254,7 @@ void FHoldoutCompositeSceneViewExtension::RegisterPrimitives_GameThread(TArrayVi
 	}
 }
 
-void FHoldoutCompositeSceneViewExtension::UnregisterPrimitives_GameThread(TArrayView<UPrimitiveComponent*> InPrimitiveComponents, bool bInHoldoutState)
+void FHoldoutCompositeSceneViewExtension::UnregisterPrimitives_GameThread(const TArray<UPrimitiveComponent*>& InPrimitiveComponents, bool bInHoldoutState)
 {
 	check(IsInGameThread());
 
@@ -273,12 +273,30 @@ void FHoldoutCompositeSceneViewExtension::UnregisterPrimitives_GameThread(TArray
 	}
 }
 
-void FHoldoutCompositeSceneViewExtension::SetCompositePostProcessMaterials_GameThread(TArrayView<UMaterialInterface*> InMaterials)
+void FHoldoutCompositeSceneViewExtension::OverrideCompositeSettings_GameThread(const FHoldoutCompositeSettings& InSettings)
+{
+	check(IsInGameThread());
+
+	UpdateSettings_GameThread(InSettings);
+}
+
+void FHoldoutCompositeSceneViewExtension::ResetCompositeSettings_GameThread()
+{
+	check(IsInGameThread());
+
+	const UHoldoutCompositePluginSettings* PluginSettings = GetDefault<UHoldoutCompositePluginSettings>();
+	check(PluginSettings);
+
+	UpdateSettings_GameThread(PluginSettings->DefaultCompositeSettings);
+}
+
+void FHoldoutCompositeSceneViewExtension::SetCompositePostProcessMaterials_GameThread(const TArray<UMaterialInterface*>& InMaterials)
 {
 	check(IsInGameThread());
 
 	FScopeLock Lock(&MaterialsCS);
-	CompositeProcessMaterials = InMaterials;
+	CompositeProcessMaterials.Reset();
+	CompositeProcessMaterials.Append(InMaterials);
 }
 
 void FHoldoutCompositeSceneViewExtension::ResetCompositePostProcessMaterials_GameThread()
@@ -303,22 +321,12 @@ bool FHoldoutCompositeSceneViewExtension::IsActiveThisFrame_Internal(const FScen
 
 int32 FHoldoutCompositeSceneViewExtension::GetPriority() const
 {
-	const UHoldoutCompositeSettings* Settings = GetDefault<UHoldoutCompositeSettings>();
-
-	return Settings ? Settings->CompositePassPriority : 0;
+	return GetSettings().CompositePassPriority;
 }
 
 void FHoldoutCompositeSceneViewExtension::SetupViewFamily(FSceneViewFamily& InViewFamily)
 {
-	const UHoldoutCompositeSettings* Settings = GetDefault<UHoldoutCompositeSettings>();
-	if (Settings != nullptr)
-	{
-		bFollowSceneExposure = Settings->bFollowSceneExposure;
-		bSupportSSR	= Settings->bSupportSSR;
-		bApplyTSRLensDistortion = Settings->bApplyTSRLensDistortion;
-		bApplyFXAA = Settings->bApplyFXAA;
-		CompositePassLocation = Settings->CompositePassLocation;
-	}
+
 }
 
 void FHoldoutCompositeSceneViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)
@@ -376,13 +384,11 @@ void FHoldoutCompositeSceneViewExtension::SetupView(FSceneViewFamily& InViewFami
 		InView
 	);
 
-	const UHoldoutCompositeSettings* Settings = GetDefault<UHoldoutCompositeSettings>();
-
 	FSceneInterface::FCustomRenderPassRendererInput PassInput{};
 	PassInput.EngineShowFlags = InViewFamily.EngineShowFlags;
 	PassInput.EngineShowFlags.DisableFeaturesForUnlit();
 	PassInput.EngineShowFlags.SetTranslucency(true);
-	PassInput.EngineShowFlags.SetUnlitViewmode(Settings ? Settings->bSupportUnlitViewmode : false);
+	PassInput.EngineShowFlags.SetUnlitViewmode(GetSettings().bEnableUnlitViewmode);
 	PassInput.EngineShowFlags.SetAllowPrimitiveAlphaHoldout(false);
 
 	// Note: Incoming view location is invalid for scene captures
@@ -408,18 +414,44 @@ void FHoldoutCompositeSceneViewExtension::SubscribeToPostProcessingPass(EPostPro
 		return;
 	}
 	
-	if (PassId == EPostProcessingPass::SSRInput && bSupportSSR.load())
+	if (PassId == EPostProcessingPass::SSRInput && GetSettings().bUpdateSSR)
 	{
 		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FHoldoutCompositeSceneViewExtension::PostProcessPassSSRInput_RenderThread));
 	}
-	else if (PassId == EPostProcessingPass::Tonemap && CompositePassLocation.load() == EHoldoutCompositePassLocation::AfterTonemap)
+	else if (PassId == EPostProcessingPass::Tonemap && GetSettings().CompositePassLocation == EHoldoutCompositePassLocation::AfterTonemap)
 	{
 		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FHoldoutCompositeSceneViewExtension::PostProcessCompositePass_RenderThread));
 	}
-	else if (PassId == EPostProcessingPass::VisualizeDepthOfField && CompositePassLocation.load() == EHoldoutCompositePassLocation::EndOfPostProcessing)
+	else if (PassId == EPostProcessingPass::VisualizeDepthOfField && GetSettings().CompositePassLocation == EHoldoutCompositePassLocation::EndOfPostProcessing)
 	{
 		InOutPassCallbacks.Add(FAfterPassCallbackDelegate::CreateRaw(this, &FHoldoutCompositeSceneViewExtension::PostProcessCompositePass_RenderThread));
 	}
+}
+
+void FHoldoutCompositeSceneViewExtension::UpdateSettings_GameThread(const FHoldoutCompositeSettings& InSettings)
+{
+	CompositeSettings = InSettings;
+	
+	ENQUEUE_RENDER_COMMAND(CopyHoldoutCompositeSettings)(
+		[CompositeSettingsRT = InSettings, WeakThis = AsWeak()](FRHICommandListImmediate& RHICmdList)
+		{
+			const TSharedPtr<FHoldoutCompositeSceneViewExtension> SVE = StaticCastSharedPtr<FHoldoutCompositeSceneViewExtension>(WeakThis.Pin());
+			if (SVE.IsValid())
+			{
+				SVE->CompositeSettings_RenderThread = CompositeSettingsRT;
+			}
+		});
+}
+
+const FHoldoutCompositeSettings& FHoldoutCompositeSceneViewExtension::GetSettings() const
+{
+	if (IsInRenderingThread())
+	{
+		return CompositeSettings_RenderThread;
+	}
+	
+	checkf(IsInGameThread(), TEXT("Composite settings should only be access from the render thread and the game thread."));
+	return CompositeSettings;
 }
 
 FRDGTextureRef FHoldoutCompositeSceneViewExtension::GetCustomRenderPassTexture(FRDGBuilder& GraphBuilder, const FSceneView& InView) const
@@ -476,7 +508,7 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessPassSSRInput_
 	FHoldoutCompositeSSRInputShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FHoldoutCompositeSSRInputShader::FParameters>();
 	constexpr bool bIsSceneColorUndistorted = true;
 	PassParameters->Common = BuildCommonCompositeParameters(GraphBuilder, InView, SceneColor, FScreenPassTexture(CustomRenderPassTexture), Output, bIsSceneColorUndistorted);
-	PassParameters->LastGlobalExposure = bFollowSceneExposure.load() ? InView.GetLastEyeAdaptationExposure() : 1.0f;
+	PassParameters->LastGlobalExposure = GetSettings().bFollowSceneExposure ? InView.GetLastEyeAdaptationExposure() : 1.0f;
 	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 	TShaderMapRef<FHoldoutCompositeSSRInputShader> PixelShader(GlobalShaderMap);
@@ -514,12 +546,18 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessCompositePass
 				FPostProcessMaterialInputs PostProcessMaterialInputs;
 				PostProcessMaterialInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::SceneColor, CustomRenderPassTexture);
 				PostProcessMaterialInputs.SceneTextures = Inputs.SceneTextures; //Note: these are invalid as they come from the main render, but validation-required.
+
+				// Create our own output override to maintain UAV access
+				FRDGTextureDesc OutputDesc = CustomRenderPassTexture.Texture->Desc;
+				OutputDesc.Flags |= ETextureCreateFlags::RenderTargetable;
+				PostProcessMaterialInputs.OverrideOutput = FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, TEXT("PostProcessMaterial")), CustomRenderPassTexture.ViewRect, InView.GetOverwriteLoadAction());
+
 				CustomRenderPassTexture = AddPostProcessMaterialPass(GraphBuilder, InView, PostProcessMaterialInputs, Material.Get());
 			}
 		}
 	}
 
-	if (bApplyFXAA)
+	if (GetSettings().bApplyFXAA)
 	{
 		// We gamma-encode the result so that FXAA can operate on non-linear colors
 		HoldoutComposite::AddGammaPass(GraphBuilder, CustomRenderPassTexture.Texture, InView.GetFeatureLevel(), 1.0f / HoldoutComposite::DefaultGamma);
@@ -547,7 +585,7 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessCompositePass
 		Encodings.Y = static_cast<uint32>(ESceneColorSourceEncoding::sRGB);
 	}
 	// FXAA received gamma-encoded colors, so we must linearize before compositing.
-	Encodings.Z = static_cast<uint32>(bApplyFXAA);
+	Encodings.Z = static_cast<uint32>(GetSettings().bApplyFXAA);
 
 	FScreenPassRenderTarget Output = Inputs.OverrideOutput;
 	if (!Output.IsValid())
@@ -558,19 +596,19 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessCompositePass
 	// Compositing pass
 	{
 		FHoldoutCompositeFinalShader::FPermutationDomain PermutationVector;
-		PermutationVector.Set<FHoldoutCompositeFinalShader::FUseGlobalExposure>(bFollowSceneExposure.load());
+		PermutationVector.Set<FHoldoutCompositeFinalShader::FUseGlobalExposure>(GetSettings().bFollowSceneExposure);
 
 		FHoldoutCompositeFinalShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FHoldoutCompositeFinalShader::FParameters>();
 		PassParameters->View = InView.ViewUniformBuffer;
 		PassParameters->Common = BuildCommonCompositeParameters(GraphBuilder, InView, SceneColor, CustomRenderPassTexture, Output);
-		if (bFollowSceneExposure.load())
+		if (GetSettings().bFollowSceneExposure)
 		{
 			FRDGBufferRef EyeAdaptationBuffer = GraphBuilder.RegisterExternalBuffer(InView.GetEyeAdaptationBuffer(), ERDGBufferFlags::MultiFrame);
 			PassParameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(EyeAdaptationBuffer);
 		}
 		PassParameters->Encodings = Encodings;
 		PassParameters->DisplayGamma = FVector3f(Family->RenderTarget->GetDisplayGamma(), 1.0f / Family->RenderTarget->GetDisplayGamma(), HoldoutComposite::DefaultGamma);
-		PassParameters->bApplyTSRLensDistortion = bApplyTSRLensDistortion;
+		PassParameters->bApplyTSRLensDistortion = GetSettings().bApplyTSRLensDistortion;
 		PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 		TShaderMapRef<FHoldoutCompositeFinalShader> PixelShader(GlobalShaderMap, PermutationVector);
