@@ -1767,12 +1767,8 @@ void FRDGBuilder::Execute()
 	{
 		BeginFlushResourcesRHI();
 		WaitForParallelSetupTasks(ERDGSetupTaskWaitPoint::Compile);
-
-		if (ParallelSetup.bEnabled)
-		{
-			AsyncSetupQueue.Pipe.WaitUntilEmpty();
-			ProcessAsyncSetupQueue();
-		}
+		AsyncSetupQueue.Pipe.WaitUntilEmpty();
+		ProcessAsyncSetupQueue();
 
 		const int32 ParallelCompileResourceThreshold = 32;
 		const int32 NumBuffers   = Buffers.Num();
