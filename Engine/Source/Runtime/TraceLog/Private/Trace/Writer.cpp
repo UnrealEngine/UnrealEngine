@@ -91,8 +91,8 @@ uint64							GPacketSerial = 1;
 ////////////////////////////////////////////////////////////////////////////////
 struct FWriterState
 {
-	IoWriteFunc* Write;
-	IoCloseFunc* Close;
+	IoWriteFunc* Write = nullptr;
+	IoCloseFunc* Close = nullptr;
 };
 
 static FWriterState GWriterState;
@@ -1200,6 +1200,8 @@ bool Writer_WriteSnapshot(const FSnapshotTarget& Target)
 		TStashGlobal PendingDataHandle(GPendingDataHandle);
 		TStashGlobal SyncPacketCountdown(GSyncPacketCountdown, GNumSyncPackets);
 		TStashGlobal TraceStatistics(GTraceStatistics);
+
+		GWriterState = { &IoWrite, &IoClose };
 
 		if (Target.Type == FSnapshotTarget::EType::FileTarget)
 		{
