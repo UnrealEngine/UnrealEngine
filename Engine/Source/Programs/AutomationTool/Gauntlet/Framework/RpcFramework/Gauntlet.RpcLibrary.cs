@@ -210,7 +210,6 @@ namespace Gauntlet
 					// Do while RpcCall() returns true
 					if (!RpcCall())
 					{
-						OnBeforeTimeout?.Invoke();
 						return true; // Return true to caller to signal we are done
 					}
 				}
