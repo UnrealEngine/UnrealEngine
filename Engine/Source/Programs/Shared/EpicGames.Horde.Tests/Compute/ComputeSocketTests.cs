@@ -55,7 +55,7 @@ namespace EpicGames.Horde.Tests.Compute
 			}
 		}
 
-		class TestLogger : ILogger
+		class TestLogger(string prefix) : ILogger
 		{
 			public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null!;
 
@@ -63,7 +63,7 @@ namespace EpicGames.Horde.Tests.Compute
 
 			public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
 			{
-				Console.WriteLine($"{logLevel}: {formatter(state, exception)}");
+				Console.WriteLine($"{prefix} {logLevel}: {formatter(state, exception)}");
 				Assert.IsFalse(logLevel == LogLevel.Error);
 				Assert.IsFalse(logLevel == LogLevel.Warning);
 			}
@@ -76,8 +76,8 @@ namespace EpicGames.Horde.Tests.Compute
 			Pipe sendPipe = new Pipe();
 			await using PipeTransport localTransport = new(sendPipe.Reader, recvPipe.Writer);
 			await using PipeTransport agentTransport = new(recvPipe.Reader, sendPipe.Writer);
-			await using RemoteComputeSocket localSocket = new(localTransport, ComputeProtocol.Latest, new TestLogger());
-			await using RemoteComputeSocket agentSocket = new(agentTransport, ComputeProtocol.Latest, new TestLogger());
+			await using RemoteComputeSocket localSocket = new(localTransport, ComputeProtocol.Latest, new TestLogger("local"));
+			await using RemoteComputeSocket agentSocket = new(agentTransport, ComputeProtocol.Latest, new TestLogger("agent"));
 
 			await RunAgentTestsAsync(localSocket, agentSocket);
 		}
@@ -90,8 +90,8 @@ namespace EpicGames.Horde.Tests.Compute
 
 			await using TcpTransport clientTransport = new(clientSocket);
 			await using TcpTransport serverTransport = new(serverSocket);
-			await using RemoteComputeSocket localSocket = new(clientTransport, ComputeProtocol.Latest, new TestLogger());
-			await using RemoteComputeSocket agentSocket = new(serverTransport, ComputeProtocol.Latest, new TestLogger());
+			await using RemoteComputeSocket localSocket = new(clientTransport, ComputeProtocol.Latest, new TestLogger("local"));
+			await using RemoteComputeSocket agentSocket = new(serverTransport, ComputeProtocol.Latest, new TestLogger("agent"));
 
 			await RunAgentTestsAsync(localSocket, agentSocket, cts.Token);
 		}
@@ -113,9 +113,29 @@ namespace EpicGames.Horde.Tests.Compute
 			await t2;
 			await t1;
 
-			await using RemoteComputeSocket localSocket = new(clientTransport, ComputeProtocol.Latest, new TestLogger());
-			await using RemoteComputeSocket agentSocket = new(serverTransport, ComputeProtocol.Latest, new TestLogger());
+			await using RemoteComputeSocket localSocket = new(clientTransport, ComputeProtocol.Latest, new TestLogger("local"));
+			await using RemoteComputeSocket agentSocket = new(serverTransport, ComputeProtocol.Latest, new TestLogger("agent"));
 			await RunAgentTestsAsync(localSocket, agentSocket, cts.Token);
+		}
+		
+		[TestMethod]
+		public async Task TestAgentMessageLoopTcpAesAsync()
+		{
+			using CancellationTokenSource cts = new(5000);
+			(Socket localSocket, Socket agentSocket) = await CreateSocketsAsync(cts.Token);
+			
+			byte[] key = AesTransport.CreateKey();
+			await using TcpTransport localTcp = new(localSocket);
+			await using TcpTransport agentTcp = new(agentSocket);
+			await using AesTransport localAes = new(localTcp, key);
+			await using AesTransport agentAes = new(agentTcp, key);
+			
+			await using IdleTimeoutTransport localIdleTimeout = new(localAes, TimeSpan.FromSeconds(5));
+			await using IdleTimeoutTransport agentIdleTimeout = new(agentAes, TimeSpan.FromSeconds(5));
+			await using RemoteComputeSocket localComputeSocket = new(localIdleTimeout, ComputeProtocol.Latest, new TestLogger("local"));
+			await using RemoteComputeSocket agentComputeSocket = new(agentIdleTimeout, ComputeProtocol.Latest, new TestLogger("agent"));
+
+			await RunAgentTestsAsync(localComputeSocket, agentComputeSocket, cts.Token);
 		}
 
 		internal static async Task<(Socket client, Socket server)> CreateSocketsAsync(CancellationToken cancellationToken)

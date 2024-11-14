@@ -33,6 +33,7 @@ public sealed class AesTransport : ComputeTransport
 	private readonly AesGcm _aes;
 	private readonly SemaphoreSlim _sendSemaphore = new(1, 1);
 	private readonly SemaphoreSlim _recvSemaphore = new(1, 1);
+	private readonly MemoryStream _remainingData;
 	private bool _disposed;
 
 	/// <summary>
@@ -41,10 +42,12 @@ public sealed class AesTransport : ComputeTransport
 	/// <param name="inner">The underlying transport implementation that will be encrypted</param>
 	/// <param name="key">Encryption key. Should be generated with a cryptographically secure random number generator</param>
 	/// <param name="leaveInnerOpen">Whether to dispose the inner transport when this instance is disposed</param>
-	public AesTransport(ComputeTransport inner, ReadOnlySpan<byte> key, bool leaveInnerOpen = false)
+	/// <param name="readBufferSize">Default receive buffer size for data that needs to buffered for next read. Will automatically grow</param>
+	public AesTransport(ComputeTransport inner, ReadOnlySpan<byte> key, bool leaveInnerOpen = false, int readBufferSize = 256 * 1024)
 	{
 		_inner = inner;
 		_leaveInnerOpen = leaveInnerOpen;
+		_remainingData = new MemoryStream(readBufferSize);
 		
 		if (key.Length != KeyLength)
 		{
@@ -97,22 +100,37 @@ public sealed class AesTransport : ComputeTransport
 		await _recvSemaphore.WaitAsync(cancellationToken);
 		try
 		{
+			// Check if we have remaining data from previous recv
+			if (_remainingData.Length > 0)
+			{
+				int bytesToCopyFromPrev = Math.Min((int)(_remainingData.Length - _remainingData.Position), buffer.Length);
+				_remainingData.Read(buffer.Span[..bytesToCopyFromPrev]); // TODO: Check actual bytes read
+				
+				// If we've consumed all data, reset or dispose the stream
+				if (_remainingData.Position >= _remainingData.Length)
+				{
+					_remainingData.SetLength(0); // Reset the stream for reuse
+				}
+
+				return bytesToCopyFromPrev;
+			}
+			
 			byte[] headerData = new byte[HeaderLength];
 			await _inner.RecvFullAsync(headerData, cancellationToken);
 			int bufferLength = BitConverter.ToInt32(headerData.AsSpan(0, BufferLength));
 			
-			const int MaxMessageSize = 100 * 1024 * 1024; // 100MB
+			const int MaxMessageSize = 100 * 1024 * 1024; // 100 MB
 			if (bufferLength is <= 0 or > MaxMessageSize)
 			{
-				throw new InvalidDataException($"Invalid frame length: {bufferLength}");
+				throw new InvalidDataException($"Invalid or too large frame length: {bufferLength}");
 			}
 			
 			// Once we know the buffer size, read the encrypted data from underlying transport
-			byte[] encryptedBuffer = new byte[bufferLength + TagSize];
+			byte[] encryptedBuffer = new byte[bufferLength + TagSize]; // TODO: Use shared buffer
 			await _inner.RecvFullAsync(encryptedBuffer, cancellationToken);
 			
 			// Decrypt the message
-			byte[] plaintext = new byte[bufferLength];
+			byte[] plaintext = new byte[bufferLength]; // TODO: Use shared buffer
 			try
 			{
 				_aes.Decrypt(
@@ -129,6 +147,15 @@ public sealed class AesTransport : ComputeTransport
 			// Copy decrypted data to the output buffer which be smaller than actual decrypted buffer
 			int bytesToCopy = Math.Min(plaintext.Length, buffer.Length);
 			plaintext.AsSpan(0, bytesToCopy).CopyTo(buffer.Span);
+			
+			// Store remaining data for next receive call, if any
+			if (bytesToCopy < bufferLength)
+			{
+				_remainingData.SetLength(0); // Clear existing data
+				_remainingData.Write(plaintext.AsSpan(bytesToCopy, bufferLength - bytesToCopy));
+				_remainingData.Position = 0;
+			}
+			
 			return bytesToCopy;
 		}
 		finally

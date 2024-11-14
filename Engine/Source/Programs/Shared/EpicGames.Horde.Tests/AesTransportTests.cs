@@ -2,7 +2,10 @@
 
 using System;
 using System.Buffers;
+using System.Collections.Generic;
+using System.IO;
 using System.IO.Pipelines;
+using System.Linq;
 using System.Net.Sockets;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,11 +19,13 @@ namespace EpicGames.Horde.Tests;
 [TestClass]
 public sealed class AesTransportTests : IAsyncDisposable
 {
+	private const int SmallBufferThreshold = 1000;
+	private const int MinChunkSizeForLargeBuffers = 10;
 	private readonly byte[] _key;
 	private readonly MemoryComputeTransport _memoryTransport;
 	private readonly AesTransport _aesTransport;
 	private readonly Random _random = new(42);
-	private readonly int[] _bufferSizes = [1, 2, 3, 5, 10, 20, 2000, 20000, 2000000];
+	private readonly int[] _bufferSizes = [1, 2, 3, 10, 200000, 2000000];
 	
 	public AesTransportTests()
 	{
@@ -65,6 +70,32 @@ public sealed class AesTransportTests : IAsyncDisposable
 		}
 	}
 	
+	[TestMethod]
+	public async Task SendAndReceive_Torture_SuccessfullyTransferredAsync()
+	{
+		using CancellationTokenSource cts = new(20000);
+		await using MemoryComputeTransport memTransport = new();
+		await using AesTransport clientAes = new(memTransport, _key);
+		await using AesTransport serverAes = new(memTransport, _key);
+		
+		foreach (int bufferSize in _bufferSizes)
+		{
+			List<int> evilChunkSizes = [1, 2, 3, bufferSize - 1, bufferSize, bufferSize + 1, bufferSize * 5];
+			evilChunkSizes =  evilChunkSizes
+				.Where(size => size > 0)
+				.Where(size => bufferSize < SmallBufferThreshold || size >= MinChunkSizeForLargeBuffers)
+				.ToList();
+			
+			foreach (int sendChunk in evilChunkSizes)
+			{
+				foreach (int recvChunk in evilChunkSizes)
+				{
+					await SendAndMultipleReceiveAsync(clientAes, serverAes, bufferSize, () => sendChunk, () => recvChunk, cts.Token);
+				}
+			}
+		}
+	}
+	
 	private async Task SendAndReceiveAsync(AesTransport client, AesTransport server, int bufferSize, CancellationToken cancellationToken)
 	{
 		// Arrange
@@ -84,6 +115,45 @@ public sealed class AesTransportTests : IAsyncDisposable
 		Assert.AreEqual(sentData.Length, clientBytesRead);
 		CollectionAssert.AreEqual(sentData, serverReceivedData);
 		CollectionAssert.AreEqual(sentData, clientReceivedData);
+	}
+	
+	private async Task SendAndMultipleReceiveAsync(ComputeTransport client, ComputeTransport server, int bufferSize,
+		Func<int> getSendChunkSize, Func<int> getRecvChunkSize, CancellationToken cancellationToken)
+	{
+		// Arrange
+		byte[] testData = new byte[bufferSize];
+		_random.NextBytes(testData);
+		using MemoryStream received = new(testData.Length);
+		int bytesSent = 0;
+		
+		
+		// Act
+		Task sendTask = Task.Run(async () =>
+		{
+			while (bytesSent < testData.Length)
+			{
+				int bytesLeft = testData.Length - bytesSent;
+				int bytesToSend = Math.Min(getSendChunkSize(), bytesLeft);
+				await client.SendAsync(testData.AsMemory(bytesSent, bytesToSend), cancellationToken);
+				bytesSent += bytesToSend;
+			}
+		}, cancellationToken);
+		
+		Task recvTask = Task.Run(async () =>
+		{
+			while (received.Length < testData.Length)
+			{
+				byte[] chunk = new byte[getRecvChunkSize()];
+				int bytesRead = await server.RecvAsync(chunk, cancellationToken);
+				await received.WriteAsync(chunk, 0, bytesRead, cancellationToken);
+			}
+		}, cancellationToken);
+		
+		await Task.WhenAll(sendTask, recvTask);
+		
+		// Assert
+		Assert.AreEqual(testData.Length, received.Length);
+		CollectionAssert.AreEqual(testData, received.ToArray());
 	}
 	
 	[TestMethod]
