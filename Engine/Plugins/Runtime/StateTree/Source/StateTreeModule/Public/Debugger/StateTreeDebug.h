@@ -7,8 +7,8 @@
 #include "Templates/NotNull.h"
 
 class UStateTree;
-struct FStateTreeEventQueueExecutionContext;
 struct FStateTreeExecutionContext;
+struct FStateTreeMinimalExecutionContext;
 
 #if WITH_STATETREE_DEBUG
 
@@ -50,7 +50,7 @@ public:
 	static void TaskTick(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node);
 	static void TaskExitState(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node);
 
-	static void EventSent(const FStateTreeEventQueueExecutionContext& ExecutionContext, gsl::not_null<const UStateTree*> StateTree, FGameplayTag Tag, FConstStructView Payload, FName Origin);
+	static void EventSent(const FStateTreeMinimalExecutionContext& ExecutionContext, gsl::not_null<const UStateTree*> StateTree, FGameplayTag Tag, FConstStructView Payload, FName Origin);
 
 public:
 	struct FNodeDelegateArgs
@@ -133,7 +133,7 @@ public:
 		FName Origin;
 	};
 
-	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FEventSentDelegate, const FStateTreeEventQueueExecutionContext& ExecutionContext, const FEventSentDelegateArgs& EventSentArgs);
+	DECLARE_TS_MULTICAST_DELEGATE_TwoParams(FEventSentDelegate, const FStateTreeMinimalExecutionContext& ExecutionContext, const FEventSentDelegateArgs& EventSentArgs);
 
 	/**
 	 * Debugging callback for when an event is sent.

@@ -18,6 +18,12 @@
 namespace UE::GameplayStateTree::Private
 {
 	static FLazyName Name_Actor = "Actor";
+
+	FAutoConsoleVariable CVarDefaultScheduledTickAllowed(
+		TEXT("StateTree.Component.DefaultScheduledTickAllowed"),
+		false,
+		TEXT("By default, allow execution context to sleep and the tick delayed.")
+	);
 }
 
 UStateTreeComponentSchema::UStateTreeComponentSchema()
@@ -45,6 +51,20 @@ bool UStateTreeComponentSchema::IsExternalItemAllowed(const UStruct& InStruct) c
 	return InStruct.IsChildOf(AActor::StaticClass())
 			|| InStruct.IsChildOf(UActorComponent::StaticClass())
 			|| InStruct.IsChildOf(UWorldSubsystem::StaticClass());
+}
+
+bool UStateTreeComponentSchema::IsScheduledTickAllowed() const
+{
+	switch (ScheduledTickPolicy)
+	{
+	case EStateTreeComponentSchemaScheduledTickPolicy::Default:
+	default:
+		return UE::GameplayStateTree::Private::CVarDefaultScheduledTickAllowed->GetBool();
+	case EStateTreeComponentSchemaScheduledTickPolicy::Denied:
+		return false;
+	case EStateTreeComponentSchemaScheduledTickPolicy::Allowed:
+		return true;
+	}
 }
 
 TConstArrayView<FStateTreeExternalDataDesc> UStateTreeComponentSchema::GetContextDataDescs() const

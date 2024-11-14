@@ -302,13 +302,5 @@ TOptional<FAvaTransitionExecutionContext> FAvaTransitionBehaviorInstance::MakeCo
 		return TOptional<FAvaTransitionExecutionContext>();
 	}
 
-	// Default Scene Description will be just the Transition Type
-	FString SceneDescription = *UEnum::GetDisplayValueAsText(TransitionContext.GetTransitionType()).ToString();
-
-	// Opportunity for the Transition Scene Implementation to update or set its own Description
-	TransitionScene->UpdateSceneDescription(SceneDescription);
-
-	Context.SetSceneDescription(MoveTemp(SceneDescription));
-
 	return Context;
 }

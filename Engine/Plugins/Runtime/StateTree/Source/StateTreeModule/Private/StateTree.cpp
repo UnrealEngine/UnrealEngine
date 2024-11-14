@@ -192,6 +192,7 @@ void UStateTree::ResetCompiled()
 	bHasGlobalTransitionTasks = false;
 	bHasGlobalTickTasks = false;
 	bHasGlobalTickTasksOnlyOnEvents = false;
+	bScheduledTickAllowed = false;
 	
 	ResetLinked();
 
@@ -712,6 +713,8 @@ void UStateTree::UpdateRuntimeFlags()
 			}
 		}
 	}
+
+	bScheduledTickAllowed = Schema ? Schema->IsScheduledTickAllowed() : false;
 }
 
 bool UStateTree::PatchBindings()

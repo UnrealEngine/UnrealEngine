@@ -12,6 +12,14 @@ class UStateTree;
 
 struct FStateTreeExecutionContext;
 
+UENUM()
+enum class EStateTreeComponentSchemaScheduledTickPolicy : uint8
+{
+	Default,
+	Allowed,
+	Denied,
+};
+
 /**
  * StateTree for Actors with StateTree component. 
  */
@@ -32,6 +40,7 @@ protected:
 	virtual bool IsStructAllowed(const UScriptStruct* InScriptStruct) const override;
 	virtual bool IsClassAllowed(const UClass* InScriptStruct) const override;
 	virtual bool IsExternalItemAllowed(const UStruct& InStruct) const override;
+	virtual bool IsScheduledTickAllowed() const override;
 
 	/** Helper class to set the context data on the ExecutionContext */
 	struct FContextDataSetter
@@ -69,6 +78,13 @@ protected:
 	/** Actor class the StateTree is expected to run on. Allows to bind to specific Actor class' properties. */
 	UPROPERTY(EditAnywhere, Category="Defaults", NoClear)
 	TSubclassOf<AActor> ContextActorClass;
+
+	/**
+	 * Indicates if the execution can sleep and the tick delayed.
+	 * The default value set by the cvar StateTree.Component.DefaultScheduledTickAllowed
+	 */
+	UPROPERTY(EditAnywhere, Category="Defaults")
+	EStateTreeComponentSchemaScheduledTickPolicy ScheduledTickPolicy = EStateTreeComponentSchemaScheduledTickPolicy::Default;
 	
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.4, "ContextActorDataDesc is being replaced with ContextDataDescs. Call GetContextActorDataDesc to access the equivalent.")

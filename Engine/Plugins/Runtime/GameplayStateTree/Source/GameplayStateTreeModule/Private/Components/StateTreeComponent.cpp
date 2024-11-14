@@ -12,7 +12,28 @@
 #define STATETREE_LOG(Verbosity, Format, ...) UE_VLOG(GetOwner(), LogStateTree, Verbosity, Format, ##__VA_ARGS__)
 #define STATETREE_CLOG(Condition, Verbosity, Format, ...) UE_CVLOG((Condition), GetOwner(), LogStateTree, Verbosity, Format, ##__VA_ARGS__)
 
+namespace UE::GameplayStateTree::Private
+{
+	bool bScheduledTickAllowed = true;
+	static FAutoConsoleVariableRef CVarRuntimeValidationContext(
+		TEXT("StateTree.Component.ScheduledTickEnabled"),
+		bScheduledTickAllowed,
+		TEXT("True if the scheduled tick feature is enabled for StateTreeCompoenent. A ScheduledTick StateTree can sleep or delayed for better performance.")
+	);
+}
+
 //////////////////////////////////////////////////////////////////////////
+// UStateTreeComponent
+
+void FStateTreeComponentExecutionExtension::ScheduleNextTick(const FContextParameters& Context)
+{
+	if (ensure(Component))
+	{
+		Component->ConditionalEnableTick();
+	}
+}
+
+// //////////////////////////////////////////////////////////////////////////
 // UStateTreeComponent
 
 UStateTreeComponent::UStateTreeComponent(const FObjectInitializer& ObjectInitializer)
@@ -93,59 +114,58 @@ void UStateTreeComponent::TickComponent(float DeltaTime, enum ELevelTick TickTyp
 
 	if (!bIsRunning || bIsPaused)
 	{
+		ensure(!UE::GameplayStateTree::Private::bScheduledTickAllowed);
 		return;
 	}
-	
+
 	if (!StateTreeRef.IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%s: Trying to tick State Tree component with invalid asset."), ANSI_TO_TCHAR(__FUNCTION__));
+		STATETREE_LOG(Warning, TEXT("%hs: Trying to tick State Tree component with invalid asset."), __FUNCTION__);
+		DisableTick();
 		return;
 	}
 
 	FStateTreeExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
-	if (SetContextRequirements(Context))
+	const bool bValidContextRequirements = SetContextRequirements(Context);
+	ensureMsgf(bValidContextRequirements, TEXT("The tree started with a valid context and it's now invalid."));
+	if (bValidContextRequirements)
 	{
 		const EStateTreeRunStatus PreviousRunStatus = Context.GetStateTreeRunStatus();
 		const EStateTreeRunStatus CurrentRunStatus = Context.Tick(DeltaTime);
+
+		ScheduleTickFrame(Context.GetNextScheduledTick());
 
 		if (CurrentRunStatus != PreviousRunStatus)
 		{
 			OnStateTreeRunStatusChanged.Broadcast(CurrentRunStatus);
 		}
+	}
+	else
+	{
+		DisableTick();
 	}
 }
 
 void UStateTreeComponent::StartLogic()
 {
 	STATETREE_LOG(Log, TEXT("%s: Start Logic"), ANSI_TO_TCHAR(__FUNCTION__));
-
-	if (!StateTreeRef.IsValid())
-	{
-		STATETREE_LOG(Warning, TEXT("%s: Trying to start State Tree component with invalid asset."), ANSI_TO_TCHAR(__FUNCTION__));
-		return;
-	}
-
-	FStateTreeExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
-	if (SetContextRequirements(Context))
-	{
-		const EStateTreeRunStatus PreviousRunStatus = Context.GetStateTreeRunStatus();
-		const EStateTreeRunStatus CurrentRunStatus = Context.Start(&StateTreeRef.GetParameters());
-		bIsRunning = CurrentRunStatus == EStateTreeRunStatus::Running;
-		
-		if (CurrentRunStatus != PreviousRunStatus)
-		{
-			OnStateTreeRunStatusChanged.Broadcast(CurrentRunStatus);
-		}
-	}
+	StartTree();
 }
 
 void UStateTreeComponent::RestartLogic()
 {
 	STATETREE_LOG(Log, TEXT("%s: Restart Logic"), ANSI_TO_TCHAR(__FUNCTION__));
+	StartTree();
+}
+
+void UStateTreeComponent::StartTree()
+{
+	bIsRunning = false;
 
 	if (!StateTreeRef.IsValid())
 	{
-		STATETREE_LOG(Warning, TEXT("%s: Trying to restart State Tree component with invalid asset."), ANSI_TO_TCHAR(__FUNCTION__));
+		STATETREE_LOG(Warning, TEXT("Trying to restart State Tree component with invalid asset."));
+		DisableTick();
 		return;
 	}
 
@@ -153,13 +173,25 @@ void UStateTreeComponent::RestartLogic()
 	if (SetContextRequirements(Context))
 	{
 		const EStateTreeRunStatus PreviousRunStatus = Context.GetStateTreeRunStatus();
-		const EStateTreeRunStatus CurrentRunStatus = Context.Start(&StateTreeRef.GetParameters());
+
+		FStateTreeComponentExecutionExtension Extension;
+		Extension.Component = this;
+		const EStateTreeRunStatus CurrentRunStatus = Context.Start(FStateTreeExecutionContext::FStartParameters
+			{
+				.GlobalParameters = &StateTreeRef.GetParameters(),
+				.ExecutionExtension = TInstancedStruct<FStateTreeComponentExecutionExtension>::Make(MoveTemp(Extension))
+			});
+
 		bIsRunning = CurrentRunStatus == EStateTreeRunStatus::Running;
-		
+		ScheduleTickFrame(Context.GetNextScheduledTick());
 		if (CurrentRunStatus != PreviousRunStatus)
 		{
 			OnStateTreeRunStatusChanged.Broadcast(CurrentRunStatus);
 		}
+	}
+	else
+	{
+		DisableTick();
 	}
 }
 
@@ -172,6 +204,9 @@ void UStateTreeComponent::StopLogic(const FString& Reason)
 		return;
 	}
 
+	bIsRunning = false;
+	DisableTick();
+
 	if (!StateTreeRef.IsValid())
 	{
 		STATETREE_LOG(Warning, TEXT("%s: Trying to stop State Tree component with invalid asset."), ANSI_TO_TCHAR(__FUNCTION__));
@@ -183,8 +218,8 @@ void UStateTreeComponent::StopLogic(const FString& Reason)
 	{
 		const EStateTreeRunStatus PreviousRunStatus = Context.GetStateTreeRunStatus();
 		const EStateTreeRunStatus CurrentRunStatus = Context.Stop();
-		bIsRunning = false;
 
+		// Note OnStateTreeRunStatusChanged can enable tick again.
 		if (CurrentRunStatus != PreviousRunStatus)
 		{
 			OnStateTreeRunStatusChanged.Broadcast(CurrentRunStatus);
@@ -201,6 +236,8 @@ void UStateTreeComponent::PauseLogic(const FString& Reason)
 {
 	STATETREE_LOG(Log, TEXT("%s: Execution updates: PAUSED (%s)"), ANSI_TO_TCHAR(__FUNCTION__), *Reason);
 	bIsPaused = true;
+
+	DisableTick();
 }
 
 EAILogicResuming::Type UStateTreeComponent::ResumeLogic(const FString& Reason)
@@ -209,21 +246,84 @@ EAILogicResuming::Type UStateTreeComponent::ResumeLogic(const FString& Reason)
 
 	const EAILogicResuming::Type SuperResumeResult = Super::ResumeLogic(Reason);
 
-	if (!!bIsPaused)
+	bIsPaused = false;
+	if (bIsRunning)
 	{
-		bIsPaused = false;
-
-		if (SuperResumeResult == EAILogicResuming::Continue)
-		{
-			// Nop
-		}
-		else if (SuperResumeResult == EAILogicResuming::RestartedInstead)
-		{
-			RestartLogic();
-		}
+		FStateTreeMinimalExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
+		ScheduleTickFrame(Context.GetNextScheduledTick());
+	}
+	else
+	{
+		DisableTick();
 	}
 
 	return SuperResumeResult;
+}
+
+void UStateTreeComponent::ScheduleTickFrame(const FStateTreeScheduledTick& NextTick)
+{
+	if (bIsRunning && !bIsPaused)
+	{
+		if (!UE::GameplayStateTree::Private::bScheduledTickAllowed)
+		{
+			// Make sure the component tick is enabled. It ticks every frames.
+			if (!IsComponentTickEnabled())
+			{
+				SetComponentTickEnabled(true);
+			}
+			return;
+		}
+
+		if (NextTick.ShouldSleep())
+		{
+			if (IsComponentTickEnabled())
+			{
+				SetComponentTickEnabled(false);
+			}
+		}
+		else
+		{
+			if (!IsComponentTickEnabled())
+			{
+				SetComponentTickEnabled(true);
+			}
+
+			if (NextTick.ShouldTickEveryFrames())
+			{
+				SetComponentTickIntervalAndCooldown(0.0f);
+			}
+			else
+			{
+				// We need to force a small dt to tell the TickTaskManager we might not want to be tick every frame.
+				const float FORCE_TICK_INTERVAL_DT = UE_KINDA_SMALL_NUMBER;
+				const float NextTickDeltaTime = !NextTick.ShouldTickOnceNextFrame() ? NextTick.GetTickRate() : FORCE_TICK_INTERVAL_DT;
+				if (!FMath::IsNearlyEqual(GetComponentTickInterval(), NextTickDeltaTime))
+				{
+					SetComponentTickIntervalAndCooldown(NextTickDeltaTime);
+				}
+			}
+		}
+	}
+}
+
+void UStateTreeComponent::ConditionalEnableTick()
+{
+	STATETREE_LOG(Log, TEXT("%s: EnabledTick manually."), ANSI_TO_TCHAR(__FUNCTION__));
+	if (bIsRunning && !bIsPaused)
+	{
+		if (!IsComponentTickEnabled())
+		{
+			ScheduleTickFrame(FStateTreeScheduledTick::MakeNextFrame());
+		}
+	}
+}
+
+void UStateTreeComponent::DisableTick()
+{
+	if (IsComponentTickEnabled() && UE::GameplayStateTree::Private::bScheduledTickAllowed)
+	{
+		SetComponentTickEnabled(false);
+	}
 }
 
 bool UStateTreeComponent::IsRunning() const
@@ -322,7 +422,7 @@ void UStateTreeComponent::SendStateTreeEvent(const FGameplayTag Tag, const FCons
 		return;
 	}
 
-	const FStateTreeEventQueueExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
+	FStateTreeMinimalExecutionContext Context(*GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
 	Context.SendEvent(Tag, Payload, Origin);
 }
 

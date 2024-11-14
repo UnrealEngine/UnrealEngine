@@ -18,11 +18,11 @@
 
 #include "Engine/World.h"
 
-#define STATETREE_LOG(Verbosity, Format, ...) UE_VLOG_ALWAYS_UELOG(GetOwner(), LogStateTree, Verbosity, TEXT("%s: ") Format, *GetInstanceDescription(), ##__VA_ARGS__)
-#define STATETREE_CLOG(Condition, Verbosity, Format, ...) UE_CVLOG_ALWAYS_UELOG((Condition), GetOwner(), LogStateTree, Verbosity, TEXT("%s: ") Format, *GetInstanceDescription(), ##__VA_ARGS__)
+#define STATETREE_LOG(Verbosity, Format, ...) UE_VLOG_ALWAYS_UELOG(GetOwner(), LogStateTree, Verbosity, TEXT("%s: ") Format, *GetInstanceDescriptionInternal(), ##__VA_ARGS__)
+#define STATETREE_CLOG(Condition, Verbosity, Format, ...) UE_CVLOG_ALWAYS_UELOG((Condition), GetOwner(), LogStateTree, Verbosity, TEXT("%s: ") Format, *GetInstanceDescriptionInternal(), ##__VA_ARGS__)
 
 #define STATETREE_LOG_AND_TRACE(LogVerbosity, TraceVerbosity, Format, ...) \
-	UE_VLOG_ALWAYS_UELOG(GetOwner(), LogStateTree, LogVerbosity, TEXT("%s: ") Format, *GetInstanceDescription(), ##__VA_ARGS__); \
+	UE_VLOG_ALWAYS_UELOG(GetOwner(), LogStateTree, LogVerbosity, TEXT("%s: ") Format, *GetInstanceDescriptionInternal(), ##__VA_ARGS__); \
 	STATETREE_TRACE_LOG_EVENT(TraceVerbosity, Format, ##__VA_ARGS__)
 
 #if WITH_STATETREE_TRACE
@@ -43,7 +43,7 @@
 		TRACE_STATETREE_PHASE_EVENT(STATETREE_TRACE_ID_NAME, Phase, EStateTreeTraceEventType::Push, StateHandle) \
 		ON_SCOPE_EXIT { TRACE_STATETREE_PHASE_EVENT(STATETREE_TRACE_ID_NAME, Phase, EStateTreeTraceEventType::Pop, StateHandle) }
 
-	#define STATETREE_TRACE_INSTANCE_EVENT(EventType)						TRACE_STATETREE_INSTANCE_EVENT(GetInstanceDebugId(), GetStateTree(), *GetInstanceDescription(), EventType);
+	#define STATETREE_TRACE_INSTANCE_EVENT(EventType)						TRACE_STATETREE_INSTANCE_EVENT(GetInstanceDebugId(), GetStateTree(), *GetInstanceDescriptionInternal(), EventType);
 	#define STATETREE_TRACE_INSTANCE_FRAME_EVENT(InstanceDebugId, Frame)	TRACE_STATETREE_INSTANCE_FRAME_EVENT(InstanceDebugId, Frame);
 	#define STATETREE_TRACE_PHASE_BEGIN(Phase)								TRACE_STATETREE_PHASE_EVENT(GetInstanceDebugId(), Phase, EStateTreeTraceEventType::Push, FStateTreeStateHandle::Invalid)
 	#define STATETREE_TRACE_PHASE_END(Phase)								TRACE_STATETREE_PHASE_EVENT(GetInstanceDebugId(), Phase, EStateTreeTraceEventType::Pop, FStateTreeStateHandle::Invalid)
@@ -75,8 +75,186 @@ namespace UE::StateTree
 {
 	constexpr int32 DebugIndentSize = 2;	// Debug printing indent for hierarchical data.
 	static std::atomic<uint32> SerialNumber = 0;
-}; // UE::StateTree
+} // UE::StateTree
 
+FStateTreeMinimalExecutionContext::FStateTreeMinimalExecutionContext(UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData)
+	: Owner(InOwner)
+	, RootStateTree(InStateTree)
+	, Storage(InInstanceData.GetMutableStorage())
+{
+	if (InStateTree.IsReadyToRun())
+	{
+		Storage.GetRuntimeValidation().SetContext(&Owner, &RootStateTree);
+	}
+}
+
+FStateTreeMinimalExecutionContext::FStateTreeMinimalExecutionContext(UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceStorage& InStorage)
+	: Owner(InOwner)
+	, RootStateTree(InStateTree)
+	, Storage(InStorage)
+{
+	if (InStateTree.IsReadyToRun())
+	{
+		Storage.GetRuntimeValidation().SetContext(&Owner, &RootStateTree);
+	}
+}
+
+FString FStateTreeMinimalExecutionContext::GetInstanceDescriptionInternal() const
+{
+	const TInstancedStruct<FStateTreeExecutionExtension>& ExecutionExtension = Storage.GetExecutionState().ExecutionExtension;
+	return ExecutionExtension.IsValid()
+		? ExecutionExtension.Get().GetInstanceDescription(FStateTreeExecutionExtension::FContextParameters(Owner, RootStateTree, Storage))
+		: Owner.GetName();
+}
+
+EStateTreeRunStatus FStateTreeMinimalExecutionContext::GetStateTreeRunStatus() const
+{
+	if (!IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return EStateTreeRunStatus::Failed;
+	}
+
+	return Storage.GetExecutionState().TreeRunStatus;
+}
+
+FStateTreeScheduledTick FStateTreeMinimalExecutionContext::GetNextScheduledTick() const
+{
+	if (!IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return FStateTreeScheduledTick::MakeSleep();
+	}
+
+	const FStateTreeExecutionState& Exec = Storage.GetExecutionState();
+	if (Exec.TreeRunStatus != EStateTreeRunStatus::Running)
+	{
+		return FStateTreeScheduledTick::MakeSleep();
+	}
+
+	// USchema::IsScheduleTickAllowed.
+	//Used the state tree cached value to prevent runtime changes that could affect the behavior.
+	for (int32 FrameIndex = 0; FrameIndex < Exec.ActiveFrames.Num(); ++FrameIndex)
+	{
+		const FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
+		if (!CurrentFrame.StateTree->bScheduledTickAllowed)
+		{
+			return FStateTreeScheduledTick::MakeEveryFrames();
+		}
+	}
+
+	const FStateTreeEventQueue& EventQueue = Storage.GetEventQueue();
+	const bool bHasEvents = EventQueue.HasEvents();
+
+	// Do we have a state that require a tick or is waiting for an event.
+	for (int32 FrameIndex = 0; FrameIndex < Exec.ActiveFrames.Num(); ++FrameIndex)
+	{
+		const FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
+		const UStateTree* CurrentStateTree = CurrentFrame.StateTree;
+
+		// Test global tasks.
+		if (CurrentStateTree->ShouldTickGlobalTasks(bHasEvents))
+		{
+			return FStateTreeScheduledTick::MakeEveryFrames();
+		}
+
+		// Test active states tasks.
+		for (int32 StateIndex = 0; StateIndex < CurrentFrame.ActiveStates.Num(); ++StateIndex)
+		{
+			const FStateTreeStateHandle CurrentHandle = CurrentFrame.ActiveStates[StateIndex];
+			const FCompactStateTreeState& State = CurrentStateTree->States[CurrentHandle.Index];
+			if (State.bEnabled)
+			{
+				if (State.ShouldTickTasks(bHasEvents)
+					|| State.bHasTransitionTasks
+					|| State.ShouldTickTransitions(bHasEvents)
+					)
+				{
+					// todo: ShouldTickTransitions has onevent or ontick. both can be already triggered and we are waiting for the delay
+					// todo: find out if we need EveryFrames or NextFrame
+					// todo: ask the task->GetScheduledTick
+					return FStateTreeScheduledTick::MakeEveryFrames();
+				}
+			}
+		}
+	}
+
+	// Transitions
+	if (Storage.GetTransitionRequests().Num() > 0)
+	{
+		return FStateTreeScheduledTick::MakeNextFrame();
+	}
+
+	// Events are cleared every tick.
+	if (bHasEvents && Storage.IsOwningEventQueue())
+	{
+		return FStateTreeScheduledTick::MakeNextFrame();
+	}
+
+	// Min of all delayed transitions.
+	if (Exec.DelayedTransitions.Num() > 0)
+	{
+		float NextDeltaTime = std::numeric_limits<float>::max();
+		for (const FStateTreeTransitionDelayedState& Transition : Exec.DelayedTransitions)
+		{
+			NextDeltaTime = FMath::Min(NextDeltaTime, Transition.TimeLeft);
+		}
+		return FStateTreeScheduledTick::MakeCustomTickRate(NextDeltaTime);
+	}
+
+	return FStateTreeScheduledTick::MakeSleep();
+}
+
+void FStateTreeMinimalExecutionContext::SendEvent(const FGameplayTag Tag, const FConstStructView Payload, const FName Origin)
+{
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_SendEvent);
+
+	if (!IsValid())
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return;
+	}
+
+	// Events are reset when a state tree execution starts.
+	if (Storage.GetExecutionState().TreeRunStatus != EStateTreeRunStatus::Running)
+	{
+		STATETREE_LOG(Warning, TEXT("%hs: StateTree execution context is not started ('%s' using StateTree '%s')"),
+			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
+		return;
+	}
+
+	STATETREE_LOG_AND_TRACE(Verbose, Log, TEXT("Send Event '%s'"), *Tag.ToString());
+
+	FStateTreeEventQueue& LocalEventQueue = Storage.GetMutableEventQueue();
+	LocalEventQueue.SendEvent(&Owner, Tag, Payload, Origin);
+	ScheduleNextTick();
+
+	UE_STATETREE_DEBUG_SEND_EVENT(this, &RootStateTree, Tag, Payload, Origin);
+}
+
+void FStateTreeMinimalExecutionContext::ScheduleNextTick()
+{
+	TInstancedStruct<FStateTreeExecutionExtension>& ExecutionExtension = Storage.GetMutableExecutionState().ExecutionExtension;
+	if (RootStateTree.bScheduledTickAllowed && ExecutionExtension.IsValid())
+	{
+		ExecutionExtension.GetMutable().ScheduleNextTick(FStateTreeExecutionExtension::FContextParameters(Owner, RootStateTree, Storage));
+	}
+}
+
+#if WITH_STATETREE_TRACE
+FStateTreeInstanceDebugId FStateTreeMinimalExecutionContext::GetInstanceDebugId() const
+{
+	FStateTreeInstanceDebugId& InstanceDebugId = Storage.GetMutableExecutionState().InstanceDebugId;
+	if (!InstanceDebugId.IsValid())
+	{
+		InstanceDebugId = FStateTreeInstanceDebugId(GetTypeHash(GetInstanceDescriptionInternal()), ++UE::StateTree::SerialNumber);
+	}
+	return InstanceDebugId;
+}
+#endif // WITH_STATETREE_TRACE
 
 FStateTreeExecutionContext::FCurrentlyProcessedFrameScope::FCurrentlyProcessedFrameScope(FStateTreeExecutionContext& InContext, const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame): Context(InContext)
 {
@@ -107,8 +285,7 @@ FStateTreeExecutionContext::FCurrentlyProcessedFrameScope::~FCurrentlyProcessedF
 
 
 FStateTreeExecutionContext::FStateTreeExecutionContext(UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData, const FOnCollectStateTreeExternalData& InCollectExternalDataDelegate, const EStateTreeRecordTransitions RecordTransitions)
-	: Owner(InOwner)
-	, RootStateTree(InStateTree)
+	: FStateTreeMinimalExecutionContext(InOwner, InStateTree, InInstanceData)
 	, InstanceData(InInstanceData)
 	, CollectExternalDataDelegate(InCollectExternalDataDelegate)
 {
@@ -119,8 +296,6 @@ FStateTreeExecutionContext::FStateTreeExecutionContext(UObject& InOwner, const U
 
 		InstanceDataStorage = &InstanceData.GetMutableStorage();
 		check(InstanceDataStorage);
-
-		InstanceDataStorage->GetRuntimeValidation().SetContext(&InOwner, &InStateTree);
 		
 		EventQueue = InstanceData.GetSharedMutableEventQueue();
 
@@ -242,17 +417,18 @@ bool FStateTreeExecutionContext::SetContextDataByName(const FName Name, FStateTr
 	return false;
 }
 
-FStateTreeWeakEventQueueExecutionContext FStateTreeExecutionContext::GetWeakEventQueueExecutionContext() const
+FStateTreeWeakMinimalExecutionContext FStateTreeExecutionContext::GetWeakMinimalExecutionContext() const
 {
-#if WITH_STATETREE_TRACE
-	// Make sure the debug id is valid. We want to construct it with the current GetInstanceDescription
-	GetInstanceDebugId();
-#endif
-
-	return FStateTreeWeakEventQueueExecutionContext(GetOwner(), GetStateTree(), InstanceData);
+	return FStateTreeWeakMinimalExecutionContext(GetOwner(), GetStateTree(), InstanceData);
 }
 
 EStateTreeRunStatus FStateTreeExecutionContext::Start(const FInstancedPropertyBag* InitialParameters, int32 RandomSeed)
+{
+	TOptional<int32> ParamRandomSeed = RandomSeed == -1 ? TOptional<int32>() : RandomSeed;
+	return Start(FStartParameters{.GlobalParameters = InitialParameters, .RandomSeed = ParamRandomSeed });
+}
+
+EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameters)
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Start);
 
@@ -280,8 +456,18 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(const FInstancedPropertyBa
 	InstanceData.Reset();
 
 	InstanceDataStorage->GetRuntimeValidation().SetContext(&Owner, &RootStateTree);
+	Exec.ExecutionExtension = MoveTemp(Parameters.ExecutionExtension);
+	if (Parameters.SharedEventQueue)
+	{
+		InstanceData.SetSharedEventQueue(Parameters.SharedEventQueue.ToSharedRef());
+	}
 
-	if (!InitialParameters || !SetGlobalParameters(*InitialParameters))
+#if WITH_STATETREE_TRACE
+	// Make sure the debug id is valid. We want to construct it with the current GetInstanceDescriptionInternal
+	GetInstanceDebugId();
+#endif
+
+	if (!Parameters.GlobalParameters || !SetGlobalParameters(*Parameters.GlobalParameters))
 	{
 		SetGlobalParameters(RootStateTree.GetDefaultParameters());
 	}
@@ -295,7 +481,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(const FInstancedPropertyBa
 	InitFrame.bIsGlobalFrame = true;
 	
 	UpdateInstanceData({}, Exec.ActiveFrames);
-	Exec.RandomStream.Initialize(RandomSeed == -1 ? FPlatformTime::Cycles() : RandomSeed);
+	Exec.RandomStream.Initialize(Parameters.RandomSeed.IsSet() ? Parameters.RandomSeed.GetValue() : FPlatformTime::Cycles());
 
 	if (!CollectActiveExternalData())
 	{
@@ -669,43 +855,6 @@ void FStateTreeExecutionContext::TickTriggerTransitionsInternal()
 	}
 }
 
-EStateTreeRunStatus FStateTreeExecutionContext::GetStateTreeRunStatus() const
-{
-	if (!IsValid())
-	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
-			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
-		return EStateTreeRunStatus::Failed;
-	}
-
-	if (const FStateTreeExecutionState* Exec = InstanceData.GetExecutionState())
-	{
-		return Exec->TreeRunStatus;
-	}
-	
-	return EStateTreeRunStatus::Failed;
-}
-
-void FStateTreeExecutionContext::SendEvent(const FGameplayTag Tag, const FConstStructView Payload, const FName Origin) const
-{
-	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_SendEvent);
-
-	if (!IsValid())
-	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree context is not initialized properly ('%s' using StateTree '%s')"),
-			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
-		return;
-	}
-
-#if WITH_STATETREE_TRACE
-	// Make sure the debug id is valid. We want to construct it with the current GetInstanceDescription
-	GetInstanceDebugId();
-#endif
-
-	FStateTreeEventQueueExecutionContext EventQueueContext{Owner, RootStateTree, InstanceData};
-	EventQueueContext.SendEvent(Tag, Payload, Origin);
-}
-
 void FStateTreeExecutionContext::RequestTransition(const FStateTreeTransitionRequest& Request)
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_RequestTransition);
@@ -754,19 +903,9 @@ void FStateTreeExecutionContext::RequestTransition(const FStateTreeTransitionReq
 		
 		InstanceData.AddTransitionRequest(&Owner, RequestWithSource);
 	}
-}
 
-#if WITH_STATETREE_TRACE
-FStateTreeInstanceDebugId FStateTreeExecutionContext::GetInstanceDebugId() const
-{
-	FStateTreeInstanceDebugId& InstanceDebugId = GetExecState().InstanceDebugId;
-	if (!InstanceDebugId.IsValid())
-	{
-		InstanceDebugId = FStateTreeInstanceDebugId(GetTypeHash(GetInstanceDescription()), ++UE::StateTree::SerialNumber);
-	}
-	return InstanceDebugId;
+	ScheduleNextTick();
 }
-#endif // WITH_STATETREE_TRACE
 
 void FStateTreeExecutionContext::UpdateInstanceData(TConstArrayView<FStateTreeExecutionFrame> CurrentActiveFrames, TArrayView<FStateTreeExecutionFrame> NextActiveFrames)
 {
@@ -3280,7 +3419,7 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 				// Regular transitions on state
 				//or A transition task can trigger an event. We need to add the state if that is a possibility
 				//or Expired transition delayed
-				if (State.ShouldTickTransitions(bHasEvents || State.bHasTransitionTasks) || bHasActiveTransitionDelayed)
+				if (State.ShouldTickTransitions(bHasEvents) || State.bHasTransitionTasks || bHasActiveTransitionDelayed)
 				{
 					TransitionHandlers.Emplace((uint8)FrameIndex, StateHandle, EStateTreeTransitionPriority::Normal);
 				}
@@ -3341,6 +3480,7 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 			STATETREE_LOG(VeryVerbose, TEXT("%*sTriggerTransitions: '%s'"), UE::StateTree::DebugIndentSize, TEXT(""), *Task.Name.ToString());
 			STATETREE_TRACE_TASK_EVENT(Handler.TaskIndex.Get(), TaskInstanceView, EStateTreeTraceEventType::OnEvaluating, EStateTreeRunStatus::Running);
 			check(TaskInstanceView.IsValid());
+			// TODO: bug the batch data might not be copied if !State.ShouldTickTasks() && State.bHasTransitionTasks and the same for bellow, need to copy at least once
 			Task.TriggerTransitions(*this);
 		}
 		else if (Handler.StateHandle.IsValid())
@@ -3824,7 +3964,7 @@ bool FStateTreeExecutionContext::SelectState(const FStateTreeExecutionFrame& Cur
 			}
 		}
 	}
-	
+
 	return false;
 }
 
@@ -4600,7 +4740,7 @@ EStateTreeRunStatus FStateTreeExecutionContext::GetLastTickStatus() const
 
 FString FStateTreeExecutionContext::GetInstanceDescription() const
 {
-	return Owner.GetName();
+	return GetInstanceDescriptionInternal();
 }
 
 TConstArrayView<FStateTreeExecutionFrame> FStateTreeExecutionContext::GetActiveFrames() const
@@ -4825,85 +4965,35 @@ TArray<FName> FStateTreeExecutionContext::GetActiveStateNames() const
 	return Result;
 }
 
-FStateTreeEventQueueExecutionContext::FStateTreeEventQueueExecutionContext(const UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData)
-	: Owner(InOwner)
-	, StateTree(InStateTree)
-	, Storage(InInstanceData.GetMutableStorage())
-{
-}
-
-FStateTreeEventQueueExecutionContext::FStateTreeEventQueueExecutionContext(const UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceStorage& InStorage)
-	: Owner(InOwner)
-	, StateTree(InStateTree)
-	, Storage(InStorage)
-{
-}
-
-bool FStateTreeEventQueueExecutionContext::IsValid() const
-{
-	return StateTree.IsReadyToRun() && Storage.GetExecutionState().TreeRunStatus == EStateTreeRunStatus::Running;
-}
-
-void FStateTreeEventQueueExecutionContext::SendEvent(const FGameplayTag Tag, const FConstStructView Payload, const FName Origin) const
-{
-	STATETREE_LOG_AND_TRACE(Verbose, Log, TEXT("Send Event '%s'"), *Tag.ToString());
-
-	FStateTreeEventQueue& LocalEventQueue = Storage.GetMutableEventQueue();
-	LocalEventQueue.SendEvent(&Owner, Tag, Payload, Origin);
-	UE_STATETREE_DEBUG_SEND_EVENT(this, &StateTree, Tag, Payload, Origin);
-}
-
-FString FStateTreeEventQueueExecutionContext::GetInstanceDescription() const
-{
-	return Owner.GetName();
-}
-
-#if WITH_STATETREE_TRACE
-FStateTreeInstanceDebugId FStateTreeEventQueueExecutionContext::GetInstanceDebugId() const
-{
-	FStateTreeInstanceDebugId& InstanceDebugId = Storage.GetMutableExecutionState().InstanceDebugId;
-	if (!InstanceDebugId.IsValid())
-	{
-		InstanceDebugId = FStateTreeInstanceDebugId(GetTypeHash(GetInstanceDescription()), ++UE::StateTree::SerialNumber);
-	}
-	return InstanceDebugId;
-}
-#endif // WITH_STATETREE_TRACE
-
-FStateTreeWeakEventQueueExecutionContext::FStateTreeWeakEventQueueExecutionContext(gsl::not_null<const UObject*> InOwner, gsl::not_null<const UStateTree*> InStateTree, FStateTreeInstanceData& InInstanceData)
+FStateTreeWeakMinimalExecutionContext::FStateTreeWeakMinimalExecutionContext(gsl::not_null<UObject*> InOwner, gsl::not_null<const UStateTree*> InStateTree, FStateTreeInstanceData& InInstanceData)
 	: Owner(InOwner)
 	, StateTree(InStateTree)
 	, Storage(InInstanceData.GetWeakMutableStorage())
 {
 }
 
-FStateTreeWeakEventQueueExecutionContext::FStateTreeWeakEventQueueExecutionContext(gsl::not_null<const UObject*> InOwner, gsl::not_null<const UStateTree*> InStateTree, TWeakPtr<FStateTreeInstanceStorage> InStorage)
+FStateTreeWeakMinimalExecutionContext::FStateTreeWeakMinimalExecutionContext(gsl::not_null<UObject*> InOwner, gsl::not_null<const UStateTree*> InStateTree, TWeakPtr<FStateTreeInstanceStorage> InStorage)
 	: Owner(InOwner)
 	, StateTree(InStateTree)
 	, Storage(InStorage)
 {
 }
 
-bool FStateTreeWeakEventQueueExecutionContext::IsValid() const
+bool FStateTreeWeakMinimalExecutionContext::IsValid() const
 {
 	TStrongObjectPtr<const UStateTree> StateTreePinned = StateTree.Pin();
 	TSharedPtr<FStateTreeInstanceStorage> InstanceStoragePinned = Storage.Pin();
 	return Owner.IsValid() && StateTreePinned && InstanceStoragePinned && StateTreePinned->IsReadyToRun() && InstanceStoragePinned->GetExecutionState().TreeRunStatus == EStateTreeRunStatus::Running;
 }
 
-const UObject* FStateTreeWeakEventQueueExecutionContext::GetOwner() const
+bool FStateTreeWeakMinimalExecutionContext::SendEvent(const FGameplayTag Tag, const FConstStructView Payload, const FName Origin) const
 {
-	return Owner.Get();
-}
-
-bool FStateTreeWeakEventQueueExecutionContext::SendEvent(const FGameplayTag Tag, const FConstStructView Payload, const FName Origin) const
-{
-	TStrongObjectPtr<const UObject> OwnerPinned = Owner.Pin();
+	TStrongObjectPtr<UObject> OwnerPinned = Owner.Pin();
 	TStrongObjectPtr<const UStateTree> StateTreePinned = StateTree.Pin();
 	TSharedPtr<FStateTreeInstanceStorage> StoragePinned = Storage.Pin();
 	if (OwnerPinned && StateTreePinned && StoragePinned)
 	{
-		const FStateTreeEventQueueExecutionContext Context(*OwnerPinned.Get(), *StateTreePinned.Get(), *StoragePinned.Get());
+		FStateTreeMinimalExecutionContext Context(*OwnerPinned.Get(), *StateTreePinned.Get(), *StoragePinned.Get());
 		Context.SendEvent(Tag, Payload, Origin);
 		return true;
 	}

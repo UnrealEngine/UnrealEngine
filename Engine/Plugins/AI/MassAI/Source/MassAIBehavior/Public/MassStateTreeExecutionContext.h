@@ -8,10 +8,23 @@
 #include "MassEntityHandle.h"
 #include "MassExecutionContext.h"
 #include "StateTreeExecutionContext.h"
+#include "MassStateTreeExecutionContext.generated.h"
 
 struct FMassExecutionContext;
 struct FMassEntityManager;
 class UMassSignalSubsystem;
+struct FMassCommandBuffer;
+
+USTRUCT()
+struct FMassExecutionExtension : public FStateTreeExecutionExtension
+{
+	GENERATED_BODY()
+
+public:
+	virtual FString GetInstanceDescription(const FContextParameters& Context) const override;
+
+	FMassEntityHandle Entity;
+};
 
 /**
  * Extends FStateTreeExecutionContext to provide additional data to Evaluators and Tasks related to MassSimulation
@@ -34,6 +47,9 @@ struct MASSAIBEHAVIOR_API FMassStateTreeExecutionContext : public FStateTreeExec
 	{
 	}
 
+	/** Start executing. */
+	EStateTreeRunStatus Start();
+
 	FMassEntityManager& GetEntityManager() const
 	{
 		return GetMassEntityExecutionContext().GetEntityManagerChecked();
@@ -49,18 +65,10 @@ struct MASSAIBEHAVIOR_API FMassStateTreeExecutionContext : public FStateTreeExec
 		return Entity;
 	}
 
-	void SetEntity(const FMassEntityHandle InEntity)
-	{
-		Entity = InEntity;
-	}
+	void SetEntity(const FMassEntityHandle InEntity);
 
 protected:
-
-	/** Prefix that will be used by STATETREE_LOG and STATETREE_CLOG, using Entity description. */
-	virtual FString GetInstanceDescription() const override { return FString::Printf(TEXT("Entity [%s]"), *Entity.DebugGetDescription()); }
-
 	virtual void BeginDelayedTransition(const FStateTreeTransitionDelayedState& DelayedState) override;
-
 	FMassExecutionContext* MassEntityExecutionContext = nullptr;
 	FMassEntityHandle Entity;
 };

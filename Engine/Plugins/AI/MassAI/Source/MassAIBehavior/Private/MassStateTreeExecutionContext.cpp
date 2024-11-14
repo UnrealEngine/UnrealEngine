@@ -121,6 +121,40 @@ FMassStateTreeExecutionContext::FMassStateTreeExecutionContext(UObject& InOwner,
 {
 }
 
+EStateTreeRunStatus FMassStateTreeExecutionContext::Start()
+{
+	ensureMsgf(Entity.IsValid(), TEXT("The entity is not valid before starting the state tree instance."));
+
+	FMassExecutionExtension Extension;
+	Extension.Entity = Entity;
+	return FStateTreeExecutionContext::Start(FStateTreeExecutionContext::FStartParameters
+		{
+			.ExecutionExtension = TInstancedStruct<FMassExecutionExtension>::Make(MoveTemp(Extension))
+		});
+}
+
+void FMassStateTreeExecutionContext::SetEntity(const FMassEntityHandle InEntity)
+{
+	Entity = InEntity;
+
+#if WITH_STATETREE_DEBUG
+	if (InstanceDataStorage)
+	{
+		const TInstancedStruct<FStateTreeExecutionExtension>& ExecutionExtension = InstanceDataStorage->GetExecutionState().ExecutionExtension;
+		if (ExecutionExtension.IsValid())
+		{
+			const FMassExecutionExtension* Extension = ExecutionExtension.GetPtr<const FMassExecutionExtension>();
+			ensureMsgf(Extension && Extension->Entity == Entity, TEXT("Incorrect extension type or the entity handle is different from previous execution."));
+		}
+	}
+#endif
+}
+
+FString FMassExecutionExtension::GetInstanceDescription(const FContextParameters& Context) const
+{
+	return FString::Printf(TEXT("Entity [%s]"), *Entity.DebugGetDescription());
+}
+
 void FMassStateTreeExecutionContext::BeginDelayedTransition(const FStateTreeTransitionDelayedState& DelayedState)
 {
 	UMassSignalSubsystem* SignalSubsystem = MassEntityExecutionContext->GetMutableSubsystem<UMassSignalSubsystem>();

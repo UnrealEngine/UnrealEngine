@@ -157,7 +157,7 @@ void FGameplayInteractionContext::SendEvent(const FGameplayTag Tag, const FConst
 	{
 		return;
 	}
-	const FStateTreeEventQueueExecutionContext StateTreeContext(*ContextActor, *StateTree, StateTreeInstanceData);
+	FStateTreeMinimalExecutionContext StateTreeContext(*ContextActor, *StateTree, StateTreeInstanceData);
 	StateTreeContext.SendEvent(Tag, Payload, Origin);
 }
 

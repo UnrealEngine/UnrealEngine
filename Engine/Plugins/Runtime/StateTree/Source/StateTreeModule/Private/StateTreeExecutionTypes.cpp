@@ -80,3 +80,53 @@ FRecordedStateTreeExecutionFrame::FRecordedStateTreeExecutionFrame(const FStateT
 	ActiveStates = ExecutionFrame.ActiveStates;
 	bIsGlobalFrame = ExecutionFrame.bIsGlobalFrame;
 }
+
+FStateTreeScheduledTick FStateTreeScheduledTick::MakeSleep()
+{
+	return FStateTreeScheduledTick(UE_FLOAT_NON_FRACTIONAL);
+}
+
+FStateTreeScheduledTick FStateTreeScheduledTick::MakeEveryFrames()
+{
+	return FStateTreeScheduledTick(0.0f);
+}
+
+FStateTreeScheduledTick FStateTreeScheduledTick::MakeNextFrame()
+{
+	return FStateTreeScheduledTick(UE_KINDA_SMALL_NUMBER);
+}
+
+FStateTreeScheduledTick FStateTreeScheduledTick::MakeCustomTickRate(float DeltaTime)
+{
+	ensureMsgf(DeltaTime >= 0.0f, TEXT("Use a value greater than zero."));
+	if (DeltaTime > 0.0f)
+	{
+		return FStateTreeScheduledTick(DeltaTime);
+	}
+	return MakeEveryFrames();
+}
+
+bool FStateTreeScheduledTick::ShouldSleep() const
+{
+	return NextDeltaTime >= UE_FLOAT_NON_FRACTIONAL;
+}
+
+bool FStateTreeScheduledTick::ShouldTickEveryFrames() const
+{
+	return NextDeltaTime == 0.0f;
+}
+
+bool FStateTreeScheduledTick::ShouldTickOnceNextFrame() const
+{
+	return NextDeltaTime == UE_KINDA_SMALL_NUMBER;
+}
+
+bool FStateTreeScheduledTick::HasCustomTickRate() const
+{
+	return NextDeltaTime > 0.0f;
+}
+
+float FStateTreeScheduledTick::GetTickRate() const
+{
+	return NextDeltaTime;
+}

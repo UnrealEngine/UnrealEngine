@@ -107,7 +107,7 @@ void UStateTreeNodeBlueprintBase::SendEvent(const FStateTreeEvent& Event)
 		return;
 	}
 
-	FStateTreeEventQueueExecutionContext Context(*CachedOwner, *CachedFrameStateTree, *InstanceStorage.Get());
+	FStateTreeMinimalExecutionContext Context(*CachedOwner, *CachedFrameStateTree, *InstanceStorage.Get());
 	Context.SendEvent(Event.Tag, Event.Payload, Event.Origin);
 }
 

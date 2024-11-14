@@ -3,6 +3,7 @@
 #pragma once
 
 #include "StateTree.h"
+#include "StateTreeExecutionExtension.h"
 #include "StateTreeExecutionTypes.h"
 #include "StateTreeNodeBase.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
@@ -16,11 +17,11 @@ struct FStateTreeEvaluatorBase;
 struct FStateTreeTaskBase;
 struct FStateTreeConditionBase;
 struct FStateTreeEvent;
-struct FStateTreeEventQueueExecutionContext;
-struct FStateTreeWeakEventQueueExecutionContext;
+struct FStateTreeMinimalExecutionContext;
 struct FStateTreeTransitionRequest;
 struct FStateTreeInstanceDebugId;
 struct FStateTreeReference;
+struct FStateTreeWeakMinimalExecutionContext;
 
 /**
  * Delegate used by the execution context to collect external data views for a given StateTree asset.
@@ -35,6 +36,78 @@ struct FStateTreeReference;
  *	}
  */
 DECLARE_DELEGATE_RetVal_FourParams(bool, FOnCollectStateTreeExternalData, const FStateTreeExecutionContext& /*Context*/, const UStateTree* /*StateTree*/, TArrayView<const FStateTreeExternalDataDesc> /*ExternalDataDescs*/, TArrayView<FStateTreeDataView> /*OutDataViews*/);
+
+/**
+ * Minimal execution context to interact with the state tree instance data.
+ * A regular execution context requires the context data and external data to be valid to execute all possible operations.
+ * The minimal execution context doesn't requires those data but supports only a subset of operations. GetStateTreeRunStatus, SendEvent, RequestTransition.
+ */
+struct STATETREEMODULE_API FStateTreeMinimalExecutionContext
+{
+public:
+	explicit FStateTreeMinimalExecutionContext(UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceData& InInstanceData);
+	explicit FStateTreeMinimalExecutionContext(UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceStorage& Storage);
+
+public:
+	/**
+	 * Indicates if the instance is valid and would be able to run the instance of the associated StateTree asset with a regular execution context.
+	 * @return True if the StateTree asset assigned to the execution context is valid
+	 * (i.e., not empty) and successfully initialized (i.e., linked and all bindings resolved).
+	 */
+	bool IsValid() const
+	{
+		return RootStateTree.IsReadyToRun();
+	}
+
+	/** @return The owner of the context */
+	UObject* GetOwner() const
+	{
+		return &Owner;
+	}
+
+	/** @return The world of the owner or nullptr if the owner is not set. */
+	UWorld* GetWorld() const
+	{
+		return Owner.GetWorld();
+	}
+
+	/** @return the StateTree asset in use by the instance. It is the root asset. */
+	const UStateTree* GetStateTree() const
+	{
+		return &RootStateTree;
+	}
+
+	/** @return the tree run status. */
+	EStateTreeRunStatus GetStateTreeRunStatus() const;
+
+	/** @return the delta time for the next execution context tick. */
+	FStateTreeScheduledTick GetNextScheduledTick() const;
+
+	/** Sends event for the StateTree. */
+	void SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName());
+
+protected:
+	/** @return Prefix that will be used by STATETREE_LOG and STATETREE_CLOG, Owner name by default. */
+	FString GetInstanceDescriptionInternal() const;
+
+#if WITH_STATETREE_TRACE
+	/** A unique Id used by debuging tools to identify the instance. */
+	FStateTreeInstanceDebugId GetInstanceDebugId() const;
+#endif // WITH_STATETREE_TRACE
+
+	/** Informs the owner when the instance of the tree must woke up from a scheduled tick sleep. */
+	void ScheduleNextTick();
+
+protected:
+	/** Owner of the instance data. */
+	UObject& Owner;
+
+	/** The StateTree asset the context is initialized for */
+	const UStateTree& RootStateTree;
+
+	/** Data storage of the instance data. */
+	FStateTreeInstanceStorage& Storage;
+};
 
 /**
  * StateTree Execution Context is a helper that is used to update StateTree instance data.
@@ -91,7 +164,7 @@ DECLARE_DELEGATE_RetVal_FourParams(bool, FOnCollectStateTreeExternalData, const 
  * In case the State Tree links to other state tree assets, the collect external data might get called
  * multiple times, once for each asset.
  */
-struct STATETREEMODULE_API FStateTreeExecutionContext
+struct STATETREEMODULE_API FStateTreeExecutionContext : public FStateTreeMinimalExecutionContext
 {
 public:
 	FStateTreeExecutionContext(UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData, const FOnCollectStateTreeExternalData& CollectExternalDataCallback = {}, const EStateTreeRecordTransitions RecordTransitions = EStateTreeRecordTransitions::No);
@@ -106,9 +179,6 @@ public:
 	void SetLinkedStateTreeOverrides(const FStateTreeReferenceOverrides* InLinkedStateTreeOverrides);
 
 	const FStateTreeReference* GetLinkedStateTreeOverrideForTag(const FGameplayTag StateTag) const;
-	
-	/** @return the StateTree asset in use. */
-	const UStateTree* GetStateTree() const { return &RootStateTree; }
 
 	/** @return const references to the instance data in use, or nullptr if the context is not valid. */
 	const FStateTreeInstanceData* GetInstanceData() const { return &InstanceData; }
@@ -122,24 +192,24 @@ public:
 	/** @return mutable references to the instance data in use. */
 	FStateTreeEventQueue& GetMutableEventQueue() const { return InstanceData.GetMutableEventQueue(); }
 
-	/** @return a minimal context to send event to the state tree. Can be store for later uses. */
-	FStateTreeWeakEventQueueExecutionContext GetWeakEventQueueExecutionContext() const;
+	/** @return a minimal context to interact with the state tree instance data that can be stored for later uses. */
+	FStateTreeWeakMinimalExecutionContext GetWeakMinimalExecutionContext() const;
 
-	/** @return The owner of the context */
-	UObject* GetOwner() const { return &Owner; }
-	/** @return The world of the owner or nullptr if the owner is not set. */ 
-	UWorld* GetWorld() const { return Owner.GetWorld(); };
-
-	/**
-	 * Indicates if the context is valid and able to run an instance of the associated StateTree asset.
-	 * @return True if the StateTree asset assigned to the execution context is valid
-	 * (i.e., not empty) and successfully initialized (i.e., linked and all bindings resolved).
-	 */
-	bool IsValid() const
+	struct FStartParameters
 	{
-		return RootStateTree.IsReadyToRun();
-	}
-	
+		/** Optional override of parameters initial values. */
+		const FInstancedPropertyBag* GlobalParameters = nullptr;
+
+		/** Optional extension for the execution context. */
+		TInstancedStruct<FStateTreeExecutionExtension> ExecutionExtension;
+
+		/** Optional event queue from another instance data. Marks the event queue not owned. */
+		const TSharedPtr<FStateTreeEventQueue> SharedEventQueue;
+
+		/** Optional override of initial seed for RandomStream. By default FPlatformTime::Cycles() will be used. */
+		TOptional<int32> RandomSeed;
+	};
+
 	/**
 	 * Start executing.
 	 * @param InitialParameters Optional override of parameters initial values
@@ -147,6 +217,12 @@ public:
 	 * @return Tree execution status after the start.
 	 */
 	EStateTreeRunStatus Start(const FInstancedPropertyBag* InitialParameters = nullptr, int32 RandomSeed = -1);
+	
+	/**
+	 * Start executing.
+	 * @return Tree execution status after the start.
+	 */
+	EStateTreeRunStatus Start(FStartParameters Parameter);
 	
 	/**
 	 * Stop executing if the tree is running.
@@ -176,9 +252,6 @@ public:
 	 * @returns tree run status after the partial tick.
 	 */
 	EStateTreeRunStatus TickTriggerTransitions();
-	
-	/** @return the tree run status. */
-	EStateTreeRunStatus GetStateTreeRunStatus() const;
 
 	/** @return the status of the last tick function */
 	EStateTreeRunStatus GetLastTickStatus() const;
@@ -202,9 +275,6 @@ public:
 	
 	/** @return the names of all the active state. */
 	TArray<FName> GetActiveStateNames() const;
-
-	/** Sends event for the StateTree. */
-	void SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName()) const;
 
 	/**
 	 * Iterates over all events.
@@ -493,12 +563,9 @@ protected:
 		TArray<FStateTreeExecutionFrame, TFixedAllocator<MaxExecutionFrames>> SelectedFrames;
 		TArray<FStateTreeFrameStateSelectionEvents, TFixedAllocator<MaxExecutionFrames>> FramesStateSelectionEvents;
 	};
-	
-#if WITH_STATETREE_TRACE
-	FStateTreeInstanceDebugId GetInstanceDebugId() const;
-#endif // WITH_STATETREE_TRACE
 
 	/** @return Prefix that will be used by STATETREE_LOG and STATETREE_CLOG, Owner name by default. */
+	UE_DEPRECATED(5.6, "Use FStateTreeExecutionExtension::GetInstanceDescription instead")
 	virtual FString GetInstanceDescription() const;
 
 	/** Callback when delayed transition is triggered. Contexts that are event based can use this to trigger a future event. */
@@ -711,12 +778,6 @@ protected:
 	 * Captures StateTree events used during the state selection.
 	 */
 	void CaptureNewStateEvents(TConstArrayView<FStateTreeExecutionFrame> PrevFrames, TConstArrayView<FStateTreeExecutionFrame> NewFrames, TArrayView<FStateTreeFrameStateSelectionEvents> FramesStateSelectionEvents);
-	
-	/** Owner of the instance data. */
-	UObject& Owner;
-
-	/** The StateTree asset the context is initialized for */
-	const UStateTree& RootStateTree;
 
 	/** Instance data used during current tick. */
 	FStateTreeInstanceData& InstanceData;
@@ -929,69 +990,46 @@ private:
 	FStateTreeExecutionContext ExecutionContext;
 };
 
-/** Minimal context to send an event. */
-struct STATETREEMODULE_API FStateTreeEventQueueExecutionContext
-{
-public:
-	explicit FStateTreeEventQueueExecutionContext(const UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceData& InInstanceData);
-	explicit FStateTreeEventQueueExecutionContext(const UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceStorage& Storage);
-
-public:
-	/** Indicates if the context is valid and able to run an instance of the associated StateTree asset. */
-	bool IsValid() const;
-
-	/** @return The owner of the context */
-	gsl::not_null<const UObject*> GetOwner() const
-	{
-		return gsl::make_not_null(&Owner);
-	}
-
-	/** Sends event for the StateTree. */
-	void SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName()) const;
-
-private:
-	FString GetInstanceDescription() const;
-#if WITH_STATETREE_TRACE
-	FStateTreeInstanceDebugId GetInstanceDebugId() const;
-#endif // WITH_STATETREE_TRACE
-
-private:
-	const UObject& Owner;
-	const UStateTree& StateTree;
-	FStateTreeInstanceStorage& Storage;
-};
-
 /**
- * Minimal context to send an event. This can be saved and use outside of the current stack.
+ * Minimal context to send events, trigger transitions and broadcast delegates. This can be saved and use outside of the current stack.
  * You are responsible to make SendEvent threadsafe if needed.
  *
  *		ThreadSafeAsyncCallback.AddLambda(
- *			[MyTag, EventQueue = Context.GetWeakEventQueueExecutionContext]()
+ *			[MyTag, MiminalExecutionContext = Context.GetWeakExecutionContext]()
  *			{
- *				if (EventQueue.SendEvent(MyTag))
+ *				if (MiminalExecutionContext.SendEvent(MyTag))
  *				{
  *					...
  *				}
  *			});
  */
-struct STATETREEMODULE_API FStateTreeWeakEventQueueExecutionContext
+struct STATETREEMODULE_API FStateTreeWeakMinimalExecutionContext
 {
 public:
-	explicit FStateTreeWeakEventQueueExecutionContext(gsl::not_null<const UObject*> Owner, gsl::not_null<const UStateTree*> StateTree, FStateTreeInstanceData& Storage);
-	explicit FStateTreeWeakEventQueueExecutionContext(gsl::not_null<const UObject*> Owner, gsl::not_null<const UStateTree*> StateTree, TWeakPtr<FStateTreeInstanceStorage> Storage);
+	explicit FStateTreeWeakMinimalExecutionContext(gsl::not_null<UObject*> Owner, gsl::not_null<const UStateTree*> StateTree, FStateTreeInstanceData& Storage);
+	explicit FStateTreeWeakMinimalExecutionContext(gsl::not_null<UObject*> Owner, gsl::not_null<const UStateTree*> StateTree, TWeakPtr<FStateTreeInstanceStorage> Storage);
 
 public:
 	/** @return true when an event can be sent */
 	bool IsValid() const;
 
 	/** @return The owner of the context */
-	const UObject* GetOwner() const;
+	TStrongObjectPtr<UObject> GetOwner() const
+	{
+		return Owner.Pin();
+	}
+
+	/** @return the StateTree asset in use. */
+	TStrongObjectPtr<const UStateTree> GetStateTree() const
+	{
+		return StateTree.Pin();
+	}
 
 	/** Sends event for the StateTree. */
 	bool SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName()) const;
 
 private:
-	TWeakObjectPtr<const UObject> Owner;
+	TWeakObjectPtr<UObject> Owner;
 	TWeakObjectPtr<const UStateTree> StateTree;
 	TWeakPtr<FStateTreeInstanceStorage> Storage;
 };

@@ -113,7 +113,7 @@ void FStateTreeDebug::TaskExitState(const FStateTreeExecutionContext& ExecutionC
 	Private::NodeExit(ExecutionContext, Node, OnTaskExitState_AnyThread);
 }
 
-void FStateTreeDebug::EventSent(const FStateTreeEventQueueExecutionContext& ExecutionContext, gsl::not_null<const UStateTree*> StateTree, FGameplayTag Tag, FConstStructView Payload, FName Origin)
+void FStateTreeDebug::EventSent(const FStateTreeMinimalExecutionContext& ExecutionContext, gsl::not_null<const UStateTree*> StateTree, FGameplayTag Tag, FConstStructView Payload, FName Origin)
 {
 	OnEventSent_AnyThread.Broadcast(ExecutionContext, FStateTreeDebug::FEventSentDelegateArgs{ .StateTree = StateTree, .Tag = Tag, .Payload = Payload, .Origin = Origin });
 }

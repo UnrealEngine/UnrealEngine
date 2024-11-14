@@ -165,9 +165,9 @@ public:
 	const FStateTreePropertyBindings& GetPropertyBindings() const { return PropertyBindings; }
 
 	/** @return True if there is any global tasks need ticking. */
-	bool ShouldTickGlobalTasks(bool bHasEvent) const
+	bool ShouldTickGlobalTasks(bool bHasEvents) const
 	{
-		return bHasGlobalTickTasks || (bHasEvent && bHasGlobalTickTasksOnlyOnEvents);
+		return bHasGlobalTickTasks || (bHasEvents && bHasGlobalTickTasksOnlyOnEvents);
 	}
 
 #if WITH_EDITOR
@@ -354,6 +354,9 @@ private:
 	 */
 	uint8 bHasGlobalTickTasksOnlyOnEvents : 1 = false;
 
+	/** True when the scheduled tick is allowed by the schema. */
+	uint8 bScheduledTickAllowed : 1 = false;
+
 	/** True if the StateTree was linked successfully. */
 	uint8 bIsLinked : 1 = false;
 
@@ -364,6 +367,7 @@ private:
 
 	friend struct FStateTreeInstance;
 	friend struct FStateTreeExecutionContext;
+	friend struct FStateTreeMinimalExecutionContext;
 #if WITH_EDITORONLY_DATA
 	friend struct FStateTreeCompiler;
 #endif

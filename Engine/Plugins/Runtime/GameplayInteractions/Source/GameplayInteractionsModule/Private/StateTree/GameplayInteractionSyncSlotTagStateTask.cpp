@@ -92,7 +92,7 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagStateTask::EnterState(FStateT
 
 	if (!InstanceData.bBreakSignalled)
 	{
-		InstanceData.OnEventHandle = OnEventDelegate->AddLambda([TargetSlot = InstanceData.TargetSlot, this, InstanceDataRef = Context.GetInstanceDataStructRef(*this), SmartObjectSubsystem = &SmartObjectSubsystem, EventQueue = Context.GetWeakEventQueueExecutionContext()](const FSmartObjectEventData& Data) mutable
+		InstanceData.OnEventHandle = OnEventDelegate->AddLambda([TargetSlot = InstanceData.TargetSlot, this, InstanceDataRef = Context.GetInstanceDataStructRef(*this), SmartObjectSubsystem = &SmartObjectSubsystem, MinimalExecutionContext = Context.GetWeakMinimalExecutionContext()](const FSmartObjectEventData& Data) mutable
 		{
 			if (TargetSlot == Data.SlotHandle
 				&& Data.Reason == ESmartObjectChangeReason::OnTagRemoved)
@@ -102,10 +102,10 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagStateTask::EnterState(FStateT
 				{
 					if (!InstanceData->bBreakSignalled && Data.Tag.MatchesTag(TagToMonitor))
 					{
-						UE_VLOG_UELOG(EventQueue.GetOwner(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionSyncSlotTagStateTask] Sync state: [%s] -> Event %s"), *TagToMonitor.ToString(), *BreakEventTag.ToString());
+						UE_VLOG_UELOG(MinimalExecutionContext.GetOwner().Get(), LogStateTree, VeryVerbose, TEXT("[GameplayInteractionSyncSlotTagStateTask] Sync state: [%s] -> Event %s"), *TagToMonitor.ToString(), *BreakEventTag.ToString());
 
 						SmartObjectSubsystem->SendSlotEvent(InstanceData->TargetSlot, BreakEventTag);
-						EventQueue.SendEvent(BreakEventTag);
+						MinimalExecutionContext.SendEvent(BreakEventTag);
 						InstanceData->bBreakSignalled = true;
 					}
 				}

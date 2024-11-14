@@ -277,12 +277,13 @@ void FStateTreeInstanceStorage::AddStructReferencedObjects(FReferenceCollector& 
 void FStateTreeInstanceStorage::Reset()
 {
 	InstanceStructs.Reset();
+	ExecutionState.Reset();
+	TemporaryInstances.Reset();
 	if (bIsOwningEventQueue)
 	{
 		EventQueue->Reset();
 	}
-	ExecutionState.Reset();
-	TemporaryInstances.Reset();
+	TransitionRequests.Reset();
 	GlobalParameters.Reset();
 
 #if WITH_STATETREE_DEBUG

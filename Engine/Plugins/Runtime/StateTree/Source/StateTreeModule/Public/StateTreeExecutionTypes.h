@@ -3,6 +3,7 @@
 #pragma once
 #include "StateTreeTypes.h"
 #include "StateTreeEvents.h"
+#include "StateTreeExecutionExtension.h"
 
 #include "StateTreeExecutionTypes.generated.h"
 
@@ -626,18 +627,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	void Reset()
 	{
-		ActiveFrames.Reset();
-#if WITH_STATETREE_TRACE
-		InstanceDebugId.Reset();
-#endif
-		EnterStateFailedTaskIndex = FStateTreeIndex16::Invalid;
-		LastTickStatus = EStateTreeRunStatus::Failed;
-		TreeRunStatus = EStateTreeRunStatus::Unset;
-		RequestedStop = EStateTreeRunStatus::Unset;
-		CurrentPhase = EStateTreeUpdatePhase::Unset;
-		CompletedStateHandle = FStateTreeStateHandle::Invalid;
-		StateChangeCount = 0;
-		RandomStream.Reset();
+		*this = FStateTreeExecutionState();
 	}
 
 	UE_DEPRECATED(5.5, "Use FindAndRemoveExpiredDelayedTransitions() instead or search through DelayedTransitions directly.")
@@ -667,10 +657,18 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	TArray<FStateTreeTransitionDelayedState> DelayedTransitions;
 
+	/** Used by state tree random-based operations. */
+	UPROPERTY()
+	FRandomStream RandomStream;
+
 #if WITH_STATETREE_TRACE
 	/** Id for the active instance used for debugging. */
 	mutable FStateTreeInstanceDebugId InstanceDebugId;
 #endif
+
+	/** Optional extension for the execution context. */
+	UPROPERTY(Transient)
+	TInstancedStruct<FStateTreeExecutionExtension> ExecutionExtension;
 
 	/** The index of the task that failed during enter state. Exit state uses it to call ExitState() symmetrically. */
 	UPROPERTY()
@@ -706,10 +704,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Number of times a new state has been changed. */
 	UPROPERTY()
 	uint16 StateChangeCount = 0;
-
-	/** Used by state tree random-based operations. */
-	UPROPERTY()
-	FRandomStream RandomStream;
 };
 
 /** Contains StateTree events used during State Selection for a single execution frame. */
@@ -871,4 +865,45 @@ struct STATETREEMODULE_API FRecordedStateTreeTransitionResult
 	/** Root state the execution frame where the transition was requested. */
 	UPROPERTY()
 	FStateTreeStateHandle SourceRootState = FStateTreeStateHandle::Invalid;
+};
+
+/*
+ * Information on how a state tree should tick next.
+ */
+USTRUCT()
+struct STATETREEMODULE_API FStateTreeScheduledTick
+{
+	GENERATED_BODY()
+
+public:
+	FStateTreeScheduledTick() = default;
+
+	/** Make a scheduled tick that returns Sleep. */
+	static FStateTreeScheduledTick MakeSleep();
+	/** Make a scheduled tick that returns EveryFrame. */
+	static FStateTreeScheduledTick MakeEveryFrames();
+	/** Make a scheduled tick that returns NextFrame. */
+	static FStateTreeScheduledTick MakeNextFrame();
+	/** Make a scheduled tick that returns a tick rate. The value needs to be greater than zero. */
+	static FStateTreeScheduledTick MakeCustomTickRate(float DeltaTime);
+
+public:
+	/** @return true if it doesn't need to tick until an event/delegate/transition/... occurs. */
+	bool ShouldSleep() const;
+	/** @return true if it the needs to tick every frame. */
+	bool ShouldTickEveryFrames() const;
+	/** @return true if it usually doesn't need to tick but it needs to tick once next frame. */
+	bool ShouldTickOnceNextFrame() const;
+	/** @return true if it has a custom tick rate. */
+	bool HasCustomTickRate() const;
+	/** @return the delay in seconds between ticks. */
+	float GetTickRate() const;
+
+private:
+	FStateTreeScheduledTick(float DeltaTime)
+		: NextDeltaTime(DeltaTime)
+	{}
+
+	UPROPERTY()
+	float NextDeltaTime = 0.0f;
 };

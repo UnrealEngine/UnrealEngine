@@ -16,6 +16,19 @@ struct FStateTreeEvent;
 struct FStateTreeExecutionContext;
 
 class UStateTree;
+class UStateTreeComponent;
+
+USTRUCT()
+struct FStateTreeComponentExecutionExtension : public FStateTreeExecutionExtension
+{
+	GENERATED_BODY()
+
+public:
+	virtual void ScheduleNextTick(const FContextParameters& Context) override;
+
+	UPROPERTY()
+	TObjectPtr<UStateTreeComponent> Component;
+};
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FStateTreeRunStatusChanged, EStateTreeRunStatus, StateTreeRunStatus);
 
@@ -100,6 +113,11 @@ protected:
 	virtual bool SetContextRequirements(FStateTreeExecutionContext& Context, bool bLogErrors = false);
 	
 	virtual bool CollectExternalData(const FStateTreeExecutionContext& Context, const UStateTree* StateTree, TArrayView<const FStateTreeExternalDataDesc> Descs, TArrayView<FStateTreeDataView> OutDataViews) const;
+
+	void StartTree();
+	void ScheduleTickFrame(const FStateTreeScheduledTick& NextTick);
+	void ConditionalEnableTick();
+	void DisableTick();
 	
 #if WITH_EDITORONLY_DATA
 	UE_DEPRECATED(5.1, "This property has been deprecated. Use StateTreeReference instead.")
@@ -117,17 +135,19 @@ protected:
 	 */
 	UPROPERTY(EditAnywhere, Category = AI, meta=(Schema="/Script/GameplayStateTreeModule.StateTreeComponentSchema"))
 	FStateTreeReferenceOverrides LinkedStateTreeOverrides;
-	
-	/** If true, the StateTree logic is started on begin play. Otherwise StartLogic() needs to be called. */
-	UPROPERTY(EditAnywhere, Category = AI)
-	bool bStartLogicAutomatically = true;
 
 	UPROPERTY(Transient)
 	FStateTreeInstanceData InstanceData;
+
+	/** If true, the StateTree logic is started on begin play. Otherwise StartLogic() needs to be called. */
+	UPROPERTY(EditAnywhere, Category = AI)
+	bool bStartLogicAutomatically = true;
 
 	/** if set, state tree execution is allowed */
 	uint8 bIsRunning : 1;
 
 	/** if set, execution requests will be postponed */
 	uint8 bIsPaused : 1;
+
+	friend FStateTreeComponentExecutionExtension;
 };

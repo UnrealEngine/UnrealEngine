@@ -47,12 +47,12 @@ EStateTreeRunStatus FGameplayInteractionListenSlotEventsTask::EnterState(FStateT
 
 
 	// Start piping Smart Object slot events into State Tree.
-	InstanceData.OnEventHandle = OnEventDelegate->AddLambda([TargetSlot = InstanceData.TargetSlot, EventQueue = Context.GetWeakEventQueueExecutionContext()](const FSmartObjectEventData& Data)
+	InstanceData.OnEventHandle = OnEventDelegate->AddLambda([TargetSlot = InstanceData.TargetSlot, MinimalExecutionContext = Context.GetWeakMinimalExecutionContext()](const FSmartObjectEventData& Data)
 	{
 		if (Data.SlotHandle == TargetSlot && Data.Reason == ESmartObjectChangeReason::OnEvent)
 		{
-			UE_VLOG_UELOG(EventQueue.GetOwner(), LogStateTree, VeryVerbose, TEXT("Listen Slot Events: received %s"), *Data.Tag.ToString());
-			EventQueue.SendEvent(Data.Tag, Data.EventPayload);
+			UE_VLOG_UELOG(MinimalExecutionContext.GetOwner().Get(), LogStateTree, VeryVerbose, TEXT("Listen Slot Events: received %s"), *Data.Tag.ToString());
+			MinimalExecutionContext.SendEvent(Data.Tag, Data.EventPayload);
 		}
 	});
 

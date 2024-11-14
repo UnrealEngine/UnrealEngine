@@ -1,6 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaTransitionExecutionContext.h"
+#include "AvaTransitionContext.h"
+#include "Behavior/AvaTransitionBehaviorInstance.h"
+
+
+FString FAvaTransitionExecutionExtension::GetInstanceDescription(const FContextParameters& Context) const
+{
+	if (!SceneDescription.IsEmpty())
+	{
+		return SceneDescription;
+	}
+	return FStateTreeExecutionExtension::GetInstanceDescription(Context);
+}
 
 FAvaTransitionExecutionContext::FAvaTransitionExecutionContext(const FAvaTransitionBehaviorInstance& InBehaviorInstance, UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData)
 	: FStateTreeExecutionContext(InOwner, InStateTree, InInstanceData)
@@ -8,16 +20,23 @@ FAvaTransitionExecutionContext::FAvaTransitionExecutionContext(const FAvaTransit
 {
 }
 
-void FAvaTransitionExecutionContext::SetSceneDescription(FString&& InSceneDescription)
+EStateTreeRunStatus FAvaTransitionExecutionContext::Start(const FInstancedPropertyBag* InitialParameters)
 {
-	SceneDescription = MoveTemp(InSceneDescription);
-}
+	FAvaTransitionExecutionExtension Extension;
+	const FAvaTransitionContext& TransitionContext = BehaviorInstance.GetTransitionContext();
 
-FString FAvaTransitionExecutionContext::GetInstanceDescription() const
-{
-	if (!SceneDescription.IsEmpty())
+	// Default Scene Description will be just the Transition Type
+	Extension.SceneDescription = *UEnum::GetDisplayValueAsText(TransitionContext.GetTransitionType()).ToString();
+
+	// Opportunity for the Transition Scene Implementation to update or set its own Description
+	if (TransitionContext.GetTransitionScene())
 	{
-		return SceneDescription;
+		TransitionContext.GetTransitionScene()->UpdateSceneDescription(Extension.SceneDescription);
 	}
-	return FStateTreeExecutionContext::GetInstanceDescription();
+
+	return FStateTreeExecutionContext::Start(FStateTreeExecutionContext::FStartParameters
+		{
+			.GlobalParameters = InitialParameters,
+			.ExecutionExtension = TInstancedStruct<FAvaTransitionExecutionExtension>::Make(MoveTemp(Extension))
+		});
 }

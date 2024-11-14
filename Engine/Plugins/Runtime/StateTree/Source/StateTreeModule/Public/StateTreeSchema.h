@@ -24,13 +24,28 @@ class STATETREEMODULE_API UStateTreeSchema : public UObject
 public:
 
 	/** @return True if specified struct is supported */
-	virtual bool IsStructAllowed(const UScriptStruct* InScriptStruct) const { return false; }
+	virtual bool IsStructAllowed(const UScriptStruct* InScriptStruct) const
+	{
+		return false;
+	}
 
 	/** @return True if specified class is supported */
-	virtual bool IsClassAllowed(const UClass* InScriptStruct) const { return false; }
+	virtual bool IsClassAllowed(const UClass* InScriptStruct) const
+	{
+		return false;
+	}
 
 	/** @return True if specified struct/class is supported as external data */
-	virtual bool IsExternalItemAllowed(const UStruct& InStruct) const { return false; }
+	virtual bool IsExternalItemAllowed(const UStruct& InStruct) const
+	{
+		return false;
+	}
+
+	/** @return True if the execution context can sleep or the next tick delayed. */
+	virtual bool IsScheduledTickAllowed() const
+	{
+		return false;
+	}
 
 	/**
 	 * Helper function to check if a class is any of the Blueprint extendable item classes (Eval, Task, Condition).
@@ -40,21 +55,34 @@ public:
 	bool IsChildOfBlueprintBase(const UClass* InClass) const;
 
 	/** @return List of context objects (UObjects or UScriptStructs) enforced by the schema. They must be provided at runtime through the execution context. */
-	virtual TConstArrayView<FStateTreeExternalDataDesc> GetContextDataDescs() const { return {}; }
+	virtual TConstArrayView<FStateTreeExternalDataDesc> GetContextDataDescs() const
+	{
+		return {};
+	}
 
 #if WITH_EDITOR
-	
 	/** @return True if enter conditions are allowed. */
-	virtual bool AllowEnterConditions() const { return true; }
+	virtual bool AllowEnterConditions() const
+	{
+		return true;
+	}
 
 	/** @return True if utility considerations are allowed. */
-	virtual bool AllowUtilityConsiderations() const { return true; }
+	virtual bool AllowUtilityConsiderations() const
+	{
+		return true;
+	}
 
 	/** @return True if evaluators are allowed. */
-	virtual bool AllowEvaluators() const { return true; }
+	virtual bool AllowEvaluators() const
+	{
+		return true;
+	}
 
 	/** @return True if multiple tasks are allowed. */
-	virtual bool AllowMultipleTasks() const { return true; }
-	
+	virtual bool AllowMultipleTasks() const
+	{
+		return true;
+	}
 #endif // WITH_EDITOR
 };
