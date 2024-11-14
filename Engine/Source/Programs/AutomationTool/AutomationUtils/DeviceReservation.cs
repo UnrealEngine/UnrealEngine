@@ -67,15 +67,7 @@ namespace AutomationTool.DeviceReservation
 			// This blocks until the reservation is successful.
 			ActiveReservation = Reservation.Create(ReservationBaseUri, InDeviceTypes, ReserveTime, RetryMax, PoolID);
 
-			// Resolve the device IPs
-			ReservedDevices = new List<Device>();
-			foreach (var DeviceName in ActiveReservation.DeviceNames)
-			{
-				ReservedDevices.Add(Device.Get(ReservationBaseUri, DeviceName));
-			}
-
-			RenewThread = new Thread(DoAutoRenew);
-			RenewThread.Start();
+			StartRenewThread();
 		}
 
 		/// <summary>
@@ -88,7 +80,11 @@ namespace AutomationTool.DeviceReservation
 		{
 			ReservationBaseUri = new Uri(InReservationBaseUri);
 			ActiveReservation = Reservation;
+			StartRenewThread();
+		}
 
+		private void StartRenewThread()
+		{
 			// Resolve the device IPs
 			ReservedDevices = new List<Device>();
 			foreach (string DeviceName in ActiveReservation.DeviceNames)
@@ -325,7 +321,8 @@ namespace AutomationTool.DeviceReservation
 					if (RetryCount == RetryMax)
 					{
 						Console.WriteLine("Device reservation unsuccessful");
-						string FinalMessage = "Device reservation unsuccessful";
+						string PoolName = string.IsNullOrEmpty(PoolID) ? "default" : PoolID;
+						string FinalMessage = $"Device reservation for {string.Join(", ", DeviceTypes)} from {PoolName} pool unsuccessful";
 						string MaxRetryWebExMessage = GetReservationErrorMessage(WebEx);
 						if (!string.IsNullOrEmpty(MaxRetryWebExMessage))
 						{
