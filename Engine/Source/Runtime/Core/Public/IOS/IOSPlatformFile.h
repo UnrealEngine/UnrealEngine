@@ -55,7 +55,7 @@ public:
 	
 private:
 	bool IterateDirectoryCommon(const TCHAR* Directory, const TFunctionRef<bool(struct dirent*)>& Visitor);
-	FString ConvertToPlatformPath(const FString& Filename, bool bForWrite, bool bIsPublicWrite);
+	virtual FString ConvertToPlatformPath(const FString& Filename, bool bForWrite, bool bIsPublicWrite) override;
 
 	FString ReadDirectory;
 	FString WriteDirectory;
