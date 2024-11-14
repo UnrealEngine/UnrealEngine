@@ -2545,9 +2545,10 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 		{
 			if (bChaosDebugDraw_UseNewQueue)
 			{
+				FColor Color = bIsServer ? FColor::Red : FColor::Blue;
 				for (FTransientGeometryParticleHandle& Particle : Particles.GetNonDisabledView())
 				{
-					FChaosDDParticle::DrawShapes(Particle.Handle());
+					FChaosDDParticle::DrawShapes(Particle.Handle(), Color);
 				}
 			}
 			else
