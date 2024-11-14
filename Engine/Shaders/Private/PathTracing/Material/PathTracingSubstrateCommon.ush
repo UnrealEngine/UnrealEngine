@@ -88,10 +88,7 @@ struct FSubstrateSheenData
 		bInv = LTC.y;
 		const float DirectionalAlbedo = LTC.z;
 		Scale = FuzzAmount * DirectionalAlbedo;
-
-		FBxDFEnergyTermsA EnergyTerms = (FBxDFEnergyTermsA)1.0f;
-		EnergyTerms.E = DirectionalAlbedo;
-		Attenuation = lerp(1.0f, ComputeEnergyPreservation(EnergyTerms), FuzzAmount);
+		Attenuation = 1 - FuzzAmount * DirectionalAlbedo; // equivalent to: lerp(1.0f, ComputeEnergyPreservation(EnergyTerms), FuzzAmount);
 #else
 		Roughness = MakeRoughnessSafe(FuzzRoughness, SUBSTRATE_MIN_FUZZ_ROUGHNESS);
 		FBxDFEnergyTermsA Fuzz = ComputeClothEnergyTermsA(Roughness, V.z);
