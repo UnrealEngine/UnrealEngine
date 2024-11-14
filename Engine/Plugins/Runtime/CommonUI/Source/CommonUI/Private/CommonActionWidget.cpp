@@ -7,6 +7,8 @@
 #include "CommonInputTypeEnum.h"
 #include "CommonUITypes.h"
 #include "CommonWidgetPaletteCategories.h"
+#include "Engine/LocalPlayer.h"
+#include "EnhancedInputSubsystems.h"
 #include "Input/UIActionBinding.h"
 #include "InputAction.h"
 #include "InputTriggers.h"
@@ -417,12 +419,34 @@ void UCommonActionWidget::ListenToInputMethodChanged(bool bListen)
 			CommonInputSubsystem->OnInputMethodChangedNative.AddUObject(this, &ThisClass::HandleInputMethodChanged);
 		}
 	}
+
+	if (CommonUI::IsEnhancedInputSupportEnabled())
+	{
+		const UWidget* BoundWidget = DisplayedBindingHandle.GetBoundWidget();
+		const ULocalPlayer* LocalPlayer = BoundWidget ? BoundWidget->GetOwningLocalPlayer() : GetOwningLocalPlayer();
+		if (UEnhancedInputLocalPlayerSubsystem* EnhancedInputLocalPlayerSubsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(LocalPlayer))
+		{
+			if (bListen)
+			{
+				EnhancedInputLocalPlayerSubsystem->ControlMappingsRebuiltDelegate.AddUniqueDynamic(this, &UCommonActionWidget::OnEnhancedInputMappingsRebuilt);
+			}
+			else
+			{
+				EnhancedInputLocalPlayerSubsystem->ControlMappingsRebuiltDelegate.RemoveDynamic(this, &UCommonActionWidget::OnEnhancedInputMappingsRebuilt);
+			}
+		}
+	}
 }
 
 void UCommonActionWidget::HandleInputMethodChanged(ECommonInputType InInputType)
 {
 	UpdateActionWidget();
 	OnInputMethodChanged.Broadcast(InInputType==ECommonInputType::Gamepad);
+}
+
+void UCommonActionWidget::OnEnhancedInputMappingsRebuilt()
+{
+	UpdateActionWidget();
 }
 
 #if WITH_EDITOR

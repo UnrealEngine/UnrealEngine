@@ -137,6 +137,9 @@ protected:
 	void ListenToInputMethodChanged(bool bListen = true);
 	void HandleInputMethodChanged(ECommonInputType InInputType);
 
+	UFUNCTION()
+	void OnEnhancedInputMappingsRebuilt();
+
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> ProgressDynamicMaterial;
 	
