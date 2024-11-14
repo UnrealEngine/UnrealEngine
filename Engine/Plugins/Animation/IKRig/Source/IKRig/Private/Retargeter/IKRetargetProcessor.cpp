@@ -487,12 +487,12 @@ FTransform FChainFK::GetTransformAtParam(const TArray<FTransform>& Transforms, c
 		return Transforms[0];
 	}
 	
-	if (Param < KINDA_SMALL_NUMBER)
+	if (Param < UE_KINDA_SMALL_NUMBER)
 	{
 		return Transforms[0];
 	}
 
-	if (Param > 1.0f - KINDA_SMALL_NUMBER)
+	if (Param > 1.0f - UE_KINDA_SMALL_NUMBER)
 	{
 		return Transforms.Last();
 	}
@@ -537,12 +537,12 @@ bool FChainFK::CalculateBoneParameters(FIKRigLogger& Log)
 	BoneDistances.Add(0.0f);
 	for (int32 i=1; i<InitialGlobalTransforms.Num(); ++i)
 	{
-		TotalChainLength += (InitialGlobalTransforms[i].GetTranslation() - InitialGlobalTransforms[i-1].GetTranslation()).Size();
+		TotalChainLength += static_cast<float>((InitialGlobalTransforms[i].GetTranslation() - InitialGlobalTransforms[i-1].GetTranslation()).Size());
 		BoneDistances.Add(TotalChainLength);
 	}
 
 	// cannot retarget chain if all the bones are sitting directly on each other
-	if (TotalChainLength <= KINDA_SMALL_NUMBER)
+	if (TotalChainLength <= UE_KINDA_SMALL_NUMBER)
 	{
 		Log.LogWarning(LOCTEXT("TinyBoneChain", "IK Retargeter bone chain length is too small to reliably retarget."));
 		return false;
@@ -885,9 +885,9 @@ bool FChainRetargeterIK::InitializeSource(
 	Source.InitialEndRotation = End.GetRotation();
 
 	const FTransform& Start = SourceInitialGlobalPose[Source.StartBoneIndex];
-	const float Length = (Start.GetTranslation() - Source.InitialEndPosition).Size();
+	const float Length = static_cast<float>((Start.GetTranslation() - Source.InitialEndPosition).Size());
 
-	if (Length <= KINDA_SMALL_NUMBER)
+	if (Length <= UE_KINDA_SMALL_NUMBER)
 	{
 		Log.LogWarning(LOCTEXT("SourceZeroLengthIK", "IK Retargeter trying to retarget source bone chain with IK, but it is zero length!"));
     	return false;
@@ -914,7 +914,7 @@ void FChainRetargeterIK::EncodePose(const TArray<FTransform>& InSourceGlobalPose
 	Source.CurrentEndPosition = End;
 	Source.CurrentEndDirectionNormalized = ChainDirection * NormalizedLimbLength;
 	Source.CurrentEndRotation = InSourceGlobalPose[Source.EndBoneIndex].GetRotation();
-	Source.CurrentHeightFromGroundNormalized = (End.Z - Source.InitialEndPosition.Z)  * Source.InvInitialLength;
+	Source.CurrentHeightFromGroundNormalized = static_cast<float>(End.Z - Source.InitialEndPosition.Z)  * Source.InvInitialLength;
 }
 
 bool FChainRetargeterIK::InitializeTarget(
@@ -934,10 +934,10 @@ bool FChainRetargeterIK::InitializeTarget(
 	Target.PrevEndPosition = Last.GetLocation();
 	Target.InitialEndPosition = Last.GetTranslation();
 	Target.InitialEndRotation = Last.GetRotation();
-	Target.InitialLength = (TargetInitialGlobalPose[Target.BoneIndexA].GetTranslation() - Last.GetTranslation()).Size();
+	Target.InitialLength = static_cast<float>((TargetInitialGlobalPose[Target.BoneIndexA].GetTranslation() - Last.GetTranslation()).Size());
 	ResetThisTick = true;
 
-	if (Target.InitialLength <= KINDA_SMALL_NUMBER)
+	if (Target.InitialLength <= UE_KINDA_SMALL_NUMBER)
 	{
 		Log.LogWarning(LOCTEXT("TargetZeroLengthIK", "IK Retargeter trying to retarget target bone chain with IK, but it is zero length!"));
 		return false;
@@ -967,7 +967,7 @@ void FChainRetargeterIK::DecodePose(
 
 	// blend to source rotation
 	const float BlendToSourceRotation = Settings.BlendToSource * Settings.BlendToSourceRotation;
-	if (BlendToSourceRotation > KINDA_SMALL_NUMBER)
+	if (BlendToSourceRotation > UE_KINDA_SMALL_NUMBER)
 	{
 		GoalRotation = FQuat::FastLerp(GoalRotation, Source.CurrentEndRotation, BlendToSourceRotation);
 		GoalRotation.Normalize();
@@ -985,7 +985,7 @@ void FChainRetargeterIK::DecodePose(
 
 	// blend to source location
 	const float BlendToSourceTranslation = Settings.BlendToSource * Settings.BlendToSourceTranslation;
-	if (BlendToSourceTranslation > KINDA_SMALL_NUMBER)
+	if (BlendToSourceTranslation > UE_KINDA_SMALL_NUMBER)
 	{
 		const FVector RootModification = RootRetargeter.Target.RootTranslationDelta * RootRetargeter.Settings.GetAffectIKWeightVector();
 		const FVector Weight = BlendToSourceTranslation * Settings.BlendToSourceWeights;
@@ -1237,11 +1237,11 @@ bool FRootRetargeter::InitializeSource(
 	
 	// record initial root data
 	const FTransform InitialTransform = SourceSkeleton.RetargetGlobalPose[Source.BoneIndex]; 
-	float InitialHeight = InitialTransform.GetTranslation().Z;
+	float InitialHeight = static_cast<float>(InitialTransform.GetTranslation().Z);
 	Source.InitialRotation = InitialTransform.GetRotation();
 
 	// ensure root height is not at origin, this happens if user sets root to ACTUAL skeleton root and not pelvis
-	if (InitialHeight < KINDA_SMALL_NUMBER)
+	if (InitialHeight < UE_KINDA_SMALL_NUMBER)
 	{
 		// warn user and push it up slightly to avoid divide by zero
 		Log.LogError(LOCTEXT("BadRootHeight", "The source retarget root bone is very near the ground plane. This will cause the target to be moved very far. To resolve this, please create a retarget pose with the retarget root at the correct height off the ground."));
@@ -1271,7 +1271,7 @@ bool FRootRetargeter::InitializeTarget(
 	}
 
 	const FTransform TargetInitialTransform = TargetSkeleton.RetargetGlobalPose[Target.BoneIndex];
-	Target.InitialHeight = TargetInitialTransform.GetTranslation().Z;
+	Target.InitialHeight = static_cast<float>(TargetInitialTransform.GetTranslation().Z);
 	Target.InitialRotation = TargetInitialTransform.GetRotation();
 	Target.InitialPosition = TargetInitialTransform.GetTranslation();
 
@@ -1361,7 +1361,7 @@ bool FPoleVectorMatcher::Initialize(
 	const FVector SourcePoleVector = CalculatePoleVector(SourcePoleAxis, SourceIndices, SourceGlobalPose);
 	const FVector TargetPoleVector = CalculatePoleVector(TargetPoleAxis, TargetIndices, TargetGlobalPose);
 	
-	TargetToSourceAngularOffsetAtRefPose = FMath::Acos(FVector::DotProduct(TargetPoleVector, SourcePoleVector));
+	TargetToSourceAngularOffsetAtRefPose = static_cast<float>(FMath::Acos(FVector::DotProduct(TargetPoleVector, SourcePoleVector)));
 
 	// cache indices of bones in chain (and their children recursively) excluding children of the end bone
 	TArray<int32> AllChildrenIndices;
@@ -1389,7 +1389,7 @@ void FPoleVectorMatcher::MatchPoleVector(
 	TArray<FTransform>& OutTargetGlobalPose,
 	FRetargetSkeleton& TargetSkeleton)
 {
-	const bool bIsMatchingPoleVector = Settings.PoleVectorMatching > KINDA_SMALL_NUMBER;
+	const bool bIsMatchingPoleVector = Settings.PoleVectorMatching > UE_KINDA_SMALL_NUMBER;
 	const bool bIsOffsetingPoleVector = !FMath::IsNearlyZero(Settings.PoleVectorOffset);
 	if (!(bIsMatchingPoleVector || bIsOffsetingPoleVector))
 	{
@@ -1421,7 +1421,7 @@ void FPoleVectorMatcher::MatchPoleVector(
 		const FVector SourcePoleVector = CalculatePoleVector(SourcePoleAxis, SourceIndices, SourceGlobalPose);
 		const FVector TargetPoleVector = CalculatePoleVector(TargetPoleAxis, TargetIndices, OutTargetGlobalPose);
 	
-		const float RotateTargetToSource = FMath::Acos(FVector::DotProduct(SourcePoleVector, TargetPoleVector));
+		const float RotateTargetToSource = static_cast<float>(FMath::Acos(FVector::DotProduct(SourcePoleVector, TargetPoleVector)));
 		const float MatchPoleAngle = RotateTargetToSource - (Settings.PoleVectorMaintainOffset ? TargetToSourceAngularOffsetAtRefPose : 0);
 		
 		MatchingRotation = FQuat(TargetChainAxisNorm, MatchPoleAngle);
@@ -1500,7 +1500,7 @@ EAxis::Type FPoleVectorMatcher::GetMostDifferentAxis(
 	for (const EAxis::Type Axis : CardinalAxes)
 	{
 		const FVector AxisVector = Transform.GetUnitAxis(Axis);
-		const float AbsAxisDotNormal = FMath::Abs(FVector::DotProduct(AxisVector, InNormal));
+		const float AbsAxisDotNormal = static_cast<float>(FMath::Abs(FVector::DotProduct(AxisVector, InNormal)));
 		if (AbsAxisDotNormal < MostDifferentDot)
 		{
 			MostDifferentDot = AbsAxisDotNormal;
@@ -2290,7 +2290,7 @@ void UIKRetargetProcessor::RunStrideWarping(const TArray<FTransform>& InTargetGl
 
 		// sideways offset
 		// first determine which side the goal is on originally
-		float GoalSideMultiplier = FVector::DotProduct(ChainRetargeter.Target.InitialEndPosition.GetSafeNormal(), SideOrig);
+		float GoalSideMultiplier = static_cast<float>(FVector::DotProduct(ChainRetargeter.Target.InitialEndPosition.GetSafeNormal(), SideOrig));
 		// push goal by offset in the newly calculated sideways direction
 		WarpedGoalPosition += Side * GlobalSettings.SidewaysOffset * GoalSideMultiplier;
 

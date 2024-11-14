@@ -34,7 +34,7 @@ static FQuat GetRotationFromDeformedPoints(
 	}
 
 	// average centroids
-	const float InvNumEffectors = 1.0f / static_cast<float>(InInitialPoints.Num());
+	const double InvNumEffectors = 1.0f / static_cast<double>(InInitialPoints.Num());
 	OutInitialCentroid *= InvNumEffectors;
 	OutCurrentCentroid *= InvNumEffectors;
 
@@ -71,9 +71,9 @@ static FQuat GetRotationFromDeformedPoints(
 		FVector RCol1(R.M[1][0], R.M[1][1], R.M[1][2]);
 		FVector RCol2(R.M[2][0], R.M[2][1], R.M[2][2]);
 		FVector Omega = RCol0.Cross(DX) + RCol1.Cross(DY) + RCol2.Cross(DZ);
-		Omega *= 1.0f / (fabs(RCol0.Dot(DX) + RCol1.Dot(DY) + RCol2.Dot(DZ)) + SMALL_NUMBER);
-		const float W = Omega.Size();
-		if (W < SMALL_NUMBER)
+		Omega *= 1.0 / (fabs(RCol0.Dot(DX) + RCol1.Dot(DY) + RCol2.Dot(DZ)) + UE_SMALL_NUMBER);
+		const double W = Omega.Size();
+		if (W < UE_SMALL_NUMBER)
 		{
 			break;
 		}

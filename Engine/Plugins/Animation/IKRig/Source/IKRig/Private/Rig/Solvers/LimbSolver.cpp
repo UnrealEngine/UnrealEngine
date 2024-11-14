@@ -18,7 +18,7 @@ bool FLimbSolver::Initialize()
 	for (int32 Index = 1; Index < NumLinks(); ++Index)
 	{
 		FLimbLink& Link = Links[Index];
-		Link.Length = FVector::Dist( Link.Location, Links[Index-1].Location);
+		Link.Length = static_cast<float>(FVector::Dist( Link.Location, Links[Index-1].Location));
 		Length += Link.Length;
 	}
 
@@ -237,7 +237,7 @@ namespace AnimationCore
 		// At this point we know the target location is reachable, and we are already aligned with that location.
 		// So the leg is in the right plane.
 		const float a = InOutLinks[1].Length;	// hip to knee
-		const float b = HipToFoot.Length();		// hip to foot
+		const float b = static_cast<float>(HipToFoot.Length());		// hip to foot
 		const float c = InOutLinks[2].Length;	// knee to foot
 		
 		const float Two_ab = 2.f * a * b;
@@ -250,7 +250,7 @@ namespace AnimationCore
 		const FVector ProjKnee = pC + HipToKnee.ProjectOnToNormal(HipToFootDir);
 
 		const FVector ProjKneeToKnee = (pB - ProjKnee);
-		FVector BendDir = ProjKneeToKnee.GetSafeNormal(KINDA_SMALL_NUMBER);
+		FVector BendDir = ProjKneeToKnee.GetSafeNormal(UE_KINDA_SMALL_NUMBER);
 		
 		// If we have a HingeRotationAxis defined, we can cache 'BendDir'
 		// and use it when we can't determine it. (When limb is straight without a bend).
@@ -259,7 +259,7 @@ namespace AnimationCore
 		if ((HingeRotationAxis != FVector::ZeroVector) && (HipToFootDir != FVector::ZeroVector) && !FMath::IsNearlyZero(a))
 		{
 			const FVector HipToKneeDir = HipToKnee / a;
-			const float KneeBendDot = FVector::DotProduct(HipToKneeDir, HipToFootDir);
+			const float KneeBendDot = static_cast<float>(FVector::DotProduct(HipToKneeDir, HipToFootDir));
 
 			FVector& CachedRealBendDir = InOutLinks[1].RealBendDir;
 			FVector& CachedBaseBendDir = InOutLinks[1].BaseBendDir;
@@ -300,7 +300,7 @@ namespace AnimationCore
 			const FVector PlaneNormal = FVector::CrossProduct(AxisX, AxisY);
 
 			// Make sure we have a valid normal (Axes were not coplanar).
-			if (PlaneNormal.SizeSquared() > SMALL_NUMBER)
+			if (PlaneNormal.SizeSquared() > UE_SMALL_NUMBER)
 			{
 				return PlaneNormal.GetUnsafeNormal();
 			}
@@ -325,8 +325,8 @@ namespace AnimationCore
 		const FVector ChildAxisY = FVector::CrossProduct(CurrentLink.LinkAxisZ, ChildAxisX);
 		const FVector ParentAxisX = (ParentLink.Location - CurrentLink.Location).GetSafeNormal();
 	
-		const float ParentCos = FVector::DotProduct(ParentAxisX, ChildAxisX);
-		const float ParentSin = FVector::DotProduct(ParentAxisX, ChildAxisY);
+		const float ParentCos = static_cast<float>(FVector::DotProduct(ParentAxisX, ChildAxisX));
+		const float ParentSin = static_cast<float>(FVector::DotProduct(ParentAxisX, ChildAxisY));
 	
 		const bool bNeedsReorient = (ParentSin < 0.f) || (ParentCos > FMath::Cos(MinRotationAngleRadians));
 	
@@ -362,8 +362,8 @@ namespace AnimationCore
 		const FVector ParentAxisY = FVector::CrossProduct(CurrentLink.LinkAxisZ, ParentAxisX);
 		const FVector ChildAxisX = (ChildLink.Location - CurrentLink.Location).GetSafeNormal();
 	
-		const float ChildCos = FVector::DotProduct(ChildAxisX, ParentAxisX);
-		const float ChildSin = FVector::DotProduct(ChildAxisX, ParentAxisY);
+		const float ChildCos = static_cast<float>(FVector::DotProduct(ChildAxisX, ParentAxisX));
+		const float ChildSin = static_cast<float>(FVector::DotProduct(ChildAxisX, ParentAxisY));
 
 		const float CosMinAngle = FMath::Cos(MinRotationAngleRadians);
 		
@@ -409,7 +409,7 @@ namespace AnimationCore
 			for (int32 Index = NumLinks-1; Index >= 1; Index--)
 			{
 				FVector EndEffectorToParent = InOutLinks[Index].Location - InOutLinks.Last().Location;
-				float ParentDisplacement = FVector::DotProduct(EndEffectorToParent, EndEffectorToTargetDir);
+				float ParentDisplacement = static_cast<float>(FVector::DotProduct(EndEffectorToParent, EndEffectorToTargetDir));
 
 				Displacement = (ParentDisplacement > 0.f) ? FMath::Min(Displacement, ParentDisplacement * ReachStepAlpha) : Displacement;
 			}
@@ -456,7 +456,7 @@ namespace AnimationCore
 			for (int32 Index = 0; Index < NumLinks-1; Index++)
 			{
 				FVector RootToChild = InOutLinks[Index].Location - InOutLinks[0].Location;
-				float ChildDisplacement = FVector::DotProduct(RootToChild, RootToRootTargetDir);
+				float ChildDisplacement = static_cast<float>(FVector::DotProduct(RootToChild, RootToRootTargetDir));
 				
 				Displacement = (ChildDisplacement > 0.f) ? FMath::Min(Displacement, ChildDisplacement * ReachStepAlpha) : Displacement;				
 			}
@@ -492,12 +492,12 @@ namespace AnimationCore
 		const int32 NumLinks = InOutLinks.Num();
 		
 		// Make sure precision is not too small.
-		const float ReachPrecision = FMath::Max(InReachPrecision, KINDA_SMALL_NUMBER);
+		const float ReachPrecision = FMath::Max(InReachPrecision, UE_KINDA_SMALL_NUMBER);
 
 		const FVector RootTargetLocation = InOutLinks[0].Location;
 
 		// Check distance between foot and foot target location
-		float Slop = FVector::Dist(InOutLinks.Last().Location, InTargetLocation);
+		float Slop = static_cast<float>(FVector::Dist(InOutLinks.Last().Location, InTargetLocation));
 		
 		if (Slop > ReachPrecision || bUseAngleLimit)
 		{
@@ -559,7 +559,7 @@ namespace AnimationCore
 					FABRIK_BackwardReach(InOutLinks, RootTargetLocation, ReachStepAlpha, bUseAngleLimit, MinRotationAngleRadians);
 				}
 				
-				Slop = FVector::Dist( InOutLinks.Last().Location, InTargetLocation) + FVector::Dist(InOutLinks[0].Location, RootTargetLocation);
+				Slop = static_cast<float>(FVector::Dist( InOutLinks.Last().Location, InTargetLocation) + FVector::Dist(InOutLinks[0].Location, RootTargetLocation));
 
 				// Abort if we're not getting closer and enter a deadlock.
 				if (Slop > PreviousSlop)

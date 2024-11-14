@@ -234,7 +234,7 @@ void FAnimNode_IKRig::Update_AnyThread(const FAnimationUpdateContext& Context)
 			FTransform GoalTransform(Goal.FinalBlendedRotation, Goal.FinalBlendedPosition, FVector(DebugScale, DebugScale, DebugScale));
 			GoalTransform = GoalTransform * Context.AnimInstanceProxy->GetComponentTransform();
 			UE_VLOG_OBOX(Context.AnimInstanceProxy->GetAnimInstanceObject(), "IKRig", Display, UnitBox, GoalTransform.ToMatrixWithScale(), FColor::Yellow, TEXT(""));
-			UE_VLOG_LOCATION(Context.AnimInstanceProxy->GetAnimInstanceObject(), "IKRig", Verbose, GoalTransform.GetTranslation(), 0.f, FColor::White, TEXT("%ls"), ToCStr(Goal.Name.ToString()));
+			UE_VLOG_LOCATION(Context.AnimInstanceProxy->GetAnimInstanceObject(), "IKRig", Verbose, GoalTransform.GetTranslation(), 0, FColor::White, TEXT("%ls"), ToCStr(Goal.Name.ToString()));
 		}
 	}
 #endif
@@ -408,15 +408,17 @@ void FAnimNode_IKRig::InitializeProperties(const UObject* InSourceInstance, UCla
 		{
 			UpdateFunctions.Add([&Goal, SourceProperty](const UObject* InSourceInstance)
 			{
-				const double* AlphaValue = SourceProperty->ContainerPtrToValuePtr<double>(InSourceInstance);
-				Goal.PositionAlpha = FMath::Clamp<float>(*AlphaValue, 0.f, 1.f);
+				static_assert(std::is_same_v<decltype(FIKRigGoal::PositionAlpha), float>);
+				const float* AlphaValue = SourceProperty->ContainerPtrToValuePtr<float>(InSourceInstance);
+				Goal.PositionAlpha = FMath::Clamp<float>(static_cast<float>(*AlphaValue), 0.f, 1.f);
 			});
 		}
 		else if (GoalPropStr.StartsWith(AlphaRotPropStr))
 		{
 			UpdateFunctions.Add([&Goal, SourceProperty](const UObject* InSourceInstance)
 			{
-				const double* AlphaValue = SourceProperty->ContainerPtrToValuePtr<double>(InSourceInstance);
+				static_assert(std::is_same_v<decltype(FIKRigGoal::RotationAlpha), float>);
+				const float* AlphaValue = SourceProperty->ContainerPtrToValuePtr<float>(InSourceInstance);
 				Goal.RotationAlpha = FMath::Clamp<float>(*AlphaValue, 0.f, 1.f);
 			});
 		}
@@ -424,6 +426,7 @@ void FAnimNode_IKRig::InitializeProperties(const UObject* InSourceInstance, UCla
 		{
 			UpdateFunctions.Add([&Goal, SourceProperty](const UObject* InSourceInstance)
 			{
+				static_assert(std::is_same_v<decltype(FIKRigGoal::Position), FVector>);
 				Goal.Position = *SourceProperty->ContainerPtrToValuePtr<FVector>(InSourceInstance);
 			});
 		}
@@ -431,6 +434,7 @@ void FAnimNode_IKRig::InitializeProperties(const UObject* InSourceInstance, UCla
 		{
 			UpdateFunctions.Add([&Goal, SourceProperty](const UObject* InSourceInstance)
 			{
+				static_assert(std::is_same_v<decltype(FIKRigGoal::Rotation), FRotator>);
 				Goal.Rotation = *SourceProperty->ContainerPtrToValuePtr<FRotator>(InSourceInstance);
 			});
 		}

@@ -445,7 +445,7 @@ bool FIKRigSkeleton::GetMirroredBoneIndices(
 		int32 Index = 0;
 		for (const FTransform& BoneTransform : RefPoseGlobal)
 		{
-			OutDistances[Index] = FVector::Distance(InPoint, BoneTransform.GetLocation());
+			OutDistances[Index] = static_cast<float>(FVector::Distance(InPoint, BoneTransform.GetLocation()));
 			++Index;
 		}
 	};
@@ -474,7 +474,7 @@ bool FIKRigSkeleton::GetMirroredBoneIndices(
 		for (const int32 BoneIndex : InBoneIndices)
 		{
 			FString CurrentNameStr = BoneNames[BoneIndex].ToString().ToLower();
-			float WorstCase = BaseNameStr.Len() + CurrentNameStr.Len();
+			float WorstCase = static_cast<float>(BaseNameStr.Len() + CurrentNameStr.Len());
 			WorstCase = WorstCase < 1.0f ? 1.0f : WorstCase;
 			const float Score = 1.0f - (Algo::LevenshteinDistance(BaseNameStr, CurrentNameStr) / WorstCase);
 			if (Score > HighestScore)
@@ -508,8 +508,8 @@ bool FIKRigSkeleton::GetMirroredBoneIndices(
 		return false;
 	}
 		
-	const float MinSearchRadius = BoundingSphere.W * 0.01f;
-	const float MaxSearchRadius = BoundingSphere.W;
+	const float MinSearchRadius = static_cast<float>(BoundingSphere.W) * 0.01f;
+	const float MaxSearchRadius = static_cast<float>(BoundingSphere.W);
 	const float SearchStep = MinSearchRadius * 2.f;
 
 	// spin through all the bones in the chain:

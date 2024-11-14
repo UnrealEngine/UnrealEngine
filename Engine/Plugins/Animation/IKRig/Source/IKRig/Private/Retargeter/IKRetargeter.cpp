@@ -290,7 +290,7 @@ void URetargetRootSettings::Serialize(FArchive& Ar)
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			Settings.ScaleHorizontal = GlobalScaleHorizontal_DEPRECATED;
 			Settings.ScaleVertical = GlobalScaleVertical_DEPRECATED;
-			Settings.BlendToSource = BlendToSource_DEPRECATED.Size();
+			Settings.BlendToSource = static_cast<float>(BlendToSource_DEPRECATED.Size());
 			Settings.TranslationOffset = StaticOffset_DEPRECATED;
 			Settings.RotationOffset = StaticRotationOffset_DEPRECATED;
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
