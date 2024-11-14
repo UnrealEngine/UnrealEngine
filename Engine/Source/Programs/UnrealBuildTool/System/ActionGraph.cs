@@ -794,6 +794,14 @@ namespace UnrealBuildTool
 							}
 						}
 					}
+					else
+					{
+						// If the PrerequisiteItem doesn't exist, it means it's being produced right now and we need to update the ProducedItem that
+						// depends on it
+						Logger.LogDebug("{StatusDescription}: Prerequisite {PrerequisiteItem} doesn't exist.", RootAction.StatusDescription, PrerequisiteItem.Location);
+						bIsOutdated = true;
+						break;
+					}
 				}
 			}
 

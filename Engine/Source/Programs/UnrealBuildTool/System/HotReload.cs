@@ -75,13 +75,27 @@ namespace UnrealBuildTool
 			// Now filter out all the hot reload files and update the state
 			foreach (LinkedAction Action in ActionsToExecute)
 			{
-				foreach (FileItem ProducedItem in Action.ProducedItems)
+				// Metadata doesn't change name but their content might change
+				// Example:
+				// UnrealEditor.modules will be patched by HotReload to include the updated module name with suffix
+				// When going back to regular build we need to restore the previous module name.
+				if (Action.ActionType == ActionType.WriteMetadata)
 				{
-					FileReference? OriginalLocation;
-					if (HotReloadFileToOriginalFile.TryGetValue(ProducedItem.Location, out OriginalLocation))
+					foreach (FileItem FileItem in Action.ProducedItems)
 					{
-						OriginalFileToHotReloadFile[OriginalLocation] = ProducedItem.Location;
-						TemporaryFiles.Add(ProducedItem.Location);
+						TemporaryFiles.Add(FileItem.Location);
+					}
+				}
+				else
+				{
+					foreach (FileItem ProducedItem in Action.ProducedItems)
+					{
+						FileReference? OriginalLocation;
+						if (HotReloadFileToOriginalFile.TryGetValue(ProducedItem.Location, out OriginalLocation))
+						{
+							OriginalFileToHotReloadFile[OriginalLocation] = ProducedItem.Location;
+							TemporaryFiles.Add(ProducedItem.Location);
+						}
 					}
 				}
 			}
