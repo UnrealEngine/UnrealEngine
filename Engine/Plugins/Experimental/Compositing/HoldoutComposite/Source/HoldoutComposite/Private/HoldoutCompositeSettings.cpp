@@ -37,6 +37,8 @@ FName UHoldoutCompositePluginSettings::GetSectionName() const
 {
 	return TEXT("Holdout Composite");
 }
+#endif
+
 bool UHoldoutCompositePluginSettings::IsAllowedPrimitiveClass(const UPrimitiveComponent* InPrimitiveComponent) const
 {
 	for (const FSoftClassPath& ObjectClass : DisabledPrimitiveClasses)
@@ -50,4 +52,3 @@ bool UHoldoutCompositePluginSettings::IsAllowedPrimitiveClass(const UPrimitiveCo
 
 	return true;
 }
-#endif
