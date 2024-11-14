@@ -43,7 +43,7 @@ public sealed class AesTransportTests : IAsyncDisposable
 	[TestMethod]
 	public async Task SendAndReceive_VariousBufferSizesOverTcp_SuccessfullyTransferredAsync()
 	{
-		using CancellationTokenSource cts = new(10000);
+		using CancellationTokenSource cts = new(ComputeSocketTests.TestTimoutMs);
 		(Socket clientSocket, Socket serverSocket) = await ComputeSocketTests.CreateSocketsAsync(cts.Token);
 		await using TcpTransport clientTransport = new(clientSocket);
 		await using TcpTransport serverTransport = new(serverSocket);
@@ -59,7 +59,7 @@ public sealed class AesTransportTests : IAsyncDisposable
 	[TestMethod]
 	public async Task SendAndReceive_VariousBufferSizesInMemory_SuccessfullyTransferredAsync()
 	{
-		using CancellationTokenSource cts = new(10000);
+		using CancellationTokenSource cts = new(ComputeSocketTests.TestTimoutMs);
 		await using MemoryComputeTransport memTransport = new();
 		await using AesTransport encryptedClient = new(memTransport, _key);
 		await using AesTransport encryptedServer = new(memTransport, _key);
@@ -73,7 +73,7 @@ public sealed class AesTransportTests : IAsyncDisposable
 	[TestMethod]
 	public async Task SendAndReceive_Torture_SuccessfullyTransferredAsync()
 	{
-		using CancellationTokenSource cts = new(20000);
+		using CancellationTokenSource cts = new(ComputeSocketTests.TestTimoutMs);
 		await using MemoryComputeTransport memTransport = new();
 		await using AesTransport clientAes = new(memTransport, _key);
 		await using AesTransport serverAes = new(memTransport, _key);

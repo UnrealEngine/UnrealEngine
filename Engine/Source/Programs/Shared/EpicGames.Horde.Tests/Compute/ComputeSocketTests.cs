@@ -22,8 +22,10 @@ using Microsoft.VisualStudio.TestTools.UnitTesting;
 namespace EpicGames.Horde.Tests.Compute
 {
 	[TestClass]
+	[DoNotParallelize]
 	public class ComputeSocketTests
 	{
+		public const int TestTimoutMs = 20000;
 		class TestComputeSocket : ComputeSocket, IDisposable
 		{
 			public Dictionary<int, ComputeBufferWriter> RecvBufferWriters { get; } = new Dictionary<int, ComputeBufferWriter>();
@@ -85,7 +87,7 @@ namespace EpicGames.Horde.Tests.Compute
 		[TestMethod]
 		public async Task TestAgentMessageLoopTcpAsync()
 		{
-			using CancellationTokenSource cts = new(5000);
+			using CancellationTokenSource cts = new(TestTimoutMs);
 			(Socket clientSocket, Socket serverSocket) = await CreateSocketsAsync(cts.Token);
 
 			await using TcpTransport clientTransport = new(clientSocket);
@@ -101,7 +103,7 @@ namespace EpicGames.Horde.Tests.Compute
 		[DataRow(Encryption.SslEcdsaP256)]
 		public async Task TestAgentMessageLoopTcpSslAsync(Encryption encryption)
 		{
-			using CancellationTokenSource cts = new(5000);
+			using CancellationTokenSource cts = new(TestTimoutMs);
 			(Socket clientSocket, Socket serverSocket) = await CreateSocketsAsync(cts.Token);
 
 			byte[] certData = TcpSslTransport.GenerateCert(encryption);
@@ -121,7 +123,7 @@ namespace EpicGames.Horde.Tests.Compute
 		[TestMethod]
 		public async Task TestAgentMessageLoopTcpAesAsync()
 		{
-			using CancellationTokenSource cts = new(5000);
+			using CancellationTokenSource cts = new(TestTimoutMs);
 			(Socket localSocket, Socket agentSocket) = await CreateSocketsAsync(cts.Token);
 			
 			byte[] key = AesTransport.CreateKey();
