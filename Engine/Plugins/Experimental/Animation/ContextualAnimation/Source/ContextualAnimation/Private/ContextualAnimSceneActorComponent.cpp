@@ -1187,6 +1187,7 @@ void UContextualAnimSceneActorComponent::SetMovementState(const FContextualAnimS
 		if (AnimTrack.bChangeMovementMode)
 		{
 			CharacterPropertiesBackup.MovementMode = MovementComp->MovementMode;
+			CharacterPropertiesBackup.CustomMovementMode = MovementComp->CustomMovementMode;
 			if (MovementComp->MovementMode != AnimTrack.MovementMode)
 			{
 				MovementComp->SetMovementMode(AnimTrack.MovementMode, AnimTrack.CustomMovementMode);
@@ -1195,6 +1196,7 @@ void UContextualAnimSceneActorComponent::SetMovementState(const FContextualAnimS
 		else
 		{
 			CharacterPropertiesBackup.MovementMode.Reset();
+			CharacterPropertiesBackup.CustomMovementMode = 0;
 		}
 	}
 }
@@ -1228,11 +1230,11 @@ void UContextualAnimSceneActorComponent::RestoreMovementState(const FContextualA
 			{
 				// This is mostly for AIs, we want to make sure to not override their ground movement mode if it changes while the anim is playing
 				// @TODO: We should have a more robust mechanism around this to prevent the same problem with any of the movement properties that change during the interaction.
-				MovementComp->SetMovementMode(MovementComp->GetGroundMovementMode());
+				MovementComp->SetMovementMode(MovementComp->GetGroundMovementMode(), CharacterPropertiesBackup.CustomMovementMode);
 			}
-			else
+			else if (*CharacterPropertiesBackup.MovementMode)
 			{
-				MovementComp->SetMovementMode(*CharacterPropertiesBackup.MovementMode);
+				MovementComp->SetMovementMode(*CharacterPropertiesBackup.MovementMode, CharacterPropertiesBackup.CustomMovementMode);
 			}
 		}
 		

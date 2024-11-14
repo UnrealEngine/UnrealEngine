@@ -285,6 +285,7 @@ protected:
 		bool bSimulatePhysics = false;
 		TOptional<FCharacterRotationProperties> RotationProperties;
 		TOptional<EMovementMode> MovementMode;
+		uint8 CustomMovementMode = 0;
 		TArray<TTuple<ECollisionChannel, ECollisionResponse>> CollisionResponses;
 	};
 	FCharacterProperties CharacterPropertiesBackup;
