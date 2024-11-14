@@ -2151,6 +2151,7 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 						}
 					}
 
+					TMap<AControlRigShapeActor*, TArray<TFunction<void()>>> TasksPerActor;
 					for (AControlRigShapeActor* ShapeActor : Pairs.Value)
 					{
 						if (ShapeActor->IsEnabled() && ShapeActor->IsSelected())
@@ -2186,9 +2187,44 @@ bool FControlRigEditMode::InputDelta(FEditorViewportClient* InViewportClient, FV
 								}
 							}
 
+							TArray<TFunction<void()>> Tasks;
 							MoveControlShape(ShapeActor, bDoTranslation, InDrag, bDoRotation, InRot, bDoScale, InScale, ComponentTransform,
-								bUseLocal, bDoLocal, InOutLocal);
+								bUseLocal, bDoLocal, &InOutLocal, Tasks);
+							TasksPerActor.Add(ShapeActor, Tasks);
 							bManipulatorMadeChange = true;
+						}
+					}
+
+					{
+						// evaluate the rig(s) before the tasks
+						const FPendingControlRigEvaluator _(this);
+					}
+
+					// process remaining tasks
+					while(!TasksPerActor.IsEmpty())
+					{
+						// place another evaluator here which is going to run after the tasks for this phase
+						const FPendingControlRigEvaluator _(this);
+
+						// run one tasks for each control - until there are no tasks lefts
+						TArray<AControlRigShapeActor*> KeysToRemove;
+						for(TPair<AControlRigShapeActor*, TArray<TFunction<void()>>>& Pair : TasksPerActor)
+						{
+							if(!Pair.Value.IsEmpty())
+							{
+								TFunction<void()> Task = Pair.Value[0];
+								Pair.Value.RemoveAt(0);
+								Task();
+							}
+							else
+							{
+								KeysToRemove.Add(Pair.Key);
+							}
+						}
+
+						for(AControlRigShapeActor* KeyToRemove : KeysToRemove)
+						{
+							TasksPerActor.Remove(KeyToRemove);
 						}
 					}
 				}
@@ -4893,9 +4929,8 @@ FTransform FControlRigEditMode::GetControlShapeTransform(const AControlRigShapeA
 	return FTransform::Identity;
 }
 
-void FControlRigEditMode::MoveControlShape(AControlRigShapeActor* ShapeActor, const bool bTranslation, FVector& InDrag,
-	const bool bRotation, FRotator& InRot, const bool bScale, FVector& InScale, const FTransform& ToWorldTransform,
-	bool bUseLocal, bool bCalcLocal, FTransform& InOutLocal)
+void FControlRigEditMode::MoveControlShape(AControlRigShapeActor* ShapeActor, const bool bTranslation, FVector& InDrag, const bool bRotation,
+	FRotator& InRot, const bool bScale, FVector& InScale, const FTransform& ToWorldTransform, bool bUseLocal, bool bCalcLocal, FTransform* InOutLocal, TArray<TFunction<void()>>& OutTasks)
 {
 	UControlRig* ControlRig = ShapeActor ? ShapeActor->ControlRig.Get() : nullptr;
 	if (!ensure(ControlRig))
@@ -4925,7 +4960,10 @@ void FControlRigEditMode::MoveControlShape(AControlRigShapeActor* ShapeActor, co
 		if (bRotation)
 		{
 			FQuat CurrentRotation = CurrentLocalTransform.GetRotation();
-			CurrentRotation = (CurrentRotation * InOutLocal.GetRotation());
+			if(InOutLocal)
+			{
+				CurrentRotation = (CurrentRotation * InOutLocal->GetRotation());
+			}
 			CurrentLocalTransform.SetRotation(CurrentRotation);
 			bTransformChanged = true;
 		}
@@ -4933,7 +4971,10 @@ void FControlRigEditMode::MoveControlShape(AControlRigShapeActor* ShapeActor, co
 		if (bTranslation)
 		{
 			FVector CurrentLocation = CurrentLocalTransform.GetLocation();
-			CurrentLocation = CurrentLocation + InOutLocal.GetLocation();
+			if(InOutLocal)
+			{
+				CurrentLocation = CurrentLocation + InOutLocal->GetLocation();
+			}
 			CurrentLocalTransform.SetLocation(CurrentLocation);
 			bTransformChanged = true;
 		}
@@ -4957,12 +4998,10 @@ void FControlRigEditMode::MoveControlShape(AControlRigShapeActor* ShapeActor, co
 			
 			ShapeActor->SetGlobalTransform(CurrentTransform);
 
-			ControlRig->Evaluate_AnyThread();
-
+			RigsToEvaluateDuringThisTick.AddUnique(ControlRig);
 			return;
 		}
 	}
-
 
 	//not local or doing scale.
 	FTransform CurrentTransform = GetControlShapeTransform(ShapeActor) * ToWorldTransform;
@@ -5002,9 +5041,9 @@ void FControlRigEditMode::MoveControlShape(AControlRigShapeActor* ShapeActor, co
 		Context.EventName = FRigUnit_BeginExecution::EventName;
 		Context.bConstraintUpdate = true;
 
-		if (bCalcLocal)
+		if (bCalcLocal && InOutLocal)
 		{
-			InOutLocal = ControlRig->GetControlLocalTransform(ShapeActor->ControlName);
+			*InOutLocal = ControlRig->GetControlLocalTransform(ShapeActor->ControlName);
 		}
 
 		const UWorld* World = ControlRig->GetWorld();
@@ -5020,24 +5059,63 @@ void FControlRigEditMode::MoveControlShape(AControlRigShapeActor* ShapeActor, co
 		{
 			ControlRig->GetHierarchy()->SetPose(ControlRig->InputPoseOnDebuggedRig);
 		}
-		
-		ControlRig->Evaluate_AnyThread();
-		//fix flips and do rotation orders only if not additive
-		const bool bFixEulerFlips = !ControlRig->IsAdditive();
-		SetControlShapeTransform(ShapeActor, NewTransform, ToWorldTransform, Context, bPrintPythonCommands, bFixEulerFlips);
-		NotifyDrivenControls(ControlRig, ShapeActor->GetElementKey(),Context);
 
-		if (ControlElement && !bIsTransientControl)
+		// for readability
+		const bool bSolveImmediately = (bUseLocal == false) && (bCalcLocal == true);
+		const bool bQueueTasks = !bSolveImmediately;
+
+		if(bQueueTasks)
+		{
+			RigsToEvaluateDuringThisTick.AddUnique(ControlRig);
+		}
+		else
 		{
 			ControlRig->Evaluate_AnyThread();
 		}
-		
-		ShapeActor->SetGlobalTransform(CurrentTransform);
 
-		if (bCalcLocal)
+		const FTransform ToWorldTransformCopy = ToWorldTransform;
+		
+		const TFunction<void()> SetControlShapeTask = [this, ShapeActor, ControlRig, ControlElement, NewTransform, ToWorldTransformCopy, Context,
+			bPrintPythonCommands, bIsTransientControl, bQueueTasks]()
 		{
-			FTransform NewLocal = ControlRig->GetControlLocalTransform(ShapeActor->ControlName);
-			InOutLocal = NewLocal.GetRelativeTransform(InOutLocal);
+			//fix flips and do rotation orders only if not additive
+			const bool bFixEulerFlips = !ControlRig->IsAdditive();
+			SetControlShapeTransform(ShapeActor, NewTransform, ToWorldTransformCopy, Context, bPrintPythonCommands, bFixEulerFlips);
+			NotifyDrivenControls(ControlRig, ShapeActor->GetElementKey(),Context);
+
+			if (ControlElement && !bIsTransientControl)
+			{
+				if(bQueueTasks)
+				{
+					RigsToEvaluateDuringThisTick.AddUnique(ControlRig);
+				}
+				else
+				{
+					ControlRig->Evaluate_AnyThread();
+				}
+			}
+		};
+
+		const TFunction<void()> SetGlobalAndUpdateLocalTask = [ShapeActor, CurrentTransform, ControlRig, bCalcLocal, InOutLocal]() {
+			
+			ShapeActor->SetGlobalTransform(CurrentTransform);
+
+			if (bCalcLocal && InOutLocal)
+			{
+				const FTransform NewLocal = ControlRig->GetControlLocalTransform(ShapeActor->ControlName);
+				*InOutLocal = NewLocal.GetRelativeTransform(*InOutLocal);
+			}
+		};
+
+		if(bQueueTasks)
+		{
+			OutTasks.Add(SetControlShapeTask);
+			OutTasks.Add(SetGlobalAndUpdateLocalTask);
+		}
+		else
+		{
+			SetControlShapeTask();
+			SetGlobalAndUpdateLocalTask();
 		}
 	}
 }
@@ -5907,6 +5985,18 @@ void FDetailKeyFrameCacheAndHandler::UpdateIfDirty()
 			}
 			bValuesDirty = false;
 		}
+	}
+}
+
+FControlRigEditMode::FPendingControlRigEvaluator::~FPendingControlRigEvaluator()
+{
+	if(--EditMode->RigEvaluationBracket == 0)
+	{
+		for(UControlRig* ControlRig : EditMode->RigsToEvaluateDuringThisTick)
+		{
+			ControlRig->Evaluate_AnyThread();
+		}
+		EditMode->RigsToEvaluateDuringThisTick.Reset();
 	}
 }
 

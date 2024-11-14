@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ControlRig.h"
 #include "InputCoreTypes.h"
 #include "IControlRigObjectBinding.h"
 #include "RigVMModel/RigVMGraph.h"
@@ -511,9 +512,6 @@ private:
 		const FTransform& InToWorldTransform, const FRigControlModifiedContext& InContext, const bool bPrintPython,
 		const bool bFixEulerFlips = true) const;
 	static FTransform GetControlShapeTransform(const AControlRigShapeActor* ShapeActor);
-	void MoveControlShape(AControlRigShapeActor* ShapeActor, const bool bTranslation, FVector& InDrag, 
-		const bool bRotation, FRotator& InRot, const bool bScale, FVector& InScale, const FTransform& ToWorldTransform,
-		bool bUseLocal, bool bCalcLocal, FTransform& InOutLocal);
 
 	void ChangeControlShapeTransform(AControlRigShapeActor* ShapeActor, const bool bTranslation, FVector& InDrag,
 		const bool bRotation, FRotator& InRot, const bool bScale, FVector& InScale, const FTransform& ToWorldTransform);
@@ -525,7 +523,11 @@ public:
 	static void NotifyDrivenControls(UControlRig* InControlRig, const FRigElementKey& InKey, const FRigControlModifiedContext& InContext);
 
 protected:
-	
+
+	void MoveControlShape(AControlRigShapeActor* ShapeActor, const bool bTranslation, FVector& InDrag, 
+		const bool bRotation, FRotator& InRot, const bool bScale, FVector& InScale, const FTransform& ToWorldTransform,
+		bool bUseLocal, bool bCalcLocal, FTransform* InOutLocal, TArray<TFunction<void()>>& OutTasks);
+
 	/** Get bindings to a runtime object */
 	//If the passed in ControlRig is nullptr we use the first Control Rig(this can happen from the BP Editors).
 	USceneComponent* GetHostingSceneComponent(const UControlRig* ControlRig = nullptr) const;
@@ -600,6 +602,26 @@ private:
 	TArray<uint32> LastHierarchyHash;
 	TArray<uint32> LastShapeLibraryHash;
 
+	/** A list of rigs we need to run during this tick */
+	TArray<UControlRig*> RigsToEvaluateDuringThisTick;
+	uint32 RigEvaluationBracket = 0;
+
+	class FPendingControlRigEvaluator
+	{
+		public:
+
+		FPendingControlRigEvaluator(FControlRigEditMode* InEditMode)
+		: EditMode(InEditMode)
+		{
+			EditMode->RigEvaluationBracket++;
+		}
+
+		~FPendingControlRigEvaluator();
+		
+	private:
+	
+		FControlRigEditMode* EditMode;
+	};
 
 	friend class FControlRigEditorModule;
 	friend class FControlRigEditor;
