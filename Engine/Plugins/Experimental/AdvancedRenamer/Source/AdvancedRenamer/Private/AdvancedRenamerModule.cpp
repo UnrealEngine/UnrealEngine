@@ -88,6 +88,14 @@ void FAdvancedRenamerModule::OpenAdvancedRenamerForActors(const TArray<AActor*>&
 			return TWeakObjectPtr<AActor>(InActor);
 		}
 	);
+	
+	OnFilterAdvancedRenamerActors().Broadcast(WeakObjects);
+
+	// Don't open the advanced renamer if there are no actors remaining after the filter
+	if (WeakObjects.IsEmpty())
+	{
+		return;
+	}
 
 	TSharedRef<FAdvancedRenamerActorProvider> ActorProvider = MakeShared<FAdvancedRenamerActorProvider>();
 	ActorProvider->SetActorList(WeakObjects);

@@ -47,4 +47,9 @@ public:
 	virtual TArray<TSharedPtr<IAdvancedRenamerSection>> GetRegisteredSections() const = 0;
 
 	virtual TArray<AActor*> GetActorsSharingClassesInWorld(const TArray<AActor*>& InActors) = 0;
+
+	// Delegate to filter out actors before they are opened in the advanced renamer. The renamer will not be opened if the array is empty
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnFilterAdvancedRenamerActors, TArray<TWeakObjectPtr<AActor>>&);
+	virtual FOnFilterAdvancedRenamerActors& OnFilterAdvancedRenamerActors() = 0;
+	
 };
