@@ -60,6 +60,7 @@ private:
 	
 public:
 	virtual void InitializeComponent() override;
+	virtual void BeginPlay() override;
 
 	/** Get the owner of the object consuming nav movement */
 	virtual UObject* GetOwnerAsObject() const override { return GetOwner(); }

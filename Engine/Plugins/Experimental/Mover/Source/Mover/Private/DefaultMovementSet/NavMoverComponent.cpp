@@ -30,6 +30,20 @@ void UNavMoverComponent::InitializeComponent()
 	}
 }
 
+void UNavMoverComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (MoverComponent && MoverComponent->GetUpdatedComponent())
+	{
+		UpdateNavAgent(*MoverComponent->GetUpdatedComponent());
+	}
+	else
+	{
+		UpdateNavAgent(*GetOwner());
+	}
+}
+
 float UNavMoverComponent::GetMaxSpeedForNavMovement() const
 {
 	const UCommonLegacyMovementSettings* MovementSettings = MoverComponent->FindSharedSettings_Mutable<UCommonLegacyMovementSettings>();
