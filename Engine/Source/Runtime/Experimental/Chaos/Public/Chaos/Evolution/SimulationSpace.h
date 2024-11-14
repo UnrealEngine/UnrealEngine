@@ -15,15 +15,14 @@ namespace Chaos
 	{
 	public:
 		FSimulationSpace()
-			: Transform(FRigidTransform3())
-			, LinearAcceleration(0)
+			: LinearAcceleration(0)
 			, AngularAcceleration(0)
 			, LinearVelocity(0)
 			, AngularVelocity(0)
 		{
 		}
 
-		FRigidTransform3 Transform;
+		// All properties should be in simulation space
 		FVec3 LinearAcceleration;
 		FVec3 AngularAcceleration;
 		FVec3 LinearVelocity;

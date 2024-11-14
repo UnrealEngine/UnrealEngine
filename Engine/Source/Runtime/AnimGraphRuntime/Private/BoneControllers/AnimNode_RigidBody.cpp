@@ -114,9 +114,6 @@ FAutoConsoleVariableRef CVarRigidBodyNodeDebugDraw(TEXT("p.RigidBodyNode.DebugDr
 bool bRBAN_InitializeBoneReferencesRangeCheckEnabled = true;
 FAutoConsoleVariableRef CVarRigidBodyNodeInitializeBoneReferencesRangeCheckEnabled(TEXT("p.RigidBodyNode.InitializeBoneReferencesRangeCheckEnabled"), bRBAN_InitializeBoneReferencesRangeCheckEnabled, TEXT(""), ECVF_Default);
 
-bool bRBAN_EnableScalingOnSpaceTransform = true;
-FAutoConsoleVariableRef CVarRigidBodyNodeEnableScalingOnSpaceTransform(TEXT("p.RigidBodyNode.EnableScalingOnSpaceTransform"), bRBAN_EnableScalingOnSpaceTransform, TEXT("Enable scaling on space transform for RBAN."));
-
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 // This is used for memory tagging purposes
 static FName GRBANClassFName(TEXT("AnimNode_RigidBody"));
@@ -239,12 +236,8 @@ FAnimNode_RigidBody::FAnimNode_RigidBody()
 	, CapturedFrozenPose()
 	, CapturedFrozenCurves()
 	, PreviousComponentLinearVelocity(0.0f)
-	, SimSpacePreviousComponentToWorld()
-	, SimSpacePreviousBoneToComponent()
-	, SimSpacePreviousComponentLinearVelocity(0.0f)
-	, SimSpacePreviousComponentAngularVelocity(0.0f)
-	, SimSpacePreviousBoneLinearVelocity(0.0f)
-	, SimSpacePreviousBoneAngularVelocity(0.0f)
+	, PreviousSimulationSpaceTransform()
+	, PreviousPreviousSimulationSpaceTransform()
 {
 }
 
@@ -385,48 +378,34 @@ void FAnimNode_RigidBody::InitSimulationSpace(
 	const FTransform& ComponentToWorld,
 	const FTransform& BoneToComponent)
 {
-	SimSpacePreviousComponentToWorld = ComponentToWorld;
-	SimSpacePreviousBoneToComponent = BoneToComponent;
-	SimSpacePreviousComponentLinearVelocity = FVector::ZeroVector;
-	SimSpacePreviousComponentAngularVelocity = FVector::ZeroVector;
-	SimSpacePreviousBoneLinearVelocity = FVector::ZeroVector;
-	SimSpacePreviousBoneAngularVelocity = FVector::ZeroVector;
+	FTransform SimulationSpaceTransform = SpaceToWorldTransform(SimulationSpace, ComponentToWorld, BoneToComponent);
+	PreviousSimulationSpaceTransform = SimulationSpaceTransform;
+	PreviousPreviousSimulationSpaceTransform = SimulationSpaceTransform;
 }
 
-void FAnimNode_RigidBody::CalculateSimulationSpace(
+void FAnimNode_RigidBody::CalculateSimulationSpaceMotion(
 	ESimulationSpace Space, 
-	const FTransform& ComponentToWorld, 
-	const FTransform& BoneToComponent,
+	const FTransform& SimulationSpaceTransform,
+	const FTransform& ComponentToWorld,
 	const float Dt,
 	const FSimSpaceSettings& Settings,
-	FTransform& SpaceTransform, 
 	FVector& SpaceLinearVel, 
 	FVector& SpaceAngularVel, 
 	FVector& SpaceLinearAcc, 
 	FVector& SpaceAngularAcc)
 {
-	// World-space transform of the simulation space
-	SpaceTransform = SpaceToWorldTransform(Space, ComponentToWorld, BoneToComponent);
 	SpaceLinearVel = FVector::ZeroVector;
 	SpaceAngularVel = FVector::ZeroVector;
 	SpaceLinearAcc = FVector::ZeroVector;
 	SpaceAngularAcc = FVector::ZeroVector;
 
-	// The simulation scale does not change - we scale the inputs and outputs instead.
-	// This means we do not support phantom forces resulting from scale changes, but that's ok.
-	// NOTE: If we don't clear the scale, rapid scaling to zero can introduce large phantom forces
-	// leading to major instability in the simulation
-	if (!bRBAN_EnableScalingOnSpaceTransform)
-	{
-		SpaceTransform.SetScale3D(FVector::One());
-	}
-
 	// If the system is disabled, nothing else to do
-	if ((Settings.WorldAlpha == 0.0f) || (Dt < SMALL_NUMBER))
+	if ((Settings.WorldAlpha == 0.0f) || (Dt < UE_SMALL_NUMBER))
 	{
 		return;
 	}
 
+	// If the simulation is in world space, the simulation space is stationary
 	if (Space == ESimulationSpace::WorldSpace)
 	{
 		SpaceLinearVel = Settings.ExternalLinearVelocity;
@@ -434,67 +413,34 @@ void FAnimNode_RigidBody::CalculateSimulationSpace(
 		return;
 	}
 
-	// World-space component velocity and acceleration
-	FVector CompLinVel = Chaos::FVec3::CalculateVelocity(SimSpacePreviousComponentToWorld.GetTranslation(), ComponentToWorld.GetTranslation(), Dt);
-	FVector CompAngVel = Chaos::FRotation3::CalculateAngularVelocity(SimSpacePreviousComponentToWorld.GetRotation(), ComponentToWorld.GetRotation(), Dt);
-	FVector CompLinAcc = (CompLinVel - SimSpacePreviousComponentLinearVelocity) / Dt;
-	FVector CompAngAcc = (CompAngVel - SimSpacePreviousComponentAngularVelocity) / Dt;
-	SimSpacePreviousComponentToWorld = ComponentToWorld;
-	SimSpacePreviousComponentLinearVelocity = CompLinVel;
-	SimSpacePreviousComponentAngularVelocity = CompAngVel;
+	// World-space component linear velocity and acceleration
+	FVector PrevSpaceLinearVel = Chaos::FVec3::CalculateVelocity(PreviousPreviousSimulationSpaceTransform.GetTranslation(), PreviousSimulationSpaceTransform.GetTranslation(), Dt);
+	SpaceLinearVel = Chaos::FVec3::CalculateVelocity(PreviousSimulationSpaceTransform.GetTranslation(), SimulationSpaceTransform.GetTranslation(), Dt);
+	SpaceLinearAcc = (SpaceLinearVel - PrevSpaceLinearVel) / Dt;
 
-	if (Space == ESimulationSpace::ComponentSpace)
-	{
-		CompLinVel.Z *= Settings.VelocityScaleZ;
-		CompLinAcc.Z *= Settings.VelocityScaleZ;
+	// World-space component angular velocity and acceleration
+	FVector PrevSpaceAngularVel = Chaos::FRotation3::CalculateAngularVelocity(PreviousPreviousSimulationSpaceTransform.GetRotation(), PreviousSimulationSpaceTransform.GetRotation(), Dt);
+	SpaceAngularVel = Chaos::FRotation3::CalculateAngularVelocity(PreviousSimulationSpaceTransform.GetRotation(), SimulationSpaceTransform.GetRotation(), Dt);
+	SpaceAngularAcc = (SpaceAngularVel - PrevSpaceAngularVel) / Dt;
 
-		SpaceLinearVel = CompLinVel.GetClampedToMaxSize(Settings.MaxLinearVelocity) + Settings.ExternalLinearVelocity;
-		SpaceAngularVel = CompAngVel.GetClampedToMaxSize(Settings.MaxAngularVelocity) + Settings.ExternalAngularVelocity;
-		SpaceLinearAcc = CompLinAcc.GetClampedToMaxSize(Settings.MaxLinearAcceleration);
-		SpaceAngularAcc = CompAngAcc.GetClampedToMaxSize(Settings.MaxAngularAcceleration);
-		return;
-	}
-	
-	if (Space == ESimulationSpace::BaseBoneSpace)
-	{
-		// World-space component-relative bone velocity and acceleration
-		FVector BoneLinVel = Chaos::FVec3::CalculateVelocity(SimSpacePreviousBoneToComponent.GetTranslation(), BoneToComponent.GetTranslation(), Dt);
-		FVector BoneAngVel = Chaos::FRotation3::CalculateAngularVelocity(SimSpacePreviousBoneToComponent.GetRotation(), BoneToComponent.GetRotation(), Dt);
-		BoneLinVel = ComponentToWorld.TransformVector(BoneLinVel);
-		BoneAngVel = ComponentToWorld.TransformVector(BoneAngVel);
-		FVector BoneLinAcc = (BoneLinVel - SimSpacePreviousBoneLinearVelocity) / Dt;
-		FVector BoneAngAcc = (BoneAngVel - SimSpacePreviousBoneAngularVelocity) / Dt;
-		SimSpacePreviousBoneToComponent = BoneToComponent;
-		SimSpacePreviousBoneLinearVelocity = BoneLinVel;
-		SimSpacePreviousBoneAngularVelocity = BoneAngVel;
+	// Apply Z scale
+	SpaceLinearVel.Z *= Settings.VelocityScaleZ;
+	SpaceLinearAcc.Z *= Settings.VelocityScaleZ;
 
-		// World-space bone velocity and acceleration
-		FVector NetAngVel = CompAngVel + BoneAngVel;
-		FVector NetAngAcc = CompAngAcc + BoneAngAcc;
+	// Clamped world-space motion of the simulation space
+	SpaceLinearVel = SpaceLinearVel.GetClampedToMaxSize(Settings.MaxLinearVelocity) + Settings.ExternalLinearVelocity;
+	SpaceAngularVel = SpaceAngularVel.GetClampedToMaxSize(Settings.MaxAngularVelocity) + Settings.ExternalAngularVelocity;
+	SpaceLinearAcc = SpaceLinearAcc.GetClampedToMaxSize(Settings.MaxLinearAcceleration);
+	SpaceAngularAcc = SpaceAngularAcc.GetClampedToMaxSize(Settings.MaxAngularAcceleration);
 
-		// If we limit the angular velocity, we also need to limit the component of linear velocity that comes from (angvel x offset)
-		float AngVelScale = 1.0f;
-		float NetAngVelLenSq = static_cast<float>(NetAngVel.SizeSquared());
-		if (NetAngVelLenSq > FMath::Square(Settings.MaxAngularVelocity))
-		{
-			AngVelScale = Settings.MaxAngularVelocity * FMath::InvSqrt(NetAngVelLenSq);
-		}
+	// Transform world-space motion into simulation space
+	SpaceLinearVel = SimulationSpaceTransform.InverseTransformVector(SpaceLinearVel);
+	SpaceAngularVel = SimulationSpaceTransform.InverseTransformVectorNoScale(SpaceAngularVel);
+	SpaceLinearAcc = SimulationSpaceTransform.InverseTransformVector(SpaceLinearAcc);
+	SpaceAngularAcc = SimulationSpaceTransform.InverseTransformVectorNoScale(SpaceAngularAcc);
 
-		// Add the linear velocity and acceleration that comes from rotation of the space about the component
-		// NOTE: Component angular velocity constribution is scaled
-		FVector SpaceCompOffset = ComponentToWorld.TransformVector(BoneToComponent.GetTranslation());
-		FVector NetLinVel = CompLinVel + BoneLinVel + FVector::CrossProduct(AngVelScale * CompAngVel, SpaceCompOffset);
-		FVector NetLinAcc = CompLinAcc + BoneLinAcc + FVector::CrossProduct(AngVelScale * CompAngAcc, SpaceCompOffset);
-
-		NetLinVel.Z *= Settings.VelocityScaleZ;
-		NetLinAcc.Z *= Settings.VelocityScaleZ;
-
-		SpaceLinearVel = NetLinVel.GetClampedToMaxSize(Settings.MaxLinearVelocity) + Settings.ExternalLinearVelocity;
-		SpaceAngularVel = NetAngVel.GetClampedToMaxSize(Settings.MaxAngularVelocity) + Settings.ExternalAngularVelocity;
-		SpaceLinearAcc = NetLinAcc.GetClampedToMaxSize(Settings.MaxLinearAcceleration);
-		SpaceAngularAcc = NetAngAcc.GetClampedToMaxSize(Settings.MaxAngularAcceleration);
-		return;
-	}
+	PreviousPreviousSimulationSpaceTransform = PreviousSimulationSpaceTransform;
+	PreviousSimulationSpaceTransform = SimulationSpaceTransform;
 }
 
 
@@ -835,32 +781,31 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 				if (RBAN_SimSpaceOverride_MaxAngularAcceleration >= 0.0f) UseSimSpaceSettings.MaxAngularAcceleration = RBAN_SimSpaceOverride_MaxAngularAcceleration;
 			}
 
-			FTransform SimulationTransform;
-			FVector SimulationLinearVelocity;
-			FVector SimulationAngularVelocity;
-			FVector SimulationLinearAcceleration;
-			FVector SimulationAngularAcceleration;
-			CalculateSimulationSpace(
+			const FTransform SpaceTransform = SpaceToWorldTransform(SimulationSpace, CompWorldSpaceTM, BaseBoneTM);
+			FVector SimulationSpaceLinearVelocity;
+			FVector SimulationSpaceAngularVelocity;
+			FVector SimulationSpaceLinearAcceleration;
+			FVector SimulationSpaceAngularAcceleration;
+			CalculateSimulationSpaceMotion(
 				SimulationSpace, 
-				CompWorldSpaceTM, 
-				BaseBoneTM,
+				SpaceTransform,
+				CompWorldSpaceTM,
 				DeltaSeconds,
 				UseSimSpaceSettings,
-				SimulationTransform,
-				SimulationLinearVelocity,
-				SimulationAngularVelocity,
-				SimulationLinearAcceleration,
-				SimulationAngularAcceleration);
+				SimulationSpaceLinearVelocity,
+				SimulationSpaceAngularVelocity,
+				SimulationSpaceLinearAcceleration,
+				SimulationSpaceAngularAcceleration);
 
-			UpdateWorldObjects(SimulationTransform);
-			UpdateClothColliderObjects(SimulationTransform);
+			UpdateWorldObjects(SpaceTransform);
+			UpdateClothColliderObjects(SpaceTransform);
 
 			PhysicsSimulation->UpdateSimulationSpace(
-				SimulationTransform, 
-				SimulationLinearVelocity,
-				SimulationAngularVelocity,
-				SimulationLinearAcceleration,
-				SimulationAngularAcceleration);
+				SpaceTransform,
+				SimulationSpaceLinearVelocity,
+				SimulationSpaceAngularVelocity,
+				SimulationSpaceLinearAcceleration,
+				SimulationSpaceAngularAcceleration);
 
 			PhysicsSimulation->SetSimulationSpaceSettings(
 				UseSimSpaceSettings.WorldAlpha,

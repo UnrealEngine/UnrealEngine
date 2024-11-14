@@ -348,13 +348,12 @@ private:
 		const FTransform& BoneToComponent);
 
 	// Calculate simulation space transform, velocity etc to pass into the solver
-	ANIMGRAPHRUNTIME_API void CalculateSimulationSpace(
+	ANIMGRAPHRUNTIME_API void CalculateSimulationSpaceMotion(
 		ESimulationSpace Space,
+		const FTransform& SpaceTransform,
 		const FTransform& ComponentToWorld,
-		const FTransform& BoneToComponent,
 		const float Dt,
 		const FSimSpaceSettings& Settings,
-		FTransform& SpaceTransform,
 		FVector& SpaceLinearVel,
 		FVector& SpaceAngularVel,
 		FVector& SpaceLinearAcc,
@@ -525,12 +524,8 @@ private:
 	FVector PreviousComponentLinearVelocity;
 
 	// Used by the world-space to simulation-space motion transfer system in Component- or Bone-Space sims
-	FTransform SimSpacePreviousComponentToWorld;
-	FTransform SimSpacePreviousBoneToComponent;
-	FVector SimSpacePreviousComponentLinearVelocity;
-	FVector SimSpacePreviousComponentAngularVelocity;
-	FVector SimSpacePreviousBoneLinearVelocity;
-	FVector SimSpacePreviousBoneAngularVelocity;
+	FTransform PreviousSimulationSpaceTransform;
+	FTransform PreviousPreviousSimulationSpaceTransform;
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 	FName OwningAssetPackageName;

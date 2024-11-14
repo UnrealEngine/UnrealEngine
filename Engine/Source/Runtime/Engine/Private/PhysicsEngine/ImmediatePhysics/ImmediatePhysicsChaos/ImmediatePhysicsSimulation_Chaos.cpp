@@ -293,6 +293,7 @@ namespace ImmediatePhysics_Chaos
 			, Evolution(Particles, ParticlePrevXs, ParticlePrevRs, CollisionDetector)
 			, NumActiveDynamicActorHandles(0)
 			, SimulationSpace()
+			, SimulationSpaceTransform(FTransform::Identity)
 			, RollingAverageStepTime(ChaosImmediate_Evolution_InitialStepTime)
 			, NumRollingAverageStepTimes(1)
 			, MaxNumRollingAverageStepTimes(ChaosImmediate_Evolution_DeltaTimeCount)
@@ -344,7 +345,11 @@ namespace ImmediatePhysics_Chaos
 
 		TArray<Chaos::FParticlePair> PotentiallyCollidingPairs;
 
+		// The motion of the simulation space for calculation of phantom forces
 		Chaos::FSimulationSpace SimulationSpace;
+
+		// The simulation space transform, used for debug draw
+		FTransform SimulationSpaceTransform;
 
 		Chaos::FReal FixedStepTime;
 		Chaos::FReal RollingAverageStepTime;
@@ -787,7 +792,7 @@ namespace ImmediatePhysics_Chaos
 		const FVector& LinearAcc,
 		const FVector& AngularAcc)
 	{
-		Implementation->SimulationSpace.Transform = Transform;
+		Implementation->SimulationSpaceTransform = Transform;
 		Implementation->SimulationSpace.LinearAcceleration = LinearAcc;
 		Implementation->SimulationSpace.AngularAcceleration = AngularAcc;
 		Implementation->SimulationSpace.LinearVelocity = LinearVel;
@@ -897,7 +902,7 @@ namespace ImmediatePhysics_Chaos
 	{
 		SCOPE_CYCLE_COUNTER(STAT_ImmediateSimulate_Chaos);
 		CVD_SCOPE_TRACE_SOLVER_FRAME(FSimulation, *this);
-		CVD_TRACE_SOLVER_SIMULATION_SPACE(Implementation->SimulationSpace.Transform);
+		CVD_TRACE_SOLVER_SIMULATION_SPACE(Implementation->SimulationSpaceTransform);
 
 		using namespace Chaos;
 
@@ -1135,15 +1140,15 @@ namespace ImmediatePhysics_Chaos
 		{
 			if (bChaosImmediate_DebugDrawParticles)
 			{
-				DebugDraw::DrawParticleTransforms(Implementation->SimulationSpace.Transform, Implementation->Particles.GetActiveStaticParticlesView(), &ChaosImmPhysDebugDebugDrawSettings);
+				DebugDraw::DrawParticleTransforms(Implementation->SimulationSpaceTransform, Implementation->Particles.GetActiveStaticParticlesView(), &ChaosImmPhysDebugDebugDrawSettings);
 			}
 			if (bChaosImmediate_DebugDrawShapes)
 			{
-				DebugDraw::DrawParticleShapes(Implementation->SimulationSpace.Transform, Implementation->Particles.GetActiveStaticParticlesView(), 1.0f, &ChaosImmPhysDebugDebugDrawSettings);
+				DebugDraw::DrawParticleShapes(Implementation->SimulationSpaceTransform, Implementation->Particles.GetActiveStaticParticlesView(), 1.0f, &ChaosImmPhysDebugDebugDrawSettings);
 			}
 			if (bChaosImmediate_DebugDrawBounds)
 			{
-				DebugDraw::DrawParticleBounds(Implementation->SimulationSpace.Transform, Implementation->Particles.GetActiveStaticParticlesView(), 0.0f, &ChaosImmPhysDebugDebugDrawSettings);
+				DebugDraw::DrawParticleBounds(Implementation->SimulationSpaceTransform, Implementation->Particles.GetActiveStaticParticlesView(), 0.0f, &ChaosImmPhysDebugDebugDrawSettings);
 			}
 		}
 #endif
@@ -1157,15 +1162,15 @@ namespace ImmediatePhysics_Chaos
 		{
 			if (bChaosImmediate_DebugDrawParticles)
 			{
-				DebugDraw::DrawParticleTransforms(Implementation->SimulationSpace.Transform, Implementation->Particles.GetActiveKinematicParticlesView(), &ChaosImmPhysDebugDebugDrawSettings);
+				DebugDraw::DrawParticleTransforms(Implementation->SimulationSpaceTransform, Implementation->Particles.GetActiveKinematicParticlesView(), &ChaosImmPhysDebugDebugDrawSettings);
 			}
 			if (bChaosImmediate_DebugDrawShapes)
 			{
-				DebugDraw::DrawParticleShapes(Implementation->SimulationSpace.Transform, Implementation->Particles.GetActiveKinematicParticlesView(), 1.0f, &ChaosImmPhysDebugDebugDrawSettings);
+				DebugDraw::DrawParticleShapes(Implementation->SimulationSpaceTransform, Implementation->Particles.GetActiveKinematicParticlesView(), 1.0f, &ChaosImmPhysDebugDebugDrawSettings);
 			}
 			if (bChaosImmediate_DebugDrawBounds)
 			{
-				DebugDraw::DrawParticleBounds(Implementation->SimulationSpace.Transform, Implementation->Particles.GetActiveKinematicParticlesView(), 0.0f, &ChaosImmPhysDebugDebugDrawSettings);
+				DebugDraw::DrawParticleBounds(Implementation->SimulationSpaceTransform, Implementation->Particles.GetActiveKinematicParticlesView(), 0.0f, &ChaosImmPhysDebugDebugDrawSettings);
 			}
 		}
 #endif
@@ -1179,15 +1184,15 @@ namespace ImmediatePhysics_Chaos
 		{
 			if (bChaosImmediate_DebugDrawParticles)
 			{
-				DebugDraw::DrawParticleTransforms(Implementation->SimulationSpace.Transform, Implementation->Particles.GetActiveParticlesView(), &ChaosImmPhysDebugDebugDrawSettings);
+				DebugDraw::DrawParticleTransforms(Implementation->SimulationSpaceTransform, Implementation->Particles.GetActiveParticlesView(), &ChaosImmPhysDebugDebugDrawSettings);
 			}
 			if (bChaosImmediate_DebugDrawShapes)
 			{
-				DebugDraw::DrawParticleShapes(Implementation->SimulationSpace.Transform, Implementation->Particles.GetActiveParticlesView(), 1.0f, &ChaosImmPhysDebugDebugDrawSettings);
+				DebugDraw::DrawParticleShapes(Implementation->SimulationSpaceTransform, Implementation->Particles.GetActiveParticlesView(), 1.0f, &ChaosImmPhysDebugDebugDrawSettings);
 			}
 			if (bChaosImmediate_DebugDrawBounds)
 			{
-				DebugDraw::DrawParticleBounds(Implementation->SimulationSpace.Transform, Implementation->Particles.GetActiveParticlesView(), 0.0f, &ChaosImmPhysDebugDebugDrawSettings);
+				DebugDraw::DrawParticleBounds(Implementation->SimulationSpaceTransform, Implementation->Particles.GetActiveParticlesView(), 0.0f, &ChaosImmPhysDebugDebugDrawSettings);
 			}
 		}
 #endif
@@ -1201,12 +1206,12 @@ namespace ImmediatePhysics_Chaos
 		{
 			if (bChaosImmediate_DebugDrawCollisions)
 			{
-				DebugDraw::DrawCollisions(Implementation->SimulationSpace.Transform, Implementation->Collisions.GetConstraintAllocator(), 1.0f, &ChaosImmPhysDebugDebugDrawSettings);
+				DebugDraw::DrawCollisions(Implementation->SimulationSpaceTransform, Implementation->Collisions.GetConstraintAllocator(), 1.0f, &ChaosImmPhysDebugDebugDrawSettings);
 			}
 			if (bChaosImmediate_DebugDrawJoints)
 			{
-				DebugDraw::DrawJointConstraints(Implementation->SimulationSpace.Transform, Implementation->Joints.LinearConstraints, 1.0f, ChaosImmediate_DebugDrawJointFeatures, &ChaosImmPhysDebugDebugDrawSettings);
-				DebugDraw::DrawJointConstraints(Implementation->SimulationSpace.Transform, Implementation->Joints.NonLinearConstraints, 1.0f, ChaosImmediate_DebugDrawJointFeatures, &ChaosImmPhysDebugDebugDrawSettings);
+				DebugDraw::DrawJointConstraints(Implementation->SimulationSpaceTransform, Implementation->Joints.LinearConstraints, 1.0f, ChaosImmediate_DebugDrawJointFeatures, &ChaosImmPhysDebugDebugDrawSettings);
+				DebugDraw::DrawJointConstraints(Implementation->SimulationSpaceTransform, Implementation->Joints.NonLinearConstraints, 1.0f, ChaosImmediate_DebugDrawJointFeatures, &ChaosImmPhysDebugDebugDrawSettings);
 			}
 		}
 #endif
@@ -1218,7 +1223,7 @@ namespace ImmediatePhysics_Chaos
 		using namespace Chaos;
 		if (FDebugDrawQueue::IsDebugDrawingEnabled() && bChaosImmediate_DebugDrawSimulationSpace)
 		{
-			DebugDraw::DrawSimulationSpace(Implementation->SimulationSpace, &ChaosImmPhysDebugDebugDrawSettings);
+			DebugDraw::DrawSimulationSpace(Implementation->SimulationSpaceTransform, Implementation->SimulationSpace, &ChaosImmPhysDebugDebugDrawSettings);
 		}
 #endif
 	}
