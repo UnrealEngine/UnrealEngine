@@ -103,7 +103,14 @@ protected:
 
 protected:
 
+	struct FPreviousSuccessInfo
+	{
+		double ResultTime = 0;
+	};
+
 	TWeakPtr<IPatchCheckStatsCollector> Stats;
+	TOptional<FPreviousSuccessInfo> PreviousPlatformSuccess;
+	TOptional<FPreviousSuccessInfo> PreviousOnlineServiceSuccess;
 
 	FOnPatchCheckComplete OnComplete;
 

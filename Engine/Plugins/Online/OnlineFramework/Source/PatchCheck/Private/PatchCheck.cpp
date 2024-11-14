@@ -3,10 +3,16 @@
 #include "PatchCheck.h"
 #include "PatchCheckModule.h"
 
+#include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
 #include "Online.h"
 
 DEFINE_LOG_CATEGORY(LogPatchCheck);
+
+static TAutoConsoleVariable<bool> CVarPatchCheckFailOpenOnError(
+	TEXT("PatchCheck.FailOpenOnError"),
+	true,
+	TEXT("Whether a service failure when running a patch check should fail the operation."));
 
 const TCHAR* LexToString(EPatchCheckResult Value)
 {
@@ -346,15 +352,7 @@ inline EPatchCheckResult TranslatePatchCheckResult(uint32 PrivilegeResult)
 	}
 	else if (PrivilegeResult & (uint32)IOnlineIdentity::EPrivilegeResults::GenericFailure)
 	{
-		CA_CONSTANT_IF(PATCH_CHECK_FAIL_ON_GENERIC_FAILURE)
-		{
-			Result = EPatchCheckResult::PatchCheckFailure;
-		}
-		else
-		{
-			// Skip console backend failures
-			Result = EPatchCheckResult::NoPatchRequired;
-		}
+		Result = EPatchCheckResult::PatchCheckFailure;
 	}
 
 	return Result;
@@ -362,10 +360,30 @@ inline EPatchCheckResult TranslatePatchCheckResult(uint32 PrivilegeResult)
 
 void FPatchCheck::OnCheckForPatchComplete(const FUniqueNetId& UniqueId, EUserPrivileges::Type Privilege, uint32 PrivilegeResult, bool bConsoleCheck)
 {
-	const EPatchCheckResult Result = Privilege == EUserPrivileges::CanPlayOnline ? TranslatePatchCheckResult(PrivilegeResult) : EPatchCheckResult::NoPatchRequired;
+	EPatchCheckResult Result = Privilege == EUserPrivileges::CanPlayOnline ? TranslatePatchCheckResult(PrivilegeResult) : EPatchCheckResult::NoPatchRequired;
+
+#if !UE_BUILD_SHIPPING
+	// Set failure if requested.
+	static bool bPatchCheckMockFailure = FParse::Param(FCommandLine::Get(), TEXT("PatchCheckMockFailure"));
+	if (bPatchCheckMockFailure)
+	{
+		UE_LOG(LogPatchCheck, Log, TEXT("[%hs] Simulating patch check failure."), __FUNCTION__);
+		Result = EPatchCheckResult::PatchCheckFailure;
+	}
+
+	// Set patch required if requested.
+	static bool bPatchCheckMockPatchRequired = FParse::Param(FCommandLine::Get(), TEXT("PatchCheckMockPatchRequired"));
+	if (bPatchCheckMockPatchRequired)
+	{
+		UE_LOG(LogPatchCheck, Log, TEXT("[%hs] Simulating required patch available."), __FUNCTION__);
+		Result = EPatchCheckResult::PatchRequired;
+	}
+#endif
+
 	UE_LOG(LogPatchCheck, Verbose, TEXT("[%hs] [Type=%s], [Privilege=%s], [PrivilegeResult=%s], [PrivilegeResultValue=%d], [PatchCheckResult=%s]"),
 		__FUNCTION__, bConsoleCheck ? TEXT("PlatformOSS") : TEXT("DefaultOSS"), *ToDebugString(Privilege), *ToDebugString(static_cast<IOnlineIdentity::EPrivilegeResults>(PrivilegeResult)), PrivilegeResult, LexToString(Result));
 
+	// Publish stats.
 	if (TSharedPtr<IPatchCheckStatsCollector> StrongStats = Stats.Pin())
 	{
 		const bool bSucceeded = Result == EPatchCheckResult::NoPatchRequired;
@@ -377,6 +395,28 @@ void FPatchCheck::OnCheckForPatchComplete(const FUniqueNetId& UniqueId, EUserPri
 		{
 			StrongStats->OnPatchCheckStep_CheckOnlineServicePatchComplete(bSucceeded, LexToString(Result));
 		}
+	}
+
+	// If the result is a failure, check whether the result should be remapped to NoPatchRequired.
+	TOptional<FPreviousSuccessInfo>& PreviousCachedSuccess = bConsoleCheck ? PreviousPlatformSuccess : PreviousOnlineServiceSuccess;
+	if (Result == EPatchCheckResult::PatchCheckFailure)
+	{
+		if (CVarPatchCheckFailOpenOnError.GetValueOnGameThread())
+		{
+			auto GetLastSuccessString = [](const TOptional<FPreviousSuccessInfo>& CachedSuccess) -> FString
+			{
+				return CachedSuccess.IsSet() ? FString::Printf(TEXT("%f seconds ago"), FPlatformTime::Seconds() - CachedSuccess->ResultTime) : TEXT("Never");
+			};
+			UE_LOG(LogPatchCheck, Log, TEXT("[%hs] Remapping failure to NoPatchRequired. [Type=%s], [LastSuccess=%s]"),
+				__FUNCTION__, bConsoleCheck ? TEXT("PlatformOSS") : TEXT("DefaultOSS"), *GetLastSuccessString(PreviousCachedSuccess));
+			Result = EPatchCheckResult::NoPatchRequired;
+		}
+	}
+	else if (Result == EPatchCheckResult::NoPatchRequired)
+	{
+		// Store the most recent success.
+		FPreviousSuccessInfo& SuccessInfo = PreviousCachedSuccess.IsSet() ? *PreviousCachedSuccess : PreviousCachedSuccess.Emplace();
+		SuccessInfo.ResultTime = FPlatformTime::Seconds();
 	}
 
 	if (bCheckOSSForUpdate && bConsoleCheck && Result == EPatchCheckResult::NoPatchRequired)
