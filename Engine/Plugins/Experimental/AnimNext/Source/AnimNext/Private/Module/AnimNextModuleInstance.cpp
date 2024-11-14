@@ -452,3 +452,39 @@ void FAnimNextModuleInstance::RunTaskOnGameThread(TUniqueFunction<void(void)>&& 
 		FFunctionGraphTask::CreateAndDispatchWhenReady(MoveTemp(InFunction), TStatId(), nullptr, ENamedThreads::GameThread);
 	}
 }
+
+void FAnimNextModuleInstance::GetModuleEventNames(TArray<FString>& OutNames, bool bIncludeInternal)
+{
+	using namespace UE::AnimNext::Private;
+
+	check(IsInGameThread());			// This function cannot be run concurrently because of static usage
+	check(GAllModuleEvents.Num() > 0);	// Call CacheAllModuleEvents before this function
+	
+	for(const FImplementedModuleEvent& ModuleEvent : GAllModuleEvents)
+	{
+#if WITH_METADATA
+		bool bIsHidden = ModuleEvent.Struct->HasMetaData(FRigVMStruct::HiddenMetaName);
+#else
+		bool bIsHidden = false;
+#endif
+	
+		if(bIncludeInternal || !bIsHidden)
+		{
+			OutNames.Add(ModuleEvent.EventName.ToString());
+		}
+	}
+}
+
+UE::AnimNext::FModuleEventTickFunction* FAnimNextModuleInstance::FindTickFunction(FName InEventName)
+{
+	using namespace UE::AnimNext;
+	
+	for(FModuleEventTickFunction& TickFunction : TickFunctions)
+	{
+		if(TickFunction.EventName == InEventName)
+		{
+			return &TickFunction;
+		}
+	}
+	return nullptr;
+}

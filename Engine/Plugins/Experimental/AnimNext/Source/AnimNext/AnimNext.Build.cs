@@ -31,7 +31,11 @@ namespace UnrealBuildTool.Rules
 				PrivateDependencyModuleNames.AddRange(
 					new string[]
 					{
-						"RigVMDeveloper"
+						"RigVMDeveloper",
+						"ToolMenus",
+						"Slate",
+						"SlateCore",
+						"UnrealEd"
 					}
 				);
 			}

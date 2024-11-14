@@ -130,6 +130,12 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 	// Run a simple task on the GT via FFunctionGraphTask::CreateAndDispatchWhenReady
 	static void RunTaskOnGameThread(TUniqueFunction<void(void)>&& InFunction);
 
+	// Get the names of all available module names
+	static void GetModuleEventNames(TArray<FString>& OutNames, bool bIncludeInternal = false);
+
+	// Find the tick function for the specified event
+	UE::AnimNext::FModuleEventTickFunction* FindTickFunction(FName InEventName);
+	
 	// Object this entry is bound to
 	UPROPERTY(Transient)
 	TObjectPtr<UObject> Object = nullptr;

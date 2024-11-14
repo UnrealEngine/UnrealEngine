@@ -2,6 +2,8 @@
 
 #include "AnimNextConfig.h"
 
+#include "Module/RigUnit_AnimNextModuleEvents.h"
+
 #if WITH_EDITOR
 
 void UAnimNextConfig::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -10,3 +12,10 @@ void UAnimNextConfig::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 }
 
 #endif
+
+TArray<FString> UAnimNextConfig::GetModuleEventNames()
+{
+	TArray<FString> EventNames;
+	FAnimNextModuleInstance::GetModuleEventNames(EventNames);
+	return EventNames;
+}

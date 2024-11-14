@@ -14,4 +14,8 @@ private:
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
+
+	// Helper function used to display UI options for module events
+	UFUNCTION()
+	static TArray<FString> GetModuleEventNames();
 };
