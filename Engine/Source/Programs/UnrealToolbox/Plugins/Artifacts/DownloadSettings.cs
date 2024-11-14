@@ -14,6 +14,11 @@ namespace UnrealToolbox.Plugins.Artifacts
 		public string? OutputDir { get; set; }
 
 		/// <summary>
+		/// Whether to append the build name to the output directory
+		/// </summary>
+		public bool AppendBuildName { get; set; }
+
+		/// <summary>
 		/// Default constructor
 		/// </summary>
 		public DownloadSettings()
@@ -25,6 +30,7 @@ namespace UnrealToolbox.Plugins.Artifacts
 		public DownloadSettings(DownloadSettings other)
 		{
 			OutputDir = other.OutputDir;
+			AppendBuildName = other.AppendBuildName;
 		}
 	}
 }

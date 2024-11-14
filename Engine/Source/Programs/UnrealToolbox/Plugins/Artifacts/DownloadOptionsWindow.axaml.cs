@@ -21,7 +21,7 @@ namespace UnrealToolbox.Plugins.Artifacts
 		{
 			_settings = settings;
 
-			_viewModel = new DownloadOptionsViewModel(this, _settings?.Current.OutputDir, hordeClientProvider);
+			_viewModel = new DownloadOptionsViewModel(this, _settings?.Current, hordeClientProvider);
 			_viewModel.ArtifactUrl = artifactUrl;
 
 			DataContext = _viewModel;
@@ -53,6 +53,7 @@ namespace UnrealToolbox.Plugins.Artifacts
 				{
 					DownloadSettings newSettings = new DownloadSettings(_settings.Current);
 					newSettings.OutputDir = options.OutputDir?.ToString();
+					newSettings.AppendBuildName = _viewModel.AppendBuildName;
 					_settings.UpdateSettings(newSettings);
 				}
 

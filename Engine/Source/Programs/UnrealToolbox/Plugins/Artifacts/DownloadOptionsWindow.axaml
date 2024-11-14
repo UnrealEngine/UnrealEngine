@@ -55,11 +55,12 @@
 		<TextBlock Classes="SettingHeader">Output</TextBlock>
 
 		<Border Classes="Card">
-			<StackPanel Spacing="5" Margin="0">
+			<StackPanel Spacing="4" Margin="0">
 				<Grid ColumnDefinitions="*,Auto" Grid.Column="2" Grid.Row="1">
 					<HyperlinkButton Content="{Binding OutputDir}" Command="{Binding OpenOutputDir}" Margin="0" Padding="0"/>
 					<Button Margin="16 0 0 0" Grid.Column="1" Command="{Binding SelectOutputDirAsync}" Width="120">Browse...</Button>
 				</Grid>
+				<CheckBox IsChecked="{Binding AppendBuildName}" Content="Append build name"/>
 			</StackPanel>
 		</Border>
 
