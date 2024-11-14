@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using EpicGames.Horde.Storage.Nodes;
 
@@ -42,9 +43,21 @@ namespace UnrealToolbox.Plugins.Artifacts
 
 		public void Report(IExtractStats value)
 		{
-			Status = $"Copied {value.NumFiles} files ({value.DownloadSize / (1024.0 * 1024.0):n1}mb, {value.DownloadRate / (1024.0 * 1024.0):n1}mb/s)...";
+			string status = $"Copied {value.NumFiles} files ({value.DownloadSize / (1024.0 * 1024.0):n1}mb, {value.DownloadRate / (1024.0 * 1024.0):n1}mb/s)...";
+			long size = value.DownloadSize;
+			Dispatcher.UIThread.Invoke(() => ReportOnMainThread(status, size));
+		}
 
-			_size = value.DownloadSize;
+		public void MarkComplete()
+		{
+			_size = _totalSize;
+			UpdateProgress();
+		}
+
+		void ReportOnMainThread(string status, long size)
+		{
+			Status = status;
+			_size = size;
 			UpdateProgress();
 		}
 

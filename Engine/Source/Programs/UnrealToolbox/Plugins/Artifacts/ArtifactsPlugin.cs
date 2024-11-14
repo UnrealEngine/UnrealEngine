@@ -107,6 +107,7 @@ namespace UnrealToolbox.Plugins.Artifacts
 					await blobRef.ExtractAsync(options.OutputDir.ToDirectoryInfo(), new ExtractOptions { Progress = progress, ProgressUpdateFrequency = TimeSpan.FromSeconds(0.2) }, _logger, linkedCancellationToken);
 
 					progress.Status = "Download complete.";
+					progress.MarkComplete();
 				}
 
 				progress.OpenFolderPath = options.OutputDir.ToString();
