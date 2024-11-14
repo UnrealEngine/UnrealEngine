@@ -145,5 +145,11 @@ namespace UE::RemoteObject::Transfer
 	/** Delegate that marks the end of a successful transaction. Allows the physics query queue to be cleared. */
 	extern COREUOBJECT_API TDelegate<void()> ClearRemotePhysicsQueryQueueDelegate;
 
+	/** Delegate executed when a ExecuteTransactional observes a completed AutoRTFM transaction */
+	extern COREUOBJECT_API TMulticastDelegate<void()> OnTransactionCompletedDelegate;
+
+	/** Delegate executed when a ExecuteTransactional observes an aborted AutoRTFM transaction */
+	extern COREUOBJECT_API TMulticastDelegate<void()> OnTransactionAbortedDelegate;
+
 } // namespace UE::RemoveObject::Transfer
 

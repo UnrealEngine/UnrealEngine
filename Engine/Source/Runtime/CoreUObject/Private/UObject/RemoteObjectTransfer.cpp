@@ -36,6 +36,9 @@ TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId DatabaseId, FRemoteServ
 TDelegate<void()> FlushRemotePhysicsQueryDelegate;
 TDelegate<void()> ClearRemotePhysicsQueryQueueDelegate;
 
+TMulticastDelegate<void()> OnTransactionCompletedDelegate;
+TMulticastDelegate<void()> OnTransactionAbortedDelegate;
+	
 UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId, UObject* DestinationOuter);
 
 /**
@@ -537,12 +540,14 @@ void ExecuteTransactional(const TFunction<void(void)>& Work)
 			{
 					// the work aborted, it should have inserted a new requested object, retry
 				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : work aborted"));
+				OnTransactionAbortedDelegate.Broadcast();
 			}
 			else
 			{
 				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : work OK!"));
 
 				bWorkSucceeded = true;
+				OnTransactionCompletedDelegate.Broadcast();
 
 				ClearRemotePhysicsQueryQueueDelegate.ExecuteIfBound();
 
