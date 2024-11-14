@@ -25,7 +25,6 @@ public:
 	FOnlineServicesEOSGS(FName InstanceName, FName InstanceConfigName);
 	virtual ~FOnlineServicesEOSGS() = default;
 
-	virtual void Init() override;
 	virtual void Destroy() override;
 	virtual void RegisterComponents() override;
 	virtual TOnlineResult<FGetResolvedConnectString> GetResolvedConnectString(FGetResolvedConnectString::Params&& Params) override;
@@ -36,6 +35,9 @@ public:
 	UE_DEPRECATED(5.5, "Please call GetServiceConfigNameStatic instead")
 	static const TCHAR* GetConfigNameStatic() { return GetServiceConfigNameStatic(); }
 	static const TCHAR* GetServiceConfigNameStatic() { return TEXT("EOS"); }
+
+	bool PreInit();
+
 protected:
 	IEOSPlatformHandlePtr EOSPlatformHandle;
 

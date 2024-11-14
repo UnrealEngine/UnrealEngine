@@ -28,30 +28,29 @@ FOnlineServicesEOSGS::FOnlineServicesEOSGS(FName InInstanceName, FName InInstanc
 {
 }
 
-void FOnlineServicesEOSGS::Init()
+bool FOnlineServicesEOSGS::PreInit()
 {
 	FOnlineServicesEOSGSPlatformFactory& PlatformFactory = FOnlineServicesEOSGSPlatformFactory::Get();
 	EOSPlatformHandle = PlatformFactory.CreatePlatform(InstanceName, InstanceConfigName);
-	if (EOSPlatformHandle)
+	if (!EOSPlatformHandle)
 	{
+		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs] InstanceName=%s InstanceConfigName=%s EOSPlatformHandle=nullptr."), __FUNCTION__, *InstanceName.ToString(), *InstanceConfigName.ToString());
+		return false;
+	}
+	
 #if WITH_ENGINE
-		SocketSubsystem = MakeShared<FSocketSubsystemEOS>(EOSPlatformHandle, MakeShared< FSocketSubsystemEOSUtils_OnlineServicesEOS>(*this));
-		check(SocketSubsystem);
+	SocketSubsystem = MakeShared<FSocketSubsystemEOS>(EOSPlatformHandle, MakeShared< FSocketSubsystemEOSUtils_OnlineServicesEOS>(*this));
+	check(SocketSubsystem);
 
-		FString ErrorStr;
-		if (!SocketSubsystem->Init(ErrorStr))
-		{
-			UE_LOG(LogOnlineServices, Warning, TEXT("[FOnlineServicesEOSGS::Initialize] Unable to initialize Socket Subsystem. Error=[%s]"), *ErrorStr);
-		}
-#endif
-	}
-	else
+	FString ErrorStr;
+	if (!SocketSubsystem->Init(ErrorStr))
 	{
-		UE_LOG(LogOnlineServices, Verbose, TEXT("[FOnlineServicesEOSGS::Initialize] Unable to initialize Socket Subsystem. EOS Platform Handle was invalid."));
-		return;
+		UE_LOG(LogOnlineServices, Warning, TEXT("[%hs] Unable to initialize Socket Subsystem. Error=[%s]"), __FUNCTION__, *ErrorStr);
+		return false;
 	}
+#endif
 
-	Super::Init();
+	return true;
 }
 
 void FOnlineServicesEOSGS::Destroy()

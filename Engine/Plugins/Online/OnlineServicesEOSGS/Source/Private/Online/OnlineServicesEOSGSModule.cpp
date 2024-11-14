@@ -18,7 +18,12 @@ public:
 	virtual ~FOnlineServicesFactoryEOSGS() {}
 	virtual TSharedPtr<IOnlineServices> Create(FName InInstanceName, FName InInstanceConfigName) override
 	{
-		return MakeShared<FOnlineServicesEOSGS>(InInstanceName, InInstanceConfigName);
+		TSharedPtr<FOnlineServicesEOSGS> Result = MakeShared<FOnlineServicesEOSGS>(InInstanceName, InInstanceConfigName);
+		if (!Result->PreInit())
+		{
+			Result = nullptr;
+		}
+		return Result;
 	}
 };
 

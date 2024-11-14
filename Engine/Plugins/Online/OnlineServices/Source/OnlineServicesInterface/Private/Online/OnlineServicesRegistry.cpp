@@ -179,11 +179,13 @@ TSharedPtr<IOnlineServices> FOnlineServicesRegistry::CreateServices(EOnlineServi
 
 	TSharedPtr<IOnlineServices> Services;
 
-	FFactoryAndPriority* FactoryAndPriority = ServicesFactories.Find(OnlineServices);
-	if (FactoryAndPriority != nullptr)
+	if (FFactoryAndPriority* FactoryAndPriority = ServicesFactories.Find(OnlineServices))
 	{
 		Services = FactoryAndPriority->Factory->Create(InstanceName, InstanceConfigName);
-		Services->Init();
+		if (Services)
+		{
+			Services->Init();
+		}
 	}
 
 	return Services;
