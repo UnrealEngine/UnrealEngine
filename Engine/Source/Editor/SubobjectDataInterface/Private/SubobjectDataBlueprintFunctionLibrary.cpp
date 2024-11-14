@@ -14,6 +14,47 @@ void USubobjectDataBlueprintFunctionLibrary::GetData(const FSubobjectDataHandle&
 	}
 }
 
+const UObject* USubobjectDataBlueprintFunctionLibrary::GetObject(const FSubobjectData& Data, bool bEvenIfPendingKill)
+{
+	return Data.GetObject(bEvenIfPendingKill);
+}
+
+const UObject* USubobjectDataBlueprintFunctionLibrary::GetAssociatedObject(const FSubobjectData& Data)
+{
+	if(!Data.IsValid())
+	{
+		return nullptr;
+	}
+
+	FSubobjectDataHandle Root = Data.GetRootSubobject();
+	if(Root != FSubobjectDataHandle())
+	{
+		// resolve our object within the context of our root:
+		const UObject* Object = Root.GetData()->GetObject();
+		if(const UBlueprint* BP = Cast<UBlueprint>(Object))
+		{
+			return Data.GetObjectForBlueprint(const_cast<UBlueprint*>(BP));
+		}
+		else if(const AActor* ActorContext = Cast<AActor>(Object))
+		{
+			return Data.FindComponentInstanceInActor(ActorContext);
+		}
+	}
+
+	// we couldn't figure out the root object, hopefully the object 
+	// ptr on the subobject data is not something silly:
+	const UObject* Object = Data.GetObject();
+	if(const UBlueprint* BP = Cast<UBlueprint>(Object))
+	{
+		return BP->GeneratedClass ? BP->GeneratedClass->ClassDefaultObject : nullptr;
+	}
+	else
+	{
+		return Object;
+	}
+
+}
+
 const UObject* USubobjectDataBlueprintFunctionLibrary::GetObjectForBlueprint(const FSubobjectData& Data, UBlueprint* Blueprint) 
 {
 	return Data.GetObjectForBlueprint(Blueprint); 

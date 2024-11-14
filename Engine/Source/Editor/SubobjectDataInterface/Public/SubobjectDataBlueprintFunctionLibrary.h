@@ -90,8 +90,11 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Subobject Data")
 	static bool CanRename(const FSubobjectData& Data) { return Data.CanRename(); }
 	
+	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Subobject Data", meta = (BlueprintInternalUseOnly = "true", DeprecatedFunction="Note", DeprecationMessage = "Use GetAssociatedObject - it will not return template objects for instances"))
+	static const UObject* GetObject(const FSubobjectData& Data, bool bEvenIfPendingKill = false);
+
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category="Subobject Data")
-	static const UObject* GetObject(const FSubobjectData& Data, bool bEvenIfPendingKill = false) { return Data.GetObject(bEvenIfPendingKill); }
+	static const UObject* GetAssociatedObject(const FSubobjectData& Data);
 
 	UFUNCTION(BlueprintCallable, Category="Subobject Data")
 	static const UObject* GetObjectForBlueprint(const FSubobjectData& Data, UBlueprint* Blueprint);
