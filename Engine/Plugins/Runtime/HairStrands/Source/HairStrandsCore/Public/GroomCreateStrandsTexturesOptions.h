@@ -80,4 +80,8 @@ public:
 	/** Number pixels expanded by the post-process dilation (0..64). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ShowOnlyInnerProperties, ClampMin = 0, ClampMax = 32, UIMin = 0, UIMax = 32), Category = Options)
 	int32 Dilation = 8;
+
+	/** Generated texure. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, meta = (ShowOnlyInnerProperties, ClampMin = 0, ClampMax = 32, UIMin = 0, UIMax = 32), Category = Options)
+	TArray<TObjectPtr<UTexture2D>> GeneratedTextures;
 };

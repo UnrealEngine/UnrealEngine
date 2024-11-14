@@ -386,6 +386,23 @@ void ExecuteCreateStrandsTextures(const FToolMenuContext& InContext)
 					CurrentOptions = DuplicateObject<UGroomCreateStrandsTexturesOptions>(GroomAssetImportData->HairStrandsTexturesOptions, nullptr);
 				}
 			}
+			else
+			{
+				// Create UGroomAssetImportData and copy existing values if any
+				GroomAssetImportData = NewObject<UGroomAssetImportData>();
+				GroomAssetImportData->Rename(nullptr, GroomAsset);
+				GroomAssetImportData->SourceData = GroomAsset->AssetImportData->SourceData;
+				
+				// Create/Initialize import setings
+				const uint32 GroupCount = GroomAsset->GetNumHairGroups();
+				GroomAssetImportData->ImportOptions = NewObject<UGroomImportOptions>();
+				GroomAssetImportData->ImportOptions->Rename(nullptr, GroomAssetImportData);
+				GroomAssetImportData->ImportOptions->InterpolationSettings.SetNum(GroupCount);
+				for (uint32 GroupIndex = 0; GroupIndex < GroupCount; ++GroupIndex)
+				{
+					GroomAssetImportData->ImportOptions->InterpolationSettings[GroupIndex] = GroomAsset->GetHairGroupsInterpolation()[GroupIndex];
+				}
+			}
 
 			if (CurrentOptions == nullptr)
 			{
@@ -451,7 +468,19 @@ void ExecuteCreateStrandsTextures(const FToolMenuContext& InContext)
 						Info.GroupIndices.Add(GroupIndex);
 					}
 				}
-				FStrandsTexturesOutput Output = FGroomTextureBuilder::CreateGroomStrandsTexturesTexture(GroomAsset, Info.Resolution, Info.Layout);
+
+				FStrandsTexturesOutput Output;
+				const uint32 TextureCount = GetHairTextureLayoutTextureCount(Info.Layout);
+				if (CurrentOptions->GeneratedTextures.Num() != TextureCount)
+				{
+					Output = FGroomTextureBuilder::CreateGroomStrandsTexturesTexture(GroomAsset, Info.Resolution, Info.Layout);
+					CurrentOptions->GeneratedTextures = Output.Textures;
+				}
+				else
+				{
+					Output.Textures = CurrentOptions->GeneratedTextures;
+				}
+
 				if (Output.IsValid())
 				{
 					FGroomTextureBuilder::BuildStrandsTextures(Info, Output);
@@ -459,11 +488,12 @@ void ExecuteCreateStrandsTextures(const FToolMenuContext& InContext)
 					// Save settings used for generating these textures
 					if (GroomAssetImportData)
 					{
-						if (GroomAssetImportData->HairStrandsTexturesOptions || GroomAssetImportData->HairStrandsTexturesOptions != CurrentOptions)
+						if (!GroomAssetImportData->HairStrandsTexturesOptions || GroomAssetImportData->HairStrandsTexturesOptions != CurrentOptions)
 						{
 							// Move the transient ImportOptions to the asset package and set it on the GroomAssetImportData for serialization
 							CurrentOptions->Rename(nullptr, GroomAssetImportData);
 							GroomAssetImportData->HairStrandsTexturesOptions = CurrentOptions;
+							GroomAsset->AssetImportData = GroomAssetImportData;
 							GroomAsset->MarkPackageDirty();
 						}
 					}
