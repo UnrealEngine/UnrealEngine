@@ -62,6 +62,8 @@ APPLICATIONCORE_API
 	MTL::Device* MetalDevice;
 #endif
 	id<CAMetalDrawable> PanicDrawable;
+	// Might be null if caching is disabled.
+	CAMetalLayer* CachedMetalLayer;
 
 	//// KEYBOARD MEMBERS
 	

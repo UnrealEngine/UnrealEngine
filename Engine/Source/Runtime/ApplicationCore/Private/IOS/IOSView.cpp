@@ -19,6 +19,14 @@
 #include "IOS/Accessibility/IOSAccessibilityElement.h"
 #endif
 
+static int32 GIOSMetalCacheLayer = 1;
+static FAutoConsoleVariableRef CVarIOSMetalCacheLayer(
+	TEXT("ios.Metal.CacheLayer"),
+	GIOSMetalCacheLayer,
+	TEXT("Whether to cache Metal layer instance. (default = 1)\n"),
+	ECVF_ReadOnly
+);
+
 namespace MTL
 {
     class Device;
@@ -187,6 +195,11 @@ MTL::Device* GMetalDevice = nullptr;
 		MetalLayer.pixelFormat = MTLPixelFormatBGRA8Unorm;
 		MetalLayer.framebufferOnly = NO;
 		
+		if (GIOSMetalCacheLayer > 0)
+		{
+			CachedMetalLayer = MetalLayer;
+		}
+
 		NSLog(@"::: Created a UIView that will support Metal :::");
 	}
 	
@@ -339,9 +352,17 @@ MTL::Device* GMetalDevice = nullptr;
 - (id<CAMetalDrawable>)MakeDrawable
 {
 	__block CAMetalLayer* MetalLayer = nil;
-	dispatch_sync(dispatch_get_main_queue(), ^{
-		MetalLayer = (CAMetalLayer*)[self layer];
-	});
+	if (GIOSMetalCacheLayer > 0)
+	{
+		MetalLayer = CachedMetalLayer;
+		check(MetalLayer);
+	}
+	else
+	{
+		dispatch_sync(dispatch_get_main_queue(), ^ {
+			MetalLayer = (CAMetalLayer*)[self layer];
+			});
+	}
 	// this call cannot be made on the MainThread
 	// thus requiring the code above to MainThreadCall here
 	return [MetalLayer nextDrawable];

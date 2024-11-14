@@ -152,14 +152,12 @@ UIEdgeInsets CachedInsets;
 
 void FDisplayMetrics::RebuildDisplayMetrics(FDisplayMetrics& OutDisplayMetrics)
 {
-	__block FPlatformRect Rect;
-	__block CGFloat ContentScaleFactor;
-	dispatch_sync(dispatch_get_main_queue(), ^{
-		Rect = FIOSWindow::GetScreenRect();
-		const FIOSView *View = [[IOSAppDelegate GetDelegate] IOSView];
-		[View CalculateContentScaleFactor:Rect.Right ScreenHeight:Rect.Bottom];
-		ContentScaleFactor = View.contentScaleFactor;
-	});
+	FPlatformRect Rect;
+	CGFloat ContentScaleFactor;
+	Rect = FIOSWindow::GetScreenRect();
+	const FIOSView *View = [[IOSAppDelegate GetDelegate] IOSView];
+	[View CalculateContentScaleFactor:Rect.Right ScreenHeight:Rect.Bottom];
+	ContentScaleFactor = View.contentScaleFactor;
 	
 	// Get screen rect
 	OutDisplayMetrics.PrimaryDisplayWorkAreaRect = Rect;
@@ -215,10 +213,8 @@ void FDisplayMetrics::RebuildDisplayMetrics(FDisplayMetrics& OutDisplayMetrics)
 void FIOSApplication::CacheDisplayMetrics()
 {
 #if !PLATFORM_TVOS
-	dispatch_sync(dispatch_get_main_queue(), ^{
-		CachedInsets = [[[[UIApplication sharedApplication] delegate] window] safeAreaInsets];
-		CachedOrientation = [[[[[UIApplication sharedApplication] delegate] window] windowScene] interfaceOrientation];
-	});
+	CachedInsets = [[[[UIApplication sharedApplication] delegate] window] safeAreaInsets];
+	CachedOrientation = [[[[[UIApplication sharedApplication] delegate] window] windowScene] interfaceOrientation];
 #endif
 }
 
