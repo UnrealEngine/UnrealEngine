@@ -2381,9 +2381,12 @@ bool USceneComponent::AttachToComponent(USceneComponent* Parent, const FAttachme
 			UpdateOverlaps();
 
 			// Update our owner actor in the navigation system since its associated bounds have changed
-			if (AActor* Owner = GetOwner())
+			if (IsNavigationRelevant())
 			{
-				FNavigationSystem::UpdateActorAndComponentData(*Owner);
+				if (AActor* Owner = GetOwner())
+				{
+					FNavigationSystem::UpdateActorAndComponentData(*Owner);
+				}
 			}
 		}
 

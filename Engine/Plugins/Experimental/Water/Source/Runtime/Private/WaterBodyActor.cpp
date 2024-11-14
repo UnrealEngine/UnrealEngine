@@ -709,7 +709,10 @@ void AWaterBody::PostRegisterAllComponents()
 		WaterBodyComponent->OnPostRegisterAllComponents();
 
 		// Now that all components are registered and setup we can notify the navigation system.
-		FNavigationSystem::UpdateActorAndComponentData(*this);
+		if (WaterBodyComponent->IsNavigationRelevant())
+		{
+			FNavigationSystem::UpdateActorAndComponentData(*this);
+		}
 	}
 }
 
