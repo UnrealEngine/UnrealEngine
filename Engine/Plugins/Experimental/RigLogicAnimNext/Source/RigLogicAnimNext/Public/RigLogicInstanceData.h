@@ -14,13 +14,13 @@ namespace UE::AnimNext
 {
 	struct FRigLogicBoneMapping
 	{
-		uint16 RigLogicJointIndex;
-		int32 SkeletonBoneIndex;
+		uint16 RigLogicJointIndex; /** RigLogic joint index based on the internal RigLogic skeleton. Bone indices differ from the skeleton or skeletal mesh bone indices and need translation. */
+		int32 PoseBoneIndex; /** Pose bone index based on the given LOD level. */
 	};
 
 	struct FPoseBoneControlAttributeMapping
 	{
-		int32 SkeletonBoneIndex;
+		int32 PoseBoneIndex; /** Pose bone index based on the given LOD level. */
 		int32 DNAJointIndex;
 		int32 RotationX;
 		int32 RotationY;
@@ -28,7 +28,7 @@ namespace UE::AnimNext
 		int32 RotationW;
 	};
 
-	// Instance data not per anim graph node, skeleton pair instance. TODO: Better call it PoolData?
+	// Instance data unique per reference pose, cloned by the maximum number of parallel evaluations. TODO: Better call it PoolData?
 	struct FRigLogicAnimNextInstanceData
 	{
 		/** Cached pointer to the shared RigLogic runtime context originally owned by UDNAAsset. */
@@ -43,13 +43,13 @@ namespace UE::AnimNext
 		/** Bone index mapping from a RigLogic joint index to the reference skeleton bone index, one per LOD level. */
 		TArray<TArray<FRigLogicBoneMapping>> RigLogicToSkeletonBoneIndexMappingPerLOD;
 
-		TArray<FPoseBoneControlAttributeMapping> SparseDriverJointsToControlAttributesMap;
-		TArray<FPoseBoneControlAttributeMapping> DenseDriverJointsToControlAttributesMap;
+		TArray<TArray<FPoseBoneControlAttributeMapping>> SparseDriverJointsToControlAttributesMapPerLOD;
+		TArray<TArray<FPoseBoneControlAttributeMapping>> DenseDriverJointsToControlAttributesMapPerLOD;
 
-		void Init(USkeletalMesh* SkeletalMesh);
+		void Init(const UE::AnimNext::FReferencePose* ReferencePose);
 
 	private:
-		void InitBoneIndexMapping();
-		void InitSparseAndDenseDriverJointMapping();
+		void InitBoneIndexMapping(const UE::AnimNext::FReferencePose* ReferencePose);
+		void InitSparseAndDenseDriverJointMapping(const UE::AnimNext::FReferencePose* ReferencePose);
 	};
 } // namespace UE::AnimNext

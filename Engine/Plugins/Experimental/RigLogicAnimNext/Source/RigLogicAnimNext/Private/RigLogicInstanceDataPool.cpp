@@ -26,7 +26,7 @@ namespace UE::AnimNext
 
 		// We don't have any pool datas in the array yet. Create a new one.
 		TSharedPtr<FRigLogicAnimNextInstanceData> NewObject = TSharedPtr<FRigLogicAnimNextInstanceData>(new FRigLogicAnimNextInstanceData());
-		NewObject->Init(const_cast<USkeletalMesh*>(InReferencePose->SkeletalMesh.Get()));
+		NewObject->Init(InReferencePose);
 		return NewObject;
 	}
 

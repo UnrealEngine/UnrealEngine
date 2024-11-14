@@ -54,6 +54,11 @@ struct TReferencePose
 	// When fast path is enabled, we have a single LOD entry
 	TArray<TArray<FBoneIndexType, AllocatorType>, AllocatorType> SkeletonBoneIndexToLODBoneIndexMapPerLOD;
 
+	// List of pose bone indices by mesh bone index for each LOD
+	// Each list of bone indices is a mapping of: SkeletalMeshBoneIndex -> LODSortedBoneIndex
+	// When fast path is enabled, we have a single LOD entry
+	TArray<TArray<FBoneIndexType, AllocatorType>, AllocatorType> MeshBoneIndexToLODBoneIndexMapPerLOD;
+
 	// Number of bones for each LOD
 	TArray<int32, AllocatorType> LODNumBones;
 
@@ -88,6 +93,7 @@ struct TReferencePose
 		, const TArray<TArray<FBoneIndexType>>& InLODBoneIndexToMeshBoneIndexMapPerLOD
 		, const TArray<TArray<FBoneIndexType>>& InLODBoneIndexToSkeletonBoneIndexMapPerLOD
 		, const TArray<TArray<FBoneIndexType>>& InSkeletonBoneIndexToLODBoneIndexMapPerLOD
+		, const TArray<TArray<FBoneIndexType>>& InMeshBoneIndexToLODBoneIndexMapPerLOD
 		, const TArray<int32, AllocatorType>& InLODNumBones
 		, bool bFastPath = false)
 	{
@@ -100,6 +106,7 @@ struct TReferencePose
 		LODBoneIndexToMeshBoneIndexMapPerLOD = InLODBoneIndexToMeshBoneIndexMapPerLOD;
 		LODBoneIndexToSkeletonBoneIndexMapPerLOD = InLODBoneIndexToSkeletonBoneIndexMapPerLOD;
 		SkeletonBoneIndexToLODBoneIndexMapPerLOD = InSkeletonBoneIndexToLODBoneIndexMapPerLOD;
+		MeshBoneIndexToLODBoneIndexMapPerLOD = InMeshBoneIndexToLODBoneIndexMapPerLOD;
 		LODNumBones = InLODNumBones;
 
 		const TArray<FTransform>& RefBonePose = RefSkeleton.GetRefBonePose();
@@ -182,6 +189,20 @@ struct TReferencePose
 		return ArrayView;
 	}
 
+	// Return a list of LOD bone indices, a mapping of: SkeletalMeshBoneIndex -> LODSortedBoneIndex
+	const TArrayView<const FBoneIndexType> GetMeshBoneIndexToLODBoneIndexMap(int32 LODLevel) const
+	{
+		TArrayView<const FBoneIndexType> ArrayView;
+
+		if (LODLevel >= 0 && (IsFastPath() || LODLevel < MeshBoneIndexToLODBoneIndexMapPerLOD.Num()))
+		{
+			const int32 LODIndex = IsFastPath() ? 0 : LODLevel;
+			ArrayView = MeshBoneIndexToLODBoneIndexMapPerLOD[LODIndex];
+		}
+
+		return ArrayView;
+	}
+
 	int32 GetMeshBoneIndexFromLODBoneIndex(int32 LODBoneIndex) const
 	{
 		const int32 NumBonesLOD0 = LODBoneIndexToMeshBoneIndexMapPerLOD[0].Num();
@@ -200,6 +221,14 @@ struct TReferencePose
 		const int32 NumBonesLOD0 = LODBoneIndexToSkeletonBoneIndexMapPerLOD[0].Num();
 		check(LODBoneIndex < NumBonesLOD0);
 		return LODBoneIndexToSkeletonBoneIndexMapPerLOD[0][LODBoneIndex];
+	}
+
+	// Translate a skeletal mesh bone index to a pose bone index.
+	int32 GetLODBoneIndexFromMeshBoneIndex(int32 MeshBoneIndex) const
+	{
+		const int32 NumBonesLOD0 = MeshBoneIndexToLODBoneIndexMapPerLOD[0].Num();
+		check(MeshBoneIndex < NumBonesLOD0);
+		return MeshBoneIndexToLODBoneIndexMapPerLOD[0][MeshBoneIndex];
 	}
 
 	int32 GetLODBoneIndexFromSkeletonBoneIndex(int32 SkeletionBoneIndex) const

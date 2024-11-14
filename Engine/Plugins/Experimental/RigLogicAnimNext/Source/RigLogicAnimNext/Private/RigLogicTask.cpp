@@ -45,6 +45,8 @@ void FAnimNextRigLogicTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 	{
 		if (const FRigLogic* RigLogic = RigRuntimeContext->RigLogic.Get())
 		{
+			const int32 LODLevel = Keyframe->Pose.LODLevel;
+
 			// 1. Feed input curves to RigLogic.
 			FBlendedCurve& Curves = Keyframe->Curves;
 			const TArrayView<const float> NeutralJointValues = NewInstanceData->CachedRigRuntimeContext->RigLogic->GetNeutralJointValues();
@@ -54,12 +56,11 @@ void FAnimNextRigLogicTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 				DNAIndexMapping->ControlAttributeCurves,
 				DNAIndexMapping->NeuralNetworkMaskCurves,
 				NeutralJointValues,
-				NewInstanceData->SparseDriverJointsToControlAttributesMap,
-				NewInstanceData->DenseDriverJointsToControlAttributesMap,
+				NewInstanceData->SparseDriverJointsToControlAttributesMapPerLOD[LODLevel],
+				NewInstanceData->DenseDriverJointsToControlAttributesMapPerLOD[LODLevel],
 				Keyframe->Pose);
 
 			// 2. Evaluate RigLogic.
-			const int32 LODLevel = Keyframe->Pose.LODLevel;
 			RigInstance->SetLOD(LODLevel);
 			RigLogic->Calculate(RigInstance);
 
@@ -121,10 +122,7 @@ void FAnimNextRigLogicTask::UpdateControlCurves(FRigInstance* InRigInstance,
 	for (int32 MappingIndex = 0; MappingIndex < SparseDriverJointsToControlAttributesMap.Num(); ++MappingIndex)
 	{
 		const UE::AnimNext::FPoseBoneControlAttributeMapping& Mapping = SparseDriverJointsToControlAttributesMap[MappingIndex];
-		const int32 SkeletonBoneIndex = Mapping.SkeletonBoneIndex;
-
-		// Translate from skeleton bone to LOD pose bone index as the LOD pose bone indices might vary across the skel mesh instances.
-		const int32 PoseBoneIndex = SkeletonIndexToPoseIndex[SkeletonBoneIndex];
+		const int32 PoseBoneIndex = Mapping.PoseBoneIndex;
 
 		const UE::AnimNext::FTransformSoAAdapterConst TransformAdapter = InputPose.LocalTransforms[PoseBoneIndex];
 
@@ -158,11 +156,8 @@ void FAnimNextRigLogicTask::UpdateControlCurves(FRigInstance* InRigInstance,
 	// The dense mapping is guaranteed to supply all quaternion attributes, so NO checks for each attribute mapping are present
 	for (int32 MappingIndex = 0; MappingIndex < DenseDriverJointsToControlAttributesMap.Num(); ++MappingIndex)
 	{
-		const UE::AnimNext::FPoseBoneControlAttributeMapping& Mapping = SparseDriverJointsToControlAttributesMap[MappingIndex];
-		const int32 SkeletonBoneIndex = Mapping.SkeletonBoneIndex;
-
-		// Translate from skeleton bone to LOD pose bone index as the LOD pose bone indices might vary across the skel mesh instances.
-		const int32 PoseBoneIndex = SkeletonIndexToPoseIndex[SkeletonBoneIndex];
+		const UE::AnimNext::FPoseBoneControlAttributeMapping& Mapping = DenseDriverJointsToControlAttributesMap[MappingIndex];
+		const int32 PoseBoneIndex = Mapping.PoseBoneIndex;
 
 		const UE::AnimNext::FTransformSoAAdapterConst TransformAdapter = InputPose.LocalTransforms[PoseBoneIndex];
 
@@ -204,14 +199,12 @@ void FAnimNextRigLogicTask::UpdateJoints(const TArrayView<const UE::AnimNext::FR
 
 	const float* N = NeutralJointValues.GetData();
 	const float* D = DeltaJointValues.GetData();
+
 	for (const UE::AnimNext::FRigLogicBoneMapping& Mapping : RigLogicIndexToMeshIndexMapping)
 	{
 		const uint16 RigLogicJointIndex = Mapping.RigLogicJointIndex;
-		const int32 SkeletonBoneIndex = Mapping.SkeletonBoneIndex;
+		const int32 PoseBoneIndex = Mapping.PoseBoneIndex;
 		const uint16 AttrIndex = RigLogicJointIndex * ATTR_COUNT_PER_JOINT;
-
-		// Translate from skeleton bone to LOD pose bone index as the LOD pose bone indices might vary across the skel mesh instances.
-		const int32 PoseBoneIndex = SkeletonIndexToPoseIndex[SkeletonBoneIndex];
 
 		UE::AnimNext::FTransformSoAAdapter TransformAdapter = OutputPose.LocalTransforms[PoseBoneIndex];
 
