@@ -41,6 +41,7 @@
 
 #include "Misc/CoreDelegates.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "Containers/Ticker.h"
 
 #include "FramePro/FrameProProfiler.h"
 #include <sys/mman.h>
