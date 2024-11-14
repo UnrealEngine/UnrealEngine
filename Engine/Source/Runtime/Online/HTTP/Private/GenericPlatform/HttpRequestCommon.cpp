@@ -654,6 +654,22 @@ float FHttpRequestCommon::GetTimeStartedWaitingInQueue() const
 	return TimeStartedWaitingInQueue;
 }
 
+void FHttpRequestCommon::SetURL(const FString& InURL)
+{
+	if (CompletionStatus == EHttpRequestStatus::Processing)
+	{
+		UE_LOG(LogHttp, Warning, TEXT("FHttpRequestCommon::SetURL() - attempted to set url on a request that is inflight"));
+		return;
+	}
+
+	URL = InURL;
+}
+
+const FString& FHttpRequestCommon::GetURL() const
+{
+	return URL;
+}
+
 bool FHttpRequestCommon::PassReceivedDataToStream(void* Ptr, int64 Length)
 {
 	const FScopeLock StreamLock(&ResponseBodyReceiveStreamCriticalSection);

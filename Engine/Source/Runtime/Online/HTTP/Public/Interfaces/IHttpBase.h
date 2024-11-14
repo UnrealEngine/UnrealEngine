@@ -89,13 +89,12 @@ inline const TCHAR* LexToString(EHttpFailureReason HttpFailureReason)
 class IHttpBase
 {
 public:
-
 	/**
 	 * Get the URL used to send the request.
 	 *
 	 * @return the URL string.
 	 */
-	virtual FString GetURL() const = 0;
+	virtual const FString& GetURL() const = 0;
 
 	/**
 	 * Get the effective URL in case of redirected. If not redirected, it's the same as GetURL

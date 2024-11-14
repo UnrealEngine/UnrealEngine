@@ -7,7 +7,7 @@
 
 // FNullHttpRequest
 
-FString FNullHttpRequest::GetURL() const
+const FString& FNullHttpRequest::GetURL() const
 {
 	return Url;
 }
@@ -253,9 +253,9 @@ void FNullHttpRequest::ProcessRequestUntilComplete()
 
 // FNullHttpResponse
 
-FString FNullHttpResponse::GetURL() const
+const FString& FNullHttpResponse::GetURL() const
 {
-	return FString();
+	return URL;
 }
 
 FString FNullHttpResponse::GetURLParameter(const FString& ParameterName) const

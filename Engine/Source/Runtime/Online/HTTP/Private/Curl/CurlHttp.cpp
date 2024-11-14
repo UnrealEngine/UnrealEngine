@@ -54,7 +54,10 @@ static int SslCertVerify(int PreverifyOk, X509_STORE_CTX* Context)
 		FCurlHttpRequest* Request = static_cast<FCurlHttpRequest*>(SSL_CTX_get_app_data(SslContext));
 		check(Request);
 
+// FHttpRequestCommon deprecation
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const FString Domain = FPlatformHttp::GetUrlDomain(Request->GetURL());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (!FSslModule::Get().GetCertificateManager().VerifySslCertificates(Context, Domain))
 		{
@@ -229,11 +232,6 @@ FCurlHttpRequest::~FCurlHttpRequest()
 	}
 }
 
-FString FCurlHttpRequest::GetURL() const
-{
-	return URL;
-}
-
 FString FCurlHttpRequest::GetHeader(const FString& HeaderName) const
 {
 	FString Result;
@@ -296,18 +294,6 @@ void FCurlHttpRequest::SetVerb(const FString& InVerb)
 
 	check(EasyHandle);
 	Verb = InVerb.ToUpper();
-}
-
-void FCurlHttpRequest::SetURL(const FString& InURL)
-{
-	if (CompletionStatus == EHttpRequestStatus::Processing)
-	{
-		UE_LOG(LogHttp, Warning, TEXT("FCurlHttpRequest::SetURL() - attempted to set url on a request that is inflight"));
-		return;
-	}
-
-	check(EasyHandle);
-	URL = InURL;
 }
 
 void FCurlHttpRequest::SetOption(const FName Option, const FString& OptionValue)
@@ -877,7 +863,7 @@ bool FCurlHttpRequest::SetupRequestHttpThread()
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlHttpRequest_SetupRequest_EASY_SETOPT);
 
-		curl_easy_setopt(EasyHandle, CURLOPT_URL, TCHAR_TO_ANSI(*URL));
+		curl_easy_setopt(EasyHandle, CURLOPT_URL, TCHAR_TO_ANSI(*GetURL()));
 
 #if UE_HTTP_SUPPORT_UNIX_SOCKET
 		FString UnixSocketPath = GetOption(HttpRequestOptions::UnixSocketPath);
@@ -1037,7 +1023,7 @@ bool FCurlHttpRequest::SetupRequestHttpThread()
 	curl_easy_setopt(EasyHandle, CURLOPT_QUICK_EXIT, 1L);
 #endif
 
-	UE_LOG(LogHttp, Log, TEXT("%p: Starting %s request to URL='%s'"), this, *Verb, *URL);
+	UE_LOG(LogHttp, Log, TEXT("%p: Starting %s request to URL='%s'"), this, *Verb, *GetURL());
 
 	return true;
 }
@@ -1246,7 +1232,7 @@ void FCurlHttpRequest::FinishRequest()
 				}
 			}
 
-			if (Response->GetResponseCode() <= 0 && URL.StartsWith(TEXT("Http"), ESearchCase::IgnoreCase))
+			if (Response->GetResponseCode() <= 0 && GetURL().StartsWith(TEXT("Http"), ESearchCase::IgnoreCase))
 			{
 				UE_LOG(LogHttp, Warning, TEXT("%p: invalid HTTP response code received. URL: %s, HTTP code: %d, content length: %llu, actual payload size: %llu"),
 					this, *GetURL(), Response->GetResponseCode(), Response->ContentLength, TotalBytesRead.load());

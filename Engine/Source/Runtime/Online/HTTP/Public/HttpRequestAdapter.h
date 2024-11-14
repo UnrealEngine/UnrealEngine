@@ -17,7 +17,7 @@ public:
 	HTTP_API ~FHttpRequestAdapterBase();
 
 	// IHttpRequest interface
-	HTTP_API virtual FString GetURL() const override;
+	HTTP_API virtual const FString& GetURL() const override;
 	HTTP_API virtual FString GetURLParameter(const FString& ParameterName) const override;
 	HTTP_API virtual FString GetHeader(const FString& HeaderName) const override;
 	HTTP_API virtual TArray<FString> GetAllHeaders() const override;

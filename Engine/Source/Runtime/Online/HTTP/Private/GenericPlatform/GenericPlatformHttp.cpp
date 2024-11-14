@@ -95,7 +95,7 @@ class FGenericPlatformHttpRequest : public FHttpRequestImpl
 {
 public:
 	// IHttpBase
-	virtual FString GetURL() const override { return TEXT(""); }
+	virtual const FString& GetURL() const override { return URL; }
 	virtual FString GetURLParameter(const FString& ParameterName) const override { return TEXT(""); }
 	virtual FString GetHeader(const FString& HeaderName) const override { return TEXT(""); }
 	virtual TArray<FString> GetAllHeaders() const override { return TArray<FString>(); }
@@ -106,7 +106,7 @@ public:
 	// IHttpRequest
 	virtual FString GetVerb() const override { return TEXT(""); }
 	virtual void SetVerb(const FString& Verb) override {}
-	virtual void SetURL(const FString& URL) override {}
+	virtual void SetURL(const FString& InURL) override { URL = InURL; }
 	virtual FString GetOption(const FName Option) const override { return TEXT(""); }
 	virtual void SetOption(const FName Option, const FString& OptionValue) override {}
 	virtual void SetContent(const TArray<uint8>& ContentPayload) override {}
@@ -135,6 +135,7 @@ public:
 	virtual void ProcessRequestUntilComplete() override {}
 
 private:
+	FString URL;
 	FString EffectiveURL;
 };
 

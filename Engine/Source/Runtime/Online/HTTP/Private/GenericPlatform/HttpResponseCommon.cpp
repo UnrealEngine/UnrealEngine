@@ -23,7 +23,7 @@ FString FHttpResponseCommon::GetURLParameter(const FString& ParameterName) const
 	return ReturnValue;
 }
 
-FString FHttpResponseCommon::GetURL() const
+const FString& FHttpResponseCommon::GetURL() const
 {
 	return URL;
 }

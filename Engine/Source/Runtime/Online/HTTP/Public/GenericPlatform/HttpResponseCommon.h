@@ -20,7 +20,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	// IHttpBase
 	HTTP_API virtual FString GetURLParameter(const FString& ParameterName) const override;
-	HTTP_API virtual FString GetURL() const override;
+	HTTP_API virtual const FString& GetURL() const override;
 	HTTP_API virtual const FString& GetEffectiveURL() const override;
 	HTTP_API virtual EHttpRequestStatus::Type GetStatus() const override;
 	HTTP_API virtual EHttpFailureReason GetFailureReason() const override;

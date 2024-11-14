@@ -58,6 +58,9 @@ public:
 	HTTP_API void StartWaitingInQueue();
 	HTTP_API float GetTimeStartedWaitingInQueue() const;
 
+	HTTP_API virtual void SetURL(const FString& InURL) override;
+	HTTP_API virtual const FString& GetURL() const override;
+
 protected:
 	/**
 	 * Check if this request is valid or allowed, before actually process the request
@@ -161,6 +164,8 @@ protected:
 
 	/** Record how long it take to connect to the endpoint */
 	double ConnectTime = -1.0;
+
+	FString URL;
 
 	/** Cache the effective URL. When redirected, it will be different with original URL */
 	FString EffectiveURL;

@@ -145,7 +145,6 @@ public:
 	friend class FCurlHttpResponse;
 
 	//~ Begin IHttpBase Interface
-	virtual FString GetURL() const override;
 	virtual FString GetHeader(const FString& HeaderName) const override;
 	virtual TArray<FString> GetAllHeaders() const override;
 	virtual FString GetContentType() const override;
@@ -156,7 +155,6 @@ public:
 	//~ Begin IHttpRequest Interface
 	virtual FString GetVerb() const override;
 	virtual void SetVerb(const FString& InVerb) override;
-	virtual void SetURL(const FString& InURL) override;
 	virtual void SetOption(const FName Option, const FString& OptionValue) override;
 	virtual void SetContent(const TArray<uint8>& ContentPayload) override;
 	virtual void SetContent(TArray<uint8>&& ContentPayload) override;
@@ -370,8 +368,6 @@ private:
 	CURL *			EasyHandle;	
 	/** List of custom headers to be passed to CURL */
 	curl_slist *	HeaderList;
-	/** Cached URL */
-	FString			URL;
 	/** Cached verb */
 	FString			Verb;
 	/** Set to true when request has been completed */

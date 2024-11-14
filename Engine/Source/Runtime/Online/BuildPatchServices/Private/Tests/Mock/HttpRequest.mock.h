@@ -16,10 +16,10 @@ namespace BuildPatchServices
 		typedef TTuple<FString> FRxSetURL;
 
 	public:
-		virtual FString GetURL() const override
+		virtual const FString& GetURL() const override
 		{
 			MOCK_FUNC_NOT_IMPLEMENTED("FMockHttpRequest::GetURL");
-			return FString();
+			return URL;
 		}
 
 		virtual FHttpRequestWillRetryDelegate& OnRequestWillRetry() override
@@ -82,9 +82,9 @@ namespace BuildPatchServices
 			RxSetVerb.Emplace(Verb);
 		}
 
-		virtual void SetURL(const FString& URL) override
+		virtual void SetURL(const FString& InURL) override
 		{
-			RxSetURL.Emplace(URL);
+			RxSetURL.Emplace(InURL);
 		}
 
 		virtual void SetOption(const FName Option, const FString& OptionValue) override
@@ -255,6 +255,7 @@ namespace BuildPatchServices
 		int32 RxProcessRequest;
 		int32 RxCancelRequest;
 		FString EffectiveURL;
+		FString URL;
 	};
 }
 

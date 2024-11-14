@@ -517,28 +517,6 @@ FAppleHttpRequest::~FAppleHttpRequest()
     [Session release];
 }
 
-FString FAppleHttpRequest::GetURL() const
-{
-	SCOPED_AUTORELEASE_POOL;
-	NSURL* URL = Request.URL;
-	if (URL != nullptr)
-	{
-		FString ConvertedURL(URL.absoluteString);
-		return ConvertedURL;
-	}
-	else
-	{
-		return FString();
-	}
-}
-
-void FAppleHttpRequest::SetURL(const FString& URL)
-{
-	SCOPED_AUTORELEASE_POOL;
-	UE_LOG(LogHttp, Verbose, TEXT("FAppleHttpRequest::SetURL() - %s"), *URL);
-	Request.URL = [NSURL URLWithString: URL.GetNSString()];
-}
-
 FString FAppleHttpRequest::GetHeader(const FString& HeaderName) const
 {
 	SCOPED_AUTORELEASE_POOL;
@@ -762,6 +740,8 @@ struct FAppleHttpRequest::FAppleHttpStreamFactory
 bool FAppleHttpRequest::SetupRequest()
 {
 	SCOPED_AUTORELEASE_POOL;
+
+	Request.URL = [NSURL URLWithString: URL.GetNSString()];
 
 	// set the content-length and user-agent (it is possible that the OS ignores this value)
 	if(GetContentLength() > 0)
