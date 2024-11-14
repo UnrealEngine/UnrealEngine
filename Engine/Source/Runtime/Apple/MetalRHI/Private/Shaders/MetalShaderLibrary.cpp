@@ -52,15 +52,15 @@ FMetalShaderLibrary::FMetalShaderLibrary(FMetalDevice& MetalDevice,
 										 const FString& InShaderLibraryFilename,
 										 const FMetalShaderLibraryHeader& InHeader,
 										 FSerializedShaderArchive&& InSerializedShaders,
-                                         FShaderCodeArrayType&& InShaderCode,
-										 const TArray<MTLLibraryPtr>& InLibrary)
+										 FShaderCodeArrayType&& InShaderCode,
+										 TArray<TUniquePtr<FShaderLibDataOwner>>&& InLibraryMemOwner)
 	: FRHIShaderLibrary(Platform, Name)
 	, Device(MetalDevice)
 	, ShaderLibraryFilename(InShaderLibraryFilename)
-	, Library(InLibrary)
 	, Header(InHeader)
 	, SerializedShaders(MoveTemp(InSerializedShaders))
 	, ShaderCode(MoveTemp(InShaderCode))
+	, LibraryMemOwner(MoveTemp(InLibraryMemOwner))
 {
 #if !UE_BUILD_SHIPPING
 	DebugFile = nullptr;
@@ -142,16 +142,16 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 	switch (ShaderEntry.Frequency)
 	{
 		case SF_Vertex:
-			Shader = CreateMetalShader<FMetalVertexShader>(Device, Code, Library[LibraryIndex]);
+			Shader = CreateMetalShader<FMetalVertexShader>(Device, Code, LibraryMemOwner[LibraryIndex]->Library);
 			break;
 
 		case SF_Pixel:
-			Shader = CreateMetalShader<FMetalPixelShader>(Device, Code, Library[LibraryIndex]);
+			Shader = CreateMetalShader<FMetalPixelShader>(Device, Code, LibraryMemOwner[LibraryIndex]->Library);
 			break;
  
  		case SF_Geometry:
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-            Shader = CreateMetalShader<FMetalGeometryShader>(Device, Code, Library[LibraryIndex]);
+            Shader = CreateMetalShader<FMetalGeometryShader>(Device, Code, LibraryMemOwner[LibraryIndex]->Library);
 #else
             checkf(false, TEXT("Geometry shaders not supported"));
 #endif
@@ -160,7 +160,7 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 
         case SF_Mesh:
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-            Shader = CreateMetalShader<FMetalMeshShader>(Device, Code, Library[LibraryIndex]);
+            Shader = CreateMetalShader<FMetalMeshShader>(Device, Code, LibraryMemOwner[LibraryIndex]->Library);
 #else
 			checkf(false, TEXT("Mesh shaders not supported"));
 #endif
@@ -168,14 +168,14 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 
         case SF_Amplification:
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-            Shader = CreateMetalShader<FMetalAmplificationShader>(Device, Code, Library[LibraryIndex]);
+            Shader = CreateMetalShader<FMetalAmplificationShader>(Device, Code, LibraryMemOwner[LibraryIndex]->Library);
 #else
 			checkf(false, TEXT("Amplification shaders not supported"));
 #endif
             break;
 
 		case SF_Compute:
-			Shader = CreateMetalShader<FMetalComputeShader>(Device, Code, Library[LibraryIndex]);
+			Shader = CreateMetalShader<FMetalComputeShader>(Device, Code, LibraryMemOwner[LibraryIndex]->Library);
 			break;
 
 		default:

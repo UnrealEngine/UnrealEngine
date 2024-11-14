@@ -18,16 +18,16 @@ class FMetalShaderLibrary final : public FRHIShaderLibrary
 {
 public:
 
+	struct FShaderLibDataOwner
+	{
+		TArray<uint8> Mem;
+		TUniquePtr<IMappedFileHandle> MappedCacheFile;
+		TUniquePtr<IMappedFileRegion> MappedRegion;
+		MTLLibraryPtr Library;
+	};
 #if !USE_MMAPPED_SHADERARCHIVE
     using FShaderCodeArrayType = TArray<uint8>;
-#else
-    struct FShaderLibDataOwner
-    {
-        TArray<uint8> Mem;
-        TUniquePtr<IMappedFileHandle> MappedCacheFile;
-        TUniquePtr<IMappedFileRegion> MappedRegion;
-    };
-    
+#else 
 	using FShaderCodeArrayType = TArrayView<const uint8>;
 private:
     TUniquePtr<FShaderLibDataOwner> MemOwner;
@@ -40,10 +40,10 @@ public:
         const FMetalShaderLibraryHeader& InHeader,
         FSerializedShaderArchive&& InSerializedShaders,
         FShaderCodeArrayType&& InShaderCode,
-        const TArray<MTLLibraryPtr>& InLibrary,
+		TArray<TUniquePtr<FShaderLibDataOwner>>&& InLibraryMemOwner,
         TUniquePtr<FShaderLibDataOwner>&& InMemOwner)
         :
-        FMetalShaderLibrary(Device, Platform, Name, InShaderLibraryFilename, InHeader, MoveTemp(InSerializedShaders), MoveTemp(InShaderCode), InLibrary)
+        FMetalShaderLibrary(Device, Platform, Name, InShaderLibraryFilename, InHeader, MoveTemp(InSerializedShaders), MoveTemp(InShaderCode), MoveTemp(InLibraryMemOwner))
         {
             MemOwner = MoveTemp(InMemOwner);
         }
@@ -59,7 +59,7 @@ public:
 						const FMetalShaderLibraryHeader& InHeader,
 						FSerializedShaderArchive&& InSerializedShaders,
 						FShaderCodeArrayType&& InShaderCode,
-						const TArray<MTLLibraryPtr>& InLibrary);
+						TArray<TUniquePtr<FShaderLibDataOwner>>&& InLibraryMemOwner);
 
 	virtual ~FMetalShaderLibrary();
 
@@ -86,10 +86,10 @@ public:
 private:
 	FMetalDevice& Device;
 	FString ShaderLibraryFilename;
-	TArray<MTLLibraryPtr> Library;
 	FMetalShaderLibraryHeader Header;
 	FSerializedShaderArchive SerializedShaders;
 	FShaderCodeArrayType ShaderCode;
+	TArray<TUniquePtr<FShaderLibDataOwner>> LibraryMemOwner;
 #if !UE_BUILD_SHIPPING
 	class FMetalShaderDebugZipFile* DebugFile;
 #endif

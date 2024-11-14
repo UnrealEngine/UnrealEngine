@@ -142,7 +142,6 @@ public class VisionOSPlatform : IOSPlatform
         }
 
         {
-            // Stage any *.metallib files as NonUFS.
             // Get the final output directory for cooked data
             DirectoryReference CookOutputDir;
             if (!String.IsNullOrEmpty(Params.CookOutputDir))
@@ -156,14 +155,6 @@ public class VisionOSPlatform : IOSPlatform
             else
             {
                 CookOutputDir = DirectoryReference.Combine(SC.ProjectRoot, "Saved", "Cooked", SC.CookPlatform);
-            }
-            if (DirectoryReference.Exists(CookOutputDir))
-            {
-                List<FileReference> CookedFiles = DirectoryReference.EnumerateFiles(CookOutputDir, "*.metallib", SearchOption.AllDirectories).ToList();
-                foreach (FileReference CookedFile in CookedFiles)
-                {
-                    SC.StageFile(StagedFileType.NonUFS, CookedFile, new StagedFileReference(CookedFile.MakeRelativeTo(CookOutputDir)));
-                }
             }
         }
     }

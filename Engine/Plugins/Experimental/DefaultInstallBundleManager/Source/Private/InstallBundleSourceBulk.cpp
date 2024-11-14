@@ -274,12 +274,6 @@ void FInstallBundleSourceBulk::AsyncInit_MakeBundlesForBulkBuild()
 		{
 			FPlatformFileManager::Get().GetPlatformPhysical().FindFilesRecursively(*FoundFiles, *SearchDir, FileExtension);
 		}
-
-#if PLATFORM_IOS
-		// Only scan the root folder on IOS for shaderlibs.  Running this on windows is very expensive
-		// if the content dir contains loose assets which is common during development.
-		FPlatformFileManager::Get().GetPlatformPhysical().FindFiles(*FoundFiles, *ContentDir, TEXT(".metallib"));
-#endif // PLATFORM_IOS
 	},
 	[this, FoundFiles]()
 	{

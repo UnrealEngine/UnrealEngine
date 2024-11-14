@@ -221,6 +221,23 @@ namespace AutomationScripts
 		}
 
 		/// <summary>
+		/// returns a hash set containing file extensions that will not be encrypted within pak files
+		/// or null if no settings could be found.
+		/// </summary>
+		private static HashSet<string> GetFileExtensionsToSkipEncryption(ConfigHierarchy PlatformGameConfig)
+		{
+			if (PlatformGameConfig != null)
+			{
+				List<string> FileExtensionsToSkipEncryptionList = null;
+				PlatformGameConfig.GetArray("/Script/UnrealEd.ProjectPackagingSettings", "FileExtensionsToSkipEncryptionInPak", out FileExtensionsToSkipEncryptionList);
+				HashSet<string> FileExtensionsToSkipEncryption = (FileExtensionsToSkipEncryptionList is not null) ? new HashSet<string>(FileExtensionsToSkipEncryptionList) : null;
+				return FileExtensionsToSkipEncryption;
+			}
+
+			return null;
+		}
+
+		/// <summary>
 		/// Writes a pak response file to disk
 		/// </summary>
 		/// <param name="Filename"></param>
@@ -229,7 +246,7 @@ namespace AutomationScripts
 		/// <param name="RehydrateAssets"></param>
 		/// <param name="CryptoSettings"></param>
 		/// <param name="bForceFullEncryption"></param>
-		private static void WritePakResponseFile(string Filename, Dictionary<string, string> ResponseFile, bool Compressed, bool RehydrateAssets, EncryptionAndSigning.CryptoSettings CryptoSettings, bool bForceFullEncryption, HashSet<string> FileExtensionsToSkipCompression)
+		private static void WritePakResponseFile(string Filename, Dictionary<string, string> ResponseFile, bool Compressed, bool RehydrateAssets, EncryptionAndSigning.CryptoSettings CryptoSettings, bool bForceFullEncryption, HashSet<string> FileExtensionsToSkipCompression, HashSet<string> FileExtensionsToSkipEncryption)
 		{
 			using (var Writer = new StreamWriter(Filename, false, new System.Text.UTF8Encoding(true)))
 			{
@@ -253,7 +270,8 @@ namespace AutomationScripts
 						Line += " -rehydrate";
 					}
 
-					if (CryptoSettings != null)
+					bool bSkipEncryption = FileExtensionsToSkipEncryption != null && FileExtensionsToSkipEncryption.Contains(Path.GetExtension(Entry.Key));
+					if (CryptoSettings != null && !bSkipEncryption)
 					{
 						bool bEncryptFile = bForceFullEncryption || CryptoSettings.bEnablePakFullAssetEncryption;
 						bEncryptFile = bEncryptFile || (CryptoSettings.bEnablePakUAssetEncryption && Extension.Contains(".uasset"));
@@ -321,7 +339,7 @@ namespace AutomationScripts
 			return CmdLine.ToString();
 		}
 
-		static private string GetPakFileSpecificUnrealPakArguments(Dictionary<string, string> UnrealPakResponseFile, FileReference OutputLocation, string AdditionalOptions, bool Compressed, bool RehydrateAssets,  EncryptionAndSigning.CryptoSettings CryptoSettings, String PatchSourceContentPath, string EncryptionKeyGuid, HashSet<string> FileExtensionsToSkipCompression)
+		static private string GetPakFileSpecificUnrealPakArguments(Dictionary<string, string> UnrealPakResponseFile, FileReference OutputLocation, string AdditionalOptions, bool Compressed, bool RehydrateAssets,  EncryptionAndSigning.CryptoSettings CryptoSettings, String PatchSourceContentPath, string EncryptionKeyGuid, HashSet<string> FileExtensionsToSkipCompression, HashSet<string> FileExtensionsToSkipEncryption)
 		{
 			StringBuilder CmdLine = new StringBuilder(MakePathSafeToUseWithCommandLine(OutputLocation.FullName));
 
@@ -332,7 +350,7 @@ namespace AutomationScripts
 			string ResponseFilesPath = CombinePaths(CmdEnv.EngineSavedFolder, "ResponseFiles");
 			InternalUtils.SafeCreateDirectory(ResponseFilesPath);
 			string UnrealPakResponseFileName = CombinePaths(ResponseFilesPath, "PakList_" + PakName + ".txt");
-			WritePakResponseFile(UnrealPakResponseFileName, UnrealPakResponseFile, Compressed, RehydrateAssets, CryptoSettings, bForceEncryption, FileExtensionsToSkipCompression);
+			WritePakResponseFile(UnrealPakResponseFileName, UnrealPakResponseFile, Compressed, RehydrateAssets, CryptoSettings, bForceEncryption, FileExtensionsToSkipCompression, FileExtensionsToSkipEncryption);
 			CmdLine.AppendFormat(" -create={0}", CommandUtils.MakePathSafeToUseWithCommandLine(UnrealPakResponseFileName));
 
 			if (!String.IsNullOrEmpty(PatchSourceContentPath))
@@ -364,9 +382,10 @@ namespace AutomationScripts
 		{
 			bool RehydrateAssets = false;
 			HashSet<string> FileExtensionsToSkipCompression = null;
+			HashSet<string> FileExtensionsToSkipEncryption = null;
 
 			StringBuilder CmdLine = new StringBuilder();
-			CmdLine.Append(GetPakFileSpecificUnrealPakArguments(UnrealPakResponseFile, OutputLocation, "", Compressed, RehydrateAssets, CryptoSettings, PatchSourceContentPath, EncryptionKeyGuid, FileExtensionsToSkipCompression));
+			CmdLine.Append(GetPakFileSpecificUnrealPakArguments(UnrealPakResponseFile, OutputLocation, "", Compressed, RehydrateAssets, CryptoSettings, PatchSourceContentPath, EncryptionKeyGuid, FileExtensionsToSkipCompression, FileExtensionsToSkipEncryption));
 			CmdLine.Append(" ");
 			CmdLine.Append(GetCommonUnrealPakArguments(PakOrderFileLocations, AdditionalOptions, CryptoSettings, CryptoKeysCacheFilename, SecondaryPakOrderFileLocations, bUnattended));
 			return CmdLine.ToString();
@@ -385,7 +404,8 @@ namespace AutomationScripts
 			string PatchSourceContentPath,
 			bool bGenerateDiffPatch,
 			bool bIsDLC,
-			HashSet<string> FileExtensionsToSkipCompression)
+			HashSet<string> FileExtensionsToSkipCompression,
+			HashSet<string> FileExtensionsToSkipEncryption)
 		{
 			StringBuilder CmdLine = new StringBuilder();
 			CmdLine.AppendFormat("-Output={0}", MakePathSafeToUseWithCommandLine(Path.ChangeExtension(PakOutputLocation.FullName, ".utoc")));
@@ -416,7 +436,7 @@ namespace AutomationScripts
 			string ResponseFilesPath = CombinePaths(CmdEnv.EngineSavedFolder, "ResponseFiles");
 			InternalUtils.SafeCreateDirectory(ResponseFilesPath);
 			string UnrealPakResponseFileName = CombinePaths(ResponseFilesPath, "PakListIoStore_" + ContainerName + ".txt");
-			WritePakResponseFile(UnrealPakResponseFileName, UnrealPakResponseFile, bCompressed, RehydrateAssets, CryptoSettings, bForceEncryption, FileExtensionsToSkipCompression);
+			WritePakResponseFile(UnrealPakResponseFileName, UnrealPakResponseFile, bCompressed, RehydrateAssets, CryptoSettings, bForceEncryption, FileExtensionsToSkipCompression, FileExtensionsToSkipEncryption);
 			CmdLine.AppendFormat(" -ResponseFile={0}", CommandUtils.MakePathSafeToUseWithCommandLine(UnrealPakResponseFileName));
 
 			if (CryptoSettings != null && CryptoSettings.bDataCryptoRequired)
@@ -1084,12 +1104,6 @@ namespace AutomationScripts
 			if (File.HasExtension(".json"))
 			{
 				return null;
-			}
-
-			// metallib files cannot *currently* be staged as UFS as the Metal API needs to mmap them from files on disk in order to function efficiently
-			if (File.HasExtension(".metallib"))
-			{
-				return StagedFileType.NonUFS;
 			}
 
 			// Cannot stage
@@ -3322,6 +3336,7 @@ namespace AutomationScripts
 			PlatformGameConfig.GetBool("/Script/UnrealEd.ProjectPackagingSettings", "bForceUseProjectCompressionFormatIgnoreHardwareOverride", out bForceUseProjectCompressionFormatIgnoreHardwareOverride);
 
 			HashSet<string> FileExtensionsToSkipCompressionInPaks = GetFileExtensionsToSkipCompression(PlatformGameConfig);
+			HashSet<string> FileExtensionsToSkipEncryptionInPaks = GetFileExtensionsToSkipEncryption(PlatformGameConfig);
 
 			string HardwareCompressionFormat = null;
 			if ( ! bForceUseProjectCompressionFormatIgnoreHardwareOverride )
@@ -3981,7 +3996,8 @@ namespace AutomationScripts
 								ContainerPatchSourcePath,
 								bGenerateDiffPatch,
 								Params.HasDLCName,
-								FileExtensionsToSkipCompressionInPaks));
+								FileExtensionsToSkipCompressionInPaks,
+								FileExtensionsToSkipEncryptionInPaks));
 						}
 
 						if (!PakParams.bStageLoose)
@@ -4001,7 +4017,8 @@ namespace AutomationScripts
 								Params.SkipEncryption ? null : CryptoSettings,
 								PatchSourceContentPath,
 								Params.SkipEncryption ? "" : PakParams.EncryptionKeyGuid,
-								FileExtensionsToSkipCompressionInPaks));
+								FileExtensionsToSkipCompressionInPaks,
+								FileExtensionsToSkipEncryptionInPaks));
 						}
 						LogNames.Add(OutputLocation.GetFileNameWithoutExtension());
 					}

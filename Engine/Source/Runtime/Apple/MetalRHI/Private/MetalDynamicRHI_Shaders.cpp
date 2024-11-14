@@ -151,24 +151,29 @@ FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Pl
 #endif
 	};
 
+	auto MapShaderLibraryFile = [](const FString& FilePath, TUniquePtr<FMetalShaderLibrary::FShaderLibDataOwner>& MemOwner)
+	{
+		if (FPlatformProperties::SupportsMemoryMappedFiles())
+		{
+			FOpenMappedResult Res = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(*FilePath);
+			MemOwner->MappedCacheFile = Res.HasError() ? nullptr : Res.StealValue();
+			if (MemOwner->MappedCacheFile.IsValid())
+			{
+				MemOwner->MappedRegion = TUniquePtr<IMappedFileRegion>(MemOwner->MappedCacheFile->MapRegion(0, MemOwner->MappedCacheFile->GetFileSize()));
+			}
+		}
+	};
+
  #if !USE_MMAPPED_SHADERARCHIVE
     FArchive* BinaryShaderAr = IFileManager::Get().CreateFileReader(*BinaryShaderFile);
 #else
 	FStaticMemoryReader* BinaryShaderAr = nullptr;
     TUniquePtr<FMetalShaderLibrary::FShaderLibDataOwner> MemOwner = MakeUnique<FMetalShaderLibrary::FShaderLibDataOwner>();
-	if (FPlatformProperties::SupportsMemoryMappedFiles())
+	MapShaderLibraryFile(BinaryShaderFile, MemOwner);
+	if (MemOwner->MappedRegion.IsValid())
 	{
-		FOpenMappedResult Res = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(*BinaryShaderFile);
-		MemOwner->MappedCacheFile = Res.HasError() ? nullptr : Res.StealValue();
-		if (MemOwner->MappedCacheFile.IsValid())
-		{
-			MemOwner->MappedRegion = TUniquePtr<IMappedFileRegion>(MemOwner->MappedCacheFile->MapRegion(0, MemOwner->MappedCacheFile->GetFileSize()));
-			if(MemOwner->MappedRegion.IsValid())
-			{
-				UE_LOG(LogMetal, Display, TEXT("mmapping %s, %d bytes"), *BinaryShaderFile, MemOwner->MappedCacheFile->GetFileSize());
-				BinaryShaderAr = new FStaticMemoryReader(MemOwner->MappedRegion->GetMappedPtr(), MemOwner->MappedCacheFile->GetFileSize());
-			}
-		}
+		UE_LOG(LogMetal, Display, TEXT("mmapping %s, %d bytes"), *BinaryShaderFile, MemOwner->MappedCacheFile->GetFileSize());
+		BinaryShaderAr = new FStaticMemoryReader(MemOwner->MappedRegion->GetMappedPtr(), MemOwner->MappedCacheFile->GetFileSize());
 	}
 
 	if(BinaryShaderAr == nullptr)
@@ -198,57 +203,51 @@ FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Pl
         {
             check(((SerializedShaders.GetNumShaders() + Header.NumShadersPerLibrary - 1) / Header.NumShadersPerLibrary) == Header.NumLibraries);
 
-            TArray<MTLLibraryPtr> Libraries;
-            Libraries.Empty(Header.NumLibraries);
+			TArray<TUniquePtr<FMetalShaderLibrary::FShaderLibDataOwner>> LibraryMemOwner;
+
+			LibraryMemOwner.Empty(Header.NumLibraries);
 
             for (uint32 i = 0; i < Header.NumLibraries; i++)
             {
-                FString MetalLibraryFilePath = (FilePath / LibName) + FString::Printf(TEXT(".%d.metallib"), i);
-                FString MetalLibraryAbsoluteFilePath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*MetalLibraryFilePath);
+				FString MetalLibraryFilePath = (FilePath / LibName) + FString::Printf(TEXT(".%d.metallib"), i);
+				NS::Error* Error;
 
-                METAL_GPUPROFILE(FScopedMetalCPUStats CPUStat(FString::Printf(TEXT("NewLibraryFile: %s"), *MetalLibraryAbsoluteFilePath)));
-                NS::Error* Error;
-                NS::String* MetalLibraryFilePathNSString = FStringToNSString(MetalLibraryAbsoluteFilePath);
-                NS::URL *metalLibraryURL = NS::URL::fileURLWithPath(MetalLibraryFilePathNSString);
-                MTLLibraryPtr Library = NS::TransferPtr(Device->GetDevice()->newLibrary(metalLibraryURL, &Error));
+				MTLLibraryPtr Library;
+				TUniquePtr<FMetalShaderLibrary::FShaderLibDataOwner> MemOwnerLibrary = MakeUnique<FMetalShaderLibrary::FShaderLibDataOwner>();
+				MapShaderLibraryFile(MetalLibraryFilePath, MemOwnerLibrary);
+				if (MemOwnerLibrary->MappedRegion.IsValid())
+				{
+					UE_LOG(LogMetal, Display, TEXT("mmapping %s, %d bytes"), *MetalLibraryFilePath, MemOwnerLibrary->MappedCacheFile->GetFileSize());
 
-                if (Library.get() == nullptr)
-                {
-                    // Metallib not found. Is Zen server being used?
-                    static const bool bRunningWithZenStore = FPlatformFileManager::Get().FindPlatformFile(TEXT("StorageServer")) != nullptr;
-                    if( bRunningWithZenStore )
-                    {
-                        TArray<uint8> LibraryData;
-                        if (FFileHelper::LoadFileToArray(LibraryData, *MetalLibraryFilePath))
-                        {
-                            dispatch_data_t data = dispatch_data_create(LibraryData.GetData(), LibraryData.Num(), nil, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
-                            Library = NS::TransferPtr(Device->GetDevice()->newLibrary(data, &Error));
-                        }
-                        else
-                        {
-                            UE_LOG(LogMetal, Warning, TEXT("Metallib '%s' unable to be read from ZenStore."), *MetalLibraryFilePath);
-                            return nullptr;
-                        }
-                    }
-                    else
-                    {
-                        UE_LOG(LogMetal, Warning, TEXT("Metallib '%s' not found and ZenStore is not being used."), *MetalLibraryFilePath);
-                        return nullptr;
-                    }
-                }
+					dispatch_data_t data = dispatch_data_create(MemOwnerLibrary->MappedRegion->GetMappedPtr(), MemOwnerLibrary->MappedRegion->GetMappedSize(), nil, DISPATCH_DATA_DESTRUCTOR_MUNMAP);
+					MemOwnerLibrary->Library = NS::TransferPtr(Device->GetDevice()->newLibrary(data, &Error));
+					dispatch_release(data);
+				}
 
-                if (Library.get() != nullptr)
-                {
-                    Libraries.Add(Library);
-                }
-                else
-                {
-                    UE_LOG(LogMetal, Display, TEXT("Failed to create library: %s"), *NSStringToFString(Error->description()));
-                    return nullptr;
-                }
+				if (MemOwnerLibrary->Library.get() == nullptr)
+				{
+					TArray<uint8>& FileData = MemOwnerLibrary->Mem;
+					if (FFileHelper::LoadFileToArray(FileData, *MetalLibraryFilePath))
+					{
+						UE_LOG(LogMetal, Display, TEXT("emulating mmapping %s, %d bytes!"), *MetalLibraryFilePath, FileData.Num());
+						dispatch_data_t data = dispatch_data_create(FileData.GetData(), FileData.Num(), nil, DISPATCH_DATA_DESTRUCTOR_MUNMAP);
+						MemOwnerLibrary->Library = NS::TransferPtr(Device->GetDevice()->newLibrary(data, &Error));
+						dispatch_release(data);
+					}
+				}
+
+				if ((MemOwnerLibrary != nullptr) && (MemOwnerLibrary->Library.get() != nullptr))
+				{
+					LibraryMemOwner.Add(MoveTemp(MemOwnerLibrary));
+				}
+				else
+				{
+					UE_LOG(LogMetal, Display, TEXT("Failed to create library: %s"), *MetalLibraryFilePath);
+					return nullptr;
+				}
             }
 
-            FMetalShaderLibrary* MtlLib = new FMetalShaderLibrary(*Device, Platform, Name, BinaryShaderFile, Header, MoveTemp(SerializedShaders), MoveTemp(ShaderCode), Libraries
+            FMetalShaderLibrary* MtlLib = new FMetalShaderLibrary(*Device, Platform, Name, BinaryShaderFile, Header, MoveTemp(SerializedShaders), MoveTemp(ShaderCode), MoveTemp(LibraryMemOwner)
 #if USE_MMAPPED_SHADERARCHIVE
 				,MoveTemp(MemOwner)
 #endif
