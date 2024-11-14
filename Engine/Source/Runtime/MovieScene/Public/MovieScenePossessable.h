@@ -102,14 +102,29 @@ public:
 #if WITH_EDITORONLY_DATA
 
 	/**
-	 * Get the class of the possessed object. Can return null if the class hasn't been loaded by any other means yet.
+	 * Get the class of the possessed object. Will load the class if it hasn't been loaded yet.
 	 *
 	 * @return Object class.
 	 * @see GetGuid, GetName
 	 */
 	const UClass* GetPossessedObjectClass() const
 	{
-		return (const UClass*)(PossessedObjectClass.LoadSynchronous());
+		if (PossessedObjectClass.ToSoftObjectPath().IsNull())
+		{
+			return nullptr;
+		}
+
+		return LoadObject<UClass>(nullptr, *PossessedObjectClass.ToSoftObjectPath().ToString(), nullptr, LOAD_EditorOnly);
+	}
+
+	/**
+	 * Get the class of the possessed object. Can return null if the class hasn't been loaded by any other means yet.
+	 *
+	 * @return Object class.
+	 */
+	const UClass* GetLoadedPossessedObjectClass() const
+	{
+		return (const UClass*)(PossessedObjectClass.Get());
 	}
 
 	/**
