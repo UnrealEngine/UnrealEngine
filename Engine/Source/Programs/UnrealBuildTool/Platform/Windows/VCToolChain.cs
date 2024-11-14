@@ -695,6 +695,11 @@ namespace UnrealBuildTool
 				Arguments.Add("/d2ExtendedWarningInfo");
 			}
 
+			if (Target.WindowsPlatform.bEnableInstrumentation)
+			{
+				AddDefinition(Arguments, "USING_INSTRUMENTATION=1");
+			}
+
 			// Address sanitizer
 			if (Target.WindowsPlatform.bEnableAddressSanitizer)
 			{
@@ -1632,8 +1637,8 @@ namespace UnrealBuildTool
 				Arguments.Add("/OPT:NOREF");
 			}
 
-			// Identical COMDAT folding
-			if (Target.WindowsPlatform.bMergeIdenticalCOMDATs && !(Target.WindowsPlatform.Compiler.IsIntel() && Target.WindowsPlatform.bSampleBasedPGO && LinkEnvironment.bPGOProfile))
+			// Identical COMDAT folding. Prevent Identical Code Folding when instrumentation is enabled to avoid thunks to all be folded together and prevent hotpatching.
+			if (Target.WindowsPlatform.bMergeIdenticalCOMDATs && !(Target.WindowsPlatform.Compiler.IsIntel() && Target.WindowsPlatform.bSampleBasedPGO && LinkEnvironment.bPGOProfile) && !Target.WindowsPlatform.bEnableInstrumentation)
 			{
 				Arguments.Add("/OPT:ICF");
 			}

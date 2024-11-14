@@ -293,6 +293,11 @@ public class Core : ModuleRules
 
 		IWYUSupport = IWYUSupport.KeepAsIs;
 
+		if (Target.WindowsPlatform.bEnableInstrumentation)
+		{
+			PrivateDependencyModuleNames.Add("Detours");
+		}
+
 		PrivateDefinitions.Add("UE_PERSISTENT_ALLOCATOR_RESERVE_SIZE=" + GetPersistentAllocatorReserveSize().ToString() + "ULL");
 
 		PublicDefinitions.Add("UE_MERGED_MODULES=" + (Target.bMergeModules ? "1" : "0"));

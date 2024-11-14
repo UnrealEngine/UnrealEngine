@@ -128,6 +128,11 @@ namespace UnrealBuildTool
 		ClangRTFM,
 
 		/// <summary>
+		/// Use a custom version of Clang found using LLVM_CUSTOM_PATH environment variable.
+		/// </summary>
+		ClangCustom,
+
+		/// <summary>
 		/// Use the Intel oneAPI C++ compiler
 		/// </summary>
 		Intel,
@@ -168,7 +173,7 @@ namespace UnrealBuildTool
 		/// <returns>true if Clang based</returns>
 		public static bool IsClang(this WindowsCompiler Compiler)
 		{
-			return Compiler == WindowsCompiler.Clang || Compiler == WindowsCompiler.ClangRTFM || Compiler == WindowsCompiler.Intel;
+			return Compiler == WindowsCompiler.Clang || Compiler == WindowsCompiler.ClangRTFM || Compiler == WindowsCompiler.ClangCustom || Compiler == WindowsCompiler.Intel;
 		}
 
 		/// <summary>
@@ -460,6 +465,13 @@ namespace UnrealBuildTool
 		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableAddressSanitizer")]
 		[CommandLine("-EnableASan")]
 		public bool bEnableAddressSanitizer = false;
+
+		/// <summary>
+		/// Enables instrumentation.
+		/// </summary>
+		[XmlConfigFile(Category = "BuildConfiguration", Name = "bEnableInstrumentation")]
+		[CommandLine("-EnableInstrumentation")]
+		public bool bEnableInstrumentation = false;
 
 		/// <summary>
 		/// Enables LibFuzzer. Only supported for Visual Studio 2022 17.0.0 and up.
@@ -796,6 +808,7 @@ namespace UnrealBuildTool
 			{
 				case WindowsCompiler.Clang:
 				case WindowsCompiler.ClangRTFM:
+				case WindowsCompiler.ClangCustom:
 				case WindowsCompiler.Intel:
 				case WindowsCompiler.VisualStudio2022:
 					return "2015"; // VS2022 is backwards compatible with VS2015 compiler
@@ -917,6 +930,8 @@ namespace UnrealBuildTool
 		public string? ProductName => Inner.ProductName;
 
 		public bool bEnableAddressSanitizer => Inner.bEnableAddressSanitizer;
+
+		public bool bEnableInstrumentation => Inner.bEnableInstrumentation;
 
 		public bool bEnableLibFuzzer => Inner.bEnableLibFuzzer;
 
@@ -1703,6 +1718,12 @@ namespace UnrealBuildTool
 				{
 					bBuildShaderFormats = true;
 				}
+			}
+
+			// If instrumentation is active, we need to inject the instrumentation module in every other module
+			if (Target.WindowsPlatform.bEnableInstrumentation && ModuleName != "Instrumentation")
+			{
+				Rules.PrivateDependencyModuleNames.Add("Instrumentation");
 			}
 
 			// allow standalone tools to use target platform modules, without needing Engine

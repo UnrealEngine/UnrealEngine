@@ -5,6 +5,9 @@
 
 // HEADER_UNIT_UNSUPPORTED - Clang not supporting header units
 
+// Guard to prevent non-unity incremental checks using MSVC to try to compile this header.
+#if defined(__clang__)
+
 // Code analysis features
 #if defined( __clang_analyzer__ )
 	#define USING_CODE_ANALYSIS 1
@@ -112,11 +115,25 @@
 	#define USING_UNDEFINED_BEHAVIOR_SANITISER 0
 #endif
 
-#if USING_THREAD_SANITISER
+#ifndef USING_INSTRUMENTATION
+	#define USING_INSTRUMENTATION 0
+#endif
 
+#if USING_INSTRUMENTATION
+	// For instrumentation purpose, it is important that we do not skip any memory ops
+	// even if marked as TSAN_SAFE.
+	#define TSAN_SAFE
+#endif
+
+// We do want all the additional annotations for the instrumentation too.
+#if USING_THREAD_SANITISER || USING_INSTRUMENTATION
+
+	// This might already have been defined in the instrumentation block above
+#ifndef TSAN_SAFE
 	// Function attribute to disable thread sanitiser validation on specific functions that assume non-atomic load/stores are implicitly atomic
 	// This is only safe for int32/uint32/int64/uint64/uintptr_t/intptr_t/void* types on x86/x64 strongly-consistent memory systems.
 	#define TSAN_SAFE __attribute__((no_sanitize("thread")))
+#endif
 
 	// Thread-sanitiser annotation functions.
 	#ifdef __cplusplus
@@ -137,9 +154,36 @@
 	// Because annotating the global bools is tiresome...
 	#ifdef __cplusplus
 	    #include <atomic>
-	    #define TSAN_ATOMIC(Type) std::atomic<Type>
+
+		// We need something that is defaulting to relaxed to avoid introducing additional barrier
+		// that cause issues to go unnoticed.
+		template <typename T>
+		class TTSANSafeValue
+		{
+			std::atomic<T> Value;
+
+		public:
+			__forceinline TTSANSafeValue() = default;
+			__forceinline TTSANSafeValue(T InValue) : Value(InValue) { }
+			__forceinline operator T() const { return Value.load(std::memory_order_relaxed); }
+			__forceinline void operator=(T InValue) { Value.store(InValue, std::memory_order_relaxed); }
+			__forceinline T operator++() { return Value.fetch_add(1, std::memory_order_relaxed) + 1; }
+			__forceinline T operator++(int) { return Value.fetch_add(1, std::memory_order_relaxed); }
+			__forceinline T operator--() { return Value.fetch_sub(1, std::memory_order_relaxed) - 1; }
+			__forceinline T operator--(int) { return Value.fetch_sub(1, std::memory_order_relaxed); }
+
+			template <typename OtherType>
+			__forceinline T operator+=(OtherType InValue) { return Value.fetch_add(InValue, std::memory_order_relaxed) + InValue; }
+
+			template <typename OtherType>
+			__forceinline T operator-=(OtherType InValue) { return Value.fetch_sub(InValue, std::memory_order_relaxed) - InValue; }
+		};
+
+	    #define TSAN_ATOMIC(Type) TTSANSafeValue<Type>
 	#endif
 
 #endif
+
+#endif // __clang__
 
 // IWYU pragma: end_exports

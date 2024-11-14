@@ -7,6 +7,19 @@
 #include "Windows/WindowsSystemIncludes.h"
 #include <intrin.h>
 
+#include <atomic>
+
+template <typename T>
+class TStdAtomicSizeAssert {
+	static_assert(sizeof(T) == sizeof(std::atomic<T>), "Unexpected atomic size");
+	static_assert( alignof(T) == alignof(std::atomic<T>), "Unexpected atomic alignment");
+};
+
+inline TStdAtomicSizeAssert<int8> Assert8;
+inline TStdAtomicSizeAssert<int16> Assert16;
+inline TStdAtomicSizeAssert<int32> Assert32;
+inline TStdAtomicSizeAssert<int64> Assert64;
+
 /**
  * Windows implementation of the Atomics OS functions
  */
@@ -283,43 +296,43 @@ struct FWindowsPlatformAtomics
 
 	static FORCEINLINE int8 AtomicRead(volatile const int8* Src)
 	{
-		return InterlockedCompareExchange((int8*)Src, 0, 0);
+		return ((std::atomic<int8>*)(Src))->load();
 	}
 
 	static FORCEINLINE int16 AtomicRead(volatile const int16* Src)
 	{
-		return InterlockedCompareExchange((int16*)Src, 0, 0);
+		return ((std::atomic<int16>*)(Src))->load();
 	}
 
 	static FORCEINLINE int32 AtomicRead(volatile const int32* Src)
 	{
-		return InterlockedCompareExchange((int32*)Src, 0, 0);
+		return ((std::atomic<int32>*)(Src))->load();
 	}
 
 	static FORCEINLINE int64 AtomicRead(volatile const int64* Src)
 	{
-		return InterlockedCompareExchange((int64*)Src, 0, 0);
+		return ((std::atomic<int64>*)(Src))->load();
 	}
 
 	static FORCEINLINE int8 AtomicRead_Relaxed(volatile const int8* Src)
 	{
-		return *Src;
+		return ((std::atomic<int8>*)(Src))->load(std::memory_order_relaxed);
 	}
 
 	static FORCEINLINE int16 AtomicRead_Relaxed(volatile const int16* Src)
 	{
-		return *Src;
+		return ((std::atomic<int16>*)(Src))->load(std::memory_order_relaxed);
 	}
 
 	static FORCEINLINE int32 AtomicRead_Relaxed(volatile const int32* Src)
 	{
-		return *Src;
+		return ((std::atomic<int32>*)(Src))->load(std::memory_order_relaxed);
 	}
 
 	static FORCEINLINE int64 AtomicRead_Relaxed(volatile const int64* Src)
 	{
 		#if PLATFORM_64BITS
-			return *Src;
+			return ((std::atomic<int64>*)(Src))->load(std::memory_order_relaxed);
 		#else
 			return InterlockedCompareExchange((volatile int64*)Src, 0, 0);
 		#endif
@@ -327,43 +340,43 @@ struct FWindowsPlatformAtomics
 
 	static FORCEINLINE void AtomicStore(volatile int8* Src, int8 Val)
 	{
-		InterlockedExchange(Src, Val);
+		((std::atomic<int8>*)(Src))->store(Val);
 	}
 
 	static FORCEINLINE void AtomicStore(volatile int16* Src, int16 Val)
 	{
-		InterlockedExchange(Src, Val);
+		((std::atomic<int16>*)(Src))->store(Val);
 	}
 
 	static FORCEINLINE void AtomicStore(volatile int32* Src, int32 Val)
 	{
-		InterlockedExchange(Src, Val);
+		((std::atomic<int32>*)(Src))->store(Val);
 	}
 
 	static FORCEINLINE void AtomicStore(volatile int64* Src, int64 Val)
 	{
-		InterlockedExchange(Src, Val);
+		((std::atomic<int64>*)(Src))->store(Val);
 	}
 
 	static FORCEINLINE void AtomicStore_Relaxed(volatile int8* Src, int8 Val)
 	{
-		*Src = Val;
+		((std::atomic<int8>*)(Src))->store(Val, std::memory_order_relaxed);
 	}
 
 	static FORCEINLINE void AtomicStore_Relaxed(volatile int16* Src, int16 Val)
 	{
-		*Src = Val;
+		((std::atomic<int16>*)(Src))->store(Val, std::memory_order_relaxed);
 	}
 
 	static FORCEINLINE void AtomicStore_Relaxed(volatile int32* Src, int32 Val)
 	{
-		*Src = Val;
+		((std::atomic<int32>*)(Src))->store(Val, std::memory_order_relaxed);
 	}
 
 	static FORCEINLINE void AtomicStore_Relaxed(volatile int64* Src, int64 Val)
 	{
 		#if PLATFORM_64BITS
-			*Src = Val;
+			((std::atomic<int64>*)(Src))->store(Val, std::memory_order_relaxed);
 		#else
 			InterlockedExchange(Src, Val);
 		#endif

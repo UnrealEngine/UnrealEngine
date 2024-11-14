@@ -127,11 +127,15 @@
 	#define CA_CONSTANT_IF(Condition) if (Condition)
 #endif
 
+#ifndef USING_INSTRUMENTATION
+	#define USING_INSTRUMENTATION 0
+#endif
+
 #ifndef USING_THREAD_SANITISER
 	#define USING_THREAD_SANITISER 0
 #endif
 
-#if USING_THREAD_SANITISER
+#if USING_THREAD_SANITISER || USING_INSTRUMENTATION
 	#if !defined( TSAN_SAFE ) || !defined( TSAN_BEFORE ) || !defined( TSAN_AFTER ) || !defined( TSAN_ATOMIC )
 		#error Thread Sanitiser macros are not configured correctly for this platform
 	#endif

@@ -678,7 +678,23 @@ namespace UnrealBuildTool
 					"#endif\r\n" +
 					"#if defined(PER_MODULE_INLINE_FILE) && !defined(SUPPRESS_PER_MODULE_INLINE_FILE)\r\n" +
 					"#include PER_MODULE_INLINE_FILE\r\n" +
-					"#endif";
+					"#endif\r\n"
+					;
+
+				if (Target.WindowsPlatform.bEnableInstrumentation)
+				{
+					CompileEnvironment.UserIncludePaths.Add(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Runtime", "Instrumentation", "Public"));
+					CompileEnvironment.UserIncludePaths.Add(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Runtime", "Instrumentation", "Internal"));
+					CompileEnvironment.UserIncludePaths.Add(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Runtime", "Core", "Public"));
+					CompileEnvironment.UserIncludePaths.Add(DirectoryReference.Combine(Unreal.EngineSourceDirectory, "Runtime", "Core", "Internal"));
+
+					// Give the ability for core to hotpatch itself for the per module functions to save another set of JMPs.
+					if (Name == "Core")
+					{ 
+						Content += "#define USE_INSTRUMENTATION_PERMODULE_HOTPATCH 1\r\n";
+					}
+					Content += "#include \"Instrumentation/PerModuleInline.inl\"\r\n";
+				}
 
 				bool bMergeModules = Target.bMergeModules;
 				FileItem PerModuleFile = Graph.CreateIntermediateTextFile(NewDeleteOverrides, Content, bMergeModules);

@@ -4,6 +4,7 @@
 
 #include "Misc/App.h"
 #include "Misc/OutputDeviceError.h"
+#include "Sanitizer/RaceDetector.h"
 #include "LaunchEngineLoop.h"
 #include "HAL/ExceptionHandling.h"
 #include "HAL/PlatformMallocCrash.h"
@@ -314,6 +315,23 @@ LAUNCH_API void LaunchWindowsShutdown()
 
 int32 WINAPI WinMain(_In_ HINSTANCE hInInstance, _In_opt_ HINSTANCE hPrevInstance, _In_ char* pCmdLine, _In_ int32 nCmdShow)
 {
+#if USING_INSTRUMENTATION
+
+	if (!UE::Sanitizer::RaceDetector::Initialize())
+	{
+		return 1;
+	}
+
+	ON_SCOPE_EXIT
+	{
+		if (!UE::Sanitizer::RaceDetector::Shutdown())
+		{
+			return 1;
+		}
+	};
+
+#endif
+
 	int32 Result = LaunchWindowsStartup(hInInstance, hPrevInstance, pCmdLine, nCmdShow, nullptr);
 	LaunchWindowsShutdown();
 	return Result;

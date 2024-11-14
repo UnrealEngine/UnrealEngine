@@ -774,6 +774,19 @@ namespace UnrealBuildTool
 							}
 						}
 					}
+					else if (Compiler == WindowsCompiler.ClangCustom)
+					{
+						// Check for a manual installation to a custom directory
+						string? LlvmPath = Environment.GetEnvironmentVariable("LLVM_CUSTOM_PATH");
+						if (!String.IsNullOrEmpty(LlvmPath))
+						{
+							AddClangToolChain(Compiler, new DirectoryReference(LlvmPath), ToolChains, IsAutoSdk: false, Logger);
+						}
+						else
+						{
+							throw new BuildException("ClangCustom needs LLVM_CUSTOM_PATH environment variable to be defined");
+						}
+					}
 					else if (Compiler == WindowsCompiler.Intel)
 					{
 						DirectoryReference InstallDir = DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.ProgramFiles)!, "Intel", "oneAPI", "compiler");

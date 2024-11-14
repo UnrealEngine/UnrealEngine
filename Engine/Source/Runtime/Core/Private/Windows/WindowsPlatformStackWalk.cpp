@@ -456,7 +456,13 @@ UE_AUTORTFM_ALWAYS_OPEN uint32 FWindowsPlatformStackWalk::CaptureStackBackTrace(
 	return Depth;
 }
 
-UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::ProgramCounterToSymbolInfo( uint64 ProgramCounter, FProgramCounterSymbolInfo& out_SymbolInfo )
+UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::ProgramCounterToSymbolInfo( uint64 ProgramCounter, FProgramCounterSymbolInfo& OutSymbolInfo)
+{
+	const bool bIncludeInlineFrames = false;
+	EnumerateSymbolInfosForProgramCounter(ProgramCounter, bIncludeInlineFrames, [&OutSymbolInfo](FProgramCounterSymbolInfo& SymbolInfo) { OutSymbolInfo = SymbolInfo; });
+}
+
+UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::EnumerateSymbolInfosForProgramCounter(uint64 ProgramCounter, bool bIncludeInlineFrames, TFunctionRef<void (FProgramCounterSymbolInfo& OutSymbolInfo)> Callback)
 {
 	UE::TUniqueLock GlobalLock(GStackWalkingLock);
 
@@ -469,10 +475,10 @@ UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::ProgramCounterToSymbolIn
 	LoadSymbolsForModuleByAddress(ProgramCounter, GetSymbolSearchPath(), bShouldReloadModuleMissingDebugSymbols);
 #endif
 
+	FProgramCounterSymbolInfo SymbolInfo;
 	// Set the program counter.
-	out_SymbolInfo.ProgramCounter = ProgramCounter;
+	SymbolInfo.ProgramCounter = ProgramCounter;
 
-	uint32 LastError = 0;
 	HANDLE ProcessHandle = GProcessHandle;
 
 	// Initialize symbol.
@@ -481,77 +487,50 @@ UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::ProgramCounterToSymbolIn
 	Symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
 	Symbol->MaxNameLen = FProgramCounterSymbolInfo::MAX_NAME_LENGTH;
 
-	// Get function name.
-	if( SymFromAddr( ProcessHandle, ProgramCounter, nullptr, Symbol ) )
-	{
-		// Skip any funky chars in the beginning of a function name.
-		int32 Offset = 0;
-		while( Symbol->Name[Offset] < 32 || Symbol->Name[Offset] > 127 )
-		{
-			Offset++;
-		}
-
-		// Write out function name.
-		FCStringAnsi::Strncpy( out_SymbolInfo.FunctionName, Symbol->Name + Offset, FProgramCounterSymbolInfo::MAX_NAME_LENGTH ); 
-		FCStringAnsi::Strncat( out_SymbolInfo.FunctionName, "()", FProgramCounterSymbolInfo::MAX_NAME_LENGTH );
-	}
-	else
-	{
-		// No symbol found for this address.
-		LastError = GetLastError();
-	}
-
-	// Get filename and line number.
-	IMAGEHLP_LINE64	ImageHelpLine = {0};
-	ImageHelpLine.SizeOfStruct = sizeof( ImageHelpLine );
-	if( SymGetLineFromAddr64( ProcessHandle, ProgramCounter, (::DWORD *)&out_SymbolInfo.SymbolDisplacement, &ImageHelpLine ) )
-	{
-		FCStringAnsi::Strncpy( out_SymbolInfo.Filename, ImageHelpLine.FileName, FProgramCounterSymbolInfo::MAX_NAME_LENGTH );
-		out_SymbolInfo.LineNumber = ImageHelpLine.LineNumber;
-	}
-	else
-	{
-		LastError = GetLastError();
-	}
-
 	// Get module name.
-	IMAGEHLP_MODULE64 ImageHelpModule = {0};
-	ImageHelpModule.SizeOfStruct = sizeof( ImageHelpModule );
-	if( SymGetModuleInfo64( ProcessHandle, ProgramCounter, &ImageHelpModule) )
+	IMAGEHLP_MODULE64 ImageHelpModule = { 0 };
+	ImageHelpModule.SizeOfStruct = sizeof(ImageHelpModule);
+	if (SymGetModuleInfo64(ProcessHandle, ProgramCounter, &ImageHelpModule))
 	{
 		// Write out module information.
-		FCStringAnsi::Strncpy( out_SymbolInfo.ModuleName, ImageHelpModule.ImageName, FProgramCounterSymbolInfo::MAX_NAME_LENGTH );
+		FCStringAnsi::Strncpy(SymbolInfo.ModuleName, ImageHelpModule.ImageName, FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
 	}
-	else
+
+	if (bIncludeInlineFrames)
 	{
-		LastError = GetLastError();
+		// Check to see if we need to process inline frames
+		DWORD NumInlineFrames = SymAddrIncludeInlineTrace(ProcessHandle, ProgramCounter);
+		if (NumInlineFrames != 0)
+		{
+			DWORD InlineContext = 0; DWORD FrameIndex = 0;
+			if (SymQueryInlineTrace(ProcessHandle, ProgramCounter, 0, ProgramCounter, ProgramCounter, &InlineContext, &FrameIndex))
+			{
+				for (DWORD Index = 0; Index < NumInlineFrames; ++Index, ++InlineContext)
+				{
+					DWORD64 Displacement = 0;
+					if (SymFromInlineContext(ProcessHandle, ProgramCounter, InlineContext, &Displacement, Symbol))
+					{
+						FCStringAnsi::Strncpy(SymbolInfo.FunctionName, "[Inline Frame] ", FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
+						FCStringAnsi::Strncat(SymbolInfo.FunctionName, Symbol->Name, FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
+						FCStringAnsi::Strncat(SymbolInfo.FunctionName, "()", FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
+
+						SymbolInfo.OffsetInModule = ProgramCounter - Symbol->ModBase;
+
+						IMAGEHLP_LINE64 Line{ 0 };
+						Line.SizeOfStruct = sizeof(IMAGEHLP_LINE64);
+						if (SymGetLineFromInlineContext(ProcessHandle, ProgramCounter, InlineContext, 0, (::DWORD*)&SymbolInfo.SymbolDisplacement, &Line))
+						{
+							SymbolInfo.LineNumber = Line.LineNumber;
+							FCStringAnsi::Strncpy(SymbolInfo.Filename, Line.FileName, FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
+							Callback(SymbolInfo);
+						}
+					}
+				}
+			}
+		}
 	}
-}
-
-UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::ProgramCounterToSymbolInfoEx(uint64 ProgramCounter, FProgramCounterSymbolInfoEx& out_SymbolInfo)
-{
-	UE::TUniqueLock GlobalLock(GStackWalkingLock);
-
-#if ON_DEMAND_SYMBOL_LOADING
-	// Load symbols for the module
-	bool bShouldReloadModuleMissingDebugSymbols = !FPlatformProperties::IsMonolithicBuild() && FPlatformStackWalk::WantsDetailedCallstacksInNonMonolithicBuilds();
-	LoadSymbolsForModuleByAddress(ProgramCounter, GetSymbolSearchPath(), bShouldReloadModuleMissingDebugSymbols);
-#endif
-
-	// Set the program counter.
-	out_SymbolInfo.ProgramCounter = ProgramCounter;
-
-	uint32 LastError = 0;
-	HANDLE ProcessHandle = GProcessHandle;
-
-	// Initialize symbol.
-	ANSICHAR SymbolBuffer[sizeof(SYMBOL_INFO) + FProgramCounterSymbolInfo::MAX_NAME_LENGTH] = { 0 };
-	SYMBOL_INFO* Symbol = (SYMBOL_INFO*)SymbolBuffer;
-	Symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
-	Symbol->MaxNameLen = FProgramCounterSymbolInfo::MAX_NAME_LENGTH;
 
 	// Get function name.
-	ANSICHAR FunctionName[FProgramCounterSymbolInfo::MAX_NAME_LENGTH] = { 0 };
 	if (SymFromAddr(ProcessHandle, ProgramCounter, nullptr, Symbol))
 	{
 		// Skip any funky chars in the beginning of a function name.
@@ -560,47 +539,38 @@ UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::ProgramCounterToSymbolIn
 		{
 			Offset++;
 		}
+		
+		SymbolInfo.OffsetInModule = ProgramCounter - Symbol->ModBase;
 
 		// Write out function name.
-		FCStringAnsi::Strncpy(FunctionName, Symbol->Name + Offset, FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
-		FCStringAnsi::Strncat(FunctionName, "()", FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
-		out_SymbolInfo.FunctionName = ANSI_TO_TCHAR(FunctionName);
-	}
-	else
-	{
-		// No symbol found for this address.
-		LastError = GetLastError();
+		FCStringAnsi::Strncpy(SymbolInfo.FunctionName, Symbol->Name + Offset, FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
+		FCStringAnsi::Strncat(SymbolInfo.FunctionName, "()", FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
 	}
 
 	// Get filename and line number.
-	ANSICHAR Filename[FProgramCounterSymbolInfo::MAX_NAME_LENGTH] = { 0 };
-	IMAGEHLP_LINE64	ImageHelpLine = { 0 };
+	IMAGEHLP_LINE64	ImageHelpLine = {0};
 	ImageHelpLine.SizeOfStruct = sizeof(ImageHelpLine);
-	if (SymGetLineFromAddr64(ProcessHandle, ProgramCounter, (::DWORD*) & out_SymbolInfo.SymbolDisplacement, &ImageHelpLine))
+	if (SymGetLineFromAddr64(ProcessHandle, ProgramCounter, (::DWORD*)&SymbolInfo.SymbolDisplacement, &ImageHelpLine))
 	{
-		FCStringAnsi::Strncpy(Filename, ImageHelpLine.FileName, FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
-		out_SymbolInfo.Filename = ANSI_TO_TCHAR(Filename);
-		out_SymbolInfo.LineNumber = ImageHelpLine.LineNumber;
-	}
-	else
-	{
-		LastError = GetLastError();
+		FCStringAnsi::Strncpy(SymbolInfo.Filename, ImageHelpLine.FileName, FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
+		SymbolInfo.LineNumber = ImageHelpLine.LineNumber;
 	}
 
-	// Get module name.
-	ANSICHAR ModuleName[FProgramCounterSymbolInfo::MAX_NAME_LENGTH] = { 0 };
-	IMAGEHLP_MODULE64 ImageHelpModule = { 0 };
-	ImageHelpModule.SizeOfStruct = sizeof(ImageHelpModule);
-	if (SymGetModuleInfo64(ProcessHandle, ProgramCounter, &ImageHelpModule))
-	{
-		// Write out module information.
-		FCStringAnsi::Strncpy(ModuleName, ImageHelpModule.ImageName, FProgramCounterSymbolInfo::MAX_NAME_LENGTH);
-		out_SymbolInfo.ModuleName = ANSI_TO_TCHAR(ModuleName);
-	}
-	else
-	{
-		LastError = GetLastError();
-	}
+	Callback(SymbolInfo);
+}
+
+UE_AUTORTFM_ALWAYS_OPEN void FWindowsPlatformStackWalk::ProgramCounterToSymbolInfoEx(uint64 ProgramCounter, FProgramCounterSymbolInfoEx& OutSymbolInfoEx)
+{
+	FProgramCounterSymbolInfo SymbolInfo;
+	ProgramCounterToSymbolInfo(ProgramCounter, SymbolInfo);
+
+	OutSymbolInfoEx.ProgramCounter = ProgramCounter;
+	OutSymbolInfoEx.LineNumber = SymbolInfo.LineNumber;
+	OutSymbolInfoEx.SymbolDisplacement = SymbolInfo.SymbolDisplacement;
+	OutSymbolInfoEx.OffsetInModule = SymbolInfo.OffsetInModule;
+	OutSymbolInfoEx.FunctionName = StringCast<TCHAR, FProgramCounterSymbolInfo::MAX_NAME_LENGTH>(SymbolInfo.FunctionName);
+	OutSymbolInfoEx.ModuleName = StringCast<TCHAR, FProgramCounterSymbolInfo::MAX_NAME_LENGTH>(SymbolInfo.ModuleName);
+	OutSymbolInfoEx.Filename = StringCast<TCHAR, FProgramCounterSymbolInfo::MAX_NAME_LENGTH>(SymbolInfo.Filename);
 }
 
 /**

@@ -13,7 +13,7 @@
 // `TAtomic` is planned for deprecation. Please use `std::atomic`
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#define USE_DEPRECATED_TATOMIC 1
+#define USE_DEPRECATED_TATOMIC 0
 
 #if !defined(USE_DEPRECATED_TATOMIC)
 #define USE_DEPRECATED_TATOMIC 0
