@@ -349,6 +349,7 @@ private:
 #endif
 
 private:
+	void CheckHairStrandsUsage(int32 ElementIndex) const;
 	void DeleteDeferredHairGroupInstances();
 	void* InitializedResources;
 	class UMeshComponent* RegisteredMeshComponent;

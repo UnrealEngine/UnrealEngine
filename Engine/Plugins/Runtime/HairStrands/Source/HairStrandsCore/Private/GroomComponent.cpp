@@ -517,6 +517,7 @@ public:
 			if (IsHairStrandsEnabled(EHairStrandsShaderType::Strands, ShaderPlatform))
 			{
 				const int32 SlotIndex = Component->GroomAsset->GetMaterialIndex(Component->GroomAsset->GetHairGroupsRendering()[GroupIt].MaterialSlotName);
+				Component->CheckHairStrandsUsage(GetMaterialIndexWithFallback(SlotIndex));
 				const UMaterialInterface* Material = Component->GetMaterial(GetMaterialIndexWithFallback(SlotIndex), EHairGeometryType::Strands, true);
 				HairGroupMaterialProxies[GroupIt].Strands = Material ? Material->GetRenderProxy() : nullptr;
 			}
@@ -540,6 +541,7 @@ public:
 								break;
 							}
 						}
+						Component->CheckHairStrandsUsage(GetMaterialIndexWithFallback(SlotIndex));
 						const UMaterialInterface* Material = Component->GetMaterial(GetMaterialIndexWithFallback(SlotIndex), EHairGeometryType::Cards, true);
 						HairGroupMaterialProxies[GroupIt].Cards[CardsLODIndex] = Material ? Material->GetRenderProxy() : nullptr;
 					}
@@ -566,6 +568,7 @@ public:
 								break;
 							}
 						}
+						Component->CheckHairStrandsUsage(GetMaterialIndexWithFallback(SlotIndex));
 						const UMaterialInterface* Material = Component->GetMaterial(GetMaterialIndexWithFallback(SlotIndex), EHairGeometryType::Meshes, true);
 						HairGroupMaterialProxies[GroupIt].Meshes[MeshesLODIndex] = Material ? Material->GetRenderProxy() : nullptr;
 					}
@@ -2145,6 +2148,23 @@ FBoxSphereBounds UGroomComponent::CalcBounds(const FTransform& InLocalToWorld) c
 	Out.SphereRadius *= BoundsScale;
 
 	return Out;
+}
+
+void UGroomComponent::CheckHairStrandsUsage(int32 ElementIndex) const
+{
+	UMaterialInterface* OverrideMaterial = Super::GetMaterial(ElementIndex);
+	if (!OverrideMaterial && GroomAsset && ElementIndex < GroomAsset->GetHairGroupsMaterials().Num())
+	{
+		if (UMaterialInterface* Material = GroomAsset->GetHairGroupsMaterials()[ElementIndex].Material)
+		{
+			OverrideMaterial = Material;
+		}
+	}
+	const bool bValidUsage = OverrideMaterial && OverrideMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_HairStrands);
+	if(!OverrideMaterial || !bValidUsage)
+	{		
+		UE_CLOG(OverrideMaterial && !bValidUsage, LogHairStrands, Warning, TEXT("Material with missing usage flag was applied to hair strands %s"), *OverrideMaterial->GetPathName());
+	}
 }
 
 /* Return the material slot index corresponding to the material name */
