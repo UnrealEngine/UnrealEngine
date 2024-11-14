@@ -38,6 +38,7 @@ bool AMultiServerBeaconHost::InitHost()
 				NetDriver->Notify = this;
 				NetDriver->InitialConnectTimeout = BeaconConnectionInitialTimeout;
 				NetDriver->ConnectionTimeout = BeaconConnectionTimeout;
+				NetDriver->SetReplicateTransactionally(false);
 				return true;
 			}
 			else

@@ -2225,6 +2225,11 @@ public:
 	/** Called internally by channels to track how many hit net.QueuedBunchTimeFailsafeSeconds */
 	void AddQueuedBunchFailsafeChannel() { ++QueuedBunchFailsafeNumChannels; }
 
+	void SetReplicateTransactionally(bool bInReplicateTransactionally)
+	{
+		bReplicateTransactionally = bInReplicateTransactionally;
+	}
+
 protected:
 	
 	/** Stream of random numbers to be used by this instance of UNetDriver */
@@ -2359,4 +2364,6 @@ private:
 	/** Accumulated number of channels that hit the net.QueuedBunchTimeFailsafeSeconds this frame */
 	uint32 QueuedBunchFailsafeNumChannels = 0;
 
+	/** When using remote objects with UE_WITH_REMOTE_OBJECT_HANDLE, determines whether or not property replication happens within a transaction */
+	bool bReplicateTransactionally = true;
 };
