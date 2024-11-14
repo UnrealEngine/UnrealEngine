@@ -3065,11 +3065,19 @@ FToolMenuEntry CreateScalabilitySubmenu()
 				ScalabilitySubmenu.SetShowInToolbarTopLevel(TAttribute<bool>::Create(&UE::UnrealEd::IsScalabilityWarningVisible
 				));
 
-				if (UE::UnrealEd::IsScalabilityWarningVisible())
-				{
-					ScalabilitySubmenu.StyleNameOverride = "ViewportToolbarWarning";
-					ScalabilitySubmenu.ToolBarData.ResizeParams.AllowClipping = false;
-				}
+				ScalabilitySubmenu.ToolBarData.ResizeParams.AllowClipping = TAttribute<bool>::CreateLambda(
+					[]() -> bool
+					{
+						return !UE::UnrealEd::IsScalabilityWarningVisible();
+					}
+				);
+
+				// We need the warning style when we've raised this entry to the top-level toolbar to draw
+				// attention to it. However, styles are not driven by an attribute, so they cannot be updated after an
+				// FToolMenuEntry has been created. Therefore we always apply the style instead because the style
+				// will not make this entry look different when it appears in a menu, but when it appears in a toolbar
+				// we get the desired warning effect.
+				ScalabilitySubmenu.StyleNameOverride = "ViewportToolbarWarning";
 			}
 		)
 	);
@@ -3206,11 +3214,6 @@ FToolMenuEntry CreateToggleRealtimeEntry()
 							if (TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeak.Pin())
 							{
 								EditorViewport->OnToggleRealtime();
-
-								// HACK: We unfortunately have to call UToolMenu::RefreshAllWidgets here to be able
-								// to dynamically set StyleNameOverride below and have that take effect. Without refreshing
-								// widgets, the style name is not applied because the UI has already been built.
-								UToolMenus::Get()->RefreshAllWidgets();
 							}
 						}
 					);
@@ -3309,14 +3312,29 @@ FToolMenuEntry CreateToggleRealtimeEntry()
 					));
 				}
 
-				if (const TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeak.Pin())
-				{
-					if (!EditorViewport->IsRealtime())
+				ToggleRealtime.ToolBarData.ResizeParams.AllowClipping = TAttribute<bool>::CreateLambda(
+					[EditorViewportWeak]() -> bool
 					{
-						ToggleRealtime.StyleNameOverride = "ViewportToolbarWarning";
-						ToggleRealtime.ToolBarData.ResizeParams.AllowClipping = false;
+						if (const TSharedPtr<SEditorViewport> EditorViewport = EditorViewportWeak.Pin())
+						{
+							// Don't allow this entry to be clipped from the toolbar when the viewport isn't realtime.
+							// This to avoid that the non-relatime-viewport warning is hidden as the toolbar is shrunk.
+							if (!EditorViewport->IsRealtime())
+							{
+								return false;
+							}
+						}
+
+						return true;
 					}
-				}
+				);
+
+				// We need the warning style when we've raised this entry to the top-level toolbar to draw
+				// attention to it. However, styles are not driven by an attribute, so they cannot be updated after an
+				// FToolMenuEntry has been created. Therefore we always apply the style instead because the style
+				// will not make this entry look different when it appears in a menu, but when it appears in a toolbar
+				// we get the desired warning effect.
+				ToggleRealtime.StyleNameOverride = "ViewportToolbarWarning";
 
 				InnerSection.AddEntry(ToggleRealtime);
 			}
