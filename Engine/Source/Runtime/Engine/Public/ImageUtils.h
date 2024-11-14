@@ -172,26 +172,29 @@ public:
 	ENGINE_API static bool GetTexture2DSourceImage(	UTexture2D* Texture, FImage & OutImage);
 
 	/**
-	 * Resizes the given image using a simple average filter and stores it in the destination array.  This version constrains aspect ratio.
+	 * Resizes the given image using FImageCore::ResizeImage.
+	 * Destination array will be emptied and resized.
 	 *
-	 * DEPRECATED do not use this, use FImageCore::ResizeImage instead
+	 * prefer FImageCore::ResizeImage instead.
+	 * prefer using FImage or FImageView not FColor arrays.
 	 *
 	 * @param SrcWidth				Source image width.
 	 * @param SrcHeight				Source image height.
 	 * @param SrcData				Source image data.
 	 * @param DstWidth				Destination image width.
 	 * @param DstHeight				Destination image height.
-	 * @param DstData				Destination image data.
-	 * @param bLinearSpace			Output in linear space instead of sRGB.
-	 * @param bForceOpaqueOutput	Always output 255 for the alpha channel.
+	 * @param DstData				Destination image data. (will be resized)
+	 * @param bLinearSpace			Convert linear to sRGB for gamma-correct resize.  If this is false source U8s are treated as linear.  Should usually be true.
+	 * @param bForceOpaqueOutput	Always output 255 for the alpha channel.  BEWARE defaults to true so alpha is killed by default.
 	 */
 	ENGINE_API static void ImageResize(int32 SrcWidth, int32 SrcHeight, const TArray<FColor> &SrcData,  int32 DstWidth, int32 DstHeight, TArray<FColor> &DstData, bool bLinearSpace, bool bForceOpaqueOutput=true);
 
 	/**
-	 * Resizes the given image using a simple average filter and stores it in the destination array.  This version constrains aspect ratio.
+	 * Resizes the given image using FImageCore::ResizeImage.
 	 * Accepts TArrayViews but requires that DstData be pre-sized appropriately
 	 *
-	 * DEPRECATED do not use this, use FImageCore::ResizeImage instead
+	 * prefer FImageCore::ResizeImage instead.
+	 * prefer using FImage or FImageView not FColor arrays.
 	 *
 	 * @param SrcWidth				Source image width.
 	 * @param SrcHeight				Source image height.
@@ -199,30 +202,33 @@ public:
 	 * @param DstWidth				Destination image width.
 	 * @param DstHeight				Destination image height.
 	 * @param DstData				Destination image data. (must already be sized to DstWidth*DstHeight)
-	 * @param bLinearSpace			Output in linear space instead of sRGB.
-	 * @param bForceOpaqueOutput	Always output 255 for the alpha channel.
+	 * @param bLinearSpace			Convert linear to sRGB for gamma-correct resize.  If this is false source U8s are treated as linear.  Should usually be true.
+	 * @param bForceOpaqueOutput	Always output 255 for the alpha channel.  BEWARE defaults to true so alpha is killed by default.
 	 */
 	ENGINE_API static void ImageResize(int32 SrcWidth, int32 SrcHeight, const TArrayView<const FColor> &SrcData, int32 DstWidth, int32 DstHeight, const TArrayView<FColor> &DstData, bool bLinearSpace, bool bForceOpaqueOutput=true);
 
 	/**
-	 * Resizes the given image using a simple average filter and stores it in the destination array.  This version constrains aspect ratio.
+	 * Resizes the given image using FImageCore::ResizeImage.
+	 * Destination array will be emptied and resized.
 	 *
-	 * DEPRECATED do not use this, use FImageCore::ResizeImage instead
+	 * prefer FImageCore::ResizeImage instead.
+	 * prefer using FImage or FImageView not FColor arrays.
 	 *
 	 * @param SrcWidth	Source image width.
 	 * @param SrcHeight	Source image height.
 	 * @param SrcData	Source image data.
 	 * @param DstWidth	Destination image width.
 	 * @param DstHeight Destination image height.
-	 * @param DstData	Destination image data.
+	 * @param DstData	Destination image data. (will be resized)
 	 */
 	ENGINE_API static void ImageResize(int32 SrcWidth, int32 SrcHeight, const TArray64<FLinearColor>& SrcData, int32 DstWidth, int32 DstHeight, TArray64<FLinearColor>& DstData);
 
 	/**
-	 * Resizes the given image using a simple average filter and stores it in the destination array.  This version constrains aspect ratio.
+	 * Resizes the given image using FImageCore::ResizeImage.
 	 * Accepts TArrayViews but requires that DstData be pre-sized appropriately
 	 *
-	 * DEPRECATED do not use this, use FImageCore::ResizeImage instead
+	 * prefer FImageCore::ResizeImage instead.
+	 * prefer using FImage or FImageView not FColor arrays.
 	 *
 	 * @param SrcWidth	Source image width.
 	 * @param SrcHeight	Source image height.
@@ -287,7 +293,6 @@ public:
 	 * @param SrcData			Raw image array.
 	 * @param DstData			compressed image array.
 	 *
-	 * DEPRECATED, avoid this, uses the bad image resize
 	 */
 	ENGINE_API static void CropAndScaleImage( int32 SrcWidth, int32 SrcHeight, int32 DesiredWidth, int32 DesiredHeight, const TArray<FColor> &SrcData, TArray<FColor> &DstData  );
 

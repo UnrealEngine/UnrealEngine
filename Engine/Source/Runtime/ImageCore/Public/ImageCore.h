@@ -267,7 +267,7 @@ struct FImageView : public FImageInfo
 	{
 	}
 
-	// Make an FImageView from an array of FColor pixels as BGRA8
+	// Make an FImageView pointing at an array of FColor pixels as BGRA8 (does not copy the input, points at it)
 	FImageView(const FColor * InColors,int32 InSizeX,int32 InSizeY,EGammaSpace InGammaSpace = EGammaSpace::sRGB)
 	{
 		RawData = (void *) InColors;
@@ -278,7 +278,7 @@ struct FImageView : public FImageInfo
 		GammaSpace = InGammaSpace; 
 	}
 	
-	// Make an FImageView from an array of FLinearColor pixels as RGBA32F
+	// Make an FImageView pointing at an array of FLinearColor pixels as RGBA32F (does not copy the input, points at it)
 	FImageView(const FLinearColor * InColors,int32 InSizeX,int32 InSizeY)
 	{
 		RawData = (void *) InColors;
@@ -289,7 +289,7 @@ struct FImageView : public FImageInfo
 		GammaSpace = EGammaSpace::Linear;
 	}
 	
-	// Make an FImageView from an array of FLinearColor pixels as RGBA16F
+	// Make an FImageView pointing at an array of FLinearColor pixels as RGBA16F (does not copy the input, points at it)
 	FImageView(const FFloat16Color * InColors,int32 InSizeX,int32 InSizeY)
 	{
 		RawData = (void *) InColors;
@@ -505,10 +505,7 @@ public:
 	 * Copies and resizes the image to a destination image with the specified size and format.
 	 * Resize is done using bilinear filtering; gamma correct (light linear) by converting through RGBA32F.
 	 *
-	 * DEPRECATED! Use ResizeImage() instead.
-	 * This function should only be used where legacy behavior must be maintained.
-	 *
-	 * ResizeTo has a bug a slight translation of the image.
+	 * legacy API, prefer ResizeImage
 	 *
 	 * @param DestImage - The destination image.
 	 * @param DestSizeX - Width of the resized image
@@ -924,10 +921,7 @@ IMAGECORE_API void SetAlphaOpaque(const FImageView & InImage);
 	* Copies and resizes the image to a destination image with the specified size and format.
 	* Resize is done using bilinear filtering; gamma correct (light linear) by converting through RGBA32F.
 	*
-	* DEPRECATED! Use ResizeImage() instead.
-	* This function should only be used where legacy behavior must be maintained.
-	*
-	* ResizeTo has a bug a slight translation of the image.
+	* legacy API, prefer ResizeImage
 	*
 	* @param DestImage - The destination image.
 	* @param DestSizeX - Width of the resized image
