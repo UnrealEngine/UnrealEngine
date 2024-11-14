@@ -46,7 +46,8 @@ int64 FTileDataTexture::GetMaxTileDataTextureResourceSize(int32 InVoxelMemSize)
 		if (GSVTStreamingReservedResourcesMemoryLimit > 0)
 		{
 			constexpr int64 OneMiB = 1024LL * 1024LL;
-			MaxStreamingPoolResourceSize = FMath::Min(MaxStreamingPoolResourceSize, (int64)GSVTStreamingReservedResourcesMemoryLimit) * OneMiB;
+			const int64 ReservedResourcesMemoryLimit = FMath::Min((int64)GSVTStreamingReservedResourcesMemoryLimit, INT64_MAX / OneMiB) * OneMiB;
+			MaxStreamingPoolResourceSize = FMath::Min(MaxStreamingPoolResourceSize, ReservedResourcesMemoryLimit);
 		}
 	}
 	return MaxStreamingPoolResourceSize;
