@@ -245,6 +245,22 @@ void DecodeStencil_{ParameterName}(in float2 ScreenUV, in bool bApplyViewportOff
 }
 #endif
 
+void DecodePartialDepth_{ParameterName}(in float2 ScreenUV, in bool bApplyViewportOffset, out bool IsValid, out float OutValue)
+{
+	ScreenUV = ApplyViewportOffset_{ParameterName}(ScreenUV, bApplyViewportOffset);
+#if NDIGBUFFER_HAS_GBUFFER
+	IsValid = true;
+	OutValue = ConvertFromDeviceZ(Texture2DSampleLevel(SceneTexturesStruct.ScenePartialDepthTexture, SceneTexturesStruct_ScenePartialDepthTextureSampler, ScreenUV, 0).r);
+#elif NDIGBUFFER_IS_MOBILE
+	IsValid = true;
+	OutValue = ConvertFromDeviceZ(Texture2DSampleLevel(MobileSceneTextures.ScenePartialDepthTexture, MobileSceneTextures.ScenePartialDepthTextureSampler, ScreenUV, 0).r);
+#else
+	IsValid = false;
+	OutValue = 0;
+#endif
+}
+
+
 void DecodeCustomDepth_{ParameterName}(in float2 ScreenUV, in bool bApplyViewportOffset, out bool IsValid, out float OutValue)
 {
 #if NDIGBUFFER_HAS_GBUFFER
