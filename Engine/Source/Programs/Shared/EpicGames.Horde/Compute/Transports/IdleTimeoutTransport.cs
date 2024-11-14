@@ -67,7 +67,10 @@ public class IdleTimeoutTransport : ComputeTransport
 	}
 
 	/// <inheritdoc/>
-	public override ValueTask MarkCompleteAsync(CancellationToken cancellationToken) => new ValueTask();
+	public override ValueTask MarkCompleteAsync(CancellationToken cancellationToken)
+	{
+		return _inner.MarkCompleteAsync(cancellationToken);
+	}
 
 	/// <summary>
 	/// Start a loop monitoring activity on the inner transport
