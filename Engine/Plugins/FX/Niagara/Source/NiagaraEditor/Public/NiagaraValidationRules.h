@@ -98,6 +98,22 @@ public:
 	virtual void CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const override;
 };
 
+/** This validation rule ensures that emitters do not use events. */
+UCLASS(Category = "Validation", DisplayName = "No Events")
+class UNiagaraValidationRule_NoEvents : public UNiagaraValidationRule
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = Validation)
+	ENiagaraValidationSeverity Severity = ENiagaraValidationSeverity::Warning;
+
+	UPROPERTY(EditAnywhere, Category = Validation)
+	FNiagaraPlatformSet Platforms;
+
+	virtual void CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults) const override;
+};
+
 /** This validation rule ensures that GPU emitters have fixed bounds set. */
 UCLASS(Category = "Validation", DisplayName = "Fixed GPU Bounds Set")
 class UNiagaraValidationRule_FixedGPUBoundsSet : public UNiagaraValidationRule

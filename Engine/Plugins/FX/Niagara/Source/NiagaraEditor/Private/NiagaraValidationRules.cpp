@@ -370,6 +370,39 @@ void UNiagaraValidationRule_NoWarmupTime::CheckValidity(const FNiagaraValidation
 	}
 }
 
+void UNiagaraValidationRule_NoEvents::CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& OutResults)  const
+{
+	TArray<TSharedRef<FNiagaraEmitterHandleViewModel>> EmitterHandleViewModels = Context.ViewModel->GetEmitterHandleViewModels();
+	for (TSharedRef<FNiagaraEmitterHandleViewModel> EmitterHandleModel : EmitterHandleViewModels)
+	{
+		FNiagaraEmitterHandle* EmitterHandle = EmitterHandleModel.Get().GetEmitterHandle();
+		if (!EmitterHandle->GetIsEnabled())
+		{
+			continue;
+		}
+
+		FVersionedNiagaraEmitterData* EmitterData = EmitterHandleModel.Get().GetEmitterHandle()->GetEmitterData();
+		if (EmitterData->GetEventHandlers().Num() == 0)
+		{
+			continue;
+		}
+
+		TArray<FNiagaraPlatformSetConflictInfo> Conflicts = NiagaraValidation::GatherPlatformSetConflicts(&Platforms, &EmitterData->Platforms);
+		if (Conflicts.Num() == 0)
+		{
+			continue;
+		}
+		
+		const FString PlatformConflicts = NiagaraValidation::GetPlatformConflictsString(Conflicts);
+
+		FNiagaraValidationResult& Result = OutResults.AddDefaulted_GetRef();
+		Result.Severity = Severity;
+		Result.SummaryText = LOCTEXT("NoEventsSummary", "Events are not allowed.");
+		Result.Description = FText::Format(LOCTEXT("NoEventsDesc", "Events are not allowed on '{0}'."), FText::FromString(PlatformConflicts));
+		Result.SourceObject = NiagaraValidation::GetStackEntry<UNiagaraStackEmitterPropertiesItem>(EmitterHandleModel.Get().GetEmitterStackViewModel());
+	}
+}
+
 void UNiagaraValidationRule_FixedGPUBoundsSet::CheckValidity(const FNiagaraValidationContext& Context, TArray<FNiagaraValidationResult>& Results)  const
 {
 	// if the system has fixed bounds set then it overrides the emitter settings
