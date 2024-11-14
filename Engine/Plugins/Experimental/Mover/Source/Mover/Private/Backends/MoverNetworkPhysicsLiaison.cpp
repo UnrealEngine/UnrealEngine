@@ -1061,7 +1061,14 @@ void UMoverNetworkPhysicsLiaisonComponent::OnPreSimulate_Internal(const FPhysics
 	float TargetDeltaFacing = FMath::DegreesToRadians(Remainder.Yaw);
 	if (TickParams.DeltaTimeSeconds > UE_SMALL_NUMBER)
 	{
-		CharacterParticle->SetW((TargetDeltaFacing / TickParams.DeltaTimeSeconds) * Chaos::FVec3::ZAxisVector);
+		if (CommonMovementSettings->bShouldRemainVertical)
+		{
+			CharacterParticle->SetW((TargetDeltaFacing / TickParams.DeltaTimeSeconds) * Chaos::FVec3::ZAxisVector);
+		}
+		else
+		{
+			CharacterParticle->SetW(Remainder.Quaternion().ToRotationVector() / TickParams.DeltaTimeSeconds);
+		}
 	}
 
 	// Update the constraint data based on the floor result
