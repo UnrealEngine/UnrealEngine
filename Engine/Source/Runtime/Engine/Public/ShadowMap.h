@@ -35,15 +35,16 @@ struct FQuantizedSignedDistanceFieldShadowSample
 	{
 		if (Index == 0)
 		{
-			return Distance / 255.0f;
+			return Distance * (1.f / 255.0f);
 		}
 		else
 		{
 			checkSlow(Index == 1);
-			return PenumbraSize / 255.0f;
+			return PenumbraSize * (1.f / 255.0f);
 		}
 	}
-
+	
+	// this is not a correct U8 quantizer (should round, not trunc); see below for correct version
 	void SetFilterableComponent(float InComponent, int32 Index)
 	{
 		if (Index == 0)
@@ -56,6 +57,24 @@ struct FQuantizedSignedDistanceFieldShadowSample
 			PenumbraSize = (uint8)FMath::Clamp<int32>(FMath::TruncToInt(InComponent * 255.0f), 0, 255);
 		}
 	}
+
+	#if 0
+	// correct quantizer; needs to be tested to make sure other biases aren't compensating for the error
+	void SetFilterableComponent(float InComponent, int32 Index)
+	{
+		uint8 Quantized = FColor::QuantizeUNormFloatTo8(InComponent);
+
+		if (Index == 0)
+		{
+			Distance = Quantized;
+		}
+		else
+		{
+			checkSlow(Index == 1);
+			PenumbraSize = Quantized;
+		}
+	}
+	#endif
 
 	/** Equality operator */
 	bool operator==(const FQuantizedSignedDistanceFieldShadowSample& RHS) const
