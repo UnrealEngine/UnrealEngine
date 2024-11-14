@@ -177,7 +177,7 @@ void UMovieSceneMediaTrack::TickOutput()
 }
 
 
-/* UMovieScenePropertyTrack interface
+/* UMovieSceneTrack interface
  *****************************************************************************/
 
 void UMovieSceneMediaTrack::AddSection(UMovieSceneSection& Section)

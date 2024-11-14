@@ -58,7 +58,7 @@ public:
 
 public:
 
-	//~ UMovieScenePropertyTrack interface
+	//~ UMovieSceneTrack interface
 
 	virtual void AddSection(UMovieSceneSection& Section) override;
 	virtual bool SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const override;
