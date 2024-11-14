@@ -12,6 +12,7 @@
 #include "InputCoreTypes.h"
 #include "UObject/WeakObjectPtr.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GameplayTagContainer.h"
 #include "Misc/FrameValue.h"
 #include "CommonUIActionRouterBase.generated.h"
 
@@ -196,6 +197,7 @@ private:
 	const UCommonInputActionDomainTable* GetActionDomainTable() const;
 	bool ProcessInputOnActionDomains(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent) const;
 	EProcessHoldActionResult ProcessHoldInputOnActionDomains(ECommonInputMode ActiveInputMode, FKey Key, EInputEvent InputEvent) const;
+	FGameplayTagContainer GetGameplayTagsForInputMode(const ECommonInputMode Mode) const;
 
 	struct FPendingWidgetRegistration
 	{

@@ -11,6 +11,7 @@
 #include "Engine/Console.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "EnhancedInputSubsystems.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
 #include "Framework/Commands/InputBindingManager.h"
@@ -19,6 +20,7 @@
 #include "Input/CommonUIInputSettings.h"
 #include "Input/UIActionBinding.h"
 #include "Input/UIActionRouterTypes.h"
+#include "NativeGameplayTags.h"
 #include "Slate/SGameLayerManager.h"
 #include "Slate/SObjectWidget.h"
 #include "TimerManager.h"
@@ -78,6 +80,11 @@ static FAutoConsoleVariableRef CVarCheckGameViewportClientValid(
 	TEXT("CommonUI.Debug.CheckGameViewportClientValid"),
 	bCheckGameViewportClientValid,
 	TEXT("Log error when CommonUI is used without the current game viewport deriving from CommonGameViewportClient."));
+
+//////////////////////////////////////////////////////////////////////////
+
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_InputModeGame, "InputMode.Game");
+UE_DEFINE_GAMEPLAY_TAG_STATIC(TAG_InputModeMenu, "InputMode.Menu");
 
 //////////////////////////////////////////////////////////////////////////
 
@@ -930,6 +937,26 @@ EProcessHoldActionResult UCommonUIActionRouterBase::ProcessHoldInputOnActionDoma
 	return HoldActionResult;
 }
 
+FGameplayTagContainer UCommonUIActionRouterBase::GetGameplayTagsForInputMode(const ECommonInputMode Mode) const
+{
+	FGameplayTagContainer Tags;
+	
+	switch (Mode)
+	{
+	case ECommonInputMode::Game:
+		Tags.AddTag(TAG_InputModeGame);
+
+	case ECommonInputMode::Menu:
+		Tags.AddTag(TAG_InputModeMenu);
+
+	case ECommonInputMode::All:
+		Tags.AddTag(TAG_InputModeGame);
+		Tags.AddTag(TAG_InputModeMenu);
+	}
+
+	return Tags;
+}
+
 void UCommonUIActionRouterBase::ProcessRebuiltWidgets()
 {
 	// Begin by organizing all of the widgets that need nodes according to their direct parent
@@ -1611,6 +1638,11 @@ void UCommonUIActionRouterBase::ApplyUIInputConfig(const FUIInputConfig& NewConf
 
 		if (PreviousInputMode != NewConfig.GetInputMode())
 		{
+			if (UEnhancedInputLocalPlayerSubsystem* IE = LocalPlayer.GetSubsystem<UEnhancedInputLocalPlayerSubsystem>())
+			{
+				IE->RemoveTagsFromInputMode(GetGameplayTagsForInputMode(PreviousInputMode));
+				IE->AppendTagsToInputMode(GetGameplayTagsForInputMode(NewConfig.GetInputMode()));
+			}
 			OnActiveInputModeChanged().Broadcast(NewConfig.GetInputMode());
 		}
 
