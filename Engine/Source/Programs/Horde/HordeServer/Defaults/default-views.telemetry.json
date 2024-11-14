@@ -78,6 +78,14 @@
 					"defaults": [
 						"Development"
 					]
+				},
+				{
+					"name": "Project",
+					"group": "ProjectName"
+				},
+				{
+					"name": "Hardware_Platform",
+					"group": "Hardware_Platform"
 				}
 			],
 			"categories": [
@@ -215,6 +223,38 @@
 							"metrics": [
 								{
 									"id": "core-loading-user-timetopie"
+								}
+							]
+						}
+					]
+				},
+				{
+					"name": "Memory",
+					"charts": [
+						{
+							"name": "Memory By System",
+							"display": "Value",
+							"metrics": [
+								{
+									"id": "core-memory-llm-systems"
+								}
+							]
+						},
+						{
+							"name": "Memory By AssetClass",
+							"display": "Value",
+							"metrics": [
+								{
+									"id": "core-memory-llm-assetclasses"
+								}
+							]
+						},
+						{
+							"name": "Memory By Asset",
+							"display": "Value",
+							"metrics": [
+								{
+									"id": "core-memory-llm-assets"
 								}
 							]
 						}
