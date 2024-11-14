@@ -578,6 +578,51 @@ void FStateTreeViewModel::GetSubTrees(TArray<TWeakObjectPtr<UStateTreeState>>& O
 	}
 }
 
+void FStateTreeViewModel::GetLinkStates(FGuid StateID, TArray<FGuid>& LinkingIn, TArray<FGuid>& LinkedOut) const
+{
+	const UStateTreeState* State = GetStateByID(StateID);
+	if (State == nullptr)
+	{
+		return;
+	}
+
+	if (UStateTreeEditorData* TreeData = TreeDataWeak.Get())
+	{
+		TreeData->VisitHierarchy([&LinkingIn, &LinkedOut, StateID = State->ID](UStateTreeState& State, UStateTreeState* ParentState)
+			{
+				if (State.ID == StateID)
+				{
+					return EStateTreeVisitor::Continue;
+				}
+				if (State.Type == EStateTreeStateType::Linked && StateID == State.LinkedSubtree.ID)
+				{
+					LinkingIn.AddUnique(State.ID);
+				}
+				else
+				{
+					for (const FStateTreeTransition& Transition : State.Transitions)
+					{
+						if (Transition.State.ID == StateID)
+						{
+							LinkingIn.AddUnique(State.ID);
+						}
+					}
+				}
+				return EStateTreeVisitor::Continue;
+			});
+
+		if (State->Type == EStateTreeStateType::Linked)
+		{
+			LinkedOut.AddUnique(State->LinkedSubtree.ID);
+		}
+
+		for (const FStateTreeTransition& Transition : State->Transitions)
+		{
+			LinkedOut.AddUnique(Transition.State.ID);
+		}
+	}
+}
+
 void FStateTreeViewModel::PostUndo(bool bSuccess)
 {
 	// TODO: see if we can narrow this down.

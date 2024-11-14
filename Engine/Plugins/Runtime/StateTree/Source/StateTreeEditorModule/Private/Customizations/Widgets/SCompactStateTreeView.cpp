@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SCompactStateTreeView.h"
 
@@ -16,12 +16,17 @@
 
 TMap<FObjectKey, SCompactStateTreeView::FStateExpansionState> SCompactStateTreeView::StateExpansionStates;
 
-SCompactStateTreeView::SCompactStateTreeView()
+FSlateColor SCompactStateTreeView::FStateTreeStateItem::GetBorderColor() const
 {
-}
+	if (LinkState == ELinkState::LinkState_None)
+	{
+		return FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
+	}
 
-SCompactStateTreeView::~SCompactStateTreeView()
-{
+	static const FName NAME_LinkingIn = "Colors.StateLinkingIn";
+	static const FName NAME_StateLinkedOut = "Colors.StateLinkedOut";
+	const FName ColorName = (LinkState & ELinkState::LinkState_LinkingIn) != 0 ? NAME_LinkingIn : NAME_StateLinkedOut;
+	return FStateTreeEditorStyle::Get().GetColor(ColorName);
 }
 
 void SCompactStateTreeView::Construct(const SCompactStateTreeView::FArguments& InArgs, TSharedPtr<FStateTreeViewModel> InViewModel)
@@ -30,6 +35,7 @@ void SCompactStateTreeView::Construct(const SCompactStateTreeView::FArguments& I
 	WeakStateTreeEditorData = InArgs._StateTreeEditorData;
 	bSubtreesOnly = InArgs._SubtreesOnly;
 	bSelectableStatesOnly = InArgs._SelectableStatesOnly;
+	bShowLinkedStates = InArgs._ShowLinkedStates;
 	OnSelectionChanged = InArgs._OnSelectionChanged;
 	OnContextMenuOpening = InArgs._OnContextMenuOpening;
 	
@@ -97,12 +103,12 @@ void SCompactStateTreeView::SetSelection(TConstArrayView<FGuid> Selection)
 	{
 		return;
 	}
-	
+
 	if (bIsSettingSelection)
 	{
 		return;
 	}
-	
+
 	TArray<TSharedPtr<FStateTreeStateItem>> SelectedStates;
 	FindStatesByIDRecursive(FilteredRootItem, Selection, SelectedStates);
 
@@ -111,12 +117,61 @@ void SCompactStateTreeView::SetSelection(TConstArrayView<FGuid> Selection)
 	StateItemTree->ClearSelection();
 	StateItemTree->SetItemSelection(SelectedStates, true);
 
+	if (bShowLinkedStates)
+	{
+		ResetLinkedStates();
+
+		// Find the Linked items
+		TArray<FGuid> LinkingIn;
+		TArray<FGuid> LinkedOut;
+		for (TSharedPtr<FStateTreeStateItem>& StateItem : SelectedStates)
+		{
+			StateTreeViewModel->GetLinkStates(StateItem->StateID, LinkingIn, LinkedOut);
+		}
+
+		// Set the outline
+		{
+			TArray<TSharedPtr<FStateTreeStateItem>> FoundStates;
+			FoundStates.Reserve(LinkingIn.Num());
+			FindStatesByIDRecursive(FilteredRootItem, LinkingIn, FoundStates);
+
+			for (TSharedPtr<FStateTreeStateItem> Item : FoundStates)
+			{
+				PreviousLinkedStates.Add(Item);
+				Item->LinkState |= FStateTreeStateItem::LinkState_LinkingIn;
+			}
+		}
+		{
+			TArray<TSharedPtr<FStateTreeStateItem>> FoundStates;
+			FoundStates.Reserve(LinkedOut.Num());
+			FindStatesByIDRecursive(FilteredRootItem, LinkedOut, FoundStates);
+
+			for (TSharedPtr<FStateTreeStateItem> Item : FoundStates)
+			{
+				PreviousLinkedStates.AddUnique(Item);
+				Item->LinkState |= FStateTreeStateItem::LinkState_LinkedOut;
+			}
+		}
+	}
+
 	if (SelectedStates.Num() == 1)
 	{
 		StateItemTree->RequestScrollIntoView(SelectedStates[0]);	
 	}
 
 	bIsSettingSelection = false;
+}
+
+void SCompactStateTreeView::ResetLinkedStates()
+{
+	for (TWeakPtr<FStateTreeStateItem>& PreviousLinkedState : PreviousLinkedStates)
+	{
+		if (TSharedPtr<FStateTreeStateItem> Pin = PreviousLinkedState.Pin())
+		{
+			Pin->LinkState = FStateTreeStateItem::LinkState_None;
+		}
+	}
+	PreviousLinkedStates.Reset();
 }
 
 TArray<FGuid> SCompactStateTreeView::GetSelection() const
@@ -291,7 +346,11 @@ TSharedRef<ITableRow> SCompactStateTreeView::GenerateStateItemRow(TSharedPtr<FSt
 		.OnCanAcceptDrop(this, &SCompactStateTreeView::HandleCanAcceptDrop)
 		.OnAcceptDrop(this, &SCompactStateTreeView::HandleAcceptDrop)
 		[
-			Container
+			SNew(SBorder)
+			.BorderBackgroundColor(Item.Get(), &FStateTreeStateItem::GetBorderColor)
+			[
+				Container
+			]
 		];
 }
 
@@ -378,6 +437,8 @@ void SCompactStateTreeView::UpdateFilteredRoot(bool bRestoreSelection)
 	{
 		Selection = GetSelection();
 	}
+
+	ResetLinkedStates();
 
 	if (FilterStrings.IsEmpty())
 	{

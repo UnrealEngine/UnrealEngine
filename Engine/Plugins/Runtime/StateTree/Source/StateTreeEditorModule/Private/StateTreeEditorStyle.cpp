@@ -419,6 +419,10 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 		Set("StateTreeEditor.Flags.Tick", new IMAGE_BRUSH_SVG("Icons/Tick", CoreStyleConstants::Icon16x16));
 		Set("StateTreeEditor.Flags.TickOnEvent", new IMAGE_BRUSH_SVG("Icons/TickEvent", CoreStyleConstants::Icon16x16));
 	}
+	{
+		Set("Colors.StateLinkingIn", FLinearColor::Yellow);
+		Set("Colors.StateLinkedOut", FLinearColor::Green);
+	}
 }
 
 void FStateTreeEditorStyle::Register()

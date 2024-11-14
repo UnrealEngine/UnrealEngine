@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SStateTreeOutliner.h"
 
@@ -54,6 +54,7 @@ void SStateTreeOutliner::Construct(const FArguments& InArgs, TSharedRef<FStateTr
 		.StateTreeEditorData(StateTreeViewModel->GetStateTreeEditorData())
 		.OnSelectionChanged(this, &SStateTreeOutliner::HandleTreeViewSelectionChanged)
 		.OnContextMenuOpening(this, &SStateTreeOutliner::HandleContextMenuOpening)
+		.ShowLinkedStates(true)
 	];
 	
 	CommandList = InCommandList;
