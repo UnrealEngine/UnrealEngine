@@ -471,7 +471,6 @@ FSubstrateData SubstrateConvertLegacyMaterialStatic(
 	const float3 Ones = float3(1, 1, 1);
 
 	// We need to make sure a few values are safe for the transformations into slab input we do.
-	Emissive = max(Emissive, 0.0f.xxx);
 	Metallic = saturate(Metallic);
 	ThinTranslucentTransmittanceColor = saturate(ThinTranslucentTransmittanceColor);
 	ThinTranslucentSurfaceCoverage = saturate(ThinTranslucentSurfaceCoverage);
