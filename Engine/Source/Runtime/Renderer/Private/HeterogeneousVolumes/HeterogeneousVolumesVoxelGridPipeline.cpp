@@ -3280,7 +3280,7 @@ namespace HeterogeneousVolumes {
 		FSceneViewState* ViewState
 	)
 	{
-		if (ViewState)
+		if (ViewState && ShouldCompositeHeterogeneousVolumesWithTranslucency())
 		{
 			return ViewState->AdaptiveVolumetricCameraMapUniformBuffer;
 		}
