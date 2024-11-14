@@ -6,12 +6,18 @@
 #include "Framework/Commands/InputChord.h"
 #include "Internationalization/Text.h"
 #include "Templates/Function.h"
+#include "RayTracingVisualizationData.h"
 #include "Styling/AppStyle.h"
 #include "EditorViewportClient.h"
 
-#define LOCTEXT_NAMESPACE "RayTracingDebugVisualizationMenuCommands"
+int32 GRayTracingVisualizeOther = 0;
+static FAutoConsoleVariableRef CVarRayTracingVisualizeOther(
+	TEXT("r.RayTracing.Visualize.Other"),
+	GRayTracingVisualizeOther,
+	TEXT("Include 'Other' visualization modes in the in-editor 'Ray Tracing Debug' drop down menu.")
+);
 
-TArray<FText> FRayTracingDebugVisualizationMenuCommands::RayTracingDebugModeNames;
+#define LOCTEXT_NAMESPACE "RayTracingDebugVisualizationMenuCommands"
 
 FRayTracingDebugVisualizationMenuCommands::FRayTracingDebugVisualizationMenuCommands()
 	: TCommands<FRayTracingDebugVisualizationMenuCommands>
@@ -26,112 +32,108 @@ FRayTracingDebugVisualizationMenuCommands::FRayTracingDebugVisualizationMenuComm
 
 void FRayTracingDebugVisualizationMenuCommands::BuildCommandMap()
 {
-	RayTracingDebugVisualizationCommands.Empty();
-	CreateRayTracingDebugVisualizationCommands();
-}
+	const FRayTracingVisualizationData& VisualizationData = GetRayTracingVisualizationData();
+	const FRayTracingVisualizationData::TModeMap& ModeMap = VisualizationData.GetModeMap();
 
-void FRayTracingDebugVisualizationMenuCommands::CreateRayTracingDebugVisualizationCommands()
-{
-	bool bRayTracingShadersSupported = FDataDrivenShaderPlatformInfo::GetSupportsRayTracingShaders(GMaxRHIShaderPlatform);
-	
-	// always supported (as long as either inline RT or RT shaders work)
-	RayTracingDebugModeNames.Add(LOCTEXT("Barycentrics", "Barycentrics"));
-	if (bRayTracingShadersSupported)
+	CommandMap.Empty();
+	for (FRayTracingVisualizationData::TModeMap::TConstIterator It = ModeMap.CreateConstIterator(); It; ++It)
 	{
-		// runs basic lighting calculations on hits
-		RayTracingDebugModeNames.Add(LOCTEXT("PrimaryRays", "PrimaryRays"));
+		const FRayTracingVisualizationData::FModeRecord& Entry = It.Value();
 
-		// all of these fields reflect entries in the payload which require running a CHS
-		RayTracingDebugModeNames.Add(LOCTEXT("Radiance", "Radiance"));
-		RayTracingDebugModeNames.Add(LOCTEXT("World Normal", "World Normal"));
-		RayTracingDebugModeNames.Add(LOCTEXT("BaseColor", "BaseColor"));
-		RayTracingDebugModeNames.Add(LOCTEXT("DiffuseColor", "DiffuseColor"));
-		RayTracingDebugModeNames.Add(LOCTEXT("SpecularColor", "SpecularColor"));
-		RayTracingDebugModeNames.Add(LOCTEXT("Opacity", "Opacity"));
-		RayTracingDebugModeNames.Add(LOCTEXT("Metallic", "Metallic"));
-		RayTracingDebugModeNames.Add(LOCTEXT("Specular", "Specular"));
-		RayTracingDebugModeNames.Add(LOCTEXT("Roughness", "Roughness"));
-		RayTracingDebugModeNames.Add(LOCTEXT("Ior", "Ior"));
-		RayTracingDebugModeNames.Add(LOCTEXT("ShadingModelID", "ShadingModelID"));
-		RayTracingDebugModeNames.Add(LOCTEXT("BlendingMode", "BlendingMode"));
-		RayTracingDebugModeNames.Add(LOCTEXT("PrimitiveLightingChannelMask", "PrimitiveLightingChannelMask"));
-		RayTracingDebugModeNames.Add(LOCTEXT("CustomData", "CustomData"));
-		RayTracingDebugModeNames.Add(LOCTEXT("GBufferAO", "GBufferAO"));
-		RayTracingDebugModeNames.Add(LOCTEXT("IndirectIrradiance", "IndirectIrradiance"));
-		RayTracingDebugModeNames.Add(LOCTEXT("World Position", "World Position"));
-		RayTracingDebugModeNames.Add(LOCTEXT("HitKind", "HitKind"));
-		RayTracingDebugModeNames.Add(LOCTEXT("World Tangent", "World Tangent"));
-		RayTracingDebugModeNames.Add(LOCTEXT("Anisotropy", "Anisotropy"));
-
-		// debugging the geometry itself
-		RayTracingDebugModeNames.Add(LOCTEXT("Instances", "Instances"));
-		RayTracingDebugModeNames.Add(LOCTEXT("Instance Overlap", "Instance Overlap"));
-		RayTracingDebugModeNames.Add(LOCTEXT("Triangle Hit Count", "Triangle Hit Count"));
-		RayTracingDebugModeNames.Add(LOCTEXT("Hit Count Per Instance", "Hit Count Per Instance"));
-	
-		if (GRHISupportsShaderTimestamp)
+		if (Entry.bHiddenInEditor)
 		{
-			RayTracingDebugModeNames.Add(LOCTEXT("Performance", "Performance"));
+			continue;
 		}
-	
-		RayTracingDebugModeNames.Add(LOCTEXT("Triangles", "Triangles"));
-		RayTracingDebugModeNames.Add(LOCTEXT("FarField", "FarField"));
-		RayTracingDebugModeNames.Add(LOCTEXT("Dynamic Instances", "Dynamic Instances"));
-		RayTracingDebugModeNames.Add(LOCTEXT("Proxy Type", "Proxy Type"));
-		RayTracingDebugModeNames.Add(LOCTEXT("Picker", "Picker"));
-		RayTracingDebugModeNames.Add(LOCTEXT("Light Grid Occupancy", "Light Grid Occupancy"));
-		if (Substrate::IsSubstrateEnabled())
-		{
-			RayTracingDebugModeNames.Emplace(LOCTEXT("Subtrate Material Properties", "Subtrate Material Properties"));
-		}
-	}
-	for ( int32 RayTracingDebugIndex = 0; RayTracingDebugIndex < RayTracingDebugModeNames.Num(); ++RayTracingDebugIndex)
-	{
-		const FText CommandNameText = RayTracingDebugModeNames[RayTracingDebugIndex];
-		const FName CommandName = FName(*CommandNameText.ToString());
 
-		FRayTracingDebugVisualizationRecord Record;
-		Record.Index = RayTracingDebugIndex;
-		Record.Name = CommandName;
-		Record.Command = FUICommandInfoDecl(this->AsShared(), CommandName, CommandNameText, CommandNameText)
+		FVisualizationRecord& Record = CommandMap.Add(Entry.ModeName, FVisualizationRecord());
+		Record.Name = Entry.ModeName;
+		Record.Command = FUICommandInfoDecl(
+			this->AsShared(),
+			Entry.ModeName,
+			Entry.ModeText,
+			Entry.ModeDesc)
 			.UserInterfaceType(EUserInterfaceActionType::RadioButton)
-			.DefaultChord(FInputChord());
+			.DefaultChord(FInputChord()
+			);
 
-		RayTracingDebugVisualizationCommands.Add(Record);
+		switch (Entry.ModeType)
+		{
+		case FRayTracingVisualizationData::FModeType::Overview:
+			Record.Type = FVisualizationType::Overview;
+			break;
+
+		default:
+		case FRayTracingVisualizationData::FModeType::Standard:
+			Record.Type = FVisualizationType::Standard;
+			break;
+
+		case FRayTracingVisualizationData::FModeType::Performance:
+			Record.Type = FVisualizationType::Performance;
+			break;
+
+		case FRayTracingVisualizationData::FModeType::Other:
+			Record.Type = FVisualizationType::Other;
+			break;
+		}
 	}
-}
-
-bool FRayTracingDebugVisualizationMenuCommands::DebugModeShouldBeTonemapped(const FName& RayTracingDebugModeName)
-{
-	static TArray<FName> TonemappedRayTracingDebugVisualizationModes;
-	if (TonemappedRayTracingDebugVisualizationModes.Num() == 0)
-	{
-		TonemappedRayTracingDebugVisualizationModes.Add(*LOCTEXT("PrimaryRays", "PrimaryRays").ToString());
-		TonemappedRayTracingDebugVisualizationModes.Add(*LOCTEXT("Radiance", "Radiance").ToString());
-		TonemappedRayTracingDebugVisualizationModes.Add(*LOCTEXT("IndirectIrradiance", "IndirectIrradiance").ToString());
-	}
-
-	return TonemappedRayTracingDebugVisualizationModes.Contains(RayTracingDebugModeName);
 }
 
 void FRayTracingDebugVisualizationMenuCommands::BuildVisualisationSubMenu(FMenuBuilder& Menu)
 {
-	const FRayTracingDebugVisualizationMenuCommands& Commands = FRayTracingDebugVisualizationMenuCommands::Get();
+	const bool bShowOther = GRayTracingVisualizeOther != 0;
 
-	Menu.BeginSection("RayTracingDebugVisualizationMode", LOCTEXT( "RayTracingDebugVisualizationHeader", "Ray Tracing Debug Viewmodes" ) );
-	Commands.AddRayTracingDebugVisualizationCommandsToMenu(Menu);
-	Menu.EndSection();
+	const FRayTracingDebugVisualizationMenuCommands& Commands = FRayTracingDebugVisualizationMenuCommands::Get();
+	if (Commands.IsPopulated())
+	{
+
+		{
+			Commands.AddCommandTypeToMenu(Menu, FVisualizationType::Overview);
+		}
+
+		{
+			Menu.BeginSection("LevelViewportRayTracingVisualizationGeneral", LOCTEXT("RayTracingVisualizationGeneral", "General"));
+			Commands.AddCommandTypeToMenu(Menu, FVisualizationType::Standard);
+			Menu.EndSection();
+		}
+
+		{
+			Menu.BeginSection("LevelViewportRayTracingVisualizationPerformance", LOCTEXT("RayTracingVisualizationPerformance", "Performance"));
+			Commands.AddCommandTypeToMenu(Menu, FVisualizationType::Performance);
+			Menu.EndSection();
+		}
+
+		if (bShowOther)
+		{
+			Menu.BeginSection("LevelViewportRayTracingVisualizationOther", LOCTEXT("RayTracingVisualizationOther", "Other"));
+			Commands.AddCommandTypeToMenu(Menu, FVisualizationType::Other);
+			Menu.EndSection();
+		}
+
+		Menu.EndSection();
+	}
 }
 
-void FRayTracingDebugVisualizationMenuCommands::AddRayTracingDebugVisualizationCommandsToMenu(FMenuBuilder& Menu) const
+bool FRayTracingDebugVisualizationMenuCommands::AddCommandTypeToMenu(FMenuBuilder& Menu, const FVisualizationType Type) const
 {
-	check(RayTracingDebugVisualizationCommands.Num() > 0);
+	bool bAddedCommands = false;
 
-	for (FRayTracingDebugVisualizationRecord Record : RayTracingDebugVisualizationCommands)
+	const TVisualizationModeCommandMap& Commands = CommandMap;
+	for (TCommandConstIterator It = CreateCommandConstIterator(); It; ++It)
 	{
-		FText InName = FText::FromString(Record.Name.GetPlainNameString());
-		Menu.AddMenuEntry(Record.Command, NAME_None, InName);
+		const FVisualizationRecord& Record = It.Value();
+		if (Record.Type == Type)
+		{
+			Menu.AddMenuEntry(Record.Command, NAME_None, Record.Command->GetLabel());
+			bAddedCommands = true;
+		}
 	}
+
+	return bAddedCommands;
+}
+
+FRayTracingDebugVisualizationMenuCommands::TCommandConstIterator FRayTracingDebugVisualizationMenuCommands::CreateCommandConstIterator() const
+{
+	return CommandMap.CreateConstIterator();
 }
 
 void FRayTracingDebugVisualizationMenuCommands::RegisterCommands()
@@ -142,13 +144,15 @@ void FRayTracingDebugVisualizationMenuCommands::RegisterCommands()
 void FRayTracingDebugVisualizationMenuCommands::BindCommands(FUICommandList& CommandList, const TSharedPtr<FEditorViewportClient>& Client) const
 {
 	// Map Buffer visualization mode actions
-	for (FRayTracingDebugVisualizationRecord Record : RayTracingDebugVisualizationCommands)
+	for (FRayTracingDebugVisualizationMenuCommands::TCommandConstIterator It = FRayTracingDebugVisualizationMenuCommands::Get().CreateCommandConstIterator(); It; ++It)
 	{
+		const FRayTracingDebugVisualizationMenuCommands::FVisualizationRecord& Record = It.Value();
 		CommandList.MapAction(
 			Record.Command,
 			FExecuteAction::CreateStatic(&FRayTracingDebugVisualizationMenuCommands::ChangeRayTracingDebugVisualizationMode, Client.ToWeakPtr(), Record.Name),
 			FCanExecuteAction(),
-			FIsActionChecked::CreateStatic(&FRayTracingDebugVisualizationMenuCommands::IsRayTracingDebugVisualizationModeSelected, Client.ToWeakPtr(), Record.Name));
+			FIsActionChecked::CreateStatic(&FRayTracingDebugVisualizationMenuCommands::IsRayTracingDebugVisualizationModeSelected, Client.ToWeakPtr(), Record.Name)
+		);
 	}
 }
 

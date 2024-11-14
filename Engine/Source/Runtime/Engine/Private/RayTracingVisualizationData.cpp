@@ -1,0 +1,154 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "RayTracingVisualizationData.h"
+
+#include "RaytracingDebugDefinitions.h"
+#include "RenderUtils.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "RHIGlobals.h"
+
+#define LOCTEXT_NAMESPACE "FRayTracingVisualizationData"
+
+static FRayTracingVisualizationData GRayTracingVisualizationData;
+
+void FRayTracingVisualizationData::Initialize()
+{
+	UE::TScopeLock Lock(Mutex);
+	if (!bIsInitialized)
+	{
+		const bool bRayTracingShadersSupported = FDataDrivenShaderPlatformInfo::GetSupportsRayTracingShaders(GMaxRHIShaderPlatform);
+
+		// always supported (as long as either inline RT or RT shaders work)
+		AddVisualizationMode(TEXT("Barycentrics"), LOCTEXT("Barycentrics", "Barycentrics"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_BARYCENTRICS, false);
+
+		if (bRayTracingShadersSupported)
+		{
+			// runs basic lighting calculations on hits
+			AddVisualizationMode(TEXT("PrimaryRays"), LOCTEXT("PrimaryRays", "Primary Rays"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_PRIMARY_RAYS, true);
+
+			// all of these fields reflect entries in the payload which require running a CHS
+			AddVisualizationMode(TEXT("Radiance"), LOCTEXT("Radiance", "Radiance"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_RADIANCE, true);
+			AddVisualizationMode(TEXT("WorldNormal"), LOCTEXT("WorldNormal", "World Normal"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_WORLD_NORMAL, false);
+			AddVisualizationMode(TEXT("BaseColor"), LOCTEXT("BaseColor", "Base Color"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_BASE_COLOR, false);
+			AddVisualizationMode(TEXT("DiffuseColor"), LOCTEXT("DiffuseColor", "Diffuse Color"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_DIFFUSE_COLOR, false);
+			AddVisualizationMode(TEXT("SpecularColor"), LOCTEXT("SpecularColor", "Specular Color"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_SPECULAR_COLOR, false);
+			AddVisualizationMode(TEXT("Opacity"), LOCTEXT("Opacity", "Opacity"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_OPACITY, false);
+			AddVisualizationMode(TEXT("Metallic"), LOCTEXT("Metallic", "Metallic"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_METALLIC, false);
+			AddVisualizationMode(TEXT("Specular"), LOCTEXT("Specular", "Specular"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_SPECULAR, false);
+			AddVisualizationMode(TEXT("Roughness"), LOCTEXT("Roughness", "Roughness"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_ROUGHNESS, false);
+			AddVisualizationMode(TEXT("Ior"), LOCTEXT("Ior", "Ior"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_IOR, false);
+			AddVisualizationMode(TEXT("ShadingModelID"), LOCTEXT("ShadingModelID", "Shading Model ID"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_SHADING_MODEL, false);
+			AddVisualizationMode(TEXT("BlendingMode"), LOCTEXT("BlendingMode", "Blending Mode"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_BLENDING_MODE, false);
+			AddVisualizationMode(TEXT("PrimitiveLightingChannelMask"), LOCTEXT("PrimitiveLightingChannelMask", "Primitive Lighting Channel Mask"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_LIGHTING_CHANNEL_MASK, false);
+			AddVisualizationMode(TEXT("CustomData"), LOCTEXT("CustomData", "Custom Data"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_CUSTOM_DATA, false);
+			AddVisualizationMode(TEXT("GBufferAO"), LOCTEXT("GBufferAO", "GBuffer AO"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_GBUFFER_AO, false);
+			AddVisualizationMode(TEXT("IndirectIrradiance"), LOCTEXT("IndirectIrradiance", "Indirect Irradiance"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_INDIRECT_IRRADIANCE, true);
+			AddVisualizationMode(TEXT("WorldPosition"), LOCTEXT("WorldPosition", "World Position"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_WORLD_POSITION, false);
+			AddVisualizationMode(TEXT("HitKind"), LOCTEXT("HitKind", "Hit Kind"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_HITKIND, false);
+			AddVisualizationMode(TEXT("WorldTangent"), LOCTEXT("WorldTangent", "World Tangent"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_WORLD_TANGENT, false);
+			AddVisualizationMode(TEXT("Anisotropy"), LOCTEXT("Anisotropy", "Anisotropy"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_ANISOTROPY, false);
+
+			// debugging the geometry itself
+			AddVisualizationMode(TEXT("Instances"), LOCTEXT("Instances", "Instances"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_INSTANCES, false);
+			AddVisualizationMode(TEXT("Triangles"), LOCTEXT("Triangles", "Triangles"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_TRIANGLES, false);
+			AddVisualizationMode(TEXT("FarField"), LOCTEXT("FarField", "Far Field"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_FAR_FIELD, false);
+			AddVisualizationMode(TEXT("DynamicInstances"), LOCTEXT("DynamicInstances", "Dynamic Instances"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_DYNAMIC_INSTANCES, false);
+			AddVisualizationMode(TEXT("ProxyType"), LOCTEXT("ProxyType", "Proxy Type"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_PROXY_TYPE, false);
+			AddVisualizationMode(TEXT("Picker"), LOCTEXT("Picker", "Picker"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_PICKER, false);
+			AddVisualizationMode(TEXT("LightGridOccupancy"), LOCTEXT("LightGridOccupancy", "Light Grid Occupancy"), FModeType::Standard, RAY_TRACING_DEBUG_VIZ_LIGHT_GRID_COUNT, false);
+
+			// performance
+			AddVisualizationMode(TEXT("InstanceOverlap"), LOCTEXT("InstanceOverlap", "Instance Overlap"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_INSTANCE_OVERLAP, false);
+			AddVisualizationMode(TEXT("TriangleHitCount"), LOCTEXT("TriangleHitCount", "Triangle Hit Count"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRIANGLE_HITCOUNT, false);
+			AddVisualizationMode(TEXT("HitCountPerInstance"), LOCTEXT("HitCountPerInstance", "Hit Count Per Instance"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_HITCOUNT_PER_INSTANCE, false);
+
+			if (GRHISupportsShaderTimestamp)
+			{
+				AddVisualizationMode(TEXT("Performance"), LOCTEXT("Performance", "Performance"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_PERFORMANCE, false);
+			}
+
+			AddVisualizationMode(TEXT("Traversal Node"), LOCTEXT("TraversalNode", "Traversal Node"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_NODE, false, /*bHiddenInEditor*/ true);
+			AddVisualizationMode(TEXT("Traversal Cluster"), LOCTEXT("TraversalCluster", "Traversal Cluster"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_CLUSTER, false, /*bHiddenInEditor*/ true);
+			AddVisualizationMode(TEXT("Traversal Triangle"), LOCTEXT("TraversalTriangle", "Traversal Triangle"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_TRIANGLE, false, /*bHiddenInEditor*/ true);
+			AddVisualizationMode(TEXT("Traversal All"), LOCTEXT("TraversalAll", "Traversal All"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_ALL, false, /*bHiddenInEditor*/ true);
+			AddVisualizationMode(TEXT("Traversal Statistics"), LOCTEXT("TraversalStatistics", "Traversal Statistics"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_STATISTICS, false, /*bHiddenInEditor*/ true);
+
+			if (Substrate::IsSubstrateEnabled())
+			{
+				AddVisualizationMode(TEXT("SubtrateMaterialProperties"), LOCTEXT("SubtrateMaterialProperties", "Subtrate Material Properties"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA, false);
+			}
+		}
+
+		bIsInitialized = true;
+	}
+}
+
+void FRayTracingVisualizationData::AddVisualizationMode(
+	const TCHAR* ModeString,
+	const FText& ModeText,
+	const FModeType ModeType,
+	int32 ModeID,
+	bool bTonemapped,
+	bool bHiddenInEditor
+)
+{
+	const FName ModeName = FName(ModeString);
+
+	FModeRecord& Record	= ModeMap.Emplace(ModeName);
+	Record.ModeString			= FString(ModeString);
+	Record.ModeName				= ModeName;
+	Record.ModeText				= ModeText;
+	Record.ModeDesc				= FText::GetEmpty();
+	Record.ModeType				= ModeType;
+	Record.ModeID				= ModeID;
+	Record.bTonemapped			= bTonemapped;
+	Record.bHiddenInEditor		= bHiddenInEditor;
+}
+
+FText FRayTracingVisualizationData::GetModeDisplayName(const FName& InModeName) const
+{
+	if (const FModeRecord* Record = ModeMap.Find(InModeName))
+	{
+		return Record->ModeText;
+	}
+	else
+	{
+		return FText::GetEmpty();
+	}
+}
+
+int32 FRayTracingVisualizationData::GetModeID(const FName& InModeName) const
+{
+	if (const FModeRecord* Record = ModeMap.Find(InModeName))
+	{
+		return Record->ModeID;
+	}
+	else
+	{
+		return INDEX_NONE;
+	}
+}
+
+bool FRayTracingVisualizationData::GetModeTonemapped(const FName& InModeName) const
+{
+	if (const FModeRecord* Record = ModeMap.Find(InModeName))
+	{
+		return Record->bTonemapped;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+FRayTracingVisualizationData& GetRayTracingVisualizationData()
+{
+	if (!GRayTracingVisualizationData.IsInitialized())
+	{
+		GRayTracingVisualizationData.Initialize();
+	}
+
+	return GRayTracingVisualizationData;
+}
+
+#undef LOCTEXT_NAMESPACE
