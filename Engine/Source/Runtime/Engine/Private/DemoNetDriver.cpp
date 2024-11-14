@@ -32,6 +32,8 @@
 #include "Engine/ChildConnection.h"
 #include "Net/ReplayPlaylistTracker.h"
 #include "Net/NetworkGranularMemoryLogging.h"
+#include "HAL/LowLevelMemStats.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DemoNetDriver)
 
@@ -3487,7 +3489,13 @@ void UDemoNetDriver::RespawnNecessaryNetStartupActors(TArray<AActor*>& SpawnedAc
 			Actor->MarkComponentsRenderStateDirty();
 
 			// BeginPlay
-			Actor->PostNetInit();
+			{
+				LLM_SCOPE_BYNAME(TEXT("UObject/NetworkPostInit"));
+				LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetPackage(), ELLMTagSet::Assets);
+				LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetClass(), ELLMTagSet::AssetClasses);
+				UE_TRACE_METADATA_SCOPE_ASSET(Actor, Actor->GetClass());
+				Actor->PostNetInit();
+			}
 
 			// Call actor rep notifies
 			if (RepLayout.IsValid() && ReceivingRepState)

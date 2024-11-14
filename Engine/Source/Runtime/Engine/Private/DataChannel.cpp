@@ -21,6 +21,7 @@
 #include "Net/Core/Misc/GuidReferences.h"
 #include "Net/Core/NetCoreModule.h"
 #include "Net/Core/Connection/NetEnums.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectIterator.h"
 #include "EngineStats.h"
 #include "Engine/Engine.h"
@@ -41,6 +42,7 @@
 #include "HAL/LowLevelMemStats.h"
 #include "Net/NetPing.h"
 #include "PacketHandler.h"
+#include "ProfilingDebugging/AssetMetadataTrace.h"
 
 #if UE_NET_REPACTOR_NAME_DEBUG
 #include "Net/NetNameDebug.h"
@@ -3450,6 +3452,10 @@ void UActorChannel::ProcessBunch( FInBunch & Bunch )
 	if (Actor && bSpawnedNewActor)
 	{
 		SCOPE_CYCLE_COUNTER(Stat_PostNetInit);
+		LLM_SCOPE_BYNAME(TEXT("UObject/NetworkPostInit"));
+		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetPackage(), ELLMTagSet::Assets);
+		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetClass(), ELLMTagSet::AssetClasses);
+		UE_TRACE_METADATA_SCOPE_ASSET(Actor, Actor->GetClass());
 		Actor->PostNetInit();
 	}
 }

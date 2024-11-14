@@ -475,6 +475,10 @@ void UNetActorFactory::PostInit(const FPostInitContext& Context)
 	if (Context.Handle.IsDynamic())
 	{
 		AActor* Actor = CastChecked<AActor>(Context.Instance);
+		LLM_SCOPE_BYNAME(TEXT("UObject/NetworkPostInit"));
+		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetPackage(), ELLMTagSet::Assets);
+		LLM_SCOPE_DYNAMIC_STAT_OBJECTPATH(Actor->GetClass(), ELLMTagSet::AssetClasses);
+		UE_TRACE_METADATA_SCOPE_ASSET(Actor, Actor->GetClass());
 		Actor->PostNetInit();
 	}
 }
