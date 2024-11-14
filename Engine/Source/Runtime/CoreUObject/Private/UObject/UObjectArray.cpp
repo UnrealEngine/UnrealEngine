@@ -181,8 +181,6 @@ void FUObjectArray::CloseDisregardForGC()
 			{
 				UE_LOG(LogUObjectArray, Log, TEXT("%i objects are not in the root set, but can never be destroyed because they are in the DisregardForGC set."), NumAlwaysLoadedObjects - NumRootObjects);
 			}
-
-			GUObjectAllocator.BootMessage();
 		}
 	}
 

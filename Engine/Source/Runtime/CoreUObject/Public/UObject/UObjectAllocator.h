@@ -26,7 +26,8 @@ public:
 	/**
 	 * Prints a debugf message to allow tuning
 	 */
-	COREUOBJECT_API void BootMessage();
+	UE_DEPRECATED(5.6, "BootMessage is obsolete now")
+	COREUOBJECT_API void BootMessage() {}
 
 	/**
 	 * Disables allocation of objects from the persistend allocator

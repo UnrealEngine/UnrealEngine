@@ -5,14 +5,7 @@
 
 CORE_API FPersistentLinearAllocatorExtends GPersistentLinearAllocatorExtends;
 
-static struct FInitializer
-{
-	FInitializer()
-	{
-		GPersistentLinearAllocatorExtends.Address = (uint64)GetPersistentLinearAllocator().GetBasePointer();
-		GPersistentLinearAllocatorExtends.Size = (uint64)GetPersistentLinearAllocator().GetReservedMemorySize();
-	}
-} Initializer;
+static constexpr SIZE_T LinearAllocatorBlockSize = 64 * 1024;
 
 
 #if UE_ENABLE_LINEAR_VIRTUAL_ALLOCATOR
@@ -20,6 +13,16 @@ static struct FInitializer
 #include "CoreGlobals.h"
 #include "Misc/ScopeLock.h"
 #include "HAL/LowLevelMemTracker.h"
+
+struct FPersistentLinearAllocator : public FLinearAllocator
+{
+	FPersistentLinearAllocator(SIZE_T ReserveMemorySize)
+		: FLinearAllocator(ReserveMemorySize)
+	{
+		GPersistentLinearAllocatorExtends.Address = (uint64)VirtualMemory.GetVirtualPointer();
+		GPersistentLinearAllocatorExtends.Size = (uint64)Reserved;
+	}
+};
 
 FLinearAllocator::FLinearAllocator(SIZE_T ReserveMemorySize)
 	: Reserved(ReserveMemorySize)
@@ -29,22 +32,19 @@ FLinearAllocator::FLinearAllocator(SIZE_T ReserveMemorySize)
 		VirtualMemory = VirtualMemory.AllocateVirtual(ReserveMemorySize);
 		if (!VirtualMemory.GetVirtualPointer())
 		{
-			UE_LOG(LogMemory, Warning, TEXT("LinearVirtualMemoryAllocator failed to reserve %u MB and will default to FMemory::Malloc instead"), ReserveMemorySize / 1024 / 1024);
+			UE_LOG(LogMemory, Warning, TEXT("LinearAllocator failed to reserve %u MB and will default to FMemory::Malloc instead"), ReserveMemorySize / 1024 / 1024);
 			Reserved = 0;
 		}
 	}
 	else
 	{
 #if PLATFORM_IOS || PLATFORM_TVOS
-		UE_LOG(LogMemory, Warning, TEXT("LinearVirtualMemoryAllocator requires com.apple.developer.kernel.extended-virtual-addressing entitlement to work"));
+		UE_LOG(LogMemory, Warning, TEXT("LinearAllocator requires com.apple.developer.kernel.extended-virtual-addressing entitlement to work"));
 #else
-		UE_LOG(LogMemory, Warning, TEXT("This platform does not allow to allocate more virtual memory than there is physical memory. LinearVirtualMemoryAllocator will default to FMemory::Malloc instead"));
+		UE_LOG(LogMemory, Warning, TEXT("This platform does not allow to allocate more virtual memory than there is physical memory. LinearAllocator will default to FMemory::Malloc instead"));
 #endif
 		Reserved = 0;
 	}
-
-	GPersistentLinearAllocatorExtends.Address = (uint64)VirtualMemory.GetVirtualPointer();
-	GPersistentLinearAllocatorExtends.Size = (uint64)Reserved;
 }
 
 void* FLinearAllocator::Allocate(SIZE_T Size, uint32 Alignment)
@@ -61,18 +61,8 @@ void* FLinearAllocator::Allocate(SIZE_T Size, uint32 Alignment)
 				if (NewOffset > Committed)
 				{
 					LLM_PLATFORM_SCOPE(ELLMTag::FMalloc);
-					const size_t CommitGranularity = UE_USE_VERYLARGEPAGEALLOCATOR ? 2ul * 1024 * 1024 : 65536ul;
-					const SIZE_T ToCommit = Align(NewOffset - Committed, FMath::Max(VirtualMemory.GetCommitAlignment(), CommitGranularity));
-				#if UE_USE_VERYLARGEPAGEALLOCATOR
-					if (!VirtualMemory.Commit(Committed, ToCommit, false))
-					{
-						// do not try to use linear allocator anymore and fallback to FMemory::Malloc from now on
-						Reserved = Committed;
-						return FMemory::Malloc(Size, Alignment);
-					}
-				#else
+					const SIZE_T ToCommit = Align(NewOffset - Committed, FMath::Max((SIZE_T)VirtualMemory.GetCommitAlignment(), LinearAllocatorBlockSize));
 					VirtualMemory.Commit(Committed, ToCommit);
-				#endif
 					Committed += ToCommit;
 					LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, (uint8*)VirtualMemory.GetVirtualPointer() + CurrentOffset, ToCommit));
 				}
@@ -87,45 +77,13 @@ void* FLinearAllocator::Allocate(SIZE_T Size, uint32 Alignment)
 		}
 	}
 
-	ExceedsReservation.fetch_add(Size, std::memory_order_relaxed);
+	static bool bOnce = false;
+	if (!bOnce)
+	{
+		UE_LOG(LogMemory, Warning, TEXT("LinearAllocator exceeded %u MB it reserved. Please tune PersistentAllocatorReserveSizeMB setting in [MemoryPools] ini group. Falling back to FMemory::Malloc"), Reserved / 1024 / 1024);
+		bOnce = true;
+	}
 	return FMemory::Malloc(Size, Alignment);
-}
-
-void FLinearAllocator::PreAllocate(SIZE_T Size, uint32 Alignment)
-{
-	Alignment = FMath::Max(Alignment, 8u);
-
-	FScopeLock AutoLock(&Lock);
-	if (CanFit(Size, Alignment))
-	{
-		CurrentOffset = Align(CurrentOffset, Alignment);
-		const SIZE_T NewOffset = CurrentOffset + Size;
-		if (NewOffset > Committed)
-		{
-			const SIZE_T ToCommit = Align(NewOffset - Committed, VirtualMemory.GetCommitAlignment());
-			VirtualMemory.Commit(Committed, ToCommit);
-			Committed += ToCommit;
-		}
-	}
-}
-
-bool FLinearAllocator::TryDeallocate(void* Ptr, SIZE_T Size)
-{
-	if (ContainsPointer(Ptr))
-	{
-		FScopeLock AutoLock(&Lock);
-		if ((uint8*)Ptr + Size == (uint8*)VirtualMemory.GetVirtualPointer() + CurrentOffset)
-		{
-			LLM(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Default, Ptr, ELLMAllocType::FMalloc));
-			CurrentOffset -= Size;
-			return true;
-		}
-
-		return false;
-	}
-
-	FMemory::Free(Ptr);
-	return true;
 }
 
 bool FLinearAllocator::CanFit(SIZE_T Size, uint32 Alignment) const
@@ -133,10 +91,77 @@ bool FLinearAllocator::CanFit(SIZE_T Size, uint32 Alignment) const
 	return (Reserved - Align(CurrentOffset, Alignment)) >= Size;
 }
 
-FLinearAllocator& GetPersistentLinearAllocator()
+bool FLinearAllocator::ContainsPointer(const void* Ptr) const
 {
-	static FLinearAllocator GPersistentLinearAllocator(UE_PERSISTENT_ALLOCATOR_RESERVE_SIZE);
-	return GPersistentLinearAllocator;
+	return (uintptr_t)Ptr - (uintptr_t)VirtualMemory.GetVirtualPointer() < Reserved;
 }
 
+#else
+
+FLinearBlockAllocator::FLinearBlockAllocator(SIZE_T)
+{
+	AllocateNewBlock(LinearAllocatorBlockSize);
+	FirstHeader = CurrentHeader;
+}
+
+FLinearBlockAllocator::~FLinearBlockAllocator()
+{
+	while (FirstHeader)
+	{
+		FBlock* Next = FirstHeader->Next;
+		CurrentBlock = (uint8*)FirstHeader + sizeof(FBlock) - CurrentHeader->LinearAllocatorBlockSize;
+		FMemory::Free(CurrentBlock);
+		FirstHeader = Next;
+	}
+}
+
+void* FLinearBlockAllocator::Allocate(SIZE_T Size, uint32 Alignment)
+{
+	FScopeLock AutoLock(&Lock);
+	if (!CanFit(Size, Alignment))
+	{
+		//TODO: if Size >= BlockSize, allocate a new block and link it between curent and previous block
+		AllocateNewBlock(Size + sizeof(FBlock));
+	}
+
+	CurrentOffset = Align(CurrentOffset, Alignment);
+	uint8* Mem = &CurrentBlock[CurrentOffset];
+	CurrentOffset += Size;
+
+	return Mem;
+}
+
+void FLinearBlockAllocator::AllocateNewBlock(SIZE_T Size)
+{
+	Size = Align(Size, LinearAllocatorBlockSize);
+	FBlock* PreviousHeader = CurrentHeader;
+
+	CurrentBlock = (uint8*)FMemory::Malloc(Size);
+	CurrentHeader = (FBlock*)(CurrentBlock + Size - sizeof(FBlock));
+	CurrentHeader->Next = nullptr;
+	CurrentHeader->LinearAllocatorBlockSize = Size;
+
+	if (PreviousHeader)
+	{
+		PreviousHeader->Next = CurrentHeader;
+	}
+
+	CurrentOffset = 0;
+	CurrentBlockSize = Size - sizeof(FBlock);
+	TotalAllocated += Size;
+}
+
+bool FLinearBlockAllocator::CanFit(SIZE_T Size, uint32 Alignment) const
+{
+	return (CurrentBlockSize - Align(CurrentOffset, Alignment)) >= Size;
+}
+
+typedef FLinearBlockAllocator FPersistentLinearAllocator;
+
 #endif //~UE_ENABLE_LINEAR_VIRTUAL_ALLOCATOR
+
+FLinearAllocator& GetPersistentLinearAllocator()
+{
+	static FPersistentLinearAllocator GPersistentLinearAllocator(UE_PERSISTENT_ALLOCATOR_RESERVE_SIZE);
+	return GPersistentLinearAllocator;
+}

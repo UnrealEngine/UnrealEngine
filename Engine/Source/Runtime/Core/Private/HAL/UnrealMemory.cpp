@@ -677,14 +677,9 @@ void* FMemory::MallocPersistentAuxiliary(SIZE_T InSize, uint32 InAlignment)
 	return GetPersistentLinearAllocator().Allocate(InSize, InAlignment);
 }
 
-void FMemory::FreePersistentAuxiliary(void* InPtr)
-{
-	GetPersistentLinearAllocator().TryDeallocate(InPtr, 0);
-}
-
 bool FMemory::IsPersistentAuxiliaryActive()
 {
-	return GetPersistentLinearAllocator().IsInitialized();
+	return GPersistentLinearAllocatorExtends.Size != 0;
 }
 
 SIZE_T FMemory::GetUsedPersistentAuxiliary()
@@ -694,5 +689,5 @@ SIZE_T FMemory::GetUsedPersistentAuxiliary()
 
 
 #if !INLINE_FMEMORY_OPERATION && !PLATFORM_USES_FIXED_GMalloc_CLASS
-#include "HAL/FMemory.inl"
+#	include "HAL/FMemory.inl"
 #endif

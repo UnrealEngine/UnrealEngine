@@ -7,24 +7,10 @@
 #include "UObject/UObjectAllocator.h"
 #include "UObject/UObjectGlobals.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogUObjectAllocator, Log, All);
-
 /** Global UObjectBase allocator							*/
 COREUOBJECT_API FUObjectAllocator GUObjectAllocator;
 
 static bool GPersistentAllocatorIsDisabled = false;
-
-/**
- * Prints a debugf message to allow tuning
- */
-void FUObjectAllocator::BootMessage()
-{
-	const SIZE_T ExceedingSize = GetPersistentLinearAllocator().GetExceedingSize();
-	if (ExceedingSize > 0)
-	{
-		UE_LOG(LogUObjectAllocator, Warning, TEXT("Persistent memory pool exceeded by %u KB, please tune PersistentAllocatorReserveSizeMB setting in [MemoryPools] ini group."), ExceedingSize / 1024);
-	}
-}
 
 void FUObjectAllocator::DisablePersistentAllocator()
 {
