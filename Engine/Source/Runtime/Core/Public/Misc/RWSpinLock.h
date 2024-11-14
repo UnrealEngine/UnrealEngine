@@ -14,6 +14,7 @@ namespace UE
 	// WARNING: Should be used only for very short locks.
 	// Use with `TRWScopeLock`, `TWriteScopeLock` or `TReadScopeLock`.
 	// The SizeType template type dictates the space taken by the spinlock but also its maximum number of possible concurrent readers (i.e. 254 for uint8, etc...).
+	// Read locks support recursion. Write locks don't support recursion even if coming from the same thread currently owning the write lock.
 	template <typename SizeType = uint32>
 	class TRWSpinLock
 	{
