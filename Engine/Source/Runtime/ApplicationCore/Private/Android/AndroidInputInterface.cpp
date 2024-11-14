@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Android/AndroidInputInterface.h"
 #include "Android/AndroidJNI.h"
 #include "Android/AndroidApplication.h"
-#include "Android/AndroidInputInterface.h"
 #if USE_ANDROID_INPUT
 #include "Android/AndroidEventManager.h"
 //#include "AndroidInputDeviceMappings.h"
