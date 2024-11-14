@@ -2485,11 +2485,13 @@ void FVulkanPipelineStateCacheManager::TickLRU()
 	const int MaxEvictsPerTick = 5;
 	for(int i = 0 ; i<MaxEvictsPerTick; i++)
 	{
-		uint32 tid = FPlatformTLS::GetCurrentThreadId();
 		FVulkanRHIGraphicsPipelineStateLRUNode* Node = LRU.GetTail();
-		check(Node != 0);
-		TRefCountPtr<FVulkanRHIGraphicsPipelineState> PSO = Node->GetValue();
+		if (!Node)
+		{
+			return;
+		}
 
+		TRefCountPtr<FVulkanRHIGraphicsPipelineState> PSO = Node->GetValue();
 		bool bTimeToDie = PSO->LRUFrame + GVulkanPSOLRUEvictAfterUnusedFrames < GFrameNumberRenderThread;
 		if (bTimeToDie)
 		{
