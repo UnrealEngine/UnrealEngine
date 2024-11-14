@@ -10,6 +10,11 @@
 
 DEFINE_LOG_CATEGORY(LogKeyzoneSettings);
 
+FKeyzoneSettings::FKeyzoneSettings()
+{
+	Adsr.Target = EAdsrTarget::Volume;
+}
+
 FKeyzoneSettings::~FKeyzoneSettings()
 {
 	if (SoundWaveProxy && SoundWaveProxy->GetLoadingBehavior() == ESoundWaveLoadingBehavior::ForceInline)

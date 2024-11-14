@@ -88,7 +88,15 @@ bool FFusionVoice::AssignIDs(FFusionSampler* InSampler, const FKeyzoneSettings* 
 	MySampler = InSampler;
 	PitchShifter = Shifter;
 
-	AdsrVolume.UseSettings(&(MySampler->AdsrVolumeSettings));
+	if (InKeyZone->bOverrideAdsr)
+	{
+		AdsrVolume.UseSettings(&(InKeyZone->Adsr));
+	}
+	else
+	{
+		AdsrVolume.UseSettings(&(MySampler->AdsrVolumeSettings));
+	}
+	
 	AdsrAssignable.UseSettings(&(MySampler->AdsrAssignableSettings));
 	VelocityGain = 0.0f;
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "HarmonixDsp/Modulators/Settings/AdsrSettings.h"
 #include "HarmonixDsp/PannerDetails.h"
 #include "HarmonixDsp/StretcherAndPitchShifter.h"
 #include "HarmonixDsp/Streaming/TrackChannelInfo.h"
@@ -40,7 +41,7 @@ struct HARMONIXDSP_API FKeyzoneSettings
 
 	GENERATED_BODY()
 
-	FKeyzoneSettings() {}
+	FKeyzoneSettings();
 
 	FKeyzoneSettings(const FKeyzoneArgs& InArgs)
 	{
@@ -97,7 +98,13 @@ public:
 	uint8 Priority = 50;
 	
 	UPROPERTY(EditDefaultsOnly, Category="Settings")
-	FPannerDetails Pan;
+	FPannerDetails Pan;	
+
+	UPROPERTY(EditDefaultsOnly, Category="Settings")
+	bool bOverrideAdsr = false;
+	
+	UPROPERTY(EditDefaultsOnly, Category = "Settings", meta=(EditCondition="bOverrideAdsr", EditConditionHides=true))
+	FAdsrSettings Adsr;
 	
 	UPROPERTY(EditDefaultsOnly, Category="Settings", Meta = (UIMin = -100, UIMax = 100, ClampMin = -100, ClampMax = 100))
 	float FineTuneCents = 0.0f;
