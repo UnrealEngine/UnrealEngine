@@ -39,6 +39,11 @@ FKeyHandle FKeyHandle::Invalid()
 	return FKeyHandle(0);
 }
 
+bool FKeyHandle::IsValid() const
+{
+	return Index != 0;
+}
+
 void FKeyHandleMap::Initialize(TArrayView<const FKeyHandle> InKeyHandles)
 {
 	Empty(InKeyHandles.Num());

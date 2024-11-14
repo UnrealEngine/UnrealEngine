@@ -17,6 +17,10 @@ struct FKeyHandle
 
 	static ENGINE_API FKeyHandle Invalid();
 
+	ENGINE_API bool IsValid() const;
+
+	operator bool() const { return IsValid(); }
+
 	bool operator ==(const FKeyHandle& Other) const
 	{
 		return Index == Other.Index;

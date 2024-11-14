@@ -78,6 +78,7 @@ public:
 	TSharedPtr<FUICommandInfo> ToggleShowBufferedCurves;
 	TSharedPtr<FUICommandInfo> ToggleShowCurveEditorCurveToolTips;
 	TSharedPtr<FUICommandInfo> ToggleShowBars;
+	TSharedPtr<FUICommandInfo> ToggleShowValueIndicatorLines;
 
 	TSharedPtr<FUICommandInfo> SetRandomCurveColorsForSelected;
 	TSharedPtr<FUICommandInfo> SetCurveColorsForSelected;

@@ -94,6 +94,7 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE(FOnCustomColorsChanged);
 	DECLARE_MULTICAST_DELEGATE(FOnAxisSnappingChanged);
+	DECLARE_MULTICAST_DELEGATE(FOnShowValueIndicatorsChanged);
 
 	UCurveEditorSettings();
 
@@ -161,9 +162,10 @@ public:
 	
 	/** Gets the multicast delegate which is run whenever custom colors have changed. */
 	FOnCustomColorsChanged& GetOnCustomColorsChanged() { return OnCustomColorsChangedEvent; }
-
 	/** Gets the multicast delegate which is run whenever axis snapping has changed. */
 	FOnAxisSnappingChanged& GetOnAxisSnappingChanged() { return OnAxisSnappingChangedEvent; }
+	/** Gets the multicast delegate which is run whenever showing the value indicator lines has changed. */
+	FOnShowValueIndicatorsChanged& OnShowValueIndicatorsChanged() { return OnShowValueIndicatorsChangedEvent; }
 
 	/** Get custom color for space name. Parent and World are reserved names and will be used instead of the specified control name. */
 	TOptional<FLinearColor> GetSpaceSwitchColor(const FString& InControlName) const;
@@ -185,10 +187,10 @@ public:
 	/** Sets how sensitive the selection marquee should be when selecting points. */
 	void SetMarqueePointSensitivity(float InMarqueePointSensitivity);
 
-	/** Gets how sensitive the selection marquee should be when selecting points. */
-	float GetMaxNumHorizontalSelectionLinesPerCurve() const { return MaxNumHorizontalSelectionLinesPerCurve; }
-	/** Sets how sensitive the selection marquee should be when selecting points. */
-	void SetMaxNumHorizontalSelectionLinesPerCurve(float InValue);
+	/** @return Whether to draw a value indicator line for the minimum and maximum key in the selected key range. */
+	bool GetShowValueIndicators() const { return bShowValueIndicators; }
+	/** Sets whether to draw a value indicator line for the minimum and maximum key in the selected key range. */
+	void SetShowValueIndicators(bool bValue);
 
 protected:
 
@@ -254,10 +256,12 @@ protected:
 	UPROPERTY(config, EditAnywhere, Category = "Curve Editor", meta = (ClampMin = 0.0, ClampMax = 1.0))
 	float MarqueePointSensitivity = 0.45f;
 
-	UPROPERTY(config, EditAnywhere, Category = "Curve Editor", meta = (ClampMin = 0))
-	int32 MaxNumHorizontalSelectionLinesPerCurve = 1;
+	/** When you select a single curve, whether to draw a dotted line for the minimum and maximum key in the selected key range. */
+	UPROPERTY(config, EditAnywhere, Category = "Curve Editor")
+	bool bShowValueIndicators = true;
 
 private:
 	FOnCustomColorsChanged OnCustomColorsChangedEvent;
 	FOnAxisSnappingChanged OnAxisSnappingChangedEvent;
+	FOnShowValueIndicatorsChanged OnShowValueIndicatorsChangedEvent;
 };

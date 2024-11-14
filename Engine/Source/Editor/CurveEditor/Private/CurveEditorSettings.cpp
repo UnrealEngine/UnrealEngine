@@ -345,11 +345,12 @@ void UCurveEditorSettings::SetMarqueePointSensitivity(const float InMarqueePoint
 	}
 }
 
-void UCurveEditorSettings::SetMaxNumHorizontalSelectionLinesPerCurve(const float InValue)
+void UCurveEditorSettings::SetShowValueIndicators(bool bValue)
 {
-	if (InValue != MaxNumHorizontalSelectionLinesPerCurve)
+	if (bValue != bShowValueIndicators)
 	{
-		MaxNumHorizontalSelectionLinesPerCurve = InValue;
+		bShowValueIndicators = bValue;
+		OnShowValueIndicatorsChangedEvent.Broadcast();
 		SaveConfig();
 	}
 }

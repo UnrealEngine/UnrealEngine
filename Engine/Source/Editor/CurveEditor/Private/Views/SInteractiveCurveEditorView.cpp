@@ -2,8 +2,8 @@
 
 #include "Views/SInteractiveCurveEditorView.h"
 
+#include "Algo/AnyOf.h"
 #include "Algo/MaxElement.h"
-#include "Algo/RemoveIf.h"
 #include "Algo/Sort.h"
 #include "AnimatedRange.h"
 #include "Containers/ArrayView.h"
@@ -118,9 +118,13 @@ void SInteractiveCurveEditorView::Construct(const FArguments& InArgs, TWeakPtr<F
 	bAutoSize = InArgs._AutoSize;
 
 	WeakCurveEditor = InCurveEditor;
-	CachedValues.CachedTangentVisibility = InCurveEditor.Pin()->GetSettings()->GetTangentVisibility();
-
-	InCurveEditor.Pin()->OnActiveToolChangedDelegate.AddSP(this, &SInteractiveCurveEditorView::OnCurveEditorToolChanged);
+	{
+		TSharedPtr<FCurveEditor> CurveEditorPin = InCurveEditor.Pin();
+		check(CurveEditorPin);
+		CachedValues.CachedTangentVisibility = CurveEditorPin->GetSettings()->GetTangentVisibility();
+		CurveEditorPin->OnActiveToolChangedDelegate.AddSP(this, &SInteractiveCurveEditorView::OnCurveEditorToolChanged);
+		CurveEditorPin->GetSettings()->OnShowValueIndicatorsChanged().AddSP(this, &SInteractiveCurveEditorView::OnShowValueIndicatorsChanged);
+	}
 
 	TSharedRef<SDynamicToolTip> ToolTipWidget =
 		SNew(SDynamicToolTip)
@@ -247,7 +251,6 @@ void SInteractiveCurveEditorView::Tick(const FGeometry& AllottedGeometry, const 
 	if (bNeedsRefresh)
 	{
 		bNeedsRefresh = false;
-
 		RefreshRetainer();
 	}
 
@@ -274,7 +277,7 @@ void SInteractiveCurveEditorView::PaintView(const FPaintArgs& Args, const FGeome
 		DrawGridLines(CurveEditorRef, AllottedGeometry, OutDrawElements, BaseLayerId, DrawEffects);
 		DrawBufferedCurves(CurveEditorRef, AllottedGeometry, MyCullingRect, OutDrawElements, BaseLayerId, InWidgetStyle, DrawEffects);
 		DrawCurves(CurveEditorRef, AllottedGeometry, MyCullingRect, OutDrawElements, BaseLayerId, InWidgetStyle, DrawEffects);
-		DrawDottedVisualizationLine(CurveEditorRef, AllottedGeometry, OutDrawElements, BaseLayerId);
+		DrawValueIndicatorLines(CurveEditorRef, AllottedGeometry, OutDrawElements, BaseLayerId);
 	}
 }
 
@@ -935,108 +938,136 @@ void SInteractiveCurveEditorView::DrawBufferedCurves(TSharedRef<FCurveEditor> Cu
 	}
 }
 
-void SInteractiveCurveEditorView::DrawDottedVisualizationLine(
+void SInteractiveCurveEditorView::DrawValueIndicatorLines(
 	TSharedRef<FCurveEditor> InCurveEditor, const FGeometry& InAllottedGeometry, FSlateWindowElementList& OutDrawElements, const int32 InBaseLayerId
 	) const
 {
-	UpdatedKeysWithDottedLines(*InCurveEditor);
+	UpdatedKeysWithValueIndicatorLines(*InCurveEditor);
 	
 	const FCurveEditorScreenSpace ViewSpace = GetViewSpace();
-	for (const TPair<FCurveModelID, TArray<FKeyHandle>>& Pair : CurvesToKeysWithDottedLines)
+	const FCurveModel* CurveModel = ValueIndicatorLineDrawData ? InCurveEditor->FindCurve(ValueIndicatorLineDrawData->HighlightedCurve) : nullptr;
+	if (!CurveModel)
 	{
-		const FCurveModel* CurveModel = InCurveEditor->FindCurve(Pair.Key);
-		if (!CurveModel)
-		{
-			continue;
-		}
-	
-		for (const FKeyHandle& Handle : Pair.Value)
-		{
-			FKeyPosition Position;
-			CurveModel->GetKeyPositions({ Handle }, TArrayView<FKeyPosition>(&Position, 1));
+		return;
+	}
+
+	const auto DrawLine = [&](const FKeyHandle& Handle)
+	{
+		FKeyPosition Position;
+		CurveModel->GetKeyPositions({ Handle }, TArrayView<FKeyPosition>(&Position, 1));
 			
-			const float PosY = ViewSpace.ValueToScreen(Position.OutputValue);
-			FSlateDrawElement::MakeDashedLines(
-				OutDrawElements,
-				InBaseLayerId + CurveViewConstants::ELayerOffset::GridOverlays,
-				InAllottedGeometry.ToPaintGeometry(),
-				{ FVector2f{ 0, PosY }, FVector2f{ InAllottedGeometry.GetLocalSize().X, PosY } }
-				);
-		}
-	}
-}
-
-void SInteractiveCurveEditorView::UpdatedKeysWithDottedLines(const FCurveEditor& InCurveEditor) const
-{
-	// We'll draw a horizontal line for each selected point on each selected curve. By default, at most 1 line per curve with selected points.
-	const int32 MaxLinesPerCurve = InCurveEditor.GetSettings()->GetMaxNumHorizontalSelectionLinesPerCurve();
-
-	const TMap<FCurveModelID, FKeyHandleSet>& Selection = InCurveEditor.Selection.GetAll();
-	for (const TPair<FCurveModelID, FKeyHandleSet>& Pair : Selection)
-	{
-		const FCurveModelID& CurveId = Pair.Key;
-		const FCurveModel* CurveModel = InCurveEditor.FindCurve(CurveId);
-		if (!CurveModel)
-		{
-			continue;
-		}
-
-		// If there are multiple points selected, draw dotted lines through the same points every tick until the user deselects them.
-		const FKeyHandleSet& KeyHandleSet = Pair.Value;
-		TArray<FKeyHandle>& KeysWithDottedLines = CurvesToKeysWithDottedLines.FindOrAdd(CurveId);
-		const int32 NumToSet = Algo::RemoveIf(KeysWithDottedLines, [&KeyHandleSet](const FKeyHandle& Handle)
-		{
-			return !KeyHandleSet.Contains(Handle, ECurvePointType::Key);
-		});
-		KeysWithDottedLines.SetNum(
-			// User may have changed the max number last tick
-			FMath::Min(NumToSet, MaxLinesPerCurve)
+		const float PosY = ViewSpace.ValueToScreen(Position.OutputValue);
+		FSlateDrawElement::MakeDashedLines(
+			OutDrawElements,
+			InBaseLayerId + CurveViewConstants::ELayerOffset::GridOverlays,
+			InAllottedGeometry.ToPaintGeometry(),
+			{ FVector2f{ 0, PosY }, FVector2f{ InAllottedGeometry.GetLocalSize().X, PosY } },
+			ESlateDrawEffect::None,
+			FLinearColor::White * 0.6f
 			);
+	};
 
-		// Can add more dotted lines?
-		PickPointsToPlaceDottedLineOn(MaxLinesPerCurve, *CurveModel, KeyHandleSet, KeysWithDottedLines);
+	checkf(ValueIndicatorLineDrawData->MinKey, TEXT("ValueIndicatorLineDrawData should be unset."));
+	DrawLine(ValueIndicatorLineDrawData->MinKey);
+
+	// If only 1 key selected, max is unset.
+	if (ValueIndicatorLineDrawData->MaxKey)
+	{
+		DrawLine(ValueIndicatorLineDrawData->MaxKey);
+	}
+}
+
+void SInteractiveCurveEditorView::UpdatedKeysWithValueIndicatorLines(const FCurveEditor& InCurveEditor) const
+{
+	if (!InCurveEditor.GetSettings()->GetShowValueIndicators())
+	{
+		ValueIndicatorLineDrawData.Reset();
+		return;
+	}
+	
+	const TMap<FCurveModelID, FKeyHandleSet>& Selection = InCurveEditor.Selection.GetAll();
+	const FCurveModel* Line_CurveModel = ValueIndicatorLineDrawData
+		? InCurveEditor.FindCurve(ValueIndicatorLineDrawData->HighlightedCurve) : nullptr;
+	const FKeyHandleSet* Line_CurveSelectedKeys = ValueIndicatorLineDrawData
+		? Selection.Find(ValueIndicatorLineDrawData->HighlightedCurve) : nullptr;
+	
+	// Clear cached data if it references a curve that is no longer selected or was removed, or the selection contains more than 1 curve.
+	const bool bClearData = !Line_CurveModel || !Line_CurveSelectedKeys || Selection.Num() > 1;
+	if (ValueIndicatorLineDrawData && bClearData)
+	{
+		ValueIndicatorLineDrawData.Reset();
 	}
 
-	// Remove dotted lines from curves that are no longer selected.
-	for (auto DottedLineIt = CurvesToKeysWithDottedLines.CreateIterator(); DottedLineIt; ++DottedLineIt)
+	if (ValueIndicatorLineDrawData && !bClearData)
 	{
-		if (!Selection.Contains(DottedLineIt->Key))
+		// Update existing data: Min and Max may have changed
+		const bool bIsValid = PickPointsToPlaceValueIndicatorLinesOn(
+			*Line_CurveModel, *Line_CurveSelectedKeys, ValueIndicatorLineDrawData->MinKey, ValueIndicatorLineDrawData->MaxKey
+			);
+		if (!bIsValid)
 		{
-			DottedLineIt.RemoveCurrent();
+			ValueIndicatorLineDrawData.Reset();
+		}
+	}
+	// Only show indicators when exactly 1 curve is selected
+	else if (Selection.Num() == 1)
+	{
+		// Pick the first applicable curve
+		for (const TPair<FCurveModelID, FKeyHandleSet>& Pair : Selection)
+		{
+			const FCurveModelID& CurveId = Pair.Key;
+			const FCurveModel* CurveModel = InCurveEditor.FindCurve(CurveId);
+			if (!CurveModel)
+			{
+				continue;
+			}
+			
+			FKeyHandle Min, Max = FKeyHandle::Invalid();
+			if (PickPointsToPlaceValueIndicatorLinesOn(*CurveModel, Pair.Value, Min, Max))
+			{
+				ValueIndicatorLineDrawData.Emplace(CurveId, Min, Max);
+				return;
+			}
 		}
 	}
 }
 
-void SInteractiveCurveEditorView::PickPointsToPlaceDottedLineOn(
-	const int32 InMaxLinesPerCurve,
+bool SInteractiveCurveEditorView::PickPointsToPlaceValueIndicatorLinesOn(
 	const FCurveModel& InCurveModel,
 	const FKeyHandleSet& InUserSelectedKeys,
-	TArray<FKeyHandle>& OutKeysWithDottedLines
+	FKeyHandle& OutMinKey,
+	FKeyHandle& OutMaxKey
 	) const
 {
-	// Prefer to pick the key with the highest peak.
-	if (InUserSelectedKeys.Num() > 0 && OutKeysWithDottedLines.Num() < InMaxLinesPerCurve)
+	const TConstArrayView<FKeyHandle> Handles = InUserSelectedKeys.AsArray();
+	const bool bContainsNonKeys = Algo::AnyOf(Handles, [&InUserSelectedKeys](const FKeyHandle& Handle)
 	{
-		const TConstArrayView<FKeyHandle> Handles = InUserSelectedKeys.AsArray();
-		const FKeyHandle* PeakPoint = Algo::MaxElementBy(Handles, [&InCurveModel](const FKeyHandle& Handle)
-		{
-			FKeyPosition Position;
-			InCurveModel.GetKeyPositions({ Handle }, TArrayView<FKeyPosition>(&Position, 1));
-			return Position.OutputValue;
-		});
-		OutKeysWithDottedLines.AddUnique(*PeakPoint);
+		return InUserSelectedKeys.PointType(Handle) != ECurvePointType::Key;
+	});
+	// No lines if tangents are selected (or Handles is empty, which should not happen).
+	if (bContainsNonKeys || Handles.Num() == 0)
+	{
+		return false;
 	}
 
-	// Can still add more? Select a 'random' key. 
-	for (int32 Index = 0; Index < InUserSelectedKeys.Num() && OutKeysWithDottedLines.Num() < InMaxLinesPerCurve; Index++)
+	if (Handles.Num() == 1)
 	{
-		const FKeyHandle& Handle = InUserSelectedKeys.AsArray()[Index];
-		const bool bIsPoint = InUserSelectedKeys.PointType(Handle) == ECurvePointType::Key;
-		if (bIsPoint)
-		{
-			OutKeysWithDottedLines.AddUnique(Handle);
-		}
+		OutMinKey = Handles[0];
+		OutMaxKey = FKeyHandle::Invalid();
+		return true;
 	}
+	
+	const auto GetKeyValue = [&InCurveModel](const FKeyHandle& Handle)
+	{
+		FKeyPosition Position;
+		InCurveModel.GetKeyPositions({ Handle }, TArrayView<FKeyPosition>(&Position, 1));
+		return Position.OutputValue;
+	};
+	const FKeyHandle* MinPoint = Algo::MinElementBy(Handles, GetKeyValue);
+	const FKeyHandle* MaxPoint = Algo::MaxElementBy(Handles, GetKeyValue);
+	OutMinKey = *MinPoint;
+	OutMaxKey = OutMinKey == *MaxPoint ? FKeyHandle::Invalid() : *MaxPoint;
+	return true;
 }
 
 bool SInteractiveCurveEditorView::GetPointsWithinWidgetRange(const FSlateRect& WidgetRectangle, TArray<FCurvePointHandle>* OutPoints) const
@@ -2141,6 +2172,12 @@ void SInteractiveCurveEditorView::OnCurveEditorToolChanged(FCurveEditorToolID In
 		DragOperation->DragImpl->CancelDrag();
 		DragOperation.Reset();
 	}
+}
+
+void SInteractiveCurveEditorView::OnShowValueIndicatorsChanged()
+{
+	// Setting bNeedsRefresh = true is not enough because we may not get ticked.
+	RefreshRetainer();
 }
 
 #undef LOCTEXT_NAMESPACE // "SInteractiveCurveEditorView"
