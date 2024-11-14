@@ -148,7 +148,7 @@ struct FConstraintProfileProperties
 	UPROPERTY(EditAnywhere, Category = Projection)
 	uint8 bEnableMassConditioning : 1;
 
-	/** Whether to use linear solver for this joint. Linear solver is faster and less accurate. The nonlinear solver is slower and more convergent.  */
+	/** World Solver: Whether to use linear solver for this joint. Linear solver is faster and less accurate. The nonlinear solver is slower and more convergent.  */
 	UPROPERTY(EditAnywhere, Category = Projection)
 	uint8 bUseLinearJointSolver : 1;
 
