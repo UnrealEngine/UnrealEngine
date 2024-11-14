@@ -16,6 +16,7 @@ namespace AudioWidgets
 		TSharedRef<IAudioAnalyzerRackUnit> MakeRackUnit(FName RackUnitTypeName, const FAudioAnalyzerRackUnitConstructParams& Params);
 
 		void GetRegisteredRackUnitTypes(TArray<const FAudioAnalyzerRackUnitTypeInfo*>& OutArray) const;
+		void GetRegisteredRackUnitTypeNames(TArray<FName>& OutArray) const;
 
 	private:
 		TMap<FName, const FAudioAnalyzerRackUnitTypeInfo*> RegisteredRackUnitTypes;

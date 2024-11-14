@@ -31,4 +31,9 @@ namespace AudioWidgets
 	{
 		RegisteredRackUnitTypes.GenerateValueArray(OutArray);
 	}
+
+	void FAudioAnalyzerRackUnitRegistry::GetRegisteredRackUnitTypeNames(TArray<FName>& OutArray) const
+	{
+		RegisteredRackUnitTypes.GenerateKeyArray(OutArray);
+	}
 }

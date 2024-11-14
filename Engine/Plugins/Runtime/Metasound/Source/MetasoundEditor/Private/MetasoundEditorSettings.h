@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "AudioSpectrogram.h"
 #include "AudioSpectrumAnalyzer.h"
 #include "MetasoundFrontendDocument.h"
 #include "Misc/CoreDefines.h"
@@ -220,6 +221,10 @@ public:
 	/** Variable node title color */
 	UPROPERTY(EditAnywhere, config, Category = NodeTitleColors)
 	FLinearColor VariableNodeTitleColor;
+
+	/** Settings for metasound output spectrogram widget */
+	UPROPERTY(EditAnywhere, config, Category = Spectrogram, meta = (ShowOnlyInnerProperties))
+	FSpectrogramRackUnitSettings SpectrogramSettings;
 
 	/** Settings for metasound output spectrum analyzer widget */
 	UPROPERTY(EditAnywhere, config, Category = SpectrumAnalyzer, meta = (ShowOnlyInnerProperties))

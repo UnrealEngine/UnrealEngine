@@ -24,6 +24,24 @@ namespace AudioWidgets
 			TabManagerLayoutName = TEXT("AudioWidgets_FAudioAnalyzerRack_v0");
 		}
 
+		{
+			// Append rack unit type names to the tab manager layout name.
+			// When a new rack unit type becomes available a new default layout will be generated including the new rack unit.
+			FStringBuilderBase StringBuilder;
+			StringBuilder.Append(TabManagerLayoutName.ToString());
+
+			TArray<FName> RackUnitTypeNames;
+			FAudioAnalyzerRackUnitRegistry::Get().GetRegisteredRackUnitTypeNames(RackUnitTypeNames);
+			RackUnitTypeNames.Sort([](const FName& A, const FName& B) { return A.Compare(B) < 0; });
+			for (FName RackUnitTypeName : RackUnitTypeNames)
+			{
+				StringBuilder.AppendChar('_');
+				StringBuilder.Append(RackUnitTypeName.ToString());
+			}
+
+			TabManagerLayoutName = StringBuilder.ToString();
+		}
+
 		RackUnitConstructParams.StyleSet = (Params.StyleSet != nullptr) ? Params.StyleSet : &FAudioWidgetsStyle::Get();
 		RackUnitConstructParams.EditorSettingsClass = Params.EditorSettingsClass;
 	}

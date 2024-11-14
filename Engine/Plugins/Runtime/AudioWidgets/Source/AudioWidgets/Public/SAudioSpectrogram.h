@@ -11,6 +11,11 @@
 struct FSynesthesiaSpectrumResults;
 struct FConstantQResults;
 
+DECLARE_DELEGATE_OneParam(FOnSpectrogramFrequencyAxisPixelBucketModeMenuEntryClicked, EAudioSpectrogramFrequencyAxisPixelBucketMode);
+DECLARE_DELEGATE_OneParam(FOnSpectrogramFrequencyAxisScaleMenuEntryClicked, EAudioSpectrogramFrequencyAxisScale);
+DECLARE_DELEGATE_OneParam(FOnSpectrogramColorMapMenuEntryClicked, EAudioColorGradient);
+DECLARE_DELEGATE_OneParam(FOnSpectrogramOrientationMenuEntryClicked, EOrientation);
+
 /**
  * Slate Widget for rendering a time-frequency representation of a series of audio power spectra.
  */
@@ -38,6 +43,10 @@ public:
 		SLATE_ATTRIBUTE(EOrientation, Orientation)
 		SLATE_ATTRIBUTE(bool, AllowContextMenu)
 		SLATE_EVENT(FOnContextMenuOpening, OnContextMenuOpening)
+		SLATE_EVENT(FOnSpectrogramFrequencyAxisPixelBucketModeMenuEntryClicked, OnFrequencyAxisPixelBucketModeMenuEntryClicked)
+		SLATE_EVENT(FOnSpectrogramFrequencyAxisScaleMenuEntryClicked, OnFrequencyAxisScaleMenuEntryClicked)
+		SLATE_EVENT(FOnSpectrogramColorMapMenuEntryClicked, OnColorMapMenuEntryClicked)
+		SLATE_EVENT(FOnSpectrogramOrientationMenuEntryClicked, OnOrientationMenuEntryClicked)
 	SLATE_END_ARGS()
 
 	/** Constructs this widget with InArgs */
@@ -94,6 +103,10 @@ private:
 	TAttribute<EOrientation> Orientation;
 	TAttribute<bool> bAllowContextMenu;
 	FOnContextMenuOpening OnContextMenuOpening;
+	FOnSpectrogramFrequencyAxisPixelBucketModeMenuEntryClicked OnFrequencyAxisPixelBucketModeMenuEntryClicked;
+	FOnSpectrogramFrequencyAxisScaleMenuEntryClicked OnFrequencyAxisScaleMenuEntryClicked;
+	FOnSpectrogramColorMapMenuEntryClicked OnColorMapMenuEntryClicked;
+	FOnSpectrogramOrientationMenuEntryClicked OnOrientationMenuEntryClicked;
 
 	TSharedPtr<FAudioSpectrogramViewport> SpectrogramViewport;
 };
