@@ -99,6 +99,7 @@ namespace HordeServer.Jobs.Templates
 			public abstract void GetDefaultParameters(Dictionary<ParameterId, string> parameters, bool scheduledBuild);
 		}
 
+		[BsonDiscriminator("BoolParameter")]
 		sealed class BoolParameterDocument : ParameterDocument, ITemplateBoolParameter
 		{
 			public ParameterId Id { get; set; }
@@ -202,6 +203,7 @@ namespace HordeServer.Jobs.Templates
 			}
 		}
 
+		[BsonDiscriminator("TextParameter")]
 		sealed class TextParameterDocument : ParameterDocument, ITemplateTextParameter
 		{
 			public ParameterId Id { get; set; }
@@ -259,6 +261,7 @@ namespace HordeServer.Jobs.Templates
 			}
 		}
 
+		[BsonDiscriminator("ListParameter")]
 		sealed class ListParameterDocument : ParameterDocument, ITemplateListParameter
 		{
 			public string Label { get; set; }
