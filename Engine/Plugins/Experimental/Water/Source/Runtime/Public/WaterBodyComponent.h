@@ -121,6 +121,7 @@ public:
 	virtual bool AffectsWaterMesh() const;
 	virtual bool AffectsWaterInfo() const;
 	virtual bool CanEverAffectWaterMesh() const { return true; }
+	virtual bool CanEverAffectWaterInfo() const { return true; }
 
 	void UpdateAll(const FOnWaterBodyChangedParams& InParams);
 

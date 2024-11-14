@@ -265,7 +265,7 @@ void FWaterEditorModule::OnLevelActorAddedToWorld(AActor* Actor)
 			}
 		}
 
-		if (WaterBodyActor != nullptr)
+		if (WaterBodyActor != nullptr && (WaterBodyActor->CanEverAffectWaterInfo() || WaterBodyActor->CanEverAffectWaterMesh()))
 		{
 			const bool bHasZoneActor = !!TActorIterator<AWaterZone>(ActorWorld);
 			// Setup the water zone actor for this water body : 

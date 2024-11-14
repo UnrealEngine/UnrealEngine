@@ -31,14 +31,19 @@ class WATER_API IWaterBrushActorInterface
 	virtual bool AffectsLandscape() const = 0;
 
 	/**
-	 * Returns true if this water actor is currently affecting (i.e. being rendered by) a AWaterZoneActor :
+	 * Returns true if this water actor is currently affecting (i.e. being rendered by) a AWaterZone actor :
 	 */
 	virtual bool AffectsWaterMesh() const = 0;
 
 	/**
-	 * Returns true if this water actor could potentially be affecting (i.e. being rendered by) a AWaterZoneActor :
+	 * Returns true if this water actor could potentially be affecting (i.e. being rendered by) a AWaterZone actor :
 	 */
 	virtual bool CanEverAffectWaterMesh() const = 0;
+
+	/**
+	 * Returns true if this water actor could potentially be affecting the water info texture of an AWaterZone actor:
+	 */
+	virtual bool CanEverAffectWaterInfo() const = 0;
 
 #if WITH_EDITOR
 	/** 

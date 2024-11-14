@@ -20,6 +20,7 @@ public:
 	virtual TArray<UPrimitiveComponent*> GetCollisionComponents(bool bInOnlyEnabledComponents = true) const override;
 	virtual TArray<UPrimitiveComponent*> GetStandardRenderableComponents() const override;
 	virtual bool CanEverAffectWaterMesh() const { return false; }
+	virtual bool CanEverAffectWaterInfo() const { return false; }
 
 	virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 
