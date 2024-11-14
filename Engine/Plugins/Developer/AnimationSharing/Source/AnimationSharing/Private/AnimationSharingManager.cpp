@@ -796,6 +796,7 @@ bool UAnimSharingInstance::Setup(UAnimationSharingManager* AnimationSharingManag
 				BlendComponent->SetRelativeLocation(SpawnLocation);
 				BlendComponent->SetSkeletalMesh(SkeletalMesh);
 				BlendComponent->SetVisibility(GLeaderComponentsVisible == 1);
+				BlendComponent->bEnableMaterialParameterCaching = SkeletonSetup.bEnableMaterialParameterCaching;
 
 				BlendComponent->PrimaryComponentTick.AddPrerequisite(AnimSharingManager, AnimSharingManager->GetTickFunction());
 
@@ -902,6 +903,7 @@ void UAnimSharingInstance::SetupState(FPerStateData& StateData, const FAnimation
 					Component->SetForcedLOD(1);
 					Component->SetVisibility(GLeaderComponentsVisible == 1);
 					Component->bPropagateCurvesToFollowers = StateEntry.bRequiresCurves;
+					Component->bEnableMaterialParameterCaching = SkeletonSetup.bEnableMaterialParameterCaching;
 
 					if (AnimBPClass != nullptr && AnimSequence != nullptr && !StateEntry.bOnDemand)
 					{
@@ -964,6 +966,7 @@ void UAnimSharingInstance::SetupState(FPerStateData& StateData, const FAnimation
 					AdditiveComponent->SetRelativeLocation(SpawnLocation);
 					AdditiveComponent->SetSkeletalMesh(SkeletalMesh);
 					AdditiveComponent->SetVisibility(GLeaderComponentsVisible == 1);
+					AdditiveComponent->bEnableMaterialParameterCaching = SkeletonSetup.bEnableMaterialParameterCaching;
 
 					AdditiveComponent->PrimaryComponentTick.AddPrerequisite(AnimSharingManager, AnimSharingManager->GetTickFunction());
 

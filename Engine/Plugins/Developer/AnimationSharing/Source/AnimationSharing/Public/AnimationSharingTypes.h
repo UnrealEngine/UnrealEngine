@@ -129,7 +129,7 @@ struct FPerSkeletonAnimationSharingSetup
 {
 	GENERATED_BODY()
 public:
-	FPerSkeletonAnimationSharingSetup() : Skeleton(nullptr), SkeletalMesh(nullptr), BlendAnimBlueprint(nullptr), AdditiveAnimBlueprint(nullptr), StateProcessorClass(nullptr) {}
+	FPerSkeletonAnimationSharingSetup() : Skeleton(nullptr), SkeletalMesh(nullptr), BlendAnimBlueprint(nullptr), AdditiveAnimBlueprint(nullptr), StateProcessorClass(nullptr), bEnableMaterialParameterCaching(false){}
 
 	/** Skeleton compatible with the animation sharing setup */
 	UPROPERTY(EditAnywhere, Category = AnimationSharing)
@@ -150,6 +150,10 @@ public:
 	/** Interface class used when determining which state an actor is in */
 	UPROPERTY(EditAnywhere, Category = AnimationSharing)
 	TSubclassOf<UAnimationSharingStateProcessor> StateProcessorClass;
+
+	/** Whether or not to enable material parameter caching on the skeletal mesh components created for each state */
+	UPROPERTY(EditAnywhere, Category = AnimationSharing)
+	bool bEnableMaterialParameterCaching;
 
 	/** Definition of different animation states */
 	UPROPERTY(EditAnywhere, Category = AnimationSharing)
