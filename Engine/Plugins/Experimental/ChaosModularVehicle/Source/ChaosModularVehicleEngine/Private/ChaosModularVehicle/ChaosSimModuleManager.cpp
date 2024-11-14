@@ -204,7 +204,6 @@ void FChaosSimModuleManager::InjectInputs_External(int32 PhysicsStep, int32 NumS
 	}
 	FChaosSimModuleManagerAsyncInput* AsyncInput = AsyncCallback->GetProducerInputData_External();
 	check(AsyncInput);
-	ensure(AsyncInput->World == World);
 
 	for (TWeakObjectPtr<UModularVehicleBaseComponent> Vehicle : CUVehicles)
 	{
