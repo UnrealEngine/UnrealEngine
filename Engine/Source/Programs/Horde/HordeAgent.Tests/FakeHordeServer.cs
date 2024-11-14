@@ -66,12 +66,23 @@ internal class FakeHordeClient(FakeHordeRpcServer server) : IHordeClient
 /// <summary>
 /// Fake implementation of a HordeRpc gRPC server.
 /// Provides a corresponding gRPC client class that can be used with to test client-server interactions inside a single process.
+/// Can only handle a single agent per instance.
 /// </summary>
 internal class FakeHordeRpcServer
 {
 	public readonly TaskCompletionSource<bool> CreateSessionReceived = new();
 	public readonly TaskCompletionSource<bool> UpdateSessionReceived = new();
-
+	
+	/// <summary>
+	/// Last status reported by the agent during a session update
+	/// </summary>
+	public RpcAgentStatus? LastReportedStatus { get; private set; } = null;
+	
+	/// <summary>
+	/// Agent status decided by server. Returned back to agent in session update. 
+	/// </summary>
+	public RpcAgentStatus AgentStatus { get; private set; } = RpcAgentStatus.Ok;
+	
 	private readonly Dictionary<LeaseId, RpcLease> _leases = new();
 	private readonly FakeHordeClient _hordeClient;
 	private readonly ILogger<FakeHordeRpcServer> _logger;
@@ -98,6 +109,11 @@ internal class FakeHordeRpcServer
 		
 		TestTask testTask = new();
 		_leases[leaseId.Value] = new RpcLease { Id = leaseId.Value, State = RpcLeaseState.Pending, Payload = Any.Pack(testTask) };
+	}
+	
+	public void SetAgentStatus(RpcAgentStatus newStatus)
+	{
+		AgentStatus = newStatus;
 	}
 	
 	public RpcLease GetLease(LeaseId leaseId)
@@ -132,6 +148,15 @@ internal class FakeHordeRpcServer
 		async Task OnRequest(RpcUpdateSessionRequest request)
 		{
 			UpdateSessionReceived.TrySetResult(true);
+			LastReportedStatus = request.Status;
+			
+			switch (request.Status)
+			{
+				case RpcAgentStatus.Ok: break;
+				case RpcAgentStatus.Stopping: SetAgentStatus(RpcAgentStatus.Stopped); break;
+				case RpcAgentStatus.Stopped: break;
+				default: throw new Exception($"Unhandled agent status {request.Status}");
+			}
 			
 			foreach (RpcLease agentLease in request.Leases)
 			{
@@ -143,7 +168,12 @@ internal class FakeHordeRpcServer
 			
 			_logger.LogInformation("OnUpdateSessionRequest: {AgentId} {SessionId} {Status}", request.AgentId, request.SessionId, request.Status);
 			await Task.Delay(100, cancellationToken);
-			RpcUpdateSessionResponse response = new() { ExpiryTime = Timestamp.FromDateTime(DateTime.UtcNow + TimeSpan.FromMinutes(120)) };
+			
+			RpcUpdateSessionResponse response = new()
+			{
+				Status = AgentStatus,
+				ExpiryTime = Timestamp.FromDateTime(DateTime.UtcNow + TimeSpan.FromMinutes(120))
+			};
 			response.Leases.AddRange(_leases.Values.Where(x => x.State != RpcLeaseState.Completed));
 			await responseStream.Write(response);
 		}

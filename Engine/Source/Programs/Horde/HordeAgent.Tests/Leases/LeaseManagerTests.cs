@@ -14,6 +14,7 @@ using EpicGames.Horde.Agents.Sessions;
 using HordeAgent.Leases;
 using HordeAgent.Services;
 using HordeAgent.Tests.Services;
+using HordeCommon.Rpc;
 using HordeCommon.Rpc.Messages;
 using HordeCommon.Rpc.Tasks;
 using Microsoft.Extensions.Logging;
@@ -79,12 +80,28 @@ public sealed class LeaseManagerTests
 	}
 	
 	[TestMethod]
+	public async Task Run_SingleLease_FinishesSuccessfullyAsync()
+	{
+		using CancellationTokenSource cts = new(5000);
+		_hordeServer.ScheduleTestLease();
+		Task<SessionResult> runTask = _leaseManager.RunAsync(cts.Token);
+		_leaseManager.OnLeaseFinished += (lease, result) =>
+		{
+			Assert.AreEqual(RpcAgentStatus.Ok, _hordeServer.LastReportedStatus);
+			_hordeServer.SetAgentStatus(RpcAgentStatus.Stopped);
+		};
+		
+		Assert.AreEqual(new SessionResult(SessionOutcome.BackOff, SessionReason.Completed), await runTask);
+	}
+	
+	[TestMethod]
 	public async Task TerminateGracefully_LeaseIsActive_Async()
 	{
 		using CancellationTokenSource cts = new(5000);
 		_leaseManager.TerminateSessionAfterLease = true;
 		_hordeServer.ScheduleTestLease();
 		Assert.AreEqual(new SessionResult(SessionOutcome.Terminate, SessionReason.Completed), await _leaseManager.RunAsync(cts.Token));
+		Assert.AreEqual(RpcAgentStatus.Stopped, _hordeServer.AgentStatus);
 	}
 	
 	[TestMethod]
@@ -93,6 +110,7 @@ public sealed class LeaseManagerTests
 		using CancellationTokenSource cts = new(5000);
 		_leaseManager.TerminateSessionAfterLease = true;
 		Assert.AreEqual(new SessionResult(SessionOutcome.Terminate, SessionReason.Completed), await _leaseManager.RunAsync(cts.Token));
+		Assert.AreEqual(RpcAgentStatus.Stopped, _hordeServer.AgentStatus);
 	}
 	
 	/// <summary>

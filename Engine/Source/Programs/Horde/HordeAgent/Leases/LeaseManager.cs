@@ -29,12 +29,17 @@ namespace HordeAgent.Leases
 		/// <summary>
 		/// Delegate for lease active events
 		/// </summary>
-		public delegate void LeaseActiveEvent(RpcLease lease);
+		public delegate void LeaseEvent(RpcLease lease, LeaseResult? result = null);
 		
 		/// <summary>
-		/// Event triggered when a lease is accepted and set to active
+		/// Event triggered when a lease is accepted and started
 		/// </summary>
-		public event LeaseActiveEvent? OnLeaseActive;
+		public event LeaseEvent? OnLeaseStarted;
+		
+		/// <summary>
+		/// Event triggered when a lease is finished with an outcome
+		/// </summary>
+		public event LeaseEvent? OnLeaseFinished;
 		
 		/// <summary>
 		/// List of pool IDs this session is a member of
@@ -346,7 +351,7 @@ namespace HordeAgent.Leases
 								bool atLeastOneLeaseFinished = _activeLeases.Any(x => x.RpcLease.State is RpcLeaseState.Completed or RpcLeaseState.Cancelled);
 								if (atLeastOneLeaseFinished || _activeLeases.Count == 0)
 								{
-									_logger.LogInformation("At least one lease executed or no lease is active. Terminating session...");
+									_logger.LogInformation("Session termination requested. At least one lease executed or no lease is active, proceeding...");
 									_sessionResult = new SessionResult(SessionOutcome.Terminate, SessionReason.Completed);
 								}
 							}
@@ -385,11 +390,12 @@ namespace HordeAgent.Leases
 											_logger.LogInformation("Lease {LeaseId} is setting session result to {Result}", leaseHandler.Id, result.SessionResult.Outcome);
 											_sessionResult = result.SessionResult;
 										}
+										OnLeaseFinished?.Invoke(serverLease, task.Result);
 										_updateLeasesEvent.Set();
 									}, TaskScheduler.Default);
 
 									_activeLeases.Add(leaseHandler);
-									OnLeaseActive?.Invoke(serverLease);
+									OnLeaseStarted?.Invoke(serverLease);
 								}
 							}
 
@@ -397,16 +403,9 @@ namespace HordeAgent.Leases
 							if (updateSessionResponse.Status == RpcAgentStatus.Stopped)
 							{
 								SessionResult result = _sessionResult ?? new SessionResult(SessionOutcome.BackOff, SessionReason.Completed);
-								_logger.LogInformation("Agent status is stopped; returning from session update loop with result {Result}", result.Outcome);
+								_logger.LogInformation("Agent status is stopped; returning from session update loop with result {Result}", result);
 								return result;
 							}
-						}
-
-						// If there's nothing still running and cancellation was requested, exit
-						if (_activeLeases.Count == 0 && _sessionResult != null)
-						{
-							_logger.LogInformation("No leases are active. Agent is stopping. Session {SessionResult}", _sessionResult); // TODO: Should not really hit this any more; server should report stopping state in lease update above.
-							return _sessionResult;
 						}
 					}
 
