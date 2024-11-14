@@ -16,7 +16,7 @@ namespace Chaos
 		IsAnything		//is any of the data blocking or touching? only return a bool so don't bother collecting
 	};
 
-	enum class EThreadQueryContext
+	enum class EThreadQueryContext : uint8
 	{
 		GTData,		//use interpolated GT data
 		PTDataWithGTObjects,	//use pt data, but convert back to GT when possible

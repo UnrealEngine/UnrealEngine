@@ -33,6 +33,9 @@ TMulticastDelegate<void(const TArray<UObject*>& MigratedObjects, FRemoteServerId
 TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId DatabaseId, FRemoteObjectData& ObjectData)> StoreRemoteObjectDataDelegate;
 TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId DatabaseId, FRemoteServerId DestinationServerId)> RestoreRemoteObjectDataDelegate;
 
+TDelegate<void()> FlushRemotePhysicsQueryDelegate;
+TDelegate<void()> ClearRemotePhysicsQueryQueueDelegate;
+
 UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId, UObject* DestinationOuter);
 
 /**
@@ -521,6 +524,8 @@ void ExecuteTransactional(const TFunction<void(void)>& Work)
 			continue;
 		}
 
+		FlushRemotePhysicsQueryDelegate.ExecuteIfBound();
+
 		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : READY"));
 
 		// all of the requested objects are locked, try to perform the work
@@ -538,6 +543,8 @@ void ExecuteTransactional(const TFunction<void(void)>& Work)
 				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : work OK!"));
 
 				bWorkSucceeded = true;
+
+				ClearRemotePhysicsQueryQueueDelegate.ExecuteIfBound();
 
 				if (GTransferQueue.LockedObjects.Num() == GTransferQueue.RequestedObjects.Num())
 				{

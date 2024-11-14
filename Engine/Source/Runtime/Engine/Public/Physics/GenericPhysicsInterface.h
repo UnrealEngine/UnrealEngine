@@ -14,7 +14,7 @@ class UWorld;
 namespace Chaos
 {
 	enum class EQueryInfo : uint8;
-	enum class EThreadQueryContext;
+	enum class EThreadQueryContext : uint8;
 
 	struct FCommonQueryData;
 	struct FOverlapQueryData;

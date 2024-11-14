@@ -139,5 +139,11 @@ namespace UE::RemoteObject::Transfer
 	/** Delegate that restores object data from a database. */
 	extern COREUOBJECT_API TDelegate<void(FRemoteObjectId /*ObjectId*/, FRemoteServerId /*DatabaseId*/, FRemoteServerId /*DestinationServerId*/)> RestoreRemoteObjectDataDelegate;
 
+	/** Delegate that flushes pending physics query requests. */
+	extern COREUOBJECT_API TDelegate<void()> FlushRemotePhysicsQueryDelegate;
+	
+	/** Delegate that marks the end of a successful transaction. Allows the physics query queue to be cleared. */
+	extern COREUOBJECT_API TDelegate<void()> ClearRemotePhysicsQueryQueueDelegate;
+
 } // namespace UE::RemoveObject::Transfer
 
