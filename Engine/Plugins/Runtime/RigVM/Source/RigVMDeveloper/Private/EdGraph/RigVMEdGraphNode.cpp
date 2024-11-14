@@ -1913,6 +1913,7 @@ void URigVMEdGraphNode::CopyPinDefaultsToModel(UEdGraphPin* Pin, bool bUndo, boo
 
 		if(DefaultValue.IsEmpty() && (
 			Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Object ||
+			Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Class ||
 			Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_SoftObject ||
 			Pin->PinType.PinCategory == UEdGraphSchema_K2::AllObjectTypes ||
 			Pin->PinType.PinCategory == UEdGraphSchema_K2::PC_Interface
@@ -2256,6 +2257,25 @@ void URigVMEdGraphNode::UpdateProfilingSettings()
 	}
 }
 #endif
+
+FString URigVMEdGraphNode::GetPinMetaData(FName InPinName, FName InKey)
+{
+	URigVMNode* ModelNode = GetModelNode();
+	if(ModelNode == nullptr)
+	{
+		return FString();
+	}
+
+	FString Left, Right = InPinName.ToString();
+	URigVMPin::SplitPinPathAtStart(InPinName.ToString(), Left, Right);
+	URigVMPin* Pin = ModelNode->FindPin(Right);
+	if(Pin == nullptr)
+	{
+		return FString();
+	}
+
+	return Pin->GetMetaData(InKey);
+}
 
 #undef LOCTEXT_NAMESPACE
 

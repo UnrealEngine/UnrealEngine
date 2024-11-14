@@ -41,6 +41,7 @@
 #include "Brushes/SlateColorBrush.h"
 #include "Widgets/SRigVMGraphPinCategory.h"
 #include "Widgets/SRigVMVariantTagWidget.h"
+#include "Widgets/SToolTip.h"
 
 #if WITH_EDITOR
 #include "Editor.h"
@@ -243,6 +244,12 @@ void SRigVMGraphNode::UpdateCompactNode()
 		InnerVerticalBox
 	];
 
+	if (!SWidget::GetToolTip().IsValid())
+	{
+		TSharedRef<SToolTip> DefaultToolTip = IDocumentation::Get()->CreateToolTip( TAttribute< FText >( this, &SGraphNode::GetNodeTooltip ), NULL, GraphNode->GetDocumentationLink(), GraphNode->GetDocumentationExcerptName() );
+		SetToolTip(DefaultToolTip);
+	}
+
 	CreatePinWidgets();
 }
 
@@ -321,6 +328,62 @@ FReply SRigVMGraphNode::OnAddPin()
 		}
 	}
 	return FReply::Handled();
+}
+
+void SRigVMGraphNode::CreateWorkflowWidgets()
+{
+	if (!LeftNodeBox.IsValid() || !ModelNode.IsValid())
+	{
+		return;
+	}
+
+	URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(ModelNode.Get());
+	if(UnitNode == nullptr)
+	{
+		return;
+	}
+
+	URigVMEdGraphNode* EdGraphNode = Cast<URigVMEdGraphNode>(GraphNode);
+	if(EdGraphNode == nullptr)
+	{
+		return;
+	}
+
+	URigVMController* Controller = EdGraphNode->GetController();
+	if(Controller == nullptr)
+	{
+		return;
+	}
+
+	TArray<FRigVMUserWorkflow> Workflows = UnitNode->GetSupportedWorkflows(ERigVMUserWorkflowType::NodeContextButton, UnitNode);
+	for(const FRigVMUserWorkflow& Workflow : Workflows)
+	{
+		TSharedRef<SButton> WorkflowButton = StaticCastSharedRef<SButton>(AddPinButtonContent(
+			FText::FromString(Workflow.GetTitle()),
+			FText::FromString(Workflow.GetTooltip())));
+
+		WorkflowButton->SetOnClicked(FOnClicked::CreateLambda([UnitNode, Controller, Workflow]()
+		{
+			URigVMUserWorkflowOptions* Options = Controller->MakeOptionsForWorkflow(UnitNode, Workflow);
+			Workflow.Perform(Options, Controller);
+			return FReply::Handled();
+		}));
+
+		WorkflowButton->SetToolTipText(FText::FromString(Workflow.GetTooltip()));
+
+		FMargin Padding = Settings->GetInputPinPadding();
+		Padding.Top += 2.0f;
+		Padding.Left -= 2.0f;
+
+		LeftNodeBox->AddSlot()
+			.AutoHeight()
+			.VAlign(VAlign_Center)
+			.HAlign(HAlign_Right)
+			.Padding(Padding)
+			[
+				WorkflowButton
+			];
+	}
 }
 
 bool SRigVMGraphNode::UseLowDetailNodeContent() const
@@ -2422,7 +2485,9 @@ void SRigVMGraphNode::UpdatePinTreeView()
 	}
 
 	CreateAddPinButton();
-	
+
+	CreateWorkflowWidgets();
+
 	// add spacer widget at the end
 	LeftNodeBox->AddSlot()
 	.HAlign(HAlign_Fill)

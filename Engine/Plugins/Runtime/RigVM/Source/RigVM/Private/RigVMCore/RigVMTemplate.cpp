@@ -69,6 +69,13 @@ FRigVMTemplateArgument::FRigVMTemplateArgument(FProperty* InProperty, FRigVMRegi
 	{
 		CPPTypeObject = ByteProperty->Enum;
 	}
+	else if (FClassProperty* ClassProperty = CastField<FClassProperty>(InProperty))
+	{
+		if(RigVMCore::SupportsUObjects())
+		{
+			CPPTypeObject = ClassProperty->MetaClass;
+		}
+	}
 	else if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InProperty))
 	{
 		if(RigVMCore::SupportsUObjects())

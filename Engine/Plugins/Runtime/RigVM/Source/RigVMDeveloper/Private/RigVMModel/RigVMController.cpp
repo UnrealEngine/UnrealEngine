@@ -528,6 +528,13 @@ FRigVMPinInfo::FRigVMPinInfo(FProperty* InProperty, ERigVMPinDirection InDirecti
 	{
 		CPPTypeObject = StructProperty->Struct;
 	}
+	else if (const FClassProperty* ClassProperty = CastField<FClassProperty>(PropertyForType))
+	{
+		if(RigVMCore::SupportsUObjects())
+		{
+			CPPTypeObject = ClassProperty->MetaClass;
+		}
+	}
 	else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(PropertyForType))
 	{
 		if(RigVMCore::SupportsUObjects())
@@ -17284,6 +17291,19 @@ void URigVMController::ConfigurePinFromProperty(FProperty* InProperty, URigVMPin
 	if (FStructProperty* StructProperty = CastField<FStructProperty>(PropertyForType))
 	{
 		InOutPin->CPPTypeObject = StructProperty->Struct;
+	}
+	else if (FClassProperty* ClassProperty = CastField<FClassProperty>(PropertyForType))
+	{
+		if(RigVMCore::SupportsUObjects())
+		{
+			InOutPin->CPPTypeObject = ClassProperty->MetaClass;
+		}
+		else
+		{
+			ReportErrorf(TEXT("Unsupported type '%s' for pin."), *ClassProperty->MetaClass->GetName(), *InOutPin->GetName());
+			InOutPin->CPPType = FString();
+			InOutPin->CPPTypeObject = nullptr;
+		}
 	}
 	else if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(PropertyForType))
 	{

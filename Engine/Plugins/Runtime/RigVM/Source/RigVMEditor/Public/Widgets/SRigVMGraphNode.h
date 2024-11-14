@@ -59,6 +59,8 @@ public:
 
 	void CreateAddPinButton();
 
+	void CreateWorkflowWidgets();
+
 	/** Callback function executed when Add pin button is clicked */
 	virtual FReply OnAddPin() override;
 

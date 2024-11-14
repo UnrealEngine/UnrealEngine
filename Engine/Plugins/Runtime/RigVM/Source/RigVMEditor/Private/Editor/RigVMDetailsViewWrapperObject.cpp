@@ -495,9 +495,19 @@ UClass* URigVMDetailsViewWrapperObject::GetClassForNodes(TArray<URigVMNode*> InN
 			}
 			else if(UClass* Class = Cast<UClass>(Pin->GetCPPTypeObject()))
 			{
-				FObjectProperty* ObjectProperty = new FObjectProperty(PropertyOwner, Pin->GetFName(), RF_Public);
-				ObjectProperty->PropertyClass = Class; 
-				(*ElementProperty) = ObjectProperty;
+				const bool bIsClass = RigVMTypeUtils::IsUClassType(Pin->GetCPPType());
+				if(bIsClass)
+				{
+					FClassProperty* ClassProperty = new FClassProperty(PropertyOwner, Pin->GetFName(), RF_Public);
+					ClassProperty->MetaClass = Class; 
+					(*ElementProperty) = ClassProperty;
+				}
+				else
+				{
+					FObjectProperty* ObjectProperty = new FObjectProperty(PropertyOwner, Pin->GetFName(), RF_Public);
+					ObjectProperty->PropertyClass = Class; 
+					(*ElementProperty) = ObjectProperty;
+				}
 			}
 			else if(UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Pin->GetCPPTypeObject()))
 			{

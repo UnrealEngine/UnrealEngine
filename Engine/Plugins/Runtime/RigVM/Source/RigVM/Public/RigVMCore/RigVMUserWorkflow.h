@@ -36,7 +36,8 @@ enum class ERigVMUserWorkflowType : uint8
 	NodeContext = 0x001,
 	PinContext = 0x002,
 	OnPinDefaultChanged  = 0x004,
-	All = NodeContext | PinContext | OnPinDefaultChanged
+	NodeContextButton  = 0x008,
+	All = NodeContext | PinContext | OnPinDefaultChanged | NodeContextButton
 };
 
 USTRUCT(BlueprintType)

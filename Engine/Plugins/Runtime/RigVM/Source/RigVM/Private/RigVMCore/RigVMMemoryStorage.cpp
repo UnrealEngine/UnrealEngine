@@ -175,6 +175,10 @@ FRigVMPropertyDescription::FRigVMPropertyDescription(const FProperty* InProperty
 			CPPTypeObject = StructProperty->Struct;
 		}
 #if UE_RIGVM_UOBJECT_PROPERTIES_ENABLED
+		else if(const FClassProperty* ClassProperty = CastField<FClassProperty>(ValueProperty))
+		{
+			CPPTypeObject = ClassProperty->MetaClass;
+		}
 		else if(const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(ValueProperty))
 		{
 			CPPTypeObject = ObjectProperty->PropertyClass;
@@ -753,9 +757,19 @@ FProperty* URigVMMemoryStorageGeneratorClass::AddProperty(URigVMMemoryStorageGen
 			{
 				check(RigVMCore::SupportsUObjects());
 
-				FObjectProperty* ObjectProperty = new FObjectProperty(PropertyOwner, InProperty.Name, RF_Public);
-				ObjectProperty->SetPropertyClass(PropertyClass);
-				(*ValuePropertyPtr) = ObjectProperty;
+				const bool bIsClass = RigVMTypeUtils::IsUClassType(InProperty.CPPType);
+				if(bIsClass)
+				{
+					FClassProperty* ClassProperty = new FClassProperty(PropertyOwner, InProperty.Name, RF_Public);
+					ClassProperty->SetMetaClass(PropertyClass);
+					(*ValuePropertyPtr) = ClassProperty;
+				}
+				else
+				{
+					FObjectProperty* ObjectProperty = new FObjectProperty(PropertyOwner, InProperty.Name, RF_Public);
+					ObjectProperty->SetPropertyClass(PropertyClass);
+					(*ValuePropertyPtr) = ObjectProperty;
+				}
 			}
 			else
 			{

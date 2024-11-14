@@ -127,6 +127,7 @@ public:
 #if WITH_EDITOR
 	virtual void AddPinSearchMetaDataInfo(const UEdGraphPin* Pin, TArray<FSearchTagDataPair>& OutTaggedMetaData) const override;
 #endif
+	virtual FString GetPinMetaData(FName InPinName, FName InKey) override;
 
 	virtual bool IsDeprecated() const override;
 	bool IsOutDated() const;

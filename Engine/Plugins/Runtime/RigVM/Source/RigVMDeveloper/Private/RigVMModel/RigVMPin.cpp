@@ -1013,9 +1013,20 @@ bool URigVMPin::IsValidDefaultValue(const FString& InDefaultValue) const
 				return false;
 			}
 
-			if(!Object->GetClass()->IsChildOf(Class))
+			const bool bIsClass = RigVMTypeUtils::IsUClassType(GetCPPType());
+			if(bIsClass)
 			{
-				return false;
+				if(!CastChecked<UClass>(Object)->IsChildOf(Class))
+				{
+					return false;
+				}
+			}
+			else
+			{
+				if(!Object->GetClass()->IsChildOf(Class))
+				{
+					return false;
+				}
 			}
 		} 
 		else if (UScriptStruct* ScriptStruct = Cast<UScriptStruct>(GetCPPTypeObject()))

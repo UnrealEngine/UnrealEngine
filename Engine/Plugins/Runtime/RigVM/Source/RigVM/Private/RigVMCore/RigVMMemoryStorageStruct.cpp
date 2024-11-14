@@ -673,7 +673,15 @@ void FRigVMMemoryStorageStruct::SetDefaultValues(const TArray<FRigVMPropertyDesc
 	}
 	else if (Cast<UObject>(RigVMDescriptor.CPPTypeObject))
 	{
-		OutBagPropertyType = EPropertyBagPropertyType::Object;
+		const bool bIsClass = RigVMTypeUtils::IsUClassType(RigVMDescriptor.CPPType);
+		if(bIsClass)
+		{
+			OutBagPropertyType = EPropertyBagPropertyType::Class;
+		}
+		else
+		{
+			OutBagPropertyType = EPropertyBagPropertyType::Object;
+		}
 	}
 	else
 	{

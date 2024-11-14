@@ -89,6 +89,21 @@ void RigVMPropertyUtils::GetTypeFromProperty(const FProperty* InProperty, FName&
 		GetTypeFromProperty(ArrayProperty->Inner, InnerTypeName, OutTypeObject);
 		OutTypeName = *RigVMTypeUtils::ArrayTypeFromBaseType(InnerTypeName.ToString());
 	}
+	else if (const FClassProperty* ClassProperty = CastField<FClassProperty>(InProperty))
+	{
+		if (RigVMCore::SupportsUObjects())
+		{
+			OutTypeName = *FString::Printf(TEXT("TSubclassOf<%s%s>"),
+				ClassProperty->MetaClass->GetPrefixCPP(),
+				*ClassProperty->MetaClass->GetName());
+			OutTypeObject = ClassProperty->MetaClass;
+		}
+		else
+		{
+			OutTypeName = NAME_None;
+			OutTypeObject = nullptr;
+		}
+	}
 	else if (const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InProperty))
 	{
 		if (RigVMCore::SupportsUObjects())

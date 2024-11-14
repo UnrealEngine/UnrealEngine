@@ -1345,6 +1345,10 @@ bool FRigVMRegistry_NoLock::IsAllowedType_NoLock(const FProperty* InProperty) co
 	{
 		return IsAllowedType_NoLock(StructProperty->Struct);
 	}
+	if(const FClassProperty* ClassProperty = CastField<FClassProperty>(InProperty))
+	{
+		return IsAllowedType_NoLock(ClassProperty->MetaClass);
+	}
 	if(const FObjectProperty* ObjectProperty = CastField<FObjectProperty>(InProperty))
 	{
 		return IsAllowedType_NoLock(ObjectProperty->PropertyClass);

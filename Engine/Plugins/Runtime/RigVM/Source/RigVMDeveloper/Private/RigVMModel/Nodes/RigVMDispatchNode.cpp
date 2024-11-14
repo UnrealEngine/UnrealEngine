@@ -18,7 +18,11 @@ FText URigVMDispatchNode::GetToolTipText() const
 {
 	if (const FRigVMDispatchFactory* Factory = GetFactory())
 	{
-		return Factory->GetNodeTooltip(GetTemplatePinTypeMap());
+		FText ToolTipText = Factory->GetNodeTooltip(GetTemplatePinTypeMap());
+		if(!ToolTipText.IsEmpty())
+		{
+			return ToolTipText;
+		}
 	}
 	return URigVMNode::GetToolTipText();
 }
@@ -73,7 +77,11 @@ FText URigVMDispatchNode::GetToolTipTextForPin(const URigVMPin* InPin) const
 	if (const FRigVMDispatchFactory* Factory = GetFactory())
 	{
 		const URigVMPin* RootPin = InPin->GetRootPin();
-		return Factory->GetArgumentTooltip(RootPin->GetFName(), RootPin->GetTypeIndex());
+		FText ToolTipText = Factory->GetArgumentTooltip(RootPin->GetFName(), RootPin->GetTypeIndex());
+		if(!ToolTipText.IsEmpty())
+		{
+			return ToolTipText;
+		}
 	}
 	return URigVMNode::GetToolTipTextForPin(InPin);
 }
