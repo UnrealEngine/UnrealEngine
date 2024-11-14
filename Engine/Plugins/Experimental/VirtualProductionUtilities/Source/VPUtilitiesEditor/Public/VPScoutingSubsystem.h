@@ -39,7 +39,7 @@ class UE_DEPRECATED(5.5,"Code will be removed from UE5.7") UVPScoutingSubsystemH
  * Base class of the gesture manager defined in BP
  */
 
-UCLASS(Abstract, Blueprintable, MinimalAPI, meta = (ShowWorldContextPin))
+UCLASS(NotPlaceable, Blueprintable, MinimalAPI, meta = (ShowWorldContextPin))
 class UE_DEPRECATED(5.5,"This class will be removed from UE5.7") UVPScoutingSubsystemGestureManagerBase : public UObject, public FTickableEditorObject
 {
 	GENERATED_BODY()
