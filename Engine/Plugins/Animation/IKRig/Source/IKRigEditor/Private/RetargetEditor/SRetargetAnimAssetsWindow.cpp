@@ -526,7 +526,7 @@ void SRetargetPoseViewport::SetSkeletalMesh(USkeletalMesh* InSkeletalMesh, EReta
 	Component->EnablePreview(true, nullptr);
 
 	// translate target sufficiently far from source to avoid them touching on X axis (sideways)
-	const float Offset = SourceComponent->Bounds.GetBox().Max.X + FMath::Abs(TargetComponent->Bounds.GetBox().Min.X);
+	const double Offset = SourceComponent->Bounds.GetBox().Max.X + FMath::Abs(TargetComponent->Bounds.GetBox().Min.X);
 	TargetComponent->SetWorldLocation(FVector(Offset, 0.f, 0.f));
 	
 	// update camera to show both meshes

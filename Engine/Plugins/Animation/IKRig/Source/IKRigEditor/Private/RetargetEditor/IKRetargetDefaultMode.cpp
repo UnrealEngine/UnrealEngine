@@ -78,7 +78,7 @@ void FIKRetargetDefaultMode::RenderDebugProxies(FPrimitiveDrawInterface* PDI, co
 
 	UDebugSkelMeshComponent* TargetSkelMesh = Controller->GetSkeletalMeshComponent(ERetargetSourceOrTarget::Target);
 	const FTransform ComponentTransform = TargetSkelMesh->GetComponentTransform();
-	const float ComponentScale = ComponentTransform.GetScale3D().GetMax();
+	const float ComponentScale = static_cast<float>(ComponentTransform.GetScale3D().GetMax());
 
 	const TArray<FName>& SelectedChains = Controller->GetSelectedChains();
 

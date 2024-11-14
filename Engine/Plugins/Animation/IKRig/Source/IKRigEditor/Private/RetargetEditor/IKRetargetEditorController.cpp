@@ -1424,13 +1424,13 @@ void FIKRetargetEditorController::RenderSkeleton(FPrimitiveDrawInterface* PDI, E
 	WorldTransforms.AddUninitialized(NumBones);
 	for (int32 Index=0; Index<NumBones; ++Index)
 	{
-		RequiredBones[Index] = Index;
+		RequiredBones[Index] = static_cast<FBoneIndexType>(Index);
 		WorldTransforms[Index] = MeshComponent->GetBoneTransform(Index, ComponentTransform);
 	}
 	
 	const UIKRetargeter* Asset = AssetController->GetAsset();
 	const float BoneDrawSize = Asset->BoneDrawSize;
-	const float MaxDrawRadius = MeshComponent->Bounds.SphereRadius * 0.01f;
+	const float MaxDrawRadius = static_cast<float>(MeshComponent->Bounds.SphereRadius * 0.01f);
 	const float BoneRadius = FMath::Min(1.0f, MaxDrawRadius) * BoneDrawSize;
 	const bool bIsSelectable = InSourceOrTarget == GetSourceOrTarget();
 	const FLinearColor DefaultColor = bIsSelectable ? GetMutableDefault<UPersonaOptions>()->DefaultBoneColor : GetMutableDefault<UPersonaOptions>()->DisabledBoneColor;
@@ -1596,7 +1596,7 @@ void FIKRetargetEditorController::FixZeroHeightRetargetRoot(ERetargetSourceOrTar
 		if (PromptToFixRootHeight(SourceOrTarget))
 		{
 			// move it up based on the height of the mesh
-			const float FixedHeight = FMath::Abs(SkeletalMesh->GetBounds().GetBoxExtrema(-1).Z);
+			const double FixedHeight = FMath::Abs(SkeletalMesh->GetBounds().GetBoxExtrema(-1).Z);
 			// update the current retarget pose
 			CurrentRetargetPose.SetRootTranslationDelta(FVector(0.f, 0.f,FixedHeight));
 		}

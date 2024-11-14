@@ -303,7 +303,7 @@ void FRetargetAutoPoseGenerator::SnapToGround(const FName BoneToPutOnGround, con
 				continue;
 			}
 			const FTransform& BoneTransform = Skeleton.RetargetGlobalPose[BoneIndex];
-			const float BoneHeight = BoneTransform.GetLocation().Z;
+			const float BoneHeight = static_cast<float>(BoneTransform.GetLocation().Z);
 			if (BoneHeight < HeightOfBoneInRetargetPose)
 			{
 				HeightOfBoneInRetargetPose = BoneHeight;
@@ -315,7 +315,7 @@ void FRetargetAutoPoseGenerator::SnapToGround(const FName BoneToPutOnGround, con
 	{
 		// use the user specified bone
 		BoneToSnapIndex = Skeleton.FindBoneIndexByName(BoneToPutOnGround);
-		HeightOfBoneInRetargetPose = Skeleton.RetargetGlobalPose[BoneToSnapIndex].GetLocation().Z;
+		HeightOfBoneInRetargetPose = static_cast<float>(Skeleton.RetargetGlobalPose[BoneToSnapIndex].GetLocation().Z);
 	}
 
 	if (BoneToSnapIndex == INDEX_NONE)
@@ -327,11 +327,11 @@ void FRetargetAutoPoseGenerator::SnapToGround(const FName BoneToPutOnGround, con
 	// find the height of this bone in the ref pose
 	const FReferenceSkeleton& RefSkeleton = Skeleton.SkeletalMesh->GetRefSkeleton();
 	const FTransform& RefPoseOfBone = FAnimationRuntime::GetComponentSpaceTransformRefPose(RefSkeleton, BoneToSnapIndex);
-	const float HeightInRefPose = RefPoseOfBone.GetLocation().Z;
+	const double HeightInRefPose = RefPoseOfBone.GetLocation().Z;
 
 	// snap it back to original height off the ground
-	const float DeltaHeight = HeightInRefPose - HeightOfBoneInRetargetPose;
-	Controller->SetRootOffsetInRetargetPose(FVector(0.f,0.f,DeltaHeight), SourceOrTarget);
+	const double DeltaHeight = HeightInRefPose - HeightOfBoneInRetargetPose;
+	Controller->SetRootOffsetInRetargetPose(FVector(0,0,DeltaHeight), SourceOrTarget);
 }
 
 bool FRetargetAutoPoseGenerator::GetSpineChain(const ERetargetSourceOrTarget SourceOrTarget, FName& OutChainName) const
@@ -344,9 +344,9 @@ bool FRetargetAutoPoseGenerator::GetSpineChain(const ERetargetSourceOrTarget Sou
 	{
 		FName ChainNameToTest = SourceOrTarget == ERetargetSourceOrTarget::Source ? ChainPair.SourceBoneChainName : ChainPair.TargetBoneChainName;
 		FString ChainNameStr = ChainNameToTest.ToString().ToLower();
-		float WorstCase = ChainNameToFind.Len() + ChainNameStr.Len();
+		float WorstCase = static_cast<float>(ChainNameToFind.Len() + ChainNameStr.Len());
 		WorstCase = WorstCase < 1.0f ? 1.0f : WorstCase;
-		const float Score = 1.0f - (Algo::LevenshteinDistance(ChainNameToFind, ChainNameStr) / WorstCase);
+		const float Score = 1.0f - (static_cast<float>(Algo::LevenshteinDistance(ChainNameToFind, ChainNameStr)) / WorstCase);
 		if (Score > HighestScore && Score > 0.5f)
 		{
 			HighestScore = Score;

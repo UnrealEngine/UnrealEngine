@@ -237,9 +237,9 @@ void FAbstractHierarchy::Compare(
 	// calculate a simple score with equal weight for number of matching bones and parents
 	// this score represents what percentage of the template is found in the input hierarchy
 	FindBonesNotInOther(OtherHierarchy, OutMissingBones, OutBonesWithDifferentParent);
-	const float NumBonesTotal = CleanBoneNames.Num();
-	const float NumMatchingBones = NumBonesTotal - OutMissingBones.Num();
-	const float NumMatchingParents = NumBonesTotal - OutBonesWithDifferentParent.Num();
+	const float NumBonesTotal = static_cast<float>(CleanBoneNames.Num());
+	const float NumMatchingBones = NumBonesTotal - static_cast<float>(OutMissingBones.Num());
+	const float NumMatchingParents = NumBonesTotal - static_cast<float>(OutBonesWithDifferentParent.Num());
 	const float BoneMatchScore = NumMatchingBones / NumBonesTotal;
 	const float ParentMatchScore = NumMatchingParents / NumBonesTotal;
 	constexpr float InvNumScores = 1.0f / 2.f;
@@ -1753,9 +1753,9 @@ void FAutoCharacterizer::FindClosestNameInArray(
 	for (const FName BoneName : NamesToCheck)
 	{
 		FString CurrentNameStr = BoneName.ToString().ToLower();
-		float WorstCase = NameToMatchStr.Len() + CurrentNameStr.Len();
+		float WorstCase = static_cast<float>(NameToMatchStr.Len() + CurrentNameStr.Len());
 		WorstCase = WorstCase < 1.0f ? 1.0f : WorstCase;
-		const float Score = 1.0f - (Algo::LevenshteinDistance(NameToMatchStr, CurrentNameStr) / WorstCase);
+		const float Score = 1.0f - (static_cast<float>(Algo::LevenshteinDistance(NameToMatchStr, CurrentNameStr)) / WorstCase);
 		if (Score > OutBestScore)
 		{
 			OutBestScore = Score;

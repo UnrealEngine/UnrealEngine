@@ -506,9 +506,9 @@ void UIKRetargeterController::AutoMapChains(const EAutoMapChainType AutoMapType,
 				for (int32 ChainIndex=0; ChainIndex<SourceChainNames.Num(); ++ChainIndex)
 				{
 					FString SourceNameLowerCase = SourceChainNames[ChainIndex].ToString().ToLower();
-					float WorstCase = TargetNameLowerCase.Len() + SourceNameLowerCase.Len();
+					float WorstCase = static_cast<float>(TargetNameLowerCase.Len() + SourceNameLowerCase.Len());
 					WorstCase = WorstCase < 1.0f ? 1.0f : WorstCase;
-					const float Score = 1.0f - (Algo::LevenshteinDistance(TargetNameLowerCase, SourceNameLowerCase) / WorstCase);
+					const float Score = 1.0f - (static_cast<float>(Algo::LevenshteinDistance(TargetNameLowerCase, SourceNameLowerCase)) / WorstCase);
 					if (Score > HighestScore)
 					{
 						HighestScore = Score;

@@ -8,6 +8,8 @@ namespace UnrealBuildTool.Rules
     {
         public IKRigEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
+			CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+			
 			PublicDependencyModuleNames.AddRange(
                 new string[]
                 {

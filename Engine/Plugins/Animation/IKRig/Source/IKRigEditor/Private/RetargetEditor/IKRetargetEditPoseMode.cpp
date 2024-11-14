@@ -328,7 +328,7 @@ bool FIKRetargetEditPoseMode::InputDelta(
 		float Scale;
 		FVector Offset;
 		GetEditedComponentScaleAndOffset(Scale,Offset);
-		Scale = FMath::Max(Scale, KINDA_SMALL_NUMBER);
+		Scale = FMath::Max(Scale, UE_KINDA_SMALL_NUMBER);
 		BoneEdit.AccumulatedPositionOffset += InDrag * (1.0f / Scale);
 		
 		// apply translation delta to root

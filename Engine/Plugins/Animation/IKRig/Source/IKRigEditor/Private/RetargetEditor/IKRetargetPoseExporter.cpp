@@ -300,8 +300,8 @@ FReply FIKRetargetPoseExporter::ImportPoseAsset() const
 		const FTransform& LocalRefTransform = RefPose[BoneIndex];
 		const FTransform& LocalImportedTransform = LocalBoneTransformFromPose[PoseTrackIndex];
 		const FQuat DeltaRotation = LocalRefTransform.GetRotation().Inverse() * LocalImportedTransform.GetRotation();
-		const float DeltaAngle = FMath::RadiansToDegrees(DeltaRotation.GetAngle());
-		constexpr float MinAngleThreshold = 0.05f;
+		const double DeltaAngle = FMath::RadiansToDegrees(DeltaRotation.GetAngle());
+		constexpr double MinAngleThreshold = 0.05;
 		if (DeltaAngle >= MinAngleThreshold)
 		{
 			NewPose.SetDeltaRotationForBone(BoneName, DeltaRotation);
@@ -615,8 +615,8 @@ FReply FIKRetargetPoseExporter::OnImportPoseFromSequence()
 			const FTransform LocalTransformReference = RefPose[BoneIndex];
 			const FQuat DeltaRotation = LocalTransformReference.GetRotation().Inverse() * LocalTransformImported.GetRotation();
 			// only if it's different than the ref pose
-			const float DeltaAngle = FMath::RadiansToDegrees(DeltaRotation.GetAngle());
-			constexpr float MinAngleThreshold = 0.05f;
+			const double DeltaAngle = FMath::RadiansToDegrees(DeltaRotation.GetAngle());
+			constexpr double MinAngleThreshold = 0.05;
 			if (DeltaAngle >= MinAngleThreshold)
 			{
 				ImportedRetargetPose.SetDeltaRotationForBone(BoneName, DeltaRotation);

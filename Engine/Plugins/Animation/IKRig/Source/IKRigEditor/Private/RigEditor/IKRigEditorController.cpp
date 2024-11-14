@@ -297,7 +297,7 @@ EChainSide FRetargetChainAnalyzer::GetSideOfChain(
 			}
 		}
 		
-		return Score > BoneIndices.Num() * 0.5f;
+		return Score > (BoneIndices.Num() / 2);
 	};
 	
 	if (DoMajorityBonesContainText("Right"))
@@ -314,14 +314,14 @@ EChainSide FRetargetChainAnalyzer::GetSideOfChain(
 	//
 	
 	// determine "sidedness" of the chain based on the location of the bones (left, right or center of YZ plane)
-	float AverageXPositionOfChain = 0.f;
+	double AverageXPositionOfChain = 0.f;
 	for (const int32 BoneIndex : BoneIndices)
 	{
 		AverageXPositionOfChain += IKRigSkeleton.RefPoseGlobal[BoneIndex].GetLocation().X;
 	}
-	AverageXPositionOfChain /= static_cast<float>(BoneIndices.Num());
+	AverageXPositionOfChain /= static_cast<double>(BoneIndices.Num());
 
-	constexpr float CenterThresholdDistance = 1.0f;
+	constexpr double CenterThresholdDistance = 1.0f;
 	if (FMath::Abs(AverageXPositionOfChain) < CenterThresholdDistance)
 	{
 		return EChainSide::Center;

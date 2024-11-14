@@ -910,7 +910,7 @@ void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Co
 	constexpr int32 NumAdditionalProgressFrames = 4;
 	constexpr int32 NumPassesOverAssets = 3;
 	const int32 NumProgressSteps = (NumAssets * NumPassesOverAssets) + NumAdditionalProgressFrames;
-	FScopedSlowTask Progress(NumProgressSteps, LOCTEXT("GatheringBatchRetarget", "Gathering animation assets..."));
+	FScopedSlowTask Progress(static_cast<float>(NumProgressSteps), LOCTEXT("GatheringBatchRetarget", "Gathering animation assets..."));
 	constexpr bool bShowCancelButton = true;
 	Progress.MakeDialog(bShowCancelButton);
 	

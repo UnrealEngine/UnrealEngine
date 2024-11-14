@@ -918,7 +918,7 @@ public:
 
 			LabelWidget = SNew(SComboButton)
 				.IsEnabled(true)
-				.ContentPadding(0)
+				.ContentPadding(0.f)
 				.OnGetMenuContent_Lambda([Labels, RotationRepresentationPtr, OnRotationRepresentationChanged]
 				{
 					FMenuBuilder MenuBuilder(true, nullptr);
@@ -1044,7 +1044,7 @@ public:
 					 "When locked, scales uniformly based on the current xyz scale values so the object maintains its shape in each direction when scaled");
 
 			return SNew(SButton)
-				.ContentPadding(0)
+				.ContentPadding(0.f)
 				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 				.OnClicked_Lambda([OnScaleLockChanged, LockState]() -> FReply
 				{
@@ -1118,7 +1118,7 @@ public:
 
 			return SNew(SButton)
 				.IsEnabled(true)
-				.ContentPadding(0)
+				.ContentPadding(0.f)
 				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
 				.OnClicked_Lambda([OnIsComponentRelativeChanged, OnGetIsComponentRelative, InComponent]() -> FReply
 				{

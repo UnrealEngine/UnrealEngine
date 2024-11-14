@@ -48,7 +48,7 @@ void FIKRetargeterThumbnailScene::SetSkeletalMeshes(USkeletalMesh* SourceMesh, U
 			if (bApplyOffset)
 			{
 				const FBoxSphereBounds Bounds = InMesh->GetImportedBounds();
-				const float HalfWidth = (Bounds.BoxExtent.X - Bounds.Origin.X) * 0.5f;
+				const double HalfWidth = (Bounds.BoxExtent.X - Bounds.Origin.X) * 0.5;
 				Offset.X = bIsSourceMesh ? -HalfWidth : HalfWidth;
 			}
 		
@@ -88,7 +88,7 @@ void FIKRetargeterThumbnailScene::GetViewMatrixParameters(
 	const FBoxSphereBounds TotalBounds = TargetBounds + SourceBounds;
 
 	// calc target distance
-	const float HalfBoundSize = TotalBounds.GetBox().GetSize().Size() * 0.5f;
+	const float HalfBoundSize = static_cast<float>(TotalBounds.GetBox().GetSize().Size()) * 0.5f;
 	const float HalfFOVRadians = FMath::DegreesToRadians<float>(InFOVDegrees) * 0.5f;
 	const float TargetDistance = HalfBoundSize / FMath::Tan(HalfFOVRadians);
 

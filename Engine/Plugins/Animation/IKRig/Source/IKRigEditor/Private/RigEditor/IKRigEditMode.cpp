@@ -155,7 +155,7 @@ void FIKRigEditMode::RenderBones(FPrimitiveDrawInterface* PDI)
 	WorldTransforms.AddUninitialized(NumBones);
 	for (int32 Index=0; Index<NumBones; ++Index)
 	{
-		RequiredBones[Index] = Index;
+		RequiredBones[Index] = static_cast<FBoneIndexType>(Index);
 		WorldTransforms[Index] = MeshComponent->GetBoneTransform(Index, ComponentTransform);
 	}
 	
