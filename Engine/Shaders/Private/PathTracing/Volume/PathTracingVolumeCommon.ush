@@ -268,8 +268,8 @@ void MergeVolumeShadedResult(inout FVolumeShadedResult M, FVolumeShadedResult R,
 		float Q1m = M.SigmaSHG.x + M.SigmaSHG.y + M.SigmaSHG.z;
 		float Q2r = R.SigmaSDualHG.x + R.SigmaSDualHG.y + R.SigmaSDualHG.z;
 		float Q2m = M.SigmaSDualHG.x + M.SigmaSDualHG.y + M.SigmaSDualHG.z;
-		M.PhaseG        = lerp(M.PhaseG       , R.PhaseG       , Q1r / (Q1m + 1e-6));
-		M.DualPhaseData = lerp(M.DualPhaseData, R.DualPhaseData, Q2r / (Q2m + 1e-6));
+		M.PhaseG        = lerp(M.PhaseG       , R.PhaseG       , Q1m > 0 ? Q1r / Q1m : 0.0);
+		M.DualPhaseData = lerp(M.DualPhaseData, R.DualPhaseData, Q2m > 0 ? Q2r / Q2m : 0.0);
 	}
 }
 
