@@ -40,6 +40,7 @@ enum class EStateTreeTraceEventType : uint8
 	ForcedSuccess			UMETA(DisplayName = "Forced Success"),
 	ForcedFailure			UMETA(DisplayName = "Forced Failure"),
 	InternalForcedFailure	UMETA(DisplayName = "Internal Forced Failure"),
+	OnRequesting			UMETA(DisplayName = "Requesting"),
 	OnEvaluating			UMETA(DisplayName = "Evaluating"),
 	OnTransition			UMETA(DisplayName = "Transition"),
 	OnTreeStarted			UMETA(DisplayName = "Tree Started"),

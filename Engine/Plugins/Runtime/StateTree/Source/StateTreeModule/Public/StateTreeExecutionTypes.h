@@ -16,23 +16,26 @@ class UStateTree;
 UENUM()
 enum class EStateTreeUpdatePhase : uint8
 {
-	Unset					= 0,
-	StartTree				UMETA(DisplayName = "Start Tree"),
-	StopTree				UMETA(DisplayName = "Stop Tree"),
-	StartGlobalTasks		UMETA(DisplayName = "Start Global Tasks & Evaluators"),
-	StopGlobalTasks			UMETA(DisplayName = "Stop Global Tasks & Evaluators"),
-	TickStateTree			UMETA(DisplayName = "Tick State Tree"),
-	ApplyTransitions		UMETA(DisplayName = "Transition"),
-	TriggerTransitions		UMETA(DisplayName = "Trigger Transitions"),
-	TickingGlobalTasks		UMETA(DisplayName = "Tick Global Tasks & Evaluators"),
-	TickingTasks			UMETA(DisplayName = "Tick Tasks"),
-	TransitionConditions	UMETA(DisplayName = "Transition conditions"),
-	StateSelection			UMETA(DisplayName = "Try Enter"),
-	TrySelectBehavior		UMETA(DisplayName = "Try Select Behavior"),
-	EnterConditions			UMETA(DisplayName = "Enter conditions"),
-	EnterStates				UMETA(DisplayName = "Enter States"),
-	ExitStates				UMETA(DisplayName = "Exit States"),
-	StateCompleted			UMETA(DisplayName = "State(s) Completed")
+	Unset							= 0,
+	StartTree						UMETA(DisplayName = "Start Tree"),
+	StopTree						UMETA(DisplayName = "Stop Tree"),
+	StartGlobalTasks				UMETA(DisplayName = "Start Global Tasks & Evaluators"),
+	StartGlobalTasksForSelection	UMETA(DisplayName = "Start Global Tasks & Evaluators for selection"),
+	StopGlobalTasks					UMETA(DisplayName = "Stop Global Tasks & Evaluators"),
+	StopGlobalTasksForSelection		UMETA(DisplayName = "Stop Global Tasks & Evaluators for selection"),
+	TickStateTree					UMETA(DisplayName = "Tick State Tree"),
+	ApplyTransitions				UMETA(DisplayName = "Transition"),
+	TickTransitions					UMETA(DisplayName = "Tick Transitions"),
+	TriggerTransitions				UMETA(DisplayName = "Trigger Transitions"),
+	TickingGlobalTasks				UMETA(DisplayName = "Tick Global Tasks & Evaluators"),
+	TickingTasks					UMETA(DisplayName = "Tick Tasks"),
+	TransitionConditions			UMETA(DisplayName = "Transition conditions"),
+	StateSelection					UMETA(DisplayName = "Try Enter"),
+	TrySelectBehavior				UMETA(DisplayName = "Try Select Behavior"),
+	EnterConditions					UMETA(DisplayName = "Enter conditions"),
+	EnterStates						UMETA(DisplayName = "Enter States"),
+	ExitStates						UMETA(DisplayName = "Exit States"),
+	StateCompleted					UMETA(DisplayName = "State(s) Completed")
 };
 
 
