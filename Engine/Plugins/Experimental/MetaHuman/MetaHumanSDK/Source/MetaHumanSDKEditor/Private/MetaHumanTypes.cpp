@@ -17,7 +17,7 @@ FImportPaths::FImportPaths(const FString& InSourceCommonFilePath, const FString&
 	SourceCommonFilePath = FPaths::ConvertRelativePathToFull(InSourceCommonFilePath);
 	SourceCharacterFilePath = FPaths::ConvertRelativePathToFull(InSourceCharacterFilePath);
 
-	// The folder to search for other MetaHumans
+	// The root folder of the import
 	SourceRootFilePath = FPaths::GetPath(SourceCharacterFilePath);
 
 	// Destination asset paths in the project for the MetaHuman

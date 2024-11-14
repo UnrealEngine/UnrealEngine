@@ -312,7 +312,7 @@ void FMetaHumanImport::ImportAsset(const FMetaHumanAssetImportDescription& Impor
 	}
 
 	// Determine what other MetaHumans are installed and if any are incompatible
-	const TArray<FInstalledMetaHuman> InstalledMetaHumans = FInstalledMetaHuman::GetInstalledMetaHumans(CharactersRootImportPath, ImportPaths.DestinationCommonFilePath);
+	const TArray<FInstalledMetaHuman> InstalledMetaHumans = FInstalledMetaHuman::GetInstalledMetaHumans(FPaths::GetPath(ImportPaths.DestinationCharacterFilePath), ImportPaths.DestinationCommonFilePath);
 	const TSet<FString> IncompatibleCharacters = CheckVersionCompatibility(SourceMetaHuman, InstalledMetaHumans);
 
 	// Get the names of all installed MetaHumans and see if the MetaHuman we are trying to install is among them
