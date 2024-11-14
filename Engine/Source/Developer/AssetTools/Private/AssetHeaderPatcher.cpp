@@ -498,7 +498,7 @@ void FAssetHeaderPatcher::FContext::GenerateAdditionalRemappings()
 		const FCoreRedirectObjectName& SrcName = Redirect.OldName;
 		const FCoreRedirectObjectName& DstName = Redirect.NewName;
 
-		StringReplacements.Add(SrcName.ObjectName.ToString(), DstName.ObjectName.ToString());
+		// Do not include Src->Dst ObjectName mappings since it's too likely that we will incorrectly rename when dealing with string data
 		StringReplacements.Add(SrcName.PackageName.ToString(), DstName.PackageName.ToString());
 		StringReplacements.Add(SrcName.ToString(), DstName.ToString());
 
@@ -3057,6 +3057,14 @@ TEST_CASE_NAMED(FAssetHeaderPatcherTests, "AssetHeaderPatcher", "[AssetHeaderPat
 				CHECK(!Patcher.DoPatch(Actual));
 				CHECK_EQUALS(TEXT("Patch string with no direct match"), Actual, Expected);
 			}
+
+			// Do not replace strings that happen to overlap with ObjectNames that are remapped
+			{
+				FString Actual(TEXT(R"(SrcPackage)"));
+				const FString Expected(TEXT(R"(SrcPackage)"));
+				CHECK(!Patcher.DoPatch(Actual));
+				CHECK_EQUALS(TEXT("Do not remap a string that matches a non-fully-qualified ObjectName"), Actual, Expected);
+			}
 		}
 
 		SECTION("Sub-Object Paths")
@@ -3110,6 +3118,14 @@ TEST_CASE_NAMED(FAssetHeaderPatcherTests, "AssetHeaderPatcher", "[AssetHeaderPat
 					CHECK(Patcher.DoPatch(Actual));
 					CHECK_EQUALS(TEXT("Patch default blueprint generated class object path with quotes"), Actual, Expected);
 				}
+
+				// Do not replace strings that happen to overlap with ObjectNames that are remapped
+				{
+					FString Actual(TEXT(R"('SrcPackage')"));
+					const FString Expected(TEXT(R"('SrcPackage')"));
+					CHECK(!Patcher.DoPatch(Actual));
+					CHECK_EQUALS(TEXT("Do not remap a string that matches a non-fully-qualified ObjectName"), Actual, Expected);
+				}
 			}
 
 			SECTION("Double Quote")
@@ -3141,6 +3157,14 @@ TEST_CASE_NAMED(FAssetHeaderPatcherTests, "AssetHeaderPatcher", "[AssetHeaderPat
 					CHECK(Patcher.DoPatch(Actual));
 					CHECK_EQUALS(TEXT("Patch default blueprint generated class object path with quotes"), Actual, Expected);
 				}
+
+				// Do not replace strings that happen to overlap with ObjectNames that are remapped
+				{
+					FString Actual(TEXT(R"("SrcPackage")"));
+					const FString Expected(TEXT(R"("SrcPackage")"));
+					CHECK(!Patcher.DoPatch(Actual));
+					CHECK_EQUALS(TEXT("Do not remap a string that matches a non-fully-qualified ObjectName"), Actual, Expected);
+				}
 			}
 
 			SECTION("Substring match")
@@ -3156,6 +3180,20 @@ TEST_CASE_NAMED(FAssetHeaderPatcherTests, "AssetHeaderPatcher", "[AssetHeaderPat
 						TEXT(R"(HostObject="/DstMount/SomePath/DstPackage.DstPackage_C")))"));
 					CHECK(Patcher.DoPatch(Actual));
 					CHECK_EQUALS(TEXT("Patch substring with quoted package, object and sub-object paths"), Actual, Expected);
+				}
+
+				// Do not replace strings that happen to overlap with ObjectNames that are remapped(i.e "SrcPackage=" is not transformed to "DstPackage=") 
+				{
+					FString Actual(
+						TEXT(R"(((SrcPackage="/SrcMount/SomePath/SrcPackage.SrcPackage:RigVMModel.Setup Arm",)")
+						TEXT(R"(((SrcPackage="/SrcMount/SomePath/SrcPackage",)")
+						TEXT(R"(SrcPackage="/SrcMount/SomePath/SrcPackage.SrcPackage_C")))"));
+					FString Expected(
+						TEXT(R"(((SrcPackage="/DstMount/SomePath/DstPackage.DstPackage:RigVMModel.Setup Arm",)")
+						TEXT(R"(((SrcPackage="/DstMount/SomePath/DstPackage",)")
+						TEXT(R"(SrcPackage="/DstMount/SomePath/DstPackage.DstPackage_C")))"));
+					CHECK(Patcher.DoPatch(Actual));
+					CHECK_EQUALS(TEXT("Patch substring with quoted package, object and sub-object paths. No non-fully-qualified ObjectNames are patched."), Actual, Expected);
 				}
 			}
 		}
