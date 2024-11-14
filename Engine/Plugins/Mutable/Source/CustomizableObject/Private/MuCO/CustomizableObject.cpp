@@ -1275,15 +1275,20 @@ void UCustomizableObjectPrivate::AddUncompiledCOWarning(const FString& Additiona
 	System->AddUncompiledCOWarning(*GetPublic(), &AdditionalLoggingInfo);
 }
 
-
 USkeletalMesh* UCustomizableObject::GetComponentMeshReferenceSkeletalMesh(const FName& ComponentName) const
 {
 #if WITH_EDITORONLY_DATA
-	if (const ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
+	if (!IsRunningGame())
 	{
-		return Module->GetReferenceSkeletalMesh(*this, ComponentName);
+		if (const ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
+		{
+			return Module->GetReferenceSkeletalMesh(*this, ComponentName);
+		}
+		
+		return nullptr;
 	}
-#else
+#endif
+
 	const FModelResources& ModelResources = Private->GetModelResources();
 	int32 ObjectComponentIndex = ModelResources.ComponentNamesPerObjectComponent.IndexOfByKey(ComponentName);
 	if (ModelResources.ReferenceSkeletalMeshesData.IsValidIndex(ObjectComponentIndex))
@@ -1291,10 +1296,9 @@ USkeletalMesh* UCustomizableObject::GetComponentMeshReferenceSkeletalMesh(const 
 		// Can be nullptr if RefSkeletalMeshes are not loaded yet.
 		return ModelResources.ReferenceSkeletalMeshesData[ObjectComponentIndex].SkeletalMesh;
 	}
-#endif
+	
 	return nullptr;
 }
-
 
 int32 UCustomizableObject::FindState( const FString& Name ) const
 {
@@ -2359,6 +2363,11 @@ const FModelResources& UCustomizableObjectPrivate::GetModelResources(bool bIsCoo
 #if WITH_EDITOR
 bool UCustomizableObjectPrivate::IsCompilationOutOfDate(bool bSkipIndirectReferences, TArray<FName>& OutOfDatePackages, TArray<FName>& AddedPackages, TArray<FName>& RemovedPackages, bool& bReleaseVersionDiff) const
 {
+	if (IsRunningGame())
+	{
+		return false;
+	}
+
 	if (const ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
 	{
 		return Module->IsCompilationOutOfDate(*GetPublic(), bSkipIndirectReferences, OutOfDatePackages, AddedPackages, RemovedPackages, bReleaseVersionDiff);
