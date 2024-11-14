@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "AutoRTFM/AutoRTFM.h"
 #include "Catch2Includes.h"
 #include "AssetRegistry/AssetDataTagMap.h"
 #include "AutoRTFM/AutoRTFMTesting.h"
@@ -12,6 +13,7 @@
 #include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
 #include "Serialization/CustomVersion.h"
+#include "UObject/CoreRedirects.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UObjectArray.h"
 #include "UObject/UObjectGlobals.h"
@@ -2368,6 +2370,7 @@ TEST_CASE("UECore.UE_LOGFMT")
 		});
 	}
 }
+
 TEST_CASE("UECore.AsyncLoading")
 {
 	SECTION("LoadPackageAsync")
@@ -2538,5 +2541,74 @@ TEST_CASE("UECore.AsyncLoading")
 
 			AutoRTFM::AbortTransaction();
 		});
+	}
+}
+
+TEST_CASE("UECore.CoreRedirects")
+{
+	FCoreRedirects::Initialize();
+
+	FCoreRedirectObjectName From(NAME_None, NAME_None, TEXT("/A/B/C"));
+	FCoreRedirectObjectName To(NAME_None, NAME_None, TEXT("/X/Y/Z"));
+
+	TArray<FCoreRedirect> Redirects;
+	Redirects.Emplace(ECoreRedirectFlags::Type_Package, From, To);
+
+	SECTION("Basic Assumptions")
+	{
+		FCoreRedirects::AddRedirectList(Redirects, TEXT("AutoRTFMTests.UECore.CoreRedirects"));
+		REQUIRE(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, From) == To);
+		FCoreRedirects::RemoveRedirectList(Redirects, TEXT("AutoRTFMTests.UECore.CoreRedirects"));
+		REQUIRE(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, From) == From);
+	}
+
+	SECTION("AddRedirectList")
+	{
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				FCoreRedirects::AddRedirectList(Redirects, TEXT("AutoRTFMTests.UECore.CoreRedirects"));
+			});
+			REQUIRE(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, From) == To);
+			FCoreRedirects::RemoveRedirectList(Redirects, TEXT("AutoRTFMTests.UECore.CoreRedirects"));
+			REQUIRE(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, From) == From);
+		}
+		
+		SECTION("Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				FCoreRedirects::AddRedirectList(Redirects, TEXT("AutoRTFMTests.UECore.CoreRedirects"));
+				AutoRTFM::AbortTransaction();
+			});
+			REQUIRE(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, From) == From);
+		}
+	}
+	
+	SECTION("RemoveRedirectList")
+	{
+		FCoreRedirects::AddRedirectList(Redirects, TEXT("AutoRTFMTests.UECore.CoreRedirects"));
+		
+		SECTION("Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				FCoreRedirects::RemoveRedirectList(Redirects, TEXT("AutoRTFMTests.UECore.CoreRedirects"));
+			});
+			REQUIRE(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, From) == From);
+		}
+		
+		SECTION("Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
+			{
+				FCoreRedirects::RemoveRedirectList(Redirects, TEXT("AutoRTFMTests.UECore.CoreRedirects"));
+				AutoRTFM::AbortTransaction();
+			});
+			REQUIRE(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, From) == To);
+			FCoreRedirects::RemoveRedirectList(Redirects, TEXT("AutoRTFMTests.UECore.CoreRedirects"));
+			REQUIRE(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, From) == From);
+		}
 	}
 }
