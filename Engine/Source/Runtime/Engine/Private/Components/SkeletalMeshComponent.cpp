@@ -3269,8 +3269,17 @@ void USkeletalMeshComponent::SetAnimInstanceClass(class UClass* NewClass)
 
 void USkeletalMeshComponent::SetEnableAnimation(bool bNewEnableAnimation)
 {
-	bEnableAnimation = bNewEnableAnimation;
-	PrimaryComponentTick.bRunOnAnyThread = !bEnableAnimation;
+	// Defer setting flag to the end of the frame as other tasks can be in-flight during a tick
+	FTSTicker::GetCoreTicker().AddTicker(ANSI_TO_TCHAR(__FUNCTION__), 0.0f,
+		[bNewEnableAnimation, WeakComponent = TWeakObjectPtr<USkeletalMeshComponent>(this)](float InDeltaTime)
+		{
+			if(USkeletalMeshComponent* Component = WeakComponent.Get())
+			{
+				Component->bEnableAnimation = bNewEnableAnimation;
+				Component->PrimaryComponentTick.bRunOnAnyThread = !bNewEnableAnimation;
+			}
+			return false;
+		});
 }
 
 UAnimInstance* USkeletalMeshComponent::GetAnimInstance() const

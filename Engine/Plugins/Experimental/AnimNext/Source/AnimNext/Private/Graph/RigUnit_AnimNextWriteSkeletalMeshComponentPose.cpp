@@ -35,6 +35,13 @@ FRigUnit_AnimNextWriteSkeletalMeshComponentPose_Execute()
 		return;
 	}
 
+	// We cannot write to the skeletal mesh component if it is using anim BP
+	if(SkeletalMeshComponent->bEnableAnimation)
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("AnimNext: Could not write to skeletal mesh component - bEnableAnimation is true"))
+		return;
+	}
+
 	FDataHandle RefPoseHandle = FDataRegistry::Get()->GetOrGenerateReferencePose(SkeletalMeshComponent);
 	const UE::AnimNext::FReferencePose& RefPose = RefPoseHandle.GetRef<UE::AnimNext::FReferencePose>();
 

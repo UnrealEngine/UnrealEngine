@@ -979,6 +979,7 @@ public:
 
 	/**
 	* Whether the built-in animation of this component should run when the component ticks. See USkeletalMeshComponent::bEnableAnimation for more details.
+	* Note that this call defers setting the flag to the end of the frame as the flag cannot change during world ticking (as other tasks may be in flight)
 	*/
 	UFUNCTION(BlueprintCallable, Category = "Components|SkeletalMesh", meta = (Keywords = "Animation"))
 	ENGINE_API void SetEnableAnimation(bool bNewEnableAnimation);
