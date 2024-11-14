@@ -627,11 +627,6 @@ namespace Gauntlet
 
 	public static class RpcLibraryExtensions
 	{
-		public static bool SaveDirtyAssets(this RpcTarget InTarget)
-		{
-			return RpcLibrary.ExecuteRpcCheckSuccess(InTarget, "EditorSaveDirtyPackages");
-		}
-
 		public static bool AutomationControllerClearReports(this RpcTarget InTarget)
 		{
 			return RpcLibrary.ExecuteRpcCheckSuccess(InTarget, "AutomationControllerClearReports");
