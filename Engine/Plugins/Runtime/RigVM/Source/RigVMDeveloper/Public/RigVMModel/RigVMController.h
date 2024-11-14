@@ -1298,6 +1298,8 @@ protected:
 	URigVMUnitNode* AddUnitNode(UScriptStruct* InScriptStruct, TSubclassOf<URigVMUnitNode> InUnitNodeClass, const FName& InMethodName, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand);
 #endif
 
+	virtual const UClass* GetNodeClassForTemplate(FRigVMTemplate* InTemplate) const;
+
 public:
 
 	// try to reconnect source and target pins after a node deletion
