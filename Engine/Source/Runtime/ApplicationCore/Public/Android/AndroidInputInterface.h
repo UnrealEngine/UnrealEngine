@@ -81,9 +81,17 @@ enum TouchType
 	TouchEnded,
 };
 
+enum class InputDeviceStateEvent
+{
+	Added = 0,
+	Removed,
+	Changed
+};
+
 enum MappingState
 {
 	Unassigned = 0,
+	ToActivate,
 	ToValidate,
 	Valid
 };
@@ -252,6 +260,8 @@ public:
 	static bool IsControllerAssignedToGamepad(int32 ControllerId);
 	static FString GetGamepadControllerName(int32 ControllerId);
 
+	static void HandleInputDeviceStateEvent(int32 DeviceID, InputDeviceStateEvent StateEvent);
+
 	static void JoystickAxisEvent(int32 deviceId, int32 axisId, float axisValue);
 	static void JoystickButtonEvent(int32 deviceId, int32 buttonId, bool buttonDown);
 
@@ -286,6 +296,8 @@ public:
 private:
 
 	FAndroidInputInterface( const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler, const TSharedPtr< ICursor >& InCursor);
+
+	static void MapControllerToPlayer(int32 ControllerId, EInputDeviceConnectionState State);
 
 public:
 

@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "Android/AndroidJNI.h"
+#include "Android/AndroidApplication.h"
 #include "Android/AndroidInputInterface.h"
 #if USE_ANDROID_INPUT
 #include "Android/AndroidEventManager.h"
@@ -78,6 +80,51 @@ static FAutoConsoleVariableRef CVarAndroidUnifyMotionSpace(
 	TEXT("If set to non-zero, acceleration, gravity, and rotation rate will all be in the same coordinate space. 0 for legacy behaviour. 1 (default as of 5.5) will match Unreal's coordinate space (left-handed, z-up, etc). 2 will be right-handed by swapping x and y. Non-zero also forces rotation rate units to be radians/s and acceleration units to be g."),
 	ECVF_Default);
 
+bool AndroidEnableInputDeviceListener = true;
+static FAutoConsoleVariableRef CVarAndroidEnableInputDeviceListener(
+	TEXT("Android.EnableInputDeviceListener"),
+	AndroidEnableInputDeviceListener,
+	TEXT("Determines how to detect gamepad connection/disconnection. true for using InputDeviceListener. false for using the gamepad input events (Default: true)"),
+	ECVF_Default);
+
+
+bool AndroidThunkCpp_InitGameControllerManager()
+{
+	if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+	{
+#if USE_ANDROID_STANDALONE
+		constexpr const ANSICHAR ClassName[] = "com/epicgames/makeaar/GameControllerManager";
+		constexpr const ANSICHAR ClassSig[] = "Lcom/epicgames/makeaar/GameControllerManager;";
+#else
+		constexpr const ANSICHAR ClassName[] = "com/epicgames/unreal/GameControllerManager";
+		constexpr const ANSICHAR ClassSig[] = "Lcom/epicgames/unreal/GameControllerManager;";
+#endif
+		jmethodID CreateGameControllerManagerMethodID = FJavaWrapper::FindMethod(Env, FJavaWrapper::GameActivityClassID, "createGameControllerManager", "()Z", false);
+		bool bGCMCreated = FJavaWrapper::CallBooleanMethod(Env, FJavaWrapper::GameActivityThis, CreateGameControllerManagerMethodID);
+		if (bGCMCreated)
+		{
+			jclass GameControllerManagerClassID = AndroidJavaEnv::FindJavaClass(ClassName);
+			jmethodID ScanDeviceMethodID = FJavaWrapper::FindMethod(Env, GameControllerManagerClassID, "scanDevices", "()V", false);
+			jfieldID GameControllerManagerFieldId = FJavaWrapper::FindField(Env, FJavaWrapper::GameActivityClassID, "gameControllerManager", ClassSig, false);
+			jobject GameControllerManagerObj = Env->GetObjectField(FJavaWrapper::GameActivityThis, GameControllerManagerFieldId);
+			if (GameControllerManagerObj != nullptr)
+			{
+				FJavaWrapper::CallVoidMethod(Env, GameControllerManagerObj, ScanDeviceMethodID);
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+JNI_METHOD void Java_com_epicgames_unreal_GameControllerManager_nativeOnInputDeviceStateEvent(JNIEnv* env, jobject thiz, jint device_id, jint state)
+{
+	InputDeviceStateEvent StateEvent = static_cast<InputDeviceStateEvent>(state);
+	FAndroidInputInterface::HandleInputDeviceStateEvent(device_id, StateEvent);
+}
+
+
 TSharedRef< FAndroidInputInterface > FAndroidInputInterface::Create(const TSharedRef< FGenericApplicationMessageHandler >& InMessageHandler, const TSharedPtr< ICursor >& InCursor)
 {
 	return MakeShareable(new FAndroidInputInterface(InMessageHandler, InCursor));
@@ -143,21 +190,24 @@ FAndroidInputInterface::FAndroidInputInterface(const TSharedRef< FGenericApplica
 	FMemory::Memset(OldControllerData, 0);
 	FMemory::Memset(NewControllerData, 0);
 	FMemory::Memset(ControllerVibeState, 0);
+
+	if (AndroidEnableInputDeviceListener)
+	{
+		extern bool AndroidThunkCpp_InitGameControllerManager();
+		if (!AndroidThunkCpp_InitGameControllerManager())
+		{
+			UE_LOG(LogAndroid, Error, TEXT("GameControllerManager initialization failed!"));
+		}
+	}
 }
 
 void FAndroidInputInterface::ResetGamepadAssignments()
 {
-	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
-	
 	for (int32 DeviceIndex = 0; DeviceIndex < MAX_NUM_CONTROLLERS; DeviceIndex++)
 	{
 		if (DeviceMapping[DeviceIndex].DeviceState == MappingState::Valid)
 		{
-			FPlatformUserId PlatformUserId = PLATFORMUSERID_NONE;
-			FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-			
-			DeviceMapper.RemapControllerIdToPlatformUserAndDevice(DeviceIndex, OUT PlatformUserId, OUT DeviceId);
-			DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, PlatformUserId, EInputDeviceConnectionState::Disconnected);
+			MapControllerToPlayer(DeviceIndex, EInputDeviceConnectionState::Disconnected);
 		}
 
 		DeviceMapping[DeviceIndex].DeviceInfo.DeviceId = 0;
@@ -172,13 +222,7 @@ void FAndroidInputInterface::ResetGamepadAssignmentToController(int32 Controller
 
 	if (DeviceMapping[ControllerId].DeviceState == MappingState::Valid)
 	{
-		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
-
-		FPlatformUserId PlatformUserId = PLATFORMUSERID_NONE;
-		FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-			
-		DeviceMapper.RemapControllerIdToPlatformUserAndDevice(ControllerId, OUT PlatformUserId, OUT DeviceId);
-		DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, PlatformUserId, EInputDeviceConnectionState::Disconnected);
+		MapControllerToPlayer(ControllerId, EInputDeviceConnectionState::Disconnected);
 	}
 
 	DeviceMapping[ControllerId].DeviceInfo.DeviceId = 0;
@@ -190,7 +234,8 @@ bool FAndroidInputInterface::IsControllerAssignedToGamepad(int32 ControllerId)
 	if (ControllerId < 0 || ControllerId >= MAX_NUM_CONTROLLERS)
 		return false;
 
-	return (DeviceMapping[ControllerId].DeviceState == MappingState::Valid);
+	MappingState PotentState = AndroidEnableInputDeviceListener ? MappingState::ToActivate : MappingState::ToValidate;
+	return (DeviceMapping[ControllerId].DeviceState > PotentState);
 }
 
 FString FAndroidInputInterface::GetGamepadControllerName(int32 ControllerId)
@@ -200,7 +245,8 @@ FString FAndroidInputInterface::GetGamepadControllerName(int32 ControllerId)
 		return FString(TEXT("None"));
 	}
 
-	if (DeviceMapping[ControllerId].DeviceState != MappingState::Valid)
+	MappingState PotentState = AndroidEnableInputDeviceListener ? MappingState::ToValidate : MappingState::Valid;
+	if (DeviceMapping[ControllerId].DeviceState < PotentState)
 	{
 		return FString(TEXT("None"));
 	}
@@ -224,6 +270,15 @@ void FAndroidInputInterface::AddExternalInputDevice(TSharedPtr<IInputDevice> Inp
 	{
 		ExternalInputDevices.Add(InputDevice);
 	}
+}
+
+void FAndroidInputInterface::MapControllerToPlayer(int32 ControllerId, EInputDeviceConnectionState State)
+{
+	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
+	FPlatformUserId PlatformUserId = PLATFORMUSERID_NONE;
+	FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
+	DeviceMapper.RemapControllerIdToPlatformUserAndDevice(ControllerId, OUT PlatformUserId, OUT DeviceId);
+	DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, PlatformUserId, State);
 }
 
 extern bool AndroidThunkCpp_GetInputDeviceInfo(int32 deviceId, FAndroidInputDeviceInfo &results);
@@ -984,11 +1039,13 @@ void FAndroidInputInterface::SendControllerEvents()
 	// Check for gamepads needing validation if enabled
 	if (bAllowControllers)
 	{
+		MappingState StateToCheck = AndroidEnableInputDeviceListener ? MappingState::ToActivate : MappingState::ToValidate;
+		MappingState StateSwitchTo = AndroidEnableInputDeviceListener ? MappingState::ToValidate : MappingState::Valid;
+
 		for (int32 DeviceIndex = 0; DeviceIndex < MAX_NUM_CONTROLLERS; DeviceIndex++)
 		{
 			FAndroidGamepadDeviceMapping& CurrentDevice = DeviceMapping[DeviceIndex];
-
-			if (CurrentDevice.DeviceState == MappingState::ToValidate)
+			if (CurrentDevice.DeviceState == StateToCheck)
 			{
 				// Query for the device type from Java side
 				if (AndroidThunkCpp_GetInputDeviceInfo(CurrentDevice.DeviceInfo.DeviceId, CurrentDevice.DeviceInfo))
@@ -997,7 +1054,7 @@ void FAndroidInputInterface::SendControllerEvents()
 					int32 FoundMatch = -1;
 					for (int32 DeviceScan = 0; DeviceScan < MAX_NUM_CONTROLLERS; DeviceScan++)
 					{
-						if (DeviceMapping[DeviceScan].DeviceState != MappingState::Valid)
+						if (DeviceMapping[DeviceScan].DeviceState < StateSwitchTo)
 							continue;
 
 						if (DeviceMapping[DeviceScan].DeviceInfo.Descriptor.Equals(CurrentDevice.DeviceInfo.Descriptor))
@@ -1010,7 +1067,7 @@ void FAndroidInputInterface::SendControllerEvents()
 					// Deal with new controller
 					if (FoundMatch == -1)
 					{
-						CurrentDevice.DeviceState = MappingState::Valid;
+						CurrentDevice.DeviceState = StateSwitchTo;
 
 						// Generic mappings
 						CurrentDevice.ControllerClass = ControllerClassType::Generic;
@@ -1165,12 +1222,10 @@ void FAndroidInputInterface::SendControllerEvents()
 							CurrentDevice.bTriggersUseThresholdForClick = true;
 						}
 
-						IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
-						FPlatformUserId PlatformUserId = PLATFORMUSERID_NONE;
-						FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-			
-						DeviceMapper.RemapControllerIdToPlatformUserAndDevice(DeviceIndex, OUT PlatformUserId, OUT DeviceId);
-						DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, PlatformUserId, EInputDeviceConnectionState::Connected);
+						if (CurrentDevice.DeviceState == MappingState::Valid)
+						{
+							MapControllerToPlayer(DeviceIndex, EInputDeviceConnectionState::Connected);
+						}
 
 						FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Assigned new gamepad controller %d: DeviceId=%d, ControllerId=%d, DeviceName=%s, Descriptor=%s"),
 							DeviceIndex, CurrentDevice.DeviceInfo.DeviceId, CurrentDevice.DeviceInfo.ControllerId, *CurrentDevice.DeviceInfo.Name, *CurrentDevice.DeviceInfo.Descriptor);
@@ -1188,14 +1243,10 @@ void FAndroidInputInterface::SendControllerEvents()
 						NewControllerData[FoundMatch].DeviceId = FoundMatch;
 						OldControllerData[FoundMatch].DeviceId = FoundMatch;
 
-						//@TODO: uncomment these line in the future when disconnects are detected
-						// IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
-						//
-						// FPlatformUserId PlatformUserId = PLATFORMUSERID_NONE;
-						// FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-						//
-						// DeviceMapper.RemapControllerIdToPlatformUserAndDevice(FoundMatch, OUT PlatformUserId, OUT DeviceId);
-						// DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, PlatformUserId, EInputDeviceConnectionState::Connected);
+						if (DeviceMapping[FoundMatch].DeviceState == MappingState::Valid)
+						{
+							MapControllerToPlayer(FoundMatch, EInputDeviceConnectionState::Connected);
+						}
 
 						FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Reconnected gamepad controller %d: DeviceId=%d, ControllerId=%d, DeviceName=%s, Descriptor=%s"),
 							FoundMatch, DeviceMapping[FoundMatch].DeviceInfo.DeviceId, CurrentDevice.DeviceInfo.ControllerId, *CurrentDevice.DeviceInfo.Name, *CurrentDevice.DeviceInfo.Descriptor);
@@ -1513,9 +1564,65 @@ int32 FAndroidInputInterface::GetControllerIndex(int32 deviceId)
 	NewControllerData[UnassignedIndex].DeviceId = UnassignedIndex;
 
 	// Mark it for validation later
-	DeviceMapping[UnassignedIndex].DeviceState = MappingState::ToValidate;
+	MappingState PotentState = AndroidEnableInputDeviceListener ? MappingState::ToActivate : MappingState::ToValidate;
+	DeviceMapping[UnassignedIndex].DeviceState = PotentState;
 
 	return UnassignedIndex;
+}
+
+void FAndroidInputInterface::HandleInputDeviceStateEvent(int32 DeviceID, InputDeviceStateEvent StateEvent)
+{
+	if (!AndroidEnableInputDeviceListener)
+	{
+		return;
+	}
+
+	FScopeLock Lock(&TouchInputCriticalSection);
+
+	switch (StateEvent)
+	{
+	case InputDeviceStateEvent::Added:
+	case InputDeviceStateEvent::Changed:
+		if (GetControllerIndex(DeviceID) < 0)
+		{
+			UE_LOG(LogAndroid, Error, TEXT("Gamepad connected but failed to add, DeviceID = %d"), DeviceID);
+		}
+		break;
+	case InputDeviceStateEvent::Removed:
+		{
+			int32 ControllerIndex = -1;
+			for (int32 Index = 0; Index < MAX_NUM_CONTROLLERS; Index++)
+			{
+				if (DeviceMapping[Index].DeviceInfo.DeviceId == DeviceID && DeviceMapping[Index].DeviceState > MappingState::Unassigned)
+				{
+					ControllerIndex = Index;
+					break;
+				}
+			}
+
+			if (ControllerIndex > -1)
+			{
+				if (DeviceMapping[ControllerIndex].DeviceState == MappingState::Valid)
+				{
+					ExecuteOnGameThread(TEXT("Broadcast the EInputDeviceConnectionState::Disconnected status"), [ControllerIndex]()
+						{
+							MapControllerToPlayer(ControllerIndex, EInputDeviceConnectionState::Disconnected);
+						});
+				}
+
+				DeviceMapping[ControllerIndex].DeviceState = MappingState::Unassigned;
+				DeviceMapping[ControllerIndex].DeviceInfo.DeviceId = 0;
+				FMemory::Memset(NewControllerData[ControllerIndex], 0);
+				FMemory::Memset(OldControllerData[ControllerIndex], 0);
+			}
+			else
+			{
+				UE_LOG(LogAndroid, Error, TEXT("Nonexistent gamepad removed, DeviceID = %d"), DeviceID);
+			}
+
+			break;
+		}
+	}
 }
 
 void FAndroidInputInterface::JoystickAxisEvent(int32 deviceId, int32 axisId, float axisValue)
@@ -1526,6 +1633,13 @@ void FAndroidInputInterface::JoystickAxisEvent(int32 deviceId, int32 axisId, flo
 	deviceId = GetControllerIndex(deviceId);
 	if (deviceId == -1)
 		return;
+
+	if (AndroidEnableInputDeviceListener && DeviceMapping[deviceId].DeviceState == MappingState::ToValidate)
+	{
+		MapControllerToPlayer(deviceId, EInputDeviceConnectionState::Connected);
+		DeviceMapping[deviceId].DeviceState = MappingState::Valid;
+		//UE_LOG(LogAndroid, Log, TEXT("Gamepad state change from ToValidate to Valid, DeviceID = %d"), deviceId);
+	}
 
 	auto RemapTriggerFunction = [](const float Minimum, const float Value)
 	{
@@ -1656,6 +1770,13 @@ void FAndroidInputInterface::JoystickButtonEvent(int32 deviceId, int32 buttonId,
 	deviceId = GetControllerIndex(deviceId);
 	if (deviceId == -1)
 		return;
+
+	if (AndroidEnableInputDeviceListener && DeviceMapping[deviceId].DeviceState == MappingState::ToValidate)
+	{
+		MapControllerToPlayer(deviceId, EInputDeviceConnectionState::Connected);
+		DeviceMapping[deviceId].DeviceState = MappingState::Valid;
+		//UE_LOG(LogAndroid, Log, TEXT("Gamepad state change from ToValidate to Valid, DeviceID = %d"), deviceId);
+	}
 
 	//FPlatformMisc::LowLevelOutputDebugStringf(TEXT("JoystickButtonEvent[%d]: %d"), (int)DeviceMapping[deviceId].ButtonRemapping, buttonId);
 

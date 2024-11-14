@@ -610,13 +610,42 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 	/** App wide Multicast lock used to allow broadcast/multicast communication */
 	private WifiManager.MulticastLock MultiCastLock = null;
 
+	private GameControllerManager gameControllerManager;
+
 //$${gameActivityClassAdditions}$$
+
+	// This method will be called from native and after the GEngineLoop::PreInit()
+	public boolean createGameControllerManager()
+	{
+		if (gameControllerManager == null)
+		{
+			if (inputManager == null)
+			{
+				inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
+			}
+			if (inputManager != null)
+			{
+				gameControllerManager = new GameControllerManager(inputManager);
+				if (gameControllerManager != null)
+				{
+					gameControllerManager.onStart();
+					return true;
+				}
+			}
+		}
+		return false;
+	}
 
 	@Override
 	public void onStart()
 	{
 		super.onStart();
 		
+		if (gameControllerManager != null)
+		{
+			gameControllerManager.onStart();
+		}
+
 		if (!BuildConfiguration.equals("Shipping"))
 		{
 			// Create console command broadcast listener
@@ -4042,6 +4071,11 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 	@Override
 	public void onStop()
 	{
+		if (gameControllerManager != null)
+		{
+			gameControllerManager.onStop();
+		}
+
 		if (consoleCmdReceiver != null)
 		{
 			unregisterReceiver(consoleCmdReceiver);
