@@ -41,6 +41,7 @@
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMOption.h"
 #include "VerseVM/VVMProcedure.h"
+#include "VerseVM/VVMPropertyInlineCache.h"
 #include "VerseVM/VVMRational.h"
 #include "VerseVM/VVMSamplingProfiler.h"
 #include "VerseVM/VVMSuspension.h"
@@ -1781,23 +1782,88 @@ class FInterpreter
 	template <typename OpType>
 	FOpResult LoadFieldImpl(OpType& Op)
 	{
-		const VValue ObjectOperand = GetOperand(Op.Object);
+		VValue ObjectOperand = GetOperand(Op.Object);
 		REQUIRE_CONCRETE(ObjectOperand);
+
+		if (ObjectOperand.IsCell())
+		{
+			VCell& Cell = ObjectOperand.AsCell();
+
+			if constexpr (
+				std::is_same_v<OpType, FOpLoadFieldICOffset>
+				|| std::is_same_v<OpType, FOpLoadFieldICConstant>
+				|| std::is_same_v<OpType, FOpLoadFieldICFunction>
+				|| std::is_same_v<OpType, FOpLoadFieldICNativeFunction>)
+			{
+				if (Cell.EmergentTypeOffset == Op.EmergentTypeOffset)
+				{
+					VValue Result;
+					if constexpr (std::is_same_v<OpType, FOpLoadFieldICOffset>)
+					{
+						Result = BitCast<VRestValue*>(BitCast<char*>(&Cell) + Op.ICPayload)->Get(Context);
+					}
+					if constexpr (std::is_same_v<OpType, FOpLoadFieldICConstant>)
+					{
+						Result = VValue::Decode(Op.ICPayload);
+					}
+					if constexpr (std::is_same_v<OpType, FOpLoadFieldICFunction>)
+					{
+						Result = BitCast<VFunction*>(Op.ICPayload)->Bind(Context, Cell.StaticCast<VObject>());
+					}
+					if constexpr (std::is_same_v<OpType, FOpLoadFieldICNativeFunction>)
+					{
+						Result = BitCast<VNativeFunction*>(Op.ICPayload)->Bind(Context, Cell.StaticCast<VObject>());
+					}
+
+					DEF(Op.Dest, Result);
+					return {FOpResult::Return};
+				}
+			}
+
+			VUniqueString& FieldName = *Op.Name.Get();
+			VObject& Object = Cell.StaticCast<VObject>();
+			FCacheCase CacheCase;
+			VValue FieldValue = Object.LoadField(Context, FieldName, &CacheCase);
+
+			if constexpr (std::is_same_v<OpType, FOpLoadField>)
+			{
+				if (CacheCase)
+				{
+					Op.EmergentTypeOffset = CacheCase.EmergentTypeOffset;
+					EOpcode NewOpcode;
+					switch (CacheCase.Kind)
+					{
+						case FCacheCase::EKind::Offset:
+							Op.ICPayload = CacheCase.U.Offset;
+							NewOpcode = EOpcode::LoadFieldICOffset;
+							break;
+						case FCacheCase::EKind::ConstantValue:
+							Op.ICPayload = CacheCase.U.Value.Encode();
+							NewOpcode = EOpcode::LoadFieldICConstant;
+							break;
+						case FCacheCase::EKind::ConstantFunction:
+							Op.ICPayload = BitCast<uint64>(CacheCase.U.Function);
+							NewOpcode = EOpcode::LoadFieldICFunction;
+							break;
+						case FCacheCase::EKind::ConstantNativeFunction:
+							Op.ICPayload = BitCast<uint64>(CacheCase.U.NativeFunction);
+							NewOpcode = EOpcode::LoadFieldICNativeFunction;
+							break;
+						default:
+							VERSE_UNREACHABLE();
+					}
+					StoreStoreFence();
+					Op.Opcode = NewOpcode;
+				}
+			}
+
+			DEF(Op.Dest, FieldValue);
+			return {FOpResult::Return};
+		}
+
 		VUniqueString& FieldName = *Op.Name.Get();
-		VValue FieldValue;
-		if (VObject* Object = ObjectOperand.DynamicCast<VObject>())
-		{
-			FieldValue = Object->LoadField(Context, FieldName);
-		}
-		else if (UObject* UeObject = ObjectOperand.ExtractUObject())
-		{
-			FieldValue = UVerseClass::LoadField(Context, UeObject, FieldName);
-		}
-		else
-		{
-			V_DIE("Unsupported operand to a `LoadField` operation!");
-		}
-		V_DIE_UNLESS(FieldValue);
+		UObject* UeObject = ObjectOperand.ExtractUObject();
+		VValue FieldValue = UVerseClass::LoadField(Context, UeObject, FieldName);
 		DEF(Op.Dest, FieldValue);
 		return {FOpResult::Return};
 	}
@@ -2179,14 +2245,18 @@ class FInterpreter
 		// Macros to be used in both the interpreter loops.
 		// Parameterized over the implementation of BEGIN/END_OP_CASE as well as ENQUEUE_SUSPENSION, FAIL, and YIELD
 
-#define OP_IMPL_HELPER(OpName, ...)                     \
-	FOpResult Result = OpName##Impl(Op, ##__VA_ARGS__); \
+#define OP_IMPL_HELPER(OpImpl, ...)               \
+	FOpResult Result = OpImpl(Op, ##__VA_ARGS__); \
 	OP_RESULT_HELPER(Result)
 
 /// Define an opcode implementation that may suspend as part of execution.
-#define OP_IMPL(OpName)    \
+#define OP(OpName)         \
 	BEGIN_OP_CASE(OpName){ \
-		OP_IMPL_HELPER(OpName)} END_OP_CASE()
+		OP_IMPL_HELPER(OpName##Impl)} END_OP_CASE()
+
+#define OP_WITH_IMPL(OpName, OpImpl) \
+	BEGIN_OP_CASE(OpName){           \
+		OP_IMPL_HELPER(OpImpl)} END_OP_CASE()
 
 // Macro definitions to be used in the main interpreter loop.
 
@@ -2199,7 +2269,7 @@ class FInterpreter
 		VValue IncomingEffectToken = EffectToken.Get(Context); \
 		BumpEffectEpoch();                                     \
 		REQUIRE_CONCRETE(IncomingEffectToken);                 \
-		OP_IMPL_HELPER(OpName)                                 \
+		OP_IMPL_HELPER(OpName##Impl)                           \
 		DEF(EffectToken, VValue::EffectDoneMarker());          \
 	}                                                          \
 	END_OP_CASE()
@@ -2304,22 +2374,22 @@ class FInterpreter
 
 			switch (State.PC->Opcode)
 			{
-				OP_IMPL(Add)
-				OP_IMPL(Sub)
-				OP_IMPL(Mul)
-				OP_IMPL(Div)
-				OP_IMPL(Mod)
-				OP_IMPL(Neg)
+				OP(Add)
+				OP(Sub)
+				OP(Mul)
+				OP(Div)
+				OP(Mod)
+				OP(Neg)
 
-				OP_IMPL(MutableAdd)
+				OP(MutableAdd)
 
-				OP_IMPL(Neq)
-				OP_IMPL(Lt)
-				OP_IMPL(Lte)
-				OP_IMPL(Gt)
-				OP_IMPL(Gte)
+				OP(Neq)
+				OP(Lt)
+				OP(Lte)
+				OP(Gt)
+				OP(Gte)
 
-				OP_IMPL(Query)
+				OP(Query)
 
 				OP_IMPL_THREAD_EFFECTS(Melt)
 				OP_IMPL_THREAD_EFFECTS(Freeze)
@@ -2329,21 +2399,26 @@ class FInterpreter
 				OP_IMPL_THREAD_EFFECTS(SetField)
 				OP_IMPL_THREAD_EFFECTS(CallSet)
 
-				OP_IMPL(NewOption)
-				OP_IMPL(Length)
-				OP_IMPL(NewArray)
-				OP_IMPL(NewMutableArray)
-				OP_IMPL(NewMutableArrayWithCapacity)
+				OP(NewOption)
+				OP(Length)
+				OP(NewArray)
+				OP(NewMutableArray)
+				OP(NewMutableArrayWithCapacity)
 				OP_IMPL_THREAD_EFFECTS(ArrayAdd)
-				OP_IMPL(InPlaceMakeImmutable)
-				OP_IMPL(NewMap)
-				OP_IMPL(MapKey)
-				OP_IMPL(MapValue)
-				OP_IMPL(NewClass)
-				OP_IMPL(BindNativeClass)
-				OP_IMPL(LoadField)
-				OP_IMPL(LoadFieldFromSuper)
-				OP_IMPL(UnifyField)
+				OP(InPlaceMakeImmutable)
+				OP(NewMap)
+				OP(MapKey)
+				OP(MapValue)
+				OP(NewClass)
+				OP(BindNativeClass)
+				OP(UnifyField)
+
+				OP_WITH_IMPL(LoadField, LoadFieldImpl)
+				OP_WITH_IMPL(LoadFieldICOffset, LoadFieldImpl)
+				OP_WITH_IMPL(LoadFieldICConstant, LoadFieldImpl)
+				OP_WITH_IMPL(LoadFieldICFunction, LoadFieldImpl)
+				OP_WITH_IMPL(LoadFieldICNativeFunction, LoadFieldImpl)
+				OP(LoadFieldFromSuper)
 
 				BEGIN_OP_CASE(Err)
 				{
@@ -2639,7 +2714,7 @@ class FInterpreter
 					}
 					else
 					{
-						OP_IMPL_HELPER(Call, Callee, Task, EffectToken.Get(Context));
+						OP_IMPL_HELPER(CallImpl, Callee, Task, EffectToken.Get(Context));
 					}
 				}
 				END_OP_CASE()
@@ -2667,7 +2742,7 @@ class FInterpreter
 					}
 					else
 					{
-						OP_IMPL_HELPER(Call, Callee, Task, EffectToken.Get(Context));
+						OP_IMPL_HELPER(CallImpl, Callee, Task, EffectToken.Get(Context));
 					}
 				}
 				END_OP_CASE()
@@ -2676,7 +2751,7 @@ class FInterpreter
 				{
 					VValue Callee = GetOperand(Op.Callee);
 					REQUIRE_CONCRETE(Callee);
-					OP_IMPL_HELPER(Call, Callee, Task, EffectToken.Get(Context));
+					OP_IMPL_HELPER(CallImpl, Callee, Task, EffectToken.Get(Context));
 				}
 				END_OP_CASE()
 
@@ -2719,7 +2794,7 @@ class FInterpreter
 
 					VValue Object;
 					TArray<VFunction*> Initializers;
-					OP_IMPL_HELPER(NewObject, Class, Object, Initializers);
+					OP_IMPL_HELPER(NewObjectImpl, Class, Object, Initializers);
 
 					// Push initializers onto the stack in reverse order to run them in forward order.
 					while (Initializers.Num() > 0)
@@ -2770,7 +2845,7 @@ class FInterpreter
 #define OP_IMPL_THREAD_EFFECTS(OpName)                   \
 	BEGIN_OP_CASE(OpName)                                \
 	{                                                    \
-		OP_IMPL_HELPER(OpName)                           \
+		OP_IMPL_HELPER(OpName##Impl)                     \
 		DEF(Op.EffectToken, VValue::EffectDoneMarker()); \
 	}                                                    \
 	END_OP_CASE()
@@ -2834,22 +2909,22 @@ class FInterpreter
 
 					switch (BytecodeSuspension.Opcode)
 					{
-						OP_IMPL(Add)
-						OP_IMPL(Sub)
-						OP_IMPL(Mul)
-						OP_IMPL(Div)
-						OP_IMPL(Mod)
-						OP_IMPL(Neg)
+						OP(Add)
+						OP(Sub)
+						OP(Mul)
+						OP(Div)
+						OP(Mod)
+						OP(Neg)
 
-						OP_IMPL(MutableAdd)
+						OP(MutableAdd)
 
-						OP_IMPL(Neq)
-						OP_IMPL(Lt)
-						OP_IMPL(Lte)
-						OP_IMPL(Gt)
-						OP_IMPL(Gte)
+						OP(Neq)
+						OP(Lt)
+						OP(Lte)
+						OP(Gt)
+						OP(Gte)
 
-						OP_IMPL(Query)
+						OP(Query)
 
 						OP_IMPL_THREAD_EFFECTS(Melt)
 						OP_IMPL_THREAD_EFFECTS(Freeze)
@@ -2859,17 +2934,22 @@ class FInterpreter
 						OP_IMPL_THREAD_EFFECTS(SetField)
 						OP_IMPL_THREAD_EFFECTS(CallSet)
 
-						OP_IMPL(Length)
-						OP_IMPL(NewMutableArrayWithCapacity)
+						OP(Length)
+						OP(NewMutableArrayWithCapacity)
 						OP_IMPL_THREAD_EFFECTS(ArrayAdd)
-						OP_IMPL(InPlaceMakeImmutable)
-						OP_IMPL(MapKey)
-						OP_IMPL(MapValue)
-						OP_IMPL(NewClass)
-						OP_IMPL(BindNativeClass)
-						OP_IMPL(LoadField)
-						OP_IMPL(LoadFieldFromSuper)
-						OP_IMPL(UnifyField)
+						OP(InPlaceMakeImmutable)
+						OP(MapKey)
+						OP(MapValue)
+						OP(NewClass)
+						OP(BindNativeClass)
+						OP(UnifyField)
+
+						OP_WITH_IMPL(LoadField, LoadFieldImpl)
+						OP_WITH_IMPL(LoadFieldICOffset, LoadFieldImpl)
+						OP_WITH_IMPL(LoadFieldICConstant, LoadFieldImpl)
+						OP_WITH_IMPL(LoadFieldICFunction, LoadFieldImpl)
+						OP_WITH_IMPL(LoadFieldICNativeFunction, LoadFieldImpl)
+						OP(LoadFieldFromSuper)
 
 						// An indexed access (i.e. `B := A[10]`) is just the same as `Call(B, A, 10)`.
 						BEGIN_OP_CASE(Call)
@@ -2953,7 +3033,7 @@ class FInterpreter
 							}
 							else
 							{
-								OP_IMPL_HELPER(Call, Callee, CurrentSuspension->Task.Get(), GetOperand(Op.EffectToken));
+								OP_IMPL_HELPER(CallImpl, Callee, CurrentSuspension->Task.Get(), GetOperand(Op.EffectToken));
 								DEF(Op.ReturnEffectToken, GetOperand(Op.EffectToken));
 							}
 						}

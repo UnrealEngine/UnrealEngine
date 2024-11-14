@@ -149,6 +149,19 @@ void VProcedure::SaveOpCodes(FAbstractVisitor& Visitor)
 				FMemory::Memset(&SanitizedOpCodes[ByteOffset], 0, sizeof(Operand));
 			}
 		});
+
+		using OpType = std::decay_t<decltype(Op)>;
+		if constexpr (std::is_same_v<OpType, FOpLoadFieldICOffset>
+					  || std::is_same_v<OpType, FOpLoadFieldICConstant>
+					  || std::is_same_v<OpType, FOpLoadFieldICFunction>
+					  || std::is_same_v<OpType, FOpLoadFieldICNativeFunction>)
+		{
+			OpType* SavedOp = BitCast<OpType*>(&SanitizedOpCodes[BytecodeOffset(&Op)]);
+			SavedOp->Opcode = EOpcode::LoadField;
+			// This isn't strictly needed, but it adds an extra bit of sanity.
+			SavedOp->EmergentTypeOffset = 0;
+			SavedOp->ICPayload = 0;
+		}
 	});
 
 	Visitor.VisitBulkData(SanitizedOpCodes.GetData(), SanitizedOpCodes.Num(), TEXT("OpBytes"));
@@ -408,6 +421,28 @@ void VProcedure::SerializeImpl(VProcedure*& This, FAllocationContext Context, FA
 		Visitor.Visit(This->GetRegisterNamesBegin(), This->GetRegisterNamesEnd());
 		Visitor.EndArray();
 	}
+}
+
+void VProcedure::ConductCensusImpl()
+{
+	ForEachOpCode([](auto& Op) {
+		using OpType = std::decay_t<decltype(Op)>;
+		if constexpr (std::is_same_v<OpType, FOpLoadFieldICOffset>
+					  || std::is_same_v<OpType, FOpLoadFieldICConstant>
+					  || std::is_same_v<OpType, FOpLoadFieldICFunction>
+					  || std::is_same_v<OpType, FOpLoadFieldICNativeFunction>)
+		{
+			VEmergentType* EmergentType = FHeap::EmergentTypeOffsetToPtr(Op.EmergentTypeOffset);
+			// If we find ourselves here, the mutator cannot possible get an IC hit. So we don't
+			// need to worry about racing. The only thing that's important is the below opcode
+			// store happens before we reuse the emergent type with a new allocation. Given that
+			// we handshake after we run census and before we run destructors, this is guaranteed.
+			if (!FHeap::IsMarked(EmergentType))
+			{
+				Op.Opcode = EOpcode::LoadField;
+			}
+		}
+	});
 }
 
 } // namespace Verse

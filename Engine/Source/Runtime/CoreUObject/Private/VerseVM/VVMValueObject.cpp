@@ -71,7 +71,7 @@ bool VValueObject::EqualImpl(FAllocationContext Context, VCell* Other, const TFu
 		return false;
 	}
 
-	const VEmergentType* EmergentType = GetEmergentType();
+	VEmergentType* EmergentType = GetEmergentType();
 	const VEmergentType* OtherEmergentType = Other->GetEmergentType();
 
 	if (EmergentType->Type != OtherEmergentType->Type)
@@ -88,7 +88,7 @@ bool VValueObject::EqualImpl(FAllocationContext Context, VCell* Other, const TFu
 	VObject& OtherObject = Other->StaticCast<VObject>();
 	for (VShape::FieldsMap::TConstIterator It = EmergentType->Shape->Fields; It; ++It)
 	{
-		VValue FieldValue = LoadField(Context, *EmergentType->CppClassInfo, &It->Value);
+		VValue FieldValue = LoadField(Context, *EmergentType, &It->Value);
 		if (!FieldValue)
 		{
 			return false;
@@ -162,7 +162,7 @@ VValue VValueObject::MeltImpl(FAllocationContext Context)
 	{
 		for (auto It = EmergentType.Shape->CreateFieldsIterator(); It; ++It)
 		{
-			VValue MeltResult = VValue::Melt(Context, LoadField(Context, *EmergentType.CppClassInfo, &It->Value));
+			VValue MeltResult = VValue::Melt(Context, LoadField(Context, EmergentType, &It->Value));
 			if (MeltResult.IsPlaceholder())
 			{
 				return MeltResult;

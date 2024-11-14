@@ -153,7 +153,8 @@ struct VProcedure : VCell
 		uint32 NumRegisterNames)
 	{
 		FLayout Layout = CalcLayout(NumNamedParameters, NumConstants, NumOpBytes, NumOperands, NumLabels, NumUnwindEdges, NumOpLocations, NumRegisterNames);
-		return *new (Context.AllocateFastCell(Layout.TotalSize)) VProcedure(
+
+		return *new (Context.Allocate(FHeap::CensusSpace, Layout.TotalSize)) VProcedure(
 			Context,
 			FilePath,
 			Name,
@@ -170,6 +171,7 @@ struct VProcedure : VCell
 	}
 
 	static void SerializeImpl(VProcedure*& This, FAllocationContext Context, FAbstractVisitor& Visitor);
+	void ConductCensusImpl();
 
 private:
 	struct FLayout

@@ -5,6 +5,7 @@
 
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMHeap.h"
+#include "VerseVM/VVMPropertyInlineCache.h"
 #include "VerseVM/VVMShape.h"
 
 namespace Verse
@@ -19,7 +20,7 @@ struct VObject : VHeapValue
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
 
-	VValue LoadField(FAllocationContext Context, const VUniqueString& Name);
+	VValue LoadField(FAllocationContext Context, const VUniqueString& Name, FCacheCase* OutInlineCache = nullptr);
 	FOpResult SetField(FAllocationContext Context, const VUniqueString& Name, VValue Value);
 
 	bool IsStruct() { return IsDeeplyMutable(); };
@@ -35,7 +36,7 @@ protected:
 
 	static constexpr const size_t DataAlignment = VERSE_HEAP_MIN_ALIGN;
 
-	VValue LoadField(FAllocationContext Context, const VCppClassInfo& CppClassInfo, const VShape::VEntry* Field);
+	VValue LoadField(FAllocationContext Context, VEmergentType& EmergentType, const VShape::VEntry* Field, FCacheCase* OutInlineCache = nullptr);
 	static FOpResult SetField(FAllocationContext Context, const VShape& Shape, const VUniqueString& Name, void* Data, VValue Value);
 
 	static size_t DataOffset(const VCppClassInfo& CppClassInfo);

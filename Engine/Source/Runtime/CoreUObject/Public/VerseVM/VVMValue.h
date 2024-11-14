@@ -99,6 +99,11 @@ struct VValue
 		return Result;
 	}
 
+	uint64 Encode() const
+	{
+		return EncodedBits;
+	}
+
 	VValue(VPlaceholder&) = delete;
 	bool IsPlaceholder() const { return (EncodedBits & NonCellTagMask) == PlaceholderTag; }
 	static VValue Placeholder(const VPlaceholder& Placeholder)

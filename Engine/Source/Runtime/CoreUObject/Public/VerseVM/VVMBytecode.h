@@ -42,7 +42,7 @@ constexpr uint8 OpAlignment = alignof(void*);
 
 struct alignas(OpAlignment) FOp
 {
-	const EOpcode Opcode;
+	EOpcode Opcode;
 
 	explicit FOp(const EOpcode InOpcode)
 		: Opcode(InOpcode) {}
