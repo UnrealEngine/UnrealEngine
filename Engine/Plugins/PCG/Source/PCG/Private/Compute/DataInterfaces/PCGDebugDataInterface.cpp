@@ -42,7 +42,7 @@ void UPCGDebugDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInte
 	const FString WriteDebugValueImpl = (DebugBufferSizeFloats > 0)
 		? FString::Format(TEXT(
 			"\n{\n"
-			"	if (Index < {0})\n"
+			"	if (Index >= 0 && Index < {0})\n"
 			"	{\n"
 			"		return {1}_DebugBuffer.Store(Index * 4, Value);\n"
 			"	}\n"
