@@ -609,7 +609,7 @@ void FVulkanUnorderedAccessView::Clear(TRHICommandList_RecursiveHazardous<FVulka
 			{
 				const uint32 ComputeWorkGroupCount = FMath::DivideAndRoundUp(Info.NumElements, (uint32)ClearReplacementCS::TThreadGroupSize<EClearReplacementResourceType::Buffer>::X);
 
-				FVulkanDevice& TargetDevice = FVulkanCommandListContext::GetVulkanContext(RHICmdList.GetContext()).Device;
+				FVulkanDevice& TargetDevice = FVulkanCommandListContext::Get(RHICmdList).Device;
 				const bool bOversizedBuffer = (ComputeWorkGroupCount > TargetDevice.GetLimits().maxComputeWorkGroupCount[0]);
 
 				if (bOversizedBuffer)

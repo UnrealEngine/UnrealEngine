@@ -897,10 +897,6 @@ void FVulkanCommandListContext::RequestSubmitCurrentCommands()
 {
 	if (Device.GetComputeQueue() == &Queue)
 	{
-		if (HasPendingUploadCmdBuffer())
-		{
-			SubmitUploadCmdBuffer();
-		}
 		bSubmitAtNextSafePoint = true;
 		SafePointSubmit();
 	}
@@ -915,23 +911,6 @@ void FVulkanCommandListContext::InternalSubmitActiveCmdBuffer()
 {
 	SubmitActiveCmdBuffer();
 	PrepareForNewActiveCommandBuffer();
-}
-
-void FVulkanCommandListContext::PrepareForCPURead()
-{
-	ensure(IsImmediate());
-	FVulkanCommandBuffer* CmdBuffer = GetActiveCmdBuffer();
-	if (CmdBuffer && CmdBuffer->HasBegun())
-	{
-		check(!CmdBuffer->IsInsideRenderPass());
-
-		SubmitActiveCmdBuffer();
-		if (!GWaitForIdleOnSubmit)
-		{
-			// The wait has already happened if GWaitForIdleOnSubmit is set
-			WaitForCmdBuffer(CmdBuffer);
-		}
-	}
 }
 
 void FVulkanCommandListContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI, FRHIStagingBuffer* StagingBufferRHI, uint32 Offset, uint32 NumBytes)
@@ -979,6 +958,7 @@ void FVulkanCommandListContext::RHIWriteGPUFence(FRHIGPUFence* FenceRHI)
 struct FVulkanPlatformCommandList : public IRHIPlatformCommandList
 {
 	FVulkanCommandListContext* CmdContext = nullptr;
+	FVulkanUploadContext* UploadContext = nullptr;
 };
 
 template<>
@@ -1015,11 +995,17 @@ IRHIComputeContext* FVulkanDynamicRHI::RHIGetCommandContext(ERHIPipeline Pipelin
 
 void FVulkanDynamicRHI::RHIFinalizeContext(FRHIFinalizeContextArgs&& Args, TRHIPipelineArray<IRHIPlatformCommandList*>& Output)
 {
-	for(IRHIComputeContext* Context : Args.Contexts)
+	for (IRHIComputeContext* Context : Args.Contexts)
 	{
 		FVulkanPlatformCommandList* PlatformCmdList = new FVulkanPlatformCommandList();
 		PlatformCmdList->CmdContext = static_cast<FVulkanCommandListContext*>(Context);
-		
+
+		// :todo-jn: Temporarily just place it before the graphic pipeline
+		if (Args.UploadContext && (Context->GetPipeline() == ERHIPipeline::Graphics))
+		{
+			PlatformCmdList->UploadContext = static_cast<FVulkanUploadContext*>(Args.UploadContext);
+		}
+
 		Output[Context->GetPipeline()] = PlatformCmdList;
 	}
 }
@@ -1029,8 +1015,16 @@ void FVulkanDynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
 	for (IRHIPlatformCommandList* Ptr : Args.CommandLists)
 	{
 		FVulkanPlatformCommandList* PlatformCmdList = ResourceCast(Ptr);
-		FVulkanCommandListContext* CurrentContext = PlatformCmdList->CmdContext;
 
+		FVulkanUploadContext* UploadContext = PlatformCmdList->UploadContext;
+		if (UploadContext)
+		{
+			UploadContext->SubmitActiveCmdBuffer();
+			UploadContext->RefreshFenceStatus();
+			FVulkanUploadContext::Pool.Push(PlatformCmdList->UploadContext);
+		}
+
+		FVulkanCommandListContext* CurrentContext = PlatformCmdList->CmdContext;
 		if (CurrentContext->IsImmediate())
 		{
 			CurrentContext->RequestSubmitCurrentCommands();
@@ -1043,7 +1037,6 @@ void FVulkanDynamicRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
 		}
 		else
 		{
-			check(!CurrentContext->HasPendingUploadCmdBuffer());  // todo-jn
 			FVulkanCommandBuffer* CmdBuffer = CurrentContext->GetActiveCmdBuffer();
 			check(!CmdBuffer->IsInsideRenderPass());
 			CurrentContext->SubmitActiveCmdBuffer();

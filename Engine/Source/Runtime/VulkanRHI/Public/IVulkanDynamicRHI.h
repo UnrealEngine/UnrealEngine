@@ -72,10 +72,14 @@ struct IVulkanDynamicRHI : public FDynamicRHI
 	virtual FVulkanRHIAllocationInfo RHIGetAllocationInfo(FRHIBuffer* InBuffer) const = 0;
 
 	virtual void           RHISetImageLayout(VkImage Image, VkImageLayout OldLayout, VkImageLayout NewLayout, const VkImageSubresourceRange& SubresourceRange) = 0;
+
+	UE_DEPRECATED(5.5, "Upload command buffers are deprecated. Use RHISetImageLayout().")
 	virtual void           RHISetUploadImageLayout(VkImage Image, VkImageLayout OldLayout, VkImageLayout NewLayout, const VkImageSubresourceRange& SubresourceRange) = 0;
 
 	virtual void           RHIFinishExternalComputeWork(VkCommandBuffer InCommandBuffer) = 0;
 	virtual void           RHIRegisterWork(uint32 NumPrimitives) = 0;
+	
+	UE_DEPRECATED(5.5, "Upload command buffers are deprecated.")
 	virtual void           RHISubmitUploadCommandBuffer() = 0;
 
 	virtual void           RHIVerifyResult(VkResult Result, const ANSICHAR* VkFuntion, const ANSICHAR* Filename, uint32 Line) = 0;

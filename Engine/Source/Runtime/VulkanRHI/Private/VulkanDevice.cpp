@@ -1479,6 +1479,8 @@ void FVulkanDevice::Destroy()
 	delete BindlessDescriptorManager;
 	BindlessDescriptorManager = nullptr;
 
+	FVulkanUploadContext::DestroyPool();
+
 	MemoryManager.Deinit();
 
 	delete TransferQueue;
@@ -1521,18 +1523,8 @@ void FVulkanDevice::NotifyDeletedImage(VkImage Image, bool bRenderTarget)
 	GetImmediateContext().NotifyDeletedImage(Image);
 }
 
-void FVulkanDevice::PrepareForCPURead()
-{
-	//#todo-rco: Process other contexts first!
-	ImmediateContext->PrepareForCPURead();
-}
-
 void FVulkanDevice::SubmitCommands(FVulkanCommandListContext* Context)
 {
-	if (Context->HasPendingUploadCmdBuffer())
-	{
-		Context->SubmitUploadCmdBuffer();
-	}
 	if (Context->HasPendingActiveCmdBuffer())
 	{
 		Context->SubmitActiveCmdBuffer();

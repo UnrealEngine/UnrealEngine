@@ -1483,15 +1483,15 @@ FVulkanRHIAllocationInfo FVulkanDynamicRHI::RHIGetAllocationInfo(FRHIBuffer* InB
 void FVulkanDynamicRHI::RHISetImageLayout(VkImage Image, VkImageLayout OldLayout, VkImageLayout NewLayout, const VkImageSubresourceRange& SubresourceRange)
 {
 	FVulkanCommandListContext& ImmediateContext = GetDevice()->GetImmediateContext();
-	FVulkanCommandBuffer* CmdBuffer = ImmediateContext.GetActiveCmdBuffer();
-	VulkanSetImageLayout(CmdBuffer->GetHandle(), Image, OldLayout, NewLayout, SubresourceRange);
+	FVulkanCommandBuffer& CommandBuffer = ImmediateContext.GetCommandBuffer();
+	VulkanSetImageLayout(CommandBuffer.GetHandle(), Image, OldLayout, NewLayout, SubresourceRange);
 }
 
 void FVulkanDynamicRHI::RHISetUploadImageLayout(VkImage Image, VkImageLayout OldLayout, VkImageLayout NewLayout, const VkImageSubresourceRange& SubresourceRange)
 {
 	FVulkanCommandListContext& ImmediateContext = GetDevice()->GetImmediateContext();
-	FVulkanCommandBuffer* CmdBuffer = ImmediateContext.GetUploadCmdBuffer();
-	VulkanSetImageLayout(CmdBuffer->GetHandle(), Image, OldLayout, NewLayout, SubresourceRange);
+	FVulkanCommandBuffer& CommandBuffer = ImmediateContext.GetCommandBuffer();
+	VulkanSetImageLayout(CommandBuffer.GetHandle(), Image, OldLayout, NewLayout, SubresourceRange);
 }
 
 void FVulkanDynamicRHI::RHIFinishExternalComputeWork(VkCommandBuffer InCommandBuffer)
@@ -1514,8 +1514,7 @@ void FVulkanDynamicRHI::RHIRegisterWork(uint32 NumPrimitives)
 
 void FVulkanDynamicRHI::RHISubmitUploadCommandBuffer()
 {
-	FVulkanCommandListContext& ImmediateContext = GetDevice()->GetImmediateContext();
-	ImmediateContext.SubmitUploadCmdBuffer();
+
 }
 
 void FVulkanDynamicRHI::RHIVerifyResult(VkResult Result, const ANSICHAR* VkFuntion, const ANSICHAR* Filename, uint32 Line)

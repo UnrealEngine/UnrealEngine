@@ -23,19 +23,9 @@ class FVulkanContextCommon
 {
 public:
 	FVulkanContextCommon(FVulkanDevice& InDevice, FVulkanQueue& InQueue);
-	~FVulkanContextCommon();
+	virtual ~FVulkanContextCommon();
 
 	FVulkanCommandBuffer* GetActiveCmdBuffer()
-	{
-		if (UploadCmdBuffer)
-		{
-			SubmitUploadCmdBuffer();
-		}
-
-		return ActiveCmdBuffer;
-	}
-
-	FVulkanCommandBuffer* GetActiveCmdBufferDirect()
 	{
 		return ActiveCmdBuffer;
 	}
@@ -47,19 +37,10 @@ public:
 		return *CommandBuffer;
 	}
 
-	bool HasPendingUploadCmdBuffer() const
-	{
-		return UploadCmdBuffer != nullptr;
-	}
-
 	bool HasPendingActiveCmdBuffer() const
 	{
 		return ActiveCmdBuffer != nullptr;
 	}
-
-	VULKANRHI_API FVulkanCommandBuffer* GetUploadCmdBuffer();
-
-	VULKANRHI_API void SubmitUploadCmdBuffer(uint32 NumSignalSemaphores = 0, VkSemaphore* SignalSemaphores = nullptr);
 
 	void SubmitActiveCmdBuffer(TArrayView<VulkanRHI::FSemaphore*> SignalSemaphores);
 
@@ -77,7 +58,6 @@ public:
 	void SubmitActiveCmdBufferFromPresent(VulkanRHI::FSemaphore* SignalSemaphore = nullptr);
 
 	void WaitForCmdBuffer(FVulkanCommandBuffer* CmdBuffer, float TimeInSecondsToWait = 10.0f);
-
 
 	void AddQueryPoolForReset(VkQueryPool Pool, uint32 Size);
 	void FlushResetQueryPools();
@@ -103,10 +83,6 @@ public:
 
 	void NotifyDeletedImage(VkImage Image)
 	{
-		if (UploadCmdBuffer)
-		{
-			UploadCmdBuffer->GetLayoutManager().NotifyDeletedImage(Image);
-		}
 		if (ActiveCmdBuffer)
 		{
 			ActiveCmdBuffer->GetLayoutManager().NotifyDeletedImage(Image);
@@ -138,19 +114,9 @@ private:
 	TArray<FQueryPoolReset> PoolResets;
 
 	FVulkanCommandBuffer* ActiveCmdBuffer = nullptr;
-	FVulkanCommandBuffer* UploadCmdBuffer = nullptr;
-
-	// This semaphore is used to prevent overlaps between the (current) graphics cmdbuf and next upload cmdbuf.
-	VulkanRHI::FSemaphore* ActiveCmdBufferSemaphore = nullptr;
 
 	// Holds semaphores associated with the recent upload cmdbuf(s) - waiting to be added to the next graphics cmdbuf as WaitSemaphores.
 	TArray<VulkanRHI::FSemaphore*> RenderingCompletedSemaphores;
-
-	// This semaphore is used to prevent overlaps between (current) upload cmdbuf and next graphics cmdbuf.
-	VulkanRHI::FSemaphore* UploadCmdBufferSemaphore = nullptr;
-
-	// Holds semaphores associated with the recent upload cmdbuf(s) - waiting to be added to the next graphics cmdbuf as WaitSemaphores.
-	TArray<VulkanRHI::FSemaphore*> UploadCompletedSemaphores;
 };
 
 
@@ -161,9 +127,9 @@ public:
 	FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, FVulkanDevice& InDevice, FVulkanQueue& InQueue, FVulkanCommandListContext* InImmediate);
 	virtual ~FVulkanCommandListContext();
 
-	static inline FVulkanCommandListContext& GetVulkanContext(IRHICommandContext& CmdContext)
+	static inline FVulkanCommandListContext& Get(FRHICommandListBase& RHICmdList)
 	{
-		return static_cast<FVulkanCommandListContext&>(CmdContext.GetLowestLevelContext());
+		return static_cast<FVulkanCommandListContext&>(RHICmdList.GetContext().GetLowestLevelContext());
 	}
 
 	inline bool IsImmediate() const
@@ -347,7 +313,6 @@ protected:
 	// Bit array to track which uniform buffers have changed since the last draw call.
 	uint16 DirtyUniformBuffers[SF_NumStandardFrequencies] = {};
 
-	void PrepareForCPURead();
 	void RequestSubmitCurrentCommands();
 
 	void InternalClearMRT(FVulkanCommandBuffer& CommandBuffer, bool bClearColor, int32 NumClearColors, const FLinearColor* ColorArray, bool bClearDepth, float Depth, bool bClearStencil, uint32 Stencil);
@@ -402,7 +367,28 @@ private:
 class FVulkanCommandListContextImmediate : public FVulkanCommandListContext
 {
 public:
+	static inline FVulkanCommandListContextImmediate& Get(FRHICommandListBase& RHICmdList)
+	{
+		return static_cast<FVulkanCommandListContextImmediate&>(RHICmdList.GetContext().GetLowestLevelContext());
+	}
+
 	FVulkanCommandListContextImmediate(FVulkanDynamicRHI* InRHI, FVulkanDevice& InDevice, FVulkanQueue& InQueue);
+};
+
+class FVulkanUploadContext : public FVulkanContextCommon, public IRHIUploadContext
+{
+public:
+
+	static inline FVulkanUploadContext& Get(FRHICommandListBase& RHICmdList)
+	{
+		return static_cast<FVulkanUploadContext&>(RHICmdList.GetUploadContext());
+	}
+
+	FVulkanUploadContext(FVulkanDevice& Device, FVulkanQueue& InQueue);
+	virtual ~FVulkanUploadContext();
+
+	static TLockFreePointerListUnordered<FVulkanUploadContext, PLATFORM_CACHE_LINE_SIZE> Pool;
+	static void DestroyPool();
 };
 
 struct FVulkanContextArray : public TRHIPipelineArray<FVulkanCommandListContext*>

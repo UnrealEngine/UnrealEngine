@@ -148,6 +148,7 @@ protected:
 	void CreateSwapchain(struct FVulkanSwapChainRecreateInfo* RecreateInfo);
 	void DestroySwapchain(struct FVulkanSwapChainRecreateInfo* RecreateInfo);
 	bool TryAcquireImageIndex();
+	void InitImages(FVulkanContextCommon& Context, TConstArrayView<VkImage> Images);
 
 	void RecreateSwapchain(void* NewNativeWindow);
 	void RecreateSwapchainFromRT(EPixelFormat PreferredPixelFormat);

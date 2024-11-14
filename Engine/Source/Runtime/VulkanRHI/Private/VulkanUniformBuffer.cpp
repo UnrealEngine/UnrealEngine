@@ -43,7 +43,7 @@ static bool UseTemporaryBuffer(EUniformBufferUsage Usage)
 
 static void UpdateUniformBufferHelper(FVulkanCommandListContext& Context, FVulkanUniformBuffer* VulkanUniformBuffer, const void* Data, bool bUpdateConstants = true)
 {
-	FVulkanCommandBuffer* CmdBuffer = Context.GetActiveCmdBufferDirect();
+	FVulkanCommandBuffer* CmdBuffer = Context.GetActiveCmdBuffer();
 
 	FVulkanDevice& Device = Context.Device;
 	const int32 DataSize = VulkanUniformBuffer->GetLayout().ConstantBufferSize;
@@ -180,7 +180,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 					RHICmdList.EnqueueLambda([UniformBuffer, DataSize, CmdListConstantBufferData](FRHICommandList& CmdList)
 					{
-						FVulkanCommandListContext& Context = FVulkanCommandListContext::GetVulkanContext(CmdList.GetContext());
+						FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(CmdList);
 						UpdateUniformBufferHelper(Context, UniformBuffer, CmdListConstantBufferData, false);
 					});
 

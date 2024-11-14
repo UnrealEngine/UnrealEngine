@@ -14,10 +14,8 @@ FAutoConsoleVariableRef CVarVulkanWaitForIdleOnSubmit(
 	TEXT("r.Vulkan.WaitForIdleOnSubmit"),
 	GWaitForIdleOnSubmit,
 	TEXT("Waits for the GPU to be idle after submitting a command buffer. Useful for tracking GPU hangs.\n")
-	TEXT(" 0: Do not wait(default)\n")
-	TEXT(" 1: Wait on every submit\n")
-	TEXT(" 2: Wait when submitting an upload buffer\n")
-	TEXT(" 3: Wait when submitting an active buffer (one that has gfx commands)\n"),
+	TEXT(" 0: Do not wait (default)\n")
+	TEXT(" 1: Wait on every submit\n"),
 	ECVF_Default
 	);
 
@@ -78,34 +76,10 @@ void FVulkanQueue::Submit(FVulkanCommandBuffer* CmdBuffer, uint32 NumSignalSemap
 	CmdBuffer->MarkSemaphoresAsSubmitted();
 	CmdBuffer->SubmittedFenceCounter = CmdBuffer->FenceSignaledCounter;
 
-	bool bShouldStall = false;
-
 	if (GWaitForIdleOnSubmit != 0)
 	{
-		FVulkanContextCommon& Context = CmdBuffer->GetOwner()->GetContext();
-
-		switch(GWaitForIdleOnSubmit)
-		{
-			default:
-				// intentional fall-through
-			case 1:
-				bShouldStall = true;
-				break;
-
-			case 2:
-				bShouldStall = (Context.HasPendingUploadCmdBuffer() && Context.GetUploadCmdBuffer() == CmdBuffer);
-				break;
-
-			case 3:
-				bShouldStall = (Context.HasPendingActiveCmdBuffer() && Context.GetActiveCmdBufferDirect() == CmdBuffer);
-				break;
-		}
-	}
-
-	if (bShouldStall)
-	{
-		// 200 ms timeout
-		bool bSuccess = Device->GetFenceManager().WaitForFence(CmdBuffer->Fence, 200 * 1000 * 1000);
+		VERIFYVULKANRESULT(VulkanRHI::vkDeviceWaitIdle(Device->GetInstanceHandle()));
+		const bool bSuccess = Device->GetFenceManager().WaitForFence(CmdBuffer->Fence, 200 * 1000 * 1000);
 		ensure(bSuccess);
 		ensure(Device->GetFenceManager().IsFenceSignaled(CmdBuffer->Fence));
 		CmdBuffer->GetOwner()->RefreshFenceStatus();

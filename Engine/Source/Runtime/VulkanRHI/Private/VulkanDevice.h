@@ -380,11 +380,6 @@ public:
 		return *DefaultSampler;
 	}
 
-	inline const FVulkanView::FTextureView& GetDefaultImageView() const
-	{
-		return DefaultTexture->DefaultView->GetTextureView();
-	}
-
 	const VkFormatProperties& GetFormatProperties(VkFormat InFormat) const;
 
 	inline VulkanRHI::FDeviceMemoryManager& GetDeviceMemoryManager()
@@ -470,8 +465,6 @@ public:
 		return DebugMarkers.SetDebugName;
 	}
 #endif
-
-	void PrepareForCPURead();
 
 	void SubmitCommandsAndFlushGPU();
 

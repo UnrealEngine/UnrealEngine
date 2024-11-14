@@ -13,6 +13,7 @@
 #include "VulkanPipeline.h"
 #include "VulkanLLM.h"
 #include "RHICoreShader.h"
+#include "GlobalRenderResources.h"  // For GBlackTexture
 
 enum
 {
@@ -91,7 +92,7 @@ void FVulkanCommonPipelineDescriptorState::CreateDescriptorWriteInfos()
 	DSWriter.AddDefaulted(MaxNumSets);
 
 	const FVulkanSamplerState& DefaultSampler = Device->GetDefaultSampler();
-	const FVulkanView::FTextureView& DefaultImageView = Device->GetDefaultImageView();
+	const FVulkanView::FTextureView& DefaultImageView = ResourceCast(GBlackTexture->TextureRHI)->DefaultView->GetTextureView();
 
 	FVulkanHashableDescriptorInfo* CurrentHashableDescriptorInfo = nullptr;
 	if (UseVulkanDescriptorCache())

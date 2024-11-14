@@ -8,16 +8,6 @@
 #include "VulkanDevice.h"
 #include "VulkanPendingState.h"
 
-static int32 GVulkanUploadCmdBufferSemaphore = 0;	// despite this behavior being more correct, default to off to avoid changing the existing (as of UE 4.24) behavior
-static FAutoConsoleVariableRef CVarVulkanPreventOverlapWithUpload(
-	TEXT("r.Vulkan.UploadCmdBufferSemaphore"),
-	GVulkanUploadCmdBufferSemaphore,
-	TEXT("Whether command buffers for uploads and graphics can be executed simultaneously.\n")
-	TEXT(" 0: The buffers are submitted without any synch(default)\n")
-	TEXT(" 1: Graphics buffers will not overlap with the upload buffers"),
-	ECVF_ReadOnly
-);
-
 int32 GVulkanTempBlockSize = 4 * 1024 * 1024;
 static FAutoConsoleVariableRef GCVarVulkanTempBlockSize(
 	TEXT("r.Vulkan.TempBlockSize"),
@@ -35,11 +25,6 @@ FVulkanContextCommon::FVulkanContextCommon(FVulkanDevice& InDevice, FVulkanQueue
 	, Pool(InDevice, *this)
 {
 	Pool.Create(Queue.GetFamilyIndex());
-
-	if (GVulkanUploadCmdBufferSemaphore)
-	{
-		ActiveCmdBufferSemaphore = new VulkanRHI::FSemaphore(Device);
-	}
 
 	ActiveCmdBuffer = Pool.Create(false);
 	ActiveCmdBuffer->InitializeTimings(this);
@@ -103,62 +88,10 @@ void FVulkanContextCommon::FlushResetQueryPools()
 	}
 }
 
-void FVulkanContextCommon::SubmitUploadCmdBuffer(uint32 NumSignalSemaphores, VkSemaphore* SignalSemaphores)
-{
-	FScopeLock ScopeLock(&Pool.CS);
-	check(UploadCmdBuffer);
-	check(UploadCmdBuffer->CurrentDescriptorPoolSetContainer == nullptr);
-	if (!UploadCmdBuffer->IsSubmitted() && UploadCmdBuffer->HasBegun())
-	{
-		check(UploadCmdBuffer->IsOutsideRenderPass());
-
-		VulkanRHI::DebugHeavyWeightBarrier(UploadCmdBuffer->GetHandle(), 4);
-
-		UploadCmdBuffer->End();
-
-		if (GVulkanUploadCmdBufferSemaphore)
-		{
-			// Add semaphores associated with the recent active cmdbuf(s), if any. That will prevent
-			// the overlap, delaying execution of this cmdbuf until the graphics one(s) is complete.
-			for (VulkanRHI::FSemaphore* WaitForThis : RenderingCompletedSemaphores)
-			{
-				UploadCmdBuffer->AddWaitSemaphore(VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, WaitForThis);
-			}
-
-			if (NumSignalSemaphores == 0)
-			{
-				checkf(UploadCmdBufferSemaphore != nullptr, TEXT("FVulkanContextCommon::SubmitUploadCmdBuffer: upload command buffer does not have an associated completion semaphore."));
-				VkSemaphore Sema = UploadCmdBufferSemaphore->GetHandle();
-				Queue.Submit(UploadCmdBuffer, 1, &Sema);
-				UploadCompletedSemaphores.Add(UploadCmdBufferSemaphore);
-				UploadCmdBufferSemaphore = nullptr;
-			}
-			else
-			{
-				TArray<VkSemaphore, TInlineAllocator<16>> CombinedSemaphores;
-				CombinedSemaphores.Add(UploadCmdBufferSemaphore->GetHandle());
-				CombinedSemaphores.Append(SignalSemaphores, NumSignalSemaphores);
-				Queue.Submit(UploadCmdBuffer, CombinedSemaphores.Num(), CombinedSemaphores.GetData());
-			}
-			// the buffer will now hold on to the wait semaphores, so we can clear them here
-			RenderingCompletedSemaphores.Empty();
-		}
-		else
-		{
-			Queue.Submit(UploadCmdBuffer, NumSignalSemaphores, SignalSemaphores);
-		}
-
-		UploadCmdBuffer->SubmittedTime = FPlatformTime::Seconds();
-	}
-
-	UploadCmdBuffer = nullptr;
-}
-
 void FVulkanContextCommon::SubmitActiveCmdBuffer(TArrayView<VulkanRHI::FSemaphore*> SignalSemaphores)
 {
 	FScopeLock ScopeLock(&Pool.CS);
 	FlushResetQueryPools();
-	check(!UploadCmdBuffer);
 	check(ActiveCmdBuffer);
 
 	TArray<VkSemaphore, FConcurrentLinearArrayAllocator> SemaphoreHandles;
@@ -180,78 +113,23 @@ void FVulkanContextCommon::SubmitActiveCmdBuffer(TArrayView<VulkanRHI::FSemaphor
 
 		ActiveCmdBuffer->End();
 
-		if (GVulkanUploadCmdBufferSemaphore)
-		{
-			checkf(ActiveCmdBufferSemaphore != nullptr, TEXT("FVulkanContextCommon::SubmitUploadCmdBuffer: graphics command buffer does not have an associated completion semaphore."));
+		Queue.Submit(ActiveCmdBuffer, SemaphoreHandles.Num(), SemaphoreHandles.GetData());
 
-			// Add semaphores associated with the recent upload cmdbuf(s), if any. That will prevent
-			// the overlap, delaying execution of this cmdbuf until upload one(s) are complete.
-			for (VulkanRHI::FSemaphore* UploadCompleteSema : UploadCompletedSemaphores)
-			{
-				ActiveCmdBuffer->AddWaitSemaphore(VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, UploadCompleteSema);
-			}
-
-			SemaphoreHandles.Add(ActiveCmdBufferSemaphore->GetHandle());
-			Queue.Submit(ActiveCmdBuffer, SemaphoreHandles.Num(), SemaphoreHandles.GetData());
-
-			RenderingCompletedSemaphores.Add(ActiveCmdBufferSemaphore);
-			ActiveCmdBufferSemaphore = nullptr;
-
-			// the buffer will now hold on to the wait semaphores, so we can clear them here
-			UploadCompletedSemaphores.Empty();
-		}
-		else
-		{
-			Queue.Submit(ActiveCmdBuffer, SemaphoreHandles.Num(), SemaphoreHandles.GetData());
-		}
 		ActiveCmdBuffer->SubmittedTime = FPlatformTime::Seconds();
 	}
 
 	ActiveCmdBuffer = nullptr;
-	if (GVulkanUploadCmdBufferSemaphore && ActiveCmdBufferSemaphore != nullptr)
-	{
-		// most likely we didn't submit as it wasn't begun
-		check(ActiveCmdBufferSemaphore->GetRefCount() == 0);
-		delete ActiveCmdBufferSemaphore;
-		ActiveCmdBufferSemaphore = nullptr;
-	}
 }
 
 void FVulkanContextCommon::SubmitActiveCmdBufferFromPresent(VulkanRHI::FSemaphore* SignalSemaphore)
 {
-	if (GVulkanUploadCmdBufferSemaphore)
+	if (SignalSemaphore)
 	{
-		// unlike more advanced regular SACB(), this is just a wrapper
-		// around Queue.Submit() to avoid rewriting the logic in Present
-		if (SignalSemaphore)
-		{
-			VkSemaphore SignalThis[2] =
-			{
-				SignalSemaphore->GetHandle(),
-				ActiveCmdBufferSemaphore->GetHandle()
-			};
-
-			Queue.Submit(ActiveCmdBuffer, UE_ARRAY_COUNT(SignalThis), SignalThis);
-		}
-		else
-		{
-			VkSemaphore SignalThis = ActiveCmdBufferSemaphore->GetHandle();
-			Queue.Submit(ActiveCmdBuffer, 1, &SignalThis);
-		}
-
-		RenderingCompletedSemaphores.Add(ActiveCmdBufferSemaphore);
-		ActiveCmdBufferSemaphore = nullptr;
+		Queue.Submit(ActiveCmdBuffer, SignalSemaphore->GetHandle());
 	}
 	else
 	{
-		if (SignalSemaphore)
-		{
-			Queue.Submit(ActiveCmdBuffer, SignalSemaphore->GetHandle());
-		}
-		else
-		{
-			Queue.Submit(ActiveCmdBuffer);
-		}
+		Queue.Submit(ActiveCmdBuffer);
 	}
 }
 
@@ -295,14 +173,6 @@ void FVulkanContextCommon::FreeUnusedCmdBuffers(bool bTrimMemory)
 void FVulkanContextCommon::PrepareForNewActiveCommandBuffer()
 {
 	FScopeLock ScopeLock(&Pool.CS);
-	check(!UploadCmdBuffer);
-
-	if (GVulkanUploadCmdBufferSemaphore)
-	{
-		// create a completion semaphore
-		checkf(ActiveCmdBufferSemaphore == nullptr, TEXT("FVulkanContextCommon::PrepareForNewActiveCommandBuffer: a semaphore from the previous active buffer has been leaked."));
-		ActiveCmdBufferSemaphore = new VulkanRHI::FSemaphore(Device);
-	}
 
 	for (int32 Index = 0; Index < Pool.CmdBuffers.Num(); ++Index)
 	{
@@ -345,44 +215,6 @@ uint32 FVulkanContextCommon::CalculateGPUTime()
 	return Time;
 }
 #endif // (RHI_NEW_GPU_PROFILER == 0)
-
-FVulkanCommandBuffer* FVulkanContextCommon::GetUploadCmdBuffer()
-{
-	FScopeLock ScopeLock(&Pool.CS);
-	if (!UploadCmdBuffer)
-	{
-		if (GVulkanUploadCmdBufferSemaphore)
-		{
-			// create a completion semaphore
-			checkf(UploadCmdBufferSemaphore == nullptr, TEXT("FVulkanContextCommon::GetUploadCmdBuffer: a semaphore from the previous upload buffer has been leaked."));
-			UploadCmdBufferSemaphore = new VulkanRHI::FSemaphore(Device);
-		}
-
-		for (int32 Index = 0; Index < Pool.CmdBuffers.Num(); ++Index)
-		{
-			FVulkanCommandBuffer* CmdBuffer = Pool.CmdBuffers[Index];
-			CmdBuffer->RefreshFenceStatus();
-#if VULKAN_USE_DIFFERENT_POOL_CMDBUFFERS
-			if (CmdBuffer->bIsUploadOnly)
-#endif
-			{
-				if (CmdBuffer->State == FVulkanCommandBuffer::EState::ReadyForBegin || CmdBuffer->State == FVulkanCommandBuffer::EState::NeedReset)
-				{
-					UploadCmdBuffer = CmdBuffer;
-					UploadCmdBuffer->Begin();
-					return UploadCmdBuffer;
-				}
-			}
-		}
-
-		// All cmd buffers are being executed still
-		UploadCmdBuffer = Pool.Create(true);
-		UploadCmdBuffer->Begin();
-	}
-
-	return UploadCmdBuffer;
-}
-
 
 
 FVulkanCommandListContext::FVulkanCommandListContext(FVulkanDynamicRHI* InRHI, FVulkanDevice& InDevice, FVulkanQueue& InQueue, FVulkanCommandListContext* InImmediate)
@@ -455,4 +287,41 @@ FVulkanCommandListContext::~FVulkanCommandListContext()
 	delete TempBlockAllocator;
 	delete PendingGfxState;
 	delete PendingComputeState;
+}
+
+
+
+TLockFreePointerListUnordered<FVulkanUploadContext, PLATFORM_CACHE_LINE_SIZE> FVulkanUploadContext::Pool;
+void FVulkanUploadContext::DestroyPool()
+{
+	while (FVulkanUploadContext* Context = FVulkanUploadContext::Pool.Pop())
+	{
+		delete Context;
+	}
+}
+
+
+FVulkanUploadContext::FVulkanUploadContext(FVulkanDevice& InDevice, FVulkanQueue& InQueue)
+	: FVulkanContextCommon(InDevice, InQueue)
+{
+
+}
+FVulkanUploadContext::~FVulkanUploadContext()
+{
+
+}
+
+IRHIUploadContext* FVulkanDynamicRHI::RHIGetUploadContext()
+{
+	FVulkanUploadContext* Context = FVulkanUploadContext::Pool.Pop();
+	if (Context)
+	{
+		Context->PrepareForNewActiveCommandBuffer();
+	}
+	else
+	{
+		// :todo-jn: locked to graphics queue for now
+		Context = new FVulkanUploadContext(*Device, *Device->GetGraphicsQueue());
+	}
+	return Context;
 }

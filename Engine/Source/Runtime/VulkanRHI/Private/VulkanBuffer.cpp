@@ -19,6 +19,7 @@ struct FVulkanPendingBufferLock
 	uint32 Offset = 0;
 	uint32 Size = 0;
 	EResourceLockMode LockMode = RLM_Num;
+	bool FirstLock = false;
 };
 
 static TMap<FVulkanBuffer*, FVulkanPendingBufferLock> GPendingLocks;
@@ -244,33 +245,37 @@ void* FVulkanBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode Loc
 		}
 		else 
 		{
-			Device->PrepareForCPURead();
-		
-			FVulkanCommandListContextImmediate& Context = Device->GetImmediateContext();
-			FVulkanCommandBuffer* CmdBuffer = Context.GetUploadCmdBuffer();
-				
-			// Make sure any previous tasks have finished on the source buffer.
-			VkMemoryBarrier BarrierBefore = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT };
-			VulkanRHI::vkCmdPipelineBarrier(CmdBuffer->GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &BarrierBefore, 0, nullptr, 0, nullptr);
-
 			// Create a staging buffer we can use to copy data from device to cpu.
 			VulkanRHI::FStagingBuffer* StagingBuffer = Device->GetStagingManager().AcquireBuffer(LockSize, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_CACHED_BIT);
 
-			// Fill the staging buffer with the data on the device.
 			VkBufferCopy Regions;
 			Regions.size = LockSize;
 			Regions.srcOffset = Offset + CurrentBufferAlloc.Alloc.Offset;
 			Regions.dstOffset = 0;
-				
-			VulkanRHI::vkCmdCopyBuffer(CmdBuffer->GetHandle(), CurrentBufferAlloc.Alloc.GetBufferHandle(), StagingBuffer->GetHandle(), 1, &Regions);
 
-			// Setup barrier.
-			VkMemoryBarrier BarrierAfter = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_HOST_READ_BIT };
-			VulkanRHI::vkCmdPipelineBarrier(CmdBuffer->GetHandle(), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &BarrierAfter, 0, nullptr, 0, nullptr);
-				
-			// Force upload.
-			Context.SubmitUploadCmdBuffer();
-			Device->WaitUntilIdle();
+			VkBuffer BufferHandle = CurrentBufferAlloc.Alloc.GetBufferHandle();
+
+			FRHICommandListImmediate& ImmCmdList = RHICmdList.GetAsImmediate();
+			ImmCmdList.EnqueueLambda([StagingBuffer, Regions, BufferHandle](FRHICommandListBase& ExecutingCmdList)
+				{
+					FVulkanCommandListContext& Context = FVulkanCommandListContext::Get(ExecutingCmdList);
+					FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
+
+					// Make sure any previous tasks have finished on the source buffer.
+					VkMemoryBarrier BarrierBefore = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT };
+					VulkanRHI::vkCmdPipelineBarrier(CommandBuffer.GetHandle(), VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &BarrierBefore, 0, nullptr, 0, nullptr);
+
+					// Fill the staging buffer with the data on the device.
+					VulkanRHI::vkCmdCopyBuffer(CommandBuffer.GetHandle(), BufferHandle, StagingBuffer->GetHandle(), 1, &Regions);
+
+					// Setup barrier.
+					VkMemoryBarrier BarrierAfter = { VK_STRUCTURE_TYPE_MEMORY_BARRIER, nullptr, VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_HOST_READ_BIT };
+					VulkanRHI::vkCmdPipelineBarrier(CommandBuffer.GetHandle(), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &BarrierAfter, 0, nullptr, 0, nullptr);
+
+				});
+
+			// We need to execute the command list so we can read the data from the map below
+			ImmCmdList.SubmitAndBlockUntilGPUIdle();
 
 			// Flush.
 			StagingBuffer->FlushMappedMemory();
@@ -285,8 +290,6 @@ void* FVulkanBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode Loc
 			PendingLock.LockMode = LockMode;
 			PendingLock.StagingBuffer = StagingBuffer;
 			AddPendingBufferLock(this, PendingLock);
-
-			Context.PrepareForNewActiveCommandBuffer();
 		}
 	}
 	else
@@ -294,7 +297,8 @@ void* FVulkanBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode Loc
 		check(LockMode == RLM_WriteOnly);
 
 		// If this is the first lock on host visible memory, then the memory is still untouched so use it directly
-		if ((bUnifiedMem || bDynamic) && bIsFirstLock)
+		const bool bIsHostVisible = (bUnifiedMem || bDynamic);
+		if (bIsHostVisible && bIsFirstLock)
 		{
 			check(CurrentBufferAlloc.HostPtr);
 			Data = CurrentBufferAlloc.HostPtr;
@@ -306,7 +310,8 @@ void* FVulkanBuffer::Lock(FRHICommandListBase& RHICmdList, EResourceLockMode Loc
 			FVulkanPendingBufferLock PendingLock;
 			PendingLock.Offset = Offset;
 			PendingLock.Size = LockSize;
-			PendingLock.LockMode = LockMode;
+			PendingLock.LockMode = LockMode; 
+			PendingLock.FirstLock = bIsFirstLock;
 
 			VulkanRHI::FStagingBuffer* StagingBuffer = Device->GetStagingManager().AcquireBuffer(LockSize, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
 			PendingLock.StagingBuffer = StagingBuffer;
@@ -372,11 +377,12 @@ void FVulkanBuffer::Unlock(FRHICommandListBase& RHICmdList)
 			}
 			else if (PendingLock.LockMode == RLM_WriteOnly)
 			{
-				FVulkanCommandListContext& Context = FVulkanCommandListContext::GetVulkanContext(CmdList.GetContext());
-
 				// We need to do this on the active command buffer instead of using an upload command buffer. The high level code sometimes reuses the same
 				// buffer in sequences of upload / dispatch, upload / dispatch, so we need to order the copy commands correctly with respect to the dispatches.
-				FVulkanCommandBuffer& CommandBuffer = Context.GetCommandBuffer();
+				// Unless this is the first time any data is pushed into this buffer, then ordering doesn't matter and UploadContext can be used
+				FVulkanCommandBuffer& CommandBuffer = PendingLock.FirstLock ? 
+					FVulkanUploadContext::Get(CmdList).GetCommandBuffer() :
+					FVulkanCommandListContext::Get(CmdList).GetCommandBuffer();
 				check(CommandBuffer.IsOutsideRenderPass());
 				VkCommandBuffer CommandBufferHandle = CommandBuffer.GetHandle();
 
@@ -394,8 +400,6 @@ void FVulkanBuffer::Unlock(FRHICommandListBase& RHICmdList)
 				VulkanRHI::vkCmdPipelineBarrier(CommandBufferHandle, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &BarrierAfter, 0, nullptr, 0, nullptr);
 
 				Buffer->GetParent()->GetStagingManager().ReleaseBuffer(&CommandBuffer, StagingBuffer);
-
-				Buffer->UpdateLinkedViews(); // :todo-jn:  not needed?  Same buffer when we use staging?
 			}
 		});
 	}
