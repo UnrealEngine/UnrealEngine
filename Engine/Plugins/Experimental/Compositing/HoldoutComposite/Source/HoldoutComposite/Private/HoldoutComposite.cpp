@@ -3,6 +3,7 @@
 #include "HoldoutComposite.h"
 #include "HoldoutCompositeSubsystem.h"
 #include "HoldoutCompositeModule.h"
+#include "HoldoutCompositeSettings.h"
 
 #include "Components/PrimitiveComponent.h"
 #include "Engine/Engine.h"
