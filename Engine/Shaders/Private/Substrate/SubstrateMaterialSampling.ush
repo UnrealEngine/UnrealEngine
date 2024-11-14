@@ -5,6 +5,8 @@
 #include "/Engine/Private/Common.ush"
 #include "/Engine/Private/Substrate/Substrate.ush"
 
+#if SUBSTRATE_ENABLED
+
 struct FSubstrateSampledMaterial
 {
 	float3 WorldNormal;
@@ -62,3 +64,5 @@ uint4 PackSampledMaterial(FSubstrateSampledMaterial In)
 	Out.w = f32tof16(In.PDF);
 	return Out;
 }
+
+#endif
