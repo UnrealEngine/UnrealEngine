@@ -124,6 +124,9 @@ bool FPCGPrintElement::ExecuteInternal(FPCGContext* Context) const
 		case EPCGPrintVerbosity::Log:
 			PCGE_LOG_C(Log, LogOnly, Context, FText::FromString(FinalString));
 			break;
+		case EPCGPrintVerbosity::Display:
+			PCGE_LOG_C(Display, LogOnly, Context, FText::FromString(FinalString));
+			break;
 		default:
 			checkNoEntry();
 	}

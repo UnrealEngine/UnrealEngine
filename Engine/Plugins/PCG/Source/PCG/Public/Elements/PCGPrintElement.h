@@ -16,7 +16,8 @@ enum class EPCGPrintVerbosity : uint8
 {
 	Log = ELogVerbosity::Log,
 	Warning = ELogVerbosity::Warning,
-	Error = ELogVerbosity::Error
+	Error = ELogVerbosity::Error,
+	Display = ELogVerbosity::Display
 };
 
 /** Used to track the debug message to properly remove it upon regen or clean up. */
