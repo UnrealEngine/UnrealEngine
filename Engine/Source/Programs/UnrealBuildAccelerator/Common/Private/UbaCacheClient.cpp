@@ -1272,7 +1272,7 @@ namespace uba
 				if (IsDirectory(e.attributes))
 					return;
 
-				path.Clear().Append('\\').Append(e.name, e.nameLen);
+				path.Clear().Append(PathSeparator).Append(e.name, e.nameLen);
 				if (CaseInsensitiveFs)
 					path.MakeLower();
 
