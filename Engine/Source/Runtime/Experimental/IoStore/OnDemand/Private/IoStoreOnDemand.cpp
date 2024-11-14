@@ -1251,7 +1251,7 @@ void FIoStoreOnDemandModule::InitializeInternal()
 		IoStore = MakeShared<FOnDemandIoStore>();
 		if (FIoStatus Status = IoStore->Initialize(); !Status.IsOk())
 		{
-			UE_LOG(LogIas, Error, TEXT("Failed to initialize I/O store on demand, reason '%s'"), *Status.ToString());
+			UE_LOG(LogIas, Warning, TEXT("Failed to initialize I/O store on demand, reason '%s'"), *Status.ToString());
 			return;
 		}
 	}
