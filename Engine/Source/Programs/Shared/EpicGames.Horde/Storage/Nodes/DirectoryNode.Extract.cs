@@ -707,7 +707,7 @@ namespace EpicGames.Horde.Storage.Nodes
 					stats.DownloadRate = (stats.DownloadSize - firstSample.Stats.DownloadSize) / elapsedSeconds;
 				}
 
-				if (timeSeconds > lastOutputTime + frequency.TotalSeconds)
+				if (timeSeconds > lastOutputTime + frequency.TotalSeconds || completeTask == writeTask)
 				{
 					progress.Report(stats);
 					lastOutputTime = timeSeconds;
