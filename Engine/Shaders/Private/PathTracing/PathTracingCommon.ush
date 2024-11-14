@@ -86,7 +86,7 @@ uint PayloadEncodeTangentAngle(float3 Normal, float3 Tangent)
 	float Y = dot(Basis[1], Tangent);
 	// NOTE: We use 'Y' to define the angle so that if Tangent happens to be (0,0,0) it will be decoded back as the "x" axis in the reference basis
 	float PseudoAngle = abs(Y) / (abs(X) + abs(Y)); // Coarse ArcTan, returns value in [0,1]
-	uint QuantizedBits = uint(floor(PseudoAngle * Scale));
+	uint QuantizedBits = uint(round(PseudoAngle * Scale));
 	// Merge with sign bits of X and Y
 	return QuantizedBits | ((asuint(X) >> SignShiftX) & SignMaskX) | ((asuint(Y) >> SignShiftY) & SignMaskY);
 }

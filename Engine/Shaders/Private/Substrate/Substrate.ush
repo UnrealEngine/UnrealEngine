@@ -3688,7 +3688,7 @@ uint SubstratePackNormalAndTangent(in float3 Normal, in float3 Tangent)
 	float TX = dot(Basis[0], Tangent);
 	float TY = dot(Basis[1], Tangent);
 	float PseudoAngle = abs(TY) / (abs(TX) + abs(TY)); // Coarse ArcTan, returns value in [0,1]
-	uint ABits = uint(floor(PseudoAngle * 255.0f));
+	uint ABits = uint(round(PseudoAngle * 255.0f));
 	// Merge all quantized quantities and sign bits of the tangent
 	return XBits | (YBits << 11) | (ABits << 22) | ((asuint(TX) >> 1) & 0x40000000u) | (asuint(TY) & 0x80000000u);
 }
