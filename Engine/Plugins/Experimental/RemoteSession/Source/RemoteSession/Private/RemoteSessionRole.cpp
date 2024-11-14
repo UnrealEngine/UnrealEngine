@@ -240,7 +240,7 @@ FDelegateHandle FRemoteSessionRole::RegisterChannelListDelegate(FOnRemoteSession
 	return ReceiveChannelListDelegate.Add(InDelegate);
 }
 
-void FRemoteSessionRole::RemoveAllDelegates(void* UserObject)
+void FRemoteSessionRole::RemoveAllDelegates(FDelegateUserObject UserObject)
 {
 	ConnectionChangeDelegate.RemoveAll(UserObject);
 	ChannelChangeDelegate.RemoveAll(UserObject);

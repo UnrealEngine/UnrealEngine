@@ -32,7 +32,7 @@ public:
 	virtual FDelegateHandle RegisterChannelChangeDelegate(FOnRemoteSessionChannelChange::FDelegate InDelegate) = 0;
 
 	/* Unregister all delegates for the specified object */
-	virtual void RemoveAllDelegates(void* UserObject) = 0;
+	virtual void RemoveAllDelegates(FDelegateUserObject UserObject) = 0;
 
 	virtual TSharedPtr<IRemoteSessionChannel> GetChannel(const TCHAR* Type) = 0;
 

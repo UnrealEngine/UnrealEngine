@@ -296,7 +296,7 @@ public:
 	 *
 	 * @return True if this delegate is bound to InUserObject, false otherwise.
 	 */
-	FORCEINLINE bool IsBoundToObject( void const* InUserObject ) const
+	FORCEINLINE bool IsBoundToObject(FDelegateUserObjectConst InUserObject) const
 	{
 		if (!InUserObject)
 		{

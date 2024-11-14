@@ -437,7 +437,7 @@ void UAvaBroadcast::RemoveChangeListener(FDelegateHandle InDelegateHandle)
 	OnBroadcastChanged.Remove(InDelegateHandle);
 }
 
-void UAvaBroadcast::RemoveChangeListener(const void* InUserObject)
+void UAvaBroadcast::RemoveChangeListener(FDelegateUserObjectConst InUserObject)
 {
 	OnBroadcastChanged.RemoveAll(InUserObject);
 }

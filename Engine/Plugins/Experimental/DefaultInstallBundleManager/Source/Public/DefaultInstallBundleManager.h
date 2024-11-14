@@ -631,7 +631,7 @@ public:
 	virtual FDelegateHandle PushInitErrorCallback(FInstallBundleManagerInitErrorHandler Callback) override;
 	virtual void PopInitErrorCallback() override;
 	virtual void PopInitErrorCallback(FDelegateHandle Handle) override;
-	virtual void PopInitErrorCallback(const void* InUserObject) override;
+	virtual void PopInitErrorCallback(FDelegateUserObjectConst InUserObject) override;
 
 	virtual EInstallBundleManagerInitState GetInitState() const override;
 

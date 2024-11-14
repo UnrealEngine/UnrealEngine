@@ -121,7 +121,7 @@ namespace MRCaptureComponent_Impl
 	/**
 	 *
 	 */
-	static void RemoveAllCVarBindings(const void* BoundObject);
+	static void RemoveAllCVarBindings(FDelegateUserObjectConst BoundObject);
 
 	/**
 	 *
@@ -157,7 +157,7 @@ namespace MRCaptureComponent_Impl
 }
 
 //------------------------------------------------------------------------------
-static void MRCaptureComponent_Impl::RemoveAllCVarBindings(const void* BoundObject)
+static void MRCaptureComponent_Impl::RemoveAllCVarBindings(FDelegateUserObjectConst BoundObject)
 {
 	UseUndistortion.RemoveAll(BoundObject);
 	UseFocalLenAspect.RemoveAll(BoundObject);

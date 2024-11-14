@@ -42,13 +42,13 @@ void UMVVMViewModelBase::K2_RemoveFieldValueChangedDelegate(FFieldNotificationId
 }
 
 
-int32 UMVVMViewModelBase::RemoveAllFieldValueChangedDelegates(const void* InUserObject)
+int32 UMVVMViewModelBase::RemoveAllFieldValueChangedDelegates(FDelegateUserObjectConst InUserObject)
 {
 	return NotificationDelegates.RemoveAllFieldValueChangedDelegates(this, InUserObject);
 }
 
 
-int32 UMVVMViewModelBase::RemoveAllFieldValueChangedDelegates(UE::FieldNotification::FFieldId InFieldId, const void* InUserObject)
+int32 UMVVMViewModelBase::RemoveAllFieldValueChangedDelegates(UE::FieldNotification::FFieldId InFieldId, FDelegateUserObjectConst InUserObject)
 {
 	return NotificationDelegates.RemoveAllFieldValueChangedDelegates(this, InFieldId, InUserObject);
 }

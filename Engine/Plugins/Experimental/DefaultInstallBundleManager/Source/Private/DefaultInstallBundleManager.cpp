@@ -3216,7 +3216,7 @@ FDelegateHandle FDefaultInstallBundleManager::PushInitErrorCallback(FInstallBund
 	return InitErrorHandlerStack.Last().GetHandle();
 }
 
-void FDefaultInstallBundleManager::PopInitErrorCallback(const void* InUserObject)
+void FDefaultInstallBundleManager::PopInitErrorCallback(FDelegateUserObjectConst InUserObject)
 {
 	if (InitErrorHandlerStack.Num() > 1)  // Don't remove default handler
 	{

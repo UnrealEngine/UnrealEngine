@@ -665,7 +665,7 @@ public:
 #if WITH_EDITOR
 	NIAGARA_API FDelegateHandle AddOnChangedHandler(FOnChanged::FDelegate InOnChanged);
 	NIAGARA_API void RemoveOnChangedHandler(FDelegateHandle DelegateHandle);
-	NIAGARA_API void RemoveAllOnChangedHandlers(const void* InUserObject);
+	NIAGARA_API void RemoveAllOnChangedHandlers(FDelegateUserObjectConst InUserObject);
 
 	FOnStructureChanged& OnStructureChanged() { return OnStructureChangedDelegate; }
 	FOnParameterRenamed& OnParameterRenamed() { return OnParameterRenamedDelegate; }

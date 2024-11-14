@@ -152,7 +152,7 @@ struct FInputActionUnifiedDelegate
 	}
 
 	/** Returns if either the native or dynamic delegate is bound to an object */
-	inline bool IsBoundToObject(void const* Object) const
+	inline bool IsBoundToObject(FDelegateUserObjectConst Object) const
 	{
 		switch (BoundDelegateType)
 		{

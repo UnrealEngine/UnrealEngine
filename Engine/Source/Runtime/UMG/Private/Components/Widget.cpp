@@ -1963,7 +1963,7 @@ void UWidget::K2_RemoveFieldValueChangedDelegate(FFieldNotificationId InFieldId,
 	}
 }
 
-int32 UWidget::RemoveAllFieldValueChangedDelegates(const void* InUserObject)
+int32 UWidget::RemoveAllFieldValueChangedDelegates(FDelegateUserObjectConst InUserObject)
 {
 	int32 bResult = 0;
 	if (InUserObject)
@@ -1978,7 +1978,7 @@ int32 UWidget::RemoveAllFieldValueChangedDelegates(const void* InUserObject)
 	return bResult;
 }
 
-int32 UWidget::RemoveAllFieldValueChangedDelegates(UE::FieldNotification::FFieldId InFieldId, const void* InUserObject)
+int32 UWidget::RemoveAllFieldValueChangedDelegates(UE::FieldNotification::FFieldId InFieldId, FDelegateUserObjectConst InUserObject)
 {
 	int32 bResult = 0;
 	if (InUserObject)

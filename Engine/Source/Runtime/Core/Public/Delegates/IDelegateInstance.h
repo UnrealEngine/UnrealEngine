@@ -69,6 +69,44 @@ private:
 	uint64 ID;
 };
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+/*
+ * Helper class that validates Delegate object type
+ */
+class FDelegateUserObject
+{
+	const void* UserObject;
+	bool bIsUObject = false;
+public:
+	template<typename UserObjectType>
+	FDelegateUserObject(const UserObjectType* InUserObject)
+	{
+		UE_STATIC_ASSERT_COMPLETE_TYPE(UserObjectType, "FDelegateUserObject(UserObject) UserObject must not be an incomplete type");
+		UserObject = (const void*)InUserObject;
+		bIsUObject = std::is_convertible_v<UserObjectType*, UObject*>;
+	}
+	FORCEINLINE bool IsUObject() const
+	{
+		return bIsUObject;
+	}
+	FORCEINLINE const void* GetRaw() const
+	{
+		return UserObject;
+	}
+	FORCEINLINE const UObject* GetUObject() const
+	{
+		return (const UObject*)UserObject;
+	}
+	FORCEINLINE operator const void* () const
+	{
+		return UserObject;
+	}
+};
+using FDelegateUserObjectConst = const FDelegateUserObject;
+#else
+using FDelegateUserObject = void*;
+using FDelegateUserObjectConst = const void*;
+#endif
 
 class IDelegateInstance
 {
@@ -125,7 +163,7 @@ public:
 	 *
 	 * @return True if delegate is bound to the specified UserObject
 	 */
-	virtual bool HasSameObject( const void* InUserObject ) const = 0;
+	virtual bool HasSameObject(FDelegateUserObjectConst InUserObject) const = 0;
 
 	/**
 	 * Checks to see if the user object bound to this delegate can ever be valid again.

@@ -504,7 +504,7 @@ void FARSupportInterface::Clear##DelegateName##Delegate_Handle(FDelegateHandle& 
 	} \
 	Handle.Reset(); \
 } \
-void FARSupportInterface::Clear##DelegateName##Delegates(void* Object) \
+void FARSupportInterface::Clear##DelegateName##Delegates(FDelegateUserObject Object) \
 { \
 	if (ARImplemention) \
 	{ \

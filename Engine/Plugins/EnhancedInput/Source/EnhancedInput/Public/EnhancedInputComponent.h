@@ -59,7 +59,7 @@ public:
 		return Delegate.IsValid() && Delegate->IsBound();
 	}
 
-	bool IsBoundToObject(void const* Object) const
+	bool IsBoundToObject(FDelegateUserObjectConst Object) const
 	{
 		return IsBound() && Delegate->IsBoundToObject(Object);
 	}
@@ -186,7 +186,7 @@ public:
 	virtual void Execute(const FInputActionInstance& ActionData) const = 0;
 	virtual TUniquePtr<FEnhancedInputActionEventBinding> Clone() const = 0;
 	virtual void SetShouldFireWithEditorScriptGuard(const bool bNewValue) = 0;
-	virtual bool IsBoundToObject(void const* Object) const = 0;
+	virtual bool IsBoundToObject(FDelegateUserObjectConst Object) const = 0;
 	virtual UObject* GetUObject() const { return nullptr; }
 };
 
@@ -277,7 +277,7 @@ public:
 		Delegate.SetShouldFireWithEditorScriptGuard(bNewValue);
 	}
 
-	virtual bool IsBoundToObject(void const* Object) const override
+	virtual bool IsBoundToObject(FDelegateUserObjectConst Object) const override
 	{
 		return Delegate.IsBoundToObject(Object);
 	}

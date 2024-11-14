@@ -78,7 +78,7 @@ public:
 	virtual FDelegateHandle RegisterChannelChangeDelegate(FOnRemoteSessionChannelChange::FDelegate InDelegate) override;
 
 	/* Unregister all delegates for the specified object */
-	virtual void RemoveAllDelegates(void* UserObject) override;
+	virtual void RemoveAllDelegates(FDelegateUserObject UserObject) override;
 
 	virtual TSharedPtr<IRemoteSessionChannel> GetChannel(const TCHAR* Type) override;
 

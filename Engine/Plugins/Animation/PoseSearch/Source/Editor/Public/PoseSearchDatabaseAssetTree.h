@@ -131,7 +131,7 @@ namespace UE::PoseSearch
 	public:
 		typedef FOnSelectionChangedMulticaster::FDelegate FOnSelectionChanged;
 		void RegisterOnSelectionChanged(const FOnSelectionChanged& Delegate);
-		void UnregisterOnSelectionChanged(void* Unregister);
+		void UnregisterOnSelectionChanged(FDelegateUserObject Unregister);
 
 		void RecoverSelection(const TArray<TSharedPtr<FDatabaseAssetTreeNode>>& PreviouslySelectedNodes);
 	};

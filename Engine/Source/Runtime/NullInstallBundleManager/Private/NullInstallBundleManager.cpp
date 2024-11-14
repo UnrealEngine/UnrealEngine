@@ -24,7 +24,7 @@ class FNullInstallBundleManager final : public IInstallBundleManager
 	{
 	}
 
-	virtual void PopInitErrorCallback(const void* InUserObject) override
+	virtual void PopInitErrorCallback(FDelegateUserObjectConst InUserObject) override
 	{
 	}
 

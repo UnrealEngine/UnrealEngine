@@ -18,8 +18,8 @@ public:
 	void AddFieldValueChangedDelegate(UObject* Owner, UE::FieldNotification::FFieldId FieldId, const FFieldValueChangedDynamicDelegate& Delegate);
 	bool RemoveFieldValueChangedDelegate(UObject* Owner, UE::FieldNotification::FFieldId InFieldId, FDelegateHandle InHandle);
 	bool RemoveFieldValueChangedDelegate(UObject* Owner, UE::FieldNotification::FFieldId FieldId, const FFieldValueChangedDynamicDelegate& Delegate);
-	int32 RemoveAllFieldValueChangedDelegates(UObject* Owner, const void* InUserObject);
-	int32 RemoveAllFieldValueChangedDelegates(UObject* Owner, UE::FieldNotification::FFieldId InFieldId, const void* InUserObject);
+	int32 RemoveAllFieldValueChangedDelegates(UObject* Owner, FDelegateUserObjectConst InUserObject);
+	int32 RemoveAllFieldValueChangedDelegates(UObject* Owner, UE::FieldNotification::FFieldId InFieldId, FDelegateUserObjectConst InUserObject);
 	void BroadcastFieldValueChanged(UObject* Owner, UE::FieldNotification::FFieldId InFieldId);
 	TArray<UE::FieldNotification::FFieldMulticastDelegate::FDelegateView> GetView() const;
 

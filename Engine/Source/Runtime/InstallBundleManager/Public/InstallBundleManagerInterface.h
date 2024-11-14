@@ -138,7 +138,7 @@ public:
 	virtual FDelegateHandle PushInitErrorCallback(FInstallBundleManagerInitErrorHandler Callback) = 0;
 	virtual void PopInitErrorCallback() = 0;
 	virtual void PopInitErrorCallback(FDelegateHandle Handle) = 0;
-	virtual void PopInitErrorCallback(const void* InUserObject) = 0;
+	virtual void PopInitErrorCallback(FDelegateUserObjectConst InUserObject) = 0;
 
 	virtual EInstallBundleManagerInitState GetInitState() const = 0;
 

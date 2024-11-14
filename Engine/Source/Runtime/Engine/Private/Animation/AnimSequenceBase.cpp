@@ -848,7 +848,7 @@ void UAnimSequenceBase::RegisterOnNotifyChanged(const FOnNotifyChanged& Delegate
 {
 	OnNotifyChanged.Add(Delegate);
 }
-void UAnimSequenceBase::UnregisterOnNotifyChanged(void* Unregister)
+void UAnimSequenceBase::UnregisterOnNotifyChanged(FDelegateUserObject Unregister)
 {
 	OnNotifyChanged.RemoveAll(Unregister);
 }

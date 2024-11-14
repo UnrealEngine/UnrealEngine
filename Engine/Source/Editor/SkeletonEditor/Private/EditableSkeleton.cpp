@@ -1137,7 +1137,7 @@ void FEditableSkeleton::RegisterOnSkeletonHierarchyChanged(const USkeleton::FOnS
 	Skeleton->RegisterOnSkeletonHierarchyChanged(InDelegate);
 }
 
-void FEditableSkeleton::UnregisterOnSkeletonHierarchyChanged(void* Thing)
+void FEditableSkeleton::UnregisterOnSkeletonHierarchyChanged(FDelegateUserObject Thing)
 {
 	if (Skeleton)
 	{
@@ -1150,7 +1150,7 @@ void FEditableSkeleton::RegisterOnNotifiesChanged(const FSimpleMulticastDelegate
 	OnNotifiesChanged.Add(InDelegate);
 }
 
-void FEditableSkeleton::UnregisterOnNotifiesChanged(void* Thing)
+void FEditableSkeleton::UnregisterOnNotifiesChanged(FDelegateUserObject Thing)
 {
 	OnNotifiesChanged.RemoveAll(Thing);
 }

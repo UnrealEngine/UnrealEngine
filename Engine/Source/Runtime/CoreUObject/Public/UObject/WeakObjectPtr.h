@@ -306,6 +306,11 @@ public:
 	{
 		return ObjectRemoteId;
 	}
+
+	/**
+	* Returns true if this weak pointer resolves to the specified object
+	*/
+	COREUOBJECT_API bool HasSameObject(const UObject* Other) const;
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 	/** Hash function. */

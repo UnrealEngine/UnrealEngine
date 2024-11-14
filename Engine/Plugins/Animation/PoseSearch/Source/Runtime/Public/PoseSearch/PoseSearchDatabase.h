@@ -567,12 +567,12 @@ public:
 
 	typedef FOnDerivedDataRebuildMulticaster::FDelegate FOnDerivedDataRebuild;
 	void RegisterOnDerivedDataRebuild(const FOnDerivedDataRebuild& Delegate) { OnDerivedDataRebuild.Add(Delegate); }
-	void UnregisterOnDerivedDataRebuild(void* Unregister) { OnDerivedDataRebuild.RemoveAll(Unregister); }
+	void UnregisterOnDerivedDataRebuild(FDelegateUserObject Unregister) { OnDerivedDataRebuild.RemoveAll(Unregister); }
 	void NotifyDerivedDataRebuild() const { OnDerivedDataRebuild.Broadcast(); }
 
 	typedef FOnSynchronizeWithExternalDependenciesMulticaster::FDelegate FOnSynchronizeWithExternalDependencies;
 	void RegisterOnSynchronizeWithExternalDependencies(const FOnSynchronizeWithExternalDependencies& Delegate) { OnSynchronizeWithExternalDependencies.Add(Delegate); }
-	void UnregisterOnSynchronizeWithExternalDependencies(void* Unregister) { OnSynchronizeWithExternalDependencies.RemoveAll(Unregister); }
+	void UnregisterOnSynchronizeWithExternalDependencies(FDelegateUserObject Unregister) { OnSynchronizeWithExternalDependencies.RemoveAll(Unregister); }
 	void NotifySynchronizeWithExternalDependencies() const { OnSynchronizeWithExternalDependencies.Broadcast(); }
 
 	void SynchronizeWithExternalDependencies();

@@ -272,7 +272,7 @@ public:
 
 	/** Registers a delegate to be called after notification has changed*/
 	ENGINE_API void RegisterOnNotifyChanged(const FOnNotifyChanged& Delegate);
-	ENGINE_API void UnregisterOnNotifyChanged(void* Unregister);
+	ENGINE_API void UnregisterOnNotifyChanged(FDelegateUserObject Unregister);
 	virtual bool IsValidToPlay() const { return true; }
 	// ideally this would be animsequcnebase, but we might have some issue with that. For now, just allow AnimSequence
 	virtual class UAnimSequence* GetAdditiveBasePose() const { return nullptr; }

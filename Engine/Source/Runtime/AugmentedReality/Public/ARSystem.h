@@ -30,7 +30,7 @@ public: \
 		DelegateName##Delegates.Remove(Handle); \
 		Handle.Reset(); \
 	} \
-	virtual void Clear##DelegateName##Delegates(void* Object) \
+	virtual void Clear##DelegateName##Delegates(FDelegateUserObject Object) \
 	{ \
 		DelegateName##Delegates.RemoveAll(Object); \
 	}

@@ -1163,7 +1163,7 @@ FDelegateHandle UAnimBank::RegisterOnGPUDataChanged(const FOnRebuild& Delegate)
 	return OnGPUDataChanged.Add(Delegate);
 }
 
-void UAnimBank::UnregisterOnGPUDataChanged(void* Unregister)
+void UAnimBank::UnregisterOnGPUDataChanged(FDelegateUserObject Unregister)
 {
 	OnGPUDataChanged.RemoveAll(Unregister);
 }

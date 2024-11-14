@@ -29,7 +29,7 @@ void FSharedViewModelData::UnsubscribeFromHierarchyChanged(const TSharedPtr<FVie
 	}
 }
 
-void FSharedViewModelData::UnsubscribeFromHierarchyChanged(const TSharedPtr<FViewModel>& InModel, const void* InUserObject)
+void FSharedViewModelData::UnsubscribeFromHierarchyChanged(const TSharedPtr<FViewModel>& InModel, FDelegateUserObjectConst InUserObject)
 {
 	if (FSimpleMulticastDelegate* Event = HierarchyChangedEventsByModel.Find(InModel))
 	{

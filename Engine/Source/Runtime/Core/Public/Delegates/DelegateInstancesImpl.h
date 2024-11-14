@@ -108,14 +108,24 @@ public:
 	}
 
 	// Deprecated
-	bool HasSameObject(const void* InUserObject) const final
+	bool HasSameObject(FDelegateUserObjectConst InUserObject) const final
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		if (InUserObject.IsUObject())
+		{
+			return UserObjectPtr.HasSameObject(InUserObject.GetUObject());
+		}
+#endif
 		return UserObjectPtr.Get() == InUserObject;
 	}
 
 	bool IsCompactable() const final
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		return !UserObjectPtr.IsValid(true);
+#else
 		return !UserObjectPtr.Get(true);
+#endif
 	}
 
 	bool IsSafeToExecute() const final
@@ -235,7 +245,7 @@ public:
 	}
 
 	// Deprecated
-	bool HasSameObject(const void* InUserObject) const final
+	bool HasSameObject(FDelegateUserObjectConst InUserObject) const final
 	{
 		return UserObject.HasSameObject(InUserObject);
 	}
@@ -359,7 +369,7 @@ public:
 	}
 
 	// Deprecated
-	bool HasSameObject(const void* InContextObject) const final
+	bool HasSameObject(FDelegateUserObjectConst InContextObject) const final
 	{
 		return ContextObject.Pin().Get() == InContextObject;
 	}
@@ -473,7 +483,7 @@ public:
 	}
 
 	// Deprecated
-	bool HasSameObject(const void* InUserObject) const final
+	bool HasSameObject(FDelegateUserObjectConst InUserObject) const final
 	{
 		return UserObject == InUserObject;
 	}
@@ -599,14 +609,24 @@ public:
 	}
 
 	// Deprecated
-	bool HasSameObject(const void* InUserObject) const final
+	bool HasSameObject(FDelegateUserObjectConst InUserObject) const final
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		if (InUserObject.IsUObject())
+		{
+			return UserObject.HasSameObject(InUserObject.GetUObject());
+		}
+#endif
 		return (UserObject.Get() == InUserObject);
 	}
 
 	bool IsCompactable() const final
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		return !UserObject.IsValid(true);
+#else
 		return !UserObject.Get(true);
+#endif
 	}
 
 	bool IsSafeToExecute() const final
@@ -730,7 +750,7 @@ public:
 	}
 
 	// Deprecated
-	bool HasSameObject(const void* UserObject) const final
+	bool HasSameObject(FDelegateUserObjectConst UserObject) const final
 	{
 		// Raw Delegates aren't bound to an object so they can never match
 		return false;
@@ -830,7 +850,7 @@ public:
 	}
 
 	// Deprecated
-	bool HasSameObject(const void* UserObject) const final
+	bool HasSameObject(FDelegateUserObjectConst UserObject) const final
 	{
 		// Functor Delegates aren't bound to a user object so they can never match
 		return false;
@@ -926,14 +946,24 @@ public:
 	}
 
 	// Deprecated
-	bool HasSameObject(const void* InContextObject) const final
+	bool HasSameObject(FDelegateUserObjectConst InContextObject) const final
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		if (InContextObject.IsUObject())
+		{
+			return ContextObject.HasSameObject(InContextObject.GetUObject());
+		}
+#endif
 		return GetUObject() == InContextObject;
 	}
 
 	bool IsCompactable() const final
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		return !ContextObject.IsValid(true);
+#else
 		return !ContextObject.Get(true);
+#endif
 	}
 
 	bool IsSafeToExecute() const final

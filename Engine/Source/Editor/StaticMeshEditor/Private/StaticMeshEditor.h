@@ -191,7 +191,7 @@ public:
 		}
 	}
 
-	virtual void UnRegisterOnSelectedLODChanged(void* Thing) override
+	virtual void UnRegisterOnSelectedLODChanged(FDelegateUserObject Thing) override
 	{
 		OnSelectedLODChanged.RemoveAll(Thing);
 		OnSelectedLODChangedResetOnRefresh.RemoveAll(Thing);

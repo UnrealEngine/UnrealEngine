@@ -203,7 +203,7 @@ public:
 	virtual void RegisterOnNotifiesChanged(const FSimpleMulticastDelegate::FDelegate& InDelegate) = 0;
 
 	/** Unregister a delegate to be called when this skeletons notifies are changed */
-	virtual void UnregisterOnNotifiesChanged(void* Thing) = 0;
+	virtual void UnregisterOnNotifiesChanged(FDelegateUserObject Thing) = 0;
 
 	/** Register a delegate to be called when this skeletons slots are changed */
 	virtual FDelegateHandle RegisterOnSlotsChanged(const FSimpleMulticastDelegate::FDelegate& InDelegate) = 0;

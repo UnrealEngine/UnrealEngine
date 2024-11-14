@@ -17,7 +17,7 @@ public: \
 		DelegateName##Delegates.Remove(Handle); \
 		Handle.Reset(); \
 	} \
-	virtual void Clear##DelegateName##Delegates(void* Object) \
+	virtual void Clear##DelegateName##Delegates(FDelegateUserObject Object) \
 	{ \
 		DelegateName##Delegates.RemoveAll(Object); \
 	}
@@ -100,7 +100,7 @@ public: \
 			Handle.Reset(); \
 		} \
 	} \
-	virtual void Clear##DelegateName##Delegates(int32 LocalUserNum, void* Object) \
+	virtual void Clear##DelegateName##Delegates(int32 LocalUserNum, FDelegateUserObject Object) \
 	{ \
 		if (LocalUserNum >= 0 && LocalUserNum < MaxPlayers) \
 		{ \

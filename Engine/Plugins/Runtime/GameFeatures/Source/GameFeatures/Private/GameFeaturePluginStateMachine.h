@@ -489,13 +489,13 @@ public:
 	void RemovePendingTransitionCallback(FDelegateHandle InHandle);
 
 	/** Remove any pending callback from SetDestination */
-	void RemovePendingTransitionCallback(void* DelegateObject);
+	void RemovePendingTransitionCallback(FDelegateUserObject DelegateObject);
 
 	/** Remove any pending callback from TryCancel */
 	void RemovePendingCancelCallback(FDelegateHandle InHandle);
 
 	/** Remove any pending callback from TryCancel */
-	void RemovePendingCancelCallback(void* DelegateObject);
+	void RemovePendingCancelCallback(FDelegateUserObject DelegateObject);
 
 	/** Returns the PluginIdentifier used to identify this plugin uniquely to the GameFeaturePlugin Subsystem */
 	const FGameFeaturePluginIdentifier& GetPluginIdentifier() const;

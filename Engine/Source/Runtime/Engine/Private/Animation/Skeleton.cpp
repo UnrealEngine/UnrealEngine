@@ -1611,7 +1611,7 @@ void USkeleton::RegisterOnSkeletonHierarchyChanged(const FOnSkeletonHierarchyCha
 	OnSkeletonHierarchyChanged.Add(Delegate);
 }
 
-void USkeleton::UnregisterOnSkeletonHierarchyChanged(void* Unregister)
+void USkeleton::UnregisterOnSkeletonHierarchyChanged(FDelegateUserObject Unregister)
 {
 	OnSkeletonHierarchyChanged.RemoveAll(Unregister);
 }

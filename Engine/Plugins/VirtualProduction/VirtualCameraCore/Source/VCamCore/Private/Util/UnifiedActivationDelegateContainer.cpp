@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Util/UnifiedActivationDelegateContainer.h"
 
@@ -21,7 +21,7 @@ namespace UE::VCamCore
 		Delegates.Remove(Handle);
 	}
 
-	void FUnifiedActivationDelegateContainer::RemoveAll(const void* UserObject)
+	void FUnifiedActivationDelegateContainer::RemoveAll(FDelegateUserObjectConst UserObject)
 	{
 		for (auto It = Delegates.CreateIterator(); It; ++It)
 		{

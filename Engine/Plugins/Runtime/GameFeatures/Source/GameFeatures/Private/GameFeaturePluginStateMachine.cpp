@@ -3773,7 +3773,7 @@ void UGameFeaturePluginStateMachine::RemovePendingTransitionCallback(FDelegateHa
 	}
 }
 
-void UGameFeaturePluginStateMachine::RemovePendingTransitionCallback(void* DelegateObject)
+void UGameFeaturePluginStateMachine::RemovePendingTransitionCallback(FDelegateUserObject DelegateObject)
 {
 	for (std::underlying_type<EGameFeaturePluginState>::type iState = 0;
 		iState < EGameFeaturePluginState::MAX;
@@ -3794,7 +3794,7 @@ void UGameFeaturePluginStateMachine::RemovePendingCancelCallback(FDelegateHandle
 	StateProperties.OnTransitionCanceled.Remove(InHandle);
 }
 
-void UGameFeaturePluginStateMachine::RemovePendingCancelCallback(void* DelegateObject)
+void UGameFeaturePluginStateMachine::RemovePendingCancelCallback(FDelegateUserObject DelegateObject)
 {
 	StateProperties.OnTransitionCanceled.RemoveAll(DelegateObject);
 }

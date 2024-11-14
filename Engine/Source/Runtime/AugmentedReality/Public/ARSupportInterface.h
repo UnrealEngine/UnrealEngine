@@ -16,7 +16,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FARSystemOnAlignmentTransformUpdated, const 
 public: \
 	FDelegateHandle Add##DelegateName##Delegate_Handle(const F##DelegateName##Delegate& Delegate); \
 	void Clear##DelegateName##Delegate_Handle(FDelegateHandle& Handle); \
-	void Clear##DelegateName##Delegates(void* Object);
+	void Clear##DelegateName##Delegates(FDelegateUserObject Object);
 
 /**
  * Composition Components for tracking system features

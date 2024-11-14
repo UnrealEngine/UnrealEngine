@@ -840,7 +840,7 @@ FDelegateHandle UNaniteDisplacedMesh::RegisterOnRenderingDataChanged(const FOnRe
 	return OnRenderingDataChanged.Add(Delegate);
 }
 
-void UNaniteDisplacedMesh::UnregisterOnRenderingDataChanged(void* Unregister)
+void UNaniteDisplacedMesh::UnregisterOnRenderingDataChanged(FDelegateUserObject Unregister)
 {
 	OnRenderingDataChanged.RemoveAll(Unregister);
 }

@@ -368,7 +368,7 @@ void UAnimMontage::RegisterOnMontageChanged(const FOnMontageChanged& Delegate)
 {
 	OnMontageChanged.Add(Delegate);
 }
-void UAnimMontage::UnregisterOnMontageChanged(void* Unregister)
+void UAnimMontage::UnregisterOnMontageChanged(FDelegateUserObject Unregister)
 {
 	OnMontageChanged.RemoveAll(Unregister);
 }

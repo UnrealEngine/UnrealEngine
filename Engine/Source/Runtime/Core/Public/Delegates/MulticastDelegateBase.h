@@ -107,7 +107,7 @@ public:
 	 *
 	 * @return	True if any functions are bound to InUserObject, false otherwise.
 	 */
-	inline bool IsBoundToObject( void const* InUserObject ) const
+	inline bool IsBoundToObject(FDelegateUserObjectConst InUserObject) const
 	{
 		FReadAccessScope ReadScope = GetReadAccessScope();
 
@@ -130,7 +130,7 @@ public:
 	 * @param InUserObject The object to remove all delegates for.
 	 * @return  The number of delegates successfully removed.
 	 */
-	int32 RemoveAll( const void* InUserObject )
+	int32 RemoveAll(FDelegateUserObjectConst InUserObject)
 	{
 		FWriteAccessScope WriteScope = GetWriteAccessScope();
 

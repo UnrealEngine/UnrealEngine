@@ -43,12 +43,12 @@ public:
 		return Delegates.RemoveFrom(InObject, InFieldId, InDelegate);
 	}
 
-	FRemoveAllResult RemoveAllFieldValueChangedDelegates(const UVisual* InObject, const void* InUserObject)
+	FRemoveAllResult RemoveAllFieldValueChangedDelegates(const UVisual* InObject, FDelegateUserObjectConst InUserObject)
 	{
 		return Delegates.RemoveAll(InObject, InUserObject);
 	}
 
-	FRemoveAllResult RemoveAllFieldValueChangedDelegates(const UVisual* InObject, FFieldId InFieldId, const void* InUserObject)
+	FRemoveAllResult RemoveAllFieldValueChangedDelegates(const UVisual* InObject, FFieldId InFieldId, FDelegateUserObjectConst InUserObject)
 	{
 		return Delegates.RemoveAll(InObject, InFieldId, InUserObject);
 	}

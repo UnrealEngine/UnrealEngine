@@ -96,8 +96,8 @@ public:
 		int32 RemoveCount = 0;
 		TBitArray<> HasFields;
 	};
-	FIELDNOTIFICATION_API FRemoveAllResult RemoveAll(const UObject* InObject, const void* InUserObject);
-	FIELDNOTIFICATION_API FRemoveAllResult RemoveAll(const UObject* InObject, FFieldId InFieldId, const void* InUserObject);
+	FIELDNOTIFICATION_API FRemoveAllResult RemoveAll(const UObject* InObject, FDelegateUserObjectConst InUserObject);
+	FIELDNOTIFICATION_API FRemoveAllResult RemoveAll(const UObject* InObject, FFieldId InFieldId, FDelegateUserObjectConst InUserObject);
 
 	FIELDNOTIFICATION_API void Broadcast(UObject* InObject, FFieldId InFieldId);
 

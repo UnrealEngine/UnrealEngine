@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Util/UnifiedActivationDelegate.h"
 
@@ -36,7 +36,7 @@ namespace UE::VCamCore
 		}
 	}
 
-	bool FUnifiedActivationDelegate::IsBoundToObject(void const* InUserObject) const
+	bool FUnifiedActivationDelegate::IsBoundToObject(FDelegateUserObjectConst InUserObject) const
 	{
 		switch (VariantDelegate.GetIndex())
 		{

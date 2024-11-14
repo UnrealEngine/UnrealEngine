@@ -37,7 +37,7 @@ public: \
 		} \
 		Handle.Reset(); \
 	} \
-	static void Clear##DelegateName##Delegates(void* Object) \
+	static void Clear##DelegateName##Delegates(FDelegateUserObject Object) \
 	{ \
 		auto ARSystem = GetARSystem(); \
 		if (ARSystem.IsValid()) \

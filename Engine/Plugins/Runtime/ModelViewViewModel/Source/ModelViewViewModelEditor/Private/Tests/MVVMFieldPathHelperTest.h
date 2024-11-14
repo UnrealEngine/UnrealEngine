@@ -198,8 +198,8 @@ public:
 	//~ Begin INotifyFieldValueChanged Interface
 	virtual FDelegateHandle AddFieldValueChangedDelegate(UE::FieldNotification::FFieldId InFieldId, FFieldValueChangedDelegate InNewDelegate) override final { return FDelegateHandle(); }
 	virtual bool RemoveFieldValueChangedDelegate(UE::FieldNotification::FFieldId InFieldId, FDelegateHandle InHandle) override final { return false; }
-	virtual int32 RemoveAllFieldValueChangedDelegates(const void* InUserObject) override final { return 0; }
-	virtual int32 RemoveAllFieldValueChangedDelegates(UE::FieldNotification::FFieldId InFieldId, const void* InUserObject) override final { return 0; }
+	virtual int32 RemoveAllFieldValueChangedDelegates(FDelegateUserObjectConst InUserObject) override final { return 0; }
+	virtual int32 RemoveAllFieldValueChangedDelegates(UE::FieldNotification::FFieldId InFieldId, FDelegateUserObjectConst InUserObject) override final { return 0; }
 	virtual const UE::FieldNotification::IClassDescriptor& GetFieldNotificationDescriptor() const override { static FFieldNotificationClassDescriptor Tmp; return Tmp; }
 	virtual void BroadcastFieldValueChanged(UE::FieldNotification::FFieldId InFieldId) override {}
 	//~ End INotifyFieldValueChanged Interface

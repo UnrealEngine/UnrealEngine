@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -28,7 +28,7 @@ namespace UE::VCamCore
 		/** Removes a previously bound delegate */
 		void Remove(const FDelegateHandle& Handle);
 		/** Removes all delegates bound to UserObject. */
-		void RemoveAll(const void* UserObject);
+		void RemoveAll(FDelegateUserObjectConst UserObject);
 
 		enum class EBreakBehavior : uint8 { Continue, Break };
 

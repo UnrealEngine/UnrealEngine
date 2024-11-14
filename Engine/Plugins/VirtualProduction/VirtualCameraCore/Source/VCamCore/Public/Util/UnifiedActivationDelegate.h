@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -52,7 +52,7 @@ namespace UE::VCamCore
 
 		FVCamCoreChangeActivationResult Execute(const FVCamCoreChangeActivationArgs& Args) const;
 		bool IsBound() const;
-		bool IsBoundToObject(void const* InUserObject) const;
+		bool IsBoundToObject(FDelegateUserObjectConst InUserObject) const;
 
 		void Unbind() { VariantDelegate.Set<TYPE_OF_NULLPTR>(nullptr); }
 	};

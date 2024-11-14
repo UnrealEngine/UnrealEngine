@@ -70,7 +70,7 @@ public:
 	virtual void DeleteSlotGroup(const FName& InGroupName) override;
 	virtual void RenameSlotName(const FName InOldSlotName, const FName InNewSlotName) override;
 	virtual void RegisterOnNotifiesChanged(const FSimpleMulticastDelegate::FDelegate& InDelegate) override;
-	virtual void UnregisterOnNotifiesChanged(void* Thing) override;
+	virtual void UnregisterOnNotifiesChanged(FDelegateUserObject Thing) override;
 	virtual FDelegateHandle RegisterOnSlotsChanged(const FSimpleMulticastDelegate::FDelegate& InOnSlotsChanged) override;
 	virtual void UnregisterOnSlotsChanged(FDelegateHandle InHandle) override;
 	virtual void SetBoneTranslationRetargetingMode(FName InBoneName, EBoneTranslationRetargetingMode::Type NewRetargetingMode) override;
@@ -140,7 +140,7 @@ public:
 	void RegisterOnSkeletonHierarchyChanged(const USkeleton::FOnSkeletonHierarchyChanged& InDelegate);
 
 	/** Unregister for skeleton changes */
-	void UnregisterOnSkeletonHierarchyChanged(void* Thing);
+	void UnregisterOnSkeletonHierarchyChanged(FDelegateUserObject Thing);
 
 	/** Wrap USkeleton::RecreateBoneTree */
 	void RecreateBoneTree(USkeletalMesh* NewPreviewMesh);

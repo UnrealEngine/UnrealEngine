@@ -160,19 +160,19 @@ public:
 	virtual void RegisterOnAnimChanged(const FOnAnimChanged& Delegate) = 0;
 
 	/** Unregisters a delegate to be called after the preview animation has been changed */
-	virtual void UnregisterOnAnimChanged(void* Thing) = 0;
+	virtual void UnregisterOnAnimChanged(FDelegateUserObject Thing) = 0;
 
 	/** Registers a delegate to be called when the preview mesh is changed */
 	virtual void RegisterOnPreviewMeshChanged(const FOnPreviewMeshChanged& Delegate) = 0;
 
 	/** Unregisters a delegate to be called when the preview mesh is changed */
-	virtual void UnregisterOnPreviewMeshChanged(void* Thing) = 0;
+	virtual void UnregisterOnPreviewMeshChanged(FDelegateUserObject Thing) = 0;
 
 	/** Registers a delegate to be called when the preview mesh's LOD has changed */
 	virtual void RegisterOnLODChanged(const FSimpleDelegate& Delegate) = 0;
 
 	/** Unregisters a delegate to be called when the preview mesh's LOD has changed */
-	virtual void UnregisterOnLODChanged(void* Thing) = 0;
+	virtual void UnregisterOnLODChanged(FDelegateUserObject Thing) = 0;
 
 	/** Broadcasts that we want to force an update, after preview mesh's LOD has changed */
 	virtual void BroadcastOnLODChanged() = 0;
@@ -181,7 +181,7 @@ public:
 	virtual void RegisterOnMorphTargetsChanged(const FSimpleDelegate& Delegate) = 0;
 
 	/** Unregisters a delegate to be called when the preview mesh's morph targets has changed */
-	virtual void UnregisterOnMorphTargetsChanged(void* Thing) = 0;
+	virtual void UnregisterOnMorphTargetsChanged(FDelegateUserObject Thing) = 0;
 
 	/** Broadcasts that the preview mesh morph targets has changed */
 	virtual void BroadcastOnMorphTargetsChanged() = 0;
@@ -190,19 +190,19 @@ public:
 	virtual void RegisterOnInvalidateViews(const FSimpleDelegate& Delegate) = 0;
 
 	/** Unregisters a delegate to be called when the view is invalidated */
-	virtual void UnregisterOnInvalidateViews(void* Thing) = 0;
+	virtual void UnregisterOnInvalidateViews(FDelegateUserObject Thing) = 0;
 
 	/** Registers a delegate to be called when the view should be focused */
 	virtual void RegisterOnFocusViews(const FSimpleDelegate& Delegate) = 0;
 
 	/** Unregisters a delegate to be called when the view should be focused */
-	virtual void UnregisterOnFocusViews(void* Thing) = 0;
+	virtual void UnregisterOnFocusViews(FDelegateUserObject Thing) = 0;
 
 	/** Registers a delegate to be called when the preview mesh is clicked */
 	virtual void RegisterOnMeshClick(const FOnMeshClick& Delegate) = 0;
 
 	/** Unregisters a delegate to be called when the preview mesh is clicked */
-	virtual void UnregisterOnMeshClick(void* Thing) = 0;
+	virtual void UnregisterOnMeshClick(FDelegateUserObject Thing) = 0;
 
 	/** Registers a delegate to be called when the currently selected bone has changed */
 	virtual FDelegateHandle RegisterOnSelectedBoneChanged(const FOnSelectedBoneChanged& Delegate) = 0;
@@ -276,7 +276,7 @@ public:
 	/** Register callback to be able to be notify when the select LOD is change */
 	virtual void RegisterOnSelectedLODChanged(const FOnSelectedLODChanged &Delegate) = 0;
 	/** Unregister callback to free up the ressources */
-	virtual void UnRegisterOnSelectedLODChanged(void* Thing) = 0;
+	virtual void UnRegisterOnSelectedLODChanged(FDelegateUserObject Thing) = 0;
 	/** Broadcast select LOD changed */
 	virtual void BroadcastOnSelectedLODChanged() = 0;
 
@@ -284,7 +284,7 @@ public:
 	virtual void RegisterOnCameraOverrideChanged(const FSimpleDelegate& Delegate) = 0;
 
 	/** Unregister callback for when the camera override is changed */
-	virtual void UnregisterOnCameraOverrideChanged(void* Thing) = 0;
+	virtual void UnregisterOnCameraOverrideChanged(FDelegateUserObject Thing) = 0;
 
 	/** Function to override the editor camera for this scene */
 	virtual void SetCameraOverride(TSharedPtr<FEditorCameraController> NewCamera) = 0;
@@ -296,13 +296,13 @@ public:
 	virtual void RegisterOnPreTick(const FSimpleDelegate& Delegate) = 0;
 
 	/** Unregister a callback for just before the preview scene is ticked */
-	virtual void UnregisterOnPreTick(void* Thing) = 0;
+	virtual void UnregisterOnPreTick(FDelegateUserObject Thing) = 0;
 
 	/** Register a callback for just after the preview scene is ticked */
 	virtual void RegisterOnPostTick(const FSimpleDelegate& Delegate) = 0;
 
 	/** Unregister a callback for just after the preview scene is ticked */
-	virtual void UnregisterOnPostTick(void* Thing) = 0;
+	virtual void UnregisterOnPostTick(FDelegateUserObject Thing) = 0;
 
 	/** setter/getter for can remove attach component */
 	virtual void SetRemoveAttachedComponentFilter(const FOnRemoveAttachedComponentFilter& Delegate) = 0;

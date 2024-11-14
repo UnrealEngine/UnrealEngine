@@ -90,7 +90,7 @@ public:
 	
 	FDelegateHandle AddChangeListener(FOnAvaBroadcastChanged::FDelegate&& InDelegate);
 	void RemoveChangeListener(FDelegateHandle InDelegateHandle);
-	void RemoveChangeListener(const void* InUserObject);
+	void RemoveChangeListener(FDelegateUserObjectConst InUserObject);
 
 public:
 	int32 GetChannelNameCount() const;

@@ -54,7 +54,7 @@ public:
 		OnAnimChanged.Add(Delegate);
 	}
 
-	virtual void UnregisterOnAnimChanged(void* Thing) override
+	virtual void UnregisterOnAnimChanged(FDelegateUserObject Thing) override
 	{
 		OnAnimChanged.RemoveAll(Thing);
 	}
@@ -64,7 +64,7 @@ public:
 		OnPreviewMeshChanged.Add(Delegate);
 	}
 
-	virtual void UnregisterOnPreviewMeshChanged(void* Thing) override
+	virtual void UnregisterOnPreviewMeshChanged(FDelegateUserObject Thing) override
 	{
 		OnPreviewMeshChanged.RemoveAll(Thing);
 	}
@@ -74,7 +74,7 @@ public:
 		OnLODChanged.Add(Delegate);
 	}
 
-	virtual void UnregisterOnLODChanged(void* Thing) override
+	virtual void UnregisterOnLODChanged(FDelegateUserObject Thing) override
 	{
 		OnLODChanged.RemoveAll(Thing);
 	}
@@ -92,7 +92,7 @@ public:
 		OnMorphTargetsChanged.Add(Delegate);
 	}
 
-	virtual void UnregisterOnMorphTargetsChanged(void* Thing) override
+	virtual void UnregisterOnMorphTargetsChanged(FDelegateUserObject Thing) override
 	{
 		OnMorphTargetsChanged.RemoveAll(Thing);
 	}
@@ -110,7 +110,7 @@ public:
 		OnInvalidateViews.Add(Delegate);
 	}
 
-	virtual void UnregisterOnInvalidateViews(void* Thing) override
+	virtual void UnregisterOnInvalidateViews(FDelegateUserObject Thing) override
 	{
 		OnInvalidateViews.RemoveAll(Thing);
 	}
@@ -120,7 +120,7 @@ public:
 		OnFocusViews.Add(Delegate);
 	}
 
-	virtual void UnregisterOnFocusViews(void* Thing) override
+	virtual void UnregisterOnFocusViews(FDelegateUserObject Thing) override
 	{
 		OnFocusViews.RemoveAll(Thing);
 	}
@@ -130,7 +130,7 @@ public:
 		OnMeshClick.Add(Delegate);
 	}
 
-	virtual void UnregisterOnMeshClick(void* Thing) override
+	virtual void UnregisterOnMeshClick(FDelegateUserObject Thing) override
 	{
 		OnMeshClick.RemoveAll(Thing);
 	}
@@ -187,7 +187,7 @@ public:
 		OnSelectedLODChanged.Add(Delegate);
 	}
 	
-	virtual void UnRegisterOnSelectedLODChanged(void* Thing) override
+	virtual void UnRegisterOnSelectedLODChanged(FDelegateUserObject Thing) override
 	{
 		OnSelectedLODChanged.RemoveAll(Thing);
 	}
@@ -205,7 +205,7 @@ public:
 		OnCameraOverrideChanged.Add(Delegate);
 	}
 
-	virtual void UnregisterOnCameraOverrideChanged(void* Thing) override
+	virtual void UnregisterOnCameraOverrideChanged(FDelegateUserObject Thing) override
 	{
 		OnCameraOverrideChanged.RemoveAll(Thing);
 	}
@@ -215,7 +215,7 @@ public:
 		OnPreTickDelegate.Add(Delegate);
 	}
 
-	virtual void UnregisterOnPreTick(void* Thing) override
+	virtual void UnregisterOnPreTick(FDelegateUserObject Thing) override
 	{
 		OnPreTickDelegate.RemoveAll(Thing);
 	}
@@ -225,7 +225,7 @@ public:
 		OnPostTickDelegate.Add(Delegate);
 	}
 
-	virtual void UnregisterOnPostTick(void* Thing) override
+	virtual void UnregisterOnPostTick(FDelegateUserObject Thing) override
 	{
 		OnPostTickDelegate.RemoveAll(Thing);
 	}

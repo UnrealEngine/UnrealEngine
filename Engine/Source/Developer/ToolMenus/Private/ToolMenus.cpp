@@ -3178,7 +3178,7 @@ FDelegateHandle UToolMenus::RegisterStartupCallback(const FSimpleMulticastDelega
 	return FDelegateHandle();
 }
 
-void UToolMenus::UnRegisterStartupCallback(const void* UserPointer)
+void UToolMenus::UnRegisterStartupCallback(FDelegateUserObjectConst UserPointer)
 {
 	StartupCallbacks.RemoveAll(UserPointer);
 }

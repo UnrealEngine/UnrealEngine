@@ -794,7 +794,7 @@ namespace UE::PoseSearch
 		OnSelectionChanged.Add(Delegate);
 	}
 
-	void SDatabaseAssetTree::UnregisterOnSelectionChanged(void* Unregister)
+	void SDatabaseAssetTree::UnregisterOnSelectionChanged(FDelegateUserObject Unregister)
 	{
 		OnSelectionChanged.RemoveAll(Unregister);
 	}

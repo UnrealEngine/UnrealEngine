@@ -166,6 +166,19 @@ void FWeakObjectPtr::Serialize(FArchive& Ar)
 }
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+bool FWeakObjectPtr::HasSameObject(const UObject* Other) const
+{
+	if (Other)
+	{
+		// It's not uncommon that people unsubscribe from multicast delegates in native UObject destructors
+		// in which case the (Other) object index is already reset to -1. Currently this results in objects not being
+		// unsubscribed and delagate instances are left with a stale weak object pointer. 
+		// Object index is being checked here to silently support this old behavior.
+		return GUObjectArray.ObjectToIndex(Other) >= 0 && ObjectRemoteId == FRemoteObjectId(Other);
+	}
+	return IsExplicitlyNull();
+}
+
 FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 {
 	using namespace UE::RemoteObject::Handle;

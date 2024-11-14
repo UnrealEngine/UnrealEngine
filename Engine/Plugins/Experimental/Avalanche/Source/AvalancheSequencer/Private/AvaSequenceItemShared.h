@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Delegates/IDelegateInstance.h"
+#include "Delegates/MulticastDelegateBase.h"
 #include "Templates/SharedPointer.h"
 
 class IAvaSequenceItem;
@@ -28,7 +29,7 @@ public:
 		return MulticastDelegate.Remove(InDelegateHandle);
 	}
 
-	int32 RemoveListener(const void* InUserObject)
+	int32 RemoveListener(FDelegateUserObjectConst InUserObject)
 	{
 		return MulticastDelegate.RemoveAll(InUserObject);
 	}

@@ -126,7 +126,7 @@ public:
 	static FDelegateHandle RegisterStartupCallback(const FSimpleMulticastDelegate::FDelegate& InDelegate);
 
 	/** Unregister a startup callback delegate by pointer */
-	static void UnRegisterStartupCallback(const void* UserPointer);
+	static void UnRegisterStartupCallback(FDelegateUserObjectConst UserPointer);
 
 	/** Unregister a startup callback delegate by handle */
 	static void UnRegisterStartupCallback(FDelegateHandle InHandle);

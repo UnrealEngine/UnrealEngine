@@ -1515,7 +1515,7 @@ void FNiagaraParameterStore::RemoveOnChangedHandler(FDelegateHandle DelegateHand
 	OnChangedDelegate.Remove(DelegateHandle);
 }
 
-void FNiagaraParameterStore::RemoveAllOnChangedHandlers(const void* InUserObject)
+void FNiagaraParameterStore::RemoveAllOnChangedHandlers(FDelegateUserObjectConst InUserObject)
 {
 	OnChangedDelegate.RemoveAll(InUserObject);
 }

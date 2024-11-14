@@ -583,3 +583,8 @@ struct FPlatformInputDeviceState
 	/** The connection state of this input device */
 	EInputDeviceConnectionState ConnectionState = EInputDeviceConnectionState::Invalid;
 };
+
+/** Remote objects support */
+#ifndef UE_WITH_REMOTE_OBJECT_HANDLE
+	#define UE_WITH_REMOTE_OBJECT_HANDLE 0
+#endif

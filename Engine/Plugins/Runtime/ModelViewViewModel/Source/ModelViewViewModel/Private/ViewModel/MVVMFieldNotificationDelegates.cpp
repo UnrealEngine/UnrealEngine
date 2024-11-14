@@ -63,7 +63,7 @@ bool FMVVMFieldNotificationDelegates::RemoveFieldValueChangedDelegate(UObject* I
 }
 
 
-int32 FMVVMFieldNotificationDelegates::RemoveAllFieldValueChangedDelegates(UObject* InOwner, const void* InUserObject)
+int32 FMVVMFieldNotificationDelegates::RemoveAllFieldValueChangedDelegates(UObject* InOwner, FDelegateUserObjectConst InUserObject)
 {
 	int32 bResult = 0;
 	if (InUserObject)
@@ -76,7 +76,7 @@ int32 FMVVMFieldNotificationDelegates::RemoveAllFieldValueChangedDelegates(UObje
 }
 
 
-int32 FMVVMFieldNotificationDelegates::RemoveAllFieldValueChangedDelegates(UObject* InOwner, UE::FieldNotification::FFieldId InFieldId, const void* InUserObject)
+int32 FMVVMFieldNotificationDelegates::RemoveAllFieldValueChangedDelegates(UObject* InOwner, UE::FieldNotification::FFieldId InFieldId, FDelegateUserObjectConst InUserObject)
 {
 	int32 bResult = 0;
 	if (InFieldId.IsValid() && InUserObject)

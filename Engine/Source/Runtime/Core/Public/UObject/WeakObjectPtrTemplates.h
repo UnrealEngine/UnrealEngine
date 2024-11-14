@@ -258,6 +258,13 @@ public:
 		return WeakPtr.HasSameIndexAndSerialNumber(Other.WeakPtr);
 	}
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	FORCEINLINE bool HasSameObject(const UObject* Other) const
+	{
+		return WeakPtr.HasSameObject(Other);
+	}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+
 	/**
 	 * Weak object pointer serialization, this forwards to FArchive::operator<<(struct FWeakObjectPtr&) or an override
 	 */

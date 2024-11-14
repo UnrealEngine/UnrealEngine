@@ -506,8 +506,9 @@ void UUnrealEdEngine::FinishDestroy()
 {
 	if( CookServer)
 	{
-		FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(CookServer);
-		FCoreUObjectDelegates::OnObjectModified.RemoveAll(CookServer);
+		// Casting to UObject because UCookOnTheFlyServer is an incomplete type (forward declared only)
+		FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll((const UObject*)CookServer.Get());
+		FCoreUObjectDelegates::OnObjectModified.RemoveAll((const UObject*)CookServer.Get());
 	}
 
 	if (ExternalCookOnTheFlyServer)

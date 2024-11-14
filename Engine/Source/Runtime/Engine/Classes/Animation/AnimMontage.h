@@ -907,7 +907,7 @@ public:
 
 	/** Registers a delegate to be called after notification has changed*/
 	ENGINE_API void RegisterOnMontageChanged(const FOnMontageChanged& Delegate);
-	ENGINE_API void UnregisterOnMontageChanged(void* Unregister);
+	ENGINE_API void UnregisterOnMontageChanged(FDelegateUserObject Unregister);
 #endif	//WITH_EDITOR
 
 private:

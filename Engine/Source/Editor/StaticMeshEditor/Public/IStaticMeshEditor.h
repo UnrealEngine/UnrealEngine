@@ -252,7 +252,7 @@ public:
 	/* Register callback to be able to be notify when the select LOD is change */
 	virtual void RegisterOnSelectedLODChanged(const FOnSelectedLODChanged &Delegate, bool UnregisterOnRefresh) = 0;
 	/* Unregister callback to free up the ressources */
-	virtual void UnRegisterOnSelectedLODChanged(void* Thing) = 0;
+	virtual void UnRegisterOnSelectedLODChanged(FDelegateUserObject Thing) = 0;
 
 	/* Broadcast when selected LOD changes */
 	virtual void BroadcastOnSelectedLODChanged() = 0;

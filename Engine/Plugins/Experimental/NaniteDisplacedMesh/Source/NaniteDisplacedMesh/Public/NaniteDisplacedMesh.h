@@ -225,7 +225,7 @@ public:
 #if WITH_EDITOR
 	typedef FOnNaniteDisplacedMeshRenderingDataChanged::FDelegate FOnRebuild;
 	FDelegateHandle RegisterOnRenderingDataChanged(const FOnRebuild& Delegate);
-	void UnregisterOnRenderingDataChanged(void* Unregister);
+	void UnregisterOnRenderingDataChanged(FDelegateUserObject Unregister);
 	void UnregisterOnRenderingDataChanged(FDelegateHandle Handle);
 
 	void NotifyOnRenderingDataChanged();

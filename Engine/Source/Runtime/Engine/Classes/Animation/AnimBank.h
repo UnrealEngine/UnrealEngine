@@ -236,7 +236,7 @@ public:
 
 	typedef FOnGPUDataChanged::FDelegate FOnRebuild;
 	FDelegateHandle RegisterOnGPUDataChanged(const FOnRebuild& Delegate);
-	void UnregisterOnGPUDataChanged(void* Unregister);
+	void UnregisterOnGPUDataChanged(FDelegateUserObject Unregister);
 	void UnregisterOnGPUDataChanged(FDelegateHandle Handle);
 	void NotifyOnGPUDataChanged();
 #endif
