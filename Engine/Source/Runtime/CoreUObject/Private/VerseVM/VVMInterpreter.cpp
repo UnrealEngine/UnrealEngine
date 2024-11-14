@@ -867,13 +867,7 @@ class FInterpreter
 		V_DIE_UNLESS(Task->bRunning);
 
 		Task->Phase = VTask::EPhase::CancelUnwind;
-
-		if (Task->NativeDefer)
-		{
-			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { Task->NativeDefer(Context, Task); });
-			Task->NativeDefer.Reset();
-			V_DIE_UNLESS(Status == AutoRTFM::EContextStatus::OnTrack);
-		}
+		Task->ExecNativeDefer(Context);
 
 		for (VFrame* Frame = State.Frame; Frame != nullptr; PC = Frame->CallerPC, Frame = Frame->CallerFrame.Get())
 		{
@@ -2483,11 +2477,9 @@ class FInterpreter
 						{
 							VTask* Child = Task->LastChild.Get();
 							Task->Park(Context, Child->LastCancel);
-
-							V_DIE_IF(Task->NativeDefer);
-							Task->NativeDefer = [Child](FAccessContext InContext, VTask* InTask) {
-								AutoRTFM::Open([&] { InTask->Unpark(InContext, Child->LastCancel); });
-							};
+							Task->Defer(Context, [Child](FAccessContext Context, VTask* Task) {
+								AutoRTFM::Open([&] { Task->Unpark(Context, Child->LastCancel); });
+							});
 
 							NextPC = &Op;
 							YIELD();
@@ -2548,6 +2540,7 @@ class FInterpreter
 						}
 					}
 
+					Task->ExecNativeAwaits(Context);
 					Task->Suspend(Context);
 					Task->Detach(Context);
 
@@ -2589,12 +2582,7 @@ class FInterpreter
 						}
 
 						ResumeAwaiter(Awaiter);
-						if (Task->NativeDefer)
-						{
-							AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { Task->NativeDefer(Context, Task); });
-							Task->NativeDefer.Reset();
-							V_DIE_UNLESS(Status == AutoRTFM::EContextStatus::OnTrack);
-						}
+						Task->ExecNativeDefer(Context);
 						if (!Def(Task->ResumeSlot, Result))
 						{
 							V_DIE("Failed unifying the result of `Await` or `Cancel`");
@@ -3146,12 +3134,7 @@ public:
 			&Task,
 			VValue::EffectDoneMarker());
 
-		if (Task.NativeDefer)
-		{
-			AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { Task.NativeDefer(Context, &Task); });
-			Task.NativeDefer.Reset();
-			V_DIE_UNLESS(Status == AutoRTFM::EContextStatus::OnTrack);
-		}
+		Task.ExecNativeDefer(Context);
 
 		bool bExecute = true;
 		if (!FInterpreter::Def(Context, Task.ResumeSlot, ResumeArgument, Interpreter.CurrentSuspension))

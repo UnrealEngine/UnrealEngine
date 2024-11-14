@@ -131,11 +131,9 @@ FOpResult VTask::AwaitImpl(FRunningContext Context, VValue Scope, VNativeFunctio
 		VTask* Task = Context.NativeContext()->Task;
 
 		Task->Park(Context, Self->LastAwait);
-
-		V_DIE_IF(Task->NativeDefer);
-		Task->NativeDefer = [Self](FAccessContext Context, VTask* Task) {
+		Task->Defer(Context, [Self](FAccessContext Context, VTask* Task) {
 			AutoRTFM::Open([&] { Task->Unpark(Context, Self->LastAwait); });
-		};
+		});
 
 		V_YIELD();
 	}
@@ -173,11 +171,9 @@ FOpResult VTask::CancelImpl(FRunningContext Context, VValue Scope, VNativeFuncti
 			VTask* Task = Context.NativeContext()->Task;
 
 			Task->Park(Context, Self->LastCancel);
-
-			V_DIE_IF(Task->NativeDefer);
-			Task->NativeDefer = [Self](FAccessContext Context, VTask* Task) {
+			Task->Defer(Context, [Self](FAccessContext Context, VTask* Task) {
 				AutoRTFM::Open([&] { Task->Unpark(Context, Self->LastCancel); });
-			};
+			});
 
 			V_YIELD();
 		}
@@ -234,12 +230,61 @@ bool VTask::CancelChildren(FRunningContext Context)
 	return true;
 }
 
+void VTask::Await(FAllocationContext Context, VTaskNativeHook& Hook)
+{
+	// This function expects to be run in the open
+	V_DIE_IF(AutoRTFM::IsClosed());
+
+	if (NativeAwaitsTail)
+	{
+		NativeAwaitsTail->Next.Set(Context, &Hook);
+	}
+	NativeAwaitsTail.Set(Context, &Hook);
+	if (!NativeAwaitsHead)
+	{
+		NativeAwaitsHead.Set(Context, &Hook);
+	}
+}
+
+void VTask::ExecNativeDefer(FAccessContext Context)
+{
+	// This function expects to be run in the open
+	V_DIE_IF(AutoRTFM::IsClosed());
+
+	if (NativeDefer)
+	{
+		VTaskNativeHook& Hook = *NativeDefer;
+		NativeDefer.Reset();
+		AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { Hook.Invoke(Context, this); });
+		V_DIE_UNLESS(Status == AutoRTFM::EContextStatus::OnTrack);
+	}
+}
+
+void VTask::ExecNativeAwaits(FAccessContext Context)
+{
+	// This function expects to be run in the open
+	V_DIE_IF(AutoRTFM::IsClosed());
+
+	while (NativeAwaitsHead)
+	{
+		VTaskNativeHook& Hook = *NativeAwaitsHead;
+		NativeAwaitsHead.Set(Context, Hook.Next.Get());
+		AutoRTFM::EContextStatus Status = AutoRTFM::Close([&] { Hook.Invoke(Context, this); });
+		V_DIE_UNLESS(Status == AutoRTFM::EContextStatus::OnTrack);
+	}
+	NativeAwaitsTail.Reset();
+}
+
 template <typename TVisitor>
 void VTask::VisitReferencesImpl(TVisitor& Visitor)
 {
 	if constexpr (!TVisitor::bIsAbstractVisitor)
 	{
 		TIntrusiveTree<VTask>::VisitReferencesImpl(Visitor);
+
+		Visitor.Visit(NativeDefer, TEXT("NativeDefer"));
+		Visitor.Visit(NativeAwaitsHead, TEXT("NativeAwaitsHead"));
+		Visitor.Visit(NativeAwaitsTail, TEXT("NativeAwaitsTail"));
 
 		Visitor.Visit(ResumeFrame, TEXT("ResumeFrame"));
 		ResumeSlot.Visit(Visitor);

@@ -93,7 +93,7 @@ struct TWriteBarrier
 
 	void Reset()
 	{
-		if constexpr (bIsVValue)
+		if constexpr (bIsVValue || bIsAux)
 		{
 			Value = {};
 		}

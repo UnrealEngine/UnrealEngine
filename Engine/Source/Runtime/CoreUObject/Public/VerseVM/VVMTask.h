@@ -12,6 +12,7 @@
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
 #include "VerseVM/VVMNativeFunction.h"
 #include "VerseVM/VVMReturnSlot.h"
+#include "VerseVM/VVMTaskNativeHook.h"
 #include "VerseVM/VVMTree.h"
 #include "VerseVM/VVMValueObject.h"
 #include "VerseVM/VVMWriteBarrier.h"
@@ -46,7 +47,12 @@ struct VTask : VValueObject
 	EPhase Phase{EPhase::Active};
 
 	// To be run on resume or unwind. May point back to the resumer.
-	TFunction<void(FAccessContext, VTask*)> NativeDefer;
+	TWriteBarrier<VTaskNativeHook> NativeDefer;
+
+	// Currently tracked suspended native Await() calls.
+	// Invoked in FIFO order when this task completes.
+	TWriteBarrier<VTaskNativeHook> NativeAwaitsHead;
+	TWriteBarrier<VTaskNativeHook> NativeAwaitsTail;
 
 	// Where execution should continue when resuming.
 	FOp* ResumePC{nullptr};
@@ -141,6 +147,31 @@ struct VTask : VValueObject
 		NextTask.Reset();
 	}
 
+	template <
+		typename FunctorType
+			UE_REQUIRES(
+				!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAccessContext, VTask*>)>
+	void Defer(FAllocationContext Context, FunctorType&& Func)
+	{
+		// This function expects to be run in the open
+		V_DIE_IF(AutoRTFM::IsClosed());
+		V_DIE_IF(NativeDefer);
+
+		NativeDefer.Set(Context, VTaskNativeHook::New(Context, Func));
+	}
+
+	template <
+		typename FunctorType
+			UE_REQUIRES(
+				!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAccessContext, VTask*>)>
+	void Await(FAllocationContext Context, FunctorType&& Func)
+	{
+		Await(Context, VTaskNativeHook::New(Context, Func));
+	}
+
+	COREUOBJECT_API void ExecNativeDefer(FAccessContext Context);
+	COREUOBJECT_API void ExecNativeAwaits(FAccessContext Context);
+
 private:
 	VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent)
 		: VValueObject(Context, TaskEmergentType)
@@ -151,6 +182,8 @@ private:
 		, YieldTask(Context, YieldTask)
 	{
 	}
+
+	COREUOBJECT_API void Await(FAllocationContext Context, VTaskNativeHook& Hook);
 };
 
 // A counting semaphore with room for a single waiting task. Used for structured concurrency.
