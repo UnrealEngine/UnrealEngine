@@ -297,17 +297,20 @@ void UNavWalkingMode::SetCollisionForNavWalking(bool bEnable)
 		{
 			if (bEnable)
 			{
+				CollideVsWorldStatic = UpdatedCompAsPrimitive->GetCollisionResponseToChannel(ECC_WorldStatic);
+				CollideVsWorldDynamic = UpdatedCompAsPrimitive->GetCollisionResponseToChannel(ECC_WorldDynamic);
+
 				// TODO NS: Eventually might want make the new collision response an option so they trigger certain things while still not colliding 
 				UpdatedCompAsPrimitive->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Ignore);
 				UpdatedCompAsPrimitive->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Ignore);
-			
+
 				if (UNavWalkingMode* NavWalkingMode = Cast<UNavWalkingMode>(MoverComponent->FindMovementMode(UNavWalkingMode::StaticClass())))
 				{
 					if (UMoverBlackboard* SimBlackboard = MoverComponent->GetSimBlackboard_Mutable())
 					{
 						SimBlackboard->Invalidate(NavWalkingBlackBoard::ProjectedNavMeshHitResult);
 					}
-					
+
 					// Stagger timed updates so many different characters spawned at the same time don't update on the same frame.
 					// Initially we want an immediate update though, so set time to a negative randomized range.
 					NavWalkingMode->NavMeshProjectionTimer = (NavWalkingMode->NavMeshProjectionInterval > 0.f) ? FMath::FRandRange(-NavWalkingMode->NavMeshProjectionInterval, 0.f) : 0.f;
@@ -318,9 +321,12 @@ void UNavWalkingMode::SetCollisionForNavWalking(bool bEnable)
 				// Grabbing the original shape settings and reverting to our old collision responses
 				if (const UShapeComponent* OriginalShapeComp = UMovementUtils::GetOriginalComponentType<UShapeComponent>(MoverComponent->GetOwner()))
 				{
-					UpdatedCompAsPrimitive->SetCollisionResponseToChannel(ECC_WorldStatic, OriginalShapeComp->GetCollisionResponseToChannel(ECC_WorldStatic));
-					UpdatedCompAsPrimitive->SetCollisionResponseToChannel(ECC_WorldDynamic, OriginalShapeComp->GetCollisionResponseToChannel(ECC_WorldDynamic));
+					CollideVsWorldStatic = OriginalShapeComp->GetCollisionResponseToChannel(ECC_WorldStatic);
+					CollideVsWorldDynamic = OriginalShapeComp->GetCollisionResponseToChannel(ECC_WorldDynamic);
 				}
+
+				UpdatedCompAsPrimitive->SetCollisionResponseToChannel(ECC_WorldStatic, CollideVsWorldStatic);
+				UpdatedCompAsPrimitive->SetCollisionResponseToChannel(ECC_WorldDynamic, CollideVsWorldDynamic);
 			}
 		}
 	}

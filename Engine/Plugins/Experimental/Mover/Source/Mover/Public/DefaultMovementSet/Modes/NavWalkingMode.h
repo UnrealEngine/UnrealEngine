@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Engine/EngineTypes.h"
 #include "MovementMode.h"
 #include "MoveLibrary/BasedMovementUtils.h"
 #include "AI/Navigation/NavigationTypes.h"
@@ -132,4 +133,8 @@ protected:
 	FRelativeBaseInfo UpdateFloorAndBaseInfo(const FFloorCheckResult& FloorResult) const;
 	
 	TObjectPtr<const UCommonLegacyMovementSettings> CommonLegacySettings;
+
+	// Collision responses saved at the activation of this mode, to be restored as upon deactivation if the CDO can't be used
+	ECollisionResponse CollideVsWorldStatic = ECollisionResponse::ECR_Block;
+	ECollisionResponse CollideVsWorldDynamic = ECollisionResponse::ECR_Block;
 };
