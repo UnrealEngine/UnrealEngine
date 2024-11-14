@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Dataflow/DataflowGraph.h"
+#include "UObject/Package.h"
 
 struct FDataflowNode;
 struct FDataflowConnection;
