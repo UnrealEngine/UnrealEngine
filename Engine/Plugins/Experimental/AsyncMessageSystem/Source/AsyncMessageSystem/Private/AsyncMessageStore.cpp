@@ -4,7 +4,7 @@
 
 uint32 FAsyncMessageStore::EnqueueMessage(FAsyncMessage&& MessageToQueue, TSet<FAsyncMessageBindingOptions>& BindingTypesAddedTo)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::ProcessMessageQueueForBinding_Impl);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncMessageStore::EnqueueMessage);
 	
 	// We want to keep track of which BindingOptions had listeners for this message ID
 	BindingTypesAddedTo.Reset();

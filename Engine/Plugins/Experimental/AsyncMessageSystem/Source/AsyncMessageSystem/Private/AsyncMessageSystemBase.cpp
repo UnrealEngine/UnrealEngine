@@ -32,13 +32,13 @@ void FAsyncMessageSystemBase::UnbindListener(const FAsyncMessageHandle& HandleTo
 
 bool FAsyncMessageSystemBase::QueueMessageForBroadcast(const FAsyncMessageId MessageId, FConstStructView PayloadData)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::QueueMessageForBroadcast);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncMessageSystemBase::QueueMessageForBroadcast);
 	return QueueMessageForBroadcast_Impl(MessageId, MoveTemp(PayloadData));
 }
 
 void FAsyncMessageSystemBase::ProcessMessageQueueForBinding(const FAsyncMessageBindingOptions& Options)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::ProcessMessageQueueForBinding);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncMessageSystemBase::ProcessMessageQueueForBinding);
 
 	// Handle any pre-processing which may need to happen before sending messages. This could include
 	// binding listeners, removing old handles, and more.
@@ -50,7 +50,7 @@ void FAsyncMessageSystemBase::ProcessMessageQueueForBinding(const FAsyncMessageB
 
 void FAsyncMessageSystemBase::Startup()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::Startup);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncMessageSystemBase::Startup);
 	
 	UE_LOG(LogAsyncMessageSystem, Verbose, TEXT("[%hs] Message System Startup..."), __func__);
 	
@@ -61,7 +61,7 @@ void FAsyncMessageSystemBase::Startup()
 
 void FAsyncMessageSystemBase::Shutdown()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::Shutdown);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncMessageSystemBase::Shutdown);
 	
 	UE_LOG(LogAsyncMessageSystem, Verbose, TEXT("[%hs] Message System Shutdown..."), __func__);
 	
@@ -77,7 +77,7 @@ void FAsyncMessageSystemBase::Shutdown()
 
 bool FAsyncMessageSystemBase::BindListener_Impl(const FAsyncMessageHandle& HandleToBindTo, const FAsyncMessageId MessageId, FMessageCallbackFunc&& Callback, const FAsyncMessageBindingOptions& Options)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::BindListener_Impl);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncMessageSystemBase::BindListener_Impl);
 	
 	// Do not allow the binding of new listeners during the shutdown of this message system
 	if (bIsShuttingDown)
@@ -108,18 +108,12 @@ bool FAsyncMessageSystemBase::BindListener_Impl(const FAsyncMessageHandle& Handl
 	// Let the message store know that this message will be listened for by this binding option
 	MessageStore.AddMessageToBinding(MessageId, Options);
 
-	FAsyncMessageIndividualListener<FMessageCallbackFunc> ListenerData
-		{
-			.Handle = HandleToBindTo,
-			.Callback = MoveTemp(Callback)
-		};
-
 	// Queue this listener for binding the next time that this system is processed.
 	PendingBoundListenerQueue.Enqueue(
 		FPendingBoundListener<FMessageCallbackFunc> 
 		{
 			.MessageId = MessageId, 
-			.Data = MoveTemp(ListenerData), 
+			.Data = FAsyncMessageIndividualListener<FMessageCallbackFunc> { .Handle = HandleToBindTo, .Callback = MoveTempIfPossible(Callback) }, 
 			.Options = Options 
 		});
 
@@ -195,12 +189,12 @@ bool FAsyncMessageSystemBase::QueueMessageForBroadcast_Impl(const FAsyncMessageI
 	
 	// Return true if there were any bound listeners to this message. 
 	// False if the message was not added to any message queues
-	return NumQueuesAddedTo > 0;
+	return NumQueuesAddedTo > 0u;
 }
 
 void FAsyncMessageSystemBase::PreProcessMessagesQueue(const FAsyncMessageBindingOptions& Options)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::PreProcessMessagesQueue);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncMessageSystemBase::PreProcessMessagesQueue);
 
 	// Remove any message handles that have been unbound
 	ProcessUnbindHandleRequests();
@@ -211,22 +205,24 @@ void FAsyncMessageSystemBase::PreProcessMessagesQueue(const FAsyncMessageBinding
 
 void FAsyncMessageSystemBase::ProcessMessageQueueForBinding_Impl(const FAsyncMessageBindingOptions& Options)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::ProcessMessageQueueForBinding_Impl);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncMessageSystemBase::ProcessMessageQueueForBinding_Impl);
 	
 	// Reset the message sequence ID which we are processing this frame
-	NextMessageSequence = 0;
+	NextMessageSequence = 0u;
 
 	// Lock the message listener maps so that listeners don't get added/removed
 	// in the middle of processing, which would cause a data race
 	FScopeLock ListenerLock(&MessageListenerMapCS);
 	
-	uint32 ProcessedMessages = 0;
-	uint32 MessagesCalled = 0;
+	uint32 ProcessedMessages = 0u;
+	uint32 MessagesCalled = 0u;
 	
 	// Pop off of the message queue and process each message
 	TOptional<FAsyncMessage> OptionalNextMessage = MessageStore.GetNextMessageForBindingOption(Options);
 	while (OptionalNextMessage.IsSet())
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncMessageSystemBase::ProcessMessageQueueForBinding_Impl::SingleMessage);
+
 		FAsyncMessage& Message = OptionalNextMessage.GetValue();
 
 		// TODO: If we define a "lifetime" for messages, we could grab the current frame/time
@@ -236,7 +232,7 @@ void FAsyncMessageSystemBase::ProcessMessageQueueForBinding_Impl(const FAsyncMes
 		//const double CurrentTime = FApp::GetCurrentTime();
 		//const uint64 CurrentFrame = GFrameCounter;
 		
-		// For each message in the heirarchy of this message...
+		// For each message in the hierarchy of this message...
 		FAsyncMessageId::WalkMessageHierarchy(Message.GetMessageId(), [&](const FAsyncMessageId CurrentMessageId)
 		{
 			// Set this message ID to the current message id
@@ -278,7 +274,7 @@ void FAsyncMessageSystemBase::ProcessMessageQueueForBinding_Impl(const FAsyncMes
 
 void FAsyncMessageSystemBase::ProcessUnbindHandleRequests()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::ProcessUnbindHandleRequests);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncMessageSystemBase::ProcessUnbindHandleRequests);
 
 	if (MessageHandlesPendingRemoval.IsEmpty())
 	{
@@ -318,7 +314,7 @@ void FAsyncMessageSystemBase::ProcessUnbindHandleRequests()
 
 void FAsyncMessageSystemBase::ProcessListenersPendingBinding()
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(IAsyncMessageSystem::ProcessListenersPendingBinding);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncMessageSystemBase::ProcessListenersPendingBinding);
 
 	if (PendingBoundListenerQueue.IsEmpty())
 	{
