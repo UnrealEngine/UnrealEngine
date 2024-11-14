@@ -779,27 +779,44 @@ namespace JobDriver.Utility
 					throw new TempStorageException($"Missing block \"{blockName}\" from node \"{nodeName}\". If running Horde against a 5.4 or earlier version of Unreal Engine, please make sure you have integrated //UE5/Main/Engine/Source/Programs/AutomationTool/BuildGraph/BuildGraph.cs#70.");
 				}
 
-				StorageStats initialStats = storageNamespace.GetStats();
-				Stopwatch timer = Stopwatch.StartNew();
-
-				// Add all the files and flush the ref
-				await rootDirEntry.Handle.ExtractAsync(rootDir.ToDirectoryInfo(), new ExtractOptions { Progress = new ExtractStatsLogger(logger) }, logger, cancellationToken);
-
-				StorageStats deltaStats = StorageStats.GetDelta(initialStats, storageNamespace.GetStats());
-				logger.LogInformation("{Stats}", $"Elapsed: {(int)timer.Elapsed.TotalSeconds}s, {String.Join(", ", deltaStats.Values.Select(x => $"{x.Item1}: {x.Item2:n0}"))}");
-
-				// Read the manifest in
-				manifest = TempStorageBlockManifest.Load(localManifestFile);
-
-				// Update the timestamps to match the manifest.
-				foreach (TempStorageFile manifestFile in manifest.Files)
+				for (int attempt = 0; ; attempt++)
 				{
-					FileInfo fileInfo = manifestFile.ToFileReference(rootDir).ToFileInfo();
-					fileInfo.LastWriteTimeUtc = new DateTime(manifestFile.LastWriteTimeUtcTicks, DateTimeKind.Utc);
+					StorageStats initialStats = storageNamespace.GetStats();
+					Stopwatch timer = Stopwatch.StartNew();
 
-					if (fileInfo.Length != manifestFile.Length)
+					// Add all the files and flush the ref
+					ExtractOptions options = new ExtractOptions();
+					options.Progress = new ExtractStatsLogger(logger);
+					options.VerifyOutput = options.VerboseOutput = (attempt > 0);
+
+					await rootDirEntry.Handle.ExtractAsync(rootDir.ToDirectoryInfo(), options, logger, cancellationToken);
+
+					StorageStats deltaStats = StorageStats.GetDelta(initialStats, storageNamespace.GetStats());
+					logger.LogInformation("{Stats}", $"Elapsed: {(int)timer.Elapsed.TotalSeconds}s, {String.Join(", ", deltaStats.Values.Select(x => $"{x.Item1}: {x.Item2:n0}"))}");
+
+					try
 					{
-						logger.LogError("File {File} extracted from temp storage has different size to file in manifest (manifest: {ManifestLength}, local: {LocalLength})", manifestFile.RelativePath, manifestFile.Length, fileInfo.Length);
+						// Read the manifest in
+						manifest = TempStorageBlockManifest.Load(localManifestFile);
+
+						// Update the timestamps to match the manifest.
+						foreach (TempStorageFile manifestFile in manifest.Files)
+						{
+							FileInfo fileInfo = manifestFile.ToFileReference(rootDir).ToFileInfo();
+							fileInfo.LastWriteTimeUtc = new DateTime(manifestFile.LastWriteTimeUtcTicks, DateTimeKind.Utc);
+
+							if (fileInfo.Length != manifestFile.Length)
+							{
+								logger.LogError("File {File} extracted from temp storage has different size to file in manifest (manifest: {ManifestLength}, local: {LocalLength})", manifestFile.RelativePath, manifestFile.Length, fileInfo.Length);
+							}
+						}
+
+						break;
+					}
+					catch (FileNotFoundException ex) when (attempt == 0)
+					{
+						logger.LogError(ex, "File not found: {Message}", ex.Message);
+						logger.LogInformation("Running extract again with verbose logging.");
 					}
 				}
 			}
