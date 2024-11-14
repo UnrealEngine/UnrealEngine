@@ -62,16 +62,23 @@ namespace EpicGames.Horde.Compute
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async ValueTask<bool> RecvOptionalAsync(Memory<byte> buffer, CancellationToken cancellationToken)
 		{
-			int read = await RecvAsync(buffer, cancellationToken);
-			if (read == 0)
+			try
+			{
+				int read = await RecvAsync(buffer, cancellationToken);
+				if (read == 0)
+				{
+					return false;
+				}
+				if (read < buffer.Length)
+				{
+					await RecvFullAsync(buffer.Slice(read), cancellationToken);
+				}
+				return true;
+			}
+			catch (EndOfStreamException)
 			{
 				return false;
 			}
-			if (read < buffer.Length)
-			{
-				await RecvFullAsync(buffer.Slice(read), cancellationToken);
-			}
-			return true;
 		}
 
 		/// <summary>
