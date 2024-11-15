@@ -350,6 +350,9 @@ namespace HordeServer.Storage
 			[BsonElement("ali"), BsonIgnoreIfNull]
 			public List<AliasInfo>? Aliases { get; set; }
 
+			[BsonElement("shd"), BsonIgnoreIfDefault]
+			public bool Shadow { get; set; } // Blob has not been added yet, but is referenced by something else
+
 			[BsonElement("del"), BsonIgnoreIfDefault]
 			public int GcVersion { get; set; }
 
@@ -781,30 +784,61 @@ namespace HordeServer.Storage
 		#region Blobs
 
 		/// <inheritdoc/>
-		async Task AddBlobAsync(NamespaceId namespaceId, BlobLocator locator, IReadOnlyCollection<BlobLocator> imports, List<AliasInfo>? exports = null, CancellationToken cancellationToken = default)
+		internal async Task<BlobInfo> AddBlobAsync(NamespaceId namespaceId, BlobLocator locator, IReadOnlyCollection<BlobLocator> imports, List<AliasInfo>? exports = null, CancellationToken cancellationToken = default)
 		{
-			ObjectId id = ObjectId.GenerateNewId(_clock.UtcNow);
-			BlobInfo blobInfo = new BlobInfo(id, namespaceId, locator);
-			blobInfo.Aliases = exports;
-
-			if (imports.Count == 0)
+			List<ObjectId> importIds = new List<ObjectId>();
+			if (imports.Count > 0)
 			{
-				blobInfo.Imports = new List<ObjectId>();
-			}
-			else
-			{
-				List<string> paths = imports.Select(x => x.BaseLocator.ToString()).ToList();
-
-				FilterDefinition<BlobInfo> filter =
-					Builders<BlobInfo>.Filter.Eq(x => x.NamespaceId, namespaceId) &
-					Builders<BlobInfo>.Filter.In(x => x.Path, paths);
-
-				blobInfo.Imports = await _blobCollection.Find(filter).Project(x => x.Id).ToListAsync(cancellationToken);
-				blobInfo.Imports.Sort();
+				foreach (BlobLocator import in imports)
+				{
+					ObjectId importId = await FindOrAddShadowBlobAsync(namespaceId, import, cancellationToken);
+					importIds.Add(importId);
+				}
 			}
 
-			await _blobCollection.InsertOneAsync(blobInfo, new InsertOneOptions { }, cancellationToken);
-			_logger.LogDebug("Created blob {BlobId} at {Path} ({NumImports} imports)", blobInfo.Id, blobInfo.Path, blobInfo.Imports.Count);
+			FilterDefinition<BlobInfo> insertFilter =
+				Builders<BlobInfo>.Filter.Eq(x => x.NamespaceId, namespaceId) &
+				Builders<BlobInfo>.Filter.Eq(x => x.Path, locator.ToString()) &
+				Builders<BlobInfo>.Filter.Eq(x => x.Shadow, true);
+
+			UpdateDefinition<BlobInfo> insertUpdate = Builders<BlobInfo>.Update
+				.Unset(x => x.Shadow);
+
+			if (importIds.Count > 0)
+			{
+				insertUpdate = insertUpdate.Set(x => x.Imports, importIds);
+			}
+			if (exports != null && exports.Count > 0)
+			{
+				insertUpdate = insertUpdate.Set(x => x.Aliases, exports);
+			}
+
+			BlobInfo blobInfo = await _blobCollection.FindOneAndUpdateAsync(insertFilter, insertUpdate, new FindOneAndUpdateOptions<BlobInfo, BlobInfo> { IsUpsert = true, ReturnDocument = ReturnDocument.After }, cancellationToken);
+			_logger.LogDebug("Created blob {BlobId} at {Path} ({NumImports} imports)", blobInfo.Id, blobInfo.Path, imports.Count);
+			return blobInfo;
+		}
+
+		async Task<ObjectId> FindOrAddShadowBlobAsync(NamespaceId namespaceId, BlobLocator locator, CancellationToken cancellationToken = default)
+		{
+			FilterDefinition<BlobInfo> filter =
+				Builders<BlobInfo>.Filter.Eq(x => x.NamespaceId, namespaceId) &
+				Builders<BlobInfo>.Filter.Eq(x => x.Path, locator.ToString());
+
+			UpdateDefinition<BlobInfo> update =
+				Builders<BlobInfo>.Update.SetOnInsert(x => x.Shadow, true);
+
+			BlobInfo result = await _blobCollection.FindOneAndUpdateAsync(filter, update, new FindOneAndUpdateOptions<BlobInfo, BlobInfo> { IsUpsert = true, ReturnDocument = ReturnDocument.After }, cancellationToken);
+			return result.Id;
+		}
+
+		internal async Task<BlobInfo?> GetBlobAsync(ObjectId id, CancellationToken cancellationToken = default)
+		{
+			return await _blobCollection.Find(x => x.Id == id).FirstOrDefaultAsync(cancellationToken);
+		}
+
+		internal async Task<BlobInfo?> FindBlobAsync(NamespaceId namespaceId, BlobLocator locator, CancellationToken cancellationToken = default)
+		{
+			return await _blobCollection.Find(x => x.NamespaceId == namespaceId && x.Path == locator.ToString()).FirstOrDefaultAsync(cancellationToken);
 		}
 
 		async ValueTask CheckBlobExistsAsync(NamespaceId namespaceId, BlobLocator locator, CancellationToken cancellationToken)

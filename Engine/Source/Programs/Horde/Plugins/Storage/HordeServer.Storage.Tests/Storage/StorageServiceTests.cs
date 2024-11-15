@@ -87,6 +87,28 @@ namespace HordeServer.Tests.Storage
 			Assert.AreEqual(1, aliases.Length);
 			Assert.AreEqual(handle2.GetLocator(), aliases[0].Target.GetLocator());
 		}
+
+		[TestMethod]
+		public async Task ForwardDeclareAsync()
+		{
+			StorageService storageService = ServiceProvider.GetRequiredService<StorageService>();
+			NamespaceId namespaceId = new NamespaceId("memory");
+
+			StorageService.BlobInfo? blobInfo = await storageService.FindBlobAsync(namespaceId, new BlobLocator("foo"));
+			Assert.IsNull(blobInfo);
+
+			blobInfo = await storageService.AddBlobAsync(namespaceId, new BlobLocator("foo"), [new BlobLocator("bar")]);
+			Assert.AreEqual(1, blobInfo.Imports?.Count ?? 0);
+			Assert.IsFalse(blobInfo.Shadow);
+
+			StorageService.BlobInfo? importInfo = await storageService.FindBlobAsync(namespaceId, new BlobLocator("bar"));
+			Assert.IsNotNull(importInfo);
+			Assert.IsTrue(importInfo.Shadow);
+
+			StorageService.BlobInfo? importInfo2 = await storageService.AddBlobAsync(namespaceId, new BlobLocator("bar"), []);
+			Assert.AreEqual(importInfo.Id, importInfo2.Id);
+			Assert.IsFalse(blobInfo.Shadow);
+		}
 	}
 }
 
