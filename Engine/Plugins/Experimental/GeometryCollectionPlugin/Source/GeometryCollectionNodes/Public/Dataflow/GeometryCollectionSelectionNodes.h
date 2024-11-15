@@ -1576,9 +1576,6 @@ private:
 	UPROPERTY(meta = (DataflowOutput, DataflowPassthrough = "SelectionA"))
 	FDataflowSelectionTypes Selection;
 
-	virtual bool OnInputTypeChanged(const FDataflowInput* Input) override;
-	virtual bool OnOutputTypeChanged(const FDataflowOutput* Input) override;
-
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 
 public:
@@ -1601,9 +1598,6 @@ private:
 	/** selection to invert */
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Selection", DataflowIntrinsic))
 	FDataflowSelectionTypes Selection;
-
-	virtual bool OnInputTypeChanged(const FDataflowInput* Input) override;
-	virtual bool OnOutputTypeChanged(const FDataflowOutput* Input) override;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 

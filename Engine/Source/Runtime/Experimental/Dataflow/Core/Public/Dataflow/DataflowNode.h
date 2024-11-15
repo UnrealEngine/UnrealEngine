@@ -596,7 +596,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 protected:
 	bool OnConnectionTypeChanged(const FDataflowConnection& Connection);
+
+	UE_DEPRECATED(5.6, "Use inputs and outputs SetTypeDependencyGroup() to declare dependent types")
 	virtual bool OnInputTypeChanged(const FDataflowInput* Input) { return false; }
+
+	UE_DEPRECATED(5.6, "Use inputs and outputs SetTypeDependencyGroup() to declare dependent types")
 	virtual bool OnOutputTypeChanged(const FDataflowOutput* Output) { return false; }
 
 	template <typename T>

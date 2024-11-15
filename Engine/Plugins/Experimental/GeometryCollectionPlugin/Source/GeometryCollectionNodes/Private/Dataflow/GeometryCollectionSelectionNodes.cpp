@@ -1516,9 +1516,13 @@ void FGeometrySelectionToVertexSelectionDataflowNode::Evaluate(UE::Dataflow::FCo
 FCollectionSelectionSetOperationDataflowNode::FCollectionSelectionSetOperationDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
-	RegisterInputConnection(&SelectionA);
-	RegisterInputConnection(&SelectionB);
-	RegisterOutputConnection(&Selection, &SelectionA);
+	static const FName TypeDependencyGroup("Main");
+	RegisterInputConnection(&SelectionA)
+		.SetTypeDependencyGroup(TypeDependencyGroup);
+	RegisterInputConnection(&SelectionB)
+		.SetTypeDependencyGroup(TypeDependencyGroup);
+	RegisterOutputConnection(&Selection, &SelectionA)
+		.SetTypeDependencyGroup(TypeDependencyGroup);
 }
 
 void FCollectionSelectionSetOperationDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -1559,34 +1563,16 @@ void FCollectionSelectionSetOperationDataflowNode::Evaluate(UE::Dataflow::FConte
 	}
 }
 
-bool FCollectionSelectionSetOperationDataflowNode::OnInputTypeChanged(const FDataflowInput* Input)
-{
-	// using single bitwise | operator to avoid skipping calls to SetInputConcreteType because of the shortcircuiting of ||
-	// need to disable the warning for static analysis ( V792 warning )
-	return bool(
-		SetInputConcreteType(&SelectionA, Input->GetType())
-		| SetInputConcreteType(&SelectionB, Input->GetType()) //-V792
-		| SetOutputConcreteType(&Selection, Input->GetType()) //-V792
-		);
-}
-
-bool FCollectionSelectionSetOperationDataflowNode::OnOutputTypeChanged(const FDataflowOutput* Input)
-{
-	// using single bitwise | operator to avoid skipping calls to SetInputConcreteType because of the shortcircuiting of ||
-	// need to disable the warning for static analysis ( V792 warning )
-	return bool(
-		SetInputConcreteType(&SelectionA, Input->GetType())
-		| SetInputConcreteType(&SelectionB, Input->GetType()) //-V792
-		);
-}
-
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FCollectionSelectionInvertDataflowNode::FCollectionSelectionInvertDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
-	RegisterInputConnection(&Selection);
-	RegisterOutputConnection(&Selection, &Selection);
+	static const FName TypeDependencyGroup("Main");
+	RegisterInputConnection(&Selection)
+		.SetTypeDependencyGroup(TypeDependencyGroup);
+	RegisterOutputConnection(&Selection, &Selection)
+		.SetTypeDependencyGroup(TypeDependencyGroup);
 }
 
 void FCollectionSelectionInvertDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -1599,16 +1585,6 @@ void FCollectionSelectionInvertDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 		InSelection.Invert();
 		SetValue(Context, MoveTemp(InSelection), &Selection);
 	}
-}
-
-bool FCollectionSelectionInvertDataflowNode::OnInputTypeChanged(const FDataflowInput* Input)
-{
-	return SetOutputConcreteType(&Selection, Input->GetType());
-}
-
-bool FCollectionSelectionInvertDataflowNode::OnOutputTypeChanged(const FDataflowOutput* Input)
-{
-	return SetInputConcreteType(&Selection, Input->GetType());
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

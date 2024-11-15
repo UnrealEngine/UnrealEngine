@@ -1291,6 +1291,8 @@ void FDataflowNode::NotifyConnectionTypeChanged(FDataflowConnection* Connection)
 	if (Connection && Connection->IsAnyType())
 	{
 		OnConnectionTypeChanged(*Connection);
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (Connection->GetDirection() == UE::Dataflow::FPin::EDirection::INPUT)
 		{
 			OnInputTypeChanged((FDataflowInput*)Connection);
@@ -1299,6 +1301,7 @@ void FDataflowNode::NotifyConnectionTypeChanged(FDataflowConnection* Connection)
 		{
 			OnOutputTypeChanged((FDataflowOutput*)Connection);
 		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 

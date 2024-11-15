@@ -279,7 +279,7 @@ FDataflowVectorCrossProductNode::FDataflowVectorCrossProductNode(const UE::Dataf
 	RegisterInputConnection(&A);
 	RegisterInputConnection(&B);
 	RegisterOutputConnection(&CrossProduct);
-	// set default type to be double
+	// set default type to be vector 3
 	SetOutputConcreteType<FVector>(&CrossProduct);
 }
 
@@ -304,6 +304,8 @@ FDataflowVectorScaleNode::FDataflowVectorScaleNode(const UE::Dataflow::FNodePara
 	RegisterInputConnection(&V);
 	RegisterInputConnection(&Scale);
 	RegisterOutputConnection(&Scaled);
+	// set default type to be Vector4 for now
+	SetOutputConcreteType<FVector4>(&Scaled);
 }
 
 void FDataflowVectorScaleNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -317,24 +319,6 @@ void FDataflowVectorScaleNode::Evaluate(UE::Dataflow::FContext& Context, const F
 	}
 }
 
-bool FDataflowVectorScaleNode::OnInputTypeChanged(const FDataflowInput* Input)
-{
-	if (Input->IsA(&V))
-	{
-		return SetOutputConcreteType(&Scaled, Input->GetType());
-	}
-	return false;
-}
-
-bool FDataflowVectorScaleNode::OnOutputTypeChanged(const FDataflowOutput* Output)
-{
-	if (Output->IsA(&Scaled))
-	{
-		return SetInputConcreteType(&V, Output->GetType());
-	}
-	return false;
-}
-
 //-----------------------------------------------------------
 
 FDataflowVectorNormalize::FDataflowVectorNormalize(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -342,6 +326,9 @@ FDataflowVectorNormalize::FDataflowVectorNormalize(const UE::Dataflow::FNodePara
 {
 	RegisterInputConnection(&V);
 	RegisterOutputConnection(&Normalized);
+	// set default type to be Vector4 for now
+	SetOutputConcreteType<FVector4>(&Normalized);
+
 }
 
 void FDataflowVectorNormalize::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -352,22 +339,4 @@ void FDataflowVectorNormalize::Evaluate(UE::Dataflow::FContext& Context, const F
 		const FVector4 OutResult = InV.GetSafeNormal();
 		SetValue(Context, OutResult, &Normalized);
 	}
-}
-
-bool FDataflowVectorNormalize::OnInputTypeChanged(const FDataflowInput* Input)
-{
-	if (Input->IsA(&V))
-	{
-		return SetOutputConcreteType(&Normalized, Input->GetType());
-	}
-	return false;
-}
-
-bool FDataflowVectorNormalize::OnOutputTypeChanged(const FDataflowOutput* Output)
-{
-	if (Output->IsA(&Normalized))
-	{
-		return SetInputConcreteType(&V, Output->GetType());
-	}
-	return false;
 }

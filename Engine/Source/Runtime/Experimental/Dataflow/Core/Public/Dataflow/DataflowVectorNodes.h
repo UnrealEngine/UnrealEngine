@@ -338,9 +338,6 @@ private:
 	FDataflowVectorTypes Scaled;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-	virtual bool OnInputTypeChanged(const FDataflowInput* Input) override;
-	virtual bool OnOutputTypeChanged(const FDataflowOutput* Output) override;
 };
 
 /** Normalize a vector : Normalized = V/|V| */
@@ -363,9 +360,6 @@ private:
 	FDataflowVectorTypes Normalized;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-	virtual bool OnInputTypeChanged(const FDataflowInput* Input) override;
-	virtual bool OnOutputTypeChanged(const FDataflowOutput* Output) override;
 };
 
 namespace UE::Dataflow
