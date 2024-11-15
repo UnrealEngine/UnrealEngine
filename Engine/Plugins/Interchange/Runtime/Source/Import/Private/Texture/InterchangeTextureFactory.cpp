@@ -2062,7 +2062,9 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeTextureFactory::ImportAs
 	if (!bCanSetup)
 	{
 		LogErrorInvalidPayload(*this, Texture->GetClass(), Arguments.SourceData->GetFilename(), Texture->GetName());
-		ImportAssetResult.ImportedObject = Texture;
+		ImportAssetResult.ImportedObject = Arguments.ReimportObject ? Texture : nullptr;
+		ImportAssetResult.bIsFactorySkipAsset = true;
+		Arguments.AssetNode->SetEnabled(false);
 		return ImportAssetResult;
 	}
 
@@ -2083,6 +2085,56 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeTextureFactory::ImportAs
 
 	//The interchange completion task (call in the GameThread after the factories pass), will call PostEditChange which will trig another asynchronous system that will build all texture in parallel
 	ImportAssetResult.ImportedObject = Texture;
+	return ImportAssetResult;
+}
+
+//If the texture has a bad payload and its not a reimport we want to mark for garbage collect the newly created texture
+UInterchangeFactoryBase::FImportAssetResult UInterchangeTextureFactory::EndImportAsset_GameThread(const FImportAssetObjectParams& Arguments)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UInterchangeTextureFactory::ImportAsset_Async);
+
+	using namespace UE::Interchange::Private::InterchangeTextureFactory;
+	FImportAssetResult ImportAssetResult;
+	ImportAssetResult.bIsFactorySkipAsset = bSkipImport;
+
+	//We need a valid node
+	if (!Arguments.AssetNode)
+	{
+		return ImportAssetResult;
+	}
+
+	UObject* ExistingAsset = nullptr;
+	FSoftObjectPath ReferenceObject;
+	if (Arguments.AssetNode->GetCustomReferenceObject(ReferenceObject))
+	{
+		ExistingAsset = ReferenceObject.TryLoad();
+	}
+
+	//We need a valid imported object
+	if (!ExistingAsset)
+	{
+		return ImportAssetResult;
+	}
+
+	if (UTexture* Texture = Cast<UTexture>(ExistingAsset))
+	{
+		ImportAssetResult.ImportedObject = Texture;
+		if (!ProcessedPayload.IsValid())
+		{
+			// The texture is not supported
+			if (!Arguments.ReimportObject)
+			{
+				ImportAssetResult.ImportedObject = nullptr;
+				// Not thread safe. So those should stay on the game thread.
+				Texture->RemoveFromRoot();
+				Texture->MarkAsGarbage();
+			}
+			Arguments.AssetNode->SetEnabled(false);
+			bSkipImport = true;
+			ImportAssetResult.bIsFactorySkipAsset = bSkipImport;
+		}
+	}
+	
 	return ImportAssetResult;
 }
 
@@ -2160,7 +2212,7 @@ void UInterchangeTextureFactory::SetupObject_GameThread(const FSetupObjectParams
 
 	//TODO make sure this work at runtime
 #if WITH_EDITORONLY_DATA
-	if (ensure(Texture && Arguments.SourceData) && ProcessedPayload.IsValid())
+	if (Texture && Arguments.SourceData && ProcessedPayload.IsValid())
 	{
 		//We must call the Update of the asset source file in the main thread because UAssetImportData::Update execute some delegate we do not control
 		UE::Interchange::FFactoryCommon::FSetImportAssetDataParameters SetImportAssetDataParameters(Texture
