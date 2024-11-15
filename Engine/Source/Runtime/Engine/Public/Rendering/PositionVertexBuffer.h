@@ -72,6 +72,8 @@ public:
 
 	void SerializeMetaData(FArchive& Ar);
 
+	ENGINE_API void SetMetaData(uint32 InStride, uint32 InNumVertices);
+
 	void ClearMetaData();
 
 	/**

@@ -242,6 +242,12 @@ void FColorVertexBuffer::SerializeMetaData(FArchive& Ar)
 	Ar << Stride << NumVertices;
 }
 
+void FColorVertexBuffer::SetMetaData(uint32 InStride, uint32 InNumVertices)
+{
+	Stride = InStride;
+	NumVertices = InNumVertices;
+}
+
 void FColorVertexBuffer::ClearMetaData()
 {
 	Stride = NumVertices = 0;

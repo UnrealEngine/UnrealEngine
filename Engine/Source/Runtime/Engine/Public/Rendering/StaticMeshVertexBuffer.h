@@ -219,6 +219,8 @@ public:
 
 	void SerializeMetaData(FArchive& Ar);
 
+	ENGINE_API void SetMetaData(uint32 NumTexCoords, uint32 NumVertices, bool bUseFullPrecisionUVs, bool bUseHighPrecisionTangentBasis);
+
 	void ClearMetaData();
 
 	/**

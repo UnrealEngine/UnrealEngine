@@ -186,6 +186,12 @@ void FPositionVertexBuffer::SerializeMetaData(FArchive& Ar)
 	Ar << Stride << NumVertices;
 }
 
+void FPositionVertexBuffer::SetMetaData(uint32 InStride, uint32 InNumVertices)
+{
+	Stride = InStride;
+	NumVertices = InNumVertices;
+}
+
 void FPositionVertexBuffer::ClearMetaData()
 {
 	Stride = NumVertices = 0;

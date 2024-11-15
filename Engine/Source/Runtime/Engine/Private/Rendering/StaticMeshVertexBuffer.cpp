@@ -247,6 +247,16 @@ void FStaticMeshVertexBuffer::SerializeMetaData(FArchive& Ar)
 	InitTangentAndTexCoordStrides();
 }
 
+void FStaticMeshVertexBuffer::SetMetaData(uint32 InNumTexCoords, uint32 InNumVertices, bool bInUseFullPrecisionUVs, bool bInUseHighPrecisionTangentBasis)
+{
+	NumTexCoords = InNumTexCoords;
+	NumVertices = InNumVertices;
+	bUseFullPrecisionUVs = bInUseFullPrecisionUVs;
+	bUseHighPrecisionTangentBasis = bInUseHighPrecisionTangentBasis;
+
+	InitTangentAndTexCoordStrides();
+}
+
 void FStaticMeshVertexBuffer::ClearMetaData()
 {
 	NumTexCoords = NumVertices = 0;

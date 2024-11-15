@@ -113,6 +113,11 @@ void FSkinWeightLookupVertexBuffer::SerializeMetaData(FArchive& Ar)
 	}
 }
 
+void FSkinWeightLookupVertexBuffer::SetMetaData(uint32 InNumVertices)
+{
+	NumVertices = InNumVertices;
+}
+
 void FSkinWeightLookupVertexBuffer::CopyMetaData(const FSkinWeightLookupVertexBuffer& Other)
 {
 	NumVertices = Other.NumVertices;
@@ -372,6 +377,16 @@ void FSkinWeightDataVertexBuffer::SerializeMetaData(FArchive& Ar)
 	{
 		Ar << bUse16BitBoneWeight;
 	}
+}
+
+void FSkinWeightDataVertexBuffer::SetMetaData(uint32 InNumVertices, uint32 InMaxBoneInfluences, bool bInUse16BitBoneIndex, bool bInUse16BitBoneWeight)
+{
+	NumVertices = InNumVertices;
+	bUse16BitBoneIndex = bInUse16BitBoneIndex;
+	bUse16BitBoneWeight = bInUse16BitBoneWeight;
+
+	SetMaxBoneInfluences(InMaxBoneInfluences);
+	NumBoneWeights = NumVertices * MaxBoneInfluences;
 }
 
 void FSkinWeightDataVertexBuffer::CopyMetaData(const FSkinWeightDataVertexBuffer& Other)
