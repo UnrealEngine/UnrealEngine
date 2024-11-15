@@ -477,7 +477,11 @@ extern "C"
 
 	uba::RootPaths* RootPaths_Create(uba::LogWriter& writer)
 	{
-		return new uba::RootPathsWithLogger(writer);
+		auto rootPaths = new uba::RootPathsWithLogger(writer);
+		#if PLATFORM_WINDOWS
+		rootPaths->RegisterIgnoredRoot(rootPaths->logger, TC("z:\\vfs")); // TODO: Not hard coded
+		#endif
+		return rootPaths;
 	}
 
 	bool RootPaths_RegisterRoot(uba::RootPaths* rootPaths, const uba::tchar* path, bool includeInKey, uba::u8 id)

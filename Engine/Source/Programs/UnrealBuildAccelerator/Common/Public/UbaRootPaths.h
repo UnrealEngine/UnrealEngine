@@ -15,6 +15,7 @@ namespace uba
 
 		bool RegisterRoot(Logger& logger, const tchar* rootPath, bool includeInKey = true, u8 id = 0);
 		bool RegisterSystemRoots(Logger& logger, u8 startId = 0);
+		bool RegisterIgnoredRoot(Logger& logger, const tchar* rootPath);
 
 		struct Root
 		{
@@ -35,11 +36,18 @@ namespace uba
 		static constexpr u8 RootStartByte = ' ';
 
 	private:
-		bool InternalRegisterRoot(Logger& logger, const tchar* rootPath, bool includeInKey, u8 index);
+		struct Roots : Vector<Root>
+		{
+			u32 shortestRoot = 0;
+			u32 longestRoot = 0;
+		};
 
-		Vector<Root> m_roots;
-		u32 m_shortestRoot = 0;
-		u32 m_longestRoot = 0;
+		bool InternalRegisterRoot(Logger& logger, Roots& roots, const tchar* rootPath, bool includeInKey, u8 id);
+		bool InternalRegisterRoot2(Logger& logger, Roots& roots, const tchar* rootPath, bool includeInKey, u8 index);
+		const Root* InternalFindRoot(const Roots& roots, const StringView& path) const;
+
+		Roots m_roots;
+		Roots m_ignoredRoots;
 	};
 
 
@@ -75,14 +83,14 @@ namespace uba
 				++pathEndOrMore;
 
 			u32 lenOrMore = u32(pathEndOrMore - pathStart);
-			u32 toCopy = Min(lenOrMore, m_longestRoot);
+			u32 toCopy = Min(lenOrMore, m_roots.longestRoot);
 			StringBuffer<512> path;
 			path.Append(pathStart, toCopy);
 
 			auto root = FindRoot(path);
 			if (!root)
 			{
-				if (allowPathsWithoutRoot)
+				if (allowPathsWithoutRoot || InternalFindRoot(m_ignoredRoots, path))
 				{
 					u32 len = 1;
 					destPos += len;
