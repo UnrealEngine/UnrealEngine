@@ -57,6 +57,9 @@ void UStateTreeComponent::InitializeComponent()
 	{
 		STATETREE_LOG(Error, TEXT("%s: Failed to init StateTreeContext."), ANSI_TO_TCHAR(__FUNCTION__));
 	}
+
+	// Skipping UBrainComponent
+	UActorComponent::InitializeComponent();
 }
 
 #if WITH_EDITOR
@@ -77,6 +80,8 @@ void UStateTreeComponent::PostLoad()
 
 void UStateTreeComponent::UninitializeComponent()
 {
+	// Skipping UBrainComponent
+	UActorComponent::UninitializeComponent();
 }
 
 bool UStateTreeComponent::CollectExternalData(const FStateTreeExecutionContext& Context, const UStateTree* StateTree, TArrayView<const FStateTreeExternalDataDesc> ExternalDataDescs, TArrayView<FStateTreeDataView> OutDataViews) const
