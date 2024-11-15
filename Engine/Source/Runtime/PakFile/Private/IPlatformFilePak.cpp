@@ -3903,6 +3903,25 @@ public:
 	}
 };
 
+class FMappedRegionPakProxy final : public IMappedFileRegion
+{
+	TSharedPtr<IMappedFileHandle> Parent;
+	TUniquePtr<IMappedFileRegion> LowerLevel;
+
+public:
+	FMappedRegionPakProxy(TSharedPtr<IMappedFileHandle> InParent, TUniquePtr<IMappedFileRegion> InLowerLevel, const FString& InDebugFilename, size_t InDebugOffsetIntoFile)
+		: IMappedFileRegion(InLowerLevel->GetMappedPtr(), InLowerLevel->GetMappedSize(), InDebugFilename, InDebugOffsetIntoFile)
+		, Parent(InParent)
+		, LowerLevel(MoveTemp(InLowerLevel))
+	{
+	}
+	
+	virtual void PreloadHint(int64 PreloadOffset = 0, int64 BytesToPreload = MAX_int64) override
+	{
+		LowerLevel->PreloadHint(PreloadOffset, BytesToPreload);
+	}
+};
+
 class FMappedFilePakProxy final : public IMappedFileHandle
 {
 	TSharedPtr<IMappedFileHandle> LowerLevel;
@@ -3927,7 +3946,8 @@ public:
 		check(BytesToMap > 0); // don't map zero bytes
 		//check(Offset + BytesToMap <= GetFileSize()); // don't map zero bytes and don't map off the end of the (virtual) file
 		//check(Offset + OffsetInPak + BytesToMap <= PakSize); // don't map zero bytes and don't map off the end of the (real) file
-		return LowerLevel->MapRegion(Offset + OffsetInPak, BytesToMap, Flags);
+		TUniquePtr<IMappedFileRegion> LowerLevelMappedRegion = TUniquePtr<IMappedFileRegion>(LowerLevel->MapRegion(Offset + OffsetInPak, BytesToMap, Flags));
+		return new FMappedRegionPakProxy(LowerLevel, MoveTemp(LowerLevelMappedRegion), DebugFilename, Offset + OffsetInPak);
 	}
 };
 

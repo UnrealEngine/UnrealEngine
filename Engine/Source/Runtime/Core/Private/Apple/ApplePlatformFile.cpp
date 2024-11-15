@@ -522,7 +522,7 @@ class FMappedFileHandle final : public IMappedFileHandle
 {
 	const uint8* MappedPtr;
 	FString Filename;
-	int32 NumOutstandingRegions;
+	std::atomic<int32> NumOutstandingRegions;
 	int FileHandle;
 	
 public:
@@ -541,7 +541,16 @@ public:
 	~FMappedFileHandle()
 	{
 		// can't delete the file before you delete all outstanding regions
-		UE_CLOG(NumOutstandingRegions, LogHAL, Fatal, TEXT("Cleaning mapped file with alive mapped regions."));
+		UE_CLOG(
+				NumOutstandingRegions.load(std::memory_order_relaxed),
+				LogHAL,
+#if UE_BUILD_SHIPPING
+				Error,
+#else
+				Fatal,
+#endif
+				TEXT("Cleaning mapped file with alive mapped regions: %s"),
+				*Filename);	
 		close(FileHandle);
 	}
 	
@@ -579,15 +588,18 @@ public:
 		// create a mapping for this range
 		const uint8* MapPtr = AlignedMapPtr + Offset - AlignedOffset;
 		FMappedFileRegion* Result = new FMappedFileRegion(MapPtr, AlignedMapPtr, BytesToMap, AlignedSize, Filename, Offset, this);
-		NumOutstandingRegions++;
+
+		NumOutstandingRegions.fetch_add(1, std::memory_order_relaxed);
+
 		return Result;
 	}
 	
 	void UnMap(FMappedFileRegion* Region)
 	{
 		LLM_PLATFORM_SCOPE(ELLMTag::PlatformMMIO);
-		check(NumOutstandingRegions > 0);
-		NumOutstandingRegions--;
+		
+		int32 OldNumOutstandingRegions = NumOutstandingRegions.fetch_sub(1, std::memory_order_acq_rel);
+		check(OldNumOutstandingRegions > 0);	
 		
 		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Platform, (void*)Region->AlignedPtr));
 		int Res = munmap((void*)Region->AlignedPtr, Region->AlignedSize);
