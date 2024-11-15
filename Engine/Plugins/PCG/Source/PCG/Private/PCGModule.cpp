@@ -4,6 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGElement.h"
+#include "Data/PCGPointData.h"
 
 #include "Interfaces/IPluginManager.h"
 #include "Modules/ModuleManager.h"
@@ -42,10 +43,18 @@ void FPCGModule::StartupModule()
 
 	const FString PluginShaderDir = FPaths::Combine(IPluginManager::Get().FindPlugin(TEXT("PCG"))->GetBaseDir(), TEXT("Shaders"));
 	AddShaderSourceDirectoryMapping(TEXT("/Plugin/PCG"), PluginShaderDir);
+
+	// Registering accessor methods
+	AttributeAccessorFactory.RegisterDefaultMethods();
+	AttributeAccessorFactory.RegisterMethods<UPCGPointData>(UPCGPointData::GetPointAccessorMethods());
 }
 
 void FPCGModule::ShutdownModule()
 {
+	// Unregistering accessor methods
+	AttributeAccessorFactory.UnregisterDefaultMethods();
+	AttributeAccessorFactory.UnregisterMethods<UPCGPointData>();
+	
 	DeregisterNativeElementDeterminismTests();
 
 	PCGDeterminismTests::FNativeTestRegistry::Destroy();

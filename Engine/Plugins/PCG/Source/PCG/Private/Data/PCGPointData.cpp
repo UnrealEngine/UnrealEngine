@@ -313,6 +313,62 @@ void UPCGPointData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
 	}
 }
 
+TUniquePtr<IPCGAttributeAccessor> UPCGPointData::CreateStaticAccessor(const FPCGAttributePropertySelector& InSelector, bool bQuiet)
+{
+	TUniquePtr<IPCGAttributeAccessor> Accessor;
+	
+	if (InSelector.GetSelection() == EPCGAttributePropertySelection::PointProperty)
+	{
+		const FName PropertyName = InSelector.GetName();
+		if (const FProperty* Property = FPCGPoint::StaticStruct()->FindPropertyByName(PropertyName))
+		{
+			Accessor = PCGAttributeAccessorHelpers::CreatePropertyAccessor(Property);
+		}
+		else if (FPCGPoint::HasCustomPropertyGetterSetter(PropertyName))
+		{
+			Accessor = FPCGPoint::CreateCustomPropertyAccessor(PropertyName);
+		}
+	}
+	
+	return Accessor;
+}
+
+FPCGAttributeAccessorMethods UPCGPointData::GetPointAccessorMethods()
+{
+	auto CreateAccessorFunc = [](UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet)
+	{
+		return CreateStaticAccessor(InSelector, bQuiet);
+	};
+
+	auto CreateConstAccessorFunc = [](const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet) -> TUniquePtr<const IPCGAttributeAccessor>
+	{
+		return CreateStaticAccessor(InSelector, bQuiet);
+	};
+
+	auto CreateAccessorKeysFunc = [](UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet)
+	{
+		UPCGPointData* PointData = CastChecked<UPCGPointData>(InData);
+		TArrayView<FPCGPoint> View(PointData->GetMutablePoints());
+		return MakeUnique<FPCGAttributeAccessorKeysPoints>(View);
+	};
+	
+	auto CreateConstAccessorKeysFunc = [](const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet) -> TUniquePtr<const IPCGAttributeAccessorKeys>
+	{
+		const UPCGPointData* PointData = CastChecked<UPCGPointData>(InData);
+		return MakeUnique<const FPCGAttributeAccessorKeysPoints>(PointData->GetPoints());
+	};
+	
+	FPCGAttributeAccessorMethods Methods
+	{
+		.CreateAccessorFunc = CreateAccessorFunc,
+		.CreateConstAccessorFunc = CreateConstAccessorFunc,
+		.CreateAccessorKeysFunc = CreateAccessorKeysFunc,
+		.CreateConstAccessorKeysFunc = CreateConstAccessorKeysFunc
+	};
+
+	return Methods;
+}
+
 FBox UPCGPointData::GetBounds() const
 {
 	if (bBoundsAreDirty)

@@ -21,215 +21,6 @@
 
 namespace PCGAttributeAccessorHelpers
 {
-	TUniquePtr<IPCGAttributeAccessor> CreateAttributeAccessorImpl(FPCGMetadataAttributeBase* Attribute, UPCGMetadata* Metadata)
-	{
-		auto CreateTypedAccessor = [Attribute, Metadata]<typename T>(T) -> TUniquePtr<IPCGAttributeAccessor>
-		{
-			return MakeUnique<FPCGAttributeAccessor<T>>(static_cast<FPCGMetadataAttribute<T>*>(Attribute), Metadata);
-		};
-
-		if (Attribute && Metadata)
-		{
-			return PCGMetadataAttribute::CallbackWithRightType(Attribute->GetTypeId(), CreateTypedAccessor);
-		}
-		else
-		{
-			return {};
-		}
-	}
-
-	// Return a non-const version but it will be read only anyway. Done like that to factorize some non-const/const version of accessor creation.
-	TUniquePtr<IPCGAttributeAccessor> CreateConstAttributeAccessorImpl(const FPCGMetadataAttributeBase* Attribute, const UPCGMetadata* Metadata)
-	{
-		auto CreateTypedAccessor = [Attribute, Metadata]<typename T>(T) -> TUniquePtr<IPCGAttributeAccessor>
-		{
-			return MakeUnique<FPCGAttributeAccessor<T>>(static_cast<const FPCGMetadataAttribute<T>*>(Attribute), Metadata, /*bForceReadOnly=*/true);
-		};
-
-		if (Attribute && Metadata)
-		{
-			return PCGMetadataAttribute::CallbackWithRightType(Attribute->GetTypeId(), CreateTypedAccessor);
-		}
-		else
-		{
-			return {};
-		}
-	}
-
-	// Don't be afraid of this enormous template!
-	// We want to be able to create a TUniquePtr<const IPCGAttributeAccessor> for const accessors and TUniquePtr<IPCGAttributeAccessor> for mutable accessors.
-	// This template just says that:
-	// * AccessorType needs to be IPCGAttributeAccessor or const IPCGAttributeAccessor
-	// * DataType needs to be UPCGData or const UPCGData
-	// * And if one of them is const, they both need to be const.
-	// It allows us to factorise the same logic for const and non-const version (with a few const_cast in the process, but we still have something const at the end)
-	template <
-		typename AccessorType, 
-		typename DataType, 
-		typename = typename std::enable_if_t<
-			std::is_same_v<IPCGAttributeAccessor, std::remove_const_t<AccessorType>> &&
-			std::is_same_v<UPCGData, std::remove_const_t<DataType>> &&
-			std::is_const_v<AccessorType> == std::is_const_v<DataType>
-		>
-	>
-	TUniquePtr<AccessorType> CreateAccessorImpl(DataType* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet)
-	{
-		const FName Name = InSelector.GetName();
-		TUniquePtr<IPCGAttributeAccessor> Accessor;
-
-		if (InSelector.GetSelection() == EPCGAttributePropertySelection::PointProperty)
-		{
-			if (!InData || InData->template IsA<UPCGPointData>())
-			{
-				if (const FProperty* Property = FPCGPoint::StaticStruct()->FindPropertyByName(Name))
-				{
-					Accessor = CreatePropertyAccessor(Property);
-				}
-				else if (FPCGPoint::HasCustomPropertyGetterSetter(Name))
-				{
-					Accessor = FPCGPoint::CreateCustomPropertyAccessor(Name);
-				}
-			}
-		}
-		else if (InSelector.GetSelection() == EPCGAttributePropertySelection::ExtraProperty)
-		{
-			Accessor = CreateExtraAccessor(InSelector.GetExtraProperty());
-
-			if (!Accessor.IsValid())
-			{
-				if (!bQuiet)
-				{
-					UE_LOG(LogPCG, Error, TEXT("[PCGAttributeAccessorHelpers::ConstAccessor] Expected to select an extra property but the data doesn't support this property."));
-				}
-				
-				return TUniquePtr<IPCGAttributeAccessor>();
-			}
-		}
-
-		// At this point, it is not a point data or we didn't find a property.
-		// We can't continue if it is a property wanted.
-		if (InSelector.GetSelection() == EPCGAttributePropertySelection::PointProperty && !Accessor.IsValid())
-		{
-			if (!bQuiet)
-			{
-				UE_LOG(LogPCG, Error, TEXT("[PCGAttributeAccessorHelpers::CreateAccessor] Expected to select a property but the data doesn't support this property."));
-			}
-			
-			return TUniquePtr<IPCGAttributeAccessor>();
-		}
-
-		if (InSelector.GetSelection() == EPCGAttributePropertySelection::Attribute)
-		{
-			// We can't use const_cast here to only have a single path, as GetMutableAttribute will set the last selector
-			// and we don't want that on const data.
-			if constexpr (std::is_const_v<AccessorType>)
-			{
-				const UPCGMetadata* ConstMetadata = InData ? InData->ConstMetadata() : nullptr;
-				const FPCGMetadataAttributeBase* ConstAttribute = ConstMetadata ? ConstMetadata->GetConstAttribute(Name) : nullptr;
-				
-				Accessor = CreateConstAttributeAccessorImpl(ConstAttribute, ConstMetadata);
-			}
-			else
-			{
-				UPCGMetadata* MutableMetadata = InData ? InData->MutableMetadata() : nullptr;
-				FPCGMetadataAttributeBase* MutableAttribute = MutableMetadata ? MutableMetadata->GetMutableAttribute(Name) : nullptr;
-				
-				Accessor = CreateAttributeAccessorImpl(MutableAttribute, MutableMetadata);
-			}
-		}
-
-		if (!Accessor.IsValid())
-		{
-			return TUniquePtr<AccessorType>();
-		}
-
-		// At this point, check if we have chain accessors
-		for (const FString& ExtraName : InSelector.GetExtraNames())
-		{
-			bool bSuccess = false;
-			Accessor = CreateChainAccessor(std::move(Accessor), FName(ExtraName), bSuccess);
-			if (!bSuccess)
-			{
-				if (!bQuiet)
-				{
-					UE_LOG(LogPCG, Error, TEXT("[PCGAttributeAccessorHelpers::CreateAccessor] Extra selectors don't match existing properties."));
-				}
-				
-				return TUniquePtr<AccessorType>();
-			}
-		}
-
-		// Can't create mutable accessor that are read only.
-		if constexpr (!std::is_const_v<AccessorType>)
-		{
-			if (Accessor && Accessor->IsReadOnly())
-			{
-				if (!bQuiet)
-				{
-					UE_LOG(LogPCG, Error, TEXT("[PCGAttributeAccessorHelpers::CreateAccessor] Attribute can not be written into, since it is read-only."));
-				}
-				
-				return TUniquePtr<AccessorType>();
-			}
-
-			// Set the cached selector
-			if (InData)
-			{
-				InData->SetLastSelector(InSelector);
-			}
-		}
-
-		return Accessor;
-	}
-
-	// Same thing for the keys. Check CreateAccessorImpl for more info about this big template.
-	template <
-		typename KeysType,
-		typename DataType,
-		typename = typename std::enable_if_t<
-			std::is_same_v<IPCGAttributeAccessorKeys, std::remove_const_t<KeysType>> &&
-			std::is_same_v<UPCGData, std::remove_const_t<DataType>> &&
-			std::is_const_v<KeysType> == std::is_const_v<DataType>
-		>
-	>
-	TUniquePtr<KeysType> CreateKeysImpl(DataType* InData, const FPCGAttributePropertySelector& InSelector)
-	{
-		if (UPCGPointData* PointData = Cast<UPCGPointData>(const_cast<UPCGData*>(InData)))
-		{
-			if constexpr (std::is_const_v<KeysType>)
-			{
-				return MakeUnique<FPCGAttributeAccessorKeysPoints>(PointData->GetPoints());
-			}
-			else
-			{
-				TArrayView<FPCGPoint> View(PointData->GetMutablePoints());
-				return MakeUnique<FPCGAttributeAccessorKeysPoints>(View);
-			}
-		}
-		else if (InData) // e.g. is UPCGData and non-null
-		{
-			if constexpr (std::is_const_v<KeysType>)
-			{
-				if (const UPCGMetadata* Metadata = InData->ConstMetadata())
-				{
-					// For const metadata, that is on SpatialData (not points), we allow for Default Value to support "data-wide" metadata
-					// It's only for spatial data and not Param data because for ParamData, GetNum on the keys should return the number of entries.
-					// If we have a default key, GetNum will return 1, while there is actually 0 values.
-					return MakeUnique<FPCGAttributeAccessorKeysEntries>(Metadata, /*bAddDefaultValueIfEmpty=*/!!Cast<UPCGSpatialData>(InData));
-				}
-			}
-			else
-			{
-				if (UPCGMetadata* Metadata = InData->MutableMetadata())
-				{
-					return MakeUnique<FPCGAttributeAccessorKeysEntries>(Metadata);
-				}
-			}
-		}
-
-		return TUniquePtr<KeysType>();
-	}
-
 	TUniquePtr<IPCGAttributeAccessor> CreateChainAccessor(TUniquePtr<IPCGAttributeAccessor> InAccessor, FName Name, bool& bOutSuccess)
 	{
 		if (!InAccessor.IsValid())
@@ -237,6 +28,8 @@ namespace PCGAttributeAccessorHelpers
 			bOutSuccess = false;
 			return TUniquePtr<IPCGAttributeAccessor>();
 		}
+
+		bOutSuccess = true;
 
 		auto Chain = [&Accessor = InAccessor, Name, &bOutSuccess](auto Dummy) -> TUniquePtr<IPCGAttributeAccessor>
 		{
@@ -266,6 +59,32 @@ namespace PCGAttributeAccessorHelpers
 		};
 
 		return PCGMetadataAttribute::CallbackWithRightType(InAccessor->GetUnderlyingType(), Chain);
+	}
+	
+	TUniquePtr<IPCGAttributeAccessor> CreateChainAccessor(TUniquePtr<IPCGAttributeAccessor> InAccessor, const FPCGAttributePropertySelector& InSelector, bool& bOutSuccess, bool bQuiet)
+	{
+		if (!InAccessor.IsValid())
+		{
+			bOutSuccess = false;
+			return {};
+		}
+		
+		for (const FString& ExtraName : InSelector.GetExtraNames())
+		{
+			bool bSuccess = true;
+			InAccessor = CreateChainAccessor(std::move(InAccessor), FName(ExtraName), bSuccess);
+			if (!bSuccess)
+			{
+				if (!bQuiet)
+				{
+					UE_LOG(LogPCG, Error, TEXT("[PCGAttributeAccessorHelpers::CreateChainAccessor] Extra selectors don't match existing properties."));
+				}
+				
+				return {};
+			}
+		}
+
+		return InAccessor;
 	}
 
 	// Empty signature to passthrough types to functors.
@@ -618,27 +437,119 @@ TUniquePtr<const IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateConst
 
 TUniquePtr<const IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateConstAccessor(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet)
 {
-	return CreateAccessorImpl<const IPCGAttributeAccessor, const UPCGData>(InData, InSelector, bQuiet);
+	TUniquePtr<IPCGAttributeAccessor> Accessor;
+	
+	if (InData)
+	{
+		// Temporary const_cast for the chain accessor.
+		Accessor.Reset(const_cast<IPCGAttributeAccessor*>(FPCGAttributeAccessorFactory::GetInstance().CreateSimpleConstAccessor(InData, InSelector, bQuiet).Release()));
+	}
+	else
+	{
+		// For backward compatibility, no data is point data (or extra property)
+		if (InSelector.GetSelection() == EPCGAttributePropertySelection::ExtraProperty)
+		{
+			Accessor = CreateExtraAccessor(InSelector.GetExtraProperty());
+		}
+		else
+		{
+			Accessor = UPCGPointData::CreateStaticAccessor(InSelector, bQuiet);
+		}
+	}
+
+	if (!Accessor.IsValid())
+	{
+		return {};
+	}
+
+	return CreateChainAccessor(std::move(Accessor), InSelector, bQuiet);
 }
 
 TUniquePtr<const IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateConstAccessor(const FPCGMetadataAttributeBase* InAttribute, const UPCGMetadata* InMetadata, bool bQuiet)
 {
-	return CreateConstAttributeAccessorImpl(const_cast<FPCGMetadataAttributeBase*>(InAttribute), const_cast<UPCGMetadata*>(InMetadata));
+	if (!InMetadata || !InAttribute)
+	{
+		return {};
+	}
+	else
+	{
+		auto MakeConstAccessor = [InAttribute, InMetadata]<typename T>(T) -> TUniquePtr<const IPCGAttributeAccessor>
+		{
+			return MakeUnique<const FPCGAttributeAccessor<T>>(static_cast<const FPCGMetadataAttribute<T>*>(InAttribute), InMetadata);
+		};
+		
+		return PCGMetadataAttribute::CallbackWithRightType(InAttribute->GetTypeId(), MakeConstAccessor);
+	}
 }
 
 TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessor(UPCGData* InData, const FPCGAttributePropertySelector& InSelector, bool bQuiet)
 {
-	return CreateAccessorImpl<IPCGAttributeAccessor, UPCGData>(InData, InSelector, bQuiet);
+	TUniquePtr<IPCGAttributeAccessor> Accessor;
+	
+	if (InData)
+	{
+		// Temporary const_cast for the chain accessor.
+		Accessor = FPCGAttributeAccessorFactory::GetInstance().CreateSimpleAccessor(InData, InSelector, bQuiet);
+	}
+	else
+	{
+		// For backward compatibility, no data is point data (or extra property)
+		if (InSelector.GetSelection() == EPCGAttributePropertySelection::ExtraProperty)
+		{
+			Accessor = CreateExtraAccessor(InSelector.GetExtraProperty());
+		}
+		else
+		{
+			Accessor = UPCGPointData::CreateStaticAccessor(InSelector, bQuiet);
+		}
+	}
+
+	if (!Accessor.IsValid())
+	{
+		return {};
+	}
+
+	Accessor = CreateChainAccessor(std::move(Accessor), InSelector, bQuiet);
+	
+	if (Accessor && Accessor->IsReadOnly())
+	{
+		if (!bQuiet)
+		{
+			UE_LOG(LogPCG, Error, TEXT("[PCGAttributeAccessorHelpers::CreateAccessor] Attribute can not be written into, since it is read-only."));
+		}
+				
+		return {};
+	}
+
+	// Set the cached selector
+	if (InData)
+	{
+		InData->SetLastSelector(InSelector);
+	}
+
+	return Accessor;
 }
 
 TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessor(FPCGMetadataAttributeBase* InAttribute, UPCGMetadata* InMetadata, bool bQuiet)
 {
-	return CreateAttributeAccessorImpl(InAttribute, InMetadata);
+	if (!InMetadata || !InAttribute)
+	{
+		return {};
+	}
+	else
+	{
+		auto MakeAccessor = [InAttribute, InMetadata]<typename T>(T) -> TUniquePtr<IPCGAttributeAccessor>
+		{
+			return MakeUnique<FPCGAttributeAccessor<T>>(static_cast<FPCGMetadataAttribute<T>*>(InAttribute), InMetadata);
+		};
+		
+		return PCGMetadataAttribute::CallbackWithRightType(InAttribute->GetTypeId(), MakeAccessor);
+	}
 }
 
 TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessorWithAttributeCreation(UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const IPCGAttributeAccessor* InMatchingAccessor, EPCGAttributeAccessorFlags InTypeMatching, bool bQuiet)
 {
-	TUniquePtr<IPCGAttributeAccessor> Result = CreateAccessor(InData,InSelector, bQuiet);
+	TUniquePtr<IPCGAttributeAccessor> Result = CreateAccessor(InData, InSelector, bQuiet);
 
 	if (!InSelector.IsBasicAttribute() || !InMatchingAccessor)
 	{
@@ -697,10 +608,10 @@ TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessorWit
 
 TUniquePtr<const IPCGAttributeAccessorKeys> PCGAttributeAccessorHelpers::CreateConstKeys(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector)
 {
-	return CreateKeysImpl<const IPCGAttributeAccessorKeys, const UPCGData>(InData, InSelector);
+	return FPCGAttributeAccessorFactory::GetInstance().CreateSimpleConstKeys(InData, InSelector, /*bQuiet=*/ false);
 }
 
 TUniquePtr<IPCGAttributeAccessorKeys> PCGAttributeAccessorHelpers::CreateKeys(UPCGData* InData, const FPCGAttributePropertySelector& InSelector)
 {
-	return CreateKeysImpl<IPCGAttributeAccessorKeys, UPCGData>(InData, InSelector);
+	return FPCGAttributeAccessorFactory::GetInstance().CreateSimpleKeys(InData, InSelector, /*bQuiet=*/ false);
 }

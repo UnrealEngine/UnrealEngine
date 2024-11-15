@@ -1,0 +1,244 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Metadata/Accessors/PCGAttributeAccessorFactory.h"
+
+#include "PCGModule.h"
+#include "Data/PCGSpatialData.h"
+#include "Metadata/PCGMetadata.h"
+#include "Metadata/PCGMetadataAttribute.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+
+namespace PCGAttributeAccessorFactory
+{
+	TUniquePtr<IPCGAttributeAccessor> CreateDefaultAccessor(UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const bool bQuiet)
+	{
+		check(InData);
+		TUniquePtr<IPCGAttributeAccessor> Accessor;
+	
+		if (InSelector.GetSelection() == EPCGAttributePropertySelection::ExtraProperty)
+		{
+			Accessor = PCGAttributeAccessorHelpers::CreateExtraAccessor(InSelector.GetExtraProperty());
+
+			if (!Accessor.IsValid())
+			{
+				if (!bQuiet)
+				{
+					UE_LOG(LogPCG, Error, TEXT("[FPCGAttributeAccessorFactory::DefaultAccessor] Expected to select an extra property but the data doesn't support this property."));
+				}
+				
+				return TUniquePtr<IPCGAttributeAccessor>();
+			}
+		}
+		else if (InSelector.GetSelection() == EPCGAttributePropertySelection::Attribute)
+		{
+			UPCGMetadata* Metadata = InData->MutableMetadata();
+			FPCGMetadataAttributeBase* Attribute = Metadata ? Metadata->GetMutableAttribute(InSelector.GetAttributeName()) : nullptr;
+		
+			Accessor = PCGAttributeAccessorHelpers::CreateAccessor(Attribute, Metadata, bQuiet);
+		}
+
+		return Accessor;
+	}
+	
+	TUniquePtr<const IPCGAttributeAccessor> CreateDefaultConstAccessor(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const bool bQuiet)
+	{
+		check(InData);
+		TUniquePtr<const IPCGAttributeAccessor> Accessor;
+	
+		if (InSelector.GetSelection() == EPCGAttributePropertySelection::ExtraProperty)
+		{
+			Accessor = PCGAttributeAccessorHelpers::CreateExtraAccessor(InSelector.GetExtraProperty());
+
+			if (!Accessor.IsValid())
+			{
+				if (!bQuiet)
+				{
+					UE_LOG(LogPCG, Error, TEXT("[FPCGAttributeAccessorFactory::DefaultConstAccessor] Expected to select an extra property but the data doesn't support this property."));
+				}
+				
+				return TUniquePtr<IPCGAttributeAccessor>();
+			}
+		}
+		else if (InSelector.GetSelection() == EPCGAttributePropertySelection::Attribute)
+		{
+			const UPCGMetadata* Metadata = InData->ConstMetadata();
+			const FPCGMetadataAttributeBase* Attribute = Metadata ? Metadata->GetConstAttribute(InSelector.GetAttributeName()) : nullptr;
+		
+			Accessor = PCGAttributeAccessorHelpers::CreateConstAccessor(Attribute, Metadata, bQuiet);
+		}
+
+		return Accessor;
+	}
+	
+	TUniquePtr<IPCGAttributeAccessorKeys> CreateDefaultAccessorKeys(UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const bool bQuiet)
+	{
+		UPCGMetadata* Metadata = InData->MutableMetadata();
+		return Metadata ? MakeUnique<FPCGAttributeAccessorKeysEntries>(Metadata) : TUniquePtr<IPCGAttributeAccessorKeys>();
+	}
+	
+	TUniquePtr<const IPCGAttributeAccessorKeys> CreateDefaultConstAccessorKeys(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const bool bQuiet)
+	{
+		const UPCGMetadata* Metadata = InData->ConstMetadata();
+		return Metadata ? MakeUnique<const FPCGAttributeAccessorKeysEntries>(Metadata) : TUniquePtr<const IPCGAttributeAccessorKeys>();
+	}
+	
+	TUniquePtr<const IPCGAttributeAccessorKeys> CreateSpatialConstAccessorKeys(const UPCGData* InData, const FPCGAttributePropertySelector& InSelector, const bool bQuiet)
+	{
+		// For const metadata, that is on SpatialData (not points), we allow for Default Value to support "data-wide" metadata
+		// It's only for spatial data and not Param data because for ParamData, GetNum on the keys should return the number of entries.
+		// If we have a default key, GetNum will return 1, while there is actually 0 values.
+		const UPCGMetadata* Metadata = InData->ConstMetadata();
+		return Metadata ? MakeUnique<const FPCGAttributeAccessorKeysEntries>(Metadata, /*bAddDefaultValueIfEmpty=*/true) : TUniquePtr<const IPCGAttributeAccessorKeys>();
+	}
+}
+
+template <typename PCGData, typename Func>
+decltype(auto) FPCGAttributeAccessorFactory::CallOnMethod(PCGData* InData, Func Callback) const
+{
+	using AccessorType = decltype(Callback(FPCGAttributeAccessorMethods{}));
+
+	if (!InData)
+	{
+		return AccessorType();
+	}
+
+	TSubclassOf<UPCGData> CurrentClass = InData->GetClass();
+	check(CurrentClass);
+
+	// Current Class will dereference to child of UPCGData classes, until we have the super class of UPCGData, which will dereference to nullptr
+	while (*CurrentClass)
+	{
+		if (const FPCGAttributeAccessorMethods* Methods = AccessorMethods.Find(CurrentClass))
+		{
+			AccessorType Accessor = Callback(*Methods);
+			if (Accessor.IsValid())
+			{
+				return Accessor;
+			}
+		}
+
+		CurrentClass = CurrentClass->GetSuperClass();
+	}
+
+	return AccessorType();
+}
+
+FPCGAttributeAccessorFactory& FPCGAttributeAccessorFactory::GetMutableInstance()
+{
+	return FPCGModule::GetMutableAttributeAccessorFactory();
+}
+
+const FPCGAttributeAccessorFactory& FPCGAttributeAccessorFactory::GetInstance()
+{
+	return FPCGModule::GetConstAttributeAccessorFactory();
+}
+
+TUniquePtr<IPCGAttributeAccessor> FPCGAttributeAccessorFactory::CreateSimpleAccessor(UPCGData* InData,
+	const FPCGAttributePropertySelector& InSelector, const bool bQuiet) const
+{
+	return CallOnMethod(InData, [&InData, &InSelector, bQuiet](const FPCGAttributeAccessorMethods& Methods)
+	{
+		return Methods.CreateAccessorFunc ? Methods.CreateAccessorFunc(InData, InSelector, bQuiet) : TUniquePtr<IPCGAttributeAccessor>();
+	});
+}
+
+TUniquePtr<const IPCGAttributeAccessor> FPCGAttributeAccessorFactory::CreateSimpleConstAccessor(const UPCGData* InData,
+	const FPCGAttributePropertySelector& InSelector, const bool bQuiet) const
+{
+	return CallOnMethod(InData, [&InData, &InSelector, bQuiet](const FPCGAttributeAccessorMethods& Methods)
+	{
+		return Methods.CreateConstAccessorFunc ? Methods.CreateConstAccessorFunc(InData, InSelector, bQuiet) : TUniquePtr<const IPCGAttributeAccessor>();
+	});
+}
+
+TUniquePtr<IPCGAttributeAccessorKeys> FPCGAttributeAccessorFactory::CreateSimpleKeys(UPCGData* InData,
+	const FPCGAttributePropertySelector& InSelector, const bool bQuiet) const
+{
+	if (!InData)
+	{
+		if (!bQuiet)
+		{
+			UE_LOG(LogPCG, Error, TEXT("[FPCGAttributeAccessorFactory::CreateSimpleKeys] Can't create keys with no input data."));
+		}
+		
+		return {};
+	}
+	
+	return CallOnMethod(InData, [&InData, &InSelector, bQuiet](const FPCGAttributeAccessorMethods& Methods)
+	{
+		return Methods.CreateAccessorKeysFunc ? Methods.CreateAccessorKeysFunc(InData, InSelector, bQuiet) : TUniquePtr<IPCGAttributeAccessorKeys>();
+	});
+}
+
+TUniquePtr<const IPCGAttributeAccessorKeys> FPCGAttributeAccessorFactory::CreateSimpleConstKeys(const UPCGData* InData,
+	const FPCGAttributePropertySelector& InSelector, const bool bQuiet) const
+{
+	if (!InData)
+	{
+		if (!bQuiet)
+		{
+			UE_LOG(LogPCG, Error, TEXT("[FPCGAttributeAccessorFactory::CreateSimpleConstKeys] Can't create keys with no input data."));
+		}
+		
+		return {};
+	}
+	
+	return CallOnMethod(InData, [&InData, &InSelector, bQuiet](const FPCGAttributeAccessorMethods& Methods)
+	{
+		return Methods.CreateConstAccessorKeysFunc ? Methods.CreateConstAccessorKeysFunc(InData, InSelector, bQuiet) : TUniquePtr<const IPCGAttributeAccessorKeys>();
+	});
+}
+
+void FPCGAttributeAccessorFactory::ForEachSelectorMenuEntry(TFunctionRef<void(const FPCGAttributeSelectorMenuEntry&)> Callback) const
+{
+	for (const auto& [Class, Methods] : AccessorMethods)
+	{
+		for (const FPCGAttributeSelectorMenuEntry& SelectorMenuEntry : Methods.AttributeSelectorOptions)
+		{
+			Callback(SelectorMenuEntry);
+		}
+	}
+}
+
+void FPCGAttributeAccessorFactory::RegisterMethods(TSubclassOf<UPCGData> PCGDataClass, FPCGAttributeAccessorMethods&& InAccessorMethods)
+{
+	check(*PCGDataClass);
+	
+	if (!ensure(!AccessorMethods.Contains(PCGDataClass)))
+	{
+		UE_LOG(LogPCG, Error, TEXT("Trying to register %s accessor methods multiple times, will be ignored."), *PCGDataClass->GetName());
+		return;
+	}
+	
+	AccessorMethods.Add(PCGDataClass, std::move(InAccessorMethods));
+}
+
+void FPCGAttributeAccessorFactory::UnregisterMethods(TSubclassOf<UPCGData> PCGDataClass)
+{
+	AccessorMethods.Remove(PCGDataClass);
+}
+
+void FPCGAttributeAccessorFactory::RegisterDefaultMethods()
+{
+	FPCGAttributeAccessorMethods DefaultMethods
+	{
+		.CreateAccessorFunc = PCGAttributeAccessorFactory::CreateDefaultAccessor,
+		.CreateConstAccessorFunc = PCGAttributeAccessorFactory::CreateDefaultConstAccessor,
+		.CreateAccessorKeysFunc = PCGAttributeAccessorFactory::CreateDefaultAccessorKeys,
+		.CreateConstAccessorKeysFunc = PCGAttributeAccessorFactory::CreateDefaultConstAccessorKeys,
+	};
+
+	FPCGAttributeAccessorMethods SpatialMethods
+	{
+		.CreateConstAccessorKeysFunc = PCGAttributeAccessorFactory::CreateSpatialConstAccessorKeys,
+	};
+
+	RegisterMethods<UPCGData>(std::move(DefaultMethods));
+	RegisterMethods<UPCGSpatialData>(std::move(DefaultMethods));
+}
+
+void FPCGAttributeAccessorFactory::UnregisterDefaultMethods()
+{
+	UnregisterMethods<UPCGSpatialData>();
+	UnregisterMethods<UPCGData>();
+}

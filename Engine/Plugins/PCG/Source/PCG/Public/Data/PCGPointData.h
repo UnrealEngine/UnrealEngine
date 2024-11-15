@@ -81,6 +81,12 @@ public:
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
 	// ~End UPCGData interface
 
+	// Static helper to create an accessor on a data that doesn't yet exist, as accessors for point data don't rely on existing data.
+	static TUniquePtr<IPCGAttributeAccessor> CreateStaticAccessor(const FPCGAttributePropertySelector& InSelector, bool bQuiet = false);
+
+	// Get the functions to the accessor factory
+	static FPCGAttributeAccessorMethods GetPointAccessorMethods();
+
 	// ~Begin UPCGSpatialData interface
 	virtual int GetDimension() const override { return 0; }
 	virtual FBox GetBounds() const override;
