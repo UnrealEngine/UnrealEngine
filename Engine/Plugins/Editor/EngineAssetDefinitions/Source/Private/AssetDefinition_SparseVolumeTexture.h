@@ -4,6 +4,7 @@
 
 #include "SparseVolumeTexture/SparseVolumeTexture.h"
 #include "AssetDefinitionDefault.h"
+#include "Factories/Factory.h"
 
 #include "AssetDefinition_SparseVolumeTexture.generated.h"
 
