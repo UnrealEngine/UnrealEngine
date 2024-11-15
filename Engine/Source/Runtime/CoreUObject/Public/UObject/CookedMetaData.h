@@ -26,7 +26,50 @@ private:
 };
 
 /**
- * Cooked meta-data for a FField.
+ * Encapsulates the subfield metadata map key in a UScriptStruct (for UHT).
+ */
+USTRUCT()
+struct FFieldCookedMetaDataKey
+{
+public:
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FName> FieldPath;
+
+	FFieldCookedMetaDataKey();
+
+	inline bool operator==(const FFieldCookedMetaDataKey& Other) const
+	{
+		return Other.FieldPath == FieldPath;
+	}
+
+	inline bool operator!=(const FFieldCookedMetaDataKey& Other) const
+	{
+		return Other.FieldPath != FieldPath;
+	}
+
+	friend uint32 GetTypeHash(const FFieldCookedMetaDataKey& Key)
+	{
+		return GetTypeHash(Key.FieldPath);
+	}
+};
+
+/**
+ * Encapsulates the subfield metadata map value in a UScriptStruct (for UHT).
+ */
+USTRUCT()
+struct FFieldCookedMetaDataValue
+{
+public:
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TMap<FName, FString> MetaData;
+};
+
+/**
+ * Cooked meta-data for a FField, including its nested FField data.
  */
 USTRUCT()
 struct FFieldCookedMetaDataStore
@@ -38,9 +81,16 @@ public:
 	COREUOBJECT_API void CacheMetaData(const FField* SourceField);
 	COREUOBJECT_API void ApplyMetaData(FField* TargetField) const;
 
+protected:
+	void CacheFieldMetaDataInternal(const FField* SourceField, TMap<FName, FString>& TargetFieldMetaData, FFieldCookedMetaDataKey& SubFieldMapKey);
+	void ApplyFieldMetaDataInternal(FField* TargetField, const TMap<FName, FString>& SourceFieldMetaData, FFieldCookedMetaDataKey& SubFieldMapKey) const;
+
 private:
 	UPROPERTY()
 	TMap<FName, FString> FieldMetaData;
+
+	UPROPERTY()
+	TMap<FFieldCookedMetaDataKey, FFieldCookedMetaDataValue> SubFieldMetaData;
 };
 
 /**
