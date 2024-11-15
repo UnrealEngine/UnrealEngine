@@ -18,6 +18,8 @@ enum class EColorBlockAlphaDisplayMode : uint8
 	Combined,
 	// The color block is split into in half. The left half draws the color with opacity and the right half draws without any opacity
 	Separate,
+	// The color block is split into in half. The left half draws the color without any opacity and the right half draws with opacity
+	SeparateReverse,
 	// Alpha is omitted from display
 	Ignore,
 };
