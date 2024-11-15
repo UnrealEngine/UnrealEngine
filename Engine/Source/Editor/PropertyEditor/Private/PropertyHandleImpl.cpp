@@ -5373,13 +5373,17 @@ FPropertyAccess::Result FPropertyHandleOptional::SetOptionalValue(FProperty* New
 			OptionalProperty->SetValueProperty(NewProperty);
 		}
 
+		// TODO: This should be re-worked to leverage using 'import_text' instead of directly setting new values as we are duplicating logic somewhat here (non-trivial task)
 		FProperty* ValueProperty = OptionalProperty->GetValueProperty();
 		if (ValueProperty && NewObjectClass)
 		{
-			if (FClassProperty* ClassProperty = CastField<FClassProperty>(ValueProperty))
+			if (ValueProperty->IsA(FClassProperty::StaticClass()) || ValueProperty->IsA(FSoftClassProperty::StaticClass()))
 			{
-				void* ClassPropertyValuePtr = ClassProperty->ContainerPtrToValuePtr<void>(Addr);
-				ClassProperty->SetObjectPropertyValue(ClassPropertyValuePtr, const_cast<UClass*>(NewObjectClass));
+				if (FObjectPropertyBase* ClassProperty = CastField<FObjectPropertyBase>(ValueProperty))
+				{
+					void* ClassPropertyValuePtr = ClassProperty->ContainerPtrToValuePtr<void>(Addr);
+					ClassProperty->SetObjectPropertyValue(ClassPropertyValuePtr, const_cast<UClass*>(NewObjectClass));
+				}
 			}
 			else if (NewObjectClass->HasAnyClassFlags(EClassFlags::CLASS_Abstract))
 			{
@@ -5402,7 +5406,7 @@ FPropertyAccess::Result FPropertyHandleOptional::SetOptionalValue(FProperty* New
 				UObject* Obj = NewObject<UObject>(Outer, NewObjectClass);
 				if (Obj)
 				{
-					if (FObjectProperty* ObjectProperty = CastField<FObjectProperty>(ValueProperty))
+					if (FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(ValueProperty))
 					{
 						void* ObjectPropertyValuePtr = ObjectProperty->ContainerPtrToValuePtr<void>(Addr);
 						ObjectProperty->SetObjectPropertyValue(ObjectPropertyValuePtr, Obj);

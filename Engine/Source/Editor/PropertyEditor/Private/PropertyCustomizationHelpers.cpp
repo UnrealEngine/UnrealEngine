@@ -241,26 +241,25 @@ namespace PropertyCustomizationHelpers
 		const UClass* RequiredInterface = nullptr;
 		const UClass* SelectedClass = nullptr;
 
-		if (const FClassProperty* ClassProperty = CastField<FClassProperty>(ValueProperty))
-		{
-			MetaClass = ClassProperty->MetaClass;
-			RequiredInterface = ClassProperty->GetOwnerProperty()->GetClassMetaData(TEXT("MustImplement"));
-		}
-		else if(const FInterfaceProperty* InterfaceProperty = CastField<FInterfaceProperty>(ValueProperty))
+		if(const FInterfaceProperty* InterfaceProperty = CastField<FInterfaceProperty>(ValueProperty))
 		{
 			RequiredInterface = InterfaceProperty->InterfaceClass;
 		}
-		else if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectProperty>(ValueProperty))
+		else if (ValueProperty->IsA(FClassProperty::StaticClass()) || ValueProperty->IsA(FSoftClassProperty::StaticClass()))
 		{
-			MetaClass = ObjectProperty->PropertyClass;
+			MetaClass = ValueProperty->IsA(FClassProperty::StaticClass())
+				? CastFieldChecked<FClassProperty>(ValueProperty)->MetaClass
+				: CastFieldChecked<FSoftClassProperty>(ValueProperty)->MetaClass;
+			RequiredInterface = ValueProperty->GetOwnerProperty()->GetClassMetaData(TEXT("MustImplement"));
+		}
+		else if (ValueProperty->IsA(FObjectProperty::StaticClass()) || ValueProperty->IsA(FSoftObjectProperty::StaticClass()))
+		{
+			MetaClass = ValueProperty->IsA(FObjectProperty::StaticClass())
+				? CastFieldChecked<FObjectProperty>(ValueProperty)->PropertyClass
+				: CastFieldChecked<FSoftObjectProperty>(ValueProperty)->PropertyClass;
 
 			// Verse generated interfaces are not fully supported yet, for now they are stored in FObjectProperty metadata
-			RequiredInterface = ObjectProperty->GetOwnerProperty()->GetClassMetaData(TEXT("ObjectMustImplement"));
-
-			if (!RequiredInterface && ObjectProperty->PropertyClass->HasAnyClassFlags(EClassFlags::CLASS_Interface))
-			{
-				RequiredInterface = ObjectProperty->PropertyClass;
-			}
+			RequiredInterface = ValueProperty->GetOwnerProperty()->GetClassMetaData(TEXT("ObjectMustImplement"));
 		}
 
 		TWeakPtr<FPropertyNode> WeakPropertyNode = PropertyNode;
