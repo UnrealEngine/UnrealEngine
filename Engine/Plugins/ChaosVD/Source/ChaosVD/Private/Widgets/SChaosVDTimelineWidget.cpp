@@ -173,7 +173,7 @@ void SChaosVDTimelineWidget::SetCurrentTimelineFrame(float FrameNumber, EChaosVD
 	{
 		if (EnumHasAnyFlags(Options, EChaosVDSetTimelineFrameFlags::BroadcastChange))
 		{
-			FrameChangedDelegate.ExecuteIfBound(FrameNumber);
+			FrameChangedDelegate.ExecuteIfBound(static_cast<int32>(FrameNumber));
 		}
 	}
 }
@@ -188,7 +188,7 @@ void SChaosVDTimelineWidget::Tick(const FGeometry& AllottedGeometry, const doubl
 		const int32 CurrentMaxFrames = GetCurrentMaxFrames();
 		if (!FMath::IsNearlyEqual(TimelineSlider->GetMinValue(), CurrentMinFrames) || !FMath::IsNearlyEqual(TimelineSlider->GetMaxValue(), CurrentMaxFrames))
 		{
-			TimelineSlider->SetMinAndMaxValues(CurrentMinFrames, CurrentMaxFrames);
+			TimelineSlider->SetMinAndMaxValues(static_cast<float>(CurrentMinFrames), static_cast<float>(CurrentMaxFrames));
 		}
 	}
 }

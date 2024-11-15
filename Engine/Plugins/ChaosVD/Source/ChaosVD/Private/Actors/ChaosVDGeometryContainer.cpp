@@ -20,7 +20,7 @@ void AChaosVDGeometryContainer::CleanUp()
 	GetComponents<UMeshComponent>(ComponentsToDestroy);
 
 	constexpr float AmountOfWork = 1.0f;
-	const float PercentagePerElement = 1.0f / ComponentsToDestroy.Num();
+	const float PercentagePerElement = 1.0f / static_cast<float>(ComponentsToDestroy.Num());
 
 	FScopedSlowTask CleaningDataSlowTask(AmountOfWork, NSLOCTEXT("ChaosVisualDebugger", "CleaningupGeometryData", "Clearing Geoemtry Data ..."));
 	CleaningDataSlowTask.MakeDialog();

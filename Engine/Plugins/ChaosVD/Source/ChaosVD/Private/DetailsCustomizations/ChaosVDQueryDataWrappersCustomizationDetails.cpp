@@ -246,7 +246,7 @@ void FChaosVDCollisionObjectParamsCustomization::CustomizeChildren(TSharedRef<IP
 		[
 			SNew(SBox)
 			.IsEnabled(bIsEditable)
-			.WidthOverride(50)
+			.WidthOverride(50.0f)
 			.Content()
 			[
 				SNew(SCheckBox)

@@ -98,7 +98,7 @@ void SChaosVDEnumFlagsMenu<TEnum>::Construct(const FArguments& InArgs)
 
 	for (int32 EnumValueIndex = 0; EnumValueIndex < EnumValuesCount ; EnumValueIndex++)
 	{
-		const int32 Value = Enum->GetValueByIndex(EnumValueIndex);
+		const int64 Value =Enum->GetValueByIndex(EnumValueIndex);
 		const int32 Index = EnumValueIndex;
 		const bool bIsHidden = Enum->HasMetaData(TEXT("Hidden"), Index);
 		if (Value >= 0 && !bIsHidden)

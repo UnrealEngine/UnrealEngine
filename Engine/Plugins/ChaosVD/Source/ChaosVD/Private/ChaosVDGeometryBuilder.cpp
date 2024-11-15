@@ -269,7 +269,7 @@ void FChaosVDGeometryBuilder::DeInitialize()
 
 	constexpr float MaxAmountOfWork = 1.0f;
 	const int32 WorkRemaining = GeometryBeingGeneratedByKey.Num() + StaticMeshCacheMap.Num();
-	const float PercentagePerElement = 1.0f / WorkRemaining;
+	const float PercentagePerElement = 1.0f / static_cast<float>(WorkRemaining);
 
 	FScopedSlowTask CleaningGeometrySlowTask(MaxAmountOfWork, NSLOCTEXT("ChaosVisualDebugger", "DeInitializeGeometrybuilderSlowTask", "Deinitialiing GeometryBuilder"));
 
@@ -682,8 +682,8 @@ TSharedPtr<UE::Geometry::FMeshShapeGenerator> FChaosVDGeometryBuilder::CreateMes
 			{
 				TSharedPtr<UE::Geometry::FSphereGenerator> SphereGen = MakeShared<UE::Geometry::FSphereGenerator>();
 				SphereGen->Radius = Sphere->GetRadiusf();
-				SphereGen->NumTheta = 25 * SimpleShapesComplexityFactor;
-				SphereGen->NumPhi = 25 * SimpleShapesComplexityFactor;
+				SphereGen->NumTheta = static_cast<int32>(25 * SimpleShapesComplexityFactor);
+				SphereGen->NumPhi =  static_cast<int32>(25 * SimpleShapesComplexityFactor);
 				SphereGen->bPolygroupPerQuad = false;
 
 				return SphereGen;	
@@ -710,8 +710,8 @@ TSharedPtr<UE::Geometry::FMeshShapeGenerator> FChaosVDGeometryBuilder::CreateMes
 				TSharedPtr<UE::Geometry::FCapsuleGenerator> CapsuleGenerator = MakeShared<UE::Geometry::FCapsuleGenerator>();
 				CapsuleGenerator->Radius = FMath::Max(FMathf::ZeroTolerance, Capsule->GetRadiusf());
 				CapsuleGenerator->SegmentLength = FMath::Max(FMathf::ZeroTolerance, Capsule->GetSegment().GetLength());
-				CapsuleGenerator->NumHemisphereArcSteps = 12 * SimpleShapesComplexityFactor;
-				CapsuleGenerator->NumCircleSteps = 12 * SimpleShapesComplexityFactor;
+				CapsuleGenerator->NumHemisphereArcSteps = static_cast<int32>(12 * SimpleShapesComplexityFactor);
+				CapsuleGenerator->NumCircleSteps = static_cast<int32>(12 * SimpleShapesComplexityFactor);
 
 				return CapsuleGenerator;
 			}

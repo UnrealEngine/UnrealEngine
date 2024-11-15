@@ -46,7 +46,7 @@ public:
 
 	/** Scale to apply to the Linear Impulse vector before draw it. */
 	UPROPERTY(EditAnywhere, config, Category=DebugDraw)
-	float LinearImpulseScale = 0.001;
+	float LinearImpulseScale = 0.001f;
 
 	/** Scale to apply to the Angular Impulse vector before draw it. */
 	UPROPERTY(EditAnywhere, config, Category=DebugDraw)

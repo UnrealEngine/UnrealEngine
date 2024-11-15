@@ -206,7 +206,7 @@ void AChaosVDSolverInfoActor::SetIsTemporarilyHiddenInEditor(bool bIsHidden)
 		Super::SetIsTemporarilyHiddenInEditor(bIsHidden);
 
 		constexpr float AmountOfWork = 1.0f;
-		const float PercentagePerElement = 1.0f / SolverParticlesByID.Num();
+		const float PercentagePerElement = 1.0f / static_cast<float>(SolverParticlesByID.Num());
 
 		FScopedSlowTask VisibilityUpdateProgress(AmountOfWork, LOCTEXT("UpdatingParticlesVisisibility", "Updating Particles Visibility ..."));
 		VisibilityUpdateProgress.MakeDialog();
@@ -247,7 +247,7 @@ void AChaosVDSolverInfoActor::Destroyed()
 	if (SolverParticlesByID.Num() > 0)
 	{
 		constexpr float AmountOfWork = 1.0f;
-		const float PercentagePerElement = 1.0f / SolverParticlesByID.Num();
+		const float PercentagePerElement = 1.0f / static_cast<float>(SolverParticlesByID.Num());
 
 		FScopedSlowTask CleaningParticleDataSlowTask(AmountOfWork, LOCTEXT("CleaningParticleDataMessage", "Cleaning Up Particle Data ..."));
 		CleaningParticleDataSlowTask.MakeDialog();

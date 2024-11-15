@@ -169,7 +169,7 @@ FColor FChaosDebugDrawColorsByClientServer::GetColorFromState(bool bIsServer, EC
 		return GetColorAtIntensity(bIsServer ? ServerBaseColor : ClientBaseColor, StaticStateIntensity);
 	}
 
-	const float Intensity = IntensityFactor * static_cast<int32>(State);
+	const float Intensity = IntensityFactor * static_cast<float>(State);
 	return GetColorAtIntensity(bIsServer ? ServerBaseColor : ClientBaseColor, Intensity);
 }
 

@@ -286,7 +286,7 @@ void FChaosVDJointConstraintsDataComponentVisualizer::DrawJointConstraint(const 
 
 	// Create a sphere containing the two particle positions to use as a pseudo bounds to determine if we should draw this joint data
 	FVector DiameterSphereViewVector = ParticleData1->ParticlePositionRotation.MX - ParticleData0->ParticlePositionRotation.MX;
-	float ViewRadius = DiameterSphereViewVector.Size() * 0.5f;
+	float ViewRadius = static_cast<float>(DiameterSphereViewVector.Size() * 0.5f);
 	FVector MiddleViewPoint = ParticleData0->ParticlePositionRotation.MX + DiameterSphereViewVector.GetSafeNormal() * ViewRadius;
 
 	bool bCurrentViewContainsBothLocations = View->ViewFrustum.IntersectSphere(MiddleViewPoint, ViewRadius);

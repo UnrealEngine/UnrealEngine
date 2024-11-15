@@ -185,8 +185,8 @@ void FChaosVDCharacterGroundConstraintDataComponentVisualizer::DrawConstraint(co
 	const FVector CharacterPos = CharacterParticleData->ParticlePositionRotation.MX;
 	const FVector UpDir = InConstraintData.Settings.VerticalAxis;
 
-	const float GroundDistance = InConstraintData.Data.GroundDistance;
-	const float TargetHeight = InConstraintData.Settings.TargetHeight;
+	const double GroundDistance = InConstraintData.Data.GroundDistance;
+	const double TargetHeight = InConstraintData.Settings.TargetHeight;
 
 	// TODO: The target data is valid for pre-sim positions and the force/torque for post sim
 	// but we don't have a way of differentiating here which state the particle is in so just draw

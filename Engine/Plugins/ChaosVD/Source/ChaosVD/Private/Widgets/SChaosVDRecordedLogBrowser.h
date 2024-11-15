@@ -254,7 +254,7 @@ private:
 	TArray<TSharedPtr<FChaosVDLogViewListItem>> SelectedLogItems;
 
 	TArray<TSharedPtr<FChaosVDCachedLogItemEntry>> CachedReadLogData;
-	TMap<int32, TSharedPtr<FChaosVDLogViewListItem>> CachedLogItemsByID;
+	TMap<uint64, TSharedPtr<FChaosVDLogViewListItem>> CachedLogItemsByID;
 	TMap<FName, FCategorizedItemsContainer> CachedLogItemsByCategory;
 
 	TSharedPtr<FChaosVDLogInFlightFilteringTaskWrapper> CurrentFilteringTask;

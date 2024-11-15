@@ -353,7 +353,7 @@ void SChaosVDPlaybackViewport::SetCurrentTargetFrameRateOverride(int32 NewTarget
 {
 	if (TSharedPtr<FChaosVDPlaybackController> PlaybackControllerPtr = PlaybackController.Pin())
 	{
-		PlaybackControllerPtr->SetFrameRateOverride(NewTarget);
+		PlaybackControllerPtr->SetFrameRateOverride(static_cast<float>(NewTarget));
 	}
 }
 

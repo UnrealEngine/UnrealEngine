@@ -863,7 +863,7 @@ int32 FChaosVDPlaybackController::GetFrameRateOverride() const
 void FChaosVDPlaybackController::SetFrameRateOverride(float NewFrameRateOverride)
 {
 	constexpr int32 MinimumFrameRateOverride = 1;
-	CurrentFrameRateOverride = (NewFrameRateOverride >= MinimumFrameRateOverride) ? NewFrameRateOverride : InvalidFrameRateOverride;
+	CurrentFrameRateOverride = (NewFrameRateOverride >= MinimumFrameRateOverride) ? static_cast<int32>(NewFrameRateOverride) : InvalidFrameRateOverride;
 }
 
 float FChaosVDPlaybackController::GetFrameTimeForTrack(EChaosVDTrackType TrackType, int32 TrackID, const TSharedRef<const FChaosVDTrackInfo>& InTrackInfo) const
@@ -884,7 +884,7 @@ float FChaosVDPlaybackController::GetFrameTimeForTrack(EChaosVDTrackType TrackTy
 				{
 					if (const FChaosVDSolverFrameData* FrameData = LoadedRecording->GetSolverFrameData_AssumesLocked(TrackID, InTrackInfo->CurrentFrame))
 					{
-						CurrentTargetFrameTime = FrameData->GetFrameTime();
+						CurrentTargetFrameTime = static_cast<float>(FrameData->GetFrameTime());
 					}
 					break;
 				}
@@ -892,7 +892,7 @@ float FChaosVDPlaybackController::GetFrameTimeForTrack(EChaosVDTrackType TrackTy
 				{
 					if (const FChaosVDGameFrameData* FrameData = LoadedRecording->GetGameFrameData_AssumesLocked(InTrackInfo->CurrentFrame))
 					{
-						CurrentTargetFrameTime = FrameData->GetFrameTime();
+						CurrentTargetFrameTime = static_cast<float>(FrameData->GetFrameTime());
 					}
 
 					break;

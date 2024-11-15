@@ -130,7 +130,7 @@ void FChaosVDShapeDataCustomization::CustomizeChildren(TSharedRef<IPropertyHandl
 	[
 		SNew(SBox)
 		.IsEnabled(bIsEditable)
-		.WidthOverride(50)
+		.WidthOverride(50.0f)
 		.VAlign(VAlign_Center)
 		.Content()
 		[

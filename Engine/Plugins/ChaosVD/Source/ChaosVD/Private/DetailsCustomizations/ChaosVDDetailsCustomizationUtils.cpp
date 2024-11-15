@@ -276,7 +276,7 @@ void FChaosVDDetailsCustomizationUtils::AddWidgetRowForCheckboxValue(TAttribute<
 	.ValueContent()
 	[
 		SNew(SBox)
-		.WidthOverride(50)
+		.WidthOverride(50.0f)
 		.Content()
 		[
 			SNew(SCheckBox)

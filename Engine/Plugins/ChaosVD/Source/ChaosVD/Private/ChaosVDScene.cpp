@@ -167,7 +167,7 @@ void FChaosVDScene::UpdateFromRecordedStepData(const int32 SolverID, const FChao
 	
 	{
 		constexpr float AmountOfWork = 1.0f;
-		const float PercentagePerElement = 1.0f / InRecordedStepData.RecordedParticlesData.Num();
+		const float PercentagePerElement = 1.0f / static_cast<float>(InRecordedStepData.RecordedParticlesData.Num());
 
 		const FText ProgressBarTitle = FText::Format(FTextFormat(LOCTEXT("ProcessingParticleData", "Processing Particle Data for {0} Solver with ID {1} ...")), FText::FromName(SolverSceneData->GetSolverName()), FText::AsNumber(SolverID));
 		FScopedSlowTask UpdatingSceneSlowTask(AmountOfWork, ProgressBarTitle);
@@ -410,7 +410,7 @@ void FChaosVDScene::CleanUpScene(EChaosVDSceneCleanUpOptions Options)
 	if (AvailableDataContainerActors.Num() > 0)
 	{
 		constexpr float AmountOfWork = 1.0f;
-		const float PercentagePerElement = 1.0f / AvailableDataContainerActors.Num();
+		const float PercentagePerElement = 1.0f / static_cast<float>(AvailableDataContainerActors.Num());
 
 		FScopedSlowTask CleaningSceneSlowTask(AmountOfWork, LOCTEXT("CleaningupSceneSolverMessage", "Clearing Solver Data ..."));
 		CleaningSceneSlowTask.MakeDialog();

@@ -258,7 +258,7 @@ public:
 
 	/** Scale to apply to the Linear Impulse vector before draw it. Unit is g.m/s */
 	UPROPERTY(config, EditAnywhere, Category=DebugDraw)
-	float LinearImpulseScale = 0.001;
+	float LinearImpulseScale = 0.001f;
 
 	/** Scale to apply to the Angular Impulse vector before draw it. Unit is g.m2/s */
 	UPROPERTY(config, EditAnywhere, Category=DebugDraw)

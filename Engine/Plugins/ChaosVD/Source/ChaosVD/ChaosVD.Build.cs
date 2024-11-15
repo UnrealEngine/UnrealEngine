@@ -53,6 +53,8 @@ public class ChaosVD : ModuleRules
 			}
 			);
 
+		UnsafeTypeCastWarningLevel = WarningLevel.Error;
+
 		SetupModulePhysicsSupport(Target);
 	}
 }

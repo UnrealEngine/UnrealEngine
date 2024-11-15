@@ -53,7 +53,7 @@ void FChaosVDDebugDrawUtils::DrawArrowVector(FPrimitiveDrawInterface* PDI, const
 	const float ProportionalArrowSize = MaxTipOfArrowSize * (ArrowLength / MaxVectorSizeForArrow);
 	const float ArrowSize = FMath::Clamp(ProportionalArrowSize, MinTipOfArrowSize, MaxTipOfArrowSize);
 	
-	DrawDirectionalArrow(PDI, ArrowTransformMatrix, Color, ArrowLength, ArrowSize, DepthPriority, Thickness);
+	DrawDirectionalArrow(PDI, ArrowTransformMatrix, Color, ArrowLength, ArrowSize, static_cast<uint8>(DepthPriority), Thickness);
 
 	IncreaseDebugDrawLineCounter();
 
@@ -82,7 +82,7 @@ void FChaosVDDebugDrawUtils::DrawPoint(FPrimitiveDrawInterface* PDI, const FVect
 		return;
 	}
 
-	PDI->DrawPoint(Location, Color, Size, DepthPriority);
+	PDI->DrawPoint(Location, Color, Size, static_cast<uint8>(DepthPriority));
 
 	if (!InDebugText.IsEmpty())
 	{
@@ -138,16 +138,17 @@ void FChaosVDDebugDrawUtils::DrawCircle(FPrimitiveDrawInterface* PDI, const FVec
 
 	// Need at least 2 sides
 	Segments = FMath::Max(Segments, 2);
-	const float	AngleDelta = 2.0f * UE_PI / Segments;
+	const float	AngleDelta = 2.0f * UE_PI / static_cast<float>(Segments);
 	FVector	LastVertex = Origin + XAxis * Radius;
 
-	PDI->AddReserveLines(DepthPriority, Segments, false, Thickness > SMALL_NUMBER);
+	PDI->AddReserveLines(static_cast<uint8>(DepthPriority), Segments, false, Thickness > SMALL_NUMBER);
 
 	for (int32 SideIndex = 0; SideIndex < Segments; SideIndex++)
 	{
-		const FVector Vertex = Origin + (XAxis * FMath::Cos(AngleDelta * (SideIndex + 1)) + YAxis * FMath::Sin(AngleDelta * (SideIndex + 1))) * Radius;
+		const float NextSideIndex = static_cast<float>(SideIndex + 1);
+		const FVector Vertex = Origin + (XAxis * FMath::Cos(AngleDelta * NextSideIndex) + YAxis * FMath::Sin(AngleDelta * NextSideIndex)) * Radius;
 
-		PDI->DrawLine(LastVertex, Vertex, Color, DepthPriority, Thickness, DepthBias, bScreenSpace);
+		PDI->DrawLine(LastVertex, Vertex, Color, static_cast<uint8>(DepthPriority), Thickness, DepthBias, bScreenSpace);
 
 		LastVertex = Vertex;
 	}
@@ -172,7 +173,7 @@ void FChaosVDDebugDrawUtils::DrawBox(FPrimitiveDrawInterface* PDI, const FVector
 
 	constexpr int32 MaxBoxLines = 12;
 	
-	PDI->AddReserveLines(DepthPriority, MaxBoxLines, false, Thickness > SMALL_NUMBER);
+	PDI->AddReserveLines(static_cast<uint8>(DepthPriority), MaxBoxLines, false, Thickness > SMALL_NUMBER);
 
 	// Array for direction offsets for the start/end point of each line
 	static TPair<FVector, FVector> VertexOffsetDirectionFromOrigin[MaxBoxLines] =
@@ -199,7 +200,7 @@ void FChaosVDDebugDrawUtils::DrawBox(FPrimitiveDrawInterface* PDI, const FVector
 		FVector LineStart = InTransform.TransformPosition(InExtents * VertexOffsetDirectionFromOrigin[BoxLineIndex].Key);
 		FVector LineEnd = InTransform.TransformPosition(InExtents * VertexOffsetDirectionFromOrigin[BoxLineIndex].Value);
 
-		PDI->DrawLine(LineStart, LineEnd, InColor, DepthPriority, Thickness,DepthBias, bScreenSpace);
+		PDI->DrawLine(LineStart, LineEnd, InColor, static_cast<uint8>(DepthPriority), Thickness,DepthBias, bScreenSpace);
 	}
 	
 	if (!InDebugText.IsEmpty())
@@ -223,7 +224,7 @@ void FChaosVDDebugDrawUtils::DrawLine(FPrimitiveDrawInterface* PDI, const FVecto
 	constexpr float DepthBias = 0.0f;
 	const bool bScreenSpace = Thickness > 0;
 
-	PDI->DrawLine(InStartPosition, InEndPosition, InColor, DepthPriority, Thickness, DepthBias, bScreenSpace);
+	PDI->DrawLine(InStartPosition, InEndPosition, InColor, static_cast<uint8>(DepthPriority), Thickness, DepthBias, bScreenSpace);
 
 	IncreaseDebugDrawLineCounter();
 
@@ -290,7 +291,7 @@ void FChaosVDDebugDrawUtils::DrawImplicitObject(FPrimitiveDrawInterface* PDI, co
 		GeometryGenerator->AdjustedTransformForImplicit(ImplicitObject, ExtractedTransform);
 		MeshGenerator->Generate();
 
-		PDI->AddReserveLines(DepthPriority, MeshGenerator->Triangles.Num() * 3, false, Thickness > SMALL_NUMBER);
+		PDI->AddReserveLines(static_cast<uint8>(DepthPriority), MeshGenerator->Triangles.Num() * 3, false, Thickness > SMALL_NUMBER);
 
 		for (const UE::Geometry::FIndex3i& Triangle : MeshGenerator->Triangles)
 		{
@@ -317,12 +318,12 @@ void FChaosVDDebugDrawUtils::DrawSphere(FPrimitiveDrawInterface* PDI, const FVec
 	// Need at least 4 segments
 	Segments = FMath::Max(Segments, 4);
 
-	const float AngleInc = 2.f * UE_PI / Segments;
+	const float AngleInc = 2.f * UE_PI / static_cast<float>(Segments);
 	int32 NumSegmentsY = Segments;
 	float Latitude = AngleInc;
 	float SinY1 = 0.0f, CosY1 = 1.0f;
 
-	PDI->AddReserveLines(DepthPriority, NumSegmentsY * Segments * 2, false, Thickness > SMALL_NUMBER);
+	PDI->AddReserveLines(static_cast<uint8>(DepthPriority), NumSegmentsY * Segments * 2, false, Thickness > SMALL_NUMBER);
 	while (NumSegmentsY--)
 	{
 		const float SinY2 = FMath::Sin(Latitude);
