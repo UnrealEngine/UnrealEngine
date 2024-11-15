@@ -1067,7 +1067,7 @@ void UMoverNetworkPhysicsLiaisonComponent::OnPreSimulate_Internal(const FPhysics
 		}
 		else
 		{
-			CharacterParticle->SetW(Remainder.Quaternion().ToRotationVector() / TickParams.DeltaTimeSeconds);
+			CharacterParticle->SetW(FMath::DegreesToRadians(Remainder).Quaternion().ToRotationVector() / TickParams.DeltaTimeSeconds);
 		}
 	}
 
