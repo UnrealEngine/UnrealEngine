@@ -1179,7 +1179,7 @@ namespace HordeServer.Agents
 			while (document != null)
 			{
 				List<UpdateDefinition<AgentDocument>> updates = new List<UpdateDefinition<AgentDocument>>();
-				GetNewLeaseUpdates(document, options.Payload.ToByteArray(), updates);
+				GetNewLeaseUpdates(document, Any.Pack(options.Payload).ToByteArray(), updates);
 
 				if (updates.Count == 0)
 				{

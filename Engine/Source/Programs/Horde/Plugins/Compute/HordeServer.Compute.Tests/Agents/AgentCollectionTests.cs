@@ -1,12 +1,17 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+extern alias HordeAgent;
+using EpicGames.Horde;
 using EpicGames.Horde.Agents;
 using EpicGames.Horde.Agents.Leases;
 using EpicGames.Horde.Agents.Pools;
 using Google.Protobuf.WellKnownTypes;
+using HordeAgent::HordeCommon.Rpc.Tasks;
 using HordeCommon.Rpc;
 using HordeCommon.Rpc.Messages;
 using HordeServer.Agents;
+using System.Security.Cryptography;
+using Google.Protobuf;
 
 namespace HordeServer.Tests.Agents;
 
@@ -167,7 +172,50 @@ public class AgentCollectionTests : ComputeTestSetup
 		Assert.AreEqual(1, leases.Length);
 		Assert.IsTrue(leases.Contains(_lease1.Id));
 	}
+	
+	[TestMethod]
+	public async Task UpgradeAttemptCount_ShouldTrackUpgradeHistory_Async()
+	{
+		const string CurrentVersion = "v1";
+		const string NewVersion = "v2";
+		
+		// First failing upgrade attempt to v2
+		IAgent? agent = await CreateSessionAsync(_agent, CurrentVersion);
+		agent = await CreateLeaseAsync(agent!, new UpgradeTask { SoftwareId = NewVersion });
+		Assert.AreEqual(CurrentVersion, agent!.Version);
+		Assert.AreEqual(NewVersion, agent.LastUpgradeVersion);
+		Assert.AreEqual(1, agent.UpgradeAttemptCount);
+		agent = await agent.TryTerminateSessionAsync();
+		Assert.IsNotNull(agent);
+		
+		// Second failing upgrade attempt to v2
+		agent = await CreateSessionAsync(agent, CurrentVersion);
+		agent = await CreateLeaseAsync(agent!, new UpgradeTask { SoftwareId = NewVersion });
+		Assert.AreEqual(CurrentVersion, agent!.Version);
+		Assert.AreEqual(NewVersion, agent.LastUpgradeVersion);
+		Assert.AreEqual(2, agent.UpgradeAttemptCount);
+		agent = await agent.TryTerminateSessionAsync();
+		Assert.IsNotNull(agent);
 
+		// Successful upgrade
+		agent = await CreateSessionAsync(agent, NewVersion);
+		Assert.AreEqual(NewVersion, agent!.Version);
+		Assert.AreEqual(NewVersion, agent.LastUpgradeVersion);
+		Assert.IsNull(agent.UpgradeAttemptCount);
+	}
+	
+	private static Task<IAgent?> CreateSessionAsync(IAgent agent, string? version = null)
+	{
+		return agent.TryCreateSessionAsync(new CreateSessionOptions(new RpcAgentCapabilities(), Array.Empty<PoolId>(), version));
+	}
+	
+	private static Task<IAgent?> CreateLeaseAsync(IAgent agent, IMessage? payload = null)
+	{
+		LeaseId leaseId = new (new BinaryId(RandomNumberGenerator.GetBytes(12)));
+		CreateLeaseOptions lease = new(leaseId, null, "lease", null, null, null, null, false, payload ?? new Empty());
+		return agent.TryCreateLeaseAsync(lease);
+	}
+	
 	[TestMethod]
 	public async Task CancelLeaseAsync()
 	{
