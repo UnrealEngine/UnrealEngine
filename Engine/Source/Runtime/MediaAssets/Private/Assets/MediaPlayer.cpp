@@ -796,6 +796,16 @@ bool UMediaPlayer::Seek(const FTimespan& Time)
 	return PlayerFacade->Seek(Time);
 }
 
+bool UMediaPlayer::Scrub(const FTimespan& Time)
+{
+	if (PlayerFacade->IsSeeking())
+	{
+		UE_LOG(LogMediaAssets, VeryVerbose, TEXT("%s.Scrub %s"), *GetFName().ToString(), *Time.ToString(TEXT("%h:%m:%s.%t")));
+		PlayerFacade->SetNextSeek(Time);
+		return true;	// todo: add a failed seek event?
+	}
+	return Seek(Time);
+}
 
 bool UMediaPlayer::SelectTrack(EMediaPlayerTrack TrackType, int32 TrackIndex)
 {

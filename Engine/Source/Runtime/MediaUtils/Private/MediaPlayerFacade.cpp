@@ -1139,6 +1139,7 @@ bool FMediaPlayerFacade::ContinueOpen(IMediaPlayerLifecycleManagerDelegate::ICon
 
 		NextEstVideoTimeAtFrameStart.Invalidate();
 		SeekTargetTime.Invalidate();
+		NextSeekTime.Reset();
 		SeekIndex = 0;
 	}
 
@@ -1183,6 +1184,8 @@ void FMediaPlayerFacade::QueryCacheState(EMediaTrackType TrackType, EMediaCacheS
 
 bool FMediaPlayerFacade::Seek(const FTimespan& InTime)
 {
+	NextSeekTime.Reset();
+
 	auto CurrentPlayer = Player;
 
 	if (!CurrentPlayer.IsValid())
@@ -1241,6 +1244,19 @@ bool FMediaPlayerFacade::Seek(const FTimespan& InTime)
 	return true;
 }
 
+bool FMediaPlayerFacade::IsSeeking() const
+{
+	// Code inspection notes:
+	// - Usually protected by LastTimeValuesCS, but sometimes CriticalSection (or both interlocked).
+	// - GetCurrentPlaybackTimeRange reads it outside of a scope lock.
+	FScopeLock Lock(&LastTimeValuesCS);
+	return SeekTargetTime.IsValid();
+}
+
+void FMediaPlayerFacade::SetNextSeek(const FTimespan& InTime)
+{
+	NextSeekTime = InTime;
+}
 
 void FMediaPlayerFacade::SetBlockOnTime(const FTimespan& Time)
 {
@@ -2414,6 +2430,8 @@ void FMediaPlayerFacade::TickOutput(FTimespan DeltaTime, FTimespan /*Timecode*/)
 	}
 
 	Cache->Tick(DeltaTime, CurrentRate, GetTime());
+
+	ExecuteNextSeek();
 }
 
 
@@ -2581,6 +2599,16 @@ void FMediaPlayerFacade::UpdateSeekStatus(const FMediaTimeStamp* pCheckTimeStamp
 	}
 }
 
+void FMediaPlayerFacade::ExecuteNextSeek()
+{
+	if (NextSeekTime.IsSet() && !IsSeeking())
+	{
+		if (!Seek(NextSeekTime.GetValue()))
+		{
+			// todo: signal error for failed seek.
+		}
+	}
+}
 
 void FMediaPlayerFacade::MonitorAudioEnablement()
 {
@@ -3652,6 +3680,7 @@ void FMediaPlayerFacade::ReInit()
 		NextEstVideoTimeAtFrameStart.Invalidate();
 		MostRecentlyDeliveredVideoFrameTimecode.Reset();
 		SeekTargetTime.Invalidate();
+		NextSeekTime.Reset();
 		SeekIndex = 0;
 	}
 }

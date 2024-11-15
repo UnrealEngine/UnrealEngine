@@ -44,8 +44,8 @@ namespace FMediaSectionBaseMediaUtils
 				&& ActivePlayerOptions.GetValue().InternalCustomOptions.Contains(MediaPlayerOptionValues::ImgMediaSmartCacheEnabled())
 				&& ActivePlayerOptions.GetValue().InternalCustomOptions.Contains(MediaPlayerOptionValues::ImgMediaSmartCacheTimeToLookAhead()))
 			{
-				FVariant vEnabled = ActivePlayerOptions.GetValue().InternalCustomOptions[MediaPlayerOptionValues::ImgMediaSmartCacheEnabled()];
-				FVariant vTTLA = ActivePlayerOptions.GetValue().InternalCustomOptions[MediaPlayerOptionValues::ImgMediaSmartCacheTimeToLookAhead()];
+				const FVariant vEnabled = ActivePlayerOptions.GetValue().InternalCustomOptions[MediaPlayerOptionValues::ImgMediaSmartCacheEnabled()];
+				const FVariant vTTLA = ActivePlayerOptions.GetValue().InternalCustomOptions[MediaPlayerOptionValues::ImgMediaSmartCacheTimeToLookAhead()];
 				if (vEnabled.GetType() == EVariantTypes::Bool && (vTTLA.GetType() == EVariantTypes::Float || vTTLA.GetType() == EVariantTypes::Double))
 				{
 					cs.bOverride = vEnabled.GetValue<bool>();
@@ -57,7 +57,7 @@ namespace FMediaSectionBaseMediaUtils
 	}
 }
 
-/** Base struct for exectution tokens. */
+/** Base struct for execution tokens. */
 struct FMediaSectionBaseExecutionToken
 	: IMovieSceneExecutionToken
 {
@@ -72,7 +72,7 @@ struct FMediaSectionBaseExecutionToken
 	/**
 	 * Gets the media source from either the proxy binding or the media source.
 	 */
-	UMediaSource* GetMediaSource(IMovieScenePlayer& Player, FMovieSceneSequenceID SequenceID)
+	UMediaSource* GetMediaSource(IMovieScenePlayer& Player, FMovieSceneSequenceID SequenceID) const
 	{
 		return UMovieSceneMediaSection::GetMediaSourceOrProxy(Player, SequenceID,
 			BaseMediaSource, MediaSourceProxy, MediaSourceProxyIndex);
@@ -114,7 +114,7 @@ struct FMediaSectionPreRollExecutionToken
 
 		FMovieSceneMediaData& SectionData = PersistentData.GetSectionData<FMovieSceneMediaData>();
 		UMediaPlayer* MediaPlayer = SectionData.GetMediaPlayer();
-		IMediaPlayerProxyInterface* PlayerProxyInterface = Cast<IMediaPlayerProxyInterface>(SectionData.GetPlayerProxy());
+		const IMediaPlayerProxyInterface* PlayerProxyInterface = Cast<IMediaPlayerProxyInterface>(SectionData.GetPlayerProxy());
 		UMediaSource* MediaSource = GetMediaSource(Player, Operand.SequenceID);
 
 		if (MediaPlayer == nullptr || MediaSource == nullptr)
@@ -142,7 +142,7 @@ struct FMediaSectionPreRollExecutionToken
 			return;
 		}
 
-		bool bMoveToNewTime = Context.GetStatus() != EMovieScenePlayerStatus::Playing || (Context.GetStatus() == EMovieScenePlayerStatus::Playing && Context.HasJumped());
+		const bool bMoveToNewTime = Context.GetStatus() != EMovieScenePlayerStatus::Playing || (Context.GetStatus() == EMovieScenePlayerStatus::Playing && Context.HasJumped());
 		if (bMoveToNewTime)
 		{
 			MediaPlayer->SetRate(0.0f);
@@ -168,6 +168,18 @@ struct FMediaSectionExecutionToken
 		, ProxyTextureBlend(InProxyTextureBlend)
 		, bCanPlayerBeOpen(bInCanPlayerBeOpen)
 	{ }
+
+	static void SeekPlayer(const FMovieSceneContext& InContext, UMediaPlayer* InMediaPlayer, const FTimespan& InMediaTime)
+	{
+		if (InContext.GetStatus() == EMovieScenePlayerStatus::Scrubbing)
+		{
+			InMediaPlayer->Scrub(InMediaTime);
+		}
+		else
+		{
+			InMediaPlayer->Seek(InMediaTime);
+		}
+	}
 
 	virtual void Execute(const FMovieSceneContext& Context, const FMovieSceneEvaluationOperand& Operand, FPersistentEvaluationData& PersistentData, IMovieScenePlayer& Player) override
 	{
@@ -215,7 +227,7 @@ struct FMediaSectionExecutionToken
 		// Check if the cache options have changed mid playback.
 		//const FMediaSourceCacheSettings CurrentCacheSettings = GetBaseMediaSourceOptions().CacheSettings;
 		const FMediaSourceCacheSettings CurrentCacheSettings = FMediaSectionBaseMediaUtils::GetCurrentCacheSettingsFromPlayer(MediaPlayer);
-		bool bCacheSettingsChanged = PlayerProxyInterface ? CurrentCacheSettings != PlayerProxyInterface->GetCacheSettings() : false;
+		const bool bCacheSettingsChanged = PlayerProxyInterface ? CurrentCacheSettings != PlayerProxyInterface->GetCacheSettings() : false;
 
 		// open the media source if necessary
 		if (MediaPlayer->GetUrl().IsEmpty() || bCacheSettingsChanged)
@@ -270,7 +282,7 @@ struct FMediaSectionExecutionToken
 		{
 			if (!MediaPlayer->IsPlaying())
 			{
-				MediaPlayer->Seek(MediaTime);
+				SeekPlayer(Context, MediaPlayer, MediaTime);
 				// Set rate
 				// (note that the DIRECTION is important, but the magnitude is not - as we use blocked playback, the range setup to block on will serve as external clock to the player,
 				//  the direction is taken into account as hint for internal operation of the player)
@@ -286,10 +298,10 @@ struct FMediaSectionExecutionToken
 			{
 				if (Context.HasJumped())
 				{
-					MediaPlayer->Seek(MediaTime);
+					SeekPlayer(Context, MediaPlayer, MediaTime);
 				}
 
-				float CurrentPlayerRate = MediaPlayer->GetRate();
+				const float CurrentPlayerRate = MediaPlayer->GetRate();
 				if (Context.GetDirection() == EPlayDirection::Forwards && CurrentPlayerRate < 0.0f)
 				{
 					if (!MediaPlayer->SetRate(1.0f))
@@ -297,7 +309,7 @@ struct FMediaSectionExecutionToken
 						// Failed to set needed rate. Keep things blocked, as this means the player will still be returning the old rate, we will get here repeatedly
 						// and each time trigger a seek. A potentially very SLOW method of approximating backwards playback, but better
 						// than nothing.
-						MediaPlayer->Seek(MediaTime);
+						SeekPlayer(Context, MediaPlayer, MediaTime);
 					}
 				}
 				else if (Context.GetDirection() == EPlayDirection::Backwards && CurrentPlayerRate > 0.0f)
@@ -307,7 +319,7 @@ struct FMediaSectionExecutionToken
 						// Failed to set needed rate. Keep things blocked, as this means the player will still be returning the old rate, we will get here repeatedly
 						// and each time trigger a seek. A potentially very SLOW method of approximating backwards playback, but better
 						// than nothing.
-						MediaPlayer->Seek(MediaTime);
+						SeekPlayer(Context, MediaPlayer, MediaTime);
 					}
 				}
 			}
@@ -319,7 +331,7 @@ struct FMediaSectionExecutionToken
 				MediaPlayer->SetRate(0.0f);
 			}
 
-			MediaPlayer->Seek(MediaTime);
+			SeekPlayer(Context, MediaPlayer, MediaTime);
 		}
 
 		// Set blocking range / time-range to display

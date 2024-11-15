@@ -372,7 +372,7 @@ public:
 	 * Get the supported playback rates.
 	 *
 	 * @param Unthinned Whether the rates are for unthinned playback.
-	 * @param Will contain the the ranges of supported rates.
+	 * @param OutRates Will contain the the ranges of supported rates.
 	 * @see SetRate, SupportsRate
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|MediaPlayer")
@@ -817,6 +817,25 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category="Media|MediaPlayer")
 	MEDIAASSETS_API bool Seek(const FTimespan& Time);
+
+	/**
+	 * Seeks to the specified playback time as soon as possible.
+	 * 
+	 * If the player is currently seeking, the new seek request will be queued
+	 * and executed as soon as the current one is completed. It will guarantee that
+	 * at least one sample of the previous seek makes it to the sample queue.
+	 * if new seek requests are performed in rapid succession (as in scrubbing),
+	 * the requests are aggregated and only the most recent request will be performed.
+	 * As a result, OnSeekCompleted event is only sent for the request that got performed.
+	 *
+	 * If the player is not currently seeking, Seek will be called immediately.
+	 *
+	 * @param Time The playback time to set.
+	 * @return true on success, false otherwise.
+	 * @see Seek
+	 */
+	UFUNCTION(BlueprintCallable, Category="Media|MediaPlayer")
+	MEDIAASSETS_API bool Scrub(const FTimespan& Time);
 
 	/**
 	 * Select the active track of the given type.
@@ -1281,7 +1300,7 @@ public:
 public:
 	/**
 	 * These are possible common information for use with GetMediaInfo.
-	 * They also decsribe the type of data that will be needed to retrieve the information.
+	 * They also describe the type of data that will be needed to retrieve the information.
 	 */
 	 /** Number of mip map levels in the source. Int32.*/
 	static MEDIAASSETS_API FLazyName MediaInfoNameSourceNumMips;

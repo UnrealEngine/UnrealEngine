@@ -616,6 +616,18 @@ public:
 	MEDIAUTILS_API bool Seek(const FTimespan& Time);
 
 	/**
+	 * A seek has been requested, waiting to receive samples.
+	 * @see Seek
+	 */
+	MEDIAUTILS_API bool IsSeeking() const;
+
+	/**
+	 *	Set seek to be done after current seek is completed.
+	 *	@remark This value is reset if Seek is called directly.
+	 */
+	MEDIAUTILS_API void SetNextSeek(const FTimespan& InTime);
+	
+	/**
 	 * Select the active track of the given type.
 	 *
 	 * The selected track will use its currently active format. Active formats will
@@ -923,6 +935,7 @@ private:
 	MEDIAUTILS_API bool IsVideoSampleStillGood(const TRange<FMediaTimeStamp>& LastSampleTimeRange, const TRange<FMediaTimeStamp>& TimeRange, bool bReverse) const;
 	MEDIAUTILS_API void MonitorAudioEnablement();
 	MEDIAUTILS_API void UpdateSeekStatus(const FMediaTimeStamp* pCheckTimeStamp = nullptr);
+	void ExecuteNextSeek();
 	MEDIAUTILS_API void PreSampleProcessingTimeHandling();
 	MEDIAUTILS_API bool GetCurrentPlaybackTimeRange(TRange<FMediaTimeStamp>& TimeRange, float Rate, FTimespan DeltaTime, bool bPurgeSampleRelated) const;
 	MEDIAUTILS_API void PostSampleProcessingTimeHandling(FTimespan DeltaTime);
@@ -1083,6 +1096,9 @@ private:
 	/** Timestamp of seek target location if seek is pending */
 	FMediaTimeStamp SeekTargetTime;
 
+	/** When multiple consecutive seek are issued while seeking, we keep track of the most recent request. */
+	TOptional<FTimespan> NextSeekTime;
+	
 	/** Current seek index */
 	int32 SeekIndex;
 
