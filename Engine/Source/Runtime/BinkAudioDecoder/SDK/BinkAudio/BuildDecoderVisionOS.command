@@ -23,7 +23,7 @@ mkdir $BUILD_LOCATION/visionos/sim
 
 SIM_ARGS_ARM64=(
 	-arch arm64
-	--target=arm-apple-xros1
+	--target=arm-apple-xros1-simulator
 	-isysroot /Applications/Xcode.app/Contents/Developer/Platforms/XRSimulator.platform/Developer/SDKs/XRSimulator.sdk
 )
 
