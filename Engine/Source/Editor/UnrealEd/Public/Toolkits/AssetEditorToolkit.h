@@ -495,6 +495,9 @@ protected:
 	/** The base category that tabs are registered to, allows for child classes to register to the same point. */
 	TSharedPtr<FWorkspaceItem> AssetEditorTabsCategory;
 
+	/** What ini file should be used to persist and restore the user's layout. Defaults to GEditorLayoutIni. */
+	FString LayoutIni = GEditorLayoutIni;
+
 private:
 	static UNREALED_API const FName DefaultAssetEditorToolBarName;
 	/** The toolkit standalone host; may be nullptr */

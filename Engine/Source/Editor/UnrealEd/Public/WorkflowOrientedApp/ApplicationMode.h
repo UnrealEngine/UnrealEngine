@@ -37,6 +37,9 @@ protected:
 	/** The workspace menu category for this mode */
 	TSharedPtr<FWorkspaceItem> WorkspaceMenuCategory;
 
+	/** What ini file should be used to persist and restore the user's layout. Defaults to GEditorLayoutIni. */
+	FString LayoutIni = GEditorLayoutIni;
+
 public:
 	UNREALED_API FApplicationMode(FName InModeName);
 
