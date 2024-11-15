@@ -2143,7 +2143,7 @@ enum class EShadowCVarBehavior : uint8
 /**
  * A class that can be used to shadow a CVar, where both are valid to use. To deprecate a CVar, it's suggested to use the FAutoConsoleVariableDeprecated class below
  * 
- * FAutoConsoleVariableShadow ShadowCVar(TEXT("r.newname"), TEXT("r.oldname"));
+ * FAutoConsoleVariableShadow ShadowCVar(TEXT("r.oldname"), TEXT("r.newname"));
  * 
  */
 class FAutoConsoleVariableShadow
@@ -2162,8 +2162,8 @@ public:
  * A class that can be used to deprecate a CVar - rename your existing CVar to the new name, then
  * create a shadow of it with the old name with something like this:
  *
- * FAutoConsoleVariableDeprecated ShadowCVar(TEXT("r.newname"), TEXT("r.oldname"), TEXT("5.5"));
- * FAutoConsoleVariableDeprecated ShadowCVar(TEXT("r.newname"), TEXT("r.oldname"), TEXT("5.5"), EShadowCVarBehavior::Assert);
+ * FAutoConsoleVariableDeprecated ShadowCVar(TEXT("r.oldname"), TEXT("r.newname"), TEXT("5.5"));
+ * FAutoConsoleVariableDeprecated ShadowCVar(TEXT("r.oldname"), TEXT("r.newname"), TEXT("5.5"), EShadowCVarBehavior::Assert);
  *
  */
 class FAutoConsoleVariableDeprecated
