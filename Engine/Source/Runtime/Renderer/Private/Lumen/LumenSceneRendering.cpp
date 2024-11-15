@@ -939,11 +939,16 @@ void FLumenSceneData::ProcessLumenSurfaceCacheRequests(
 #endif
 				{
 					FLumenPageTableEntry& PageTableEntry = GetPageTableEntry(PageTableIndex);
-					const FLumenCard& Card = Cards[PageTableEntry.CardIndex];
-					FLumenMipMapDesc MipMapDesc;
-					Card.GetMipMapDesc(PageTableEntry.ResLevel, MipMapDesc);
-					NumTexelsLeftToRefresh -= MipMapDesc.PageResolution.X * MipMapDesc.PageResolution.Y;
-					NumPagesLeftToRefesh -= 1;
+					check(PageTableEntry.IsMapped());
+
+					if (PageTableEntry.IsMapped())
+					{
+						const FLumenCard& Card = Cards[PageTableEntry.CardIndex];
+						FLumenMipMapDesc MipMapDesc;
+						Card.GetMipMapDesc(PageTableEntry.ResLevel, MipMapDesc);
+						NumTexelsLeftToRefresh -= MipMapDesc.PageResolution.X * MipMapDesc.PageResolution.Y;
+						NumPagesLeftToRefesh -= 1;
+					}
 				}
 
 				if (NumTexelsLeftToRefresh >= 0 && NumPagesLeftToRefesh >= 0)
