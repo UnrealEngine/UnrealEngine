@@ -238,84 +238,71 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	}
 
 	// Checking what the current network type is.
-	// Will pause all downloads if the network type is Cellular
+	// Will pause all downloads if the network type is Cellular without permission
 	private void NetworkTypeCheck()
 	{
-//		boolean ShouldHandleCellular = true;
-//		if (NotificationDescription != null)
-//		{
-//			ShouldHandleCellular = true; //NotificationDescription.ShouldHandleCellular;
-//		}
+		meteredType = checkMetered();
 
-		// This should be handled by the Game thread otherwise
-//		if (!bGameThreadIsActive && ShouldHandleCellular)
+		// check if airplane mode is enabled (may be cause of lost network)
+		bAirplaneMode = checkAirplaneMode();
+
+		if (bGameThreadIsActive)
 		{
-			NetworkConnectivityClient.NetworkTransportType networkType = NetworkChangedManager.getInstance().networkTransportTypeCheck();
-			meteredType = checkMetered();
-
-			// check if network disabled
-			bAirplaneMode = checkAirplaneMode();
-			if (bAirplaneMode)
+			// check status but don't try to affect pause/resume state as game will handle it
+			if (bLostNetwork)
 			{
-				// allow direct ethernet connection in airplane mode
-				if (networkType == NetworkConnectivityClient.NetworkTransportType.ETHERNET)
-				{
-					bAirplaneMode = false;
-				}
-			}
-
-			// Pause all downloads if we lose all network connectivity, airplane mode, or data saver enabled
-			if (bLostNetwork || bAirplaneMode || meteredType == MeteredType.METERED_DATASAVER_ON)
-			{
-				if (!bWaitingForNetwork)
-				{
-					// wait for network to return and pause all downloads
-					bWaitingForNetwork = true;
-					bWaitingForCellularApproval = true;
-					mFetchManager.PauseAllDownloads();
-				}
+				bWaitingForCellularApproval = false;
 				return;
 			}
 
-			// Need permission for using cellular
+			// if we are on cellular we need permission
+			NetworkConnectivityClient.NetworkTransportType networkType = NetworkChangedManager.getInstance().networkTransportTypeCheck();
 			if (networkType == NetworkConnectivityClient.NetworkTransportType.CELLULAR)
 			{
 				// check if we have permission granted
-				boolean allowCell = checkCellularAllowed();
+				if (!checkCellularAllowed())
+				{
+					bWaitingForCellularApproval = true;
+					return;
+				}
 
-				// if not already waiting, check if we have permission
-				if (!bWaitingForCellularApproval)
-				{
-					if (!allowCell)
-					{
-						// no permission so pause and wait for it
-						mFetchManager.PauseAllDownloads();
-						bWaitingForCellularApproval = true;
-					}
-				}
-				else
-				{
-					// see if we got permission
-					if (allowCell)
-					{
-						// permission granted so resume download
-						mFetchManager.ResumeAllDownloads();
-						bWaitingForNetwork = false;
-						bWaitingForCellularApproval = false;
-					}
-				}
 			}
-			else
+
+			// working network and not waiting for cellular
+			bWaitingForCellularApproval = false;
+		}
+		else
+		{
+			// if we lose network connectivity or data saver mode enabled when inactive, pause all downloads
+			if (bLostNetwork || (meteredType == MeteredType.METERED_DATASAVER_ON && !bGameThreadIsActive))
 			{
-				// have a network connection that is not cellular
-				if (bWaitingForNetwork || bWaitingForCellularApproval)
+				// Make sure all downloads are paused (low cost if already paused)
+				mFetchManager.PauseAllDownloads();
+
+				// not waiting for cell if no active network allowing download
+				bWaitingForCellularApproval = false;
+
+				return;
+			}
+
+			// if we are on cellular we need permission
+			NetworkConnectivityClient.NetworkTransportType networkType = NetworkChangedManager.getInstance().networkTransportTypeCheck();
+			if (networkType == NetworkConnectivityClient.NetworkTransportType.CELLULAR)
+			{
+				// check if we have permission granted
+				if (!checkCellularAllowed())
 				{
-					// resume any downloads
-					mFetchManager.ResumeAllDownloads();
-					bWaitingForNetwork = false;
-					bWaitingForCellularApproval = false;
+					// we need to pause and wait for approval (low cost if already paused)
+					mFetchManager.PauseAllDownloads();
+					bWaitingForCellularApproval = true;
+
+					return;
 				}
 			}
+
+			// working network and not blocked so make sure downloads running (low cost if already running)
+			mFetchManager.ResumeAllDownloads();
+			bWaitingForCellularApproval = false;
 		}
 	}
 	
@@ -413,11 +400,11 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		}
 		
 		Notification notification = null;
-		if (bAirplaneMode)
+		if (bAirplaneMode && bLostNetwork)
 		{
 			notification = CreateAirplaneModeNotification(context, Description, pendingNotificationIntent);
 		}
-		else if (meteredType == MeteredType.METERED_DATASAVER_ON)
+		else if (meteredType == MeteredType.METERED_DATASAVER_ON && !bGameThreadIsActive)
 		{
 			notification = CreateDataSaverEnabledNotification(context, Description, pendingNotificationIntent);
 		}
@@ -823,6 +810,8 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	//
 	public void PauseRequest(String RequestID)
 	{
+		Log.debug("@*@ PauseRequest: " + RequestID);
+
 		boolean ShouldHandleCellular = false;
 		if (NotificationDescription != null)
 		{
@@ -831,7 +820,7 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 		if (ShouldHandleCellular)
 		{
 			NetworkConnectivityClient.NetworkTransportType networkType = NetworkChangedManager.getInstance().networkTransportTypeCheck();
-			if (networkType == NetworkConnectivityClient.NetworkTransportType.CELLULAR)
+			if (networkType == NetworkConnectivityClient.NetworkTransportType.CELLULAR && !checkCellularAllowed())
 			{
 				bWaitingForCellularApproval = true;
 			}
@@ -841,6 +830,8 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	
 	public void ResumeRequest(String RequestID)
 	{
+		Log.debug("@*@ ResumeRequest: " + RequestID);
+
 		// When the C++ resumes the request all network issues should be solved
 		bWaitingForCellularApproval = false;
 		mFetchManager.PauseDownload(RequestID, false);
@@ -874,7 +865,6 @@ public class UEDownloadWorker extends UEWorker implements DownloadProgressListen
 	private boolean bLostNetwork = false;
 	private boolean bAirplaneMode = false;
 	private MeteredType meteredType = MeteredType.UNMETERED;
-	private boolean bWaitingForNetwork = false;
 	private boolean bForceStopped = false;
 	private DownloadQueueDescription QueueDescription = null;
 	private volatile boolean bHasEnqueueHappened = false;
