@@ -31,7 +31,7 @@ namespace uba
 		template<typename CharType, typename Func>
 		bool NormalizeString(Logger& logger, const CharType* str, u64 strLen, const Func& func, bool allowPathsWithoutRoot, const tchar* hint, const tchar* hint2 = TC("")) const;
 
-		CasKey NormalizeAndHashFile(Logger& logger, const tchar* filename) const;
+		CasKey NormalizeAndHashFile(Logger& logger, const tchar* filename, bool warnOnFileNotFound = false) const;
 
 		static constexpr u8 RootStartByte = ' ';
 

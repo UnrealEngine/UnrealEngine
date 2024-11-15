@@ -76,12 +76,15 @@ namespace uba
 		return roots[index].path;
 	}
 
-	CasKey RootPaths::NormalizeAndHashFile(Logger& logger, const tchar* filename) const
+	CasKey RootPaths::NormalizeAndHashFile(Logger& logger, const tchar* filename, bool warnOnFileNotFound) const
 	{
 		FileAccessor file(logger, filename);
 		if (!file.OpenMemoryRead(0, false))
+		{
+			if (warnOnFileNotFound)
+				logger.Warning(TC("NormalizeAndHashFile Can't find file %s"), filename);
 			return CasKeyZero;
-
+		}
 		bool wasNormalized = false;
 		CasKeyHasher hasher;
 		auto hashString = [&](const char* str, u64 strLen, u32 rootPos)
