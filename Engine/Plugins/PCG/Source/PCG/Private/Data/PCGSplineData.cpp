@@ -104,6 +104,11 @@ int UPCGSplineData::GetNumSegments() const
 
 FVector::FReal UPCGSplineData::GetSegmentLength(int SegmentIndex) const
 {
+	if (SegmentIndex >= SplineStruct.GetNumberOfSplineSegments() || SegmentIndex < 0)
+	{
+		return 0.0;
+	}
+
 	return SplineStruct.GetDistanceAlongSplineAtSplinePoint(SegmentIndex + 1) - SplineStruct.GetDistanceAlongSplineAtSplinePoint(SegmentIndex);
 }
 
