@@ -30,6 +30,7 @@ namespace UnrealBuildTool.Rules
 				string DteOlbPath;
 				if (TryGetDteOlbPath(out DteOlbPath))
 				{
+					ExtraRootPath = Path.GetDirectoryName(DteOlbPath);
 					TypeLibraries.Add(new TypeLibrary(DteOlbPath, "lcid(\"0\") raw_interfaces_only named_guids", "dte80a.tlh"));
 					PublicDefinitions.Add("WITH_VISUALSTUDIO_DTE=1");
 				}
