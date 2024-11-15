@@ -135,46 +135,6 @@ public:
 };
 
 /**
- * Apply a Geometry Script Mesh Processors to the geometry of selected transforms in a geometry collection
- */
-USTRUCT(meta = (DataflowGeometryCollection))
-struct FApplyMeshProcessorToGeometryCollectionDataflowNode final : public FMeshProcessorDataflowNodeBase
-{
-	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FApplyMeshProcessorToGeometryCollectionDataflowNode, "ApplyGeometryScriptToCollection", "Mesh|Utilities", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
-
-public:
-
-	/** Input/Output mesh */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
-	FManagedArrayCollection Collection;
-
-	/** Selected bones will have geometry script processing applied (if they have geometry). If not connected, all geometry will be processed. */
-	UPROPERTY(meta = (DataflowInput))
-	FDataflowTransformSelection TransformSelection;
-
-	/** Whether the processed mesh will have edges at normal/UV/color seams welded so they are treated as one edge during processing. */
-	UPROPERTY(EditAnywhere, Category = Options)
-	bool bWeldVertices = true;
-
-	/** Whether to preserve isolated vertices which aren't used by any triangles. */
-	UPROPERTY(EditAnywhere, Category = Options)
-	bool bPreserveIsolatedVertices = true;
-
-	FApplyMeshProcessorToGeometryCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
-		: FMeshProcessorDataflowNodeBase(InParam, InGuid)
-	{
-		RegisterInputConnection(&Collection);
-
-		RegisterInputConnection(&TransformSelection);
-		RegisterOutputConnection(&Collection, &Collection);
-	}
-
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-};
-
-/**
  *
  * Converts a BoundingBox into a DynamicMesh
  *

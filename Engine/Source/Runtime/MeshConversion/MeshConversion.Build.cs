@@ -16,7 +16,6 @@ public class MeshConversion : ModuleRules
         PublicDependencyModuleNames.AddRange(
 			new string[] {
                 "Core",
-				"Chaos", // for geometry collection
                 "MeshDescription",
 				"StaticMeshDescription",
 				"SkeletalMeshDescription",
