@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Engine/EngineBaseTypes.h"
+#include "ShowFlags.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/Object.h"
 
@@ -34,4 +35,14 @@ public:
 	 * Whether the current editor should show menu entries to select between coordinate systems (e.g. Local vs World)
 	 */
 	bool bShowCoordinateSystemControls = true;
+
+	/**
+	 * Whether the Grid toggle should be shown in the Preview Scene settings menu or not
+	 */
+	bool bShowGridToggleInPreviewSceneSettings = false;
+
+	/**
+	 * Add flags to this array to remove them from the Show Menu
+	 */
+	TArray<FEngineShowFlags::EShowFlag> ExcludedShowMenuFlags;
 };

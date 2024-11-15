@@ -595,7 +595,40 @@ float GetCamSpeedScalarSliderPosition(const TSharedRef<SEditorViewport>& InEdito
 
 	return CamSpeedScalar;
 }
+
+void AddShowGridToggle(UToolMenu* InMenu)
+{
+	// Show Grid Toggle
+	if (UUnrealEdViewportToolbarContext* EditorViewportContext = InMenu->FindContext<UUnrealEdViewportToolbarContext>())
+	{
+		if (EditorViewportContext->bShowGridToggleInPreviewSceneSettings)
+		{
+			FToolMenuSection& ProfileOptionsSection = InMenu->FindOrAddSection(
+				"AssetViewerProfileOptionsSection", LOCTEXT("AssetViewerProfileOptionsSectionLabel", "Preview Scene Options")
+			);
+
+			if (const TSharedPtr<SEditorViewport> ViewportWidget = EditorViewportContext->Viewport.Pin())
+			{
+				if (TSharedPtr<FEditorViewportClient> ViewportClient = ViewportWidget->GetViewportClient())
+				{
+					ProfileOptionsSection.AddEntry(FToolMenuEntry::InitMenuEntry(
+						"ShowGrid",
+						LOCTEXT("PreviewSceneGridToggleLabel", "Grid"),
+						LOCTEXT("PreviewSceneGridToggleTooltip", "Displays the viewport grid."),
+						FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.SetShowGrid"),
+						FUIAction(
+							FExecuteAction::CreateSP(ViewportClient.ToSharedRef(), &FEditorViewportClient::SetShowGrid),
+							FCanExecuteAction(),
+							FIsActionChecked::CreateSP(ViewportClient.ToSharedRef(), &FEditorViewportClient::IsSetShowGridChecked)
+						),
+						EUserInterfaceActionType::ToggleButton
+					));
+				}
+			}
+		}
+	}
 }
+} // namespace UE::UnrealEd::Private
 
 static FAutoConsoleVariableRef CVarToolMenusViewportToolbars(
 	TEXT("ToolMenusViewportToolbars"),
@@ -2528,8 +2561,12 @@ FToolMenuEntry CreateAssetViewerProfileSubmenu()
 									EUserInterfaceActionType::RadioButton
 								);
 							}
+
+							Private::AddShowGridToggle(Submenu);
 						}
-					)
+					),
+					false,
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.PreviewSceneSettings")
 				);
 				Entry.InsertPosition.Position = EToolMenuInsertType::Last;
 				Entry.ToolBarData.ResizeParams.ClippingPriority = 1100;
@@ -3192,7 +3229,16 @@ void AddDefaultShowFlags(UToolMenu* InMenu)
 		FToolMenuSection& CommonShowFlagsSection =
 			InMenu->FindOrAddSection("CommonShowFlags", LOCTEXT("CommonShowFlagsLabel", "Common Show Flags"));
 
-		FShowFlagMenuCommands::Get().PopulateCommonShowFlagsSection(CommonShowFlagsSection);
+		FShowFlagFilter ShowFlagFilter = FShowFlagFilter(FShowFlagFilter::IncludeAllFlagsByDefault);
+		if (UUnrealEdViewportToolbarContext* EditorViewportContext = InMenu->FindContext<UUnrealEdViewportToolbarContext>())
+		{
+			for (const FEngineShowFlags::EShowFlag& Flag : EditorViewportContext->ExcludedShowMenuFlags)
+			{
+				ShowFlagFilter.ExcludeFlag(Flag);
+			}
+		}
+
+		FShowFlagMenuCommands::Get().PopulateCommonShowFlagsSection(CommonShowFlagsSection, ShowFlagFilter);
 	}
 
 	{

@@ -2669,6 +2669,12 @@ void FStarshipEditorStyle::FStyle::SetupViewportStyles()
 				Set("ViewportToolbarViewportSizingSubmenu.Raised", ViewportSizingRaisedStyle);
 			}
 		}
+
+		// Viewport Toolbar Icons
+		{
+			Set("ViewportToolbar.SetShowGrid", new IMAGE_BRUSH_SVG("Starship/Common/Grid", Icon16x16));
+			Set("ViewportToolbar.PreviewSceneSettings", new IMAGE_BRUSH_SVG("Starship/AssetEditors/PreviewSceneSettings_16", Icon16x16));
+		}
 	}
 
 	// Old viewport toolbar.

@@ -170,6 +170,9 @@ TSharedPtr<SWidget> SWaterWavesEditorViewport::BuildViewportToolbar()
 			UUnrealEdViewportToolbarContext* const ContextObject =
 				UE::UnrealEd::CreateViewportToolbarDefaultContext(SharedThis(this));
 
+			// Hiding Grid toggle as grid is not showing in water waves editor
+			ContextObject->ExcludedShowMenuFlags.Add(FEngineShowFlags::SF_Grid);
+
 			ViewportToolbarContext.AddObject(ContextObject);
 		}
 	}
