@@ -14,6 +14,8 @@
 
 class FLocalVertexFactoryUniformShaderParameters;
 class FRawStaticIndexBuffer;
+struct FAdditionalStaticMeshIndexBuffers;
+struct FStaticMeshSection;
 struct FStaticMeshVertexFactories;
 using FStaticMeshVertexFactoriesArray = TArray<FStaticMeshVertexFactories>;
 struct FStaticMeshSceneProxyDesc;
@@ -48,11 +50,14 @@ public:
 	ENGINE_API virtual bool GetMeshElement(
 		int32 LODIndex, 
 		int32 BatchIndex, 
-		int32 ElementIndex, 
+		int32 SectionIndex,
 		uint8 InDepthPriorityGroup, 
 		bool bUseSelectionOutline,
 		bool bAllowPreCulledIndices,
 		FMeshBatch& OutMeshBatch) const;
+
+	/** Sets up a ray tracing FMeshBatch for a specific LOD. */
+	ENGINE_API virtual bool GetRayTracingMeshElement(int32 LODIndex, int32 BatchIndex, int32 SectionIndex, uint8 InDepthPriorityGroup, FMeshBatch& OutMeshBatch) const;
 
 	ENGINE_API virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override;
 
@@ -87,7 +92,7 @@ public:
 	ENGINE_API virtual bool GetInstanceWorldPositionOffsetDisableDistance(float& OutWPODisableDistance) const override;
 
 protected:
-	/** Configures mesh batch vertex / index state. Returns the number of primitives used in the element. */
+	UE_DEPRECATED(5.6, "Provide FStaticMeshSection, IndexBuffer and AdditionalIndexBuffers instead of LODIndex, etc.")
 	ENGINE_API uint32 SetMeshElementGeometrySource(
 		int32 LODIndex,
 		int32 ElementIndex,
@@ -95,6 +100,16 @@ protected:
 		bool bUseInversedIndices,
 		bool bAllowPreCulledIndices,
 		const FVertexFactory* VertexFactory,
+		FMeshBatch& OutMeshElement) const;
+
+	/** Configures mesh batch vertex / index state. Returns the number of primitives used in the element. */
+	ENGINE_API uint32 SetMeshElementGeometrySource(
+		const FStaticMeshSection& Section,
+		const FRawStaticIndexBuffer& IndexBuffer,
+		const FAdditionalStaticMeshIndexBuffers* AdditionalIndexBuffers,
+		const FVertexFactory* VertexFactory,
+		bool bWireframe,
+		bool bUseInversedIndices,
 		FMeshBatch& OutMeshElement) const;
 
 	/** Sets the screen size on a mesh element. */
@@ -219,9 +234,27 @@ protected:
 		bool bUsesMeshModifyingMaterials;
 	};
 
+	/** Information used by the proxy about a single ray tracing proxy LOD of the mesh. */
+	class FRayTracingLODInfo
+	{
+	public:
+
+		struct FSectionInfo
+		{
+			UMaterialInterface* Material = nullptr;
+		};
+
+		TArray<FSectionInfo, TInlineAllocator<1>> Sections;
+
+		// TODO: Support OverrideColorVertexBuffer (needs to be generated similar to what is done for regular LODs)
+
+		FRayTracingLODInfo(const FStaticMeshSceneProxyDesc& InProxyDesc, int32 InLODIndex);
+	};
+
 	FStaticMeshRenderData* RenderData;
 
 	TArray<FLODInfo> LODs;
+	TArray<FRayTracingLODInfo> RayTracingLODInfos;
 
 	const FDistanceFieldVolumeData* DistanceFieldData;	
 	const FCardRepresentationData* CardRepresentationData;	

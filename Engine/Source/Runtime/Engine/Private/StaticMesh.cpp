@@ -1987,7 +1987,7 @@ void FStaticMeshRayTracingProxyLOD::InitWithStreamedData(FRHICommandListBase& RH
 
 	if (!GRHIGlobals.RayTracing.SupportsShaders && !GRHIGlobals.RayTracing.RequiresInlineRayTracingSBT)
 	{
-		// TODO: stream out VB/IB
+		// TODO: stream out VB/IB (unless there are instead using WPO)
 	}
 }
 

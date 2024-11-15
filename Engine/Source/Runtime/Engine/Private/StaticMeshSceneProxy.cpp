@@ -311,32 +311,7 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	LODs.Empty(RenderData->LODResources.Num());
 	const bool bLODsShareStaticLighting = RenderData->bLODsShareStaticLighting || bForceLODsShareStaticLighting;
 
-#if RHI_RAYTRACING
-	bSupportRayTracing = IsRayTracingAllowed() && InProxyDesc.GetStaticMesh()->bSupportRayTracing;
-	bDynamicRayTracingGeometry = false;
-	bNeedsDynamicRayTracingGeometries = false;
-	
-	if (bSupportRayTracing)
-	{		
-		const bool bWantsRayTracingWPO = MaterialRelevance.bUsesWorldPositionOffset && InProxyDesc.bEvaluateWorldPositionOffsetInRayTracing;
-
-		// r.RayTracing.Geometry.StaticMeshes.WPO is handled in the following way:
-		// 0 - mark ray tracing geometry as dynamic but don't create any dynamic geometries since it won't be included in ray tracing scene
-		// 1 - mark ray tracing geometry as dynamic and create dynamic geometries
-		// 2 - don't mark ray tracing geometry as dynamic nor create any dynamic geometries since WPO evaluation is disabled
-
-		// if r.RayTracing.Geometry.StaticMeshes.WPO == 2, WPO evaluation is disabled so don't need to mark geometry as dynamic
-		if (bWantsRayTracingWPO && CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() != 2)
-		{
-			bDynamicRayTracingGeometry = true;
-
-			// only need dynamic geometries when r.RayTracing.Geometry.StaticMeshes.WPO == 1
-			bNeedsDynamicRayTracingGeometries = CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() == 1;
-		}
-	}
-#endif
-
-	for(int32 LODIndex = 0;LODIndex < RenderData->LODResources.Num();LODIndex++)
+	for (int32 LODIndex = 0; LODIndex < RenderData->LODResources.Num(); LODIndex++)
 	{
 		FLODInfo* NewLODInfo = new (LODs) FLODInfo(InProxyDesc, RenderData->LODVertexFactories, LODIndex, ClampedMinLOD, bLODsShareStaticLighting);
 
@@ -355,6 +330,42 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 			MaxWPOExtent = FMath::Max(MaxWPOExtent, SectionInfo.Material->GetMaxWorldPositionOffsetDisplacement());
 		}
 	}
+
+#if RHI_RAYTRACING
+	bSupportRayTracing = IsRayTracingAllowed() && InProxyDesc.GetStaticMesh()->bSupportRayTracing;
+	bDynamicRayTracingGeometry = false;
+	bNeedsDynamicRayTracingGeometries = false;
+
+	if (bSupportRayTracing)
+	{
+		const bool bWantsRayTracingWPO = MaterialRelevance.bUsesWorldPositionOffset && InProxyDesc.bEvaluateWorldPositionOffsetInRayTracing;
+
+		// r.RayTracing.Geometry.StaticMeshes.WPO is handled in the following way:
+		// 0 - mark ray tracing geometry as dynamic but don't create any dynamic geometries since it won't be included in ray tracing scene
+		// 1 - mark ray tracing geometry as dynamic and create dynamic geometries
+		// 2 - don't mark ray tracing geometry as dynamic nor create any dynamic geometries since WPO evaluation is disabled
+
+		// if r.RayTracing.Geometry.StaticMeshes.WPO == 2, WPO evaluation is disabled so don't need to mark geometry as dynamic
+		if (bWantsRayTracingWPO && CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() != 2)
+		{
+			bDynamicRayTracingGeometry = true;
+
+			// only need dynamic geometries when r.RayTracing.Geometry.StaticMeshes.WPO == 1
+			bNeedsDynamicRayTracingGeometries = CVarRayTracingStaticMeshesWPO.GetValueOnAnyThread() == 1;
+		}
+
+		// when ray tracing proxy uses rendering LODs we can use the FLODInfo for ray tracing
+		// otherwise initialize RayTracingLODInfos to be used in GetRayTracingMeshElement(...)
+		if (!RenderData->RayTracingProxy->bUsingRenderingLODs)
+		{
+			RayTracingLODInfos.Empty(RenderData->RayTracingProxy->LODs.Num());
+			for (int32 LODIndex = 0; LODIndex < RenderData->RayTracingProxy->LODs.Num(); LODIndex++)
+			{
+				new (RayTracingLODInfos) FRayTracingLODInfo(InProxyDesc, LODIndex);
+			}
+		}
+	}
+#endif
 
 	// WPO is typically used for ambient animations, so don't include in cached shadowmaps
 	// Note mesh animation can also come from PDO or Tessellation but they are typically static uses so we ignore them for cached shadowmaps
@@ -679,7 +690,7 @@ bool FStaticMeshSceneProxy::GetMeshElement(
 	// No support for stateless dithered LOD transitions for movable meshes
 	const bool bDitheredLODTransition = !IsMovable() && Material.IsDitheredLODTransition();
 
-	const uint32 NumPrimitives = SetMeshElementGeometrySource(LODIndex, SectionIndex, bWireframe, bUseReversedIndices, bAllowPreCulledIndices, VertexFactory, OutMeshBatch);
+	const uint32 NumPrimitives = SetMeshElementGeometrySource(Section, LOD.IndexBuffer, LOD.AdditionalIndexBuffers, VertexFactory, bWireframe, bUseReversedIndices, OutMeshBatch);
 
 	if (NumPrimitives > 0)
 	{
@@ -705,6 +716,65 @@ bool FStaticMeshSceneProxy::GetMeshElement(
 #if STATICMESH_ENABLE_DEBUG_RENDERING
 		OutMeshBatchElement.VisualizeElementIndex = SectionIndex;
 #endif
+
+		SetMeshElementScreenSize(LODIndex, bDitheredLODTransition, OutMeshBatch);
+
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+
+bool FStaticMeshSceneProxy::GetRayTracingMeshElement(int32 LODIndex, int32 BatchIndex, int32 SectionIndex, uint8 InDepthPriorityGroup, FMeshBatch& OutMeshBatch) const
+{
+	const ERHIFeatureLevel::Type FeatureLevel = GetScene().GetFeatureLevel();
+	const FStaticMeshRayTracingProxyLOD& LOD = RenderData->RayTracingProxy->LODs[LODIndex];
+	const FStaticMeshVertexFactories& VFs = (*RenderData->RayTracingProxy->LODVertexFactories)[LODIndex];
+	const FStaticMeshSection& Section = (*LOD.Sections)[SectionIndex];
+
+	if (Section.NumTriangles == 0)
+	{
+		return false;
+	}
+
+	const FRayTracingLODInfo& LODInfo = RayTracingLODInfos[LODIndex];
+
+	UMaterialInterface* MaterialInterface = LODInfo.Sections[SectionIndex].Material;
+	const FMaterialRenderProxy* MaterialRenderProxy = MaterialInterface->GetRenderProxy();
+	const FMaterial& Material = MaterialRenderProxy->GetIncompleteMaterialWithFallback(FeatureLevel);
+
+	const FVertexFactory* VertexFactory = &VFs.VertexFactory;
+
+	FMeshBatchElement& OutMeshBatchElement = OutMeshBatch.Elements[0];
+	OutMeshBatchElement.VertexFactoryUserData = VFs.VertexFactory.GetUniformBuffer();
+
+	const bool bWireframe = false;
+	const bool bUseReversedIndices = false;
+
+	// No support for stateless dithered LOD transitions for movable meshes
+	const bool bDitheredLODTransition = !IsMovable() && Material.IsDitheredLODTransition();
+
+	const uint32 NumPrimitives = SetMeshElementGeometrySource(Section, *LOD.IndexBuffer, nullptr, VertexFactory, bWireframe, bUseReversedIndices, OutMeshBatch);
+
+	if (NumPrimitives > 0)
+	{
+		OutMeshBatch.SegmentIndex = SectionIndex;
+		OutMeshBatch.MeshIdInPrimitive = SectionIndex;
+
+		OutMeshBatch.LODIndex = LODIndex;
+		OutMeshBatch.ReverseCulling = IsReversedCullingNeeded(bUseReversedIndices);
+		OutMeshBatch.CastShadow = bCastShadow && Section.bCastShadow;
+#if RHI_RAYTRACING
+		OutMeshBatch.CastRayTracedShadow = OutMeshBatch.CastShadow && bCastDynamicShadow;
+#endif
+		OutMeshBatch.DepthPriorityGroup = (ESceneDepthPriorityGroup)InDepthPriorityGroup;
+		OutMeshBatch.LCI = nullptr;
+		OutMeshBatch.MaterialRenderProxy = MaterialRenderProxy;
+
+		OutMeshBatchElement.MinVertexIndex = Section.MinVertexIndex;
+		OutMeshBatchElement.MaxVertexIndex = Section.MaxVertexIndex;
 
 		SetMeshElementScreenSize(LODIndex, bDitheredLODTransition, OutMeshBatch);
 
@@ -823,7 +893,7 @@ bool FStaticMeshSceneProxy::GetWireframeMeshElement(int32 LODIndex, int32 BatchI
 	OutBatchElement.MinVertexIndex = 0;
 	OutBatchElement.MaxVertexIndex = LODModel.GetNumVertices() - 1;
 
-	const uint32_t NumPrimitives = SetMeshElementGeometrySource(LODIndex, 0, bWireframe, bUseReversedIndices, bAllowPreCulledIndices, VertexFactory, OutMeshBatch);
+	const uint32_t NumPrimitives = SetMeshElementGeometrySource(LODModel.Sections[0], LODModel.IndexBuffer, LODModel.AdditionalIndexBuffers, VertexFactory, bWireframe, bUseReversedIndices, OutMeshBatch);
 	SetMeshElementScreenSize(LODIndex, bDitheredLODTransition, OutMeshBatch);
 
 	return NumPrimitives > 0;
@@ -855,7 +925,7 @@ bool FStaticMeshSceneProxy::GetCollisionMeshElement(
 	const bool bAllowPreCulledIndices = true;
 	const bool bDitheredLODTransition = false;
 
-	SetMeshElementGeometrySource(LODIndex, SectionIndex, bWireframe, bUseReversedIndices, bAllowPreCulledIndices, VertexFactory, OutMeshBatch);
+	SetMeshElementGeometrySource(Section, LOD.IndexBuffer, LOD.AdditionalIndexBuffers, VertexFactory, bWireframe, bUseReversedIndices, OutMeshBatch);
 
 	FMeshBatchElement& OutMeshBatchElement = OutMeshBatch.Elements[0];
 
@@ -993,6 +1063,59 @@ bool FStaticMeshSceneProxy::GetMaterialTextureScales(int32 LODIndex, int32 Secti
 #endif
 
 uint32 FStaticMeshSceneProxy::SetMeshElementGeometrySource(
+	const FStaticMeshSection& Section,
+	const FRawStaticIndexBuffer& IndexBuffer,
+	const FAdditionalStaticMeshIndexBuffers* AdditionalIndexBuffers,
+	const FVertexFactory* VertexFactory,
+	bool bWireframe,
+	bool bUseReversedIndices,
+	FMeshBatch& OutMeshBatch) const
+{
+	if (Section.NumTriangles == 0)
+	{
+		return 0;
+	}
+
+	FMeshBatchElement& OutMeshBatchElement = OutMeshBatch.Elements[0];
+	uint32 NumPrimitives = 0;
+
+	if (bWireframe)
+	{
+		if (AdditionalIndexBuffers && AdditionalIndexBuffers->WireframeIndexBuffer.IsInitialized())
+		{
+			OutMeshBatch.Type = PT_LineList;
+			OutMeshBatchElement.FirstIndex = 0;
+			OutMeshBatchElement.IndexBuffer = &AdditionalIndexBuffers->WireframeIndexBuffer;
+			NumPrimitives = AdditionalIndexBuffers->WireframeIndexBuffer.GetNumIndices() / 2;
+		}
+		else
+		{
+			OutMeshBatch.Type = PT_TriangleList;
+
+			OutMeshBatchElement.FirstIndex = 0;
+			OutMeshBatchElement.IndexBuffer = &IndexBuffer;
+			NumPrimitives = IndexBuffer.GetNumIndices() / 3;
+
+			OutMeshBatch.bWireframe = true;
+			OutMeshBatch.bDisableBackfaceCulling = true;
+		}
+	}
+	else
+	{
+		OutMeshBatch.Type = PT_TriangleList;
+
+		OutMeshBatchElement.IndexBuffer = bUseReversedIndices ? &AdditionalIndexBuffers->ReversedIndexBuffer : &IndexBuffer;
+		OutMeshBatchElement.FirstIndex = Section.FirstIndex;
+		NumPrimitives = Section.NumTriangles;
+	}
+
+	OutMeshBatchElement.NumPrimitives = NumPrimitives;
+	OutMeshBatch.VertexFactory = VertexFactory;
+
+	return NumPrimitives;
+}
+
+uint32 FStaticMeshSceneProxy::SetMeshElementGeometrySource(
 	int32 LODIndex,
 	int32 SectionIndex,
 	bool bWireframe,
@@ -1004,51 +1127,8 @@ uint32 FStaticMeshSceneProxy::SetMeshElementGeometrySource(
 	const FStaticMeshLODResources& LODModel = RenderData->LODResources[LODIndex];
 
 	const FStaticMeshSection& Section = LODModel.Sections[SectionIndex];
-	if (Section.NumTriangles == 0)
-	{
-		return 0;
-	}
 
-	const FLODInfo& LODInfo = LODs[LODIndex];
-	const FLODInfo::FSectionInfo& SectionInfo = LODInfo.Sections[SectionIndex];
-
-	FMeshBatchElement& OutMeshBatchElement = OutMeshBatch.Elements[0];
-	uint32 NumPrimitives = 0;
-
-	if (bWireframe)
-	{
-		if (LODModel.AdditionalIndexBuffers && LODModel.AdditionalIndexBuffers->WireframeIndexBuffer.IsInitialized())
-		{
-			OutMeshBatch.Type = PT_LineList;
-			OutMeshBatchElement.FirstIndex = 0;
-			OutMeshBatchElement.IndexBuffer = &LODModel.AdditionalIndexBuffers->WireframeIndexBuffer;
-			NumPrimitives = LODModel.AdditionalIndexBuffers->WireframeIndexBuffer.GetNumIndices() / 2;
-		}
-		else
-		{
-			OutMeshBatch.Type = PT_TriangleList;
-
-			OutMeshBatchElement.FirstIndex = 0;
-			OutMeshBatchElement.IndexBuffer = &LODModel.IndexBuffer;
-			NumPrimitives = LODModel.IndexBuffer.GetNumIndices() / 3;
-
-			OutMeshBatch.bWireframe = true;
-			OutMeshBatch.bDisableBackfaceCulling = true;
-		}
-	}
-	else
-	{
-		OutMeshBatch.Type = PT_TriangleList;
-
-		OutMeshBatchElement.IndexBuffer = bUseReversedIndices ? &LODModel.AdditionalIndexBuffers->ReversedIndexBuffer : &LODModel.IndexBuffer;
-		OutMeshBatchElement.FirstIndex = Section.FirstIndex;
-		NumPrimitives = Section.NumTriangles;
-	}
-
-	OutMeshBatchElement.NumPrimitives = NumPrimitives;
-	OutMeshBatch.VertexFactory = VertexFactory;
-
-	return NumPrimitives;
+	return SetMeshElementGeometrySource(Section, LODModel.IndexBuffer, LODModel.AdditionalIndexBuffers, VertexFactory, bWireframe, bUseReversedIndices, OutMeshBatch);
 }
 
 void FStaticMeshSceneProxy::SetMeshElementScreenSize(int32 LODIndex, bool bDitheredLODTransition, FMeshBatch& OutMeshBatch) const
@@ -1843,7 +1923,11 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 
 	int32 LODIndex = RayTracingMinLOD;
 
-	if (!bEvaluateWPO)
+	// we need mark the geometry group as referenced (for streaming/residency management) when:
+	// - not evaluating WPO, since the static ray tracing geometry will be used.
+	// - not using rendering LODs, since VB/IB need to be streamed-in
+	//		- TODO: support streaming VB/IB independently from RayTracingGeometry
+	if (!bEvaluateWPO || !RenderData->RayTracingProxy->bUsingRenderingLODs)
 	{
 		Collector.AddReferencedGeometryGroup(RenderData->RayTracingGeometryGroupHandle);
 
@@ -1909,12 +1993,23 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 				{
 					FMeshBatch &MeshBatch = CachedRayTracingMaterials.AddDefaulted_GetRef();
 
-					bool bResult = GetMeshElement(LODIndex, BatchIndex, SectionIndex, PrimitiveDPG, false, false, MeshBatch); // todo: RayTracingLOD vertex factory
+					bool bResult;
+					if (RenderData->RayTracingProxy->bUsingRenderingLODs)
+					{
+						// when using rendering LODs we can reuse the main GetMeshElement(...)
+						bResult = GetMeshElement(LODIndex, BatchIndex, SectionIndex, PrimitiveDPG, false, false, MeshBatch);
+					}
+					else
+					{
+						// otherwise initialize MeshBatch using ray tracing proxy VB/IB/Section data
+						bResult = GetRayTracingMeshElement(LODIndex, BatchIndex, SectionIndex, PrimitiveDPG, MeshBatch);
+					}
+
 					if (!bResult)
 					{
 						// Hidden material
 						MeshBatch.MaterialRenderProxy = UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
-						MeshBatch.VertexFactory = &RenderData->LODVertexFactories[LODIndex].VertexFactory;
+						MeshBatch.VertexFactory = &(*RenderData->RayTracingProxy->LODVertexFactories)[LODIndex].VertexFactory;
 					}
 					MeshBatch.ReverseCulling = bReverseCulling; // overwrite what came from GetMeshElement as DXR only needs the user driven flag, not the flipping implied by the transform
 					MeshBatch.SegmentIndex = SectionIndex;
@@ -1939,7 +2034,7 @@ void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 		const FMatrix& ThisLocalToWorld = GetLocalToWorld();
 		RayTracingInstance.InstanceTransformsView = MakeArrayView(&ThisLocalToWorld, 1);
 
-		if (bEvaluateWPO && RenderData->LODVertexFactories[LODIndex].VertexFactory.GetType()->SupportsRayTracingDynamicGeometry())
+		if (bEvaluateWPO && (*RenderData->RayTracingProxy->LODVertexFactories)[LODIndex].VertexFactory.GetType()->SupportsRayTracingDynamicGeometry())
 		{
 			const uint32 NumVertices = RayTracingLOD.VertexBuffers->PositionVertexBuffer.GetNumVertices();
 
@@ -2342,6 +2437,41 @@ FLightInteraction FStaticMeshSceneProxy::FLODInfo::GetInteraction(const FLightSc
 
 	// Use dynamic lighting if the light doesn't have static lighting.
 	return FLightInteraction::Dynamic();
+}
+
+FStaticMeshSceneProxy::FRayTracingLODInfo::FRayTracingLODInfo(const FStaticMeshSceneProxyDesc& InProxyDesc, int32 LODIndex)
+{
+	const auto FeatureLevel =  InProxyDesc.GetWorld()->GetFeatureLevel();
+
+	FStaticMeshRenderData* MeshRenderData = InProxyDesc.GetStaticMesh()->GetRenderData();
+	FStaticMeshRayTracingProxyLOD& LOD = MeshRenderData->RayTracingProxy->LODs[LODIndex];
+
+	bool bForceDefaultMaterial = InProxyDesc.ShouldRenderProxyFallbackToDefaultMaterial();
+
+	// Gather the materials applied to the LOD.
+	Sections.Empty(LOD.Sections->Num());
+	for(int32 SectionIndex = 0;SectionIndex < LOD.Sections->Num();SectionIndex++)
+	{
+		const FStaticMeshSection& Section = (*LOD.Sections)[SectionIndex];
+		FSectionInfo SectionInfo;
+
+		// Determine the material applied to this element of the LOD.
+		SectionInfo.Material = InProxyDesc.GetMaterial(Section.MaterialIndex);
+
+		if (bForceDefaultMaterial || (GForceDefaultMaterial && SectionInfo.Material && !IsTranslucentBlendMode(*SectionInfo.Material)))
+		{
+			SectionInfo.Material = UMaterial::GetDefaultMaterial(MD_Surface);
+		}
+
+		// If there isn't an applied material, fall back to the default material.
+		if(!SectionInfo.Material)
+		{
+			SectionInfo.Material = UMaterial::GetDefaultMaterial(MD_Surface);
+		}
+
+		// Store the element info.
+		Sections.Add(SectionInfo);
+	}
 }
 
 float FStaticMeshSceneProxy::GetScreenSize( int32 LODIndex ) const

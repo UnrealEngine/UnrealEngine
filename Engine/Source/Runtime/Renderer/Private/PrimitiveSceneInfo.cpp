@@ -1144,7 +1144,7 @@ void CacheRayTracingPrimitive(
 		else
 		{
 			const bool bMustEmitCommand = false;
-			for (const FStaticMeshBatch& Mesh : SceneInfo->StaticMeshes)
+			for (const FStaticMeshBatch& Mesh : SceneInfo->StaticMeshes) // TODO: Handle !RayTracingProxy->bUsingRenderingLODs
 			{
 				CacheRayTracingMeshBatch<bDeferLODCommandIndices>(Mesh, SceneInfo, RayTracingLODData, Commands, CommandContext, RayTracingMeshProcessor, DeferredMeshCommandData, bMustEmitCommand);
 			}
