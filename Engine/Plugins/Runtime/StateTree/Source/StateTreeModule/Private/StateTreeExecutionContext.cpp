@@ -169,14 +169,6 @@ void FStateTreeMinimalExecutionContext::SendEvent(const FGameplayTag Tag, const 
 		return;
 	}
 
-	// Events are reset when a state tree execution starts.
-	if (Storage.GetExecutionState().TreeRunStatus != EStateTreeRunStatus::Running)
-	{
-		STATETREE_LOG(Warning, TEXT("%hs: StateTree execution context is not started ('%s' using StateTree '%s')"),
-			__FUNCTION__, *GetNameSafe(&Owner), *GetFullNameSafe(&RootStateTree));
-		return;
-	}
-
 	STATETREE_LOG(VeryVerbose, TEXT("Send Event '%s'"), *Tag.ToString());
 	UE_STATETREE_DEBUG_LOG_EVENT(this, Log, TEXT("Send Event '%s'"), *Tag.ToString());
 
