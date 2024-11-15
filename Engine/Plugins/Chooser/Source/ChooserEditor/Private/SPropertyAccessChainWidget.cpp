@@ -93,7 +93,8 @@ TSharedRef<SWidget> SPropertyAccessChainWidget::CreatePropertyAccessWidget()
 			}
 			else
 			{
-				return StructType->GetName()  == TypeFilter;
+				const FString CPPName = StructType->GetPrefixCPP() +  StructType->GetName();
+				return CPPName  == TypeFilter;
 			}
 		}
 		return false;
