@@ -5,6 +5,8 @@
 #include "SparseVolumeTextureStreamingManager.h" // LogSparseVolumeTextureStreamingManager
 #include "RenderTargetPool.h"
 
+DECLARE_MEMORY_STAT_POOL(TEXT("TileData GPU Memory"), STAT_SVTTileDataMemory, STATGROUP_SparseVolumeTextureMemory, FPlatformMemory::MCR_GPU);
+
 static int32 GSVTStreamingReservedResources = 1;
 static FAutoConsoleVariableRef CVarSVTStreamingReservedResources(
 	TEXT("r.SparseVolumeTexture.Streaming.UseReservedResources"),
@@ -204,15 +206,39 @@ void FTileDataTexture::InitRHI(FRHICommandListBase& RHICmdList)
 	if (FormatA != PF_Unknown)
 	{
 		TileDataTextureA = GRenderTargetPool.FindFreeElement(RHICmdList, FRDGTextureDesc::Create3D(Resolution, FormatA, FClearValueBinding::Black, Flags), TEXT("SparseVolumeTexture.PhysicalTileDataA.RHITexture"));
+#if STATS
+		const int64 MemorySize = static_cast<int64>(RHICalcTexturePlatformSize(TileDataTextureA->GetRHI()->GetDesc()).Size);
+		INC_MEMORY_STAT_BY(STAT_SVTTileDataMemory, MemorySize);
+		INC_MEMORY_STAT_BY(STAT_SVTGPUMemoryTotal, MemorySize);
+#endif
 	}
 	if (FormatB != PF_Unknown)
 	{
 		TileDataTextureB = GRenderTargetPool.FindFreeElement(RHICmdList, FRDGTextureDesc::Create3D(Resolution, FormatB, FClearValueBinding::Black, Flags), TEXT("SparseVolumeTexture.PhysicalTileDataB.RHITexture"));
+#if STATS
+		const int64 MemorySize = static_cast<int64>(RHICalcTexturePlatformSize(TileDataTextureB->GetRHI()->GetDesc()).Size);
+		INC_MEMORY_STAT_BY(STAT_SVTTileDataMemory, MemorySize);
+		INC_MEMORY_STAT_BY(STAT_SVTGPUMemoryTotal, MemorySize);
+#endif
 	}
 }
 
 void FTileDataTexture::ReleaseRHI()
 {
+#if STATS
+	if (FormatA != PF_Unknown)
+	{
+		const int64 MemorySize = static_cast<int64>(RHICalcTexturePlatformSize(TileDataTextureA->GetRHI()->GetDesc()).Size);
+		DEC_MEMORY_STAT_BY(STAT_SVTTileDataMemory, MemorySize);
+		DEC_MEMORY_STAT_BY(STAT_SVTGPUMemoryTotal, MemorySize);
+	}
+	if (FormatB != PF_Unknown)
+	{
+		const int64 MemorySize = static_cast<int64>(RHICalcTexturePlatformSize(TileDataTextureB->GetRHI()->GetDesc()).Size);
+		DEC_MEMORY_STAT_BY(STAT_SVTTileDataMemory, MemorySize);
+		DEC_MEMORY_STAT_BY(STAT_SVTGPUMemoryTotal, MemorySize);
+	}
+#endif
 }
 
 }
