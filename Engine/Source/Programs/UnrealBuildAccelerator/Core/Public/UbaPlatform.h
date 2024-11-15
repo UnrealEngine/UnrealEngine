@@ -142,10 +142,12 @@ namespace uba
 	#define TStrcmp(a, b) strcmp(a, b)
 	#define TSprintf_s(...) snprintf(__VA_ARGS__)
 	#define Tvsprintf_s(a, b, c, d) vsnprintf(a, b, c, d)
-	#define TStrcpy_s(a, b, c) strcpy(a, c)
-	#define TStrcat_s(a, b, c) strcat(a, c)
+	#define TStrcpy_s(a, b, c) strcpy_s(a, b, c)
+	#define TStrcat_s(a, b, c) strcat_s(a, b, c)
 	#define TStrdup strdup
 	#define localtime_s(a,b) localtime_r(b,a)
+	void strcpy_s(tchar* dest, u64 destCapacity, const tchar* source);
+	void strcat_s(tchar* dest, u64 destCapacity, const tchar* source);
 	void GetMappingHandleName(StringBufferBase& out, u64 uid);
 	inline u64 FromTimeSpec(const timespec& ts) { return u64(ts.tv_sec) * 10'000'000ull + u64(ts.tv_nsec/100); }
 	inline timespec ToTimeSpec(u64 time) { timespec ts; ts.tv_sec = time / 10'000'000ull; ts.tv_nsec = (time - (u64(ts.tv_sec) * 10'000'000ull)) * 100; return ts; }
