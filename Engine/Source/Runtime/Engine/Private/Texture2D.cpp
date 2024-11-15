@@ -1267,6 +1267,7 @@ UTexture2D* UTexture2D::CreateTransient(int32 InSizeX, int32 InSizeY, EPixelForm
 	NewTexture->GetPlatformData()->SizeY = InSizeY;
 	NewTexture->GetPlatformData()->SetNumSlices(1);
 	NewTexture->GetPlatformData()->PixelFormat = InFormat;
+	NewTexture->bNotOfflineProcessed = true;
 
 	// Allocate first mipmap.
 	FTexture2DMipMap* Mip = new FTexture2DMipMap(InSizeX, InSizeY, 1);

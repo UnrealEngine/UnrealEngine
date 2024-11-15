@@ -74,6 +74,7 @@ UVolumeTexture* UVolumeTexture::CreateTransient(int32 InSizeX, int32 InSizeY, in
 		NewTexture->GetPlatformData()->SizeY = InSizeY;
 		NewTexture->GetPlatformData()->SetNumSlices(InSizeZ);
 		NewTexture->GetPlatformData()->PixelFormat = InFormat;
+		NewTexture->bNotOfflineProcessed = true;
 
 		// Allocate first mipmap.
 		int32 NumBlocksX = InSizeX / GPixelFormats[InFormat].BlockSizeX;

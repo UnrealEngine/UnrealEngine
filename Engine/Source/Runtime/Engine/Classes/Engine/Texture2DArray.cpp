@@ -67,6 +67,7 @@ UTexture2DArray* UTexture2DArray::CreateTransient(int32 InSizeX, int32 InSizeY, 
 		NewTexture->GetPlatformData()->SizeY = InSizeY;
 		NewTexture->GetPlatformData()->SetNumSlices(InArraySize);
 		NewTexture->GetPlatformData()->PixelFormat = InFormat;
+		NewTexture->bNotOfflineProcessed = true;
 
 		// Allocate first mipmap.
 		int32 NumBlocksX = InSizeX / GPixelFormats[InFormat].BlockSizeX;

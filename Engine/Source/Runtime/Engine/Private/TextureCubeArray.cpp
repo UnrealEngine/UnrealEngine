@@ -330,6 +330,7 @@ UTextureCubeArray* UTextureCubeArray::CreateTransient(int32 InSizeX, int32 InSiz
 		NewTexture->GetPlatformData()->SetIsCubemap(true);
 		NewTexture->GetPlatformData()->SetNumSlices(InArraySize * 6);
 		NewTexture->GetPlatformData()->PixelFormat = InFormat;
+		NewTexture->bNotOfflineProcessed = true;
 
 		// Allocate first mipmap.
 		int32 NumBlocksX = InSizeX / GPixelFormats[InFormat].BlockSizeX;
