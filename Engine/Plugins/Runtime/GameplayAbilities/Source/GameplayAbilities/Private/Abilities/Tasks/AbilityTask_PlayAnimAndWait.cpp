@@ -87,10 +87,10 @@ UAbilityTask_PlayAnimAndWait* UAbilityTask_PlayAnimAndWait::CreatePlayAnimAndWai
 	float BlendInTime /*= 0.25f*/,
 	float BlendOutTime /*= 0.25f*/,
 	float InPlayRate /*= 1.0f*/,
-	float InPlayCount /*= 1.0f*/,
 	float StartTimeSeconds /*= 0.0f*/, 
 	bool bStopWhenAbilityEnds /*= true*/, 
-	float AnimRootMotionTranslationScale /*= 1.f*/)
+	float AnimRootMotionTranslationScale /*= 1.f*/,
+	float InPlayCount /*= 1.0f*/)
 {
 	UAbilityTask_PlayAnimAndWait* PlayAnimTask = NewAbilityTask<UAbilityTask_PlayAnimAndWait>(OwningAbility, TaskInstanceName);
 	PlayAnimTask->AnimSequenceToPlay = AnimSequence;
