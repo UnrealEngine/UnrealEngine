@@ -227,7 +227,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 			break;
 		case EVisualLoggerShapeElement::Segment:
 		{
-			const float Thickness = float(ElementToDraw->Thicknes);
+			const float Thickness = float(ElementToDraw->Thickness);
 			const bool bDrawLabel = (ElementToDraw->Description.IsEmpty() == false);
 			const FVector* Location = ElementToDraw->Points.GetData();
 			const int32 NumPoints = ElementToDraw->Points.Num();
@@ -241,7 +241,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 			break;
 		case EVisualLoggerShapeElement::Path:
 		{
-			const float Thickness = float(ElementToDraw->Thicknes);
+			const float Thickness = float(ElementToDraw->Thickness);
 			FVector Location = ElementToDraw->Points[0];
 			for (int32 Index = 1; Index < ElementToDraw->Points.Num(); ++Index)
 			{
@@ -254,7 +254,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 		case EVisualLoggerShapeElement::Box:
 		case EVisualLoggerShapeElement::WireBox:
 		{
-			const float Thickness = float(ElementToDraw->Thicknes);
+			const float Thickness = float(ElementToDraw->Thickness);
 			const bool bDrawLabel = (ElementToDraw->Description.IsEmpty() == false);
 			const FVector* BoxExtent = ElementToDraw->Points.GetData();
 			const int32 NumPoints = ElementToDraw->Points.Num();
@@ -272,7 +272,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 		case EVisualLoggerShapeElement::Cone:
 		case EVisualLoggerShapeElement::WireCone:
 		{
-		 	const float Thickness = float(ElementToDraw->Thicknes);
+		 	const float Thickness = float(ElementToDraw->Thickness);
 		 	const bool bDrawLabel = ElementToDraw->Description.IsEmpty() == false;
 		 	for (int32 Index = 0; Index + 2 < ElementToDraw->Points.Num(); Index += 3)
 		 	{
@@ -292,7 +292,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 		case EVisualLoggerShapeElement::Cylinder:
 		case EVisualLoggerShapeElement::WireCylinder:
 		{
-			const float Thickness = float(ElementToDraw->Thicknes);
+			const float Thickness = float(ElementToDraw->Thickness);
 			const bool bDrawLabel = ElementToDraw->Description.IsEmpty() == false;
 			for (int32 Index = 0; Index + 2 < ElementToDraw->Points.Num(); Index += 3)
 			{
@@ -309,7 +309,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 		case EVisualLoggerShapeElement::Capsule:
 		case EVisualLoggerShapeElement::WireCapsule:
 		{
-			const float Thickness = float(ElementToDraw->Thicknes);
+			const float Thickness = float(ElementToDraw->Thickness);
 			const bool bDrawLabel = ElementToDraw->Description.IsEmpty() == false;
 			for (int32 Index = 0; Index + 2 < ElementToDraw->Points.Num(); Index += 3)
 			{
@@ -416,7 +416,7 @@ void FVisualLogEntryRenderer::RenderLogEntry(class UWorld* World, const FVisualL
 				const FVector Center = ElementToDraw->Points[Index + 0];
 				const FVector UpAxis = ElementToDraw->Points[Index + 1];
 				const double Radius = ElementToDraw->Points[Index + 2].X;
-				const float Thickness = float(ElementToDraw->Thicknes);
+				const float Thickness = float(ElementToDraw->Thickness);
 
 				RenderCircle(World, Center, UpAxis, Radius, Thickness, Color, DepthPriority);
 				RenderDescription(World, Canvas, Font, ElementToDraw, Center, Color, Index/3, ElementToDraw->Points.Num()/3);

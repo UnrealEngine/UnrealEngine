@@ -746,7 +746,7 @@ void LogPathPartHelper(AActor* LogOwner, FNavMeshPath* NavMeshPath, int32 StartI
 				FVisualLogShapeElement AreaMarkElem(EVisualLoggerShapeElement::Segment);
 				AreaMarkElem.SetColor(FColorList::Orange.WithAlpha(100));
 				AreaMarkElem.Category = LogNavigation.GetCategoryName();
-				AreaMarkElem.Thicknes = 2;
+				AreaMarkElem.Thickness = 2;
 				AreaMarkElem.Description = AreaClass->GetName();
 
 				AreaMarkElem.Points.Add(CenterPt + CorridorOffset);

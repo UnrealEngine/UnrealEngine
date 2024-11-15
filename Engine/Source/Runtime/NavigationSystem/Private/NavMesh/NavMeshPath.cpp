@@ -866,7 +866,7 @@ void FNavMeshPath::DescribeSelfToVisLog(FVisualLogEntry* Snapshot) const
 			AreaMarkElem.SetColor(FColorList::Orange);
 			AreaMarkElem.Category = LogNavigation.GetCategoryName();
 			AreaMarkElem.Verbosity = ELogVerbosity::Verbose;
-			AreaMarkElem.Thicknes = 2;
+			AreaMarkElem.Thickness = 2;
 			AreaMarkElem.Description = AreaClass->GetName();
 
 			AreaMarkElem.Points.Add(CenterPt + CorridorOffset);

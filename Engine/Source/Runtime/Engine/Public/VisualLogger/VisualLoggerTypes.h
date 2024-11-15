@@ -16,6 +16,11 @@ struct FLogEntryItem;
 }
 #define DECLARE_ENUM_TO_STRING(EnumType) FString EnumToString(const EnumType Value)
 
+namespace UE::VisualLogger
+{
+	const FName NAME_UnnamedCategory = TEXT("UnnamedCategory");
+}
+
 enum class ECreateIfNeeded : int8
 {
 	Invalid = -1,
@@ -78,13 +83,13 @@ struct FVisualLogEvent
 {
 	FString Name;
 	FString UserFriendlyDesc;
-	TEnumAsByte<ELogVerbosity::Type> Verbosity;
+	TEnumAsByte<ELogVerbosity::Type> Verbosity = ELogVerbosity::NoLogging;
 	TMap<FName, int32>	 EventTags;
-	int32 Counter;
-	int64 UserData;
+	int32 Counter = 1;
+	int64 UserData = 0;
 	FName TagName;
 
-	FVisualLogEvent() : Counter(1) { /* Empty */ }
+	FVisualLogEvent() = default;
 	ENGINE_API FVisualLogEvent(const FVisualLogEventBase& Event);
 	ENGINE_API FVisualLogEvent& operator=(const FVisualLogEventBase& Event);
 
@@ -98,13 +103,13 @@ struct FVisualLogLine
 {
 	FString Line;
 	FName Category;
-	TEnumAsByte<ELogVerbosity::Type> Verbosity;
-	int32 UniqueId;
-	int64 UserData;
+	TEnumAsByte<ELogVerbosity::Type> Verbosity = ELogVerbosity::NoLogging;
+	int32 UniqueId = INDEX_NONE;
+	int64 UserData = 0;
 	FName TagName;
-	FColor Color;
-	bool bMonospace;
-	FVisualLogLine() { /* Empty */ }
+	FColor Color = FColor::White;
+	bool bMonospace = false;
+	FVisualLogLine() = default;
 	ENGINE_API FVisualLogLine(const FName& InCategory, ELogVerbosity::Type InVerbosity, const FString& InLine);
 	ENGINE_API FVisualLogLine(const FName& InCategory, ELogVerbosity::Type InVerbosity, const FString& InLine, int64 InUserData);
 	ENGINE_API FVisualLogLine(const FName& InCategory, ELogVerbosity::Type InVerbosity, const FString& InLine, const FColor& InColor, bool bInMonospace);
@@ -113,11 +118,11 @@ struct FVisualLogLine
 struct FVisualLogStatusCategory
 {
 	TArray<FString> Data;
-	FString Category;
-	int32 UniqueId;
+	FString Category = UE::VisualLogger::NAME_UnnamedCategory.ToString();
+	int32 UniqueId = INDEX_NONE;
 	TArray<FVisualLogStatusCategory> Children;
 
-	ENGINE_API FVisualLogStatusCategory();
+	FVisualLogStatusCategory() = default;
 	explicit FVisualLogStatusCategory(const FString& InCategory/* = TEXT("")*/)
 		: Category(InCategory)
 	{
@@ -131,21 +136,23 @@ struct FVisualLogStatusCategory
 struct FVisualLogShapeElement
 {
 	FString Description;
-	FName Category;
-	TEnumAsByte<ELogVerbosity::Type> Verbosity;
+	FName Category = UE::VisualLogger::NAME_UnnamedCategory;
+	TEnumAsByte<ELogVerbosity::Type> Verbosity = ELogVerbosity::All;
 	TArray<FVector> Points;
-	FMatrix TransformationMatrix;
-	int32 UniqueId;
-	EVisualLoggerShapeElement Type;
-	uint8 Color;
+	FMatrix TransformationMatrix = FMatrix::Identity;
+	int32 UniqueId = INDEX_NONE;
+	EVisualLoggerShapeElement Type = EVisualLoggerShapeElement::Invalid;
+	uint8 Color = 0xff;
 	union
 	{
+		uint16 Thickness = 0;
+		UE_DEPRECATED(5.6, "Use Thickness instead")
 		uint16 Thicknes;
 		uint16 Radius;
 		uint16 Mag;
 	};
 
-	ENGINE_API FVisualLogShapeElement(EVisualLoggerShapeElement InType = EVisualLoggerShapeElement::Invalid);
+	ENGINE_API explicit FVisualLogShapeElement(EVisualLoggerShapeElement InType = EVisualLoggerShapeElement::Invalid);
 	ENGINE_API FVisualLogShapeElement(const FString& InDescription, const FColor& InColor, uint16 InThickness, const FName& InCategory);
 	ENGINE_API void SetColor(const FColor& InColor);
 	ENGINE_API EVisualLoggerShapeElement GetType() const;
@@ -156,36 +163,37 @@ struct FVisualLogShapeElement
 struct FVisualLogHistogramSample
 {
 	FName Category;
-	TEnumAsByte<ELogVerbosity::Type> Verbosity;
+	TEnumAsByte<ELogVerbosity::Type> Verbosity = ELogVerbosity::NoLogging;
 	FName GraphName;
 	FName DataName;
 	FVector2D SampleValue;
-	int32 UniqueId;
+	int32 UniqueId = INDEX_NONE;
 };
 
 struct FVisualLogDataBlock
 {
 	FName TagName;
 	FName Category;
-	TEnumAsByte<ELogVerbosity::Type> Verbosity;
-	TArray<uint8>	Data;
-	int32 UniqueId;
+	TEnumAsByte<ELogVerbosity::Type> Verbosity = ELogVerbosity::NoLogging;
+	TArray<uint8> Data;
+	int32 UniqueId = INDEX_NONE;
 };
 #endif  //ENABLE_VISUAL_LOG
 
-struct FVisualLogEntry
+struct FVisualLogEntry final
 {
 #if ENABLE_VISUAL_LOG
 	/** For absolute position of events along a timeline (can involve multiple worlds/game instances such as clients and server) */
-	double TimeStamp;
+	double TimeStamp = -1.0;
 	/** The time of the event according to its UWorld (can vary widely between game instances such as clients and server) */
-	double WorldTimeStamp;
-	FVector Location;
-	uint8 bPassedClassAllowList : 1;
-	uint8 bPassedObjectAllowList : 1;	
-	uint8 bIsAllowedToLog : 1;
-	uint8 bIsLocationValid : 1;
-	uint8 bIsInitialized : 1;
+	double WorldTimeStamp = -1.0;
+
+	FVector Location = FVector::ZeroVector;
+	uint8 bPassedClassAllowList : 1 = false;
+	uint8 bPassedObjectAllowList : 1 = false;
+	uint8 bIsAllowedToLog : 1 = false;
+	uint8 bIsLocationValid : 1 = false;
+	uint8 bIsInitialized : 1 = false;
 
 	TArray<FVisualLogEvent> Events;
 	TArray<FVisualLogLine> LogLines;
@@ -194,13 +202,7 @@ struct FVisualLogEntry
 	TArray<FVisualLogHistogramSample> HistogramSamples;
 	TArray<FVisualLogDataBlock>	DataBlocks;
 
-	FVisualLogEntry() { Reset(); }
-
-	UE_DEPRECATED(5.4, "To be removed.  Build up the FVisualLogEntry manually or write your own helper function which doesn't rely on Children being IVisualLoggerDebugSnapshotInterface")
-	ENGINE_API FVisualLogEntry(const AActor* InActor, TArray<TWeakObjectPtr<UObject> >* Children);
-	
-	UE_DEPRECATED(5.4, "To be removed.  Build up the FVisualLogEntry manually or write your own helper function which doesn't rely on Children being IVisualLoggerDebugSnapshotInterface")
-	ENGINE_API FVisualLogEntry(double InTimeStamp, FVector InLocation, const UObject* Object, TArray<TWeakObjectPtr<UObject> >* Children);
+	FVisualLogEntry() = default;
 
 	bool ShouldLog(const ECreateIfNeeded ShouldCreate) const
 	{
@@ -222,44 +224,26 @@ struct FVisualLogEntry
 
 	ENGINE_API void AddText(const FString& TextLine, const FName& CategoryName, ELogVerbosity::Type Verbosity);
 	// path
-	UE_DEPRECATED(5.4, "Use AddPath")
-	ENGINE_API void AddElement(const TArray<FVector>& Points, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), uint16 Thickness = 0);
 	ENGINE_API void AddPath(const TArray<FVector>& Points, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), uint16 Thickness = 0);
 	// location
-	UE_DEPRECATED(5.4, "Use AddLocation")
-	ENGINE_API void AddElement(const FVector& Point, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), uint16 Thickness = 0);
 	ENGINE_API void AddLocation(const FVector& Point, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), uint16 Thickness = 0);	// location
 	// sphere
 	ENGINE_API void AddSphere(const FVector& Center, float Radius, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), bool bInUseWires = false);
 	// segment
-	UE_DEPRECATED(5.4, "Use AddSegment")
-	ENGINE_API void AddElement(const FVector& Start, const FVector& End, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), uint16 Thickness = 0);
 	ENGINE_API void AddSegment(const FVector& Start, const FVector& End, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), uint16 Thickness = 0);
 	// box
-	UE_DEPRECATED(5.4, "Use AddBox")
-	ENGINE_API void AddElement(const FBox& Box, const FMatrix& Matrix, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), uint16 Thickness = 0, bool bInUseWires = false);
 	ENGINE_API void AddBox(const FBox& Box, const FMatrix& Matrix, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), uint16 Thickness = 0, bool bInUseWires = false);
 	// cone
-	UE_DEPRECATED(5.4, "Use AddCone")
-	ENGINE_API void AddElement(const FVector& Origin, const FVector& Direction, float Length, float AngleWidth, float AngleHeight, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), uint16 Thickness = 0, bool bInUseWires = false);
 	ENGINE_API void AddCone(const FVector& Origin, const FVector& Direction, float Length, float AngleWidth, float AngleHeight, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), uint16 Thickness = 0, bool bInUseWires = false);
 	// cylinder
-	UE_DEPRECATED(5.4, "Use AddCylinder")
-	ENGINE_API void AddElement(const FVector& Start, const FVector& End, float Radius, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), uint16 Thickness = 0, bool bInUseWires = false);
 	ENGINE_API void AddCylinder(const FVector& Start, const FVector& End, float Radius, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), uint16 Thickness = 0, bool bInUseWires = false);
 	// capsule
-	UE_DEPRECATED(5.4, "Use AddCapsule")
-	ENGINE_API void AddElement(const FVector& Base, float HalfHeight, float Radius, const FQuat & Rotation, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), bool bInUseWires = false);
 	ENGINE_API void AddCapsule(const FVector& Base, float HalfHeight, float Radius, const FQuat & Rotation, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""), bool bInUseWires = false);
 	// custom element
 	ENGINE_API void AddElement(const FVisualLogShapeElement& Element);
 	// NavArea or vertically pulled convex shape
-	UE_DEPRECATED(5.4, "Use AddPulledConvex")
-	ENGINE_API void AddElement(const TArray<FVector>& ConvexPoints, FVector::FReal MinZ, FVector::FReal MaxZ, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""));
 	ENGINE_API void AddPulledConvex(const TArray<FVector>& ConvexPoints, FVector::FReal MinZ, FVector::FReal MaxZ, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""));
 	// 3d Mesh
-	UE_DEPRECATED(5.4, "Use AddMesh")
-	ENGINE_API void AddElement(const TArray<FVector>& Vertices, const TArray<int32>& Indices, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""));
 	ENGINE_API void AddMesh(const TArray<FVector>& Vertices, const TArray<int32>& Indices, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""));
 	// 2d convex
 	ENGINE_API void AddConvexElement(const TArray<FVector>& Points, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color = FColor::White, const FString& Description = TEXT(""));
@@ -394,11 +378,10 @@ ENGINE_API  FArchive& operator<<(FArchive& Ar, FVisualLogEntry& LogEntry);
 
 inline
 FVisualLogEvent::FVisualLogEvent(const FVisualLogEventBase& Event)
-: Counter(1)
+: Name(Event.Name)
+, UserFriendlyDesc(Event.FriendlyDesc)
+, Verbosity(Event.Verbosity)
 {
-	Name = Event.Name;
-	UserFriendlyDesc = Event.FriendlyDesc;
-	Verbosity = Event.Verbosity;
 }
 
 inline
@@ -415,10 +398,6 @@ FVisualLogLine::FVisualLogLine(const FName& InCategory, ELogVerbosity::Type InVe
 : Line(InLine)
 , Category(InCategory)
 , Verbosity(InVerbosity)
-, UserData(0)
-, Color(FColor::White)
-, bMonospace(false)
-
 {
 
 }
@@ -429,8 +408,6 @@ FVisualLogLine::FVisualLogLine(const FName& InCategory, ELogVerbosity::Type InVe
 , Category(InCategory)
 , Verbosity(InVerbosity)
 , UserData(InUserData)
-, Color(FColor::White)
-, bMonospace(false)
 {
 
 }
@@ -440,7 +417,6 @@ FVisualLogLine::FVisualLogLine(const FName& InCategory, ELogVerbosity::Type InVe
 	: Line(InLine)
 	, Category(InCategory)
 	, Verbosity(InVerbosity)
-	, UserData(0)
 	, Color(InColor)
 	, bMonospace(bInMonospace)
 {
@@ -459,20 +435,12 @@ void FVisualLogStatusCategory::AddChild(const FVisualLogStatusCategory& Child)
 	Children.Add(Child);
 }
 
-
-
 inline
 FVisualLogShapeElement::FVisualLogShapeElement(const FString& InDescription, const FColor& InColor, uint16 InThickness, const FName& InCategory)
-: Category(InCategory)
-, Verbosity(ELogVerbosity::All)
-, TransformationMatrix(FMatrix::Identity)
-, Type(EVisualLoggerShapeElement::Invalid)
-, Thicknes(InThickness)
+: Description(InDescription)
+, Category(InCategory)
+, Thickness(InThickness)
 {
-	if (InDescription.IsEmpty() == false)
-	{
-		Description = InDescription;
-	}
 	SetColor(InColor);
 }
 

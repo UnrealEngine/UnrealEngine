@@ -12,11 +12,10 @@
 #include "VisualLogger/VisualLogger.h"
 #endif
 
-namespace
-{
-	const FName NAME_UnnamedCategory = TEXT("UnnamedCategry");
-}
 
+//----------------------------------------------------------------------//
+// UVisualLoggerDebugSnapshotInterface
+//----------------------------------------------------------------------//
 UVisualLoggerDebugSnapshotInterface::UVisualLoggerDebugSnapshotInterface(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
@@ -32,22 +31,14 @@ UVisualLoggerDebugSnapshotInterface::UVisualLoggerDebugSnapshotInterface(const F
 //----------------------------------------------------------------------//
 // FVisualLogShapeElement 
 //----------------------------------------------------------------------//
-FVisualLogShapeElement::FVisualLogShapeElement(EVisualLoggerShapeElement InType)
-	: Category(NAME_UnnamedCategory)
-	, Verbosity(ELogVerbosity::All)
-	, TransformationMatrix(FMatrix::Identity)
-	, Type(InType)
-	, Color(0xff)
-	, Thicknes(0)
-{
-
-}
-
-FVisualLogStatusCategory::FVisualLogStatusCategory()
-	: Category(NAME_UnnamedCategory.ToString())
+FVisualLogShapeElement::FVisualLogShapeElement(const EVisualLoggerShapeElement InType)
+	: Type(InType)
 {
 }
 
+//----------------------------------------------------------------------//
+// FVisualLogStatusCategory
+//----------------------------------------------------------------------//
 bool FVisualLogStatusCategory::GetDesc(int32 Index, FString& Key, FString& Value) const
 {
 	if (Data.IsValidIndex(Index))
@@ -64,74 +55,9 @@ bool FVisualLogStatusCategory::GetDesc(int32 Index, FString& Key, FString& Value
 	return false;
 }
 
-FVisualLogEntry::FVisualLogEntry(const AActor* InActor, TArray<TWeakObjectPtr<UObject> >* Children)
-{
-	if (!IsValid(InActor))
-	{
-		Reset();
-		return;
-	}
-
-	WorldTimeStamp = InActor->GetWorld()->TimeSeconds;
-	Location = InActor->GetActorLocation();
-	bIsLocationValid = true;
-
-#if ENABLE_VISUAL_LOG
-	TimeStamp = FVisualLogger::Get().GetTimeStampForObject(InActor);
-#else
-	TimeStamp = WorldTimeStamp;
-#endif
-
-	const IVisualLoggerDebugSnapshotInterface* DebugSnapshotInterface = Cast<const IVisualLoggerDebugSnapshotInterface>(InActor);
-	if (DebugSnapshotInterface)
-	{
-		DebugSnapshotInterface->GrabDebugSnapshot(this);
-	}
-	if (Children != nullptr)
-	{
-		TWeakObjectPtr<UObject>* WeakActorPtr = Children->GetData();
-		for (int32 Index = 0; Index < Children->Num(); ++Index, ++WeakActorPtr)
-		{
-			if (WeakActorPtr->IsValid())
-			{
-				const IVisualLoggerDebugSnapshotInterface* ChildActor = Cast<const IVisualLoggerDebugSnapshotInterface>(WeakActorPtr->Get());
-				if (ChildActor)
-				{
-					ChildActor->GrabDebugSnapshot(this);
-				}
-			}
-		}
-	}
-}
-
-FVisualLogEntry::FVisualLogEntry(double InTimeStamp, FVector InLocation, const UObject* Object, TArray<TWeakObjectPtr<UObject> >* Children)
-{
-	TimeStamp = InTimeStamp;
-	Location = InLocation;
-	bIsLocationValid = true;
-
-	const IVisualLoggerDebugSnapshotInterface* DebugSnapshotInterface = Cast<const IVisualLoggerDebugSnapshotInterface>(Object);
-	if (DebugSnapshotInterface)
-	{
-		DebugSnapshotInterface->GrabDebugSnapshot(this);
-	}
-	if (Children != nullptr)
-	{
-		TWeakObjectPtr<UObject>* WeakActorPtr = Children->GetData();
-		for (int32 Index = 0; Index < Children->Num(); ++Index, ++WeakActorPtr)
-		{
-			if (WeakActorPtr->IsValid())
-			{
-				const IVisualLoggerDebugSnapshotInterface* ChildActor = Cast<const IVisualLoggerDebugSnapshotInterface>(WeakActorPtr->Get());
-				if (ChildActor)
-				{
-					ChildActor->GrabDebugSnapshot(this);
-				}
-			}
-		}
-	}
-}
-
+//----------------------------------------------------------------------//
+// FVisualLogEntry
+//----------------------------------------------------------------------//
 void FVisualLogEntry::InitializeEntry(const double InTimeStamp)
 {
 	Reset();
@@ -142,17 +68,16 @@ void FVisualLogEntry::InitializeEntry(const double InTimeStamp)
 
 void FVisualLogEntry::Reset()
 {
-	TimeStamp = -1.0;
-	WorldTimeStamp = -1.0;
-	Location = FVector::ZeroVector;
-	bIsLocationValid = false;
-	Events.Reset();
-	LogLines.Reset();
-	Status.Reset();
-	ElementsToDraw.Reset();
-	HistogramSamples.Reset();
-	DataBlocks.Reset();
-	bIsInitialized = false;
+	// Entry can be reused so restore flags computed at creation
+	const bool bPrevPassedClassAllowList = bPassedClassAllowList;
+	const bool bPrevPassedObjectAllowList = bPassedObjectAllowList;
+	const bool bPrevIsAllowedToLog = bIsAllowedToLog;
+
+	new (this)FVisualLogEntry();
+
+	bPassedClassAllowList = bPrevPassedClassAllowList;
+	bPassedObjectAllowList = bPrevPassedObjectAllowList;
+	bIsAllowedToLog = bPrevIsAllowedToLog;
 }
 
 void FVisualLogEntry::SetPassedObjectAllowList(const bool bPassed)
@@ -197,12 +122,6 @@ void FVisualLogEntry::AddElement(const FVisualLogShapeElement& Element)
 	ElementsToDraw.Add(Element);
 }
 
-// Deprecated : 
-void FVisualLogEntry::AddElement(const TArray<FVector>& Points, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness)
-{
-	AddPath(Points, CategoryName, Verbosity, Color, Description, Thickness);
-}
-
 void FVisualLogEntry::AddPath(const TArray<FVector>&Points, const FName & CategoryName, ELogVerbosity::Type Verbosity, const FColor & Color, const FString & Description, uint16 Thickness)
 {
 	FVisualLogShapeElement Element(Description, Color, Thickness, CategoryName);
@@ -212,11 +131,6 @@ void FVisualLogEntry::AddPath(const TArray<FVector>&Points, const FName & Catego
 	ElementsToDraw.Add(Element);
 }
 
-// Deprecated : 
-void FVisualLogEntry::AddElement(const FVector& Point, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness)
-{
-	AddLocation(Point, CategoryName, Verbosity, Color, Description, Thickness);
-}
 void FVisualLogEntry::AddLocation(const FVector& Point, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness)
 {
 	FVisualLogShapeElement Element(Description, Color, Thickness, CategoryName);
@@ -235,11 +149,6 @@ void FVisualLogEntry::AddSphere(const FVector& Center, float Radius, const FName
 	ElementsToDraw.Add(Element);
 }
 
-// Deprecated : 
-void FVisualLogEntry::AddElement(const FVector& Start, const FVector& End, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness)
-{
-	AddSegment(Start, End, CategoryName, Verbosity, Color, Description, Thickness);
-}
 void FVisualLogEntry::AddSegment(const FVector& Start, const FVector& End, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness)
 {
 	FVisualLogShapeElement Element(Description, Color, Thickness, CategoryName);
@@ -270,7 +179,7 @@ void FVisualLogEntry::AddCircle(const FVector& Center, const FVector& UpAxis, co
 	FVisualLogShapeElement Element(EVisualLoggerShapeElement::Circle);
 	Element.Category = CategoryName;
 	Element.SetColor(Color);
-	Element.Thicknes = Thickness;
+	Element.Thickness = Thickness;
 	Element.Description = Description;
 	Element.Points.Reserve(3);
 	Element.Points.Add(Center);
@@ -281,11 +190,6 @@ void FVisualLogEntry::AddCircle(const FVector& Center, const FVector& UpAxis, co
 	ElementsToDraw.Add(Element);
 }
 
-// Deprecated : 
-void FVisualLogEntry::AddElement(const FBox& Box, const FMatrix& Matrix, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness, bool bInUseWires)
-{
-	AddBox(Box, Matrix, CategoryName, Verbosity, Color, Description, Thickness, bInUseWires);
-}
 void FVisualLogEntry::AddBox(const FBox& Box, const FMatrix& Matrix, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness, bool bInUseWires)
 {
 	FVisualLogShapeElement Element(Description, Color, Thickness, CategoryName);
@@ -312,11 +216,6 @@ void FVisualLogEntry::AddBoxes(const TArray<FBox>& Boxes, const FName& CategoryN
 	Element.Verbosity = Verbosity;
 }
 
-// Deprecated : 
-void FVisualLogEntry::AddElement(const FVector& Origin, const FVector& Direction, float Length, float AngleWidth, float AngleHeight, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness, bool bInUseWires)
-{
-	AddCone(Origin, Direction, Length, AngleWidth, AngleHeight, CategoryName, Verbosity, Color, Description, Thickness, bInUseWires);
-}
 void FVisualLogEntry::AddCone(const FVector& Origin, const FVector& Direction, float Length, float AngleWidth, float AngleHeight, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness, bool bInUseWires)
 {
 	FVisualLogShapeElement Element(Description, Color, Thickness, CategoryName);
@@ -329,11 +228,6 @@ void FVisualLogEntry::AddCone(const FVector& Origin, const FVector& Direction, f
 	ElementsToDraw.Add(Element);
 }
 
-// Deprecated : 
-void FVisualLogEntry::AddElement(const FVector& Start, const FVector& End, float Radius, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness, bool bInUseWires)
-{
-	AddCylinder(Start, End, Radius, CategoryName, Verbosity, Color, Description, Thickness, bInUseWires);
-}
 void FVisualLogEntry::AddCylinder(const FVector& Start, const FVector& End, float Radius, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, uint16 Thickness, bool bInUseWires)
 {
 	FVisualLogShapeElement Element(Description, Color, Thickness, CategoryName);
@@ -346,11 +240,6 @@ void FVisualLogEntry::AddCylinder(const FVector& Start, const FVector& End, floa
 	ElementsToDraw.Add(Element);
 }
 
-// Deprecated : 
-void FVisualLogEntry::AddElement(const FVector& Base, float HalfHeight, float Radius, const FQuat& Rotation, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, bool bInUseWires)
-{
-	AddCapsule(Base, HalfHeight, Radius, Rotation, CategoryName, Verbosity, Color, Description, bInUseWires);
-}
 void FVisualLogEntry::AddCapsule(const FVector& Base, float HalfHeight, float Radius, const FQuat & Rotation, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description, bool bInUseWires)
 {
 	FVisualLogShapeElement Element(Description, Color, 0, CategoryName);
@@ -363,11 +252,6 @@ void FVisualLogEntry::AddCapsule(const FVector& Base, float HalfHeight, float Ra
 	ElementsToDraw.Add(Element);
 }
 
-// Deprecated : 
-void FVisualLogEntry::AddElement(const TArray<FVector>& ConvexPoints, FVector::FReal MinZ, FVector::FReal MaxZ, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description)
-{
-	AddPulledConvex(ConvexPoints, MinZ, MaxZ, CategoryName, Verbosity, Color, Description);
-}
 void FVisualLogEntry::AddPulledConvex(const TArray<FVector>& ConvexPoints, FVector::FReal MinZ, FVector::FReal MaxZ, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description)
 {
 	FVisualLogShapeElement Element(Description, Color, 0, CategoryName);
@@ -379,11 +263,6 @@ void FVisualLogEntry::AddPulledConvex(const TArray<FVector>& ConvexPoints, FVect
 	ElementsToDraw.Add(Element);
 }
 
-// Deprecated : 
-void FVisualLogEntry::AddElement(const TArray<FVector>& Vertices, const TArray<int32>& Indices, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description)
-{
-	AddMesh(Vertices, Indices, CategoryName, Verbosity, Color, Description);
-}
 void FVisualLogEntry::AddMesh(const TArray<FVector>& Vertices, const TArray<int32>& Indices, const FName& CategoryName, ELogVerbosity::Type Verbosity, const FColor& Color, const FString& Description)
 {
 	FVisualLogShapeElement Element(Description, Color, 0, CategoryName);
@@ -526,7 +405,7 @@ FArchive& operator<<(FArchive& Ar, FVisualLogShapeElement& Element)
 	Ar << Element.UniqueId;
 	Ar << Element.Type;
 	Ar << Element.Color;
-	Ar << Element.Thicknes;
+	Ar << Element.Thickness;
 
 	return Ar;
 }
@@ -669,7 +548,7 @@ FArchive& operator<<(FArchive& Ar, FVisualLogDevice::FVisualLogEntryItem& FrameC
 	const int32 FortniteMainLogsVer = Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID);
 
 	FVisualLoggerHelpers::Serialize(Ar, FrameCacheItem.OwnerName);
-	if (VLogsVer >= FFortniteMainBranchObjectVersion::VisualLoggerSupportDisplayName)
+	if (FortniteMainLogsVer >= FFortniteMainBranchObjectVersion::VisualLoggerSupportDisplayName)
 	{
 		FVisualLoggerHelpers::Serialize(Ar, FrameCacheItem.OwnerDisplayName);
 	}
