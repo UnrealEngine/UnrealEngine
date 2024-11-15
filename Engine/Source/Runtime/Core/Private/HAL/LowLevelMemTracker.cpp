@@ -19,6 +19,7 @@
 #include "Misc/Fork.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/StringBuilder.h"
@@ -2255,7 +2256,11 @@ void FLowLevelMemTracker::ProcessCommandLine(const TCHAR* CmdLine)
 		}
 		return;
 	}
-	bConfigurationComplete = true;
+
+	ON_SCOPE_EXIT
+	{
+		bConfigurationComplete = true;
+	};
 
 	if (bShouldDisable)
 	{

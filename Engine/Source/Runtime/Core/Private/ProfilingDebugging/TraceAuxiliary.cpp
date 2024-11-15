@@ -890,8 +890,6 @@ void FTraceAuxiliaryImpl::StartWorkerThread()
 void TraceAuxiliaryEmitStats(const UE::Trace::FStatistics& Stats)
 {
 	uint64 TotalMemoryUsed = Stats.BlockPoolAllocated + Stats.FixedBufferAllocated + Stats.SharedBufferAllocated + Stats.CacheAllocated;
-	//ensure(TotalMemoryUsed == Stats.MemoryUsed);
-	//ensure(Stats.BytesEmitted >= Stats.BytesTraced);
 
 #if UE_TRACEAUX_EMIT_STAT_COUNTERS
 	SET_MEMORY_STAT(STAT_Trace_MemoryUsed, Stats.MemoryUsed);
@@ -939,6 +937,15 @@ void TraceAuxiliaryOnTraceUpdateCallback()
 {
 	// This is called each time the Trace system updates.
 	// If the trace system uses a worker thread, this is called from the worker thread.
+
+#if ENABLE_LOW_LEVEL_MEM_TRACKER
+	if (!FLowLevelMemTracker::Get().IsConfigured())
+	{
+		// a) Avoids emitting LLM stats before LLM is configured.
+		// b) Avoids allocating memory (through the STAT or CounterTrace APIs) before LLM is configured.
+		return;
+	}
+#endif
 
 #if UE_TRACEAUX_EMIT_STAT_COUNTERS || UE_TRACEAUX_EMIT_TRACE_COUNTERS || UE_TRACEAUX_EMIT_LLM_STATS
 	UE::Trace::FStatistics Stats;

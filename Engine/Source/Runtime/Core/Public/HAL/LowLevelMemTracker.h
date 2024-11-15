@@ -750,6 +750,12 @@ public:
 	{
 		return bFullyInitialised;
 	}
+
+	FORCEINLINE bool IsConfigured() const
+	{
+		return bConfigurationComplete;
+	}
+
 	/**
 	 * Initialize the data required for tracking allocations if it has not already been done.
 	 * This can occur after construction of the singleton FLowLevelMemTracker. 
@@ -865,7 +871,7 @@ private:
 	bool bInitialisedTracking;
 	bool bIsBootstrapping;
 	bool bFullyInitialised;
-	bool bConfigurationComplete;
+	std::atomic<bool> bConfigurationComplete;
 	bool bTagAdded;
 	bool bAutoPublish;
 	bool bPublishSingleFrame;
