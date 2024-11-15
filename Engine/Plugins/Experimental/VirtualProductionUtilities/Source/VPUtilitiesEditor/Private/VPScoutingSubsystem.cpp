@@ -123,10 +123,6 @@ void UVPScoutingSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		{
 			VPSubsystemHelpers = NewObject<UVPScoutingSubsystemHelpersBase>(GetTransientPackage(), EditorUtilityClass);
 		}
-		else
-		{
-			UE_LOG(LogVPUtilitiesEditor, Warning, TEXT("Failed loading VPScoutingHelpers \"%s\""), *GetDefault<UVPUtilitiesEditorSettings>()->ScoutingSubsystemEditorUtilityClassPath.ToString());
-		}
 	}));
 	
 	// to do final initializations at the right time
@@ -151,10 +147,6 @@ void UVPScoutingSubsystem::OnEngineInitComplete()
 	if (UClass* EditorUtilityClass = GetDefault<UVPUtilitiesEditorSettings>()->GestureManagerEditorUtilityClassPath.TryLoadClass<UVPScoutingSubsystemGestureManagerBase>())
 	{
 		GestureManager = NewObject<UVPScoutingSubsystemGestureManagerBase>(GetTransientPackage(), EditorUtilityClass);
-	}
-	else
-	{
-		UE_LOG(LogVPUtilitiesEditor, Warning, TEXT("Failed loading VPScoutingHelpers \"%s\""), *GetDefault<UVPUtilitiesEditorSettings>()->GestureManagerEditorUtilityClassPath.ToString());
 	}
 
 	// In debug some asset take a long time to load and crash the engine, preload those asset in async mode to prevent that
