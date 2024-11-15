@@ -3403,6 +3403,17 @@ void UMaterialInstance::PostLoad()
 		}
 	}
 
+	if (CachedExpressionData != nullptr)
+	{
+		for (UObject* Texture : CachedExpressionData->ReferencedTextures)
+		{
+			if (Texture)
+			{
+				Texture->ConditionalPostLoad();
+			}
+		}
+	}
+
 #if !WITH_EDITOR
 	// Filter out ShadingModels field to a current platform settings
 	FilterOutPlatformShadingModels(GMaxRHIShaderPlatform, ShadingModels);
