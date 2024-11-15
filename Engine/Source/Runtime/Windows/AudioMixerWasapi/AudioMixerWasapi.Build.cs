@@ -15,6 +15,7 @@ public class AudioMixerWasapi : ModuleRules
 				{
 					"Engine",
 					"AudioPlatformSupportWasapi",
+					"SignalProcessing",
 					"WindowsMMDeviceEnumeration"
 				}
 			);

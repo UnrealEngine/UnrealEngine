@@ -231,6 +231,7 @@ namespace Audio
 		virtual TOptional<FAudioPlatformDeviceInfo> FindActiveOutputDevice(FName InDeviceID) const = 0;
 		virtual TArray<FAudioPlatformDeviceInfo> GetAllActiveOutputDevices() const = 0;
 		virtual TOptional<FAudioPlatformDeviceInfo> FindDefaultOutputDevice() const = 0;
+		virtual TArray<FAudioPlatformDeviceInfo> GetAggregateDeviceInfo(FName InDeviceID) const = 0;
 	};
 
 	/** Defines parameters needed for opening a new audio stream to device. */

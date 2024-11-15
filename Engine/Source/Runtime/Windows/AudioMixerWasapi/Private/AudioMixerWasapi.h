@@ -3,8 +3,8 @@
 #pragma once
 
 #include "AudioMixer.h"	
-#include "AudioMixerWasapiDeviceThread.h"
 #include "AudioMixerWasapiRenderStream.h"
+#include "IAudioMixerWasapiDeviceManager.h"
 #include "Misc/ScopeRWLock.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"
@@ -20,11 +20,6 @@ THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformAtomics.h"
 #include "Windows/HideWindowsPlatformTypes.h"
 
-/**
- *  Warning: AudioMixerWasapi module is currently considered experimental and may change in the future.
- *           We do not recommend shipping projects with Experimental features.
- */
-
 namespace Audio
 {
 	/**
@@ -34,7 +29,8 @@ namespace Audio
 	{
 	public:
 
-		FAudioMixerWasapi();
+		FAudioMixerWasapi() = default;
+		explicit FAudioMixerWasapi(const bool bInUseAggregateDevice);
 		virtual ~FAudioMixerWasapi();
 
 		//~ Begin IAudioMixerPlatformInterface
@@ -53,6 +49,7 @@ namespace Audio
 		virtual bool StopAudioStream() override;
 		virtual FAudioPlatformDeviceInfo GetPlatformDeviceInfo() const override;
 		virtual void SubmitBuffer(const uint8* Buffer) override;
+		virtual void SubmitDirectOutBuffer(const int32 InDirectOutIndex, const FAlignedFloatBuffer& InBuffer) override;
 		virtual bool DisablePCMAudioCaching() const override { return true; }
 		virtual FString GetDefaultDeviceName() override;
 		virtual FAudioPlatformSettings GetPlatformSettings() const override;
@@ -76,22 +73,19 @@ namespace Audio
 		/** Used for determining if a device swap has been requested. */
 		FString OriginalAudioDeviceId;
 
-		/** The main audio device for outputting up to 8 channels. */
-		TUniquePtr<FAudioMixerWasapiRenderStream> MainRenderStreamDevice;
+		/** Manages either a single, default device or an aggregate of several devices belonging to the same hardware */
+		TUniquePtr<IAudioMixerWasapiDeviceManager> DeviceManager;
+
+		/** Indicates if this object is aggregating devices or not. */
+		bool bUseWasapiAggregateDevice = false;
 
 		/** Indicates if this object has been successfully initialized. */
 		bool bIsInitialized = false;
-
-		/** The thread which provides an execution context during audio playback. */
-		TUniquePtr<FAudioMixerWasapiDeviceThread> RenderDeviceThread;
 
 		/** Fetches an IMMDevice with the given ID. */
 		TComPtr<IMMDevice> GetMMDevice(const FString& InDeviceID) const;
 
 		/** Initializes a Wasapi stream paramters struct with the give values. */
-		bool InitStreamParams(const uint32 InDeviceIndex, const int32 InNumBufferFrames, const int32 InSampleRate, FWasapiRenderStreamParams& OutParams);
-
-		/** Initializes a device with the given parameters. */
-		bool InitAudioStreamDevice(const FWasapiRenderStreamParams& InStreamParams);
+		bool InitStreamParams(const uint32 InDeviceIndex, const int32 InNumBufferFrames, const int32 InNumBuffers, const int32 InSampleRate, TArray<FWasapiRenderStreamParams>& OutParams);
 	};
  }

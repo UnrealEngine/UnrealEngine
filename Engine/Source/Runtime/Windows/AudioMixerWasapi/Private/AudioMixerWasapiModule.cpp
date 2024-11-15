@@ -3,6 +3,7 @@
 #include "AudioMixerWasapi.h"
 #include "AudioMixerWasapiLog.h"
 #include "Features/IModularFeatures.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
 
 DEFINE_LOG_CATEGORY(LogAudioMixerWasapi);
@@ -25,7 +26,11 @@ public:
 
 	virtual Audio::IAudioMixerPlatformInterface* CreateAudioMixerPlatformInterface() override
 	{
-		return new Audio::FAudioMixerWasapi();
+		bool bUseWasapiAggregateDevice = false;
+
+		GConfig->GetBool(TEXT("Audio"), TEXT("UseWasapiAggregateDevice"), bUseWasapiAggregateDevice, GEngineIni);
+
+		return new Audio::FAudioMixerWasapi(bUseWasapiAggregateDevice);
 	}
 };
 

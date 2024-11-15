@@ -40,6 +40,8 @@ struct WINDOWSMMDEVICEENUMERATION_API FWindowsMMDeviceCache : IAudioMixerDeviceC
 		int32 SampleRate = 0;
 		EEndpointType Type = EEndpointType::Unknown;
 		uint32 ChannelBitmask = 0;				// Bitfield used to build output channels, for easy comparison.
+		FString HardwareId;						// Unique string of the physical hardware device this MMDevice belongs to
+		FString FilterId;						// Unique identifier for this device containing product id (pid), vendor id (vid), etc.
 
 		TArray<EAudioMixerChannel::Type> OutputChannels;	// TODO. Generate this from the ChannelNum and bitmask when we are asked for it.
 		mutable FRWLock MutationLock;
@@ -73,6 +75,8 @@ struct WINDOWSMMDEVICEENUMERATION_API FWindowsMMDeviceCache : IAudioMixerDeviceC
 
 	bool EnumerateDeviceProps(const TComPtr<IMMDevice>& InDevice, FCacheEntry& OutInfo);
 
+	bool EnumerateHardwareTopology(const TComPtr<IMMDevice>& InDevice, FCacheEntry& OutInfo);
+
 	void EnumerateEndpoints();
 
 	void EnumerateDefaults();
@@ -96,6 +100,8 @@ struct WINDOWSMMDEVICEENUMERATION_API FWindowsMMDeviceCache : IAudioMixerDeviceC
 	void MakeDeviceInfo(const FCacheEntry& InEntry, FName InDefaultDevice, FAudioPlatformDeviceInfo& OutInfo) const;
 
 	virtual TArray<FAudioPlatformDeviceInfo> GetAllActiveOutputDevices() const override;
+
+	virtual TArray<FAudioPlatformDeviceInfo> GetAggregateDeviceInfo(FName InDeviceId) const override;
 
 	FName GetDefaultOutputDevice_NoLock() const;
 

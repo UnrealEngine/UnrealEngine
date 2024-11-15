@@ -21,12 +21,7 @@ THIRD_PARTY_INCLUDES_END
 #include "Windows/HideWindowsPlatformAtomics.h"
 #include "Windows/HideWindowsPlatformTypes.h"
 
-/**
- *  Warning: AudioMixerWasapi module is currently considered experimental and may change in the future.
- *           We do not recommend shipping projects with Experimental features.
- */
-
-	namespace Audio
+namespace Audio
 {
 	/**
 	 * FAudioMixerWasapiRunnable - The runnable which executes the main thread loop for FWasapiCaptureThread.
@@ -39,8 +34,13 @@ THIRD_PARTY_INCLUDES_END
 		/**
 		 * FAudioMixerWasapiRunnable
 		 */
-		explicit FAudioMixerWasapiRunnable(const TFunction<void()>& InDeviceRenderCallback, HANDLE& OutEventHandle);
-		
+		FAudioMixerWasapiRunnable(const TFunction<void()>& InDeviceRenderCallback, HANDLE& OutEventHandle);
+
+		/**
+		 * FAudioMixerWasapiRunnable
+		 */
+		FAudioMixerWasapiRunnable(const TFunction<void()>& InDeviceRenderCallback, TArray<HANDLE>& OutEventHandles, const int32 InNumRequestedHandles);
+
 		/** Default destructor */
 		virtual ~FAudioMixerWasapiRunnable() = default;
 
@@ -57,7 +57,7 @@ THIRD_PARTY_INCLUDES_END
 		 * Event handle which our audio thread waits on prior to each callback. WASAPI signals this
 		 * object each quanta when a buffer of audio has been rendered and is ready for more data.
 		 */
-		HANDLE EventHandle = nullptr;
+		TArray<HANDLE> EventHandles;
 
 		/**
 		 * Accumulates timeouts which occur when the thread event timeout is reached
@@ -67,6 +67,8 @@ THIRD_PARTY_INCLUDES_END
 		
 		/** Callback function to be called each time the device signals it is ready for another buffer of audio. */
 		TFunction<void()> DeviceRenderCallback;
+
+		bool CreateEventHandles(const uint32 InNumRequestedHandles = 1);
 	};
 
 	/**
@@ -80,7 +82,12 @@ THIRD_PARTY_INCLUDES_END
 		/**
 		 * FAudioMixerWasapiDeviceThread
 		 */
-		explicit FAudioMixerWasapiDeviceThread(const TFunction<void()>& InDeviceRenderCallback, HANDLE& OutEventHandle);
+		FAudioMixerWasapiDeviceThread(const TFunction<void()>& InDeviceRenderCallback, HANDLE& OutEventHandle);
+
+		/**
+		 * FAudioMixerWasapiDeviceThread
+		 */
+		FAudioMixerWasapiDeviceThread(const TFunction<void()>& InDeviceRenderCallback, TArray<HANDLE>& OutEventHandles, const int32 InNumRequestedHandles);
 
 		/**
 		 * Start - Creates the FRunnableThread object which immediately begins running the FAudioMixerWasapiRunnable member.
@@ -101,6 +108,9 @@ THIRD_PARTY_INCLUDES_END
 		void Abort();
 
 	private:
+		/** Tracks number of device threads created. */
+		static std::atomic<uint32> AudioDeviceThreadCounter;
+
 		/** The thread which is the context that the runnable executes in. */
 		TUniquePtr<FRunnableThread> DeviceRenderThread;
 

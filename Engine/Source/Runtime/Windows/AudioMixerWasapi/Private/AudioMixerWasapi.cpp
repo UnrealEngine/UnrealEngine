@@ -2,11 +2,22 @@
 
 #include "AudioMixerWasapi.h"
 #include "WasapiAudioUtils.h"
+#include "WasapiDefaultDeviceMgr.h"
+#include "WasapiAggregateDeviceMgr.h"
 
 namespace Audio
 {
-	FAudioMixerWasapi::FAudioMixerWasapi()
+	FAudioMixerWasapi::FAudioMixerWasapi(const bool bInUseAggregateDevice) :
+		bUseWasapiAggregateDevice(bInUseAggregateDevice)
 	{
+		if (bUseWasapiAggregateDevice)
+		{
+			ensure(DeviceManager = MakeUnique<FWasapiAggregateDeviceMgr>());
+		}
+		else
+		{
+			ensure(DeviceManager = MakeUnique<FWasapiDefaultDeviceMgr>());
+		}
 	}
 
 	FAudioMixerWasapi::~FAudioMixerWasapi()
@@ -21,24 +32,17 @@ namespace Audio
 
 		FAudioPlatformSettings EngineSettings = GetPlatformSettings();
 
-		MainRenderStreamDevice = MakeUnique<FAudioMixerWasapiRenderStream>();
-		if (!MainRenderStreamDevice.IsValid())
+		TArray<FWasapiRenderStreamParams> StreamParams;
+		if (!InitStreamParams(AUDIO_MIXER_DEFAULT_DEVICE_INDEX, EngineSettings.CallbackBufferFrameSize, EngineSettings.NumBuffers, EngineSettings.SampleRate, StreamParams))
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("FAudioMixerWasapi::InitializeHardware failed to create MainRenderStreamDevice"));
+			AUDIO_PLATFORM_LOG_ONCE(TEXT("FAudioMixerWasapi::InitializeHardware InitStreamParams() failed"), Warning);
 			return false;
 		}
 
-		MainRenderStreamDevice->OnReadNextBuffer().BindRaw(this, &FAudioMixerWasapi::ReadNextBuffer);
-
-		FWasapiRenderStreamParams StreamParams;
-		if (!InitStreamParams(AUDIO_MIXER_DEFAULT_DEVICE_INDEX, EngineSettings.CallbackBufferFrameSize, EngineSettings.SampleRate, StreamParams))
+		TFunction<void()> ReadNextBufferCallback = [this]() { ReadNextBuffer(); };
+		if (!ensure(DeviceManager && DeviceManager->InitializeHardware(StreamParams, ReadNextBufferCallback)))
 		{
-			return false;
-		}
-
-		if (!InitAudioStreamDevice(StreamParams))
-		{
-			UE_LOG(LogAudioMixer, Error, TEXT("FAudioMixerWasapi::InitializeHardware failed InitAudioStreamDevice"));
+			AUDIO_PLATFORM_LOG_ONCE(TEXT("FAudioMixerWasapi::InitializeHardware InitializeHardware() failed"), Warning);
 			return false;
 		}
 
@@ -53,11 +57,10 @@ namespace Audio
 			return false;
 		}
 
-		if (MainRenderStreamDevice.IsValid())
+		if (DeviceManager.IsValid() && !DeviceManager->TeardownHardware())
 		{
-			// Teardown the main device which will also unbind our delegate
-			MainRenderStreamDevice->TeardownHardware();
-			MainRenderStreamDevice.Reset();
+			AUDIO_PLATFORM_LOG_ONCE(TEXT("FAudioMixerWasapi::TeardownHardware DeviceManager->TeardownHardware() failed."), Warning);
+			return false;
 		}
 
 		bIsInitialized = false;
@@ -67,14 +70,14 @@ namespace Audio
 
 	bool FAudioMixerWasapi::IsInitialized() const
 	{
-		return bIsInitialized && MainRenderStreamDevice.IsValid() && MainRenderStreamDevice->IsInitialized();
+		return bIsInitialized && DeviceManager.IsValid() && DeviceManager->IsInitialized();
 	}
 
 	int32 FAudioMixerWasapi::GetNumFrames(const int32 InNumReqestedFrames)
 	{
-		if (MainRenderStreamDevice.IsValid())
+		if (DeviceManager.IsValid())
 		{
-			return MainRenderStreamDevice->GetNumFrames(InNumReqestedFrames);
+			return DeviceManager->GetNumFrames(InNumReqestedFrames);
 		}
 
 		return InNumReqestedFrames;
@@ -137,7 +140,7 @@ namespace Audio
 		return true;
 	}
 
-	bool FAudioMixerWasapi::InitStreamParams(const uint32 InDeviceIndex, const int32 InNumBufferFrames, const int32 InSampleRate, FWasapiRenderStreamParams& OutParams)
+	bool FAudioMixerWasapi::InitStreamParams(const uint32 InDeviceIndex, const int32 InNumBufferFrames, const int32 InNumBuffers, const int32 InSampleRate, TArray<FWasapiRenderStreamParams>& OutParams)
 	{
 		FAudioPlatformDeviceInfo DeviceInfo;
 		if (!GetOutputDeviceInfo(InDeviceIndex, DeviceInfo))
@@ -146,26 +149,39 @@ namespace Audio
 			return false;
 		}
 
-		TComPtr<IMMDevice> MMDevice = GetMMDevice(DeviceInfo.DeviceId);
-		if (!MMDevice)
+		if (bUseWasapiAggregateDevice)
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("FAudioMixerWasapi::InitStreamParams null MMDevice"));
-			return false;
-		}
+			if (IAudioPlatformDeviceInfoCache* Cache = GetDeviceInfoCache())
+			{
+				FName DeviceId = *DeviceInfo.DeviceId;
+				TArray<FAudioPlatformDeviceInfo> AggregateDevice = Cache->GetAggregateDeviceInfo(DeviceId);
 
-		OutParams = FWasapiRenderStreamParams(MMDevice, DeviceInfo, InNumBufferFrames, InSampleRate);
+				for (const FAudioPlatformDeviceInfo& AggregateDeviceInfo : AggregateDevice)
+				{
+					TComPtr<IMMDevice> MMDevice = GetMMDevice(AggregateDeviceInfo.DeviceId);
+					if (!MMDevice)
+					{
+						UE_LOG(LogAudioMixer, Error, TEXT("FAudioMixerWasapi::InitStreamParams null MMDevice"));
+						return false;
+					}
+
+					OutParams.Emplace(FWasapiRenderStreamParams(MMDevice, AggregateDeviceInfo, InNumBufferFrames, InNumBuffers, InSampleRate));
+				}
+			}
+		}
+		else
+		{
+			TComPtr<IMMDevice> MMDevice = GetMMDevice(DeviceInfo.DeviceId);
+			if (!MMDevice)
+			{
+				UE_LOG(LogAudioMixer, Error, TEXT("FAudioMixerWasapi::InitStreamParams null MMDevice"));
+				return false;
+			}
+
+			OutParams.Emplace(FWasapiRenderStreamParams(MMDevice, DeviceInfo, InNumBufferFrames, InNumBuffers, InSampleRate));
+		}
 
 		return true;
-	}
-
-	bool FAudioMixerWasapi::InitAudioStreamDevice(const FWasapiRenderStreamParams& InStreamParams)
-	{
-		if (ensure(MainRenderStreamDevice.IsValid()))
-		{
-			return MainRenderStreamDevice->InitializeHardware(InStreamParams);
-		}
-
-		return false;
 	}
 
 	bool FAudioMixerWasapi::OpenAudioStream(const FAudioMixerOpenStreamParams& Params)
@@ -179,33 +195,23 @@ namespace Audio
 		AudioStreamInfo.NumBuffers = OpenStreamParams.NumBuffers;
 		AudioStreamInfo.AudioMixer = OpenStreamParams.AudioMixer;
 
-		FWasapiRenderStreamParams StreamParams;
-		if (!InitStreamParams(OpenStreamParams.OutputDeviceIndex, OpenStreamParams.NumFrames, OpenStreamParams.SampleRate, StreamParams))
+		TArray<FWasapiRenderStreamParams> StreamParams;
+		if (!InitStreamParams(OpenStreamParams.OutputDeviceIndex, OpenStreamParams.NumFrames, OpenStreamParams.NumBuffers, OpenStreamParams.SampleRate, StreamParams))
 		{
 			return false;
 		}
 
-		AudioStreamInfo.DeviceInfo = StreamParams.HardwareDeviceInfo;
+		// Adopt the first device info. In the case of an aggregate device, all of the sub-devices will
+		// be identical because they belong to the same physical device.
+		AudioStreamInfo.DeviceInfo = StreamParams[0].HardwareDeviceInfo;
+
+		// Assign the total number of direct out channels based on the device manager. For WasapiDefaultDeviceMgr this will be 0 
+		// and for WasapiAggregateDeviceMgr this will be the total of all the channels less the main outs (first 8 channels).
+		AudioStreamInfo.DeviceInfo.NumDirectOutChannels = DeviceManager->GetNumDirectOutChannels();
 		
-		HANDLE EventHandle = nullptr;
-		const TFunction<void()> RenderCallback = [this]() { MainRenderStreamDevice->DeviceRenderCallback(); };
-		RenderDeviceThread = MakeUnique<FAudioMixerWasapiDeviceThread>(RenderCallback, EventHandle);
-		
-		if (!RenderDeviceThread.IsValid())
+		if (!ensure(DeviceManager.IsValid() && DeviceManager->OpenAudioStream(StreamParams)))
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("Unable to create RenderDeviceThread"));
-			return false;
-		}
-
-		if (EventHandle == nullptr)
-		{
-			UE_LOG(LogAudioMixer, Error, TEXT("OpenAudioStream null EventHandle"));
-			return false;
-		}
-
-		if (!MainRenderStreamDevice->OpenAudioStream(StreamParams, EventHandle))
-		{
-			UE_LOG(LogAudioMixer, Error, TEXT("OpenAudioStream failed to open main audio device"));
+			UE_LOG(LogAudioMixer, Error, TEXT("FAudioMixerWasapi::OpenAudioStream DeviceManager->OpenAudioStream() failed"));
 			return false;
 		}
 
@@ -223,7 +229,10 @@ namespace Audio
 			return false;
 		}
 
-		MainRenderStreamDevice->CloseAudioStream();
+		if (!DeviceManager->CloseAudioStream())
+		{
+			return false;
+		}
 
 		AudioStreamInfo.StreamState = EAudioOutputStreamState::Closed;
 
@@ -232,14 +241,11 @@ namespace Audio
 
 	bool FAudioMixerWasapi::StartAudioStream()
 	{
-		if (IsInitialized() && RenderDeviceThread.IsValid())
+		if (IsInitialized() && DeviceManager->StartAudioStream())
 		{
 			BeginGeneratingAudio();
 
 			AudioStreamInfo.StreamState = EAudioOutputStreamState::Running;
-
-			MainRenderStreamDevice->StartAudioStream();
-			RenderDeviceThread->Start();
 
 			return true;
 		}
@@ -262,14 +268,9 @@ namespace Audio
 				StopGeneratingAudio();
 			}
 
-			if (RenderDeviceThread.IsValid())
+			if (DeviceManager.IsValid())
 			{
-				RenderDeviceThread->Stop();
-			}
-
-			if (MainRenderStreamDevice.IsValid())
-			{
-				MainRenderStreamDevice->StopAudioStream();
+				DeviceManager->StopAudioStream();
 			}
 
 			check(AudioStreamInfo.StreamState == EAudioOutputStreamState::Stopped);
@@ -285,9 +286,21 @@ namespace Audio
 
 	void FAudioMixerWasapi::SubmitBuffer(const uint8* InBuffer)
 	{
-		if (MainRenderStreamDevice.IsValid())
+		SCOPED_NAMED_EVENT(FAudioMixerWasapi_SubmitBuffer, FColor::Blue);
+
+		if (DeviceManager.IsValid())
 		{
-			MainRenderStreamDevice->SubmitBuffer(InBuffer, OpenStreamParams.NumFrames);
+			DeviceManager->SubmitBuffer(InBuffer, OpenStreamParams.NumFrames);
+		}
+	}
+
+	void FAudioMixerWasapi::SubmitDirectOutBuffer(const int32 InDirectOutIndex, const FAlignedFloatBuffer& InBuffer)
+	{
+		SCOPED_NAMED_EVENT(FAudioMixerWasapi_SubmitDirectOutBuffer, FColor::Green);
+		
+		if (DeviceManager.IsValid())
+		{
+			DeviceManager->SubmitDirectOutBuffer(InDirectOutIndex, InBuffer);
 		}
 	}
 

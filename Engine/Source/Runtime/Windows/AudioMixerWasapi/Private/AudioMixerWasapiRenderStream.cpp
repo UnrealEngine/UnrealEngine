@@ -17,8 +17,16 @@ namespace Audio
 
 	bool FAudioMixerWasapiRenderStream::InitializeHardware(const FWasapiRenderStreamParams& InParams)
 	{
+		TComPtr<IMMDevice> MMDevice = InParams.MMDevice;
+
+		if (!MMDevice)
+		{
+			UE_LOG(LogAudioMixerWasapi, Error, TEXT("InitializeHardware null MMDevice"));
+			return false;
+		}
+
 		TComPtr<IAudioClient3> TempAudioClient;
-		HRESULT Result = InParams.MMDevice->Activate(__uuidof(IAudioClient3), CLSCTX_INPROC_SERVER, nullptr, IID_PPV_ARGS_Helper(&TempAudioClient));
+		HRESULT Result = MMDevice->Activate(__uuidof(IAudioClient3), CLSCTX_INPROC_SERVER, nullptr, IID_PPV_ARGS_Helper(&TempAudioClient));
 		if (FAILED(Result))
 		{
 			UE_LOG(LogAudioMixerWasapi, Error, TEXT("OpenAudioStream failed IMMDevice::Activate 0x%x"), (uint32)Result);
@@ -116,7 +124,6 @@ namespace Audio
 			return false;
 		}
 
-		ReadNextBufferDelegate.Unbind();
 		RenderClient.Reset();
 		AudioClient.Reset();
 
@@ -186,6 +193,13 @@ namespace Audio
 			return false;
 		}
 
+		if (StreamState == EAudioOutputStreamState::Running)
+		{
+			UE_LOG(LogAudioMixerWasapi, Verbose, TEXT("FAudioMixerWasapiRenderStream::CloseAudioStream stream appears to be running. StopAudioStream() must be called prior to closing."));
+
+			return false;
+		}
+
 		StreamState = EAudioOutputStreamState::Closed;
 
 		return true;
@@ -200,12 +214,6 @@ namespace Audio
 			if (!AudioClient.IsValid())
 			{
 				UE_LOG(LogAudioMixerWasapi, Error, TEXT("StartAudioStream failed invalid audio client"));
-				return false;
-			}
-
-			if (!ReadNextBufferDelegate.IsBound())
-			{
-				UE_LOG(LogAudioMixerWasapi, Error, TEXT("StartAudioStream failed buffer delegate not bound"));
 				return false;
 			}
 
@@ -242,51 +250,5 @@ namespace Audio
 		}
 
 		return true;
-	}
-
-	void FAudioMixerWasapiRenderStream::DeviceRenderCallback()
-	{
-		SCOPED_NAMED_EVENT(FAudioMixerWasapiRenderStream_DeviceRenderCallback, FColor::Blue);
-
-		if (bIsInitialized)
-		{
-			uint32 NumFramesPadding = 0;
-			AudioClient->GetCurrentPadding(&NumFramesPadding);
-
-			// NumFramesPerDeviceBuffer is the buffer size WASAPI allocated. It is gauranteed to 
-			// be at least the amount requested. For example, if we request a 1024 frame buffer, WASAPI
-			// might allocate a 1056 frame buffer. The padding is subtracted from the allocated amount
-			// to determine how much space is available currently in the buffer.
-			const int32 NumFramesAvailable = NumFramesPerDeviceBuffer - NumFramesPadding;
-			if (NumFramesAvailable >= static_cast<int32>(RenderStreamParams.NumFrames))
-			{
-				check(!RenderBufferPtr);
-
-				if (SUCCEEDED(RenderClient->GetBuffer(RenderStreamParams.NumFrames, &RenderBufferPtr)))
-				{
-					ReadNextBufferDelegate.Execute();
-
-					HRESULT Result = RenderClient->ReleaseBuffer(RenderStreamParams.NumFrames, 0 /* flags */);
-					if (FAILED(Result))
-					{
-						++CallbackBufferErrors;
-					}
-
-					RenderBufferPtr = nullptr;
-				}
-				else
-				{
-					++CallbackBufferErrors;
-				}
-			}
-		}
-	}
-
-	void FAudioMixerWasapiRenderStream::SubmitBuffer(const uint8* InBuffer, const SIZE_T InNumFrames)
-	{
-		if (RenderBufferPtr)
-		{
-			FMemory::Memcpy(RenderBufferPtr, InBuffer, InNumFrames * AudioFormat.GetFrameSizeInBytes());
-		}
 	}
 }

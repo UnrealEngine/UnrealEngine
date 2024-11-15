@@ -7,18 +7,52 @@
 
 namespace Audio
 {
+	std::atomic<uint32> FAudioMixerWasapiDeviceThread::AudioDeviceThreadCounter = 0;
+
 	FAudioMixerWasapiRunnable::FAudioMixerWasapiRunnable(const TFunction<void()>& InDeviceRenderCallback, HANDLE& OutEventHandle) :
 		DeviceRenderCallback(InDeviceRenderCallback)
 	{
-		// Not using FEvent/FEventWin here because we need access to the raw, platform
-		// handle (see SetEventHandler() below).
-		EventHandle = ::CreateEvent(nullptr, 0, 0, nullptr);
-		if (EventHandle == nullptr)
+		if (CreateEventHandles())
 		{
-			UE_LOG(LogAudioMixerWasapi, Error, TEXT("FAudioMixerWasapiRunnable CreateEvent failed"));
+			OutEventHandle = EventHandles[0];
+		}
+	}
+
+	FAudioMixerWasapiRunnable::FAudioMixerWasapiRunnable(const TFunction<void()>& InDeviceRenderCallback, TArray<HANDLE>& OutEventHandles, const int32 InNumRequestedHandles) :
+		DeviceRenderCallback(InDeviceRenderCallback)
+	{
+		if (CreateEventHandles(InNumRequestedHandles))
+		{
+			OutEventHandles = EventHandles;
+		}
+	}
+
+	bool FAudioMixerWasapiRunnable::CreateEventHandles(const uint32 InNumRequestedHandles)
+	{
+		uint32 NumHandles = InNumRequestedHandles;
+		if (NumHandles > MAXIMUM_WAIT_OBJECTS)
+		{
+			NumHandles = MAXIMUM_WAIT_OBJECTS;
+			UE_LOG(LogAudioMixerWasapi, Warning, TEXT("FAudioMixerWasapiRunnable::CreateEventHandles requested %d handles which exceeds max supported. Clamping to %d. "), InNumRequestedHandles, MAXIMUM_WAIT_OBJECTS);
 		}
 
-		OutEventHandle = EventHandle;
+		EventHandles.SetNumZeroed(NumHandles);
+
+		for (uint32 Index = 0; Index < NumHandles; ++Index)
+		{
+			// Not using FEvent/FEventWin here because we need access to the raw, platform
+			// handle (see SetEventHandler() below).
+			HANDLE EventHandle = ::CreateEvent(nullptr, 0, 0, nullptr);
+			if (EventHandle == nullptr)
+			{
+				EventHandles.Reset();
+				return false;
+			}
+
+			EventHandles[Index] = EventHandle;
+		}
+
+		return true;
 	}
 
 	uint32 FAudioMixerWasapiRunnable::Run()
@@ -27,16 +61,21 @@ namespace Audio
 
 		bool bCoInitialized = FWindowsPlatformMisc::CoInitialize(ECOMModel::Multithreaded);
 
+		const uint32 NumHandles = EventHandles.Num();
+		const HANDLE* Handles = EventHandles.GetData();
+
 		while (bIsRunning.load())
 		{
 			static constexpr uint32 TimeoutInMs = 1000;
 
-			int32 Result = ::WaitForSingleObject(EventHandle, TimeoutInMs);
+			// WASAPI events for multiple audio devices will all be signaled at the
+			// same time when beloning to the same physical device.
+			uint32 Result = ::WaitForMultipleObjects(NumHandles, Handles, true, TimeoutInMs);
 			if (Result == WAIT_TIMEOUT)
 			{
 				++OutputStreamTimeoutsDetected;
 			}
-			else if (Result == WAIT_OBJECT_0)
+			else if (Result >= WAIT_OBJECT_0 && Result < (WAIT_OBJECT_0 + NumHandles))
 			{
 				DeviceRenderCallback();
 			}
@@ -64,12 +103,17 @@ namespace Audio
 	{
 	}
 
+	FAudioMixerWasapiDeviceThread::FAudioMixerWasapiDeviceThread(const TFunction<void()>& InDeviceRenderCallback, TArray<HANDLE>& OutEventHandles, const int32 InNumRequestedHandles) :
+		DeviceRenderRunnable(MakeUnique<FAudioMixerWasapiRunnable>(InDeviceRenderCallback, OutEventHandles, InNumRequestedHandles))
+	{
+	}
+
 	bool FAudioMixerWasapiDeviceThread::Start()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Audio::FAudioMixerWasapiDeviceThread::Start);
 		check(DeviceRenderThread == nullptr);
 
-		DeviceRenderThread = TUniquePtr<FRunnableThread>(FRunnableThread::Create(DeviceRenderRunnable.Get(), TEXT("Audio Render Device Thread"), 0, TPri_TimeCritical));
+		DeviceRenderThread = TUniquePtr<FRunnableThread>(FRunnableThread::Create(DeviceRenderRunnable.Get(), *FString::Printf(TEXT("AudioDeviceThread(%d)"), ++AudioDeviceThreadCounter), 0, TPri_TimeCritical));
 		return DeviceRenderThread.IsValid();
 	}
 

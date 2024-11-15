@@ -8,6 +8,7 @@
 #include "Windows/AllowWindowsPlatformAtomics.h"
 
 THIRD_PARTY_INCLUDES_START
+#include <devicetopology.h>
 #include <functiondiscoverykeys_devpkey.h>
 THIRD_PARTY_INCLUDES_END
 
@@ -33,6 +34,8 @@ FWindowsMMDeviceCache::FCacheEntry& FWindowsMMDeviceCache::FCacheEntry::operator
 	Type = MoveTemp(InOther.Type);
 	ChannelBitmask = MoveTemp(InOther.ChannelBitmask);
 	OutputChannels = MoveTemp(InOther.OutputChannels);
+	HardwareId = MoveTemp(InOther.HardwareId);
+	FilterId = MoveTemp(InOther.FilterId);
 	return *this;
 }
 
@@ -48,6 +51,8 @@ FWindowsMMDeviceCache::FCacheEntry& FWindowsMMDeviceCache::FCacheEntry::operator
 	Type = InOther.Type;
 	ChannelBitmask = InOther.ChannelBitmask;
 	OutputChannels = InOther.OutputChannels;
+	HardwareId = InOther.HardwareId;
+	FilterId = InOther.FilterId;
 	return *this;
 }
 
@@ -284,6 +289,73 @@ bool FWindowsMMDeviceCache::EnumerateDeviceProps(const TComPtr<IMMDevice>& InDev
 	return true;
 }
 
+bool FWindowsMMDeviceCache::EnumerateHardwareTopology(const TComPtr<IMMDevice>& InDevice, FCacheEntry& OutInfo)
+{
+	if (!DeviceEnumerator)
+	{
+		return false;
+	}
+
+	TComPtr<IDeviceTopology> RenderEndpointTopology;
+	HRESULT Result = InDevice->Activate(__uuidof(IDeviceTopology), CLSCTX_ALL, NULL, (void**)&RenderEndpointTopology);
+	if (FAILED(Result))
+	{
+		UE_LOG(LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache::EnumerateHardwareTopology failed to fetch IDeviceTopology: 0x%x"), Result);
+		return false;
+	}
+
+	TComPtr<IConnector> Connector;
+	Result = RenderEndpointTopology->GetConnector(0, &Connector);
+	if (FAILED(Result))
+	{
+		UE_LOG(LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache::EnumerateHardwareTopology failed to fetch connector: 0x%x"), Result);
+		return false;
+	}
+
+	LPWSTR RenderFilterId = nullptr;
+	Result = Connector->GetDeviceIdConnectedTo(&RenderFilterId);
+	if (FAILED(Result) || !RenderFilterId)
+	{
+		UE_LOG(LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache::EnumerateHardwareTopology failed to fetch render filter Id: 0x%x"), Result);
+		return false;
+	}
+
+	FString TempFilterId(RenderFilterId);
+	CoTaskMemFree(RenderFilterId);
+
+	TComPtr<IMMDevice> RenderDevnode;
+	Result = DeviceEnumerator->GetDevice(*TempFilterId, &RenderDevnode);
+	if (FAILED(Result))
+	{
+		UE_LOG(LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache::EnumerateHardwareTopology failed to fetch render node: 0x%x"), Result);
+		return false;
+	}
+
+	TComPtr<IPropertyStore> PropertyStore;
+	Result = RenderDevnode->OpenPropertyStore(STGM_READ, &PropertyStore);
+	if (FAILED(Result))
+	{
+		UE_LOG(LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache::EnumerateHardwareTopology failed to open property store: 0x%x"), Result);
+		return false;
+	}
+
+	PROPVARIANT HardwareId;
+	PropVariantInit(&HardwareId);
+	Result = PropertyStore->GetValue(PKEY_Device_InstanceId, &HardwareId);
+	if (FAILED(Result) || !HardwareId.pwszVal)
+	{
+		UE_LOG(LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache::EnumerateHardwareTopology failed to fetch hardward Id: 0x%x"), Result);
+		return false;
+	}
+
+	OutInfo.HardwareId = FString(HardwareId.pwszVal);
+	PropVariantClear(&HardwareId);
+
+	OutInfo.FilterId = TempFilterId;
+
+	return true;
+}
+
 void FWindowsMMDeviceCache::EnumerateEndpoints()
 {
 	// Build a new cache from scratch.
@@ -311,6 +383,9 @@ void FWindowsMMDeviceCache::EnumerateEndpoints()
 
 						// Enumerate props into our info object.
 						EnumerateDeviceProps(Device, Info);
+
+						// Enumerate hardware topology to fetch hardware Id.
+						EnumerateHardwareTopology(Device, Info);
 
 						UE_LOG(LogAudioEnumeration, Verbose, TEXT("FWindowsMMDeviceCache: %s Device '%s' ID='%s'"),
 							Info.Type == FCacheEntry::EEndpointType::Capture ? TEXT("Capture") :
@@ -549,6 +624,45 @@ TArray<Audio::FAudioPlatformDeviceInfo> FWindowsMMDeviceCache::GetAllActiveOutpu
 
 	// RVO
 	return ActiveDevices;
+}
+
+TArray<Audio::FAudioPlatformDeviceInfo> FWindowsMMDeviceCache::GetAggregateDeviceInfo(FName InDeviceId) const
+{
+	TArray<FAudioPlatformDeviceInfo> AggregateDevice;
+	FReadScopeLock ReadLock(CacheMutationLock);
+
+	if (const FCacheEntry* DeviceEntry = Cache.Find(InDeviceId))
+	{
+		if (!DeviceEntry->HardwareId.IsEmpty())
+		{
+			TArray<FCacheEntry> ActiveDevices;
+
+			for (const auto& Entry : Cache)
+			{
+				if (Entry.Value.HardwareId == DeviceEntry->HardwareId &&
+					Entry.Value.State == EAudioDeviceState::Active &&
+					Entry.Value.Type == DeviceEntry->Type)
+				{
+					ActiveDevices.Emplace(Entry.Value);
+				}
+			}
+
+			// Sort the devices according to their filter id which usually ends with a vendor specific
+			// string which is sortable
+			Algo::Sort(ActiveDevices, [](const FCacheEntry& InEntryA, const FCacheEntry& InEntryB)
+			{
+				return InEntryA.FilterId.Compare(InEntryB.FilterId) < 0;
+			});
+
+			for (const FCacheEntry& Device : ActiveDevices)
+			{
+				FAudioPlatformDeviceInfo& Info = AggregateDevice.Emplace_GetRef();
+				MakeDeviceInfo(Device, GetDefaultOutputDevice_NoLock(), Info);
+			}
+		}
+	}
+
+	return AggregateDevice;
 }
 
 FName FWindowsMMDeviceCache::GetDefaultOutputDevice_NoLock() const
