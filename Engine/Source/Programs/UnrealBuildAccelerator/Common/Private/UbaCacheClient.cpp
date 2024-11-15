@@ -29,6 +29,7 @@ namespace uba
 		table.GetValueAsBool(useDirectoryPreparsing, TC("UseDirectoryPreparsing"));
 		table.GetValueAsBool(validateCacheWritesInput, TC("ValidateCacheWritesInput"));
 		table.GetValueAsBool(validateCacheWritesOutput, TC("ValidateCacheWritesOutput"));
+		table.GetValueAsBool(reportCacheKey, TC("ReportCacheKey"));
 		table.GetValueAsBool(reportMissReason, TC("ReportMissReason"));
 		table.GetValueAsBool(useRoots, TC("UseRoots"));
 		table.GetValueAsBool(useCacheHit, TC("UseCacheHit"));
@@ -67,6 +68,7 @@ namespace uba
 	,	m_client(info.client)
 	,	m_session(info.session)
 	{
+		m_reportCacheKey = info.reportCacheKey;
 		m_reportMissReason = info.reportMissReason;
 		#if UBA_LOG_FETCH_CACHE_INFO
 		m_reportMissReason = true;
@@ -406,7 +408,14 @@ namespace uba
 
 		CasKey cmdKey = GetCmdKey(rootPaths, info);
 		if (cmdKey == CasKeyZero)
+		{
+			if (m_reportCacheKey)
+				m_logger.Info(TC("CACHEKEY %s: Failed to calculate cache key"), info.GetDescription());
 			return false;
+		}
+
+		if (m_reportCacheKey)
+			m_logger.Info(TC("CACHEKEY %s: %s (bucket %u)"), info.GetDescription(), CasKeyString(cmdKey).str, bucketId);
 
 		u8 memory[SendMaxSize];
 
@@ -451,7 +460,11 @@ namespace uba
 		#endif
 
 		if (!entryCount)
+		{
+			if (m_reportMissReason)
+				m_logger.Info(TC("Cache miss on %s because no entry with key %s was found in bucket %u"), info.GetDescription(), CasKeyString(cmdKey).str, bucketId);
 			return false;
+		}
 
 		struct MissInfo { TString path; u32 entryIndex; CasKey cache; CasKey local; };
 		Vector<MissInfo> misses;
@@ -775,7 +788,7 @@ namespace uba
 		}
 
 		for (auto& miss : misses)
-			m_logger.Info(TC("Cache miss on %s because of mismatch of %s (entry: %u, local: %s cache: %s)"), info.GetDescription(), miss.path.data(), miss.entryIndex, CasKeyString(miss.local).str, CasKeyString(miss.cache).str);
+			m_logger.Info(TC("Cache miss on %s because of mismatch of %s (entry: %u, local: %s cache: %s bucket: %u)"), info.GetDescription(), miss.path.data(), miss.entryIndex, CasKeyString(miss.local).str, CasKeyString(miss.cache).str, bucketId);
 
 		return false;
 	}
