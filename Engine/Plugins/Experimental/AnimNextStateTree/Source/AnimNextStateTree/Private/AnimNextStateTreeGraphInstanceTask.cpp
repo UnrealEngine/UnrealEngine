@@ -28,9 +28,10 @@ EStateTreeRunStatus FAnimNextStateTreeGraphInstanceTask::EnterState(FStateTreeEx
 	FAnimNextDataInterfacePayload Payload;
 	Payload.AddStructView(InstanceData.Payload.GetMutableValue());
 
-	FInstancedStruct NewNativePayload;
-	NewNativePayload.InitializeAs(Context.GetMutableInstanceData()->GetMutableStorage().GetMutableGlobalParameters().GetScriptStruct(), Context.GetMutableInstanceData()->GetMutableStorage().GetMutableGlobalParameters().GetMemory());
-	Payload.AddNative(MoveTemp(NewNativePayload));
+	// Temporarily disabling parameter overriding because it is blocking data interface variables from being accessible in subgraphs
+	// FInstancedStruct NewNativePayload;
+	// NewNativePayload.InitializeAs(Context.GetMutableInstanceData()->GetMutableStorage().GetMutableGlobalParameters().GetScriptStruct(), Context.GetMutableInstanceData()->GetMutableStorage().GetMutableGlobalParameters().GetMemory());
+	// Payload.AddNative(MoveTemp(NewNativePayload));
 
 	if (ExecContext.PushAssetOntoBlendStack(InstanceData.Asset.Get(), InstanceData.BlendOptions, MoveTemp(Payload)))
 	{

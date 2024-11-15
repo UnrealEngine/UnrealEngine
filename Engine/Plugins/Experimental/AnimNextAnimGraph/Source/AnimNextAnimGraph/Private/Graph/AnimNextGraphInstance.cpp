@@ -298,6 +298,12 @@ void FAnimNextGraphInstance::BindPublicVariables(TArrayView<FStructView> InHostS
 		return;
 	}
 
+	// First apply any automatic bindings to this instance's host
+   	if(FAnimNextDataInterfaceInstance* InstanceHost = GetHost())
+   	{
+   		BindToHostHelper(*InstanceHost, true);
+   	}
+
 	const int32 NumStructs = InHostStructs.Num();
 	if(NumStructs > 0)
 	{
