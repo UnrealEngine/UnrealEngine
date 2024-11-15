@@ -31,6 +31,7 @@ enum EShallowWaterRenderState : int
 	LiveSim,
 	BakedSim,
 	DebugRenderBottomContour,
+	DebugRenderFoam,
 };
 
 

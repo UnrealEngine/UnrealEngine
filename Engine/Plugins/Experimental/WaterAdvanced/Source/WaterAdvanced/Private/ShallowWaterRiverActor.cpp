@@ -759,7 +759,8 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 	if (RiverSimSystem != nullptr)
 	{		
 		RiverSimSystem->SetVariableBool(FName("RenderWaterSurface"), !RenderWaterBody);
-		RiverSimSystem->SetVariableBool(FName("DebugRender"), RenderState == EShallowWaterRenderState::DebugRenderBottomContour);
+		RiverSimSystem->SetVariableBool(FName("DebugRenderBottomContour"), RenderState == EShallowWaterRenderState::DebugRenderBottomContour);
+		RiverSimSystem->SetVariableBool(FName("DebugRenderFoam"), RenderState == EShallowWaterRenderState::DebugRenderFoam);
 		
 	}
 
