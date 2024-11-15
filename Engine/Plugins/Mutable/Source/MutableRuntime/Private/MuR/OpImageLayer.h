@@ -314,6 +314,12 @@ namespace mu
 				const uint8* MaskBuf = MaskBatchView.GetData();
 				uint8* DestBuf = DestBatchView.GetData() + BaseChannelOffset;
 
+				// This could happen in case of missing data files.
+				if (!BaseBatchView.GetData() || !MaskBuf || !DestBatchView.GetData())
+				{
+					return;
+				}
+
 				const int32 NumElems = BaseBatchView.Num() / BytesPerElem;
 				check(NumElems == MaskBatchView.Num());
 				check(NumElems == DestBatchView.Num() / BytesPerElem);
@@ -362,6 +368,12 @@ namespace mu
                 const uint8* BaseBuf = BaseImage->GetLODData(Lod);
                 const uint8* MaskBuf = MaskImage->GetLODData(Lod);
 				uint8* DestBuf = DestImage->GetLODData(Lod);
+
+				// This could happen in case of missing data files.
+				if (!BaseBuf || !MaskBuf || !DestBuf)
+				{
+					continue;
+				}
 
 				// Remove RLE header, mip size and row sizes.
 				MaskBuf += sizeof(uint32);
@@ -1113,6 +1125,12 @@ namespace mu
 				const uint8* MaskBuf = MaskBatchView.GetData();
 				uint8* DestBuf = DestBatchView.GetData();
 
+				// This could happen in case of missing data files.
+				if (!BaseBuf || !BlendedBuf || !MaskBuf || !DestBuf)
+				{
+					return;
+				}
+
 				const int32 NumElems = BaseBatchView.Num() / BaseBytesPerElem;
 				check(NumElems == BlendBatchView.Num() / BlendBytesPerElem);
 				check(NumElems == MaskBatchView.Num() / 1);
@@ -1167,6 +1185,12 @@ namespace mu
 				uint8* DestBuf = DestImage->GetLODData(LOD);
 				const uint8* BlendedBuf = BlendImage->GetLODData(LOD);
 				const uint8* MaskBuf = MaskImage->GetLODData(LOD);
+
+				// This could happen in case of missing data files.
+				if (!BaseBuf || !BlendedBuf || !MaskBuf || !DestBuf)
+				{
+					continue;
+				}
 
 				// Remove RLE header, mip size and row sizes.
 				MaskBuf += sizeof(uint32) + Rows * sizeof(uint32);
@@ -1364,6 +1388,12 @@ namespace mu
 			uint8 const * const BlendedBuf = BlendedView.GetData();
 			uint8 const * const BaseBuf = BaseView.GetData(); 
 
+			// This could happen in case of missing data files.
+			if (!BaseBuf || !BlendedBuf)
+			{
+				return;
+			}
+
 			const int32 NumElems = BaseView.Num() / BytesPerElem;
 			check(NumElems == DestView.Num() / BytesPerElem);
 			check(NumElems == BlendedView.Num() / BytesPerElem);
@@ -1455,6 +1485,12 @@ namespace mu
         const uint8* MaskBuf = MaskImage->GetLODData(0);
         const uint8* BlendedBuf = BlendImage->GetLODData(0);
 		uint8* DestBuf = DestImage->GetLODData(0) + DestOffset;
+
+		// This could happen in case of missing data files.
+		if (!BlendedBuf || !MaskBuf || !DestImage->GetLODData(0))
+		{
+			return;
+		}
 
 		EImageFormat MaskFormat = MaskImage->GetFormat();
         bool bIsUncompressed = (MaskFormat == EImageFormat::L_UByte);
@@ -2186,6 +2222,12 @@ namespace mu
 			const uint8* MaskBuf = MaskBatchView.GetData();
 			uint8* ResultBuf = ResultBatchView.GetData();
 			
+			// This could happen in case of missing data files.
+			if (!BaseBuf || !BlendBuf || !MaskBuf)
+			{
+				return;
+			}
+
 			for (int32 I = 0; I < NumElems; ++I)
 			{
 				const uint32 Base = PackPixel<NC>(&BaseBuf[NC * I]);
@@ -2242,7 +2284,13 @@ namespace mu
 			const uint8* BaseBuf = BaseBatchView.GetData();
 			const uint8* MaskBuf = MaskBatchView.GetData();
 			uint8* ResultBuf = ResultBatchView.GetData();
-			
+
+			// This could happen in case of missing data files.
+			if (!BaseBuf || !MaskBuf)
+			{
+				return;
+			}
+
 			for (int32 I = 0; I < NumElems; ++I)
 			{
 				const uint32 Base = PackPixel<NC>(&BaseBuf[NC * I]);

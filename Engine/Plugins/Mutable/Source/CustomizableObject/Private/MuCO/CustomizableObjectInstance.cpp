@@ -4391,9 +4391,21 @@ void UCustomizableInstancePrivate::BuildOrCopyClothingData(const TSharedRef<FUpd
 					{
 						const uint16* Indices = SectionClothMappingData[Idx].SourceMeshVertIndices;
 
-						VertexUtilizationBuffer[Indices[0]] = 1;
-						VertexUtilizationBuffer[Indices[1]] = 1;
-						VertexUtilizationBuffer[Indices[2]] = 1;
+						// It may happen with missing data files
+						if (VertexUtilizationBuffer.IsValidIndex(Indices[0]))
+						{
+							VertexUtilizationBuffer[Indices[0]] = 1;
+						}
+
+						if (VertexUtilizationBuffer.IsValidIndex(Indices[1]))
+						{
+							VertexUtilizationBuffer[Indices[1]] = 1;
+						}
+
+						if (VertexUtilizationBuffer.IsValidIndex(Indices[2]))
+						{
+							VertexUtilizationBuffer[Indices[2]] = 1;
+						}
 					}
 				}
 
@@ -4486,9 +4498,20 @@ void UCustomizableInstancePrivate::BuildOrCopyClothingData(const TSharedRef<FUpd
 					for (FMeshToMeshVertData& VertClothData : SectionWithCloth.MappingData)
 					{
 						uint16* Indices = VertClothData.SourceMeshVertIndices;
-						Indices[0] = (uint16)IndexMap[Indices[0]];
-						Indices[1] = (uint16)IndexMap[Indices[1]];
-						Indices[2] = (uint16)IndexMap[Indices[2]];
+
+						// It could happen with missing data.
+						if (IndexMap.IsValidIndex(Indices[0]))
+						{
+							Indices[0] = (uint16)IndexMap[Indices[0]];
+						}
+						if (IndexMap.IsValidIndex(Indices[1]))
+						{
+							Indices[1] = (uint16)IndexMap[Indices[1]];
+						}
+						if (IndexMap.IsValidIndex(Indices[2]))
+						{
+							Indices[2] = (uint16)IndexMap[Indices[2]];
+						}
 					}
 				}
 

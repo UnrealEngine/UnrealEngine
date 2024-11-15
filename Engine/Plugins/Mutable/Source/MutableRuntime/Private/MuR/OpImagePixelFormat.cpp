@@ -366,8 +366,6 @@ void FImageOperator::ImagePixelFormat(bool& bOutSuccess, int32 CompressionQualit
 
 			case EImageFormat::L_UByte:
 			{
-				check(bFormatAllLODs);
-
 				// Try to compress
 				if (Result->DataStorage.IsEmpty())
 				{
@@ -382,7 +380,32 @@ void FImageOperator::ImagePixelFormat(bool& bOutSuccess, int32 CompressionQualit
 					Result->DataStorage.CompactedTailOffsets = Base->DataStorage.CompactedTailOffsets;
 				}
 				
-				CompressRLE_L(Base, Result);
+				int32 SizeX = Base->GetSizeX();
+				int32 SizeY = Base->GetSizeY();
+
+				for (int32 L = 0; L < NumLODs; ++L)
+				{
+					bool bSuccess = false;
+					while (!bSuccess)
+					{
+						uint32 CompressedSize = 0;
+						CompressRLE_L(CompressedSize, SizeX, SizeY, Base->GetLODData(BaseLODBegin + L), Result->GetLODData(ResultLODBegin + L), Result->GetLODDataSize(ResultLODBegin + L));
+
+						bSuccess = CompressedSize > 0;
+						if (bSuccess)
+						{
+							Result->DataStorage.ResizeLOD(ResultLODBegin + L, CompressedSize);
+						}
+						else
+						{
+							const int32 MipMemorySize = Result->DataStorage.GetLOD(ResultLODBegin + L).Num();
+							Result->DataStorage.ResizeLOD(ResultLODBegin + L, FMath::Max(4, MipMemorySize * 2));
+						}
+					}
+
+					SizeX = FMath::DivideAndRoundUp(SizeX, 2);
+					SizeY = FMath::DivideAndRoundUp(SizeY, 2);
+				}
 
 //#ifdef MUTABLE_DEBUG_RLE		
 //				if (bOutSuccess)

@@ -621,6 +621,13 @@ namespace mu
 					for (int32 LOD = 0; LOD < FinalLODs; ++LOD)
 					{
 						int32 LODIndex = ConstantImageLODIndices[ResultLODIndexIndex + LOD];
+
+						// This could happen in the case of missing data files
+						if (!ConstantImageLODs[LODIndex].Value)
+						{
+							break;
+						}
+
 						int32 MipSizeBytes = ConstantImageLODs[LODIndex].Value->GetLODDataSize(0);
 						Result->DataStorage.ResizeLOD(LOD, MipSizeBytes);
 					}
@@ -642,7 +649,12 @@ namespace mu
 					{
 						ResultLODIndex = ConstantImageLODIndices[ResultLODIndexIndex + LOD + 1];
 						CurrentMip = ConstantImageLODs[ResultLODIndex].Value;
-						check(CurrentMip);
+
+						// This could only happen if missing or corrupted data.
+						if (!CurrentMip)
+						{
+							break;
+						}
 					}
 				}
 

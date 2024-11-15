@@ -123,6 +123,13 @@ namespace mu
 
     uint32 UncompressRLE_L( int32 width, int32 rows, const uint8* pStartBaseData, uint8* pStartDestData )
     {
+		// Empty data. 
+		if (!pStartBaseData)
+		{
+			FMemory::Memset(pStartDestData, 0, width * rows);
+			return 0;
+		}
+
 		const uint8* pBaseData = pStartBaseData;
 		uint8* pDestData = pStartDestData;
 		pBaseData += sizeof(uint32); // Total mip size

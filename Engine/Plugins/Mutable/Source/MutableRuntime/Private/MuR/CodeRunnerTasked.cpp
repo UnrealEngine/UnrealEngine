@@ -744,7 +744,6 @@ namespace mu
 
 			}
 
-			// emergy fix c36adf47-e40d-490f-b709-41142bafad78
 			if (Mask->GetLODCount() < Base->GetLODCount())
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ImageLayer_EmergencyFix);
@@ -1021,7 +1020,6 @@ namespace mu
 				Mask = Resized;
 			}
 
-			// emergy fix c36adf47-e40d-490f-b709-41142bafad78
 			if (Mask->GetLODCount() < Base->GetLODCount())
 			{
 				MUTABLE_CPUPROFILER_SCOPE(ImageResize_EmergencyFixMips);
@@ -2183,7 +2181,7 @@ namespace mu
 		// Since task could be reordered, we need to make sure we end the rom read before continuing
 		if (FRomLoadOp* RomLoadOp = Runner->RomLoadOps.Find(RomIndex))
 		{
-			Runner->System->StreamInterface->EndRead(RomLoadOp->m_streamID);									
+			bool bSuccess = Runner->System->StreamInterface->EndRead(RomLoadOp->m_streamID);
 
 			const int32 ResIndex = Program.Roms[RomIndex].ResourceIndex;
 			check(!Program.ConstantMeshes[ResIndex].Value)
@@ -2193,7 +2191,17 @@ namespace mu
 			FInputArchive Arch(&Stream);
 
 			check(!Program.ConstantMeshes[ResIndex].Value);
-			TSharedPtr<FMesh> Value = FMesh::StaticUnserialise(Arch);
+			TSharedPtr<FMesh> Value;
+			if (bSuccess)
+			{
+				Value = FMesh::StaticUnserialise(Arch);
+			}
+			else
+			{
+				UE_LOG(LogMutableCore, Error, TEXT("Failed to load rom data for rom index [%d]. Missing files?"), RomIndex);
+				Value = MakeShared<FMesh>();
+			}
+
 			Program.SetMeshRomValue(RomIndex, Value);
 
 			check(Program.ConstantMeshes[ResIndex].Value);

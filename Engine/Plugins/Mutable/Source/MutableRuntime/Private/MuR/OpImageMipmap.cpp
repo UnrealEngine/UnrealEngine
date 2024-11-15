@@ -594,6 +594,12 @@ namespace OpImageMipmapInternal
 				int32 UncompressedNumMips = Scratch.UncompressedMips->GetLODCount();
 				for (int32 L = 0; L < UncompressedNumMips; ++L)
 				{	
+					// It could happen with missing data.
+					if (!Scratch.CompressedMips)
+					{
+						break;
+					}
+
 					const FIntVector2 LODSize = Scratch.Uncompressed->CalculateMipSize(L);
 					Scratch.CompressedMips->DataStorage.ResizeLOD(L, LODSize.X*LODSize.Y);
 				}

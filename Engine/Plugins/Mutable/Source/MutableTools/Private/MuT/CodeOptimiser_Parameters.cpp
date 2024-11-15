@@ -910,9 +910,7 @@ namespace mu
                         Ptr<ASTOpImageCompose> maskOp;
                         if (baseMask || blockMask)
                         {
-                            // \TODO: BLEH! This may create a discrepancy of number of mips between
-                            // the base image and the mask This is for now solved with emergy fix
-                            // c36adf47-e40d-490f-b709-41142bafad78
+                            // This may create a discrepancy of number of mips between the base image and the mask This is for now solved with emergy fix
 							Ptr<ASTOp> newBaseMask = EnsureValidMask(baseMask, baseImage);
 							Ptr<ASTOp> newBlockMask = EnsureValidMask(blockMask, blockImage);
 
@@ -954,9 +952,7 @@ namespace mu
                         Ptr<ASTOpImageCompose> maskOp;
                         if (baseMask || blockMask)
                         {
-                            // \TODO: BLEH! This may create a discrepancy of number of mips between
-                            // the base image and the mask This is for now solved with emergy fix
-                            // c36adf47-e40d-490f-b709-41142bafad78
+                            // This may create a discrepancy of number of mips between the base image and the mask This is for now solved with emergy fix
 							Ptr<ASTOp> newBaseMask = EnsureValidMask(baseMask, baseImage);
 							Ptr<ASTOp> newBlockMask = EnsureValidMask(blockMask, blockImage);
 

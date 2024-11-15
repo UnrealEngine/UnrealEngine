@@ -1188,7 +1188,7 @@ FString UCustomizableObject::GetDesc()
 {
 	int32 States = GetStateCount();
 	int32 Params = GetParameterCount();
-	return FString::Printf(TEXT("%d States, %d FParameters"), States, Params);
+	return FString::Printf(TEXT("%d States, %d Parameters"), States, Params);
 }
 
 

@@ -90,8 +90,8 @@ void FCustomizableInstanceDetails::CustomizeDetails(const TSharedPtr<IDetailLayo
 	// New Category that will store all properties widgets
 	IDetailCategoryBuilder& ResourcesCategory = DetailBuilder->EditCategory("Generated Resources");
 	IDetailCategoryBuilder& VisibilitySettingsCategory = DetailBuilder->EditCategory("ParametersVisibility");
-	IDetailCategoryBuilder& ParametersCategory = DetailBuilder->EditCategory("Instance FParameters");
-	IDetailCategoryBuilder& OldParametersCategory = DetailBuilder->EditCategory("Old Instance FParameters");
+	IDetailCategoryBuilder& ParametersCategory = DetailBuilder->EditCategory("Instance Parameters");
+	IDetailCategoryBuilder& OldParametersCategory = DetailBuilder->EditCategory("Old Instance Parameters");
 	IDetailCategoryBuilder& SkeletalMeshCategory = DetailBuilder->EditCategory("CustomizableSkeletalMesh");
 	IDetailCategoryBuilder& TextureParametersCategory = DetailBuilder->EditCategory("TextureParameter");
 
@@ -99,7 +99,7 @@ void FCustomizableInstanceDetails::CustomizeDetails(const TSharedPtr<IDetailLayo
 	UCustomizableObject* CustomizableObject = CustomInstance->GetCustomizableObject();
 	if (!CustomizableObject)
 	{
-		VisibilitySettingsCategory.AddCustomRow(LOCTEXT("CustomizableInstanceDetails_NoCOMessage", "Instance FParameters"))
+		VisibilitySettingsCategory.AddCustomRow(LOCTEXT("CustomizableInstanceDetails_NoCOMessage", "Instance Parameters"))
 		[
 			SNew(STextBlock).Text(LOCTEXT("Model not compiled", "Model not compiled"))
 		];
@@ -231,7 +231,7 @@ void FCustomizableInstanceDetails::CustomizeDetails(const TSharedPtr<IDetailLayo
 		[
 			SNew(SButton)
 			.HAlign(HAlign_Center)
-			.Text(LOCTEXT("Copy_Parameters", "Copy FParameters"))
+			.Text(LOCTEXT("Copy_Parameters", "Copy Parameters"))
 			.OnClicked(this, &FCustomizableInstanceDetails::OnCopyAllParameters)
 			.IsEnabled(CustomInstance->HasAnyParameters())
 			.ToolTipText(FText::FromString(FString("Copy the preview Instance parameters")))
@@ -242,7 +242,7 @@ void FCustomizableInstanceDetails::CustomizeDetails(const TSharedPtr<IDetailLayo
 		[
 			SNew(SButton)
 			.HAlign(HAlign_Center)
-			.Text(LOCTEXT("Paste_Parameters", "Paste FParameters"))
+			.Text(LOCTEXT("Paste_Parameters", "Paste Parameters"))
 			.OnClicked(this, &FCustomizableInstanceDetails::OnPasteAllParameters)
 			.IsEnabled(CustomInstance->HasAnyParameters())
 			.ToolTipText(FText::FromString(FString("Paste the preview Instance parameters")))
@@ -265,9 +265,9 @@ void FCustomizableInstanceDetails::CustomizeDetails(const TSharedPtr<IDetailLayo
 
 	if (bHiddenParamsRuntime)
 	{
-		FText HiddenParamsRuntimeMessage = LOCTEXT("CustomizableInstanceDetails_HiddemParamsRuntime", "FParameters are hidden due to their Runtime type. \nUncheck the Only Runtime checkbox to see them.");
+		FText HiddenParamsRuntimeMessage = LOCTEXT("CustomizableInstanceDetails_HiddemParamsRuntime", "Parameters are hidden due to their Runtime type. \nUncheck the Only Runtime checkbox to see them.");
 
-		ParametersCategory.AddCustomRow(LOCTEXT("CustomizableInstanceDetails_HiddemParamsRuntimeRow", "FParameters are hidden"))
+		ParametersCategory.AddCustomRow(LOCTEXT("CustomizableInstanceDetails_HiddemParamsRuntimeRow", "Parameters are hidden"))
 		[
 			SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
@@ -2258,7 +2258,7 @@ FReply FCustomizableInstanceDetails::OnPasteAllParameters()
 	const int32 MinLOD = Descriptor.GetMinLod();
 	const TArray<uint16> RequestedLODLevels = Descriptor.GetRequestedLODLevels();
 	
-	FScopedTransaction LocalTransaction(LOCTEXT("OnPasteAllParameters", "Paste All FParameters"));
+	FScopedTransaction LocalTransaction(LOCTEXT("OnPasteAllParameters", "Paste All Parameters"));
 	CustomInstance->Modify();
 
 	if (Struct->ImportText(*ClipText, &Descriptor, nullptr, 0, GLog, GetPathNameSafe(Struct)))
@@ -2278,7 +2278,7 @@ FReply FCustomizableInstanceDetails::OnPasteAllParameters()
 
 FReply FCustomizableInstanceDetails::OnResetAllParameters()
 {
-	FScopedTransaction LocalTransaction(LOCTEXT("OnResetAllParameters", "Reset All FParameters"));
+	FScopedTransaction LocalTransaction(LOCTEXT("OnResetAllParameters", "Reset All Parameters"));
 	CustomInstance->Modify();
 
 	CustomInstance->SetDefaultValues();
