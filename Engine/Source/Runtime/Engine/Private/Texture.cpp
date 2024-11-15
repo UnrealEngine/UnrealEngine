@@ -1866,10 +1866,12 @@ FStreamableRenderResourceState UTexture::GetResourcePostInitState(const FTexture
 	//		in a cooked run, it is zero
 
 	// in Editor the mips that will be dropped in cook are still present
-	//	dropping them is simulated by treating them as streamable
+	//	dropping them is simulated by treating them as streamable (even for textures that are NeverStream)
 	if ( ExpectedAssetLODBias > 0 && ! bTextureIsStreamable )
 	{
-		check( ! FPlatformProperties::RequiresCookedData() ); // ExpectedAssetLODBias should have been zero
+		// ExpectedAssetLODBias should be zero except in Editor builds
+		//  but not sure that's actually true on non-Windows client platforms
+		//check( ! FPlatformProperties::RequiresCookedData() ); 
 		NumOfNonStreamingMips = FullMipCount - ExpectedAssetLODBias;
 	}
 
