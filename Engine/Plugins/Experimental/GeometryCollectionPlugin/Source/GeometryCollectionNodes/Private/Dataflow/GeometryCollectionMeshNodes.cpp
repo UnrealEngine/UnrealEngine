@@ -10,6 +10,7 @@
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/GeometryCollectionEngineUtility.h"
 #include "GeometryCollection/GeometryCollectionEngineConversion.h"
+#include "GeometryCollection/Facades/CollectionTransformSelectionFacade.h"
 #include "Logging/LogMacros.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/UnrealTypePrivate.h"
@@ -18,6 +19,8 @@
 #include "StaticMeshAttributes.h"
 #include "DynamicMeshEditor.h"
 #include "Operations/MeshBoolean.h"
+
+#include "GeometryCollectionToDynamicMesh.h"
 
 #include "EngineGlobals.h"
 #include "GeometryCollection/GeometryCollectionAlgo.h"
@@ -52,6 +55,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshCopyToPointsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetMeshDataDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FApplyMeshProcessorToMeshDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FApplyMeshProcessorToGeometryCollectionDataflowNode);
 
 
 		// Mesh
@@ -494,3 +498,90 @@ void FApplyMeshProcessorToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Con
 		}
 	}
 }
+
+
+void FApplyMeshProcessorToGeometryCollectionDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection) ||
+		Out->IsA(&TransformSelection))
+	{
+		if (!MeshProcessorInstance)
+		{
+			SafeForwardInput(Context, &Collection, &Collection);
+			return;
+		}
+
+		FDataflowTransformSelection InTransformSelection = GetValue(Context, &TransformSelection);
+
+		//
+		// If not connected select everything by default
+		//
+		if (!IsConnected(&TransformSelection))
+		{
+			const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+
+			GeometryCollection::Facades::FCollectionTransformSelectionFacade TransformSelectionFacade(InCollection);
+			const TArray<int32>& SelectionArr = TransformSelectionFacade.SelectAll();
+
+			FDataflowTransformSelection NewTransformSelection;
+			NewTransformSelection.Initialize(InCollection.NumElements(FGeometryCollection::TransformGroup), false);
+			NewTransformSelection.SetFromArray(SelectionArr);
+
+			InTransformSelection = NewTransformSelection;
+		}
+
+		if (InTransformSelection.AnySelected())
+		{
+			const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+
+			UE::Geometry::FGeometryCollectionToDynamicMeshes CollectionToMeshes;
+			UE::Geometry::FGeometryCollectionToDynamicMeshes::FToMeshOptions ToMeshOptions;
+			ToMeshOptions.bWeldVertices = bWeldVertices;
+			ToMeshOptions.bSaveIsolatedVertices = bPreserveIsolatedVertices;
+			if (CollectionToMeshes.InitFromTransformSelection(InCollection, InTransformSelection.AsArray(), ToMeshOptions)
+				&& !CollectionToMeshes.Meshes.IsEmpty())
+			{
+				// Temporarily create a UDynamicMesh as a container to hold the meshes we pass to BP
+				TObjectPtr<UDynamicMesh> NewMesh = NewObject<UDynamicMesh>();
+
+				bool bAnySuccess = false;
+				for (UE::Geometry::FGeometryCollectionToDynamicMeshes::FMeshInfo& MeshInfo : CollectionToMeshes.Meshes)
+				{
+					NewMesh->SetMesh(MoveTemp(*MeshInfo.Mesh));
+
+					bool bFailed = false;
+					MeshProcessorInstance->ProcessDynamicMesh(NewMesh, bFailed);
+					if (!bFailed) // on success, move the mesh back
+					{
+						bAnySuccess = true;
+						NewMesh->EditMesh([&MeshInfo](UE::Geometry::FDynamicMesh3& Mesh)
+						{
+							*MeshInfo.Mesh = MoveTemp(Mesh);
+						}, EDynamicMeshChangeType::GeneralEdit, EDynamicMeshAttributeChangeFlags::Unknown, true);
+					}
+					else // on failure, clear the mesh so it won't be written back
+					{
+						MeshInfo.TransformIndex = -1;
+						MeshInfo.Mesh = nullptr;
+					}
+				}
+
+				if (bAnySuccess)
+				{
+					if (TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(InCollection.NewCopy<FGeometryCollection>()))
+					{
+						UE::Geometry::FGeometryCollectionToDynamicMeshes::FToCollectionOptions ToCollectionOptions;
+						ToCollectionOptions.bDefaultFaceInternal = false;
+						ToCollectionOptions.bDefaultFaceVisible = true;
+						CollectionToMeshes.UpdateGeometryCollection(*GeomCollection, ToCollectionOptions);
+						SetValue<const FManagedArrayCollection&>(Context, *GeomCollection, &Collection);
+						return;
+					}
+				}
+			}
+		}
+
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+}
+

@@ -14,6 +14,7 @@ public class MeshConversionEngineTypes : ModuleRules
 		PublicDependencyModuleNames.AddRange(
 			new string[] {
                 "Core",
+				"Chaos", // for geometry collection
 				"Engine",
 				"MeshDescription",
 				"MeshConversion",
