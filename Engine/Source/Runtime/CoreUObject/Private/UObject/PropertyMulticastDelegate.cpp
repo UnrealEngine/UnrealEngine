@@ -213,12 +213,6 @@ FString FMulticastDelegateProperty::GetCPPType( FString* ExtendedTypeText/*=NULL
 }
 
 
-FString FMulticastDelegateProperty::GetCPPTypeForwardDeclaration() const
-{
-	return FString();
-}
-
-
 void FMulticastDelegateProperty::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
 {
 	FMulticastScriptDelegate DelegateInContainer;

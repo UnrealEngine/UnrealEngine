@@ -133,11 +133,6 @@ FString FDelegateProperty::GetCPPType( FString* ExtendedTypeText/*=NULL*/, uint3
 	return FString(TEXT("F")) + UnmangledFunctionName;
 }
 
-FString FDelegateProperty::GetCPPTypeForwardDeclaration() const
-{
-	return FString();
-}
-
 void FDelegateProperty::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
 {
 	auto ExportDelegateAsText = [&ValueStr](FScriptDelegate* ScriptDelegate)

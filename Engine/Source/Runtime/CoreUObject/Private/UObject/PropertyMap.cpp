@@ -903,16 +903,6 @@ FString FMapProperty::GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFlag
 	return GetCPPTypeCustom(ExtendedTypeText, CPPExportFlags, KeyTypeText, KeyExtendedTypeText, ValueTypeText, ValueExtendedTypeText);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FString FMapProperty::GetCPPTypeForwardDeclaration() const
-{
-	checkSlow(KeyProp);
-	checkSlow(ValueProp);
-	// Generates a single ' ' when no forward declaration is needed. Purely an aesthetic concern at this time:
-	return FString::Printf( TEXT("%s %s"), *KeyProp->GetCPPTypeForwardDeclaration(), *ValueProp->GetCPPTypeForwardDeclaration());
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 FString FMapProperty::GetCPPMacroType( FString& ExtendedTypeText ) const
 {
 	checkSlow(KeyProp);
@@ -1258,11 +1248,6 @@ void FMapProperty::DestroyValueInternal(void* Data) const
 
 	//@todo UE potential double destroy later from this...would be ok for a script map, but still
 	((FScriptMap*)Data)->~FScriptMap();
-}
-
-bool FMapProperty::PassCPPArgsByRef() const
-{
-	return true;
 }
 
 bool FMapProperty::ContainsClearOnFinishDestroyInternal(TArray<const FStructProperty*>& EncounteredStructProps) const

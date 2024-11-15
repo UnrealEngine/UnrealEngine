@@ -59,11 +59,6 @@ FString FSoftObjectProperty::GetCPPMacroType( FString& ExtendedTypeText ) const
 	return TEXT("SOFTOBJECT");
 }
 
-FString FSoftObjectProperty::GetCPPTypeForwardDeclaration() const
-{
-	return FString::Printf(TEXT("class %s%s;"), PropertyClass->GetPrefixCPP(), *PropertyClass->GetName());
-}
-
 FName FSoftObjectProperty::GetID() const
 {
 	// SoftClass shares the same tag, they are binary compatible

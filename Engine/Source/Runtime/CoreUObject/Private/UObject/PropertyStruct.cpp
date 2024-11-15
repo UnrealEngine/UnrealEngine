@@ -251,17 +251,6 @@ FString FStructProperty::GetCPPType( FString* ExtendedTypeText/*=NULL*/, uint32 
 	return Struct->GetStructCPPName(CPPExportFlags);
 }
 
-FString FStructProperty::GetCPPTypeForwardDeclaration() const
-{
-	// Core type structs don't need to forward declare in UHT as every generated.h indirectly includes CoreMinimal.h
-	if (Struct->GetCppStructOps() && Struct->GetCppStructOps()->IsUECoreType())
-	{
-		return FString();
-	}
-
-	return FString::Printf(TEXT("struct F%s;"), *Struct->GetName());
-}
-
 FString FStructProperty::GetCPPMacroType( FString& ExtendedTypeText ) const
 {
 	ExtendedTypeText = GetCPPType(NULL, CPPF_None);

@@ -180,11 +180,6 @@ FString FClassProperty::GetCPPTypeCustom(FString* ExtendedTypeText, uint32 CPPEx
 	return TEXT("UClass*");
 }
 
-FString FClassProperty::GetCPPTypeForwardDeclaration() const
-{
-	return FString::Printf(TEXT("class %s%s;"), MetaClass->GetPrefixCPP(), *MetaClass->GetName());
-}
-
 FString FClassProperty::GetCPPMacroType( FString& ExtendedTypeText ) const
 {
 	if (PropertyFlags & CPF_TObjectPtr)

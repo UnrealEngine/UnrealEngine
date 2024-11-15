@@ -108,11 +108,6 @@ EConvertFromTypeResult FNameProperty::ConvertFromType(const FPropertyTag& Tag, F
 	return EConvertFromTypeResult::UseSerializeItem;
 }
 
-FString FNameProperty::GetCPPTypeForwardDeclaration() const
-{
-	return FString();
-}
-
 uint32 FNameProperty::GetValueTypeHashInternal(const void* Src) const
 {
 	return GetTypeHash(*(const FName*)Src);

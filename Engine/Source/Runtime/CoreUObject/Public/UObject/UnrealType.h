@@ -130,18 +130,6 @@ enum EPropertyExportCPPFlags
 	CPPF_NoTObjectPtr				=	0x00000100,
 };
 
-namespace EExportedDeclaration
-{
-	enum UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.") Type
-	{
-		Local,
-		Member,
-		Parameter,
-		/** Type and mane are separated by comma */
-		MacroParameter, 
-	};
-}
-
 enum class EConvertFromTypeResult
 {
 	/** No conversion was performed. Use SerializeItem to serialize the property value. */
@@ -285,14 +273,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	COREUOBJECT_API FString GetNameCPP() const;
 
 	// UHT interface
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	COREUOBJECT_API void ExportCppDeclaration(FOutputDevice& Out, EExportedDeclaration::Type DeclarationType, const TCHAR* ArrayDimOverride = NULL, uint32 AdditionalExportCPPFlags = 0
-		, bool bSkipParameterName = false, const FString* ActualCppType = nullptr, const FString* ActualExtendedType = nullptr, const FString* ActualParameterName = nullptr) const;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	COREUOBJECT_API virtual FString GetCPPMacroType( FString& ExtendedTypeText ) const;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	COREUOBJECT_API virtual bool PassCPPArgsByRef() const;
 
 	/**
 	 * Returns the text to use for exporting this property to header file.
@@ -301,9 +282,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	 * @param	CPPExportFlags		flags for modifying the behavior of the export
 	 */
 	COREUOBJECT_API virtual FString GetCPPType( FString* ExtendedTypeText=NULL, uint32 CPPExportFlags=0 ) const PURE_VIRTUAL(FProperty::GetCPPType,return TEXT(""););
-
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	COREUOBJECT_API virtual FString GetCPPTypeForwardDeclaration() const PURE_VIRTUAL(FProperty::GetCPPTypeForwardDeclaration, return TEXT(""););
 	// End of UHT interface
 
 #if WITH_EDITORONLY_DATA
@@ -1546,12 +1524,6 @@ public:
 	{
 		return FString(TTypeFundamentals::GetTypeName());
 	}
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual bool PassCPPArgsByRef() const override
-	{
-		// non-pod data is passed by reference
-		return !TIsPODType<TCppType>::Value;
-	}
 	// End of UHT interface
 
 	// FProperty interface.
@@ -1861,12 +1833,6 @@ public:
 	{
 	}
 #endif // WITH_EDITORONLY_DATA
-
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual FString GetCPPTypeForwardDeclaration() const override
-	{
-		return FString();
-	}
 
 	// FProperty interface
 	virtual uint32 GetValueTypeHashInternal(const void* Src) const override
@@ -2447,8 +2413,6 @@ public:
 	// UHT interface
 	virtual FString GetCPPType( FString* ExtendedTypeText, uint32 CPPExportFlags ) const override;
 	virtual FString GetCPPMacroType( FString& ExtendedTypeText ) const override;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual FString GetCPPTypeForwardDeclaration() const override;
 	// End of UHT interface
 
 	// FProperty interface.
@@ -2913,8 +2877,6 @@ class COREUOBJECT_API FObjectProperty : public TFObjectPropertyBase<TObjectPtr<U
 
 	// UHT interface
 	virtual FString GetCPPMacroType( FString& ExtendedTypeText ) const  override;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual FString GetCPPTypeForwardDeclaration() const override;
 	// End of UHT interface
 
 	// FProperty interface
@@ -3023,8 +2985,6 @@ class COREUOBJECT_API FWeakObjectProperty : public TFObjectPropertyBase<FWeakObj
 	virtual FString GetCPPMacroType( FString& ExtendedTypeText ) const  override;
 	virtual FString GetCPPType( FString* ExtendedTypeText, uint32 CPPExportFlags ) const override;
 	virtual FString GetCPPTypeCustom(FString* ExtendedTypeText, uint32 CPPExportFlags, const FString& InnerNativeTypeName) const override;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual FString GetCPPTypeForwardDeclaration() const override;
 	// End of UHT interface
 
 	// FProperty interface
@@ -3080,9 +3040,6 @@ class COREUOBJECT_API FLazyObjectProperty : public TFObjectPropertyBase<FLazyObj
 	virtual FString GetCPPMacroType( FString& ExtendedTypeText ) const  override;
 	virtual FString GetCPPType( FString* ExtendedTypeText, uint32 CPPExportFlags ) const override;
 	virtual FString GetCPPTypeCustom(FString* ExtendedTypeText, uint32 CPPExportFlags, const FString& InnerNativeTypeName) const override;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual FString GetCPPTypeForwardDeclaration() const override;
-
 	// End of UHT interface
 
 	// FProperty interface
@@ -3145,8 +3102,6 @@ class COREUOBJECT_API FSoftObjectProperty : public TFObjectPropertyBase<FSoftObj
 
 	// UHT interface
 	virtual FString GetCPPMacroType( FString& ExtendedTypeText ) const  override;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual FString GetCPPTypeForwardDeclaration() const override;
 	// End of UHT interface
 
 	// FProperty interface
@@ -3227,8 +3182,6 @@ public:
 	// UHT interface
 	virtual FString GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFlags)  const override;
 	virtual FString GetCPPMacroType( FString& ExtendedTypeText ) const  override;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual FString GetCPPTypeForwardDeclaration() const override;
 	// End of UHT interface
 
 	// FProperty interface
@@ -3290,8 +3243,6 @@ public:
 	// UHT interface
 	virtual FString GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFlags) const override;
 	virtual FString GetCPPMacroType( FString& ExtendedTypeText ) const  override;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual FString GetCPPTypeForwardDeclaration() const override;
 	// End of UHT interface
 
 	// Field Interface
@@ -3361,8 +3312,6 @@ public:
 	// UHT interface
 	virtual FString GetCPPMacroType( FString& ExtendedTypeText ) const  override;
 	virtual FString GetCPPType( FString* ExtendedTypeText, uint32 CPPExportFlags ) const override;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual FString GetCPPTypeForwardDeclaration() const override;
 	// End of UHT interface
 
 	// Field interface
@@ -3442,8 +3391,6 @@ protected:
 	virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
 public:
 	virtual EConvertFromTypeResult ConvertFromType(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot, uint8* Data, UStruct* DefaultsStruct, const uint8* Defaults) override;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual FString GetCPPTypeForwardDeclaration() const override;
 	uint32 GetValueTypeHashInternal(const void* Src) const override;
 	// End of FProperty interface
 };
@@ -3518,8 +3465,6 @@ public:
 	// FProperty interface
 	virtual FString GetCPPMacroType( FString& ExtendedTypeText ) const  override;
 	virtual FString GetCPPType( FString* ExtendedTypeText, uint32 CPPExportFlags ) const override;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual FString GetCPPTypeForwardDeclaration() const override;
 	virtual void LinkInternal(FArchive& Ar) override;
 	virtual bool Identical( const void* A, const void* B, uint32 PortFlags ) const override;
 	virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
@@ -3552,8 +3497,6 @@ public:
 	virtual void CopyValuesInternal( void* Dest, void const* Src, int32 Count  ) const override;
 	virtual void ClearValueInternal( void* Data ) const override;
 	virtual void DestroyValueInternal( void* Dest ) const override;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual bool PassCPPArgsByRef() const override;
 	virtual void InstanceSubobjects( void* Data, void const* DefaultData, UObject* Owner, struct FObjectInstancingGraph* InstanceGraph ) override;
 	virtual bool ContainsObjectReference(TArray<const FStructProperty*>& EncounteredStructProps, EPropertyObjectReferenceType InReferenceType = EPropertyObjectReferenceType::Strong) const override;
 	virtual void EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseOffset, TArray<const FStructProperty*>& EncounteredStructProps, UE::GC::FPropertyStack& DebugPath) override;
@@ -3658,8 +3601,6 @@ public:
 	// FProperty interface
 	virtual FString GetCPPMacroType(FString& ExtendedTypeText) const  override;
 	virtual FString GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFlags) const override;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual FString GetCPPTypeForwardDeclaration() const override;
 	virtual void LinkInternal(FArchive& Ar) override;
 	virtual bool Identical(const void* A, const void* B, uint32 PortFlags) const override;
 	virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
@@ -3692,8 +3633,6 @@ public:
 	virtual void CopyValuesInternal(void* Dest, void const* Src, int32 Count) const override;
 	virtual void ClearValueInternal(void* Data) const override;
 	virtual void DestroyValueInternal(void* Dest) const override;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual bool PassCPPArgsByRef() const override;
 	virtual void InstanceSubobjects(void* Data, void const* DefaultData, UObject* Owner, struct FObjectInstancingGraph* InstanceGraph) override;
 	virtual bool ContainsObjectReference(TArray<const FStructProperty*>& EncounteredStructProps, EPropertyObjectReferenceType InReferenceType = EPropertyObjectReferenceType::Strong) const override;
 	virtual void EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseOffset, TArray<const FStructProperty*>& EncounteredStructProps, UE::GC::FPropertyStack& DebugPath) override;
@@ -3811,8 +3750,6 @@ public:
 	// FProperty interface
 	virtual FString GetCPPMacroType(FString& ExtendedTypeText) const  override;
 	virtual FString GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFlags) const override;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual FString GetCPPTypeForwardDeclaration() const override;
 	virtual void LinkInternal(FArchive& Ar) override;
 	virtual bool Identical(const void* A, const void* B, uint32 PortFlags) const override;
 	virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
@@ -3826,8 +3763,6 @@ public:
 	virtual void CopyValuesInternal(void* Dest, void const* Src, int32 Count) const override;
 	virtual void ClearValueInternal(void* Data) const override;
 	virtual void DestroyValueInternal(void* Dest) const override;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual bool PassCPPArgsByRef() const override;
 	virtual void InstanceSubobjects(void* Data, void const* DefaultData, UObject* Owner, struct FObjectInstancingGraph* InstanceGraph) override;
 	virtual bool ContainsObjectReference(TArray<const FStructProperty*>& EncounteredStructProps, EPropertyObjectReferenceType InReferenceType = EPropertyObjectReferenceType::Strong) const override;
 	virtual void EmitReferenceInfo(UE::GC::FSchemaBuilder& Schema, int32 BaseOffset, TArray<const FStructProperty*>& EncounteredStructProps, UE::GC::FPropertyStack& DebugPath) override;
@@ -6012,8 +5947,6 @@ public:
 	// FProperty interface
 	virtual FString GetCPPMacroType( FString& ExtendedTypeText ) const  override;
 	virtual FString GetCPPType( FString* ExtendedTypeText, uint32 CPPExportFlags ) const override;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual FString GetCPPTypeForwardDeclaration() const override;
 	virtual void LinkInternal(FArchive& Ar) override;
 	virtual bool Identical( const void* A, const void* B, uint32 PortFlags ) const override;
 	virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
@@ -6100,8 +6033,6 @@ public:
 
 	// FProperty interface
 	virtual FString GetCPPType( FString* ExtendedTypeText, uint32 CPPExportFlags ) const override;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual FString GetCPPTypeForwardDeclaration() const override;
 	virtual bool Identical( const void* A, const void* B, uint32 PortFlags ) const override;
 	virtual void SerializeItem(FStructuredArchive::FSlot Slot, void* Value, void const* Defaults) const override;
 	virtual bool NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData = NULL ) const override;
@@ -6159,8 +6090,6 @@ public:
 
 	// FProperty interface
 	virtual FString GetCPPType( FString* ExtendedTypeText, uint32 CPPExportFlags ) const override;
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual FString GetCPPTypeForwardDeclaration() const override;
 	virtual bool Identical( const void* A, const void* B, uint32 PortFlags ) const override;
 	virtual bool NetSerializeItem( FArchive& Ar, UPackageMap* Map, void* Data, TArray<uint8> * MetaData = NULL ) const override;
 protected:

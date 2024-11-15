@@ -205,11 +205,6 @@ FString FBoolProperty::GetCPPType( FString* ExtendedTypeText/*=NULL*/, uint32 CP
 	return TEXT("uint32");
 }
 
-FString FBoolProperty::GetCPPTypeForwardDeclaration() const
-{
-	return FString();
-}
-
 FString FBoolProperty::GetCPPMacroType( FString& ExtendedTypeText ) const
 {
 	check(FieldSize != 0);

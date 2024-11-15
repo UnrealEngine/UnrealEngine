@@ -69,11 +69,6 @@ FString FSoftClassProperty::GetCPPMacroType( FString& ExtendedTypeText ) const
 	return TEXT("SOFTCLASS");
 }
 
-FString FSoftClassProperty::GetCPPTypeForwardDeclaration() const
-{
-	return FString::Printf(TEXT("class %s%s;"), MetaClass->GetPrefixCPP(), *MetaClass->GetName());
-}
-
 void FSoftClassProperty::Serialize( FArchive& Ar )
 {
 	Super::Serialize( Ar );

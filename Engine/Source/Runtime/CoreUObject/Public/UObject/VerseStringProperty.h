@@ -37,8 +37,6 @@ public:
 
 	// FProperty interface
 protected:
-	UE_DEPRECATED(5.4, "UnrealHeaderTool only API.  No replacement available.")
-	virtual FString GetCPPTypeForwardDeclaration() const override { return TEXT("namespace Verse { class FNativeString; } namespace verse { using string = Verse::FNativeString; }"); }
 	virtual void ExportText_Internal(FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const override;
 	virtual const TCHAR* ImportText_Internal(const TCHAR* Buffer, void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, UObject* OwnerObject, int32 PortFlags, FOutputDevice* ErrorText) const override;
 	uint32 GetValueTypeHashInternal(const void* Src) const override;

@@ -42,11 +42,6 @@ FString FObjectProperty::GetCPPTypeCustom(FString* ExtendedTypeText, uint32 CPPE
 	return FString::Printf(TEXT("%s*"), *InnerNativeTypeName);
 }
 
-FString FObjectProperty::GetCPPTypeForwardDeclaration() const
-{
-	return FString::Printf(TEXT("class %s%s;"), PropertyClass->GetPrefixCPP(), *PropertyClass->GetName());
-}
-
 FString FObjectProperty::GetCPPMacroType( FString& ExtendedTypeText ) const
 {
 	if (HasAnyPropertyFlags(CPF_TObjectPtr))

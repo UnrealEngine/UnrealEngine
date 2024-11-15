@@ -487,14 +487,6 @@ FString FSetProperty::GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFlag
 	return GetCPPTypeCustom(ExtendedTypeText, CPPExportFlags, ElementTypeText, ElementExtendedTypeText);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FString FSetProperty::GetCPPTypeForwardDeclaration() const
-{
-	checkSlow(ElementProp);
-	return ElementProp->GetCPPTypeForwardDeclaration();
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 void FSetProperty::ExportText_Internal(FString& ValueStr, const void* ContainerOrPropertyPtr, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
 {
 	checkSlow(ElementProp);
@@ -780,11 +772,6 @@ void FSetProperty::DestroyValueInternal(void* Data) const
 
 	//@todo UE potential double destroy later from this...would be ok for a script set, but still
 	((FScriptSet*)Data)->~FScriptSet();
-}
-
-bool FSetProperty::PassCPPArgsByRef() const
-{
-	return true;
 }
 
 bool FSetProperty::ContainsClearOnFinishDestroyInternal(TArray<const FStructProperty*>& EncounteredStructProps) const

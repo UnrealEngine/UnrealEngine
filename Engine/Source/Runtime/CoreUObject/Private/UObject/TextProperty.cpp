@@ -250,8 +250,3 @@ const TCHAR* FTextProperty::ImportText_Internal( const TCHAR* Buffer, void* Cont
 	}
 	return Result;
 }
-
-FString FTextProperty::GetCPPTypeForwardDeclaration() const
-{
-	return FString();
-}

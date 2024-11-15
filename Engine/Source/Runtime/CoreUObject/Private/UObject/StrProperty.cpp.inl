@@ -86,11 +86,6 @@ EConvertFromTypeResult UE_STRPROPERTY_CLASS::ConvertFromType(const FPropertyTag&
 	return EConvertFromTypeResult::UseSerializeItem;
 }
 
-FString UE_STRPROPERTY_CLASS::GetCPPTypeForwardDeclaration() const
-{
-	return FString();
-}
-
 void UE_STRPROPERTY_CLASS::ExportText_Internal( FString& ValueStr, const void* PropertyValueOrContainer, EPropertyPointerType PropertyPointerType, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope ) const
 {
 	UE_STRPROPERTY_STRINGTYPE StringValue;

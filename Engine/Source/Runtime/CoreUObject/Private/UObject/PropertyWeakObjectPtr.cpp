@@ -44,11 +44,6 @@ FString FWeakObjectProperty::GetCPPTypeCustom(FString* ExtendedTypeText, uint32 
 	return FString::Printf(TEXT("TWeakObjectPtr<%s>"), *InnerNativeTypeName);
 }
 
-FString FWeakObjectProperty::GetCPPTypeForwardDeclaration() const
-{
-	return FString::Printf(TEXT("class %s%s;"), PropertyClass->GetPrefixCPP(), *PropertyClass->GetName());
-}
-
 FString FWeakObjectProperty::GetCPPMacroType( FString& ExtendedTypeText ) const
 {
 	if (PropertyFlags & CPF_AutoWeak)

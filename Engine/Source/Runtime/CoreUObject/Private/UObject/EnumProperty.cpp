@@ -454,14 +454,6 @@ FString FEnumProperty::GetCPPMacroType(FString& ExtendedTypeText) const
 	return TEXT("ENUM");
 }
 
-FString FEnumProperty::GetCPPTypeForwardDeclaration() const
-{
-	check(Enum);
-	check(Enum->GetCppForm() == UEnum::ECppForm::EnumClass);
-
-	return FString::Printf(TEXT("enum class %s : %s;"), *Enum->GetName(), *UnderlyingProp->GetCPPType());
-}
-
 void FEnumProperty::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 {
 	Super::GetPreloadDependencies(OutDeps);

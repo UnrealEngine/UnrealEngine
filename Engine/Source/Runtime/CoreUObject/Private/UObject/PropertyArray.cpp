@@ -856,14 +856,6 @@ FString FArrayProperty::GetCPPType(FString* ExtendedTypeText/*=nullptr*/, uint32
 	return GetCPPTypeCustom(ExtendedTypeText, CPPExportFlags, InnerTypeText, InnerExtendedTypeText);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FString FArrayProperty::GetCPPTypeForwardDeclaration() const
-{
-	checkSlow(Inner);
-	return Inner->GetCPPTypeForwardDeclaration();
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 FString FArrayProperty::GetCPPMacroType(FString& ExtendedTypeText) const
 {
 	checkSlow(Inner);
@@ -1169,10 +1161,6 @@ void FArrayProperty::DestroyValueInternal(void* Dest) const
 
 	//@todo UE potential double destroy later from this...would be ok for a script array, but still
 	ArrayHelper.DestroyContainer_Unsafe();
-}
-bool FArrayProperty::PassCPPArgsByRef() const
-{
-	return true;
 }
 
 bool FArrayProperty::ContainsClearOnFinishDestroyInternal(TArray<const FStructProperty*>& EncounteredStructProps) const

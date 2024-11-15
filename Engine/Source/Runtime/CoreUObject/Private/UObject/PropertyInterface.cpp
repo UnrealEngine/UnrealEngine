@@ -110,20 +110,6 @@ FString FInterfaceProperty::GetCPPType( FString* ExtendedTypeText/*=NULL*/, uint
 	return TEXT("TScriptInterface");
 }
 
-FString FInterfaceProperty::GetCPPTypeForwardDeclaration() const
-{
-	checkSlow(InterfaceClass);
-	UClass* ExportClass = InterfaceClass;
-	while (ExportClass && !ExportClass->HasAnyClassFlags(CLASS_Native))
-	{
-		ExportClass = ExportClass->GetSuperClass();
-	}
-	check(ExportClass);
-	check(ExportClass->HasAnyClassFlags(CLASS_Interface));
-
-	return FString::Printf(TEXT("class I%s;"), *ExportClass->GetName());
-}
-
 void FInterfaceProperty::LinkInternal(FArchive& Ar)
 {
 	// for now, we won't support instancing of interface properties...it might be possible, but for the first pass we'll keep it simple

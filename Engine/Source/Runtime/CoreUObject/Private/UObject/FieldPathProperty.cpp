@@ -198,12 +198,6 @@ FString FFieldPathProperty::GetCPPMacroType(FString& ExtendedTypeText) const
 	return TEXT("TFIELDPATH");
 }
 
-FString FFieldPathProperty::GetCPPTypeForwardDeclaration() const
-{
-	check(PropertyClass);
-	return FString::Printf(TEXT("class F%s;"), *PropertyClass->GetName());
-}
-
 FString FFieldPathProperty::GetCPPType(FString* ExtendedTypeText, uint32 CPPExportFlags) const
 {
 	checkSlow(PropertyClass);
