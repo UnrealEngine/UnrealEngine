@@ -1023,6 +1023,7 @@ bool UGameInstance::RemoveLocalPlayer(ULocalPlayer* ExistingPlayer)
 	if (!UObjectBaseUtility::IsGarbageEliminationEnabled())
 	{
 		ExistingPlayer->MarkAsGarbage();
+		GEngine->ForceGarbageCollection();
 	}
 
 	return true;
