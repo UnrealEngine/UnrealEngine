@@ -76,7 +76,7 @@ public:
 	int32 GetSubTreeCount() const;
 	void GetSubTrees(TArray<TWeakObjectPtr<UStateTreeState>>& OutSubtrees) const;
 
-	/** Find the state that link to the StateTree and the state the state can link to. */
+	/** Find the states that are linked to the provided StateID. */
 	void GetLinkStates(FGuid StateID, TArray<FGuid>& LinkingIn, TArray<FGuid>& LinkedOut) const;
 
 	// Gets and sets StateTree view expansion state store in the asset.

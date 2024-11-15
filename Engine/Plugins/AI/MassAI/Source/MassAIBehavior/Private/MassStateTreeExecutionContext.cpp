@@ -133,6 +133,22 @@ EStateTreeRunStatus FMassStateTreeExecutionContext::Start()
 		});
 }
 
+EStateTreeRunStatus FMassStateTreeExecutionContext::Start(const FInstancedPropertyBag* InitialParameters, int32 RandomSeed)
+{
+	ensureMsgf(Entity.IsValid(), TEXT("The entity is not valid before starting the state tree instance."));
+
+	const TOptional<int32> ParamRandomSeed = RandomSeed == -1 ? TOptional<int32>() : RandomSeed;
+
+	FMassExecutionExtension Extension;
+	Extension.Entity = Entity;
+	return FStateTreeExecutionContext::Start(FStateTreeExecutionContext::FStartParameters
+		{
+			.GlobalParameters = InitialParameters,
+			.ExecutionExtension = TInstancedStruct<FMassExecutionExtension>::Make(MoveTemp(Extension)),
+			.RandomSeed = ParamRandomSeed
+		});
+}
+
 void FMassStateTreeExecutionContext::SetEntity(const FMassEntityHandle InEntity)
 {
 	Entity = InEntity;

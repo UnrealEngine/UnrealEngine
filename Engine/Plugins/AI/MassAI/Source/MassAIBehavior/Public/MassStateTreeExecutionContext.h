@@ -49,6 +49,7 @@ struct MASSAIBEHAVIOR_API FMassStateTreeExecutionContext : public FStateTreeExec
 
 	/** Start executing. */
 	EStateTreeRunStatus Start();
+	EStateTreeRunStatus Start(const FInstancedPropertyBag* InitialParameters, int32 RandomSeed = -1);
 
 	FMassEntityManager& GetEntityManager() const
 	{
