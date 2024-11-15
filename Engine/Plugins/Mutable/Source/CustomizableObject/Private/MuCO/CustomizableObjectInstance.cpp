@@ -3546,7 +3546,7 @@ void ConvertImage(UTexture2D* Texture, TSharedPtr<const mu::FImage> MutableImage
 	Texture->SetPlatformData(MutableCreateImagePlatformData(MutableImage,OnlyLOD,0,0) );
 }
 
-static int32 EnableRayTracingFix = 1;
+static int32 EnableRayTracingFix = 0;
 FAutoConsoleVariableRef CVarMutableEnableRayTracingFix(
 	TEXT("mutable.EnableRayTracingFix"),
 	EnableRayTracingFix,

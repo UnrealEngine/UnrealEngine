@@ -17,7 +17,7 @@ class USkeleton;
 
 TAutoConsoleVariable<int32> CVarMutableInitSkinWightProfileData(
 	TEXT("mutable.InitSkinWeightProfileData"),
-	1,
+	2,
 	TEXT("0 - Do not initialize SkinWeightProfilesData buffer by default")
 	TEXT("1 - Initialize on streamable SkeletalMeshes")
 	TEXT("2 - Initialize on all generated SkeletalMeshes"));
