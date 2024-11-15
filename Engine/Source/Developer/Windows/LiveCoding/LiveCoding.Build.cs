@@ -10,6 +10,7 @@ public class LiveCoding : ModuleRules
 		PrivateDependencyModuleNames.Add("Core");
 		PrivateDependencyModuleNames.Add("CoreUObject");
 		PrivateDependencyModuleNames.Add("Settings");
+		PrivateDependencyModuleNames.Add("BuildSettings");
 
 		if (Target.bCompileAgainstEngine)
 		{

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LiveCodingModule.h"
+#include "BuildSettings.h"
 #include "Modules/ModuleManager.h"
 #include "Features/IModularFeatures.h"
 #include "HAL/IConsoleManager.h"
@@ -55,11 +56,6 @@ commands::PostCompileResult GPostCompileResult = commands::PostCompileResult::Su
 FString GLiveCodingConsolePath;
 FString GLiveCodingConsoleArguments;
 FLiveCodingModule* GLiveCodingModule = nullptr;
-
-#if IS_MONOLITHIC
-extern const TCHAR* GLiveCodingEngineDir;
-extern const TCHAR* GLiveCodingProject;
-#endif
 
 #if !WITH_EDITOR
 class FNullReload : public IReload
@@ -444,7 +440,7 @@ void FLiveCodingModule::StartupModule()
 	);
 
 #if IS_MONOLITHIC
-	FString DefaultEngineDir = GLiveCodingEngineDir;
+	FString DefaultEngineDir = BuildSettings::GetLiveCodingEngineDir();
 #else
 	FString DefaultEngineDir = FPaths::EngineDir();
 #endif
@@ -456,7 +452,8 @@ void FLiveCodingModule::StartupModule()
 	);
 
 #if IS_MONOLITHIC
-	FString SourceProject = (GLiveCodingProject != nullptr)? GLiveCodingProject : TEXT("");
+	const TCHAR* LiveCodingProject = BuildSettings::GetLiveCodingProject();
+	FString SourceProject = (LiveCodingProject != nullptr)? LiveCodingProject : TEXT("");
 #else
 	FString SourceProject = FPaths::IsProjectFilePathSet() ? FPaths::GetProjectFilePath() : TEXT("");
 #endif

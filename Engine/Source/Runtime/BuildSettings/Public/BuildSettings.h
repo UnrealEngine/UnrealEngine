@@ -122,4 +122,14 @@ namespace BuildSettings
 	 * Returns the name of the machine which created these binaries
 	 */
 	BUILDSETTINGS_API const TCHAR* GetBuildMachine();
+
+	/**
+	 * Returns the live coding engine dir. Only set in monolithic builds (live coding engine dir is calculated differently in modular builds)
+	 */
+	BUILDSETTINGS_API const TCHAR* GetLiveCodingEngineDir();
+
+	/**
+	 * Returns the live coding project. Only set in monolithic builds
+	 */
+	BUILDSETTINGS_API const TCHAR* GetLiveCodingProject();
 }

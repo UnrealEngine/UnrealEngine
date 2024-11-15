@@ -48,5 +48,14 @@ public class BuildSettings : ModuleRules
 		PrivateDefinitions.Add("SUPPRESS_PER_MODULE_INLINE_FILE"); // This module does not use core's standard operator new/delete overloads
 		
 		bDisableAutoRTFMInstrumentation = true;
+
+		if (Target.bWithLiveCoding && Target.LinkType == TargetLinkType.Monolithic)
+		{
+			PrivateDefinitions.Add(String.Format("UE_LIVE_CODING_ENGINE_DIR=\"{0}\"", UnrealBuildBase.Unreal.EngineDirectory.FullName.Replace("\\", "\\\\")));
+			if (Target.ProjectFile != null)
+			{
+				PrivateDefinitions.Add(String.Format("UE_LIVE_CODING_PROJECT=\"{0}\"", Target.ProjectFile.FullName.Replace("\\", "\\\\")));
+			}
+		}
 	}
 }
