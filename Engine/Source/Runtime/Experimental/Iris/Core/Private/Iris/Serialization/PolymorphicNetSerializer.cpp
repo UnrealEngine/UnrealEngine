@@ -28,12 +28,19 @@ void FPolymorphicNetSerializerScriptStructCache::InitForType(const UScriptStruct
 
 	// Find all script structs of this type and add them to the list and build descriptor
 	// (not sure of a better way to do this but it should only happen at startup)
-	for (TObjectIterator<UScriptStruct> It; It; ++It)
+	TArray<UObject*> Structs;
+	Structs.Reserve(EstimatedScriptStructCount);
+
+	constexpr bool bIncludeDerivedClasses = true;
+	GetObjectsOfClass(UScriptStruct::StaticClass(), Structs, bIncludeDerivedClasses, RF_ClassDefaultObject, GetObjectIteratorDefaultInternalExclusionFlags(EInternalObjectFlags::None));
+	EstimatedScriptStructCount = Structs.Max();
+	for (const UObject* Object : Structs)
 	{
-		if (It->IsChildOf(InScriptStruct))
+		const UScriptStruct* Struct = static_cast<const UScriptStruct*>(Object);
+		if (Struct->IsChildOf(InScriptStruct))
 		{
 			FTypeInfo Entry;
-			Entry.ScriptStruct = *It;
+			Entry.ScriptStruct = Struct;
 
 			// See if we already had a descriptor for the struct
 			const uint32 ExistingTypeIndex = GetTypeIndex(Entry.ScriptStruct);
@@ -45,7 +52,7 @@ void FPolymorphicNetSerializerScriptStructCache::InitForType(const UScriptStruct
 			{
 				// Get or create descriptor
 				FReplicationStateDescriptorBuilder::FParameters Params;
-				Entry.Descriptor = FReplicationStateDescriptorBuilder::CreateDescriptorForStruct(*It, Params);
+				Entry.Descriptor = FReplicationStateDescriptorBuilder::CreateDescriptorForStruct(Struct, Params);
 				bFoundNewScriptStructs = true;
 			}
 			
@@ -57,7 +64,7 @@ void FPolymorphicNetSerializerScriptStructCache::InitForType(const UScriptStruct
 			}
 			else
 			{
-				UE_LOG(LogIris, Error, TEXT("FPolymorphicNetSerializerScriptStructCache::InitForType Failed to create descriptor for type %s when building cache for base %s"), ToCStr((*It)->GetName()), ToCStr(InScriptStruct->GetName()));
+				UE_LOG(LogIris, Error, TEXT("FPolymorphicNetSerializerScriptStructCache::InitForType Failed to create descriptor for type %s when building cache for base %s"), ToCStr(Struct->GetName()), ToCStr(InScriptStruct->GetName()));
 			}
 		}
 	}

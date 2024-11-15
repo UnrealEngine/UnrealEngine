@@ -38,6 +38,7 @@ struct FPolymorphicNetSerializerScriptStructCache
 private:
 	TArray<FTypeInfo> RegisteredTypes;
 	EReplicationStateTraits CommonTraits = EReplicationStateTraits::None;
+	int32 EstimatedScriptStructCount = 4096;
 };
 
 }
