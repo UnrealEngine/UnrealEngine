@@ -286,7 +286,7 @@ private:
 
 public:
 
-	CORE_API FMallocBinned3();
+	CORE_API FMallocBinned3(const FPlatformMemory::FPlatformVirtualMemoryBlock* ExternalMemoryBlock = nullptr);
 
 	CORE_API virtual ~FMallocBinned3();
 
