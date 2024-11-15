@@ -267,7 +267,7 @@ static TGlobalResource<FSystem> GSystem;
 
 void FSocket::Reset()
 {
-	if (MessageId.IsValid())
+	if (MessageId.IsValid() && GSystem.IsInitialized())
 	{
 		GSystem.RemoveHandler(MessageId);
 	}
