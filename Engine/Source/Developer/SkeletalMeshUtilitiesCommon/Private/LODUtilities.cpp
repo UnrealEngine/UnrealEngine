@@ -4122,13 +4122,18 @@ static void BuildMorphTargetsInternal(
 
 		//Reset the morph target imported source filename
 		MorphTarget->SetCustomImportedSourceFilename(LODIndex, FString());
+		MorphTarget->SetGeneratedByEngine(LODIndex, false);
 		//Now set the imported source filename from the imported data
 		if (BaseLodInfo)
 		{
 			if (const FMorphTargetImportedSourceFileInfo* MorphTargetImportedSourceFileInfo = BaseLodInfo->ImportedMorphTargetSourceFilename.Find(MorphTarget->GetName()))
 			{
 				const FString& SourceFilename = MorphTargetImportedSourceFileInfo->GetSourceFilename();
-				if (!SourceFilename.IsEmpty())
+				if (MorphTargetImportedSourceFileInfo->IsGeneratedByEngine())
+				{
+					MorphTarget->SetGeneratedByEngine(LODIndex, true);
+				}
+				else if (!SourceFilename.IsEmpty())
 				{
 					MorphTarget->SetCustomImportedSourceFilename(LODIndex, *SourceFilename);
 				}

@@ -24,14 +24,8 @@
 	FSkeletalMeshLODInfo
 -----------------------------------------------------------------------------*/
 
-namespace UE::MorphTargetSourceHelper
-{
-	const FString& GetGeneratedByEnginePrefix()
-	{
-		static FString GeneratedByEngineStr = TEXT("GeneratedByEngine");
-		return GeneratedByEngineStr;
-	}
-}
+//Init static string
+FString FMorphTargetImportedSourceFileInfo::GeneratedByEnginePrefix = TEXT("GeneratedByEngine_");
 
 const FString& FMorphTargetImportedSourceFileInfo::GetSourceFilename() const
 {
@@ -45,13 +39,13 @@ const FString& FMorphTargetImportedSourceFileInfo::GetSourceFilename() const
 
 bool FMorphTargetImportedSourceFileInfo::IsGeneratedByEngine() const
 {
-	return SourceFilename.StartsWith(UE::MorphTargetSourceHelper::GetGeneratedByEnginePrefix());
+	return SourceFilename.StartsWith(GeneratedByEnginePrefix);
 }
 
 void FMorphTargetImportedSourceFileInfo::SetGeneratedByEngine(bool bInGeneratedByEngine)
 {
-	FString NewSourceFilename = UE::MorphTargetSourceHelper::GetGeneratedByEnginePrefix();
-	NewSourceFilename += TEXT("_") + FGuid::NewGuid().ToString(EGuidFormats::Base36Encoded);
+	FString NewSourceFilename = GeneratedByEnginePrefix;
+	NewSourceFilename += FGuid::NewGuid().ToString(EGuidFormats::Base36Encoded);
 	SetSourceFilename(NewSourceFilename);
 }
 
