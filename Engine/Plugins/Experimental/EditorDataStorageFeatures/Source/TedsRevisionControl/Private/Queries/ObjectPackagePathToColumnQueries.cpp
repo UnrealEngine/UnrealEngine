@@ -116,9 +116,13 @@ void UTypedElementUObjectPackagePathFactory::RegisterTryAddPackageRef(IEditorDat
 						return;
 					}
 
+					const FString PackageExtension = Target->ContainsMap()
+						? FPackageName::GetMapPackageExtension()
+						: FPackageName::GetAssetPackageExtension();
+
 					FString Path;
 					Target->GetPathName(nullptr, Path);
-					if (FString PackageFilename; FPackageName::TryConvertLongPackageNameToFilename(Path, PackageFilename))
+					if (FString PackageFilename; FPackageName::TryConvertLongPackageNameToFilename(Path, PackageFilename, PackageExtension))
 					{
 						FPaths::NormalizeFilename(PackageFilename);
 						FString FullPackageFilename = FPaths::ConvertRelativePathToFull(PackageFilename);

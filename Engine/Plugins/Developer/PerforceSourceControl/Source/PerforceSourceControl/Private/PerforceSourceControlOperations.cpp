@@ -2051,7 +2051,7 @@ bool FPerforceUpdateStatusWorker::UpdateStates() const
 
 		auto GetRevisionControlRow = [DataStorage, RevisionControlTable](const FString& InFilename) -> RowHandle
 		{
-			FString Filename = FPaths::SetExtension(InFilename, "");
+			FString Filename = InFilename;
 			FPaths::NormalizeFilename(Filename);
 			Filename = FPaths::ConvertRelativePathToFull(Filename);
 			
