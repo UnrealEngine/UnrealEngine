@@ -45,7 +45,6 @@ DETOURED_FUNCTIONS_MEMORY_NON_WINE
 #include "UbaApplicationRules.h"
 #include "UbaDetoursShared.h"
 #include "UbaDetoursObjFilesPreloader.h"
-#include "UbaDetoursPrepopulatePchFiles.h"
 
 #include "Shlwapi.h"
 #include <detours/detours.h>
@@ -235,6 +234,83 @@ struct VfsEntry { StringView vfs; StringView local; };
 VfsEntry g_vfsEntries[32];
 u32 g_vfsEntryCount;
 u32 g_vfsMatchingLength;
+
+void PopulateVfs(BinaryReader& vfsReader)
+{
+	while (vfsReader.GetLeft())
+	{
+		vfsReader.ReadByte(); // Index, unused
+		StringBuffer<> str;
+		vfsReader.ReadString(str);
+		if (!str.count)
+		{
+			vfsReader.SkipString();
+			continue;
+		}
+
+		u32 index = g_vfsEntryCount++;
+		VfsEntry& vfsEntry = g_vfsEntries[index];
+		vfsEntry.vfs = g_memoryBlock.Strdup(str);
+		if (index == 0)
+			g_vfsMatchingLength = vfsEntry.vfs.count;
+		else
+		{
+			u32 shortest = Min(g_vfsMatchingLength, vfsEntry.vfs.count);
+			for (u32 i=0; i!=shortest; ++i)
+			{
+				if (g_vfsEntries[0].vfs.data[i] == vfsEntry.vfs.data[i])
+					continue;
+				shortest = i;
+				break;
+			}
+			g_vfsMatchingLength = shortest;
+		}
+		vfsReader.ReadString(str.Clear());
+		vfsEntry.local = g_memoryBlock.Strdup(str);
+	}
+}
+
+void DevirtualizePath(StringBufferBase& path)
+{
+	if (!g_vfsEntryCount)
+		return;
+
+	if (!Equals(path.data, g_vfsEntries[0].vfs.data, Min(path.count, g_vfsMatchingLength), true))
+		return;
+
+	// TODO: This is not great, the dirs above the vfs root should be empty except the dir to the roots
+	if (path.count < g_vfsMatchingLength)
+	{
+		path.Clear().Append(g_vfsEntries[0].local);
+		return;
+	}
+
+	for (u32 i=0, e=g_vfsEntryCount; i!=e; ++i)
+	{
+		VfsEntry& entry = g_vfsEntries[i];
+		if (!path.StartsWith(entry.vfs.data))
+			continue;
+		StringBuffer<> temp2(path.data + entry.vfs.count);
+		path.Clear().Append(entry.local).Append(temp2);
+		return;
+	}
+}
+
+void VirtualizePath(StringBufferBase& path)
+{
+	if (!g_vfsEntryCount)
+		return;
+	for (u32 i=0, e=g_vfsEntryCount; i!=e; ++i)
+	{
+		VfsEntry& entry = g_vfsEntries[i];
+		if (path.count < entry.local.count || !path.StartsWith(entry.local.data))
+			continue;
+		StringBuffer<> temp2(path.data + entry.local.count);
+		path.Clear().Append(entry.vfs).Append(temp2);
+		return;
+	}
+}
+
 
 struct SuppressCreateFileDetourScope
 {
@@ -901,42 +977,19 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		if (u16 vfsSize = reader.ReadU16())
 		{
 			BinaryReader vfsReader(reader.GetPositionData(), 0, vfsSize);
-			while (vfsReader.GetLeft())
-			{
-				vfsReader.ReadByte(); // Index, unused
-				StringBuffer<> str;
-				vfsReader.ReadString(str);
-				if (!str.count)
-				{
-					vfsReader.SkipString();
-					continue;
-				}
-
-				u32 index = g_vfsEntryCount++;
-				VfsEntry& vfsEntry = g_vfsEntries[index];
-				vfsEntry.vfs = g_memoryBlock.Strdup(str);
-				if (index == 0)
-					g_vfsMatchingLength = vfsEntry.vfs.count;
-				else
-				{
-					u32 shortest = Min(g_vfsMatchingLength, vfsEntry.vfs.count);
-					for (u32 i=0; i!=shortest; ++i)
-					{
-						if (g_vfsEntries[0].vfs.data[i] == vfsEntry.vfs.data[i])
-							continue;
-						shortest = i;
-						break;
-					}
-					g_vfsMatchingLength = shortest;
-				}
-				vfsReader.ReadString(str.Clear());
-				vfsEntry.local = g_memoryBlock.Strdup(str);
-			}
+			PopulateVfs(vfsReader);
 		}
 		DEBUG_LOG_PIPE(L"Init", L"");
 	}
 
 	TrackInput(applicationBuffer.data);
+
+	if (g_rules->IsFullVirtualization())
+	{
+		VirtualizePath(applicationBuffer);
+		VirtualizePath(workingDirBuffer);
+		VirtualizePath(g_exeDir);
+	}
 
 	Shared_SetCurrentDirectory(workingDirBuffer.data);
 
@@ -988,6 +1041,10 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		DEBUG_LOG(L"WorkingDir: %ls", g_virtualWorkingDir.data);
 		DEBUG_LOG(L"ExeDir: %ls", g_virtualApplicationDir.data);
 		DEBUG_LOG(L"ExeDir (true): %ls", g_exeDir.data);
+		for (u32 i=0; i!=g_vfsEntryCount; ++i)
+		{
+			DEBUG_LOG(L"Vfs: %s -> %s", g_vfsEntries[i].vfs.data, g_vfsEntries[i].local.data);
+		}
 	}
 	#endif
 
@@ -1030,8 +1087,6 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		TimerScope ts(g_stats.preparseObjFiles);
 		g_objFilesPreloader.Start(cmdLine);
 	}
-	else if (g_rulesIndex == 1 || g_rulesIndex == 7 || g_rulesIndex == 11 || g_rulesIndex == 14)
-		PrepopulatePchIncludedFiles(cmdLine, g_rulesIndex);
 }
 
 void Deinit(u64 startTime)

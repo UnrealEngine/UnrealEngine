@@ -13,6 +13,7 @@
 namespace uba
 {
 	constexpr bool UseLargePages = false;
+	void DevirtualizePath(StringBufferBase& path);
 
 	u64 GetLargePageSize()
 	{
@@ -112,6 +113,7 @@ namespace uba
 				return;
 			StringBuffer<> fileFull;
 			FixPath(fileFull, file.data);
+			DevirtualizePath(fileFull);
 
 			HANDLE fileHandle = CreateFileW(fileFull.data, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
 			UBA_ASSERT(fileHandle != INVALID_HANDLE_VALUE);

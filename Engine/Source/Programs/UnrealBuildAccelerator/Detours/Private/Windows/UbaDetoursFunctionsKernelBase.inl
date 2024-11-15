@@ -1035,6 +1035,7 @@ BOOL Detoured_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fI
 
 	StringBuffer<MaxPath> fixedName;
 	FixPath(fixedName, lpFileName);
+	DevirtualizePath(fixedName);
 
 	if (!g_rules->CanExist(fixedName.data))
 	{
@@ -1059,6 +1060,7 @@ DWORD Detoured_GetFileAttributesW(LPCWSTR lpFileName)
 	StringBuffer<MaxPath> fixedPath;
 	if (!FixPath(fixedPath, lpFileName))
 		return INVALID_FILE_ATTRIBUTES;
+	DevirtualizePath(fixedPath);
 
 	WIN32_FILE_ATTRIBUTE_DATA data;
 	if (!Shared_GetFileAttributesExW(fixedPath.data, GetFileExInfoStandard, &data, lpFileName))
@@ -1371,6 +1373,8 @@ BOOL Detoured_DeleteFileW(LPCWSTR lpFileName)
 	StringBuffer<> fixedName;
 	FixPath(fixedName, lpFileName);
 
+	DevirtualizePath(fixedName);
+
 	StringBuffer<> fixedNameLower(fixedName);
 	fixedNameLower.MakeLower();
 
@@ -1429,9 +1433,11 @@ bool Shared_MoveFile(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, DWORD dw
 
 	StringBuffer<> source;
 	FixPath(source, lpExistingFileName);
+	DevirtualizePath(source);
 
 	StringBuffer<> dest;
 	FixPath(dest, lpNewFileName);
+	DevirtualizePath(dest);
 
 	StringKey sourceKey = ToStringKeyLower(source);
 
@@ -1453,7 +1459,7 @@ bool Shared_MoveFile(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, DWORD dw
 			auto insres = g_mappedFileTable.m_lookup.try_emplace(destKey);
 			lock2.Leave();
 			FileInfo& destInfo = insres.first->second;
-			UBA_ASSERT(!insres.second); // This is here just to get a chance to investigate this scenario.. might work
+			UBA_ASSERTF(!insres.second, TC("%s -> %s"), lpExistingFileName, lpNewFileName); // This is here just to get a chance to investigate this scenario.. might work
 			UBA_ASSERTF(!destInfo.trueFileMapHandle && (!destInfo.memoryFile || g_rules->IsThrowAway(dest, g_runningRemote)), TC("Moving file %s to %s that is an output file that is not a memory file is not supported"), source.data, lpNewFileName);
 			destInfo.memoryFile = sourceInfo.memoryFile;
 			sourceInfo.memoryFile = nullptr;
@@ -2381,29 +2387,30 @@ DWORD Detoured_GetFinalPathNameByHandleW(HANDLE hFile, LPTSTR lpszFilePath, DWOR
 		{
 			if (!fo->newName.empty())
 				fileName = fo->newName.c_str();
+
 			StringBuffer<> buffer;
-
-			if (dwFlags == 2)
-				buffer.Append(L"\\??\\");
-
 			FixPath(fileName, g_virtualWorkingDir.data, g_virtualWorkingDir.count, buffer);
+			VirtualizePath(buffer);
+			u32 requiredBufferSize = buffer.count;
+			if (dwFlags == 2)
+				requiredBufferSize += 4;
 
-			if (cchFilePath <= buffer.count)
+			if (cchFilePath <= requiredBufferSize)
 			{
 				SetLastError(ERROR_NOT_ENOUGH_MEMORY);
 				DEBUG_LOG_DETOURED(L"GetFinalPathNameByHandleW", L"%llu (%ls) -> Error (not enough mem)", uintptr_t(hFile), lpszFilePath);
-				return buffer.count + 1;
+				return requiredBufferSize + 1;
 			}
 
 			// Unfortunately casing can be wrong here.. and we need to fix that. Let's use the directory table for that
 			// Note, this really only matters when building linux target from windows.. then there is path validation that errors if this is not properly fixed
-			StringBuffer<> buffer2;
+			g_directoryTable.GetFinalPath(buffer.Clear(), fileName);
+			VirtualizePath(buffer);
 			if (dwFlags == 2)
-				buffer2.Append(L"\\??\\");
-			g_directoryTable.GetFinalPath(buffer2, fileName);
-			UBA_ASSERT(buffer2.count == buffer.count);
+				buffer.Prepend(AsView(L"\\??\\"));
+			UBA_ASSERT(requiredBufferSize == buffer.count);
 
-			memcpy(lpszFilePath, buffer2.data, (buffer2.count + 1) * sizeof(tchar));
+			memcpy(lpszFilePath, buffer.data, (buffer.count + 1) * sizeof(tchar));
 			DEBUG_LOG_DETOURED(L"GetFinalPathNameByHandleW", L"%llu (%ls) -> Success", uintptr_t(hFile), lpszFilePath);
 
 			SetLastError(ERROR_SUCCESS);
@@ -2578,8 +2585,11 @@ HMODULE Detoured_LoadLibraryExW(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFla
 	if (HMODULE res = Shared_LoadLibrary(lpLibFileName, hFile, dwFlags))
 		return res;
 
+	StringBuffer<> fileName(lpLibFileName);
+	DevirtualizePath(fileName);
+
 	DEBUG_LOG_TRUE(L"LoadLibraryExW", L"(%ls)", lpLibFileName);
-	return True_LoadLibraryExW(lpLibFileName, hFile, dwFlags);
+	return True_LoadLibraryExW(fileName.data, hFile, dwFlags);
 }
 
 HANDLE Detoured_GetStdHandle(DWORD nStdHandle)
@@ -2731,8 +2741,10 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 
 	StringBuffer<> application;
 	if (lpApplicationName)
+	{
 		FixPath(application, lpApplicationName);
-
+		DevirtualizePath(application);
+	}
 	bool startSuspended = (dwCreationFlags & CREATE_SUSPENDED) != 0;
 
 	TString commandLine;

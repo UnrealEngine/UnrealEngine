@@ -696,20 +696,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		return res;
 	}
 
-	if (g_vfsEntryCount)
-	{
-		if (fileName.count >= g_vfsMatchingLength && Equals(fileName.data, g_vfsEntries[0].vfs.data, g_vfsMatchingLength, true))
-		{
-			for (u32 i=0, e=g_vfsEntryCount; i!=e; ++i)
-			{
-				VfsEntry& entry = g_vfsEntries[i];
-				if (!fileName.StartsWith(entry.vfs.data))
-					continue;
-				StringBuffer<> temp2(fileName.data + entry.vfs.count);
-				fileName.Clear().Append(entry.local).Append(temp2);
-			}
-		}
-	}
+	DevirtualizePath(fileName);
 
 	u32 dirTableOffset = ~u32(0);
 
