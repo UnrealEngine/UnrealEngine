@@ -1355,6 +1355,12 @@ FBuildPatchFileConstructor::~FBuildPatchFileConstructor()
 	// Wait for threads to shut down.
 	Abort();
 	
+	
+	for (int32 ThreadIndex = 0; ThreadIndex < Threads.Num(); ThreadIndex++)
+	{
+		ThreadCompleteEvents[ThreadIndex]->Wait();
+	}
+
 	for (int32 ThreadIndex = 0; ThreadIndex < Threads.Num(); ThreadIndex++)
 	{
 		FPlatformProcess::ReturnSynchEventToPool(ThreadWakeups[ThreadIndex]);
@@ -1394,11 +1400,6 @@ void FBuildPatchFileConstructor::Abort()
 	for (int32 ThreadIndex = 0; ThreadIndex < Threads.Num(); ThreadIndex++)
 	{
 		ThreadWakeups[ThreadIndex]->Trigger();
-	}
-
-	for (int32 ThreadIndex = 0; ThreadIndex < Threads.Num(); ThreadIndex++)
-	{
-		ThreadCompleteEvents[ThreadIndex]->Wait();
 	}
 
 }
@@ -2664,6 +2665,9 @@ bool FBuildPatchFileConstructor::ConstructFileFromChunks(const FString& BuildFil
 				if (bSuccess &&
 					bShouldAbort)
 				{
+					// The first time we catch an abort, inform the cloud source.
+					CloudSource->Abort();
+
 					ConstructionError = EConstructionError::Aborted;
 					bSuccess = false;
 				}

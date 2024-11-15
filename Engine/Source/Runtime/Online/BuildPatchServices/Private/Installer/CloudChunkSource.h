@@ -57,6 +57,9 @@ namespace BuildPatchServices
 	public:
 		virtual ~IConstructorCloudChunkSource() {}
 
+
+		virtual void Abort() = 0;
+
 		virtual void Tick(bool bStartNewDownloads, uint32& OutTimeToNextTickMs) = 0;
 
 		// When downloads are complete we need a way to alert the main thread.

@@ -890,19 +890,7 @@ namespace BuildPatchServices
 
 		virtual ~FConstructorCloudChunkSource()
 		{
-			// Release any unqueued reads.
-			for (FCloudRead* Read : ReadQueue)
-			{
-				delete Read;
-			}
-
-			// Abort any downloads.
-			for (TPair<int32, FCloudRead*> Pair : InFlightDownloads)
-			{
-				FCloudRead* Read = Pair.Value;
-				DownloadService->RequestAbandon(Read->RequestId);
-				delete Read;
-			}
+			Abort();
 		}
 		
 		virtual FRequestProcessFn CreateRequest(const FGuid& DataId, FMutableMemoryView DestinationBuffer, void* UserPtr, FChunkRequestCompleteDelegate CompleteFn) override
@@ -929,6 +917,7 @@ namespace BuildPatchServices
 			return 0;
 		}
 
+		virtual void Abort() override;
 		virtual void Tick(bool bStartNewDownloads, uint32& OutTimeToNextTickMs) override;
 		virtual void SetWakeupFunction(TUniqueFunction<void()>&& InWakeupMainThreadFn) override
 		{
@@ -1000,6 +989,28 @@ namespace BuildPatchServices
 		double StartTime = -1;
 		uint64 TotalBytes = 0;
 	};
+
+	// Must be called from the same thread as Tick. Can be called multiple times.
+	void FConstructorCloudChunkSource::Abort()
+	{
+		// Release any unqueued reads.
+		for (FCloudRead* Read : ReadQueue)
+		{
+			Read->CompleteFn.Execute(Read->DataId, true, false, Read->UserPtr);
+			delete Read;
+		}
+		ReadQueue.Empty();
+
+		// Abort any downloads.
+		for (TPair<int32, FCloudRead*> Pair : InFlightDownloads)
+		{
+			FCloudRead* Read = Pair.Value;
+			DownloadService->RequestAbandon(Read->RequestId);
+			Read->CompleteFn.Execute(Read->DataId, true, false, Read->UserPtr);
+			delete Read;
+		}
+		InFlightDownloads.Empty();
+	}
 
 	//
 	// Since we need to have a lot of requests in flight at the same time _and_ we need to
