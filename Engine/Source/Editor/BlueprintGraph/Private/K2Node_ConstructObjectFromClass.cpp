@@ -149,6 +149,16 @@ void UK2Node_ConstructObjectFromClass::CreatePinsForClass(UClass* InClass, TArra
 					OutClassPins->Add(Pin);
 				}
 
+				if (Property->HasAllPropertyFlags(CPF_AdvancedDisplay))
+				{
+					Pin->bAdvancedView = true;
+
+					if (AdvancedPinDisplay == ENodeAdvancedPins::NoPins)
+					{
+						AdvancedPinDisplay = ENodeAdvancedPins::Hidden;
+					}
+				}
+
 				if (ClassDefaultObject && K2Schema->PinDefaultValueIsEditable(*Pin))
 				{
 					FString DefaultValueAsString;
