@@ -2818,6 +2818,11 @@ FName MakeUniqueObjectName(UObject* Parent, const UClass* Class, FName InBaseNam
 	check(Class);
 	const FName BaseName = InBaseName.IsNone() ? Class->GetFName() : InBaseName;
 
+	if (!!(Options & EUniqueObjectNameOptions::UniversallyUnique))
+	{
+		return MakeUniversallyUniqueObjectName(Parent, BaseName);
+	}
+
 #if TRY_REUSE_NAMES
 	if (FName Result = NameReuse::MakeUniqueObjectNameReusingNumber(Parent, BaseName, Options); !Result.IsNone())
 	{
@@ -2902,7 +2907,7 @@ FName MakeUniqueObjectName(UObject* Parent, const UClass* Class, FName InBaseNam
 	return TestName;
 }
 
-FName MakeGloballyUniqueObjectName(UObject* Outer, FName BaseName)
+FName MakeUniversallyUniqueObjectName(UObject* Outer, FName BaseName)
 {
 	// Generate a unique generation context for this session.
 	static struct FContext
