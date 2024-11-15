@@ -22,14 +22,6 @@
 #include "SlateRHIRendererSettings.h"
 #include "TextureResource.h"
 
-#if WITH_SLATE_DEBUGGING
-static TAutoConsoleVariable<bool> CVarSlateDumpNumWidgetPostBufferUpdates(
-	TEXT("Slate.DumpNumWidgetPostBufferUpdates"),
-	false,
-	TEXT("Dump number of slate widget-driven post buffer updates in a frame. Updates every 60f. See also: Slate.DumpNumDefaultPostBufferUpdates.")
-);
-#endif // WITH_SLATE_DEBUGGING
-
 /**
  * Custom Slate drawer to update slate post buffer
  */
@@ -132,51 +124,33 @@ void FPostBufferUpdater::Draw_RenderThread(FRDGBuilder& GraphBuilder, const FDra
 		GraphBuilder.UseInternalAccessMode(Texture);
 	}
 
-	// Provided output texture is actually the input into our custom post process texture.
-	const FScreenPassTexture InputTexture(Inputs.OutputTexture, Inputs.SceneViewRect);
-
-#if WITH_SLATE_DEBUGGING
-	static uint64 LastFrameDumpNumUpdates = GFrameCounterRenderThread;
-	static uint32 NumWidgetPostBufferUpdatesThisFrame = 0;
-	if (CVarSlateDumpNumWidgetPostBufferUpdates.GetValueOnRenderThread() && LastFrameDumpNumUpdates != GFrameCounterRenderThread)
-	{
-		LastFrameDumpNumUpdates = GFrameCounterRenderThread;
-
-		uint64 OnScreenTraceKey = 202323;
-		FString NumUpdates = FString::Printf(TEXT("Num Widget Post Buffer Updates: %u"), NumWidgetPostBufferUpdatesThisFrame);
-
-		if (LastFrameDumpNumUpdates % 60 == 0)
-		{
-			UE_LOG(LogSlate, Log, TEXT("%s"), *NumUpdates);
-			GEngine->AddOnScreenDebugMessage(OnScreenTraceKey, 15.f, FColor::Cyan, NumUpdates);
-		}
-
-		NumWidgetPostBufferUpdatesThisFrame = 0;
-	}
-#endif // WITH_SLATE_DEBUGGING
-
 	for (const FActivePostBuffer& ActivePostBuffer : ActivePostBuffers)
 	{
 		if (ActivePostBuffer.Texture)
 		{
-#if WITH_SLATE_DEBUGGING
-			if (CVarSlateDumpNumWidgetPostBufferUpdates.GetValueOnRenderThread())
-			{
-				NumWidgetPostBufferUpdatesThisFrame++;
-			}
-#endif // WITH_SLATE_DEBUGGING
-
-			const FScreenPassTexture OutputTexture(ActivePostBuffer.Texture);
+			// Provided output texture is actually the input into our custom post process texture.
+			FScreenPassTexture InputTexture(Inputs.OutputTexture, Inputs.SceneViewRect);
+			FScreenPassTexture OutputTexture(ActivePostBuffer.Texture);
 	
 			if (ActivePostBuffer.Proxy)
 			{
-				FProcessorProxyInputs ProcessorProxyInputs = FProcessorProxyInputs();
-				if (bUsePaintGeometry_Renderthread)
+				// If we are using the paint geometry instead, then override the input / output view rects.
+				if (bUsePaintGeometry_Renderthread && !PaintGeometry_Renderthread.GetLocalSize().IsNearlyZero())
 				{
-					ProcessorProxyInputs.PaintGeometry = PaintGeometry_Renderthread;
-					ProcessorProxyInputs.bUsePaintGeometry = true;
+					const FSlateRenderTransform& RenderTransform = PaintGeometry_Renderthread.GetAccumulatedRenderTransform();
+
+					const FVector2f WorldTopLeft = TransformPoint(RenderTransform, FVector2f::ZeroVector).RoundToVector();
+					const FVector2f WorldBottomRight = TransformPoint(RenderTransform, FVector2f(PaintGeometry_Renderthread.GetLocalSize())).RoundToVector();
+
+					const FVector2f InputOffset = FVector2f(InputTexture.ViewRect.Min.X, InputTexture.ViewRect.Min.Y);
+					const FVector2f OutputOffset = FVector2f(OutputTexture.ViewRect.Min.X, OutputTexture.ViewRect.Min.Y);
+
+					InputTexture.ViewRect = FIntRect(WorldTopLeft.IntPoint(), WorldBottomRight.IntPoint());
+
+					// Subtract the input offset because the geometry world transform will have it implicitly added.
+					OutputTexture.ViewRect = FIntRect((WorldTopLeft - InputOffset + OutputOffset).IntPoint(), (WorldBottomRight - InputOffset + OutputOffset).IntPoint());
 				}
-				ActivePostBuffer.Proxy->PostProcess_Renderthread(GraphBuilder, InputTexture, OutputTexture, ProcessorProxyInputs);
+				ActivePostBuffer.Proxy->PostProcess_Renderthread(GraphBuilder, InputTexture, OutputTexture);
 			}
 			else
 			{

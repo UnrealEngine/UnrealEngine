@@ -11,7 +11,7 @@
 /////////////////////////////////////////////////////
 // FSlatePostBufferBlurProxy
 
-void FSlatePostBufferBlurProxy::PostProcess_Renderthread(FRDGBuilder& GraphBuilder, const FScreenPassTexture& InputTexture, const FScreenPassTexture& OutputTexture, const FProcessorProxyInputs& Inputs)
+void FSlatePostBufferBlurProxy::PostProcess_Renderthread(FRDGBuilder& GraphBuilder, const FScreenPassTexture& InputTexture, const FScreenPassTexture& OutputTexture)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "SlatePostBufferBlur");
 
@@ -25,8 +25,6 @@ void FSlatePostBufferBlurProxy::PostProcess_Renderthread(FRDGBuilder& GraphBuild
 		BlurInputs.InputTexture = InputTexture;
 		BlurInputs.OutputTexture = OutputTexture;
 		BlurInputs.Strength = GaussianBlurStrength_RenderThread;
-		BlurInputs.PaintGeometry = Inputs.PaintGeometry;
-		BlurInputs.bUsePaintGeometry = Inputs.bUsePaintGeometry;
 
 		AddSlatePostProcessBlurPass(GraphBuilder, BlurInputs);
 	}

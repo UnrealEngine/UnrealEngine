@@ -2,16 +2,13 @@
 
 #pragma once
 
-#include "Layout/PaintGeometry.h"
 #include "ScreenPass.h"
 
 struct FSlatePostProcessSimpleBlurPassInputs
 {
 	FScreenPassTexture InputTexture;
 	FScreenPassTexture OutputTexture;
-	FPaintGeometry PaintGeometry;
 	float Strength = 0.0f;
-	bool bUsePaintGeometry = false;
 };
 
 SLATERHIRENDERER_API void AddSlatePostProcessBlurPass(FRDGBuilder& GraphBuilder, const FSlatePostProcessSimpleBlurPassInputs& Inputs);
