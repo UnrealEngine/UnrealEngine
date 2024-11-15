@@ -105,6 +105,36 @@ static TArray<FString> GetPinMetaDataFromProperty(const FProperty* Property)
 }
 };
 
+FDataflowConnection* FDataflowNode::FindConnection(const UE::Dataflow::FConnectionKey& Key)
+{
+	FDataflowConnection* Connection = FindInput(Key);
+	if (!Connection)
+	{
+		Connection = FindOutput(Key);
+	}
+	return Connection;
+}
+
+const FDataflowConnection* FDataflowNode::FindConnection(const UE::Dataflow::FConnectionKey& Key) const
+{
+	const FDataflowConnection* Connection = FindInput(Key);
+	if (!Connection)
+	{
+		Connection = FindOutput(Key);
+	}
+	return Connection;
+}
+
+FDataflowConnection* FDataflowNode::FindConnection(const UE::Dataflow::FConnectionReference& Reference)
+{
+	FDataflowConnection* Connection = FindInput(Reference);
+	if (!Connection)
+	{
+		Connection = FindOutput(Reference);
+	}
+	return Connection;
+}
+
 //
 // Inputs
 //
@@ -1258,8 +1288,9 @@ bool FDataflowNode::TrySetConnectionType(FDataflowConnection* Connection, FName 
 
 void FDataflowNode::NotifyConnectionTypeChanged(FDataflowConnection* Connection)
 {
-	if (Connection->IsAnyType())
+	if (Connection && Connection->IsAnyType())
 	{
+		OnConnectionTypeChanged(*Connection);
 		if (Connection->GetDirection() == UE::Dataflow::FPin::EDirection::INPUT)
 		{
 			OnInputTypeChanged((FDataflowInput*)Connection);
@@ -1269,6 +1300,68 @@ void FDataflowNode::NotifyConnectionTypeChanged(FDataflowConnection* Connection)
 			OnOutputTypeChanged((FDataflowOutput*)Connection);
 		}
 	}
+}
+
+bool FDataflowNode::OnConnectionTypeChanged(const FDataflowConnection& Connection)
+{
+	// detect if any of the dependent connections is connected
+	// because we do not allow connected connectio nto change type
+	const FName DependencyGroup = Connection.GetTypeDependencyGroup();
+	if (DependencyGroup.IsNone())
+	{
+		return false; // no changes
+	}
+
+	// first check if any connection is connected 
+	bool bIsAnyDependenciesConnected = false;
+	ForEachConnection(
+		[&bIsAnyDependenciesConnected, &Connection](const FDataflowConnection* OtherConnection)
+		{
+			// ignore the connection that is actively being notified
+			if (OtherConnection 
+				&& (OtherConnection != &Connection)
+				&& OtherConnection->IsConnected()
+				)
+			{
+				bIsAnyDependenciesConnected = true;
+				return false; // stop the iteration
+			}
+			return true;
+		});
+	if (bIsAnyDependenciesConnected)
+	{
+		return false; // no changes
+	}
+
+	// Change all connection that share the same type dependecy group
+	bool bTypeChanged = false;
+	const FName NewType = Connection.GetType();
+	ForEachConnection(
+		[&bTypeChanged, &DependencyGroup, &NewType](FDataflowConnection* OtherConnection)
+		{
+			if (OtherConnection
+				&& (OtherConnection->GetTypeDependencyGroup() == DependencyGroup)
+				&& (OtherConnection->GetType() != NewType))
+			{
+				OtherConnection->SetConcreteType(NewType);
+				bTypeChanged = true;
+			}
+			return true;
+		});
+
+	return bTypeChanged;
+}
+
+bool FDataflowNode::SetConnectionConcreteType(const UE::Dataflow::FConnectionKey& ConnectionKey, FName NewType)
+{
+	if (FDataflowConnection* Connection = FindConnection(ConnectionKey))
+	{
+		if (Connection->GetType() != NewType)
+		{
+			return Connection->SetConcreteType(NewType);
+		}
+	}
+	return false;
 }
 
 bool FDataflowNode::SetInputConcreteType(const UE::Dataflow::FConnectionReference& InputReference, FName NewType)

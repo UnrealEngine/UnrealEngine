@@ -164,6 +164,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	DATAFLOWCORE_API bool HasHideableInputs() const;
 	DATAFLOWCORE_API bool HasHiddenInputs() const;
 
+	DATAFLOWCORE_API const FDataflowConnection* FindConnection(const UE::Dataflow::FConnectionKey& Key) const;
+	DATAFLOWCORE_API FDataflowConnection* FindConnection(const UE::Dataflow::FConnectionKey& Key);
+	DATAFLOWCORE_API FDataflowConnection* FindConnection(const UE::Dataflow::FConnectionReference& Reference);
+
 	DATAFLOWCORE_API FDataflowInput* FindInput(FName Name);
 	DATAFLOWCORE_API FDataflowInput* FindInput(const UE::Dataflow::FConnectionKey& Key);
 	/**This version can find array inputs if only the Reference is supplied by searching through all inputs */
@@ -472,6 +476,31 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
+	/*
+	* Go through all connections and execute a function
+	* Signature of the function is bool Function(FDataflowConnection* Connection)
+	*/
+	template <typename TFunction>
+	void ForEachConnection(TFunction Function)
+	{
+		for (TPair<UE::Dataflow::FConnectionKey, FDataflowInput*>& Elem : ExpandedInputs)
+		{
+			if (Function(Elem.Value) == false)
+			{
+				return;
+			}
+		}
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS  // Until Outputs becomes private
+		for (const TPair<int32, FDataflowOutput*>& Elem : Outputs)
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		{
+			if (Function(Elem.Value) == false)
+			{
+				return;
+			}
+		}
+	}
+
 	/**
 	*   IsConnected(...)
 	*
@@ -566,7 +595,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	DATAFLOWCORE_API bool SetOutputConcreteType(const UE::Dataflow::FConnectionReference& OutputReference, FName NewType);
 
 protected:
-	virtual bool OnInputTypeChanged(const FDataflowInput* Input) { return false; };
+	bool OnConnectionTypeChanged(const FDataflowConnection& Connection);
+	virtual bool OnInputTypeChanged(const FDataflowInput* Input) { return false; }
 	virtual bool OnOutputTypeChanged(const FDataflowOutput* Output) { return false; }
 
 	template <typename T>
@@ -580,6 +610,13 @@ protected:
 	{
 		return SetOutputConcreteType(OutputReference, TDataflowPolicyTypeName<T>::GetName());
 	}
+
+	/**
+	* Set a connection identified by key to be of a specific type
+	* If the connection is already connected, the method prevents the connection from changing and returns false
+	* returns true if the connection has successfully changed type
+	* */
+	DATAFLOWCORE_API bool SetConnectionConcreteType(const UE::Dataflow::FConnectionKey& ConnectionKey, FName NewType);
 
 	// returns true if any of the types was changed successfully
 	DATAFLOWCORE_API bool SetAllConnectionConcreteType(FName NewType);

@@ -18,9 +18,13 @@ namespace UE::Dataflow
 FDataflowReRouteNode::FDataflowReRouteNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid)
 	: Super(Param, InGuid)
 {
-	RegisterInputConnection(&Value);
+	static const FName MainTypeGroup("Main");
+
+	RegisterInputConnection(&Value)
+		.SetTypeDependencyGroup(MainTypeGroup);
 	RegisterOutputConnection(&Value)
-		.SetPassthroughInput(&Value);
+		.SetPassthroughInput(&Value)
+		.SetTypeDependencyGroup(MainTypeGroup);
 }
 
 void FDataflowReRouteNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -28,23 +32,18 @@ void FDataflowReRouteNode::Evaluate(UE::Dataflow::FContext& Context, const FData
 	ForwardInput(Context, &Value, &Value);
 }
 
-bool FDataflowReRouteNode::OnInputTypeChanged(const FDataflowInput* Input)
-{
-	return SetOutputConcreteType(&Value, Input->GetType());
-}
-
-bool FDataflowReRouteNode::OnOutputTypeChanged(const FDataflowOutput* Input)
-{
-	return SetInputConcreteType(&Value, Input->GetType());
-}
-
 FDataflowBranchNode::FDataflowBranchNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid)
 	: Super(Param, InGuid)
 {
-	RegisterInputConnection(&TrueValue);
-	RegisterInputConnection(&FalseValue);
+	static const FName MainTypeGroup("Main");
+
+	RegisterInputConnection(&TrueValue)
+		.SetTypeDependencyGroup(MainTypeGroup);
+	RegisterInputConnection(&FalseValue)
+		.SetTypeDependencyGroup(MainTypeGroup);
 	RegisterInputConnection(&bCondition);
-	RegisterOutputConnection(&Result);
+	RegisterOutputConnection(&Result)
+		.SetTypeDependencyGroup(MainTypeGroup);
 }
 
 void FDataflowBranchNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
@@ -65,26 +64,7 @@ void FDataflowBranchNode::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 	}
 }
 
-bool FDataflowBranchNode::OnInputTypeChanged(const FDataflowInput* Input)
-{
-	// using single bitwise | operator to avoid skipping calls to SetInputConcreteType because of the shortcircuiting of ||
-	// need to disable the warning for static analysis ( V792 warning )
-	return bool(
-		SetInputConcreteType(&TrueValue, Input->GetType())
-	  | SetInputConcreteType(&FalseValue, Input->GetType()) //-V792
-	  | SetOutputConcreteType(&Result, Input->GetType()) //-V792
-		);
-}
-
-bool FDataflowBranchNode::OnOutputTypeChanged(const FDataflowOutput* Input)
-{
-	// using single bitwise | operator to avoid skipping calls to SetInputConcreteType because of the shortcircuiting of ||
-	// need to disable the warning for static analysis ( V792 warning )
-	return bool(
-		  SetInputConcreteType(&TrueValue, Input->GetType())
-		| SetInputConcreteType(&FalseValue, Input->GetType()) //-V792
-		);
-}
+const FName FDataflowSelectNode::MainTypeGroup = "Main";
 
 FDataflowSelectNode::FDataflowSelectNode(const UE::Dataflow::FNodeParameters& Param, FGuid InGuid)
 	: Super(Param, InGuid)
@@ -96,7 +76,8 @@ FDataflowSelectNode::FDataflowSelectNode(const UE::Dataflow::FNodeParameters& Pa
 		AddPins();
 	}
 	RegisterOutputConnection(&Result)
-		.SetPassthroughInput(GetConnectionReference(0));
+		.SetPassthroughInput(GetConnectionReference(0))
+		.SetTypeDependencyGroup(MainTypeGroup);
 	check(NumRequiredDataflowInputs + NumInitialInputs == GetNumInputs()); // Update NumRequiredDataflowInputs when adding more inputs. This is used by Serialize
 }
 
@@ -121,34 +102,15 @@ void FDataflowSelectNode::Evaluate(UE::Dataflow::FContext& Context, const FDataf
 	}
 }
 
-bool FDataflowSelectNode::OnInputTypeChanged(const FDataflowInput* Input)
-{
-	bool bResult = SetOutputConcreteType(&Result, Input->GetType());
-	for (int32 Index = 0; Index < Inputs.Num(); ++Index)
-	{
-		bResult |= SetInputConcreteType(GetConnectionReference(Index), Input->GetType());
-	}
-	return bResult;
-}
-
-bool FDataflowSelectNode::OnOutputTypeChanged(const FDataflowOutput* Input)
-{
-	bool bResult = false;
-	for (int32 Index = 0; Index < Inputs.Num(); ++Index)
-	{
-		bResult |= SetInputConcreteType(GetConnectionReference(Index), Input->GetType());
-	}
-	return bResult;
-}
-
 TArray<UE::Dataflow::FPin> FDataflowSelectNode::AddPins()
 {
 	const int32 Index = Inputs.AddDefaulted();
-	const FDataflowInput& Input = RegisterInputArrayConnection(GetConnectionReference(Index));
+	FDataflowInput& Input = RegisterInputArrayConnection(GetConnectionReference(Index));
+	Input.SetTypeDependencyGroup(MainTypeGroup);
 	if (Index > 0)
 	{
 		// Set concrete type the same as Index0.
-		const FDataflowInput* const Input0 = FindInput(GetConnectionReference(0));
+		FDataflowInput* const Input0 = FindInput(GetConnectionReference(0));
 		check(Input0);
 		SetInputConcreteType(GetConnectionReference(Index), Input0->GetType());
 	}
@@ -193,7 +155,8 @@ void FDataflowSelectNode::PostSerialize(const FArchive& Ar)
 
 		for (int32 Index = NumInitialInputs; Index < Inputs.Num(); ++Index)
 		{
-			FindOrRegisterInputArrayConnection(GetConnectionReference(Index));
+			FindOrRegisterInputArrayConnection(GetConnectionReference(Index))
+				.SetTypeDependencyGroup(MainTypeGroup);
 		}
 
 		if (Ar.IsTransacting())

@@ -57,6 +57,7 @@ public:
 
 	DATAFLOWCORE_API FDataflowInput(const UE::Dataflow::FInputParameters& Param = {});
 
+	virtual bool IsConnected() const override;
 	virtual bool AddConnection(FDataflowConnection* InOutput) override;
 	virtual bool RemoveConnection(FDataflowConnection* InOutput) override;
 
@@ -160,6 +161,7 @@ public:
 	DATAFLOWCORE_API TArray<FDataflowInput*>& GetConnections();
 	DATAFLOWCORE_API const TArray<FDataflowInput*>& GetConnections() const;
 	bool HasAnyConnections() const { return !Connections.IsEmpty(); }
+	virtual bool IsConnected() const override { return HasAnyConnections(); }
 
 	DATAFLOWCORE_API virtual TArray<FDataflowInput*> GetConnectedInputs();
 	DATAFLOWCORE_API virtual const TArray<const FDataflowInput*> GetConnectedInputs() const;

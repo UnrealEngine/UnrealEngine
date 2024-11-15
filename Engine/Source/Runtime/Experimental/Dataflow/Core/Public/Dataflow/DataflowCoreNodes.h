@@ -27,11 +27,6 @@ public:
 public:
 	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Value", DisplayName = "Value"))
 	FDataflowAnyType Value;
-
-protected:
-	virtual bool OnInputTypeChanged(const FDataflowInput* Input) override;
-	virtual bool OnOutputTypeChanged(const FDataflowOutput* Input) override;
-
 };
 
 USTRUCT(meta=(Icon="GraphEditor.Branch_16x"))
@@ -57,10 +52,6 @@ public:
 
 	UPROPERTY(meta = (DataflowOutput, DisplayName = "Result"))
 	FDataflowAnyType Result;
-
-private:
-	virtual bool OnInputTypeChanged(const FDataflowInput* Input) override;
-	virtual bool OnOutputTypeChanged(const FDataflowOutput* Input) override;
 };
 
 
@@ -86,8 +77,6 @@ public:
 	FDataflowAnyType Result;
 
 private:
-	virtual bool OnInputTypeChanged(const FDataflowInput* Input) override;
-	virtual bool OnOutputTypeChanged(const FDataflowOutput* Input) override;
 	virtual TArray<UE::Dataflow::FPin> AddPins() override;
 	virtual bool CanAddPin() const override { return true; }
 	virtual bool CanRemovePin() const override { return Inputs.Num() > NumInitialInputs; }
@@ -99,6 +88,7 @@ private:
 
 	static constexpr int32 NumRequiredDataflowInputs = 1;
 	static constexpr int32 NumInitialInputs = 2;
+	static const FName MainTypeGroup;
 };
 
 /** 

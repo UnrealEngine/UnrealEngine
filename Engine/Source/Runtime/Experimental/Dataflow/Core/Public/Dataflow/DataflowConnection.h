@@ -145,6 +145,11 @@ protected:
 	bool bCanHidePin:1 = false;
 	bool bPinIsHidden:1 = false;
 
+	// Name of the group dependecy the connection is part of 
+	// This applies to anytype connections
+	// All other connection with the same group will inherit type from each other
+	FName TypeDependencyGroup;
+
 	friend struct FDataflowNode;
 	friend class UE::Dataflow::FGraph;
 
@@ -210,6 +215,7 @@ public:
 	virtual void* RealAddress() const { ensure(OwningNode);  return (void*)((size_t)OwningNode + (size_t)GetOffset()); };
 	UE::Dataflow::FContextCacheKey CacheKey() const { return GetTypeHash(Guid); };
 
+	virtual bool IsConnected() const { return false; }
 	virtual bool AddConnection(FDataflowConnection* In) { return false; };
 	virtual bool RemoveConnection(FDataflowConnection* In) { return false; }
 
@@ -218,6 +224,9 @@ public:
 	DATAFLOWCORE_API bool HasConcreteType() const { return bHasConcreteType; }
 	DATAFLOWCORE_API void SetTypePolicy(IDataflowTypePolicy* InTypePolicy);
 	DATAFLOWCORE_API bool SupportsType(FName InType) const;
+
+	DATAFLOWCORE_API FDataflowConnection& SetTypeDependencyGroup(FName DependencyGroupName);
+	DATAFLOWCORE_API FName GetTypeDependencyGroup() const { return TypeDependencyGroup;	}
 
 	template<class T>
 	bool IsA(const T* InVar) const

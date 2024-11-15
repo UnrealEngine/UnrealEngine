@@ -102,6 +102,15 @@ bool FDataflowConnection::SupportsType(FName InType) const
 	return (InType == GetType());
 }
 
+FDataflowConnection& FDataflowConnection::SetTypeDependencyGroup(FName DependencyGroupName)
+{
+	if (IsAnyType() && !HasConcreteType())
+	{
+		TypeDependencyGroup = DependencyGroupName;
+	}
+	return *this;
+}
+
 bool FDataflowConnection::IsExtendedType(FName InType) const
 {
 	return (InType.ToString().StartsWith(Type.ToString() + "<"));

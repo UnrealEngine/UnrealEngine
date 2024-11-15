@@ -27,6 +27,11 @@ FDataflowInput::FDataflowInput(const UE::Dataflow::FInputParameters& Param)
 {
 }
 
+bool FDataflowInput::IsConnected() const
+{
+	return (Connection != nullptr);
+}
+
 bool FDataflowInput::AddConnection(FDataflowConnection* InOutput)
 {
 	if (Type == InOutput->GetType())
