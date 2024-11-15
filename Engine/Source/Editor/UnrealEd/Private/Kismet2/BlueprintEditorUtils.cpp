@@ -9736,43 +9736,36 @@ bool FBlueprintEditorUtils::CheckIfGraphHasLatentFunctions(UEdGraph* InGraph)
 
 				for( const UEdGraphNode* Node : InGraphToCheck->Nodes )
 				{
-					if(const UK2Node_CallFunction* CallFunctionNode = Cast<UK2Node_CallFunction>(Node))
+					const UK2Node* K2Node = Cast<UK2Node>(Node);
+					if (ensure(K2Node))
 					{
-						// Check any function call nodes to see if they are latent.
-						UFunction* TargetFunction = CallFunctionNode->GetTargetFunction();
-						if (TargetFunction && TargetFunction->HasMetaData(FBlueprintMetadata::MD_Latent))
+						if (K2Node->IsLatentForMacros())
 						{
 							TunnelNode->MetaData.HasLatentFunctions = 1;
 							return true;
 						}
-					}
-					else if(const UK2Node_BaseAsyncTask* BaseAsyncNode = Cast<UK2Node_BaseAsyncTask>(Node))
-					{
-						// Async tasks are latent nodes
-						TunnelNode->MetaData.HasLatentFunctions = 1;
-						return true;
-					}
-					else if(const UK2Node_MacroInstance* MacroInstanceNode = Cast<UK2Node_MacroInstance>(Node))
-					{
-						// Any macro graphs that haven't already been checked need to be checked for latent function calls
-						if(InspectedGraphList.Find(MacroInstanceNode->GetMacroGraph()) == INDEX_NONE)
+						else if (const UK2Node_MacroInstance* MacroInstanceNode = Cast<UK2Node_MacroInstance>(K2Node))
 						{
-							if(CheckIfGraphHasLatentFunctions(MacroInstanceNode->GetMacroGraph(), InspectedGraphList))
+							// Any macro graphs that haven't already been checked need to be checked for latent function calls
+							if (InspectedGraphList.Find(MacroInstanceNode->GetMacroGraph()) == INDEX_NONE)
 							{
-								TunnelNode->MetaData.HasLatentFunctions = 1;
-								return true;
+								if (CheckIfGraphHasLatentFunctions(MacroInstanceNode->GetMacroGraph(), InspectedGraphList))
+								{
+									TunnelNode->MetaData.HasLatentFunctions = 1;
+									return true;
+								}
 							}
 						}
-					}
-					else if(const UK2Node_Composite* CompositeNode = Cast<UK2Node_Composite>(Node))
-					{
-						// Any collapsed graphs that haven't already been checked need to be checked for latent function calls
-						if(InspectedGraphList.Find(CompositeNode->BoundGraph) == INDEX_NONE)
+						else if (const UK2Node_Composite* CompositeNode = Cast<UK2Node_Composite>(K2Node))
 						{
-							if(CheckIfGraphHasLatentFunctions(CompositeNode->BoundGraph, InspectedGraphList))
+							// Any collapsed graphs that haven't already been checked need to be checked for latent function calls
+							if (InspectedGraphList.Find(CompositeNode->BoundGraph) == INDEX_NONE)
 							{
-								TunnelNode->MetaData.HasLatentFunctions = 1;
-								return true;
+								if (CheckIfGraphHasLatentFunctions(CompositeNode->BoundGraph, InspectedGraphList))
+								{
+									TunnelNode->MetaData.HasLatentFunctions = 1;
+									return true;
+								}
 							}
 						}
 					}

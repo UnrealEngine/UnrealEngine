@@ -60,6 +60,7 @@ class BLUEPRINTGRAPH_API UK2Node_BaseAsyncTask : public UK2Node
 	virtual void GetPinHoverText(const UEdGraphPin& Pin, FString& HoverTextOut) const override;
 	virtual FString GetPinMetaData(FName InPinName, FName InKey) override;
 	virtual bool HasExternalDependencies(TArray<class UStruct*>* OptionalOutput) const override;
+	virtual bool IsLatentForMacros() const override;
 	// End of UEdGraphNode interface
 
 	// UK2Node interface

@@ -449,6 +449,9 @@ public:
 	/** Helper function for ExpandNode(), allowing other contexts to call pin expansion alone */
 	BLUEPRINTGRAPH_API void ExpandSplitPins(FKismetCompilerContext& CompilerContext, UEdGraph* SourceGraph);
 
+	/** Hook for allowing derived types to determine if they should be treated as a latent node by macros */
+	virtual bool IsLatentForMacros() const { return false; }
+
 protected:
 
 	enum ERedirectType

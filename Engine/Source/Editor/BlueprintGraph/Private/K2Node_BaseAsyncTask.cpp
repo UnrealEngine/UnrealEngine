@@ -554,6 +554,11 @@ bool UK2Node_BaseAsyncTask::HasExternalDependencies(TArray<class UStruct*>* Opti
 	return bProxyFactoryResult || bProxyResult || bSuperResult;
 }
 
+bool UK2Node_BaseAsyncTask::IsLatentForMacros() const
+{
+	return true;
+}
+
 FName UK2Node_BaseAsyncTask::GetCornerIcon() const
 {
 	return TEXT("Graph.Latent.LatentIcon");

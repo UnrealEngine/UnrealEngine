@@ -3483,6 +3483,12 @@ bool UK2Node_CallFunction::HasExternalDependencies(TArray<class UStruct*>* Optio
 	return bSuperResult || bResult;
 }
 
+bool UK2Node_CallFunction::IsLatentForMacros() const
+{
+	UFunction* TargetFunction = GetTargetFunction();
+	return (TargetFunction && TargetFunction->HasMetaData(FBlueprintMetadata::MD_Latent));
+}
+
 UEdGraph* UK2Node_CallFunction::GetFunctionGraph(const UEdGraphNode*& OutGraphNode) const
 {
 	OutGraphNode = nullptr;
