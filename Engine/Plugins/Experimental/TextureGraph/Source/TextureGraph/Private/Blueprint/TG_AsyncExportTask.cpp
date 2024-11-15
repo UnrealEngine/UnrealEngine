@@ -14,17 +14,19 @@ UTG_AsyncExportTask::UTG_AsyncExportTask(const FObjectInitializer& ObjectInitial
 
 }
 
-UTG_AsyncExportTask* UTG_AsyncExportTask::TG_AsyncExportTask( UTextureGraphBase* InTextureGraph, const bool OverwriteTextures, const bool bSave)
+UTG_AsyncExportTask* UTG_AsyncExportTask::TG_AsyncExportTask( UTextureGraphBase* InTextureGraph, const bool OverwriteTextures, const bool bSave, const bool bExportAll)
 {
 	UTG_AsyncExportTask* Task = NewObject<UTG_AsyncExportTask>();
 	Task->SetFlags(RF_Standalone);
-	Task->OverwriteTextures = OverwriteTextures;
+	Task->bOverwriteTextures = OverwriteTextures;
 	Task->bSave = bSave;
+	Task->bExportAll = bExportAll;
 
 	if (InTextureGraph != nullptr)
 	{
 		Task->OrignalTextureGraphPtr = InTextureGraph;
 		Task->TextureGraphPtr = Cast<UTextureGraphBase>(StaticDuplicateObject(Task->OrignalTextureGraphPtr, GetTransientPackage(), NAME_None, RF_Standalone));
+		Task->TextureGraphPtr->Initialize();
 		FTG_HelperFunctions::InitTargets(Task->TextureGraphPtr);
 		Task->RegisterWithTGAsyncTaskManger();
 	}
@@ -47,7 +49,7 @@ void UTG_AsyncExportTask::Activate()
 	TargetExportSettings = FExportSettings();
 	TargetExportSettings.OnDone.BindUFunction(this, "OnExportDone");
 
-	FTG_HelperFunctions::ExportAsync(TextureGraphPtr, "", "", TargetExportSettings, false, OverwriteTextures, true, bSave);
+	FTG_HelperFunctions::ExportAsync(TextureGraphPtr, "", "", TargetExportSettings, false, bOverwriteTextures, bExportAll, bSave);
 }
 
 void UTG_AsyncExportTask::OnExportDone()

@@ -33,7 +33,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = NoCategory, meta = (TGType = "TG_Input", CollapsableChildProperties,ShowOnlyInnerProperties, FullyExpand, NoResetToDefault, PinDisplayName = "Settings") )
 	FTG_OutputSettings OutputSettings;
 
-	UPROPERTY()
+	UE_DEPRECATED(5.6, "Use OutputSettings.bShouldExport instead")
 	bool bShouldExport = true;
 
 	virtual FTG_Name GetDefaultName() const override { return TEXT("Output");}
@@ -46,5 +46,5 @@ public:
 
 	void SetShouldExport(bool InShouldExport);
 
-	bool GetShouldExport() const { return bShouldExport; }
+	bool GetShouldExport() const { return OutputSettings.bShouldExport; }
 };

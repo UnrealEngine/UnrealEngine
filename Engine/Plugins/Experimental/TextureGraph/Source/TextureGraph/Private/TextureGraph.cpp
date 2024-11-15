@@ -52,29 +52,6 @@ void UTextureGraphInstance::CopyParamsToRuntimeGraph()
 	}
 }
 
-void UTextureGraphInstance::Update(MixUpdateCyclePtr InCycle)
-{
-	// Graph Evaluate
-	SceneTargetUpdatePtr Target = std::make_shared<MixTargetUpdate>(InCycle->GetMix(), 0);
-	InCycle->AddTarget(Target);
-	
-	T_InvalidateTiles::Create(InCycle, 0);
-
-	// Now Evaluate the Graph!
-	FTG_EvaluationContext EvaluationContext;
-	EvaluationContext.Cycle = InCycle;
-	EvaluationContext.Cycle->PushMix(this);
-	
-	if (Graph()->Validate(InCycle))
-		Graph()->Evaluate(&EvaluationContext);
-	
-	EvaluationContext.Cycle->PopMix();
-	
-	/// This will be the final result of the rendering
-	T_UpdateTargets::Create(InCycle, 0, true);
-	
-}
-
 void UTextureGraphInstance::SetParent(const TObjectPtr<UTextureGraphBase>& Parent)
 {
 	this->ParentTextureGraph = Parent;

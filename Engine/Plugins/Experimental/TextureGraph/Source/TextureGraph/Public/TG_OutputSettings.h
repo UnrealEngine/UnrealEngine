@@ -84,6 +84,9 @@ struct TEXTUREGRAPH_API FTG_OutputSettings
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Advanced", DisplayName = "sRGB", Meta = (NoResetToDefault, EditCondition = "TexturePresetType == ETG_TexturePresetType::None"))
 	bool bSRGB = false;
 
+	UPROPERTY()
+	bool bShouldExport = true;
+
 	FString GetFullOutputName() { return  FString::Format(TEXT("{0}"), { BaseName.ToString()});}
 	friend FArchive& operator<<(FArchive& Ar, FTG_OutputSettings& T);
 	

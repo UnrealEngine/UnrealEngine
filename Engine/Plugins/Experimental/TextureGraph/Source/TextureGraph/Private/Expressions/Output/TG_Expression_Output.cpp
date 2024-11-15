@@ -146,5 +146,8 @@ void UTG_Expression_Output::InitializeOutputSettings()
 
 void UTG_Expression_Output::SetShouldExport(bool InShouldExport)
 {
-	bShouldExport = InShouldExport;
+	OutputSettings.bShouldExport = InShouldExport;
+
+	UTG_Pin* Settings = GetParentNode()->GetPin(GET_MEMBER_NAME_CHECKED(UTG_Expression_Output, OutputSettings));
+	Settings->FromString(OutputSettings.ToString());
 }

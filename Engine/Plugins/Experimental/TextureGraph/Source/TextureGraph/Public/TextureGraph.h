@@ -44,7 +44,7 @@ public:
 	
 	void InvalidateAll() override;
 	void Update(MixUpdateCyclePtr InCycle) override;
-
+	virtual void Initialize() {}; 
 
 	TEXTUREGRAPH_API void TriggerUpdate(bool Tweaking);
 	TEXTUREGRAPH_API void FlushInvalidations();
@@ -97,7 +97,6 @@ public:
 	virtual void Construct(FString Name) override;
 
 	void CopyParamsToRuntimeGraph();
-	void Update(MixUpdateCyclePtr InCycle) override;
 	bool CheckOutputSettingsMatch(const TObjectPtr<UTextureGraphBase>& Parent) const;
 	void UpdateOutputSettingsFromGraph();
 	
@@ -108,5 +107,5 @@ public:
 	
 	virtual const UTG_Graph* Graph() const override { return RuntimeGraph.Get(); }
 	virtual UTG_Graph* Graph() override;
-	void Initialize();
+	virtual void Initialize() override;
 };

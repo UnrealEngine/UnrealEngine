@@ -107,12 +107,12 @@ FLinearColor FTG_InstanceEditor::GetWorldCentricTabColorScale() const
 
 FName FTG_InstanceEditor::GetToolkitFName() const
 {
-	return FName("TG_Editor");
+	return FName("TG_InstanceEditor");
 }
 
 FText FTG_InstanceEditor::GetBaseToolkitName() const
 {
-	return LOCTEXT("AppLabel", "TG_ Editor");
+	return LOCTEXT("AppLabel", "TG_ InstanceEditor");
 }
 
 FString FTG_InstanceEditor::GetWorldCentricTabPrefix() const

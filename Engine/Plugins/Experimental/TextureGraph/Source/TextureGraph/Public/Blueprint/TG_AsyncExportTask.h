@@ -21,7 +21,7 @@ class TEXTUREGRAPH_API UTG_AsyncExportTask : public UTG_AsyncTask
 
 public:
 	UFUNCTION(BlueprintCallable, Category = "TextureGraph" , meta=(DisplayName="Texture Graph Export (Async)", BlueprintInternalUseOnly = "true"))
-	static UTG_AsyncExportTask* TG_AsyncExportTask(UTextureGraphBase* TextureGraph, const bool OverwriteTextures, const bool bSave);
+	static UTG_AsyncExportTask* TG_AsyncExportTask(UTextureGraphBase* TextureGraph, const bool OverwriteTextures, const bool bSave, const bool bExportAll);
 
 	virtual void Activate() override;
 
@@ -35,9 +35,11 @@ private:
 	UFUNCTION()
 	void OnExportDone();
 	
-	bool OverwriteTextures = true;
+	bool bOverwriteTextures = true;
 
 	bool bSave = false;
+	
+	bool bExportAll = false;
 
 	UTextureGraphBase* OrignalTextureGraphPtr;
 

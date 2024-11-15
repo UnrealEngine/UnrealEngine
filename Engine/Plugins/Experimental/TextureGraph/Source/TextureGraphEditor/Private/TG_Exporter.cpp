@@ -515,7 +515,6 @@ void FTG_InstanceImpl::SetTextureGraphToExport(UTextureGraphInstance* InTextureG
 	GetPreviewSettingsView()->SetObject(TextureGraphInstance->GetSettings(), true);
 
 	UpdatePreviewMesh();
-	OnGraphChanged(TextureGraphInstance->Graph(), nullptr, false);
 	TextureGraphEngine::RegisterErrorReporter(TextureGraphInstance, std::make_shared<FTextureGraphErrorReporter>());
 
 }
