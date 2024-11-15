@@ -896,7 +896,7 @@ namespace uba
 			Sleep(1);
 			dirLock.Enter();
 		}
-		UBA_ASSERT(dir.parseOffset == 1);
+		UBA_ASSERTF(dir.parseOffset == 1, TC("Registering deleted file %s with unexpect dir.parseOffset %u "), fileName.data, dir.parseOffset);
 
 		if (fileNameKey == StringKeyZero)
 		{
@@ -2333,7 +2333,9 @@ namespace uba
 
 				auto memClose = MakeGuard([&](){ UnmapViewOfFile(m_logger, mem, fileSize, file.name.c_str()); });
 
-				if (m_storeObjFilesCompressed && process.m_startInfo.rules->StoreFileCompressed(file.name))
+				auto& rules = *process.m_startInfo.rules;
+
+				if (m_storeObjFilesCompressed && rules.StoreFileCompressed(file.name))
 				{
 					Storage::WriteResult res;
 					CompressedObjFileHeader header { CalculateCasKey(mem, fileSize, true, m_workManager, file.name.c_str()) };
@@ -2348,7 +2350,8 @@ namespace uba
 					FileAccessor destinationFile(m_logger, file.name.c_str());
 
 					RootsHandle rootsHandle = process.GetStartInfo().rootsHandle;
-					if (rootsHandle && StringView(file.name).EndsWith(TC(".d")))
+					bool escapeSpaces;
+					if (rootsHandle && rules.ShouldDevirtualizeFile(file.name, escapeSpaces))
 					{
 						// Need to turn paths back into local paths
 
@@ -2356,7 +2359,7 @@ namespace uba
 							return false;
 
 						MemoryBlock block(5*1024*1024);
-						if (!FormatClangDepsFile(rootsHandle, block, mem, fileSize, file.name.c_str()))
+						if (!DevirtualizeDepsFile(rootsHandle, block, mem, fileSize, escapeSpaces, file.name.c_str()))
 							return false;
 
 						if (!destinationFile.Write(block.memory, block.writtenSize))
@@ -3040,17 +3043,7 @@ namespace uba
 			reader.ReadString(temp);
 			entry.roots.RegisterRoot(m_logger, temp.data);
 			reader.ReadString(temp.Clear());
-			char ansi[512];
-			u32 ansiPos = 0;
-			for (u32 i=0;i!=temp.count;++i)
-			{
-				char c = (char)temp[i];
-				if (c == ' ')
-					ansi[ansiPos++] = '\\';
-				ansi[ansiPos++] = c;
-			}
-			ansi[ansiPos] = 0;
-			entry.localsAnsi.emplace_back(ansi);
+			entry.locals.emplace_back(temp.data, temp.count);
 		}
 	}
 
@@ -3123,13 +3116,39 @@ namespace uba
 		return true;
 	}
 
-	bool Session::FormatClangDepsFile(RootsHandle rootsHandle, MemoryBlock& destData, const void* sourceData, u64 sourceSize, const tchar* hint)
+	bool Session::DevirtualizeDepsFile(RootsHandle rootsHandle, MemoryBlock& destData, const void* sourceData, u64 sourceSize, bool escapeSpaces, const tchar* hint)
 	{
 		SCOPED_READ_LOCK(m_rootsLookupLock, lock);
 		auto findIt = m_rootsLookup.find(rootsHandle);
 		UBA_ASSERT(findIt != m_rootsLookup.end());
 		RootsEntry& rootsEntry = findIt->second;
 		lock.Leave();
+
+		Vector<std::string> localsAnsi;
+		localsAnsi.reserve(rootsEntry.locals.size());
+
+		for (auto& str : rootsEntry.locals)
+		{
+			char ansi[512];
+			u32 ansiPos = 0;
+			for (auto c : str)
+			{
+				UBA_ASSERT(c < 256);
+				if (escapeSpaces)
+				{
+					if (c == ' ')
+						ansi[ansiPos++] = '\\';
+				}
+				else
+				{
+					if (c == '\\')
+						ansi[ansiPos++] = '\\';
+				}
+				ansi[ansiPos++] = (char)c;
+			}
+			ansi[ansiPos] = 0;
+			localsAnsi.emplace_back(ansi, ansi + ansiPos);
+		}
 
 		auto handleString = [&](const char* str, u64 strLen, u32 rootPos)
 			{
@@ -3138,7 +3157,7 @@ namespace uba
 					memcpy(destData.Allocate(strLen, 1, TC("")), str, strLen);
 					return;
 				}
-				auto& path = rootsEntry.localsAnsi[(*str - RootPaths::RootStartByte)/3];
+				auto& path = localsAnsi[(*str - RootPaths::RootStartByte)/3];
 				memcpy(destData.Allocate(path.size(), 1, TC("")), path.c_str(), path.size());
 			};
 

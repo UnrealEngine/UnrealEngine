@@ -165,11 +165,11 @@ namespace uba
 		void WriteSummary(BinaryWriter& writer, const Function<void(Logger& logger)>& summaryFunc);
 		float UpdateCpuLoad();
 
-		struct RootsEntry { Vector<u8> memory; RootPaths roots; Vector<std::string> localsAnsi; };
+		struct RootsEntry { Vector<u8> memory; RootPaths roots; Vector<TString> locals; };
 		void PopulateRootsEntry(RootsEntry& entry, const void* rootsData, uba::u64 rootsDataSize);
 
 		bool ExtractSymbolsFromObjectFile(const CloseFileMessage& msg, const tchar* fileName, u64 fileSize);
-		bool FormatClangDepsFile(RootsHandle rootsHandle, MemoryBlock& destData, const void* sourceData, u64 sourceSize, const tchar* hint);
+		bool DevirtualizeDepsFile(RootsHandle rootsHandle, MemoryBlock& destData, const void* sourceData, u64 sourceSize, bool escapeSpaces, const tchar* hint);
 		
 		void ThreadTraceLoop();
 		virtual void TraceSessionUpdate();

@@ -253,6 +253,14 @@ namespace uba
 		return *this;
 	}
 
+	StringBufferBase& StringBufferBase::Prepend(const StringView& view)
+	{
+		UBA_ASSERT(count + view.count < capacity);
+		memmove(data+view.count, data, (count+1)*sizeof(tchar));
+		memcpy(data, view.data, view.count*sizeof(tchar));
+		return *this;
+	}
+
 	#if PLATFORM_WINDOWS
 	StringBufferBase& StringBufferBase::Append(const char* str)
 	{

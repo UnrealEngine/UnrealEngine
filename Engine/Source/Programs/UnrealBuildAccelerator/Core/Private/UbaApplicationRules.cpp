@@ -87,16 +87,27 @@ namespace uba
 			return true;
 		}
 
-		virtual bool StoreFileCompressed(const StringView& fileName) const
+		virtual bool StoreFileCompressed(const StringView& fileName) const override
 		{
 			// We don't compress pch obj files because they are used by live-coding.
 			// TODO: Add support in live coding module to load compressed obj files instead
 			return fileName.EndsWith(TC(".obj")) && !fileName.Contains(TC("pch."));
 		}
 
-		virtual bool ShouldExtractSymbols(const StringView& fileName) const
+		virtual bool ShouldExtractSymbols(const StringView& fileName) const override
 		{
 			return fileName.EndsWith(TC(".obj"));
+		}
+
+		virtual bool IsFullVirtualization() const override
+		{
+			return true;
+		}
+
+		virtual bool ShouldDevirtualizeFile(const StringView& fileName, bool& outEscapeSpaces) const
+		{
+			outEscapeSpaces = false;
+			return fileName.EndsWith(TC(".dep.json"));
 		}
 	};
 
@@ -161,6 +172,11 @@ namespace uba
 		virtual bool ShouldDecompressFiles(const StringView& fileName) const override
 		{
 			return fileName.IsEmpty() || fileName.EndsWith(TC(".obj"));
+		}
+
+		virtual bool IsFullVirtualization() const override
+		{
+			return true;
 		}
 	};
 
@@ -270,6 +286,12 @@ namespace uba
 		virtual bool ShouldExtractSymbols(const StringView& fileName) const
 		{
 			return fileName.EndsWith(TC(".obj")) || fileName.EndsWith(TC(".o"));
+		}
+
+		virtual bool ShouldDevirtualizeFile(const StringView& fileName, bool& outEscapeSpaces) const
+		{
+			outEscapeSpaces = true;
+			return fileName.EndsWith(TC(".d"));
 		}
 	};
 

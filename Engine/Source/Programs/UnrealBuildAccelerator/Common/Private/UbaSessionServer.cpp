@@ -994,17 +994,20 @@ namespace uba
 
 				RootsHandle rootsHandle = h.GetStartInfo().rootsHandle;
 
+				auto& rules = *h.GetStartInfo().rules;
+
 				Storage::FormattingFunc formattingFunc;
-				if (rootsHandle && destination.EndsWith(TC(".d")))
+				bool escapeSpaces;
+				if (rootsHandle && rules.ShouldDevirtualizeFile(destination, escapeSpaces))
 				{
-					formattingFunc = [this, rootsHandle](MemoryBlock& destData, const void* sourceData, u64 sourceSize, const tchar* hint)
+					formattingFunc = [&](MemoryBlock& destData, const void* sourceData, u64 sourceSize, const tchar* hint)
 						{
-							return FormatClangDepsFile(rootsHandle, destData, sourceData, sourceSize, hint);
+							return DevirtualizeDepsFile(rootsHandle, destData, sourceData, sourceSize, escapeSpaces, hint);
 						};
 				}
 				else if (m_storeObjFilesCompressed)
 				{
-					writeCompressed = h.GetStartInfo().rules->StoreFileCompressed(destination);
+					writeCompressed = rules.StoreFileCompressed(destination);
 				}
 				success = m_storage.CopyOrLink(casKey, destination.data, attributes, writeCompressed, formattingFunc);
 				if (!success)

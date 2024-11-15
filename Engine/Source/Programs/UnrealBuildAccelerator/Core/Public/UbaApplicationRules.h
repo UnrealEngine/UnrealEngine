@@ -97,11 +97,13 @@ namespace uba
 			return false;
 		}
 
+		// Process is allowed to detour crt allocator and use mimalloc
 		virtual bool AllowMiMalloc() const
 		{
 			return true;// !IsRunningWine();
 		}
 
+		// Can be used to disallow libraries we don't want loaded
 		virtual bool AllowLoadLibrary(const tchar* libraryName) const
 		{
 			if (Contains(libraryName, TC("nvinject.dll")))
@@ -109,49 +111,73 @@ namespace uba
 			return true;
 		}
 
+		// Silently suppress log lines.
+		// Use this to prevent log lines from be marshalled over from detoured process to session and 
 		virtual bool SuppressLogLine(const tchar* logLine, u32 logLineLen) const
 		{
 			return false;
 		}
 
+		// Return true if exit code is a success for this application
 		virtual bool IsExitCodeSuccess(u32 exitCode) const
 		{
 			return true;
 		}
 
+		// Attempt to work around bugs in pvs studio producing malformed lib paths
 		virtual void RepairMalformedLibPath(const tchar* path) const
 		{
 			// Do nothing
 		}
 
+		// Is used by uba scheduler to decide if application can be cached. (This is not used by UBT)
 		virtual bool IsCacheable() const
 		{
 			return false;
 		}
 
+		// Return true if we want an output file to be stored compressed in destination.
+		// (Used to store .obj files compressed on disk)
 		virtual bool StoreFileCompressed(const StringView& fileName) const
 		{
 			return false;
 		}
 
+		// Return true to check if we need to decompress files when loading them (used in conjunction with StoreFileCompressed)
 		virtual bool ShouldDecompressFiles(const StringView& fileName) const
 		{
 			return false;
 		}
 
+		// Return false if we for example know file sent from client is already compressed (no need to compress again)
 		virtual bool SendFileCompressedFromClient(const StringView& fileName) const
 		{
 			return true;
 		}
 
+		// Return true if uba should attempt to extract symbols from produced file
+		// (Used when compiling and extracing symbols from obj files)
 		virtual bool ShouldExtractSymbols(const StringView& fileName) const
 		{
 			return false;
 		}
 
+		// Preload if libraries. This is used to prevent deadlocks in combination with mimalloc also loading modules
 		virtual const tchar* const* LibrariesToPreload() const // Array should be null terminated
 		{
 			return nullptr;
+		}
+
+		// Full virtualization means that workingdir, exedir etc are virtualized.
+		virtual bool IsFullVirtualization() const
+		{
+			return false;
+		}
+
+		// Returns true if produced file should be devirtualized (paths are turned into local paths)
+		virtual bool ShouldDevirtualizeFile(const StringView& fileName, bool& outEscapeSpaces) const
+		{
+			return false;
 		}
 
 		u32 index = ~0u;
