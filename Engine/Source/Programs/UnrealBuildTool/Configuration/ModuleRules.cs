@@ -266,6 +266,43 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// File types that can use unity files for this module, if enabled.
+		/// </summary>
+		[Flags]
+		public enum UnityFileType
+		{
+			/// <summary>
+			/// No files
+			/// </summary>
+			None,
+
+			/// <summary>
+			/// C++
+			/// </summary>
+			Cpp,
+
+			/// <summary>
+			/// C
+			/// </summary>
+			C,
+
+			/// <summary>
+			/// C++ (alternate extension)
+			/// </summary>
+			CC,
+
+			/// <summary>
+			/// Objective-C
+			/// </summary>
+			M,
+
+			/// <summary>
+			/// Objective-C++
+			/// </summary>
+			MM,
+		}
+
+		/// <summary>
 		/// Information about a file which is required by the target at runtime, and must be moved around with it.
 		/// </summary>
 		[Serializable]
@@ -1099,6 +1136,11 @@ namespace UnrealBuildTool
 		/// Whether to merge module and generated unity files for faster compilation.
 		/// </summary>
 		public bool bMergeUnityFiles { get; set; } = true;
+
+		/// <summary>
+		/// Source file types that will be placed into unity files when enabled.
+		/// </summary>
+		public UnityFileType UnityFileTypes { get; set;  } = UnityFileType.Cpp;
 
 		/// <summary>
 		/// The number of source files in this module before unity build will be activated for that module.  If set to
