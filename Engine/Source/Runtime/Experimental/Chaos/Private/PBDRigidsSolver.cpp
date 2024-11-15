@@ -233,7 +233,10 @@ namespace Chaos
 			/* InBoundsColorsPerShapeType=  */ DebugDraw::GetDefaultBoundsColorsByShapeType()
 		);
 
-		static DebugDraw::FChaosDebugDrawColorsByState GetSolverShapesColorsByState_Server()
+		extern DebugDraw::FChaosDebugDrawColorsByState GetSolverShapesColorsByState_Server();
+		extern DebugDraw::FChaosDebugDrawColorsByState GetSolverShapesColorsByState_Client();
+
+		DebugDraw::FChaosDebugDrawColorsByState GetSolverShapesColorsByState_Server()
 		{
 			static DebugDraw::FChaosDebugDrawColorsByState SolverShapesColorsByState_Server
 			{
@@ -246,7 +249,7 @@ namespace Chaos
 			return SolverShapesColorsByState_Server;
 		}
 
-		static DebugDraw::FChaosDebugDrawColorsByState GetSolverShapesColorsByState_Client()
+		DebugDraw::FChaosDebugDrawColorsByState GetSolverShapesColorsByState_Client()
 		{
 			static DebugDraw::FChaosDebugDrawColorsByState SolverShapesColorsByState_Client
 			{
@@ -2545,10 +2548,9 @@ TRACE_COUNTER_SET(ChaosTraceCounter_##Name, Value)
 		{
 			if (bChaosDebugDraw_UseNewQueue)
 			{
-				FColor Color = bIsServer ? FColor::Red : FColor::Blue;
 				for (FTransientGeometryParticleHandle& Particle : Particles.GetNonDisabledView())
 				{
-					FChaosDDParticle::DrawShapes(Particle.Handle(), Color);
+					FChaosDDParticle::DrawShapes(Particle.Handle());
 				}
 			}
 			else

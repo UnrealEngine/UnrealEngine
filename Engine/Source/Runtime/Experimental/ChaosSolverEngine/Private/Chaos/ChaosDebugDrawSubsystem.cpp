@@ -47,12 +47,18 @@ public:
 		, RenderCost(0)
 		, SphereSegments(8)
 		, DepthPriority(10)
+		, bIsServer(false)
 	{
 	}
 
 	virtual bool IsServer() const override final
 	{
-		return World->GetNetMode() == ENetMode::NM_DedicatedServer;
+		return bIsServer;
+	}
+
+	void SetIsServer(const bool bInIsServer)
+	{
+		bIsServer = bInIsServer;
 	}
 
 	virtual FSphere3d GetDrawRegion() const override final
@@ -226,6 +232,7 @@ private:
 	// Draw Settings
 	int32 SphereSegments;
 	int8 DepthPriority;
+	bool bIsServer;
 };
 
 class FChaosDDWorldManager
@@ -405,11 +412,14 @@ void UChaosDebugDrawSubsystem::RenderScene()
 				// PIE clients, but the global scene is a hack anyway so won't worry about that
 				RenderFrame(Renderer, ChaosDD::Private::FChaosDDContext::ExtractGlobalFrame());
 
-				// Render the commands from the server on every client (in PIE)
-				RenderScene(Renderer, FChaosDDWorldManager::Get().GetServerDebugDrawScene());
-
 				// Render the commands from this world
 				RenderScene(Renderer, CDDScene);
+
+				// Render the commands from the server on every client (in PIE)
+				// Render the server last so that the client uses the command and render budgets first
+				Renderer.SetIsServer(true);
+				RenderScene(Renderer, FChaosDDWorldManager::Get().GetServerDebugDrawScene());
+				Renderer.SetIsServer(false);
 
 				if (Renderer.WasRenderBudgetExceeded())
 				{

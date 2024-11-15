@@ -40,8 +40,14 @@ namespace Chaos::CVars
 	extern int32 ChaosSolverDrawShapesShowStatic;
 	extern int32 ChaosSolverDrawShapesShowKinematic;
 	extern int32 ChaosSolverDrawShapesShowDynamic;
+	extern int32 ChaosSolverDebugDrawShowServer;
+	extern int32 ChaosSolverDebugDrawShowClient;
+	extern int32 ChaosSolverDebugDrawColorShapeByClientServer;
 
 	extern Chaos::DebugDraw::FChaosDebugDrawSettings ChaosSolverDebugDebugDrawSettings;
+
+	extern DebugDraw::FChaosDebugDrawColorsByState GetSolverShapesColorsByState_Server();
+	extern DebugDraw::FChaosDebugDrawColorsByState GetSolverShapesColorsByState_Client();
 }
 
 namespace Chaos
@@ -160,6 +166,14 @@ namespace Chaos
 			{
 				return false;
 			}
+			if (!Chaos::CVars::ChaosSolverDebugDrawShowServer && bIsServer)
+			{
+				return false;
+			}
+			if (!Chaos::CVars::ChaosSolverDebugDrawShowClient && !bIsServer)
+			{
+				return false;
+			}
 
 			// Depending on the shape settings, we may not show the simple or complex shape
 			const EImplicitObjectType InnerType = GetInnerType(Implicit->GetType());
@@ -186,6 +200,17 @@ namespace Chaos
 			const Chaos::DebugDraw::FChaosDebugDrawSettings& Settings = Chaos::CVars::ChaosSolverDebugDebugDrawSettings;
 
 			const EImplicitObjectType InnerType = GetInnerType(Implicit->GetType());
+			if (Chaos::CVars::ChaosSolverDebugDrawColorShapeByClientServer)
+			{
+				if (bIsServer)
+				{
+					return Chaos::CVars::GetSolverShapesColorsByState_Server().GetColorFromState(ParticleData.ObjectState, ParticleData.bIsOneWay);
+				}
+				else
+				{
+					return Chaos::CVars::GetSolverShapesColorsByState_Client().GetColorFromState(ParticleData.ObjectState, ParticleData.bIsOneWay);
+				}
+			}
 			if (Chaos::DebugDraw::bChaosDebugDebugDrawColorShapesByShapeType)
 			{
 				return Settings.ShapesColorsPerShapeType.GetColorFromShapeType(InnerType);
