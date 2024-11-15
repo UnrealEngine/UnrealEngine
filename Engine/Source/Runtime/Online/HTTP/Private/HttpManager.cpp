@@ -130,6 +130,7 @@ void FHttpManager::Initialize()
 void FHttpManager::Shutdown()
 {
 	CVarHttpUrlPatternsToLogResponse.AsVariable()->OnChangedDelegate().Clear();
+	CVarHttpUrlPatternsToDisableFailedLog.AsVariable()->OnChangedDelegate().Clear();
 	CVarHttpUrlPatternsToMockFailure.AsVariable()->OnChangedDelegate().Clear();
 
 	{
