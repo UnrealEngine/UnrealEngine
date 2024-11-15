@@ -193,6 +193,14 @@ public:
 	TSharedPtr<FUICommandInfo> BeginSelectionAction_Extrude;
 	TSharedPtr<FUICommandInfo> BeginSelectionAction_Offset;
 
+	TSharedPtr<FUICommandInfo> SelectionDragMode_None;
+	TSharedPtr<FUICommandInfo> SelectionDragMode_Path;
+	TSharedPtr<FUICommandInfo> SelectionLocalFrameMode_Geometry;
+	TSharedPtr<FUICommandInfo> SelectionLocalFrameMode_Object;
+	TSharedPtr<FUICommandInfo> SelectionMeshTypes_Volumes;
+	TSharedPtr<FUICommandInfo> SelectionMeshTypes_StaticMeshes;
+	TSharedPtr<FUICommandInfo> SelectionLocking;
+
 	TSharedPtr<FUICommandInfo> AddToFavorites;
 	TSharedPtr<FUICommandInfo> RemoveFromFavorites;
 	TSharedPtr<FUICommandInfo> LoadFavoritesTools;

@@ -1329,6 +1329,52 @@ void UModelingToolsEditorMode::OnBlueprintPreCompile(UBlueprint* Blueprint)
 					FToolMenuEntry::InitMenuEntryWithCommandList(
 						FModelingToolsManagerCommands::Get().BeginSelectionAction_Contract, CommandList));
 				}
+
+				// Section for Drag Mode setting
+				{
+					FToolMenuSection& DragModeSection =
+						Submenu->FindOrAddSection("Drag Mode", LOCTEXT("DragModeLabel", "Drag Mode"));
+					DragModeSection.AddEntry(
+						FToolMenuEntry::InitMenuEntryWithCommandList(
+							FModelingToolsManagerCommands::Get().SelectionDragMode_None, CommandList));
+					DragModeSection.AddEntry(
+						FToolMenuEntry::InitMenuEntryWithCommandList(
+							FModelingToolsManagerCommands::Get().SelectionDragMode_Path, CommandList));
+				}
+
+				// Section for Mesh Types
+				{
+					FToolMenuSection& MeshTypesSection =
+						Submenu->FindOrAddSection("Selectable Mesh Types", LOCTEXT("SelectableMeshTypesLabel", "Selectable Mesh Types"));
+					MeshTypesSection.AddEntry(
+						FToolMenuEntry::InitMenuEntryWithCommandList(
+							FModelingToolsManagerCommands::Get().SelectionMeshTypes_Volumes, CommandList));
+					MeshTypesSection.AddEntry(
+						FToolMenuEntry::InitMenuEntryWithCommandList(
+							FModelingToolsManagerCommands::Get().SelectionMeshTypes_StaticMeshes, CommandList));
+				}
+				
+				// Section for Local Frame Mode setting
+				{
+					FToolMenuSection& LocalFrameModeSection =
+						Submenu->FindOrAddSection("Local Frame Mode", LOCTEXT("LocalFrameModeLabel", "Local Frame Mode"));
+					LocalFrameModeSection.AddEntry(
+						FToolMenuEntry::InitMenuEntryWithCommandList(
+							FModelingToolsManagerCommands::Get().SelectionLocalFrameMode_Geometry, CommandList));
+					LocalFrameModeSection.AddEntry(
+						FToolMenuEntry::InitMenuEntryWithCommandList(
+							FModelingToolsManagerCommands::Get().SelectionLocalFrameMode_Object, CommandList));
+				}
+
+				// Section for locking/unlocking target
+				{
+					FToolMenuSection& LockingSection =
+						Submenu->FindOrAddSection("Locking Section", FText());
+					LockingSection.AddSeparator(NAME_None);
+					LockingSection.AddEntry(
+					FToolMenuEntry::InitMenuEntryWithCommandList(
+						FModelingToolsManagerCommands::Get().SelectionLocking, CommandList));
+				}
 			}
 		})
 	);

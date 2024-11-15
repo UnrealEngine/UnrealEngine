@@ -354,6 +354,15 @@ void MakeSubMenu_Selection_DragMode(FModelingToolsEditorModeToolkit* Toolkit, FM
 				return SelectionInteraction->GetActiveDragMode() == DragMode;
 			}));
 	};
+	
+	const FModelingToolsManagerCommands& Commands = FModelingToolsManagerCommands::Get();
+	const TSharedRef<FUICommandList>& CommandList = Toolkit->GetToolkitCommands();
+
+	// map drag mode commands
+	CommandList->MapAction(Commands.SelectionDragMode_None,
+		MakeDragModeOptionAction(EModelingSelectionInteraction_DragMode::NoDragInteraction));
+	CommandList->MapAction(Commands.SelectionDragMode_Path,
+		MakeDragModeOptionAction(EModelingSelectionInteraction_DragMode::PathInteraction));
 
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("Selection_DragInput_None", "None"), 
@@ -403,6 +412,13 @@ void MakeSubMenu_Selection_MeshType(FModelingToolsEditorModeToolkit* Toolkit, FM
 		{
 			return ModelingMode->bEnableStaticMeshElementSelection;
 		}));
+	
+	const FModelingToolsManagerCommands& Commands = FModelingToolsManagerCommands::Get();
+	const TSharedRef<FUICommandList>& CommandList = Toolkit->GetToolkitCommands();
+
+	// map selection mesh type commands
+	CommandList->MapAction(Commands.SelectionMeshTypes_Volumes, ToggleVolumesAction);
+	CommandList->MapAction(Commands.SelectionMeshTypes_StaticMeshes, ToggleStaticMeshesAction);
 
 
 	MenuBuilder.AddMenuEntry(
@@ -437,6 +453,16 @@ void MakeSubMenu_Selection_LocalFrameMode(FModelingToolsEditorModeToolkit* Toolk
 				return (SelectionInteraction->GetLocalFrameMode() == LocalFrameMode);
 			}));
 	};
+	
+	const FModelingToolsManagerCommands& Commands = FModelingToolsManagerCommands::Get();
+	const TSharedRef<FUICommandList>& CommandList = Toolkit->GetToolkitCommands();
+
+	// map local frame mode commands
+	CommandList->MapAction(Commands.SelectionLocalFrameMode_Geometry,
+		ToggleFromGeometryAction(EModelingSelectionInteraction_LocalFrameMode::FromGeometry));
+	CommandList->MapAction(Commands.SelectionLocalFrameMode_Object,
+		ToggleFromGeometryAction( EModelingSelectionInteraction_LocalFrameMode::FromObject));
+
 	
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("Selection_LocalFrameMode_FromGeometry", "From Geometry"), 
@@ -744,6 +770,29 @@ void FModelingToolsEditorModeToolkit::MakeSelectionPaletteOverlayWidget()
 			|| GetMeshSelectionManager()->GetAnyCurrentTargetsLockable() == false;
 			})
 	);
+
+	FUIAction ToggleSelectionLocking(
+		FExecuteAction::CreateLambda([this]
+		{
+			GetMeshSelectionManager()->SetCurrentTargetsLockState(!GetMeshSelectionManager()->GetAnyCurrentTargetsLocked());
+		}),
+		FCanExecuteAction::CreateLambda([this]
+		{
+			return IsInActiveTool() == false
+			&& (GetMeshSelectionManager()->GetMeshTopologyMode() != UGeometrySelectionManager::EMeshTopologyMode::None
+			|| GetMeshSelectionManager()->GetAnyCurrentTargetsLockable() == false);
+		}),
+		FIsActionChecked::CreateLambda([this]()
+		{
+			return GetMeshSelectionManager()->GetAnyCurrentTargetsLocked();
+		})
+	);
+
+	const TSharedRef<FUICommandList>& CommandList = GetToolkitCommands();
+
+	// map lock target commands
+	CommandList->MapAction(Commands.SelectionLocking, ToggleSelectionLocking);
+
 
 	ToolbarBuilder.BeginStyleOverride(FName("SelectionToolBar.RedButton"));
 	ToolbarBuilder.AddToolBarButton(UnlockTargetAction, NAME_None,
