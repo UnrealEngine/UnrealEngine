@@ -5,6 +5,7 @@
 #include "StateTreeExecutionTypes.h"
 #include "StateTreeNodeBase.h"
 #include "UObject/ObjectMacros.h"
+#include "StateTreeExecutionContext.h"
 #include "StateTreeNodeBlueprintBase.generated.h"
 
 struct FStateTreeEvent;
@@ -93,11 +94,10 @@ private:
 	void* GetMutablePtrToProperty(const FStateTreeBlueprintPropertyRef& PropertyRef, FProperty*& OutSourceProperty) const;
 	
 	/** Cached instance data while the node is active. */
-	mutable TWeakPtr<FStateTreeInstanceStorage> WeakInstanceStorage;
+	mutable FStateTreeWeakExecutionContext WeakExecutionContext;
 
-	/** Cached owner while the node is active. */
-	UPROPERTY()
-	mutable TObjectPtr<UObject> CachedOwner = nullptr;
+	/** Cached instance data while the node is active. */
+	mutable TWeakPtr<FStateTreeInstanceStorage> WeakInstanceStorage;
 
 	/** Cached State Tree of owning execution frame. */
 	UPROPERTY()
@@ -105,9 +105,6 @@ private:
 
 	/** Cached root state of owning execution frame. */
 	mutable FStateTreeStateHandle CachedFrameRootState;
-
-	/** Cached State where the node is processed on. */
-	mutable FStateTreeStateHandle CachedState;
 
 #if WITH_EDITORONLY_DATA
 	/** Description of the node. */

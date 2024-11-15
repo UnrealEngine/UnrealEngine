@@ -117,7 +117,7 @@ EStateTreeRunStatus FGameplayInteractionSyncSlotTagTransitionTask::EnterState(FS
 	if (InstanceData.State != EGameplayInteractionSyncSlotTransitionState::Completed)
 	{
 		InstanceData.OnEventHandle = OnEventDelegate->AddLambda(
-			[this, TargetSlot = InstanceData.TargetSlot, InstanceDataRef = Context.GetInstanceDataStructRef(*this), SmartObjectSubsystem = &SmartObjectSubsystem, WeakExecutionContext = Context.GetWeakMinimalExecutionContext()](const FSmartObjectEventData& Data) mutable
+			[this, TargetSlot = InstanceData.TargetSlot, InstanceDataRef = Context.GetInstanceDataStructRef(*this), SmartObjectSubsystem = &SmartObjectSubsystem, WeakExecutionContext = Context.MakeWeakExecutionContext()](const FSmartObjectEventData& Data) mutable
 			{
 				if (TargetSlot == Data.SlotHandle
 					&& Data.Reason == ESmartObjectChangeReason::OnTagAdded)

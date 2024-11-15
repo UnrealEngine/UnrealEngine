@@ -22,9 +22,9 @@ UWorld* UStateTreeNodeBlueprintBase::GetWorld() const
 	// The CDO is used by the BP editor to check for certain functionality, make it return nullptr so that the GetWorld() passes as overridden. 
 	if (!HasAnyFlags(RF_ClassDefaultObject))
 	{
-		if (CachedOwner != nullptr)
+		if (TStrongObjectPtr<UObject> Owner = WeakExecutionContext.GetOwner())
 		{
-			return CachedOwner->GetWorld();
+			return Owner.Get()->GetWorld();
 		}
 		if (UObject* Outer = GetOuter())
 		{
@@ -47,12 +47,11 @@ AActor* UStateTreeNodeBlueprintBase::GetOwnerActor(const FStateTreeExecutionCont
 
 void UStateTreeNodeBlueprintBase::SetCachedInstanceDataFromContext(const FStateTreeExecutionContext& Context) const
 {
+	WeakExecutionContext = Context.MakeWeakExecutionContext();
 	if (FStateTreeInstanceData* InstanceData = Context.GetMutableInstanceData())
 	{
 		WeakInstanceStorage = InstanceData->GetWeakMutableStorage();
 	}
-	CachedState = Context.GetCurrentlyProcessedState();
-	CachedOwner = Context.GetOwner();
 
 	const FStateTreeExecutionFrame* CurrentlyProcessedFrame = Context.GetCurrentlyProcessedFrame();
 	check(CurrentlyProcessedFrame);
@@ -63,9 +62,8 @@ void UStateTreeNodeBlueprintBase::SetCachedInstanceDataFromContext(const FStateT
 
 void UStateTreeNodeBlueprintBase::ClearCachedInstanceData() const
 {
+	WeakExecutionContext = FStateTreeWeakExecutionContext();
 	WeakInstanceStorage = nullptr;
-	CachedState = FStateTreeStateHandle::Invalid;
-	CachedOwner = nullptr;
 	CachedFrameStateTree = nullptr;
 	CachedFrameRootState = FStateTreeStateHandle::Invalid;
 }
@@ -100,33 +98,18 @@ void* UStateTreeNodeBlueprintBase::GetMutablePtrToProperty(const FStateTreeBluep
 
 void UStateTreeNodeBlueprintBase::SendEvent(const FStateTreeEvent& Event)
 {
-	TSharedPtr<FStateTreeInstanceStorage> InstanceStorage = WeakInstanceStorage.Pin();
-	if (InstanceStorage == nullptr || CachedOwner == nullptr || CachedFrameStateTree == nullptr)
+	if (!WeakExecutionContext.SendEvent(Event.Tag, Event.Payload, Event.Origin))
 	{
 		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Trying to call SendEvent() while node is not active. Use SendEvent() on UStateTreeComponent instead for sending signals externally."));
-		return;
 	}
-
-	FStateTreeMinimalExecutionContext Context(*CachedOwner, *CachedFrameStateTree, *InstanceStorage.Get());
-	Context.SendEvent(Event.Tag, Event.Payload, Event.Origin);
 }
 
 void UStateTreeNodeBlueprintBase::RequestTransition(const FStateTreeStateLink& TargetState, const EStateTreeTransitionPriority Priority)
 {
-	TSharedPtr<FStateTreeInstanceStorage> InstanceStorage = WeakInstanceStorage.Pin();
-
-	if (InstanceStorage == nullptr || CachedOwner == nullptr)
+	if (!WeakExecutionContext.RequestTransition(TargetState.StateHandle, Priority, TargetState.Fallback))
 	{
 		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Trying to call SendEvent() while node is not active. Use SendEvent() on UStateTreeComponent instead for sending signals externally."));
-		return;
 	}
-
-	FStateTreeTransitionRequest Request;
-	Request.SourceState = CachedState;
-	Request.TargetState = TargetState.StateHandle;
-	Request.Priority = Priority;
-	
-	InstanceStorage->AddTransitionRequest(CachedOwner, Request);
 }
 
 bool UStateTreeNodeBlueprintBase::IsPropertyRefValid(const FStateTreeBlueprintPropertyRef& PropertyRef) const

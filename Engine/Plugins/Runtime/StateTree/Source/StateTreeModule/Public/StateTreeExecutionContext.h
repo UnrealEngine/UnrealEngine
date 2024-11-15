@@ -21,7 +21,7 @@ struct FStateTreeMinimalExecutionContext;
 struct FStateTreeTransitionRequest;
 struct FStateTreeInstanceDebugId;
 struct FStateTreeReference;
-struct FStateTreeWeakMinimalExecutionContext;
+struct FStateTreeWeakExecutionContext;
 
 /**
  * Delegate used by the execution context to collect external data views for a given StateTree asset.
@@ -40,7 +40,7 @@ DECLARE_DELEGATE_RetVal_FourParams(bool, FOnCollectStateTreeExternalData, const 
 /**
  * Minimal execution context to interact with the state tree instance data.
  * A regular execution context requires the context data and external data to be valid to execute all possible operations.
- * The minimal execution context doesn't requires those data but supports only a subset of operations. GetStateTreeRunStatus, SendEvent, RequestTransition.
+ * The minimal execution context doesn't requires those data but supports only a subset of operations. GetStateTreeRunStatus, SendEvent.
  */
 struct STATETREEMODULE_API FStateTreeMinimalExecutionContext
 {
@@ -192,8 +192,8 @@ public:
 	/** @return mutable references to the instance data in use. */
 	FStateTreeEventQueue& GetMutableEventQueue() const { return InstanceData.GetMutableEventQueue(); }
 
-	/** @return a minimal context to interact with the state tree instance data that can be stored for later uses. */
-	FStateTreeWeakMinimalExecutionContext GetWeakMinimalExecutionContext() const;
+	/** @return a weak context to interact with the state tree instance data that can be stored for later uses. */
+	FStateTreeWeakExecutionContext MakeWeakExecutionContext() const;
 
 	struct FStartParameters
 	{
@@ -995,7 +995,7 @@ private:
  * You are responsible to make SendEvent threadsafe if needed.
  *
  *		ThreadSafeAsyncCallback.AddLambda(
- *			[MyTag, MiminalExecutionContext = Context.GetWeakExecutionContext]()
+ *			[MyTag, MiminalExecutionContext = Context.MakeWeakExecutionContext]()
  *			{
  *				if (MiminalExecutionContext.SendEvent(MyTag))
  *				{
@@ -1003,16 +1003,14 @@ private:
  *				}
  *			});
  */
-struct STATETREEMODULE_API FStateTreeWeakMinimalExecutionContext
+struct STATETREEMODULE_API FStateTreeWeakExecutionContext
 {
 public:
-	explicit FStateTreeWeakMinimalExecutionContext(gsl::not_null<UObject*> Owner, gsl::not_null<const UStateTree*> StateTree, FStateTreeInstanceData& Storage);
-	explicit FStateTreeWeakMinimalExecutionContext(gsl::not_null<UObject*> Owner, gsl::not_null<const UStateTree*> StateTree, TWeakPtr<FStateTreeInstanceStorage> Storage);
+	FStateTreeWeakExecutionContext() = default;
+	explicit FStateTreeWeakExecutionContext(gsl::not_null<UObject*> Owner, gsl::not_null<const UStateTree*> StateTree, FStateTreeInstanceData& Storage);
+	explicit FStateTreeWeakExecutionContext(gsl::not_null<UObject*> Owner, gsl::not_null<const UStateTree*> StateTree, TWeakPtr<FStateTreeInstanceStorage> Storage);
 
 public:
-	/** @return true when an event can be sent */
-	bool IsValid() const;
-
 	/** @return The owner of the context */
 	TStrongObjectPtr<UObject> GetOwner() const
 	{
@@ -1027,6 +1025,17 @@ public:
 
 	/** Sends event for the StateTree. */
 	bool SendEvent(const FGameplayTag Tag, const FConstStructView Payload = FConstStructView(), const FName Origin = FName()) const;
+
+	/**
+	 * Requests transition to a state.
+	 * If called during during transition processing (e.g. from FStateTreeTaskBase::TriggerTransitions()) the transition
+	 * is attempted to be activate immediately (it can fail e.g. because of preconditions on a target state).
+	 * If called outside the transition handling, the request is buffered and handled at the beginning of next transition processing.
+	 * @param TargetState The state to transition to.
+	 * @param Priority The priority of the transition.
+	 * @param Fallback of the transition if it fails to select the target state.
+	 */
+	bool RequestTransition(FStateTreeStateHandle TargetState, EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal, const EStateTreeSelectionFallback InFallback = EStateTreeSelectionFallback::None) const;
 
 private:
 	TWeakObjectPtr<UObject> Owner;

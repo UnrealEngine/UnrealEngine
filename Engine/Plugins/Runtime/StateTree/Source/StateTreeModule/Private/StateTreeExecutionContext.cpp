@@ -369,9 +369,9 @@ bool FStateTreeExecutionContext::SetContextDataByName(const FName Name, FStateTr
 	return false;
 }
 
-FStateTreeWeakMinimalExecutionContext FStateTreeExecutionContext::GetWeakMinimalExecutionContext() const
+FStateTreeWeakExecutionContext FStateTreeExecutionContext::MakeWeakExecutionContext() const
 {
-	return FStateTreeWeakMinimalExecutionContext(GetOwner(), GetStateTree(), InstanceData);
+	return FStateTreeWeakExecutionContext(GetOwner(), GetStateTree(), InstanceData);
 }
 
 EStateTreeRunStatus FStateTreeExecutionContext::Start(const FInstancedPropertyBag* InitialParameters, int32 RandomSeed)
@@ -4927,28 +4927,21 @@ TArray<FName> FStateTreeExecutionContext::GetActiveStateNames() const
 	return Result;
 }
 
-FStateTreeWeakMinimalExecutionContext::FStateTreeWeakMinimalExecutionContext(gsl::not_null<UObject*> InOwner, gsl::not_null<const UStateTree*> InStateTree, FStateTreeInstanceData& InInstanceData)
+FStateTreeWeakExecutionContext::FStateTreeWeakExecutionContext(gsl::not_null<UObject*> InOwner, gsl::not_null<const UStateTree*> InStateTree, FStateTreeInstanceData& InInstanceData)
 	: Owner(InOwner)
 	, StateTree(InStateTree)
 	, Storage(InInstanceData.GetWeakMutableStorage())
 {
 }
 
-FStateTreeWeakMinimalExecutionContext::FStateTreeWeakMinimalExecutionContext(gsl::not_null<UObject*> InOwner, gsl::not_null<const UStateTree*> InStateTree, TWeakPtr<FStateTreeInstanceStorage> InStorage)
+FStateTreeWeakExecutionContext::FStateTreeWeakExecutionContext(gsl::not_null<UObject*> InOwner, gsl::not_null<const UStateTree*> InStateTree, TWeakPtr<FStateTreeInstanceStorage> InStorage)
 	: Owner(InOwner)
 	, StateTree(InStateTree)
 	, Storage(InStorage)
 {
 }
 
-bool FStateTreeWeakMinimalExecutionContext::IsValid() const
-{
-	TStrongObjectPtr<const UStateTree> StateTreePinned = StateTree.Pin();
-	TSharedPtr<FStateTreeInstanceStorage> InstanceStoragePinned = Storage.Pin();
-	return Owner.IsValid() && StateTreePinned && InstanceStoragePinned && StateTreePinned->IsReadyToRun() && InstanceStoragePinned->GetExecutionState().TreeRunStatus == EStateTreeRunStatus::Running;
-}
-
-bool FStateTreeWeakMinimalExecutionContext::SendEvent(const FGameplayTag Tag, const FConstStructView Payload, const FName Origin) const
+bool FStateTreeWeakExecutionContext::SendEvent(const FGameplayTag Tag, const FConstStructView Payload, const FName Origin) const
 {
 	TStrongObjectPtr<UObject> OwnerPinned = Owner.Pin();
 	TStrongObjectPtr<const UStateTree> StateTreePinned = StateTree.Pin();
@@ -4958,6 +4951,41 @@ bool FStateTreeWeakMinimalExecutionContext::SendEvent(const FGameplayTag Tag, co
 		FStateTreeMinimalExecutionContext Context(*OwnerPinned.Get(), *StateTreePinned.Get(), *StoragePinned.Get());
 		Context.SendEvent(Tag, Payload, Origin);
 		return true;
+	}
+	return false;
+}
+
+bool FStateTreeWeakExecutionContext::RequestTransition(FStateTreeStateHandle TargetState, EStateTreeTransitionPriority Priority, const EStateTreeSelectionFallback Fallback) const
+{
+	TStrongObjectPtr<UObject> OwnerPinned = Owner.Pin();
+	TStrongObjectPtr<const UStateTree> StateTreePinned = StateTree.Pin();
+	TSharedPtr<FStateTreeInstanceStorage> StoragePinned = Storage.Pin();
+	if (OwnerPinned && StateTreePinned && StoragePinned)
+	{
+		FStateTreeExecutionState& Exec = StoragePinned->GetMutableExecutionState();
+		if (Exec.ActiveFrames.Num() > 0)
+		{
+			//todo: weak should check if there is an active FStateTreeExecutionContext and use that to trigger transition directly instead of caching
+			const FStateTreeExecutionFrame* RootFrame = &Exec.ActiveFrames[0];
+
+			FStateTreeTransitionRequest Request;
+			//todo: use the StatePath for the correct source
+			Request.SourceStateTree = RootFrame->StateTree;
+			Request.SourceRootState = RootFrame->ActiveStates[0];
+			Request.SourceState = FStateTreeStateHandle();
+
+			Request.TargetState = TargetState;
+			Request.Priority = Priority;
+			Request.Fallback = Fallback;
+
+			StoragePinned->AddTransitionRequest(OwnerPinned.Get(), Request);
+
+			if (Exec.ExecutionExtension.IsValid())
+			{
+				Exec.ExecutionExtension.GetMutable().ScheduleNextTick(FStateTreeExecutionExtension::FContextParameters(*OwnerPinned.Get(), *StateTreePinned.Get(), *StoragePinned.Get()));
+			}
+			return true;
+		}
 	}
 	return false;
 }
