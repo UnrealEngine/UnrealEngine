@@ -79,7 +79,7 @@ FVector2D FOpenXRLayer::GetLeftQuadSize() const
 	}
 	return Desc.QuadSize;
 }
-TArray<FXrCompositionLayerUnion> FOpenXRLayer::CreateOpenXRLayer(FTransform InvTrackingToWorld, float WorldToMeters, XrSpace Space) const
+TArray<FXrCompositionLayerUnion> FOpenXRLayer::CreateOpenXRLayer(FTransform InvTrackingToWorld, float WorldToMeters, XrSpace Space, EOpenXRLayerCreationFlags CreationFlags) const
 {
 	TArray<FXrCompositionLayerUnion> Headers;
 
@@ -98,7 +98,14 @@ TArray<FXrCompositionLayerUnion> FOpenXRLayer::CreateOpenXRLayer(FTransform InvT
 	}
 	else if (Desc.HasShape<FEquirectLayer>())
 	{
-		CreateOpenXREquirectLayer(bIsStereo, bNoAlpha, PositionTransform, WorldToMeters, Space, Headers);
+		if(EnumHasAllFlags(CreationFlags, EOpenXRLayerCreationFlags::EquirectLayer2Supported))
+		{
+			CreateOpenXREquirect2Layer(bIsStereo, bNoAlpha, PositionTransform, WorldToMeters, Space, Headers);
+		}
+		else
+		{
+			CreateOpenXREquirectLayer(bIsStereo, bNoAlpha, PositionTransform, WorldToMeters, Space, Headers);
+		}
 	}
 
 	return Headers;
@@ -167,6 +174,71 @@ void FOpenXRLayer::CreateOpenXRQuadLayer(bool bIsStereo, bool bNoAlpha, FTransfo
 		LayerUnion.Quad.subImage.imageRect = ToXrRect(GetLeftViewportSize());
 		LayerUnion.Quad.subImage.swapchain = static_cast<FOpenXRSwapchain*>(LeftEye.Swapchain.Get())->GetHandle();
 		LayerUnion.Quad.size = ToXrExtent2D(GetLeftQuadSize() * LayerComponentScaler, WorldToMeters);
+		Headers.Add(LayerUnion);
+	}
+}
+
+void FOpenXRLayer::SetupEquirect2(FVector2D UVScale, FVector2D UVBias, FVector2D UVPosition, FVector2D UVSize, FTransform PositionTransform, float WorldToMeters, XrCompositionLayerEquirect2KHR& Equirect2) const
+{
+	const FVector2D AdjustedPosition = FVector2D(
+		(-UVBias.X + UVPosition.X) / UVScale.X, 
+		(-UVBias.Y + UVPosition.Y) / UVScale.Y);
+	const FVector2D AdjustedSize = FVector2D(UVSize.X / UVScale.X, UVSize.Y / UVScale.Y);
+
+	const float CentralHorizontalAngle = (UE_PI * 2.0f) * AdjustedSize.X;
+	const float UpperVerticalAngle = (UE_PI / 2.0f) - ((1.0f - AdjustedPosition.Y - AdjustedSize.Y) * UE_PI);
+	const float LowerVerticalAngle = (-UE_PI / 2.0f) + (AdjustedPosition.Y * UE_PI);
+
+	Equirect2.centralHorizontalAngle = CentralHorizontalAngle;
+	Equirect2.upperVerticalAngle = UpperVerticalAngle; 
+	Equirect2.lowerVerticalAngle = LowerVerticalAngle;
+	Equirect2.pose = ToXrPose(Desc.Transform * PositionTransform, WorldToMeters);
+}
+
+void FOpenXRLayer::CreateOpenXREquirect2Layer(bool bIsStereo, bool bNoAlpha, FTransform PositionTransform, float WorldToMeters, XrSpace Space, TArray<FXrCompositionLayerUnion>& Headers) const
+{
+	const FEquirectLayer& EquirectProps = Desc.GetShape<FEquirectLayer>();
+
+	XrCompositionLayerEquirect2KHR Equirect2 = { XR_TYPE_COMPOSITION_LAYER_EQUIRECT2_KHR, nullptr };
+	Equirect2.layerFlags = bNoAlpha ? 0 : XR_COMPOSITION_LAYER_UNPREMULTIPLIED_ALPHA_BIT |
+		XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
+	Equirect2.space = Space;
+	Equirect2.subImage.imageArrayIndex = 0;
+	FXrCompositionLayerUnion LayerUnion;
+
+	if (RightEye.Swapchain.IsValid())
+	{
+		const FVector2D Size = EquirectProps.RightUVRect.Max - EquirectProps.RightUVRect.Min;
+		SetupEquirect2(EquirectProps.RightScale,
+					   EquirectProps.RightBias,
+					   EquirectProps.RightUVRect.Min,
+					   Size,
+					   PositionTransform,
+					   WorldToMeters,
+					   Equirect2);
+
+		LayerUnion.Equirect2 = Equirect2;
+		LayerUnion.Equirect2.eyeVisibility = bIsStereo ? XR_EYE_VISIBILITY_RIGHT : XR_EYE_VISIBILITY_BOTH;
+		LayerUnion.Equirect2.subImage.imageRect = ToXrRect(GetRightViewportSize());
+		LayerUnion.Equirect2.subImage.swapchain = static_cast<FOpenXRSwapchain*>(RightEye.Swapchain.Get())->GetHandle();
+		Headers.Add(LayerUnion);
+	}
+
+	if (LeftEye.Swapchain.IsValid())
+	{
+		const FVector2D Size = EquirectProps.LeftUVRect.Max - EquirectProps.LeftUVRect.Min;
+		SetupEquirect2(EquirectProps.LeftScale,
+					   EquirectProps.LeftBias,
+					   EquirectProps.LeftUVRect.Min,
+					   Size,
+					   PositionTransform,
+					   WorldToMeters,
+					   Equirect2);
+
+		LayerUnion.Equirect2 = Equirect2;
+		LayerUnion.Equirect2.eyeVisibility = XR_EYE_VISIBILITY_LEFT;
+		LayerUnion.Equirect2.subImage.imageRect = ToXrRect(GetLeftViewportSize());
+		LayerUnion.Equirect2.subImage.swapchain = static_cast<FOpenXRSwapchain*>(LeftEye.Swapchain.Get())->GetHandle();
 		Headers.Add(LayerUnion);
 	}
 }

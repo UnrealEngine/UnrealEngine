@@ -142,7 +142,16 @@ union FXrCompositionLayerUnion
 	XrCompositionLayerQuad Quad;
 	XrCompositionLayerCylinderKHR Cylinder;
 	XrCompositionLayerEquirectKHR Equirect;
+	XrCompositionLayerEquirect2KHR Equirect2;
 };
+
+enum class EOpenXRLayerCreationFlags : uint32
+{
+	None = 0u,
+	EquirectLayer2Supported = (1u << 0),
+};
+
+ENUM_CLASS_FLAGS(EOpenXRLayerCreationFlags);
 
 /**
  * XrPath wrapper with convenience functions
