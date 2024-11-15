@@ -23,7 +23,7 @@ struct FPersistentLinearAllocator : public FLinearAllocator
 		GPersistentLinearAllocatorExtends.Size = (uint64)Reserved;
 	}
 };
-
+ 
 FLinearAllocator::FLinearAllocator(SIZE_T ReserveMemorySize)
 	: Reserved(ReserveMemorySize)
 {
@@ -162,6 +162,7 @@ typedef FLinearBlockAllocator FPersistentLinearAllocator;
 
 FLinearAllocator& GetPersistentLinearAllocator()
 {
-	static FPersistentLinearAllocator GPersistentLinearAllocator(UE_PERSISTENT_ALLOCATOR_RESERVE_SIZE);
+	// We have to make sure that PersistentLinearAllocator always reserves the amount of memory that's not multiple of 2 MB as it causes issues on platforms with transparent large pages
+	static FPersistentLinearAllocator GPersistentLinearAllocator(UE_PERSISTENT_ALLOCATOR_RESERVE_SIZE + 64 * 1024);
 	return GPersistentLinearAllocator;
 }
