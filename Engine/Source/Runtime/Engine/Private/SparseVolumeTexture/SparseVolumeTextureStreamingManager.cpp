@@ -24,6 +24,14 @@ DEFINE_LOG_CATEGORY(LogSparseVolumeTextureStreamingManager);
 
 DECLARE_GPU_STAT(SVTStreaming);
 
+static int32 GSVTEnabled = 1;
+static FAutoConsoleVariableRef CVarSVTEnabled(
+	TEXT("r.SparseVolumeTexture"),
+	GSVTEnabled,
+	TEXT("Whether SparseVolumeTextures are supported at all. Toggles support for streaming and rendering SVTs."),
+	ECVF_RenderThreadSafe | ECVF_ReadOnly
+);
+
 static int32 GSVTStreamingForceBlockingRequests = 0;
 static FAutoConsoleVariableRef CVarSVTStreamingForceBlockingRequests(
 	TEXT("r.SparseVolumeTexture.Streaming.ForceBlockingRequests"),
@@ -118,12 +126,6 @@ IStreamingManager& GetStreamingManager()
 	return GStreamingManager;
 }
 
-static bool DoesPlatformSupportSparseVolumeTexture(EShaderPlatform Platform)
-{
-	// There are currently no hard platform restrictions for SVT support
-	return true;
-}
-
 struct FStreamingUpdateParameters
 {
 	FStreamingManager* StreamingManager = nullptr;
@@ -155,7 +157,7 @@ void FStreamingManager::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	using namespace UE::DerivedData;
 
-	if (!DoesPlatformSupportSparseVolumeTexture(GMaxRHIShaderPlatform))
+	if (!UseSparseVolumeTextures(GMaxRHIShaderPlatform))
 	{
 		return;
 	}
@@ -172,7 +174,7 @@ void FStreamingManager::InitRHI(FRHICommandListBase& RHICmdList)
 
 void FStreamingManager::ReleaseRHI()
 {
-	if (!DoesPlatformSupportSparseVolumeTexture(GMaxRHIShaderPlatform))
+	if (!UseSparseVolumeTextures(GMaxRHIShaderPlatform))
 	{
 		return;
 	}
@@ -180,7 +182,7 @@ void FStreamingManager::ReleaseRHI()
 
 void FStreamingManager::Add_GameThread(UStreamableSparseVolumeTexture* SparseVolumeTexture)
 {
-	if (!DoesPlatformSupportSparseVolumeTexture(GMaxRHIShaderPlatform) || !SparseVolumeTexture)
+	if (!UseSparseVolumeTextures(GMaxRHIShaderPlatform) || !SparseVolumeTexture)
 	{
 		return;
 	}
@@ -223,7 +225,7 @@ void FStreamingManager::Add_GameThread(UStreamableSparseVolumeTexture* SparseVol
 
 void FStreamingManager::Remove_GameThread(UStreamableSparseVolumeTexture* SparseVolumeTexture)
 {
-	if (!DoesPlatformSupportSparseVolumeTexture(GMaxRHIShaderPlatform) || !SparseVolumeTexture)
+	if (!UseSparseVolumeTextures(GMaxRHIShaderPlatform) || !SparseVolumeTexture)
 	{
 		return;
 	}
@@ -236,7 +238,7 @@ void FStreamingManager::Remove_GameThread(UStreamableSparseVolumeTexture* Sparse
 
 void FStreamingManager::Request_GameThread(UStreamableSparseVolumeTexture* SparseVolumeTexture, uint32 StreamingInstanceKey, float FrameRate, float FrameIndex, float MipLevel, EStreamingRequestFlags Flags)
 {
-	if (!DoesPlatformSupportSparseVolumeTexture(GMaxRHIShaderPlatform) || !SparseVolumeTexture)
+	if (!UseSparseVolumeTextures(GMaxRHIShaderPlatform) || !SparseVolumeTexture)
 	{
 		return;
 	}
@@ -249,7 +251,7 @@ void FStreamingManager::Request_GameThread(UStreamableSparseVolumeTexture* Spars
 
 void FStreamingManager::Update_GameThread()
 {
-	if (!DoesPlatformSupportSparseVolumeTexture(GMaxRHIShaderPlatform))
+	if (!UseSparseVolumeTextures(GMaxRHIShaderPlatform))
 	{
 		return;
 	}
@@ -267,7 +269,7 @@ void FStreamingManager::Update_GameThread()
 void FStreamingManager::Request(UStreamableSparseVolumeTexture* SparseVolumeTexture, uint32 StreamingInstanceKey, float FrameRate, float FrameIndex, float MipLevel, EStreamingRequestFlags Flags)
 {
 	check(IsInRenderingThread());
-	if (!DoesPlatformSupportSparseVolumeTexture(GMaxRHIShaderPlatform) || !SparseVolumeTexture)
+	if (!UseSparseVolumeTextures(GMaxRHIShaderPlatform) || !SparseVolumeTexture)
 	{
 		return;
 	}
@@ -335,7 +337,7 @@ void FStreamingManager::BeginAsyncUpdate(FRDGBuilder& GraphBuilder, bool bUseAsy
 {
 	check(IsInRenderingThread());
 	check(!AsyncState.bUpdateActive);
-	if (!DoesPlatformSupportSparseVolumeTexture(GMaxRHIShaderPlatform) || StreamingInfo.IsEmpty())
+	if (!UseSparseVolumeTextures(GMaxRHIShaderPlatform) || StreamingInfo.IsEmpty())
 	{
 		return;
 	}
@@ -507,7 +509,7 @@ void FStreamingManager::BeginAsyncUpdate(FRDGBuilder& GraphBuilder, bool bUseAsy
 void FStreamingManager::EndAsyncUpdate(FRDGBuilder& GraphBuilder)
 {
 	check(IsInRenderingThread());
-	if (!DoesPlatformSupportSparseVolumeTexture(GMaxRHIShaderPlatform) || StreamingInfo.IsEmpty())
+	if (!UseSparseVolumeTextures(GMaxRHIShaderPlatform) || StreamingInfo.IsEmpty())
 	{
 		return;
 	}

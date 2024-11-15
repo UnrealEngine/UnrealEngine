@@ -1424,6 +1424,20 @@ bool DoesPlatformSupportHeterogeneousVolumes(EShaderPlatform Platform)
 		&& !IsForwardShadingEnabled(Platform);
 }
 
+bool DoesPlatformSupportSparseVolumeTextures(EShaderPlatform Platform)
+{
+	// There are currently no hard platform restrictions for SVT support, but mobile is probably out of spec at this point.
+	return IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5);
+}
+
+bool UseSparseVolumeTextures(EShaderPlatform Platform)
+{
+	static const auto CVarSparseVolumeTexture = IConsoleManager::Get().FindConsoleVariable(TEXT("r.SparseVolumeTexture"));
+	const bool bIsSVTEnabled = CVarSparseVolumeTexture && CVarSparseVolumeTexture->GetInt() != 0;
+	const bool bIsSVTSupportedOnPlatform = DoesPlatformSupportSparseVolumeTextures(Platform);
+	return bIsSVTEnabled && bIsSVTSupportedOnPlatform;
+}
+
 bool IsSingleLayerWaterDepthPrepassEnabled(const FStaticShaderPlatform Platform, const FStaticFeatureLevel FeatureLevel)
 {
 	static const auto CVarWaterSingleLayerDepthPrepass = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Water.SingleLayer.DepthPrepass"));

@@ -454,6 +454,16 @@ RENDERCORE_API bool DoesRuntimeSupportHeterogeneousVolumes(EShaderPlatform Platf
 RENDERCORE_API bool DoesPlatformSupportHeterogeneousVolumes(EShaderPlatform Platform);
 
 /**
+ * Returns true if SparseVolumeTextures are supported on the given shader platform.
+ */
+RENDERCORE_API bool DoesPlatformSupportSparseVolumeTextures(EShaderPlatform Platform);
+
+/**
+ * Returns true if SparseVolumeTextures are supported on the given shader platform and are enabled.
+ */
+RENDERCORE_API bool UseSparseVolumeTextures(EShaderPlatform Platform);
+
+/**
 *	(Non-runtime) Checks if the depth prepass for single layer water is enabled. This also depends on virtual shadow maps to be supported on the platform.
 */
 RENDERCORE_API bool IsSingleLayerWaterDepthPrepassEnabled(const FStaticShaderPlatform Platform, FStaticFeatureLevel FeatureLevel);
