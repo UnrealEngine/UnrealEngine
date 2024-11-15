@@ -59,10 +59,11 @@ namespace UE::Editor::DataStorage::Private
 
 					TArray<RowHandle> RowHandles;
 				
-					DataStorage->RunQuery(OverlayQuery, [ColorIndex, &RowHandles](const FQueryDescription&, IDirectQueryContext& Context)
+					DataStorage->RunQuery(OverlayQuery, CreateDirectQueryCallbackBinding(
+						[ColorIndex, &RowHandles](IDirectQueryContext& Context, const RowHandle*)
 					{
-						RowHandles = Context.GetRowHandles();
-					});
+						RowHandles.Append(Context.GetRowHandles());
+					}));
 
 					for (RowHandle Row : RowHandles)
 					{
@@ -111,10 +112,11 @@ namespace UE::Editor::DataStorage::Private
 
 					TArray<RowHandle> RowHandles;
 				
-					DataStorage->RunQuery(OverlayQuery, [Color, &RowHandles](const FQueryDescription&, IDirectQueryContext& Context)
+					DataStorage->RunQuery(OverlayQuery, CreateDirectQueryCallbackBinding(
+						[Color, &RowHandles](IDirectQueryContext& Context, const RowHandle*)
 					{
-						RowHandles = Context.GetRowHandles();
-					});
+						RowHandles.Append(Context.GetRowHandles());
+					}));
 
 					for (RowHandle Row : RowHandles)
 					{
@@ -152,10 +154,11 @@ namespace UE::Editor::DataStorage::Private
 
 					TArray<RowHandle> RowHandles;
 				
-					DataStorage->RunQuery(OverlayQuery, [&RowHandles](const FQueryDescription&, IDirectQueryContext& Context)
+					DataStorage->RunQuery(OverlayQuery, CreateDirectQueryCallbackBinding(
+							[&RowHandles](IDirectQueryContext& Context, const RowHandle*)
 					{
-						RowHandles = Context.GetRowHandles();
-					});
+						RowHandles.Append(Context.GetRowHandles());
+					}));
 
 					for (RowHandle Row : RowHandles)
 					{

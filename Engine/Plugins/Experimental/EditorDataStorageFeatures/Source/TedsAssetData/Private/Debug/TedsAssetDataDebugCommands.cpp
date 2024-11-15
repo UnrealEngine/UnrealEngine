@@ -265,7 +265,7 @@ namespace UE::Editor::DataStorage::Debug::Private
 				TArray<RowHandle> Rows;
 				
 				DataStorage->RunQuery(AssetQueryHandle,
-					CreateDirectQueryCallbackBinding([&Rows](const IEditorDataStorageProvider::IDirectQueryContext& Context)
+					CreateDirectQueryCallbackBinding([&Rows](const IEditorDataStorageProvider::IDirectQueryContext& Context, const RowHandle*)
 					{
 						Rows.Append(Context.GetRowHandles());
 					}));

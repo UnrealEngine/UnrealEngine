@@ -351,7 +351,7 @@ void FTedsOutlinerImpl::CreateItemsFromQuery(TArray<FSceneOutlinerTreeItemPtr>& 
 	TArray<RowHandle> Rows;
 	
 	DirectQueryCallback RowCollector = CreateDirectQueryCallbackBinding(
-		[&Rows](IDirectQueryContext& Context)
+		[&Rows](IDirectQueryContext& Context, const RowHandle*)
 		{
 			TConstArrayView<RowHandle> ContextRows = Context.GetRowHandles();
 			Rows.Append(ContextRows);
@@ -408,11 +408,11 @@ void FTedsOutlinerImpl::CreateChildren(const FSceneOutlinerTreeItemPtr& Item, TA
 	}
 
 
-	TSet<RowHandle> MatchedRowsWithParentColumn;
+	TArray<RowHandle> MatchedRowsWithParentColumn;
 	
 	// Collect all entities that are owned by our entity
 	DirectQueryCallback ChildRowCollector = CreateDirectQueryCallbackBinding(
-	[&MatchedRowsWithParentColumn] (const IDirectQueryContext& Context)
+	[&MatchedRowsWithParentColumn] (const IDirectQueryContext& Context, const RowHandle*)
 	{
 		MatchedRowsWithParentColumn.Append(Context.GetRowHandles());
 	});

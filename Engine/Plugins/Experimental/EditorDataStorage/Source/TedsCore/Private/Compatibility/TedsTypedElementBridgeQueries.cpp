@@ -80,7 +80,7 @@ void UTypedElementBridgeDataStorageFactory::CleanupTypedElementColumns(IEditorDa
 		DataStorage.RunQuery(
 			RemoveTypedElementRowHandleQuery,
 			CreateDirectQueryCallbackBinding(
-				[&Handles](IDirectQueryContext& Context)
+				[&Handles](IDirectQueryContext& Context, const RowHandle*)
 				{
 					Handles.Append(Context.GetRowHandles());
 				}));
