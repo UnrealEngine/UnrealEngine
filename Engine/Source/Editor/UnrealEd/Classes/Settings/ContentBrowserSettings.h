@@ -51,7 +51,7 @@ public:
 
 	/** Whether to append 'Content' text to displayed folder names */
 	UPROPERTY(EditAnywhere, config, Category = ContentBrowser)
-	bool bDisplayContentFolderSuffix = true;
+	bool bDisplayContentFolderSuffix = false;
 
 	/** Whether display friendly name as plugin folder names */
 	UPROPERTY(EditAnywhere, config, Category = ContentBrowser)
