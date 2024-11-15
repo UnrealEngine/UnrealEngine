@@ -108,4 +108,17 @@ namespace PCGLog::Parsing
 	}
 }
 
+namespace PCGLog::Component
+{
+	namespace Format
+	{
+		const FText ComponentAttachmentFailed = LOCTEXT("ComponentAttachmentFailed", "Failed to attach the component, check the logs.");
+	}
+	
+	void LogComponentAttachmentFailedWarning(const FPCGContext* InContext)
+	{
+		LogWarningOnGraph(Format::ComponentAttachmentFailed, InContext);
+	}
+}
+
 #undef LOCTEXT_NAMESPACE

@@ -19,6 +19,7 @@
 class FPrimitiveSceneProxy;
 class UPCGComponent;
 class UPCGManagedProceduralISMComponent;
+struct FPCGContext;
 struct FPCGSoftISMComponentDescriptor;
 
 /** Experimental instanced primitive that is not backed by CPU instance data. Instance data must be written direct to the GPU scene. */
@@ -342,5 +343,5 @@ protected:
 
 namespace PCGManagedProceduralISMComponent
 {
-	UPCGManagedProceduralISMComponent* GetOrCreateManagedProceduralISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 InSettingsUID, const FPCGProceduralISMCBuilderParameters& InParams);
+	UPCGManagedProceduralISMComponent* GetOrCreateManagedProceduralISMC(AActor* InTargetActor, UPCGComponent* InSourceComponent, uint64 InSettingsUID, const FPCGProceduralISMCBuilderParameters& InParams, FPCGContext* OptionalContext = nullptr);
 }

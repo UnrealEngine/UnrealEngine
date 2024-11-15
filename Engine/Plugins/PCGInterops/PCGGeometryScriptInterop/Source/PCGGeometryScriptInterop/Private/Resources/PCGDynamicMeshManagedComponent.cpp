@@ -132,7 +132,10 @@ UPCGDynamicMeshManagedComponent* PCGDynamicMeshManagedComponent::GetOrCreateDyna
 		TargetActor->AddInstanceComponent(DynMeshComponent);
 
 		// Mimicking Static mesh managed resources
-		DynMeshComponent->AttachToComponent(TargetActor->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::KeepRelative, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false));
+		if (!DynMeshComponent->AttachToComponent(TargetActor->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::KeepRelative, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false)))
+		{
+			PCGLog::Component::LogComponentAttachmentFailedWarning(Context);
+		}
 		
 		ExistingResource->SetComponent(DynMeshComponent);
 	}

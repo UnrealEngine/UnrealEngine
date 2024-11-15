@@ -112,7 +112,10 @@ bool FPCGSpawnSplineElement::ExecuteInternal(FPCGContext* InContext) const
 		SplineComponent->RegisterComponent();
 		TargetActor->AddInstanceComponent(SplineComponent);
 		// Spline Data apply to Spline Component is done in world coordinate, so keep world location.
-		SplineComponent->AttachToComponent(TargetActor->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::KeepRelative, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false));
+		if (!SplineComponent->AttachToComponent(TargetActor->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::KeepRelative, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false)))
+		{
+			PCGLog::Component::LogComponentAttachmentFailedWarning(InContext);
+		}
 
 		InSplineData->ApplyTo(SplineComponent);
 

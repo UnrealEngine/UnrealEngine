@@ -169,7 +169,11 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 
 			SplineComponent->RegisterComponent();
 			SplineActor->AddInstanceComponent(SplineComponent);
-			SplineComponent->AttachToComponent(SplineActor->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::KeepRelative, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false));
+
+			if (!SplineComponent->AttachToComponent(SplineActor->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::KeepRelative, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false)))
+			{
+				PCGLog::Component::LogComponentAttachmentFailedWarning(Context);
+			}
 
 			SplineData->ApplyTo(SplineComponent);
 

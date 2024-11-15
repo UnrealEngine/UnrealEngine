@@ -488,7 +488,11 @@ void FPCGAddComponentElement::AddComponents(FPCGAddComponentContext* Context,
 
 				if (USceneComponent* SceneComponent = Cast<USceneComponent>(Component))
 				{
-					SceneComponent->AttachToComponent(TargetActor->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::KeepRelative, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false));
+					if (!SceneComponent->AttachToComponent(TargetActor->GetRootComponent(), FAttachmentTransformRules(EAttachmentRule::KeepRelative, EAttachmentRule::KeepWorld, EAttachmentRule::KeepWorld, false)))
+					{
+						PCGLog::Component::LogComponentAttachmentFailedWarning(Context);
+					}
+
 					SceneComponent->SetWorldTransform(Transform);
 				}
 

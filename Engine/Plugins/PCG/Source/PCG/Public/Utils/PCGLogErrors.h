@@ -124,4 +124,9 @@ namespace PCGLog
 		PCG_API void LogInvalidCharacterInParsedStringError(const FStringView& ParsedString, const FPCGContext* InContext = nullptr);
 		PCG_API void LogInvalidExpressionInParsedStringError(const FStringView& ParsedString, const FPCGContext* InContext = nullptr);
 	}
+
+	namespace Component
+	{
+		PCG_API void LogComponentAttachmentFailedWarning(const FPCGContext* InContext = nullptr);
+	}
 }
