@@ -2863,7 +2863,6 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickTasks(const float DeltaTime)
 						bShouldTickTasks = false;
 					}
 				}
-				ensureMsgf(bTaskTicked, TEXT("ShouldTickTasks is true but no tasks were tick for State: '%s' inside theStateTree %s."), *State.Name.ToString(), *CurrentStateTree->GetPathName());
 			}
 
 			NumTotalEnabledTasks += State.EnabledTasksNum;
