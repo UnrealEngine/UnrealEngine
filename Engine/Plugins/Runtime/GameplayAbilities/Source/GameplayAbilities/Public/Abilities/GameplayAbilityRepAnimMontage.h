@@ -46,6 +46,10 @@ struct GAMEPLAYABILITIES_API FGameplayAbilityRepAnimMontage
 	UPROPERTY(NotReplicated)
 	float BlendOutTime;
 
+	/** Fractional loop count for non-montages */
+	UPROPERTY()
+	float PlayCount;
+
 	/** NextSectionID */
 	UPROPERTY()
 	uint8 NextSectionID;
@@ -84,6 +88,7 @@ struct GAMEPLAYABILITIES_API FGameplayAbilityRepAnimMontage
 	Position(0.f),
 	BlendTime(0.f),
 	BlendOutTime(0.f),
+	PlayCount(0.f),
 	NextSectionID(0),
 	PlayInstanceId(0),
 	bRepPosition(true),

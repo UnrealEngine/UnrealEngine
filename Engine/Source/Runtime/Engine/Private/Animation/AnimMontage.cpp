@@ -2996,6 +2996,58 @@ UAnimMontage* UAnimMontage::CreateSlotAnimationAsDynamicMontage(UAnimSequenceBas
 	return CreateSlotAnimationAsDynamicMontage_WithBlendSettings(Asset, SlotNodeName, BlendInSettings, BlendOutSettings, InPlayRate, LoopCount, BlendOutTriggerTime);
 }
 
+UAnimMontage* UAnimMontage::CreateSlotAnimationAsDynamicMontage_WithFractionalLoops(UAnimSequenceBase* Asset, FName SlotNodeName, float BlendInTime, float BlendOutTime, float LoopCount, float BlendOutTriggerTime)
+{
+	if (!ensure(LoopCount > 0.0))
+	{
+		return nullptr;
+	}
+
+	UAnimMontage* BaseMontage = CreateSlotAnimationAsDynamicMontage(Asset, SlotNodeName, BlendInTime, BlendOutTime, 1.0f, 1, BlendOutTriggerTime);
+	if (BaseMontage == nullptr)
+	{
+		return nullptr;
+	}
+
+	if (LoopCount == 1.0)
+	{
+		return BaseMontage;
+	}
+
+	FSlotAnimationTrack& SlotTrack = BaseMontage->SlotAnimTracks[0];
+	FAnimSegment& OriginalSegment = SlotTrack.AnimTrack.AnimSegments[0];
+
+	FCompositeSection& Section = BaseMontage->CompositeSections[0];
+	Section.Link(Asset, 0.0);
+
+	if (LoopCount < 1.0)
+	{
+		// Need to shorten the existing segment
+		OriginalSegment.AnimEndTime = Asset->GetPlayLength() * LoopCount;
+	}
+	else
+	{
+		int32 NumFullLoops = FMath::IsFinite(LoopCount) ? static_cast<int32>(LoopCount) : MAX_int32;
+		float FractionalLoop = LoopCount - NumFullLoops;
+
+		// Need to lengthen the existing segment
+		OriginalSegment.LoopingCount = NumFullLoops;
+
+		// Need to add a new fractional segment onto the end of the montage
+		FAnimSegment& NewSegment = SlotTrack.AnimTrack.AnimSegments.AddDefaulted_GetRef();
+		NewSegment.SetAnimReference(Asset, true);
+
+		NewSegment.StartPos = Asset->GetPlayLength() * NumFullLoops;
+		NewSegment.AnimEndTime = Asset->GetPlayLength() * FractionalLoop;
+	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	BaseMontage->SequenceLength = Asset->GetPlayLength() * LoopCount;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	return BaseMontage;
+}
+
 UAnimMontage* UAnimMontage::CreateSlotAnimationAsDynamicMontage_WithBlendSettings(UAnimSequenceBase* Asset, FName SlotNodeName, const FMontageBlendSettings& BlendInSettings, const FMontageBlendSettings& BlendOutSettings, float InPlayRate, int32 LoopCount, float InBlendOutTriggerTime)
 {
 	// create temporary montage and play

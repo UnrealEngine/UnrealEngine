@@ -2990,6 +2990,11 @@ void UAbilitySystemComponent::ClearDebugInstantEffects()
 
 float UAbilitySystemComponent::PlayMontage(UGameplayAbility* InAnimatingAbility, FGameplayAbilityActivationInfo ActivationInfo, UAnimMontage* NewAnimMontage, float InPlayRate, FName StartSectionName, float StartTimeSeconds)
 {
+	return PlayMontageInternal(InAnimatingAbility, ActivationInfo, NewAnimMontage, InPlayRate, StartSectionName, StartTimeSeconds, [](FGameplayAbilityRepAnimMontage&){});
+}
+
+float UAbilitySystemComponent::PlayMontageInternal(UGameplayAbility* InAnimatingAbility, FGameplayAbilityActivationInfo ActivationInfo, UAnimMontage* NewAnimMontage, float InPlayRate, FName StartSectionName, float StartTimeSeconds, TFunctionRef<void(FGameplayAbilityRepAnimMontage&)> MutateRepAnimMontageFunction)
+{
 	float Duration = -1.f;
 
 	UAnimInstance* AnimInstance = AbilityActorInfo.IsValid() ? AbilityActorInfo->GetAnimInstance() : nullptr;
@@ -3058,6 +3063,9 @@ float UAbilitySystemComponent::PlayMontage(UGameplayAbility* InAnimatingAbility,
 					MutableRepAnimMontageInfo.SlotName = NewAnimMontage->SlotAnimTracks[0].SlotName;
 					MutableRepAnimMontageInfo.BlendOutTime = NewAnimMontage->GetDefaultBlendInTime();
 				}
+
+				// Give the caller the opportunity to modify the rep info for this montage, used by "slot animation as dynamic montage" to replicate play count parameter
+				MutateRepAnimMontageFunction(MutableRepAnimMontageInfo);
 
 				// Update parameters that change during Montage life time.
 				AnimMontage_UpdateReplicatedData();
@@ -3282,12 +3290,26 @@ void UAbilitySystemComponent::OnRep_ReplicatedAnimMontage()
 				}
 				else
 				{
-					PlaySlotAnimationAsDynamicMontageSimulated(
-						ConstRepAnimMontageInfo.Animation,
-						ConstRepAnimMontageInfo.SlotName,
-						ConstRepAnimMontageInfo.BlendTime,
-						ConstRepAnimMontageInfo.BlendOutTime,
-						ConstRepAnimMontageInfo.PlayRate);
+					if (ConstRepAnimMontageInfo.PlayCount == 1.0f)
+					{
+						PlaySlotAnimationAsDynamicMontageSimulated(
+							ConstRepAnimMontageInfo.Animation,
+							ConstRepAnimMontageInfo.SlotName,
+							ConstRepAnimMontageInfo.BlendTime,
+							ConstRepAnimMontageInfo.BlendOutTime,
+							ConstRepAnimMontageInfo.PlayRate);
+					}
+					else
+					{
+						PlaySlotAnimationAsDynamicMontage_WithFractionalLoopsSimulated(
+							ConstRepAnimMontageInfo.Animation,
+							ConstRepAnimMontageInfo.SlotName,
+							ConstRepAnimMontageInfo.BlendTime,
+							ConstRepAnimMontageInfo.BlendOutTime,
+							ConstRepAnimMontageInfo.PlayRate,
+							ConstRepAnimMontageInfo.PlayCount
+						);
+					}
 				}
 			}
 
@@ -3651,6 +3673,23 @@ UAnimMontage* UAbilitySystemComponent::PlaySlotAnimationAsDynamicMontageSimulate
 {
 	UAnimMontage* DynamicMontage = UAnimMontage::CreateSlotAnimationAsDynamicMontage(AnimAsset, SlotName, BlendInTime, BlendOutTime, InPlayRate, 1, -1.0f, 0.0f);
 	PlayMontageSimulated(DynamicMontage, InPlayRate, NAME_None);
+	return DynamicMontage;
+}
+
+UAnimMontage* UAbilitySystemComponent::PlaySlotAnimationAsDynamicMontage_WithFractionalLoopsSimulated(UAnimSequenceBase* AnimAsset, FName SlotName, float BlendInTime, float BlendOutTime, float InPlayRate, float PlayCount)
+{
+	UAnimMontage* DynamicMontage = UAnimMontage::CreateSlotAnimationAsDynamicMontage_WithFractionalLoops(AnimAsset, SlotName, BlendInTime, BlendOutTime, PlayCount);
+	PlayMontageSimulated(DynamicMontage, InPlayRate, NAME_None);
+	return DynamicMontage;
+}
+
+UAnimMontage* UAbilitySystemComponent::PlaySlotAnimationAsDynamicMontage_WithFractionalLoops(UGameplayAbility* AnimatingAbility, FGameplayAbilityActivationInfo ActivationInfo, UAnimSequenceBase* AnimAsset, FName SlotName, float BlendInTime, float BlendOutTime, float InPlayRate, float StartTimeSeconds, float PlayCount)
+{
+	UAnimMontage* DynamicMontage = UAnimMontage::CreateSlotAnimationAsDynamicMontage_WithFractionalLoops(AnimAsset, SlotName, BlendInTime, BlendOutTime, PlayCount);
+	PlayMontageInternal(AnimatingAbility, ActivationInfo, DynamicMontage, InPlayRate, NAME_None, StartTimeSeconds, [PlayCount](FGameplayAbilityRepAnimMontage& MutableRepAnimMontageInfo)
+		{
+			MutableRepAnimMontageInfo.PlayCount = PlayCount;
+		});
 	return DynamicMontage;
 }
 
