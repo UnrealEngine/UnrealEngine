@@ -641,7 +641,7 @@ void FPrimitiveSceneInfo::CacheMeshDrawCommands(FScene* Scene, TArrayView<FPrimi
 	bool bAnyLooseParameterBuffers = false;
 	if (GMeshDrawCommandsCacheMultithreaded && FApp::ShouldUseThreadingForPerformance())
 	{
-		TArray<FCachedPassMeshDrawListContextDeferred, SceneRenderingAllocator> DrawListContexts;
+		TArray<FCachedPassMeshDrawListContextDeferred> DrawListContexts;
 		DrawListContexts.Reserve(NumBatches);
 		for(int32 ContextIndex = 0; ContextIndex < NumBatches; ++ContextIndex)
 		{
