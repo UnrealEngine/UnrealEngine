@@ -36,7 +36,7 @@ namespace ChaosTest {
 		InParticles.InvM(RigidBodyIndex) = 1.0;
 		InParticles.I(RigidBodyIndex) = TVec3<FRealSingle>(1, 1, 1);
 		InParticles.InvI(RigidBodyIndex) = TVec3<FRealSingle>(1, 1, 1);
-		InParticles.SetGeometry(RigidBodyIndex, MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), Scale));
+		InParticles.SetGeometry(RigidBodyIndex, MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), Scale));
 		InParticles.SetObjectState(RigidBodyIndex, EObjectStateType::Dynamic);
 
 		return RigidBodyIndex;
@@ -242,7 +242,7 @@ namespace ChaosTest {
 		Particle->I() = TVec3<FRealSingle>(ScaleSq / 6.0);
 		Particle->InvI() = TVec3<FRealSingle>(6.0 / ScaleSq);
 
-		Particle->SetGeometry(MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), Scale.X / 2.0));
+		Particle->SetGeometry(MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), Scale.X / 2.0));
 
 		int32 CollisionIndex = 0;
 		Particle->CollisionParticlesInitIfNeeded();

@@ -80,9 +80,9 @@ namespace ChaosTest
 	{
 
 		TArray<FSpherePtr> OriginalSpheres;
-		OriginalSpheres.Add(FSpherePtr(new TSphere<FReal, 3>(FVec3(), 1)));
-		OriginalSpheres.Add(FSpherePtr(new TSphere<FReal, 3>(FVec3(), 2)));
-		OriginalSpheres.Add(FSpherePtr(new TSphere<FReal, 3>(FVec3(), 3)));
+		OriginalSpheres.Add(FSpherePtr(new Chaos::FSphere(FVec3(), 1)));
+		OriginalSpheres.Add(FSpherePtr(new Chaos::FSphere(FVec3(), 2)));
+		OriginalSpheres.Add(FSpherePtr(new Chaos::FSphere(FVec3(), 3)));
 
 		TArray<uint8> Data;
 		{
@@ -103,7 +103,7 @@ namespace ChaosTest
 
 			for (int32 Idx = 0; Idx < SerializedSpheres.Num(); ++Idx)
 			{
-				EXPECT_TRUE(SerializedSpheres[Idx]->GetRadius() == OriginalSpheres[Idx]->GetRadius());
+				EXPECT_TRUE(SerializedSpheres[Idx]->GetRadiusf() == OriginalSpheres[Idx]->GetRadiusf());
 			}
 		}
 	}
@@ -111,10 +111,10 @@ namespace ChaosTest
 	void SharedObjectsSerialization()
 	{
 		TArray<FSpherePtr> OriginalSpheres;
-		FSpherePtr Sphere(new TSphere<FReal, 3>(FVec3(0), 1));
+		FSpherePtr Sphere(new Chaos::FSphere(FVec3(0), 1));
 		OriginalSpheres.Add(Sphere);
 		OriginalSpheres.Add(Sphere);
-		TSerializablePtr<TSphere<FReal, 3>> SerializableSphere(Sphere);
+		TSerializablePtr<Chaos::FSphere> SerializableSphere(Sphere);
 
 		TArray<uint8> Data;
 		{
@@ -127,7 +127,7 @@ namespace ChaosTest
 		
 		{
 			TArray<FSpherePtr> SerializedSpheres;
-			TSerializablePtr<TSphere<FReal, 3>> SerializedSphere;
+			TSerializablePtr<Chaos::FSphere> SerializedSphere;
 			{
 				FMemoryReader Ar(Data);
 				FChaosArchive Reader(Ar);
@@ -140,7 +140,7 @@ namespace ChaosTest
 
 				for (int32 Idx = 0; Idx < SerializedSpheres.Num(); ++Idx)
 				{
-					EXPECT_TRUE(SerializedSpheres[Idx]->GetRadius() == OriginalSpheres[Idx]->GetRadius());
+					EXPECT_TRUE(SerializedSpheres[Idx]->GetRadiusf() == OriginalSpheres[Idx]->GetRadiusf());
 				}
 
 				EXPECT_EQ(SerializedSpheres[0].GetReference(), SerializedSpheres[1].GetReference());
@@ -153,8 +153,8 @@ namespace ChaosTest
 	void GraphSerialization()
 	{
 		TArray<Chaos::FImplicitObjectPtr> OriginalSpheres;
-		OriginalSpheres.Emplace(new TSphere<FReal, 3>{ FVec3(1,2,3), 1 });
-		OriginalSpheres.Emplace(new TSphere<FReal, 3>{ FVec3(1,2,3), 2 });
+		OriginalSpheres.Emplace(new Chaos::FSphere{ FVec3(1,2,3), 1 });
+		OriginalSpheres.Emplace(new Chaos::FSphere{ FVec3(1,2,3), 2 });
 
 		TArray<Chaos::FImplicitObjectPtr> OriginalChildren;
 		OriginalChildren.Emplace(new TImplicitObjectTransformed<FReal, 3>(OriginalSpheres[0], FRigidTransform3::Identity));
@@ -198,8 +198,8 @@ namespace ChaosTest
 	void ObjectUnionSerialization()
 	{
 		TArray<Chaos::FImplicitObjectPtr> OriginalSpheres;
-		OriginalSpheres.Emplace(new TSphere<FReal, 3>(FVec3(1, 2, 3), 1));
-		OriginalSpheres.Emplace(new TSphere<FReal, 3>(FVec3(1, 2, 3), 2));
+		OriginalSpheres.Emplace(new Chaos::FSphere(FVec3(1, 2, 3), 1));
+		OriginalSpheres.Emplace(new Chaos::FSphere(FVec3(1, 2, 3), 2));
 
 		TArray<Chaos::FImplicitObjectPtr> OriginalChildren;
 		OriginalChildren.Emplace(new TImplicitObjectTransformed<FReal, 3>(OriginalSpheres[0], FRigidTransform3::Identity));
@@ -249,8 +249,8 @@ namespace ChaosTest
 	void ParticleSerialization()
 	{
 		TArray<Chaos::FImplicitObjectPtr> OriginalSpheres;
-		OriginalSpheres.Emplace(new TSphere<FReal, 3>(FVec3(1, 2, 3), 1));
-		OriginalSpheres.Emplace(new TSphere<FReal, 3>(FVec3(1, 2, 3), 2));
+		OriginalSpheres.Emplace(new Chaos::FSphere(FVec3(1, 2, 3), 1));
+		OriginalSpheres.Emplace(new Chaos::FSphere(FVec3(1, 2, 3), 2));
 
 		{
 			FGeometryParticles OriginalParticles;
@@ -329,8 +329,8 @@ namespace ChaosTest
 		TArray<uint8> Data;
 		{
 			TArray<FImplicitObjectPtr> OriginalSpheres;
-			OriginalSpheres.Emplace(new TSphere<FReal, 3>(FVec3(0, 0, 0), 1));
-			OriginalSpheres.Emplace(new TSphere<FReal, 3>(FVec3(0, 0, 0), 2));
+			OriginalSpheres.Emplace(new Chaos::FSphere(FVec3(0, 0, 0), 1));
+			OriginalSpheres.Emplace(new Chaos::FSphere(FVec3(0, 0, 0), 2));
 
 			FGeometryParticles OriginalParticles;
 			OriginalParticles.AddParticles(2);
@@ -424,9 +424,9 @@ namespace ChaosTest
 	{
 		TArray<uint8> Data;
 		TArray<FImplicitObjectPtr> Spheres;
-		Spheres.Emplace(new TSphere<FReal, 3>(FVec3(0, 0, 0), 1));
-		Spheres.Emplace(new TSphere<FReal, 3>(FVec3(0, 0, 0), 1));
-		Spheres.Emplace(new TSphere<FReal, 3>(FVec3(0, 0, 0), 1));
+		Spheres.Emplace(new Chaos::FSphere(FVec3(0, 0, 0), 1));
+		Spheres.Emplace(new Chaos::FSphere(FVec3(0, 0, 0), 1));
+		Spheres.Emplace(new Chaos::FSphere(FVec3(0, 0, 0), 1));
 
 		FGeometryParticles Particles;
 		Particles.AddParticles(3);

@@ -31,21 +31,21 @@ namespace Chaos
 		    : FImplicitObject(EImplicitObject::FiniteConvex, ImplicitObjectType::Capsule)
 			, MSegment(x1, x2)
 		{
-			SetRadius(Radius);
+			SetRadius(static_cast<FRealSingle>(Radius));
 		}
 
 		FCapsule(const FCapsule& Other)
 		    : FImplicitObject(EImplicitObject::FiniteConvex, ImplicitObjectType::Capsule)
 			, MSegment(Other.MSegment)
 		{
-			SetRadius(Other.GetRadius());
+			SetRadius(Other.GetRadiusf());
 		}
 
 		FCapsule(FCapsule&& Other)
 		    : FImplicitObject(EImplicitObject::FiniteConvex, ImplicitObjectType::Capsule)
 			, MSegment(MoveTemp(Other.MSegment))
 		{
-			SetRadius(Other.GetRadius());
+			SetRadius(Other.GetRadiusf());
 		}
 
 		FCapsule& operator=(FCapsule&& InSteal)
@@ -56,7 +56,7 @@ namespace Chaos
 			this->bHasBoundingBox = InSteal.bHasBoundingBox;
 
 			MSegment = MoveTemp(InSteal.MSegment);
-			SetRadius(InSteal.GetRadius());
+			SetRadius(InSteal.GetRadiusf());
 
 			return *this;
 		}
@@ -72,7 +72,13 @@ namespace Chaos
 			return FCapsule(X1, X2, Radius);
 		}
 
+		UE_DEPRECATED(5.6, "Please Use GetRadiusf instead.")
 		virtual FReal GetRadius() const override
+		{
+			return static_cast<FReal>(Margin);
+		}
+
+		virtual FRealSingle GetRadiusf() const override
 		{
 			return Margin;
 		}
@@ -109,27 +115,28 @@ namespace Chaos
 
 		virtual FReal PhiWithNormal(const FVec3& x, FVec3& Normal) const override
 		{
-			auto Dot = FMath::Clamp(FVec3::DotProduct(x - GetX1(), GetAxis()), (FReal)0., GetHeight());
-			FVec3 ProjectedPoint = Dot * GetAxis() + GetX1();
-			Normal = x - ProjectedPoint;
-			return Normal.SafeNormalize() - GetRadius();
+			FVec3 xf = x;
+			FRealSingle Dot = FMath::Clamp(FVec3f::DotProduct(xf - GetX1f(), GetAxisf()), 0.0f, GetHeightf());
+			FVec3f ProjectedPoint = Dot * GetAxisf() + GetX1f();
+			Normal = xf - ProjectedPoint;
+			return Normal.SafeNormalize() - GetRadiusf();
 		}
 
 		virtual const FAABB3 BoundingBox() const override
 		{
-			FAABB3 Box = MSegment.BoundingBox();
-			Box.Thicken(GetRadius());
+			FAABB3 Box = FAABB3(MSegment.BoundingBox());
+			Box.Thicken(GetRadiusf());
 			return Box;
 		}
 
 		virtual FAABB3 CalculateTransformedBounds(const FRigidTransform3& Transform) const override
 		{
-			const FVec3 X1 = Transform.TransformPositionNoScale(MSegment.GetX1());
-			const FVec3 X2 = Transform.TransformPositionNoScale(MSegment.GetX2());
+			const FVec3 X1 = Transform.TransformPositionNoScale(FVec3(MSegment.GetX1()));
+			const FVec3 X2 = Transform.TransformPositionNoScale(FVec3(MSegment.GetX2()));
 			const FVec3 MinSegment = X1.ComponentwiseMin(X2);
 			const FVec3 MaxSegment = X1.ComponentwiseMax(X2);
 
-			const FVec3 RadiusV = FVec3(GetRadius());
+			const FVec3 RadiusV = FVec3(GetRadiusf());
 			return FAABB3(MinSegment - RadiusV, MaxSegment + RadiusV);
 		}
 
@@ -307,8 +314,8 @@ namespace Chaos
 			if (bCheckCaps)
 			{
 				//can avoid some work here, but good enough for now
-				TSphere<FReal, 3> X1Sphere(X1, MRadius);
-				TSphere<FReal, 3> X2Sphere(X2, MRadius);
+				FSphere X1Sphere(X1, MRadius);
+				FSphere X2Sphere(X2, MRadius);
 
 				FReal Time1, Time2;
 				FVec3 Position1, Position2;
@@ -354,15 +361,26 @@ namespace Chaos
 
 		virtual bool Raycast(const FVec3& StartPoint, const FVec3& Dir, const FReal Length, const FReal Thickness, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex) const override
 		{
-			return RaycastFast(GetRadius(), GetHeight(), GetAxis(), GetX1(), GetX2(), StartPoint, Dir, Length, Thickness, OutTime, OutPosition, OutNormal, OutFaceIndex);
+			return RaycastFast(GetRadiusf(), GetHeightf(), GetAxis(), GetX1f(), GetX2f(), StartPoint, Dir, Length, Thickness, OutTime, OutPosition, OutNormal, OutFaceIndex);
 		}
 
 		FORCEINLINE FVec3 Support(const FVec3& Direction, const FReal Thickness, int32& VertexIndex) const
 		{
-			return MSegment.Support(Direction, GetRadius() + Thickness, VertexIndex);
+			return MSegment.Support(FVec3f(Direction), GetRadiusf() + FRealSingle(Thickness), VertexIndex);
+		}
+
+		FORCEINLINE FVec3f Supportf(const FVec3f& Direction, const FRealSingle Thickness, int32& VertexIndex) const
+		{
+			return MSegment.Support(Direction, GetRadiusf() + Thickness, VertexIndex);
 		}
 
 		FORCEINLINE FVec3 SupportCore(const FVec3& Direction, const FReal InMargin, FReal* OutSupportDelta, int32& VertexIndex) const
+		{
+			// NOTE: Ignores InMargin, assumes Radius
+			return MSegment.SupportCore(FVec3f(Direction), VertexIndex);
+		}
+
+		FORCEINLINE FVec3f SupportCore(const FVec3f& Direction, const FRealSingle InMargin, FRealSingle* OutSupportDelta, int32& VertexIndex) const
 		{
 			// NOTE: Ignores InMargin, assumes Radius
 			return MSegment.SupportCore(Direction, VertexIndex);
@@ -383,7 +401,13 @@ namespace Chaos
 		{
 			// NOTE: Ignores InMargin, assumes Radius
 			// Note: Scaling the direction vector like this, might not seem quite right, but works due to the commutativity of the single dot product that follows
-			return SupportCore(Scale * Direction, GetMargin(), OutSupportDelta, VertexIndex) * Scale;
+			FRealSingle SupportDeltaSingle;
+			const FVec3 Result = SupportCore(Scale * Direction, GetMarginf(), &SupportDeltaSingle, VertexIndex) * Scale;
+			if (OutSupportDelta)
+			{
+				*OutSupportDelta = SupportDeltaSingle;
+			}
+			return Result;
 		}
 
 		FORCEINLINE void SerializeImp(FArchive& Ar)
@@ -393,7 +417,7 @@ namespace Chaos
 			MSegment.Serialize(Ar);
 
 			// Radius is now stored in the base class Margin
-			FRealSingle ArRadius = (FRealSingle)GetRadius(); // LWC_TODO : potential precision loss, to be changed when we can serialize FReal as double
+			FRealSingle ArRadius = GetRadiusf();
 			Ar << ArRadius;
 			SetRadius(ArRadius);
 			
@@ -419,7 +443,7 @@ namespace Chaos
 
 		virtual FString ToString() const override
 		{
-			return FString::Printf(TEXT("Capsule: Height: %f Radius: %f"), GetHeight(), GetRadius());
+			return FString::Printf(TEXT("Capsule: Height: %f Radius: %f"), GetHeightf(), GetRadiusf());
 		}
 		
 		virtual Chaos::FImplicitObjectPtr CopyGeometry() const override
@@ -429,33 +453,45 @@ namespace Chaos
 
 		virtual Chaos::FImplicitObjectPtr CopyGeometryWithScale(const FVec3& Scale) const override
 		{
-			return  Chaos::FImplicitObjectPtr(new FCapsule(GetX1() * Scale, GetX2() * Scale, GetRadius() * Scale.Min()));
+			return  Chaos::FImplicitObjectPtr(new FCapsule(GetX1f() * Scale, GetX2f() * Scale, GetRadiusf() * Scale.Min()));
 		}
 
-		FReal GetHeight() const { return MSegment.GetLength(); }
+		UE_DEPRECATED(5.6, "Use GetHeightf instead")
+		FReal GetHeight() const { return FReal(MSegment.GetLength()); }
+		FRealSingle GetHeightf() const { return MSegment.GetLength(); }
 		/** Returns the bottommost point on the capsule. */
-		const FVec3 GetOrigin() const { return GetX1() + GetAxis() * -GetRadius(); }
+		UE_DEPRECATED(5.6, "Use GetOriginf instead")
+		const FVec3 GetOrigin() const { return GetX1f() + GetAxisf() * -GetRadiusf(); }
+		const FVec3f GetOriginf() const { return GetX1f() + GetAxisf() * -GetRadiusf(); }
 		/** Returns the topmost point on the capsule. */
-		const FVec3 GetInsertion() const { return GetX1() + GetAxis() * (GetHeight() + GetRadius()); }
+		const FVec3f GetInsertion() const { return GetX1f() + GetAxisf() * (GetHeightf() + GetRadiusf()); }
+		UE_DEPRECATED(5.6, "Use GetCenterf instead")
 		FVec3 GetCenter() const { return MSegment.GetCenter(); }
+		FVec3f GetCenterf() const { return MSegment.GetCenter(); }
 		/** Returns the centroid (center of mass). */
-		FVec3 GetCenterOfMass() const { return GetCenter(); }
-		const FVec3& GetAxis() const { return MSegment.GetAxis(); }
-		const FVec3& GetX1() const { return MSegment.GetX1(); }
+		FVec3 GetCenterOfMass() const { return GetCenterf(); }
+		FVec3f GetCenterOfMassf() const { return GetCenterf(); }
+		const FVec3 GetAxis() const { return MSegment.GetAxis(); }
+		UE_DEPRECATED(5.6, "Use GetX1f instead")
+		const FVec3 GetX1() const { return MSegment.GetX1(); }
+		UE_DEPRECATED(5.6, "Use GetX2f instead")
 		FVec3 GetX2() const { return MSegment.GetX2(); }
-		TSegment<FReal> GetSegment() const { return TSegment<FReal>(GetX1(), GetX2()); }
+		const FVec3f GetAxisf() const { return MSegment.GetAxis(); }
+		const FVec3f GetX1f() const { return MSegment.GetX1(); }
+		FVec3f GetX2f() const { return MSegment.GetX2(); }
+		TSegment<FReal> GetSegment() const { return TSegment<FReal>(GetX1f(), GetX2f()); }
 
-		FReal GetArea() const { return GetArea(GetHeight(), GetRadius()); }
+		FReal GetArea() const { return GetArea(GetHeightf(), GetRadiusf()); }
 		static FReal GetArea(const FReal Height, const FReal Radius)
 		{
 			static const FReal PI2 = 2.f * UE_PI;
 			return PI2 * Radius * (Height + 2.f * Radius); 
 		}
 
-		FReal GetVolume() const { return GetVolume(GetHeight(), GetRadius()); }
+		FReal GetVolume() const { return GetVolume(GetHeightf(), GetRadiusf()); }
 		static FReal GetVolume(const FReal Height, const FReal Radius) { static const FReal FourThirds = 4.0f / 3.0f; return UE_PI * Radius * Radius * (Height + FourThirds * Radius); }
 
-		FMatrix33 GetInertiaTensor(const FReal Mass) const { return GetInertiaTensor(Mass, GetHeight(), GetRadius()); }
+		FMatrix33 GetInertiaTensor(const FReal Mass) const { return GetInertiaTensor(Mass, GetHeightf(), GetRadiusf()); }
 		static FMatrix33 GetInertiaTensor(const FReal Mass, const FReal Height, const FReal Radius)
 		{
 			// https://www.wolframalpha.com/input/?i=capsule&assumption=%7B%22C%22,+%22capsule%22%7D+-%3E+%7B%22Solid%22%7D
@@ -482,13 +518,13 @@ namespace Chaos
 
 		virtual uint32 GetTypeHash() const override
 		{
-			return HashCombine(UE::Math::GetTypeHash(GetX1()), UE::Math::GetTypeHash(GetAxis()));
+			return HashCombine(UE::Math::GetTypeHash(GetX1f()), UE::Math::GetTypeHash(GetAxis()));
 		}
 
 		FVec3 GetClosestEdgePosition(int32 PlaneIndexHint, const FVec3& Position) const
 		{
-			FVec3 P0 = GetX1();
-			FVec3 P1 = GetX2();
+			FVec3 P0 = GetX1f();
+			FVec3 P1 = GetX2f();
 			const FVec3 EdgePosition = FMath::ClosestPointOnLine(P0, P1, Position);
 			return EdgePosition;
 		}
@@ -520,9 +556,9 @@ namespace Chaos
 			switch (VertexIndex)
 			{
 			case 0:
-				Result = GetX1(); break;
+				Result = GetX1f(); break;
 			case 1:
-				Result = GetX2(); break;
+				Result = GetX2f(); break;
 			}
 
 			return Result;
@@ -590,28 +626,28 @@ namespace Chaos
 #endif // #if INTEL_ISPC
 
 	private:
-		void SetRadius(FReal InRadius) { SetMargin(InRadius); }
+		void SetRadius(FRealSingle InRadius) { SetMargin(InRadius); }
 
-		TSegment<FReal> MSegment;
+		TSegment<FRealSingle> MSegment;
 	};
 
 	struct FCapsuleSpecializeSamplingHelper
 	{
 		static FORCEINLINE void ComputeSamplePoints(TArray<FVec3>& Points, const FCapsule& Capsule, const int32 NumPoints)
 		{
-			if (NumPoints <= 1 || Capsule.GetRadius() <= UE_SMALL_NUMBER)
+			if (NumPoints <= 1 || Capsule.GetRadiusf() <= UE_SMALL_NUMBER)
 			{
 				const int32 Offset = Points.Num();
-				if (Capsule.GetHeight() <= UE_SMALL_NUMBER)
+				if (Capsule.GetHeightf() <= UE_SMALL_NUMBER)
 				{
 					Points.SetNumUninitialized(Offset + 1);
-					Points[Offset] = Capsule.GetCenter();
+					Points[Offset] = Capsule.GetCenterf();
 				}
 				else
 				{
 					Points.SetNumUninitialized(Offset + 3);
-					Points[0] = Capsule.GetOrigin();
-					Points[1] = Capsule.GetCenter();
+					Points[0] = Capsule.GetOriginf();
+					Points[1] = Capsule.GetCenterf();
 					Points[2] = Capsule.GetInsertion();
 				}
 				return;
@@ -620,7 +656,7 @@ namespace Chaos
 		}
 
 		static FORCEINLINE void ComputeGoldenSpiralPoints(TArray<FVec3>& Points, const FCapsule& Capsule, const int32 NumPoints)
-		{ ComputeGoldenSpiralPoints(Points, Capsule.GetOrigin(), Capsule.GetAxis(), Capsule.GetHeight(), Capsule.GetRadius(), NumPoints); }
+		{ ComputeGoldenSpiralPoints(Points, Capsule.GetOriginf(), Capsule.GetAxisf(), Capsule.GetHeightf(), Capsule.GetRadiusf(), NumPoints); }
 
 		static FORCEINLINE void ComputeGoldenSpiralPoints(
 		    TArray<FVec3>& Points,
@@ -658,10 +694,10 @@ namespace Chaos
 			{
 				// Points vary in Z: [-Radius-HalfHeight, -HalfHeight]
 				TSphereSpecializeSamplingHelper<FReal, 3>::ComputeBottomHalfSemiSphere(
-				    Points, TSphere<FReal, 3>(FVec3(0, 0, -HalfHeight), Radius), NumPointsEndCap, Points.Num());
+				    Points, FSphere(FVec3(0, 0, -HalfHeight), Radius), NumPointsEndCap, Points.Num());
 #if 0
 				{
-					TSphere<FReal, 3> Sphere(FVec3(0, 0, -HalfHeight), Radius);
+					FSphere Sphere(FVec3(0, 0, -HalfHeight), Radius);
 					for(int32 i=Offset; i < Points.Num(); i++)
 					{
 						const FVec3& Pt = Points[i];
@@ -688,10 +724,10 @@ namespace Chaos
 #endif
 				// Points vary in Z: [HalfHeight, HalfHeight+Radius]
 				TSphereSpecializeSamplingHelper<FReal, 3>::ComputeTopHalfSemiSphere(
-				    Points, TSphere<FReal, 3>(FVec3(0, 0, HalfHeight), Radius), NumPointsEndCap, Points.Num());
+				    Points, FSphere(FVec3(0, 0, HalfHeight), Radius), NumPointsEndCap, Points.Num());
 #if 0
 				{
-					TSphere<FReal, 3> Sphere(FVec3(0, 0, HalfHeight), Radius);
+					FSphere Sphere(FVec3(0, 0, HalfHeight), Radius);
 					for(int32 i=TmpOffset; i < Points.Num(); i++)
 					{
 						const FVec3& Pt = Points[i];
@@ -729,8 +765,8 @@ namespace Chaos
 	FORCEINLINE TArray<FVec3> FCapsule::ComputeLocalSamplePoints(const int32 NumPoints) const
 	{
 		TArray<FVec3> Points;
-		const FVec3 Mid = GetCenter();
-		const FCapsule Capsule(GetX1() - Mid, GetX1() + (GetAxis() * GetHeight()) - Mid, GetRadius());
+		const FVec3f Mid = GetCenterf();
+		const FCapsule Capsule(GetX1f() - Mid, GetX1f() + (GetAxisf() * GetHeightf()) - Mid, GetRadiusf());
 		FCapsuleSpecializeSamplingHelper::ComputeSamplePoints(Points, Capsule, NumPoints);
 		return Points;
 	}

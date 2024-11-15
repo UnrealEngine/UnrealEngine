@@ -678,10 +678,10 @@ TSharedPtr<UE::Geometry::FMeshShapeGenerator> FChaosVDGeometryBuilder::CreateMes
 	{
 		case ImplicitObjectType::Sphere:
 		{
-			if (const Chaos::TSphere<FReal, 3>* Sphere = InImplicit->template GetObject<Chaos::TSphere<FReal, 3>>())
+			if (const Chaos::FSphere* Sphere = InImplicit->template GetObject<Chaos::FSphere>())
 			{
 				TSharedPtr<UE::Geometry::FSphereGenerator> SphereGen = MakeShared<UE::Geometry::FSphereGenerator>();
-				SphereGen->Radius = Sphere->GetRadius();
+				SphereGen->Radius = Sphere->GetRadiusf();
 				SphereGen->NumTheta = 25 * SimpleShapesComplexityFactor;
 				SphereGen->NumPhi = 25 * SimpleShapesComplexityFactor;
 				SphereGen->bPolygroupPerQuad = false;
@@ -708,7 +708,7 @@ TSharedPtr<UE::Geometry::FMeshShapeGenerator> FChaosVDGeometryBuilder::CreateMes
 			if (const Chaos::FCapsule* Capsule = InImplicit->template GetObject<Chaos::FCapsule>())
 			{
 				TSharedPtr<UE::Geometry::FCapsuleGenerator> CapsuleGenerator = MakeShared<UE::Geometry::FCapsuleGenerator>();
-				CapsuleGenerator->Radius = FMath::Max(FMathf::ZeroTolerance, Capsule->GetRadius());
+				CapsuleGenerator->Radius = FMath::Max(FMathf::ZeroTolerance, Capsule->GetRadiusf());
 				CapsuleGenerator->SegmentLength = FMath::Max(FMathf::ZeroTolerance, Capsule->GetSegment().GetLength());
 				CapsuleGenerator->NumHemisphereArcSteps = 12 * SimpleShapesComplexityFactor;
 				CapsuleGenerator->NumCircleSteps = 12 * SimpleShapesComplexityFactor;
@@ -806,8 +806,8 @@ void FChaosVDGeometryBuilder::AdjustedTransformForImplicit(const Chaos::FImplici
 			if (const FCapsule* Capsule = InImplicit->template GetObject<FCapsule>())
 			{
 				// Re-adjust the location so the pivot is not the center of the capsule, and transform it based on the provided transform
-				const FVector FinalLocation = OutAdjustedTransform.TransformPosition(Capsule->GetCenter() - Capsule->GetAxis() * Capsule->GetSegment().GetLength() * 0.5f);
-				const FQuat Rotation = FRotationMatrix::MakeFromZ(Capsule->GetAxis()).Rotator().Quaternion();
+				const FVector FinalLocation = OutAdjustedTransform.TransformPosition(FVector(Capsule->GetCenterf()) - FVector(Capsule->GetAxisf()) * Capsule->GetSegment().GetLength() * 0.5f);
+				const FQuat Rotation = FRotationMatrix::MakeFromZ(FVector(Capsule->GetAxisf())).Rotator().Quaternion();
 
 				OutAdjustedTransform.SetRotation(OutAdjustedTransform.GetRotation() * Rotation);
 				OutAdjustedTransform.SetLocation(FinalLocation);
@@ -816,9 +816,9 @@ void FChaosVDGeometryBuilder::AdjustedTransformForImplicit(const Chaos::FImplici
 		}
 		case ImplicitObjectType::Sphere:
 			{
-				if (const Chaos::TSphere<FReal, 3>* Sphere = InImplicit->template GetObject<Chaos::TSphere<FReal, 3>>())
+				if (const Chaos::FSphere* Sphere = InImplicit->template GetObject<Chaos::FSphere>())
 				{
-					const FVector FinalLocation = OutAdjustedTransform.TransformPosition(Sphere->GetCenter());
+					const FVector FinalLocation = OutAdjustedTransform.TransformPosition(FVector(Sphere->GetCenterf()));
 					OutAdjustedTransform.SetLocation(FinalLocation);
 				}
 				break;

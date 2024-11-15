@@ -43,7 +43,7 @@ namespace Chaos
 
 		OutFaceIndex = INDEX_NONE;	//finding face is expensive, should be called directly by user
 		const FRigidTransform3 StartTM(StartPoint, FRotation3::FromIdentity());
-		const TSphere<FReal, 3> Sphere(FVec3(0), Thickness);
+		const FSphere Sphere(FVec3(0), Thickness);
 		return GJKRaycast(*this, Sphere, StartTM, Dir, Length, OutTime, OutPosition, OutNormal);
 	}
 

@@ -171,7 +171,7 @@ namespace ChaosTest
 		PhysicsMaterial->Restitution = 1.0f;
 
 		// Create Sphere geometry (Radius = 100)
-		Chaos::FImplicitObjectPtr Sphere(new TSphere<FReal, 3>(FVec3(0, 0, 0), SphereRadius));
+		Chaos::FImplicitObjectPtr Sphere(new Chaos::FSphere(FVec3(0, 0, 0), SphereRadius));
 
 		// Assign sphere geometry to both particles 
 		Static->SetGeometry(Sphere);

@@ -995,9 +995,9 @@ namespace Chaos
 			Ar.UsingCustomVersion(FReleaseObjectVersion::GUID);
 			if (Ar.CustomVer(FReleaseObjectVersion::GUID) >= FReleaseObjectVersion::MarginAddedToConvexAndBox)
 			{
-				FRealSingle MarginFloat = (FRealSingle)FImplicitObject::Margin; // LWC_TODO : potential precision loss, to be changed when we can serialize FReal as double
+				FRealSingle MarginFloat = (FRealSingle)FImplicitObject::Margin;
 				Ar << MarginFloat;
-				FImplicitObject::Margin = (FReal)MarginFloat;
+				FImplicitObject::Margin = MarginFloat;
 			}
 
 			if (Ar.CustomVer(FReleaseObjectVersion::GUID) >= FReleaseObjectVersion::StructureDataAddedToConvex)

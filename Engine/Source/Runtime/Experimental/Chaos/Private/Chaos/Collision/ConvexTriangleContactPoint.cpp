@@ -742,7 +742,7 @@ namespace Chaos::Private
 	{
 		const FReal GJKEpsilon = Chaos_Collision_GJKEpsilon;
 		const FReal EPAEpsilon = Chaos_Collision_EPAEpsilon;
-		const TGJKCoreShape<ConvexType> GJKConvex(Convex, Convex.GetMargin());
+		const TGJKCoreShape<ConvexType> GJKConvex(Convex, Convex.GetMarginf());
 		const TGJKShape<FTriangle> GJKTriangle(Triangle);
 
 		// The GJKPenetrationSameSpace version uses EPA which has issues with almost exactly touching shapes. 

@@ -85,7 +85,7 @@ namespace ChaosTest
 		{
 			const FVec3 SphereOffset = FVec3(SpherePos.X - 0.5f * BoxSize.X, 0, SpherePos.Z);
 			const FVec3 ExpectedNormal = SphereOffset.GetSafeNormal();
-			const FReal ExpectedDistance = SphereOffset.Size() - Sphere.GetRadius();
+			const FReal ExpectedDistance = SphereOffset.Size() - Sphere.GetRadiusf();
 
 			CheckContactPoint(ContactPoint, -SphereRadius * ExpectedNormal, 0.5f * FVec3(BoxSize.X, 0, BoxSize.Z), ExpectedNormal, 1, ExpectedNormal, ExpectedDistance);
 		}
@@ -112,7 +112,7 @@ namespace ChaosTest
 		{
 			const FVec3 SphereOffset = FVec3(SpherePos.X - 0.5f * BoxSize.X, SpherePos.Y - 0.5f * BoxSize.Y, SpherePos.Z);
 			const FVec3 ExpectedNormal = SphereOffset.GetSafeNormal();
-			const FReal ExpectedDistance = SphereOffset.Size() - Sphere.GetRadius();
+			const FReal ExpectedDistance = SphereOffset.Size() - Sphere.GetRadiusf();
 
 			CheckContactPoint(ContactPoint, -SphereRadius * ExpectedNormal, 0.5f * FVec3(BoxSize.X, BoxSize.Y, BoxSize.Z), ExpectedNormal, 1, ExpectedNormal, ExpectedDistance);
 		}
@@ -139,7 +139,7 @@ namespace ChaosTest
 		{
 			const FVec3 SphereOffset = FVec3(SpherePos.X - 0.5f * BoxSize.X, SpherePos.Y - 0.5f * BoxSize.Y, SpherePos.Z);
 			const FVec3 ExpectedNormal = SphereOffset.GetSafeNormal();
-			const FReal ExpectedDistance = SphereOffset.Size() - Sphere.GetRadius();
+			const FReal ExpectedDistance = SphereOffset.Size() - Sphere.GetRadiusf();
 
 			CheckContactPoint(ContactPoint, -SphereRadius * ExpectedNormal, 0.5f * FVec3(BoxSize.X, BoxSize.Y, BoxSize.Z), ExpectedNormal, 1, ExpectedNormal, ExpectedDistance);
 		}

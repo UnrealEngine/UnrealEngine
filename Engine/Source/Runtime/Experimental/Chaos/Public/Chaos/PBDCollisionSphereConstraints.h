@@ -23,7 +23,7 @@ class FPBDCollisionSphereConstraints : public FPerParticleRule
 	{
 		for (int32 i = 0; i < (int32)InParticles.Size(); ++i)
 		{
-			MObjects.Add(Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(InParticles.P(i), Height)));
+			MObjects.Add(Chaos::FImplicitObjectPtr(new FSphere(InParticles.P(i), Height)));
 		}
 		TBoundingVolumeHierarchy<TArray<Chaos::FImplicitObjectPtr>, TArray<int32>> Hierarchy(MObjects);
 		FCriticalSection CriticalSection;

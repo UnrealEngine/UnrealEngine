@@ -85,7 +85,7 @@ const Chaos::TBox<Chaos::FReal,3>& FPhysicsGeometryCollection_Chaos::GetBoxGeome
 
 const Chaos::TSphere<Chaos::FReal,3>&  FPhysicsGeometryCollection_Chaos::GetSphereGeometry() const
 {
-	return GetInnerGeometryChecked<Chaos::TSphere<Chaos::FReal, 3>>(Geom);
+	return GetInnerGeometryChecked<Chaos::FSphere>(Geom);
 }
 const Chaos::FCapsule&  FPhysicsGeometryCollection_Chaos::GetCapsuleGeometry() const
 {

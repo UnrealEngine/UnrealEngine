@@ -356,8 +356,8 @@ namespace BuoyancyAlgorithms
 				// If we have a sphere, ignore rotation because submerged volume is independent of rotation
 				// and also we don't want to apply any torques on the wheel.
 				// @todo(chaos): ComputeSubmergedBounds special case for spheres
-				const FVec3 SphereCenter = ShapeWorldTransform.TransformPosition(Sphere->GetCenter());
-				const FVec3 SphereExtent = FVec3(Sphere->GetRadius());
+				const FVec3 SphereCenter = ShapeWorldTransform.TransformPosition(FVec3(Sphere->GetCenterf()));
+				const FVec3 SphereExtent = FVec3(Sphere->GetRadiusf());
 				LocalBox = FAABB3(-SphereExtent, SphereExtent);
 				ShapeWorldTransform.SetTranslation(SphereCenter);
 				ShapeWorldTransform.SetRotation(FRotationMatrix::MakeFromZ(WaterN).ToQuat());
@@ -714,8 +714,8 @@ namespace BuoyancyAlgorithms
 				{
 					// If we have a sphere, ignore rotation because submerged volume is independent of rotation
 					// and also we don't want to apply any torques on the wheel.			
-					const FVec3 SphereCenter = ShapeWorldTransform.TransformPosition(Sphere->GetCenter());
-					const FVec3 SphereExtent = FVec3(Sphere->GetRadius());
+					const FVec3 SphereCenter = ShapeWorldTransform.TransformPosition(FVec3(Sphere->GetCenterf()));
+					const FVec3 SphereExtent = FVec3(Sphere->GetRadiusf());
 										
 					LocalBox = FAABB3(-SphereExtent, SphereExtent);
 					ShapeWorldTransform.SetTranslation(SphereCenter);

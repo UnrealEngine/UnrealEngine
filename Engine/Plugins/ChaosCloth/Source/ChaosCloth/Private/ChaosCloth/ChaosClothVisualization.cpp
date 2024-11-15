@@ -586,16 +586,16 @@ namespace Chaos
 
 	static void DrawSphere(FPrimitiveDrawInterface* PDI, const ::Chaos::TSphere<::Chaos::FReal, 3>& Sphere, const FQuat& Rotation, const FVector& Position, const FReal Scale, const FLinearColor& Color)
 	{
-		const FVec3 Center = Position + Rotation.RotateVector(Scale * Sphere.GetCenter());
+		const FVec3 Center = Position + Rotation.RotateVector(Scale * FVec3(Sphere.GetCenterf()));
 		if (!PDI)
 		{
-			const FReal Radius = Sphere.GetRadius() * Scale;
+			const FReal Radius = Sphere.GetRadiusf() * Scale;
 			FDebugDrawQueue::GetInstance().DrawDebugSphere(Center, Radius, 12, Color.ToFColor(true), false, KINDA_SMALL_NUMBER, Chaos::Private::GetDepthPriority(), 0.f);
 			return;
 		}
 #if WITH_EDITOR
 		const FTransform Transform(Rotation, Center, FVector(Scale));
-		DrawWireSphere(PDI, Transform, Color, Sphere.GetRadius(), 12, SDPG_World, 0.0f, 0.001f, false);
+		DrawWireSphere(PDI, Transform, Color, Sphere.GetRadiusf(), 12, SDPG_World, 0.0f, 0.001f, false);
 #endif
 	}
 
@@ -615,9 +615,9 @@ namespace Chaos
 
 	static void DrawCapsule(FPrimitiveDrawInterface* PDI, const ::Chaos::FCapsule& Capsule, const FQuat& Rotation, const FVector& Position, FReal Scale, const FLinearColor& Color)
 	{
-		const FReal Radius = Scale * Capsule.GetRadius();
-		const FReal HalfHeight = Scale * Capsule.GetHeight() * 0.5f + Radius;
-		const FVec3 Center = Position + Rotation.RotateVector(Scale * Capsule.GetCenter());
+		const FReal Radius = Scale * Capsule.GetRadiusf();
+		const FReal HalfHeight = Scale * Capsule.GetHeightf() * 0.5f + Radius;
+		const FVec3 Center = Position + Rotation.RotateVector(Scale * FVec3(Capsule.GetCenterf()));
 		if (!PDI)
 		{
 			const FQuat Orientation = FQuat::FindBetweenNormals(FVec3::UpVector, Capsule.GetAxis());
@@ -1020,7 +1020,7 @@ namespace Chaos
 
 		// Draw bounds
 		DrawBox(PDI, FAABB3(-Bounds.BoxExtent, Bounds.BoxExtent), FQuat::Identity, Bounds.Origin, 1., FLinearColor(FColor::Purple));
-		DrawSphere(PDI, TSphere<FReal, 3>(FVector::ZeroVector, Bounds.SphereRadius), FQuat::Identity, Bounds.Origin, 1., FLinearColor(FColor::Orange));
+		DrawSphere(PDI, FSphere(FVector::ZeroVector, Bounds.SphereRadius), FQuat::Identity, Bounds.Origin, 1., FLinearColor(FColor::Orange));
 
 		// Draw individual cloth bounds
 		static const FLinearColor Color = FLinearColor(FColor::Purple).Desaturate(0.5);
@@ -1516,7 +1516,7 @@ namespace Chaos
 						switch (Object->GetType())
 						{
 						case ImplicitObjectType::Sphere:
-							DrawSphere(PDI, Object->GetObjectChecked<TSphere<FReal, 3>>(), Rotation, Position, Solver->GetLocalSpaceScale(), Color);
+							DrawSphere(PDI, Object->GetObjectChecked<FSphere>(), Rotation, Position, Solver->GetLocalSpaceScale(), Color);
 							break;
 
 						case ImplicitObjectType::Box:
@@ -1535,7 +1535,7 @@ namespace Chaos
 									switch (SubObject->GetType())
 									{
 									case ImplicitObjectType::Sphere:
-										DrawSphere(PDI, SubObject->GetObjectChecked<TSphere<FReal, 3>>(), Rotation, Position, Solver->GetLocalSpaceScale(), Color);
+										DrawSphere(PDI, SubObject->GetObjectChecked<FSphere>(), Rotation, Position, Solver->GetLocalSpaceScale(), Color);
 										break;
 
 									case ImplicitObjectType::TaperedCylinder:
@@ -1556,8 +1556,8 @@ namespace Chaos
 								const FVec3 X2 = TaperedCapsule.GetX2();
 								const FReal Radius1 = TaperedCapsule.GetRadius1();
 								const FReal Radius2 = TaperedCapsule.GetRadius2();
-								DrawSphere(PDI, TSphere<FReal, 3>(X1, Radius1), Rotation, Position, Solver->GetLocalSpaceScale(), Color);
-								DrawSphere(PDI, TSphere<FReal, 3>(X2, Radius2), Rotation, Position, Solver->GetLocalSpaceScale(), Color);
+								DrawSphere(PDI, FSphere(X1, Radius1), Rotation, Position, Solver->GetLocalSpaceScale(), Color);
+								DrawSphere(PDI, FSphere(X2, Radius2), Rotation, Position, Solver->GetLocalSpaceScale(), Color);
 								DrawTaperedCylinder(PDI, FTaperedCylinder(X1, X2, Radius1, Radius2), Rotation, Position, Solver->GetLocalSpaceScale(), Color);
 							}
 							break;
@@ -2639,7 +2639,7 @@ namespace Chaos
 					for (const int32 Vertex : *VertexSet)
 					{
 						const FVector P0 = GetWorldPosition(*Solver, Positions[Vertex + Offset]);
-						DrawSphere(PDI, TSphere<FReal, 3>(FVector::ZeroVector, Radius), FQuat::Identity,
+						DrawSphere(PDI, FSphere(FVector::ZeroVector, Radius), FQuat::Identity,
 							P0, 1., FLinearColor(FColor::Orange));
 					}
 				}

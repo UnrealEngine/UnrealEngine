@@ -47,6 +47,8 @@ namespace Chaos
 
 		FORCEINLINE FReal GetMargin() const { return 0; }
 		FORCEINLINE FReal GetRadius() const { return 0; }
+		FORCEINLINE FRealSingle GetMarginf() const { return 0.0f; }
+		FORCEINLINE FRealSingle GetRadiusf() const { return 0.0f; }
 
 		FORCEINLINE const FAABB3 BoundingBox() const
 		{

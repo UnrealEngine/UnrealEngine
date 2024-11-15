@@ -25,7 +25,7 @@ namespace Chaos
 			{
 			case ImplicitObjectType::Sphere:
 			{
-				return Func(Geom.template GetObjectChecked<TSphere<FReal, 3>>());
+				return Func(Geom.template GetObjectChecked<FSphere>());
 			}
 			case ImplicitObjectType::Box:
 			{
@@ -41,7 +41,7 @@ namespace Chaos
 			}
 			case ImplicitObjectType::IsScaled | ImplicitObjectType::Sphere:
 			{
-				return Func(Geom.template GetObjectChecked<TImplicitObjectScaled<TSphere<FReal, 3>>>());
+				return Func(Geom.template GetObjectChecked<TImplicitObjectScaled<FSphere>>());
 			}
 			case ImplicitObjectType::IsScaled | ImplicitObjectType::Box:
 			{
@@ -57,7 +57,7 @@ namespace Chaos
 			}
 			case ImplicitObjectType::IsInstanced | ImplicitObjectType::Sphere:
 			{
-				return Func(Geom.template GetObjectChecked< TImplicitObjectInstanced<TSphere<FReal, 3>>>().GetInstancedObject()->template GetObjectChecked<TSphere<FReal, 3>>());
+				return Func(Geom.template GetObjectChecked< TImplicitObjectInstanced<FSphere>>().GetInstancedObject()->template GetObjectChecked<FSphere>());
 			}
 			case ImplicitObjectType::IsInstanced | ImplicitObjectType::Box:
 			{
@@ -79,7 +79,7 @@ namespace Chaos
 			default: 
 				check(false);
 			}
-			return Func(Geom.template GetObjectChecked<TSphere<FReal, 3>>());	//needed for return type
+			return Func(Geom.template GetObjectChecked<FSphere>());	//needed for return type
 		}
 
 		// Call the lambda with concrete shape type. Unwraps shapes contained in Instanced (e.g., Instanced-Sphere will be called with Sphere. Note that this will effectively discard any instance properties like the margin)
@@ -89,17 +89,17 @@ namespace Chaos
 			const EImplicitObjectType Type = Geom.GetType();
 			switch (Type)
 			{
-			case ImplicitObjectType::Sphere: return Func(Geom.template GetObjectChecked<TSphere<FReal, 3>>(), TM);
+			case ImplicitObjectType::Sphere: return Func(Geom.template GetObjectChecked<FSphere>(), TM);
 			case ImplicitObjectType::Box: return Func(Geom.template GetObjectChecked<TBox<FReal, 3>>(), TM);
 			case ImplicitObjectType::Capsule: return Func(Geom.template GetObjectChecked<FCapsule>(), TM);
 			case ImplicitObjectType::Convex: return Func(Geom.template GetObjectChecked<FConvex>(), TM);
-			case ImplicitObjectType::IsScaled | ImplicitObjectType::Sphere: return Func(Geom.template GetObjectChecked<TImplicitObjectScaled<TSphere<FReal, 3>>>(), TM);
+			case ImplicitObjectType::IsScaled | ImplicitObjectType::Sphere: return Func(Geom.template GetObjectChecked<TImplicitObjectScaled<FSphere>>(), TM);
 			case ImplicitObjectType::IsScaled | ImplicitObjectType::Box: return Func(Geom.template GetObjectChecked< TImplicitObjectScaled<TBox<FReal, 3>>>(), TM);
 			case ImplicitObjectType::IsScaled | ImplicitObjectType::Capsule: return Func(Geom.template GetObjectChecked< TImplicitObjectScaled<FCapsule>>(), TM);
 			case ImplicitObjectType::IsScaled | ImplicitObjectType::Convex: return Func(Geom.template GetObjectChecked< TImplicitObjectScaled<FConvex>>(), TM);
 			case ImplicitObjectType::IsInstanced | ImplicitObjectType::Sphere:
 			{
-				return Func(Geom.template GetObjectChecked< TImplicitObjectInstanced<TSphere<FReal, 3>>>().GetInstancedObject()->template GetObjectChecked<TSphere<FReal, 3>>(), TM);
+				return Func(Geom.template GetObjectChecked< TImplicitObjectInstanced<FSphere>>().GetInstancedObject()->template GetObjectChecked<FSphere>(), TM);
 			}
 			case ImplicitObjectType::IsInstanced | ImplicitObjectType::Box:
 			{
@@ -121,7 +121,7 @@ namespace Chaos
 
 			default: check(false);
 			}
-			return Func(Geom.template GetObjectChecked<TSphere<FReal, 3>>(), TM);	//needed for return type
+			return Func(Geom.template GetObjectChecked<FSphere>(), TM);	//needed for return type
 		}
 
 		// Call the lambda with concrete shape type. This version does NOT unwrap shapes contained in Instanced or Scaled.
@@ -131,15 +131,15 @@ namespace Chaos
 			const EImplicitObjectType Type = Geom.GetType();
 			switch (Type)
 			{
-			case ImplicitObjectType::Sphere: return Func(Geom.template GetObjectChecked<TSphere<FReal, 3>>(), TM);
+			case ImplicitObjectType::Sphere: return Func(Geom.template GetObjectChecked<FSphere>(), TM);
 			case ImplicitObjectType::Box: return Func(Geom.template GetObjectChecked<TBox<FReal, 3>>(), TM);
 			case ImplicitObjectType::Capsule: return Func(Geom.template GetObjectChecked<FCapsule>(), TM);
 			case ImplicitObjectType::Convex: return Func(Geom.template GetObjectChecked<FConvex>(), TM);
-			case ImplicitObjectType::IsScaled | ImplicitObjectType::Sphere: return Func(Geom.template GetObjectChecked<TImplicitObjectScaled<TSphere<FReal, 3>>>(), TM);
+			case ImplicitObjectType::IsScaled | ImplicitObjectType::Sphere: return Func(Geom.template GetObjectChecked<TImplicitObjectScaled<FSphere>>(), TM);
 			case ImplicitObjectType::IsScaled | ImplicitObjectType::Box: return Func(Geom.template GetObjectChecked< TImplicitObjectScaled<TBox<FReal, 3>>>(), TM);
 			case ImplicitObjectType::IsScaled | ImplicitObjectType::Capsule: return Func(Geom.template GetObjectChecked< TImplicitObjectScaled<FCapsule>>(), TM);
 			case ImplicitObjectType::IsScaled | ImplicitObjectType::Convex: return Func(Geom.template GetObjectChecked< TImplicitObjectScaled<FConvex>>(), TM);
-			case ImplicitObjectType::IsInstanced | ImplicitObjectType::Sphere: return Func(Geom.template GetObjectChecked< TImplicitObjectInstanced<TSphere<FReal, 3>>>(), TM);
+			case ImplicitObjectType::IsInstanced | ImplicitObjectType::Sphere: return Func(Geom.template GetObjectChecked< TImplicitObjectInstanced<FSphere>>(), TM);
 			case ImplicitObjectType::IsInstanced | ImplicitObjectType::Box: return Func(Geom.template GetObjectChecked< TImplicitObjectInstanced<TBox<FReal, 3>>>(), TM);
 			case ImplicitObjectType::IsInstanced | ImplicitObjectType::Capsule: return Func(Geom.template GetObjectChecked< TImplicitObjectInstanced<FCapsule>>(), TM);
 			case ImplicitObjectType::IsInstanced | ImplicitObjectType::Convex: return Func(Geom.template GetObjectChecked< TImplicitObjectInstanced<FConvex>>(), TM);
@@ -151,7 +151,7 @@ namespace Chaos
 
 			default: check(false);
 			}
-			return Func(Geom.template GetObjectChecked<TSphere<FReal, 3>>(), TM);	//needed for return type
+			return Func(Geom.template GetObjectChecked<FSphere>(), TM);	//needed for return type
 		}
 
 		template <typename Lambda>
@@ -160,15 +160,15 @@ namespace Chaos
 			const EImplicitObjectType Type = Geom.GetType();
 			switch (Type)
 			{
-			case ImplicitObjectType::Sphere: return Func(Geom.template GetObjectChecked<TSphere<FReal, 3>>(), TM0, TM1);
+			case ImplicitObjectType::Sphere: return Func(Geom.template GetObjectChecked<FSphere>(), TM0, TM1);
 			case ImplicitObjectType::Box: return Func(Geom.template GetObjectChecked<TBox<FReal, 3>>(), TM0, TM1);
 			case ImplicitObjectType::Capsule: return Func(Geom.template GetObjectChecked<FCapsule>(), TM0, TM1);
 			case ImplicitObjectType::Convex: return Func(Geom.template GetObjectChecked<FConvex>(), TM0, TM1);
-			case ImplicitObjectType::IsScaled | ImplicitObjectType::Sphere: return Func(Geom.template GetObjectChecked<TImplicitObjectScaled<TSphere<FReal, 3>>>(), TM0, TM1);
+			case ImplicitObjectType::IsScaled | ImplicitObjectType::Sphere: return Func(Geom.template GetObjectChecked<TImplicitObjectScaled<FSphere>>(), TM0, TM1);
 			case ImplicitObjectType::IsScaled | ImplicitObjectType::Box: return Func(Geom.template GetObjectChecked< TImplicitObjectScaled<TBox<FReal, 3>>>(), TM0, TM1);
 			case ImplicitObjectType::IsScaled | ImplicitObjectType::Capsule: return Func(Geom.template GetObjectChecked< TImplicitObjectScaled<FCapsule>>(), TM0, TM1);
 			case ImplicitObjectType::IsScaled | ImplicitObjectType::Convex: return Func(Geom.template GetObjectChecked< TImplicitObjectScaled<FConvex>>(), TM0, TM1);
-			case ImplicitObjectType::IsInstanced | ImplicitObjectType::Sphere: return Func(Geom.template GetObjectChecked< TImplicitObjectInstanced<TSphere<FReal, 3>>>(), TM0, TM1);
+			case ImplicitObjectType::IsInstanced | ImplicitObjectType::Sphere: return Func(Geom.template GetObjectChecked< TImplicitObjectInstanced<FSphere>>(), TM0, TM1);
 			case ImplicitObjectType::IsInstanced | ImplicitObjectType::Box: return Func(Geom.template GetObjectChecked< TImplicitObjectInstanced<TBox<FReal, 3>>>(), TM0, TM1);
 			case ImplicitObjectType::IsInstanced | ImplicitObjectType::Capsule: return Func(Geom.template GetObjectChecked< TImplicitObjectInstanced<FCapsule>>(), TM0, TM1);
 			case ImplicitObjectType::IsInstanced | ImplicitObjectType::Convex: return Func(Geom.template GetObjectChecked< TImplicitObjectInstanced<FConvex>>(), TM0, TM1);
@@ -180,7 +180,7 @@ namespace Chaos
 
 			default: check(false);
 			}
-			return Func(Geom.template GetObjectChecked<TSphere<FReal, 3>>(), TM0, TM1);	//needed for return type
+			return Func(Geom.template GetObjectChecked<FSphere>(), TM0, TM1);	//needed for return type
 		}
 
 		inline
@@ -204,9 +204,9 @@ namespace Chaos
 			{
 				return ImplicitObject->template GetObject<const TImplicitObjectScaled<FCapsule>>()->GetUnscaledObject();
 			}
-			else if (ImplicitType == TImplicitObjectScaled<TSphere<FReal, 3>>::StaticType())
+			else if (ImplicitType == TImplicitObjectScaled<FSphere>::StaticType())
 			{
-				return ImplicitObject->template GetObject<const TImplicitObjectScaled<TSphere<FReal, 3>>>()->GetUnscaledObject();
+				return ImplicitObject->template GetObject<const TImplicitObjectScaled<FSphere>>()->GetUnscaledObject();
 			}
 			else if (ImplicitType == TImplicitObjectScaled<FTriangleMeshImplicitObject>::StaticType())
 			{
@@ -225,9 +225,9 @@ namespace Chaos
 			{
 				return ImplicitObject->template GetObject<const TImplicitObjectInstanced<FCapsule>>()->GetInstancedObject();
 			}
-			else if (ImplicitType == TImplicitObjectInstanced<TSphere<FReal, 3>>::StaticType())
+			else if (ImplicitType == TImplicitObjectInstanced<FSphere>::StaticType())
 			{
-				return ImplicitObject->template GetObject<const TImplicitObjectInstanced<TSphere<FReal, 3>>>()->GetInstancedObject();
+				return ImplicitObject->template GetObject<const TImplicitObjectInstanced<FSphere>>()->GetInstancedObject();
 			}
 			else if (ImplicitType == TImplicitObjectInstanced<FTriangleMeshImplicitObject>::StaticType())
 			{

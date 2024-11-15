@@ -57,9 +57,9 @@ namespace Chaos
 		{
 			return const_cast<FCapsule*>(Implicit0->template GetObject<TImplicitObjectInstanced<FCapsule>>()->GetInstancedObject());
 		}
-		else if (Implicit0OuterType == TImplicitObjectInstanced<TSphere<FReal, 3>>::StaticType())
+		else if (Implicit0OuterType == TImplicitObjectInstanced<FSphere>::StaticType())
 		{
-			return const_cast<TSphere<FReal, 3>*>(Implicit0->template GetObject<TImplicitObjectInstanced<TSphere<FReal, 3>>>()->GetInstancedObject());
+			return const_cast<FSphere*>(Implicit0->template GetObject<TImplicitObjectInstanced<FSphere>>()->GetInstancedObject());
 		}
 		else if (Implicit0OuterType == TImplicitObjectInstanced<FTriangleMeshImplicitObject>::StaticType())
 		{

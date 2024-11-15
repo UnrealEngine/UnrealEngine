@@ -391,7 +391,7 @@ namespace Chaos
 				}
 				else if (Object.GetType() == ImplicitObjectType::Sphere && NumParticles > 0)
 				{
-					const TSphere<FReal, 3>* Sphere = Object.GetObject<Chaos::TSphere<FReal, 3>>();
+					const FSphere* Sphere = Object.GetObject<Chaos::FSphere>();
 
 					if (NormalAveraging && UpdateType != ECollisionUpdateType::Any)
 					{

@@ -3167,8 +3167,8 @@ void USkeletalMeshComponent::ProcessClothCollisionWithEnvironment()
 					auto AddSphere = [&NewCollisionData](const FImplicitSphere3& ImplicitSphere, const FTransform& ComponentToClothTransform, const FVec3& Scale = FVec3::OneVector)
 					{
 						NewCollisionData.Spheres.Emplace(
-							ImplicitSphere.GetRadius() * Scale.X,  // Assumes uniform scale
-							ComponentToClothTransform.TransformPosition(ImplicitSphere.GetCenter()));
+							ImplicitSphere.GetRadiusf() * Scale.X,  // Assumes uniform scale
+							ComponentToClothTransform.TransformPosition(FVec3(ImplicitSphere.GetCenterf())));
 					};
 
 					auto AddBox = [&NewCollisionData, Thickness](const FImplicitBox3& ImplicitBox, const FTransform& ComponentToClothTransform, const FVec3& Scale = FVec3::OneVector)
@@ -3183,10 +3183,10 @@ void USkeletalMeshComponent::ProcessClothCollisionWithEnvironment()
 						{
 							const int32 BaseSphereIndex = NewCollisionData.Spheres.Num();
 
-							const FReal Radius = ImplicitCapsule.GetRadius() * Scale.X;  // Assumes uniform scale
-							const FReal HalfHeight = ImplicitCapsule.GetHeight() * (FReal)0.5;
+							const FReal Radius = ImplicitCapsule.GetRadiusf() * Scale.X;  // Assumes uniform scale
+							const FReal HalfHeight = ImplicitCapsule.GetHeightf() * (FReal)0.5;
 							const FVector HalfSegment = ComponentToClothTransform.GetUnitAxis(EAxis::X) * HalfHeight * Scale.X;  // Assumes uniform scale
-							const FVector TransformedCenter = ComponentToClothTransform.TransformPosition(ImplicitCapsule.GetCenter());
+							const FVector TransformedCenter = ComponentToClothTransform.TransformPosition(FVec3(ImplicitCapsule.GetCenterf()));
 
 							NewCollisionData.Spheres.Emplace(Radius, TransformedCenter + HalfSegment);
 							NewCollisionData.Spheres.Emplace(Radius, TransformedCenter - HalfSegment);

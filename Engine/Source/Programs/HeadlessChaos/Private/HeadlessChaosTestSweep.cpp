@@ -949,7 +949,7 @@ namespace ChaosTest
 		FSweepResultData SweepSphere(const FTriangleMeshImplicitObject& TriangleMesh, const FVec3& SweepStart, const FVec3& SweepDirection, const FReal SweepLength = 100)
 		{
 			const FReal SphereRadius = 25;
-			const TSphere<FReal, 3> Sphere(FVec3::ZeroVector, SphereRadius);
+			const Chaos::FSphere Sphere(FVec3::ZeroVector, SphereRadius);
 			const FRigidTransform3 StartTM(SweepStart, TRotation<FReal, 3>::Identity);
 			const FVec3 NormalizedSweepDirection = SweepDirection.GetSafeNormal();
 

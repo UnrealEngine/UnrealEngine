@@ -14,15 +14,15 @@ namespace Chaos
 	namespace Collisions
 	{
 		void ConstructSphereSphereOneShotManifold(
-			const TSphere<FReal, 3>& Sphere1,
+			const FSphere& Sphere1,
 			const FRigidTransform3& Convex1Transform,
-			const TSphere<FReal, 3>& Sphere2,
+			const FSphere& Sphere2,
 			const FRigidTransform3& Convex2Transform,
 			const FReal Dt,
 			FPBDCollisionConstraint& Constraint);
 
 		void ConstructSpherePlaneOneShotManifold(
-			const TSphere<FReal, 3>& Sphere,
+			const FSphere& Sphere,
 			const FRigidTransform3& SphereTransform,
 			const TPlane<FReal, 3>& Plane,
 			const FRigidTransform3& PlaneTransform,
@@ -30,7 +30,7 @@ namespace Chaos
 			FPBDCollisionConstraint& Constraint);
 
 		void ConstructSphereBoxOneShotManifold(
-			const TSphere<FReal, 3>& Sphere,
+			const FSphere& Sphere,
 			const FRigidTransform3& SphereTransform,
 			const FImplicitBox3& Box,
 			const FRigidTransform3& BoxTransform,
@@ -38,7 +38,7 @@ namespace Chaos
 			FPBDCollisionConstraint& Constraint);
 
 		void ConstructSphereCapsuleOneShotManifold(
-			const TSphere<FReal, 3>& Sphere,
+			const FSphere& Sphere,
 			const FRigidTransform3& SphereTransform,
 			const FCapsule& Capsule,
 			const FRigidTransform3& CapsuleTransform,
@@ -46,7 +46,7 @@ namespace Chaos
 			FPBDCollisionConstraint& Constraint);
 
 		void ConstructSphereConvexManifold(
-			const TSphere<FReal, 3>& Sphere,
+			const FSphere& Sphere,
 			const FRigidTransform3& SphereTransform,
 			const FImplicitObject3& Convex,
 			const FRigidTransform3& ConvexTransform,

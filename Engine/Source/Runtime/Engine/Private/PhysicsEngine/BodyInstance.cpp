@@ -2218,7 +2218,7 @@ bool FBodyInstance::UpdateBodyScale(const FVector& InScale3D, bool bForceUpdate)
 
 					FReal Radius = FMath::Max<FReal>(SphereElem->Radius * AdjustedScale3DAbs.X, FCollisionShape::MinSphereRadius());
 					FVec3 Center = RelativeTM.TransformPosition(SphereElem->Center) * InScale3D;
-					Chaos::FImplicitObjectPtr NewSphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(Center, Radius);
+					Chaos::FImplicitObjectPtr NewSphere = MakeImplicitObjectPtr<Chaos::FSphere>(Center, Radius);
 
 					NewGeometry.Emplace(MoveTemp(NewSphere));
 					bSuccess = true;

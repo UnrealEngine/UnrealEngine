@@ -2164,11 +2164,11 @@ namespace Chaos
 		const FRigidTransform3 ShapeWorldTransform1 = FConstGenericParticleHandle(GetParticle1())->GetTransformPQ();
 
 		// Sphere distance culling
-		const FVec3 SphereWorldPos0 = ShapeWorldTransform0.TransformPositionNoScale(Sphere0.GetCenter());
-		const FVec3 SphereWorldPos1 = ShapeWorldTransform1.TransformPositionNoScale(Sphere1.GetCenter());
+		const FVec3 SphereWorldPos0 = ShapeWorldTransform0.TransformPositionNoScale(FVec3(Sphere0.GetCenterf()));
+		const FVec3 SphereWorldPos1 = ShapeWorldTransform1.TransformPositionNoScale(FVec3(Sphere1.GetCenterf()));
 		const FVec3 DR = SphereWorldPos0 - SphereWorldPos1;
 		const FReal DRLenSq = DR.SizeSquared();
-		const FReal CullSeparation = Sphere0.GetRadius() + Sphere1.GetRadius() + CullDistance;
+		const FReal CullSeparation = Sphere0.GetRadiusf() + Sphere1.GetRadiusf() + CullDistance;
 		if (DRLenSq > FMath::Square(CullSeparation))
 		{
 			return 0;

@@ -604,21 +604,21 @@ namespace Chaos::Softs
 				}
 			}
 
-			TArray<Chaos::TSphere<Chaos::FReal, 3>*> VertexSpherePtrs;
-			TArray<Chaos::TSphere<Chaos::FReal, 3>> VertexSpheres;
+			TArray<Chaos::FSphere*> VertexSpherePtrs;
+			TArray<Chaos::FSphere> VertexSpheres;
 
-			VertexSpheres.Init(Chaos::TSphere<Chaos::FReal, 3>(Chaos::TVec3<Chaos::FReal>(0), DetectRadius), SurfaceElementsPositions.Num());
+			VertexSpheres.Init(Chaos::FSphere(Chaos::TVec3<Chaos::FReal>(0), DetectRadius), SurfaceElementsPositions.Num());
 			VertexSpherePtrs.SetNum(SurfaceElementsPositions.Num());
 
 			for (int32 i = 0; i < SurfaceElementsPositions.Num(); i++)
 			{
 				Chaos::TVec3<Chaos::FReal> SphereCenter(SurfaceElementsPositions[i]);
-				Chaos::TSphere<Chaos::FReal, 3> VertexSphere(SphereCenter, DetectRadius);
-				VertexSpheres[i] = Chaos::TSphere<Chaos::FReal, 3>(SphereCenter, DetectRadius);
+				Chaos::FSphere VertexSphere(SphereCenter, DetectRadius);
+				VertexSpheres[i] = Chaos::FSphere(SphereCenter, DetectRadius);
 				VertexSpherePtrs[i] = &VertexSpheres[i];
 			}
 			Chaos::TBoundingVolumeHierarchy<
-				TArray<Chaos::TSphere<Chaos::FReal, 3>*>,
+				TArray<Chaos::FSphere*>,
 				TArray<int32>,
 				Chaos::FReal,
 				3> VertexBVH(VertexSpherePtrs);

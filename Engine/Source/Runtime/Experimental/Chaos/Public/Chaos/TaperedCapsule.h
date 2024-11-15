@@ -17,18 +17,18 @@ namespace Chaos
 		{
 			this->bIsConvex = true;
 		}
-		FTaperedCapsule(const FVec3& X1, const FVec3& X2, const FReal Radius1, const FReal Radius2)
+		FTaperedCapsule(const FVec3& X1, const FVec3& X2, const FReal InRadius1, const FReal InRadius2)
 		    : FImplicitObject(EImplicitObject::FiniteConvex, ImplicitObjectType::TaperedCapsule)
 		    , Origin(X1)
 		    , Axis((X2 - X1).GetSafeNormal())
-		    , Height((X2 - X1).Size())
-		    , Radius1(Radius1)
-		    , Radius2(Radius2)
+		    , Height((FRealSingle)((X2 - X1).Size()))
+		    , Radius1((FRealSingle)InRadius1)
+		    , Radius2((FRealSingle)InRadius2)
 		    , LocalBoundingBox(X1, X1)
 		{
 			this->bIsConvex = true;
 			LocalBoundingBox.GrowToInclude(X2);
-			FReal MaxRadius = FMath::Max(Radius1, Radius2);
+			const FRealSingle MaxRadius = FMath::Max(Radius1, Radius2);
 			LocalBoundingBox = FAABB3(LocalBoundingBox.Min() - FVec3(MaxRadius), LocalBoundingBox.Max() + FVec3(MaxRadius));
 		}
 		FTaperedCapsule(const FTaperedCapsule& Other)
@@ -106,13 +106,12 @@ namespace Chaos
 
 		FReal PhiWithNormal(const FVec3& x, FVec3& OutNormal) const
 		{
-			const FVec3 OriginToX = x - Origin;
-			const FReal DistanceAlongAxis = FMath::Clamp(FVec3::DotProduct(OriginToX, Axis), (FReal)0.0, Height);
-			const FVec3 ClosestPoint = Origin + Axis * DistanceAlongAxis;
-			const FReal Radius = (Height > UE_SMALL_NUMBER) ? FMath::Lerp(Radius1, Radius2, DistanceAlongAxis / Height) : FMath::Max(Radius1, Radius2);
+			const FVec3f OriginToX = x - Origin;
+			const FRealSingle DistanceAlongAxis = FMath::Clamp(FVec3f::DotProduct(OriginToX, Axis), (FRealSingle)0.0, Height);
+			const FVec3f ClosestPoint = Origin + Axis * DistanceAlongAxis;
+			const FRealSingle Radius = (Height > UE_SMALL_NUMBER) ? FMath::Lerp(Radius1, Radius2, DistanceAlongAxis / Height) : FMath::Max(Radius1, Radius2);
 			OutNormal = (x - ClosestPoint);
-			const FReal NormalSize = OutNormal.SafeNormalize();
-			return NormalSize - Radius;
+			return OutNormal.SafeNormalize() - Radius;
 		}
 
 		FReal GetRadius1() const { return Radius1; }
@@ -125,7 +124,7 @@ namespace Chaos
 		FVec3 GetOrigin() const { return GetX1(); }
 		/** Returns the topmost hemisphere center of capsule . */
 		FVec3 GetInsertion() const { return GetX2(); }
-		FVec3 GetCenter() const { return Origin + Axis * (Height * (FReal)0.5); }
+		FVec3 GetCenter() const { return Origin + Axis * (Height * (FRealSingle)0.5); }
 		/** Returns the centroid (center of mass). */
 		FVec3 GetCenterOfMass() const // centroid
 		{
@@ -257,8 +256,8 @@ namespace Chaos
 			return PI_OVER_3 * Height * (Radius1 * Radius1 + Radius1 * Radius2 + Radius2 * Radius2);
 		}
 
-		FVec3 Origin, Axis;
-		FReal Height, Radius1, Radius2;
+		FVec3f Origin, Axis;
+		FRealSingle Height, Radius1, Radius2;
 		FAABB3 LocalBoundingBox;
 	};
 
@@ -387,8 +386,8 @@ namespace Chaos
 			int32 NumPointsEndCap2;
 			int32 NumPointsTaperedSection;
 
-			const FReal Cap1Area = TSphere<FReal, 3>::GetArea(Radius1) / (FReal)2.;
-			const FReal Cap2Area = TSphere<FReal, 3>::GetArea(Radius2) / (FReal)2.;
+			const FReal Cap1Area = FSphere::GetArea(Radius1) / (FReal)2.;
+			const FReal Cap2Area = FSphere::GetArea(Radius2) / (FReal)2.;
 			const FReal TaperedSectionArea = FTaperedCapsule::GetArea(Height, Radius1, Radius2, /*IncludeEndCaps*/ false);
 			const FReal AllArea = TaperedSectionArea + Cap1Area + Cap2Area;
 			if (AllArea > UE_KINDA_SMALL_NUMBER)
@@ -411,7 +410,7 @@ namespace Chaos
 			{
 				// Points vary in Z: [-Radius1-HalfHeight, -HalfHeight]
 				TSphereSpecializeSamplingHelper<FReal, 3>::ComputeBottomHalfSemiSphere(
-					Points, TSphere<FReal, 3>(FVec3(0, 0, -HalfHeight), Radius1), NumPointsEndCap1, SpiralSeed);
+					Points, FSphere(FVec3(0, 0, -HalfHeight), Radius1), NumPointsEndCap1, SpiralSeed);
 				SpiralSeed += Points.Num();
 
 				// Points vary in Z: [-HalfHeight, HalfHeight], about the Z axis.
@@ -421,7 +420,7 @@ namespace Chaos
 
 				// Points vary in Z: [HalfHeight, HalfHeight+Radius2]
 				TSphereSpecializeSamplingHelper<FReal, 3>::ComputeTopHalfSemiSphere(
-					Points, TSphere<FReal, 3>(FVec3(0, 0, HalfHeight), Radius2), NumPointsEndCap2, SpiralSeed);
+					Points, FSphere(FVec3(0, 0, HalfHeight), Radius2), NumPointsEndCap2, SpiralSeed);
 				SpiralSeed += Points.Num();
 			}
 		}

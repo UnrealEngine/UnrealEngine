@@ -21,14 +21,14 @@ namespace Chaos
 		    : FImplicitObject(EImplicitObject::FiniteConvex, ImplicitObjectType::TaperedCylinder)
 		    , MPlane1(x1, (x2 - x1).GetSafeNormal())
 		    , MPlane2(x2, -MPlane1.Normal())
-		    , MHeight((x2 - x1).Size())
-		    , MRadius1(Radius1)
-		    , MRadius2(Radius2)
+		    , MHeight((FRealSingle)((x2 - x1).Size()))
+		    , MRadius1((FRealSingle)Radius1)
+		    , MRadius2((FRealSingle)Radius2)
 		    , MLocalBoundingBox(x1, x1)
 		{
 			this->bIsConvex = true;
 			MLocalBoundingBox.GrowToInclude(x2);
-			FReal MaxRadius = MRadius1;
+			FRealSingle MaxRadius = MRadius1;
 			if (MaxRadius < MRadius2)
 				MaxRadius = MRadius2;
 			MLocalBoundingBox = FAABB3(MLocalBoundingBox.Min() - FVec3(MaxRadius), MLocalBoundingBox.Max() + FVec3(MaxRadius));
@@ -103,16 +103,17 @@ namespace Chaos
 
 		FReal PhiWithNormal(const FVec3& x, FVec3& Normal) const
 		{
-			const FVec3& Normal1 = MPlane1.Normal();
-			const FReal Distance1 = MPlane1.SignedDistance(x);
+			const FVec3f Xf(x);
+			const FVec3f& Normal1 = MPlane1.Normal();
+			const FRealSingle Distance1 = MPlane1.SignedDistance(Xf);
 			if (Distance1 < UE_SMALL_NUMBER)
 			{
-				ensure(MPlane2.SignedDistance(x) > (FReal)0.);
-				const FVec3 v = x - FVec3(Normal1 * Distance1 + MPlane1.X());
+				ensure(MPlane2.SignedDistance(Xf) > (FRealSingle)0.);
+				const FVec3f v = x - FVec3f(Normal1 * Distance1 + MPlane1.X());
 				if (v.Size() > MRadius1)
 				{
-					const FVec3 Corner = v.GetSafeNormal() * MRadius1 + MPlane1.X();
-					const FVec3 CornerVector = x - Corner;
+					const FVec3f Corner = FVec3f(v.GetSafeNormal()) * MRadius1 + MPlane1.X();
+					const FVec3f CornerVector = x - Corner;
 					Normal = CornerVector.GetSafeNormal();
 					return CornerVector.Size();
 				}
@@ -122,15 +123,15 @@ namespace Chaos
 					return -Distance1;
 				}
 			}
-			const FVec3& Normal2 = MPlane2.Normal();  // Used to be Distance2 = MPlane2.PhiWithNormal(x, Normal2); but that would trigger 
-			const FReal Distance2 = MHeight - Distance1;          // the ensure on Distance2 being slightly larger than MHeight in some border cases
+			const FVec3f& Normal2 = MPlane2.Normal();  // Used to be Distance2 = MPlane2.PhiWithNormal(x, Normal2); but that would trigger 
+			const FRealSingle Distance2 = MHeight - Distance1;          // the ensure on Distance2 being slightly larger than MHeight in some border cases
 			if (Distance2 < UE_SMALL_NUMBER)
 			{
-				const FVec3 v = x - FVec3(Normal2 * Distance2 + MPlane2.X());
+				const FVec3f v = Xf - FVec3f(Normal2 * Distance2 + MPlane2.X());
 				if (v.Size() > MRadius2)
 				{
-					const FVec3 Corner = v.GetSafeNormal() * MRadius2 + MPlane2.X();
-					const FVec3 CornerVector = x - Corner;
+					const FVec3f Corner = FVec3f(v.GetSafeNormal()) * MRadius2 + MPlane2.X();
+					const FVec3f CornerVector = Xf - Corner;
 					Normal = CornerVector.GetSafeNormal();
 					return CornerVector.Size();
 				}
@@ -141,11 +142,11 @@ namespace Chaos
 				}
 			}
 			ensure(Distance1 <= MHeight && Distance2 <= MHeight);
-			const FVec3 SideVector = (x - FVec3(Normal1 * Distance1 + MPlane1.X()));
-			const FReal SideDistance = SideVector.Size() - GetRadiusAtDistance(Distance1);
+			const FVec3f SideVector = (Xf - FVec3f(Normal1 * Distance1 + MPlane1.X()));
+			const FRealSingle SideDistance = SideVector.Size() - GetRadiusAtDistance(Distance1);
 			if (SideDistance < 0.)
 			{
-				const FReal TopDistance = Distance1 < Distance2 ? Distance1 : Distance2;
+				const FRealSingle TopDistance = Distance1 < Distance2 ? Distance1 : Distance2;
 				if (TopDistance < -SideDistance)
 				{
 					Normal = Distance1 < Distance2 ? -Normal1 : -Normal2;
@@ -248,12 +249,16 @@ namespace Chaos
 		FReal GetRadius2() const { return MRadius2; }
 		FReal GetHeight() const { return MHeight; }
 		FReal GetSlantHeight() const { const FReal R1mR2 = MRadius1-MRadius2; return FMath::Sqrt(R1mR2*R1mR2 + MHeight*MHeight); }
-		const FVec3& GetX1() const { return MPlane1.X(); }
-		const FVec3& GetX2() const { return MPlane2.X(); }
+		FVec3 GetX1() const { return MPlane1.X(); }
+		const FVec3f& GetX1f() const { return MPlane1.X(); }
+		FVec3 GetX2() const { return MPlane2.X(); }
+		const FVec3f& GetX2f() const { return MPlane2.X(); }
 		/** Returns the bottommost point on the cylinder. */
-		const FVec3& GetOrigin() const { return MPlane1.X(); }
+		FVec3 GetOrigin() const { return MPlane1.X(); }
+		const FVec3f& GetOriginf() const { return MPlane1.X(); }
 		/** Returns the topmost point on the cylinder. */
-		const FVec3& GetInsertion() const { return MPlane2.X(); }
+		FVec3 GetInsertion() const { return MPlane2.X(); }
+		const FVec3f& GetInsertionf() const { return MPlane2.X(); }
 		FVec3 GetCenter() const { return (MPlane1.X() + MPlane2.X()) * (FReal)0.5; }
 		/** Returns the centroid (center of mass). */
 		FVec3 GetCenterOfMass() const // centroid
@@ -352,14 +357,14 @@ namespace Chaos
 
 	private:
 		//Phi is distance from closest point on plane1
-		FReal GetRadiusAtDistance(const FReal& Phi) const
+		FRealSingle GetRadiusAtDistance(const FRealSingle& Phi) const
 		{
-			const FReal Alpha = Phi / MHeight;
-			return MRadius1 * (static_cast<FReal>(1.) - Alpha) + MRadius2 * Alpha;
+			const FRealSingle Alpha = Phi / MHeight;
+			return MRadius1 * (static_cast<FRealSingle>(1.) - Alpha) + MRadius2 * Alpha;
 		}
 
-		TPlaneConcrete<FReal, 3> MPlane1, MPlane2;
-		FReal MHeight, MRadius1, MRadius2;
+		TPlaneConcrete<FRealSingle, 3> MPlane1, MPlane2;
+		FRealSingle MHeight, MRadius1, MRadius2;
 		FAABB3 MLocalBoundingBox;
 	};
 

@@ -222,7 +222,7 @@ namespace Chaos
 			// Project End and Center into Plane
 			FVec3 ProjectedEnd = EndPoint - FVec3::DotProduct(EndPoint - StartPoint, MPlane1.Normal()) * MPlane1.Normal();
 			FVec3 ProjectedCenter = MPlane1.X() - FVec3::DotProduct(MPlane1.X() - StartPoint, MPlane1.Normal()) * MPlane1.Normal();
-			auto ProjectedSphere = TSphere<FReal, 3>(ProjectedCenter, MRadius);
+			auto ProjectedSphere = FSphere(ProjectedCenter, MRadius);
 			auto InfiniteCylinderIntersection = ProjectedSphere.FindClosestIntersection(StartPoint, ProjectedEnd, Thickness);
 			if (InfiniteCylinderIntersection.Second)
 			{

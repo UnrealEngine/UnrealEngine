@@ -16,7 +16,7 @@
 
 namespace UE::Private
 {
-	typedef Chaos::TSphere<Chaos::FReal, 3> SphereType;
+	typedef Chaos::FSphere SphereType;
 	typedef Chaos::TBoundingVolumeHierarchy<TArray<SphereType*>, TArray<int32>, Chaos::FReal, 3> BVH;
 	class FTransferFacade
 	{

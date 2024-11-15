@@ -139,7 +139,7 @@ namespace ChaosTest {
 		FChaosSQAccelerator SQAccelerator(*Scene.GetSpacialAcceleration());
 		FSQHitBuffer<ChaosInterface::FOverlapHit> HitBuffer;
 		FOverlapAllQueryCallback QueryCallback;
-		SQAccelerator.Overlap(TSphere<FReal, 3>(FVec3(0), Radius), InTM, HitBuffer, FChaosQueryFilterData(), QueryCallback, FQueryDebugParams());
+		SQAccelerator.Overlap(Chaos::FSphere(FVec3(0), Radius), InTM, HitBuffer, FChaosQueryFilterData(), QueryCallback, FQueryDebugParams());
 		return HitBuffer;
 	}
 
@@ -157,7 +157,7 @@ namespace ChaosTest {
 		EXPECT_NE(Proxy, nullptr);
 
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Proxy->GetGameThreadAPI().SetGeometry(Sphere);
 		}
 
@@ -179,7 +179,7 @@ namespace ChaosTest {
 		EXPECT_NE(Proxy, nullptr);
 
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Particle.SetGeometry(Sphere);
 		}
 
@@ -362,7 +362,7 @@ namespace ChaosTest {
 		auto& Particle = Proxy->GetGameThreadAPI();
 		EXPECT_NE(Proxy, nullptr);
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Particle.SetGeometry(Sphere);
 		}
 		FPhysicsActorHandle Proxy2 = nullptr;
@@ -370,7 +370,7 @@ namespace ChaosTest {
 		auto& Particle2 = Proxy2->GetGameThreadAPI();
 		EXPECT_NE(Proxy2, nullptr);
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Particle2.SetGeometry(Sphere);
 		}
 		TArray<FPhysicsActorHandle> Proxys = { Proxy, Proxy2 };
@@ -463,7 +463,7 @@ namespace ChaosTest {
 		FChaosEngineInterface::CreateActor(Params, Proxy);
 		auto& Particle = Proxy->GetGameThreadAPI();
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Particle.SetGeometry(Sphere);
 		}
 		TArray<FPhysicsActorHandle> Proxys = { Proxy };
@@ -583,7 +583,7 @@ namespace ChaosTest {
 		FChaosEngineInterface::CreateActor(Params, Proxy);
 		auto& Particle = Proxy->GetGameThreadAPI();
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Particle.SetGeometry(Sphere);
 		}
 		TArray<FPhysicsActorHandle> Proxys = { Proxy };
@@ -667,7 +667,7 @@ namespace ChaosTest {
 		EXPECT_NE(Proxy, nullptr);
 
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Particle.SetGeometry(Sphere);
 		}
 
@@ -707,7 +707,7 @@ namespace ChaosTest {
 		EXPECT_NE(Proxy, nullptr);
 
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Particle.SetGeometry(Sphere);
 		}
 
@@ -751,7 +751,7 @@ namespace ChaosTest {
 		EXPECT_NE(Proxy, nullptr);
 
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Particle.SetGeometry(Sphere);
 		}
 
@@ -794,7 +794,7 @@ namespace ChaosTest {
 		EXPECT_NE(Proxy, nullptr);
 
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Particle.SetGeometry(Sphere);
 		}
 
@@ -848,7 +848,7 @@ namespace ChaosTest {
 		EXPECT_NE(Proxy, nullptr);
 
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Particle.SetGeometry(Sphere);
 		}
 
@@ -884,7 +884,7 @@ namespace ChaosTest {
 			EXPECT_NE(Proxy, nullptr);
 
 			{
-				auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+				auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 				Particle.SetGeometry(Sphere);
 			}
 
@@ -1016,7 +1016,7 @@ namespace ChaosTest {
 			EXPECT_NE(Proxy, nullptr);
 
 			{
-				auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+				auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 				Particle.SetGeometry(Sphere);
 				Particle.SetV(FVec3(0, 0, -1));
 			}
@@ -1029,7 +1029,7 @@ namespace ChaosTest {
 			auto& Particle2 = Proxy2->GetGameThreadAPI();
 			EXPECT_NE(Proxy2, nullptr);
 			{
-				auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+				auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 				Particle2.SetGeometry(Sphere);
 				Particle2.SetV(FVec3(0, -1, 0));
 			}
@@ -1111,7 +1111,7 @@ namespace ChaosTest {
 			EXPECT_NE(Proxy, nullptr);
 
 			{
-				auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+				auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 				Particle.SetGeometry(Sphere);
 				Particle.SetV(FVec3(0, 0, -1));
 			}
@@ -1213,7 +1213,7 @@ namespace ChaosTest {
 		FChaosEngineInterface::CreateActor(Params, Proxy);
 		auto& Particle = Proxy->GetGameThreadAPI();
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Particle.SetGeometry(Sphere);
 		}
 
@@ -1258,7 +1258,7 @@ namespace ChaosTest {
 		FChaosEngineInterface::CreateActor(Params, Proxy);
 		auto& Particle = Proxy->GetGameThreadAPI();
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Particle.SetGeometry(Sphere);
 		}
 
@@ -1266,7 +1266,7 @@ namespace ChaosTest {
 		FChaosEngineInterface::CreateActor(Params, Proxy2);
 		auto& Particle2 = Proxy2->GetGameThreadAPI();
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Particle2.SetGeometry(Sphere);
 		}
 
@@ -1362,7 +1362,7 @@ namespace ChaosTest {
 		FChaosEngineInterface::CreateActor(Params, Proxy);
 		auto& Particle = Proxy->GetGameThreadAPI();
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Particle.SetGeometry(Sphere);
 		}
 
@@ -1523,7 +1523,7 @@ namespace ChaosTest {
 		FChaosEngineInterface::CreateActor(Params, Proxy);
 		auto& Particle = Proxy->GetGameThreadAPI();
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Particle.SetGeometry(Sphere);
 		}
 
@@ -1691,7 +1691,7 @@ namespace ChaosTest {
 		FChaosEngineInterface::CreateActor(Params, Proxy);
 		FRigidBodyHandle_External& Particle = Proxy->GetGameThreadAPI();
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Particle.SetGeometry(Sphere);
 		}
 
@@ -1753,7 +1753,7 @@ namespace ChaosTest {
 			FChaosEngineInterface::CreateActor(Params, Proxy);
 			auto& Particle = Proxy->GetGameThreadAPI();
 			{
-				auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+				auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 				Particle.SetGeometry(Sphere);
 			}
 
@@ -1811,7 +1811,7 @@ namespace ChaosTest {
 		FChaosEngineInterface::CreateActor(Params, Proxy);
 		auto& Particle = Proxy->GetGameThreadAPI();
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Particle.SetGeometry(Sphere);
 		}
 
@@ -1882,7 +1882,7 @@ namespace ChaosTest {
 		FChaosEngineInterface::CreateActor(Params, Proxy);
 		auto& Particle = Proxy->GetGameThreadAPI();
 		{
-			auto Sphere = MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), 3);
+			auto Sphere = MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0), 3);
 			Particle.SetGeometry(Sphere);
 		}
 
@@ -1959,7 +1959,7 @@ namespace ChaosTest {
 		// was inside the geometry being used to query.
 		const FTransform QueryTM{ FVec3{0.0f, 0.0f, -110.0f} };
 		constexpr FReal SphereRadius = static_cast<FReal>(50.0);
-		SQ.Overlap(TSphere<FReal, 3>(FVec3(0.0f, 0.0f, 100.0f), SphereRadius), QueryTM, HitBuffer, FChaosQueryFilterData(), QueryCallback, FQueryDebugParams());
+		SQ.Overlap(Chaos::FSphere(FVec3(0.0f, 0.0f, 100.0f), SphereRadius), QueryTM, HitBuffer, FChaosQueryFilterData(), QueryCallback, FQueryDebugParams());
 
 		EXPECT_TRUE(HitBuffer.HasBlockingHit());
 	}
@@ -2051,7 +2051,7 @@ namespace ChaosTest {
 		FBlockAllQueryCallback QueryCallback;
 
 		const FReal SphereRadius = 25;
-		const TSphere<FReal, 3> QuerySphere(FVec3::ZeroVector, SphereRadius);
+		const Chaos::FSphere QuerySphere(FVec3::ZeroVector, SphereRadius);
 
 		// Sweep down over both shapes with an initial overlap, however center over shape 0 more.
 		FTransform QueryTM{ FVec3{-5, 0, 50} };
@@ -2116,7 +2116,7 @@ namespace ChaosTest {
 		FBlockAllQueryCallback QueryCallback;
 
 		const FReal SphereRadius = 25;
-		const TSphere<FReal, 3> QuerySphere(FVec3::ZeroVector, SphereRadius);
+		const Chaos::FSphere QuerySphere(FVec3::ZeroVector, SphereRadius);
 
 		// Sweep down over both shapes with an initial overlap, however center over shape 0 more.
 		FTransform QueryTM{ FVec3{-5, 0, 50} };

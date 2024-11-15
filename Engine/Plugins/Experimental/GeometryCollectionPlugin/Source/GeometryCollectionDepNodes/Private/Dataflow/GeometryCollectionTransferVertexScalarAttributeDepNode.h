@@ -14,7 +14,7 @@
 namespace UE::Private 
 {
 	class FTransferFacade;
-	typedef Chaos::TBoundingVolumeHierarchy<TArray<Chaos::TSphere<Chaos::FReal, 3>*>, TArray<int32>, Chaos::FReal, 3> BVH;
+	typedef Chaos::TBoundingVolumeHierarchy<TArray<Chaos::FSphere*>, TArray<int32>, Chaos::FReal, 3> BVH;
 };
 
 UENUM(BlueprintType)

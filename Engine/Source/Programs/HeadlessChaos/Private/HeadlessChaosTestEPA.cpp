@@ -688,7 +688,7 @@ namespace ChaosTest
 			FConvexPtr Convex( new FConvex(SurfaceParticles, 0.0f));
 			TImplicitObjectScaled<FConvex> ScaledConvex(Convex, FVec3(1.0f), 0.0f);
 
-			TSphere<FReal, 3> Sphere(FVec3(0.0f), 34.2120171);
+			Chaos::FSphere Sphere(FVec3(0.0f), 34.2120171);
 
 			const FRigidTransform3 BToATM({ 568.001648, -535.998352, 8.00000000 }, FRotation3::FromElements(0.000000000, 0.000000000, -0.707105696, 0.707107902));
 			const FVec3 LocalDir(0.000000000, 0.000000000, -1.00000000);
@@ -713,7 +713,7 @@ namespace ChaosTest
 				MakeVectorRegisterFloat( 0.000000000f, 0.000000000f, 0.000000000f, 0.0f ), 
 				MakeVectorRegisterFloat(128.000000f, 0.000000000f, -114.064575, 0.0f), 
 				MakeVectorRegisterFloat(128.000000, 128.000000, 2.35327148, 0.0f));
-			const TSphere<FReal, 3> Sphere({ 0.0, 0.0, 0.0 }, 4);
+			const Chaos::FSphere Sphere({ 0.0, 0.0, 0.0 }, 4);
 			const TRigidTransform<FReal, 3> Transform({ 174.592773, -161.781250, -68.0469971 }, FQuat::Identity);
 			const FVec3 Dir(-0.406315684, 0.913382649, -0.0252906363);
 			const FReal Length = 430.961548;

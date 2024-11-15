@@ -161,7 +161,7 @@ namespace Chaos
 	FPBDCollisionConstraint FPBDCollisionConstraint::MakeTriangle(const FImplicitObject* Implicit0)
 	{
 		FPBDCollisionConstraint Constraint;
-		Constraint.InitMarginsAndTolerances(Implicit0->GetCollisionType(), ImplicitObjectType::Triangle, FRealSingle(Implicit0->GetMargin()), FRealSingle(0));
+		Constraint.InitMarginsAndTolerances(Implicit0->GetCollisionType(), ImplicitObjectType::Triangle, Implicit0->GetMarginf(), FRealSingle(0));
 		return Constraint;
 	}
 
@@ -325,8 +325,8 @@ namespace Chaos
 		Flags.bCCDEnabled = (InCCDType == ECollisionCCDType::Enabled);
 
 		// Initialize tolerances that depend on shape type etc, also the bIsQuadratic flags
-		const FRealSingle Margin0 = FRealSingle(GetImplicit0()->GetMargin());
-		const FRealSingle Margin1 = FRealSingle(GetImplicit1()->GetMargin());
+		const FRealSingle Margin0 = GetImplicit0()->GetMarginf();
+		const FRealSingle Margin1 = GetImplicit1()->GetMarginf();
 		const EImplicitObjectType ImplicitType0 = Private::GetImplicitCollisionType(GetParticle0(), GetImplicit0());
 		const EImplicitObjectType ImplicitType1 = Private::GetImplicitCollisionType(GetParticle1(), GetImplicit1());
 		InitMarginsAndTolerances(ImplicitType0, ImplicitType1, Margin0, Margin1);

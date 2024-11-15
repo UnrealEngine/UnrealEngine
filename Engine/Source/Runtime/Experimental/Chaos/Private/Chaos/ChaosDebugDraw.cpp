@@ -809,7 +809,7 @@ namespace Chaos
 				const TImplicitObjectScaled<FLevelSet, bInstanced>* Scaled = Implicit->template GetObject<TImplicitObjectScaled<FLevelSet, bInstanced>>();
 				// even though thhe levelset is scaled, the debugdraw uses the collisionParticles  that are pre-scaled
 				// so no need to pass the scaled transform and just extract the wrapped LevelSet
-				DrawShapesImpl(Particle, ShapeTransform, Scaled->GetUnscaledObject(), Shape, Scaled->GetMargin(), Color, Duration, Settings);
+				DrawShapesImpl(Particle, ShapeTransform, Scaled->GetUnscaledObject(), Shape, Scaled->GetMarginf(), Color, Duration, Settings);
 				break;
 			}
 			case ImplicitObjectType::Unknown:
@@ -818,7 +818,7 @@ namespace Chaos
 			{
 				const TImplicitObjectScaled<FConvex, bInstanced>* Scaled = Implicit->template GetObject<TImplicitObjectScaled<FConvex, bInstanced>>();
 				ScaleTM.SetScale3D(Scaled->GetScale());
-				DrawShapesImpl(Particle, ScaleTM * ShapeTransform, Scaled->GetUnscaledObject(), Shape, Scaled->GetMargin(), Color, Duration, Settings);
+				DrawShapesImpl(Particle, ScaleTM * ShapeTransform, Scaled->GetUnscaledObject(), Shape, Scaled->GetMarginf(), Color, Duration, Settings);
 				break;
 			}
 			case ImplicitObjectType::TaperedCylinder:
@@ -872,7 +872,7 @@ namespace Chaos
 			case ImplicitObjectType::Convex:
 			{
 				const TImplicitObjectInstanced<FConvex>* Instanced = Implicit->template GetObject<TImplicitObjectInstanced<FConvex>>();
-				DrawShapesImpl(Particle, ShapeTransform, Instanced->GetInstancedObject(), Shape, Instanced->GetMargin(), Color, Duration, Settings);
+				DrawShapesImpl(Particle, ShapeTransform, Instanced->GetInstancedObject(), Shape, Instanced->GetMarginf(), Color, Duration, Settings);
 				break;
 			}
 			case ImplicitObjectType::TaperedCylinder:
@@ -1066,10 +1066,10 @@ namespace Chaos
 			{
 			case ImplicitObjectType::Sphere:
 			{
-				const TSphere<FReal, 3>* Sphere = Implicit->template GetObject<TSphere<FReal, 3>>();
-				const FVec3 P = ShapeTransform.TransformPosition(Sphere->GetCenter());
+				const FSphere* Sphere = Implicit->template GetObject<FSphere>();
+				const FVec3 P = ShapeTransform.TransformPosition(FVec3(Sphere->GetCenterf()));
 				const FVec3 Scale = ShapeTransform.GetScale3D();
-				DrawDebugSphere(P, Sphere->GetRadius() * Scale.Z, 8, ShapeColor, false, Duration, uint8(Settings.DrawPriority), Settings.ShapeThicknesScale * Settings.LineThickness);
+				DrawDebugSphere(P, Sphere->GetRadiusf() * Scale.Z, 8, ShapeColor, false, Duration, uint8(Settings.DrawPriority), Settings.ShapeThicknesScale * Settings.LineThickness);
 				break;
 			}
 			case ImplicitObjectType::Box:
@@ -1085,10 +1085,10 @@ namespace Chaos
 			case ImplicitObjectType::Capsule:
 			{
 				const FCapsule* Capsule = Implicit->template GetObject<FCapsule>();
-				const FVec3 P = ShapeTransform.TransformPosition(Capsule->GetCenter());
+				const FVec3 P = ShapeTransform.TransformPosition(FVec3(Capsule->GetCenterf()));
 				const FRotation3 Q = ShapeTransform.GetRotation() * FRotationMatrix::MakeFromZ(Capsule->GetAxis());
 				const FVec3 Scale = ShapeTransform.GetScale3D();
-				DrawDebugCapsule(P, ((FReal)0.5 * Capsule->GetHeight() + Capsule->GetRadius()) * Scale.Z, Capsule->GetRadius() * Scale.X, Q, ShapeColor, false, Duration, uint8(Settings.DrawPriority), Settings.ShapeThicknesScale * Settings.LineThickness);
+				DrawDebugCapsule(P, ((FReal)0.5 * Capsule->GetHeightf() + Capsule->GetRadiusf()) * Scale.Z, Capsule->GetRadiusf() * Scale.X, Q, ShapeColor, false, Duration, uint8(Settings.DrawPriority), Settings.ShapeThicknesScale * Settings.LineThickness);
 				break;
 			}
 			case ImplicitObjectType::LevelSet:

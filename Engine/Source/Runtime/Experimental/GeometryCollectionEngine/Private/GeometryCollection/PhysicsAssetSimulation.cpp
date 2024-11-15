@@ -140,7 +140,7 @@ void FPhysicsAssetSimulationUtil::BuildParams(const UObject* Caller, const AActo
 				// Translation is in the transform, scaling is baked into the implicit shape.
 				AnalyticShapeGroup->Add(
 					Xf,
-					new Chaos::TSphere<Chaos::FReal, 3>(Chaos::FVec3(0), Radius));
+					new Chaos::FSphere(Chaos::FVec3(0), Radius));
 
 				UE_LOG(USkeletalMeshSimulationComponentLogging, Log,
 					TEXT("USkeletalMeshSimulationComponent::OnCreatePhysicsState() - Caller: %p Actor: '%s' - "
@@ -211,7 +211,7 @@ void FPhysicsAssetSimulationUtil::BuildParams(const UObject* Caller, const AActo
 				// Translation is in the transform, scaling is baked into the implicit shape.
 				AnalyticShapeGroup->Add(
 					Xf,
-					new Chaos::TSphere<Chaos::FReal, 3>(Chaos::FVec3(0), Radius));
+					new Chaos::FSphere(Chaos::FVec3(0), Radius));
 
 				UE_LOG(USkeletalMeshSimulationComponentLogging, Log,
 					TEXT("USkeletalMeshSimulationComponent::OnCreatePhysicsState() - Caller: %p Actor: '%s' - "
@@ -240,12 +240,12 @@ void FPhysicsAssetSimulationUtil::BuildParams(const UObject* Caller, const AActo
 				if (Radius0 > KINDA_SMALL_NUMBER)
 				{
 					FTransform SphereXf = FTransform(Elem.Center - Pt) * Xf;
-					AnalyticShapeGroup->Add(SphereXf, new Chaos::TSphere<Chaos::FReal, 3>(Chaos::FVec3(0), Radius0));
+					AnalyticShapeGroup->Add(SphereXf, new Chaos::FSphere(Chaos::FVec3(0), Radius0));
 				}
 				if (Radius1 > KINDA_SMALL_NUMBER)
 				{
 					FTransform SphereXf = FTransform(Elem.Center + Pt) * Xf;
-					AnalyticShapeGroup->Add(SphereXf, new Chaos::TSphere<Chaos::FReal, 3>(Chaos::FVec3(0), Radius1));
+					AnalyticShapeGroup->Add(SphereXf, new Chaos::FSphere(Chaos::FVec3(0), Radius1));
 				}
 
 				UE_LOG(USkeletalMeshSimulationComponentLogging, Log,

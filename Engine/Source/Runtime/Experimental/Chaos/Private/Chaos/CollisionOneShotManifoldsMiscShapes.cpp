@@ -30,9 +30,9 @@ namespace Chaos
 	{
 
 		void ConstructSphereSphereOneShotManifold(
-			const TSphere<FReal, 3>& SphereA,
+			const FSphere& SphereA,
 			const FRigidTransform3& SphereATransform, //world
-			const TSphere<FReal, 3>& SphereB,
+			const FSphere& SphereB,
 			const FRigidTransform3& SphereBTransform, //world
 			const FReal Dt,
 			FPBDCollisionConstraint& Constraint)
@@ -55,7 +55,7 @@ namespace Chaos
 		}
 
 		void ConstructSpherePlaneOneShotManifold(
-			const TSphere<FReal, 3>& Sphere, 
+			const FSphere& Sphere, 
 			const FRigidTransform3& SphereTransform, 
 			const TPlane<FReal, 3>& Plane, 
 			const FRigidTransform3& PlaneTransform, 
@@ -77,7 +77,7 @@ namespace Chaos
 			}
 		}	
 
-		void ConstructSphereBoxOneShotManifold(const TSphere<FReal, 3>& Sphere, const FRigidTransform3& SphereTransform, const FImplicitBox3& Box, const FRigidTransform3& BoxTransform, const FReal Dt, FPBDCollisionConstraint& Constraint)
+		void ConstructSphereBoxOneShotManifold(const FSphere& Sphere, const FRigidTransform3& SphereTransform, const FImplicitBox3& Box, const FRigidTransform3& BoxTransform, const FReal Dt, FPBDCollisionConstraint& Constraint)
 		{
 			// We only build one shot manifolds once
 			// All convexes are pre-scaled, or wrapped in TImplicitObjectScaled
@@ -100,7 +100,7 @@ namespace Chaos
 		// we don't end up jittering between collisions on each end cap. E.g., consider a small capsule
 		// lying horizontally on a very large sphere (almost flat) - we need at least 2 contact points to 
 		// make this stable.
-		void ConstructSphereCapsuleOneShotManifold(const TSphere<FReal, 3>& Sphere, const FRigidTransform3& SphereTransform, const FCapsule& Capsule, const FRigidTransform3& CapsuleTransform, const FReal Dt, FPBDCollisionConstraint& Constraint)
+		void ConstructSphereCapsuleOneShotManifold(const FSphere& Sphere, const FRigidTransform3& SphereTransform, const FCapsule& Capsule, const FRigidTransform3& CapsuleTransform, const FReal Dt, FPBDCollisionConstraint& Constraint)
 		{
 			// We only build one shot manifolds once
 			// All convexes are pre-scaled, or wrapped in TImplicitObjectScaled
@@ -110,17 +110,17 @@ namespace Chaos
 			Constraint.ResetActiveManifoldContacts();
 
 			// Build a multi-point manifold
-			const FReal NetCullDistance = Sphere.GetRadius() + Capsule.GetRadius() + Constraint.GetCullDistance();
+			const FReal NetCullDistance = Sphere.GetRadiusf() + Capsule.GetRadiusf() + Constraint.GetCullDistance();
 			const FReal NetCullDistanceSq = FMath::Square(NetCullDistance);
 
 			// Transform the sphere into capsule space and find the closest point on the capsule line segment
 			// @todo(chaos) this would be much simpler if the sphere's were always at the origin and capsules were at the origin and axis aligned
 			const FRigidTransform3 SphereToCapsuleTransform = SphereTransform.GetRelativeTransformNoScale(CapsuleTransform);
-			const FVec3 SpherePos = SphereToCapsuleTransform.TransformPositionNoScale(Sphere.GetCenter());
-			const FReal NearPosT = Utilities::ClosestTimeOnLineSegment(SpherePos, Capsule.GetX1(), Capsule.GetX2());
+			const FVec3 SpherePos = SphereToCapsuleTransform.TransformPositionNoScale(FVec3(Sphere.GetCenterf()));
+			const FReal NearPosT = Utilities::ClosestTimeOnLineSegment(FVec3f(SpherePos), Capsule.GetX1f(), Capsule.GetX2f());
 
 			// Add the closest contact point to the manifold
-			const FVec3 NearPos = FMath::Lerp(Capsule.GetX1(), Capsule.GetX2(), NearPosT);
+			const FVec3 NearPos = FMath::Lerp(Capsule.GetX1f(), Capsule.GetX2f(), NearPosT);
 			const FVec3 NearPosDelta = SpherePos - NearPos;
 			const FReal NearPosDistanceSq = NearPosDelta.SizeSquared();
 			if (NearPosDistanceSq > UE_SMALL_NUMBER)
@@ -129,11 +129,11 @@ namespace Chaos
 				{
 					const FReal NearPosDistance = FMath::Sqrt(NearPosDistanceSq);
 					const FVec3 NearPosDir = NearPosDelta / NearPosDistance;
-					const FReal NearPhi = NearPosDistance - Sphere.GetRadius() - Capsule.GetRadius();
+					const FReal NearPhi = NearPosDistance - Sphere.GetRadiusf() - Capsule.GetRadiusf();
 
 					FContactPoint NearContactPoint;
-					NearContactPoint.ShapeContactPoints[0] = SphereToCapsuleTransform.InverseTransformPositionNoScale(SpherePos - Sphere.GetRadius() * NearPosDir);
-					NearContactPoint.ShapeContactPoints[1] = NearPos + Capsule.GetRadius() * NearPosDir;
+					NearContactPoint.ShapeContactPoints[0] = SphereToCapsuleTransform.InverseTransformPositionNoScale(SpherePos - Sphere.GetRadiusf() * NearPosDir);
+					NearContactPoint.ShapeContactPoints[1] = NearPos + Capsule.GetRadiusf() * NearPosDir;
 					NearContactPoint.ShapeContactNormal = NearPosDir;
 					NearContactPoint.Phi = NearPhi;
 					NearContactPoint.FaceIndex = INDEX_NONE;
@@ -142,7 +142,7 @@ namespace Chaos
 
 					// If we have a small sphere, just stick with the 1-point manifold
 					const FReal SphereCapsuleSizeThreshold = FReal(Chaos_Collision_Manifold_SphereCapsuleSizeThreshold);
-					if (Sphere.GetRadius() < SphereCapsuleSizeThreshold * (Capsule.GetHeight() + Capsule.GetRadius()))
+					if (Sphere.GetRadiusf() < SphereCapsuleSizeThreshold * (Capsule.GetHeightf() + Capsule.GetRadiusf()))
 					{
 						return;
 					}
@@ -157,7 +157,7 @@ namespace Chaos
 					// Note: we only consider the radius of the dynamic object(s) when deciding what "deep" means because the extra contacts are only
 					// to prevent excessive rotation from the single contact we have so far, and only the dynamic objects will rotate.
 					const FReal DeepRadiusFraction = Chaos_Collision_Manifold_CapsuleDeepPenetrationFraction;
-					const bool bIsDeep = NearPhi < -DeepRadiusFraction * Capsule.GetRadius();
+					const bool bIsDeep = NearPhi < -DeepRadiusFraction * Capsule.GetRadiusf();
 					if (!bIsDeep)
 					{
 						return;
@@ -175,21 +175,21 @@ namespace Chaos
 					{
 						// Orthogonal must point towards the sphere, but currently depends on the relative axis orientation
 						CapsuleOrthogonal = CapsuleOrthogonal * FMath::InvSqrt(CapsuleOrthogonalLenSq);
-						if (FVec3::DotProduct(CapsuleOrthogonal, SpherePos - Capsule.GetCenter()) < FReal(0))
+						if (FVec3::DotProduct(CapsuleOrthogonal, SpherePos - Capsule.GetCenterf()) < FReal(0))
 						{
 							CapsuleOrthogonal = -CapsuleOrthogonal;
 						}
 
 						if (NearPosT > EndCapDistanceThreshold)
 						{
-							const FVec3 EndCapPos0 = Capsule.GetX1() + CapsuleOrthogonal * Capsule.GetRadius();
+							const FVec3 EndCapPos0 = Capsule.GetX1f() + CapsuleOrthogonal * Capsule.GetRadiusf();
 							const FReal EndCapDistance0 = (SpherePos - EndCapPos0).Size();
-							const FReal EndCapPhi0 = EndCapDistance0 - Sphere.GetRadius();
+							const FReal EndCapPhi0 = EndCapDistance0 - Sphere.GetRadiusf();
 							
 							if (EndCapPhi0 < Constraint.GetCullDistance())
 							{
 								const FVec3 EndCapPosDir0 = (SpherePos - EndCapPos0) / EndCapDistance0;
-								const FVec3 SpherePos0 = SpherePos - EndCapPosDir0 * Sphere.GetRadius();
+								const FVec3 SpherePos0 = SpherePos - EndCapPosDir0 * Sphere.GetRadiusf();
 						
 								FContactPoint EndCapContactPoint0;
 								EndCapContactPoint0.ShapeContactPoints[0] = SphereToCapsuleTransform.InverseTransformPositionNoScale(SpherePos0);
@@ -204,14 +204,14 @@ namespace Chaos
 
 						if (NearPosT < FReal(1) - EndCapDistanceThreshold)
 						{
-							const FVec3 EndCapPos1 = Capsule.GetX2() + CapsuleOrthogonal * Capsule.GetRadius();
+							const FVec3 EndCapPos1 = Capsule.GetX2f() + CapsuleOrthogonal * Capsule.GetRadiusf();
 							const FReal EndCapDistance1 = (SpherePos - EndCapPos1).Size();
-							const FReal EndCapPhi1 = EndCapDistance1 - Sphere.GetRadius();
+							const FReal EndCapPhi1 = EndCapDistance1 - Sphere.GetRadiusf();
 
 							if (EndCapPhi1 < Constraint.GetCullDistance())
 							{
 								const FVec3 EndCapPosDir1 = (SpherePos - EndCapPos1) / EndCapDistance1;
-								const FVec3 SpherePos1 = SpherePos - EndCapPosDir1 * Sphere.GetRadius();
+								const FVec3 SpherePos1 = SpherePos - EndCapPosDir1 * Sphere.GetRadiusf();
 
 								FContactPoint EndCapContactPoint0;
 								EndCapContactPoint0.ShapeContactPoints[0] = SphereToCapsuleTransform.InverseTransformPositionNoScale(SpherePos1);
@@ -243,8 +243,8 @@ namespace Chaos
 			ContactPoints.Add(ClosestContactPoint);
 
 			// If the sphere is "large" compared to the convex add more points
-			const FVec3 SpherePos = SphereToConvexTransform.TransformPositionNoScale(Sphere.GetCenter());
-			const FReal SphereRadius = Sphere.GetRadius();
+			const FVec3 SpherePos = SphereToConvexTransform.TransformPositionNoScale(FVec3(Sphere.GetCenterf()));
+			const FReal SphereRadius = Sphere.GetRadiusf();
 			const FReal SpheerConvexManifoldSizeThreshold = FReal(1);
 			const FReal ConvexSize = Convex.BoundingBox().Extents().GetAbsMax();
 			if (SphereRadius > SpheerConvexManifoldSizeThreshold * ConvexSize)
@@ -286,7 +286,7 @@ namespace Chaos
 			}
 		}
 
-		void ConstructSphereConvexManifold(const TSphere<FReal, 3>& Sphere, const FRigidTransform3& SphereTransform, const FImplicitObject3& Convex, const FRigidTransform3& ConvexTransform, const FReal Dt, FPBDCollisionConstraint& Constraint)
+		void ConstructSphereConvexManifold(const FSphere& Sphere, const FRigidTransform3& SphereTransform, const FImplicitObject3& Convex, const FRigidTransform3& ConvexTransform, const FReal Dt, FPBDCollisionConstraint& Constraint)
 		{
 			// We only build one shot manifolds once
 			// All convexes are pre-scaled, or wrapped in TImplicitObjectScaled
@@ -339,12 +339,12 @@ namespace Chaos
 			FVec3 AAxis(CapsuleATransform.TransformVector(CapsuleA.GetSegment().GetAxis()));
 			const FVec3 BAxis(CapsuleBTransform.TransformVector(CapsuleB.GetSegment().GetAxis()));
 
-			const FReal AHalfLen = CapsuleA.GetHeight() / 2.0f;
-			const FReal BHalfLen = CapsuleB.GetHeight() / 2.0f;
+			const FReal AHalfLen = CapsuleA.GetHeightf() / 2.0f;
+			const FReal BHalfLen = CapsuleB.GetHeightf() / 2.0f;
 
 			// Used in a few places below where we need to use the smaller/larger capsule, but always a dynamic one
-			const FReal ADynamicRadius = FConstGenericParticleHandle(Constraint.GetParticle0())->IsDynamic() ? CapsuleA.GetRadius() : TNumericLimits<FReal>::Max();
-			const FReal BDynamicRadius = FConstGenericParticleHandle(Constraint.GetParticle1())->IsDynamic() ? CapsuleB.GetRadius() : TNumericLimits<FReal>::Max();
+			const FReal ADynamicRadius = FConstGenericParticleHandle(Constraint.GetParticle0())->IsDynamic() ? CapsuleA.GetRadiusf() : TNumericLimits<FReal>::Max();
+			const FReal BDynamicRadius = FConstGenericParticleHandle(Constraint.GetParticle1())->IsDynamic() ? CapsuleB.GetRadiusf() : TNumericLimits<FReal>::Max();
 
 			// Make both capsules point in the same general direction
 			FReal ADotB = FVec3::DotProduct(AAxis, BAxis);
@@ -357,8 +357,8 @@ namespace Chaos
 			// Get the closest points on the two line segments. This is used to generate the closest contact point
 			// which is always added to the manifold (if within CullDistance). We may also add other points.
 			FVector AClosest, BClosest;
-			const FVector ACenter = CapsuleATransform.TransformPosition(CapsuleA.GetCenter());
-			const FVector BCenter = CapsuleBTransform.TransformPosition(CapsuleB.GetCenter());
+			const FVector ACenter = CapsuleATransform.TransformPosition(FVec3(CapsuleA.GetCenterf()));
+			const FVector BCenter = CapsuleBTransform.TransformPosition(FVec3(CapsuleB.GetCenterf()));
 			FMath::SegmentDistToSegmentSafe(
 				ACenter + AHalfLen * AAxis,
 				ACenter - AHalfLen * AAxis,
@@ -371,7 +371,7 @@ namespace Chaos
 			FReal ClosestDeltaLen = ClosestDelta.Size();
 
 			// Stop now if we are beyond the cull distance
-			const FReal ClosestPhi = ClosestDeltaLen - (CapsuleA.GetRadius() + CapsuleB.GetRadius());
+			const FReal ClosestPhi = ClosestDeltaLen - (CapsuleA.GetRadiusf() + CapsuleB.GetRadiusf());
 			if (ClosestPhi > Constraint.GetCullDistance())
 			{
 				return;
@@ -388,8 +388,8 @@ namespace Chaos
 				// Center axes exactly intersect. We'll fake a result that pops the capsules out along the Z axis, with the smaller capsule going up
 				ClosestNormal = (ADynamicRadius <= BDynamicRadius) ? FVec3(0, 0, 1) : FVec3(0, 0, -1);
 			}
-			const FVec3 ClosestLocationA = AClosest - ClosestNormal * CapsuleA.GetRadius();
-			const FVec3 ClosestLocationB = BClosest + ClosestNormal * CapsuleB.GetRadius();
+			const FVec3 ClosestLocationA = AClosest - ClosestNormal * CapsuleA.GetRadiusf();
+			const FVec3 ClosestLocationB = BClosest + ClosestNormal * CapsuleB.GetRadiusf();
 
 			// We always add the closest point to the manifold
 			// We may also add 2 more points generated from the end cap positions of the smaller capsule
@@ -557,11 +557,11 @@ namespace Chaos
 			// Generate the extra manifold points
 			if (ADynamicRadius <= BDynamicRadius)
 			{
-				MakeCapsuleEndPointContacts(TA, ACenter, AAxis, AHalfLen, CapsuleA.GetRadius(), CapsuleATransform, BCenter, BAxis, BHalfLen, CapsuleB.GetRadius(), CapsuleBTransform, ClosestNormal, ADotB, false);
+				MakeCapsuleEndPointContacts(TA, ACenter, AAxis, AHalfLen, CapsuleA.GetRadiusf(), CapsuleATransform, BCenter, BAxis, BHalfLen, CapsuleB.GetRadiusf(), CapsuleBTransform, ClosestNormal, ADotB, false);
 			}
 			else
 			{
-				MakeCapsuleEndPointContacts(TB, BCenter, BAxis, BHalfLen, CapsuleB.GetRadius(), CapsuleBTransform, ACenter, AAxis, AHalfLen, CapsuleA.GetRadius(), CapsuleATransform, ClosestNormal, ADotB, true);
+				MakeCapsuleEndPointContacts(TB, BCenter, BAxis, BHalfLen, CapsuleB.GetRadiusf(), CapsuleBTransform, ACenter, AAxis, AHalfLen, CapsuleA.GetRadiusf(), CapsuleATransform, ClosestNormal, ADotB, true);
 			}
 		}
 

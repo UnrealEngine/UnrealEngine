@@ -21,7 +21,7 @@ namespace GeometryCollectionTest
 
 	void TestSphere(const Chaos::FVec3& Center, const Chaos::FReal Radius, const FTransform &BoneRelXf)
 	{
-		Chaos::TSphere<Chaos::FReal, 3>* Sphere = new Chaos::TSphere<Chaos::FReal, 3>(Center, Radius);
+		Chaos::FSphere* Sphere = new Chaos::FSphere(Center, Radius);
 		TUniquePtr<FAnalyticImplicitGroup> Group1(new FAnalyticImplicitGroup("Root", 0));
 		Group1->Init(1);
 		Group1->SetParentBoneIndex(INDEX_NONE);
@@ -40,8 +40,8 @@ namespace GeometryCollectionTest
 		const FTransform &BoneRelXf1,
 		const FTransform &BoneRelXf2)
 	{
-		Chaos::TSphere<Chaos::FReal, 3>* Sphere1 = new Chaos::TSphere<Chaos::FReal, 3>(Center1, Radius1);
-		Chaos::TSphere<Chaos::FReal, 3>* Sphere2 = new Chaos::TSphere<Chaos::FReal, 3>(Center2, Radius2);
+		Chaos::FSphere* Sphere1 = new Chaos::FSphere(Center1, Radius1);
+		Chaos::FSphere* Sphere2 = new Chaos::FSphere(Center2, Radius2);
 		TUniquePtr<FAnalyticImplicitGroup> Group1(new FAnalyticImplicitGroup("Root", 0));
 		Group1->Init(2);
 		Group1->SetParentBoneIndex(INDEX_NONE);
@@ -84,13 +84,13 @@ namespace GeometryCollectionTest
 			TUniquePtr<FAnalyticImplicitGroup> Group1(
 				new FAnalyticImplicitGroup("Root", 0));
 			Group1->SetParentBoneIndex(INDEX_NONE);
-			Group1->Add(FTransform::Identity, new Chaos::TSphere<Chaos::FReal, 3>(Chaos::FVec3(0), 1.));
+			Group1->Add(FTransform::Identity, new Chaos::FSphere(Chaos::FVec3(0), 1.));
 			Hierarchy.Add(MoveTemp(Group1));
 
 			TUniquePtr<FAnalyticImplicitGroup> Group2(
 				new FAnalyticImplicitGroup("Bone1", 1));
 			Group2->SetParentBoneIndex(0);
-			Group2->Add(FTransform::Identity, new Chaos::TSphere<Chaos::FReal, 3>(Chaos::FVec3(0), 1.));
+			Group2->Add(FTransform::Identity, new Chaos::FSphere(Chaos::FVec3(0), 1.));
 			Hierarchy.Add(MoveTemp(Group2));
 
 			Hierarchy.InitPostAdd();

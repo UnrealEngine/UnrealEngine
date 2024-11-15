@@ -73,8 +73,8 @@ namespace ChaosTest {
 		// Boxes should have a margin, limited by the minimum box dimension
 		float ExpectedMargin0 = BoxImplicit0->ClampedMargin(Margin0);
 		float ExpectedMargin1 = BoxImplicit0->ClampedMargin(Margin1);
-		EXPECT_NEAR(BoxImplicit0->GetMargin(), ExpectedMargin0, Tolerance);
-		EXPECT_NEAR(BoxImplicit1->GetMargin(), ExpectedMargin1, Tolerance);
+		EXPECT_NEAR(BoxImplicit0->GetMarginf(), ExpectedMargin0, Tolerance);
+		EXPECT_NEAR(BoxImplicit1->GetMarginf(), ExpectedMargin1, Tolerance);
 
 		// Box Bounds should include margin
 		const FAABB3 BoxBounds0 = BoxImplicit0->BoundingBox();

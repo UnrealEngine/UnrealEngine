@@ -311,7 +311,7 @@ namespace Chaos
 				Ar << ObjectType;
 				switch((EImplicitObjectType)ObjectType)
 				{
-				case ImplicitObjectType::Sphere: { Value = TUniquePtr<TSphere<FReal, 3>>(new TSphere<FReal, 3>()); break; }
+				case ImplicitObjectType::Sphere: { Value = TUniquePtr<FSphere>(new FSphere()); break; }
 				case ImplicitObjectType::Box: { Value = TUniquePtr<TBox<FReal, 3>>(new TBox<FReal, 3>()); break; }
 				case ImplicitObjectType::Plane: { Value = TUniquePtr<TPlane<FReal, 3>>(new TPlane<FReal, 3>()); break; }
 				case ImplicitObjectType::LevelSet: { Value = TUniquePtr<FLevelSet>(new FLevelSet()); break; }
@@ -443,7 +443,7 @@ namespace Chaos
 
 		switch((EImplicitObjectType)ObjectType)
 		{
-		case ImplicitObjectType::Sphere: if(Ar.IsLoading()) { return new TSphere<FReal, 3>(); } break;
+		case ImplicitObjectType::Sphere: if(Ar.IsLoading()) { return new FSphere(); } break;
 		case ImplicitObjectType::Box: if(Ar.IsLoading()) { return new TBox<FReal, 3>(); } break;
 		case ImplicitObjectType::Plane: if(Ar.IsLoading()) { return new TPlane<FReal, 3>(); } break;
 		case ImplicitObjectType::Capsule: if(Ar.IsLoading()) { return new FCapsule(); } break;

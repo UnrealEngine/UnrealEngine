@@ -39,7 +39,7 @@ public:
 
 
 protected:
-	FReal OuterMargin;
+	FRealSingle OuterMargin;
 };
 
 template <typename TConcrete>
@@ -68,7 +68,7 @@ public:
 		ensure(IsInstanced(MObject->GetType()) == false);	//cannot have an instance of an instance
 		this->bIsConvex = MObject->IsConvex();
 		this->bDoCollide = MObject->GetDoCollide();
-		this->OuterMargin = InMargin;
+		this->OuterMargin = FRealSingle(InMargin);
 		SetMargin(OuterMargin + MObject->GetMargin());
 	}
 
@@ -79,8 +79,8 @@ public:
 		ensure(IsInstanced(MObject->GetType()) == false);	//cannot have an instance of an instance
 		this->bIsConvex = MObject->IsConvex();
 		this->bDoCollide = MObject->GetDoCollide();
-		this->OuterMargin = InMargin;
-		SetMargin(OuterMargin + MObject->GetMargin());
+		this->OuterMargin = FRealSingle(InMargin);
+		SetMargin(OuterMargin + MObject->GetMarginf());
 	}
 
 	TImplicitObjectInstanced(TImplicitObjectInstanced<TConcrete>&& Other)
@@ -110,9 +110,15 @@ public:
 		return MObject.GetReference();
 	}
 
+	UE_DEPRECATED(5.6, "Use GetRadiusf instead")
 	virtual FReal GetRadius() const override
 	{
-		return MObject->GetRadius();
+		return MObject->GetRadiusf();
+	}
+
+	virtual FRealSingle GetRadiusf() const override
+	{
+		return MObject->GetRadiusf();
 	}
 
 	bool GetDoCollide() const
@@ -205,7 +211,7 @@ public:
 
 	virtual FString ToString() const override
 	{
-		return FString::Printf(TEXT("Instanced %s, Margin %f"), *MObject->ToString(), GetMargin());
+		return FString::Printf(TEXT("Instanced %s, Margin %f"), *MObject->ToString(), GetMarginf());
 	}
 
 	static const TImplicitObjectInstanced<TConcrete>& AsInstancedChecked(const FImplicitObject& Obj)
@@ -412,14 +418,16 @@ public:
 		return SignVector.X * SignVector.Y * SignVector.Z;
 	}
 
-	const FVec3& GetScale() const
+	// UE_DEPRECATED(5.6, "Use GetScalef instead")
+	const FVec3 GetScale() const
 	{
-		return MScale;
+		return FVec3(MScale);
 	}
 
-	const FVec3& GetInvScale() const
+	// UE_DEPRECATED(5.6, "Use GetInvScalef instead")
+	const FVec3 GetInvScale() const
 	{
-		return MInvScale;
+		return FVec3(MInvScale);
 	}
 
 	virtual const FAABB3 BoundingBox() const override
@@ -428,9 +436,9 @@ public:
 	}
 
 protected:
-	FVec3 MScale;
-	FVec3 MInvScale;
-	FReal OuterMargin;	//Allows us to inflate the instance before the scale is applied. This is useful when sweeps need to apply a non scale on a geometry with uniform thickness
+	FVec3f MScale;
+	FVec3f MInvScale;
+	FRealSingle OuterMargin;	//Allows us to inflate the instance before the scale is applied. This is useful when sweeps need to apply a non scale on a geometry with uniform thickness
 	FAABB3 MLocalBoundingBox;
 };
 
@@ -473,7 +481,7 @@ public:
 		: FImplicitObjectScaled(EImplicitObject::HasBoundingBox, Object->GetType())
 		, MObject(Object)
 	{
-		InitScaledImplicit(Scale, InMargin);
+		InitScaledImplicit(Scale, FRealSingle(InMargin));
 	}
 	
 	TImplicitObjectScaled(TConcrete* Object, const FVec3& Scale, FReal InMargin = 0)
@@ -485,7 +493,7 @@ public:
 		{
 			Object->MakePersistent();
 		}
-		InitScaledImplicit(Scale, InMargin);
+		InitScaledImplicit(Scale, FRealSingle(InMargin));
 	}
 
 	TImplicitObjectScaled(const TImplicitObjectScaled<TConcrete, bInstanced>& Other) = delete;
@@ -502,7 +510,7 @@ public:
 		this->MInvScale = Other.MInvScale;
 		this->OuterMargin = Other.OuterMargin;
 		this->MLocalBoundingBox = Other.MLocalBoundingBox;
-		SetMargin(Other.GetMargin());
+		SetMargin(Other.GetMarginf());
 	}
 	~TImplicitObjectScaled(){}
 
@@ -582,7 +590,12 @@ public:
 
 	virtual FReal GetRadius() const override
 	{
-		return (MObject->GetRadius() > 0.0f) ? Margin : 0.0f;
+		return (MObject->GetRadiusf() > 0.0f) ? Margin : 0.0f;
+	}
+
+	virtual FRealSingle GetRadiusf() const override
+	{
+		return (MObject->GetRadiusf() > 0.0f) ? Margin : 0.0f;
 	}
 
 	virtual FReal PhiWithNormal(const FVec3& X, FVec3& Normal) const override
@@ -623,7 +636,7 @@ public:
 				else if (NewTime < Length) 
 				{
 					OutPosition = MScale * UnscaledPosition;
-					OutNormal = (MInvScale * UnscaledNormal).GetSafeNormal(TNumericLimits<FReal>::Min());
+					OutNormal = (MInvScale * UnscaledNormal).GetSafeNormal(TNumericLimits<FRealSingle>::Min());
 					OutTime = NewTime;
 					return true;
 				}
@@ -653,7 +666,7 @@ public:
 			TVector<T, d> UnscaledNormal;
 			T UnscaledTime;
 
-			TRigidTransform<T, d> BToATMNoScale(BToATM.GetLocation() * MInvScale, BToATM.GetRotation());
+			TRigidTransform<T, d> BToATMNoScale(BToATM.GetLocation() * FVec3(MInvScale), BToATM.GetRotation());
 		
 			if (MObject->SweepGeom(B, BToATMNoScale, UnscaledDir, UnscaledLength, UnscaledTime, UnscaledPosition, UnscaledNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, MScale))
 			{
@@ -692,7 +705,7 @@ public:
 			T TOI;
 			T Phi;
 
-			TRigidTransform<T, d> BToATMNoScale(BToATM.GetLocation() * MInvScale, BToATM.GetRotation());
+			TRigidTransform<T, d> BToATMNoScale(BToATM.GetLocation() * FVec3(MInvScale), BToATM.GetRotation());
 
 			if (MObject->SweepGeomCCD(B, BToATMNoScale, UnscaledDir, UnscaledLength, IgnorePenetration, TargetPenetration, TOI, Phi, UnscaledPosition, UnscaledNormal, OutFaceIndex, OutFaceNormal, MScale))
 			{
@@ -713,7 +726,7 @@ public:
 	template <typename QueryGeomType>
 	bool GJKContactPoint(const QueryGeomType& A, const FRigidTransform3& AToBTM, const FReal Thickness, FVec3& Location, FVec3& Normal, FReal& Penetration, int32& FaceIndex) const
 	{
-		TRigidTransform<T, d> AToBTMNoScale(AToBTM.GetLocation() * MInvScale, AToBTM.GetRotation());
+		TRigidTransform<T, d> AToBTMNoScale(AToBTM.GetLocation() * FVec3(MInvScale), AToBTM.GetRotation());
 
 		// Thickness is a culling distance which cannot be non-uniformly scaled. This gets passed into the ImplicitObject API unscaled so that
 		// if can do the right thing internally if possible, but it makes the API a little confusing. (This is only exists used TriMesh and Heightfield.)
@@ -731,7 +744,7 @@ public:
 		ensure(Thickness == 0 || (FMath::IsNearlyEqual(MScale[0], MScale[1]) && FMath::IsNearlyEqual(MScale[0], MScale[2])));
 
 		auto ScaledB = MakeScaledHelper(B, MInvScale);
-		TRigidTransform<T, d> BToATMNoScale(BToATM.GetLocation() * MInvScale, BToATM.GetRotation());
+		TRigidTransform<T, d> BToATMNoScale(BToATM.GetLocation() * FVec3(MInvScale), BToATM.GetRotation());
 		return MObject->OverlapGeom(ScaledB, BToATMNoScale, Thickness, OutMTD, MScale);
 	}
 
@@ -932,9 +945,15 @@ public:
 		return MakeVectorRegisterFloatFromDouble(MakeVectorRegister(SupportVert.X, SupportVert.Y, SupportVert.Z, 0.0));
 	}
 
+	// UE_DEPRECATED(5.6, "Use SetScale(FVec3f) in single precision instead")
 	void SetScale(const FVec3& Scale)
 	{
-		constexpr FReal MinMagnitude = 1e-6f;
+		SetScale(FVec3f(Scale));
+	}
+
+	void SetScale(const FVec3f& Scale)
+	{
+		constexpr FRealSingle MinMagnitude = 1e-6f;
 		for (int Axis = 0; Axis < 3; ++Axis)
 		{
 			if (!CHAOS_ENSURE(FMath::Abs(Scale[Axis]) >= MinMagnitude))
@@ -948,7 +967,7 @@ public:
 
 			MInvScale[Axis] = 1 / MScale[Axis];
 		}
-		SetMargin(OuterMargin + MScale[0] * MObject->GetMargin());
+		SetMargin(OuterMargin + MScale[0] * MObject->GetMarginf());
 		UpdateBounds();
 	}
 
@@ -1015,7 +1034,7 @@ public:
 
 	virtual FString ToString() const override
 	{
-		return FString::Printf(TEXT("Scaled %s, Scale: [%f, %f, %f], Margin: %f"), *MObject->ToString(), MScale.X, MScale.Y, MScale.Z, GetMargin());
+		return FString::Printf(TEXT("Scaled %s, Scale: [%f, %f, %f], Margin: %f"), *MObject->ToString(), MScale.X, MScale.Y, MScale.Z, GetMarginf());
 	}
 
 private:
@@ -1040,7 +1059,7 @@ private:
 		return new TImplicitObjectScaled<TConcrete, false>(reinterpret_cast<TRefCountPtr<TConcrete>&&>(DuplicatedShape), Obj->MScale, Obj->OuterMargin);
 	}
 
-	void InitScaledImplicit(const FVec3& Scale, FReal InMargin = 0)
+	void InitScaledImplicit(const FVec3& Scale, FRealSingle InMargin = 0)
 	{
 		ensureMsgf((IsScaled(MObject->GetType()) == false), TEXT("Scaled objects should not contain each other."));
 		ensureMsgf((IsInstanced(MObject->GetType()) == false), TEXT("Scaled objects should not contain instances."));
@@ -1129,17 +1148,17 @@ const T* UnwrapImplicit(const FImplicitObject& Implicit, FVec3& OutScale, FReal 
 	if (const TImplicitObjectScaled<T>* ScaledImplicit = Implicit.template GetObject<TImplicitObjectScaled<T>>())
 	{
 		OutScale = ScaledImplicit->GetScale();
-		OutMargin = ScaledImplicit->GetMargin();
+		OutMargin = FReal(ScaledImplicit->GetMarginf());
 		return ScaledImplicit->GetUnscaledObject();
 	}
 	else if (const TImplicitObjectInstanced<T>* InstancedImplicit = Implicit.template GetObject<TImplicitObjectInstanced<T>>())
 	{
-		OutMargin = InstancedImplicit->GetMargin();
+		OutMargin = FReal(InstancedImplicit->GetMarginf());
 		return InstancedImplicit->GetInstancedObject();
 	}
 	else if (const T* RawImplicit = Implicit.template GetObject<T>())
 	{
-		OutMargin = RawImplicit->GetMargin();
+		OutMargin = FReal(RawImplicit->GetMarginf());
 		return RawImplicit;
 	}
 	else

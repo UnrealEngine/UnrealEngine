@@ -30,7 +30,7 @@ inline static void ConvertGeometryCollection(const FPhysicsGeometryCollection& G
 		{
 			OutQueryShape = ECAQueryShape::Capsule;
 			const auto& CapsuleGeom = GeomCollection.GetCapsuleGeometry();
-			OutDims = FVector(CapsuleGeom.GetRadius(), CapsuleGeom.GetRadius(), CapsuleGeom.GetHeight() * 0.5f + CapsuleGeom.GetRadius());
+			OutDims = FVector(CapsuleGeom.GetRadiusf(), CapsuleGeom.GetRadiusf(), CapsuleGeom.GetHeightf() * 0.5f + CapsuleGeom.GetRadiusf());
 			break;
 		}
 
@@ -38,7 +38,7 @@ inline static void ConvertGeometryCollection(const FPhysicsGeometryCollection& G
 		{
 			OutQueryShape = ECAQueryShape::Sphere;
 			const auto& SphereGeom = GeomCollection.GetSphereGeometry();
-			OutDims = FVector(SphereGeom.GetRadius());
+			OutDims = FVector(SphereGeom.GetRadiusf());
 			break;
 		}
 

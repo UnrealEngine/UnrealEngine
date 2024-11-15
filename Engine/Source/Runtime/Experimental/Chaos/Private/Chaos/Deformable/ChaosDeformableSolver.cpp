@@ -2242,8 +2242,9 @@ namespace Chaos::Softs
 								if (GeomType == ImplicitObjectType::Sphere)
 								{
 									const FSphere& SphereGeometry = Geometry->GetObjectChecked<FSphere>();
-									FVector Center = ToFVector(CollisionParticles.GetX(Index)) + SphereGeometry.GetCenter();
-									FReal Radius = SphereGeometry.GetRadius();
+									FVector Center = ToFVector(CollisionParticles.GetX(Index)) + FVector(SphereGeometry.GetCenterf());
+
+									FReal Radius = SphereGeometry.GetRadiusf();
 									Chaos::FDebugDrawQueue::GetInstance().DrawDebugSphere(Center, Radius, 12, FColor::Red, false, -1.0f, 0, 1.f);
 								}
 								else if (GeomType == ImplicitObjectType::Box)

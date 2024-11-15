@@ -209,14 +209,14 @@ void DrawGeomOverlaps(const UWorld* InWorld, const Chaos::FImplicitObject& Geom,
 	{
 		DrawBoxOverlap(InWorld, Pos, Box->Extents() * 0.5f, Rot, Overlaps, Lifetime);
 	}
-	else if (const auto Sphere = Geom.template GetObject<TSphere<FReal, 3>>())
+	else if (const auto Sphere = Geom.template GetObject<Chaos::FSphere>())
 	{
-		DrawSphereOverlap(InWorld, Pos, Sphere->GetRadius(), Overlaps, Lifetime);
+		DrawSphereOverlap(InWorld, Pos, Sphere->GetRadiusf(), Overlaps, Lifetime);
 	}
 	else if (const auto Capsule = Geom.template GetObject<FCapsule>())
 	{
 		// Convert here from Chaos to unreal definition of capsule height
-		DrawCapsuleOverlap(InWorld, Pos, Capsule->GetHeight() * 0.5f + Capsule->GetRadius(), Capsule->GetRadius(), Rot, Overlaps, Lifetime);
+		DrawCapsuleOverlap(InWorld, Pos, Capsule->GetHeightf() * 0.5f + Capsule->GetRadiusf(), Capsule->GetRadiusf(), Rot, Overlaps, Lifetime);
 	}
 }
 
@@ -227,14 +227,14 @@ void DrawGeomSweeps(const UWorld* InWorld, const FVector& Start, const FVector& 
 	{
 		DrawBoxSweeps(InWorld, Start, End, Box->Extents() * 0.5f, Rotation, Hits, Lifetime);
 	}
-	else if (const auto Sphere = Geom.template GetObject<TSphere<FReal, 3>>())
+	else if (const Chaos::FSphere* Sphere = Geom.template GetObject<Chaos::FSphere>())
 	{
-		DrawSphereSweeps(InWorld, Start, End, Sphere->GetRadius(), Hits, Lifetime);
+		DrawSphereSweeps(InWorld, Start, End, Sphere->GetRadiusf(), Hits, Lifetime);
 	}
 	else if (const auto Capsule = Geom.template GetObject<FCapsule>())
 	{
 		// Convert here from Chaos to unreal definition of capsule height
-		DrawCapsuleSweeps(InWorld, Start, End, Capsule->GetHeight() * 0.5f + Capsule->GetRadius(), Capsule->GetRadius(), Rotation, Hits, Lifetime);
+		DrawCapsuleSweeps(InWorld, Start, End, Capsule->GetHeightf() * 0.5f + Capsule->GetRadiusf(), Capsule->GetRadiusf(), Rotation, Hits, Lifetime);
 	}
 }
 

@@ -44,21 +44,21 @@ void FSetVertexVertexPositionTargetBindingDataflowNode::Evaluate(UE::Dataflow::F
 
 				SphereRadius = Chaos::FReal(FGenericPlatformMath::Min(CoordDiff[0], FGenericPlatformMath::Min(CoordDiff[1], CoordDiff[2])));
 
-				TArray<Chaos::TSphere<Chaos::FReal, 3>*> VertexSpherePtrs;
-				TArray<Chaos::TSphere<Chaos::FReal, 3>> VertexSpheres;
+				TArray<Chaos::FSphere*> VertexSpherePtrs;
+				TArray<Chaos::FSphere> VertexSpheres;
 
-				VertexSpheres.Init(Chaos::TSphere<Chaos::FReal, 3>(Chaos::TVec3<Chaos::FReal>(0), SphereRadius), Vertices->Num());
+				VertexSpheres.Init(Chaos::FSphere(Chaos::TVec3<Chaos::FReal>(0), SphereRadius), Vertices->Num());
 				VertexSpherePtrs.SetNum(Vertices->Num());
 
 				for (int32 i = 0; i < Vertices->Num(); i++)
 				{
 					Chaos::TVec3<Chaos::FReal> SphereCenter((*Vertices)[i]);
-					Chaos::TSphere<Chaos::FReal, 3> VertexSphere(SphereCenter, SphereRadius);
-					VertexSpheres[i] = Chaos::TSphere<Chaos::FReal, 3>(SphereCenter, SphereRadius);
+					Chaos::FSphere VertexSphere(SphereCenter, SphereRadius);
+					VertexSpheres[i] = Chaos::FSphere(SphereCenter, SphereRadius);
 					VertexSpherePtrs[i] = &VertexSpheres[i];
 				}
 				Chaos::TBoundingVolumeHierarchy<
-					TArray<Chaos::TSphere<Chaos::FReal, 3>*>,
+					TArray<Chaos::FSphere*>,
 					TArray<int32>,
 					Chaos::FReal,
 					3> VertexBVH(VertexSpherePtrs);

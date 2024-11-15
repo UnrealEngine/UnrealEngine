@@ -28,7 +28,7 @@ namespace GeometryCollectionTest
 		SphereGen.Generate();
 
 		// FSphereGenerator's points drift off the surface just a bit, so we correct for that.
-		Chaos::TSphere<Chaos::FReal, 3> Sphere(Chaos::FVec3(0), SphereGen.Radius);
+		Chaos::FSphere Sphere(Chaos::FVec3(0), SphereGen.Radius);
 		Chaos::FVec3 Normal;
 		for (int32 Idx = 0; Idx < SphereGen.Vertices.Num(); Idx++)
 		{

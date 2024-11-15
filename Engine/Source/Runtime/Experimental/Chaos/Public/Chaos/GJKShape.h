@@ -37,6 +37,11 @@ namespace Chaos
 
 		FReal GetMargin() const
 		{
+			return 0.0;
+		}
+
+		FRealSingle GetMarginf() const
+		{
 			return 0.0f;
 		}
 
@@ -128,10 +133,15 @@ namespace Chaos
 
 		TGJKCoreShape(const FShapeType& InShape)
 			: Shape(InShape)
-			, Margin(InShape.GetMargin())
+			, Margin(InShape.GetMarginf())
 		{}
 
 		TGJKCoreShape(const FShapeType& InShape, const FReal InMargin)
+			: Shape(InShape)
+			, Margin(FRealSingle(InMargin))
+		{}
+
+		TGJKCoreShape(const FShapeType& InShape, const FRealSingle InMargin)
 			: Shape(InShape)
 			, Margin(InMargin)
 		{}
@@ -142,6 +152,11 @@ namespace Chaos
 		}
 
 		FReal GetMargin() const
+		{
+			return Margin;
+		}
+
+		FRealSingle GetMarginf() const
 		{
 			return Margin;
 		}
@@ -162,7 +177,7 @@ namespace Chaos
 		}
 
 		const FShapeType& Shape;
-		const FReal Margin;
+		const FRealSingle Margin;
 	};
 
 	// Like TGJKCoreShape but for the second shape if it has a transform relative to the first.
@@ -179,13 +194,13 @@ namespace Chaos
 		TGJKCoreShapeTransformed(const FShapeType& InShape, const FRigidTransform3& InTransform)
 			: Transform(InTransform)
 			, Shape(InShape)
-			, Margin(InShape.GetMargin())
+			, Margin(InShape.GetMarginf())
 		{}
 
 		TGJKCoreShapeTransformed(const FShapeType& InShape, const FReal InMargin, const FRigidTransform3& InTransform)
 			: Transform(InTransform)
 			, Shape(InShape)
-			, Margin(InMargin)
+			, Margin(FRealSingle(InMargin))
 		{}
 
 		const FRigidTransform3& GetTransform() const
@@ -199,6 +214,11 @@ namespace Chaos
 		}
 
 		FReal GetMargin() const
+		{
+			return FReal(Margin);
+		}
+
+		FRealSingle GetMarginf() const
 		{
 			return Margin;
 		}
@@ -222,7 +242,7 @@ namespace Chaos
 
 		FRigidTransform3 Transform;
 		const FShapeType& Shape;
-		const FReal Margin;
+		const FRealSingle Margin;
 	};
 
 	/**

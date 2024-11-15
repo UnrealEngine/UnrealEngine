@@ -64,7 +64,7 @@ namespace Chaos
 			Flags.bEnableOBBCheck1 = bAllowBoundsCheck && !bIsSphere1;					// No OBB test for spheres
 			Flags.bEnableDistanceCheck = bAllowBoundsCheck && bIsSphere0 && bIsSphere1;	// Simple distance test for sphere pairs
 
-			OutDistanceCheckSize = (Flags.bEnableDistanceCheck) ? FRealSingle(Implicit0->GetMargin() + Implicit1->GetMargin()) : 0;	// Sphere-Sphere bounds test
+			OutDistanceCheckSize = (Flags.bEnableDistanceCheck) ? FRealSingle(Implicit0->GetMarginf() + Implicit1->GetMarginf()) : 0;	// Sphere-Sphere bounds test
 
 			// Do not try to reuse manifold points for capsules or spheres (against anything)
 			// NOTE: This can also be disabled for all shape types by the solver (see GenerateCollisionImpl and the Context)

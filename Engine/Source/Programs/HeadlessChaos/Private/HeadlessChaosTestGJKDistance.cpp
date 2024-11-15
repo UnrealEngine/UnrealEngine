@@ -22,8 +22,8 @@ namespace ChaosTest
 		FVec3 Normal = {0, 0, 1};
 		// Fail - overlapping
 		{
-			TSphere<FReal, 3> A(FVec3(12, 0, 0), 5);
-			TSphere<FReal, 3> B(FVec3(4, 0, 0), 2);
+			Chaos::FSphere A(FVec3(12, 0, 0), 5);
+			Chaos::FSphere B(FVec3(4, 0, 0), 2);
 			const FRigidTransform3 BToATm = FRigidTransform3(FVec3(2, 0, 0), FRotation3::FromIdentity());
 			EGJKDistanceResult Result = GJKDistance<FReal>(
 				TGJKCoreShape(A),
@@ -35,8 +35,8 @@ namespace ChaosTest
 
 		// Success - not overlapping
 		{
-			TSphere<FReal, 3> A(FVec3(12, 0, 0), 5);
-			TSphere<FReal, 3> B(FVec3(4, 0, 0), 2);
+			Chaos::FSphere A(FVec3(12, 0, 0), 5);
+			Chaos::FSphere B(FVec3(4, 0, 0), 2);
 			const FRigidTransform3 BToATm = FRigidTransform3::Identity;
 			EGJKDistanceResult Result = GJKDistance<FReal>(
 				TGJKCoreShape(A), 
@@ -55,8 +55,8 @@ namespace ChaosTest
 
 		// Success - not overlapping
 		{
-			TSphere<FReal, 3> A(FVec3(0, 0, 0), 2);
-			TSphere<FReal, 3> B(FVec3(0, 0, 0), 2);
+			Chaos::FSphere A(FVec3(0, 0, 0), 2);
+			Chaos::FSphere B(FVec3(0, 0, 0), 2);
 			FVec3 BPos = FVec3(3, 3, 0);
 			const FRigidTransform3 BToATm = FRigidTransform3(BPos, FRotation3::FromIdentity());
 			EGJKDistanceResult Result = GJKDistance<FReal>(
@@ -65,21 +65,21 @@ namespace ChaosTest
 				GJKDistanceInitialVFromRelativeTransform(A, B, BToATm),
 				Distance, NearestA, NearestB, Normal);
 			EXPECT_EQ(Result, EGJKDistanceResult::Separated);
-			FVec3 CenterDelta = (B.GetCenter() + BPos) - A.GetCenter();
+			FVec3 CenterDelta = (B.GetCenterf() + BPos) - A.GetCenterf();
 			FVec3 CenterDir = CenterDelta.GetSafeNormal();
-			EXPECT_NEAR(Distance, CenterDelta.Size() - (A.GetRadius() + B.GetRadius()), Tolerance);
-			EXPECT_NEAR(NearestA.X, A.GetCenter().X + A.GetRadius() * CenterDir.X, Tolerance);
-			EXPECT_NEAR(NearestA.Y, A.GetCenter().Y + A.GetRadius() * CenterDir.Y, Tolerance);
-			EXPECT_NEAR(NearestA.Z, A.GetCenter().Z + A.GetRadius() * CenterDir.Z, Tolerance);
-			EXPECT_NEAR(NearestB.X, B.GetCenter().X - B.GetRadius() * CenterDir.X, Tolerance);
-			EXPECT_NEAR(NearestB.Y, B.GetCenter().Y - B.GetRadius() * CenterDir.Y, Tolerance);
-			EXPECT_NEAR(NearestB.Z, B.GetCenter().Z - B.GetRadius() * CenterDir.Z, Tolerance);
+			EXPECT_NEAR(Distance, CenterDelta.Size() - (A.GetRadiusf() + B.GetRadiusf()), Tolerance);
+			EXPECT_NEAR(NearestA.X, A.GetCenterf().X + A.GetRadiusf() * CenterDir.X, Tolerance);
+			EXPECT_NEAR(NearestA.Y, A.GetCenterf().Y + A.GetRadiusf() * CenterDir.Y, Tolerance);
+			EXPECT_NEAR(NearestA.Z, A.GetCenterf().Z + A.GetRadiusf() * CenterDir.Z, Tolerance);
+			EXPECT_NEAR(NearestB.X, B.GetCenterf().X - B.GetRadiusf() * CenterDir.X, Tolerance);
+			EXPECT_NEAR(NearestB.Y, B.GetCenterf().Y - B.GetRadiusf() * CenterDir.Y, Tolerance);
+			EXPECT_NEAR(NearestB.Z, B.GetCenterf().Z - B.GetRadiusf() * CenterDir.Z, Tolerance);
 		}
 
 		// Success - very close not overlapping
 		{
-			TSphere<FReal, 3> A(FVec3(12, 0, 0), 5);
-			TSphere<FReal, 3> B(FVec3(4, 0, 0), 2);
+			Chaos::FSphere A(FVec3(12, 0, 0), 5);
+			Chaos::FSphere B(FVec3(4, 0, 0), 2);
 			FVec3 BPos = FVec3(0.99, 0, 0);
 			const FRigidTransform3 BToATm = FRigidTransform3(BPos, FRotation3::FromIdentity());
 			EGJKDistanceResult Result = GJKDistance<FReal>(
@@ -115,7 +115,7 @@ namespace ChaosTest
 		// Fail - overlapping
 		{
 			FAABB3 A(FVec3(5, -2, -2), FVec3(8, 2, 2));
-			TSphere<FReal, 3> B(FVec3(2, 0, 0), 2);
+			Chaos::FSphere B(FVec3(2, 0, 0), 2);
 			const FRigidTransform3 BToATm = FRigidTransform3(FVec3(2, 0, 0), FRotation3::FromIdentity());
 			EGJKDistanceResult Result = GJKDistance<FReal>(
 				TGJKShape(A),
@@ -128,7 +128,7 @@ namespace ChaosTest
 		// Success - not overlapping - mid-face near point
 		{
 			FAABB3 A(FVec3(5, -2, -2), FVec3(8, 2, 2));
-			TSphere<FReal, 3> B(FVec3(2, 0, 0), 2);
+			Chaos::FSphere B(FVec3(2, 0, 0), 2);
 			const FRigidTransform3 BToATm = FRigidTransform3::Identity;
 			EGJKDistanceResult Result = GJKDistance<FReal>(
 				TGJKShape(A),
@@ -147,7 +147,7 @@ namespace ChaosTest
 		// Other way round
 		{
 			FAABB3 A(FVec3(5, -2, -2), FVec3(8, 2, 2));
-			TSphere<FReal, 3> B(FVec3(2, 0, 0), 2);
+			Chaos::FSphere B(FVec3(2, 0, 0), 2);
 			const FRigidTransform3 BToATm = FRigidTransform3::Identity;
 			EGJKDistanceResult Result = GJKDistance<FReal>(
 				TGJKShape(A),
@@ -167,7 +167,7 @@ namespace ChaosTest
 		// Success - not overlapping - vertex near point
 		{
 			FAABB3 A(FVec3(5, 2, 2), FVec3(8, 4, 4));
-			TSphere<FReal, 3> B(FVec3(2, 0, 0), 2);
+			Chaos::FSphere B(FVec3(2, 0, 0), 2);
 			const FRigidTransform3 BToATm = FRigidTransform3::Identity;
 			EGJKDistanceResult Result = GJKDistance<FReal>(
 				TGJKShape(A),
@@ -175,8 +175,8 @@ namespace ChaosTest
 				GJKDistanceInitialVFromRelativeTransform(A, B, BToATm),
 				Distance, NearestA, NearestB, Normal);
 			FVec3 NearPointOnA = A.Min();
-			FVec3 SphereNearPointDir = (NearPointOnA - B.GetCenter()).GetSafeNormal();
-			FVec3 NearPointOnB = B.GetCenter() + SphereNearPointDir * B.GetRadius();
+			FVec3 SphereNearPointDir = (NearPointOnA - B.GetCenterf()).GetSafeNormal();
+			FVec3 NearPointOnB = B.GetCenterf() + SphereNearPointDir * B.GetRadiusf();
 			EXPECT_EQ(Result, EGJKDistanceResult::Separated);
 			EXPECT_NEAR(Distance, (NearPointOnA - NearPointOnB).Size(), Tolerance);
 			EXPECT_NEAR(NearestA.X, NearPointOnA.X, Tolerance);
@@ -189,7 +189,7 @@ namespace ChaosTest
 		// Other way round
 		{
 			FAABB3 A(FVec3(5, 2, 2), FVec3(8, 4, 4));
-			TSphere<FReal, 3> B(FVec3(2, 0, 0), 2);
+			Chaos::FSphere B(FVec3(2, 0, 0), 2);
 			const FRigidTransform3 BToATm = FRigidTransform3::Identity;
 			EGJKDistanceResult Result = GJKDistance<FReal>(
 				TGJKShape(A),
@@ -197,8 +197,8 @@ namespace ChaosTest
 				GJKDistanceInitialVFromRelativeTransform(A, B, BToATm),
 				Distance, NearestA, NearestB, Normal);
 			FVec3 NearPointOnA = A.Min();
-			FVec3 SphereNearPointDir = (NearPointOnA - B.GetCenter()).GetSafeNormal();
-			FVec3 NearPointOnB = B.GetCenter() + SphereNearPointDir * B.GetRadius();
+			FVec3 SphereNearPointDir = (NearPointOnA - B.GetCenterf()).GetSafeNormal();
+			FVec3 NearPointOnB = B.GetCenterf() + SphereNearPointDir * B.GetRadiusf();
 			EXPECT_EQ(Result, EGJKDistanceResult::Separated);
 			EXPECT_NEAR(Distance, (NearPointOnA - NearPointOnB).Size(), Tolerance);
 			EXPECT_NEAR(NearestA.X, NearPointOnA.X, Tolerance);
@@ -212,7 +212,7 @@ namespace ChaosTest
 		// Rotated
 		{
 			FAABB3 A(FVec3(-2, -2, -2), FVec3(4, 4, 4));
-			TSphere<FReal, 3> B(FVec3(0, 0, 0), 2);
+			Chaos::FSphere B(FVec3(0, 0, 0), 2);
 			FRigidTransform3 BToATm = FRigidTransform3(FVec3(8, 0, 0), FRotation3::FromAxisAngle(FVec3(0, 1, 0), FMath::DegreesToRadians(45)));	// Rotation won't affect contact depth, but does affect local contact position
 			EGJKDistanceResult Result = GJKDistance<FReal>(
 				TGJKShape(A),
@@ -220,9 +220,9 @@ namespace ChaosTest
 				GJKDistanceInitialVFromRelativeTransform(A, B, BToATm),
 				Distance, NearestA, NearestB, Normal);
 			FVec3 NearPointOnA = FVec3(4, 0, 0);
-			FVec3 BPos = BToATm.TransformPositionNoScale(B.GetCenter());
+			FVec3 BPos = BToATm.TransformPositionNoScale(FVec3(B.GetCenterf()));
 			FVec3 NearPointDir = (NearPointOnA - BPos).GetSafeNormal();
-			FVec3 NearPointOnB = BPos + NearPointDir * B.GetRadius();
+			FVec3 NearPointOnB = BPos + NearPointDir * B.GetRadiusf();
 			FVec3 NearPointOnBLocal = BToATm.InverseTransformPositionNoScale(NearPointOnB);
 			EXPECT_EQ(Result, EGJKDistanceResult::Separated);
 			EXPECT_NEAR(Distance, (NearPointOnA - NearPointOnB).Size(), Tolerance);
@@ -236,7 +236,7 @@ namespace ChaosTest
 		// Other way round
 		{
 			FAABB3 A(FVec3(-2, -2, -2), FVec3(4, 4, 4));
-			TSphere<FReal, 3> B(FVec3(0, 0, 0), 2);
+			Chaos::FSphere B(FVec3(0, 0, 0), 2);
 			FRigidTransform3 BToATm = FRigidTransform3(FVec3(-8, 0, 0), FRotation3::FromAxisAngle(FVec3(0, 1, 0), FMath::DegreesToRadians(45)));
 			EGJKDistanceResult Result = GJKDistance<FReal>(
 				TGJKCoreShape(B),
@@ -244,9 +244,9 @@ namespace ChaosTest
 				GJKDistanceInitialVFromRelativeTransform(B, A, BToATm),
 				Distance, NearestB, NearestA, Normal);
 			FVec3 NearPointOnA = FVec3(4, 0, 4);
-			FVec3 BPos = BToATm.InverseTransformPositionNoScale(B.GetCenter());
+			FVec3 BPos = BToATm.InverseTransformPositionNoScale(FVec3(B.GetCenterf()));
 			FVec3 NearPointDir = (NearPointOnA - BPos).GetSafeNormal();
-			FVec3 NearPointOnB = BPos + NearPointDir * B.GetRadius();
+			FVec3 NearPointOnB = BPos + NearPointDir * B.GetRadiusf();
 			FVec3 NearPointOnBLocal = BToATm.TransformPositionNoScale(NearPointOnB);
 			EXPECT_EQ(Result, EGJKDistanceResult::Separated);
 			EXPECT_NEAR(Distance, (NearPointOnA - NearPointOnB).Size(), Tolerance);
@@ -261,7 +261,7 @@ namespace ChaosTest
 		// Success - specific test case that initially failed (using incorrect initialization of V which works for Overlap but not Distance)
 		{
 			FAABB3 A(FVec3(5, -2, 2), FVec3(8, 2, 4));
-			TSphere<FReal, 3> B(FVec3(2, 0, 0), 2);
+			Chaos::FSphere B(FVec3(2, 0, 0), 2);
 
 			bool bOverlap = GJKIntersection<FReal>(A, B, FRigidTransform3::Identity);
 			EXPECT_FALSE(bOverlap);
@@ -273,8 +273,8 @@ namespace ChaosTest
 				GJKDistanceInitialVFromRelativeTransform(A, B, BToATm),
 				Distance, NearestA, NearestB, Normal);
 			FVec3 NearPointOnA = FVec3(5, 0, 2);
-			FVec3 NearPointDir = (NearPointOnA - B.GetCenter()).GetSafeNormal();
-			FVec3 NearPointOnB = B.GetCenter() + NearPointDir * B.GetRadius();
+			FVec3 NearPointDir = (NearPointOnA - B.GetCenterf()).GetSafeNormal();
+			FVec3 NearPointOnB = B.GetCenterf() + NearPointDir * B.GetRadiusf();
 			EXPECT_EQ(Result, EGJKDistanceResult::Separated);
 			EXPECT_NEAR(Distance, (NearPointOnA - NearPointOnB).Size(), Tolerance);
 			EXPECT_NEAR(NearestA.X, NearPointOnA.X, Tolerance);
@@ -345,8 +345,8 @@ namespace ChaosTest
 				GJKDistanceInitialVFromRelativeTransform(A, B, BToATm),
 				Distance, NearestA, NearestB, Normal);
 			FVec3 ExpectedNearestA = FVec3(5, 0, -2);
-			FVec3 ExpectedDir = (ExpectedNearestA - B.GetX2()).GetSafeNormal();
-			FVec3 ExpectedNearestB = B.GetX2() + ExpectedDir * B.GetRadius();
+			FVec3 ExpectedDir = (ExpectedNearestA - B.GetX2f()).GetSafeNormal();
+			FVec3 ExpectedNearestB = B.GetX2f() + ExpectedDir * B.GetRadiusf();
 
 			const FReal Tolerance = (FReal)2e-3;
 			EXPECT_EQ(Result, EGJKDistanceResult::Separated);
@@ -439,8 +439,8 @@ namespace ChaosTest
 				GJKDistanceInitialVFromRelativeTransform(A, B, BToATm),
 				Distance, NearestA, NearestB, Normal);
 			FVec3 ExpectedNearestA = FVec3(5, 0, -2);
-			FVec3 ExpectedDir = (ExpectedNearestA - B.GetX2()).GetSafeNormal();
-			FVec3 ExpectedNearestB = B.GetX2() + ExpectedDir * B.GetRadius();
+			FVec3 ExpectedDir = (ExpectedNearestA - B.GetX2f()).GetSafeNormal();
+			FVec3 ExpectedNearestB = B.GetX2f() + ExpectedDir * B.GetRadiusf();
 
 			const FReal Tolerance = (FReal)0.3;
 			EXPECT_EQ(Result, EGJKDistanceResult::Separated);

@@ -431,17 +431,17 @@ void FGeometryCollectionTransferVertexScalarAttributeNode::BuildComponentSpaceVe
 
 UE::Private::BVH* FGeometryCollectionTransferVertexScalarAttributeNode::BuildParticleSphereBVH(const TArray<FVector>& Vertices, float Radius)
 {
-	TArray<Chaos::TSphere<Chaos::FReal, 3>*> VertexSpherePtrs;
-	TArray<Chaos::TSphere<Chaos::FReal, 3>> VertexSpheres;
+	TArray<Chaos::FSphere*> VertexSpherePtrs;
+	TArray<Chaos::FSphere> VertexSpheres;
 
-	VertexSpheres.Init(Chaos::TSphere<Chaos::FReal, 3>(Chaos::TVec3<Chaos::FReal>(0), Radius), Vertices.Num());
+	VertexSpheres.Init(Chaos::FSphere(Chaos::TVec3<Chaos::FReal>(0), Radius), Vertices.Num());
 	VertexSpherePtrs.SetNum(Vertices.Num());
 
 	for (int32 i = 0; i < Vertices.Num(); i++)
 	{
 		Chaos::TVec3<Chaos::FReal> SphereCenter(Vertices[i]);
-		Chaos::TSphere<Chaos::FReal, 3> VertexSphere(SphereCenter, Radius);
-		VertexSpheres[i] = Chaos::TSphere<Chaos::FReal, 3>(SphereCenter, Radius);
+		Chaos::FSphere VertexSphere(SphereCenter, Radius);
+		VertexSpheres[i] = Chaos::FSphere(SphereCenter, Radius);
 		VertexSpherePtrs[i] = &VertexSpheres[i];
 	}
 	return new UE::Private::BVH(VertexSpherePtrs);

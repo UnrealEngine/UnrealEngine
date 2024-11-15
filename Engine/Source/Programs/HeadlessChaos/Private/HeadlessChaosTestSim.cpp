@@ -22,7 +22,7 @@ namespace ChaosTest {
 		// The goal is to make sure that the bounds are updated correctly and the dynamic rests on top of the static
 		// in its final position.
 
-		auto Sphere = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+		Chaos::FImplicitObjectPtr Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 
 		// Create solver #TODO make FFramework a little more general instead of mostly geometry collection focused
 		GeometryCollectionTest::FFramework Framework;
@@ -73,7 +73,7 @@ namespace ChaosTest {
 		TUniquePtr<FChaosPhysicsMaterial> PhysicsMaterial = MakeUnique<FChaosPhysicsMaterial>();
 		PhysicsMaterial->SleepCounterThreshold = 2;
 
-		Chaos::FImplicitObjectPtr Sphere(new TSphere<FReal, 3>(FVec3(0, 0, 0), 50));
+		Chaos::FImplicitObjectPtr Sphere(new Chaos::FSphere(FVec3(0, 0, 0), 50));
 		Static->SetGeometry(Sphere);
 		Dynamic->SetGeometry(Sphere);
 
@@ -264,7 +264,7 @@ namespace ChaosTest {
 
 	GTEST_TEST(AllTraits, DISABLED_SimTests_MidSubstepSleep)
 	{
-		Chaos::FImplicitObjectPtr Sphere{new TSphere<FReal, 3>(FVec3(0), 10)};
+		Chaos::FImplicitObjectPtr Sphere{new Chaos::FSphere(FVec3(0), 10)};
 
 		FChaosSolversModule* Module = FChaosSolversModule::GetModule();
 		auto Solver = Module->CreateSolver(nullptr, /*AsyncDt=*/-1);

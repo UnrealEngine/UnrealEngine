@@ -24,11 +24,11 @@ namespace ChaosTest
 
 	bool IsPointOnCapsuleSurface(const FImplicitCapsule3& Capsule, const FVec3& Point, const FReal Tolerance)
 	{
-		const FReal SegmentT = Utilities::ClosestTimeOnLineSegment(Point, Capsule.GetX1(), Capsule.GetX2());
-		const FVec3 SegmentPoint = FMath::Lerp(Capsule.GetX1(), Capsule.GetX2(), SegmentT);
+		const FReal SegmentT = Utilities::ClosestTimeOnLineSegment(Point, FVec3(Capsule.GetX1f()), FVec3(Capsule.GetX2f()));
+		const FVec3 SegmentPoint = FMath::Lerp(Capsule.GetX1f(), Capsule.GetX2f(), SegmentT);
 		const FVec3 Delta = Point - SegmentPoint;
 		const FReal Distance = Delta.Size();
-		return FMath::IsNearlyEqual(Distance, Capsule.GetRadius(), Tolerance);
+		return FMath::IsNearlyEqual(Distance, Capsule.GetRadiusf(), Tolerance);
 	}
 
 	// Double face contact: both capsule points within the edge planes.
@@ -59,8 +59,8 @@ namespace ChaosTest
 		EXPECT_EQ(ContactPoints.Num(), 2);
 		if (ContactPoints.Num() == 2)
 		{
-			EXPECT_TRUE(ManifoldContainsPoint(ContactPoints, 0, Capsule.GetX1() - Capsule.GetRadius() * Triangle.GetNormal(), Tolerance));
-			EXPECT_TRUE(ManifoldContainsPoint(ContactPoints, 0, Capsule.GetX2() - Capsule.GetRadius() * Triangle.GetNormal(), Tolerance));
+			EXPECT_TRUE(ManifoldContainsPoint(ContactPoints, 0, Capsule.GetX1f() - Capsule.GetRadiusf() * Triangle.GetNormal(), Tolerance));
+			EXPECT_TRUE(ManifoldContainsPoint(ContactPoints, 0, Capsule.GetX2f() - Capsule.GetRadiusf() * Triangle.GetNormal(), Tolerance));
 		}
 	}
 
@@ -98,8 +98,8 @@ namespace ChaosTest
 		EXPECT_EQ(ContactPoints.Num(), 2);
 		if (ContactPoints.Num() == 2)
 		{
-			EXPECT_TRUE(ManifoldContainsPoint(ContactPoints, 0, Capsule.GetX1() - Capsule.GetRadius() * Triangle.GetNormal(), Tolerance));
-			EXPECT_TRUE(ManifoldContainsPoint(ContactPoints, 0, Capsule.GetX2() - Capsule.GetRadius() * Triangle.GetNormal(), Tolerance));
+			EXPECT_TRUE(ManifoldContainsPoint(ContactPoints, 0, Capsule.GetX1f() - Capsule.GetRadiusf() * Triangle.GetNormal(), Tolerance));
+			EXPECT_TRUE(ManifoldContainsPoint(ContactPoints, 0, Capsule.GetX2f() - Capsule.GetRadiusf() * Triangle.GetNormal(), Tolerance));
 		}
 	}
 
@@ -131,8 +131,8 @@ namespace ChaosTest
 		EXPECT_EQ(ContactPoints.Num(), 2);
 		if (ContactPoints.Num() == 2)
 		{
-			EXPECT_TRUE(ManifoldContainsPoint(ContactPoints, 0, Capsule.GetX1() - Capsule.GetRadius() * Triangle.GetNormal(), Tolerance));
-			EXPECT_TRUE(ManifoldContainsPoint(ContactPoints, 0, FVec3(100, -10, 10) - Capsule.GetRadius() * Triangle.GetNormal(), Tolerance));
+			EXPECT_TRUE(ManifoldContainsPoint(ContactPoints, 0, Capsule.GetX1f() - Capsule.GetRadiusf() * Triangle.GetNormal(), Tolerance));
+			EXPECT_TRUE(ManifoldContainsPoint(ContactPoints, 0, FVec3(100, -10, 10) - Capsule.GetRadiusf() * Triangle.GetNormal(), Tolerance));
 		}
 	}
 
@@ -203,7 +203,7 @@ namespace ChaosTest
 		EXPECT_EQ(ContactPoints.Num(), 1);
 		if (ContactPoints.Num() == 1)
 		{
-			EXPECT_NEAR(ContactPoints[0].Phi, -Capsule.GetRadius(), PositionTolerance);
+			EXPECT_NEAR(ContactPoints[0].Phi, -Capsule.GetRadiusf(), PositionTolerance);
 			EXPECT_NEAR(FVec3::DotProduct(ContactPoints[0].ShapeContactNormal, FVec3(0,0,1)), FMath::Cos(FMath::DegreesToRadians(45)), NormalTolerance);
 		}
 	}
@@ -234,9 +234,9 @@ namespace ChaosTest
 		EXPECT_EQ(ContactPoints.Num(), 1);
 		if (ContactPoints.Num() == 1)
 		{
-			EXPECT_NEAR(ContactPoints[0].ShapeContactPoints[0].X, Capsule.GetX1().X, PositionTolerance);
-			EXPECT_NEAR(ContactPoints[0].ShapeContactPoints[0].Y, Capsule.GetX1().Y, PositionTolerance);
-			EXPECT_NEAR(ContactPoints[0].ShapeContactPoints[0].Z, Capsule.GetX1().Z - Capsule.GetRadius(), PositionTolerance);
+			EXPECT_NEAR(ContactPoints[0].ShapeContactPoints[0].X, Capsule.GetX1f().X, PositionTolerance);
+			EXPECT_NEAR(ContactPoints[0].ShapeContactPoints[0].Y, Capsule.GetX1f().Y, PositionTolerance);
+			EXPECT_NEAR(ContactPoints[0].ShapeContactPoints[0].Z, Capsule.GetX1f().Z - Capsule.GetRadiusf(), PositionTolerance);
 
 			EXPECT_NEAR(ContactPoints[0].ShapeContactNormal.Z, FReal(1), NormalTolerance);
 		}

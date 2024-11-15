@@ -539,16 +539,16 @@ namespace ChaosTest {
 		
 		FString Caller("ImplicitSphere()");
 
-		TSphere<FReal, 3> Subject(FVec3(0), 1);
+		Chaos::FSphere Subject(FVec3(0), 1);
 		UnitImplicitObjectNormalsInternal(Subject, Caller);
 		UnitImplicitObjectNormalsExternal(Subject, Caller);
 		UnitImplicitObjectIntersections(Subject, Caller);
 		UnitImplicitObjectSupportPhis<TSphere<FReal,3>>(Subject, Caller);
 
 		// intersection
-		EXPECT_TRUE(Subject.Intersects(TSphere<FReal, 3>(FVec3(0.f), 2.f)));
-		EXPECT_TRUE(Subject.Intersects(TSphere<FReal, 3>(FVec3(.5f), 1.f)));
-		EXPECT_FALSE(Subject.Intersects(TSphere<FReal, 3>(FVec3(2.f), 1.f)));
+		EXPECT_TRUE(Subject.Intersects(Chaos::FSphere(FVec3(0.f), 2.f)));
+		EXPECT_TRUE(Subject.Intersects(Chaos::FSphere(FVec3(.5f), 1.f)));
+		EXPECT_FALSE(Subject.Intersects(Chaos::FSphere(FVec3(2.f), 1.f)));
 
 		{// closest point near origin (+)
 			FVec3 InputPoint(0, 0, 2.);
@@ -564,7 +564,7 @@ namespace ChaosTest {
 		}
 
 		{// closest point off origin (+)
-			TSphere<FReal, 3> Subject2(FVec3(2), 2);
+			Chaos::FSphere Subject2(FVec3(2), 2);
 			FVec3 InputPoint(2, 2, 5);
 			TestFindClosestIntersection(Subject2, InputPoint, FVec3(2, 2, 4), Caller);
 			EXPECT_VECTOR_NEAR(Subject2.FindClosestPoint(InputPoint), FVector(2, 2, 4), 0.001);
@@ -944,7 +944,7 @@ namespace ChaosTest {
 		{	// Inertia tensor and rotation of mass
 			FCapsule AlignedSubject(FVec3(0, 0, 1), FVec3(0, 0, -1), 1);
 			FCapsule OffsetedAlignedSubject(FVec3(5, 10, 1), FVec3(5, 10, -1), 1);
-			FCapsule NonAlignedSubject(FVec3(-1, -1, -1).GetSafeNormal(), FVec3(1, 1, 1).GetSafeNormal(), 1);
+			FCapsule NonAlignedSubject(FVec3(-1, -1, -1).GetSafeNormal(), FVec3(1, 1, 1).GetSafeNormal(), 1.0);
 
 			UnitImplicitObjectInertiaTensorAndRotationOfMass(AlignedSubject, OffsetedAlignedSubject, NonAlignedSubject, Caller);
 		}
@@ -959,10 +959,10 @@ namespace ChaosTest {
 		UnitImplicitObjectNormalsExternal(UnitUnscaled, FString("ImplicitTransformed()"));
 		UnitImplicitObjectIntersections(UnitUnscaled, FString("ImplicitTransformed()"));
 
-		FSpherePtr Sphere( new TSphere<FReal, 3>(FVec3(3, 0, 0), 5));
-		TImplicitObjectScaled<TSphere<FReal, 3>> Unscaled(Sphere, FVec3(1));
-		TImplicitObjectScaled<TSphere<FReal, 3>> UniformScale(Sphere, FVec3(2));
-		TImplicitObjectScaled<TSphere<FReal, 3>> NonUniformScale(Sphere, FVec3(2, 1, 1));
+		FSpherePtr Sphere( new Chaos::FSphere(FVec3(3, 0, 0), 5));
+		TImplicitObjectScaled<Chaos::FSphere> Unscaled(Sphere, FVec3(1));
+		TImplicitObjectScaled<Chaos::FSphere> UniformScale(Sphere, FVec3(2));
+		TImplicitObjectScaled<Chaos::FSphere> NonUniformScale(Sphere, FVec3(2, 1, 1));
 
 		{//phi
 			const FVec3 NearEdge(7.5, 0, 0);
@@ -1478,7 +1478,7 @@ namespace ChaosTest {
 		{// Union of a union containing all the unit geometries overlapping - should still pass all the normal unit tests. 
 			TArray<Chaos::FImplicitObjectPtr> Objects1;
 			Objects1.Add(MakeImplicitObjectPtr<FCylinder>(FVec3(0, 0, 1), FVec3(0, 0, -1), 1));
-			Objects1.Add(MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0, 0, 0), 1));
+			Objects1.Add(MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0, 0, 0), 1));
 			Objects1.Add(MakeImplicitObjectPtr<TBox<FReal, 3>>(FVec3(-1, -1, -1), FVec3(1, 1, 1)));
 			Objects1.Add(MakeImplicitObjectPtr<FTaperedCylinder>(FVec3(0, 0, 1), FVec3(0, 0, -1), 1, 1));
 
@@ -1495,7 +1495,7 @@ namespace ChaosTest {
 			TArray<Chaos::FImplicitObjectPtr> ObjectsA;
 			TArray<Chaos::FImplicitObjectPtr> ObjectsB;
 			ObjectsA.Add(MakeImplicitObjectPtr<FCylinder>(FVec3(0, 0, 1), FVec3(0, 0, -1), 1));
-			ObjectsA.Add(MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0, 0, 0), 1));
+			ObjectsA.Add(MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(0, 0, 0), 1));
 			ObjectsB.Add(MakeImplicitObjectPtr<TBox<FReal, 3>>(FVec3(-1, -1, -1), FVec3(1, 1, 1)));
 			ObjectsB.Add(MakeImplicitObjectPtr<FTaperedCylinder>(FVec3(0, 0, 1), FVec3(0, 0, -1), 1, 1));
 
@@ -1976,12 +1976,12 @@ namespace ChaosTest {
 		// ImplicitObjectScaled is ignored.
 		FReal Thickness = 0.1;
 		FSpherePtr Sphere( new TSphere<FReal,3>(FVec3(3, 0, 0), 5));
-		TImplicitObjectScaled<TSphere<FReal, 3>> Unscaled(Sphere, FVec3(1));
-		TImplicitObjectScaled<TSphere<FReal, 3>> UnscaledThickened(Sphere, FVec3(1), Thickness);
-		TImplicitObjectScaled<TSphere<FReal, 3>> UniformScale(Sphere, FVec3(2));
-		TImplicitObjectScaled<TSphere<FReal, 3>> UniformScaleThickened(Sphere, FVec3(2), Thickness);
-		TImplicitObjectScaled<TSphere<FReal, 3>> NonUniformScale(Sphere, FVec3(2, 1, 1));
-		TImplicitObjectScaled<TSphere<FReal, 3>> NonUniformScaleThickened(Sphere, FVec3(2, 1, 1), Thickness);
+		TImplicitObjectScaled<Chaos::FSphere> Unscaled(Sphere, FVec3(1));
+		TImplicitObjectScaled<Chaos::FSphere> UnscaledThickened(Sphere, FVec3(1), Thickness);
+		TImplicitObjectScaled<Chaos::FSphere> UniformScale(Sphere, FVec3(2));
+		TImplicitObjectScaled<Chaos::FSphere> UniformScaleThickened(Sphere, FVec3(2), Thickness);
+		TImplicitObjectScaled<Chaos::FSphere> NonUniformScale(Sphere, FVec3(2, 1, 1));
+		TImplicitObjectScaled<Chaos::FSphere> NonUniformScaleThickened(Sphere, FVec3(2, 1, 1), Thickness);
 
 		//phi
 		{
@@ -2113,9 +2113,9 @@ namespace ChaosTest {
 		FImplicitObjectUnionPtr MUnionedObjects(new Chaos::FImplicitObjectUnion(std::move(Objects)));
 
 		TArray<Chaos::FImplicitObjectPtr> Objects2;
-		Objects2.Add(MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(4, 0, 0), 1));
-		Objects2.Add(MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(5, 0, 0), 2));
-		Objects2.Add(MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(10, 0, 0), 3));
+		Objects2.Add(MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(4, 0, 0), 1));
+		Objects2.Add(MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(5, 0, 0), 2));
+		Objects2.Add(MakeImplicitObjectPtr<Chaos::FSphere>(FVec3(10, 0, 0), 3));
 
 		const FAABB3 OriginalBounds = MUnionedObjects->BoundingBox();
 

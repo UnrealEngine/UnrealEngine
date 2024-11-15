@@ -55,14 +55,14 @@ namespace Chaos
 		    : FImplicitObject(EImplicitObject::FiniteConvex, ImplicitObjectType::Box)
 			, AABB(Other.AABB)
 		{
-			SetMargin(Other.GetMargin());
+			SetMargin(Other.GetMarginf());
 		}
 
 		FORCEINLINE TBox(TBox<T, d>&& Other)
 		    : FImplicitObject(EImplicitObject::FiniteConvex, ImplicitObjectType::Box)
 		    , AABB(MoveTemp(Other.AABB))
 		{
-			SetMargin(Other.GetMargin());
+			SetMargin(Other.GetMarginf());
 		}
 
 		FORCEINLINE TBox<T, d>& operator=(const TBox<T, d>& Other)
@@ -73,7 +73,7 @@ namespace Chaos
 			this->bHasBoundingBox = Other.bHasBoundingBox;
 
 			AABB = Other.AABB;
-			SetMargin(Other.GetMargin());
+			SetMargin(Other.GetMarginf());
 			return *this;
 		}
 
@@ -85,7 +85,7 @@ namespace Chaos
 			this->bHasBoundingBox = Other.bHasBoundingBox;
 
 			AABB = MoveTemp(Other.AABB);
-			SetMargin(Other.GetMargin());
+			SetMargin(Other.GetMarginf());
 			return *this;
 		}
 
@@ -445,7 +445,7 @@ namespace Chaos
 
 		virtual FString ToString() const override
 		{ 
-			return FString::Printf(TEXT("Box: Min: [%s], Max: [%s], Margin: %f"), *Min().ToString(), *Max().ToString(), GetMargin());
+			return FString::Printf(TEXT("Box: Min: [%s], Max: [%s], Margin: %f"), *Min().ToString(), *Max().ToString(), GetMarginf());
 		}
 
 		FORCEINLINE void SerializeImp(FArchive& Ar)
@@ -456,10 +456,9 @@ namespace Chaos
 			Ar.UsingCustomVersion(FReleaseObjectVersion::GUID);
 			if (Ar.CustomVer(FReleaseObjectVersion::GUID) >= FReleaseObjectVersion::MarginAddedToConvexAndBox)
 			{
-				// LWC_TODO : potential precision loss, to be changed when we can serialize FReal as double
 				FRealSingle MarginFloat = (FRealSingle)FImplicitObject::Margin;
 				Ar << MarginFloat;
-				FImplicitObject::Margin = (T)MarginFloat;
+				FImplicitObject::Margin = (FRealSingle)MarginFloat;
 			}
 		}
 

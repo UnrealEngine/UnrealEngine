@@ -644,6 +644,8 @@ namespace Chaos
 
 		FORCEINLINE T GetMargin() const { return 0; }
 		FORCEINLINE T GetRadius() const { return 0; }
+		FORCEINLINE FRealSingle GetMarginf() const { return 0.0f; }
+		FORCEINLINE FRealSingle GetRadiusf() const { return 0.0f; }
 
 		// A bounding box that will fail all overlap tests.
 		// NOTE: this bounds cannot be transformed (all transform return EmptyAABB)

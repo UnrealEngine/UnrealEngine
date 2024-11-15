@@ -220,6 +220,7 @@ namespace Chaos
 
 	template <typename T, int>
 	class TSphere;
+	using FSphere = TSphere<FReal, 3>;
 
 	class FConstraintBase;
 	class FJointConstraint;
@@ -309,7 +310,7 @@ struct FPhysicsGeometryCollection_Chaos
 	PHYSICSCORE_API ECollisionShapeType GetType() const;
 	PHYSICSCORE_API const Chaos::FImplicitObject& GetGeometry() const;
 	PHYSICSCORE_API const Chaos::TBox<Chaos::FReal, 3>& GetBoxGeometry() const;
-	PHYSICSCORE_API const Chaos::TSphere<Chaos::FReal, 3>&  GetSphereGeometry() const;
+	PHYSICSCORE_API const Chaos::FSphere&  GetSphereGeometry() const;
 	PHYSICSCORE_API const Chaos::FCapsule&  GetCapsuleGeometry() const;
 	PHYSICSCORE_API const Chaos::FConvex& GetConvexGeometry() const;
 	PHYSICSCORE_API const Chaos::FTriangleMeshImplicitObject& GetTriMeshGeometry() const;

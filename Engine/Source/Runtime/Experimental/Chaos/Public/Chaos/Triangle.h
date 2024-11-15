@@ -310,6 +310,8 @@ namespace Chaos
 
 		FORCEINLINE T GetMargin() const { return 0; }
 		FORCEINLINE T GetRadius() const { return 0; }
+		FORCEINLINE FRealSingle GetMarginf() const { return 0.0f; }
+		FORCEINLINE FRealSingle GetRadiusf() const { return 0.0f; }
 
 		FORCEINLINE bool Raycast(const TVec3<T>& StartPoint, const TVec3<T>& Dir, const T Length, const T Thickness, T& OutTime, TVec3<T>& OutPosition, TVec3<T>& OutNormal, int32& OutFaceIndex) const
 		{

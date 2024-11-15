@@ -55,8 +55,8 @@ namespace Chaos
 			// Run GJK to find separating distance if available
 			// NOTE: Sphere is treated as a point (its core shape), Convex margin is ignored so we are using the outer non-shrunken hull.
 			// Sphere is also created in the space of the convex to eliminate the transform in the Support call (per GJK iteration).
-			const FVec3 SpherePosConvex = SphereToConvexTransform.TransformPositionNoScale(Sphere.GetCenter());
-			const FReal SphereRadius = Sphere.GetRadius();
+			const FVec3 SpherePosConvex = SphereToConvexTransform.TransformPositionNoScale(FVec3(Sphere.GetCenterf()));
+			const FReal SphereRadius = Sphere.GetRadiusf();
 
 			// A point in the Minkowski Sum (A-B) in a likely direction
 			// @todo(chaos): we could do better and return the correct direction separation vector most of the time by selecting the face 
@@ -83,7 +83,7 @@ namespace Chaos
 			{
 				// Results so far are all in convex-space and for a point rather than a sphere. Convert them.
 				PosConvex = SpherePosConvex - Phi * NormalConvex;
-				PosSphere = Sphere.GetCenter() + SphereToConvexTransform.InverseTransformVectorNoScale(-SphereRadius * NormalConvex);
+				PosSphere = Sphere.GetCenterf() + SphereToConvexTransform.InverseTransformVectorNoScale(-SphereRadius * NormalConvex);
 				Phi = Phi - SphereRadius;
 
 				FContactPoint ContactPoint;

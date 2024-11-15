@@ -33,14 +33,14 @@ namespace Chaos
 		    : FImplicitObject(EImplicitObject::IsConvex | EImplicitObject::HasBoundingBox, ImplicitObjectType::Sphere)
 		    , Center(InCenter)
 		{
-			SetRadius(InRadius);
+			SetRadius(FRealSingle(InRadius));
 		}
 
 		TSphere(const TSphere<T, d>& Other)
 		    : FImplicitObject(EImplicitObject::IsConvex | EImplicitObject::HasBoundingBox, ImplicitObjectType::Sphere)
 		    , Center(Other.Center)
 		{
-			SetRadius(Other.GetRadius());
+			SetRadius(Other.GetRadiusf());
 		}
 
 		TSphere(TSphere<T, d>&& Other)
@@ -57,7 +57,7 @@ namespace Chaos
 			this->bDoCollide = InSteal.bDoCollide;
 			this->bHasBoundingBox = InSteal.bHasBoundingBox;
 			Center = MoveTemp(InSteal.Center);
-			SetRadius(InSteal.GetRadius());
+			SetRadius(InSteal.GetRadiusf());
 
 			return *this;
 		}
@@ -69,7 +69,13 @@ namespace Chaos
 			return ImplicitObjectType::Sphere; 
 		}
 
+		UE_DEPRECATED(5.6, "Use GetRadiusf instead.")
 		virtual FReal GetRadius() const override
+		{
+			return Margin;
+		}
+
+		virtual FRealSingle GetRadiusf() const override
 		{
 			return Margin;
 		}
@@ -77,19 +83,19 @@ namespace Chaos
 		virtual T PhiWithNormal(const TVector<T, d>& InSamplePoint, TVector<T, d>& OutNormal) const override
 		{
 			OutNormal = InSamplePoint - Center;
-			return OutNormal.SafeNormalize() - GetRadius();
+			return OutNormal.SafeNormalize() - GetRadiusf();
 		}
 
 		bool Intersects(const TSphere<T, d>& Other) const
 		{
-			T CenterDistance = FVector::DistSquared(Other.GetCenter(), GetCenter());
-			T RadialSum = Other.GetRadius() + GetRadius();
+			FRealSingle CenterDistance = FVec3f::DistSquared(Other.GetCenterf(), GetCenterf());
+			FRealSingle RadialSum = Other.GetRadiusf() + GetRadiusf();
 			return RadialSum >= CenterDistance;
 		}
 
 		TVector<T, d> FindClosestPoint(const TVector<T, d>& StartPoint, const T Thickness = (T)0) const
 		{
-			TVector<T, d> Result = Center + (StartPoint - Center).GetSafeNormal() * (GetRadius() + Thickness);
+			TVector<T, d> Result = Center + (StartPoint - Center).GetSafeNormal() * (GetRadiusf() + Thickness);
 			return Result;
 		}
 
@@ -99,7 +105,7 @@ namespace Chaos
 			ensure(Length > 0);
 			OutFaceIndex = INDEX_NONE;
 
-			const T EffectiveRadius = Thickness + GetRadius();
+			const T EffectiveRadius = Thickness + GetRadiusf();
 			const T EffectiveRadius2 = EffectiveRadius * EffectiveRadius;
 			const TVector<T, d> Offset = Center - StartPoint;
 			const T OffsetSize2 = Offset.SizeSquared();
@@ -149,7 +155,7 @@ namespace Chaos
 			Direction = Direction.GetSafeNormal();
 			TVector<T, d> SphereToStart = StartPoint - Center;
 			T DistanceProjected = TVector<T, d>::DotProduct(Direction, SphereToStart);
-			T EffectiveRadius = GetRadius() + Thickness;
+			T EffectiveRadius = GetRadiusf() + Thickness;
 			T UnderRoot = DistanceProjected * DistanceProjected - SphereToStart.SizeSquared() + EffectiveRadius * EffectiveRadius;
 			if (UnderRoot < 0)
 			{
@@ -196,10 +202,10 @@ namespace Chaos
 			}
 			const TVector<T,d> Normalized = Direction / sqrt(SizeSqr);
 
-			return Center + Normalized * (GetRadius() + Thickness);
+			return Center + Normalized * (GetRadiusf() + Thickness);
 		}
 
-		FORCEINLINE const TVector<T, d>& SupportCore(const TVector<T, d>& Direction, const FReal InMargin, FReal* OutSupportDelta, int32& VertexIndex) const
+		FORCEINLINE const TVector<T, d> SupportCore(const TVector<T, d>& Direction, const FReal InMargin, FReal* OutSupportDelta, int32& VertexIndex) const
 		{
 			VertexIndex = 0;
 			// Note: ignores InMargin, assumed Radius
@@ -208,7 +214,7 @@ namespace Chaos
 
 		FORCEINLINE VectorRegister4Float SupportCoreSimd(const VectorRegister4Float& Direction, const FReal InMargin) const
 		{
-			return MakeVectorRegisterFloatFromDouble(MakeVectorRegister(Center[0], Center[1], Center[2], 0.0));
+			return MakeVectorRegisterFloat(Center[0], Center[1], Center[2], 0.0f);
 		}
 		FORCEINLINE TVector<T, d> SupportCoreScaled(const TVector<T, d>& Direction, const FReal InMargin, const TVector<T, d>& Scale, FReal* OutSupportDelta, int32& VertexIndex) const
 		{
@@ -219,19 +225,19 @@ namespace Chaos
 
 		virtual const TAABB<T, d> BoundingBox() const override
 		{
-			return TAABB<T,d>(Center - TVector<T,d>(GetRadius()),Center + TVector<T,d>(GetRadius()));
+			return TAABB<T,d>(Center - FVec3f(GetRadiusf()),Center + FVec3f(GetRadiusf()));
 		}
 
 		virtual FAABB3 CalculateTransformedBounds(const FRigidTransform3& Transform) const override
 		{
-			const FVec3 TransformedCenter = Transform.TransformPosition(Center);
-			const FVec3 Extents = FVec3(GetRadius());
+			const FVec3 TransformedCenter = Transform.TransformPosition(FVec3(Center));
+			const FVec3 Extents = FVec3(GetRadiusf());
 			return FAABB3(TransformedCenter - Extents, TransformedCenter + Extents);
 		}
 
 		T GetArea() const 
 		{ 
-			return GetArea(GetRadius());
+			return GetArea(GetRadiusf());
 		}
 		
 		static T GetArea(const T InRadius)
@@ -243,7 +249,7 @@ namespace Chaos
 
 		T GetVolume() const 
 		{
-			return GetVolume(GetRadius());
+			return GetVolume(GetRadiusf());
 		}
 
 		static T GetVolume(const T InRadius)
@@ -253,19 +259,30 @@ namespace Chaos
 			return FourThirdsPI * InRadius * InRadius * InRadius;
 		}
 
-		const TVector<T, d>& GetCenter() const 
+		UE_DEPRECATED(5.6, "Use GetCenterf instead")
+		const TVector<T, d> GetCenter() const 
 		{ 
 			return Center; 
 		}
 
-		const TVector<T, d>& GetCenterOfMass() const 
+		const FVec3f& GetCenterf() const
+		{
+			return Center;
+		}
+
+		const TVector<T, d> GetCenterOfMass() const 
 		{ 
 			return Center; 
+		}
+		
+		const FVec3f& GetCenterOfMassf() const
+		{
+			return Center;
 		}
 
 		virtual FString ToString() const override
 		{
-			return FString::Printf(TEXT("Sphere: Center:%s, Radius:%f"), *Center.ToString(), GetRadius());
+			return FString::Printf(TEXT("Sphere: Center:%s, Radius:%f"), *Center.ToString(), GetRadiusf());
 		}
 
 		FORCEINLINE void SerializeImp(FArchive& Ar)
@@ -274,7 +291,7 @@ namespace Chaos
 			Ar << Center;
 
 			// Radius is now stored in the base class Margin
-			FRealSingle ArRadius = (FRealSingle)GetRadius(); // LWC_TODO : potential precision loss, to be changed when we can serialize FReal as double
+			FRealSingle ArRadius = GetRadiusf();
 			Ar << ArRadius;
 			SetRadius(ArRadius);
 		}
@@ -297,7 +314,7 @@ namespace Chaos
 		{
 			TArray<TVector<T, d>> Points;
 			
-			if(GetRadius() <= UE_KINDA_SMALL_NUMBER)
+			if(GetRadiusf() <= UE_KINDA_SMALL_NUMBER)
 			{
 				// If we're too small (and will create NaNs) then just take the centre
 				Points.Add(TVector<T, d>(0.0));
@@ -305,7 +322,7 @@ namespace Chaos
 			else
 			{
 				Points.Reserve(NumPoints);
-				TSphere<T, d> LocalSphere(TVector<T, d>(0.0), GetRadius());
+				TSphere<T, d> LocalSphere(TVector<T, d>(0.0), GetRadiusf());
 				TSphereSpecializeSamplingHelper<T, d>::ComputeSamplePoints(Points, LocalSphere, NumPoints);
 			}
 
@@ -334,7 +351,7 @@ namespace Chaos
 
 		PMatrix<T, d, d> GetInertiaTensor(const T InMass, const bool bInThinShell = false) const 
 		{ 
-			return GetInertiaTensor(InMass, GetRadius(), bInThinShell);
+			return GetInertiaTensor(InMass, GetRadiusf(), bInThinShell);
 		}
 
 		static PMatrix<T, d, d> GetInertiaTensor(const T InMass, const T InRadius, const bool bInThinShell = false)
@@ -353,18 +370,18 @@ namespace Chaos
 		virtual uint32 GetTypeHash() const override
 		{
 			const uint32 CenterHash = UE::Math::GetTypeHash(Center);
-			const uint32 RadiusHash = ::GetTypeHash(GetRadius());
+			const uint32 RadiusHash = ::GetTypeHash(GetRadiusf());
 			return HashCombine(CenterHash, RadiusHash);
 		}
 
 		virtual Chaos::FImplicitObjectPtr CopyGeometry() const override
 		{
-			return Chaos::FImplicitObjectPtr(new TSphere<T,d>(Center, GetRadius()));
+			return Chaos::FImplicitObjectPtr(new FSphere(Center, GetRadiusf()));
 		}
 
 		virtual Chaos::FImplicitObjectPtr CopyGeometryWithScale(const FVec3& Scale) const override
 		{
-			return  Chaos::FImplicitObjectPtr(new TSphere<T, d>(Center * Scale, GetRadius() * Scale.Min()));
+			return  Chaos::FImplicitObjectPtr(new FSphere(Center * Scale, GetRadiusf() * Scale.Min()));
 		}
 
 #if INTEL_ISPC
@@ -380,9 +397,9 @@ namespace Chaos
 #endif // #if INTEL_ISPC
 
 	private:
-		void SetRadius(FReal InRadius) { SetMargin(InRadius); }
+		void SetRadius(FRealSingle InRadius) { SetMargin(InRadius); }
 
-		TVector<T, d> Center;
+		FVec3f Center;
 
 	private:
 
@@ -399,7 +416,7 @@ namespace Chaos
 	{
 		static FORCEINLINE void ComputeSamplePoints(TArray<TVec2<T>>& Points, const TSphere<T, 2>& Sphere, const int32 NumPoints)
 		{
-			if (NumPoints <= 1 || Sphere.GetRadius() < UE_KINDA_SMALL_NUMBER)
+			if (NumPoints <= 1 || Sphere.GetRadiusf() < UE_KINDA_SMALL_NUMBER)
 			{
 				const int32 Offset = Points.AddUninitialized(1);
 				Points[Offset] = Sphere.Center();
@@ -457,10 +474,10 @@ namespace Chaos
 	{
 		static FORCEINLINE void ComputeSamplePoints(TArray<TVec3<T>>& Points, const TSphere<T, 3>& Sphere, const int32 NumPoints)
 		{
-			if (NumPoints <= 1 || Sphere.GetRadius() < UE_KINDA_SMALL_NUMBER)
+			if (NumPoints <= 1 || Sphere.GetRadiusf() < UE_KINDA_SMALL_NUMBER)
 			{
 				const int32 Offset = Points.AddUninitialized(1);
-				Points[Offset] = Sphere.GetCenter();
+				Points[Offset] = Sphere.GetCenterf();
 				return;
 			}
 			ComputeGoldenSpiralPoints(Points, Sphere, NumPoints);
@@ -473,7 +490,7 @@ namespace Chaos
 		    TArray<TVec3<T>>& Points, const TSphere<T, 3>& Sphere, const int32 NumPoints,
 		    const bool FirstHalf = true, const bool SecondHalf = true, const int32 SpiralSeed = 0)
 		{
-			ComputeGoldenSpiralPoints(Points, Sphere.GetCenter(), Sphere.GetRadius(), NumPoints, FirstHalf, SecondHalf, SpiralSeed);
+			ComputeGoldenSpiralPoints(Points, Sphere.GetCenterf(), Sphere.GetRadiusf(), NumPoints, FirstHalf, SecondHalf, SpiralSeed);
 		}
 
 		/**

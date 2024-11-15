@@ -75,7 +75,7 @@ UDeformablePhysicsComponent::FThreadingProxy* UDeformableCollisionsComponent::Ne
 	return new FCollisionThreadingProxy(this);
 }
 
-template<> class Chaos::TSphere<float, 3>;
+// template<> class Chaos::TSphere<float, 3>;
 
 UDeformableCollisionsComponent::FDataMapValue 
 UDeformableCollisionsComponent::NewDeformableData()
@@ -111,7 +111,7 @@ UDeformableCollisionsComponent::NewDeformableData()
 					{
 						FKSphereElem& S = BodySetup->AggGeom.SphereElems[Index];
 						FTransform ShapeTransform = FTransform(Scale * S.Center) * P;
-						Geometry = new ::Chaos::TSphere<Chaos::FReal, 3>(FVector(0), S.Radius * Scale.GetMax());
+						Geometry = new ::Chaos::FSphere(FVector(0), S.Radius * Scale.GetMax());
 						PrevXfs[PrevXfIndex] = ShapeTransform;
 						AddedBodiesData.Add(Chaos::Softs::FCollisionObjectAddedBodies(
 							{ CollisionBody, Chaos::Softs::ERigidCollisionShapeType::Sphere, Index },

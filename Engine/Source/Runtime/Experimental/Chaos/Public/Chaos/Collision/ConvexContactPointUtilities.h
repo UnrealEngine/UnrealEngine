@@ -58,8 +58,8 @@ namespace Chaos::Private
 	// Project a capsule segment onto an axis and return the projected range as well as the vertex indices that bound the range
 	inline void ProjectOntoAxis(const FCapsule& Capsule, const FVec3& AxisN, const FVec3& AxisX, FReal& PMin, FReal& PMax, int32& MinVertexIndex, int32& MaxVertexIndex)
 	{
-		const FVec3 V0 = Capsule.GetX1();
-		const FVec3 V1 = Capsule.GetX2();
+		const FVec3 V0 = Capsule.GetX1f();
+		const FVec3 V1 = Capsule.GetX2f();
 		const FReal D0 = FVec3::DotProduct(V0 - AxisX, AxisN);
 		const FReal D1 = FVec3::DotProduct(V1 - AxisX, AxisN);
 		if (D0 < D1)

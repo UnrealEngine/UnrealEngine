@@ -51,11 +51,11 @@ namespace Chaos
 		//
 
 		// Capsule segment
-		const FVec3 P0 = Capsule.GetX1();
-		const FVec3 P1 = Capsule.GetX2();
-		const FReal R = Capsule.GetRadius();
-		const FVec3 Axis = Capsule.GetAxis();
-		const FReal L = Capsule.GetHeight();
+		const FVec3 P0 = Capsule.GetX1f();
+		const FVec3 P1 = Capsule.GetX2f();
+		const FReal R = Capsule.GetRadiusf();
+		const FVec3 Axis = Capsule.GetAxisf();
+		const FReal L = Capsule.GetHeightf();
 		const FReal RejectDistance = R + CullDistance;
 		const FReal RejectDistanceSq = RejectDistance * RejectDistance;
 
@@ -68,7 +68,7 @@ namespace Chaos
 		// Tolerances
 		// @todo(chaos): Everything below needs to be made size agnostic (i.e., all checks with a distance tolerance
 		// need to cope with very larger or small segments and triangles). This will probably not be good enough...(add some tests)
-		const FReal DistanceTolerance = FReal(1.e-5) * Capsule.GetHeight();
+		const FReal DistanceTolerance = FReal(1.e-5f * Capsule.GetHeightf());
 		const FReal NormalTolerance = FReal(1.e-5);
 		const FReal NormalToleranceSq = NormalTolerance * NormalTolerance;
 		const FReal FaceContactSinAngleThreshold = FReal(0.34);	// ~Sin(20deg)

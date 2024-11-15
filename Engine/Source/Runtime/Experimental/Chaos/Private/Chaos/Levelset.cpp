@@ -1542,12 +1542,12 @@ FReal FLevelSet::PhiWithNormal(const FVec3& x, FVec3& Normal) const
 	return SizeSquared > 0 ? (sqrt(SizeSquared) + Phi) : Phi;
 }
 
-void GetGeomSurfaceSamples(const TSphere<FReal, 3>& InGeom, TArray<FVec3>& OutSamples)
+void GetGeomSurfaceSamples(const FSphere& InGeom, TArray<FVec3>& OutSamples)
 {
 	OutSamples.Reset();
 	OutSamples.AddUninitialized(6);
 
-	const FReal Radius = InGeom.GetRadius();
+	const FReal Radius = InGeom.GetRadiusf();
 
 	OutSamples[0] = FVec3(Radius, 0, 0);
 	OutSamples[1] = FVec3(-Radius, 0, 0);
@@ -1580,8 +1580,8 @@ void GetGeomSurfaceSamples(const FCapsule& InGeom, TArray<FVec3>& OutSamples)
 	OutSamples.Reset();
 	OutSamples.AddUninitialized(14);
 
-	FReal Radius = InGeom.GetRadius();
-	FReal HalfHeight = InGeom.GetHeight() * 0.5f;
+	FReal Radius = InGeom.GetRadiusf();
+	FReal HalfHeight = InGeom.GetHeightf() * 0.5f;
 
 	OutSamples[0]	= FVec3(HalfHeight + Radius, 0, 0);
 	OutSamples[1]	= FVec3(-HalfHeight - Radius, 0, 0);
@@ -1660,7 +1660,7 @@ bool FLevelSet::SweepGeomImp(const QueryGeomType& QueryGeom, const FRigidTransfo
 	return bHit;
 }
 
-bool FLevelSet::SweepGeom(const TSphere<FReal, 3>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, const FReal Thickness, const bool bComputeMTD) const
+bool FLevelSet::SweepGeom(const FSphere& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, const FReal Thickness, const bool bComputeMTD) const
 {
 	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, Thickness, bComputeMTD);
 }
@@ -1680,7 +1680,7 @@ bool FLevelSet::SweepGeom(const FConvex& QueryGeom, const FRigidTransform3& Star
 	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, Thickness, bComputeMTD);
 }
 
-bool FLevelSet::SweepGeom(const TImplicitObjectScaled<TSphere<FReal, 3>>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, const FReal Thickness, const bool bComputeMTD) const
+bool FLevelSet::SweepGeom(const TImplicitObjectScaled<FSphere>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, const FReal Thickness, const bool bComputeMTD) const
 {
 	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, Thickness, bComputeMTD);
 }
@@ -1700,7 +1700,7 @@ bool FLevelSet::SweepGeom(const TImplicitObjectScaled<FConvex>& QueryGeom, const
 	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, Thickness, bComputeMTD);
 }
 
-void GetGeomSurfaceSamplesExtended(const TSphere<FReal, 3>& InGeom, TArray<FVec3>& OutSamples)
+void GetGeomSurfaceSamplesExtended(const FSphere& InGeom, TArray<FVec3>& OutSamples)
 {
 	OutSamples = InGeom.ComputeLocalSamplePoints(NumOverlapSphereSamples);
 }
@@ -1785,7 +1785,7 @@ bool FLevelSet::OverlapGeomImp(const QueryGeomType& QueryGeom, const FRigidTrans
 	return bResult;
 }
 
-bool FLevelSet::OverlapGeom(const TSphere<FReal, 3>& QueryGeom, const FRigidTransform3& QueryTM, const FReal Thickness, FMTDInfo* OutMTD) const
+bool FLevelSet::OverlapGeom(const FSphere& QueryGeom, const FRigidTransform3& QueryTM, const FReal Thickness, FMTDInfo* OutMTD) const
 {
 	return OverlapGeomImp(QueryGeom, QueryTM, Thickness, OutMTD);
 }
@@ -1805,7 +1805,7 @@ bool FLevelSet::OverlapGeom(const FConvex& QueryGeom, const FRigidTransform3& Qu
 	return OverlapGeomImp(QueryGeom, QueryTM, Thickness, OutMTD);
 }
 
-bool FLevelSet::OverlapGeom(const TImplicitObjectScaled<TSphere<FReal, 3>>& QueryGeom, const FRigidTransform3& QueryTM, const FReal Thickness, FMTDInfo* OutMTD) const
+bool FLevelSet::OverlapGeom(const TImplicitObjectScaled<FSphere>& QueryGeom, const FRigidTransform3& QueryTM, const FReal Thickness, FMTDInfo* OutMTD) const
 {
 	return OverlapGeomImp(QueryGeom, QueryTM, Thickness, OutMTD);
 }

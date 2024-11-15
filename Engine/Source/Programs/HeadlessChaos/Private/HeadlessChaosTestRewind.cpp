@@ -78,7 +78,7 @@ namespace ChaosTest {
 		{
 			TestEmpty([&Lambda, RewindHistorySize](auto* Solver, FReal SimDt, int32 Optimization)
 			{
-				auto Sphere = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+					Chaos::FImplicitObjectPtr Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 
 				// Make particles
 					auto Proxy = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
@@ -97,7 +97,7 @@ namespace ChaosTest {
 	{
 		TRewindHelper::TestEmpty([](auto* Solver, FReal SimDt, int32 Optimization)
 		{
-			auto Sphere = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 			auto Box = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(0), FVec3(1)));
 			auto Box2 = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(2), FVec3(3)));
 
@@ -316,7 +316,7 @@ namespace ChaosTest {
 				Particle.SetX(FVec3(0, 0, 100));
 				Particle.SetV(FVec3(0, 0, -10));
 
-				auto SphereGeom = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+				auto SphereGeom = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 				FSingleParticlePhysicsProxy* SecondSphere = nullptr;
 
 				auto FloorGeom = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-100, -100, 0), FVec3(100, 100, 30)));
@@ -382,7 +382,7 @@ namespace ChaosTest {
 				Particle.SetX(FVec3(0, 0, 100));
 				Particle.SetV(FVec3(0, 0, -10));
 
-				auto SphereGeom = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+				auto SphereGeom = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 				FSingleParticlePhysicsProxy* SecondSphere = nullptr;
 
 				// Make particles
@@ -642,7 +642,7 @@ namespace ChaosTest {
 
 				const int32 LastGameStep = 32;
 				
-				auto SphereGeom = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+				auto SphereGeom = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 
 				auto& Particle = Proxy->GetGameThreadAPI();
 				Particle.SetGravityEnabled(false);
@@ -1013,7 +1013,7 @@ namespace ChaosTest {
 					int32 ResimEndFrame = 10;
 				};
 
-				auto Sphere = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+				auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 				auto Proxy = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
 				Proxy->GetGameThreadAPI().SetGeometry(Sphere);
 				Solver->RegisterObject(Proxy);
@@ -1098,7 +1098,7 @@ namespace ChaosTest {
 
 				};
 
-				auto Sphere = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+				auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 				auto Proxy = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
 				Proxy->GetGameThreadAPI().SetGeometry(Sphere);
 				Solver->RegisterObject(Proxy);
@@ -2343,7 +2343,7 @@ namespace ChaosTest {
 	{
 		for (int Optimization = 0; Optimization < 2; ++Optimization)
 		{
-			auto Sphere = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 
 			FChaosSolversModule* Module = FChaosSolversModule::GetModule();
 
@@ -2408,7 +2408,7 @@ namespace ChaosTest {
 	{
 		for (int Optimization = 0; Optimization < 2; ++Optimization)
 		{
-			auto Sphere = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 
 			FChaosSolversModule* Module = FChaosSolversModule::GetModule();
 
@@ -2562,7 +2562,7 @@ namespace ChaosTest {
 	{
 		for (int Optimization = 0; Optimization < 2; ++Optimization)
 		{
-			auto Sphere = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 
 			FChaosSolversModule* Module = FChaosSolversModule::GetModule();
 
@@ -2659,7 +2659,7 @@ namespace ChaosTest {
 	{
 		for (int Optimization = 0; Optimization < 2; ++Optimization)
 		{
-			auto Sphere = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 
 			FChaosSolversModule* Module = FChaosSolversModule::GetModule();
 
@@ -2753,7 +2753,7 @@ namespace ChaosTest {
 			//We want to detect when sim results change
 			//Detecting output of position and velocity is expensive and hard to track
 			//Instead we need to rely on fast forward mechanism, this is still in progress
-			auto Sphere = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 			auto Box = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-100, -100, -100), FVec3(100, 100, 0)));
 
 			FChaosSolversModule* Module = FChaosSolversModule::GetModule();
@@ -2852,7 +2852,7 @@ namespace ChaosTest {
 	{
 		for (int Optimization = 0; Optimization < 2; ++Optimization)
 		{
-			auto Sphere = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 
 			FChaosSolversModule* Module = FChaosSolversModule::GetModule();
 
@@ -2945,7 +2945,7 @@ namespace ChaosTest {
 #if REWIND_DESYNC
 		for (int Optimization = 0; Optimization < 2; ++Optimization)
 		{
-			auto Sphere = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 			auto Box = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-100, -100, -100), FVec3(100, 100, 0)));
 
 			FChaosSolversModule* Module = FChaosSolversModule::GetModule();
@@ -3036,7 +3036,7 @@ namespace ChaosTest {
 	{
 		for (int Optimization = 0; Optimization < 2; ++Optimization)
 		{
-			auto Sphere = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 			auto Box = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-100, -100, -100), FVec3(100, 100, 0)));
 
 			FChaosSolversModule* Module = FChaosSolversModule::GetModule();
@@ -3130,7 +3130,7 @@ namespace ChaosTest {
 	{
 		for (int Optimization = 0; Optimization < 2; ++Optimization)
 		{
-			auto Sphere = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 			auto Box = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-100, -100, -100), FVec3(100, 100, 0)));
 
 			FChaosSolversModule* Module = FChaosSolversModule::GetModule();
@@ -3481,7 +3481,7 @@ namespace ChaosTest {
 	{
 		for (int Optimization = 0; Optimization < 2; ++Optimization)
 		{
-			auto Sphere = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+			auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 			auto Box = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-100, -100, -100), FVec3(100, 100, 0)));
 
 			FChaosSolversModule* Module = FChaosSolversModule::GetModule();
@@ -3590,7 +3590,7 @@ namespace ChaosTest {
 
 	GTEST_TEST(AllTraits, DISABLED_RewindTest_SoftDesyncFromSameIsland)
 	{
-		auto Sphere = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+		auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 		auto Box = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-100, -100, -100), FVec3(100, 100, 0)));
 
 		FChaosSolversModule* Module = FChaosSolversModule::GetModule();
@@ -3703,7 +3703,7 @@ namespace ChaosTest {
 
 	GTEST_TEST(AllTraits, DISABLED_RewindTest_SoftDesyncFromSameIslandThenBackToInSync)
 	{
-		auto Sphere = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+		auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 		auto Box = Chaos::FImplicitObjectPtr(new TBox<FReal, 3>(FVec3(-100, -100, -10), FVec3(100, 100, 0)));
 
 		FChaosSolversModule* Module = FChaosSolversModule::GetModule();
@@ -4146,7 +4146,7 @@ namespace ChaosTest {
 
 	GTEST_TEST(AllTraits, DeterministicSim_DoubleTickCollide)
 	{
-		auto Sphere = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 50));
+		auto Sphere = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 50));
 
 		const auto InitLambda = [&Sphere](auto& Solver, auto)
 		{
@@ -4344,7 +4344,7 @@ namespace ChaosTest {
 			auto Proxy2 = FSingleParticlePhysicsProxy::Create(Chaos::FPBDRigidParticle::CreateParticle());
 			auto& Particle2 = Proxy2->GetGameThreadAPI();
 
-			auto Sphere2 = Chaos::FImplicitObjectPtr(new TSphere<FReal, 3>(FVec3(0), 10));
+			auto Sphere2 = Chaos::FImplicitObjectPtr(new Chaos::FSphere(FVec3(0), 10));
 			Particle2.SetGeometry(Sphere2);
 			Particle2.SetV(FVec3(0, 0, 1));
 			Particle2.SetGravityEnabled(false);

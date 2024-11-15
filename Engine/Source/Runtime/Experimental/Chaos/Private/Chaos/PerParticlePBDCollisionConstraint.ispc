@@ -110,15 +110,9 @@ struct VerticesL
 
 struct Segment
 {
-	FVector Point;
-	FVector Axis;
-	FReal Length;
-};
-
-struct FPlaneConcrete3d
-{
-	FVector3d MX;
-	FVector3d MNormal;
+	FVector3f Point;
+	FVector3f Axis;
+	float Length;
 };
 
 struct FPlaneConcrete3f
@@ -157,27 +151,27 @@ struct FConvex
 	FVector3f LocalBoundingBoxMin;
 	FVector3f LocalBoundingBoxMax;
 	FConvexStructureData StructureData;
-	// FReal Volume; // this code never uses this, and we never assume to know the sizeof(FConvex)
+	// float Volume; // this code never uses this, and we never assume to know the sizeof(FConvex)
 	// FVector CenterOfMass; // this code never uses this, and we never assume to know the sizeof(FConvex)
 };
 
 struct FTaperedCapsule
 {
-	FVector Origin;
-	FVector Axis;
-	FReal Height;
-	FReal Radius1;
-	FReal Radius2;
+	FVector3f Origin;
+	FVector3f Axis;
+	float Height;
+	float Radius1;
+	float Radius2;
 	// FAABB3 LocalBoundingBox; // this code never uses this, and we never assume to know the sizeof(FTaperedCapsule)
 };
 
 struct FTaperedCylinder
 {
-	FPlaneConcrete3d MPlane1;
-	FPlaneConcrete3d MPlane2;
-	FReal Height;
-	FReal Radius1;
-	FReal Radius2;
+	FPlaneConcrete3f MPlane1;
+	FPlaneConcrete3f MPlane2;
+	float Height;
+	float Radius1;
+	float Radius2;
 	// FAABB3 MLocalBoundingBox; // this code never uses this, and we never assume to know the sizeof(FTaperedCylinder)
 };
 
@@ -195,7 +189,6 @@ export uniform int32 ExportHack_PerParticlePBDCollisionConstraintStructs(
 	uniform VerticesM* uniform _VerticesM,
 	uniform VerticesL* uniform _VerticesL,
 	uniform Segment* uniform _Segment,
-	uniform FPlaneConcrete3d* uniform _Plane3d,
 	uniform FPlaneConcrete3f* uniform _Plane3f,
 	uniform FConvexStructureDataIndexType IndexType,
 	uniform FConvex* uniform _FConvex,
@@ -224,29 +217,29 @@ static inline uniform bool IsSimpleCollider(const uniform uint8 CollisionType)
 	return true;
 }
 
-static inline FReal SafeNormalize(FVector &Direction)
+static inline float SafeNormalize(FVector3f &Direction)
 {
-	const FReal SizeSqr = VectorSizeSquared(Direction);
-	const FReal Size = sqrt(SizeSqr);
-	Direction = VectorSelect((SizeSqr < KINDA_SMALL_NUMBER), ForwardVector, Direction / Size);
+	const float SizeSqr = VectorSizeSquared(Direction);
+	const float Size = sqrt(SizeSqr);
+	Direction = VectorSelect((SizeSqr < KINDA_SMALL_NUMBER), FloatForwardVector, Direction / Size);
 	return (Size < KINDA_SMALL_NUMBER) ? ZERO : Size;
 }
 
-static inline bool VectorNormalize(FVector &V)
+static inline bool VectorNormalize(FVector3f &V)
 {
-	const FReal SquareSum = VectorSizeSquared(V);
+	const float SquareSum = VectorSizeSquared(V);
 	if(SquareSum > SMALL_NUMBER)
 	{
-		const FReal Scale = InvSqrt(SquareSum);
+		const float Scale = InvSqrt(SquareSum);
 		V = V * Scale;
 		return true;
 	}
 	return false;
 }
 
-static inline void PhiWithNormalSphere(const uniform uint8 *uniform TypedObjectPtr, const FVector &PhiWithNormalInput, FVector &Normal, FReal &Phi, const uniform FReal Radius)
+static inline void PhiWithNormalSphere(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, FVector3f &Normal, float &Phi, const uniform float Radius)
 {
-	const uniform FVector Center = *((const uniform FVector *uniform)&TypedObjectPtr[0]);
+	const uniform FVector3f Center = *((const uniform FVector3f *uniform)&TypedObjectPtr[0]);
 	Normal = PhiWithNormalInput - Center;
 	Phi = SafeNormalize(Normal) - Radius;
 }
@@ -266,76 +259,76 @@ static inline float SignedDistancePlane(const uniform FPlaneConcrete3f *uniform 
 	return VectorDot(x - P.MX, P.MNormal);
 }
 
-static inline void PhiWithNormalCapsule(const uniform uint8 *uniform TypedObjectPtr, const FVector &PhiWithNormalInput, FVector &Normal, FReal &Phi, const uniform FReal Radius)
+static inline void PhiWithNormalCapsule(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, FVector3f &Normal, float &Phi, const uniform float Radius)
 {
 	const uniform Segment MSegment = *((const uniform Segment *uniform)&TypedObjectPtr[0]);
 
-	const FReal Dot = clamp(VectorDot(PhiWithNormalInput - MSegment.Point, MSegment.Axis), (uniform FReal)(0), MSegment.Length);
-	const FVector ProjectedPoint = SetVector(Dot) * MSegment.Axis + MSegment.Point;
+	const float Dot = clamp(VectorDot(PhiWithNormalInput - MSegment.Point, MSegment.Axis), (uniform float)(0), MSegment.Length);
+	const FVector3f ProjectedPoint = MSegment.Axis * Dot + MSegment.Point;
 	Normal = PhiWithNormalInput - ProjectedPoint;
 	Phi = SafeNormalize(Normal) - Radius;
 }
 
-static inline void PhiWithNormalTaperedCapsule(const uniform uint8* uniform TypedObjectPtr, const FVector& PhiWithNormalInput, FVector& Normal, FReal& Phi)
+static inline void PhiWithNormalTaperedCapsule(const uniform uint8* uniform TypedObjectPtr, const FVector3f& PhiWithNormalInput, FVector3f& Normal, float& Phi)
 {
 	const uniform FTaperedCapsule CapsuleObj = *((const uniform FTaperedCapsule *uniform)&TypedObjectPtr[0]);
 
-	const FReal DistanceAlongAxis = clamp(VectorDot(PhiWithNormalInput - CapsuleObj.Origin, CapsuleObj.Axis), (uniform FReal)(0), CapsuleObj.Height);
-	const FVector ProjectedPoint = SetVector(DistanceAlongAxis) * CapsuleObj.Axis + CapsuleObj.Origin;
-	const FReal Alpha = DistanceAlongAxis / CapsuleObj.Height;
-	const FReal Radius = CapsuleObj.Radius1 * ((uniform FReal)(1.0) - Alpha) + CapsuleObj.Radius2 * Alpha;
+	const float DistanceAlongAxis = clamp(VectorDot(PhiWithNormalInput - CapsuleObj.Origin, CapsuleObj.Axis), (uniform float)(0), CapsuleObj.Height);
+	const FVector3f ProjectedPoint = CapsuleObj.Axis * DistanceAlongAxis + CapsuleObj.Origin;
+	const float Alpha = DistanceAlongAxis / CapsuleObj.Height;
+	const float Radius = CapsuleObj.Radius1 * ((uniform float)(1.0) - Alpha) + CapsuleObj.Radius2 * Alpha;
 	Normal = PhiWithNormalInput - ProjectedPoint;
 	Phi = SafeNormalize(Normal) - Radius;
 }
 
-static inline void PhiWithNormalTaperedCylinder(const uniform uint8 *uniform TypedObjectPtr, const FVector &PhiWithNormalInput, FVector &Normal, FReal &Phi, const uniform int SizeofFImplicitObject)
+static inline void PhiWithNormalTaperedCylinder(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, FVector3f &Normal, float &Phi, const uniform int SizeofFImplicitObject)
 {
 	const uniform FTaperedCylinder CylinderObj = *((const uniform FTaperedCylinder *uniform)&TypedObjectPtr[0]);
 
-	const FReal Distance1 = VectorDot(PhiWithNormalInput - CylinderObj.MPlane1.MX, CylinderObj.MPlane1.MNormal);
+	const float Distance1 = VectorDot(PhiWithNormalInput - CylinderObj.MPlane1.MX, CylinderObj.MPlane1.MNormal);
 	// Used to be Distance2 = CylinderObj.MPlane2.PhiWithNormal(x, Normal2); but that would trigger 
-	const FReal Distance2 = CylinderObj.Height - Distance1;          // the ensure on Distance2 being slightly larger than MHeight in some border cases
-	const FVector SideVector = (PhiWithNormalInput - (CylinderObj.MPlane1.MNormal * Distance1 + CylinderObj.MPlane1.MX));
-	const FReal Alpha = Distance1 / CylinderObj.Height;
-	const FReal Radius = CylinderObj.Radius1 * ((uniform FReal)(1.0) - Alpha) + CylinderObj.Radius2 * Alpha;
-	const FReal SideDistance = VectorSize(SideVector) - Radius;
-	const FReal TopDistance = Distance1 < Distance2 ? Distance1 : Distance2;
+	const float Distance2 = CylinderObj.Height - Distance1;          // the ensure on Distance2 being slightly larger than MHeight in some border cases
+	const FVector3f SideVector = (PhiWithNormalInput - (CylinderObj.MPlane1.MNormal * Distance1 + CylinderObj.MPlane1.MX));
+	const float Alpha = Distance1 / CylinderObj.Height;
+	const float Radius = CylinderObj.Radius1 * ((uniform float)(1.0) - Alpha) + CylinderObj.Radius2 * Alpha;
+	const float SideDistance = VectorSize(SideVector) - Radius;
+	const float TopDistance = Distance1 < Distance2 ? Distance1 : Distance2;
 
 	if (Distance1 < SMALL_NUMBER)
 	{
-		const FVector v = PhiWithNormalInput - (CylinderObj.MPlane1.MNormal * Distance1 + CylinderObj.MPlane1.MX);
+		const FVector3f v = PhiWithNormalInput - (CylinderObj.MPlane1.MNormal * Distance1 + CylinderObj.MPlane1.MX);
 		if (VectorSize(v) > CylinderObj.Radius1)
 		{
-			const FVector Corner = VectorGetSafeNormal(v) * CylinderObj.Radius1 + CylinderObj.MPlane1.MX;
-			const FVector CornerVector = PhiWithNormalInput - Corner;
+			const FVector3f Corner = VectorGetSafeNormal(v) * CylinderObj.Radius1 + CylinderObj.MPlane1.MX;
+			const FVector3f CornerVector = PhiWithNormalInput - Corner;
 			Normal = VectorGetSafeNormal(CornerVector);
 			Phi = VectorSize(CornerVector);
 		}
 		else
 		{
-			Normal = CylinderObj.MPlane1.MNormal * (uniform FReal)(-1.0);
+			Normal = CylinderObj.MPlane1.MNormal * (uniform float)(-1.0);
 			Phi = -Distance1;
 		}
 	}
 	else if (Distance2 < SMALL_NUMBER)
 	{
-		const FVector v = PhiWithNormalInput - (CylinderObj.MPlane2.MNormal * Distance2 + CylinderObj.MPlane2.MX);
+		const FVector3f v = PhiWithNormalInput - (CylinderObj.MPlane2.MNormal * Distance2 + CylinderObj.MPlane2.MX);
 		if (VectorSize(v) > CylinderObj.Radius2)
 		{
-			const FVector Corner = VectorGetSafeNormal(v) * CylinderObj.Radius2 + CylinderObj.MPlane2.MX;
-			const FVector CornerVector = PhiWithNormalInput - Corner;
+			const FVector3f Corner = VectorGetSafeNormal(v) * CylinderObj.Radius2 + CylinderObj.MPlane2.MX;
+			const FVector3f CornerVector = PhiWithNormalInput - Corner;
 			Normal = VectorGetSafeNormal(CornerVector);
 			Phi = VectorSize(CornerVector);
 		}
 		else
 		{
-			Normal = CylinderObj.MPlane2.MNormal * (uniform FReal)(-1.0);
+			Normal = CylinderObj.MPlane2.MNormal * (uniform float)(-1.0);
 			Phi = -Distance2;
 		}
 	}
-	else if (SideDistance < (uniform FReal)(0.0) && TopDistance < -SideDistance)
+	else if (SideDistance < (uniform float)(0.0) && TopDistance < -SideDistance)
 	{
-		Normal = Distance1 < Distance2 ? CylinderObj.MPlane1.MNormal * (uniform FReal)(-1.0) : CylinderObj.MPlane2.MNormal * (uniform FReal)(-1.0);
+		Normal = Distance1 < Distance2 ? CylinderObj.MPlane1.MNormal * (uniform float)(-1.0) : CylinderObj.MPlane2.MNormal * (uniform float)(-1.0);
 		Phi = -TopDistance;
 	}
 	else
@@ -345,7 +338,7 @@ static inline void PhiWithNormalTaperedCylinder(const uniform uint8 *uniform Typ
 	}
 }
 
-static inline void PhiWithNormalUnion(const uniform uint8 *uniform TypedPtr, const FVector &PhiWithNormalInput, FVector &Normal, FReal &Phi, const uniform int SizeofFImplicitObject, const uniform int OffsetofGeometryType, const uniform int OffsetOfMargin)
+static inline void PhiWithNormalUnion(const uniform uint8 *uniform TypedPtr, const FVector3f &PhiWithNormalInput, FVector3f &Normal, float &Phi, const uniform int SizeofFImplicitObject, const uniform int OffsetofGeometryType, const uniform int OffsetOfMargin)
 {
 	// This is expecting a MObjects = [TaperedCylinder, Sphere, Sphere]
 	assert( ((const uniform TArray *uniform)TypedPtr)->ArrayNum == 3 );
@@ -357,8 +350,8 @@ static inline void PhiWithNormalUnion(const uniform uint8 *uniform TypedPtr, con
 	uniform uint8 *uniform Object = MObjects->Data[0].Ptr;
 	uniform uint8 *uniform TypedObjectPtr = Object + SizeofFImplicitObject;
 
-	FVector NextNormal;
-	FReal NextPhi;
+	FVector3f NextNormal;
+	float NextPhi;
 
 	assert( (Object[OffsetofGeometryType] & 0x3F) == TaperedCylinder );
 	PhiWithNormalTaperedCylinder(TypedObjectPtr, PhiWithNormalInput, NextNormal, NextPhi, SizeofFImplicitObject);
@@ -376,7 +369,7 @@ static inline void PhiWithNormalUnion(const uniform uint8 *uniform TypedPtr, con
 	}
 
 	Object = MObjects->Data[1].Ptr;
-	uniform FReal Margin = *((const uniform FReal *uniform)(Object + OffsetOfMargin));
+	uniform float Margin = *((const uniform float *uniform)(Object + OffsetOfMargin));
 	TypedObjectPtr = Object + SizeofFImplicitObject;
 
 	assert( (Object[OffsetofGeometryType] & 0x3F) == Sphere );
@@ -395,7 +388,7 @@ static inline void PhiWithNormalUnion(const uniform uint8 *uniform TypedPtr, con
 	}
 
 	Object = MObjects->Data[2].Ptr;
-	Margin = *((const uniform FReal *uniform)(Object + OffsetOfMargin));
+	Margin = *((const uniform float *uniform)(Object + OffsetOfMargin));
 	TypedObjectPtr = Object + SizeofFImplicitObject;
 
 	assert( (Object[OffsetofGeometryType] & 0x3F) == Sphere );
@@ -608,47 +601,24 @@ static inline bool GetSimplePhiWithNormal(const FVector3f& PhiWithNormalInputFlo
 	{
 	case Sphere:
 		{
-			FVector NormalReal;
-			FReal PhiReal;
-			const FVector PhiWithNormalInput = ConvertVector3fTo3Native(PhiWithNormalInputFloat);
-
-			const uniform FReal Margin = *((const uniform FReal *uniform)(Ptr + OffsetOfMargin));
-			PhiWithNormalSphere(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal, Margin);
-			Phi = (varying float)PhiReal;
-			Normal = ConvertVector3NativeTo3f(NormalReal);
+			const uniform float Margin = *((const uniform float *uniform)(Ptr + OffsetOfMargin));
+			PhiWithNormalSphere(TypedPtr, PhiWithNormalInputFloat, Normal, Phi, Margin);
 			return true;
 		}
 	case Capsule:
 		{
-			FVector NormalReal;
-			FReal PhiReal;
-			const FVector PhiWithNormalInput = ConvertVector3fTo3Native(PhiWithNormalInputFloat);
-
-			const uniform FReal Margin = *((const uniform FReal *uniform)(Ptr + OffsetOfMargin));
-			PhiWithNormalCapsule(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal, Margin);
-			Phi = (varying float)PhiReal;
-			Normal = ConvertVector3NativeTo3f(NormalReal);
+			const uniform float Margin = *((const uniform float *uniform)(Ptr + OffsetOfMargin));
+			PhiWithNormalCapsule(TypedPtr, PhiWithNormalInputFloat, Normal, Phi, Margin);
 			return true;
 		}
 	case Union:
 		{
-			FVector NormalReal;
-			FReal PhiReal;
-			const FVector PhiWithNormalInput = ConvertVector3fTo3Native(PhiWithNormalInputFloat);
-
-			PhiWithNormalUnion(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin);
-			Phi = (varying float)PhiReal;
-			Normal = ConvertVector3NativeTo3f(NormalReal);
+			PhiWithNormalUnion(TypedPtr, PhiWithNormalInputFloat, Normal, Phi, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin);
 			return true;
 		}
 	case TaperedCapsule:
 		{
-			FVector NormalReal;
-			FReal PhiReal;
-			const FVector PhiWithNormalInput = ConvertVector3fTo3Native(PhiWithNormalInputFloat);
-			PhiWithNormalTaperedCapsule(TypedPtr, PhiWithNormalInput, NormalReal, PhiReal);
-			Phi = (varying float)PhiReal;
-			Normal = ConvertVector3NativeTo3f(NormalReal);
+			PhiWithNormalTaperedCapsule(TypedPtr, PhiWithNormalInputFloat, Normal, Phi);
 			return true;
 		}
 	case Convex:

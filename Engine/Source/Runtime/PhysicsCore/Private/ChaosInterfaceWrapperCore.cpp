@@ -44,12 +44,12 @@ namespace ChaosInterface
 
 	Chaos::FReal GetRadius(const Chaos::FCapsule& InCapsule)
 	{
-		return InCapsule.GetRadius();
+		return InCapsule.GetRadiusf();
 	}
 
 	Chaos::FReal GetHalfHeight(const Chaos::FCapsule& InCapsule)
 	{
-		return InCapsule.GetHeight() / 2.;
+		return InCapsule.GetHeightf() / 2.;
 	}
 
 	FCollisionFilterData GetQueryFilterData(const Chaos::FPerShapeData& Shape)

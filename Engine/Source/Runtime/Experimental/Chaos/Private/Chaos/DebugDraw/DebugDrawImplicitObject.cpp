@@ -45,7 +45,7 @@ namespace Chaos::Private
 		float Duration)
 	{
 		const FVec3 Scale = Transform.GetScale3D();
-		Renderer.RenderSphere(Transform.TransformPosition(Sphere.GetCenter()), float(Scale.Z * Sphere.GetRadius()), Color, LineThickness, Duration);
+		Renderer.RenderSphere(Transform.TransformPosition(FVec3(Sphere.GetCenterf())), float(Scale.Z) * Sphere.GetRadiusf(), Color, LineThickness, Duration);
 	}
 
 	void ChaosDDRenderCapsule(
@@ -57,9 +57,9 @@ namespace Chaos::Private
 		float Duration)
 	{
 		const FVec3 Scale = Transform.GetScale3D();
-		const FVec3 P = Transform.TransformPosition(Capsule.GetCenter());
+		const FVec3 P = Transform.TransformPosition(FVec3(Capsule.GetCenterf()));
 		const FRotation3 Q = Transform.GetRotation() * FRotationMatrix::MakeFromZ(Capsule.GetAxis());
-		Renderer.RenderCapsule(P, Q, float(Scale.Z * (0.5 * Capsule.GetHeight() + Capsule.GetRadius())), float(Scale.X * Capsule.GetRadius()), Color, LineThickness, Duration);
+		Renderer.RenderCapsule(P, Q, float(Scale.Z * (0.5 * Capsule.GetHeightf() + Capsule.GetRadiusf())), float(Scale.X * Capsule.GetRadiusf()), Color, LineThickness, Duration);
 	}
 
 	void ChaosDDRenderBox(

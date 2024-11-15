@@ -169,13 +169,13 @@ public:
 	virtual FReal GetMargin() const override
 	{
 		// If the inner shape is quadratic, we have no margin
-		return (MObject->GetRadius() > 0.0f) ? 0.0f : Margin;
+		return (MObject->GetRadiusf() > 0.0f) ? 0.0f : Margin;
 	}
 
 	virtual FReal GetRadius() const override
 	{
 		// If the inner shape is quadratic, so are we
-		return (MObject->GetRadius() > 0.0f) ? Margin : 0.0f;
+		return (MObject->GetRadiusf() > 0.0f) ? Margin : 0.0f;
 	}
 
 	bool GetDoCollide() const

@@ -2766,9 +2766,9 @@ void FGeometryCollectionConvexUtility::ConvertImplicitToConvexArray(const Chaos:
 	{
 	case Chaos::ImplicitObjectType::Sphere:
 	{
-		if (const Chaos::TSphere<Chaos::FReal, 3>*Sphere = InImplicit.template GetObject<Chaos::TSphere<Chaos::FReal, 3>>())
+		if (const Chaos::FSphere*Sphere = InImplicit.template GetObject<Chaos::FSphere>())
 		{
-			const FTransform SphereTransform(FQuat::Identity, Sphere->GetCenter(), FVector(Sphere->GetRadius()));
+			const FTransform SphereTransform(FQuat::Identity, FVector(Sphere->GetCenterf()), FVector(Sphere->GetRadiusf()));
 			const TArray<Chaos::FConvex::FVec3Type> Vertices(IcoSphere_Subdiv1, IcoSphere_Subdiv1_Num);
 
 			FTransformedConvex& TransformedConvex = InOutConvex.Emplace_GetRef();
@@ -2803,14 +2803,14 @@ void FGeometryCollectionConvexUtility::ConvertImplicitToConvexArray(const Chaos:
 	{
 		if (const Chaos::FCapsule* Capsule = InImplicit.template GetObject<Chaos::FCapsule>())
 		{
-			const FTransform CapsuleTransform(FRotationMatrix::MakeFromZ(Capsule->GetAxis()).ToQuat(), Capsule->GetCenter());
+			const FTransform CapsuleTransform(FRotationMatrix::MakeFromZ(FVector3d(Capsule->GetAxisf())).ToQuat(), FVector3d(Capsule->GetCenterf()));
 
-			const FVector3f HalfHeightOffset(0, 0, static_cast<float>(Capsule->GetHeight()) * 0.5f);
+			const FVector3f HalfHeightOffset(0, 0, Capsule->GetHeightf() * 0.5f);
 
 			TArray<Chaos::FConvex::FVec3Type> Vertices;
 			for (int32 VtxIndex = 0; VtxIndex < IcoHemisphere_Subdiv1_Num; VtxIndex++)
 			{
-				const float CapsuleRadius = static_cast<float>(Capsule->GetRadius());
+				const float CapsuleRadius = Capsule->GetRadiusf();
 				Vertices.Add(IcoHemisphere_Subdiv1[VtxIndex] * CapsuleRadius + HalfHeightOffset); // top hemisphere
 				Vertices.Add(IcoHemisphere_Subdiv1[VtxIndex] * -CapsuleRadius - HalfHeightOffset); // bottom hemisphere
 			}

@@ -187,14 +187,14 @@ bool BuildQueryShape(const FPhysicsGeometryCollection& GeometryCollection, Chaos
 		}
 		case ECollisionShapeType::Sphere:
 		{
-			const Chaos::TSphere<Chaos::FReal, 3>& Sphere = GeometryCollection.GetSphereGeometry();
-			OutQueryShape.CollisionShape = FCollisionShape::MakeSphere(Sphere.GetRadius());
+			const Chaos::FSphere& Sphere = GeometryCollection.GetSphereGeometry();
+			OutQueryShape.CollisionShape = FCollisionShape::MakeSphere(Sphere.GetRadiusf());
 			return true;
 		}
 		case ECollisionShapeType::Capsule:
 		{
 			const Chaos::FCapsule& Capsule = GeometryCollection.GetCapsuleGeometry();
-			OutQueryShape.CollisionShape = FCollisionShape::MakeCapsule(Capsule.GetRadius(), Capsule.GetHeight() * 0.5f);
+			OutQueryShape.CollisionShape = FCollisionShape::MakeCapsule(Capsule.GetRadiusf(), Capsule.GetHeightf() * 0.5f);
 			return true;
 		}
 		default:

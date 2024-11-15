@@ -27,17 +27,17 @@ namespace GeometryCollectionDebugDraw
 	void AddSphere(FKAggregateGeom& AggGeom, const Chaos::FImplicitSphere3& Sphere, const Chaos::FRigidTransform3& Transform)
 	{
 		FKSphereElem& SphereElem = AggGeom.SphereElems.AddDefaulted_GetRef();
-		SphereElem.Center = Transform.TransformPosition(Sphere.GetCenter());
-		SphereElem.Radius = (Transform.GetScale3D().Z * Sphere.GetRadius());
+		SphereElem.Center = Transform.TransformPosition(FVector3d(Sphere.GetCenterf()));
+		SphereElem.Radius = (Transform.GetScale3D().Z * Sphere.GetRadiusf());
 	}
 
 	void AddCapsule(FKAggregateGeom& AggGeom, const Chaos::FImplicitCapsule3& Capsule, const Chaos::FRigidTransform3& Transform)
 	{
 		FKSphylElem& CapsuleElem = AggGeom.SphylElems.AddDefaulted_GetRef();
-		CapsuleElem.Center = Transform.TransformPosition(Capsule.GetCenter());
+		CapsuleElem.Center = Transform.TransformPosition(FVector3d(Capsule.GetCenterf()));
 		CapsuleElem.Rotation = (Transform.GetRotation() * FRotationMatrix::MakeFromZ(Capsule.GetAxis())).Rotator();
-		CapsuleElem.Length = (Transform.GetScale3D().Z * Capsule.GetHeight());
-		CapsuleElem.Radius = (Transform.GetScale3D().X * Capsule.GetRadius());
+		CapsuleElem.Length = (Transform.GetScale3D().Z * Capsule.GetHeightf());
+		CapsuleElem.Radius = (Transform.GetScale3D().X * Capsule.GetRadiusf());
 	}
 
 	void AddBox(FKAggregateGeom& AggGeom, const Chaos::FImplicitBox3& Box, const Chaos::FRigidTransform3& Transform)

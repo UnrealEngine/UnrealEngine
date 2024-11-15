@@ -415,7 +415,7 @@ namespace Chaos
 				}
 				else
 				{
-					Parent->SetGeometry(MakeImplicitObjectPtr<TSphere<FReal, 3>>(FVec3(0), BoundsExtents.Size() * 0.5f));
+					Parent->SetGeometry(MakeImplicitObjectPtr<FSphere>(FVec3(0), BoundsExtents.Size() * 0.5f));
 				}
 			}
 			else // !UseLevelsetCollision

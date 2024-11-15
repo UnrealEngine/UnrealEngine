@@ -50,9 +50,9 @@ namespace Chaos
 		//if(BType == ImplicitObjectType::Sphere)
 		//{
 		//	const FImplicitObject& BBase = static_cast<const FImplicitObject&>(B);
-		//	const TSphere<FReal, 3>& BSphere = static_cast<const TSphere<FReal, 3>&>(BBase);
+		//	const FSphere& BSphere = static_cast<const FSphere&>(BBase);
 		//	const FVec3 PtInA = BToATM.TransformPositionNoScale(BSphere.GetCenter());
-		//	return A.Overlap(PtInA, Thickness + BSphere.GetRadius());
+		//	return A.Overlap(PtInA, Thickness + BSphere.GetRadiusf());
 		//}
 		////todo: A is a sphere
 		//else 
@@ -189,9 +189,9 @@ namespace Chaos
 		if (bSweepAsRaycast)
 		{
 			const FImplicitObject& BBase = B;
-			const TSphere<FReal, 3>& BSphere = BBase.GetObjectChecked<TSphere<FReal, 3>>();
-			const FVec3 Start = BToATM.TransformPositionNoScale(BSphere.GetCenter());
-			bResult = A.Raycast(Start, LocalDir, Length, Thickness + BSphere.GetRadius(), OutTime, LocalPosition, LocalNormal, OutFaceIndex);
+			const FSphere& BSphere = BBase.GetObjectChecked<FSphere>();
+			const FVec3 Start = BToATM.TransformPositionNoScale(FVec3(BSphere.GetCenterf()));
+			bResult = A.Raycast(Start, LocalDir, Length, Thickness + BSphere.GetRadiusf(), OutTime, LocalPosition, LocalNormal, OutFaceIndex);
 		}
 		//todo: handle case where A is a sphere
 		else if (A.IsConvex())

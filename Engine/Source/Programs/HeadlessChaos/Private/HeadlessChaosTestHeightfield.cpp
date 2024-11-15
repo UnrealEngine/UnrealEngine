@@ -630,7 +630,7 @@ namespace ChaosTest {
 		const FReal CountToWorldScale = 1;
 
 
-		TSphere<FReal, 3> Sphere(FVec3(0.0, 0.0, 0.0), 1.0);
+		Chaos::FSphere Sphere(FVec3(0.0, 0.0, 0.0), 1.0);
 		{
 
 			TArray<FReal> Heights;
@@ -718,7 +718,7 @@ namespace ChaosTest {
 		const FReal CountToWorldScale = 100;
 
 
-		TSphere<FReal, 3> Sphere(FVec3(0.0, 0.0, 0.0), 250.0);
+		Chaos::FSphere Sphere(FVec3(0.0, 0.0, 0.0), 250.0);
 
 		TArray<FReal> Heights;
 		Heights.AddZeroed(Rows * Columns);
@@ -1298,7 +1298,7 @@ namespace ChaosTest {
 			FHeightField Heightfield(MoveTemp(Heights), TArray<uint8>(), Rows, Columns, Scale);
 			const FAABB3 Bounds = Heightfield.BoundingBox();	//Current API forces us to do this to cache the bounds
 
-			const TSphere<FReal, 3> Sphere(FVec3::ZeroVector, SphereRadius);
+			const Chaos::FSphere Sphere(FVec3::ZeroVector, SphereRadius);
 			const FRigidTransform3 StartTM(SweepStart, TRotation<FReal, 3>::Identity);
 			
 			FReal ResultTOI;
@@ -1351,7 +1351,7 @@ namespace ChaosTest {
 		FHeightField Heightfield(MoveTemp(HeightsCopy), TArray<uint8>(), Rows, Columns, Scale);
 		const auto& Bounds = Heightfield.BoundingBox();	//Current API forces us to do this to cache the bounds
 
-		TSphere<FReal, 3> Sphere(FVec3(0.0, 0.0, 0.0), 50.0);
+		Chaos::FSphere Sphere(FVec3(0.0, 0.0, 0.0), 50.0);
 
 		FReal TOI, Phi;
 		FVec3 Position, Normal, FaceNormal;
@@ -1393,7 +1393,7 @@ namespace ChaosTest {
 		const auto& Bounds = Heightfield.BoundingBox();	//Current API forces us to do this to cache the bounds
 
 		// NOTE: Sphere center 50cm up
-		TSphere<FReal, 3> Sphere(FVec3(0.0, 0.0, 50.0), 50.0);
+		Chaos::FSphere Sphere(FVec3(0.0, 0.0, 50.0), 50.0);
 
 		FReal TOI, Phi;
 		FVec3 Position, Normal, FaceNormal;

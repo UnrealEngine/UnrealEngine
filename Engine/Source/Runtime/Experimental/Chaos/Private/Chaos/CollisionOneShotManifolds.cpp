@@ -1086,11 +1086,11 @@ namespace Chaos
 			// Transform Capsule into Convex space
 			// We only keep the segment at this point - we'll add the radius back later if we create contacts
 			const FRigidTransform3 CapsuleToConvexTransform = CapsuleTransform.GetRelativeTransformNoScale(ConvexTransform);
-			const FReal CapsuleRadius = Capsule.GetRadius();
-			const FReal CapsuleHeight = Capsule.GetHeight();
+			const FReal CapsuleRadius = Capsule.GetRadiusf();
+			const FReal CapsuleHeight = Capsule.GetHeightf();
 			const FLineSegment3 CapsuleAxisSegment = FLineSegment3(
-				CapsuleToConvexTransform.TransformPositionNoScale(Capsule.GetX1()),
-				CapsuleToConvexTransform.TransformVectorNoScale(Capsule.GetAxis()),
+				CapsuleToConvexTransform.TransformPositionNoScale(FVec3(Capsule.GetX1f())),
+				CapsuleToConvexTransform.TransformVectorNoScale(FVec3(Capsule.GetAxisf())),
 				CapsuleHeight);
 
 			// No margins for the convex or the capsule for this GJK. We'll correct for the radius later...
@@ -1289,7 +1289,7 @@ namespace Chaos
 			// Find the deepest penetration. This is used to determine the planes and points to use for the manifold
 			// MaxMarginDelta is an upper bound on the distance from the contact on the rounded core shape to the actual shape surface. 
 			const FReal MarginMultiplier = Chaos_Collision_Manifold_TriangleConvexMarginMultiplier;
-			const FReal ConvexMargin = MarginMultiplier * Convex.GetMargin();
+			const FReal ConvexMargin = MarginMultiplier * FReal(Convex.GetMarginf());
 			FReal MaxMarginDelta = FReal(0);
 			int32 VertexIndexA = INDEX_NONE, VertexIndexB = INDEX_NONE;
 			const TGJKCoreShape<ConvexType> GJKConvex(Convex, ConvexMargin);

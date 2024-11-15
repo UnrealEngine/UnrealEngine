@@ -39,7 +39,7 @@ namespace ImmediatePhysics_Chaos
 		NewShape->SetSimEnabled(false);
 
 		OutMass = Mass;
-		OutInertia = TSphere<FReal, 3>::GetInertiaTensor(Mass, Radius).GetDiagonal();
+		OutInertia = Chaos::FSphere::GetInertiaTensor(Mass, Radius).GetDiagonal();
 		OutCoMTransform = FTransform::Identity;
 		OutShapes.Emplace(MoveTemp(NewShape));
 		OutGeom = MoveTemp(ImplicitSphere);

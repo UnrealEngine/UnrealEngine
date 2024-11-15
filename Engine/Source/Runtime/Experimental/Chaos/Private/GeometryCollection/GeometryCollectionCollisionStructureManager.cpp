@@ -241,7 +241,7 @@ FCollisionStructureManager::NewImplicitSphere(
 	const float CollisionObjectReduction,
 	const ECollisionTypeEnum CollisionType)
 {
-	Chaos::FImplicitObjectRef Implicit = new Chaos::TSphere<Chaos::FReal, 3>(Chaos::FVec3(0), Radius * (1 - CollisionObjectReduction / 100.f));
+	Chaos::FImplicitObjectRef Implicit = new Chaos::FSphere(Chaos::FVec3(0), Radius * (1 - CollisionObjectReduction / 100.f));
 	UpdateImplicitFlags(Implicit, CollisionType);
 	return Implicit;
 }
@@ -494,7 +494,7 @@ FCollisionStructureManager::CalculateUnitMassInertiaTensor(
 	}
 	else if (ImplicitType == EImplicitTypeEnum::Chaos_Implicit_Sphere)
 	{
-		Tensor = FVector(Chaos::TSphere<Chaos::FReal, 3>::GetInertiaTensor(1.0, Radius, false).M[0][0]);
+		Tensor = FVector(Chaos::FSphere::GetInertiaTensor(1.0, Radius, false).M[0][0]);
 	}
 	ensureMsgf(Tensor.X != 0.f && Tensor.Y != 0.f && Tensor.Z != 0.f, TEXT("Rigid bounds check failure."));
 	return Tensor;
@@ -514,7 +514,7 @@ FCollisionStructureManager::CalculateVolume(
 	}
 	else if (ImplicitType == EImplicitTypeEnum::Chaos_Implicit_Sphere)
 	{
-		Volume = Chaos::TSphere<Chaos::FReal, 3>::GetVolume(Radius);
+		Volume = Chaos::FSphere::GetVolume(Radius);
 	}
 	ensureMsgf(Volume != 0.f, TEXT("Rigid volume check failure."));
 	return Volume;

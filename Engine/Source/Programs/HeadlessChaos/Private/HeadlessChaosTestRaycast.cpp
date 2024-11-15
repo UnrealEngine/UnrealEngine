@@ -574,12 +574,12 @@ namespace ChaosTest
 		const FReal Thickness = 0.1;
 
 		FSpherePtr Sphere( new TSphere<FReal,3>(FVec3(1), 2));
-		TImplicitObjectScaled<TSphere<FReal, 3>> Unscaled(Sphere, FVec3(1));
-		TImplicitObjectScaled<TSphere<FReal, 3>> UnscaledThickened(Sphere, FVec3(1), Thickness);
-		TImplicitObjectScaled<TSphere<FReal, 3>> UniformScaled(Sphere, FVec3(2));
-		TImplicitObjectScaled<TSphere<FReal, 3>> UniformScaledThickened(Sphere, FVec3(2), Thickness);
-		TImplicitObjectScaled<TSphere<FReal, 3>> NonUniformScaled(Sphere, FVec3(2,1,1));
-		TImplicitObjectScaled<TSphere<FReal, 3>> NonUniformScaledThickened(Sphere, FVec3(2, 1, 1), Thickness);
+		TImplicitObjectScaled<Chaos::FSphere> Unscaled(Sphere, FVec3(1));
+		TImplicitObjectScaled<Chaos::FSphere> UnscaledThickened(Sphere, FVec3(1), Thickness);
+		TImplicitObjectScaled<Chaos::FSphere> UniformScaled(Sphere, FVec3(2));
+		TImplicitObjectScaled<Chaos::FSphere> UniformScaledThickened(Sphere, FVec3(2), Thickness);
+		TImplicitObjectScaled<Chaos::FSphere> NonUniformScaled(Sphere, FVec3(2,1,1));
+		TImplicitObjectScaled<Chaos::FSphere> NonUniformScaledThickened(Sphere, FVec3(2, 1, 1), Thickness);
 
 		//simple
 		bool bHit = Unscaled.Raycast(FVec3(1, 1, 8), FVec3(0, 0, -1), 8, 0, Time, Position, Normal, FaceIndex);

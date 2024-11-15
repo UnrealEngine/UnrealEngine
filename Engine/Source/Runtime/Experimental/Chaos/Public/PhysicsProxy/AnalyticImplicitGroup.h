@@ -61,7 +61,7 @@ public:
 	{}
 	~FAnalyticImplicitGroup()
 	{
-		for (Chaos::TSphere<Chaos::FReal, 3>* Sphere : Spheres) if (Sphere) delete Sphere;
+		for (Chaos::FSphere* Sphere : Spheres) if (Sphere) delete Sphere;
 		for (Chaos::TBox<Chaos::FReal, 3>* Box : Boxes) if (Box) delete Box;
 		for (Chaos::FCapsule* Capsule : Capsules) if (Capsule) delete Capsule;
 		for (Chaos::FTaperedCylinder* TaperedCylinder : TaperedCylinders) if (TaperedCylinder) delete TaperedCylinder;
@@ -96,7 +96,7 @@ public:
 	void SetRigidBodyState(const EObjectStateTypeEnum State) { RigidBodyState = State; }
 	EObjectStateTypeEnum GetRigidBodyState() const { return RigidBodyState; }
 
-	int32 Add(const FTransform &InitialXf, Chaos::TSphere<Chaos::FReal, 3> *Sphere) { Spheres.Add(Sphere); return Transforms.Insert(InitialXf, Spheres.Num()-1); }
+	int32 Add(const FTransform &InitialXf, Chaos::FSphere *Sphere) { Spheres.Add(Sphere); return Transforms.Insert(InitialXf, Spheres.Num()-1); }
 	int32 Add(const FTransform &InitialXf, Chaos::TBox<Chaos::FReal, 3> *Box) { Boxes.Add(Box); return Transforms.Insert(InitialXf, Spheres.Num()+Boxes.Num()-1); }
 	int32 Add(const FTransform &InitialXf, Chaos::FCapsule *Capsule) { Capsules.Add(Capsule); return Transforms.Insert(InitialXf, Spheres.Num()+Boxes.Num()+Capsules.Num()-1); }
 	int32 Add(const FTransform &InitialXf, Chaos::FTaperedCylinder *TaperedCylinder) { TaperedCylinders.Add(TaperedCylinder); return Transforms.Insert(InitialXf, Spheres.Num()+Boxes.Num()+Capsules.Num()+TaperedCylinders.Num()-1); }
@@ -128,7 +128,7 @@ public:
 		BBoxes.SetNum(Num);
 
 		int32 TransformIndex = 0;
-		for (Chaos::TSphere<Chaos::FReal, 3>* Sphere : Spheres)
+		for (Chaos::FSphere* Sphere : Spheres)
 		{
 			const FTransform& Xf = Transforms[TransformIndex];
 			BBoxes[TransformIndex] = Sphere->BoundingBox().TransformedAABB(Xf);
@@ -152,7 +152,7 @@ public:
 			BBoxes[TransformIndex] = Capsule->BoundingBox().TransformedAABB(Xf);
 			Chaos::FMassProperties &MP = MPArray[TransformIndex++];
 			MP.Volume = Capsule->GetVolume();
-			MP.CenterOfMass = Xf.TransformPositionNoScale(Capsule->GetCenterOfMass());
+			MP.CenterOfMass = Xf.TransformPositionNoScale(FVector3d(Capsule->GetCenterOfMassf()));
 			MP.RotationOfMass = Xf.TransformRotation(Capsule->GetRotationOfMass());
 		}
 		for (Chaos::FTaperedCylinder* TaperedCylinder : TaperedCylinders)
@@ -212,7 +212,7 @@ public:
 
 		TotalMass = 0.f;
 		TransformIndex = 0;
-		for (Chaos::TSphere<Chaos::FReal, 3>* Sphere : Spheres)
+		for (Chaos::FSphere* Sphere : Spheres)
 		{
 			Chaos::FMassProperties &MP = MPArray[TransformIndex++];
 			Chaos::FReal Mass = Density * MP.Volume;
@@ -276,7 +276,7 @@ public:
 		}
 
 		int32 TransformIndex = 0;
-		for (Chaos::TSphere<Chaos::FReal, 3>* Sphere : Spheres)
+		for (Chaos::FSphere* Sphere : Spheres)
 		{
 			TArray<Chaos::FVec3>& Points = CollisionPoints[TransformIndex];
 			if (!Points.Num())
@@ -314,7 +314,7 @@ public:
 			if (!Points.Num())
 			{
 				const Chaos::FAABB3& BBox = Convex->BoundingBox();
-				Chaos::TSphere<Chaos::FReal, 3> Sphere(BBox.Center(), BBox.Extents().Size() / 2);
+				Chaos::FSphere Sphere(BBox.Center(), BBox.Extents().Size() / 2);
 				Points = Sphere.ComputeSamplePoints(ParticlesPerUnitArea, MinParticles, MaxParticles);
 				Chaos::FVec3 Normal;
 				for (Chaos::FVec3 &Pt : Points)
@@ -333,7 +333,7 @@ public:
 			if (!Points.Num())
 			{
 				const Chaos::FAABB3& BBox = LevelSet->BoundingBox();
-				Chaos::TSphere<Chaos::FReal, 3> Sphere(BBox.Center(), BBox.Extents().Size() / 2);
+				Chaos::FSphere Sphere(BBox.Center(), BBox.Extents().Size() / 2);
 				Points = Sphere.ComputeSamplePoints(ParticlesPerUnitArea, MinParticles, MaxParticles);
 				Chaos::FVec3 Normal;
 				for (Chaos::FVec3 &Pt : Points)
@@ -512,7 +512,7 @@ protected:
 	void CullDeepPoints(TArray<Chaos::FVec3>& Points, const int32 SkipIndex)
 	{
 		int32 TransformIndex = 0;
-		for (Chaos::TSphere<Chaos::FReal, 3>* Sphere : Spheres)
+		for (Chaos::FSphere* Sphere : Spheres)
 		{
 			if (TransformIndex != SkipIndex)
 			{
@@ -628,7 +628,7 @@ protected:
 	EObjectStateTypeEnum RigidBodyState;
 
 	// FkSphereElem and FKTaperedCapsuleElem ends
-	TArray<Chaos::TSphere<Chaos::FReal, 3>*> Spheres;
+	TArray<Chaos::FSphere*> Spheres;
 	// FKBoxElem
 	TArray<Chaos::TBox<Chaos::FReal, 3>*> Boxes;
 	// FKSphylElem - Z axis is capsule axis

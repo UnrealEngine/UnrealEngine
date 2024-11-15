@@ -366,7 +366,7 @@ struct FTriangleMeshOverlapVisitorNoMTD
 	FTriangleMeshOverlapVisitorNoMTD(const TRigidTransform<FReal, 3>& WorldScaleQueryTM, const QueryGeomType& InQueryGeom, FReal InThickness, const FVec3& InTriMeshScale, const FTriangleMeshImplicitObject* InTriMesh)
 		: QueryGeom(InQueryGeom)
 		, TriMeshScale(InTriMeshScale)
-		, Thickness(InThickness)
+		, Thickness(FRealSingle(InThickness))
 		, TriMesh(InTriMesh)
 		, bFoundIntersection(false)
 	{
@@ -427,7 +427,7 @@ struct FTriangleMeshOverlapVisitorNoMTD
 	VectorRegister4Float Translation;
 	const QueryGeomType& QueryGeom;
 	const FVec3 TriMeshScale;
-	FReal Thickness;
+	FRealSingle Thickness;
 	const FTriangleMeshImplicitObject* TriMesh;
 	bool bFoundIntersection;
 };
@@ -450,12 +450,12 @@ template <>
 struct FTriangleMeshOverlapVisitorNoMTD<FCapsule>
 {
 	FTriangleMeshOverlapVisitorNoMTD(const TRigidTransform<FReal, 3>& WorldScaleQueryTM, const FCapsule& InQueryGeom, FReal InThickness, const FVec3f& InTriMeshScale, const FTriangleMeshImplicitObject* InTriMesh)
-		: Radius(FRealSingle(InQueryGeom.GetRadius() + InThickness))
+		: Radius(InQueryGeom.GetRadiusf() + FRealSingle(InThickness))
 		, TriMesh(InTriMesh)
 		, bFoundIntersection(false)
 	{
-		const FVec3f X1f = WorldScaleQueryTM.TransformPosition(InQueryGeom.GetX1());
-		const FVec3f X2f = WorldScaleQueryTM.TransformPosition(InQueryGeom.GetX2());
+		const FVec3f X1f = WorldScaleQueryTM.TransformPosition(FVec3(InQueryGeom.GetX1f()));
+		const FVec3f X2f = WorldScaleQueryTM.TransformPosition(FVec3(InQueryGeom.GetX2f()));
 		X1 = VectorLoadFloat3(&X1f.X);
 		X2 = VectorLoadFloat3(&X2f.X);
 		TriMeshScale = VectorLoadFloat3(&InTriMeshScale.X);
@@ -505,8 +505,8 @@ struct FTriangleMeshOverlapVisitorNoMTD<TImplicitObjectScaled<FCapsule>>
 		, TriMesh(InTriMesh)
 		, bFoundIntersection(false)
 	{
-		const FVec3f X1f = WorldScaleQueryTM.TransformPosition(InQueryGeom.GetUnscaledObject()->GetX1() * InQueryGeom.GetScale());
-		const FVec3f X2f = WorldScaleQueryTM.TransformPosition(InQueryGeom.GetUnscaledObject()->GetX2() * InQueryGeom.GetScale());
+		const FVec3f X1f = WorldScaleQueryTM.TransformPosition(FVec3(InQueryGeom.GetUnscaledObject()->GetX1f() * InQueryGeom.GetScale()));
+		const FVec3f X2f = WorldScaleQueryTM.TransformPosition(FVec3(InQueryGeom.GetUnscaledObject()->GetX2f() * InQueryGeom.GetScale()));
 		X1 = VectorLoadFloat3(&X1f.X);
 		X2 = VectorLoadFloat3(&X2f.X);
 		TriMeshScale = VectorLoadFloat3(&InTriMeshScale.X);
@@ -551,11 +551,11 @@ template <>
 struct FTriangleMeshOverlapVisitorNoMTD<Chaos::FSphere>
 {
 	FTriangleMeshOverlapVisitorNoMTD(const TRigidTransform<FReal, 3>& WorldScaleQueryTM, const Chaos::FSphere& InQueryGeom, FReal InThickness, const FVec3f& InTriMeshScale, const FTriangleMeshImplicitObject* InTriMesh)
-		: Radius(FRealSingle(InQueryGeom.GetRadius() + InThickness))
+		: Radius(InQueryGeom.GetRadiusf() + FRealSingle(InThickness))
 		, TriMesh(InTriMesh)
 		, bFoundIntersection(false)
 	{
-		const FVec3f Xf = WorldScaleQueryTM.TransformPosition(InQueryGeom.GetCenter());
+		const FVec3f Xf = WorldScaleQueryTM.TransformPosition(FVec3(InQueryGeom.GetCenterf()));
 		X = VectorLoadFloat3(&Xf.X);
 		TriMeshScale = VectorLoadFloat3(&InTriMeshScale.X);
 	}
@@ -603,9 +603,12 @@ struct FTriangleMeshOverlapVisitorNoMTD<TImplicitObjectScaled<Chaos::FSphere>>
 		, TriMesh(InTriMesh)
 		, bFoundIntersection(false)
 	{
-		const FVec3f Xf = WorldScaleQueryTM.TransformPosition(InQueryGeom.GetUnscaledObject()->GetCenter() * InQueryGeom.GetScale());
+		const FVec3f Xf = WorldScaleQueryTM.TransformPosition(FVec3(InQueryGeom.GetUnscaledObject()->GetCenterf()) * InQueryGeom.GetScale());
 		X = VectorLoadFloat3(&Xf.X);
 		TriMeshScale = VectorLoadFloat3(&InTriMeshScale.X);
+		FReal R = InQueryGeom.GetRadius();
+		FRealSingle Rf = InQueryGeom.GetRadiusf();
+		ensure(Rf == R);
 	}
 
 	bool VisitOverlap(int32 TriIdx)
@@ -802,7 +805,7 @@ TArray<int32> FTrimeshBVH::FindAllIntersections (const FAABB3& Intersection) con
 
 FReal FTriangleMeshImplicitObject::PhiWithNormal(const FVec3& x, FVec3& Normal) const
 {
-	TSphere<FReal, 3> TestSphere(x, 0.0f);
+	FSphere TestSphere(x, 0.0f);
 	FRigidTransform3 TestXf(FVec3(0.0), FRotation3::FromIdentity());
 	FVec3 TestLocation = x;
 	FReal Depth = TNumericLimits<FReal>::Max();
@@ -967,7 +970,7 @@ bool FTriangleMeshImplicitObject::GJKContactPointImp(const QueryGeomType& QueryG
 	return LambdaHelper(MElements.GetSmallIndexBuffer());
 }
 
-bool FTriangleMeshImplicitObject::GJKContactPoint(const TSphere<FReal, 3>& QueryGeom, const FRigidTransform3& QueryTM, const FReal WorldThickness, FVec3& Location, FVec3& Normal, FReal& ContactPhi, int32& ContactFaceIndex) const
+bool FTriangleMeshImplicitObject::GJKContactPoint(const FSphere& QueryGeom, const FRigidTransform3& QueryTM, const FReal WorldThickness, FVec3& Location, FVec3& Normal, FReal& ContactPhi, int32& ContactFaceIndex) const
 {
 	return GJKContactPointImp(QueryGeom, QueryTM, WorldThickness, Location, Normal, ContactPhi, ContactFaceIndex);
 }
@@ -987,7 +990,7 @@ bool FTriangleMeshImplicitObject::GJKContactPoint(const FConvex& QueryGeom, cons
 	return GJKContactPointImp(QueryGeom, QueryTM, WorldThickness, Location, Normal, ContactPhi, ContactFaceIndex);
 }
 
-bool FTriangleMeshImplicitObject::GJKContactPoint(const TImplicitObjectScaled< TSphere<FReal, 3> >& QueryGeom, const FRigidTransform3& QueryTM, const FReal WorldThickness, FVec3& Location, FVec3& Normal, FReal& ContactPhi, int32& ContactFaceIndex, FVec3 TriMeshScale) const
+bool FTriangleMeshImplicitObject::GJKContactPoint(const TImplicitObjectScaled< FSphere >& QueryGeom, const FRigidTransform3& QueryTM, const FReal WorldThickness, FVec3& Location, FVec3& Normal, FReal& ContactPhi, int32& ContactFaceIndex, FVec3 TriMeshScale) const
 {
 	return GJKContactPointImp(QueryGeom, QueryTM, WorldThickness, Location, Normal, ContactPhi, ContactFaceIndex, TriMeshScale);
 }
@@ -1177,7 +1180,7 @@ bool FTriangleMeshImplicitObject::OverlapGeomImp(const QueryGeomType& QueryGeom,
 	}
 }
 
-bool FTriangleMeshImplicitObject::OverlapGeom(const TSphere<FReal, 3>& QueryGeom, const FRigidTransform3& QueryTM, const FReal Thickness, FMTDInfo* OutMTD) const
+bool FTriangleMeshImplicitObject::OverlapGeom(const FSphere& QueryGeom, const FRigidTransform3& QueryTM, const FReal Thickness, FMTDInfo* OutMTD) const
 {
 	return OverlapGeomImp<true>(QueryGeom, QueryTM, Thickness, OutMTD);
 }
@@ -1197,7 +1200,7 @@ bool FTriangleMeshImplicitObject::OverlapGeom(const FConvex& QueryGeom, const FR
 	return OverlapGeomImp<false>(QueryGeom, QueryTM, Thickness, OutMTD);
 }
 
-bool FTriangleMeshImplicitObject::OverlapGeom(const TImplicitObjectScaled<TSphere<FReal, 3>>& QueryGeom, const FRigidTransform3& QueryTM, const FReal Thickness, FMTDInfo* OutMTD, FVec3 TriMeshScale) const
+bool FTriangleMeshImplicitObject::OverlapGeom(const TImplicitObjectScaled<FSphere>& QueryGeom, const FRigidTransform3& QueryTM, const FReal Thickness, FMTDInfo* OutMTD, FVec3 TriMeshScale) const
 {
 	return OverlapGeomImp<true>(QueryGeom, QueryTM, Thickness, OutMTD, TriMeshScale);
 }
@@ -1513,7 +1516,7 @@ struct FTriangleMeshSweepVisitorCCD
 		// Checks the query geometry support point along the normal at the sweep end point
 		// NOTE: We are using SupportCore, so we need to add Radius to the early-out distance check. We could just use Support
 		// but this way avoids an extra sqrt. We don't modify IgnorePenetration in the ctor because it gets used below.
-		VectorRegister4Float RadiusV = MakeVectorRegisterFloatFromDouble(VectorSetFloat1(QueryGeom.GetRadius()));
+		VectorRegister4Float RadiusV = VectorSetFloat1(QueryGeom.GetRadiusf());
 		VectorRegister4Float IgnorePenetrationSimd = VectorSubtract(MakeVectorRegisterFloatFromDouble(VectorSetFloat1(IgnorePenetration)), RadiusV);
 		VectorRegister4Float LengthSimd = MakeVectorRegisterFloatFromDouble(VectorSetFloat1(LengthScale * Length));
 		VectorRegister4Float EndPointSimd = VectorAdd(TranslationSimd, VectorMultiply(RayDirSimd, LengthSimd));
@@ -1692,7 +1695,7 @@ bool FTriangleMeshImplicitObject::SweepGeom(const FConvex& QueryGeom, const FRig
 	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, TriMeshScale);
 }
 
-bool FTriangleMeshImplicitObject::SweepGeom(const TImplicitObjectScaled<TSphere<FReal, 3>>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD, FVec3 TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeom(const TImplicitObjectScaled<FSphere>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, FReal& OutTime, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FReal Thickness, const bool bComputeMTD, FVec3 TriMeshScale) const
 {
 	return SweepGeomImp(QueryGeom, StartTM, Dir, Length, OutTime, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, Thickness, bComputeMTD, TriMeshScale);
 }
@@ -1771,7 +1774,7 @@ bool FTriangleMeshImplicitObject::SweepGeomCCDImp(const QueryGeomType& QueryGeom
 	return bHit;
 }
 
-bool FTriangleMeshImplicitObject::SweepGeomCCD(const TSphere<FReal, 3>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeomCCD(const FSphere& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale) const
 {
 	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale);
 }
@@ -1791,7 +1794,7 @@ bool FTriangleMeshImplicitObject::SweepGeomCCD(const FConvex& QueryGeom, const F
 	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale);
 }
 
-bool FTriangleMeshImplicitObject::SweepGeomCCD(const TImplicitObjectScaled<TSphere<FReal, 3>>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale) const
+bool FTriangleMeshImplicitObject::SweepGeomCCD(const TImplicitObjectScaled<FSphere>& QueryGeom, const FRigidTransform3& StartTM, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& OutTOI, FReal& OutPhi, FVec3& OutPosition, FVec3& OutNormal, int32& OutFaceIndex, FVec3& OutFaceNormal, const FVec3& TriMeshScale) const
 {
 	return SweepGeomCCDImp(QueryGeom, StartTM, Dir, Length, IgnorePenetration, TargetPenetration, OutTOI, OutPhi, OutPosition, OutNormal, OutFaceIndex, OutFaceNormal, TriMeshScale);
 }

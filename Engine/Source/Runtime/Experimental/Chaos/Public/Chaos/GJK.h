@@ -50,11 +50,13 @@ namespace Chaos
 
 		template<class T>
 		FGeomGJKHelperSIMD(const T& Geom)
-			: Geometry(&Geom), Margin((FRealSingle)Geom.GetMargin()), Radius((FRealSingle)Geom.GetRadius()), Func(&SupportCoreSimd<T>)
+			: Geometry(&Geom), Margin(Geom.GetMarginf()), Radius(Geom.GetRadiusf()), Func(&SupportCoreSimd<T>)
 		{}
 
 		FRealSingle GetRadius() const { return Radius; }
 		FRealSingle GetMargin() const { return Margin; }
+		FRealSingle GetRadiusf() const { return Radius; }
+		FRealSingle GetMarginf() const { return Margin; }
 
 		VectorRegister4Float operator()(const VectorRegister4Float V) const { return SupportFunction(V); }
 		VectorRegister4Float SupportFunction(const VectorRegister4Float V) const { return Func(Geometry, Margin, V); }
@@ -100,16 +102,16 @@ namespace Chaos
 		// Spheres and Capsules: always use the core shape and full "margin" because it represents the radius
 		// Sphere/Capsule versus OtherShape: no margin on other
 		// OtherShape versus OtherShape: use margin of the smaller shape, zero margin on the other
-		const T RadiusA = A.GetRadius();
-		const T RadiusB = B.GetRadius();
+		const T RadiusA = A.GetRadiusf();
+		const T RadiusB = B.GetRadiusf();
 		const bool bHasRadiusA = RadiusA > 0;
 		const bool bHasRadiusB = RadiusB > 0;
 
 		// The sweep margins if required. Only one can be non-zero (we keep the smaller one)
 		const T SweepMarginScale = 0.05f;
-		const bool bAIsSmallest = A.GetMargin() < B.GetMargin();
-		const T SweepMarginA = (bHasRadiusA || bHasRadiusB) ? 0.0f : (bAIsSmallest ? SweepMarginScale * A.GetMargin() : 0.0f);
-		const T SweepMarginB = (bHasRadiusA || bHasRadiusB) ? 0.0f : (bAIsSmallest ? 0.0f : SweepMarginScale * B.GetMargin());
+		const bool bAIsSmallest = A.GetMarginf() < B.GetMarginf();
+		const T SweepMarginA = (bHasRadiusA || bHasRadiusB) ? 0.0f : (bAIsSmallest ? SweepMarginScale * A.GetMarginf() : 0.0f);
+		const T SweepMarginB = (bHasRadiusA || bHasRadiusB) ? 0.0f : (bAIsSmallest ? 0.0f : SweepMarginScale * B.GetMarginf());
 
 		// Net margin (note: both SweepMargins are zero if either Radius is non-zero, and only one SweepMargin can be non-zero)
 		outMarginA = RadiusA + SweepMarginA;
@@ -133,30 +135,16 @@ namespace Chaos
 		return GJKIntersection(A, B, EpsilonScale, BToATM, InThicknessA, InitialDir);
 	}
 
-	template <typename T>
-	bool GJKIntersection(const FGeomGJKHelperSIMD& RESTRICT A, const FGeomGJKHelperSIMD& RESTRICT B, FReal EpsilonScale, const TRigidTransform<T, 3>& BToATM, const T InThicknessA = 0, const TVector<T, 3>& InitialDir = TVector<T, 3>(1, 0, 0))
-	{
-		const UE::Math::TQuat<T>& RotationDouble = BToATM.GetRotation();
-		VectorRegister4Float RotationSimd = MakeVectorRegisterFloatFromDouble(MakeVectorRegister(RotationDouble.X, RotationDouble.Y, RotationDouble.Z, RotationDouble.W));
-
-		const UE::Math::TVector<T>& TranslationDouble = BToATM.GetTranslation();
-		const VectorRegister4Float TranslationSimd = MakeVectorRegisterFloatFromDouble(MakeVectorRegister(TranslationDouble.X, TranslationDouble.Y, TranslationDouble.Z, 0.0));
-		// Normalize rotation
-		RotationSimd = VectorNormalizeSafe(RotationSimd, GlobalVectorConstants::Float0001);
-
-		const VectorRegister4Float InitialDirSimd = MakeVectorRegisterFloatFromDouble(MakeVectorRegister(InitialDir[0], InitialDir[1], InitialDir[2], 0.0));
-		
-		return GJKIntersectionSimd(A, B, EpsilonScale, TranslationSimd, RotationSimd, InThicknessA, InitialDirSimd);
-	}
+	
 
 	template <typename TGeometryA, typename TGeometryB>
-	bool GJKIntersectionSimd(const TGeometryA& RESTRICT A, const TGeometryB& RESTRICT B, const VectorRegister4Float& Translation, const VectorRegister4Float& Rotation, FReal InThicknessA, const VectorRegister4Float& InitialDir)
+	bool GJKIntersectionSimd(const TGeometryA& RESTRICT A, const TGeometryB& RESTRICT B, const VectorRegister4Float& Translation, const VectorRegister4Float& Rotation, FRealSingle InThicknessA, const VectorRegister4Float& InitialDir)
 	{
 		const FReal EpsilonScale = FMath::Max<FReal>(A.TGeometryA::BoundingBox().Extents().Max(), B.TGeometryB::BoundingBox().Extents().Max());
-		return GJKIntersectionSimd(A, B, EpsilonScale, Translation, Rotation, InThicknessA, InitialDir);
+		return GJKIntersectionSimd(A, B, FRealSingle(EpsilonScale), Translation, Rotation, InThicknessA, InitialDir);
 	}
 
-	inline bool GJKIntersectionSimd(const FGeomGJKHelperSIMD& RESTRICT A, const FGeomGJKHelperSIMD& RESTRICT B, FReal EpsilonScale, const VectorRegister4Float& Translation, const VectorRegister4Float& Rotation, FReal InThicknessA, const VectorRegister4Float& InitialDir)
+	inline bool GJKIntersectionSimd(const FGeomGJKHelperSIMD& RESTRICT A, const FGeomGJKHelperSIMD& RESTRICT B, FRealSingle EpsilonScale, const VectorRegister4Float& Translation, const VectorRegister4Float& Rotation, FRealSingle InThicknessA, const VectorRegister4Float& InitialDir)
 	{
 		VectorRegister4Float V = VectorNegate(InitialDir);
 		V = VectorNormalizeSafe(V, MakeVectorRegisterFloatConstant(-1.f, 0.f, 0.f, 0.f));
@@ -171,15 +159,15 @@ namespace Chaos
 		VectorRegister4Float BarycentricSimd;
 		int32 NumVerts = 0;
 
-		FReal ThicknessA;
-		FReal ThicknessB;
+		FRealSingle ThicknessA;
+		FRealSingle ThicknessB;
 		CalculateQueryMargins(A, B, ThicknessA, ThicknessB);
 		ThicknessA += InThicknessA;
 
-		EpsilonScale = FMath::Min<FReal>(EpsilonScale, 1e5);
+		EpsilonScale = FMath::Min<FRealSingle>(EpsilonScale, 1e5f);
 		
-		const FReal InflationReal = ThicknessA + ThicknessB + 1e-6 * EpsilonScale;
-		const VectorRegister4Float Inflation = VectorSet1(static_cast<FRealSingle>(InflationReal));
+		const FRealSingle InflationReal = ThicknessA + ThicknessB + 1e-6f * EpsilonScale;
+		const VectorRegister4Float Inflation = VectorSet1(InflationReal);
 		const VectorRegister4Float Inflation2 = VectorMultiply(Inflation, Inflation);
 
 		int32 VertexIndexA = INDEX_NONE, VertexIndexB = INDEX_NONE;
@@ -190,9 +178,9 @@ namespace Chaos
 				break;	//if taking too long just stop. This should never happen
 			}
 			const VectorRegister4Float NegVSimd = VectorNegate(V);
-			const VectorRegister4Float SupportASimd = A.SupportFunction(NegVSimd, (FRealSingle)ThicknessA);
+			const VectorRegister4Float SupportASimd = A.SupportFunction(NegVSimd, ThicknessA);
 			const VectorRegister4Float VInBSimd = VectorQuaternionRotateVector(AToBRotation, V);
-			const VectorRegister4Float SupportBLocalSimd = B.SupportFunction(VInBSimd, (FRealSingle)ThicknessB);
+			const VectorRegister4Float SupportBLocalSimd = B.SupportFunction(VInBSimd, ThicknessB);
 			const VectorRegister4Float SupportBSimd = VectorAdd(VectorQuaternionRotateVector(Rotation, SupportBLocalSimd), Translation);
 			const VectorRegister4Float WSimd = VectorSubtract(SupportASimd, SupportBSimd);
 
@@ -224,6 +212,22 @@ namespace Chaos
 		return bNearZero;
 	}
 
+	template <typename T>
+	bool GJKIntersection(const FGeomGJKHelperSIMD& RESTRICT A, const FGeomGJKHelperSIMD& RESTRICT B, FReal EpsilonScale, const TRigidTransform<T, 3>& BToATM, const T InThicknessA = 0, const TVector<T, 3>& InitialDir = TVector<T, 3>(1, 0, 0))
+	{
+		const UE::Math::TQuat<T>& RotationDouble = BToATM.GetRotation();
+		VectorRegister4Float RotationSimd = MakeVectorRegisterFloatFromDouble(MakeVectorRegister(RotationDouble.X, RotationDouble.Y, RotationDouble.Z, RotationDouble.W));
+
+		const UE::Math::TVector<T>& TranslationDouble = BToATM.GetTranslation();
+		const VectorRegister4Float TranslationSimd = MakeVectorRegisterFloatFromDouble(MakeVectorRegister(TranslationDouble.X, TranslationDouble.Y, TranslationDouble.Z, 0.0));
+		// Normalize rotation
+		RotationSimd = VectorNormalizeSafe(RotationSimd, GlobalVectorConstants::Float0001);
+
+		const VectorRegister4Float InitialDirSimd = MakeVectorRegisterFloatFromDouble(MakeVectorRegister(InitialDir[0], InitialDir[1], InitialDir[2], 0.0));
+
+		return GJKIntersectionSimd(A, B, FRealSingle(EpsilonScale), TranslationSimd, RotationSimd, FRealSingle(InThicknessA), InitialDirSimd);
+	}
+
 	/** 
 		Determines if two convex geometries in the same space overlap
 		IMPORTANT: the two convex geometries must be in the same space!
@@ -237,7 +241,7 @@ namespace Chaos
 	*/
 
 	template <typename TGeometryA, typename TGeometryB>
-	bool GJKIntersectionSameSpaceSimd(const TGeometryA& A, const TGeometryB& B, FReal InThicknessA, const VectorRegister4Float& InitialDir)
+	bool GJKIntersectionSameSpaceSimd(const TGeometryA& A, const TGeometryB& B, FRealSingle InThicknessA, const VectorRegister4Float& InitialDir)
 	{
 		VectorRegister4Float V = VectorNegate(InitialDir);
 
@@ -252,15 +256,15 @@ namespace Chaos
 		bool bNearZero = false;
 		int NumIterations = 0;
 		VectorRegister4Float PrevDist2 = GlobalVectorConstants::BigNumber;
-		FReal ThicknessA;
-		FReal ThicknessB;
+		FRealSingle ThicknessA;
+		FRealSingle ThicknessB;
 		CalculateQueryMargins(A, B, ThicknessA, ThicknessB);
 		ThicknessA += InThicknessA;
 
-		const FReal Inflation = ThicknessA + ThicknessB + 1e-3;
-		const FReal Inflation2 = Inflation * Inflation;
+		const FRealSingle Inflation = ThicknessA + ThicknessB + 1e-3f;
+		const FRealSingle Inflation2 = Inflation * Inflation;
 
-		VectorRegister4Float InflationSimd = VectorSet1(static_cast<FRealSingle>(Inflation));
+		VectorRegister4Float InflationSimd = VectorSet1(Inflation);
 		VectorRegister4Float Inflation2Simd = VectorMultiply(InflationSimd, InflationSimd);
 		do
 		{
@@ -422,10 +426,10 @@ namespace Chaos
 
 		const void* Geometry;
 		SupportFunc Func;
-		FReal Margin;
+		FRealSingle Margin;
 
 		template<class T>
-		FGeomGJKHelper(const T& Geom) : Geometry(&Geom), Func(&SupportCore<T>), Margin(Geom.GetMargin()) {}
+		FGeomGJKHelper(const T& Geom) : Geometry(&Geom), Func(&SupportCore<T>), Margin(Geom.GetMarginf()) {}
 
 		FVector SupportFunction(const FVec3& V, int32& VertexIndex) const { return Func(Geometry, V, nullptr, VertexIndex); }
 		FVector SupportFunction(const FVec3& V, FReal* OutSupportDelta, int32& VertexIndex) const { return Func(Geometry, V, OutSupportDelta, VertexIndex); }
@@ -451,13 +455,14 @@ namespace Chaos
 		}
 
 		FReal GetMargin() const { return Margin; }
+		FReal GetMarginf() const { return Margin; }
 
 	private:
 		template<class T>
 		static FVector SupportCore(const void* Geom, const FVec3& Direction, FReal* OutSupportDelta, int32& VertexIndex)
 		{
 			const T* Geometry = (const T*)Geom;
-			return Geometry->SupportCore(Direction, Geometry->GetMargin(), OutSupportDelta, VertexIndex);
+			return Geometry->SupportCore(Direction, Geometry->GetMarginf(), OutSupportDelta, VertexIndex);
 		}
 	};
 
@@ -504,7 +509,7 @@ namespace Chaos
 		// Return the support vertex in A-local space for a vector V in A-local space
 		auto SupportAFunc = [&A, &SupportDeltaA, &VertexIndexA](const TVec3<T>& V)
 		{
-			return A.SupportCore(V, A.GetMargin(), &SupportDeltaA, VertexIndexA);
+			return A.SupportCore(V, A.GetMarginf(), &SupportDeltaA, VertexIndexA);
 		};
 
 		const TRotation<T, 3> AToBRotation = BToATM.GetRotation().Inverse();
@@ -513,7 +518,7 @@ namespace Chaos
 		auto SupportBFunc = [&B, &AToBRotation, &SupportDeltaB, &VertexIndexB](const TVec3<T>& V)
 		{
 			const TVec3<T> VInB = AToBRotation * V;
-			return B.SupportCore(VInB, B.GetMargin(), &SupportDeltaB, VertexIndexB);
+			return B.SupportCore(VInB, B.GetMarginf(), &SupportDeltaB, VertexIndexB);
 		};
 
 		// V and Simplex are in A-local space
@@ -529,8 +534,8 @@ namespace Chaos
 		bool bIsDegenerate = false;				// True if GJK cannot make any more progress
 		bool bIsContact = false;				// True if shapes are within Epsilon or overlapping - GJK cannot provide a solution
 		int32 NumIterations = 0;
-		const T ThicknessA = A.GetMargin();
-		const T ThicknessB = B.GetMargin();
+		const T ThicknessA = A.GetMarginf();
+		const T ThicknessB = B.GetMarginf();
 		const T SeparatedDistance = ThicknessA + ThicknessB + Epsilon;
 		while (!bIsContact && !bIsDegenerate)
 		{
@@ -596,7 +601,7 @@ namespace Chaos
 			auto SupportBInAFunc = [&B, &BToATM, &AToBRotation, &SupportDeltaB, &VertexIndexB](const TVec3<T>& V)
 			{
 				const TVec3<T> VInB = AToBRotation * V;
-				const TVec3<T> SupportBLocal = B.SupportCore(VInB, B.GetMargin(), &SupportDeltaB, VertexIndexB);
+				const TVec3<T> SupportBLocal = B.SupportCore(VInB, B.GetMarginf(), &SupportDeltaB, VertexIndexB);
 				return BToATM.TransformPositionNoScale(SupportBLocal);
 			};
 
@@ -1929,8 +1934,8 @@ namespace Chaos
 		const TVector<T, 3> DirectionInB = BToATM.GetRotation().Inverse() * Direction;
 
 		int32 UnusedVertexIndex = INDEX_NONE;
-		const TVector<T, 3> SupportA = A.SupportCore(Direction, A.GetMargin(), nullptr, UnusedVertexIndex);
-		const TVector<T, 3> SupportBLocal = B.SupportCore(-DirectionInB, B.GetMargin(), nullptr, UnusedVertexIndex);
+		const TVector<T, 3> SupportA = A.SupportCore(Direction, A.GetMarginf(), (T*)nullptr, UnusedVertexIndex);
+		const TVector<T, 3> SupportBLocal = B.SupportCore(-DirectionInB, B.GetMarginf(), (T*)nullptr, UnusedVertexIndex);
 		const TVector<T, 3> SupportB = BToATM.TransformPositionNoScale(SupportBLocal);
 		return SupportA - SupportB;
 	}

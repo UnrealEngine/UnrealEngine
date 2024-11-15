@@ -26,7 +26,7 @@ namespace GeometryCollectionTest
 		const FVec3& EndPt,
 		const IntersectionResult ExpectedRes)
 	{
-		TSphere<FReal, 3> Sphere(Center, Radius);
+		Chaos::FSphere Sphere(Center, Radius);
 		IntersectionResult Res = Sphere.FindClosestIntersection(StartPt, EndPt, Thickness);
 		EXPECT_TRUE(
 			(!Res.Second && !ExpectedRes.Second) ||
@@ -311,15 +311,15 @@ namespace GeometryCollectionTest
 	// Sample points tests
 	//==========================================================================
 
-	void RunTestComputeSamplePoints(const TSphere<FReal, 3> &Sphere)
+	void RunTestComputeSamplePoints(const Chaos::FSphere &Sphere)
 	{
 		EXPECT_EQ(Sphere.GetType(), Chaos::ImplicitObjectType::Sphere) << *FString("Implicit object type is not 'sphere'.");
 
-		FVec3 Point = Sphere.GetCenter();
+		FVec3 Point = Sphere.GetCenterf();
 		FReal Phi = Sphere.SignedDistance(Point);
-		EXPECT_LE(FMath::Abs(Phi + Sphere.GetRadius()), SMALL_NUMBER) << *FString("Sphere failed phi depth sanity test.");
+		EXPECT_LE(FMath::Abs(Phi + Sphere.GetRadiusf()), SMALL_NUMBER) << *FString("Sphere failed phi depth sanity test.");
 		
-		Point[0] += Sphere.GetRadius();
+		Point[0] += Sphere.GetRadiusf();
 		Phi = Sphere.SignedDistance(Point);
 		EXPECT_LE(FMath::Abs(Phi), KINDA_SMALL_NUMBER) << *FString("Sphere failed phi surface sanity test.");
 
@@ -339,7 +339,7 @@ namespace GeometryCollectionTest
 		}
 	}
 
-	void RunTestComputeSemispherePoints(const TSphere<FReal, 3> &Sphere)
+	void RunTestComputeSemispherePoints(const Chaos::FSphere &Sphere)
 	{
 		TArray<FVec3> Points;
 		Chaos::TSphereSpecializeSamplingHelper<FReal, 3>::ComputeBottomHalfSemiSphere(Points, Sphere, 100);
@@ -350,7 +350,7 @@ namespace GeometryCollectionTest
 			check(OnSurface);
 			EXPECT_TRUE(OnSurface) << *FString("Produced a point not on the surface of the sphere.");
 
-			const bool BelowCenter = Pt[2] < Sphere.GetCenter()[2] + KINDA_SMALL_NUMBER;
+			const bool BelowCenter = Pt[2] < Sphere.GetCenterf()[2] + KINDA_SMALL_NUMBER;
 			check(BelowCenter);
 			EXPECT_TRUE(BelowCenter) << *FString("Bottom semisphere produced a point above midline.");
 		}
@@ -364,7 +364,7 @@ namespace GeometryCollectionTest
 			check(OnSurface);
 			EXPECT_TRUE(OnSurface) << *FString("Produced a point not on the surface of the sphere.");
 
-			const bool BelowCenter = Pt[2] > Sphere.GetCenter()[2] - KINDA_SMALL_NUMBER;
+			const bool BelowCenter = Pt[2] > Sphere.GetCenterf()[2] - KINDA_SMALL_NUMBER;
 			check(BelowCenter);
 			EXPECT_TRUE(BelowCenter) << *FString("Top semisphere produced a point above midline.");
 		}
@@ -374,7 +374,7 @@ namespace GeometryCollectionTest
 	{
 		// At the origin with radius 1
 		{
-			TSphere<FReal, 3> Sphere(FVec3((FReal)0.0), (FReal)1.0);
+			Chaos::FSphere Sphere(FVec3((FReal)0.0), (FReal)1.0);
 			RunTestComputeSemispherePoints(Sphere);
 		}	
 	}
@@ -383,32 +383,32 @@ namespace GeometryCollectionTest
 	{
 		// At the origin with radius 1
 		{
-			TSphere<FReal, 3> Sphere(FVec3(0.0), (FReal)1.0);
+			Chaos::FSphere Sphere(FVec3(0.0), (FReal)1.0);
 			RunTestComputeSamplePoints(Sphere);
 		}
 		// At the origin with radius > 1
 		{
-			TSphere<FReal, 3> Sphere(FVec3(0.0), (FReal)10.0);
+			Chaos::FSphere Sphere(FVec3(0.0), (FReal)10.0);
 			RunTestComputeSamplePoints(Sphere);
 		}
 		// At the origin with radius < 1
 		{
-			TSphere<FReal, 3> Sphere(FVec3(0.0), (FReal).1);
+			Chaos::FSphere Sphere(FVec3(0.0), (FReal).1);
 			RunTestComputeSamplePoints(Sphere);
 		}
 		// Off the origin with radius 1
 		{
-			TSphere<FReal, 3> Sphere(FVec3(10.0), (FReal)1.0);
+			Chaos::FSphere Sphere(FVec3(10.0), (FReal)1.0);
 			RunTestComputeSamplePoints(Sphere);
 		}
 		// Off the origin with radius > 1
 		{
-			TSphere<FReal, 3> Sphere(FVec3(10.0), (FReal)10.0);
+			Chaos::FSphere Sphere(FVec3(10.0), (FReal)10.0);
 			RunTestComputeSamplePoints(Sphere);
 		}
 		// Off the origin with radius < 1
 		{
-			TSphere<FReal, 3> Sphere(FVec3(10.0), (FReal).1);
+			Chaos::FSphere Sphere(FVec3(10.0), (FReal).1);
 			RunTestComputeSamplePoints(Sphere);
 		}
 	}

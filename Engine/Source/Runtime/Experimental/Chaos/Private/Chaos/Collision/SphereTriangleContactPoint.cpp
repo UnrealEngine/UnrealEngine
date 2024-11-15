@@ -18,18 +18,18 @@ namespace Chaos
 		FReal Phi;
 
 		// A point in the Minkowski Sum (A-B) in a likely direction
-		const FVec3 InitialV = Triangle.GetCentroid() - Sphere.GetCenter();
+		const FVec3 InitialV = Triangle.GetCentroid() - FVec3(Sphere.GetCenterf());
 
 		// Run GJK to find separating distance if available
 		// NOTE: Sphere is treated as a point (its core shape) for GJK to reduce iterations
 		// Also, Sphere and Triangle are in the same space
 		const EGJKDistanceResult GjkResult = GJKDistance(
 			MakeGJKShape(Triangle),
-			FGJKSphere(Sphere.GetCenter(), 0),
+			FGJKSphere(FVec3(Sphere.GetCenterf()), 0),
 			InitialV,
 			Phi, PosTri, PosSphere, NormalTri);
 
-		const FReal SphereRadius = Sphere.GetRadius();
+		const FReal SphereRadius = Sphere.GetRadiusf();
 
 		// Build the contact point
 		if ((Phi - SphereRadius) < CullDistance)

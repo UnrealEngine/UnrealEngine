@@ -434,8 +434,8 @@ namespace ChaosTest
 
 	void GJKSphereSphereTest()
 	{
-		TSphere<FReal, 3> A(FVec3(10, 0, 0), 5);
-		TSphere<FReal, 3> B(FVec3(4, 0, 0), 2);
+		Chaos::FSphere A(FVec3(10, 0, 0), 5);
+		Chaos::FSphere B(FVec3(4, 0, 0), 2);
 
 		FVec3 InitialDirs[] = { FVec3(1,0,0), FVec3(-1,0,0), FVec3(0,1,0), FVec3(0,-1,0), FVec3(0,0,1), FVec3(0,0,-1) };
 
@@ -459,7 +459,7 @@ namespace ChaosTest
 			EXPECT_FALSE(GJKIntersection<FReal>(A, B, FRigidTransform3(FVec3(6.5, 0, 0), FRotation3::FromVector(FVec3(0, 0, PI))), 0.01, InitialDir));
 
 			//hit tiny
-			TSphere<FReal, 3> Tiny(FVec3(0), 1e-2);
+			Chaos::FSphere Tiny(FVec3(0), 1e-2);
 			EXPECT_TRUE(GJKIntersection<FReal>(A, Tiny, FRigidTransform3(FVec3(15, 0, 0), FRotation3::Identity), 0, InitialDir));
 
 			//miss tiny
@@ -470,7 +470,7 @@ namespace ChaosTest
 
 	void GJKSphereBoxTest()
 	{
-		TSphere<FReal, 3> A(FVec3(10, 0, 0), 5);
+		Chaos::FSphere A(FVec3(10, 0, 0), 5);
 		FAABB3 B(FVec3(-4, -2, -4), FVec3(4,2,4));
 
 		FVec3 InitialDirs[] = { FVec3(1,0,0), FVec3(-1,0,0), FVec3(0,1,0), FVec3(0,-1,0), FVec3(0,0,1), FVec3(0,0,-1) };
@@ -510,7 +510,7 @@ namespace ChaosTest
 
 	void GJKSphereCapsuleTest()
 	{
-		TSphere<FReal, 3> A(FVec3(10, 0, 0), 5);
+		Chaos::FSphere A(FVec3(10, 0, 0), 5);
 		FCapsule B(FVec3(0, 0, -3), FVec3(0, 0, 3), 3);
 
 		FVec3 InitialDirs[] = { FVec3(1,0,0), FVec3(-1,0,0), FVec3(0,1,0), FVec3(0,-1,0), FVec3(0,0,1), FVec3(0,0,-1) };
@@ -547,7 +547,7 @@ namespace ChaosTest
 	void GJKSphereConvexTest()
 	{
 		FVec3 InitialDirs[] = { FVec3(1,0,0), FVec3(-1,0,0), FVec3(0,1,0), FVec3(0,-1,0), FVec3(0,0,1), FVec3(0,0,-1) };
-		TSphere<FReal, 3> A(FVec3(10, 0, 0), 5);
+		Chaos::FSphere A(FVec3(10, 0, 0), 5);
 
 		{
 			//Tetrahedron
@@ -623,11 +623,11 @@ namespace ChaosTest
 
 	void GJKSphereScaledSphereTest()
 	{
-		TSphere<FReal, 3> A(FVec3(10, 0, 0), 5);
-		FSpherePtr Sphere( new TSphere<FReal, 3>(FVec3(4, 0, 0), 2));
-		TImplicitObjectScaled<TSphere<FReal, 3>> Unscaled(Sphere, FVec3(1));
-		TImplicitObjectScaled<TSphere<FReal, 3>> UniformScaled(Sphere, FVec3(2));
-		TImplicitObjectScaled<TSphere<FReal, 3>> NonUniformScaled(Sphere, FVec3(2,1,1));
+		Chaos::FSphere A(FVec3(10, 0, 0), 5);
+		FSpherePtr Sphere( new Chaos::FSphere(FVec3(4, 0, 0), 2));
+		TImplicitObjectScaled<Chaos::FSphere> Unscaled(Sphere, FVec3(1));
+		TImplicitObjectScaled<Chaos::FSphere> UniformScaled(Sphere, FVec3(2));
+		TImplicitObjectScaled<Chaos::FSphere> NonUniformScaled(Sphere, FVec3(2,1,1));
 
 		FVec3 InitialDirs[] = { FVec3(1,0,0), FVec3(-1,0,0), FVec3(0,1,0), FVec3(0,-1,0), FVec3(0,0,1), FVec3(0,0,-1) };
 
@@ -676,8 +676,8 @@ namespace ChaosTest
 
 	void GJKSphereSphereSweep()
 	{
-		TSphere<FReal, 3> A(FVec3(10, 0, 0), 5);
-		TSphere<FReal, 3> B(FVec3(1, 0, 0), 2);
+		Chaos::FSphere A(FVec3(10, 0, 0), 5);
+		Chaos::FSphere B(FVec3(1, 0, 0), 2);
 
 		FVec3 InitialDirs[] = { FVec3(1,0,0), FVec3(-1,0,0), FVec3(0,1,0), FVec3(0,-1,0), FVec3(0,0,1), FVec3(0,0,-1) };
 
@@ -740,7 +740,7 @@ namespace ChaosTest
 			EXPECT_FALSE(GJKRaycast<FReal>(A, B, FRigidTransform3(FVec3(0, 0, 7 + 1e-2), FRotation3::Identity), FVec3(1, 0, 0), 20, Time, Position, Normal, 0, InitialDir));
 
 			//degenerate
-			TSphere<FReal, 3> Tiny(FVec3(1, 0, 0), 1e-8);
+			Chaos::FSphere Tiny(FVec3(1, 0, 0), 1e-8);
 			EXPECT_TRUE(GJKRaycast<FReal>(A, Tiny, FRigidTransform3::Identity, FVec3(1, 0, 0), 8, Time, Position, Normal, 0, InitialDir));
 			EXPECT_NEAR(Time, 4, Eps);
 			EXPECT_VECTOR_NEAR(Normal, FVec3(-1, 0, 0), Eps);
@@ -758,7 +758,7 @@ namespace ChaosTest
 	void GJKSphereBoxSweep()
 	{
 		FAABB3 A(FVec3(3, -1, 0), FVec3(4, 1, 4));
-		TSphere<FReal, 3> B(FVec3(0, 0, 0), 1);
+		Chaos::FSphere B(FVec3(0, 0, 0), 1);
 
 		FVec3 InitialDirs[] = { FVec3(1,0,0), FVec3(-1,0,0), FVec3(0,1,0), FVec3(0,-1,0), FVec3(0,0,1), FVec3(0,0,-1) };
 
@@ -766,9 +766,9 @@ namespace ChaosTest
 
 		for (const FVec3& InitialDir : InitialDirs)
 		{
-			FReal Time;
-			FVec3 Position;
-			FVec3 Normal;
+			FReal Time(0.0);
+			FVec3 Position(0.0);
+			FVec3 Normal(0.0);
 
 			//hit
 			EXPECT_TRUE(GJKRaycast<FReal>(A, B, FRigidTransform3::Identity, FVec3(1, 0, 0), 4, Time, Position, Normal, 0, InitialDir));
@@ -844,7 +844,7 @@ namespace ChaosTest
 
 	void GJKSphereCapsuleSweep()
 	{
-		TSphere<FReal, 3> A(FVec3(10, 0, 0), 5);
+		Chaos::FSphere A(FVec3(10, 0, 0), 5);
 		FCapsule B(FVec3(1, 0, 0), FVec3(-3, 0, 0), 2);
 
 		FVec3 InitialDirs[] = { FVec3(1,0,0), FVec3(-1,0,0), FVec3(0,1,0), FVec3(0,-1,0), FVec3(0,0,1), FVec3(0,0,-1) };
@@ -902,7 +902,7 @@ namespace ChaosTest
 			EXPECT_FALSE(GJKRaycast<FReal>(A, B, FRigidTransform3(FVec3(0, 0, 7 + 1e-2), FRotation3::Identity), FVec3(1, 0, 0), 20, Time, Position, Normal, 0, InitialDir));
 
 			//degenerate
-			TSphere<FReal, 3> Tiny(FVec3(1, 0, 0), 1e-8);
+			Chaos::FSphere Tiny(FVec3(1, 0, 0), 1e-8);
 			EXPECT_TRUE(GJKRaycast<FReal>(A, Tiny, FRigidTransform3::Identity, FVec3(1, 0, 0), 8, Time, Position, Normal, 0, InitialDir));
 			EXPECT_NEAR(Time, 4, Eps);
 			EXPECT_VECTOR_NEAR(Normal, FVec3(-1, 0, 0), Eps);
@@ -928,7 +928,7 @@ namespace ChaosTest
 		HullParticles[2] = { 3,-1,0 };
 		HullParticles[3] = { 4,0,2 };
 		FConvex A(HullParticles, 0.0f);
-		TSphere<FReal, 3> B(FVec3(0, 0, 0), 1);
+		Chaos::FSphere B(FVec3(0, 0, 0), 1);
 
 		FVec3 InitialDirs[] = { FVec3(1,0,0), FVec3(-1,0,0), FVec3(0,1,0), FVec3(0,-1,0), FVec3(0,0,1), FVec3(0,0,-1) };
 
@@ -937,7 +937,7 @@ namespace ChaosTest
 		for (const FVec3& InitialDir : InitialDirs)
 		{
 			FReal Time;
-			FVec3 Position;
+			FVec3 Position(0);
 			FVec3 Normal;
 
 			//hit
@@ -1006,11 +1006,11 @@ namespace ChaosTest
 
 	void GJKSphereScaledSphereSweep()
 	{
-		TSphere<FReal, 3> A(FVec3(10, 0, 0), 5);
-		FSpherePtr Sphere( new TSphere<FReal, 3>(FVec3(0, 0, 0), 2));
-		TImplicitObjectScaled<TSphere<FReal, 3>> Unscaled(Sphere, FVec3(1));
-		TImplicitObjectScaled<TSphere<FReal, 3>> UniformScaled(Sphere, FVec3(2));
-		TImplicitObjectScaled<TSphere<FReal, 3>> NonUniformScaled(Sphere, FVec3(2, 1, 1));
+		Chaos::FSphere A(FVec3(10, 0, 0), 5);
+		FSpherePtr Sphere( new Chaos::FSphere(FVec3(0, 0, 0), 2));
+		TImplicitObjectScaled<Chaos::FSphere> Unscaled(Sphere, FVec3(1));
+		TImplicitObjectScaled<Chaos::FSphere> UniformScaled(Sphere, FVec3(2));
+		TImplicitObjectScaled<Chaos::FSphere> NonUniformScaled(Sphere, FVec3(2, 1, 1));
 
 		FVec3 InitialDirs[] = { FVec3(1,0,0), FVec3(-1,0,0), FVec3(0,1,0), FVec3(0,-1,0), FVec3(0,0,1), FVec3(0,0,-1) };
 
@@ -1090,7 +1090,7 @@ namespace ChaosTest
 			EXPECT_FALSE(GJKRaycast<FReal>(A, Unscaled, FRigidTransform3(FVec3(0, 0, 7 + 1e-2), FRotation3::Identity), FVec3(1, 0, 0), 20, Time, Position, Normal, 0, InitialDir));
 
 			//degenerate
-			TSphere<FReal, 3> Tiny(FVec3(1, 0, 0), 1e-8);
+			Chaos::FSphere Tiny(FVec3(1, 0, 0), 1e-8);
 			EXPECT_TRUE(GJKRaycast<FReal>(A, Tiny, FRigidTransform3::Identity, FVec3(1, 0, 0), 8, Time, Position, Normal, 0, InitialDir));
 			EXPECT_NEAR(Time, 4, Eps);
 			EXPECT_VECTOR_NEAR(Normal, FVec3(-1, 0, 0), Eps);
@@ -1108,11 +1108,11 @@ namespace ChaosTest
 
 	void GJKSphereTransformedSphereSweep()
 	{
-		TSphere<FReal, 3> A(FVec3(10, 0, 0), 5);
+		Chaos::FSphere A(FVec3(10, 0, 0), 5);
 
-		TSphere<FReal, 3> Sphere(FVec3(0), 2);
-		TSphere<FReal, 3> Translated(Sphere.GetCenter() + FVec3(1, 0, 0), Sphere.GetRadius());
-		TSphere<FReal,3> Transformed(FRigidTransform3(FVec3(1, 0, 0), FRotation3::FromVector(FVec3(0, 0, PI))).TransformPosition(Sphere.GetCenter()), Sphere.GetRadius());
+		Chaos::FSphere Sphere(FVec3(0), 2);
+		Chaos::FSphere Translated(Sphere.GetCenterf() + FVec3f(1, 0, 0), Sphere.GetRadiusf());
+		Chaos::FSphere Transformed(FRigidTransform3(FVec3(1, 0, 0), FRotation3::FromVector(FVec3(0, 0, PI))).TransformPosition(FVec3(Sphere.GetCenterf())), Sphere.GetRadiusf());
 
 		FVec3 InitialDirs[] = { FVec3(1,0,0), FVec3(-1,0,0), FVec3(0,1,0), FVec3(0,-1,0), FVec3(0,0,1), FVec3(0,0,-1) };
 
@@ -1492,7 +1492,7 @@ namespace ChaosTest
 			int32 ClosestVertexIndexA, ClosestVertexIndexB;
 			EXPECT_TRUE((GJKPenetration<false, FReal>(A,B,BToATM, Penetration, ClosestA, ClosestB, Normal, ClosestVertexIndexA, ClosestVertexIndexB, 0.0, 0.0, FVec3(0,0,23.4092140))));
 			EXPECT_FLOAT_EQ(Normal.Z,0);
-			EXPECT_FLOAT_EQ(Penetration,A.GetRadius() + B.GetRadius());
+			EXPECT_FLOAT_EQ(Penetration,A.GetRadiusf() + B.GetRadiusf());
 		}
 
 		{
@@ -1551,7 +1551,7 @@ namespace ChaosTest
 			
 
 			const FCapsule A(Pt1, Pt2, 1.0);
-			const TSphere<FReal, 3> B(Pt0, 1.0);
+			const Chaos::FSphere B(Pt0, 1.0);
 
 			const FRigidTransform3 BToATM(FVec3(0, 0, 0), FRotation3::FromElements(0.0, 0.0, 0, 1)); // Unit transform
 			const FVec3 InitDir(0.1, 0.0, 0.0);
@@ -1889,7 +1889,7 @@ namespace ChaosTest
 		TArray<FConvex::FVec3Type> ConvexVertices(MoveTemp(ConvexVerts));
 		FConvexPtr CoreConvex( new FImplicitConvex3(ConvexVertices, 0.0f));
 		const TImplicitObjectScaled<FImplicitConvex3> ScaledConvex(CoreConvex, FVec3(-1,1,1), 38.4000015);
-		const TSphere<FReal, 3> Sphere(FVec3(0,0,0), 32);
+		const Chaos::FSphere Sphere(FVec3(0,0,0), 32);
 		const FRigidTransform3 StartTM(FVec3( -172.000000, -48.0000000, 52.0000000 ), FRotation3::FromIdentity());
 
 
@@ -1925,7 +1925,7 @@ namespace ChaosTest
 		};
 		TArray<FConvex::FVec3Type> ConvexVertices(MoveTemp(ConvexVerts));
 		FImplicitConvex3 CoreConvex = FImplicitConvex3(ConvexVertices, 38.4000015);
-		const TSphere<FReal, 3> Sphere(FVec3(0, 0, 0), 32);
+		const Chaos::FSphere Sphere(FVec3(0, 0, 0), 32);
 		const FRigidTransform3 StartTM(FVec3(-172.000000, -48.0000000, 52.0000000), FRotation3::FromIdentity());
 
 
@@ -2122,7 +2122,7 @@ namespace ChaosTest
 
 		FRealSingle Time;
 		VectorRegister4Float OutPositionSimd, OutNormalSimd;
-		Chaos::TSphere<Chaos::FReal, 3> QueryGeom({ 0, 0, 0 }, 5.0f);
+		Chaos::FSphere QueryGeom({ 0, 0, 0 }, 5.0f);
 		VectorRegister4Float RotationSimd = MakeVectorRegister(0.0f, 0.0f, 0.0f, 0.0f);
 
 		VectorRegister4Float TranslationSimd = MakeVectorRegister(100000.0f, 100022.820f, 213.002823f, 0.0f);
@@ -2247,7 +2247,7 @@ namespace ChaosTest
 
 	GTEST_TEST(GJKTests, GJK_SweepSphereLargeTriangleInMesh)
 	{
-		Chaos::TSphere<Chaos::FReal, 3> QueryGeom({ 0, 0, 0 }, 5.0f);
+		Chaos::FSphere QueryGeom({ 0, 0, 0 }, 5.0f);
 
 		FTriangleMeshImplicitObject::ParticlesType TrimeshParticles(
 			{
@@ -2333,7 +2333,7 @@ namespace ChaosTest
 
 	GTEST_TEST(GJKTests, GJK_SweepSphereBox)
 	{
-		Chaos::TSphere<Chaos::FReal, 3> QueryGeom({ 0, 0, 0 }, 12.0f);
+		Chaos::FSphere QueryGeom({ 0, 0, 0 }, 12.0f);
 
 		Chaos::TBox<Chaos::FReal, 3> Box(FVec3(-240.742279/2.0, -16.483643/2.0, -17.078735/2.0), FVec3(240.742279 / 2.0, 16.483643 / 2.0, 17.078735 / 2.0));
 

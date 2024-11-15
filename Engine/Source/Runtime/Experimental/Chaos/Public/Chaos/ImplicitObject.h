@@ -34,6 +34,7 @@ class FImplicitObject;
 using FAABB3 = TAABB<FReal, 3>;
 using FParticles = TParticles<FReal, 3>;
 using FSphere = TSphere<FReal, 3>; // warning: code assumes that FImplicitObjects with type ImplicitObjectType::Sphere are FSpheres, but all TSpheres will think they have ImplicitObjectType::Sphere.
+using FSpheref = TSphere<FRealSingle, 3>;
 
 
 template<class T, int d, bool bSerializable>
@@ -202,8 +203,13 @@ public:
 	
 	void SetCollisionType(EImplicitObjectType InCollisionType) { CollisionType = InCollisionType; }
 	
-	virtual FReal GetRadius() const { return 0.0f; }
+
+	UE_DEPRECATED(5.6, "Please use GetRadiusf instead.")
+	virtual FReal GetRadius() const { return 0.0; }
+	virtual FRealSingle GetRadiusf() const { return 0.0f; }
+	 UE_DEPRECATED(5.6, "Please use GetMarginf instead.")
 	virtual FReal GetMargin() const { return Margin; }
+	virtual FRealSingle GetMarginf() const { return Margin; }
 	
 	static int32 GetOffsetOfMargin() { return offsetof(FImplicitObject, Margin); }
 
@@ -558,10 +564,11 @@ protected:
 	// Not all derived types support a margin, and for some it represents some other
 	// property (the radius of a sphere for example), so the setter should only be exposed 
 	// in a derived class if at all (and it may want to change the size of the core shape as well)
-	void SetMargin(FReal InMargin) { Margin = InMargin; }
+	void SetMargin(FReal InMargin) { Margin = static_cast<FRealSingle>(InMargin); }
+	void SetMargin(FRealSingle InMargin) { Margin = InMargin; }
 
 	// Note: if you change the size of FImplicitObject or add fields, you will likely need to update the calculation of PadBytes below.
-	FReal Margin;
+	FRealSingle Margin;
 	bool bIsConvex;
 	bool bDoCollide;
 	bool bHasBoundingBox;
@@ -580,12 +587,13 @@ protected:
 
 #if DISALLOW_FIMPLICIT_OBJECT_TAIL_PADDING
 	// the following assumptions are made when calculating PadBytes and inserting any explicit padding between fields:
-	static_assert(alignof(bool) <= sizeof(FReal)); // Otherwise, padding would be added between Margin the first bool field
+	static_assert(alignof(FRealSingle) <= alignof(FChaosRefCountedObject)); // Otherwise, padding will be added before Margin
+	static_assert(alignof(bool) <= sizeof(FRealSingle)); // Otherwise, padding would be added between Margin the first bool field
 	static_assert(alignof(EImplicitObjectType) <= 4 * sizeof(bool));  // Otherwise, padding would be added between last bool field and first EImplicitObjectType field
 
-	static constexpr int AlignOfFImplicitObject = (int)FMath::Max(alignof(FReal), FMath::Max(alignof(bool), alignof(EImplicitObjectType)));
+	static constexpr int AlignOfFImplicitObject = (int)FMath::Max(alignof(FChaosRefCountedObject), FMath::Max(alignof(FRealSingle), FMath::Max(alignof(bool), alignof(EImplicitObjectType))));
 	static constexpr int PadBytes =
-		AlignOfFImplicitObject - (sizeof(FReal) + 4 * sizeof(bool) + 2 * sizeof(EImplicitObjectType)) % AlignOfFImplicitObject;
+		AlignOfFImplicitObject - (sizeof(FChaosRefCountedObject) + sizeof(FRealSingle) + 4 * sizeof(bool) + 2 * sizeof(EImplicitObjectType)) % AlignOfFImplicitObject;
 	static_assert(PadBytes > 0);
 	char Pad[PadBytes];
 #endif // DISALLOW_FIMPLICIT_OBJECT_TAIL_PADDING

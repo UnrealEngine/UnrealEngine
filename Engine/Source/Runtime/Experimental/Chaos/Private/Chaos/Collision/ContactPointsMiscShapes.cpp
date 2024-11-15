@@ -269,16 +269,16 @@ namespace Chaos
 	}
 
 
-	FContactPoint SphereSphereContactPoint(const TSphere<FReal, 3>& Sphere1, const FRigidTransform3& Sphere1Transform, const TSphere<FReal, 3>& Sphere2, const FRigidTransform3& Sphere2Transform, const FReal CullDistance)
+	FContactPoint SphereSphereContactPoint(const FSphere& Sphere1, const FRigidTransform3& Sphere1Transform, const FSphere& Sphere2, const FRigidTransform3& Sphere2Transform, const FReal CullDistance)
 	{
 		FContactPoint Result;
 
-		const FReal R1 = Sphere1.GetRadius();
-		const FReal R2 = Sphere2.GetRadius();
+		const FReal R1 = Sphere1.GetRadiusf();
+		const FReal R2 = Sphere2.GetRadiusf();
 
 		// World-space contact
-		const FVec3 Center1 = Sphere1Transform.TransformPosition(Sphere1.GetCenter());
-		const FVec3 Center2 = Sphere2Transform.TransformPosition(Sphere2.GetCenter());
+		const FVec3 Center1 = Sphere1Transform.TransformPosition(FVec3(Sphere1.GetCenterf()));
+		const FVec3 Center2 = Sphere2Transform.TransformPosition(FVec3(Sphere2.GetCenterf()));
 		const FVec3 Direction = Center1 - Center2;
 		const FReal SizeSq = Direction.SizeSquared();
 		const FReal CullDistanceSq = FMath::Square(CullDistance + R1 + R2);
@@ -288,21 +288,21 @@ namespace Chaos
 			const FVec3 Normal = Size > UE_SMALL_NUMBER ? Direction / Size : FVec3(0, 0, 1);
 			const FReal NewPhi = Size - (R1 + R2);
 
-			Result.ShapeContactPoints[0] = Sphere1.GetCenter() - Sphere1Transform.InverseTransformVector(R1 * Normal);
-			Result.ShapeContactPoints[1] = Sphere2.GetCenter() + Sphere2Transform.InverseTransformVector(R2 * Normal);
+			Result.ShapeContactPoints[0] = FVec3(Sphere1.GetCenterf()) - Sphere1Transform.InverseTransformVector(R1 * Normal);
+			Result.ShapeContactPoints[1] = FVec3(Sphere2.GetCenterf()) + Sphere2Transform.InverseTransformVector(R2 * Normal);
 			Result.ShapeContactNormal = Sphere2Transform.InverseTransformVector(Normal);
 			Result.Phi = NewPhi;
 		}
 		return Result;
 	}
 
-	FContactPoint SpherePlaneContactPoint(const TSphere<FReal, 3>& Sphere, const FRigidTransform3& SphereTransform, const TPlane<FReal, 3>& Plane, const FRigidTransform3& PlaneTransform)
+	FContactPoint SpherePlaneContactPoint(const FSphere& Sphere, const FRigidTransform3& SphereTransform, const TPlane<FReal, 3>& Plane, const FRigidTransform3& PlaneTransform)
 	{
 		FContactPoint Result;
 
-		FReal SphereRadius = Sphere.GetRadius();
+		FReal SphereRadius = Sphere.GetRadiusf();
 
-		FVec3 SpherePosWorld = SphereTransform.TransformPosition(Sphere.GetCenter());
+		FVec3 SpherePosWorld = SphereTransform.TransformPosition(FVec3(Sphere.GetCenterf()));
 		FVec3 SpherePosPlane = PlaneTransform.InverseTransformPosition(SpherePosWorld);
 
 		FVec3 NormalPlane;
@@ -318,19 +318,20 @@ namespace Chaos
 		return Result;
 	}
 
-	FContactPoint SphereBoxContactPoint(const TSphere<FReal, 3>& Sphere, const FRigidTransform3& SphereTransform, const FImplicitBox3& Box, const FRigidTransform3& BoxTransform)
+	FContactPoint SphereBoxContactPoint(const FSphere& Sphere, const FRigidTransform3& SphereTransform, const FImplicitBox3& Box, const FRigidTransform3& BoxTransform)
 	{
 		FContactPoint Result;
 
-		const FVec3 SphereWorld = SphereTransform.TransformPosition(Sphere.GetCenter());	// World-space sphere pos
+
+		const FVec3 SphereWorld = SphereTransform.TransformPosition(FVec3(Sphere.GetCenterf()));	// World-space sphere pos
 		const FVec3 SphereBox = BoxTransform.InverseTransformPosition(SphereWorld);			// Box-space sphere pos
 
 		FVec3 NormalBox;																	// Box-space normal
 		FReal PhiToSphereCenter = Box.PhiWithNormal(SphereBox, NormalBox);
-		FReal Phi = PhiToSphereCenter - Sphere.GetRadius();
+		FReal Phi = PhiToSphereCenter - Sphere.GetRadiusf();
 
 		FVec3 NormalWorld = BoxTransform.TransformVectorNoScale(NormalBox);
-		FVec3 LocationWorld = SphereWorld - (Sphere.GetRadius()) * NormalWorld;
+		FVec3 LocationWorld = SphereWorld - (Sphere.GetRadiusf()) * NormalWorld;
 
 		Result.ShapeContactPoints[0] = SphereTransform.InverseTransformPosition(LocationWorld);
 		Result.ShapeContactPoints[1] = BoxTransform.InverseTransformPosition(LocationWorld - Phi * NormalWorld);
@@ -339,23 +340,23 @@ namespace Chaos
 		return Result;
 	}
 
-	FContactPoint SphereCapsuleContactPoint(const TSphere<FReal, 3>& A, const FRigidTransform3& ATransform, const FCapsule& B, const FRigidTransform3& BTransform)
+	FContactPoint SphereCapsuleContactPoint(const FSphere& A, const FRigidTransform3& ATransform, const FCapsule& B, const FRigidTransform3& BTransform)
 	{
 		FContactPoint Result;
 
-		FVector A1 = ATransform.TransformPosition(A.GetCenter());
-		FVector B1 = BTransform.TransformPosition(B.GetX1());
-		FVector B2 = BTransform.TransformPosition(B.GetX2());
+		FVector A1 = ATransform.TransformPosition(FVector(A.GetCenterf()));
+		FVector B1 = BTransform.TransformPosition(FVector(B.GetX1f()));
+		FVector B2 = BTransform.TransformPosition(FVector(B.GetX2f()));
 		FVector P2 = FMath::ClosestPointOnSegment(A1, B1, B2);
 
 		FVec3 Delta = P2 - A1;
 		FReal DeltaLen = Delta.Size();
 		if (DeltaLen > UE_KINDA_SMALL_NUMBER)
 		{
-			FReal NewPhi = DeltaLen - (A.GetRadius() + B.GetRadius());
+			FReal NewPhi = DeltaLen - (A.GetRadiusf() + B.GetRadiusf());
 			FVec3 Dir = Delta / DeltaLen;
-			FVec3 LocationA = A1 + Dir * A.GetRadius();
-			FVec3 LocationB = P2 - Dir * B.GetRadius();
+			FVec3 LocationA = A1 + Dir * A.GetRadiusf();
+			FVec3 LocationB = P2 - Dir * B.GetRadiusf();
 			FVec3 Normal = -Dir;
 
 			Result.ShapeContactPoints[0] = ATransform.InverseTransformPosition(LocationA);
@@ -368,21 +369,21 @@ namespace Chaos
 	}
 
 	template <typename TriMeshType>
-	FContactPoint SphereTriangleMeshContactPoint(const TSphere<FReal, 3>& A, const FRigidTransform3& ATransform, const TriMeshType& B, const FRigidTransform3& BTransform, const FReal CullDistance)
+	FContactPoint SphereTriangleMeshContactPoint(const FSphere& A, const FRigidTransform3& ATransform, const TriMeshType& B, const FRigidTransform3& BTransform, const FReal CullDistance)
 	{
-		return GJKImplicitContactPoint<TSphere<FReal, 3>>(TSphere<FReal, 3>(A), ATransform, B, BTransform, CullDistance);
+		return GJKImplicitContactPoint<FSphere>(FSphere(A), ATransform, B, BTransform, CullDistance);
 	}
 
 	template<typename TriMeshType>
-	FContactPoint SphereTriangleMeshSweptContactPoint(const TSphere<FReal, 3>& A, const FRigidTransform3& ATransform, const TriMeshType& B, const FRigidTransform3& BStartTransform, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& TOI)
+	FContactPoint SphereTriangleMeshSweptContactPoint(const FSphere& A, const FRigidTransform3& ATransform, const TriMeshType& B, const FRigidTransform3& BStartTransform, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& TOI)
 	{
 		if (const TImplicitObjectScaled<FTriangleMeshImplicitObject>* ScaledTriangleMesh = B.template GetObject<const TImplicitObjectScaled<FTriangleMeshImplicitObject>>())
 		{
-			return GJKImplicitScaledTriMeshSweptContactPoint<TSphere<FReal, 3>>(A, ATransform, *ScaledTriangleMesh, BStartTransform, Dir, Length, IgnorePenetration, TargetPenetration, TOI);
+			return GJKImplicitScaledTriMeshSweptContactPoint<FSphere>(A, ATransform, *ScaledTriangleMesh, BStartTransform, Dir, Length, IgnorePenetration, TargetPenetration, TOI);
 		}
 		else if (const FTriangleMeshImplicitObject* TriangleMesh = B.template GetObject<const FTriangleMeshImplicitObject>())
 		{
-			return GJKImplicitSweptContactPoint(TSphere<FReal, 3>(A), ATransform, *TriangleMesh, BStartTransform, Dir, Length, IgnorePenetration, TargetPenetration, TOI);
+			return GJKImplicitSweptContactPoint(FSphere(A), ATransform, *TriangleMesh, BStartTransform, Dir, Length, IgnorePenetration, TargetPenetration, TOI);
 		}
 
 		ensure(false);
@@ -400,9 +401,9 @@ namespace Chaos
 		return GJKImplicitContactPoint<TBox<FReal, 3>>(A, ATransform, B, BTransform, CullDistance);
 	}
 
-	FContactPoint SphereHeightFieldContactPoint(const TSphere<FReal, 3>& A, const FRigidTransform3& ATransform, const FHeightField& B, const FRigidTransform3& BTransform, const FReal CullDistance)
+	FContactPoint SphereHeightFieldContactPoint(const FSphere& A, const FRigidTransform3& ATransform, const FHeightField& B, const FRigidTransform3& BTransform, const FReal CullDistance)
 	{
-		return GJKImplicitContactPoint<TSphere<FReal, 3>>(TSphere<FReal, 3>(A), ATransform, B, BTransform, CullDistance);
+		return GJKImplicitContactPoint<FSphere>(FSphere(A), ATransform, B, BTransform, CullDistance);
 	}
 
 	FContactPoint CapsuleHeightFieldContactPoint(const FCapsule& A, const FRigidTransform3& ATransform, const FHeightField& B, const FRigidTransform3& BTransform, const FReal CullDistance)
@@ -475,10 +476,10 @@ namespace Chaos
 	{
 		FContactPoint Result;
 
-		FVector A1 = ATransform.TransformPosition(A.GetX1());
-		FVector A2 = ATransform.TransformPosition(A.GetX2());
-		FVector B1 = BTransform.TransformPosition(B.GetX1());
-		FVector B2 = BTransform.TransformPosition(B.GetX2());
+		FVector A1 = ATransform.TransformPosition(FVector(A.GetX1f()));
+		FVector A2 = ATransform.TransformPosition(FVector(A.GetX2f()));
+		FVector B1 = BTransform.TransformPosition(FVector(B.GetX1f()));
+		FVector B2 = BTransform.TransformPosition(FVector(B.GetX2f()));
 		FVector P1, P2;
 		FMath::SegmentDistToSegmentSafe(A1, A2, B1, B2, P1, P2);
 
@@ -486,11 +487,11 @@ namespace Chaos
 		FReal DeltaLen = Delta.Size();
 		if (DeltaLen > UE_KINDA_SMALL_NUMBER)
 		{
-			FReal NewPhi = DeltaLen - (A.GetRadius() + B.GetRadius());
+			FReal NewPhi = DeltaLen - (A.GetRadiusf() + B.GetRadiusf());
 			FVec3 Dir = Delta / DeltaLen;
 			FVec3 Normal = -Dir;
-			FVec3 LocationA = P1 + Dir * A.GetRadius();
-			FVec3 LocationB = P2 - Dir * B.GetRadius();
+			FVec3 LocationA = P1 + Dir * A.GetRadiusf();
+			FVec3 LocationB = P2 - Dir * B.GetRadiusf();
 
 			Result.ShapeContactPoints[0] = ATransform.InverseTransformPosition(LocationA);
 			Result.ShapeContactPoints[1] = BTransform.InverseTransformPosition(LocationB);
@@ -510,16 +511,16 @@ namespace Chaos
 	// Template  Instantiations
 	template FContactPoint GJKImplicitSweptContactPoint<FHeightField>(const FImplicitObject& A, const FRigidTransform3& AStartTransform, const FHeightField& B, const FRigidTransform3& BTransform, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& TOI);
 
-	template FContactPoint SphereTriangleMeshSweptContactPoint<TImplicitObjectScaled<class Chaos::FTriangleMeshImplicitObject, 1>>(const TSphere<FReal, 3>& A, const FRigidTransform3& ATransform, const TImplicitObjectScaled<class Chaos::FTriangleMeshImplicitObject, 1>& B, const FRigidTransform3& BStartTransform, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& TOI);
-	template FContactPoint SphereTriangleMeshSweptContactPoint<FTriangleMeshImplicitObject>(const TSphere<FReal, 3>& A, const FRigidTransform3& ATransform, const FTriangleMeshImplicitObject& B, const FRigidTransform3& BStartTransform, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& TOI);
+	template FContactPoint SphereTriangleMeshSweptContactPoint<TImplicitObjectScaled<class Chaos::FTriangleMeshImplicitObject, 1>>(const FSphere& A, const FRigidTransform3& ATransform, const TImplicitObjectScaled<class Chaos::FTriangleMeshImplicitObject, 1>& B, const FRigidTransform3& BStartTransform, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& TOI);
+	template FContactPoint SphereTriangleMeshSweptContactPoint<FTriangleMeshImplicitObject>(const FSphere& A, const FRigidTransform3& ATransform, const FTriangleMeshImplicitObject& B, const FRigidTransform3& BStartTransform, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& TOI);
 	template FContactPoint CapsuleTriangleMeshSweptContactPoint<TImplicitObjectScaled<class Chaos::FTriangleMeshImplicitObject, 1>>(const FCapsule& A, const FRigidTransform3& ATransform, const TImplicitObjectScaled<class Chaos::FTriangleMeshImplicitObject, 1>& B, const FRigidTransform3& BStartTransform, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& TOI);
 	template FContactPoint CapsuleTriangleMeshSweptContactPoint<FTriangleMeshImplicitObject>(const FCapsule& A, const FRigidTransform3& ATransform, const FTriangleMeshImplicitObject& B, const FRigidTransform3& BStartTransform, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& TOI);
 	template FContactPoint ConvexTriangleMeshSweptContactPoint<TImplicitObjectScaled<class Chaos::FTriangleMeshImplicitObject, 1>>(const FImplicitObject& A, const FRigidTransform3& ATransform, const TImplicitObjectScaled<class Chaos::FTriangleMeshImplicitObject, 1>& B, const FRigidTransform3& BStartTransform, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& TOI);
 	template FContactPoint ConvexTriangleMeshSweptContactPoint<FTriangleMeshImplicitObject>(const FImplicitObject& A, const FRigidTransform3& ATransform, const FTriangleMeshImplicitObject& B, const FRigidTransform3& BStartTransform, const FVec3& Dir, const FReal Length, const FReal IgnorePenetration, const FReal TargetPenetration, FReal& TOI);
 	template FContactPoint BoxTriangleMeshContactPoint<TImplicitObjectScaled<class Chaos::FTriangleMeshImplicitObject, 1>>(const FImplicitBox3& A, const FRigidTransform3& ATransform, const TImplicitObjectScaled<class Chaos::FTriangleMeshImplicitObject, 1>& B, const FRigidTransform3& BTransform, const FReal CullDistance);
 	template FContactPoint BoxTriangleMeshContactPoint<FTriangleMeshImplicitObject>(const FImplicitBox3& A, const FRigidTransform3& ATransform, const FTriangleMeshImplicitObject& B, const FRigidTransform3& BTransform, const FReal CullDistance);
-	template FContactPoint SphereTriangleMeshContactPoint<TImplicitObjectScaled<class Chaos::FTriangleMeshImplicitObject, 1>>(const TSphere<FReal, 3>& A, const FRigidTransform3& ATransform, const TImplicitObjectScaled<class Chaos::FTriangleMeshImplicitObject, 1>& B, const FRigidTransform3& BTransform, const FReal CullDistance);
-	template FContactPoint SphereTriangleMeshContactPoint<FTriangleMeshImplicitObject>(const TSphere<FReal, 3>& A, const FRigidTransform3& ATransform, const FTriangleMeshImplicitObject& B, const FRigidTransform3& BTransform, const FReal CullDistance);
+	template FContactPoint SphereTriangleMeshContactPoint<TImplicitObjectScaled<class Chaos::FTriangleMeshImplicitObject, 1>>(const FSphere& A, const FRigidTransform3& ATransform, const TImplicitObjectScaled<class Chaos::FTriangleMeshImplicitObject, 1>& B, const FRigidTransform3& BTransform, const FReal CullDistance);
+	template FContactPoint SphereTriangleMeshContactPoint<FTriangleMeshImplicitObject>(const FSphere& A, const FRigidTransform3& ATransform, const FTriangleMeshImplicitObject& B, const FRigidTransform3& BTransform, const FReal CullDistance);
 	template FContactPoint CapsuleTriangleMeshContactPoint<TImplicitObjectScaled<class Chaos::FTriangleMeshImplicitObject, 1>>(const FCapsule& A, const FRigidTransform3& ATransform, const TImplicitObjectScaled<class Chaos::FTriangleMeshImplicitObject, 1>& B, const FRigidTransform3& BTransform, const FReal CullDistance);
 	template FContactPoint CapsuleTriangleMeshContactPoint<FTriangleMeshImplicitObject>(const FCapsule& A, const FRigidTransform3& ATransform, const FTriangleMeshImplicitObject& B, const FRigidTransform3& BTransform, const FReal CullDistance);
 }
