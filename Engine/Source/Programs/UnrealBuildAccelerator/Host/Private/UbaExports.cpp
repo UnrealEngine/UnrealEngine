@@ -479,7 +479,7 @@ extern "C"
 	{
 		auto rootPaths = new uba::RootPathsWithLogger(writer);
 		#if PLATFORM_WINDOWS
-		rootPaths->RegisterIgnoredRoot(rootPaths->logger, TC("z:\\vfs")); // TODO: Not hard coded
+		rootPaths->RegisterIgnoredRoot(rootPaths->logger, TC("z:\\ue")); // TODO: Not hard coded
 		#endif
 		return rootPaths;
 	}
