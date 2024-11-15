@@ -538,27 +538,26 @@ namespace UnrealBuildTool
 
 		public List<string> GetCompilerArguments(ILogger Logger)
 		{
-			CppRootPaths? rootPaths = CompilerType.IsClang() && VfsOverlayFile != null ? RootPaths : null;
 			List<string> Arguments = new List<string>();
 
 			if (SourceFile != null)
 			{
-				VCToolChain.AddSourceFile(Arguments, SourceFile, rootPaths);
+				VCToolChain.AddSourceFile(Arguments, SourceFile, RootPaths);
 			}
 
 			foreach (FileItem AdditionalRsp in AdditionalResponseFiles)
 			{
-				VCToolChain.AddResponseFile(Arguments, AdditionalRsp);
+				VCToolChain.AddResponseFile(Arguments, AdditionalRsp, RootPaths);
 			}
 
 			foreach (DirectoryReference IncludePath in IncludePaths)
 			{
-				VCToolChain.AddIncludePath(Arguments, IncludePath, CompilerType, rootPaths);
+				VCToolChain.AddIncludePath(Arguments, IncludePath, CompilerType, RootPaths);
 			}
 
 			foreach (DirectoryReference SystemIncludePath in SystemIncludePaths)
 			{
-				VCToolChain.AddSystemIncludePath(Arguments, SystemIncludePath, CompilerType, rootPaths);
+				VCToolChain.AddSystemIncludePath(Arguments, SystemIncludePath, CompilerType, RootPaths);
 			}
 
 			foreach (string Definition in Definitions)
@@ -570,53 +569,53 @@ namespace UnrealBuildTool
 
 			foreach (FileItem ForceIncludeFile in ForceIncludeFiles)
 			{
-				VCToolChain.AddForceIncludeFile(Arguments, ForceIncludeFile, rootPaths);
+				VCToolChain.AddForceIncludeFile(Arguments, ForceIncludeFile, RootPaths);
 			}
 
 			if (CreatePchFile != null)
 			{
-				VCToolChain.AddCreatePchFile(Arguments, PchThroughHeaderFile!, CreatePchFile);
+				VCToolChain.AddCreatePchFile(Arguments, PchThroughHeaderFile!, CreatePchFile, RootPaths);
 			}
 
 			if (UsingPchFile != null && CompilerType.IsMSVC())
 			{
-				VCToolChain.AddUsingPchFile(Arguments, PchThroughHeaderFile!, UsingPchFile, rootPaths);
+				VCToolChain.AddUsingPchFile(Arguments, PchThroughHeaderFile!, UsingPchFile, RootPaths);
 			}
 
 			if (PreprocessedFile != null)
 			{
-				VCToolChain.AddPreprocessedFile(Arguments, PreprocessedFile);
+				VCToolChain.AddPreprocessedFile(Arguments, PreprocessedFile, RootPaths);
 			}
 
 			if (ObjectFile != null)
 			{
-				VCToolChain.AddObjectFile(Arguments, ObjectFile);
+				VCToolChain.AddObjectFile(Arguments, ObjectFile, RootPaths);
 			}
 
 			if (AssemblyFile != null)
 			{
-				VCToolChain.AddAssemblyFile(Arguments, AssemblyFile);
+				VCToolChain.AddAssemblyFile(Arguments, AssemblyFile, RootPaths);
 			}
 
 			if (AnalyzeLogFile != null)
 			{
-				VCToolChain.AddAnalyzeLogFile(Arguments, AnalyzeLogFile);
+				VCToolChain.AddAnalyzeLogFile(Arguments, AnalyzeLogFile, RootPaths);
 			}
 
 			if (ExperimentalLogFile != null)
 			{
-				VCToolChain.AddExperimentalLogFile(Arguments, ExperimentalLogFile);
+				VCToolChain.AddExperimentalLogFile(Arguments, ExperimentalLogFile, RootPaths);
 			}
 
 			// A better way to express this? .json is used as output for /sourceDependencies), but .md.json is used as output for /sourceDependencies:directives)
 			if (DependencyListFile != null && DependencyListFile.HasExtension(".json") && !DependencyListFile.HasExtension(".md.json"))
 			{
-				VCToolChain.AddSourceDependenciesFile(Arguments, DependencyListFile);
+				VCToolChain.AddSourceDependenciesFile(Arguments, DependencyListFile, RootPaths);
 			}
 
 			if (DependencyListFile != null && DependencyListFile.HasExtension(".d"))
 			{
-				VCToolChain.AddSourceDependsFile(Arguments, DependencyListFile);
+				VCToolChain.AddSourceDependsFile(Arguments, DependencyListFile, RootPaths);
 			}
 
 			Arguments.AddRange(this.Arguments);

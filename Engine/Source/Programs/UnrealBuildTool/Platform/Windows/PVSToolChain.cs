@@ -645,8 +645,8 @@ namespace UnrealBuildTool
 			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
 			InnerToolChain.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
 
-			GlobalCompileEnvironment.RootPaths[CppRootPathFolder.Extra] = AnalyzerFile.Directory;
-			GlobalLinkEnvironment.RootPaths[CppRootPathFolder.Extra] = AnalyzerFile.Directory;
+			GlobalCompileEnvironment.RootPaths[CppRootPathFolder.Analyzer] = AnalyzerFile.Directory;
+			GlobalLinkEnvironment.RootPaths[CppRootPathFolder.Analyzer] = AnalyzerFile.Directory;
 		}
   
 		public override void SetEnvironmentVariables()

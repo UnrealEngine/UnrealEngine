@@ -395,13 +395,6 @@ namespace UnrealBuildTool
 
 			CppCompileEnvironment ModuleCompileEnvironment = CreateModuleCompileEnvironment(Target, BinaryCompileEnvironment, Logger);
 
-			// Setup clang virtual file system overlay file if enabled
-			if (Target.bCompilerVFS && (!Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) || Target.WindowsPlatform.Compiler.IsClang()))
-			{
-				ModuleCompileEnvironment.VfsOverlayFile = CreateVfsOverlayFile(ModuleCompileEnvironment, IntermediateDirectory, "vfs.json", Graph);
-				ModuleCompileEnvironment.AdditionalPrerequisites.Add(ModuleCompileEnvironment.VfsOverlayFile);
-			}
-
 			// If the module is precompiled, read the object files from the manifest
 			if (Rules.bUsePrecompiled && Target.LinkType == TargetLinkType.Monolithic)
 			{
@@ -1442,13 +1435,6 @@ namespace UnrealBuildTool
 				CompileEnvironment.PrecompiledHeaderAction = PrecompiledHeaderAction.Create;
 				CompileEnvironment.PrecompiledHeaderIncludeFilename = WrapperFile.Location;
 				CopySettingsForSharedPCH(ModuleCompileEnvironment, CompileEnvironment);
-
-				// Setup clang virtual file system overlay file if enabled
-				if (Rules.Target.bCompilerVFS && (!Rules.Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) || Rules.Target.WindowsPlatform.Compiler.IsClang()))
-				{
-					CompileEnvironment.VfsOverlayFile = CreateVfsOverlayFile(Template.BaseCompileEnvironment, Template.OutputDir, $"SharedVFS.{Template.Module.Name}{Variant}.json", Graph, allowAsync: false);
-					CompileEnvironment.AdditionalPrerequisites.Add(CompileEnvironment.VfsOverlayFile);
-				}
 
 				// Setup PCH chaining
 				PrecompiledHeaderInstance? ParentPCHInstance = null;
@@ -2546,6 +2532,22 @@ namespace UnrealBuildTool
 			// Find all the modules that are part of the public compile environment for this module.
 			Dictionary<UEBuildModule, bool> ModuleToIncludePathsOnlyFlag = new Dictionary<UEBuildModule, bool>();
 			FindModulesInPublicCompileEnvironment(ModuleToIncludePathsOnlyFlag);
+
+			// Set up additional root paths
+			IEnumerable<DirectoryReference> AllIncludePaths = [.. CompileEnvironment.UserIncludePaths, .. CompileEnvironment.SystemIncludePaths];
+			if (Target.ProjectFile != null && (!Target.bUseSharedBuildEnvironment || AllIncludePaths.Any(x => x.IsUnderDirectory(Target.ProjectFile.Directory))))
+			{
+				CompileEnvironment.RootPaths[CppRootPathFolder.Project] = Target.ProjectFile.Directory;
+			}
+
+			if (Rules.ExtraRootPath != null)
+			{
+				DirectoryReference? ExtraRootPath = DirectoryReference.FromString(Rules.ExtraRootPath);
+				if (ExtraRootPath != null)
+				{
+					CompileEnvironment.RootPaths[CppRootPathFolder.Extra] = ExtraRootPath;
+				}
+			}
 
 			// Now set up the compile environment for the modules in the original order that we encountered them
 			foreach (UEBuildModule Module in ModuleToIncludePathsOnlyFlag.Keys)

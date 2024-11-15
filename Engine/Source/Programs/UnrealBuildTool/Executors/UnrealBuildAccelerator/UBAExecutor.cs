@@ -719,6 +719,11 @@ namespace UnrealBuildTool
 
 		ulong GetActionRootsHandle(LinkedAction action)
 		{
+			if (!action.RootPaths.bUseVfs)
+			{
+				return 0;
+			}
+
 			using MemoryStream outputsMemory = new(1024);
 			using (BinaryWriter writer = new(outputsMemory, System.Text.Encoding.UTF8, true))
 			{

@@ -613,7 +613,7 @@ namespace UnrealBuildTool
 
 			if (CompileEnvironment.ForceIncludeFiles.Count() > 0)
 			{
-				Arguments.Add($"-import-objc-header \"{NormalizeCommandLinePath(CompileEnvironment.ForceIncludeFiles.First(), CompileEnvironment)}\"");
+				Arguments.Add($"-import-objc-header \"{NormalizeCommandLinePath(CompileEnvironment.ForceIncludeFiles.First(), CompileEnvironment.RootPaths)}\"");
 			}
 
 			// tell swift to define PLATFORM_FOO, and tell C++ to define PLATFORM_FOO=1

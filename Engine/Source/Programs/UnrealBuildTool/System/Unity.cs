@@ -280,7 +280,7 @@ namespace UnrealBuildTool
 				foreach (FileItem SourceFile in UnityFile.Files)
 				{
 					string SourceFileString = SourceFile.AbsolutePath;
-					if (CompileEnvironment.GetVfsOverlayPath(SourceFile.Location, out string? vfsPath))
+					if (CompileEnvironment.RootPaths.GetVfsOverlayPath(SourceFile.Location, out string? vfsPath))
 					{
 						SourceFileString = vfsPath;
 					}

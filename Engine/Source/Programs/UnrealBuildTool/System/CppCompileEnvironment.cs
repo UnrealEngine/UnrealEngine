@@ -192,6 +192,11 @@ namespace UnrealBuildTool
 		PlatformSDK,
 
 		/// <summary>
+		/// Analyzer folder (if needed)
+		/// </summary>
+		Analyzer,
+
+		/// <summary>
 		/// Extra folder (if needed)
 		/// </summary>
 		Extra,
@@ -255,16 +260,19 @@ namespace UnrealBuildTool
 		public CppRootPaths(BinaryArchiveReader Reader)
 		{
 			Lookup = new(Reader.ReadDictionary(() => (CppRootPathFolder)Reader.ReadInt(), () => Reader.ReadCompactDirectoryReference())!, null);
+			bUseVfs = Reader.ReadBool();
 		}
 
 		public CppRootPaths(CppRootPaths Other)
 		{
 			Lookup = new(Other.Lookup);
+			bUseVfs = Other.bUseVfs;
 		}
 
 		public void Write(BinaryArchiveWriter Writer)
 		{
 			Writer.WriteDictionary(Lookup, Key => Writer.WriteInt((int)Key), Value => Writer.WriteCompactDirectoryReference(Value));
+			Writer.WriteBool(bUseVfs);
 		}
 
 		public DirectoryReference this[CppRootPathFolder key]
@@ -282,7 +290,32 @@ namespace UnrealBuildTool
 			return Lookup.GetEnumerator();
 		}
 
-		private readonly SortedDictionary<CppRootPathFolder, DirectoryReference> Lookup;
+		private SortedDictionary<CppRootPathFolder, DirectoryReference> Lookup { get; }
+		public bool bUseVfs { get; set; }
+
+		/// <summary>
+		/// Get a virtual filesystem overlay path if in use for a local path
+		/// </summary>
+		/// <param name="reference">The path to convert</param>
+		/// <param name="vfsPath">Out param, the converted path</param>
+		/// <returns>True if the local path can be mapped to a virtual path when enabled, false otherwise</returns>
+		public bool GetVfsOverlayPath(FileSystemReference reference, [NotNullWhen(true)] out string? vfsPath)
+		{
+			if (bUseVfs)
+			{
+				foreach (KeyValuePair<CppRootPathFolder, DirectoryReference> item in Lookup)
+				{
+					if (!reference.IsUnderDirectory(item.Value))
+					{
+						continue;
+					}
+					vfsPath = item.Key.AsVfsString(item.Value, reference);
+					return true;
+				}
+			}
+			vfsPath = null;
+			return false;
+		}
 	}
 
 
@@ -716,11 +749,6 @@ namespace UnrealBuildTool
 		public List<FileItem> ForceIncludeFiles = new List<FileItem>();
 
 		/// <summary>
-		/// Path to a virtual file system overlay file if in use
-		/// </summary>
-		public FileItem? VfsOverlayFile = null;
-
-		/// <summary>
 		/// List of files that need to be up to date before compile can proceed
 		/// </summary>
 		public List<FileItem> AdditionalPrerequisites = new List<FileItem>();
@@ -974,7 +1002,6 @@ namespace UnrealBuildTool
 			ModuleInterfacePaths = new HashSet<DirectoryReference>(Other.ModuleInterfacePaths);
 			bCheckSystemHeadersForModification = Other.bCheckSystemHeadersForModification;
 			ForceIncludeFiles.AddRange(Other.ForceIncludeFiles);
-			VfsOverlayFile = Other.VfsOverlayFile;
 			AdditionalPrerequisites.AddRange(Other.AdditionalPrerequisites);
 			ExtraGeneratedCPPFileTypes = Other.ExtraGeneratedCPPFileTypes;
 			CollidingNames = Other.CollidingNames;
@@ -1023,30 +1050,6 @@ namespace UnrealBuildTool
 				}
 			}
 
-			return false;
-		}
-
-		/// <summary>
-		/// Get a virtual filesystem overlay path if in use for a local path
-		/// </summary>
-		/// <param name="reference">The path to convert</param>
-		/// <param name="vfsPath">Out param, the converted path</param>
-		/// <returns>True if the local path can be mapped to a virtual path when enabled, false otherwise</returns>
-		public bool GetVfsOverlayPath(FileSystemReference reference, [NotNullWhen(true)] out string? vfsPath)
-		{
-			if (VfsOverlayFile != null)
-			{
-				foreach (KeyValuePair<CppRootPathFolder, DirectoryReference> item in RootPaths)
-				{
-					if (!reference.IsUnderDirectory(item.Value))
-					{
-						continue;
-					}
-					vfsPath = item.Key.AsVfsString(item.Value, reference);
-					return true;
-				}
-			}
-			vfsPath = null;
 			return false;
 		}
 	}

@@ -274,6 +274,9 @@ namespace UnrealBuildTool
 
 		public virtual void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
 		{
+			GlobalCompileEnvironment.RootPaths.bUseVfs = Target.bCompilerVFS;
+			GlobalLinkEnvironment.RootPaths.bUseVfs = Target.bCompilerVFS;
+
 			GlobalCompileEnvironment.RootPaths[CppRootPathFolder.Engine] = Unreal.EngineDirectory;
 			GlobalLinkEnvironment.RootPaths[CppRootPathFolder.Engine] = Unreal.EngineDirectory;
 

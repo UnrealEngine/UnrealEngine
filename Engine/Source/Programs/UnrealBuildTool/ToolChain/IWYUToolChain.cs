@@ -43,6 +43,9 @@ namespace UnrealBuildTool
 			LinuxPlatformSDK PlatformSDK = new LinuxPlatformSDK(Logger);
 			DirectoryReference? BaseLinuxPath = PlatformSDK.GetBaseLinuxPathForArchitecture(LinuxPlatform.DefaultHostArchitecture);
 
+			SourceFileMetadataCache MetadataCache = SourceFileMetadataCache.CreateHierarchy(null, Logger);
+			CppCompileEnvironment CrossCompileEnvironment = new CppCompileEnvironment(UnrealTargetPlatform.Linux, CppConfiguration.Development, new(LinuxPlatform.DefaultHostArchitecture), MetadataCache);
+
 			CrossCompilingArguments.Add($"--sysroot=\"{NormalizeCommandLinePath(BaseLinuxPath!)}\"");
 
 			FileReference ClangPath = FileReference.Combine(BaseLinuxPath!, "bin", $"clang++{BuildHostPlatform.Current.BinarySuffix}");
@@ -51,7 +54,7 @@ namespace UnrealBuildTool
 			// starting with clang 16.x the directory naming changed to include major version only
 			string ClangVersionString = (CompilerToolChainInfo.ClangVersion.Major >= 16) ? CompilerToolChainInfo.ClangVersion.Major.ToString() : CompilerToolChainInfo.ClangVersion.ToString();
 			DirectoryReference SystemPath = DirectoryReference.Combine(BaseLinuxPath!, "lib", "clang", ClangVersionString, "include");
-			CrossCompilingArguments.Add(GetSystemIncludePathArgument(SystemPath, null));
+			CrossCompilingArguments.Add(GetSystemIncludePathArgument(SystemPath, CrossCompileEnvironment));
 
 			string DevPath = ""; //@"include-what-you-use-0.19\vs_projects\bin\RelWithDebInfo";
 
@@ -134,15 +137,15 @@ namespace UnrealBuildTool
         // ".." than there are directories to reduce. This silently fails in odd ways
 
         /// <inheritdoc/>
-        protected override string NormalizeCommandLinePath(FileSystemReference Reference, CppCompileEnvironment? CompileEnvironment)
+        protected override string NormalizeCommandLinePath(FileSystemReference Reference, CppRootPaths RootPath)
 		{
 			return Reference.FullName.Replace('\\', '/');
 		}
 
         /// <inheritdoc/>
-		protected override string NormalizeCommandLinePath(FileItem Item, CppCompileEnvironment? CompileEnvironment)
+		protected override string NormalizeCommandLinePath(FileItem Item, CppRootPaths RootPath)
 		{
-			return NormalizeCommandLinePath(Item.Location, CompileEnvironment);
+			return NormalizeCommandLinePath(Item.Location, RootPath);
 		}
 
 		// Code below here is mostly copy-pasted from LinuxToolChain.

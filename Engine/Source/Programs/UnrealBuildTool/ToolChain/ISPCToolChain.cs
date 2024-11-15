@@ -363,26 +363,22 @@ namespace UnrealBuildTool
 		/// Normalize a path for use in a command line, making it relative to Engine/Source if under the root directory
 		/// </summary>
 		/// <param name="Reference">The FileSystemReference to normalize</param>
-		/// <param name="CompileEnvironment">The environment to use for normalization</param>
+		/// <param name="RootPaths">The root paths to use for normalization</param>
 		/// <returns>Normalized path as a string</returns>
-		protected virtual string NormalizeCommandLinePath(FileSystemReference Reference, CppCompileEnvironment? CompileEnvironment = null)
+		protected virtual string NormalizeCommandLinePath(FileSystemReference Reference, CppRootPaths RootPaths)
 		{
-			if (CompileEnvironment?.GetVfsOverlayPath(Reference, out string? vfsPath) == true)
-			{
-				return vfsPath;
-			}
-			return NormalizeCommandLinePath(Reference);
+			return RootPaths.GetVfsOverlayPath(Reference, out string? vfsPath) ? vfsPath : NormalizeCommandLinePath(Reference);
 		}
 
 		/// <summary>
 		/// Normalize a path for use in a command line, making it relative if under the Root Directory
 		/// </summary>
 		/// <param name="Item">The FileItem to normalize</param>
-		/// <param name="CompileEnvironment">The environment to use for normalization</param>
+		/// <param name="RootPaths">The root paths to use for normalization</param>
 		/// <returns>Normalized path as a string</returns>
-		protected virtual string NormalizeCommandLinePath(FileItem Item, CppCompileEnvironment? CompileEnvironment = null)
+		protected virtual string NormalizeCommandLinePath(FileItem Item, CppRootPaths RootPaths)
 		{
-			return NormalizeCommandLinePath(Item.Location, CompileEnvironment);
+			return NormalizeCommandLinePath(Item.Location, RootPaths);
 		}
 
 		protected override CPPOutput GenerateISPCHeaders(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, IActionGraphBuilder Graph)
