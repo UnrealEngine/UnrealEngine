@@ -333,11 +333,27 @@ static D3D_FEATURE_LEVEL GetMaxAllowedD3DFeatureLevel()
 	return D3D_FEATURE_LEVEL_11_1;
 }
 
+inline bool IsDeviceUMA(ID3D11Device* device)
+{
+	ID3D11Device3* pDevice3 = nullptr;
+	if (SUCCEEDED(device->QueryInterface(__uuidof(ID3D11Device3), (void**)&pDevice3)))
+	{
+		D3D11_FEATURE_DATA_D3D11_OPTIONS2 FeatureData = {};
+		if (SUCCEEDED(pDevice3->CheckFeatureSupport(D3D11_FEATURE_D3D11_OPTIONS2, &FeatureData, sizeof(FeatureData))))
+		{
+			pDevice3->Release();
+			return (bool)(FeatureData.UnifiedMemoryArchitecture);
+		}
+		pDevice3->Release();
+	}
+	return false;
+}
+
 /**
  * Attempts to create a D3D11 device for the adapter using at most MaxFeatureLevel.
  * If creation is successful, true is returned and the supported feature level is set in OutFeatureLevel.
  */
-static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter,D3D_FEATURE_LEVEL MinFeatureLevel,D3D_FEATURE_LEVEL MaxFeatureLevel,D3D_FEATURE_LEVEL* OutFeatureLevel)
+static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, D3D_FEATURE_LEVEL MinFeatureLevel,D3D_FEATURE_LEVEL MaxFeatureLevel, FD3D11DeviceBasicInfo& OutInfo)
 {
 	ID3D11Device* D3DDevice = nullptr;
 	ID3D11DeviceContext* D3DDeviceContext = nullptr;
@@ -392,6 +408,7 @@ static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter,D3D_FEATURE_LEVEL Mi
 		// We don't want software renderer. Ideally we specify D3D_DRIVER_TYPE_HARDWARE on creation but
 		// when we specify an adapter we need to specify D3D_DRIVER_TYPE_UNKNOWN (otherwise the call fails).
 		// We cannot check the device type later (seems this is missing functionality in D3D).
+		D3D_FEATURE_LEVEL DeviceFeatureLevel = (D3D_FEATURE_LEVEL)0;
 		HRESULT Result = D3D11CreateDevice(
 			Adapter,
 			D3D_DRIVER_TYPE_UNKNOWN,
@@ -401,11 +418,14 @@ static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter,D3D_FEATURE_LEVEL Mi
 			NumAllowedFeatureLevels,
 			D3D11_SDK_VERSION,
 			&D3DDevice,
-			OutFeatureLevel,
+			&DeviceFeatureLevel,
 			&D3DDeviceContext);
 
 		if (SUCCEEDED(Result))
 		{
+			OutInfo.MaxFeatureLevel = DeviceFeatureLevel;
+			OutInfo.bUMA = IsDeviceUMA(D3DDevice);
+
 			D3DDevice->Release();
 			D3DDeviceContext->Release();
 			return true;
@@ -777,8 +797,8 @@ void FD3D11DynamicRHIModule::FindAdapter()
 				LogDXGIAdapterDesc(AdapterDesc);
 			}
 
-			D3D_FEATURE_LEVEL ActualFeatureLevel = (D3D_FEATURE_LEVEL)0;
-			if(SafeTestD3D11CreateDevice(TempAdapter,MinAllowedFeatureLevel,MaxAllowedFeatureLevel,&ActualFeatureLevel))
+			FD3D11DeviceBasicInfo DeviceInfo;
+			if(SafeTestD3D11CreateDevice(TempAdapter, MinAllowedFeatureLevel, MaxAllowedFeatureLevel, DeviceInfo))
 			{
 				// Log some information about the available D3D11 adapters.
 				
@@ -788,36 +808,24 @@ void FD3D11DynamicRHIModule::FindAdapter()
 					TEXT("  %2u. '%s' (Feature Level %s)"),
 					AdapterIndex,
 					AdapterDesc.Description,
-					GetFeatureLevelString(ActualFeatureLevel)
+					GetFeatureLevelString(DeviceInfo.MaxFeatureLevel)
 					);
 				UE_LOG(LogD3D11RHI, Log,
-					TEXT("      %u/%u/%u MB DedicatedVideo/DedicatedSystem/SharedSystem, Outputs:%d, VendorId:0x%x"),
+					TEXT("      %u/%u/%u MB DedicatedVideo/DedicatedSystem/SharedSystem, Outputs:%d, VendorId:0x%x UMA:%s"),
 					(uint32)(AdapterDesc.DedicatedVideoMemory / (1024*1024)),
 					(uint32)(AdapterDesc.DedicatedSystemMemory / (1024*1024)),
 					(uint32)(AdapterDesc.SharedSystemMemory / (1024*1024)),
 					OutputCount,
-					AdapterDesc.VendorId
+					AdapterDesc.VendorId,
+					DeviceInfo.bUMA ? TEXT("true") : TEXT("false")
 					);
 
 				const bool bIsWARP = RHIConvertToGpuVendorId(AdapterDesc.VendorId) == EGpuVendorId::Microsoft;
 
-				// Simple heuristic but without profiling it's hard to do better
-				bool bIsNonLocalMemoryPresent = false;
-				TRefCountPtr<IDXGIAdapter3> TempDxgiAdapter3;
-				DXGI_QUERY_VIDEO_MEMORY_INFO NonLocalVideoMemoryInfo;
-				if (SUCCEEDED(TempAdapter->QueryInterface(_uuidof(IDXGIAdapter3), (void**)TempDxgiAdapter3.GetInitReference())) &&
-					TempDxgiAdapter3.IsValid() && SUCCEEDED(TempDxgiAdapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &NonLocalVideoMemoryInfo)))
-				{
-					bIsNonLocalMemoryPresent = NonLocalVideoMemoryInfo.Budget != 0;
-				}
-
-				// TODO: Using GPUDetect for Intel GPUs to check for integrated vs discrete status, pending GPUDetect update
-
-				const bool bIsIntegrated = !bIsNonLocalMemoryPresent;
 				// PerfHUD is for performance profiling
 				const bool bIsPerfHUD = !FCString::Stricmp(AdapterDesc.Description,TEXT("NVIDIA PerfHUD"));
 
-				FD3D11Adapter CurrentAdapter(TempAdapter, ActualFeatureLevel, bIsWARP, bIsIntegrated);
+				FD3D11Adapter CurrentAdapter(TempAdapter, bIsWARP, DeviceInfo);
 
 				// Add special check to support HMDs, which do not have associated outputs.
 				// To reject the software emulation, unless the cvar wants it.
@@ -836,6 +844,8 @@ void FD3D11DynamicRHIModule::FindAdapter()
 				
 				const bool bSkipAdapter = bSkipSoftwareAdapter || bSkipPerfHUDAdapter || bSkipHmdGraphicsAdapter || bSkipExplicitAdapter;
 
+				const bool bIsIntegrated = DeviceInfo.bUMA;
+
 				if (!bSkipAdapter && CurrentAdapter.IsValid())
 				{
 					if (PreferredVendor != EGpuVendorId::Unknown && PreferredVendor == RHIConvertToGpuVendorId(AdapterDesc.VendorId) && !PreferredAdapter.IsValid())
@@ -843,7 +853,7 @@ void FD3D11DynamicRHIModule::FindAdapter()
 						PreferredAdapter = CurrentAdapter;
 					}
 					
-					if (!bIsWARP && !CurrentAdapter.bIsIntegrated)
+					if (!bIsWARP && !bIsIntegrated)
 					{
 						if (!FirstDiscreteAdapter.IsValid())
 						{
@@ -917,7 +927,8 @@ void FD3D11DynamicRHIModule::FindAdapter()
 	GRHIVendorId = ChosenAdapter.DXGIAdapterDesc.VendorId;
 	GRHIDeviceId = ChosenAdapter.DXGIAdapterDesc.DeviceId;
 	GRHIDeviceRevision = ChosenAdapter.DXGIAdapterDesc.Revision;
-	GRHIDeviceIsIntegrated = ChosenAdapter.bIsIntegrated;
+	GRHIDeviceIsIntegrated = ChosenAdapter.bUMA;
+	UE_LOG(LogD3D11RHI, Log, TEXT("Integrated GPU (iGPU): %s"), GRHIDeviceIsIntegrated ? TEXT("true") : TEXT("false"));
 }
 
 FDynamicRHI* FD3D11DynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type RequestedFeatureLevel)
@@ -960,7 +971,7 @@ FDynamicRHI* FD3D11DynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type RequestedF
 	}
 #endif
 
-	FGenericCrashContext::SetEngineData(TEXT("RHI.IntegratedGPU"), ChosenAdapter.bIsIntegrated ? TEXT("true") : TEXT("false"));
+	FGenericCrashContext::SetEngineData(TEXT("RHI.IntegratedGPU"), ChosenAdapter.bUMA ? TEXT("true") : TEXT("false"));
 
 	return FinalRHI;
 }
@@ -1225,7 +1236,7 @@ void FD3D11DynamicRHI::InitD3DDevice()
 		TRefCountPtr<IDXGIAdapter3> DxgiAdapter3;
 		DXGI_QUERY_VIDEO_MEMORY_INFO LocalVideoMemoryInfo;
 		FD3D11GlobalStats::GTotalGraphicsMemory = 0;
-		if (Adapter.bIsIntegrated)
+		if (Adapter.bUMA)
 		{
 			// It's all system memory.
 			FD3D11GlobalStats::GTotalGraphicsMemory = FD3D11GlobalStats::GDedicatedVideoMemory;
@@ -1635,7 +1646,7 @@ void FD3D11DynamicRHI::InitD3DDevice()
 		}
 
 		// Disable the RHI thread by default for devices that will likely suffer in performance
-		if (Adapter.bIsIntegrated || FPlatformMisc::NumberOfCores() < 4)
+		if (FPlatformMisc::NumberOfCores() < 4)
 		{
 			GRHISupportsRHIThread = false;
 		}

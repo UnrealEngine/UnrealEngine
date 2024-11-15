@@ -313,6 +313,13 @@ struct FD3D11TransitionData
 /** Forward declare the context for the AMD AGS utility library. */
 struct AGSContext;
 
+
+struct FD3D11DeviceBasicInfo
+{
+	D3D_FEATURE_LEVEL           MaxFeatureLevel;
+	bool						bUMA;
+};
+
 struct FD3D11Adapter
 {
 	/** Null if not supported or FindAdapter() wasn't called. */
@@ -326,19 +333,19 @@ struct FD3D11Adapter
 	/** Whether this is a software adapter */
 	bool bSoftwareAdapter;
 
-	/** Whether the GPU is integrated or discrete. */
-	bool bIsIntegrated;
+	/** Whether the GPU has unified memory. This can be used to identify integrated GPU as well. */
+	bool bUMA;
 
 	// constructors
 	FD3D11Adapter() 
 	{
 	}
 
-	FD3D11Adapter(TRefCountPtr<IDXGIAdapter> InDXGIAdapter, D3D_FEATURE_LEVEL InMaxSupportedFeatureLevel, bool bInSoftwareAdatper, bool InIsIntegrated)
+	FD3D11Adapter(TRefCountPtr<IDXGIAdapter> InDXGIAdapter, bool bInSoftwareAdatper, const FD3D11DeviceBasicInfo& DeviceInfo)
 		: DXGIAdapter(InDXGIAdapter)
-		, MaxSupportedFeatureLevel(InMaxSupportedFeatureLevel)
+		, MaxSupportedFeatureLevel(DeviceInfo.MaxFeatureLevel)
 		, bSoftwareAdapter(bInSoftwareAdatper)
-		, bIsIntegrated(InIsIntegrated)
+		, bUMA(DeviceInfo.bUMA)
 	{
 		if (DXGIAdapter.IsValid())
 		{

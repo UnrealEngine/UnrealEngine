@@ -50,7 +50,7 @@ struct FD3D12DeviceBasicInfo
 	uint32                      NumDeviceNodes;
 	bool                        bSupportsWaveOps;
 	bool                        bSupportsAtomic64;
-
+	bool						bUMA;
 	ERHIFeatureLevel::Type      MaxRHIFeatureLevel;
 };
 
@@ -86,8 +86,8 @@ struct FD3D12AdapterDesc
 	/** Number of device nodes (read: GPUs) */
 	uint32 NumDeviceNodes = 1;
 
-	/** Whether the GPU is integrated or discrete. */
-	bool bIsIntegrated = false;
+	/** Whether the GPU has unified memory. This can be used to identify integrated GPU as well. */
+	bool bUMA = false;
 
 	/** Whether SM6.0 wave ops are supported */
 	bool bSupportsWaveOps = false;

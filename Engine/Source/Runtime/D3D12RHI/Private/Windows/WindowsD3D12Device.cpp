@@ -472,6 +472,16 @@ inline bool GetSupportsAtomic64(IDXGIAdapter* Adapter, ID3D12Device* Device)
 	return (D3D12Caps9.AtomicInt64OnTypedResourceSupported || CheckDeviceForEmulatedAtomic64Support(Adapter, Device));
 }
 
+inline bool IsDeviceUMA(ID3D12Device* device)
+{
+	D3D12_FEATURE_DATA_ARCHITECTURE data = { 0 };
+	if (SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE, &data, sizeof(D3D12_FEATURE_DATA_ARCHITECTURE))))
+	{
+		return (bool)(data.UMA);
+	}
+	return false;
+}
+
 /**
  * Attempts to create a D3D12 device for the adapter using at minimum MinFeatureLevel.
  * If creation is successful, true is returned and the max supported feature level is set in OutMaxFeatureLevel.
@@ -493,6 +503,8 @@ static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, D3D_FEATURE_LEVEL M
 			OutInfo.bSupportsAtomic64 = GetSupportsAtomic64(Adapter, Device);
 
 			OutInfo.MaxRHIFeatureLevel = FindMaxRHIFeatureLevel(OutInfo.MaxFeatureLevel, OutInfo.MaxShaderModel, OutInfo.ResourceBindingTier, OutInfo.bSupportsWaveOps, OutInfo.bSupportsAtomic64);
+
+			OutInfo.bUMA = IsDeviceUMA(Device);
 
 			Device->Release();
 			return true;
@@ -769,23 +781,6 @@ static uint32 CountAdapterOutputs(TRefCountPtr<IDXGIAdapter>& Adapter)
 	return OutputCount;
 }
 
-inline bool IsAdapterIntegrated(IDXGIAdapter* InAdapter)
-{
-	TRefCountPtr<IDXGIAdapter3> Adapter3;
-	InAdapter->QueryInterface(IID_PPV_ARGS(Adapter3.GetInitReference()));
-
-	// Simple heuristic but without profiling it's hard to do better
-	DXGI_QUERY_VIDEO_MEMORY_INFO NonLocalVideoMemoryInfo{};
-	if (Adapter3 && SUCCEEDED(Adapter3->QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &NonLocalVideoMemoryInfo)))
-	{
-		return NonLocalVideoMemoryInfo.Budget == 0;
-	}
-
-	// TODO: Using GPUDetect for Intel GPUs to check for integrated vs discrete status, pending GPUDetect update
-
-	return true;
-}
-
 void FD3D12DynamicRHIModule::FindAdapter()
 {
 	// Once we've chosen one we don't need to do it again.
@@ -901,11 +896,12 @@ void FD3D12DynamicRHIModule::FindAdapter()
 				);
 
 				UE_LOG(LogD3D12RHI, Log,
-					TEXT("  Adapter has %uMB of dedicated video memory, %uMB of dedicated system memory, and %uMB of shared system memory, %d output[s]"),
+					TEXT("  Adapter has %uMB of dedicated video memory, %uMB of dedicated system memory, and %uMB of shared system memory, %d output[s], UMA:%s"),
 					(uint32)(AdapterDesc.DedicatedVideoMemory / (1024 * 1024)),
 					(uint32)(AdapterDesc.DedicatedSystemMemory / (1024 * 1024)),
 					(uint32)(AdapterDesc.SharedSystemMemory / (1024 * 1024)),
-					OutputCount
+					OutputCount,
+					DeviceInfo.bUMA ? TEXT("true") : TEXT("false")
 				);
 
 				const bool bIsWARP = (RHIConvertToGpuVendorId(AdapterDesc.VendorId) == EGpuVendorId::Microsoft);
@@ -921,7 +917,6 @@ void FD3D12DynamicRHIModule::FindAdapter()
 
 				CurrentAdapter.NumDeviceNodes = DeviceInfo.NumDeviceNodes;
 				CurrentAdapter.GpuPreference = GpuPreference;
-				CurrentAdapter.bIsIntegrated = IsAdapterIntegrated(TempAdapter);
 
 				// If requested WARP, then reject all other adapters. If WARP not requested, then reject the WARP device if software rendering support is disallowed
 				const bool bSkipWARP = (bRequestedWARP && !bIsWARP) || (!bRequestedWARP && bIsWARP && !bAllowSoftwareRendering);
@@ -940,6 +935,8 @@ void FD3D12DynamicRHIModule::FindAdapter()
 
 				const bool bSkipAdapter = bSkipWARP || bSkipPerfHUDAdapter || bSkipHmdGraphicsAdapter || bSkipExplicitAdapter || FParse::Param(FCommandLine::Get(), TEXT("ForceZeroAdapters"));
 
+				const bool bIsIntegrated = DeviceInfo.bUMA;
+
 				if (!bSkipAdapter && CurrentAdapter.IsValid())
 				{
 					if (PreferredVendor != EGpuVendorId::Unknown && PreferredVendor == RHIConvertToGpuVendorId(AdapterDesc.VendorId) && !PreferredAdapter.IsValid())
@@ -947,7 +944,7 @@ void FD3D12DynamicRHIModule::FindAdapter()
 						PreferredAdapter = CurrentAdapter;
 					}
 					
-					if (!bIsWARP && !CurrentAdapter.bIsIntegrated)
+					if (!bIsWARP && !bIsIntegrated)
 					{
 						if (!FirstDiscreteAdapter.IsValid())
 						{
@@ -1079,8 +1076,10 @@ FDynamicRHI* FD3D12DynamicRHIModule::CreateRHI(ERHIFeatureLevel::Type RequestedF
 	
 	if (ChosenAdapters.Num() > 0 && ChosenAdapters[0].IsValid())
 	{
-		FGenericCrashContext::SetEngineData(TEXT("RHI.IntegratedGPU"), ChosenAdapters[0].Get()->GetDesc().bIsIntegrated ? TEXT("true") : TEXT("false"));
-		GRHIDeviceIsIntegrated = ChosenAdapters[0].Get()->GetDesc().bIsIntegrated;
+		const bool bIsIntegrated = ChosenAdapters[0].Get()->GetDesc().bUMA;
+		FGenericCrashContext::SetEngineData(TEXT("RHI.IntegratedGPU"), bIsIntegrated ? TEXT("true") : TEXT("false"));
+		GRHIDeviceIsIntegrated = bIsIntegrated;
+		UE_LOG(LogD3D12RHI, Log, TEXT("Integrated GPU (iGPU): %s"), GRHIDeviceIsIntegrated ? TEXT("true") : TEXT("false"));
 	}
 
 	const FString FeatureLevelString = LexToString(GMaxRHIFeatureLevel);

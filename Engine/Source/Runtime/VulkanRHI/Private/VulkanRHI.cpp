@@ -1042,6 +1042,11 @@ void FVulkanDynamicRHI::InitInstance()
 
 #endif
 
+#if PLATFORM_WINDOWS || PLATFORM_UNIX
+		GRHIDeviceIsIntegrated = (Device->GetDeviceProperties().deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU);
+		UE_LOG(LogVulkanRHI, Log, TEXT("Integrated GPU (iGPU): %s"), GRHIDeviceIsIntegrated ? TEXT("true") : TEXT("false"));
+#endif
+
 		FRenderResource::InitPreRHIResources();
 		GIsRHIInitialized = true;
 	}
