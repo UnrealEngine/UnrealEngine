@@ -17,9 +17,6 @@
 
 #define LOCTEXT_NAMESPACE "FleshEditor"
 
-#define BOX_BRUSH(StyleSet, RelativePath, ...) FSlateBoxBrush(StyleSet->RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define DEFAULT_FONT(...) FCoreStyle::GetDefaultFontStyle(__VA_ARGS__)
-
 void IChaosFleshEditorPlugin::StartupModule()
 {
 	FChaosFleshEditorStyle::Get();
@@ -91,6 +88,5 @@ void IChaosFleshEditorPlugin::ShutdownModule()
 }
 
 IMPLEMENT_MODULE(IChaosFleshEditorPlugin, ChaosFleshEditor)
-
 
 #undef LOCTEXT_NAMESPACE

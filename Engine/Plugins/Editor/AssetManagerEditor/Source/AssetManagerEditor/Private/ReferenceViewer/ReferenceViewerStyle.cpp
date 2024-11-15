@@ -14,8 +14,6 @@
 
 FName FReferenceViewerStyle::StyleName("ReferenceViewerStyle");
 
-#define FONT(...) FSlateFontInfo(FCoreStyle::GetDefaultFont(), __VA_ARGS__)
-
 FReferenceViewerStyle::FReferenceViewerStyle()
 	: FSlateStyleSet(StyleName)
 {
@@ -28,7 +26,7 @@ FReferenceViewerStyle::FReferenceViewerStyle()
 	FTextBlockStyle NormalText = GetParentStyle()->GetWidgetStyle<FTextBlockStyle>("NormalText");
 	FEditableTextBoxStyle NormalEditableTextBoxStyle = GetParentStyle()->GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox");
 
-	FSlateFontInfo TitleFont = FONT(12, "Bold");
+	FSlateFontInfo TitleFont = DEFAULT_FONT("Bold", 12);
 
 	// Text Styles 
 	FTextBlockStyle GraphNodeTitle = FTextBlockStyle(NormalText)

@@ -8,8 +8,11 @@
 #include "Math/Vector2D.h"
 #include "CrashReportClientApp.h"
 #include "Styling/StyleColors.h"
+#include "Styling/SlateStyleMacros.h"
 
 #if !CRASH_REPORT_UNATTENDED_ONLY
+
+#define RootToContentDir ContentFromEngine
 
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
@@ -32,11 +35,6 @@ void FCrashReportClientStyle::Shutdown()
 	ensure(StyleSet.IsUnique());
 	StyleSet.Reset();
 }
-
-#define IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush(ContentFromEngine(TEXT(RelativePath), TEXT(".png")), __VA_ARGS__)
-#define BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush(ContentFromEngine(TEXT(RelativePath), TEXT(".png")), __VA_ARGS__)
-#define BORDER_BRUSH( RelativePath, ... ) FSlateBorderBrush(ContentFromEngine(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define DEFAULT_FONT(...) FCoreStyle::GetDefaultFontStyle(__VA_ARGS__)
 
 namespace
 {
@@ -124,14 +122,11 @@ TSharedRef< FSlateStyleSet > FCrashReportClientStyle::Create()
 	return StyleRef;
 }
 
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef BORDER_BRUSH
-#undef DEFAULT_FONT
-
 const ISlateStyle& FCrashReportClientStyle::Get()
 {
 	return *StyleSet;
 }
+
+#undef RootToContentDir
 
 #endif // !CRASH_REPORT_UNATTENDED_ONLY

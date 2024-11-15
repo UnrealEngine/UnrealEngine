@@ -6,11 +6,14 @@
 #include "Brushes/SlateBoxBrush.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateImageBrush.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateTypes.h"
 #include "Fonts/LegacySlateFontInfoCache.h"
 #include "Misc/CommandLine.h"
+
+#define RootToContentDir Style->RootToContentDir
 
 
 /* Static initialization
@@ -68,12 +71,24 @@ TSharedRef<const FCompositeFont> FCoreStyle::GetDefaultFont()
 	return FLegacySlateFontInfoCache::Get().GetDefaultFont();
 }
 
+TSharedRef<const FCompositeFont> FCoreStyle::GetIconFont()
+{
+#if WITH_EDITOR
+	return FLegacySlateFontInfoCache::Get().GetCompositeFont(TEXT("Editor/Slate/Fonts/FontAwesome.ttf"), EFontHinting::Default).ToSharedRef();
+#else
+	return GetDefaultFont();
+#endif
+}
 
 FSlateFontInfo FCoreStyle::GetDefaultFontStyle(const FName InTypefaceFontName, const float InSize, const FFontOutlineSettings& InOutlineSettings)
 {
 	return FSlateFontInfo(GetDefaultFont(), InSize, InTypefaceFontName, InOutlineSettings);
 }
 
+FSlateFontInfo FCoreStyle::GetRegularIconFontStyle(const float InSize, const FFontOutlineSettings& InOutlineSettings)
+{
+	return FSlateFontInfo(GetIconFont(), InSize, "Regular", InOutlineSettings);
+}
 
 void FCoreStyle::ResetToDefault( )
 {
@@ -129,11 +144,6 @@ void FCoreStyle::SetFocusBrush(FSlateBrush* NewBrush)
 
 UE_DISABLE_OPTIMIZATION_SHIP
 
-#define IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush(Style->RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush(Style->RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define BORDER_BRUSH( RelativePath, ... ) FSlateBorderBrush(Style->RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define DEFAULT_FONT(...) FCoreStyle::GetDefaultFontStyle(__VA_ARGS__)
-
 // We no longer use this style. it is kept around for reference only
 #define ALLOW_LEGACY_CORE_STYLE 0
 
@@ -142,7 +152,7 @@ TSharedRef<ISlateStyle> FCoreStyle::Create( const FName& InStyleSetName )
 	TSharedRef<FSlateCoreStyle> Style = MakeShareable(new FSlateCoreStyle(InStyleSetName));
 	Style->SetContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
-	const FString CanaryPath = Style->RootToContentDir(TEXT("Checkerboard"), TEXT(".png"));
+	const FString CanaryPath = RootToContentDir(TEXT("Checkerboard"), TEXT(".png"));
 
 	if (!FPaths::FileExists(CanaryPath))
 	{
@@ -1340,12 +1350,10 @@ TSharedRef<ISlateStyle> FCoreStyle::Create( const FName& InStyleSetName )
 	return Style;
 
 }
+
 UE_ENABLE_OPTIMIZATION_SHIP
 
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef BORDER_BRUSH
-#undef DEFAULT_FONT
+#undef RootToContentDir
 
 
 const TSharedPtr<FSlateDynamicImageBrush> FCoreStyle::GetDynamicImageBrush( FName BrushTemplate, FName TextureName, const ANSICHAR* Specifier )

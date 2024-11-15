@@ -18,9 +18,6 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 
-
-#define ICON_FONT(...) FSlateFontInfo(RootToContentDir("Fonts/FontAwesome", TEXT(".ttf")), __VA_ARGS__)
-
 #define LOCTEXT_NAMESPACE "EditorStyle"
 
 FName FStarshipEditorStyle::StyleSetName = TEXT("EditorStyle");
@@ -594,15 +591,15 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 				);
 		}
 
-		Set("FontAwesome.7", ICON_FONT(7));
-		Set("FontAwesome.8", ICON_FONT(8));
-		Set("FontAwesome.9", ICON_FONT(9));
-		Set("FontAwesome.10", ICON_FONT(10));
-		Set("FontAwesome.11", ICON_FONT(11));
-		Set("FontAwesome.12", ICON_FONT(12));
-		Set("FontAwesome.14", ICON_FONT(14));
-		Set("FontAwesome.16", ICON_FONT(16));
-		Set("FontAwesome.18", ICON_FONT(18));
+		Set("FontAwesome.7", REGULAR_ICON_FONT(7));
+		Set("FontAwesome.8", REGULAR_ICON_FONT(8));
+		Set("FontAwesome.9", REGULAR_ICON_FONT(9));
+		Set("FontAwesome.10", REGULAR_ICON_FONT(10));
+		Set("FontAwesome.11", REGULAR_ICON_FONT(11));
+		Set("FontAwesome.12", REGULAR_ICON_FONT(12));
+		Set("FontAwesome.14", REGULAR_ICON_FONT(14));
+		Set("FontAwesome.16", REGULAR_ICON_FONT(16));
+		Set("FontAwesome.18", REGULAR_ICON_FONT(18));
 
 		/* Create a checkbox style for "ToggleButton" but with the images used by a normal checkbox (see "Checkbox" below) ... */
 		const FCheckBoxStyle CheckboxLookingToggleButtonStyle = FCheckBoxStyle()
@@ -5641,7 +5638,7 @@ void FStarshipEditorStyle::FStyle::SetupPersonaStyle()
 	//Find Results
 	{
 		Set("FindResults.FindInBlueprints", FTextBlockStyle(NormalText)
-			.SetFont(ICON_FONT(10))
+			.SetFont(REGULAR_ICON_FONT(10))
 			.SetColorAndOpacity(FLinearColor::White)
 		);
 	}
@@ -8169,8 +8166,6 @@ void FStarshipEditorStyle::FStyle::SetupSourceCodeStyles()
 	Set("SyntaxHighlight.SourceCode.Error", SourceCodeErrorText); 
 }
 
-#undef DEFAULT_FONT
-#undef ICON_FONT
 #undef LOCTEXT_NAMESPACE
 
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION

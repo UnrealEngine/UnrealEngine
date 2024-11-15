@@ -14,10 +14,6 @@
 #include "Styling/StyleColors.h"
 #include "Textures/SlateIcon.h"
 
-
-#define TTF_CORE_FONT(RelativePath, ...) FSlateFontInfo(RootToCoreContentDir(RelativePath, TEXT(".ttf")), __VA_ARGS__)
-#define FONT(...) FSlateFontInfo(FCoreStyle::GetDefaultFont(), __VA_ARGS__)
-
 class FMassDebuggerStyleSet final : public FSlateStyleSet
 {
 public:
@@ -39,7 +35,7 @@ public:
 
 		const FTextBlockStyle& NormalText = FAppStyle::Get().GetWidgetStyle<FTextBlockStyle>("NormalText");
 
-		const FSlateFontInfo LargeFont(FONT(50, "Bold"));
+		const FSlateFontInfo LargeFont(DEFAULT_FONT("Bold", 50));
 
 		FTextBlockStyle StateTitle = FTextBlockStyle(NormalText)
 			.SetFont(LargeFont)
@@ -55,7 +51,7 @@ public:
 		Set("MassDebug.Label.Background", new FSlateRoundedBoxBrush(FStyleColors::Foreground, 4.0f));
 
 		Set("MassDebug.Label.Text", FTextBlockStyle(NormalText)
-			.SetFont(FSlateFontInfo(FONT(7, "Bold")))
+			.SetFont(FSlateFontInfo(DEFAULT_FONT("Bold", 7)))
 			.SetColorAndOpacity(FStyleColors::Background));
 	}
 };

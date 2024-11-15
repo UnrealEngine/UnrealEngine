@@ -444,7 +444,7 @@ void SCustomizableObjectEditorAdvancedPreviewSettings::Construct(const FArgument
 					+ SUniformGridPanel::Slot(0, 0)
 					[
 						SNew(STextBlock)
-						.Font(FSlateFontInfo(FPaths::EngineContentDir() / TEXT("Slate/Fonts/Roboto-Bold.ttf"), 12))
+						.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 12, "Regular"))
 						.Text(LOCTEXT("LevelPreviewSettings", "Profile from Level Asset"))
 					]
 					+ SUniformGridPanel::Slot(1, 0)

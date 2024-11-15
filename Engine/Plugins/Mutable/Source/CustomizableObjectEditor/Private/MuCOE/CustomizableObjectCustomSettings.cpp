@@ -75,7 +75,7 @@ void SCustomizableObjectCustomSettings::Construct(const FArguments& InArgs)
 				.Padding(FMargin(0.f, 0.f, 4.f, 0.f))
 				[
 					SNew(STextBlock)
-					.Font(FSlateFontInfo(FPaths::EngineContentDir() / TEXT("Slate/Fonts/Roboto-Bold.ttf"), 10))
+					.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 10, "Bold"))
 					.Text(FText::FromString("Lighting"))
 				]
 			]

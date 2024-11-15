@@ -44,8 +44,14 @@ public:
 	/** Get the default font for Slate */
 	static SLATECORE_API TSharedRef<const FCompositeFont> GetDefaultFont();
 
-	/** Get a font style using the default for for Slate */
+	/** Get the icon font for Slate (works only in Editor, otherwise the DefaultFont is returned) */
+	static SLATECORE_API TSharedRef<const FCompositeFont> GetIconFont();
+
+	/** Get a font style using the default font for Slate */
 	static SLATECORE_API FSlateFontInfo GetDefaultFontStyle(const FName InTypefaceFontName, const float InSize, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings());
+
+	/** Get a font style using the icon font for Slate (always using "Regular" typeface */
+	static SLATECORE_API FSlateFontInfo GetRegularIconFontStyle(const float InSize, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings());
 
 	static SLATECORE_API void ResetToDefault( );
 

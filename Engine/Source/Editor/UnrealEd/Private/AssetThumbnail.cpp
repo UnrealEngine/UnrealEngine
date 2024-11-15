@@ -944,7 +944,7 @@ private:
 			.Visibility(this, &SAssetThumbnail::GetStatusOverflowVisibility)
 			[
 				SNew(STextBlock)
-				.Font(FSlateFontInfo( FPaths::EngineContentDir() / TEXT("Slate/Fonts/Roboto-Bold.ttf"), 9))
+				.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 9, "Bold"))
 				.Text(this, &SAssetThumbnail::GetStatusOverflowText)
 			];
 	}

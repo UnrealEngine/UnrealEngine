@@ -845,7 +845,9 @@ void FTranslationEditor::ChangeSourceFont()
 
 	if ( bOpened && NewFontFilename != "")
 	{
-		SourceFont = FSlateFontInfo(NewFontFilename, SourceFont.Size);
+		TSharedRef<FCompositeFont> SourceCompositeFont = MakeShared<FStandaloneCompositeFont>();
+		SourceCompositeFont->DefaultTypeface.AppendFont(TEXT("Regular"), NewFontFilename, EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+		SourceFont = FSlateFontInfo(SourceCompositeFont, SourceFont.Size);
 		RefreshUI();
 	}
 }
@@ -860,7 +862,9 @@ void FTranslationEditor::ChangeTranslationTargetFont()
 
 	if ( bOpened && NewFontFilename != "")
 	{
-		TranslationTargetFont = FSlateFontInfo(NewFontFilename, TranslationTargetFont.Size);
+		TSharedRef<FCompositeFont> TargetCompositeFont = MakeShared<FStandaloneCompositeFont>();
+		TargetCompositeFont->DefaultTypeface.AppendFont(TEXT("Regular"), NewFontFilename, EFontHinting::Default, EFontLoadingPolicy::LazyLoad);
+		TranslationTargetFont = FSlateFontInfo(TargetCompositeFont, TranslationTargetFont.Size);
 		RefreshUI();
 	}
 }

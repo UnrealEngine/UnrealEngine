@@ -4,6 +4,7 @@
 #include "Fonts/SlateFontInfo.h"
 #include "Item/AvaOutlinerComponent.h"
 #include "Misc/Paths.h"
+#include "Styling/SlateStyleMacros.h"
 
 #define LOCTEXT_NAMESPACE "SAvaOutlinerLabelComponent"
 
@@ -20,7 +21,7 @@ const FInlineEditableTextBlockStyle* SAvaOutlinerLabelComponent::GetTextBlockSty
 	static bool bFontSet = false;
 	if (!bFontSet)
 	{
-		Style.TextStyle.Font = FSlateFontInfo(FPaths::EngineContentDir() / TEXT("Slate/Fonts/Roboto-Italic.ttf"), 10);
+		Style.TextStyle.Font = DEFAULT_FONT("Italic", 10);
 		bFontSet = true;
 	}
 	return &Style;

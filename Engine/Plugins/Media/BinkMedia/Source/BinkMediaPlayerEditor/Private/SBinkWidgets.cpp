@@ -167,7 +167,7 @@ void SBinkMediaPlayerEditorViewer::Construct( const FArguments& InArgs, UBinkMed
 					[
 						// playback state
 						SNew(STextBlock)
-							.Font(FSlateFontInfo(FPaths::EngineContentDir() / TEXT("Slate/Fonts/Roboto-Regular.ttf"), 20))
+							.Font(FSlateFontInfo(FCoreStyle::GetDefaultFont(), 20, "Regular"))
 							.ShadowOffset(FVector2D(1.f, 1.f))
 							.Text(this, &SBinkMediaPlayerEditorViewer::HandleOverlayStateText)
 					]

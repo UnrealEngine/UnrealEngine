@@ -9,9 +9,6 @@
 #include "Components/Widget.h"
 #include "Styling/StyleColors.h"
 
-#define TTF_CORE_FONT(RelativePath, ...) FSlateFontInfo(RootToCoreContentDir(RelativePath, TEXT(".ttf")), __VA_ARGS__)
-#define FONT(...) FSlateFontInfo(FCoreStyle::GetDefaultFont(), __VA_ARGS__)
-
 class FGameplayTagStyleSet final : public FSlateStyleSet
 {
 public:

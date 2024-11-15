@@ -4,11 +4,7 @@
 #include "Styling/SlateTypes.h"
 #include "Engine/GameEngine.h"
 #include "Styling/SlateStyleRegistry.h"
-
-#define IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush( RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush( RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define BORDER_BRUSH( RelativePath, ... ) FSlateBorderBrush( RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define DEFAULT_FONT(...) FCoreStyle::GetDefaultFontStyle(__VA_ARGS__)
+#include "Styling/SlateStyleMacros.h"
 
 TSharedPtr< FCollisionAnalyzerStyle::FStyle > FCollisionAnalyzerStyle::StyleInstance;
 
@@ -80,8 +76,3 @@ TSharedPtr< ISlateStyle > FCollisionAnalyzerStyle::Get()
 {
 	return StyleInstance;
 }
-
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef BORDER_BRUSH
-#undef DEFAULT_FONT

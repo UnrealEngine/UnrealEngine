@@ -2,15 +2,13 @@
 
 #pragma once
 
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/StyleColors.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
-
-#define TTF_FONT(RelativePath, ...) FSlateFontInfo(RootToContentDir(RelativePath, TEXT(".ttf")), __VA_ARGS__)
-#define OTF_FONT(RelativePath, ...) FSlateFontInfo(RootToContentDir(RelativePath, TEXT(".otf")), __VA_ARGS__)
 
 class FControlRigEditorStyle final
 	: public FSlateStyleSet
@@ -141,7 +139,7 @@ public:
 
 		// Font?
 		{
-			Set("ControlRig.Hierarchy.Menu", TTF_FONT("Fonts/Roboto-Regular", 12));
+			Set("ControlRig.Hierarchy.Menu", DEFAULT_FONT("Regular", 12));
 		}
 
 		// Space picker
@@ -213,6 +211,3 @@ public:
 	FLinearColor ConnectorUserInterfaceColor;
 	FLinearColor SocketUserInterfaceColor;
 };
-
-#undef TTF_FONT
-#undef OTF_FONT

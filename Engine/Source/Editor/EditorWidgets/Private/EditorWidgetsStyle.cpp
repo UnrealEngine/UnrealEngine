@@ -11,15 +11,13 @@
 #include "Styling/SlateTypes.h"
 #include "Templates/TypeHash.h"
 #include "UObject/NameTypes.h"
+#include "Styling/SlateStyleMacros.h"
 
 class ISlateStyle;
 
 TSharedPtr<FSlateStyleSet> FEditorWidgetsStyle::StyleSet = nullptr;
 
-#define IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush( StyleSet->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush( StyleSet->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define BORDER_BRUSH( RelativePath, ... ) FSlateBorderBrush( StyleSet->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define DEFAULT_FONT(...) FCoreStyle::GetDefaultFontStyle(__VA_ARGS__)
+#define RootToContentDir StyleSet->RootToContentDir
 
 void FEditorWidgetsStyle::Initialize()
 {
@@ -54,10 +52,7 @@ void FEditorWidgetsStyle::Initialize()
 	FSlateStyleRegistry::RegisterSlateStyle( *StyleSet.Get() );
 }
 
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef BORDER_BRUSH
-#undef DEFAULT_FONT
+#undef RootToContentDir
 
 void FEditorWidgetsStyle::Shutdown()
 {

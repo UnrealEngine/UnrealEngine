@@ -9,13 +9,11 @@
 #include "Styling/CoreStyle.h"
 #include "Misc/Paths.h"
 #include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleMacros.h"
+
+#define RootToContentDir StyleSet->RootToContentDir
 
 TSharedPtr< FSlateStyleSet > FCodeEditorStyle::StyleSet = nullptr;
-
-#define IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush( StyleSet->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush( StyleSet->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define BORDER_BRUSH( RelativePath, ... ) FSlateBorderBrush( StyleSet->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define DEFAULT_FONT(...) FCoreStyle::GetDefaultFontStyle(__VA_ARGS__)
 
 // Const icon sizes
 static const FVector2D Icon8x8(8.0f, 8.0f);
@@ -105,10 +103,7 @@ void FCodeEditorStyle::Initialize()
 	FSlateStyleRegistry::RegisterSlateStyle( *StyleSet.Get() );
 }
 
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef BORDER_BRUSH
-#undef DEFAULT_FONT
+#undef RootToContentDir
 
 void FCodeEditorStyle::Shutdown()
 {

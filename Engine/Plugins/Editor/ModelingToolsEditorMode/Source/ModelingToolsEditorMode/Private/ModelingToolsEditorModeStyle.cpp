@@ -13,12 +13,8 @@
 #include "Styling/StarshipCoreStyle.h"
 #include "Styling/StyleColors.h"
 
-
 #define IMAGE_PLUGIN_BRUSH( RelativePath, ... ) FSlateImageBrush( FModelingToolsEditorModeStyle::InContent( RelativePath, ".png" ), __VA_ARGS__ )
-
-// This is to fix the issue that SlateStyleMacros like IMAGE_BRUSH look for RootToContentDir but StyleSet->RootToContentDir is how this style is set up
 #define RootToContentDir StyleSet->RootToContentDir
-
 
 FString FModelingToolsEditorModeStyle::InContent(const FString& RelativePath, const ANSICHAR* Extension)
 {
@@ -548,9 +544,7 @@ void FModelingToolsEditorModeStyle::Initialize()
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 #undef IMAGE_PLUGIN_BRUSH
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef DEFAULT_FONT
+#undef RootToContentDir
 
 void FModelingToolsEditorModeStyle::Shutdown()
 {

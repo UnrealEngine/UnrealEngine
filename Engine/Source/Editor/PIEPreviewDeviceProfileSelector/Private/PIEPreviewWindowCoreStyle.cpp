@@ -8,6 +8,7 @@
 #include "Brushes/SlateBoxBrush.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Brushes/SlateImageBrush.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
 #include "PIEPreviewDeviceSpecification.h"
@@ -16,9 +17,7 @@
 
 TSharedPtr< ISlateStyle > FPIEPreviewWindowCoreStyle::Instance = nullptr;
 
-#define IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush(Style->RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define DEFAULT_FONT(...) FCoreStyle::GetDefaultFontStyle(__VA_ARGS__)
-#define BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush(Style->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__)
+#define RootToContentDir Style->RootToContentDir
 
 TSharedRef<class ISlateStyle> FPIEPreviewWindowCoreStyle::Create(const FName& InStyleSetName)
 {
@@ -48,10 +47,6 @@ TSharedRef<class ISlateStyle> FPIEPreviewWindowCoreStyle::Create(const FName& In
 	return Style;
 }
 
-#undef IMAGE_BRUSH
-#undef DEFAULT_FONT
-#undef BOX_BRUSH
-
 void FPIEPreviewWindowCoreStyle::InitializePIECoreStyle()
 {
 	if (!Instance.IsValid())
@@ -60,4 +55,7 @@ void FPIEPreviewWindowCoreStyle::InitializePIECoreStyle()
 		FSlateStyleRegistry::RegisterSlateStyle(*Instance.Get());
 	}
 }
+
+#undef RootToContentDir
+
 #endif

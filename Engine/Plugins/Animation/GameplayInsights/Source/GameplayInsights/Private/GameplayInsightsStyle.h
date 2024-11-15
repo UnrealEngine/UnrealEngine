@@ -7,9 +7,6 @@
 #include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateTypes.h"
 
-#define TTF_FONT(RelativePath, ...) FSlateFontInfo(RootToContentDir(RelativePath, TEXT(".ttf")), __VA_ARGS__)
-#define OTF_FONT(RelativePath, ...) FSlateFontInfo(RootToContentDir(RelativePath, TEXT(".otf")), __VA_ARGS__)
-
 class FGameplayInsightsStyle final
 	: public FSlateStyleSet
 {
@@ -75,9 +72,3 @@ public:
 	const FSlateColor SelectionColor;
 	const FSlateColor SelectionColor_Pressed;
 };
-
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef BORDER_BRUSH
-#undef TTF_FONT
-#undef OTF_FONT

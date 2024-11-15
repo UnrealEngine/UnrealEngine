@@ -10,11 +10,10 @@
 #include "Misc/Paths.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/ToolBarStyle.h"
+#include "Styling/SlateStyleMacros.h"
 
 #define IMAGE_PLUGIN_BRUSH( RelativePath, ... ) FSlateImageBrush( FDataprepEditorStyle::InContent( RelativePath, ".png" ), __VA_ARGS__ )
-#define BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush( FDataprepEditorStyle::InContent( RelativePath, ".png" ), __VA_ARGS__ )
-
-#define DEFAULT_FONT(...) FCoreStyle::GetDefaultFontStyle(__VA_ARGS__)
+#define BOX_PLUGIN_BRUSH( RelativePath, ... ) FSlateBoxBrush( FDataprepEditorStyle::InContent( RelativePath, ".png" ), __VA_ARGS__ )
 
 TSharedPtr<FSlateStyleSet> FDataprepEditorStyle::StyleSet;
 
@@ -70,7 +69,7 @@ void FDataprepEditorStyle::Initialize()
 
 	StyleSet->Set("DataprepEditor.TrackNode.Slot", new IMAGE_PLUGIN_BRUSH("CircleBox", Icon22x22));
 
-	StyleSet->Set("DataprepEditor.Node.Body", new BOX_BRUSH("Node_Body", FMargin(16.f/64.f, 25.f/64.f, 16.f/64.f, 16.f/64.f)));
+	StyleSet->Set("DataprepEditor.Node.Body", new BOX_PLUGIN_BRUSH("Node_Body", FMargin(16.f/64.f, 25.f/64.f, 16.f/64.f, 16.f/64.f)));
 
 	StyleSet->Set( "DataprepEditor.SectionFont", DEFAULT_FONT( "Bold", 10 ) );
 
@@ -186,6 +185,10 @@ void FDataprepEditorStyle::Initialize()
 
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 }
+
+#undef IMAGE_PLUGIN_BRUSH
+#undef BOX_PLUGIN_BRUSH
+#undef RootToContentDir
 
 void FDataprepEditorStyle::Shutdown()
 {

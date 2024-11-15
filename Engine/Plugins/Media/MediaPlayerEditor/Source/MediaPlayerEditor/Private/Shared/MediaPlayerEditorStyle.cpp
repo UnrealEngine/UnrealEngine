@@ -87,9 +87,3 @@ FMediaPlayerEditorStyle::~FMediaPlayerEditorStyle()
 {
 	FSlateStyleRegistry::UnRegisterSlateStyle(*this);
 }
-
-
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef BORDER_BRUSH
-#undef DEFAULT_FONT

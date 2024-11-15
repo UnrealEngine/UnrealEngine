@@ -36,7 +36,7 @@ void SNiagaraDeterminismToggle::Construct(const FArguments& InArgs, TSharedPtr<F
 		PropertyDescription = MatchingProperty->GetToolTipText();
 	}
 
-	FSlateFontInfo FontInfo = FSlateFontInfo(FPaths::EngineContentDir() / TEXT("Slate/Fonts/Roboto-Regular.ttf"), 9);
+	FSlateFontInfo FontInfo = FSlateFontInfo(FCoreStyle::GetDefaultFont(), 9, "Regular");
 	FontInfo.OutlineSettings = FFontOutlineSettings(1, FLinearColor::White);
 	
 	ChildSlot

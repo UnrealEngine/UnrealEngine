@@ -1,18 +1,15 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ZoneGraphEditorStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/AppStyle.h"
 #include "Interfaces/IPluginManager.h"
 
-#define IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush( StyleSet->RootToContentDir( RelativePath, TEXT( ".png" ) ), __VA_ARGS__ )
 #define IMAGE_PLUGIN_BRUSH( RelativePath, ... ) FSlateImageBrush( FMeshEditorStyle::InContent( RelativePath, ".png" ), __VA_ARGS__ )
-#define BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush( StyleSet->RootToContentDir( RelativePath, TEXT( ".png" ) ), __VA_ARGS__ )
-#define TTF_CORE_FONT( RelativePath, ... ) FSlateFontInfo( StyleSet->RootToCoreContentDir( RelativePath, TEXT( ".ttf" ) ), __VA_ARGS__ )
-
-#define DEFAULT_FONT(...) FCoreStyle::GetDefaultFontStyle(__VA_ARGS__)
+#define RootToContentDir StyleSet->RootToContentDir
 
 TSharedPtr<FSlateStyleSet> FZoneGraphEditorStyle::StyleSet = nullptr;
 
@@ -41,6 +38,8 @@ void FZoneGraphEditorStyle::Initialize()
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 }
 
+#undef IMAGE_PLUGIN_BRUSH
+#undef RootToContentDir
 
 void FZoneGraphEditorStyle::Shutdown()
 {
@@ -51,7 +50,6 @@ void FZoneGraphEditorStyle::Shutdown()
 		StyleSet.Reset();
 	}
 }
-
 
 FName FZoneGraphEditorStyle::GetStyleSetName()
 {

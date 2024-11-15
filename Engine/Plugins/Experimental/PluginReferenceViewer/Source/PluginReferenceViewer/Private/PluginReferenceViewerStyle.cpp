@@ -9,12 +9,11 @@
 #include "Misc/Paths.h"
 #include "Styling/StyleColors.h"
 #include "Styling/CoreStyle.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 
 
 FName FPluginReferenceViewerStyle::StyleName("PluginReferenceViewerStyle");
-
-#define FONT(...) FSlateFontInfo(FCoreStyle::GetDefaultFont(), __VA_ARGS__)
 
 FPluginReferenceViewerStyle::FPluginReferenceViewerStyle()
 	: FSlateStyleSet(StyleName)
@@ -28,7 +27,7 @@ FPluginReferenceViewerStyle::FPluginReferenceViewerStyle()
 	FTextBlockStyle NormalText = GetParentStyle()->GetWidgetStyle<FTextBlockStyle>("NormalText");
 	FEditableTextBoxStyle NormalEditableTextBoxStyle = GetParentStyle()->GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox");
 
-	FSlateFontInfo TitleFont = FONT(12, "Bold");
+	FSlateFontInfo TitleFont = DEFAULT_FONT("Bold", 12);
 
 	// Text Styles 
 	FTextBlockStyle GraphNodeTitle = FTextBlockStyle(NormalText)

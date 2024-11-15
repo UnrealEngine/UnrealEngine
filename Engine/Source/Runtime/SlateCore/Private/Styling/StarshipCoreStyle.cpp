@@ -28,22 +28,20 @@ TSharedPtr< ISlateStyle > FStarshipCoreStyle::Instance = nullptr;
 
 using namespace CoreStyleConstants;
 
-#define FONT(...) FSlateFontInfo(FCoreStyle::GetDefaultFont(), __VA_ARGS__)
-
 TUniquePtr<FStyleFonts> FStyleFonts::Instance = nullptr;
 
 FStyleFonts::FStyleFonts()
-	: Normal(FONT(10, "Regular"))
-	, NormalItalic(FONT(10, "Italic"))
-	, NormalBold(FONT(10, "Bold"))
-	, NormalBoldItalic(FONT(10, "BoldItalic"))
-	, Small(FONT(8,  "Regular"))
-	, SmallBold(FONT(8,  "Bold"))
-	, Large(FONT(14, "Regular"))
-	, LargeBold(FONT(14, "Bold"))
-	, HeadingMedium(FONT(33, "BoldCondensed"))
-	, HeadingSmall(FONT(21, "BoldCondensed"))
-	, HeadingExtraSmall(FONT(15, "BoldCondensed"))
+	: Normal(DEFAULT_FONT("Regular", 10))
+	, NormalItalic(DEFAULT_FONT("Italic", 10))
+	, NormalBold(DEFAULT_FONT("Bold", 10))
+	, NormalBoldItalic(DEFAULT_FONT("BoldItalic", 10))
+	, Small(DEFAULT_FONT("Regular", 8))
+	, SmallBold(DEFAULT_FONT("Bold", 8))
+	, Large(DEFAULT_FONT("Regular", 14))
+	, LargeBold(DEFAULT_FONT("Bold", 14))
+	, HeadingMedium(DEFAULT_FONT("BoldCondensed", 33))
+	, HeadingSmall(DEFAULT_FONT("BoldCondensed", 21))
+	, HeadingExtraSmall(DEFAULT_FONT("BoldCondensed", 15))
 {
 };
 
@@ -1346,7 +1344,7 @@ void FStarshipCoreStyle::SetupTextStyles(TSharedRef<FStyle>& Style)
 	}
 
 	const FTextBlockStyle HintText = FTextBlockStyle(NormalText)
-		.SetFont(FONT(8, "Italic"))
+		.SetFont(DEFAULT_FONT("Italic", 8))
 		.SetColorAndOpacity(FSlateColor::UseSubduedForeground());
 	Style->Set("HintText", HintText);
 }
@@ -2342,7 +2340,7 @@ void FStarshipCoreStyle::SetupMultiboxStyles(TSharedRef<FStyle>& Style)
 		Style->Set("Menu.Keybinding", FTextBlockStyle(NormalText).SetFont(FStyleFonts::Get().Small));
 
 
-		FSlateFontInfo XSFont(FONT(7, "Bold"));
+		FSlateFontInfo XSFont(DEFAULT_FONT("Bold", 7));
 		XSFont.LetterSpacing =  250;
 
 		Style->Set("Menu.Heading",
@@ -2470,4 +2468,3 @@ void FStarshipCoreStyle::SetupMultiboxStyles(TSharedRef<FStyle>& Style)
 }
 
 #undef RootToContentDir
-#undef FONT

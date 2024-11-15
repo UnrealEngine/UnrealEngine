@@ -3,6 +3,7 @@
 #include "SlateEditorStyle.h"
 #include "Misc/CommandLine.h"
 #include "Styling/CoreStyle.h"
+#include "Styling/SlateStyleMacros.h"
 
 #include "Settings/EditorStyleSettings.h"
 
@@ -13,19 +14,6 @@
 #endif
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-
-#define IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush( RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush( RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define BORDER_BRUSH( RelativePath, ... ) FSlateBorderBrush( RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-
-#define CORE_IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush( RootToCoreContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define CORE_BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush( RootToCoreContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define CORE_BORDER_BRUSH( RelativePath, ... ) FSlateBorderBrush( RootToCoreContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-
-
-#define DEFAULT_FONT(...) FCoreStyle::GetDefaultFontStyle(__VA_ARGS__)
-#define ICON_FONT(...) FSlateFontInfo(RootToContentDir("Fonts/FontAwesome", TEXT(".ttf")), __VA_ARGS__)
-
 
 /* FSlateEditorStyle static initialization
  *****************************************************************************/
@@ -497,15 +485,15 @@ void FSlateEditorStyle::FStyle::SetupGeneralStyles()
 				);
 		}
 
-		Set("FontAwesome.7", ICON_FONT(7));
-		Set("FontAwesome.8", ICON_FONT(8));
-		Set("FontAwesome.9", ICON_FONT(9));
-		Set("FontAwesome.10", ICON_FONT(10));
-		Set("FontAwesome.11", ICON_FONT(11));
-		Set("FontAwesome.12", ICON_FONT(12));
-		Set("FontAwesome.14", ICON_FONT(14));
-		Set("FontAwesome.16", ICON_FONT(16));
-		Set("FontAwesome.18", ICON_FONT(18));
+		Set("FontAwesome.7", REGULAR_ICON_FONT(7));
+		Set("FontAwesome.8", REGULAR_ICON_FONT(8));
+		Set("FontAwesome.9", REGULAR_ICON_FONT(9));
+		Set("FontAwesome.10", REGULAR_ICON_FONT(10));
+		Set("FontAwesome.11", REGULAR_ICON_FONT(11));
+		Set("FontAwesome.12", REGULAR_ICON_FONT(12));
+		Set("FontAwesome.14", REGULAR_ICON_FONT(14));
+		Set("FontAwesome.16", REGULAR_ICON_FONT(16));
+		Set("FontAwesome.18", REGULAR_ICON_FONT(18));
 
 		/* Create a checkbox style for "ToggleButton" ... */
 		const FCheckBoxStyle ToggleButtonStyle = FCheckBoxStyle()
@@ -1457,7 +1445,7 @@ void FSlateEditorStyle::FStyle::SetupGeneralStyles()
 		);
 
 		Set("GraphBookmarkButtonText", FTextBlockStyle(NormalText)
-			.SetFont(ICON_FONT(16))
+			.SetFont(REGULAR_ICON_FONT(16))
 			.SetColorAndOpacity(FLinearColor(0.5f, 0.5f, 0.5f))
 			.SetShadowOffset(FVector2D::ZeroVector)
 		);
@@ -5833,7 +5821,7 @@ void FSlateEditorStyle::FStyle::SetupPersonaStyle()
 	//Find Results
 	{
 		Set("FindResults.FindInBlueprints", FTextBlockStyle(NormalText)
-			.SetFont(ICON_FONT(10))
+			.SetFont(REGULAR_ICON_FONT(10))
 			.SetColorAndOpacity(FLinearColor::White)
 		);
 
@@ -8180,11 +8168,5 @@ void FSlateEditorStyle::FStyle::SetupMyBlueprintStyles()
 {
 	Set("MyBlueprint.DeleteEntry", new IMAGE_BRUSH("Icons/Edit/icon_Edit_Delete_40x", Icon16x16));
 }
-
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef BORDER_BRUSH
-#undef DEFAULT_FONT
-#undef ICON_FONT
 
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION

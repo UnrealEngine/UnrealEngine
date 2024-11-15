@@ -10,6 +10,10 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/StyleColors.h"
 
+// This is to fix the issue that SlateStyleMacros like IMAGE_BRUSH look for RootToContentDir but StyleSet->RootToContentDir is how this style is set up
+#define RootToContentDir UE::WebAPI::Private::StyleInstance->RootToContentDir
+#define RootToCoreContentDir UE::WebAPI::Private::StyleInstance->RootToCoreContentDir
+
 namespace UE
 {
 	namespace WebAPI
@@ -29,10 +33,6 @@ namespace UE
 }
 
 TUniquePtr<FSlateStyleSet> FWebAPIEditorStyle::StyleInstance = nullptr;
-
-// This is to fix the issue that SlateStyleMacros like IMAGE_BRUSH look for RootToContentDir but StyleSet->RootToContentDir is how this style is set up
-#define RootToContentDir UE::WebAPI::Private::StyleInstance->RootToContentDir
-#define RootToCoreContentDir UE::WebAPI::Private::StyleInstance->RootToCoreContentDir
 
 void FWebAPIEditorStyle::Register()
 {
@@ -62,9 +62,5 @@ const ISlateStyle& FWebAPIEditorStyle::Get()
 	return *UE::WebAPI::Private::StyleInstance.Get();
 }
 
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef BORDER_BRUSH
-#undef DEFAULT_FONT
-#undef CORE_BOX_BRUSH
-#undef CORE_IMAGE_BRUSH
+#undef RootToContentDir
+#undef RootToCoreContentDir

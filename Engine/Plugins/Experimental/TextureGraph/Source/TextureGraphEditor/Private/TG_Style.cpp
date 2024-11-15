@@ -15,8 +15,6 @@
 #include "HAL/FileManagerGeneric.h"
 #include "Styling/StyleColors.h"
 
-#define FONT(...) FSlateFontInfo(FCoreStyle::GetDefaultFont(), __VA_ARGS__)
-
 void FTG_Style::Register()
 {
 	FSlateStyleRegistry::RegisterSlateStyle(Get());

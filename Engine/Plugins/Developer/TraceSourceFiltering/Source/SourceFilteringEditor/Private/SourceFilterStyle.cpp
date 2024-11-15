@@ -21,9 +21,6 @@ TSharedPtr< FSlateStyleSet > FSourceFilterStyle::StyleSet = nullptr;
 
 FTextBlockStyle FSourceFilterStyle::NormalText;
 
-
-#define ICON_FONT(...) FSlateFontInfo(RootToContentDir("Fonts/FontAwesome", TEXT(".ttf")), __VA_ARGS__)
-
 // Const icon sizes
 static const FVector2D Icon8x8(8.0f, 8.0f);
 static const FVector2D Icon9x19(9.0f, 19.0f);
@@ -168,17 +165,13 @@ void FSourceFilterStyle::Initialize()
 
 	StyleSet->Set("SourceFilter.DragDrop.Border", new BOX_BRUSH("Old/Menu_Background", FMargin(8.0f / 64.0f)));
 
-	StyleSet->Set("FontAwesome.9", ICON_FONT(9));
-	StyleSet->Set("FontAwesome.12", ICON_FONT(12));
+	StyleSet->Set("FontAwesome.9", REGULAR_ICON_FONT(9));
+	StyleSet->Set("FontAwesome.12", REGULAR_ICON_FONT(12));
 		
 	FSlateStyleRegistry::RegisterSlateStyle( *StyleSet.Get() );
 }
 
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef BORDER_BRUSH
-#undef DEFAULT_FONT
-#undef ICON_FONT
+#undef RootToContentDir
 
 void FSourceFilterStyle::Shutdown()
 {

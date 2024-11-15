@@ -20,14 +20,9 @@
 #include "Misc/Paths.h"
 #include "ThumbnailRendering/TextureThumbnailRenderer.h"
 #include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleMacros.h"
 
 #define LOCTEXT_NAMESPACE "FBinkMediaPlayerEditorModule"
-
-#define IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush(RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush(RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define BORDER_BRUSH( RelativePath, ... ) FSlateBorderBrush(RootToContentDir(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define TTF_FONT( RelativePath, ... ) FSlateFontInfo(RootToContentDir(RelativePath, TEXT(".ttf")), __VA_ARGS__)
-#define OTF_FONT( RelativePath, ... ) FSlateFontInfo(RootToContentDir(RelativePath, TEXT(".otf")), __VA_ARGS__)
 
 struct FBinkMediaPlayerEditorStyle final : FSlateStyleSet
 {
@@ -55,12 +50,6 @@ struct FBinkMediaPlayerEditorStyle final : FSlateStyleSet
 		FSlateStyleRegistry::UnRegisterSlateStyle(*this);
 	}
 };
-
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef BORDER_BRUSH
-#undef TTF_FONT
-#undef OTF_FONT
 
 struct FBinkMediaTextureActions : FAssetTypeActions_Base 
 {

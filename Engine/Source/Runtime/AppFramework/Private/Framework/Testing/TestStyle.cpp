@@ -4,6 +4,7 @@
 #include "Brushes/SlateBorderBrush.h"
 #include "Brushes/SlateBoxBrush.h"
 #include "Brushes/SlateImageBrush.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateTypes.h"
@@ -12,6 +13,7 @@
 
 #if !UE_BUILD_SHIPPING
 
+#define RootToContentDir Style->RootToContentDir
 
 TSharedPtr< ISlateStyle > FTestStyle::Instance = nullptr;
 
@@ -39,12 +41,6 @@ void FTestStyle::SetStyle( const TSharedRef< ISlateStyle >& NewStyle )
 		ResetToDefault();
 	}
 }
-
-#define IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush( Style->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define IMAGE_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush( Style->RootToContentDir(RelativePath, TEXT(".svg")), __VA_ARGS__)
-#define BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush( Style->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define BORDER_BRUSH( RelativePath, ... ) FSlateBorderBrush( Style->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define DEFAULT_FONT(...) FCoreStyle::GetDefaultFontStyle(__VA_ARGS__)
 
 TSharedRef< ISlateStyle > FTestStyle::Create()
 {
@@ -406,9 +402,6 @@ TSharedRef< ISlateStyle > FTestStyle::Create()
 	return Style;
 }
 
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef BORDER_BRUSH
-#undef DEFAULT_FONT
+#undef RootToContentDir
 
 #endif // #if !UE_BUILD_SHIPPING

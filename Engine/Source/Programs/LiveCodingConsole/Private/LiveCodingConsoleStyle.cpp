@@ -6,9 +6,12 @@
 #include "Misc/Paths.h"
 #include "Math/Color.h"
 #include "Math/Vector2D.h"
+#include "Styling/SlateStyleMacros.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/CoreStyle.h"
+
+#define RootToContentDir ContentFromEngine
 
 TSharedPtr< FSlateStyleSet > FLiveCodingConsoleStyle::StyleSet = nullptr;
 
@@ -27,11 +30,6 @@ void FLiveCodingConsoleStyle::Shutdown()
 	ensure(StyleSet.IsUnique());
 	StyleSet.Reset();
 }
-
-#define IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush(ContentFromEngine(TEXT(RelativePath), TEXT(".png")), __VA_ARGS__)
-#define BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush(ContentFromEngine(TEXT(RelativePath), TEXT(".png")), __VA_ARGS__)
-#define BORDER_BRUSH( RelativePath, ... ) FSlateBorderBrush(ContentFromEngine(RelativePath, TEXT(".png")), __VA_ARGS__)
-#define DEFAULT_FONT(...) FCoreStyle::GetDefaultFontStyle(__VA_ARGS__)
 
 namespace
 {
@@ -98,14 +96,9 @@ TSharedRef< FSlateStyleSet > FLiveCodingConsoleStyle::Create()
 	return StyleRef;
 }
 
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef BORDER_BRUSH
-#undef DEFAULT_FONT
-
 const ISlateStyle& FLiveCodingConsoleStyle::Get()
 {
 	return *StyleSet;
 }
 
-
+#undef RootToContentDir

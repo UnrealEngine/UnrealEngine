@@ -10,15 +10,12 @@
 #include "Brushes/SlateNoResource.h"
 #include "Misc/Paths.h"
 #include "Styling/SlateStyle.h"
+#include "Styling/SlateStyleMacros.h"
 
 
 TSharedPtr< FSlateStyleSet > FBspModeStyle::StyleSet = nullptr;
 
-#define IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush( StyleSet->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define BOX_BRUSH( RelativePath, ... ) FSlateBoxBrush( StyleSet->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define BORDER_BRUSH( RelativePath, ... ) FSlateBorderBrush( StyleSet->RootToContentDir( RelativePath, TEXT(".png") ), __VA_ARGS__ )
-#define DEFAULT_FONT(...) FCoreStyle::GetDefaultFontStyle(__VA_ARGS__)
-
+#define RootToContentDir StyleSet->RootToContentDir
 
 void FBspModeStyle::Initialize()
 {
@@ -125,10 +122,7 @@ void FBspModeStyle::Initialize()
 	FSlateStyleRegistry::RegisterSlateStyle( *StyleSet.Get() );
 }
 
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef BORDER_BRUSH
-#undef DEFAULT_FONT
+#undef RootToContentDir
 
 void FBspModeStyle::Shutdown()
 {

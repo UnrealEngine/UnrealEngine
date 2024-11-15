@@ -182,7 +182,7 @@ public:
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn( const FName& ColumnName ) override
 	{
 		FText Entry;
-		FSlateFontInfo FontInfo = FSlateFontInfo( FPaths::EngineContentDir() / TEXT("Slate/Fonts/Roboto-Regular.ttf"), 9 );
+		FSlateFontInfo FontInfo = FSlateFontInfo(FCoreStyle::GetDefaultFont(), 9, "Regular");
 		if ( ColumnName == "Parent" )
 		{
 			if ( ParentIndex == 0 )
@@ -198,7 +198,7 @@ public:
 			else
 			{
 				Entry = NSLOCTEXT("UnrealEd", "Current", "Current");
-				FontInfo = FSlateFontInfo( FPaths::EngineContentDir() / TEXT("Slate/Fonts/Roboto-Bold.ttf"), 9 );
+				FontInfo = FSlateFontInfo(FCoreStyle::GetDefaultFont(), 9, "Bold");
 			}
 		}
 		else
@@ -206,7 +206,7 @@ public:
 			Entry = FText::FromString( WidgetInfo.Get()->GetName() );
 			if ( ParentIndex == -1 )
 			{
-				FontInfo = FSlateFontInfo( FPaths::EngineContentDir() / TEXT("Slate/Fonts/Roboto-Bold.ttf"), 9 );
+				FontInfo = FSlateFontInfo(FCoreStyle::GetDefaultFont(), 9, "Bold");
 			}
 		}
 		

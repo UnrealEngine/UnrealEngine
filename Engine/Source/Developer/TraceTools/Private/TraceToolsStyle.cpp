@@ -24,8 +24,6 @@ TSharedPtr< FSlateStyleSet > FTraceToolsStyle::StyleSet = nullptr;
 
 FTextBlockStyle FTraceToolsStyle::NormalText;
 
-#define ICON_FONT(...) FSlateFontInfo(RootToContentDir("Fonts/FontAwesome", TEXT(".ttf")), __VA_ARGS__)
-
 // Const icon sizes
 static const FVector2D Icon8x8(8.0f, 8.0f);
 static const FVector2D Icon9x19(9.0f, 19.0f);
@@ -163,7 +161,7 @@ void FTraceToolsStyle::Initialize()
 	StyleSet->Set("FilterPresets.BackgroundBorder", new BOX_BRUSH("Common/DarkGroupBorder", FMargin(4.0f / 16.0f)));
 	StyleSet->Set("FilterPresets.WarningIcon", new CORE_IMAGE_BRUSH_SVG("Starship/Common/alert-circle", Icon40x40, FStyleColors::Warning));
 
-	StyleSet->Set("FontAwesome.9", ICON_FONT(9));
+	StyleSet->Set("FontAwesome.9", REGULAR_ICON_FONT(9));
 
 	StyleSet->Set("TraceControl.StartTrace", new CORE_IMAGE_BRUSH_SVG("Starship/Insights/TraceTools/TraceStart", Icon40x40));
 	StyleSet->Set("TraceControl.StartTrace.Small", new CORE_IMAGE_BRUSH_SVG("Starship/Insights/TraceTools/TraceStart", Icon20x20));
@@ -207,11 +205,8 @@ void FTraceToolsStyle::Initialize()
 	FSlateStyleRegistry::RegisterSlateStyle( *StyleSet.Get() );
 }
 
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef BORDER_BRUSH
-#undef DEFAULT_FONT
-#undef ICON_FONT
+#undef RootToContentDir
+#undef RootToCoreContentDir
 
 void FTraceToolsStyle::Shutdown()
 {

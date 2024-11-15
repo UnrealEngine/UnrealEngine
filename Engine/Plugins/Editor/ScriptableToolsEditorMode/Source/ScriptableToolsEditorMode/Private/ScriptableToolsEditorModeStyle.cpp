@@ -11,11 +11,8 @@
 #include "Styling/SlateStyle.h"
 #include "Styling/StyleColors.h"
 
-
 #define IMAGE_PLUGIN_BRUSH( RelativePath, ... ) FSlateImageBrush( FScriptableToolsEditorModeStyle::InContent( RelativePath, ".png" ), __VA_ARGS__ )
-#define IMAGE_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush(FScriptableToolsEditorModeStyle::InContent( RelativePath, ".svg"), __VA_ARGS__)
-
-// This is to fix the issue that SlateStyleMacros like IMAGE_BRUSH look for RootToContentDir but StyleSet->RootToContentDir is how this style is set up
+#define IMAGE_PLUGIN_BRUSH_SVG( RelativePath, ... ) FSlateVectorImageBrush(FScriptableToolsEditorModeStyle::InContent( RelativePath, ".svg"), __VA_ARGS__)
 #define RootToContentDir StyleSet->RootToContentDir
 
 FString FScriptableToolsEditorModeStyle::InContent(const FString& RelativePath, const ANSICHAR* Extension)
@@ -71,7 +68,7 @@ void FScriptableToolsEditorModeStyle::Initialize()
 
 	}
 
-	StyleSet->Set("ToolPalette.MenuIndicator", new IMAGE_BRUSH_SVG("Icons/chevron-right", Icon20x20, FStyleColors::Foreground));
+	StyleSet->Set("ToolPalette.MenuIndicator", new IMAGE_PLUGIN_BRUSH_SVG("Icons/chevron-right", Icon20x20, FStyleColors::Foreground));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*StyleSet.Get());
 };
@@ -123,14 +120,11 @@ bool FScriptableToolsEditorModeStyle::TryRegisterCustomIcon(FName StyleIdentifie
 	return true;
 }
 
-
-
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 #undef IMAGE_PLUGIN_BRUSH
-#undef IMAGE_BRUSH
-#undef BOX_BRUSH
-#undef DEFAULT_FONT
+#undef IMAGE_PLUGIN_BRUSH_SVG
+#undef RootToContentDir
 
 void FScriptableToolsEditorModeStyle::Shutdown()
 {
