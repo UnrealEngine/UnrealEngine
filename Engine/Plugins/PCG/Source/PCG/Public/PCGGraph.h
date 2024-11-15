@@ -128,6 +128,8 @@ protected:
 
 	UFUNCTION()
 	virtual bool AreOverridesEnabled() const { return IsExportToLibraryEnabled() && bExposeToLibrary; }
+
+	bool VerifyAndUpdateIfGraphParameterValueChanged(const FPropertyChangedChainEvent& PropertyChangedEvent);
 #endif // WITH_EDITOR
 
 public:
@@ -246,7 +248,7 @@ public:
 
 #if WITH_EDITOR
 	virtual void PreEditChange(FProperty* InProperty) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent);
 #endif
 	/** ~End UObject interface */
 
@@ -548,7 +550,7 @@ public:
 
 #if WITH_EDITOR
 	virtual void PreEditChange(FProperty* InProperty) override;
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent);
 	virtual bool CanEditChange(const FProperty* InProperty) const override;
 	virtual void PreEditUndo() override;
 	virtual void PostEditUndo() override;

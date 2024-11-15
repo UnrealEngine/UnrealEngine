@@ -237,6 +237,41 @@ bool UPCGGraphInterface::IsEquivalent(const UPCGGraphInterface* Other) const
 	return true;
 }
 
+#if WITH_EDITOR
+bool UPCGGraphInterface::VerifyAndUpdateIfGraphParameterValueChanged(const FPropertyChangedChainEvent& PropertyChangedEvent)
+{
+	const FInstancedPropertyBag* UserParameters = GetUserParametersStruct();
+	const UPropertyBag* PropertyBag = UserParameters ? UserParameters->GetPropertyBagStruct() : nullptr;
+
+	if (!PropertyBag)
+	{
+		return false;
+	}
+
+	const TDoubleLinkedList<FProperty*>::TDoubleLinkedListNode* PropertyNode = PropertyChangedEvent.PropertyChain.GetHead();
+	
+	while (PropertyNode)
+	{
+		if (PropertyNode->GetValue() && PropertyNode->GetValue()->GetOwnerStruct() == PropertyBag)
+		{
+			break;
+		}
+
+		PropertyNode = PropertyNode->GetNextNode();
+	}
+
+	if (PropertyNode && PropertyNode->GetValue())
+	{
+		OnGraphParametersChanged(EPCGGraphParameterEvent::ValueModifiedLocally, PropertyNode->GetValue()->GetFName());
+		return true;
+	}
+	else
+	{
+		return false;
+	}
+}
+#endif // WITH_EDITOR
+
 EPCGChangeType UPCGGraphInterface::GetChangeTypeForGraphParameterChange(EPCGGraphParameterEvent InChangeType, FName InChangedPropertyName)
 {
 	// If the parameter had its order changed in the struct, was just added or was removed but was not used in the graph, it is not a change that requires a refresh, so we go with Cosmetic change type.
@@ -1541,9 +1576,9 @@ void UPCGGraph::PreEditChange(FProperty* InProperty)
 	}
 }
 
-void UPCGGraph::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
-	Super::PostEditChangeProperty(PropertyChangedEvent);
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
 	if (!PropertyChangedEvent.Property)
 	{
@@ -1551,7 +1586,6 @@ void UPCGGraph::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEve
 	}
 
 	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
-	const FName MemberPropertyName = PropertyChangedEvent.GetMemberPropertyName();
 
 	if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bLandscapeUsesMetadata))
 	{
@@ -1608,10 +1642,6 @@ void UPCGGraph::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEve
 			OnGraphParametersChanged(ChangeType, ChangedPropertyName);
 		}
 	}
-	else if (PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetOwnerStruct() == UserParameters.GetPropertyBagStruct())
-	{
-		OnGraphParametersChanged(EPCGGraphParameterEvent::ValueModifiedLocally, MemberPropertyName);
-	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, HiGenGridSize)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUseHierarchicalGeneration)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bUse2DGrid)
@@ -1626,6 +1656,10 @@ void UPCGGraph::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEve
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideColor))
 	{
 		NotifyGraphChanged(EPCGChangeType::Cosmetic);
+	}
+	else if (VerifyAndUpdateIfGraphParameterValueChanged(PropertyChangedEvent))
+	{
+		// Handled in the function
 	}
 
 	PreviousPropertyBag = nullptr;
@@ -1917,9 +1951,9 @@ void UPCGGraphInstance::PreEditChange(FProperty* InProperty)
 	}
 }
 
-void UPCGGraphInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+void UPCGGraphInstance::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
-	Super::PostEditChangeProperty(PropertyChangedEvent);
+	Super::PostEditChangeChainProperty(PropertyChangedEvent);
 
 	if (!PropertyChangedEvent.Property)
 	{
@@ -1953,9 +1987,9 @@ void UPCGGraphInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 	{
 		// Changes to this property will be caught by the update on override status, and "OnGraphParametersChanged" will be called accordingly.
 	}
-	else if (PropertyChangedEvent.MemberProperty && PropertyChangedEvent.MemberProperty->GetOwnerStruct() == ParametersOverrides.Parameters.GetPropertyBagStruct())
+	else if (VerifyAndUpdateIfGraphParameterValueChanged(PropertyChangedEvent))
 	{
-		OnGraphParametersChanged(this, EPCGGraphParameterEvent::ValueModifiedLocally, PropertyChangedEvent.GetMemberPropertyName());
+		// Handled in the function
 	}
 	else
 	{
