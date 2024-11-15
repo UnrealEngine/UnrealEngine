@@ -8,6 +8,7 @@ using System.Threading.Channels;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde.Storage.Nodes;
+using EpicGames.Horde.Utilities;
 
 namespace EpicGames.Horde.Storage
 {
@@ -89,6 +90,8 @@ namespace EpicGames.Horde.Storage
 		/// <inheritdoc/>
 		async Task HandleReadAsync(long offset, Memory<byte> memory, CancellationToken cancellationToken)
 		{
+			using PlatformFileLock? platformFileLock = await PlatformFileLock.CreateAsync(cancellationToken);
+
 			FileStreamOptions options = new FileStreamOptions { Mode = FileMode.Open, Access = FileAccess.Read, Options = FileOptions.Asynchronous };
 			using FileStream stream = _fileInfo.Open(options);
 			stream.Seek(offset, SeekOrigin.Begin);

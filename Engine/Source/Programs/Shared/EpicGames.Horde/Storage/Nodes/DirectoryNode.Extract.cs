@@ -10,6 +10,7 @@ using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using EpicGames.Core;
+using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 
 namespace EpicGames.Horde.Storage.Nodes
@@ -524,47 +525,6 @@ namespace EpicGames.Horde.Storage.Nodes
 				}
 
 				chunkIdx = maxChunkIdx;
-			}
-		}
-
-		class PlatformFileLock : IDisposable
-		{
-			static readonly SemaphoreSlim? s_semaphore = CreateSemaphore();
-
-			bool _locked;
-
-			private PlatformFileLock()
-				=> _locked = true;
-
-			public static async ValueTask<PlatformFileLock?> CreateAsync(CancellationToken cancellationToken)
-			{
-				if (s_semaphore != null)
-				{
-					await s_semaphore.WaitAsync(cancellationToken);
-					return new PlatformFileLock();
-				}
-				return null;
-			}
-
-			public void Dispose()
-			{
-				if (_locked)
-				{
-					s_semaphore?.Release();
-					_locked = true;
-				}
-			}
-
-			static SemaphoreSlim? CreateSemaphore()
-			{
-				if (OperatingSystem.IsMacOS())
-				{
-					return new SemaphoreSlim(32);
-				}
-				else
-				{
-					return null;
-				}
 			}
 		}
 
