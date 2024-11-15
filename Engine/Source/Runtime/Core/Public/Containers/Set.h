@@ -781,7 +781,7 @@ public:
 
 		SizeType NewHashIndex = ElementAllocation.Index;
 
-		if (!TryReplaceExisting(KeyHash, Element, ElementAllocation.Index, bIsAlreadyInSetPtr))
+		if (!TryReplaceExisting(KeyHash, Element, NewHashIndex, bIsAlreadyInSetPtr))
 		{
 			RehashOrLink(KeyHash, Element, NewHashIndex);
 		}
