@@ -48,7 +48,7 @@ namespace Algo
 	 * @param  Container  The container to reverse
 	 */
 	template <typename ContainerType>
-	FORCEINLINE void Reverse(ContainerType& Container)
+	FORCEINLINE void Reverse(ContainerType&& Container)
 	{
 		return AlgoImpl::Reverse(Container.GetData(), Container.Num());
 	}

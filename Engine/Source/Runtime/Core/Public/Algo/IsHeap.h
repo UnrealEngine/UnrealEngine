@@ -22,7 +22,7 @@ namespace AlgoImpl
 	 * @return	returns		true if the range is a min-heap
 	 */
 	template <typename RangeValueType, typename IndexType, typename ProjectionType, typename PredicateType>
-	bool IsHeapInternal(RangeValueType* Heap, IndexType Num, ProjectionType Projection, PredicateType Predicate)
+	bool IsHeapInternal(const RangeValueType* Heap, IndexType Num, ProjectionType Projection, PredicateType Predicate)
 	{
 		for (IndexType Index = 1; Index < Num; Index++)
 		{
@@ -47,7 +47,7 @@ namespace Algo
 	 * @return	returns	true if the range is a min-heap
 	 */
 	template <typename RangeType>
-	FORCEINLINE bool IsHeap(RangeType& Range)
+	FORCEINLINE bool IsHeap(const RangeType& Range)
 	{
 		return AlgoImpl::IsHeapInternal(GetData(Range), GetNum(Range), FIdentityFunctor(), TLess<>());
 	}
@@ -61,7 +61,7 @@ namespace Algo
 	 * @return	returns		true if the range is a min-heap
 	 */
 	template <typename RangeType, typename PredicateType>
-	FORCEINLINE bool IsHeap(RangeType& Range, PredicateType Predicate)
+	FORCEINLINE bool IsHeap(const RangeType& Range, PredicateType Predicate)
 	{
 		return AlgoImpl::IsHeapInternal(GetData(Range), GetNum(Range), FIdentityFunctor(), MoveTemp(Predicate));
 	}
@@ -75,7 +75,7 @@ namespace Algo
 	 * @return	returns		true if the range is a min-heap
 	 */
 	template <typename RangeType, typename ProjectionType>
-	FORCEINLINE bool IsHeapBy(RangeType& Range, ProjectionType Projection)
+	FORCEINLINE bool IsHeapBy(const RangeType& Range, ProjectionType Projection)
 	{
 		return AlgoImpl::IsHeapInternal(GetData(Range), GetNum(Range), MoveTemp(Projection), TLess<>());
 	}
@@ -90,7 +90,7 @@ namespace Algo
 	 * @return	returns		true if the range is a min-heap
 	 */
 	template <typename RangeType, typename ProjectionType, typename PredicateType>
-	FORCEINLINE bool IsHeapBy(RangeType& Range, ProjectionType Projection, PredicateType Predicate)
+	FORCEINLINE bool IsHeapBy(const RangeType& Range, ProjectionType Projection, PredicateType Predicate)
 	{
 		return AlgoImpl::IsHeapInternal(GetData(Range), GetNum(Range), MoveTemp(Projection), MoveTemp(Predicate));
 	}

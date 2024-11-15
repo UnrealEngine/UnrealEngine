@@ -60,7 +60,7 @@ namespace Algo
 
 	/** Public entrypoint. Implements Algo::TopologicalSort using the Kahn Topological Sort algorithm. */
 	template <typename RangeType, typename GetElementDependenciesType>
-	bool KahnTopologicalSort(RangeType& UniqueRange, GetElementDependenciesType GetElementDependencies,
+	bool KahnTopologicalSort(RangeType&& UniqueRange, GetElementDependenciesType GetElementDependencies,
 		ETopologicalSort Flags)
 	{
 		using namespace AlgoImpl;

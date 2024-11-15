@@ -13,7 +13,7 @@
 namespace Algo::Private
 {
 	template <typename InputAType, typename InputBType, typename ProjectionType, typename PredicateType>
-	constexpr auto Mismatch(InputAType&& InputA, InputBType&& InputB, ProjectionType Projection, PredicateType Predicate)
+	constexpr auto Mismatch(const InputAType& InputA, const InputBType& InputB, ProjectionType Projection, PredicateType Predicate)
 	{
 		using IndexType = std::common_type_t<decltype(GetNum(InputA)), decltype(GetNum(InputB))>;
 
@@ -55,9 +55,9 @@ namespace Algo
 	 * @return The index at which the containers differ.
 	 */
 	template <typename InputAType, typename InputBType>
-	constexpr auto Mismatch(InputAType&& InputA, InputBType&& InputB) -> std::common_type_t<decltype(GetNum(InputA)), decltype(GetNum(InputB))>
+	constexpr auto Mismatch(const InputAType& InputA, const InputBType& InputB) -> std::common_type_t<decltype(GetNum(InputA)), decltype(GetNum(InputB))>
 	{
-		return Private::Mismatch(Forward<InputAType>(InputA), Forward<InputBType>(InputB), FIdentityFunctor(), TEqualTo<>());
+		return Private::Mismatch(InputA, InputB, FIdentityFunctor(), TEqualTo<>());
 	}
 
 	/**
@@ -70,9 +70,9 @@ namespace Algo
 	 * @return The index at which the containers differ.
 	 */
 	template <typename InputAType, typename InputBType, typename PredicateType>
-	constexpr auto Mismatch(InputAType&& InputA, InputBType&& InputB, PredicateType Predicate) -> std::common_type_t<decltype(GetNum(InputA)), decltype(GetNum(InputB))>
+	constexpr auto Mismatch(const InputAType& InputA, const InputBType& InputB, PredicateType Predicate) -> std::common_type_t<decltype(GetNum(InputA)), decltype(GetNum(InputB))>
 	{
-		return Private::Mismatch(Forward<InputAType>(InputA), Forward<InputBType>(InputB), FIdentityFunctor(), MoveTemp(Predicate));
+		return Private::Mismatch(InputA, InputB, FIdentityFunctor(), MoveTemp(Predicate));
 	}
 
 	/**
@@ -85,9 +85,9 @@ namespace Algo
 	 * @return The index at which the containers differ.
 	 */
 	template <typename InputAType, typename InputBType, typename ProjectionType>
-	constexpr auto MismatchBy(InputAType&& InputA, InputBType&& InputB, ProjectionType Projection) -> std::common_type_t<decltype(GetNum(InputA)), decltype(GetNum(InputB))>
+	constexpr auto MismatchBy(const InputAType& InputA, const InputBType& InputB, ProjectionType Projection) -> std::common_type_t<decltype(GetNum(InputA)), decltype(GetNum(InputB))>
 	{
-		return Private::Mismatch(Forward<InputAType>(InputA), Forward<InputBType>(InputB), MoveTemp(Projection), TEqualTo<>());
+		return Private::Mismatch(InputA, InputB, MoveTemp(Projection), TEqualTo<>());
 	}
 
 	/**
@@ -101,8 +101,8 @@ namespace Algo
 	 * @return The index at which the containers differ.
 	 */
 	template <typename InputAType, typename InputBType, typename ProjectionType, typename PredicateType>
-	constexpr auto MismatchBy(InputAType&& InputA, InputBType&& InputB, ProjectionType Projection, PredicateType Predicate) -> std::common_type_t<decltype(GetNum(InputA)), decltype(GetNum(InputB))>
+	constexpr auto MismatchBy(const InputAType& InputA, const InputBType& InputB, ProjectionType Projection, PredicateType Predicate) -> std::common_type_t<decltype(GetNum(InputA)), decltype(GetNum(InputB))>
 	{
-		return Private::Mismatch(Forward<InputAType>(InputA), Forward<InputBType>(InputB), MoveTemp(Projection), MoveTemp(Predicate));
+		return Private::Mismatch(InputA, InputB, MoveTemp(Projection), MoveTemp(Predicate));
 	}
 }

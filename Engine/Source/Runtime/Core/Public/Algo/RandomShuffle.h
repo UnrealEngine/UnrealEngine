@@ -13,7 +13,7 @@ namespace Algo
 	 * @param  Range  Any contiguous container.
 	 */
 	template <typename RangeType>
-	void RandomShuffle(RangeType& Range)
+	void RandomShuffle(RangeType&& Range)
 	{
 		auto Data = GetData(Range);
 

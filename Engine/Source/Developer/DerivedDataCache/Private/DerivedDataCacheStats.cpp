@@ -339,7 +339,7 @@ void FCacheStoreStats::SetTotalPhysicalSize(uint64 InTotalPhysicalSize)
 FCacheBucketStats& FCacheStats::GetBucket(FCacheBucket Bucket)
 {
 	TUniqueLock Lock(Mutex);
-	const int32 Index = Algo::LowerBoundBy(BucketStats, Bucket, [](TUniquePtr<FCacheBucketStats>& Stats) { return Stats->Bucket; });
+	const int32 Index = Algo::LowerBoundBy(BucketStats, Bucket, &FCacheBucketStats::Bucket);
 	if (!BucketStats.IsValidIndex(Index) || BucketStats[Index]->Bucket != Bucket)
 	{
 		FCacheBucketStats* Stats = new FCacheBucketStats;

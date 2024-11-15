@@ -12,7 +12,7 @@
 namespace Algo::Private
 {
 	template <typename InAT, typename InBT, typename ProjectionT, typename PredicateT>
-	constexpr bool Compare(InAT&& InputA, InBT&& InputB, ProjectionT Projection, PredicateT Predicate)
+	constexpr bool Compare(const InAT& InputA, const InBT& InputB, ProjectionT Projection, PredicateT Predicate)
 	{
 		const SIZE_T SizeA = GetNum(InputA);
 		const SIZE_T SizeB = GetNum(InputB);
@@ -48,9 +48,9 @@ namespace Algo
 	 * @return Whether the containers are the same size and operator== returned true for every pair of elements.
 	 */
 	template <typename InAT, typename InBT>
-	constexpr bool Compare(InAT&& InputA, InBT&& InputB)
+	constexpr bool Compare(const InAT& InputA, const InBT& InputB)
 	{
-		return Private::Compare(Forward<InAT>(InputA), Forward<InBT>(InputB), FIdentityFunctor(), TEqualTo<>());
+		return Private::Compare(InputA, InputB, FIdentityFunctor(), TEqualTo<>());
 	}
 
 	/**
@@ -63,16 +63,9 @@ namespace Algo
 	 * @return Whether the containers are the same size and the predicate returned true for every pair of elements.
 	 */
 	template <typename InAT, typename InBT, typename PredicateT>
-	constexpr bool Compare(InAT&& InputA, InBT&& InputB, PredicateT Predicate)
+	constexpr bool Compare(const InAT& InputA, const InBT& InputB, PredicateT Predicate)
 	{
-		return Private::Compare(Forward<InAT>(InputA), Forward<InBT>(InputB), FIdentityFunctor(), MoveTemp(Predicate));
-	}
-
-	template <typename InAT, typename InBT, typename PredicateT>
-	UE_DEPRECATED(5.0, "CompareByPredicate has been renamed to Compare.")
-	constexpr bool CompareByPredicate(InAT&& InputA, InBT&& InputB, PredicateT Predicate)
-	{
-		return Compare(Forward<InAT>(InputA), Forward<InBT>(InputB), MoveTemp(Predicate));
+		return Private::Compare(InputA, InputB, FIdentityFunctor(), MoveTemp(Predicate));
 	}
 
 	/**
@@ -85,9 +78,9 @@ namespace Algo
 	 * @return Whether the containers are the same size and operator== returned true for every pair of elements.
 	 */
 	template <typename InAT, typename InBT, typename ProjectionT>
-	constexpr bool CompareBy(InAT&& InputA, InBT&& InputB, ProjectionT Projection)
+	constexpr bool CompareBy(const InAT& InputA, const InBT& InputB, ProjectionT Projection)
 	{
-		return Private::Compare(Forward<InAT>(InputA), Forward<InBT>(InputB), MoveTemp(Projection), TEqualTo<>());
+		return Private::Compare(InputA, InputB, MoveTemp(Projection), TEqualTo<>());
 	}
 
 	/**
@@ -101,9 +94,9 @@ namespace Algo
 	 * @return Whether the containers are the same size and the predicate returned true for every pair of elements.
 	 */
 	template <typename InAT, typename InBT, typename ProjectionT, typename PredicateT>
-	constexpr bool CompareBy(InAT&& InputA, InBT&& InputB, ProjectionT Projection, PredicateT Predicate)
+	constexpr bool CompareBy(const InAT& InputA, const InBT& InputB, ProjectionT Projection, PredicateT Predicate)
 	{
-		return Private::Compare(Forward<InAT>(InputA), Forward<InBT>(InputB), MoveTemp(Projection), MoveTemp(Predicate));
+		return Private::Compare(InputA, InputB, MoveTemp(Projection), MoveTemp(Predicate));
 	}
 
 	/**
