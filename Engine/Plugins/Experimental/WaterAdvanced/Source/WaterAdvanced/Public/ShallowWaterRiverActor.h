@@ -29,7 +29,8 @@ enum EShallowWaterRenderState : int
 	WaterComponent,
 	WaterComponentWithBakedSim,
 	LiveSim,
-	BakedSim
+	BakedSim,
+	DebugRenderBottomContour,
 };
 
 
@@ -65,7 +66,7 @@ public:
 	
 	UPROPERTY(EditAnywhere, Category = "Rendering", meta = (DisplayName = "Render State"))
 	TEnumAsByte<EShallowWaterRenderState> RenderState = EShallowWaterRenderState::WaterComponent;
-
+	
 	UPROPERTY(EditAnywhere, Category = "Shallow Water")
 	TObjectPtr<UTexture2D> BakedWaterSurfaceTexture;
 	
@@ -73,7 +74,7 @@ public:
 	//TObjectPtr<UTexture2D> SignedDistanceToSplineTexture;
 
 	UPROPERTY(EditAnywhere, Category = "Collisions")
-	bool bUseCapture = false;
+	bool bUseCapture = true;
 
 	UPROPERTY(EditAnywhere, Category = "Collisions")
 	TArray<TObjectPtr<AActor>> BottomContourActors;

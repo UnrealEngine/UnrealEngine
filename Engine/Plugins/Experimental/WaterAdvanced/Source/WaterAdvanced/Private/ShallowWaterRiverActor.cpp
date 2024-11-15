@@ -140,10 +140,8 @@ void UShallowWaterRiverComponent::PostEditChangeProperty(FPropertyChangedEvent& 
 		Rebuild();
 	}
 
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UShallowWaterRiverComponent, RenderState))
-	{
-		UpdateRenderState();
-	}
+
+	UpdateRenderState();
 }
 
 void UShallowWaterRiverComponent::Rebuild()
@@ -761,6 +759,8 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 	if (RiverSimSystem != nullptr)
 	{		
 		RiverSimSystem->SetVariableBool(FName("RenderWaterSurface"), !RenderWaterBody);
+		RiverSimSystem->SetVariableBool(FName("DebugRender"), RenderState == EShallowWaterRenderState::DebugRenderBottomContour);
+		
 	}
 
 	for (AWaterBody* CurrWaterBody : AllWaterBodies)
