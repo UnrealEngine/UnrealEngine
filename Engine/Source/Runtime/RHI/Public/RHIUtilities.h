@@ -20,6 +20,9 @@ static inline EPixelFormat GetBlockCompressedFormatUAVAliasFormat(EPixelFormat F
 	{
 	case PF_DXT1:
 	case PF_BC4:
+	case PF_ETC1:
+	case PF_ETC2_RGB:
+	case PF_ETC2_R11_EAC:
 		return PF_R32G32_UINT;
 
 	case PF_DXT3:
@@ -27,6 +30,8 @@ static inline EPixelFormat GetBlockCompressedFormatUAVAliasFormat(EPixelFormat F
 	case PF_BC5:
 	case PF_BC6H:
 	case PF_BC7:
+	case PF_ETC2_RGBA:
+	case PF_ETC2_RG11_EAC:
 		return PF_R32G32B32A32_UINT;
 	}
 

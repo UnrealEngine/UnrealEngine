@@ -327,6 +327,11 @@ static inline bool IsBlockCompressedFormat(EPixelFormat Format)
 	return false;
 }
 
+FORCEINLINE bool IsAnyBlockCompressedPixelFormat(EPixelFormat PixelFormat)
+{
+	return IsBlockCompressedFormat(PixelFormat) || IsASTCBlockCompressedTextureFormat(PixelFormat) || IsETCBlockCompressedPixelFormat(PixelFormat);
+}
+
 // unclear what IsHDR is supposed to mean
 //	see also IsFloatFormat
 FORCEINLINE bool IsHDR(EPixelFormat PixelFormat)

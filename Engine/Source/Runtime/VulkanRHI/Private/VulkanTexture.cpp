@@ -309,7 +309,7 @@ void FVulkanTexture::GenerateImageCreateInfo(
 		}
 
 		ImageCreateInfo.flags |= VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
-		if (bHasUAVFormat && IsBlockCompressedFormat(InDesc.Format) && !IsBlockCompressedFormat(InDesc.UAVFormat))
+		if (bHasUAVFormat && IsAnyBlockCompressedPixelFormat(InDesc.Format) && !IsAnyBlockCompressedPixelFormat(InDesc.UAVFormat))
 		{
 			ImageCreateInfo.flags |= VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT;
 		}

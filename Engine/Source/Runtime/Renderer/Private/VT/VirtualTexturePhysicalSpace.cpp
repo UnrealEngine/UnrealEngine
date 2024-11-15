@@ -116,7 +116,7 @@ static EPixelFormat GetUnorderedAccessViewFormat(EPixelFormat InFormat)
 {
 	// Use alias formats for compressed textures on APIs where that is possible
 	// This allows us to compress runtime data directly to the physical texture
-	if (IsBlockCompressedFormat(InFormat))
+	if (IsAnyBlockCompressedPixelFormat(InFormat))
 	{
 		return GRHISupportsUAVFormatAliasing ? GetBlockCompressedFormatUAVAliasFormat(InFormat) : PF_Unknown;
 	}
