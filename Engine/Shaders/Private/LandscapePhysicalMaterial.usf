@@ -111,7 +111,8 @@ void PSMain(
 #if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 15
 	DomininantMaterial = UpdateDominantMaterial(15, GetPhysicalMaterial15(MaterialParameters), DomininantMaterial);
 #endif
-#if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 16
+	
+#if NUM_MATERIAL_OUTPUTS_GETPHYSICALMATERIAL > 16 // Corresponds to : UMaterialExpressionLandscapePhysicalMaterialOutput::MaxPhysicalMaterials == 16. 
 	// We pick an arbitrary limit to support here, but the only cost of extending this is more typing.
 #error Too many physical materials
 #endif

@@ -34,6 +34,9 @@ class UMaterialExpressionLandscapePhysicalMaterialOutput : public UMaterialExpre
 {
 	GENERATED_UCLASS_BODY()
 
+	// Maximum number of supported grass types on a given landscape material. Whenever adjusting this, make sure to update LandscapeGrassWeight.usf accordingly:
+	static constexpr int32 MaxPhysicalMaterials = 16;
+
 	/** Array of physical material inputs. */
 	UPROPERTY(EditAnywhere, Category = PhysicalMaterial)
 	TArray< FPhysicalMaterialInput > Inputs;
@@ -57,6 +60,7 @@ class UMaterialExpressionLandscapePhysicalMaterialOutput : public UMaterialExpre
 
 	//~ Begin UMaterialExpressionCustomOutput Interface
 	virtual int32 GetNumOutputs() const override { return Inputs.Num(); }
+	virtual int32 GetMaxOutputs() const { return MaxPhysicalMaterials; };
 	virtual FString GetFunctionName() const override { return TEXT("GetPhysicalMaterial"); }
 
 #if WITH_EDITOR
