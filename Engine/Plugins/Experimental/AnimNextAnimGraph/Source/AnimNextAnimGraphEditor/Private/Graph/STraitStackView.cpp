@@ -18,6 +18,11 @@
 #include "DragAndDrop/DecoratedDragDropOp.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "Widgets/Input/SButton.h"
+#include "RigVMModel/RigVMController.h"
+#include "AnimNextTraitStackUnitNode.h"
+#include "AnimNextRigVMAssetEditorData.h"
+#include "RigVMModel/RigVMClient.h"
+#include "AnimGraphUncookedOnlyUtils.h"
 
 #define LOCTEXT_NAMESPACE "TraitListEditor"
 
@@ -76,7 +81,6 @@ void STraitStackView::Construct(const FArguments& InArgs, TSharedPtr<FTraitEdito
 		FCanExecuteAction::CreateSP(this, &STraitStackView::HasValidSelection));
 
 	const TSharedPtr<FTraitEditorSharedData>& TraitEditorSharedDataLocal = TraitEditorSharedData;
-	const TWeakObjectPtr<UAnimNextEdGraphNode> EdGraphNodeWeak = TraitEditorSharedData->EdGraphNodeWeak;
 
 	ChildSlot
 	[
@@ -111,24 +115,51 @@ void STraitStackView::Construct(const FArguments& InArgs, TSharedPtr<FTraitEdito
 							SNew(SInlineEditableTextBlock)
 							.Style(FAppStyle::Get(), "Graph.Node.NodeTitleInlineEditableText")
 							.Text_Lambda([this] { return TraitEditorSharedData->EdGraphNodeWeak.IsValid() ? TraitEditorSharedData->EdGraphNodeWeak->GetNodeTitle(ENodeTitleType::EditableTitle) : FText::GetEmpty(); })
-							.IsReadOnly_Lambda([EdGraphNodeWeak]()->bool
+							.IsReadOnly_Lambda([TraitEditorSharedDataLocal]()->bool
 							{
-								bool bIsReadOnly = false;
-								if (UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(EdGraphNodeWeak.Get()))
+								bool bIsReadOnly = true;
+								if (TraitEditorSharedDataLocal.IsValid())
 								{
-									bIsReadOnly = EdGraphNode->IsDeprecated() || EdGraphNode->IsOutDated();
+									if (UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(TraitEditorSharedDataLocal->EdGraphNodeWeak.Get()))
+									{
+										bIsReadOnly = EdGraphNode->IsDeprecated() || EdGraphNode->IsOutDated();
+									}
 								}
 								return bIsReadOnly;
 							})
-							.OnTextCommitted_Lambda([EdGraphNodeWeak](const FText& InNewText, ETextCommit::Type InCommitType)
+							.OnTextCommitted_Lambda([TraitEditorSharedDataLocal](const FText& InNewText, ETextCommit::Type InCommitType)
 							{
 								if(InCommitType == ETextCommit::OnEnter)
 								{
-									if(UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(EdGraphNodeWeak.Get()))
+									if (TraitEditorSharedDataLocal.IsValid())
 									{
-										// TODO zzz : Find the correct way to change the DisplayName / Title
-										//FScopedTransaction Transaction(LOCTEXT("SetNodeName", "Set Node title"));
-										//EdGraphNode->SetNodeTitle(InNewText);
+										if (UAnimNextEdGraphNode* EdGraphNode = Cast<UAnimNextEdGraphNode>(TraitEditorSharedDataLocal->EdGraphNodeWeak.Get()))
+										{
+											if (URigVMNode* ModelNode = EdGraphNode->GetModelNode())
+											{
+												if (UAnimNextTraitStackUnitNode* UnitNode = Cast<UAnimNextTraitStackUnitNode>(ModelNode))
+												{
+													FScopedTransaction Transaction(LOCTEXT("SetNodeTitle", "Set Node title"));
+
+													if (UScriptStruct* Struct = UnitNode->GetScriptStruct())
+													{
+														if (URigVMController* Controller = EdGraphNode->GetController())
+														{
+															if(Controller->SetNodeTitle(ModelNode, InNewText.ToString()))
+															{
+																if (UnitNode->IsExposedToManifest()) // if the node is exposed to manifest, we have to force a recompile to update asset tags
+																{
+																	if (UAnimNextRigVMAssetEditorData* EditorData = EdGraphNode->GetGraph()->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+																	{
+																		UE::AnimNext::UncookedOnly::FAnimGraphUtils::RequestVMAutoRecompile(EditorData);
+																	}
+																}
+															}
+														}
+													}
+												}
+											}
+										}
 									}
 								}
 							})

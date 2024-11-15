@@ -24,9 +24,25 @@ class URigVMHost;
 namespace UE::AnimNext::Editor
 {
 
+struct FActionMenuContextData
+{
+	TArray<UObject*> SelectedObjects;
+
+	UEdGraph* Graph = nullptr;
+	const URigVMSchema* RigVMSchema = nullptr;
+	URigVMHost* RigVMHost = nullptr;
+	IRigVMClientHost* RigVMClientHost = nullptr;
+	URigVMController* RigVMController = nullptr;
+	UAnimNextRigVMAssetEditorData* EditorData = nullptr;
+	bool bShowGlobalManifestNodes = true;
+};
+
 class SActionMenu : public SBorder
 {
 public:
+	/** Delegate to retrieve the action list for the graph */
+	DECLARE_DELEGATE_TwoParams(FCollectAllGraphActions, FGraphContextMenuBuilder& /*MenuBuilder*/, const FActionMenuContextData& /*ActionMenuContextData*/);
+
 	/** Delegate for the OnCloseReason event which is always raised when the SActionMenu closes */
 	DECLARE_DELEGATE_ThreeParams(FClosedReason, bool /*bActionExecuted*/, bool /*bContextSensitiveChecked*/, bool /*bGraphPinContext*/);
 
@@ -40,6 +56,7 @@ public:
 	SLATE_ARGUMENT(SGraphEditor::FActionMenuClosed, OnClosedCallback)
 	SLATE_ARGUMENT(bool, AutoExpandActionMenu)
 	SLATE_EVENT(FClosedReason, OnCloseReason)
+	SLATE_EVENT(FCollectAllGraphActions, OnCollectGraphActionsCallback)
 
 	SLATE_END_ARGS()
 
@@ -60,12 +77,8 @@ protected:
 	void CollectAllAnimNextGraphActions(FGraphContextMenuBuilder& MenuBuilder) const;
 	
 private:
-	UEdGraph* Graph = nullptr;
-	const URigVMSchema* RigVMSchema = nullptr;
-	URigVMHost* RigVMHost = nullptr;
-	IRigVMClientHost* RigVMClientHost = nullptr;
-	URigVMController* RigVMController = nullptr;
-	UAnimNextRigVMAssetEditorData* EditorData = nullptr;
+	FActionMenuContextData ContextData;
+
 	bool bAutoExpandActionMenu = false;
 	bool bActionExecuted = false;
 
@@ -74,6 +87,8 @@ private:
 
 	SGraphEditor::FActionMenuClosed OnClosedCallback;
 	FClosedReason OnCloseReasonCallback;
+
+	FCollectAllGraphActions OnCollectGraphActionsCallback;
 
 	TSharedPtr<SGraphActionMenu> GraphActionMenu;
 };

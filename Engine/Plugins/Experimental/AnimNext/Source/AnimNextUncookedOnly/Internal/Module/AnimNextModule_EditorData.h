@@ -46,6 +46,7 @@ class UAnimNextModule_EditorData : public UAnimNextDataInterface_EditorData
 	friend class FAnimationAnimNextEditorTest_GraphTraitOperations;
 	friend class FAnimationAnimNextRuntimeTest_GraphExecute;
 	friend class FAnimationAnimNextRuntimeTest_GraphExecuteLatent;
+	friend class FAnimationAnimNextEditorTest_GraphManifest;
 
 private:
 	// UAnimNextRigVMAssetEditorData interface

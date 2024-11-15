@@ -8,10 +8,10 @@
 #include "RigVMBlueprint.h"
 #include "UncookedOnlyUtils.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
+#include "Entries/AnimNextRigVMAssetEntry.h"
 #include "AnimNextRigVMAssetEditorData.generated.h"
 
 enum class ERigVMGraphNotifType : uint8;
-class UAnimNextRigVMAssetEntry;
 class UAnimNextRigVMAssetEditorData;
 class UAnimNextEdGraph;
 class UAnimNextDataInterfaceEntry;
@@ -42,7 +42,7 @@ namespace UE::AnimNext::Editor
 	class SAddVariablesDialog;
 	class FVariableProxyCustomization;
 	struct FPublicVariablesImpl;
-	class SActionMenu;
+	class FAnimNextAnimGraphEditorModule;
 	class FCallFunctionSharedDataDetails;
 }
 
@@ -180,7 +180,7 @@ protected:
 	friend class UE::AnimNext::Editor::FVariableProxyCustomization;
 	friend class UAnimNextDataInterfaceEntry;
 	friend struct UE::AnimNext::Editor::FPublicVariablesImpl;
-	friend UE::AnimNext::Editor::SActionMenu;
+	friend UE::AnimNext::Editor::FAnimNextAnimGraphEditorModule;
 	friend class UE::AnimNext::Editor::FCallFunctionSharedDataDetails;
 
 	// UObject interface
@@ -195,6 +195,8 @@ protected:
 
 	void HandlePackageDone(const FEndLoadPackageContext& Context);
 	void HandlePackageDone();
+
+	virtual void GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const {}
 
 	// IRigVMClientHost interface
 	virtual FString GetAssetName() const override { return GetName(); }

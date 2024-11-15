@@ -10,7 +10,7 @@
 #include "IWorkspaceEditorModule.h"
 #include "PropertyEditorModule.h"
 #include "TraitStackEditor.h"
-#include "UncookedOnlyUtils.h"
+#include "AnimGraphUncookedOnlyUtils.h"
 #include "Entries/AnimNextAnimationGraphEntry.h"
 #include "Features/IModularFeatures.h"
 #include "Framework/Docking/LayoutExtender.h"
@@ -25,6 +25,14 @@
 #include "Traits/AnimNextCallFunctionSharedDataDetails.h"
 #include "Traits/CallFunction.h"
 #include "WorkflowOrientedApp/WorkflowTabManager.h"
+#include "IWorkspaceEditor.h"
+#include "Graph/AnimGraphEditorSchemaActions.h"
+#include "Graph/AnimNextAnimationGraphSchema.h"
+#include "Common/SActionMenu.h"
+#include "Graph/RigUnit_AnimNextTraitStack.h"
+#include "AnimNextTraitStackUnitNode.h"
+#include "RigVMCore/RigVMFunction.h"
+#include "EditorUtils.h"
 
 #define LOCTEXT_NAMESPACE "FAnimNextAnimGraphEditorModule"
 
@@ -83,6 +91,7 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 
 		IAnimNextEditorModule& AnimNextEditorModule = FModuleManager::LoadModuleChecked<IAnimNextEditorModule>("AnimNextEditor");
 		AnimNextEditorModule.AddWorkspaceSupportedAssetClass(UAnimNextAnimationGraph::StaticClass()->GetClassPathName());
+		CollectMenuActionsDelegateHandle = AnimNextEditorModule.RegisterGraphMenuActionsProvider(IAnimNextEditorModule::FOnCollectGraphMenuActionsDelegate::CreateStatic(CollectContextMenuActions));
 
 		TraitStackEditor = MakeShared<FTraitStackEditor>();
 		IModularFeatures::Get().RegisterModularFeature(ITraitStackEditor::ModularFeatureName, TraitStackEditor.Get());
@@ -120,10 +129,76 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 		IModularFeatures::Get().UnregisterModularFeature(ITraitStackEditor::ModularFeatureName, TraitStackEditor.Get());
 		TraitStackEditor.Reset();
 
+		if (IAnimNextEditorModule* AnimNextEditorModule = FModuleManager::GetModulePtr<IAnimNextEditorModule>("AnimNextEditor"))
+		{
+			AnimNextEditorModule->UnregisterGraphMenuActionsProvider(CollectMenuActionsDelegateHandle);
+		}
+
 		FEdGraphUtilities::UnregisterVisualNodeFactory(AnimNextGraphPanelNodeFactory);
 		
 		FAnimationGraphMenuExtensions::UnregisterMenus();
 	}
+
+	static void CollectContextMenuActions(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& InWorkspaceEditorWeak, FGraphContextMenuBuilder& InContexMenuBuilder, const FActionMenuContextData& ActionMenuContextData)
+	{
+		if (const URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContexMenuBuilder.CurrentGraph))
+		{
+			if (RigVMEdGraph->GetModel()->GetSchemaClass() == UAnimNextAnimationGraphSchema::StaticClass())
+			{
+				TArray<FAnimNextAssetRegistryExports> ManifestExports;
+				UE::AnimNext::UncookedOnly::FAnimGraphUtils::GetExportedManifestNodesFromAssetRegistry(ManifestExports);
+
+				TArray<FAssetData> WorkspaceAssets;
+				if (TSharedPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditor = InWorkspaceEditorWeak.Pin())
+				{
+					WorkspaceEditor->GetAssets(WorkspaceAssets);
+				}
+
+				for (const FAnimNextAssetRegistryExports& ManifestExport : ManifestExports)
+				{
+					for (const FAnimNextAssetRegistryManifestNode& ManifestNodeData : ManifestExport.ManifestNodes)
+					{
+						bool bIncludeManifestNode = ActionMenuContextData.bShowGlobalManifestNodes;
+
+						if (!ActionMenuContextData.bShowGlobalManifestNodes)
+						{
+							if (WorkspaceAssets.Num() > 0)
+							{
+								for (const FAssetData& WorkspaceAsset : WorkspaceAssets)
+								{
+									if (WorkspaceAsset.PackageName != ManifestNodeData.ModelGraph.GetLongPackageName())
+									{
+										continue;
+									}
+									bIncludeManifestNode = true;
+								}
+							}
+						}
+
+						if (bIncludeManifestNode)
+						{
+							InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_AddManifestNode>(ManifestNodeData));
+						}
+					}
+				}
+			}
+		}
+
+		// Add trait stack using a custom RigUnit node class
+		UScriptStruct* Struct = FRigUnit_AnimNextTraitStack::StaticStruct();
+		const FString FunctionName = FString::Printf(TEXT("%s::%s"), *Struct->GetStructCPPName(), *FRigVMStruct::ExecuteName.ToString());
+		const FRigVMFunction* Function = FRigVMRegistry::Get().FindFunction(*FunctionName);
+		if (ensure(Function != nullptr))
+		{
+			if (ActionMenuContextData.RigVMSchema != nullptr && ActionMenuContextData.RigVMSchema->SupportsUnitFunction(ActionMenuContextData.RigVMController, Function))
+			{
+				UE::AnimNext::Editor::FUtils::AddSchemaRigUnitAction(UAnimNextTraitStackUnitNode::StaticClass(), Struct, *Function, InContexMenuBuilder);
+			}
+		}
+	}
+
+	/** Graph context menu collect actions delegate handle */
+	FDelegateHandle CollectMenuActionsDelegateHandle;
 
 	/** Trait stack editor modular feature */
 	TSharedPtr<FTraitStackEditor> TraitStackEditor;
@@ -132,7 +207,7 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 	TSharedPtr<FAnimNextGraphPanelNodeFactory> AnimNextGraphPanelNodeFactory;
 };
 
-}
+} // end namespace
 
 #undef LOCTEXT_NAMESPACE
 

@@ -16,5 +16,9 @@ class UAnimNextUnitNode : public URigVMUnitNode
 	GENERATED_BODY()
 
 public:
-	virtual bool HasNonNativePins() const { return true; }
+	// Override node functions
+	virtual bool HasNonNativePins() const
+	{
+		return true;
+	}
 };

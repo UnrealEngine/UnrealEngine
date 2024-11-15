@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -6,6 +6,7 @@
 
 class UWorkspaceAssetEditor;
 class UWorkspaceSchema;
+class UWorkspace;
 struct FWorkspaceOutlinerItemExport;
 
 namespace UE::Workspace
@@ -35,6 +36,9 @@ public:
 
 	// Open the supplied objects for editing within the workspace editor
 	virtual void OpenObjects(TConstArrayView<UObject*> InObjects) = 0;
+
+	// Get the current set of assets in this workspace editor 
+	virtual void GetAssets(TArray<FAssetData>& OutAssets) const = 0;
 
 	// Close the supplied objects if they are open for editing within the workspace editor
 	virtual void CloseObjects(TConstArrayView<UObject*> InObjects) = 0;
@@ -71,6 +75,9 @@ public:
 
 	// Retrieves the common DetailsView widget
 	virtual TSharedPtr<IDetailsView> GetDetailsView() = 0;
+
+	// Returns the name of the package where the workspace is located
+	virtual FString GetPackageName() const = 0;
 };
 
 }

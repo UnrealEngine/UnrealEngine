@@ -51,6 +51,9 @@
 #include "Variables/VariableOverrideCommands.h"
 #include "Variables/VariableProxyCustomization.h"
 #include "Workspace/AnimNextWorkspaceSchema.h"
+#include "ExternalPackageHelper.h"
+#include "Common/GraphEditorSchemaActions.h"
+#include "EditorUtils.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorModule"
 
@@ -257,6 +260,158 @@ void FAnimNextEditorModule::RemoveWorkspaceSupportedAssetClass(const FTopLevelAs
 	}	
 }
 
+FDelegateHandle FAnimNextEditorModule::RegisterGraphMenuActionsProvider(const FOnCollectGraphMenuActionsDelegate& CollectDelegate)
+{
+	return OnCollectGraphMenuActionsDelegateImpl.Add(CollectDelegate);
+}
+
+void FAnimNextEditorModule::UnregisterGraphMenuActionsProvider(const FDelegateHandle& DelegateHandle)
+{
+	OnCollectGraphMenuActionsDelegateImpl.Remove(DelegateHandle);
+}
+
+void FAnimNextEditorModule::CollectGraphMenuActions(const TWeakPtr<UE::Workspace::IWorkspaceEditor>& WorkspaceEditor, FGraphContextMenuBuilder& InContexMenuBuilder, const FActionMenuContextData& InActionMenuContextData)
+{
+	if (OnCollectGraphMenuActionsDelegateImpl.IsBound())
+	{
+		OnCollectGraphMenuActionsDelegateImpl.Broadcast(WorkspaceEditor, InContexMenuBuilder, InActionMenuContextData);
+	}
+
+	if (const URigVMEdGraph* RigVMEdGraph = Cast<URigVMEdGraph>(InContexMenuBuilder.CurrentGraph))
+	{
+		const URigVMGraph* Graph = RigVMEdGraph->GetModel();
+		check(Graph);
+
+		const IRigVMClientHost* RigVMClientHost = InActionMenuContextData.RigVMClientHost;
+		check(RigVMClientHost);
+		const URigVMHost* RigVMHost = InActionMenuContextData.RigVMHost;
+		check(RigVMHost);
+		URigVMController* RigVMController = InActionMenuContextData.RigVMController;
+		check(RigVMController);
+		const URigVMSchema* RigVMSchema = InActionMenuContextData.RigVMSchema;
+		check(RigVMSchema);
+		const UAnimNextRigVMAssetEditorData* EditorData = InActionMenuContextData.EditorData;
+		check(EditorData);
+
+		for (const FRigVMFunction& Function : FRigVMRegistry::Get().GetFunctions())
+		{
+			if (RigVMSchema == nullptr || !RigVMSchema->SupportsUnitFunction(RigVMController, &Function))
+			{
+				continue;
+			}
+
+			UScriptStruct* Struct = Function.Struct;
+			if (Struct == nullptr)
+			{
+				continue;
+			}
+
+			// skip deprecated units
+			if (Function.Struct->HasMetaData(FRigVMStruct::DeprecatedMetaName))
+			{
+				continue;
+			}
+
+			// skip hidden units
+			if (Function.Struct->HasMetaData(FRigVMStruct::HiddenMetaName))
+			{
+				continue;
+			}
+
+			// Disallow trait stacks to be added here, as it will be added at AnimNextAnimGraph with a custom node class
+			static const UScriptStruct* TraitStackStruct = FindObjectChecked<UScriptStruct>(nullptr, TEXT("/Script/AnimNextAnimGraph.RigUnit_AnimNextTraitStack"));
+			if (Struct && Struct->IsChildOf(TraitStackStruct))
+			{
+				continue;
+			}
+
+			UE::AnimNext::Editor::FUtils::AddSchemaRigUnitAction(URigVMUnitNode::StaticClass(), Struct, Function, InContexMenuBuilder);
+		}
+
+		for (const FRigVMDispatchFactory* Factory : FRigVMRegistry::Get().GetFactories())
+		{
+			if (RigVMSchema == nullptr || !RigVMSchema->SupportsDispatchFactory(RigVMController, Factory))
+			{
+				continue;
+			}
+
+			const FRigVMTemplate* Template = Factory->GetTemplate();
+			if (Template == nullptr)
+			{
+				continue;
+			}
+
+			// skip deprecated factories
+			if (Factory->GetScriptStruct()->HasMetaData(FRigVMStruct::DeprecatedMetaName))
+			{
+				continue;
+			}
+
+			// skip hidden factories
+			if (Factory->GetScriptStruct()->HasMetaData(FRigVMStruct::HiddenMetaName))
+			{
+				continue;
+			}
+
+			FText NodeCategory = FText::FromString(Factory->GetCategory());
+			FText MenuDesc = FText::FromString(Factory->GetNodeTitle(FRigVMTemplateTypeMap()));
+			FText ToolTip = Factory->GetNodeTooltip(FRigVMTemplateTypeMap());
+
+			InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_DispatchFactory>(Template->GetNotation(), NodeCategory, MenuDesc, ToolTip));
+		};
+
+		if (URigVMFunctionLibrary* LocalFunctionLibrary = RigVMClientHost->GetLocalFunctionLibrary())
+		{
+			const FSoftObjectPath LocalLibrarySoftPath = LocalFunctionLibrary->GetFunctionHostObjectPath();
+
+			TArray<URigVMLibraryNode*> Functions = LocalFunctionLibrary->GetFunctions();
+			for (URigVMLibraryNode* FunctionLibraryNode : Functions)
+			{
+				if (LocalFunctionLibrary->IsFunctionPublic(FunctionLibraryNode->GetFName()))	// Public functions will be added when processing asset registry exports
+				{
+					continue;
+				}
+				const FText NodeCategory = FText::FromString(FunctionLibraryNode->GetNodeCategory());
+				const FText MenuDesc = FText::FromString(FunctionLibraryNode->GetName());
+				const FText ToolTip = FunctionLibraryNode->GetToolTipText();
+
+				InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Function>(FunctionLibraryNode, NodeCategory, MenuDesc, ToolTip));
+			}
+		}
+
+		TMap<FAssetData, FRigVMGraphFunctionHeaderArray> FunctionExports;
+		AnimNext::UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::AnimNext::AnimNextPublicGraphFunctionsExportsRegistryTag, FunctionExports);
+		// TODO: Ideally we can filter functions by schema or execute context, but right now we dont expose the schema and function execute contexts are
+		// all FRigVMExecuteContext, rather than the 'most derived' context in the function.
+		//	AnimNext::UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::AnimNext::ControlRigAssetPublicGraphFunctionsExportsRegistryTag, FunctionExports);
+
+		for (const auto& Export : FunctionExports.Array())
+		{
+			for (const FRigVMGraphFunctionHeader& FunctionHeader : Export.Value.Headers)
+			{
+				if (FunctionHeader.LibraryPointer.IsValid())
+				{
+					const FText NodeCategory = FText::FromString(FunctionHeader.Category);
+					const FText MenuDesc = FText::FromString(FunctionHeader.NodeTitle);
+					const FText ToolTip = FunctionHeader.GetTooltip();
+
+					InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Function>(FunctionHeader, NodeCategory, MenuDesc, ToolTip));
+				}
+			}
+		}
+
+		TArray<UAnimNextVariableEntry*> Variables;
+		EditorData->GetAllVariables(Variables);
+		for (UAnimNextVariableEntry* VariableEntry : Variables)
+		{
+			InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableEntry->GetVariableName(), VariableEntry->GetType(), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set));
+			InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableEntry->GetVariableName(), VariableEntry->GetType(), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get));
+		}
+
+		InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_AddComment>());
+	}
+}
+
 void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspaceEditorModule& WorkspaceEditorModule)
 {
 	// --- AnimNextModule ---
@@ -280,13 +435,20 @@ void FAnimNextEditorModule::RegisterWorkspaceDocumentTypes(Workspace::IWorkspace
 	// --- AnimNextEdGraph ---
 	Workspace::FGraphDocumentWidgetArgs GraphArgs;
 	GraphArgs.SpawnLocation = Workspace::WorkspaceTabs::TopMiddleDocumentArea;
-	GraphArgs.OnCreateActionMenu = Workspace::FOnCreateActionMenu::CreateLambda([](const Workspace::FWorkspaceEditorContext& InContext, UEdGraph* InGraph, const FVector2D& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed)
+	GraphArgs.OnCreateActionMenu = Workspace::FOnCreateActionMenu::CreateLambda([this](const Workspace::FWorkspaceEditorContext& InContext, UEdGraph* InGraph, const FVector2D& InNodePosition, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed InOnMenuClosed)
 	{
+		const FString WorkspaceAssetPath = FExternalPackageHelper::GetExternalObjectsPath(InContext.WorkspaceEditor->GetPackageName());
+		TWeakPtr<UE::Workspace::IWorkspaceEditor> WorkspaceEditorWeak = InContext.WorkspaceEditor.ToWeakPtr();
+
 		TSharedRef<SActionMenu> ActionMenu = SNew(SActionMenu, InGraph)
 			.AutoExpandActionMenu(bAutoExpand)
 			.NewNodePosition(InNodePosition)
 			.DraggedFromPins(InDraggedPins)
-			.OnClosedCallback(InOnMenuClosed);
+			.OnClosedCallback(InOnMenuClosed)
+			.OnCollectGraphActionsCallback(SActionMenu::FCollectAllGraphActions::CreateLambda([this, WorkspaceEditorWeak](FGraphContextMenuBuilder& InContexMenuBuilder, const FActionMenuContextData& InActionMenuContextData)
+				{
+					CollectGraphMenuActions(WorkspaceEditorWeak, InContexMenuBuilder, InActionMenuContextData);
+				}));
 
 		TSharedPtr<SWidget> FilterTextBox = StaticCastSharedRef<SWidget>(ActionMenu->GetFilterTextBox());
 		return FActionMenuContent(StaticCastSharedRef<SWidget>(ActionMenu), FilterTextBox);

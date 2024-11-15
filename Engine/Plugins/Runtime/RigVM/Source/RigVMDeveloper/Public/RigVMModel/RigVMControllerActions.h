@@ -72,7 +72,7 @@ struct FRigVMActionKey
 /**
  * The action wrapper is used to extract an action from a serialized key.
  */
-struct FRigVMActionWrapper
+struct RIGVMDEVELOPER_API FRigVMActionWrapper
 {
 public:
 	FRigVMActionWrapper(const FRigVMActionKey& Key);
@@ -112,7 +112,7 @@ struct FRigVMActionNodeContent
  * base implementations.
  */
 USTRUCT()
-struct FRigVMBaseAction
+struct RIGVMDEVELOPER_API FRigVMBaseAction
 {
 	GENERATED_BODY()
 

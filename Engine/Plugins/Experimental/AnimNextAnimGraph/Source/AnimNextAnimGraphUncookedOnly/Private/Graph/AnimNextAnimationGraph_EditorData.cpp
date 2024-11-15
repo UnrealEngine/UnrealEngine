@@ -26,6 +26,7 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/LinkerLoad.h"
 #include "Traits/CallFunction.h"
+#include "Entries/AnimNextRigVMAssetEntry.h"
 
 namespace UE::AnimNext::UncookedOnly::Private
 {
@@ -188,7 +189,7 @@ namespace UE::AnimNext::UncookedOnly::Private
 					return FString();
 				}
 
-				// A regular property pin
+				// A regular property pin or hidden pin
 				return Pin->GetDefaultValue();
 			}
 		}
@@ -455,6 +456,7 @@ namespace UE::AnimNext::UncookedOnly::Private
 void UAnimNextAnimationGraph_EditorData::RecompileVM()
 {
 	using namespace UE::AnimNext::UncookedOnly;
+	using namespace UE::AnimNext::UncookedOnly::Private;
 
 	if (bIsCompiling)
 	{
@@ -547,25 +549,25 @@ void UAnimNextAnimationGraph_EditorData::RecompileVM()
 
 			FRigVMPinInfoArray LatentPins;
 			TMap<FName, URigVMPin*> LatentPinMapping;
-			TArray<Private::FTraitGraph> TraitGraphs;
+			TArray<FTraitGraph> TraitGraphs;
 
 			// Build entry points and extract their required latent pins
 			for(const URigVMGraph* AnimGraph : AnimGraphs)
 			{
 				// Gather our trait stacks
-				Private::FTraitGraph& TraitGraph = TraitGraphs.Add_GetRef(Private::CollectGraphInfo(AnimationGraph, AnimGraph, TempController->GetControllerForGraph(AnimGraph)));
+				FTraitGraph& TraitGraph = TraitGraphs.Add_GetRef(CollectGraphInfo(AnimationGraph, AnimGraph, TempController->GetControllerForGraph(AnimGraph)));
 				check(!TraitGraph.TraitStackNodes.IsEmpty());
 
 				FAnimNextGraphEntryPoint& EntryPoint = AnimationGraph->EntryPoints.AddDefaulted_GetRef();
 				EntryPoint.EntryPointName = TraitGraph.EntryPoint;
 
 				// Extract latent pins for this graph
-				Private::CollectLatentPins(TraitGraph.TraitStackNodes, LatentPins, LatentPinMapping);
+				CollectLatentPins(TraitGraph.TraitStackNodes, LatentPins, LatentPinMapping);
 
 				// Iterate over every trait stack and register our node templates
-				for (Private::FTraitStackMapping& NodeMapping : TraitGraph.TraitStackNodes)
+				for (FTraitStackMapping& NodeMapping : TraitGraph.TraitStackNodes)
 				{
-					NodeMapping.TraitStackNodeHandle = Private::RegisterTraitNodeTemplate(TraitWriter, NodeMapping.DecoratorStackNode);
+					NodeMapping.TraitStackNodeHandle = RegisterTraitNodeTemplate(TraitWriter, NodeMapping.DecoratorStackNode);
 				}
 
 				// Find our root node handle, if we have any stack nodes, the first one is our root stack
@@ -582,7 +584,7 @@ void UAnimNextAnimationGraph_EditorData::RecompileVM()
 			}
 
 			// Remove our old root nodes
-			for (Private::FTraitGraph& TraitGraph : TraitGraphs)
+			for (FTraitGraph& TraitGraph : TraitGraphs)
 			{
 				URigVMController* GraphController = TempController->GetControllerForGraph(TraitGraph.RootNode->GetGraph());
 				GraphController->RemoveNode(TraitGraph.RootNode, false, false);
@@ -591,7 +593,7 @@ void UAnimNextAnimationGraph_EditorData::RecompileVM()
 			if(LatentPins.Num() > 0)
 			{
 				// We need a unique method name to match our unique argument list
-				AnimationGraph->ExecuteDefinition = Private::GetGraphEvaluatorExecuteMethod(LatentPins);
+				AnimationGraph->ExecuteDefinition = GetGraphEvaluatorExecuteMethod(LatentPins);
 
 				// Add our runtime shim root node
 				URigVMUnitNode* TempShimRootNode = TempController->AddUnitNode(FRigUnit_AnimNextShimRoot::StaticStruct(), FRigUnit_AnimNextShimRoot::EventName, FVector2D::ZeroVector, FString(), false);
@@ -616,11 +618,11 @@ void UAnimNextAnimationGraph_EditorData::RecompileVM()
 			// Write our node shared data
 			TraitWriter.BeginNodeWriting();
 
-			for(Private::FTraitGraph& TraitGraph : TraitGraphs)
+			for(FTraitGraph& TraitGraph : TraitGraphs)
 			{
-				for (const Private::FTraitStackMapping& NodeMapping : TraitGraph.TraitStackNodes)
+				for (const FTraitStackMapping& NodeMapping : TraitGraph.TraitStackNodes)
 				{
-					Private::WriteTraitProperties(TraitWriter, NodeMapping, TraitGraph.TraitStackNodes);
+					WriteTraitProperties(TraitWriter, NodeMapping, TraitGraph.TraitStackNodes);
 				}
 			}
 
@@ -943,4 +945,9 @@ void UAnimNextAnimationGraph_EditorData::GetProgrammaticGraphs(const FRigVMCompi
 			OutGraphs.Add(WrapperGraph);
 		}
 	}
+}
+
+void UAnimNextAnimationGraph_EditorData::GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const
+{
+	UE::AnimNext::UncookedOnly::FAnimGraphUtils::GetAssetManifestNodesRegistryExports(this, OutExports);
 }

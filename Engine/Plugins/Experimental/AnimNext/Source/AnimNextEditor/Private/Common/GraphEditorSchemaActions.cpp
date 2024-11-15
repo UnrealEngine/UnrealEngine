@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "GraphEditorSchemaActions.h"
+#include "Common/GraphEditorSchemaActions.h"
 #include "EditorUtils.h"
 #include "AnimNextEdGraph.h"
 #include "AnimNextEdGraphNode.h"
@@ -14,8 +14,25 @@
 #include "GraphEditor.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Application/SlateApplication.h"
+#include "AnimNextUnitNode.h"
+#include "Editor/RigVMEditorStyle.h"
+
 
 #define LOCTEXT_NAMESPACE "AnimNextSchemaActions"
+
+// *** Base Schema Action ***
+
+const FSlateBrush* FAnimNextSchemaAction::GetIconBrush() const
+{
+	return FRigVMEditorStyle::Get().GetBrush("RigVM.Unit");
+}
+
+const FLinearColor& FAnimNextSchemaAction::GetIconColor() const
+{
+	return FLinearColor::White;
+}
+
+// *** Rig Unit ***
 
 UEdGraphNode* FAnimNextSchemaAction_RigUnit::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2D Location, bool bSelectNewNode)
 {
@@ -39,14 +56,14 @@ UEdGraphNode* FAnimNextSchemaAction_RigUnit::PerformAction(UEdGraph* ParentGraph
 		FRigVMUnitNodeCreatedContext& UnitNodeCreatedContext = Controller->GetUnitNodeCreatedContext();
 		FRigVMUnitNodeCreatedContext::FScope ReasonScope(UnitNodeCreatedContext, ERigVMNodeCreatedReason::NodeSpawner);
 
-		if (URigVMUnitNode* ModelNode = Controller->AddUnitNode(StructTemplate, FRigVMStruct::ExecuteName, Location, Name.ToString(), true, false))
+		if (URigVMUnitNode* ModelNode = Controller->AddUnitNode(StructTemplate, NodeClass, FRigVMStruct::ExecuteName, Location, Name.ToString(), true, false))
 		{
 			NewNode = Cast<URigVMEdGraphNode>(EdGraph->FindNodeForModelNodeName(ModelNode->GetFName()));
 			check(NewNode);
 
 			if (NewNode)
 			{
-				if(FromPin)
+				if (FromPin)
 				{
 					NewNode->AutowireNewNode(FromPin);
 				}
@@ -71,13 +88,19 @@ UEdGraphNode* FAnimNextSchemaAction_RigUnit::PerformAction(UEdGraph* ParentGraph
 			}
 		}
 #endif
-		
+
 		Controller->CloseUndoBracket();
 	}
 
 	return NewNode;
 }
 
+// *** Dispatch Factory ***
+
+const FSlateBrush* FAnimNextSchemaAction_DispatchFactory::GetIconBrush() const
+{
+	return FRigVMEditorStyle::Get().GetBrush("RigVM.Template");
+}
 
 UEdGraphNode* FAnimNextSchemaAction_DispatchFactory::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2D Location, bool bSelectNewNode)
 {
@@ -139,6 +162,8 @@ UEdGraphNode* FAnimNextSchemaAction_DispatchFactory::PerformAction(UEdGraph* Par
 	return NewNode;
 }
 
+// *** Variable ***
+
 FAnimNextSchemaAction_Variable::FAnimNextSchemaAction_Variable(FName InName, const FAnimNextParamType& InType, const EVariableAccessorChoice InVariableAccessorChoice)
 	: Name(InName)
 	, VariableAccessorChoice(InVariableAccessorChoice)
@@ -176,6 +201,16 @@ FAnimNextSchemaAction_Variable::FAnimNextSchemaAction_Variable(FName InName, con
 
 	FEdGraphPinType PinType = UE::AnimNext::UncookedOnly::FUtils::GetPinTypeFromParamType(InType);
 	VariableColor = GetDefault<UEdGraphSchema_K2>()->GetPinTypeColor(PinType);
+}
+
+const FSlateBrush* FAnimNextSchemaAction_Variable::GetIconBrush() const
+{
+	return  FAppStyle::GetBrush(TEXT("Kismet.VariableList.TypeIcon"));
+}
+
+const FLinearColor& FAnimNextSchemaAction_Variable::GetIconColor() const
+{
+	return VariableColor;
 }
 
 UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2D Location, bool bSelectNewNode)
@@ -282,6 +317,8 @@ UEdGraphNode* FAnimNextSchemaAction_Variable::PerformAction(UEdGraph* ParentGrap
 	}
 }
 
+// *** Add Comment ***
+
 FAnimNextSchemaAction_AddComment::FAnimNextSchemaAction_AddComment()
 	: FAnimNextSchemaAction(FText(), LOCTEXT("AddComment", "Add Comment..."), LOCTEXT("AddCommentTooltip", "Create a resizable comment box."))
 {
@@ -303,6 +340,11 @@ UEdGraphNode* FAnimNextSchemaAction_AddComment::PerformAction(UEdGraph* ParentGr
 	}
 
 	return FEdGraphSchemaAction_NewNode::SpawnNodeFromTemplate<UEdGraphNode_Comment>(ParentGraph, CommentTemplate, SpawnLocation, bSelectNewNode);
+}
+
+const FSlateBrush* FAnimNextSchemaAction_AddComment::GetIconBrush() const
+{
+	return FAppStyle::Get().GetBrush("Icons.Comment");
 }
 
 // *** Graph Function ***

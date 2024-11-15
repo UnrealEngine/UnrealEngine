@@ -2,7 +2,10 @@
 
 #include "AnimNextController.h"
 
-#include "AnimNextUnitNode.h"
+#include "AnimNextControllerActions.h"
+#include "RigVMPythonUtils.h"
+#include "AnimGraphUncookedOnlyUtils.h"
+#include "AnimNextTraitStackUnitNode.h"
 #include "Graph/RigDecorator_AnimNextCppTrait.h"
 #include "Param/ParamType.h"
 #include "RigVMModel/RigVMControllerActions.h"
@@ -237,4 +240,168 @@ URigVMUnitNode* UAnimNextController::AddUnitNodeWithPins(UScriptStruct* InScript
 	}
 
 	return Node;
+}
+
+bool UAnimNextController::AddNodeToManifest(URigVMNode* InModelNode, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!IsTransacting() && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	if (!ensure(InModelNode != nullptr))
+	{
+		return false;
+	}
+
+	UAnimNextTraitStackUnitNode* AnimNextUnitNode = Cast<UAnimNextTraitStackUnitNode>(InModelNode);
+	if (AnimNextUnitNode == nullptr)
+	{
+		return false;
+	}
+
+	if (!ensure(UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(InModelNode) == false))
+	{
+		return false;
+	}
+
+	const URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	// Avoid multiple VM recompilations for internal operations
+	FRigVMControllerCompileBracketScope CompileScope(this);
+
+	FAnimNextManifestAction Action;
+	if (bSetupUndoRedo)
+	{
+		Action = FAnimNextManifestAction(this, InModelNode, true);
+		Action.SetTitle(FString::Printf(TEXT("Add Node to Manifest")));
+		GetActionStack()->BeginAction(Action);
+	}
+
+	AnimNextUnitNode->SetManifestState(true);
+
+	if (bSetupUndoRedo)
+	{
+		GetActionStack()->EndAction(Action);
+	}
+
+	if (bPrintPythonCommand)
+	{
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+		const FString NodePath = GetSchema()->GetSanitizedPinPath(InModelNode->GetNodePath());
+
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
+			FString::Printf(TEXT("blueprint.get_controller_by_name('%s').add_node_to_manifest_by_name('%s')"),
+				*GraphName,
+				*NodePath));
+	}
+
+	return true;
+}
+
+bool UAnimNextController::AddNodeToManifestByName(const FName& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!IsTransacting() && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	URigVMNode* Node = Graph->FindNodeByName(InNodeName);
+	return AddNodeToManifest(Node, bSetupUndoRedo, bPrintPythonCommand);
+}
+
+bool UAnimNextController::RemoveNodeFromManifest(URigVMNode* InModelNode, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!IsTransacting() && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	if (!ensure(InModelNode != nullptr))
+	{
+		return false;
+	}
+
+	UAnimNextTraitStackUnitNode* AnimNextUnitNode = Cast<UAnimNextTraitStackUnitNode>(InModelNode);
+	if (AnimNextUnitNode == nullptr)
+	{
+		return false;
+	}
+
+	if (!ensure(UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(InModelNode)))
+	{
+		return false;
+	}
+
+	const URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	// Avoid multiple VM recompilations for internal operations
+	FRigVMControllerCompileBracketScope CompileScope(this);
+
+	FAnimNextManifestAction Action;
+	if (bSetupUndoRedo)
+	{
+		Action = FAnimNextManifestAction(this, AnimNextUnitNode, false);
+		Action.SetTitle(FString::Printf(TEXT("Remove Node from Manifest")));
+		GetActionStack()->BeginAction(Action);
+	}
+
+	AnimNextUnitNode->SetManifestState(false);
+
+	if (bSetupUndoRedo)
+	{
+		GetActionStack()->EndAction(Action);
+	}
+
+	if (bPrintPythonCommand)
+	{
+		const FString GraphName = GetSchema()->GetSanitizedGraphName(GetGraph()->GetGraphName());
+		const FString NodePath = GetSchema()->GetSanitizedPinPath(InModelNode->GetNodePath());
+
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
+			FString::Printf(TEXT("blueprint.get_controller_by_name('%s').remove_node_from_manifest_by_name('%s')"),
+				*GraphName,
+				*NodePath));
+	}
+
+	return true;
+}
+
+bool UAnimNextController::RemoveNodeFromManifestByName(const FName& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!IsTransacting() && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	URigVMNode* Node = Graph->FindNodeByName(InNodeName);
+	return RemoveNodeFromManifest(Node, bSetupUndoRedo, bPrintPythonCommand);
 }

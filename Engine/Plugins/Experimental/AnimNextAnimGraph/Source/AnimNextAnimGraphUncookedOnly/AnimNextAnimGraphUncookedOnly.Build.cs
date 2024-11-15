@@ -31,6 +31,8 @@ namespace UnrealBuildTool.Rules
 						"UnrealEd",
 						"BlueprintGraph",
 						"WorkspaceEditor",
+						"AnimNextEditor",
+						"RigVMEditor",
 					}
 				);
 			}

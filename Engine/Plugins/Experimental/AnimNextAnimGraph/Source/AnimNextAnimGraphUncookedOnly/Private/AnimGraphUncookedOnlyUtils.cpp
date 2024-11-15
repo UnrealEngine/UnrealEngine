@@ -1,16 +1,22 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimGraphUncookedOnlyUtils.h"
 
 #include "AnimNextEdGraphNode.h"
 #include "Graph/RigUnit_AnimNextGraphRoot.h"
 #include "Graph/RigUnit_AnimNextTraitStack.h"
-#include "RigVMModel/RigVMController.h"	
+#include "AnimNextController.h"
+#include "TraitCore/TraitRegistry.h"
+#include "UncookedOnlyUtils.h"
+#include "AnimNextRigVMAssetEditorData.h"
+#include "Graph/AnimNextAnimationGraph_EditorData.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "AnimNextTraitStackUnitNode.h"
 
 namespace UE::AnimNext::UncookedOnly
 {
 
-bool FAnimGraphUtils::IsTraitStackNode(URigVMNode* InModelNode)
+bool FAnimGraphUtils::IsTraitStackNode(const URigVMNode* InModelNode)
 {
 	if (const URigVMUnitNode* VMNode = Cast<URigVMUnitNode>(InModelNode))
 	{
@@ -48,4 +54,86 @@ void FAnimGraphUtils::SetupAnimGraph(const FName EntryName, URigVMController* In
 	InController->SetPinDefaultValue(EntryPointPin->GetPinPath(), EntryName.ToString(), true, bSetupUndoRedo);
 }
 
+void FAnimGraphUtils::GetAssetManifestNodesRegistryExports(const UAnimNextRigVMAssetEditorData* InEditorData, FAnimNextAssetRegistryExports& OutExports)
+{
+	if (const UAnimNextAnimationGraph_EditorData* EditorData = Cast<UAnimNextAnimationGraph_EditorData>(InEditorData))
+	{
+		TArray<UAnimNextEdGraphNode*> AllNodes;
+		EditorData->GetAllNodesOfClass(AllNodes);
+
+		OutExports.ManifestNodes.Reset();
+		OutExports.ManifestNodes.Reserve(AllNodes.Num());
+
+		for (const UAnimNextEdGraphNode* EdNode : AllNodes)
+		{
+			if (const URigVMNode* ModelNode = EdNode->GetModelNode())
+			{
+				if (UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(ModelNode))
+				{
+					const UPackage* Package = EditorData->GetOuter()->GetPackage();
+					FString PackageName;
+					Package->GetName().Split(FString(TEXT("/")), nullptr, &PackageName, ESearchCase::IgnoreCase, ESearchDir::FromEnd);
+
+					OutExports.ManifestNodes.Add(FAnimNextAssetRegistryManifestNode(
+						ModelNode->GetGraph(),
+						*ModelNode->GetName(),
+						PackageName, // for now we set the package as category
+						EdNode->GetNodeTitle(ENodeTitleType::MenuTitle).ToString(),
+						ModelNode->GetToolTipText().ToString()));
+				}
+			}
+		}
+	}
 }
+
+bool FAnimGraphUtils::GetExportedManifestNodesFromAssetRegistry(TArray<FAnimNextAssetRegistryExports>& OutExports)
+{
+	TArray<FAssetData> AssetData;
+	IAssetRegistry::GetChecked().GetAssetsByTags({ UE::AnimNext::ExportsAnimNextAssetRegistryTag }, AssetData);
+
+	for (const FAssetData& Asset : AssetData)
+	{
+		const FString TagValue = Asset.GetTagValueRef<FString>(UE::AnimNext::ExportsAnimNextAssetRegistryTag);
+		FAnimNextAssetRegistryExports AssetExports;
+		if (FAnimNextAssetRegistryExports::StaticStruct()->ImportText(*TagValue, &AssetExports, nullptr, PPF_None, nullptr, FAnimNextAssetRegistryExports::StaticStruct()->GetName()) != nullptr)
+		{
+			if (AssetExports.ManifestNodes.Num() > 0)
+			{
+				OutExports.Add(MoveTemp(AssetExports));
+			}
+		}
+	}
+
+	return OutExports.Num() > 0;
+}
+
+bool FAnimGraphUtils::IsExposedToManifest(const URigVMNode* InModelNode)
+{
+	bool bIsExposedToManifest = false;
+
+	if (InModelNode != nullptr)
+	{
+		const UAnimNextTraitStackUnitNode* AnimNextUnitNode = Cast<UAnimNextTraitStackUnitNode>(InModelNode);
+		if (AnimNextUnitNode != nullptr)
+		{
+			bIsExposedToManifest = AnimNextUnitNode->IsExposedToManifest();
+		}
+	}
+
+	return bIsExposedToManifest;
+}
+
+bool FAnimGraphUtils::RequestVMAutoRecompile(UAnimNextRigVMAssetEditorData* EditorData)
+{
+	if (EditorData)
+	{
+		if (IRigVMClientHost* ClientHost = CastChecked<IRigVMClientHost>(EditorData))
+		{
+			ClientHost->RequestAutoVMRecompilation();
+			return true;
+		}
+	}
+	return false;
+}
+
+} // end namespace

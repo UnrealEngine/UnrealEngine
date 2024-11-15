@@ -30,7 +30,7 @@ namespace UE::AnimNext::Editor
 	class SVariablesOutlinerValue;
 	class FVariableProxyCustomization;
 	struct FPublicVariablesImpl;
-	class SActionMenu;
+	class FAnimNextEditorModule;
 }
 
 namespace UE::AnimNext::Tests
@@ -69,7 +69,7 @@ class UAnimNextVariableEntry : public UAnimNextRigVMAssetEntry, public IAnimNext
 	friend struct UE::AnimNext::UncookedOnly::FUtils;
 	friend class UE::AnimNext::Editor::FVariableProxyCustomization;
 	friend struct UE::AnimNext::Editor::FPublicVariablesImpl;
-	friend class UE::AnimNext::Editor::SActionMenu;
+	friend class UE::AnimNext::Editor::FAnimNextEditorModule;
 
 	UAnimNextVariableEntry();
 

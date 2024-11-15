@@ -96,6 +96,7 @@ private:
 	// IWorkspaceEditor interface
 	virtual void OpenAssets(TConstArrayView<FAssetData> InAssets) override;
 	virtual void OpenObjects(TConstArrayView<UObject*> InObjects) override;
+	virtual void GetAssets(TArray<FAssetData>& OutAssets) const override;
 	virtual void CloseObjects(TConstArrayView<UObject*> InObjects) override;
 	virtual void SetDetailsObjects(const TArray<UObject*>& InObjects) override;
 	virtual void RefreshDetails() override;
@@ -107,6 +108,7 @@ private:
 	virtual const TObjectPtr<UObject> GetFocussedAssetOfClass(const TObjectPtr<UClass> AssetClass) const override;
 	virtual FOnFocussedAssetChanged& OnFocussedAssetChanged() override;
 	virtual TSharedPtr<IDetailsView> GetDetailsView() override;
+	virtual FString GetPackageName() const override;
 
 	void HandleOutlinerSelectionChanged(TConstArrayView<FWorkspaceOutlinerItemExport> InExports);
 

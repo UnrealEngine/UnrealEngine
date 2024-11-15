@@ -331,6 +331,17 @@ void FWorkspaceEditor::OpenObjects(TConstArrayView<UObject*> InObjects)
 	}
 }
 
+void FWorkspaceEditor::GetAssets(TArray<FAssetData>& OutAssets) const
+{
+	FWorkspaceAssetRegistryExports Exports;
+	FWorkspaceEditorModule::GetExportedAssetsForWorkspace(FAssetData(Workspace), Exports);
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+	for (const FWorkspaceAssetRegistryExportEntry& Entry : Exports.Assets)
+	{
+		OutAssets.Add(AssetRegistry.GetAssetByObjectPath(Entry.Asset));
+	}
+}
+
 void FWorkspaceEditor::CloseObjects(TConstArrayView<UObject*> InObjects)
 {
 	if(InObjects.Num() > 0)
@@ -454,6 +465,11 @@ FOnFocussedAssetChanged& FWorkspaceEditor::OnFocussedAssetChanged()
 TSharedPtr<IDetailsView> FWorkspaceEditor::GetDetailsView()
 {
 	return DetailsView;
+}
+
+FString FWorkspaceEditor::GetPackageName() const
+{
+	return Workspace->GetPackage()->GetName();
 }
 
 void FWorkspaceEditor::BindCommands()

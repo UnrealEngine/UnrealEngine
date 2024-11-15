@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -16,6 +16,7 @@ class FAnimationAnimNextRuntimeTest_GraphExecuteLatent;
 namespace UE::AnimNext::UncookedOnly
 {
 	struct FUtils;
+	struct FAnimGraphUtils;
 }
 
 namespace UE::AnimNext::Editor
@@ -49,12 +50,14 @@ class ANIMNEXTANIMGRAPHUNCOOKEDONLY_API UAnimNextAnimationGraph_EditorData : pub
 	friend struct UE::AnimNext::Editor::FUtils;
 	friend class UE::AnimNext::Editor::FModuleEditor;
 	friend class UE::AnimNext::Editor::SAnimNextGraphView;
+	friend struct UE::AnimNext::UncookedOnly::FAnimGraphUtils;
 	friend struct FAnimNextGraphSchemaAction_RigUnit;
 	friend struct FAnimNextGraphSchemaAction_DispatchFactory;
 	friend class FAnimationAnimNextEditorTest_GraphAddTrait;
 	friend class FAnimationAnimNextEditorTest_GraphTraitOperations;
 	friend class FAnimationAnimNextRuntimeTest_GraphExecute;
 	friend class FAnimationAnimNextRuntimeTest_GraphExecuteLatent;
+	friend class FAnimationAnimNextEditorTest_GraphManifest;
 
 public:
 	/** Adds an animation graph to this asset */
@@ -72,4 +75,7 @@ protected:
 	virtual TSubclassOf<UAssetUserData> GetAssetUserDataClass() const override;
 	virtual void InitializeAssetUserData() override;
 	virtual void GetProgrammaticGraphs(const FRigVMCompileSettings& InSettings, TArray<URigVMGraph*>& OutGraphs) override;
+
+	// Super overrides
+	virtual void GetAnimNextAssetRegistryTags(FAssetRegistryTagsContext& Context, FAnimNextAssetRegistryExports& OutExports) const override;
 };

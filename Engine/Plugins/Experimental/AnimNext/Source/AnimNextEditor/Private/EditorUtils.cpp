@@ -15,6 +15,7 @@
 #include "String/ParseTokens.h"
 #include "Variables/IVariableBindingType.h"
 #include "Widgets/SNullWidget.h"
+#include "Common/GraphEditorSchemaActions.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorUtils"
 
@@ -359,6 +360,39 @@ bool FUtils::IsValidParameterName(const FName InName, FText& OutErrorText)
 	return true;
 }
 
+bool FUtils::AddSchemaRigUnitAction(const TSubclassOf<URigVMUnitNode>& UnitNodeClass, UScriptStruct* Struct, const FRigVMFunction& Function, FGraphContextMenuBuilder& InContexMenuBuilder)
+{
+	FString CategoryMetadata, DisplayNameMetadata, MenuDescSuffixMetadata;
+	UE::AnimNext::Editor::FUtils::GetRigUnitStructMetadata(Struct, CategoryMetadata, DisplayNameMetadata, MenuDescSuffixMetadata);
+	if (DisplayNameMetadata.IsEmpty())
+	{
+		DisplayNameMetadata = Function.GetMethodName().ToString();
+	}
+	if (!MenuDescSuffixMetadata.IsEmpty())
+	{
+		MenuDescSuffixMetadata = TEXT(" ") + MenuDescSuffixMetadata;
+	}
+	const FText NodeCategory = FText::FromString(CategoryMetadata);
+	const FText MenuDesc = FText::FromString(DisplayNameMetadata + MenuDescSuffixMetadata);
+	const FText ToolTip = Struct->GetToolTipText();
+
+	if (MenuDesc.IsEmpty())
+	{
+		return false;
+	}
+
+	InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_RigUnit>(UnitNodeClass, Struct, NodeCategory, MenuDesc, ToolTip));
+	return true;
 }
+
+void FUtils::GetRigUnitStructMetadata(const UScriptStruct* Struct, FString& OutCategoryMetadata, FString& OutDisplayNameMetadata, FString& OutMenuDescSuffixMetadata)
+{
+	check(Struct);
+	Struct->GetStringMetaDataHierarchical(FRigVMStruct::CategoryMetaName, &OutCategoryMetadata);
+	Struct->GetStringMetaDataHierarchical(FRigVMStruct::DisplayNameMetaName, &OutDisplayNameMetadata);
+	Struct->GetStringMetaDataHierarchical(FRigVMStruct::MenuDescSuffixMetaName, &OutMenuDescSuffixMetadata);
+}
+
+} // end namespace
 
 #undef LOCTEXT_NAMESPACE

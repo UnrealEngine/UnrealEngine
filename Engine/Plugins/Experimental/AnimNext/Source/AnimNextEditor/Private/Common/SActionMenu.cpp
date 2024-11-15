@@ -1,8 +1,8 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "SActionMenu.h"
+#include "Common/SActionMenu.h"
 
-#include "GraphEditorSchemaActions.h"
+#include "Common/GraphEditorSchemaActions.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IDocumentation.h"
 #include "SSubobjectEditor.h"
@@ -29,140 +29,14 @@ namespace UE::AnimNext::Editor
 void SActionMenu::CollectAllAnimNextGraphActions(FGraphContextMenuBuilder& MenuBuilder) const
 {
 	// Disable reporting as the schema's SupportsX functions will output errors
-	RigVMController->EnableReporting(false);
+	ContextData.RigVMController->EnableReporting(false);
 
-	for(const FRigVMFunction& Function : FRigVMRegistry::Get().GetFunctions())
+	if (OnCollectGraphActionsCallback.IsBound())
 	{
-		if (RigVMSchema == nullptr || !RigVMSchema->SupportsUnitFunction(RigVMController, &Function))
-		{
-			continue;
-		}
-
-		UScriptStruct* Struct = Function.Struct;
-		if (Struct == nullptr)
-		{
-			continue;
-		}
-
-		// skip deprecated units
-		if(Function.Struct->HasMetaData(FRigVMStruct::DeprecatedMetaName))
-		{
-			continue;
-		}
-
-		// skip hidden units
-		if(Function.Struct->HasMetaData(FRigVMStruct::HiddenMetaName))
-		{
-			continue;
-		}
-
-		FString CategoryMetadata, DisplayNameMetadata, MenuDescSuffixMetadata;
-		Struct->GetStringMetaDataHierarchical(FRigVMStruct::CategoryMetaName, &CategoryMetadata);
-		Struct->GetStringMetaDataHierarchical(FRigVMStruct::DisplayNameMetaName, &DisplayNameMetadata);
-		if(DisplayNameMetadata.IsEmpty())
-		{
-			DisplayNameMetadata = Function.GetMethodName().ToString();
-		}
-		Struct->GetStringMetaDataHierarchical(FRigVMStruct::MenuDescSuffixMetaName, &MenuDescSuffixMetadata);
-		if (!MenuDescSuffixMetadata.IsEmpty())
-		{
-			MenuDescSuffixMetadata = TEXT(" ") + MenuDescSuffixMetadata;
-		}
-		const FText NodeCategory = FText::FromString(CategoryMetadata);
-		const FText MenuDesc = FText::FromString(DisplayNameMetadata + MenuDescSuffixMetadata);
-		const FText ToolTip = Struct->GetToolTipText();
-
-		if (MenuDesc.IsEmpty())
-		{
-			continue;
-		}
-
-		MenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_RigUnit>(Struct, NodeCategory, MenuDesc, ToolTip));
+		OnCollectGraphActionsCallback.Execute(MenuBuilder, ContextData);
 	}
 
-	for (const FRigVMDispatchFactory* Factory : FRigVMRegistry::Get().GetFactories())
-	{
-		if (RigVMSchema == nullptr || !RigVMSchema->SupportsDispatchFactory(RigVMController, Factory))
-		{
-			continue;
-		}
-
-		const FRigVMTemplate* Template = Factory->GetTemplate();
-		if (Template == nullptr)
-		{
-			continue;
-		}
-
-		// skip deprecated factories
-		if(Factory->GetScriptStruct()->HasMetaData(FRigVMStruct::DeprecatedMetaName))
-		{
-			continue;
-		}
-
-		// skip hidden factories
-		if(Factory->GetScriptStruct()->HasMetaData(FRigVMStruct::HiddenMetaName))
-		{
-			continue;
-		}
-
-		FText NodeCategory = FText::FromString(Factory->GetCategory());
-		FText MenuDesc = FText::FromString(Factory->GetNodeTitle(FRigVMTemplateTypeMap()));
-		FText ToolTip = Factory->GetNodeTooltip(FRigVMTemplateTypeMap());
-
-		MenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_DispatchFactory>(Template->GetNotation(), NodeCategory, MenuDesc, ToolTip));
-	};
-
-	if (URigVMFunctionLibrary* LocalFunctionLibrary = RigVMClientHost->GetLocalFunctionLibrary())
-	{
-		const FSoftObjectPath LocalLibrarySoftPath = LocalFunctionLibrary->GetFunctionHostObjectPath();
-
-		TArray<URigVMLibraryNode*> Functions = LocalFunctionLibrary->GetFunctions();
-		for (URigVMLibraryNode* FunctionLibraryNode : Functions)
-		{
-			if (LocalFunctionLibrary->IsFunctionPublic(FunctionLibraryNode->GetFName()))	// Public functions will be added when processing asset registry exports
-			{
-				continue;
-			}
-			const FText NodeCategory = FText::FromString(FunctionLibraryNode->GetNodeCategory());
-			const FText MenuDesc = FText::FromString(FunctionLibraryNode->GetName());
-			const FText ToolTip = FunctionLibraryNode->GetToolTipText();
-
-			MenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Function>(FunctionLibraryNode, NodeCategory, MenuDesc, ToolTip));
-		}
-	}
-
-	TMap<FAssetData, FRigVMGraphFunctionHeaderArray> FunctionExports;
-	AnimNext::UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::AnimNext::AnimNextPublicGraphFunctionsExportsRegistryTag, FunctionExports);
-	// TODO: Ideally we can filter functions by schema or execute context, but right now we dont expose the schema and function execute contexts are
-	// all FRigVMExecuteContext, rather than the 'most derived' context in the function.
-//	AnimNext::UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::AnimNext::ControlRigAssetPublicGraphFunctionsExportsRegistryTag, FunctionExports);
-
-	for (const auto& Export : FunctionExports.Array())
-	{
-		for (const FRigVMGraphFunctionHeader& FunctionHeader : Export.Value.Headers)
-		{
-			if (FunctionHeader.LibraryPointer.IsValid())
-			{
-				const FText NodeCategory = FText::FromString(FunctionHeader.Category);
-				const FText MenuDesc = FText::FromString(FunctionHeader.NodeTitle);
-				const FText ToolTip = FunctionHeader.GetTooltip();
-
-				MenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Function>(FunctionHeader, NodeCategory, MenuDesc, ToolTip));
-			}
-		}
-	}
-
-	TArray<UAnimNextVariableEntry*> Variables;
-	EditorData->GetAllVariables(Variables);
-	for(UAnimNextVariableEntry* VariableEntry : Variables)
-	{
-		MenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableEntry->GetVariableName(), VariableEntry->GetType(), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Set));
-		MenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_Variable>(VariableEntry->GetVariableName(), VariableEntry->GetType(), FAnimNextSchemaAction_Variable::EVariableAccessorChoice::Get));
-	}
-
-	MenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_AddComment>());
-
-	RigVMController->EnableReporting(true);
+	ContextData.RigVMController->EnableReporting(true);
 }
 
 SActionMenu::~SActionMenu()
@@ -175,23 +49,24 @@ void SActionMenu::Construct(const FArguments& InArgs, UEdGraph* InGraph)
 {
 	check(InGraph);
 
-	Graph = InGraph;
+	ContextData.Graph = InGraph;
 	DraggedFromPins = InArgs._DraggedFromPins;
 	NewNodePosition = InArgs._NewNodePosition;
 	OnClosedCallback = InArgs._OnClosedCallback;
+	OnCollectGraphActionsCallback = InArgs._OnCollectGraphActionsCallback;
 	bAutoExpandActionMenu = InArgs._AutoExpandActionMenu;
 	OnCloseReasonCallback = InArgs._OnCloseReason;
 
-	RigVMClientHost = Graph->GetImplementingOuter<IRigVMClientHost>();
-	check(RigVMClientHost);
-	RigVMHost = Graph->GetTypedOuter<URigVMHost>();
-	check(RigVMHost);
-	RigVMController = RigVMClientHost->GetRigVMClient()->GetController(Graph);
-	check(RigVMController);
-	RigVMSchema = RigVMController->GetGraph()->GetSchema();
-	check(RigVMSchema);
-	EditorData = Graph->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
-	check(EditorData);
+	ContextData.RigVMClientHost = ContextData.Graph->GetImplementingOuter<IRigVMClientHost>();
+	check(ContextData.RigVMClientHost);
+	ContextData.RigVMHost = ContextData.Graph->GetTypedOuter<URigVMHost>();
+	check(ContextData.RigVMHost);
+	ContextData.RigVMController = ContextData.RigVMClientHost->GetRigVMClient()->GetController(ContextData.Graph);
+	check(ContextData.RigVMController);
+	ContextData.RigVMSchema = ContextData.RigVMController->GetGraph()->GetSchema();
+	check(ContextData.RigVMSchema);
+	ContextData.EditorData = ContextData.Graph->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
+	check(ContextData.EditorData);
 
 	SBorder::Construct(SBorder::FArguments()
 		.BorderImage(FAppStyle::Get().GetBrush("Menu.Background"))
@@ -214,7 +89,7 @@ void SActionMenu::Construct(const FArguments& InArgs, UEdGraph* InGraph)
 							return SNew(SExpanderArrow, InActionMenuData.TableRow);
 						})
 						.DraggedFromPins(DraggedFromPins)
-						.GraphObj(Graph)
+						.GraphObj(ContextData.Graph)
 						.AlphaSortItems(true)
 						.bAllowPreselectedItemActivation(true)
 				]
@@ -225,12 +100,12 @@ void SActionMenu::Construct(const FArguments& InArgs, UEdGraph* InGraph)
 
 void SActionMenu::CollectAllActions(FGraphActionListBuilderBase& OutAllActions)
 {
-	if (!Graph)
+	if (!ContextData.Graph)
 	{
 		return;
 	}
 
-	FGraphContextMenuBuilder MenuBuilder(Graph);
+	FGraphContextMenuBuilder MenuBuilder(ContextData.Graph);
 	if (!DraggedFromPins.IsEmpty())
 	{
 		MenuBuilder.FromPin = DraggedFromPins[0];
@@ -291,7 +166,7 @@ TSharedRef<SWidget> SActionMenu::OnCreateWidgetForAction(FCreateWidgetForActionD
 
 void SActionMenu::OnActionSelected(const TArray<TSharedPtr<FEdGraphSchemaAction>>& SelectedAction, ESelectInfo::Type InSelectionType)
 {
-	if (!Graph)
+	if (!ContextData.Graph)
 	{
 		return;
 	}
@@ -303,7 +178,7 @@ void SActionMenu::OnActionSelected(const TArray<TSharedPtr<FEdGraphSchemaAction>
 
 	for (const TSharedPtr<FEdGraphSchemaAction>& Action : SelectedAction)
 	{
-		if (Action.IsValid() && Graph)
+		if (Action.IsValid() && ContextData.Graph)
 		{
 			if (!bActionExecuted && (Action->GetTypeId() != FEdGraphSchemaAction_Dummy::StaticGetTypeId()))
 			{
@@ -311,7 +186,7 @@ void SActionMenu::OnActionSelected(const TArray<TSharedPtr<FEdGraphSchemaAction>
 				bActionExecuted = true;
 			}
 
-			Action->PerformAction(Graph, DraggedFromPins, NewNodePosition);
+			Action->PerformAction(ContextData.Graph, DraggedFromPins, NewNodePosition);
 		}
 	}
 }

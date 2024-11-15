@@ -255,11 +255,12 @@ void UAnimNextRigVMAssetEditorData::GetAssetRegistryTags(FAssetRegistryTagsConte
 
 	{
 		// We may not have compiled yet, so cache exports if we havent already
-		if(!CachedExports.IsSet())
+		if (!CachedExports.IsSet())
 		{
 			CachedExports = FAnimNextAssetRegistryExports();
 			FAnimNextAssetRegistryExports& OutExports = CachedExports.GetValue();
 
+			GetAnimNextAssetRegistryTags(Context, OutExports);
 			UE::AnimNext::UncookedOnly::FUtils::GetAssetVariables(this, OutExports);
 		}
 
@@ -1002,6 +1003,11 @@ void UAnimNextRigVMAssetEditorData::HandleModifiedEvent(ERigVMGraphNotifType InN
 					RequestAutoVMRecompilation();
 				}
 			}
+			break;
+		}
+	case ERigVMGraphNotifType::PinRemoved:
+		{
+			RequestAutoVMRecompilation(); // can not check if it is a trait pin, as it has been already removed
 			break;
 		}
 	}

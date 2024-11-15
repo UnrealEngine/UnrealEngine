@@ -1294,13 +1294,13 @@ protected:
 	bool IsValidSchema() const;
 	bool IsGraphEditable() const;
 
-#if WITH_EDITOR
-	URigVMUnitNode* AddUnitNode(UScriptStruct* InScriptStruct, TSubclassOf<URigVMUnitNode> InUnitNodeClass, const FName& InMethodName, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand);
-#endif
 
 	virtual const UClass* GetNodeClassForTemplate(FRigVMTemplate* InTemplate) const;
 
 public:
+#if WITH_EDITOR
+	URigVMUnitNode* AddUnitNode(UScriptStruct* InScriptStruct, TSubclassOf<URigVMUnitNode> InUnitNodeClass, const FName& InMethodName, const FVector2D& InPosition, const FString& InNodeName, bool bSetupUndoRedo, bool bPrintPythonCommand);
+#endif
 
 	// try to reconnect source and target pins after a node deletion
 	void RelinkSourceAndTargetPins(URigVMNode* RigNode, bool bSetupUndoRedo = true);

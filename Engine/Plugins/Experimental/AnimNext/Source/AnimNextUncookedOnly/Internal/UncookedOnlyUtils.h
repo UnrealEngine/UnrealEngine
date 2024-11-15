@@ -10,6 +10,9 @@
 #include "RigVMCore/RigVMTemplate.h"
 #include "StructUtils/InstancedStruct.h"
 #include "RigVMCore/RigVMGraphFunctionDefinition.h"
+#include "UObject/SoftObjectPath.h"
+#include "RigVMModel/RigVMGraph.h"
+// --- ---
 #include "UncookedOnlyUtils.generated.h"
 
 struct FAnimNextVariableBindingData;
@@ -19,6 +22,8 @@ struct FWorkspaceOutlinerItemExport;
 struct FRigVMGraphFunctionData;
 struct FRigVMCompileSettings;
 struct FRigVMGraphFunctionHeaderArray;
+struct FGraphContextMenuBuilder;
+struct FRigVMFunction;
 class UAnimNextModule;
 class UAnimNextModule_EditorData;
 class UAnimNextEdGraph;
@@ -28,6 +33,7 @@ class UAnimNextEdGraph;
 class UAnimNextRigVMAsset;
 class UAnimNextRigVMAssetEditorData;
 class UAnimNextRigVMAssetEntry;
+class URigVMUnitNode;
 
 
 namespace UE
@@ -92,12 +98,51 @@ struct FAnimNextAssetRegistryExportedVariable
 };
 
 USTRUCT()
+struct FAnimNextAssetRegistryManifestNode
+{
+	GENERATED_BODY()
+
+	FAnimNextAssetRegistryManifestNode() = default;
+
+	FAnimNextAssetRegistryManifestNode(const TObjectPtr<URigVMGraph>& InModelGraph, const FString& InNodeName, const FString& InNodeCategory, const FString& InMenuDesc, const FString& InToolTip)
+		: ModelGraph(FSoftObjectPath::ConstructFromObject(InModelGraph))
+		, NodeName(InNodeName)
+		, NodeCategory(InNodeCategory)
+		, MenuDesc(InMenuDesc)
+		, ToolTip(InToolTip)
+	{}
+
+	bool operator==(const FAnimNextAssetRegistryManifestNode& Other) const
+	{
+		return ModelGraph == Other.ModelGraph && NodeName == Other.NodeName;
+	}
+
+	UPROPERTY()
+	FSoftObjectPath ModelGraph;
+
+	UPROPERTY()
+	FString NodeName;
+
+	UPROPERTY()
+	FString NodeCategory;
+
+	UPROPERTY()
+	FString MenuDesc;
+
+	UPROPERTY()
+	FString ToolTip;
+};
+
+USTRUCT()
 struct FAnimNextAssetRegistryExports
 {
 	GENERATED_BODY()
 
 	UPROPERTY()
 	TArray<FAnimNextAssetRegistryExportedVariable> Variables;
+
+	UPROPERTY()
+	TArray<FAnimNextAssetRegistryManifestNode> ManifestNodes;
 };
 
 namespace UE::AnimNext::UncookedOnly
@@ -191,7 +236,7 @@ struct ANIMNEXTUNCOOKEDONLY_API FUtils
 	static const FText& GetFunctionLibraryDisplayName();
 
 #if WITH_EDITOR
-	static void OpenProgrammaticGraphs(UAnimNextRigVMAssetEditorData* EditorData, const TArray<URigVMGraph*>& ProgrammaticGraphs);
+	static void OpenProgrammaticGraphs(UAnimNextRigVMAssetEditorData* InEditorData, const TArray<URigVMGraph*>& ProgrammaticGraphs);
 #endif // WITH_EDITOR
 
 	// Make an event name that we use as a wrapper to call RigVM functions 

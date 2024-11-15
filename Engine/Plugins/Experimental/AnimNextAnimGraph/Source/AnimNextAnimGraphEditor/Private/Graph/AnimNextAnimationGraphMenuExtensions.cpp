@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AnimNextAnimationGraphMenuExtensions.h"
 
@@ -17,6 +17,10 @@
 #include "RigVMModel/RigVMController.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
 #include "TraitCore/TraitRegistry.h"
+#include "AnimNextController.h"
+#include "AnimNextTraitStackUnitNode.h"
+#include "AnimNextRigVMAssetEditorData.h"
+#include "RigVMModel/RigVMClient.h"
 
 #define LOCTEXT_NAMESPACE "FAnimationGraphMenuExtensions"
 
@@ -233,6 +237,11 @@ void FAnimationGraphMenuExtensions::RegisterMenus()
 					FNewToolMenuDelegate::CreateLambda(BuildExposeVariablesContextMenu));
 			}
 		}
+
+		if (UAnimNextTraitStackUnitNode* AnimNextUnitNode = Cast<UAnimNextTraitStackUnitNode>(ModelNode))
+		{
+			AddManifestSection(InMenu, AnimNextEdGraphNode, ModelNode);
+		}
 	}));
 }
 
@@ -241,6 +250,70 @@ void FAnimationGraphMenuExtensions::UnregisterMenus()
 	if(UToolMenus* ToolMenus = UToolMenus::Get())
 	{
 		ToolMenus->UnregisterOwnerByName("FAnimNextAnimationGraphItemDetails");
+	}
+}
+
+void FAnimationGraphMenuExtensions::AddManifestSection(UToolMenu* InMenu, const UAnimNextEdGraphNode* AnimNextEdGraphNode, URigVMNode* ModelNode)
+{
+	FToolMenuSection& Section = InMenu->AddSection("AnimNextManifestNodeActions", LOCTEXT("AnimNextManifestNodeActionsMenuHeader", "Manifest"));
+
+	const TWeakObjectPtr<const UAnimNextEdGraphNode> EdNodeWeak = AnimNextEdGraphNode;
+
+	if (!UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(ModelNode))
+	{
+		Section.AddMenuEntry(
+			"AddTraitToManifest",
+			LOCTEXT("AddTraitToManifest", "Add to Manifest"),
+			LOCTEXT("AddTraitToManifest_Tooltip", "Adds this Trait Stack to the Manifest."),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([EdNodeWeak]()
+				{
+					if (const TStrongObjectPtr<const UAnimNextEdGraphNode> EdGraphNode = EdNodeWeak.Pin())
+					{
+						if (URigVMNode* ModelNode = EdGraphNode->GetModelNode())
+						{
+							UAnimNextController* Controller = CastChecked<UAnimNextController>(EdGraphNode->GetController());
+
+							if (ensure(UE::AnimNext::UncookedOnly::FAnimGraphUtils::IsExposedToManifest(ModelNode) == false))
+							{
+								FRigVMControllerCompileBracketScope CompileScope(Controller);
+
+								Controller->AddNodeToManifest(ModelNode);
+								
+								if (UAnimNextRigVMAssetEditorData* EditorData = EdGraphNode->GetGraph()->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+								{
+									UE::AnimNext::UncookedOnly::FAnimGraphUtils::RequestVMAutoRecompile(EditorData);  // required to force an asset tags update
+								}
+							}
+						}								
+					}
+				}))
+			);
+	}
+	else
+	{
+		Section.AddMenuEntry(
+			"RemoveTraitFromManifest",
+			LOCTEXT("RemoveTraitFromManifest", "Remove from Manifest"),
+			LOCTEXT("RemoveTraitFromManifest_Tooltip", "Remvoes this Trait Stack from the Manifest."),
+			FSlateIcon(),
+			FUIAction(FExecuteAction::CreateLambda([EdNodeWeak]()
+				{
+					if (const TStrongObjectPtr<const UAnimNextEdGraphNode> EdGraphNode = EdNodeWeak.Pin())
+					{
+						UAnimNextController* Controller = CastChecked<UAnimNextController>(EdGraphNode->GetController());
+
+						FRigVMControllerCompileBracketScope CompileScope(Controller);
+
+						Controller->RemoveNodeFromManifest(EdGraphNode->GetModelNode());
+						
+						if (UAnimNextRigVMAssetEditorData* EditorData = EdGraphNode->GetGraph()->GetTypedOuter<UAnimNextRigVMAssetEditorData>())
+						{
+							UE::AnimNext::UncookedOnly::FAnimGraphUtils::RequestVMAutoRecompile(EditorData); // required to force an asset tags update
+						}
+					}
+				}))
+		);
 	}
 }
 
