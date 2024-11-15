@@ -18861,7 +18861,46 @@ namespace MLFT {
 		}
 		// Tree
 		LogMessage += InTab + TEXT("Tree:") + NewLine;
-		LogMessage += LFRD->Tree.Log(InTab);
+		//LogMessage += LFRD->Tree.Log(InTab);
+		struct TraverseNode { int32 NodeID; int32 Depth; FMaterialLayersFunctionsTree::FPayload Payload; };
+		TArray<TraverseNode> TraverseNodes;
+
+		auto Visitor = [&](FMaterialLayersFunctionsTree::FNodeId InNodeId, int32 InDepth, int32 InSiblingNum, FMaterialLayersFunctionsTree::FPayload InPayload)
+			{
+				TraverseNodes.Add({ InNodeId,  InDepth, InPayload });
+			};
+		LFRD->Tree.Traverse(Visitor);
+
+		for (auto ItNode = TraverseNodes.begin(); ItNode != TraverseNodes.end(); ++ItNode)
+		{
+			TraverseNode* N = &(*ItNode);
+			FString Tab = InTab;
+			for (int d = 0; d < N->Depth; d++)
+				Tab += "    ";
+
+			FString OffsetTab = "";
+			for (int d = N->Depth; d < 2; d++)
+				OffsetTab += "----";
+
+			FString LayerName = TEXT("               ");
+			bool HasLayerFunc = false;
+			if (N->Payload.Layer != FMaterialLayersFunctionsTree::InvalidId && LFRD->Layers[N->Payload.Layer])
+			{
+				LayerName = FString::Printf(TEXT("L%-2i %-12s"), N->Payload.Layer, *LFRD->Layers[N->Payload.Layer]->GetName());
+				HasLayerFunc = true;
+			}
+			FString BlendName = TEXT("               ");
+			bool HasBlendFunc = false;
+			if (N->Payload.Blend != FMaterialLayersFunctionsTree::InvalidId && LFRD->Blends[N->Payload.Blend])
+			{
+				BlendName = FString::Printf(TEXT("B%-2i %-12s"), N->Payload.Blend, *LFRD->Blends[N->Payload.Blend]->GetName());
+				HasBlendFunc = true;
+			}
+
+			LogMessage += Tab + FString::Printf(TEXT("%i -%s> %s %s"), N->NodeID, *OffsetTab, *BlendName, *LayerName) + NewLine;
+		}
+
+
 		return LogMessage;
 	}
 

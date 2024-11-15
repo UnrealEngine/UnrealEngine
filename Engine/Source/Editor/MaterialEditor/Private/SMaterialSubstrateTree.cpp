@@ -58,10 +58,23 @@
 #include "MaterialEditorStyle.h"
 #include "DetailTreeNode.h"
 #include "Framework/Commands/GenericCommands.h"
+#include "Materials/MaterialFunctionMaterialLayer.h"
 #include "Materials/MaterialFunctionMaterialLayerBlend.h"
 #include "MaterialShared.h"
 
 #define LOCTEXT_NAMESPACE "MaterialSubstrateTree"
+
+// Check if the assetdata is avalid MaterialLayer Function or FunctionInstance
+bool IsAssetDataAMaterialLayerFunction(const FAssetData& AssetData)
+{
+	return AssetData.IsInstanceOf(UMaterialFunctionMaterialLayer::StaticClass()) || AssetData.IsInstanceOf(UMaterialFunctionMaterialLayerInstance::StaticClass());
+}
+
+// Check if the assetdata is avalid MaterialLayerBlend Function or FunctionInstance
+bool IsAssetDataAMaterialLayerBlendFunction(const FAssetData& AssetData)
+{
+	return AssetData.IsInstanceOf(UMaterialFunctionMaterialLayerBlend::StaticClass()) || AssetData.IsInstanceOf(UMaterialFunctionMaterialLayerBlendInstance::StaticClass());
+}
 
 /// ===========================================================================================================
 /// SMaterialSubstrateItem Methods
@@ -244,14 +257,8 @@ TOptional<EItemDropZone> SMaterialSubstrateTreeItem::CanAcceptDrop(const FDragDr
 		bool HasBlendFuncAsset = false;
 		for (const FAssetData& AssetData : AssetDragDropOperation->GetAssets())
 		{
-			if (AssetData.AssetClassPath.GetAssetName() == TEXT("MaterialFunctionMaterialLayer"))
-			{
-				HasLayerFuncAsset = true;
-			}
-			else if (AssetData.AssetClassPath.GetAssetName() == TEXT("MaterialFunctionMaterialLayerBlend"))
-			{
-				HasBlendFuncAsset = true;
-			}
+			HasLayerFuncAsset |= IsAssetDataAMaterialLayerFunction(AssetData);
+			HasBlendFuncAsset |= IsAssetDataAMaterialLayerBlendFunction(AssetData);
 		}
 
 		switch (DropZone)
@@ -378,14 +385,8 @@ FReply SMaterialSubstrateTreeItem::OnLayerDrop(const FDragDropEvent& DragDropEve
 			bool HasBlendFuncAsset = false;
 			for (const FAssetData& AssetData : AssetDropOp->GetAssets())
 			{
-				if (AssetData.AssetClassPath.GetAssetName() == TEXT("MaterialFunctionMaterialLayer"))
-				{
-					HasLayerFuncAsset = true;
-				}
-				else if (AssetData.AssetClassPath.GetAssetName() == TEXT("MaterialFunctionMaterialLayerBlend"))
-				{
-					HasBlendFuncAsset = true;
-				}
+				HasLayerFuncAsset |= IsAssetDataAMaterialLayerFunction(AssetData);
+				HasBlendFuncAsset |= IsAssetDataAMaterialLayerBlendFunction(AssetData);
 			}
 
 			// Drop above or below could CREATE a new layer node:
@@ -447,14 +448,14 @@ FReply SMaterialSubstrateTreeItem::OnLayerDrop(const FDragDropEvent& DragDropEve
 			{
 				EMaterialParameterAssociation InAssociation = EMaterialParameterAssociation::GlobalParameter;
 			
-				if (AssetData.AssetClassPath.GetAssetName() == TEXT("MaterialFunctionMaterialLayer"))
+				if (IsAssetDataAMaterialLayerFunction(AssetData))
 				{
 					InAssociation = EMaterialParameterAssociation::LayerParameter;
 
 					Tree->RefreshOnAssetChange(AssetData, TargetNodeId, InAssociation);
 					DidModifyTree = true;
 				}
-				else if (AssetData.AssetClassPath.GetAssetName() == TEXT("MaterialFunctionMaterialLayerBlend"))
+				else if (IsAssetDataAMaterialLayerBlendFunction(AssetData))
 				{
 					InAssociation = EMaterialParameterAssociation::BlendParameter;
 					Tree->RefreshOnAssetChange(AssetData, TargetNodeId, InAssociation);
@@ -633,14 +634,19 @@ void SMaterialSubstrateTreeItem::Construct(const FArguments& InArgs, const TShar
                 		})
                 		.OnObjectChanged_Lambda([=, this](const FAssetData& InAssetData)
                 		{
-                			FSoftObjectPath ObjPath = InAssetData.GetSoftObjectPath();
-                			AssetChild->ParameterHandle->SetValue(ObjPath.TryLoad());
+							if (IsAssetDataAMaterialLayerBlendFunction(InAssetData))
+							{
+								FSoftObjectPath ObjPath = InAssetData.GetSoftObjectPath();
+								AssetChild->ParameterHandle->SetValue(ObjPath.TryLoad());
 
-                			Tree->FunctionInstanceHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
-							Tree->CreateGroupsWidget();
-							Tree->RequestTreeRefresh();
+								Tree->FunctionInstanceHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+								Tree->CreateGroupsWidget();
+								Tree->RequestTreeRefresh();
+							}
                 		})
-                		.AllowedClass(UMaterialFunctionMaterialLayerBlend::StaticClass())
+                		// TODO: We need to authorize several UCLass in this asset picker UMaterialFunctionMaterialLayerBlend AND UMaterialFunctionMaterialLayerBlendInstance
+						// the widget only support one, we need to find a solution
+						//.AllowedClass(UMaterialFunctionMaterialLayerBlend::StaticClass())
                 		.AllowClear(true)
                 		.DisplayUseSelected(false)
                 		.DisplayBrowse(false);
