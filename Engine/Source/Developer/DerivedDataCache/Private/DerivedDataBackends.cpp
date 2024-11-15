@@ -226,7 +226,10 @@ public:
 			FParse::Param(FCommandLine::Get(), TEXT("DDC-Verify")) ||
 			bVerifyFound)
 		{
-			IFileManager::Get().DeleteDirectory(*(FPaths::ProjectSavedDir() / TEXT("VerifyDDC/")), /*bRequireExists*/ false, /*bTree*/ true);
+			if (!UE::GetMultiprocessId())
+			{
+				IFileManager::Get().DeleteDirectory(*(FPaths::ProjectSavedDir() / TEXT("VerifyDDC/")), /*bRequireExists*/ false, /*bTree*/ true);
+			}
 			RootNode = CreateCacheStoreVerify(RootNode, /*bPutOnError*/ bVerifyFix);
 		}
 
