@@ -221,7 +221,24 @@ void UPCGDataFromActorSettings::PostLoad()
 FString UPCGDataFromActorSettings::GetAdditionalTitleInformation() const
 {
 #if WITH_EDITOR
-	return ActorSelector.GetTaskNameSuffix().ToString();
+	bool bTaskIsOverridden = false;
+	if (ActorSelector.ActorFilter == EPCGActorFilter::AllWorldActors)
+	{
+		if (ActorSelector.ActorSelection == EPCGActorSelection::ByClass
+			&& IsPropertyOverriddenByPin({GET_MEMBER_NAME_CHECKED(UPCGDataFromActorSettings, ActorSelector), GET_MEMBER_NAME_CHECKED(FPCGActorSelectorSettings, ActorSelectionClass)}))
+		{
+			bTaskIsOverridden = true;
+		}
+		else if (ActorSelector.ActorSelection == EPCGActorSelection::ByTag
+			&& IsPropertyOverriddenByPin({GET_MEMBER_NAME_CHECKED(UPCGDataFromActorSettings, ActorSelector), GET_MEMBER_NAME_CHECKED(FPCGActorSelectorSettings, ActorSelectionTag)}))
+		{
+			bTaskIsOverridden = true;
+		}
+	}
+
+	const FText Suffix = ActorSelector.GetTaskNameSuffix();
+	const FTextFormat Format = FText::FromString(Suffix.IsEmpty() ? "{0}" : "{0}: {1}");
+	return FText::Format(Format, ActorSelector.GetTaskName(), bTaskIsOverridden ? LOCTEXT("TaskOverridden", "Overridden") : Suffix).ToString();
 #else
 	return Super::GetAdditionalTitleInformation();
 #endif

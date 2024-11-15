@@ -171,9 +171,9 @@ struct PCG_API FPCGActorSelectorSettings
 	UPROPERTY(Transient, meta = (EditCondition = false, EditConditionHides))
 	bool bShowIgnoreSelfAndChildren = true;
 
-#if WITH_EDITOR	
+#if WITH_EDITOR
+	FText GetTaskName() const;
 	FText GetTaskNameSuffix() const;
-	FName GetTaskName(const FText& Prefix) const;
 #endif
 
 	FPCGSelectionKey GetAssociatedKey() const;

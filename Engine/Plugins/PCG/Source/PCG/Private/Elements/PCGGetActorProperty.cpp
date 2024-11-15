@@ -107,7 +107,10 @@ void UPCGGetActorPropertySettings::PostLoad()
 FString UPCGGetActorPropertySettings::GetAdditionalTitleInformation() const
 {
 #if WITH_EDITOR
-	return FString::Printf(TEXT("%s, %s"), *ActorSelector.GetTaskNameSuffix().ToString(), *PropertyName.ToString());
+	const FText Suffix = ActorSelector.GetTaskNameSuffix();
+	return Suffix.IsEmpty()
+		? FString::Printf(TEXT("%s, %s"), *ActorSelector.GetTaskName().ToString(), *PropertyName.ToString())
+		: FString::Printf(TEXT("%s: %s, %s"), *ActorSelector.GetTaskName().ToString(), *Suffix.ToString(), *PropertyName.ToString());
 #else
 	return Super::GetAdditionalTitleInformation();
 #endif

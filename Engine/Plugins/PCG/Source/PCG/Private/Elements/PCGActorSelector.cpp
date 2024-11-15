@@ -501,17 +501,17 @@ uint32 GetTypeHash(const FPCGSelectionKey& In)
 }
 
 #if WITH_EDITOR
-FText FPCGActorSelectorSettings::GetTaskNameSuffix() const
+FText FPCGActorSelectorSettings::GetTaskName() const
 {
 	if (ActorFilter == EPCGActorFilter::AllWorldActors)
 	{
 		if (ActorSelection == EPCGActorSelection::ByClass)
 		{
-			return FText::Format(NSLOCTEXT("PCGActorSelectorSettings", "ClassLabel", "Class: {0}"), (ActorSelectionClass.Get() ? ActorSelectionClass->GetDisplayNameText() : FText::FromName(NAME_None)));
+			return NSLOCTEXT("PCGActorSelectorSettings", "ClassLabel", "Class");
 		}
 		else if (ActorSelection == EPCGActorSelection::ByTag)
 		{
-			return FText::Format(NSLOCTEXT("PCGActorSelectorSettings", "TagLabel", "Tag: {0}"), FText::FromName(ActorSelectionTag));
+			return NSLOCTEXT("PCGActorSelectorSettings", "TagLabel", "Tag");
 		}
 	}
 	else if(const UEnum* EnumPtr = StaticEnum<EPCGActorFilter>())
@@ -522,9 +522,21 @@ FText FPCGActorSelectorSettings::GetTaskNameSuffix() const
 	return FText();
 }
 
-FName FPCGActorSelectorSettings::GetTaskName(const FText& Prefix) const
+FText FPCGActorSelectorSettings::GetTaskNameSuffix() const
 {
-	return FName(FText::Format(NSLOCTEXT("PCGActorSelectorSettings", "NodeTitleFormat", "{0} ({1})"), Prefix, GetTaskNameSuffix()).ToString());
+	if (ActorFilter == EPCGActorFilter::AllWorldActors)
+	{
+		if (ActorSelection == EPCGActorSelection::ByClass)
+		{
+			return ActorSelectionClass.Get() ? ActorSelectionClass->GetDisplayNameText() : FText::FromName(NAME_None);
+		}
+		else if (ActorSelection == EPCGActorSelection::ByTag)
+		{
+			return FText::FromName(ActorSelectionTag);
+		}
+	}
+
+	return FText();
 }
 #endif // WITH_EDITOR
 
