@@ -184,10 +184,12 @@ public:
 	 * @param DstWidth				Destination image width.
 	 * @param DstHeight				Destination image height.
 	 * @param DstData				Destination image data. (will be resized)
-	 * @param bLinearSpace			Convert linear to sRGB for gamma-correct resize.  If this is false source U8s are treated as linear.  Should usually be true.
+	 * @param bResizeSRGBinLinearSpace			Convert sRGB to linear for gamma-correct resize.  Should be true if the Src is SRGB diffuse color; should be false for masks and normal maps.
 	 * @param bForceOpaqueOutput	Always output 255 for the alpha channel.  BEWARE defaults to true so alpha is killed by default.
+	 *
+	 * BEWARE: the FColor variant of this function fills with opaque alpha by default.  The FLinearColor variant does not
 	 */
-	ENGINE_API static void ImageResize(int32 SrcWidth, int32 SrcHeight, const TArray<FColor> &SrcData,  int32 DstWidth, int32 DstHeight, TArray<FColor> &DstData, bool bLinearSpace, bool bForceOpaqueOutput=true);
+	ENGINE_API static void ImageResize(int32 SrcWidth, int32 SrcHeight, const TArray<FColor> &SrcData,  int32 DstWidth, int32 DstHeight, TArray<FColor> &DstData, bool bResizeSRGBinLinearSpace, bool bForceOpaqueOutput=true);
 
 	/**
 	 * Resizes the given image using FImageCore::ResizeImage.
@@ -202,10 +204,12 @@ public:
 	 * @param DstWidth				Destination image width.
 	 * @param DstHeight				Destination image height.
 	 * @param DstData				Destination image data. (must already be sized to DstWidth*DstHeight)
-	 * @param bLinearSpace			Convert linear to sRGB for gamma-correct resize.  If this is false source U8s are treated as linear.  Should usually be true.
+ 	 * @param bResizeSRGBinLinearSpace			Convert sRGB to linear for gamma-correct resize.  Should be true if the Src is SRGB diffuse color; should be false for masks and normal maps.
 	 * @param bForceOpaqueOutput	Always output 255 for the alpha channel.  BEWARE defaults to true so alpha is killed by default.
+	 *
+	 * BEWARE: the FColor variant of this function fills with opaque alpha by default.  The FLinearColor variant does not
 	 */
-	ENGINE_API static void ImageResize(int32 SrcWidth, int32 SrcHeight, const TArrayView<const FColor> &SrcData, int32 DstWidth, int32 DstHeight, const TArrayView<FColor> &DstData, bool bLinearSpace, bool bForceOpaqueOutput=true);
+	ENGINE_API static void ImageResize(int32 SrcWidth, int32 SrcHeight, const TArrayView<const FColor> &SrcData, int32 DstWidth, int32 DstHeight, const TArrayView<FColor> &DstData, bool bResizeSRGBinLinearSpace, bool bForceOpaqueOutput=true);
 
 	/**
 	 * Resizes the given image using FImageCore::ResizeImage.
@@ -220,6 +224,8 @@ public:
 	 * @param DstWidth	Destination image width.
 	 * @param DstHeight Destination image height.
 	 * @param DstData	Destination image data. (will be resized)
+	 *
+	 * BEWARE: the FColor variant of this function fills with opaque alpha by default.  The FLinearColor variant does not
 	 */
 	ENGINE_API static void ImageResize(int32 SrcWidth, int32 SrcHeight, const TArray64<FLinearColor>& SrcData, int32 DstWidth, int32 DstHeight, TArray64<FLinearColor>& DstData);
 
@@ -236,6 +242,8 @@ public:
 	 * @param DstWidth	Destination image width.
 	 * @param DstHeight Destination image height.
 	 * @param DstData	Destination image data. (must already be sized to DstWidth*DstHeight)
+	 *
+	 * BEWARE: the FColor variant of this function fills with opaque alpha by default.  The FLinearColor variant does not
 	 */
 	ENGINE_API static void ImageResize(int32 SrcWidth, int32 SrcHeight, const TArrayView64<const FLinearColor>& SrcData, int32 DstWidth, int32 DstHeight, const TArrayView64<FLinearColor>& DstData);
 

@@ -35,7 +35,7 @@ namespace ThumbnailExternalCache
 		Thumbnail.GetUncompressedImageData();
 		TArray<uint8>& UncompressedImageData = Thumbnail.AccessImageData();
 
-		const bool bLinearSpace = false;
+		const bool bLinearSpace = true;
 		const bool bForceOpaqueOutput = false;
 		const TArrayView<FColor> SrcDataView(reinterpret_cast<FColor*>(UncompressedImageData.GetData()), UncompressedImageData.Num() / sizeof(FColor));
 		const TArrayView<FColor> DestDataView(reinterpret_cast<FColor*>(DestData.GetData()), DestData.Num() / sizeof(FColor));

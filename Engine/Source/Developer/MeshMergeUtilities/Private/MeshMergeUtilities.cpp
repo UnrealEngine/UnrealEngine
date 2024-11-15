@@ -883,7 +883,8 @@ FIntPoint FMeshMergeUtilities::ConditionalImageResize(const FIntPoint& SrcSize, 
 		TArray<FColor> OutImage;
 		if (NumDesiredSamples > 0)
 		{
-			FImageUtils::ImageResize(SrcSize.X, SrcSize.Y, InOutImage, DesiredSize.X, DesiredSize.Y, OutImage, bLinearSpace);
+			const bool bOpaqueAlpha = true; // ??
+			FImageUtils::ImageResize(SrcSize.X, SrcSize.Y, InOutImage, DesiredSize.X, DesiredSize.Y, OutImage, bLinearSpace, bOpaqueAlpha);
 		}
 		Exchange(InOutImage, OutImage);
 		return DesiredSize;

@@ -98,7 +98,8 @@ void FTraceScreenshot::RequestScreenshot(FString Name, bool bShowUI, const FLogC
 
 void ImageUtilsImageResize(int32 SrcWidth, int32 SrcHeight, const TArray<FColor>& SrcData, int32 DstWidth, int32 DstHeight, TArray<FColor>& DstData, bool bLinearSpace)
 {
-	FImageUtils::ImageResize(SrcWidth, SrcHeight, SrcData, DstWidth, DstHeight, DstData, bLinearSpace);
+	const bool bOpaqueAlpha = true;
+	FImageUtils::ImageResize(SrcWidth, SrcHeight, SrcData, DstWidth, DstHeight, DstData, bLinearSpace, bOpaqueAlpha);
 }
 
 void ImageUtilsCompressImageArrayWrapper(int32 ImageWidth, int32 ImageHeight, const TArrayView64<const FColor>& SrcData, TArray64<uint8>& DstData)
@@ -108,6 +109,7 @@ void ImageUtilsCompressImageArrayWrapper(int32 ImageWidth, int32 ImageHeight, co
 
 void ImageUtilsImageResize(int32 SrcWidth, int32 SrcHeight, const TArray64<FLinearColor>& SrcData, int32 DstWidth, int32 DstHeight, TArray64<FLinearColor>& DstData, bool /*bUnused*/)
 {
+	// note: does NOT opaque alpha
 	FImageUtils::ImageResize(SrcWidth, SrcHeight, SrcData, DstWidth, DstHeight, DstData);
 }
 
@@ -154,7 +156,7 @@ void TraceScreenshotInternal(int32 InSizeX, int32 InSizeY, const TArray<FColorTy
 
 				FResizedColorArrayType ResizedImage;
 				ResizedImage.SetNum(ResizedX * ResizedY);
-				ImageUtilsImageResize(InSizeX, InSizeY, *ImageCopy, ResizedX, ResizedY, ResizedImage, false);
+				ImageUtilsImageResize(InSizeX, InSizeY, *ImageCopy, ResizedX, ResizedY, ResizedImage, true);
 
 				ImageUtilsCompressImageArrayWrapper(ResizedX, ResizedY, TArrayView64<const FColorType>(ResizedImage.GetData(), ResizedImage.Num()), CompressedBitmap);
 				TRACE_SCREENSHOT(*ScreenshotName, Cycles, ResizedX, ResizedY, CompressedBitmap);

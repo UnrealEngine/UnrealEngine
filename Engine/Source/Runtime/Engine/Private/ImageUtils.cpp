@@ -600,30 +600,29 @@ bool FImageUtils::GetRenderTargetImage(UTextureRenderTarget* TexRT, FImage & Out
 
 
 // prefer FImageCore::ResizeImage
-void FImageUtils::ImageResize(int32 SrcWidth, int32 SrcHeight, const TArray<FColor> &SrcData, int32 DstWidth, int32 DstHeight, TArray<FColor> &DstData, bool bLinearSpace, bool bForceOpaqueOutput)
+void FImageUtils::ImageResize(int32 SrcWidth, int32 SrcHeight, const TArray<FColor> &SrcData, int32 DstWidth, int32 DstHeight, TArray<FColor> &DstData, bool bResizeSRGBinLinearSpace, bool bForceOpaqueOutput)
 {
-	DstData.Empty(DstWidth*DstHeight);
-	DstData.AddZeroed(DstWidth*DstHeight);
+	int64 Num = (int64)DstWidth*DstHeight;
+	DstData.Empty(Num);
+	DstData.AddZeroed(Num);
 
-	ImageResize(SrcWidth, SrcHeight, TArrayView<const FColor>(SrcData), DstWidth, DstHeight, TArrayView<FColor>(DstData), bLinearSpace, bForceOpaqueOutput);
+	ImageResize(SrcWidth, SrcHeight, TArrayView<const FColor>(SrcData), DstWidth, DstHeight, TArrayView<FColor>(DstData), bResizeSRGBinLinearSpace, bForceOpaqueOutput);
 }
 
 // prefer FImageCore::ResizeImage
-void FImageUtils::ImageResize(int32 SrcWidth, int32 SrcHeight, const TArrayView<const FColor> &SrcData, int32 DstWidth, int32 DstHeight, const TArrayView<FColor> &DstData, bool bLinearSpace, bool bForceOpaqueOutput)
+void FImageUtils::ImageResize(int32 SrcWidth, int32 SrcHeight, const TArrayView<const FColor> &SrcData, int32 DstWidth, int32 DstHeight, const TArrayView<FColor> &DstData, bool bResizeSRGBinLinearSpace, bool bForceOpaqueOutput)
 {
-	check(SrcData.Num() >= SrcWidth * SrcHeight);
-	check(DstData.Num() >= DstWidth * DstHeight);
+	check(SrcData.Num() >= (int64)SrcWidth * SrcHeight);
+	check(DstData.Num() >= (int64)DstWidth * DstHeight);
 	
 	if ( SrcData.Num() == 0 || DstData.Num() == 0 )
 	{
 		return;
 	}
 
-	// bLinearSpace means convert SRGB colors to Linear before resizing
-	//
-	//	(there are a few callers using bLinearSpace=false , most of which seem to be unintentional/bugs
-	//	 MaterialUtilities.cpp attempts to use it right but does NOT)
-	EGammaSpace Gamma = bLinearSpace ? EGammaSpace::sRGB : EGammaSpace::Linear; 
+	// bResizeSRGBinLinearSpace means convert SRGB colors to Linear before resizing
+	//	if it's false, we tell resize that our U8's are linear so it does no transforms
+	EGammaSpace Gamma = bResizeSRGBinLinearSpace ? EGammaSpace::sRGB : EGammaSpace::Linear; 
 
 	FImageView SrcImage(&SrcData[0],SrcWidth,SrcHeight,Gamma);
 	FImageView DstImage(&DstData[0],DstWidth,DstHeight,Gamma);
@@ -639,8 +638,9 @@ void FImageUtils::ImageResize(int32 SrcWidth, int32 SrcHeight, const TArrayView<
 // prefer FImageCore::ResizeImage
 void FImageUtils::ImageResize(int32 SrcWidth, int32 SrcHeight, const TArray64<FLinearColor>& SrcData, int32 DstWidth, int32 DstHeight, TArray64<FLinearColor>& DstData)
 {
-	DstData.Empty(DstWidth * DstHeight);
-	DstData.AddZeroed(DstWidth * DstHeight);
+	int64 Num = (int64)DstWidth*DstHeight;
+	DstData.Empty(Num);
+	DstData.AddZeroed(Num);
 
 	ImageResize(SrcWidth, SrcHeight, TArrayView64<const FLinearColor>(SrcData), DstWidth, DstHeight, TArrayView64<FLinearColor>(DstData));
 }
@@ -648,8 +648,8 @@ void FImageUtils::ImageResize(int32 SrcWidth, int32 SrcHeight, const TArray64<FL
 // prefer FImageCore::ResizeImage
 void FImageUtils::ImageResize(int32 SrcWidth, int32 SrcHeight, const TArrayView64<const FLinearColor>& SrcData, int32 DstWidth, int32 DstHeight, const TArrayView64<FLinearColor>& DstData)
 {
-	check(SrcData.Num() >= SrcWidth * SrcHeight);
-	check(DstData.Num() >= DstWidth * DstHeight);
+	check(SrcData.Num() >= (int64)SrcWidth * SrcHeight);
+	check(DstData.Num() >= (int64)DstWidth * DstHeight);
 	
 	if ( SrcData.Num() == 0 || DstData.Num() == 0 )
 	{
@@ -838,7 +838,7 @@ void FImageUtils::CropAndScaleImage( int32 SrcWidth, int32 SrcHeight, int32 Desi
 	DstData.AddUninitialized(DesiredWidth*DesiredHeight);
 
 	// Resize the image
-	FImageUtils::ImageResize( MaxWidth, MaxHeight, CroppedData, DesiredWidth, DesiredHeight, DstData, true );
+	FImageUtils::ImageResize( MaxWidth, MaxHeight, CroppedData, DesiredWidth, DesiredHeight, DstData, true, true );
 }
 
 void FImageUtils::ThumbnailCompressImageArray( int32 ImageWidth, int32 ImageHeight, const TArray<FColor> &SrcData, TArray<uint8> &DstData )
