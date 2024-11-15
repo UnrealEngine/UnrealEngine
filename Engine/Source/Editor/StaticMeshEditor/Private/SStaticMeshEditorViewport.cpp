@@ -1033,20 +1033,7 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 		}
 	}
 
-	// clang-format off
-	const TSharedRef<SWidget> NewViewportToolbar = SNew(SBox)
-	.Visibility_Lambda(
-		[this]() -> EVisibility
-		{
-			return  UE::UnrealEd::ShowNewViewportToolbars() ? EVisibility::Visible: EVisibility::Collapsed;
-		}
-	)
-	[
-		UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext)
-	];
-	// clang-format on
-
-	return NewViewportToolbar;
+	return UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext);
 }
 
 #undef LOCTEXT_NAMESPACE

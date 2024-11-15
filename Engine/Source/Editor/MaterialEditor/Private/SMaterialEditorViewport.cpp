@@ -1011,25 +1011,7 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 		}
 	}
 
-	// clang-format off
-	const TSharedRef<SWidget> NewViewportToolbar =
-		SNew(SBox)
-		.Visibility_Lambda(
-		[this]() -> EVisibility
-		{
-			if (!UE::UnrealEd::ShowNewViewportToolbars())
-			{
-				return EVisibility::Collapsed;
-			}
-
-			return EVisibility::Visible;
-		})
-		[
-			UToolMenus::Get()->GenerateWidget(MaterialEditorViewportToolbarName, ViewportToolbarContext)
-		];
-	// clang-format on
-
-	return NewViewportToolbar;
+	return UToolMenus::Get()->GenerateWidget(MaterialEditorViewportToolbarName, ViewportToolbarContext);
 }
 
 TSharedPtr<IPreviewProfileController> SMaterialEditor3DPreviewViewport::CreatePreviewProfileController()
@@ -1040,18 +1022,13 @@ TSharedPtr<IPreviewProfileController> SMaterialEditor3DPreviewViewport::CreatePr
 void SMaterialEditor3DPreviewViewport::PopulateViewportOverlays(TSharedRef<class SOverlay> Overlay)
 {
 	const TSharedRef<SMaterialEditorViewportToolBar> OldViewportToolbar =
-		// clang-format off
 		SNew(SMaterialEditorViewportToolBar, SharedThis(this))
-			.Visibility_Lambda([this]() -> EVisibility
-			{
-				if (!UE::UnrealEd::ShowOldViewportToolbars())
+			.Visibility_Lambda(
+				[this]() -> EVisibility
 				{
-					return EVisibility::Collapsed;
+					return UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible : EVisibility::Collapsed;
 				}
-
-				return EVisibility::Visible;
-			});
-	// clang-format on
+			);
 
 	Overlay->AddSlot()
 		// clang-format off

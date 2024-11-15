@@ -35,12 +35,7 @@ TSharedRef<FEditorViewportClient> SSmartObjectViewport::MakeEditorViewportClient
 
 TSharedPtr<SWidget> SSmartObjectViewport::MakeViewportToolbar()
 {
-	return SAssignNew(ViewportToolbar, SSmartObjectViewportToolBar, SharedThis(this))
-		.Visibility_Lambda([]()
-			{
-				return UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible : EVisibility::Collapsed;
-			}
-		);
+	return SAssignNew(ViewportToolbar, SSmartObjectViewportToolBar, SharedThis(this));
 }
 
 TSharedPtr<SWidget> SSmartObjectViewport::BuildViewportToolbar()
@@ -159,20 +154,7 @@ TSharedPtr<SWidget> SSmartObjectViewport::BuildViewportToolbar()
 		}
 	}
 
-	// clang-format off
-	const TSharedRef<SWidget> NewViewportToolbar = SNew(SBox)
-		.Visibility_Lambda(
-		[]() -> EVisibility
-		{
-			return  UE::UnrealEd::ShowNewViewportToolbars() ? EVisibility::Visible: EVisibility::Collapsed;
-		}
-	)
-	[
-		UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext)
-	];
-	// clang-format on
-
-	return NewViewportToolbar;
+	return UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext);
 }
 
 TSharedPtr<IPreviewProfileController> SSmartObjectViewport::CreatePreviewProfileController()

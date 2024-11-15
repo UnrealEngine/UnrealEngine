@@ -147,16 +147,7 @@ TSharedPtr<SWidget> SAnimationEditorViewport::MakeViewportToolbar()
 		+ SVerticalBox::Slot()
 		[
 			SAssignNew(ViewportToolbar, SAnimViewportToolBar, TabBodyPtr.Pin(), SharedThis(this))
-			.Visibility_Lambda(
-			[]() -> EVisibility
-			{
-				if (!UE::UnrealEd::ShowOldViewportToolbars())
-				{
-					return EVisibility::Collapsed;
-				}
-
-				return EVisibility::SelfHitTestInvisible;
-			})
+			.Visibility(EVisibility::SelfHitTestInvisible)
 			.Cursor(EMouseCursor::Default)
 			.Extenders(Extenders)
 			.ContextName(ContextName)
@@ -317,20 +308,7 @@ TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
 		}
 	}
 
-	// clang-format off
-	const TSharedRef<SWidget> NewViewportToolbar = SNew(SBox)
-	.Visibility_Lambda(
-		[]() -> EVisibility
-		{
-			return  UE::UnrealEd::ShowNewViewportToolbars() ? EVisibility::Visible: EVisibility::Collapsed;
-		}
-	)
-	[
-		UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext)
-	];
-	// clang-format on
-
-	return NewViewportToolbar;
+	return UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext);
 }
 
 TSharedPtr<IPreviewProfileController> SAnimationEditorViewport::CreatePreviewProfileController()

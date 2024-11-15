@@ -1909,11 +1909,6 @@ TSharedPtr<SWidget> SLevelViewport::MakeViewportToolbar()
 			.Visibility_Lambda(
 				[this]() -> EVisibility
 				{
-					if (!UE::UnrealEd::ShowOldViewportToolbars())
-					{
-						return EVisibility::Collapsed;
-					}
-
 					return GetToolBarVisibility();
 				}
 			)
@@ -2119,11 +2114,6 @@ TSharedPtr<SWidget> SLevelViewport::BuildViewportToolbar()
 	.Visibility_Lambda(
 		[this]() -> EVisibility
 		{
-			if (!UE::UnrealEd::ShowNewViewportToolbars())
-			{
-				return EVisibility::Collapsed;
-			}
-
 			return GetToolBarVisibility();
 		}
 	)

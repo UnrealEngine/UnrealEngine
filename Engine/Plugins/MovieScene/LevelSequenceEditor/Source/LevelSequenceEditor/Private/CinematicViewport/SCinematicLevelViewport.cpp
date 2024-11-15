@@ -30,6 +30,7 @@
 #include "Subsystems/PanelExtensionSubsystem.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 
 #define LOCTEXT_NAMESPACE "SCinematicLevelViewport"
 
@@ -346,12 +347,30 @@ public:
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				SLevelViewport::BuildViewportToolbar().ToSharedRef()
+				SNew(SBox)
+				.Visibility_Lambda(
+					[this]() -> EVisibility
+					{
+						return  UE::UnrealEd::ShowNewViewportToolbars() ? EVisibility::Visible: EVisibility::Collapsed;
+					}
+				)
+				[
+					SLevelViewport::BuildViewportToolbar().ToSharedRef()
+				]
 			]
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				SLevelViewport::MakeViewportToolbar().ToSharedRef()
+				SNew(SBox)
+				.Visibility_Lambda(
+					[this]() -> EVisibility
+					{
+						return  UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible: EVisibility::Collapsed;
+					}
+				)
+				[
+					SLevelViewport::MakeViewportToolbar().ToSharedRef()
+				]
 			];
 		// clang-format on
 

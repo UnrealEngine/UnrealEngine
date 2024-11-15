@@ -31,6 +31,7 @@
 #include "IPreviewProfileController.h"
 #include "ISettingsModule.h"
 #include "ShowFlagMenuCommands.h"
+#include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #if WITH_DUMPGPU
 	#include "RenderGraph.h"
 #endif
@@ -107,17 +108,6 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 	];
 	// clang-format on
 
-	if (TSharedPtr<SWidget> ViewportToolbar = MakeViewportToolbar())
-	{
-		ViewportOverlay->AddSlot()
-			// clang-format off
-			.VAlign(VAlign_Top)
-			[
-				ViewportToolbar.ToSharedRef()
-			];
-			// clang-format on
-	}
-
 	// This makes a gradient that displays whether or not a viewport is active
 	FLinearColor ActiveBorderColor = FAppStyle::Get().GetSlateColor("EditorViewport.ActiveBorderColor").GetSpecifiedColor();
 	FLinearColor ActiveBorderColorTransparent = ActiveBorderColor;
@@ -149,16 +139,67 @@ void SEditorViewport::Construct( const FArguments& InArgs )
 	];
 	// clang-format on
 
-	// If new toolbar is available, let's add it on top of viewport
-	if (TSharedPtr<SWidget> NewViewportToolbar = BuildViewportToolbar())
+	// Set up viewport toolbars.
 	{
-		// clang-format off
-		VerticalBox->AddSlot()
-		.AutoHeight()
-		[
-			NewViewportToolbar.ToSharedRef()
-		];
-		// clang-format on
+		const TSharedPtr<SWidget> OldViewportToolbar = MakeViewportToolbar();
+		const TSharedPtr<SWidget> NewViewportToolbar = BuildViewportToolbar();
+
+		if (OldViewportToolbar)
+		{
+			const bool bHasNewViewportToolbar = NewViewportToolbar.IsValid();
+
+			// clang-format off
+			ViewportOverlay->AddSlot()
+				.VAlign(VAlign_Top)
+				[
+					SNew(SBox)
+					.Visibility_Lambda(
+						[bHasNewViewportToolbar]() -> EVisibility
+						{
+							// Always show the old viewport toolbar if there is no new one.
+							if (!bHasNewViewportToolbar)
+							{
+								return EVisibility::Visible;
+							}
+							
+							return  UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible: EVisibility::Collapsed;
+						}
+					)
+					[
+						OldViewportToolbar.ToSharedRef()
+					]
+				];
+			// clang-format on
+		}
+
+		// If new toolbar is available, let's add it on top of viewport
+		if (NewViewportToolbar)
+		{
+			const bool bHasOldViewportToolbar = OldViewportToolbar.IsValid();
+
+			// clang-format off
+			VerticalBox->AddSlot()
+			.AutoHeight()
+			[
+				SNew(SBox)
+				.Visibility_Lambda(
+					[bHasOldViewportToolbar]() -> EVisibility
+					{
+						// Always show the new viewport toolbar if there is no old one.
+						if (!bHasOldViewportToolbar)
+						{
+							return EVisibility::Visible;
+						}
+						
+						return  UE::UnrealEd::ShowNewViewportToolbars() ? EVisibility::Visible: EVisibility::Collapsed;
+					}
+				)
+				[
+					NewViewportToolbar.ToSharedRef()
+				]
+			];
+			// clang-format on
+		}
 	}
 
 	// clang-format off

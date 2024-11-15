@@ -80,12 +80,7 @@ TSharedRef<FEditorViewportClient> SWaterWavesEditorViewport::MakeEditorViewportC
 
 TSharedPtr<SWidget> SWaterWavesEditorViewport::MakeViewportToolbar()
 {
-	return SNew(SCommonEditorViewportToolbarBase, SharedThis(this))
-		.Visibility_Lambda([]()
-			{
-				return UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible : EVisibility::Collapsed;
-			}
-		);
+	return SNew(SCommonEditorViewportToolbarBase, SharedThis(this));
 }
 
 TSharedPtr<SWidget> SWaterWavesEditorViewport::BuildViewportToolbar()
@@ -177,20 +172,7 @@ TSharedPtr<SWidget> SWaterWavesEditorViewport::BuildViewportToolbar()
 		}
 	}
 
-	// clang-format off
-	const TSharedRef<SWidget> NewViewportToolbar = SNew(SBox)
-	.Visibility_Lambda(
-		[this]() -> EVisibility
-		{
-			return  UE::UnrealEd::ShowNewViewportToolbars() ? EVisibility::Visible: EVisibility::Collapsed;
-		}
-	)
-	[
-		UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext)
-	];
-	// clang-format on
-
-	return NewViewportToolbar;
+	return UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext);
 }
 
 TSharedPtr<IPreviewProfileController> SWaterWavesEditorViewport::CreatePreviewProfileController()

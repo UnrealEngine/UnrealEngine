@@ -390,13 +390,7 @@ TSharedPtr<SWidget> SSCSEditorViewport::MakeViewportToolbar()
 	TSharedRef<SSCSEditorViewportToolBar> OldViewportToolbar =
 		SNew(SSCSEditorViewportToolBar)
 			.EditorViewport(SharedThis(this))
-			.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute())
-			.Visibility_Lambda(
-				[]()
-				{
-					return UE::UnrealEd::ShowOldViewportToolbars() ? EVisibility::Visible : EVisibility::Collapsed;
-				}
-			);
+			.IsEnabled(FSlateApplication::Get().GetNormalExecutionAttribute());
 
 	// clang-format off
 	return 
@@ -551,21 +545,7 @@ TSharedPtr<SWidget> SSCSEditorViewport::BuildViewportToolbar()
 		}
 	}
 
-	// clang-format off
-	TSharedRef<SWidget> NewViewportToolbar =
-		SNew(SBox)
-		[
-			UToolMenus::Get()->GenerateWidget(ViewportToolbarMenuName, ViewportToolbarContext)
-		]
-		.Visibility_Lambda(
-			[]()
-			{
-				return UE::UnrealEd::ShowNewViewportToolbars() ? EVisibility::Visible : EVisibility::Collapsed;
-			}
-		);
-	// clang-format on
-
-	return NewViewportToolbar;
+	return UToolMenus::Get()->GenerateWidget(ViewportToolbarMenuName, ViewportToolbarContext);
 }
 
 void SSCSEditorViewport::PopulateViewportOverlays(TSharedRef<class SOverlay> Overlay)
