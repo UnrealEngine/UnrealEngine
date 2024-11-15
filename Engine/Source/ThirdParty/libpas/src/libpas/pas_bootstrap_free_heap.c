@@ -46,7 +46,7 @@ static pas_aligned_allocation_result bootstrap_source_allocate_aligned(size_t si
     return pas_enumerable_page_malloc_try_allocate_without_deallocating_padding(size, alignment, pas_committed);
 }
 
-static void initialize_config(pas_large_free_heap_config* config)
+static void initialize_bootstrap_config(pas_large_free_heap_config* config)
 {
     config->type_size = 1;
     config->min_alignment = 1;
@@ -56,7 +56,7 @@ static void initialize_config(pas_large_free_heap_config* config)
     config->deallocator_arg = NULL;
 }
 
-static const bool verbose = false;
+static const bool pas_bootstrap_free_heap_verbose = false;
 
 pas_manually_decommittable_large_free_heap pas_bootstrap_free_heap = PAS_MANUALLY_DECOMMITTABLE_LARGE_FREE_HEAP_INITIALIZER;
 size_t pas_bootstrap_free_heap_num_allocated_object_bytes = 0;
@@ -97,7 +97,7 @@ pas_bootstrap_free_heap_try_allocate_with_manual_alignment(
     
     pas_heap_lock_assert_held();
 
-    if (verbose) {
+    if (pas_bootstrap_free_heap_verbose) {
         pas_log("%s: Doing simple free heap allocation with size = %zu, alignment = %zu/%zu, name = %s.\n",
                 pas_heap_kind_get_string(pas_bootstrap_free_heap_kind), size, alignment.alignment,
                 alignment.alignment_begin, name);
@@ -110,11 +110,11 @@ pas_bootstrap_free_heap_try_allocate_with_manual_alignment(
        about that alignment slop, since the caller will pass their original size when
        freeing the object later. */
     
-    initialize_config(&config);
+    initialize_bootstrap_config(&config);
     result = pas_manually_decommittable_large_free_heap_try_allocate(&pas_bootstrap_free_heap,
                                                                      size, alignment,
                                                                      &config);
-    if (verbose)
+    if (pas_bootstrap_free_heap_verbose)
         pas_log("Simple allocated %p with size %zu\n", (void*)result.begin, size);
 
     if (exaggerate_cost && result.did_succeed) {
@@ -136,7 +136,7 @@ pas_bootstrap_free_heap_try_allocate_with_manual_alignment(
         pas_bootstrap_free_heap_num_allocated_object_bytes_peak = pas_max_uintptr(
             pas_bootstrap_free_heap_num_allocated_object_bytes,
             pas_bootstrap_free_heap_num_allocated_object_bytes_peak);
-        if (verbose) {
+        if (pas_bootstrap_free_heap_verbose) {
             pas_log("Allocated %zu simple bytes for %s at %p.\n",
                     size, name, (void*)result.begin);
         }
@@ -209,7 +209,7 @@ void pas_bootstrap_free_heap_deallocate(
 
     pas_will_deallocate(ptr, size, pas_bootstrap_free_heap_kind, allocation_kind);
     
-    initialize_config(&config);
+    initialize_bootstrap_config(&config);
     pas_manually_decommittable_large_free_heap_deallocate(&pas_bootstrap_free_heap,
                                                           (uintptr_t)ptr, (uintptr_t)ptr + size,
                                                           pas_zero_mode_may_have_non_zero,

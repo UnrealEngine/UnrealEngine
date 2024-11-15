@@ -53,13 +53,13 @@ typedef struct {
     pas_heap_config_aligned_allocator aligned_allocator;
     pas_large_heap* heap;
     const pas_heap_config* config;
-} aligned_allocator_data;
+} large_heap_aligned_allocator_data;
 
 static pas_aligned_allocation_result aligned_allocator(size_t size,
                                                        pas_alignment alignment,
                                                        void* arg)
 {
-    aligned_allocator_data* data;
+    large_heap_aligned_allocator_data* data;
     
     data = arg;
     
@@ -68,10 +68,10 @@ static pas_aligned_allocation_result aligned_allocator(size_t size,
     return data->aligned_allocator(size, alignment, data->heap, data->config);
 }
 
-static void initialize_config(pas_large_free_heap_config* config,
-                              aligned_allocator_data* data,
-                              pas_large_heap* heap,
-                              const pas_heap_config* heap_config)
+static void initialize_large_heap_config(pas_large_free_heap_config* config,
+                                         large_heap_aligned_allocator_data* data,
+                                         pas_large_heap* heap,
+                                         const pas_heap_config* heap_config)
 {
     if (data) {
         data->aligned_allocator = heap_config->aligned_allocator;
@@ -98,7 +98,7 @@ static pas_allocation_result allocate_impl(pas_large_heap* heap,
     pas_allocation_result result;
     const pas_heap_type* type;
     pas_large_free_heap_config config;
-    aligned_allocator_data data;
+    large_heap_aligned_allocator_data data;
     
     PAS_ASSERT(pas_is_power_of_2(*alignment));
     pas_heap_lock_assert_held();
@@ -119,7 +119,7 @@ static pas_allocation_result allocate_impl(pas_large_heap* heap,
         printf("Num mapped bytes = %zu\n", heap->free_heap.num_mapped_bytes);
     }
     
-    initialize_config(&config, &data, heap, heap_config);
+    initialize_large_heap_config(&config, &data, heap, heap_config);
     
     result = pas_fast_large_free_heap_try_allocate(
         &heap->free_heap,
@@ -197,7 +197,7 @@ bool pas_large_heap_try_deallocate(uintptr_t begin,
             heap_config->mmap_capability);
     }
 
-    initialize_config(&config, NULL, map_entry.heap, heap_config);
+    initialize_large_heap_config(&config, NULL, map_entry.heap, heap_config);
     pas_fast_large_free_heap_deallocate(&map_entry.heap->free_heap,
                                         map_entry.begin,
                                         map_entry.end,
@@ -250,7 +250,7 @@ bool pas_large_heap_try_shrink(uintptr_t begin,
             heap_config->mmap_capability);
     }
 
-    initialize_config(&config, NULL, heap, heap_config);
+    initialize_large_heap_config(&config, NULL, heap, heap_config);
     pas_fast_large_free_heap_deallocate(&heap->free_heap,
                                         map_entry.begin + new_size,
                                         map_entry.end,
@@ -270,7 +270,7 @@ void pas_large_heap_shove_into_free(pas_large_heap* heap,
                                     const pas_heap_config* heap_config)
 {
     pas_large_free_heap_config config;
-    initialize_config(&config, NULL, heap, heap_config);
+    initialize_large_heap_config(&config, NULL, heap, heap_config);
     pas_fast_large_free_heap_deallocate(&heap->free_heap,
                                         begin,
                                         end,
@@ -282,12 +282,12 @@ typedef struct {
     pas_large_heap* heap;
     pas_large_heap_for_each_live_object_callback callback;
     void *arg;
-} for_each_live_object_data;
+} for_each_live_object_large_heap_data;
 
 static bool for_each_live_object_entry_callback(pas_large_map_entry entry,
                                                 void* arg)
 {
-    for_each_live_object_data* data = arg;
+    for_each_live_object_large_heap_data* data = arg;
     
     if (entry.heap != data->heap)
         return true;
@@ -299,7 +299,7 @@ bool pas_large_heap_for_each_live_object(pas_large_heap* heap,
                                          pas_large_heap_for_each_live_object_callback callback,
                                          void *arg)
 {
-    for_each_live_object_data data;
+    for_each_live_object_large_heap_data data;
     
     pas_heap_lock_assert_held();
     

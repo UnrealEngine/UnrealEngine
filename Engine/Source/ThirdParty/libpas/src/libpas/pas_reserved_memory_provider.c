@@ -53,7 +53,7 @@ static pas_aligned_allocation_result null_aligned_allocator(size_t size,
     return pas_aligned_allocation_result_create_empty();
 }
 
-static void initialize_config(pas_large_free_heap_config* config)
+static void initialize_reserved_memory_config(pas_large_free_heap_config* config)
 {
     config->type_size = 1;
     config->min_alignment = 1;
@@ -70,7 +70,7 @@ void pas_reserved_memory_provider_construct(
 {
     pas_large_free_heap_config config;
 
-    initialize_config(&config);
+    initialize_reserved_memory_config(&config);
     
     pas_simple_large_free_heap_construct(&provider->free_heap);
 
@@ -97,7 +97,7 @@ pas_allocation_result pas_reserved_memory_provider_try_allocate(
 
     provider = arg;
 
-    initialize_config(&config);
+    initialize_reserved_memory_config(&config);
 
     result = pas_simple_large_free_heap_try_allocate(
         &provider->free_heap, size, alignment, &config);

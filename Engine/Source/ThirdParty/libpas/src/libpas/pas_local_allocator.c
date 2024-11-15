@@ -146,7 +146,7 @@ void pas_local_allocator_move(pas_local_allocator* dst,
     pas_lock_unlock(&shared_view->ownership_lock);
 }
 
-static bool stop_impl(
+static bool local_allocator_stop_impl(
     pas_local_allocator* allocator,
     pas_lock_lock_mode page_lock_mode)
 {
@@ -278,7 +278,7 @@ bool pas_local_allocator_stop(
         return true;
     }
 
-    result = stop_impl(allocator, page_lock_mode);
+    result = local_allocator_stop_impl(allocator, page_lock_mode);
 
     if (result) {
         if (verbose)

@@ -61,8 +61,8 @@ void pas_local_view_cache_move(pas_local_view_cache* destination,
     memcpy(destination, source, PAS_LOCAL_VIEW_CACHE_SIZE(source->capacity));
 }
 
-static bool stop_impl(pas_local_view_cache* cache,
-                      pas_lock_lock_mode page_lock_mode)
+static bool local_view_cache_stop_impl(pas_local_view_cache* cache,
+                                       pas_lock_lock_mode page_lock_mode)
 {
     pas_lock* held_lock;
     pas_segregated_size_directory* directory;
@@ -154,7 +154,7 @@ bool pas_local_view_cache_stop(pas_local_view_cache* cache,
         return true;
     }
 
-    result = stop_impl(cache, page_lock_mode);
+    result = local_view_cache_stop_impl(cache, page_lock_mode);
 
     if (result) {
         PAS_ASSERT(pas_local_view_cache_get_state(cache) == pas_local_view_cache_not_full_state, pas_local_view_cache_get_state(cache));

@@ -51,7 +51,7 @@
 #include <unistd.h>
 #endif
 
-static const bool verbose = false;
+static const bool pas_scavenger_verbose = false;
 static bool is_shut_down_enabled = true;
 
 bool pas_scavenger_is_enabled = true;
@@ -130,7 +130,7 @@ static pas_thread_return_type scavenger_thread_main(void* arg)
     
     PAS_ASSERT(pas_scavenger_current_state == pas_scavenger_state_polling);
 
-    if (verbose) {
+    if (pas_scavenger_verbose) {
         pas_log("Scavenger is running in thread " PAS_SYSTEM_THREAD_ID_FORMAT "\n",
                 pas_get_current_system_thread_id());
     }
@@ -180,7 +180,7 @@ static pas_thread_return_type scavenger_thread_main(void* arg)
 
         should_go_again = false;
         
-        if (verbose)
+        if (pas_scavenger_verbose)
             printf("Scavenger is running.\n");
 
 #if PAS_LOCAL_ALLOCATOR_MEASURE_REFILL_EFFICIENCY
@@ -220,7 +220,7 @@ static pas_thread_return_type scavenger_thread_main(void* arg)
         if (did_overflow)
             max_epoch = PAS_EPOCH_MIN;
 
-        if (verbose)
+        if (pas_scavenger_verbose)
             pas_log("epoch = %llu, delta = %llu, max_epoch = %llu\n", (unsigned long long)epoch, (unsigned long long)delta, (unsigned long long)max_epoch);
 
         scavenge_result = pas_physical_page_sharing_pool_scavenge(max_epoch);
@@ -243,7 +243,7 @@ static pas_thread_return_type scavenger_thread_main(void* arg)
             break;
         } }
 
-        if (verbose) {
+        if (pas_scavenger_verbose) {
             pas_log("%d: %.0lf: scavenger freed %zu bytes (%s, should_go_again = %s).\n",
                     pas_getpid(), pas_get_time_in_milliseconds_for_system_condition(), scavenge_result.total_bytes,
                     pas_page_sharing_pool_take_result_get_string(scavenge_result.take_result),
@@ -270,7 +270,7 @@ static pas_thread_return_type scavenger_thread_main(void* arg)
         
         time_in_milliseconds = pas_get_time_in_milliseconds_for_system_condition();
         
-        if (verbose)
+        if (pas_scavenger_verbose)
             printf("Finished a round of scavenging at %.2lf.\n", time_in_milliseconds);
         
         /* By default we need to sleep for a short while and then try again. */
@@ -278,7 +278,7 @@ static pas_thread_return_type scavenger_thread_main(void* arg)
             time_in_milliseconds + pas_scavenger_period_in_milliseconds;
 
         if (should_go_again) {
-            if (verbose)
+            if (pas_scavenger_verbose)
                 printf("Waiting for a period.\n");
 
             /* This field is accessed a lot by other threads, so don't write to it if we don't
@@ -289,14 +289,14 @@ static pas_thread_return_type scavenger_thread_main(void* arg)
             double absolute_timeout_in_milliseconds_for_deep_pre_sleep;
             
             if (pas_scavenger_current_state == pas_scavenger_state_polling) {
-                if (verbose)
+                if (pas_scavenger_verbose)
                     printf("Will consider deep sleep.\n");
                 
                 /* do one more round of polling but this time indicating that it's the last
                    chance. */
                 pas_scavenger_current_state = pas_scavenger_state_deep_sleep;
             } else {
-                if (verbose)
+                if (pas_scavenger_verbose)
                     printf("Considering deep sleep.\n");
                 
                 PAS_ASSERT(pas_scavenger_current_state == pas_scavenger_state_deep_sleep);
@@ -343,7 +343,7 @@ static pas_thread_return_type scavenger_thread_main(void* arg)
             if (shut_down_callback)
                 shut_down_callback();
             
-            if (verbose)
+            if (pas_scavenger_verbose)
                 printf("Killing the scavenger.\n");
             return PAS_THREAD_RETURN_VALUE;
         }
@@ -395,7 +395,7 @@ void pas_scavenger_notify_eligibility_if_needed(void)
     if (pas_scavenger_current_state == pas_scavenger_state_polling)
         return;
     
-    if (verbose)
+    if (pas_scavenger_verbose)
         printf("It's not polling so need to do something.\n");
     
     data = ensure_data_instance(pas_lock_is_not_held);

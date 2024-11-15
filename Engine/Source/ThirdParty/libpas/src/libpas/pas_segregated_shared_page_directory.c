@@ -192,10 +192,10 @@ typedef struct {
     const pas_segregated_page_config* page_config; /* Needs to be a pointer since this activation is
                                                 passed to out-of-line code. */
     pas_page_sharing_pool_take_result result;
-} take_last_empty_data;
+} take_last_empty_shared_page_data;
 
 static PAS_ALWAYS_INLINE unsigned
-take_last_empty_should_consider_view_parallel(
+take_last_empty_shared_page_should_consider_view_parallel(
     pas_segregated_directory_bitvector_segment segment,
     pas_segregated_directory_iterate_config* config)
 {
@@ -215,7 +215,7 @@ static PAS_ALWAYS_INLINE void switch_to_ownership(pas_segregated_shared_view* sh
 
 /* It would be dumb to inline this since it's huge. */
 static bool
-take_last_empty_consider_view(
+take_last_empty_shared_page_consider_view(
     pas_segregated_directory_iterate_config* config)
 {
     static const bool verbose = false;
@@ -226,7 +226,7 @@ take_last_empty_consider_view(
     pas_segregated_directory* directory;
     pas_segregated_directory_bit_reference bit_reference;
     size_t shared_view_index;
-    take_last_empty_data* data;
+    take_last_empty_shared_page_data* data;
     pas_deferred_decommit_log* decommit_log;
     pas_segregated_page_config page_config;
     pas_lock_hold_mode heap_lock_hold_mode;
@@ -569,7 +569,7 @@ pas_segregated_shared_page_directory_take_last_empty(
     const pas_segregated_page_config* page_config_ptr;
     bool did_find_something;
     pas_segregated_directory_iterate_config config;
-    take_last_empty_data data;
+    take_last_empty_shared_page_data data;
 
     directory = &shared_page_directory->base;
     page_config_ptr = pas_segregated_page_config_kind_get_config(directory->page_config_kind);
@@ -580,8 +580,8 @@ pas_segregated_shared_page_directory_take_last_empty(
     data.result = pas_page_sharing_pool_take_none_available; /* Tell the compiler to cool its
                                                                 jets. */
     config.directory = directory;
-    config.should_consider_view_parallel = take_last_empty_should_consider_view_parallel;
-    config.consider_view = take_last_empty_consider_view;
+    config.should_consider_view_parallel = take_last_empty_shared_page_should_consider_view_parallel;
+    config.consider_view = take_last_empty_shared_page_consider_view;
     config.arg = &data;
     
     /* Why take last?

@@ -619,14 +619,14 @@ typedef struct {
     pas_lock_hold_mode heap_lock_hold_mode;
     const pas_segregated_page_config* my_page_config_ptr;
     pas_page_sharing_pool_take_result result;
-} take_last_empty_data;
+} take_last_empty_size_data;
 
 static PAS_ALWAYS_INLINE unsigned
-take_last_empty_should_consider_view_parallel(
+take_last_empty_size_should_consider_view_parallel(
     pas_segregated_directory_bitvector_segment segment,
     pas_segregated_directory_iterate_config* config)
 {
-    take_last_empty_data* data;
+    take_last_empty_size_data* data;
 
     data = config->arg;
 
@@ -636,14 +636,14 @@ take_last_empty_should_consider_view_parallel(
 }
 
 static bool
-take_last_empty_consider_view(pas_segregated_directory_iterate_config* config)
+take_last_empty_size_consider_view(pas_segregated_directory_iterate_config* config)
 {
     static const bool verbose = false;
 
     /* We put our take_last_empty logic in consider_view because should_consider_view_parallel
        cannot really tell if a page can be taken. */
 
-    take_last_empty_data* data;
+    take_last_empty_size_data* data;
     pas_segregated_directory* directory;
     pas_deferred_decommit_log* decommit_log;
     pas_lock_hold_mode heap_lock_hold_mode;
@@ -863,7 +863,7 @@ pas_segregated_size_directory_take_last_empty(
        we may be asked by the physical page sharing pool to decommit on behalf of any other heap,
        including ones that hold the heap lock while doing business. */
 
-    take_last_empty_data data;
+    take_last_empty_size_data data;
     pas_segregated_directory_iterate_config config;
     bool did_find_something;
     pas_segregated_directory* directory;
@@ -879,8 +879,8 @@ pas_segregated_size_directory_take_last_empty(
     data.my_page_config_ptr = pas_segregated_page_config_kind_get_config(directory->page_config_kind);
 
     config.directory = directory;
-    config.should_consider_view_parallel = take_last_empty_should_consider_view_parallel;
-    config.consider_view = take_last_empty_consider_view;
+    config.should_consider_view_parallel = take_last_empty_size_should_consider_view_parallel;
+    config.consider_view = take_last_empty_size_consider_view;
     config.arg = &data;
 
     did_find_something =
@@ -998,14 +998,14 @@ typedef struct {
     pas_segregated_size_directory* directory;
     pas_segregated_size_directory_for_each_live_object_callback callback;
     void* arg;
-} for_each_live_object_data;
+} for_each_live_object_segregated_size_directory_data;
 
-static bool for_each_live_object_object_callback(
+static bool for_each_live_object_segregated_size_directory_callback(
     pas_segregated_view view,
     pas_range range,
     void* arg)
 {
-    for_each_live_object_data* data;
+    for_each_live_object_segregated_size_directory_data* data;
 
     data = arg;
 
@@ -1019,7 +1019,7 @@ bool pas_segregated_size_directory_for_each_live_object(
     pas_segregated_size_directory_for_each_live_object_callback callback,
     void* arg)
 {
-    for_each_live_object_data data;
+    for_each_live_object_segregated_size_directory_data data;
     size_t index;
 
     data.directory = directory;
@@ -1033,7 +1033,7 @@ bool pas_segregated_size_directory_for_each_live_object(
 
         view = pas_segregated_directory_get(&directory->base, index);
         if (!pas_segregated_view_for_each_live_object(
-                view, for_each_live_object_object_callback, &data, pas_lock_is_not_held))
+                view, for_each_live_object_segregated_size_directory_callback, &data, pas_lock_is_not_held))
             return false;
     }
 

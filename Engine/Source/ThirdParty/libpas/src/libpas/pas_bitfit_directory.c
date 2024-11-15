@@ -227,15 +227,15 @@ typedef struct {
     pas_bitfit_directory* directory;
     pas_bitfit_directory_for_each_live_object_callback callback;
     void* arg;
-} for_each_live_object_data;
+} for_each_live_object_directory_data;
 
-static bool for_each_live_object_callback(
+static bool bitfit_directory_for_each_live_object_callback(
     pas_bitfit_view* view,
     uintptr_t begin,
     size_t size,
     void* arg)
 {
-    for_each_live_object_data* data;
+    for_each_live_object_directory_data* data;
 
     data = arg;
 
@@ -247,7 +247,7 @@ bool pas_bitfit_directory_for_each_live_object(
     pas_bitfit_directory_for_each_live_object_callback callback,
     void* arg)
 {
-    for_each_live_object_data data;
+    for_each_live_object_directory_data data;
     size_t index;
     
     data.directory = directory;
@@ -261,7 +261,7 @@ bool pas_bitfit_directory_for_each_live_object(
         if (!view)
             continue;
 
-        if (!pas_bitfit_view_for_each_live_object(view, for_each_live_object_callback, &data))
+        if (!pas_bitfit_view_for_each_live_object(view, bitfit_directory_for_each_live_object_callback, &data))
             return false;
     }
 

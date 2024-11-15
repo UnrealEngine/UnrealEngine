@@ -268,7 +268,7 @@ static pas_aligned_allocation_result large_heap_aligned_allocator(size_t size, p
     return result;
 }
 
-static void initialize_large_heap_config(pas_heap* heap, pas_large_free_heap_config* config)
+static void initialize_verse_heap_config(pas_heap* heap, pas_large_free_heap_config* config)
 {
     PAS_ASSERT(heap->config_kind == pas_heap_config_kind_verse);
     
@@ -308,7 +308,7 @@ static pas_allocation_result try_allocate_large_in_transaction(
         pas_round_up_to_power_of_2(VERSE_HEAP_PAGE_SIZE, alignment) + size,
         VERSE_HEAP_CHUNK_SIZE);
 
-    initialize_large_heap_config(heap, &config);
+    initialize_verse_heap_config(heap, &config);
     chunk_result = pas_fast_large_free_heap_try_allocate(
         &heap->large_heap.free_heap, chunked_size, pas_alignment_create_traditional(VERSE_HEAP_CHUNK_SIZE),
         &config);
@@ -832,7 +832,7 @@ static bool sweep_large_filter_and_deallocate_callback(verse_heap_large_entry* e
         pas_range_create(chunk_begin, chunk_end),
         pas_physical_memory_is_locked_by_virtual_range_common_lock, VERSE_HEAP_CONFIG.mmap_capability);
 
-    initialize_large_heap_config(entry->heap, &config);
+    initialize_verse_heap_config(entry->heap, &config);
 
     if (verbose)
         pas_log("deallocating chunk = %p...%p\n", (void*)chunk_begin, (void*)chunk_end);

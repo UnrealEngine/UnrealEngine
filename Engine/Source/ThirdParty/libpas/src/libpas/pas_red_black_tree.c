@@ -36,7 +36,7 @@
 
 #include <stdio.h>
 
-static const bool verbose = false;
+static const bool pas_red_black_tree_verbose = false;
 
 #if PAS_ENABLE_TESTING
 void (*pas_red_black_tree_validate_enumerable_callback)(void);
@@ -250,7 +250,7 @@ void pas_red_black_tree_insert(pas_red_black_tree* tree,
 {
     pas_red_black_tree_node* y;
     
-    if (verbose)
+    if (pas_red_black_tree_verbose)
         printf("Inserting %p!\n", x);
     
     pas_red_black_tree_node_reset(x);
@@ -318,7 +318,7 @@ pas_red_black_tree_remove(pas_red_black_tree* tree,
     pas_red_black_tree_node* y_left;
     pas_red_black_tree_node* root;
     
-    if (verbose)
+    if (pas_red_black_tree_verbose)
         printf("Removing %p!\n", z);
     
     PAS_ASSERT(z);

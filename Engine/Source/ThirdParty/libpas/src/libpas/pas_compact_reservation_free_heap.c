@@ -47,7 +47,7 @@ static pas_aligned_allocation_result compact_reservation_source_allocate_aligned
     return pas_compact_heap_reservation_try_allocate(size, alignment.alignment);
 }
 
-static void initialize_config(pas_large_free_heap_config* config)
+static void initialize_compact_reservation_config(pas_large_free_heap_config* config)
 {
     config->type_size = 1;
     config->min_alignment = 1;
@@ -84,7 +84,7 @@ pas_allocation_result pas_compact_reservation_free_heap_try_allocate_with_alignm
        about that alignment slop, since the caller will pass their original size when
        freeing the object later. */
     
-    initialize_config(&config);
+    initialize_compact_reservation_config(&config);
     result = pas_simple_large_free_heap_try_allocate(&pas_compact_reservation_free_heap,
                                                      size, alignment,
                                                      &config);

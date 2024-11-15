@@ -41,7 +41,7 @@ void pas_manually_decommittable_large_free_heap_construct(pas_manually_decommitt
     heap->clean_count = 0;
 }
 
-static void commit_impl_commit(uintptr_t begin, uintptr_t end, void* arg)
+static void manually_decommittable_large_free_heap_commit_impl_commit(uintptr_t begin, uintptr_t end, void* arg)
 {
 	static const bool verbose = false;
     PAS_ASSERT(!arg);
@@ -50,7 +50,7 @@ static void commit_impl_commit(uintptr_t begin, uintptr_t end, void* arg)
     pas_page_malloc_commit((void*)begin, end - begin, pas_may_mmap);
 }
 
-static void commit_impl_decommit(uintptr_t begin, uintptr_t end, void* arg)
+static void manually_decommittable_large_free_heap_commit_impl_decommit(uintptr_t begin, uintptr_t end, void* arg)
 {
 	static const bool verbose = false;
     PAS_ASSERT(!arg);
@@ -59,7 +59,7 @@ static void commit_impl_decommit(uintptr_t begin, uintptr_t end, void* arg)
     pas_page_malloc_decommit((void*)begin, end - begin, pas_may_mmap);
 }
 
-static void commit_impl_count(uintptr_t begin, uintptr_t end, void* arg)
+static void manually_decommittable_large_free_heap_commit_impl_count(uintptr_t begin, uintptr_t end, void* arg)
 {
     size_t* count;
 
@@ -68,7 +68,7 @@ static void commit_impl_count(uintptr_t begin, uintptr_t end, void* arg)
     (*count) += end - begin;
 }
 
-static size_t commit_impl(pas_manually_decommittable_large_free_heap* heap,
+static size_t manually_decommittable_large_free_heap_commit_impl(pas_manually_decommittable_large_free_heap* heap,
                           void (*commit)(uintptr_t begin, uintptr_t end, void* arg),
                           void* arg)
 {
@@ -112,7 +112,7 @@ size_t pas_manually_decommittable_large_free_heap_commit(pas_manually_decommitta
     if (heap->is_committed)
         return 0;
 
-    result = commit_impl(heap, commit_impl_commit, NULL);
+    result = manually_decommittable_large_free_heap_commit_impl(heap, manually_decommittable_large_free_heap_commit_impl_commit, NULL);
     heap->is_committed = true;
     pas_scavenger_did_create_eligible();
     return result;
@@ -131,7 +131,7 @@ size_t pas_manually_decommittable_large_free_heap_decommit(pas_manually_decommit
     if (!heap->is_committed)
         return 0;
 
-    result = commit_impl(heap, commit_impl_decommit, NULL);
+    result = manually_decommittable_large_free_heap_commit_impl(heap, manually_decommittable_large_free_heap_commit_impl_decommit, NULL);
     heap->is_committed = false;
     return result;
 }
@@ -183,7 +183,7 @@ size_t pas_manually_decommittable_large_free_heap_get_num_decommitted_bytes(pas_
     result = 0;
 
     if (!heap->is_committed)
-        commit_impl(heap, commit_impl_count, &result);
+        manually_decommittable_large_free_heap_commit_impl(heap, manually_decommittable_large_free_heap_commit_impl_count, &result);
 
     return result;
 }

@@ -101,7 +101,7 @@ void pas_bitfit_view_note_max_free(pas_bitfit_view* view)
         "become unprocessed on note_max_free");
 }
 
-static pas_heap_summary compute_summary(pas_bitfit_view* view)
+static pas_heap_summary bitfit_view_compute_summary(pas_bitfit_view* view)
 {
     static const bool verbose = false;
     
@@ -170,7 +170,7 @@ pas_heap_summary pas_bitfit_view_compute_summary(pas_bitfit_view* view)
 {
     pas_heap_summary result;
     pas_lock_lock(&view->ownership_lock);
-    result = compute_summary(view);
+    result = bitfit_view_compute_summary(view);
     pas_lock_unlock(&view->ownership_lock);
     return result;
 }
@@ -179,20 +179,20 @@ typedef struct {
     pas_bitfit_view* view;
     pas_bitfit_view_for_each_live_object_callback callback;
     void* arg;
-} for_each_live_object_data;
+} for_each_live_object_view_data;
 
-static bool for_each_live_object_callback(uintptr_t begin,
+static bool bitfit_view_for_each_live_object_callback(uintptr_t begin,
                                           size_t size,
                                           void* arg)
 {
-    for_each_live_object_data* data;
+    for_each_live_object_view_data* data;
 
     data = arg;
 
     return data->callback(data->view, begin, size, data->arg);
 }
 
-static bool for_each_live_object(
+static bool bitfit_view_for_each_live_object(
     pas_bitfit_view* view,
     pas_bitfit_view_for_each_live_object_callback callback,
     void* arg)
@@ -201,7 +201,7 @@ static bool for_each_live_object(
     pas_bitfit_page_config config;
     void* boundary;
     pas_bitfit_page* page;
-    for_each_live_object_data data;
+    for_each_live_object_view_data data;
 
     if (!view->is_owned)
         return true;
@@ -217,7 +217,7 @@ static bool for_each_live_object(
     data.callback = callback;
     data.arg = arg;
 
-    return pas_bitfit_page_for_each_live_object(page, for_each_live_object_callback, &data);
+    return pas_bitfit_page_for_each_live_object(page, bitfit_view_for_each_live_object_callback, &data);
 }
 
 bool pas_bitfit_view_for_each_live_object(
@@ -227,7 +227,7 @@ bool pas_bitfit_view_for_each_live_object(
 {
     bool result;
     pas_lock_lock(&view->ownership_lock);
-    result = for_each_live_object(view, callback, arg);
+    result = bitfit_view_for_each_live_object(view, callback, arg);
     pas_lock_unlock(&view->ownership_lock);
     return result;
 }

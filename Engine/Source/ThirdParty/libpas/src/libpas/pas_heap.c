@@ -105,14 +105,14 @@ typedef struct {
     pas_heap* heap;
     pas_heap_for_each_live_object_callback callback;
     void* arg;
-} for_each_live_object_data;
+} for_each_live_object_heap_data;
 
-static bool for_each_live_object_small_object_callback(pas_segregated_heap* heap,
-                                                       uintptr_t begin,
-                                                       size_t size,
-                                                       void* arg)
+static bool pas_heap_for_each_live_object_small_object_callback(pas_segregated_heap* heap,
+                                                                uintptr_t begin,
+                                                                size_t size,
+                                                                void* arg)
 {
-    for_each_live_object_data* data;
+    for_each_live_object_heap_data* data;
     
     data = arg;
     
@@ -126,7 +126,7 @@ static bool for_each_live_object_large_object_callback(pas_large_heap* heap,
                                                        uintptr_t end,
                                                        void* arg)
 {
-    for_each_live_object_data* data;
+    for_each_live_object_heap_data* data;
     
     data = arg;
     
@@ -140,7 +140,7 @@ bool pas_heap_for_each_live_object(pas_heap* heap,
                                    void* arg,
                                    pas_lock_hold_mode heap_lock_hold_mode)
 {
-    for_each_live_object_data data;
+    for_each_live_object_heap_data data;
     bool result;
     
     data.heap = heap;
@@ -151,7 +151,7 @@ bool pas_heap_for_each_live_object(pas_heap* heap,
     
     result =
         pas_segregated_heap_for_each_live_object(&heap->segregated_heap,
-                                                 for_each_live_object_small_object_callback,
+                                                 pas_heap_for_each_live_object_small_object_callback,
                                                  &data) &&
         pas_large_heap_for_each_live_object(&heap->large_heap,
                                             for_each_live_object_large_object_callback,

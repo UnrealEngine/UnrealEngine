@@ -163,7 +163,7 @@ bool pas_segregated_partial_view_should_table(
     return !page->emptiness.num_non_empty_words_or_live_bytes;
 }
 
-static pas_heap_summary compute_summary(pas_segregated_partial_view* view)
+static pas_heap_summary segregated_partial_view_compute_summary(pas_segregated_partial_view* view)
 {
     pas_segregated_size_directory* size_directory;
     pas_segregated_directory* directory;
@@ -259,7 +259,7 @@ pas_heap_summary pas_segregated_partial_view_compute_summary(
     shared_view = pas_compact_segregated_shared_view_ptr_load_non_null(&view->shared_view);
 
     pas_lock_lock(&shared_view->ownership_lock);
-    result = compute_summary(view);
+    result = segregated_partial_view_compute_summary(view);
     pas_lock_unlock(&shared_view->ownership_lock);
 
     return result;

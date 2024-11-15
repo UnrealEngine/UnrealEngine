@@ -45,7 +45,7 @@
 #include "pas_thread_local_cache_layout.h"
 #include "pas_thread_local_cache_node.h"
 
-static const bool verbose = false;
+static const bool pas_enumerate_segregated_heaps_verbose = false;
 
 struct enumeration_context;
 struct local_allocator_node;
@@ -256,13 +256,13 @@ static void record_page_objects(pas_enumerator* enumerator,
         offset = index << page_config->base.min_align_shift;
         begin = page_boundary + offset;
 
-        if (verbose)
+        if (pas_enumerate_segregated_heaps_verbose)
             pas_log("Considering possible object %p\n", (void*)begin);
         
         if (allocator) {
             if (begin < allocator->payload_end
                 && begin >= allocator->payload_end - allocator->remaining) {
-                if (verbose) {
+                if (pas_enumerate_segregated_heaps_verbose) {
                     pas_log("The object is within the bump range (payload_end = %p, remaining = %u).\n",
                             (void*)allocator->payload_end, allocator->remaining);
                 }
@@ -280,7 +280,7 @@ static void record_page_objects(pas_enumerator* enumerator,
                         current_word = pas_reverse64(current_word);
                     
                     if (current_word & PAS_BITVECTOR_BIT_MASK64(index)) {
-                        if (verbose) {
+                        if (pas_enumerate_segregated_heaps_verbose) {
                             pas_log("The object has an allocator bit set in current_word "
                                     "(current_offset = %u, end_offset = %u).\n",
                                     allocator->current_offset, allocator->end_offset);
@@ -288,7 +288,7 @@ static void record_page_objects(pas_enumerator* enumerator,
                         continue;
                     }
                 } else if (pas_bitvector_get((unsigned*)allocator->bits, index)) {
-                    if (verbose) {
+                    if (pas_enumerate_segregated_heaps_verbose) {
                         pas_log("The object has an allocator bit set (current_offset = %u, "
                                 "end_offset = %u).\n",
                                 allocator->current_offset, allocator->end_offset);
@@ -299,7 +299,7 @@ static void record_page_objects(pas_enumerator* enumerator,
         }
 
         if (pas_ptr_hash_set_find(&context->objects_in_deallocation_log, (void*)begin)) {
-            if (verbose)
+            if (pas_enumerate_segregated_heaps_verbose)
                 pas_log("The object is in the deallocation log.\n");
             continue;
         }
@@ -329,7 +329,7 @@ static bool enumerate_exclusive_view(pas_enumerator* enumerator,
 
     page_boundary = (uintptr_t)view->page_boundary;
 
-    if (verbose)
+    if (pas_enumerate_segregated_heaps_verbose)
         pas_log("Enumerating exclusive page %p\n", (void*)page_boundary);
 
     pas_enumerator_exclude_accounted_pages(
@@ -359,7 +359,7 @@ static bool enumerate_exclusive_view(pas_enumerator* enumerator,
         PAS_ASSERT_WITH_DETAIL(allocator);
     }
 
-    if (verbose)
+    if (pas_enumerate_segregated_heaps_verbose)
         pas_log("Have allocator = %p\n", allocator);
 
     record_page_payload_and_meta(
@@ -421,7 +421,7 @@ static bool enumerate_shared_view(pas_enumerator* enumerator,
         return true;
     }
 
-    if (verbose)
+    if (pas_enumerate_segregated_heaps_verbose)
         pas_log("Enumerating shared view of shared page %p\n", (void*)page_boundary);
 
     pas_enumerator_exclude_accounted_pages(
@@ -490,7 +490,7 @@ static bool enumerate_partial_view(pas_enumerator* enumerator,
     if (!page)
         return false;
 
-    if (verbose)
+    if (pas_enumerate_segregated_heaps_verbose)
         pas_log("Enumerating partial view of shared page %p\n", (void*)page_boundary);
 
     allocator = NULL;
@@ -501,7 +501,7 @@ static bool enumerate_partial_view(pas_enumerator* enumerator,
 
         allocator_view = pas_enumerator_read_compact(enumerator, allocator_node->allocator->view);
 
-        if (verbose) {
+        if (pas_enumerate_segregated_heaps_verbose) {
             pas_log("Considering allocator %p (allocator_view = %p, view = %p)\n",
                     allocator_node->allocator, allocator_view, view);
         }
@@ -512,7 +512,7 @@ static bool enumerate_partial_view(pas_enumerator* enumerator,
         }
     }
 
-    if (verbose)
+    if (pas_enumerate_segregated_heaps_verbose)
         pas_log("Found allocator = %p\n", allocator);
 
     /* This is so weird: the size we pass is only valid when view->alloc_bits is pointing at the
@@ -602,7 +602,7 @@ static PAS_NEVER_INLINE void consider_allocator(pas_enumerator* enumerator, enum
     if (!allocator->page_ish)
         return;
 
-    if (verbose)
+    if (pas_enumerate_segregated_heaps_verbose)
         pas_log("Have allocator %p in page_ish = %p\n", allocator, (void*)allocator->page_ish);
     
     PAS_ASSERT_WITH_EXTRA_DETAIL(!pas_local_allocator_config_kind_is_bitfit(allocator->config_kind), allocator->config_kind);

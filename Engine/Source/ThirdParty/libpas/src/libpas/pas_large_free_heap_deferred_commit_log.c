@@ -78,13 +78,13 @@ bool pas_large_free_heap_deferred_commit_log_add(
     return true;
 }
 
-static void dump_large_commit(pas_stream* stream, void* arg)
+static void dump_large_deferred_commit(pas_stream* stream, void* arg)
 {
     PAS_UNUSED_PARAM(arg);
     pas_stream_printf(stream, "large deferred");
 }
 
-static void commit(pas_large_virtual_range range)
+static void large_commit(pas_large_virtual_range range)
 {
     static const bool verbose = false;
     
@@ -100,7 +100,7 @@ static void commit(pas_large_virtual_range range)
     pas_page_malloc_commit((void*)range.begin, pas_large_virtual_range_size(range), range.mmap_capability);
 
     if (PAS_DEBUG_SPECTRUM_USE_FOR_COMMIT)
-        pas_debug_spectrum_add(dump_large_commit, dump_large_commit, pas_large_virtual_range_size(range));
+        pas_debug_spectrum_add(dump_large_deferred_commit, dump_large_deferred_commit, pas_large_virtual_range_size(range));
 }
 
 static void commit_all(
@@ -128,12 +128,12 @@ static void commit_all(
         }
         
         if (for_real)
-            commit(current_range);
+            large_commit(current_range);
         current_range = next_range;
     }
     
     if (for_real)
-        commit(current_range);
+        large_commit(current_range);
     
     if (&pas_virtual_range_common_lock != transaction->lock_held)
         pas_lock_unlock(&pas_virtual_range_common_lock);

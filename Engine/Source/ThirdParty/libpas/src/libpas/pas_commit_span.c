@@ -34,11 +34,11 @@
 #include "pas_page_base_config.h"
 #include "pas_page_malloc.h"
 
-static const bool verbose = false;
+static const bool pas_commit_span_verbose = false;
 
 void pas_commit_span_construct(pas_commit_span* span, pas_mmap_capability mmap_capability)
 {
-    if (verbose)
+    if (pas_commit_span_verbose)
         pas_log("%p: creating commit span.\n", span);
     span->index_of_start_of_span = UINTPTR_MAX;
     span->did_add_first = false;
@@ -66,7 +66,7 @@ void pas_commit_span_add_unchanged(pas_commit_span* span,
     if (span->index_of_start_of_span == UINTPTR_MAX)
         return;
     
-    if (verbose)
+    if (pas_commit_span_verbose)
         pas_log("%p: adding a thing.\n", span);
 
     PAS_ASSERT(span->index_of_start_of_span < granule_index);
@@ -109,7 +109,7 @@ static void decommit(void* base, size_t size, void* arg)
 
     data = arg;
 
-    if (verbose)
+    if (pas_commit_span_verbose)
         pas_log("did_add_first = %d, base = %p, size = %zu\n", data->span->did_add_first, base, size);
 
     pas_deferred_decommit_log_add_already_locked(

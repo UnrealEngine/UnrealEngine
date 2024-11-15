@@ -182,14 +182,14 @@ size_t pas_utility_heap_get_num_free_bytes(void)
 typedef struct {
     pas_utility_heap_for_each_live_object_callback callback;
     void* arg;
-} for_each_live_object_data;
+} for_each_live_object_utility_heap_data;
 
-static bool for_each_live_object_small_object_callback(pas_segregated_heap* heap,
-                                                       uintptr_t begin,
-                                                       size_t size,
-                                                       void* arg)
+static bool pas_utility_for_each_live_object_small_object_callback(pas_segregated_heap* heap,
+                                                                   uintptr_t begin,
+                                                                   size_t size,
+                                                                   void* arg)
 {
-    for_each_live_object_data* data;
+    for_each_live_object_utility_heap_data* data;
 
     PAS_UNUSED_PARAM(heap);
     
@@ -201,7 +201,7 @@ static bool for_each_live_object_small_object_callback(pas_segregated_heap* heap
 bool pas_utility_heap_for_each_live_object(pas_utility_heap_for_each_live_object_callback callback,
                                            void* arg)
 {
-    for_each_live_object_data data;
+    for_each_live_object_utility_heap_data data;
     
     pas_heap_lock_assert_held();
     
@@ -209,7 +209,7 @@ bool pas_utility_heap_for_each_live_object(pas_utility_heap_for_each_live_object
     data.arg = arg;
     
     return pas_segregated_heap_for_each_live_object(&pas_utility_segregated_heap,
-                                                    for_each_live_object_small_object_callback,
+                                                    pas_utility_for_each_live_object_small_object_callback,
                                                     &data);
 }
 

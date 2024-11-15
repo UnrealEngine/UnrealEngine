@@ -43,7 +43,7 @@ pas_enumerable_range_list pas_large_heap_physical_page_sharing_cache_page_list;
 typedef struct {
     pas_large_heap_physical_page_sharing_cache* cache;
     const pas_heap_config* config;
-} aligned_allocator_data;
+} large_heap_physical_page_sharing_cache_aligned_allocator_data;
 
 static pas_aligned_allocation_result large_aligned_allocator(size_t size,
                                                              pas_alignment alignment,
@@ -51,7 +51,7 @@ static pas_aligned_allocation_result large_aligned_allocator(size_t size,
 {
     static const bool verbose = false;
 
-    aligned_allocator_data* data;
+    large_heap_physical_page_sharing_cache_aligned_allocator_data* data;
     size_t page_size;
     size_t aligned_size;
     pas_alignment aligned_alignment;
@@ -125,7 +125,7 @@ pas_large_heap_physical_page_sharing_cache_try_allocate_with_alignment(
 {
     static const bool verbose = false;
     
-    aligned_allocator_data data;
+    large_heap_physical_page_sharing_cache_aligned_allocator_data data;
     pas_large_free_heap_config config;
     
     data.cache = cache;

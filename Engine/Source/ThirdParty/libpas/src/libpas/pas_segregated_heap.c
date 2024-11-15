@@ -2302,14 +2302,14 @@ typedef struct {
     pas_segregated_heap* heap;
     pas_segregated_heap_for_each_live_object_callback callback;
     void* arg;
-} for_each_live_object_data;
+} for_each_live_object_segregated_heap_data;
 
-static bool for_each_live_object_object_callback(pas_segregated_size_directory* directory,
-                                                 pas_segregated_view view,
-                                                 uintptr_t begin,
-                                                 void* arg)
+static bool for_each_live_object_segregated_heap_callback(pas_segregated_size_directory* directory,
+                                                          pas_segregated_view view,
+                                                          uintptr_t begin,
+                                                          void* arg)
 {
-    for_each_live_object_data* data = arg;
+    for_each_live_object_segregated_heap_data* data = arg;
     PAS_UNUSED_PARAM(view);
     return data->callback(data->heap, begin, directory->object_size, data->arg);
 }
@@ -2322,7 +2322,7 @@ static bool for_each_live_object_directory_callback(
     PAS_UNUSED_PARAM(heap);
     return pas_segregated_size_directory_for_each_live_object(
         directory,
-        for_each_live_object_object_callback,
+        for_each_live_object_segregated_heap_callback,
         arg);
 }
 
@@ -2333,7 +2333,7 @@ static bool for_each_live_object_bitfit_callback(
     size_t size,
     void* arg)
 {
-    for_each_live_object_data* data;
+    for_each_live_object_segregated_heap_data* data;
 
     PAS_UNUSED_PARAM(heap);
     PAS_UNUSED_PARAM(view);
@@ -2347,7 +2347,7 @@ bool pas_segregated_heap_for_each_live_object(
     pas_segregated_heap_for_each_live_object_callback callback,
     void* arg)
 {
-    for_each_live_object_data data;
+    for_each_live_object_segregated_heap_data data;
     pas_bitfit_heap* bitfit_heap;
     
     data.heap = heap;
@@ -2404,14 +2404,14 @@ size_t pas_segregated_heap_num_committed_views(pas_segregated_heap* heap)
 
 typedef struct {
     size_t result;
-} num_empty_views_data;
+} num_empty_views_heap_data;
 
 static bool num_empty_views_directory_callback(
     pas_segregated_heap* heap,
     pas_segregated_size_directory* directory,
     void* arg)
 {
-    num_empty_views_data* data;
+    num_empty_views_heap_data* data;
     
     PAS_UNUSED_PARAM(heap);
 
@@ -2424,7 +2424,7 @@ static bool num_empty_views_directory_callback(
 
 size_t pas_segregated_heap_num_empty_views(pas_segregated_heap* heap)
 {
-    num_empty_views_data data;
+    num_empty_views_heap_data data;
 
     data.result = 0;
     

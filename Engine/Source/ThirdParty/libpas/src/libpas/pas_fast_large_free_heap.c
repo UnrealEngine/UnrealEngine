@@ -393,7 +393,7 @@ static PAS_ALWAYS_INLINE void fast_add_mapped_bytes(
     heap->num_mapped_bytes += num_bytes;
 }
 
-static PAS_ALWAYS_INLINE void initialize_generic_heap_config(
+static PAS_ALWAYS_INLINE void initialize_generic_fast_large_free_heap_config(
     pas_generic_large_free_heap_config* generic_heap_config)
 {
     pas_zero_memory(generic_heap_config, sizeof(pas_generic_large_free_heap_config));
@@ -418,7 +418,7 @@ pas_allocation_result pas_fast_large_free_heap_try_allocate(pas_fast_large_free_
     pas_generic_large_free_heap_config generic_heap_config;
     if (verbose)
         pas_log("heap %p allocating %zu, alignment %zu\n", heap, size, alignment.alignment);
-    initialize_generic_heap_config(&generic_heap_config);
+    initialize_generic_fast_large_free_heap_config(&generic_heap_config);
     return pas_generic_large_free_heap_try_allocate(
         (pas_generic_large_free_heap*)heap,
         size, alignment, config,
@@ -435,7 +435,7 @@ void pas_fast_large_free_heap_deallocate(pas_fast_large_free_heap* heap,
     pas_generic_large_free_heap_config generic_heap_config;
     if (verbose)
         pas_log("heap %p deallocating %p of size %zu\n", heap, (void*)begin, end - begin);
-    initialize_generic_heap_config(&generic_heap_config);
+    initialize_generic_fast_large_free_heap_config(&generic_heap_config);
     pas_generic_large_free_heap_merge_physical(
         (pas_generic_large_free_heap*)heap,
         begin, end, 0, zero_mode, config,

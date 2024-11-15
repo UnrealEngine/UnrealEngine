@@ -45,7 +45,7 @@ size_t pas_large_utility_free_heap_num_allocated_object_bytes_peak = 0;
 
 bool pas_large_utility_free_heap_talks_to_large_sharing_pool = true;
 
-static const bool verbose = false;
+static const bool pas_large_utility_free_heap_verbose = false;
 
 static pas_aligned_allocation_result large_utility_aligned_allocator(size_t size,
                                                                      pas_alignment alignment,
@@ -86,7 +86,7 @@ static pas_aligned_allocation_result large_utility_aligned_allocator(size_t size
     pas_reservation_commit((void*)allocation_result.begin, aligned_size);
 
     if (pas_large_utility_free_heap_talks_to_large_sharing_pool) {
-        if (verbose) {
+        if (pas_large_utility_free_heap_verbose) {
             pas_log("booting free %p...%p.\n",
                     (void*)allocation_result.begin,
                     (void*)(allocation_result.begin + aligned_size));
@@ -109,7 +109,7 @@ static pas_aligned_allocation_result large_utility_aligned_allocator(size_t size
     return result;
 }
 
-static void initialize_config(pas_large_free_heap_config* config)
+static void initialize_large_utility_config(pas_large_free_heap_config* config)
 {
     config->type_size = 1;
     config->min_alignment = 1;
@@ -125,7 +125,7 @@ void* pas_large_utility_free_heap_try_allocate_with_alignment(
     pas_large_free_heap_config config;
     pas_allocation_result result;
     pas_heap_lock_assert_held();
-    initialize_config(&config);
+    initialize_large_utility_config(&config);
     alignment = pas_alignment_round_up(alignment, PAS_INTERNAL_MIN_ALIGN);
     result = pas_fast_large_free_heap_try_allocate(&pas_large_utility_free_heap, size, alignment, &config);
     pas_did_allocate(
@@ -133,7 +133,7 @@ void* pas_large_utility_free_heap_try_allocate_with_alignment(
     if (result.did_succeed) {
         if (pas_large_utility_free_heap_talks_to_large_sharing_pool) {
             bool commit_result;
-            if (verbose) {
+            if (pas_large_utility_free_heap_verbose) {
                 pas_log("allocated and commit %p...%p.\n",
                         (void*)result.begin,
                         (void*)(result.begin + size));
@@ -179,10 +179,10 @@ void pas_large_utility_free_heap_deallocate(void* ptr, size_t size)
     pas_heap_lock_assert_held();
     if (!size)
         return;
-    initialize_config(&config);
+    initialize_large_utility_config(&config);
     pas_will_deallocate(ptr, size, pas_large_utility_free_heap_kind, pas_object_allocation);
     if (pas_large_utility_free_heap_talks_to_large_sharing_pool) {
-        if (verbose) {
+        if (pas_large_utility_free_heap_verbose) {
             pas_log("freeing %p...%p.\n",
                     (void*)ptr,
                     (char*)ptr + size);

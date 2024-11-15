@@ -181,15 +181,15 @@ typedef struct {
     pas_bitfit_heap* heap;
     pas_bitfit_heap_for_each_live_object_callback callback;
     void* arg;
-} for_each_live_object_data;
+} for_each_live_object_bitfit_heap_data;
 
-static bool for_each_live_object_callback(
+static bool bitfit_heap_for_each_live_object_callback(
     pas_bitfit_view* view,
     uintptr_t begin,
     size_t size,
     void* arg)
 {
-    for_each_live_object_data* data;
+    for_each_live_object_bitfit_heap_data* data;
 
     data = arg;
 
@@ -202,7 +202,7 @@ bool pas_bitfit_heap_for_each_live_object(
     void* arg)
 {
     pas_bitfit_page_config_variant variant;
-    for_each_live_object_data data;
+    for_each_live_object_bitfit_heap_data data;
     
     data.heap = heap;
     data.callback = callback;
@@ -221,7 +221,7 @@ bool pas_bitfit_heap_for_each_live_object(
             if (!view)
                 continue;
 
-            if (!pas_bitfit_view_for_each_live_object(view, for_each_live_object_callback, &data))
+            if (!pas_bitfit_view_for_each_live_object(view, bitfit_heap_for_each_live_object_callback, &data))
                 return false;
         }
     }

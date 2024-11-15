@@ -359,7 +359,7 @@ static PAS_ALWAYS_INLINE void simple_add_mapped_bytes(
     heap->num_mapped_bytes += num_bytes;
 }
 
-static PAS_ALWAYS_INLINE void initialize_generic_heap_config(
+static PAS_ALWAYS_INLINE void initialize_generic_simple_large_free_heap_config(
     pas_generic_large_free_heap_config* generic_heap_config)
 {
     generic_heap_config->find_first = simple_find_first;
@@ -382,7 +382,7 @@ static void merge_physical(pas_simple_large_free_heap* heap,
                            pas_large_free_heap_config* config)
 {
     pas_generic_large_free_heap_config generic_heap_config;
-    initialize_generic_heap_config(&generic_heap_config);
+    initialize_generic_simple_large_free_heap_config(&generic_heap_config);
     pas_generic_large_free_heap_merge_physical(
         (pas_generic_large_free_heap*)heap,
         begin, end, offset_in_type, zero_mode, config,
@@ -395,7 +395,7 @@ static pas_allocation_result try_allocate_without_fixing(pas_simple_large_free_h
                                                          pas_large_free_heap_config* config)
 {
     pas_generic_large_free_heap_config generic_heap_config;
-    initialize_generic_heap_config(&generic_heap_config);
+    initialize_generic_simple_large_free_heap_config(&generic_heap_config);
     return pas_generic_large_free_heap_try_allocate(
         (pas_generic_large_free_heap*)heap,
         size, alignment, config,

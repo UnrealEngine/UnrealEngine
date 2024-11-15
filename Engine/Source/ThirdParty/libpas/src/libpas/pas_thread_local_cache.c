@@ -89,7 +89,7 @@ static size_t pages_committed_size(unsigned allocator_index_capacity)
     return PAS_BITVECTOR_NUM_BYTES(num_pages(allocator_index_capacity));
 }
 
-static void deallocate(pas_thread_local_cache* thread_local_cache)
+static void pas_thread_local_cache_deallocate(pas_thread_local_cache* thread_local_cache)
 {
     char* begin;
     size_t size;
@@ -136,7 +136,7 @@ static void destroy(pas_thread_local_cache* thread_local_cache, pas_lock_hold_mo
     did_succeed = CloseHandle(thread_local_cache->thread);
     PAS_ASSERT(did_succeed);
 #endif
-    deallocate(thread_local_cache);
+    pas_thread_local_cache_deallocate(thread_local_cache);
 	pas_lock_unlock(&node->scavenger_lock);
     pas_heap_lock_unlock_conditionally(heap_lock_hold_mode);
 }
@@ -417,7 +417,7 @@ pas_local_allocator_result pas_thread_local_cache_get_local_allocator_slow(
     new_thread_local_cache->allocator_index_upper_bound = desired_index_upper_bound;
 
     if (thread_local_cache != new_thread_local_cache)
-        deallocate(thread_local_cache);
+        pas_thread_local_cache_deallocate(thread_local_cache);
 
     pas_lock_unlock(&thread_local_cache->node->scavenger_lock);
     pas_heap_lock_unlock_conditionally(heap_lock_hold_mode);

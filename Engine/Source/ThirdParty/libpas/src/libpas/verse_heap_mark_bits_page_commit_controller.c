@@ -198,7 +198,7 @@ static bool try_decommit(void)
 	return true;
 }
 
-static void decommit(void)
+static void verse_heap_mark_bits_page_decommit(void)
 {
 	bool result;
 	result = try_decommit();
@@ -221,7 +221,7 @@ static bool scavenge_periodic_impl(void)
 	if (!verse_heap_mark_bits_page_commit_controller_num_committed)
 		return false;
 	if (verse_heap_mark_bits_page_commit_controller_clean_count >= VERSE_HEAP_MARK_BITS_PAGE_COMMIT_CONTROLLER_MAX_CLEAN_COUNT) {
-		decommit();
+        verse_heap_mark_bits_page_decommit();
 		return !!verse_heap_mark_bits_page_commit_controller_num_committed;
 	}
 	verse_heap_mark_bits_page_commit_controller_clean_count++;

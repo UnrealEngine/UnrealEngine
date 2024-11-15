@@ -38,14 +38,14 @@
 
 size_t pas_deferred_decommit_log_soft_size_limit = 100;
 
-static const bool verbose = false;
+static const bool pas_deferred_decommit_log_verbose = false;
 
 void pas_deferred_decommit_log_construct(pas_deferred_decommit_log* log,
                                          pas_lock** locks_already_held,
                                          size_t num_locks_already_held,
                                          pas_physical_memory_transaction* transaction)
 {
-    if (verbose)
+    if (pas_deferred_decommit_log_verbose)
         pas_log("Constructing decommit log at %p\n", log);
 
     /* We assume that if there is a transaction, then that's the only thing that can cause
@@ -73,7 +73,7 @@ void pas_deferred_decommit_log_destruct(pas_deferred_decommit_log* log,
 {
     pas_allocation_config allocation_config;
     
-    if (verbose)
+    if (pas_deferred_decommit_log_verbose)
         pas_log("Destructing decommit log at %p\n", log);
     
     PAS_ASSERT(!log->impl.size);
@@ -105,7 +105,7 @@ bool pas_deferred_decommit_log_lock_for_adding(pas_deferred_decommit_log* log,
     if (already_holds_lock(log, lock_ptr))
         return true;
     
-    if (verbose)
+    if (pas_deferred_decommit_log_verbose)
         pas_log("Adding range with lock %p to %p\n", lock_ptr, log);
     
     if (lock_ptr == &pas_virtual_range_common_lock
@@ -160,7 +160,7 @@ void pas_deferred_decommit_log_add_already_locked(pas_deferred_decommit_log* log
 {
     pas_allocation_config allocation_config;
 
-    if (verbose)
+    if (pas_deferred_decommit_log_verbose)
         pas_log("Log %p adding range %p...%p.\n", log, (void*)range.begin, (void*)range.end);
     
     log->total += pas_virtual_range_size(range);
@@ -240,7 +240,7 @@ static void decommit_all(pas_deferred_decommit_log* log,
         }
         
         if (for_real) {
-            if (verbose) {
+            if (pas_deferred_decommit_log_verbose) {
                 pas_log("Decommitting %p...%p.\n",
                         (void*)range.begin,
                         (void*)range.end);
@@ -268,7 +268,7 @@ static void decommit_all(pas_deferred_decommit_log* log,
         if (already_holds_lock(log, lock_ptr))
             continue;
         
-        if (verbose)
+        if (pas_deferred_decommit_log_verbose)
             pas_log("Unlocking range with lock %p to %p\n", lock_ptr, log);
         
         if (lock_ptr == &pas_virtual_range_common_lock) {

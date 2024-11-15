@@ -284,7 +284,7 @@ void pas_segregated_view_note_emptiness(
     }
 }
 
-static bool for_each_live_object(
+static bool segregated_view_for_each_live_object(
     pas_segregated_view view,
     pas_segregated_view_for_each_live_object_callback callback,
     void *arg)
@@ -358,8 +358,8 @@ static bool for_each_live_object(
             if (already_seen)
                 continue;
 
-            if (!for_each_live_object(pas_segregated_partial_view_as_view_non_null(partial_view),
-                                      callback, arg))
+            if (!segregated_view_for_each_live_object(pas_segregated_partial_view_as_view_non_null(partial_view),
+                                                      callback, arg))
                 return false;
         }
 
@@ -424,7 +424,7 @@ bool pas_segregated_view_for_each_live_object(
        holding the ownership lock is adequate anyway. */
 
     pas_segregated_view_lock_ownership_lock_conditionally(view, ownership_lock_hold_mode);
-    result = for_each_live_object(view, callback, arg);
+    result = segregated_view_for_each_live_object(view, callback, arg);
     pas_segregated_view_unlock_ownership_lock_conditionally(view, ownership_lock_hold_mode);
 
     return result;

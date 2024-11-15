@@ -67,7 +67,7 @@ static pas_aligned_allocation_result global_physical_allocate_aligned(size_t siz
 	return result;
 }
 
-static void initialize_config(pas_large_free_heap_config* config)
+static void initialize_physical_page_sharing_cache_config(pas_large_free_heap_config* config)
 {
 	PAS_ASSERT(pas_reservation_commit_mode == pas_decommitted);
     config->type_size = 1;
@@ -103,7 +103,7 @@ pas_allocation_result pas_global_physical_page_sharing_cache_try_allocate_with_a
 
 	PAS_ASSERT(pas_reservation_commit_mode == pas_decommitted);
 
-	initialize_config(&config);
+	initialize_physical_page_sharing_cache_config(&config);
 	result = pas_simple_large_free_heap_try_allocate(&pas_global_physical_page_sharing_cache, size, alignment, &config);
 	if (!result.did_succeed)
 		return result;
@@ -139,7 +139,7 @@ pas_allocation_result pas_global_physical_page_sharing_cache_try_allocate_commit
 
 	PAS_ASSERT(transaction);
 
-	initialize_config(&config);
+	initialize_physical_page_sharing_cache_config(&config);
 	result = pas_simple_large_free_heap_try_allocate(&pas_global_physical_page_sharing_cache, size, alignment, &config);
 	if (!result.did_succeed)
 		return result;

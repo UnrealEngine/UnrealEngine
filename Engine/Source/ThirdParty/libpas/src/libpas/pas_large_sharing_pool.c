@@ -54,7 +54,7 @@ bool pas_large_sharing_pool_aggressive_asserts = false;
 bool pas_large_sharing_pool_validate_each_splat = false;
 pas_large_sharing_pool_epoch_update_mode pas_large_sharing_pool_epoch_update_mode_setting = pas_large_sharing_pool_forward_min_epoch;
 
-static const bool verbose = false;
+static const bool pas_large_sharing_pool_verbose = false;
 
 static int node_compare_callback(pas_red_black_tree_node* left_node,
                                  pas_red_black_tree_node* right_node)
@@ -112,7 +112,7 @@ static void validate_min_heap(void)
 {
     size_t index;
     
-    if (verbose)
+    if (pas_large_sharing_pool_verbose)
         pas_log("min_heap:");
     
     for (index = 1; index <= pas_large_sharing_min_heap_instance.size; ++index) {
@@ -121,7 +121,7 @@ static void validate_min_heap(void)
         node = *pas_large_sharing_min_heap_get_ptr_by_index(
             &pas_large_sharing_min_heap_instance, index);
         
-        if (verbose) {
+        if (pas_large_sharing_pool_verbose) {
             pas_log(" %d:%p:%zu-%zu:%llu",
                     node->index_in_min_heap,
                     node, node->range.begin, node->range.end,
@@ -129,7 +129,7 @@ static void validate_min_heap(void)
         }
     }
     
-    if (verbose)
+    if (pas_large_sharing_pool_verbose)
         pas_log("\n");
 
     for (index = 1; index <= pas_large_sharing_min_heap_instance.size; ++index) {
@@ -258,7 +258,7 @@ static void boot_tree(void)
         pas_physical_memory_is_locked_by_virtual_range_common_lock,
         pas_may_mmap);
 
-    if (verbose) {
+    if (pas_large_sharing_pool_verbose) {
         pas_log("root->synchronization_style = %s\n",
                 pas_physical_memory_synchronization_style_get_string(root->synchronization_style));
     }
@@ -274,7 +274,7 @@ static void remove_from_min_heap(pas_large_sharing_node* node)
     if (!node->index_in_min_heap)
         return;
     
-    if (verbose)
+    if (pas_large_sharing_pool_verbose)
         pas_log("removing %p from min_heap.\n", node);
     
     pas_large_sharing_min_heap_remove(
@@ -367,7 +367,7 @@ static void update_min_heap(pas_large_sharing_node* node)
        tolerates the min_heap being totally messed up while you're in the middle of a splat. It's
        all fine so long as you call update_min_heap on all affected nodes once you're done. */
     
-    if (verbose)
+    if (pas_large_sharing_pool_verbose)
         pas_log("updating node in min_heap = %p:%zu-%zu\n", node, node->range.begin, node->range.end);
     
     PAS_ASSERT(!node->index_in_min_heap);
@@ -375,7 +375,7 @@ static void update_min_heap(pas_large_sharing_node* node)
     if (!belongs_in_min_heap(node))
         return;
     
-    if (verbose)
+    if (pas_large_sharing_pool_verbose)
         pas_log("belongs!\n");
     
     pas_bootstrap_free_heap_allocation_config_construct(&allocation_config, pas_lock_is_held);
@@ -399,7 +399,7 @@ split_node_and_get_right_impl(pas_large_sharing_node* node,
 
     validate_node_if_asserting_aggressively(node);
     
-    if (verbose)
+    if (pas_large_sharing_pool_verbose)
         pas_log("Splitting %p:%zu-%zu at %zu\n", node, node->range.begin, node->range.end, split_point);
 
     remove_from_min_heap(node);
@@ -422,7 +422,7 @@ split_node_and_get_right_impl(pas_large_sharing_node* node,
     validate_node_if_asserting_aggressively(node);
     validate_node_if_asserting_aggressively(right_node);
     
-    if (verbose) {
+    if (pas_large_sharing_pool_verbose) {
         pas_log("Now have %p:%zu-%zu and %p:%zu-%zu\n",
                 node, node->range.begin, node->range.end,
                 right_node, right_node->range.begin, right_node->range.end);
@@ -622,7 +622,7 @@ static pas_free_mode splat_command_get_free_mode(splat_command command)
     return pas_free;
 }
 
-static void dump_large_commit(pas_stream* stream, void* arg)
+static void dump_large_synchronous_commit(pas_stream* stream, void* arg)
 {
     PAS_UNUSED_PARAM(arg);
     pas_stream_printf(stream, "large synchronous");
@@ -655,7 +655,7 @@ static bool try_splat_impl(pas_range range,
     uint64_t old_epoch;
     pas_commit_mode desired_commit_mode;
     
-    if (verbose) {
+    if (pas_large_sharing_pool_verbose) {
         pas_log("Doing splat in range %p-%p, command = %s, epoch = %llu, "
                 "synchronization_style = %s, mmap_capability = %s\n",
                 (void*)range.begin, (void*)range.end, splat_command_get_string(command), (unsigned long long)epoch,
@@ -756,7 +756,7 @@ static bool try_splat_impl(pas_range range,
         }
     }
     
-    if (verbose)
+    if (pas_large_sharing_pool_verbose)
         pas_log("min_node = %p:%zu-%zu, max_node = %p:%zu-%zu\n", min_node, min_node->range.begin, min_node->range.end, max_node, max_node->range.begin, max_node->range.end);
     
     begin_node = min_node;
@@ -835,7 +835,7 @@ static bool try_splat_impl(pas_range range,
                                            mmap_capability);
                     if (PAS_DEBUG_SPECTRUM_USE_FOR_COMMIT) {
                         pas_debug_spectrum_add(
-                            dump_large_commit, dump_large_commit, affected_end - affected_begin);
+                            dump_large_synchronous_commit, dump_large_synchronous_commit, affected_end - affected_begin);
                     }
                     pas_physical_page_sharing_pool_take_later(affected_end - affected_begin);
                     break;
@@ -887,7 +887,7 @@ static bool try_splat_impl(pas_range range,
         for (node = begin_node; node != end_node;) {
             pas_large_sharing_node* next_node;
             
-            if (verbose)
+            if (pas_large_sharing_pool_verbose)
                 pas_log("Will see node = %p\n", node);
             
             next_node = successor(node);
@@ -901,11 +901,11 @@ static bool try_splat_impl(pas_range range,
         }
     }
     
-    if (verbose)
+    if (pas_large_sharing_pool_verbose)
         pas_log("Setting states.\n");
     
     for (node = begin_node; node != end_node; node = successor(node)) {
-        if (verbose)
+        if (pas_large_sharing_pool_verbose)
             pas_log("Dealing with node = %p:%zu-%zu\n", node, node->range.begin, node->range.end);
         
         remove_from_min_heap(node);
@@ -1213,14 +1213,14 @@ pas_large_sharing_pool_decommit_least_recently_used(
 
     validate_node(node);
     
-    if (verbose) {
+    if (pas_large_sharing_pool_verbose) {
         pas_log("Going to decommit %zu to %zu with epoch %llu\n",
                node->range.begin, node->range.end, (unsigned long long)node->use_epoch);
     }
     
     if (try_splat(node->range, splat_decommit, 0, NULL, decommit_log, NULL,
                   node->synchronization_style, node->mmap_capability)) {
-        if (verbose)
+        if (pas_large_sharing_pool_verbose)
             pas_log("The splat worked.\n");
         return pas_page_sharing_pool_take_success;
     }

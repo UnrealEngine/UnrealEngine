@@ -32,7 +32,7 @@
 #include "pas_log.h"
 #include "pas_utility_heap.h"
 
-static const bool verbose = false;
+static const bool pas_page_header_table_verbose = false;
 
 pas_page_base* pas_page_header_table_add(pas_page_header_table* table,
                                          size_t page_size,
@@ -41,7 +41,7 @@ pas_page_base* pas_page_header_table_add(pas_page_header_table* table,
 {
     pas_page_base* page_base;
 
-    if (verbose)
+    if (pas_page_header_table_verbose)
         pas_log("Adding page header for boundary = %p.\n", boundary);
     
     PAS_ASSERT(pas_round_down_to_power_of_2((uintptr_t)boundary, page_size)
@@ -59,7 +59,7 @@ pas_page_base* pas_page_header_table_add(pas_page_header_table* table,
         (void**)pas_utility_heap_allocate_with_alignment(
             sizeof(void*) * 2 + header_size, 16, "pas_page_header_table/header") + 2);
 
-    if (verbose)
+    if (pas_page_header_table_verbose)
         pas_log("created page header at %p\n", page_base);
 
     *pas_page_header_table_get_boundary_ptr(table, page_size, page_base) = boundary;
@@ -83,12 +83,12 @@ void pas_page_header_table_remove(pas_page_header_table* table,
     
     PAS_ASSERT(page_size == table->page_size);
 
-    if (verbose)
+    if (pas_page_header_table_verbose)
         pas_log("destroying page header at %p\n", page_base);
 
     boundary = pas_page_header_table_get_boundary(table, page_size, page_base);
 
-    if (verbose)
+    if (pas_page_header_table_verbose)
         pas_log("Removing page header for boundary = %p.\n", boundary);
 
     PAS_ASSERT(pas_round_down_to_power_of_2((uintptr_t)boundary, page_size)
