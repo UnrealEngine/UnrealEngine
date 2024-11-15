@@ -382,7 +382,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 			{
 				TableColumnName = MaterialAssetConnectedPin->PinFriendlyName.ToString();
 
-				if (UMaterialInstance * TableMaterial = TypedNodeTable->GetColumnDefaultAssetByType<UMaterialInstance>(MaterialAssetConnectedPin))
+				if (UMaterialInstance* TableMaterial = TypedNodeTable->GetColumnDefaultAssetByType<UMaterialInstance>(MaterialAssetConnectedPin))
 				{
 					// Checking if the reference material of the Table Node has the same parent as the material of the Material Node 
 					if (!TypedNodeMat->GetMaterial() || TableMaterial->GetMaterial() != TypedNodeMat->GetMaterial()->GetMaterial())
@@ -568,6 +568,8 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 
 								if (bTableMaterialPinLinked)
 								{
+									// If the table material pin is linked to a table node, get all the textures of the current material parameter (CurrentMaterialTableParameter) from the Material Instances of the specified data table column.
+									// Then Generate a mutable table column with all these textures.
 									if (const UEdGraphPin* ConnectedPin = FollowInputPin(*TypedNodeMat->GetMaterialAssetPin()))
 									{
 										return GenerateMutableSourceImage(ConnectedPin, GenerationContext, Props.TextureSize);
@@ -919,6 +921,7 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 			SurfNode->Scalars.SetNum(NumScalar + 1);
 
 			const UEdGraphPin* MaterialPin = TypedNodeMat->GetMaterialAssetPin();
+			check(MaterialPin);
 
 			//Encoding name for material material id parameter
 			FString MaterialName = "__MutableMaterialId";
@@ -927,6 +930,9 @@ mu::Ptr<mu::NodeSurface> GenerateMutableSourceSurface(const UEdGraphPin * Pin, F
 			{
 				if (const UEdGraphPin* ConnectedPin = FollowInputPin(*MaterialPin))
 				{
+					// Adding pin ID to support multiple material columns
+					MaterialName += ConnectedPin->PinId.ToString();
+
 					GenerationContext.CurrentMaterialTableParameterId = MaterialName;
 					mu::NodeScalarPtr ScalarNode = GenerateMutableSourceFloat(ConnectedPin, GenerationContext);
 

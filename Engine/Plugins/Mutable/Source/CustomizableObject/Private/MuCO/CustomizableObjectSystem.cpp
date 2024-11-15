@@ -2296,7 +2296,7 @@ namespace impl
 							FString EncodingMaterialIdString = "__MutableMaterialId";
 
 							// Decoding Material Switch from Mutable parameter name
-							if (ScalarName.ToString().Equals(EncodingMaterialIdString))
+							if (ScalarName.ToString().Contains(EncodingMaterialIdString))
 							{
 								Surface.MaterialIndex = static_cast<uint32>(ScalarValue);
 
