@@ -881,4 +881,6 @@ private:
 	// Internal helper to be called when mesh data is updated
 	void InternalOnMeshUpdated();
 
+	void BroadcastMeshPropertyChangeEvent();
+
 };

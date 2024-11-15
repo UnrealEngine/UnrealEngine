@@ -21,6 +21,7 @@
 #include "DynamicMesh/MeshTransforms.h"
 
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
+#include "UObject/UObjectGlobals.h"
 
 // default proxy for this component
 #include "Components/DynamicMeshSceneProxy.h"
@@ -1371,6 +1372,7 @@ void UDynamicMeshComponent::OnMeshObjectChanged(UDynamicMesh* ChangedMeshObject,
 		}
 
 		OnMeshChanged.Broadcast();
+		BroadcastMeshPropertyChangeEvent();
 
 		if (ChangeInfo.Type == EDynamicMeshChangeType::MeshVertexChange)
 		{
@@ -1391,9 +1393,22 @@ void UDynamicMeshComponent::OnMeshObjectChanged(UDynamicMesh* ChangedMeshObject,
 			NotifyMeshUpdated();
 		}
 		OnMeshChanged.Broadcast();
+		BroadcastMeshPropertyChangeEvent();
 	}
 
 	InternalOnMeshUpdated();
+}
+
+
+void UDynamicMeshComponent::BroadcastMeshPropertyChangeEvent()
+{
+#if WITH_EDITOR
+	if (FProperty* MeshProperty = UDynamicMeshComponent::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UDynamicMeshComponent, MeshObject)))
+	{
+		FPropertyChangedEvent MeshChangedEvent(MeshProperty);
+		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(this, MeshChangedEvent);
+	}
+#endif
 }
 
 
@@ -1417,6 +1432,7 @@ void UDynamicMeshComponent::SetDynamicMesh(UDynamicMesh* NewMesh)
 
 	NotifyMeshUpdated();
 	OnMeshChanged.Broadcast();
+	BroadcastMeshPropertyChangeEvent();
 
 	InternalOnMeshUpdated();
 }
