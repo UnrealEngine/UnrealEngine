@@ -1237,7 +1237,7 @@ void UGeometryCollectionComponent::SetNotifyGlobalCrumblings(bool bNewNotifyGlob
 		{
 			PhysicsProxy->SetNotifyGlobalCrumblings_External(bNewNotifyGlobalCrumblings, bGlobalNewCrumblingEventIncludesChildren);
 		}
-		bNotifyCrumblings = bNewNotifyGlobalCrumblings;
+		bNotifyGlobalCrumblings = bNewNotifyGlobalCrumblings;
 		bGlobalCrumblingEventIncludesChildren = bGlobalNewCrumblingEventIncludesChildren;
 	}
 }
