@@ -8,11 +8,6 @@ public class libpas : ModuleRules
 {
 	public libpas(ReadOnlyTargetRules Target) : base(Target)
 	{
-		if (!Target.bUseVerseVM)
-		{
-			BinariesSubFolder = "NotForLicensees";
-		}
-
 		// Disable static analysis for now.
 		bDisableStaticAnalysis = true;
 
