@@ -349,7 +349,7 @@ uint32 FTextureRenderTarget2DArrayResource::GetSizeX() const
  */
 uint32 FTextureRenderTarget2DArrayResource::GetSizeY() const
 {
-	return Owner->SizeX;
+	return Owner->SizeY;
 }
 
 /**
@@ -357,7 +357,7 @@ uint32 FTextureRenderTarget2DArrayResource::GetSizeY() const
  */
 FIntPoint FTextureRenderTarget2DArrayResource::GetSizeXY() const
 {
-	return FIntPoint(Owner->SizeX, Owner->SizeX);
+	return FIntPoint(Owner->SizeX, Owner->SizeY);
 }
 
 float UTextureRenderTarget2DArray::GetDisplayGamma() const
