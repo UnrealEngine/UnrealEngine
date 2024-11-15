@@ -4,6 +4,8 @@
 
 // HEADER_UNIT_SKIP - TODO
 
+/*
+
 #include "Styling/SlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateStyleMacros.h"
@@ -75,8 +77,10 @@ public:
 	const TSharedRef<FLinearColor> SimFrameColor_Corrected_Ref;
 	const TSharedRef<FLinearColor> SimFrameColor_Predicted_Ref;
 	const FSlateColor SimFrameColor_Confirmed;
-	const FSlateColor SimFrameColor_Confirmed;
-	const FSlateColor SimFrameColor_Confirmed;
+	const FSlateColor SimFrameColor_Corrected;
+	const FSlateColor SimFrameColor_Predicted;
 
-	0.53333  0.67059  0.53333
+	//0.53333  0.67059  0.53333
 };
+
+*/

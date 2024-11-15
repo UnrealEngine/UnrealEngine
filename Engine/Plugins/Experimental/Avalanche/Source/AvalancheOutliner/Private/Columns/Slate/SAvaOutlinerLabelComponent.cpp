@@ -5,6 +5,7 @@
 #include "Item/AvaOutlinerComponent.h"
 #include "Misc/Paths.h"
 #include "Styling/SlateStyleMacros.h"
+#include "Styling/CoreStyle.h"
 
 #define LOCTEXT_NAMESPACE "SAvaOutlinerLabelComponent"
 
