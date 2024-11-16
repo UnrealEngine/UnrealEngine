@@ -4,6 +4,7 @@
 	WorldPartition.cpp: UWorldPartition implementation
 =============================================================================*/
 #include "WorldPartition/WorldPartition.h"
+#include "Algo/Copy.h"
 #include "Engine/Engine.h"
 #include "Misc/PackageName.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -2480,6 +2481,20 @@ void UWorldPartition::ApplyRuntimeCellsTransformerStack(ULevel* InLevel)
 			TotalStats.Value++;
 		}
 	};
+
+	// Rerun construction scripts for actors in levels before executing the cell transformers, as the Blueprint parent classes might have changed 
+	// and we want to make sure the constructed actors are up to date.
+	TArray<TObjectPtr<AActor>> LevelActors;
+	Algo::CopyIf(InLevel->Actors, LevelActors, [](AActor* InActor) { return IsValid(InActor); });
+	
+	for (TObjectPtr<AActor>& LevelActor : LevelActors)
+	{
+		// Deal with deleted child actors that might have been deleted from previous calls to RerunConstructionScripts
+		if (IsValid(LevelActor))
+		{
+			LevelActor->RerunConstructionScripts();
+		}
+	}
 
 	ApplyTransformPhase([](const FRuntimeCellTransformerInstance& TransformerInstance, ULevel* Level) { TransformerInstance.PreTransform(Level); });
 	ApplyTransformPhase([](const FRuntimeCellTransformerInstance& TransformerInstance, ULevel* Level) { TransformerInstance.Transform(Level); });
