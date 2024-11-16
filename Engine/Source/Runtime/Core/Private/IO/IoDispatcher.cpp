@@ -194,7 +194,7 @@ public:
 
 		if (!NextFree)
 		{
-			LLM_SCOPE(ELLMTag::FileSystem);
+			LLM_SCOPE_BYNAME(TEXT("FileSystem/IODispatcher"));
 			//TODO: Virtual alloc
 			FBlock* Block = new FBlock;
 
@@ -388,7 +388,7 @@ public:
 
 	FIoBatchImpl* AllocBatch()
 	{
-		LLM_SCOPE(ELLMTag::FileSystem);
+		LLM_SCOPE_BYNAME(TEXT("FileSystem/IODispatcher"));
 		FIoBatchImpl* Batch = BatchAllocator.Construct();
 
 		return Batch;
@@ -601,7 +601,7 @@ public:
 		}
 		else
 		{
-			LLM_SCOPE(ELLMTag::FileSystem);
+			LLM_SCOPE_BYNAME(TEXT("FileSystem/IODispatcher"));
 			ProcessIncomingRequests();
 			while (PendingIoRequestsCount > 0)
 			{
@@ -859,7 +859,7 @@ private:
 	{
 		FMemory::SetupTLSCachesOnCurrentThread();
 
-		LLM_SCOPE(ELLMTag::FileSystem);
+		LLM_SCOPE_BYNAME(TEXT("FileSystem/IODispatcher"));
 		while (!bStopRequested)
 		{
 			if (PendingIoRequestsCount)
@@ -987,7 +987,7 @@ FIoDispatcher::IsInitialized()
 FIoStatus
 FIoDispatcher::Initialize()
 {
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/IODispatcher"));
 	check(!GIoDispatcher);
 	GIoDispatcher = MakeUnique<FIoDispatcher>();
 	return FIoStatus::Ok;
@@ -996,7 +996,7 @@ FIoDispatcher::Initialize()
 void
 FIoDispatcher::InitializePostSettings()
 {
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/IODispatcher"));
 	check(GIoDispatcher);
 	GIoDispatcher->Impl->Initialize();
 }

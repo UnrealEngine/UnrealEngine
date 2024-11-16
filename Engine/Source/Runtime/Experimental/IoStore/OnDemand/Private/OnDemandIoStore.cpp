@@ -498,7 +498,7 @@ FOnDemandIoStore::~FOnDemandIoStore()
 
 FIoStatus FOnDemandIoStore::Initialize()
 {
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemand"));
 	const FIoStatus CacheStatus = InitializeOnDemandInstallCache();
 	if (CacheStatus.GetErrorCode() == EIoErrorCode::PendingFork)
 	{
@@ -615,7 +615,7 @@ void FOnDemandIoStore::Install(
 	FOnDemandInstallProgressed&& OnProgress /*= nullptr*/,
 	const FOnDemandCancellationToken* CancellationToken)
 {
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemand"));
 	FSharedInstallRequest InstallRequest = MakeShared<FInstallRequest>();
 	InstallRequest->Args				= MoveTemp(Args);
 	InstallRequest->OnCompleted			= MoveTemp(OnCompleted);
@@ -632,7 +632,7 @@ void FOnDemandIoStore::Install(
 
 void FOnDemandIoStore::Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&& OnCompleted)
 {
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemand"));
 	FSharedPurgeRequest PurgeRequest = MakeShared<FPurgeRequest>();
 	PurgeRequest->Args			= MoveTemp(Args);
 	PurgeRequest->OnCompleted	= MoveTemp(OnCompleted);
@@ -647,7 +647,7 @@ void FOnDemandIoStore::Purge(FOnDemandPurgeArgs&& Args, FOnDemandPurgeCompleted&
 
 FIoStatus FOnDemandIoStore::Unmount(FStringView MountId)
 {
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemand"));
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Unmounting '%s'"), *WriteToString<256>(MountId));
 
 	bool bPendingMount = false;
@@ -955,7 +955,7 @@ void FOnDemandIoStore::TryEnterTickLoop()
 
 void FOnDemandIoStore::TickLoop()
 {
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemand"));
 	ON_SCOPE_EXIT { UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Exiting I/O store tick loop")); };
 
 	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Entering I/O store tick loop"));
@@ -1706,7 +1706,7 @@ void FOnDemandIoStore::CreateContainersFromToc(
 	TArray<FSharedOnDemandContainer>& Out)
 {
 	static FName AssetClassName(TEXT("OnDemandIoStore"));
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemand"));
 	LLM_TAGSET_SCOPE(FName(MountId), ELLMTagSet::Assets);
 	LLM_TAGSET_SCOPE(AssetClassName, ELLMTagSet::AssetClasses);
 	UE_TRACE_METADATA_SCOPE_ASSET_FNAME(FName(MountId), AssetClassName, FName(TocPath));
@@ -1935,7 +1935,7 @@ FIoStatus FOnDemandIoStore::GetContainersAndPackagesForInstall(
 
 void FOnDemandIoStore::ReleaseContent(FOnDemandInternalContentHandle& ContentHandle)
 {
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemand"));
 	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Releasing content handle '%s'"), *LexToString(ContentHandle));
 
 	UE::TUniqueLock Lock(ContainerMutex);

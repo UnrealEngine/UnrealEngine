@@ -265,7 +265,7 @@ void FPakFile::Initialize(FArchive& Reader, bool bLoadIndex)
 	bool bShouldLoad = false;
 	int32 CompatibleVersion = FPakInfo::PakFile_Version_Latest;
 
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/PakFile"));
 
 	// Serialize trailer and check if everything is as expected.
 	// start up one to offset the -- below

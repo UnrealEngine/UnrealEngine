@@ -68,7 +68,7 @@ void FStorageServerIoDispatcherBackend::Stop()
 
 uint32 FStorageServerIoDispatcherBackend::Run()
 {
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/StorageServer"));
 	const int32 BatchCount = GStorageServerIoDispatcherMaxActiveBatchCount;
 	for (int32 BatchIndex = 0; BatchIndex < BatchCount; ++BatchIndex)
 	{
@@ -302,7 +302,7 @@ FStorageServerIoDispatcherBackend::FBatch::FBatch(FStorageServerIoDispatcherBack
 
 void FStorageServerIoDispatcherBackend::FBatch::DoThreadedWork()
 {
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/StorageServer"));
 	TRACE_CPUPROFILER_EVENT_SCOPE(StorageServerIoDispatcherProcessBatch);
 	FIoRequestImpl* Request = RequestsHead;
 #if 0

@@ -2183,7 +2183,7 @@ public:
 
 	void NewRequestsToLowerComplete(bool bWasCanceled, IAsyncReadRequest* Request, int32 Index)
 	{
-		LLM_SCOPE(ELLMTag::FileSystem);
+		LLM_SCOPE_BYNAME(TEXT("FileSystem/PakFile"));
 		ClearOldBlockTasks();
 
 		FScopeLock Lock(&CachedFilesScopeLock);
@@ -3324,7 +3324,7 @@ public:
 	}
 	virtual IAsyncReadRequest* ReadRequest(int64 Offset, int64 BytesToRead, EAsyncIOPriorityAndFlags PriorityAndFlags = AIOP_Normal, FAsyncFileCallBack* CompleteCallback = nullptr, uint8* UserSuppliedMemory = nullptr) override
 	{
-		LLM_SCOPE(ELLMTag::FileSystem);
+		LLM_SCOPE_BYNAME(TEXT("FileSystem/PakFile"));
 
 		if (BytesToRead == MAX_int64)
 		{
@@ -5549,7 +5549,7 @@ bool FPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
 {
 	UE_LOG(LogPakFile, Log, TEXT("Initializing PakPlatformFile"));
 
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/PakFile"));
 	SCOPED_BOOT_TIMING("FPakPlatformFile::Initialize");
 	// Inner is required.
 	check(Inner != NULL);
@@ -5813,7 +5813,7 @@ void FPakPlatformFile::OptimizeMemoryUsageForMountedPaks()
 
 bool FPakPlatformFile::Mount(const TCHAR* InPakFilename, uint32 PakOrder, const TCHAR* InPath /*= nullptr*/, bool bLoadIndex /*= true*/, FPakListEntry* OutPakListEntry /*= nullptr*/)
 {
-	LLM_SCOPE(ELLMTag::FileSystem);
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/PakFile"));
 	bool bPakSuccess = false;
 	bool bIoStoreSuccess = true;
 	if (LowerLevel->FileExists(InPakFilename))
@@ -6303,7 +6303,7 @@ void FPakPlatformFile::RegisterEncryptionKey(const FGuid& InGuid, const FAES::FA
 		PendingEncryptedPakFiles.RemoveAll([InGuid](const FPakListDeferredEntry& Entry) { return Entry.EncryptionKeyGuid == InGuid; });
 
 		{
-			LLM_SCOPE(ELLMTag::FileSystem);
+			LLM_SCOPE_BYNAME(TEXT("FileSystem/PakFile"));
 			OptimizeMemoryUsageForMountedPaks();
 		}
 
