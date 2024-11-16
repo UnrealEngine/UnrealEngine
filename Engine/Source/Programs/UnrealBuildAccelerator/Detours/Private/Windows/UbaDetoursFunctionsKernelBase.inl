@@ -438,9 +438,9 @@ BOOL Detoured_ReadConsoleW(HANDLE hConsoleInput, LPVOID lpBuffer, DWORD nNumberO
 UINT Detoured_GetDriveTypeW(LPCWSTR lpRootPathName)
 {
 	DETOURED_CALL(GetDriveTypeW);
-	if (g_runningRemote)
+	if (g_runningRemote || g_vfsEntryCount)
 	{
-		DEBUG_LOG_DETOURED(L"GetDriveType", L"%ls", lpRootPathName);
+		DEBUG_LOG_DETOURED(L"GetDriveType", L"%ls -> DRIVE_FIXED", lpRootPathName);
 		return DRIVE_FIXED;
 	}
 	DEBUG_LOG_TRUE(L"GetDriveType", L"%ls", lpRootPathName);
@@ -1103,10 +1103,15 @@ DWORD Detoured_GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWOR
 	{
 		StringBuffer<> fixedName;
 		FixPath(fixedName, path);
+		bool success;
 
-		DEBUG_LOG_DETOURED(L"GetLongPathNameW", L"(%ls)", path);
-		WIN32_FILE_ATTRIBUTE_DATA data;
-		bool success = Shared_GetFileAttributesExW(fixedName.data, GetFileExInfoStandard, &data, path);
+		{
+			DEBUG_LOG_DETOURED(L"GetLongPathNameW", L"(%ls)", path);
+			StringBuffer<> realName(fixedName);
+			DevirtualizePath(realName);
+			WIN32_FILE_ATTRIBUTE_DATA data;
+			success = Shared_GetFileAttributesExW(realName.data, GetFileExInfoStandard, &data, path);
+		}
 
 		DWORD res = 0;
 		if (success)
@@ -1165,7 +1170,7 @@ BOOL Detoured_GetVolumePathNameW(LPCWSTR lpszFileName, LPWSTR lpszVolumePathName
 	//	return TRUE;
 	//}
 
-	if (g_runningRemote)
+	if (g_runningRemote || g_vfsEntryCount)
 	{
 		UBA_ASSERT(cchBufferLength > 3);
 		memcpy(lpszVolumePathName, g_virtualWorkingDir.data, 6);
@@ -1218,7 +1223,7 @@ DWORD Detoured_GetModuleFileNameW(HMODULE hModule, LPWSTR lpFilename, DWORD nSiz
 			return Shared_GetModuleFileNameW(hModule, findIt->second.c_str(), u32(findIt->second.size()), lpFilename, nSize);
 	}
 
-	if (!g_runningRemote)
+	if (!g_runningRemote && !g_vfsEntryCount)
 		return True_GetModuleFileNameW(hModule, lpFilename, nSize);
 
 	wchar_t moduleName[350];
@@ -1254,10 +1259,12 @@ BOOL Detoured_CopyFileExW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, LPP
 
 	StringBuffer<> fromName;
 	FixPath(fromName, lpExistingFileName);
+	DevirtualizePath(fromName);
 	StringKey fromKey = ToStringKeyLower(fromName);
 
 	StringBuffer<> toName;
 	FixPath(toName, lpNewFileName);
+	DevirtualizePath(toName);
 	StringKey toKey = ToStringKeyLower(toName);
 
 	StringBuffer<> newFromName;
@@ -1326,10 +1333,12 @@ BOOL Detoured_CreateHardLinkW(LPCWSTR lpFileName, LPCWSTR lpExistingFileName, LP
 
 	StringBuffer<> fromName;
 	FixPath(fromName, lpExistingFileName);
+	DevirtualizePath(fromName);
 	StringKey fromKey = ToStringKeyLower(fromName);
 
 	StringBuffer<> toName;
 	FixPath(toName, lpFileName);
+	DevirtualizePath(toName);
 	StringKey toKey = ToStringKeyLower(toName);
 
 	StringBuffer<> newFromName;
@@ -1607,6 +1616,7 @@ __forceinline HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEV
 
 	StringBuffer<> lowerName;
 	FixPath(lowerName, lpFileName);
+	DevirtualizePath(lowerName);
 
 	if (lowerName.StartsWith(g_systemTemp.data) || lowerName.StartsWith(g_systemRoot.data))
 		return Local_FindFirstFileExW(lpFileName, fInfoLevelId, lpFindFileData, fSearchOp, lpSearchFilter, dwAdditionalFlags, funcName);

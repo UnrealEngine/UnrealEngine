@@ -168,12 +168,6 @@ namespace uba
 			return nullptr;
 		}
 
-		// Full virtualization means that workingdir, exedir etc are virtualized.
-		virtual bool IsFullVirtualization() const
-		{
-			return false;
-		}
-
 		// Returns true if produced file should be devirtualized (paths are turned into local paths)
 		virtual bool ShouldDevirtualizeFile(const StringView& fileName, bool& outEscapeSpaces) const
 		{

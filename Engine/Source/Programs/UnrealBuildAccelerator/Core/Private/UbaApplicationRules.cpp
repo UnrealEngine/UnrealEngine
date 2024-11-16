@@ -99,11 +99,6 @@ namespace uba
 			return fileName.EndsWith(TC(".obj"));
 		}
 
-		virtual bool IsFullVirtualization() const override
-		{
-			return true;
-		}
-
 		virtual bool ShouldDevirtualizeFile(const StringView& fileName, bool& outEscapeSpaces) const
 		{
 			outEscapeSpaces = false;
@@ -172,11 +167,6 @@ namespace uba
 		virtual bool ShouldDecompressFiles(const StringView& fileName) const override
 		{
 			return fileName.IsEmpty() || fileName.EndsWith(TC(".obj"));
-		}
-
-		virtual bool IsFullVirtualization() const override
-		{
-			return true;
 		}
 	};
 
@@ -505,6 +495,11 @@ namespace uba
 		virtual bool ShouldExtractSymbols(const StringView& fileName) const
 		{
 			return fileName.EndsWith(TC(".obj")) || fileName.EndsWith(TC(".o"));
+		}
+
+		virtual bool ShouldDevirtualizeFile(const StringView& fileName, bool& outEscapeSpaces) const
+		{
+			return fileName.EndsWith(TC(".ispc.txt"));
 		}
 	};
 

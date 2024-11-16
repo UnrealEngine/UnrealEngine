@@ -984,12 +984,9 @@ void Init(const DetoursPayload& payload, u64 startTime)
 
 	TrackInput(applicationBuffer.data);
 
-	if (g_rules->IsFullVirtualization())
-	{
-		VirtualizePath(applicationBuffer);
-		VirtualizePath(workingDirBuffer);
-		VirtualizePath(g_exeDir);
-	}
+	VirtualizePath(applicationBuffer);
+	VirtualizePath(workingDirBuffer);
+	VirtualizePath(g_exeDir);
 
 	Shared_SetCurrentDirectory(workingDirBuffer.data);
 

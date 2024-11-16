@@ -43,6 +43,8 @@ StringBuffer<32> ToString(NTSTATUS s)
 		return res.Append(L"STATUS_OBJECT_NAME_NOT_FOUND");
 	if (s == STATUS_OBJECT_PATH_NOT_FOUND)
 		return res.Append(L"STATUS_OBJECT_PATH_NOT_FOUND");
+	if (s == STATUS_INVALID_HANDLE)
+		return res.Append(L"STATUS_INVALID_HANDLE");
 	return res.Appendf(L"Error (0x%x)", u32(s));
 }
 
@@ -394,6 +396,9 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 {
 	DETOURED_CALL(NtSetInformationFile);
 
+
+	u8 tempBuffer[sizeof(FILE_RENAME_INFORMATION) + 512];
+
 	HANDLE trueHandle = FileHandle;
 	if (isDetouredHandle(FileHandle))
 	{
@@ -414,6 +419,7 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 				newNamePtr += 4;
 			StringBuffer<> newName;
 			FixPath(newName, newNamePtr);
+			DevirtualizePath(newName);
 			FileObject& fo = *h.fileObject;
 			fo.newName = newName.data;
 
@@ -474,6 +480,16 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 
 			if (g_runningRemote) // This needs a proper solution as the comments above.
 				return STATUS_SUCCESS;
+
+			// In case we are using vfs we need to replace the information before calling the true NtSetInformationFile
+			auto& info2 = *(FILE_RENAME_INFORMATION*)tempBuffer;
+			memcpy(&info2, &info, sizeof(FILE_RENAME_INFORMATION));
+			memcpy(info2.FileName, TC("\\??\\"), 8);
+			memcpy(info2.FileName + 4, newName.data, newName.count * 2);
+			info2.FileNameLength = (newName.count+4) * 2;
+			
+			FileInformation = &info2;
+			Length = sizeof(FILE_RENAME_INFORMATION) + info2.FileNameLength + 2;
 		}
 
 		trueHandle = h.trueHandle;
