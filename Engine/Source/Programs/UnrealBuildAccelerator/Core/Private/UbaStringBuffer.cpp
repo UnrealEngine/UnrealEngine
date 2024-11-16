@@ -258,6 +258,7 @@ namespace uba
 		UBA_ASSERT(count + view.count < capacity);
 		memmove(data+view.count, data, (count+1)*sizeof(tchar));
 		memcpy(data, view.data, view.count*sizeof(tchar));
+		count += view.count;
 		return *this;
 	}
 
