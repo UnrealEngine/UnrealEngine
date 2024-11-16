@@ -1,9 +1,13 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
-import sys, importlib, inspect
+import sys
+import importlib
+import inspect
+
 from pathlib import Path
 
 from switchboard.switchboard_logging import LOGGER
+from switchboard.switchboard_dialog import SwitchboardDialog
 
 
 class SwitchboardScriptBase:
@@ -18,7 +22,7 @@ class SwitchboardScriptBase:
         ''' Called before SB UI initializes'''
         pass
 
-    def on_postinit(self, app):
+    def on_postinit(self, app: SwitchboardDialog):
         ''' Called after SB UI initializes'''
         pass
 
@@ -26,12 +30,13 @@ class SwitchboardScriptBase:
         ''' Called right before the application exits'''
         pass
 
+
 class ScriptManager:
 
     scripts = []
 
     def add_script_from_path(self, scriptpath, scriptargs):
-        
+
         # file existence sanity check
         path = Path(scriptpath)
 
@@ -73,7 +78,7 @@ class ScriptManager:
                 script.on_postinit(app)
             except Exception as e:
                 LOGGER.error(e)
-                
+
     def on_exit(self):
 
         for script in self.scripts:
@@ -81,13 +86,3 @@ class ScriptManager:
                 script.on_exit()
             except Exception as e:
                 LOGGER.error(e)
-                
-
-
-
-
-        
-
-        
-
-    

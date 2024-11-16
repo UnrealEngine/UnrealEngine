@@ -17,7 +17,6 @@ from pathlib import Path
 
 from PySide6 import QtCore
 from PySide6 import QtGui
-from PySide6 import QtUiTools
 from PySide6 import QtWidgets
 
 from PySide6.QtWidgets import QWidgetAction, QMenu
@@ -30,11 +29,10 @@ from switchboard import resources  # noqa
 from switchboard import switchboard_application
 from switchboard import switchboard_utils
 from switchboard import switchboard_widgets as sb_widgets
-from switchboard import ue_plugin_utils
 from switchboard import ugs_utils
 from switchboard.add_config_dialog import AddConfigDialog
 from switchboard.config import CONFIG, DEFAULT_MAP_TEXT, ENABLE_UGS_SUPPORT, SETTINGS, EngineSyncMethod
-from switchboard.device_list_widget import DeviceListWidget, DeviceWidgetHeader
+from switchboard.device_list_widget import DeviceListWidget
 from switchboard.devices.device_base import Device, DeviceStatus
 from switchboard.devices.device_manager import DeviceManager
 from switchboard.settings_dialog import SettingsDialog
@@ -46,6 +44,7 @@ from switchboard.devices.unreal.plugin_unreal import DeviceUnreal
 from switchboard.devices.ndisplay.plugin_ndisplay import DevicenDisplay, PackagingClientConfig
 from switchboard.devices.unreal.redeploy_dialog import RedeployListenerDialog
 from switchboard.util import collect_logs
+from switchboard.ui.switchboard_ui import Ui_switchboard_window
 
 ENGINE_PATH = "../../../../.."
 RELATIVE_PATH = os.path.dirname(__file__)
@@ -277,15 +276,8 @@ class SwitchboardDialog(QtCore.QObject):
         self.logger_autoscroll = True
         ConsoleStream.stderr().message_written.connect(self._console_pipe)
 
-        # Set the UI object
-        loader = QtUiTools.QUiLoader()
-        loader.registerCustomWidget(sb_widgets.FramelessQLineEdit)
-        loader.registerCustomWidget(DeviceWidgetHeader)
-        loader.registerCustomWidget(DeviceListWidget)
-        loader.registerCustomWidget(sb_widgets.ControlQPushButton)
-
-        self.window = loader.load(
-            os.path.join(RELATIVE_PATH, "ui/switchboard.ui"))
+        # Create an instance of the UI class
+        self.window = Ui_switchboard_window()
 
         # Add Tools Menu
         self.add_tools_menu()

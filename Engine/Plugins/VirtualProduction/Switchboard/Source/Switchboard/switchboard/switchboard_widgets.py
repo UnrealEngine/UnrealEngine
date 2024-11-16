@@ -465,10 +465,8 @@ class AddressComboBox(NonScrollableComboBox):
         if self.resolving:
             return False
 
-        try:
-            self.runnable.signals.result.disconnect(self.on_resolver_result)
-        except RuntimeError:
-            pass  # non-existent signal connections raise (seems excessive)
+        if self.runnable:
+            self.runnable.signals.result.disconnect()
 
         name = self.lineEdit().text()
         self.runnable = AddressComboBox.ResolverRunnable(name)
