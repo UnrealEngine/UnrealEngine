@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Memory/LinearAllocator.h"
-
+#include "BuildSettings.h"
 
 CORE_API FPersistentLinearAllocatorExtends GPersistentLinearAllocatorExtends;
 
@@ -163,6 +163,6 @@ typedef FLinearBlockAllocator FPersistentLinearAllocator;
 FLinearAllocator& GetPersistentLinearAllocator()
 {
 	// We have to make sure that PersistentLinearAllocator always reserves the amount of memory that's not multiple of 2 MB as it causes issues on platforms with transparent large pages
-	static FPersistentLinearAllocator GPersistentLinearAllocator(UE_PERSISTENT_ALLOCATOR_RESERVE_SIZE + 64 * 1024);
+	static FPersistentLinearAllocator GPersistentLinearAllocator(BuildSettings::GetPersistentAllocatorReserveSize() + 64 * 1024);
 	return GPersistentLinearAllocator;
 }

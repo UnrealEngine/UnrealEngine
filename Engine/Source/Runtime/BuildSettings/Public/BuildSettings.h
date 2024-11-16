@@ -132,4 +132,10 @@ namespace BuildSettings
 	 * Returns the live coding project. Only set in monolithic builds
 	 */
 	BUILDSETTINGS_API const TCHAR* GetLiveCodingProject();
+
+	/**
+	 * Persistent linear allocator reserve size. Stored here to prevent rebuilds of Core when switching between projects
+	 */
+	BUILDSETTINGS_API uint64 GetPersistentAllocatorReserveSize();
+
 }

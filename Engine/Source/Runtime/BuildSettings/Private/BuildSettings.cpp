@@ -106,4 +106,9 @@ namespace BuildSettings
 		return nullptr;
 		#endif
 	}
+
+	uint64 GetPersistentAllocatorReserveSize()
+	{
+		return UE_PERSISTENT_ALLOCATOR_RESERVE_SIZE;
+	}
 }
