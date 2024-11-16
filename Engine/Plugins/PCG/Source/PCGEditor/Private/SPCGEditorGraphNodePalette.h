@@ -37,6 +37,10 @@ protected:
 	virtual void CollectAllActions(FGraphActionListBuilderBase& OutAllActions) override;
 	//~ End SGraphPalette Interface
 
+	//~ Begin SWidget interface
+	void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	//~ End SWidget interface
+
 private:
 	void OnAssetChanged(const FAssetData& InAssetData);
 	void OnAssetRenamed(const FAssetData& InAssetData, const FString& InNewAssetName);
@@ -45,4 +49,5 @@ private:
 	int32 GetTypeValue() const;
 	
 	EPCGElementType ElementType = EPCGElementType::All;
+	bool bNeedsRefresh = false;
 };

@@ -134,7 +134,7 @@ void SPCGEditorGraphNodePalette::OnAssetChanged(const FAssetData& InAssetData)
 		InAssetData.IsInstanceOf<UPCGSettings>() ||
 		PCGEditorUtils::IsAssetPCGBlueprint(InAssetData))
 	{
-		RefreshActionsList(true);
+		bNeedsRefresh = true;
 	}
 }
 
@@ -146,7 +146,19 @@ void SPCGEditorGraphNodePalette::OnAssetRenamed(const FAssetData& InAssetData, c
 void SPCGEditorGraphNodePalette::OnTypeSelectionChanged(int32 InValue, ESelectInfo::Type /*SelectInfo*/)
 {
 	ElementType = static_cast<EPCGElementType>(InValue);
-	RefreshActionsList(true);
+	bNeedsRefresh = true;
+}
+
+void SPCGEditorGraphNodePalette::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SGraphPalette::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+
+	if (bNeedsRefresh)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(SPCGEditorGraphNodePalette::RefreshActionsList);
+		RefreshActionsList(true);
+		bNeedsRefresh = false;
+	}
 }
 
 int32 SPCGEditorGraphNodePalette::GetTypeValue() const
