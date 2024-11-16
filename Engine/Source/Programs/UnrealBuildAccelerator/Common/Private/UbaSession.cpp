@@ -738,7 +738,7 @@ namespace uba
 		if (!shouldWriteToDisk)
 		{
 			u32 res = WriteDirectoryEntries(dirKey, dirName.data);
-			UBA_ASSERT(res); (void)res;
+			UBA_ASSERTF(res, TC("Failed to write directory entries for %s"), dirName.data); (void)res;
 		}
 
 		SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupCs);
@@ -768,7 +768,7 @@ namespace uba
 			UBA_ASSERT(res); (void)res;
 			dirLock.Enter();
 		}
-		UBA_ASSERT(dir.parseOffset == 1);
+		UBA_ASSERTF(dir.parseOffset == 1, TC("Registering create file for write %s with unexpect dir.parseOffset %u "), fileName.data, dir.parseOffset);
 
 		if (fileNameKey == StringKeyZero)
 		{
@@ -3042,6 +3042,9 @@ namespace uba
 			StringBuffer<> temp;
 			reader.ReadString(temp);
 			entry.roots.RegisterRoot(m_logger, temp.data);
+			#if PLATFORM_WINDOWS
+			entry.roots.RegisterRootForwardSlashes(m_logger, temp.data); // ispc.txt files have forward slashes, sigh.
+			#endif
 			reader.ReadString(temp.Clear());
 			entry.locals.emplace_back(temp.data, temp.count);
 		}
@@ -3157,7 +3160,8 @@ namespace uba
 					memcpy(destData.Allocate(strLen, 1, TC("")), str, strLen);
 					return;
 				}
-				auto& path = localsAnsi[(*str - RootPaths::RootStartByte)/3];
+				constexpr u32 PathsPerRoot = 4; // 3 + forward slashes
+				auto& path = localsAnsi[(*str - RootPaths::RootStartByte)/PathsPerRoot];
 				memcpy(destData.Allocate(path.size(), 1, TC("")), path.c_str(), path.size());
 			};
 

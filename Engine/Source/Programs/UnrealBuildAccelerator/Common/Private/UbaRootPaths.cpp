@@ -14,6 +14,22 @@ namespace uba
 		return InternalRegisterRoot(logger, m_roots, rootPath, includeInKey, id);
 	}
 
+	bool RootPaths::RegisterRootForwardSlashes(Logger& logger, const tchar* rootPath)
+	{
+		m_allowForwardSlashes = true;
+		tchar forwardSlash[1024];
+		u32 forwardSlashPos = 0;
+		for (const tchar* it=rootPath; *it; ++it)
+		{
+			if (*it == '\\')
+				forwardSlash[forwardSlashPos++] = '/';
+			else
+				forwardSlash[forwardSlashPos++] = *it;
+		}
+		forwardSlash[forwardSlashPos] = 0;
+		return InternalRegisterRoot2(logger, m_roots, forwardSlash, false, 0);
+	}
+
 	bool RootPaths::RegisterSystemRoots(Logger& logger, u8 startId)
 	{
 #if PLATFORM_WINDOWS

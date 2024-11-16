@@ -1239,6 +1239,8 @@ namespace uba
 			return true;
 		if (path.EndsWith(TC(".bat"))) // Contains absolute paths in some cases
 			return true;
+		if (path.EndsWith(TC(".txt"))) // Contains absolute paths (ispc dependency file)
+			return true;
 		return false;
 	}
 
