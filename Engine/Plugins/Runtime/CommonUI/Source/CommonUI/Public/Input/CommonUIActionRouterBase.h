@@ -13,7 +13,6 @@
 #include "UObject/WeakObjectPtr.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameplayTagContainer.h"
-#include "Misc/FrameValue.h"
 #include "CommonUIActionRouterBase.generated.h"
 
 class SWidget;
@@ -230,6 +229,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	TArray<FPendingWidgetRegistration> PendingWidgetRegistrations;
 	
 	TArray<TWeakObjectPtr<UCommonActivatableWidget>> RebuiltWidgetsPendingNodeAssignment;
+	TSet<TWeakPtr<FActivatableTreeRoot>> ActiveActionDomainRootsPendingPaint;
 	
 	TArray<FActivatableTreeRootRef> RootNodes;
 	FActivatableTreeRootPtr ActiveRootNode;
@@ -259,20 +259,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		TArray<FActivatableTreeRootRef>& GetRootList()
 		{
-			if (!bDidSortThisFrame.TryGetValue(false))
-			{
-				// Make sure the list sorting is always up to date
-				Sort();
-			}
 			return RootList;
 		}
 		const TArray<FActivatableTreeRootRef>& GetRootList() const
 		{
-			if (!bDidSortThisFrame.TryGetValue(false))
-			{
-				// Make sure the list sorting is always up to date
-				const_cast<FActionDomainSortedRootList*>(this)->Sort();
-			}
 			return RootList;
 		}
 		
@@ -289,7 +279,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	private:
 		TArray<FActivatableTreeRootRef> RootList;
-		TFrameValue<bool> bDidSortThisFrame;
 	};
 
 	TMap<TObjectPtr<UCommonInputActionDomain>, FActionDomainSortedRootList> ActionDomainRootNodes;

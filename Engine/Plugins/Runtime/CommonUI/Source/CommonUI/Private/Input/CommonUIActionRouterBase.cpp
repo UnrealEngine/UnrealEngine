@@ -745,16 +745,19 @@ void UCommonUIActionRouterBase::HandleRootNodeActivated(TWeakPtr<FActivatableTre
 	FActivatableTreeRootRef ActivatedRoot = WeakActivatedRoot.Pin().ToSharedRef();
 	UCommonActivatableWidget* NodeWidget = ActivatedRoot->GetWidget();
 
-	if (RootNodes.Contains(ActivatedRoot) && ActivatedRoot->GetLastPaintLayer() > 0)
+	if (RootNodes.Contains(ActivatedRoot))
 	{
-		const int32 CurrentRootLayer = ActiveRootNode ? ActiveRootNode->GetLastPaintLayer() : INDEX_NONE;
-		if (ActivatedRoot->GetLastPaintLayer() > CurrentRootLayer)
+		if (ActivatedRoot->GetLastPaintLayer() > 0)
 		{
-			// Ensure we have a local player so the action router local player subsystem will handle root change
-			const ULocalPlayer* LocalPlayer = GetLocalPlayer();
-			if (LocalPlayer && LocalPlayer->ViewportClient)
+			const int32 CurrentRootLayer = ActiveRootNode ? ActiveRootNode->GetLastPaintLayer() : INDEX_NONE;
+			if (ActivatedRoot->GetLastPaintLayer() > CurrentRootLayer)
 			{
-				SetActiveRoot(ActivatedRoot);
+				// Ensure we have a local player so the action router local player subsystem will handle root change
+				const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+				if (LocalPlayer && LocalPlayer->ViewportClient)
+				{
+					SetActiveRoot(ActivatedRoot);
+				}
 			}
 		}
 	}
@@ -766,11 +769,21 @@ void UCommonUIActionRouterBase::HandleRootNodeActivated(TWeakPtr<FActivatableTre
 			ActivatedRoot->SetCanReceiveInput(true);
 			ActivatedRoot->OnLeafmostActiveNodeChanged.BindUObject(this, &UCommonUIActionRouterBase::HandleLeafmostActiveNodeChanged);
 
-			if (!ActiveRootNode.IsValid() && ActivatedRoot == FindActiveActionDomainRootNode())
+			if (!ActiveRootNode.IsValid())
 			{
-				// This will allow us to update the leaf node config on the activated root.
-				ActivatedRoot->UpdateLeafNode();
-				OnBoundActionsUpdated().Broadcast();
+				if (ActivatedRoot->GetLastPaintLayer() > 0)
+				{
+					if (ActivatedRoot == FindActiveActionDomainRootNode())
+					{
+						// This will allow us to update the leaf node config on the activated root.
+						ActivatedRoot->UpdateLeafNode();
+						OnBoundActionsUpdated().Broadcast();
+					}
+				}
+				else
+				{
+					ActiveActionDomainRootsPendingPaint.Add(ActivatedRoot);
+				}
 			}
 		}
 	}
@@ -1080,6 +1093,13 @@ void UCommonUIActionRouterBase::AssembleTreeRecursive(const FActivatableTreeNode
 bool UCommonUIActionRouterBase::Tick(float DeltaTime)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_UCommonUIActionRouter_Tick);
+
+	// Sort our action domain roots to match the most recent paint layers
+	for (TPair<TObjectPtr<UCommonInputActionDomain>, FActionDomainSortedRootList>& Pair : ActionDomainRootNodes)
+	{
+		Pair.Value.Sort();
+	}
+	
 	if (PendingWidgetRegistrations.Num() > 0 || RebuiltWidgetsPendingNodeAssignment.Num() > 0)
 	{
 		ProcessRebuiltWidgets();
@@ -1106,6 +1126,33 @@ bool UCommonUIActionRouterBase::Tick(float DeltaTime)
 		{
 			SetActiveRoot(NewActiveRoot);
 		}
+
+		// Check for any newly painted active action domain nodes that could become the active node
+		// Work on a copy in-case ActiveActionDomainRootsPendingPaint changes during iteration
+		// We iterate even if ActiveRootNode.IsValid() to maintain the list of unpainted widgets that could become the active node if ActiveRootNode deactivates before then
+		TSet<TWeakPtr<FActivatableTreeRoot>> ActiveActionDomainRootsPendingPaintCopy = MoveTemp(ActiveActionDomainRootsPendingPaint);
+		for (auto It = ActiveActionDomainRootsPendingPaintCopy.CreateIterator(); It; ++It)
+		{
+			if (FActivatableTreeRootPtr ActiveRoot = It->Pin())
+			{
+				if (ActiveRoot->GetLastPaintLayer() > 0)
+				{
+					It.RemoveCurrent();
+					
+					if (!ActiveRootNode.IsValid() && ActiveRoot == FindActiveActionDomainRootNode())
+					{
+						ActiveRoot->UpdateLeafNode();
+						OnBoundActionsUpdated().Broadcast();
+					}
+				}
+			}
+			else
+			{
+				It.RemoveCurrent();
+			}
+		}
+
+		ActiveActionDomainRootsPendingPaint.Append(ActiveActionDomainRootsPendingPaintCopy);
 	}
 
 	const ECommonInputMode ActiveMode = GetActiveInputMode();
@@ -1832,6 +1879,5 @@ void UCommonUIActionRouterBase::FActionDomainSortedRootList::Sort()
 	};
 
 	RootList.Sort(SortFunc);
-	bDidSortThisFrame = true;
 }
 
