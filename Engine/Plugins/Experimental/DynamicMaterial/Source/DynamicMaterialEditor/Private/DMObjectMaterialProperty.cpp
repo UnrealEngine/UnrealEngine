@@ -122,6 +122,11 @@ void FDMObjectMaterialProperty::SetMaterial(UDynamicMaterialInstance* InDynamicM
 		return;
 	}
 
+	if (GUndo)
+	{
+		Outer->Modify();
+	}
+
 	if (Property != nullptr)
 	{
 		Outer->PreEditChange(Property);

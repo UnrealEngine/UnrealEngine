@@ -14,6 +14,7 @@
 #include "ThumbnailRendering/ThumbnailManager.h"
 #include "UI/Widgets/SDMMaterialDesigner.h"
 #include "Utils/DMMaterialInstanceFunctionLibrary.h"
+#include "Utils/DMPrivate.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -211,6 +212,13 @@ FReply SDMActorMaterialSelector::OnCreateMaterialButtonClicked(int32 InActorProp
 	if (!ActorProperties.IsValidIndex(InActorPropertyIndex))
 	{
 		return FReply::Handled();
+	}
+
+	const FDMScopedUITransaction Transaction(LOCTEXT("CreateMaterialDesignerMaterialInActor", "Create Material Designer Material in Actor"));
+
+	if (UObject* Outer = ActorProperties[InActorPropertyIndex].GetOuter())
+	{
+		Outer->Modify();
 	}
 
 	UDynamicMaterialModel* NewMaterialModel = UDMMaterialInstanceFunctionLibrary::CreateMaterialInObject(ActorProperties[InActorPropertyIndex]);

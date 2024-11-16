@@ -608,6 +608,13 @@ FReply SDMMaterialWizard::NewTemplateAccept_OnClick()
 	{
 		if (MaterialObjectProperty->IsValid())
 		{
+			const FDMScopedUITransaction Transaction(LOCTEXT("CreateMaterialDesignerMaterialInActor", "Create Material Designer Material in Actor"));
+
+			if (UObject* Outer = MaterialObjectProperty->GetOuter())
+			{
+				Outer->Modify();
+			}
+
 			CreateTemplateMaterialInActor(CurrentPreset, MaterialObjectProperty.GetValue());
 		}
 		else
@@ -850,6 +857,13 @@ void SDMMaterialWizard::SelectTemplate(UDynamicMaterialModel* InTemplateModel)
 	{
 		if (MaterialObjectProperty->IsValid())
 		{
+			const FDMScopedUITransaction Transaction(LOCTEXT("CreateMaterialDesignerInstanceInActor", "Create Material Designer Instance in Actor"));
+
+			if (UObject* Outer = MaterialObjectProperty->GetOuter())
+			{
+				Outer->Modify();
+			}
+
 			CreateNewDynamicInstanceInActor(InTemplateModel, MaterialObjectProperty.GetValue());
 		}
 		else
@@ -863,6 +877,9 @@ void SDMMaterialWizard::SelectTemplate(UDynamicMaterialModel* InTemplateModel)
 	{
 		if (UDynamicMaterialInstance* Instance = MaterialModel->GetDynamicMaterialInstance())
 		{
+			const FDMScopedUITransaction Transaction(LOCTEXT("ReplaceMaterialDesignerModelInMaterial", "Replace Material Designer Model in Material"));
+			Instance->Modify();
+
 			CreateDynamicMaterialInInstance(InTemplateModel, Instance);
 		}
 		else
