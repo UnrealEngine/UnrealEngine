@@ -95,7 +95,7 @@ namespace uba
 				else
 				{
 					const tchar* colon = TStrchr(arg,':');
-					if (colon && colon[1] != '\\')
+					if (colon && colon[1] != '\\' && colon[1] != '/')
 					{
 						name.Append(arg, colon - arg);
 						const tchar* valueStart = colon+1;
