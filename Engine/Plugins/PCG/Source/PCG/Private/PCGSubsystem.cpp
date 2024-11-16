@@ -1778,6 +1778,22 @@ TArray<FPCGStack> UPCGSubsystem::GetExecutedStacks(const UPCGComponent* InCompon
 	return MatchingStacks;
 }
 
+TArray<FPCGStack> UPCGSubsystem::GetExecutedStacks(const FPCGStack& BeginningWithStack)
+{
+	FReadScopeLock Lock(ExecutedStacksLock);
+	TArray<FPCGStack> MatchingStacks;
+
+	for (const FPCGStack& Stack : ExecutedStacks)
+	{
+		if (Stack.BeginsWith(BeginningWithStack))
+		{
+			MatchingStacks.Add(Stack);
+		}
+	}
+
+	return MatchingStacks;
+}
+
 void UPCGSubsystem::ClearExecutedStacks(FPCGStack BeginningWithStack)
 {
 	FWriteScopeLock Lock(ExecutedStacksLock);
