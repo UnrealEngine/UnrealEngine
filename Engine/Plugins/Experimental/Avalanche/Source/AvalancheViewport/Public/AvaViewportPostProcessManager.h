@@ -70,4 +70,6 @@ protected:
 	TWeakPtr<IAvaViewportClient> AvaViewportClientWeak;
 
 	TMap<EAvaViewportPostProcessType, TSharedPtr<IAvaViewportPostProcessVisualizer>> Visualizers;
+
+	void ModifyDataSource();
 };

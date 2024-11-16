@@ -567,12 +567,6 @@ void SAvaLevelViewport::SaveGuides()
 	Data->GuideData = GuideInfos;
 }
 
-bool SAvaLevelViewport::MatchesContext(const FTransactionContext& InContext,
-	const TArray<TPair<UObject*, FTransactionObjectEvent>>& InTransactionObjectContexts) const
-{
-	return InContext.Title.EqualTo(UE::AvaLevelViewport::Private::GuideTransactionTitle);
-}
-
 void SAvaLevelViewport::PostUndo(bool bInSuccess)
 {
 	ReloadGuides();

@@ -16,6 +16,7 @@
 #include "SAvaLevelViewport.h"
 #include "SAvaLevelViewportFrame.h"
 #include "SAvaViewportInfo.h"
+#include "ScopedTransaction.h"
 #include "Selection.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateIconFinder.h"
@@ -732,6 +733,7 @@ ECheckBoxState SAvaLevelViewportStatusBarButtons::GetPostProcessActiveMenu(const
 
 void SAvaLevelViewportStatusBarButtons::TogglePostProcessMenu(const FToolMenuContext& InContext, EAvaViewportPostProcessType InPostProcessType)
 {
+	FScopedTransaction Transaction(LOCTEXT("ChangeViewportPostProcess", "Change Viewport Post Process"));
 	UE::Ava::LevelViewportStatusBarButtons::Private::TogglePostProcess(ViewportFrameWeak, InPostProcessType);
 }
 

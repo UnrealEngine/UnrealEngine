@@ -132,7 +132,8 @@ void FAvaViewportPostProcessManager::SetType(EAvaViewportPostProcessType InType)
 	{
 		CurrentVisualizer->OnDeactivate();
 	}
-	
+
+	ModifyDataSource();
 	PostProcessInfo->Type = InType;
 
 	if (NewVisualizer.IsValid())
@@ -156,6 +157,7 @@ void FAvaViewportPostProcessManager::SetOpacity(float InOpacity)
 {
 	if (FAvaViewportPostProcessInfo* PostProcessInfo = GetPostProcessInfo())
 	{
+		ModifyDataSource();
 		PostProcessInfo->Opacity = InOpacity;
 		LoadPostProcessInfo();
 	}
@@ -163,6 +165,27 @@ void FAvaViewportPostProcessManager::SetOpacity(float InOpacity)
 	{
 		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessManager::SetOpacity: Missing post process info."));
 	}
+}
+
+void FAvaViewportPostProcessManager::ModifyDataSource()
+{
+	TSharedPtr<IAvaViewportClient> AvaViewportClient = AvaViewportClientWeak.Pin();
+
+	if (!AvaViewportClient.IsValid())
+	{
+		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessManager::ModifyDataSource: Invalid viewport client."));
+		return;
+	}
+
+	UAvaViewportDataSubsystem* DataSubsystem = UAvaViewportDataSubsystem::Get(AvaViewportClient->GetViewportWorld());
+
+	if (!DataSubsystem)
+	{
+		UE_LOG(AvaViewportLog, Warning, TEXT("FAvaViewportPostProcessManager::ModifyDataSource: Failed to find data subsystem."));
+		return;
+	}
+
+	DataSubsystem->ModifyDataSource();
 }
 
 TSharedPtr<IAvaViewportPostProcessVisualizer> FAvaViewportPostProcessManager::GetVisualizer(EAvaViewportPostProcessType InType) const

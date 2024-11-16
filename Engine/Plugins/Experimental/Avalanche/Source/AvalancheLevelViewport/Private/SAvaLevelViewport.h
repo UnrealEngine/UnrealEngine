@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -154,8 +154,6 @@ public:
 	void ResetPilotedCameraTransform();
 
 	//~ Begin FSelfRegisteringEditorUndoClient
-	virtual bool MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, 
-		FTransactionObjectEvent>>& InTransactionObjectContexts) const override;
 	virtual void PostUndo(bool bInSuccess);
 	virtual void PostRedo(bool bInSuccess);
 	//~ End FSelfRegisteringEditorUndoClient

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaLevelViewportModule.h"
+#include "AvaViewportDataSubsystem.h"
 #include "SAvaLevelViewport.h"
 #include "AvaViewportPostProcessManager.h"
 #include "AvaViewportSettings.h"
@@ -486,6 +487,11 @@ float SAvaLevelViewport::GetBackgroundOpacity() const
 
 void SAvaLevelViewport::BeginPostProcessInfoTransaction()
 {
+	if (PostProcessInfoTransaction.IsValid())
+	{
+		return;
+	}
+
 	TSharedPtr<FAvaLevelViewportClient> ViewportClient = GetAvaLevelViewportClient();
 
 	if (!ViewportClient.IsValid())
@@ -493,10 +499,22 @@ void SAvaLevelViewport::BeginPostProcessInfoTransaction()
 		return;
 	}
 
-	if (!PostProcessInfoTransaction.IsValid())
+	UAvaViewportDataSubsystem* DataSubsystem = UAvaViewportDataSubsystem::Get(ViewportClient->GetViewportWorld());
+
+	if (!DataSubsystem)
 	{
-		PostProcessInfoTransaction = MakeShared<FScopedTransaction>(LOCTEXT("PostProcessSettingsChange", "Post Process Settings Change"));
+		return;
 	}
+
+	FAvaViewportData* Data = DataSubsystem->GetData();
+
+	if (!Data)
+	{
+		return;
+	}
+
+	PostProcessInfoTransaction = MakeShared<FScopedTransaction>(LOCTEXT("PostProcessSettingsChange", "Post Process Settings Change"));
+	DataSubsystem->ModifyDataSource();
 }
 
 void SAvaLevelViewport::EndPostProcessInfoTransaction()

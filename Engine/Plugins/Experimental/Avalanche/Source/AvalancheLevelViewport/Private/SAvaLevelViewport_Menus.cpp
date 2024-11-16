@@ -967,9 +967,24 @@ void SAvaLevelViewport::OnVirtualSizeSliderBegin()
 		return;
 	}
 
+	UAvaViewportDataSubsystem* DataSubsystem = UAvaViewportDataSubsystem::Get(ViewportClient->GetViewportWorld());
+
+	if (!DataSubsystem)
+	{
+		return;
+	}
+
+	FAvaViewportData* Data = DataSubsystem->GetData();
+
+	if (!Data)
+	{
+		return;
+	}
+
 	VirtualSizeComponentSliderTransaction = MakeShared<FScopedTransaction>(
 		LOCTEXT("SetCustomVirtualSize", "Set Custom Virtual Size")
 	);
+	DataSubsystem->ModifyDataSource();
 }
 
 void SAvaLevelViewport::OnVirtualSizeComponentSliderEnd(int32 InNewSize)
