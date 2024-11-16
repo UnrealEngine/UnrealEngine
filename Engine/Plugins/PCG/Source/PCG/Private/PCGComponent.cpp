@@ -811,6 +811,8 @@ void UPCGComponent::PostCleanupGraph()
 	GeneratedGraphOutput.Reset();
 
 #if WITH_EDITOR
+	DynamicallyTrackedKeysToSettings.Reset();
+
 	// Notify Subsystem first
 	if (UPCGSubsystem* Subsystem = GetSubsystem())
 	{

@@ -474,6 +474,12 @@ bool FPCGDataFromActorElement::ExecuteInternal(FPCGContext* InContext) const
 				DynamicTracking.EnableAndInitialize(Context, Context->PathsToObjectsAndDataIndex.Num());
 				for (const TTuple<FSoftObjectPath, int32, int32>& Path : Context->PathsToObjectsAndDataIndex)
 				{
+					// Skip dependency tracking on actors that couldn't be loaded
+					if (!Path.Get<0>().ResolveObject())
+					{
+						continue;
+					}
+
 					FPCGSelectionKey Key = FPCGSelectionKey::CreateFromPath(Path.Get<0>());
 					if (Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponent || Settings->Mode == EPCGGetDataFromActorMode::GetDataFromPCGComponentOrParseComponents)
 					{

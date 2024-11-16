@@ -184,16 +184,11 @@ bool FPCGLoadDataAssetElement::ExecuteInternal(FPCGContext* InContext) const
 	check(Settings);
 
 #if WITH_EDITOR
-	if (Context->IsValueOverriden(GET_MEMBER_NAME_CHECKED(UPCGLoadDataAssetSettings, Asset)) || (Settings->bLoadFromInput && !Context->PathsToObjectsAndDataIndex.IsEmpty()))
+	FPCGDynamicTrackingHelper DynamicTracking;
+	const bool bRequiresDynamicTracking = Context->IsValueOverriden(GET_MEMBER_NAME_CHECKED(UPCGLoadDataAssetSettings, Asset)) || (Settings->bLoadFromInput && !Context->PathsToObjectsAndDataIndex.IsEmpty());
+	if (bRequiresDynamicTracking)
 	{
-		FPCGDynamicTrackingHelper DynamicTracking;
 		DynamicTracking.EnableAndInitialize(Context, Context->PathsToObjectsAndDataIndex.Num());
-		for(const TTuple<FSoftObjectPath, int32, int32>& Path : Context->PathsToObjectsAndDataIndex)
-		{
-			DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(Path.Get<0>()), /*bIsCulled=*/false);
-		}
-
-		DynamicTracking.Finalize(Context);
 	}
 #endif
 
@@ -229,8 +224,22 @@ bool FPCGLoadDataAssetElement::ExecuteInternal(FPCGContext* InContext) const
 					}
 				}
 			}
+
+#if WITH_EDITOR
+			if (bRequiresDynamicTracking)
+			{
+				DynamicTracking.AddToTracking(FPCGSelectionKey::CreateFromPath(AssetPath.Get<0>()), /*bIsCulled=*/false);
+			}
+#endif
 		}
 	}
+
+#if WITH_EDITOR
+	if (bRequiresDynamicTracking)
+	{
+		DynamicTracking.Finalize(Context);
+	}
+#endif
 
 	return true;
 }
