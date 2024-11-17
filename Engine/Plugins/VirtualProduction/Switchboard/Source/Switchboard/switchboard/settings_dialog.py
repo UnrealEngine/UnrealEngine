@@ -90,6 +90,7 @@ class SettingsDialog(QtCore.QObject):
     def __init__(self, settings: UserSettings, config: Config):
         super().__init__()
         self.plugin_widgets = {}
+        self.config = config
 
         # Set the UI object
         self.ui = QtWidgets.QDialog()
@@ -97,10 +98,7 @@ class SettingsDialog(QtCore.QObject):
         dialog_layout = QtWidgets.QVBoxLayout(self.ui)
         dialog_layout.setContentsMargins(2, 2, 2, 2)
         self.ui.setWindowTitle("Settings")
-        self.ui.finished.connect(
-            lambda result, config=config:
-                self._on_finished(result, config)
-        )
+        self.ui.finished.connect(self._on_finished)
 
         self._create_search_area(dialog_layout)
         self.general_settings_list = [
@@ -172,8 +170,8 @@ class SettingsDialog(QtCore.QObject):
         self._search_settings_again()
         return
 
-    def _on_finished(self, result: int, config: Config):
-        config.P4_ENABLED.signal_setting_changed.disconnect(self._on_source_control_setting_changed)
+    def _on_finished(self, result: int):
+        self.config.P4_ENABLED.signal_setting_changed.disconnect(self._on_source_control_setting_changed)
 
         # Currently, the only way to dismiss the settings dialog is by using
         # the close button as opposed to ok/cancel buttons, so we intercept the
@@ -182,7 +180,7 @@ class SettingsDialog(QtCore.QObject):
         if (self._changed_config_path in self._config_paths
                 and self._changed_config_path != self._current_config_path):
             # Show the confirmation dialog using a relative path to the config.
-            rel_config_path = config.get_relative_config_path(
+            rel_config_path = self.config.get_relative_config_path(
                 self._changed_config_path)
             reply = QtWidgets.QMessageBox.question(
                 self.ui, 'Confirm Overwrite',

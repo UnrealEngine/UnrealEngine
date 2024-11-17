@@ -465,9 +465,6 @@ class AddressComboBox(NonScrollableComboBox):
         if self.resolving:
             return False
 
-        if self.runnable:
-            self.runnable.signals.result.disconnect()
-
         name = self.lineEdit().text()
         self.runnable = AddressComboBox.ResolverRunnable(name)
         self.runnable.signals.result.connect(self.on_resolver_result)
