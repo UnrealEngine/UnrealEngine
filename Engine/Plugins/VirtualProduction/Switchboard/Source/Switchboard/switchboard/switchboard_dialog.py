@@ -46,6 +46,8 @@ from switchboard.devices.unreal.redeploy_dialog import RedeployListenerDialog
 from switchboard.util import collect_logs
 from switchboard.ui.switchboard_ui import Ui_switchboard_window
 
+import switchboard.debug_utils as debug_utils
+
 ENGINE_PATH = "../../../../.."
 RELATIVE_PATH = os.path.dirname(__file__)
 EMPTY_SYNC_ENTRY = "-- None --"
@@ -263,6 +265,7 @@ class SwitchboardDialog(QtCore.QObject):
     def __init__(self, script_manager):
         super().__init__()
 
+        self.window = None
         self.script_manager = script_manager
 
         font_dir = os.path.join(ENGINE_PATH, 'Content/Slate/Fonts')
@@ -320,6 +323,11 @@ class SwitchboardDialog(QtCore.QObject):
         # Convenience Open Logs Folder menu item
         self.register_open_logs_menuitem()
         self.register_zip_logs_menuitem()
+
+        # Debugging menu item
+        if debug_utils.ADD_MENU:
+            self.debug_menu = self.window.menu_bar.addMenu("&Debug")
+            debug_utils.register_menu_actions(self.debug_menu)
 
         # Redeploy menu item
         self.register_redeploy_menuitem()

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from enum import IntEnum, IntFlag, auto, unique
 import os
 import random
 import socket
 import threading
+import weakref
+
+from enum import IntEnum, IntFlag, auto, unique
 from typing import Optional, Type, Dict, OrderedDict, TYPE_CHECKING
 
 from PySide6 import QtCore
@@ -90,8 +92,10 @@ class Device(QtCore.QObject):
         self.device_qt_handler = DeviceQtHandler()
         self.autojoin_mu_server = False
         self.setting_address = AddressSetting('address', 'Address', address, category="Network Settings")
+
+        weak_self = weakref.ref(self)
         self.setting_address.signal_setting_changed.connect(
-            lambda: self._check_recreate_osc_client())
+            lambda: weak_self() and weak_self()._check_recreate_osc_client())
 
         # override any setting that was passed via kwargs
         for setting in self.setting_overrides():
@@ -120,15 +124,22 @@ class Device(QtCore.QObject):
         self.widget: DeviceWidget = None  # Constructed during init()
 
     def init(self, widget_class, icons):
-        self.widget = widget_class(
-            self.name, self.device_hash, self.address, icons)
-        self.widget.signal_device_name_changed.connect(
-            self.on_device_name_changed)
-        self.widget.signal_address_changed.connect(
-            self.on_address_changed)
-        self.setting_address.signal_setting_changed.connect(
-            lambda _, new_address, widget=self.widget:
-                widget.on_address_changed(new_address))
+
+        self.widget = widget_class(self.name, self.device_hash, self.address, icons)
+
+        self.widget.signal_device_name_changed.connect(self.on_device_name_changed)
+        self.widget.signal_address_changed.connect(self.on_address_changed)
+
+        # weakref to void an unintended strong reference that can prevent garbage collection
+
+        self_weak_ref = weakref.ref(self)
+
+        def on_address_changed_weak(old_address, new_address):
+            self_instance = self_weak_ref()
+            if self_instance is not None and self_instance.widget is not None:
+                self_instance.widget.on_address_changed(new_address)
+
+        self.setting_address.signal_setting_changed.connect(on_address_changed_weak)
 
         self.disable_override_style_on_device_only_settings()
 

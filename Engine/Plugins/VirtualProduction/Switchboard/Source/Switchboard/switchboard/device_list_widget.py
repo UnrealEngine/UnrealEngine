@@ -1,13 +1,13 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
-from typing import Dict, List
+import weakref
 
-from PySide6 import QtCore, QtGui, QtWidgets
-
-from switchboard.devices.device_base import Device, DeviceStatus, \
-    PluginHeaderWidgets
-from switchboard.devices.device_widget_base import DeviceWidget, DeviceAutoJoinMUServerUI
 import switchboard.switchboard_widgets as sb_widgets
+
+from typing import Dict, List
+from PySide6 import QtCore, QtGui, QtWidgets
+from switchboard.devices.device_base import Device, DeviceStatus, PluginHeaderWidgets
+from switchboard.devices.device_widget_base import DeviceAutoJoinMUServerUI
 
 
 class DeviceListWidget(QtWidgets.QListWidget):
@@ -148,11 +148,16 @@ class DeviceListWidget(QtWidgets.QListWidget):
         header_widget.autojoin_mu.get_button().blockSignals(wasBlockingSignals)
 
     def connect_to_device_autojoin(self, device, category):
-        def child_device_changed():
-            self.update_header_autojoin_state(category)
+        ''' Connects to the device autojoin setting with a weak reference to avoid strong reference cycles. '''
+        self_weak_ref = weakref.ref(self)
+
+        def child_device_changed_weak():
+            self_instance = self_weak_ref()
+            if self_instance is not None:
+                self_instance.update_header_autojoin_state(category)
 
         if device.autojoin_mu_server:
-            device.autojoin_mu_server.signal_setting_changed.connect(child_device_changed)
+            device.autojoin_mu_server.signal_setting_changed.connect(child_device_changed_weak)
             self.update_header_autojoin_state(category)
 
     def attach_autojoin_button(self, header_widget, category):

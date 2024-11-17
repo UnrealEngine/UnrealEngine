@@ -3,33 +3,36 @@
 from __future__ import annotations
 
 import base64
-from collections import OrderedDict
 import concurrent.futures
-from datetime import datetime
-from functools import wraps
 import hashlib
-from ipaddress import IPv4Address
-from itertools import count
 import json
 import os
 import pathlib
-from pathlib import PurePosixPath
 import re
 import socket
 import sys
 import threading
-from typing import Callable, Dict, Generator, Optional, Union
-import uuid
 import time
+import uuid
+import weakref
+
+from collections import OrderedDict
+from datetime import datetime
 from enum import Enum
+from functools import wraps
+from ipaddress import IPv4Address
+from itertools import count
+from pathlib import PurePosixPath
+from typing import Callable, Dict, Generator, Optional, Union
 
 from PySide6 import QtCore, QtGui, QtWidgets
 
-from switchboard import message_protocol, switchboard_application, ugs_utils
 import switchboard.config_osc as osc
 import switchboard.switchboard_dialog as sb_dialog
 import switchboard.switchboard_utils as sb_utils
 import switchboard.switchboard_widgets as sb_widgets
+
+from switchboard import message_protocol, switchboard_application, ugs_utils
 from switchboard.config import (
     CONFIG, DEFAULT_MAP_TEXT, ENABLE_UGS_SUPPORT, SETTINGS, BoolSetting, DirectoryPathSetting,
     EngineSyncMethod, FilePathSetting, IntSetting, MultiOptionSetting, OptionSetting, Setting,
@@ -520,7 +523,7 @@ class DeviceUnreal(Device):
         '/Script/MediaFrameworkUtilities.MediaProfile',
     )
 
-    csettings = {
+    csettings: dict[str, Setting] = {
         'buffer_size': IntSetting(
             attr_name="buffer_size",
             nice_name="Buffer Size",
@@ -966,8 +969,8 @@ class DeviceUnreal(Device):
         self.unreal_client = ListenerClient(
             address=self.address,
             port=DeviceUnreal.csettings['port'].get_value(self.name),
-            buffer_size=DeviceUnreal.csettings['buffer_size'].get_value(
-                self.name)
+            buffer_size=DeviceUnreal.csettings['buffer_size'].get_value(self.name),
+            parent=self,
         )
 
         roles = kwargs.get("roles", [])
@@ -1047,11 +1050,16 @@ class DeviceUnreal(Device):
         CONFIG.ENGINE_SYNC_METHOD.signal_setting_changed.connect(
             self.on_engine_sync_method_changed)
 
+        weak_self = weakref.ref(self)
+
         osc_port_setting = DeviceUnreal.csettings['osc_port']
+
         osc_port_setting.signal_setting_changed.connect(
-            lambda: self._check_recreate_osc_client())
+            lambda: weak_self() and weak_self()._check_recreate_osc_client()
+        )
         osc_port_setting.signal_setting_overridden.connect(
-            lambda: self._check_recreate_osc_client())
+            lambda: weak_self() and weak_self()._check_recreate_osc_client()
+        )
 
         self.auto_connect = False
 
@@ -1071,22 +1079,17 @@ class DeviceUnreal(Device):
             self._on_listener_connection_failed, QtCore.Qt.QueuedConnection)
 
         # Set a delegate method if the device gets a disconnect signal
-        self.unreal_client.disconnect_delegate = self.on_listener_disconnect
-        self.unreal_client.receive_file_completed_delegate = (
-            self.on_file_received)
-        self.unreal_client.receive_file_failed_delegate = (
-            self.on_file_receive_failed)
-        self.unreal_client.delegates["state"] = self.on_listener_state
-        self.unreal_client.delegates["kill"] = self.on_program_killed
-        self.unreal_client.delegates["programstdout"] = (
-            self.on_listener_programstdout)
-        self.unreal_client.delegates["program ended"] = (
-            self.on_program_ended)
-        self.unreal_client.delegates["program started"] = (
-            self.on_program_started)
-        self.unreal_client.delegates["program killed"] = self.on_program_killed
+        self.unreal_client.disconnect_delegate = (self.on_listener_disconnect)
+        self.unreal_client.receive_file_completed_delegate = (self.on_file_received)
+        self.unreal_client.receive_file_failed_delegate = (self.on_file_receive_failed)
+        self.unreal_client.delegates["state"] = (self.on_listener_state)
+        self.unreal_client.delegates["kill"] = (self.on_program_killed)
+        self.unreal_client.delegates["programstdout"] = (self.on_listener_programstdout)
+        self.unreal_client.delegates["program ended"] = (self.on_program_ended)
+        self.unreal_client.delegates["program started"] = (self.on_program_started)
+        self.unreal_client.delegates["program killed"] = (self.on_program_killed)
         # This catches start failures.
-        self.unreal_client.delegates["start"] = self.on_program_started
+        self.unreal_client.delegates["start"] = (self.on_program_started)
 
         self.osc_connection_timer = QtCore.QTimer(self)
         self.osc_connection_timer.timeout.connect(self._try_connect_osc)
@@ -1153,13 +1156,15 @@ class DeviceUnreal(Device):
     def init(self, widget_class, icons):
         super().init(widget_class, icons)
 
+        weak_self = weakref.ref(self)
+
         self.exclude_from_build.signal_setting_changed.connect(
-            lambda _, new_value: self.on_setting_exclude_from_build_changed(new_value)
+            lambda _, new_value: weak_self() and weak_self().on_setting_exclude_from_build_changed(new_value)
         )
         self.on_setting_exclude_from_build_changed(self.exclude_from_build.get_value())
 
         self.exclude_from_insights.signal_setting_changed.connect(
-            lambda _, new_value: self.on_setting_exclude_from_insights_changed(new_value)
+            lambda _, new_value: weak_self() and weak_self().on_setting_exclude_from_insights_changed(new_value)
         )
         self.on_setting_exclude_from_insights_changed(self.exclude_from_insights.get_value())
 

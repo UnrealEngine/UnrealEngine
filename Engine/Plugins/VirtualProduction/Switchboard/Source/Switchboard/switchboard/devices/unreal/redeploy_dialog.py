@@ -41,7 +41,7 @@ class RedeployListenerEndpoint(QtCore.QObject):
         self.address = address
         self.port = port
 
-        self.client = ListenerClient(self.address, self.port)
+        self.client = ListenerClient(self.address, self.port, parent=self)
         self.client.listener_qt_handler.listener_connecting.connect(
             lambda _: self.version_label.setText('Connecting...'))
         self.client.listener_qt_handler.listener_connection_failed.connect(
