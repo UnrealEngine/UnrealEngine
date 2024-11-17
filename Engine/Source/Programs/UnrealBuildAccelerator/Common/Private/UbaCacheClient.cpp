@@ -129,7 +129,7 @@ namespace uba
 	bool CacheClient::WriteToCache(u32 bucketId, const ProcessStartInfo& info, const u8* inputs, u64 inputsSize, const u8* outputs, u64 outputsSize, const u8* logLines, u64 logLinesSize, u32 processId)
 	{
 		RootPaths rootPaths;
-		m_session.PopulateCacheRoots(rootPaths, info.rootsHandle);
+		m_session.PopulateLocalToIndexRoots(rootPaths, info.rootsHandle);
 		return WriteToCache(rootPaths, bucketId, info, inputs, inputsSize, outputs, outputsSize, logLines, logLinesSize, processId);
 	}
 
@@ -390,6 +390,12 @@ namespace uba
 		return u64(bucketId) | ((u64(!CaseInsensitiveFs) + (RootPathsVersion << 1u) + (u64(!m_useRoots) << 2u)) << 32u);
 	}
 
+	bool CacheClient::FetchFromCache(CacheResult& outResult, RootsHandle rootsHandle, u32 bucketId, const ProcessStartInfo& info)
+	{
+		RootPaths rootPaths;
+		m_session.PopulateLocalToIndexRoots(rootPaths, rootsHandle);
+		return FetchFromCache(outResult, rootPaths, bucketId, info);
+	}
 
 	bool CacheClient::FetchFromCache(CacheResult& outResult, const RootPaths& rootPaths, u32 bucketId, const ProcessStartInfo& info)
 	{
@@ -1184,7 +1190,7 @@ namespace uba
 
 		// Add arguments list to key
 		auto hashString = [&](const tchar* str, u64 strLen, u32 rootPos) { hasher.Update(str, strLen*sizeof(tchar)); };
-		if (!rootPaths.NormalizeString(m_logger, info.arguments, TStrlen(info.arguments), hashString, false, info.GetDescription(), TC("calculating command line hash")))
+		if (!rootPaths.NormalizeString(m_logger, info.arguments, TStrlen(info.arguments), hashString, false, info.GetDescription(), TC(" calculating command line hash")))
 		{
 			if (report)
 				m_logger.Info(TC("   Failed to normalize commandline %s"), info.arguments);
@@ -1208,6 +1214,12 @@ namespace uba
 					rsp.Append(rspStart, rspEnd - rspStart);
 					StringBuffer<> fullPath;
 					FixPath(rsp.data, workingDir.data, workingDir.count, fullPath);
+					if (!DevirtualizePath(rsp, info.rootsHandle))
+					{
+						if (report)
+							m_logger.Warning(TC("Failed to normalize rsp file path %s"), rsp.data);
+						return CasKeyZero;
+					}
 					CasKey rspCasKey = rootPaths.NormalizeAndHashFile(m_logger, rsp.data, true);
 					if (rspCasKey == CasKeyZero)
 					{
@@ -1223,6 +1235,11 @@ namespace uba
 		}
 
 		return ToCasKey(hasher, false);
+	}
+
+	bool CacheClient::DevirtualizePath(StringBufferBase& inOut, RootsHandle rootsHandle)
+	{
+		return m_session.DevirtualizePath(inOut, rootsHandle);
 	}
 
 	bool CacheClient::ShouldNormalize(const StringBufferBase& path)

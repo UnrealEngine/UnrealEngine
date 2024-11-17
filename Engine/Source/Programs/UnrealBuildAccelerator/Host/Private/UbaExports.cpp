@@ -682,6 +682,16 @@ extern "C"
 		return nullptr;
 	}
 
+	uba::CacheResult* CacheClient_FetchFromCache3(uba::CacheClient* cacheClient, uba::u64 rootsHandle, uba::u32 bucket, const uba::ProcessStartInfo& info)
+	{
+		using namespace uba;
+		auto cacheResult = new CacheResult();
+		if (cacheClient->FetchFromCache(*cacheResult, rootsHandle, bucket, info))
+			return cacheResult;
+		delete cacheResult;
+		return nullptr;
+	}
+
 	void CacheClient_RequestServerShutdown(uba::CacheClient* cacheClient, const uba::tchar* reason)
 	{
 		cacheClient->RequestServerShutdown(reason);

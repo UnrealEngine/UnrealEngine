@@ -48,6 +48,8 @@ typedef struct _PROCESSOR_POWER_INFORMATION {
 
 namespace uba
 {
+	constexpr u32 PathsPerRoot = 4u; // 3 + forward slashes
+
 	bool g_dummy;
 
 	ProcessStartInfo::ProcessStartInfo() = default;
@@ -1563,7 +1565,30 @@ namespace uba
 		return ++m_processIdCounter;
 	}
 
-	bool Session::PopulateCacheRoots(RootPaths& out, RootsHandle rootsHandle)
+	bool Session::DevirtualizePath(StringBufferBase& inOut, RootsHandle rootsHandle)
+	{
+		if (!rootsHandle)
+			return true;
+
+		SCOPED_READ_LOCK(m_rootsLookupLock, lock);
+		auto findIt = m_rootsLookup.find(rootsHandle);
+		if (findIt == m_rootsLookup.end())
+			return m_logger.Error(TC("Can't find entry from roots handle %llu"), rootsHandle);
+		RootsEntry& rootsEntry = findIt->second;
+		lock.Leave();
+
+		auto root = rootsEntry.roots.FindRoot(inOut);
+		if (!root)
+			return m_logger.Error(TC("Can't find root for path %s"), inOut.data);
+
+		auto& path = rootsEntry.locals[root->index/PathsPerRoot];
+		StringBuffer<> temp;
+		temp.Append(inOut.data + root->path.size());
+		inOut.Clear().Append(path).Append(temp);
+		return true;
+	}
+
+	bool Session::PopulateLocalToIndexRoots(RootPaths& out, RootsHandle rootsHandle)
 	{
 		if (!rootsHandle)
 			return true;
@@ -1571,8 +1596,9 @@ namespace uba
 		auto findIt = m_rootsLookup.find(rootsHandle);
 		if (findIt == m_rootsLookup.end())
 			return m_logger.Error(TC("Roots handle %llu does not exist"), rootsHandle);
-
 		RootsEntry& entry = findIt->second;
+		lock.Leave();
+
 		BinaryReader reader((const u8*)entry.memory.data(), 0, entry.memory.size());
 		while (reader.GetLeft())
 		{
@@ -3160,7 +3186,6 @@ namespace uba
 					memcpy(destData.Allocate(strLen, 1, TC("")), str, strLen);
 					return;
 				}
-				constexpr u32 PathsPerRoot = 4; // 3 + forward slashes
 				auto& path = localsAnsi[(*str - RootPaths::RootStartByte)/PathsPerRoot];
 				memcpy(destData.Allocate(path.size(), 1, TC("")), path.c_str(), path.size());
 			};

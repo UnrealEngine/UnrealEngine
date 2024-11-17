@@ -999,7 +999,7 @@ BOOL Shared_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fInf
 
 	if (!CanDetour(fixedFileName))
 	{
-		DEBUG_LOG_TRUE(L"GetFileAttributesExW", L"(%ls)", lpFileName);
+		DEBUG_LOG_TRUE(L"GetFileAttributesExW", L"(%ls)", originalName);
 		TimerScope ts(g_kernelStats.getFileInfo);
 		return True_GetFileAttributesExW(lpFileName, fInfoLevelId, lpFileInformation);
 	}
@@ -1009,7 +1009,7 @@ BOOL Shared_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fInf
 
 	if (!attr.useCache)
 	{
-		DEBUG_LOG_TRUE(L"GetFileAttributesExW", L"(%ls)", lpFileName);
+		DEBUG_LOG_TRUE(L"GetFileAttributesExW", L"(%ls)", originalName);
 		TimerScope ts(g_kernelStats.getFileInfo);
 		return True_GetFileAttributesExW(realName, fInfoLevelId, lpFileInformation);
 	}
@@ -1018,7 +1018,7 @@ BOOL Shared_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fInf
 
 	memcpy(lpFileInformation, &attr.data, sizeof(WIN32_FILE_ATTRIBUTE_DATA));
 
-	DEBUG_LOG_DETOURED(L"GetFileAttributesExW", L"(%ls) -> %u", lpFileName, attr.exists);
+	DEBUG_LOG_DETOURED(L"GetFileAttributesExW", L"(%ls) -> %u", originalName, attr.exists);
 	return attr.exists;
 }
 

@@ -84,7 +84,8 @@ namespace uba
 
 		u32 CreateProcessId();
 
-		bool PopulateCacheRoots(RootPaths& out, RootsHandle rootsHandle);
+		bool DevirtualizePath(StringBufferBase& inOut, RootsHandle rootsHandle);
+		bool PopulateLocalToIndexRoots(RootPaths& out, RootsHandle rootsHandle);
 
 	protected:
 		Session(const SessionCreateInfo& info, const tchar* logPrefix, bool runningRemote, WorkManager* workManager = nullptr);
