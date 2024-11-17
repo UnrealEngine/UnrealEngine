@@ -175,8 +175,13 @@ void FDisplayClusterViewportConfiguration_ICVFX::Update()
 			// Gain direct access to internal settings of the viewport:
 			FDisplayClusterViewport_RenderSettingsICVFX& InOutRenderSettingsICVFX = TargetIt->GetRenderSettingsICVFXImpl();
 
+			// Reverse camera order when the option is set in the viewport.
+			const UDisplayClusterConfigurationViewport* ViewportConfig = TargetIt->GetViewportConfigurationData();
+			ensureMsgf(ViewportConfig, TEXT("Viewport '%s' did not have a config set"), *TargetIt->ViewportId);
+			const bool bReverseCameraPriority = ViewportConfig ? ViewportConfig->ICVFX.bReverseCameraPriority : false;
+
 			// Sort cameras by render order for each target
-			InOutRenderSettingsICVFX.ICVFX.SortCamerasRenderOrder();
+			InOutRenderSettingsICVFX.ICVFX.SortCamerasRenderOrder(bReverseCameraPriority);
 
 			// Setup incamera overlap mode
 			InOutRenderSettingsICVFX.ICVFX.CameraOverlappingRenderMode = StageSettings->GetCameraOverlappingRenderMode();

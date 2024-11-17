@@ -61,6 +61,10 @@ public:
 	/** Use unique lightcard mode for this viewport */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "In Camera VFX")
 	EDisplayClusterConfigurationICVFX_OverrideLightcardRenderMode LightcardRenderMode = EDisplayClusterConfigurationICVFX_OverrideLightcardRenderMode::Default;
+
+	/** The order in which the ICVFX cameras are composited over is reversed. Useful for time-multiplexed displays. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "In Camera VFX")
+	bool bReverseCameraPriority = false;
 };
 
 USTRUCT(Blueprintable)

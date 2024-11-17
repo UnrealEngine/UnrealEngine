@@ -136,15 +136,27 @@ public:
 		LightCardGamma = InParameters.LightCardGamma;
 	}
 
-	inline void SortCamerasRenderOrder()
+	inline void SortCamerasRenderOrder(const bool bReverseOrder = false)
 	{
-		Cameras.Sort([](const FCameraSettings& It1, const FCameraSettings& It2)
+		Cameras.Sort([bReverseOrder](const FCameraSettings& It1, const FCameraSettings& It2)
 		{
+			bool bComparisonResult;
+
 			if (It1.RenderOrder == It2.RenderOrder)
 			{
-				return It1.Resource.ViewportId.Compare(It2.Resource.ViewportId, ESearchCase::IgnoreCase) < 0;
+				bComparisonResult = It1.Resource.ViewportId.Compare(It2.Resource.ViewportId, ESearchCase::IgnoreCase) < 0;
 			}
-			return It1.RenderOrder < It2.RenderOrder;
+			else
+			{
+				bComparisonResult = It1.RenderOrder < It2.RenderOrder;
+			}
+
+			if (bReverseOrder)
+			{
+				bComparisonResult = !bComparisonResult;
+			}
+
+			return bComparisonResult;
 		});
 	}
 
