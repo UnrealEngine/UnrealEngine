@@ -76,7 +76,7 @@ public:
 
 public:
 	/** Update preview resources for this viewport. */
-	void Update();
+	void Update(TSet<const UMeshComponent*>& MeshComponentsVisited);
 
 	/** Release preview resources and materials for this viewport. */
 	void Release();

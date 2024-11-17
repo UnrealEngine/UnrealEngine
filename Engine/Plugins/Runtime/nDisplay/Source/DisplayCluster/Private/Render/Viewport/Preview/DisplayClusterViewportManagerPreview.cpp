@@ -200,11 +200,15 @@ void FDisplayClusterViewportManagerPreview::OnPreviewRenderTick()
 
 void FDisplayClusterViewportManagerPreview::Update()
 {
+	// This set is passed to the preview update of each viewport so that they can avoid fighting to control
+	// the same mesh component by knowing if a previous viewport is already in control of it.
+	TSet<const UMeshComponent*> MeshComponentsVisited;
+
 	for (const TSharedPtr<FDisplayClusterViewportPreview, ESPMode::ThreadSafe>& ViewportPreviewIt : GetEntireClusterPreviewViewportsImpl())
 	{
 		if (ViewportPreviewIt.IsValid())
 		{
-			ViewportPreviewIt->Update();
+			ViewportPreviewIt->Update(MeshComponentsVisited);
 		}
 	}
 }
