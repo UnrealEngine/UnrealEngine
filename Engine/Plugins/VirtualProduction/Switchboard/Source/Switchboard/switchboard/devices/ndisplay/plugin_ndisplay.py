@@ -292,7 +292,7 @@ class AddnDisplayDialog(AddDeviceDialog):
 
             return devices
 
-        except (IndexError, KeyError):
+        except (IndexError, KeyError, FileNotFoundError):
             LOGGER.error(f"Error parsing nDisplay config file {cfg_file}")
             return []
 
@@ -1683,7 +1683,11 @@ class DevicenDisplay(DeviceUnreal):
         '''
         Updates settings that are exclusively controlled by the config file.
         '''
-        config = self.__class__.parse_config(cfg_file)
+        try:
+            config = self.__class__.parse_config(cfg_file)
+        except Exception as e:
+            LOGGER.error(f"Error parsing config file {cfg_file}: {e}")
+            return
 
         self.bp_object_path = config.uasset_path
         nodes = config.nodes
