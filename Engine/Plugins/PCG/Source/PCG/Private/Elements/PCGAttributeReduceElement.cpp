@@ -182,7 +182,7 @@ void UPCGAttributeReduceSettings::ApplyDeprecation(UPCGNode* InOutNode)
 
 TArray<FPCGPreConfiguredSettingsInfo> UPCGAttributeReduceSettings::GetPreconfiguredInfo() const
 {
-	return PCGMetadataElementCommon::FillPreconfiguredSettingsInfoFromEnum<EPCGAttributeReduceOperation>();
+	return FPCGPreConfiguredSettingsInfo::PopulateFromEnum<EPCGAttributeReduceOperation>();
 }
 #endif
 

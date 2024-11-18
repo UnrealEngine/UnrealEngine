@@ -182,7 +182,7 @@ FText UPCGMetadataTransformSettings::GetDefaultNodeTitle() const
 
 TArray<FPCGPreConfiguredSettingsInfo> UPCGMetadataTransformSettings::GetPreconfiguredInfo() const
 {
-	return PCGMetadataElementCommon::FillPreconfiguredSettingsInfoFromEnum<EPCGMetadataTransformOperation>();
+	return FPCGPreConfiguredSettingsInfo::PopulateFromEnum<EPCGMetadataTransformOperation>();
 }
 #endif // WITH_EDITOR
 

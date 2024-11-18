@@ -116,7 +116,7 @@ FText UPCGMetadataBooleanSettings::GetDefaultNodeTitle() const
 
 TArray<FPCGPreConfiguredSettingsInfo> UPCGMetadataBooleanSettings::GetPreconfiguredInfo() const
 {
-	return PCGMetadataElementCommon::FillPreconfiguredSettingsInfoFromEnum<EPCGMetadataBooleanOperation>();
+	return FPCGPreConfiguredSettingsInfo::PopulateFromEnum<EPCGMetadataBooleanOperation>();
 }
 #endif // WITH_EDITOR
 

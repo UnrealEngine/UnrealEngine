@@ -7,6 +7,7 @@
 #include "Metadata/PCGMetadataAttributeTraits.h"
 #include "Metadata/Accessors/IPCGAttributeAccessor.h" // IWYU pragma: keep
 #include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
+#include "Utils/PCGPreconfiguration.h"
 
 #include "Misc/ScopeExit.h" // For ON_SCOPE_EXIT
 #include "Templates/MemoryOps.h" // For DestructItem
@@ -262,29 +263,11 @@ namespace PCGMetadataElementCommon
 
 	PCG_API bool CopyFromAccessorToAccessor(FCopyFromAccessorToAccessorParams& Params);
 
-	/**
-	* Automatically fill all preconfigured settings depending on the enum operation.
-	* Can also specify explicitly values that should not be included, as metadata is not available in non-editor builds.
-	*/
+
 	template <typename EnumOperation>
+	UE_DEPRECATED(5.6, "Please use FPCGPreConfiguredSettingsInfo::PopulateFromEnum instead.")
 	TArray<FPCGPreConfiguredSettingsInfo> FillPreconfiguredSettingsInfoFromEnum(const TSet<EnumOperation>& InValuesToSkip = {}, const FText& InOptionalPrefix = FText())
 	{
-		TArray<FPCGPreConfiguredSettingsInfo> PreconfiguredInfo;
-
-		if (const UEnum* EnumPtr = StaticEnum<EnumOperation>())
-		{
-			PreconfiguredInfo.Reserve(EnumPtr->NumEnums());
-			for (int32 i = 0; i < EnumPtr->NumEnums(); ++i)
-			{
-				int64 Value = EnumPtr->GetValueByIndex(i);
-
-				if (Value != EnumPtr->GetMaxEnumValue() && !InValuesToSkip.Contains(EnumOperation(Value)))
-				{
-					PreconfiguredInfo.Emplace(Value, FText::Format(FText::FromString(TEXT("{0}{1}")), InOptionalPrefix, EnumPtr->GetDisplayNameTextByValue(Value)));
-				}
-			}
-		}
-
-		return PreconfiguredInfo;
+		return FPCGPreConfiguredSettingsInfo::PopulateFromEnum<EnumOperation>(InValuesToSkip, InOptionalPrefix);
 	}
 }

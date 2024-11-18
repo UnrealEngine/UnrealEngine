@@ -142,7 +142,7 @@ FText UPCGMetadataCompareSettings::GetDefaultNodeTitle() const
 
 TArray<FPCGPreConfiguredSettingsInfo> UPCGMetadataCompareSettings::GetPreconfiguredInfo() const
 {
-	return PCGMetadataElementCommon::FillPreconfiguredSettingsInfoFromEnum<EPCGMetadataCompareOperation>();
+	return FPCGPreConfiguredSettingsInfo::PopulateFromEnum<EPCGMetadataCompareOperation>();
 }
 #endif // WITH_EDITOR
 

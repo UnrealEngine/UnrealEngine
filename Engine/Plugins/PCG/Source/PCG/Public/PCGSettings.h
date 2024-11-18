@@ -7,6 +7,7 @@
 #include "PCGElement.h"
 #include "PCGPin.h"
 #include "Elements/PCGActorSelector.h"
+#include "Utils/PCGPreconfiguration.h"
 #include "Tests/Determinism/PCGDeterminismSettings.h"
 
 #include "Algo/AllOf.h"
@@ -126,45 +127,6 @@ struct FPCGSettingsOverridableParam
 	FString GetDisplayPropertyPath() const;
 	PCG_API FText GetDisplayPropertyPathText() const;
 #endif // WITH_EDITOR
-};
-
-/**
-* Pre-configured settings info
-* Will be passed to the settings to pre-configure the settings on creation.
-* Example: Maths operations: Add, Mul, etc...
-*/
-USTRUCT(BlueprintType)
-struct FPCGPreConfiguredSettingsInfo
-{
-	GENERATED_BODY()
-
-	FPCGPreConfiguredSettingsInfo() = default;
-
-	explicit FPCGPreConfiguredSettingsInfo(int32 InIndex, FText InLabel = FText{})
-		: PreconfiguredIndex(InIndex)
-		, Label(std::move(InLabel))
-	{}
-
-#if WITH_EDITOR
-	FPCGPreConfiguredSettingsInfo(int32 InIndex, FText InLabel, FText InTooltip)
-		: PreconfiguredIndex(InIndex)
-		, Label(std::move(InLabel))
-		, Tooltip(std::move(InTooltip))
-	{}
-#endif // WITH_EDITOR
-
-	/* Index used by the settings to know which preconfigured settings it needs to set. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "")
-	int32 PreconfiguredIndex = -1;
-
-	/* Label for the exposed asset. Can also be used instead of the index, if it is easier to deal with strings. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "")
-	FText Label;
-
-#if WITH_EDITORONLY_DATA
-	UPROPERTY(EditAnywhere, Category = "")
-	FText Tooltip;
-#endif // WITH_EDITORONLY_DATA
 };
 
 UCLASS(Abstract)

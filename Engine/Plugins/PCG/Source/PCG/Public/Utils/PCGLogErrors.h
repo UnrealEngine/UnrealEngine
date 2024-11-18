@@ -129,4 +129,9 @@ namespace PCGLog
 	{
 		PCG_API void LogComponentAttachmentFailedWarning(const FPCGContext* InContext = nullptr);
 	}
+
+	namespace Settings
+	{
+		PCG_API void LogInvalidPreconfigurationWarning(const int32 PreconfigurationIndex, const FText& NodeTitle);
+	}
 }

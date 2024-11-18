@@ -121,4 +121,18 @@ namespace PCGLog::Component
 	}
 }
 
+namespace PCGLog::Settings
+{
+	namespace Format
+	{
+		const FTextFormat InvalidPreconfiguration = LOCTEXT("InvalidPreconfiguration", "Invalid preconfiguration index '{0}' for node settings '{1}'. Default settings will be used.");
+	}
+
+	// Warnings
+	void LogInvalidPreconfigurationWarning(const int32 PreconfigurationIndex, const FText& NodeTitle)
+	{
+		LogWarningOnGraph(FText::Format(Format::InvalidPreconfiguration, FText::AsNumber(PreconfigurationIndex), NodeTitle));
+	}
+}
+
 #undef LOCTEXT_NAMESPACE
