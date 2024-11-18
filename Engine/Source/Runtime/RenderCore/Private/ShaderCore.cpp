@@ -842,20 +842,6 @@ uint32 FShaderParameterMap::CountParametersOfType(EShaderParameterType InType) c
 
 #if WITH_EDITOR
 
-FThreadSafeSharedAnsiStringPtr FShaderBindingLayout::GetUniformBufferDeclarationAnsiPtr(const FShaderParametersMetadata* ShaderParametersMetadata) const
-{
-	// Does the binding layout contain a uniform buffer declaration for this shader paramaters
-	FString UniformBufferName(ShaderParametersMetadata->GetShaderVariableName());
-	const FThreadSafeSharedAnsiStringPtr* UniformBufferDeclarationAnsi = UniformBufferMap.Find(UniformBufferName);
-	if (UniformBufferDeclarationAnsi)
-	{
-		return *UniformBufferDeclarationAnsi;
-	}
-
-	// use the shared declaration from the metadata object itself (no fixed register or space defined)
-	return ShaderParametersMetadata->GetUniformBufferDeclarationAnsiPtr();
-}
-
 void FShaderBindingLayout::SetUniformBufferDeclarationAnsiPtr(const FShaderParametersMetadata* ShaderParametersMetadata, FThreadSafeSharedAnsiStringPtr UniformBufferDeclarationAnsi)
 {
 	FString UniformBufferName(ShaderParametersMetadata->GetShaderVariableName());

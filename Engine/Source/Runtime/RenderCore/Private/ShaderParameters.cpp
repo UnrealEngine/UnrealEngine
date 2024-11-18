@@ -443,32 +443,44 @@ void UE::ShaderParameters::AddUniformBufferIncludesToEnvironment(FShaderCompiler
 
 	FString UniformBufferIncludes;
 
+	auto AddUniformBufferData = [&OutEnvironment, &UniformBufferIncludes](const FShaderParametersMetadata* Metadata, FThreadSafeSharedAnsiStringPtr UniformBufferDeclaration)
+	{
+		FStringView UniformBufferNameView(Metadata->GetShaderVariableName());
+		uint32 UniformBufferNameHash = GetTypeHash(UniformBufferNameView);
+		if (!OutEnvironment.UniformBufferMap.FindByHash(UniformBufferNameHash, UniformBufferNameView))
+		{
+			check(UniformBufferDeclaration.Get() != NULL);
+			check(!UniformBufferDeclaration.Get()->IsEmpty());
+
+			UniformBufferIncludes += Metadata->GetUniformBufferInclude();
+
+			OutEnvironment.IncludeVirtualPathToSharedContentsMap.AddByHash(Metadata->GetUniformBufferPathHash(), Metadata->GetUniformBufferPath(), UniformBufferDeclaration);
+
+			Metadata->AddResourceTableEntries(OutEnvironment.ResourceTableMap, OutEnvironment.UniformBufferMap);
+		}
+	};
+
+	// If there is a shader binding layout then always add all the entries (duplicated from InUniformBuffers will not be added twice because of Find function below)
+	if (OutEnvironment.ShaderBindingLayout)
+	{
+		for (auto Iter = OutEnvironment.ShaderBindingLayout->GetUniformBufferDeclarations().CreateConstIterator(); Iter; ++Iter)
+		{
+			const FShaderParametersMetadata* UniformBufferStruct = FindUniformBufferStructByName(*Iter.Key());
+			if (UniformBufferStruct)
+			{
+				AddUniformBufferData(UniformBufferStruct, Iter.Value());
+			}
+		}
+	}
+
 	for (const FShaderParametersMetadata* Metadata : InUniformBuffers)	
 	{
 		FStringView UniformBufferNameView(Metadata->GetShaderVariableName());
 		uint32 UniformBufferNameHash = GetTypeHash(UniformBufferNameView);
 		if (!OutEnvironment.UniformBufferMap.FindByHash(UniformBufferNameHash, UniformBufferNameView))
 		{
-			FThreadSafeSharedAnsiStringPtr UniformBufferDeclaration;
-
-			// Use the shader binding layout to retrieve the uniform buffer declaration if available
-			if (OutEnvironment.ShaderBindingLayout)
-			{
-				UniformBufferDeclaration = OutEnvironment.ShaderBindingLayout->GetUniformBufferDeclarationAnsiPtr(Metadata);
-			}
-			else
-			{
-				UniformBufferDeclaration = Metadata->GetUniformBufferDeclarationAnsiPtr();
-			}
-			
-			check(UniformBufferDeclaration.Get() != NULL);
-			check(!UniformBufferDeclaration.Get()->IsEmpty());
-			
-			UniformBufferIncludes += Metadata->GetUniformBufferInclude();
-			
-			OutEnvironment.IncludeVirtualPathToSharedContentsMap.AddByHash(Metadata->GetUniformBufferPathHash(), Metadata->GetUniformBufferPath(), UniformBufferDeclaration);
-			
-			Metadata->AddResourceTableEntries(OutEnvironment.ResourceTableMap, OutEnvironment.UniformBufferMap);
+			FThreadSafeSharedAnsiStringPtr UniformBufferDeclaration = Metadata->GetUniformBufferDeclarationAnsiPtr();
+			AddUniformBufferData(Metadata, UniformBufferDeclaration);
 		}
 	}
 

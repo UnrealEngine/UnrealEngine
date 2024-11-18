@@ -456,8 +456,8 @@ public:
 	FRHIShaderBindingLayout RHILayout;
 
 #if WITH_EDITOR
-	FThreadSafeSharedAnsiStringPtr GetUniformBufferDeclarationAnsiPtr(const FShaderParametersMetadata* ShaderParametersMetadata) const;
 	void SetUniformBufferDeclarationAnsiPtr(const FShaderParametersMetadata* ShaderParametersMetadata, FThreadSafeSharedAnsiStringPtr UniformBufferDeclarationAnsi);
+	const TMap<FString, FThreadSafeSharedAnsiStringPtr>& GetUniformBufferDeclarations() const { return UniformBufferMap; }
 
 	RENDERCORE_API void AddRequiredSymbols(TArray<FString>& RequiredSymbols) const;
 
