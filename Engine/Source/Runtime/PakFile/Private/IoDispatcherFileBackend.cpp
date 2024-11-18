@@ -1365,7 +1365,7 @@ void FFileIoStore::Shutdown()
 
 TIoStatusOr<FIoContainerHeader> FFileIoStore::Mount(const TCHAR* InTocPath, int32 Order, const FGuid& EncryptionKeyGuid, const FAES::FAESKey& EncryptionKey)
 {
-	LLM_SCOPE_BYNAME(TEXT("FileSystem/IOStore"));
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/FileIoStore"));
 	TUniquePtr<FFileIoStoreReader> Reader(new FFileIoStoreReader(*PlatformImpl, Stats));
 	FIoStatus IoStatus = Reader->Initialize(InTocPath, Order);
 	if (!IoStatus.IsOk())
@@ -1601,7 +1601,7 @@ FAutoConsoleTaskPriority CPrio_IoDispatcherTaskPriority(
 
 void FFileIoStore::ScatterBlock(FFileIoStoreCompressedBlock* CompressedBlock, bool bIsAsync)
 {
-	LLM_SCOPE_BYNAME(TEXT("FileSystem/IOStore"));
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/FileIoStore"));
 	TRACE_CPUPROFILER_EVENT_SCOPE(IoDispatcherScatter);
 	
 	check(!CompressedBlock->bFailed);
@@ -1794,7 +1794,7 @@ namespace FileIoStoreImpl
 
 FIoRequestImpl* FFileIoStore::GetCompletedIoRequests()
 {
-	LLM_SCOPE_BYNAME(TEXT("FileSystem/IOStore"));
+	LLM_SCOPE_BYNAME(TEXT("FileSystem/FileIoStore"));
 	//TRACE_CPUPROFILER_EVENT_SCOPE(GetCompletedRequests);
 	
 	if (!bIsMultithreaded)
