@@ -323,36 +323,4 @@ namespace EpicGames.Horde.Storage
 			}
 		}
 	}
-
-	/// <summary>
-	/// Writes items to a channel. Buffers one chunk until FlushAsync() is called to ensure
-	/// the remaining chunk reference count doesn't reach zero until the last chunk has been processed.
-	/// </summary>
-	class BufferedChannelWriter<T> where T : class
-	{
-		readonly ChannelWriter<T> _writer;
-		T? _bufferedItem;
-
-		public BufferedChannelWriter(ChannelWriter<T> writer)
-			=> _writer = writer;
-
-		public async Task WriteAsync(T item, CancellationToken cancellationToken)
-		{
-			if (_bufferedItem != null)
-			{
-				await _writer.WriteAsync(_bufferedItem, cancellationToken);
-			}
-
-			_bufferedItem = item;
-		}
-
-		public async Task FlushAsync(CancellationToken cancellationToken)
-		{
-			if (_bufferedItem != null)
-			{
-				await _writer.WriteAsync(_bufferedItem, cancellationToken);
-				_bufferedItem = null;
-			}
-		}
-	}
 }

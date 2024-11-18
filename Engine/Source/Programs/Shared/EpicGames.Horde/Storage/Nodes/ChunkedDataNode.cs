@@ -6,6 +6,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using EpicGames.Core;
@@ -211,7 +212,56 @@ namespace EpicGames.Horde.Storage.Nodes
 				throw new InvalidDataException();
 			}
 		}
+
+		/// <summary>
+		/// Enumerates all the leaf nodes for this node
+		/// </summary>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public async IAsyncEnumerable<LeafChunkedDataNodeRef> EnumerateLeafNodesAsync([EnumeratorCancellation] CancellationToken cancellationToken)
+		{
+			Stack<ChunkedDataNodeRef> stack = new Stack<ChunkedDataNodeRef>();
+			stack.Push(this);
+
+			while (stack.TryPop(out ChunkedDataNodeRef? dataRef))
+			{
+				if (dataRef.Type == ChunkedDataNodeType.Leaf)
+				{
+					long length = dataRef.Length;
+					if (dataRef.Length < 0)
+					{
+						// Backwards compatibility hack for v2 format
+						using BlobData data = await dataRef.Handle.ReadBlobDataAsync(cancellationToken);
+						length = data.Data.Length;
+					}
+
+					yield return new LeafChunkedDataNodeRef(length, dataRef.GetLeafHandle());
+				}
+				else
+				{
+					using BlobData data = await dataRef.Handle.ReadBlobDataAsync(cancellationToken);
+					if (data.Type.Guid == LeafChunkedDataNodeConverter.BlobType.Guid)
+					{
+						yield return new LeafChunkedDataNodeRef(dataRef.Length, dataRef.GetLeafHandle());
+					}
+					else
+					{
+						InteriorChunkedDataNode interiorNode = BlobSerializer.Deserialize<InteriorChunkedDataNode>(data);
+						for (int idx = interiorNode.Children.Count - 1; idx >= 0; idx--) // Push onto stack in reverse order for correct traversal order
+						{
+							stack.Push(interiorNode.Children[idx]);
+						}
+					}
+				}
+			}
+		}
 	}
+
+	/// <summary>
+	/// Reference to a <see cref="LeafChunkedDataNode"/>
+	/// </summary>
+	/// <param name="Length">Length of the leaf data</param>
+	/// <param name="BlobRef">Reference to the blob</param>
+	public record class LeafChunkedDataNodeRef(long Length, IHashedBlobRef<LeafChunkedDataNode> BlobRef);
 
 	/// <summary>
 	/// Stores the flat list of chunks produced from chunking a single data stream

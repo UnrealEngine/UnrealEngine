@@ -312,59 +312,31 @@ namespace EpicGames.Horde.Storage.Nodes
 
 		internal static async Task FindOutputChunksForFileAsync(OutputFile outputFile, ChannelWriter<ChunkReadRequest> writer, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
 		{
-			BufferedChannelWriter<ChunkReadRequest> bufferedWriter = new(writer);
-			await FindOutputChunksAsync(outputFile, bufferedWriter, 0, outputFile.FileEntry.Target, options, logger, cancellationToken);
-			await bufferedWriter.FlushAsync(cancellationToken);
-		}
+			long offset = 0;
+			ChunkReadRequest? bufferedRequest = null;
 
-		static async Task WriteChunkRequestAsync(BufferedChannelWriter<ChunkReadRequest> writer, OutputFile outputFile, long offset, IHashedBlobRef blobRef, CancellationToken cancellationToken)
-		{
-			outputFile.IncrementRemaining();
-			ChunkReadRequest request = new ChunkReadRequest(outputFile, offset, blobRef);
-			await writer.WriteAsync(request, cancellationToken);
-		}
-
-		static async Task<long> FindOutputChunksAsync(OutputFile outputFile, BufferedChannelWriter<ChunkReadRequest> writer, long offset, ChunkedDataNodeRef dataRef, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
-		{
-			if (dataRef.Type == ChunkedDataNodeType.Leaf)
+			await foreach (LeafChunkedDataNodeRef leafNodeRef in outputFile.FileEntry.Target.EnumerateLeafNodesAsync(cancellationToken))
 			{
 				if (options.VerboseOutput)
 				{
-					logger.LogInformation("Queuing {Path},{Offset} ({Locator})", outputFile.Path, offset, dataRef.Handle.GetLocator());
+					logger.LogInformation("Queuing {Path},{Offset} ({Locator})", outputFile.Path, offset, leafNodeRef.BlobRef.GetLocator());
 				}
 
-				await WriteChunkRequestAsync(writer, outputFile, offset, dataRef.Handle, cancellationToken);
+				outputFile.IncrementRemaining();
+				ChunkReadRequest request = new ChunkReadRequest(outputFile, offset, leafNodeRef.BlobRef);
+				offset += leafNodeRef.Length;
 
-				if (dataRef.Length < 0)
+				if (bufferedRequest != null)
 				{
-					// Backwards compatibility hack for v2 format
-					using BlobData data = await dataRef.Handle.ReadBlobDataAsync(cancellationToken);
-					return data.Data.Length;
+					await writer.WriteAsync(bufferedRequest, cancellationToken);
 				}
-				return dataRef.Length;
+
+				bufferedRequest = request;
 			}
-			else
+
+			if (bufferedRequest != null)
 			{
-				using BlobData data = await dataRef.Handle.ReadBlobDataAsync(cancellationToken);
-				TraceBlobRead("Interior", outputFile.Path, dataRef.Handle, logger);
-
-				if (data.Type.Guid == LeafChunkedDataNodeConverter.BlobType.Guid)
-				{
-					await WriteChunkRequestAsync(writer, outputFile, offset, dataRef.Handle, cancellationToken);
-					return dataRef.Length;
-				}
-				else
-				{
-					long length = 0;
-
-					InteriorChunkedDataNode interiorNode = BlobSerializer.Deserialize<InteriorChunkedDataNode>(data);
-					foreach (ChunkedDataNodeRef childRef in interiorNode.Children)
-					{
-						length += await FindOutputChunksAsync(outputFile, writer, offset + length, childRef, options, logger, cancellationToken);
-					}
-
-					return length;
-				}
+				await writer.WriteAsync(bufferedRequest, cancellationToken);
 			}
 		}
 
