@@ -200,6 +200,25 @@ FStateTreeInstanceDebugId FStateTreeMinimalExecutionContext::GetInstanceDebugId(
 }
 #endif // WITH_STATETREE_TRACE
 
+FStateTreeExecutionContext::FCurrentlyExecutionContextScope::FCurrentlyExecutionContextScope(FStateTreeExecutionContext& InContext)
+	: CurrentContext(InContext)
+{
+	FStateTreeExecutionState& Exec = InContext.GetExecState();
+	ensureMsgf(Exec.CurrentExecutionContext == nullptr || Exec.CurrentExecutionContext == &InContext, TEXT("Only one execution context can operate on the State Tree Instance Data."));
+	PreviousExecutionContext = Exec.CurrentExecutionContext;
+	Exec.CurrentExecutionContext = &InContext;
+}
+
+FStateTreeExecutionContext::FCurrentlyExecutionContextScope::~FCurrentlyExecutionContextScope()
+{
+	FStateTreeExecutionState& Exec = CurrentContext.GetExecState();
+	// The tree can stop (it will reset the execution instance data) while we are ticking the state tree.
+	if (Exec.CurrentExecutionContext == &CurrentContext)
+	{
+		Exec.CurrentExecutionContext = PreviousExecutionContext;
+	}
+}
+
 FStateTreeExecutionContext::FCurrentlyProcessedFrameScope::FCurrentlyProcessedFrameScope(FStateTreeExecutionContext& InContext, const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame): Context(InContext)
 {
 	check(CurrentFrame.StateTree);
@@ -416,6 +435,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 		SetGlobalParameters(RootStateTree.GetDefaultParameters());
 	}
 
+	FCurrentlyExecutionContextScope ContextScope(*this);
+
 	// Initialize for the init frame.
 	ensure(Exec.ActiveFrames.Num() == 0);
 	FStateTreeExecutionFrame& InitFrame = Exec.ActiveFrames.AddDefaulted_GetRef();
@@ -549,6 +570,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::Stop(EStateTreeRunStatus Complet
 		return EStateTreeRunStatus::Failed;
 	}
 
+	FCurrentlyExecutionContextScope ContextScope(*this);
+
 	// Set scoped phase only for properly initialized context with valid Instance data
 	// since we need it to output the InstanceId 
 	UE_STATETREE_DEBUG_SCOPED_PHASE(this, EStateTreeUpdatePhase::StopTree);
@@ -667,6 +690,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::Tick(const float DeltaTime)
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Tick);
 
+	FCurrentlyExecutionContextScope ContextScope(*this);
+
 	const EStateTreeRunStatus PreludeResult = TickPrelude();
 	if (PreludeResult != EStateTreeRunStatus::Running)
 	{
@@ -683,6 +708,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickUpdateTasks(const float Delt
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Tick);
 
+	FCurrentlyExecutionContextScope ContextScope(*this);
+
 	const EStateTreeRunStatus PreludeResult = TickPrelude();
 	if (PreludeResult != EStateTreeRunStatus::Running)
 	{
@@ -697,6 +724,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::TickUpdateTasks(const float Delt
 EStateTreeRunStatus FStateTreeExecutionContext::TickTriggerTransitions()
 {
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(StateTree_Tick);
+
+	FCurrentlyExecutionContextScope ContextScope(*this);
 
 	const EStateTreeRunStatus PreludeResult = TickPrelude();
 	if (PreludeResult != EStateTreeRunStatus::Running)
@@ -856,6 +885,11 @@ void FStateTreeExecutionContext::RequestTransition(const FStateTreeTransitionReq
 	}
 
 	ScheduleNextTick();
+}
+
+void FStateTreeExecutionContext::RequestTransition(FStateTreeStateHandle InTargetState, EStateTreeTransitionPriority InPriority, EStateTreeSelectionFallback InFallback)
+{
+	RequestTransition(FStateTreeTransitionRequest(InTargetState, InPriority, InFallback));
 }
 
 void FStateTreeExecutionContext::UpdateInstanceData(TConstArrayView<FStateTreeExecutionFrame> CurrentActiveFrames, TArrayView<FStateTreeExecutionFrame> NextActiveFrames)
@@ -4955,7 +4989,11 @@ bool FStateTreeWeakExecutionContext::RequestTransition(FStateTreeStateHandle Tar
 	if (OwnerPinned && StateTreePinned && StoragePinned)
 	{
 		FStateTreeExecutionState& Exec = StoragePinned->GetMutableExecutionState();
-		if (Exec.ActiveFrames.Num() > 0)
+		if (Exec.CurrentExecutionContext)
+		{
+			Exec.CurrentExecutionContext->RequestTransition(TargetState, Priority, Fallback);
+		}
+		else if (Exec.ActiveFrames.Num() > 0)
 		{
 			//todo: weak should check if there is an active FStateTreeExecutionContext and use that to trigger transition directly instead of caching
 			const FStateTreeExecutionFrame* RootFrame = &Exec.ActiveFrames[0];

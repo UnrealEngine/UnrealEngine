@@ -7,6 +7,7 @@
 
 #include "StateTreeExecutionTypes.generated.h"
 
+struct FStateTreeExecutionContext;
 class UStateTree;
 
 /**
@@ -672,6 +673,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Optional extension for the execution context. */
 	UPROPERTY(Transient)
 	TInstancedStruct<FStateTreeExecutionExtension> ExecutionExtension;
+
+	/** The current context used to operate on the instance. */
+	FStateTreeExecutionContext* CurrentExecutionContext = nullptr;
 
 	/** The index of the task that failed during enter state. Exit state uses it to call ExitState() symmetrically. */
 	UPROPERTY()

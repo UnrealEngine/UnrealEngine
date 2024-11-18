@@ -478,6 +478,17 @@ public:
 	 */
 	void RequestTransition(const FStateTreeTransitionRequest& Request);
 
+	/**
+	 * Requests transition to a state.
+	 * If called during during transition processing (e.g. from FStateTreeTaskBase::TriggerTransitions()) the transition
+	 * is attempted to be activate immediately (it can fail e.g. because of preconditions on a target state).
+	 * If called outside the transition handling, the request is buffered and handled at the beginning of next transition processing.
+	 * @param TargetState The state to transition to.
+	 * @param Priority The priority of the transition.
+	 * @param Fallback of the transition if it fails to select the target state.
+	 */
+	void RequestTransition(FStateTreeStateHandle TargetState, EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal, EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None);
+
 	/** @return data view of the specified handle relative to given frame. */
 	static FStateTreeDataView GetDataViewFromInstanceStorage(FStateTreeInstanceStorage& InstanceDataStorage, FStateTreeInstanceStorage* CurrentlyProcessedSharedInstanceStorage, const FStateTreeExecutionFrame* ParentFrame, const FStateTreeExecutionFrame& CurrentFrame, const FStateTreeDataHandle Handle);
 
@@ -818,6 +829,17 @@ protected:
 	/** Pointer to the shared instance data of the current frame we're processing.  */
 	FStateTreeInstanceStorage* CurrentlyProcessedSharedInstanceStorage = nullptr;
 
+	/** Helper struct to track currently execution context. */
+	struct FCurrentlyExecutionContextScope
+	{
+		FCurrentlyExecutionContextScope(FStateTreeExecutionContext& InContext);
+		~FCurrentlyExecutionContextScope();
+
+	private:
+		FStateTreeExecutionContext& CurrentContext;
+		FStateTreeExecutionContext* PreviousExecutionContext;
+	};
+
 	/** Helper struct to track currently processed frame. */
 	struct FCurrentlyProcessedFrameScope
 	{
@@ -1035,7 +1057,7 @@ public:
 	 * @param Priority The priority of the transition.
 	 * @param Fallback of the transition if it fails to select the target state.
 	 */
-	bool RequestTransition(FStateTreeStateHandle TargetState, EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal, const EStateTreeSelectionFallback InFallback = EStateTreeSelectionFallback::None) const;
+	bool RequestTransition(FStateTreeStateHandle TargetState, EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal, EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None) const;
 
 private:
 	TWeakObjectPtr<UObject> Owner;
