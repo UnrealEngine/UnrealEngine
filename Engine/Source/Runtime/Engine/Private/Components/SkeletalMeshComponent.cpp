@@ -448,7 +448,6 @@ void USkeletalMeshComponent::Serialize(FArchive& Ar)
 			AnimationBlueprint_DEPRECATED = NULL;
 		}
 	}
-#endif
 
 	if (Ar.IsLoading() && (Ar.UEVer() < VER_UE4_NO_ANIM_BP_CLASS_IN_GAMEPLAY_CODE))
 	{
@@ -462,6 +461,7 @@ void USkeletalMeshComponent::Serialize(FArchive& Ar)
 	{
 		AnimBlueprintGeneratedClass = nullptr;
 	}
+#endif
 
 	if (Ar.IsLoading() && (Ar.UEVer() < VER_UE4_AUTO_WELDING))
 	{
