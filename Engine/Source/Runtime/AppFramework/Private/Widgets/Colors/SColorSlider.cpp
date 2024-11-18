@@ -156,17 +156,16 @@ int32 SColorSlider::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 		}
 
 		// Vertical sliders need the start color at the bottom and the end color at the bottom
-		TArray<FLinearColor> Colors = GradientColors.Get();
 		if (Orientation.Get() == Orient_Vertical)
 		{
-			Algo::Reverse(Colors);
+			Algo::Reverse(GradientColors.Get());
 		}
 
 		// Generate the gradient stops for the colors
 		TArray<FSlateGradientStop> GradientStops;
 		for (int32 ColorIndex = 0; ColorIndex < NumColors; ++ColorIndex)
 		{
-			GradientStops.Add(FSlateGradientStop(ColorSliderSize * (float(ColorIndex) / (NumColors - 1)), Colors[ColorIndex]));
+			GradientStops.Add(FSlateGradientStop(ColorSliderSize * (float(ColorIndex) / (NumColors - 1)), GradientColors.Get()[ColorIndex]));
 		}
 
 		const FVector4f CornerRadius = FVector4f(4.0f, 4.0f, 4.0f, 4.0f);

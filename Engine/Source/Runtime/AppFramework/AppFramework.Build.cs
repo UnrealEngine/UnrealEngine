@@ -24,15 +24,6 @@ public class AppFramework : ModuleRules
 			}
 		);
 
-		if (Target.bBuildEditor == true)
-		{
-			PrivateDependencyModuleNames.AddRange(
-				new string[] {
-					"ToolMenus",
-				}
-			);
-		}
-
 		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
 		{
 			PrivateIncludePathModuleNames.AddRange(

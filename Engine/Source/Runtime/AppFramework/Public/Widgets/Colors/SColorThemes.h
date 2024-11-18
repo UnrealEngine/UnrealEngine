@@ -12,7 +12,6 @@
 #include "Layout/Children.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SPanel.h"
-#include "Widgets/SOverlay.h"
 #include "Widgets/Views/STableViewBase.h"
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Colors/SColorBlock.h"
@@ -22,7 +21,6 @@ class SEditableTextBox;
 class SErrorText;
 class STextBlock;
 class SThemeColorBlocksBar;
-class UToolMenu;
 
 struct FColorInfo
 {
@@ -92,7 +90,7 @@ private:
  * The SColorTrash is a multipurpose widget which allows FColorDragDrops
  * to be dropped on to to be 
  */
-class UE_DEPRECATED(5.6, "SColorTrash is deprecated. SThemeColorBlocksBar now uses a simple SButton for its delete button.") SColorTrash
+class SColorTrash
 	: public SCompoundWidget
 {
 public:
@@ -162,7 +160,6 @@ public:
 		, _HideTrashCallback()
 		, _UseSRGB()
 		, _UseAlpha()
-		, _SupportsDrag(true)
 	{ }
 
 		/** A pointer to the color this block uses */
@@ -179,7 +176,6 @@ public:
 		
 		/** Callback to pass down to the FColorDragDrop for it to show the trash */
 		SLATE_EVENT(FSimpleDelegate, ShowTrashCallback)
-		
 		/** Callback to pass down to the FColorDragDrop for it to hide the trash */
 		SLATE_EVENT(FSimpleDelegate, HideTrashCallback)
 		
@@ -188,9 +184,6 @@ public:
 
 		/** Whether the ability to pick the alpha value is enabled */
 		SLATE_ATTRIBUTE(bool, UseAlpha)
-
-		/** Whether the color block supports drag/drop operations */
-		SLATE_ATTRIBUTE(bool, SupportsDrag)
 
 	SLATE_END_ARGS()
 
@@ -210,7 +203,11 @@ private:
 	virtual FReply OnMouseButtonUp( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 	virtual FReply OnDragDetected( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
 
+	
 	FLinearColor GetColor() const;
+
+	FSlateColor HandleBorderColor() const;
+	const FSlateBrush* HandleBorderImage() const;
 
 	FText GetRedText() const;
 	FText GetGreenText() const;
@@ -242,10 +239,9 @@ private:
 	
 	/** Event called when this block is clicked */
 	FOnLinearColorValueChanged OnSelectColor;
-
+	
 	/** Callback to pass down to the FColorDragDrop for it to show the trash */
 	FSimpleDelegate ShowTrashCallback;
-
 	/** Callback to pass down to the FColorDragDrop for it to hide the trash */
 	FSimpleDelegate HideTrashCallback;
 	
@@ -255,8 +251,201 @@ private:
 	/** Whether or not the color uses Alpha or not */
 	TAttribute<bool> bUseAlpha;
 
-	/** Whether the color block supports drag/drop operations */
-	TAttribute<bool> bSupportsDrag;
+	float DistanceDragged;
+};
+
+
+/**
+ * SThemeColorBlocksBars are panels for dragging and dropping SColorThemeBlocks onto and off of.
+ */
+class SThemeColorBlocksBar
+	: public SPanel
+{
+public:
+
+	SLATE_BEGIN_ARGS(SThemeColorBlocksBar)
+		: _ColorTheme()
+		, _OnSelectColor()
+		, _ShowTrashCallback()
+		, _HideTrashCallback()
+		, _EmptyText()
+		, _UseSRGB()
+		, _UseAlpha()
+	{ }
+
+		/** A pointer to the color theme that this bar should display */
+		SLATE_ATTRIBUTE(TSharedPtr<FColorTheme>, ColorTheme)
+
+		/** Event called when a color block is clicked */
+		SLATE_EVENT(FOnLinearColorValueChanged, OnSelectColor)
+
+		/** Callback to pass down to the FColorDragDrop for it to show the trash */
+		SLATE_EVENT(FSimpleDelegate, ShowTrashCallback)
+		/** Callback to pass down to the FColorDragDrop for it to hide the trash */
+		SLATE_EVENT(FSimpleDelegate, HideTrashCallback)
+		
+		/** Specify what the bar should display when no colors are present */
+		SLATE_ARGUMENT(FText, EmptyText)
+
+		/** Whether to display sRGB color */
+		SLATE_ATTRIBUTE(bool, UseSRGB)
+
+		/** Whether the ability to pick the alpha value is enabled */
+		SLATE_ATTRIBUTE(bool, UseAlpha)
+
+	SLATE_END_ARGS()
+
+	SThemeColorBlocksBar();
+
+	/**
+	 * Most panels do not create widgets as part of their implementation, so
+	 * they do not need to implement a Construct()
+	 */
+	void Construct(const FArguments& InArgs);
+	
+	/**
+	 * Panels arrange their children in a space described by the AllottedGeometry parameter. The results of the arrangement
+	 * should be returned by appending a FArrangedWidget pair for every child widget.
+	 *
+	 * @param AllottedGeometry    The geometry allotted for this widget by its parent.
+	 * @param ArrangedChildren    The array to which to add the WidgetGeometries that represent the arranged children.
+	 */
+	virtual void OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const override;
+
+	/**
+	 * A Panel's desired size in the space required to arrange of its children on the screen while respecting all of
+	 * the children's desired sizes and any layout-related options specified by the user. See StackPanel for an example.
+	 *
+	 * @return The desired size.
+	 */
+	virtual FVector2D ComputeDesiredSize(float) const override;
+
+	/**
+	 * All widgets must provide a way to access their children in a layout-agnostic way.
+	 * Panels store their children in Slots, which creates a dilemma. Most panels
+	 * can store their children in a TPanelChildren<Slot>, where the Slot class
+	 * provides layout information about the child it stores. In that case
+	 * GetChildren should simply return the TPanelChildren<Slot>.
+	 */
+	virtual FChildren* GetChildren() override;
+	
+	/**
+	 * Called during drag and drop when the drag enters a widget.
+	 *
+	 * @param MyGeometry      The geometry of the widget receiving the event.
+	 * @param DragDropEvent   The drag and drop event.
+	 * @return A reply that indicated whether this event was handled.
+	 */
+	virtual void OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+	
+	/**
+	 * Called during drag and drop when the drag leaves a widget.
+	 *
+	 * @param DragDropEvent   The drag and drop event.
+	 * @return A reply that indicated whether this event was handled.
+	 */
+	virtual void OnDragLeave( const FDragDropEvent& DragDropEvent ) override;
+
+	/**
+	 * Called during drag and drop when the the mouse is being dragged over a widget.
+	 *
+	 * @param MyGeometry      The geometry of the widget receiving the event.
+	 * @param DragDropEvent   The drag and drop event.
+	 * @return A reply that indicated whether this event was handled.
+	 */
+	virtual FReply OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+
+	/**
+	 * Called when the user is dropping something onto a widget; terminates drag and drop.
+	 *
+	 * @param MyGeometry      The geometry of the widget receiving the event.
+	 * @param DragDropEvent   The drag and drop event.
+	 * @return A reply that indicated whether this event was handled.
+	 */
+	virtual FReply OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent ) override;
+
+	/**
+	 * Adds a new color block to the Bar
+	 * @param Color				The	color the new block will be
+	 * @param InsertPosition	The location the block will be at
+	 */
+	void AddNewColorBlock(FLinearColor Color, int32 InsertPosition);
+
+	/**
+	 * @param ColorToRemove		The pointer to the color that should be removed
+	 *
+	 * @return					The index of the removed color block, INDEX_NONE if it can't be found
+	 */
+	int32 RemoveColorBlock(TSharedPtr<FLinearColor> ColorToRemove);
+
+	/**
+	 * Refresh Callbacks are used by Color Themes to notify widgets to refresh
+	 * This removes a callback from the Color Theme that this bar has a pointer to
+	 */
+	void RemoveRefreshCallback();
+
+	/** Adds a callback to the Color Theme that this bar has a pointer to. */
+	void AddRefreshCallback();
+
+	/**
+	 * Rebuilds the entire bar, regenerating all the constituent color blocks
+	 */
+	void Refresh();
+
+	void SetPlaceholderGrabOffset(FVector2D GrabOffset);
+	
+private:
+
+	/** Destroys the placeholder block in this widget. */
+	void DestroyPlaceholders();
+
+	/** The children blocks of this panel */
+	TSlotlessChildren<SThemeColorBlock> ColorBlocks;
+
+	/**
+	 * A placeholder child, which exists as a "preview" to show what would happen when dropping the current
+	 * FColorDragDrop onto this widget. It "replaces" the FColorDragDrop widget with a preview SThemeColorBlock
+	 */
+	TSharedPtr<SThemeColorBlock> NewColorBlockPlaceholder;
+
+	/** The placeholder's color, also used to determine whether the placeholder is real or not (by IsValid) */
+	TSharedPtr<FLinearColor> NewColorPlaceholder;
+
+	/** Current x offset of the placeholder block */
+	float PlaceholderBlockOffset;
+
+	/** The initial grab offset when grabbing the placeholder */
+	FVector2D PlaceholderInitialGrabOffset;
+
+	/** A help text widget which appears when there are no children in this panel */
+	TSharedPtr<SWidget> EmptyHintTextBlock;
+
+	/**
+	 * The Color Theme that this SThemeColorBlockBar is displaying.
+	 * This is a TAttribute so it can re-get the theme when it changes rather than rely on a delegate to refresh it
+	 */
+	TAttribute< TSharedPtr<FColorTheme> > ColorTheme;
+	
+	/** Event called when a color block is clicked */
+	FOnLinearColorValueChanged OnSelectColor;
+	
+	/** Callback to pass to the Color Theme. Holds a handle to this bar's Refresh method */
+	FSimpleDelegate RefreshCallback;
+
+	/** Handle to the registered RefreshCallback delegate */
+	FDelegateHandle RefreshCallbackHandle;
+
+	/** Callback to pass down to the FColorDragDrop for it to show the trash */
+	FSimpleDelegate ShowTrashCallback;
+
+	/** Callback to pass down to the FColorDragDrop for it to hide the trash */
+	FSimpleDelegate HideTrashCallback;
+
+	/** Whether to use display sRGB color */
+	TAttribute<bool> bUseSRGB;
+
+	/** Whether or not the color uses Alpha or not */
+	TAttribute<bool> bUseAlpha;
 };
 
 
@@ -267,7 +456,7 @@ DECLARE_DELEGATE_OneParam(FOnCurrentThemeChanged, TSharedPtr<FColorTheme>)
  * SColorThemeBars include a ThemeColorBlocksBar in addition to a label.
  * Clicking on one will select it and set the currently used color theme to it
  */
-class UE_DEPRECATED(5.6, "SColorThemeBar is deprecated. SColorThemesViewer now displays a standard menu with a list of available themes.") SColorThemeBar
+class SColorThemeBar
 	: public SCompoundWidget
 {
 public:
@@ -338,16 +527,20 @@ private:
 
 
 /**
- * The widget that manages the dropdown menu in the Color Themes Panel
+ * There should only ever be a single SColorThemesViewer. It is the widget which
+ * manages all color themes and displays in a nice list format.
  */
-class SColorThemesViewer : public SCompoundWidget
+class SColorThemesViewer
+	: public SCompoundWidget
 {
 public:
 
 	SLATE_BEGIN_ARGS(SColorThemesViewer)
+		: _UseAlpha()
 	{ }
 
-		SLATE_ATTRIBUTE_DEPRECATED(bool, UseAlpha, 5.6, "UseAlpha is deprecated. Set the UseAlpha attribute of SThemeColorBlocksBar to control the opacity of theme colors.")
+		/** Whether the ability to pick the alpha value is enabled */
+		SLATE_ATTRIBUTE(bool, UseAlpha)
 
 	SLATE_END_ARGS()
 	
@@ -356,11 +549,8 @@ public:
 	/** Gets the current color theme */
 	TSharedPtr<FColorTheme> GetCurrentColorTheme() const;
 
-	/** Gets the recents color theme */
-	TSharedPtr<FColorTheme> GetRecents() const;
-
-	UE_DEPRECATED(5.6, "SetUseAlpha is deprecated. Set the UseAlpha attribute of SThemeColorBlocksBar to control the opacity of theme colors.")
-	void SetUseAlpha(const TAttribute<bool>& InUseAlpha);
+	/** Sets the UseAlpha attribute */
+	void SetUseAlpha( const TAttribute<bool>& InUseAlpha );
 
 	/** Load the color theme settings from the config */
 	static void LoadColorThemesFromIni();
@@ -375,43 +565,40 @@ public:
 		return CurrentThemeChangedEvent;
 	}
 
-	UE_DEPRECATED(5.6, "bSRGBEnabled is deprecated. Set the UseSRGB attribute of SThemeColorBlocksBar to control the sRGB display of theme colors.")
+	/** Whether to use display sRGB color */
 	static bool bSRGBEnabled;
 
-	UE_DEPRECATED(5.6, "MenuToStandardNoReturn is deprecated. SColorThemesViewer completely manages its own ToolsMenu.")
 	void MenuToStandardNoReturn();
 
-	/** Returns true if the currently chosen theme is the "Recents" theme */
-	bool IsRecentsThemeActive() const;
-
 private:
-	/** Generate the content for the dropdown menu */
-	TSharedRef<SWidget> BuildMenu();
 
-	/** Add any entry to the dropdown menu for each available theme */
-	void PopulateThemesMenu(UToolMenu* InMenu);
-
-	/** Initiate a rename interaction */
-	void StartRename();
-
-	/** Terminate a rename interaction */
-	void StopRename();
-
-	void NewColorTheme();
-	void DuplicateColorTheme();
-	void DeleteColorTheme();
-
+	FReply NewColorTheme();
+	FReply DuplicateColorTheme();
+	FReply DeleteColorTheme();
+	FReply AcceptThemeName();
 	/** Rename theme if the user has pressed Enter in the RenameTextBox */
 	void CommitThemeName(const FText& InText, ETextCommit::Type InCommitType);
 	void UpdateThemeNameFromTextBox();
 	
+	bool CanAcceptThemeName() const;
+	void ChangeThemeName(const FText& InText);
+	EVisibility OnGetErrorTextVisibility() const;
+
 	/** Sets the current color theme to the existing theme */
 	void SetCurrentColorTheme(TSharedPtr<FColorTheme> NewTheme);
 
-	/** Callback when the dropdown menu is opened/closed */
-	void OnMenuOpenChanged(bool bIsOpen);
+	FReply MenuToStandard();
+	FReply MenuToRename();
+	FReply MenuToDelete();
+	void MenuToTrash();
+	
+	bool OnReadUseSRGB() const;
+	bool OnReadUseAlpha() const;
+	
+	/** Refreshes the list, saves colors to ini, and sends the menu to standard */
+	void RefreshThemes();
 
-	const FSlateBrush* GetComboButtonImage() const;
+	TSharedRef<ITableRow> OnGenerateColorThemeBars(TSharedPtr<FColorTheme> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
 	/** Gets the default color theme, optionally creates it if not present */
 	static TSharedPtr<FColorTheme> GetDefaultColorTheme(bool bCreateNew = false);
@@ -423,8 +610,20 @@ private:
 	static FString MakeUniqueThemeName(const FString& ThemeName);
 	/** Creates a new theme, ensuring the name is unique */
 	static TSharedPtr<FColorTheme> NewColorTheme(const FString& ThemeName, const TArray< TSharedPtr<FColorInfo> >& ThemeColors = TArray< TSharedPtr<FColorInfo> >());
+	
+	/** A list of all the color themes for the list view to use */
+	TSharedPtr< SListView <TSharedPtr <FColorTheme> > > ColorThemeList;
 
-private:
+	/** The menu is a widget at the bottom of the SColorThemesViewer with variable content */
+	TSharedPtr<SBorder> Menu;
+	/** The menu alternates between a standard menu, a rename menu, a confirm delete menu, and a color trash */
+	TSharedPtr<SWidget> MenuStandard;
+	TSharedPtr<SWidget> MenuRename;
+	TSharedPtr<SWidget> MenuConfirmDelete;
+	TSharedPtr<SWidget> MenuTrashColor;
+	/** If any error occurs, it needs to be displayed here as SPopupErrorText won't work with nested combo buttons */
+	TSharedPtr<SErrorText> ErrorText;
+
 	/** The text box for renaming themes */
 	TSharedPtr<SEditableTextBox> RenameTextBox;
 
@@ -437,168 +636,8 @@ private:
 	/** A static holder of the color themes for the entire program */
 	static TArray<TSharedPtr<FColorTheme>> ColorThemes;
 
-	/** A static color theme comprised of the most recently accepted color values */
-	static TSharedPtr<FColorTheme> Recents;
-
 	/** A static pointer to the color theme that is currently selected for the entire program */
 	static TWeakPtr<FColorTheme> CurrentlySelectedThemePtr;
-};
-
-
-/**
- * A panel for displaying SColorBlocks in a FColorTheme
- */
-class SThemeColorBlocksBar : public SPanel
-{
-public:
-
-	/** Delegate for hooking up to an inline editable text block 'IsSelected' check. */
-	DECLARE_DELEGATE_RetVal(FLinearColor, FOnGetActiveColor);
-
-	SLATE_BEGIN_ARGS(SThemeColorBlocksBar)
-		: _OnSelectColor()
-		, _OnGetActiveColor()
-		, _UseSRGB()
-		, _UseAlpha()
-		{ }
-
-		/** A pointer to the color theme that this bar should display */
-		SLATE_ATTRIBUTE_DEPRECATED(TSharedPtr<FColorTheme>, ColorTheme, 5.6, "ColorTheme Attribute is deprecated. This widget owns a SColorThemesViewer which supplies the current color theme.")
-
-		/** Event called when a color block is clicked */
-		SLATE_EVENT(FOnLinearColorValueChanged, OnSelectColor)
-
-		/** Event called to get the current color in the color picker window */
-		SLATE_EVENT(FOnGetActiveColor, OnGetActiveColor)
-
-		UE_DEPRECATED(5.6, "ShowTrashCallback is deprecated. Visibility of the delete button is managed by this widget internally.")
-		SLATE_EVENT(FSimpleDelegate, ShowTrashCallback)
-
-		UE_DEPRECATED(5.6, "HideTrashCallback is deprecated. Visibility of the delete button is managed by this widget internally.")
-		SLATE_EVENT(FSimpleDelegate, HideTrashCallback)
-
-		/** Specify what the bar should display when no colors are present */
-		SLATE_ARGUMENT_DEPRECATED(FText, EmptyText, 5.6, "EmptyText is deprecated. This widget no longer displays any text when no themes have been created.")
-
-		/** Whether to display sRGB color */
-		SLATE_ATTRIBUTE(bool, UseSRGB)
-
-		/** Whether the ability to pick the alpha value is enabled */
-		SLATE_ATTRIBUTE(bool, UseAlpha)
-
-	SLATE_END_ARGS()
-
-	SThemeColorBlocksBar();
-
-	void Construct(const FArguments& InArgs);
-
-	// Begin SWidget overrides
-	virtual void OnArrangeChildren(const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren) const override;
-	virtual FVector2D ComputeDesiredSize(float) const override;
-	virtual FChildren* GetChildren() override;
-	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
-	virtual FReply OnDragOver(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
-	// End SWidget overrides
-
-	/**
-	 * Adds a new color block to the Bar
-	 * @param Color				The	color the new block will be
-	 * @param InsertPosition	The location the block will be at
-	 */
-	void AddNewColorBlock(FLinearColor Color, int32 InsertPosition, bool bAllowRepeat = false);
-
-	/** Adds a new color block to the Recents color theme */
-	void AddToRecents(FLinearColor Color);
-
-	/** Returns true if the currently selected theme is Recents */
-	bool IsRecentsThemeActive() const;
-
-	/**
-	 * @param ColorToRemove		The pointer to the color that should be removed
-	 *
-	 * @return					The index of the removed color block, INDEX_NONE if it can't be found
-	 */
-	int32 RemoveColorBlock(TSharedPtr<FLinearColor> ColorToRemove);
-
-	UE_DEPRECATED(5.6, "RemoveRefreshCallback is deprecated. Color theme changes are handled by this widget internally")
-	void RemoveRefreshCallback();
-
-	UE_DEPRECATED(5.6, "RemoveRefreshCallback is deprecated. Color theme changes are handled by this widget internally")
-	void AddRefreshCallback();
-
-	/**
-	 * Rebuilds the entire bar, regenerating all the constituent color blocks
-	 */
-	void Refresh();
-
-	UE_DEPRECATED(5.6, "SetPlaceholderGrabOffset is deprecated. The Placeholder position is managed by this widget internally.")
-	void SetPlaceholderGrabOffset(FVector2D GrabOffset);
-
-	/** Make the delete button visible and hide the add button */
-	void ShowDeleteButton();
-
-	/** Hide the delete button and make the add button visible */
-	void HideDeleteButton();
-
-private:
-	/** Callback when the add button is clicked to add the current color picker color to the current theme */
-	FReply OnAddButtonClicked();
-
-	/** Callback when the user changes the currently selected theme, which prompts this widget to update the color blocks being displayed */
-	void OnThemeChanged();
-
-	/** Get the visibility of the add button (which is hidden if the delete button is visible) */
-	EVisibility GetAddButtonVisibility() const;
-
-	/** Get the visibility of the delete button (which is hidden unless the user is dragging a color block) */
-	EVisibility GetDeleteButtonVisibility() const;
-
-	/** The children blocks of this panel */
-	TSlotlessChildren<SWidget> Children;
-
-	/** Array of color blocks belonging to the currently selected color theme */
-	TArray<TSharedPtr<SThemeColorBlock>> ColorBlocks;
-
-	/**
-	 * The Color Theme that this SThemeColorBlockBar is displaying.
-	 * This is a TAttribute so it can re-get the theme when it changes rather than rely on a delegate to refresh it
-	 */
-	TSharedPtr<FColorTheme> ColorTheme;
-
-	/** Event called when a color block is clicked */
-	FOnLinearColorValueChanged OnSelectColor;
-
-	/** Event called to retrieve the current color from the color picker */
-	FOnGetActiveColor OnGetActiveColor;
-
-	/** Callback to pass to the Color Theme. Holds a handle to this bar's Refresh method */
-	FSimpleDelegate RefreshCallback;
-
-	/** Handle to the registered RefreshCallback delegate */
-	FDelegateHandle RefreshCallbackHandle;
-
-	/** Whether to use display sRGB color */
-	TAttribute<bool> bUseSRGB;
-
-	/** Whether or not the color uses Alpha or not */
-	TAttribute<bool> bUseAlpha;
-
-	/** Whether or not the delete button is currently visible */
-	bool bShowDeleteButton = false;
-
-	/** Placeholder widget to show where a dropped color block will be added to the color theme */
-	TSharedPtr<SBorder> DragShadow;
-
-	/** Overlay widget that shows either the add button or the delete button */
-	TSharedPtr<SOverlay> AddDeleteOverlay;
-
-	/** Custom combo button widget featuring a menu with the list of color themes and actions related to those themes */
-	TSharedPtr<SColorThemesViewer> ThemesViewer;
-
-	/** Index in the panel indicating where the drag shadow placeholder widget should be drawn */
-	TOptional<int32> PlaceholderIndex;
 };
 
 
@@ -606,26 +645,31 @@ private:
  * This operation is a color which can be dragged and dropped between widgets.
  * Represents a SThemeColorBlock that is dragged around, and can be dropped into a color trash.
  */
-class FColorDragDrop : public FDragDropOperation
+class FColorDragDrop
+	: public FDragDropOperation
 {
 public:
 
 	DRAG_DROP_OPERATOR_TYPE(FColorDragDrop, FDragDropOperation)
 
-	FColorDragDrop(FLinearColor InColor, bool bInUseSRGB, bool bInUseAlpha, FSimpleDelegate InTrashShowCallback, FSimpleDelegate InTrashHideCallback);
-
-	// Begin FDragDropOperation overrides
+	/**
+	 * Invoked when the drag and drop operation has ended.
+	 * 
+	 * @param bDropWasHandled   true when the drop was handled by some widget; false otherwise
+	 * @param MouseEvent        The mouse event which caused the on drop to be called.
+	 */
 	virtual void OnDrop( bool bDropWasHandled, const FPointerEvent& MouseEvent ) override;
+
+	/** 
+	 * Called when the mouse was moved during a drag and drop operation
+	 *
+	 * @param DragDropEvent    The event that describes this drag drop operation.
+	 */
 	virtual void OnDragged( const class FDragDropEvent& DragDropEvent ) override;
+	
+	/** Gets the widget that will serve as the decorator unless overridden. If you do not override, you will have no decorator */
 	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
-	// End FDragDropOperation overrides
-
-	/** Makes the decorator window fully opaque to visually indicate that the color will be added when dropped */
-	void MarkForAdd();
-
-	/** Makes the decorator window slightly transparent to visually indicate that the color will be deleted when dropped */
-	void MarkForDelete();
-
+	
 	/**
 	 * Makes a new FColorDragDrop to hold on to
 	 * @param InColor			The color to be dragged and dropped
@@ -636,34 +680,37 @@ public:
 	 * @param Origin			The SThemeColorBlockBar that this operation is from
 	 * @param OriginPosition	The position in it's origin that it is from
 	 */
-	static TSharedRef<FColorDragDrop> New(FLinearColor InColor, bool bSRGB, bool bUseAlpha,
+	static TSharedRef<FColorDragDrop> New( FLinearColor InColor, bool bSRGB, bool bUseAlpha,
 		FSimpleDelegate TrashShowCallback = FSimpleDelegate(), FSimpleDelegate TrashHideCallback = FSimpleDelegate(),
-		TSharedPtr<SThemeColorBlocksBar> Origin = TSharedPtr<SThemeColorBlocksBar>(), int32 OriginPosition = 0);
+		TSharedPtr<SThemeColorBlocksBar> Origin = TSharedPtr<SThemeColorBlocksBar>(), int32 OriginPosition = 0 );
 
 	/** The color currently held onto by this drag drop operation */
 	FLinearColor Color;
 
-	/** Whether or not the color uses sRGB */
+	/** Whether or not the color uses SRGB or not */
 	bool bUseSRGB;
 
-	/** Whether or not the color uses Alpha */
+	/** Whether or not the color uses Alpha or not */
 	bool bUseAlpha;
 
-	UE_DEPRECATED(5.6, "OriginBar is deprecated. This operation no longer needs direct access to the SThemeColorBlocksBar widget.")
+	/**
+	 * The origin is the SThemeColorBlockBar where this operation is from.
+	 * Upon dropping, this operation jumps back to it's origin if possible
+	 */
 	TWeakPtr<SThemeColorBlocksBar> OriginBar;
 
-	UE_DEPRECATED(5.6, "OriginBarPosition is deprecated. This operation no longer needs to know its position in the SThemeColorBlocksBar widget.")
+	/** The origin position */
 	int32 OriginBarPosition;
 
-	/** Callback to show the delete button of the SThemeColorBlocksBar when this is dropped */
+	/** Callback to show the trash when this widget is created */
 	FSimpleDelegate ShowTrash;
 
-	/** Callback to hide the delete button of the SThemeColorBlocksBar when this is dropped */
+	/** Callback to hide the trash when this widget is dropped */
 	FSimpleDelegate HideTrash;
 
-	UE_DEPRECATED(5.6, "bSetForDeletion is deprecated. This operation no longer deletes any color blocks from the SThemeColorBlocksBar widget.")
+	/** Flag which ensures that OnDrop will not replace this block in it's origin */
 	bool bSetForDeletion;
 
-	UE_DEPRECATED(5.6, "BlockSize is deprecated. This operation now uses the size of the cursor decorator window internally.")
+	/** The size of the drag and drop color block */
 	FVector2D BlockSize;
 };
