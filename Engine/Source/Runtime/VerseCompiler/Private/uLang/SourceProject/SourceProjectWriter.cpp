@@ -199,7 +199,7 @@ bool CSourceProjectWriter::WritePackage(const CSourcePackage& Package, const CUT
             // Loop over all source snippets and place them into the module folder
             for (const TSRef<ISourceSnippet>& Snippet : Module._SourceSnippets)
             {
-                if (!WriteSnippet(Module, Snippet, NewModuleDir))
+                if (!WriteSourceSnippet(Module, Snippet, NewModuleDir))
                 {
                     return false;
                 }
@@ -240,7 +240,8 @@ bool CSourceProjectWriter::WritePackage(const CSourcePackage& Package, const CUT
     bool bIsDigestPackage = Package._Digest.IsSet() && Package.GetNumSnippets() == 0;
     if (bIsDigestPackage)
     {
-        if (!WriteSnippet(*Package._RootModule, Package._Digest->_Snippet, NewPackageDir))
+        // split on 'flat-package-name', and then append RHS of that to NewPackageDir
+        if (!WriteDigestSnippet(Package._Digest->_Snippet, NewPackageDir, FlatPackageName))
         {
             return false;
         }
@@ -383,25 +384,46 @@ namespace Private
     }
 }
 
-bool CSourceProjectWriter::WriteSnippet(const CSourceModule& Module, const TSRef<ISourceSnippet>& Snippet, const CUTF8String& ContainingDir) const
+bool CSourceProjectWriter::WriteSnippetInternal(const TSRef<ISourceSnippet>& Snippet, const CUTF8String& Path) const
 {
     TOptional<CUTF8String> SnippetText = Snippet->GetText();
     if (SnippetText)
     {
-        const CUTF8String NewSnippetPath = FilePathUtils::CombinePaths(ContainingDir, Private::GetSnippetRelativeDirectory(Module, Snippet));
-        if (!_FileSystem->CreateDirectory(FilePathUtils::GetDirectory(NewSnippetPath).AsCString()) ||
-            !_FileSystem->FileWrite(*NewSnippetPath, **SnippetText, (*SnippetText).ByteLen()))
+        if (!_FileSystem->CreateDirectory(FilePathUtils::GetDirectory(Path).AsCString()) ||
+            !_FileSystem->FileWrite(*Path, **SnippetText, (*SnippetText).ByteLen()))
         {
             _Diagnostics->AppendGlitch({
                 EDiagnostic::ErrSystem_CannotWriteText,
-                CUTF8String("Unable to write snippet file `%s`.", *NewSnippetPath)
+                CUTF8String("Unable to write snippet file `%s`.", *Path)
                 });
 
             return false;
         }
     }
-
     return true;
+}
+
+bool CSourceProjectWriter::WriteSourceSnippet(const CSourceModule& Module, const TSRef<ISourceSnippet>& Snippet, const CUTF8String& ContainingDir) const
+{
+    const CUTF8String NewSnippetPath = FilePathUtils::CombinePaths(ContainingDir, Private::GetSnippetRelativeDirectory(Module, Snippet));
+    return WriteSnippetInternal(Snippet, NewSnippetPath);
+}
+
+/*
+(FORT-819850) This was added as digests are located in places where the 'path combining' logic of WriteSnippet did not make sense... ie:
+
+(Module Path:) <root>/CookedBuild/WindowsClient/FortniteGame/Plugins/EntityFrameworkFortnite/Source/BridgeComponent/Verse/
+(Snippet Path:) <root>/CookedBuild/WindowsClient/FortniteGame/Saved/VerseProject/FortniteGame/EntityFrameworkFortnite-BridgeComponent/BridgeComponent.digest.verse
+
+So, instead we split the snippet at the 'flat-package-name' and append it to the target directory's path
+*/
+bool CSourceProjectWriter::WriteDigestSnippet(const TSRef<ISourceSnippet>& Snippet, const CUTF8String& ContainingDir, const CUTF8String& FlatPackageName) const
+{
+    CUTF8StringView SnippetPathView = Snippet->GetPath().ToStringView();
+    int32_t Split = SnippetPathView.Find(FlatPackageName) + FlatPackageName.ByteLen();
+    const CUTF8String NewSnippetPath = ContainingDir + SnippetPathView.SubViewTrimBegin(Split);
+
+    return WriteSnippetInternal(Snippet, NewSnippetPath);
 }
 
 template<class T>

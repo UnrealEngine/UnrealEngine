@@ -99,7 +99,14 @@ private:
     /**
      * Write a single snippet to the given directory
      **/
-    bool WriteSnippet(const CSourceModule& Module, const TSRef<ISourceSnippet>& Snippet, const CUTF8String& ContainingDir) const;
+    bool WriteSourceSnippet(const CSourceModule& Module, const TSRef<ISourceSnippet>& Snippet, const CUTF8String& ContainingDir) const;
+
+    /**
+     * Write a single digest-snippet to the given directory
+     **/
+    bool WriteDigestSnippet(const TSRef<ISourceSnippet>& Snippet, const CUTF8String& ContainingDir, const CUTF8String& FlatPackageName) const;
+
+    bool WriteSnippetInternal(const TSRef<ISourceSnippet>& Snippet, const CUTF8String& Path) const;
 
     /**
      * Serialize to JSON and write a given struct of type T to a file
