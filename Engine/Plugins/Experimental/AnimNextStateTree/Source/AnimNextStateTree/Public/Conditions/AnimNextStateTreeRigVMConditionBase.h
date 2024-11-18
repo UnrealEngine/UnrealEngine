@@ -16,7 +16,10 @@
 class UAnimNextDataInterface;
 class UAnimNextDataInterface_EditorData;
 class URigVMGraph;
+class UStateTreeState;
 
+struct FAnimNextStateTreeProgrammaticGraphParams;
+struct FStateTreeBindableStructDesc;
 struct FStateTreeExecutionContext;
 struct FRigVMClient;
 
@@ -37,7 +40,7 @@ public:
 	bool IsIndexCacheInitialized() const;
 
 	/** True if successfully populated index cache from Data Interface, or already populated*/
-	bool TryPopulateIndexCache(TObjectPtr<UAnimNextDataInterface> InDataInterface, FName InResultName, FName InFunctionName);
+	bool TryPopulateIndexCache(const FAnimNextStateTreeRigVMConditionBase& OwningCondition, TObjectPtr<UAnimNextDataInterface> InDataInterface, FName InResultName, FName InFunctionName);
 
 	/** Gets Argument Indexes, you are responsible for checking if initialized first */
 	TArrayView<const uint8> GetVMArgumentIndexes() const;
@@ -70,8 +73,6 @@ struct ANIMNEXTSTATETREE_API FAnimNextStateTreeRigVMConditionBase : public FStat
 
 	static const FName InternalEventPrefixName;
 	static const FName InternalVariablePrefixName;
-	static FName MakeInternalEventName(const FName InName, const FName InFunctionName);
-	static FName MakeInternalVariableName(const FName InName, const FName InFunctionName);
 
 public:
 
@@ -90,8 +91,14 @@ public:
 	
 #if WITH_EDITOR
 	/** Adds condition graphs to parent StateTree RigVM */
-	virtual void GetProgrammaticGraphs(UAnimNextDataInterface_EditorData* EditorData, FRigVMClient& RigVMClient, TArray<URigVMGraph*>& OutGraphs) const;
+	virtual void GetProgrammaticGraphs(FAnimNextStateTreeProgrammaticGraphParams& InProgrammaticGraphParams, const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc);
 #endif
+
+	/** Generates a unique internal name for RigVM events, name not intended to be user-facing */
+	FName MakeInternalEventName(const FName InName) const;
+
+	/** Generates a unique internal name for RigVM variables, name not intended to be user-facing */
+	FName MakeInternalVariableName(const FName InName) const;
 
 public:
 
@@ -106,6 +113,14 @@ public:
 
 	UPROPERTY()
 	FRigVMGraphFunctionHeader RigVMFunctionHeader = FRigVMGraphFunctionHeader();
+
+	/** Owning state name, populated during programmatic graph creation */
+	UPROPERTY()
+	FName StateName = NAME_None;
+
+	/** External node ID defined by owning state tree, populated during programmatic graph creation */
+	UPROPERTY()
+	FGuid NodeId = FGuid();
 
 	UPROPERTY()
 	FName InternalEventName = NAME_None;

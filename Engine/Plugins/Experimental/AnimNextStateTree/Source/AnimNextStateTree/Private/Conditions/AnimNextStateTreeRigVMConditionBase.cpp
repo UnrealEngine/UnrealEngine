@@ -10,6 +10,7 @@
 #if WITH_EDITOR
 #include "AnimGraphUncookedOnlyUtils.h"
 #include "AnimNextRigVMAssetEditorData.h"
+#include "AnimNextStateTreeEditorOnlyTypes.h"
 #include "DataInterface/AnimNextDataInterfaceFactory.h"
 #include "DataInterface/AnimNextDataInterface.h"
 #include "DataInterface/AnimNextDataInterface_EditorData.h"
@@ -19,8 +20,10 @@
 #include "Graph/RigUnit_AnimNextShimRoot.h"
 #include "Param/ParamType.h"
 #include "RigVMBlueprintGeneratedClass.h"
+#include "RigVMCompiler/RigVMCompiler.h"
 #include "RigVMFunctions/Execution/RigVMFunction_UserDefinedEvent.h"
 #include "RigVMFunctions/RigVMFunctionDefines.h"
+#include "RigVMModel/RigVMClient.h"
 #include "RigVMModel/Nodes/RigVMFunctionReferenceNode.h"
 #include "RigVMModel/Nodes/RigVMLibraryNode.h"
 #include "RigVMModel/Nodes/RigVMUnitNode.h"
@@ -45,7 +48,7 @@ bool FAnimNextStateTreeRigVMConditionInstanceData::IsIndexCacheInitialized() con
 	return VariableIndexCache.bInitialized;
 }
 
-bool FAnimNextStateTreeRigVMConditionInstanceData::TryPopulateIndexCache(TObjectPtr<UAnimNextDataInterface> InDataInterface, FName InResultName, FName InFunctionName)
+bool FAnimNextStateTreeRigVMConditionInstanceData::TryPopulateIndexCache(const FAnimNextStateTreeRigVMConditionBase& OwningCondition, TObjectPtr<UAnimNextDataInterface> InDataInterface, FName InResultName, FName InFunctionName)
 {
 	if (VariableIndexCache.bInitialized)
 	{
@@ -59,7 +62,7 @@ bool FAnimNextStateTreeRigVMConditionInstanceData::TryPopulateIndexCache(TObject
 		for (int32 Index = 0; Index < ExternalVariables.Num(); Index++)
 		{
 			FName VariableName = ExternalVariables[Index].Name;
-			if (VariableName == FAnimNextStateTreeRigVMConditionBase::MakeInternalVariableName(Desc.Name, InFunctionName))
+			if (VariableName == OwningCondition.MakeInternalVariableName(Desc.Name))
 			{
 				VariableIndexCache.ArgumentIndexes.Add(Index);
 				break;
@@ -105,28 +108,42 @@ uint8 FAnimNextStateTreeRigVMConditionInstanceData::GetVMResultIndex() const
 const FName FAnimNextStateTreeRigVMConditionBase::InternalEventPrefixName("__Internal__Event__");
 const FName FAnimNextStateTreeRigVMConditionBase::InternalVariablePrefixName("__Internal__Variable__");
 
-FName FAnimNextStateTreeRigVMConditionBase::FAnimNextStateTreeRigVMConditionBase::MakeInternalEventName(const FName InName, const FName InFunctionName)
+FName FAnimNextStateTreeRigVMConditionBase::MakeInternalEventName(const FName InName) const
 {
+	ensure(!StateName.IsNone());
+	ensure(!RigVMFunctionHeader.Name.IsNone());
+	ensure(NodeId.IsValid());
+
 	// We need to append the variable name to avoid conflicts with other same named variables used by different functions in the VM (Ex: Result)
 	TStringBuilder<512> StringBuilder;
 	StringBuilder << InternalEventPrefixName.ToString();
+	StringBuilder << StateName.ToString();
 	StringBuilder << TEXT("__");
-	StringBuilder << InFunctionName.ToString();
+	StringBuilder << RigVMFunctionHeader.Name.ToString();
 	StringBuilder << TEXT("__");
 	StringBuilder << InName.ToString();
+	StringBuilder << TEXT("__");
+	StringBuilder << NodeId.ToString();
 
 	return FName(StringBuilder.ToString());
 }
 
-FName FAnimNextStateTreeRigVMConditionBase::FAnimNextStateTreeRigVMConditionBase::MakeInternalVariableName(const FName InName, const FName InFunctionName)
+FName FAnimNextStateTreeRigVMConditionBase::MakeInternalVariableName(const FName InName) const
 {
+	ensure(!StateName.IsNone());
+	ensure(!RigVMFunctionHeader.Name.IsNone());
+	ensure(NodeId.IsValid());
+
 	// We need to append the variable name to avoid conflicts with other same named variables used by different functions in the VM (Ex: Result)
 	TStringBuilder<512> StringBuilder;
 	StringBuilder << InternalVariablePrefixName.ToString();
+	StringBuilder << StateName.ToString();
 	StringBuilder << TEXT("__");
-	StringBuilder << InFunctionName.ToString();
+	StringBuilder << RigVMFunctionHeader.Name.ToString();
 	StringBuilder << TEXT("__");
 	StringBuilder << InName.ToString();
+	StringBuilder << TEXT("__");
+	StringBuilder << NodeId.ToString();
 
 	return FName(StringBuilder.ToString());
 }
@@ -148,7 +165,7 @@ bool FAnimNextStateTreeRigVMConditionBase::TestCondition(FStateTreeExecutionCont
 		if (TObjectPtr<UAnimNextDataInterface> RigVMInstance = const_cast<UAnimNextDataInterface*>(AnimExecContext->GetRootGraphInstance().GetDataInterface()))
 		{
 			// Cache RigVM variable indexes, which can vary as they are parent derived
-			if (!InstanceData->IsIndexCacheInitialized() && !InstanceData->TryPopulateIndexCache(RigVMInstance, InternalResultName, RigVMFunctionHeader.Name))
+			if (!InstanceData->IsIndexCacheInitialized() && !InstanceData->TryPopulateIndexCache(*this, RigVMInstance, InternalResultName, RigVMFunctionHeader.Name))
 			{
 				return false;
 			}
@@ -233,18 +250,26 @@ void FAnimNextStateTreeRigVMConditionBase::PostEditNodeChangeChainProperty(const
 				{
 					ensure(Argument.CPPType == RigVMTypeUtils::BoolTypeName);
 					ResultName = Argument.Name;
-					InternalResultName = FAnimNextStateTreeRigVMConditionBase::MakeInternalVariableName(ResultName, RigVMFunctionHeader.Name);
 				}
 			}
 		
 			InstanceData->ParamData.AddProperties(RigVMPropertyDescriptions);
-			InternalEventName = FAnimNextStateTreeRigVMConditionBase::MakeInternalEventName(RigVMFunctionHeader.Name, RigVMFunctionHeader.Name);
 		}
 	}
 }
 
-void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticGraphs(UAnimNextDataInterface_EditorData* EditorData, FRigVMClient& RigVMClient, TArray<URigVMGraph*>& OutGraphs) const
+void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticGraphs(FAnimNextStateTreeProgrammaticGraphParams& InProgrammaticGraphParams, const UStateTreeState* State, const FStateTreeBindableStructDesc& Desc)
 {
+	UAnimNextDataInterface_EditorData* EditorData = InProgrammaticGraphParams.EditorData;
+	const FRigVMCompileSettings& Settings = InProgrammaticGraphParams.Settings;
+	FRigVMClient& RigVMClient = InProgrammaticGraphParams.RigVMClient;
+	TArray<URigVMGraph*>& OutGraphs = InProgrammaticGraphParams.OutGraphs;
+	
+	StateName = State->Name;
+	NodeId = Desc.ID;
+	InternalResultName = MakeInternalVariableName(ResultName);
+	InternalEventName = MakeInternalEventName(RigVMFunctionHeader.Name);
+
 	URigVMGraph* Graph = NewObject<URigVMGraph>(EditorData, RigVMFunctionHeader.Name, RF_Transient);
 	Graph->SetSchemaClass(UAnimNextAnimationGraphSchema::StaticClass());
 
@@ -257,7 +282,7 @@ void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticGraphs(UAnimNextDataIn
 	{
 		for (const FRigVMGraphFunctionArgument& Argument : RigVMFunctionHeader.Arguments)
 		{
-			FName InternalVariableName = FAnimNextStateTreeRigVMConditionBase::MakeInternalVariableName(Argument.Name, RigVMFunctionHeader.Name);
+			FName InternalVariableName = MakeInternalVariableName(Argument.Name);
 			if (Argument.Direction == ERigVMPinDirection::Input)
 			{
 				FRigVMTemplateArgumentType TemplateArgument(Argument.CPPType, Argument.CPPTypeObject.Get());
@@ -286,11 +311,13 @@ void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticGraphs(UAnimNextDataIn
 		URigVMUnitNode* EventNode = Controller->AddUnitNode(FRigVMFunction_UserDefinedEvent::StaticStruct(), TEXT("Execute"), FVector2D::ZeroVector, FunctionNodeString, bSetupUndoRedo);
 		if (!EventNode)
 		{
+			Settings.ReportError(FString::Printf(TEXT("Failed to add Event Node to VM Condition: %s"), *RigVMFunctionHeader.Name.ToString()));
 			return;
 		}
 		URigVMPin* EventNamePin = EventNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigVMFunction_UserDefinedEvent, EventName));
 		if (EventNamePin == nullptr)
 		{
+			Settings.ReportError(FString::Printf(TEXT("Failed to add Event Name Pin to VM Condition: %s"), *RigVMFunctionHeader.Name.ToString()));
 			return;
 		}
 		FString EventNameString = InternalEventName.ToString();
@@ -300,33 +327,47 @@ void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticGraphs(UAnimNextDataIn
 		URigVMLibraryNode* LibraryNode = Cast<URigVMLibraryNode>(RigVMFunctionHeader.LibraryPointer.GetNodeSoftPath().ResolveObject());
 		if (!LibraryNode)
 		{
+			Settings.ReportError(FString::Printf(TEXT("Failed to get Library Node for VM Condition: %s"), *RigVMFunctionHeader.Name.ToString()));
 			return;
 		}
 		URigVMFunctionReferenceNode* FunctionNode = Controller->AddFunctionReferenceNode(LibraryNode, FVector2D::ZeroVector, FunctionNodeString, bSetupUndoRedo);
 		if (!FunctionNode)
 		{
+			Settings.ReportError(FString::Printf(TEXT("Failed to add Library Node to VM Condition: %s"), *RigVMFunctionHeader.Name.ToString()));
 			return;
 		}
+
+		auto GetNameSafe = [](const UObject* InObject)
+		{
+			if (InObject)
+			{
+				return InObject->GetFName().ToString();
+			}
+
+			return FString("Null Obj");
+		};
 
 		// Generate & link input arguments, also generate result variable node but link later
 		URigVMVariableNode* ResultNode = nullptr;
 		for (const FRigVMGraphFunctionArgument& Argument : RigVMFunctionHeader.Arguments)
 		{
 			bool bIsGetter = Argument.Name != ResultName;
-			FName InternalVariableName = FAnimNextStateTreeRigVMConditionBase::MakeInternalVariableName(Argument.Name, RigVMFunctionHeader.Name);
+			FName InternalVariableName = MakeInternalVariableName(Argument.Name);
 			URigVMVariableNode* FunctionArgumentVariableNode = Controller->AddVariableNode(InternalVariableName, Argument.CPPType.ToString(), Argument.CPPTypeObject.Get(), bIsGetter, Argument.DefaultValue, FVector2D::ZeroVector, InternalVariableName.ToString(), bSetupUndoRedo);
 			if (!FunctionArgumentVariableNode)
 			{
+				Settings.ReportError(FString::Printf(TEXT("Failed to add internal variable node for VM Condition: %s, var: %s"), *RigVMFunctionHeader.Name.ToString(), *InternalVariableName.ToString()));
 				return;
 			}
 
 			if (bIsGetter)
 			{
 				URigVMPin* ArgumentValuePin = FunctionArgumentVariableNode->GetValuePin();
-				URigVMPin* FunctionArgumentSTring = FunctionNode->FindPin(Argument.Name.ToString());
+				URigVMPin* FunctionArgumentPin = FunctionNode->FindPin(Argument.Name.ToString());
 
-				if (!Controller->AddLink(ArgumentValuePin, FunctionArgumentSTring, bSetupUndoRedo))
+				if (!Controller->AddLink(ArgumentValuePin, FunctionArgumentPin, bSetupUndoRedo))
 				{
+					Settings.ReportError(FString::Printf(TEXT("Failed to link pins for VM Condition: %s -> %s"), *GetNameSafe(ArgumentValuePin), *GetNameSafe(FunctionArgumentPin)));
 					return;
 				}
 			}
@@ -337,6 +378,7 @@ void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticGraphs(UAnimNextDataIn
 		}
 		if (!ResultNode)
 		{
+			Settings.ReportError(FString::Printf(TEXT("Failed to add internal result node for VM Condition: %s, result: %s"), *RigVMFunctionHeader.Name.ToString(), *InternalResultName.ToString()));
 			return;
 		}
 
@@ -345,6 +387,7 @@ void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticGraphs(UAnimNextDataIn
 		URigVMPin* ExecuteInputPin = ResultNode->FindPin(FRigVMStruct::ExecuteContextName.ToString());
 		if (!Controller->AddLink(ExecuteOutputPin, ExecuteInputPin, bSetupUndoRedo))
 		{
+			Settings.ReportError(FString::Printf(TEXT("Failed to link execute pins for VM Condition: %s -> %s"), *GetNameSafe(ExecuteOutputPin), *GetNameSafe(ExecuteInputPin)));
 			return;
 		}
 
@@ -354,6 +397,7 @@ void FAnimNextStateTreeRigVMConditionBase::GetProgrammaticGraphs(UAnimNextDataIn
 		URigVMPin* ResultValuePin = ResultNode->GetValuePin();
 		if (!Controller->AddLink(FunctionResultPin, ResultValuePin, bSetupUndoRedo))
 		{
+			Settings.ReportError(FString::Printf(TEXT("Failed to link result pins for VM Condition: %s -> %s"), *GetNameSafe(FunctionResultPin), *GetNameSafe(ResultValuePin)));
 			return;
 		}
 

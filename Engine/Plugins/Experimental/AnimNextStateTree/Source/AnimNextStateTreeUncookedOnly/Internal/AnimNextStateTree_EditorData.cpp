@@ -4,8 +4,10 @@
 
 #include "AnimGraphUncookedOnlyUtils.h"
 #include "AnimNextStateTree.h"
+#include "AnimNextStateTreeEditorOnlyTypes.h"
 #include "AnimNextStateTreeWorkspaceAssetUserData.h"
 #include "Conditions/AnimNextStateTreeRigVMConditionBase.h"
+#include "DataInterface/AnimNextDataInterface_EditorData.h"
 #include "StateTree.h"
 #include "StateTreeEditorData.h"
 #include "Entries/AnimNextVariableEntry.h"
@@ -14,6 +16,9 @@
 #include "Graph/RigUnit_AnimNextGraphRoot.h"
 #include "Graph/RigDecorator_AnimNextCppTrait.h"
 #include "Graph/RigUnit_AnimNextTraitStack.h"
+#include "RigVMCompiler/RigVMCompiler.h"
+#include "RigVMModel/RigVMClient.h"
+#include "RigVMModel/RigVMGraph.h"
 #include "TraitCore/TraitRegistry.h"
 #include "TraitCore/Trait.h"
 #include "AnimStateTreeTrait.h"
@@ -127,12 +132,41 @@ void UAnimNextStateTree_EditorData::GetProgrammaticGraphs(const FRigVMCompileSet
 		}
 
 		// Give child nodes a chance to add graphs
-		for (FConstStructView Node : AnimStateTree->StateTree->GetNodes())
+		FAnimNextStateTreeProgrammaticGraphParams ProgrammaticGraphParams(this, InSettings, RigVMClient, OutGraphs);
+
+		// Populate UID info on our nodes
+		auto MakeNodeGraphs = [&](UStateTreeState& State, UStateTreeState* ParentState)
 		{
-			// Manually check for each child node type, UStruct's do not reflect interfaces so we can't use an interface here.
-			if (const FAnimNextStateTreeRigVMConditionBase* Condition = Node.GetPtr<const FAnimNextStateTreeRigVMConditionBase>())
+			for (const FStateTreeEditorNode& Node : State.EnterConditions)
 			{
-				Condition->GetProgrammaticGraphs(this, RigVMClient, OutGraphs);
+				// Manually check for each child node type, UStruct's do not reflect interfaces so we can't use an interface here.
+				if (const FAnimNextStateTreeRigVMConditionBase* Condition = Node.Node.GetPtr<FAnimNextStateTreeRigVMConditionBase>())
+				{
+					FStateTreeBindableStructDesc Desc;
+					Desc.StatePath = State.GetPath() + TEXT("/EnterConditions");
+					Desc.Struct = Condition->GetInstanceDataType();
+					Desc.Name = Node.GetName();
+					Desc.ID = Node.ID;
+					Desc.DataSource = EStateTreeBindableStructSource::Condition;
+
+					// Graph gen isn't const since we need to cache generated names in the node
+					const_cast<FAnimNextStateTreeRigVMConditionBase*>(Condition)->GetProgrammaticGraphs(ProgrammaticGraphParams, &State, Desc);
+				}
+			}
+
+			// @TODO: Add RigVM graph task support
+			//for (const FStateTreeEditorNode& Node : State.Tasks)
+			//{
+			//}
+
+			return EStateTreeVisitor::Continue;
+		};
+
+		if (AnimStateTree->StateTree)
+		{
+			if (UStateTreeEditorData* StateTreeEditorData = Cast<UStateTreeEditorData>(AnimStateTree->StateTree->EditorData))
+			{
+				StateTreeEditorData->VisitHierarchy(MakeNodeGraphs);
 			}
 		}
 
