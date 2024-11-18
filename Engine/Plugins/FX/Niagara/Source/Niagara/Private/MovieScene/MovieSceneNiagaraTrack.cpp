@@ -21,7 +21,7 @@ bool UMovieSceneNiagaraTrack::HasSection(const UMovieSceneSection& Section) cons
 
 bool UMovieSceneNiagaraTrack::IsEmpty() const
 {
-	return Sections.Num() != 0;
+	return Sections.Num() == 0;
 }
 
 void UMovieSceneNiagaraTrack::RemoveAllAnimationData()
