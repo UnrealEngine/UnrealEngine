@@ -374,7 +374,7 @@ public:
 		const FRemoteObjectId WeakPtrId = Value.GetRemoteId();
 		if (UE::RemoteObject::Handle::IsRemote(WeakPtrId))
 		{
-			Ptr = UE::RemoteObject::Transfer::RemoteObjectIdToObjectPtr(WeakPtrId);
+			Ptr = FObjectPtr(WeakPtrId);
 		}
 		else
 #endif

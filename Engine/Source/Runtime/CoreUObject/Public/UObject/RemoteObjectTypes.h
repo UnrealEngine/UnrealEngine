@@ -62,11 +62,6 @@ public:
 
 	FRemoteObjectId() = default;
 
-	explicit FRemoteObjectId(uint64 InId)
-		: Id(InId)
-	{
-	}
-
 	FRemoteObjectId(FRemoteServerId InServerId, uint64 InSerialNumber)
 		: SerialNumber(InSerialNumber)
 		, ServerId(InServerId.Id)

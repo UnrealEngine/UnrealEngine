@@ -71,6 +71,7 @@ namespace UE::RemoteObject::Transfer
 	/**
 	* Utility that converts FRemoteObjectId to TObjectPtr of a given type. Will not resolve the object if it's not local.
 	*/
+	UE_DEPRECATED(5.6, "RemoteObjectIdToObjectPtr is deprecated use FObjectPtr(FRemoteObjectId) instead.")
 	FORCEINLINE FObjectPtr RemoteObjectIdToObjectPtr(FRemoteObjectId RemoteId)
 	{
 #if UE_WITH_REMOTE_OBJECT_HANDLE

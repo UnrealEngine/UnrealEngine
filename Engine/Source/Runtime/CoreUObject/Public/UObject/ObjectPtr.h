@@ -100,6 +100,14 @@ public:
 	}
 #endif
 	
+	explicit FORCEINLINE FObjectPtr(FRemoteObjectId ObjectId)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		: FObjectPtr(UE::CoreUObject::Private::FRemoteObjectHandlePrivate::FromIdNoResolve(ObjectId))
+#else
+		: FObjectPtr()
+#endif
+	{
+	}
 
 	FORCEINLINE UObject* Get() const
 	{
