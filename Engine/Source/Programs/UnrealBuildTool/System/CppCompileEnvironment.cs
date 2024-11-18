@@ -541,7 +541,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		public CppCompileWarnings CppCompileWarnings;
 
-
 		/// <summary>
 		/// Whether to treat all warnings as errors
 		/// </summary>

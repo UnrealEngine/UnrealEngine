@@ -28,6 +28,22 @@ namespace UnrealBuildTool
 	/// </summary>
 	public class CppCompileWarnings
 	{
+		/*
+		 * To add a new compiler warning, you need to do the following:
+		 * 1. Copy the following stub code:
+		 *		public WarningLevel NEW_WARNING_LEVEL_NAME
+		 *		{
+		 *			get => ResolveWarning(null, ParentCppCompileWarnings?.NEW_WARNING_LEVEL_NAME, _NEW_WARNING_LEVEL_NAME);
+		 *			set => _NEW_WARNING_LEVEL_NAME = value;
+		 *		}
+		 *		private WarningLevel _NEW_WARNING_LEVEL_NAME;
+		 * 2. Update the ReadOnlyCppCompileWarnings class to include a forwarding property:
+		 *		public WarningLevel NEW_WARNING_LEVEL_NAME => _inner.NEW_WARNING_LEVEL_NAME;
+		 * 3. Set your default WarningLevel within appropraite ApplyDefaults(...) setting
+		 *		For Target defaults				- private void ApplyTargetDefaults()
+		 *		For CompileEnvironment defaults	- private void ApplyDefaults()
+		 * 4. Access the new property through the (TargetRules|ModuleRules|CppCompileEnvironment).CppCompileWarnings as needed
+		 */
 		#region -- Compiler Warning Settings --
 
 		/// <summary>
@@ -159,6 +175,26 @@ namespace UnrealBuildTool
 			set => _moduleIncludePrivateWarningLevel = value;
 		}
 		private WarningLevel _moduleIncludeSubdirectoryWarningLevel;
+
+		/// <summary>
+		/// How to treat conflicts when a disabled plugin is being enabled by another plugin referencing it
+		/// </summary>
+		public WarningLevel DisablePluginsConflictWarningLevel
+		{
+			get => ResolveWarning(null, ParentCppCompileWarnings?.DisablePluginsConflictWarningLevel, _disablePluginsConflictWarningLevel);
+			set => _disablePluginsConflictWarningLevel = value;
+		}
+		private WarningLevel _disablePluginsConflictWarningLevel;
+
+		/// <summary>
+		/// Enable warnings for when there are .gen.cpp files that could be inlined in a matching handwritten cpp file
+		/// </summary>
+		public WarningLevel NonInlinedGenCppWarningLevel
+		{
+			get => ResolveWarning(null, ParentCppCompileWarnings?.NonInlinedGenCppWarningLevel, _nonInlinedGenCppWarningLevel);
+			set => _nonInlinedGenCppWarningLevel = value;
+		}
+		private WarningLevel _nonInlinedGenCppWarningLevel;
 
 		#endregion -- Rules Validation Warning Settings --
 
@@ -313,6 +349,9 @@ namespace UnrealBuildTool
 			_moduleIncludePathWarningLevel = WarningLevel.Off;
 			_moduleIncludePrivateWarningLevel = WarningLevel.Off;
 			_moduleIncludeSubdirectoryWarningLevel = WarningLevel.Off;
+
+			_disablePluginsConflictWarningLevel = WarningLevel.Default;
+			_nonInlinedGenCppWarningLevel = WarningLevel.Off;
 		}
 
 		/// <summary>
@@ -339,6 +378,9 @@ namespace UnrealBuildTool
 			_moduleIncludePathWarningLevel = WarningLevel.Off;
 			_moduleIncludePrivateWarningLevel = WarningLevel.Off;
 			_moduleIncludeSubdirectoryWarningLevel = WarningLevel.Off;
+
+			_disablePluginsConflictWarningLevel = WarningLevel.Default;
+			_nonInlinedGenCppWarningLevel = WarningLevel.Off;
 		}
 
 		#endregion -- Private API --

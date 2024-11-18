@@ -113,7 +113,7 @@ namespace UnrealBuildTool
 
 		public bool bAllowEnginePluginsEnabledByDefault => Inner.bAllowEnginePluginsEnabledByDefault;
 
-		public WarningLevel DisablePluginsConflictWarningLevel => Inner.DisablePluginsConflictWarningLevel;
+		public WarningLevel DisablePluginsConflictWarningLevel => Inner.CppCompileWarningSettings.DisablePluginsConflictWarningLevel;
 
 		public IReadOnlyList<string> BuildPlugins => Inner.BuildPlugins;
 

@@ -838,7 +838,11 @@ namespace UnrealBuildTool
 		/// <summary>
 		/// How to treat conflicts when a disabled plugin is being enabled by another plugin referencing it
 		/// </summary>
-		public WarningLevel DisablePluginsConflictWarningLevel { get; set; } = WarningLevel.Default;
+		public WarningLevel DisablePluginsConflictWarningLevel
+		{
+			get => CppCompileWarningSettings.DisablePluginsConflictWarningLevel;
+			set => CppCompileWarningSettings.DisablePluginsConflictWarningLevel = value; 
+		}
 
 		/// <summary>
 		/// A list of Plugin names that are allowed to exist as dependencies without being defined in the uplugin descriptor
