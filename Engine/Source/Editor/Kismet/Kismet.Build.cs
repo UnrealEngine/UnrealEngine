@@ -60,7 +60,8 @@ public class Kismet : ModuleRules
 				"SubobjectEditor",
 				"SubobjectDataInterface",
 				"ToolWidgets",
-				"TraceLog"
+				"TraceLog",
+				"AssetPermissions",
 			}
 			);
 
