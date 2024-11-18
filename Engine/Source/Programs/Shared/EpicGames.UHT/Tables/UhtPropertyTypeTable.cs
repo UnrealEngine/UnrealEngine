@@ -99,7 +99,7 @@ namespace EpicGames.UHT.Tables
 		Parsing,
 
 		/// <summary>
-		/// Resolved during the resolve phase.  Non-immedite property types only.
+		/// Resolved during the resolve phase.  Non-immediate property types only.
 		/// </summary>
 		Resolving,
 	}

@@ -75,7 +75,7 @@ namespace EpicGames.UHT.Types
 			base.Validate(outerStruct, outermostProperty, options);
 			if (!DefineScope.HasAnyFlags(UhtDefineScope.VerseVM))
 			{
-				this.LogError("Verse property types must be wrapped in a \"#if WITH_VERSE_VM\" block");
+				this.LogError("Verse value property types must be wrapped in a \"#if WITH_VERSE_VM\" block");
 			}
 		}
 

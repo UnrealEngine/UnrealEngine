@@ -145,3 +145,6 @@ public:
 	}
 };
 } // namespace Verse
+
+// A more UHT friendly name for a verse native string
+using FVerseString = Verse::FNativeString;
