@@ -8,6 +8,7 @@ using EpicGames.Horde.Jobs;
 using HordeCommon.Rpc.Messages;
 using HordeServer.Agents;
 using HordeServer.Auditing;
+using HordeServer.Plugins;
 using HordeServer.Utilities;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -144,7 +145,8 @@ public class AgentServiceTest : BuildTestSetup
 			new AgentRateConfig() { Condition = "aws-instance-type == 'c5.24xlarge' && osfamily == 'windows'", Rate = 200, },
 			new AgentRateConfig() { Condition = "aws-instance-type == 'c4.4xlarge' && osfamily == 'windows'", Rate = 300 }
 		};
-		await AgentService.UpdateRateTableAsync(agentRateConfigs);
+
+		UpdateConfig(x => ((ComputeConfig)x.Plugins[new PluginName("compute")]).Rates = agentRateConfigs);
 
 		double? rate1 = await AgentService.GetRateAsync(agent1.Id);
 		Assert.AreEqual(200, rate1!.Value, 0.1);

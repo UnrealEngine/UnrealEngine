@@ -20,6 +20,7 @@ using HordeServer.Tasks;
 using HordeServer.Utilities;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using OpenTelemetry.Trace;
 using StackExchange.Redis;
 
@@ -71,15 +72,11 @@ namespace HordeServer.Agents
 		readonly ITaskSource[] _taskSources;
 		readonly IRedisService _redisService;
 		readonly IHostApplicationLifetime _applicationLifetime;
+		readonly IOptionsMonitor<ComputeConfig> _computeConfig;
 		readonly IClock _clock;
 		readonly Tracer _tracer;
 		readonly ILogger _logger;
 		readonly ITicker _ticker;
-
-		readonly RedisStringKey<AgentRateTable> _agentRateTableData = new("compute:agent-rates");
-
-		/// <summary>Lazily updated costs for different agent types</summary>
-		readonly AsyncCachedValue<AgentRateTable?> _cachedRates;
 
 		/// <summary>Lazily updated list of current pools</summary>
 		readonly AsyncCachedValue<IReadOnlyList<IPoolConfig>> _cachedPools;
@@ -102,6 +99,7 @@ namespace HordeServer.Agents
 			IEnumerable<ITaskSource> taskSources,
 			IRedisService redisService,
 			IHostApplicationLifetime applicationLifetime,
+			IOptionsMonitor<ComputeConfig> computeConfig,
 			IClock clock,
 			Tracer tracer,
 			Meter meter,
@@ -111,10 +109,10 @@ namespace HordeServer.Agents
 			_leases = leases;
 			_aclService = aclService;
 			_downtimeService = downtimeService;
-			_cachedRates = new AsyncCachedValue<AgentRateTable?>(_ => redisService.GetDatabase().StringGetAsync(_agentRateTableData), TimeSpan.FromMinutes(2));
 			_cachedPools = new AsyncCachedValue<IReadOnlyList<IPoolConfig>>(poolCollection.GetConfigsAsync, TimeSpan.FromSeconds(30.0));
 			_taskSources = taskSources.ToArray();
 			_applicationLifetime = applicationLifetime;
+			_computeConfig = computeConfig;
 			_redisService = redisService;
 			_clock = clock;
 			_ticker = clock.AddTicker($"{nameof(AgentService)}.{nameof(TickAsync)}", TimeSpan.FromSeconds(30.0), TickAsync, logger);
@@ -139,7 +137,6 @@ namespace HordeServer.Agents
 		/// <inheritdoc/>
 		public async ValueTask DisposeAsync()
 		{
-			await _cachedRates.DisposeAsync();
 			await _cachedPools.DisposeAsync();
 			await _ticker.DisposeAsync();
 		}
@@ -754,16 +751,6 @@ namespace HordeServer.Agents
 		}
 
 		/// <summary>
-		/// Update the rate table for different agent types
-		/// </summary>
-		/// <param name="entries">New entries for the rate table</param>
-		/// <returns></returns>
-		public async Task UpdateRateTableAsync(List<AgentRateConfig> entries)
-		{
-			await _redisService.GetDatabase().StringSetAsync(_agentRateTableData, new AgentRateTable { Entries = entries });
-		}
-
-		/// <summary>
 		/// Gets the rate for the given agent
 		/// </summary>
 		/// <param name="agentId">Agent id to query</param>
@@ -792,19 +779,15 @@ namespace HordeServer.Agents
 				double rate = 0.0;
 
 				// Get the rate table
-				AgentRateTable? rateTable = await _cachedRates.GetAsync(cancellationToken);
-				if (rateTable != null && rateTable.Entries.Count > 0)
+				IAgent? agent = await GetAgentAsync(agentId, cancellationToken);
+				if (agent != null)
 				{
-					IAgent? agent = await GetAgentAsync(agentId, cancellationToken);
-					if (agent != null)
+					foreach (AgentRateConfig config in _computeConfig.CurrentValue.Rates)
 					{
-						foreach (AgentRateConfig config in rateTable.Entries)
+						if (config.Condition != null && config.Condition.Evaluate(x => agent.GetPropertyValues(x)))
 						{
-							if (config.Condition != null && config.Condition.Evaluate(x => agent.GetPropertyValues(x)))
-							{
-								rate = config.Rate;
-								break;
-							}
+							rate = config.Rate;
+							break;
 						}
 					}
 				}
