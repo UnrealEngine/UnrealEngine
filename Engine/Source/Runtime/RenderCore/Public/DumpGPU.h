@@ -42,6 +42,32 @@ RENDERCORE_API bool IsDumpingFrame();
 
 RENDERCORE_API bool ShouldCameraCut();
 
+class FDumpScope
+{
+public:
+	RENDERCORE_API FDumpScope(bool bInCondition = true);
+
+	~FDumpScope()
+	{
+		if (bCondition)
+		{
+			// Tick the dump GPU system again, which will end the active dump.
+			TickEndFrame();
+		}
+	}
+
+private:
+	bool bCondition;
+};
+
 } // namespace  UE::RenderCore::DumpGPU
+
+#else
+
+class FDumpScope
+{
+public:
+	FDumpScope(bool bCondition = true) {}
+};
 
 #endif // WITH_DUMPGPU

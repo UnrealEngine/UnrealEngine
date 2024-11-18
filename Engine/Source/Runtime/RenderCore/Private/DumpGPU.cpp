@@ -2653,6 +2653,19 @@ bool FRDGBuilder::IsDumpingFrame()
 namespace UE::RenderCore::DumpGPU
 {
 
+RENDERCORE_API FDumpScope::FDumpScope(bool bInCondition)
+	: bCondition(bInCondition && !IsDumpingFrame())
+{
+	if (bCondition)
+	{
+		// Pass "-oneframe" to override CVar that could enable multiple frames of capture
+		FRDGBuilder::BeginResourceDump(TEXT("-oneframe"));
+
+		// Tick the DumpGPU system, which will start the dump
+		TickEndFrame();
+	}
+}
+
 void TickEndFrame()
 {
 	check(IsInGameThread());
