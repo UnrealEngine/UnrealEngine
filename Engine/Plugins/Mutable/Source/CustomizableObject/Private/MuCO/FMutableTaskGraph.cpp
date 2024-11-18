@@ -21,14 +21,19 @@ static TAutoConsoleVariable<bool> CVarEnableMutableTaskLowPriority(
 	ECVF_Scalability);
 
 
-UE::Tasks::FTask FMutableTaskGraph::AddMutableThreadTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody)
+
+UE::Tasks::FTask FMutableTaskGraph::AddMutableThreadTask(const TCHAR* DebugName, TUniqueFunction<void()>&& TaskBody, const TArray<UE::Tasks::FTask>& InPrerequisites)
 {
 	FScopeLock Lock(&MutableTaskLock);
 
-	TArray<UE::Tasks::FTask, TFixedAllocator<1>> Prerequisites = LastMutableTask.IsValid() 
-			? TArray<UE::Tasks::FTask, TFixedAllocator<1>>{LastMutableTask} 
-			: TArray<UE::Tasks::FTask, TFixedAllocator<1>>{};
+	TArray<UE::Tasks::FTask> Prerequisites;
+	Prerequisites.Append(InPrerequisites);
 
+	if (LastMutableTask.IsValid())
+	{
+		Prerequisites.Add(LastMutableTask);
+	}
+	
 	LastMutableTask = UE::Tasks::Launch(DebugName, MoveTemp(TaskBody), Prerequisites, TASKGRAPH_PRIORITY);	
 	
 	return LastMutableTask;
