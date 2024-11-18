@@ -1397,11 +1397,11 @@ bool FStorageServerPlatformFile::SendGetFileListMessage()
 	{
 		FString RemapPathFrom;
 		FString* RemapPathToPtr = nullptr;
+		TStringBuilder<1024> RemappedPath;
 		if (RemapDirectoriesTree.TryFindClosestPath(Path, RemapPathFrom, &RemapPathToPtr))
 		{
 			bool bTrimExtraSeparator = RemapPathFrom[RemapPathFrom.Len()-1] == TEXT('/');
 
-			TStringBuilder<1024> RemappedPath;
 			RemappedPath.Append(*RemapPathToPtr);
 			RemappedPath.Append(Path.RightChop(RemapPathFrom.Len() + (bTrimExtraSeparator ? 0 : 1)));
 			Path = RemappedPath;
