@@ -269,28 +269,29 @@ namespace Chaos
 	}
 
 
-	FContactPoint SphereSphereContactPoint(const FSphere& Sphere1, const FRigidTransform3& Sphere1Transform, const FSphere& Sphere2, const FRigidTransform3& Sphere2Transform, const FReal CullDistance)
+	FContactPoint SphereSphereContactPoint(const FSphere& Sphere1, const FRigidTransform3& Sphere1Transform, const FSphere& Sphere2, const FRigidTransform3& Sphere2Transform, const FRealSingle CullDistance)
 	{
 		FContactPoint Result;
 
-		const FReal R1 = Sphere1.GetRadiusf();
-		const FReal R2 = Sphere2.GetRadiusf();
+		const FRealSingle R1 = Sphere1.GetRadiusf();
+		const FRealSingle R2 = Sphere2.GetRadiusf();
 
-		// World-space contact
-		const FVec3 Center1 = Sphere1Transform.TransformPosition(FVec3(Sphere1.GetCenterf()));
-		const FVec3 Center2 = Sphere2Transform.TransformPosition(FVec3(Sphere2.GetCenterf()));
-		const FVec3 Direction = Center1 - Center2;
-		const FReal SizeSq = Direction.SizeSquared();
-		const FReal CullDistanceSq = FMath::Square(CullDistance + R1 + R2);
+		const FRigidTransform3f Sphere1ToSphere2f = FRigidTransform3f(Sphere1Transform.GetRelativeTransformNoScale(Sphere2Transform));
+
+		const FVec3f Center1 = Sphere1ToSphere2f.TransformPosition(Sphere1.GetCenterf());
+		const FVec3f Center2 = Sphere2.GetCenterf();
+		const FVec3f Direction = Center1 - Center2;
+		const FRealSingle SizeSq = Direction.SizeSquared();
+		const FRealSingle CullDistanceSq = FMath::Square(CullDistance + R1 + R2);
 		if (SizeSq < CullDistanceSq)
 		{
-			const FReal Size = FMath::Sqrt(SizeSq);
-			const FVec3 Normal = Size > UE_SMALL_NUMBER ? Direction / Size : FVec3(0, 0, 1);
-			const FReal NewPhi = Size - (R1 + R2);
+			const FRealSingle Size = FMath::Sqrt(SizeSq);
+			const FVec3f Normal = Size > UE_KINDA_SMALL_NUMBER ? Direction / Size : FVec3f(0, 0, 1);
+			const FRealSingle NewPhi = Size - (R1 + R2);
 
-			Result.ShapeContactPoints[0] = FVec3(Sphere1.GetCenterf()) - Sphere1Transform.InverseTransformVector(R1 * Normal);
-			Result.ShapeContactPoints[1] = FVec3(Sphere2.GetCenterf()) + Sphere2Transform.InverseTransformVector(R2 * Normal);
-			Result.ShapeContactNormal = Sphere2Transform.InverseTransformVector(Normal);
+			Result.ShapeContactPoints[0] = Sphere1.GetCenterf() - Sphere1ToSphere2f.InverseTransformVector(R1 * Normal);
+			Result.ShapeContactPoints[1] = Sphere2.GetCenterf() + R2 * Normal;
+			Result.ShapeContactNormal = Normal;
 			Result.Phi = NewPhi;
 		}
 		return Result;

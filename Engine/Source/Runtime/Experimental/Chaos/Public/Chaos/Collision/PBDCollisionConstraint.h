@@ -490,6 +490,7 @@ namespace Chaos
 		CHAOS_API FString ToString() const;
 
 		FReal GetCullDistance() const { return CullDistance; }
+		FRealSingle GetCullDistancef() const { return CullDistance; }
 		void SetCullDistance(FReal InCullDistance) { CullDistance = FRealSingle(InCullDistance); }
 
 		FVec3f GetRelativeMovement() const { return RelativeMovement; }
@@ -584,7 +585,7 @@ namespace Chaos
 		CHAOS_API void AddIncrementalManifoldContact(const FContactPoint& ContactPoint);
 
 		// @todo(chaos): remove this and use SetOneShotManifoldContacts
-		inline void AddOneshotManifoldContact(const FContactPoint& ContactPoint)
+		inline void AddOneshotManifoldContact(const FContactPointf& ContactPoint)
 		{
 			if (ContactPoint.IsSet())
 			{
@@ -886,7 +887,7 @@ namespace Chaos
 		CHAOS_API int32 FindSavedManifoldPoint(const int32 ManifoldPointIndex, int32* InOutAllowedSavedPointIndices, int32& InOutNumAllowedSavedPoints) const;
 		CHAOS_API void AssignSavedManifoldPoints();
 
-		inline void InitManifoldPoint(const int32 ManifoldPointIndex, const FContactPoint& ContactPoint)
+		inline void InitManifoldPoint(const int32 ManifoldPointIndex, const FContactPointf& ContactPoint)
 		{
 			FManifoldPoint& ManifoldPoint = ManifoldPoints[ManifoldPointIndex];
 			ManifoldPoint.ContactPoint = ContactPoint;
@@ -899,7 +900,7 @@ namespace Chaos
 			ManifoldPoint.Flags.Reset();
 		}
 
-		inline int32 AddManifoldPoint(const FContactPoint& ContactPoint)
+		inline int32 AddManifoldPoint(const FContactPointf& ContactPoint)
 		{
 			int32 ManifoldPointIndex = ManifoldPoints.AddUninitialized();	// Note: no initialization (see InitManifoldPoint)
 			InitManifoldPoint(ManifoldPointIndex, ContactPoint);
