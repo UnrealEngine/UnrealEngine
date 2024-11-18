@@ -236,39 +236,43 @@ public:
 	SLATECORE_API FSlateFontInfo( const UObject* InFontObject, const float InSize, const FName& InTypefaceFontName = NAME_None, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings());
 
 	/**
-	 * DEPRECATED - Creates and initializes a new instance with the specified font name and size.
+	 * Creates and initializes a new instance with the specified font name and size.
 	 *
 	 * @param InFontName The name of the font.
 	 * @param InSize The size of the font.
 	 * @param InHinting The type of hinting to use for the font.
 	 */
+	UE_DEPRECATED(5.6, "Use constructor with FCompositeFont instead.")
 	SLATECORE_API FSlateFontInfo( const FString& InFontName, float InSize, EFontHinting InHinting = EFontHinting::Default, const FFontOutlineSettings& InOutlineSettings = FFontOutlineSettings());
 
 	/**
-	 * DEPRECATED - Creates and initializes a new instance with the specified font name and size.
+	 * Creates and initializes a new instance with the specified font name and size.
 	 *
 	 * @param InFontName The name of the font.
 	 * @param InSize The size of the font.
 	 * @param InHinting The type of hinting to use for the font.
 	 */
+	UE_DEPRECATED(5.6, "Use constructor with FCompositeFont instead.")
 	SLATECORE_API FSlateFontInfo( const FName& InFontName, float InSize, EFontHinting InHinting = EFontHinting::Default );
 
 	/**
-	 * DEPRECATED - Creates and initializes a new instance with the specified font name and size.
+	 * Creates and initializes a new instance with the specified font name and size.
 	 *
 	 * @param InFontName The name of the font.
 	 * @param InSize The size of the font.
 	 * @param InHinting The type of hinting to use for the font.
 	 */
+	UE_DEPRECATED(5.6, "Use constructor with FCompositeFont instead.")
 	SLATECORE_API FSlateFontInfo( const ANSICHAR* InFontName, float InSize, EFontHinting InHinting = EFontHinting::Default );
 
 	/**
-	 * DEPRECATED - Creates and initializes a new instance with the specified font name and size.
+	 * Creates and initializes a new instance with the specified font name and size.
 	 *
 	 * @param InFontName The name of the font.
 	 * @param InSize The size of the font.
 	 * @param InHinting The type of hinting to use for the font.
 	 */
+	UE_DEPRECATED(5.6, "Use constructor with FCompositeFont instead.")
 	SLATECORE_API FSlateFontInfo( const WIDECHAR* InFontName, float InSize, EFontHinting InHinting = EFontHinting::Default );
 
 public:

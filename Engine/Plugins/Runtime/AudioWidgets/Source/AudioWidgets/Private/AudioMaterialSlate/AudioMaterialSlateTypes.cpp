@@ -198,6 +198,17 @@ void FAudioMaterialMeterStyle::GetResources(TArray<const FSlateBrush*>& OutBrush
 	// Add any brush resources here so that Slate can correctly atlas and reference them
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+FAudioMaterialMeterStyle& FAudioMaterialMeterStyle::SetFont(const FName& InFontName, uint16 InSize) { Font = FSlateFontInfo(InFontName, InSize); return *this; }
+FAudioMaterialMeterStyle& FAudioMaterialMeterStyle::SetFont(const FString& InFontName, uint16 InSize) { Font = FSlateFontInfo(*InFontName, InSize); return *this; }
+FAudioMaterialMeterStyle& FAudioMaterialMeterStyle::SetFont(const WIDECHAR* InFontName, uint16 InSize) { Font = FSlateFontInfo(InFontName, InSize); return *this; }
+FAudioMaterialMeterStyle& FAudioMaterialMeterStyle::SetFont(const ANSICHAR* InFontName, uint16 InSize) { Font = FSlateFontInfo(InFontName, InSize); return *this; }
+FAudioMaterialMeterStyle& FAudioMaterialMeterStyle::SetFontName(const FName& InFontName) { Font = FSlateFontInfo(InFontName, Font.Size); return *this; }
+FAudioMaterialMeterStyle& FAudioMaterialMeterStyle::SetFontName(const FString& InFontName) { Font = FSlateFontInfo(InFontName, Font.Size); return *this; }
+FAudioMaterialMeterStyle& FAudioMaterialMeterStyle::SetFontName(const WIDECHAR* InFontName) { Font = FSlateFontInfo(InFontName, Font.Size); return *this; }
+FAudioMaterialMeterStyle& FAudioMaterialMeterStyle::SetFontName(const ANSICHAR* InFontName) { Font = FSlateFontInfo(InFontName, Font.Size); return *this; }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 FAudioMaterialEnvelopeStyle::FAudioMaterialEnvelopeStyle()
 	: CurveColor(FLinearColor::White)
 	, BackgroundColor(FLinearColor::Black)
