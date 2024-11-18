@@ -84,6 +84,8 @@ public:
 
 						if (Tile)
 							bIsWellDefined &= Tile->IsWellDefined();
+						else
+							bIsWellDefined = false;
 					}
 				}
 			}
