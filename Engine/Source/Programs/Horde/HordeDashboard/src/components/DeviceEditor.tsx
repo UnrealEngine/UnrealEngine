@@ -387,7 +387,7 @@ export const DeviceEditor: React.FC<{ handler: DeviceHandler, deviceIn?: GetDevi
                name: device.name.trim(),
                address: device.address,
                poolId: device.poolId,
-               modelId: device.modelId,
+               modelId: device.modelId ?? "Base",
                notes: device.notes,
                problem: false, // always clear automatically generated problem state when saving
                maintenance: device.maintenance,

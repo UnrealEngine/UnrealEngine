@@ -240,7 +240,7 @@ namespace HordeServer.Devices
 			{
 				modelIdValue = new string(update.ModelId);
 
-				if (platform.Models?.FirstOrDefault(x => x == modelIdValue) == null)
+				if (modelIdValue != "Base" && platform.Models?.FirstOrDefault(x => x == modelIdValue) == null)
 				{
 					return BadRequest($"Bad model id {update.ModelId} for platform {platform.Id} on request");
 				}
