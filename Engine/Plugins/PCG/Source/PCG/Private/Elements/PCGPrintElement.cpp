@@ -128,7 +128,8 @@ bool FPCGPrintElement::ExecuteInternal(FPCGContext* Context) const
 			PCGE_LOG_C(Display, LogOnly, Context, FText::FromString(FinalString));
 			break;
 		default:
-			checkNoEntry();
+			PCGLog::LogErrorOnGraph(LOCTEXT("InvalidVerbosity", "Invalid verbosity selected. Please use Log, Display, Warning, or Error. See EPCGPrintVerbosity for more details."), Context);
+			return true;
 	}
 
 #if WITH_EDITOR
