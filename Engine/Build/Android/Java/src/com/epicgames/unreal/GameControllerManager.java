@@ -43,7 +43,7 @@ public class GameControllerManager
 
 	private native void nativeOnZeroInputDevices();
 
-    private void scanDevices()
+    public void scanDevices()
     {
         int[] deviceIds = inputManager.getInputDeviceIds();
 

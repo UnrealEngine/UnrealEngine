@@ -52,7 +52,9 @@
 -keep class com.epicgames.unreal.MulticastBroadcastReceiver {
 	public *;
 }
-
+-keep class com.epicgames.unreal.GameControllerManager {
+	public *;
+}
 # Needed...
 
 -keep class com.epicgames.unreal.GameActivity$LaunchNotification {
