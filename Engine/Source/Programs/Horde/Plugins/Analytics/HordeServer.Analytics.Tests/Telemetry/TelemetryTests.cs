@@ -566,8 +566,6 @@ namespace HordeServer.Analytics.Tests.Telemetry
 				Assert.AreEqual(1, metrics[2].Count);
 				Assert.AreEqual(5, metrics[2].Value);
 			}
-
 		}
-
 	}
 }
