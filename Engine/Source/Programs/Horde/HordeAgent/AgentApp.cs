@@ -111,11 +111,12 @@ namespace HordeAgent
 				configOverrides.Add($"{AgentSettings.SectionName}:{nameof(AgentSettings.WorkingDir)}", workingDirOverride);
 			}
 			
+			List<FileReference> configFilesFromArgs = SplitPath(arguments.GetStringOrDefault("-ConfigFiles=", ""));
 			List<string> configSourcesInstalled = [];
 			
-			// Create the base configuration data by just reading from the application directory. We need to check some settings before
-			// being able to read user configuration files.
-			IConfiguration configuration = CreateConfig(false, null, configOverrides, out _);
+			// Create the base configuration data by just reading from the application directory.
+			// We need to check some settings before being able to read user configuration files.
+			IConfiguration configuration = CreateConfig(false, [], configOverrides, out _);
 			AgentSettings settings = BindSettings(configuration);
 
 			if (settings.Installed)
@@ -129,9 +130,10 @@ namespace HordeAgent
 						await CopyDefaultConfigFilesAsync(DataDir);
 					}
 				}
-
-				FileReference agentConfigFile = FileReference.Combine(DataDir, "agent.json");
-				configuration = CreateConfig(true, agentConfigFile, configOverrides, out configSourcesInstalled);
+				
+				List<FileReference> agentConfigFiles = [FileReference.Combine(DataDir, "agent.json")];
+				agentConfigFiles.AddRange(configFilesFromArgs);
+				configuration = CreateConfig(true, agentConfigFiles, configOverrides, out configSourcesInstalled);
 				settings = BindSettings(configuration);
 			}
 
@@ -248,7 +250,7 @@ namespace HordeAgent
 			return new DefaultSystemMetrics();
 		}
 
-		static IConfiguration CreateConfig(bool readInstalledConfig, FileReference? agentConfigFile, Dictionary<string, string?> configOverrides, out List<string> configSources)
+		static IConfiguration CreateConfig(bool readInstalledConfig, List<FileReference> agentConfigFiles, Dictionary<string, string?> configOverrides, out List<string> configSources)
 		{
 			configSources = new List<string>();
 			string? environment = Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT");
@@ -273,15 +275,15 @@ namespace HordeAgent
 				.AddJsonFile($"appsettings.{environment}.json", optional: true) // environment variable overrides, also used in k8s setups with Helm
 				.AddJsonFile("appsettings.User.json", optional: true);
 			
-			if (agentConfigFile != null && Path.Exists(agentConfigFile.FullName))
+			foreach (FileReference configFile in agentConfigFiles.Where(path => Path.Exists(path.FullName)))
 			{
 				// Adding a JSON file outside the common base path requires adding a completely separate JsonConfigurationSource entry
 				builder.Add(new JsonConfigurationSource()
 				{
-					Path = agentConfigFile.GetFileName(),
+					Path = configFile.GetFileName(),
 					Optional = true,
 					ReloadOnChange = true,
-					FileProvider = new PhysicalFileProvider(agentConfigFile.Directory.FullName),
+					FileProvider = new PhysicalFileProvider(configFile.Directory.FullName),
 				});
 			}
 			
@@ -354,6 +356,28 @@ namespace HordeAgent
 
 			// When C# project is packaged as a single file, GetExecutingAssembly above does not work
 			return DirectoryReference.FromFile(new FileReference(Environment.ProcessPath!));
+		}
+		
+		/// <summary>
+		/// Splits a string containing multiple file paths
+		/// Uses platform-specific path separators: semicolon (;) on Windows, colon (:) on other operating systems.
+		/// </summary>
+		/// <param name="paths">String containing one or more paths separated by the platform-specific separator</param>
+		/// <returns>List of FileReference objects, empty list if input is null or empty</returns>
+		internal static List<FileReference> SplitPath(string paths)
+		{
+			if (String.IsNullOrEmpty(paths))
+			{
+				return new List<FileReference>();
+			}
+			
+			char separator = OperatingSystem.IsWindows() ? ';' : ':';
+			return paths
+				.Split(new[] { separator }, StringSplitOptions.RemoveEmptyEntries)
+				.Select(path => path.Trim())
+				.Where(path => !String.IsNullOrEmpty(path))
+				.Select(path => new FileReference(path))
+				.ToList();
 		}
 	}
 }

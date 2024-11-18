@@ -19,6 +19,11 @@ namespace HordeAgent.Commands.Service
 		[CommandLine("-LogLevel")]
 		[Description("Log verbosity level (use normal MS levels such as debug, warning or information)")]
 		public string LogLevelStr { get; set; } = "information";
+		
+		[CommandLine("-ConfigFiles=")]
+		[Description("Paths to additional config JSON files to load, separated by colon (Linux/macOS) or semi-colon (Windows)")]
+		// This property only provides help text for the CLI interface. The actual config files are processed earlier in AgentApp.cs.
+		public string? ConfigFiles { get; set; } = null;
 
 		readonly DefaultServices _defaultServices;
 

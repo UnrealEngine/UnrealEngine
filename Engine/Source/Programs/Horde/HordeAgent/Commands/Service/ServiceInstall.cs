@@ -13,6 +13,7 @@ namespace HordeAgent.Commands.Service
 		string? UserName = null,
 		string? Password = null,
 		string? ServerProfile = null,
+		string? ConfigFiles = null,
 		string DotNetExecutable = "dotnet",
 		bool StartService = true
 	);
@@ -47,6 +48,10 @@ namespace HordeAgent.Commands.Service
 		[CommandLine("-Start=")]
 		[Description("Whether to start the service after installation (true/false)")]
 		public string? Start { get; set; } = "true";
+		
+		[CommandLine("-ConfigFiles=")]
+		[Description("Paths to additional config JSON files to load, separated by colon (Linux/macOS) or semi-colon (Windows)")]
+		public string? ConfigFiles { get; set; } = null;
 
 		/// <summary>
 		/// Installs the service
@@ -125,6 +130,11 @@ namespace HordeAgent.Commands.Service
 			if (options.ServerProfile != null)
 			{
 				commandLine.Append($" -Server={options.ServerProfile}");
+			}
+			
+			if (options.ConfigFiles != null)
+			{
+				commandLine.Append($" -ConfigFiles=\"{options.ConfigFiles}\"");
 			}
 
 			using (WindowsService service = serviceManager.Create(ServiceName, "Horde Agent", commandLine.ToString(), options.UserName, options.Password))
