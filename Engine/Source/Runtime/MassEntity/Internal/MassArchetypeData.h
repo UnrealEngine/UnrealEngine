@@ -220,6 +220,7 @@ public:
 
 	const UE::Mass::FArchetypeGroups& GetGroups() const;
 	bool IsInGroup(const UE::Mass::FArchetypeGroupHandle GroupHandle) const;
+	bool IsInGroupOfType(const UE::Mass::FArchetypeGroupType GroupType) const;
 
 	/** Method to iterate on all the fragment types */
 	void ForEachFragmentType(TFunction< void(const UScriptStruct* /*FragmentType*/)> Function) const;
@@ -235,7 +236,7 @@ public:
 	 * replacing original tags of BaseArchetype
 	 */
 	void InitializeWithSimilar(const FMassEntityManager& EntityManager, const FMassArchetypeData& BaseArchetype
-		, FMassArchetypeCompositionDescriptor&& NewComposition, UE::Mass::FArchetypeGroups&& InGroups, const uint32 ArchetypeDataVersion);
+		, FMassArchetypeCompositionDescriptor&& NewComposition, const UE::Mass::FArchetypeGroups& InGroups, const uint32 ArchetypeDataVersion);
 
 	void AddEntity(FMassEntityHandle Entity, const FMassArchetypeSharedFragmentValues& InSharedFragmentValues);
 	void RemoveEntity(FMassEntityHandle Entity);
@@ -469,4 +470,9 @@ inline bool FMassArchetypeData::IsInGroup(const UE::Mass::FArchetypeGroupHandle 
 		return FoundGroupID.IsValid() && FoundGroupID == GroupHandle.GetGroupID();
 	}
 	return false;
+}
+
+inline bool FMassArchetypeData::IsInGroupOfType(const UE::Mass::FArchetypeGroupType GroupType) const
+{
+	return Groups.ContainsType(GroupType);
 }

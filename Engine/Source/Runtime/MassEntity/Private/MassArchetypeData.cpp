@@ -92,7 +92,7 @@ void FMassArchetypeData::Initialize(const FMassEntityManager& EntityManager, con
 }
 
 void FMassArchetypeData::InitializeWithSimilar(const FMassEntityManager& EntityManager, const FMassArchetypeData& BaseArchetype
-	, FMassArchetypeCompositionDescriptor&& NewComposition, UE::Mass::FArchetypeGroups&& InGroups, const uint32 ArchetypeDataVersion)
+	, FMassArchetypeCompositionDescriptor&& NewComposition, const UE::Mass::FArchetypeGroups& InGroups, const uint32 ArchetypeDataVersion)
 {
 	checkf(IsInitialized() == false, TEXT("Trying to InitializeWithSimilar but this archetype has already been initialized"));
 
@@ -113,7 +113,7 @@ void FMassArchetypeData::InitializeWithSimilar(const FMassEntityManager& EntityM
 	}
 	ChunkFragmentsTemplate = BaseArchetype.ChunkFragmentsTemplate;
 
-	Groups.Set(Forward<UE::Mass::FArchetypeGroups>(InGroups));
+	Groups = InGroups;
 
 	EntityListOffsetWithinChunk = 0;
 }

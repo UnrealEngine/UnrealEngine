@@ -253,6 +253,36 @@ struct FArchetypeGroup_ApplicationOrder : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FArchetypeGroup_ApplicationOrder, "System.Mass.Archetype.Group.ApplicationOrder");
 
+struct FArchetypeGroup_Equivalence : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		uint32 ArbitraryNumber = 1677;
+
+		FArchetypeGroupType GroupType1 = EntityManager->FinOrAddArchetypeGroupType(TEXT("TestGroup1"));
+		FArchetypeGroupType GroupType2 = EntityManager->FinOrAddArchetypeGroupType(TEXT("TestGroup2"));
+
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, 2, Entities);
+
+		// the first entity only gets the first group
+		EntityManager->BatchGroupEntities(FArchetypeGroupHandle(GroupType1, ArbitraryNumber), MakeArrayView(&Entities[0], 1));
+		
+		// the second one gets two and then gets removed from the latter group
+		EntityManager->BatchGroupEntities(FArchetypeGroupHandle(GroupType1, ArbitraryNumber), MakeArrayView(&Entities[1], 1));
+		EntityManager->BatchGroupEntities(FArchetypeGroupHandle(GroupType2, ArbitraryNumber), MakeArrayView(&Entities[1], 1));
+		EntityManager->RemoveEntityFromGroupType(Entities[1], GroupType2);
+
+		FMassArchetypeHandle Archetype0 = EntityManager->GetArchetypeForEntity(Entities[0]);
+		FMassArchetypeHandle Archetype1 = EntityManager->GetArchetypeForEntity(Entities[1]);
+
+		AITEST_EQUAL("The archetypes with groups created directly and with groups modifications", Archetype0, Archetype1);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FArchetypeGroup_Equivalence, "System.Mass.Archetype.Group.Equivalence");
+
 /** Ensuring that grouping an entity moves it to a different archetype*/
 struct FArchetypeGroup_NewArchetype : FEntityTestBase
 {
@@ -284,6 +314,82 @@ struct FArchetypeGroup_NewArchetype : FEntityTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FArchetypeGroup_NewArchetype, "System.Mass.Archetype.Group.NewArchetype");
+
+struct FArchetypeGroup_NonGroupChange : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		uint32 ArbitraryNumber = 1677;
+
+		FArchetypeGroupType GroupType = EntityManager->FinOrAddArchetypeGroupType(TEXT("TestGroup"));
+		const FArchetypeGroupHandle TargetGroupHandle(GroupType, ArbitraryNumber);
+
+		const FMassEntityHandle Entity = EntityManager->CreateEntity(IntsArchetype);
+		
+		EntityManager->BatchGroupEntities(TargetGroupHandle, MakeArrayView(&Entity, 1));
+		FMassArchetypeHandle ArchetypeGroup = EntityManager->GetArchetypeForEntity(Entity);
+
+		EntityManager->AddTagToEntity(Entity, FTestTag_A::StaticStruct());
+
+		FMassArchetypeHandle ArchetypeTagGroup = EntityManager->GetArchetypeForEntity(Entity);
+		AITEST_NOT_EQUAL("The archetype before and after the move", ArchetypeGroup, ArchetypeTagGroup);
+
+		const FArchetypeGroupHandle FinalGroupHandle = EntityManager->GetGroupForEntity(Entity, GroupType);
+		AITEST_EQUAL("Entity's group handle before and after tagging", TargetGroupHandle, FinalGroupHandle);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FArchetypeGroup_NonGroupChange, "System.Mass.Archetype.Group.AddTag");
+
+/** Ensuring that grouping an entity moves it to a different archetype*/
+struct FArchetypeGroup_Remove : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr uint32 ArbitraryNumber = 1677;
+		const FArchetypeGroupType GroupTypeA = EntityManager->FinOrAddArchetypeGroupType(TEXT("TestGroupA"));
+		const FArchetypeGroupType GroupTypeB = EntityManager->FinOrAddArchetypeGroupType(TEXT("TestGroupB"));
+		const FMassArchetypeHandle OriginalArchetype = IntsArchetype;
+
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(OriginalArchetype, 2, Entities);
+
+		EntityManager->BatchGroupEntities(FArchetypeGroupHandle(GroupTypeA, ArbitraryNumber), Entities);
+		const FMassArchetypeHandle ArchetypeGroupA = EntityManager->GetArchetypeForEntity(Entities[0]);
+		EntityManager->BatchGroupEntities(FArchetypeGroupHandle(GroupTypeB, ArbitraryNumber), Entities);
+		const FMassArchetypeHandle ArchetypeGroupAB = EntityManager->GetArchetypeForEntity(Entities[0]);
+
+		{
+			EntityManager->RemoveEntityFromGroupType(Entities[0], GroupTypeA);
+			const FMassArchetypeHandle ArchetypeGroupNoA = EntityManager->GetArchetypeForEntity(Entities[0]);
+
+			const FArchetypeGroups& GroupsNoA = EntityManager->GetGroupsForArchetype(ArchetypeGroupNoA);
+			AITEST_TRUE("After removing group A from AB entity it's still in group B", GroupsNoA.ContainsType(GroupTypeB));
+			AITEST_FALSE("After removing group A from AB entity it's still in group A", GroupsNoA.ContainsType(GroupTypeA));
+
+			EntityManager->RemoveEntityFromGroupType(Entities[0], GroupTypeB);
+			const FMassArchetypeHandle ArchetypeNoGroups = EntityManager->GetArchetypeForEntity(Entities[0]);
+			AITEST_EQUAL("The archetype after removing the entity from both groups; and the original archetype, scenario 1", ArchetypeNoGroups, OriginalArchetype);
+		}
+		{
+			// let's do the same in the other order, first remove B then A
+			EntityManager->RemoveEntityFromGroupType(Entities[1], GroupTypeB);
+			const FMassArchetypeHandle ArchetypeGroupNoB = EntityManager->GetArchetypeForEntity(Entities[1]);
+
+			const FArchetypeGroups& GroupsNoB = EntityManager->GetGroupsForArchetype(ArchetypeGroupNoB);
+			AITEST_FALSE("After removing group B from AB entity it's still in group B", GroupsNoB.ContainsType(GroupTypeB));
+			AITEST_TRUE("After removing group B from AB entity it's still in group A", GroupsNoB.ContainsType(GroupTypeA));
+
+			EntityManager->RemoveEntityFromGroupType(Entities[1], GroupTypeA);
+			const FMassArchetypeHandle ArchetypeNoGroups = EntityManager->GetArchetypeForEntity(Entities[1]);
+			AITEST_EQUAL("The archetype after removing the entity from both groups; and the original archetype, scenario 2", ArchetypeNoGroups, OriginalArchetype);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FArchetypeGroup_Remove, "System.Mass.Archetype.Group.Remove");
 
 } // UE::Mass::Test
 
