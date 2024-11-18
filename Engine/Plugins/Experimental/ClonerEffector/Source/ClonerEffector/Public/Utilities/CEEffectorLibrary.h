@@ -7,6 +7,7 @@
 #include "Templates/SubclassOf.h"
 #include "CEEffectorLibrary.generated.h"
 
+class UCEEffectorEffectBase;
 class UCEEffectorExtensionBase;
 class UCEEffectorTypeBase;
 class UCEEffectorModeBase;
@@ -33,9 +34,9 @@ public:
 	static CLONEREFFECTOR_API void GetEffectorTypeClasses(TSet<TSubclassOf<UCEEffectorTypeBase>>& OutTypeClasses);
 
 	/**
-	 * Retrieves all extension classes available for an effector
-	 * @param OutExtensionClasses [Out] Available extension classes
+	 * Retrieves all effect classes available for an effector
+	 * @param OutEffectClasses [Out] Available effect classes
 	 */
 	UFUNCTION(BlueprintCallable, Category="Motion Design|Effector|Utility")
-	static CLONEREFFECTOR_API void GetEffectorExtensionClasses(TSet<TSubclassOf<UCEEffectorExtensionBase>>& OutExtensionClasses);
+	static CLONEREFFECTOR_API void GetEffectorEffectClasses(TSet<TSubclassOf<UCEEffectorEffectBase>>& OutEffectClasses);
 };

@@ -6,6 +6,7 @@
 #include "CEEffectorModeBase.generated.h"
 
 class UCEEffectorComponent;
+class UCEEffectorEffectBase;
 
 /** Represents a behavior for an effector to affect clones in a specific way */
 UCLASS(MinimalAPI, Abstract, BlueprintType, Within=CEEffectorComponent, meta=(Section="Mode", Priority=2))
@@ -29,11 +30,19 @@ public:
 	{
 		return ModeIdentifier;
 	}
+	
+	TSet<TSubclassOf<UCEEffectorEffectBase>> GetSupportedEffects() const;
 
 protected:
 	//~ Begin UCEEffectorExtensionBase
 	virtual void OnExtensionParametersChanged(UCEEffectorComponent* InComponent) override;
 	//~ End UCEEffectorExtensionBase
+
+	/** Override if a specific effect is not supported by this mode */
+	virtual bool IsEffectSupported(TSubclassOf<UCEEffectorEffectBase> InEffectClass) const
+	{
+		return true;
+	}
 
 private:
 	/** Unique identifier to pass it to niagara */

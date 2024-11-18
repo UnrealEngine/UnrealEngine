@@ -4,7 +4,7 @@
 
 #include "Components/DynamicMeshComponent.h"
 #include "Effector/CEEffectorComponent.h"
-#include "Effector/Extensions/CEEffectorForceExtension.h"
+#include "Effector/Effects/CEEffectorForceEffect.h"
 #include "Effector/Modes/CEEffectorNoiseMode.h"
 #include "Effector/Modes/CEEffectorOffsetMode.h"
 #include "Effector/Modes/CEEffectorPushMode.h"
@@ -199,7 +199,7 @@ void ACEEffectorActor::MigrateDeprecatedProperties()
 			PushExtension->SetPushStrength(PushStrength);
 		}
 
-		if (UCEEffectorForceExtension* ForceExtension = EffectorComponent->FindOrAddExtension<UCEEffectorForceExtension>())
+		if (UCEEffectorForceEffect* ForceExtension = EffectorComponent->FindOrAddExtension<UCEEffectorForceEffect>())
 		{
 			ForceExtension->SetForcesEnabled(bAttractionForceEnabled || bGravityForceEnabled || bOrientationForceEnabled || bVortexForceEnabled || bCurlNoiseForceEnabled);
 

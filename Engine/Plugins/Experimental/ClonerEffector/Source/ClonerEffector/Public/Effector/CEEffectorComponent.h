@@ -9,6 +9,7 @@
 #include "CEEffectorComponent.generated.h"
 
 class UCEClonerEffectorExtension;
+class UCEEffectorEffectBase;
 class UCEEffectorExtensionBase;
 class UCEEffectorModeBase;
 class UCEEffectorTypeBase;
@@ -163,13 +164,13 @@ public:
 		return ActiveMode;
 	}
 
-	TConstArrayView<TObjectPtr<UCEEffectorExtensionBase>> GetActiveExtensions() const
+	TConstArrayView<TObjectPtr<UCEEffectorEffectBase>> GetActiveEffects() const
 	{
-		return ActiveExtensions;
+		return ActiveEffects;
 	}
 
 	UFUNCTION(BlueprintPure, Category="Effector")
-	void GetActiveExtensions(TArray<UCEEffectorExtensionBase*>& OutExtensions) const;
+	void GetActiveEffects(TArray<UCEEffectorEffectBase*>& OutEffects) const;
 
 	UFUNCTION(BlueprintCallable, Category="Effector")
 	UCEEffectorExtensionBase* GetExtension(TSubclassOf<UCEEffectorExtensionBase> InExtensionClass) const;
@@ -227,9 +228,9 @@ protected:
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
 	TObjectPtr<UCEEffectorModeBase> ActiveMode;
 
-	/** Active Extensions on this effector */
+	/** Active Effects on this effector */
 	UPROPERTY(Transient, DuplicateTransient, NonTransactional)
-	TArray<TObjectPtr<UCEEffectorExtensionBase>> ActiveExtensions;
+	TArray<TObjectPtr<UCEEffectorEffectBase>> ActiveEffects;
 
 #if WITH_EDITORONLY_DATA
 	/** Visibility of the components visualizer */
@@ -257,7 +258,7 @@ private:
 	void OnEffectorOptionsChanged();
 	void OnTypeNameChanged();
 	void OnModeNameChanged();
-	void OnExtensionsChanged();
+	void OnEffectsChanged();
 
 #if WITH_EDITOR
 	void OnVisualizerOptionsChanged();

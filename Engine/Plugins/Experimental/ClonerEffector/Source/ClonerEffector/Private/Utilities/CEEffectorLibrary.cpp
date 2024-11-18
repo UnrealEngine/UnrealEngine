@@ -3,6 +3,7 @@
 #include "Utilities/CEEffectorLibrary.h"
 
 #include "Containers/Set.h"
+#include "Effector/Effects/CEEffectorEffectBase.h"
 #include "Effector/Modes/CEEffectorModeBase.h"
 #include "Effector/Types/CEEffectorTypeBase.h"
 #include "Subsystems/CEEffectorSubsystem.h"
@@ -33,22 +34,15 @@ void UCEEffectorLibrary::GetEffectorTypeClasses(TSet<TSubclassOf<UCEEffectorType
 	}
 }
 
-void UCEEffectorLibrary::GetEffectorExtensionClasses(TSet<TSubclassOf<UCEEffectorExtensionBase>>& OutExtensionClasses)
+void UCEEffectorLibrary::GetEffectorEffectClasses(TSet<TSubclassOf<UCEEffectorEffectBase>>& OutEffectClasses)
 {
-	OutExtensionClasses.Empty();
+	OutEffectClasses.Empty();
 
 	if (const UCEEffectorSubsystem* EffectorSubsystem = UCEEffectorSubsystem::Get())
 	{
-		for (TSubclassOf<UCEEffectorExtensionBase> ExtensionClass : EffectorSubsystem->GetExtensionClasses<UCEEffectorExtensionBase>())
+		for (TSubclassOf<UCEEffectorExtensionBase> EffectClass : EffectorSubsystem->GetExtensionClasses<UCEEffectorEffectBase>())
 		{
-			if (!ExtensionClass.Get()
-				|| ExtensionClass->IsChildOf<UCEEffectorTypeBase>()
-				|| ExtensionClass->IsChildOf<UCEEffectorModeBase>())
-			{
-				continue;
-			}
-
-			OutExtensionClasses.Add(ExtensionClass);
+			OutEffectClasses.Add(EffectClass.Get());
 		}
 	}
 }

@@ -6,6 +6,7 @@
 #include "DetailWidgetRow.h"
 #include "Effector/CEEffectorComponent.h"
 #include "Effector/CEEffectorExtensionBase.h"
+#include "Effector/Effects/CEEffectorEffectBase.h"
 #include "Effector/Modes/CEEffectorModeBase.h"
 #include "Effector/Types/CEEffectorTypeBase.h"
 #include "IPropertyUtilities.h"
@@ -80,12 +81,12 @@ void FCEEditorEffectorComponentDetailCustomization::CustomizeDetails(IDetailLayo
 			CategoryData.Objects.Add(ActiveMode);
 		}
 
-		for (const TObjectPtr<UCEEffectorExtensionBase>& ActiveExtension : EffectorComponent->GetActiveExtensions())
+		for (const TObjectPtr<UCEEffectorEffectBase>& ActiveEffect : EffectorComponent->GetActiveEffects())
 		{
-			FDetailsCategoryData& CategoryData = CategoryToData.FindOrAdd(ActiveExtension->GetExtensionName());
-			CategoryData.SectionName = ActiveExtension->GetExtensionSection().SectionName;
-			CategoryData.SortOrder = StartSortOrder + ExtensionSortOrderOffset + ActiveExtension->GetExtensionSection().SectionOrder;
-			CategoryData.Objects.Add(ActiveExtension);
+			FDetailsCategoryData& CategoryData = CategoryToData.FindOrAdd(ActiveEffect->GetExtensionName());
+			CategoryData.SectionName = ActiveEffect->GetExtensionSection().SectionName;
+			CategoryData.SortOrder = StartSortOrder + ExtensionSortOrderOffset + ActiveEffect->GetExtensionSection().SectionOrder;
+			CategoryData.Objects.Add(ActiveEffect);
 		}
 	}
 

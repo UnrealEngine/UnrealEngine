@@ -3,20 +3,20 @@
 #pragma once
 
 #include "CEPropertyChangeDispatcher.h"
-#include "Effector/CEEffectorExtensionBase.h"
-#include "CEEffectorDelayExtension.generated.h"
+#include "Effector/Effects/CEEffectorEffectBase.h"
+#include "CEEffectorDelayEffect.generated.h"
 
 class UCEEffectorComponent;
 
 /** Effector delay extension to affect clones after a period of time with a spring effect */
 UCLASS(MinimalAPI, BlueprintType, Within=CEEffectorComponent, meta=(Section="Delay", Priority=3))
-class UCEEffectorDelayExtension : public UCEEffectorExtensionBase
+class UCEEffectorDelayEffect : public UCEEffectorEffectBase
 {
 	GENERATED_BODY()
 
 public:
-	UCEEffectorDelayExtension()
-		: UCEEffectorExtensionBase(
+	UCEEffectorDelayEffect()
+		: UCEEffectorEffectBase(
 			TEXT("Delay")
 		)
 	{}
@@ -73,33 +73,33 @@ protected:
 #endif
 	//~ End UObject
 
-	//~ Begin UCEEffectorExtensionBase
-	virtual void OnExtensionParametersChanged(UCEEffectorComponent* InComponent) override;
-	//~ End UCEEffectorExtensionBase
+	//~ Begin UCEEffectorEffectBase
+	virtual void UpdateEffectChannelData(FCEClonerEffectorChannelData& InChannelData, bool bInEnabled) override;
+	//~ End UCEEffectorEffectBase
 
 	/** Enable time delay for the mode effect */
-	UPROPERTY(EditInstanceOnly, Setter="SetDelayEnabled", Getter="GetDelayEnabled", Category="Delay")
+	UPROPERTY(EditInstanceOnly, Setter="SetDelayEnabled", Getter="GetDelayEnabled", DisplayName="Enabled", Category="Delay")
 	bool bDelayEnabled = false;
 	
 	/** Time delay for the effect to reach its peak */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Delay", meta=(Units=Seconds, ClampMin="0", EditCondition="bDelayEnabled", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Offset Duration", Category="Delay", meta=(Units=Seconds, ClampMin="0", EditCondition="bDelayEnabled", EditConditionHides))
 	float DelayInDuration = 1.f;
 
 	/** Time delay for the effect to go back to its rest state */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Delay", meta=(Units=Seconds, ClampMin="0", EditCondition="bDelayEnabled", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Trail Duration", Category="Delay", meta=(Units=Seconds, ClampMin="0", EditCondition="bDelayEnabled", EditConditionHides))
 	float DelayOutDuration = 1.f;
 
 	/** Frequency of the delayed spring effect */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Delay", meta=(ClampMin="1", EditCondition="bDelayEnabled", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Spring Frequency", Category="Delay", meta=(ClampMin="1", EditCondition="bDelayEnabled", EditConditionHides))
 	float DelaySpringFrequency = 3.f;
 
 	/** Damping or decay of the delayed spring effect */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Delay", meta=(ClampMin="1", EditCondition="bDelayEnabled", EditConditionHides))
+	UPROPERTY(EditInstanceOnly, Setter, Getter, DisplayName="Spring Falloff", Category="Delay", meta=(ClampMin="1", EditCondition="bDelayEnabled", EditConditionHides))
 	float DelaySpringFalloff = 1.f;
 
 private:
 #if WITH_EDITOR
 	/** Used for PECP */
-	static const TCEPropertyChangeDispatcher<UCEEffectorDelayExtension> PropertyChangeDispatcher;
+	static const TCEPropertyChangeDispatcher<UCEEffectorDelayEffect> PropertyChangeDispatcher;
 #endif
 };

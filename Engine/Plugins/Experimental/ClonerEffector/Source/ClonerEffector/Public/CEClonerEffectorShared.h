@@ -163,7 +163,9 @@ enum class ECEClonerEffectorMode : uint8
 	/** Accumulate transform on clones based on their index */
 	Step,
 	/** Culls clones based on a zone */
-	Cull
+	Cull,
+	/** Cancels/reverses all effects */
+	Cancel
 };
 
 /** Enumerates the effector push direction available */

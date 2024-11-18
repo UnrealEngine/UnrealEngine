@@ -3,20 +3,20 @@
 #pragma once
 
 #include "CEPropertyChangeDispatcher.h"
-#include "Effector/CEEffectorExtensionBase.h"
-#include "CEEffectorForceExtension.generated.h"
+#include "Effector/Effects/CEEffectorEffectBase.h"
+#include "CEEffectorForceEffect.generated.h"
 
 class UCEEffectorComponent;
 
 /** Effector supported forces to affect clones */
 UCLASS(MinimalAPI, BlueprintType, Within=CEEffectorComponent, meta=(Section="Forces", Priority=3))
-class UCEEffectorForceExtension : public UCEEffectorExtensionBase
+class UCEEffectorForceEffect : public UCEEffectorEffectBase
 {
 	GENERATED_BODY()
 
 public:
-	UCEEffectorForceExtension()
-		: UCEEffectorExtensionBase(
+	UCEEffectorForceEffect()
+		: UCEEffectorEffectBase(
 			TEXT("Forces")
 		)
 	{}
@@ -218,13 +218,17 @@ protected:
 	//~ End UObject
 
 	//~ Begin UCEEffectorExtensionBase
-	virtual void OnExtensionParametersChanged(UCEEffectorComponent* InComponent) override;
+	virtual void OnExtensionDeactivated() override;
 	//~ End UCEEffectorExtensionBase
+	
+	//~ Begin UCEEffectorEffectBase
+	virtual void UpdateEffectChannelData(FCEClonerEffectorChannelData& InChannelData, bool bInEnabled) override;
+	//~ End UCEEffectorEffectBase
 
 	void OnForceOptionsChanged();
 
 	/** Forces global state */
-	UPROPERTY(EditInstanceOnly, Setter="SetForcesEnabled", Getter="GetForcesEnabled", Category="Force")
+	UPROPERTY(EditInstanceOnly, Setter="SetForcesEnabled", Getter="GetForcesEnabled", DisplayName="Enabled", Category="Force")
 	bool bForcesEnabled = false;
 
 	/** Enable orientation force to allow each clone instance to rotate around its pivot */
@@ -297,6 +301,6 @@ protected:
 private:
 #if WITH_EDITOR
 	/** Used for PECP */
-	static const TCEPropertyChangeDispatcher<UCEEffectorForceExtension> PropertyChangeDispatcher;
+	static const TCEPropertyChangeDispatcher<UCEEffectorForceEffect> PropertyChangeDispatcher;
 #endif
 };

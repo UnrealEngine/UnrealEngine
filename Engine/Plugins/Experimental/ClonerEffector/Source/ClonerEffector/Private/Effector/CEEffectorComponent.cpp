@@ -8,6 +8,7 @@
 #include "Components/DynamicMeshComponent.h"
 #include "Containers/Ticker.h"
 #include "Effector/CEEffectorExtensionBase.h"
+#include "Effector/Effects/CEEffectorEffectBase.h"
 #include "Effector/Modes/CEEffectorModeBase.h"
 #include "Effector/Types/CEEffectorTypeBase.h"
 #include "Engine/Texture2D.h"
@@ -210,9 +211,9 @@ void UCEEffectorComponent::OnClonerUnlinked(UCEClonerEffectorExtension* InCloner
 	ClonerExtensionsWeak.Remove(InCloner);
 }
 
-void UCEEffectorComponent::GetActiveExtensions(TArray<UCEEffectorExtensionBase*>& OutExtensions) const
+void UCEEffectorComponent::GetActiveEffects(TArray<UCEEffectorEffectBase*>& OutEffects) const
 {
-	OutExtensions = ActiveExtensions;
+	OutEffects = ActiveEffects;
 }
 
 UCEEffectorExtensionBase* UCEEffectorComponent::GetExtension(TSubclassOf<UCEEffectorExtensionBase> InExtensionClass) const
@@ -496,11 +497,11 @@ void UCEEffectorComponent::OnEffectorEnabled()
 		ActiveMode->ActivateExtension();
 	}
 
-	for (const TObjectPtr<UCEEffectorExtensionBase>& ActiveExtension : ActiveExtensions)
+	for (const TObjectPtr<UCEEffectorEffectBase>& ActiveEffect : ActiveEffects)
 	{
-		if (ActiveExtension)
+		if (ActiveEffect)
 		{
-			ActiveExtension->ActivateExtension();
+			ActiveEffect->ActivateExtension();
 		}
 	}
 
@@ -521,11 +522,11 @@ void UCEEffectorComponent::OnEffectorDisabled()
 		ActiveMode->DeactivateExtension();
 	}
 
-	for (const TObjectPtr<UCEEffectorExtensionBase>& ActiveExtension : ActiveExtensions)
+	for (const TObjectPtr<UCEEffectorEffectBase>& ActiveEffect : ActiveEffects)
 	{
-		if (ActiveExtension)
+		if (ActiveEffect)
 		{
-			ActiveExtension->DeactivateExtension();
+			ActiveEffect->DeactivateExtension();
 		}
 	}
 
@@ -565,11 +566,8 @@ void UCEEffectorComponent::OnEffectorOptionsChanged()
 	// Update Type
 	OnTypeNameChanged();
 
-	// Update Mode
+	// Update Mode & Effects
 	OnModeNameChanged();
-
-	// Update Extensions
-	OnExtensionsChanged();
 
 #if WITH_EDITOR
 	OnVisualizerOptionsChanged();
@@ -642,47 +640,41 @@ void UCEEffectorComponent::OnModeNameChanged()
 			ActiveMode->UpdateExtensionParameters();
 		}
 	}
+
+	OnEffectsChanged();
 }
 
-void UCEEffectorComponent::OnExtensionsChanged()
+void UCEEffectorComponent::OnEffectsChanged()
 {
-	UCEEffectorSubsystem* Subsystem = UCEEffectorSubsystem::Get();
-
-	if (!Subsystem)
+	if (!ActiveMode)
 	{
 		return;
 	}
 
-	if (ActiveExtensions.IsEmpty())
+	TArray<TObjectPtr<UCEEffectorEffectBase>> RemoveEffects = ActiveEffects;
+	
+	for (const TSubclassOf<UCEEffectorEffectBase>& SupportedEffect : ActiveMode->GetSupportedEffects())
 	{
-		const TArray<FName> ModeNames = GetEffectorModeNames();
-		const TArray<FName> TypeNames = GetEffectorTypeNames();
-
-		for (const FName& ExtensionName : Subsystem->GetExtensionNames<UCEEffectorExtensionBase>())
+		if (UCEEffectorEffectBase* Effect = Cast<UCEEffectorEffectBase>(FindOrAddExtension(SupportedEffect)))
 		{
-			if (ModeNames.Contains(ExtensionName) || TypeNames.Contains(ExtensionName))
+			if (RemoveEffects.Remove(Effect) == 0)
 			{
-				continue;
+				Effect->ActivateExtension();
+
+				ActiveEffects.Add(Effect);
 			}
 
-			if (UCEEffectorExtensionBase* Extension = FindOrAddExtension(ExtensionName))
-			{
-				Extension->ActivateExtension();
-
-				ActiveExtensions.Add(Extension);
-
-				Extension->UpdateExtensionParameters();
-			}
+			Effect->UpdateExtensionParameters();
 		}
 	}
-	else
+
+	for (const TObjectPtr<UCEEffectorEffectBase>& ActiveEffect : RemoveEffects)
 	{
-		for (const TObjectPtr<UCEEffectorExtensionBase>& ActiveExtension : ActiveExtensions)
+		if (IsValid(ActiveEffect))
 		{
-			if (IsValid(ActiveExtension))
-			{
-				ActiveExtension->UpdateExtensionParameters();
-			}
+			ActiveEffect->DeactivateExtension();
+
+			ActiveEffects.Remove(ActiveEffect);
 		}
 	}
 }

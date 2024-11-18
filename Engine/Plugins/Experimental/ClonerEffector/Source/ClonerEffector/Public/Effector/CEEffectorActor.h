@@ -13,7 +13,7 @@ class UDynamicMeshComponent;
 UCLASS(
 	MinimalAPI
 	, BlueprintType
-	, HideCategories=(Rendering,Replication,Collision,HLOD,Physics,Networking,Input,Actor,Cooking,LevelInstance,DataLayers)
+	, HideCategories=(Rendering,Replication,Collision,HLOD,Physics,Networking,Input,Actor,Cooking,LevelInstance,DataLayers,WorldPartition)
 	, DisplayName = "Motion Design Effector Actor")
 class ACEEffectorActor : public AActor
 {
