@@ -106,6 +106,7 @@ void SEditorViewportViewMenu::FillViewMenu(UToolMenu* Menu) const
 	}
 
 	UE::UnrealEd::PopulateViewModesMenu(Menu);
+	UE::UnrealEd::AddExposureSection(Menu, Viewport.Pin());
 }
 
 #undef LOCTEXT_NAMESPACE

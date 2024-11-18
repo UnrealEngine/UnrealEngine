@@ -2090,7 +2090,7 @@ FToolMenuEntry CreateNumericEntry(
 	return NumericEntry;
 }
 
-TSharedRef<SWidget> CreateCameraMenuWidget(const TSharedRef<SEditorViewport>& InViewport)
+TSharedRef<SWidget> CreateCameraMenuWidget(const TSharedRef<SEditorViewport>& InViewport, bool bInShowExposureSettings)
 {
 	// We generate a menu via UToolMenus, so we can use FillShowSubmenu call from both old and new toolbar
 	FName OldShowMenuName = "LevelEditor.OldViewportToolbar.CameraOptions";
@@ -2118,6 +2118,7 @@ TSharedRef<SWidget> CreateCameraMenuWidget(const TSharedRef<SEditorViewport>& In
 			UUnrealEdViewportToolbarContext* const ContextObject =
 				UE::UnrealEd::CreateViewportToolbarDefaultContext(InViewport);
 
+			ContextObject->bExposureSectionLivesInCameraMenu = bInShowExposureSettings;
 			MenuContext.AddObject(ContextObject);
 		}
 	}
@@ -2575,6 +2576,19 @@ FToolMenuEntry CreateAssetViewerProfileSubmenu()
 	);
 }
 
+void AddExposureSection(UToolMenu* InMenu, const TSharedPtr<SEditorViewport>& EditorViewport)
+{
+	const FEditorViewportCommands& BaseViewportCommands = FEditorViewportCommands::Get();
+
+	TSharedRef<SWidget> FixedEV100Menu = EditorViewport->BuildFixedEV100Menu();
+	TSharedPtr<FEditorViewportClient> EditorViewportClient = EditorViewport->GetViewportClient();
+	const bool bIsLevelEditor = EditorViewportClient.IsValid() && EditorViewportClient->IsLevelEditorClient();
+
+	FToolMenuSection& Section = InMenu->AddSection("Exposure", LOCTEXT("ExposureHeader", "Exposure"));
+	Section.AddMenuEntry(bIsLevelEditor ? BaseViewportCommands.ToggleInGameExposure : BaseViewportCommands.ToggleAutoExposure);
+	Section.AddEntry(FToolMenuEntry::InitWidget("FixedEV100", FixedEV100Menu, LOCTEXT("FixedEV100", "EV100")));
+}
+
 void PopulateCameraMenu(UToolMenu* InMenu)
 {
 	UUnrealEdViewportToolbarContext* const EditorViewportContext = InMenu->FindContext<UUnrealEdViewportToolbarContext>();
@@ -2606,22 +2620,13 @@ void PopulateCameraMenu(UToolMenu* InMenu)
 	}
 
 	// Auto Exposure
+	//if (EditorViewportContext->bExposureSectionLivesInCameraMenu)
 	{
 		if (UE::UnrealEd::Private::ViewModesSubmenu::IsMenuSectionAvailable(
 				EditorViewportContext, EHidableViewModeMenuSections::Exposure
 			))
 		{
-			const FEditorViewportCommands& BaseViewportCommands = FEditorViewportCommands::Get();
-
-			TSharedRef<SWidget> FixedEV100Menu = EditorViewport->BuildFixedEV100Menu();
-			TSharedPtr<FEditorViewportClient> EditorViewportClient = EditorViewport->GetViewportClient();
-			const bool bIsLevelEditor = EditorViewportClient.IsValid() && EditorViewportClient->IsLevelEditorClient();
-
-			FToolMenuSection& Section = InMenu->AddSection("Exposure", LOCTEXT("ExposureHeader", "Exposure"));
-			Section.AddMenuEntry(
-				bIsLevelEditor ? BaseViewportCommands.ToggleInGameExposure : BaseViewportCommands.ToggleAutoExposure
-			);
-			Section.AddEntry(FToolMenuEntry::InitWidget("FixedEV100", FixedEV100Menu, LOCTEXT("FixedEV100", "EV100")));
+			AddExposureSection(InMenu, EditorViewport);
 		}
 	}
 }
