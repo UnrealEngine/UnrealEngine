@@ -13,6 +13,7 @@
 #include "TG_AsyncExportTask.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FTSExportTaskDelegate);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FOnTextureGraphExportDone, int, Result);
 
 UCLASS()
 class TEXTUREGRAPH_API UTG_AsyncExportTask : public UTG_AsyncTask
@@ -29,6 +30,7 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "TextureGraph")
 	FTSExportTaskDelegate OnDone;
+	FOnTextureGraphExportDone OnStaticDone;
 
 private:
 

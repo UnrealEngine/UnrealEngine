@@ -267,40 +267,19 @@ FTG_OutputSettings UTG_BlueprintFunctionLibrary::GetSettingsParameterValue(UObje
 	return ParameterValue;
 }
 
-#if 0 /// This requires a lot of additional work. Will attempt after summer break
-TArray<UTextureRenderTarget2D*> UTG_BlueprintFunctionLibrary::RenderTextureGraph(UObject* WorldContextObject, UTextureGraph* InTextureGraph)
+void UTG_BlueprintFunctionLibrary::RenderTextureGraph(UObject* WorldContextObject, UTextureGraphBase* InTextureGraph, FOnTextureGraphRenderDone CompletionDelegate)
 {
-	check(IsInGameThread());
-	TArray<UTextureRenderTarget2D*> Results;
-	UTextureGraph* TextureGraphPtr = (UTextureGraph*)StaticDuplicateObject(InTextureGraph, GetTransientPackage(), NAME_None, ~RF_Standalone, UTextureGraph::StaticClass());
-	FTG_HelperFunctions::InitTargets(TextureGraphPtr);
-
-	JobBatchPtr Batch = FTG_HelperFunctions::InitRenderBatch(TextureGraphPtr);
-	if (!Batch)
-		return Results;
-
-	/// Add to the scheduler
-	TextureGraphEngine::GetScheduler()->AddBatch(Batch);
-
-	std::atomic_bool* bIsMixRendered = new std::atomic_bool(false);
-	Batch->OnDone([=, &bIsMixRendered](JobBatch*) mutable
-	{
-		*bIsMixRendered = true;
-	});
-
-	while (!*bIsMixRendered)
-	{
-		if (!TextureGraphEngine::IsDestroying())
-			TextureGraphEngine::Update(0);
-	}
-
-	delete bIsMixRendered;
-
-	//FTG_HelperFunctions::RenderAsync(TextureGraphPtr);
-	//TextureGraphEngine::GetDeviceManager()->WaitForQueuedTasks(ENamedThreads::GameThread);
-	return Results;
+	UTG_AsyncRenderTask* Task = UTG_AsyncRenderTask::TG_AsyncRenderTask(InTextureGraph);
+	Task->OnStaticDone = CompletionDelegate;
+	Task->Activate();
 }
-#endif 
+
+void UTG_BlueprintFunctionLibrary::ExportTextureGraph(UObject* WorldContextObject, UTextureGraphBase* InTextureGraph, FOnTextureGraphExportDone CompletionDelegate)
+{
+	UTG_AsyncExportTask* Task = UTG_AsyncExportTask::TG_AsyncExportTask(InTextureGraph, true, true, true);
+	Task->OnStaticDone = CompletionDelegate;
+	Task->Activate();
+}
 
 void UTG_BlueprintFunctionLibrary::AddParamWarning(FName ParamName, UObject* ObjectPtr, FString FunctionName)
 {

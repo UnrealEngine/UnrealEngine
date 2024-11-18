@@ -78,6 +78,7 @@ void UTG_AsyncRenderTask::Activate()
 	.then([this](bool bRtResult)
 	{
 		OnDone.Broadcast(OutputRts);
+		OnStaticDone.ExecuteIfBound(OutputRts);
 		bRenderComplete = true;
 
 		UE_LOG(LogTextureGraph, Log, TEXT("UTG_AsyncRenderTask:: OnDone : bShouldDestroyOnRenderComplete %i"), bShouldDestroyOnRenderComplete ? 1 : 0);

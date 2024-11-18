@@ -16,6 +16,19 @@ Job_LoadStaticImageResource::Job_LoadStaticImageResource(UMixInterface* InMix, U
 	Name = FString::Printf(TEXT("T_LoadStaticImageResource_%s"), *InSource->GetAssetUUID());
 }
 
+FString Job_LoadStaticImageResource::GetReferencerName() const
+{
+	if (Source)
+		return Source->GetAssetUUID();
+	return TEXT("Job_LoadStaticImageResource");
+}
+
+void Job_LoadStaticImageResource::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	if (Source)
+		Collector.AddReferencedObject(Source);
+}
+
 cti::continuable<int32> Job_LoadStaticImageResource::PreExecAsync(ENamedThreads::Type execThread, ENamedThreads::Type returnThread)
 {
 	auto JobHash = Job::Hash();

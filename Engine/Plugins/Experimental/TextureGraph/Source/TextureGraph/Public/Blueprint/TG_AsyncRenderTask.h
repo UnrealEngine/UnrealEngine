@@ -15,6 +15,7 @@
 #include "TG_AsyncRenderTask.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTSRenderTaskDelegate, const TArray<UTextureRenderTarget2D*>&, OutputRts);
+DECLARE_DYNAMIC_DELEGATE_OneParam(FOnTextureGraphRenderDone, const TArray<UTextureRenderTarget2D*>&, OutputRts);
 
 UCLASS()
 class TEXTUREGRAPH_API UTG_AsyncRenderTask : public UTG_AsyncTask
@@ -33,6 +34,7 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "TextureGraph")
 	FTSRenderTaskDelegate OnDone;
+	FOnTextureGraphRenderDone OnStaticDone;
 
 private:
 	AsyncBool FinalizeAllOutputBlobs();

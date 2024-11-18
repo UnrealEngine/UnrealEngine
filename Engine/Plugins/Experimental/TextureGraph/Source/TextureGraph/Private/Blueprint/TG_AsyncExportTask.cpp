@@ -57,6 +57,7 @@ void UTG_AsyncExportTask::OnExportDone()
 	TargetExportSettings.ExportPreset.clear();
 	TargetExportSettings.OnDone.Unbind();
 	OnDone.Broadcast();
+	OnStaticDone.ExecuteIfBound(0);
 	TextureGraphPtr->FlushInvalidations();
 	ClearFlags(RF_Standalone);
 	SetReadyToDestroy();

@@ -8,7 +8,12 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "TextureGraph.h"
 #include "TG_OutputSettings.h"
+#include "TG_AsyncRenderTask.h"
+#include "TG_AsyncExportTask.h"
 #include "TG_BlueprintFunctionLibrary.generated.h"
+
+//DECLARE_DYNAMIC_DELEGATE_OneParam(FOnTextureGraphRenderDone, UTextureRenderTarget2D*, Results);
+//DECLARE_DELEGATE_TwoParams(FOnGroomBindingAssetBuildCompleteNative, UGroomBindingAsset*, EGroomBindingAssetBuildResult);
 
 UCLASS( meta=(ScriptName="TextureScreptingLibrary"))
 class UTG_BlueprintFunctionLibrary : public UBlueprintFunctionLibrary
@@ -76,10 +81,12 @@ public:
 	static FTG_OutputSettings GetSettingsParameterValue(UObject* WorldContextObject, UTextureGraph* TextureGraph, FName ParameterName , int& Width, int& Height);
 
 	/** Render the texture graph and return an array of texture render targets. */
-#if 0 /// This requires a lot of additional work. Will attempt after summer break
-	UFUNCTION(BlueprintCallable, Category = "TextureGraph", meta = (Keywords = "SetColorParameterValue", WorldContext = "WorldContextObject"))
-	static TArray<UTextureRenderTarget2D*> RenderTextureGraph(UObject* WorldContextObject, UTextureGraph* InTextureGraph);
-#endif 
+	UFUNCTION(BlueprintCallable, Category = "TextureGraph", meta = (Keywords = "RenderTextureGraph", WorldContext = "WorldContextObject"))
+	static void RenderTextureGraph(UObject* WorldContextObject, UTextureGraphBase* InTextureGraph, FOnTextureGraphRenderDone CompletionDelegate);
+
+	/** Export texture graph. */
+	UFUNCTION(BlueprintCallable, Category = "TextureGraph", meta = (Keywords = "ExportTextureGraph", WorldContext = "WorldContextObject"))
+	static void ExportTextureGraph(UObject* WorldContextObject, UTextureGraphBase* InTextureGraph, FOnTextureGraphExportDone CompletionDelegate);
 
 	static void AddParamWarning(FName ParamName, UObject* ObjectPtr, FString FunctionName);
 	static void AddError(UObject* ObjectPtr, FString FunctionName, FString Error);

@@ -7,13 +7,19 @@
 
 class UStaticImageResource;
 
-class TEXTUREGRAPHENGINE_API Job_LoadStaticImageResource : public Job
+class TEXTUREGRAPHENGINE_API Job_LoadStaticImageResource : public Job, public FGCObject
 {
-	UStaticImageResource*			Source;			/// The source for the static image resource
+	TObjectPtr<UStaticImageResource> Source;			/// The source for the static image resource
 
 public:
 									Job_LoadStaticImageResource(UMixInterface* InMix, UStaticImageResource* InSource, int32 TargetId, UObject* InErrorOwner = nullptr, uint16 Priority = (uint16)E_Priority::kHigh);
 	virtual							~Job_LoadStaticImageResource() override = default;
+
+	//////////////////////////////////////////////////////////////////////////
+	/// FGCObject
+	//////////////////////////////////////////////////////////////////////////
+	virtual void					AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual FString					GetReferencerName() const override;
 
 protected:
 	virtual void					GetDependencies(JobPtrVec& prior, JobPtrVec& after, JobRunInfo runInfo) override { RunInfo = runInfo; Prev.clear(); }
