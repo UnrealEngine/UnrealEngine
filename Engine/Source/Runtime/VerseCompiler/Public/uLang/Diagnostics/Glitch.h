@@ -62,11 +62,12 @@ enum class EDiagnosticSeverity : uint8_t
     v(2016, Warning, WarnSemantic_DeprecatedNonPublicStructField,   "Support for non-public struct fields is deprecated, and will become an error in a future version of Verse.") \
     v(2017, Warning, WarnSemantic_ContainerLookupAlwaysFails,       "This container lookup is unlikely to succeed. (Did you mean to use a different key?)") \
     v(2018, Warning, WarnSemantic_DeprecatedUniqueWithoutAllocates, "") \
+    v(2019, Warning, WarnSemantic_CompatibilityRequirementNewFieldInStruct,"") \
     v(2100, Warning, WarnSystem_CannotReadPackage,                  "Error reading text file") \
     v(2200, Warning, WarnProject_EmptyProject,                      "Project contains no code.") \
     v(2300, Warning, WarnParser_CommentsAreNotContentInStrings,     "Comments will not be considered part of a string literal's contents in a future version of Verse. To preserve this current behaviour, you can wrap your inline comment with curly braces (e.g. `\"ab {<# comment #>} cd\"`).") \
     v(2301, Warning, WarnParser_SpaceBetweenEqualsAndUnary,         "") \
-    v(2302, Warning, WarnSemantic_UnreachableCases,         "") \
+    v(2302, Warning, WarnSemantic_UnreachableCases,                 "") \
     /* Errors (3000+) */ \
     v(3000, Error,   ErrSystem_CannotReadText,                      "Error reading text file") \
     v(3001, Error,   ErrSystem_CannotReadVst,                       "Error reading text file") \
@@ -241,7 +242,7 @@ enum class EDiagnosticSeverity : uint8_t
     v(3644, Error,   ErrSemantic_CompatibilityRequirementAmbiguous, "") \
     v(3645, Error,   ErrSemantic_CompatibilityRequirementType,      "") \
     v(3646, Error,   ErrSemantic_CompatibilityRequirementAccess,    "") \
-    v(3647, Error,   ErrSemantic_CompatibilityRequirementInitialize,"") \
+    v(3647, Error,   ErrSemantic_CompatibilityRequirementNewFieldInStruct,"") \
     v(3648, Error,   ErrSemantic_CompatibilityRequirementValue,     "") \
     v(3649, Error,   ErrSemantic_CompatibilityRequirementFinal,     "") \
     v(3650, Error,   ErrSemantic_OverrideCantChangeAccessLevel,     "An overridden field cannot change the inherited access level") \

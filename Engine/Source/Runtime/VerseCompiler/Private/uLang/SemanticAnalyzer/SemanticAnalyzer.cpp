@@ -1834,6 +1834,13 @@ public:
             EDiagnostic::ErrSemantic_CompatibilityRequirementValue;
     }
 
+    static EDiagnostic GetCompatRequirementNewFieldInStructDiagnostic(EPackageRole PackageRole)
+    {
+        return PackageRole == EPackageRole::PersistenceSoftCompatConstraint ?
+            EDiagnostic::WarnSemantic_CompatibilityRequirementNewFieldInStruct :
+            EDiagnostic::ErrSemantic_CompatibilityRequirementNewFieldInStruct;
+    }
+
     //-------------------------------------------------------------------------------------------------
     void RequireCompatibleType(
         const CDefinition& Definition,
@@ -1853,47 +1860,97 @@ public:
         }
     }
 
-    void AnalyzePersistableCompatConstraints(
-        const CClassDefinition& Class,
-        const CClassDefinition& CompatConstraintClass,
-        EPackageRole CompatConstraintRole)
+    //-------------------------------------------------------------------------------------------------
+    void ReportAndAppendInternalError(const CAstNode& AstNode, CUTF8String Message)
     {
-        if (!CompatConstraintClass.IsPersistable())
+        ULANG_ENSUREF(false, "%s", Message.AsCString());
+        AppendGlitch(AstNode, EDiagnostic::ErrSemantic_Internal, Move(Message));
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    void AnalyzeCompatConstraintsForNewField(const CDefinition& Definition, EPackageRole CompatConstraintRole)
+    {
+        switch (Definition.GetKind())
+        {
+        case CDefinition::EKind::Data:
+        {
+            const CDataDefinition& DataDefinition = Definition.AsChecked<CDataDefinition>();
+            if (!DataDefinition.HasInitializer())
+            {
+                AppendGlitch(
+                    *DataDefinition.GetAstNode(),
+                    GetCompatRequirementValueDiagnostic(CompatConstraintRole),
+                    CUTF8String("%s is a new field in a previously published type, but doesn't have a default value. New fields in previously published types must have a default value.",
+                        GetQualifiedNameString(Definition).AsCString()));
+            }
+            break;
+        }
+        case CDefinition::EKind::Function:
+        {
+            const CFunction& Function = Definition.AsChecked<CFunction>();
+            if (!Function.HasImplementation())
+            {
+                AppendGlitch(
+                    *Function.GetAstNode(),
+                    GetCompatRequirementValueDiagnostic(CompatConstraintRole),
+                    CUTF8String("%s is a new method in a previously published type, but doesn't have an implementation. New methods in previously published types must have an implementation.",
+                        GetQualifiedNameString(Definition).AsCString()
+                    ));
+            }
+            break;
+        }
+        case CDefinition::EKind::Class:
+        case CDefinition::EKind::Enumeration:
+        case CDefinition::EKind::Enumerator:
+        case CDefinition::EKind::Interface:
+        case CDefinition::EKind::Module:
+        case CDefinition::EKind::ModuleAlias:
+        case CDefinition::EKind::TypeAlias:
+        case CDefinition::EKind::TypeVariable:
+        default:
+            ReportAndAppendInternalError(
+                *Definition.GetAstNode(),
+                CUTF8String("Unexpected field %s %s", DefinitionKindAsCString(Definition.GetKind()), GetQualifiedNameString(Definition).AsCString()));
+            break;
+        };
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    void AnalyzeCompatConstraintsForNewFields(
+        const CLogicalScope& Scope,
+        const CLogicalScope& CompatConstraintScope,
+        bool bIsPersistable,
+        bool bIsStruct = false)
+    {
+        EPackageRole CompatConstraintRole = GetConstraintPackageRole(CompatConstraintScope.GetPackage());
+        if (CompatConstraintRole != EPackageRole::GeneralCompatConstraint && !bIsPersistable)
         {
             return;
         }
         TSet<const CDefinition*> ConstrainedDefinitions;
-        for (const CDefinition* CompatConstraintDefinition : CompatConstraintClass.GetDefinitionsOfKind<CDataDefinition>())
+        for (const CDefinition* CompatConstraintDefinition : CompatConstraintScope.GetDefinitions())
         {
-            // `LinkScopeCompatConstraints` errors if the definition cannot be resolved.
             if (const CDefinition* Definition = CompatConstraintDefinition->GetConstrainedDefinition())
             {
-                ConstrainedDefinitions.Insert(uLang::Move(Definition));
+                ConstrainedDefinitions.Insert(Definition);
             }
         }
-        for (const CDataDefinition* Definition : Class.GetDefinitionsOfKind<CDataDefinition>())
+        for (const CDefinition* Definition : Scope.GetDefinitions())
         {
             if (!ConstrainedDefinitions.Contains(Definition))
             {
-                if (CompatConstraintClass.IsStruct())
+                if (bIsStruct)
                 {
                     AppendGlitch(
                         *Definition->GetAstNode(),
-                        GetCompatRequirementValueDiagnostic(CompatConstraintRole),
-                        CUTF8String("Data definitions may not be added to persistable structs.  Data `%s` was added to `%s`.",
-                            Definition->AsNameCString(),
-                            Class.AsCode().AsCString()
-                            ));
+                        GetCompatRequirementNewFieldInStructDiagnostic(CompatConstraintRole),
+                        CUTF8String("%s is a new field in a previously published struct. Fields may not be added to previously published structs.",
+                            GetQualifiedNameString(*Definition).AsCString()
+                        ));
                 }
-                else if (!Definition->HasInitializer())
+                else
                 {
-                    AppendGlitch(
-                        *Definition->GetAstNode(),
-                        GetCompatRequirementValueDiagnostic(CompatConstraintRole),
-                        CUTF8String("Data definitions may not be added to persistable classes if they lack an initializer.  Data `%s` was added to `%s`.",
-                            Definition->AsNameCString(),
-                            Class.AsCode().AsCString()
-                            ));
+                    AnalyzeCompatConstraintsForNewField(*Definition, CompatConstraintRole);
                 }
             }
         }
@@ -1923,6 +1980,7 @@ public:
     void AnalyzeCompatConstraints(const CClassDefinition& Class, const CClassDefinition& CompatConstraintClass)
     {
         AnalyzeCompatConstraintScope(CompatConstraintClass);
+        AnalyzeCompatConstraintsForNewFields(Class, CompatConstraintClass, Class.IsPersistable(), Class.IsStruct());
 
         EPackageRole CompatConstraintRole = GetConstraintPackageRole(CompatConstraintClass);
 
@@ -1950,8 +2008,6 @@ public:
                 GetCompatRequirementValueDiagnostic(CompatConstraintRole),
                 "This definition is a class, but the published definition is a struct. Classes are not backward compatible with structs.");
         }
-
-        AnalyzePersistableCompatConstraints(Class, CompatConstraintClass, CompatConstraintRole);
 
         if (CompatConstraintRole == EPackageRole::GeneralCompatConstraint)
         {
@@ -2140,7 +2196,7 @@ public:
         {
             AppendGlitch(
                 *DataDefinition.GetAstNode(),
-                EDiagnostic::ErrSemantic_CompatibilityRequirementInitialize,
+                EDiagnostic::ErrSemantic_CompatibilityRequirementValue,
                 "This definition doesn't have a default value, but the published definition does. Removing the default value of an instance member is a compatibility breaking change.");
         }
     }
@@ -2251,6 +2307,7 @@ public:
     void AnalyzeCompatConstraints(const CInterface& Interface, const CInterface& CompatConstraintInterface)
     {
         AnalyzeCompatConstraintScope(CompatConstraintInterface);
+        AnalyzeCompatConstraintsForNewFields(Interface, CompatConstraintInterface, Interface.IsPersistable());
 
         // Making a non-unique interface unique is ok, but not vice-versa.
         // TODO: we don't support unique interfaces yet.
