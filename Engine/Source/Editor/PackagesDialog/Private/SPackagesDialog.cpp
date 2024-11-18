@@ -124,7 +124,7 @@ bool FPackageItem::GetTypeNameAndColor(FText& OutName, FColor& OutColor) const
 		FAssetData AssetData(ObjectPtr);
 		OutName = FText::FromString(AssetData.AssetClassPath.ToString());
 
-		if (!IsValidChecked(ObjectPtr))
+		if (!IsValidChecked(ObjectPtr) || UPackage::IsEmptyPackage(GetPackage()))
 		{
 			OutColor = FColor::Red;
 		}
