@@ -14,13 +14,18 @@ void UMoverTrajectoryPredictor::Predict_Implementation(FPoseSearchQueryTrajector
 		return;
 	}
 
+	Predict_Static(*MoverComponent, InOutTrajectory, NumPredictionSamples, SecondsPerPredictionSample, NumHistorySamples);
+}
+
+void UMoverTrajectoryPredictor::Predict_Static(UMoverComponent& MoverComponent, FPoseSearchQueryTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples)
+{
 	FMoverPredictTrajectoryParams PredictParams;
 	PredictParams.NumPredictionSamples = NumPredictionSamples;
 	PredictParams.SecondsPerSample = SecondsPerPredictionSample;
 	PredictParams.bUseVisualComponentRoot = true;
 	PredictParams.bDisableGravity = true;
 
-	TArray<FTrajectorySampleInfo> MoverPredictionSamples = MoverComponent->GetPredictedTrajectory(PredictParams);
+	TArray<FTrajectorySampleInfo> MoverPredictionSamples = MoverComponent.GetPredictedTrajectory(PredictParams);
 
 	if (InOutTrajectory.Samples.Num() < (NumHistorySamples + MoverPredictionSamples.Num()))
 	{
@@ -67,7 +72,12 @@ void UMoverTrajectoryPredictor::GetCurrentState_Implementation(FVector& OutPosit
 		return;
 	}
 
-	const USceneComponent* VisualComp = MoverComponent->GetPrimaryVisualComponent();
+	GetCurrentState_Static(*MoverComponent, OutPosition, OutFacing, OutVelocity);
+}
+
+void UMoverTrajectoryPredictor::GetCurrentState_Static(UMoverComponent& MoverComponent, FVector& OutPosition, FQuat& OutFacing, FVector& OutVelocity)
+{
+	const USceneComponent* VisualComp = MoverComponent.GetPrimaryVisualComponent();
 
 	if (VisualComp)
 	{
@@ -75,7 +85,7 @@ void UMoverTrajectoryPredictor::GetCurrentState_Implementation(FVector& OutPosit
 	}
 	else
 	{
-		OutPosition = MoverComponent->GetUpdatedComponentTransform().GetLocation();
+		OutPosition = MoverComponent.GetUpdatedComponentTransform().GetLocation();
 	}
 
 	const bool bOrientRotationToMovement = true;
@@ -88,7 +98,7 @@ void UMoverTrajectoryPredictor::GetCurrentState_Implementation(FVector& OutPosit
 		}
 		else
 		{
-			OutFacing = MoverComponent->GetUpdatedComponentTransform().GetRotation();
+			OutFacing = MoverComponent.GetUpdatedComponentTransform().GetRotation();
 		}
 	}
 	else
@@ -97,7 +107,7 @@ void UMoverTrajectoryPredictor::GetCurrentState_Implementation(FVector& OutPosit
 		//OutFacing = FQuat::MakeFromRotator(FRotator(0, TrajectoryDataState.DesiredControllerYawLastUpdate, 0)) * TrajectoryDataDerived.MeshCompRelativeRotation;
 	}
 
-	OutVelocity = MoverComponent->GetVelocity();
+	OutVelocity = MoverComponent.GetVelocity();
 }
 
 

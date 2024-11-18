@@ -72956,6 +72956,7 @@
     <File Name="Engine/Plugins/Experimental/MetaHuman/MetaHumanSDK/Resources/Icon128.png" Hash="fca2ff58d0413b7f902c044f91a842396be51dc5" />
     <File Name="Engine/Plugins/Experimental/MotoSynth/Resources/Icon128.png" Hash="5b819ef687acf0afe7a80ba4e8f8420e45cedcfa" />
     <File Name="Engine/Plugins/Experimental/Mover/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
+    <File Name="Engine/Plugins/Experimental/MoverAnimNext/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Experimental/MoverExamples/Content/Characters/Mannequins/Animations/ABP_Manny.uasset" Hash="5226f81eb9a04e20094813e1df86add8fd59c108" />
     <File Name="Engine/Plugins/Experimental/MoverExamples/Content/Characters/Mannequins/Animations/ABP_MannyExtended.uasset" Hash="5c845bbb78f000e8db2b0d979baa4d2e8ab57695" />
     <File Name="Engine/Plugins/Experimental/MoverExamples/Content/Characters/Mannequins/Animations/Manny/BS_MM_CrouchStrafe.uasset" Hash="ead2312fd1c10711ecfe115ce92d5fd29e6a98cd" />
