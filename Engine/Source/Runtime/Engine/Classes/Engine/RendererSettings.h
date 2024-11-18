@@ -1204,8 +1204,8 @@ class URendererSettings : public UDeveloperSettings
 	"Enable Substrate opaque material rough refractions effect from top layers over layers below."
 	*/
 	UPROPERTY(config, EditAnywhere, Category = Substrate, meta = (
-		ConsoleVariable = "r.Substrate.OpaqueMaterialRoughRefraction", DisplayName = "Substrate opaque material rough refraction",
-		ToolTip = "Enable Substrate opaque material rough refractions effect from top layers over layers below.",
+		ConsoleVariable = "r.Substrate.OpaqueMaterialRoughRefraction", DisplayName = "Substrate opaque material rough refraction (Experimental)",
+		ToolTip = "Enable Substrate opaque material rough refractions effect from top layers over layers below. (Experimental for now since this is not a path validated in production)",
 		ConfigRestartRequired = true))
 		uint32 SubstrateOpaqueMaterialRoughRefraction : 1;
 		

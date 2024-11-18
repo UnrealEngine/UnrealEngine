@@ -1826,7 +1826,7 @@ static TAutoConsoleVariable<int32> CVarSubstrateBackCompatibility(
 static TAutoConsoleVariable<int32> CVarSubstrateOpaqueMaterialRoughRefraction(
 	TEXT("r.Substrate.OpaqueMaterialRoughRefraction"),
 	0,
-	TEXT("Enable Substrate opaque material rough refractions effect from top layers over layers below."),
+	TEXT("Enable Substrate opaque material rough refractions effect from top layers over layers below. (Experimental for now since this is not a path validated in production)"),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<int32> CVarSubstrateSheenQuality(
