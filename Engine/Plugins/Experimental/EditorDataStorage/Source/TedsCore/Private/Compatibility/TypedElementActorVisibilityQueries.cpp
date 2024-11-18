@@ -1,6 +1,4 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#pragma once
-
 #include "Compatibility/TypedElementActorVisibilityQueries.h"
 
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
