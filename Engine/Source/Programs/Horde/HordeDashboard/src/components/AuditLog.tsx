@@ -65,6 +65,7 @@ class AuditLogHandler {
 
       this.agentId = undefined;
       this.issueId = undefined;
+      this.deviceId = undefined;
       this.templateAudit = undefined;
 
       this.timeSelectKey = "time_live_tail";
@@ -116,6 +117,21 @@ class AuditLogHandler {
       this.update();
    }
 
+   setDevice(deviceId?: string) {
+
+      if (!deviceId) {
+         this.clear();
+         return;
+      }
+
+      if (this.deviceId === deviceId) {
+         return;
+      }
+
+      this.deviceId = deviceId;
+      this.update();
+   }
+
    setTemplateAudit(templateAudit?: TemplateAudit) {
 
       if (!templateAudit) {
@@ -131,13 +147,16 @@ class AuditLogHandler {
       this.update();
    }
 
-
    get isAgentLog(): boolean {
       return !!this.agentId;
    }
 
    get isIssueLog(): boolean {
       return !!this.issueId;
+   }
+
+   get isDeviceLog(): boolean {
+      return !!this.deviceId;
    }
 
    get isTemplateAuditLog(): boolean {
@@ -163,7 +182,7 @@ class AuditLogHandler {
          this.canceled.add(i);
       }
 
-      if (!this.agentId && !this.issueId && !this.templateAudit) {
+      if (!this.agentId && !this.issueId && !this.templateAudit && !this.deviceId) {
          return;
       }
 
@@ -185,6 +204,8 @@ class AuditLogHandler {
                // live tail of the last 4 days
                // We need to optimize the agent history endpoint, this was an attempt to limit results though doesn't work 
                minTime = undefined; //new Date(new Date().valueOf() - (60 * 24 * 4 * 60000));
+            } else if (this.deviceId) {
+               minTime = undefined;
             } else if (this.templateAudit) {
                minTime = undefined;
             }
@@ -196,6 +217,10 @@ class AuditLogHandler {
 
          if (this.agentId) {
             entries = await backend.getAgentHistory(this.agentId, { minTime: minTime?.toISOString(), maxTime: maxTime?.toISOString(), count: 8192 * 2 });
+         }
+
+         if (this.deviceId) {
+            entries = await backend.getDeviceHistory(this.deviceId, { minTime: minTime?.toISOString(), maxTime: maxTime?.toISOString(), count: 8192 * 2 });
          }
 
          if (this.issueId) {
@@ -272,6 +297,7 @@ class AuditLogHandler {
 
    agentId?: string;
    issueId?: string;
+   deviceId?: string;
    templateAudit?: TemplateAudit;
 
    timeSelectKey?: string;
@@ -343,7 +369,7 @@ const timeSelections: TimeSelection[] = [
 
 const selection = new Selection({ selectionMode: SelectionMode.multiple });
 
-export const AuditLogPanel: React.FC<{ agentId?: string, issueId?: string, templateAudit?: TemplateAudit }> = observer(({ agentId, issueId, templateAudit }) => {
+export const AuditLogPanel: React.FC<{ agentId?: string, deviceId?: string, issueId?: string, templateAudit?: TemplateAudit }> = observer(({ agentId, deviceId, issueId, templateAudit }) => {
 
    const windowSize = useWindowSize();
    const [showDatePicker, setShowDatePicker] = useState(false);
@@ -371,6 +397,10 @@ export const AuditLogPanel: React.FC<{ agentId?: string, issueId?: string, templ
       handler.setAgent(agentId);
    }
 
+   if (deviceId && handler.deviceId !== deviceId) {
+      handler.setDevice(deviceId);
+   }
+
    if (issueId && handler.issueId !== issueId) {
       handler.setIssue(issueId);
    }
@@ -379,7 +409,7 @@ export const AuditLogPanel: React.FC<{ agentId?: string, issueId?: string, templ
       handler.setTemplateAudit(templateAudit);
    }
 
-   if (!agentId && !issueId && !templateAudit) {
+   if (!agentId && !deviceId && !issueId && !templateAudit) {
       return null;
    }
 
@@ -461,8 +491,21 @@ export const AuditLogPanel: React.FC<{ agentId?: string, issueId?: string, templ
             link: `/agents?agentId=${encodeURIComponent(agentId)}`
          }
       ];
-
    }
+
+   if (deviceId) {
+      crumbItems = [
+         {
+            text: `Devices`,
+            link: '/devices'
+         },
+         {
+            text: `Device Audit - ${deviceId.toUpperCase()}`,
+            link: `/devices?deviceId=${encodeURIComponent(deviceId)}`
+         }
+      ];
+   }
+
 
    if (issueId) {
       crumbItems = [
@@ -530,7 +573,7 @@ export const AuditLogPanel: React.FC<{ agentId?: string, issueId?: string, templ
 
    return <Stack>
       <Breadcrumbs items={crumbItems} />
-      <Stack tokens={{ childrenGap: 12 }} style={{backgroundColor: modeColors.background}}>
+      <Stack tokens={{ childrenGap: 12 }} style={{ backgroundColor: modeColors.background }}>
          <Stack horizontal>
             <div key={`windowsize_logview1_${windowSize.width}_${windowSize.height}`} style={{ width: vw / 2 - (1440 / 2) - 990, flexShrink: 0, backgroundColor: modeColors.background }} />
             <Stack tokens={{ childrenGap: 0 }} styles={{ root: { backgroundColor: modeColors.background, margin: "auto", paddingTop: 12, paddingRight: 10 } }}>
@@ -622,7 +665,6 @@ export const AuditLogPanel: React.FC<{ agentId?: string, issueId?: string, templ
                         </Stack>
                      </Stack>
                   </Stack>
-
                </Stack>
             </Stack>
          </Stack>
@@ -657,7 +699,6 @@ export const AuditLogPanel: React.FC<{ agentId?: string, issueId?: string, templ
                </FocusZone>
             </Stack>
          </Stack>
-
       </Stack>
    </Stack>
 
@@ -667,7 +708,7 @@ export const AuditLogView: React.FC = () => {
 
    const { hordeClasses } = getHordeStyling();
 
-   const { agentId, issueId, streamId, templateId } = useParams<{ agentId: string, issueId: string, streamId: string, templateId: string }>();
+   const { agentId, deviceId, issueId, streamId, templateId } = useParams<{ agentId: string, deviceId: string, issueId: string, streamId: string, templateId: string }>();
 
    let templateAudit: TemplateAudit | undefined;
    if (!!streamId && !!templateId) {
@@ -681,6 +722,7 @@ export const AuditLogView: React.FC = () => {
       <TopNav />
       <Stack>
          {!!agentId && <AuditLogPanel agentId={agentId} />}
+         {!!deviceId && <AuditLogPanel deviceId={deviceId} />}
          {!!issueId && <AuditLogPanel issueId={issueId} />}
          {!!templateAudit && <AuditLogPanel templateAudit={templateAudit} />}
       </Stack>
@@ -696,6 +738,7 @@ export const AuditLogView: React.FC = () => {
 enum AuditLogType {
    Unknown,
    Agent,
+   Device,
    Issue,
    Template
 }
@@ -729,6 +772,10 @@ class AuditLine {
 
       if (logType === AuditLogType.Template) {
          instance = new TemplateAuditLine(logType, entry);
+      }
+
+      if (logType === AuditLogType.Device) {
+         instance = new DeviceAuditLine(logType, entry);
       }
 
       if (instance) {
@@ -969,6 +1016,10 @@ class TemplateAuditLine extends AuditLine {
 
 }
 
+class DeviceAuditLine extends AuditLine {
+
+}
+
 // Line Rendering -------------------------------------------------------------------------------------------------------------------
 
 
@@ -986,6 +1037,10 @@ const renderAuditEntry = (entry: AuditLogEntry, search?: string) => {
 
    if (handler.isTemplateAuditLog) {
       type = AuditLogType.Template;
+   }
+
+   if (handler.isDeviceLog) {
+      type = AuditLogType.Device;
    }
 
    if (type === AuditLogType.Unknown) {

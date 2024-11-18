@@ -2,7 +2,7 @@ import { DefaultButton, DetailsList, DetailsRow, IColumn, IconButton, IDetailsLi
 import { observer } from "mobx-react-lite";
 import moment from "moment";
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import backend from "../backend";
 import { DeviceStatus, DeviceTelemetryQuery, GetDeviceResponse, GetDeviceTelemetryResponse, GetDeviceUtilizationResponse, GetTelemetryInfoResponse, JobData } from "../backend/Api";
 import dashboard, { StatusColor } from "../backend/Dashboard";
@@ -43,6 +43,7 @@ export const DeviceInfoModal: React.FC<{ handler: DeviceHandler, deviceIn?: GetD
    }
 
    const [jobState, setJobState] = useState<{ items: JobItem[], telemetryItems: JobTelemetryItem[], querying: boolean, queried: boolean, modifiedByUser?: string }>({ items: [], telemetryItems: [], querying: true, queried: false });
+   const navigate = useNavigate();
 
    if (!deviceIn) {
       return null;
@@ -249,7 +250,9 @@ export const DeviceInfoModal: React.FC<{ handler: DeviceHandler, deviceIn?: GetD
       return <Stack />;
    }
 
-   let failureRate = jobState.telemetryItems.length == 0? 0 : Math.floor(jobState.telemetryItems.filter(item => !!item.job.problemTimeUtc).length / jobState.telemetryItems.length * 100);
+   let failureRate = jobState.telemetryItems.length == 0 ? 0 : Math.floor(jobState.telemetryItems.filter(item => !!item.job.problemTimeUtc).length / jobState.telemetryItems.length * 100);
+   
+
 
    return (<Modal isOpen={true} styles={{ main: { padding: 8, width: 1140, height: '800px', backgroundColor: '#FFFFFF' } }} className={hordeClasses.modal} onDismiss={() => { onClose() }}>
       <Stack styles={{ root: { paddingTop: 8, paddingLeft: 24, paddingRight: 12, paddingBottom: 8 } }}>
@@ -293,7 +296,7 @@ export const DeviceInfoModal: React.FC<{ handler: DeviceHandler, deviceIn?: GetD
                            <PrimaryButton text="Edit" onClick={() => { onEdit(deviceIn) }} />
                         </Stack>
                         <Stack style={{ paddingTop: 8, paddingRight: 24 }}>
-                           <DefaultButton text="Close" onClick={() => { onClose() }} />
+                           <DefaultButton text="Audit" onClick={() => { navigate(`/audit/device/${deviceIn.id}`) }} />
                         </Stack>
                      </Stack>
                   </Stack>
