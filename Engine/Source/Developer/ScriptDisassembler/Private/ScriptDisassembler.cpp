@@ -517,8 +517,15 @@ void FKismetBytecodeDisassembler::ProcessCommon(int32& ScriptIndex, EExprToken O
 
 			FProperty* Prop = ReadPointer<FProperty>(ScriptIndex);
 
-			Ar.Logf(TEXT("%s Member named %s @ offset %d"), *Indents, *(Prop->GetName()), 
-				Prop->GetOffset_ForDebug()); // although that isn't a UFunction, we are not going to indirect the props of a struct, so this should be fine
+			if (!Prop) // Try to continue even if the code is broken
+			{
+				Ar.Logf(TEXT("%s Member named <NULL> @ offset <UNKNOWN>"), *Indents);
+			}
+			else
+			{
+				Ar.Logf(TEXT("%s Member named %s @ offset %d"), *Indents, *(Prop->GetName()),
+					Prop->GetOffset_ForDebug()); // although that isn't a UFunction, we are not going to indirect the props of a struct, so this should be fine
+			}
 
 			Ar.Logf(TEXT("%s Expression to struct:"), *Indents);
 			SerializeExpr( ScriptIndex );

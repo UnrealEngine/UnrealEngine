@@ -73,7 +73,7 @@ public:
         CClass* Superclass = nullptr,
         TArray<CInterface*>&& SuperInterfaces = {},
         EStructOrClass = EStructOrClass::Class,
-        SEffectSet ConstructorEffects = EffectSets::ClassDefault);
+        SEffectSet ConstructorEffects = EffectSets::ClassAndInterfaceDefault);
 
     // Construct a positive class instantiation
     CClass(

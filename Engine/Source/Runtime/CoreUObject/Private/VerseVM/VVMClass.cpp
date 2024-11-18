@@ -255,7 +255,8 @@ VClass::VClass(FAllocationContext Context, VPackage* InScope, VArray* InAttribut
 		{
 			CreateShapeForUStruct(Context,
 				[this, InImportStruct](VConstructor::VEntry& Entry, int32 Index) {
-					FName UePropName = Verse::Names::VersePropToUEFName(Entry.Name.Get()->AsString());
+					FString PropName = Entry.Name.Get()->AsString();
+					FName UePropName = Verse::Names::VersePropToUEFName(PropName, PropName);
 					FProperty* FieldProperty = InImportStruct->FindPropertyByName(UePropName);
 					check(FieldProperty); // should have been verified at script compile time
 					return FieldProperty;

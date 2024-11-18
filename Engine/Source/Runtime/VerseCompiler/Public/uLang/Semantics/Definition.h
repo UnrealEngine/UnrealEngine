@@ -305,6 +305,7 @@ private:
 };
 
 VERSECOMPILER_API CUTF8String GetQualifiedNameString(const CDefinition& Definition);
+VERSECOMPILER_API CUTF8String GetCrcNameString(const CDefinition& Definition);
 VERSECOMPILER_API const char* DefinitionKindAsCString(CDefinition::EKind Kind);
 
 template<typename TDefinition>

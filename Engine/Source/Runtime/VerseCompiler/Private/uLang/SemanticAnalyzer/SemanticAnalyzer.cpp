@@ -1064,8 +1064,9 @@ public:
                 EDiagnostic::ErrSemantic_IncorrectOverride,
                 CUTF8String(
                     Function.GetOverriddenDefinition()
-                    ? "This function overrides a superclass function but has no <override> attribute"
-                    : "This function does not override a function but has an <override> attribute"));
+                    ? "Function %s overrides a superclass function but has no <override> attribute"
+                    : "Function %s does not override a function but has an <override> attribute",
+                    GetQualifiedNameString(Function).AsCString()));
             return false;
         }
 
@@ -1506,7 +1507,8 @@ public:
                 *Function->GetAstNode(),
                 EDiagnostic::ErrSemantic_AmbiguousDefinition,
                 CUTF8String(
-                    "This function must have a distinct domain from these other functions with the same name:%s",
+                    "Function %s must have a distinct domain from these other functions with the same name:%s",
+                    GetQualifiedNameString(*Function).AsCString(),
                     FormatOverloadList(IndistinctDomainFunctions).AsCString()));
         }
         else if (OverriddenFunctionCandidates.Num() > 1)
@@ -1516,7 +1518,8 @@ public:
                 *Function->GetAstNode(),
                 EDiagnostic::ErrSemantic_AmbiguousOverride,
                 CUTF8String(
-                    "This function override is ambiguous. Could be any of:%s",
+                    "Function %s override is ambiguous. Could be any of:%s",
+                    GetQualifiedNameString(*Function).AsCString(),
                     FormatOverloadList(OverriddenFunctionCandidates).AsCString()));
         }
         else if (OverriddenFunctionCandidates.Num() == 1)
@@ -1543,6 +1546,92 @@ public:
     }
 
     //-------------------------------------------------------------------------------------------------
+    void LinkDataDefinitionOverride(CDataDefinition* DataDefinition, const CTypeBase* DefinitionType, SmallDefinitionArray&& OverriddenDefinitions)
+    {
+        // If there are multiple inherited definitions with the same name, verify that this definition
+        // overrides exactly one of them, and is a compatible subtype with the base definition.
+        TArrayG<const CDefinition*, TInlineElementAllocator<4>>     OverriddenNonDataDefinitions;
+        TArrayG<const CDataDefinition*, TInlineElementAllocator<4>> OverriddenCandidates;
+        TArrayG<const CDataDefinition*, TInlineElementAllocator<4>> IncorrectDomainCandidates;
+        for (CDefinition* OverriddenDefinition : OverriddenDefinitions)
+        {
+            CDataDefinition* OverriddenCandidate = OverriddenDefinition->AsNullable<CDataDefinition>();
+            if (!OverriddenCandidate)
+            {
+                OverriddenNonDataDefinitions.Add(OverriddenDefinition);
+            }
+            else
+            {
+                // If this member's type is a subtype of the overridden member's type, then it's
+                // a valid override.
+                const CTypeBase* OverriddenCandidateType = OverriddenCandidate->GetType();
+
+                if ((OverriddenCandidateType != nullptr) && IsSubtype(DefinitionType, OverriddenCandidateType))
+                {
+                    OverriddenCandidates.Add(OverriddenCandidate);
+                }
+                else
+                {
+                    IncorrectDomainCandidates.Add(OverriddenCandidate);
+                }
+            }
+        }
+
+        if (OverriddenNonDataDefinitions.Num())
+        {
+            // Produce an error if this data definition shadows some non-data definition.
+            AppendGlitch(
+                *DataDefinition->GetAstNode(),
+                EDiagnostic::ErrSemantic_OverrideSignatureMismatch,
+                CUTF8String(
+                    "This data definition overrides non-data definition%s: %s",
+                    OverriddenNonDataDefinitions.Num() == 1 ? "" : "s",
+                    FormatDefinitionList(OverriddenNonDataDefinitions, "and ").AsCString()));
+        }
+        else if (IncorrectDomainCandidates.Num())
+        {
+            // Produce an error if this data member's domain isn't a subtype of what it tried to override.
+            AppendGlitch(
+                *DataDefinition->GetAstNode(),
+                EDiagnostic::ErrSemantic_OverrideSignatureMismatch,
+                CUTF8String(
+                    "This overriding data definition must be a subtype of the definition it tried to override: %s",
+                    FormatDefinitionList(IncorrectDomainCandidates).AsCString()));
+        }
+        else if (OverriddenCandidates.Num() > 1)
+        {
+            // Produce an error if we somehow found multiple base definitions.
+            AppendGlitch(
+                *DataDefinition->GetAstNode(),
+                EDiagnostic::ErrSemantic_AmbiguousOverride,
+                CUTF8String(
+                    "This data member override is ambiguous. Could be any of:%s",
+                    FormatDefinitionList(OverriddenCandidates).AsCString()));
+        }
+        else if (OverriddenCandidates.Num() == 1)
+        {
+            // Link to the definition it overrides.
+            DataDefinition->SetOverriddenDefinition(*OverriddenCandidates[0]);
+        }
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    void LinkDataDefinitionOverride(const CInterface* Interface, CDataDefinition* DataDefinition)
+    {   // Find any inherited definitions this definition might be overriding.
+        ULANG_ASSERTF(!DataDefinition->GetOverriddenDefinition(), "CDataDefinition::_OverriddenDefinition shouldn't be initialized yet.");
+
+        const CTypeBase* DefinitionType = DataDefinition->GetType();
+
+        // if the definition doesn't have a type, it can't be an override
+        if (DefinitionType != nullptr)
+        {
+            SQualifier DataDefinitionQualifier = SQualifier::Unknown(); // TODO: should pass in DataDefinition->_Qualifier.
+            SmallDefinitionArray OverriddenDefinitions = Interface->FindInstanceMember(DataDefinition->GetName(), EMemberOrigin::Inherited, DataDefinitionQualifier, Interface->GetPackage());
+            LinkDataDefinitionOverride(DataDefinition, DefinitionType, Move(OverriddenDefinitions));
+        }
+    }
+
+    //-------------------------------------------------------------------------------------------------
     void LinkDataDefinitionOverride(const CClass* Class, CDataDefinition* DataDefinition)
     {
         // Find any inherited definitions this definition might be overriding.
@@ -1555,72 +1644,7 @@ public:
         {
             SQualifier DataDefinitionQualifier = SQualifier::Unknown(); // TODO: should pass in DataDefinition->_Qualifier.
             SmallDefinitionArray OverriddenDefinitions = Class->FindInstanceMember(DataDefinition->GetName(), EMemberOrigin::Inherited, DataDefinitionQualifier, Class->GetPackage());
-
-            // If there are multiple inherited definitions with the same name, verify that this definition
-            // overrides exactly one of them, and is a compatible subtype with the base definition.
-            TArrayG<const CDefinition*, TInlineElementAllocator<4>>     OverriddenNonDataDefinitions;
-            TArrayG<const CDataDefinition*, TInlineElementAllocator<4>> OverriddenCandidates;
-            TArrayG<const CDataDefinition*, TInlineElementAllocator<4>> IncorrectDomainCandidates;
-            for (CDefinition* OverriddenDefinition : OverriddenDefinitions)
-            {
-                CDataDefinition* OverriddenCandidate = OverriddenDefinition->AsNullable<CDataDefinition>(); 
-                if (!OverriddenCandidate)
-                {
-                    OverriddenNonDataDefinitions.Add(OverriddenDefinition);
-                }
-                else
-                {
-                    // If this member's type is a subtype of the overridden member's type, then it's
-                    // a valid override.
-                    const CTypeBase* OverriddenCandidateType = OverriddenCandidate->GetType();
-
-                    if ((OverriddenCandidateType != nullptr) && IsSubtype(DefinitionType, OverriddenCandidateType))
-                    {
-                        OverriddenCandidates.Add(OverriddenCandidate);
-                    }
-                    else
-                    {
-                        IncorrectDomainCandidates.Add(OverriddenCandidate);
-                    }
-                }
-            }
-
-            if (OverriddenNonDataDefinitions.Num())
-            {
-                // Produce an error if this data definition shadows some non-data definition.
-                AppendGlitch(
-                    *DataDefinition->GetAstNode(),
-                    EDiagnostic::ErrSemantic_OverrideSignatureMismatch,
-                    CUTF8String(
-                        "This data definition overrides non-data definition%s: %s",
-                        OverriddenNonDataDefinitions.Num() == 1 ? "" : "s",
-                        FormatDefinitionList(OverriddenNonDataDefinitions, "and ").AsCString()));
-            }
-            else if (IncorrectDomainCandidates.Num())
-            {
-                // Produce an error if this data member's domain isn't a subtype of what it tried to override.
-                AppendGlitch(
-                    *DataDefinition->GetAstNode(),
-                    EDiagnostic::ErrSemantic_OverrideSignatureMismatch,
-                    CUTF8String(
-                        "This overriding data definition must be a subtype of the definition it tried to override: %s",
-                        FormatDefinitionList(IncorrectDomainCandidates).AsCString()));
-            }
-            else if (OverriddenCandidates.Num() > 1)
-            {
-                // Produce an error if we somehow found multiple base definitions.
-                AppendGlitch(
-                    *DataDefinition->GetAstNode(),
-                    EDiagnostic::ErrSemantic_AmbiguousOverride,
-                    CUTF8String(
-                        "This data member override is ambiguous. Could be any of:%s",
-                        FormatDefinitionList(OverriddenCandidates).AsCString()));
-            }
-            else if (OverriddenCandidates.Num() == 1)
-            {
-                // Link to the definition it overrides.
-                DataDefinition->SetOverriddenDefinition(*OverriddenCandidates[0]);
-            }
+            LinkDataDefinitionOverride(DataDefinition, DefinitionType, Move(OverriddenDefinitions));
         }
     }
     
@@ -1677,6 +1701,10 @@ public:
             for (CFunction* Function : Interface->GetDefinitionsOfKind<CFunction>())
             {
                 LinkFunctionOverride(Function);
+            }
+            for (CDataDefinition* DataDefinition : Interface->GetDefinitionsOfKind<CDataDefinition>())
+            {
+                LinkDataDefinitionOverride(Interface, DataDefinition);
             }
             for (const CInterface* InstInterface : Interface->_InstantiatedInterfaces)
             {
@@ -3973,7 +4001,7 @@ private:
         TArray<SAttribute> DefAttributes = Move(ExprArgs.MacroCallDefinitionContext->_DefAttributes);
 
         // Determine the class's effects.
-        Class->_ConstructorEffects = GetEffectsFromAttributes(*MacroCallAst.Name(), EffectSets::ClassDefault);
+        Class->_ConstructorEffects = GetEffectsFromAttributes(*MacroCallAst.Name(), EffectSets::ClassAndInterfaceDefault);
 
         // Don't allow any class to have the converges effect.
         if (!Class->_ConstructorEffects[EEffect::diverges])
@@ -4662,16 +4690,24 @@ private:
                                     OverriddenMember->_EnclosingScope.GetScopeName().AsCString()));
                         }
 
-                        // glitch if the data member is overriding a data member that has custom accessors
-                        if (auto Overridden = OverriddenMember->AsNullable<CDataDefinition>();
-                            Overridden && Overridden->_OptionalAccessors)
+                        if (auto Overridden = OverriddenMember->AsNullable<CDataDefinition>())
                         {
-                            AppendGlitch(
-                                *DataMember->GetAstNode(),
-                                EDiagnostic::ErrSemantic_IncorrectOverride,
-                                CUTF8String("Data member `%s` cannot be overridden because it has the <getter(...)> and <setter(...)> attributes.",
-                                            GetQualifiedNameString(*DataMember).AsCString())
-                            );
+                            if (Overridden->_EnclosingScope.GetKind() == CScope::EKind::Interface)
+                            {
+                                AppendGlitch(*Class->_Definition->GetAstNode(),
+                                EDiagnostic::ErrSemantic_Unimplemented,
+                                CUTF8String("Not possible to override a var defined in an interface, yet."));
+                            }
+                            else if (Overridden->_OptionalAccessors)
+                            {
+                                // glitch if the data member is overriding a data member that has custom accessors,
+                                AppendGlitch(
+                                    *DataMember->GetAstNode(),
+                                    EDiagnostic::ErrSemantic_IncorrectOverride,
+                                    CUTF8String("Data member `%s` cannot be overridden because it has the <getter(...)> and <setter(...)> attributes.",
+                                        GetQualifiedNameString(*DataMember).AsCString())
+                                );
+                            }
                         }
                     }
 
@@ -6091,27 +6127,11 @@ private:
         {
             ULANG_ASSERTF(!_Context._Self, "Unexpected nested interface");
             TGuardValue<const CTypeBase*> CurrentClassGuard(_Context._Self, Interface);
-            AnalyzeMemberDefinitions(Interface, *DefinitionAst, ExprCtx);
+            AnalyzeMemberDefinitions(Interface, *DefinitionAst, ExprCtx.With(EffectSets::ClassAndInterfaceDefault));
             EnqueueDeferredTask(Deferred_Type, [Interface]
             {
                 SetNegativeInterfaceMemberDefinitionTypes(*Interface);
             });
-        }
-
-        // Create glitch if default definition given for functions
-        for (TSRef<CExpressionBase> Member : DefinitionAst->Members())
-        {
-            if (Member->GetNodeType() == EAstNodeType::Definition_Function)
-            { 
-                CExprFunctionDefinition& FunctionDefinition = static_cast<CExprFunctionDefinition&>(*Member);
-                if (FunctionDefinition.Value().IsValid())
-                {
-                    AppendGlitch(
-                        FunctionDefinition.GetMappedVstNode(),
-                        EDiagnostic::ErrSemantic_OnlyFunctionsInInterfaceBody,
-                        CUTF8String("Interfaces cannot contain default implementations."));
-                }
-            }
         }
 
         EnqueueDeferredTask(Deferred_Type, [this, DefinitionAst, Interface, ExprCtx]()
@@ -6185,6 +6205,31 @@ private:
             for (CInterface* SuperInterface : Interface->_SuperInterfaces)
             {
                 RequireConstructorAccessible(Interface->GetAstNode()->GetMappedVstNode(), *Interface, *SuperInterface);
+            }
+
+            for (const CDataDefinition* DataMember : Interface->GetDefinitionsOfKind<CDataDefinition>())
+            {
+                // glitch if the data member tries to override
+                if (DataMember->HasAttributeClass(_Program->_overrideClass, *_Program))
+                {
+                    AppendGlitch(
+                        *DataMember->GetAstNode(),
+                        EDiagnostic::ErrSemantic_IncorrectOverride,
+                        CUTF8String(
+                            "Instance data member cannot use <override>: `%s`",
+                            GetQualifiedNameString(*DataMember).AsCString()));
+                }
+                // Verify that there is no overridden definition
+                if (const CDefinition* OverriddenMember = DataMember->GetOverriddenDefinition())
+                {
+                    AppendGlitch(
+                        *DataMember->GetAstNode(),
+                        EDiagnostic::ErrSemantic_AmbiguousDefinition,
+                        CUTF8String(
+                            "Interface data member `%s` is already defined in `%s`, and <override> of data members is not allowed in interfaces",
+                            GetQualifiedNameString(*DataMember).AsCString(),
+                            GetQualifiedNameString(*OverriddenMember).AsCString()));
+                }
             }
         });
     }
@@ -13929,6 +13974,22 @@ private:
                     IndexingClass,
                     !DataMember->HasInitializer()});
             }
+            for (CInterface* Interface : IndexingClass->_SuperInterfaces)
+            {
+                for (const TSRef<CDataDefinition>& DataMember : Interface->GetDefinitionsOfKind<CDataDefinition>())
+                {
+                    // if we are already marked as visited, skip further processing
+                    if (!DataMember->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitStamp))
+                    {
+                        // already marked as visited (by an overriding member)
+                        continue;
+                    }
+                    DataMemberIndex._DataMemberInfos.Add({
+                        DataMember,
+                        IndexingClass,
+                        !DataMember->HasInitializer() });
+                }
+            }
         }
 
         return DataMemberIndex;
@@ -15738,13 +15799,7 @@ private:
     {
         ULANG_ASSERTF(!ElementAnalysis.InvocationAst, "Expected function definition to be handled by caller");
 
-        if (_Context._Scope->GetKind() == CScope::EKind::Interface)
-        {
-            // Don't allow data definitions in interfaces.
-            AppendGlitch(DefinitionAst, EDiagnostic::ErrSemantic_OnlyFunctionsInInterfaceBody);
-            return TSRef<CExprError>::New();
-        }
-        else if (ElementAnalysis.IdentifierAst->Context())
+        if (ElementAnalysis.IdentifierAst->Context())
         {
             // Don't allow extension data members.
             AppendGlitch(
@@ -15763,6 +15818,32 @@ private:
         if (ElementAnalysis.VarAst != nullptr)
         {
             DataDefinition->SetIsVar();
+        }
+
+        // Data definitions in interfaces need special care
+        if (_Context._Scope->GetKind() == CScope::EKind::Interface)
+        {
+            if (DataDefinition->HasAttributeClass(_Program->_overrideClass, *_Program))
+            {
+                AppendGlitch(DefinitionAst,
+                    EDiagnostic::ErrSemantic_Unimplemented,
+                    CUTF8String("Fields in interfaces can not be overridden: %s.", VarName.AsCString()).AsCString());
+                return TSRef<CExprError>::New();
+            }
+            if (!DataDefinition->IsVar())
+            {
+                AppendGlitch(DefinitionAst,
+                    EDiagnostic::ErrSemantic_Unimplemented,
+                    CUTF8String("Only mutable fields are allowed in interfaces: %s.", VarName.AsCString()).AsCString());
+                return TSRef<CExprError>::New();
+            }
+#if !WITH_VERSE_BPVM
+            {
+                AppendGlitch(DefinitionAst,
+                    EDiagnostic::ErrSemantic_Unimplemented,
+                    CUTF8String("Fields in interfaces are not implemented: %s.", VarName.AsCString()).AsCString());
+            }
+#endif
         }
 
         TGuardValue<TArray<const CDefinition*>> DefinitionsGuard(_Context._EnclosingDefinitions);
@@ -16034,11 +16115,13 @@ private:
                     case CScope::EKind::Class:
                         AttributableScope = CAttributable::EAttributableScope::Class;
                         break;
+                    case CScope::EKind::Interface:
+                        AttributableScope = CAttributable::EAttributableScope::Interface;
+                        break;
                     case CScope::EKind::Program:
                     case CScope::EKind::CompatConstraintRoot:
                     case CScope::EKind::Function:
                     case CScope::EKind::ControlScope:
-                    case CScope::EKind::Interface:
                     case CScope::EKind::Type:
                     case CScope::EKind::Enumeration:
                         AppendGlitch(

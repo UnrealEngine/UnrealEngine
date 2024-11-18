@@ -23,8 +23,9 @@ namespace Private
 //--------------------------------------------------------------------------------------------------------------------
 
 // The following method are intended to take a case sensitive name (which maybe already adorned with package information)
-// and convert it into a case insensitive name.
-COREUOBJECT_API FString MangleCasedName(FStringView Name, bool* bOutNameWasMangled = nullptr);
+// and convert it into a case insensitive name. This is done by prepending a CRC of the name. The Crc is calculated on the
+// CrcName, which is a qualified name in the case of fields in interfaces. Otherwise it's the same as Name.
+COREUOBJECT_API FString MangleCasedName(FStringView Name, FStringView CrcName, bool* bOutNameWasMangled = nullptr);
 COREUOBJECT_API FString UnmangleCasedName(const FName MaybeMangledName, bool* bOutNameWasMangled = nullptr);
 
 //--------------------------------------------------------------------------------------------------------------------
@@ -129,10 +130,12 @@ inline bool IsFullPath(FStringView Name)
 
 // Convert a Verse property name to a UE name as a string
 // If bWasVerseName is true, then the name needed to be modified to be used as a UE name
+COREUOBJECT_API FString VersePropToUEName(FStringView VerseName, FStringView CrcVerseName, bool* bWasVerseName = nullptr);
 COREUOBJECT_API FString VersePropToUEName(FStringView VerseName, bool* bWasVerseName = nullptr);
 
 // Convert a Verse property name to a UE name as an FName.  If the resulting name is too long, the engine will check.
 // If bWasVerseName is true, then the name needed to be modified to be used as a UE name
+COREUOBJECT_API FName VersePropToUEFName(FStringView VerseName, FStringView CrcVerseName, bool* bWasVerseName = nullptr);
 COREUOBJECT_API FName VersePropToUEFName(FStringView VerseName, bool* bWasVerseName = nullptr);
 
 // Convert a UE property name to the original Verse name.

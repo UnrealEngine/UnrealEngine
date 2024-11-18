@@ -104,7 +104,7 @@ class CEnumerator;
     v(Invoke_MapFormer, CExprMapTypeFormer)                             /* Invoke (at compile time) a formation of a map from a key and value type. */ \
     v(Invoke_OptionFormer, CExprOptionTypeFormer)                       /* Invoke (at compile time) a formation of an option of some primitive type */ \
     v(Invoke_Subtype, CExprSubtype)                                     /* Invoke (at compile time) a formation of a metaclass type. */ \
-    v(Invoke_TupleType, CExprTupleType)                                 /* Get or create a tuple tuple based on `tuple(type1, type2, ...)` */ \
+    v(Invoke_TupleType, CExprTupleType)                                 /* Get or create a tuple based on `tuple(type1, type2, ...)` */ \
     v(Invoke_Arrow, CExprArrow)                                         /* Create a function type from a parameter and return type. */ \
     \
     v(Invoke_ArchetypeInstantiation, CExprArchetypeInstantiation) /* Initializer list style instantiation - Type{expr1, id=expr2, ...} */ \
@@ -2320,7 +2320,7 @@ public:
     bool _bRequiresCastable = false;
 };
 
-// Get or create a tuple tuple based on `tuple(type1, type2, ...)`
+// Get or create a tuple based on `tuple(type1, type2, ...)`
 class VERSECOMPILER_API CExprTupleType : public CExprTypeFormer
 {
 public:

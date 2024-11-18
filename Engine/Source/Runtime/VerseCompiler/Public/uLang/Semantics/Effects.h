@@ -217,7 +217,7 @@ namespace EffectSets
     constexpr SEffectSet VariesDeprecated   = Transacts;
 
     // Contextual defaults
-    constexpr SEffectSet ClassDefault       = Transacts;
+    constexpr SEffectSet ClassAndInterfaceDefault = Transacts;
     constexpr SEffectSet FunctionDefault    = Transacts | EEffect::no_rollback;
     constexpr SEffectSet ModuleDefault      = EEffect::diverges;
 }

@@ -41,14 +41,14 @@ bool ShouldMangleCasedName(FStringView Name)
 	return true;
 }
 
-FString MangleCasedName(FStringView Name, bool* bOutNameWasMangled /* = nullptr */)
+FString MangleCasedName(FStringView Name, FStringView CrcName, bool* bOutNameWasMangled /* = nullptr */)
 {
 	FString Result;
 	const bool bNameWasMangled = Private::ShouldMangleCasedName(Name);
 	if (bNameWasMangled)
 	{
 		Result = TEXT(VERSE_MANGLED_PREFIX);
-		auto AnsiString = StringCast<ANSICHAR>(Name.GetData(), Name.Len());
+		auto AnsiString = StringCast<ANSICHAR>(CrcName.GetData(), CrcName.Len());
 		const uint32 Crc = FCrc::StrCrc32Len(AnsiString.Get(), AnsiString.Length());
 		Result.Append(BytesToHex(reinterpret_cast<const uint8*>(&Crc), sizeof(Crc)));
 		Result.Append(TEXT("_"));
@@ -489,7 +489,7 @@ TStringBuilderWithBuffer<TCHAR, DefaultNameLength> GetUClassPackagePath(FStringV
 	return Private::GetUClassPackagePath(VersePackageName, QualifiedClassName, OutPackageType);
 }
 
-FString VersePropToUEName(FStringView VerseName, bool* bWasVerseName /* = nullptr */)
+FString VersePropToUEName(FStringView VerseName, FStringView CrcVerseName, bool* bWasVerseName /* = nullptr */)
 {
 	FString Result;
 	bool bModified = false;
@@ -498,11 +498,14 @@ FString VersePropToUEName(FStringView VerseName, bool* bWasVerseName /* = nullpt
 	if (IsFullPath(VerseName))
 	{
 		bModified = true;
-		Result = Private::MangleCasedName(Private::EncodeName(VerseName));
+		FString EncodedName = Private::EncodeName(VerseName);
+		// The encoded name is qualified, no need for the CrcVerseName,
+		// and we use the encoded name for crc since that was how it was done before.
+		Result = Private::MangleCasedName(EncodedName, EncodedName);
 	}
 	else
 	{
-		Result = Private::MangleCasedName(VerseName, &bModified);
+		Result = Private::MangleCasedName(VerseName, CrcVerseName, &bModified);
 	}
 
 	if (bWasVerseName != nullptr)
@@ -512,14 +515,23 @@ FString VersePropToUEName(FStringView VerseName, bool* bWasVerseName /* = nullpt
 	return Result;
 }
 
+FString VersePropToUEName(FStringView VerseName, bool* bWasVerseName /* = nullptr */)
+{
+	return VersePropToUEName(VerseName, VerseName, bWasVerseName);
+}
+
+FName VersePropToUEFName(FStringView VerseName, FStringView CrcVerseName, bool* bWasVerseName /* = nullptr */)
+{
+	return FName(VersePropToUEName(VerseName, CrcVerseName, bWasVerseName));
+}
+
 FName VersePropToUEFName(FStringView VerseName, bool* bWasVerseName /* = nullptr */)
 {
-	return FName(VersePropToUEName(VerseName, bWasVerseName));
+	return FName(VersePropToUEName(VerseName, VerseName, bWasVerseName));
 }
 
 FString UEPropToVerseName(FStringView UEName, bool* bIsVerseName /* = nullptr */)
 {
-
 	// Strip any adornment for cased names
 	bool bModified = false;
 	if (UEName.StartsWith(TEXT("__verse_0x")))
