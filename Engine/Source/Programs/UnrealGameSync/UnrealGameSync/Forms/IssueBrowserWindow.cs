@@ -12,7 +12,7 @@ using EpicGames.Perforce;
 
 namespace UnrealGameSync
 {
-	partial class IssueBrowserWindow : Form
+	partial class IssueBrowserWindow : ThemedForm
 	{
 		readonly IssueMonitor _issueMonitor;
 		readonly IPerforceSettings _perforceSettings;
@@ -353,6 +353,7 @@ namespace UnrealGameSync
 			}
 
 			FilterMenu.Show(FilterBtn, new Point(FilterBtn.Left, FilterBtn.Bottom));
+			ThemeManager?.ApplyThemeRecursively(FilterMenu);
 		}
 
 		private void FilterMenu_ShowAll_Click(object sender, EventArgs e)
@@ -364,11 +365,6 @@ namespace UnrealGameSync
 		private void ShowIssue(IssueData issue)
 		{
 			IssueDetailsWindow.Show(Owner!, _issueMonitor, _perforceSettings, _serverTimeOffset, issue, _serviceProvider, _currentStream);
-		}
-
-		private void IssueListView_DrawColumnHeader(object sender, DrawListViewColumnHeaderEventArgs e)
-		{
-			e.DrawDefault = true;
 		}
 
 		private void IssueListView_DrawItem(object sender, DrawListViewItemEventArgs e)
@@ -386,15 +382,15 @@ namespace UnrealGameSync
 				Color backgroundColor;
 				if (issue.ResolvedAt.HasValue)
 				{
-					backgroundColor = SystemColors.Window;//Color.FromArgb(248, 254, 246);
+					backgroundColor = Theme.InputBackgroundColor;
 				}
 				else if (issue.FixChange > 0)
 				{
-					backgroundColor = Color.FromArgb(245, 245, 245);
+					backgroundColor = Theme.BackgroundColor;
 				}
 				else
 				{
-					backgroundColor = Color.FromArgb(254, 248, 246);
+					backgroundColor = Theme.ErrorNotificationBGTint;
 				}
 
 				using (SolidBrush brush = new SolidBrush(backgroundColor))

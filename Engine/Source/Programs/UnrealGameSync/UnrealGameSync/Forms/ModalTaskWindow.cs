@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync
 {
-	partial class ModalTaskWindow : Form
+	partial class ModalTaskWindow : ThemedForm
 	{
 		readonly Task _task;
 		readonly CancellationTokenSource _cancellationSource;

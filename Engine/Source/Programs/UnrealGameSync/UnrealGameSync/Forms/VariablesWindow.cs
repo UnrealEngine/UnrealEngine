@@ -10,7 +10,7 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync
 {
-	public partial class VariablesWindow : Form
+	public partial class VariablesWindow : ThemedForm
 	{
 		static readonly HashSet<string> s_legacyVariables = new HashSet<string>()
 		{

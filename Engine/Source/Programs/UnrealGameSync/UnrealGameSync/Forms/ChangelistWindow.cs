@@ -5,7 +5,7 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync
 {
-	public partial class ChangelistWindow : Form
+	public partial class ChangelistWindow : ThemedForm
 	{
 		public int ChangeNumber { get; private set; }
 

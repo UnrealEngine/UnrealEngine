@@ -7,7 +7,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
 {
-	partial class IssueSettingsWindow : Form
+	partial class IssueSettingsWindow : ThemedForm
 	{
 		readonly UserSettings _settings;
 		readonly ILogger _logger;

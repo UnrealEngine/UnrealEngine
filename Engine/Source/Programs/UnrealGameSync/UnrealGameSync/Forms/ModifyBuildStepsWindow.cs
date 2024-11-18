@@ -9,7 +9,7 @@ using EpicGames.Core;
 
 namespace UnrealGameSync
 {
-	partial class ModifyBuildStepsWindow : Form
+	partial class ModifyBuildStepsWindow : ThemedForm
 	{
 		readonly List<string> _targetNames;
 		readonly List<BuildStep> _steps;
@@ -129,7 +129,14 @@ namespace UnrealGameSync
 
 		private void BuildStepList_DrawColumnHeader(object sender, DrawListViewColumnHeaderEventArgs e)
 		{
-			e.DrawDefault = true;
+			if (e.Header == null)
+			{
+				e.DrawDefault = true;
+			}
+			else
+			{
+				TextRenderer.DrawText(e.Graphics, e.Header.Text, BuildStepList.Font, e.Bounds, ForeColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+			}
 		}
 
 		private void BuildStepList_DrawSubItem(object sender, DrawListViewSubItemEventArgs e)
@@ -152,8 +159,10 @@ namespace UnrealGameSync
 					enabled = task.ScheduledSync;
 				}
 
-				bool selected = BuildStepList.SelectedItems.Contains(e.Item);
-				e.Graphics.FillRectangle(selected ? SystemBrushes.Highlight : SystemBrushes.Window, e.Bounds);
+				if (BuildStepList.SelectedItems.Contains(e.Item))
+				{
+					e.Graphics.FillRectangle(SystemBrushes.Highlight, e.Bounds);
+				}
 
 				CheckBoxState state;
 				if (enabled)

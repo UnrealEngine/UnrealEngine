@@ -9,7 +9,7 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync
 {
-	partial class IssueAlertWindow : Form
+	partial class IssueAlertWindow : ThemedForm
 	{
 		static readonly IntPtr HwndTopmost = new IntPtr(-1);
 

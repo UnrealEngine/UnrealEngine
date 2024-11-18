@@ -14,7 +14,7 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync
 {
-	public partial class SdkInfoWindow : Form
+	public partial class SdkInfoWindow : ThemedForm
 	{
 		abstract class SdkAction
 		{

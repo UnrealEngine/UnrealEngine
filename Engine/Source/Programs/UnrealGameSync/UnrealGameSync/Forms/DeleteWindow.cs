@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync
 {
-	public partial class DeleteWindow : Form
+	public partial class DeleteWindow : ThemedForm
 	{
 		readonly Dictionary<string, bool> _filesToDelete;
 

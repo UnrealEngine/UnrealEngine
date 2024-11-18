@@ -16,7 +16,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
 {
-	partial class OpenProjectWindow : Form
+	partial class OpenProjectWindow : ThemedForm
 	{
 		string? _serverAndPortOverride;
 		string? _userNameOverride;
@@ -108,7 +108,10 @@ namespace UnrealGameSync
 
 		private void UpdateEnabledControls()
 		{
-			Color workspaceTextColor = WorkspaceRadioBtn.Checked ? SystemColors.ControlText : SystemColors.GrayText;
+			Color activeTextColor = Theme.TextColor;
+			Color inactiveTextColor = Theme.DimmedText;
+			
+			Color workspaceTextColor = WorkspaceRadioBtn.Checked? activeTextColor : inactiveTextColor;
 			WorkspaceNameLabel.ForeColor = workspaceTextColor;
 			WorkspaceNameTextBox.ForeColor = workspaceTextColor;
 			WorkspaceNameNewBtn.ForeColor = workspaceTextColor;
@@ -117,7 +120,7 @@ namespace UnrealGameSync
 			WorkspacePathTextBox.ForeColor = workspaceTextColor;
 			WorkspacePathBrowseBtn.ForeColor = workspaceTextColor;
 
-			Color localFileTextColor = LocalFileRadioBtn.Checked ? SystemColors.ControlText : SystemColors.GrayText;
+			Color localFileTextColor = LocalFileRadioBtn.Checked? activeTextColor : inactiveTextColor;
 			LocalFileLabel.ForeColor = localFileTextColor;
 			LocalFileTextBox.ForeColor = localFileTextColor;
 			LocalFileBrowseBtn.ForeColor = localFileTextColor;
@@ -153,6 +156,14 @@ namespace UnrealGameSync
 				}
 				return text.ToString();
 			}
+		}
+
+		protected override void OnHandleCreated(EventArgs e)
+		{
+			base.OnHandleCreated(e);
+			
+			// Override the automatic theming colors for the enabled state
+			UpdateEnabledControls();
 		}
 
 		private void UpdateServerLabel()

@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync
 {
-	public class LogSplitContainer : SplitContainer
+	public class LogSplitContainer : SplitContainer, ICustomThemeHandler
 	{
 		const int WmSetcursor = 0x0020;
 
@@ -20,6 +20,13 @@ namespace UnrealGameSync
 		const int CaptionPadding = 4;
 
 		int _logHeight = 200;
+
+		Color _textColor = SystemColors.ControlText;
+		Color _borderColor = SystemColors.ControlDark;
+		Color _activeCaption = SystemColors.ActiveCaption;
+		Color _inactiveCaption = SystemColors.InactiveCaption;
+		Color _inactiveCaptionText = SystemColors.InactiveCaptionText;
+		InvertibleImage _logIcon = new InvertibleImage(Properties.Resources.Log, false);
 
 		public event Action<bool>? OnVisibilityChanged;
 
@@ -41,6 +48,16 @@ namespace UnrealGameSync
 		}
 
 		protected static Font CaptionFont => SystemFonts.IconTitleFont!;
+
+		protected override void Dispose(bool disposing)
+		{
+			base.Dispose(disposing);
+
+			if (disposing)
+			{
+				_logIcon.Dispose();
+			}
+		}
 
 		protected override void OnCreateControl()
 		{
@@ -231,7 +248,7 @@ namespace UnrealGameSync
 				buttonSize -= CaptionPadding;
 			}
 
-			using (Pen captionBorderPen = new Pen(SystemColors.ControlDark, 1.0f))
+			using (Pen captionBorderPen = new Pen(_borderColor, 1.0f))
 			{
 				e.Graphics.DrawRectangle(captionBorderPen, 0, captionMinY, ClientRectangle.Width - 1, captionMaxY - captionMinY - 1);
 			}
@@ -247,29 +264,36 @@ namespace UnrealGameSync
 			int crossY = (captionMinY + captionMaxY) / 2;
 			if (_hoverOverClose)
 			{
-				e.Graphics.FillRectangle(SystemBrushes.ActiveCaption, crossX - buttonSize / 2, crossY - buttonSize / 2, buttonSize, buttonSize);
+				using (Brush activeCaptionBrush = new SolidBrush(_activeCaption))
+				{
+					e.Graphics.FillRectangle(activeCaptionBrush, crossX - buttonSize / 2, crossY - buttonSize / 2, buttonSize, buttonSize);
+				}
 			}
 			else if (_mouseDownOverClose)
 			{
-				e.Graphics.FillRectangle(SystemBrushes.InactiveCaption, crossX - buttonSize / 2, crossY - buttonSize / 2, buttonSize - 2, buttonSize - 2);
+				using (Brush inactiveCaptionBrush = new SolidBrush(_inactiveCaption))
+				{
+					e.Graphics.FillRectangle(inactiveCaptionBrush, crossX - buttonSize / 2, crossY - buttonSize / 2, buttonSize - 2,buttonSize - 2);
+				}
 			}
 			if (_hoverOverClose || _mouseDownOverClose)
 			{
-				using (Pen borderPen = new Pen(SystemColors.InactiveCaptionText, 1.0f))
+				using (Pen borderPen = new Pen(_inactiveCaptionText, 1.0f))
 				{
 					e.Graphics.DrawRectangle(borderPen, crossX - buttonSize / 2, crossY - buttonSize / 2, buttonSize, buttonSize);
 				}
 			}
+
 			if (SplitterDistance >= Height - SplitterWidth)
 			{
-				e.Graphics.DrawImage(Properties.Resources.Log, new Rectangle(crossX - (buttonSize / 2) - 1, crossY - (buttonSize / 2) - 1, buttonSize + 2, buttonSize + 2), new Rectangle(16, 0, 16, 16), GraphicsUnit.Pixel);
+				e.Graphics.DrawImage(_logIcon.ResolveImage() ?? Properties.Resources.Log, new Rectangle(crossX - (buttonSize / 2) - 1, crossY - (buttonSize / 2) - 1, buttonSize + 2, buttonSize + 2), new Rectangle(16, 0, 16, 16), GraphicsUnit.Pixel);
 			}
 			else
 			{
-				e.Graphics.DrawImage(Properties.Resources.Log, new Rectangle(crossX - (buttonSize / 2) - 1, crossY - (buttonSize / 2) - 1, buttonSize + 2, buttonSize + 2), new Rectangle(0, 0, 16, 16), GraphicsUnit.Pixel);
+				e.Graphics.DrawImage(_logIcon.ResolveImage() ?? Properties.Resources.Log, new Rectangle(crossX - (buttonSize / 2) - 1, crossY - (buttonSize / 2) - 1, buttonSize + 2, buttonSize + 2), new Rectangle(0, 0, 16, 16), GraphicsUnit.Pixel);
 			}
 
-			TextRenderer.DrawText(e.Graphics, Caption, CaptionFont, new Rectangle(2, captionMinY, ClientRectangle.Width - 20, captionMaxY - captionMinY), SystemColors.ControlText, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+			TextRenderer.DrawText(e.Graphics, Caption, CaptionFont, new Rectangle(2, captionMinY, ClientRectangle.Width - 20, captionMaxY - captionMinY), _textColor, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
 		}
 
 		protected override void WndProc(ref Message message)
@@ -286,6 +310,20 @@ namespace UnrealGameSync
 					}
 					return;
 			}
+		}
+
+		public void ApplyTheme(ApplicationThemeManager themeManager)
+		{
+			themeManager.DefaultApplyThemeToControl(this);
+
+			BackColor = themeManager.Theme.InputBackgroundColor;
+			ForeColor = themeManager.Theme.TextColor;
+
+			_textColor = themeManager.Theme.TextColor;
+			_borderColor = themeManager.Theme.InputBorderColor;
+			_activeCaption = themeManager.Theme.ActiveCaption;
+			_inactiveCaption = themeManager.Theme.InactiveCaption;
+			_inactiveCaptionText = themeManager.Theme.InactiveCaptionText;
 		}
 
 		Rectangle CloseButtonRectangle => new Rectangle(ClientRectangle.Right - 20, SplitterDistance, 20, SplitterWidth);

@@ -16,7 +16,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
 {
-	partial class CleanWorkspaceWindow : Form
+	partial class CleanWorkspaceWindow : ThemedForm
 	{
 		enum TreeNodeAction
 		{

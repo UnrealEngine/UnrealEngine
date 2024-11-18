@@ -557,6 +557,8 @@ namespace UnrealGameSync
 		public BuildConfig CompiledEditorBuildConfig { get; set; } // NB: This assumes not using precompiled editor. See CurrentBuildConfig.
 		public TabLabels TabLabels { get; set; }
 		public long NextLauncherVersionCheck { get; set; }
+		public ApplicationTheme? Theme { get; set; }
+		public Dictionary<string, string> ThemeList { get; init; }
 
 		// Precompiled binaries
 		public List<ArchiveSettings> Archives { get; init; } = new List<ArchiveSettings>();
@@ -644,6 +646,8 @@ namespace UnrealGameSync
 				configFile.TryLoad(legacyFileName, logger);
 			}
 
+			ApplicationTheme.AddDefaultThemesToConfig(configFile);
+
 			GlobalSettings? coreSettingsData = null;
 			if (FileReference.Exists(coreFileName))
 			{
@@ -698,6 +702,10 @@ namespace UnrealGameSync
 			AnnotateRobmergeChanges = _configFile.GetValue("General.AnnotateRobomerge", true);
 			ShowLocalTimes = _configFile.GetValue("General.ShowLocalTimes", false);
 			KeepInTray = _configFile.GetValue("General.KeepInTray", true);
+
+			string themeName = _configFile.GetValue("General.Theme", ApplicationTheme.DefaultThemeId);
+			Theme = ApplicationTheme.LoadThemeFromConfig(themeName, _configFile);
+			ThemeList = ApplicationTheme.GetThemeList(_configFile);
 
 			EnabledTools.Clear();
 			EnabledTools.UnionWith(_configFile.GetGuidValues("General.EnabledTools", Array.Empty<Guid>()));
@@ -921,6 +929,11 @@ namespace UnrealGameSync
 			}
 		}
 
+		public ApplicationTheme? LoadTheme(string themeId)
+		{
+			return ApplicationTheme.LoadThemeFromConfig(themeId, _configFile);
+		}
+
 		protected override void ImportWorkspaceState(DirectoryReference rootDir, string clientName, string branchPath, WorkspaceState currentWorkspace)
 		{
 			// Read the workspace settings
@@ -1088,6 +1101,7 @@ namespace UnrealGameSync
 			generalSection.SetValue("SyncTypeID", SyncTypeId);
 			generalSection.SetValue("ClientSubmitOptions", ClientSubmitOptions.ToString());
 			generalSection.SetValue("NextLauncherVersionCheck", NextLauncherVersionCheck);
+			generalSection.SetValue("Theme", Theme?.ThemeId ?? ApplicationTheme.DefaultThemeId);
 
 			// Build configuration
 			generalSection.SetValue("BuildConfig", CompiledEditorBuildConfig.ToString());

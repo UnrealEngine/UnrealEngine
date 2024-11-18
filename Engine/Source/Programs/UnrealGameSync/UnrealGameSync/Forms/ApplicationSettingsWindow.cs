@@ -14,7 +14,7 @@ using Microsoft.Win32;
 
 namespace UnrealGameSync
 {
-	partial class ApplicationSettingsWindow : Form
+	partial class ApplicationSettingsWindow : ThemedForm
 	{
 		public enum Result
 		{
@@ -110,6 +110,16 @@ namespace UnrealGameSync
 
 			AutomaticallyRunAtStartupCheckBox.Checked = IsAutomaticallyRunAtStartup();
 			KeepInTrayCheckBox.Checked = settings.KeepInTray;
+
+			foreach (KeyValuePair<string, string> themeIdNamePair in settings.ThemeList)
+			{
+				ThemeComboBox.Items.Add(themeIdNamePair);
+
+				if (_settings.Theme?.ThemeId == themeIdNamePair.Key)
+				{
+					ThemeComboBox.SelectedItem = themeIdNamePair;
+				}
+			}
 
 			HordeServerTextBox.Text = launcherSettings.HordeServer;
 			HordeServerTextBox.Select(HordeServerTextBox.TextLength, 0);
@@ -273,10 +283,14 @@ namespace UnrealGameSync
 				automationPortNumber = -1;
 			}
 
+			string themeId = (ThemeComboBox.SelectedItem != null) ? ((KeyValuePair<string, string>)ThemeComboBox.SelectedItem).Key : "";
+			bool didThemeChange = (_settings.Theme == null || _settings.Theme.ThemeId != themeId);
+			
 			if (!String.Equals(launcherSettings.HordeServer, originalLauncherSettings.HordeServer, StringComparison.OrdinalIgnoreCase) ||
 				!String.Equals(launcherSettings.PerforceServerAndPort, originalLauncherSettings.PerforceServerAndPort, StringComparison.OrdinalIgnoreCase) ||
 				!String.Equals(launcherSettings.PerforceUserName, originalLauncherSettings.PerforceUserName, StringComparison.OrdinalIgnoreCase) ||
-				automationPortNumber != _initialAutomationPortNumber)
+				automationPortNumber != _initialAutomationPortNumber ||
+				didThemeChange)
 			{
 				if (result == Result.Ok)
 				{
@@ -309,6 +323,12 @@ namespace UnrealGameSync
 				int numThreads = (int)ParallelSyncThreadsSpinner.Value;
 				_settings.SyncOptions.NumThreads = (numThreads != PerforceSyncOptions.DefaultNumThreads) ? (int?)numThreads : null;
 				_settings.KeepInTray = KeepInTrayCheckBox.Checked;
+				_settings.Save(_logger);
+			}
+
+			if (didThemeChange)
+			{
+				_settings.Theme = _settings.LoadTheme(themeId);
 				_settings.Save(_logger);
 			}
 

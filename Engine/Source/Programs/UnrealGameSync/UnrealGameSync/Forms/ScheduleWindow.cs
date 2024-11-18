@@ -9,7 +9,7 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync
 {
-	partial class ScheduleWindow : Form
+	partial class ScheduleWindow : ThemedForm
 	{
 		readonly Dictionary<UserSelectedProjectSettings, List<LatestChangeType>> _projectToLatestChangeTypes;
 

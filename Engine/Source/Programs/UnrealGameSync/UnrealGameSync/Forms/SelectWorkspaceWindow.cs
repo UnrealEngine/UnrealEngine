@@ -15,7 +15,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
 {
-	partial class SelectWorkspaceWindow : Form
+	partial class SelectWorkspaceWindow : ThemedForm
 	{
 		class EnumerateWorkspaces
 		{

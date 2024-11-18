@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync
 {
-	public partial class ClobberWindow : Form
+	public partial class ClobberWindow : ThemedForm
 	{
 		readonly Dictionary<string, bool> _filesToClobber;
 

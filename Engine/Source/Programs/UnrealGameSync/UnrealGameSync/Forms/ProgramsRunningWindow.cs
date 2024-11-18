@@ -9,7 +9,7 @@ using EpicGames.Core;
 
 namespace UnrealGameSync
 {
-	public partial class ProgramsRunningWindow : Form
+	public partial class ProgramsRunningWindow : ThemedForm
 	{
 		readonly object _syncObject = new object();
 		FileReference[] _programs;

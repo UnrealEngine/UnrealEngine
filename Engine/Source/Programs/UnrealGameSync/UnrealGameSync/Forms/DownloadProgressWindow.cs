@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync.Forms
 {
-	public partial class DownloadProgressWindow : Form
+	public partial class DownloadProgressWindow : ThemedForm
 	{
 		class ProgressReporter : IProgress<string>
 		{

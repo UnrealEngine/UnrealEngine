@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync.Forms
 {
-	public partial class PresetsWindow : Form
+	public partial class PresetsWindow : ThemedForm
 	{
 		private readonly IDictionary<Guid, WorkspaceSyncCategory> _uniqueIdToCategory;
 		private readonly IDictionary<string, Preset> _roles;

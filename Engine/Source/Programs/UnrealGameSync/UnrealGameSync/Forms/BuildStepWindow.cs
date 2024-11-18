@@ -10,7 +10,7 @@ using EpicGames.Core;
 
 namespace UnrealGameSync
 {
-	partial class BuildStepWindow : Form
+	partial class BuildStepWindow : ThemedForm
 	{
 		readonly BuildStep _step;
 		readonly List<string> _targetNames;
@@ -97,7 +97,7 @@ namespace UnrealGameSync
 			OtherWorkingDirTextBox.Enabled = isOther;
 			OtherWorkingDirButton.Enabled = isOther;
 			OtherArgumentsTextBox.Enabled = isOther;
-			OtherUseLogWindowCheckBox.Enabled = isOther;
+			OtherUseLogWindowCheckBox.ReadOnly = !isOther;
 		}
 
 		private void CompileRadioButton_CheckedChanged(object sender, EventArgs e)

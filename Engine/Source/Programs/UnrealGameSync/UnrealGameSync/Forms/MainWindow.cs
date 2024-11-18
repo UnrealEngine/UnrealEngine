@@ -53,7 +53,7 @@ namespace UnrealGameSync
 		}
 	}
 
-	partial class MainWindow : Form, IWorkspaceControlOwner
+	partial class MainWindow : ThemedForm, IWorkspaceControlOwner
 	{
 		class WorkspaceIssueMonitor
 		{
@@ -557,6 +557,7 @@ namespace UnrealGameSync
 				TabMenu_TabNames_WorkspaceRoot.Checked = _settings.TabLabels == TabLabels.WorkspaceRoot;
 				TabMenu_TabNames_ProjectFile.Checked = _settings.TabLabels == TabLabels.ProjectFile;
 				TabMenu.Show(TabControl, location);
+				ThemeManager?.ApplyThemeRecursively(TabMenu);
 
 				TabControl.LockHover();
 			}
@@ -701,7 +702,7 @@ namespace UnrealGameSync
 			ErrorPanel errorPanel = new ErrorPanel(project);
 			errorPanel.Parent = TabPanel;
 			errorPanel.BorderStyle = BorderStyle.FixedSingle;
-			errorPanel.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(250)))), ((int)(((byte)(250)))), ((int)(((byte)(250)))));
+			errorPanel.BackColor = Theme.BackgroundColor;
 			errorPanel.Location = new Point(0, 0);
 			errorPanel.Dock = DockStyle.Fill;
 			errorPanel.Hide();
@@ -1150,6 +1151,7 @@ namespace UnrealGameSync
 					TabControl.SelectTab(newTabIdx);
 					SaveTabSettings();
 					UpdateRecentProjectsList(openProjectInfo.SelectedProject);
+					ThemeManager?.ApplyThemeRecursively(this);
 				}
 			}
 		}
@@ -1304,6 +1306,7 @@ namespace UnrealGameSync
 			if (replaceTabIdx == -1)
 			{
 				int newTabIdx = TabControl.InsertTab(-1, newTabName, newWorkspace, newWorkspace.TintColor);
+				ThemeManager?.ApplyThemeRecursively(newWorkspace);
 				_logger.LogInformation("  Inserted tab {TabIdx}", newTabIdx);
 				return newTabIdx;
 			}
@@ -1311,6 +1314,7 @@ namespace UnrealGameSync
 			{
 				_logger.LogInformation("  Replacing tab {TabIdx}", replaceTabIdx);
 				TabControl.InsertTab(replaceTabIdx + 1, newTabName, newWorkspace, newWorkspace.TintColor);
+				ThemeManager?.ApplyThemeRecursively(newWorkspace);
 				TabControl.RemoveTab(replaceTabIdx);
 				return replaceTabIdx;
 			}
@@ -1479,18 +1483,18 @@ namespace UnrealGameSync
 				if (desiredTaskbarState.Item1 == TaskbarState.Error)
 				{
 					state = TaskbarState.Error;
-					TabControl.SetHighlight(idx, Tuple.Create(Color.FromArgb(204, 64, 64), 1.0f));
+					TabControl.SetHighlight(idx, Tuple.Create(Theme.ErrorColor, 1.0f));
 				}
 				else if (desiredTaskbarState.Item1 == TaskbarState.Paused && state != TaskbarState.Error)
 				{
 					state = TaskbarState.Paused;
-					TabControl.SetHighlight(idx, Tuple.Create(Color.FromArgb(255, 242, 0), 1.0f));
+					TabControl.SetHighlight(idx, Tuple.Create(Theme.WarningColor, 1.0f));
 				}
 				else if (desiredTaskbarState.Item1 == TaskbarState.Normal && state != TaskbarState.Error && state != TaskbarState.Paused)
 				{
 					state = TaskbarState.Normal;
 					progress = Math.Max(progress, desiredTaskbarState.Item2);
-					TabControl.SetHighlight(idx, Tuple.Create(Color.FromArgb(28, 180, 64), desiredTaskbarState.Item2));
+					TabControl.SetHighlight(idx, Tuple.Create(Theme.SuccessColor, desiredTaskbarState.Item2));
 				}
 				else
 				{

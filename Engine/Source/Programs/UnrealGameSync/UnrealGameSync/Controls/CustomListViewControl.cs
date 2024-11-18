@@ -2,6 +2,7 @@
 
 using System;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using System.Windows.Forms.VisualStyles;
 
@@ -190,7 +191,7 @@ namespace UnrealGameSync
 		}
 	}
 
-	partial class CustomListViewControl : ListView
+	partial class CustomListViewControl : ListView, ICustomThemeHandler
 	{
 		readonly VisualStyleRenderer? _selectedItemRenderer;
 		readonly VisualStyleRenderer? _trackedItemRenderer;
@@ -199,6 +200,8 @@ namespace UnrealGameSync
 
 		CustomListViewWidget? _mouseOverWidget;
 		CustomListViewWidget? _mouseDownWidget;
+
+		Color _textColor = SystemColors.WindowText;
 
 		public CustomListViewControl()
 		{
@@ -399,7 +402,7 @@ namespace UnrealGameSync
 		{
 			if (e.SubItem != null)
 			{
-				DrawText(e.Graphics, e.SubItem.Bounds, Columns[e.ColumnIndex].TextAlign, SystemColors.WindowText, e.SubItem.Text);
+				DrawText(e.Graphics, e.SubItem.Bounds, Columns[e.ColumnIndex].TextAlign, _textColor, e.SubItem.Text);
 			}
 		}
 
@@ -441,32 +444,81 @@ namespace UnrealGameSync
 
 		public void DrawDefaultBackground(Graphics graphics, Rectangle bounds)
 		{
+			bounds.Inflate(0, 1);
 			_ = this;
-			graphics.FillRectangle(SystemBrushes.Window, bounds);
+			using SolidBrush inputBGBrush = new SolidBrush(BackColor);
+			graphics.FillRectangle(inputBGBrush, bounds);
 		}
 
 		public void DrawSelectedBackground(Graphics graphics, Rectangle bounds)
 		{
+			bounds.Inflate(0, 1);
 			if (_selectedItemRenderer != null)
 			{
 				_selectedItemRenderer.DrawBackground(graphics, bounds);
 			}
 			else
 			{
-				graphics.FillRectangle(SystemBrushes.ButtonFace, bounds);
+				using SolidBrush inputBGBrush = new SolidBrush(BackColor);
+				graphics.FillRectangle(inputBGBrush, bounds);
 			}
 		}
 
 		public void DrawTrackedBackground(Graphics graphics, Rectangle bounds)
 		{
+			bounds.Inflate(0, 1);
 			if (_trackedItemRenderer != null)
 			{
 				_trackedItemRenderer.DrawBackground(graphics, bounds);
 			}
 			else
 			{
-				graphics.FillRectangle(SystemBrushes.Window, bounds);
+				using SolidBrush inputBGBrush = new SolidBrush(BackColor);
+				graphics.FillRectangle(inputBGBrush, bounds);
 			}
+		}
+
+		protected override void OnDrawColumnHeader(DrawListViewColumnHeaderEventArgs e)
+		{
+			ApplicationTheme theme = ProgramApplicationContext.GetTheme();
+			e.DrawDefault = false;
+
+			using (SolidBrush backBrush = new SolidBrush(theme.InputBackgroundColor))
+			{
+				e.Graphics.FillRectangle(backBrush, e.Bounds);
+			}
+
+			using (Pen backgroundPen = new Pen(theme.InputBackgroundColor))
+			using (Pen linePen = new Pen(theme.BackgroundColor))
+			{
+				Rectangle r = e.Bounds;
+				r.Width -= 1;
+				r.Height -= 1;
+
+				e.Graphics.DrawRectangle(backgroundPen, r);
+
+				r.Width -= 1;
+				r.Height -= 1;
+
+				e.Graphics.DrawLine(linePen, r.X, r.Y, r.Right, r.Y);
+				e.Graphics.DrawLine(linePen, r.X, r.Y, r.X, r.Bottom);
+
+				e.Graphics.DrawLine(backgroundPen, r.X + 1, r.Bottom, r.Right, r.Bottom);
+				e.Graphics.DrawLine(backgroundPen, r.Right, r.Y + 1, r.Right, r.Bottom);
+
+				Rectangle newBounds = Rectangle.Inflate(e.Bounds, -TextRenderer.MeasureText(" ", e.Font).Width, 0);
+				TextRenderer.DrawText(e.Graphics, e.Header?.Text, e.Font, newBounds, _textColor, TextFormatFlags.Left | TextFormatFlags.WordEllipsis | TextFormatFlags.VerticalCenter);
+			}
+		}
+
+		public void ApplyTheme(ApplicationThemeManager themeManager)
+		{
+			themeManager.DefaultApplyThemeToControl(this);
+
+			_textColor = themeManager.Theme.TextColor;
+
+			BackColor = themeManager.Theme.InputBackgroundColor;
+			ForeColor = themeManager.Theme.ForegroundColor;
 		}
 	}
 }

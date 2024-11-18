@@ -4,7 +4,7 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync.Forms
 {
-	public partial class LauncherUpdateWindow : Form
+	public partial class LauncherUpdateWindow : ThemedForm
 	{
 		public LauncherUpdateWindow()
 		{

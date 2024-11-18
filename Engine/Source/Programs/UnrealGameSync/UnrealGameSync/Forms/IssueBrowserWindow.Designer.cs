@@ -80,6 +80,7 @@ namespace UnrealGameSync
 			// 
 			this.FilterBtn.Anchor = System.Windows.Forms.AnchorStyles.None;
 			this.FilterBtn.Image = global::UnrealGameSync.Properties.Resources.DropList;
+			this.FilterBtn.Tag = "dropdown";
 			this.FilterBtn.ImageAlign = System.Drawing.ContentAlignment.MiddleRight;
 			this.FilterBtn.Location = new System.Drawing.Point(3, 3);
 			this.FilterBtn.Name = "FilterBtn";
@@ -168,7 +169,6 @@ namespace UnrealGameSync
 			this.IssueListView.TabIndex = 0;
 			this.IssueListView.UseCompatibleStateImageBehavior = false;
 			this.IssueListView.View = System.Windows.Forms.View.Details;
-			this.IssueListView.DrawColumnHeader += new System.Windows.Forms.DrawListViewColumnHeaderEventHandler(this.IssueListView_DrawColumnHeader);
 			this.IssueListView.DrawItem += new System.Windows.Forms.DrawListViewItemEventHandler(this.IssueListView_DrawItem);
 			this.IssueListView.DrawSubItem += new System.Windows.Forms.DrawListViewSubItemEventHandler(this.IssueListView_DrawSubItem);
 			this.IssueListView.MouseDoubleClick += new System.Windows.Forms.MouseEventHandler(this.IssueListView_MouseDoubleClick);

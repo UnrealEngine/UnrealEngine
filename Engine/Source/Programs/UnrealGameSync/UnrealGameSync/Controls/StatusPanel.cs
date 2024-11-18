@@ -178,14 +178,14 @@ namespace UnrealGameSync
 
 		public override void Draw(Graphics graphics, StatusElementResources resources)
 		{
-			Color textColor = SystemColors.HotTrack;
+			Color textColor = ProgramApplicationContext.GetTheme().LinkColor;
 			if (MouseDown)
 			{
-				textColor = Color.FromArgb(textColor.B / 2, textColor.G / 2, textColor.R);
+				textColor = ProgramApplicationContext.GetTheme().LinkColorActive;
 			}
 			else if (MouseOver)
 			{
-				textColor = Color.FromArgb(textColor.B, textColor.G, textColor.R);
+				textColor = ProgramApplicationContext.GetTheme().LinkColorHover;
 			}
 			TextRenderer.DrawText(graphics, _text, resources.FindOrAddFont(_style), Bounds.Location, textColor, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
 		}
@@ -248,6 +248,7 @@ namespace UnrealGameSync
 			SmoothingMode prevSmoothingMode = graphics.SmoothingMode;
 			graphics.SmoothingMode = SmoothingMode.HighQuality;
 
+			Color badgeColor = MouseOver ? _hoverBackgroundColor : _backgroundColor;
 			using (GraphicsPath path = new GraphicsPath())
 			{
 				path.StartFigure();
@@ -257,14 +258,15 @@ namespace UnrealGameSync
 				path.AddLine(Bounds.Right - 2 + (MergeRight ? 1 : 0), Bounds.Top, Bounds.Left + (MergeLeft ? 1 : 0), Bounds.Top);
 				path.CloseFigure();
 
-				using (SolidBrush brush = new SolidBrush(MouseOver ? _hoverBackgroundColor : _backgroundColor))
+				using (SolidBrush brush = new SolidBrush(badgeColor))
 				{
 					graphics.FillPath(brush, path);
 				}
 			}
 
+			Color textColor = ApplicationTheme.IsColorLight(badgeColor) ? Color.Black : Color.White;
 			graphics.SmoothingMode = prevSmoothingMode;
-			TextRenderer.DrawText(graphics, _name, resources.BadgeFont, Bounds, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping);
+			TextRenderer.DrawText(graphics, _name, resources.BadgeFont, Bounds, textColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping);
 		}
 	}
 
@@ -351,7 +353,8 @@ namespace UnrealGameSync
 
 		public void AddText(string inText, FontStyle inStyle = FontStyle.Regular)
 		{
-			_elements.Add(new TextStatusElement(inText, SystemColors.ControlText, inStyle));
+			Color textColor = ProgramApplicationContext.GetTheme().TextColor;
+			_elements.Add(new TextStatusElement(inText, textColor, inStyle));
 			_modified = true;
 		}
 
@@ -435,12 +438,11 @@ namespace UnrealGameSync
 		}
 	}
 
-	class StatusPanel : Panel
+	class StatusPanel : Panel, ICustomThemeHandler
 	{
 		const float LineSpacing = 1.35f;
 
-		Image? _projectLogo;
-		bool _disposeProjectLogo;
+		InvertibleImage _projectLogo = new InvertibleImage(Properties.Resources.DefaultProjectLogo, false);
 		Rectangle _projectLogoBounds;
 		StatusElementResources? _resources;
 		readonly List<StatusLine> _lines = new List<StatusLine>();
@@ -448,7 +450,7 @@ namespace UnrealGameSync
 		Pen? _alertDividerPen;
 		int _alertDividerY;
 		StatusLine? _alert;
-		Color? _tintColor;
+		InvertibleColor? _tintColor;
 		Point? _mouseOverLocation;
 		StatusElement? _mouseOverElement;
 		Point? _mouseDownLocation;
@@ -495,14 +497,9 @@ namespace UnrealGameSync
 					_alertDividerPen.Dispose();
 					_alertDividerPen = null;
 				}
-				if (_projectLogo != null)
-				{
-					if (_disposeProjectLogo)
-					{
-						_projectLogo.Dispose();
-					}
-					_projectLogo = null;
-				}
+				
+				_projectLogo.Dispose();
+				
 				ResetFontCache();
 			}
 		}
@@ -519,15 +516,9 @@ namespace UnrealGameSync
 
 		public void SetProjectLogo(Image newProjectLogo, bool dispose)
 		{
-			if (_projectLogo != null)
-			{
-				if (_disposeProjectLogo)
-				{
-					_projectLogo.Dispose();
-				}
-			}
-			_projectLogo = newProjectLogo;
-			_disposeProjectLogo = dispose;
+			_projectLogo.Dispose();
+			_projectLogo = new InvertibleImage(newProjectLogo, dispose);
+			
 			Invalidate();
 		}
 
@@ -541,10 +532,11 @@ namespace UnrealGameSync
 		public void Set(IEnumerable<StatusLine> newLines, StatusLine? newCaption, StatusLine? newAlert, Color? newTintColor)
 		{
 			_resources ??= new StatusElementResources(Font);
-
-			if (_tintColor != newTintColor)
+			
+			if (((_tintColor == null) != (newTintColor == null)) || (_tintColor != null && _tintColor.StandardColor != newTintColor))
 			{
 				Invalidate();
+				_tintColor = newTintColor.HasValue ? new InvertibleColor(newTintColor.Value) : null;
 			}
 
 			InvalidateElements();
@@ -552,7 +544,6 @@ namespace UnrealGameSync
 			_lines.AddRange(newLines);
 			_caption = newCaption;
 			_alert = newAlert;
-			_tintColor = newTintColor;
 			LayoutElements();
 			InvalidateElements();
 
@@ -636,7 +627,7 @@ namespace UnrealGameSync
 			}
 
 			// Get the logo size
-			Image drawProjectLogo = _projectLogo ?? Properties.Resources.DefaultProjectLogo;
+			Image drawProjectLogo = _projectLogo.ResolveImage() ?? Properties.Resources.DefaultProjectLogo;
 			float logoScale = Math.Min((float)bodyHeight - ((_caption != null) ? Font.Height : 0) / drawProjectLogo.Height, graphics.DpiY / 96.0f);
 			int logoWidth = (int)(drawProjectLogo.Width * logoScale);
 			int logoHeight = (int)(drawProjectLogo.Height * logoScale);
@@ -722,10 +713,10 @@ namespace UnrealGameSync
 		{
 			base.OnPaintBackground(e);
 
-			if (_tintColor.HasValue)
+			if (_tintColor != null)
 			{
 				int tintSize = Width / 2;
-				using (LinearGradientBrush backgroundBrush = new LinearGradientBrush(new Point(Width, 0), new Point(Width - tintSize, tintSize), _tintColor.Value, BackColor))
+				using (LinearGradientBrush backgroundBrush = new LinearGradientBrush(new Point(Width, 0), new Point(Width - tintSize, tintSize), _tintColor.ResolveColor(), BackColor))
 				{
 					backgroundBrush.WrapMode = WrapMode.TileFlipXY;
 					using (GraphicsPath path = new GraphicsPath())
@@ -747,7 +738,7 @@ namespace UnrealGameSync
 
 			if (_suspendDisplayCount == 0)
 			{
-				e.Graphics.DrawImage(_projectLogo ?? Properties.Resources.DefaultProjectLogo, _projectLogoBounds);
+				e.Graphics.DrawImage(_projectLogo.ResolveImage() ?? Properties.Resources.DefaultProjectLogo, _projectLogoBounds);
 
 				e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.None;
 
@@ -822,6 +813,14 @@ namespace UnrealGameSync
 					Invalidate(_mouseDownElement.Bounds);
 				}
 			}
+		}
+
+		public void ApplyTheme(ApplicationThemeManager themeManager)
+		{
+			themeManager.DefaultApplyThemeToControl(this);
+
+			BackColor = themeManager.Theme.InputBackgroundColor;
+			ForeColor = themeManager.Theme.TextColor;
 		}
 	}
 }

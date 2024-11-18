@@ -14,13 +14,13 @@ namespace UnrealGameSync
 		Error,
 	}
 
-	public partial class NotificationWindow : Form
+	public partial class NotificationWindow : ThemedForm
 	{
 		NotificationType _type;
 
 		// Logo
 		Rectangle _logoBounds;
-		Bitmap? _logoBitmap;
+		InvertibleImage _logoImage;
 
 		// Caption
 		Rectangle _captionBounds;
@@ -42,7 +42,7 @@ namespace UnrealGameSync
 
 		public NotificationWindow(Image inLogo)
 		{
-			_logoBitmap = new Bitmap(inLogo);
+			_logoImage = new InvertibleImage(new Bitmap(inLogo), true);
 			InitializeComponent();
 			Font = new System.Drawing.Font("Segoe UI", 8.25F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(0)));
 		}
@@ -73,11 +73,7 @@ namespace UnrealGameSync
 					_captionFont.Dispose();
 					_captionFont = null;
 				}
-				if (_logoBitmap != null)
-				{
-					_logoBitmap.Dispose();
-					_logoBitmap = null;
-				}
+				_logoImage.Dispose();
 				if (components != null)
 				{
 					components.Dispose();
@@ -91,11 +87,7 @@ namespace UnrealGameSync
 		{
 			base.OnClosed(e);
 
-			if (_logoBitmap != null)
-			{
-				_logoBitmap.Dispose();
-				_logoBitmap = null;
-			}
+			_logoImage.Dispose();
 		}
 
 		public void CalculateBounds()
@@ -120,7 +112,8 @@ namespace UnrealGameSync
 
 				// Get the logo dimensions
 				int logoH = messageY + messageH - gutterH;
-				int logoW = (_logoBitmap == null) ? 16 : (int)(_logoBitmap.Width * (float)logoH / (float)_logoBitmap.Height);
+				Image? logoImage = _logoImage.ResolveImage();
+				int logoW = (logoImage == null) ? 16 : (int)(logoImage.Width * (float)logoH / (float)logoImage.Height);
 
 				// Set the window size
 				int textX = gutterW + logoW + referenceSize8 * 2;
@@ -213,28 +206,36 @@ namespace UnrealGameSync
 			base.OnPaintBackground(e);
 
 			Color tintColor;
-			switch (_type)
+			switch(_type)
 			{
 				case NotificationType.Warning:
-					tintColor = Color.FromArgb(240, 240, 220);
+					tintColor = Theme.WarningNotificationBGTint;
 					break;
 				case NotificationType.Error:
-					tintColor = Color.FromArgb(240, 220, 220);
+					tintColor = Theme.ErrorNotificationBGTint;
 					break;
 				default:
-					tintColor = Color.FromArgb(220, 220, 240);
+					tintColor = Theme.StandardNotificationBGTint;
 					break;
 			}
 
-			using (Brush backgroundBrush = new LinearGradientBrush(new Point(0, 0), new Point(0, Height), Color.White, tintColor))
+			Color backgroundColor = Theme.InputBackgroundColor;
+			using(Brush backgroundBrush = new LinearGradientBrush(new Point(0, 0), new Point(0, Height), backgroundColor, tintColor))
 			{
 				e.Graphics.FillRectangle(backgroundBrush, ClientRectangle);
 			}
 
-			e.Graphics.DrawRectangle(Pens.Black, new Rectangle(0, 0, Width - 1, Height - 1));
+			using (Pen borderPen = new Pen(Theme.ForegroundColor))
+			{
+				e.Graphics.DrawRectangle(borderPen, new Rectangle(0, 0, Width - 1, Height - 1));
+			}
 
-			e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
-			e.Graphics.DrawImage(_logoBitmap!, _logoBounds);
+			Image? logoImage = _logoImage.ResolveImage();
+			if (logoImage != null)
+			{
+				e.Graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+				e.Graphics.DrawImage(logoImage, _logoBounds);
+			}
 		}
 
 		protected override void OnPaint(PaintEventArgs e)
@@ -246,20 +247,26 @@ namespace UnrealGameSync
 			// Draw the close button
 			if (_hoverOverClose)
 			{
-				e.Graphics.FillRectangle(SystemBrushes.ActiveCaption, _closeButtonBounds);
+				using(Brush hoverBrush = new SolidBrush(Theme.ActiveCaption))
+				{
+					e.Graphics.FillRectangle(hoverBrush, _closeButtonBounds);
+				}
 			}
-			else if (_mouseDownOverClose)
+			else if(_mouseDownOverClose)
 			{
-				e.Graphics.FillRectangle(SystemBrushes.InactiveCaption, _closeButtonBounds);
+				using(Brush downBrush = new SolidBrush(Theme.InactiveCaption))
+				{
+					e.Graphics.FillRectangle(downBrush, _closeButtonBounds);
+				}
 			}
-			if (_hoverOverClose || _mouseDownOverClose)
+			if(_hoverOverClose || _mouseDownOverClose)
 			{
-				using (Pen borderPen = new Pen(SystemColors.InactiveCaptionText, 1.0f))
+				using(Pen borderPen = new Pen(Theme.InactiveCaptionText, 1.0f))
 				{
 					e.Graphics.DrawRectangle(borderPen, new Rectangle(_closeButtonBounds.X, _closeButtonBounds.Y, _closeButtonBounds.Width - 1, _closeButtonBounds.Height - 1));
 				}
 			}
-			using (Pen crossPen = new Pen(Brushes.Black, 2.0f))
+			using(Pen crossPen = new Pen(Theme.ForegroundColor, 2.0f))
 			{
 				float offset = (_closeButtonBounds.Width - 1) / 4.0f;
 				e.Graphics.DrawLine(crossPen, _closeButtonBounds.Left + offset, _closeButtonBounds.Top + offset, _closeButtonBounds.Right - 1 - offset, _closeButtonBounds.Bottom - 1 - offset);
@@ -267,10 +274,10 @@ namespace UnrealGameSync
 			}
 
 			// Draw the caption
-			TextRenderer.DrawText(e.Graphics, _captionText, _captionFont, _captionBounds, SystemColors.HotTrack, TextFormatFlags.Left);
+			TextRenderer.DrawText(e.Graphics, _captionText, _captionFont, _captionBounds, Theme.LinkColor, TextFormatFlags.Left);
 
 			// Draw the message
-			TextRenderer.DrawText(e.Graphics, _messageText, Font, _messageBounds, SystemColors.ControlText, TextFormatFlags.Left);
+			TextRenderer.DrawText(e.Graphics, _messageText, Font, _messageBounds, Theme.TextColor, TextFormatFlags.Left);
 		}
 	}
 }

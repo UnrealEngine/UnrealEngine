@@ -26,7 +26,7 @@ using UnrealGameSync.Forms;
 
 namespace UnrealGameSync
 {
-	partial class WorkspaceControl : UserControl, IMainWindowTabPanel
+	partial class WorkspaceControl : UserControl, IMainWindowTabPanel, ICustomThemeHandler
 	{
 		enum HorizontalAlignment
 		{
@@ -716,8 +716,6 @@ namespace UnrealGameSync
 		protected override void OnLoad(EventArgs e)
 		{
 			base.OnLoad(e);
-
-			_buildListWidth = BuildList.Width;
 
 			// Find the default widths 
 			_columnWidths = new float[BuildList.Columns.Count];
@@ -2079,11 +2077,6 @@ namespace UnrealGameSync
 			}
 		}
 
-		private void BuildList_DrawColumnHeader(object sender, DrawListViewColumnHeaderEventArgs e)
-		{
-			e.DrawDefault = true;
-		}
-
 		class ExpandRowLayout
 		{
 			public string? _mainText;
@@ -2129,12 +2122,13 @@ namespace UnrealGameSync
 
 		private void DrawExpandRow(Graphics graphics, ExpandRowLayout layout)
 		{
-			TextRenderer.DrawText(graphics, layout._mainText, _buildFont, layout._mainRect, SystemColors.WindowText, TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
+			Color textColor = ProgramApplicationContext.GetTheme().TextColor;
+			TextRenderer.DrawText(graphics, layout._mainText, _buildFont, layout._mainRect, textColor, TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
 
-			Color linkColor = SystemColors.HotTrack;
+			Color linkColor = ProgramApplicationContext.GetTheme().LinkColor;
 			if (_mouseOverExpandLink)
 			{
-				linkColor = Color.FromArgb(linkColor.B, linkColor.G, linkColor.R);
+				linkColor = ProgramApplicationContext.GetTheme().LinkColorHover;
 			}
 
 			TextRenderer.DrawText(graphics, layout._linkText, _buildFont, layout._linkRect, linkColor, TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding);
@@ -2158,9 +2152,6 @@ namespace UnrealGameSync
 			if (e.Item == _expandItem)
 			{
 				BuildList.DrawDefaultBackground(e.Graphics, e.Bounds);
-
-				ExpandRowLayout expandLayout = LayoutExpandRow(e.Graphics, e.Bounds);
-				DrawExpandRow(e.Graphics, expandLayout);
 			}
 			else if (_workspace != null)
 			{
@@ -2471,7 +2462,15 @@ namespace UnrealGameSync
 			{
 				return;
 			}
-
+			
+			if (e.Item == _expandItem && e.ColumnIndex == 0)
+			{
+				// Draw the expand item only once, centered in the full row
+				ExpandRowLayout expandLayout = LayoutExpandRow(e.Graphics, e.Item.Bounds);
+				DrawExpandRow(e.Graphics, expandLayout);
+				return;
+			}
+			
 			ChangesRecord? change = (ChangesRecord?)e.Item.Tag;
 			if (change == null)
 			{
@@ -2492,14 +2491,16 @@ namespace UnrealGameSync
 
 			bool allowSync = CanSyncChange(change.Number, false);
 			int badgeAlpha = allowSync ? 255 : 128;
-			Color textColor = (allowSync || change.Number == _workspace.PendingChangeNumber || change.Number == _workspace.CurrentChangeNumber || _workspace.State.AdditionalChangeNumbers.Contains(change.Number)) ? SystemColors.WindowText : Blend(SystemColors.Window, SystemColors.WindowText, 0.25f);
+			Color baseTextColor = ProgramApplicationContext.GetTheme().TextColor;
+			Color backgroundColor = ProgramApplicationContext.GetTheme().InputBackgroundColor;
+			Color textColor = (allowSync || change.Number == _workspace.PendingChangeNumber || change.Number == _workspace.CurrentChangeNumber || _workspace.State.AdditionalChangeNumbers.Contains(change.Number)) ? baseTextColor : Blend(backgroundColor, baseTextColor, 0.25f);
 
 			const int FadeRange = 6;
 			if (e.ItemIndex >= BuildList.Items.Count - FadeRange && _numChanges >= _perforceMonitor.CurrentMaxChanges && !IsBisectModeEnabled())
 			{
 				float opacity = (float)(BuildList.Items.Count - e.ItemIndex - 0.9f) / FadeRange;
 				badgeAlpha = (int)(badgeAlpha * opacity);
-				textColor = Blend(SystemColors.Window, textColor, opacity);
+				textColor = Blend(backgroundColor, textColor, opacity);
 			}
 
 			if (e.ColumnIndex == IconColumn.Index)
@@ -2679,7 +2680,7 @@ namespace UnrealGameSync
 					else if (e.ItemIndex == BuildList.HoverItem && allowSync)
 					{
 						Rectangle syncBadgeRectangle = GetSyncBadgeRectangle(e.SubItem.Bounds);
-						DrawBadge(e.Graphics, syncBadgeRectangle, "Sync", _hoverSync ? Color.FromArgb(140, 180, 230) : Color.FromArgb(112, 146, 190), true, true);
+						DrawBadge(e.Graphics, syncBadgeRectangle, "Sync", _hoverSync ? ProgramApplicationContext.GetTheme().SyncBadgeColor : ProgramApplicationContext.GetTheme().SyncHoverBadgeColor, true, true);
 						maxX = syncBadgeRectangle.Left - (int)(2 * dpiScaleX);
 					}
 
@@ -3056,11 +3057,13 @@ namespace UnrealGameSync
 			{
 				if (details.ContainsCode)
 				{
-					badges.Add(new BadgeInfo("Code", "ChangeType", Color.FromArgb(116, 185, 255)));
+					Color badgeColor = ProgramApplicationContext.GetTheme().CodeBadgeColor;
+					badges.Add(new BadgeInfo("Code", "ChangeType", badgeColor));
 				}
 				if (details.ContainsContent)
 				{
-					badges.Add(new BadgeInfo("Content", "ChangeType", Color.FromArgb(162, 155, 255)));
+					Color badgeColor = ProgramApplicationContext.GetTheme().ContentBadgeColor;
+					badges.Add(new BadgeInfo("Content", "ChangeType", badgeColor));
 				}
 			}
 			if (badges.Count == 0)
@@ -3164,6 +3167,7 @@ namespace UnrealGameSync
 					}
 
 					BadgeContextMenu.Show(control, point);
+					ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(BadgeContextMenu);
 				};
 			}
 
@@ -3269,7 +3273,8 @@ namespace UnrealGameSync
 					}
 				}
 
-				TextRenderer.DrawText(graphics, badgeText, _badgeFont, badgeRect, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping);
+				Color textColor = ApplicationTheme.IsColorLight(badgeColor) ? Color.Black : Color.White;
+				TextRenderer.DrawText(graphics, badgeText, _badgeFont, badgeRect, textColor, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.PreserveGraphicsClipping);
 			}
 		}
 
@@ -4186,6 +4191,7 @@ namespace UnrealGameSync
 			}
 
 			BuildHealthContextMenu.Show(StatusPanel, new Point(bounds.Right, bounds.Bottom), ToolStripDropDownDirection.BelowLeft);
+			ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(BuildHealthContextMenu);
 		}
 
 		private void BuildHealthContextMenu_Issue_Click(IssueData issue)
@@ -4485,12 +4491,14 @@ namespace UnrealGameSync
 		private void ShowToolContextMenu(Rectangle bounds, ContextMenuStrip menuStrip)
 		{
 			menuStrip.Show(StatusPanel, new Point(bounds.Left, bounds.Bottom), ToolStripDropDownDirection.BelowRight);
+			ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(menuStrip);
 		}
 
 		private void ShowActionsMenu(Rectangle bounds)
 		{
 			MoreToolsContextMenu_CleanWorkspace.Image = s_hackToolStripMenuGutter;
 			MoreToolsContextMenu.Show(StatusPanel, new Point(bounds.Left, bounds.Bottom), ToolStripDropDownDirection.BelowRight);
+			ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(MoreToolsContextMenu);
 		}
 
 		private void SelectChange(int changeNumber)
@@ -4664,6 +4672,7 @@ namespace UnrealGameSync
 						BuildListMultiContextMenu_ShowServerTimes.Checked = !_settings.ShowLocalTimes;
 
 						BuildListMultiContextMenu.Show(BuildList, args.Location);
+						ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(BuildListMultiContextMenu);
 					}
 					else
 					{
@@ -4798,6 +4807,7 @@ namespace UnrealGameSync
 				BuildListContextMenu_ViewInSwarm.Visible = projectConfigFile != null && TryGetProjectSetting(projectConfigFile, "SwarmURL", out swarmUrl);
 
 				BuildListContextMenu.Show(parentControl, location, direction);
+				ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(BuildListContextMenu);
 			}
 		}
 
@@ -4842,6 +4852,7 @@ namespace UnrealGameSync
 							if (badge?._toolTip != null && badge._backgroundColor.A != 0)
 							{
 								BuildListToolTip.Show(badge._toolTip, BuildList, new Point(buildListLocation.X + badge._offset, hitTest.Item.Bounds.Bottom + 2));
+								ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(BuildListToolTip);
 							}
 							else
 							{
@@ -5020,6 +5031,7 @@ namespace UnrealGameSync
 			OptionsContextMenu_TabNames_WorkspaceRoot.Checked = _settings.TabLabels == TabLabels.WorkspaceRoot;
 			OptionsContextMenu_TabNames_ProjectFile.Checked = _settings.TabLabels == TabLabels.ProjectFile;
 			OptionsContextMenu.Show(OptionsButton, new Point(OptionsButton.Width - OptionsContextMenu.Size.Width, OptionsButton.Height));
+			ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(OptionsContextMenu);
 		}
 
 		private IReadOnlyList<IArchiveChannel> GetArchiveChannels()
@@ -5056,6 +5068,13 @@ namespace UnrealGameSync
 			UpdateSyncActionCheckboxes();
 		}
 
+		private void BuildListToolTip_Draw(object sender, DrawToolTipEventArgs e)
+		{
+			e.DrawBackground();
+			e.DrawBorder();
+			e.DrawText(TextFormatFlags.LeftAndRightPadding | TextFormatFlags.VerticalCenter);
+		}
+
 		private void OpenSolutionAfterSyncCheckBox_CheckedChanged(object sender, EventArgs e)
 		{
 			_settings.OpenSolutionAfterSync = OpenSolutionAfterSyncCheckBox.Checked;
@@ -5071,21 +5090,23 @@ namespace UnrealGameSync
 			RunAfterSyncCheckBox.Checked = _settings.RunAfterSync;
 			OpenSolutionAfterSyncCheckBox.Checked = _settings.OpenSolutionAfterSync;
 
+			ApplicationTheme theme = ProgramApplicationContext.GetTheme();
+
 			if (_workspace == null || _workspace.IsBusy())
 			{
-				GenerateAfterSyncCheckBox.Enabled = false;
-				AfterSyncingLabel.Enabled = false;
-				BuildAfterSyncCheckBox.Enabled = false;
-				RunAfterSyncCheckBox.Enabled = false;
-				OpenSolutionAfterSyncCheckBox.Enabled = false;
+				AfterSyncingLabel.ForeColor = theme.DimmedText;
+				GenerateAfterSyncCheckBox.ReadOnly = true;
+				BuildAfterSyncCheckBox.ReadOnly = true;
+				RunAfterSyncCheckBox.ReadOnly = true;
+				OpenSolutionAfterSyncCheckBox.ReadOnly = true;
 			}
 			else
 			{
-				AfterSyncingLabel.Enabled = true;
-				GenerateAfterSyncCheckBox.Enabled = _hasBuildSteps;
-				BuildAfterSyncCheckBox.Enabled = _hasBuildSteps;
-				RunAfterSyncCheckBox.Enabled = BuildAfterSyncCheckBox.Checked || ShouldSyncPrecompiledEditor;
-				OpenSolutionAfterSyncCheckBox.Enabled = !ShouldSyncPrecompiledEditor;
+				AfterSyncingLabel.ForeColor = theme.TextColor;
+				GenerateAfterSyncCheckBox.ReadOnly = !_hasBuildSteps;
+				BuildAfterSyncCheckBox.ReadOnly = !_hasBuildSteps;
+				RunAfterSyncCheckBox.ReadOnly = !BuildAfterSyncCheckBox.Checked && !ShouldSyncPrecompiledEditor;
+				OpenSolutionAfterSyncCheckBox.ReadOnly = ShouldSyncPrecompiledEditor;
 			}
 		}
 
@@ -5449,6 +5470,7 @@ namespace UnrealGameSync
 							if (layoutInfo._descriptionBadges.Count == 0 || clientPoint.X < GetBadgeListLocation(layoutInfo._descriptionBadges, descriptionBounds, HorizontalAlign.Right, VerticalAlignment.Middle).X - 2)
 							{
 								BuildListToolTip.Show(change.Description, BuildList, new Point(descriptionBounds.Left, descriptionBounds.Bottom + 2));
+								ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(BuildListToolTip);
 								return;
 							}
 						}
@@ -5484,6 +5506,7 @@ namespace UnrealGameSync
 						{
 							Rectangle summaryBounds = args.Item.SubItems[StatusColumn.Index].Bounds;
 							BuildListToolTip.Show(summaryText.ToString(), BuildList, new Point(summaryBounds.Left, summaryBounds.Bottom));
+							ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(BuildListToolTip);
 							return;
 						}
 					}
@@ -6449,6 +6472,7 @@ namespace UnrealGameSync
 			}
 
 			SyncContextMenu.Show(StatusPanel, new Point(bounds.Left, bounds.Bottom), ToolStripDropDownDirection.BelowRight);
+			ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(SyncContextMenu);
 		}
 
 		private void SyncContextMenu_LatestChangeType_Click(string syncTypeId)
@@ -6527,6 +6551,7 @@ namespace UnrealGameSync
 
 			RecentMenu_Separator.Visible = (_settings.RecentProjects.Count > 0);
 			RecentMenu.Show(StatusPanel, new Point(bounds.Left, bounds.Bottom), ToolStripDropDownDirection.BelowRight);
+			ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(RecentMenu);
 		}
 
 		private void RecentMenu_Browse_Click(object sender, EventArgs e)
@@ -6912,6 +6937,7 @@ namespace UnrealGameSync
 			}
 
 			FilterContextMenu.Show(FilterButton, new Point(0, FilterButton.Height));
+			ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(FilterContextMenu);
 		}
 
 		private void FilterContextMenu_Badge_Click(string badgeName)
@@ -7193,6 +7219,16 @@ namespace UnrealGameSync
 				TintColor = newTintColor;
 				_owner.UpdateTintColors();
 			}
+		}
+
+		public void ApplyTheme(ApplicationThemeManager themeManager)
+		{
+			themeManager.DefaultApplyThemeToControl(this);
+
+			BuildListToolTip.BackColor = themeManager.Theme.InputBackgroundColor;
+			BuildListToolTip.ForeColor = themeManager.Theme.TextColor;
+			
+			UpdateSyncActionCheckboxes();
 		}
 	}
 

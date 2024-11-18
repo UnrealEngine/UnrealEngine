@@ -9,7 +9,7 @@ using System.Windows.Forms.VisualStyles;
 
 namespace UnrealGameSync
 {
-	public partial class ArgumentsWindow : Form
+	public partial class ArgumentsWindow : ThemedForm
 	{
 		const int LvmFirst = 0x1000;
 		const int LvmEditlabelw = (LvmFirst + 118);
@@ -170,11 +170,11 @@ namespace UnrealGameSync
 				CheckBoxState state = e.Item.Checked ? CheckBoxState.CheckedNormal : CheckBoxState.UncheckedNormal;
 				Size checkSize = CheckBoxRenderer.GetGlyphSize(e.Graphics, state);
 				CheckBoxRenderer.DrawCheckBox(e.Graphics, new Point(e.Bounds.Left + 4, e.Bounds.Top + (e.Bounds.Height - checkSize.Height) / 2), state);
-				DrawItemLabel(e.Graphics, SystemColors.WindowText, e.Item);
+				DrawItemLabel(e.Graphics, ForeColor, e.Item);
 			}
 			else
 			{
-				DrawItemLabel(e.Graphics, SystemColors.GrayText, e.Item);
+				DrawItemLabel(e.Graphics, Theme.DimmedText, e.Item);
 			}
 		}
 

@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Windows.Forms;
 
 namespace UnrealGameSync
 {
@@ -53,8 +54,8 @@ namespace UnrealGameSync
 			OptionsContextMenu_TimeZone_PerforceServer = new System.Windows.Forms.ToolStripMenuItem();
 			toolStripSeparator6 = new System.Windows.Forms.ToolStripSeparator();
 			OptionsContextMenu_Diagnostics = new System.Windows.Forms.ToolStripMenuItem();
-			RunAfterSyncCheckBox = new System.Windows.Forms.CheckBox();
-			BuildAfterSyncCheckBox = new System.Windows.Forms.CheckBox();
+			RunAfterSyncCheckBox = new UnrealGameSync.Controls.ReadOnlyCheckbox();
+			BuildAfterSyncCheckBox = new UnrealGameSync.Controls.ReadOnlyCheckbox();
 			AfterSyncingLabel = new System.Windows.Forms.Label();
 			BuildListContextMenu = new System.Windows.Forms.ContextMenuStrip(components);
 			BuildListContextMenu_LaunchEditor = new System.Windows.Forms.ToolStripMenuItem();
@@ -95,7 +96,7 @@ namespace UnrealGameSync
 			toolStripSeparator7 = new System.Windows.Forms.ToolStripSeparator();
 			BuildListToolTip = new System.Windows.Forms.ToolTip(components);
 			flowLayoutPanel1 = new System.Windows.Forms.FlowLayoutPanel();
-			OpenSolutionAfterSyncCheckBox = new System.Windows.Forms.CheckBox();
+			OpenSolutionAfterSyncCheckBox = new UnrealGameSync.Controls.ReadOnlyCheckbox();
 			tableLayoutPanel3 = new System.Windows.Forms.TableLayoutPanel();
 			OptionsButton = new System.Windows.Forms.Button();
 			FilterButton = new System.Windows.Forms.Button();
@@ -160,7 +161,7 @@ namespace UnrealGameSync
 			BuildHealthContextMenu_MaxSeparator = new System.Windows.Forms.ToolStripSeparator();
 			BuildHealthContextMenu_Settings = new System.Windows.Forms.ToolStripMenuItem();
 			EditorConfigWatcher = new System.IO.FileSystemWatcher();
-			GenerateAfterSyncCheckBox = new System.Windows.Forms.CheckBox();
+			GenerateAfterSyncCheckBox = new UnrealGameSync.Controls.ReadOnlyCheckbox();
 			OptionsContextMenu.SuspendLayout();
 			BuildListContextMenu.SuspendLayout();
 			flowLayoutPanel1.SuspendLayout();
@@ -685,6 +686,11 @@ namespace UnrealGameSync
 			// 
 			toolStripSeparator7.Name = "toolStripSeparator7";
 			toolStripSeparator7.Size = new Size(193, 6);
+			//
+			// BuildListToolTip
+			//
+			BuildListToolTip.OwnerDraw = true;
+			BuildListToolTip.Draw += new DrawToolTipEventHandler(BuildListToolTip_Draw);
 			// 
 			// flowLayoutPanel1
 			// 
@@ -741,6 +747,7 @@ namespace UnrealGameSync
 			// 
 			OptionsButton.Anchor = System.Windows.Forms.AnchorStyles.Right;
 			OptionsButton.Image = Properties.Resources.DropList;
+			OptionsButton.Tag = "dropdown";
 			OptionsButton.ImageAlign = ContentAlignment.MiddleRight;
 			OptionsButton.Location = new Point(1243, 13);
 			OptionsButton.Margin = new System.Windows.Forms.Padding(0);
@@ -755,6 +762,7 @@ namespace UnrealGameSync
 			// 
 			FilterButton.Anchor = System.Windows.Forms.AnchorStyles.Right;
 			FilterButton.Image = Properties.Resources.DropList;
+			FilterButton.Tag = "dropdown";
 			FilterButton.ImageAlign = ContentAlignment.MiddleRight;
 			FilterButton.Location = new Point(0, 13);
 			FilterButton.Margin = new System.Windows.Forms.Padding(0);
@@ -847,7 +855,6 @@ namespace UnrealGameSync
 			BuildList.View = System.Windows.Forms.View.Details;
 			BuildList.ColumnWidthChanged += BuildList_ColumnWidthChanged;
 			BuildList.ColumnWidthChanging += BuildList_ColumnWidthChanging;
-			BuildList.DrawColumnHeader += BuildList_DrawColumnHeader;
 			BuildList.DrawItem += BuildList_DrawItem;
 			BuildList.DrawSubItem += BuildList_DrawSubItem;
 			BuildList.ItemMouseHover += BuildList_ItemMouseHover;
@@ -1274,8 +1281,8 @@ namespace UnrealGameSync
 		private System.Windows.Forms.ColumnHeader AuthorColumn;
 		private System.Windows.Forms.Button OptionsButton;
 		private System.Windows.Forms.ContextMenuStrip OptionsContextMenu;
-		private System.Windows.Forms.CheckBox RunAfterSyncCheckBox;
-		private System.Windows.Forms.CheckBox BuildAfterSyncCheckBox;
+		private UnrealGameSync.Controls.ReadOnlyCheckbox RunAfterSyncCheckBox;
+		private UnrealGameSync.Controls.ReadOnlyCheckbox BuildAfterSyncCheckBox;
 		private System.Windows.Forms.Label AfterSyncingLabel;
 		private System.Windows.Forms.ContextMenuStrip BuildListContextMenu;
 		private System.Windows.Forms.ToolStripMenuItem BuildListContextMenu_Cancel;
@@ -1323,7 +1330,7 @@ namespace UnrealGameSync
 		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_TimeZone;
 		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_TimeZone_Local;
 		private System.Windows.Forms.ToolStripMenuItem OptionsContextMenu_TimeZone_PerforceServer;
-		private System.Windows.Forms.CheckBox OpenSolutionAfterSyncCheckBox;
+		private UnrealGameSync.Controls.ReadOnlyCheckbox OpenSolutionAfterSyncCheckBox;
 		private System.Windows.Forms.TableLayoutPanel StatusLayoutPanel;
 		private StatusPanel StatusPanel;
 		private System.Windows.Forms.ToolStripMenuItem BuildListContextMenu_SyncContentOnly;
@@ -1406,6 +1413,6 @@ namespace UnrealGameSync
 		private System.Windows.Forms.ColumnHeader ReviewerColumn;
 		private System.Windows.Forms.ColumnHeader PreflightColumn;
 		private System.Windows.Forms.ToolStripMenuItem BuildListContextMenu_OpenPreflight;
-		private System.Windows.Forms.CheckBox GenerateAfterSyncCheckBox;
+		private UnrealGameSync.Controls.ReadOnlyCheckbox GenerateAfterSyncCheckBox;
 	}
 }

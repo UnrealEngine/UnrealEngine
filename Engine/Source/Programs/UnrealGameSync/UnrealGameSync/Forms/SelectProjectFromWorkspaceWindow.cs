@@ -19,7 +19,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
 {
-	partial class SelectProjectFromWorkspaceWindow : Form
+	partial class SelectProjectFromWorkspaceWindow : ThemedForm
 	{
 		static class EnumerateWorkspaceProjectsTask
 		{

@@ -1,12 +1,13 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Drawing;
 using System.Windows.Forms;
 using EpicGames.Perforce;
 
 namespace UnrealGameSync
 {
-	partial class ConnectWindow : Form
+	partial class ConnectWindow : ThemedForm
 	{
 		readonly IPerforceSettings _defaultPerforceSettings;
 		string? _serverAndPortOverride;
@@ -97,6 +98,13 @@ namespace UnrealGameSync
 
 			UserNameLabel.Enabled = !useDefaultSettings;
 			UserNameTextBox.Enabled = !useDefaultSettings;
+			
+			Color activeTextColor = Theme.TextColor;
+			Color inactiveTextColor = Theme.DimmedText;
+			ServerAndPortLabel.ForeColor = ServerAndPortLabel.Enabled ? activeTextColor : inactiveTextColor;
+			ServerAndPortTextBox.ForeColor = ServerAndPortTextBox.Enabled ? activeTextColor : inactiveTextColor;
+			UserNameLabel.ForeColor = UserNameLabel.Enabled ? activeTextColor : inactiveTextColor;
+			UserNameTextBox.ForeColor = UserNameTextBox.Enabled ? activeTextColor : inactiveTextColor;
 		}
 
 		private void BrowseUserBtn_Click(object sender, EventArgs e)

@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync.Forms
 {
-	public partial class CombinedViewsWindow : Form
+	public partial class CombinedViewsWindow : ThemedForm
 	{
 		private readonly IList<string> _views;
 		public CombinedViewsWindow(IList<string> views)

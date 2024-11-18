@@ -14,7 +14,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
 {
-	partial class SelectUserWindow : Form
+	partial class SelectUserWindow : ThemedForm
 	{
 		static class EnumerateUsersTask
 		{

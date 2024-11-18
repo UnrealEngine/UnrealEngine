@@ -60,6 +60,10 @@ namespace UnrealGameSync
 			HordeServerTextBox = new TextBoxWithCueBanner();
 			label4 = new System.Windows.Forms.Label();
 			UpdateSettingsBtn = new System.Windows.Forms.Button();
+			groupBox6 = new System.Windows.Forms.GroupBox();
+			tableLayoutPanel7 = new System.Windows.Forms.TableLayoutPanel();
+			label5 = new System.Windows.Forms.Label();
+			ThemeComboBox = new System.Windows.Forms.ComboBox();
 			groupBox1.SuspendLayout();
 			tableLayoutPanel1.SuspendLayout();
 			tableLayoutPanel6.SuspendLayout();
@@ -72,6 +76,8 @@ namespace UnrealGameSync
 			groupBox5.SuspendLayout();
 			groupBox3.SuspendLayout();
 			tableLayoutPanel4.SuspendLayout();
+			groupBox6.SuspendLayout();
+			tableLayoutPanel7.SuspendLayout();
 			SuspendLayout();
 			// 
 			// label1
@@ -89,7 +95,7 @@ namespace UnrealGameSync
 			// 
 			groupBox1.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
 			groupBox1.Controls.Add(tableLayoutPanel1);
-			groupBox1.Location = new System.Drawing.Point(17, 179);
+			groupBox1.Location = new System.Drawing.Point(17, 266);
 			groupBox1.Name = "groupBox1";
 			groupBox1.Size = new System.Drawing.Size(822, 149);
 			groupBox1.TabIndex = 1;
@@ -199,7 +205,7 @@ namespace UnrealGameSync
 			// OkBtn
 			// 
 			OkBtn.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
-			OkBtn.Location = new System.Drawing.Point(655, 592);
+			OkBtn.Location = new System.Drawing.Point(655, 666);
 			OkBtn.Name = "OkBtn";
 			OkBtn.Size = new System.Drawing.Size(89, 27);
 			OkBtn.TabIndex = 2;
@@ -211,7 +217,7 @@ namespace UnrealGameSync
 			// 
 			CancelBtn.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
 			CancelBtn.DialogResult = System.Windows.Forms.DialogResult.Cancel;
-			CancelBtn.Location = new System.Drawing.Point(750, 592);
+			CancelBtn.Location = new System.Drawing.Point(750, 666);
 			CancelBtn.Name = "CancelBtn";
 			CancelBtn.Size = new System.Drawing.Size(89, 27);
 			CancelBtn.TabIndex = 3;
@@ -275,7 +281,7 @@ namespace UnrealGameSync
 			// groupBox4
 			// 
 			groupBox4.Controls.Add(tableLayoutPanel2);
-			groupBox4.Location = new System.Drawing.Point(17, 334);
+			groupBox4.Location = new System.Drawing.Point(17, 421);
 			groupBox4.Name = "groupBox4";
 			groupBox4.Size = new System.Drawing.Size(822, 95);
 			groupBox4.TabIndex = 5;
@@ -305,7 +311,7 @@ namespace UnrealGameSync
 			EnableProtocolHandlerCheckBox.AutoSize = true;
 			EnableProtocolHandlerCheckBox.Location = new System.Drawing.Point(3, 34);
 			EnableProtocolHandlerCheckBox.Name = "EnableProtocolHandlerCheckBox";
-			EnableProtocolHandlerCheckBox.Size = new System.Drawing.Size(260, 19);
+			EnableProtocolHandlerCheckBox.Size = new System.Drawing.Size(323, 19);
 			EnableProtocolHandlerCheckBox.TabIndex = 0;
 			EnableProtocolHandlerCheckBox.Text = "Enable \"ugs://\" protocol handler for all users";
 			EnableProtocolHandlerCheckBox.UseVisualStyleBackColor = true;
@@ -347,7 +353,7 @@ namespace UnrealGameSync
 			// groupBox5
 			// 
 			groupBox5.Controls.Add(CustomToolsListBox);
-			groupBox5.Location = new System.Drawing.Point(17, 435);
+			groupBox5.Location = new System.Drawing.Point(17, 522);
 			groupBox5.Name = "groupBox5";
 			groupBox5.Size = new System.Drawing.Size(822, 142);
 			groupBox5.TabIndex = 7;
@@ -369,7 +375,7 @@ namespace UnrealGameSync
 			// groupBox3
 			// 
 			groupBox3.Controls.Add(tableLayoutPanel4);
-			groupBox3.Location = new System.Drawing.Point(17, 106);
+			groupBox3.Location = new System.Drawing.Point(17, 194);
 			groupBox3.Name = "groupBox3";
 			groupBox3.Size = new System.Drawing.Size(822, 67);
 			groupBox3.TabIndex = 8;
@@ -412,7 +418,7 @@ namespace UnrealGameSync
 			// UpdateSettingsBtn
 			// 
 			UpdateSettingsBtn.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
-			UpdateSettingsBtn.Location = new System.Drawing.Point(17, 592);
+			UpdateSettingsBtn.Location = new System.Drawing.Point(17, 666);
 			UpdateSettingsBtn.Name = "UpdateSettingsBtn";
 			UpdateSettingsBtn.Size = new System.Drawing.Size(142, 27);
 			UpdateSettingsBtn.TabIndex = 9;
@@ -420,13 +426,63 @@ namespace UnrealGameSync
 			UpdateSettingsBtn.UseVisualStyleBackColor = true;
 			UpdateSettingsBtn.Click += UpdateSettingsBtn_Click;
 			// 
+			// groupBox6
+			// 
+			groupBox6.Controls.Add(tableLayoutPanel7);
+			groupBox6.Location = new System.Drawing.Point(17, 106);
+			groupBox6.Name = "groupBox6";
+			groupBox6.Size = new System.Drawing.Size(822, 81);
+			groupBox6.TabIndex = 8;
+			groupBox6.TabStop = false;
+			groupBox6.Text = "Appearance";
+			// 
+			// tableLayoutPanel7
+			// 
+			tableLayoutPanel7.ColumnCount = 2;
+			tableLayoutPanel7.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+			tableLayoutPanel7.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+			tableLayoutPanel7.Controls.Add(label5, 0, 0);
+			tableLayoutPanel7.Controls.Add(ThemeComboBox, 1, 0);
+			tableLayoutPanel7.Location = new System.Drawing.Point(21, 25);
+			tableLayoutPanel7.Name = "tableLayoutPanel7";
+			tableLayoutPanel7.RowCount = 1;
+			tableLayoutPanel7.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
+			tableLayoutPanel7.Size = new System.Drawing.Size(788, 34);
+			tableLayoutPanel7.TabIndex = 0;
+			// 
+			// label5
+			// 
+			label5.Anchor = System.Windows.Forms.AnchorStyles.Left;
+			label5.AutoSize = true;
+			label5.Location = new System.Drawing.Point(3, 9);
+			label5.MinimumSize = new System.Drawing.Size(80, 0);
+			label5.Name = "label5";
+			label5.Size = new System.Drawing.Size(80, 15);
+			label5.TabIndex = 0;
+			label5.Text = "Theme:";
+			// 
+			// ThemeComboBox
+			// 
+			ThemeComboBox.Anchor = System.Windows.Forms.AnchorStyles.Left;
+			ThemeComboBox.BackColor = System.Drawing.SystemColors.Window;
+			ThemeComboBox.DisplayMember = "value";
+			ThemeComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
+			ThemeComboBox.FormattingEnabled = true;
+			ThemeComboBox.Location = new System.Drawing.Point(89, 5);
+			ThemeComboBox.Name = "ThemeComboBox";
+			ThemeComboBox.Size = new System.Drawing.Size(150, 23);
+			ThemeComboBox.TabIndex = 1;
+			ThemeComboBox.ValueMember = "key";
+			// 
 			// ApplicationSettingsWindow
 			// 
 			AcceptButton = OkBtn;
 			AutoScaleDimensions = new System.Drawing.SizeF(96F, 96F);
 			AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
+			BackColor = System.Drawing.SystemColors.Control;
 			CancelButton = CancelBtn;
-			ClientSize = new System.Drawing.Size(857, 631);
+			ClientSize = new System.Drawing.Size(857, 705);
+			Controls.Add(groupBox6);
 			Controls.Add(UpdateSettingsBtn);
 			Controls.Add(groupBox3);
 			Controls.Add(groupBox5);
@@ -459,6 +515,9 @@ namespace UnrealGameSync
 			groupBox3.ResumeLayout(false);
 			tableLayoutPanel4.ResumeLayout(false);
 			tableLayoutPanel4.PerformLayout();
+			groupBox6.ResumeLayout(false);
+			tableLayoutPanel7.ResumeLayout(false);
+			tableLayoutPanel7.PerformLayout();
 			ResumeLayout(false);
 		}
 
@@ -493,5 +552,9 @@ namespace UnrealGameSync
 		private TextBoxWithCueBanner HordeServerTextBox;
 		private System.Windows.Forms.Label label4;
 		private System.Windows.Forms.Button UpdateSettingsBtn;
+		private System.Windows.Forms.GroupBox groupBox6;
+		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel7;
+		private System.Windows.Forms.Label label5;
+		private System.Windows.Forms.ComboBox ThemeComboBox;
 	}
 }

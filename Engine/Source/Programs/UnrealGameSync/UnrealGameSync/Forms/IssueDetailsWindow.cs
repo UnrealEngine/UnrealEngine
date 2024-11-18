@@ -19,7 +19,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
 {
-	partial class IssueDetailsWindow : Form
+	partial class IssueDetailsWindow : ThemedForm
 	{
 		class BuildGroup
 		{
@@ -245,7 +245,7 @@ namespace UnrealGameSync
 
 			public override void Draw(Graphics graphics, StatusElementResources resources)
 			{
-				Color textColor = Color.Gray;
+				Color textColor = Theme.TextColor;
 				FontStyle style = FontStyle.Italic;
 				if (MouseDown)
 				{
@@ -699,6 +699,8 @@ namespace UnrealGameSync
 			// Get the filter type
 			bool onlyShowCodeChanges = (FilterTypeComboBox.SelectedIndex == 1);
 			bool onlyShowContentChanges = (FilterTypeComboBox.SelectedIndex == 2);
+			
+			Color textColor = Theme.TextColor;
 
 			// Create rows for all the ranges
 			foreach (PerforceChangeRange range in _selectedStreamRanges)
@@ -716,11 +718,11 @@ namespace UnrealGameSync
 						fetchingWidget.HorizontalAlignment = HorizontalAlignment.Left;
 						if (range.ErrorMessage != null)
 						{
-							fetchingWidget.Line.AddText(range.ErrorMessage, Color.Gray, FontStyle.Italic);
+							fetchingWidget.Line.AddText(range.ErrorMessage, textColor, FontStyle.Italic);
 						}
 						else
 						{
-							fetchingWidget.Line.AddText("Fetching changes, please wait...", Color.Gray, FontStyle.Italic);
+							fetchingWidget.Line.AddText("Fetching changes, please wait...", textColor, FontStyle.Italic);
 						}
 
 						fetchingItem.SubItems.Add(new ListViewItem.ListViewSubItem(fetchingItem, "") { Tag = fetchingWidget });
@@ -890,11 +892,11 @@ namespace UnrealGameSync
 			{
 				if (details.ContainsCode)
 				{
-					typeWidget.Line.AddBadge("Code", Color.FromArgb(116, 185, 255), null);
+					typeWidget.Line.AddBadge("Code", Theme.CodeBadgeColor, null);
 				}
 				if (details.ContainsContent)
 				{
-					typeWidget.Line.AddBadge("Content", Color.FromArgb(162, 155, 255), null);
+					typeWidget.Line.AddBadge("Content", Theme.ContentBadgeColor, null);
 				}
 			}
 		}
@@ -1111,19 +1113,19 @@ namespace UnrealGameSync
 				Color backgroundColor;
 				if (buildGroup.Outcome == IssueBuildOutcome.Error)
 				{
-					backgroundColor = Color.FromArgb(254, 248, 246);
+					backgroundColor = Theme.ErrorNotificationBGTint;
 				}
 				else if (buildGroup.Outcome == IssueBuildOutcome.Warning)
 				{
-					backgroundColor = Color.FromArgb(254, 254, 246);
+					backgroundColor = Theme.WarningNotificationBGTint;
 				}
 				else if (buildGroup.Outcome == IssueBuildOutcome.Success)
 				{
-					backgroundColor = Color.FromArgb(248, 254, 246);
+					backgroundColor = Theme.SuccessNotificationBGTint;
 				}
 				else
 				{
-					backgroundColor = Color.FromArgb(245, 245, 245);
+					backgroundColor = Theme.StandardNotificationBGTint;
 				}
 
 				using (SolidBrush brush = new SolidBrush(backgroundColor))
@@ -1146,7 +1148,7 @@ namespace UnrealGameSync
 
 			Font currentFont = Font;//BuildFont;(Change.Number == Workspace.PendingChangeNumber || Change.Number == Workspace.CurrentChangeNumber)? SelectedBuildFont : BuildFont;
 
-			Color textColor = SystemColors.WindowText;
+			Color textColor = Theme.TextColor;
 
 			if (e.SubItem.Tag is CustomListViewWidget)
 			{
@@ -1272,6 +1274,7 @@ namespace UnrealGameSync
 					{
 						BuildListContextMenu_Assign.Text = String.Format("Assign to {0}", _contextMenuChange.User);
 						BuildListContextMenu.Show(BuildListView, args.Location);
+						ThemeManager?.ApplyThemeRecursively(BuildListContextMenu);
 					}
 				}
 			}

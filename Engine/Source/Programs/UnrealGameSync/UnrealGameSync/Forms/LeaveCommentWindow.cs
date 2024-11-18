@@ -4,7 +4,7 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync
 {
-	public partial class LeaveCommentWindow : Form
+	public partial class LeaveCommentWindow : ThemedForm
 	{
 		public LeaveCommentWindow()
 		{

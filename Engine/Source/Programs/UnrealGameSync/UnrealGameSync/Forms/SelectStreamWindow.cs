@@ -17,7 +17,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
 {
-	partial class SelectStreamWindow : Form
+	partial class SelectStreamWindow : ThemedForm
 	{
 		static class EnumerateStreamsTask
 		{

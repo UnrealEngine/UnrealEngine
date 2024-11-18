@@ -4,7 +4,7 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync
 {
-	public partial class LogWindow : Form
+	public partial class LogWindow : ThemedForm
 	{
 		public LogWindow(string text)
 		{

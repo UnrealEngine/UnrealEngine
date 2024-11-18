@@ -17,7 +17,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
 {
-	partial class AutomatedSyncWindow : Form
+	partial class AutomatedSyncWindow : ThemedForm
 	{
 		static class FindDefaultWorkspaceTask
 		{

@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
 {
-	partial class PerforceSyncSettingsWindow : Form
+	partial class PerforceSyncSettingsWindow : ThemedForm
 	{
 		readonly UserSettings _settings;
 		readonly ILogger _logger;

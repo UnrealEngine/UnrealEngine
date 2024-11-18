@@ -22,6 +22,7 @@ namespace UnrealGameSync
 {
 	class ProgramApplicationContext : ApplicationContext
 	{
+		static ProgramApplicationContext? s_instance { get; set; }
 		readonly SynchronizationContext _mainThreadSynchronizationContext;
 
 		readonly IPerforceSettings _defaultPerforceSettings;
@@ -38,6 +39,7 @@ namespace UnrealGameSync
 		readonly IServiceProvider _serviceProvider;
 		readonly ILogger _logger;
 		readonly UserSettings _settings;
+		readonly ApplicationThemeManager _themeManager;
 		ActivationListener _activationListener;
 
 		Container _components = new Container();
@@ -64,6 +66,7 @@ namespace UnrealGameSync
 
 		public ProgramApplicationContext(IPerforceSettings defaultPerforceSettings, UpdateMonitor updateMonitor, string? apiUrl, DirectoryReference dataFolder, EventWaitHandle activateEvent, bool restoreState, string? updateSpawn, string? projectFileName, bool preview, IServiceProvider serviceProvider, string? uri)
 		{
+			s_instance = this;
 			_defaultPerforceSettings = defaultPerforceSettings;
 			_updateMonitor = updateMonitor;
 			_apiUrl = apiUrl;
@@ -90,6 +93,9 @@ namespace UnrealGameSync
 
 			// Capture the main thread's synchronization context for callbacks
 			_mainThreadSynchronizationContext = SynchronizationContext.Current!;
+			
+			// Create the theme manager before the settings so that the user's platform theme preference is detected first
+			_themeManager = new ApplicationThemeManager();
 
 			// Read the user's settings
 			_settings = UserSettings.Create(dataFolder, serviceProvider.GetRequiredService<ILogger<UserSettings>>());
@@ -219,6 +225,16 @@ namespace UnrealGameSync
 				_startupWindow.Activate();
 			}
 			_startupWindow.FormClosed += (s, e) => OnStartupComplete(startupTasks);
+		}
+
+		public static ApplicationThemeManager? GetThemeManager()
+		{
+			return s_instance?._themeManager;
+		}
+
+		public static ApplicationTheme GetTheme()
+		{
+			return s_instance?._settings.Theme ?? ApplicationTheme.ConstructDefaultTheme();
 		}
 
 		static bool IsValidProject(UserSelectedProjectSettings projectSettings, ILogger logger)
@@ -398,6 +414,8 @@ namespace UnrealGameSync
 				_synchronizationContext.Dispose();
 				_synchronizationContext = null;
 			}
+			
+			_themeManager.Dispose();
 		}
 
 		private void NotifyIcon_MouseDown(object? sender, MouseEventArgs e)

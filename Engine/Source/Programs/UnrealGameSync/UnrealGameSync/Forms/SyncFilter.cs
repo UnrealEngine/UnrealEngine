@@ -8,7 +8,7 @@ using UnrealGameSync.Forms;
 
 namespace UnrealGameSync
 {
-	partial class SyncFilter : Form
+	partial class SyncFilter : ThemedForm
 	{
 		class CheckListItem
 		{

@@ -46,7 +46,7 @@ namespace UnrealGameSync
             this.label7 = new System.Windows.Forms.Label();
             this.label6 = new System.Windows.Forms.Label();
             this.label5 = new System.Windows.Forms.Label();
-            this.OtherUseLogWindowCheckBox = new System.Windows.Forms.CheckBox();
+            this.OtherUseLogWindowCheckBox = new UnrealGameSync.Controls.ReadOnlyCheckbox();
             this.CookFileNameButton = new System.Windows.Forms.Button();
             this.OtherFileNameButton = new System.Windows.Forms.Button();
             this.OtherFileNameTextBox = new System.Windows.Forms.TextBox();
@@ -510,7 +510,7 @@ namespace UnrealGameSync
 		private System.Windows.Forms.Button CookFileNameButton;
 		private System.Windows.Forms.Label label6;
 		private System.Windows.Forms.Label label5;
-		private System.Windows.Forms.CheckBox OtherUseLogWindowCheckBox;
+		private UnrealGameSync.Controls.ReadOnlyCheckbox OtherUseLogWindowCheckBox;
 		private System.Windows.Forms.TextBox StatusTextTextBox;
 		private System.Windows.Forms.Label label4;
 		private System.Windows.Forms.Label label9;

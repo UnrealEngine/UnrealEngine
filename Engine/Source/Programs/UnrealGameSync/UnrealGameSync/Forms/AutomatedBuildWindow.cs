@@ -8,7 +8,7 @@ using EpicGames.Perforce;
 
 namespace UnrealGameSync.Forms
 {
-	partial class AutomatedBuildWindow : Form
+	partial class AutomatedBuildWindow : ThemedForm
 	{
 		public class BuildInfo
 		{

@@ -11,7 +11,7 @@ using EpicGames.Core;
 
 namespace UnrealGameSync
 {
-	public partial class DiagnosticsWindow : Form
+	public partial class DiagnosticsWindow : ThemedForm
 	{
 		readonly DirectoryReference _appDataFolder;
 		readonly DirectoryReference _workspaceDataFolder;

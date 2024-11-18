@@ -7,7 +7,7 @@ using EpicGames.Core;
 
 namespace UnrealGameSync.Forms
 {
-	public partial class DownloadSettingsWindow : Form
+	public partial class DownloadSettingsWindow : ThemedForm
 	{
 		public DownloadSettingsWindow()
 		{

@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync.Forms
 {
-	public partial class SwitchStreamWarningWindow : Form
+	public partial class SwitchStreamWarningWindow : ThemedForm
 	{
 		public SwitchStreamWarningWindow(List<string> openedFiles)
 		{

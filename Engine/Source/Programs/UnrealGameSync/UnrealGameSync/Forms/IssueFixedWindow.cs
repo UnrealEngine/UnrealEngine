@@ -17,7 +17,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
 {
-	partial class IssueFixedWindow : Form
+	partial class IssueFixedWindow : ThemedForm
 	{
 		class FindChangesWorker : Component
 		{
@@ -248,6 +248,7 @@ namespace UnrealGameSync
 					{
 						ChangesListContextMenu.Tag = record;
 						ChangesListContextMenu.Show(ChangesListView, args.Location);
+						ThemeManager?.ApplyThemeRecursively(ChangesListContextMenu);
 					}
 				}
 			}

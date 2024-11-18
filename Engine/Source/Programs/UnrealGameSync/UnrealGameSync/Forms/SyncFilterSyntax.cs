@@ -4,7 +4,7 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync
 {
-	public partial class SyncFilterSyntax : Form
+	public partial class SyncFilterSyntax : ThemedForm
 	{
 		public SyncFilterSyntax()
 		{

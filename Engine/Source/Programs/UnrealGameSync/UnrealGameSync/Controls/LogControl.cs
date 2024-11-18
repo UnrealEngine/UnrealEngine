@@ -16,7 +16,7 @@ using Microsoft.Extensions.Logging;
 
 namespace UnrealGameSync
 {
-	public class LogControl : UserControl
+	public class LogControl : UserControl, ICustomThemeHandler
 	{
 		[Flags]
 		public enum ScrollInfoMask : int
@@ -119,6 +119,9 @@ namespace UnrealGameSync
 		TextSelection? _selection;
 
 		Size _fontSize;
+		Color _textColor = Color.Black;
+		Color _warningColor = Color.FromArgb(128, 128, 0);
+		Color _errorColor = Color.FromArgb(189, 54, 47);
 
 		Timer? _selectionScrollTimer;
 		int _autoScrollRate = 0;
@@ -556,6 +559,7 @@ namespace UnrealGameSync
 			if (e.Button == MouseButtons.Right)
 			{
 				ContextMenuStrip!.Show(this, e.Location);
+				ProgramApplicationContext.GetThemeManager()?.ApplyThemeRecursively(ContextMenuStrip);
 			}
 		}
 
@@ -763,15 +767,15 @@ namespace UnrealGameSync
 				Color textColor;
 				if (Regex.IsMatch(_lines[idx], "(?<!\\w)error[: ]", RegexOptions.IgnoreCase))
 				{
-					textColor = Color.FromArgb(189, 54, 47);
+					textColor = _errorColor;
 				}
 				else if (Regex.IsMatch(_lines[idx], "(?<!\\w)warning[: ]", RegexOptions.IgnoreCase))
 				{
-					textColor = Color.FromArgb(128, 128, 0);
+					textColor = _warningColor;
 				}
 				else
 				{
-					textColor = Color.Black;
+					textColor = _textColor;
 				}
 
 				int textY = (idx - _scrollLine) * _fontSize.Height;
@@ -916,6 +920,17 @@ namespace UnrealGameSync
 					selectMaxIdx = 0;
 				}
 			}
+		}
+
+		public void ApplyTheme(ApplicationThemeManager themeManager)
+		{
+			themeManager.DefaultApplyThemeToControl(this);
+
+			BackColor = themeManager.Theme.InputBackgroundColor;
+			ForeColor = themeManager.Theme.TextColor;
+			_textColor = themeManager.Theme.TextColor;
+			_warningColor= themeManager.Theme.WarningColor;
+			_errorColor = themeManager.Theme.ErrorColor;
 		}
 	}
 

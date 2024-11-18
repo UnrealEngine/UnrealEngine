@@ -9,7 +9,7 @@ using System.Windows.Forms;
 
 namespace UnrealGameSync
 {
-	class TabControl : Control
+	class TabControl : Control, ICustomThemeHandler
 	{
 		const int TabPadding = 13;//18;
 		const int TabCloseButtonWidth = 8 + 13;
@@ -52,7 +52,15 @@ namespace UnrealGameSync
 		int _selectedTabIdx;
 		int _hoverTabIdx;
 		int _highlightTabIdx;
+		bool _isHoveringCloseBtn = false;
 		TabDragData? _dragState;
+		Color _textColor = SystemColors.WindowText;
+		Color _selectedColor = SystemColors.HotTrack;
+		Color _borderColor = SystemColors.Window;
+		Color _hoverColor = SystemColors.Window;
+		Color _hoverStripeColor = Color.FromArgb(192, 192, 192);
+		Color _closeColor = SystemColors.HotTrack;
+		Color _closeColorHovered = Color.FromArgb(SystemColors.HotTrack.B, SystemColors.HotTrack.G, SystemColors.HotTrack.R);
 
 		public delegate void OnTabChangedDelegate(object? newTabData);
 		public event OnTabChangedDelegate? OnTabChanged;
@@ -460,6 +468,14 @@ namespace UnrealGameSync
 					}
 				}
 			}
+
+			bool isNowHoveringCloseBtn = _hoverTabIdx == _selectedTabIdx
+			                      && ((e.Location.X) > (_tabs[_hoverTabIdx]._minX + _tabs[_hoverTabIdx]._width - _tabs[_hoverTabIdx]._closeButtonWidth));
+			if (_isHoveringCloseBtn != isNowHoveringCloseBtn)
+			{
+				_isHoveringCloseBtn = isNowHoveringCloseBtn;
+				Invalidate();
+			}
 		}
 
 		protected override void OnMouseCaptureChanged(EventArgs e)
@@ -479,18 +495,20 @@ namespace UnrealGameSync
 
 			LayoutTabs();
 
-			using (SolidBrush hoverBrush = new SolidBrush(Color.FromArgb(192, 192, 192)))
+			using (SolidBrush backBrush = new SolidBrush(BackColor))
+			using (SolidBrush hoverBrush = new SolidBrush(_hoverColor))
+			using (SolidBrush hoverStripeBrush = new SolidBrush(_hoverStripeColor))
 			{
 				for (int idx = 0; idx < _tabs.Count; idx++)
 				{
 					TabData tab = _tabs[idx];
 					if (idx == _hoverTabIdx || idx == _highlightTabIdx)
 					{
-						DrawBackground(e.Graphics, tab, SystemBrushes.Window, hoverBrush, tab._highlight);
+						DrawBackground(e.Graphics, tab, hoverBrush, hoverStripeBrush, tab._highlight);
 					}
 					else
 					{
-						DrawBackground(e.Graphics, tab, SystemBrushes.Control, SystemBrushes.Control, tab._highlight);
+						DrawBackground(e.Graphics, tab, backBrush, backBrush, tab._highlight);
 					}
 				}
 			}
@@ -527,9 +545,12 @@ namespace UnrealGameSync
 			{
 				TabData selectedTab = _tabs[_selectedTabIdx];
 
-				using (SolidBrush selectedBrush = new SolidBrush(Color.FromArgb(0, 136, 204)))
+				Color tabBackColor = _hoverColor;
+
+				using (SolidBrush backBrush = new SolidBrush(tabBackColor))
+				using (SolidBrush selectedBrush = new SolidBrush(_selectedColor))
 				{
-					DrawBackground(e.Graphics, selectedTab, SystemBrushes.Window, selectedBrush, selectedTab._highlight);
+					DrawBackground(e.Graphics, selectedTab, backBrush, selectedBrush, selectedTab._highlight);
 				}
 
 				DrawText(e.Graphics, selectedTab);
@@ -544,10 +565,14 @@ namespace UnrealGameSync
 				int closeMidX = selectedTab._minX + selectedTab._width - (int)((TabPadding + TabCloseButtonWidth) * dpiScaleX / 2);// + (13 / 2);
 				int closeMidY = (ClientSize.Height - (int)(4 * dpiScaleY)) / 2;
 
+				Color closeColor = _isHoveringCloseBtn ? _closeColorHovered : _closeColor;
 				Rectangle closeButton = new Rectangle(closeMidX - (int)((13 / 2) * dpiScaleX), closeMidY - (int)((13 / 2) * dpiScaleY), (int)(13 * dpiScaleX), (int)(13 * dpiScaleY));
-				e.Graphics.FillEllipse(SystemBrushes.ControlDark, closeButton);
+				using (SolidBrush backBrush = new SolidBrush(closeColor))
+				{
+					e.Graphics.FillEllipse(backBrush, closeButton);
+				}
 
-				using (Pen crossPen = new Pen(SystemBrushes.Window, 2.0f * dpiScaleX))
+				using(Pen crossPen = new Pen(tabBackColor, 2.0f * dpiScaleX))
 				{
 					float indentX = 3.5f * dpiScaleX;
 					float indentY = 3.5f * dpiScaleY;
@@ -557,13 +582,19 @@ namespace UnrealGameSync
 				e.Graphics.SmoothingMode = prevSmoothingMode;
 
 				// Border
-				e.Graphics.DrawLine(SystemPens.ControlDark, selectedTab._minX, 0, selectedTab._minX + selectedTab._width, 0);
-				e.Graphics.DrawLine(SystemPens.ControlDark, selectedTab._minX, 0, selectedTab._minX, ClientSize.Height - 2);
-				e.Graphics.DrawLine(SystemPens.ControlDark, selectedTab._minX + selectedTab._width, 0, selectedTab._minX + selectedTab._width, ClientSize.Height - 2);
+				using (Pen borderPen = new Pen(_borderColor))
+				{
+					e.Graphics.DrawLine(borderPen, selectedTab._minX, 0, selectedTab._minX + selectedTab._width, 0);
+					e.Graphics.DrawLine(borderPen, selectedTab._minX, 0, selectedTab._minX, ClientSize.Height - 2);
+					e.Graphics.DrawLine(borderPen, selectedTab._minX + selectedTab._width, 0, selectedTab._minX + selectedTab._width, ClientSize.Height - 2);
+				}
 			}
 
-			e.Graphics.DrawLine(SystemPens.ControlDarkDark, 0, ClientSize.Height - 2, ClientSize.Width, ClientSize.Height - 2);
-			e.Graphics.DrawLine(SystemPens.ControlLightLight, 0, ClientSize.Height - 1, ClientSize.Width, ClientSize.Height - 1);
+			using (Pen borderPen = new Pen(_borderColor))
+			{
+				e.Graphics.DrawLine(SystemPens.ControlDarkDark, 0, ClientSize.Height - 2, ClientSize.Width, ClientSize.Height - 2);
+				e.Graphics.DrawLine(borderPen, 0, ClientSize.Height - 1, ClientSize.Width, ClientSize.Height - 1);
+			}
 		}
 
 		void DrawBackground(Graphics graphics, TabData tab, Brush backgroundBrush, Brush stripeBrush, Tuple<Color, float>? highlight)
@@ -597,7 +628,25 @@ namespace UnrealGameSync
 		{
 			float dpiScaleX = graphics.DpiX / 96.0f;
 			float dpiScaleY = graphics.DpiY / 96.0f;
-			TextRenderer.DrawText(graphics, tab._name, Font, new Rectangle(tab._minX + (int)(TabPadding * dpiScaleX), 0, tab._textSize.Width, ClientSize.Height - (int)(3 * dpiScaleY)), Color.Black, TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter);
+			TextRenderer.DrawText(graphics, tab._name, Font, new Rectangle(tab._minX + (int)(TabPadding * dpiScaleX), 0, tab._textSize.Width, ClientSize.Height - (int)(3 * dpiScaleY)), _textColor, TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.VerticalCenter);
+		}
+
+		public void ApplyTheme(ApplicationThemeManager themeManager)
+		{
+			_textColor = themeManager.Theme.TextColor;
+			_hoverColor = themeManager.Theme.InputBackgroundColor;
+			_selectedColor = themeManager.Theme.LinkColor;
+			_borderColor = themeManager.Theme.InputBorderColor;
+			_closeColor = themeManager.Theme.LinkColor;
+			_closeColorHovered = themeManager.Theme.LinkColorHover;
+
+			float hoverWeight = 0.4f;
+			_hoverStripeColor = Color.FromArgb(
+				(int)Math.Round(_hoverColor.R * (1 - hoverWeight) + Color.Gray.R * hoverWeight),
+				(int)Math.Round(_hoverColor.G * (1 - hoverWeight) + Color.Gray.G * hoverWeight),
+				(int)Math.Round(_hoverColor.B * (1 - hoverWeight) + Color.Gray.B * hoverWeight));
+
+			themeManager.DefaultApplyThemeToControl(this);
 		}
 	}
 }
