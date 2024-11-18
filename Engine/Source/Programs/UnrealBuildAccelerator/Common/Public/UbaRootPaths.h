@@ -17,6 +17,8 @@ namespace uba
 		bool RegisterSystemRoots(Logger& logger, u8 startId = 0);
 		bool RegisterIgnoredRoot(Logger& logger, const tchar* rootPath);
 
+		bool IsEmpty() const;
+
 		struct Root
 		{
 			TString path;

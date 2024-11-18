@@ -61,6 +61,11 @@ namespace uba
 		return InternalRegisterRoot(logger, m_ignoredRoots, rootPath, false, 0);
 	}
 
+	bool RootPaths::IsEmpty() const
+	{
+		return m_roots.empty();
+	}
+
 	const RootPaths::Root* RootPaths::FindRoot(const StringView& path) const
 	{
 		return InternalFindRoot(m_roots, path);

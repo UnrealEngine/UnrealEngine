@@ -1585,6 +1585,9 @@ namespace uba
 		RootsEntry& rootsEntry = findIt->second;
 		lock.Leave();
 
+		if (rootsEntry.roots.IsEmpty())
+			return true;
+
 		auto root = rootsEntry.roots.FindRoot(inOut);
 		if (!root)
 			return m_logger.Error(TC("Can't find root for path %s"), inOut.data);
@@ -3084,6 +3087,8 @@ namespace uba
 			u8 index = reader.ReadByte();(void)index; // RootPaths index;
 			StringBuffer<> temp;
 			reader.ReadString(temp);
+			if (!temp.count) // If vfs is not set it means that vfs should not be used (the roots entry memory might be used for cacheclient though)
+				break;
 			entry.roots.RegisterRoot(m_logger, temp.data);
 			reader.ReadString(temp.Clear());
 			entry.locals.emplace_back(temp.data, temp.count);
