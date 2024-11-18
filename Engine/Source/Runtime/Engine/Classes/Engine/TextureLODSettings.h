@@ -231,4 +231,20 @@ public:
 	/** Array of LOD settings with entries per group. */
 	UPROPERTY(EditAnywhere, config, Category="Texture LOD Settings")
 	TArray<FTextureLODGroup> TextureLODGroups;
+
+#if ALLOW_OTHER_PLATFORM_CONFIG
+public:
+	ENGINE_API void SetPreviewTextureGroupRedirect(UTextureLODSettings* InPreviewTextureGroupRedirect)
+	{
+		PreviewTextureGroupRedirect = InPreviewTextureGroupRedirect;
+	}
+
+	ENGINE_API UTextureLODSettings* GetPreviewTextureGroupRedirect() const
+	{
+		return PreviewTextureGroupRedirect;
+	}
+
+private:
+	UTextureLODSettings* PreviewTextureGroupRedirect;
+#endif
 };

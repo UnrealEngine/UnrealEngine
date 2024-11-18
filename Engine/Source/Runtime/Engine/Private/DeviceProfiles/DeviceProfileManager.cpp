@@ -983,8 +983,13 @@ void UDeviceProfileManager::LoadProfiles()
 				ITargetPlatform* Platform = TargetPlatforms[PlatformIndex];
 
 				// Set TextureLODSettings
-				const UTextureLODSettings* TextureLODSettingsObj = FindProfile(Platform->CookingDeviceProfileName(), false);
+				UTextureLODSettings* TextureLODSettingsObj = FindProfile(Platform->CookingDeviceProfileName(), false);
 				checkf(TextureLODSettingsObj, TEXT("No TextureLODSettings found for %s"), *Platform->CookingDeviceProfileName());
+
+#if ALLOW_OTHER_PLATFORM_CONFIG
+				// disable redirect if we are using this for cooking.
+				TextureLODSettingsObj->SetPreviewTextureGroupRedirect(nullptr);
+#endif
 
 				Platform->RegisterTextureLODSettings(TextureLODSettingsObj);
 			}
@@ -1064,6 +1069,8 @@ void UDeviceProfileManager::SetPreviewDeviceProfile(UDeviceProfile* DeviceProfil
 
 	PreviewDeviceProfile = DeviceProfile;
 	
+	ActiveDeviceProfile->SetPreviewTextureGroupRedirect(PreviewDeviceProfile);
+
 	// walk over all cvars and apply them
 	IConsoleManager::Get().PreviewPlatformCVars(*DeviceProfile->DeviceType, DeviceProfile->GetName(), PreviewModeTag);
 
@@ -1080,6 +1087,8 @@ void UDeviceProfileManager::RestorePreviewDeviceProfile(FName PreviewModeTag)
 	}
 
 	PreviewDeviceProfile = nullptr;
+
+	ActiveDeviceProfile->SetPreviewTextureGroupRedirect(nullptr);
 
 	IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(PreviewModeTag, ECVF_SetByPreview);
 }

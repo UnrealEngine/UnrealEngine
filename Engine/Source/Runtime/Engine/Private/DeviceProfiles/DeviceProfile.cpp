@@ -71,6 +71,14 @@ void UDeviceProfile::GatherParentCVarInformationRecursively(OUT TMap<FString, FS
 
 UTextureLODSettings* UDeviceProfile::GetTextureLODSettings() const
 {
+#if ALLOW_OTHER_PLATFORM_CONFIG
+	UTextureLODSettings* PreviewTextureGroup = GetPreviewTextureGroupRedirect();
+	if (PreviewTextureGroup != nullptr)
+	{
+		return PreviewTextureGroup;
+	}
+#endif
+
 	return (UTextureLODSettings*)this;
 }
 
