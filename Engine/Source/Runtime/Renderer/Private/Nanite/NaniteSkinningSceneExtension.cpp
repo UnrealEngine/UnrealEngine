@@ -163,6 +163,16 @@ bool FSkinningSceneExtension::ShouldCreateExtension(FScene& InScene)
 	return NaniteSkinnedMeshesSupported() && DoesRuntimeSupportNanite(GetFeatureLevelShaderPlatform(InScene.GetFeatureLevel()), true, true);
 }
 
+FSkinningSceneExtension::FSkinningSceneExtension()
+{
+	UpdateTimerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &FSkinningSceneExtension::Tick));
+}
+
+FSkinningSceneExtension::~FSkinningSceneExtension()
+{
+	FTSTicker::GetCoreTicker().RemoveTicker(UpdateTimerHandle);
+}
+
 void FSkinningSceneExtension::InitExtension(FScene& InScene)
 {
 	Scene = &InScene;
@@ -464,10 +474,12 @@ bool FSkinningSceneExtension::ProcessBufferDefragmentation()
 	return true;
 }
 
-void FSkinningSceneExtension::Tick(float InDeltaTime)
+bool FSkinningSceneExtension::Tick(float InDeltaTime)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::Tick);
+
 	FVector NewCameraLocation = FVector::ZeroVector;
-	if (UWorld* World = GetTickableGameObjectWorld())
+	if (UWorld* World = GetWorld())
 	{
 		if (auto PlayerController = World->GetFirstPlayerController<APlayerController>())
 		{
@@ -495,14 +507,10 @@ void FSkinningSceneExtension::Tick(float InDeltaTime)
 		DeltaTime += InDeltaTime;
 		CameraLocation = NewCameraLocation;
 	});
+	return true;
 }
 
-TStatId FSkinningSceneExtension::GetStatId() const
-{
-	RETURN_QUICK_DECLARE_CYCLE_STAT(FSkinningSceneExtension, STATGROUP_Tickables);
-}
-
-UWorld* FSkinningSceneExtension::GetTickableGameObjectWorld() const
+UWorld* FSkinningSceneExtension::GetWorld() const
 {
 	return Scene ? Scene->GetWorld() : nullptr;
 }

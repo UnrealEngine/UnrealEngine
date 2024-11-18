@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "SpanAllocator.h"
 #include "Containers/Map.h"
+#include "Containers/Ticker.h"
 #include "SceneExtensions.h"
 #include "Skinning/SkinningTransformProvider.h"
 #include "NaniteDefinitions.h"
@@ -13,7 +14,6 @@
 #include "Matrix3x4.h"
 #include "Delegates/DelegateCombinations.h"
 #include "Delegates/Delegate.h"
-#include "Tickable.h"
 
 class FNaniteSkinningParameters;
 
@@ -28,7 +28,7 @@ namespace Nanite
 {
 
 class FSkinnedSceneProxy;
-class FSkinningSceneExtension : public ISceneExtension, public FTickableGameObject
+class FSkinningSceneExtension : public ISceneExtension
 {
 	DECLARE_SCENE_EXTENSION(RENDERER_API, FSkinningSceneExtension);
 
@@ -74,6 +74,9 @@ public:
 	friend class FUpdater;
 
 	static bool ShouldCreateExtension(FScene& InScene);
+
+	FSkinningSceneExtension();
+	virtual ~FSkinningSceneExtension();
 
 	virtual void InitExtension(FScene& InScene) override;
 
@@ -173,13 +176,8 @@ private:
 
 	bool ProcessBufferDefragmentation();
 
-	// FTickableGameObject
-	virtual void Tick(float DeltaTime) override;
-	virtual TStatId GetStatId() const override;
-	virtual UWorld* GetTickableGameObjectWorld() const override;
-	virtual bool IsTickable() const override { return true; }
-	virtual bool IsTickableWhenPaused() const override { return true; }
-	virtual bool IsTickableInEditor() const override { return true; }
+	bool Tick(float DeltaTime);
+	UWorld* GetWorld() const;
 
 private:
 	FScene* Scene = nullptr;
@@ -191,6 +189,7 @@ private:
 	TUniquePtr<FUploader> Uploader;
 	TStaticArray<UE::Tasks::FTask, NumTasks> TaskHandles;
 
+	FTSTicker::FDelegateHandle UpdateTimerHandle;
 	float DeltaTime = 0.0f;
 	FVector CameraLocation;
 
