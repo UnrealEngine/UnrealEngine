@@ -500,33 +500,102 @@ struct FStat_##StatName\
 // profiling namedevents if enabled.
 // ----------------------------------------------------------------------------
 
+// ----------------------------------------------------------------
+// Stat Declarations
+// ----------------------------------------------------------------
+
+#define DECLARE_STAT(StatName, GroupName, StatFlags)\
+	struct FStat_##StatName\
+	{\
+		static constexpr const PROFILER_CHAR* GetGroup()\
+		{\
+			return ANSI_TO_PROFILING(#GroupName);\
+		}\
+		static constexpr EStatFlags GetFlags()\
+		{\
+			return StatFlags;\
+		}\
+	};
+
+// Replace declarations with lightweight instances
+#define DECLARE_CYCLE_STAT(CounterName, StatId, GroupId) \
+	DECLARE_STAT(StatId, GroupId, EStatFlags::None);
+
+#define DECLARE_CYCLE_STAT_WITH_FLAGS(CounterName, StatId, GroupId, StatFlags) \
+	DECLARE_STAT(StatId, GroupId, StatFlags);
+
+#define DECLARE_CYCLE_STAT_EXTERN(CounterName, StatId, GroupId, APIX) \
+	DECLARE_STAT(StatId, GroupId, EStatFlags::None);
+
+#define DECLARE_CYCLE_STAT_WITH_FLAGS_EXTERN(CounterName, StatId, GroupId, StatFlags, APIX) \
+	DECLARE_STAT(StatId, GroupId, StatFlags);
+
+#define DECLARE_MEMORY_STAT_EXTERN(CounterName, StatId, GroupId, API)\
+	DECLARE_STAT(StatId, GroupId, EStatFlags::None);
+
+#define DECLARE_MEMORY_STAT_POOL_EXTERN(CounterName, StatId, GroupId, Pool, API)\
+	DECLARE_STAT(StatId, GroupId, EStatFlags::None);
+
+#define DECLARE_MEMORY_STAT(CounterName,StatId,GroupId)\
+	DECLARE_STAT(StatId, GroupId, EStatFlags::None);
+
+#define DECLARE_MEMORY_STAT_POOL(CounterName,StatId,GroupId,Pool)\
+	DECLARE_STAT(StatId, GroupId, EStatFlags::None);
+
+// Some systems like the GPU profiler utilize counter declarations to declare stats used with SCOPE_CYCLE_COUNTER.
+// Since this is a special case, allow falling back to the default stat data for these.
+#define DECLARE_FLOAT_COUNTER_STAT(CounterName,StatId,GroupId)					UE_INTERNAL_ALLOW_DEFAULT_STAT(StatId);
+#define DECLARE_FLOAT_COUNTER_STAT_EXTERN(CounterName,StatId,GroupId, API)		UE_INTERNAL_ALLOW_DEFAULT_STAT(StatId);
+#define DECLARE_FLOAT_ACCUMULATOR_STAT(CounterName,StatId,GroupId)				UE_INTERNAL_ALLOW_DEFAULT_STAT(StatId);
+#define DECLARE_FLOAT_ACCUMULATOR_STAT_EXTERN(CounterName,StatId,GroupId, API)	UE_INTERNAL_ALLOW_DEFAULT_STAT(StatId);
+#define DECLARE_DWORD_COUNTER_STAT(CounterName,StatId,GroupId)					UE_INTERNAL_ALLOW_DEFAULT_STAT(StatId);
+#define DECLARE_DWORD_COUNTER_STAT_EXTERN(CounterName,StatId,GroupId, API)		UE_INTERNAL_ALLOW_DEFAULT_STAT(StatId);
+#define DECLARE_DWORD_ACCUMULATOR_STAT(CounterName,StatId,GroupId)				UE_INTERNAL_ALLOW_DEFAULT_STAT(StatId);
+#define DECLARE_DWORD_ACCUMULATOR_STAT_EXTERN(CounterName,StatId,GroupId, API)	UE_INTERNAL_ALLOW_DEFAULT_STAT(StatId);
+#define DECLARE_FNAME_STAT(CounterName,StatId,GroupId, API)						UE_INTERNAL_ALLOW_DEFAULT_STAT(StatId);
+#define DECLARE_PTR_STAT(CounterName,StatId,GroupId)							UE_INTERNAL_ALLOW_DEFAULT_STAT(StatId);
+#define DECLARE_FNAME_STAT_EXTERN(CounterName,StatId,GroupId, API)				UE_INTERNAL_ALLOW_DEFAULT_STAT(StatId);
+#define DECLARE_PTR_STAT_EXTERN(CounterName,StatId,GroupId, API)				UE_INTERNAL_ALLOW_DEFAULT_STAT(StatId);
+
+// ----------------------------------------------------------------
+// Scope Counters
+// ----------------------------------------------------------------
+
 #define SCOPE_CYCLE_COUNTER_TO_TRACE(StatString, StatName, Condition) \
 	TRACE_CPUPROFILER_EVENT_DECLARE(PREPROCESSOR_JOIN(PREPROCESSOR_JOIN(__Decl_, StatName), __LINE__)); \
 	TRACE_CPUPROFILER_EVENT_SCOPE_USE(PREPROCESSOR_JOIN(PREPROCESSOR_JOIN(__Decl_, StatName), __LINE__), StatString, PREPROCESSOR_JOIN(PREPROCESSOR_JOIN(__Scope_, StatName), __LINE__), Condition && GCycleStatsShouldEmitNamedEvents);
 
+// Note: Since these are defining the stat inline, no custom stat data will exist.
 #define DECLARE_SCOPE_CYCLE_COUNTER(CounterName,Stat,GroupId) \
-	FScopeCycleCounter StatNamedEventsScope_##Stat(TStatId(ANSI_TO_PROFILING(#Stat))); \
+	FScopeCycleCounter StatNamedEventsScope_##Stat(UE::Stats::Private::TStatIdProxy(ANSI_TO_PROFILING(#Stat), ANSI_TO_PROFILING(#GroupId))); \
 	SCOPE_CYCLE_COUNTER_TO_TRACE(CounterName, Stat, true);
 
 #define QUICK_SCOPE_CYCLE_COUNTER(Stat) \
-	FScopeCycleCounter StatNamedEventsScope_##Stat(TStatId(ANSI_TO_PROFILING(#Stat))); \
+	FScopeCycleCounter StatNamedEventsScope_##Stat(UE::Stats::Private::TStatIdProxy(ANSI_TO_PROFILING(#Stat))); \
 	SCOPE_CYCLE_COUNTER_TO_TRACE(#Stat, Stat, true);
 
+// Note: FScopeCycleCounter is what emits the trace events to external profilers
+// while SCOPE_CYCLE_COUNTER_TO_TRACE handles emitting it to insights.
+// FScopeCycleCounter handles verbosity checks itself.
 #define SCOPE_CYCLE_COUNTER(Stat) \
-	FScopeCycleCounter StatNamedEventsScope_##Stat(TStatId(ANSI_TO_PROFILING(#Stat))); \
-	SCOPE_CYCLE_COUNTER_TO_TRACE(#Stat, Stat, true);
+	FScopeCycleCounter StatNamedEventsScope_##Stat(GET_STATID(Stat)); \
+	SCOPE_CYCLE_COUNTER_TO_TRACE(#Stat, Stat, (GShouldEmitVerboseNamedEvents || !UE_IS_STAT_VERBOSE(Stat)));
 
+// Note: This is often used with non declared stats so we always allow default stat data.
 #define SCOPE_CYCLE_COUNTER_STATID(StatId) \
 	FScopeCycleCounter StatNamedEventsScope_STATID(StatId); \
-	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(StatId.StatString, StatId.StatString != nullptr && GCycleStatsShouldEmitNamedEvents > 0);
+	TRACE_CPUPROFILER_EVENT_SCOPE_TEXT_CONDITIONAL(StatId.StatString, StatId.StatString != nullptr && GCycleStatsShouldEmitNamedEvents > 0 && (GShouldEmitVerboseNamedEvents || !UE_IS_STAT_VERBOSE_ALLOW_DEFAULT(Stat)));
 
 #define CONDITIONAL_SCOPE_CYCLE_COUNTER(Stat,bCondition) \
-	FScopeCycleCounter StatNamedEventsScope_##Stat(bCondition ? ANSI_TO_PROFILING(#Stat) : nullptr); \
-	SCOPE_CYCLE_COUNTER_TO_TRACE(#Stat, Stat, bCondition);
+	FScopeCycleCounter StatNamedEventsScope_##Stat(bCondition ? GET_STATID(Stat) : nullptr); \
+	SCOPE_CYCLE_COUNTER_TO_TRACE(#Stat, Stat, bCondition && (GShouldEmitVerboseNamedEvents || !UE_IS_STAT_VERBOSE(Stat)));
 
-#define RETURN_QUICK_DECLARE_CYCLE_STAT(StatId,GroupId) return TStatId(ANSI_TO_PROFILING(#StatId));
+#define RETURN_QUICK_DECLARE_CYCLE_STAT(StatId,GroupId) return QUICK_USE_CYCLE_STAT(StatId, GroupId);
 
-#define GET_STATID(Stat) (TStatId(ANSI_TO_PROFILING(#Stat)))
+#define QUICK_USE_CYCLE_STAT(StatId,GroupId) UE::Stats::Private::TStatIdProxy(ANSI_TO_PROFILING(#StatId), ANSI_TO_PROFILING(#GroupId))
+
+// Creates a TStatIdProxy on the fly, optionally populating the group/flags from the custom stat data struct if it exists.
+#define GET_STATID(Stat) (UE::Stats::Private::MakeStatId<UE_INTERNAL_GET_STATDATA(Stat)>(ANSI_TO_PROFILING(#Stat)))
 
 
 #elif USE_LIGHTWEIGHT_STATS_FOR_HITCH_DETECTION && USE_HITCH_DETECTION
@@ -580,6 +649,8 @@ struct FStat_##StatName\
 #define SCOPE_SECONDS_ACCUMULATOR(Stat)
 #define SCOPE_MS_ACCUMULATOR(Stat)
 #define DEFINE_STAT(Stat)
+
+#if !UE_USE_LIGHTWEIGHT_STATS
 #define QUICK_USE_CYCLE_STAT(StatId,GroupId) TStatId()
 #define DECLARE_CYCLE_STAT(CounterName,StatId,GroupId)
 #define DECLARE_CYCLE_STAT_WITH_FLAGS(CounterName,StatId,GroupId,StatFlags)
@@ -601,6 +672,7 @@ struct FStat_##StatName\
 #define DECLARE_PTR_STAT_EXTERN(CounterName,StatId,GroupId, API)
 #define DECLARE_MEMORY_STAT_EXTERN(CounterName,StatId,GroupId, API)
 #define DECLARE_MEMORY_STAT_POOL_EXTERN(CounterName,StatId,GroupId,Pool, API)
+#endif // !UE_USE_LIGHTWEIGHT_STATS
 
 #define DECLARE_STATS_GROUP(GroupDesc,GroupId,GroupCat)
 #define DECLARE_STATS_GROUP_VERBOSE(GroupDesc,GroupId,GroupCat)

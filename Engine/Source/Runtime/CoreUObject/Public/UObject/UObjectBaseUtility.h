@@ -1022,7 +1022,7 @@ public:
 #define SCOPE_CYCLE_UOBJECT(Name, Object) \
 	FScopeCycleCounterUObject ObjCycleCount_##Name(Object);
 
-#elif ENABLE_STATNAMEDEVENTS
+#elif UE_USE_LIGHTWEIGHT_STATS
 
 class FScopeCycleCounterUObject
 {

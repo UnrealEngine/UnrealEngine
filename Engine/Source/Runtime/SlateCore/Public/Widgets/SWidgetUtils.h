@@ -51,7 +51,7 @@ struct FScopeCycleCounterSWidget : public FCycleCounter
 #define SCOPE_CYCLE_SWIDGET(Object) \
 	FScopeCycleCounterSWidget ANONYMOUS_VARIABLE(SlateWidgetCycleCount_) (Object);
 
-#elif ENABLE_STATNAMEDEVENTS
+#elif UE_USE_LIGHTWEIGHT_STATS
 
 struct FScopeCycleCounterSWidget
 {
