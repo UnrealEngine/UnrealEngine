@@ -5140,7 +5140,7 @@ namespace impl
 
 
 		template<int32 BLOCK_WIDTH, int32 BLOCK_HEIGHT>
-		void encode_rg_single_partition(const unorm8_t texels[BLOCK_WIDTH * BLOCK_HEIGHT],
+		void encode_la_single_partition(const unorm8_t texels[BLOCK_WIDTH * BLOCK_HEIGHT],
 			vec3f_t e0,
 			vec3f_t e1,
 			PhysicalBlock* physical_block)
@@ -5200,7 +5200,7 @@ namespace impl
 
 
 		template<int32 BLOCK_WIDTH, int32 BLOCK_HEIGHT>
-		void encode_rg_single_partition_dual_plane(const unorm8_t texels[BLOCK_WIDTH * BLOCK_HEIGHT],
+		void encode_la_single_partition_dual_plane(const unorm8_t texels[BLOCK_WIDTH * BLOCK_HEIGHT],
 			vec4f_t e0,
 			vec4f_t e1,
 			PhysicalBlock* physical_block)
@@ -5713,7 +5713,7 @@ namespace impl
 
 
 		template<int32 BLOCK_WIDTH, int32 BLOCK_HEIGHT>
-		void compress_block_rg(const unorm8_t texels[BLOCK_WIDTH * BLOCK_HEIGHT], PhysicalBlock* physical_block)
+		void compress_block_la(const unorm8_t texels[BLOCK_WIDTH * BLOCK_HEIGHT], PhysicalBlock* physical_block)
 		{
 			unorm8_t color;
 			int32 Epsilon = APPROX_COLOR_EPSILON;
@@ -5742,13 +5742,13 @@ namespace impl
 			{
 				vec4f_t re0(r0, g0, r0, g0);
 				vec4f_t re1(r1, g1, r1, g1);
-				encode_rg_single_partition_dual_plane<BLOCK_WIDTH, BLOCK_HEIGHT>(texels, re0, re1, physical_block);
+				encode_la_single_partition_dual_plane<BLOCK_WIDTH, BLOCK_HEIGHT>(texels, re0, re1, physical_block);
 			}
 			else
 			{
 				vec3f_t re0(r0, g0, 0);
 				vec3f_t re1(r1, g1, 0);
-				encode_rg_single_partition<BLOCK_WIDTH, BLOCK_HEIGHT>(texels, re0, re1, physical_block);
+				encode_la_single_partition<BLOCK_WIDTH, BLOCK_HEIGHT>(texels, re0, re1, physical_block);
 			}
 		}
 
@@ -8810,7 +8810,8 @@ namespace miro
 					}
 
 					*rowTo = physical_block_zero;
-					astcrt::compress_block_rg<BLOCK_SIZE, BLOCK_SIZE>((astcrt::unorm8_t*)block, rowTo);
+					//astcrt::compress_block_la<BLOCK_SIZE, BLOCK_SIZE>((astcrt::unorm8_t*)block, rowTo);
+					astcrt::compress_block<BLOCK_SIZE, BLOCK_SIZE>((astcrt::unorm8_t*)block, rowTo);
 					++rowTo;
 				}
 			});
@@ -8861,8 +8862,8 @@ namespace miro
 					}
 
 					*rowTo = physical_block_zero;
-					astcrt::compress_block_rg<BLOCK_SIZE, BLOCK_SIZE>((astcrt::unorm8_t*)block, rowTo);
-
+					//astcrt::compress_block_la<BLOCK_SIZE, BLOCK_SIZE>((astcrt::unorm8_t*)block, rowTo);
+					astcrt::compress_block<BLOCK_SIZE, BLOCK_SIZE>((astcrt::unorm8_t*)block, rowTo);
 					++rowTo;
 				}
 			});
@@ -8900,7 +8901,7 @@ namespace miro
 							{
 								uint8* ToPixel = to + (yi * sx + xi) * 3;
 								ToPixel[0] = Block[BlockY * BlockSize * 4 + BlockX * 4 + 0];
-								ToPixel[1] = Block[BlockY * BlockSize * 4 + BlockX * 4 + 3];
+								ToPixel[1] = Block[BlockY * BlockSize * 4 + BlockX * 4 + 1];
 								ToPixel[2] = 255;
 							}
 						}
@@ -8941,7 +8942,7 @@ namespace miro
 							{
 								uint8* ToPixel = to + (yi * sx + xi) * 4;
 								ToPixel[0] = Block[BlockY * BlockSize * 4 + BlockX * 4 + 0];
-								ToPixel[1] = Block[BlockY * BlockSize * 4 + BlockX * 4 + 3];
+								ToPixel[1] = Block[BlockY * BlockSize * 4 + BlockX * 4 + 1];
 								ToPixel[2] = 255;
 								ToPixel[3] = 255;
 							}
@@ -9435,7 +9436,7 @@ namespace miro::SubImageDecompression
 						{
 							uint8* ToPixel = To + (yi * ToSize.X + xi) * 3;
 							ToPixel[0] = Block[BlockY * BlockSize * 4 + BlockX * 4 + 0];
-							ToPixel[1] = Block[BlockY * BlockSize * 4 + BlockX * 4 + 3];
+							ToPixel[1] = Block[BlockY * BlockSize * 4 + BlockX * 4 + 1];
 							ToPixel[2] = 255;
 						}
 					}
@@ -9474,7 +9475,7 @@ namespace miro::SubImageDecompression
 						{
 							uint8* ToPixel = To + (yi * ToSize.X + xi) * 4;
 							ToPixel[0] = Block[BlockY * BlockSize * 4 + BlockX * 4 + 0];
-							ToPixel[1] = Block[BlockY * BlockSize * 4 + BlockX * 4 + 3];
+							ToPixel[1] = Block[BlockY * BlockSize * 4 + BlockX * 4 + 1];
 							ToPixel[2] = 255;
 							ToPixel[3] = 255;
 						}

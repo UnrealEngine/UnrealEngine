@@ -17,7 +17,7 @@ MUTABLETOOLS_API extern void PrepareUnrealCompression();
 void FillBuildSettingsFromMutableFormat(FTextureBuildSettings& Settings, bool& bOutHasAlpha, mu::EImageFormat Format);
 
 /** */
-void MutableToImageCore(const mu::FImage* InMutable, FImage& CoreImage, int32 LOD);
+void MutableToImageCore(const mu::FImage* InMutable, FImage& CoreImage, int32 LOD, bool bSwizzleRGBHack);
 
 /** */
 bool ImageCoreToMutable(const FCompressedImage2D& Compressed, mu::FImage* Mutable, int32 LOD);
@@ -33,3 +33,6 @@ MUTABLETOOLS_API extern mu::EImageFormat QualityAndPerformanceFix(mu::EImageForm
 * PrepareUnrealCompression needs to be called from the game thread once prior to using this function. 
 */
 MUTABLETOOLS_API extern void UnrealPixelFormatFunc(bool& bOutSuccess, int32 Quality, mu::FImage* Target, const mu::FImage* Source, int32 OnlyLOD);
+
+/** Debug export the given image to a temp file in the saved folder. */
+MUTABLETOOLS_API void DebugImageDump(const mu::FImage*, const FString& FilePath);

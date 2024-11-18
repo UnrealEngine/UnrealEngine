@@ -4,6 +4,7 @@
 
 #include "Brushes/SlateImageBrush.h"
 #include "MuT/TypeInfo.h"
+#include "MuT/UnrealPixelFormatOverride.h"
 #include "TextureResource.h"
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectPrivate.h"
@@ -305,6 +306,16 @@ void SMutableImageViewer::SetImage(const TSharedPtr<const mu::FImage>& InMutable
 	MutableImage = InMutableImage;
 	CurrentVisibleLOD = CurrentLOD;
 	bIsPendingUpdate = true;
+
+	constexpr bool bDebugDump = false;
+	if (bDebugDump && InMutableImage)
+	{
+		static int32 SImageCount = 0;
+		FString ImagePath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), FString::Printf( TEXT("MutableDebug_%d.astc"), SImageCount)));
+		++SImageCount;
+
+		DebugImageDump( InMutableImage.Get(), ImagePath);
+	}
 }
 
 

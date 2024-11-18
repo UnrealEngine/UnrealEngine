@@ -7,6 +7,8 @@
 #include "Interfaces/ITextureFormatModule.h"
 #include "Modules/ModuleManager.h"
 #include "Engine/TextureDefines.h"
+#include "HAL/PlatformFileManager.h"
+#include "HAL/PlatformFile.h"
 #include "TextureCompressorModule.h"
 #include "TextureBuildUtilities.h"
 #include "ImageCore.h"
@@ -140,11 +142,11 @@ void FillBuildSettingsFromMutableFormat(FTextureBuildSettings& Settings, bool& b
 }
 
 
-void MutableToImageCore(const mu::FImage* InMutable, FImage& CoreImage, int32 LOD)
+void MutableToImageCore(const mu::FImage* InMutable, FImage& CoreImage, int32 LOD, bool bSwizzleRGBHack)
 {
 	MUTABLE_CPUPROFILER_SCOPE(MutableToImageCore);
 
-	TSharedPtr<const mu::FImage> TempImage;
+	TSharedPtr<mu::FImage> TempMutable;
 
 	ERawImageFormat::Type CoreImageFormat;
 	switch (InMutable->GetFormat())
@@ -159,10 +161,25 @@ void MutableToImageCore(const mu::FImage* InMutable, FImage& CoreImage, int32 LO
 	{
 		// Unsupported format: force conversion
 		mu::FImageOperator ImOp = mu::FImageOperator::GetDefault(mu::FImageOperator::FImagePixelFormatFunc());
-		TempImage = ImOp.ImagePixelFormat(4, InMutable, mu::EImageFormat::BGRA_UByte,LOD);
-		InMutable = TempImage.Get();
+
+		TempMutable = ImOp.ImagePixelFormat(4, InMutable, mu::EImageFormat::BGRA_UByte, LOD);
+		InMutable = TempMutable.Get();
+
+		if (bSwizzleRGBHack)
+		{
+			// Editor's ASTC compressor doesn't handle "number of channels". Blank out the unused channels to improve quality.
+			int32 NumPixels = TempMutable->GetLODDataSize(0) / 4;
+			uint8* BlueChannel = TempMutable->GetLODData(0);
+			for (int32 Pixel=0;Pixel<NumPixels;++Pixel)
+			{
+				*BlueChannel = 0;
+				BlueChannel += 4;
+			}
+		}
+
 		// We are extracting one LOD, so always access LOD 0 of the resulting mutable image 
 		LOD = 0;
+
 		CoreImageFormat = ERawImageFormat::BGRA8;
 		break;
 	}
@@ -284,10 +301,18 @@ void UnrealPixelFormatFunc(bool& bOutSuccess, int32 Quality, mu::FImage* Target,
 		LODCount = 1;
 	}
 
+	// This seems to be necessary because of a probable double swizzling that happens during conversions.
+	bool bSwizzleRGBHack =
+		Target->GetFormat() == mu::EImageFormat::ASTC_4x4_RG_LDR ||
+		Target->GetFormat() == mu::EImageFormat::ASTC_6x6_RG_LDR ||
+		Target->GetFormat() == mu::EImageFormat::ASTC_8x8_RG_LDR ||
+		Target->GetFormat() == mu::EImageFormat::ASTC_10x10_RG_LDR ||
+		Target->GetFormat() == mu::EImageFormat::ASTC_12x12_RG_LDR;
+
 	for (int32 LOD = FirstLOD; bOutSuccess && (LOD < LODCount); ++LOD)
 	{
 		FImage SourceUnreal;
-		MutableToImageCore(Source, SourceUnreal, LOD);
+		MutableToImageCore(Source, SourceUnreal, LOD, bSwizzleRGBHack);
 
 		FCompressedImage2D CompressedUnreal;
 		bOutSuccess = TextureFormat->CompressImage(SourceUnreal, Settings,
@@ -300,6 +325,60 @@ void UnrealPixelFormatFunc(bool& bOutSuccess, int32 Quality, mu::FImage* Target,
 		{
 			bOutSuccess = ImageCoreToMutable(CompressedUnreal, Target, LOD);
 		}
+	}
+}
+
+
+void DebugImageDump(const mu::FImage* Image, const FString& FileName)
+{
+	int32 LOD = 0;
+
+	if (!Image || !Image->GetLODData(LOD))
+	{
+		return;
+	}
+
+	struct FAstcHeader
+	{
+		uint8 magic[4];
+		uint8 block_x;
+		uint8 block_y;
+		uint8 block_z;
+		uint8 dim_x[3];
+		uint8 dim_y[3];
+		uint8 dim_z[3];
+	};
+	static_assert(sizeof(FAstcHeader)==16);
+
+	FAstcHeader Header;
+	FMemory::Memzero(Header);
+
+	Header.magic[0] = 0x13;
+	Header.magic[1] = 0xAB;
+	Header.magic[2] = 0xA1;
+	Header.magic[3] = 0x5C;
+
+	int32 SizeX = Image->GetSize()[0];
+	int32 SizeY = Image->GetSize()[1];
+	Header.dim_x[0] = (SizeX >>  0) & 0xff;
+	Header.dim_x[1] = (SizeX >>  8) & 0xff;
+	Header.dim_x[2] = (SizeX >> 16) & 0xff;
+	Header.dim_y[0] = (SizeY >>  0) & 0xff;
+	Header.dim_y[1] = (SizeY >>  8) & 0xff;
+	Header.dim_y[2] = (SizeY >> 16) & 0xff;
+	Header.dim_z[0] = 1;
+
+	Header.block_x = mu::GetImageFormatData(Image->GetFormat()).PixelsPerBlockX;
+	Header.block_y = mu::GetImageFormatData(Image->GetFormat()).PixelsPerBlockY;
+	Header.block_z = 1;
+
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+	IFileHandle* File = PlatformFile.OpenWrite(*FileName);
+	if (File)
+	{
+		File->Write(reinterpret_cast<const uint8*>(&Header), sizeof(FAstcHeader));
+		File->Write(Image->GetLODData(LOD),Image->GetLODDataSize(LOD));
+		delete File;
 	}
 }
 

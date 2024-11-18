@@ -825,10 +825,10 @@ void FImageOperator::ImagePixelFormat(bool& bOutSuccess, int32 CompressionQualit
 				{
 					for (int32 I = 0; I < NumElems; ++I)
 					{
-						DestBuf[I*4 + 0] = BaseBuf[I*3 + 2];
-						DestBuf[I*4 + 1] = BaseBuf[I*3 + 1];
-						DestBuf[I*4 + 2] = BaseBuf[I*3 + 0];
-						DestBuf[I*4 + 3] = BaseBuf[I*3 + 3];
+						DestBuf[I*4 + 0] = BaseBuf[I*4 + 2];
+						DestBuf[I*4 + 1] = BaseBuf[I*4 + 1];
+						DestBuf[I*4 + 2] = BaseBuf[I*4 + 0];
+						DestBuf[I*4 + 3] = BaseBuf[I*4 + 3];
 					}
 				});
 
