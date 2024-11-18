@@ -3,9 +3,9 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using EpicGames.Core;
+using EpicGames.Horde;
+using EpicGames.Horde.Artifacts;
 using EpicGames.Horde.Storage;
-using EpicGames.Horde.Storage.Backends;
-using EpicGames.Horde.Storage.Bundles;
 using EpicGames.Horde.Storage.Nodes;
 using Microsoft.Extensions.Logging;
 
@@ -14,15 +14,23 @@ namespace Horde.Commands.Workspace
 	using Workspace = EpicGames.Horde.Storage.Workspace;
 
 	[Command("workspace", "sync", "Extracts an archive into the workspace")]
-	class WorkspaceSync : StorageCommandBase
+	class WorkspaceSync : Command
 	{
 		[CommandLine("-Root=")]
 		[Description("Root directory for the managed workspace.")]
 		public DirectoryReference? RootDir { get; set; }
 
-		[CommandLine("-File=")]
-		[Description("Path to a text file containing the node to extract to this workspace.")]
-		public FileReference? File { get; set; }
+		[CommandLine("-Dir=")]
+		[Description("Directory to extract files to. Must be under the workspace root.")]
+		public DirectoryReference? OutputDir { get; set; }
+
+		[CommandLine("-Artifact=")]
+		[Description("Artifact to extract into the workspace")]
+		public string? Artifact { get; set; }
+
+		[CommandLine("-Namespace=")]
+		[Description("Namespace containing the node or ref to extract")]
+		public string Namespace { get; set; } = "default";
 
 		[CommandLine("-Ref=")]
 		[Description("Name of a ref to extract to this workspace.")]
@@ -40,55 +48,94 @@ namespace Horde.Commands.Workspace
 		[Description("Outputs stats for the extraction operation.")]
 		public bool Stats { get; set; }
 
-		public WorkspaceSync(HttpStorageClient storageClient, BundleCache bundleCache)
-			: base(storageClient, bundleCache)
+		readonly IHordeClient _hordeClient;
+
+		public WorkspaceSync(IHordeClient hordeClient)
 		{
+			_hordeClient = hordeClient;
 		}
 
 		public override async Task<int> ExecuteAsync(ILogger logger)
 		{
-			if (File != null)
+			if (Artifact != null)
 			{
-				using MemoryMappedFileCache memoryMappedFileCache = new MemoryMappedFileCache();
-				IStorageNamespace store = BundleStorageNamespace.CreateFromDirectory(File.Directory, BundleCache, memoryMappedFileCache, logger);
-				IBlobRef handle = store.CreateBlobRef(await FileStorageBackend.ReadRefAsync(File));
-				return await ExecuteInternalAsync(store, handle, logger);
-			}
-			else if (Ref != null)
-			{
-				IStorageNamespace store = GetStorageNamespace();
-				IBlobRef handle = await store.ReadRefAsync(new RefName(Ref));
-				return await ExecuteInternalAsync(store, handle, logger);
-			}
-			else if (Node != null)
-			{
-				IStorageNamespace store = GetStorageNamespace();
-				IBlobRef handle = store.CreateBlobRef(new BlobLocator(Node));
+				ArtifactId artifactId = ArtifactId.Parse(Artifact);
+
+				IArtifact? artifact = await _hordeClient.Artifacts.GetAsync(artifactId);
+				if (artifact == null)
+				{
+					logger.LogError("Artifact {Id} not found", artifactId);
+					return 1;
+				}
+
+				logger.LogInformation("Downloading artifact {Id}: {Description}", artifactId, artifact.Description);
+
+				IStorageNamespace store = _hordeClient.GetStorageNamespace(artifact.Id);
+				IBlobRef handle = await store.ReadRefAsync<DirectoryNode>(new RefName("default"));
 				return await ExecuteInternalAsync(store, handle, logger);
 			}
 			else
 			{
-				throw new CommandLineArgumentException("Either -File=... or -Ref=... must be specified");
+				IStorageNamespace store = _hordeClient.GetStorageNamespace(new NamespaceId(Namespace));
+
+				IBlobRef handle;
+				if (Ref != null)
+				{
+					handle = await store.ReadRefAsync(new RefName(Ref));
+				}
+				else if (Node != null)
+				{
+					handle = store.CreateBlobRef(new BlobLocator(Node));
+				}
+				else
+				{
+					throw new CommandLineArgumentException("Either -File=... or -Ref=... must be specified");
+				}
+
+				return await ExecuteInternalAsync(store, handle, logger);
 			}
 		}
 
 		async Task<int> ExecuteInternalAsync(IStorageNamespace store, IBlobRef handle, ILogger logger)
 		{
-			RootDir ??= DirectoryReference.GetCurrentDirectory();
 			CancellationToken cancellationToken = CancellationToken.None;
 
-			Workspace? workspace = await Workspace.TryOpenAsync(RootDir, logger, cancellationToken);
-			if (workspace == null)
+			Workspace? workspace;
+			if (RootDir != null)
 			{
-				logger.LogError("No workspace has been initialized in {RootDir}. Use 'workspace init' to create a new workspace.", RootDir);
-				return 1;
+				workspace = await Workspace.CreateOrOpenAsync(RootDir, logger, cancellationToken);
+			}
+			else
+			{
+				DirectoryReference workspaceDir = OutputDir ?? DirectoryReference.GetCurrentDirectory();
+
+				workspace = await Workspace.TryFindAndOpenAsync(workspaceDir, logger, cancellationToken);
+				if (workspace == null)
+				{
+					logger.LogInformation("Creating new workspace in {Path}", workspaceDir);
+					workspace = await Workspace.CreateAsync(workspaceDir, logger, cancellationToken);
+				}
+			}
+
+			string mountPath = "";
+			if (OutputDir != null)
+			{
+				if (!OutputDir.IsUnderDirectory(workspace.RootDir))
+				{
+					logger.LogError("Output directory ({OutputDir}) is not under workspace root ({RootDir})", OutputDir, workspace.RootDir);
+					return 1;
+				}
+				mountPath = OutputDir.MakeRelativeTo(workspace.RootDir);
 			}
 
 			Stopwatch timer = Stopwatch.StartNew();
 			logger.LogInformation("Syncing into layer '{LayerId}'...", LayerId);
 
+			logger.LogInformation("Refreshing metadata...");
+			await workspace.RefreshAsync(cancellationToken);
+
 			DirectoryNode contents = await handle.ReadBlobAsync<DirectoryNode>();
-			await workspace.SyncAsync(LayerId, contents, cancellationToken);
+			await workspace.SyncAsync(LayerId, mountPath, contents, cancellationToken);
 			await workspace.SaveAsync(cancellationToken);
 
 			logger.LogInformation("Elapsed: {Time}s", timer.Elapsed.TotalSeconds);

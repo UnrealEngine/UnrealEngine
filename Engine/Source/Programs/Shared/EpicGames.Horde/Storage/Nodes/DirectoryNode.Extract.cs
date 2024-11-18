@@ -112,14 +112,30 @@ namespace EpicGames.Horde.Storage.Nodes
 		public int? NumReadTasks { get; set; }
 
 		/// <summary>
+		/// Default number of read tasks to use
+		/// </summary>
+		public static int DefaultNumReadTasks { get; } = 16;
+
+		/// <summary>
 		/// Number of async tasks to spawn for decoding data
 		/// </summary>
 		public int? NumDecodeTasks { get; set; }
 
 		/// <summary>
+		/// Default number of decode tasks to use
+		/// </summary>
+		public static int DefaultNumDecodeTasks { get; } = Math.Min(Environment.ProcessorCount, 16);
+
+		/// <summary>
 		/// Number of async tasks to spawn for writing output
 		/// </summary>
 		public int? NumWriteTasks { get; set; }
+
+		/// <summary>
+		/// Default number of write tasks to use
+		/// </summary>
+		public static int DefaultNumWriteTasks(long downloadSize)
+			=> Math.Min(1 + (int)(downloadSize / (16 * 1024 * 1024)), 16);
 
 		/// <summary>
 		/// Output for progress updates
@@ -232,8 +248,8 @@ namespace EpicGames.Horde.Storage.Nodes
 		{
 			options ??= new ExtractOptions();
 
-			int numReadTasks = options.NumReadTasks ?? 16;
-			int numDecodeTasks = options.NumDecodeTasks ?? Math.Min(Environment.ProcessorCount, 16);
+			int numReadTasks = options.NumReadTasks ?? ExtractOptions.DefaultNumReadTasks;
+			int numDecodeTasks = options.NumDecodeTasks ?? ExtractOptions.DefaultNumDecodeTasks;
 			int numWriteTasks = options.NumWriteTasks ?? Math.Min(1 + (int)(directoryNode.Length / (16 * 1024 * 1024)), 16);
 			logger.LogDebug("Using {NumReadTasks} read tasks, {NumDecodeTasks} decode tasks, {NumWriteTasks} write tasks", numReadTasks, numDecodeTasks, numWriteTasks);
 
@@ -294,7 +310,7 @@ namespace EpicGames.Horde.Storage.Nodes
 			}
 		}
 
-		static async Task FindOutputChunksForFileAsync(OutputFile outputFile, ChannelWriter<ChunkReadRequest> writer, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
+		internal static async Task FindOutputChunksForFileAsync(OutputFile outputFile, ChannelWriter<ChunkReadRequest> writer, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
 		{
 			BufferedChannelWriter<ChunkReadRequest> bufferedWriter = new(writer);
 			await FindOutputChunksAsync(outputFile, bufferedWriter, 0, outputFile.FileEntry.Target, options, logger, cancellationToken);
@@ -365,7 +381,7 @@ namespace EpicGames.Horde.Storage.Nodes
 			public double DownloadRate { get; set; }
 		}
 
-		static async Task UpdateStatsAsync(BatchChunkReader chunkReader, BatchOutputWriter outputWriter, Task writeTask, IProgress<IExtractStats> progress, TimeSpan frequency, CancellationToken cancellationToken)
+		internal static async Task UpdateStatsAsync(BatchChunkReader chunkReader, BatchOutputWriter outputWriter, Task writeTask, IProgress<IExtractStats> progress, TimeSpan frequency, CancellationToken cancellationToken)
 		{
 			Stopwatch timer = Stopwatch.StartNew();
 			double lastOutputTime = 0.0;

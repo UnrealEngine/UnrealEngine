@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using System.Threading.Channels;
 using System.Threading.Tasks;
 using EpicGames.Core;
 using EpicGames.Horde.Storage.Nodes;
@@ -117,6 +118,16 @@ namespace EpicGames.Horde.Storage
 					Directories.Insert(~index, subDirState);
 					return subDirState;
 				}
+			}
+
+			public DirectoryState FindOrAddDirectoryByPath(string path)
+			{
+				DirectoryState dirState = this;
+				foreach (string fragment in path.Split('/'))
+				{
+					dirState = dirState.FindOrAddDirectory(fragment);
+				}
+				return dirState;
 			}
 
 			public string GetPath()
@@ -429,6 +440,20 @@ namespace EpicGames.Horde.Storage
 		}
 
 		/// <summary>
+		/// Create a new workspace instance in the given location. Opens the existing instance if it already contains workspace data.
+		/// </summary>
+		/// <param name="rootDir">Root directory for the workspace</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Workspace instance</returns>
+		public static async Task<Workspace> CreateOrOpenAsync(DirectoryReference rootDir, ILogger logger, CancellationToken cancellationToken = default)
+		{
+			Workspace? workspace = await TryOpenAsync(rootDir, logger, cancellationToken);
+			workspace ??= await CreateAsync(rootDir, logger, cancellationToken);
+			return workspace;
+		}
+
+		/// <summary>
 		/// Attempts to open an existing workspace for the current directory. 
 		/// </summary>
 		/// <param name="currentDir">Root directory for the workspace</param>
@@ -437,20 +462,37 @@ namespace EpicGames.Horde.Storage
 		/// <returns>Workspace instance</returns>
 		public static async Task<Workspace?> TryOpenAsync(DirectoryReference currentDir, ILogger logger, CancellationToken cancellationToken = default)
 		{
+			FileReference stateFile = FileReference.Combine(currentDir, HordeDirName, StateFileName);
+			using (FileStream? stream = FileTransaction.OpenRead(stateFile))
+			{
+				if (stream != null)
+				{
+					byte[] data = await stream.ReadAllBytesAsync(cancellationToken);
+
+					Workspace workspace = new Workspace(currentDir, stateFile, logger);
+					workspace.Read(new MemoryReader(data));
+
+					return workspace;
+				}
+			}
+			return null;
+		}
+
+		/// <summary>
+		/// Attempts to open an existing workspace for the current directory. 
+		/// </summary>
+		/// <param name="currentDir">Root directory for the workspace</param>
+		/// <param name="logger">Logger for output</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		/// <returns>Workspace instance</returns>
+		public static async Task<Workspace?> TryFindAndOpenAsync(DirectoryReference currentDir, ILogger logger, CancellationToken cancellationToken = default)
+		{
 			for (DirectoryReference? testDir = currentDir; testDir != null; testDir = testDir.ParentDirectory)
 			{
-				FileReference stateFile = FileReference.Combine(testDir, HordeDirName, StateFileName);
-				using (FileStream? stream = FileTransaction.OpenRead(stateFile))
+				Workspace? workspace = await TryOpenAsync(testDir, logger, cancellationToken);
+				if (workspace != null)
 				{
-					if (stream != null)
-					{
-						byte[] data = await stream.ReadAllBytesAsync(cancellationToken);
-
-						Workspace workspace = new Workspace(testDir, stateFile, logger);
-						workspace.Read(new MemoryReader(data));
-
-						return workspace;
-					}
+					return workspace;
 				}
 			}
 			return null;
@@ -576,14 +618,35 @@ namespace EpicGames.Horde.Storage
 
 		#region Syncing
 
+		class WorkspaceOutputFile : OutputFile
+		{
+			readonly FileState _fileState;
+
+			public WorkspaceOutputFile(string path, FileInfo fileInfo, FileEntry fileEntry, FileState fileState)
+				: base(path, fileInfo, fileEntry)
+			{
+				_fileState = fileState;
+			}
+
+			public override ValueTask CompleteAsync(CancellationToken cancellationToken)
+			{
+				_fileState.Hash = FileEntry.StreamHash;
+				_fileState.Update(FileInfo);
+				return default;
+			}
+		}
+
 		/// <summary>
 		/// Syncs a layer to the given contents
 		/// </summary>
 		/// <param name="layerId">Identifier for the layer</param>
+		/// <param name="basePath">Base path within the workspace to sync to.</param>
 		/// <param name="contents">New contents for the layer</param>
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
-		public async Task SyncAsync(WorkspaceLayerId layerId, DirectoryNode? contents, CancellationToken cancellationToken = default)
+		public async Task SyncAsync(WorkspaceLayerId layerId, string? basePath, DirectoryNode? contents, CancellationToken cancellationToken = default)
 		{
+			basePath = basePath?.Replace('\\', '/').Trim('/') ?? "";
+
 			LayerState layerState = GetLayerState(layerId) ?? throw new InvalidOperationException($"Layer '{layerId}' does not exist");
 
 			DirectoryState hordeDirState = _rootDirState.FindOrAddDirectory(HordeDirName);
@@ -592,10 +655,52 @@ namespace EpicGames.Horde.Storage
 			DirectoryState cacheDirState = hordeDirState.FindOrAddDirectory(CacheDirName);
 			cacheDirState.LayerFlags |= CacheLayerFlag;
 
-			await SyncDirectoryAsync(_rootDir, _rootDirState, contents, layerState.Flag, cacheDirState, cancellationToken);
+			DirectoryState syncDirState = _rootDirState;
+			foreach (string fragment in basePath.Split('/'))
+			{
+				syncDirState.LayerFlags |= layerState.Flag;
+				syncDirState = syncDirState.FindOrAddDirectory(fragment);
+			}
+
+			ExtractOptions options = new ExtractOptions();
+			options.Progress = new ExtractStatsLogger(_logger);
+
+			_logger.LogInformation("Scanning tree to sync...");
+
+			Channel<ChunkReadRequest> chunkRequests = Channel.CreateUnbounded<ChunkReadRequest>();
+
+			using BatchChunkReader batchReader = new BatchChunkReader { VerifyHashes = options.VerifyOutput };
+			await SyncDirectoryAsync(_rootDir, basePath, syncDirState, contents, layerState.Flag, cacheDirState, chunkRequests.Writer, options, cancellationToken);
+			chunkRequests.Writer.Complete();
+
+			if (chunkRequests.Reader.Count > 0)
+			{
+				_logger.LogInformation("Updating workspace...");
+
+				int numReadTasks = options.NumReadTasks ?? ExtractOptions.DefaultNumReadTasks;
+				int numDecodeTasks = options.NumDecodeTasks ?? ExtractOptions.DefaultNumDecodeTasks;
+				int numWriteTasks = 16;
+
+				await using (AsyncPipeline pipeline = new AsyncPipeline(cancellationToken))
+				{
+					Task[] readTasks = batchReader.AddToPipeline(pipeline, numReadTasks, numDecodeTasks, chunkRequests.Reader);
+					_ = Task.WhenAll(readTasks).ContinueWith(_ => batchReader.TryComplete(), TaskScheduler.Default);
+
+					BatchOutputWriter outputWriter = new BatchOutputWriter(batchReader.ResponseReader, _logger);
+
+					Task[] writeTasks = pipeline.AddTasks(numWriteTasks, ctx => outputWriter.ProcessAsync(ctx));
+
+					if (options.Progress != null)
+					{
+						_ = pipeline.AddTask(ctx => DirectoryNodeExtract.UpdateStatsAsync(batchReader, outputWriter, Task.WhenAll(writeTasks), options.Progress, options.ProgressUpdateFrequency, ctx));
+					}
+
+					await pipeline.WaitForCompletionAsync();
+				}
+			}
 		}
 
-		async Task SyncDirectoryAsync(DirectoryReference dirRef, DirectoryState dirState, DirectoryNode? dirNode, ulong flag, DirectoryState cacheDirState, CancellationToken cancellationToken)
+		async Task SyncDirectoryAsync(DirectoryReference dirRef, string path, DirectoryState dirState, DirectoryNode? dirNode, ulong flag, DirectoryState cacheDirState, ChannelWriter<ChunkReadRequest> readRequestWriter, ExtractOptions options, CancellationToken cancellationToken)
 		{
 			// Remove any directories that no longer exist
 			for (int subDirIdx = 0; subDirIdx < dirState.Directories.Count; subDirIdx++)
@@ -606,7 +711,7 @@ namespace EpicGames.Horde.Storage
 					if (dirNode == null || !dirNode.TryGetDirectoryEntry(subDirState.Name, out _))
 					{
 						DirectoryReference subDirPath = DirectoryReference.Combine(dirRef, subDirState.Name.ToString());
-						await SyncDirectoryAsync(subDirPath, subDirState, null, flag, cacheDirState, cancellationToken);
+						await SyncDirectoryAsync(subDirPath, $"{path}{subDirState.Name}/", subDirState, null, flag, cacheDirState, readRequestWriter, options, cancellationToken);
 
 						if (subDirState.LayerFlags == 0)
 						{
@@ -651,7 +756,7 @@ namespace EpicGames.Horde.Storage
 					DirectoryState subDirState = dirState.FindOrAddDirectory(subDirEntry.Name);
 
 					DirectoryNode subDirNode = await subDirEntry.Handle.ReadBlobAsync(cancellationToken: cancellationToken);
-					await SyncDirectoryAsync(subDirPath, subDirState, subDirNode, flag, cacheDirState, cancellationToken);
+					await SyncDirectoryAsync(subDirPath, $"{path}{subDirEntry.Name}/", subDirState, subDirNode, flag, cacheDirState, readRequestWriter, options, cancellationToken);
 
 					dirState.LayerFlags |= flag;
 				}
@@ -659,7 +764,7 @@ namespace EpicGames.Horde.Storage
 				// Update files
 				foreach (FileEntry fileEntry in dirNode.Files)
 				{
-					await SyncFileAsync(dirRef, dirState, fileEntry, flag, cancellationToken);
+					await SyncFileAsync(dirRef, $"{path}{fileEntry.Name}", dirState, fileEntry, flag, readRequestWriter, options, cancellationToken);
 					dirState.LayerFlags |= flag;
 				}
 			}
@@ -671,7 +776,7 @@ namespace EpicGames.Horde.Storage
 			}
 		}
 
-		async Task SyncFileAsync(DirectoryReference dirRef, DirectoryState dirState, FileEntry fileEntry, ulong flag, CancellationToken cancellationToken)
+		async Task SyncFileAsync(DirectoryReference dirRef, string path, DirectoryState dirState, FileEntry fileEntry, ulong flag, ChannelWriter<ChunkReadRequest> readRequestWriter, ExtractOptions options, CancellationToken cancellationToken)
 		{
 			FileState? fileState;
 			if (dirState.TryGetFile(fileEntry.Name, out fileState))
@@ -694,30 +799,15 @@ namespace EpicGames.Horde.Storage
 				{
 					fileState = dirState.FindOrAddFile(fileEntry.Name);
 
-					_logger.LogInformation("Updating {File} to {Hash}", fileInfo, fileEntry.StreamHash);
-					using (FileStream stream = fileInfo.Open(FileMode.Create, FileAccess.Write, FileShare.Read))
-					{
-						await ExtractDataAsync(fileEntry.Target, stream, cancellationToken);
-						if (stream.Length != fileEntry.Length)
-						{
-							throw new EndOfStreamException($"Incorrect length for extracted file {fileInfo.FullName}");
-						}
-					}
-
-					fileState.Hash = fileEntry.StreamHash;
-
-					fileInfo.Refresh();
-					fileState.Update(fileInfo);
-
-					AddFileToHashLookup(fileState);
+					WorkspaceOutputFile outputFile = new WorkspaceOutputFile(path, fileInfo, fileEntry, fileState);
+					await DirectoryNodeExtract.FindOutputChunksForFileAsync(outputFile, readRequestWriter, options, _logger, cancellationToken);
 				}
 				else
 				{
 					fileInfo.Refresh();
 					fileState.Update(fileInfo);
+					fileState.LayerFlags |= flag;
 				}
-
-				fileState.LayerFlags |= flag;
 			}
 		}
 
@@ -821,6 +911,48 @@ namespace EpicGames.Horde.Storage
 				}
 			}
 			return true;
+		}
+
+		#endregion
+
+		#region Refresh
+
+		/// <summary>
+		/// Updates the status of files in this workspace based on current filesystem metadata
+		/// </summary>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		public async Task RefreshAsync(CancellationToken cancellationToken = default)
+		{
+			await RefreshAsync(_rootDirState, cancellationToken);
+		}
+
+		async Task RefreshAsync(DirectoryState dirState, CancellationToken cancellationToken)
+		{
+			foreach (DirectoryState subDirState in dirState.Directories)
+			{
+				await RefreshAsync(subDirState, cancellationToken);
+			}
+
+			int outputIdx = 0;
+			for(int idx = 0; idx < dirState.Files.Count; idx++)
+			{
+				FileState fileState = dirState.Files[idx];
+
+				FileInfo fileInfo = GetFileInfo(fileState);
+				if (!fileInfo.Exists)
+				{
+					_logger.LogWarning("File {Path} has been removed", fileInfo.FullName);
+				}
+				else if (fileState.IsModified(fileInfo))
+				{
+					_logger.LogWarning("File {Path} has been modified", fileInfo.FullName);
+				}
+				else
+				{
+					dirState.Files[outputIdx++] = fileState;
+				}
+			}
+			dirState.Files.RemoveRange(outputIdx, dirState.Files.Count - outputIdx);
 		}
 
 		#endregion

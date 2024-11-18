@@ -21,7 +21,7 @@ namespace Horde.Commands.Workspace
 			CancellationToken cancellationToken = CancellationToken.None;
 			RootDir ??= DirectoryReference.GetCurrentDirectory();
 
-			Workspace? workspace = await Workspace.TryOpenAsync(RootDir, logger, cancellationToken);
+			Workspace? workspace = await Workspace.TryFindAndOpenAsync(RootDir, logger, cancellationToken);
 			if (workspace == null)
 			{
 				logger.LogError("No workspace has been initialized in {RootDir}. Use 'workspace init' to create a new workspace.", RootDir);
