@@ -31,6 +31,7 @@
 #include "Components/DynamicMeshComponent.h"
 
 #include "ActorFactories/ActorFactory.h"
+#include "ActorFactories/ActorFactoryEmptyActor.h"
 #include "AssetSelection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(EditorModelingObjectsCreationAPI)
@@ -520,6 +521,24 @@ FCreateActorResult UEditorModelingObjectsCreationAPI::CreateNewActor(FCreateActo
 			FActorLabelUtilities::SetActorLabelUnique(NewActor, CreateActorParams.BaseName);
 		}
 	}
+
+	// If we don't have an asset template, we're going to just create a blank, empty actor instance.
+	if (GEditor && !CreateActorParams.TemplateAsset)
+	{
+		UActorFactoryEmptyActor* EmptyActorFactory = NewObject<UActorFactoryEmptyActor>();
+		FAssetData AssetData(EmptyActorFactory->GetDefaultActorClass(FAssetData()));
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.Name = FName(CreateActorParams.BaseName);
+		SpawnParams.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
+		NewActor = EmptyActorFactory->CreateActor(AssetData.GetAsset(),
+			CreateActorParams.TargetWorld->GetCurrentLevel(),
+			CreateActorParams.Transform,
+			SpawnParams);
+
+		// This is also editor-only: it's the label that shows up in the hierarchy
+		FActorLabelUtilities::SetActorLabelUnique(NewActor, CreateActorParams.BaseName);
+	}
+
 
 	if (!NewActor)
 	{
