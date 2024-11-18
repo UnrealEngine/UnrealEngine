@@ -60,8 +60,8 @@ namespace Algo
 	* Sums a range by applying MapOp to each element, and then summing the results.
 	*
 	* @param  Input  Any iterable type
-	* @param  Init  Initial value for the summation
 	* @param  MapOp  Mapping Operation
+	* @param  Init  Initial value for the summation
 	* @param  Op  Summing Operation (the default is TPlus<>)
 	*
 	* @return the result of mapping and then summing all the elements of Input
@@ -81,8 +81,8 @@ namespace Algo
 	* Sums a range by applying MapOp to each element, and then summing the results.
 	*
 	* @param  Input  Any iterable type
-	* @param  Init  Initial value for the summation
 	* @param  MapOp  Mapping Operation
+	* @param  Init  Initial value for the summation
 	*
 	* @return the result of mapping and then summing all the elements of Input
 	*/
