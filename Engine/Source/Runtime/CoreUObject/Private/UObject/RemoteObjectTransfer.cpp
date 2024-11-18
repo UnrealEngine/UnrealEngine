@@ -13,14 +13,15 @@
 #include "UObject/ObjectHandlePrivate.h"
 #include "HAL/CriticalSection.h"
 #include "AutoRTFM/AutoRTFM.h"
+#include "Templates/Atomic.h"
 
 namespace UE::RemoteObject::Transfer
 {
 const FRemoteServerId DatabaseId(0x3ff);
 
-TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId)> RequestRemoteObjectDelegate;
-TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId, FRemoteObjectData& ObjectData)> RemoteObjectTransferDelegate;
-TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId)> RemoteObjectDeniedTransferDelegate;
+TDelegate<void(uint32 RequestToken, FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId)> RequestRemoteObjectDelegate;
+TDelegate<void(uint32 RequestToken, FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId, FRemoteObjectData& ObjectData)> RemoteObjectTransferDelegate;
+TDelegate<void(uint32 RequestToken, FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId)> RemoteObjectDeniedTransferDelegate;
 TDelegate<void()> FlushRemoteObjectRequestsDelegate;
 TDelegate<void()> WaitForServersToSyncDelegate;
 
@@ -30,8 +31,8 @@ TMulticastDelegate<void(const FRemoteObjectData& ObjectData, FRemoteServerId Rem
 TMulticastDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId)> OnObjectDataDeniedDelegate;
 TMulticastDelegate<void(const TArray<UObject*>& MigratedObjects, FRemoteServerId RemoteServerId)> OnObjectsReceivedDelegate;
 
-TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId DatabaseId, FRemoteObjectData& ObjectData)> StoreRemoteObjectDataDelegate;
-TDelegate<void(FRemoteObjectId ObjectId, FRemoteServerId DatabaseId, FRemoteServerId DestinationServerId)> RestoreRemoteObjectDataDelegate;
+TDelegate<void(uint32 RequestToken, FRemoteObjectId ObjectId, FRemoteServerId DatabaseId, FRemoteObjectData& ObjectData)> StoreRemoteObjectDataDelegate;
+TDelegate<void(uint32 RequestToken, FRemoteObjectId ObjectId, FRemoteServerId DatabaseId, FRemoteServerId DestinationServerId)> RestoreRemoteObjectDataDelegate;
 
 TDelegate<void()> FlushRemotePhysicsQueryDelegate;
 TDelegate<void()> ClearRemotePhysicsQueryQueueDelegate;
@@ -39,7 +40,7 @@ TDelegate<void()> ClearRemotePhysicsQueryQueueDelegate;
 TMulticastDelegate<void()> OnTransactionCompletedDelegate;
 TMulticastDelegate<void()> OnTransactionAbortedDelegate;
 	
-UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId, UObject* DestinationOuter);
+UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId);
 
 /**
  * Remote object transfer queue. 
@@ -50,31 +51,54 @@ class FRemoteObjectTransferQueue
 public:
 	TArray<FRemoteObjectId> LockedObjects;
 	TArray<FRemoteObjectId> RequestedObjects;
-	TArray<TObjectPtr<UObject>> RequestedObjectsDestinationOuter;
-	int32 PendingRequests;
+	TAtomic<uint32> ActiveRequestToken;
+	TAtomic<uint32> NextActiveRequestToken;
+	int32 PendingRequests = 0;
 
-	void RequestRemoteObject(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId)
+	void BeginRequest()
+	{
+		// we expect to not have an active request token
+		check(ActiveRequestToken.Load() == 0);
+
+		// we expect the object lists to be empty
+		check(LockedObjects.Num() == 0);
+		check(RequestedObjects.Num() == 0);
+
+		// we expect to not be currently waiting for any requests
+		check(PendingRequests == 0);
+
+		uint32 ExpectedToken = 0u;
+		bool TokenExchangeSuccess = ActiveRequestToken.CompareExchange(ExpectedToken, (NextActiveRequestToken.Load() % 32000) + 1000);
+		check(TokenExchangeSuccess);
+
+		NextActiveRequestToken++;
+	}
+
+	void EndRequest()
+	{
+		// we expect to have an active request token
+		uint32 OldToken = ActiveRequestToken.Exchange(0u);
+		check(OldToken != 0);
+
+		// we expect to have no pending network requests
+		check(PendingRequests == 0);
+
+		// clear the object lists
+		LockedObjects.Empty();
+		RequestedObjects.Empty();
+	}
+
+	void RequestRemoteObject(uint32 RequestToken, FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId)
 	{
 		// Request an object from remote server
 		if (CurrentOwnerServerId != DatabaseId)
 		{
-			RequestRemoteObjectDelegate.Execute(ObjectId, CurrentOwnerServerId, GetGlobalServerId());
+			RequestRemoteObjectDelegate.Execute(RequestToken, ObjectId, CurrentOwnerServerId, DestinationServerId);
 		}
 		else
 		{
-			RestoreRemoteObjectDataDelegate.Execute(ObjectId, DatabaseId, GetGlobalServerId());
+			RestoreRemoteObjectDataDelegate.Execute(RequestToken, ObjectId, DatabaseId, GetGlobalServerId());
 		}
-	}
-
-	/**
-	* Forwards receive request to a remote server
-	* @param ObjectId Id of the object being requested
-	* @param CurrentOwnerServerId Remote server id that currently owns the reqested object
-	* @param DestinationServerId Remote server id that requests the object ownership
-	*/
-	void ForwardRemoteObjectRequest(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId)
-	{
-		RequestRemoteObjectDelegate.Execute(ObjectId, CurrentOwnerServerId, DestinationServerId);
 	}
 
 	/**
@@ -84,14 +108,14 @@ public:
 	* @param ObjectData Object data to send. Send request takes ownership of the data
 	* @return Future that's going to receive the object data
 	*/
-	void SendRemoteObject(FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId, FRemoteObjectData* ObjectData)
+	void SendRemoteObject(uint32 RequestToken, FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId, FRemoteObjectData* ObjectData)
 	{		
-		RemoteObjectTransferDelegate.Execute(ObjectId, DestinationServerId, *ObjectData);
+		RemoteObjectTransferDelegate.Execute(RequestToken, ObjectId, DestinationServerId, *ObjectData);
 	}
 
-	void SendDeniedRemoteObject(FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId)
+	void SendDeniedRemoteObject(uint32 RequestToken, FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId)
 	{
-		RemoteObjectDeniedTransferDelegate.Execute(ObjectId, DestinationServerId);
+		RemoteObjectDeniedTransferDelegate.Execute(RequestToken, ObjectId, DestinationServerId);
 	}
 
 	/**
@@ -100,46 +124,45 @@ public:
 	* @param Data Object data. Data ownership is transferred to the receive request (if it exists)
 	* @return True if a receive request for the specified object exists (and object data ownership was transferred), false otherwise
 	*/
-	void FulfillReceiveRequest(FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId, FRemoteObjectData* ObjectData)
+	void FulfillReceiveRequest(uint32 RequestToken, FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId, FRemoteObjectData* ObjectData)
 	{
-		TObjectPtr<UObject> DestinationOuter;
+		bool bMatchesActiveRequest = (RequestToken == ActiveRequestToken.Load());
+		bool bFoundRequest = (RequestedObjects.Find(ObjectId) != INDEX_NONE);
+		bool bAlreadyLocked = (LockedObjects.Find(ObjectId) != INDEX_NONE);
 
-		bool bFoundObject = false;
-		for(int32 RequestedObjectIndex = 0; RequestedObjectIndex < RequestedObjects.Num(); RequestedObjectIndex++)
-		{
-			if(RequestedObjects[RequestedObjectIndex] == ObjectId)
-			{
-				DestinationOuter = RequestedObjectsDestinationOuter[RequestedObjectIndex];
-				bFoundObject = true;
-			}			
-		}
+		// locked objects are ones that we believe to be local - it should be impossible for
+		// another server to send us an object that we already have
+		check(!bAlreadyLocked);
 
-		if (bFoundObject)
-		{
-			UE_LOG(LogRemoteObject, Verbose, TEXT("     : FulfillReceiveRequest %s (was requested)"), *ObjectId.ToString());
-		}
-		else
-		{
-			UE_LOG(LogRemoteObject, Verbose, TEXT("     : FulfillReceiveRequest %s (was not requested)"), *ObjectId.ToString());
-		}
+		UE_LOG(LogRemoteObject, Verbose, TEXT("     : FulfillReceiveRequest(%u) %s (was requested: %d, token matches: %d)"), RequestToken, *ObjectId.ToString(), bFoundRequest, bMatchesActiveRequest);
 
-		UObject* Result = MigrateObjectFromObjectData(*ObjectData, RemoteServerId, DestinationOuter);
+		UObject* Result = MigrateObjectFromObjectData(*ObjectData, RemoteServerId);
 		checkf(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Result) == ObjectId, TEXT("PeerId:%s requested object %s migration from PeerId:%s but received %s"),
 			*GetGlobalServerId().ToString(), *ObjectId.ToString(), *RemoteServerId.ToString(), *UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Result).ToString());
 
-		UE_LOG(LogRemoteObject, Verbose, TEXT("     : FulfillReceiveRequest %s DONE"), *ObjectId.ToString());
+		UE_LOG(LogRemoteObject, Verbose, TEXT("     : FulfillReceiveRequest(%u) %s DONE"), RequestToken, *ObjectId.ToString());
 
-		if (bFoundObject)
+		if (bFoundRequest)
+		{
+			// we received an object that we requested (was either push migrated or directly responded to),
+			// so now consider it locked
+			LockedObjects.Add(ObjectId);
+		}
+
+		if (bMatchesActiveRequest && bFoundRequest)
 		{
 			PendingRequests--;
 		}
 	}
 
-	void DenyReceiveRequest(FRemoteObjectId ObjectId)
+	void DenyReceiveRequest(uint32 RequestToken, FRemoteObjectId ObjectId)
 	{
-		UE_LOG(LogRemoteObject, Verbose, TEXT("     : DenyReceiveRequest %s"), *ObjectId.ToString());
+		bool bMatchesActiveRequest = (RequestToken == ActiveRequestToken.Load());
+		bool bFoundRequest = (RequestedObjects.Find(ObjectId) != INDEX_NONE);
 
-		if (RequestedObjects.Find(ObjectId) != INDEX_NONE)
+		UE_LOG(LogRemoteObject, Verbose, TEXT("     : DenyReceiveRequest(%u) %s, (was requested: %d, token matches: %d)"), RequestToken, *ObjectId.ToString(), bFoundRequest, bMatchesActiveRequest);
+
+		if (bMatchesActiveRequest && bFoundRequest)
 		{
 			PendingRequests--;
 		}
@@ -148,25 +171,13 @@ public:
 
 FRemoteObjectTransferQueue GTransferQueue;
 
-
 void RequestObjectData(FRemoteObjectId ObjectId, FRemoteServerId CurrentOwnerServerId, FRemoteServerId DestinationServerId)
 {
-	if (DestinationServerId == GetGlobalServerId())
-	{
-		GTransferQueue.RequestRemoteObject(ObjectId, CurrentOwnerServerId);	
-	}
-	else
-	{
-		GTransferQueue.ForwardRemoteObjectRequest(ObjectId, CurrentOwnerServerId, DestinationServerId);
-	}
+	check(GTransferQueue.ActiveRequestToken.Load() != 0);
+	GTransferQueue.RequestRemoteObject(GTransferQueue.ActiveRequestToken.Load(), ObjectId, CurrentOwnerServerId, DestinationServerId);
 }
 
-void SendObjectData(UObject* Object, FRemoteServerId DestinationServerId, FRemoteObjectData* ObjectData)
-{
-	GTransferQueue.SendRemoteObject(UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object), DestinationServerId, ObjectData);
-}
-
-UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId, UObject* DestinationOuter)
+UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, FRemoteServerId RemoteServerId)
 {
 	using namespace UE::RemoteObject::Serialization;
 
@@ -174,44 +185,18 @@ UObject* MigrateObjectFromObjectData(FRemoteObjectData& ObjectData, FRemoteServe
 	OnObjectDataReceivedDelegate.Broadcast(ObjectData, RemoteServerId);
 
 	TArray<UObject*> ReceivedObjects;
-	DeserializeObjectData(ObjectData, DestinationOuter, ReceivedObjects);
+	DeserializeObjectData(ObjectData, ReceivedObjects);
 
 	checkf(ReceivedObjects.Num() > 0, TEXT("PeerId:%s unable to deserialize object data (%d bytes)"), *GetGlobalServerId().ToString(), ObjectData.Bytes.Num());
 
 	if (ReceivedObjects.Num() > 0)
 	{
-		FRemoteObjectId RootObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(ReceivedObjects[0]);
-
-		if (GTransferQueue.RequestedObjects.Find(RootObjectId) != INDEX_NONE)
+		for(int32 SubObjectIndex = 1; SubObjectIndex < ReceivedObjects.Num(); SubObjectIndex++)
 		{
-			if (GTransferQueue.LockedObjects.Find(RootObjectId) == INDEX_NONE)
-			{
-				UE_LOG(LogRemoteObject, Verbose, TEXT("     : MigrateObjectFromObjectData received object %s"), *RootObjectId.ToString());
-				GTransferQueue.LockedObjects.Add(RootObjectId);
-			}
-			else
-			{
-				UE_LOG(LogRemoteObject, Verbose, TEXT("     : MigrateObjectFromObjectData ???? received an object that was already locked %s"), *RootObjectId.ToString());
-			}
-
-			for(int32 SubObjectIndex = 1; SubObjectIndex < ReceivedObjects.Num(); SubObjectIndex++)
-			{
-				FRemoteObjectId SubObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(ReceivedObjects[SubObjectIndex]);
-				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("         (subobject %d) : %s"), SubObjectIndex, *SubObjectId.ToString());
-			}
-			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("         <done listing subobjects>"));
+			FRemoteObjectId SubObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(ReceivedObjects[SubObjectIndex]);
+			UE_LOG(LogRemoteObjectD, Verbose, TEXT("         subobject[%2d] : %s"), SubObjectIndex, *SubObjectId.ToString());
 		}
-		else
-		{
-			// got an object that we didn't request - ownership migration?
-			UE_LOG(LogRemoteObject, Verbose, TEXT("     : MigrateObjectFromObjectData received object %s (was not requested)"), *RootObjectId.ToString());
-			for (int32 SubObjectIndex = 1; SubObjectIndex < ReceivedObjects.Num(); SubObjectIndex++)
-			{
-				FRemoteObjectId SubObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(ReceivedObjects[SubObjectIndex]);
-				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("         (subobject %d) : %s"), SubObjectIndex, *SubObjectId.ToString());
-			}
-			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("         <done listing subobjects>"));
-		}
+		UE_LOG(LogRemoteObjectD, Verbose, TEXT("         <done listing subobjects>"));
 	}
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -240,7 +225,6 @@ void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId Cur
 		if (bAdded)
 		{
 			GTransferQueue.RequestedObjects.Add(ObjectId);
-			GTransferQueue.RequestedObjectsDestinationOuter.Add(DestinationOuter);
 		}
 
 		UE_LOG(LogRemoteObject, Verbose, TEXT("Aborting transaction, need obj id %s on server %s"),
@@ -258,20 +242,19 @@ void MigrateObjectFromRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId Cur
 		// if we are not in a transaction, request the object immediately
 		UE::RemoteObject::Handle::RequestObject(ObjectId);
 		GTransferQueue.RequestedObjects.Empty();
-		GTransferQueue.RequestedObjectsDestinationOuter.Empty();
 		GTransferQueue.LockedObjects.Empty();
 		GTransferQueue.PendingRequests = 0;
 	}
 }
 
-void MigrateObjectToRemoteServer(UObject* Object, FRemoteServerId DestinationServerId)
+void MigrateObjectToRemoteServer(uint32 RequestToken, UObject* Object, FRemoteServerId DestinationServerId)
 {
 	using namespace UE::RemoteObject::Serialization;
 	using namespace UE::RemoteObject::Private;
 
 	FRemoteObjectId ObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object);
 
-	UE_LOG(LogRemoteObject, Verbose, TEXT("     : MigrateObjectToRemoteServer sending obj %s [%s] (isremote %d) (%d locked objs)"), *ObjectId.ToString(), *Object->GetName(), Handle::IsRemote(Object), GTransferQueue.LockedObjects.Num());
+	UE_LOG(LogRemoteObject, Verbose, TEXT("     : MigrateObjectToRemoteServer(%u) sending obj %s [%s] (isremote %d) (%d locked objs)"), RequestToken, *ObjectId.ToString(), *Object->GetName(), Handle::IsRemote(Object), GTransferQueue.LockedObjects.Num());
 
 	// is the object locked?
 	bool bIsObjectLocked = false;
@@ -288,12 +271,12 @@ void MigrateObjectToRemoteServer(UObject* Object, FRemoteServerId DestinationSer
 				// we are higher priority, send a deny response
 				bIsObjectLocked = true;
 
-				UE_LOG(LogRemoteObject, Verbose, TEXT("     : MigrateObjectToRemoteServer DENYING request for %s because it's locked"), *LockedObjectId.ToString());
-				RemoteObjectDeniedTransferDelegate.Execute(LockedObjectId, DestinationServerId);
+				UE_LOG(LogRemoteObject, Verbose, TEXT("     : MigrateObjectToRemoteServer(%u) DENYING request for %s because it's locked"), RequestToken, *LockedObjectId.ToString());
+				RemoteObjectDeniedTransferDelegate.Execute(RequestToken, LockedObjectId, DestinationServerId);
 			}
 			else
 			{
-				UE_LOG(LogRemoteObject, Verbose, TEXT("     : MigrateObjectToRemoteServer GIVING UP our locked %s"), *LockedObjectId.ToString());
+				UE_LOG(LogRemoteObject, Verbose, TEXT("     : MigrateObjectToRemoteServer(%u) GIVING UP our locked %s"), RequestToken, *LockedObjectId.ToString());
 
 				// unlock the object from ourselves
 				GTransferQueue.LockedObjects.RemoveAt(LockedObjectIndex);
@@ -305,24 +288,24 @@ void MigrateObjectToRemoteServer(UObject* Object, FRemoteServerId DestinationSer
 
 	if (!bIsObjectLocked)
 	{
-		UE_LOG(LogRemoteObject, Verbose, TEXT("     : ... MigrateObjectToRemoteServer serializing obj %s (isremote %d)"), *ObjectId.ToString(), Handle::IsRemote(Object));
+		UE_LOG(LogRemoteObject, Verbose, TEXT("     : MigrateObjectToRemoteServer(%u) serializing obj %s (isremote %d)"), RequestToken, *ObjectId.ToString(), Handle::IsRemote(Object));
 
 		// send the object
 		TSet<UObject*> SentObjects;
 		FRemoteObjectData* ObjectData = SerializeObjectData(Object, SentObjects);
 
-		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("     : ... MigrateObjectToRemoteServer serialization complete obj %s (isremote %d)"), *ObjectId.ToString(), Handle::IsRemote(Object));
+		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("     : MigrateObjectToRemoteServer(%u) serialization complete obj %s (isremote %d)"), RequestToken, *ObjectId.ToString(), Handle::IsRemote(Object));
 
 		for(UObject* SO : SentObjects)
 		{
 			FRemoteObjectId SubObjectId = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(SO);
-			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("         sent subobject : %s"), *SubObjectId.ToString());
+			UE_LOG(LogRemoteObjectD, Verbose, TEXT("         sent subobject : %s"), *SubObjectId.ToString());
 		}
 
 		// Notify that object data has been migrated (actually will be but SendObjectData does a MoveTemp on the data)
 		OnObjectDataSentDelegate.Broadcast(*ObjectData, DestinationServerId);
 
-		SendObjectData(Object, DestinationServerId, ObjectData);
+		GTransferQueue.SendRemoteObject(RequestToken, ObjectId, DestinationServerId, ObjectData);
 
 		checkf(SentObjects.Num() > 0, TEXT("PeerId:%s unable to migrate object %s to PeerId:%s"), *GetGlobalServerId().ToString(), *UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object).ToString(), *DestinationServerId.ToString());
 
@@ -349,23 +332,23 @@ void RegisterRemoteObjectId(FRemoteObjectId Id, FRemoteServerId OwnerServerId)
 	UE::RemoteObject::Private::RegisterRemoteObjectId(Id, OwnerServerId);
 }
 
-void MigrateObjectToRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId)
+void MigrateObjectToRemoteServer(uint32 RequestToken, FRemoteObjectId ObjectId, FRemoteServerId DestinationServerId)
 {
 	using namespace UE::RemoteObject::Handle;
 	using namespace UE::RemoteObject::Serialization;
 	using namespace UE::RemoteObject::Private;
 
-	UE_LOG(LogRemoteObject, Verbose, TEXT(" >>> MigrateObjectToRemoteServer obj %s to %s"), *ObjectId.ToString(), *DestinationServerId.ToString());
+	UE_LOG(LogRemoteObject, Verbose, TEXT("MigrateObjectToRemoteServer(%u) obj %s to %s"), RequestToken, *ObjectId.ToString(), *DestinationServerId.ToString());
 
 	UObject* Object = FindObject(ObjectId);
 	if (Object && !IsRemote(Object))
 	{
-		UE_LOG(LogRemoteObject, Verbose, TEXT("   > MigrateObjectToRemoteServer found obj %s"), *ObjectId.ToString());
-		MigrateObjectToRemoteServer(Object, DestinationServerId);
+		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("    : MigrateObjectToRemoteServer(%u) found obj %s"), RequestToken, *ObjectId.ToString());
+		MigrateObjectToRemoteServer(RequestToken, Object, DestinationServerId);
 	}
 	else
 	{
-		UE_LOG(LogRemoteObject, Verbose, TEXT("   > MigrateObjectToRemoteServer did not find obj %s"), *ObjectId.ToString());
+		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("    : MigrateObjectToRemoteServer(%u) did not find obj %s"), RequestToken,*ObjectId.ToString());
 
 		FRemoteObjectStub* RemoteObjectStub = FindRemoteObjectStub(ObjectId);
 		FRemoteServerId CurrentOwnerServerId = RemoteObjectStub ? RemoteObjectStub->RemoteServerId : ObjectId.GetServerId();
@@ -374,31 +357,25 @@ void MigrateObjectToRemoteServer(FRemoteObjectId ObjectId, FRemoteServerId Desti
 
 		if (CurrentOwnerServerId != DestinationServerId)
 		{
-			UE_LOG(LogRemoteObject, Verbose, TEXT("     : MigrateObjectToRemoteServer --FORWARDING REQUEST--"));
-
-			// Forward the request to CurrentOwnerServerId
-			RequestObjectData(ObjectId, CurrentOwnerServerId, DestinationServerId);
+			UE_LOG(LogRemoteObject, Verbose, TEXT("    : MigrateObjectToRemoteServer(%u) forwarding request (we believe %s owns the Object)"), RequestToken, *CurrentOwnerServerId.ToString());
+			GTransferQueue.RequestRemoteObject(RequestToken, ObjectId, CurrentOwnerServerId, DestinationServerId);
 		}
 		else
 		{
-			UE_LOG(LogRemoteObject, Verbose, TEXT("     : MigrateObjectToRemoteServer --SENDING DENY-- %s"), *ObjectId.ToString());
-			RemoteObjectDeniedTransferDelegate.Execute(ObjectId, DestinationServerId);
+			UE_LOG(LogRemoteObject, Verbose, TEXT("    : MigrateObjectToRemoteServer(%u) denying request %s (we believe %s already has the Object)"), RequestToken, *ObjectId.ToString(), *CurrentOwnerServerId.ToString());
+			RemoteObjectDeniedTransferDelegate.Execute(RequestToken, ObjectId, DestinationServerId);
 		}
 	}
 }
 
-void OnObjectDataReceived(FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId, FRemoteObjectData* Data)
+void OnObjectDataReceived(uint32 RequestToken, FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId, FRemoteObjectData* Data)
 {
-	UE_LOG(LogRemoteObject, Verbose, TEXT("     : OnObjectDataReceived %s from %s"), *ObjectId.ToString(), *RemoteServerId.ToString());
-
-	GTransferQueue.FulfillReceiveRequest(ObjectId, RemoteServerId, Data);
+	GTransferQueue.FulfillReceiveRequest(RequestToken, ObjectId, RemoteServerId, Data);
 }
 
-void OnObjectDataDenied(FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId)
+void OnObjectDataDenied(uint32 RequestToken, FRemoteObjectId ObjectId, FRemoteServerId RemoteServerId)
 {
-	UE_LOG(LogRemoteObject, Verbose, TEXT("     : OnObjectDataDenied %s from %s"), *ObjectId.ToString(), *RemoteServerId.ToString());
-
-	GTransferQueue.DenyReceiveRequest(ObjectId);
+	GTransferQueue.DenyReceiveRequest(RequestToken, ObjectId);
 }
 
 void PrefetchRemoteObject(FRemoteObjectId ObjectId, UObject* DestinationOuter)
@@ -413,10 +390,7 @@ void PrefetchRemoteObject(FRemoteObjectId ObjectId, UObject* DestinationOuter)
 		if (bAdded)
 		{
 			GTransferQueue.RequestedObjects.Add(ObjectId);
-			GTransferQueue.RequestedObjectsDestinationOuter.Add(DestinationOuter);
-
-			UE_LOG(LogRemoteObject, Verbose, TEXT("Prefetching obj id %s"),
-				*ObjectId.ToString());
+			UE_LOG(LogRemoteObject, Verbose, TEXT("PrefetchRemoteObject(%u) : obj %s"), GTransferQueue.ActiveRequestToken.Load(), *ObjectId.ToString());
 		}
 	};
 
@@ -425,7 +399,6 @@ void PrefetchRemoteObject(FRemoteObjectId ObjectId, UObject* DestinationOuter)
 		// if we are not in a transaction, request the object immediately
 		UE::RemoteObject::Handle::RequestObject(ObjectId);
 		GTransferQueue.RequestedObjects.Empty();
-		GTransferQueue.RequestedObjectsDestinationOuter.Empty();
 		GTransferQueue.LockedObjects.Empty();
 		GTransferQueue.PendingRequests = 0;
 	}
@@ -433,12 +406,9 @@ void PrefetchRemoteObject(FRemoteObjectId ObjectId, UObject* DestinationOuter)
 
 void ExecuteTransactional(const TFunction<void(void)>& Work)
 {
-	UE_LOG(LogRemoteObject, Verbose, TEXT("-- ExecuteTransactional --"));
+	GTransferQueue.BeginRequest();
 
-	GTransferQueue.LockedObjects.Empty();
-	GTransferQueue.RequestedObjects.Empty();
-	GTransferQueue.RequestedObjectsDestinationOuter.Empty();
-	GTransferQueue.PendingRequests = 0;
+	UE_LOG(LogRemoteObject, VeryVerbose, TEXT("-- ExecuteTransactional : request %u --"), GTransferQueue.ActiveRequestToken.Load());
 
 	// we might run through this loop after the work succeeds in the case
 	// that the work prefetches objects that it doesn't access
@@ -446,14 +416,16 @@ void ExecuteTransactional(const TFunction<void(void)>& Work)
 
 	for (;;)
 	{
+		UE_LOG(LogRemoteObjectD, Verbose, TEXT("   : %d locked objs :"), GTransferQueue.LockedObjects.Num());
 		for (FRemoteObjectId ObjectId : GTransferQueue.LockedObjects)
 		{
-			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : locked obj : %s"), *ObjectId.ToString());
+			UE_LOG(LogRemoteObjectD, Verbose, TEXT("       %s"), *ObjectId.ToString());
 		}
 
+		UE_LOG(LogRemoteObjectD, Verbose, TEXT("   : %d requested objs :"), GTransferQueue.RequestedObjects.Num());
 		for (FRemoteObjectId ObjectId : GTransferQueue.RequestedObjects)
 		{
-			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : requested obj : %s"), *ObjectId.ToString());
+			UE_LOG(LogRemoteObjectD, Verbose, TEXT("       %s"), *ObjectId.ToString());
 		}
 
 		TArray<FRemoteObjectId> ObjectsToRequest;
@@ -467,11 +439,10 @@ void ExecuteTransactional(const TFunction<void(void)>& Work)
 			}
 		}
 
-		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : ObjectsToRequest: %d entries"), ObjectsToRequest.Num());
+		UE_LOG(LogRemoteObjectD, Verbose, TEXT("   : ObjectsToRequest: %d entries"), ObjectsToRequest.Num());
 
 		// send the requests... slowly for now (to avoid straining the network subsystem)
 		int32 RequestsSent = 0;
-		double HangProtectorBeginTime = FPlatformTime::Seconds();
 		double LastWaitingPrintTime = FPlatformTime::Seconds();
 		for(;;)
 		{
@@ -485,12 +456,12 @@ void ExecuteTransactional(const TFunction<void(void)>& Work)
 				{
 					// true means we already have the object locally and didn't actually send a request for it
 					GTransferQueue.LockedObjects.Add(RequestedObjectId);
-					UE_LOG(LogRemoteObject, VeryVerbose, TEXT("      : %s is local"), *RequestedObjectId.ToString());
+					UE_LOG(LogRemoteObjectD, Verbose, TEXT("   : marking %s as locked, it is already local"), *RequestedObjectId.ToString());
 				}
 				else
 				{
 					GTransferQueue.PendingRequests++;
-					UE_LOG(LogRemoteObject, VeryVerbose, TEXT("      : %s is remote"), *RequestedObjectId.ToString());
+					UE_LOG(LogRemoteObjectD, Verbose, TEXT("   : sent request for %s (%d pending requests)"), *RequestedObjectId.ToString(), GTransferQueue.PendingRequests);
 				}
 			}
 
@@ -514,18 +485,12 @@ void ExecuteTransactional(const TFunction<void(void)>& Work)
 				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : waiting for %d responses..."), GTransferQueue.PendingRequests);
 				LastWaitingPrintTime = FPlatformTime::Seconds();
 			}
-
-			// after 10 seconds, start sleeping in case we're deadlocked
-			if (FPlatformTime::Seconds() > HangProtectorBeginTime + 10.0)
-			{
-				FPlatformProcess::Sleep(0.5f);
-			}
 		}
 
 		// now we also might have migrated objects away, so check to see if LockedObjects == RequestedObjects
 		if(GTransferQueue.LockedObjects.Num() != GTransferQueue.RequestedObjects.Num())
 		{
-			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : did we give up locked objects? trying again..."));
+			UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : locked count %d mismatches requests %d, did we give up locked objects? trying again..."), GTransferQueue.LockedObjects.Num(), GTransferQueue.RequestedObjects.Num());
 
 			// try again!
 			continue;
@@ -533,7 +498,7 @@ void ExecuteTransactional(const TFunction<void(void)>& Work)
 
 		FlushRemotePhysicsQueryDelegate.ExecuteIfBound();
 
-		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : READY"));
+		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : READY: all %d requested objects are locked"), GTransferQueue.RequestedObjects.Num());
 
 		// all of the requested objects are locked, try to perform the work
 		if (!bWorkSucceeded)
@@ -543,12 +508,12 @@ void ExecuteTransactional(const TFunction<void(void)>& Work)
 			if (WorkTransactResult == AutoRTFM::ETransactionResult::AbortedByRequest)
 			{
 					// the work aborted, it should have inserted a new requested object, retry
-				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : work aborted"));
+				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : work ABORTED"));
 				OnTransactionAbortedDelegate.Broadcast();
 			}
 			else
 			{
-				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : work OK!"));
+				UE_LOG(LogRemoteObject, VeryVerbose, TEXT("   : work COMPLETED!"));
 
 				bWorkSucceeded = true;
 				OnTransactionCompletedDelegate.Broadcast();
@@ -558,10 +523,6 @@ void ExecuteTransactional(const TFunction<void(void)>& Work)
 				if (GTransferQueue.LockedObjects.Num() == GTransferQueue.RequestedObjects.Num())
 				{
 					// the work succeeded and no more object requests were made, we're all done!
-					GTransferQueue.RequestedObjects.Empty();
-					GTransferQueue.RequestedObjectsDestinationOuter.Empty();
-					GTransferQueue.LockedObjects.Empty();
-					GTransferQueue.PendingRequests = 0;
 					break;
 				}
 				else
@@ -574,12 +535,13 @@ void ExecuteTransactional(const TFunction<void(void)>& Work)
 		}
 	}
 
-	UE_LOG(LogRemoteObject, Verbose, TEXT("-- ExecuteTransactional DONE --"));
+	UE_LOG(LogRemoteObject, VeryVerbose, TEXT("-- ExecuteTransactional %u DONE --"), GTransferQueue.ActiveRequestToken.Load());
+	GTransferQueue.EndRequest();
 }
 
 void WaitForServersToSync()
 {
-	UE_LOG(LogRemoteObject, Verbose, TEXT("-- WaitForServersToSync --"));
+	UE_LOG(LogRemoteObject, VeryVerbose, TEXT("-- WaitForServersToSync --"));
 	WaitForServersToSyncDelegate.ExecuteIfBound();
 }
 
@@ -624,7 +586,7 @@ void StoreObjectToDatabase(UObject* Object)
 		TSet<UObject*> SentObjects;
 		{
 			TUniquePtr<FRemoteObjectData> ObjectData(SerializeObjectData(OutermostUnreachableRemoteReference, SentObjects));
-			StoreRemoteObjectDataDelegate.Execute(FRemoteObjectId(OutermostUnreachableRemoteReference), DatabaseId, *ObjectData);
+			StoreRemoteObjectDataDelegate.Execute(PushMigrationRequestToken, FRemoteObjectId(OutermostUnreachableRemoteReference), DatabaseId, *ObjectData);
 		}
 
 		checkf(SentObjects.Num() > 0, TEXT("PeerId:%s unable to store object %s to DatabaseId:%s"), *GetGlobalServerId().ToString(), *FRemoteObjectId(Object).ToString(), *DatabaseId.ToString());

@@ -17,6 +17,7 @@
 #include <atomic>
 
 DEFINE_LOG_CATEGORY(LogRemoteObject);
+DEFINE_LOG_CATEGORY(LogRemoteObjectD);
 
 namespace UE::RemoteObject::Private
 {

@@ -9,6 +9,7 @@
 #include "UObject/Object.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogRemoteObject, Display, All);
+DECLARE_LOG_CATEGORY_EXTERN(LogRemoteObjectD, Display, All);
 
 namespace UE::RemoteObject::Private
 {
