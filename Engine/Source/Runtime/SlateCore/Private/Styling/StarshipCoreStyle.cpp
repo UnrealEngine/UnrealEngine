@@ -337,6 +337,7 @@ TSharedRef<ISlateStyle> FStarshipCoreStyle::Create()
 		Style->Set("Icons.Cross", new IMAGE_BRUSH_SVG("Starship/Common/plus", Icon16x16));
 		Style->Set("Icons.Plus", new IMAGE_BRUSH_SVG("Starship/Common/plus", Icon16x16));
 		Style->Set("Icons.Minus", new IMAGE_BRUSH_SVG("Starship/Common/minus", Icon16x16));
+		Style->Set("Icons.AddCircle", new IMAGE_BRUSH_SVG("Starship/Common/add-circle", Icon16x16));
 		Style->Set("Icons.PlusCircle", new IMAGE_BRUSH_SVG("Starship/Common/plus-circle", Icon16x16));
 		Style->Set("Icons.MinusCircle", new IMAGE_BRUSH_SVG("Starship/Common/minus-circle", Icon16x16));
 		Style->Set("Icons.X", new IMAGE_BRUSH_SVG("Starship/Common/close", Icon16x16));
@@ -1948,22 +1949,26 @@ void FStarshipCoreStyle::SetupColorPickerStyles(TSharedRef<FStyle>& Style)
 		Style->Set("ColorPicker.RoundedInputBorderActive", new FSlateRoundedBoxBrush(FStyleColors::Transparent, InputFocusRadius, FStyleColors::Primary, InputFocusThickness));
 		Style->Set("ColorPicker.RoundedInputBorderHovered", new FSlateRoundedBoxBrush(FStyleColors::Transparent, InputFocusRadius, FStyleColors::Hover, InputFocusThickness));
 		Style->Set("ColorPicker.MultipleValuesBackground", new FSlateRoundedBoxBrush(FStyleColors::Input, InputFocusRadius));
-		Style->Set("ColorPicker.AlphaBackground", new IMAGE_BRUSH("Starship/Common/Checker", Icon16x16, FLinearColor::White, ESlateBrushTileType::Both));
-		Style->Set("ColorPicker.EyeDropper", new IMAGE_BRUSH("Icons/eyedropper_16px", Icon16x16));
+		Style->Set("ColorPicker.RecessedBackground", new FSlateRoundedBoxBrush(FStyleColors::Recessed, InputFocusRadius * 2.0f));
+
 		Style->Set("ColorPicker.Font", FStyleFonts::Get().Normal);
 		Style->Set("ColorPicker.SmallFont", FStyleFonts::Get().Small);
+
+		Style->Set("ColorPicker.AlphaBackground", new IMAGE_BRUSH("Starship/Common/Checker", Icon16x16, FLinearColor::White, ESlateBrushTileType::Both));
+		Style->Set("ColorPicker.EyeDropper", new IMAGE_BRUSH("Icons/eyedropper_16px", Icon16x16));
 		Style->Set("ColorPicker.Mode", new IMAGE_BRUSH("Common/ColorPicker_Mode_16x", Icon16x16));
 		Style->Set("ColorPicker.ModeWheel", new IMAGE_BRUSH("Common/ColorWheel_20x", Icon20x20));
 		Style->Set("ColorPicker.ModeSpectrum", new IMAGE_BRUSH("Common/ColorSpectrum_20x", Icon20x20));
 		Style->Set("ColorPicker.Separator", new IMAGE_BRUSH("Common/ColorPicker_Separator", FVector2f(2.0f, 2.0f)));
 		Style->Set("ColorPicker.Selector", new IMAGE_BRUSH("Common/Circle", Icon8x8));
+		Style->Set("ColorPicker.SpinBoxSelectorVertical", new IMAGE_BRUSH("Starship/Common/color-grading-spinbox-selector", FVector2f(3.0f, 1.0f)));
+		Style->Set("ColorPicker.SpinBoxSelectorHorizontal", new IMAGE_BRUSH("Starship/Common/color-grading-spinbox-selector-v", FVector2f(1.0f, 3.0f)));
+
 		Style->Set("ColorPicker.Slider", FSliderStyle()
 			.SetDisabledThumbImage(IMAGE_BRUSH("Common/ColorPicker_SliderHandle", FVector2f(8.0f, 32.0f)))
 			.SetNormalThumbImage(IMAGE_BRUSH("Common/ColorPicker_SliderHandle", FVector2f(8.0f, 32.0f)))
 			.SetHoveredThumbImage(IMAGE_BRUSH("Common/ColorPicker_SliderHandle", FVector2f(8.0f, 32.0f)))
 		);
-		Style->Set("ColorPicker.SpinBoxSelectorVertical", new IMAGE_BRUSH("Starship/Common/color-grading-spinbox-selector", FVector2f(3.0f, 1.0f)));
-		Style->Set("ColorPicker.SpinBoxSelectorHorizontal", new IMAGE_BRUSH("Starship/Common/color-grading-spinbox-selector-v", FVector2f(1.0f, 3.0f)));
 	}
 
 	// SColorSlider defaults...
@@ -1984,7 +1989,39 @@ void FStarshipCoreStyle::SetupColorPickerStyles(TSharedRef<FStyle>& Style)
 
 	// SColorThemes defaults...
 	{
-		Style->Set("ColorThemes.DeleteButton", new IMAGE_BRUSH("Common/X", Icon16x16));
+		Style->Set("ColorPicker.ColorThemes", new IMAGE_BRUSH_SVG("Starship/Common/ColorThemes_20", Icon20x20));
+		Style->Set("ColorPicker.ColorThemesSmall", new IMAGE_BRUSH_SVG("Starship/Common/ColorThemes_16", Icon16x16));
+		Style->Set("ColorPicker.ColorThemesOff", new IMAGE_BRUSH_SVG("Starship/Common/ColorThemesOff_20", Icon20x20));
+
+		FWindowStyle CursorDecorator = Style->GetWidgetStyle<FWindowStyle>("Window");
+		CursorDecorator.SetCornerRadius(4);
+		Style->Set("ColorPicker.CursorDecorator", CursorDecorator);
+
+		FComboButtonStyle ThemesComboButton = Style->GetWidgetStyle<FComboButtonStyle>("ComboButton");
+		ThemesComboButton.SetDownArrowPadding(FMargin(0.0f));
+		ThemesComboButton.ButtonStyle
+			.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Dropdown, InputFocusRadius, FStyleColors::Input, InputFocusThickness))
+			.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::Dropdown, InputFocusRadius, FStyleColors::Input, InputFocusThickness))
+			.SetHovered(FSlateRoundedBoxBrush(FStyleColors::Dropdown, InputFocusRadius, FStyleColors::Input, InputFocusThickness))
+			.SetPressed(FSlateRoundedBoxBrush(FStyleColors::Dropdown, InputFocusRadius, FStyleColors::Input, InputFocusThickness));
+
+		Style->Set("ColorPicker.ThemesComboButton", ThemesComboButton);
+
+		FButtonStyle AddButton = Style->GetWidgetStyle<FButtonStyle>("Button");
+		AddButton.SetNormalPadding(0.0);
+		AddButton.SetPressedPadding(0.0);
+		AddButton.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Transparent, InputFocusRadius, FStyleColors::DropdownOutline, InputFocusThickness));
+		AddButton.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::Transparent, InputFocusRadius, FStyleColors::DropdownOutline, InputFocusThickness));
+		AddButton.SetHovered(FSlateRoundedBoxBrush(FStyleColors::Transparent, InputFocusRadius, FStyleColors::Hover2, InputFocusThickness));
+		AddButton.SetPressed(FSlateRoundedBoxBrush(FStyleColors::Transparent, InputFocusRadius, FStyleColors::Hover2, InputFocusThickness));
+
+		Style->Set("ColorPicker.AddButton", AddButton);
+
+		FButtonStyle DeleteButton = AddButton;
+		DeleteButton.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Transparent, InputFocusRadius, FStyleColors::Transparent, InputFocusThickness));
+		DeleteButton.SetHovered(FSlateRoundedBoxBrush(FStyleColors::Transparent, InputFocusRadius, FStyleColors::DropdownOutline, InputFocusThickness));
+
+		Style->Set("ColorPicker.DeleteButton", DeleteButton);
 	}
 
 	// SColorWheel defaults...
@@ -1997,6 +2034,17 @@ void FStarshipCoreStyle::SetupColorPickerStyles(TSharedRef<FStyle>& Style)
 	{
 		Style->Set("ColorGradingWheel.HueValueCircle", new IMAGE_BRUSH("Common/ColorGradingWheel", FVector2f(192.f, 192.f)));
 		Style->Set("ColorGradingWheel.Selector", new IMAGE_BRUSH("Common/Circle", FVector2f(8.f, 8.f)));
+	}
+
+	// Color Preview Button defaults...
+	{
+		FButtonStyle ColorPreviewButton = Style->GetWidgetStyle<FButtonStyle>("Button");
+		ColorPreviewButton.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Transparent, InputFocusRadius, FStyleColors::Transparent, InputFocusThickness));
+		ColorPreviewButton.SetHovered(FSlateRoundedBoxBrush(FLinearColor(0.0, 0.0, 0.0, 0.4), InputFocusRadius, FStyleColors::Transparent, InputFocusThickness));
+		ColorPreviewButton.SetPressed(FSlateRoundedBoxBrush(FLinearColor(0.0, 0.0, 0.0, 0.4), InputFocusRadius, FStyleColors::Transparent, InputFocusThickness));
+		ColorPreviewButton.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::Transparent, InputFocusRadius, FStyleColors::Transparent, InputFocusThickness));
+
+		Style->Set("ColorPicker.ColorPreviewButton", ColorPreviewButton);
 	}
 }
 

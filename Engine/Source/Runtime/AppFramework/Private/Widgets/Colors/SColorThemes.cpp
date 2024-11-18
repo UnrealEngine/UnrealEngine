@@ -1,32 +1,30 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Widgets/Colors/SColorThemes.h"
-#include "Misc/ConfigCacheIni.h"
-#include "Layout/ArrangedChildren.h"
+
 #include "Application/SlateWindowHelper.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Layout/ArrangedChildren.h"
+#include "Misc/ConfigCacheIni.h"
 #include "SlateOptMacros.h"
 #include "Styling/CoreStyle.h"
-#include "Widgets/Images/SImage.h"
-#include "Widgets/Text/STextBlock.h"
-#include "Widgets/Input/SEditableTextBox.h"
-#include "Widgets/Input/SButton.h"
-#include "Widgets/SToolTip.h"
-#include "Widgets/Notifications/SErrorText.h"
-#include "Widgets/Views/SListView.h"
+#include "ToolMenus.h"
 #include "Widgets/Colors/SColorBlock.h"
+#include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SComboButton.h"
+#include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/STextEntryPopup.h"
-#include "Framework/Application/SlateApplication.h"
+#include "Widgets/Text/STextBlock.h"
+#include "Widgets/SToolTip.h"
+
+
+#define LOCTEXT_NAMESPACE "SColorThemes"
 
 
 void FColorDragDrop::OnDrop( bool bDropWasHandled, const FPointerEvent& MouseEvent )
 {
 	HideTrash.ExecuteIfBound();
-
-	if (OriginBar.Pin().IsValid() && !bSetForDeletion)
-	{
-		OriginBar.Pin()->AddNewColorBlock(Color, OriginBarPosition);
-	}
-	
 	FDragDropOperation::OnDrop( bDropWasHandled, MouseEvent );
 }
 
@@ -34,7 +32,7 @@ void FColorDragDrop::OnDragged( const class FDragDropEvent& DragDropEvent )
 {
 	if (CursorDecoratorWindow.IsValid())
 	{
-		CursorDecoratorWindow->MoveWindowTo( DragDropEvent.GetScreenSpacePosition() - BlockSize * 0.5f );
+		CursorDecoratorWindow->MoveWindowTo(DragDropEvent.GetScreenSpacePosition() - (CursorDecoratorWindow->GetSizeInScreen() * 0.5f));
 	}
 }
 
@@ -42,39 +40,56 @@ TSharedRef<FColorDragDrop> FColorDragDrop::New(FLinearColor InColor, bool bSRGB,
 	FSimpleDelegate TrashShowCallback, FSimpleDelegate TrashHideCallback,
 	TSharedPtr<SThemeColorBlocksBar> Origin, int32 OriginPosition)
 {
-	TSharedRef<FColorDragDrop> Operation = MakeShareable(new FColorDragDrop);
-
-	Operation->Color = InColor;
-	Operation->bUseSRGB = bSRGB;
-	Operation->bUseAlpha = bUseAlpha;
-	Operation->OriginBar = Origin;
-	Operation->OriginBarPosition = OriginPosition;
-	Operation->ShowTrash = TrashShowCallback;
-	Operation->HideTrash = TrashHideCallback;
-	Operation->bSetForDeletion = false;
-	Operation->BlockSize = FVector2D(32, 32);
-
-	Operation->ShowTrash.ExecuteIfBound();
-
-	Operation->Construct();
-
+	TSharedRef<FColorDragDrop> Operation = MakeShareable(new FColorDragDrop(InColor, bSRGB, bUseAlpha, TrashShowCallback, TrashHideCallback));
 	return Operation;
 }
 
 TSharedPtr<SWidget> FColorDragDrop::GetDefaultDecorator() const
 {
-	const bool bIgnoreAlpha = !bUseAlpha;
-	const bool bShowBackgroundForAlpha = bUseAlpha;
-
-	return SNew(SBorder) .Cursor(EMouseCursor::GrabHandClosed)
+	return SNew(SBorder)
+		.BorderImage(FAppStyle::Get().GetBrush("ColorPicker.MultipleValuesBackground"))
+		.Padding(FMargin(1.0f, 1.0f))
 		[
 			SNew(SColorBlock) 
 				.Color(Color)
 				.ColorIsHSV(true) 
-				.AlphaDisplayMode(bIgnoreAlpha ? EColorBlockAlphaDisplayMode::Ignore : EColorBlockAlphaDisplayMode::Combined)
-				.ShowBackgroundForAlpha(bShowBackgroundForAlpha) 
+				.AlphaDisplayMode(bUseAlpha ? EColorBlockAlphaDisplayMode::SeparateReverse : EColorBlockAlphaDisplayMode::Ignore)
+				.ShowBackgroundForAlpha(bUseAlpha)
 				.UseSRGB(bUseSRGB)
+				.Size(FVector2D(22.0, 22.0))
+				.CornerRadius(FVector4(4.0, 4.0, 4.0, 4.0))
 		];
+}
+
+FColorDragDrop::FColorDragDrop(FLinearColor InColor, bool bInUseSRGB, bool bInUseAlpha, FSimpleDelegate InTrashShowCallback, FSimpleDelegate InTrashHideCallback)
+{
+	Color = InColor;
+	bUseSRGB = bInUseSRGB;
+	bUseAlpha = bInUseAlpha;
+	ShowTrash = InTrashShowCallback;
+	HideTrash = InTrashHideCallback;
+
+	TSharedPtr<SWidget> DecoratorToUse = GetDefaultDecorator();
+
+	if (DecoratorToUse.IsValid())
+	{
+		CursorDecoratorWindow = SWindow::MakeStyledCursorDecorator(FAppStyle::Get().GetWidgetStyle<FWindowStyle>("ColorPicker.CursorDecorator"));
+		CursorDecoratorWindow->SetContent(DecoratorToUse.ToSharedRef());
+
+		FSlateApplicationBase::Get().AddWindow(CursorDecoratorWindow.ToSharedRef(), true);
+	}
+
+	ShowTrash.ExecuteIfBound();
+}
+
+void FColorDragDrop::MarkForDelete()
+{
+	CursorDecoratorWindow->SetOpacity(0.4f);
+}
+
+void FColorDragDrop::MarkForAdd()
+{
+	CursorDecoratorWindow->SetOpacity(1.0f);
 }
 
 
@@ -97,7 +112,6 @@ void FColorTheme::InsertNewColor( TSharedPtr<FLinearColor> InColor, int32 Insert
 	RefreshEvent.Broadcast();
 }
 
-
 int32 FColorTheme::FindApproxColor( const FLinearColor& InColor, float Tolerance ) const
 {
 	for (int32 ColorIndex = 0; ColorIndex < Colors.Num(); ++ColorIndex)
@@ -112,14 +126,11 @@ int32 FColorTheme::FindApproxColor( const FLinearColor& InColor, float Tolerance
 	return INDEX_NONE;
 }
 
-
 void FColorTheme::RemoveAll()
 {
 	Colors.Empty();
 	RefreshEvent.Broadcast();
 }
-
-
 
 int32 FColorTheme::RemoveColor( const TSharedPtr<FLinearColor> InColor )
 {
@@ -134,7 +145,7 @@ int32 FColorTheme::RemoveColor( const TSharedPtr<FLinearColor> InColor )
 	return Index;
 }
 
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void SColorTrash::Construct( const FArguments& InArgs )
 {
 	bBorderActivated = false;
@@ -217,8 +228,7 @@ const FSlateBrush* SColorTrash::GetBorderStyle() const
 		FAppStyle::Get().GetBrush("FocusRectangle") :
 		FStyleDefaults::GetNoBrush();
 }
-
-
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /**
 * Construct the widget
@@ -235,8 +245,7 @@ void SThemeColorBlock::Construct(const FArguments& InArgs )
 	HideTrashCallback = InArgs._HideTrashCallback;
 	bUseSRGB = InArgs._UseSRGB;
 	bUseAlpha = InArgs._UseAlpha;
-
-	DistanceDragged = 0;
+	bSupportsDrag = InArgs._SupportsDrag;
 
 	const FSlateFontInfo SmallLayoutFont = FAppStyle::Get().GetFontStyle("Regular");
 	const FSlateFontInfo SmallLabelFont = FAppStyle::Get().GetFontStyle("Bold");
@@ -314,19 +323,18 @@ void SThemeColorBlock::Construct(const FArguments& InArgs )
 	this->ChildSlot
 	[
 		SNew(SBorder)
-			.BorderImage(this, &SThemeColorBlock::HandleBorderImage)
-			.BorderBackgroundColor(this, &SThemeColorBlock::HandleBorderColor)
+			.BorderImage(FAppStyle::Get().GetBrush("ColorPicker.MultipleValuesBackground"))
 			.Padding(FMargin(1.0f))
 			.ToolTip(ColorTooltip)
-			.VAlign(VAlign_Center)
 			[
 				SNew(SColorBlock)
 				.Color(this, &SThemeColorBlock::GetColor)
-				.AlphaDisplayMode(EColorBlockAlphaDisplayMode::Separate)
+				.AlphaDisplayMode(bUseAlpha.Get() ? EColorBlockAlphaDisplayMode::SeparateReverse : EColorBlockAlphaDisplayMode::Ignore)
 				.ColorIsHSV(true)
-				.ShowBackgroundForAlpha(true)
+				.ShowBackgroundForAlpha(bUseAlpha.Get())
 				.UseSRGB(bUseSRGB)
-				.Size(FVector2D(32,16))
+				.Size(FVector2D(22.0, 22.0))
+				.CornerRadius(FVector4(4.0, 4.0, 4.0, 4.0))
 			]
 	];
 }
@@ -368,9 +376,8 @@ void SThemeColorBlock::SetLabel(const FText& NewColorLabel, ETextCommit::Type Co
 
 FReply SThemeColorBlock::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
-	if ( MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton )
+	if ( MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && bSupportsDrag.Get())
 	{
-		DistanceDragged = 0;
 		return FReply::Handled().DetectDrag( SharedThis(this), EKeys::LeftMouseButton ).CaptureMouse(SharedThis(this));
 	}
 	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
@@ -389,7 +396,7 @@ FReply SThemeColorBlock::OnMouseButtonUp( const FGeometry& MyGeometry, const FPo
 	if ( MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton && MyGeometry.IsUnderLocation(MouseEvent.GetScreenSpacePosition()) )
 	{
 		check(ColorPtr.IsValid());
-		OnSelectColor.ExecuteIfBound(*ColorPtr.Pin());
+		OnSelectColor.ExecuteIfBound(GetColor());
 		
 		return FReply::Handled().ReleaseMouseCapture();
 			
@@ -402,16 +409,14 @@ FReply SThemeColorBlock::OnMouseButtonUp( const FGeometry& MyGeometry, const FPo
 
 FReply SThemeColorBlock::OnDragDetected( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
-	if ( MouseEvent.IsMouseButtonDown( EKeys::LeftMouseButton ) && ParentPtr.IsValid() )
+	if ( MouseEvent.IsMouseButtonDown( EKeys::LeftMouseButton ) && bSupportsDrag.Get())
 	{
-		FLinearColor ColorToGrab = *ColorPtr.Pin();
+		if (ParentPtr.IsValid())
+		{
+			ParentPtr.Pin()->RemoveColorBlock(ColorPtr.Pin());
+		}
 
-		int32 Position = ParentPtr.Pin()->RemoveColorBlock(ColorPtr.Pin());
-			
-		ParentPtr.Pin()->SetPlaceholderGrabOffset(MyGeometry.AbsoluteToLocal( MouseEvent.GetScreenSpacePosition() ));
-		
-		TSharedRef<FColorDragDrop> Operation = FColorDragDrop::New(ColorToGrab, bUseSRGB.Get(), bUseAlpha.Get(), 
-			ShowTrashCallback, HideTrashCallback, ParentPtr.Pin(), Position);
+		TSharedRef<FColorDragDrop> Operation = FColorDragDrop::New(GetColor(), bUseSRGB.Get(), bUseAlpha.Get(), ShowTrashCallback, HideTrashCallback);
 		return FReply::Handled().BeginDragDrop(Operation);
 	}
 	
@@ -423,24 +428,6 @@ FLinearColor SThemeColorBlock::GetColor() const
 	return ColorPtr.IsValid() ? *ColorPtr.Pin() : FLinearColor(ForceInit);
 }
 
-FSlateColor SThemeColorBlock::HandleBorderColor() const
-{
-	if (IsHovered())
-	{
-		return FSlateColor(FLinearColor::White);
-	}
-	
-	return FSlateColor(GetColor().HSVToLinearRGB().ToFColor(bUseSRGB.Get()));
-}
-
-const FSlateBrush* SThemeColorBlock::HandleBorderImage() const
-{
-	return IsHovered() ?
-		FAppStyle::Get().GetBrush("FocusRectangle") :
-		FAppStyle::Get().GetBrush("GenericWhiteBox");
-}
-
-#define LOCTEXT_NAMESPACE "ThemeColorBlock"
 FText SThemeColorBlock::GetRedText() const { return ColorPtr.IsValid() ? FormatToolTipText(LOCTEXT("Red", "R"), ColorPtr.Pin()->HSVToLinearRGB().R) : FText::GetEmpty(); }
 FText SThemeColorBlock::GetGreenText() const { return ColorPtr.IsValid() ? FormatToolTipText(LOCTEXT("Green", "G"), ColorPtr.Pin()->HSVToLinearRGB().G) : FText::GetEmpty(); }
 FText SThemeColorBlock::GetBlueText() const { return ColorPtr.IsValid() ? FormatToolTipText(LOCTEXT("Blue", "B"), ColorPtr.Pin()->HSVToLinearRGB().B) : FText::GetEmpty(); }
@@ -473,7 +460,6 @@ FText SThemeColorBlock::FormatToolTipText(const FText& ColorIdentifier, float Va
 
 	return FText::Format(LOCTEXT("ToolTipFormat", "{Identifier}: {Value}"), Args);
 }
-#undef LOCTEXT_NAMESPACE
 
 EColorBlockAlphaDisplayMode SThemeColorBlock::OnGetAlphaDisplayMode() const
 {
@@ -495,82 +481,75 @@ EVisibility SThemeColorBlock::OnGetLabelVisibility() const
 	return !ColorInfo->Label.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed;
 }
 
-
 SThemeColorBlocksBar::SThemeColorBlocksBar()
-: ColorBlocks(this)
+	: Children(this)
 {
 }
 
-
-/**
-* Panels arrange their children in a space described by the AllottedGeometry parameter. The results of the arrangement
-* should be returned by appending a FArrangedWidget pair for every child widget.
-*
-* @param AllottedGeometry    The geometry allotted for this widget by its parent.
-* @param ArrangedChildren    The array to which to add the WidgetGeometries that represent the arranged children.
-*/
 void SThemeColorBlocksBar::OnArrangeChildren( const FGeometry& AllottedGeometry, FArrangedChildren& ArrangedChildren ) const
 {
-	bool bPlaceHolderExists = NewColorPlaceholder.IsValid();
+	bool bPlaceholderExists = PlaceholderIndex.IsSet();
 
-	const int32 NumColorBlocks = bPlaceHolderExists ? ColorBlocks.Num() + 1 : ColorBlocks.Num();
+	const FVector2D BlockSize = FVector2D(24.0f, 24.0f);
+	constexpr float Padding = 2.0f;
 
-	if (NumColorBlocks > 0)
+	// Add the combo button, which takes up two grid slots (with padding)
+	ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(ThemesViewer.ToSharedRef(), FVector2D(0.0, 0.0), FVector2D(50.0, 24.0)));
+	int32 OccupiedGridSlots = 2;
+
+	// Add the add/delete button, which takes up one grid slot
+	if (!ThemesViewer->IsRecentsThemeActive())
 	{
-		const float ChildPadding = 3.0f;
-		const FVector2D ChildSize = FVector2D(AllottedGeometry.GetLocalSize().X / NumColorBlocks - ChildPadding, AllottedGeometry.GetLocalSize().Y);
-
-		const float CurrentDragCenter = PlaceholderBlockOffset + ChildSize.X * 0.5f;
-
-		float XOffset = 0;
-		for (int32 i = 0; i < NumColorBlocks; ++i)
-		{
-			if (bPlaceHolderExists && XOffset <= CurrentDragCenter && CurrentDragCenter < (XOffset + ChildSize.X))
-			{
-				XOffset += ChildSize.X;
-				XOffset += ChildPadding;
-			}
-
-			if (i < ColorBlocks.Num())
-			{
-				ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(ColorBlocks[i], FVector2D(XOffset, 0), ChildSize));
-				XOffset += ChildSize.X;
-				XOffset += ChildPadding;
-			}
-		}
-
-		if (bPlaceHolderExists && NewColorBlockPlaceholder.IsValid())
-		{
-			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(NewColorBlockPlaceholder.ToSharedRef(), FVector2D(PlaceholderBlockOffset, 0), ChildSize));
-		}
+		ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(AddDeleteOverlay.ToSharedRef(), FVector2D(52.0, 0.0), BlockSize));
+		OccupiedGridSlots++;
 	}
-	else if (EmptyHintTextBlock.IsValid())
+
+	const int32 NumColorBlocks = bPlaceholderExists ? ColorBlocks.Num() + 1 : ColorBlocks.Num();
+	const int32 NumGridBlocks = NumColorBlocks + OccupiedGridSlots;
+
+	int32 ColorIndex = 0;
+	for (int32 GridIndex = OccupiedGridSlots; GridIndex < NumGridBlocks; ++GridIndex)
 	{
-		ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(EmptyHintTextBlock.ToSharedRef(), FVector2D::ZeroVector, AllottedGeometry.Size));
+		const float HPadding = (GridIndex % 16) ? Padding : 0.0f;
+		const float VPadding = (GridIndex / 16) ? Padding : 0.0f;
+
+		float YOffset = (GridIndex / 16) * (BlockSize.Y + Padding);
+		float XOffset = (GridIndex % 16) * (BlockSize.X + Padding);
+		FVector2D DragShadowLocation = FVector2D(XOffset, YOffset);
+
+		if (PlaceholderIndex.IsSet() && (GridIndex == PlaceholderIndex))
+		{
+			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(DragShadow.ToSharedRef(), DragShadowLocation, BlockSize));
+		}
+		else if (ColorIndex < ColorBlocks.Num())
+		{
+			ArrangedChildren.AddWidget(AllottedGeometry.MakeChild(ColorBlocks[ColorIndex].ToSharedRef(), FVector2D(XOffset, YOffset), BlockSize));
+			ColorIndex++;
+		}
 	}
 }
 
-/**
-* A Panel's desired size in the space required to arrange of its children on the screen while respecting all of
-* the children's desired sizes and any layout-related options specified by the user. See StackPanel for an example.
-*
-* @return The desired size.
-*/
 FVector2D SThemeColorBlocksBar::ComputeDesiredSize( float ) const
 {
-	return FVector2D(64, 16);
+	const bool bPlaceholderExists = PlaceholderIndex.IsSet();
+	const bool bAddDeleteButtonVisible = !ThemesViewer->IsRecentsThemeActive();
+	const int32 NumColorBlocks = bPlaceholderExists ? ColorBlocks.Num() + 1 : ColorBlocks.Num();
+	const int32 NumGridBlocks = bAddDeleteButtonVisible ? NumColorBlocks + 3 : NumColorBlocks + 2;
+
+	const FVector2D BlockSize = FVector2D(24.0f, 24.0f);
+	constexpr float Padding = 2.0f;
+
+	int32 NumColorRows = ((NumGridBlocks - 1) / 16) + 1;
+	float SizeY = (NumColorRows * (BlockSize.Y + Padding)) - Padding;
+
+	float SizeX = (16 * (BlockSize.X + Padding)) - Padding;
+
+	return FVector2D(SizeX, SizeY);
 }
 
-/**
-* All widgets must provide a way to access their children in a layout-agnostic way.
-* Panels store their children in Slots, which creates a dilemma. Most panels
-* can store their children in a TPanelChildren<Slot>, where the Slot class
-* provides layout information about the child it stores. In that case
-* GetChildren should simply return the TPanelChildren<Slot>.
-*/
 FChildren* SThemeColorBlocksBar::GetChildren()
 {
-	return &ColorBlocks;
+	return &Children;
 }
 
 void SThemeColorBlocksBar::OnDragEnter( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent )
@@ -578,9 +557,7 @@ void SThemeColorBlocksBar::OnDragEnter( const FGeometry& MyGeometry, const FDrag
 	TSharedPtr<FColorDragDrop> DragDropOperation = DragDropEvent.GetOperationAs<FColorDragDrop>();
 	if ( DragDropOperation.IsValid() )
 	{
-		NewColorPlaceholder = MakeShareable(new FLinearColor(DragDropOperation->Color));
-		NewColorBlockPlaceholder =
-			SNew(SThemeColorBlock) .Color(NewColorPlaceholder) .UseSRGB(bUseSRGB) .UseAlpha(bUseAlpha);
+		DragDropOperation->MarkForAdd();
 	}
 }
 
@@ -589,60 +566,61 @@ void SThemeColorBlocksBar::OnDragLeave( const FDragDropEvent& DragDropEvent )
 	TSharedPtr<FColorDragDrop> DragDropOperation = DragDropEvent.GetOperationAs<FColorDragDrop>();
 	if ( DragDropOperation.IsValid() )
 	{
-		DragDropOperation->SetDecoratorVisibility(true);
-
-		DestroyPlaceholders();
+		DragDropOperation->MarkForDelete();
+		PlaceholderIndex.Reset();
 	}
 }
 
-/**
-* Called during drag and drop when the the mouse is being dragged over a widget.
-*
-* @param MyGeometry      The geometry of the widget receiving the event.
-* @param DragDropEvent   The drag and drop event.
-*
-* @return A reply that indicated whether this event was handled.
-*/
 FReply SThemeColorBlocksBar::OnDragOver( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent )
 {
 	TSharedPtr<FColorDragDrop> DragDropOperation = DragDropEvent.GetOperationAs<FColorDragDrop>();
 	if ( DragDropOperation.IsValid() )
 	{
-		const float ChildSizeX = MyGeometry.Size.X / (ColorBlocks.Num() + 1);
-		const float GrabOffsetX = PlaceholderInitialGrabOffset.X;
-		PlaceholderBlockOffset = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition()).X -
-			((GrabOffsetX == 0.f) ? ChildSizeX * 0.5f : GrabOffsetX);
+		const FVector2D DragLocation = MyGeometry.AbsoluteToLocal(DragDropEvent.GetScreenSpacePosition());
 
-		DragDropOperation->SetDecoratorVisibility(false);
+		constexpr int32 BlockSizeWithPadding = 26;
+		const int32 GridX = DragLocation.X / BlockSizeWithPadding;
+		const int32 GridY = DragLocation.Y / BlockSizeWithPadding;
+
+		if ((GridY == 0) && (GridX < 2))
+		{
+			// The dragged block is over the combo button
+			DragDropOperation->MarkForAdd();
+			PlaceholderIndex = 3;
+		}
+		else if ((GridY == 0) && (GridX == 2))
+		{
+			// The dragged block is over the delete button
+			DragDropOperation->MarkForDelete();
+			PlaceholderIndex.Reset();
+		}
+		else
+		{
+			DragDropOperation->MarkForAdd();
+			const int32 NewPlaceholderIndex = (GridY * 16) + GridX;
+			PlaceholderIndex = FMath::Clamp(NewPlaceholderIndex, 3, ColorBlocks.Num() + 3);
+		}
 			
 		return FReply::Handled();
 	}
-	else
-	{
-		return FReply::Unhandled();
-	}
+
+	return FReply::Unhandled();
 }
 
-/**
-* Called when the user is dropping something onto a widget; terminates drag and drop.
-*
-* @param MyGeometry      The geometry of the widget receiving the event.
-* @param DragDropEvent   The drag and drop event.
-*
-* @return A reply that indicated whether this event was handled.
-*/
 FReply SThemeColorBlocksBar::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent )
 {
 	TSharedPtr<FColorDragDrop> DragDropOperation = DragDropEvent.GetOperationAs<FColorDragDrop>();
 	if ( DragDropOperation.IsValid() )
 	{
-		const float ChildSizeX = MyGeometry.Size.X / (ColorBlocks.Num() + 1);
-		const float CurrentDragCenter = PlaceholderBlockOffset + ChildSizeX * 0.5f;
-		const int32 LocID = FMath::Clamp(int32(CurrentDragCenter / ChildSizeX), 0, ColorBlocks.Num());
+		// The combo button takes up two blocks, and the add/delete button takes up the third
+		if (PlaceholderIndex.IsSet() && PlaceholderIndex.GetValue() >= 3)
+		{
+			const int32 AddIndex = PlaceholderIndex.GetValue() - 3;
+			AddNewColorBlock(DragDropOperation->Color, AddIndex, true);
+		}
 
-		AddNewColorBlock(DragDropOperation->Color, LocID);
-
-		DragDropOperation->bSetForDeletion = true;
+		PlaceholderIndex.Reset();
+		DragDropOperation->MarkForDelete();
 
 		return FReply::Handled();
 	}
@@ -652,112 +630,216 @@ FReply SThemeColorBlocksBar::OnDrop( const FGeometry& MyGeometry, const FDragDro
 	}
 }
 
-void SThemeColorBlocksBar::AddNewColorBlock(FLinearColor Color, int32 InsertPosition)
+void SThemeColorBlocksBar::AddNewColorBlock(FLinearColor Color, int32 InsertPosition, bool bAllowRepeat)
 {
-	// Force the alpha component to 1 when we don't care about the alpha, it'll allow the color to work with alpha-important widgets later
-	if( !bUseAlpha.Get() )
+	// Do not add new colors to recents
+	if (ColorTheme == ThemesViewer->GetRecents())
 	{
-		Color.A = 1.0f;
+		return;
 	}
-	ColorTheme.Get()->InsertNewColor(MakeShareable(new FLinearColor(Color)), InsertPosition);
 
-	DestroyPlaceholders();
+	// Check if the color being added is the same as the last one added
+	bool bIsRepeatColor = false;
+	const TArray<TSharedPtr<FColorInfo>>& Colors = ColorTheme->GetColors();
+	if (Colors.Num() > 0)
+	{
+		TSharedPtr<FColorInfo> NewestColor = Colors[0];
+		if (NewestColor->Color->Equals(Color))
+		{
+			bIsRepeatColor = true;
+		}
+	}
 
-	SColorThemesViewer::SaveColorThemesToIni();
+	if (!bIsRepeatColor || bAllowRepeat)
+	{
+		ColorTheme->InsertNewColor(MakeShareable(new FLinearColor(Color)), InsertPosition);
+		SColorThemesViewer::SaveColorThemesToIni();
+	}
+}
+
+void SThemeColorBlocksBar::AddToRecents(FLinearColor Color)
+{
+	if (TSharedPtr<FColorTheme> Recents = ThemesViewer->GetRecents())
+	{
+		// When the recents theme is active, the first row will have 14 color blocks, and each subsequent row will have 16
+		constexpr int32 MaxNumRecentRows = 3;
+		constexpr int32 MaxNumRecentColors = ((MaxNumRecentRows - 1) * 16) + 14;
+
+		// If the recents theme is full, remove the oldest color before adding the new one
+		if (Recents->GetColors().Num() == MaxNumRecentColors)
+		{
+			TSharedPtr<FColorInfo> OldestColor = Recents->GetColors().Last();
+			Recents->RemoveColor(OldestColor->Color);
+		}
+
+		Recents->InsertNewColor(MakeShareable(new FLinearColor(Color)), 0);
+
+		SColorThemesViewer::SaveColorThemesToIni();
+	}
+}
+
+bool SThemeColorBlocksBar::IsRecentsThemeActive() const 
+{
+	return ThemesViewer->IsRecentsThemeActive();
 }
 
 int32 SThemeColorBlocksBar::RemoveColorBlock(TSharedPtr<FLinearColor> ColorToRemove)
 {
-	int32 Position = ColorTheme.Get()->RemoveColor(ColorToRemove);
+	int32 Position = ColorTheme->RemoveColor(ColorToRemove);
 	
 	SColorThemesViewer::SaveColorThemesToIni();
 
 	return Position;
 }
 
-void SThemeColorBlocksBar::DestroyPlaceholders()
-{
-	NewColorBlockPlaceholder.Reset();
-	NewColorPlaceholder.Reset();
-	PlaceholderBlockOffset = 0.f;
-	PlaceholderInitialGrabOffset = FVector2D(ForceInit);
-}
-
 void SThemeColorBlocksBar::RemoveRefreshCallback()
 {
-	ColorTheme.Get()->OnRefresh().Remove(RefreshCallbackHandle);
+	// Deprecated function
 }
 
 void SThemeColorBlocksBar::AddRefreshCallback()
 {
-	RefreshCallbackHandle = ColorTheme.Get()->OnRefresh().Add(RefreshCallback);
+	// Deprecated function
+}
+
+void SThemeColorBlocksBar::OnThemeChanged()
+{
+	// Remove the refresh callback from the old theme
+	ColorTheme->OnRefresh().Remove(RefreshCallbackHandle);
+
+	// Get the new active theme and add our refresh callback to it so we can update the UI when the theme colors change
+	ColorTheme = ThemesViewer->GetCurrentColorTheme();
+	RefreshCallbackHandle = ColorTheme->OnRefresh().Add(RefreshCallback);
+
+	Refresh();
+}
+
+FReply SThemeColorBlocksBar::OnAddButtonClicked()
+{
+	if (OnGetActiveColor.IsBound())
+	{
+		const FLinearColor ActiveColor = OnGetActiveColor.Execute();
+		AddNewColorBlock(ActiveColor, 0);
+	}
+	return FReply::Handled();
+}
+
+void SThemeColorBlocksBar::ShowDeleteButton()
+{
+	bShowDeleteButton = true;
+}
+
+void SThemeColorBlocksBar::HideDeleteButton()
+{
+	bShowDeleteButton = false;
 }
 
 void SThemeColorBlocksBar::Refresh()
 {
-	DestroyPlaceholders();
+	Children.Empty();
+
+	Children.Add(ThemesViewer.ToSharedRef());
+	Children.Add(AddDeleteOverlay.ToSharedRef());
+
 	ColorBlocks.Empty();
+	check(ColorTheme.IsValid());
 
-	check(ColorTheme.Get().IsValid());
-
-	const TArray< TSharedPtr<FColorInfo> >& Theme = ColorTheme.Get()->GetColors();
-	for (int32 i = 0; i < Theme.Num(); ++i)
+	const TArray< TSharedPtr<FColorInfo> >& Theme = ColorTheme->GetColors();
+	for (int32 ColorIndex = 0; ColorIndex < Theme.Num(); ++ColorIndex)
 	{
+		const bool bSupportsDrag = (ColorTheme != ThemesViewer->GetRecents());
+
 		ColorBlocks.Add(
 			SNew(SThemeColorBlock)
-				.Color(Theme[i]->Color)
-				.ColorInfo(Theme[i])
+				.Color(Theme[ColorIndex]->Color)
+				.ColorInfo(Theme[ColorIndex])
 				.OnSelectColor(OnSelectColor)
 				.Parent(SharedThis(this))
-				.ShowTrashCallback(ShowTrashCallback)
-				.HideTrashCallback(HideTrashCallback)
+				.ShowTrashCallback(this, &SThemeColorBlocksBar::ShowDeleteButton)
+				.HideTrashCallback(this, &SThemeColorBlocksBar::HideDeleteButton)
 				.UseSRGB(bUseSRGB)
 				.UseAlpha(bUseAlpha)
+				.SupportsDrag(bSupportsDrag)
 			);
+
+		Children.Add(ColorBlocks.Last().ToSharedRef());
 	}
 }
 
 void SThemeColorBlocksBar::SetPlaceholderGrabOffset(FVector2D GrabOffset)
 {
-	PlaceholderInitialGrabOffset = GrabOffset;
+	// Deprecated function
 }
 
-/**
-* Most panels do not create widgets as part of their implementation, so
-* they do not need to implement a Construct()
-*/
+EVisibility SThemeColorBlocksBar::GetAddButtonVisibility() const
+{
+	return bShowDeleteButton ? EVisibility::Hidden : EVisibility::Visible;
+}
+
+EVisibility SThemeColorBlocksBar::GetDeleteButtonVisibility() const
+{
+	return bShowDeleteButton ? EVisibility::Visible : EVisibility::Hidden;
+}
+
 void SThemeColorBlocksBar::Construct(const FArguments& InArgs)
 {
-	ColorTheme = InArgs._ColorTheme;
 	OnSelectColor = InArgs._OnSelectColor;
-	ShowTrashCallback = InArgs._ShowTrashCallback;
-	HideTrashCallback = InArgs._HideTrashCallback;
+	OnGetActiveColor = InArgs._OnGetActiveColor;
 	bUseSRGB = InArgs._UseSRGB;
 	bUseAlpha = InArgs._UseAlpha;
 	
+	ThemesViewer = SNew(SColorThemesViewer);
+	ThemesViewer->OnCurrentThemeChanged().AddSP(this, &SThemeColorBlocksBar::OnThemeChanged);
+	
 	RefreshCallback = FSimpleDelegate::CreateSP(this, &SThemeColorBlocksBar::Refresh);
-	AddRefreshCallback();
 
-	DestroyPlaceholders();
+	ColorTheme = ThemesViewer->GetCurrentColorTheme();
+	RefreshCallbackHandle = ColorTheme->OnRefresh().Add(RefreshCallback);
 
-	if (!InArgs._EmptyText.IsEmpty())
-	{
-		EmptyHintTextBlock = SNew(SBorder)
-			.Padding( 8.0f , 4.0f , 0.0f , 0.0f )
-			.Content()
-			[
-				SNew(STextBlock)
-					.Font(FCoreStyle::GetDefaultFontStyle("Regular", 8))
-					.Text(InArgs._EmptyText)
-			];
-	}
+	DragShadow = SNew(SBorder)
+		.BorderImage(FAppStyle::Get().GetBrush("ColorPicker.RoundedInputBorderHovered"))
+		.Padding(FMargin(1.0f, 1.0f))
+		[
+			SNew(SBox)
+				.WidthOverride(22.0f)
+				.HeightOverride(22.0f)
+				[
+					SNullWidget::NullWidget
+				]
+		];
+
+	AddDeleteOverlay = SNew(SOverlay)
+		+ SOverlay::Slot()
+		[
+			SNew(SButton)
+				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("ColorPicker.AddButton"))
+				.ContentPadding(FMargin(4.0))
+				.Visibility(this, &SThemeColorBlocksBar::GetAddButtonVisibility)
+				.ToolTipText(LOCTEXT("AddToThemeTooltip", "Add the currently selected color to the current color theme"))
+				.OnClicked(this, &SThemeColorBlocksBar::OnAddButtonClicked)
+				.Content()
+				[
+					SNew(SImage).Image(FAppStyle::Get().GetBrush("Icons.Plus"))
+				]
+		]
+
+		+ SOverlay::Slot()
+		[
+			SNew(SButton)
+				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("ColorPicker.DeleteButton"))
+				.ContentPadding(FMargin(4.0))
+				.Visibility(this, &SThemeColorBlocksBar::GetDeleteButtonVisibility)
+				.ToolTipText(LOCTEXT("AddToThemeTooltip", "Delete this color from the current color theme"))
+				.Content()
+				[
+					SNew(SImage).Image(FAppStyle::Get().GetBrush("Icons.Delete"))
+				]
+		];
 
 	Refresh();
 }
 
-
-
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void SColorThemeBar::Construct(const FArguments& InArgs)
 {
 	ColorTheme = InArgs._ColorTheme.Get();
@@ -790,7 +872,7 @@ void SColorThemeBar::Construct(const FArguments& InArgs)
 							.ColorTheme(InArgs._ColorTheme)
 							.ShowTrashCallback(ShowTrashCallback)
 							.HideTrashCallback(HideTrashCallback)
-							.EmptyText(NSLOCTEXT("ColorThemesViewer", "NoColorsText", "No Colors Added Yet"))
+							.EmptyText(LOCTEXT("NoColorsText", "No Colors Added Yet"))
 							.UseSRGB(bUseSRGB)
 							.UseAlpha(bUseAlpha)
 					]
@@ -814,9 +896,10 @@ FReply SColorThemeBar::OnMouseButtonDown( const FGeometry& MyGeometry, const FPo
 
 	return FReply::Unhandled();
 }
-
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TArray< TSharedPtr<FColorTheme> > SColorThemesViewer::ColorThemes;
+TSharedPtr<FColorTheme> SColorThemesViewer::Recents;
 TWeakPtr<FColorTheme> SColorThemesViewer::CurrentlySelectedThemePtr;
 bool SColorThemesViewer::bSRGBEnabled = true;
 
@@ -824,167 +907,53 @@ bool SColorThemesViewer::bSRGBEnabled = true;
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SColorThemesViewer::Construct(const FArguments& InArgs)
 {
-	#define LOCTEXT_NAMESPACE "ColorThemesViewer"
-
-	bUseAlpha = InArgs._UseAlpha;
+	if (!Recents.IsValid())
+	{
+		Recents = MakeShared<FColorTheme>();
+	}
 
 	LoadColorThemesFromIni();
 
-	const FSlateFontInfo SmallLayoutFont = FAppStyle::Get().GetFontStyle("Regular");
-
-
-	// different menus that could be visible for the color themes menu
-	// standard menu with "new", "rename" and "delete"
-	MenuStandard =
-		SNew(SHorizontalBox)
-		+SHorizontalBox::Slot() .AutoWidth().Padding(3)
-		[
-			SNew(SButton) .Text(LOCTEXT("NewButton", "New")) .HAlign(HAlign_Center)
-				.OnClicked(this, &SColorThemesViewer::NewColorTheme)
-		]
-		+SHorizontalBox::Slot() .AutoWidth().Padding(3)
-		[
-			SNew(SButton) .Text(LOCTEXT("DuplicateButton", "Duplicate")) .HAlign(HAlign_Center)
-				.OnClicked(this, &SColorThemesViewer::DuplicateColorTheme)
-		]
-		+SHorizontalBox::Slot() .AutoWidth().Padding(3)
-		[
-			SNew(SButton) .Text(LOCTEXT("RenameButton", "Rename")) .HAlign(HAlign_Center)
-				.OnClicked(this, &SColorThemesViewer::MenuToRename)
-		]
-		+SHorizontalBox::Slot() .AutoWidth().Padding(3)
-		[
-			SNew(SButton) .Text(LOCTEXT("DeleteButton", "Delete")) .HAlign(HAlign_Center)
-				.OnClicked(this, &SColorThemesViewer::MenuToDelete)
-		];
-
-	// menu for renaming the currently selected color theme
-	MenuRename =
-		SNew(SHorizontalBox)
-		+SHorizontalBox::Slot() .FillWidth(1) .Padding(3)
-		[
-			SAssignNew(RenameTextBox, SEditableTextBox) .Font(SmallLayoutFont)
-				.OnTextChanged(this, &SColorThemesViewer::ChangeThemeName)
-				.OnTextCommitted(this, &SColorThemesViewer::CommitThemeName)
-		]
-		+SHorizontalBox::Slot().AutoWidth() .Padding(3)
-		[
-			SNew(SButton) .Text(LOCTEXT("AcceptRenameButton", "Accept")) .HAlign(HAlign_Right)
-				.OnClicked(this, &SColorThemesViewer::AcceptThemeName)
-				.IsEnabled(this, &SColorThemesViewer::CanAcceptThemeName)
-		]
-		+SHorizontalBox::Slot().AutoWidth() .Padding(3)
-		[
-			SNew(SButton) .Text(LOCTEXT("CancelRenameButton", "Cancel")) .HAlign(HAlign_Right)
-				.OnClicked(this, &SColorThemesViewer::MenuToStandard)
-		];
-
-	// menu for confirming whether you wish to delete the currently selected color theme
-	MenuConfirmDelete =
-		SNew(SHorizontalBox)
-		+SHorizontalBox::Slot() .FillWidth(1) .HAlign(HAlign_Left) .Padding(3)
-		[
-			SNew(SButton) .Text(LOCTEXT("ConfirmDeleteButton", "Delete")) .HAlign(HAlign_Center)
-				.OnClicked(this, &SColorThemesViewer::DeleteColorTheme)
-		]
-		+SHorizontalBox::Slot() .FillWidth(1) .HAlign(HAlign_Center) .VAlign(VAlign_Center) .Padding(3)
-		[
-			SNew(STextBlock) .Text(LOCTEXT("ConfirmDeletePrompt", "Confirm Delete")) .Font(SmallLayoutFont)
-		]
-		+SHorizontalBox::Slot() .FillWidth(1) .HAlign(HAlign_Right) .Padding(3)
-		[
-			SNew(SButton) .Text(LOCTEXT("CancelDeleteButton", "Cancel")) .HAlign(HAlign_Center)
-				.OnClicked(this, &SColorThemesViewer::MenuToStandard)
-		];
-
-	// menu for dropping colors into the trash
-	MenuTrashColor =
-		SNew(SVerticalBox)
-		+SVerticalBox::Slot().AutoHeight()
-		[
-			SNew(SColorTrash)
-		];
-
-	this->ChildSlot
-	[
-		SNew(SVerticalBox)
-		+SVerticalBox::Slot()
-			.AutoHeight()
-			.MaxHeight(455.0f) // Roughly matches the size of the color picker at max height
-		[
-			SNew(SBox)
-			.WidthOverride(360)
-			[
-				SAssignNew(ColorThemeList, SListView< TSharedPtr<FColorTheme> >)
-					.ListItemsSource(&ColorThemes)
-					.OnGenerateRow(this, &SColorThemesViewer::OnGenerateColorThemeBars)
-			]
-		]
-		+SVerticalBox::Slot()
-			.AutoHeight()
-			.Padding(0,15,0,0)
-		[
-			SAssignNew(Menu, SBorder)
-			.BorderImage(FAppStyle::Get().GetBrush("Brushes.Panel"))
-		]
-		+ SVerticalBox::Slot()
-			.AutoHeight()
-		[
-			SAssignNew(ErrorText, SErrorText)
-				.Visibility(this, &SColorThemesViewer::OnGetErrorTextVisibility)
-		]
-	];
-
-	MenuToStandardNoReturn();
-
 	if (!CurrentlySelectedThemePtr.IsValid())
 	{
-		CurrentlySelectedThemePtr = ColorThemes[0];
+		CurrentlySelectedThemePtr = Recents;
 	}
-	ColorThemeList->ClearSelection();
-	ColorThemeList->SetItemSelection(CurrentlySelectedThemePtr.Pin(), true);
 
-	#undef LOCTEXT_NAMESPACE
+	SAssignNew(RenameTextBox, SEditableTextBox)
+		.IsEnabled(false)
+		.OnTextCommitted(this, &SColorThemesViewer::CommitThemeName)
+		.ClearKeyboardFocusOnCommit(false)
+		.SelectAllTextWhenFocused(true);
+
+	ChildSlot
+		[
+			SNew(SComboButton)
+				.ComboButtonStyle(&FAppStyle::Get().GetWidgetStyle<FComboButtonStyle>("ColorPicker.ThemesComboButton"))
+				.OnMenuOpenChanged(this, &SColorThemesViewer::OnMenuOpenChanged)
+				.ToolTipText(LOCTEXT("ColorThemeComboButtonToolTip", "Color Theme Options"))
+				.VAlign(VAlign_Center)
+				.MenuContent()
+				[
+					BuildMenu()
+				]
+				.ButtonContent()
+				[
+					SNew(SHorizontalBox)
+
+					+ SHorizontalBox::Slot()
+						.MinWidth(16)
+						.MaxWidth(16)
+						[
+							SNew(SImage).Image(this, &SColorThemesViewer::GetComboButtonImage)
+						]
+				]
+		];
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 void SColorThemesViewer::MenuToStandardNoReturn()
 {
-	ErrorText->SetError(FString());
-	Menu->SetContent(MenuStandard.ToSharedRef());
-}
-
-FReply SColorThemesViewer::MenuToStandard()
-{
-	MenuToStandardNoReturn();
-	return FReply::Handled();
-}
-
-FReply SColorThemesViewer::MenuToRename()
-{
-	RenameTextBox->SetText( FText::FromString( GetCurrentColorTheme()->Name ) );
-	Menu->SetContent(MenuRename.ToSharedRef());
-	return FReply::Handled();
-}
-
-FReply SColorThemesViewer::MenuToDelete()
-{
-	Menu->SetContent(MenuConfirmDelete.ToSharedRef());
-	return FReply::Handled();
-}
-
-void SColorThemesViewer::MenuToTrash()
-{
-	Menu->SetContent(MenuTrashColor.ToSharedRef());
-}
-
-void SColorThemesViewer::RefreshThemes()
-{
-	ColorThemeList->RequestListRefresh();
-
-	SaveColorThemesToIni();
-
-	MenuToStandardNoReturn();
+	// Deprecated function
 }
 
 TSharedPtr<FColorTheme> SColorThemesViewer::GetCurrentColorTheme() const
@@ -992,20 +961,168 @@ TSharedPtr<FColorTheme> SColorThemesViewer::GetCurrentColorTheme() const
 	return CurrentlySelectedThemePtr.IsValid() ? CurrentlySelectedThemePtr.Pin() : ColorThemes[0];
 }
 
+TSharedPtr<FColorTheme> SColorThemesViewer::GetRecents() const
+{
+	return Recents;
+}
+
+const FSlateBrush* SColorThemesViewer::GetComboButtonImage() const
+{
+	return IsRecentsThemeActive() ? FAppStyle::Get().GetBrush("Icons.Recent") : FAppStyle::Get().GetBrush("ColorPicker.ColorThemesSmall");
+};
+
+bool SColorThemesViewer::IsRecentsThemeActive() const
+{
+	return (CurrentlySelectedThemePtr == Recents);
+}
+
+void SColorThemesViewer::OnMenuOpenChanged(bool bIsOpen)
+{
+	if (!bIsOpen)
+	{
+		StopRename();
+	}
+}
+
+void SColorThemesViewer::PopulateThemesMenu(UToolMenu* InMenu)
+{
+	FToolMenuSection& Section = InMenu->FindOrAddSection("SavedThemes", LOCTEXT("SavedThemes", "Saved Color Themes"));
+
+	for (const TSharedPtr<FColorTheme>& ColorTheme : ColorThemes)
+	{
+		FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+			FName(ColorTheme->Name),
+			FText::FromString(ColorTheme->Name),
+			FText::FromString(ColorTheme->Name),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "ColorPicker.ColorThemesSmall"),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SColorThemesViewer::SetCurrentColorTheme, ColorTheme),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda([ColorTheme] { return (CurrentlySelectedThemePtr == ColorTheme); })
+			),
+			EUserInterfaceActionType::RadioButton
+		);
+
+		if (CurrentlySelectedThemePtr == ColorTheme && RenameTextBox->IsEnabled())
+		{
+			RenameTextBox->SetText(FText::FromString(ColorTheme->Name));
+			Entry.MakeCustomWidget.BindLambda([this](const FToolMenuContext&, const FToolMenuCustomWidgetContext&) { return RenameTextBox.ToSharedRef(); });
+		}
+
+		Section.AddEntry(Entry);
+	}
+
+	Section.AddSeparator("EndSavedThemes");
+}
+
+TSharedRef<SWidget> SColorThemesViewer::BuildMenu()
+{
+	UToolMenus* ToolsMenu = UToolMenus::Get();
+
+	if (!ToolsMenu->IsMenuRegistered("ColorThemeContextMenu"))
+	{
+		ToolsMenu->RegisterMenu("ColorThemeContextMenu", NAME_None, EMultiBoxType::Menu);
+	}
+
+	UToolMenu* ColorThemeMenu = ToolsMenu->ExtendMenu("ColorThemeContextMenu");
+	ColorThemeMenu->bShouldCloseWindowAfterMenuSelection = false;
+
+	FToolMenuSection& RecentsSection = ColorThemeMenu->FindOrAddSection("RecentsSection");
+
+	RecentsSection.AddMenuEntry(
+		"RecentsTheme",
+		LOCTEXT("RecentsTheme", "Recents"),
+		LOCTEXT("RecentsThemeToolTip", "Recently used colors"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Recent"),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SColorThemesViewer::SetCurrentColorTheme, Recents),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateSP(this, &SColorThemesViewer::IsRecentsThemeActive)
+		),
+		EUserInterfaceActionType::RadioButton
+	);
+
+	FToolMenuSection& DefaultSection = ColorThemeMenu->AddDynamicSection("SavedThemes", FNewToolMenuDelegate::CreateSP(this, &SColorThemesViewer::PopulateThemesMenu));
+
+	FToolMenuSection& AddThemeSection = ColorThemeMenu->FindOrAddSection("AddThemeSection");
+
+	AddThemeSection.AddMenuEntry(
+		"NewThemeButton",
+		LOCTEXT("CreateNewTheme", "Create New Theme"),
+		LOCTEXT("CreateNewThemeTooltip", "Create New Theme"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.PlusCircle"),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SColorThemesViewer::NewColorTheme),
+			FCanExecuteAction()
+		),
+		EUserInterfaceActionType::CollapsedButton
+	);
+
+	FToolMenuSection& EditCurrentThemeSection = ColorThemeMenu->FindOrAddSection("EditCurrentThemeSection", LOCTEXT("EditThemeSection", "Edit Current Theme"));
+
+	EditCurrentThemeSection.AddMenuEntry(
+		"RenameThemeButton",
+		LOCTEXT("RenameTheme", "Rename"),
+		LOCTEXT("RenameThemeToolTip", "Rename the currently selected color theme"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Rename"),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SColorThemesViewer::StartRename),
+			FCanExecuteAction::CreateLambda([this]() { return !IsRecentsThemeActive(); })
+		),
+		EUserInterfaceActionType::CollapsedButton
+	);
+
+	EditCurrentThemeSection.AddMenuEntry(
+		"DuplicateThemeButton",
+		LOCTEXT("DuplicateTheme", "Duplicate"),
+		LOCTEXT("DuplicateThemeTooltip", "Duplicate the currently selected color theme"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Duplicate"),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SColorThemesViewer::DuplicateColorTheme),
+			FCanExecuteAction::CreateLambda([this]() { return !IsRecentsThemeActive(); })
+		),
+		EUserInterfaceActionType::CollapsedButton
+	);
+
+	EditCurrentThemeSection.AddMenuEntry(
+		"DeleteThemeButton",
+		LOCTEXT("DeleteTheme", "Delete"),
+		LOCTEXT("DeleteThemeTooltip", "Delete the currently selected color theme"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+		FUIAction(
+			FExecuteAction::CreateSP(this, &SColorThemesViewer::DeleteColorTheme),
+			FCanExecuteAction::CreateLambda([this]() { return !IsRecentsThemeActive(); })
+		),
+		EUserInterfaceActionType::CollapsedButton
+	);
+
+	return ToolsMenu->GenerateWidget("ColorThemeContextMenu", FToolMenuContext());
+}
+
+void SColorThemesViewer::StartRename()
+{
+	RenameTextBox->SetEnabled(true);
+	UToolMenus::Get()->RefreshMenuWidget("ColorThemeContextMenu");
+	FSlateApplication::Get().SetKeyboardFocus(RenameTextBox.ToSharedRef());
+}
+
+void SColorThemesViewer::StopRename()
+{
+	RenameTextBox->SetEnabled(false);
+	UToolMenus::Get()->RefreshMenuWidget("ColorThemeContextMenu");
+}
+
 void SColorThemesViewer::SetUseAlpha( const TAttribute<bool>& InUseAlpha )
-{ 
-	bUseAlpha = InUseAlpha;
+{
 }
 
 void SColorThemesViewer::SetCurrentColorTheme(TSharedPtr<FColorTheme> NewTheme)
 {
 	// Set the current theme, requires a preexisting theme to be passed in
 	CurrentlySelectedThemePtr = NewTheme;
-	ColorThemeList->ClearSelection();
-	ColorThemeList->SetItemSelection(NewTheme, true);
-
 	CurrentThemeChangedEvent.Broadcast();
-	MenuToStandardNoReturn();
+
+	StopRename();
 }
 
 TSharedPtr<FColorTheme> SColorThemesViewer::IsColorTheme(const FString& ThemeName)
@@ -1066,68 +1183,37 @@ TSharedPtr<FColorTheme> SColorThemesViewer::GetDefaultColorTheme(bool bCreateNew
 	return GetColorTheme( Name.ToString() );
 }
 
-FReply SColorThemesViewer::AcceptThemeName()
-{
-	UpdateThemeNameFromTextBox();
-	return FReply::Handled();
-}
-
 void SColorThemesViewer::CommitThemeName(const FText& InText, ETextCommit::Type InCommitType)
 {
 	if (InCommitType == ETextCommit::OnEnter)
 	{
 		UpdateThemeNameFromTextBox();
+		StopRename();
 	}
 }
 
-void SColorThemesViewer :: UpdateThemeNameFromTextBox()
+void SColorThemesViewer::UpdateThemeNameFromTextBox()
 {
 	// Update the theme name if it differs, ensuring it is still unique
 	const FString Name = RenameTextBox->GetText().ToString();
 	if (GetCurrentColorTheme()->Name != Name)
 	{
 		GetCurrentColorTheme()->Name = MakeUniqueThemeName(Name);
-		RefreshThemes();
+		SaveColorThemesToIni();
 	}
 }
 
-bool SColorThemesViewer::CanAcceptThemeName() const
-{
-	return !ErrorText->HasError();
-}
-
-void SColorThemesViewer::ChangeThemeName(const FText& InText)
-{
-	ErrorText->SetError(FString());
-
-	const FString ThemeName = InText.ToString();
-	for (int32 ThemeIndex = 0; ThemeIndex < ColorThemes.Num(); ++ThemeIndex)
-	{
-		const TSharedPtr<FColorTheme>& ColorTheme = ColorThemes[ThemeIndex];
-		if (ColorTheme != GetCurrentColorTheme() && ColorTheme->Name == ThemeName)
-		{
-			FFormatNamedArguments Args;
-			Args.Add(TEXT("Name"), InText);
-			ErrorText->SetError(FText::Format(NSLOCTEXT("ColorThemesViewer", "VerifyTextDup", "A theme already exists with the name '{Name}'."), Args).ToString());
-			return;
-		}
-	}
-}
-
-EVisibility SColorThemesViewer::OnGetErrorTextVisibility() const
-{
-	return !CanAcceptThemeName() ? EVisibility::Visible : EVisibility::Collapsed;
-}
-
-FReply SColorThemesViewer::NewColorTheme()
+void SColorThemesViewer::NewColorTheme()
 {
 	// Create a new, defaultly named theme and update the display
-	GetDefaultColorTheme(true);
-	RefreshThemes();
-	return FReply::Handled();
+	TSharedPtr<FColorTheme> NewTheme = GetDefaultColorTheme(true);
+	SaveColorThemesToIni();
+
+	SetCurrentColorTheme(NewTheme);
+	StartRename();
 }
 
-FReply SColorThemesViewer::DuplicateColorTheme()
+void SColorThemesViewer::DuplicateColorTheme()
 {
 	// Create a copy of the existing current color theme
 	TArray< TSharedPtr<FColorInfo> > NewColors;
@@ -1137,54 +1223,35 @@ FReply SColorThemesViewer::DuplicateColorTheme()
 		NewColors.Add(MakeShareable(new FColorInfo(CurrentColors[ColorIndex]->Color, CurrentColors[ColorIndex]->Label)));
 	}
 	const FText Name = NSLOCTEXT("ColorThemesViewer", "CopyThemeNameAppend", " Copy");
-	NewColorTheme( CurrentlySelectedThemePtr.Pin()->Name + Name.ToString(), NewColors );
-	RefreshThemes();
-	return FReply::Handled();
+	TSharedPtr<FColorTheme> NewTheme = NewColorTheme( CurrentlySelectedThemePtr.Pin()->Name + Name.ToString(), NewColors );
+	SaveColorThemesToIni();
+
+	SetCurrentColorTheme(NewTheme);
+	StartRename();
 }
 
-FReply SColorThemesViewer::DeleteColorTheme()
+void SColorThemesViewer::DeleteColorTheme()
 {
 	// Delete the current color theme
 	ColorThemes.Remove(GetCurrentColorTheme());
+
 	if (!ColorThemes.Num())
 	{
 	 	// Create the default if none exists
 		GetDefaultColorTheme();
 	}
-	SetCurrentColorTheme(ColorThemes[0]);
-	RefreshThemes();
-	return FReply::Handled();
-}
 
-bool SColorThemesViewer::OnReadUseSRGB() const
-{
-	return bSRGBEnabled;
-}
+	SetCurrentColorTheme(Recents);
+	SaveColorThemesToIni();
 
-bool SColorThemesViewer::OnReadUseAlpha() const
-{
-	return bUseAlpha.Get();
-}
-
-TSharedRef<ITableRow> SColorThemesViewer::OnGenerateColorThemeBars(TSharedPtr<FColorTheme> InItem, const TSharedRef<STableViewBase>& OwnerTable)
-{
-	return
-	SNew( STableRow< TSharedPtr<FColorTheme> >, OwnerTable )
-	[
-		SNew(SColorThemeBar)
-		. ColorTheme(InItem)
-		. OnCurrentThemeChanged(this, &SColorThemesViewer::SetCurrentColorTheme)
-		. ShowTrashCallback(this, &SColorThemesViewer::MenuToTrash)
-		. HideTrashCallback(this, &SColorThemesViewer::MenuToStandardNoReturn)
-		. UseSRGB(this, &SColorThemesViewer::OnReadUseSRGB)
-		. UseAlpha(this, &SColorThemesViewer::OnReadUseAlpha)
-	];
+	UToolMenus::Get()->RefreshMenuWidget("ColorThemeContextMenu");
 }
 
 void SColorThemesViewer::LoadColorThemesFromIni()
 {
 	if (FPaths::FileExists(GEditorPerProjectIni))
 	{
+		// Load Themes
 		bool bThemesRemaining = true;
 		int32 ThemeID = 0;
 		while (bThemesRemaining)
@@ -1192,7 +1259,7 @@ void SColorThemesViewer::LoadColorThemesFromIni()
 			const FString ThemeName = GConfig->GetStr(TEXT("ColorThemes"), *FString::Printf(TEXT("Theme%i"), ThemeID), GEditorPerProjectIni);
 			if (!ThemeName.IsEmpty())
 			{
-				TSharedPtr<FColorTheme> ColorTheme = GetColorTheme( ThemeName );
+				TSharedPtr<FColorTheme> ColorTheme = GetColorTheme(ThemeName);
 				check( ColorTheme.IsValid() );
 				bool bColorsRemaining = true;
 				int32 ColorID = 0;
@@ -1228,6 +1295,30 @@ void SColorThemesViewer::LoadColorThemesFromIni()
 				bThemesRemaining = false;
 			}
 		}
+
+		// Load Recents
+		bool bColorsRemaining = true;
+		int32 ColorID = 0;
+		while (bColorsRemaining)
+		{
+			const FString ColorString = GConfig->GetStr(TEXT("RecentColors"), *FString::Printf(TEXT("Color%i"), ColorID), GEditorPerProjectIni);
+			if (!ColorString.IsEmpty())
+			{
+				// Add the color if it hasn't already
+				FLinearColor Color;
+				Color.InitFromString(ColorString);
+				if (Recents->FindApproxColor(Color) == INDEX_NONE)
+				{
+					TSharedPtr<FColorInfo> NewColor = MakeShareable(new FColorInfo(MakeShareable(new FLinearColor(Color))));
+					Recents->InsertNewColor(NewColor, 0);
+				}
+				++ColorID;
+			}
+			else
+			{
+				bColorsRemaining = false;
+			}
+		}
 	}
 	
 	if (!ColorThemes.Num())
@@ -1241,7 +1332,9 @@ void SColorThemesViewer::SaveColorThemesToIni()
 {
 	if (FPaths::FileExists(GEditorPerProjectIni))
 	{
+		// Save Color Themes
 		GConfig->EmptySection(TEXT("ColorThemes"), GEditorPerProjectIni);
+
 		for (int32 ThemeIndex = 0; ThemeIndex < ColorThemes.Num(); ++ThemeIndex)
 		{
 			const TSharedPtr<FColorTheme>& Theme = ColorThemes[ThemeIndex];
@@ -1256,5 +1349,20 @@ void SColorThemesViewer::SaveColorThemesToIni()
 				GConfig->SetString(TEXT("ColorThemes"), *FString::Printf(TEXT("Theme%iLabel%i"), ThemeIndex, ColorIndex), *Label.ToString(), GEditorPerProjectIni);
 			}
 		}
+
+		// Save Recents
+		GConfig->EmptySection(TEXT("RecentColors"), GEditorPerProjectIni);
+
+		const TArray< TSharedPtr<FColorInfo> >& Colors = Recents->GetColors();
+		for (int32 ColorIndex = 0; ColorIndex < Colors.Num(); ++ColorIndex)
+		{
+			const TSharedPtr<FLinearColor>& Color = Colors[ColorIndex]->Color;
+			const FText& Label = Colors[ColorIndex]->Label;
+			GConfig->SetString(TEXT("RecentColors"), *FString::Printf(TEXT("Color%i"), ColorIndex), *Color->ToString(), GEditorPerProjectIni);
+		}
 	}
+
+	GConfig->Flush(false, GEditorPerProjectIni);
 }
+
+#undef LOCTEXT_NAMESPACE
