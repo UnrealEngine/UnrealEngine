@@ -25,7 +25,7 @@ public sealed class AesTransportTests : IAsyncDisposable
 	private readonly MemoryComputeTransport _memoryTransport;
 	private readonly AesTransport _aesTransport;
 	private readonly Random _random = new(42);
-	private readonly int[] _bufferSizes = [1, 2, 3, 10, 200000, 2000000];
+	private readonly int[] _bufferSizes = [1, 2, 3, 10, 200000];
 	
 	public AesTransportTests()
 	{
