@@ -1304,7 +1304,12 @@ void AddPostProcessingPasses(
 			}
 			else
 			{
-				const bool bBloomSetupRequiredEnabled = View.FinalPostProcessSettings.BloomThreshold > -1.0f || (LocalExposureBilateralGridTexture != nullptr && View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Bilateral);
+				const bool bApplyLocalExposureToBloom = 
+					CVarBloomApplyLocalExposure.GetValueOnRenderThread()
+					&& View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Bilateral
+					&& LocalExposureBilateralGridTexture != nullptr;
+
+				const bool bBloomSetupRequiredEnabled = View.FinalPostProcessSettings.BloomThreshold > -1.0f || bApplyLocalExposureToBloom;
 
 				// Reuse the main scene downsample chain if setup isn't required for gaussian bloom.
 				if (SceneDownsampleChain.IsInitialized() && !bBloomSetupRequiredEnabled)
@@ -1323,10 +1328,14 @@ void AddPostProcessingPasses(
 						SetupPassInputs.SceneColor = DownsampleInput;
 						SetupPassInputs.EyeAdaptationBuffer = EyeAdaptationBuffer;
 						SetupPassInputs.EyeAdaptationParameters = &EyeAdaptationParameters;
-						SetupPassInputs.LocalExposureParameters = &LocalExposureParameters;
-						SetupPassInputs.LocalExposureTexture = CVarBloomApplyLocalExposure.GetValueOnRenderThread() && View.FinalPostProcessSettings.LocalExposureMethod == ELocalExposureMethod::Bilateral ? LocalExposureBilateralGridTexture : nullptr;
-						SetupPassInputs.BlurredLogLuminanceTexture = LocalExposureBlurredLogLumTexture;
 						SetupPassInputs.Threshold = BloomThreshold;
+
+						if (bApplyLocalExposureToBloom)
+						{
+							SetupPassInputs.LocalExposureParameters = &LocalExposureParameters;
+							SetupPassInputs.LocalExposureTexture = LocalExposureBilateralGridTexture;
+							SetupPassInputs.BlurredLogLuminanceTexture = LocalExposureBlurredLogLumTexture;
+						}
 
 						DownsampleInput = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, AddBloomSetupPass(GraphBuilder, View, SetupPassInputs));
 					}
