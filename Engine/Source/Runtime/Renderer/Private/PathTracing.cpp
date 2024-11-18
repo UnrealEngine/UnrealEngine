@@ -1356,6 +1356,7 @@ class FPathTracingInitExtinctionCoefficientRG : public FGlobalShader
 		SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, TLAS)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
+		RDG_BUFFER_ACCESS_ARRAY(SBTBuffers)
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<float>, RWStartingExtinctionCoefficient)
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -3318,6 +3319,11 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 		PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
 		PassParameters->RWStartingExtinctionCoefficient = GraphBuilder.CreateUAV(StartingExtinctionCoefficient, PF_R32_FLOAT);
+
+		for (FRDGBuffer* RDGBuffer : View.DynamicRayTracingRDGBuffers)
+		{
+			PassParameters->SBTBuffers.Emplace(RDGBuffer, ERHIAccess::SRVCompute);
+		}
 
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("Path Tracer Init Sigma"),

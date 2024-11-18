@@ -481,6 +481,8 @@ namespace RayTracing
 
 		void AddInstancesToScene(FRayTracingScene& RayTracingScene, FRayTracingShaderBindingTable& RayTracingSBT, int64 SharedBufferGenerationID);
 
+		void CollectRDGResources(FRDGBuilder& RDGBuilder);
+
 	private:
 
 		FScene& Scene;
@@ -611,6 +613,15 @@ namespace RayTracing
 		FSceneRenderer::DynamicReadBufferForRayTracing.Commit(InRHICmdList);
 
 		InRHICmdList.QueueAsyncCommandListSubmit(RHICmdList);
+	}
+
+	void FDynamicRayTracingInstancesContext::CollectRDGResources(FRDGBuilder& RDGBuilder)
+	{
+		for (FRDGPooledBuffer* PooledBuffer : RayTracingInstanceCollector.RDGPooledBuffers)
+		{
+			FRDGBufferRef RDGBuffer = RDGBuilder.RegisterExternalBuffer(PooledBuffer);
+			View.DynamicRayTracingRDGBuffers.Add(RDGBuffer);
+		}
 	}
 
 	void FDynamicRayTracingInstancesContext::AddInstancesToScene(FRayTracingScene& RayTracingScene, FRayTracingShaderBindingTable& RayTracingSBT, int64 SharedBufferGenerationID)
@@ -1649,6 +1660,7 @@ namespace RayTracing
 		Scene.GPUScene.UploadDynamicPrimitiveShaderDataForView(GraphBuilder, View, /*bRayTracing*/ true);
 
 		DynamicRayTracingInstancesContext.AddInstancesToScene(RayTracingScene, RayTracingSBT, SharedBufferGenerationID);
+		DynamicRayTracingInstancesContext.CollectRDGResources(GraphBuilder);
 	}
 
 	void BeginGatherInstances(FGatherInstancesTaskData& TaskData, UE::Tasks::FTask FrustumCullTask)

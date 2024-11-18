@@ -722,6 +722,14 @@ public:
 					RayTracingInstance.bThinGeometry = bIsHairStrands;
 
 					Collector.AddRayTracingInstance(MoveTemp(RayTracingInstance));
+					if (RTGeometry->PositionBuffer.Buffer)
+					{
+						Collector.AddRDGPooledBuffer(RTGeometry->PositionBuffer.Buffer);
+					}
+					if (RTGeometry->IndexBuffer.Buffer)
+					{
+						Collector.AddRDGPooledBuffer(RTGeometry->IndexBuffer.Buffer);
+					}
 				}
 			}
 		}

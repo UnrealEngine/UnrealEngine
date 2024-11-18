@@ -1289,6 +1289,7 @@ public:
 #if RHI_RAYTRACING 
 	FRayTracingShaderBindingDataOneFrameArray VisibleRayTracingShaderBindings;
 	FDynamicRayTracingMeshCommandStorage DynamicRayTracingMeshCommandStorage;
+	TSet<FRDGBuffer*> DynamicRayTracingRDGBuffers;
 
 	FRayTracingCullingParameters RayTracingCullingParameters;
 

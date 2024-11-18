@@ -1581,6 +1581,11 @@ public:
 
 	ENGINE_API void AddRayTracingGeometryUpdate(FRayTracingDynamicGeometryUpdateParams Params);
 
+	void AddRDGPooledBuffer(FRDGPooledBuffer* PooledBuffer)
+	{
+		RDGPooledBuffers.Add(PooledBuffer);
+	}
+
 private:
 
 	ENGINE_API FRayTracingInstanceCollector(
@@ -1592,6 +1597,7 @@ private:
 	const FSceneView* ReferenceView;
 	TArray<FRayTracingInstance> RayTracingInstances;
 	TArray<FRayTracingDynamicGeometryUpdateParams> RayTracingGeometriesToUpdate;
+	TSet<FRDGPooledBuffer*> RDGPooledBuffers;
 	TSet<RayTracing::GeometryGroupHandle> ReferencedGeometryGroups;
 
 	const bool bTrackReferencedGeometryGroups;
