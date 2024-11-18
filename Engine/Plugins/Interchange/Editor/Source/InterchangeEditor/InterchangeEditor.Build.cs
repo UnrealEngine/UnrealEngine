@@ -24,6 +24,7 @@ namespace UnrealBuildTool.Rules
 					"AssetDefinition",
 					"AssetTools",
 					"ContentBrowser",
+					"EditorSubsystem",
 					"InterchangeCommonParser",
 					"InterchangeCore",
 					"InterchangeEngine",

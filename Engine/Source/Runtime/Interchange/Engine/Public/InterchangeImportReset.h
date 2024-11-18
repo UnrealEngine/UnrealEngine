@@ -45,6 +45,7 @@ class FInterchangeResetParameters
 	{
 		FSoftObjectPath ReferencedObjectPath;
 		TObjectPtr<UInterchangeFactoryBase> Factory;
+		TArray<TObjectPtr<UObject>> ObjectsToReset;
 	};
 
 public:
@@ -52,9 +53,12 @@ public:
 	INTERCHANGEENGINE_API FInterchangeResetParameters(const UInterchangeSceneImportAsset* InSceneImportAsset, TUniquePtr<FInterchangeResetContextData> InResetContextData);
 	INTERCHANGEENGINE_API ~FInterchangeResetParameters();
 
+	INTERCHANGEENGINE_API void AddObjectInstanceToReset(const UInterchangeFactoryBaseNode* FactoryNode, UObject* ObjectToReset);
+
 	void SetupFactoryNode(const UInterchangeFactoryBaseNode* FactoryNode);
-	TObjectPtr<UObject> GetReferencedObjectForNode(const UInterchangeFactoryBaseNode* FactoryNode) const;
 	TObjectPtr<UInterchangeFactoryBase> GetFactoryForNode(const UInterchangeFactoryBaseNode* FactoryNode) const;
+	TArray<TObjectPtr<UObject>> GetObjectInstancesForFactoryNode(const UInterchangeFactoryBaseNode* FactoryNode);
+
 
 	const UInterchangeBaseNodeContainer* GetBaseNodeContainer() const;
 	const UInterchangeSceneImportAsset* GetSceneImportAsset() const;
@@ -64,9 +68,9 @@ public:
 	FResetPhaseDelegates ResetDelegates;
 	FResetPhaseDelegates PostResetDelegates;
 
-	TSet<const UInterchangeFactoryBaseNode*> FilteredNodes;
 
 	TUniquePtr<FInterchangeResetContextData> ResetContextData;
+	TSet<const UInterchangeFactoryBaseNode*> FilteredNodes;
 private:
 	TObjectPtr<const UInterchangeSceneImportAsset> SceneImportAsset;
 	TObjectPtr<UInterchangeResultsContainer> ResultsContainer;
@@ -79,7 +83,6 @@ class FInterchangeReset
 {
 public:
 	static INTERCHANGEENGINE_API void ExecuteReset(FInterchangeResetParameters& ResetObjectParameters);
-
 };
 
 namespace UE::Interchange::InterchangeReset
@@ -89,6 +92,7 @@ namespace UE::Interchange::InterchangeReset
 	namespace Constants
 	{
 		INTERCHANGEENGINE_API extern const FString SceneImportAssetPathKey;
+		INTERCHANGEENGINE_API extern const FString FactoryNodeUidPathKey;
 	}
 
 }

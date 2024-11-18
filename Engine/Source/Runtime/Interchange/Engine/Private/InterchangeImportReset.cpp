@@ -12,12 +12,12 @@
 #include "Nodes/InterchangeFactoryBaseNode.h"
 
 DEFINE_LOG_CATEGORY(LogInterchangeReset)
-
 namespace UE::Interchange::InterchangeReset
 {
 	namespace Constants
 	{
 		const FString SceneImportAssetPathKey("InterchangeSceneImportAssetPath");
+		const FString FactoryNodeUidPathKey("InterchangeFactoryNodeUid");
 	}
 
 	bool GInterchangeResetFilteredNodes = true;
@@ -69,11 +69,12 @@ namespace UE::Interchange::InterchangeReset
 
 			if (TObjectPtr<UInterchangeFactoryBase> Factory = ResetParameters.GetFactoryForNode(FactoryNode); IsValid(Factory))
 			{
-				if (UObject* ObjectToReset = ResetParameters.GetReferencedObjectForNode(FactoryNode))
+				TArray<TObjectPtr<UObject>> ObjectInstances = ResetParameters.GetObjectInstancesForFactoryNode(FactoryNode);
+				for (TObjectPtr<UObject>& ObjectInstance : ObjectInstances)
 				{
-					Factory->PreResetObjectProperties(ResetParameters.GetBaseNodeContainer(), FactoryNode, ObjectToReset);
-					ResetParameters.PreResetDelegates.OnNodeProcessed.ExecuteIfBound(ResetParameters, Factory, FactoryNode);
+					Factory->PreResetObjectProperties(ResetParameters.GetBaseNodeContainer(), FactoryNode, ObjectInstance);
 				}
+				ResetParameters.PreResetDelegates.OnNodeProcessed.ExecuteIfBound(ResetParameters, Factory, FactoryNode);
 			}
 		}
 
@@ -89,11 +90,12 @@ namespace UE::Interchange::InterchangeReset
 
 			if (TObjectPtr<UInterchangeFactoryBase> Factory = ResetParameters.GetFactoryForNode(FactoryNode); IsValid(Factory))
 			{
-				if (UObject* ObjectToReset = ResetParameters.GetReferencedObjectForNode(FactoryNode))
+				TArray<TObjectPtr<UObject>> ObjectInstances = ResetParameters.GetObjectInstancesForFactoryNode(FactoryNode);
+				for (TObjectPtr<UObject>& ObjectInstance : ObjectInstances)
 				{
-					Factory->ResetObjectProperties(ResetParameters.GetBaseNodeContainer(), FactoryNode, ObjectToReset);
-					ResetParameters.ResetDelegates.OnNodeProcessed.ExecuteIfBound(ResetParameters, Factory, FactoryNode);
+					Factory->ResetObjectProperties(ResetParameters.GetBaseNodeContainer(), FactoryNode, ObjectInstance);
 				}
+				ResetParameters.ResetDelegates.OnNodeProcessed.ExecuteIfBound(ResetParameters, Factory, FactoryNode);
 			}
 		}
 
@@ -109,11 +111,12 @@ namespace UE::Interchange::InterchangeReset
 
 			if (TObjectPtr<UInterchangeFactoryBase> Factory = ResetParameters.GetFactoryForNode(FactoryNode); IsValid(Factory))
 			{
-				if (UObject* ObjectToReset = ResetParameters.GetReferencedObjectForNode(FactoryNode))
+				TArray<TObjectPtr<UObject>> ObjectInstances = ResetParameters.GetObjectInstancesForFactoryNode(FactoryNode);
+				for(TObjectPtr<UObject>& ObjectInstance : ObjectInstances)
 				{
-					Factory->PostResetObjectProperties(ResetParameters.GetBaseNodeContainer(), FactoryNode, ObjectToReset);
-					ResetParameters.PostResetDelegates.OnNodeProcessed.ExecuteIfBound(ResetParameters, Factory, FactoryNode);
+					Factory->PostResetObjectProperties(ResetParameters.GetBaseNodeContainer(), FactoryNode, ObjectInstance);
 				}
+				ResetParameters.PostResetDelegates.OnNodeProcessed.ExecuteIfBound(ResetParameters, Factory, FactoryNode);
 			}
 		}
 	}
@@ -145,17 +148,6 @@ FInterchangeResetParameters::~FInterchangeResetParameters()
 	FactoryNodeDataCache.Empty();
 }
 
-TObjectPtr<UObject> FInterchangeResetParameters::GetReferencedObjectForNode(const UInterchangeFactoryBaseNode* FactoryNode) const
-{
-	if (FactoryNodeDataCache.Contains(FactoryNode))
-	{
-		const FInterchangeResetParameters::FFactoryNodeData& FactoryNodeData = FactoryNodeDataCache[FactoryNode];
-		return Cast<UObject>(FactoryNodeData.ReferencedObjectPath.TryLoad());
-	}
-
-	return TObjectPtr<UObject>(nullptr);
-}
-
 TObjectPtr<UInterchangeFactoryBase> FInterchangeResetParameters::GetFactoryForNode(const UInterchangeFactoryBaseNode* FactoryNode) const
 {
 	if (FactoryNodeDataCache.Contains(FactoryNode))
@@ -167,11 +159,39 @@ TObjectPtr<UInterchangeFactoryBase> FInterchangeResetParameters::GetFactoryForNo
 	return TObjectPtr<UInterchangeFactoryBase>(nullptr);
 }
 
+TArray<TObjectPtr<UObject>> FInterchangeResetParameters::GetObjectInstancesForFactoryNode(const UInterchangeFactoryBaseNode* FactoryNode)
+{
+	if (FactoryNodeDataCache.Contains(FactoryNode))
+	{
+		const FInterchangeResetParameters::FFactoryNodeData& FactoryNodeData = FactoryNodeDataCache[FactoryNode];
+		if (FactoryNodeData.ObjectsToReset.Num())
+		{
+			return FactoryNodeData.ObjectsToReset;
+		}
+		else
+		{
+			return TArray<TObjectPtr<UObject>>{ Cast<UObject>(FactoryNodeData.ReferencedObjectPath.TryLoad()) };
+		}
+	}
+
+	return TArray<TObjectPtr<UObject>>();
+}
+
+void FInterchangeResetParameters::AddObjectInstanceToReset(const UInterchangeFactoryBaseNode* FactoryNode, UObject* ObjectToReset)
+{
+	FInterchangeResetParameters::FFactoryNodeData& FactoryNodeData = FactoryNodeDataCache.FindOrAdd(FactoryNode);
+	if (!FilteredNodes.Contains(FactoryNode))
+	{
+		FilteredNodes.Add(FactoryNode);
+	}
+	FactoryNodeDataCache[FactoryNode].ObjectsToReset.Add(ObjectToReset);
+}
+
 void FInterchangeResetParameters::SetupFactoryNode(const UInterchangeFactoryBaseNode* FactoryNode)
 {
-	if (!FactoryNodeDataCache.Contains(FactoryNode))
+	FInterchangeResetParameters::FFactoryNodeData& FactoryNodeData = FactoryNodeDataCache.FindOrAdd(FactoryNode);
+	if (!FactoryNodeData.Factory)
 	{
-		FInterchangeResetParameters::FFactoryNodeData& FactoryNodeData = FactoryNodeDataCache.FindOrAdd(FactoryNode);
 		UInterchangeManager& InterchangeManager = UInterchangeManager::GetInterchangeManager();
 		if (const UClass* ObjectClass = FactoryNode->GetObjectClass())
 		{

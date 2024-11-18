@@ -8,6 +8,7 @@
 #include "InterchangeImportReset.h"
 #include "InterchangeLevelFactoryNode.h"
 #include "InterchangeManager.h"
+#include "InterchangeEditorScriptLibrary.h"
 #include "InterchangeSceneImportAsset.h"
 
 #include "ContentBrowserMenuContexts.h"
@@ -44,164 +45,6 @@ UThumbnailInfo* UAssetDefinition_InterchangeSceneImportAsset::LoadThumbnailInfo(
 
 namespace MenuExtension_InterchangeSceneImportAsset
 {
-	ALevelInstance* SpawnLevelInstanceInEditor(FName AssetName)
-	{
-		FWorldContext& EditorWorldContext = GEditor->GetEditorWorldContext();
-		if (UWorld* EditorWorld = EditorWorldContext.World())
-		{
-			FActorSpawnParameters SpawnParameters;
-			SpawnParameters.Name = AssetName;
-			SpawnParameters.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
-			SpawnParameters.OverrideLevel = EditorWorld->PersistentLevel;
-			SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-
-			return EditorWorld->SpawnActor<ALevelInstance>(ALevelInstance::StaticClass(), SpawnParameters);
-		}
-
-		return nullptr;
-	}
-
-	void InitializeLevelInstance(ALevelInstance* LevelInstanceActor, UWorld* ReferencedWorld)
-	{
-		if (!LevelInstanceActor->GetRootComponent())
-		{
-			USceneComponent* RootComponent = NewObject<USceneComponent>(LevelInstanceActor, USceneComponent::GetDefaultSceneRootVariableName(), RF_Transactional);
-#if WITH_EDITORONLY_DATA
-			RootComponent->bVisualizeComponent = true;
-#endif
-			LevelInstanceActor->SetRootComponent(RootComponent);
-			LevelInstanceActor->AddInstanceComponent(RootComponent);
-		}
-
-#if WITH_EDITORONLY_DATA
-		UWorld* ParentWorld = LevelInstanceActor->GetWorld();
-
-		// Make sure newly created level asset gets scanned
-		ULevel::ScanLevelAssets(ReferencedWorld->GetPackage()->GetName());
-
-		ParentWorld->PreEditChange(nullptr);
-
-		LevelInstanceActor->SetWorldAsset(ReferencedWorld);
-		LevelInstanceActor->UpdateLevelInstanceFromWorldAsset();
-		LevelInstanceActor->LoadLevelInstance();
-
-		//Reference world must be cleanup since they are not the main world.
-		//This remove all the world managers and prevent GC issue when unloading the main world referencing this world.
-		if (ReferencedWorld->bIsWorldInitialized)
-		{
-			ReferencedWorld->CleanupWorld();
-		}
-
-		ParentWorld->PostEditChange();
-#endif
-	}
-
-
-	void ExecuteResetOneAsset(UInterchangeSceneImportAsset* Asset, const FString& FilePath)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(Interchange_SceneImportAsset_ContextMenuReset)
-		FInterchangeResetParameters ResetParameters(Asset);
-
-		const FSoftObjectPath CurrentSceneImportObjectPath(Asset);
-		const TSubclassOf<UAssetUserData> AssetUserDataClass(UInterchangeLevelAssetUserData::StaticClass());
-
-		ResetParameters.PreResetDelegates.OnNodeProcessed.BindLambda([SceneImportAsset = Asset, &CurrentSceneImportObjectPath, &AssetUserDataClass](FInterchangeResetParameters& ResetParameters, const UInterchangeFactoryBase* Factory, const UInterchangeFactoryBaseNode* FactoryNode)
-		{
-			if (const UInterchangeLevelFactoryNode* LevelFactoryNode = Cast<UInterchangeLevelFactoryNode>(FactoryNode))
-			{
-				bool bShouldCreateLevel = false;
-				LevelFactoryNode->GetCustomShouldCreateLevel(bShouldCreateLevel);
-								
-				if(bShouldCreateLevel)
-				{
-					FSoftObjectPath WorldPath;
-					if (LevelFactoryNode->GetCustomReferenceObject(WorldPath))
-					{
-						if (UWorld* ReferencedWorld = Cast<UWorld>(WorldPath.TryLoad()))
-						{
-							if (AWorldSettings* WorldSettings = ReferencedWorld->GetWorldSettings())
-							{
-								if (UInterchangeLevelAssetUserData* AssetUserData = Cast<UInterchangeLevelAssetUserData>(WorldSettings->GetAssetUserDataOfClass(AssetUserDataClass)))
-								{
-									bool bShouldCreateLevelInstance = false;
-									for (const FSoftObjectPath& SceneImportAssetPath : AssetUserData->SceneImportPaths)
-									{
-										if (SceneImportAssetPath == CurrentSceneImportObjectPath)
-										{
-											bShouldCreateLevelInstance = true;
-											break;
-										}
-									}
-
-									if (!bShouldCreateLevelInstance)
-									{
-										return;
-									}
-
-									TObjectPtr<ALevelInstance> LevelInstance = SpawnLevelInstanceInEditor(FName(ReferencedWorld->GetName()));
-									if (IsValid(LevelInstance))
-									{
-										InitializeLevelInstance(LevelInstance, ReferencedWorld);
-										if (!ResetParameters.ResetContextData->ObjectsSpawnedDuringReset.Contains(FactoryNode))
-										{
-											ResetParameters.ResetContextData->ObjectsSpawnedDuringReset.Emplace(FactoryNode, TArray<TObjectPtr<UObject>>());
-										}
-										
-										ResetParameters.ResetContextData->ObjectsSpawnedDuringReset[FactoryNode].Add(LevelInstance);
-
-										if (LevelInstance->CanEnterEdit())
-										{
-											LevelInstance->EnterEdit();
-										}
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		});
-
-		ResetParameters.PostResetDelegates.OnNodeProcessed.BindLambda([SceneImportAsset = Asset, &CurrentSceneImportObjectPath, &AssetUserDataClass](FInterchangeResetParameters& ResetParameters, const UInterchangeFactoryBase* Factory, const UInterchangeFactoryBaseNode* FactoryNode)
-			{
-				if (const UInterchangeLevelFactoryNode* LevelFactoryNode = Cast<UInterchangeLevelFactoryNode>(FactoryNode))
-				{
-					bool bShouldCreateLevel = false;
-					LevelFactoryNode->GetCustomShouldCreateLevel(bShouldCreateLevel);
-
-					if (bShouldCreateLevel)
-					{
-						if (ResetParameters.ResetContextData->ObjectsSpawnedDuringReset.Contains(FactoryNode))
-						{
-							for (TObjectPtr<UObject>& SpawnedObject : ResetParameters.ResetContextData->ObjectsSpawnedDuringReset[FactoryNode])
-							{
-								if (ALevelInstance* LevelInstance = Cast<ALevelInstance>(SpawnedObject))
-								{
-									if (LevelInstance->IsEditing())
-									{
-#if WITH_EDITOR
-										// Make sure transformation is up to date after registration as its possible LevelInstance actor can get unregistered when editing properties
-										// through Details panel. In this case the ULevelInstanceComponent might not be able to update the ALevelInstanceEditorInstanceActor transform.
-										LevelInstance->GetLevelInstanceComponent()->UpdateEditorInstanceActor();
-#endif
-										if (LevelInstance->CanExitEdit())
-										{
-											LevelInstance->ExitEdit();
-											// Clear selection in case anything gets selected after applying the changes.
-											GEditor->SelectNone(true, true);
-										}
-									}
-									LevelInstance->Destroy();
-								}
-							}
-						}
-					}
-				}
-			});
-
-		FInterchangeReset::ExecuteReset(ResetParameters);
-		GEditor->RedrawAllViewports();
-	}
 
 	void ExecuteResetScene(const FToolMenuContext& InContext)
 	{
@@ -212,7 +55,7 @@ namespace MenuExtension_InterchangeSceneImportAsset
 		{
 			if (SceneImportAsset)
 			{
-				ExecuteResetOneAsset(SceneImportAsset, SceneImportAsset->AssetImportData->GetFirstFilename());
+				UInterchangeEditorScriptLibrary::ResetSceneImportAsset(SceneImportAsset);
 			}
 		}
 	}
