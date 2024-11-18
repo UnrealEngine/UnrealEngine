@@ -702,11 +702,8 @@ TUniquePtr<FGeometryCollectionRenderData> FGeometryCollectionRenderData::Create(
 
 FGeometryCollectionRenderData::~FGeometryCollectionRenderData()
 {
-	ReleaseResources();
-
-	FRenderCommandFence Fence;
-	Fence.BeginFence();
-	Fence.Wait();
+	// We should have released any resources before now.
+	check(!bIsInitialized);
 }
 
 void FGeometryCollectionRenderData::Serialize(FArchive& Ar, UGeometryCollection& Owner)
@@ -807,14 +804,7 @@ void FGeometryCollectionRenderData::ReleaseResources()
 
 	if (bHasNaniteData)
 	{
-		if (NaniteResourcesPtr->ReleaseResources())
-		{
-			// HACK: Make sure the renderer is done processing the command, and done using NaniteResource, before we continue.
-			// This code could really use a refactor.
-			FRenderCommandFence Fence;
-			Fence.BeginFence();
-			Fence.Wait();
-		}
+		NaniteResourcesPtr->ReleaseResources();
 	}
 
 	bIsInitialized = false;

@@ -375,6 +375,7 @@ public:
 	GEOMETRYCOLLECTIONENGINE_API virtual void PreSave(FObjectPreSaveContext SaveContext) override;
 	GEOMETRYCOLLECTIONENGINE_API virtual void PostLoad() override;
 	GEOMETRYCOLLECTIONENGINE_API virtual void BeginDestroy() override;
+	GEOMETRYCOLLECTIONENGINE_API virtual bool IsReadyForFinishDestroy() override;
 	/** End UObject Interface */
 
 	GEOMETRYCOLLECTIONENGINE_API void Serialize(FArchive& Ar);
@@ -922,6 +923,9 @@ private:
 	/** Array of user data stored with the asset */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, Instanced, Category = AssetUserData)
 	TArray<TObjectPtr<UAssetUserData>> AssetUserData;
+
+	/** A fence to track render resource release before destroy. */
+	FRenderCommandFence RenderResourceReleaseFence;
 
 	float GetMassOrDensityInternal(bool& bOutIsDensity, bool bCached) const;
 };

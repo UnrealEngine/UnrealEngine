@@ -2015,6 +2015,14 @@ void UGeometryCollection::BeginDestroy()
 {
 	Super::BeginDestroy();
 	ReleaseResources();
+
+	// Render fence to ensure that we complete resource release before destroy.
+	RenderResourceReleaseFence.BeginFence();
+}
+
+bool UGeometryCollection::IsReadyForFinishDestroy()
+{
+	return Super::IsReadyForFinishDestroy() && RenderResourceReleaseFence.IsFenceComplete();
 }
 
 bool UGeometryCollection::HasMeshData() const
