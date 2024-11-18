@@ -960,18 +960,39 @@ FReply SGraphPanel::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InK
 
 FReply SGraphPanel::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if ((MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton) && (MouseEvent.IsAltDown() || MouseEvent.IsControlDown()))
+	const bool bIsControlDown = MouseEvent.IsControlDown();
+	const bool bIsAltDown = MouseEvent.IsAltDown();
+	if ((MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton) && (bIsAltDown || bIsControlDown))
 	{
 		// Intercept alt-left clicking on the hovered spline for targeted break link
 		UEdGraphPin* Pin1;
 		UEdGraphPin* Pin2;
-		if (MouseEvent.IsAltDown() && PreviousFrameSplineOverlap.GetPins(*this, Pin1, Pin2))
+		if (bIsAltDown && PreviousFrameSplineOverlap.GetPins(*this, Pin1, Pin2))
 		{
 			const UEdGraphSchema* Schema = GraphObj->GetSchema();
 			Schema->BreakSinglePinLink(Pin1, Pin2);
 		}
 		else if (SGraphPin* BestPinFromHoveredSpline = GetBestPinFromHoveredSpline())
 		{
+			if(bIsControlDown)
+			{
+				// try to disconnect just the wire (spline) that is hovered):
+				TSharedPtr<SGraphPin> BestPin = PreviousFrameSplineOverlap.GetPin1Handle().FindInGraphPanel(*this);
+				TSharedPtr<SGraphPin> OtherPin = PreviousFrameSplineOverlap.GetPin2Handle().FindInGraphPanel(*this);
+				if(BestPin && OtherPin)
+				{
+					if (BestPin.Get() != BestPinFromHoveredSpline)
+					{
+						std::swap(BestPin, OtherPin);
+					}
+					
+					return OnMouseDownDisconnectClosestPinFromWire(
+						BestPin.ToSharedRef(), 
+						OtherPin.ToSharedRef());
+				}
+			}
+
+			// fall back legacy behavior, just allow the spline to handle mouse down:
 			return BestPinFromHoveredSpline->OnPinMouseDown(MyGeometry, MouseEvent);
 		}
 	}
@@ -1607,6 +1628,17 @@ void SGraphPanel::MoveNodesToAnchorPinAtGraphPosition(TArrayView<UEdGraphNode* c
 		NodesToMoveCopy.Append(NodesToMove);
 		RegisterActiveTimer(0.f, FWidgetActiveTimerDelegate::CreateStatic(FAnchorUtils::AlignPinToPositionDelayed, SharedThis(this), PinToAnchor, DesiredPinGraphPosition, NodesToMoveCopy));
 	}
+}
+
+FReply SGraphPanel::OnMouseDownDisconnectClosestPinFromWire(TSharedRef<SGraphPin> ClosestPin, TSharedRef<SGraphPin> ConnectedPin)
+{
+	TArray<TSharedRef<SGraphPin>> PinArray;
+	PinArray.Add(ConnectedPin);
+	TSharedPtr<FDragDropOperation> DragEvent = ClosestPin->SpawnPinDragEvent(SharedThis(this), PinArray);
+	const UEdGraphSchema* Schema = GraphObj->GetSchema();
+	Schema->BreakSinglePinLink(ClosestPin->GetPinObj(), ConnectedPin->GetPinObj());
+	ClosestPin->bIsMovingLinks = true;
+	return FReply::Handled().BeginDragDrop(DragEvent.ToSharedRef());
 }
 
 void SGraphPanel::OnBeginMakingConnection(UEdGraphPin* InOriginatingPin)

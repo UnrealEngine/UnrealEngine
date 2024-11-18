@@ -428,4 +428,5 @@ protected:
 
 private:
 	TSharedPtr<SLevelOfDetailBranchNode> PinNameLODBranchNode;
+	friend class SGraphPanel;
 };

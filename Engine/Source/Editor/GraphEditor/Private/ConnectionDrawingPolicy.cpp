@@ -567,23 +567,8 @@ void FGraphSplineOverlapResult::ComputeBestPin()
 	}
 	else
 	{
-		// Both are valid, now see if one of the pins has one connection while the other has more than one
-		const int32 LinksTo1 = Pin1->LinkedTo.Num();
-		const int32 LinksTo2 = Pin2->LinkedTo.Num();
-
-		if ((LinksTo1 > 1) && (LinksTo2 == 1))
-		{
-			BestPin = Pin2;
-		}
-		else if ((LinksTo1 == 1) && (LinksTo2 > 1))
-		{
-			BestPin = Pin1;
-		}
-		else
-		{
-			// Both pins have multiple links, or both pins have one link, choose based on distance to the pins
-			BestPin = (DistanceSquaredToPin1 < DistanceSquaredToPin2) ? Pin1 : Pin2;
-		}
+		// choose based on distance to the pins
+		BestPin = (DistanceSquaredToPin1 < DistanceSquaredToPin2) ? Pin1 : Pin2;
 	}
 
 	BestPinHandle = FGraphPinHandle(BestPin);
