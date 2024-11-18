@@ -302,7 +302,7 @@ public:
 	 *
 	 * Default: False
 	 */
-	UPROPERTY(Config, EditAnywhere, Category="Processing Options|Require Configuration", meta = (ConfigRestartRequired = true))
+	UPROPERTY(Config, EditAnywhere, Category="Processing Options|Require Configuration")
 	bool bProcessController = false;
 
 	/** 
@@ -310,7 +310,7 @@ public:
 	*
 	* Default: False
 	*/
-	UPROPERTY(Config, EditAnywhere, Category="Processing Options|Require Configuration", meta = (ConfigRestartRequired = true))
+	UPROPERTY(Config, EditAnywhere, Category="Processing Options|Require Configuration")
 	bool bProcessRawInput = false;
 	
 	/**
@@ -319,7 +319,7 @@ public:
 	* 
 	* Default: True
 	*/
-	UPROPERTY(Config, EditAnywhere, Category="Processing Options|Require Configuration", meta=(EditCondition="bProcessController || bProcessRawInput", ConfigRestartRequired = true))
+	UPROPERTY(Config, EditAnywhere, Category="Processing Options|Require Configuration", meta=(EditCondition="bProcessController || bProcessRawInput"))
 	bool bSpecialDevicesRequireExplicitDeviceConfiguration = true;
 
 	/** 
@@ -330,7 +330,7 @@ public:
 	* 
 	* Default: True
 	*/
-	UPROPERTY(Config, EditAnywhere, Category="Processing Options", meta = (ConfigRestartRequired = true))
+	UPROPERTY(Config, EditAnywhere, Category="Processing Options")
 	bool bProcessGamepad = true;
 
 	/** 
@@ -341,7 +341,7 @@ public:
 	* 
 	* Default: True
 	*/
-	UPROPERTY(Config, EditAnywhere, Category="Processing Options", meta = (ConfigRestartRequired = true))
+	UPROPERTY(Config, EditAnywhere, Category="Processing Options")
 	bool bProcessKeyboard = true;
 
 	/** 
@@ -352,7 +352,7 @@ public:
 	* 
 	* Default: True
 	*/
-	UPROPERTY(Config, EditAnywhere, Category="Processing Options", meta = (ConfigRestartRequired = true))
+	UPROPERTY(Config, EditAnywhere, Category="Processing Options")
 	bool bProcessMouse = true;
 
 	/**
@@ -366,7 +366,7 @@ public:
 	 * 
 	 * Default: False
 	 */
-	UPROPERTY(EditAnywhere, Config, Category = "Processing Options|Require Configuration", meta=(ConfigRestartRequired = true, DisplayName="Process Racing Wheel (Experimental)"))
+	UPROPERTY(EditAnywhere, Config, Category = "Processing Options|Require Configuration", meta=(DisplayName="Process Racing Wheel (Experimental)"))
 	bool bProcessRacingWheel = false;
 
 	/** The default racing wheel deadzone */
@@ -387,7 +387,7 @@ public:
 	* 
 	* Default: False
 	*/
-	UPROPERTY(EditAnywhere, Config, Category = "Processing Options", meta=(ConfigRestartRequired = true, DisplayName="Process Arcade Sticks (Experimental)"))
+	UPROPERTY(EditAnywhere, Config, Category = "Processing Options", meta=(DisplayName="Process Arcade Sticks (Experimental)"))
 	bool bProcessArcadeStick = false;
 
 	/**
@@ -397,7 +397,7 @@ public:
 	 *
 	 * Default: False
 	 */
-	UPROPERTY(EditAnywhere, Config, Category = "Processing Options", meta=(ConfigRestartRequired = true, DisplayName="Process Flight Sticks (Experimental)"))
+	UPROPERTY(EditAnywhere, Config, Category = "Processing Options", meta=(DisplayName="Process Flight Sticks (Experimental)"))
 	bool bProcessFlightStick = false;
 
 	/** The default value of any flight stick deadzone values. */
@@ -495,9 +495,9 @@ public:
 
 #if WITH_EDITOR
 public:
-	DECLARE_DELEGATE_OneParam(FGameInputSettingChanged, FName);
+
 	/** A delegate that is called on PostEditChangeProperty with the name of the property that has changed. */
-	FGameInputSettingChanged OnInputSettingChanged;
+	TMulticastDelegate<void()> OnInputSettingChanged;
 	
 	/**
 	 * Returns all known uint32 options for controller button configurations.

@@ -69,6 +69,22 @@ void FGameInputDeviceContainer::InitalizeDeviceProcessors()
 	InitalizeDeviceProcessors_Impl();
 }
 
+void FGameInputDeviceContainer::RecreateDeviceProcessors(const GameInputKind InAllowedGameInputKinds)
+{
+	UE_CLOG(AllowedGameInputKinds != InAllowedGameInputKinds,
+		LogGameInput, Log, TEXT("[%hs] Recreating device processors with new allowance. Changing from %s to %s"),
+		__func__, *UE::GameInput::LexToString(AllowedGameInputKinds), *UE::GameInput::LexToString(InAllowedGameInputKinds));
+	
+	AllowedGameInputKinds = InAllowedGameInputKinds;
+
+	// Tear down the old input processors
+	ClearInputState(nullptr);
+	Processors.Empty();
+
+	// Create them again with the new allowed input kinds
+	InitalizeDeviceProcessors();
+}
+
 void FGameInputDeviceContainer::InitalizeDeviceProcessors_Impl()
 {
 	if (!Device)

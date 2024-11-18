@@ -13,12 +13,16 @@
 FGameInputWindowsInputDevice::FGameInputWindowsInputDevice(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler, IGameInput* InGameInput)
 	: IGameInputDeviceInterface(InMessageHandler, InGameInput)
 {
-	
+#if WITH_EDITOR
+	SetupEditorSettingListener();
+#endif
 }
 
 FGameInputWindowsInputDevice::~FGameInputWindowsInputDevice()
 {
-	
+#if WITH_EDITOR
+	CleanupEditorSettingListener();
+#endif
 }
 
 GameInputKind FGameInputWindowsInputDevice::GetCurrentGameInputKindSupport() const
@@ -154,5 +158,53 @@ FGameInputDeviceContainer* FGameInputWindowsInputDevice::CreateDeviceData(IGameI
 
 	return Container.Get();
 }
+
+#if WITH_EDITOR
+
+void FGameInputWindowsInputDevice::SetupEditorSettingListener()
+{
+	UGameInputDeveloperSettings* Settings = GetMutableDefault<UGameInputDeveloperSettings>();
+	if (!Settings)
+	{
+		return;
+	}
+
+	EditorSettingChangedDelegate = Settings->OnInputSettingChanged.AddRaw(this, &FGameInputWindowsInputDevice::HandleEditorSettingChanged);	
+}
+
+void FGameInputWindowsInputDevice::CleanupEditorSettingListener()
+{
+	if (!EditorSettingChangedDelegate.IsValid())
+	{
+		return;
+	}
+
+	UGameInputDeveloperSettings* Settings = GetMutableDefault<UGameInputDeveloperSettings>();
+	if (!Settings)
+	{
+		return;
+	}
+	
+	Settings->OnInputSettingChanged.Remove(EditorSettingChangedDelegate);
+}
+
+void FGameInputWindowsInputDevice::HandleEditorSettingChanged()
+{
+	for (TSharedPtr<FGameInputDeviceContainer> Device : DeviceData)
+	{
+		// Recreate the device processors for every device
+		Device->RecreateDeviceProcessors(GetCurrentGameInputKindSupport());
+
+		// If this device previously had an invalid DeviceId because it had no processors, but now it does,
+		// then we need to assign a FInputDeviceId because it can now process input
+		// We will never change a device id to be invalid though, because that could cause weirdness where Slate
+		// is expecting input events from a device which no longer exists.
+		if (!Device->GetDeviceId().IsValid() && Device->GetNumberOfProcessors() > 0)
+		{
+			Device->SetInputDeviceId(IPlatformInputDeviceMapper::Get().AllocateNewInputDeviceId());
+		}
+	}
+}
+#endif	// WITH_EDITOR
 
 #endif	//#if GAME_INPUT_SUPPORT

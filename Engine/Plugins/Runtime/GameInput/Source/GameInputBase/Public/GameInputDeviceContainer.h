@@ -31,6 +31,12 @@ public:
 	/** Create any device processors necessary for this Game Input device to process input and send input events */
 	void InitalizeDeviceProcessors();
 
+	/**
+	 * Clears the state of any device processors and destroyies them. Empties the processors array.
+	 * Sets the allowed input kind to the new given input kinds
+	 */
+	void RecreateDeviceProcessors(const GameInputKind InAllowedGameInputKinds);
+
 	/** Set the message handler that this Device Container should send events through. */
 	void SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler);
 	
