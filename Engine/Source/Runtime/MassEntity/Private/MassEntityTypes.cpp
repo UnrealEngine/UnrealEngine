@@ -16,6 +16,83 @@ DEFINE_TYPEBITSET(FMassConstSharedFragmentBitSet);
 DEFINE_TYPEBITSET(FMassExternalSubsystemBitSet);
 
 //-----------------------------------------------------------------------------
+// FMassArchetypeCompositionDescriptor
+//-----------------------------------------------------------------------------
+uint32 FMassArchetypeCompositionDescriptor::CalculateHash(const FMassFragmentBitSet& InFragments, const FMassTagBitSet& InTags
+	, const FMassChunkFragmentBitSet& InChunkFragments, const FMassSharedFragmentBitSet& InSharedFragmentBitSet
+	, const FMassConstSharedFragmentBitSet& InConstSharedFragmentBitSet)
+{
+	const uint32 FragmentsHash = GetTypeHash(InFragments);
+	const uint32 TagsHash = GetTypeHash(InTags);
+	const uint32 ChunkFragmentsHash = GetTypeHash(InChunkFragments);
+	const uint32 SharedFragmentsHash = GetTypeHash(InSharedFragmentBitSet);
+	const uint32 ConstSharedFragmentsHash = GetTypeHash(InConstSharedFragmentBitSet);
+
+	return HashCombine(
+			HashCombine(FragmentsHash, TagsHash)
+			, HashCombine(
+				HashCombine(ChunkFragmentsHash, SharedFragmentsHash)
+				, ConstSharedFragmentsHash));
+}
+
+int32 FMassArchetypeCompositionDescriptor::CountStoredTypes() const
+{
+	return Fragments.CountStoredTypes()
+		+ Tags.CountStoredTypes()
+		+ ChunkFragments.CountStoredTypes()
+		+ SharedFragments.CountStoredTypes()
+		+ ConstSharedFragments.CountStoredTypes();
+}
+
+void FMassArchetypeCompositionDescriptor::DebugOutputDescription(FOutputDevice& Ar) const
+{
+#if WITH_MASSENTITY_DEBUG 
+	if (Fragments.IsEmpty()
+		&& Tags.IsEmpty()
+		&& ChunkFragments.IsEmpty())
+	{
+		Ar.Logf(TEXT("Empty"));
+		return;
+	}
+
+	const bool bAutoLineEnd = Ar.GetAutoEmitLineTerminator();
+	Ar.SetAutoEmitLineTerminator(false);
+
+	if (!Fragments.IsEmpty())
+	{
+		Ar.Logf(TEXT("Fragments:\n"));
+		Fragments.DebugGetStringDesc(Ar);
+	}
+
+	if (!Tags.IsEmpty())
+	{
+		Ar.Logf(TEXT("Tags:\n"));
+		Tags.DebugGetStringDesc(Ar);
+	}
+
+	if (!ChunkFragments.IsEmpty())
+	{
+		Ar.Logf(TEXT("ChunkFragments:\n"));
+		ChunkFragments.DebugGetStringDesc(Ar);
+	}
+
+	if (!SharedFragments.IsEmpty())
+	{
+		Ar.Logf(TEXT("SharedFragments:\n"));
+		SharedFragments.DebugGetStringDesc(Ar);
+	}
+
+	if (!ConstSharedFragments.IsEmpty())
+	{
+		Ar.Logf(TEXT("ConstSharedFragments:\n"));
+		ConstSharedFragments.DebugGetStringDesc(Ar);
+	}
+
+	Ar.SetAutoEmitLineTerminator(bAutoLineEnd);
+#endif // WITH_MASSENTITY_DEBUG
+}
+
+//-----------------------------------------------------------------------------
 // FMassArchetypeSharedFragmentValues
 //-----------------------------------------------------------------------------
 FConstSharedStruct FMassArchetypeSharedFragmentValues::AddConstSharedFragment(const FConstSharedStruct& Fragment)
