@@ -277,9 +277,6 @@ namespace UnrealBuildTool
 			GlobalCompileEnvironment.RootPaths.bUseVfs = Target.bCompilerVFS;
 			GlobalLinkEnvironment.RootPaths.bUseVfs = Target.bCompilerVFS;
 
-			GlobalCompileEnvironment.RootPaths[CppRootPathFolder.Engine] = Unreal.EngineDirectory;
-			GlobalLinkEnvironment.RootPaths[CppRootPathFolder.Engine] = Unreal.EngineDirectory;
-
 			GlobalCompileEnvironment.RootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
 			GlobalLinkEnvironment.RootPaths[CppRootPathFolder.Root] = Unreal.RootDirectory;
 		}

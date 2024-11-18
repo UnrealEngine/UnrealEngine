@@ -869,7 +869,7 @@ namespace UnrealBuildTool
 					BinaryDependencies.Add(Binary);
 				}
 
-				RootPaths.SetExtraRootPath(Rules.ExtraRootPath, Logger);
+				RootPaths.AddExtraPath(Rules.ExtraRootPath);
 
 				// If this module belongs to a static library that we are not currently building, recursively add the link environment settings for all of its dependencies too.
 				// Keep doing this until we reach a module that is not part of a static library (or external module, since they have no associated binary).
@@ -967,7 +967,7 @@ namespace UnrealBuildTool
 				ModuleCompileEnvironment.RootPaths[CppRootPathFolder.Project] = Target.ProjectFile.Directory;
 			}
 
-			ModuleCompileEnvironment.RootPaths.SetExtraRootPath(Rules.ExtraRootPath, Logger);
+			ModuleCompileEnvironment.RootPaths.AddExtraPath(Rules.ExtraRootPath);
 
 			// Generate type libraries for Windows
 			foreach (ModuleRules.TypeLibrary TypeLibrary in Rules.TypeLibraries)

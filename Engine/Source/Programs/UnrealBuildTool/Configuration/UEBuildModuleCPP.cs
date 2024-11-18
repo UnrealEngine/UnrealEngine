@@ -358,34 +358,6 @@ namespace UnrealBuildTool
 			base.AddModuleToCompileEnvironment(SourceModule, SourceBinary, IncludePaths, SystemIncludePaths, ModuleInterfacePaths, Definitions, AdditionalFrameworks, AdditionalPrerequisites, bLegacyPublicIncludePaths, bLegacyParentIncludePaths);
 		}
 
-		private FileItem CreateVfsOverlayFile(CppCompileEnvironment compileEnvironment, DirectoryReference outputDir, string fileName, IActionGraphBuilder graph, bool allowAsync = true)
-		{
-			FileItem OverlayFile = FileItem.GetItemByFileReference(FileReference.Combine(outputDir, fileName));
-
-			List<Dictionary<string, object>> jsonRoots = new();
-			foreach (KeyValuePair<CppRootPathFolder, DirectoryReference> item in compileEnvironment.RootPaths)
-			{
-				jsonRoots.Add(new()
-				{
-					["name"] = item.Key.AsVfsString(),
-					["type"] = "directory-remap",
-					["external-contents"] = item.Value.FullName
-				});
-			}
-
-			Dictionary<string, object> json = new()
-			{
-				["version"] = 0,
-				["use-external-names"] = false,
-				["roots"] = jsonRoots
-			};
-
-			JsonSerializerOptions options = new() { WriteIndented = true };
-			string jsonStr = JsonSerializer.Serialize(json, options);
-			graph.CreateIntermediateTextFile(OverlayFile, jsonStr, allowAsync);
-			return OverlayFile;
-		}
-
 		// UEBuildModule interface.
 		public override List<FileItem> Compile(ReadOnlyTargetRules Target, UEToolChain ToolChain, CppCompileEnvironment BinaryCompileEnvironment, ISourceFileWorkingSet WorkingSet, IActionGraphBuilder Graph, ILogger Logger)
 		{
@@ -2471,7 +2443,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			Result.RootPaths.SetExtraRootPath(Rules.ExtraRootPath, Logger);
+			Result.RootPaths.AddExtraPath(Rules.ExtraRootPath);
 
 			// Project root path should only be added if the module needs it, to prevent violating shared environment actions
 			if (Target.ProjectFile != null && (!Result.bUseSharedBuildEnvironment || Result.AllIncludePath.Any(x => x.IsUnderDirectory(Target.ProjectFile.Directory))))
@@ -2533,14 +2505,7 @@ namespace UnrealBuildTool
 				CompileEnvironment.RootPaths[CppRootPathFolder.Project] = Target.ProjectFile.Directory;
 			}
 
-			if (Rules.ExtraRootPath != null)
-			{
-				DirectoryReference? ExtraRootPath = DirectoryReference.FromString(Rules.ExtraRootPath);
-				if (ExtraRootPath != null)
-				{
-					CompileEnvironment.RootPaths[CppRootPathFolder.Extra] = ExtraRootPath;
-				}
-			}
+			CompileEnvironment.RootPaths.AddExtraPath(Rules.ExtraRootPath);
 
 			// Now set up the compile environment for the modules in the original order that we encountered them
 			foreach (UEBuildModule Module in ModuleToIncludePathsOnlyFlag.Keys)

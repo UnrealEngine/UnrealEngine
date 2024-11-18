@@ -579,10 +579,7 @@ namespace UnrealBuildTool
 
 			if (Object.TryGetObjectArrayField("RootPaths", out JsonObject[]? RootPaths))
 			{
-				foreach (JsonObject Root in RootPaths)
-				{
-					Action.RootPaths[Root.GetEnumField<CppRootPathFolder>("Root")] = DirectoryReference.FromString(Root.GetStringField("Path"))!;
-				}
+				Action.RootPaths.Read(RootPaths);
 			}
 
 			if (Object.TryGetStringField("DependencyListFile", out string? DependencyListFile))
@@ -687,13 +684,7 @@ namespace UnrealBuildTool
 			Writer.WriteArrayEnd();
 
 			Writer.WriteArrayStart("RootPaths");
-			foreach (KeyValuePair<CppRootPathFolder, DirectoryReference> RootPath in Action.RootPaths)
-			{
-				Writer.WriteObjectStart();
-				Writer.WriteEnumValue("Root", RootPath.Key);
-				Writer.WriteValue("Path", RootPath.Value.FullName);
-				Writer.WriteObjectEnd();
-			}
+			Action.RootPaths.Write(Writer);
 			Writer.WriteArrayEnd();
 
 			if (Action.DependencyListFile != null)

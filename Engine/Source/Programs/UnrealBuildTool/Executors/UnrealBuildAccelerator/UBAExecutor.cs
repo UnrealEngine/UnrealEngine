@@ -690,9 +690,9 @@ namespace UnrealBuildTool
 				// And since pch contains absolute paths we unfortunately can't share cache data between machines that have different paths
 				if (action.ArtifactMode.HasFlag(ArtifactMode.AbsolutePath))
 				{
-					foreach (KeyValuePair<CppRootPathFolder, DirectoryReference> kv in action.RootPaths)
+					foreach ((DirectoryReference vfs, DirectoryReference local) kv in action.RootPaths)
 					{
-						hasher.Update(System.Text.Encoding.UTF8.GetBytes(kv.Value.FullName));
+						hasher.Update(System.Text.Encoding.UTF8.GetBytes(kv.local.FullName));
 					}
 				}
 
@@ -703,9 +703,9 @@ namespace UnrealBuildTool
 		IRootPaths GetActionRootPaths(LinkedAction action)
 		{
 			IRootPaths rootPaths = IRootPaths.Create(_ubaLogger!);
-			foreach (KeyValuePair<CppRootPathFolder, DirectoryReference> kv in action.RootPaths)
+			foreach ((DirectoryReference vfs, DirectoryReference local) kv in action.RootPaths)
 			{
-				rootPaths.RegisterRoot(kv.Value.FullName, true);
+				rootPaths.RegisterRoot(kv.local.FullName, true);
 			}
 
 			DirectoryReference? autoSdkDir;
@@ -731,8 +731,8 @@ namespace UnrealBuildTool
 				foreach (var kv in action.RootPaths)
 				{
 					writer.Write((byte)0);// kv.Key);
-					writer.Write(kv.Key.AsVfsPath().FullName);
-					writer.Write(kv.Value.FullName);
+					writer.Write(kv.vfs.FullName);
+					writer.Write(kv.local.FullName);
 				}
 			}
 			return _session!.RegisterRoots(outputsMemory.GetBuffer(), (uint)outputsMemory.Position);

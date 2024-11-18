@@ -29,7 +29,7 @@ public class SwarmInterface : ModuleRules
 				throw new BuildException("Could not find NetFxSDK install dir; this will prevent SwarmInterface from installing.  Install a version of .NET Framework SDK at 4.6.0 or higher.");
 			}
 
-			ExtraRootPath = NetFxSdkDir;
+			ExtraRootPath = ("NetFxSdk", NetFxSdkDir);
 
 			string ArchFolder = Target.WindowsPlatform.Architecture.WindowsLibDir;
 

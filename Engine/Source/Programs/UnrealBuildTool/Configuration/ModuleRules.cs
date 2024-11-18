@@ -1446,8 +1446,10 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// Module can provide ExtraRootPath. This will be part of the rootpaths table and is needed if module is using paths outside normal environment
+		/// Id should be the same for all extra roots with the same path otherwise we can end up with cache misses that could be cache hits
+		/// Make sure path is as long as possible. I.e, don't use "Program Files" as root path but rather "Program Files/MyProgram"
 		/// </summary>
-		public string? ExtraRootPath { get; set; }
+		public (string id, string path)? ExtraRootPath { get; set; }
 
 		/// <summary>
 		/// If this module has associated Verse code, this is the Verse root path of it

@@ -15,11 +15,11 @@ namespace UnrealBuildTool.Rules
 				Target.WindowsPlatform.Compiler != WindowsCompiler.Clang &&
 				Target.StaticAnalyzer != StaticAnalyzer.PVSStudio)
 			{
-				string CommonProgramFiles = Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles);
-				string MsAdo15 = Path.Combine(CommonProgramFiles, "System", "ADO", "msado15.dll");
+				string AdoFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles), "System", "ADO");
+				string MsAdo15 = Path.Combine(AdoFolder, "msado15.dll");
 				TypeLibraries.Add(new TypeLibrary(MsAdo15, "rename(\"EOF\", \"ADOEOF\")", "msado15.tlh", "msado15.tli"));
 
-				ExtraRootPath = CommonProgramFiles;
+				ExtraRootPath = ("ADO", AdoFolder);
 			}
 
 			PublicDependencyModuleNames.AddRange(
