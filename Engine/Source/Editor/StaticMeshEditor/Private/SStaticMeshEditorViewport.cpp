@@ -1028,6 +1028,8 @@ TSharedPtr<SWidget> SStaticMeshEditorViewport::BuildViewportToolbar()
 				UE::UnrealEd::CreateViewportToolbarDefaultContext(SharedThis(this));
 
 			ContextObject->bShowCoordinateSystemControls = false;
+			ContextObject->bShowGridToggleInPreviewSceneSettings = true;
+			ContextObject->ExcludedShowMenuFlags.AddUnique(FEngineShowFlags::SF_Grid);
 
 			ViewportToolbarContext.AddObject(ContextObject);
 		}

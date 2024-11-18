@@ -209,6 +209,7 @@ TSharedRef<SWidget> UE::StaticMeshEditor::GenerateShowMenuWidget(const TSharedPt
 			FNewToolMenuDelegate::CreateLambda(
 				[](UToolMenu* InMenu)
 				{
+					constexpr bool bShowGridToggle = true;
 					FillShowSubmenu(InMenu);
 				}
 			)
@@ -259,7 +260,13 @@ void UE::StaticMeshEditor::FillShowSubmenu(UToolMenu* InMenu)
 			MeshComponentsSection.AddSeparator(NAME_None);
 
 			MeshComponentsSection.AddMenuEntry(Commands.SetShowPivot);
-			MeshComponentsSection.AddMenuEntry(Commands.SetShowGrid);
+
+			bool bShowGridToggle = !EditorViewportContext->ExcludedShowMenuFlags.Contains(FEngineShowFlags::SF_Grid);
+			if (bShowGridToggle)
+			{
+				MeshComponentsSection.AddMenuEntry(Commands.SetShowGrid);
+			}
+
 			MeshComponentsSection.AddMenuEntry(Commands.SetShowBounds);
 			MeshComponentsSection.AddMenuEntry(Commands.SetShowSimpleCollision);
 			MeshComponentsSection.AddMenuEntry(Commands.SetShowComplexCollision);
