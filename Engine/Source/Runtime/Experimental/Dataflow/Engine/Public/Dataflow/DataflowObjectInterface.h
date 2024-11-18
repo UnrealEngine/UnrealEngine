@@ -27,7 +27,7 @@ namespace UE::Dataflow
 
 		int32 GetKeys(TSet<FContextCacheKey>& InKeys) const { return Base::GetKeys(InKeys); }
 
-		TUniquePtr<FContextCacheElementBase>* GetBaseData(FContextCacheKey Key) { return Base::GetDataImpl(Key); }
+		const TUniquePtr<FContextCacheElementBase>* GetBaseData(FContextCacheKey Key) const { return Base::GetDataImpl(Key); }
 
 		virtual void Serialize(FArchive& Ar) { Base::Serialize(Ar); }
 

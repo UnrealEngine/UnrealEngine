@@ -4,12 +4,13 @@
 
 #include "ChaosLog.h"
 #include "CoreMinimal.h"
+#include "Dataflow/DataflowAnyType.h"
 #include "Dataflow/DataflowConnection.h"
 #include "Dataflow/DataflowInputOutput.h"
 #include "Dataflow/DataflowNodeParameters.h"
-#include "Dataflow/DataflowAnyType.h"
-#include "UObject/StructOnScope.h"
 #include "Dataflow/DataflowSettings.h"
+#include "StructUtils/PropertyBag.h"
+#include "UObject/StructOnScope.h"
 
 #include "DataflowNode.generated.h"
 
@@ -74,7 +75,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual ~FDataflowNode() { ClearInputs(); ClearOutputs(); }
 	// Warning: FDataflowNodes aren't actually safe to copy/move yet. These are here to disable deprecation warnings from the implicit operators that were getting created anyways.
 	// (Deleting the operators would require tagging all derived classes since this is a USTRUCT, so also not doing that here).
-	FDataflowNode& operator=(const FDataflowNode&) = default;
+	FDataflowNode& operator=(const FDataflowNode& Other)
+	{
+		checkNoEntry();
+		return *this;
+	}
 
 	FGuid GetGuid() const { return Guid; }
 	FName GetName() const { return Name; }
@@ -321,6 +326,21 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// Evaluation
 	//
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput*) const { ensure(false); }
+
+	/** Freeze the node's outputs. */
+	DATAFLOWCORE_API void Freeze(UE::Dataflow::FContext& Context);
+	/** Unfreeze the node's outputs. */
+	DATAFLOWCORE_API void Unfreeze(UE::Dataflow::FContext& Context);
+	/** Return whether the node is frozen. */
+	bool IsFrozen() const
+	{
+		return bIsFrozen;
+	}
+	/** Return the frozen output property bag. */
+	const FInstancedPropertyBag& GetFrozenFroperties() const
+	{
+		return FrozenProperties;
+	}
 
 	/**
 	*   GetValue(...)
@@ -659,6 +679,12 @@ private:
 	TMap<UE::Dataflow::FConnectionKey, FDataflowInput*> ExpandedInputs;
 	TMap<uint32, const FArrayProperty*> InputArrayProperties; // Used to calculate ContainerElementOffsets
 
+	UPROPERTY()
+	FInstancedPropertyBag FrozenProperties;  // Property bag for frozen outputs
+
+	UPROPERTY()
+	bool bIsFrozen = false;
+
 protected:
 	bool bPauseInvalidations = false;
 	UE::Dataflow::FTimestamp PausedModifiedTimestamp = UE::Dataflow::FTimestamp::Invalid; // When unpausing invalidations, Invalidate will be called with this timestamp.
@@ -733,8 +759,7 @@ public:																				\
 	   return new FStructOnScope(TYPE::StaticStruct(), (uint8*)this);}				\
 	virtual void SerializeInternal(FArchive& Ar) override {							\
 		UScriptStruct* const Struct = TYPE::StaticStruct();							\
-		Struct->SerializeTaggedProperties(Ar, (uint8*)this,							\
-		Struct, nullptr);															\
+		Struct->SerializeTaggedProperties(Ar, (uint8*)this, Struct, nullptr);		\
 		Serialize(Ar);																\
 		PostSerialize(Ar);}															\
 	virtual FName GetDisplayName() const override { return TYPE::StaticDisplay(); }	\

@@ -55,6 +55,8 @@ public:
 	 static void UpdateToolCommandBinding(UInteractiveTool* Tool, TSharedPtr<FUICommandList> UICommandList, bool bUnbind = false);
 	
 	TSharedPtr<FUICommandInfo> EvaluateNode;
+	TSharedPtr<FUICommandInfo> FreezeNodes;
+	TSharedPtr<FUICommandInfo> UnfreezeNodes;
 	TSharedPtr<FUICommandInfo> CreateComment;
 	TSharedPtr<FUICommandInfo> ToggleEnabledState;
 	TSharedPtr<FUICommandInfo> ToggleObjectSelection;
@@ -127,6 +129,16 @@ public:
 	*  DeleteNodes
 	*/
 	static void DeleteNodes(UDataflow* Graph, const FGraphPanelSelectionSet& SelectedNodes);
+
+	/*
+	*  FreezeNodes
+	*/
+	static void FreezeNodes(UE::Dataflow::FContext& Context, const FGraphPanelSelectionSet& SelectedNodes);
+
+	/*
+	*  UnfreezeNodes
+	*/
+	static void UnfreezeNodes(UE::Dataflow::FContext& Context, const FGraphPanelSelectionSet& SelectedNodes);
 
 	/*
 	* OnNodeVerifyTitleCommit

@@ -538,6 +538,9 @@ struct FFortniteMainBranchObjectVersion
 		// Added support for the GyroscopicTorque flag in CVD
 		GyroscopicTorquesSupportInChaosVisualDebugger,
 
+		// Added managed array property serialization
+		AddManagedArrayCollectionPropertySerialization,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

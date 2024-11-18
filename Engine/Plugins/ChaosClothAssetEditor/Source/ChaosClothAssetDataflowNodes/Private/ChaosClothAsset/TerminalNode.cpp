@@ -330,7 +330,10 @@ void FChaosClothAssetTerminalNode_v2::PostSerialize(const FArchive& Ar)
 
 	if (Ar.IsLoading())
 	{
-		check(CollectionLods.Num() >= NumInitialCollectionLods);
+		if (CollectionLods.Num() < NumInitialCollectionLods)
+		{
+			CollectionLods.SetNum(NumInitialCollectionLods);  // In case the FManagedArrayCollection wasn't serialized with the node (pre the WithSerializer trait)
+		}
 		for (int32 Index = 0; Index < NumInitialCollectionLods; ++Index)
 		{
 			check(FindInput(GetConnectionReference(Index)));

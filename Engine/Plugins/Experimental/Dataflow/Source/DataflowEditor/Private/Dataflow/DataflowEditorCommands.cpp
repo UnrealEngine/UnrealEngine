@@ -57,6 +57,8 @@ void FDataflowEditorCommandsImpl::RegisterCommands()
 	TBaseCharacterFXEditorCommands::RegisterCommands();
 	
 	UI_COMMAND(EvaluateNode, "Evaluate", "Trigger an evaluation of the selected node.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(FreezeNodes, "FreezeNodes", "Freeze the evaluation of the selected nodes.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(UnfreezeNodes, "UnfreezeNodes", "Unfreeze the evaluation of the selected nodes.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(CreateComment, "CreateComment", "Create a Comment node.", EUserInterfaceActionType::None, FInputChord());
 	UI_COMMAND(ToggleEnabledState, "ToggleEnabledState", "Toggle node between Enabled/Disabled state.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ToggleObjectSelection, "ToggleObjectSelection", "Enable object selection in editor.", EUserInterfaceActionType::ToggleButton, FInputChord());
@@ -332,18 +334,22 @@ void FDataflowEditorCommands::OnPropertyValueChanged(UDataflow* OutDataflow, TSh
 				{
 					if (TSharedPtr<FDataflowNode> DataflowNode = Node->GetDataflowNode())
 					{
+						// Active state update
+						if (InPropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FDataflowNode, bActive))
+						{
+							// Reflect the active state on the drawing of the node
+							if (DataflowNode->bActive != Node->IsNodeEnabled())
+							{
+								Node->SetEnabledState(DataflowNode->bActive ? ENodeEnabledState::Enabled : ENodeEnabledState::Disabled);
+							}
+						}
+						// Invalidate the node and reset the editor timestamp
 						DataflowNode->Invalidate();
 						OutLastNodeTimestamp = UE::Dataflow::FTimestamp::Invalid;
 
 						if (Context.IsValid())
 						{
 							DataflowNode->OnPropertyChanged(*Context, InPropertyChangedEvent);
-						}
-
-						// Reflect the active state on the drawing of the node
-						if (DataflowNode->bActive != Node->IsNodeEnabled())
-						{
-							Node->SetEnabledState(DataflowNode->bActive ? ENodeEnabledState::Enabled : ENodeEnabledState::Disabled);
 						}
 					}
 				}
@@ -355,13 +361,47 @@ void FDataflowEditorCommands::OnPropertyValueChanged(UDataflow* OutDataflow, TSh
 	}
 }
 
+void FDataflowEditorCommands::FreezeNodes(UE::Dataflow::FContext& Context, const FGraphPanelSelectionSet& SelectedNodes)
+{
+	for (UObject* const SelectedNode : SelectedNodes)
+	{
+		if (UDataflowEdNode* const Node = Cast<UDataflowEdNode>(SelectedNode))
+		{
+			if (const TSharedPtr<FDataflowNode> DataflowNode = Node->GetDataflowNode())
+			{
+				if (!DataflowNode->IsFrozen())
+				{
+					DataflowNode->Freeze(Context);
+				}
+			}
+		}
+	}
+}
+
+void FDataflowEditorCommands::UnfreezeNodes(UE::Dataflow::FContext& Context, const FGraphPanelSelectionSet& SelectedNodes)
+{
+	for (UObject* const SelectedNode : SelectedNodes)
+	{
+		if (UDataflowEdNode* const Node = Cast<UDataflowEdNode>(SelectedNode))
+		{
+			if (const TSharedPtr<FDataflowNode> DataflowNode = Node->GetDataflowNode())
+			{
+				if (DataflowNode->IsFrozen())
+				{
+					DataflowNode->Unfreeze(Context);
+				}
+			}
+		}
+	}
+}
+
 void FDataflowEditorCommands::DeleteNodes(UDataflow* Graph, const FGraphPanelSelectionSet& SelectedNodes)
 {
 	if (ensureMsgf(Graph != nullptr, TEXT("Warning : Failed to find valid graph.")))
 	{
 		for (UObject* Node : SelectedNodes)
 		{
-			if (UDataflowEdNode* EdNode = dynamic_cast<UDataflowEdNode*>(Node))
+			if (UDataflowEdNode* EdNode = Cast<UDataflowEdNode>(Node))
 			{
 				if (const TSharedPtr<UE::Dataflow::FGraph> DataflowGraph = EdNode->GetDataflowGraph())
 				{
@@ -372,7 +412,7 @@ void FDataflowEditorCommands::DeleteNodes(UDataflow* Graph, const FGraphPanelSel
 					}
 				}
 			}
-			else if (UEdGraphNode_Comment* CommentNode = dynamic_cast<UEdGraphNode_Comment*>(Node))
+			else if (UEdGraphNode_Comment* CommentNode = Cast<UEdGraphNode_Comment>(Node))
 			{
 				Graph->RemoveNode(CommentNode);
 			}

@@ -17,6 +17,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Images/SImage.h"
 #include "Editor/Transactor.h"
 #include "GraphEditorSettings.h"
 
@@ -86,14 +87,12 @@ void SDataflowEdNode::Construct(const FArguments& InArgs, UDataflowEdNode* InNod
 				}
 				return ECheckBoxState::Unchecked;
 			})
-		.OnCheckStateChanged_Lambda([&](const ECheckBoxState NewState)
+		.OnCheckStateChanged_Lambda([this](const ECheckBoxState NewState)
 			{
 				if (DataflowGraphNode)
 				{
-					if (NewState == ECheckBoxState::Checked)
-						DataflowGraphNode->SetShouldWireframeRenderNode(true);
-					else
-						DataflowGraphNode->SetShouldWireframeRenderNode(false);
+					const bool bShouldWireframeRenderNode = (NewState == ECheckBoxState::Checked);
+					DataflowGraphNode->SetShouldWireframeRenderNode(bShouldWireframeRenderNode);
 				}
 			})
 		.IsEnabled_Lambda([this]()->bool
@@ -105,6 +104,23 @@ void SDataflowEdNode::Construct(const FArguments& InArgs, UDataflowEdNode* InNod
 				return false;
 			});
 
+	//
+	// Freeze
+	//
+	FreezeImageWidget = SNew(SImage)
+		.Image(FAppStyle::GetBrush("Icons.Lock"))
+		.DesiredSizeOverride(FVector2D(24.f, 24.f))
+		.Visibility_Lambda([this]()->EVisibility
+			{
+				if (DataflowGraphNode && DataflowGraphNode->GetDataflowNode())
+				{
+					if (DataflowGraphNode->GetDataflowNode()->IsFrozen())
+					{
+						return EVisibility::Visible;
+					}
+				}
+				return EVisibility::Collapsed;
+			});
 
 	//
 	//  Cached
@@ -176,19 +192,49 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return SGraphNode::CreatePinWidget(Pin);
 }
 
+TSharedRef<SWidget> SDataflowEdNode::CreateTitleRightWidget()
+{
+	// Reserve space for the overlay
+	float RightMargin = 0.f;
+	if (DataflowGraphNode && DataflowGraphNode->GetDataflowNode())
+	{
+		if (DataflowInterface->NodesHaveToggleWidget() && DataflowGraphNode->GetDataflowNode()->GetRenderParameters().Num())
+		{
+			RightMargin += 20.f;
+		}
+	}
+	return SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Fill)
+		.Padding(FMargin(0.f, 0.f, RightMargin, 0.f));
+}
+
 TArray<FOverlayWidgetInfo> SDataflowEdNode::GetOverlayWidgets(bool bSelected, const FVector2D& WidgetSize) const
 {
 	TArray<FOverlayWidgetInfo> Widgets = SGraphNode::GetOverlayWidgets(bSelected, WidgetSize);
 
-	if (DataflowGraphNode && DataflowInterface->NodesHaveToggleWidget() && DataflowGraphNode->GetDataflowNode() && DataflowGraphNode->GetDataflowNode()->GetRenderParameters().Num())
+	if (DataflowGraphNode && DataflowGraphNode->GetDataflowNode())
 	{
-		const FVector2D ImageSize = RenderCheckBoxWidget->GetDesiredSize();
+		float ImageOffsetX = 0.f;
+		if (DataflowInterface->NodesHaveToggleWidget() && DataflowGraphNode->GetDataflowNode()->GetRenderParameters().Num())
+		{
+			const FVector2D RenderBoxImageSize = RenderCheckBoxWidget->GetDesiredSize();
+			ImageOffsetX += RenderBoxImageSize.X;
+			FOverlayWidgetInfo RenderBoxInfo;
+			RenderBoxInfo.OverlayOffset = FVector2D(WidgetSize.X - ImageOffsetX - 6.f, 6.f);
+			RenderBoxInfo.Widget = RenderCheckBoxWidget;
+			Widgets.Add(RenderBoxInfo);
+		}
 
-		FOverlayWidgetInfo Info;
-		Info.OverlayOffset = FVector2D(WidgetSize.X - ImageSize.X - 6.f, 6.f);
-		Info.Widget = RenderCheckBoxWidget;
-
-		Widgets.Add(Info);
+		if (DataflowInterface->NodesHaveFreezeWidget())
+		{
+			static const FVector2D FreezeImageOverhang(10.f);  // The icon must slightly overhang to make space for the lower output pins
+			const FVector2D FreezeImageSize = FreezeImageWidget->GetDesiredSize();
+			FOverlayWidgetInfo FreezeImageInfo;
+			FreezeImageInfo.OverlayOffset = WidgetSize - FreezeImageSize + FreezeImageOverhang;
+			FreezeImageInfo.Widget = FreezeImageWidget;
+			Widgets.Add(FreezeImageInfo);
+		}
 	}
 
 	/*

@@ -599,6 +599,26 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 }
 
+void FDataflowNode::Freeze(UE::Dataflow::FContext& Context)
+{
+	bIsFrozen = true;
+	for (FDataflowOutput* const Output : GetOutputs())
+	{
+		if (Output)
+		{
+			Output->Freeze(Context, FrozenProperties);
+		}
+	}
+}
+
+void FDataflowNode::Unfreeze(UE::Dataflow::FContext& Context)
+{
+	FrozenProperties.Reset();
+	bIsFrozen = false;
+
+	Invalidate();
+}
+
 void FDataflowNode::Invalidate(const UE::Dataflow::FTimestamp& InModifiedTimestamp)
 {
 	if (bPauseInvalidations)

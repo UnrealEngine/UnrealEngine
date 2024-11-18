@@ -48,7 +48,7 @@ namespace UE::DataflowContextHelpers
 		{
 			bool bValidKey = false;
 
-			if (TUniquePtr<FContextCacheElementBase>* Data = Context->GetBaseData(Key))
+			if (const TUniquePtr<FContextCacheElementBase>* Data = Context->GetBaseData(Key))
 			{
 				if ((*Data) && !(*Data)->GetProperty())
 				{
@@ -102,7 +102,7 @@ namespace UE::DataflowContextHelpers
 		for (FContextCacheKey Key : Keys)
 		{
 			bool bValidKey = false;
-			if (TUniquePtr<FContextCacheElementBase>* Data = Context->GetBaseData(Key))
+			if (const TUniquePtr<FContextCacheElementBase>* Data = Context->GetBaseData(Key))
 			{
 				if (!(*Data)) return false;
 				if (!(*Data)->GetProperty()) return false;
@@ -140,7 +140,7 @@ namespace UE::DataflowContextHelpers
 		TSet<FContextCacheKey> Keys; Context->GetKeys(Keys);
 		for (FContextCacheKey Key : Keys)
 		{
-			if (TUniquePtr<FContextCacheElementBase>* Data = Context->GetBaseData(Key))
+			if (const TUniquePtr<FContextCacheElementBase>* Data = Context->GetBaseData(Key))
 			{
 				if (*Data)
 				{

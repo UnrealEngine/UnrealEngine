@@ -85,8 +85,10 @@ namespace UE::Dataflow
 		virtual TUniquePtr<FContextCacheElementBase> CreateReference(FContextCacheKey InReferenceDataKey) const = 0;
 
 		template<typename T>
-		inline const T& GetTypedData(FContext& Context, const FProperty* PropertyIn, const T& Default) const;
-		
+		inline const T& GetTypedData(const FContext& Context, const FProperty* PropertyIn, const T& Default) const;
+
+		virtual const void* GetUntypedData(const FContext& Context, const FProperty* PropertyIn) const = 0;
+
 		EType GetType() const {	return Type; }
 
 		const FProperty* GetProperty() const { return Property; }
@@ -120,7 +122,12 @@ namespace UE::Dataflow
 			, Data(Forward<T>(InData))
 		{}
 		
-		inline const T& GetData(FContext& Context, const FProperty* PropertyIn, const T& Default) const;
+		inline const T& GetData(const FContext& Context, const FProperty* PropertyIn, const T& Default) const;
+
+		virtual const void* GetUntypedData(const FContext& Context, const FProperty* PropertyIn) const
+		{
+			return &Data;
+		}
 
 		const T& GetDataDirect() const { return Data; }
 
@@ -142,7 +149,9 @@ namespace UE::Dataflow
 			, DataKey(InDataKey)
 		{}
 
-		inline const T& GetData(FContext& Context, const FProperty* PropertyIn, const T& Default) const;
+		inline const T& GetData(const FContext& Context, const FProperty* PropertyIn, const T& Default) const;
+
+		inline virtual const void* GetUntypedData(const FContext& Context, const FProperty* PropertyIn) const;
 
 		inline virtual TUniquePtr<FContextCacheElementBase> CreateReference(FContextCacheKey InReferenceDataKey) const override;
 
@@ -159,6 +168,11 @@ namespace UE::Dataflow
 			: FContextCacheElementBase(EType::CacheElementNull, InNodeGuid, InProperty, InNodeHash, Timestamp)
 		{}
 
+		virtual const void* GetUntypedData(const FContext& Context, const FProperty* PropertyIn) const
+		{
+			return nullptr;
+		}
+
 		inline virtual TUniquePtr<FContextCacheElementBase> CreateReference(FContextCacheKey InReferenceDataKey) const override;
 	};
 
@@ -168,28 +182,36 @@ namespace UE::Dataflow
 	template<class T>
 	struct TContextCacheElementUObject : public FContextCacheElementBase, public FGCObject
 	{
-		TContextCacheElementUObject(FGuid InNodeGuid, const FProperty* InProperty, T&& InObject, uint32 InNodeHash, FTimestamp Timestamp)
+		TContextCacheElementUObject(FGuid InNodeGuid, const FProperty* InProperty, T&& InObjectPtr, uint32 InNodeHash, FTimestamp Timestamp)
 			: FContextCacheElementBase(EType::CacheElementUObject, InNodeGuid, InProperty, InNodeHash, Timestamp)
-			, Object(InObject)
+			, ObjectPtr(InObjectPtr)
 		{}
 
-		const T& GetData(FContext& /*Context*/, const FProperty* /*PropertyIn*/, const T& /*Default*/) const { return Object; }
+		const T& GetData(const FContext& /*Context*/, const FProperty* /*PropertyIn*/, const T& /*Default*/) const
+		{
+			return ObjectPtr;
+		}
+
+		virtual const void* GetUntypedData(const FContext& /*Context*/, const FProperty* /*PropertyIn*/) const
+		{
+			return (void*)ObjectPtr;
+		}
 
 		inline virtual TUniquePtr<FContextCacheElementBase> CreateReference(FContextCacheKey InReferenceDataKey) const override;
 
 		//~ Begin FGCObject interface
-		virtual void AddReferencedObjects(FReferenceCollector& Collector) override { Collector.AddReferencedObject(Object); }
+		virtual void AddReferencedObjects(FReferenceCollector& Collector) override { Collector.AddReferencedObject(ObjectPtr); }
 		virtual FString GetReferencerName() const override { return TEXT("TContextCacheElementUObject"); }
 		//~ End FGCObject interface
 
 	private:
 		typedef typename TDecay<T>::Type FDataType;  // Using universal references here means T could be either const& or an rvalue reference
-		FDataType Object;                            // Decaying T removes any reference and gets the correct underlying storage data type
+		FDataType ObjectPtr;                         // Decaying T removes any reference and gets the correct underlying storage data type
 	};
 
 	// cache element method implementation 
 	template<class T>
-	const T& FContextCacheElementBase::GetTypedData(FContext& Context, const FProperty* PropertyIn, const T& Default) const
+	const T& FContextCacheElementBase::GetTypedData(const FContext& Context, const FProperty* PropertyIn, const T& Default) const
 	{
 		// check(PropertyIn->IsA<T>()); // @todo(dataflow) compile error for non-class T; find alternatives
 		if (Type == EType::CacheElementTyped)
@@ -295,7 +317,7 @@ namespace UE::Dataflow
 		void SetDataReference(FContextCacheKey Key, const FProperty* Property, FContextCacheKey ReferenceKey)
 		{
 			// find the reference key to get 
-			if (TUniquePtr<FContextCacheElementBase>* CacheElement = GetDataImpl(ReferenceKey))
+			if (const TUniquePtr<FContextCacheElementBase>* CacheElement = GetDataImpl(ReferenceKey))
 			{
 				TUniquePtr<FContextCacheElementBase> CacheReferenceElement = (*CacheElement)->CreateReference(ReferenceKey);
 				SetDataImpl(Key, MoveTemp(CacheReferenceElement));
@@ -315,21 +337,30 @@ namespace UE::Dataflow
 			SetDataImpl(InKey, MoveTemp(CacheNullElement));
 		}
 
-		virtual TUniquePtr<FContextCacheElementBase>* GetDataImpl(FContextCacheKey Key) = 0;
+		virtual const TUniquePtr<FContextCacheElementBase>* GetDataImpl(FContextCacheKey Key) const = 0;
 
 		template<class T>
-		const T& GetData(FContextCacheKey Key, const FProperty* InProperty, const T& Default = T())
+		const T& GetData(FContextCacheKey Key, const FProperty* InProperty, const T& Default = T()) const
 		{
-			if (TUniquePtr<FContextCacheElementBase>* Cache = GetDataImpl(Key))
+			if (const TUniquePtr<FContextCacheElementBase>* Cache = GetDataImpl(Key))
 			{
 				return (*Cache)->GetTypedData<T>(*this, InProperty, Default);
 			}
 			return Default;
 		}
 
-		virtual bool HasDataImpl(FContextCacheKey Key, FTimestamp InTimestamp = FTimestamp::Invalid) = 0;
+		const void* GetUntypedData(FContextCacheKey Key, const FProperty* InProperty) const
+		{
+			if (const TUniquePtr<FContextCacheElementBase>* Cache = GetDataImpl(Key))
+			{
+				return (*Cache)->GetUntypedData(*this, InProperty);
+			}
+			return nullptr;
+		}
+
+		virtual bool HasDataImpl(FContextCacheKey Key, FTimestamp InTimestamp = FTimestamp::Invalid) const = 0;
 		
-		bool HasData(FContextCacheKey Key, FTimestamp InTimestamp = FTimestamp::Invalid)
+		bool HasData(FContextCacheKey Key, FTimestamp InTimestamp = FTimestamp::Invalid) const
 		{
 			FContextCacheKey IntKey = (FContextCacheKey)Key;
 			return HasDataImpl(Key, InTimestamp);
@@ -358,7 +389,7 @@ namespace UE::Dataflow
 		DATAFLOWCORE_API void PopFromCallstack(const FDataflowConnection* Connection);
 		DATAFLOWCORE_API bool IsInCallstack(const FDataflowConnection* Connection) const;
 
-		DATAFLOWCORE_API bool IsCacheEntryAfterTimestamp(FContextCacheKey InKey, const FTimestamp InTimestamp);
+		DATAFLOWCORE_API bool IsCacheEntryAfterTimestamp(FContextCacheKey InKey, const FTimestamp InTimestamp) const;
 
 	private:
 #if DATAFLOW_EDITOR_EVALUATION
@@ -399,12 +430,12 @@ namespace UE::Dataflow
 			DataStore.Emplace(Key, MoveTemp(DataStoreEntry));
 		}
 
-		virtual TUniquePtr<FContextCacheElementBase>* GetDataImpl(FContextCacheKey Key) override
+		virtual const TUniquePtr<FContextCacheElementBase>* GetDataImpl(FContextCacheKey Key) const override
 		{
 			return DataStore.Find(Key);
 		}
 
-		virtual bool HasDataImpl(FContextCacheKey Key, FTimestamp InTimestamp = FTimestamp::Invalid) override
+		virtual bool HasDataImpl(FContextCacheKey Key, FTimestamp InTimestamp = FTimestamp::Invalid) const override
 		{
 			return DataStore.Contains(Key) && DataStore[Key]->GetTimestamp() >= InTimestamp;
 		}
@@ -447,14 +478,14 @@ namespace UE::Dataflow
 			}
 		}
 
-		virtual TUniquePtr<FContextCacheElementBase>* GetDataImpl(FContextCacheKey Key) override
+		virtual const TUniquePtr<FContextCacheElementBase>* GetDataImpl(FContextCacheKey Key) const override
 		{
 			CacheLock->Lock(); ON_SCOPE_EXIT { CacheLock->Unlock(); };
 			
 			return DataStore.Find(Key);
 		}
 
-		virtual bool HasDataImpl(FContextCacheKey Key, FTimestamp InTimestamp = FTimestamp::Invalid) override
+		virtual bool HasDataImpl(FContextCacheKey Key, FTimestamp InTimestamp = FTimestamp::Invalid) const override
 		{
 			CacheLock->Lock(); ON_SCOPE_EXIT { CacheLock->Unlock(); };
 			
@@ -475,7 +506,7 @@ namespace UE::Dataflow
 	// this needs to be after the FContext definition because they access its methods
 
 	template<class T>
-	const T& TContextCacheElement<T>::GetData(FContext& Context, const FProperty* PropertyIn, const T& Default) const
+	const T& TContextCacheElement<T>::GetData(const FContext& Context, const FProperty* PropertyIn, const T& Default) const
 	{
 		return Data;
 	}
@@ -487,9 +518,15 @@ namespace UE::Dataflow
 	}
 
 	template<class T>
-	const T& TContextCacheElementReference<T>::GetData(FContext& Context, const FProperty* PropertyIn, const T& Default) const
+	const T& TContextCacheElementReference<T>::GetData(const FContext& Context, const FProperty* PropertyIn, const T& Default) const
 	{
 		return Context.GetData(DataKey, PropertyIn, Default);
+	}
+
+	template<class T>
+	const void* TContextCacheElementReference<T>::GetUntypedData(const FContext& Context, const FProperty* PropertyIn) const
+	{
+		return Context.GetUntypedData(DataKey, PropertyIn);
 	}
 
 	template<class T>

@@ -215,6 +215,10 @@ public:
 	template<class T>
 	const T& GetValue(UE::Dataflow::FContext& Context, const T& Default) const
 	{
+		if (HasFrozenValue())
+		{
+			return GetFrozenValue(Default);
+		}
 		if (!this->Evaluate(Context))
 		{
 			Context.SetData(CacheKey(), Property, Default, GetOwningNodeGuid(), GetOwningNodeValueHash(), GetOwningNodeTimestamp());
@@ -228,7 +232,18 @@ public:
 		return Default;
 	}
 
-	bool HasCachedValue(UE::Dataflow::FContext& Context) const
+	/** Return a pointer to the node's output storage if it has been successfully evaluated and frozen, or the provided default value otherwise. */
+	template<class T>
+	const T& GetFrozenValue(const T& Default) const
+	{
+		return *(const T*)GetFrozenPropertyValue((const uint8*)&Default);
+	}
+	/** Freeze the value of this output to the node property bag. */
+	DATAFLOWCORE_API void Freeze(UE::Dataflow::FContext& Context, struct FInstancedPropertyBag& FrozenProperties);
+	/** Return whether the output has a frozen value in its owner node. */
+	DATAFLOWCORE_API bool HasFrozenValue() const;
+
+	bool HasCachedValue(const UE::Dataflow::FContext& Context) const
 	{
 		return Context.HasData(CacheKey(), GetOwningNodeTimestamp());
 	}
@@ -248,6 +263,7 @@ public:
 	DATAFLOWCORE_API virtual void Invalidate(const UE::Dataflow::FTimestamp& ModifiedTimestamp = UE::Dataflow::FTimestamp::Current()) override;
 
 private:
+	DATAFLOWCORE_API const uint8* GetFrozenPropertyValue(const uint8* Default) const;
 };
 
 template<>
@@ -264,14 +280,18 @@ const T& FDataflowInput::GetValue(UE::Dataflow::FContext& Context, const T& Defa
 {
 	if (const FDataflowOutput* ConnectionOut = GetConnection())
 	{
+		if (ConnectionOut->HasFrozenValue())
+		{
+			return ConnectionOut->GetFrozenValue(Default);
+		}
 		if (!ConnectionOut->Evaluate(Context))
 		{
 			Context.SetData(ConnectionOut->CacheKey(), Property, Default, GetOwningNodeGuid(), GetOwningNodeValueHash(), GetOwningNodeTimestamp());
 		}
 		if (Context.HasData(ConnectionOut->CacheKey()))
 		{
-			const T& data = Context.GetData(ConnectionOut->CacheKey(), Property, Default);
-			return data;
+			const T& Data = Context.GetData(ConnectionOut->CacheKey(), Property, Default);
+			return Data;
 		}
 	}
 	return Default;
@@ -283,6 +303,10 @@ typename TAnyType::FStorageType FDataflowInput::GetValueFromAnyType(UE::Dataflow
 	typename TAnyType::FStorageType ReturnValue = Default;
 	if (const FDataflowOutput* ConnectionOut = GetConnection())
 	{
+		if (ConnectionOut->HasFrozenValue())
+		{
+			return ConnectionOut->GetFrozenValue(Default);
+		}
 		if (ConnectionOut->Evaluate(Context))
 		{
 			if (const TUniquePtr<UE::Dataflow::FContextCacheElementBase>* CacheEntry = Context.GetDataImpl(ConnectionOut->CacheKey()))

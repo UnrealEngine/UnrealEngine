@@ -478,7 +478,10 @@ void FChaosClothAssetMergeClothCollectionsNode_v2::PostSerialize(const FArchive&
 {
 	if (Ar.IsLoading())
 	{
-		check(Collections.Num() >= NumInitialOptionalInputs);
+		if (Collections.Num() < NumInitialOptionalInputs)
+		{
+			Collections.SetNum(NumInitialOptionalInputs);  // In case the FManagedArrayCollection wasn't serialized with the node (pre the WithSerializer trait)
+		}
 
 		for (int32 Index = 0; Index < NumInitialOptionalInputs; ++Index)
 		{

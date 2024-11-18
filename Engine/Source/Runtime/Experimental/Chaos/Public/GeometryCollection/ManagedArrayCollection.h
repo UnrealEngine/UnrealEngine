@@ -576,6 +576,8 @@ public:
 	*/
 	CHAOS_API virtual void Serialize(Chaos::FChaosArchive& Ar);
 
+	CHAOS_API bool Serialize(FArchive& Ar);
+
 	/**
 	* Cycle Checking. 
 	* Search for TargetNode from the StartingNode. 
@@ -841,6 +843,13 @@ protected:
 
 };
 
+template<> struct TStructOpsTypeTraits<FManagedArrayCollection> : public TStructOpsTypeTraitsBase2<FManagedArrayCollection>
+{
+	enum
+	{
+		WithSerializer = true,
+	};
+};
 
 /*
 *  FManagedArrayInterface

@@ -26,31 +26,34 @@ DEFINE_LOG_CATEGORY_STATIC(DATAFLOWNODE_LOG, Error, All);
 
 namespace UE::Dataflow::Private
 {
-static UE::Dataflow::FPin::EDirection EdPinDirectionToDataflowDirection(EEdGraphPinDirection EdDirection)
-{
-	if (EdDirection == EEdGraphPinDirection::EGPD_Input)
-	{
-		return FPin::EDirection::INPUT;
-	}
-	if (EdDirection == EEdGraphPinDirection::EGPD_Output)
-	{
-		return FPin::EDirection::OUTPUT;
-	}
-	return FPin::EDirection::NONE;
-}
+	constexpr FLinearColor FrozenTitleColor(0.f, 0.7f, 1.f, 1.f);
+	constexpr FLinearColor FrozenBodyTintColor(0.f, 0.7f, 1.f, 0.5f);
 
-static EEdGraphPinDirection DataflowDirectionToEdPinDirection(UE::Dataflow::FPin::EDirection Direction)
-{
-	if (Direction == FPin::EDirection::INPUT)
+	static UE::Dataflow::FPin::EDirection EdPinDirectionToDataflowDirection(EEdGraphPinDirection EdDirection)
 	{
-		return EEdGraphPinDirection::EGPD_Input;
+		if (EdDirection == EEdGraphPinDirection::EGPD_Input)
+		{
+			return FPin::EDirection::INPUT;
+		}
+		if (EdDirection == EEdGraphPinDirection::EGPD_Output)
+		{
+			return FPin::EDirection::OUTPUT;
+		}
+		return FPin::EDirection::NONE;
 	}
-	if (Direction == FPin::EDirection::OUTPUT)
+
+	static EEdGraphPinDirection DataflowDirectionToEdPinDirection(UE::Dataflow::FPin::EDirection Direction)
 	{
-		return EEdGraphPinDirection::EGPD_Output;
+		if (Direction == FPin::EDirection::INPUT)
+		{
+			return EEdGraphPinDirection::EGPD_Input;
+		}
+		if (Direction == FPin::EDirection::OUTPUT)
+		{
+			return EEdGraphPinDirection::EGPD_Output;
+		}
+		return EEdGraphPinDirection::EGPD_MAX;
 	}
-	return EEdGraphPinDirection::EGPD_MAX;
-}
 }
 
 UDataflowEdNode::UDataflowEdNode(const FObjectInitializer& ObjectInitializer)
@@ -489,15 +492,13 @@ bool UDataflowEdNode::ShowPaletteIconOnNode() const
 
 FLinearColor UDataflowEdNode::GetNodeTitleColor() const
 {
-	if (DataflowGraph)
+	if (const TSharedPtr<const FDataflowNode> DataflowNode = GetDataflowNode())
 	{
-		if (DataflowNodeGuid.IsValid())
+		if (DataflowNode->IsFrozen())
 		{
-			if (TSharedPtr<FDataflowNode> DataflowNode = DataflowGraph->FindBaseNode(DataflowNodeGuid))
-			{
-				return UE::Dataflow::FNodeColorsRegistry::Get().GetNodeTitleColor(DataflowNode->GetCategory());
-			}
+			return UE::Dataflow::Private::FrozenTitleColor;
 		}
+		return UE::Dataflow::FNodeColorsRegistry::Get().GetNodeTitleColor(DataflowNode->GetCategory());
 	}
 	return FDataflowNode::DefaultNodeTitleColor;
 }
@@ -506,7 +507,11 @@ FLinearColor UDataflowEdNode::GetNodeBodyTintColor() const
 {
 	if (const TSharedPtr<const FDataflowNode> DataflowNode = GetDataflowNode())
 	{
-		UE::Dataflow::FNodeColorsRegistry::Get().GetNodeBodyTintColor(DataflowNode->GetCategory());
+		if (DataflowNode->IsFrozen())
+		{
+			return UE::Dataflow::Private::FrozenBodyTintColor;
+		}
+		return UE::Dataflow::FNodeColorsRegistry::Get().GetNodeBodyTintColor(DataflowNode->GetCategory());
 	}
 	return FDataflowNode::DefaultNodeBodyTintColor;
 }

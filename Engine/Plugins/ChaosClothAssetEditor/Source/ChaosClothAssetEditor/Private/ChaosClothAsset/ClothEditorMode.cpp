@@ -1620,8 +1620,11 @@ void UChaosClothAssetEditorMode::StartToolForSelectedNode(const UObject* Selecte
 	{
 		if (const TSharedPtr<const FDataflowNode> DataflowNode = EdNode->GetDataflowNode())
 		{
-			const FName DataflowNodeType = DataflowNode->GetType();
-			NodeTypeForPendingToolStart = DataflowNodeType;
+			if (!DataflowNode->IsFrozen())
+			{
+				const FName DataflowNodeType = DataflowNode->GetType();
+				NodeTypeForPendingToolStart = DataflowNodeType;
+			}
 		}
 	}
 }

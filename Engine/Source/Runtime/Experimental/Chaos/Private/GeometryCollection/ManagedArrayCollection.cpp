@@ -821,6 +821,19 @@ void FManagedArrayCollection::Serialize(Chaos::FChaosArchive& Ar)
 	}
 }
 
+bool FManagedArrayCollection::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AddManagedArrayCollectionPropertySerialization)
+	{
+		return false;  // No custom serialization yet, default back to SerializeTaggedProperties
+	}
+	Chaos::FChaosArchive ChaosArchive(Ar);
+	Serialize(ChaosArchive);
+	return true;
+}
+
 FArchive& operator<<(FArchive& Ar, FManagedArrayCollection::FGroupInfo& GroupInfo)
 {
 	int Version = 4;

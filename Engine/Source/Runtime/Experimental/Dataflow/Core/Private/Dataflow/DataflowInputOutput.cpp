@@ -255,31 +255,38 @@ bool FDataflowOutput::Evaluate(UE::Dataflow::FContext& Context) const
 
 bool FDataflowOutput::EvaluateImpl(UE::Dataflow::FContext& Context) const
 {
-	UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FDataflowOutput::EvaluateImpl(): Node [%s], Output [%s]"), *GetOwningNode()->GetName().ToString(), *GetName().ToString());
-
-	UE::Dataflow::FContextScopedCallstack Callstack(Context, this);
-	if (Callstack.IsLoopDetected())
-	{ 
-		ensureMsgf(false, TEXT("Connection %s is already in the callstack, this is certainly because of a loop in the graph"), *GetName().ToString());
-		return false;
-	}
-
-	// check if the cache has a valid version
-	if(Context.HasData(CacheKey(), OwningNode->GetTimestamp()))
+	if (HasFrozenValue())
 	{
-		UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FDataflowOutput::EvaluateImpl(): Context has data, NodeTimestamp [%ul], CacheTimestamp [%lu]"), OwningNode->GetTimestamp().Value, Context.GetTimestamp(CacheKey()).Value);
+		UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FDataflowOutput::EvaluateImpl(): Node [%s], Output [%s] [FROZEN]"), *GetOwningNode()->GetName().ToString(), *GetName().ToString());
 		return true;
 	}
-	// if not, evaluate
-	UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowNode::Evaluate(): Node [%s], Output [%s], NodeTimestamp [%lu]"), *GetOwningNode()->GetName().ToString(), *GetName().ToString(), OwningNode->GetTimestamp().Value);
-	OwningNode->Evaluate(Context, this);
-	// Validation
-	if (!Context.HasData(CacheKey()))
+	else
 	{
-		ensureMsgf(false, TEXT("Failed to evaluate output (%s:%s)"), *OwningNode->GetName().ToString(), *GetName().ToString());
-		return false;
-	}
+		UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FDataflowOutput::EvaluateImpl(): Node [%s], Output [%s]"), *GetOwningNode()->GetName().ToString(), *GetName().ToString());
 
+		UE::Dataflow::FContextScopedCallstack Callstack(Context, this);
+		if (Callstack.IsLoopDetected())
+		{
+			ensureMsgf(false, TEXT("Connection %s is already in the callstack, this is certainly because of a loop in the graph"), *GetName().ToString());
+			return false;
+		}
+
+		// check if the cache has a valid version
+		if (Context.HasData(CacheKey(), OwningNode->GetTimestamp()))
+		{
+			UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FDataflowOutput::EvaluateImpl(): Context has data, NodeTimestamp [%ul], CacheTimestamp [%lu]"), OwningNode->GetTimestamp().Value, Context.GetTimestamp(CacheKey()).Value);
+			return true;
+		}
+		// if not, evaluate
+		UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowNode::Evaluate(): Node [%s], Output [%s], NodeTimestamp [%lu]"), *GetOwningNode()->GetName().ToString(), *GetName().ToString(), OwningNode->GetTimestamp().Value);
+		OwningNode->Evaluate(Context, this);
+		// Validation
+		if (!Context.HasData(CacheKey()))
+		{
+			ensureMsgf(false, TEXT("Failed to evaluate output (%s:%s)"), *OwningNode->GetName().ToString(), *GetName().ToString());
+			return false;
+		}
+	}
 	return true;
 }
 
@@ -288,6 +295,47 @@ TFuture<bool> FDataflowOutput::EvaluateParallel(UE::Dataflow::FContext& Context)
 	return Async(EAsyncExecution::TaskGraph, [&]() -> bool { return this->Evaluate(Context); });
 }
 
+void FDataflowOutput::Freeze(UE::Dataflow::FContext& Context, FInstancedPropertyBag& FrozenProperties)
+{
+	if (GetOwningNode() && Property)
+	{
+		UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowOutput::Freeze(): Node [%s], Output [%s]"), *GetOwningNode()->GetName().ToString(), *GetName().ToString());
+
+		if (Evaluate(Context))
+		{
+			// Set the cached value
+			const uint8* const Data = (const uint8*)Context.GetUntypedData(CacheKey(), Property);  // Pretend that the cache element is a property container 
+			const uint8* const ContainerPtr = Data - Property->GetOffset_ForInternal();     // TODO: Replace cache elements by property bags?
+
+			FrozenProperties.AddProperty(GetName(), Property);
+			FrozenProperties.SetValue(GetName(), Property, ContainerPtr);
+		}
+		// Else the output is not evaluate-able (e.g. deactivated node) but is still considered frozen and will return the provided default when GetValue is called.
+	}
+}
+
+bool FDataflowOutput::HasFrozenValue() const
+{
+	return GetOwningNode() && GetOwningNode()->IsFrozen();
+}
+
+const uint8* FDataflowOutput::GetFrozenPropertyValue(const uint8* Default) const
+{
+	if (GetOwningNode())
+	{
+		const FInstancedPropertyBag& FrozenFroperties = GetOwningNode()->GetFrozenFroperties();
+
+		if (const FPropertyBagPropertyDesc* PropertyDesc = FrozenFroperties.FindPropertyDescByName(GetName()))
+		{
+			const FConstStructView Value = FrozenFroperties.GetValue();
+			if (Value.IsValid())
+			{
+				return Value.GetMemory() + PropertyDesc->CachedProperty->GetOffset_ForInternal();
+			}
+		}
+	}
+	return Default;
+}
 
 void FDataflowOutput::ForwardInput(const UE::Dataflow::FConnectionReference& InputReference, UE::Dataflow::FContext& Context) const
 {
