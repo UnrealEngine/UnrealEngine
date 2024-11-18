@@ -104,11 +104,6 @@ public:
 		CFRunLoopWakeUp(TargetRunLoop);
 	}
 	
-	void RunInMode(CFStringRef WaitMode)
-	{
-		CFRunLoopRunInMode(WaitMode, 0, true);
-	}
-	
 	void Process(CFStringRef Mode)
 	{
 		TArray<FCocoaRunLoopTask*> NewTasks;
@@ -421,7 +416,7 @@ static void PerformBlockOnThread(FCocoaRunLoopSource& ThreadSource, dispatch_blo
 		
 		do {
 			ThreadSource.Wake();
-			ThreadSource.RunInMode( (CFStringRef)WaitMode );
+			CFRunLoopRunInMode((CFStringRef)WaitMode, 0, true);
 		} while (dispatch_semaphore_wait(Semaphore, dispatch_time(0, 100000ull)));
 		
 		Block_release(ExecuteBlock);
