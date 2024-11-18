@@ -853,7 +853,9 @@ namespace UnrealBuildTool
 			List<UEBuildBinary> BinaryDependencies,
 			Dictionary<string, HashSet<UnrealArch>> DependenciesToSkip,
 			HashSet<UEBuildModule> VisitedModules,
-			DirectoryReference ExeDir
+			DirectoryReference ExeDir,
+			CppRootPaths RootPaths,
+			ILogger Logger
 			)
 		{
 			// There may be circular dependencies in compile dependencies, so we need to avoid reentrance.
@@ -866,6 +868,8 @@ namespace UnrealBuildTool
 				{
 					BinaryDependencies.Add(Binary);
 				}
+
+				RootPaths.SetExtraRootPath(Rules.ExtraRootPath, Logger);
 
 				// If this module belongs to a static library that we are not currently building, recursively add the link environment settings for all of its dependencies too.
 				// Keep doing this until we reach a module that is not part of a static library (or external module, since they have no associated binary).
@@ -886,7 +890,7 @@ namespace UnrealBuildTool
 						if (bIsExternalModule || bIsInStaticLibrary)
 						{
 							DependencyModule.SetupPublicLinkEnvironment(SourceBinary, Libraries, SystemLibraryPaths, SystemLibraries, RuntimeLibraryPaths, Frameworks, WeakFrameworks,
-								AdditionalFrameworks, AdditionalBundleResources, DelayLoadDLLs, BinaryDependencies, DependenciesToSkip, VisitedModules, ExeDir);
+								AdditionalFrameworks, AdditionalBundleResources, DelayLoadDLLs, BinaryDependencies, DependenciesToSkip, VisitedModules, ExeDir, RootPaths, Logger);
 						}
 					}
 				}
@@ -922,7 +926,8 @@ namespace UnrealBuildTool
 			LinkEnvironment LinkEnvironment,
 			List<UEBuildBinary> BinaryDependencies,
 			HashSet<UEBuildModule> VisitedModules,
-			DirectoryReference ExeDir
+			DirectoryReference ExeDir,
+			ILogger Logger
 			)
 		{
 			// Add the private rpaths
@@ -930,7 +935,7 @@ namespace UnrealBuildTool
 
 			// Allow the module's public dependencies to add library paths and additional libraries to the link environment.
 			SetupPublicLinkEnvironment(SourceBinary, LinkEnvironment.Libraries, LinkEnvironment.SystemLibraryPaths, LinkEnvironment.SystemLibraries, LinkEnvironment.RuntimeLibraryPaths, LinkEnvironment.Frameworks, LinkEnvironment.WeakFrameworks,
-				LinkEnvironment.AdditionalFrameworks, LinkEnvironment.AdditionalBundleResources, LinkEnvironment.DelayLoadDLLs, BinaryDependencies, LinkEnvironment.DependenciesToSkipPerArchitecture, VisitedModules, ExeDir);
+				LinkEnvironment.AdditionalFrameworks, LinkEnvironment.AdditionalBundleResources, LinkEnvironment.DelayLoadDLLs, BinaryDependencies, LinkEnvironment.DependenciesToSkipPerArchitecture, VisitedModules, ExeDir, LinkEnvironment.RootPaths, Logger);
 
 			// Also allow the module's public and private dependencies to modify the link environment.
 			List<UEBuildModule> AllDependencyModules = new List<UEBuildModule>();
@@ -940,7 +945,7 @@ namespace UnrealBuildTool
 			foreach (UEBuildModule DependencyModule in AllDependencyModules)
 			{
 				DependencyModule.SetupPublicLinkEnvironment(SourceBinary, LinkEnvironment.Libraries, LinkEnvironment.SystemLibraryPaths, LinkEnvironment.SystemLibraries, LinkEnvironment.RuntimeLibraryPaths, LinkEnvironment.Frameworks, LinkEnvironment.WeakFrameworks,
-					LinkEnvironment.AdditionalFrameworks, LinkEnvironment.AdditionalBundleResources, LinkEnvironment.DelayLoadDLLs, BinaryDependencies, LinkEnvironment.DependenciesToSkipPerArchitecture, VisitedModules, ExeDir);
+					LinkEnvironment.AdditionalFrameworks, LinkEnvironment.AdditionalBundleResources, LinkEnvironment.DelayLoadDLLs, BinaryDependencies, LinkEnvironment.DependenciesToSkipPerArchitecture, VisitedModules, ExeDir, LinkEnvironment.RootPaths, Logger);
 			}
 
 			// Add all the additional properties
@@ -962,14 +967,7 @@ namespace UnrealBuildTool
 				ModuleCompileEnvironment.RootPaths[CppRootPathFolder.Project] = Target.ProjectFile.Directory;
 			}
 
-			if (Rules.ExtraRootPath != null)
-			{
-				DirectoryReference? ExtraRootPath = DirectoryReference.FromString(Rules.ExtraRootPath);
-				if (ExtraRootPath != null)
-				{
-					ModuleCompileEnvironment.RootPaths[CppRootPathFolder.Extra] = ExtraRootPath;
-				}
-			}
+			ModuleCompileEnvironment.RootPaths.SetExtraRootPath(Rules.ExtraRootPath, Logger);
 
 			// Generate type libraries for Windows
 			foreach (ModuleRules.TypeLibrary TypeLibrary in Rules.TypeLibraries)

@@ -7,6 +7,7 @@ using EpicGames.Core;
 using UnrealBuildBase;
 using System;
 using System.Diagnostics.CodeAnalysis;
+using Microsoft.Extensions.Logging;
 
 namespace UnrealBuildTool
 {
@@ -292,6 +293,31 @@ namespace UnrealBuildTool
 
 		private SortedDictionary<CppRootPathFolder, DirectoryReference> Lookup { get; }
 		public bool bUseVfs { get; set; }
+
+		public void SetExtraRootPath(string? ExtraRootPath, ILogger Logger)
+		{
+			if (ExtraRootPath == null)
+			{
+				return;
+			}
+			DirectoryReference? ExtraRootPathReference = DirectoryReference.FromString(ExtraRootPath);
+			if (ExtraRootPathReference == null)
+			{
+				return;
+			}
+
+			if (Lookup.TryGetValue(CppRootPathFolder.Extra, out DirectoryReference? Root))
+			{
+				if (Root != ExtraRootPathReference)
+				{
+					Logger.LogWarning("Warning: Extra root path already set. Current: {Existing} New: {New}", Root!.FullName, ExtraRootPath);
+				}
+			}
+			else
+			{
+				Lookup[CppRootPathFolder.Extra] = ExtraRootPathReference;
+			}
+		}
 
 		/// <summary>
 		/// Get a virtual filesystem overlay path if in use for a local path
