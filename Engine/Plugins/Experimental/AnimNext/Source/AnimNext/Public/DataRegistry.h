@@ -181,7 +181,7 @@ private:
 	mutable FRWLock StoredDataLock;
 
 	// Map holding reference poses for SkeletalMeshes
-	TMap <TWeakObjectPtr<USkeletalMeshComponent>, FReferencePoseData> SkeletalMeshReferencePoses;
+	TMap <TObjectKey<USkeletalMeshComponent>, FReferencePoseData> SkeletalMeshReferencePoses;
 	mutable FRWLock SkeletalMeshReferencePosesLock;
 
 	// Registers a type and sets the allocation block size

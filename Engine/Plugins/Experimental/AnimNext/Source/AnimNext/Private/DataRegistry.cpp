@@ -65,8 +65,8 @@ FDataRegistry* FDataRegistry::Get()
 
 		for (auto Iter = GAnimationDataRegistry->SkeletalMeshReferencePoses.CreateIterator(); Iter; ++Iter)
 		{
-			const TWeakObjectPtr<const USkeletalMeshComponent>& SkeletalMeshComponentPtr = Iter.Key();
-			if (SkeletalMeshComponentPtr.Get() == nullptr)
+			const TObjectKey<USkeletalMeshComponent>& SkeletalMeshComponentPtr = Iter.Key();
+			if (SkeletalMeshComponentPtr.ResolveObjectPtr() == nullptr)
 			{
 				Iter.RemoveCurrent();
 			}
@@ -83,11 +83,24 @@ FDataHandle FDataRegistry::RegisterReferencePose(USkeletalMeshComponent* Skeleta
 	FGenerationTools::GenerateReferencePose(SkeletalMeshComponent, SkeletalMeshComponent->GetSkeletalMeshAsset(), AnimationReferencePose);
 
 	// register even if it fails to generate (register an empty ref pose)
-	{
-		FDelegateHandle DelegateHandle = SkeletalMeshComponent->RegisterOnLODRequiredBonesUpdate(FOnLODRequiredBonesUpdate::CreateRaw(this, &FDataRegistry::OnLODRequiredBonesUpdate));
 
+	const TObjectKey<USkeletalMeshComponent> Key(SkeletalMeshComponent);
+	const uint32 KeyHash = GetTypeHash(Key);
+
+	{
 		FRWScopeLock Lock(SkeletalMeshReferencePosesLock, SLT_Write);
-		SkeletalMeshReferencePoses.Add(SkeletalMeshComponent, FReferencePoseData(Handle, DelegateHandle));
+
+		// First check if another thread grabbed the write lock before us to do the same work
+		if (const FReferencePoseData* ExistingPoseData = SkeletalMeshReferencePoses.FindByHash(KeyHash, Key))
+		{
+			// Another thread beat us to it, discard the work we did and re-use what is cached
+			return ExistingPoseData->AnimationDataHandle;
+		}
+
+		// Only register the delegate if we are the one to add to the map
+		FDelegateHandle DelegateHandle = SkeletalMeshComponent->RegisterOnLODRequiredBonesUpdate_Member(FOnLODRequiredBonesUpdate::CreateRaw(this, &FDataRegistry::OnLODRequiredBonesUpdate));
+
+		SkeletalMeshReferencePoses.AddByHash(KeyHash, Key, FReferencePoseData(Handle, DelegateHandle));
 	}
 
 	return Handle;
@@ -129,7 +142,7 @@ void FDataRegistry::RemoveReferencePose(USkeletalMeshComponent* SkeletalMeshComp
 		FReferencePoseData ReferencePoseData;
 		if (SkeletalMeshReferencePoses.RemoveAndCopyValue(SkeletalMeshComponent, ReferencePoseData))
 		{
-			SkeletalMeshComponent->UnregisterOnLODRequiredBonesUpdate(ReferencePoseData.DelegateHandle);
+			SkeletalMeshComponent->UnregisterOnLODRequiredBonesUpdate_Member(ReferencePoseData.DelegateHandle);
 		}
 	}
 }
@@ -199,12 +212,12 @@ void FDataRegistry::ReleaseReferencePoseData()
 
 	for (auto Iter = GAnimationDataRegistry->SkeletalMeshReferencePoses.CreateIterator(); Iter; ++Iter)
 	{
-		const TWeakObjectPtr<USkeletalMeshComponent>& SkeletalMeshComponentPtr = Iter.Key();
+		const TObjectKey<USkeletalMeshComponent>& SkeletalMeshComponentPtr = Iter.Key();
 		const FReferencePoseData& ReferencePoseData = Iter.Value();
 
-		if (USkeletalMeshComponent* SkeletalMeshComponent = SkeletalMeshComponentPtr.Get())
+		if (USkeletalMeshComponent* SkeletalMeshComponent = SkeletalMeshComponentPtr.ResolveObjectPtr())
 		{
-			SkeletalMeshComponent->UnregisterOnLODRequiredBonesUpdate(ReferencePoseData.DelegateHandle);
+			SkeletalMeshComponent->UnregisterOnLODRequiredBonesUpdate_Member(ReferencePoseData.DelegateHandle);
 		}
 	}
 

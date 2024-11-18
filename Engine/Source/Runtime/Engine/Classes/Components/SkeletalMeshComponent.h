@@ -41,6 +41,11 @@ struct FConstraintProfileProperties;
 struct FNavigableGeometryExport;
 struct FCompactPose;
 
+namespace UE::AnimNext
+{
+	class FDataRegistry;	// Temporary
+}
+
 enum class EClothingTeleportMode : uint8;
 
 #ifndef WITH_CLOTH_COLLISION_DETECTION
@@ -2667,8 +2672,18 @@ public:
 	ENGINE_API virtual void UnregisterOnBoneTransformsFinalizedDelegate(const FDelegateHandle& DelegateHandle) override;
 
 	/** Register/Unregister for OnLODRequiredBonesUpdate callback */
+	UE_DEPRECATED(5.6, "These should not be used as they rely on a global delegate, ANY change in LOD from ANY skeletal mesh component triggers the callback")
 	ENGINE_API FDelegateHandle RegisterOnLODRequiredBonesUpdate(const FOnLODRequiredBonesUpdate& Delegate);
+
+	UE_DEPRECATED(5.6, "These should not be used as they rely on a global delegate, ANY change in LOD from ANY skeletal mesh component triggers the callback")
 	ENGINE_API void UnregisterOnLODRequiredBonesUpdate(const FDelegateHandle& DelegateHandle);
+
+private:
+	// NOTE: We anticipate that this will go away in the future, it is meant to be a temporary solution
+	/** Register/Unregister for OnLODRequiredBonesUpdate callback */
+	ENGINE_API FDelegateHandle RegisterOnLODRequiredBonesUpdate_Member(const FOnLODRequiredBonesUpdate& Delegate);
+	ENGINE_API void UnregisterOnLODRequiredBonesUpdate_Member(const FDelegateHandle& DelegateHandle);
+	friend class UE::AnimNext::FDataRegistry;
 	
 private:
 
@@ -2705,8 +2720,9 @@ private:
 	/** Multicaster fired when this component bone transforms are finalized */
 	FOnBoneTransformsFinalizedMultiCast OnBoneTransformsFinalizedMC;
 
-	/** Static Multicaster fired when this component finalizes the regeneration of the required bones list for the current LOD*/
-	static ENGINE_API FOnLODRequiredBonesUpdateMulticast OnLODRequiredBonesUpdate;
+	/** Multicaster fired when this component finalizes the regeneration of the required bones list for the current LOD */
+	static ENGINE_API FOnLODRequiredBonesUpdateMulticast OnLODRequiredBonesUpdate_Static;
+	FOnLODRequiredBonesUpdateMulticast OnLODRequiredBonesUpdate_Member;
 
 	/** Mark current anim UID version to up-to-date. Called when it's recalculated */
 	ENGINE_API void MarkRequiredCurveUpToDate();

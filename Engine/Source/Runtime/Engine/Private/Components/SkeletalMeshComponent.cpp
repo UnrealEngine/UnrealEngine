@@ -117,7 +117,7 @@ FAutoConsoleTaskPriority CPrio_ParallelAnimationEvaluationTask(
 	);
 
 /** Static Multicaster fired when SkeletalMeshComponent finalizes the regeneration of the required bones list for the current LOD*/
-/*static*/ FOnLODRequiredBonesUpdateMulticast USkeletalMeshComponent::OnLODRequiredBonesUpdate;
+/*static*/ FOnLODRequiredBonesUpdateMulticast USkeletalMeshComponent::OnLODRequiredBonesUpdate_Static;
 
 #if !UE_BUILD_SHIPPING
 CSV_DEFINE_CATEGORY(AnimationParallelEvaluation, true);
@@ -2091,7 +2091,8 @@ void USkeletalMeshComponent::RecalcRequiredBones(int32 LODIndex)
 	// Invalidate cached bones.
 	ClearCachedAnimProperties();
 
-	OnLODRequiredBonesUpdate.Broadcast(this, LODIndex, RequiredBones);
+	OnLODRequiredBonesUpdate_Static.Broadcast(this, LODIndex, RequiredBones);
+	OnLODRequiredBonesUpdate_Member.Broadcast(this, LODIndex, RequiredBones);
 }
 
 void USkeletalMeshComponent::MarkRequiredCurveUpToDate()
@@ -4631,12 +4632,22 @@ void USkeletalMeshComponent::UnregisterOnBoneTransformsFinalizedDelegate(const F
 
 FDelegateHandle USkeletalMeshComponent::RegisterOnLODRequiredBonesUpdate(const FOnLODRequiredBonesUpdate& Delegate)
 {
-	return OnLODRequiredBonesUpdate.Add(Delegate);
+	return OnLODRequiredBonesUpdate_Static.Add(Delegate);
 }
 
 void USkeletalMeshComponent::UnregisterOnLODRequiredBonesUpdate(const FDelegateHandle& DelegateHandle)
 {
-	OnLODRequiredBonesUpdate.Remove(DelegateHandle);
+	OnLODRequiredBonesUpdate_Static.Remove(DelegateHandle);
+}
+
+FDelegateHandle USkeletalMeshComponent::RegisterOnLODRequiredBonesUpdate_Member(const FOnLODRequiredBonesUpdate& Delegate)
+{
+	return OnLODRequiredBonesUpdate_Member.Add(Delegate);
+}
+
+void USkeletalMeshComponent::UnregisterOnLODRequiredBonesUpdate_Member(const FDelegateHandle& DelegateHandle)
+{
+	OnLODRequiredBonesUpdate_Member.Remove(DelegateHandle);
 }
 
 bool USkeletalMeshComponent::MoveComponentImpl(const FVector& Delta, const FQuat& NewRotation, bool bSweep, FHitResult* OutHit /*= nullptr*/, EMoveComponentFlags MoveFlags /*= MOVECOMP_NoFlags*/, ETeleportType Teleport /*= ETeleportType::None*/)
