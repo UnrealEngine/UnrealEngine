@@ -338,6 +338,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Rendering")
 	uint8 bCastShadows : 1 = 1; //-V570
 
+#if WITH_EDITORONLY_DATA
+	/**
+	When disabled the mesh batches do not contribute to the hit proxy, i.e. they are not part of editor selection.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Rendering")
+	uint8 bIncludeInHitProxy : 1 = 1;
+#endif
+
 	/** Tessellation factor to apply to the width of the ribbon.
 	* Ranges from 1 to 16. Greater values increase amount of tessellation.
 	*/

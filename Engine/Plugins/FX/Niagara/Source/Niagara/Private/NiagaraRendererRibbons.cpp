@@ -741,6 +741,9 @@ FNiagaraRendererRibbons::FNiagaraRendererRibbons(ERHIFeatureLevel::Type FeatureL
 	DrawDirection = Properties->DrawDirection;
 	RendererLayout = &Properties->RendererLayout;
 	bCastShadows = Properties->bCastShadows;
+#if WITH_EDITORONLY_DATA
+	bIncludeInHitProxy = Properties->bIncludeInHitProxy;
+#endif
 	bUseGeometryNormals = Properties->bUseGeometryNormals;
 	bGpuRibbonLinkIsFloat = Properties->bGpuRibbonLinkIsFloat;
 	GpuRibbonLinkOrderOffset = Properties->GpuRibbonLinkOrderOffset;
@@ -913,7 +916,13 @@ void FNiagaraRendererRibbons::GetDynamicMeshElements(const TArray<const FSceneVi
 			}
 
 			FMeshBatch& MeshBatch = Collector.AllocateMesh();
-	
+		#if WITH_EDITORONLY_DATA
+			if (bIncludeInHitProxy == false)
+			{
+				MeshBatch.BatchHitProxyId = FHitProxyId::InvisibleHitProxyId;
+			}
+		#endif
+
 			const FVector ViewOriginForDistanceCulling = View->ViewMatrices.GetViewOrigin();
 
 			FNiagaraRibbonRenderingFrameViewResources* RenderingViewResources = RenderingResources.RibbonResources->ViewResources.Add_GetRef(MakeShared<FNiagaraRibbonRenderingFrameViewResources>()).Get();

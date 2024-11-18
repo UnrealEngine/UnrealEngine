@@ -188,6 +188,9 @@ private:
 	uint32 bEnableLODCulling : 1;
 	uint32 bAccurateMotionVectors : 1;
 	uint32 bCastShadows : 1;
+#if WITH_EDITORONLY_DATA
+	uint32 bIncludeInHitProxy : 1 = true;
+#endif
 
 	uint32 bSubImageBlend : 1;
 	FVector2f SubImageSize = FVector2f::ZeroVector;

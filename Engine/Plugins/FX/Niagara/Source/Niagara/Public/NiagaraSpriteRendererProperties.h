@@ -221,6 +221,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Rendering")
 	uint8 bCastShadows : 1 = 1; //-V570
 
+#if WITH_EDITORONLY_DATA
+	/**
+	When disabled the mesh batches do not contribute to the hit proxy, i.e. they are not part of editor selection.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Rendering")
+	uint8 bIncludeInHitProxy : 1 = 1;
+#endif
+
 	/** Sort precision to use when sorting is active. */
 	UPROPERTY(EditAnywhere, Category = "Sorting", meta = (EditCondition = "SortMode != ENiagaraSortMode::None", EditConditionHides))
 	ENiagaraRendererSortPrecision SortPrecision = ENiagaraRendererSortPrecision::Default;

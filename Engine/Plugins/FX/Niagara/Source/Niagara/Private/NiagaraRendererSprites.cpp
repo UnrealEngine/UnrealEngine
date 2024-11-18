@@ -103,6 +103,9 @@ FNiagaraRendererSprites::FNiagaraRendererSprites(ERHIFeatureLevel::Type FeatureL
 	RendererVisibility = Properties->RendererVisibility;
 	bAccurateMotionVectors = Properties->NeedsPreciseMotionVectors();
 	bCastShadows = Properties->bCastShadows;
+#if WITH_EDITORONLY_DATA
+	bIncludeInHitProxy = Properties->bIncludeInHitProxy;
+#endif
 
 	PixelCoverageMode = Properties->PixelCoverageMode;
 	if (PixelCoverageMode == ENiagaraRendererPixelCoverageMode::Automatic)
@@ -261,7 +264,6 @@ void FNiagaraRendererSprites::PrepareParticleSpriteRenderData(FRHICommandListBas
 	{
 		bLowLatencyTranslucencyEnabled &= !Material.IsTranslucencyWritingCustomDepth();
 	}
-
 
 	ParticleSpriteRenderData.SourceParticleData = ParticleSpriteRenderData.DynamicDataSprites->GetParticleDataToRender(RHICmdList, bLowLatencyTranslucencyEnabled);
 	if ( !ParticleSpriteRenderData.SourceParticleData || (SourceMode == ENiagaraRendererSourceDataMode::Particles && ParticleSpriteRenderData.SourceParticleData->GetNumInstances() == 0) )
@@ -914,6 +916,13 @@ void FNiagaraRendererSprites::CreateMeshBatchForView(
 	MeshBatch.bCanApplyViewModeOverrides = true;
 	MeshBatch.bUseWireframeSelectionColoring = SceneProxy.IsSelected();
 	MeshBatch.SegmentIndex = 0;
+
+#if WITH_EDITORONLY_DATA
+	if (bIncludeInHitProxy == false)
+	{
+		MeshBatch.BatchHitProxyId = FHitProxyId::InvisibleHitProxyId;
+	}
+#endif
 
 	const bool bIsWireframe = View.Family->EngineShowFlags.Wireframe;
 	if (bIsWireframe)

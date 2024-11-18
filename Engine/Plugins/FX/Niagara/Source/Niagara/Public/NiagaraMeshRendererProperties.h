@@ -362,6 +362,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Rendering")
 	uint8 bCastShadows : 1 = 1; //-V570
 
+#if WITH_EDITORONLY_DATA
+	/**
+	When disabled the mesh batches do not contribute to the hit proxy, i.e. they are not part of editor selection.
+	*/
+	UPROPERTY(EditAnywhere, Category = "Rendering")
+	uint8 bIncludeInHitProxy : 1 = 1;
+#endif
+
 	/** The materials to be used instead of the StaticMesh's materials. Note that each material must have the Niagara Mesh Particles flag checked. If the ParticleMesh
 	requires more materials than exist in this array or any entry in this array is set to None, we will use the ParticleMesh's existing Material instead.*/
 	UPROPERTY(EditAnywhere, Category = "Mesh Rendering", meta = (EditCondition = "bOverrideMaterials", EditConditionHides))

@@ -390,9 +390,12 @@ protected:
 	ENiagaraRibbonDrawDirection DrawDirection;
 	
 	const FNiagaraRendererLayout* RendererLayout;
-	bool bCastShadows = true;
-	bool bUseGeometryNormals = false;
-	bool bGpuRibbonLinkIsFloat = false;
+	uint32 bCastShadows : 1 = true;
+#if WITH_EDITORONLY_DATA
+	uint32 bIncludeInHitProxy : 1 = true;
+#endif
+	uint32 bUseGeometryNormals : 1 = false;
+	uint32 bGpuRibbonLinkIsFloat : 1 = false;
 	uint32 GpuRibbonLinkOrderOffset = INDEX_NONE;
 
 	mutable UE::FMutex VertexBuffersGuard;

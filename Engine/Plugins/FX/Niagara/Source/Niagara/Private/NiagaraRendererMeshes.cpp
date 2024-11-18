@@ -121,6 +121,9 @@ FNiagaraRendererMeshes::FNiagaraRendererMeshes(ERHIFeatureLevel::Type FeatureLev
 	RendererVisibility = Properties->RendererVisibility;
 	bAccurateMotionVectors = Properties->NeedsPreciseMotionVectors();
 	bCastShadows = Properties->bCastShadows;
+#if WITH_EDITORONLY_DATA
+	bIncludeInHitProxy = Properties->bIncludeInHitProxy;
+#endif
 
 	if (Properties->bEnableCameraDistanceCulling)
 	{
@@ -1271,6 +1274,12 @@ void FNiagaraRendererMeshes::CreateMeshBatchForSection(
 	MeshBatch.CastRayTracedShadow = SceneProxy.CastsDynamicShadow() && bCastShadows && Section.bCastShadow;
 #endif
 	MeshBatch.DepthPriorityGroup = (ESceneDepthPriorityGroup)SceneProxy.GetDepthPriorityGroup(&View);
+#if WITH_EDITORONLY_DATA
+	if (bIncludeInHitProxy == false)
+	{
+		MeshBatch.BatchHitProxyId = FHitProxyId::InvisibleHitProxyId;
+	}
+#endif
 
 	const FBox LocalBounds = ScaleFBox(MeshData.RenderableMesh->GetLocalBounds(), FVector3f::OneVector, MeshBoundsScale);
 
