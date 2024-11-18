@@ -226,12 +226,7 @@ void UAvaTranslucentPriorityModifier::Apply()
 
 				ComponentModifier->MarkModifierDirty();
 			}
-
-			if (!PreviousComponentOwner)
-			{
-				PreviousComponentOwner = Component->GetOwner();
-			}
-
+			
 			// Only increase when new actor detected or mode is camera
 			if (Mode == EAvaTranslucentPriorityModifierMode::AutoCameraDistance
 				|| PreviousComponentOwner != Component->GetOwner())
