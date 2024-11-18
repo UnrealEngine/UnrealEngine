@@ -3,6 +3,7 @@
 
 #include "PCGSettings.h"
 #include "PCGTimeSlicedElementBase.h"
+#include "Data/PCGCollisionShape.h"
 #include "Data/PCGWorldData.h"
 #include "Helpers/PCGWorldQueryHelpers.h"
 
@@ -24,21 +25,30 @@ public:
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("WorldRaycast")); }
-	virtual FText GetDefaultNodeTitle() const override { return NSLOCTEXT("PCGWorldRaycastElement", "NodeTitle", "World Raycast"); }
-	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PCGWorldRaycastElement", "NodeTooltip", "Casts rays from provided points along a given direction and transform points to the impact point."); }
+	virtual FText GetDefaultNodeTitle() const override;
+	virtual FText GetNodeTooltipText() const override { return NSLOCTEXT("PCGWorldRaycastElement", "NodeTooltip", "Casts a line trace or collision shape sweep from provided points along a given direction returning the location of the impact."); }
 	virtual EPCGSettingsType GetType() const override { return EPCGSettingsType::Spatial; }
+	virtual TArray<FText> GetNodeTitleAliases() const override;
+	virtual TArray<FPCGPreConfiguredSettingsInfo> GetPreconfiguredInfo() const override;
+	virtual bool OnlyExposePreconfiguredSettings() const override { return false; }
+	virtual bool GroupPreconfiguredSettings() const override { return true; }
+	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
 #endif // WITH_EDITOR
+
+	virtual FString GetAdditionalTitleInformation() const override;
+	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo) override;
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
-#if WITH_EDITOR
-	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
-#endif // WITH_EDITOR
 	//~End UPCGSettings interface
 
 public:
+	/** Parameters for either using a line trace or specifying a collision shape. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (ShowOnlyInnerProperties, PCG_Overridable))
+	FPCGCollisionShape CollisionShape;
+
 	/** Determines how the ray's direction and distance will be calculated. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
 	EPCGWorldRaycastMode RaycastMode = EPCGWorldRaycastMode::Infinite;
