@@ -127,8 +127,8 @@ private:
 	{
 		bool bSendTelemetry = true; // Only send telemetry data if we have been requested to
 		bool bSendUserData = false;  // Never send user data unless specifically asked to
-		bool bSendHardwareData = true; // Always send hardware data unless specifically asked not to
-		bool bSendOSData = true; // Always send operating system data unless specifically asked not to
+		bool bSendHardwareData = false; // Never send hardware data unless specifically asked to4
+		bool bSendOSData = false; // Never send operating system data unless specifically asked to
 	};
 	
 	FCriticalSection						CriticalSection;

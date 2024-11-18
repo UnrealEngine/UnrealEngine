@@ -9,33 +9,20 @@ public class StudioTelemetry : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		
-		PublicDependencyModuleNames.AddRange(
-			new string[] {
-				"Core",
-				"HTTP"
-			}
-		);
-
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"Core",
+				"HTTP",
 				"CoreUObject",
                 "EngineSettings",
                 "BuildSettings",
                 "Analytics",
                 "AnalyticsET",
+				"AnalyticsLog",
+				"AnalyticsHorde",
 				"TelemetryUtils",
 				"RHI",
 			}
 		);
-
-		if (Target.bBuildEditor)
-		{
-			PrivateDependencyModuleNames.AddRange(
-				new string[] {
-					"AnalyticsLog",
-					"AnalyticsHorde"
-				}
-			);
-		}
 	}
 }
