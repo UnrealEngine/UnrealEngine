@@ -2116,8 +2116,11 @@ bool HasFirstPersonGBufferBit(EShaderPlatform ShaderPlatform)
 
 bool DoesPlatformSupportLumenGI(EShaderPlatform Platform, bool bSkipProjectCheck)
 {
-	static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.Supported"));
-	const bool bLumenSupported = CVar->GetInt() != 0;
+	static IConsoleVariable* CVarLumenSupported = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.Supported"));
+	const bool bLumenSupported = CVarLumenSupported->GetInt() != 0;
+
+	static IConsoleVariable* CVarLumenSupportedSM5 = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.Supported.SM5"));
+	const bool bLumenSupportedSM5 = CVarLumenSupportedSM5->GetInt() != 0;
 
 	EShaderPlatform ParentPreviewPlatform = SP_NumPlatforms;
 	#if WITH_EDITOR
@@ -2132,9 +2135,10 @@ bool DoesPlatformSupportLumenGI(EShaderPlatform Platform, bool bSkipProjectCheck
 
 	const bool bMetalSM5 = Platform == SP_METAL_SM5 || ParentPreviewPlatform == SP_METAL_SM5;
 	const bool bVulkanSM5 = Platform == SP_VULKAN_SM5 || Platform == SP_VULKAN_SM5_ANDROID || ParentPreviewPlatform == SP_VULKAN_SM5 || ParentPreviewPlatform == SP_VULKAN_SM5_ANDROID;
+	const bool bAllowSM5 = bLumenSupportedSM5 && IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5);
 	return (bSkipProjectCheck || bLumenSupported)
 		&& FDataDrivenShaderPlatformInfo::GetSupportsLumenGI(Platform)
-		&& (IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM6) || bVulkanSM5 || bMetalSM5) // Android and Mac can't rely on SM6 yet, but want to run Lumen
+		&& (IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM6) || bVulkanSM5 || bMetalSM5 || bAllowSM5) // Android and Mac can't rely on SM6 yet, but want to run Lumen
 		&& !IsForwardShadingEnabled(Platform);
 }
 

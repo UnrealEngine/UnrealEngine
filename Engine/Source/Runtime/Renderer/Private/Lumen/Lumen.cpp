@@ -10,11 +10,17 @@
 #include "LumenSceneData.h"
 #include "RenderUtils.h"
 
-int32 GLumenSupported = 1;
-FAutoConsoleVariableRef CVarLumenSupported(
+static TAutoConsoleVariable<int32> CVarLumenSupported(
 	TEXT("r.Lumen.Supported"),
-	GLumenSupported,
-	TEXT("Whether Lumen is supported at all for the project, regardless of platform.  This can be used to avoid compiling shaders and other load time overhead."),
+	1,
+	TEXT("Whether Lumen is supported at all for the project, regardless of platform. This can be used to avoid compiling shaders and other load time overhead."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
+);
+
+static TAutoConsoleVariable<int32> CVarLumenSupportedSM5(
+	TEXT("r.Lumen.Supported.SM5"),
+	0,
+	TEXT("Whether to allow Lumen to run using deprecated SM5 path."),
 	ECVF_ReadOnly | ECVF_RenderThreadSafe
 );
 
