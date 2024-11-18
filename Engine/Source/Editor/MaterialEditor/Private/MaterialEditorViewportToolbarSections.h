@@ -12,4 +12,5 @@ namespace UE::MaterialEditor
 TSharedRef<SWidget> CreateShowMenuWidget(const TSharedRef<SMaterialEditor3DPreviewViewport>& InMaterialEditorViewport, bool bInShowViewportStatsToggle = true);
 FToolMenuEntry CreateShowSubmenu();
 void FillShowSubmenu(UToolMenu* InMenu, bool bInShowViewportStatsToggle = true);
+void ExtendPreviewSceneSettingsSubmenu(FName InSubmenuName);
 }

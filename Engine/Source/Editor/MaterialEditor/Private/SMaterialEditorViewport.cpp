@@ -994,7 +994,15 @@ TSharedPtr<SWidget> SMaterialEditor3DPreviewViewport::BuildViewportToolbar()
 			RightSection.AddEntry(UE::UnrealEd::CreateViewModesSubmenu());
 			RightSection.AddEntry(UE::MaterialEditor::CreateShowSubmenu());
 			RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
-			RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
+
+			// Add Preview Scene Submenu
+			{
+				UE::MaterialEditor::ExtendPreviewSceneSettingsSubmenu(
+					"MaterialEditor.ViewportToolbar.AssetViewerProfile"
+				);
+
+				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
+			}
 		}
 	}
 

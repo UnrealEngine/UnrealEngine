@@ -7,6 +7,7 @@
 #include "SMaterialEditorViewport.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
+#include "Styling/SlateIconFinder.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 
@@ -98,12 +99,48 @@ void UE::MaterialEditor::FillShowSubmenu(UToolMenu* InMenu, bool bInShowViewport
 			}
 
 			UnnamedSection.AddMenuEntry(FMaterialEditorCommands::Get().ToggleMaterialStats);
-
-			UnnamedSection.AddSeparator(NAME_None);
-
-			UnnamedSection.AddMenuEntry(FMaterialEditorCommands::Get().TogglePreviewBackground);
 		}
 	}
+}
+
+void UE::MaterialEditor::ExtendPreviewSceneSettingsSubmenu(FName InSubmenuName)
+{
+	UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu(InSubmenuName);
+	if (!Submenu)
+	{
+		return;
+	}
+
+	FToolMenuSection& PreviewMeshSection = Submenu->FindOrAddSection(
+		"AssetViewerPreviewMeshSection", LOCTEXT("AssetViewerPreviewMeshSectionLabel", "Preview Mesh Options")
+	);
+	FToolMenuEntry& SphereEntry =
+		PreviewMeshSection.AddMenuEntry(FMaterialEditorCommands::Get().SetSpherePreview);
+	SphereEntry.SetShowInToolbarTopLevel(true);
+
+	FToolMenuEntry& CylinderEntry =
+		PreviewMeshSection.AddMenuEntry(FMaterialEditorCommands::Get().SetCylinderPreview);
+	CylinderEntry.SetShowInToolbarTopLevel(true);
+
+	FToolMenuEntry& PlaneEntry =
+		PreviewMeshSection.AddMenuEntry(FMaterialEditorCommands::Get().SetPlanePreview);
+	PlaneEntry.SetShowInToolbarTopLevel(true);
+
+	FToolMenuEntry& CubeEntry = PreviewMeshSection.AddMenuEntry(FMaterialEditorCommands::Get().SetCubePreview);
+	CubeEntry.SetShowInToolbarTopLevel(true);
+
+	FToolMenuEntry& MeshFromSelectionEntry =
+		PreviewMeshSection.AddMenuEntry(FMaterialEditorCommands::Get().SetPreviewMeshFromSelection);
+	MeshFromSelectionEntry.Label =
+		LOCTEXT("SetPreviewMeshFromSelectionLabel", "Static Mesh in Content Browser");
+	MeshFromSelectionEntry.SetShowInToolbarTopLevel(true);
+	MeshFromSelectionEntry.Icon = FSlateIconFinder::FindIconForClass(UStaticMesh::StaticClass());
+
+	FToolMenuSection& ProfileOptionsSection = Submenu->FindOrAddSection(
+		"AssetViewerProfileOptionsSection",
+		LOCTEXT("AssetViewerProfileOptionsSectionLabel", "Preview Scene Options")
+	);
+	ProfileOptionsSection.AddMenuEntry(FMaterialEditorCommands::Get().TogglePreviewBackground);
 }
 
 #undef LOCTEXT_NAMESPACE
