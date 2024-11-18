@@ -172,6 +172,18 @@ void UAnimNextVariableEntry::SetBindingType(UScriptStruct* InBindingTypeStruct, 
 	BroadcastModified(EAnimNextEditorDataNotifType::VariableBindingChanged);
 }
 
+void UAnimNextVariableEntry::SetBinding(TInstancedStruct<FAnimNextVariableBindingData>&& InBinding, bool bSetupUndoRedo)
+{
+	if(bSetupUndoRedo)
+	{
+		Modify();
+	}
+
+	Binding.BindingData = MoveTemp(InBinding);
+
+	BroadcastModified(EAnimNextEditorDataNotifType::VariableBindingChanged);
+}
+
 TConstStructView<FAnimNextVariableBindingData> UAnimNextVariableEntry::GetBinding() const
 {
 	return Binding.BindingData;

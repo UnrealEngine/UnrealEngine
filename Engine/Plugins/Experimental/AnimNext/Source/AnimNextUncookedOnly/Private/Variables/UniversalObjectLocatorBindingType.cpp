@@ -201,6 +201,7 @@ TSharedRef<SWidget> FUniversalObjectLocatorBindingType::CreateEditWidget(const T
 			InPropertyHandle->AddChildStructure(StructProvider.ToSharedRef());
 			FieldIterator = MakeUnique<FFieldIterator>(InType);
 			PropertyHandle = InPropertyHandle;
+			FilterType = InType;
 
 			LocatorHandle = InPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FAnimNextUniversalObjectLocatorBindingData, Locator));
 			check(LocatorHandle.IsValid());
@@ -329,15 +330,26 @@ TSharedRef<SWidget> FUniversalObjectLocatorBindingType::CreateEditWidget(const T
 					ContainerMap.Add(Handle, CachedContainers.Num() - 1);
 				}
 
-				// Find any native UBlueprintFunctionLibrary classes to extend this class
+				// Find any UBlueprintFunctionLibrary classes to extend this class
 				TArray<UClass*> Classes;
 				GetDerivedClasses(UBlueprintFunctionLibrary::StaticClass(), Classes, true);
-				Classes.Add(const_cast<UClass*>(Class));
 				for (const UClass* LibraryClass : Classes)
 				{
-					if(LibraryClass->HasAnyClassFlags(CLASS_Abstract) || !LibraryClass->HasAnyClassFlags(CLASS_Native))
+					if(LibraryClass->HasAnyClassFlags(CLASS_Abstract))
 					{
 						continue;
+					}
+
+					if(LibraryClass->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
+					{
+						// Make sure we skip any out-of-date or skeleton classes
+						// It appears that the only way to detect skeleton classes is via the SKEL_ prefix
+						if(LibraryClass->HasAnyClassFlags(CLASS_NewerVersionExists) ||
+							LibraryClass->GetName().Contains(TEXT("SKEL_")) ||
+							LibraryClass->GetName().Contains(TEXT("REINST_")))
+						{
+							continue;
+						}
 					}
 
 					auto PassesFilterChecks = [this](const FProperty* InProperty)
@@ -470,7 +482,7 @@ TSharedRef<SWidget> FUniversalObjectLocatorBindingType::CreateEditWidget(const T
 				};
 
 				TArray<FFieldVariant> Result;
-				for (TFieldIterator<FProperty> PropertyIt(InStruct, EFieldIteratorFlags::IncludeSuper); PropertyIt; ++PropertyIt)
+				for (TFieldIterator<FProperty> PropertyIt(InStruct, EFieldIteratorFlags::IncludeSuper, EFieldIteratorFlags::ExcludeDeprecated, EFieldIteratorFlags::IncludeInterfaces); PropertyIt; ++PropertyIt)
 				{
 					FProperty* Property = *PropertyIt;
 					if (FParamUtils::CanUseProperty(Property))
@@ -481,7 +493,7 @@ TSharedRef<SWidget> FUniversalObjectLocatorBindingType::CreateEditWidget(const T
 						}
 					}
 				}
-				for (TFieldIterator<UFunction> FunctionIt(InStruct, EFieldIteratorFlags::IncludeSuper); FunctionIt; ++FunctionIt)
+				for (TFieldIterator<UFunction> FunctionIt(InStruct, EFieldIteratorFlags::IncludeSuper, EFieldIteratorFlags::ExcludeDeprecated, EFieldIteratorFlags::IncludeInterfaces); FunctionIt; ++FunctionIt)
 				{
 					UFunction* Function = *FunctionIt;
 					if (FParamUtils::CanUseFunction(Function, CastChecked<UClass>(CurrentStruct)))
@@ -771,13 +783,31 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 			}
 			case FAnimNextUniversalObjectLocatorBindingType::Function:
 			{
-				GetterNode = InArgs.Controller->AddTemplateNode(FRigVMDispatch_CallObjectAccessorFunction().GetTemplateNotation(), FVector2D(200.0f, YOffset + AccumulatedYOffset), TEXT(""), false);
+				UFunction* Function = LocatorBinding.Function.Get();
+				if(Function == nullptr)
+				{
+					InSettings.ReportErrorf(TEXT("Could not resolve function call %s"), *LocatorBinding.Function.ToString());
+					return;
+				}
+
+				// Determine the call specialization we need (native vs script)
+				FName Notation;
+				if(Function->HasAllFunctionFlags(FUNC_Native))
+				{
+					Notation = FRigVMDispatch_CallObjectAccessorFunctionNative().GetTemplateNotation();
+				}
+				else
+				{
+					Notation = FRigVMDispatch_CallObjectAccessorFunctionScript().GetTemplateNotation();
+				}
+
+				GetterNode = InArgs.Controller->AddTemplateNode(Notation, FVector2D(200.0f, YOffset + AccumulatedYOffset), TEXT(""), false);
 				if(GetterNode == nullptr)
 				{
 					InSettings.ReportError(TEXT("Could not spawn Call Object Accessor Function node"));
 					return;
 				}
-				URigVMPin* FunctionPin = GetterNode->FindPin(FRigVMDispatch_CallObjectAccessorFunction::FunctionName.ToString());
+				URigVMPin* FunctionPin = GetterNode->FindPin(FRigVMDispatch_CallObjectAccessorFunctionBase::FunctionName.ToString());
 				if(FunctionPin == nullptr)
 				{
 					InSettings.ReportError(TEXT("Could not find Function pin"));
@@ -797,13 +827,31 @@ void FUniversalObjectLocatorBindingType::BuildBindingGraphFragment(const FRigVMC
 			}
 			case FAnimNextUniversalObjectLocatorBindingType::HoistedFunction:
 			{
-				GetterNode = InArgs.Controller->AddTemplateNode(FRigVMDispatch_CallHoistedAccessorFunction().GetTemplateNotation(), FVector2D(200.0f, YOffset + AccumulatedYOffset), TEXT(""), false);
+				UFunction* Function = LocatorBinding.Function.Get();
+				if(Function == nullptr)
+				{
+					InSettings.ReportErrorf(TEXT("Could not resolve hoisted function call %s"), *LocatorBinding.Function.ToString());
+					return;
+				}
+
+				// Determine the call specialization we need (native vs script)
+				FName Notation;
+				if(Function->HasAllFunctionFlags(FUNC_Native))
+				{
+					Notation = FRigVMDispatch_CallHoistedAccessorFunctionNative().GetTemplateNotation();
+				}
+				else
+				{
+					Notation = FRigVMDispatch_CallHoistedAccessorFunctionScript().GetTemplateNotation();
+				}
+
+				GetterNode = InArgs.Controller->AddTemplateNode(Notation, FVector2D(200.0f, YOffset + AccumulatedYOffset), TEXT(""), false);
 				if(GetterNode == nullptr)
 				{
 					InSettings.ReportError(TEXT("Could not spawn Call Hoisted Accessor Function node"));
 					return;
 				}
-				URigVMPin* FunctionPin = GetterNode->FindPin(FRigVMDispatch_CallObjectAccessorFunction::FunctionName.ToString());
+				URigVMPin* FunctionPin = GetterNode->FindPin(FRigVMDispatch_CallObjectAccessorFunctionBase::FunctionName.ToString());
 				if(FunctionPin == nullptr)
 				{
 					InSettings.ReportError(TEXT("Could not find Function pin"));

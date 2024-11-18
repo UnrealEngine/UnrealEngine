@@ -28,6 +28,12 @@ struct FAnimNextModuleContextData
 	{
 	}
 
+	// Get the object that the module instance is bound to, if any
+	UObject* GetObject() const
+	{
+		return ModuleInstance ? ModuleInstance->Object : nullptr;
+	}
+
 	FAnimNextModuleInstance& GetModuleInstance() const
 	{
 		check(ModuleInstance != nullptr);

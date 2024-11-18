@@ -64,11 +64,11 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 	GENERATED_BODY()
 
 	FAnimNextModuleInstance();
-	FAnimNextModuleInstance(
+	ANIMNEXT_API FAnimNextModuleInstance(
 		UAnimNextModule* InModule,
 		UObject* InObject,
 		EAnimNextModuleInitMethod InInitMethod);
-	~FAnimNextModuleInstance();
+	ANIMNEXT_API ~FAnimNextModuleInstance();
 
 	// Setup the entry
 	void Initialize();
@@ -118,7 +118,7 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 
 #if UE_ENABLE_DEBUG_DRAWING
 	// Get the debug draw interface
-	ANIMNEXT_API FRigVMDrawInterface& GetDebugDrawInterface();
+	ANIMNEXT_API FRigVMDrawInterface* GetDebugDrawInterface();
 
 	// Set whether to show the module's debug drawing instructions in the viewport
 	ANIMNEXT_API void ShowDebugDrawing(bool bInShowDebugDrawing);

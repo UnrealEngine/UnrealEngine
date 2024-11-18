@@ -53,6 +53,7 @@ namespace UE::AnimNext::Tests
 	class FEditor_Variables;
 	class FEditor_AnimGraph_Variables;
 	class FVariables;
+	class FVariables_UOLBindings;
 	class FDataInterfaceCompile;
 }
 
@@ -165,6 +166,7 @@ protected:
 	friend class UE::AnimNext::Tests::FEditor_AnimGraph_Graphs;
 	friend class UE::AnimNext::Tests::FEditor_AnimGraph_Variables;
 	friend class UE::AnimNext::Tests::FVariables;
+	friend class UE::AnimNext::Tests::FVariables_UOLBindings;
 	friend class UE::AnimNext::Tests::FDataInterfaceCompile;
 	friend class UE::AnimNext::Editor::FVariableCustomization;
 	friend class UE::AnimNext::Editor::FAnimNextAssetItemDetails;

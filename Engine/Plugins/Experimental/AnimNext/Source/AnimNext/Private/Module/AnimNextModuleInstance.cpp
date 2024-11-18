@@ -32,7 +32,10 @@ FAnimNextModuleInstance::FAnimNextModuleInstance(
 	DataInterface = InModule;
 
 #if UE_ENABLE_DEBUG_DRAWING
-	DebugDraw = MakeUnique<UE::AnimNext::Debug::FDebugDraw>(Object);
+	if(Object && Object->GetWorld())
+	{
+		DebugDraw = MakeUnique<UE::AnimNext::Debug::FDebugDraw>(Object);
+	}
 #endif
 }
 
@@ -417,16 +420,17 @@ FModuleInstanceComponent& FAnimNextModuleInstance::AddComponentInternal(int32 Co
 }
 
 #if UE_ENABLE_DEBUG_DRAWING
-FRigVMDrawInterface& FAnimNextModuleInstance::GetDebugDrawInterface()
+FRigVMDrawInterface* FAnimNextModuleInstance::GetDebugDrawInterface()
 {
-	check(DebugDraw.IsValid());
-	return DebugDraw->DrawInterface;
+	return DebugDraw ? &DebugDraw->DrawInterface : nullptr;
 }
 
 void FAnimNextModuleInstance::ShowDebugDrawing(bool bInShowDebugDrawing)
 {
-	check(DebugDraw.IsValid());
-	DebugDraw->SetEnabled(bInShowDebugDrawing);
+	if(DebugDraw)
+	{
+		DebugDraw->SetEnabled(bInShowDebugDrawing);
+	}
 }
 #endif
 

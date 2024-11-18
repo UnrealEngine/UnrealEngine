@@ -215,7 +215,7 @@ namespace UE::AnimNext
 
 #if UE_ENABLE_DEBUG_DRAWING
 		// Get the debug draw interface
-		FRigVMDrawInterface& GetDebugDrawInterface();
+		FRigVMDrawInterface* GetDebugDrawInterface();
 #endif
 	private:
 		// No copy or move

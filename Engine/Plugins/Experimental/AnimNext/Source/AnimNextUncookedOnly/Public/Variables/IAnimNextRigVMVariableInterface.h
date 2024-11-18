@@ -49,10 +49,13 @@ public:
 	}
 
 	virtual bool GetDefaultValue(const FProperty*& OutProperty, TConstArrayView<uint8>& OutValue) const = 0;
-	
-	// Set the binding type for this variable
-	virtual void SetBindingType(UScriptStruct* InBindingTypeStruct, bool bSetupUndoRedo) = 0;
-	
+
+	// Set the binding type for this variable (initializes it to default if the struct type is valid)
+	virtual void SetBindingType(UScriptStruct* InBindingTypeStruct, bool bSetupUndoRedo = true) = 0;
+
+	// Set the binding for this variable
+	virtual void SetBinding(TInstancedStruct<FAnimNextVariableBindingData>&& InBinding, bool bSetupUndoRedo = true) = 0;
+
 	// Get the binding for this variable, if any
 	virtual TConstStructView<FAnimNextVariableBindingData> GetBinding() const = 0;
 

@@ -3,10 +3,13 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
 #include "Param/ParamType.h"
 #include "RigVMCore/RigVMStruct.h"
 #include "Templates/SubclassOf.h"
 #include "AnimNextVariablesTest.generated.h"
+
+class UAnimNextComponent;
 
 USTRUCT()
 struct FAnimNextParamTypeTestStruct
@@ -156,4 +159,38 @@ struct FAnimNextTests_PrintResult : public FRigVMStructMutable
 
 	UPROPERTY(meta=(Input))
 	int32 Result = 0;
+};
+
+UCLASS()
+class UAnimNextTestFuncLib : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+	UFUNCTION(BlueprintCallable, Category=Test)
+	static UAnimNextTestFuncLib* GetObj(UAnimNextComponent* InObj)
+	{
+		return GetMutableDefault<UAnimNextTestFuncLib>();
+	}
+
+	UFUNCTION(BlueprintCallable, Category=Test)
+	int32 GetValueB()
+	{
+		return ValueB;
+	}
+
+	UFUNCTION(BlueprintCallable, Category=Test)
+	static int32 GetValueC(UAnimNextComponent* InObj)
+	{
+		return GetDefault<UAnimNextTestFuncLib>()->ValueC;
+	}
+
+	UPROPERTY()
+	int32 ValueA = 23;
+
+	UPROPERTY()
+	int32 ValueB = 42;
+
+	UPROPERTY()
+	int32 ValueC = 12345;
 };

@@ -589,7 +589,7 @@ namespace UE::AnimNext
 	}
 
 #if UE_ENABLE_DEBUG_DRAWING
-	FRigVMDrawInterface& FExecutionContext::GetDebugDrawInterface()
+	FRigVMDrawInterface* FExecutionContext::GetDebugDrawInterface()
 	{
 		check(IsBound());
 		return RootGraphInstance->GetModuleInstance()->GetDebugDrawInterface();

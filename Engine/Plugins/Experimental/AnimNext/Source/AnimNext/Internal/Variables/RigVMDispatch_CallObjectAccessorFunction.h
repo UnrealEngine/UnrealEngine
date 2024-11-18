@@ -7,12 +7,12 @@
 #include "RigVMDispatch_CallObjectAccessorFunction.generated.h"
 
 /** Synthetic dispatch injected by the compiler to get a value via an accessor UFunction, not user instantiated */
-USTRUCT(meta = (Hidden, DisplayName = "Call Function", Category="Internal"))
-struct ANIMNEXT_API FRigVMDispatch_CallObjectAccessorFunction : public FRigVMDispatchFactory
+USTRUCT(meta = (Hidden, Category="Internal"))
+struct ANIMNEXT_API FRigVMDispatch_CallObjectAccessorFunctionBase : public FRigVMDispatchFactory
 {
 	GENERATED_BODY()
 
-	FRigVMDispatch_CallObjectAccessorFunction();
+	FRigVMDispatch_CallObjectAccessorFunctionBase();
 
 	static inline const FLazyName ObjectName = FLazyName("Object");
 	static inline const FLazyName FunctionName = FLazyName("Function");
@@ -25,10 +25,36 @@ private:
 	virtual const TArray<FRigVMTemplateArgumentInfo>& GetArgumentInfos() const override;
 	virtual FRigVMTemplateTypeMap OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const override;
 	virtual bool IsSingleton() const override { return true; }
+};
 
+/** Script function specialization of FRigVMDispatch_CallObjectAccessorFunctionBase */
+USTRUCT(meta = (Hidden, DisplayName = "Call Native Function"))
+struct ANIMNEXT_API FRigVMDispatch_CallObjectAccessorFunctionNative : public FRigVMDispatch_CallObjectAccessorFunctionBase
+{
+	GENERATED_BODY()
+
+	FRigVMDispatch_CallObjectAccessorFunctionNative();
+
+private:
 	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override
 	{
-		return &FRigVMDispatch_CallObjectAccessorFunction::Execute;
+		return &FRigVMDispatch_CallObjectAccessorFunctionNative::Execute;
+	}
+	static void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches);
+};
+
+/** Script function specialization of FRigVMDispatch_CallObjectAccessorFunctionBase */
+USTRUCT(meta = (Hidden, DisplayName = "Call Script Function"))
+struct ANIMNEXT_API FRigVMDispatch_CallObjectAccessorFunctionScript : public FRigVMDispatch_CallObjectAccessorFunctionBase
+{
+	GENERATED_BODY()
+
+	FRigVMDispatch_CallObjectAccessorFunctionScript();
+
+private:
+	virtual FRigVMFunctionPtr GetDispatchFunctionImpl(const FRigVMTemplateTypeMap& InTypes) const override
+	{
+		return &FRigVMDispatch_CallObjectAccessorFunctionScript::Execute;
 	}
 	static void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches);
 };

@@ -10,7 +10,7 @@ FRigUnit_ResolveUniversalObjectLocator_Execute()
 	const FAnimNextModuleContextData& ContextData = ExecuteContext.GetContextData<FAnimNextModuleContextData>();
 
 	FResolveParams ResolveParams;
-	ResolveParams.Context = ContextData.GetModuleInstance().Object;
+	ResolveParams.Context = ContextData.GetObject();
 	FResolveResult Result = Locator.Resolve(ResolveParams);
 	Object = Result.SyncGet().Object;
 }

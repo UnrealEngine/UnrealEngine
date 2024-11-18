@@ -4,12 +4,12 @@
 #include "RigVMCore/RigVMStruct.h"
 #include "Variables/AnimNextSoftFunctionPtr.h"
 
-FRigVMDispatch_CallObjectAccessorFunction::FRigVMDispatch_CallObjectAccessorFunction()
+FRigVMDispatch_CallObjectAccessorFunctionBase::FRigVMDispatch_CallObjectAccessorFunctionBase()
 {
 	FactoryScriptStruct = StaticStruct();
 }
 
-FName FRigVMDispatch_CallObjectAccessorFunction::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands) const
+FName FRigVMDispatch_CallObjectAccessorFunctionBase::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands) const
 {
 	static const FName ArgumentNames[] =
 	{
@@ -21,7 +21,7 @@ FName FRigVMDispatch_CallObjectAccessorFunction::GetArgumentNameForOperandIndex(
 	return ArgumentNames[InOperandIndex];
 }
 
-void FRigVMDispatch_CallObjectAccessorFunction::RegisterDependencyTypes_NoLock(FRigVMRegistry_NoLock& InRegistry) const
+void FRigVMDispatch_CallObjectAccessorFunctionBase::RegisterDependencyTypes_NoLock(FRigVMRegistry_NoLock& InRegistry) const
 {
 	static UScriptStruct* const AllowedStructTypes[] =
 	{
@@ -47,7 +47,7 @@ void FRigVMDispatch_CallObjectAccessorFunction::RegisterDependencyTypes_NoLock(F
 	}
 }
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CallObjectAccessorFunction::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CallObjectAccessorFunctionBase::GetArgumentInfos() const
 {
 	static TArray<FRigVMTemplateArgumentInfo> Infos;
 	if(Infos.IsEmpty())
@@ -67,7 +67,7 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CallObjectAccessorFunct
 	return Infos;
 }
 
-FRigVMTemplateTypeMap FRigVMDispatch_CallObjectAccessorFunction::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+FRigVMTemplateTypeMap FRigVMDispatch_CallObjectAccessorFunctionBase::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
 {
 	const FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForRead();
 	
@@ -78,15 +78,77 @@ FRigVMTemplateTypeMap FRigVMDispatch_CallObjectAccessorFunction::OnNewArgumentTy
 	return Types;
 }
 
-void FRigVMDispatch_CallObjectAccessorFunction::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches)
+FRigVMDispatch_CallObjectAccessorFunctionNative::FRigVMDispatch_CallObjectAccessorFunctionNative()
 {
-	const UObject* ObjectPtr = *reinterpret_cast<UObject**>(Handles[0].GetData());
+	FactoryScriptStruct = StaticStruct();
+}
+
+void FRigVMDispatch_CallObjectAccessorFunctionNative::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches)
+{
+	UObject* ObjectPtr = *reinterpret_cast<UObject**>(Handles[0].GetData());
 	if(ObjectPtr == nullptr)
 	{
 		// Something failed to resolve upstream, OK to just skip this work
 		return;
 	}
 
-	// TODO
+	FAnimNextSoftFunctionPtr* SoftFunctionPtr = reinterpret_cast<FAnimNextSoftFunctionPtr*>(Handles[1].GetData());
+	UFunction* Function = SoftFunctionPtr->SoftObjectPtr.Get();
+	if(Function == nullptr || Function->NumParms != 1)
+	{
+		return;
+	}
+
+	const FProperty* ReturnValueProperty = CastField<FProperty>(Function->GetReturnProperty());
+	if(ReturnValueProperty == nullptr)
+	{
+		return;
+	}
+
+	const FProperty* TargetProperty = Handles[2].GetResolvedProperty();
+	checkSlow(TargetProperty);
+	check(TargetProperty->GetClass() == ReturnValueProperty->GetClass());
+	uint8* TargetAddress = Handles[2].GetData();
+	checkSlow(TargetAddress);
+
+	FFrame Stack(ObjectPtr, Function, nullptr, nullptr, Function->ChildProperties);
+	Function->Invoke(ObjectPtr, Stack, TargetAddress);
+}
+
+FRigVMDispatch_CallObjectAccessorFunctionScript::FRigVMDispatch_CallObjectAccessorFunctionScript()
+{
+	FactoryScriptStruct = StaticStruct();
+}
+
+void FRigVMDispatch_CallObjectAccessorFunctionScript::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches)
+{
+	UObject* ObjectPtr = *reinterpret_cast<UObject**>(Handles[0].GetData());
+	if(ObjectPtr == nullptr)
+	{
+		// Something failed to resolve upstream, OK to just skip this work
+		return;
+	}
+
+	FAnimNextSoftFunctionPtr* SoftFunctionPtr = reinterpret_cast<FAnimNextSoftFunctionPtr*>(Handles[1].GetData());
+	UFunction* Function = SoftFunctionPtr->SoftObjectPtr.Get();
+	if(Function == nullptr || Function->NumParms != 1)
+	{
+		return;
+	}
+
+	const FProperty* ReturnValueProperty = CastField<FProperty>(Function->GetReturnProperty());
+	if(ReturnValueProperty == nullptr)
+	{
+		return;
+	}
+
+	const FProperty* TargetProperty = Handles[2].GetResolvedProperty();
+	checkSlow(TargetProperty);
+	check(TargetProperty->GetClass() == ReturnValueProperty->GetClass());
+	uint8* TargetAddress = Handles[2].GetData();
+	checkSlow(TargetAddress);
+
+	check(ObjectPtr->GetClass()->IsChildOf(Function->GetOuterUClass()));
+	ObjectPtr->ProcessEvent(Function, TargetAddress);
 }
 

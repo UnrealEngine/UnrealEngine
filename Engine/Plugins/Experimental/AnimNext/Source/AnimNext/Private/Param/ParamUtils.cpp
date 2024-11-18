@@ -141,7 +141,7 @@ FParamCompatibility FParamUtils::GetCompatibility(const FAnimNextParamType& InLH
 			{
 				return EParamCompatibility::Compatible_Equal;
 			}
-			if(InLHS.GetValueTypeObject() && InRHS.GetValueTypeObject() && InRHS.GetValueTypeObject()->GetClass()->IsChildOf(InLHS.GetValueTypeObject()->GetClass()))
+			if(InLHS.GetValueTypeObject() && InRHS.GetValueTypeObject() && CastChecked<UClass>(InRHS.GetValueTypeObject())->IsChildOf(CastChecked<UClass>(InLHS.GetValueTypeObject())))
 			{
 				return EParamCompatibility::Compatible_Cast;
 			}
@@ -155,7 +155,7 @@ FParamCompatibility FParamUtils::GetCompatibility(const FAnimNextParamType& InLH
 			{
 				return EParamCompatibility::Compatible_Equal;
 			}
-			if(InLHS.GetValueTypeObject() && InRHS.GetValueTypeObject() && InRHS.GetValueTypeObject()->GetClass()->IsChildOf(InLHS.GetValueTypeObject()->GetClass()))
+			if(InLHS.GetValueTypeObject() && InRHS.GetValueTypeObject() && CastChecked<UClass>(InRHS.GetValueTypeObject())->IsChildOf(CastChecked<UClass>(InLHS.GetValueTypeObject())))
 			{
 				return EParamCompatibility::Compatible_Cast;
 			}
@@ -200,12 +200,14 @@ static bool CanUseFunctionInternal(const UFunction* InFunction, const UClass* In
 	if(FunctionClass->IsChildOf(UBlueprintFunctionLibrary::StaticClass()))
 	{
 		// Check 'hoisted' functions on BPFLs
-		if(!InFunction->HasAllFunctionFlags(FUNC_BlueprintCallable | FUNC_Static | FUNC_Native | FUNC_Public))
+		if(!InFunction->HasAllFunctionFlags(FUNC_BlueprintCallable | FUNC_Static | FUNC_Public))
 		{
 			return false;
 		}
 
-		if(InFunction->NumParms != 2)
+		const bool bValidNative = InFunction->HasAllFunctionFlags(FUNC_Native) && InFunction->NumParms == 2;
+		const bool bValidNonNative = !InFunction->HasAllFunctionFlags(FUNC_Native) && InFunction->NumParms == 3;
+		if(!(bValidNative || bValidNonNative))
 		{
 			return false;
 		}
@@ -250,10 +252,28 @@ static bool CanUseFunctionInternal(const UFunction* InFunction, const UClass* In
 #endif
 			}
 
-			// Check return value
-			if(ParamIndex == 1 && !It->HasAnyPropertyFlags(CPF_ReturnParm))
+			if(bValidNative)
 			{
-				return false;
+				// Check return value
+				if(ParamIndex == 1 && !It->HasAnyPropertyFlags(CPF_ReturnParm))
+				{
+					return false;
+				}
+			}
+			else
+			{
+				// Check world context
+				FObjectProperty* ObjectProperty = CastField<FObjectProperty>(*It);
+				if(ParamIndex == 1 && ObjectProperty == nullptr)
+				{
+					return false;
+				}
+
+				// Check return value
+				if(ParamIndex == 2 && !It->HasAnyPropertyFlags(CPF_ReturnParm))
+				{
+					return false;
+				}
 			}
 
 			OutReturnProperty = *It;

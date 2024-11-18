@@ -89,7 +89,11 @@ void FRigVMDispatch_GetObjectProperty::Execute(FRigVMExtendedExecuteContext& InC
 
 	FAnimNextFieldPath* FieldPathPtr = reinterpret_cast<FAnimNextFieldPath*>(Handles[1].GetData());
 	const FProperty* SourceProperty = FieldPathPtr->FieldPath.Get();
-	checkSlow(SourceProperty);
+	if(SourceProperty == nullptr)
+	{
+		return;
+	}
+
 	const uint8* SourceAddress = SourceProperty->ContainerPtrToValuePtr<uint8>(ObjectPtr);
 	checkSlow(SourceAddress);
 

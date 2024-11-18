@@ -4,12 +4,12 @@
 #include "RigVMCore/RigVMStruct.h"
 #include "Variables/AnimNextSoftFunctionPtr.h"
 
-FRigVMDispatch_CallHoistedAccessorFunction::FRigVMDispatch_CallHoistedAccessorFunction()
+FRigVMDispatch_CallHoistedAccessorFunctionBase::FRigVMDispatch_CallHoistedAccessorFunctionBase()
 {
 	FactoryScriptStruct = StaticStruct();
 }
 
-FName FRigVMDispatch_CallHoistedAccessorFunction::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands) const
+FName FRigVMDispatch_CallHoistedAccessorFunctionBase::GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands) const
 {
 	static const FName ArgumentNames[] =
 	{
@@ -21,7 +21,7 @@ FName FRigVMDispatch_CallHoistedAccessorFunction::GetArgumentNameForOperandIndex
 	return ArgumentNames[InOperandIndex];
 }
 
-void FRigVMDispatch_CallHoistedAccessorFunction::RegisterDependencyTypes_NoLock(FRigVMRegistry_NoLock& InRegistry) const
+void FRigVMDispatch_CallHoistedAccessorFunctionBase::RegisterDependencyTypes_NoLock(FRigVMRegistry_NoLock& InRegistry) const
 {
 	static UScriptStruct* const AllowedStructTypes[] =
 	{
@@ -47,7 +47,7 @@ void FRigVMDispatch_CallHoistedAccessorFunction::RegisterDependencyTypes_NoLock(
 	}
 }
 
-const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CallHoistedAccessorFunction::GetArgumentInfos() const
+const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CallHoistedAccessorFunctionBase::GetArgumentInfos() const
 {
 	static TArray<FRigVMTemplateArgumentInfo> Infos;
 	if(Infos.IsEmpty())
@@ -67,7 +67,7 @@ const TArray<FRigVMTemplateArgumentInfo>& FRigVMDispatch_CallHoistedAccessorFunc
 	return Infos;
 }
 
-FRigVMTemplateTypeMap FRigVMDispatch_CallHoistedAccessorFunction::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
+FRigVMTemplateTypeMap FRigVMDispatch_CallHoistedAccessorFunctionBase::OnNewArgumentType(const FName& InArgumentName, TRigVMTypeIndex InTypeIndex) const
 {
 	const FRigVMRegistry_NoLock& Registry = FRigVMRegistry_NoLock::GetForRead();
 	
@@ -78,15 +78,104 @@ FRigVMTemplateTypeMap FRigVMDispatch_CallHoistedAccessorFunction::OnNewArgumentT
 	return Types;
 }
 
-void FRigVMDispatch_CallHoistedAccessorFunction::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches)
+FRigVMDispatch_CallHoistedAccessorFunctionNative::FRigVMDispatch_CallHoistedAccessorFunctionNative()
 {
-	const UObject* ObjectPtr = *reinterpret_cast<UObject**>(Handles[0].GetData());
+	FactoryScriptStruct = StaticStruct();
+}
+
+void FRigVMDispatch_CallHoistedAccessorFunctionNative::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches)
+{
+	UObject* ObjectPtr = *reinterpret_cast<UObject**>(Handles[0].GetData());
 	if(ObjectPtr == nullptr)
 	{
 		// Something failed to resolve upstream, OK to just skip this work
 		return;
 	}
 
-	// TODO
+	FAnimNextSoftFunctionPtr* SoftFunctionPtr = reinterpret_cast<FAnimNextSoftFunctionPtr*>(Handles[1].GetData());
+	UFunction* Function = SoftFunctionPtr->SoftObjectPtr.Get();
+	if(Function == nullptr || Function->NumParms != 2)
+	{
+		return;
+	}
+
+	const FProperty* ReturnValueProperty = CastField<FProperty>(Function->GetReturnProperty());
+	if(ReturnValueProperty == nullptr)
+	{
+		return;
+	}
+
+	const FProperty* TargetProperty = Handles[2].GetResolvedProperty();
+	checkSlow(TargetProperty);
+	check(TargetProperty->GetClass() == ReturnValueProperty->GetClass());
+	uint8* TargetAddress = Handles[2].GetData();
+	checkSlow(TargetAddress);
+
+	UObject* CDO = Function->GetOuterUClass()->GetDefaultObject();
+	FFrame Stack(CDO, Function, &ObjectPtr, nullptr, Function->ChildProperties);
+	Function->Invoke(CDO, Stack, TargetAddress);
+}
+
+FRigVMDispatch_CallHoistedAccessorFunctionScript::FRigVMDispatch_CallHoistedAccessorFunctionScript()
+{
+	FactoryScriptStruct = StaticStruct();
+}
+
+void FRigVMDispatch_CallHoistedAccessorFunctionScript::Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray RigVMBranches)
+{
+	UObject* ObjectPtr = *reinterpret_cast<UObject**>(Handles[0].GetData());
+	if(ObjectPtr == nullptr)
+	{
+		// Something failed to resolve upstream, OK to just skip this work
+		return;
+	}
+
+	FAnimNextSoftFunctionPtr* SoftFunctionPtr = reinterpret_cast<FAnimNextSoftFunctionPtr*>(Handles[1].GetData());
+	UFunction* Function = SoftFunctionPtr->SoftObjectPtr.Get();
+	if(Function == nullptr || Function->NumParms != 3)
+	{
+		return;
+	}
+
+	const FProperty* ReturnValueProperty = CastField<FProperty>(Function->GetReturnProperty());
+	if(ReturnValueProperty == nullptr)
+	{
+		return;
+	}
+	
+	const FObjectProperty* HoistedProperty = CastField<FObjectProperty>(Function->PropertyLink);
+	if(HoistedProperty == nullptr)
+	{
+		return;
+	}
+
+	check(ObjectPtr->GetClass()->IsChildOf(HoistedProperty->PropertyClass));
+
+	const FObjectProperty* WorldContextProperty = CastField<FObjectProperty>(HoistedProperty->Next);
+	if(WorldContextProperty == nullptr)
+	{
+		return;
+	}
+
+	const FProperty* TargetProperty = Handles[2].GetResolvedProperty();
+	checkSlow(TargetProperty);
+	check(TargetProperty->GetClass() == ReturnValueProperty->GetClass());
+	uint8* TargetAddress = Handles[2].GetData();
+	checkSlow(TargetAddress);
+
+	// Allocate space for function params (script calls require multiple params like the input object and world context to be in one contiguous struct)
+	void* CallParams = FMemory_Alloca_Aligned(Function->GetStructureSize(), Function->GetMinAlignment());
+	Function->InitializeStruct(CallParams);
+	HoistedProperty->SetObjectPropertyValue_InContainer(CallParams, ObjectPtr);
+
+	// Note: currently not setting the world context object here.
+	// If it is needed we can add it, but its generally not thread safe to use
+
+	UObject* CDO = Function->GetOuterUClass()->GetDefaultObject();
+	CDO->ProcessEvent(Function, CallParams);
+
+	// Now copy result out to target address
+	void* SourceAddress = ReturnValueProperty->ContainerPtrToValuePtr<void>(CallParams);
+	ReturnValueProperty->CopyCompleteValue(TargetAddress, SourceAddress);
 }
 

@@ -132,7 +132,7 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 		AnimNextContext.SetOwningObject(ModuleInstance->Object);
 
 #if UE_ENABLE_DEBUG_DRAWING
-		AnimNextContext.SetDrawInterface(&ModuleInstance->GetDebugDrawInterface());
+		AnimNextContext.SetDrawInterface(ModuleInstance->GetDebugDrawInterface());
 #endif
 
 		// Insert our context data for the scope of execution

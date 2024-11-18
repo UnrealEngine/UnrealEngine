@@ -113,6 +113,9 @@ uint32 FAnimNextDebugSceneProxy::GetMemoryFootprint(void) const
 
 FDebugDraw::FCustomSceneProxyDesc::FCustomSceneProxyDesc(UObject* InOwner)
 {
+	check(InOwner);
+	check(InOwner->GetWorld());
+
 	bReceivesDecals = false;
 	bVisibleInReflectionCaptures = false;
 	bVisibleInRealTimeSkyCaptures = false;

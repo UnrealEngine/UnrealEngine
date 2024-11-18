@@ -17,6 +17,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"AnimNext",
 					"RigVM",
+					"UniversalObjectLocator",
 				}
 			);
 
