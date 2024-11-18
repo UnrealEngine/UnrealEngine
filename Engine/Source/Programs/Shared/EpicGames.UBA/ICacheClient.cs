@@ -20,13 +20,6 @@ namespace EpicGames.UBA
 		public abstract bool RegisterRoot(string path, bool includeInKey = true, byte id = 0);
 
 		/// <summary>
-		/// Register system roots used to normalize paths in caches
-		/// </summary>
-		/// <param name="startId">Start id for system roots. On windows these take up 10 entries</param>
-		/// <returns>True if successful</returns>
-		public abstract bool RegisterSystemRoots(byte startId = 0);
-
-		/// <summary>
 		/// Create root paths instance
 		/// </summary>
 		public static IRootPaths Create(ILogger logger)

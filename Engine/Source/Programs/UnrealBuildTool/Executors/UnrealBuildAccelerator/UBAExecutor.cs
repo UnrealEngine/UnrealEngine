@@ -707,14 +707,6 @@ namespace UnrealBuildTool
 			{
 				rootPaths.RegisterRoot(kv.local.FullName, true);
 			}
-
-			DirectoryReference? autoSdkDir;
-			if (UEBuildPlatformSDK.TryGetHostPlatformAutoSDKDir(out autoSdkDir))
-			{
-				rootPaths.RegisterRoot(autoSdkDir.FullName, true);
-			}
-
-			rootPaths.RegisterSystemRoots();
 			return rootPaths;
 		}
 

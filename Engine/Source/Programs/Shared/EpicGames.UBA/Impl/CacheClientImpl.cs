@@ -20,9 +20,6 @@ namespace EpicGames.UBA.Impl
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern bool RootPaths_RegisterRoot(nint rootPaths, string root, bool includeInKey, byte id);
-
-		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern bool RootPaths_RegisterSystemRoots(nint rootPaths, byte id);
 		#endregion
 
 		#region IDisposable
@@ -57,11 +54,6 @@ namespace EpicGames.UBA.Impl
 		public bool RegisterRoot(string path, bool includeInKey, byte id)
 		{
 			return RootPaths_RegisterRoot(_handle, path, includeInKey, id);
-		}
-
-		public bool RegisterSystemRoots(byte startId)
-		{
-			return RootPaths_RegisterSystemRoots(_handle, startId);
 		}
 
 		public nint GetHandle() => _handle;
