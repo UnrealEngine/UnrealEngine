@@ -136,7 +136,6 @@ void FPackageResultsMessage::Write(FCbWriter& Writer) const
 		{
 			Writer << "N" << Result.PackageName;
 			Writer << "R" << (uint8) Result.SuppressCookReason;
-			Writer << "E" << Result.bReferencedOnlyByEditorOnlyData;
 			WriteMessagesArray(Writer, Result.Messages);
 			Writer.BeginArray("P");
 			for (const FPackageRemoteResult::FPlatformResult& PlatformResult : Result.Platforms)
@@ -191,7 +190,6 @@ bool FPackageResultsMessage::TryRead(FCbObjectView Object)
 			return false;
 		}
 		Result.SuppressCookReason = static_cast<ESuppressCookReason>(LocalSuppressCookReason);
-		Result.bReferencedOnlyByEditorOnlyData = ResultObject["E"].AsBool();
 		if (!TryReadMessagesArray(ResultObject, Result.Messages))
 		{
 			return false;

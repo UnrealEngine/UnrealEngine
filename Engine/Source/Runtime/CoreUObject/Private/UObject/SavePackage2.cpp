@@ -106,7 +106,7 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 			if (SaveContext.GetPackage()->HasAnyPackageFlags(PKG_EditorOnly))
 			{
 				UE_CLOG(SaveContext.IsGenerateSaveError(), LogSavePackage, Verbose, TEXT("Package marked as editor-only: %s. Package will not be saved."), *SaveContext.GetPackage()->GetName());
-				return ESavePackageResult::ReferencedOnlyByEditorOnlyData;
+				return ESavePackageResult::ContainsEditorOnlyData;
 			}
 		}
 #endif

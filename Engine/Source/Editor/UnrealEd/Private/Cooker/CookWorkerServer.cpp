@@ -969,10 +969,6 @@ void FCookWorkerServer::RecordResults(FPackageResultsMessage& Message)
 					}
 				}
 				COTFS.RecordExternalActorDependencies(Result.GetExternalActorDependencies());
-				if (Result.IsReferencedOnlyByEditorOnlyData())
-				{
-					COTFS.PackageTracker->UncookedEditorOnlyPackages.AddUnique(Result.GetPackageName());
-				}
 			}
 		}
 

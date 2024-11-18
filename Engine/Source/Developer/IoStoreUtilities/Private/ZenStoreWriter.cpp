@@ -712,8 +712,7 @@ void FZenStoreWriter::CommitPackage(FCommitPackageInfo&& Info)
 		if (Info.Status == ECommitStatus::Success)
 		{
 			// Only record hashes for successful saves. A single package can be saved unsuccessfully multiple times
-			// during a cook if its rejected for being only referenced by editor-only references and we keep finding
-			// new references to it.
+			// during a cook if it keeps timing out.
 			TRefCountPtr<FPackageHashes>& ExistingPackageHashes = AllPackageHashes.FindOrAdd(Info.PackageName);
 			// This looks weird but we've found the _TRefCountPtr_, not the FPackageHashes. When newly assigned
 			// it will be an empty pointer, which is what we want.

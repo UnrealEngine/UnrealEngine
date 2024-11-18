@@ -4612,7 +4612,6 @@ private: // Used only by UCookOnTheFlyServer, which has private access
 	const FString PackageName;
 	FString Filename;
 	uint32 SaveFlags = 0;
-	bool bReferencedOnlyByEditorOnlyData = false;
 	bool bHasTimeOut = false;
 	bool bHasRetryErrorCode = false;
 	bool bPlatformAgnosticDependenciesCalculated = false;
@@ -4677,10 +4676,6 @@ void UCookOnTheFlyServer::PumpSaves(UE::Cook::FTickStackData& StackData, uint32 
 #if DEBUG_COOKONTHEFLY
 		UE_LOG(LogCook, Display, TEXT("Processing save for package %s"), *Package->GetName());
 #endif
-
-		// This package is valid, so make sure it wasn't previously marked as being an uncooked editor only package or it would get removed from the
-		// asset registry at the end of the cook
-		PackageTracker->UncookedEditorOnlyPackages.Remove(Package->GetFName());
 
 		if (PackageTracker->NeverCookPackageList.Contains(Package->GetFName()))
 		{
@@ -6650,8 +6645,7 @@ void FSaveCookedPackageContext::SetupPlatform(const ITargetPlatform* InTargetPla
 
 bool IsRetryErrorCode(ESavePackageResult Result)
 {
-	return (Result == ESavePackageResult::ReferencedOnlyByEditorOnlyData) |
-		(Result == ESavePackageResult::Timeout);
+	return Result == ESavePackageResult::Timeout;
 }
 
 void FSaveCookedPackageContext::FinishPlatform()
@@ -6746,18 +6740,6 @@ void FSaveCookedPackageContext::FinishPlatform()
 	}
 
 	// Accumulate results for SaveCookedPackage_Finish
-	bool bLocalReferencedOnlyByEditorOnlyData = SavePackageResult.Result == ESavePackageResult::ReferencedOnlyByEditorOnlyData;
-	if (PlatformIndex > 0 && bLocalReferencedOnlyByEditorOnlyData != bReferencedOnlyByEditorOnlyData)
-	{
-		UE_LOG(LogCook, Error, TEXT("Package %s had different values for IsReferencedOnlyByEditorOnlyData from multiple platforms. ")
-			TEXT("Treating all platforms as IsReferencedOnlyByEditorOnlyData = true; this will cause the package to be ignored on the platforms that need it."),
-			*Package->GetName());
-		bReferencedOnlyByEditorOnlyData = true;
-	}
-	else
-	{
-		bReferencedOnlyByEditorOnlyData = bLocalReferencedOnlyByEditorOnlyData;
-	}
 	if (SavePackageResult.Result == ESavePackageResult::Timeout)
 	{
 		PackageData.FindOrAddPlatformData(TargetPlatform).SetSaveTimedOut(true);
@@ -6850,10 +6832,6 @@ void FSaveCookedPackageContext::FinishPackage()
 #endif
 			}
 		}
-	}
-	else if (bReferencedOnlyByEditorOnlyData)
-	{
-		COTFS.PackageTracker->UncookedEditorOnlyPackages.AddUnique(Package->GetFName());
 	}
 }
 
@@ -10817,14 +10795,6 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 			for (FPackageData* PackageData : IgnorePackageDatas)
 			{
 				IgnorePackageNames.Add(PackageData->GetPackageName());
-			}
-
-			// ignore packages that weren't cooked because they were only referenced by editor-only properties
-			TSet<FName> UncookedEditorOnlyPackageNames;
-			PackageTracker->UncookedEditorOnlyPackages.GetValues(UncookedEditorOnlyPackageNames);
-			for (FName UncookedEditorOnlyPackage : UncookedEditorOnlyPackageNames)
-			{
-				IgnorePackageNames.Add(UncookedEditorOnlyPackage);
 			}
 		}
 		

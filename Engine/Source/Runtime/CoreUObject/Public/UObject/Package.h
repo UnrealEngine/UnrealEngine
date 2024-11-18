@@ -69,8 +69,7 @@ enum class ESavePackageResult
 	Canceled,
 	/** [When cooking] Package was not saved because it contained editor-only data */
 	ContainsEditorOnlyData,
-	/** [When cooking] Package was not saved because it was referenced by editor-only properties */
-	ReferencedOnlyByEditorOnlyData,
+	ReferencedOnlyByEditorOnlyData UE_DEPRECATED(5.6, "The cooker now uses SkipOnlyEditorOnly to detect ReferencedOnlyByEditorOnlyData instead of detecting it during SavePackage"),
 	/** [When cooking] Package was not saved because it contains assets that were converted into native code */
 	ReplaceCompletely,
 	/** [When cooking] Package was saved, but we should generate a stub so that other converted packages can interface with it*/
