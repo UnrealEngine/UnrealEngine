@@ -450,6 +450,9 @@ FSceneView* UMoviePipelineImagePassBase::GetSceneViewForSampleState(FSceneViewFa
 		{
 			GetPipeline()->WarnAboutAnimatedOverscan(CachedOverscan);
 		}
+
+		// Update the sample state with this camera's overscan instead of the config overscan it is filled with initially
+		InOutSampleState.OverscanPercentage = CachedOverscan;
 	}
 	
 	ViewInitOptions.FOV = CameraInfo.ViewInfo.FOV;
