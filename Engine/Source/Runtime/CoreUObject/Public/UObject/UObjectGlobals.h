@@ -3512,6 +3512,7 @@ namespace UECodeGen_Private
 		VValue            = 0x22,
 		Utf8Str           = 0x23,
 		AnsiStr           = 0x24,
+		VerseString       = 0x25,
 
 		// Property-specific flags
 		NativeBool        = 0x40,
@@ -3891,6 +3892,7 @@ namespace UECodeGen_Private
 	typedef FGenericPropertyParams FVerseValuePropertyParams;
 	typedef FGenericPropertyParams FUtf8StrPropertyParams;
 	typedef FGenericPropertyParams FAnsiStrPropertyParams;
+	typedef FGenericPropertyParams FVerseStringPropertyParams;
 
 	struct FFunctionParams
 	{

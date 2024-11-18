@@ -105,6 +105,13 @@ void FVerseStringProperty::AddReferencedObjects(FReferenceCollector& Collector)
 	}
 }
 
+void FVerseStringProperty::AddCppProperty(FProperty* Property)
+{
+	check(Property);
+	check(!Inner);
+	Inner = Property;
+}
+
 bool FVerseStringProperty::LoadTypeName(UE::FPropertyTypeName Type, const FPropertyTag* Tag)
 {
 	if (!Super::LoadTypeName(Type, Tag))

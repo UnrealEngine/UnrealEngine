@@ -5,9 +5,6 @@
 #include "UObject/UnrealType.h"
 #include "VerseVM/VVMNativeString.h"
 
-// HACK
-constexpr const EClassCastFlags CASTCLASS_FVerseStringProperty = EClassCastFlags(1ULL << 59);
-
 Expose_TNameOf(Verse::FNativeString)
 
 typedef TProperty_WithEqualityAndSerializer<Verse::FNativeString, FProperty> FVerseStringProperty_Super;
@@ -20,11 +17,15 @@ public:
 	typedef FVerseStringProperty_Super::TTypeFundamentals TTypeFundamentals;
 	typedef TTypeFundamentals::TCppType TCppType;
 
-	FProperty* Inner;
+	FProperty* Inner = nullptr;
 
 	FVerseStringProperty(FFieldVariant InOwner, const FName& InName, EObjectFlags InObjectFlags)
-		: FVerseStringProperty_Super(InOwner, InName, InObjectFlags)
-		, Inner(nullptr)
+		: Super(InOwner, InName, InObjectFlags)
+	{
+	}
+
+	FVerseStringProperty(FFieldVariant InOwner, const UECodeGen_Private::FVerseStringPropertyParams& Prop)
+		: Super(InOwner, (const UECodeGen_Private::FPropertyParamsBaseWithOffset&)Prop)
 	{
 	}
 
@@ -33,6 +34,7 @@ public:
 	// FField interface
 	virtual void Serialize(FArchive& Ar) override;
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
+	virtual void AddCppProperty(FProperty* Property) override;
 	// End of FField interface
 
 	// FProperty interface

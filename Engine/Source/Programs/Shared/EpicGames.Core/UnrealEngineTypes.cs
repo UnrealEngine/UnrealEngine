@@ -388,10 +388,17 @@ namespace EpicGames.Core
 		FMulticastInlineDelegateProperty = 0x0004000000000000,
 		FMulticastSparseDelegateProperty = 0x0008000000000000,
 		FFieldPathProperty = 0x0010000000000000,
+		// = 0x0020000000000000,
+		// = 0x0040000000000000,
 		FLargeWorldCoordinatesRealProperty = 0x0080000000000000,
 		FOptionalProperty = 0x0100000000000000,
 		FVValueProperty = 0x0200000000000000,
 		FVRestValueProperty = 0x0400000000000000,
+		FVerseStringProperty = 0x0800000000000000,
+		FUtf8StrProperty = 0x1000000000000000,
+		FAnsiStrProperty = 0x2000000000000000,
+		// = 0x4000000000000000,
+		// = 0x8000000000000000,
 		AllFlags = UInt64.MaxValue,
 	};
 

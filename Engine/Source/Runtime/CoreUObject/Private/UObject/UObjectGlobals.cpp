@@ -89,6 +89,7 @@
 #include "UObject/VerseValueProperty.h"
 #include "UObject/ObjectHandlePrivate.h"
 #include "UObject/RemoteObjectSerialization.h"
+#include "UObject/VerseStringProperty.h"
 #include "VerseVM/VVMVerseClass.h"
 
 #include "Interfaces/IPluginManager.h"
@@ -6348,6 +6349,13 @@ namespace UECodeGen_Private
 			case EPropertyGenFlags::AnsiStr:
 			{
 				NewProp = NewFProperty<FAnsiStrProperty, FAnsiStrPropertyParams>(Outer, *PropBase);
+			}
+			break;
+
+			case EPropertyGenFlags::VerseString:
+			{
+				NewProp = NewFProperty<FVerseStringProperty, FVerseStringPropertyParams>(Outer, *PropBase);
+				ReadMore = 1; // Next property is the inner
 			}
 			break;
 		}
