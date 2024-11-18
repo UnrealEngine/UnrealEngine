@@ -238,7 +238,7 @@ IElectraDecoderBitstreamProcessor::EProcessResult FElectraDecoderBitstreamProces
 	{
 		io.RemoveAll([](const ElectraDecodersUtil::MPEG::FSEIMessage& m)
 		{
-			return m.PayloadType != ElectraDecodersUtil::MPEG::FSEIMessage::EPayloadType::PT_pic_timing &&
+			return m.PayloadType != ElectraDecodersUtil::MPEG::FSEIMessage::EPayloadType::PT_time_code &&
 				   m.PayloadType != ElectraDecodersUtil::MPEG::FSEIMessage::EPayloadType::PT_mastering_display_colour_volume &&
 				   m.PayloadType != ElectraDecodersUtil::MPEG::FSEIMessage::EPayloadType::PT_content_light_level_info &&
 				   m.PayloadType != ElectraDecodersUtil::MPEG::FSEIMessage::EPayloadType::PT_alternative_transfer_characteristics;
