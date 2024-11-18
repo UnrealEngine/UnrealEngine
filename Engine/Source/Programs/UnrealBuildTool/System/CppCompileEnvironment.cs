@@ -310,7 +310,7 @@ namespace UnrealBuildTool
 			{
 				if (Root != ExtraRootPathReference)
 				{
-					Logger.LogWarning("Warning: Extra root path already set. Current: {Existing} New: {New}", Root!.FullName, ExtraRootPath);
+					//Logger.LogWarning("Warning: Extra root path already set. Current: {Existing} New: {New}", Root!.FullName, ExtraRootPath);
 				}
 			}
 			else
