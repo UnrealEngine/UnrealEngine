@@ -2218,18 +2218,6 @@ bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 
 bool FCoreRedirects::AddRedirectList(TArrayView<const FCoreRedirect> Redirects, const FString& SourceString)
 {
-	if (AutoRTFM::IsClosed())
-	{
-		UE_AUTORTFM_ONABORT(Redirects, SourceString)
-		{
-			RemoveRedirectList(Redirects, SourceString);
-		};
-		return AutoRTFM::Open([&Redirects, &SourceString]
-		{
-			return AddRedirectList(Redirects, SourceString);
-		});
-	}
-
 	FCoreRedirectorScopeLockForWrite ScopeLock(RWLock);
 	ensureMsgf(IsInitialized(), TEXT("FCoreRedirects must be initialized on the game thread before use."));
 	return AddRedirectListUnderWriteLock(Redirects, SourceString, ScopeLock);
@@ -2395,18 +2383,6 @@ bool FCoreRedirects::AddSingleRedirectUnderWriteLock(const FCoreRedirect& NewRed
 
 bool FCoreRedirects::RemoveRedirectList(TArrayView<const FCoreRedirect> Redirects, const FString& SourceString)
 {
-	if (AutoRTFM::IsClosed())
-	{
-		UE_AUTORTFM_ONABORT(Redirects, SourceString)
-		{
-			AddRedirectList(Redirects, SourceString);
-		};
-		return AutoRTFM::Open([&Redirects, &SourceString]
-		{
-			return RemoveRedirectList(Redirects, SourceString);
-		});
-	}
-
 	FCoreRedirectorScopeLockForWrite ScopeLock(RWLock);
 	UE_LOG(LogCoreRedirects, Verbose, TEXT("RemoveRedirect(%s) Removing %d redirects"), *SourceString, Redirects.Num());
 

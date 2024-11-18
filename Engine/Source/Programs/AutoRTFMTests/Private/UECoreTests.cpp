@@ -2551,14 +2551,20 @@ TEST_CASE("UECore.CoreRedirects")
 	FCoreRedirectObjectName From(NAME_None, NAME_None, TEXT("/A/B/C"));
 	FCoreRedirectObjectName To(NAME_None, NAME_None, TEXT("/X/Y/Z"));
 
-	TArray<FCoreRedirect> Redirects;
-	Redirects.Emplace(ECoreRedirectFlags::Type_Package, From, To);
+	// Returns a new TArray, so that we test for calling with a TArrayView that points to a temporary TArray.
+	// See FORT-823809
+	auto Redirects = [From, To]
+	{
+		TArray<FCoreRedirect> List;
+		List.Emplace(ECoreRedirectFlags::Type_Package, From, To);
+		return List;
+	};
 
 	SECTION("Basic Assumptions")
 	{
-		FCoreRedirects::AddRedirectList(Redirects, TEXT("AutoRTFMTests.UECore.CoreRedirects"));
+		FCoreRedirects::AddRedirectList(Redirects(), TEXT("AutoRTFMTests.UECore.CoreRedirects"));
 		REQUIRE(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, From) == To);
-		FCoreRedirects::RemoveRedirectList(Redirects, TEXT("AutoRTFMTests.UECore.CoreRedirects"));
+		FCoreRedirects::RemoveRedirectList(Redirects(), TEXT("AutoRTFMTests.UECore.CoreRedirects"));
 		REQUIRE(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, From) == From);
 	}
 
@@ -2568,10 +2574,10 @@ TEST_CASE("UECore.CoreRedirects")
 		{
 			AutoRTFM::Testing::Commit([&]
 			{
-				FCoreRedirects::AddRedirectList(Redirects, TEXT("AutoRTFMTests.UECore.CoreRedirects"));
+				FCoreRedirects::AddRedirectList(Redirects(), TEXT("AutoRTFMTests.UECore.CoreRedirects"));
 			});
 			REQUIRE(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, From) == To);
-			FCoreRedirects::RemoveRedirectList(Redirects, TEXT("AutoRTFMTests.UECore.CoreRedirects"));
+			FCoreRedirects::RemoveRedirectList(Redirects(), TEXT("AutoRTFMTests.UECore.CoreRedirects"));
 			REQUIRE(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, From) == From);
 		}
 		
@@ -2579,7 +2585,7 @@ TEST_CASE("UECore.CoreRedirects")
 		{
 			AutoRTFM::Testing::Abort([&]
 			{
-				FCoreRedirects::AddRedirectList(Redirects, TEXT("AutoRTFMTests.UECore.CoreRedirects"));
+				FCoreRedirects::AddRedirectList(Redirects(), TEXT("AutoRTFMTests.UECore.CoreRedirects"));
 				AutoRTFM::AbortTransaction();
 			});
 			REQUIRE(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, From) == From);
@@ -2588,13 +2594,13 @@ TEST_CASE("UECore.CoreRedirects")
 	
 	SECTION("RemoveRedirectList")
 	{
-		FCoreRedirects::AddRedirectList(Redirects, TEXT("AutoRTFMTests.UECore.CoreRedirects"));
+		FCoreRedirects::AddRedirectList(Redirects(), TEXT("AutoRTFMTests.UECore.CoreRedirects"));
 		
 		SECTION("Commit")
 		{
 			AutoRTFM::Testing::Commit([&]
 			{
-				FCoreRedirects::RemoveRedirectList(Redirects, TEXT("AutoRTFMTests.UECore.CoreRedirects"));
+				FCoreRedirects::RemoveRedirectList(Redirects(), TEXT("AutoRTFMTests.UECore.CoreRedirects"));
 			});
 			REQUIRE(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, From) == From);
 		}
@@ -2603,11 +2609,11 @@ TEST_CASE("UECore.CoreRedirects")
 		{
 			AutoRTFM::Testing::Abort([&]
 			{
-				FCoreRedirects::RemoveRedirectList(Redirects, TEXT("AutoRTFMTests.UECore.CoreRedirects"));
+				FCoreRedirects::RemoveRedirectList(Redirects(), TEXT("AutoRTFMTests.UECore.CoreRedirects"));
 				AutoRTFM::AbortTransaction();
 			});
 			REQUIRE(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, From) == To);
-			FCoreRedirects::RemoveRedirectList(Redirects, TEXT("AutoRTFMTests.UECore.CoreRedirects"));
+			FCoreRedirects::RemoveRedirectList(Redirects(), TEXT("AutoRTFMTests.UECore.CoreRedirects"));
 			REQUIRE(FCoreRedirects::GetRedirectedName(ECoreRedirectFlags::Type_Package, From) == From);
 		}
 	}
