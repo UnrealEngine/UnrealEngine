@@ -80,10 +80,6 @@
 					]
 				},
 				{
-					"name": "Project",
-					"group": "ProjectName"
-				},
-				{
 					"name": "Hardware_Platform",
 					"group": "Hardware_Platform"
 				}
