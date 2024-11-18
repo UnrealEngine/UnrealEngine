@@ -23,6 +23,26 @@ public:
 	{ return &DecoderTimecode; }
 	void Update(const IVideoDecoderTimecode::FMPEGDefinition& InTimecode)
 	{ DecoderTimecode = InTimecode; }
+	void UpdateWith(const ElectraDecodersUtil::MPEG::FCommonPictureTiming& InTiming)
+	{
+		DecoderTimecode.clockTimestamp = InTiming.clockTimestamp;
+		DecoderTimecode.num_units_in_tick = InTiming.num_units_in_tick;
+		DecoderTimecode.time_scale = InTiming.time_scale;
+		DecoderTimecode.time_offset = InTiming.time_offset;
+		DecoderTimecode.n_frames = InTiming.n_frames;
+		DecoderTimecode.timing_info_present_flag = InTiming.timing_info_present_flag;
+		DecoderTimecode.clock_timestamp_flag = InTiming.clock_timestamp_flag;
+		DecoderTimecode.ct_type = InTiming.ct_type;
+		DecoderTimecode.nuit_field_based_flag = InTiming.nuit_field_based_flag;
+		DecoderTimecode.counting_type = InTiming.counting_type;
+		DecoderTimecode.full_timestamp_flag = InTiming.full_timestamp_flag;
+		DecoderTimecode.discontinuity_flag = InTiming.discontinuity_flag;
+		DecoderTimecode.cnt_dropped_flag = InTiming.cnt_dropped_flag;
+		DecoderTimecode.seconds_value = InTiming.seconds_value;
+		DecoderTimecode.minutes_value = InTiming.minutes_value;
+		DecoderTimecode.hours_value = InTiming.hours_value;
+		DecoderTimecode.FromH26x = InTiming.FromH26x;
+	}
 private:
 	IVideoDecoderTimecode::FMPEGDefinition DecoderTimecode;
 };
