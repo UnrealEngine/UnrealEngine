@@ -4,13 +4,10 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.IO.MemoryMappedFiles;
-using System.Linq;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
 using EpicGames.Core;
-using EpicGames.Horde.Utilities;
 using Microsoft.Extensions.Logging;
 
 namespace EpicGames.Horde.Storage.Nodes
@@ -150,130 +147,6 @@ namespace EpicGames.Horde.Storage.Nodes
 	/// </summary>
 	public static class DirectoryNodeExtract
 	{
-		class OutputStats
-		{
-			public int _writtenFiles;
-			public long _writtenBytes;
-		}
-
-		class OutputFile
-		{
-			public string Path { get; }
-			public FileInfo FileInfo { get; }
-			public FileEntry FileEntry { get; }
-
-			bool _createdFile;
-			int _remainingChunks;
-
-			public OutputFile(string path, FileInfo fileInfo, FileEntry fileEntry)
-			{
-				Path = path;
-				FileInfo = fileInfo;
-				FileEntry = fileEntry;
-			}
-
-			public int IncrementRemaining() => Interlocked.Increment(ref _remainingChunks);
-			public int DecrementRemaining() => Interlocked.Decrement(ref _remainingChunks);
-
-			public FileStream OpenStream()
-			{
-				lock (FileEntry)
-				{
-					if (!_createdFile)
-					{
-						if (FileInfo.Exists)
-						{
-							if (FileInfo.LinkTarget != null)
-							{
-								FileInfo.Delete();
-							}
-							else if (FileInfo.IsReadOnly)
-							{
-								FileInfo.IsReadOnly = false;
-							}
-						}
-						else
-						{
-							FileInfo.Directory?.Create();
-						}
-					}
-
-					FileStream? stream = null;
-					try
-					{
-						try
-						{
-							stream = FileInfo.Open(FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.ReadWrite);
-						}
-						catch (IOException ex)
-						{
-							string? lockInfo = FileUtils.GetFileLockInfo(FileInfo.FullName);
-							if (lockInfo == null)
-							{
-								throw;
-							}
-							else
-							{
-								throw new WrappedFileOrDirectoryException(ex, $"{ex.Message}\n{lockInfo}");
-							}
-						}
-
-						if (!_createdFile)
-						{
-							stream.SetLength(FileEntry.Length);
-							_createdFile = true;
-						}
-						return stream;
-					}
-					catch
-					{
-						stream?.Dispose();
-						throw;
-					}
-				}
-			}
-		}
-
-		record class OutputChunk(OutputFile File, long Offset, long Length, IBlobRef Handle);
-
-		record class OutputBatch(List<OutputChunk> Chunks);
-
-		// Writes output chunks to a channel. Buffers one chunk until FlushAsync() is called to ensure
-		// the remaining chunk reference count doesn't reach zero until the last chunk has been processed.
-		class OutputChunkWriter
-		{
-			public OutputFile OutputFile { get; }
-
-			readonly ChannelWriter<BlobReadRequest<OutputChunk>> _chunkWriter;
-			BlobReadRequest<OutputChunk>? _bufferedChunk;
-
-			public OutputChunkWriter(OutputFile file, ChannelWriter<BlobReadRequest<OutputChunk>> chunkWriter)
-			{
-				OutputFile = file;
-				_chunkWriter = chunkWriter;
-			}
-
-			public async Task WriteAsync(long offset, long length, IHashedBlobRef handle, CancellationToken cancellationToken)
-			{
-				if (_bufferedChunk != null)
-				{
-					await _chunkWriter.WriteAsync(_bufferedChunk, cancellationToken);
-				}
-
-				OutputFile.IncrementRemaining();
-				_bufferedChunk = new BlobReadRequest<OutputChunk>(handle, new OutputChunk(OutputFile, offset, length, handle));
-			}
-
-			public async Task FlushAsync(CancellationToken cancellationToken)
-			{
-				if (_bufferedChunk != null)
-				{
-					await _chunkWriter.WriteAsync(_bufferedChunk, cancellationToken);
-					_bufferedChunk = null;
-				}
-			}
-		}
-
 #pragma warning disable IDE0060
 		static void TraceBlobRead(string type, string path, IBlobRef handle, ILogger logger)
 		{
@@ -366,19 +239,24 @@ namespace EpicGames.Horde.Storage.Nodes
 
 			await using (AsyncPipeline pipeline = new AsyncPipeline(cancellationToken))
 			{
-				using BatchBlobReader<OutputChunk> batchReader = new BatchBlobReader<OutputChunk>();
-				batchReader.VerifyHashes = options.VerifyOutput;
+				using BatchChunkReader chunkReader = new BatchChunkReader();
+				chunkReader.VerifyHashes = options.VerifyOutput;
 
-				Channel<BlobReadRequest<OutputChunk>> blobRequests = Channel.CreateBounded<BlobReadRequest<OutputChunk>>(new BoundedChannelOptions(batchReader.MinQueueLength * 2));
+				Channel<ChunkReadRequest> blobRequests = Channel.CreateBounded<ChunkReadRequest>(new BoundedChannelOptions(chunkReader.MinQueueLength * 2));
 				_ = pipeline.AddTask(ctx => FindOutputChunksRootAsync(directoryInfo, directoryNode, blobRequests.Writer, options, logger, ctx));
-				pipeline.AddTasks(numReadTasks, numDecodeTasks, batchReader, blobRequests.Reader);
 
-				OutputStats outputStats = new OutputStats();
-				Task[] writeTasks = pipeline.AddTasks(numWriteTasks, ctx => WriteAsync(batchReader.ResponseReader, outputStats, options, logger, ctx));
+				Task[] readTasks = chunkReader.AddToPipeline(pipeline, numReadTasks, numDecodeTasks, blobRequests.Reader);
+				_ = Task.WhenAll(readTasks).ContinueWith(_ => chunkReader.TryComplete(), TaskScheduler.Default);
+
+				BatchOutputWriter outputWriter = new BatchOutputWriter(chunkReader.ResponseReader, logger);
+				outputWriter.VerifyOutput = options.VerifyOutput;
+				outputWriter.VerboseOutput = options.VerboseOutput;
+
+				Task[] writeTasks = pipeline.AddTasks(numWriteTasks, ctx => outputWriter.ProcessAsync(ctx));
 
 				if (options.Progress != null)
 				{
-					_ = pipeline.AddTask(ctx => UpdateStatsAsync(batchReader, outputStats, Task.WhenAll(writeTasks), options.Progress, options.ProgressUpdateFrequency, ctx));
+					_ = pipeline.AddTask(ctx => UpdateStatsAsync(chunkReader, outputWriter, Task.WhenAll(writeTasks), options.Progress, options.ProgressUpdateFrequency, ctx));
 				}
 
 				await pipeline.WaitForCompletionAsync();
@@ -389,13 +267,13 @@ namespace EpicGames.Horde.Storage.Nodes
 
 		#region Enumerate chunks
 
-		static async Task FindOutputChunksRootAsync(DirectoryInfo rootDir, DirectoryNode node, ChannelWriter<BlobReadRequest<OutputChunk>> chunks, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
+		static async Task FindOutputChunksRootAsync(DirectoryInfo rootDir, DirectoryNode node, ChannelWriter<ChunkReadRequest> writer, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
 		{
-			await FindOutputChunksForDirectoryAsync(rootDir, "", node, chunks, options, logger, cancellationToken);
-			chunks.Complete();
+			await FindOutputChunksForDirectoryAsync(rootDir, "", node, writer, options, logger, cancellationToken);
+			writer.Complete();
 		}
 
-		static async Task FindOutputChunksForDirectoryAsync(DirectoryInfo rootDir, string path, DirectoryNode node, ChannelWriter<BlobReadRequest<OutputChunk>> chunks, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
+		static async Task FindOutputChunksForDirectoryAsync(DirectoryInfo rootDir, string path, DirectoryNode node, ChannelWriter<ChunkReadRequest> writer, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
 		{
 			foreach (FileEntry fileEntry in node.Files)
 			{
@@ -403,7 +281,7 @@ namespace EpicGames.Horde.Storage.Nodes
 				FileInfo fileInfo = new FileInfo(Path.Combine(rootDir.FullName, filePath));
 				OutputFile outputFile = new OutputFile(filePath, fileInfo, fileEntry);
 
-				await FindOutputChunksForFileAsync(outputFile, chunks, options, logger, cancellationToken);
+				await FindOutputChunksForFileAsync(outputFile, writer, options, logger, cancellationToken);
 			}
 
 			foreach (DirectoryEntry directoryEntry in node.Directories)
@@ -412,27 +290,35 @@ namespace EpicGames.Horde.Storage.Nodes
 				TraceBlobRead("Directory", subPath, directoryEntry.Handle, logger);
 				DirectoryNode subDirectoryNode = await directoryEntry.Handle.ReadBlobAsync(cancellationToken);
 
-				await FindOutputChunksForDirectoryAsync(rootDir, subPath, subDirectoryNode, chunks, options, logger, cancellationToken);
+				await FindOutputChunksForDirectoryAsync(rootDir, subPath, subDirectoryNode, writer, options, logger, cancellationToken);
 			}
 		}
 
-		static async Task FindOutputChunksForFileAsync(OutputFile outputFile, ChannelWriter<BlobReadRequest<OutputChunk>> chunks, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
+		static async Task FindOutputChunksForFileAsync(OutputFile outputFile, ChannelWriter<ChunkReadRequest> writer, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
 		{
-			OutputChunkWriter outputWriter = new OutputChunkWriter(outputFile, chunks);
-			await FindOutputChunksAsync(outputFile.Path, outputWriter, 0, outputFile.FileEntry.Target, options, logger, cancellationToken);
-			await outputWriter.FlushAsync(cancellationToken);
+			BufferedChannelWriter<ChunkReadRequest> bufferedWriter = new(writer);
+			await FindOutputChunksAsync(outputFile, bufferedWriter, 0, outputFile.FileEntry.Target, options, logger, cancellationToken);
+			await bufferedWriter.FlushAsync(cancellationToken);
 		}
 
-		static async Task<long> FindOutputChunksAsync(string path, OutputChunkWriter chunkWriter, long offset, ChunkedDataNodeRef dataRef, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
+		static async Task WriteChunkRequestAsync(BufferedChannelWriter<ChunkReadRequest> writer, OutputFile outputFile, long offset, IHashedBlobRef blobRef, CancellationToken cancellationToken)
+		{
+			outputFile.IncrementRemaining();
+			ChunkReadRequest request = new ChunkReadRequest(outputFile, offset, blobRef);
+			await writer.WriteAsync(request, cancellationToken);
+		}
+
+		static async Task<long> FindOutputChunksAsync(OutputFile outputFile, BufferedChannelWriter<ChunkReadRequest> writer, long offset, ChunkedDataNodeRef dataRef, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
 		{
 			if (dataRef.Type == ChunkedDataNodeType.Leaf)
 			{
 				if (options.VerboseOutput)
 				{
-					logger.LogInformation("Queuing {Path},{Offset} ({Locator})", path, offset, dataRef.Handle.GetLocator());
+					logger.LogInformation("Queuing {Path},{Offset} ({Locator})", outputFile.Path, offset, dataRef.Handle.GetLocator());
 				}
 
-				await chunkWriter.WriteAsync(offset, dataRef.Length, dataRef.Handle, cancellationToken);
+				await WriteChunkRequestAsync(writer, outputFile, offset, dataRef.Handle, cancellationToken);
+
 				if (dataRef.Length < 0)
 				{
 					// Backwards compatibility hack for v2 format
@@ -444,12 +330,12 @@ namespace EpicGames.Horde.Storage.Nodes
 			else
 			{
 				using BlobData data = await dataRef.Handle.ReadBlobDataAsync(cancellationToken);
-				TraceBlobRead("Interior", chunkWriter.OutputFile.Path, dataRef.Handle, logger);
+				TraceBlobRead("Interior", outputFile.Path, dataRef.Handle, logger);
 
 				if (data.Type.Guid == LeafChunkedDataNodeConverter.BlobType.Guid)
 				{
-					await chunkWriter.WriteAsync(offset, dataRef.Length, dataRef.Handle, cancellationToken);
-					return data.Data.Length;
+					await WriteChunkRequestAsync(writer, outputFile, offset, dataRef.Handle, cancellationToken);
+					return dataRef.Length;
 				}
 				else
 				{
@@ -458,185 +344,13 @@ namespace EpicGames.Horde.Storage.Nodes
 					InteriorChunkedDataNode interiorNode = BlobSerializer.Deserialize<InteriorChunkedDataNode>(data);
 					foreach (ChunkedDataNodeRef childRef in interiorNode.Children)
 					{
-						length += await FindOutputChunksAsync(path, chunkWriter, offset + length, childRef, options, logger, cancellationToken);
+						length += await FindOutputChunksAsync(outputFile, writer, offset + length, childRef, options, logger, cancellationToken);
 					}
 
 					return length;
 				}
 			}
 		}
-
-		#endregion
-
-		#region Write to disk
-
-		static async Task WriteAsync(ChannelReader<BatchBlobReadResponse<OutputChunk>> batchReader, OutputStats outputStats, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
-		{
-			const int WriteBatchSize = 64;
-			while (await batchReader.WaitToReadAsync(cancellationToken))
-			{
-				BatchBlobReadResponse<OutputChunk>? batch;
-				while (batchReader.TryRead(out batch))
-				{
-					try
-					{
-						List<Task> tasks = new List<Task>();
-						foreach (IReadOnlyList<BlobReadResponse<OutputChunk>> group in batch.Items.Batch(WriteBatchSize))
-						{
-							tasks.Add(WriteChunksAsync(group.ToArray(), outputStats, options, logger, cancellationToken));
-						}
-						await Task.WhenAll(tasks);
-					}
-					catch (Exception ex)
-					{
-						logger.LogError(ex, "Error writing to disk: {Message}", ex.Message);
-						throw;
-					}
-					finally
-					{
-						batch.Dispose();
-					}
-				}
-			}
-		}
-
-		static async Task WriteChunksAsync(ArraySegment<BlobReadResponse<OutputChunk>> chunks, OutputStats outputStats, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
-		{
-			for (int chunkIdx = 0; chunkIdx < chunks.Count;)
-			{
-				OutputFile file = chunks[chunkIdx].Context.File;
-
-				int maxChunkIdx = chunkIdx + 1;
-				while (maxChunkIdx < chunks.Count && chunks[maxChunkIdx].Context.File == file)
-				{
-					maxChunkIdx++;
-				}
-
-				try
-				{
-					await ExtractChunksToFileAsync(file, chunks.Slice(chunkIdx, maxChunkIdx - chunkIdx), outputStats, options, logger, cancellationToken);
-					//await ExtractChunksToNullAsync(file, chunks.Slice(chunkIdx, maxChunkIdx - chunkIdx), outputStats, logger, cancellationToken);
-				}
-				catch (OperationCanceledException)
-				{
-					throw;
-				}
-				catch (Exception ex)
-				{
-					throw new StorageException($"Unable to extract {file?.FileInfo?.FullName}: {ex.Message}", ex);
-				}
-
-				chunkIdx = maxChunkIdx;
-			}
-		}
-
-		static async Task ExtractChunksToFileAsync(OutputFile file, ArraySegment<BlobReadResponse<OutputChunk>> chunks, OutputStats stats, ExtractOptions options, ILogger logger, CancellationToken cancellationToken)
-		{
-			using PlatformFileLock? fileLock = await PlatformFileLock.CreateAsync(cancellationToken);
-
-			// Open the file for the current chunk
-			int remainingChunks = 0;
-			await using (FileStream stream = file.OpenStream())
-			{
-				if (file.FileEntry.Length == 0)
-				{
-					// If this file is empty, don't write anything and just move to the next chunk
-					for (int idx = 0; idx < chunks.Count; idx++)
-					{
-						remainingChunks = file.DecrementRemaining();
-					}
-				}
-				else
-				{
-					// Process as many chunks as we can for this file
-					using MemoryMappedFile memoryMappedFile = MemoryMappedFile.CreateFromFile(stream, null, file.FileEntry.Length, MemoryMappedFileAccess.ReadWrite, HandleInheritability.None, false);
-					using MemoryMappedView memoryMappedView = CreateMemoryMappedView(memoryMappedFile, file);
-
-					for (int chunkIdx = 0; chunkIdx < chunks.Count; chunkIdx++)
-					{
-						BlobReadResponse<OutputChunk> chunk = chunks[chunkIdx];
-						cancellationToken.ThrowIfCancellationRequested();
-
-						if (options.VerboseOutput)
-						{
-							logger.LogInformation("Writing {File},{Offset} ({Locator})", file.Path, chunk.Context.Offset, chunk.Context.Handle.GetLocator());
-						}
-
-						// Write this chunk
-						TraceBlobRead("Leaf", chunk.Context.File.Path, chunk.Context.Handle, logger);
-						chunk.BlobData.Data.CopyTo(memoryMappedView!.GetMemory(chunk.Context.Offset, chunk.BlobData.Data.Length));
-
-						// Update the stats
-						remainingChunks = file.DecrementRemaining();
-						Interlocked.Add(ref stats._writtenBytes, chunk.Context.Length);
-					}
-				}
-			}
-
-			// Set correct permissions on the output file
-			if (remainingChunks == 0)
-			{
-				if (options.VerifyOutput)
-				{
-					IoHash computedHash;
-					using (Stream stream = file.OpenStream())
-					{
-						computedHash = await IoHash.ComputeAsync(stream, cancellationToken);
-					}
-					if (computedHash != file.FileEntry.StreamHash)
-					{
-						throw new InvalidDataException($"File {file.Path} does not have correct hash after extract; expected {file.FileEntry.StreamHash}, got {computedHash}.");
-					}
-					logger.LogDebug("Verified hash of {Path}: {Hash}", file.Path, computedHash);
-				}
-
-				file.FileInfo.Refresh();
-				FileEntry.SetPermissions(file.FileInfo!, file.FileEntry.Flags);
-
-				if ((file.FileEntry.Flags & FileEntryFlags.HasModTime) != 0)
-				{
-					file.FileInfo.LastWriteTimeUtc = file.FileEntry.ModTime;
-				}
-
-				Interlocked.Increment(ref stats._writtenFiles);
-			}
-		}
-
-		static MemoryMappedView CreateMemoryMappedView(MemoryMappedFile memoryMappedFile, OutputFile file)
-		{
-			try
-			{
-				MemoryMappedView view = new MemoryMappedView(memoryMappedFile, 0, file.FileEntry.Length);
-				return view;
-			}
-			catch (Exception ex)
-			{
-				file.FileInfo.Refresh();
-				throw new StorageException($"Unable to create mapped view of file (entry length: {file.FileEntry.Length}, file length: {file.FileInfo.Length}): {ex.Message}", ex);
-			}
-		}
-
-#pragma warning disable IDE0051
-		// Update counters for extracting chunks without writing any data. Useful for profiling bottlenecks in other stages of the pipeline.
-		static Task ExtractChunksToNullAsync(OutputFile file, ArraySegment<BlobReadResponse<OutputChunk>> chunks, OutputStats stats, ILogger logger, CancellationToken cancellationToken)
-		{
-			_ = logger;
-			_ = cancellationToken;
-
-			foreach (BlobReadResponse<OutputChunk> chunk in chunks)
-			{
-				Interlocked.Add(ref stats._writtenBytes, chunk.Context.Length);
-
-				int remainingChunks = file.DecrementRemaining();
-				if (remainingChunks == 0)
-				{
-					Interlocked.Increment(ref stats._writtenFiles);
-				}
-			}
-
-			return Task.CompletedTask;
-		}
-#pragma warning restore IDE0051
 
 		#endregion
 
@@ -651,7 +365,7 @@ namespace EpicGames.Horde.Storage.Nodes
 			public double DownloadRate { get; set; }
 		}
 
-		static async Task UpdateStatsAsync(BatchBlobReader<OutputChunk> batchReader, OutputStats outputStats, Task writeTask, IProgress<IExtractStats> progress, TimeSpan frequency, CancellationToken cancellationToken)
+		static async Task UpdateStatsAsync(BatchChunkReader chunkReader, BatchOutputWriter outputWriter, Task writeTask, IProgress<IExtractStats> progress, TimeSpan frequency, CancellationToken cancellationToken)
 		{
 			Stopwatch timer = Stopwatch.StartNew();
 			double lastOutputTime = 0.0;
@@ -669,11 +383,11 @@ namespace EpicGames.Horde.Storage.Nodes
 				double timeSeconds = timer.Elapsed.TotalSeconds;
 
 				ExtractStats stats = new ExtractStats();
-				stats.NumFiles = Interlocked.CompareExchange(ref outputStats._writtenFiles, 0, 0);
-				stats.ExtractSize = Interlocked.CompareExchange(ref outputStats._writtenBytes, 0, 0);
+				stats.NumFiles = outputWriter.WrittenFiles;
+				stats.ExtractSize = outputWriter.WrittenBytes;
 				samples.Enqueue((timeSeconds, stats));
 
-				BatchReaderStats batchStats = batchReader.GetStats();
+				BatchReaderStats batchStats = chunkReader.GetStats();
 				stats.DownloadSize = batchStats.BytesRead;
 
 				(double TimeSeconds, ExtractStats Stats) firstSample;

@@ -17,39 +17,17 @@ namespace EpicGames.Horde.Storage
 	/// <summary>
 	/// Request for a blob to be read
 	/// </summary>
-	/// <typeparam name="TContext">User defined context type for the request</typeparam>
 	/// <param name="BlobRef">Reference to the blob data</param>
-	/// <param name="Context">User defined context</param>
-	public record class BlobReadRequest<TContext>(IHashedBlobRef BlobRef, TContext Context);
+	public record class BlobReadRequest(IHashedBlobRef BlobRef);
 
 	/// <summary>
-	/// Individual response for a blob that was read
+	/// Response from a read request
 	/// </summary>
-	/// <typeparam name="TContext">User defined context type for the request</typeparam>
-	/// <param name="BlobData">Data for the blob</param>
-	/// <param name="Context">User defined context</param>
-	public sealed record class BlobReadResponse<TContext>(BlobData BlobData, TContext Context) : IDisposable
+	public record struct BlobReadResponse<TRequest>(TRequest Request, BlobData Data) : IDisposable
 	{
 		/// <inheritdoc/>
 		public void Dispose()
-			=> BlobData.Dispose();
-	}
-
-	/// <summary>
-	/// Response containing a batch of items that were read
-	/// </summary>
-	/// <typeparam name="TContext">User defined context type</typeparam>
-	/// <param name="Items">Items for this response</param>
-	public sealed record class BatchBlobReadResponse<TContext>(BlobReadResponse<TContext>[] Items) : IDisposable
-	{
-		/// <inheritdoc/>
-		public void Dispose()
-		{
-			foreach (BlobReadResponse<TContext> item in Items)
-			{
-				item.Dispose();
-			}
-		}
+			=> Data.Dispose();
 	}
 
 	/// <summary>
@@ -60,8 +38,8 @@ namespace EpicGames.Horde.Storage
 	/// <summary>
 	/// Implements an efficient pipeline for streaming blob data
 	/// </summary>
-	/// <typeparam name="TContext">User-defined context type</typeparam>
-	public sealed class BatchBlobReader<TContext> : IDisposable
+	public abstract class BatchBlobReader<TRequest> : IDisposable
+		where TRequest : BlobReadRequest
 	{
 		record class BundleRequest(BundleHandle Handle, int MinOffset, int MaxOffset, List<PacketRequest> Packets);
 
@@ -77,7 +55,7 @@ namespace EpicGames.Horde.Storage
 			public int MaxOffset => Handle.PacketOffset + Handle.PacketLength;
 		}
 
-		record class ExportRequest(IoHash Hash, ExportHandle Handle, TContext Context);
+		record class ExportRequest(IoHash Hash, ExportHandle Handle, TRequest OriginalRequest);
 
 		record class PacketResponse(IReadOnlyMemoryOwner<byte> Data, List<ExportRequest> Exports) : IDisposable
 		{
@@ -100,12 +78,11 @@ namespace EpicGames.Horde.Storage
 		/// </summary>
 		public bool VerifyHashes { get; set; }
 
-		readonly Channel<BlobReadRequest<TContext>> _otherRequests;
+		readonly Channel<TRequest> _otherRequests;
 		readonly Channel<BundleRequest> _bundleRequests;
 
 		readonly Channel<BundleResponse> _bundleResponses;
 		readonly Channel<PacketResponse> _packetResponses;
-		readonly Channel<BatchBlobReadResponse<TContext>> _blobResponses;
 
 		int _numRequests;
 		int _numReads;
@@ -115,39 +92,39 @@ namespace EpicGames.Horde.Storage
 		long _bytesDecoded;
 
 		/// <summary>
-		/// Access to the response channel
-		/// </summary>
-		public ChannelReader<BatchBlobReadResponse<TContext>> ResponseReader
-			=> _blobResponses.Reader;
-
-		/// <summary>
 		/// Constructor
 		/// </summary>
-		public BatchBlobReader()
+		protected BatchBlobReader()
 		{
-			_otherRequests = Channel.CreateUnbounded<BlobReadRequest<TContext>>();
+			_otherRequests = Channel.CreateUnbounded<TRequest>();
 			_bundleRequests = Channel.CreateUnbounded<BundleRequest>();
 			_bundleResponses = Channel.CreateBounded<BundleResponse>(new BoundedChannelOptions(32));
 			_packetResponses = Channel.CreateBounded<PacketResponse>(new BoundedChannelOptions(128));
-			_blobResponses = Channel.CreateBounded<BatchBlobReadResponse<TContext>>(new BoundedChannelOptions(128));
 		}
 
 		/// <inheritdoc/>
 		public void Dispose()
 		{
-			while (_bundleResponses.Reader.TryRead(out BundleResponse? item))
-			{
-				item.Dispose();
-			}
+			Dispose(true);
+			GC.SuppressFinalize(this);
+		}
 
-			while (_packetResponses.Reader.TryRead(out PacketResponse? item))
+		/// <summary>
+		/// Overridable dispose method
+		/// </summary>
+		protected virtual void Dispose(bool disposing)
+		{
+			if (disposing)
 			{
-				item.Dispose();
-			}
+				while (_bundleResponses.Reader.TryRead(out BundleResponse? item))
+				{
+					item.Dispose();
+				}
 
-			while (_blobResponses.Reader.TryRead(out BatchBlobReadResponse<TContext>? item))
-			{
-				item.Dispose();
+				while (_packetResponses.Reader.TryRead(out PacketResponse? item))
+				{
+					item.Dispose();
+				}
 			}
 		}
 
@@ -160,7 +137,7 @@ namespace EpicGames.Horde.Storage
 		/// <summary>
 		/// Adds a batch reader to the given pipeline
 		/// </summary>
-		internal void AddToPipeline(AsyncPipeline pipeline, int numReadTasks, int numDecodeTasks, ChannelReader<BlobReadRequest<TContext>> requestReader)
+		public Task[] AddToPipeline(AsyncPipeline pipeline, int numReadTasks, int numDecodeTasks, ChannelReader<TRequest> requestReader)
 		{
 			_ = pipeline.AddTask(cancellationToken => CreateBundleRequestsAsync(requestReader, cancellationToken));
 			Task otherTask = pipeline.AddTask(HandleOtherRequestsAsync);
@@ -173,37 +150,42 @@ namespace EpicGames.Horde.Storage
 			Task[] packetTasks = pipeline.AddTasks(numDecodeTasks, ReadPacketsAsync);
 
 			// Read all the output blobs and mark the blob response channel as complete
-			IEnumerable<Task> blobTasks = packetTasks.Append(otherTask);
-			_ = Task.WhenAll(blobTasks).ContinueWith(_ => _blobResponses.Writer.TryComplete(), TaskScheduler.Default);
+			return packetTasks.Append(otherTask).ToArray();
 		}
 
 		// Read a blob using the naive read pipeline
 		async Task HandleOtherRequestsAsync(CancellationToken cancellationToken)
 		{
-			await foreach (BlobReadRequest<TContext> request in _otherRequests.Reader.ReadAllAsync(cancellationToken))
+			await foreach (TRequest request in _otherRequests.Reader.ReadAllAsync(cancellationToken))
 			{
+#pragma warning disable CA2000
 				BlobData? blobData = null;
 				try
 				{
 					blobData = await request.BlobRef.ReadBlobDataAsync(cancellationToken);
 					VerifyHash(request.BlobRef, blobData.Data.Span, request.BlobRef.Hash);
-#pragma warning disable CA2000
-					BatchBlobReadResponse<TContext> response = new BatchBlobReadResponse<TContext>([new BlobReadResponse<TContext>(blobData, request.Context)]);
-					await _blobResponses.Writer.WriteAsync(response, cancellationToken);
-#pragma warning restore CA2000
+					await HandleResponsesAsync([new BlobReadResponse<TRequest>(request, blobData)], cancellationToken);
 				}
 				catch
 				{
 					blobData?.Dispose();
 				}
+#pragma warning restore CA2000
 			}
 		}
 
+		/// <summary>
+		/// Handle responses from the read
+		/// </summary>
+		/// <param name="responses">Responses from the read</param>
+		/// <param name="cancellationToken">Cancellation token for the operation</param>
+		protected abstract ValueTask HandleResponsesAsync(List<BlobReadResponse<TRequest>> responses, CancellationToken cancellationToken);
+
 		#region Grouping requests
 
-		record class PacketExport(FlushedPacketHandle PacketHandle, IoHash ExportHash, ExportHandle ExportHandle, TContext Context);
+		record class PacketExport(FlushedPacketHandle PacketHandle, IoHash ExportHash, ExportHandle ExportHandle, TRequest OriginalRequest);
 
-		async Task CreateBundleRequestsAsync(ChannelReader<BlobReadRequest<TContext>> requestReader, CancellationToken cancellationToken)
+		async Task CreateBundleRequestsAsync(ChannelReader<TRequest> requestReader, CancellationToken cancellationToken)
 		{
 			int queueLength = 0;
 			Queue<BundleHandle> bundleQueue = new Queue<BundleHandle>();
@@ -214,7 +196,7 @@ namespace EpicGames.Horde.Storage
 				// Fill the queue up to the max length
 				for (; ; )
 				{
-					BlobReadRequest<TContext>? request;
+					TRequest? request;
 					if (!requestReader.TryRead(out request))
 					{
 						if (queueLength >= MinQueueLength)
@@ -279,7 +261,7 @@ namespace EpicGames.Horde.Storage
 			List<PacketRequest> packetRequests = new List<PacketRequest>();
 			foreach (IGrouping<int, PacketExport> group in exports.GroupBy(x => x.PacketHandle.PacketOffset))
 			{
-				List<ExportRequest> exportRequests = group.Select(x => new ExportRequest(x.ExportHash, x.ExportHandle, x.Context)).ToList();
+				List<ExportRequest> exportRequests = group.Select(x => new ExportRequest(x.ExportHash, x.ExportHandle, x.OriginalRequest)).ToList();
 				PacketRequest packetRequest = new PacketRequest(group.First().PacketHandle, exportRequests);
 				packetRequests.Add(packetRequest);
 			}
@@ -302,11 +284,11 @@ namespace EpicGames.Horde.Storage
 			}
 		}
 
-		static bool TryGetPacketExport(BlobReadRequest<TContext> chunk, [NotNullWhen(true)] out PacketExport? export)
+		static bool TryGetPacketExport(TRequest request, [NotNullWhen(true)] out PacketExport? export)
 		{
-			if (chunk.BlobRef.Innermost is ExportHandle exportHandle && exportHandle.Packet is FlushedPacketHandle packetHandle)
+			if (request.BlobRef.Innermost is ExportHandle exportHandle && exportHandle.Packet is FlushedPacketHandle packetHandle)
 			{
-				export = new PacketExport(packetHandle, chunk.BlobRef.Hash, exportHandle, chunk.Context);
+				export = new PacketExport(packetHandle, request.BlobRef.Hash, exportHandle, request);
 				return true;
 			}
 			else
@@ -362,56 +344,43 @@ namespace EpicGames.Horde.Storage
 			await foreach (BundleResponse bundleResponse in _bundleResponses.Reader.ReadAllAsync(cancellationToken))
 			{
 				using IDisposable lifetime = bundleResponse;
-				foreach (PacketRequest packetRequest in bundleResponse.Packets)
-				{
-					// Decode the data for this packet
-					ReadOnlyMemory<byte> memory = bundleResponse.Data.Memory.Slice(packetRequest.Handle.PacketOffset - bundleResponse.MinOffset, packetRequest.Handle.PacketLength);
 
-					using PacketReader packetReader = packetRequest.Handle.CreatePacketReader(memory);
-					Interlocked.Increment(ref _numPackets);
-					Interlocked.Add(ref _bytesDecoded, packetReader.Packet.Length);
-
-					// Create responses for each blob
-					BlobReadResponse<TContext>[] items = new BlobReadResponse<TContext>[packetRequest.Exports.Count];
-					try
-					{
 #pragma warning disable CA2000
-						for (int idx = 0; idx < items.Length; idx++)
+				List<BlobReadResponse<TRequest>> responses = new List<BlobReadResponse<TRequest>>();
+				try
+				{
+					foreach (PacketRequest packetRequest in bundleResponse.Packets)
+					{
+						// Decode the data for this packet
+						ReadOnlyMemory<byte> memory = bundleResponse.Data.Memory.Slice(packetRequest.Handle.PacketOffset - bundleResponse.MinOffset, packetRequest.Handle.PacketLength);
+
+						using PacketReader packetReader = packetRequest.Handle.CreatePacketReader(memory);
+						Interlocked.Increment(ref _numPackets);
+						Interlocked.Add(ref _bytesDecoded, packetReader.Packet.Length);
+
+						// Create responses for each blob
+						for (int idx = 0; idx < packetRequest.Exports.Count; idx++)
 						{
 							ExportRequest exportRequest = packetRequest.Exports[idx];
 							BlobData blobData = packetReader.ReadExport(exportRequest.Handle.ExportIdx);
+							responses.Add(new BlobReadResponse<TRequest>(exportRequest.OriginalRequest, blobData));
 							VerifyHash(exportRequest.Handle, blobData.Data.Span, exportRequest.Hash);
-							items[idx] = new BlobReadResponse<TContext>(blobData, exportRequest.Context);
 						}
-
-						BatchBlobReadResponse<TContext> response = new BatchBlobReadResponse<TContext>(items);
-						await _blobResponses.Writer.WriteAsync(response, cancellationToken);
-#pragma warning restore CA2000
 					}
-					catch
-					{
-						for (int idx = 0; idx < items.Length; idx++)
-						{
-							items[idx]?.Dispose();
-						}
-						throw;
-					}
+					await HandleResponsesAsync(responses, cancellationToken);
 				}
+				catch
+				{
+					foreach (BlobReadResponse<TRequest> response in responses)
+					{
+						response.Dispose();
+					}
+					throw;
+				}
+#pragma warning restore CA2000
 			}
 		}
 
 		#endregion
-	}
-
-	/// <summary>
-	/// Extension methods for <see cref="BatchBlobReader{TContext}"/>
-	/// </summary>
-	public static class BatchReaderExtensions
-	{
-		/// <summary>
-		/// Add tasks for reading to the given async pipeline 
-		/// </summary>
-		public static void AddTasks<T>(this AsyncPipeline pipeline, int numReadTasks, int numDecodeTasks, BatchBlobReader<T> reader, ChannelReader<BlobReadRequest<T>> requestReader)
-			=> reader.AddToPipeline(pipeline, numReadTasks, numDecodeTasks, requestReader);
 	}
 }
