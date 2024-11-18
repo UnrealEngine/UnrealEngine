@@ -573,13 +573,14 @@ enum class EImageOwnerType : uint8
 
 class FVulkanTexture : public FRHITexture, public FVulkanEvictable, public FVulkanViewableResource
 {
+	// Constructor without command list: targets will not be cleared, cannot contain initial data, will be left in VK_IMAGE_LAYOUT_UNDEFINED.
+	// Only used by transient texture allocator.
+	friend class FVulkanTransientResourceAllocator;
+	FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateDesc& InCreateDesc, const FRHITransientHeapAllocation* InTransientHeapAllocation);
+
 public:
 	// Regular constructor.
-	FVulkanTexture(FRHICommandListBase* RHICmdList, FVulkanDevice& InDevice, const FRHITextureCreateDesc& InCreateDesc, const FRHITransientHeapAllocation* InTransientHeapAllocation);
-
-	FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateDesc& InCreateDesc, const FRHITransientHeapAllocation* InTransientHeapAllocation)
-		: FVulkanTexture(nullptr, InDevice, InCreateDesc, InTransientHeapAllocation)
-	{}
+	FVulkanTexture(FRHICommandListBase& RHICmdList, FVulkanDevice& InDevice, const FRHITextureCreateDesc& InCreateDesc, const FRHITransientHeapAllocation* InTransientHeapAllocation);
 
 	// Construct from external resource.
 	FVulkanTexture(FVulkanDevice& InDevice, const FRHITextureCreateDesc& InCreateDesc, VkImage InImage, const FVulkanRHIExternalImageDeleteCallbackInfo& InExternalImageDeleteCallbackInfo);
@@ -764,8 +765,6 @@ private:
 	VkImageAspectFlags PartialAspectMask;
 	FVulkanCpuReadbackBuffer* CpuReadbackBuffer;
 	VkImageLayout DefaultLayout;
-
-	friend struct FRHICommandSetInitialImageState;
 
 protected:
 	EImageOwnerType ImageOwnerType;

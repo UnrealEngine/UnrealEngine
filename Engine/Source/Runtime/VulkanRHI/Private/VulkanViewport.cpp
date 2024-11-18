@@ -134,7 +134,15 @@ FVulkanViewport::FVulkanViewport(FVulkanDevice* InDevice, void* InWindowHandle, 
 	FVulkanDynamicRHI::Get().InitInstance();
 
 	bRenderOffscreen = FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen"));
-	CreateSwapchain(nullptr);
+
+	FlushRenderingCommands();
+	ENQUEUE_RENDER_COMMAND(CreateSwapchain)(
+		[VulkanViewport=this](FRHICommandListImmediate& RHICmdList)
+		{
+			VulkanViewport->CreateSwapchain(RHICmdList, nullptr);
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
+		});
+	FlushRenderingCommands();
 
 	if (SupportsStandardSwapchain())
 	{
@@ -181,7 +189,7 @@ FVulkanViewport::~FVulkanViewport()
 	FVulkanDynamicRHI::Get().Viewports.Remove(this);
 }
 
-bool FVulkanViewport::DoCheckedSwapChainJob(TFunction<int32(FVulkanViewport*)> SwapChainJob)
+bool FVulkanViewport::DoCheckedSwapChainJob(FVulkanCommandListContext& Context, TFunction<int32(FVulkanViewport*)> SwapChainJob)
 {
 	int32 AttemptsPending = FVulkanPlatform::RecreateSwapchainOnFail() ? 4 : 0;
 	int32 Status = SwapChainJob(this);
@@ -201,7 +209,7 @@ bool FVulkanViewport::DoCheckedSwapChainJob(TFunction<int32(FVulkanViewport*)> S
 			check(0);
 		}
 
-		RecreateSwapchain(WindowHandle);
+		RecreateSwapchain(Context, WindowHandle);
 
 		// Swapchain creation pushes some commands - flush the command buffers now to begin with a fresh state
 		Device->SubmitCommandsAndFlushGPU();
@@ -676,14 +684,16 @@ bool FVulkanFramebuffer::Matches(const FRHISetRenderTargetsInfo& InRTInfo) const
 }
 
 // Tear down and recreate swapchain and related resources.
-void FVulkanViewport::RecreateSwapchain(void* NewNativeWindow)
+void FVulkanViewport::RecreateSwapchain(FVulkanCommandListContext& Context, void* NewNativeWindow)
 {
 	FScopeLock LockSwapchain(&RecreatingSwapchain);
+
+	TRHICommandList_RecursiveHazardous<FVulkanCommandListContext> RHICmdList(&Context);
 
 	FVulkanSwapChainRecreateInfo RecreateInfo = { VK_NULL_HANDLE, VK_NULL_HANDLE };
 	DestroySwapchain(&RecreateInfo);
 	WindowHandle = NewNativeWindow;
-	CreateSwapchain(&RecreateInfo);
+	CreateSwapchain(RHICmdList, &RecreateInfo);
 	check(RecreateInfo.Surface == VK_NULL_HANDLE);
 	check(RecreateInfo.SwapChain == VK_NULL_HANDLE);
 }
@@ -698,7 +708,7 @@ void FVulkanViewport::Tick(float DeltaTime)
 		ENQUEUE_RENDER_COMMAND(UpdateVsync)(
 			[this](FRHICommandListImmediate& RHICmdList)
 		{
-			RecreateSwapchainFromRT(PixelFormat);
+			RecreateSwapchainFromRT(RHICmdList, PixelFormat);
 		});
 		FlushRenderingCommands();
 	}
@@ -710,20 +720,20 @@ void FVulkanViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscree
 	SizeY = InSizeY;
 	bIsFullscreen = bInIsFullscreen;
 
-	RecreateSwapchainFromRT(PreferredPixelFormat);
+	RecreateSwapchainFromRT(FRHICommandListImmediate::Get(), PreferredPixelFormat);
 }
 
-void FVulkanViewport::RecreateSwapchainFromRT(EPixelFormat PreferredPixelFormat)
+void FVulkanViewport::RecreateSwapchainFromRT(FRHICommandListImmediate& RHICmdList, EPixelFormat PreferredPixelFormat)
 {
 	check(IsInRenderingThread());
 
 	// TODO: should flush RHIT commands here?
-	FRHICommandListExecutor::GetImmediateCommandList().ImmediateFlush(EImmediateFlushType::FlushRHIThread);
+	RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
 	
 	FVulkanSwapChainRecreateInfo RecreateInfo = { VK_NULL_HANDLE, VK_NULL_HANDLE};
 	DestroySwapchain(&RecreateInfo);
 	PixelFormat = PreferredPixelFormat;
-	CreateSwapchain(&RecreateInfo);
+	CreateSwapchain(RHICmdList, &RecreateInfo);
 	check(RecreateInfo.Surface == VK_NULL_HANDLE);
 	check(RecreateInfo.SwapChain == VK_NULL_HANDLE);
 }
@@ -768,7 +778,7 @@ void FVulkanViewport::InitImages(FVulkanContextCommon& Context, TConstArrayView<
 	}
 }
 
-void FVulkanViewport::CreateSwapchain(FVulkanSwapChainRecreateInfo* RecreateInfo)
+void FVulkanViewport::CreateSwapchain(FRHICommandListBase& RHICmdList, FVulkanSwapChainRecreateInfo* RecreateInfo)
 {
 	// Release a previous swapchain 'dummy' and a real backbuffer if any
 	RenderingBackBuffer = nullptr;
@@ -792,34 +802,13 @@ void FVulkanViewport::CreateSwapchain(FVulkanSwapChainRecreateInfo* RecreateInfo
 		BackBufferImages.SetNum(Images.Num());
 		RenderingDoneSemaphores.SetNum(Images.Num());
 
-		if (IsInGameThread())
+		RHICmdList.EnqueueLambda(TEXT("FVulkanViewport::CreateSwapchain"), [VulkanViewport = this, Images](FRHICommandListBase& ExecutingCmdList) 
 		{
-			FlushRenderingCommands();
-
-			ENQUEUE_RENDER_COMMAND(CreateSwapchain)(
-				[&](FRHICommandListImmediate& RHICmdList)
-				{
-					RHICmdList.EnqueueLambda(TEXT("FVulkanViewport::CreateSwapchain"), [VulkanViewport=this, Images](FRHICommandListImmediate& ImmCmdList) 
-						{
-							VulkanViewport->InitImages(FVulkanUploadContext::Get(ImmCmdList), Images);
-						});
-					RHICmdList.SubmitAndBlockUntilGPUIdle();
-				});
-
-			FlushRenderingCommands();
-		}
-		else if (IsInRenderingThread())
+			VulkanViewport->InitImages(FVulkanUploadContext::Get(ExecutingCmdList), Images);
+		});
+		if (RHICmdList.IsImmediate())
 		{
-			FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-			RHICmdList.EnqueueLambda(TEXT("FVulkanViewport::CreateSwapchain"), [VulkanViewport = this, Images](FRHICommandListImmediate& ImmCmdList) 
-				{
-					VulkanViewport->InitImages(FVulkanUploadContext::Get(ImmCmdList), Images);
-				});
-			RHICmdList.SubmitAndBlockUntilGPUIdle();
-		}
-		else
-		{
-			InitImages(FVulkanUploadContext::Get(FRHICommandListExecutor::GetImmediateCommandList()), Images);
+			RHICmdList.GetAsImmediate().SubmitAndBlockUntilGPUIdle();
 		}
 
 		RHIBackBuffer = new FVulkanBackBuffer(*Device, this, PixelFormat, SizeX, SizeY, TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_ResolveTargetable);
@@ -857,7 +846,7 @@ void FVulkanViewport::CreateSwapchain(FVulkanSwapChainRecreateInfo* RecreateInfo
 			.SetFlags(ETextureCreateFlags::RenderTargetable | ETextureCreateFlags::ShaderResource | ETextureCreateFlags::ResolveTargetable)
 			.SetInitialState(ERHIAccess::Present);
 
-		RenderingBackBuffer = new FVulkanTexture(*Device, Desc, nullptr);
+		RenderingBackBuffer = new FVulkanTexture(RHICmdList, *Device, Desc, nullptr);
 #if VULKAN_ENABLE_DRAW_MARKERS
 		if (Device->GetSetDebugName())
 		{
@@ -905,9 +894,9 @@ void FVulkanViewport::DestroySwapchain(FVulkanSwapChainRecreateInfo* RecreateInf
 	AcquiredImageIndex = -1;
 }
 
-inline static void CopyImageToBackBuffer(FVulkanCommandListContext* Context, FVulkanCommandBuffer* CmdBuffer, FVulkanTexture& SrcSurface, FVulkanTexture& DstSurface, int32 SizeX, int32 SizeY, int32 WindowSizeX, int32 WindowSizeY, VkSurfaceTransformFlagBitsKHR CachedSurfaceTransform)
+inline static void CopyImageToBackBuffer(FVulkanCommandListContext& Context, FVulkanCommandBuffer* CmdBuffer, FVulkanTexture& SrcSurface, FVulkanTexture& DstSurface, int32 SizeX, int32 SizeY, int32 WindowSizeX, int32 WindowSizeY, VkSurfaceTransformFlagBitsKHR CachedSurfaceTransform)
 {
-	RHI_BREADCRUMB_EVENT(*Context, "CopyImageToBackBuffer");
+	RHI_BREADCRUMB_EVENT(Context, "CopyImageToBackBuffer");
 	const bool bNeedsVulkanPreTransform = CachedSurfaceTransform != VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
 
 	FVulkanLayoutManager& LayoutManager = CmdBuffer->GetLayoutManager();
@@ -945,7 +934,7 @@ inline static void CopyImageToBackBuffer(FVulkanCommandListContext* Context, FVu
 		GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
 		GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
 
-		TRHICommandList_RecursiveHazardous<FVulkanCommandListContext> RHICmdList(Context);
+		TRHICommandList_RecursiveHazardous<FVulkanCommandListContext> RHICmdList(&Context);
 
 		RHICmdList.BeginRenderPass(FRHIRenderPassInfo(&DstSurface, ERenderTargetActions::DontLoad_Store), TEXT("SurfaceTransform"));
 
@@ -1032,8 +1021,10 @@ inline static void CopyImageToBackBuffer(FVulkanCommandListContext* Context, FVu
 	}
 }
 
-bool FVulkanViewport::Present(FVulkanCommandListContext* Context, FVulkanCommandBuffer* CmdBuffer, FVulkanQueue* Queue, FVulkanQueue* PresentQueue, bool bLockToVsync)
+bool FVulkanViewport::Present(FVulkanCommandListContext& Context, FVulkanCommandBuffer* CmdBuffer, FVulkanQueue* Queue, FVulkanQueue* PresentQueue, bool bLockToVsync)
 {
+	check(Context.IsImmediate());
+
 	FPlatformAtomics::AtomicStore(&LockToVsync, bLockToVsync ? 1 : 0);
 	bool bFailedToDelayAcquireBackbuffer = false;
 
@@ -1070,7 +1061,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext* Context, FVulkanCommand
 				// One of the rare cases we'll let parallel rendering check the tracking (legacy path already checked as a fallback)
 				if (!TrackedLayout && Device->SupportsParallelRendering())
 				{
-					TrackedLayout = Context->Queue.GetLayoutManager().GetFullLayout(BackBufferImages[AcquiredImageIndex]->Image);
+					TrackedLayout = Context.Queue.GetLayoutManager().GetFullLayout(BackBufferImages[AcquiredImageIndex]->Image);
 				}
 
 				VkImageLayout LastLayout = TrackedLayout ? TrackedLayout->MainLayout : VK_IMAGE_LAYOUT_UNDEFINED;
@@ -1088,9 +1079,9 @@ bool FVulkanViewport::Present(FVulkanCommandListContext* Context, FVulkanCommand
 	}
 
 	CmdBuffer->End();
-	FVulkanCommandListContextImmediate& ImmediateContext = Device->GetImmediateContext();
-	ImmediateContext.FlushResetQueryPools();
-	checkf(ImmediateContext.GetActiveCmdBuffer() == CmdBuffer, TEXT("Present() is submitting something else than the active command buffer"));
+
+	Context.FlushResetQueryPools();
+	checkf(Context.GetActiveCmdBuffer() == CmdBuffer, TEXT("Present() is submitting something else than the active command buffer"));
 	if (SupportsStandardSwapchain())
 	{
 		if (LIKELY(!bFailedToDelayAcquireBackbuffer))
@@ -1102,7 +1093,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext* Context, FVulkanCommand
 			
 			VulkanRHI::FSemaphore* SignalSemaphore = (AcquiredImageIndex >= 0 ? RenderingDoneSemaphores[AcquiredImageIndex] : nullptr);
 			// submit through the CommandBufferManager as it will add the proper semaphore
-			ImmediateContext.SubmitActiveCmdBufferFromPresent(SignalSemaphore);
+			Context.SubmitActiveCmdBufferFromPresent(SignalSemaphore);
 		}
 		else
 		{
@@ -1113,7 +1104,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext* Context, FVulkanCommand
 
 			// cannot just throw out this command buffer (needs to be submitted or other checks fail)
 			Queue->Submit(CmdBuffer);
-			RecreateSwapchain(WindowHandle);
+			RecreateSwapchain(Context, WindowHandle);
 
 			// Swapchain creation pushes some commands - flush the command buffers now to begin with a fresh state
 			Device->SubmitCommandsAndFlushGPU();
@@ -1126,7 +1117,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext* Context, FVulkanCommand
 	else
 	{
 		// Submit active command buffer if not supporting standard swapchain (e.g. XR devices).
-		ImmediateContext.SubmitActiveCmdBufferFromPresent(nullptr);
+		Context.SubmitActiveCmdBufferFromPresent(nullptr);
 	}
 
 	//Flush all commands
@@ -1140,8 +1131,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext* Context, FVulkanCommand
 	if (bHasCustomPresent)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_VulkanCustomPresentTime);
-		check(Context);
-		bNeedNativePresent = CustomPresent->Present(*Context, SyncInterval);
+		bNeedNativePresent = CustomPresent->Present(Context, SyncInterval);
 	}
 
 	bool bResult = false;
@@ -1158,7 +1148,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext* Context, FVulkanCommand
 			}
 			return (int32)Viewport->SwapChain->Present(Queue, PresentQueue, Viewport->RenderingDoneSemaphores[Viewport->AcquiredImageIndex]);
 		};
-		if (SupportsStandardSwapchain() && !DoCheckedSwapChainJob(SwapChainJob))
+		if (SupportsStandardSwapchain() && !DoCheckedSwapChainJob(Context, SwapChainJob))
 		{
 			UE_LOG(LogVulkanRHI, Error, TEXT("Swapchain present failed!"));
 			bResult = false;
@@ -1192,9 +1182,9 @@ bool FVulkanViewport::Present(FVulkanCommandListContext* Context, FVulkanCommand
 	//}
 
 	// PrepareForNewActiveCommandBuffer might be called by swapchain re-creation routine. Skip prepare if we already have an open active buffer.
-	if (ImmediateContext.GetActiveCmdBuffer() && !ImmediateContext.GetActiveCmdBuffer()->HasBegun())
+	if (Context.GetActiveCmdBuffer() && !Context.GetActiveCmdBuffer()->HasBegun())
 	{
-		ImmediateContext.PrepareForNewActiveCommandBuffer();
+		Context.PrepareForNewActiveCommandBuffer();
 	}
 
 	AcquiredImageIndex = -1;
@@ -1251,7 +1241,7 @@ void FVulkanViewport::OnSystemResolutionChanged(uint32 ResX, uint32 ResY)
 		ENQUEUE_RENDER_COMMAND(RecreateSwapchain)(
 			[this](FRHICommandListImmediate& RHICmdList)
 			{
-				RecreateSwapchainFromRT(PixelFormat);
+				RecreateSwapchainFromRT(RHICmdList, PixelFormat);
 			});
 		FlushRenderingCommands();
 	}

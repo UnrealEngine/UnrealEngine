@@ -1149,7 +1149,7 @@ void FVulkanCommandListContext::RHIEndDrawingViewport(FRHIViewport* ViewportRHI,
 
 	WriteEndTimestamp(&CommandBuffer);
 
-	bool bNativePresent = Viewport->Present(this, &CommandBuffer, &Queue, Device.GetPresentQueue(), bLockToVsync);
+	bool bNativePresent = Viewport->Present(*this, &CommandBuffer, &Queue, Device.GetPresentQueue(), bLockToVsync);
 	if (bNativePresent)
 	{
 		//#todo-rco: Check for r.FinishCurrentFrame
@@ -2012,8 +2012,13 @@ void FVulkanDynamicRHI::RecreateSwapChain(void* NewNativeWindow)
 			
 			for (FVulkanViewport* Viewport : Viewports)
 			{
-				Viewport->RecreateSwapchain(NewNativeWindow);
+				RHICmdList.EnqueueLambda(TEXT("RecreateSwapchain"), [Viewport, NewNativeWindow](FRHICommandListImmediate& ExecutingCmdList)
+				{
+					Viewport->RecreateSwapchain(FVulkanCommandListContext::Get(ExecutingCmdList), NewNativeWindow);
+				});
 			}
+
+			RHICmdList.SubmitAndBlockUntilGPUIdle();
 		});
 
 		if (IsInGameThread())

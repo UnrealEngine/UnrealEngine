@@ -73,7 +73,7 @@ public:
 
 	virtual void Tick(float DeltaTime) override final;
 	
-	bool Present(FVulkanCommandListContext* Context, FVulkanCommandBuffer* CmdBuffer, FVulkanQueue* Queue, FVulkanQueue* PresentQueue, bool bLockToVsync);
+	bool Present(FVulkanCommandListContext& Context, FVulkanCommandBuffer* CmdBuffer, FVulkanQueue* Queue, FVulkanQueue* PresentQueue, bool bLockToVsync);
 
 	inline uint32 GetPresentCount() const
 	{
@@ -145,16 +145,16 @@ protected:
 	EDeviceScreenOrientation CachedOrientation = EDeviceScreenOrientation::Unknown;
 	void OnSystemResolutionChanged(uint32 ResX, uint32 ResY);
 
-	void CreateSwapchain(struct FVulkanSwapChainRecreateInfo* RecreateInfo);
+	void CreateSwapchain(FRHICommandListBase& RHICmdList, struct FVulkanSwapChainRecreateInfo* RecreateInfo);
 	void DestroySwapchain(struct FVulkanSwapChainRecreateInfo* RecreateInfo);
 	bool TryAcquireImageIndex();
 	void InitImages(FVulkanContextCommon& Context, TConstArrayView<VkImage> Images);
 
-	void RecreateSwapchain(void* NewNativeWindow);
-	void RecreateSwapchainFromRT(EPixelFormat PreferredPixelFormat);
+	void RecreateSwapchain(FVulkanCommandListContext& Context, void* NewNativeWindow);
+	void RecreateSwapchainFromRT(FRHICommandListImmediate& RHICmdList, EPixelFormat PreferredPixelFormat);
 	void Resize(uint32 InSizeX, uint32 InSizeY, bool bIsFullscreen, EPixelFormat PreferredPixelFormat);
 
-	bool DoCheckedSwapChainJob(TFunction<int32(FVulkanViewport*)> SwapChainJob);
+	bool DoCheckedSwapChainJob(FVulkanCommandListContext& Context, TFunction<int32(FVulkanViewport*)> SwapChainJob);
 	bool SupportsStandardSwapchain();
 	bool RequiresRenderingBackBuffer();
 	EPixelFormat GetPixelFormatForNonDefaultSwapchain();
