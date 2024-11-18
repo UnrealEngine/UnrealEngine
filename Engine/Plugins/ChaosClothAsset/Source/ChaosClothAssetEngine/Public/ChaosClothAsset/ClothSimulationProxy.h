@@ -53,14 +53,17 @@ namespace UE::Chaos::ClothAsset
 		FClothSimulationProxy& operator=(const FClothSimulationProxy&) = delete;
 		FClothSimulationProxy& operator=(FClothSimulationProxy&&) = delete;
 
+		virtual void PostConstructor();
+
 		/** Start the simulation if it isn't paused or suspended and return true, or simply update the existing simulation data and return false otherwise. */
 		bool Tick_GameThread(float DeltaTime);
 
 		/** Wait for the parallel task to complete if one was running, and update the simulation data. */
 		void CompleteParallelSimulation_GameThread();
 
-		/** Prepare the proxy before the simulation is setup. For specialized usage when not calling Tick_GameThread. */
-		void PreProcess_GameThread(float DeltaTime);
+		/** Prepare the proxy before the simulation is setup. For specialized usage when not calling Tick_GameThread. 
+		 * @param bForceWaitForInitialization will ignore the value of p.ChaosClothAsset.WaitForAsyncClothInitialization and force waiting for any in flight initialization, guaranteeing successful preprocessing..*/
+		void PreProcess_GameThread(float DeltaTime, bool bForceWaitForInitialization = false);
 		/** Prepare the simulation data. For specialized usage when not calling Tick_GameThread. */
         bool PreSimulate_GameThread(float DeltaTime);
 		/** Write data back onto the game thread once the simulation is done. For specialized usage when not calling Tick_GameThread. */
@@ -96,6 +99,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bool HasCacheData() const { return CacheData.IsValid(); }
 
 	protected:
+		void PostConstructorInternal(bool bAsyncInitialization);
 		void Tick();
 		void WriteSimulationData();
 		UE_DEPRECATED(5.6, "Use PreProcess_GameThread, PreSimulate_GameThread, PostSimulate_GameThread, and PostProcess_GameThread instead.")
@@ -104,6 +108,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		void FillSimulationContext(float DeltaTime, bool bIsInitialization = false);
 
 	private:
+
+		// Begin proxy initialization. Can't be done in parallel.
+		void BeginInitialization_GameThread();
+		// Thread-safe part of Initialization.
+		void ExecuteInitialization();
+		// Wait for any in-flight initialization.
+		void WaitForParallelInitialization_GameThread();
+		// Wait for any in-flight initialization and complete the initialization process. Can't be done in parallel.
+		void CompleteInitialization_GameThread();
+
 		bool ShouldEnableSolver(bool bSolverCurrentlyEnabled) const;
 		void UpdateClothLODs();
 
@@ -119,6 +133,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Reference for the cloth parallel task, to detect whether or not a simulation is running
 		FGraphEventRef ParallelTask;
+
+		// Reference for the cloth async initialization parallel task, to detect whether or not initialization is not complete.
+		FGraphEventRef ParallelInitializationTask;
 
 		// Simulation data written back to the component after the simulation has taken place
 		TMap<int32, FClothSimulData> CurrentSimulationData;
@@ -176,6 +193,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Whether the proxy has been running the simulation, for internal use only
 		bool bIsSimulating;
+
+		// Whether the proxy was initialized when Tick_GameThread/PreProcess_GameThread was called, for internal use only
+		bool bIsPreProcessed = false;
 	};
 
 #if !defined(CHAOS_TRANSFORM_CLOTH_SIMUL_DATA_ISPC_ENABLED_DEFAULT)

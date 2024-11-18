@@ -146,7 +146,7 @@ void UChaosClothComponent::RecreateClothSimulationProxy()
 			if (ClothSimulationModel && ClothSimulationModel->GetNumLods())
 			{
 				// Create the simulation proxy (note CreateClothSimulationProxy() can be overloaded)
-				ClothSimulationProxy = CreateClothSimulationProxy();
+				CreateClothSimulationProxyImpl();
 			}
 		}
 	}
@@ -539,6 +539,13 @@ TSharedPtr<UE::Chaos::ClothAsset::FClothSimulationProxy> UChaosClothComponent::C
 	return MakeShared<FClothSimulationProxy>(*this);
 }
 
+void UChaosClothComponent::CreateClothSimulationProxyImpl()
+{
+	// Note: CreateClothSimulationProxy and ClothSimulationProxy::PostConstructor are both virtual.
+	ClothSimulationProxy = CreateClothSimulationProxy();
+	ClothSimulationProxy->PostConstructor();
+}
+
 void UChaosClothComponent::AddCollisionSource(USkinnedMeshComponent* SourceComponent, const UPhysicsAsset* SourcePhysicsAsset, bool bUseSphylsOnly)
 {
 	CollisionSources->Add(SourceComponent, SourcePhysicsAsset, bUseSphylsOnly);
@@ -646,7 +653,8 @@ void UChaosClothComponent::PreProcessSimulation(const float DeltaTime)
 {
 	if (ClothSimulationProxy.IsValid())
 	{
-		ClothSimulationProxy->PreProcess_GameThread(DeltaTime);
+		constexpr bool bForceWaitForInitialization = true;
+		ClothSimulationProxy->PreProcess_GameThread(DeltaTime, bForceWaitForInitialization);
 	}
 }
 

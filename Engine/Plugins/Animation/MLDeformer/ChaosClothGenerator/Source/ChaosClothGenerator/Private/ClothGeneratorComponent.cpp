@@ -10,6 +10,12 @@ namespace UE::Chaos::ClothGenerator
     }
 
     FClothGeneratorProxy::~FClothGeneratorProxy() = default;
+
+	void FClothGeneratorProxy::PostConstructor()
+	{
+		constexpr bool bAsyncInitialization = false;
+		PostConstructorInternal(bAsyncInitialization);
+	}
 };
 
 UClothGeneratorComponent::UClothGeneratorComponent(const FObjectInitializer& ObjectInitializer)
