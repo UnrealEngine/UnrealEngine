@@ -33,6 +33,7 @@ FStateTreeMinimalExecutionContext::FStateTreeMinimalExecutionContext(UObject& In
 	, RootStateTree(InStateTree)
 	, Storage(InInstanceData.GetMutableStorage())
 {
+	Storage.GetRuntimeValidation().AcquireAccess();
 	if (InStateTree.IsReadyToRun())
 	{
 		Storage.GetRuntimeValidation().SetContext(&Owner, &RootStateTree);
@@ -44,10 +45,16 @@ FStateTreeMinimalExecutionContext::FStateTreeMinimalExecutionContext(UObject& In
 	, RootStateTree(InStateTree)
 	, Storage(InStorage)
 {
+	Storage.GetRuntimeValidation().AcquireAccess();
 	if (InStateTree.IsReadyToRun())
 	{
 		Storage.GetRuntimeValidation().SetContext(&Owner, &RootStateTree);
 	}
+}
+
+FStateTreeMinimalExecutionContext::~FStateTreeMinimalExecutionContext()
+{
+	Storage.GetRuntimeValidation().ReleaseAccess();
 }
 
 FString FStateTreeMinimalExecutionContext::GetInstanceDescriptionInternal() const
@@ -415,9 +422,13 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 		Stop();
 	}
 
+	// Release the access created in the constructor.
+	InstanceDataStorage->GetRuntimeValidation().ReleaseAccess();
+
 	// Initialize instance data. No active states yet, so we'll initialize the evals and global tasks.
 	InstanceData.Reset();
 
+	InstanceDataStorage->GetRuntimeValidation().AcquireAccess();
 	InstanceDataStorage->GetRuntimeValidation().SetContext(&Owner, &RootStateTree);
 	Exec.ExecutionExtension = MoveTemp(Parameters.ExecutionExtension);
 	if (Parameters.SharedEventQueue)
@@ -619,8 +630,13 @@ EStateTreeRunStatus FStateTreeExecutionContext::Stop(EStateTreeRunStatus Complet
 	UE_STATETREE_DEBUG_ACTIVE_STATES_EVENT(this, {});
 	UE_STATETREE_DEBUG_INSTANCE_EVENT(this, EStateTreeTraceEventType::Pop);
 
+	// Release the access created in the constructor.
+	InstanceDataStorage->GetRuntimeValidation().ReleaseAccess();
+
 	// Destruct all allocated instance data (does not shrink the buffer). This will invalidate Exec too.
 	InstanceData.Reset();
+
+	InstanceDataStorage->GetRuntimeValidation().AcquireAccess();
 
 	// External data needs to be recollected if this exec context is reused.
 	bActiveExternalDataCollected = false;
@@ -4988,6 +5004,8 @@ bool FStateTreeWeakExecutionContext::RequestTransition(FStateTreeStateHandle Tar
 	TSharedPtr<FStateTreeInstanceStorage> StoragePinned = Storage.Pin();
 	if (OwnerPinned && StateTreePinned && StoragePinned)
 	{
+		StoragePinned->GetRuntimeValidation().AcquireAccess();
+
 		FStateTreeExecutionState& Exec = StoragePinned->GetMutableExecutionState();
 		if (Exec.CurrentExecutionContext)
 		{
@@ -4995,7 +5013,6 @@ bool FStateTreeWeakExecutionContext::RequestTransition(FStateTreeStateHandle Tar
 		}
 		else if (Exec.ActiveFrames.Num() > 0)
 		{
-			//todo: weak should check if there is an active FStateTreeExecutionContext and use that to trigger transition directly instead of caching
 			const FStateTreeExecutionFrame* RootFrame = &Exec.ActiveFrames[0];
 
 			FStateTreeTransitionRequest Request;
@@ -5016,6 +5033,8 @@ bool FStateTreeWeakExecutionContext::RequestTransition(FStateTreeStateHandle Tar
 			}
 			return true;
 		}
+
+		StoragePinned->GetRuntimeValidation().ReleaseAccess();
 	}
 	return false;
 }

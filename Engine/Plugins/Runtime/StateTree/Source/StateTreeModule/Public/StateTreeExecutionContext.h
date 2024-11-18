@@ -47,6 +47,7 @@ struct STATETREEMODULE_API FStateTreeMinimalExecutionContext
 public:
 	explicit FStateTreeMinimalExecutionContext(UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceData& InInstanceData);
 	explicit FStateTreeMinimalExecutionContext(UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceStorage& Storage);
+	~FStateTreeMinimalExecutionContext();
 
 public:
 	/**

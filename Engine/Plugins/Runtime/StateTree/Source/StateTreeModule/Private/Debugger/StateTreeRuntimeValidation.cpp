@@ -14,6 +14,13 @@ namespace UE::StateTree::Debug
 
 namespace Private
 {
+bool RuntimeValidationThreadingAccessDetector = true;
+static FAutoConsoleVariableRef CVarRuntimeValidationThreadingAccessDetector(
+	TEXT("StateTree.RuntimeValidation.MultithreadAccessDetector"),
+	RuntimeValidationThreadingAccessDetector,
+	TEXT("Test if an execution context is accessed from different threads at the same time.")
+);
+
 bool RuntimeValidationContext = true;
 static FAutoConsoleVariableRef CVarRuntimeValidationContext(
 	TEXT("StateTree.RuntimeValidation.Context"),
@@ -82,6 +89,22 @@ void FRuntimeValidationInstanceData::SetContext(const UObject* InNewOwner, const
 	}
 	StateTree = NewStateTree;
 	Owner = NewOwner;
+}
+
+void FRuntimeValidationInstanceData::AcquireAccess()
+{
+	if (Private::RuntimeValidationThreadingAccessDetector)
+	{
+		AccessDetector.AcquireWriteAccess();
+	}
+}
+
+void FRuntimeValidationInstanceData::ReleaseAccess()
+{
+	if (Private::RuntimeValidationThreadingAccessDetector)
+	{
+		AccessDetector.ReleaseWriteAccess();
+	}
 }
 
 void FRuntimeValidationInstanceData::NodeEnterState(FGuid Id)
@@ -158,9 +181,33 @@ void FRuntimeValidation::SetContext(const UObject* Owner, const UStateTree* Stat
 	}
 }
 
+void FRuntimeValidation::AcquireAccess() const
+{
+	if (RuntimeValidationData)
+	{
+		RuntimeValidationData->AcquireAccess();
+	}
+}
+
+void FRuntimeValidation::ReleaseAccess() const
+{
+	if (RuntimeValidationData)
+	{
+		RuntimeValidationData->ReleaseAccess();
+	}
+}
+
 #else
 
 void FRuntimeValidation::SetContext(const UObject*, const UStateTree*) const
+{
+}
+
+void FRuntimeValidation::AcquireAccess() const
+{
+}
+
+void FRuntimeValidation::ReleaseAccess() const
 {
 }
 

@@ -9,6 +9,8 @@ class UObject;
 
 #if WITH_STATETREE_DEBUG
 
+#include "Misc/MTAccessDetector.h"
+
 namespace UE::StateTree::Debug
 {
 /**
@@ -21,6 +23,10 @@ public:
 	~FRuntimeValidationInstanceData();
 
 	void SetContext(const UObject* Owner, const UStateTree* StateTree);
+
+	void AcquireAccess();
+	void ReleaseAccess();
+
 	void NodeEnterState(FGuid Id);
 	void NodeExitState(FGuid Id);
 
@@ -40,6 +46,9 @@ private:
 	TArray<FNodeStatePair> NodeStates;
 	TWeakObjectPtr<const UStateTree> StateTree;
 	TWeakObjectPtr<const UObject> Owner;
+
+	/** Multithread access detector. */
+	FRWRecursiveAccessDetector AccessDetector;
 };
 
 ENUM_CLASS_FLAGS(FRuntimeValidationInstanceData::EState);
