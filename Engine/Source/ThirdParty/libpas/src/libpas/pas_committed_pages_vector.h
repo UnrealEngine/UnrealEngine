@@ -68,9 +68,9 @@ PAS_API void pas_committed_pages_vector_destruct(pas_committed_pages_vector* vec
 static inline bool pas_committed_pages_vector_is_committed(pas_committed_pages_vector* vector,
                                                            size_t page_index)
 {
-    static const bool verbose = false;
+    static const bool pas_committed_pages_vector_is_committed_verbose = false;
     PAS_ASSERT(page_index < vector->size);
-    if (verbose) {
+    if (pas_committed_pages_vector_is_committed_verbose) {
         pas_log("vector->raw_data[%zu] = %u\n",
                 page_index, (unsigned)(unsigned char)vector->raw_data[page_index]);
     }
