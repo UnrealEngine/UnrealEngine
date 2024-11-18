@@ -615,7 +615,7 @@ private:
 
 	FVulkanDynamicRHI* RHI = nullptr;
 	
-	static TArray<const ANSICHAR*> SetupDeviceLayers(VkPhysicalDevice Gpu, FVulkanDeviceExtensionArray& UEExtensions);
+	TArray<const ANSICHAR*> SetupDeviceLayers(FVulkanDeviceExtensionArray& UEExtensions);
 
 	FOptionalVulkanDeviceExtensions	OptionalDeviceExtensions;
 	FOptionalVulkanDeviceExtensionProperties OptionalDeviceExtensionProperties;
@@ -628,6 +628,7 @@ private:
 #endif
 
 #if VULKAN_ENABLE_DRAW_MARKERS
+	bool bUseLegacyDebugMarkerExt = false;
 	struct
 	{
 		PFN_vkSetDebugUtilsObjectNameEXT	SetDebugName = nullptr;

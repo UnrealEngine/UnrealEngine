@@ -87,6 +87,12 @@ public:
 			{
 				OutLayerProperties[i].LayerProperties = TempLayerProperties[i];
 				OutLayerProperties[i].ExtensionProperties = FVulkanInstanceExtension::GetDriverSupportedInstanceExtensions(TempLayerProperties[i].layerName);
+
+				UE_LOG(LogVulkanRHI, Display, TEXT("Intance Layer %s provides %d extensions:"), ANSI_TO_TCHAR(TempLayerProperties[i].layerName), (int)OutLayerProperties[i].ExtensionProperties.Num());
+				for (VkExtensionProperties ep : OutLayerProperties[i].ExtensionProperties)
+				{
+					UE_LOG(LogVulkanRHI, Display, TEXT("  %s"), ANSI_TO_TCHAR(ep.extensionName));
+				}
 			}
 		}
 		return OutLayerProperties;
@@ -127,6 +133,12 @@ public:
 			{
 				OutLayerProperties[i].LayerProperties = TempLayerProperties[i];
 				OutLayerProperties[i].ExtensionProperties = FVulkanDeviceExtension::GetDriverSupportedDeviceExtensions(Gpu, TempLayerProperties[i].layerName);
+
+				UE_LOG(LogVulkanRHI, Display, TEXT("Device Layer %s provides %d extensions:"), ANSI_TO_TCHAR(TempLayerProperties[i].layerName), (int)OutLayerProperties[i].ExtensionProperties.Num());
+				for (VkExtensionProperties ep : OutLayerProperties[i].ExtensionProperties)
+				{
+					UE_LOG(LogVulkanRHI, Display, TEXT("  %s"), ANSI_TO_TCHAR(ep.extensionName));
+				}
 			}
 		}
 		return OutLayerProperties;
@@ -144,6 +156,8 @@ public:
 	const TCHAR* HelperTypeName = TEXT("device");
 	static TArray<const ANSICHAR*> ExternalLayers;
 	VkPhysicalDevice Gpu = VK_NULL_HANDLE;
+	bool bSupportsDebugUtilsExt = false;
+	bool bSupportsDebugMarkerExt = false;
 };
 
 TArray<const ANSICHAR*> FVulkanDeviceSetupHelper::ExternalLayers;
@@ -300,11 +314,16 @@ TArray<const ANSICHAR*> FVulkanDynamicRHI::SetupInstanceLayers(FVulkanInstanceEx
 	return OutInstanceLayers;
 }
 
-TArray<const ANSICHAR*> FVulkanDevice::SetupDeviceLayers(VkPhysicalDevice Gpu, FVulkanDeviceExtensionArray& UEExtensions)
+TArray<const ANSICHAR*> FVulkanDevice::SetupDeviceLayers(FVulkanDeviceExtensionArray& UEExtensions)
 {
 	FVulkanDeviceSetupHelper DeviceHelper;
 	DeviceHelper.Gpu = Gpu;
-	return SetupLayers(DeviceHelper, UEExtensions);
+	DeviceHelper.bSupportsDebugUtilsExt = RHI->SupportsDebugUtilsExt();
+	TArray<const ANSICHAR*> OutDeviceLayers = SetupLayers(DeviceHelper, UEExtensions);
+#if VULKAN_ENABLE_DRAW_MARKERS
+	bUseLegacyDebugMarkerExt = !DeviceHelper.bSupportsDebugUtilsExt && DeviceHelper.bSupportsDebugMarkerExt;
+#endif
+	return OutDeviceLayers;
 }
 
 void FVulkanDynamicRHI::SetupValidationRequests()
@@ -423,18 +442,6 @@ void FVulkanIntanceSetupHelper::AddDebugLayers(const TArray<FLayerWithExtensions
 			const int32 ExtensionIndex = FVulkanInstanceExtension::FindExtension(UEExtensions, ExtensionName);
 			check(ExtensionIndex != INDEX_NONE);
 
-			// If the extension isn't supported out of the box, check to see if an extension can add support
-			if (!UEExtensions[ExtensionIndex]->IsSupported())
-			{
-				const int32 LayerIndex = FindLayerContainingExtension(ExtensionName, LayerProperties);
-				if (LayerIndex != INDEX_NONE)
-				{
-					static VkLayerProperties StaticLayer;
-					StaticLayer = LayerProperties[LayerIndex].LayerProperties;  // TODO: prevent from pointing to temporary memory
-					AddRequestedLayer(StaticLayer.layerName, LayerProperties, UEExtensions, OutLayers);
-				}
-			}
-
 			// If the extension is supported, activate it and set it as our active debugging extension
 			if (UEExtensions[ExtensionIndex]->IsSupported())
 			{
@@ -470,4 +477,20 @@ void FVulkanDeviceSetupHelper::AddDebugLayers(const TArray<FLayerWithExtensions>
 	GRenderDocFound = false;
 #endif // VULKAN_ENABLE_DRAW_MARKERS
 #endif // VULKAN_HAS_DEBUGGING_ENABLED
+
+#if VULKAN_ENABLE_DRAW_MARKERS
+	// If debug_utils is supported we don't need the legacy extension debug_marker
+	if (!bSupportsDebugUtilsExt)
+	{
+		const int32 ExtensionIndex = FVulkanDeviceExtension::FindExtension(UEExtensions, VK_EXT_DEBUG_MARKER_EXTENSION_NAME);
+		check(ExtensionIndex != INDEX_NONE);
+
+		// If the extension is supported, activate it and set it as our active debugging extension
+		if (UEExtensions[ExtensionIndex]->IsSupported())
+		{
+			UEExtensions[ExtensionIndex]->SetActivated();
+			bSupportsDebugMarkerExt = true;
+		}
+	}
+#endif // VULKAN_ENABLE_DRAW_MARKERS
 }

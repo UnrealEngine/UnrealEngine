@@ -498,7 +498,7 @@ void FVulkanDevice::SetupDrawMarkers()
 	bTraceToolFound |= GRenderDocFound;
 #endif // VULKAN_HAS_DEBUGGING_ENABLED
 
-	if (RHI->SupportsDebugUtilsExt())
+	if (RHI->SupportsDebugUtilsExt() || bUseLegacyDebugMarkerExt)
 	{
 		bool bUseLabel = bGPUCrashDebugging;
 		bool bUseName = false;
@@ -540,14 +540,71 @@ void FVulkanDevice::SetupDrawMarkers()
 			bUseName = bUseName || (VulkanDebugMarkers & 1);
 		}
 
-		if (bUseLabel)
+		if (bUseLegacyDebugMarkerExt)
 		{
-			DebugMarkers.CmdBeginDebugLabel = (PFN_vkCmdBeginDebugUtilsLabelEXT)(void*)VulkanRHI::vkGetInstanceProcAddr(RHI->GetInstance(), "vkCmdBeginDebugUtilsLabelEXT");
-			DebugMarkers.CmdEndDebugLabel = (PFN_vkCmdEndDebugUtilsLabelEXT)(void*)VulkanRHI::vkGetInstanceProcAddr(RHI->GetInstance(), "vkCmdEndDebugUtilsLabelEXT");
+			if (bUseLabel)
+			{
+				static PFN_vkCmdDebugMarkerBeginEXT LegacyCmdBeginDebugLabel;
+				static PFN_vkCmdDebugMarkerEndEXT LegacyCmdEndDebugLabel;
+				LegacyCmdBeginDebugLabel = (PFN_vkCmdDebugMarkerBeginEXT)(void*)VulkanRHI::vkGetDeviceProcAddr(Device, "vkCmdDebugMarkerBeginEXT");
+				LegacyCmdEndDebugLabel = (PFN_vkCmdDebugMarkerEndEXT)(void*)VulkanRHI::vkGetDeviceProcAddr(Device, "vkCmdDebugMarkerEndEXT");
+				if (LegacyCmdBeginDebugLabel && LegacyCmdEndDebugLabel)
+				{
+					struct Wrap
+					{
+						static VKAPI_ATTR void VKAPI_CALL CmdBeginDebugLabel(VkCommandBuffer CommandBuffer, const VkDebugUtilsLabelEXT* LabelInfo)
+						{
+							VkDebugMarkerMarkerInfoEXT MarkerInfo{ VK_STRUCTURE_TYPE_DEBUG_MARKER_MARKER_INFO_EXT };
+							MarkerInfo.pMarkerName = LabelInfo->pLabelName;
+							memcpy(MarkerInfo.color, LabelInfo->color, sizeof(LabelInfo->color));
+							LegacyCmdBeginDebugLabel(CommandBuffer, &MarkerInfo);
+						}
+						static VKAPI_ATTR void VKAPI_CALL CmdEndDebugLabel(VkCommandBuffer CommandBuffer)
+						{
+							LegacyCmdEndDebugLabel(CommandBuffer);
+						}
+					};
+					DebugMarkers.CmdBeginDebugLabel = &Wrap::CmdBeginDebugLabel;
+					DebugMarkers.CmdEndDebugLabel = &Wrap::CmdEndDebugLabel;
+				}
+			}
+			if (bUseName)
+			{
+				static PFN_vkDebugMarkerSetObjectNameEXT LegacySetObjectName;
+				LegacySetObjectName = (PFN_vkDebugMarkerSetObjectNameEXT)(void*)VulkanRHI::vkGetDeviceProcAddr(Device, "vkDebugMarkerSetObjectNameEXT");
+				if (LegacySetObjectName)
+				{
+					struct Wrap
+					{
+						static VKAPI_ATTR VkResult VKAPI_CALL SetObjectName(VkDevice Device, const VkDebugUtilsObjectNameInfoEXT* NameInfo)
+						{
+							if (NameInfo->objectType <= 25)
+							{
+								VkDebugMarkerObjectNameInfoEXT MarkerInfo{ VK_STRUCTURE_TYPE_DEBUG_MARKER_OBJECT_NAME_INFO_EXT };
+								MarkerInfo.pObjectName = NameInfo->pObjectName;
+								MarkerInfo.object = NameInfo->objectHandle;
+								MarkerInfo.objectType = static_cast<VkDebugReportObjectTypeEXT>(NameInfo->objectType);
+								LegacySetObjectName(Device, &MarkerInfo);
+							}
+							return VK_SUCCESS;
+						}
+					};
+
+					DebugMarkers.SetDebugName = &Wrap::SetObjectName;
+				}
+			}
 		}
-		if (bUseName)
+		else
 		{
-			DebugMarkers.SetDebugName = (PFN_vkSetDebugUtilsObjectNameEXT)(void*)VulkanRHI::vkGetInstanceProcAddr(RHI->GetInstance(), "vkSetDebugUtilsObjectNameEXT");
+			if (bUseLabel)
+			{
+				DebugMarkers.CmdBeginDebugLabel = (PFN_vkCmdBeginDebugUtilsLabelEXT)(void*)VulkanRHI::vkGetInstanceProcAddr(RHI->GetInstance(), "vkCmdBeginDebugUtilsLabelEXT");
+				DebugMarkers.CmdEndDebugLabel = (PFN_vkCmdEndDebugUtilsLabelEXT)(void*)VulkanRHI::vkGetInstanceProcAddr(RHI->GetInstance(), "vkCmdEndDebugUtilsLabelEXT");
+			}
+			if (bUseName)
+			{
+				DebugMarkers.SetDebugName = (PFN_vkSetDebugUtilsObjectNameEXT)(void*)VulkanRHI::vkGetInstanceProcAddr(RHI->GetInstance(), "vkSetDebugUtilsObjectNameEXT");
+			}
 		}
 
 		UE_LOG(LogVulkanRHI, Display, TEXT("Vulkan debug markers support: resource names %s, begin/end labels %s."), bUseName ? TEXT("enabled") : TEXT("disabled"), bUseLabel ? TEXT("enabled") : TEXT("disabled"));
@@ -1204,7 +1261,7 @@ void FVulkanDevice::InitGPU()
 
 	// Setup layers and extensions
 	FVulkanDeviceExtensionArray UEExtensions = FVulkanDeviceExtension::GetUESupportedDeviceExtensions(this, RHI->GetApiVersion());
-	TArray<const ANSICHAR*> DeviceLayers = FVulkanDevice::SetupDeviceLayers(Gpu, UEExtensions);
+	TArray<const ANSICHAR*> DeviceLayers = SetupDeviceLayers(UEExtensions);
 
 	// Query advanced features
 	{
