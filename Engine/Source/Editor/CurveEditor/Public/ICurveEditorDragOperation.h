@@ -41,6 +41,9 @@ public:
 	 */
 	void Drag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent);
 
+	/** Process any mouse input that this drag operation may have accumulated. */
+	void FinishedPointerInput();
+
 	/**
 	 * Potentially Evaluate a MouseWheel event which occcured during this drag operation
 	 */
@@ -69,6 +72,10 @@ protected:
 
 	/** Implementation method for derived types to continue a drag */
 	virtual void OnDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent)
+	{}
+
+	/** Implementation method for derived types to process any accumulated drags. */
+	virtual void OnFinishedPointerInput()
 	{}
 
 	/** Implementation method for derived types to evaluate a mousewheel event */

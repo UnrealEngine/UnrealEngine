@@ -66,84 +66,20 @@ void FCurveEditorDragOperation_MoveKeys::OnBeginDrag(FVector2D InitialPosition, 
 
 void FCurveEditorDragOperation_MoveKeys::OnDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent)
 {
-	TArray<FKeyPosition> NewKeyPositionScratch;
-	FVector2D MousePosition = CurveEditor->GetAxisSnap().GetSnappedPosition(InitialPosition, LastMousePosition, CurrentPosition, MouseEvent, SnappingState);
+	// OnDrag may be called multiple times in the same frame. We'll accumulate the end position and process it in OnFinishedPointerInput.
+	GetOrAddAccumulatedMouseMovement(InitialPosition).EndMousePosition = CurveEditor->GetAxisSnap().GetSnappedPosition(
+		InitialPosition, LastMousePosition, CurrentPosition, MouseEvent, SnappingState
+		);
 	LastMousePosition = CurrentPosition;
+}
 
-	for (FKeyData& KeyData : KeysByCurve)
+void FCurveEditorDragOperation_MoveKeys::OnFinishedPointerInput()
+{
+	// OnFinishedPointerInput is called once the engine is done pumping messages.
+	if (AccumulatedMouseMovement)
 	{
-		const SCurveEditorView* View = CurveEditor->FindFirstInteractiveView(KeyData.CurveID);
-		if (!View)
-		{
-			continue;
-		}
-
-		FCurveModel* Curve = CurveEditor->FindCurve(KeyData.CurveID);
-		if (!ensureAlways(Curve))
-		{
-			continue;
-		}
-
-		FCurveEditorScreenSpace CurveSpace = View->GetCurveSpace(KeyData.CurveID);
-
-		double DeltaInput = (MousePosition.X - InitialPosition.X) / CurveSpace.PixelsPerInput();
-		double DeltaOutput = -(MousePosition.Y - InitialPosition.Y) / CurveSpace.PixelsPerOutput();
-
-		NewKeyPositionScratch.Reset();
-		NewKeyPositionScratch.Reserve(KeyData.StartKeyPositions.Num());
-
-		FCurveSnapMetrics SnapMetrics = CurveEditor->GetCurveSnapMetrics(KeyData.CurveID);
-
-		// Transform by the inverse curve transform to put the start positions in view space
-		FTransform2d CurveTransform               = Curve->GetCurveTransform();
-		FTransform2d InverseInitialCurveTransform = KeyData.InitialDragTransform.Inverse();
-
-		if (CardinalPoint.IsSet())
-		{
-			for (int KeyIndex = 0; KeyIndex < KeyData.StartKeyPositions.Num(); ++KeyIndex)
-			{
-				FKeyHandle KeyHandle = KeyData.Handles[KeyIndex];
-				if (CardinalPoint->KeyHandle == KeyHandle)
-				{
-					FKeyPosition StartPosition = KeyData.StartKeyPositions[KeyIndex].Transform(InverseInitialCurveTransform);
-
-					if (View->IsTimeSnapEnabled())
-					{
-						DeltaInput = SnapMetrics.SnapInputSeconds(StartPosition.InputValue + DeltaInput) - StartPosition.InputValue;
-					}
-
-					// If view is not absolute, snap based on the key that was grabbed, not all keys individually.
-					if (View->IsValueSnapEnabled() && View->ViewTypeID != ECurveEditorViewID::Absolute)
-					{
-						DeltaOutput = SnapMetrics.SnapOutput(StartPosition.OutputValue + DeltaOutput) - StartPosition.OutputValue;
-					}
-
-					break;
-				}
-			}
-		}
-		for (FKeyPosition StartPosition : KeyData.StartKeyPositions)
-		{
-			StartPosition = StartPosition.Transform(InverseInitialCurveTransform);
-
-			StartPosition.InputValue += DeltaInput;
-			StartPosition.OutputValue += DeltaOutput;
-
-			StartPosition.InputValue = View->IsTimeSnapEnabled() ? SnapMetrics.SnapInputSeconds(StartPosition.InputValue) : StartPosition.InputValue;
-
-			// Snap value keys individually if view mode is absolute.
-			if (View->ViewTypeID == ECurveEditorViewID::Absolute)
-			{
-				StartPosition.OutputValue = View->IsValueSnapEnabled() ? SnapMetrics.SnapOutput(StartPosition.OutputValue) : StartPosition.OutputValue;
-			}
-
-			NewKeyPositionScratch.Add(StartPosition.Transform(CurveTransform));
-		}
-
-		Curve->SetKeyPositions(KeyData.Handles, NewKeyPositionScratch, EPropertyChangeType::Interactive);
-
-		// Make sure the last dragged key positions are up to date
-		Curve->GetKeyPositions(KeyData.Handles, KeyData.LastDraggedKeyPositions);
+		UpdateFromDrag(AccumulatedMouseMovement->InitialPosition, AccumulatedMouseMovement->EndMousePosition);
+		AccumulatedMouseMovement.Reset();
 	}
 }
 
@@ -229,4 +165,95 @@ void FCurveEditorDragOperation_MoveKeys::OnEndDrag(FVector2D InitialPosition, FV
 	}
 
 	CurveEditor->SuppressBoundTransformUpdates(false);
+}
+
+FCurveEditorDragOperation_MoveKeys::FAccumulatedMouseMovement& FCurveEditorDragOperation_MoveKeys::GetOrAddAccumulatedMouseMovement(
+	const FVector2D& InitialPosition
+	)
+{
+	if (!AccumulatedMouseMovement)
+	{
+		AccumulatedMouseMovement.Emplace(InitialPosition);
+	}
+	return *AccumulatedMouseMovement;
+}
+
+void FCurveEditorDragOperation_MoveKeys::UpdateFromDrag(const FVector2D& InitialPosition, const FVector2D& MousePosition)
+{
+	TArray<FKeyPosition> NewKeyPositionScratch;
+	for (FKeyData& KeyData : KeysByCurve)
+	{
+		const SCurveEditorView* View = CurveEditor->FindFirstInteractiveView(KeyData.CurveID);
+		if (!View)
+		{
+			continue;
+		}
+
+		FCurveModel* Curve = CurveEditor->FindCurve(KeyData.CurveID);
+		if (!ensureAlways(Curve))
+		{
+			continue;
+		}
+
+		FCurveEditorScreenSpace CurveSpace = View->GetCurveSpace(KeyData.CurveID);
+
+		double DeltaInput = (MousePosition.X - InitialPosition.X) / CurveSpace.PixelsPerInput();
+		double DeltaOutput = -(MousePosition.Y - InitialPosition.Y) / CurveSpace.PixelsPerOutput();
+
+		NewKeyPositionScratch.Reset();
+		NewKeyPositionScratch.Reserve(KeyData.StartKeyPositions.Num());
+
+		FCurveSnapMetrics SnapMetrics = CurveEditor->GetCurveSnapMetrics(KeyData.CurveID);
+
+		// Transform by the inverse curve transform to put the start positions in view space
+		FTransform2d CurveTransform               = Curve->GetCurveTransform();
+		FTransform2d InverseInitialCurveTransform = KeyData.InitialDragTransform.Inverse();
+
+		if (CardinalPoint.IsSet())
+		{
+			for (int KeyIndex = 0; KeyIndex < KeyData.StartKeyPositions.Num(); ++KeyIndex)
+			{
+				FKeyHandle KeyHandle = KeyData.Handles[KeyIndex];
+				if (CardinalPoint->KeyHandle == KeyHandle)
+				{
+					FKeyPosition StartPosition = KeyData.StartKeyPositions[KeyIndex].Transform(InverseInitialCurveTransform);
+
+					if (View->IsTimeSnapEnabled())
+					{
+						DeltaInput = SnapMetrics.SnapInputSeconds(StartPosition.InputValue + DeltaInput) - StartPosition.InputValue;
+					}
+
+					// If view is not absolute, snap based on the key that was grabbed, not all keys individually.
+					if (View->IsValueSnapEnabled() && View->ViewTypeID != ECurveEditorViewID::Absolute)
+					{
+						DeltaOutput = SnapMetrics.SnapOutput(StartPosition.OutputValue + DeltaOutput) - StartPosition.OutputValue;
+					}
+
+					break;
+				}
+			}
+		}
+		for (FKeyPosition StartPosition : KeyData.StartKeyPositions)
+		{
+			StartPosition = StartPosition.Transform(InverseInitialCurveTransform);
+
+			StartPosition.InputValue += DeltaInput;
+			StartPosition.OutputValue += DeltaOutput;
+
+			StartPosition.InputValue = View->IsTimeSnapEnabled() ? SnapMetrics.SnapInputSeconds(StartPosition.InputValue) : StartPosition.InputValue;
+
+			// Snap value keys individually if view mode is absolute.
+			if (View->ViewTypeID == ECurveEditorViewID::Absolute)
+			{
+				StartPosition.OutputValue = View->IsValueSnapEnabled() ? SnapMetrics.SnapOutput(StartPosition.OutputValue) : StartPosition.OutputValue;
+			}
+
+			NewKeyPositionScratch.Add(StartPosition.Transform(CurveTransform));
+		}
+
+		Curve->SetKeyPositions(KeyData.Handles, NewKeyPositionScratch, EPropertyChangeType::Interactive);
+
+		// Make sure the last dragged key positions are up to date
+		Curve->GetKeyPositions(KeyData.Handles, KeyData.LastDraggedKeyPositions);
+	}
 }

@@ -1319,6 +1319,7 @@ FReply SInteractiveCurveEditorView::OnMouseMove(const FGeometry& MyGeometry, con
 		}
 		else if (DragOperation->IsDragging())
 		{
+			bHadMouseMovesThisTick = true;
 			DragOperation->DragImpl->Drag(InitialPosition, MousePixel, MouseEvent);
 		}
 		return FReply::Handled();
@@ -1326,6 +1327,16 @@ FReply SInteractiveCurveEditorView::OnMouseMove(const FGeometry& MyGeometry, con
 
 	// We don't absorb this event as we're just updating hover states anyways.
 	return FReply::Unhandled();
+}
+
+void SInteractiveCurveEditorView::OnFinishedPointerInput()
+{
+	// Some operations defer processing Drag calls for performance reasons. Give them a chance to process the accumulated input.
+	if (bHadMouseMovesThisTick && DragOperation && DragOperation->IsDragging())
+	{
+		DragOperation->DragImpl->FinishedPointerInput();
+	}
+	bHadMouseMovesThisTick = false;
 }
 
 FReply SInteractiveCurveEditorView::OnMouseWheel(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)

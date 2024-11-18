@@ -287,7 +287,8 @@ FReply SCurveEditorViewContainer::OnMouseMove(const FGeometry& MyGeometry, const
 {
 	FVector2D MousePixel = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 	FReply ToolReply = FReply::Unhandled();
-
+	bHadMouseMovesThisTick = true;
+	
 	if (CurveEditor->GetCurrentTool())
 	{
 		ToolReply = CurveEditor->GetCurrentTool()->OnMouseMove(AsShared(), MyGeometry, MouseEvent);
@@ -310,6 +311,26 @@ FReply SCurveEditorViewContainer::OnMouseMove(const FGeometry& MyGeometry, const
 	}
 
 	return ToolReply;
+}
+
+void SCurveEditorViewContainer::OnFinishedPointerInput()
+{
+	if (!bHadMouseMovesThisTick)
+	{
+		return;
+	}
+	// Some tools & operations defer processing Drag calls for performance reasons. Give them a chance to process the accumulated input.
+	
+	if (CurveEditor->GetCurrentTool())
+	{
+		CurveEditor->GetCurrentTool()->OnFinishedPointerInput();
+	}
+	if (DragOperation && DragOperation->IsDragging())
+	{
+		DragOperation->DragImpl->FinishedPointerInput();
+	}
+	
+	bHadMouseMovesThisTick = false;
 }
 
 FReply SCurveEditorViewContainer::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)

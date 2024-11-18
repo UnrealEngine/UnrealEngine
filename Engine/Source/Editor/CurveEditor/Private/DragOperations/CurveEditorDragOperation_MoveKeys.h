@@ -17,11 +17,15 @@ struct FPointerEvent;
 class FCurveEditorDragOperation_MoveKeys : public ICurveEditorKeyDragOperation
 {
 public:
+
+	//~ Begin ICurveEditorDragOperation Interface
 	virtual void OnInitialize(FCurveEditor* CurveEditor, const TOptional<FCurvePointHandle>& CardinalPoint) override;
 	virtual void OnBeginDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent) override;
 	virtual void OnDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent) override;
+	virtual void OnFinishedPointerInput() override;
 	virtual void OnEndDrag(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent) override;
 	virtual void OnCancelDrag() override;
+	//~ End ICurveEditorDragOperation Interface
 
 private:
 
@@ -54,4 +58,19 @@ private:
 	TArray<FKeyData> KeysByCurve;
 
 	FCurveEditorAxisSnap::FSnapState SnappingState;
+
+	struct FAccumulatedMouseMovement
+	{
+		const FVector2D InitialPosition;
+		FVector2D EndMousePosition;
+
+		explicit FAccumulatedMouseMovement(const FVector2D& InitialPosition)
+			: InitialPosition(InitialPosition)
+		{}
+	};
+	TOptional<FAccumulatedMouseMovement> AccumulatedMouseMovement;
+
+	FAccumulatedMouseMovement& GetOrAddAccumulatedMouseMovement(const FVector2D& InitialPosition);
+
+	void UpdateFromDrag(const FVector2D& InitialPosition, const FVector2D& MousePosition);
 };

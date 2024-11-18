@@ -17,6 +17,11 @@ void ICurveEditorDragOperation::Drag(FVector2D InitialPosition, FVector2D Curren
 	OnDrag(InitialPosition, CurrentPosition, MouseEvent);
 }
 
+void ICurveEditorDragOperation::FinishedPointerInput()
+{
+	OnFinishedPointerInput();
+}
+
 FReply ICurveEditorDragOperation::MouseWheel(FVector2D InitialPosition, FVector2D CurrentPosition, const FPointerEvent& MouseEvent)
 {
 	return OnMouseWheel(InitialPosition, CurrentPosition, MouseEvent);
