@@ -1569,6 +1569,14 @@ namespace uba
 	{
 		if (!rootsHandle)
 			return true;
+		
+#if PLATFORM_WINDOWS
+		if (inOut[1] != ':')
+			return true;
+#else
+		if (inOut[0] != '/')
+			return true;
+#endif
 
 		SCOPED_READ_LOCK(m_rootsLookupLock, lock);
 		auto findIt = m_rootsLookup.find(rootsHandle);
@@ -1606,9 +1614,18 @@ namespace uba
 			reader.SkipString();
 			StringBuffer<> rootPath;
 			reader.ReadString(rootPath.Clear());
-			out.RegisterRoot(m_logger, rootPath.data, true, index);
+			if (!out.RegisterRoot(m_logger, rootPath.data, true, index))
+				return false;
 		}
-		return true;
+
+		// TODO: Provide or calculate these
+		#if PLATFORM_WINDOWS
+		out.RegisterIgnoredRoot(m_logger, TC("z:/UEVFS"));
+		#else
+		out.RegisterIgnoredRoot(m_logger, TC("/UEVFS"));
+		#endif
+
+		return true;//out.RegisterSystemRoots(m_logger, 0);
 	}
 
 	void Session::ProcessAdded(Process& process, u32 sessionId)
@@ -3068,9 +3085,6 @@ namespace uba
 			StringBuffer<> temp;
 			reader.ReadString(temp);
 			entry.roots.RegisterRoot(m_logger, temp.data);
-			#if PLATFORM_WINDOWS
-			entry.roots.RegisterRootForwardSlashes(m_logger, temp.data); // ispc.txt files have forward slashes, sigh.
-			#endif
 			reader.ReadString(temp.Clear());
 			entry.locals.emplace_back(temp.data, temp.count);
 		}

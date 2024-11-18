@@ -14,22 +14,6 @@ namespace uba
 		return InternalRegisterRoot(logger, m_roots, rootPath, includeInKey, id);
 	}
 
-	bool RootPaths::RegisterRootForwardSlashes(Logger& logger, const tchar* rootPath)
-	{
-		m_allowForwardSlashes = true;
-		tchar forwardSlash[1024];
-		u32 forwardSlashPos = 0;
-		for (const tchar* it=rootPath; *it; ++it)
-		{
-			if (*it == '\\')
-				forwardSlash[forwardSlashPos++] = '/';
-			else
-				forwardSlash[forwardSlashPos++] = *it;
-		}
-		forwardSlash[forwardSlashPos] = 0;
-		return InternalRegisterRoot2(logger, m_roots, forwardSlash, false, 0);
-	}
-
 	bool RootPaths::RegisterSystemRoots(Logger& logger, u8 startId)
 	{
 #if PLATFORM_WINDOWS
@@ -118,23 +102,47 @@ namespace uba
 	{
 		// Register rootPath both with single path separators and double path separators on windows because text files store them with double path separators
 		#if PLATFORM_WINDOWS
-		StringBuffer<> doubleSlash;
-		StringBuffer<> spaceEscaped;
+		StringBuffer<512> forwardSlash;
+		StringBuffer<512> backwardSlash;
+		StringBuffer<512> doubleBackwardSlash;
+		StringBuffer<512> spaceEscapedBackwardSlash;
 		bool hasSpace = false;
 		for (const tchar* it=rootPath; *it; ++it)
 		{
-			if (*it == ' ')
+			tchar c = *it;
+
+			if (c == '/')
 			{
-				hasSpace = true;
-				spaceEscaped.Append('\\');
+				forwardSlash.Append('/');
+				backwardSlash.Append('\\');
+				doubleBackwardSlash.Append(TC("\\\\"));
+				spaceEscapedBackwardSlash.Append('\\');
 			}
-			spaceEscaped.Append(*it);
-			doubleSlash.Append(*it);
-			if (*it == PathSeparator)
-				doubleSlash.Append(PathSeparator);
+			else if (c == '\\')
+			{
+				forwardSlash.Append('/');
+				backwardSlash.Append('\\');
+				doubleBackwardSlash.Append("\\\\");
+				spaceEscapedBackwardSlash.Append('\\');
+			}
+			else
+			{
+				if (c == ' ')
+				{
+					hasSpace = true;
+					spaceEscapedBackwardSlash.Append('\\');
+				}
+				forwardSlash.Append(c);
+				backwardSlash.Append(c);
+				doubleBackwardSlash.Append(c);
+				spaceEscapedBackwardSlash.Append(c);
+			}
 		}
 
-		const tchar* rootPaths[] = { rootPath, doubleSlash.data, hasSpace ? spaceEscaped.data : TC("") };
+		if (!hasSpace)
+			spaceEscapedBackwardSlash.Clear();
+
+		const tchar* rootPaths[] = { forwardSlash.data, backwardSlash.data, doubleBackwardSlash.data, spaceEscapedBackwardSlash.data };
 		#else
 		const tchar* rootPaths[] = { rootPath };
 		#endif

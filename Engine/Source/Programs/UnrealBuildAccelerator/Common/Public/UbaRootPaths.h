@@ -14,7 +14,6 @@ namespace uba
 	public:
 
 		bool RegisterRoot(Logger& logger, const tchar* rootPath, bool includeInKey = true, u8 id = 0);
-		bool RegisterRootForwardSlashes(Logger& logger, const tchar* rootPath);
 		bool RegisterSystemRoots(Logger& logger, u8 startId = 0);
 		bool RegisterIgnoredRoot(Logger& logger, const tchar* rootPath);
 
@@ -49,7 +48,6 @@ namespace uba
 
 		Roots m_roots;
 		Roots m_ignoredRoots;
-		bool m_allowForwardSlashes = false;
 	};
 
 
@@ -66,7 +64,7 @@ namespace uba
 		{
 			auto absPathChars = searchPos;
 			CharType lastChar = 0;
-			while (absPathChars < strEnd && !(lastChar == ':' && (*absPathChars == PathSeparator || (m_allowForwardSlashes && *absPathChars == '/'))))
+			while (absPathChars < strEnd && !(lastChar == ':' && ((IsWindows && *absPathChars == '\\') || *absPathChars == '/')))
 			{
 				lastChar = *absPathChars;
 				++absPathChars;
