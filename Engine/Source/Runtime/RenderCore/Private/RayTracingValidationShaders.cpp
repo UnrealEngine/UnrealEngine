@@ -30,8 +30,6 @@ void FRayTracingValidateGeometryBuildParamsCS::Dispatch(FRHICommandList& RHICmdL
 		return;
 	}
 
-	SCOPED_DRAW_EVENTF(RHICmdList, RTGeometryValidation, TEXT("RTGeometryValidation - %s"), Initializer.DebugName);
-
 	const uint32 IndexStride = Initializer.IndexBuffer->GetStride();
 
 	const FRawBufferShaderResourceViewInitializer IBViewInitializer(Initializer.IndexBuffer);
@@ -99,8 +97,6 @@ void FRayTracingValidateSceneBuildParamsCS::Dispatch(FRHICommandList& RHICmdList
 	TShaderMapRef<FRayTracingValidateSceneBuildParamsCS> ComputeShader(GetGlobalShaderMap(GMaxRHIFeatureLevel));
 	FRHIComputeShader* ShaderRHI = ComputeShader.GetComputeShader();
 	SetComputePipelineState(RHICmdList, ShaderRHI);
-
-	SCOPED_DRAW_EVENT(RHICmdList, RTSceneValidation);
 
 	{
 		FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();

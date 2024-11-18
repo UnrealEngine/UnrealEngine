@@ -4350,6 +4350,8 @@ void BuildAccelerationStructure(FD3D12CommandContext& CommandContext,
 
 	if (ShouldRunRayTracingGPUValidation())
 	{
+		RHI_BREADCRUMB_EVENT(CommandContext, "RTSceneValidation");
+
 		TRHICommandList_RecursiveHazardous<FD3D12CommandContext> RHICmdList(&CommandContext);
 		uint32 InstanceBufferStride = GRHIRayTracingInstanceDescriptorSize;
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -4631,8 +4633,9 @@ void FD3D12CommandContext::RHIBuildAccelerationStructures(const TArrayView<const
 
 	if (ShouldRunRayTracingGPUValidation())
 	{
-		TRHICommandList_RecursiveHazardous<FD3D12CommandContext> RHICmdList(this);
+		RHI_BREADCRUMB_EVENT(*this, "RTGeometryValidation");
 
+		TRHICommandList_RecursiveHazardous<FD3D12CommandContext> RHICmdList(this);
 		for (const FRayTracingGeometryBuildParams& P : Params)
 		{
 			FRayTracingValidateGeometryBuildParamsCS::Dispatch(RHICmdList, P);
