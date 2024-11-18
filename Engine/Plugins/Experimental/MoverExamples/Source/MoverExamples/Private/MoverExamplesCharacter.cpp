@@ -189,16 +189,7 @@ void AMoverExamplesCharacter::OnProduceInput(float DeltaMs, FMoverInputCmdContex
 	bool bRequestedNavMovement = false;
 	if (NavMoverComponent)
 	{
-		bRequestedNavMovement = NavMoverComponent->bRequestedNavMovement;
-		if (bRequestedNavMovement)
-		{
-			CachedMoveInputIntent = NavMoverComponent->CachedNavMoveInputIntent;
-			CachedMoveInputVelocity = NavMoverComponent->CachedNavMoveInputVelocity;
-			
-			NavMoverComponent->bRequestedNavMovement = false;
-			NavMoverComponent->CachedNavMoveInputIntent = FVector::ZeroVector;
-			NavMoverComponent->CachedNavMoveInputVelocity = FVector::ZeroVector;
-		}
+		bRequestedNavMovement = NavMoverComponent->ConsumeNavMovementData(CachedMoveInputIntent, CachedMoveInputVelocity);
 	}
 	
 	// Favor velocity input 

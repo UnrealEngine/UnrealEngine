@@ -13,6 +13,8 @@ UNavMoverComponent::UNavMoverComponent()
 {
 	bWantsInitializeComponent = true;
 	bAutoActivate = true;
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = true;
 }
 
 void UNavMoverComponent::InitializeComponent()
@@ -44,6 +46,25 @@ void UNavMoverComponent::BeginPlay()
 	}
 }
 
+void UNavMoverComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	if (bShouldClearNavMoveInputs)
+	{
+		CachedNavMoveInputIntent = FVector::ZeroVector;
+		CachedNavMoveInputVelocity = FVector::ZeroVector;
+		
+		bRequestedNavMovement = false;
+		bShouldClearNavMoveInputs = false;
+	}
+}
+
+bool UNavMoverComponent::HasRequestedNavMovement() const
+{
+	return bRequestedNavMovement;
+}
+
 float UNavMoverComponent::GetMaxSpeedForNavMovement() const
 {
 	const UCommonLegacyMovementSettings* MovementSettings = MoverComponent->FindSharedSettings_Mutable<UCommonLegacyMovementSettings>();
@@ -54,6 +75,25 @@ void UNavMoverComponent::StopMovementImmediately()
 {
 	TSharedPtr<FApplyVelocityEffect> VelocityEffect = MakeShared<FApplyVelocityEffect>();
 	MoverComponent->QueueInstantMovementEffect(VelocityEffect);
+	CachedNavMoveInputIntent = FVector::ZeroVector;
+	CachedNavMoveInputVelocity = FVector::ZeroVector;
+}
+
+bool UNavMoverComponent::ConsumeNavMovementData(FVector& OutMoveInputIntent, FVector& OutMoveInputVelocity)
+{
+	if (bRequestedNavMovement)
+	{
+		UE_LOG(LogMover, VeryVerbose, TEXT("Applying %s as NavMoveInputIntent."), *CachedNavMoveInputIntent.ToString());
+		UE_LOG(LogMover, VeryVerbose, TEXT("Applying %s as NavMoveInputVelocity."), *CachedNavMoveInputVelocity.ToString());
+		OutMoveInputIntent = CachedNavMoveInputIntent;
+		OutMoveInputVelocity = CachedNavMoveInputVelocity;
+		
+		bShouldClearNavMoveInputs = true;
+		
+		return true;
+	}
+
+	return false;
 }
 
 FVector UNavMoverComponent::GetLocation() const
@@ -120,6 +160,9 @@ void UNavMoverComponent::RequestDirectMove(const FVector& MoveVelocity, bool bFo
 		return;
 	}
 
+	bRequestedNavMovement = true;
+	bShouldClearNavMoveInputs = false;
+	
 	if (IsFalling())
 	{
 		const FVector FallVelocity = MoveVelocity.GetClampedToMaxSize(GetMaxSpeedForNavMovement());
@@ -130,7 +173,6 @@ void UNavMoverComponent::RequestDirectMove(const FVector& MoveVelocity, bool bFo
 	}
 
 	CachedNavMoveInputVelocity = MoveVelocity;
-	bRequestedNavMovement = true;
 	
 	if (IsMovingOnGround())
 	{
@@ -152,7 +194,8 @@ void UNavMoverComponent::RequestPathMove(const FVector& MoveInput)
 	}
 
 	bRequestedNavMovement = true;
-	CachedNavMoveInputIntent += AdjustedMoveInput;
+	bShouldClearNavMoveInputs = false;
+	CachedNavMoveInputIntent = AdjustedMoveInput.GetSafeNormal();
 }
 
 bool UNavMoverComponent::CanStopPathFollowing() const

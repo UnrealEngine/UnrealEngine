@@ -24,13 +24,6 @@ class MOVER_API UNavMoverComponent : public UActorComponent, public INavMovement
 public:
 	UNavMoverComponent();
 
-	FVector CachedNavMoveInputIntent = FVector::ZeroVector;
-	FVector CachedNavMoveInputVelocity = FVector::ZeroVector;
-
-	// TODO: Not sure if we need these
-	FRotator CachedTurnInput = FRotator::ZeroRotator;
-	FRotator CachedLookInput = FRotator::ZeroRotator;
-
 	/** Properties that define how the component can move. */
 	UPROPERTY(EditAnywhere, Category="Nav Movement", meta = (DisplayName = "Movement Capabilities", Keywords = "Nav Agent"))
 	FNavAgentProperties NavAgentProps;
@@ -39,14 +32,19 @@ public:
 	UPROPERTY()
 	FMovementProperties MovementState;
 	
-	/** bool for keeping track of requested nav movement - is set to true when movement is requested, is false once nav movement was consumed */
-	UPROPERTY(BlueprintReadOnly, Category="Nav Movement")
-	bool bRequestedNavMovement = false;
-	
 protected:
 	/** associated properties for nav movement */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Nav Movement")
 	FNavMovementProperties NavMovementProperties;
+
+	/** bool for keeping track of requested nav movement - is set to true when movement is requested, is false once nav movement was consumed */
+	UPROPERTY(BlueprintReadOnly, Category="Nav Movement")
+	bool bRequestedNavMovement = false;
+	
+	// Used to store movement input intent from requested moves
+	FVector CachedNavMoveInputIntent = FVector::ZeroVector;
+	// Used to store movement input velocity from requested moves
+	FVector CachedNavMoveInputVelocity = FVector::ZeroVector;
 	
 private:
 	/** object implementing IPathFollowingAgentInterface. Is private to control access to it.
@@ -57,11 +55,18 @@ private:
 	/** Associated Movement component that will actually move the actor */ 
 	UPROPERTY()
 	TObjectPtr<UMoverComponent> MoverComponent;
+
+	UPROPERTY(Transient)
+	bool bShouldClearNavMoveInputs = false;
 	
 public:
 	virtual void InitializeComponent() override;
 	virtual void BeginPlay() override;
 
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+	bool HasRequestedNavMovement() const;
+	
 	/** Get the owner of the object consuming nav movement */
 	virtual UObject* GetOwnerAsObject() const override { return GetOwner(); }
 	
@@ -88,6 +93,10 @@ public:
 	// Overridden to also call StopActiveMovement().
 	virtual void StopMovementImmediately() override;
 
+	// Writes internal cached requested velocities to the MoveInput passed in. Returns true if it had move input to write.
+	UFUNCTION(BlueprintCallable, Category="AI|Components|NavMovement")
+	bool ConsumeNavMovementData(FVector& OutMoveInputIntent, FVector& OutMoveInputVelocity);
+	
 	/** Returns location of controlled actor - meaning center of collision bounding box */
 	virtual FVector GetLocation() const override;
 	/** Returns location of controlled actor's "feet" meaning center of bottom of collision bounding box */
