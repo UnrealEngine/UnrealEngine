@@ -30,7 +30,7 @@ public:
 
 	AChaosVDSolverInfoActor();
 
-	int32 GetSolverID() const { return SolverID; }
+	int32 GetSolverID() const { return SolverDataID; }
 
 	void SetSolverName(const FName& InSolverName);
 	const FName& GetSolverName() { return SolverName; }
@@ -85,9 +85,6 @@ protected:
 	virtual void HandlePostSelectionChange(const UTypedElementSelectionSet* ChangesSelectionSet) override;
 
 	FName GetFolderPathForParticleType(EChaosVDParticleType ParticleType);
-
-	UPROPERTY(VisibleAnywhere, Category="Solver Data")
-	int32 SolverID = INDEX_NONE;
 
 	UPROPERTY(VisibleAnywhere, Category="Solver Data")
 	FTransform SimulationTransform;

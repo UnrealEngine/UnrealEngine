@@ -220,7 +220,7 @@ void AChaosVDSolverInfoActor::SetIsTemporarilyHiddenInEditor(bool bIsHidden)
 
 		if (const TSharedPtr<FChaosVDScene> CVDScene = SceneWeakPtr.Pin())
 		{
-			CVDScene->OnSolverVisibilityUpdated().Broadcast(SolverID, !bIsHidden);
+			CVDScene->OnSolverVisibilityUpdated().Broadcast(SolverDataID, !bIsHidden);
 		}
 	}
 }
@@ -292,7 +292,7 @@ FName AChaosVDSolverInfoActor::GetFolderPathForParticleType(EChaosVDParticleType
 	}
 	else
 	{
-		const FStringFormatOrderedArguments Args {SolverName.ToString(), FString::FromInt(SolverID)};
+		const FStringFormatOrderedArguments Args {SolverName.ToString(), FString::FromInt(SolverDataID)};
 		const FName ParticleFolderPath = *FPaths::Combine(FString::Format(TEXT("Solver {0} | ID {1}"), Args), UEnum::GetDisplayValueAsText(ParticleType).ToString());
 
 		FolderPathByParticlePath.Add(ParticleType, ParticleFolderPath);
