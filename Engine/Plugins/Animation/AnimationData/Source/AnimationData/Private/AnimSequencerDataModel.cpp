@@ -3,6 +3,7 @@
 #include "AnimSequencerDataModel.h"
 #include "AnimSequencerController.h"
 
+#include "Animation/AnimDataModelHasher.h"
 #include "Animation/AnimSequence.h"
 #include "AnimDataController.h"
 #include "Async/ParallelFor.h"
@@ -586,127 +587,82 @@ UAnimSequence* UAnimationSequencerDataModel::GetAnimationSequence() const
 	return Cast<UAnimSequence>(GetOuter());
 }
 
-FGuid UAnimationSequencerDataModel::GenerateGuid() const
-{	
-	FGuid ReturnGuid;
-	if (CachedRawDataGUID.IsValid())
-	{
-		ReturnGuid = CachedRawDataGUID;
-	}
-	else
-	{
-		FSHA1 Sha;
-		const FString ClassName = GetClass()->GetName();
-		Sha.UpdateWithString(*ClassName, ClassName.Len());
-		
-		auto UpdateSHAWithArray = [&Sha](const auto& Array)
-		{
-			if (Array.Num())
-			{
-				Sha.Update(reinterpret_cast<const uint8*>(Array.GetData()), Array.Num() * Array.GetTypeSize());			
-			}
-		};
+template <typename HasherType>
+void UAnimationSequencerDataModel::GenerateStateHash(HasherType& Hasher) const
+{
+	Hasher.UpdateString(GetClass()->GetName(), TEXT("C"));
 
-		auto UpdateWithChannel = [UpdateSHAWithArray, &Sha](const auto& Channel)
+	auto UpdateWithChannel = [&Hasher](const auto& Channel, const TCHAR* Name)
 		{
-			UpdateSHAWithArray(Channel.GetData().GetTimes());
-			UpdateSHAWithArray(Channel.GetData().GetValues());
+			Hasher.BeginObject(Name);
+			Hasher.UpdateArray(Channel.GetData().GetTimes(), TEXT("T"));
+			Hasher.UpdateArray(Channel.GetData().GetValues(), TEXT("V"));
 			if (Channel.GetDefault().IsSet())
 			{
-				Sha.Update(reinterpret_cast<const uint8*>(&Channel.GetDefault().GetValue()), sizeof(Channel.GetDefault().GetValue()));
+				Hasher.UpdateData(Channel.GetDefault().GetValue(), TEXT("D"));
 			}
+			Hasher.EndObject();
 		};
 
-		if (const UMovieSceneControlRigParameterSection* RigSection = GetFKControlRigSection())
-		{
-			UpdateWithChannel(RigSection->Weight);
+	if (const UMovieSceneControlRigParameterSection* RigSection = GetFKControlRigSection())
+	{
+		Hasher.BeginObject(TEXT("RIG"));
+		UpdateWithChannel(RigSection->Weight, TEXT("W"));
 
-			for (const FTransformParameterNameAndCurves& TransformParameter : RigSection->GetTransformParameterNamesAndCurves())
+		Hasher.BeginObject(TEXT("T"));
+		for (const FTransformParameterNameAndCurves& TransformParameter : RigSection->GetTransformParameterNamesAndCurves())
+		{
+			Hasher.BeginObject();
+			Hasher.UpdateString(TransformParameter.ParameterName.ToString(), TEXT("N"));
+			for (int32 Index = 0; Index < 3; ++Index)
 			{
-				const FString ParameterString = TransformParameter.ParameterName.ToString();
-				Sha.UpdateWithString(*ParameterString, ParameterString.Len());
-				for (int32 Index = 0; Index < 3; ++Index)
-				{							
-					UpdateWithChannel(TransformParameter.Translation[Index]);
-					UpdateWithChannel(TransformParameter.Rotation[Index]);
-					UpdateWithChannel(TransformParameter.Scale[Index]);
-				}
+				Hasher.BeginObject(TEXT("C"));
+				UpdateWithChannel(TransformParameter.Translation[Index], TEXT("T"));
+				UpdateWithChannel(TransformParameter.Rotation[Index], TEXT("R"));
+				UpdateWithChannel(TransformParameter.Scale[Index], TEXT("S"));
+				Hasher.EndObject();
 			}
-
-			for (const FScalarParameterNameAndCurve& ScalarCurve : RigSection->GetScalarParameterNamesAndCurves())
-			{
-				const FString ParameterString = ScalarCurve.ParameterName.ToString();
-				Sha.UpdateWithString(*ParameterString, ParameterString.Len());
-				UpdateWithChannel(ScalarCurve.ParameterCurve);
-			}
+			Hasher.EndObject();
 		}
-		
-		auto UpdateWithData = [&Sha](const auto& Data)
-		{
-			Sha.Update(reinterpret_cast<const uint8*>(&Data), sizeof(Data));
-		};
+		Hasher.EndObject();
 
-		for (const FAnimatedBoneAttribute& Attribute : AnimatedBoneAttributes)
+		Hasher.BeginObject(TEXT("S"));
+		for (const FScalarParameterNameAndCurve& ScalarCurve : RigSection->GetScalarParameterNamesAndCurves())
 		{
-			UpdateSHAWithArray(Attribute.Identifier.GetName().ToString().GetCharArray());
-			UpdateSHAWithArray(Attribute.Identifier.GetBoneName().ToString().GetCharArray());
-			UpdateWithData(Attribute.Identifier.GetBoneIndex());
-			UpdateSHAWithArray(Attribute.Identifier.GetType()->GetFName().ToString().GetCharArray());
-			const UScriptStruct* TypeStruct = Attribute.Identifier.GetType();
-			const uint32 StructSize = TypeStruct->GetPropertiesSize();
-			const bool bHasTypeHash = TypeStruct->GetCppStructOps()->HasGetTypeHash();
-			for (const FAttributeKey& Key : Attribute.Curve.GetConstRefOfKeys())
-			{
-				UpdateWithData(Key.Time);
-				if (bHasTypeHash)
-				{
-					const uint32 KeyHash = TypeStruct->GetStructTypeHash(Key.GetValuePtr<uint8>());
-					UpdateWithData(KeyHash);
-				}
-				else
-				{
-					Sha.Update(Key.GetValuePtr<uint8>(), StructSize);
-				}
-			}
+			Hasher.BeginObject();
+			Hasher.UpdateString(ScalarCurve.ParameterName.ToString(), TEXT("N"));
+			UpdateWithChannel(ScalarCurve.ParameterCurve, TEXT("C"));
+			Hasher.EndObject();
 		}
-
-		auto UpdateWithFloatCurve = [&UpdateWithData, &UpdateSHAWithArray](const FRichCurve& Curve)
-		{
-			UpdateWithData(Curve.DefaultValue);
-			UpdateSHAWithArray(Curve.GetConstRefOfKeys());
-			UpdateWithData(Curve.PreInfinityExtrap);
-			UpdateWithData(Curve.PostInfinityExtrap);
-		};
-
-		for (const FTransformCurve& Curve : GetTransformCurves())
-		{
-		   	const FString CurveName = Curve.GetName().ToString();
-    		UpdateSHAWithArray(CurveName.GetCharArray());
-
-			auto UpdateWithComponent = [&UpdateWithFloatCurve](const FVectorCurve& VectorCurve)
-			{
-				for (int32 ChannelIndex = 0; ChannelIndex < 3; ++ChannelIndex)
-				{
-					UpdateWithFloatCurve(VectorCurve.FloatCurves[ChannelIndex]);
-				}
-			};
-	
-			UpdateWithComponent(Curve.TranslationCurve);
-			UpdateWithComponent(Curve.RotationCurve);
-			UpdateWithComponent(Curve.ScaleCurve);
-		}
-
-		Sha.Final();
-
-		uint32 Hash[5];
-		Sha.GetHash(reinterpret_cast<uint8*>(Hash));
-		const FGuid Guid(Hash[0] ^ Hash[4], Hash[1], Hash[2], Hash[3]);
-		
-		ReturnGuid = Guid;
+		Hasher.EndObject();
+		Hasher.EndObject();
 	}
 
-	return ReturnGuid;
+	Hasher.UpdateAnimatedBoneAttributes(AnimatedBoneAttributes, TEXT("ABA"));
+	Hasher.UpdateTransformCurves(GetTransformCurves(), TEXT("TC"));
 }
+
+FGuid UAnimationSequencerDataModel::GenerateGuid() const
+{
+	if (CachedRawDataGUID.IsValid())
+	{
+		return CachedRawDataGUID;
+	}
+
+	UE::Anim::DataModel::FHasherSha Hasher;
+	GenerateStateHash(Hasher);
+	return Hasher.FinalGuid();
+}
+
+#if WITH_EDITOR
+FString UAnimationSequencerDataModel::GenerateDebugStateString() const
+{
+	UE::Anim::DataModel::FHasherCopyToText Hasher;
+	GenerateStateHash(Hasher);
+	return Hasher.GetString();
+}
+#endif
+
 
 TScriptInterface<IAnimationDataController> UAnimationSequencerDataModel::GetController()
 {

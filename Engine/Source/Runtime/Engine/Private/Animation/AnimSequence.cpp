@@ -939,6 +939,12 @@ public:
 	{
 		FString DDCKey = AnimSequence->CreateDerivedDataKeyString(Context.GetTargetPlatform());
 		FIoHash DDCKeyHash = FIoHash::Zero;
+		const IAnimationDataModel* Model = AnimSequence->DataModelInterface.GetInterface();
+		FString ModelStateString = Model ? Model->GenerateDebugStateString() : TEXT("NoDataModel");
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+		bool bRawDataGuidEqual = Model ? (AnimSequence->RawDataGuid == Model->GenerateGuid()): false;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+
 		if (!DDCKey.IsEmpty())
 		{
 			FMemoryHasherBlake3 Writer;
@@ -950,6 +956,8 @@ public:
 		Writer.BeginObject();
 		Writer << "DDCKeyHash" << WriteToString<64>(DDCKeyHash);
 		Writer << "DDCKey" << DDCKey;
+		Writer << "Model" << ModelStateString;
+		Writer << "RawDataGuidEqual" << bRawDataGuidEqual;
 		Writer.EndObject();
 
 		Context.AddDiagnostic("UAnimSequence", Writer.Save());

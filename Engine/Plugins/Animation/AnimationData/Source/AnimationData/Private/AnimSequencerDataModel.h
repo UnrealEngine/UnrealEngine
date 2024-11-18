@@ -111,6 +111,9 @@ public:
 	virtual UAnimSequence* GetAnimationSequence() const override;
 	virtual FAnimDataModelModifiedEvent& GetModifiedEvent() override { return ModifiedEvent; }
 	virtual FGuid GenerateGuid() const override;
+#if WITH_EDITOR
+	virtual FString GenerateDebugStateString() const override;
+#endif
 	virtual TScriptInterface<IAnimationDataController> GetController() override;
 	virtual IAnimationDataModel::FModelNotifier& GetNotifier() override;
 	virtual FAnimDataModelModifiedDynamicEvent& GetModifiedDynamicEvent() override { return ModifiedEventDynamic; }
@@ -170,6 +173,9 @@ protected:
 	
 	void GenerateTransformKeysForControl(const FName& BoneName, const TArray<FFrameNumber>& FrameNumbers, TArray<FTransform>& InOutTransforms) const;
 private:	
+	template <typename HasherType>
+	void GenerateStateHash(HasherType& Hasher) const;
+
 	/** Dynamic delegate event allows scripting to register to any broadcast-ed notify. */
 	UPROPERTY(BlueprintAssignable, Transient, Category = AnimationDataModel, meta = (ScriptName = "ModifiedEvent", AllowPrivateAccess = "true"))
 	FAnimDataModelModifiedDynamicEvent ModifiedEventDynamic;	

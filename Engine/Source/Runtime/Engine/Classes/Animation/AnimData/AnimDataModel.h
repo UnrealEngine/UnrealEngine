@@ -72,6 +72,7 @@ public:
 	virtual FAnimDataModelModifiedEvent& GetModifiedEvent() override { return ModifiedEvent; }
 	ENGINE_API virtual FGuid GenerateGuid() const override;
 #if WITH_EDITOR
+	ENGINE_API virtual FString GenerateDebugStateString() const override;
 	ENGINE_API virtual void Evaluate(FAnimationPoseData& InOutPoseData, const UE::Anim::DataModel::FEvaluationContext& EvaluationContext) const override;
 #endif
 	ENGINE_API virtual TScriptInterface<IAnimationDataController> GetController() override;
@@ -100,6 +101,8 @@ private:
 	ENGINE_API FRichCurve* GetMutableRichCurve(const FAnimationCurveIdentifier& CurveIdentifier);
 
 	ENGINE_API USkeleton* GetSkeleton() const;
+	template <typename HasherType>
+	void GenerateStateHash(HasherType& Hasher) const;
 
 private:
 	UPROPERTY(Transient)

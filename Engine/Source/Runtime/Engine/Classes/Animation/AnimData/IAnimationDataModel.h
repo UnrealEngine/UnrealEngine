@@ -352,6 +352,16 @@ public:
 	*/
 	virtual FGuid GenerateGuid() const = 0;
 
+#if WITH_EDITOR
+	/**
+	* @return	String representing the data reported by GenerateGuid, used to debug indeterminism in GenerateGuid.
+	*/
+	virtual FString GenerateDebugStateString() const
+	{
+		return FString::Printf(TEXT("DebugStateString not implemented. Guid == %s"), *GenerateGuid().ToString());
+	}
+#endif
+
 	/**
 	* @return	IAnimationDataController instance used for mutating this model
 	*/

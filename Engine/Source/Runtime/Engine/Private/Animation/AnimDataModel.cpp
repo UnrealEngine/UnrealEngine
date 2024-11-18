@@ -6,6 +6,7 @@
 #include "Animation/AnimSequence.h"
 
 #include "Algo/Accumulate.h"
+#include "Animation/AnimDataModelHasher.h"
 #include "EngineLogs.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #include "Misc/SecureHash.h"
@@ -505,97 +506,49 @@ const FAnimCurveBase* UAnimDataModel::FindCurve(const FAnimationCurveIdentifier&
 	return nullptr;
 }
 
-FGuid UAnimDataModel::GenerateGuid() const
+template <typename HasherType>
+void UAnimDataModel::GenerateStateHash(HasherType& Hasher) const
 {
-	FSHA1 Sha;
-	
-	auto UpdateSHAWithArray = [&](const auto& Array)
-	{
-		Sha.Update((uint8*)Array.GetData(), Array.Num() * Array.GetTypeSize());
-	};
-	   	
-	auto UpdateWithData = [&](const auto& Data)
-	{
-		Sha.Update((uint8*)(&Data), sizeof(Data));
-	};
-
-	auto UpdateWithString = [&](const FString& Data)
-	{
-		Sha.UpdateWithString(*Data, Data.Len());
-	};
-	
+	Hasher.BeginObject(TEXT("BAT"));
 	for (const FBoneAnimationTrack& Track : BoneAnimationTracks)
 	{
-		UpdateSHAWithArray(Track.InternalTrackData.PosKeys);
-		UpdateSHAWithArray(Track.InternalTrackData.RotKeys);
-		UpdateSHAWithArray(Track.InternalTrackData.ScaleKeys);
+		Hasher.BeginObject();
+		Hasher.UpdateArray(Track.InternalTrackData.PosKeys, TEXT("P"));
+		Hasher.UpdateArray(Track.InternalTrackData.RotKeys, TEXT("R"));
+		Hasher.UpdateArray(Track.InternalTrackData.ScaleKeys, TEXT("S"));
+		Hasher.EndObject();
 	}
+	Hasher.EndObject();
 
-    auto UpdateWithFloatCurve = [&UpdateWithData, &UpdateSHAWithArray](const FRichCurve& Curve)
-    {
-    	UpdateWithData(Curve.DefaultValue);
-    	UpdateSHAWithArray(Curve.GetConstRefOfKeys());
-    	UpdateWithData(Curve.PreInfinityExtrap);
-    	UpdateWithData(Curve.PostInfinityExtrap);
-    };
-
+	Hasher.BeginObject(TEXT("FC"));
 	for (const FFloatCurve& Curve : CurveData.FloatCurves)
 	{
-		const FString CurveName = Curve.GetName().ToString();
-		UpdateSHAWithArray(CurveName.GetCharArray()),
-		UpdateWithFloatCurve(Curve.FloatCurve);
+		Hasher.BeginObject();
+		Hasher.UpdateLegacyString(Curve.GetName().ToString(), TEXT("N"));
+		Hasher.UpdateRichCurve(Curve.FloatCurve, TEXT("C"));
+		Hasher.EndObject();
 	}
+	Hasher.EndObject();
 
-    for (const FTransformCurve& Curve : CurveData.TransformCurves)
-    {
-    	const FString CurveName = Curve.GetName().ToString();
-    	UpdateSHAWithArray(CurveName.GetCharArray());
-
-    	auto UpdateWithComponent = [&UpdateWithFloatCurve](const FVectorCurve& VectorCurve)
-    	{
-    		for (int32 ChannelIndex = 0; ChannelIndex < 3; ++ChannelIndex)
-    		{
-    			UpdateWithFloatCurve(VectorCurve.FloatCurves[ChannelIndex]);
-    		}
-    	};
-	
-    	UpdateWithComponent(Curve.TranslationCurve);
-    	UpdateWithComponent(Curve.RotationCurve);
-    	UpdateWithComponent(Curve.ScaleCurve);
-    }
-	
-	for (const FAnimatedBoneAttribute& Attribute : AnimatedBoneAttributes)
-	{
-		UpdateSHAWithArray(Attribute.Identifier.GetName().ToString().GetCharArray());
-		UpdateSHAWithArray(Attribute.Identifier.GetBoneName().ToString().GetCharArray());
-		UpdateWithData(Attribute.Identifier.GetBoneIndex());
-		UpdateSHAWithArray(Attribute.Identifier.GetType()->GetFName().ToString().GetCharArray());
-		const UScriptStruct* TypeStruct = Attribute.Identifier.GetType();
-		const uint32 StructSize = TypeStruct->GetPropertiesSize();
-		const bool bHasTypeHash = TypeStruct->GetCppStructOps()->HasGetTypeHash();
-		for (const FAttributeKey& Key : Attribute.Curve.GetConstRefOfKeys())
-		{
-			UpdateWithData(Key.Time);
-			if (bHasTypeHash)
-			{
-				const uint32 KeyHash = TypeStruct->GetStructTypeHash(Key.GetValuePtr<uint8>());
-				UpdateWithData(KeyHash);
-			}
-			else
-			{
-				Sha.Update(Key.GetValuePtr<uint8>(), StructSize);
-			}
-		}
-	}
-
-	Sha.Final();
-
-	uint32 Hash[5];
-	Sha.GetHash((uint8*)Hash);
-	FGuid Guid(Hash[0] ^ Hash[4], Hash[1], Hash[2], Hash[3]);
-	
-	return Guid;
+	Hasher.UpdateTransformCurves(CurveData.TransformCurves, TEXT("TC"));
+	Hasher.UpdateAnimatedBoneAttributes(AnimatedBoneAttributes, TEXT("ABA"));
 }
+
+FGuid UAnimDataModel::GenerateGuid() const
+{
+	UE::Anim::DataModel::FHasherSha Hasher;
+	GenerateStateHash(Hasher);
+	return Hasher.FinalGuid();
+}
+
+#if WITH_EDITOR
+FString UAnimDataModel::GenerateDebugStateString() const
+{
+	UE::Anim::DataModel::FHasherCopyToText Hasher;
+	GenerateStateHash(Hasher);
+	return Hasher.GetString();
+}
+#endif
 
 TScriptInterface<IAnimationDataController> UAnimDataModel::GetController()
 {
