@@ -41,7 +41,6 @@ FText GetLODMenuLabel(const TWeakPtr<SAnimationEditorViewportTabBody>& InAnimEdi
 TSharedRef<SWidget> GenerateLODMenuWidget(const TWeakPtr<SAnimationEditorViewportTabBody>& InAnimEditorViewportTab);
 
 TSharedRef<SWidget> MakeFloorOffsetWidget(const TWeakPtr<SAnimationEditorViewportTabBody>& InAnimEditorViewportTabWeak);
-FToolMenuEntry CreateSettingsSubmenu();
 
 void ExtendViewModesSubmenu(FName InViewModesSubmenuName);
 TSharedRef<FExtender> GetViewModesLegacyExtenders(const TWeakPtr<SAnimationEditorViewportTabBody>& InViewport);
@@ -49,4 +48,6 @@ TSharedRef<FExtender> GetViewModesLegacyExtenders(const TWeakPtr<SAnimationEdito
 void AddPhysicsMenu(FName InPhysicsSubmenuName, FToolMenuInsert InInsertPosition);
 void FillPhysicsSubmenu(UToolMenu* InMenu);
 TSharedRef<SWidget> GeneratePhysicsMenuWidget(const TWeakPtr<SAnimationEditorViewportTabBody>& InAnimEditorViewportTab, const TSharedPtr<FExtender>& MenuExtender);
+
+void ExtendPreviewSceneSettingsSubmenu(FName InSubmenuName);
 } // namespace UE::AnimationEditor

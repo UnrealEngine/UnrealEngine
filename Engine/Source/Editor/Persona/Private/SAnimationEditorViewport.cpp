@@ -268,7 +268,15 @@ TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
 
 			RightSection.AddEntry(UE::AnimationEditor::CreateShowSubmenu());
 			RightSection.AddEntry(UE::AnimationEditor::CreateLODSubmenu());
-			RightSection.AddEntry(UE::AnimationEditor::CreateSettingsSubmenu());
+
+			// Add Preview Scene Submenu
+			{
+				UE::AnimationEditor::ExtendPreviewSceneSettingsSubmenu(
+					"AnimationEditor.ViewportToolbar.AssetViewerProfile"
+				);
+
+				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
+			}
 
 			// Add the "Physics" sub menu (only shown when bShowPhysicsMenu is true)
 			{
@@ -296,6 +304,7 @@ TSharedPtr<SWidget> SAnimationEditorViewport::BuildViewportToolbar()
 			UUnrealEdViewportToolbarContext* const ContextObject =
 				UE::UnrealEd::CreateViewportToolbarDefaultContext(SharedThis(this));
 
+			ContextObject->bShowGridToggleInPreviewSceneSettings = true;
 			ViewportToolbarContext.AddObject(ContextObject);
 		}
 
