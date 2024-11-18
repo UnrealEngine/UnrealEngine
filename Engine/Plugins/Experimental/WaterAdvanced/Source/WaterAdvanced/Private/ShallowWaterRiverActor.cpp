@@ -56,7 +56,7 @@ UShallowWaterRiverComponent::UShallowWaterRiverComponent(const FObjectInitialize
 
 void UShallowWaterRiverComponent::PostLoad()
 {
-	Super::PostLoad();
+	Super::PostLoad();	
 
 	if (RenderState == EShallowWaterRenderState::LiveSim || RiverSimSystem == nullptr)
 	{
@@ -482,6 +482,11 @@ void UShallowWaterRiverComponent::Rebuild()
 	RiverSimSystem->SetVariableTextureRenderTarget(FName("SimGridRT"), BakedWaterSurfaceRT);
 	RiverSimSystem->SetVariableBool(FName("ReadCachedSim"), RenderState == EShallowWaterRenderState::BakedSim || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim);
 
+	RiverSimSystem->SetVariableFloat(FName("BottomContourCollisionDilation"), BottomContourCollisionDilation);
+	
+	RiverSimSystem->SetVariableInt(FName("ExtrapolationHalfWidth"), SmoothingWidth);
+	RiverSimSystem->SetVariableFloat(FName("SmoothingHeightCutoff"), SmoothingCutoff);
+
 	if (BakedWaterSurfaceTexture != nullptr)
 	{
 		RiverSimSystem->SetVariableTexture(FName("BakedSimTexture"), BakedWaterSurfaceTexture);
@@ -754,6 +759,11 @@ void UShallowWaterRiverComponent::OnWaterInfoTextureArrayCreated(const UTextureR
 
 void UShallowWaterRiverComponent::UpdateRenderState()
 {
+	if (BakedSimMaterial == nullptr)
+	{
+		BakedSimMaterial = LoadObject<UMaterialInstance>(nullptr, TEXT("/WaterAdvanced/Niagara/Materials/M_SW_River_Inst.M_SW_River_Inst"));
+	}
+	
 	bool RenderWaterBody = RenderState == EShallowWaterRenderState::WaterComponent || RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim;
 
 	if (RiverSimSystem != nullptr)
@@ -778,10 +788,18 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 		{
 			CurrWaterBodyComponent->SetVisibility(RenderWaterBody);
 
-			UMaterialInstanceDynamic* WaterMID = CurrWaterBodyComponent->GetWaterMaterialInstance();
-			UMaterialInstanceDynamic* WaterInfoMID = CurrWaterBodyComponent->GetWaterInfoMaterialInstance();
 			if (RenderState == EShallowWaterRenderState::WaterComponentWithBakedSim)
-			{				
+			{			
+				if (OriginalWaterBodyMaterial == nullptr)
+				{
+					OriginalWaterBodyMaterial = CurrWaterBodyComponent->GetWaterMaterial();
+				}
+
+				CurrWaterBodyComponent->SetWaterMaterial(BakedSimMaterial);
+
+				UMaterialInstanceDynamic* WaterMID = CurrWaterBodyComponent->GetWaterMaterialInstance();
+				UMaterialInstanceDynamic* WaterInfoMID = CurrWaterBodyComponent->GetWaterInfoMaterialInstance();
+
 				// override materials on water bodies
 				
 				if (WaterMID)
@@ -823,6 +841,14 @@ void UShallowWaterRiverComponent::UpdateRenderState()
 				{
 					UE_LOG(LogShallowWater, Warning, TEXT("UShallowWaterRiverComponent::UpdateRenderState() - Water Component Water Info MID is null"));
 					return;
+				}
+			}
+			else if (RenderState == EShallowWaterRenderState::WaterComponent)
+			{
+				if (OriginalWaterBodyMaterial != nullptr)
+				{
+					CurrWaterBodyComponent->SetWaterMaterial(OriginalWaterBodyMaterial.Get());
+					OriginalWaterBodyMaterial = nullptr;
 				}
 			}
 
