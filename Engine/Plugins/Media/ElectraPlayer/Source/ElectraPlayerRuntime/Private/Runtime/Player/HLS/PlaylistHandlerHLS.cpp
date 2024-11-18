@@ -33,7 +33,7 @@ public:
 	TSharedPtrTS<IManifest> GetManifest() override;
 
 private:
-	ELECTRA_CLASS_DEFAULT_ERROR_METHODS(PlayerSessionServices, HLSPlaylistReader);
+	ELECTRA_CLASS_DEFAULT_ERROR_METHODS(PlayerSessionServices, HLSPlaylistHandler);
 
 	static bool ValidateNumbersOnly(const FString& In)
 	{
@@ -251,7 +251,7 @@ void FPlaylistHandlerHLS::HandleOnce()
 				TSharedPtr<FMediaPlaylistHLS, ESPMode::ThreadSafe> NewMediaPlaylist;
 				if (BuildMediaPlaylist(NewMediaPlaylist, vp, MultiVariantPlaylist))
 				{
-					MediaPlaylist->SetPlaylist(NewMediaPlaylist, Now);
+					MediaPlaylist->SetPlaylist(PlayerSessionServices, NewMediaPlaylist, Now);
 					if (bGotUpdate)
 					{
 						PlayerSessionServices->SendMessageToPlayer(IPlaylistReader::PlaylistLoadedMessage::Create(LastError, FinishedReq->ResourceRequest->GetConnectionInfo(), Playlist::EListType::Variant, Playlist::ELoadType::Update, FinishedReq->Attempt));

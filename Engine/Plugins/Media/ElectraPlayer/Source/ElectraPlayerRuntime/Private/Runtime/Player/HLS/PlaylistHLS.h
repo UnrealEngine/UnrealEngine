@@ -300,7 +300,7 @@ struct FMediaPlaylistAndStateHLS
 		TSharedPtr<FMediaPlaylistHLS, ESPMode::ThreadSafe> pl(Playlist);
 		return pl;
 	}
-	void SetPlaylist(TSharedPtr<FMediaPlaylistHLS, ESPMode::ThreadSafe> InPlaylist, FTimeValue InNow);
+	void SetPlaylist(IPlayerSessionServices* InPlayerSessionServices, TSharedPtr<FMediaPlaylistHLS, ESPMode::ThreadSafe> InPlaylist, FTimeValue InNow);
 	void ClearPlaylist()
 	{
 		TimeAtWhichToReload.SetToInvalid();

@@ -5,6 +5,7 @@
 #include "Player/AdaptivePlayerOptionKeynames.h"
 #include "Player/AdaptiveStreamingPlayerResourceRequest.h"
 #include "Player/StreamSegmentReaderCommon.h"
+#include "Utilities/Utilities.h"
 #include "Utilities/TimeUtilities.h"
 #include "Utilities/ISO639-Map.h"
 #include "Crypto/StreamCryptoAES128.h"
@@ -113,6 +114,7 @@ public:
 	void GetActiveMediaPlaylists(TArray<TSharedPtr<FMediaPlaylistAndStateHLS, ESPMode::ThreadSafe>>& OutActivePlaylists);
 private:
 	void SetTimestampAdjustIfNecessary(const TSharedPtrTS<FStreamSegmentRequestCommon>& InSegment);
+	void ValidateDownloadedSegmentDuration(const FStreamSegmentRequestCommon* InRequest);
 
 	struct FSelectedTrackStream
 	{
@@ -3175,9 +3177,28 @@ IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetLoopingSegment(TSharedPtr
 	return GetStartingSegment(OutSegment, InSequenceState, InStartPosition, InSearchType);
 }
 
+void FActiveHLSPlaylist::FPlayPeriod::ValidateDownloadedSegmentDuration(const FStreamSegmentRequestCommon* InRequest)
+{
+	// For successful downloads check if the segment duration was as specified.
+	if (InRequest && InRequest->DownloadStats.bWasSuccessful)
+	{
+		// The #EXTINF duration needs to be as precise to the actual media duration as possible.
+		// Otherwise playback errors could occur and switching across renditions may not work correctly.
+		double AbsDelta = Utils::AbsoluteValue(InRequest->DownloadStats.Duration - InRequest->DownloadStats.DurationDownloaded);
+		if (AbsDelta > 1.0)
+		{
+			FURL_RFC3986 MediaURL, PlaylistURL;
+			MediaURL.Parse(InRequest->DownloadStats.URL);
+			PlaylistURL.Parse(InRequest->HLS.Playlist.IsValid() ? InRequest->HLS.Playlist->URL : TEXT(""));
+			PlayerSessionServices->PostLog(Facility::EFacility::HLSPlaylistHandler, IInfoLog::ELevel::Warning, FString::Printf(TEXT("Media segment duration for segment %s in variant playlist %s was given as %.3f seconds but really was %.3f seconds!"), *MediaURL.GetLastPathComponent(), *PlaylistURL.GetLastPathComponent(), InRequest->DownloadStats.Duration, InRequest->DownloadStats.DurationDownloaded));
+		}
+	}
+}
+
 IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetNextSegment(TSharedPtrTS<IStreamSegment>& OutSegment, TSharedPtrTS<const IStreamSegment> InCurrentSegment, const FPlayStartOptions& InOptions)
 {
 	FStreamSegmentRequestCommon* CurrentRequest = const_cast<FStreamSegmentRequestCommon*>(static_cast<const FStreamSegmentRequestCommon*>(InCurrentSegment.Get()));
+	ValidateDownloadedSegmentDuration(CurrentRequest);
 	IManifest::FResult Result = GetSegment(OutSegment, CurrentRequest, InOptions, ENextSegType::Next);
 	if (Result.GetRetryAgainAtTime().IsValid())
 	{
@@ -3189,6 +3210,7 @@ IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetNextSegment(TSharedPtrTS<
 IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetRetrySegment(TSharedPtrTS<IStreamSegment>& OutSegment, TSharedPtrTS<const IStreamSegment> InCurrentSegment, const FPlayStartOptions& InOptions, bool bInReplaceWithFillerData)
 {
 	FStreamSegmentRequestCommon* CurrentRequest = const_cast<FStreamSegmentRequestCommon*>(static_cast<const FStreamSegmentRequestCommon*>(InCurrentSegment.Get()));
+	ValidateDownloadedSegmentDuration(CurrentRequest);
 	// To insert filler data we can use the current request over again.
 	if (bInReplaceWithFillerData)
 	{
@@ -3213,7 +3235,7 @@ IManifest::FResult FActiveHLSPlaylist::FPlayPeriod::GetRetrySegment(TSharedPtrTS
 
 
 
-void FMediaPlaylistAndStateHLS::SetPlaylist(TSharedPtr<FMediaPlaylistHLS, ESPMode::ThreadSafe> InPlaylist, FTimeValue InNow)
+void FMediaPlaylistAndStateHLS::SetPlaylist(IPlayerSessionServices* InPlayerSessionServices, TSharedPtr<FMediaPlaylistHLS, ESPMode::ThreadSafe> InPlaylist, FTimeValue InNow)
 {
 	check(InPlaylist.IsValid());
 
@@ -3283,18 +3305,30 @@ void FMediaPlaylistAndStateHLS::SetPlaylist(TSharedPtr<FMediaPlaylistHLS, ESPMod
 					switch to a different Variant Stream or trigger a playback error.
 			*/
 			++ReloadCount;
-			if (InNow < TimeWhenLoaded + ((Playlist->TargetDuration * 3) / 2))
+			const FTimeValue RequiredUpdateInterval = (Playlist->TargetDuration * 3) / 2;
+			if (InNow < TimeWhenLoaded + RequiredUpdateInterval)
 			{
 				// Try again after half a target duration.
 				TimeAtWhichToReload = InNow + (Playlist->TargetDuration / 2);
 			}
 			else
 			{
-				// Still no change. Stop reloading and mark it as no longer updating.
-				TimeWhenLoaded = InNow;
-				TimeAtWhichToReload.SetToInvalid();
-				ReloadCount = 0;
-				LiveUpdateState = ELiveUpdateState::NotUpdating;
+				// If three target durations have passed we call it quits.
+				if (InNow > TimeWhenLoaded + Playlist->TargetDuration * 3)
+				{
+					InPlayerSessionServices->PostLog(Facility::EFacility::HLSPlaylistBuilder, IInfoLog::ELevel::Warning, FString::Printf(TEXT("HLS Live variant playlist still did not update after %.3f seconds but had to after %.3f seconds, giving up!"), (InNow - TimeWhenLoaded).GetAsSeconds(), RequiredUpdateInterval.GetAsSeconds()));
+					// Stop reloading and mark it as no longer updating.
+					TimeWhenLoaded = InNow;
+					TimeAtWhichToReload.SetToInvalid();
+					ReloadCount = 0;
+					LiveUpdateState = ELiveUpdateState::NotUpdating;
+				}
+				else
+				{
+					InPlayerSessionServices->PostLog(Facility::EFacility::HLSPlaylistBuilder, IInfoLog::ELevel::Warning, FString::Printf(TEXT("HLS Live variant playlist did not update after %.3f seconds, but must every %.3f seconds!"), (InNow - TimeWhenLoaded).GetAsSeconds(), RequiredUpdateInterval.GetAsSeconds()));
+					// Try again after another half a target duration.
+					TimeAtWhichToReload = InNow + (Playlist->TargetDuration / 2);
+				}
 			}
 		}
 	}

@@ -19,11 +19,9 @@ namespace Electra
 			ABR,
 			HTTPReader,
 			BufferedDataReader,
-			HLSPlaylistReader,
+			HLSPlaylistHandler,
 			HLSParser,
 			HLSPlaylistBuilder,
-			HLSManifest,
-			HLSFMP4Reader,
 			MP4Parser,
 			VideoRenderer,
 			AudioRenderer,
@@ -72,16 +70,12 @@ namespace Electra
 					return TEXT("HTTP reader");
 				case EFacility::BufferedDataReader:
 					return TEXT("Buffered data reader");
-				case EFacility::HLSPlaylistReader:
-					return TEXT("HLS playlist reader");
+				case EFacility::HLSPlaylistHandler:
+					return TEXT("HLS playlist handler");
 				case EFacility::HLSParser:
 					return TEXT("HLS parser");
 				case EFacility::HLSPlaylistBuilder:
 					return TEXT("HLS playlist builder");
-				case EFacility::HLSManifest:
-					return TEXT("HLS manifest");
-				case EFacility::HLSFMP4Reader:
-					return TEXT("HLS fmp4 reader");
 				case EFacility::MP4Parser:
 					return TEXT("MP4 parser");
 				case EFacility::VideoRenderer:
