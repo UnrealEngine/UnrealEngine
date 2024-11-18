@@ -5,7 +5,9 @@ using EpicGames.Horde.Devices;
 using EpicGames.Horde.Jobs;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
+using HordeServer.Auditing;
 using HordeServer.Server;
+using HordeServer.Users;
 using HordeServer.Utilities;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
@@ -435,14 +437,19 @@ namespace HordeServer.Devices
 
 		readonly IMongoCollection<DevicePoolTelemetryDocument> _poolTelemetry;
 
+		readonly IUserCollection _userCollection;
+
+		readonly IAuditLog<DeviceId> _auditLog;
 		readonly ILogger<DeviceCollection> _logger;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public DeviceCollection(IMongoService mongoService, ILogger<DeviceCollection> logger)
+		public DeviceCollection(IMongoService mongoService, IUserCollection userCollection, ILogger<DeviceCollection> logger, IAuditLog<DeviceId> auditLog)
 		{
+			_auditLog = auditLog;
 			_logger = logger;
+			_userCollection = userCollection;
 
 			_devices = mongoService.GetCollection<DeviceDocument>("Devices", keys => keys.Ascending(x => x.Name), unique: true);
 			_reservations = mongoService.GetCollection<DeviceReservationDocument>("Devices.Reservations");
@@ -529,29 +536,67 @@ namespace HordeServer.Devices
 
 			DateTime utcNow = DateTime.UtcNow;
 
+			IAuditLogChannel<DeviceId> logger = GetDeviceLogger(deviceId);
+			IDevice? current = await _devices.Find<DeviceDocument>(x => x.Id == deviceId).FirstOrDefaultAsync();
+
+			bool log = false;
+			if (current != null)
+			{
+				log = true;
+			}
+
 			if (modifiedByUserId != null)
 			{
 				updates.Add(updateBuilder.Set(x => x.ModifiedByUser, modifiedByUserId.ToString()));
+				if (log && current!.ModifiedByUser != modifiedByUserId.ToString())
+				{
+					IUser? user = await _userCollection.GetCachedUserAsync(modifiedByUserId);
+					logger.LogInformation("Modified by user {UserMame}", user?.Name ?? modifiedByUserId.ToString());
+				}				
 			}
 
 			if (newPoolId != null)
 			{
 				updates.Add(updateBuilder.Set(x => x.PoolId, newPoolId.Value));
+				if (log && current!.PoolId != newPoolId.Value)
+				{
+					logger.LogInformation("Assigned to pool {PoolId}", newPoolId.Value.ToString());
+				}				
 			}
 
 			if (newName != null)
 			{
 				updates.Add(updateBuilder.Set(x => x.Name, newName));
+				if (log && current!.Name != newName)
+				{
+					logger.LogInformation("Renamed to {DeviceName}", newName);
+				}				
 			}
 
 			if (newEnabled != null)
 			{
 				updates.Add(updateBuilder.Set(x => x.Enabled, newEnabled));
+
+				if (log && current!.Enabled != newEnabled)
+				{
+					if (newEnabled.Value)
+					{
+						logger.LogInformation("Device enabled");
+					}
+					else
+					{
+						logger.LogInformation("Device disabled");
+					}
+				}
 			}
 
 			if (newAddress != null)
 			{
 				updates.Add(updateBuilder.Set(x => x.Address, newAddress));
+				if (log && current!.Address != newAddress)
+				{
+					logger.LogInformation("Device address changed to {DeviceAddress}", newAddress);
+				}
 			}
 
 			if (!String.IsNullOrEmpty(newModelId))
@@ -559,10 +604,19 @@ namespace HordeServer.Devices
 				if (newModelId == "Base")
 				{
 					updates.Add(updateBuilder.Set(x => x.ModelId, null));
+
+					if (log && current!.ModelId != null)
+					{
+						logger.LogInformation("Device model changed to Base");
+					}
 				}
 				else
 				{
 					updates.Add(updateBuilder.Set(x => x.ModelId, newModelId));
+					if (log && current!.ModelId != newModelId)
+					{
+						logger.LogInformation("Device model changed to {DeviceModel}", newModelId);
+					}
 				}
 			}
 
@@ -579,6 +633,11 @@ namespace HordeServer.Devices
 					problemTime = utcNow;
 				}
 
+				if (log && problemTime != null && current!.ProblemTimeUtc != problemTime)
+				{
+					logger.LogInformation("Device reported a problem");
+				}
+
 				updates.Add(updateBuilder.Set(x => x.ProblemTimeUtc, problemTime));
 			}
 
@@ -591,6 +650,11 @@ namespace HordeServer.Devices
 				}
 
 				updates.Add(updateBuilder.Set(x => x.MaintenanceTimeUtc, maintenanceTime));
+
+				if (log && maintenanceTime != null && current!.MaintenanceTimeUtc != maintenanceTime)
+				{
+					logger.LogInformation("Device put into maintenance");
+				}
 			}
 
 			if (updates.Count > 0)
@@ -615,7 +679,6 @@ namespace HordeServer.Devices
 			FilterDefinition<DeviceDocument> filter = Builders<DeviceDocument>.Filter.Eq(x => x.Id, deviceId);
 			DeleteResult result = await _devices.DeleteOneAsync(filter);
 			return result.DeletedCount > 0;
-
 		}
 
 		/// <inheritdoc/>
@@ -1165,6 +1228,11 @@ namespace HordeServer.Devices
 					await _devices.FindOneAndUpdateAsync(x => x.Id == device.Id, updateBuilder.Combine(updates));
 				}
 			}
+		}
+
+		IAuditLogChannel<DeviceId> GetDeviceLogger(DeviceId deviceId)
+		{
+			return _auditLog[deviceId];
 		}
 	}
 }

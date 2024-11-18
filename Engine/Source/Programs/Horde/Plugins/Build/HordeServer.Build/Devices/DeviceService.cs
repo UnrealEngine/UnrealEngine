@@ -9,6 +9,7 @@ using EpicGames.Horde.Jobs.Graphs;
 using EpicGames.Horde.Projects;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
+using HordeServer.Auditing;
 using HordeServer.Jobs;
 using HordeServer.Notifications;
 using HordeServer.Projects;
@@ -72,6 +73,7 @@ namespace HordeServer.Devices
 		readonly ITicker _ticker;
 		readonly ITicker _telemetryTicker;
 		readonly IServerInfo _serverInfo;
+		readonly IAuditLog<DeviceId> _auditLog;
 		readonly IOptionsMonitor<BuildServerConfig> _settings;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
 
@@ -85,7 +87,7 @@ namespace HordeServer.Devices
 		/// <summary>
 		/// Device service constructor
 		/// </summary>
-		public DeviceService(IDeviceCollection devices, IUserCollection userCollection, JobService jobService, IStreamCollection streamCollection, IServerInfo serverInfo, IOptionsMonitor<BuildServerConfig> settings, IOptionsMonitor<BuildConfig> buildConfig, INotificationService notificationService, IClock clock, Tracer tracer, ILogger<DeviceService> logger)
+		public DeviceService(IDeviceCollection devices, IUserCollection userCollection, JobService jobService, IStreamCollection streamCollection, IServerInfo serverInfo, IOptionsMonitor<BuildServerConfig> settings, IOptionsMonitor<BuildConfig> buildConfig, INotificationService notificationService, IClock clock, Tracer tracer, ILogger<DeviceService> logger, IAuditLog<DeviceId> auditLog)
 		{
 			_userCollection = userCollection;
 			_devices = devices;
@@ -99,6 +101,7 @@ namespace HordeServer.Devices
 			_serverInfo = serverInfo;
 			_settings = settings;
 			_buildConfig = buildConfig;
+			_auditLog = auditLog;
 		}
 
 		/// <inheritdoc/>
@@ -120,6 +123,16 @@ namespace HordeServer.Devices
 		{
 			await _ticker.DisposeAsync();
 			await _telemetryTicker.DisposeAsync();
+		}
+
+		/// <summary>
+		/// Get the logger for the specified device id
+		/// </summary>
+		/// <param name="deviceId"></param>
+		/// <returns></returns>
+		public IAuditLogChannel<DeviceId> GetDeviceLogger(DeviceId deviceId)
+		{
+			return _auditLog[deviceId];
 		}
 
 		/// <summary>

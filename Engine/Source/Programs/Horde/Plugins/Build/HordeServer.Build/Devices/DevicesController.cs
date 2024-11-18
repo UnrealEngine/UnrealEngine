@@ -10,6 +10,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using EpicGames.Core;
+using HordeServer.Auditing;
 
 namespace HordeServer.Devices
 {
@@ -723,6 +725,33 @@ namespace HordeServer.Devices
 			}
 
 			return response;
+		}
+
+		/// <summary>
+		/// Retrieve historical information about a specific device
+		/// </summary>
+		/// <param name="deviceId">Id of the device to get information about</param>
+		/// <param name="minTime">Minimum time for records to return</param>
+		/// <param name="maxTime">Maximum time for records to return</param>
+		/// <param name="index">Offset of the first result</param>
+		/// <param name="count">Number of records to return</param>
+		/// <returns>Information about the requested agent</returns>
+		[HttpGet]
+		[Route("/api/v1/devices/{deviceId}/history")]
+		public async Task<ActionResult> GetDeviceHistoryAsync(DeviceId deviceId, [FromQuery] DateTime? minTime = null, [FromQuery] DateTime? maxTime = null, [FromQuery] int index = 0, [FromQuery] int count = 50)
+		{
+			if (!DeviceService.Authorize(DeviceAclAction.DeviceRead, User, _buildConfig.CurrentValue))
+			{
+				return Forbid();
+			}
+
+			Response.ContentType = "application/json";
+			Response.StatusCode = 200;
+			await Response.StartAsync();
+			await _deviceService.GetDeviceLogger(deviceId).FindAsync(Response.BodyWriter, minTime, maxTime, index, count);
+			await Response.CompleteAsync();
+
+			return Empty;
 		}
 
 		// LEGACY V1 API
