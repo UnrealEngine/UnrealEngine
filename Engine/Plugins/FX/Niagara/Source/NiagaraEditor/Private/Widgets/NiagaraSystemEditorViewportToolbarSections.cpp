@@ -68,35 +68,12 @@ void UE::NiagaraSystemEditor::FillShowSubmenu(UToolMenu* InMenu, bool bInShowVie
 	FToolMenuSection& CommonShowFlagsSection =
 		InMenu->FindOrAddSection("CommonShowFlags", LOCTEXT("CommonShowFlagsLabel", "Common Show Flags"));
 
-	CommonShowFlagsSection.AddMenuEntry(Commands.TogglePreviewGrid);
-	CommonShowFlagsSection.AddSeparator(NAME_None);
 	CommonShowFlagsSection.AddMenuEntry(Commands.ToggleEmitterExecutionOrder);
 	CommonShowFlagsSection.AddMenuEntry(Commands.ToggleGpuTickInformation);
 	CommonShowFlagsSection.AddMenuEntry(Commands.ToggleInstructionCounts);
 	CommonShowFlagsSection.AddMenuEntry(Commands.ToggleMemoryInfo);
 	CommonShowFlagsSection.AddMenuEntry(Commands.ToggleParticleCounts);
 	CommonShowFlagsSection.AddMenuEntry(Commands.ToggleStatelessInfo);
-}
-
-FToolMenuEntry UE::NiagaraSystemEditor::CreateSettingsSubmenu()
-{
-	FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
-		"Settings",
-		LOCTEXT("SettingsSubmenuLabel", "Settings"),
-		LOCTEXT("SettingsSubmenuTooltip", "Settings options"),
-		FNewToolMenuDelegate::CreateLambda(
-			[](UToolMenu* Submenu) -> void
-			{
-				UE::NiagaraSystemEditor::FillSettingsSubmenu(Submenu);
-			}
-		)
-	);
-	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.GameSettings");
-	Entry.InsertPosition.Position = EToolMenuInsertType::Last;
-	Entry.ToolBarData.LabelOverride = FText();
-	Entry.ToolBarData.ResizeParams.ClippingPriority = 1000;
-
-	return Entry;
 }
 
 TSharedRef<SWidget> UE::NiagaraSystemEditor::CreateMotionMenuWidget(const TSharedRef<SNiagaraSystemViewport>& InNiagaraSystemEditorViewport
@@ -201,6 +178,22 @@ void UE::NiagaraSystemEditor::AddMotionSettingsToSection(FToolMenuSection& InSec
 		false,
 		FSlateIcon()
 	);
+}
+
+void UE::NiagaraSystemEditor::ExtendPreviewSceneSettingsSubmenu(FName InSubmenuName)
+{
+	UToolMenu* const Submenu = UToolMenus::Get()->ExtendMenu(InSubmenuName);
+	if (!Submenu)
+	{
+		return;
+	}
+
+	FToolMenuInsert AudioInsertPosition("AssetViewerProfileSelectionSection", EToolMenuInsertType::Before);
+	FToolMenuSection& PreviewControlsSection = Submenu->FindOrAddSection(
+		"AssetViewerPreviewControlsSection", LOCTEXT("AssetViewerPreviewControlsSectionLabel", "Preview Controls"), AudioInsertPosition
+	);
+
+	UE::NiagaraSystemEditor::AddMotionSettingsToSection(PreviewControlsSection);
 }
 
 #undef LOCTEXT_NAMESPACE

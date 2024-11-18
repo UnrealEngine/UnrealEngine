@@ -13,7 +13,7 @@ FToolMenuEntry CreateShowSubmenu();
 void FillShowSubmenu(UToolMenu* InMenu, bool bInShowViewportStatsToggle = true);
 
 TSharedRef<SWidget> CreateMotionMenuWidget(const TSharedRef<SNiagaraSystemViewport>& InNiagaraSystemEditorViewport);
-FToolMenuEntry CreateSettingsSubmenu();
 void FillSettingsSubmenu(UToolMenu* InMenu);
 void AddMotionSettingsToSection(FToolMenuSection& InSection);
+void ExtendPreviewSceneSettingsSubmenu(FName InSubmenuName);
 }

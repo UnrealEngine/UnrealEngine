@@ -1276,8 +1276,15 @@ TSharedPtr<SWidget> SNiagaraSystemViewport::BuildViewportToolbar()
 
 			RightSection.AddEntry(UE::NiagaraSystemEditor::CreateShowSubmenu());
 			RightSection.AddEntry(UE::UnrealEd::CreatePerformanceAndScalabilitySubmenu());
-			RightSection.AddEntry(UE::NiagaraSystemEditor::CreateSettingsSubmenu());
-			RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
+
+			// Add Preview Scene Submenu
+			{
+				UE::NiagaraSystemEditor::ExtendPreviewSceneSettingsSubmenu(
+					"NiagaraSystemEditor.ViewportToolbar.AssetViewerProfile"
+				);
+
+				RightSection.AddEntry(UE::UnrealEd::CreateAssetViewerProfileSubmenu());
+			}
 		}
 	}
 
@@ -1310,6 +1317,7 @@ TSharedPtr<SWidget> SNiagaraSystemViewport::BuildViewportToolbar()
 				}
 			);
 
+			ContextObject->bShowGridToggleInPreviewSceneSettings = true;
 			ViewportToolbarContext.AddObject(ContextObject);
 		}
 	}
