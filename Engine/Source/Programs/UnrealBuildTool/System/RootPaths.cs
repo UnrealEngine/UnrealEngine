@@ -52,7 +52,7 @@ public enum CppRootPathFolder
 /// </summary>
 class CppRootPaths : IEnumerable<(DirectoryReference vfs, DirectoryReference local)>
 {
-	private static readonly DirectoryReference _vfsRootPath = new(OperatingSystem.IsWindows() ? "Z:/UE" : "/UE");
+	private static readonly DirectoryReference _vfsRootPath = new(OperatingSystem.IsWindows() ? "Z:/UEVFS" : "/UEVFS");
 
 	/// <summary>
 	/// Default constructor
