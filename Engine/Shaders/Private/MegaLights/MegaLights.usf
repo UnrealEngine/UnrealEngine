@@ -15,6 +15,7 @@ uint DownsampledTileDataStride;
 uint2 DownsampledViewMin;
 uint2 DownsampledViewSize;
 uint EnableTexturedRectLights;
+uint DebugMode;
 
 #ifdef TileClassificationCS
 
@@ -181,6 +182,32 @@ void TileClassificationCS(
 			uint MegaLightsTileIndex;
 			InterlockedAdd(RWTileAllocator[TileMode], 1, MegaLightsTileIndex);
 			RWTileData[DataStride * TileMode + MegaLightsTileIndex] = PackTile(TileCoord);
+
+			#if DEBUG_MODE && !DOWNSAMPLED_CLASSIFICATION
+			if (DebugMode == 2)
+			{
+				FShaderPrintContext Ctx = InitShaderPrintContext(true, uint2(50, 50));
+				float4 Color = ColorWhite;
+				switch (TileMode)
+				{
+					case TILE_MODE_SIMPLE_SHADING				:
+					case TILE_MODE_SIMPLE_SHADING_RECT			:
+					case TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED	:
+						Color = ColorLightGreen; break;
+					case TILE_MODE_COMPLEX_SHADING				:
+					case TILE_MODE_COMPLEX_SHADING_RECT			:
+					case TILE_MODE_COMPLEX_SHADING_RECT_TEXTURED:
+						Color = ColorLightRed; break;
+					case TILE_MODE_EMPTY						:
+					case TILE_MODE_MAX							:
+						Color = ColorSilver; break;
+				};
+				Color.a = 0.25f;
+				AddQuadSS(Ctx, TileCoord * TILE_SIZE, TileCoord * TILE_SIZE + TILE_SIZE, Color);
+				Color.a = 0.5f;
+				AddFilledQuadSS(Ctx, TileCoord * TILE_SIZE, TileCoord * TILE_SIZE + TILE_SIZE, Color);
+			}
+			#endif
 		}
 	}
 }

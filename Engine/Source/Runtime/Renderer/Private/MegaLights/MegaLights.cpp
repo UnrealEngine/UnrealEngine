@@ -530,7 +530,8 @@ class FTileClassificationCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FDownsampledClassification : SHADER_PERMUTATION_BOOL("DOWNSAMPLED_CLASSIFICATION");
-	using FPermutationDomain = TShaderPermutationDomain<FDownsampledClassification>;
+	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
+	using FPermutationDomain = TShaderPermutationDomain<FDownsampledClassification, FDebugMode>;
 
 	static int32 GetGroupSize()
 	{	
@@ -1389,8 +1390,12 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 
 			if (bDebug || bVolumeDebug)
 			{
+				const FIntPoint TileCountXY = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), MegaLights::TileSize);
+				const uint32 TileCount = TileCountXY.X * TileCountXY.Y;
+
 				ShaderPrint::SetEnabled(true);
-				ShaderPrint::RequestSpaceForLines(4096);
+				ShaderPrint::RequestSpaceForLines(4096u + TileCount * 4u);
+				ShaderPrint::RequestSpaceForTriangles(TileCount * 2u);
 				ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, MegaLightsParameters.ShaderPrintUniformBuffer);
 
 				MegaLightsParameters.DebugLightId = CVarMegaLightsDebugLightId.GetValueOnRenderThread();
@@ -1432,6 +1437,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 
 				FTileClassificationCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FTileClassificationCS::FDownsampledClassification>(false);
+				PermutationVector.Set<FTileClassificationCS::FDebugMode>(bDebug);
 				auto ComputeShader = View.ShaderMap->GetShader<FTileClassificationCS>(PermutationVector);
 
 				const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(View.ViewRect.Size(), FTileClassificationCS::GetGroupSize());
@@ -1453,6 +1459,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 
 				FTileClassificationCS::FPermutationDomain PermutationVector;
 				PermutationVector.Set<FTileClassificationCS::FDownsampledClassification>(true);
+				PermutationVector.Set<FTileClassificationCS::FDebugMode>(bDebug);
 				auto ComputeShader = View.ShaderMap->GetShader<FTileClassificationCS>(PermutationVector);
 
 				const FIntVector GroupCount = FComputeShaderUtils::GetGroupCount(DownsampledViewSize, FTileClassificationCS::GetGroupSize());

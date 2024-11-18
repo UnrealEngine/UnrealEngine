@@ -20,6 +20,21 @@
 #define USE_IES_PROFILE 1
 #define USE_LIGHT_FUNCTION_ATLAS 1
 
+// Substrate tile for faster shading
+#if SUBSTRATE_ENABLED 
+#if TILE_TYPE == TILE_MODE_SIMPLE_SHADING || TILE_TYPE == TILE_MODE_SIMPLE_SHADING_RECT || TILE_TYPE == TILE_MODE_SIMPLE_SHADING_RECT || TILE_TYPE == TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED || TILE_TYPE == TILE_MODE_EMPTY
+	// TODO add tile mode for the fast path
+	#define SUBSTRATE_FASTPATH 0 
+	#define SUBSTRATE_SINGLEPATH 1
+	#define SUBSTRATE_COMPLEXSPECIALPATH 0
+#else
+	#define SUBSTRATE_FASTPATH 0
+	#define SUBSTRATE_SINGLEPATH 0
+	// TODO add tile mode for the special complex path
+	#define SUBSTRATE_COMPLEXSPECIALPATH 1
+#endif
+#endif
+
 #include "../Common.ush"
 #include "../BlueNoise.ush"
 #include "MegaLightsShading.ush"
