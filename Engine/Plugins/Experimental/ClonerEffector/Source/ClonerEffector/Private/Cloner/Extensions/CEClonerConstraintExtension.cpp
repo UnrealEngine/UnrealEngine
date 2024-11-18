@@ -202,7 +202,8 @@ void UCEClonerConstraintExtension::OnExtensionParametersChanged(UCEClonerCompone
 	static const FNiagaraVariable ConstraintTextureCompareModeVar(FNiagaraTypeDefinition(StaticEnum<ECEClonerCompareMode>()), TEXT("ConstraintTextureCompareMode"));
 	ExposedParameters.SetParameterValue<int32>(static_cast<int32>(TextureCompareMode), ConstraintTextureCompareModeVar);
 
-	InComponent->SetFloatParameter(TEXT("ConstraintTextureThreshold"), TextureThreshold);
+	// To avoid resaving system asset and overwriting 5.6 version, use typo name in 5.5 
+	InComponent->SetFloatParameter(TEXT("ContraintTextureThreshold"), FMath::Max(0, TextureThreshold));
 }
 
 bool UCEClonerConstraintExtension::IsLayoutSupported(const UCEClonerLayoutBase* InLayout) const
