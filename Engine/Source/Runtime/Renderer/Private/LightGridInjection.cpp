@@ -159,6 +159,8 @@ FAutoConsoleVariableRef CVarLightCullingMaxDistanceOverride(
 	ECVF_RenderThreadSafe
 );
 
+DECLARE_GPU_STAT(LightGrid);
+
 bool ShouldVisualizeLightGrid()
 {
 	return GForwardLightGridDebug > 0;
@@ -724,9 +726,10 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 {
 	FComputeLightGridOutput Result = {};
 
-	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, ComputeLightGrid);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_ComputeLightGrid);
-	RDG_EVENT_SCOPE(GraphBuilder, "ComputeLightGrid");
+	RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, ComputeLightGrid);
+	RDG_EVENT_SCOPE_STAT(GraphBuilder, LightGrid, "ComputeLightGrid");
+	RDG_GPU_STAT_SCOPE(GraphBuilder, LightGrid);
 
 	const bool bAllowStaticLighting = IsStaticLightingAllowed();
 	const bool bLightGridUses16BitBuffers = LightGridUses16BitBuffers(ShaderPlatform);
