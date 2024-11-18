@@ -21,9 +21,17 @@ public class AppFramework : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
 				"InputCore",
-				"ToolMenus",
 			}
 		);
+
+		if (Target.bBuildEditor == true)
+		{
+			PrivateDependencyModuleNames.AddRange(
+				new string[] {
+					"ToolMenus",
+				}
+			);
+		}
 
 		if (Target.Configuration != UnrealTargetConfiguration.Shipping)
 		{
