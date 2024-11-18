@@ -4,6 +4,7 @@
 #include "Misc/Paths.h"
 #include "HAL/IConsoleManager.h"
 #include "RHI.h"
+#include "ToolMenus.h"
 #include "UnrealEdMisc.h"
 #include "BlueprintPaletteFavorites.h"
 
@@ -73,6 +74,14 @@ void UEditorPerProjectUserSettings::PostEditChangeProperty( FPropertyChangedEven
 		extern ENGINE_API uint32 GDistributionType;
 		//GDistributionType == 0 for curves
 		GDistributionType = (bUseCurvesForDistributions) ? 0 : 1;
+	}
+	else if (Name == "bDisplayUIExtensionPoints")
+	{
+		// Refresh all ToolMenu widgets to make them reflect this setting's new value.
+		if (UToolMenus* ToolMenus = UToolMenus::TryGet())
+		{
+			ToolMenus->RefreshAllWidgets();
+		}
 	}
 
 	if (!FUnrealEdMisc::Get().IsDeletePreferences())
