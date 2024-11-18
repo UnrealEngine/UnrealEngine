@@ -14182,7 +14182,21 @@ private:
         {
             for (const TSRef<CExpressionBase>& Argument : ArchetypeInstantiation->Arguments())
             {
-                MaybeAppendUnsupportedAttributeValueErrors(Argument.As<CExprDefinition>()->Value().As<CExprInvokeType>()->_Argument);
+                if (auto ExprDef = AsNullable<CExprDefinition>(Argument))
+                {
+                    if (auto InvokeType = AsNullable<CExprInvokeType>(ExprDef->Value()))
+                    {
+                        MaybeAppendUnsupportedAttributeValueErrors(InvokeType->_Argument);
+                    }
+                    else
+                    {
+                        AppendUnsupportedAttributeValueError();
+                    }
+                }
+                else
+                {
+                    AppendUnsupportedAttributeValueError();
+                }
             }
         }
         else if (auto MakeOption = AsNullable<CExprMakeOption>(Value))
@@ -14245,20 +14259,21 @@ private:
         for (TSRef<CExpressionBase>& Expr : InstantiationAst._BodyAst.Exprs())
         {
             // Check that the expression is a definition: i.e. id := ...
-            if (Expr->GetNodeType() == EAstNodeType::Definition)
+            if (TSPtr<CExprDefinition> Definition = AsNullable<CExprDefinition>(Expr))
             {
-                TSRef<CExprDefinition> &Definition = Expr.As<CExprDefinition>();
-
                 AnalyzeArchetypeDefinitionArgument(
                     InstantiationAst,
                     Class,
                     DataMemberIndex,
-                    Definition,
+                    Definition.AsRef(),
                     ExprCtx);
 
                 if (ExprCtx.ResultContext == ResultIsUsedAsAttribute)
                 {
-                    MaybeAppendUnsupportedAttributeValueErrors(Definition->Value().As<CExprInvokeType>()->_Argument);
+                    if (auto InvokeType = AsNullable<CExprInvokeType>(Definition->Value()))
+                    {
+                        MaybeAppendUnsupportedAttributeValueErrors(InvokeType->_Argument);
+                    }
                 }
             }
             else if (ExprCtx.ResultContext == ResultIsUsedAsAttribute)
