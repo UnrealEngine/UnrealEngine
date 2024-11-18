@@ -6,25 +6,11 @@ import { observer } from "mobx-react-lite";
 import { useEffect, useState } from "react";
 import { NavigateFunction, useNavigate } from "react-router-dom";
 import backend from "../../backend";
-import { ArtifactContextType, CreateZipRequest, GetArtifactDirectoryEntryResponse, GetArtifactDirectoryResponse, GetArtifactFileEntryResponse, GetArtifactResponse } from "../../backend/Api";
+import { ArtifactBrowserItem, ArtifactBrowserType, ArtifactContextType, CreateZipRequest, GetArtifactDirectoryEntryResponse, GetArtifactDirectoryResponse, GetArtifactFileEntryResponse, GetArtifactResponse } from "../../backend/Api";
 import dashboard, { StatusColor } from "../../backend/Dashboard";
 import { getHordeStyling } from "../../styles/Styles";
-
-enum BrowserType {
-   Directory,
-   File,
-   NavigateUp
-}
-
-type BrowserItem = {
-   key: string;
-   text: string;
-   icon?: string;
-   size?: number;
-   type: BrowserType;
-   dirResponse?: GetArtifactDirectoryEntryResponse;
-   fileResponse?: GetArtifactFileEntryResponse;
-}
+import { formatBytes } from "horde/base/utilities/stringUtills";
+import { ArtifactButton } from "./ArtifactButton";
 
 
 class ArtifactsHandler {
@@ -88,7 +74,7 @@ class ArtifactsHandler {
             artifacts.push(artifact);
          } catch (err) {
             console.log(err);
-         }         
+         }
       }
 
       this.artifacts = artifacts;
@@ -185,7 +171,7 @@ class ArtifactsHandler {
          if (path?.length) {
             url += `&artifactPath=${encodeURIComponent(path.replaceAll("+", "%2B"))}`;
          }
-         
+
          navigate(url, { replace: true });
          console.log(this.artifact.id, path);
       }
@@ -195,13 +181,13 @@ class ArtifactsHandler {
 
    }
 
-   get currentSelection(): { filesSelected: number, directoriesSelected: number, size: number, items: BrowserItem[] } {
+   get currentSelection(): { filesSelected: number, directoriesSelected: number, size: number, items: ArtifactBrowserItem[] } {
 
       let result = {
          filesSelected: 0,
          directoriesSelected: 0,
          size: 0,
-         items: [] as BrowserItem[]
+         items: [] as ArtifactBrowserItem[]
       }
 
       const browse = this.browse;
@@ -209,27 +195,27 @@ class ArtifactsHandler {
          return result;
       }
 
-      let selection = this.selection?.getSelection() as (BrowserItem[] | undefined);
+      let selection = this.selection?.getSelection() as (ArtifactBrowserItem[] | undefined);
 
       if (!selection?.length) {
          selection = [];
 
          browse.directories?.forEach(d => {
-            selection!.push({ key: d.hash, text: d.name, icon: "Folder", type: BrowserType.Directory, size: d.length });
+            selection!.push({ key: d.hash, text: d.name, icon: "Folder", type: ArtifactBrowserType.Directory, size: d.length });
          });
 
          browse.files?.forEach(d => {
-            selection!.push({ key: d.hash, text: d.name, icon: "Document", type: BrowserType.File, size: d.length });
+            selection!.push({ key: d.hash, text: d.name, icon: "Document", type: ArtifactBrowserType.File, size: d.length });
          });
       }
 
       selection.forEach(b => {
          result.items.push(b);
-         if (b.type === BrowserType.Directory) {
+         if (b.type === ArtifactBrowserType.Directory) {
             result.directoriesSelected++;
             result.size += b.size ?? 0;
          }
-         if (b.type === BrowserType.File) {
+         if (b.type === ArtifactBrowserType.File) {
             result.filesSelected++;
             result.size += b.size ?? 0;
          }
@@ -267,7 +253,7 @@ class ArtifactsHandler {
 
    path?: string;
 
-   selection?: Selection = new Selection({ canSelectItem: (item: any) => { return item.type !== BrowserType.NavigateUp; }, onSelectionChanged: () => { if (this.selectionCallback) this.selectionCallback() } });
+   selection?: Selection = new Selection({ canSelectItem: (item: any) => { return item.type !== ArtifactBrowserType.NavigateUp; }, onSelectionChanged: () => { if (this.selectionCallback) this.selectionCallback() } });
 
    browse?: GetArtifactDirectoryResponse;
 
@@ -426,24 +412,10 @@ const BrowseBreadCrumbs: React.FC<{ handler: ArtifactsHandler }> = observer(({ h
 
 })
 
-function formatBytes(bytes: number, decimals = 2) {
-   if (!+bytes) return '0 Bytes'
-
-   const k = 1024
-   const dm = decimals < 0 ? 0 : decimals
-   const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB', 'PB', 'EB', 'ZB', 'YB']
-
-   const i = Math.floor(Math.log(bytes) / Math.log(k))
-
-   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`
-}
-
 
 const DownloadButton: React.FC<{ handler: ArtifactsHandler, openArtifactInfo: () => void }> = observer(({ handler, openArtifactInfo }) => {
 
-   const [selectKey, setSelectionKey] = useState(0);
-   const navigate = useNavigate();
-
+   const [selectKey, setSelectionKey] = useState(0);   
 
    // subscribe
    if (handler.updated) { };
@@ -458,131 +430,10 @@ const DownloadButton: React.FC<{ handler: ArtifactsHandler, openArtifactInfo: ()
       setSelectionKey(selectKey + 1);
    }
 
-   let buttonText = "Download";
-
-
    const selection = handler.currentSelection;
 
-
-   let sizeText = "0KB";
-   if (selection.size) {
-      sizeText = formatBytes(selection.size, (selection.size < (1024 * 1024)) ? 0 : 1)
-   }
-
-   if (selection.directoriesSelected || selection.filesSelected > 1) {
-      buttonText = `Download (${sizeText})`;
-   } else if (selection.filesSelected === 1) {
-      buttonText = `Download (${sizeText})`;
-   }
-
-   let jobUrl = "";
-   if (handler.jobId) {
-      jobUrl = `/job/${handler.jobId}`;
-      if (handler.stepId) {
-         jobUrl += `?step=${handler.stepId}`;
-      }
-   }
-
-   const downloadProps: IContextualMenuProps = {
-      items: [
-         {
-            key: 'view_artifact_info',
-            text: 'View Artifact Info',
-            disabled: !handler.artifact,
-            onClick: () => {
-               openArtifactInfo();
-            }
-         },
-         {
-            key: 'navigate_to_job',
-            text: 'Navigate to Job',
-            onClick: () => {
-               navigate(jobUrl);
-            }
-         }
-      ],
-      directionalHint: DirectionalHint.bottomRightEdge
-   };
-
-   if (handler.artifact?.id) {
-      const id = handler.artifact.id;
-      downloadProps.items.unshift(
-         {
-            key: 'download_ugs',
-            text: 'Download with UGS',
-            onClick: () => {
-               window.location.assign(`/api/v2/artifacts/${id}/download?format=ugs`);
-            }
-         }
-      )
-   }
-
-
    return <Stack id="callout_target_artifactinfo" horizontal verticalAlign="center" tokens={{ childrenGap: 8 }}>
-      <PrimaryButton split menuProps={downloadProps} styles={{ root: { fontFamily: 'Horde Open Sans SemiBold !important' } }} disabled={!selection.filesSelected && !selection.directoriesSelected} onClick={async () => {
-
-         const selection = handler.currentSelection.items;
-
-         if (!selection?.length || !handler.artifact) {
-            return;
-         }
-
-         // download a single file
-         if (selection.length === 1) {
-            const item = selection[0] as BrowserItem;
-            if (item.type === BrowserType.File) {
-
-               try {
-                  backend.downloadArtifactV2(handler.artifact.id, (handler.path ? handler.path + "/" : "") + item.text);
-               } catch (err) {
-                  console.error(err);
-               } finally {
-
-               }
-
-               return;
-            }
-         }
-
-         const path = handler.path ? handler.path + "/" : "";
-
-         let zipRequest: CreateZipRequest | undefined;
-
-         if ((handler.selection?.count ?? 0) > 0) {
-
-            const filter = selection.map(s => {
-               const item = s as BrowserItem;
-   
-               if (item.type === BrowserType.NavigateUp) {
-                  return "";
-               }
-   
-               if (item.type === BrowserType.Directory) {
-                  return `${path}${item.text}/...`;
-               }
-               return `${path}${item.text}`;
-            }).filter(f => !!f);
-
-            zipRequest = {
-               filter: filter
-            }   
-         } else {
-            if (path) {
-               zipRequest = {
-                  filter: [path + "..."]
-               }   
-            }
-         }
-
-         try {
-            backend.downloadArtifactZipV2(handler.artifact.id, zipRequest);
-         } catch (err) {
-            console.error(err);
-         } finally {
-
-         }
-
-      }}>{buttonText}</PrimaryButton>
+      <ArtifactButton minWidth={150} jobId={handler?.jobId} stepId={handler?.stepId} artifact={handler.artifact} selection={selection} pathIn={handler.path} openArtifactInfo={openArtifactInfo} />
    </Stack>
 
 });
@@ -631,11 +482,11 @@ const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifac
       return <Stack><Spinner size={SpinnerSize.large} /></Stack>;
    }
 
-   const items: BrowserItem[] = [];
+   const items: ArtifactBrowserItem[] = [];
 
-   const getFileHRef = (item: BrowserItem) => {
+   const getFileHRef = (item: ArtifactBrowserItem) => {
 
-      if (item.type !== BrowserType.File) {
+      if (item.type !== ArtifactBrowserType.File) {
          return undefined;
       }
 
@@ -648,7 +499,7 @@ const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifac
 
    // use the up arrow instead
    if (handler.path?.length) {
-      items.push({ key: "navigate up", text: "..", type: BrowserType.NavigateUp });
+      items.push({ key: "navigate up", text: "..", type: ArtifactBrowserType.NavigateUp });
    }
 
    browse.directories?.forEach(d => {
@@ -656,7 +507,7 @@ const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifac
       function recurseDirectories(dir: GetArtifactDirectoryEntryResponse, flattened: GetArtifactDirectoryEntryResponse[]) {
          if (!dir.directories || dir.directories.length > 1 || dir.files?.length) {
             const name = flattened.length ? flattened.map(d => d.name).join("/") + "/" + dir.name : dir.name;
-            items.push({ key: dir.hash, text: name, icon: "Folder", type: BrowserType.Directory, size: dir.length, dirResponse: dir });
+            items.push({ key: dir.hash, text: name, icon: "Folder", type: ArtifactBrowserType.Directory, size: dir.length, dirResponse: dir });
          } else {
             flattened.push(dir);
             dir.directories.forEach(d => recurseDirectories(d, [...flattened]));
@@ -669,7 +520,7 @@ const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifac
    });
 
    browse.files?.forEach(d => {
-      items.push({ key: d.hash, text: d.name, icon: "Document", type: BrowserType.File, size: d.length, fileResponse: d });
+      items.push({ key: d.hash, text: d.name, icon: "Document", type: ArtifactBrowserType.File, size: d.length, fileResponse: d });
    });
 
    const columns: IColumn[] = [
@@ -700,7 +551,7 @@ const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifac
             return null;
          }
 
-         const isFile = item.type === BrowserType.File;
+         const isFile = item.type === ArtifactBrowserType.File;
 
          const href = getFileHRef(item);
 
@@ -726,18 +577,18 @@ const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifac
 
          return <Stack verticalFill verticalAlign="center" style={{ cursor: "pointer" }} onClick={(ev) => {
 
-            if (item.type === BrowserType.Directory) {
+            if (item.type === ArtifactBrowserType.Directory) {
                const nbrowse = handler.path ? `${handler.path}/${item.text}` : item.text;
                handler.browseTo(nbrowse, navigate);
             }
-            if (item.type === BrowserType.NavigateUp && handler.path) {
+            if (item.type === ArtifactBrowserType.NavigateUp && handler.path) {
                const nbrowse = handler.path.split("/")
                nbrowse.pop();
                handler.browseTo(nbrowse.join("/"), navigate);
             }
 
          }}>
-            {item.type !== BrowserType.NavigateUp && <Stack data-selection-disabled={item.type !== BrowserType.File} horizontal tokens={{ childrenGap: 8 }}>
+            {item.type !== ArtifactBrowserType.NavigateUp && <Stack data-selection-disabled={item.type !== ArtifactBrowserType.File} horizontal tokens={{ childrenGap: 8 }}>
                <Stack>
                   <FontIcon style={{ paddingTop: 1, fontSize: 16 }} iconName={item.icon} />
                </Stack>
@@ -745,7 +596,7 @@ const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifac
                   {pathElements}
                </Stack>
             </Stack>}
-            {item.type === BrowserType.NavigateUp && <Stack data-selection-disabled verticalFill horizontal verticalAlign="center" tokens={{ childrenGap: 9 }}>
+            {item.type === ArtifactBrowserType.NavigateUp && <Stack data-selection-disabled verticalFill horizontal verticalAlign="center" tokens={{ childrenGap: 9 }}>
                <Stack>
                   <FontIcon style={{ paddingTop: 1, fontSize: 15 }} iconName="ArrowUp" />
                </Stack>
@@ -795,7 +646,7 @@ const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifac
          </Stack>
       </Callout>}
 
-      <Stack tokens={{childrenGap: 12}}>
+      <Stack tokens={{ childrenGap: 12 }}>
          <Stack horizontal verticalAlign="center" tokens={{ childrenGap: 18 }} style={{ paddingBottom: 12 }}>
             <Stack>
                <BrowseBreadCrumbs handler={handler} />
@@ -822,8 +673,8 @@ const JobDetailArtifactsInner: React.FC<{ jobId: string; stepId: string, artifac
                      selection={handler.selection}
                      selectionPreservedOnEmptyClick={true}
                      onShouldVirtualize={() => false}
-                     onItemInvoked={(item: BrowserItem) => {
-                        if (item?.type !== BrowserType.File) {
+                     onItemInvoked={(item: ArtifactBrowserItem) => {
+                        if (item?.type !== ArtifactBrowserType.File) {
                            return;
                         }
                         const href = getFileHRef(item);

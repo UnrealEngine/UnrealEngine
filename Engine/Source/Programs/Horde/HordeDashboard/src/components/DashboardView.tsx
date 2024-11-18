@@ -1,10 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-import { ColorPicker, DefaultButton, DialogFooter, IColorPickerStyles, Label, MessageBar, MessageBarType, Modal, Pivot, PivotItem, PrimaryButton, Spinner, SpinnerSize, Stack, Text, TextField, Toggle } from '@fluentui/react';
+import { ColorPicker, ComboBox, DefaultButton, DialogFooter, IColorPickerStyles, IComboBoxOption, Label, MessageBar, MessageBarType, Modal, Pivot, PivotItem, PrimaryButton, Spinner, SpinnerSize, Stack, Text, TextField, Toggle } from '@fluentui/react';
 import { observer } from 'mobx-react-lite';
 import React, { useState } from 'react';
 import backend from '../backend';
-import { AuthMethod, DashboardPreference, UpdateCurrentAccountRequest } from '../backend/Api';
+import { AuthMethod, DashboardPreference, DownloadFormat, UpdateCurrentAccountRequest } from '../backend/Api';
 import dashboard, { StatusColor, WebBrowser } from '../backend/Dashboard';
 import { useWindowSize } from '../base/utilities/hooks';
 import { getHordeStyling } from '../styles/Styles';
@@ -307,17 +307,17 @@ const ChangePasswordModal: React.FC<{ onClose: () => void }> = ({ onClose }) => 
          </Stack>}
 
          <Stack style={{ padding: 8 }}>
-            <TextField label={"Current Password"} autoComplete="off" defaultValue={ secrets.currentPassword} spellCheck={false} type="password" canRevealPassword onChange={(ev, value) => { setSecrets({ ...secrets, currentPassword: value ?? "" }) }} />
+            <TextField label={"Current Password"} autoComplete="off" defaultValue={secrets.currentPassword} spellCheck={false} type="password" canRevealPassword onChange={(ev, value) => { setSecrets({ ...secrets, currentPassword: value ?? "" }) }} />
          </Stack>
 
          <Stack style={{ padding: 8 }}>
-            <TextField label={"New Password"} autoComplete="new-password" spellCheck={false} type="password" defaultValue={ secrets.newPassword} canRevealPassword onChange={(ev, value) => { setSecrets({ ...secrets, newPassword: value ?? "" }) }} />
+            <TextField label={"New Password"} autoComplete="new-password" spellCheck={false} type="password" defaultValue={secrets.newPassword} canRevealPassword onChange={(ev, value) => { setSecrets({ ...secrets, newPassword: value ?? "" }) }} />
          </Stack>
 
          <Stack style={{ padding: 8 }}>
-            <TextField label={"Confirm Password"} autoComplete="new-password" spellCheck={false} type="password" defaultValue={ secrets.confirmPassword} canRevealPassword onChange={(ev, value) => { setSecrets({ ...secrets, confirmPassword: value ?? "" }) }} />
+            <TextField label={"Confirm Password"} autoComplete="new-password" spellCheck={false} type="password" defaultValue={secrets.confirmPassword} canRevealPassword onChange={(ev, value) => { setSecrets({ ...secrets, confirmPassword: value ?? "" }) }} />
          </Stack>
-         
+
          <Stack horizontal style={{ paddingTop: 64 }}>
             <Stack grow />
             <Stack horizontal tokens={{ childrenGap: 28 }}>
@@ -360,6 +360,19 @@ const GeneralPanel: React.FC = observer(() => {
 
    let name = dashboard.username;
 
+   const downloadOptions: IComboBoxOption[] = [
+      { key: `key_download_option_zip`, text: "Zip", data: DownloadFormat.Zip },
+      { key: `key_download_option_ugs`, text: "Unreal Game Sync", data: DownloadFormat.UGS },
+      { key: `key_download_option_toolbox`, text: "Unreal Toolbox", data: DownloadFormat.UTOOLBOX }
+   ];
+
+   let defaultDownloadKey = "key_download_option_zip";
+   if (dashboard.downloadFormat === DownloadFormat.UGS) {
+      defaultDownloadKey = "key_download_option_ugs";
+   } else if (dashboard.downloadFormat === DownloadFormat.UTOOLBOX) {
+      defaultDownloadKey = "key_download_option_toolbox";
+   }
+
    const pivotItems = ["Settings", "Claims", "Entitlements"].map(tab => {
       return <PivotItem headerText={tab} itemKey={tab} key={tab} style={{ color: modeColors.text }} />;
    });
@@ -383,7 +396,7 @@ const GeneralPanel: React.FC = observer(() => {
                </Pivot>
             </Stack>
             {pivotKey === "Claims" && <UserAccountPanel mode={pivotKey} />}
-            {pivotKey === "Entitlements" && <UserAccountPanel mode={pivotKey}/>}
+            {pivotKey === "Entitlements" && <UserAccountPanel mode={pivotKey} />}
             {pivotKey === "Settings" && <Stack style={{ paddingLeft: 12 }} tokens={{ childrenGap: 12 }}>
                <Stack style={{ paddingLeft: 8 }}>
                   <Toggle label="Dark Mode" inlineLabel={true} defaultChecked={dashboard.darktheme} onChange={(ev, checked) => {
@@ -409,12 +422,17 @@ const GeneralPanel: React.FC = observer(() => {
                      dashboard.setLeftAlignLog(checked ? true : false);
                   }} />
                </Stack>
-
-               <Stack className="horde-no-darktheme" style={{paddingLeft: 8}} tokens={{ childrenGap: 12 }}>
+               <Stack style={{ paddingLeft: 8 }} tokens={{ childrenGap: 12 }}>
+                  <ComboBox style={{ width: 218 }} label="Download Format" defaultSelectedKey={defaultDownloadKey} options={downloadOptions} autoComplete="off" onChange={(ev, option, index, value) => {
+                     if (option) {
+                        dashboard.setDownloadFormat(option?.data);
+                     }                     
+                   }} />
+               </Stack>
+               <Stack style={{ paddingLeft: 8 }} tokens={{ childrenGap: 12 }}>
                   <Label>Status Colors</Label>
                   <BadgeColors />
                </Stack>
-
                {dashboard.authMethod === AuthMethod.Horde && <Stack style={{ paddingTop: 24, paddingLeft: 8 }}>
                   <PrimaryButton style={{ width: 180 }} text="Change Password" onClick={() => setChangePassword(true)} />
                </Stack>}

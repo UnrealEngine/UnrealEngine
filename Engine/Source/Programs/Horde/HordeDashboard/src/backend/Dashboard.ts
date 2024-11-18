@@ -2,7 +2,7 @@
 
 import { action, makeObservable, observable } from 'mobx';
 import backend from '.';
-import { AuthMethod, DashboardPreference, GetDashboardAgentCategoryResponse, GetDashboardConfigResponse, GetDashboardPoolCategoryResponse, GetJobTemplateSettingsResponse, GetUserResponse, UserClaim } from './Api';
+import { AuthMethod, DashboardPreference, DownloadFormat, GetDashboardAgentCategoryResponse, GetDashboardConfigResponse, GetDashboardPoolCategoryResponse, GetJobTemplateSettingsResponse, GetUserResponse, UserClaim } from './Api';
 import { getSiteConfig } from './Config';
 
 export enum StatusColor {
@@ -384,6 +384,14 @@ export class Dashboard {
 
     get compactViews(): boolean {
         return this.preferences.get(DashboardPreference.CompactViews) === 'true';
+    }
+
+    setDownloadFormat(value: DownloadFormat | undefined) {
+        this.setPreference(DashboardPreference.DownloadFormat, value);
+    }
+
+    get downloadFormat(): DownloadFormat {
+        return this.preferences.get(DashboardPreference.DownloadFormat) as DownloadFormat ?? DownloadFormat.Zip;
     }
 
     private hasLoggedLocalCache = false;

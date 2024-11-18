@@ -13,6 +13,7 @@ import { JobDataView, JobDetailsV2 } from "./JobDetailsViewCommon";
 import { JobArtifactsModal } from '../artifacts/ArtifactsModal';
 
 import { useConst } from '@fluentui/react-hooks';
+import { ArtifactButton } from '../artifacts/ArtifactButton';
 const sideRail: ISideRailLink = { text: "Artifacts", url: "rail_artifacts" };
 
 class JobArtifactsDataView extends JobDataView {
@@ -203,19 +204,6 @@ export const JobArtifactsPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observe
 
       let stepFinished = !!step?.finishTime;
 
-      const downloadProps: IContextualMenuProps = {
-         items: [
-            {
-               key: 'download_ugs',
-               text: 'Download with UGS',
-               onClick: () => {
-                  window.location.assign(`/api/v2/artifacts/${item.id}/download?format=ugs`);
-               }
-            }
-         ],
-         directionalHint: DirectionalHint.bottomLeftEdge
-      };
-
       if (column.key === 'column_download') {
          return <Stack horizontalAlign="end" verticalAlign="center" verticalFill={true} style={{ paddingRight: 8 }}>
             <Stack horizontal tokens={{ childrenGap: 18 }}>
@@ -226,13 +214,9 @@ export const JobArtifactsPanel: React.FC<{ jobDetails: JobDetailsV2 }> = observe
                      setSelected(item)
                   }}
                />
-
-               <PrimaryButton split text="Download as Zip" menuProps={downloadProps}
+               <ArtifactButton   
                   disabled={!stepFinished || !item.id}
-                  style={{ fontFamily: "Horde Open Sans SemiBold" }}
-                  onClick={() => {
-                     window.location.assign(`/api/v2/artifacts/${item.id}/download?format=zip`);
-                  }}
+                  artifact={item}
                />
             </Stack>
          </Stack>

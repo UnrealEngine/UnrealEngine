@@ -11,6 +11,7 @@ import { getHordeStyling } from "../../styles/Styles";
 import { StreamChooser, streamIdAll } from "../projects/StreamChooser";
 import { JobArtifactsModal } from "./ArtifactsModal";
 import { useQuery } from "../JobDetailCommon";
+import { ArtifactButton } from "./ArtifactButton";
 
 type ArtifactSearchState = {
    streamId?: string;
@@ -305,20 +306,6 @@ const ArtifactsList: React.FC<{ state: ArtifactQueryState, artifacts?: GetArtifa
 
          const stream = projectStore.streamById(item.streamId);
 
-         const downloadProps: IContextualMenuProps = {
-            items: [
-               {
-                  key: 'download_ugs',
-                  text: 'Download with UGS',
-                  onClick: () => {
-                     window.location.assign(`/api/v2/artifacts/${item.id}/download?format=ugs`);
-                  }
-               }
-            ],
-            directionalHint: DirectionalHint.bottomLeftEdge
-         };
-   
-
          return <Stack horizontal verticalAlign="center" verticalFill tokens={{ childrenGap: 24 }} styles={{ root: { backgroundColor: background, paddingLeft: 12, paddingRight: 12, paddingTop: 8, paddingBottom: 8 } }}>
             <Stack style={{ width: 360, paddingLeft: 8 }}>
                <Text style={{ fontWeight: 600 }}>{item.name}</Text>
@@ -332,7 +319,7 @@ const ArtifactsList: React.FC<{ state: ArtifactQueryState, artifacts?: GetArtifa
             <Stack style={{ width: 144 }}>
                <Text>{item.type}</Text>
             </Stack>
-            <Stack horizontal tokens={{childrenGap: 18}}>
+            <Stack horizontal tokens={{ childrenGap: 18 }}>
                <DefaultButton style={{ width: 90 }} text="Browse" onClick={() => {
 
                   const key = item.keys.find(k => k.startsWith("job:") && k.indexOf("/step:") !== -1);
@@ -347,14 +334,10 @@ const ArtifactsList: React.FC<{ state: ArtifactQueryState, artifacts?: GetArtifa
                   state.updateSearch(navigate, false);
 
                }} />
-               <DefaultButton split text="Download Zip" menuProps={downloadProps}
-                  disabled={!item.id}
-                  style={{ fontFamily: "Horde Open Sans SemiBold", width: 100, padding: 0 }}
-                  onClick={() => {
-                     window.location.assign(`/api/v2/artifacts/${item.id}/download?format=zip`);
-                  }}
+               <ArtifactButton 
+                  disabled={!item.id}                  
+                  artifact={item}
                />
-
             </Stack>
          </Stack>
       }
