@@ -400,6 +400,7 @@ namespace Chaos
 						{
 							FTrailingData TrailingData;
 							TrailingData.Location = ActiveParticle->GetX();
+							TrailingData.Orientation = ActiveParticle->GetR();
 							TrailingData.Velocity = ActiveParticle->GetV();
 							TrailingData.AngularVelocity = ActiveParticle->GetW();
 							TrailingData.Mass = ActiveParticle->M();

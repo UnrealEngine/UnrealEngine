@@ -44,6 +44,7 @@ struct FBreakingEvent : public FCacheEventBase
 	FBreakingEvent()
 		: Index(INDEX_NONE)
 		, Location(0.0f, 0.0f, 0.0f)
+		, Orientation(FQuat::Identity)
 		, Velocity(0.0f, 0.0f, 0.0f)
 		, AngularVelocity(0.0f, 0.0f, 0.0f)
 		, Mass(1.0f)
@@ -54,6 +55,7 @@ struct FBreakingEvent : public FCacheEventBase
 	FBreakingEvent(int32 InIndex, const Chaos::FBreakingData& InData, const FTransform& WorldToComponent)
 		: Index(InIndex)
 		, Location(WorldToComponent.TransformPosition(InData.Location))
+		, Orientation(WorldToComponent.TransformRotation(InData.Orientation))
 		, Velocity(WorldToComponent.TransformVector(InData.Velocity))
 		, AngularVelocity(InData.AngularVelocity)
 		, Mass(InData.Mass)
@@ -71,6 +73,9 @@ struct FBreakingEvent : public FCacheEventBase
 	UPROPERTY()
 	FVector Location;
 	
+	UPROPERTY()
+	FQuat Orientation;
+
 	UPROPERTY()
 	FVector Velocity;
 
@@ -166,11 +171,12 @@ struct FTrailingEvent : public FCacheEventBase
 {
 	GENERATED_BODY()
 
-		static FName EventName;
+	static FName EventName;
 
 	FTrailingEvent()
 		: Index(INDEX_NONE)
 		, Location(0.0f, 0.0f, 0.0f)
+		, Orientation(FQuat::Identity)
 		, Velocity(0.0f, 0.0f, 0.0f)
 		, AngularVelocity(0.0f, 0.0f, 0.0f)
 		, BoundingBoxMin(0.0f, 0.0f, 0.0f)
@@ -180,6 +186,7 @@ struct FTrailingEvent : public FCacheEventBase
 	FTrailingEvent(int32 InIndex, const Chaos::FTrailingData& InData, const FTransform& WorldToComponent)
 		: Index(InIndex)
 		, Location(WorldToComponent.TransformPosition(InData.Location))
+		, Orientation(WorldToComponent.TransformRotation(InData.Orientation))
 		, Velocity(WorldToComponent.TransformVector(InData.Velocity))
 		, AngularVelocity(InData.AngularVelocity)
 		, BoundingBoxMin(InData.BoundingBox.Min())
@@ -191,22 +198,25 @@ struct FTrailingEvent : public FCacheEventBase
 	}
 
 	UPROPERTY()
-		int32 Index;
+	int32 Index;
 
 	UPROPERTY()
-		FVector Location;
+	FVector Location;
 
 	UPROPERTY()
-		FVector Velocity;
+	FQuat Orientation;
 
 	UPROPERTY()
-		FVector AngularVelocity;
+	FVector Velocity;
 
 	UPROPERTY()
-		FVector BoundingBoxMin;
+	FVector AngularVelocity;
 
 	UPROPERTY()
-		FVector BoundingBoxMax;
+	FVector BoundingBoxMin;
+
+	UPROPERTY()
+	FVector BoundingBoxMax;
 };
 
 

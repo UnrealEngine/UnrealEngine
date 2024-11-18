@@ -360,6 +360,7 @@ namespace Chaos
 						FBreakingData CachedBreak;
 						CachedBreak.Proxy = Proxy;
 						CachedBreak.Location = ComponentToWorld.TransformPosition(Event->Location);
+						CachedBreak.Orientation = ComponentToWorld.TransformRotation(Event->Orientation);
 						CachedBreak.Velocity = ComponentToWorld.TransformVector(Event->Velocity);
 						CachedBreak.AngularVelocity = Event->AngularVelocity;
 						CachedBreak.Mass = Event->Mass;
@@ -404,6 +405,7 @@ namespace Chaos
 						FTrailingData CachedTrail;
 						CachedTrail.Proxy = Proxy;
 						CachedTrail.Location = ComponentToWorld.TransformPosition(Event->Location);
+						CachedTrail.Orientation = ComponentToWorld.TransformRotation(Event->Orientation);
 						CachedTrail.Velocity = ComponentToWorld.TransformVector(Event->Velocity);
 						CachedTrail.AngularVelocity = Event->AngularVelocity;
 						CachedTrail.BoundingBox = TAABB<FReal, 3>(Event->BoundingBoxMin, Event->BoundingBoxMax);

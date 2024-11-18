@@ -766,6 +766,7 @@ namespace Chaos
 				FBreakingData& ClusterBreak = MAllClusterBreakings.AddDefaulted_GetRef();
 				ClusterBreak.Proxy = ClusteredParticle->PhysicsProxy();
 				ClusterBreak.Location = ClusteredParticle->GetX();
+				ClusterBreak.Orientation = ClusteredParticle->GetR();
 				ClusterBreak.Velocity = ClusteredParticle->GetV();
 				ClusterBreak.AngularVelocity = ClusteredParticle->GetW();
 				ClusterBreak.Mass = ClusteredParticle->M();

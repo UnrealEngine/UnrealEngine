@@ -215,6 +215,7 @@ namespace Chaos
 			: FBaseEventFlag()
 			, Proxy(nullptr)
 			, Location(FVec3((FReal)0.0))
+			, Orientation(FRotation3::Identity)
 			, Velocity(FVec3((FReal)0.0))
 			, AngularVelocity(FVec3((FReal)0.0))
 			, Mass((FReal)0.0)
@@ -231,6 +232,7 @@ namespace Chaos
 		IPhysicsProxyBase* Proxy;
 		
 		FVec3 Location;
+		FRotation3 Orientation;
 		FVec3 Velocity;
 		FVec3 AngularVelocity;
 		FReal Mass;
@@ -346,6 +348,7 @@ namespace Chaos
 	{
 		FTrailingData()
 			: Location(FVec3((FReal)0.0))
+			, Orientation(FRotation3::Identity)
 			, Velocity(FVec3((FReal)0.0))
 			, AngularVelocity(FVec3((FReal)0.0))
 			, Mass((FReal)0.0)
@@ -353,6 +356,7 @@ namespace Chaos
 			, BoundingBox(FAABB3(FVec3((FReal)0.0), FVec3((FReal)0.0)))
 		{}
 
+		UE_DEPRECATED(5.6, "Deprecated constructor")
 		FTrailingData(FVec3 InLocation, FVec3 InVelocity, FVec3 InAngularVelocity, FReal InMass
 			, IPhysicsProxyBase* InProxy, Chaos::TAABB<FReal, 3>& InBoundingBox)
 			: Location(InLocation)
@@ -365,6 +369,7 @@ namespace Chaos
 		{}
 
 		FVec3 Location;
+		FRotation3 Orientation;
 		FVec3 Velocity;
 		FVec3 AngularVelocity;
 		FReal Mass;

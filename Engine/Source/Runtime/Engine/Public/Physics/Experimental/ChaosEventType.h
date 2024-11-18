@@ -93,9 +93,13 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Break Event")
 	TObjectPtr<UPrimitiveComponent> Component = nullptr;
 
-	/** World location of the break */
+	/** World location of the breaking piece */
 	UPROPERTY(BlueprintReadOnly, Category = "Break Event")
 	FVector Location;
+
+	/** World orientation of the breaking piece */
+	UPROPERTY(BlueprintReadOnly, Category = "Break Event")
+	FQuat Orientation;
 
 	/** Linear Velocity of the breaking particle  */
 	UPROPERTY(BlueprintReadOnly, Category = "Break Event")
@@ -105,7 +109,7 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "Break Event")
 	FVector AngularVelocity;
 
-	/** Extents of the bounding box */
+	/** Extents of the bounding box in local space of the breaking piece */
 	UPROPERTY(BlueprintReadOnly, Category = "Break Event")
 	FVector Extents;
 
@@ -160,35 +164,35 @@ public:
 
 	/** primitive component involved in the crumble event */
 	UPROPERTY(BlueprintReadOnly, Category = "Crumble Event")
-		TObjectPtr<UPrimitiveComponent> Component = nullptr;
+	TObjectPtr<UPrimitiveComponent> Component = nullptr;
 
 	/** World location of the crumbling cluster */
 	UPROPERTY(BlueprintReadOnly, Category = "Crumble Event")
-		FVector Location;
+	FVector Location;
 
 	/** World orientation of the crumbling cluster */
 	UPROPERTY(BlueprintReadOnly, Category = "Crumble Event")
-		FQuat Orientation;
+	FQuat Orientation;
 
 	/** Linear Velocity of the crumbling cluster */
 	UPROPERTY(BlueprintReadOnly, Category = "Crumble Event")
-		FVector LinearVelocity;
+	FVector LinearVelocity;
 
 	/** Angular Velocity of the crumbling cluster  */
 	UPROPERTY(BlueprintReadOnly, Category = "Crumble Event")
-		FVector AngularVelocity;
+	FVector AngularVelocity;
 
 	/** Mass of the crumbling cluster  */
 	UPROPERTY(BlueprintReadOnly, Category = "Crumble Event")
-		float Mass;
+	float Mass;
 
 	/** Local bounding box of the crumbling cluster  */
 	UPROPERTY(BlueprintReadOnly, Category = "Crumble Event")
-		FBox LocalBounds;
+	FBox LocalBounds;
 
 	/** List of children indices released (optional : see geometry collection component bCrumblingEventIncludesChildren) */
 	UPROPERTY(BlueprintReadOnly, Category = "Crumble Event")
-		TArray<int32> Children;
+	TArray<int32> Children;
 };
 
 
