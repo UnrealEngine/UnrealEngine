@@ -5,7 +5,7 @@
 #include "Chaos/SoftsSolverParticlesRange.h"
 #include "GenericPlatform/GenericPlatformMath.h"
 
-#if INTEL_ISPC && !UE_BUILD_SHIPPING
+#if INTEL_ISPC && (!UE_BUILD_SHIPPING || USE_ISPC_KERNEL_CONSOLE_VARIABLES_IN_SHIPPING)
 #include "HAL/IConsoleManager.h"
 #endif
 
