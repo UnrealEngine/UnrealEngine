@@ -665,15 +665,19 @@ namespace EpicGames.Horde.Storage
 			ExtractOptions options = new ExtractOptions();
 			options.Progress = new ExtractStatsLogger(_logger);
 
-			_logger.LogInformation("Scanning tree to sync...");
+			_logger.LogInformation("Creating manifest...");
 
-			Channel<ChunkReadRequest> chunkRequests = Channel.CreateUnbounded<ChunkReadRequest>();
+			Channel<ChunkReadRequest> chunkReadRequests = Channel.CreateUnbounded<ChunkReadRequest>();
 
-			using BatchChunkReader batchReader = new BatchChunkReader { VerifyHashes = options.VerifyOutput };
-			await SyncDirectoryAsync(_rootDir, basePath, syncDirState, contents, layerState.Flag, cacheDirState, chunkRequests.Writer, options, cancellationToken);
-			chunkRequests.Writer.Complete();
+			using BatchOutputWriter outputWriter = new BatchOutputWriter(_logger);
 
-			if (chunkRequests.Reader.Count > 0)
+			using BatchChunkReader batchReader = new BatchChunkReader(outputWriter.RequestWriter) { VerifyHashes = options.VerifyOutput };
+			await SyncDirectoryAsync(_rootDir, basePath, syncDirState, contents, layerState.Flag, cacheDirState, chunkReadRequests.Writer, options, cancellationToken);
+			chunkReadRequests.Writer.Complete();
+
+			await SaveAsync(cancellationToken);
+
+			if (chunkReadRequests.Reader.Count > 0)
 			{
 				_logger.LogInformation("Updating workspace...");
 
@@ -683,12 +687,11 @@ namespace EpicGames.Horde.Storage
 
 				await using (AsyncPipeline pipeline = new AsyncPipeline(cancellationToken))
 				{
-					Task[] readTasks = batchReader.AddToPipeline(pipeline, numReadTasks, numDecodeTasks, chunkRequests.Reader);
-					_ = Task.WhenAll(readTasks).ContinueWith(_ => batchReader.TryComplete(), TaskScheduler.Default);
+					Task[] readTasks = batchReader.AddToPipeline(pipeline, numReadTasks, numDecodeTasks, chunkReadRequests.Reader);
 
-					BatchOutputWriter outputWriter = new BatchOutputWriter(batchReader.ResponseReader, _logger);
+					_ = Task.WhenAll(readTasks).ContinueWith(_ => outputWriter.RequestWriter.TryComplete(), TaskScheduler.Default);
 
-					Task[] writeTasks = pipeline.AddTasks(numWriteTasks, ctx => outputWriter.ProcessAsync(ctx));
+					Task[] writeTasks = outputWriter.AddToPipeline(pipeline, numWriteTasks);
 
 					if (options.Progress != null)
 					{
@@ -700,7 +703,7 @@ namespace EpicGames.Horde.Storage
 			}
 		}
 
-		async Task SyncDirectoryAsync(DirectoryReference dirRef, string path, DirectoryState dirState, DirectoryNode? dirNode, ulong flag, DirectoryState cacheDirState, ChannelWriter<ChunkReadRequest> readRequestWriter, ExtractOptions options, CancellationToken cancellationToken)
+		async Task SyncDirectoryAsync(DirectoryReference dirRef, string path, DirectoryState dirState, DirectoryNode? dirNode, ulong flag, DirectoryState cacheDirState, ChannelWriter<ChunkReadRequest> requestWriter, ExtractOptions options, CancellationToken cancellationToken)
 		{
 			// Remove any directories that no longer exist
 			for (int subDirIdx = 0; subDirIdx < dirState.Directories.Count; subDirIdx++)
@@ -711,7 +714,7 @@ namespace EpicGames.Horde.Storage
 					if (dirNode == null || !dirNode.TryGetDirectoryEntry(subDirState.Name, out _))
 					{
 						DirectoryReference subDirPath = DirectoryReference.Combine(dirRef, subDirState.Name.ToString());
-						await SyncDirectoryAsync(subDirPath, $"{path}{subDirState.Name}/", subDirState, null, flag, cacheDirState, readRequestWriter, options, cancellationToken);
+						await SyncDirectoryAsync(subDirPath, $"{path}{subDirState.Name}/", subDirState, null, flag, cacheDirState, requestWriter, options, cancellationToken);
 
 						if (subDirState.LayerFlags == 0)
 						{
@@ -756,7 +759,7 @@ namespace EpicGames.Horde.Storage
 					DirectoryState subDirState = dirState.FindOrAddDirectory(subDirEntry.Name);
 
 					DirectoryNode subDirNode = await subDirEntry.Handle.ReadBlobAsync(cancellationToken: cancellationToken);
-					await SyncDirectoryAsync(subDirPath, $"{path}{subDirEntry.Name}/", subDirState, subDirNode, flag, cacheDirState, readRequestWriter, options, cancellationToken);
+					await SyncDirectoryAsync(subDirPath, $"{path}{subDirEntry.Name}/", subDirState, subDirNode, flag, cacheDirState, requestWriter, options, cancellationToken);
 
 					dirState.LayerFlags |= flag;
 				}
@@ -764,7 +767,7 @@ namespace EpicGames.Horde.Storage
 				// Update files
 				foreach (FileEntry fileEntry in dirNode.Files)
 				{
-					await SyncFileAsync(dirRef, $"{path}{fileEntry.Name}", dirState, fileEntry, flag, readRequestWriter, options, cancellationToken);
+					await SyncFileAsync(dirRef, $"{path}{fileEntry.Name}", dirState, fileEntry, flag, requestWriter, options, cancellationToken);
 					dirState.LayerFlags |= flag;
 				}
 			}
@@ -776,7 +779,7 @@ namespace EpicGames.Horde.Storage
 			}
 		}
 
-		async Task SyncFileAsync(DirectoryReference dirRef, string path, DirectoryState dirState, FileEntry fileEntry, ulong flag, ChannelWriter<ChunkReadRequest> readRequestWriter, ExtractOptions options, CancellationToken cancellationToken)
+		async Task SyncFileAsync(DirectoryReference dirRef, string path, DirectoryState dirState, FileEntry fileEntry, ulong flag, ChannelWriter<ChunkReadRequest> requestWriter, ExtractOptions options, CancellationToken cancellationToken)
 		{
 			FileState? fileState;
 			if (dirState.TryGetFile(fileEntry.Name, out fileState))
@@ -800,7 +803,7 @@ namespace EpicGames.Horde.Storage
 					fileState = dirState.FindOrAddFile(fileEntry.Name);
 
 					WorkspaceOutputFile outputFile = new WorkspaceOutputFile(path, fileInfo, fileEntry, fileState);
-					await DirectoryNodeExtract.FindOutputChunksForFileAsync(outputFile, readRequestWriter, options, _logger, cancellationToken);
+					await DirectoryNodeExtract.FindOutputChunksForFileAsync(outputFile, requestWriter, options, _logger, cancellationToken);
 				}
 				else
 				{
@@ -934,7 +937,7 @@ namespace EpicGames.Horde.Storage
 			}
 
 			int outputIdx = 0;
-			for(int idx = 0; idx < dirState.Files.Count; idx++)
+			for (int idx = 0; idx < dirState.Files.Count; idx++)
 			{
 				FileState fileState = dirState.Files[idx];
 

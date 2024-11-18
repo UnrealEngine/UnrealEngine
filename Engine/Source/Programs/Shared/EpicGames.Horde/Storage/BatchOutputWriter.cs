@@ -130,9 +130,9 @@ namespace EpicGames.Horde.Storage
 	/// <summary>
 	/// Batches file write requests
 	/// </summary>
-	class BatchOutputWriter
+	sealed class BatchOutputWriter : IDisposable
 	{
-		readonly ChannelReader<OutputChunk[]> _source;
+		readonly Channel<OutputChunk[]> _channel;
 		readonly ILogger _logger;
 
 		int _writtenFiles;
@@ -171,12 +171,42 @@ namespace EpicGames.Horde.Storage
 		public bool VerboseOutput { get; set; }
 
 		/// <summary>
+		/// Sink for write requests
+		/// </summary>
+		public ChannelWriter<OutputChunk[]> RequestWriter 
+			=> _channel.Writer;
+
+		/// <summary>
 		/// Constructor
 		/// </summary>
-		public BatchOutputWriter(ChannelReader<OutputChunk[]> reader, ILogger logger)
+		public BatchOutputWriter(ILogger logger)
 		{
-			_source = reader;
+			_channel = Channel.CreateBounded<OutputChunk[]>(new BoundedChannelOptions(128));
 			_logger = logger;
+		}
+
+		/// <summary>
+		/// Dispose remaining items in the queue
+		/// </summary>
+		public void Dispose()
+		{
+			while (_channel.Reader.TryRead(out OutputChunk[]? chunks))
+			{
+				foreach (OutputChunk chunk in chunks)
+				{
+					chunk.Dispose();
+				}
+			}
+		}
+
+		/// <summary>
+		/// Adds tasks for the writer to an async pipeline
+		/// </summary>
+		/// <param name="pipeline">Pipeline instance</param>
+		/// <param name="numWriteTasks">Number of parallel writes</param>
+		public Task[] AddToPipeline(AsyncPipeline pipeline, int numWriteTasks)
+		{
+			return pipeline.AddTasks(numWriteTasks, ProcessAsync);
 		}
 
 		/// <summary>
@@ -185,7 +215,7 @@ namespace EpicGames.Horde.Storage
 		/// <param name="cancellationToken">Cancellation token for the operation</param>
 		public async Task ProcessAsync(CancellationToken cancellationToken)
 		{
-			await foreach (OutputChunk[] chunks in _source.ReadAllAsync(cancellationToken))
+			await foreach (OutputChunk[] chunks in _channel.Reader.ReadAllAsync(cancellationToken))
 			{
 				try
 				{

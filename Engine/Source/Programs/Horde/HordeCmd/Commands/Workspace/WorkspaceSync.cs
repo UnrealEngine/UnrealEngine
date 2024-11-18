@@ -129,10 +129,11 @@ namespace Horde.Commands.Workspace
 			}
 
 			Stopwatch timer = Stopwatch.StartNew();
-			logger.LogInformation("Syncing into layer '{LayerId}'...", LayerId);
 
 			logger.LogInformation("Refreshing metadata...");
 			await workspace.RefreshAsync(cancellationToken);
+
+			logger.LogInformation("Syncing into layer '{LayerId}'...", LayerId);
 
 			DirectoryNode contents = await handle.ReadBlobAsync<DirectoryNode>();
 			await workspace.SyncAsync(LayerId, mountPath, contents, cancellationToken);

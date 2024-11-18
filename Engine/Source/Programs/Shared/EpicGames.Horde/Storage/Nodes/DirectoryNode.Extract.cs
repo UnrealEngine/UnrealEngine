@@ -255,20 +255,20 @@ namespace EpicGames.Horde.Storage.Nodes
 
 			await using (AsyncPipeline pipeline = new AsyncPipeline(cancellationToken))
 			{
-				using BatchChunkReader chunkReader = new BatchChunkReader();
+				using BatchOutputWriter outputWriter = new BatchOutputWriter(logger);
+				outputWriter.VerifyOutput = options.VerifyOutput;
+				outputWriter.VerboseOutput = options.VerboseOutput;
+
+				using BatchChunkReader chunkReader = new BatchChunkReader(outputWriter.RequestWriter);
 				chunkReader.VerifyHashes = options.VerifyOutput;
 
 				Channel<ChunkReadRequest> blobRequests = Channel.CreateBounded<ChunkReadRequest>(new BoundedChannelOptions(chunkReader.MinQueueLength * 2));
 				_ = pipeline.AddTask(ctx => FindOutputChunksRootAsync(directoryInfo, directoryNode, blobRequests.Writer, options, logger, ctx));
 
 				Task[] readTasks = chunkReader.AddToPipeline(pipeline, numReadTasks, numDecodeTasks, blobRequests.Reader);
-				_ = Task.WhenAll(readTasks).ContinueWith(_ => chunkReader.TryComplete(), TaskScheduler.Default);
+				_ = Task.WhenAll(readTasks).ContinueWith(_ => outputWriter.RequestWriter.TryComplete(), TaskScheduler.Default);
 
-				BatchOutputWriter outputWriter = new BatchOutputWriter(chunkReader.ResponseReader, logger);
-				outputWriter.VerifyOutput = options.VerifyOutput;
-				outputWriter.VerboseOutput = options.VerboseOutput;
-
-				Task[] writeTasks = pipeline.AddTasks(numWriteTasks, ctx => outputWriter.ProcessAsync(ctx));
+				Task[] writeTasks = outputWriter.AddToPipeline(pipeline, numWriteTasks);
 
 				if (options.Progress != null)
 				{

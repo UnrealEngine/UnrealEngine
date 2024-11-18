@@ -21,41 +21,19 @@ namespace EpicGames.Horde.Storage
 	/// </summary>
 	class BatchChunkReader : BatchBlobReader<ChunkReadRequest>, IDisposable
 	{
-		readonly Channel<OutputChunk[]> _channel;
-
 		/// <summary>
 		/// Maximum number of exports to write in a single request
 		/// </summary>
 		public int MaxBatchSize { get; } = 20;
 
-		/// <summary>
-		/// Reader for output chunks
-		/// </summary>
-		public ChannelReader<OutputChunk[]> ResponseReader => _channel.Reader;
+		readonly ChannelWriter<OutputChunk[]> _writer;
 
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public BatchChunkReader()
+		public BatchChunkReader(ChannelWriter<OutputChunk[]> writer)
 		{
-			_channel = Channel.CreateBounded<OutputChunk[]>(new BoundedChannelOptions(128));
-		}
-
-		/// <inheritdoc/>
-		protected override void Dispose(bool disposing)
-		{
-			base.Dispose(disposing);
-
-			if (disposing)
-			{
-				while (_channel.Reader.TryRead(out OutputChunk[]? array))
-				{
-					foreach (OutputChunk chunk in array)
-					{
-						chunk.Dispose();
-					}
-				}
-			}
+			_writer = writer;
 		}
 
 		/// <inheritdoc/>
@@ -73,14 +51,8 @@ namespace EpicGames.Horde.Storage
 					batch.Add(chunk);
 				}
 
-				await _channel.Writer.WriteAsync(batch.ToArray(), cancellationToken);
+				await _writer.WriteAsync(batch.ToArray(), cancellationToken);
 			}
 		}
-
-		/// <summary>
-		/// Marks the chunk stream as complete
-		/// </summary>
-		public void TryComplete()
-			=> _channel.Writer.TryComplete();
 	}
 }
