@@ -5194,7 +5194,7 @@ bool UEngine::Exec( UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar )
 	}
 #endif
 
-#if WITH_PROFILEGPU
+#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
 	else if( FParse::Command(&Cmd,TEXT("PROFILEGPU")) )
 	{
 		return HandleProfileGPUCommand( Cmd, Ar );
@@ -6132,7 +6132,7 @@ bool UEngine::HandleDumpShaderCompileStatsCommand(const TCHAR* Cmd, FOutputDevic
 
 bool UEngine::HandleProfileCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
-#if WITH_PROFILEGPU
+#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
 	if ( FParse::Command(&Cmd,TEXT("GPU")) )
 	{
 		if (!FApp::CanEverRender())
@@ -6162,7 +6162,7 @@ bool UEngine::HandleProfileCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
-#if WITH_PROFILEGPU
+#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
 bool UEngine::HandleProfileGPUCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 {
 	if (!FApp::CanEverRender())
@@ -6198,7 +6198,7 @@ bool UEngine::HandleProfileGPUCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 	return true;
 }
 
-#endif // WITH_PROFILEGPU
+#endif // WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
 
 #if WITH_DUMPGPU
 

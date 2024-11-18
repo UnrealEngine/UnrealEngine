@@ -44,21 +44,26 @@ extern RHI_API void RHISetGPUStatTotals(bool bCsvStatsEnabled, double TotalMs)
 #endif // HAS_GPU_STATS
 }
 
-static TAutoConsoleVariable<int> CVarGPUCsvStatsEnabled(
-	TEXT("r.GPUCsvStatsEnabled"),
-	0,
-	TEXT("Enables or disables GPU stat recording to CSVs"));
-
 #define LOCTEXT_NAMESPACE "GpuProfiler"
 
-static TAutoConsoleVariable<FString> GProfileGPUPatternCVar(
-	TEXT("r.ProfileGPU.Pattern"),
-	TEXT("*"),
-	TEXT("Allows to filter the entries when using ProfileGPU, the pattern match is case sensitive.\n")
-	TEXT("'*' can be used in the end to get all entries starting with the string.\n")
-	TEXT("    '*' without any leading characters disables the pattern matching and uses a time threshold instead (default).\n")
-	TEXT("'?' allows to ignore one character.\n")
-	TEXT("e.g. AmbientOcclusionSetup, AmbientOcclusion*, Ambient???lusion*, *"),
+enum class EGPUProfileSortMode
+{
+	Chronological,
+	TimeElapsed,
+	NumPrims,
+	NumVerts,
+
+	Max
+};
+
+static TAutoConsoleVariable<int32> GCVarProfileGPU_Sort(
+	TEXT("r.ProfileGPU.Sort"),
+	0,
+	TEXT("Sorts the TTY Dump independently at each level of the tree in various modes.\n")
+	TEXT("0 : Chronological\n")
+	TEXT("1 : By time elapsed\n")
+	TEXT("2 : By number of prims\n")
+	TEXT("3 : By number of verts\n"),
 	ECVF_Default);
 
 static TAutoConsoleVariable<FString> GCVarProfileGPU_Root(
@@ -79,16 +84,33 @@ static TAutoConsoleVariable<bool> GCVarProfileGPU_UnicodeOutput(
 	TEXT("When enabled, the output results will be formatted in a unicode table."),
 	ECVF_Default);
 
-static TAutoConsoleVariable<int32> GProfileShowEventHistogram(
-	TEXT("r.ProfileGPU.ShowEventHistogram"),
-	0,
-	TEXT("Whether the event histogram should be shown."),
-	ECVF_Default);
-
 static TAutoConsoleVariable<bool> GCVarProfileGPU_ShowLeafEvents(
 	TEXT("r.ProfileGPU.ShowLeafEvents"),
 	true,
 	TEXT("Allows profileGPU to display event-only leaf nodes with no draws associated."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int> CVarGPUCsvStatsEnabled(
+	TEXT("r.GPUCsvStatsEnabled"),
+	0,
+	TEXT("Enables or disables GPU stat recording to CSVs"));
+
+#if (RHI_NEW_GPU_PROFILER == 0)
+
+static TAutoConsoleVariable<FString> GProfileGPUPatternCVar(
+	TEXT("r.ProfileGPU.Pattern"),
+	TEXT("*"),
+	TEXT("Allows to filter the entries when using ProfileGPU, the pattern match is case sensitive.\n")
+	TEXT("'*' can be used in the end to get all entries starting with the string.\n")
+	TEXT("    '*' without any leading characters disables the pattern matching and uses a time threshold instead (default).\n")
+	TEXT("'?' allows to ignore one character.\n")
+	TEXT("e.g. AmbientOcclusionSetup, AmbientOcclusion*, Ambient???lusion*, *"),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> GProfileShowEventHistogram(
+	TEXT("r.ProfileGPU.ShowEventHistogram"),
+	0,
+	TEXT("Whether the event histogram should be shown."),
 	ECVF_Default);
 
 RHI_API TAutoConsoleVariable<int32> GProfileGPUTransitions(
@@ -112,6 +134,26 @@ static TAutoConsoleVariable<FString> GProfileAssetSummaryCallOuts(
 	TEXT("r.ProfileGPU.PrintAssetSummary must be true to enable this feature"),
 	ECVF_Default);
 
+static TAutoConsoleVariable<int32> GSaveScreenshotAfterProfilingGPUCVar(
+	TEXT("r.ProfileGPU.Screenshot"),
+	1,
+	TEXT("Whether a screenshot should be taken when profiling the GPU. 0:off, 1:on (default)"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<int32> GShowProfilerAfterProfilingGPUCVar(
+	TEXT("r.ProfileGPU.ShowUI"),
+	1,
+	TEXT("Whether the user interface profiler should be displayed after profiling the GPU.\n")
+	TEXT("The results will always go to the log/console\n")
+	TEXT("0:off, 1:on (default)"),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<float> GGPUHitchThresholdCVar(
+	TEXT("RHI.GPUHitchThreshold"),
+	100.0f,
+	TEXT("Threshold for detecting hitches on the GPU (in milliseconds).")
+);
+
 static TAutoConsoleVariable<int32> CVarGPUCrashDataCollectionEnable(
 	TEXT("r.gpucrash.collectionenable"),
 	1,
@@ -124,26 +166,23 @@ static TAutoConsoleVariable<int32> CVarGPUCrashDataDepth(
 	TEXT("Limits the amount of marker scope depth we record for GPU crash debugging to the given scope depth."),
 	ECVF_RenderThreadSafe);
 
-enum class EGPUProfileSortMode
+namespace RHIConfig
 {
-	EChronological,
-	ETimeElapsed,
-	ENumPrims,
-	ENumVerts,
-	EMax
-};
+	bool ShouldSaveScreenshotAfterProfilingGPU()
+	{
+		return GSaveScreenshotAfterProfilingGPUCVar.GetValueOnAnyThread() != 0;
+	}
 
-static TAutoConsoleVariable<int32> GProfileGPUSort(
-	TEXT("r.ProfileGPU.Sort"),	
-	0,
-	TEXT("Sorts the TTY Dump independently at each level of the tree in various modes.\n")
-	TEXT("0 : Chronological\n")
-	TEXT("1 : By time elapsed\n")
-	TEXT("2 : By number of prims\n")
-	TEXT("3 : By number of verts\n"),
-	ECVF_Default);
+	bool ShouldShowProfilerAfterProfilingGPU()
+	{
+		return GShowProfilerAfterProfilingGPUCVar.GetValueOnAnyThread() != 0;
+	}
 
-#if (RHI_NEW_GPU_PROFILER == 0)
+	float GetGPUHitchThreshold()
+	{
+		return GGPUHitchThresholdCVar.GetValueOnAnyThread() * 0.001f;
+	}
+}
 
 /** Recursively generates a histogram of nodes and stores their timing in TimingResult. */
 static void GatherStatsEventNode(FGPUProfilerEventNode* Node, int32 Depth, TMap<FString, FGPUProfilerEventNodeStats>& EventHistogram)
@@ -386,19 +425,19 @@ static void DumpStatsEventNode(FGPUProfilerEventNode* Node, float RootResult, in
 			{
 				switch (SortMode)
 				{
-					case EGPUProfileSortMode::ENumPrims:
+					case EGPUProfileSortMode::NumPrims:
 						return B->NumTotalPrimitives < A->NumTotalPrimitives;
-					case EGPUProfileSortMode::ENumVerts:
+					case EGPUProfileSortMode::NumVerts:
 						return B->NumTotalVertices < A->NumTotalVertices;
-					case EGPUProfileSortMode::ETimeElapsed:
+					case EGPUProfileSortMode::TimeElapsed:
 					default:
 						return B->TimingResult < A->TimingResult;
 				}
 			}
 		};
 
-		EGPUProfileSortMode SortMode = (EGPUProfileSortMode)FMath::Clamp(GProfileGPUSort.GetValueOnRenderThread(), 0, ((int32)EGPUProfileSortMode::EMax - 1));
-		if (SortMode != EGPUProfileSortMode::EChronological)
+		EGPUProfileSortMode SortMode = (EGPUProfileSortMode)FMath::Clamp(GCVarProfileGPU_Sort.GetValueOnRenderThread(), 0, ((int32)EGPUProfileSortMode::Max - 1));
+		if (SortMode != EGPUProfileSortMode::Chronological)
 		{
 			Node->Children.Sort(FCompareGPUProfileNode(SortMode));
 		}
@@ -716,6 +755,8 @@ bool FGPUTiming::GAreGlobalsInitialized = false;
 
 namespace UE::RHI::GPUProfiler
 {
+	TLockFreePointerListUnordered<void, PLATFORM_CACHE_LINE_SIZE> FEventStream::FChunk::MemoryPool;
+
 	static TArray<FEventSink*>& GetSinks()
 	{
 		static TArray<FEventSink*> Sinks;
@@ -1377,6 +1418,7 @@ namespace UE::RHI::GPUProfiler
 
 	} GGPUProfilerSink_StatSystem;
 
+#if WITH_PROFILEGPU
 	struct FGPUProfilerSink_ProfileGPU final : public FEventSink
 	{
 		struct FNode
@@ -1724,12 +1766,12 @@ namespace UE::RHI::GPUProfiler
 
 	void FGPUProfilerSink_ProfileGPU::FQueueState::LogTree(uint32 FrameNumber)
 	{
-		EGPUProfileSortMode SortMode = (EGPUProfileSortMode)FMath::Clamp(GProfileGPUSort.GetValueOnAnyThread(), 0, ((int32)EGPUProfileSortMode::EMax - 1));
+		EGPUProfileSortMode SortMode = (EGPUProfileSortMode)FMath::Clamp(GCVarProfileGPU_Sort.GetValueOnAnyThread(), 0, ((int32)EGPUProfileSortMode::Max - 1));
 		FWildcardString RootWildcard(GCVarProfileGPU_Root.GetValueOnAnyThread());
 		const bool bShowEmptyNodes = GCVarProfileGPU_ShowLeafEvents.GetValueOnAnyThread();
 		const double PercentThreshold = FMath::Clamp(GCVarProfileGPU_ThresholdPercent.GetValueOnAnyThread(), 0.0f, 100.0f);
 
-		if (SortMode != EGPUProfileSortMode::EChronological)
+		if (SortMode != EGPUProfileSortMode::Chronological)
 		{
 			for (FNode* Node = State.First; Node; Node = Node->Next)
 			{
@@ -1738,9 +1780,9 @@ namespace UE::RHI::GPUProfiler
 					switch (SortMode)
 					{
 					default:
-					case EGPUProfileSortMode::ETimeElapsed: return B.Inclusive.BusyCycles    < A.Inclusive.BusyCycles;
-					case EGPUProfileSortMode::ENumPrims   : return B.Inclusive.NumPrimitives < A.Inclusive.NumPrimitives;
-					case EGPUProfileSortMode::ENumVerts   : return B.Inclusive.NumVertices   < A.Inclusive.NumVertices;
+					case EGPUProfileSortMode::TimeElapsed: return B.Inclusive.BusyCycles    < A.Inclusive.BusyCycles;
+					case EGPUProfileSortMode::NumPrims   : return B.Inclusive.NumPrimitives < A.Inclusive.NumPrimitives;
+					case EGPUProfileSortMode::NumVerts   : return B.Inclusive.NumVertices   < A.Inclusive.NumVertices;
 					}
 				});
 			}
@@ -2278,15 +2320,14 @@ namespace UE::RHI::GPUProfiler
 		}
 	}
 
-	static FAutoConsoleCommand ProfileGPUNew(
-		TEXT("ProfileGPUNew"),
-		TEXT(""),
+	static FAutoConsoleCommand GCommand_ProfileGPU(
+		TEXT("ProfileGPU"),
+		TEXT("Captures statistics about a frame of GPU work and prints the results to the log."),
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			GGPUProfilerSink_ProfileGPU.ProfileNextFrame();
 		}));
-
-	TLockFreePointerListUnordered<void, PLATFORM_CACHE_LINE_SIZE> FEventStream::FChunk::MemoryPool;
+#endif // WITH_PROFILEGPU
 }
 
 #endif // RHI_NEW_GPU_PROFILER

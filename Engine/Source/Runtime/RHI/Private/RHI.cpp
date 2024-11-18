@@ -1088,23 +1088,6 @@ static_assert((int32)ERHIZBuffer::FarPlane == 0 || (int32)ERHIZBuffer::FarPlane 
 /**
  * RHI configuration settings.
  */
-static TAutoConsoleVariable<int32> GSaveScreenshotAfterProfilingGPUCVar(
-	TEXT("r.ProfileGPU.Screenshot"),
-	1,
-	TEXT("Whether a screenshot should be taken when profiling the GPU. 0:off, 1:on (default)"),
-	ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<int32> GShowProfilerAfterProfilingGPUCVar(
-	TEXT("r.ProfileGPU.ShowUI"),
-	1,
-	TEXT("Whether the user interface profiler should be displayed after profiling the GPU.\n")
-	TEXT("The results will always go to the log/console\n")
-	TEXT("0:off, 1:on (default)"),
-	ECVF_RenderThreadSafe);
-static TAutoConsoleVariable<float> GGPUHitchThresholdCVar(
-	TEXT("RHI.GPUHitchThreshold"),
-	100.0f,
-	TEXT("Threshold for detecting hitches on the GPU (in milliseconds).")
-	);
 static TAutoConsoleVariable<int32> GCVarRHIRenderPass(
 	TEXT("r.RHIRenderPasses"),
 	0,
@@ -1235,24 +1218,6 @@ ERHIBindlessConfiguration RHIGetRuntimeBindlessResourcesConfiguration(EShaderPla
 ERHIBindlessConfiguration RHIGetRuntimeBindlessSamplersConfiguration(EShaderPlatform Platform)
 {
 	return DetermineBindlessConfiguration(Platform, TEXT("BindlessSamplers"), GRHIBindlessSamplerConfiguration);
-}
-
-namespace RHIConfig
-{
-	bool ShouldSaveScreenshotAfterProfilingGPU()
-	{
-		return GSaveScreenshotAfterProfilingGPUCVar.GetValueOnAnyThread() != 0;
-	}
-
-	bool ShouldShowProfilerAfterProfilingGPU()
-	{
-		return GShowProfilerAfterProfilingGPUCVar.GetValueOnAnyThread() != 0;
-	}
-
-	float GetGPUHitchThreshold()
-	{
-		return GGPUHitchThresholdCVar.GetValueOnAnyThread() * 0.001f;
-	}
 }
 
 // By default, read only states and UAV states are allowed to participate in state merging.

@@ -2891,7 +2891,7 @@ public:
 
 	FORCEINLINE_DEBUGGABLE void BeginTransitions(TArrayView<const FRHITransition*> Transitions)
 	{
-#if WITH_PROFILEGPU
+#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
 		extern RHI_API TAutoConsoleVariable<int32> GProfileGPUTransitions;
 		RHI_BREADCRUMB_EVENT_CONDITIONAL(*this, GProfileGPUTransitions.GetValueOnAnyThread() != 0, "RHIBeginTransitions");
 #endif
@@ -2930,7 +2930,7 @@ public:
 
 	FORCEINLINE_DEBUGGABLE void EndTransitions(TArrayView<const FRHITransition*> Transitions)
 	{
-#if WITH_PROFILEGPU
+#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
 		extern RHI_API TAutoConsoleVariable<int32> GProfileGPUTransitions;
 		RHI_BREADCRUMB_EVENT_CONDITIONAL(*this, GProfileGPUTransitions.GetValueOnAnyThread() != 0, "RHIEndTransitions");
 #endif

@@ -2336,7 +2336,7 @@ public:
 	ENGINE_API bool HandleDumpParticleMemCommand( const TCHAR* Cmd, FOutputDevice& Ar );
 #endif
 
-#if WITH_PROFILEGPU
+#if WITH_PROFILEGPU && (RHI_NEW_GPU_PROFILER == 0)
 	ENGINE_API bool HandleProfileGPUCommand( const TCHAR* Cmd, FOutputDevice& Ar );	
 #endif
 
