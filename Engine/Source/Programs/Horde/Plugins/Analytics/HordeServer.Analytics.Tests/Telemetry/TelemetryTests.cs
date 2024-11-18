@@ -442,5 +442,132 @@ namespace HordeServer.Analytics.Tests.Telemetry
 				}
 			}
 		}
+
+		[TestMethod]
+		public async Task TopAndBottomAsync()
+		{
+			// TopN
+			{
+				Clock.UtcNow = new DateTime(2023, 6, 8, 4, 30, 0, DateTimeKind.Utc);
+
+				MetricConfig metricConfig = new MetricConfig();
+				metricConfig.Id = new MetricId("test-metric-1");
+				metricConfig.Function = AggregationFunction.Sum;
+				metricConfig.Interval = TimeSpan.FromHours(1.0);
+				metricConfig.Property = JsonPath.Parse("$.Payload.foo");
+				metricConfig.GroupBy = "$.Payload.group";
+				metricConfig.TopN = 3;
+
+				TelemetryStoreConfig telemetryStoreConfig = new TelemetryStoreConfig();
+				telemetryStoreConfig.Id = TelemetryStoreId.Default;
+				telemetryStoreConfig.Metrics.Add(metricConfig);
+
+				AnalyticsConfig analyticsConfig = new AnalyticsConfig();
+				analyticsConfig.Stores.Add(telemetryStoreConfig);
+
+				GlobalConfig globalConfig = new GlobalConfig();
+				globalConfig.Plugins.AddAnalyticsTestConfig(analyticsConfig);
+				SetConfig(globalConfig);
+
+				MetricTelemetrySink sink = ServiceProvider.GetRequiredService<MetricTelemetrySink>();
+				IMetricCollection collection = ServiceProvider.GetRequiredService<IMetricCollection>();
+
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 1, group = "first" }));
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 2, group = "first" }));
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 10, group = "first" }));
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 4, group = "second" }));
+				await sink.FlushAsync(CancellationToken.None);
+				await collection.FlushAsync(CancellationToken.None);
+				
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 5, group = "third" }));
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 6, group = "fourth" }));
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 7, group = "fifth" }));
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 8, group = "sixth" }));
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 9 }));
+				
+				await sink.FlushAsync(CancellationToken.None);
+				await collection.FlushAsync(CancellationToken.None);
+
+				List<IMetric> metrics = await collection.FindAsync(telemetryStoreConfig.Id, [metricConfig.Id]);
+				metrics = metrics.OrderBy(x => x.Group).ToList();
+				Assert.AreEqual(3, metrics.Count);
+
+				Assert.AreEqual("", metrics[0].Group);
+				Assert.AreEqual(1, metrics[0].Count);
+				Assert.AreEqual(9, metrics[0].Value);
+
+				Assert.AreEqual("first", metrics[1].Group);
+				Assert.AreEqual(3, metrics[1].Count);
+				Assert.AreEqual(13, metrics[1].Value);
+
+				Assert.AreEqual("sixth", metrics[2].Group);
+				Assert.AreEqual(1, metrics[2].Count);
+				Assert.AreEqual(8, metrics[2].Value);
+			}
+
+			// BottomN
+			{
+				Clock.UtcNow = new DateTime(2023, 6, 8, 4, 30, 0, DateTimeKind.Utc);
+
+				MetricConfig metricConfig = new MetricConfig();
+				metricConfig.Id = new MetricId("test-metric-1");
+				metricConfig.Function = AggregationFunction.Sum;
+				metricConfig.Interval = TimeSpan.FromHours(1.0);
+				metricConfig.Property = JsonPath.Parse("$.Payload.foo");
+				metricConfig.GroupBy = "$.Payload.group";
+				metricConfig.BottomN = 3;
+
+				TelemetryStoreConfig telemetryStoreConfig = new TelemetryStoreConfig();
+				telemetryStoreConfig.Id = TelemetryStoreId.Default;
+				telemetryStoreConfig.Metrics.Add(metricConfig);
+
+				AnalyticsConfig analyticsConfig = new AnalyticsConfig();
+				analyticsConfig.Stores.Add(telemetryStoreConfig);
+
+				GlobalConfig globalConfig = new GlobalConfig();
+				globalConfig.Plugins.AddAnalyticsTestConfig(analyticsConfig);
+				SetConfig(globalConfig);
+
+				MetricTelemetrySink sink = ServiceProvider.GetRequiredService<MetricTelemetrySink>();
+				IMetricCollection collection = ServiceProvider.GetRequiredService<IMetricCollection>();
+
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 1, group = "first" }));
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 2, group = "first" }));
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 10, group = "first" }));
+
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 4, group = "second" }));
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 5, group = "third" }));
+				
+				await sink.FlushAsync(CancellationToken.None);
+				await collection.FlushAsync(CancellationToken.None);
+
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 5, group = "fourth" }));
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 1, group = "fourth" }));
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 7, group = "fifth" }));
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 8, group = "sixth" }));
+				sink.SendEvent(TelemetryStoreId.Default, new TelemetryEvent(s_metadata, new { foo = 9 }));
+				
+				await sink.FlushAsync(CancellationToken.None);
+				await collection.FlushAsync(CancellationToken.None);
+
+				List<IMetric> metrics = await collection.FindAsync(telemetryStoreConfig.Id, [metricConfig.Id]);
+				metrics = metrics.OrderBy(x => x.Group).ToList();
+				Assert.AreEqual(3, metrics.Count);
+
+				Assert.AreEqual("fourth", metrics[0].Group);
+				Assert.AreEqual(2, metrics[0].Count);
+				Assert.AreEqual(6, metrics[0].Value);
+
+				Assert.AreEqual("second", metrics[1].Group);
+				Assert.AreEqual(1, metrics[1].Count);
+				Assert.AreEqual(4, metrics[1].Value);
+
+				Assert.AreEqual("third", metrics[2].Group);
+				Assert.AreEqual(1, metrics[2].Count);
+				Assert.AreEqual(5, metrics[2].Value);
+			}
+
+		}
+
 	}
 }

@@ -115,6 +115,16 @@ namespace HordeServer.Telemetry.Metrics
 		public int Percentile { get; set; } = 95;
 
 		/// <summary>
+		/// 
+		/// </summary>
+		public int TopN { get; set; } = 0;
+
+		/// <summary>
+		/// 
+		/// </summary>
+		public int BottomN { get; set; } = 0;
+
+		/// <summary>
 		/// Interval for each metric. Supports times such as "2d", "1h", "1h30m", "20s".
 		/// </summary>
 		[JsonConverter(typeof(IntervalJsonConverter))]

@@ -247,6 +247,8 @@ namespace HordeServer.Telemetry.Metrics
 				_queuedSamples = new Dictionary<SampleKey, List<double>>();
 			}
 
+			Dictionary<SampleKey, MetricConfig> tbConstraint = new Dictionary<SampleKey, MetricConfig>();
+
 			// Add the samples to the database
 			try
 			{
@@ -256,6 +258,11 @@ namespace HordeServer.Telemetry.Metrics
 					if (_analyticsConfig.CurrentValue.TryGetTelemetryStore(sampleKey.Store, out TelemetryStoreConfig? telemetryStoreConfig) && telemetryStoreConfig.TryGetMetric(sampleKey.Metric, out metricConfig))
 					{
 						await CombineValuesAsync(sampleKey.Store, metricConfig, sampleKey.Group, sampleKey.Time, sampleValues, cancellationToken);
+
+						if (metricConfig.TopN > 0 || metricConfig.BottomN > 0)
+						{
+							tbConstraint.Add(sampleKey, metricConfig);
+						}
 					}
 				}
 			}
@@ -269,6 +276,48 @@ namespace HordeServer.Telemetry.Metrics
 					}
 				}
 				throw;
+			}
+
+			// Constrain to TopN or BottomN
+			HashSet<ObjectId> removeIds = new HashSet<ObjectId>();			
+			if (tbConstraint.Count > 0)
+			{
+				foreach ((SampleKey sampleKey, MetricConfig metricConfig) in tbConstraint)
+				{
+					FilterDefinition < MetricDocument > filter = FilterDefinition<MetricDocument>.Empty;
+					filter &= Builders<MetricDocument>.Filter.Eq(x => x.TelemetryStoreId, sampleKey.Store);
+					filter &= Builders<MetricDocument>.Filter.Eq(x => x.Time, sampleKey.Time);
+					filter &= Builders<MetricDocument>.Filter.Eq(x => x.MetricId, sampleKey.Metric);
+
+					List<MetricDocument> results = await _metrics.Find(filter).SortByDescending(x => x.Value).ToListAsync(cancellationToken);
+
+					if (results.Count <= metricConfig.TopN && results.Count <= metricConfig.BottomN)
+					{
+						continue;
+					}
+
+					if (metricConfig.TopN > 0)
+					{
+						for (int i = metricConfig.TopN; i < results.Count; i++)
+						{
+							removeIds.Add(results[i].Id);
+						}
+					}
+					else
+					{
+						for (int i = 0; i < results.Count - metricConfig.BottomN; i++)
+						{
+							removeIds.Add(results[i].Id);
+						}
+					}
+				}			
+			}
+
+			if (removeIds.Count > 0)
+			{
+				FilterDefinition<MetricDocument> filter = FilterDefinition<MetricDocument>.Empty;
+				filter &= Builders<MetricDocument>.Filter.In(x => x.Id, removeIds);
+				await _metrics.DeleteManyAsync(filter, cancellationToken);
 			}
 		}
 
