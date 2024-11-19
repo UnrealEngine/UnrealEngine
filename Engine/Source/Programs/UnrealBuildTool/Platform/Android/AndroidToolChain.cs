@@ -548,6 +548,27 @@ namespace UnrealBuildTool
 		}
 
 		/// <inheritdoc/>
+		protected override void GetCompileArguments_Architecture(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
+		{
+			base.GetCompileArguments_Architecture(CompileEnvironment, Arguments);
+
+			if (CompileEnvironment.Architecture == UnrealArch.Arm64)
+			{
+				Arguments.Add(ToolchainParamsArm64);
+				Arguments.Add("-D__arm64__");            // for some reason this isn't defined and needed for PhysX
+				Arguments.Add("-DPLATFORM_ANDROID_ARM64=1");
+				Arguments.Add("-march=armv8-a");
+			}
+			else if (CompileEnvironment.Architecture == UnrealArch.X64)
+			{
+				Arguments.Add(ToolchainParamsx64);
+				Arguments.Add("-DPLATFORM_ANDROID_X64=1");
+				Arguments.Add("-fno-omit-frame-pointer");
+				Arguments.Add("-march=atom");
+			}
+		}
+
+		/// <inheritdoc/>
 		protected override void GetCompileArguments_Debugging(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
 			base.GetCompileArguments_Debugging(CompileEnvironment, Arguments);
@@ -656,7 +677,6 @@ namespace UnrealBuildTool
 			Arguments.Add(GetRTTIFlag(CompileEnvironment));
 			Arguments.Add("-no-canonical-prefixes");
 			Arguments.Add("-fno-PIE");
-			Arguments.Add("-funwind-tables");           // Just generates any needed static data, affects no code
 			Arguments.Add("-fPIC");                     // Generates position-independent code (PIC) suitable for use in a shared library
 			Arguments.Add("-fno-strict-aliasing");      // Prevents unwanted or invalid optimizations that could produce incorrect code
 			Arguments.Add("-fno-short-enums");          // Do not allocate to an enum type only as many bytes as it needs for the declared range of possible values
@@ -664,22 +684,6 @@ namespace UnrealBuildTool
 			Arguments.Add("-D_FORTIFY_SOURCE=2");       // FORTIFY default
 			Arguments.Add($"-DPLATFORM_USED_NDK_VERSION_INTEGER={NDKApiLevel64Int}");       // NDK version
 			Arguments.Add("-DPLATFORM_64BITS=1");       // NDK version
-
-			if (CompileEnvironment.Architecture == UnrealArch.Arm64)
-			{
-				Arguments.Add(ToolchainParamsArm64);
-				Arguments.Add("-D__arm64__");            // for some reason this isn't defined and needed for PhysX
-				Arguments.Add("-DPLATFORM_ANDROID_ARM64=1");
-				Arguments.Add("-march=armv8-a");
-				Arguments.Add("-fsigned-char");             // Treat chars as signed //@todo android: any concerns about ABI compatibility with libs here?
-			}
-			else if (CompileEnvironment.Architecture == UnrealArch.X64)
-			{
-				Arguments.Add(ToolchainParamsx64);
-				Arguments.Add("-fno-omit-frame-pointer");
-				Arguments.Add("-march=atom");
-				Arguments.Add("-DPLATFORM_ANDROID_X64=1");
-			}
 		}
 
 		/// <inheritdoc/>
