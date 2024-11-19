@@ -50,32 +50,47 @@ namespace UE::NNERuntimeIREE::CPU::Private
 		}
 	}
 
-	FString GetModelDataIdentifier(const FString& RuntimeName, const FGuid& Guid, const FString& FileIdString, const FString& PlatformName, const FString& Architecture)
+	FString GetModelDataIdentifier(const FString& RuntimeName, const FGuid& Guid, int32 Version, const FString& FileIdString, const FString& PlatformName, const FString& Architecture)
 	{
-		return RuntimeName + "-" + Guid.ToString(EGuidFormats::Digits) + "-" + FString::FromInt(UNNERuntimeIREECpu::Version) + "-" + FileIdString + "-" + PlatformName + (!Architecture.IsEmpty() ? ("-" + Architecture) : "");
+		return RuntimeName + "-" + Guid.ToString(EGuidFormats::Digits) + "-" + FString::FromInt(Version) + "-" + FileIdString + "-" + PlatformName + (!Architecture.IsEmpty() ? ("-" + Architecture) : "");
 	}
 
-	FString GetIntermediateModelDirPath(const FString& PlatformName, const FString& ModelName)
+	FString GuidToString(const FGuid& Guid)
 	{
-		return FPaths::Combine("Intermediate", "Build", GetBinariesSubdirectory(PlatformName), UE_PLUGIN_NAME, ModelName);
+		return Guid.ToString(EGuidFormats::Digits).ToLower();
 	}
 
-	FString GetStagedModelDirPath(const FString& PlatformName)
+	FString GetRuntimeIdAndVersionString(const FGuid& RuntimeGuid, int32 Version)
 	{
-		return FPaths::Combine("Binaries", GetBinariesSubdirectory(PlatformName), UE_PLUGIN_NAME);
+		return GuidToString(RuntimeGuid) + "-" + FString::FromInt(Version);
 	}
 
-	FString GetPackagedModelDirPath(const FString& PlatformName)
+	FString GetModelDataDirectoryName(const FString& RuntimeIdAndVersionString, const FString& FileIdString)
 	{
-		return GetStagedModelDirPath(PlatformName);
+		return RuntimeIdAndVersionString + "_" + FileIdString;
 	}
 
-	FString GetSharedLibDirPath(const FString& PlatformName, const FString& ModelName)
+	FString GetIntermediateModelDirPath(const FString& PlatformName, const FString& RuntimeName, const FString& ModelName)
+	{
+		return FPaths::Combine("Intermediate", "Build", GetBinariesSubdirectory(PlatformName), UE_PLUGIN_NAME, RuntimeName, ModelName);
+	}
+
+	FString GetStagedModelDirPath(const FString& PlatformName, const FString& RuntimeName)
+	{
+		return FPaths::Combine("Binaries", GetBinariesSubdirectory(PlatformName), UE_PLUGIN_NAME, RuntimeName);
+	}
+
+	FString GetPackagedModelDirPath(const FString& PlatformName, const FString& RuntimeName)
+	{
+		return GetStagedModelDirPath(PlatformName, RuntimeName);
+	}
+
+	FString GetSharedLibDirPath(const FString& PlatformName, const FString& RuntimeName, const FString& ModelName)
 	{
 #if WITH_EDITOR
-	return GetIntermediateModelDirPath(PlatformName, ModelName);
+	return GetIntermediateModelDirPath(PlatformName, RuntimeName, ModelName);
 #else
-	return GetPackagedModelDirPath(PlatformName);
+	return GetPackagedModelDirPath(PlatformName, RuntimeName);
 #endif // WITH_EDITOR
 	}
 } // UE::NNERuntimeIREE::CPU::Private
@@ -120,8 +135,8 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREECpu::CreateModelData(const 
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
 	const FString FileIdString = FileId.ToString(EGuidFormats::Digits).ToLower();
-	const FString IntermediateDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetIntermediateModelDirPath(TargetPlatformName, FileIdString)));
-	const FString SharedLibraryDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetSharedLibDirPath(TargetPlatformName, FileIdString)));
+	const FString IntermediateDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetIntermediateModelDirPath(TargetPlatformName, GetRuntimeName(), FileIdString)));
+	const FString SharedLibraryDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetSharedLibDirPath(TargetPlatformName, GetRuntimeName(), FileIdString)));
 
 	FString IREEModelDataFilePath = FPaths::Combine(IntermediateDirFullPath, FileIdString) + ".ireemodeldata";
 
@@ -210,7 +225,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREECpu::CreateModelData(const 
 	}
 
 	// Copy files for staging
-	FString StagingDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetPackagedModelDirPath(TargetPlatformName)));
+	FString StagingDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetPackagedModelDirPath(TargetPlatformName, GetRuntimeName())));
 	for (int32 i = 0; i < CompilerResult.ArchitectureInfos.Num(); i++)
 	{
 		SCOPED_NAMED_EVENT_TEXT("Copy", FColor::Magenta);
@@ -239,7 +254,7 @@ FString UNNERuntimeIREECpu::GetModelDataIdentifier(const FString& FileType, TCon
 {
 	// Leave architecture blank as there is only one model data for all architectures of a given platform, only the vmfb and shared lib are different
 	FString PlatformName = UE::NNERuntimeIREE::CPU::Private::GetTargetPlatformName(TargetPlatform);
-	return UE::NNERuntimeIREE::CPU::Private::GetModelDataIdentifier(GetRuntimeName(), UNNERuntimeIREECpu::GUID, FileId.ToString(EGuidFormats::Digits), PlatformName, "");
+	return UE::NNERuntimeIREE::CPU::Private::GetModelDataIdentifier(GetRuntimeName(), UNNERuntimeIREECpu::GUID, UNNERuntimeIREECpu::Version, FileId.ToString(EGuidFormats::Digits), PlatformName, "");
 }
 
 UNNERuntimeIREECpu::ECanCreateModelCPUStatus UNNERuntimeIREECpu::CanCreateModelCPU(const TObjectPtr<UNNEModelData> ModelData) const
@@ -332,7 +347,7 @@ TSharedPtr<UE::NNE::IModelCPU> UNNERuntimeIREECpu::CreateModelCPU(const TObjectP
 	const FNNERuntimeIREEArchitectureInfoCPU& ArchitectureInfo = CompilerResult.ArchitectureInfos[ArchitectureIndex];
 
 	const FString FileIdString = IREEModelData->FileId.ToString(EGuidFormats::Digits).ToLower();
-	const FString SharedLibraryDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetSharedLibDirPath(UGameplayStatics::GetPlatformName(), FileIdString)));
+	const FString SharedLibraryDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetSharedLibDirPath(UGameplayStatics::GetPlatformName(), GetRuntimeName(), FileIdString)));
 	const FString SharedLibrarySubDirFullPath = FPaths::Combine(SharedLibraryDirFullPath, ArchitectureInfo.RelativeDirPath);
 
 	TSharedPtr<UE::NNE::IModelCPU> Model = UE::NNERuntimeIREE::CPU::FModel::Make(SharedLibrarySubDirFullPath, ArchitectureInfo.SharedLibraryFileName, ArchitectureInfo.VmfbFileName, ArchitectureInfo.SharedLibraryEntryPointName, *ModuleMetaData);
@@ -373,7 +388,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREEGpu::CreateModelData(const 
 FString UNNERuntimeIREEGpu::GetModelDataIdentifier(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const
 {
 	FString PlatformName = UE::NNERuntimeIREE::CPU::Private::GetTargetPlatformName(TargetPlatform);
-	return UE::NNERuntimeIREE::CPU::Private::GetModelDataIdentifier(GetRuntimeName(), GetGUID(), FileId.ToString(EGuidFormats::Digits), PlatformName, "");
+	return UE::NNERuntimeIREE::CPU::Private::GetModelDataIdentifier(GetRuntimeName(), GetGUID(), UNNERuntimeIREEGpu::GetVersion(), FileId.ToString(EGuidFormats::Digits), PlatformName, "");
 }
 
 UNNERuntimeIREEGpu::ECanCreateModelGPUStatus UNNERuntimeIREEGpu::CanCreateModelGPU(const TObjectPtr<UNNEModelData> ModelData) const
@@ -506,13 +521,140 @@ UNNERuntimeIREERdg::ECanCreateModelDataStatus UNNERuntimeIREERdg::CanCreateModel
 
 TSharedPtr<UE::NNE::FSharedModelData> UNNERuntimeIREERdg::CreateModelData(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform)
 {
+	SCOPED_NAMED_EVENT_TEXT("UNNERuntimeIREERdg::CreateModelData", FColor::Magenta);
+
+#if WITH_EDITOR
+	using namespace UE::NNERuntimeIREE::CPU::Private;
+
+	const FString TargetPlatformName = GetTargetPlatformName(TargetPlatform);
+	if (CanCreateModelData(FileType, FileData, AdditionalFileData, FileId, TargetPlatform) != ECanCreateModelDataStatus::Ok)
+	{
+		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREERdg cannot create the model data with id %s (Filetype: %s) for platform %s"), *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType, *TargetPlatformName);
+		return TSharedPtr<UE::NNE::FSharedModelData>();
+	}
+
+	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
+
+	const FString FileIdString = FileId.ToString(EGuidFormats::Digits).ToLower();
+	const FString IntermediateDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetIntermediateModelDirPath(TargetPlatformName, GetRuntimeName(), FileIdString)));
+	const FString SharedLibraryDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetSharedLibDirPath(TargetPlatformName, GetRuntimeName(), FileIdString)));
+
+	FString IREEModelDataFilePath = FPaths::Combine(IntermediateDirFullPath, FileIdString) + ".ireemodeldata";
+
+	TArray64<uint8> ResultData;
+	TWeakObjectPtr<UNNERuntimeIREEModelData> IREEModelData = NewObject<UNNERuntimeIREEModelData>();
+	FNNERuntimeIREECompilerResultCPU CompilerResult{};
+
+	bool bNeedCompileMlir = true;
+	if (PlatformFile.FileExists(*IREEModelDataFilePath))
+	{
+		SCOPED_NAMED_EVENT_TEXT("Validate", FColor::Magenta);
+
+		FFileHelper::LoadFileToArray(ResultData, *IREEModelDataFilePath);
+		
+		{
+			FMemoryReaderView Reader(ResultData, /*bIsPersitent =*/ true);
+			IREEModelData->Serialize(Reader);
+		}
+
+		check(FileIdString.Equals(IREEModelData->FileId.ToString(EGuidFormats::Digits).ToLower()));
+
+		{
+			FMemoryReaderView Reader(IREEModelData->CompilerResult, /*bIsPersitent =*/ true);
+			FNNERuntimeIREECompilerResultCPU::StaticStruct()->SerializeBin(Reader, &CompilerResult);
+		}
+
+		bNeedCompileMlir = false;
+		for (int32 i = 0; i < CompilerResult.ArchitectureInfos.Num(); i++)
+		{
+			const FNNERuntimeIREEArchitectureInfoCPU& Info = CompilerResult.ArchitectureInfos[i];
+			const FString SharedLibrarySubDirFullPath = FPaths::Combine(SharedLibraryDirFullPath, Info.RelativeDirPath);
+
+			// const FString SharedLibraryFilePath = FPaths::Combine(SharedLibrarySubDirFullPath, Info.SharedLibraryFileName);
+			const FString VmfbFilePath = FPaths::Combine(SharedLibrarySubDirFullPath, Info.VmfbFileName);
+
+			// bNeedCompileMlir |= !PlatformFile.FileExists(*SharedLibraryFilePath);
+			bNeedCompileMlir |= !PlatformFile.FileExists(*VmfbFilePath);
+		}
+	}
+	
+	if (bNeedCompileMlir)
+	{
+		SCOPED_NAMED_EVENT_TEXT("Compile", FColor::Magenta);
+
+		PlatformFile.DeleteDirectoryRecursively(*IntermediateDirFullPath);
+		PlatformFile.CreateDirectoryTree(*IntermediateDirFullPath);
+
+		TUniquePtr<UE::NNERuntimeIREE::CPU::FCompiler> Compiler = UE::NNERuntimeIREE::CPU::FCompiler::Make(TargetPlatformName);
+		if (!Compiler.IsValid())
+		{
+			UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREERdg failed to create a compiler to compile for platform %s"), *TargetPlatformName);
+			return TSharedPtr<UE::NNE::FSharedModelData>();
+		}
+
+		TWeakObjectPtr<UNNERuntimeIREEModuleMetaData> CompilerModuleMetaData = NewObject<UNNERuntimeIREEModuleMetaData>();
+
+		if (!Compiler->CompileMlirRDG(FileData, FileIdString, IntermediateDirFullPath, CompilerResult, *CompilerModuleMetaData))
+		{
+			UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREERdg failed to compile model %s"), *FileIdString);
+			return TSharedPtr<UE::NNE::FSharedModelData>();
+		}
+
+		IREEModelData->GUID = UNNERuntimeIREERdg::GUID;
+		IREEModelData->Version = UNNERuntimeIREERdg::Version;
+		IREEModelData->FileId = FileId;
+		if (AdditionalFileData.Contains("IREEModuleMetaData"))
+		{
+			IREEModelData->ModuleMetaData = AdditionalFileData["IREEModuleMetaData"];
+		}
+		if (IREEModelData->ModuleMetaData.IsEmpty())
+		{
+			FMemoryWriter64 Writer(IREEModelData->ModuleMetaData, /*bIsPersitent =*/ true);
+			CompilerModuleMetaData->Serialize(Writer);
+		}
+		{
+			FMemoryWriter64 Writer(IREEModelData->CompilerResult, /*bIsPersitent =*/ true);
+			FNNERuntimeIREECompilerResultCPU::StaticStruct()->SerializeBin(Writer, &CompilerResult);
+		}
+
+		{
+			FMemoryWriter64 Writer(ResultData, /*bIsPersitent =*/ true);
+			IREEModelData->Serialize(Writer);
+		}
+
+		FFileHelper::SaveArrayToFile(ResultData, *IREEModelDataFilePath);
+	}
+
+	// Copy files for staging
+	FString StagingDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetPackagedModelDirPath(TargetPlatformName, GetRuntimeName())));
+	for (int32 i = 0; i < CompilerResult.ArchitectureInfos.Num(); i++)
+	{
+		SCOPED_NAMED_EVENT_TEXT("Copy", FColor::Magenta);
+
+		const FNNERuntimeIREEArchitectureInfoCPU& Info = CompilerResult.ArchitectureInfos[i];
+		const FString SharedLibrarySubDirFullPath = FPaths::Combine(SharedLibraryDirFullPath, Info.RelativeDirPath);
+		const FString StagingSubDirFullPath = FPaths::Combine(StagingDirFullPath, Info.Architecture);
+		
+		// const FString SharedLibraryFilePathSrc = FPaths::Combine(SharedLibrarySubDirFullPath, Info.SharedLibraryFileName);
+		const FString VmfbFilePathSrc = FPaths::Combine(SharedLibrarySubDirFullPath, Info.VmfbFileName);
+
+		// const FString SharedLibraryFilePathDest = FPaths::Combine(StagingSubDirFullPath, Info.SharedLibraryFileName);
+		const FString VmfbFilePathDest = FPaths::Combine(StagingSubDirFullPath, Info.VmfbFileName);
+
+		// IFileManager::Get().Copy(*SharedLibraryFilePathDest, *SharedLibraryFilePathSrc, bNeedCompileMlir);
+		IFileManager::Get().Copy(*VmfbFilePathDest, *VmfbFilePathSrc, bNeedCompileMlir);
+	}
+
+	return MakeShared<UE::NNE::FSharedModelData>(MakeSharedBufferFromArray(MoveTemp(ResultData)), 0);
+#else
 	return TSharedPtr<UE::NNE::FSharedModelData>();
+#endif // WITH_EDITOR
 }
 
 FString UNNERuntimeIREERdg::GetModelDataIdentifier(const FString& FileType, TConstArrayView64<uint8> FileData, const TMap<FString, TConstArrayView64<uint8>>& AdditionalFileData, const FGuid& FileId, const ITargetPlatform* TargetPlatform) const
 {
 	FString PlatformName = UE::NNERuntimeIREE::CPU::Private::GetTargetPlatformName(TargetPlatform);
-	return UE::NNERuntimeIREE::CPU::Private::GetModelDataIdentifier(GetRuntimeName(), UNNERuntimeIREERdg::GUID, FileId.ToString(EGuidFormats::Digits), PlatformName, "");
+	return UE::NNERuntimeIREE::CPU::Private::GetModelDataIdentifier(GetRuntimeName(), UNNERuntimeIREERdg::GUID, UNNERuntimeIREERdg::Version, FileId.ToString(EGuidFormats::Digits), PlatformName, "");
 }
 
 UNNERuntimeIREERdg::ECanCreateModelRDGStatus UNNERuntimeIREERdg::CanCreateModelRDG(const TObjectPtr<UNNEModelData> ModelData) const
@@ -543,23 +685,90 @@ TSharedPtr<UE::NNE::IModelRDG> UNNERuntimeIREERdg::CreateModelRDG(const TObjectP
 {
 	check(ModelData != nullptr);
 
+	using namespace UE::NNERuntimeIREE::CPU::Private;
+
 	if (CanCreateModelRDG(ModelData) != ECanCreateModelRDGStatus::Ok)
 	{
 		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREERdg cannot create a model from the model data with id %s"), *ModelData->GetFileId().ToString(EGuidFormats::Digits));
 		return TSharedPtr<UE::NNE::IModelRDG>();
 	}
 
-	check(ModelData->GetModelData(GetRuntimeName()).IsValid());
+	FString CurrentArchitecture = "";
+#if PLATFORM_CPU_X86_FAMILY
+	CurrentArchitecture = "x86_64";
+#elif PLATFORM_CPU_ARM_FAMILY
+	CurrentArchitecture = "arm64";
+#endif
 
-	UE::NNE::IModelRDG* IModel = nullptr;
-	TConstArrayView<uint8> SharedDataView = ModelData->GetModelData(GetRuntimeName())->GetView();
+	TSharedPtr<UE::NNE::FSharedModelData> SharedData = ModelData->GetModelData(GetRuntimeName());
+	check(SharedData.IsValid());
 
-	return TSharedPtr<UE::NNE::IModelRDG>(IModel);
+	TConstArrayView<uint8> SharedDataView = SharedData->GetView();
+
+	TWeakObjectPtr<UNNERuntimeIREEModelData> IREEModelData = NewObject<UNNERuntimeIREEModelData>();
+	{
+		FMemoryReaderView Reader(SharedDataView, /*bIsPersitent =*/ true);
+		IREEModelData->Serialize(Reader);
+	}
+
+	if (IREEModelData->ModuleMetaData.IsEmpty())
+	{
+		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREERdg failed to find any module meta data, please reimport the original model"));
+		return {};
+	}
+
+	TWeakObjectPtr<UNNERuntimeIREEModuleMetaData> ModuleMetaData = NewObject<UNNERuntimeIREEModuleMetaData>();
+	{
+		FMemoryReaderView Reader(IREEModelData->ModuleMetaData, /*bIsPersitent =*/ true);
+		ModuleMetaData->Serialize(Reader);
+	}
+
+	if (ModuleMetaData->FunctionMetaData.IsEmpty())
+	{
+		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREERdg failed to parse the module meta data, please reimport the original model"));
+		return {};
+	}
+
+	FNNERuntimeIREECompilerResultCPU CompilerResult{};
+	{
+		FMemoryReaderView Reader(IREEModelData->CompilerResult, /*bIsPersitent =*/ true);
+		FNNERuntimeIREECompilerResultCPU::StaticStruct()->SerializeBin(Reader, &CompilerResult);
+	}
+
+	int32 ArchitectureIndex = -1;
+	for (int32 i = 0; i < CompilerResult.ArchitectureInfos.Num(); i++)
+	{
+		if ((CompilerResult.ArchitectureInfos[i].Architecture.IsEmpty() && ArchitectureIndex < 0) || CompilerResult.ArchitectureInfos[i].Architecture.Equals(CurrentArchitecture))
+		{
+			ArchitectureIndex = i;
+		}
+	}
+
+	if (ArchitectureIndex < 0)
+	{
+		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREERdg failed to find a matching architecture for \'%s\'"), *CurrentArchitecture);
+		return {};
+	}
+
+	const FNNERuntimeIREEArchitectureInfoCPU& ArchitectureInfo = CompilerResult.ArchitectureInfos[ArchitectureIndex];
+
+	const FString FileIdString = IREEModelData->FileId.ToString(EGuidFormats::Digits).ToLower();
+	const FString SharedLibraryDirFullPath = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), GetSharedLibDirPath(UGameplayStatics::GetPlatformName(), GetRuntimeName(), FileIdString)));
+	const FString SharedLibrarySubDirFullPath = FPaths::Combine(SharedLibraryDirFullPath, ArchitectureInfo.RelativeDirPath);
+
+	TSharedPtr<UE::NNE::IModelRDG> Model = UE::NNERuntimeIREE::RDG::FModel::Make(SharedLibrarySubDirFullPath, ArchitectureInfo.VmfbFileName, *ModuleMetaData);
+	if (!Model.IsValid())
+	{
+		UE_LOG(LogNNERuntimeIREE, Warning, TEXT("UNNERuntimeIREERdg could not initialize the model created from model data with id %s"), *FileIdString);
+		return {};
+	}
+
+	return Model;
 }
 
 bool UNNERuntimeIREERdg::IsAvailable() const
 {
-	return false;
+	return WITH_NNE_RUNTIME_IREE_RDG;
 }
 
 #endif // WITH_NNE_RUNTIME_IREE

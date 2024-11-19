@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 using UnrealBuildTool;
 
 public class NNERuntimeIREE : ModuleRules
@@ -16,8 +17,11 @@ public class NNERuntimeIREE : ModuleRules
 				"CoreUObject",
 				"Engine",
 				"IREE",
+				"IREEDriverRDG",
 				"NNE",
-				"Projects"
+				"Projects",
+				"RenderCore",
+				"RHI"
 			}
 		);
 
@@ -47,5 +51,8 @@ public class NNERuntimeIREE : ModuleRules
 			PublicDefinitions.Add("WITH_NNE_RUNTIME_IREE");
 			PrivateDefinitions.Add("NNE_RUNTIME_IREE_USE_COMBINED_LIB_PATH");
 		}
+
+		// Disable NNERuntimeIREERDG until development is progressed and runtime is functional
+		PublicDefinitions.Add("WITH_NNE_RUNTIME_IREE_RDG=false");
 	}
 }

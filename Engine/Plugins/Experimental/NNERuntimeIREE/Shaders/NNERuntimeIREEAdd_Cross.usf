@@ -1,0 +1,30 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "/Engine/Public/Platform.ush"
+
+RWByteAddressBuffer _resource_var_0_0_ : register(u0);
+RWByteAddressBuffer _resource_var_0_1_ : register(u1);
+RWByteAddressBuffer _resource_var_0_2_ : register(u2);
+
+static uint3 gl_LocalInvocationID;
+struct SPIRV_Cross_Input
+{
+    uint3 gl_LocalInvocationID : SV_GroupThreadID;
+};
+
+void comp_main()
+{
+    for (uint _24 = gl_LocalInvocationID.x; int(_24) < int(4u); )
+    {
+        _resource_var_0_2_.Store(_24 * 4 + 0, asuint(asfloat(_resource_var_0_0_.Load(_24 * 4 + 0)) + 2.0* asfloat(_resource_var_0_1_.Load(_24 * 4 + 0))));
+        _24 += 64u;
+        continue;
+    }
+}
+
+[numthreads(64, 1, 1)]
+void main(SPIRV_Cross_Input stage_input)
+{
+    gl_LocalInvocationID = stage_input.gl_LocalInvocationID;
+    comp_main();
+}

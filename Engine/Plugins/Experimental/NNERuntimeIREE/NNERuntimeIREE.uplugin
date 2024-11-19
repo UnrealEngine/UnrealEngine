@@ -16,6 +16,11 @@
 	"Installed": false,
 	"Modules": [
 		{
+			"Name": "IREEDriverRDG",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "NNERuntimeIREE",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
@@ -24,6 +29,11 @@
 			"Name": "NNERuntimeIREEEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "IREEDriverRDGShaders",
+			"Type": "Runtime",
+			"LoadingPhase": "PostConfigInit"
 		}
 	]
 }

@@ -1,0 +1,41 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#ifdef WITH_IREE_DRIVER_RDG
+
+#include "HAL/Platform.h"
+
+#if PLATFORM_MICROSOFT
+#include "Microsoft/AllowMicrosoftPlatformTypes.h"
+#include "Microsoft/AllowMicrosoftPlatformAtomics.h"
+#endif // PLATFORM_MICROSOFT
+THIRD_PARTY_INCLUDES_START
+#include "iree/hal/api.h"
+THIRD_PARTY_INCLUDES_END
+#if PLATFORM_MICROSOFT
+#include "Microsoft/HideMicrosoftPlatformAtomics.h"
+#include "Microsoft/HideMicrosoftPlatformTypes.h"
+#endif // PLATFORM_MICROSOFT
+
+#include "RenderGraphFwd.h"
+namespace UE::IREE::HAL::RDG
+{
+
+IREEDRIVERRDG_API iree_status_t DeviceCreate(iree_allocator_t HostAllocator, iree_hal_device_t** OutDevice);
+
+IREEDRIVERRDG_API iree_status_t BufferWrap(iree_allocator_t HostAllocator, iree_hal_allocator_t* DeviceAllocator, FRDGBuffer* InBuffer, iree_hal_buffer_t** OutBuffer);
+
+IREEDRIVERRDG_API FRDGBufferRef BufferHandle(iree_hal_buffer_t* Buffer);
+
+IREEDRIVERRDG_API FRDGBuilder* BufferBuilder(iree_hal_buffer_t* Buffer);
+
+
+
+IREEDRIVERRDG_API void DeviceAllocatorSetGraphBuilder(iree_hal_allocator_t* DeviceAllocator, FRDGBuilder& GraphBuilder);
+IREEDRIVERRDG_API FRDGBuilder& DeviceAllocatorGetGraphBuilder(iree_hal_allocator_t* DeviceAllocator);
+IREEDRIVERRDG_API void DeviceAllocatorResetGraphBuilder(iree_hal_allocator_t* DeviceAllocator);
+
+} // UE::IREE
+
+#endif // WITH_IREE_DRIVER_RDG
