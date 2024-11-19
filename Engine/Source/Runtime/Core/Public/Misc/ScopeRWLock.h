@@ -5,8 +5,6 @@
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "HAL/CriticalSection.h"
-#include "AutoRTFM/AutoRTFM.h"
-#include "Templates/Function.h"
 
 namespace UE
 {
@@ -97,14 +95,12 @@ public:
 	UE_NODISCARD_CTOR explicit FReadScopeLock(FRWLock& InLock)
 		: Lock(InLock)
 	{
-		UE_AUTORTFM_OPEN{ Lock.ReadLock(); };
-		AutoRTFM::PushOnAbortHandler(this, [this](){ this->Lock.ReadUnlock(); });
+		Lock.ReadLock();
 	}
 
 	~FReadScopeLock()
 	{
-		UE_AUTORTFM_OPEN{ Lock.ReadUnlock(); };
-		AutoRTFM::PopOnAbortHandler(this);
+		Lock.ReadUnlock();
 	}
 
 private:

@@ -14,6 +14,7 @@
 #include "Misc/Guid.h"
 #include "Misc/LazySingleton.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Modules/VisualizerDebuggingState.h"
 #include "Memory/LinearAllocator.h"
 
@@ -86,7 +87,7 @@ public:
 		// Read-only
 		int32 NumElementsOnRead = 0;
 		{
-			FReadScopeLock ScopeLock(DataRW);
+			UE::TReadScopeLock ScopeLock(DataRW);
 
 			if (const FString* FoundString = LegacyTCHARState.Find(InIndex))
 			{
@@ -98,7 +99,7 @@ public:
 
 		// Write
 		{
-			FWriteScopeLock ScopeLock(DataRW);
+			UE::TWriteScopeLock ScopeLock(DataRW);
 
 			if (LegacyTCHARState.Num() > NumElementsOnRead)
 			{
@@ -136,7 +137,7 @@ public:
 	{
 		check(InIndex != INDEX_NONE);
 
-		FReadScopeLock ScopeLock(DataRW);
+		UE::TReadScopeLock ScopeLock(DataRW);
 
 		const FKeyData& KeyData = KeyDataAllocations.Get(InIndex);
 		if (KeyData.IsStringView())
@@ -153,7 +154,7 @@ public:
 	{
 		check(InIndex != INDEX_NONE);
 
-		FReadScopeLock ScopeLock(DataRW);
+		UE::TReadScopeLock ScopeLock(DataRW);
 
 		const FKeyData& KeyData = KeyDataAllocations.Get(InIndex);
 		if (KeyData.IsStringView())
@@ -170,7 +171,7 @@ public:
 	{
 		check(InIndex != INDEX_NONE);
 
-		FReadScopeLock ScopeLock(DataRW);
+		UE::TReadScopeLock ScopeLock(DataRW);
 
 		const FKeyData& KeyData = KeyDataAllocations.Get(InIndex);
 		return KeyData.StrHash;
@@ -308,7 +309,7 @@ private:
 		// Read-only
 		int32 NumElementsOnRead = 0;
 		{
-			FReadScopeLock ScopeLock(DataRW);
+			UE::TReadScopeLock ScopeLock(DataRW);
 
 			if (int32 FoundIndex = KeyDataAllocations.Find(KeyData);
 				FoundIndex != INDEX_NONE)
@@ -321,7 +322,7 @@ private:
 
 		// Write
 		{
-			FWriteScopeLock ScopeLock(DataRW);
+			UE::TWriteScopeLock ScopeLock(DataRW);
 
 			if (KeyDataAllocations.Num() > NumElementsOnRead)
 			{
@@ -474,7 +475,7 @@ private:
 		}
 	};
 
-	mutable FRWLock DataRW;
+	mutable FTransactionallySafeRWLock DataRW;
 	FKeyDataAllocator KeyDataAllocations;
 
 	// Sparse TCHAR state; built on-demand by anything still using the deprecated FTextKey::GetChars function
