@@ -1150,7 +1150,7 @@ void UPixelStreaming2PluginSettings::PostInitProperties()
 				FString ConsoleString;
 				if (FParse::Value(FCommandLine::Get(), *ConsoleVariableToCommandArgValue(CVarString), ConsoleString))
 				{
-					SetCVarFromPropertyAndValue(IConsoleManager::Get().FindConsoleVariable(*CVarString), Property, CVarString, ConsoleString);
+					IConsoleManager::Get().FindConsoleVariable(*CVarString)->Set(*ConsoleString, ECVF_SetByCommandline);
 				}
 				else
 				{
