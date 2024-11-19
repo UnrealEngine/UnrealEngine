@@ -46,6 +46,9 @@ UClass* CreateInstanceDataObjectClass(const FPropertyPathNameTree* PropertyTree,
 /** Copy whether each property was set by serialization from one IDO to another. */
 void CopyPropertyValueSerializedData(const FFieldVariant& OldField, void* OldDataPtr, const FFieldVariant& NewField, void* NewDataPtr);
 
+/** Returns the IDO for the object if it has one, otherwise returns the object. */
+UE_API UObject* ResolveInstanceDataObject(UObject* Object);
+
 } // UE
 
 #undef UE_API

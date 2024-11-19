@@ -5,6 +5,8 @@
 #include "UObject/UnrealType.h"
 #include "UObject/WeakFieldPtr.h"
 
+namespace UE { class FPropertyPathName; }
+
 struct FPropertyInfo
 {
 public:
@@ -201,6 +203,9 @@ public:
 
 		return Result;
 	}
+
+	/** Converts this to an array of property path names that are split between objects in the path. */
+	PROPERTYEDITOR_API TArray< UE::FPropertyPathName > ToPropertyPathName() const;
 
 private:
 

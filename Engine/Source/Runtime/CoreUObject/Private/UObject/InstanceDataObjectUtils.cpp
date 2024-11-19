@@ -295,7 +295,7 @@ namespace UE
 		}
 
 		// Property bag placeholder objects are always enabled for IDO support
-		if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(InObject))
+		if (FPropertyBagRepository::IsPropertyBagPlaceholderObject(InObject))
 		{
 			return true;
 		}
@@ -1010,6 +1010,12 @@ namespace UE
 				}
 			}
 		}
+	}
+
+	UObject* ResolveInstanceDataObject(UObject* Object)
+	{
+		UObject* InstanceDataObject = FPropertyBagRepository::Get().FindInstanceDataObject(Object);
+		return InstanceDataObject ? InstanceDataObject : Object;
 	}
 
 } // UE
