@@ -577,16 +577,6 @@ void FVulkanCommandListContext::RHISetGraphicsPipelineState(FRHIGraphicsPipeline
 void FVulkanCommandListContext::RHISetComputePipelineState(FRHIComputePipelineState* ComputePipelineState)
 {
 	FVulkanCommandBuffer* CmdBuffer = GetActiveCmdBuffer();
-	if (CmdBuffer->IsInsideRenderPass())
-	{
-		if (GVulkanSubmitAfterEveryEndRenderPass)
-		{
-			SubmitActiveCmdBuffer();
-			PrepareForNewActiveCommandBuffer();
-			CmdBuffer = GetActiveCmdBuffer();
-		}
-	}
-
 	if (CmdBuffer->CurrentDescriptorPoolSetContainer == nullptr)
 	{
 		CmdBuffer->CurrentDescriptorPoolSetContainer = &Device.GetDescriptorPoolsManager().AcquirePoolSetContainer();

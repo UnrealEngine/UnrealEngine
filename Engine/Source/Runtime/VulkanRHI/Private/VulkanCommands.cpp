@@ -17,23 +17,6 @@
 #include "RHICoreShader.h"
 #include "RHIUniformBufferUtilities.h"
 
-static TAutoConsoleVariable<int32> GCVarSubmitOnDispatch(
-	TEXT("r.Vulkan.SubmitOnDispatch"),
-	0,
-	TEXT("0 to not do anything special on dispatch(default)\n")\
-	TEXT("1 to submit the cmd buffer after each dispatch"),
-	ECVF_RenderThreadSafe
-);
-
-int32 GVulkanSubmitAfterEveryEndRenderPass = 0;
-static FAutoConsoleVariableRef CVarVulkanSubmitAfterEveryEndRenderPass(
-	TEXT("r.Vulkan.SubmitAfterEveryEndRenderPass"),
-	GVulkanSubmitAfterEveryEndRenderPass,
-	TEXT("Forces a submit after every end render pass.\n")
-	TEXT(" 0: Don't(default)\n")
-	TEXT(" 1: Enable submitting"),
-	ECVF_Default
-);
 
 // make sure what the hardware expects matches what we give it for indirect arguments
 static_assert(sizeof(FRHIDrawIndirectParameters) == sizeof(VkDrawIndirectCommand), "FRHIDrawIndirectParameters size is wrong.");
@@ -306,11 +289,6 @@ void FVulkanCommandListContext::RHIDispatchComputeShader(uint32 ThreadGroupCount
 
 	VulkanRHI::vkCmdDispatch(CommandBufferHandle, ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ);
 
-	if (GCVarSubmitOnDispatch.GetValueOnRenderThread())
-	{
-		InternalSubmitActiveCmdBuffer();
-	}
-
 	if (FVulkanPlatform::RegisterGPUWork() && IsImmediate())
 	{
 		RegisterGPUDispatch(FIntVector(ThreadGroupCountX, ThreadGroupCountY, ThreadGroupCountZ));	
@@ -332,11 +310,6 @@ void FVulkanCommandListContext::RHIDispatchIndirectComputeShader(FRHIBuffer* Arg
 	PendingComputeState->PrepareForDispatch(CommandBuffer);
 
 	VulkanRHI::vkCmdDispatchIndirect(CommandBufferHandle, ArgumentBuffer->GetHandle(), ArgumentBuffer->GetOffset() + ArgumentOffset);
-
-	if (GCVarSubmitOnDispatch.GetValueOnRenderThread())
-	{
-		InternalSubmitActiveCmdBuffer();
-	}
 
 	if (FVulkanPlatform::RegisterGPUWork()/* && IsImmediate()*/)
 	{

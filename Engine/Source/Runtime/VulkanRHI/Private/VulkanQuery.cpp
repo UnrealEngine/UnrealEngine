@@ -534,9 +534,6 @@ bool FVulkanDynamicRHI::RHIGetRenderQueryResult(FRHIRenderQuery* QueryRHI, uint6
 					if (bWaitForStart)
 					{
 						RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-
-						// Need to submit the open command lists.
-						Device->SubmitCommandsAndFlushGPU();
 					}
 
 					// CPU wait for query results to be ready.

@@ -37,15 +37,6 @@ static FAutoConsoleVariableRef CVarVulkanRayTracingAllowDeferredOperation(
 	ECVF_ReadOnly
 );
 
-static int32 GVulkanSubmitOnTraceRays = 0;
-static FAutoConsoleVariableRef GCVarSubmitOnTraceRays(
-	TEXT("r.Vulkan.SubmitOnTraceRays"),
-	GVulkanSubmitOnTraceRays,
-	TEXT("0 to not do anything special on trace rays (default)\n")\
-	TEXT("1 to submit the cmd buffer after each trace rays"),
-	ECVF_ReadOnly
-);
-
 static int32 GVulkanRayTracingMaxShaderGroupStride = 4096;
 static FAutoConsoleVariableRef GCVarVulkanRayTracingMaxShaderGroupStride(
 	TEXT("r.Vulkan.RayTracing.MaxShaderGroupStride"),
@@ -853,9 +844,6 @@ void BuildAccelerationStructure(
 	// Acceleration structure build barrier is used here to ensure that the acceleration structure build is complete before any rays are traced
 	AddAccelerationStructureBuildBarrier(CmdBuffer->GetHandle());
 
-	CommandContext.SubmitActiveCmdBuffer();
-	CommandContext.PrepareForNewActiveCommandBuffer();
-
 	Scene.bBuilt = true;
 }
 
@@ -1329,9 +1317,6 @@ void FVulkanCommandListContext::RHIBuildAccelerationStructures(const TArrayView<
 	// for acceleration structures, but we need to ensure that all commands
 	// are complete before BLAS is used again on the GPU.
 	AddAccelerationStructureBuildBarrier(CmdBuffer->GetHandle());
-
-	SubmitActiveCmdBuffer();
-	PrepareForNewActiveCommandBuffer();
 
 	for (const FRayTracingGeometryBuildParams& P : Params)
 	{
@@ -1929,9 +1914,6 @@ void FVulkanRayTracingCompactionRequestHandler::Update(FVulkanCommandListContext
 		);
 
 		QueryPool->EndBatch(CmdBuffer);
-
-		InCommandContext.SubmitActiveCmdBuffer();
-		InCommandContext.PrepareForNewActiveCommandBuffer();
 	}
 }
 
@@ -2165,11 +2147,6 @@ void FVulkanCommandListContext::RHIRayTraceDispatch(
 		InWidth, InHeight, 1);
 
 	PostDispatch.Execute(CmdBuffer);
-
-	if (GVulkanSubmitOnTraceRays)
-	{
-		InternalSubmitActiveCmdBuffer();
-	}
 }
 
 void FVulkanCommandListContext::RHIRayTraceDispatchIndirect(
@@ -2205,11 +2182,6 @@ void FVulkanCommandListContext::RHIRayTraceDispatchIndirect(
 		IndirectDeviceAddress);
 
 	PostDispatch.Execute(CmdBuffer);
-
-	if (GVulkanSubmitOnTraceRays)
-	{
-		InternalSubmitActiveCmdBuffer();
-	}
 }
 
 

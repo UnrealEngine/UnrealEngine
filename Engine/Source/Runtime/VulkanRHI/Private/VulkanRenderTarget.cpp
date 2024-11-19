@@ -267,9 +267,7 @@ void FVulkanDynamicRHI::RHIMapStagingSurface(FRHITexture* TextureRHI, FRHIGPUFen
 	if (FenceRHI && !FenceRHI->Poll())
 	{
 		FRHICommandListImmediate& RHICmdList = FRHICommandListImmediate::Get();
-
 		RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
-		Device->SubmitCommandsAndFlushGPU();
 
 		// SubmitCommandsAndFlushGPU might update fence state if it was tied to a previously submitted command buffer.
 		// Its state will have been updated from Submitted to NeedReset, and would assert in WaitForCmdBuffer (which is not needed in such a case)
@@ -557,18 +555,8 @@ bool FVulkanCommandListContext::IsSwapchainImage(FRHITexture* InTexture) const
 
 void FVulkanCommandListContext::RHIBeginRenderPass(const FRHIRenderPassInfo& InInfo, const TCHAR* InName)
 {
+	SafePointSubmit();
 	FVulkanCommandBuffer* CmdBuffer = GetActiveCmdBuffer();
-
-	if (GVulkanSubmitAfterEveryEndRenderPass)
-	{
-		SubmitActiveCmdBuffer();
-		PrepareForNewActiveCommandBuffer();
-		CmdBuffer = GetActiveCmdBuffer();
-	}
-	else if (SafePointSubmit())
-	{
-		CmdBuffer = GetActiveCmdBuffer();
-	}
 
 	RenderPassInfo = InInfo;
 

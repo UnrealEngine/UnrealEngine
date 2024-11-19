@@ -906,7 +906,6 @@ inline bool ValidateShadingRateDataType()
 	return false;
 }
 
-extern int32 GVulkanSubmitAfterEveryEndRenderPass;
 extern int32 GWaitForIdleOnSubmit;
 
 #if VULKAN_HAS_DEBUGGING_ENABLED
