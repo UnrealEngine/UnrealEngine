@@ -1912,6 +1912,17 @@ public:
 	*/
 	static CORE_API void PreInitializePlatformPlugins();
 
+	/**
+	 * Finds the Staged Plugin ConfigCache if it exists from a PluginName
+	 *   Returns a pointer to the cache if it exists, a nullptr if not
+	 */
+	CORE_API const TSet<FString>* GetStagedPluginConfigCache(FName PluginName) const;
+
+	/**
+	 * Returns the staged global config cache
+	 */
+	CORE_API const TSet<FString>* GetStagedGlobalConfigCache() const;
+
 private:
 #if WITH_EDITOR
 	/** We only auto-initialize other platform configs in the editor to not slow down programs like ShaderCOmpileWorker */

@@ -246,7 +246,7 @@ void UGameplayTagsManager::LoadGameplayTagTables(bool bAllowAsyncLoad)
 	}
 }
 
-void UGameplayTagsManager::AddTagIniSearchPath(const FString& RootDir)
+void UGameplayTagsManager::AddTagIniSearchPath(const FString& RootDir, const TSet<FString>* PluginConfigsCache)
 {
 	SCOPE_SECONDS_ACCUMULATOR(STAT_GameplayTags_AddTagIniSearchPath);
 
@@ -262,21 +262,37 @@ void UGameplayTagsManager::AddTagIniSearchPath(const FString& RootDir)
 		PathInfo->Reset();
 		
 		// Read all tags from the ini
-		TArray<FString> FilesInDirectory;
-		IFileManager::Get().FindFilesRecursive(FilesInDirectory, *RootDir, TEXT("*.ini"), true, false);
-
-		if (FilesInDirectory.Num() > 0)
+		// Use slower path and check the filesystem if our PluginConfigsCache is null
+		if (PluginConfigsCache == nullptr)
 		{
-			FilesInDirectory.Sort();
+			TArray<FString> FilesInDirectory;
+			IFileManager::Get().FindFilesRecursive(FilesInDirectory, *RootDir, TEXT("*.ini"), true, false);
 
-			for (const FString& IniFilePath : FilesInDirectory)
+			if (FilesInDirectory.Num() > 0)
 			{
-				const FName TagSource = FName(*FPaths::GetCleanFilename(IniFilePath));
-				PathInfo->SourcesInPath.Add(TagSource);
-				PathInfo->TagIniList.Add(FConfigCacheIni::NormalizeConfigIniPath(IniFilePath));
+				FilesInDirectory.Sort();
+
+				for (const FString& IniFilePath : FilesInDirectory)
+				{
+					const FName TagSource = FName(*FPaths::GetCleanFilename(IniFilePath));
+					PathInfo->SourcesInPath.Add(TagSource);
+					PathInfo->TagIniList.Add(FConfigCacheIni::NormalizeConfigIniPath(IniFilePath));
+				}
 			}
 		}
-		
+		else
+		{
+			for (const FString& IniFilePath : *PluginConfigsCache)
+			{
+				// Only grab ini files that part of the root dir we are looking for
+				if (IniFilePath.StartsWith(RootDir))
+				{
+					const FName TagSource = FName(*FPaths::GetCleanFilename(IniFilePath));
+					PathInfo->SourcesInPath.Add(TagSource);
+					PathInfo->TagIniList.Add(FConfigCacheIni::NormalizeConfigIniPath(IniFilePath));
+				}
+			}
+		}
 		PathInfo->bWasSearched = true;
 	}
 

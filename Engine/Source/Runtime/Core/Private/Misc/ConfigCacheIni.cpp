@@ -6555,6 +6555,15 @@ void FConfigCacheIni::RemoveTagsFromBranches(const TArray<FName>& Tags, FConfigM
 	}
 }
 
+const TSet<FString>* FConfigCacheIni::GetStagedPluginConfigCache(FName PluginName) const
+{
+	return StagedPluginConfigCache.Find(PluginName);
+}
+
+const TSet<FString>* FConfigCacheIni::GetStagedGlobalConfigCache() const
+{
+	return StagedGlobalConfigCache;
+}
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
 

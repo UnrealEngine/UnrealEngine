@@ -489,8 +489,8 @@ public:
 	/** Loads the tag tables referenced in the GameplayTagSettings object */
 	GAMEPLAYTAGS_API void LoadGameplayTagTables(bool bAllowAsyncLoad = false);
 
-	/** Loads tag inis contained in the specified path */
-	GAMEPLAYTAGS_API void AddTagIniSearchPath(const FString& RootDir);
+	/** Loads tag inis contained in the specified path, passes an optional PluginConfigCache to speed up disk searches */
+	GAMEPLAYTAGS_API void AddTagIniSearchPath(const FString& RootDir, const TSet<FString>* PluginConfigsCache = nullptr);
 
 	/** Tries to remove the specified search path, will return true if anything was removed */
 	GAMEPLAYTAGS_API bool RemoveTagIniSearchPath(const FString& RootDir);

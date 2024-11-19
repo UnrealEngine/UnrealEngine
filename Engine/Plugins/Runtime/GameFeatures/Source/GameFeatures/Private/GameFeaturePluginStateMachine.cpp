@@ -2983,7 +2983,7 @@ struct FGameFeaturePluginState_Registering : public FGameFeaturePluginState
 
 		if (AllowIniLoading())
 		{
-			UGameplayTagsManager::Get().AddTagIniSearchPath(PluginFolder / TEXT("Config") / TEXT("Tags"));
+			UGameplayTagsManager::Get().AddTagIniSearchPath(PluginFolder / TEXT("Config") / TEXT("Tags"), GConfig->GetStagedPluginConfigCache(FName(*StateProperties.PluginName)));
 		}
 
 		LoadGFDState = ELoadGFDState::Pending;
