@@ -432,6 +432,9 @@ public:
 
 	/** Waits for the last RDG async delete task that was launched. If the event is valid it is consumed. Thus, it is not thread safe to wait from multiple threads at once. */
 	static RENDERCORE_API void WaitForAsyncDeleteTask();
+	
+	/** Returns the last RDG chained deletion task that was launched. */
+	static RENDERCORE_API const UE::Tasks::FTask& GetAsyncDeleteTask();
 
 	/** Waits for the last RDG chained execution task that was launched. */
 	static RENDERCORE_API void WaitForAsyncExecuteTask();

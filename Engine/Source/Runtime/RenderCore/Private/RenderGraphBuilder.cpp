@@ -648,6 +648,11 @@ void FRDGBuilder::WaitForAsyncDeleteTask()
 	FAsyncDeleter::LastTask.Wait();
 }
 
+const UE::Tasks::FTask& FRDGBuilder::GetAsyncDeleteTask()
+{
+	return FAsyncDeleter::LastTask;
+}
+
 UE::Tasks::FTask FRDGBuilder::FParallelExecute::LastAsyncExecuteTask;
 
 void FRDGBuilder::WaitForAsyncExecuteTask()
