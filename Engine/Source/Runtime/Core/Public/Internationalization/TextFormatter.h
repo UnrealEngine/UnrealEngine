@@ -6,10 +6,10 @@
 #include "Containers/SortedMap.h"
 #include "Containers/UnrealString.h"
 #include "CoreTypes.h"
-#include "HAL/CriticalSection.h"
 #include "Internationalization/ITextFormatArgumentModifier.h"
 #include "Internationalization/Text.h"
 #include "Misc/ExpressionParserTypes.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Templates/Function.h"
 #include "Templates/SharedPointer.h"
 
@@ -108,5 +108,5 @@ private:
 	TSortedMap<FTextFormatString, FCompileTextArgumentModifierFuncPtr> TextArgumentModifiers;
 
 	/** RW lock protecting the argument modifiers map from being modified concurrently */
-	mutable FRWLock TextArgumentModifiersRW;
+	mutable FTransactionallySafeRWLock TextArgumentModifiersRW;
 };
