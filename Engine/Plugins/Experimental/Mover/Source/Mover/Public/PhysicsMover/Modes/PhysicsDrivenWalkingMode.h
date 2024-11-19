@@ -51,18 +51,28 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Physics Mover", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm"))
 	float TargetHeight = 95.0f;
 
+	// Radius used for ground queries
+	UPROPERTY(EditAnywhere, Category = "Physics Mover", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm"))
+	float QueryRadius = 30.0f;
+
 	// Damping factor to control the softness of the interaction between the character and the ground
 	// Set to 0 for no damping and 1 for maximum damping
 	UPROPERTY(EditAnywhere, Category = "Physics Mover", meta = (ClampMin = "0", UIMin = "0", ClampMax = "1", UIMax = "1"))
 	float GroundDamping = 0.0f;
 
-	// With this enabled, in addition to the constraint radial force, the mover applies an initial velocity to reach the target
-	// movement. This allows for a separation between pushing force and force to reach the target movement.
-	// A value of 1 means the character will always be able to reach the target motion (if there are no obstacles) regardless of
-	// the radial force limit.
-	// A value of 0 means the only thing moving the character is the constraint
+	// Scaling applied to the radial force limit to raise the limit to always allow the character to
+	// reach the motion target/
+	// A value of 1 means that the radial force limit will be increased as needed to match the force
+	// required to achieve the motion target.
+	// A value of 0 means no scaling will be applied.
 	UPROPERTY(EditAnywhere, Category = "Physics Mover", meta = (ClampMin = "0", UIMin = "0", ClampMax = "1", UIMax = "1"))
-	float FractionalVelocityToTarget = 1.0f;
+	float FractionalRadialForceLimitScaling = 1.0f;
+
+	// Controls the reaction force applied to the ground in the ground plane when the character is moving
+	// A value of 1 means that the full reaction force is applied
+	// A value of 0 means the character only applies a normal force to the ground and no tangential force
+	UPROPERTY(EditAnywhere, Category = "Physics Mover", meta = (ClampMin = "0", UIMin = "0", ClampMax = "1", UIMax = "1"))
+	float FractionalGroundReaction = 1.0f;
 
 	// Controls how much downward velocity is applied to keep the character rooted to the ground when the character
 	// is within MaxStepHeight of the ground surface.

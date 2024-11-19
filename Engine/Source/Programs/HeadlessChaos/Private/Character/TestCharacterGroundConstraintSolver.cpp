@@ -136,6 +136,31 @@ namespace ChaosTest
 		EXPECT_VECTOR_FLOAT_EQ(Solver.GetAngularImpulse(Dt), FVec3::ZeroVector);
 	}
 
+	TEST_F(CharacterGroundConstraintSolverTest, TestTwoBody_MotionTarget)
+	{
+		CharacterBody.SetX(FVec3(0.0, 0.0, 10.0));
+		CharacterBody.SetP(FVec3(0.0, 0.0, 10.0));
+		GroundBody.SetX(FVec3(0.0, 0.0, 0.0));
+		GroundBody.SetP(FVec3(0.0, 0.0, 0.0));
+		Data.GroundDistance = 10.0f;
+		Settings.TargetHeight = 10.0f;
+		Settings.RadialForceLimit = 1.0e10f;
+		Data.TargetDeltaPosition = FVec3(10.0, 0.0, 0.0);
+		Settings.SwingTorqueLimit = 0.0f;
+		Settings.TwistTorqueLimit = 0.0f;
+		Settings.AssumedOnGroundHeight = 1.0f;
+
+		CharacterBody.SetInvM(1.0f);
+		CharacterBody.SetInvILocal(FVec3(1.0f, 1.0f, 1.0f));
+		GroundBody.SetInvM(1.0f);
+		GroundBody.SetInvILocal(FVec3(1.0f, 1.0f, 1.0f));
+
+		UpdateTwoBody(3, 0);
+
+		EXPECT_VECTOR_FLOAT_EQ(CharacterBody.P(), FVec3(5.0, 0.0, 10.0));
+		EXPECT_VECTOR_FLOAT_EQ(GroundBody.P(), FVec3(-5.0, 0.0, 0.0));
+	}
+
 	// No overlap or projected overlap but overlap due to other constraints
 	// Solver should fix overlap using displacement not correction
 	TEST_F(CharacterGroundConstraintSolverTest, TestSingleBody_NormalImpulse_OtherConstraintOverlap)
@@ -255,6 +280,7 @@ namespace ChaosTest
 		Data.TargetDeltaFacing = 0.6;
 		Settings.SwingTorqueLimit = 0.0f;
 		Settings.TwistTorqueLimit = (1.0 / (CharacterBody.InvILocal().Z * Dt * Dt)) * 0.5;
+		Settings.RadialForceMotionTargetScaling = 0.0f;
 
 		UpdateSingleBody(5, 0);
 
@@ -363,6 +389,7 @@ namespace ChaosTest
 		Settings.SwingTorqueLimit = 0.0f;
 		Settings.TwistTorqueLimit = 0.0f;
 		Settings.AssumedOnGroundHeight = 1.0f;
+		Settings.MotionTargetMassBias = 0.0f;
 
 		UpdateTwoBody(1, 0);
 
@@ -396,6 +423,9 @@ namespace ChaosTest
 		Settings.SwingTorqueLimit = 0.0f;
 		Settings.TwistTorqueLimit = (1.0 / (CharacterBody.InvILocal().Z * Dt * Dt)) * 100.0;
 		Settings.AssumedOnGroundHeight = 1.0f;
+
+		GroundBody.SetInvM(0.0);
+		GroundBody.SetInvILocal(FVec3(0.0, 0.0, 0.0));
 
 		UpdateTwoBody(1, 0);
 

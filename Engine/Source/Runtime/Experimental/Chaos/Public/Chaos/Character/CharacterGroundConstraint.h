@@ -126,6 +126,30 @@ namespace Chaos
 		}
 		FReal GetDampingFactor() const { return ConstraintSettings.Read().DampingFactor; }
 
+		/// This is a fractional value used to scale the ground mass in the motion target constraint.
+		/// It controls how much tangential force is applied to the ground when the character is moving.
+		/// 1 means the full reaction force is applied
+		/// 0 means zero reaction force is applied
+		void SetMotionTargetMassBias(const FReal& Value)
+		{
+			ConstraintSettings.Modify(true, DirtyFlags, Proxy, [&Value](FCharacterGroundConstraintSettings& Data) {
+				Data.MotionTargetMassBias = FMath::Clamp(Value, 0.0, 1.0);
+				});
+		}
+		FReal GetMotionTargetMassBias() const { return ConstraintSettings.Read().MotionTargetMassBias; }
+
+		/// This is a fractional value used to scale the radial force so that the character can achieve
+		/// the motion target
+		/// 1 means full scaling is applied and the character will always be able to achieve the motion target
+		/// 0 means no scaling is applied to the radial force limit
+		void SetRadialForceMotionTargetScaling(const FReal& Value)
+		{
+			ConstraintSettings.Modify(true, DirtyFlags, Proxy, [&Value](FCharacterGroundConstraintSettings& Data) {
+				Data.RadialForceMotionTargetScaling = FMath::Clamp(Value, 0.0, 1.0);
+				});
+		}
+		FReal GetRadialForceMotionTargetScaling() const { return ConstraintSettings.Read().RadialForceMotionTargetScaling; }
+
 		/// This is the height below which the character is assumed to be on the ground and can apply
 		/// force to move. This is useful if the character is slightly off the ground but should still
 		/// be considered in a locomotion rather than falling state.

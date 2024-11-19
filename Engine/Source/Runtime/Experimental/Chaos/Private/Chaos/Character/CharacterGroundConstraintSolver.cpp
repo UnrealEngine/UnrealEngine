@@ -6,6 +6,13 @@ namespace Chaos
 {
 	namespace Private
 	{
+		static FRotation3 GetRelativeRotation(const FRotation3& From, const FRotation3& To)
+		{
+			FReal DP = FRotation3::DotProduct(From, To);
+			FRotation3 RelRot = To * From.Inverse();
+			return DP < FReal(0.0f) ? -RelRot : RelRot;
+		}
+
 		//////////////////////////////////////////////////////////////////////////
 		/// FBodyData
 
@@ -57,13 +64,12 @@ namespace Chaos
 			: Normal(FSolverVec3(0.0f, 0.0f, 1.0f)) // Need to initialize normal as it is used in GetLinearImpulse
 			, VerticalAxis(FSolverVec3(0.0f, 0.0f, 1.0f)) // Need to vertical axis as it is used in GetAngularImpulse
 			, CharacterInvM(-1.0f)
-			, CharacterInvIZ(-1.0f)
 		{
 		}
 
 		bool FCharacterGroundConstraintSolver::FConstraintData::IsValid()
 		{
-			return (CharacterInvM > 0.0f) && (CharacterInvIZ > 0.0f);
+			return CharacterInvM > 0.0f;
 		}
 
 		//////////////////////////////////////////////////////////////////////////
@@ -93,7 +99,7 @@ namespace Chaos
 
 			const FVec3 PC_Init = Character_X - FVec3(Settings.TargetHeight * Settings.VerticalAxis);
 			const FVec3 PG_Init = Character_X - FVec3(Data.GroundDistance * Settings.VerticalAxis);
-			const FRotation3 RelQuatCharacter = Character_Q * Character_R.Inverse();
+			const FRotation3 RelQuatCharacter = GetRelativeRotation(Character_R, Character_Q);
 			const FReal CharacterAngularDisplacement = RelQuatCharacter.ToRotationVector().Dot(Settings.VerticalAxis);
 			const FVec3 CharacterLinearDisplacement = FVec3(Character_P - Character_X);
 
@@ -101,7 +107,7 @@ namespace Chaos
 			FVec3 ProjectedError = InitialError + CharacterLinearDisplacement;
 
 			const FReal CharacterInvM = BodyData.CharacterBody.InvM();
-			FReal TwoBodyEffectiveMass = 0.0;
+			FReal TwoBodyEffectiveMass = 1.0 / CharacterInvM;
 			FReal GroundInvM = 0.0;
 			FMatrix33 GroundInvI(0.0);
 			FVec3 GroundNormal = Data.GroundNormal;
@@ -111,22 +117,22 @@ namespace Chaos
 			FVec3 GroundLinearDisplacement(ForceInitToZero);
 			FVec3 Ground_X(ForceInitToZero);
 			FVec3 Ground_P(ForceInitToZero);
+			FRotation3 Ground_Q(FRotation3::Identity);
 
 			const bool bTwoBody = BodyData.GroundBody.IsValid();
 			if (bTwoBody)
 			{
 				Ground_X = BodyData.GroundBody.X();
 				Ground_P = BodyData.GroundBody.P();
-
+				Ground_Q = FRotation3(BodyData.GroundBody.Q());
 				const FRotation3 Ground_R(BodyData.GroundBody.R());
-				const FRotation3 Ground_Q(BodyData.GroundBody.Q());
-				RelQuatGround = Ground_Q * Ground_R.Inverse();
+				RelQuatGround = GetRelativeRotation(Ground_R, Ground_Q);
 
 				const FVec3 RC_Init = FVec3(PC_Init - Ground_X);
 				const FVec3 RG_Init = FVec3(PG_Init - Ground_X);
 
 				GroundLinearDisplacement = FVec3(Ground_P - Ground_X) + RelQuatGround * RG_Init - RG_Init;
-				GroundOffset = RelQuatGround * RC_Init;
+				GroundOffset = PC_Init + CharacterLinearDisplacement - Ground_P;
 				GroundNormal = RelQuatGround * GroundNormal;
 				ProjectedError -= GroundLinearDisplacement;
 
@@ -142,14 +148,15 @@ namespace Chaos
 
 			if (WillOverlap)
 			{
-				FReal DampingFactor = FMath::Clamp(Settings.DampingFactor, 0.0f, 1.0f);
+				FReal DampingFactor = FMath::Clamp(Settings.DampingFactor, 0.0, 1.0);
 				FVec3 Diff = DampingFactor * ProjectedOverlap * GroundNormal;
 				InitialError += Diff;
 				ProjectedError += Diff;
 			}
 
 			// Correction
-			const bool CurrentlyOverlapping = InitialError.Dot(GroundNormal) < 0.0f;
+			const FReal InitialErrorN = InitialError.Dot(GroundNormal);
+			const bool CurrentlyOverlapping = InitialErrorN < 0.0f;
 			const bool NeedsCorrection = CurrentlyOverlapping && WillOverlap;
 			CorrectionSolveFunction = NeedsCorrection ? &SolveCorrectionSingleBody : &NoSolve;
 
@@ -157,17 +164,17 @@ namespace Chaos
 			ConstraintData.CharacterInvM = FSolverReal(CharacterInvM);
 			ConstraintData.GroundInvM = FSolverReal(GroundInvM);
 			ConstraintData.GroundInvI = FSolverMatrix33(GroundInvI);
-			ConstraintData.SingleBodyEffectiveMass = FSolverReal(1.0 / CharacterInvM);
-			ConstraintData.TwoBodyEffectiveMass = FSolverReal(TwoBodyEffectiveMass);
+			ConstraintData.EffectiveMassN = FSolverReal(TwoBodyEffectiveMass);
 			ConstraintData.Normal = FSolverVec3(GroundNormal);
 			ConstraintData.GroundOffset = FSolverVec3(GroundOffset);
-			ConstraintData.InitialError = FSolverVec3(InitialError);
-			ConstraintData.InitialProjectedError = FSolverVec3(ProjectedError);
+			ConstraintData.InitialError = FSolverReal(InitialErrorN);
+			ConstraintData.InitialProjectedError = FSolverReal(ProjectedError.Dot(GroundNormal));
 
 			//////////////////////////////////////////////////////////////////////////
 			// Upright constraint
-
-			ConstraintData.CharacterInvI = FSolverMatrix33(Utilities::ComputeWorldSpaceInertia(Character_Q, BodyData.CharacterBody.InvILocal()));
+			const Chaos::FMatrix33 CharacterInvInertia = Utilities::ComputeWorldSpaceInertia(Character_Q, BodyData.CharacterBody.InvILocal());
+			ConstraintData.CharacterInvI = FSolverMatrix33(CharacterInvInertia);
+			ConstraintData.VerticalAxis = FSolverVec3(Settings.VerticalAxis);
 			ConstraintData.CharacterVerticalAxis = FSolverVec3(Character_Q.RotateVector(Settings.VerticalAxis));
 
 			//////////////////////////////////////////////////////////////////////////
@@ -185,7 +192,7 @@ namespace Chaos
 			// If the slope is too steep adjust the target to not point up the slope
 			// and set the radial force to zero
 			const FReal DtSq = Dt * Dt;
-
+			bool bSliding = false;
 			FReal DP = FVec3::DotProduct(Settings.VerticalAxis, GroundNormal);
 			if (DP <= Data.CosMaxWalkableSlopeAngle)
 			{
@@ -197,6 +204,7 @@ namespace Chaos
 					TargetDeltaPos -= UpMotion * FVec3(UpSlope);
 				}
 				ConstraintData.RadialImpulseLimit = FSolverReal(Settings.FrictionForceLimit * DtSq);
+				bSliding = true;
 			}
 			else
 			{
@@ -207,19 +215,51 @@ namespace Chaos
 			const FVec3 MotionTargetError = FVec3(Character_P - MotionTarget);
 			const FReal MotionTargetAngularError = CharacterAngularDisplacement - TargetDeltaFacing;
 
-			const FMatrix33 WorldSpaceCharacterInvI = Utilities::ComputeWorldSpaceInertia(BodyData.CharacterBody.Q(), BodyData.CharacterBody.InvILocal());
-			const FReal CharacterInvI = Settings.VerticalAxis.Dot(WorldSpaceCharacterInvI * Settings.VerticalAxis);
-			
+			FReal MotionTargetErrorSq = MotionTargetError.SizeSquared();
+			FReal MotionTargetDirSizeSq = MotionTargetErrorSq;
+			FVec3 MotionTargetDir = FVec3::ForwardVector;
+			if (MotionTargetDirSizeSq > UE_SMALL_NUMBER)
+			{
+				MotionTargetDir = MotionTargetError * FMath::InvSqrt(MotionTargetDirSizeSq);
+			}
+			else
+			{
+				MotionTargetDirSizeSq = TargetDeltaPos.SizeSquared();
+				if (MotionTargetDirSizeSq > UE_SMALL_NUMBER)
+				{
+					MotionTargetDir = TargetDeltaPos * FMath::InvSqrt(MotionTargetDirSizeSq);
+				}
+			}
+
+			ConstraintData.MassBiasT = FSolverReal(Settings.MotionTargetMassBias);
+
+			FReal EffectiveMassT = 1.0 / CharacterInvM;
+			FReal EffectiveInertiaT = 1.0 / Settings.VerticalAxis.Dot(CharacterInvInertia * Settings.VerticalAxis);
+			if (bTwoBody)
+			{
+				const FVec3 R_Cross_T = GroundOffset.Cross(MotionTargetDir);
+				EffectiveMassT = 1.0 / (CharacterInvM + ConstraintData.MassBiasT * (GroundInvM + R_Cross_T.Dot(GroundInvI * R_Cross_T)));
+			}
+
+			// Scale radial force limit to hit the motion target
+			if (!bSliding && (MotionTargetErrorSq > UE_SMALL_NUMBER))
+			{
+				const FSolverReal MotionTargetImpulse = FSolverReal(EffectiveMassT * Settings.RadialForceMotionTargetScaling * FMath::Sqrt(MotionTargetErrorSq));
+				ConstraintData.RadialImpulseLimit = ConstraintData.RadialImpulseLimit < MotionTargetImpulse ? MotionTargetImpulse : ConstraintData.RadialImpulseLimit;
+			}
 
 			// Write constraint data
-			ConstraintData.AngularImpulseLimit = FSolverReal(Settings.TwistTorqueLimit * DtSq);
+			ConstraintData.AngularTwistImpulseLimit = FSolverReal(Settings.TwistTorqueLimit * DtSq);
 			ConstraintData.AngularSwingImpulseLimit = FSolverReal(Settings.SwingTorqueLimit * DtSq);
-			ConstraintData.VerticalAxis = FSolverVec3(Settings.VerticalAxis);
 			ConstraintData.AssumedOnGroundHeight = FSolverReal(Settings.AssumedOnGroundHeight);
-			ConstraintData.CharacterInvIZ = FSolverReal(CharacterInvI);
-			ConstraintData.EffectiveInertia = FSolverReal(1.0 / ConstraintData.CharacterInvIZ);
 			ConstraintData.MotionTargetError = FSolverVec3(MotionTargetError);
 			ConstraintData.MotionTargetAngularError = FSolverReal(MotionTargetAngularError);
+			ConstraintData.EffectiveMassT = FSolverReal(EffectiveMassT);
+
+			FSolverVec3 FacingConstraintRotationAxis = FSolverVec3(Settings.VerticalAxis);
+			FacingConstraintRotationAxis.Normalize();
+
+			ConstraintData.EffectiveInertiaT = FSolverReal(EffectiveInertiaT);
 
 			PositionSolveFunction = bTwoBody ? &SolvePositionTwoBody : SolvePositionSingleBody;
 		}

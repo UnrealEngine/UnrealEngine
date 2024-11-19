@@ -43,6 +43,8 @@ void UPhysicsDrivenWalkingMode::UpdateConstraintSettings(Chaos::FCharacterGround
 	Constraint.SetSwingTorqueLimit(FUnitConversion::Convert(SwingTorqueLimit, EUnit::NewtonMeters, EUnit::KilogramCentimetersSquaredPerSecondSquared));
 	Constraint.SetTargetHeight(TargetHeight);
 	Constraint.SetDampingFactor(GroundDamping);
+	Constraint.SetMotionTargetMassBias(FractionalGroundReaction);
+	Constraint.SetRadialForceMotionTargetScaling(FractionalRadialForceLimitScaling);
 }
 
 void UPhysicsDrivenWalkingMode::OnContactModification_Internal(const FPhysicsMoverSimulationContactModifierParams& Params, Chaos::FCollisionContactModifier& Modifier) const
@@ -137,8 +139,7 @@ void UPhysicsDrivenWalkingMode::FloorCheck(const FMoverDefaultSyncState& SyncSta
 	UpdatedPrimitive->CalcBoundingCylinder(PawnRadius, PawnHalfHeight);
 
 	const float FloorSweepDistance = TargetHeight + CommonLegacySettings->MaxStepHeight;
-	const float ShrinkRadius = 1.0f;
-	const float QueryRadius = FMath::Max(PawnRadius - ShrinkRadius, 0.0f);
+
 	UPhysicsMovementUtils::FloorSweep_Internal(SyncState.GetLocation_WorldSpace(), DeltaPos, UpdatedPrimitive, UpDir,
 		QueryRadius, FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, TargetHeight, OutFloorResult, OutWaterResult);
 
@@ -152,7 +153,6 @@ void UPhysicsDrivenWalkingMode::FloorCheck(const FMoverDefaultSyncState& SyncSta
 	if (bWalkableFloor)
 	{
 		// Walkable floor found
-		OutFloorResult.bWalkableFloor = true;
 		return;
 	}
 
@@ -318,7 +318,6 @@ void UPhysicsDrivenWalkingMode::OnSimulationTick(const FSimulationTickParams& Pa
 		FVector TargetPosition = StartingSyncState->GetLocation_WorldSpace();
 		if (bHandleVerticalLandingSeparately && FVector::Parallel(StartingSyncState->GetVelocity_WorldSpace().GetSafeNormal(), UpDir))
 		{
-			TargetVelocity = FMath::Lerp(StartingSyncState->GetVelocity_WorldSpace(), ProposedMove.LinearVelocity.ProjectOnToNormal(UpDir), FractionalVelocityToTarget);
 			TargetPosition = StartingSyncState->GetLocation_WorldSpace() - UpDir * (FloorResult.FloorDist - TargetHeight);
 		}
 		else
@@ -334,7 +333,6 @@ void UPhysicsDrivenWalkingMode::OnSimulationTick(const FSimulationTickParams& Pa
 				ProposedNormalVelocity = StartingSyncState->GetVelocity_WorldSpace() - StartingMovePlaneVelocity;
 			}
 
-			TargetVelocity = FMath::Lerp(StartingMovePlaneVelocity, ProposedMovePlaneVelocity, FractionalVelocityToTarget) + ProposedNormalVelocity;
 			TargetPosition += ProposedMovePlaneVelocity * DeltaSeconds;
 		}
 

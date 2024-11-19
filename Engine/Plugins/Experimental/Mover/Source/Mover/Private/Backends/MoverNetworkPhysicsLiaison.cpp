@@ -727,7 +727,7 @@ void UMoverNetworkPhysicsLiaisonComponent::ProduceInput_External(int32 PhysicsSt
 		APawn* PawnOwner = Cast<APawn>(GetOwner());
 		bool bProduceInput = PawnOwner ? PawnOwner->IsLocallyControlled() : false;
 
-		if (PawnOwner && !PawnOwner->IsPlayerControlled() && !NetworkPhysicsComponent->GetIsRelayingLocalInputs() && NetworkPhysicsComponent->HasServerWorld())
+		if (PawnOwner && !PawnOwner->IsPlayerControlled() && NetworkPhysicsComponent && !NetworkPhysicsComponent->GetIsRelayingLocalInputs() && NetworkPhysicsComponent->HasServerWorld())
 		{
 			NetworkPhysicsComponent->SetIsRelayingLocalInputs(true);
 		}
@@ -940,6 +940,8 @@ void UMoverNetworkPhysicsLiaisonComponent::OnPreSimulate_Internal(const FPhysics
 		return;
 	}
 
+	ConstraintHandle->SetGroundParticle(nullptr);
+
 	// Update sync state from physics
 	Chaos::FPBDRigidParticleHandle* CharacterParticle = ConstraintHandle->GetCharacterParticle()->CastToRigidParticle();
 	if (!CharacterParticle || CharacterParticle->Disabled())
@@ -964,7 +966,8 @@ void UMoverNetworkPhysicsLiaisonComponent::OnPreSimulate_Internal(const FPhysics
 
 	// Make the sync state velocity relative to the ground if walking
 	FVector LocalGroundVelocity = FVector::ZeroVector;
-	if (Input.SyncState.MovementMode == DefaultModeNames::Walking)
+	const UBaseMovementMode* InputMode = MoverComp->MovementModes[Input.SyncState.MovementMode];
+	if (InputMode->HasGameplayTag(Mover_IsOnGround, true))
 	{
 		if (const UMoverBlackboard* Blackboard = MoverComp->GetSimBlackboard())
 		{
@@ -1040,25 +1043,12 @@ void UMoverNetworkPhysicsLiaisonComponent::OnPreSimulate_Internal(const FPhysics
 	// Add back the ground velocity that was subtracted to but the movement velocity in local space
 	FVector TargetVelocity = OutputSyncState.GetVelocity_WorldSpace() + LocalGroundVelocity;
 
-	// Landed so add the new ground velocity
-	if ((Output.SyncState.MovementMode == DefaultModeNames::Walking) && (Input.SyncState.MovementMode != DefaultModeNames::Walking))
-	{
-		if (const UPhysicsDrivenWalkingMode* WalkingMode = Cast<UPhysicsDrivenWalkingMode>(MoverComp->FindMovementMode(UPhysicsDrivenWalkingMode::StaticClass())))
-		{
-			LocalGroundVelocity = UPhysicsMovementUtils::ComputeGroundVelocityFromHitResult(CharacterParticle->GetX(), Output.FloorResult.HitResult, TickParams.DeltaTimeSeconds);
-			LocalGroundVelocity -= LocalGroundVelocity.ProjectOnToNormal(Output.FloorResult.HitResult.ImpactNormal);
-			TargetVelocity += WalkingMode->FractionalVelocityToTarget * LocalGroundVelocity;
-		}
-	}
-
-	CharacterParticle->SetV(TargetVelocity);
-
-	// Note: Output sync state does not have a target angular velocity so
-	// use the target orientation
 	FRotator DeltaRotation = OutputSyncState.GetOrientation_WorldSpace() - FRotator(CharacterParticle->GetR());
 	FRotator Winding, Remainder;
 	DeltaRotation.GetWindingAndRemainder(Winding, Remainder);
 	float TargetDeltaFacing = FMath::DegreesToRadians(Remainder.Yaw);
+
+	CharacterParticle->SetV(TargetVelocity);
 	if (TickParams.DeltaTimeSeconds > UE_SMALL_NUMBER)
 	{
 		FVector AngularVelocity = (TargetDeltaFacing / TickParams.DeltaTimeSeconds) * Chaos::FVec3::ZAxisVector;
@@ -1083,14 +1073,12 @@ void UMoverNetworkPhysicsLiaisonComponent::OnPreSimulate_Internal(const FPhysics
 		// Set the ground particle on the constraint
 		Chaos::FGeometryParticleHandle* GroundParticle = nullptr;
 
-		if (IPhysicsComponent* PhysicsComp = Cast<IPhysicsComponent>(Output.FloorResult.HitResult.Component))
+		if (Chaos::FPhysicsObjectHandle PhysicsObject = Output.FloorResult.HitResult.PhysicsObject)
 		{
-			if (Chaos::FPhysicsObjectHandle PhysicsObject = PhysicsComp->GetPhysicsObjectById(Output.FloorResult.HitResult.Item))
+			Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
+			if (!Interface.AreAllDisabled({ PhysicsObject }))
 			{
-				Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
 				GroundParticle = Interface.GetParticle(PhysicsObject);
-
-				// Wake the ground particle if it is sleeping
 				WakeParticleIfSleeping(GroundParticle);
 			}
 		}
@@ -1124,7 +1112,7 @@ void UMoverNetworkPhysicsLiaisonComponent::OnPreSimulate_Internal(const FPhysics
 		OutputSyncState.SetMovementBase(nullptr);
 
 		ConstraintHandle->SetData({
-			Chaos::FVec3::ZAxisVector,
+			MoverComp->GetUpDirection(),
 			Chaos::FVec3::ZeroVector,
 			0.0,
 			1.0e10,

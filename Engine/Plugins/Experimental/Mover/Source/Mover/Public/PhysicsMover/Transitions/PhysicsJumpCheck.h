@@ -28,7 +28,7 @@ public:
 	* A value of 1 means that the full equal and opposite jump impulse will be applied.
 	*/
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters, meta = (ClampMin = "0", UIMin = "0", ClampMax = "1", UIMax = "1"))
-	float FractionalGroundReactionImpulse = 0.0f;
+	float FractionalGroundReactionImpulse = 1.0f;
 
 	/** Name of movement mode to transition to when jumping is activated */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Parameters)
