@@ -258,9 +258,9 @@ struct FChainFK
 	float GetStretchAtParam(
 		const TArray<FTransform>& InitialTransforms,
 		const TArray<FTransform>& CurrentTransforms,
-		const float& Param);
+		const double& Param);
 	
-	static float GetChainLength(const TArray<FTransform>& Transforms);
+	static double GetChainLength(const TArray<FTransform>& Transforms);
 
 private:
 	
