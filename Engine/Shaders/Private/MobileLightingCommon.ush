@@ -602,7 +602,7 @@ void AccumulateLightGridLocalLighting(const FCulledLightsGridHeader InLightGridH
 			continue;
 		}
 
-		uint LightTypeAndPackedShadowMapChannelMask = asuint(LocalLight.LightDirectionAndShadowMask.w);
+		uint LightSceneInfoExtraDataPacked = UnpackLightSceneInfoExtraDataPacked(LocalLight);
 
 #if !MOBILE_DEFERRED_LIGHTING
 		// Check lighting channels for mobile forward
@@ -613,13 +613,13 @@ void AccumulateLightGridLocalLighting(const FCulledLightsGridHeader InLightGridH
 #endif
 
 		// bits [17:16] really
-		uint LightType = UnpackLightType(LightTypeAndPackedShadowMapChannelMask);
+		uint LightType = UnpackLightType(LightSceneInfoExtraDataPacked);
 
 		half DynamicShadowing = 1.0f;
 #if USE_SHADOWMASKTEXTURE
 		if (LightType == LIGHT_TYPE_SPOT || LightType == LIGHT_TYPE_POINT)
 		{
-			half4 PreviewShadowMapChannelMask = UnpackShadowMapChannelMask(LightTypeAndPackedShadowMapChannelMask >> 4);
+			half4 PreviewShadowMapChannelMask = UnpackShadowMapChannelMask(LightSceneInfoExtraDataPacked >> 4);
 			DynamicShadowing = dot(PreviewShadowMapChannelMask, DynamicShadowFactors);
 		}
 #endif

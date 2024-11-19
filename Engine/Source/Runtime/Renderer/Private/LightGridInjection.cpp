@@ -432,8 +432,8 @@ static void PackLocalLightData(
 	const FVector3f LightTranslatedWorldPosition(View.ViewMatrices.GetPreViewTranslation() + SimpleLightPerViewData.Position);
 
 	// No shadowmap channels for simple lights
-	uint32 ShadowMapChannelMask = 0;
-	ShadowMapChannelMask |= SimpleLightLightingChannelMask << 8;
+	uint32 LightSceneInfoExtraDataPacked = 0;
+	LightSceneInfoExtraDataPacked |= SimpleLightLightingChannelMask << 8;
 
 	// Pack both values into a single float to keep float4 alignment
 	const float SimpleLightSourceLength = 0;
@@ -464,7 +464,7 @@ static void PackLocalLightData(
 
 	Out.LightPositionAndInvRadius							= FVector4f(LightTranslatedWorldPosition, 1.0f / FMath::Max(SimpleLight.Radius, KINDA_SMALL_NUMBER));
 	Out.LightColorAndIdAndFalloffExponent					= FVector4f(LightColorPacked.X, LightColorPacked.Y, INDEX_NONE, SimpleLight.Exponent);
-	Out.LightDirectionAndShadowMapChannelMask				= FVector4f(FVector3f(1, 0, 0), FMath::AsFloat(ShadowMapChannelMask));
+	Out.LightDirectionAndSceneInfoExtraDataPacked			= FVector4f(FVector3f(1, 0, 0), FMath::AsFloat(LightSceneInfoExtraDataPacked));
 	Out.SpotAnglesAndSourceRadiusPacked						= FVector4f(-2, 1, FMath::AsFloat(PackedZ), FMath::AsFloat(PackedW));
 	Out.LightTangentAndIESDataAndSpecularScale				= FVector4f(1.0f, 0.0f, 0.0f, FMath::AsFloat(SpecularScale_DiffuseScale_IESData));
 	Out.RectDataAndVirtualShadowMapIdOrPrevLocalLightIndex	= FVector4f(FMath::AsFloat(RectPackedX), FMath::AsFloat(RectPackedY), FMath::AsFloat(RectPackedZ), FMath::AsFloat(VirtualShadowMapIdAndPrevLocalLightIndex));
@@ -474,7 +474,7 @@ static void PackLocalLightData(
 	FForwardLocalLightData& Out, 
 	const FViewInfo& View,
 	const FLightRenderParameters& LightParameters,
-	const uint32 LightTypeAndShadowMapChannelMaskAndLightFunctionIndexPacked,
+	const uint32 LightSceneInfoExtraDataPacked,
 	const int32 LightSceneId,
 	const int32 VirtualShadowMapId,
 	const int32 PrevLocalLightIndex,
@@ -509,7 +509,7 @@ static void PackLocalLightData(
 	// NOTE: SpotAngles needs full-precision for VSM one pass projection
 	Out.LightPositionAndInvRadius							= FVector4f(LightTranslatedWorldPosition, LightParameters.InvRadius);
 	Out.LightColorAndIdAndFalloffExponent					= FVector4f(LightColorPacked.X, LightColorPacked.Y, LightSceneId, LightParameters.FalloffExponent);
-	Out.LightDirectionAndShadowMapChannelMask				= FVector4f(LightParameters.Direction, FMath::AsFloat(LightTypeAndShadowMapChannelMaskAndLightFunctionIndexPacked));
+	Out.LightDirectionAndSceneInfoExtraDataPacked			= FVector4f(LightParameters.Direction, FMath::AsFloat(LightSceneInfoExtraDataPacked));
 	Out.SpotAnglesAndSourceRadiusPacked						= FVector4f(LightParameters.SpotAngles.X, LightParameters.SpotAngles.Y, FMath::AsFloat(PackedZ), FMath::AsFloat(PackedW));
 	Out.LightTangentAndIESDataAndSpecularScale				= FVector4f(LightParameters.Tangent, FMath::AsFloat(SpecularScale_DiffuseScale_IESData));
 	Out.RectDataAndVirtualShadowMapIdOrPrevLocalLightIndex	= FVector4f(FMath::AsFloat(RectPackedX), FMath::AsFloat(RectPackedY), FMath::AsFloat(RectPackedZ), FMath::AsFloat(VirtualShadowMapIdAndPrevLocalLightIndex));
@@ -851,7 +851,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						LightParameters.Color *= LightProxy->GetIndirectLightingScale();
 					}
 
-					uint32 LightTypeAndShadowMapChannelMaskPacked = LightSceneInfo->PackLightTypeAndShadowMapChannelMask(bAllowStaticLighting, SortedLightInfo.SortKey.Fields.bLightFunction, SortedLightInfo.SortKey.Fields.bHandledByMegaLights);
+					uint32 LightSceneInfoExtraDataPacked = LightSceneInfo->PackExtraData(bAllowStaticLighting, SortedLightInfo.SortKey.Fields.bLightFunction, SortedLightInfo.SortKey.Fields.bHandledByMegaLights);
 
 					const bool bDynamicShadows = ViewFamily.EngineShowFlags.DynamicShadows && VisibleLightInfos.IsValidIndex(LightSceneInfo->Id);
 					const int32 VirtualShadowMapId = bDynamicShadows ? VisibleLightInfos[LightSceneInfo->Id].GetVirtualShadowMapId( &View ) : INDEX_NONE;
@@ -896,7 +896,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							LightData,
 							View,
 							LightParameters,
-							LightTypeAndShadowMapChannelMaskPacked,
+							LightSceneInfoExtraDataPacked,
 							LightSceneInfo->Id,
 							VirtualShadowMapId,
 							PrevLocalLightIndex,
@@ -980,7 +980,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							ForwardLightData->DirectionalLightDirection = LightParameters.Direction;
 							ForwardLightData->DirectionalLightSourceRadius = LightParameters.SourceRadius;
 							ForwardLightData->DirectionalLightSoftSourceRadius = LightParameters.SoftSourceRadius;
-							ForwardLightData->DirectionalLightShadowMapChannelMask = LightTypeAndShadowMapChannelMaskPacked;
+							ForwardLightData->DirectionalLightSceneInfoExtraDataPacked = LightSceneInfoExtraDataPacked;
 							ForwardLightData->DirectionalLightVSM = INDEX_NONE;
 							ForwardLightData->LightFunctionAtlasLightIndex = LightParameters.LightFunctionAtlasLightIndex;
 							ForwardLightData->bAffectsTranslucentLighting = LightParameters.bAffectsTranslucentLighting;
@@ -1332,7 +1332,7 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 						CurrentLightViewData.Color = FVector3f(LightParameters.Color) * LightFade * LightParameters.GetLightExposureScale(Exposure);
 						CurrentLightViewData.VolumetricScatteringIntensity = VolumetricScatteringIntensity;
 						CurrentLightViewData.VirtualShadowMapId = VirtualShadowMapId;
-						CurrentLightViewData.LightTypeAndShadowMapChannelMaskPacked = LightSceneInfo->PackLightTypeAndShadowMapChannelMask(bAllowStaticLighting);
+						CurrentLightViewData.LightSceneInfoExtraDataPacked = LightSceneInfo->PackExtraData(bAllowStaticLighting);
 						CurrentLightViewData.RectLightAtlasUVOffset = LightParameters.RectLightAtlasUVOffset;
 						CurrentLightViewData.RectLightAtlasUVScale = LightParameters.RectLightAtlasUVScale;
 						CurrentLightViewData.RectLightAtlasMaxLevel = LightParameters.RectLightAtlasMaxLevel;
@@ -1344,7 +1344,7 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 						CurrentLightViewData.Color = FVector3f::ZeroVector;
 						CurrentLightViewData.VolumetricScatteringIntensity = 0.0f;
 						CurrentLightViewData.VirtualShadowMapId = INDEX_NONE;
-						CurrentLightViewData.LightTypeAndShadowMapChannelMaskPacked = 0;
+						CurrentLightViewData.LightSceneInfoExtraDataPacked = 0;
 						CurrentLightViewData.RectLightAtlasUVOffset = FVector2f::ZeroVector;
 						CurrentLightViewData.RectLightAtlasUVScale = FVector2f::ZeroVector;
 						CurrentLightViewData.RectLightAtlasMaxLevel = FLightRenderParameters::GetRectLightAtlasInvalidMIPLevel();

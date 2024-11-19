@@ -335,7 +335,9 @@ public:
 
 	bool ShouldRecordShadowSubjectsForMobile() const;
 
-	uint32 PackLightTypeAndShadowMapChannelMask(bool bAllowStaticLighting, bool bLightFunction = false, bool bMegaLight = false) const;
+	// Extra data such as shadow channel masks, light type and flags packed into a uint32.
+	// Unpacked in shader using helper functions defined in LightData.ush
+	uint32 PackExtraData(bool bAllowStaticLighting, bool bLightFunction = false, bool bMegaLight = false) const;
 };
 
 /** Defines how the light is stored in the scene's light octree. */

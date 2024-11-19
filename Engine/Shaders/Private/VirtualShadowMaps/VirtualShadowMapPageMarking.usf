@@ -493,8 +493,8 @@ void GeneratePageFlagsFromPixels(
 				continue;
 			}
 
-			const uint LightTypeAndPackedShadowMapChannelMask = UnpackLightTypeAndShadowMask(LightData);
-			const uint LightType = UnpackLightType(LightTypeAndPackedShadowMapChannelMask);
+			const uint LightSceneInfoExtraDataPacked = UnpackLightSceneInfoExtraDataPacked(LightData);
+			const uint LightType = UnpackLightType(LightSceneInfoExtraDataPacked);
 			
 			const bool bIsRectLight = LightType == LIGHT_TYPE_RECT;
 			if (bIsRectLight)
@@ -663,8 +663,8 @@ void GeneratePageFlagsFromFroxelsCS(uint FroxelIndex : SV_DispatchThreadID)
 				continue;
 			}
 
-			const uint LightTypeAndPackedShadowMapChannelMask = UnpackLightTypeAndShadowMask(LightData);
-			const uint LightType = UnpackLightType(LightTypeAndPackedShadowMapChannelMask);
+			const uint LightSceneInfoExtraDataPacked = UnpackLightSceneInfoExtraDataPacked(LightData);
+			const uint LightType = UnpackLightType(LightSceneInfoExtraDataPacked);
 			
 			const bool bIsRectLight = LightType == LIGHT_TYPE_RECT;
 			if (bIsRectLight)

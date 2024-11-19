@@ -20,8 +20,7 @@ struct FLightViewData
 	float VolumetricScatteringIntensity;
 	uint VirtualShadowMapId;
 
-	// Extra fields
-	uint LightTypeAndShadowMapChannelMaskPacked;
+	uint LightSceneInfoExtraDataPacked;
 	
 	// Rect. light atlas transformation
 	float2 RectLightAtlasUVOffset;

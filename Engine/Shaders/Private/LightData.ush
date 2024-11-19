@@ -56,7 +56,7 @@ FRectLightData UnpackRectLightData(uint In0, uint In1, uint In2)
 struct FDirectionalLightData
 {
 	uint   HasDirectionalLight;
-	uint   DirectionalLightShadowMapChannelMask;
+	uint   DirectionalLightSceneInfoExtraDataPacked;
 	float2 DirectionalLightDistanceFadeMAD;
 	float3 DirectionalLightColor;
 	float3 DirectionalLightDirection;
@@ -76,7 +76,7 @@ struct FLocalLightData
 	float4 LightPositionAndInvRadius;
 	float4 LightColorAndIdAndFalloffExponent;
 	float4 SpotAnglesAndSourceRadiusPacked;
-	float4 LightDirectionAndShadowMask;
+	float4 LightDirectionAndSceneInfoExtraDataPacked;
 	float4 LightTangentAndIESDataAndSpecularScale;
 	float3 RectData;
 
@@ -204,12 +204,12 @@ float UnpackLightInvRadius(FLocalLightData In)
 
 float3 UnpackLightDirection(FLocalLightData In)
 {
-	return In.LightDirectionAndShadowMask.xyz;
+	return In.LightDirectionAndSceneInfoExtraDataPacked.xyz;
 }
 
-uint UnpackLightTypeAndShadowMask(FLocalLightData In)
+uint UnpackLightSceneInfoExtraDataPacked(FLocalLightData In)
 {
-	return asuint(In.LightDirectionAndShadowMask.w);
+	return asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
 }
 
 float3 UnpackLightColor(float2 In)
@@ -234,68 +234,68 @@ uint UnpackLightingChannelMask(uint In)
 
 uint UnpackLightingChannelMask(FLocalLightData In)
 {
-	const uint LightTypeAndPackedShadowMapChannelMask = asuint(In.LightDirectionAndShadowMask.w);
-	return UnpackLightingChannelMask(LightTypeAndPackedShadowMapChannelMask);
+	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
+	return UnpackLightingChannelMask(LightSceneInfoExtraDataPacked);
 }
 
-uint UnpackLightType(uint InShadowMapChannelMaskPacked)
+uint UnpackLightType(uint InLightSceneInfoExtraDataPacked)
 {
-	return (InShadowMapChannelMaskPacked >> 16) & 0x3;
+	return (InLightSceneInfoExtraDataPacked >> 16) & 0x3;
 }
 
-bool UnpackCastShadow(uint InShadowMapChannelMaskPacked)
+bool UnpackCastShadow(uint InLightSceneInfoExtraDataPacked)
 {
-	return ((InShadowMapChannelMaskPacked >> 18) & 0x1) != 0;
+	return ((InLightSceneInfoExtraDataPacked >> 18) & 0x1) != 0;
 }
 
 bool UnpackCastShadow(FLocalLightData In)
 {
-	const uint LightTypeAndPackedShadowMapChannelMask = asuint(In.LightDirectionAndShadowMask.w);
-	return UnpackCastShadow(LightTypeAndPackedShadowMapChannelMask);
+	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
+	return UnpackCastShadow(LightSceneInfoExtraDataPacked);
 }
 
-bool UnpackHasLightFunction(uint InShadowMapChannelMaskPacked)
+bool UnpackHasLightFunction(uint InLightSceneInfoExtraDataPacked)
 {
-	return ((InShadowMapChannelMaskPacked >> 19) & 0x1) != 0;
+	return ((InLightSceneInfoExtraDataPacked >> 19) & 0x1) != 0;
 }
 
 bool UnpackHasLightFunction(FLocalLightData In)
 {
-	const uint LightTypeAndPackedShadowMapChannelMask = asuint(In.LightDirectionAndShadowMask.w);
-	return UnpackHasLightFunction(LightTypeAndPackedShadowMapChannelMask);
+	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
+	return UnpackHasLightFunction(LightSceneInfoExtraDataPacked);
 }
 
-uint UnpackLightFunctionAtlasIndex(uint InShadowMapChannelMaskPacked)
+uint UnpackLightFunctionAtlasIndex(uint InLightSceneInfoExtraDataPacked)
 {
-	return ((InShadowMapChannelMaskPacked >> 20) & 0xFF);
+	return ((InLightSceneInfoExtraDataPacked >> 20) & 0xFF);
 }
 
 uint UnpackLightFunctionAtlasIndex(FLocalLightData In)
 {
-	const uint LightTypeAndPackedShadowMapChannelMask = asuint(In.LightDirectionAndShadowMask.w);
-	return UnpackLightFunctionAtlasIndex(LightTypeAndPackedShadowMapChannelMask);
+	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
+	return UnpackLightFunctionAtlasIndex(LightSceneInfoExtraDataPacked);
 }
 
-uint UnpackAffectsTranslucentLighting(uint InShadowMapChannelMaskPacked)
+uint UnpackAffectsTranslucentLighting(uint InLightSceneInfoExtraDataPacked)
 {
-	return ((InShadowMapChannelMaskPacked >> 28) & 0x1);
+	return ((InLightSceneInfoExtraDataPacked >> 28) & 0x1);
 }
 
 uint UnpackAffectsTranslucentLighting(FLocalLightData In)
 {
-	const uint LightTypeAndPackedShadowMapChannelMask = asuint(In.LightDirectionAndShadowMask.w);
-	return UnpackAffectsTranslucentLighting(LightTypeAndPackedShadowMapChannelMask);
+	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
+	return UnpackAffectsTranslucentLighting(LightSceneInfoExtraDataPacked);
 }
 
-uint UnpackIsHandledByMegaLights(uint InShadowMapChannelMaskPacked)
+uint UnpackIsHandledByMegaLights(uint InLightSceneInfoExtraDataPacked)
 {
-	return ((InShadowMapChannelMaskPacked >> 29) & 0x1);
+	return ((InLightSceneInfoExtraDataPacked >> 29) & 0x1);
 }
 
 uint UnpackIsHandledByMegaLights(FLocalLightData In)
 {
-	const uint LightTypeAndPackedShadowMapChannelMask = asuint(In.LightDirectionAndShadowMask.w);
-	return UnpackIsHandledByMegaLights(LightTypeAndPackedShadowMapChannelMask);
+	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
+	return UnpackIsHandledByMegaLights(LightSceneInfoExtraDataPacked);
 }
 
 float UnpackVolumetricScatteringIntensity(FLocalLightData In)
@@ -365,14 +365,14 @@ FDeferredLightData ConvertToDeferredLight(
 {
 	FDeferredLightData Out = (FDeferredLightData)0;
 
-	const uint LightTypeAndPackedShadowMapChannelMask = asuint(In.LightDirectionAndShadowMask.w);
-	const uint LightType = UnpackLightType(LightTypeAndPackedShadowMapChannelMask);
+	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
+	const uint LightType = UnpackLightType(LightSceneInfoExtraDataPacked);
 
 	Out.TranslatedWorldPosition = In.LightPositionAndInvRadius.xyz;
 	Out.InvRadius				= In.LightPositionAndInvRadius.w;
 	Out.Color					= UnpackLightColor(In.LightColorAndIdAndFalloffExponent.xy);
 	Out.FalloffExponent			= In.LightColorAndIdAndFalloffExponent.w;
-	Out.Direction				= In.LightDirectionAndShadowMask.xyz;
+	Out.Direction				= In.LightDirectionAndSceneInfoExtraDataPacked.xyz;
 	Out.SpotAngles				= GetLightSpotAngles(In);
 	Out.SourceRadius			= UnpackLightSourceRadius(In);
 	Out.SourceLength			= UnpackLightSourceLength(In);
@@ -401,10 +401,10 @@ FDeferredLightData ConvertToDeferredLight(
 	// * ShadowMapChannelMask	= [3:0]
 	// * PreviewShadowMapChannel= [7:4] 
 	// * LightincChannelMask    = [8:10] 
-	Out.ShadowedBits				= (LightTypeAndPackedShadowMapChannelMask & 0xFF) != 0 ? 1 : 0;
-	Out.ShadowMapChannelMask		= UnpackShadowMapChannelMask(LightTypeAndPackedShadowMapChannelMask);
-	OutPreviewShadowMapChannelMask	= UnpackShadowMapChannelMask(LightTypeAndPackedShadowMapChannelMask >> 4);
-	OutLightingChannelMask			= UnpackLightingChannelMask(LightTypeAndPackedShadowMapChannelMask);
+	Out.ShadowedBits				= (LightSceneInfoExtraDataPacked & 0xFF) != 0 ? 1 : 0;
+	Out.ShadowMapChannelMask		= UnpackShadowMapChannelMask(LightSceneInfoExtraDataPacked);
+	OutPreviewShadowMapChannelMask	= UnpackShadowMapChannelMask(LightSceneInfoExtraDataPacked >> 4);
+	OutLightingChannelMask			= UnpackLightingChannelMask(LightSceneInfoExtraDataPacked);
 	return Out;
 }
 
@@ -472,7 +472,7 @@ FLightShaderParameters ConvertFromLocal(const FLocalLightData In)
 	Out.InvRadius				= In.LightPositionAndInvRadius.w;
 	Out.Color					= UnpackLightColor(In.LightColorAndIdAndFalloffExponent.xy);
 	Out.FalloffExponent			= In.LightColorAndIdAndFalloffExponent.w;
-	Out.Direction				= In.LightDirectionAndShadowMask.xyz;
+	Out.Direction				= In.LightDirectionAndSceneInfoExtraDataPacked.xyz;
 	Out.Tangent					= In.LightTangentAndIESDataAndSpecularScale.xyz;
 	Out.SpotAngles				= GetLightSpotAngles(In);
 	Out.SpecularScale			= UnpackLightSpecularScale(In);
@@ -514,7 +514,7 @@ FDeferredLightData ConvertToDeferredLight(
 	Out.bRadialLight		= false;
 	Out.SpecularScale		= In.DirectionalLightSpecularScale * InSpecularScale;
 	Out.DiffuseScale		= In.DirectionalLightDiffuseScale;
-	Out.ShadowedBits		= (In.DirectionalLightShadowMapChannelMask & 0xFF) != 0 ? 1 : 0;
+	Out.ShadowedBits		= (In.DirectionalLightSceneInfoExtraDataPacked & 0xFF) != 0 ? 1 : 0;
 	Out.HairTransmittance	= InitHairTransmittanceData();
 	Out.SourceRadius		= In.DirectionalLightSourceRadius;
 	Out.SoftSourceRadius	= In.DirectionalLightSoftSourceRadius;
@@ -529,9 +529,9 @@ FDeferredLightData ConvertToDeferredLight(
 	// * ShadowMapChannelMask	= [3:0]
 	// * PreviewShadowMapChannel= [7:4] 
 	// * LightincChannelMask    = [8:10] 
-	Out.ShadowMapChannelMask		= UnpackShadowMapChannelMask(In.DirectionalLightShadowMapChannelMask);
-	OutPreviewShadowMapChannelMask	= UnpackShadowMapChannelMask(In.DirectionalLightShadowMapChannelMask >> 4);
-	OutLightingChannelMask			= UnpackLightingChannelMask(In.DirectionalLightShadowMapChannelMask);
+	Out.ShadowMapChannelMask		= UnpackShadowMapChannelMask(In.DirectionalLightSceneInfoExtraDataPacked);
+	OutPreviewShadowMapChannelMask	= UnpackShadowMapChannelMask(In.DirectionalLightSceneInfoExtraDataPacked >> 4);
+	OutLightingChannelMask			= UnpackLightingChannelMask(In.DirectionalLightSceneInfoExtraDataPacked);
 
 	return Out;
 }
@@ -541,7 +541,7 @@ FDeferredLightData ConvertToDeferredLight(FLightSceneData In, FLightViewData InV
 {
 	FDeferredLightData Out = (FDeferredLightData)0;
 
-	const uint LightType = UnpackLightType(InViewData.LightTypeAndShadowMapChannelMaskPacked);
+	const uint LightType = UnpackLightType(InViewData.LightSceneInfoExtraDataPacked);
 
 	Out.TranslatedWorldPosition = InViewData.TranslatedWorldPosition;
 	Out.InvRadius				= In.InvRadius;
@@ -568,9 +568,9 @@ FDeferredLightData ConvertToDeferredLight(FLightSceneData In, FLightViewData InV
 	Out.RectLightData.AtlasData.AtlasUVScale = InViewData.RectLightAtlasUVScale;
 
 	Out.IESAtlasIndex					= InViewData.IESAtlasIndex;
-	Out.LightFunctionAtlasLightIndex	= UnpackLightFunctionAtlasIndex(InViewData.LightTypeAndShadowMapChannelMaskPacked);
+	Out.LightFunctionAtlasLightIndex	= UnpackLightFunctionAtlasIndex(InViewData.LightSceneInfoExtraDataPacked);
 
-	Out.bAffectsTranslucentLighting = UnpackAffectsTranslucentLighting(InViewData.LightTypeAndShadowMapChannelMaskPacked);
+	Out.bAffectsTranslucentLighting = UnpackAffectsTranslucentLighting(InViewData.LightSceneInfoExtraDataPacked);
 
 	// Shadow
 	// * Static shadowing uses ShadowMapChannel, 
@@ -579,8 +579,8 @@ FDeferredLightData ConvertToDeferredLight(FLightSceneData In, FLightViewData InV
 	// * ShadowMapChannelMask	= [3:0]
 	// * PreviewShadowMapChannel= [7:4] 
 	// * LightingChannelMask    = [8:10] 
-	Out.ShadowedBits				= (InViewData.LightTypeAndShadowMapChannelMaskPacked & 0xFF) != 0 ? 1 : 0;
-	Out.ShadowMapChannelMask		= UnpackShadowMapChannelMask(InViewData.LightTypeAndShadowMapChannelMaskPacked);
+	Out.ShadowedBits				= (InViewData.LightSceneInfoExtraDataPacked & 0xFF) != 0 ? 1 : 0;
+	Out.ShadowMapChannelMask		= UnpackShadowMapChannelMask(InViewData.LightSceneInfoExtraDataPacked);
 	return Out;
 }
 
