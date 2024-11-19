@@ -1116,7 +1116,9 @@ static int32 GetClampedSkeletalMeshLOD(const USkeletalMesh* SkeletalMesh, int32 
 	// silently build the groom binding using LOD 3 as the source.
 	#if WITH_EDITOR
 	check(TargetPlatform);
-	const int32 BestAvailableLOD = SkeletalMesh->GetPlatformMinLODIdx(TargetPlatform);
+	// NOTE: This is a temporary workaround, as GetPlatformMinLODIdx does not currently return the 
+	// lowest possible LOD for the given platform. It will be fixed in a future release.
+	const int32 BestAvailableLOD = 0;// SkeletalMesh->GetPlatformMinLODIdx(TargetPlatform);
 	#else
 	const bool bForceLowestLODIdx = true;
 	const int32 BestAvailableLOD = SkeletalMesh->GetMinLodIdx(bForceLowestLODIdx);
@@ -1426,11 +1428,14 @@ void UGroomBindingAsset::FinishCacheDerivedDatas(FGroomBindingBuildContext& Cont
 	ReleaseAsyncProperty();
 
 	EGroomBindingAssetBuildResult Result;
-	if (!IsTemplate() && Context.bReloadResource && IsValid())
+	if (!IsTemplate() && IsValid())
 	{
 		Result = EGroomBindingAssetBuildResult::Succeeded;
 
-		InitResource();
+		if (Context.bReloadResource)
+		{
+			InitResource();
+		}
 
 		SetSourceMeshUsedLOD(Context.SourceMeshLOD);
 		SetTargetMeshUsedMinLOD(Context.TargetMeshMinLOD);
