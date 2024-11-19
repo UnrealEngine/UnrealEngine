@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Containers/UnrealString.h"
+#include "Misc/Guid.h"
 #include "Templates/Function.h"
 
 namespace BuildPatchServices
@@ -65,6 +66,30 @@ namespace BuildPatchServices
 		FString Uri;
 	};
 
+	struct FGenericMessage
+	{
+		// Set of informational messages the installer can send to the client to update
+		// UI or otherwise react.
+		enum class EType : uint32
+		{
+			// Posted when a chunk is requested of the cloud source ONLY WHEN CHUNKDBS ARE PRESENT. This is useful if the installer
+			// is not expected to be downloading anything independently and you want to log this case.
+			// Note that even when chunks are fully provided, cancellation and resumption can lose "harvested"
+			// chunks that were resident only in non-persistent backing store causing a download
+			CloudSourceUsed,
+
+			// Posted when a CDN/CloudDir has failed a download and is dropped in priority.
+			// Payload1 = CDN that failed,
+			// Payload2 = CDN that is considered "best" after this failure.
+			CDNDownloadFailed,
+		};
+
+		EType Type;
+		FGuid ChunkId;
+		FString Payload1, Payload2;
+	};
+	
+
 	// Flag for which Requests a message handler expects to receive, allows for internal implementation optimisation.
 	enum class EMessageRequests : uint32
 	{
@@ -88,6 +113,13 @@ namespace BuildPatchServices
 		{}
 
 		virtual ~FMessageHandler() = default;
+
+		/**
+		* Handle generic information posting. This can be called from any thread and should not
+		* take appreciable time as it blocks further installation.
+		* See FGenericMessage for payload contents and types
+		*/
+		virtual void HandleMessage(const FGenericMessage& Message) {}
 
 		/**
 		 * Handles a chunk source event message.

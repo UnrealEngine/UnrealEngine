@@ -69,7 +69,7 @@ namespace BuildPatchServices
 		virtual void PostRequiredByteCount(uint64 InDownloadExpected) = 0;
 
 		static IConstructorCloudChunkSource* CreateCloudSource(FConstructorCloudChunkSourceConfig&& Configuration, IDownloadService* InDownloadService, 
-			IChunkDataSerialization* InChunkDataSerialization, IDownloadConnectionCount* InDownloadCount, ICloudChunkSourceStat* InCloudChunkSourceStat, 
+			IChunkDataSerialization* InChunkDataSerialization, IDownloadConnectionCount* InDownloadCount, IMessagePump* InMessagePump, ICloudChunkSourceStat* InCloudChunkSourceStat, 
 			IBuildManifestSet* InManifestSet);
 	};
 

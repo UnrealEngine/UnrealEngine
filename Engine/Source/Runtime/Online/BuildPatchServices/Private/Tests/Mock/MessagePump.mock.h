@@ -19,6 +19,10 @@ namespace BuildPatchServices
 		{
 		}
 
+		virtual void SendMessage(FGenericMessage Message) override
+		{
+		}
+
 		virtual void PumpMessages() override
 		{
 		}

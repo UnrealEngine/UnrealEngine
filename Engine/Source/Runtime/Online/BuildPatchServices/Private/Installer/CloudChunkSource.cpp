@@ -874,7 +874,7 @@ namespace BuildPatchServices
 
 	public:
 		FConstructorCloudChunkSource(FConstructorCloudChunkSourceConfig&& InConfiguration, IDownloadService* InDownloadService, IChunkDataSerialization* InChunkDataSerialization,
-			ICloudChunkSourceStat* InCloudChunkSourceStat, IBuildManifestSet* InManifestSet, IDownloadConnectionCount* InDownloadCount)
+			ICloudChunkSourceStat* InCloudChunkSourceStat, IBuildManifestSet* InManifestSet, IDownloadConnectionCount* InDownloadCount, IMessagePump* InMessagePump)
 			: Configuration(MoveTemp(InConfiguration))
 			, DownloadDelegates(MakeShareable(new FDownloadDelegates(*this)))
 			, OnDownloadProgressDelegate(FDownloadProgressDelegate::CreateThreadSafeSP(DownloadDelegates, &FDownloadDelegates::OnDownloadProgress))
@@ -884,6 +884,7 @@ namespace BuildPatchServices
 			, CloudChunkSourceStat(InCloudChunkSourceStat)
 			, ManifestSet(InManifestSet)
 			, DownloadCount(InDownloadCount)
+			, MessagePump(InMessagePump)
 		{
 			CloudDirFailureCount.SetNumZeroed(Configuration.CloudRoots.Num());
 		}
@@ -956,6 +957,7 @@ namespace BuildPatchServices
 		ICloudChunkSourceStat* CloudChunkSourceStat;
 		IBuildManifestSet* ManifestSet;
 		IDownloadConnectionCount* DownloadCount;
+		IMessagePump* MessagePump;
 
 		// Called when we get a completed download and we want to get ticked again.
 		TUniqueFunction<void()> WakeupMainThreadFn;
@@ -1139,6 +1141,8 @@ namespace BuildPatchServices
 
 						CurrentBestCloudDir = MinAtIndex;
 						UE_LOG(LogCloudChunkSource, Warning, TEXT("CDN %s failed download, updating CDN selection to: %s"), *Configuration.CloudRoots[Read->CloudDirUsed], *Configuration.CloudRoots[MinAtIndex]);
+
+						MessagePump->SendMessage({FGenericMessage::EType::CDNDownloadFailed, Read->DataId, Configuration.CloudRoots[Read->CloudDirUsed], Configuration.CloudRoots[MinAtIndex]});
 					}
 					ChunkSuccessTracker.AddFail();
 
@@ -1279,9 +1283,9 @@ namespace BuildPatchServices
 
 
 	IConstructorCloudChunkSource* IConstructorCloudChunkSource::CreateCloudSource(FConstructorCloudChunkSourceConfig&& Configuration, IDownloadService* InDownloadService, 
-		IChunkDataSerialization* InChunkDataSerialization, IDownloadConnectionCount* InDownloadCount, ICloudChunkSourceStat* InCloudChunkSourceStat, 
+		IChunkDataSerialization* InChunkDataSerialization, IDownloadConnectionCount* InDownloadCount, IMessagePump* InMessagePump, ICloudChunkSourceStat* InCloudChunkSourceStat, 
 		IBuildManifestSet* InManifestSet)
 	{
-		return new FConstructorCloudChunkSource(MoveTemp(Configuration), InDownloadService, InChunkDataSerialization, InCloudChunkSourceStat, InManifestSet, InDownloadCount);
+		return new FConstructorCloudChunkSource(MoveTemp(Configuration), InDownloadService, InChunkDataSerialization, InCloudChunkSourceStat, InManifestSet, InDownloadCount, InMessagePump);
 	}
 }

@@ -42,6 +42,7 @@ namespace BuildPatchServices
 	class IInstallerError;
 	class IInstallerAnalytics;
 	class IFileConstructorStat;
+	class IMessagePump;
 	class IBuildManifestSet;
 	class IBuildInstallerThread;
 	class IConstructorChunkDbChunkSource;
@@ -102,7 +103,7 @@ namespace BuildPatchServices
 		FBuildPatchFileConstructor(
 			FFileConstructorConfig Configuration, IFileSystem* FileSystem, 
 			IConstructorChunkDbChunkSource* ChunkDbChunkSource, IConstructorCloudChunkSource* CloudChunkSource, IConstructorInstallChunkSource* InstallChunkSource, 
-			IChunkReferenceTracker* ChunkReferenceTracker, IInstallerError* InstallerError, IInstallerAnalytics* InstallerAnalytics, 
+			IChunkReferenceTracker* ChunkReferenceTracker, IInstallerError* InstallerError, IInstallerAnalytics* InstallerAnalytics, IMessagePump* MessagePump,
 			IFileConstructorStat* FileConstructorStat, TMap<FGuid, EConstructorChunkLocation>&& ChunkLocations);
 
 		/**
@@ -202,6 +203,9 @@ namespace BuildPatchServices
 		// A flag marking that we have made the initial disk space check following resume logic complete.
 		bool bInitialDiskSizeCheck;
 
+		// If true, the chunkdb source has chunks to provide
+		bool bHasChunkDbSource = false;
+
 		// A flag marking whether we should be paused.
 		FThreadSafeBool bIsPaused;
 
@@ -234,6 +238,8 @@ namespace BuildPatchServices
 
 		// Pointer to the installer analytics handler.
 		IInstallerAnalytics* InstallerAnalytics;
+
+		IMessagePump* MessagePump = nullptr;
 
 		// Pointer to the stat class.
 		IFileConstructorStat* FileConstructorStat;

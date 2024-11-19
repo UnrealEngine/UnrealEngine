@@ -1395,6 +1395,7 @@ namespace BuildPatchServices
 					DownloadService.Get(),
 					ChunkDataSerialization.Get(),
 					DownloadConnectionCount.Get(),
+					MessagePump.Get(),
 					CloudChunkSourceStatistics.Get(),
 					ManifestSet.Get())
 			);
@@ -1421,6 +1422,7 @@ namespace BuildPatchServices
 					ChunkReferenceTracker.Get(), 
 					InstallerError.Get(),
 					InstallerAnalytics.Get(),
+					MessagePump.Get(),
 					FileConstructorStatistics.Get(),
 					MoveTemp(ChunkLocations)
 				)

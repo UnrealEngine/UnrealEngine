@@ -23,6 +23,9 @@ namespace BuildPatchServices
 		 */
 		virtual void SendMessage(FChunkSourceEvent Message) = 0;
 
+		// See FGenericMessage for types of messages.
+		virtual void SendMessage(FGenericMessage Message) = 0;
+
 		/**
 		 * Sends an installation file action message.
 		 * @param Message   The message to be sent.

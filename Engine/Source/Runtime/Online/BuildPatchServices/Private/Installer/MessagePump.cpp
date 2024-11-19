@@ -8,7 +8,7 @@
 namespace BuildPatchServices
 {
 	// Union of all possible message types.
-	typedef TUnion<FChunkSourceEvent, FInstallationFileAction> FMessageUnion;
+	typedef TUnion<FChunkSourceEvent, FInstallationFileAction, FGenericMessage> FMessageUnion;
 
 	// Queue type for messages.
 	typedef TQueue<FMessageUnion, EQueueMode::Mpsc> FMessageQueue;
@@ -46,6 +46,7 @@ namespace BuildPatchServices
 		// IMessagePump interface begin.
 		virtual void SendMessage(FChunkSourceEvent Message) override;
 		virtual void SendMessage(FInstallationFileAction Message) override;
+		virtual void SendMessage(FGenericMessage Message) override;
 		virtual void SendRequest(FChunkUriRequest Request, TFunction<void(FChunkUriResponse)> OnResponse) override;
 		virtual void PumpMessages() override;
 		virtual void RegisterMessageHandler(FMessageHandler* MessageHandler) override;
@@ -60,6 +61,11 @@ namespace BuildPatchServices
 		// std::atomic will not expose integral operations with enum types.
 		std::atomic<uint32> MessageRequests{0};
 	};
+
+	void FMessagePump::SendMessage(FGenericMessage Message)
+	{
+		MessageQueue.Enqueue(FMessageUnion(MoveTemp(Message)));
+	}
 
 	void FMessagePump::SendMessage(FChunkSourceEvent Message)
 	{
@@ -93,6 +99,10 @@ namespace BuildPatchServices
 				continue;
 			}
 			else if (MessagePumpHelpers::TryPump<FInstallationFileAction>(Handlers, MessageUnion))
+			{
+				continue;
+			}
+			else if (MessagePumpHelpers::TryPump<FGenericMessage>(Handlers, MessageUnion))
 			{
 				continue;
 			}

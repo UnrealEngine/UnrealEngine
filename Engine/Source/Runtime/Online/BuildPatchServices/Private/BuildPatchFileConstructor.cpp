@@ -26,6 +26,7 @@
 #include "Installer/InstallerError.h"
 #include "Installer/InstallerAnalytics.h"
 #include "Installer/InstallerSharedContext.h"
+#include "Installer/MessagePump.h"
 #include "Templates/Greater.h"
 #include "BuildPatchUtil.h"
 
@@ -1225,7 +1226,7 @@ public:
 FBuildPatchFileConstructor::FBuildPatchFileConstructor(
 	FFileConstructorConfig InConfiguration, IFileSystem* InFileSystem, 
 	IConstructorChunkDbChunkSource* InChunkDbChunkSource, IConstructorCloudChunkSource* InCloudChunkSource, IConstructorInstallChunkSource* InInstallChunkSource, 
-	IChunkReferenceTracker* InChunkReferenceTracker, IInstallerError* InInstallerError, IInstallerAnalytics* InInstallerAnalytics, 
+	IChunkReferenceTracker* InChunkReferenceTracker, IInstallerError* InInstallerError, IInstallerAnalytics* InInstallerAnalytics, IMessagePump* InMessagePump,
 	IFileConstructorStat* InFileConstructorStat, TMap<FGuid, EConstructorChunkLocation>&& InChunkLocations)
 	: Configuration(MoveTemp(InConfiguration))
 	, bIsDownloadStarted(false)
@@ -1242,6 +1243,7 @@ FBuildPatchFileConstructor::FBuildPatchFileConstructor(
 	, ChunkReferenceTracker(InChunkReferenceTracker)
 	, InstallerError(InInstallerError)
 	, InstallerAnalytics(InInstallerAnalytics)
+	, MessagePump(InMessagePump)
 	, FileConstructorStat(InFileConstructorStat)
 	, TotalJobSize(0)
 	, ByteProcessed(0)
@@ -1297,7 +1299,7 @@ FBuildPatchFileConstructor::FBuildPatchFileConstructor(
 	// Create the threads we are allowed to.
 	//
 	bool bHasInstallSource = InstallSource && InstallSource->GetAvailableChunks().Num() != 0;
-	bool bHasChunkDbSource = ChunkDbSource->GetAvailableChunks().Num() != 0;
+	bHasChunkDbSource = ChunkDbSource->GetAvailableChunks().Num() != 0;
 	
 	// For now always create a write thread.
 	int32 ThreadCount = 1;
@@ -2031,6 +2033,13 @@ void FBuildPatchFileConstructor::RequestCompletedFn(const FGuid& Guid, bool bAbo
 
 		}
 
+		if (bHasChunkDbSource)
+		{
+			// Only send this message if we have chunk dbs. The theory is if they don't have chunkdbs then they are expecting
+			// chunks to download from the cloud. If they provide chunkdbs then they are surprised when chunks come from the cloud.
+			MessagePump->SendMessage({FGenericMessage::EType::CloudSourceUsed, Guid});
+		}
+
 		QueueGenericThreadTask(ThreadAssignments[EConstructorChunkLocation::Cloud], CloudSource->CreateRequest(
 			Request->Guid, 
 			Request->ReadBuffer, 
@@ -2343,6 +2352,13 @@ int32 FBuildPatchFileConstructor::StartReadBatch(const FFileManifest& FileManife
 				// If we are already downloading from the cloud, then failures shouldn't try to 
 				// fall back to the cloud.
 				Request.bLaunchedFallback = true;
+
+				if (bHasChunkDbSource)
+				{
+					// Only send this message if we have chunk dbs. The theory is if they don't have chunkdbs then they are expecting
+					// chunks to download from the cloud. If they provide chunkdbs then they are surprised when chunks come from the cloud.
+					MessagePump->SendMessage({FGenericMessage::EType::CloudSourceUsed, RequestPair.Value.Guid});
+				}
 			}
 
 			// We need to kick a request. The question is whether we can request direct
