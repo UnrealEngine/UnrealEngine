@@ -967,12 +967,30 @@ void UAnimSequenceBase::RefreshParentAssetData()
 
 	ValidateModel();
 	Controller->OpenBracket(LOCTEXT("RefreshParentAssetData_Bracket", "Refreshing Parent Asset Data"));
-	{
+	{	
 		const IAnimationDataModel* ParentDataModel = ParentSeqBase->GetDataModel();
-
-		if (DataModelInterface->GetNumberOfFrames() != ParentDataModel->GetNumberOfFrames())
+		
+		if (!FMath::IsNearlyEqual(GetPlayLength(), ParentSeqBase->GetPlayLength()))
 		{
-			Controller->SetNumberOfFrames(ParentDataModel->GetNumberOfFrames());
+			const FFrameRate& ParentFrameRate = ParentDataModel->GetFrameRate();
+			const FFrameRate& ChildFrameRate = GetDataModelInterface()->GetFrameRate();
+
+			if (ChildFrameRate.IsMultipleOf(ParentFrameRate) || ChildFrameRate.IsFactorOf(ParentFrameRate))
+			{
+				// Ensure that play lengths are the same by converting the parent number of frames into the child's frame rate
+				FFrameTime ChildNumFrames = FFrameRate::TransformTime(ParentFrameRate.AsFrameTime(ParentSeqBase->GetPlayLength()), ParentFrameRate, ChildFrameRate);
+				Controller->SetNumberOfFrames(ChildNumFrames.RoundToFrame());
+			}
+			else
+			{
+				UE_LOG(LogTemp, Display,
+						TEXT("Child %s %s has incompatible frame rate with Parent %s. Child: %s, Parent: %s. Reimport the child animation with a compatible frame rate."),
+					*ParentSeqBase->GetClass()->GetName(), 
+					*GetName(), 
+					*ParentSeqBase->GetName(), 
+					*ChildFrameRate.ToPrettyText().ToString(), 
+					*ParentFrameRate.ToPrettyText().ToString());
+			}
 		}
 		
 		Controller->RemoveAllCurvesOfType(ERawCurveTrackTypes::RCT_Float);
