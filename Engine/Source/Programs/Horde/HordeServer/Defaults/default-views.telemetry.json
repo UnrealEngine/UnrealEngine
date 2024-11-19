@@ -92,11 +92,16 @@
 							"name": "User Load Time (75th Percentile)",
 							"metrics": [
 								{
+									"id": "core-loading-user-timetoedit-percentile",
+									"alias": "TimeToEdit",
+									"threshold": 120
+								},
+								{
 									"id": "core-loading-user-timetopie-percentile",
 									"alias": "TimeToPIE",
 									"threshold": 360
-								},
-								{
+								}
+								/*,{
 									"id": "core-loading-user-editorboottime-percentile",
 									"alias": "BootEditor",
 									"threshold": 120
@@ -110,7 +115,7 @@
 									"id": "core-loading-user-piestartuptime-percentile",
 									"alias": "PIEStartup",
 									"threshold": 360
-								}
+								}*/
 							],
 							"graph": "indicator",
 							"max": 720
@@ -119,6 +124,16 @@
 							"name": "User Load Time (Average)",
 							"metrics": [
 								{
+									"id": "core-loading-user-timetoedit",
+									"alias": "TimeToPIE",
+									"threshold": 120
+								},
+								{
+									"id": "core-loading-user-timetopie",
+									"alias": "TimeToPIE",
+									"threshold": 360
+								}
+								/*,{
 									"id": "core-loading-user-editorboottime",
 									"alias": "BootEditor",
 									"threshold": 120
@@ -132,12 +147,7 @@
 									"id": "core-loading-user-piestartuptime",
 									"alias": "PIEStartup",
 									"threshold": 360
-								},
-								{
-									"id": "core-loading-user-timetopie",
-									"alias": "TimeToPIE",
-									"threshold": 360
-								}
+								}*/
 							],
 							"graph": "indicator",
 							"max": 900
@@ -145,6 +155,15 @@
 						{
 							"name": "User Loading Time (KPIs)",
 							"metrics": [
+								{
+									"id": "core-loading-user-timetoedit-kpi",
+									"alias": "TimeToEdit"
+								},
+								{
+									"id": "core-loading-user-timetopie-kpi",
+									"alias": "TimeToPIE"
+								}
+								/*,
 								{
 									"id": "core-loading-user-editorboottime-kpi",
 									"alias": "BootEditor"
@@ -156,11 +175,7 @@
 								{
 									"id": "core-loading-user-piestartuptime-kpi",
 									"alias": "PIEStartup"
-								},
-								{
-									"id": "core-loading-user-timetopie-kpi",
-									"alias": "TimeToPIE"
-								}
+								}*/
 							]
 						},
 						{
