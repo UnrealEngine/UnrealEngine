@@ -1421,6 +1421,10 @@ bool UDynamicMeshSculptTool::UpdateBrushPosition(const FRay& WorldRay)
 	case EDynamicMeshSculptBrushType::Flatten:
 	case EDynamicMeshSculptBrushType::Plane:
 	case EDynamicMeshSculptBrushType::FixedPlane:
+	case EDynamicMeshSculptBrushType::PullSharpKelvin:
+	case EDynamicMeshSculptBrushType::PullKelvin:
+	case EDynamicMeshSculptBrushType::TwistKelvin:
+	case EDynamicMeshSculptBrushType::ScaleKelvin:
 		bHit = UpdateBrushPositionOnSculptMesh(WorldRay, false);
 		break;
 
