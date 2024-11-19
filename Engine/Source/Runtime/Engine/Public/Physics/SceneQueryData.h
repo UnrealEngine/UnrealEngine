@@ -6,8 +6,6 @@
 #include "Math/MathFwd.h"
 #include "CollisionShape.h"
 #include "CollisionQueryParams.h"
-#include "Chaos/Aabb.h"
-#include "Chaos/Core.h"
 
 namespace Chaos
 {
@@ -35,14 +33,7 @@ namespace Chaos
 
 	struct FQueryShape
 	{
-		bool IsConvexShape() const
-		{
-			return !ConvexData.IsEmpty();
-		}
-
 		FCollisionShape CollisionShape;
-		TArray<uint8> ConvexData;
-		FAABB3 LocalBoundingBox;
 	};
 
 	struct FOverlapQueryData
