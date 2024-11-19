@@ -575,7 +575,7 @@ TArray<UDMXLibrary*> UDMXSubsystem::LoadDMXLibrariesSynchronous() const
 	Algo::TransformIf(SoftDMXLibraries, DMXLibraries,
 		[](const TSoftObjectPtr<UDMXLibrary>& DMXLibrary)
 		{
-			return DMXLibrary.IsValid();
+			return !DMXLibrary.IsNull();
 		},
 		[](const TSoftObjectPtr<UDMXLibrary>& DMXLibrary)
 		{
