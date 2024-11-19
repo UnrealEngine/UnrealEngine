@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Avalonia;
 using Avalonia.Controls;
@@ -131,6 +132,30 @@ namespace UnrealToolbox
 			else
 			{
 				return null; // Need to figure out a way of replicating this functionality on MacOS/Linux.
+			}
+		}
+
+		[DllImport("user32.dll")]
+		static extern uint SetForegroundWindow(nint hWnd);
+
+		public static void BringWindowToFront(Window window)
+		{
+			window.WindowState &= ~WindowState.Minimized;
+			window.BringIntoView();
+
+			window.Activate();
+			window.Show();
+
+			if (OperatingSystem.IsWindows())
+			{
+				// Avalonia doesn't seem to activate the window despite the call above, so fall back to pinvoke
+				nint? handle = window.TryGetPlatformHandle()?.Handle;
+				if (handle.HasValue)
+				{
+#pragma warning disable CA1806
+					SetForegroundWindow(handle.Value);
+#pragma warning restore CA1806
+				}
 			}
 		}
 	}

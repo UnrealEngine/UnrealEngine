@@ -339,36 +339,15 @@ namespace UnrealToolbox
 			OpenSettings();
 		}
 
-		[DllImport("user32.dll")]
-		static extern uint SetForegroundWindow(nint hWnd);
-
 		private void OpenSettings()
 		{
-			if (_settingsWindow != null)
-			{
-				_settingsWindow.WindowState &= ~WindowState.Minimized;
-				_settingsWindow.BringIntoView();
-			}
-			else
+			if (_settingsWindow == null)
 			{
 				_settingsWindow = new SettingsWindow(_serviceProvider);
 				_settingsWindow.Closed += SettingsWindow_Closed;
 			}
 
-			_settingsWindow.Activate();
-			_settingsWindow.Show();
-
-			if (OperatingSystem.IsWindows())
-			{
-				// Avalonia doesn't seem to activate the window despite the call above, so fall back to pinvoke
-				nint? handle = _settingsWindow.TryGetPlatformHandle()?.Handle;
-				if (handle.HasValue)
-				{
-#pragma warning disable CA1806
-					SetForegroundWindow(handle.Value);
-#pragma warning restore CA1806
-				}
-			}
+			Program.BringWindowToFront(_settingsWindow);
 		}
 
 		private void SettingsWindow_Closed(object? sender, EventArgs e)

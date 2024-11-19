@@ -63,6 +63,8 @@ namespace UnrealToolbox.Plugins.Artifacts
 			DownloadOptionsWindow window = new DownloadOptionsWindow(artifactUrl, _settings, _hordeClientProvider);
 			window.Show();
 
+			Program.BringWindowToFront(window);
+
 			DownloadOptions? options = await window.Result;
 			if (options != null)
 			{
