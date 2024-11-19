@@ -28,38 +28,26 @@ namespace ThumbnailExternalCache
 
 	void ResizeThumbnailImage(FObjectThumbnail& Thumbnail, const int32 NewWidth, const int32 NewHeight)
 	{
-		TArray<uint8> DestData;
-		DestData.AddUninitialized(NewWidth * NewHeight * sizeof(FColor));
+		FImageView SrcImage = Thumbnail.GetImage();
 
-		// Force decompress if needed
-		Thumbnail.GetUncompressedImageData();
-		TArray<uint8>& UncompressedImageData = Thumbnail.AccessImageData();
+		FImage DestImage;
+		FImageCore::ResizeImageAllocDest(SrcImage,DestImage,NewWidth,NewHeight);
 
-		const bool bLinearSpace = true;
-		const bool bForceOpaqueOutput = false;
-		const TArrayView<FColor> SrcDataView(reinterpret_cast<FColor*>(UncompressedImageData.GetData()), UncompressedImageData.Num() / sizeof(FColor));
-		const TArrayView<FColor> DestDataView(reinterpret_cast<FColor*>(DestData.GetData()), DestData.Num() / sizeof(FColor));
-		FImageUtils::ImageResize(Thumbnail.GetImageWidth(), Thumbnail.GetImageHeight(), SrcDataView, NewWidth, NewHeight, DestDataView, bLinearSpace, bForceOpaqueOutput);
-
-		UncompressedImageData = MoveTemp(DestData);
-		Thumbnail.SetImageSize(NewWidth, NewHeight);
-
-		// Invalidate compressed data so it will be recompressed
-		Thumbnail.AccessCompressedImageData().Reset();
+		Thumbnail.SetImage(DestImage,true);
 	}
 
 	// Return true if was resized
 	bool ResizeThumbnailIfNeeded(FObjectThumbnail& Thumbnail, const int32 MaxImageSize)
 	{
-		const int32 Width = Thumbnail.GetImageWidth();
+		const int32 Width  = Thumbnail.GetImageWidth();
 		const int32 Height = Thumbnail.GetImageHeight();
 
 		// Resize if larger than maximum size
 		if (Width > MaxImageSize || Height > MaxImageSize)
 		{
 			const double ShrinkModifier = (double)FMath::Max<int32>(Width, Height) / (double)MaxImageSize;
-			const int32 NewWidth = int32((double)Width / ShrinkModifier);
-			const int32 NewHeight = int32((double)Height / ShrinkModifier);
+			const int32 NewWidth  = FMath::RoundToInt((double)Width / ShrinkModifier);
+			const int32 NewHeight = FMath::RoundToInt((double)Height / ShrinkModifier);
 			ResizeThumbnailImage(Thumbnail, NewWidth, NewHeight);
 
 			return true;

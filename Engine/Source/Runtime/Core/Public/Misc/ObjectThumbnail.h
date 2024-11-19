@@ -8,6 +8,7 @@
 #include "Serialization/Archive.h"
 #include "Serialization/StructuredArchive.h"
 #include "UObject/NameTypes.h"
+#include "ImageCore.h"
 
 /**
  * Thumbnail compression interface for packages.  The engine registers a class that can compress and
@@ -160,8 +161,66 @@ public:
 	/** Returns thumbnail compressor that would be used on current uncompressed image data. */
 	CORE_API FThumbnailCompressionInterface* ChooseNewCompressor() const;
 
-	/** Returns uncompressed image data, decompressing it on demand if needed. */
+	/** Returns uncompressed image data, decompressing it on demand if needed.
+	
+		Prefer GetImage and use FImage/FImageView for image data.
+	
+		Not actually a const function, may change the "ImageData" member.
+	*/
 	CORE_API const TArray< uint8 >& GetUncompressedImageData() const;
+
+	/** Returns uncompressed image data as an FImageView, decompressing it on demand if needed.
+
+		Note the FImageView does not have a copy of the data, it points at the Thumbnail UncompressedImageData.
+		If the UncompressedImageData is freed or changed, the FImageView will be affected.
+		
+		Not actually a const function, may change the "ImageData" member.
+	*/
+	FImageView GetImage() const
+	{
+		const TArray< uint8 >& Data = FObjectThumbnail::GetUncompressedImageData();
+		if ( Data.Num() == 0 )
+		{
+			return FImageView();
+		}
+
+		return FImageView( (void *)&Data[0],ImageWidth,ImageHeight,ERawImageFormat::BGRA8 );
+	}
+
+	/** Set Thumbnail uncompressed image data.
+		Existing compressed data, if any, is freed.
+	
+		if bMove is true, the Image data is moved into the Thumbnail
+		if bMove is false, the Image is copied into the thumbnail and not changed
+
+		Thumbnails are always BGRA8-sRGB.  The passed in Image can be other formats and conversion will be done if needed.
+	*/
+	void SetImage(FImage & Image, bool bMove)
+	{
+		if ( Image.Format != ERawImageFormat::BGRA8 || Image.GammaSpace != EGammaSpace::sRGB )
+		{
+			// Image must be converted to BGRA8 to store in Thumbnail
+			FImage ImageBGRA8;
+			Image.CopyTo(ImageBGRA8,ERawImageFormat::BGRA8,EGammaSpace::sRGB);
+			SetImage(ImageBGRA8,true);
+			return;
+		}
+
+		ImageWidth  = Image.SizeX;
+		ImageHeight = Image.SizeY;
+		CompressedImageData.Reset();
+		bIsJPEG = false;
+
+		if ( bMove )
+		{
+			ImageData = MoveTemp(Image.RawData);
+			Image.RawData.Reset();
+		}
+		else
+		{
+			ImageData = Image.RawData;
+		}
+	}
 
 	/** Serializers */
 	CORE_API void Serialize(FArchive& Ar);

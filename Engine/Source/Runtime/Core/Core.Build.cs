@@ -37,7 +37,13 @@ public class Core : ModuleRules
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
 				"DerivedDataCache",
-				"TargetPlatform",
+				"TargetPlatform"
+			}
+			);
+
+		PublicIncludePathModuleNames.AddRange(
+			new string[] {
+				"ImageCore"
 			}
 			);
 
