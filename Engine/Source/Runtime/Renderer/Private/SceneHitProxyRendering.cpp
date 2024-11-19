@@ -556,6 +556,25 @@ void FMobileSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder)
 	GetSceneExtensionsRenderers().PreRender(GraphBuilder);
 	GEngine->GetPreRenderDelegateEx().Broadcast(GraphBuilder);
 
+	// Notify the FX system that the scene is about to be rendered.
+	// TODO: These should probably be moved to scene extensions
+	if (FXSystem && Views.IsValidIndex(0))
+	{
+		FGPUSortManager* GPUSortManager = FXSystem->GetGPUSortManager();
+		FXSystem->PreRender(GraphBuilder, GetSceneViews(), GetSceneUniforms(), false);
+		if (GPUSortManager)
+		{
+			GPUSortManager->OnPreRender(GraphBuilder);
+		}
+		// Call PostRenderOpaque now as this is irrelevant for when rendering hit proxies.
+		// because we don't tick the particles in the render loop (see last param being "false").
+		FXSystem->PostRenderOpaque(GraphBuilder, GetSceneViews(), GetSceneUniforms(), false /*bAllowGPUParticleUpdate*/);
+		if (GPUSortManager)
+		{
+			GPUSortManager->OnPostRenderOpaque(GraphBuilder);
+		}
+	}
+
 	TArray<Nanite::FRasterResults, TInlineAllocator<2>> NaniteRasterResults;
 	::DoRenderHitProxies(GraphBuilder, this, HitProxyTexture, HitProxyDepthTexture, NaniteRasterResults, InstanceCullingManager);
 
