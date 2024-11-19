@@ -145,9 +145,18 @@ namespace UnrealToolbox.Plugins.Artifacts
 		public DownloadOptionsViewModel(Window window, DownloadSettings? settings, IHordeClientProvider? hordeClientProvider)
 		{
 			_window = window;
-			_baseOutputDir = settings?.OutputDir ?? Directory.GetCurrentDirectory();
+			_baseOutputDir = settings?.OutputDir ?? 
+				GetDefaultDownloadFolder(window) ??
+				Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) ??
+				Directory.GetCurrentDirectory();
 			_appendBuildName = settings?.AppendBuildName ?? true;
 			_hordeClientProvider = hordeClientProvider;
+		}
+
+		static string? GetDefaultDownloadFolder(Window window)
+		{
+			IStorageFolder? storageFolder = Task.Run(async () => await window.StorageProvider.TryGetWellKnownFolderAsync(WellKnownFolder.Downloads)).Result;
+			return storageFolder?.TryGetLocalPath();
 		}
 
 		public DownloadOptions? GetDownloadOptions()
