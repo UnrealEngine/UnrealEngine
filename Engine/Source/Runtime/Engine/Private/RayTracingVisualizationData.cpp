@@ -75,7 +75,7 @@ void FRayTracingVisualizationData::Initialize()
 
 			if (Substrate::IsSubstrateEnabled())
 			{
-				AddVisualizationMode(TEXT("SubtrateMaterialProperties"), LOCTEXT("SubtrateMaterialProperties", "Subtrate Material Properties"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA, false);
+				AddVisualizationMode(TEXT("SubstrateMaterialProperties"), LOCTEXT("SubstrateMaterialProperties", "Substrate Material Properties"), FModeType::Other, RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA, true);
 			}
 		}
 

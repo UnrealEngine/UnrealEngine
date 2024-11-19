@@ -1386,14 +1386,16 @@ static uint32 GetRaytracingDebugViewMode(const FSceneView& View)
 
 bool HasRaytracingDebugViewModeRaytracedOverlay(const FSceneViewFamily& ViewFamily)
 {
+	bool bAnySubstrate = false;
+
 	for (const FSceneView* View : ViewFamily.Views)
 	{
-		if (View && GetRaytracingDebugViewMode(*View) != RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA)
-		{
-			return true;
-		}
+		const uint32 Mode = View != nullptr ? GetRaytracingDebugViewMode(*View) : UINT32_MAX;
+
+		bAnySubstrate |= Mode == RAY_TRACING_DEBUG_VIZ_SUBSTRATE_DATA;
 	}
-	return false;
+
+	return !bAnySubstrate;
 }
 
 void FDeferredShadingSceneRenderer::RenderRayTracingDebug(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SceneColorTexture, FRayTracingPickingFeedback& PickingFeedback)
