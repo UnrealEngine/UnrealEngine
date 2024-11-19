@@ -1335,6 +1335,8 @@ FViewUniformShaderParameters::FViewUniformShaderParameters()
 	SpecularProfileSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
 	VTFeedbackBuffer = GEmptyStructuredBufferWithUAV->UnorderedAccessViewRHI;
+
+	BlueNoiseScalarTexture = GBlackTextureWithSRV->TextureRHI;
 }
 
 FInstancedViewUniformShaderParameters::FInstancedViewUniformShaderParameters()
