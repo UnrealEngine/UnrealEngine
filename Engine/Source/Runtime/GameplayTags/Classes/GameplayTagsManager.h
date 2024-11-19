@@ -874,7 +874,11 @@ private:
 
 	void VerifyNetworkIndex() const
 	{
-		if (bNetworkIndexInvalidated)
+		if (!bUseFastReplication)
+		{
+			UE_LOG(LogGameplayTags, Warning, TEXT("%hs called when not using FastReplication (not rebuilding the fast replication cache)"), __func__);
+		}
+		else if (bNetworkIndexInvalidated)
 		{
 			const_cast<UGameplayTagsManager*>(this)->ConstructNetIndex();
 		}
