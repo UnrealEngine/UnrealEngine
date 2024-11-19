@@ -200,7 +200,8 @@ FSubstrateSampledMaterial GetSampledMaterial(uint2 InPixelCoord, uint ClosureInd
 	Out.WorldNormal			= SubstrateGetWorldNormal(SubstratePixelHeader, BSDF, SubstrateAddressing);
 	Out.Roughness			= SubstrateGetBSDFRoughness(BSDF);
 	Out.bNeedResolve		= ClosureCount > 1;
-	Out.bIsSimple			= ClosureCount == 1;
+	Out.bIsSimple			= SubstratePixelHeader.IsSimpleMaterial();
+	Out.bIsSingle			= SubstratePixelHeader.IsSingleMaterial();
 	Out.bIsHair 			= SubstratePixelHeader.IsHair();
 	Out.ClosureIndex		= ClosureIndex;
 	Out.PDF					= InPDF;

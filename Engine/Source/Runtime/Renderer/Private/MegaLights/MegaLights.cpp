@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MegaLights.h"
+#include "MegaLightsDefinitions.h"
 #include "MegaLightsInternal.h"
 #include "RendererPrivate.h"
 #include "PixelShaderUtils.h"
@@ -287,9 +288,8 @@ FAutoConsoleVariableRef CMegaLightsDefaultShadowMethod(
 
 namespace MegaLights
 {
-	// must match values in MegaLights.ush
-	constexpr int32 TileSize = 8;
-	constexpr int32 VisibleLightHashSize = 4; // 4 uint32
+	constexpr int32 TileSize = TILE_SIZE;
+	constexpr int32 VisibleLightHashSize = VISIBLE_LIGHT_HASH_SIZE;
 
 	bool ShouldCompileShaders(EShaderPlatform ShaderPlatform)
 	{
@@ -457,27 +457,27 @@ namespace MegaLights
 	// Keep in sync with TILE_TYPE_* in shaders
 	enum class ETileType : uint8
 	{
-		SimpleShading = 0,
-		ComplexShading = 1,
-		SimpleShading_Rect = 2,
-		ComplexShading_Rect = 3,
-		SimpleShading_Rect_Textured = 4,
-		ComplexShading_Rect_Textured = 5,
-		SHADING_MAX_LEGACY = 6,
+		SimpleShading = TILE_MODE_SIMPLE_SHADING,
+		ComplexShading = TILE_MODE_COMPLEX_SHADING,
+		SimpleShading_Rect = TILE_MODE_SIMPLE_SHADING_RECT,
+		ComplexShading_Rect = TILE_MODE_COMPLEX_SHADING_RECT,
+		SimpleShading_Rect_Textured = TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED,
+		ComplexShading_Rect_Textured = TILE_MODE_COMPLEX_SHADING_RECT_TEXTURED,
+		SHADING_MAX_LEGACY = TILE_MODE_EMPTY,
 		
-		Empty = 6,
-		MAX_LEGACY = 7,
+		Empty = TILE_MODE_EMPTY,
+		MAX_LEGACY = TILE_MODE_MAX_LEGACY,
 
-		SHADING_MIN_SUBSTRATE = 7,
-		SingleShading = 7,
-		ComplexSpecialShading = 8,
-		SingleShading_Rect = 9,
-		ComplexSpecialShading_Rect = 10,
-		SingleShading_Rect_Textured = 11,
-		ComplexSpecialShading_Rect_Textured = 12,
-		SHADING_MAX_SUBSTRATE = 13,
+		SHADING_MIN_SUBSTRATE = TILE_MODE_SINGLE_SHADING,
+		SingleShading = TILE_MODE_SINGLE_SHADING,
+		ComplexSpecialShading = TILE_MODE_COMPLEX_SPECIAL_SHADING,
+		SingleShading_Rect = TILE_MODE_SINGLE_SHADING_RECT,
+		ComplexSpecialShading_Rect = TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT,
+		SingleShading_Rect_Textured = TILE_MODE_SINGLE_SHADING_RECT_TEXTURED,
+		ComplexSpecialShading_Rect_Textured = TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT_TEXTURED,
+		SHADING_MAX_SUBSTRATE = TILE_MODE_MAX,
 
-		MAX_SUBSTRATE = 13
+		MAX_SUBSTRATE = TILE_MODE_MAX
 	};
 
 	const TCHAR* GetTileTypeString(ETileType TileType)
@@ -1247,7 +1247,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 		const FIntPoint NumSamplesPerPixel2d = MegaLights::GetNumSamplesPerPixel2d();
 		const FIntVector NumSamplesPerVoxel3d = MegaLights::GetNumSamplesPerVoxel3d();
 
-		const uint32 DownsampleFactor = 2;
+		const uint32 DownsampleFactor = DOWNSAMPLE_FACTOR;
 		const FIntPoint DownsampledViewSize = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), DownsampleFactor);
 		const FIntPoint SampleViewSize = DownsampledViewSize * NumSamplesPerPixel2d;
 		const FIntPoint DownsampledBufferSize = FIntPoint::DivideAndRoundUp(SceneTextures.Config.Extent, DownsampleFactor);

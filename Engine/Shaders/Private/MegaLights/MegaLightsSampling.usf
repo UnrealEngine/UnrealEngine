@@ -20,6 +20,9 @@
 #define USE_IES_PROFILE 1
 #define USE_LIGHT_FUNCTION_ATLAS 1
 
+#include "../Common.ush"
+#include "/Engine/Shared/MegaLightsDefinitions.h"
+
 // Substrate tile for faster shading
 #if SUBSTRATE_ENABLED 
 #if TILE_TYPE == TILE_MODE_SIMPLE_SHADING || TILE_TYPE == TILE_MODE_SIMPLE_SHADING_RECT || TILE_TYPE == TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED || TILE_TYPE == TILE_MODE_EMPTY
@@ -45,7 +48,6 @@
 #define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0
 #endif
 
-#include "../Common.ush"
 #include "../BlueNoise.ush"
 #include "MegaLightsShading.ush"
 #include "MegaLightsRayTracing.ush"

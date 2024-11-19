@@ -34,7 +34,7 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 
 		Out.bIsValid = SampledMaterial.bIsValid;
 		Out.bIsSimple = SampledMaterial.bIsSimple;
-		Out.bIsSingle = SubstratePixelHeader.bIsSingle; // TODO
+		Out.bIsSingle = SampledMaterial.bIsSingle;
 		Out.bIsComplexSpecial = false;
 		Out.bIsHair = SampledMaterial.bIsHair;
 
@@ -211,8 +211,8 @@ FDeferredLightingSplit GetMegaLightsSplitLighting(
 				// When using stochastic material selection, 
 				// * Seek the selected closure
 				// * Force single closure evaluation
-				#if SUBSTRATE_STOCHASTIC_LIGHTING
 				const bool bStochasticLighting = Substrate.bStochasticLighting > 0;
+				#if SUBSTRATE_STOCHASTIC_LIGHTING && SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
 				if (bStochasticLighting)
 				{
 					if (SubstratePixelHeader.ClosureCount > 1)

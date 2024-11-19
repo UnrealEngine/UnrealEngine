@@ -18,6 +18,7 @@ struct FSubstrateSampledMaterial
 
 	bool bNeedResolve;
 	bool bIsSimple;
+	bool bIsSingle;
 	bool bIsValid;
 	bool bIsHair;
 	bool bAllowSpatialFilter;
@@ -41,6 +42,7 @@ FSubstrateSampledMaterial UnpackSampledMaterial(uint4 In)
 	Out.bIsHair            = BitFieldExtractU32(In.z, 1, 27);
 	Out.bAllowSpatialFilter= BitFieldExtractU32(In.z, 1, 28);
 	Out.bNeedsSeparateSubsurfaceLightAccumulation = BitFieldExtractU32(In.z, 1, 29);
+	Out.bIsSingle          = BitFieldExtractU32(In.z, 1, 30);
 	Out.PDF                = f16tof32(In.w);
 	return Out;
 }
@@ -54,7 +56,8 @@ uint4 PackSampledMaterial(FSubstrateSampledMaterial In)
 		((In.bIsValid									? 0x1 : 0x0) << 26) |
 		((In.bIsHair									? 0x1 : 0x0) << 27) |
 		((In.bAllowSpatialFilter						? 0x1 : 0x0) << 28) |
-		((In.bNeedsSeparateSubsurfaceLightAccumulation	? 0x1 : 0x0) << 29) ;
+		((In.bNeedsSeparateSubsurfaceLightAccumulation	? 0x1 : 0x0) << 29) |
+		((In.bIsSingle									? 0x1 : 0x0) << 30) ;
 
 
 	uint4 Out;
