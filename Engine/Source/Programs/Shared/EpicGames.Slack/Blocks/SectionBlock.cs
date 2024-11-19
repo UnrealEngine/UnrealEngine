@@ -60,10 +60,21 @@ namespace EpicGames.Slack.Blocks
 	{
 		/// <summary>
 		/// Add an <see cref="SectionBlock"/> to the list of blocks
+		/// <param name="fields">TextObject instance to populate the section with</param>
 		/// </summary>
 		public static void AddSection(this ISlackBlockContainer container, TextObject text)
 		{
 			SectionBlock block = new SectionBlock(text);
+			container.Blocks.Add(block);
+		}
+
+		/// <summary>
+		/// Add an <see cref="SectionBlock"/> to the list of blocks
+		/// <param name="fields">List of TextObject instances to populate the section with</param>
+		/// </summary>
+		public static void AddSection(this ISlackBlockContainer container, List<TextObject> fields)
+		{
+			SectionBlock block = new SectionBlock(fields);
 			container.Blocks.Add(block);
 		}
 	}
