@@ -6,29 +6,6 @@ using EpicGames.UBA.Impl;
 namespace EpicGames.UBA
 {
 	/// <summary>
-	/// Base interface for root paths used by cache system to normalize paths
-	/// </summary>
-	public interface IRootPaths : IBaseInterface
-	{
-		/// <summary>
-		/// Register roots used to normalize paths in caches
-		/// </summary>
-		/// <param name="path">Path of root</param>
-		/// <param name="includeInKey">set this to false if you want to ignore all files under this folder (you know they are _always_ the same for all machines)</param>
-		/// <param name="id">Id of root. On windows these numbers need to increase two at the time since double backslash paths are added automatically under the hood</param>
-		/// <returns>True if successful</returns>
-		public abstract bool RegisterRoot(string path, bool includeInKey = true, byte id = 0);
-
-		/// <summary>
-		/// Create root paths instance
-		/// </summary>
-		public static IRootPaths Create(ILogger logger)
-		{
-			return new RootPathsImpl(logger);
-		}
-	}
-
-	/// <summary>
 	/// Struct containing results from artifact fetch
 	/// </summary>
 	/// <param name="Success">Is set to true if succeeded in fetching artifacts</param>
@@ -51,7 +28,6 @@ namespace EpicGames.UBA
 		/// <summary>
 		/// Write to cache
 		/// </summary>
-		/// <param name="rootPaths">RootPath instance</param>
 		/// <param name="bucket">Bucket to store cache entry</param>
 		/// <param name="process">Process</param>
 		/// <param name="inputs">Input files</param>
@@ -59,16 +35,16 @@ namespace EpicGames.UBA
 		/// <param name="outputs">Output files</param>
 		/// <param name="outputsSize">Output files size</param>
 		/// <returns>True if successful</returns>
-		public abstract bool WriteToCache(IRootPaths rootPaths, uint bucket, IProcess process, byte[] inputs, uint inputsSize, byte[] outputs, uint outputsSize);
+		public abstract bool WriteToCache(uint bucket, IProcess process, byte[] inputs, uint inputsSize, byte[] outputs, uint outputsSize);
 
 		/// <summary>
 		/// Fetch from cache
 		/// </summary>
-		/// <param name="rootPaths">RootPath instance</param>
+		/// <param name="rootsHandle">handle for roots</param>
 		/// <param name="bucket">Bucket to search for cache entry</param>
 		/// <param name="info">Process start info</param>
 		/// <returns>True if successful</returns>
-		public abstract FetchFromCacheResult FetchFromCache(IRootPaths rootPaths, uint bucket, ProcessStartInfo info);
+		public abstract FetchFromCacheResult FetchFromCache(ulong rootsHandle, uint bucket, ProcessStartInfo info);
 
 		/// <summary>
 		/// Request the connected server to shutdown

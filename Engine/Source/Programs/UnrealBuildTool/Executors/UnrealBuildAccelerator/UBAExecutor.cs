@@ -260,19 +260,18 @@ namespace UnrealBuildTool
 				{
 					ProcessStartInfo startInfo = _executor.GetActionStartInfo(action);
 					uint bucket = UBAExecutor.GetActionCacheBucket(action);
-					using (IRootPaths rootPaths = _executor.GetActionRootPaths(action))
+					ulong rootsHandle = _executor.GetActionRootsHandle(action);
+
+					FetchFromCacheResult result = _executor._cacheClient!.FetchFromCache(rootsHandle, bucket, startInfo);
+					int exitCode = 0;
+					RemoveLogLineSpam(result.LogLines);
+					if (result.Success && action.bForceWarningsAsError && result.LogLines.Any(x => x.Contains("): warning: ")))
 					{
-						FetchFromCacheResult result = _executor._cacheClient!.FetchFromCache(rootPaths, bucket, startInfo);
-						int exitCode = 0;
-						RemoveLogLineSpam(result.LogLines);
-						if (result.Success && action.bForceWarningsAsError && result.LogLines.Any(x => x.Contains("): warning: ")))
-						{
-							result = new(true, result.LogLines.Select(x => x.Replace("): warning: ", "): error: ", StringComparison.OrdinalIgnoreCase)).ToList());
-							exitCode = 1;
-							++_executor._errorCount;
-						}
-						return new ActionArtifactResult(result.Success, result.LogLines, exitCode);
+						result = new(true, result.LogLines.Select(x => x.Replace("): warning: ", "): error: ", StringComparison.OrdinalIgnoreCase)).ToList());
+						exitCode = 1;
+						++_executor._errorCount;
 					}
+					return new ActionArtifactResult(result.Success, result.LogLines, exitCode);
 				}, cancellationToken, TaskCreationOptions.LongRunning | TaskCreationOptions.PreferFairness, TaskScheduler.Default);
 			}
 
@@ -663,7 +662,6 @@ namespace UnrealBuildTool
 				WorkingDirectory = action.WorkingDirectory.FullName,
 				Arguments = action.CommandArguments,
 				Priority = ProcessPriority,
-				OutputStatsThresholdMs = (uint)UBAConfig.OutputStatsThresholdMs,
 				UserData = action,
 				Description = description,
 				Configuration = action.bIsGCCCompiler ? EpicGames.UBA.ProcessStartInfo.CommonProcessConfigs.CompileClang : EpicGames.UBA.ProcessStartInfo.CommonProcessConfigs.CompileMsvc,
@@ -700,30 +698,23 @@ namespace UnrealBuildTool
 			}
 		}
 
-		IRootPaths GetActionRootPaths(LinkedAction action)
-		{
-			IRootPaths rootPaths = IRootPaths.Create(_ubaLogger!);
-			foreach ((DirectoryReference vfs, DirectoryReference local) kv in action.RootPaths)
-			{
-				rootPaths.RegisterRoot(kv.local.FullName, true);
-			}
-			return rootPaths;
-		}
-
 		ulong GetActionRootsHandle(LinkedAction action)
 		{
-			if (!action.RootPaths.bUseVfs)
-			{
-				return 0;
-			}
-
 			using MemoryStream outputsMemory = new(1024);
 			using (BinaryWriter writer = new(outputsMemory, System.Text.Encoding.UTF8, true))
 			{
+				bool useVfs = action.RootPaths.bUseVfs;
 				foreach (var kv in action.RootPaths)
 				{
 					writer.Write((byte)0);// kv.Key);
-					writer.Write(kv.vfs.FullName);
+					if (useVfs)
+					{
+						writer.Write(kv.vfs.FullName);
+					}
+					else
+					{
+						writer.Write("");
+					}
 					writer.Write(kv.local.FullName);
 				}
 			}
@@ -795,9 +786,8 @@ namespace UnrealBuildTool
 			}
 
 			uint bucket = GetActionCacheBucket(action);
-			using IRootPaths rootPaths = GetActionRootPaths(action);
 
-			return _cacheClient!.WriteToCache(rootPaths, bucket, process, inputsMemory.GetBuffer(), (uint)inputsMemory.Position, outputsMemory.GetBuffer(), (uint)outputsMemory.Position);
+			return _cacheClient!.WriteToCache(bucket, process, inputsMemory.GetBuffer(), (uint)inputsMemory.Position, outputsMemory.GetBuffer(), (uint)outputsMemory.Position);
 		}
 
 		Func<Task>? RunActionLocal(ImmediateActionQueue queue, LinkedAction action)
@@ -817,7 +807,6 @@ namespace UnrealBuildTool
 				bool enableDetour = !ForceLocalNoDetour(action) && action.bCanExecuteInUBA && !_forcedRetryActions.ContainsKey(action);
 
 				ProcessStartInfo startInfo = GetActionStartInfo(action);
-
 				startInfo.RootsHandle = GetActionRootsHandle(action);
 
 				using (IProcess process = _session!.RunProcess(startInfo, false, null, enableDetour))
@@ -912,6 +901,7 @@ namespace UnrealBuildTool
 
 				ProcessStartInfo startInfo = GetActionStartInfo(action);
 				startInfo.RootsHandle = GetActionRootsHandle(action);
+
 				_session!.RunProcessRemote(startInfo, (s, e) =>
 				{
 					if (e.ExitCode == 99999) // Process was cancelled by executor

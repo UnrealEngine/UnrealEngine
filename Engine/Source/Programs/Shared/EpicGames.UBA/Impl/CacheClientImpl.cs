@@ -6,59 +6,6 @@ using System.Runtime.InteropServices;
 
 namespace EpicGames.UBA.Impl
 {
-	internal class RootPathsImpl : IRootPaths
-	{
-		nint _handle = IntPtr.Zero;
-		readonly ILogger _logger;
-
-		#region DllImport
-		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern nint RootPaths_Create(nint logWriter);
-
-		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern void RootPaths_Destroy(nint rootPaths);
-
-		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern bool RootPaths_RegisterRoot(nint rootPaths, string root, bool includeInKey, byte id);
-		#endregion
-
-		#region IDisposable
-		~RootPathsImpl() => Dispose(false);
-
-		public void Dispose()
-		{
-			Dispose(true);
-			GC.SuppressFinalize(this);
-		}
-
-		protected virtual void Dispose(bool disposing)
-		{
-			if (disposing)
-			{
-			}
-
-			if (_handle != IntPtr.Zero)
-			{
-				RootPaths_Destroy(_handle);
-				_handle = IntPtr.Zero;
-			}
-		}
-		#endregion
-
-		public RootPathsImpl(ILogger logger)
-		{
-			_logger = logger;
-			_handle = RootPaths_Create(_logger.GetHandle());
-		}
-
-		public bool RegisterRoot(string path, bool includeInKey, byte id)
-		{
-			return RootPaths_RegisterRoot(_handle, path, includeInKey, id);
-		}
-
-		public nint GetHandle() => _handle;
-	}
-
 	internal class CacheClientImpl : ICacheClient
 	{
 		nint _handle = IntPtr.Zero;
@@ -68,7 +15,7 @@ namespace EpicGames.UBA.Impl
 
 		#region DllImport
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern nint ProcessStartInfo_Create(string application, string arguments, string workingDir, string description, uint priorityClass, ulong outputStatsThresholdMs, bool trackInputs, string logFile, ExitCallback? exit);
+		static extern nint ProcessStartInfo_Create2(string application, string arguments, string workingDir, string description, uint priorityClass, ulong rootsHandle, bool trackInputs, string logFile, ExitCallback? exit);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern void ProcessStartInfo_Destroy(nint server);
@@ -80,10 +27,10 @@ namespace EpicGames.UBA.Impl
 		static extern bool CacheClient_Connect(nint cacheClient, string host, int port);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern bool CacheClient_WriteToCache(nint cacheClient, nint rootPaths, uint bucket, nint info, byte[] inputs, uint inputsSize, byte[] outputs, uint outputsSize);
+		static extern bool CacheClient_WriteToCache2(nint cacheClient, uint bucket, nint info, byte[] inputs, uint inputsSize, byte[] outputs, uint outputsSize);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
-		static extern nint CacheClient_FetchFromCache2(nint cacheClient, nint rootPaths, uint bucket, nint info);
+		static extern nint CacheClient_FetchFromCache3(nint cacheClient, ulong rootsHandle, uint bucket, nint info);
 
 		[DllImport("UbaHost", CharSet = CharSet.Auto)]
 		static extern nint CacheResult_GetLogLine(nint result, uint index);
@@ -135,15 +82,15 @@ namespace EpicGames.UBA.Impl
 			return CacheClient_Connect(_handle, host, port);
 		}
 
-		public bool WriteToCache(IRootPaths rootPaths, uint bucket, IProcess process, byte[] inputs, uint inputsSize, byte[] outputs, uint outputsSize)
+		public bool WriteToCache(uint bucket, IProcess process, byte[] inputs, uint inputsSize, byte[] outputs, uint outputsSize)
 		{
-			return CacheClient_WriteToCache(_handle, rootPaths.GetHandle(), bucket, process.GetHandle(), inputs, inputsSize, outputs, outputsSize);
+			return CacheClient_WriteToCache2(_handle, bucket, process.GetHandle(), inputs, inputsSize, outputs, outputsSize);
 		}
 
-		public FetchFromCacheResult FetchFromCache(IRootPaths rootPaths, uint bucket, ProcessStartInfo info)
+		public FetchFromCacheResult FetchFromCache(ulong rootsHandle, uint bucket, ProcessStartInfo info)
 		{
-			nint si = ProcessStartInfo_Create(info.Application, info.Arguments, info.WorkingDirectory, info.Description, (uint)info.Priority, info.OutputStatsThresholdMs, info.TrackInputs, info.LogFile ?? String.Empty, null);
-			nint result = CacheClient_FetchFromCache2(_handle, rootPaths.GetHandle(), bucket, si);
+			nint si = ProcessStartInfo_Create2(info.Application, info.Arguments, info.WorkingDirectory, info.Description, (uint)info.Priority, rootsHandle, info.TrackInputs, info.LogFile ?? String.Empty, null);
+			nint result = CacheClient_FetchFromCache3(_handle, rootsHandle, bucket, si);
 			ProcessStartInfo_Destroy(si);
 
 			if (result == IntPtr.Zero)

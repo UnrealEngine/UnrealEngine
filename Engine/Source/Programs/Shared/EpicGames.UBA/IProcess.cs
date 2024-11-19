@@ -59,11 +59,6 @@ namespace EpicGames.UBA
 		public ProcessPriorityClass Priority { get; set; }
 
 		/// <summary>
-		/// Threshold in which to report output stats
-		/// </summary>
-		public uint OutputStatsThresholdMs { get; set; }
-
-		/// <summary>
 		/// If input should be tracked
 		/// </summary>
 		public bool TrackInputs { get; set; }

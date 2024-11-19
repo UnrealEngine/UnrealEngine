@@ -170,14 +170,8 @@ namespace UnrealBuildTool
 		/// </summary>
 		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
 		[CommandLine("-UBAStoreObjFilesCompressed", Value = "true")]
+		[CommandLine("-UBADisableStoreObjFilesCompressed", Value = "false")]
 		public bool bStoreObjFilesCompressed { get; set; }
-
-		/// <summary>
-		/// Threshold for when executor should output logging for the process. Defaults to never
-		/// </summary>
-		[XmlConfigFile(Category = "UnrealBuildAccelerator")]
-		[CommandLine("-UBAOutputStatsThresholdMs")]
-		public int OutputStatsThresholdMs { get; set; } = Int32.MaxValue;
 
 		/// <summary>
 		/// Skip writing intermediate and output files to disk. Useful for validation builds where we don't need the output
