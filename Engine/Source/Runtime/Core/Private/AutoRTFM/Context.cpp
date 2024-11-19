@@ -455,7 +455,7 @@ ETransactionResult FContext::Transact(void (*InstrumentedFunction)(void*), void*
 				{
 					// We skip trying to commit this time, and instead re-run the transaction.
 					Status = EContextStatus::AbortedByFailedLockAcquisition;
-					CurrentTransaction->AbortWithoutThrowing();
+					CurrentTransaction->AbortWithoutThrowing(EAbortWithoutThrowingFlush::Flush);
 					ClearTransactionStatus();
 
 					// We've tried to run at least once if we get here!

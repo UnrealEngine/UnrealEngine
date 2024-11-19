@@ -250,6 +250,18 @@ public:
 		return true;
 	}
 
+	template<typename FunctorType>
+	void DeleteKeyedIf(const FunctorType& Func)
+	{
+		for (auto& Pair : BitMasksPerKey)
+		{
+			if (Func(Pair.Key))
+			{
+				Pair.Value.Bits.SetRange(Pair.Value.InitialIndex, Pair.Value.Num(), true);
+			}
+		}
+	}
+
     void AddAll(TTaskArray&& Other)
     {
         Canonicalize();

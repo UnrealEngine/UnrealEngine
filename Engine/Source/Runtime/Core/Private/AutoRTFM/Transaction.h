@@ -18,6 +18,18 @@ namespace AutoRTFM
 {
 class FContext;
 
+enum class EAbortWithoutThrowingFlush : bool
+{
+	// The default - since aborts happen eagerly when we call `AbortTransaction`
+	// we want to run on-abort handlers that are still on the stack.
+	NoFlush = false,
+
+	// Only used by the Aborteroonie - we call `AbortWithoutThrowing` after the
+	// transactions stack has already disappeared, and so it is thus unsafe to
+	// call potentially stack local on-abort handlers.
+	Flush = true,
+};
+
 class FTransaction final
 {
 public:
@@ -101,7 +113,8 @@ public:
 	void PopAllDeferUntilAbortHandlers(const void* Key);
 
     [[noreturn]] void AbortAndThrow();
-    void AbortWithoutThrowing();
+
+    void AbortWithoutThrowing(EAbortWithoutThrowingFlush State = EAbortWithoutThrowingFlush::NoFlush);
     bool AttemptToCommit();
 
     // Record that a write is about to occur at the given LogicalAddress of Size bytes.

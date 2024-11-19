@@ -878,7 +878,9 @@ template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void OnAbort(Funct
 // Register a handler for transaction commit. Takes a key parameter so that
 // the handler can be unregistered (see `PopOnCommitHandler`). This is useful
 // for scoped mutations that need an abort handler present unless execution
-// reaches the end of the relevant scope.
+// reaches the end of the relevant scope. If `Key` was stack local to a
+// committing transaction then the runtime will not run the handler as the data
+// backing the handler (normally a `this` object) has already been destroyed.
 template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void PushOnCommitHandler(const void* Key, FunctorType&& Work)
 {
 	if (autortfm_is_closed())
@@ -890,7 +892,9 @@ template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void PushOnCommitH
 // Register a handler for transaction commit. Takes a key parameter so that
 // the handler can be unregistered (see `PopOnCommitHandler`). This is useful
 // for scoped mutations that need an abort handler present unless execution
-// reaches the end of the relevant scope.
+// reaches the end of the relevant scope. If `Key` was stack local to a
+// committing transaction then the runtime will not run the handler as the data
+// backing the handler (normally a `this` object) has already been destroyed.
 template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void PushOnCommitHandler(const void*, FunctorType&&) {}
 #endif
 
@@ -926,7 +930,10 @@ static UE_AUTORTFM_FORCEINLINE void PopAllOnCommitHandlers(const void*) {}
 // Register a handler for transaction abort. Takes a key parameter so that
 // the handler can be unregistered (see `PopOnAbortHandler`). This is useful
 // for scoped mutations that need an abort handler present unless execution
-// reaches the end of the relevant scope.
+// reaches the end of the relevant scope. If `Key` was stack-local to a
+// nested child transaction then the runtime will not run the handler as the
+// data backing the handler (normally a `this` object) has already been
+// destroyed.
 template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void PushOnAbortHandler(const void* Key, FunctorType&& Work)
 {
 	if (autortfm_is_closed())
@@ -938,7 +945,10 @@ template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void PushOnAbortHa
 // Register a handler for transaction abort. Takes a key parameter so that
 // the handler can be unregistered (see `PopOnAbortHandler`). This is useful
 // for scoped mutations that need an abort handler present unless execution
-// reaches the end of the relevant scope.
+// reaches the end of the relevant scope. If `Key` was stack-local to a
+// nested child transaction then the runtime will not run the handler as the
+// data backing the handler (normally a `this` object) has already been
+// destroyed.
 template<typename FunctorType> static UE_AUTORTFM_FORCEINLINE void PushOnAbortHandler(const void* Key, FunctorType&&) {}
 #endif
 

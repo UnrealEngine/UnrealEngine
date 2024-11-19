@@ -85,7 +85,7 @@ bool FTransaction::IsFresh() const
 		&& DeferredPopAllOnAbortHandlers.IsEmpty();
 }
 
-void FTransaction::AbortWithoutThrowing()
+void FTransaction::AbortWithoutThrowing(EAbortWithoutThrowingFlush State)
 {
 	UE_LOG(LogAutoRTFM, Verbose, TEXT("Aborting '%hs'!"), GetContextStatusName(Context->GetStatus()));
 
@@ -105,6 +105,13 @@ void FTransaction::AbortWithoutThrowing()
     CommitTasks.Reset();
 
     Undo();
+
+	// Only used by the aborteroonie so it is definitely not in the hot path.
+	if (UNLIKELY(EAbortWithoutThrowingFlush::Flush == State))
+	{
+		AbortTasks.DeleteKeyedIf([&](const void* const Key) { return this->IsOnStack(Key); });
+	}
+
 	AbortTasks.ForEachBackward([&](TFunction<void()>& Task)
     { 
         // Call and then reset each of the tasks in reverse order.
@@ -267,6 +274,9 @@ void FTransaction::CommitNested()
 	}
 	DeferredPopAllOnAbortHandlers.Reset();
 
+	CommitTasks.DeleteKeyedIf([&](const void* const Key) { return this->IsOnStack(Key); });
+	AbortTasks.DeleteKeyedIf([&](const void* const Key) { return this->IsOnStack(Key); });
+
     Parent->CommitTasks.AddAll(MoveTemp(CommitTasks));
     Parent->AbortTasks.AddAll(MoveTemp(AbortTasks));
 
@@ -282,6 +292,8 @@ bool FTransaction::AttemptToCommitOuterNest()
 	UE_LOG(LogAutoRTFM, Verbose, TEXT("Running commit tasks..."));
 
     AbortTasks.Reset();
+	
+	CommitTasks.DeleteKeyedIf([&](const void* const Key) { return this->IsOnStack(Key); });
 
     CommitTasks.ForEachForward([] (TFunction<void()>& Task)
     { 
