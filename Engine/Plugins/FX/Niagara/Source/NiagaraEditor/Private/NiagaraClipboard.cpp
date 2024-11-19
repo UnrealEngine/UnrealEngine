@@ -366,6 +366,16 @@ const UNiagaraClipboardContent* FNiagaraClipboard::GetClipboardContent() const
 		return ClipboardContentFactory.ClipboardContent;
 	}
 
+	if (ClipboardText.IsEmpty() == false)
+	{
+		// If the clipboard text wasn't a niagara clipboard object, it's likely been copied from elsewhere in the editor and may be 
+		// a valid portable value so we consturct an empty clipboard object and set the portable data.
+		UNiagaraClipboardContent* ClipboardContent = UNiagaraClipboardContent::Create();
+		FNiagaraClipboardPortableValue& PortableValue = ClipboardContent->PortableValues.AddDefaulted_GetRef();
+		PortableValue.ValueString = ClipboardText;
+		return ClipboardContent;
+	}
+
 	return nullptr;
 }
 
