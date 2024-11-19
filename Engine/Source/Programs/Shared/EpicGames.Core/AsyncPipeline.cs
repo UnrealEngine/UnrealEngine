@@ -45,7 +45,14 @@ namespace EpicGames.Core
 
 			if (_tasks.Count > 0)
 			{
-				await Task.WhenAll(_tasks);
+				try
+				{
+					await Task.WhenAll(_tasks);
+				}
+				catch (OperationCanceledException)
+				{
+					// Ignore during dispose
+				}
 				_tasks.Clear();
 			}
 
