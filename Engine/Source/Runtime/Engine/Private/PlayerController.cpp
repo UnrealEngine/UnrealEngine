@@ -285,6 +285,11 @@ UPlayer* APlayerController::GetNetOwningPlayer()
 	return Player;
 }
 
+class UPlayer* APlayerController::GetNetOwningPlayerAnyRole()
+{
+	return Player;
+}
+
 bool APlayerController::HasNetOwner() const
 {
 	// Player controllers are their own net owners
@@ -1388,7 +1393,11 @@ void APlayerController::OnActorChannelOpen(FInBunch& InBunch, UNetConnection* Co
 	InBunch << NetPlayerIndex;
 	if (Connection->Driver != NULL && Connection == Connection->Driver->ServerConnection)
 	{
-		if (NetPlayerIndex == 0)
+		const bool bIsParentConnection = 
+			(NetPlayerIndex == 0) ||
+			(GetGameInstance() && GetGameInstance()->GetNumLocalPlayers() == 1);
+
+		if (bIsParentConnection)
 		{
 			// main connection PlayerController
 			Connection->HandleClientPlayer(this, Connection); 

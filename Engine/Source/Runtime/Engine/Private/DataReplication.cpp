@@ -1384,11 +1384,14 @@ bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, const FReplicationFla
 			RPC_ResetLastFailedReason();
 
 			{
-				UE::Net::FScopedNetContextRPC CallingRPC;
-				UE::Net::Private::FScopedRemoteRPCMode ReceivingRemoteRPC(Function, UE::Net::Private::ERemoteFunctionMode::Receiving);
-
 				// Call the function.
-				Object->ProcessEvent(Function, Parms);
+				if (Connection->Driver->IsExecuteRPCFunctionsEnabled())
+				{
+					UE::Net::FScopedNetContextRPC CallingRPC;
+					UE::Net::Private::FScopedRemoteRPCMode ReceivingRemoteRPC(Function, UE::Net::Private::ERemoteFunctionMode::Receiving);
+
+					Object->ProcessEvent(Function, Parms);
+				}
 			}
 		}
 

@@ -279,6 +279,7 @@ public:
 	ENGINE_API virtual void PostInitializeComponents() override;
 	ENGINE_API virtual const AActor* GetNetOwner() const override;
 	ENGINE_API virtual UPlayer* GetNetOwningPlayer() override;
+	ENGINE_API virtual UPlayer* GetNetOwningPlayerAnyRole() override;
 	ENGINE_API virtual class UNetConnection* GetNetConnection() const override;
 	ENGINE_API virtual void PostLoad() override;
 	ENGINE_API virtual void PostRegisterAllComponents() override;

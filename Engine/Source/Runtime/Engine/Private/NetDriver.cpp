@@ -2062,6 +2062,16 @@ void UNetDriver::FlushHandler()
 	}
 }
 
+void UNetDriver::EnableExecuteRPCFunctions(bool bEnable)
+{
+	bExecuteRPCFunctions = bEnable;
+}
+
+bool UNetDriver::IsExecuteRPCFunctionsEnabled()
+{
+	return bExecuteRPCFunctions;
+}
+
 ENetMode UNetDriver::GetNetMode() const
 {
 	// Special case for PIE and game worlds - forcing dedicated server behavior if requested
@@ -2756,6 +2766,9 @@ void UNetDriver::ProcessRemoteFunctionForChannelPrivate(
 	// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
 	// This function should be kept fast! Assume this is getting called multiple times at once. Don't look things up/recalc them if they do not change per connection/actor.
 	// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+	// The connection must be part of the same driver.
+	ensure(Connection->GetDriver() == this);
 
 	if (Ch->Closing)
 	{
@@ -7785,6 +7798,10 @@ void UNetDriver::ProcessRemoteFunction(
 		Connection = Actor->GetNetConnection();
 		if (Connection)
 		{
+			if (ServerConnection)
+			{
+				Connection = ServerConnection;
+			}
 			InternalProcessRemoteFunction(Actor, SubObject, Connection, Function, Parameters, OutParms, Stack, bIsServer);
 		}
 		else

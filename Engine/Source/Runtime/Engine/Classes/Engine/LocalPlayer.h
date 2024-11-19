@@ -455,9 +455,16 @@ public:
 	 * 	so it's only necessary to manually call this for viewports created after that
 	 * if the join fails (because the server was full, for example) all viewports on this client will be disconnected
 	 *
+	 * This call will send the command using the current net driver associated with world.
+	 *
 	 * @param	Options		array of URL options to append.
 	 */
 	ENGINE_API virtual void SendSplitJoin(TArray<FString>& Options);
+
+	/** 
+	 * Same as SendSplitJoin() above but with a additional NetDriver argument which is the drvier to send the request.
+	 */
+	ENGINE_API virtual void SendSplitJoin(TArray<FString>& Options, UNetDriver* NetDriver);
 	
 	/**
 	 * Change the physical ControllerId for this player; if the specified ControllerId is already taken by another player, changes the ControllerId

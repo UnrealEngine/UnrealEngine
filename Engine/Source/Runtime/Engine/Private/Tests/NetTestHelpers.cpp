@@ -88,6 +88,27 @@ FTestWorldInstance FTestWorldInstance::CreateClient(int32 ServerPort)
 	return NewInstance;
 }
 
+FTestWorldInstance FTestWorldInstance::CreateProxy()
+{
+	FGameInstancePIEParameters ServerParams;
+	ServerParams.bSimulateInEditor = false;
+	ServerParams.bAnyBlueprintErrors = false;
+	ServerParams.bStartInSpectatorMode = false;
+	ServerParams.bRunAsDedicated = true;
+	ServerParams.bIsPrimaryPIEClient = false;
+	ServerParams.WorldFeatureLevel = ERHIFeatureLevel::SM5;
+	ServerParams.EditorPlaySettings = nullptr;
+	ServerParams.NetMode = PIE_ListenServer;
+		
+	FTestWorldInstance NewInstance(ServerParams);
+
+	FURL LocalURL(nullptr, TEXT("/Engine/Maps/Entry?listen?NetDriverDef=ProxyNetDriver"), TRAVEL_Absolute);
+	FString BrowseError;
+	GEngine->Browse(*NewInstance.GameInstance->GetWorldContext(), LocalURL, BrowseError);
+
+	return NewInstance;
+}
+
 FTestWorldInstance::FTestWorldInstance(const FGameInstancePIEParameters& InstanceParams)
 {
 	GameInstance = NewObject<UGameInstance>(GEngine, UGameInstance::StaticClass());

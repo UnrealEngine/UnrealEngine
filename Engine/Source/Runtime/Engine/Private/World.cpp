@@ -7087,7 +7087,13 @@ bool UWorld::Listen( FURL& InURL )
 	}
 
 	// Create net driver.
-	if (GEngine->CreateNamedNetDriver(this, NAME_GameNetDriver, NAME_GameNetDriver))
+	FName NetDriverDefinition = NAME_GameNetDriver; 
+	if (InURL.HasOption(TEXT("NetDriverDef=")))
+	{
+		NetDriverDefinition = InURL.GetOption(TEXT("NetDriverDef="), nullptr);
+	}
+
+	if (GEngine->CreateNamedNetDriver(this, NAME_GameNetDriver, NetDriverDefinition))
 	{
 		NetDriver = GEngine->FindNamedNetDriver(this, NAME_GameNetDriver);
 		NetDriver->SetWorld(this);

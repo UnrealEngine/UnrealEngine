@@ -96,6 +96,7 @@ struct FTestWorldInstance
 public:
 	ENGINE_API static FTestWorldInstance CreateServer(const TCHAR* InURL);
 	ENGINE_API static FTestWorldInstance CreateClient(int32 ServerPort);
+	ENGINE_API static FTestWorldInstance CreateProxy();
 
 	ENGINE_API ~FTestWorldInstance();
 

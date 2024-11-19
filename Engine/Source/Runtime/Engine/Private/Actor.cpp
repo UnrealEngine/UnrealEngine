@@ -1720,6 +1720,15 @@ UNetConnection* AActor::GetNetConnection() const
 	return Owner ? Owner->GetNetConnection() : nullptr;
 }
 
+UPlayer* AActor::GetNetOwningPlayerAnyRole()
+{
+	if (Owner)
+	{
+		return Owner->GetNetOwningPlayer();
+	}
+	return nullptr;
+}
+
 UPlayer* AActor::GetNetOwningPlayer()
 {
 	// We can only replicate RPCs to the owning player

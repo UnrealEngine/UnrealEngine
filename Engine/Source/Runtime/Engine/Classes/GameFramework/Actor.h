@@ -3089,8 +3089,11 @@ public:
 	/** Return the actor responsible for replication, if any. Typically the player controller */
 	ENGINE_API virtual const AActor* GetNetOwner() const;
 
-	/** Return the owning UPlayer (if any) of this actor. This will be a local player, a net connection, or nullptr. */
+	/** Return the owning UPlayer (if any) of this actor if it's role is ROLE_Authority. This will be a local player, a net connection, or nullptr. */
 	ENGINE_API virtual class UPlayer* GetNetOwningPlayer();
+
+	/** Return the owning UPlayer (if any) of this actor, regardless of it's current role. This will be a local player, a net connection, or nullptr. */
+	ENGINE_API virtual class UPlayer* GetNetOwningPlayerAnyRole();
 
 	/**
 	 * Get the owning connection used for communicating between client/server 

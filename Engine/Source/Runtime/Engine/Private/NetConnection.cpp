@@ -4911,10 +4911,17 @@ void UNetConnection::HandleClientPlayer( APlayerController *PC, UNetConnection* 
 
 	// Hook up the Viewport to the new player actor.
 	ULocalPlayer*	LocalPlayer = NULL;
-	if (FLocalPlayerIterator It(GEngine, Driver->GetWorld()); It)
+	if (GetLocalPlayerFunction())
 	{
-		LocalPlayer = *It;
-	} 
+		LocalPlayer = GetLocalPlayerFunction()(NetConnection, PC);
+	}
+	else
+	{
+		if (FLocalPlayerIterator It(GEngine, Driver->GetWorld()); It)
+		{
+			LocalPlayer = *It;
+		}
+	}
 
 	// Detach old player if it's in the same level.
 	check(LocalPlayer);
@@ -4994,20 +5001,29 @@ void UNetConnection::HandleClientPlayer( APlayerController *PC, UNetConnection* 
 		}
 	}
 
+	NetConnection->GetOnConnectionOpened().Broadcast(this, PC, NetConnection);
+	
 	NotifyConnectionUpdated();
 }
 
 void UChildConnection::HandleClientPlayer(APlayerController* PC, UNetConnection* NetConnection)
 {
-	// find the first player that doesn't already have a connection
 	ULocalPlayer* NewPlayer = NULL;
-	uint8 CurrentIndex = 0;
-	for (FLocalPlayerIterator It(GEngine, Driver->GetWorld()); It; ++It, CurrentIndex++)
+	if (NetConnection->GetLocalPlayerFunction())
 	{
-		if (CurrentIndex == PC->NetPlayerIndex)
+		NewPlayer = NetConnection->GetLocalPlayerFunction()(NetConnection, PC);
+	}
+	else
+	{
+		// find the first player that doesn't already have a connection
+		uint8 CurrentIndex = 0;
+		for (FLocalPlayerIterator It(GEngine, Driver->GetWorld()); It; ++It, CurrentIndex++)
 		{
-			NewPlayer = *It;
-			break;
+			if (CurrentIndex == PC->NetPlayerIndex)
+			{
+				NewPlayer = *It;
+				break;
+			}
 		}
 	}
 
@@ -5064,6 +5080,8 @@ void UChildConnection::HandleClientPlayer(APlayerController* PC, UNetConnection*
 	PlayerController = PC;
 	OwningActor = PC;
 
+	NetConnection->GetOnConnectionOpened().Broadcast(this, PC, NetConnection);
+
 	NotifyConnectionUpdated();
 }
 
@@ -5074,6 +5092,16 @@ void UNetConnection::UpdatePacketSimulationSettings(void)
 	PacketSimulationSettings = Driver->PacketSimulationSettings;
 }
 #endif
+
+void UNetConnection::SetLocalPlayerFunction(TFunction<ULocalPlayer*(UNetConnection*, APlayerController*)> InPlayerConnectionFunction)
+{
+	PlayerConnectionFunction = InPlayerConnectionFunction;
+}
+
+TFunction<ULocalPlayer*(UNetConnection*, APlayerController*)> UNetConnection::GetLocalPlayerFunction()
+{
+	return PlayerConnectionFunction;
+}
 
 /**
  * Called to determine if a voice packet should be replicated to this

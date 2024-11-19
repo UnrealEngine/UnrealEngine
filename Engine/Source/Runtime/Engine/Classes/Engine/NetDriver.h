@@ -1436,6 +1436,16 @@ protected:
 
 public:
 
+	/** Enable/disable the execution of received RPC functions. */
+	ENGINE_API void EnableExecuteRPCFunctions(bool bEnable);
+	ENGINE_API bool IsExecuteRPCFunctionsEnabled();
+
+private:
+
+	bool bExecuteRPCFunctions = true;
+
+public:
+
 	ENGINE_API ENetMode	GetNetMode() const;
 
 	/** 
@@ -1711,7 +1721,7 @@ public:
 	ENGINE_API void ForceActorRelevantNextUpdate(AActor* Actor);
 
 	/** Tells the net driver about a networked actor that was spawned */
-	ENGINE_API void AddNetworkActor(AActor* Actor);
+	ENGINE_API virtual void AddNetworkActor(AActor* Actor);
 
 	/** Called when a spawned actor is destroyed. */
 	ENGINE_API virtual void NotifyActorDestroyed( AActor* Actor, bool IsSeamlessTravel=false );
@@ -2290,9 +2300,11 @@ private:
 
 	void InitNetTraceId();
 
+protected:
 	/** Called from RPC processing code to forward RPC to other NetDrivers if ShouldForwardFunction returns true. */
-	void ForwardRemoteFunction(UObject* RootObject, UObject* SubObject, UFunction* Function, void* Parms);
+	ENGINE_API virtual void ForwardRemoteFunction(UObject* RootObject, UObject* SubObject, UFunction* Function, void* Parms);
 
+private:
 	/** Go over imported network guids and map them to the newly created object. */
 	void UpdateUnmappedObjects();
 

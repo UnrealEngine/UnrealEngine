@@ -91,7 +91,17 @@ public:
 	// Constructor.
 	UPendingNetGame(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
-	void	InitNetDriver();
+	/** 
+	 * Inititalize the NetDriver to be used for the server connection handshake.
+	 * 
+	 * If InNetDriver is null then a new NetDriver will be created in the world using the 
+	 * NAME_GameNetDriver driver definition.
+	 * 
+	 * If InNetDriver is not null then it's expected that the NetDriver passed in has only
+	 * been created and has not begun listening for connections or connecting to a remote
+	 * server.
+	 */
+	void	InitNetDriver(UNetDriver* InNetDriver = nullptr);
 
 	/**
 	 * Begin initial handshake if needed, or call SendInitialJoin.

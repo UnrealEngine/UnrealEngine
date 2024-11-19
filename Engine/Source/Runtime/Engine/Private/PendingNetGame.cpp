@@ -31,7 +31,7 @@ UPendingNetGame::UPendingNetGame(const FObjectInitializer& ObjectInitializer)
 {
 }
 
-void UPendingNetGame::InitNetDriver()
+void UPendingNetGame::InitNetDriver(UNetDriver* InNetDriver)
 {
 	LLM_SCOPE(ELLMTag::Networking);
 
@@ -40,9 +40,18 @@ void UPendingNetGame::InitNetDriver()
 		NETWORK_PROFILER(GNetworkProfiler.TrackSessionChange(true, URL));
 
 		// Try to create network driver.
-		if (GEngine->CreateNamedNetDriver(this, NAME_PendingNetDriver, NAME_GameNetDriver))
+		if (InNetDriver == nullptr)
 		{
-			NetDriver = GEngine->FindNamedNetDriver(this, NAME_PendingNetDriver);
+			if (GEngine->CreateNamedNetDriver(this, NAME_PendingNetDriver, NAME_GameNetDriver))
+			{
+				NetDriver = GEngine->FindNamedNetDriver(this, NAME_PendingNetDriver);
+			}
+		}
+		else
+		{
+			ensureMsgf(InNetDriver->ServerConnection == nullptr, TEXT("UPendingNetGame: Provided NetDriver is already connected/connecting to a remote server."));
+			ensureMsgf(!InNetDriver->ConnectionlessHandler.IsValid(), TEXT("UPendingNetGame: Provided NetDriver is already listening for incoming connections."));
+			NetDriver = InNetDriver;
 		}
 
 		if (NetDriver == nullptr)

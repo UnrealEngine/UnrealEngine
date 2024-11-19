@@ -1817,6 +1817,7 @@ public:
 	ENGINE_API virtual float GetNetPriority(const FVector& ViewPos, const FVector& ViewDir, AActor* Viewer, AActor* ViewTarget, UActorChannel* InChannel, float Time, bool bLowBandwidth) override;
 	ENGINE_API virtual const AActor* GetNetOwner() const override;
 	ENGINE_API virtual class UPlayer* GetNetOwningPlayer() override;
+	ENGINE_API virtual class UPlayer* GetNetOwningPlayerAnyRole() override;
 	ENGINE_API virtual class UNetConnection* GetNetConnection() const override;
 	ENGINE_API virtual bool DestroyNetworkActorHandled() override;
 	ENGINE_API virtual void DisplayDebug(class UCanvas* Canvas, const FDebugDisplayInfo& DebugDisplay, float& YL, float& YPos) override;

@@ -755,6 +755,16 @@ class UPlayer* APawn::GetNetOwningPlayer()
 	return Super::GetNetOwningPlayer();
 }
 
+class UPlayer* APawn::GetNetOwningPlayerAnyRole()
+{
+	if (Controller)
+	{
+		APlayerController* PC = Cast<APlayerController>(Controller);
+		return PC ? PC->Player : nullptr;
+	}
+
+	return Super::GetNetOwningPlayer();
+}
 
 UInputComponent* APawn::CreatePlayerInputComponent()
 {

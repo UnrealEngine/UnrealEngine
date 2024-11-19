@@ -194,7 +194,9 @@ namespace AutomationTool
 		private enum ProcessLaunchType
 		{
 			Server,
-			DirectClient
+			DirectClient,
+			ProxyServer,
+			ProxyClient
 		}
 
 		public override ExitCode Execute()
@@ -233,12 +235,24 @@ namespace AutomationTool
 
 				StartProcessesForServerInfos(UniqueServerInfos, ProcessLaunchType.Server, " -MultiServerPeers=" + PeerList);
 
-				// If -directclients is specified, launch one client per server to connect directly.
-				if (ParseParam("directclients"))
+				if (ParseParam("client"))
 				{
-					Logger.LogInformation("Starting direct client instances connecting to MultiServer instances");
+					string[] ClientValues = ParseParamValue("client").Split(',');
 
-					StartProcessesForServerInfos(UniqueServerInfos, ProcessLaunchType.DirectClient, "");
+					foreach (string ClientValue in ClientValues)
+					{
+						if (ClientValue == "direct")
+						{
+							Logger.LogInformation("Starting direct client instances connecting to MultiServer instances");
+							StartProcessesForServerInfos(UniqueServerInfos, ProcessLaunchType.DirectClient, "");
+						}
+						else if (ClientValue == "proxy")
+						{
+							Logger.LogInformation("Starting proxy server connected to MultiServer instances");
+							StartProcessesForServerInfos(UniqueServerInfos, ProcessLaunchType.ProxyServer, "");
+							StartProcessesForServerInfos(UniqueServerInfos, ProcessLaunchType.ProxyClient, "");
+						}
+					}
 				}
 			}
 			else
@@ -258,11 +272,11 @@ namespace AutomationTool
 				(
 					Command: this,
 					RawProjectPath: ProjectPath,
-					DedicatedServer: LaunchType == ProcessLaunchType.Server,
-					Client: LaunchType == ProcessLaunchType.DirectClient
+					DedicatedServer: LaunchType == ProcessLaunchType.Server || LaunchType ==ProcessLaunchType.ProxyServer,
+					Client: LaunchType == ProcessLaunchType.DirectClient || LaunchType == ProcessLaunchType.ProxyClient
 				);
 
-			var DeployContexts = Project.CreateDeploymentContext(Params, LaunchType == ProcessLaunchType.Server);
+			var DeployContexts = Project.CreateDeploymentContext(Params, LaunchType == ProcessLaunchType.Server || LaunchType == ProcessLaunchType.ProxyServer);
 
 			if (DeployContexts.Count == 0)
 			{
@@ -279,7 +293,7 @@ namespace AutomationTool
 			}
 
 			var CommonArgs = (Params.Cook ? "" : DeployContext.ProjectArgForCommandLines + " ");
-			if (LaunchType == ProcessLaunchType.Server)
+			if (LaunchType == ProcessLaunchType.Server || LaunchType == ProcessLaunchType.ProxyServer)
 			{
 				CommonArgs += Params.MapToRun + " -server -log -newconsole ";
 			}
@@ -288,39 +302,80 @@ namespace AutomationTool
 
 			try
 			{
-				int ServerNum = 0;
-				foreach (var ServerInfo in ServerInfos.Values)
+				if (LaunchType == ProcessLaunchType.DirectClient || LaunchType == ProcessLaunchType.Server)
 				{
-					Logger.LogInformation("Starting MultiServer instance of type {0} for LocalId {1}, beacon port {2}, and game port {3}", LaunchType, ServerInfo.Definition.LocalId, ServerInfo.Definition.ListenPort, ServerInfo.GameListenPort);
-
-					var Args = CommonArgs;
-
-					if (LaunchType == ProcessLaunchType.Server)
+					int ServerNum = 0;
+					foreach (var ServerInfo in ServerInfos.Values)
 					{
+						Logger.LogInformation("Starting MultiServer instance of type {0} for LocalId {1}, beacon port {2}, and game port {3}", LaunchType, ServerInfo.Definition.LocalId, ServerInfo.Definition.ListenPort, ServerInfo.GameListenPort);
+
+						var Args = CommonArgs;
+
+						if (LaunchType == ProcessLaunchType.Server)
+						{
 						Args += String.Format("-MultiServerLocalId={0} -MultiServerListenPort={1} -port={2} ", ServerInfo.Definition.LocalId, ServerInfo.Definition.ListenPort, ServerInfo.GameListenPort);
 						Args += String.Format("-ConsoleTitle=\"{0} Server ID {1}\" ", Params.ShortProjectName, ServerInfo.Definition.LocalId);
 						Args += Params.ServerCommandline + " ";
-					}
-					else if (LaunchType == ProcessLaunchType.DirectClient)
-					{
-						Args += String.Format("127.0.0.1:{0} ", ServerInfo.GameListenPort) + (Params.Cook ? "" : "-game ");
-						Args += Params.ClientCommandline + " ";
-						
-						// Save a separate window position for each client
-						Args += "-windowed -SaveWinPos=" + (ServerNum + 1) + " ";
-					}
+						}
+						else if (LaunchType == ProcessLaunchType.DirectClient)
+						{
+							Args += String.Format("127.0.0.1:{0} ", ServerInfo.GameListenPort) + (Params.Cook ? "" : "-game ");
+							Args += Params.ClientCommandline + " ";
 
-					if (ParseParam("notimeouts"))
-					{
-						Args += "-notimeouts ";
-					}
+							// Save a separate window position for each client
+							Args += "-windowed -SaveWinPos=" + (ServerNum + 1) + " ";
+						}
 
-					if (IsAttachingDebugger(LaunchType))
-					{
-						Args += "-WaitForDebuggerNoBreak ";
-					}
+						if (ParseParam("notimeouts"))
+						{
+							Args += "-notimeouts ";
+						}
 
-					Args += AdditionalParameters;
+						if (IsAttachingDebugger(LaunchType))
+						{
+							Args += "-WaitForDebuggerNoBreak ";
+						}
+
+						Args += AdditionalParameters;
+
+						var NewProcess = Run(App, Args, null, ERunOptions.Default | ERunOptions.NoWaitForExit | ERunOptions.NoStdOutRedirect);
+
+						if (NewProcess != null)
+						{
+							// Remove started process so it won't be killed on UAT exit.
+							// Essentially forces the -NoKill command-line option behavior for these.
+							ProcessManager.RemoveProcess(NewProcess);
+						}
+
+						if (IsAttachingDebugger(LaunchType))
+						{
+							ProcessDebugger.DebugProcess(NewProcess.ProcessObject.Id);
+						}
+
+						ServerNum++;
+					}
+				}
+				else if (LaunchType == ProcessLaunchType.ProxyServer)
+				{
+					var ProxyListeningPort = 8000;
+
+					Logger.LogInformation("Starting MultiServer proxy listening on port {0}", ProxyListeningPort);
+					
+					var Args = CommonArgs;
+
+					Args += String.Format("-port={0} ", ProxyListeningPort);
+					Args += "-NetDriverOverrides=/Script/MultiServerReplication.ProxyNetDriver ";
+
+					if (ServerInfos.Count() > 0)
+					{
+						Args += String.Format("-ConsoleTitle=\"{0} Proxy Server\" ", Params.ShortProjectName);
+						Args += "-ProxyGameServers=";
+
+						foreach (var ServerInfo in ServerInfos.Values)
+						{
+							Args += String.Format("127.0.0.1:{0},", ServerInfo.GameListenPort);
+						}
+					}
 
 					var NewProcess = Run(App, Args, null, ERunOptions.Default | ERunOptions.NoWaitForExit | ERunOptions.NoStdOutRedirect);
 
@@ -330,13 +385,23 @@ namespace AutomationTool
 						// Essentially forces the -NoKill command-line option behavior for these.
 						ProcessManager.RemoveProcess(NewProcess);
 					}
+				}
+				else if (LaunchType == ProcessLaunchType.ProxyClient)
+				{
+					var Args = CommonArgs;
 
-					if (IsAttachingDebugger(LaunchType))
-					{ 
-						ProcessDebugger.DebugProcess(NewProcess.ProcessObject.Id);
+					Args += "127.0.0.1:8000 " + (Params.Cook ? "" : "-game ");
+					Args += Params.ClientCommandline + " ";
+					Args += "-windowed";
+
+					var NewProcess = Run(App, Args, null, ERunOptions.Default | ERunOptions.NoWaitForExit | ERunOptions.NoStdOutRedirect);
+
+					if (NewProcess != null)
+					{
+						// Remove started process so it won't be killed on UAT exit.
+						// Essentially forces the -NoKill command-line option behavior for these.
+						ProcessManager.RemoveProcess(NewProcess);
 					}
-
-					ServerNum++;
 				}
 			}
 			catch

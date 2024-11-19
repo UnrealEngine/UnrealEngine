@@ -902,6 +902,32 @@ public:
 	FOnLowLevelSend			LowLevelSendDel;
 #endif
 
+	/** Set a callback that returns a local player to be used by HandleClientPlayer(). */
+	ENGINE_API void SetLocalPlayerFunction(TFunction<class ULocalPlayer*(UNetConnection*, APlayerController*)> GetPlayerFunction);
+	ENGINE_API TFunction<class ULocalPlayer*(UNetConnection*, APlayerController*)> GetLocalPlayerFunction();
+
+	/**
+	* Delegate that is called when a connection has been successfully completed on a client and
+	* calls HandleClientPlayer(). 
+	* 
+	* In the case of UChildConnection the delegate on the parent connection will be called.
+	*
+	* @param ChildGameServerConnection 		A child UNetConnection (will be equal to ParentGameServerConnection on a root connection).
+	* @param PlayerController				The controller replicated from the server.
+	* @param ParentGameServerConnection		A parent UNetConnection.
+	*/
+	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnConnectionOpened, 
+										   UNetConnection* 		/* ChildGameServerConnection */, 
+										   APlayerController* 	/* PlayerController */, 
+										   UNetConnection* 		/* ParentGameServerConnection */);
+	ENGINE_API FOnConnectionOpened& GetOnConnectionOpened() { return OnConnectionOpened; };
+
+private:
+
+	FOnConnectionOpened OnConnectionOpened;
+	TFunction<class ULocalPlayer*(UNetConnection*, APlayerController*)> PlayerConnectionFunction;
+
+public:
 
 	/**
 	 * Called to determine if a voice packet should be replicated to this
