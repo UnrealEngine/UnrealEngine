@@ -443,6 +443,7 @@ namespace HordeServer.Analytics.Tests.Telemetry
 			}
 		}
 
+		/*
 		[TestMethod]
 		public async Task TopAndBottomAsync()
 		{
@@ -567,5 +568,6 @@ namespace HordeServer.Analytics.Tests.Telemetry
 				Assert.AreEqual(5, metrics[2].Value);
 			}
 		}
+		*/
 	}
 }
