@@ -7,8 +7,6 @@ public class IKRig : ModuleRules
 	public IKRig(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
-
-		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
 		
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
