@@ -642,12 +642,12 @@ namespace UnrealBuildTool
 		string GetClFilterArguments()
 		{
 			List<string> Arguments = new List<string>();
-			string DependencyListFileString = VCToolChain.NormalizeCommandLinePath(DependencyListFile!);
+			string DependencyListFileString = VCToolChain.NormalizeCommandLinePath(DependencyListFile!, RootPaths);
 			Arguments.Add(String.Format("-dependencies={0}", Utils.MakePathSafeToUseWithCommandLine(DependencyListFileString)));
 
 			if (TimingFile != null)
 			{
-				string TimingFileString = VCToolChain.NormalizeCommandLinePath(TimingFile);
+				string TimingFileString = VCToolChain.NormalizeCommandLinePath(TimingFile, RootPaths);
 				Arguments.Add(String.Format("-timing={0}", Utils.MakePathSafeToUseWithCommandLine(TimingFileString)));
 			}
 			if (bShowIncludes)

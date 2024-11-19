@@ -5698,9 +5698,18 @@ namespace UnrealBuildTool
 						OutputFilePath = OutputFilePath.Substring(0, OutputFilePath.LastIndexOf(".app/Contents/MacOS") + 4);
 					}
 
-					DirectoryReference OutputDir = new DirectoryReference(OutputFilePath).ParentDirectory!;
 					DirectoryReference RootDir = Unreal.EngineDirectory.ParentDirectory!;
-					string RootPath = RootDir.MakeRelativeTo(OutputDir);
+					string RootPath;
+					if (GlobalCompileEnvironment.RootPaths.GetVfsOverlayPath(RootDir, out string? VfsPath))
+					{
+						RootPath = VfsPath;
+					}
+					else
+					{
+						DirectoryReference OutputDir = DirectoryReference.FromString(OutputFilePath)!.ParentDirectory!;
+						RootPath = RootDir.MakeRelativeTo(OutputDir);
+					}
+
 					// now get the cleaned engine path (Root/Engine), and make sure to end with /
 					string EnginePath = Utils.CleanDirectorySeparators(Path.Combine(RootPath, "Engine/"), '/');
 					GlobalCompileEnvironment.Definitions.Add(String.Format("UE_ENGINE_DIRECTORY=\"{0}\"", EnginePath));

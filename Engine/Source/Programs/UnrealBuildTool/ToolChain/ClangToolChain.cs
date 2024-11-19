@@ -614,9 +614,9 @@ namespace UnrealBuildTool
 			return $"-M -MF\"{NormalizeCommandLinePath(DependencyListFile, CompileEnvironment.RootPaths)}\"";
 		}
 
-		protected virtual string GetResponseFileArgument(FileItem ResponseFile)
+		protected virtual string GetResponseFileArgument(FileItem ResponseFile, CppRootPaths RootPaths)
 		{
-			return $"@\"{NormalizeCommandLinePath(ResponseFile)}\"";
+			return $"@\"{NormalizeCommandLinePath(ResponseFile, RootPaths)}\"";
 		}
 
 		/// <summary>
@@ -971,7 +971,7 @@ namespace UnrealBuildTool
 			// Add the additional response files
 			foreach (FileItem AdditionalResponseFile in CompileEnvironment.AdditionalResponseFiles)
 			{
-				Arguments.Add(GetResponseFileArgument(AdditionalResponseFile));
+				Arguments.Add(GetResponseFileArgument(AdditionalResponseFile, CompileEnvironment.RootPaths));
 			}
 
 			// Add force include paths to the argument list.
@@ -1258,7 +1258,7 @@ namespace UnrealBuildTool
 
 			// Adds the response file to the compiler input.
 			FileItem CompilerResponseFileItem = Graph.CreateIntermediateTextFile(ResponseFileName, ResponseFileContents);
-			string CommandArguments = GetResponseFileArgument(CompilerResponseFileItem);
+			string CommandArguments = GetResponseFileArgument(CompilerResponseFileItem, CompileEnvironment.RootPaths);
 
 			if (bMergeModules && CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.Create)
 			{
@@ -1359,7 +1359,7 @@ namespace UnrealBuildTool
 				FileItem PreprocessResponseFileItem = Graph.CreateIntermediateTextFile(PreprocessResponseFileName, PreprocessResponseFileContents);
 				PrepassAction.PrerequisiteItems.Add(PreprocessResponseFileItem);
 
-				PrepassAction.CommandArguments = GetResponseFileArgument(PreprocessResponseFileItem);
+				PrepassAction.CommandArguments = GetResponseFileArgument(PreprocessResponseFileItem, CompileEnvironment.RootPaths);
 				CompileAction.DependencyListFile = DependencyListFile;
 				CompileAction.PrerequisiteItems.Add(DependencyListFile);
 			}
