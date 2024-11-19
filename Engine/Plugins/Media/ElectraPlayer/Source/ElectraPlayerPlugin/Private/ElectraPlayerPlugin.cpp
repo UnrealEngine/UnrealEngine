@@ -943,7 +943,7 @@ bool FElectraPlayerPlugin::SetRate(float Rate)
 
 bool FElectraPlayerPlugin::Seek(const FTimespan& Time)
 {
-	UE_LOG(LogElectraPlayerPlugin, Log, TEXT("[%u] IMediaControls::Seek() to %s"), PlayerUniqueID, *Time.ToString(TEXT("%h:%m:%s.%f")));
+	UE_LOG(LogElectraPlayerPlugin, Verbose, TEXT("[%u] IMediaControls::Seek() to %s"), PlayerUniqueID, *Time.ToString(TEXT("%h:%m:%s.%f")));
 	CSV_EVENT(ElectraPlayer, TEXT("Seeking"));
 	return Player->Seek(Time);
 }

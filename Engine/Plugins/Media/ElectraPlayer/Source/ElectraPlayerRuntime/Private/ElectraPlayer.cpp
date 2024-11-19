@@ -2835,7 +2835,7 @@ void FElectraPlayer::HandlePlayerEventJumpInPlayPosition(const Electra::FTimeVal
 		{
 			++Statistics.NumTimesRewound;
 		}
-		UE_LOG(LogElectraPlayer, Log, TEXT("[%u] Jump in play position from %.3f to %.3f"), InstanceID, FromTime.GetAsSeconds(), ToNewTime.GetAsSeconds());
+		UE_LOG(LogElectraPlayer, Verbose, TEXT("[%u] Jump in play position from %.3f to %.3f"), InstanceID, FromTime.GetAsSeconds(), ToNewTime.GetAsSeconds());
 	}
 	else if (TimejumpReason == Electra::Metrics::ETimeJumpReason::Looping)
 	{
