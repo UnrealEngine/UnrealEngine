@@ -66,6 +66,7 @@ public:
 #if WITH_EDITOR
 	void UpdatePinVisibility(UEdGraphPin* Pin, UTG_Pin* TGPin) const;
 	void UpdateInputPinsVisibility() const;
+	void UpdatePinsEditCondition() const;
 #endif
 	
 	/** Called when the DefaultValue of one of the pins of this node is changed in the editor */

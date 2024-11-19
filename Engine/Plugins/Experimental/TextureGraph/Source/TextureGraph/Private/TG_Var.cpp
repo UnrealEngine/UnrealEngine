@@ -740,7 +740,7 @@ void VarArchiveSerializer_UTexture(FTG_Var::VarArchiveSerialInfo& Info)
 }
 void VarArchiveSerializer_FTG_OutputSettings(FTG_Var::VarArchiveSerialInfo& Info)
 {
-	Generic_Simple_ArSerializer<TObjectPtr<UTexture>>(Info);
+	Generic_Simple_ArSerializer<FTG_OutputSettings>(Info);
 }
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 FTG_Var::VarArchiveSerializerMap FTG_Var::DefaultArchiveSerializers

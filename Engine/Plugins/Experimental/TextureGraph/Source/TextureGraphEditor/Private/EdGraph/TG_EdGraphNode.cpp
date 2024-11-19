@@ -515,6 +515,31 @@ void UTG_EdGraphNode::UpdateInputPinsVisibility() const
 		}
 	}
 }
+
+void UTG_EdGraphNode::UpdatePinsEditCondition() const
+{
+	auto Expression = Node->GetExpression();
+	// go through all pins and match them with their property hide states
+	for (FTG_Id OtherPinId : Node->GetInputPinIds())
+	{
+		TObjectPtr<UTG_Pin> TGPin = Node->GetGraph()->GetPin(OtherPinId);
+		
+		// check hide state
+		if (TGPin)
+		{
+			// Rely on the FProperty meta information for potential conditional editability / visibility
+			FProperty* Property = TGPin->GetExpressionProperty();
+			if (Property)
+			{
+				bool bCanEditChange = Expression->CanEditChange(Property);
+				
+				// update Metadata with EditCondition to also update details view
+				FName NAME_EditCondition(TEXT("EditCondition"));
+				Property->SetMetaData(NAME_EditCondition, bCanEditChange ? TEXT("true") : TEXT("false"));
+			}
+		}
+	}
+}
 #endif
 
 void UTG_EdGraphNode::PinDefaultValueChangedWithTweaking(UEdGraphPin* Pin, bool bIsTweaking)

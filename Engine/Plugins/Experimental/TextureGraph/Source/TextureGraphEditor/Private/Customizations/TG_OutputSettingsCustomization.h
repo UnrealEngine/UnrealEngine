@@ -248,6 +248,13 @@ public:
 		ExternalObjects.Empty();
 		ExternalObjects.Add(OutputExpression);
 		
+		TObjectPtr<UTG_Pin> TGPin = OutputExpression->GetParentNode()->GetPin(GET_MEMBER_NAME_CHECKED(UTG_Expression_Output, OutputSettings));
+		FProperty* Property = TGPin->GetExpressionProperty();
+		bool bCanEditChange = OutputExpression->CanEditChange(Property);
+		FName NAME_EditCondition(TEXT("EditCondition"));
+		Property->SetMetaData(NAME_EditCondition, bCanEditChange ? TEXT("true") : TEXT("false"));
+
+		
 		IDetailPropertyRow* Row = ChildBuilder.AddExternalObjectProperty(ExternalObjects, GET_MEMBER_NAME_CHECKED(UTG_Expression_Output, OutputSettings), FAddPropertyParams().HideRootObjectNode(true).CreateCategoryNodes(false));
 		Row->DisplayName(FText::FromName(OutputExpression->GetTitleName()));
 		
