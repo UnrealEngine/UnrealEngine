@@ -10,6 +10,7 @@
 #include "VerseVM/VVMOption.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMValueObject.h"
+#include "VerseVM/VVMValuePrinting.h"
 
 namespace Verse
 {
@@ -70,6 +71,23 @@ TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VVal
 		}
 		return ClassPayload;
 	}
+	else if (AttributeValue.IsUObject())
+	{
+		UObject* AttributeUObject = AttributeValue.AsUObject();
+		UVerseClass* AttributeUVerseClass = CastChecked<UVerseClass>(AttributeUObject->GetClass());
+		VClass* Class = AttributeUVerseClass->Class.Get();
+		VShape* Shape = AttributeUVerseClass->Shape.Get();
+
+		TSharedPtr<CAttributeClassValue> ClassPayload = MakeShared<CAttributeClassValue>();
+		ClassPayload->Type = StaticCastSharedPtr<CAttributeTypeValue>(AttributeFromVValue(Context, *Class));
+		for (VShape::FieldsMap::TIterator I = Shape->CreateFieldsIterator(); I; ++I)
+		{
+			VUniqueString& Name = *I->Key;
+			VValue Value = UVerseClass::LoadField(Context, AttributeUObject, Name);
+			ClassPayload->Value.Emplace(FName(Name.AsStringView()), AttributeFromVValue(Context, Value));
+		}
+		return ClassPayload;
+	}
 	else if (VArray* AttributeArray = AttributeValue.DynamicCast<VArray>())
 	{
 		if (TOptional<FUtf8String> MaybeString = AttributeArray->AsOptionalUtf8String())
@@ -100,6 +118,11 @@ TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VVal
 void FAttributeElement::Apply(FAllocationContext Context, VValue AttributeValue, TArray<FString>& OutErrors)
 {
 	TSharedPtr<CAttributeValue> Payload = AttributeFromVValue(Context, AttributeValue);
+	if (!Payload)
+	{
+		OutErrors.Add(FString::Printf(TEXT("Unexpected value for attribute: %s"), *FString(AttributeValue.ToString(Context, EValueStringFormat::Cells))));
+		return;
+	}
 
 	FName AttributeName;
 	if (Payload->Type == EAttributeValueType::Type)
