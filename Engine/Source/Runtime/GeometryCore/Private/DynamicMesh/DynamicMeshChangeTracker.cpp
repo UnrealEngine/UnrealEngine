@@ -636,7 +636,7 @@ void FDynamicMeshAttributeSetChangeTracker::StoreAllFinalTriangles(const TArray<
 }
 
 
-void FDynamicMeshAttributeSetChangeTracker::StoreAllFinalVertices(const TArray<int>& VertexIDs)
+void FDynamicMeshAttributeSetChangeTracker::StoreAllFinalVertices(const TSet<int>& VertexIDs)
 {
 	for (int k = 0, NumRegAttrib = Attribs->NumRegisteredAttributes(); k < NumRegAttrib; k++)
 	{
@@ -850,6 +850,7 @@ TUniquePtr<FDynamicMeshChange> FDynamicMeshChangeTracker::EndChange()
 	if (AttribChangeTracker != nullptr)
 	{
 		AttribChangeTracker->StoreAllFinalTriangles(StoredTriangles);
+		AttribChangeTracker->StoreAllFinalVertices(StoredVertices);
 		Result->AttachAttributeChanges(AttribChangeTracker->EndChange());
 	}
 

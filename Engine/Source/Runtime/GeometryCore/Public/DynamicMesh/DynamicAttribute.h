@@ -39,7 +39,12 @@ public:
 	virtual void StoreAllFinalTriangles(const TDynamicAttributeBase<ParentType>* Attribute, const TArray<int>& TriangleIDs)
 	{
 	}
-	virtual void StoreAllFinalVertices(const TDynamicAttributeBase<ParentType>* Attribute, const TArray<int>& VertexIDs)
+	UE_DEPRECATED(5.6, "Use the version of this method that takes a TSet instead")
+	virtual void StoreAllFinalVertices(const TDynamicAttributeBase<ParentType>* Attribute, const TArray<int>& TriangleIDs)
+	{
+		ensure(false);
+	}
+	virtual void StoreAllFinalVertices(const TDynamicAttributeBase<ParentType>* Attribute, const TSet<int>& TriangleIDs)
 	{
 	}
 

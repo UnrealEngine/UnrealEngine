@@ -234,7 +234,12 @@ public:
 	GEOMETRYCORE_API void SaveInitialVertex(int VertexID);
 
 	/** store the final state of a set of vertices */
-	GEOMETRYCORE_API void StoreAllFinalVertices(const TArray<int>& VertexIDs);
+	UE_DEPRECATED(5.6, "Use the version of this method that takes a TSet instead")
+	GEOMETRYCORE_API void StoreAllFinalVertices(const TArray<int>& VertexIDs)
+	{
+		ensure(false);
+	}
+	GEOMETRYCORE_API void StoreAllFinalVertices(const TSet<int>& VertexIDs);
 
 
 protected:

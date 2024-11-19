@@ -268,6 +268,16 @@ public:
 		}
 	}
 
+	/** Set the element at a given index with a scalar value (the same value for each dimension) */
+	inline void SetScalarValue(int TriangleID, const AttribValueType& SingleValue)
+	{
+		int k = TriangleID * AttribDimension;
+		for (int i = 0; i < AttribDimension; ++i)
+		{
+			AttribValues[k + i] = SingleValue;
+		}
+	}
+
 	/**
 	 * Copy the attribute value at FromTriangleID to ToTriangleID
 	 */
@@ -379,6 +389,7 @@ public:
 	virtual void OnNewTriangle(int TriangleID, bool bInserted) override
 	{
 		ResizeAttribStoreIfNeeded(TriangleID);
+		SetScalarValue(TriangleID, GetDefaultAttributeValue());
 	}
 
 public:

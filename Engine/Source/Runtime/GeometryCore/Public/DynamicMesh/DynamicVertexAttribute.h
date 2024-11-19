@@ -35,7 +35,7 @@ public:
 
 	inline virtual void SaveInitialVertex(const TDynamicAttributeBase<ParentType>* Attribute, int VertexID) override;
 
-	inline virtual void StoreAllFinalVertices(const TDynamicAttributeBase<ParentType>* Attribute, const TArray<int>& VertexIDs) override;
+	inline virtual void StoreAllFinalVertices(const TDynamicAttributeBase<ParentType>* Attribute, const TSet<int>& VertexIDs) override;
 
 	inline virtual bool Apply(TDynamicAttributeBase<ParentType>* Attribute, bool bRevert) const override;
 };
@@ -257,6 +257,16 @@ public:
 		}
 	}
 
+	/** Set the element at a given index with a scalar value (the same value for each dimension) */
+	inline void SetScalarValue(int32 VertexID, const AttribValueType& SingleValue)
+	{
+		int k = VertexID * AttribDimension;
+		for (int i = 0; i < AttribDimension; ++i)
+		{
+			AttribValues[k + i] = SingleValue;
+		}
+	}
+
 	/**
 	 * Copy the attribute value at FromVertexID to ToVertexID
 	 */
@@ -313,6 +323,7 @@ public:
 	virtual void OnNewVertex(int VertexID, bool bInserted) override
 	{
 		ResizeAttribStoreIfNeeded(VertexID);
+		SetScalarValue(VertexID, GetDefaultAttributeValue());
 	}
 
 	/** Update the overlay to reflect a face poke in the parent */
@@ -556,7 +567,7 @@ void TDynamicVertexAttributeChange<AttribValueType, AttribDimension, ParentType>
 }
 
 template<typename AttribValueType, int AttribDimension, typename ParentType>
-void TDynamicVertexAttributeChange<AttribValueType, AttribDimension, ParentType>::StoreAllFinalVertices(const TDynamicAttributeBase<ParentType>* Attribute, const TArray<int>& VertexIDs)
+void TDynamicVertexAttributeChange<AttribValueType, AttribDimension, ParentType>::StoreAllFinalVertices(const TDynamicAttributeBase<ParentType>* Attribute, const TSet<int>& VertexIDs)
 {
 	NewVertexAttributes.Reserve(NewVertexAttributes.Num() + VertexIDs.Num());
 	const TDynamicVertexAttribute<AttribValueType, AttribDimension, ParentType>* AttribCast = static_cast<const TDynamicVertexAttribute<AttribValueType, AttribDimension, ParentType>*>(Attribute);

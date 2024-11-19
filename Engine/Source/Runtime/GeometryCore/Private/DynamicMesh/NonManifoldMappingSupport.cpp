@@ -24,7 +24,7 @@ public:
 
 	void SaveInitialVertex(const FDynamicMeshAttributeBase* Attribute, int VertexID) override;
 
-	void StoreAllFinalVertices(const FDynamicMeshAttributeBase* Attribute, const TArray<int>& VertexIDs) override;
+	void StoreAllFinalVertices(const FDynamicMeshAttributeBase* Attribute, const TSet<int>& VertexIDs) override;
 
 	bool Apply(FDynamicMeshAttributeBase* Attribute, bool bRevert) const override;
 };
@@ -231,7 +231,7 @@ void FNonManifoldSourceVertexIdAttributeChange::SaveInitialVertex(const FDynamic
 	OldSourceVertexIds.Emplace(VertexID, NonManifoldAttribute->GetValue(VertexID));
 }
 
-void FNonManifoldSourceVertexIdAttributeChange::StoreAllFinalVertices(const FDynamicMeshAttributeBase* Attribute, const TArray<int>& VertexIDs)
+void FNonManifoldSourceVertexIdAttributeChange::StoreAllFinalVertices(const FDynamicMeshAttributeBase* Attribute, const TSet<int>& VertexIDs)
 {
 	NewSourceVertexIds.Reserve(NewSourceVertexIds.Num() + VertexIDs.Num());
 	const FNonManifoldSourceVertexIdAttribute* NonManifoldAttribute = static_cast<const FNonManifoldSourceVertexIdAttribute*>(Attribute);

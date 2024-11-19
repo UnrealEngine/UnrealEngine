@@ -226,9 +226,9 @@ void FDynamicMeshAttributeSet::CompactInPlace(const FCompactMaps& CompactMaps)
 		AttribPair.Value->CompactInPlace(CompactMaps);
 	}
 	
-	for (const TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
+	for (FDynamicMeshAttributeBase* RegAttrib : RegisteredAttributes)
 	{
-		AttribPair.Value->CompactInPlace(CompactMaps);
+		RegAttrib->CompactInPlace(CompactMaps);
 	}
 }
 
@@ -471,9 +471,9 @@ void FDynamicMeshAttributeSet::Reparent(FDynamicMesh3* NewParent)
 		BoneColorAttrib->Reparent(NewParent);
 	}
 	
-	for (const TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
+	for (FDynamicMeshAttributeBase* RegAttrib : RegisteredAttributes)
 	{
-		AttribPair.Value->Reparent(NewParent);
+		RegAttrib->Reparent(NewParent);
 	}
 }
 
