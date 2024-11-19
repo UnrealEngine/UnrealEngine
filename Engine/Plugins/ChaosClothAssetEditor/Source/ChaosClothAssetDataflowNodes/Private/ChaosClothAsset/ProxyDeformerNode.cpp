@@ -361,13 +361,16 @@ namespace UE::Chaos::ClothAsset::Private
 			{
 				if (const TSet<int32>* SelectionSet = SelectionFacade.FindSelectionSet(SelectionName))
 				{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					if (const TSet<int32>* SecondarySelectionSet = SelectionFacade.FindSelectionSecondarySet(SelectionName))
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					{
 						if (SelectionSet->Num() && SecondarySelectionSet->Num())
 						{
 							FName SelectionGroup = SelectionFacade.GetSelectionGroup(SelectionName);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 							FName SelectionSecondaryGroup = SelectionFacade.GetSelectionSecondaryGroup(SelectionName);
-
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							// Retrieve the sim face selection
 							TSet<int32> SimFaceSelection = GetSimFaceSelection(SelectionGroup, *SelectionSet);
 							if (!SimFaceSelection.Num())

@@ -242,9 +242,11 @@ public:
 
 	// Set Indices based on SelectionOverrideType
 	void CHAOSCLOTHASSETDATAFLOWNODES_API SetIndices(const TSet<int32>& InputSet, const TSet<int32>& FinalSet);
+	UE_DEPRECATED(5.6, "Secondary selection sets are no longer supported.")
 	void CHAOSCLOTHASSETDATAFLOWNODES_API SetSecondaryIndices(const TSet<int32>& InputSet, const TSet<int32>& FinalSet);
 
 	void CHAOSCLOTHASSETDATAFLOWNODES_API CalculateFinalSet(const TSet<int32>& InputSet, TSet<int32>& FinalSet) const;
+	UE_DEPRECATED(5.6, "Secondary selection sets are no longer supported.")
 	void CHAOSCLOTHASSETDATAFLOWNODES_API CalculateFinalSecondarySet(const TSet<int32>& InputSet, TSet<int32>& FinalSet) const;
 
 private:

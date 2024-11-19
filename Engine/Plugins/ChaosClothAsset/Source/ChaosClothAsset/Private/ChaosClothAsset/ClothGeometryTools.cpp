@@ -1299,6 +1299,7 @@ namespace UE::Chaos::ClothAsset
 	{
 		FCollectionClothSelectionConstFacade SelectionFacade(ClothCollection);
 		FCollectionClothConstFacade ClothFacade(ClothCollection);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		if (!SelectionFacade.IsValid() || !ClothFacade.IsValid() || (bSecondarySelection ? !SelectionFacade.HasSelectionSecondarySet(SelectionName) : !SelectionFacade.HasSelection(SelectionName)))
 		{
 			return false;
@@ -1306,6 +1307,7 @@ namespace UE::Chaos::ClothAsset
 
 		const TSet<int32>& OrigSelectionSet = bSecondarySelection ? SelectionFacade.GetSelectionSecondarySet(SelectionName) : SelectionFacade.GetSelectionSet(SelectionName);
 		const FName OrigSelectionGroup = bSecondarySelection ? SelectionFacade.GetSelectionSecondaryGroup(SelectionName) : SelectionFacade.GetSelectionGroup(SelectionName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (OrigSelectionGroup == GroupName)
 		{

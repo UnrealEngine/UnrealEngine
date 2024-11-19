@@ -324,6 +324,7 @@ void FChaosClothAssetSelectionNode_v2::OnImportSecondary(UE::Dataflow::FContext&
 	const FCollectionClothSelectionConstFacade SelectionFacade(ClothCollection);
 
 	const FName InInputName = GetInputName(Context);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (const TSet<int32>* const SelectionSet = SelectionFacade.IsValid() ? SelectionFacade.FindSelectionSecondarySet(InInputName) : nullptr)
 	{
 		Indices = *SelectionSet;
@@ -331,6 +332,7 @@ void FChaosClothAssetSelectionNode_v2::OnImportSecondary(UE::Dataflow::FContext&
 		Group.Name = SelectionFacade.GetSelectionSecondaryGroup(InInputName).ToString();
 		SelectionOverrideType = EChaosClothAssetSelectionOverrideType::ReplaceAll;
 	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	else
 	{
 		FClothDataflowTools::LogAndToastWarning(*this,
@@ -529,12 +531,14 @@ void FChaosClothAssetSelectionNode::SetAssetValue(TObjectPtr<UObject> Asset, UE:
 						const TArray<int32> SelectionAsArray = TransferSelectionFacade.GetSelectionSet(InInputName).Array();
 						InTransferCollectionHash = GetArrayHash(SelectionAsArray.GetData(), SelectionAsArray.Num(), InTransferCollectionHash);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 						if (TransferSelectionFacade.HasSelectionSecondarySet(InInputName))
 						{
 							InTransferCollectionHash = HashCombineFast(InTransferCollectionHash, GetTypeHash(TransferSelectionFacade.GetSelectionSecondaryGroup(InInputName)));
 							const TArray<int32> SecondarySelectionAsArray = TransferSelectionFacade.GetSelectionSecondarySet(InInputName).Array();
 							InTransferCollectionHash = GetArrayHash(SecondarySelectionAsArray.GetData(), SecondarySelectionAsArray.Num(), InTransferCollectionHash);
 						}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 					else
 					{
@@ -561,11 +565,11 @@ void FChaosClothAssetSelectionNode::SetAssetValue(TObjectPtr<UObject> Asset, UE:
 							{
 								TSet<int32> InputSelection;
 
-								PRAGMA_DISABLE_DEPRECATION_WARNINGS
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 								FClothGeometryTools::ConvertSelectionToNewGroupType(ClothCollection, InInputName, SelectionGroupName, true, InputSelection);
-								PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 								MutableThis->SetSecondaryIndices(InputSelection, SecondaryFinalSelection);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							}
 						}
 					}
@@ -653,12 +657,12 @@ void FChaosClothAssetSelectionNode::Evaluate(UE::Dataflow::FContext& Context, co
 			const FName SecondarySelectionGroupName = (*SecondaryGroup.Name);
 
 			InputSelectionSet.Reset();
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			FClothGeometryTools::ConvertSelectionToNewGroupType(SelectionCollection, InInputName, SelectionGroupName, true, InputSelectionSet);
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			FinalSet.Reset();
 			CalculateFinalSecondarySet(InputSelectionSet, FinalSet);
 			TSet<int32>& SecondarySelectionSet = SelectionFacade.FindOrAddSelectionSecondarySet(SecondarySelectionName, SecondarySelectionGroupName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			CopyIntoSelection(SelectionCollection, SecondarySelectionGroupName, FinalSet, SecondarySelectionSet);
 		}

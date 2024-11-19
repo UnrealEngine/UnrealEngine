@@ -79,7 +79,9 @@ namespace UE::Chaos::ClothAsset
 	FName FCollectionClothSelectionConstFacade::GetSelectionSecondaryGroup(const FName& Name) const
 	{
 		check(IsValid());
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		check(HasSelectionSecondarySet(Name));	// Also checks the primary set exists
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return ManagedArrayCollection->GetDependency(Name, Private::SelectionSecondaryGroup);
 	}
 

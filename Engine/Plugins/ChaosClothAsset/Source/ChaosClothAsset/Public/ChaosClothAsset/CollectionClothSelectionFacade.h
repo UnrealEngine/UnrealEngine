@@ -48,15 +48,19 @@ namespace UE::Chaos::ClothAsset
 
 
 		/** Return whether a selection with the given name currently exists in the collection and has a secondary set associated with it. */
+		UE_DEPRECATED(5.6, "Secondary selection sets are no longer supported.")
 		CHAOSCLOTHASSET_API bool HasSelectionSecondarySet(const FName& Name) const;
 
 		/** Return the secondary selection set group dependency. The selection must exist and have a secondary set to call this function. */
+		UE_DEPRECATED(5.6, "Secondary selection sets are no longer supported.")
 		CHAOSCLOTHASSET_API FName GetSelectionSecondaryGroup(const FName& Name) const;
 
 		/** Get the secondary selection set for the given selection name. The selection must exist and have a secondary set to call this function. */
+		UE_DEPRECATED(5.6, "Secondary selection sets are no longer supported.")
 		CHAOSCLOTHASSET_API const TSet<int32>& GetSelectionSecondarySet(const FName& Name) const;
 
 		/** Find the secondary selection set for the given selection name. Returns nullptr if no such selection exists or if it does not have an associated secondary set. */
+		UE_DEPRECATED(5.6, "Secondary selection sets are no longer supported.")
 		CHAOSCLOTHASSET_API const TSet<int32>* FindSelectionSecondarySet(const FName& Name) const;
 
 	protected:
@@ -92,12 +96,15 @@ namespace UE::Chaos::ClothAsset
 		CHAOSCLOTHASSET_API void RemoveSelectionSet(const FName& Name);
 
 		/** Get the secondary selection set for the given selection name. The selection must exist and have a secondary set to call this function. */
+		UE_DEPRECATED(5.6, "Secondary selection sets are no longer supported.")
 		CHAOSCLOTHASSET_API TSet<int32>& GetSelectionSecondarySet(const FName& Name);
 
 		/** Find the secondary selection set for the given selection name. Returns nullptr if no such selection exists or if it does not have an associated secondary set. */
+		UE_DEPRECATED(5.6, "Secondary selection sets are no longer supported.")
 		CHAOSCLOTHASSET_API TSet<int32>* FindSelectionSecondarySet(const FName& Name);
 
 		/** Remove the secondary selection set from the selection with the given name if it exists. */
+		UE_DEPRECATED(5.6, "Secondary selection sets are no longer supported.")
 		CHAOSCLOTHASSET_API void RemoveSelectionSecondarySet(const FName& Name);
 
 		/** 
@@ -136,6 +143,7 @@ namespace UE::Chaos::ClothAsset
 		 * If the group doesn't already exists, this function will create it.
 		 * If the secondary selection set already exists, but depends on a different group, the old secondary selection set will be deleted and a new one recreated with the new group dependency.
 		 */
+		UE_DEPRECATED(5.6, "Secondary selection sets are no longer supported.")
 		CHAOSCLOTHASSET_API TSet<int32>& FindOrAddSelectionSecondarySet(const FName& Name, const FName& GroupName);
 
 	private:
