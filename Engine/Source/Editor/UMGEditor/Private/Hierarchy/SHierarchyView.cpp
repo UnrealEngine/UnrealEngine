@@ -302,7 +302,7 @@ FReply SHierarchyView::HandleDeleteSelected()
 {
 	TSet<FWidgetReference> SelectedWidgets = BlueprintEditor.Pin()->GetSelectedWidgets();
 	
-	FWidgetBlueprintEditorUtils::DeleteWidgets(BlueprintEditor.Pin().ToSharedRef(), GetBlueprint(), SelectedWidgets);
+	FWidgetBlueprintEditorUtils::DeleteWidgets(GetBlueprint(), FWidgetBlueprintEditorUtils::ResolveWidgetTemplates(SelectedWidgets), FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType::WarnAndAskUser);
 
 	return FReply::Handled();
 }

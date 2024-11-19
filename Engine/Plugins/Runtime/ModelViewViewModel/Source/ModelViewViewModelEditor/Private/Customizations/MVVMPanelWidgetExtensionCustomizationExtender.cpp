@@ -247,14 +247,14 @@ FReply FMVVMPanelWidgetExtensionCustomizationExtender::ModifyExtension()
 			{
 				if (UWidgetBlueprint* Blueprint = BPEditor->GetWidgetBlueprintObj())
 				{
-					TSet<FWidgetReference> ChildWidgets;
+					TSet<UWidget*> ChildWidgets;
 
 					for (UWidget* Child : WidgetPtr->GetAllChildren())
 					{
-						ChildWidgets.Add(BPEditor->GetReferenceFromPreview(Child));
+						ChildWidgets.Add(BPEditor->GetReferenceFromPreview(Child).GetTemplate());
 					}
 
-					FWidgetBlueprintEditorUtils::DeleteWidgets(BPEditor.ToSharedRef(), Blueprint, ChildWidgets);
+					FWidgetBlueprintEditorUtils::DeleteWidgets(Blueprint, ChildWidgets, FWidgetBlueprintEditorUtils::EDeleteWidgetWarningType::WarnAndAskUser);
 				}
 			}
 		}
