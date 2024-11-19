@@ -104,7 +104,7 @@ void ScreenProbeGenerateLightSamplesCS(
 			{
 				const FLocalLightData LocalLight = GetLocalLightData(CulledLightGridHeader.DataStartIndex + GridLightIndex, EyeIndex);
 
-				if (LocalLight.bMegaLightsSupported)
+				if (UnpackIsHandledByMegaLights(LocalLight))
 				{
 					LumenLightStartIndex = GridLightIndex;
 					break;

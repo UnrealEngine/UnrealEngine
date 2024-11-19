@@ -955,7 +955,7 @@ void LightScatteringCS(
 		{
 			const FLocalLightData LocalLight = GetLocalLightData(CulledLightsGridHeader.DataStartIndex + GridLightListIndex, 0);
 #if USE_MEGA_LIGHTS
-			checkSlow(!LocalLight.bMegaLightsSupported);
+			checkSlow(!UnpackIsHandledByMegaLights(LocalLight));
 #endif
 
 			const float VolumetricScatteringIntensity = UnpackVolumetricScatteringIntensity(LocalLight);

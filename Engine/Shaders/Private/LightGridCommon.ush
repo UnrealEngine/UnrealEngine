@@ -277,14 +277,12 @@ FDirectionalLightData GetDirectionalLightData(uint EyeIndex)
 FLocalLightData GetLocalLightData_Internal(
 	uint LocalLightIndex,
 	uint ClusteredDeferredSupportedEndIndex,
-	uint MegaLightsSupportedStartIndex,
 	uint SimpleLightsEndIndex,
 	float4 InData0, float4 InData1, float4 InData2, float4 InData3, float4 InData4, float4 InData5)
 {
 	FLocalLightData Out = (FLocalLightData)0;
 
 	Out.bClusteredDeferredSupported				= LocalLightIndex <  ClusteredDeferredSupportedEndIndex;
-	Out.bMegaLightsSupported					= LocalLightIndex >= MegaLightsSupportedStartIndex;
 	Out.bIsSimpleLight							= LocalLightIndex <  SimpleLightsEndIndex;
 	Out.LightPositionAndInvRadius				= InData0;
 	Out.LightColorAndIdAndFalloffExponent		= InData1;
@@ -308,7 +306,6 @@ FLocalLightData GetLocalLightDataNonStereo(uint LocalLightIndex)
 	Out = GetLocalLightData_Internal(
 		LocalLightIndex,
 		ForwardLightData.ClusteredDeferredSupportedEndIndex,
-		ForwardLightData.MegaLightsSupportedStartIndex,
 		ForwardLightData.SimpleLightsEndIndex,
 		ForwardLightData.ForwardLocalLightBuffer[LocalLightBaseIndex + 0],
 		ForwardLightData.ForwardLocalLightBuffer[LocalLightBaseIndex + 1],
@@ -334,7 +331,6 @@ FLocalLightData GetLocalLightData(uint GridIndex, uint EyeIndex)
 		Out = GetLocalLightData_Internal(
 			LocalLightIndex, 
 			ForwardLightData.ClusteredDeferredSupportedEndIndex,
-			ForwardLightData.MegaLightsSupportedStartIndex,
 			ForwardLightData.SimpleLightsEndIndex,
 			ForwardLightData.ForwardLocalLightBuffer[LocalLightBaseIndex + 0],
 			ForwardLightData.ForwardLocalLightBuffer[LocalLightBaseIndex + 1],
@@ -352,7 +348,6 @@ FLocalLightData GetLocalLightData(uint GridIndex, uint EyeIndex)
 		Out = GetLocalLightData_Internal(
 			LocalLightIndex,
 			ForwardLightDataISR.ClusteredDeferredSupportedEndIndex,
-			ForwardLightDataISR.MegaLightsSupportedStartIndex,
 			ForwardLightDataISR.SimpleLightsEndIndex,
 			ForwardLightDataISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 0],
 			ForwardLightDataISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 1],

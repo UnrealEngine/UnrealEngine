@@ -83,8 +83,6 @@ struct FLocalLightData
 	// Derived terms after unpacking
 	/** Flag is true if clustered deferred is supported for this light. They are always first / together.*/
 	bool bClusteredDeferredSupported;
-	// True if Mega Lights is supported for this light.
-	bool bMegaLightsSupported;
 	/** Flag is true if it is a simple light. They are always first / together.*/
 	bool bIsSimpleLight;
 	/** Virtual shadow map ID or INDEX_NONE if not present.*/
@@ -264,6 +262,17 @@ uint UnpackAffectsTranslucentLighting(FLocalLightData In)
 {
 	const uint LightTypeAndPackedShadowMapChannelMask = asuint(In.LightDirectionAndShadowMask.w);
 	return UnpackAffectsTranslucentLighting(LightTypeAndPackedShadowMapChannelMask);
+}
+
+uint UnpackIsHandledByMegaLights(uint InShadowMapChannelMaskPacked)
+{
+	return ((InShadowMapChannelMaskPacked >> 29) & 0x1);
+}
+
+uint UnpackIsHandledByMegaLights(FLocalLightData In)
+{
+	const uint LightTypeAndPackedShadowMapChannelMask = asuint(In.LightDirectionAndShadowMask.w);
+	return UnpackIsHandledByMegaLights(LightTypeAndPackedShadowMapChannelMask);
 }
 
 float UnpackVolumetricScatteringIntensity(FLocalLightData In)

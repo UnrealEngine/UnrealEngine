@@ -380,7 +380,7 @@ bool FLightSceneInfo::ShouldRecordShadowSubjectsForMobile() const
 	return bShouldRecordShadowSubjectsForMobile;
 }
 
-uint32 FLightSceneInfo::PackLightTypeAndShadowMapChannelMask(bool bAllowStaticLighting, bool bLightFunction) const
+uint32 FLightSceneInfo::PackLightTypeAndShadowMapChannelMask(bool bAllowStaticLighting, bool bLightFunction, bool bMegaLight) const
 {
 	uint32 Result = 0;
 
@@ -422,7 +422,10 @@ uint32 FLightSceneInfo::PackLightTypeAndShadowMapChannelMask(bool bAllowStaticLi
 	uint32 AffectsTranslucentLighting = Proxy->AffectsTranslucentLighting() ? 1 : 0;
 	Result |= AffectsTranslucentLighting << (BitOffset);				BitOffset += 1;
 
-	// 29 bits used, 3 bits free
+	uint32 MegaLight = bMegaLight ? 1 : 0;
+	Result |= MegaLight << BitOffset;									BitOffset += 1;
+
+	// 30 bits used, 2 bits free
 
 	return Result;
 }
