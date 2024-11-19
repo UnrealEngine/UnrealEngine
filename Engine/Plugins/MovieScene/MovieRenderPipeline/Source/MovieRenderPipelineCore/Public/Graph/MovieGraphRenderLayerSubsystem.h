@@ -395,13 +395,21 @@ class MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_ComponentTagNam
 	GENERATED_BODY()
 
 public:
+	UMovieGraphConditionGroupQuery_ComponentTagName();
+	
 	virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
+	virtual void EvaluateActorsAndComponents(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors, TSet<UActorComponent*>& OutMatchingComponents) const override;
+	virtual bool ShouldEvaluateComponents() const override;
 	virtual const FSlateIcon& GetIcon() const override;
 	virtual const FText& GetDisplayName() const override;
 
 #if WITH_EDITOR
 	virtual TArray<TSharedRef<SWidget>> GetWidgets() override;
 #endif
+
+	//~ Begin UObject Interface
+	virtual void Serialize(FArchive& Ar) override;
+	//~ End UObject Interface
 
 public:
 	/**
@@ -419,6 +427,10 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, Category="General")
 	FString TagsToMatch;
+
+	/** Whether this should match components or actors. If false, any components that match will instead match their parent actor. */
+	UPROPERTY(EditAnywhere, Category="General")
+	bool bOnlyMatchComponents;
 };
 
 /** Query type which filters actors via the components contained in them. */
@@ -428,7 +440,11 @@ class MOVIERENDERPIPELINECORE_API UMovieGraphConditionGroupQuery_ComponentType f
 	GENERATED_BODY()
 
 public:
+	UMovieGraphConditionGroupQuery_ComponentType();
+	
 	virtual void Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const override;
+	virtual void EvaluateActorsAndComponents(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors, TSet<UActorComponent*>& OutMatchingComponents) const override;
+	virtual bool ShouldEvaluateComponents() const override;
 	virtual const FSlateIcon& GetIcon() const override;
 	virtual const FText& GetDisplayName() const override;
 
@@ -437,6 +453,10 @@ public:
 	virtual bool HasAddMenu() const override;
 	virtual TSharedRef<SWidget> GetAddMenuContents(const FMovieGraphConditionGroupQueryContentsChanged& OnAddFinished) override;
 #endif
+
+	//~ Begin UObject Interface
+	virtual void Serialize(FArchive& Ar) override;
+	//~ End UObject Interface
 
 private:
 #if WITH_EDITOR
@@ -454,6 +474,10 @@ public:
 	/** The actor must have one or more of the component type(s) in order to be a match. */
 	UPROPERTY(EditAnywhere, Category="General")
 	TArray<TObjectPtr<UClass>> ComponentTypes;
+
+	/** Whether this should match components or actors. If false, any components that match will instead match their parent actor. */
+	UPROPERTY(EditAnywhere, Category="General")
+	bool bOnlyMatchComponents;
 };
 
 /** Query type which filters actors via the editor folder that they're contained in. */

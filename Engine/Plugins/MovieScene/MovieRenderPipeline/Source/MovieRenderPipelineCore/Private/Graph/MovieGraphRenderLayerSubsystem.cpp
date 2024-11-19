@@ -11,6 +11,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Modules/ModuleManager.h"
 #include "MovieRenderPipelineCoreModule.h"
+#include "MovieRenderPipelineCoreObjectVersion.h"
 #include "MovieSceneSpawnableAnnotation.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateIconFinder.h"
@@ -819,24 +820,29 @@ TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQuery_Actor::GetWidgets()
 			{
 				return SNew(SActorListRow, InOwnerTable, InEntry);
 			})
-			.CustomSummaryText_Lambda([this]()
+			.CustomSummaryWidget_Lambda([this]()
 			{
-				int32 NumActors = 0;
-				int32 NumComponents = 0;
-				
-				for (const FMovieGraphActorQueryEntry& Entry : ActorsAndComponentsToMatch)
-				{
-					if (!Entry.ComponentsToMatch.IsEmpty())
+				return SNew(STextBlock)
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.Text_Lambda([this]()
 					{
-						NumComponents += Entry.ComponentsToMatch.Num();
-					}
-					else
-					{
-						NumActors++;
-					}
-				}
-				
-				return FText::Format(LOCTEXT("ActorQuery_SummaryRowText", "{0} Actor(s) and {1} Component(s)"), NumActors, NumComponents);
+						int32 NumActors = 0;
+						int32 NumComponents = 0;
+						
+						for (const FMovieGraphActorQueryEntry& Entry : ActorsAndComponentsToMatch)
+						{
+							if (!Entry.ComponentsToMatch.IsEmpty())
+							{
+								NumComponents += Entry.ComponentsToMatch.Num();
+							}
+							else
+							{
+								NumActors++;
+							}
+						}
+
+						return FText::Format(LOCTEXT("ActorQuery_SummaryRowText", "{0} Actor(s) and {1} Component(s)"), NumActors, NumComponents);
+					});
 			})
 			.OnDelete_Lambda([this](const TArray<TSharedPtr<FMovieGraphActorQueryEntry>> InEntries)
 			{
@@ -1734,14 +1740,48 @@ void UMovieGraphConditionGroupQuery_ActorType::AddActorTypes(const TArray<UClass
 }
 #endif
 
+UMovieGraphConditionGroupQuery_ComponentTagName::UMovieGraphConditionGroupQuery_ComponentTagName()
+	: bOnlyMatchComponents(true)
+{
+	
+}
+
 void UMovieGraphConditionGroupQuery_ComponentTagName::Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const
+{
+	if (bOnlyMatchComponents)
+	{
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Evaluate() called on the Component Tag Name condition, but the condition only matches components. No results will be returned; EvaluateActorsAndComponents() should be used instead."));
+	}
+	
+	TSet<UActorComponent*> UnusedComponentSet;
+	EvaluateActorsAndComponents(InActorsToQuery, InWorld, OutMatchingActors, UnusedComponentSet);
+}
+
+void UMovieGraphConditionGroupQuery_ComponentTagName::EvaluateActorsAndComponents(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors, TSet<UActorComponent*>& OutMatchingComponents) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UMovieGraphConditionGroupQuery_ComponentTagName::Evaluate);
 	
 	// Quick early-out if "*" is used as the wildcard. Faster than doing the wildcard matching.
 	if (TagsToMatch == TEXT("*"))
 	{
-		OutMatchingActors.Append(InActorsToQuery);
+		if (bOnlyMatchComponents)
+		{
+			TInlineComponentArray<UActorComponent*> MatchingComponents;
+			
+			// This will be EXTREMELY slow if there are a lot of actors in the scene with many components
+			for (const AActor* ActorToQuery : InActorsToQuery)
+			{
+				constexpr bool bIncludeFromChildActors = true;
+				ActorToQuery->GetComponents(MatchingComponents, bIncludeFromChildActors);
+
+				OutMatchingComponents.Append(MatchingComponents);
+			}
+		}
+		else
+		{
+			OutMatchingActors.Append(InActorsToQuery);
+		}
+		
 		return;
 	}
 
@@ -1757,7 +1797,7 @@ void UMovieGraphConditionGroupQuery_ComponentTagName::Evaluate(const TArray<AAct
 		constexpr bool bIncludeFromChildActors = false;
 		Actor->GetComponents<UActorComponent*>(ActorComponents, bIncludeFromChildActors);
 		
-		for (const UActorComponent* Component : ActorComponents)
+		for (UActorComponent* Component : ActorComponents)
 		{
 			bool bMatchedTag = false;
 			
@@ -1767,7 +1807,15 @@ void UMovieGraphConditionGroupQuery_ComponentTagName::Evaluate(const TArray<AAct
 				{
 					if (ComponentTag.ToString().MatchesWildcard(TagToMatch))
 					{
-						OutMatchingActors.Add(Actor);
+						if (bOnlyMatchComponents)
+						{
+							OutMatchingComponents.Add(Component);
+						}
+						else
+						{
+							OutMatchingActors.Add(Actor);
+						}
+
 						bMatchedTag = true;
 						break;
 					}
@@ -1780,8 +1828,9 @@ void UMovieGraphConditionGroupQuery_ComponentTagName::Evaluate(const TArray<AAct
 				}
 			}
 
-			// Skip comparing the rest of the components if one component already matched
-			if (bMatchedTag)
+			// Skip comparing the rest of the components if one component already matched. If matching components instead of actors,
+			// we still have to continue processing all components.
+			if (bMatchedTag && !bOnlyMatchComponents)
 			{
 				break;
 			}
@@ -1789,6 +1838,11 @@ void UMovieGraphConditionGroupQuery_ComponentTagName::Evaluate(const TArray<AAct
 
 		ActorComponents.Reset();
 	}
+}
+
+bool UMovieGraphConditionGroupQuery_ComponentTagName::ShouldEvaluateComponents() const
+{
+	return bOnlyMatchComponents;
 }
 
 const FSlateIcon& UMovieGraphConditionGroupQuery_ComponentTagName::GetIcon() const
@@ -1809,8 +1863,11 @@ TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQuery_ComponentTagName::Get
 	TArray<TSharedRef<SWidget>> Widgets;
 
 	Widgets.Add(
-		SNew(SBox)
+		SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot()
 		.HAlign(HAlign_Fill)
+		.AutoHeight()
 		.Padding(7.f, 2.f)
 		[
 			SNew(SMultiLineEditableTextBox)
@@ -1824,15 +1881,67 @@ TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQuery_ComponentTagName::Get
 			})
 			.HintText(LOCTEXT("MovieGraphComponentTagNameQueryHintText", "A component on the actor must match one or more component tags.\nWildcards allowed. Enter each tag on a separate line."))
 		]
+
+		+ SVerticalBox::Slot()
+		.HAlign(HAlign_Right)
+		.AutoHeight()
+		.Padding(8, 0, 8, 2)
+		[
+			SNew(SCheckBox)
+			.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+			{
+				const FScopedTransaction Transaction(LOCTEXT("ConditionGroupQueryComponentTagName_ToggleOnlyMatchComponents", "Toggle Only Match Components"));
+				Modify();
+					
+				bOnlyMatchComponents = (NewState == ECheckBoxState::Checked);
+			})
+			.IsChecked_Lambda([this]() { return bOnlyMatchComponents ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+			[
+				SNew(STextBlock)
+				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.Text(LOCTEXT("ConditionGroupQueryComponentTagName_OnlyMatchComponents", "Only Match Components"))
+			]
+			.ToolTipText(LOCTEXT("ConditionGroupQueryComponentTagName_OnlyMatchComponentsTooltip", "If checked, only components of the specified type(s) will be matched. If unchecked, actors that contain components of the specified type(s) will be matched."))
+		]
 	);
 
 	return Widgets;
 }
 #endif
 
+void UMovieGraphConditionGroupQuery_ComponentTagName::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	Ar.UsingCustomVersion(FMovieRenderPipelineCoreObjectVersion::GUID);
+
+	if (Ar.CustomVer(FMovieRenderPipelineCoreObjectVersion::GUID) < FMovieRenderPipelineCoreObjectVersion::OnlyMatchComponentsAdded)
+	{
+		// Default this to false if this query existed before OnlyMatchComponents was added
+		bOnlyMatchComponents = false;
+	}
+}
+
+UMovieGraphConditionGroupQuery_ComponentType::UMovieGraphConditionGroupQuery_ComponentType()
+	: bOnlyMatchComponents(true)
+{
+	
+}
+
 void UMovieGraphConditionGroupQuery_ComponentType::Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UMovieGraphConditionGroupQuery_ComponentType::Evaluate);
+	if (bOnlyMatchComponents)
+	{
+		UE_LOG(LogMovieRenderPipeline, Warning, TEXT("Evaluate() called on the Component Type condition, but the condition only matches components. No results will be returned; EvaluateActorsAndComponents() should be used instead."));
+	}
+	
+	TSet<UActorComponent*> UnusedComponentSet;
+	EvaluateActorsAndComponents(InActorsToQuery, InWorld, OutMatchingActors, UnusedComponentSet);
+}
+
+void UMovieGraphConditionGroupQuery_ComponentType::EvaluateActorsAndComponents(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors, TSet<UActorComponent*>& OutMatchingComponents) const
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UMovieGraphConditionGroupQuery_ComponentType::EvaluateActorsAndComponents);
 	
 	TInlineComponentArray<UActorComponent*> ActorComponents;
 
@@ -1842,16 +1951,28 @@ void UMovieGraphConditionGroupQuery_ComponentType::Evaluate(const TArray<AActor*
 		constexpr bool bIncludeFromChildActors = false;
 		Actor->GetComponents<UActorComponent*>(ActorComponents, bIncludeFromChildActors);
 		
-		for (const UActorComponent* Component : ActorComponents)
+		for (UActorComponent* Component : ActorComponents)
 		{
 			if (ComponentTypes.Contains(Component->GetClass()))
 			{
-				OutMatchingActors.Add(Actor);
+				if (bOnlyMatchComponents)
+				{
+					OutMatchingComponents.Add(Component);
+				}
+				else
+				{
+					OutMatchingActors.Add(Actor);
+				}
 			}
 		}
 
 		ActorComponents.Reset();
 	}
+}
+
+bool UMovieGraphConditionGroupQuery_ComponentType::ShouldEvaluateComponents() const
+{
+	return bOnlyMatchComponents;
 }
 
 const FSlateIcon& UMovieGraphConditionGroupQuery_ComponentType::GetIcon() const
@@ -1874,8 +1995,6 @@ TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQuery_ComponentType::GetWid
 	Widgets.Add(
 		SAssignNew(ComponentTypesList, SMovieGraphSimpleList<TObjectPtr<UClass>>)
 			.DataSource(&ComponentTypes)
-			.DataType(FText::FromString("Component Type"))
-			.DataTypePlural(FText::FromString("Component Types"))
 			.OnGetRowText_Static(&GetRowText)
 			.OnGetRowIcon_Static(&GetRowIcon)
 			.OnDelete_Lambda([this](const TArray<UClass*> InComponentTypes)
@@ -1889,6 +2008,43 @@ TArray<TSharedRef<SWidget>> UMovieGraphConditionGroupQuery_ComponentType::GetWid
 				}
 				
 				ComponentTypesList->Refresh();
+			})
+			.CustomSummaryWidget_Lambda([this]()
+			{
+				return SNew(SHorizontalBox)
+					+SHorizontalBox::Slot()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SNew(STextBlock)
+						.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+						.Text_Lambda([this]()
+						{
+							return FText::Format(LOCTEXT("ConditionGroupQueryComponentType_ComponentCount", "{0} Component(s)"), FText::FromString(LexToString(ComponentTypes.Num())));
+						})
+					]
+
+					+SHorizontalBox::Slot()
+					.HAlign(HAlign_Right)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SCheckBox)
+						.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+						{
+							const FScopedTransaction Transaction(LOCTEXT("ConditionGroupQueryComponentType_ToggleOnlyMatchComponents", "Toggle Only Match Components"));
+							Modify();
+							
+							bOnlyMatchComponents = (NewState == ECheckBoxState::Checked);
+						})
+						.IsChecked_Lambda([this]() { return bOnlyMatchComponents ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; })
+						[
+							SNew(STextBlock)
+							.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+							.Text(LOCTEXT("ConditionGroupQueryComponentType_OnlyMatchComponents", "Only Match Components"))
+						]
+						.ToolTipText(LOCTEXT("ConditionGroupQueryComponentType_OnlyMatchComponentsTooltip", "If checked, only components with the specified tag(s) will be matched. If unchecked, actors that contain components with the specified tags(s) will be matched."))
+					];
 			})
 	);
 
@@ -1960,6 +2116,19 @@ FText UMovieGraphConditionGroupQuery_ComponentType::GetRowText(TObjectPtr<UClass
 	return LOCTEXT("MovieGraphComponentTypeConditionGroupQuery_Invalid", "(invalid)");
 }
 #endif	// WITH_EDITOR
+
+void UMovieGraphConditionGroupQuery_ComponentType::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+
+	Ar.UsingCustomVersion(FMovieRenderPipelineCoreObjectVersion::GUID);
+
+	if (Ar.CustomVer(FMovieRenderPipelineCoreObjectVersion::GUID) < FMovieRenderPipelineCoreObjectVersion::OnlyMatchComponentsAdded)
+	{
+		// Default this to false if this query existed before OnlyMatchComponents was added
+		bOnlyMatchComponents = false;
+	}
+}
 
 void UMovieGraphConditionGroupQuery_EditorFolder::Evaluate(const TArray<AActor*>& InActorsToQuery, const UWorld* InWorld, TSet<AActor*>& OutMatchingActors) const
 {
@@ -2848,16 +3017,130 @@ FMovieGraphEvaluationResult FMovieGraphEvaluationResult::Union(const FMovieGraph
 
 FMovieGraphEvaluationResult FMovieGraphEvaluationResult::Intersect(const FMovieGraphEvaluationResult& InOther) const
 {
-	return FMovieGraphEvaluationResult(
-		MatchingActors.Intersect(InOther.MatchingActors),
-		MatchingComponents.Intersect(InOther.MatchingComponents));
+	FMovieGraphEvaluationResult Result;
+
+	// Actor AND Actor is simple: the actors just need to be the same
+	for (const TObjectPtr<AActor>& MatchingActor : MatchingActors)
+	{
+		if (MatchingActor && InOther.MatchingActors.Contains(MatchingActor))
+		{
+			Result.MatchingActors.Add(MatchingActor);
+		}
+	}
+
+	// Component AND Component is also simple: the components just need to be the same
+	for (const TObjectPtr<UActorComponent>& MatchingComponent : MatchingComponents)
+	{
+		if (MatchingComponent && InOther.MatchingComponents.Contains(MatchingComponent))
+		{
+			Result.MatchingComponents.Add(MatchingComponent);
+		}
+	}
+
+	// Actor AND Component is more complex: there's a match if the component is contained *within* an actor
+	auto FindMatchingComponents = [&Result](const TSet<TObjectPtr<UActorComponent>>& InComponents, const TSet<TObjectPtr<AActor>>& InActors)
+	{
+		for (const TObjectPtr<UActorComponent>& MatchingComponent : InComponents)
+		{
+			for (const TObjectPtr<AActor>& OtherActor : InActors)
+			{
+				if (MatchingComponent && OtherActor->GetComponents().Contains(MatchingComponent.Get()))
+				{
+					Result.MatchingComponents.Add(MatchingComponent);
+				}
+			}
+		}
+	};
+	FindMatchingComponents(MatchingComponents, InOther.MatchingActors);
+	FindMatchingComponents(InOther.MatchingComponents, MatchingActors);
+	
+	return Result;
 }
 
 FMovieGraphEvaluationResult FMovieGraphEvaluationResult::Difference(const FMovieGraphEvaluationResult& InOther) const
 {
-	return FMovieGraphEvaluationResult(
-		MatchingActors.Difference(InOther.MatchingActors),
-		MatchingComponents.Difference(InOther.MatchingComponents));
+	FMovieGraphEvaluationResult Result;
+
+	// Actor MINUS Actor is simple: the actor cannot be in the other result set
+	for (const TObjectPtr<AActor>& MatchingActor : MatchingActors)
+	{
+		if (MatchingActor && !InOther.MatchingActors.Contains(MatchingActor))
+		{
+			Result.MatchingActors.Add(MatchingActor);
+		}
+	}
+
+	// Component MINUS Component is also simple: the component cannot be in the other result set
+	for (const TObjectPtr<UActorComponent>& MatchingComponent : MatchingComponents)
+	{
+		if (MatchingComponent && !InOther.MatchingComponents.Contains(MatchingComponent))
+		{
+			Result.MatchingComponents.Add(MatchingComponent);
+		}
+	}
+
+	// Actor MINUS Component is more complex: an actor is "deconstructed" into all of its components, and component(s) are subtracted out
+	TArray<TObjectPtr<UActorComponent>, TInlineAllocator<24>> ActorComponents;
+	TArray<AActor*, TInlineAllocator<10>> DeconstructedActorsToRemove;
+	for (const TObjectPtr<AActor>& MatchingActor : Result.MatchingActors)
+	{
+		constexpr bool bIncludeFromChildActors = true;
+		MatchingActor->GetComponents(ActorComponents, bIncludeFromChildActors);
+		
+		for (const TObjectPtr<UActorComponent>& OtherComponent : InOther.MatchingComponents)
+		{
+			// If a matching actor's components contains one of the components to subtract, deconstruct the actor into its components and match all of
+			// its components except the component that is being subtracted out.
+			if (ActorComponents.Contains(OtherComponent.Get()))
+			{
+				// Deconstruct the actor if needed. We can't remove the actor from MatchingActors yet because we're iterating it, but we'll remove it
+				// after the loop finishes.
+				TObjectPtr<AActor> ComponentActor = OtherComponent->GetOwner();
+				if (!DeconstructedActorsToRemove.Contains(ComponentActor) && Result.MatchingActors.Contains(ComponentActor))
+				{
+					DeconstructedActorsToRemove.Add(ComponentActor.Get());
+					Result.MatchingComponents.Append(ActorComponents);
+				}
+				
+				// Remove the component to be subtracted out
+				Result.MatchingComponents.Remove(OtherComponent);
+			}
+
+			// Reuse the array
+			ActorComponents.Reset();
+		}
+	}
+
+	// Remove all of the deconstructed actors found above
+	for (AActor* ActorToRemove : DeconstructedActorsToRemove)
+	{
+		Result.MatchingActors.Remove(ActorToRemove);
+	}
+
+	// Component MINUS Actor is a little more straightforward: if a component is contained in the actor, remove the component
+	TArray<TObjectPtr<UActorComponent>, TInlineAllocator<24>> ComponentsToRemove;
+	for (const TObjectPtr<AActor>& OtherActor : InOther.MatchingActors)
+	{
+		constexpr bool bIncludeFromChildActors = true;
+		OtherActor->GetComponents(ActorComponents, bIncludeFromChildActors);
+		
+		for (const TObjectPtr<UActorComponent>& MatchingComponent : Result.MatchingComponents)
+		{
+			if (ActorComponents.Contains(MatchingComponent))
+			{
+				ComponentsToRemove.Add(MatchingComponent);
+				Result.MatchingActors.Remove(OtherActor);
+			}
+		}
+	}
+
+	// Remove all of the components found above
+	for (UActorComponent* ComponentToRemove : ComponentsToRemove)
+	{
+		Result.MatchingComponents.Remove(ComponentToRemove);
+	}
+
+	return Result;
 }
 
 template<typename T>
@@ -3023,7 +3306,20 @@ bool UMovieGraphConditionGroup::RemoveQuery(UMovieGraphConditionGroupQueryBase* 
 	Modify();
 #endif
 	
-	return Queries.RemoveSingle(InQuery) == 1;
+	const bool bRemoved = Queries.RemoveSingle(InQuery) == 1;
+
+	// Always make sure the first query is an "add"
+	if (!Queries.IsEmpty())
+	{
+		const TObjectPtr<UMovieGraphConditionGroupQueryBase> FirstQuery = Queries[0];
+		if (FirstQuery->GetOperationType() != EMovieGraphConditionGroupQueryOpType::Add)
+		{
+			FirstQuery->Modify();
+			FirstQuery->SetOperationType(EMovieGraphConditionGroupQueryOpType::Add);
+		}
+	}
+	
+	return bRemoved;
 }
 
 UMovieGraphConditionGroupQueryBase* UMovieGraphConditionGroup::DuplicateQuery(const int32 QueryIndex)
@@ -3172,7 +3468,20 @@ bool UMovieGraphCollection::RemoveConditionGroup(UMovieGraphConditionGroup* InCo
 	Modify();
 #endif
 	
-	return ConditionGroups.RemoveSingle(InConditionGroup) == 1;
+	const bool bRemoved = ConditionGroups.RemoveSingle(InConditionGroup) == 1;
+	
+	// Always make sure the first condition group is an "add"
+	if (!ConditionGroups.IsEmpty())
+	{
+		const TObjectPtr<UMovieGraphConditionGroup> FirstConditionGroup = ConditionGroups[0];
+		if (FirstConditionGroup->GetOperationType() != EMovieGraphConditionGroupOpType::Add)
+		{
+			FirstConditionGroup->Modify();
+			FirstConditionGroup->SetOperationType(EMovieGraphConditionGroupOpType::Add);
+		}
+	}
+	
+	return bRemoved;
 }
 
 bool UMovieGraphCollection::MoveConditionGroupToIndex(UMovieGraphConditionGroup* InConditionGroup, const int32 NewIndex)

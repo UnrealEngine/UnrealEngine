@@ -61,10 +61,10 @@ public:
 		SLATE_ATTRIBUTE(FText, DataTypePlural)
 
 		/**
-		 * Gets the text that should be shown in the summary row. By default, "DataType" and "DataTypePlural" will be used to auto-generate summary
-		 * row text. If this attribute is bound, those will be ignored, and this will be used instead.
+		 * Gets the widget that should be shown in the summary row. By default, "DataType" and "DataTypePlural" will be used to auto-generate the summary
+		 * row widget. If this attribute is bound, those will be ignored, and this will be used instead.
 		 */
-		SLATE_ATTRIBUTE(FText, CustomSummaryText);
+		SLATE_ATTRIBUTE(TSharedPtr<SWidget>, CustomSummaryWidget);
 
 		/** The selection mode the list should be put into. Defaults to Multi. */
 		SLATE_ATTRIBUTE(ESelectionMode::Type, SelectionMode)
@@ -103,7 +103,7 @@ public:
 		OnRefreshDataSourceRequested = InArgs._OnRefreshDataSourceRequested;
 		DataType = InArgs._DataType.Get();
 		DataTypePlural = InArgs._DataTypePlural.Get();
-		CustomSummaryText = InArgs._CustomSummaryText;
+		CustomSummaryWidget = InArgs._CustomSummaryWidget;
 		SelectionMode = InArgs._SelectionMode.Get();
 		OnGetRowIcon = InArgs._OnGetRowIcon;
 		OnGetRowText = InArgs._OnGetRowText;
@@ -124,6 +124,17 @@ public:
 			{
 				return OnDelete.IsBound();
 			}));
+
+		// The contents of the summary row is usually auto-generated to show the number of items in the data source, but it can optionally be
+		// completely custom if needed
+		const TSharedRef<SWidget> SummaryRowContents = CustomSummaryWidget.IsSet()
+			? CustomSummaryWidget.Get().ToSharedRef()
+			: SNew(STextBlock)
+				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+				.Text_Lambda([this]()
+				{
+					return FText::FromString(FString::Printf(TEXT("%i %s"), DataSource->Num(), DataSource->Num() == 1 ? *DataType.ToString() : *DataTypePlural.ToString()));
+				});
 
 		ChildSlot
 		.HAlign(HAlign_Fill)
@@ -152,19 +163,9 @@ public:
 				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
 				.VAlign(VAlign_Center)
 				.HAlign(HAlign_Fill)
-				.Padding(FMargin(14, 4))
+				.Padding(FMargin(14, 4, 7, 4))
 				[
-					SNew(STextBlock)
-					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-					.Text_Lambda([this]()
-					{
-						if (CustomSummaryText.IsSet())
-						{
-							return CustomSummaryText.Get();
-						}
-						
-						return FText::FromString(FString::Printf(TEXT("%i %s"), DataSource->Num(), DataSource->Num() == 1 ? *DataType.ToString() : *DataTypePlural.ToString()));
-					})
+					SummaryRowContents
 				]
 			]
 		];
@@ -351,7 +352,7 @@ private:
 	TSharedPtr<SHeaderRow> HeaderRow;
 	FText DataType;
 	FText DataTypePlural;
-	TAttribute<FText> CustomSummaryText;
+	TAttribute<TSharedPtr<SWidget>> CustomSummaryWidget;
 	TArray<ListType>* DataSource = nullptr;
 	ESelectionMode::Type SelectionMode = ESelectionMode::Multi;
 };
