@@ -6363,6 +6363,13 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 		{
 			ObjIterator->LoadConfig();
 		}
+
+		//Call UpdateResource on Textures when changing the ShaderPlatformPreview to update the CachePlatformData
+		UTexture* Texture = Cast<UTexture>(*ObjIterator);
+		if (Texture != nullptr)
+		{
+			Texture->UpdateResource();
+		}
 	}
 
 	constexpr bool bUpdateProgressDialog = true;
@@ -6479,6 +6486,13 @@ void UEditorEngine::ToggleFeatureLevelPreview()
 		if ((*ObjIterator) && ObjIterator->GetClass()->HasAnyClassFlags(CLASS_PerPlatformConfig))
 		{
 			ObjIterator->LoadConfig();
+		}
+
+		//Call UpdateResource on Textures when changing the ShaderPlatformPreview to update the CachePlatformData
+		UTexture* Texture = Cast<UTexture>(*ObjIterator);
+		if (Texture != nullptr)
+		{
+			Texture->UpdateResource();
 		}
 	}
 
