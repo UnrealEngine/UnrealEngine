@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "PakFile.h"
 #include "Async/MappedFileHandle.h"
 #include "HAL/FileManager.h"
 #include "HAL/FileManagerGeneric.h"
@@ -359,6 +360,15 @@ void FPakFile::LoadIndex(FArchive& Reader)
 			}
 		}
 	}
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	{
+		SCOPED_BOOT_TIMING("PakFile_PopulateDirectoryTree");
+		for (TMap<FString, FPakDirectory>::TIterator It(DirectoryIndex); It; ++It)
+		{
+			DirectoryTreeIndex.FindOrAdd(It.Key()) = &It.Value();
+		}
+	}
+#endif	// ENABLE_PAKFILE_USE_DIRECTORY_TREE
 }
 
 bool FPakFile::LoadIndexInternal(FArchive& Reader)
@@ -1619,7 +1629,7 @@ void FPakFile::FindPrunedFilesAtPath(const TCHAR* InPath, TArray<FString>& OutFi
 	bool bIncludeFiles, bool bIncludeDirectories, bool bRecursive) const
 {
 	auto ShouldVisit = [](FStringView Path) { return true; };
-	FindPrunedFilesAtPathInternal(InPath, ShouldVisit, OutFiles, bIncludeFiles, bIncludeDirectories, bRecursive);
+	FindPrunedFilesAtPathInternal(InPath, OutFiles, FVisitFilter(ShouldVisit, bIncludeFiles, bIncludeDirectories, bRecursive));
 }
 
 

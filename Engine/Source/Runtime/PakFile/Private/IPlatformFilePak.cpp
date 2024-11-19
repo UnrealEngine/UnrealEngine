@@ -46,6 +46,7 @@
 #include "String/RemoveFrom.h"
 #include "Algo/AnyOf.h"
 
+#include "PakFile.h"
 #include "PakFile.inl"
 #include "PakIntervalTree.inl"
 
@@ -207,6 +208,23 @@ static FAutoConsoleCommand CVar_TestRegisterEncryptionKey(
 	TEXT("Test dynamic encryption key registration. params: <guid> <base64key>"),
 	FConsoleCommandWithArgsDelegate::CreateStatic(TestRegisterEncryptionKey));
 #endif
+
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+#if !UE_BUILD_SHIPPING
+bool GPak_ValidateDirectoryTreeSearchConsistency = false;
+static FAutoConsoleVariableRef CVar_ValidateDirectoryTreeSearchConsistency(
+	TEXT("pak.ValidateDirectoryTreeSearchConsistency"),
+	GPak_ValidateDirectoryTreeSearchConsistency,
+	TEXT("Validate consistency of directory tree index search by comparing results with directory index search"));
+#endif
+
+bool GPak_UseDirectoryTreeForPakSearch = true;
+static FAutoConsoleVariableRef CVar_UseDirectoryTreeForPakSearch(
+	TEXT("pak.UseDirectoryTreeForPakSearch"),
+	GPak_UseDirectoryTreeForPakSearch,
+	TEXT("Enable use of directory tree when finding files"));
+#endif
+
 
 TPakChunkHash ComputePakChunkHash(const void* InData, int64 InDataSizeInBytes)
 {
@@ -4939,8 +4957,7 @@ void FPakPlatformFile::FindFilesInternal(TArray<FString>& FoundFiles,
 		for (int32 PakIndex = 0; PakIndex < Paks.Num(); PakIndex++)
 		{
 			FPakFile& PakFile = *Paks[PakIndex].PakFile;
-			PakFile.FindPrunedFilesAtPathInternal(*StandardDirectory, ShouldVisit, FilesInPak,
-				bIncludeFiles, bIncludeFolders, bRecursive);
+			PakFile.FindPrunedFilesAtPathInternal(*StandardDirectory, FilesInPak, FPakFile::FVisitFilter(ShouldVisit, bIncludeFiles, bIncludeFolders, bRecursive));
 		}
 
 		for (const FString& Filename : FilesInPak)
@@ -5131,8 +5148,7 @@ bool FPakPlatformFile::IterateDirectoryInPakFiles(const TCHAR* Directory,
 		const bool bIncludeFolders = true;
 
 		FilesVisitedInThisPak.Reset();
-		PakFile.FindPrunedFilesAtPathInternal(*StandardDirectory, ShouldVisit, FilesVisitedInThisPak,
-			bIncludeFiles, bIncludeFolders, bRecursive);
+		PakFile.FindPrunedFilesAtPathInternal(*StandardDirectory, FilesVisitedInThisPak, FPakFile::FVisitFilter(ShouldVisit, bIncludeFiles, bIncludeFolders, bRecursive));
 		for (TSet<FString>::TConstIterator SetIt(FilesVisitedInThisPak); SetIt && Result; ++SetIt)
 		{
 			const FString& Filename = *SetIt;
@@ -5780,6 +5796,16 @@ void FPakPlatformFile::OptimizeMemoryUsageForMountedPaks()
 				PakFile->PrunedDirectoryIndex.Empty();
 				PakFile->bHasFullDirectoryIndex = false;
 				PakFile->bWillPruneDirectoryIndex = false;
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+				{
+					SCOPED_BOOT_TIMING("PakFile_ReinitializePruneDirectoryTree");
+					PakFile->DirectoryTreeIndex.Empty();
+					for (TMap<FString, FPakDirectory>::TIterator It(PakFile->DirectoryIndex); It; ++It)
+					{
+						PakFile->DirectoryTreeIndex.FindOrAdd(It.Key()) = &It.Value();
+					}
+				}
+#endif
 			}
 		}
 	}
@@ -5789,6 +5815,7 @@ void FPakPlatformFile::OptimizeMemoryUsageForMountedPaks()
 	uint64 DirectoryHashSize = 0;
 	uint64 PathHashSize = 0;
 	uint64 EntriesSize = 0;
+	uint64 DirTreeIndexSize = 0;
 
 	for (auto& Pak : Paks)
 	{
@@ -5805,8 +5832,11 @@ void FPakPlatformFile::OptimizeMemoryUsageForMountedPaks()
 		PathHashSize += PakFile->PathHashIndex.GetAllocatedSize();
 		EntriesSize += PakFile->EncodedPakEntries.GetAllocatedSize();
 		EntriesSize += PakFile->Files.GetAllocatedSize();
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+		DirTreeIndexSize += PakFile->DirectoryTreeIndex.GetAllocatedSize();
+#endif
 	}
-	UE_LOG(LogPakFile, Log, TEXT("AllPaks IndexSizes: DirectoryHashSize=%d, PathHashSize=%d, EntriesSize=%d, TotalSize=%d"), DirectoryHashSize, PathHashSize, EntriesSize, DirectoryHashSize + PathHashSize + EntriesSize);
+	UE_LOG(LogPakFile, Log, TEXT("AllPaks IndexSizes: DirectoryHashSize=%llu, PathHashSize=%llu, EntriesSize=%llu, DirTreeIndexSize=%llu, TotalSize=%llu"), DirectoryHashSize, PathHashSize, EntriesSize, DirTreeIndexSize, DirectoryHashSize + PathHashSize + EntriesSize + DirTreeIndexSize);
 #endif
 }
 

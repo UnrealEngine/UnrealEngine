@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/DirectoryTree.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "Containers/SparseArray.h"
@@ -48,6 +49,10 @@
 #include "Trace/Detail/Channel.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
+
+#ifndef ENABLE_PAKFILE_USE_DIRECTORY_TREE
+#define ENABLE_PAKFILE_USE_DIRECTORY_TREE 0
+#endif
 
 class FChunkCacheWorker;
 class FFileIoStore;
@@ -795,6 +800,18 @@ private:
 	TArray<FPakEntry> Files;
 	/** Pak Index organized as a map of directories to support searches by path.  This Index is pruned at runtime of all FileNames and Paths that are not allowed by DirectoryIndexKeepFiles */
 	FDirectoryIndex DirectoryIndex;
+
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	typedef TDirectoryTree<FPakDirectory*> FDirectoryTreeIndex;
+#else
+	struct FNullDirectoryTreeIndex
+	{
+	};
+	typedef FNullDirectoryTreeIndex FDirectoryTreeIndex;
+#endif
+
+	FDirectoryTreeIndex DirectoryTreeIndex;
+
 #if ENABLE_PAKFILE_RUNTIME_PRUNING
 	/** Temporary-lifetime copy of the Pruned DirectoryIndex; all Pruned files have been removed form this copy.  This copy is used for validation that no queries are missing during runtime, and will be swapped into the DirectoryIndex when Pak Mounting is complete */
 	FDirectoryIndex PrunedDirectoryIndex;
@@ -1660,9 +1677,18 @@ private:
 	/* Manually add a file to a pak file */
 	PAKFILE_API void AddSpecialFile(const FPakEntry& Entry, const FString& Filename);
 
+	template <typename ShouldVisitFunc>
+	struct FVisitFilter
+	{
+		FVisitFilter(const ShouldVisitFunc& InShouldVisit, bool bInIncludeFiles, bool bInIncludeDirectories, bool bInRecursive);
+		const ShouldVisitFunc& ShouldVisit;
+		bool bIncludeFiles = true;
+		bool bIncludeDirectories = false;
+		bool bRecursive = false;
+	};
+
 	template <typename ShouldVisitFunc, class ContainerType>
-	void FindPrunedFilesAtPathInternal(const TCHAR* InPath, const ShouldVisitFunc& ShouldVisit, ContainerType& OutFiles,
-		bool bIncludeFiles = true, bool bIncludeDirectories = false, bool bRecursive = false) const;
+	void FindPrunedFilesAtPathInternal(const TCHAR* InPath, ContainerType& OutFiles, const FVisitFilter<ShouldVisitFunc>& VisitFilter) const;
 
 	/**
 	 * Search the given FDirectoryIndex for all files under the given Directory.  Helper for FindFilesAtPath, called separately on the DirectoryIndex or Pruned DirectoryIndex. Does not use
@@ -1670,9 +1696,27 @@ private:
 	 * Returned paths are full paths (include the mount point)
 	 */
 	template <typename ShouldVisitFunc, class ContainerType>
-	void FindFilesAtPathInIndex(const FDirectoryIndex& TargetIndex, ContainerType& OutFiles, const FString& Directory,
-		const ShouldVisitFunc& ShouldVisit, bool bIncludeFiles = true, bool bIncludeDirectories = false,
-		bool bRecursive = false) const;
+	void FindFilesAtPathInIndex(const FDirectoryIndex& TargetIndex, const FDirectoryTreeIndex& TargetTreeIndex, ContainerType& OutFiles, const FString& Directory, 
+		const FVisitFilter<ShouldVisitFunc>& VisitFilter) const;
+
+#if ENABLE_PAKFILE_USE_DIRECTORY_TREE
+	template <typename ShouldVisitFunc, class ContainerType>
+	void FindFilesAtPathInTreeIndexInternal(const FString& Path, const FDirectoryTreeIndex& TargetTreeIndex, ContainerType& OutFiles, TArray<FString>& OutDirectories,
+		const FString& Directory, const FVisitFilter<ShouldVisitFunc>& VisitFilter) const;
+
+#if !UE_BUILD_SHIPPING
+	template <class ContainerType>
+	bool ValidateDirectoryTreeSearchConsistency(const ContainerType& FilesTree, const TArray<FString>& DirectoriesInPakTree, const ContainerType& FilesIndexed, const TArray<FString>& DirectoriesInPakIndexed) const;
+#endif	// UE_BUILD_SHIPPING
+#endif	// ENABLE_PAKFILE_USE_DIRECTORY_TREE
+
+	template <typename ShouldVisitFunc, class ContainerType>
+	void FindFilesAtPathInIndexInternal(const FStringView& Path, const FDirectoryIndex& TargetIndex, ContainerType& OutFiles, TArray<FString>& OutDirectories,
+		const FString& Directory, const FVisitFilter<ShouldVisitFunc>& VisitFilter) const;
+
+	template <typename ShouldVisitFunc, class ContainerType>
+	static void FindFilesAtPathInPakDirectoryInternal(const FString& MountPoint, const FString& Path, const FPakDirectory& PakDirectory, ContainerType& OutFiles, TArray<FString>& OutDirectoriesInPak,
+		const FString& Directory, const FVisitFilter<ShouldVisitFunc>& VisitFilter);
 
 	/** Converts the path to a RelativePathFromMount and normalizes it to the expected format for Pak Directories.  Returns false if Path is not under the MountDir and hence can not be in this PakFile. */
 	PAKFILE_API bool NormalizeDirectoryQuery(const TCHAR* InPath, FString& OutRelativePathFromMount) const;
