@@ -138,6 +138,11 @@ namespace UnrealToolbox
 
 		private void WaitForEvents()
 		{
+			if (!OperatingSystem.IsWindows())
+			{
+				return; // Named global events are not currently supported on other platforms
+			}
+
 			using EventWaitHandle closeEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.CloseEventName);
 			using EventWaitHandle refreshEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.RefreshEventName);
 			using EventWaitHandle settingsEvent = new EventWaitHandle(false, EventResetMode.AutoReset, Program.SettingsEventName);

@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Runtime.Versioning;
 using Avalonia;
 using Avalonia.Controls;
 using EpicGames.Core;
@@ -45,24 +46,24 @@ namespace UnrealToolbox
 
 		static int RealMain(string[] args)
 		{
-			using EventWaitHandle closeEvent = new EventWaitHandle(false, EventResetMode.AutoReset, CloseEventName);
+			using EventWaitHandle? closeEvent = CreateNamedEvent(CloseEventName);
 			if (args.Any(x => x.Equals("-Close", StringComparison.OrdinalIgnoreCase)))
 			{
-				closeEvent.Set();
+				closeEvent?.Set();
 				return 0;
 			}
 
-			using EventWaitHandle refreshEvent = new EventWaitHandle(false, EventResetMode.AutoReset, RefreshEventName);
+			using EventWaitHandle? refreshEvent = CreateNamedEvent(RefreshEventName);
 			if (args.Any(x => x.Equals("-Refresh", StringComparison.OrdinalIgnoreCase)))
 			{
-				refreshEvent.Set();
+				refreshEvent?.Set();
 				return 0;
 			}
 
-			using EventWaitHandle settingsEvent = new EventWaitHandle(false, EventResetMode.AutoReset, SettingsEventName);
+			using EventWaitHandle? settingsEvent = CreateNamedEvent(SettingsEventName);
 			if (!args.Any(x => x.Equals("-Quiet", StringComparison.OrdinalIgnoreCase)))
 			{
-				settingsEvent.Set();
+				settingsEvent?.Set();
 			}
 
 			using EventWaitHandle commandEvent = new EventWaitHandle(false, EventResetMode.AutoReset, CommandEventName);
@@ -118,6 +119,18 @@ namespace UnrealToolbox
 			else
 			{
 				return DirectoryReference.Combine(appDataDir, "Epic Games", "Unreal Toolbox");
+			}
+		}
+
+		static EventWaitHandle? CreateNamedEvent(string name)
+		{
+			if (OperatingSystem.IsWindows())
+			{
+				return new EventWaitHandle(false, EventResetMode.AutoReset, RefreshEventName);
+			}
+			else
+			{
+				return null; // Need to figure out a way of replicating this functionality on MacOS/Linux.
 			}
 		}
 	}
