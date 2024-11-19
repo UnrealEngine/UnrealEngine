@@ -6,7 +6,7 @@
 #include "Chaos/ChaosSolverActor.h"
 #include "GeometryCollection/GeometryCollectionDamagePropagationData.h"
 #include "GeometryCollection/GeometryCollectionSimulationTypes.h"
-#include "Dataflow/DataflowContent.h"
+#include "Dataflow/DataflowInstance.h"
 #include "GeometryCollection/ManagedArray.h"
 #include "InstanceUniformShaderParameters.h"
 #include "Interfaces/Interface_AssetUserData.h"
@@ -358,7 +358,11 @@ struct FGeometryCollectionRenderResourceSizeInfo
 *
 */
 UCLASS(BlueprintType, customconstructor, MinimalAPI)
-class UGeometryCollection : public UObject, public IInterface_AssetUserData, public IDataflowContentOwner
+class UGeometryCollection : 
+	public UObject, 
+	public IInterface_AssetUserData, 
+	public IDataflowContentOwner,
+	public IDataflowInstanceInterface
 {
 	GENERATED_UCLASS_BODY()
 
@@ -827,15 +831,22 @@ public:
 	//
 	// Dataflow
 	//
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dataflow")
+	UPROPERTY(BlueprintReadWrite, Category = "Dataflow")
 	TObjectPtr<UDataflow> DataflowAsset;
 
-	UPROPERTY(EditAnywhere, Category = "Dataflow")
+	UPROPERTY()
 	FString DataflowTerminal = "GeometryCollectionTerminal";
 
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dataflow", DisplayName = "DataFlow Overrides")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Dataflow", DisplayName = "DataFlow Overrides", meta = (DisplayAfter = "DataflowInstance"))
 	TMap<FString, FString> Overrides;
 
+	UPROPERTY(EditAnywhere, Category = "Dataflow")
+	FDataflowInstance DataflowInstance;
+
+	//~ Begin IDataflowGeneratedAssetInterface
+	virtual const FDataflowInstance& GetDataflowInstance() const { return DataflowInstance; };
+	//~ End IDataflowGeneratedAssetInterface
+	
 	//~ Begin IDataflowContentOwner interface
 	virtual TObjectPtr<UDataflowBaseContent> CreateDataflowContent() override;
 	virtual void WriteDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) const override;
@@ -928,4 +939,7 @@ private:
 	FRenderCommandFence RenderResourceReleaseFence;
 
 	float GetMassOrDensityInternal(bool& bOutIsDensity, bool bCached) const;
+
+	void MigrateDeprecatedRootProxyData();
+	void MigrateDeprecatedDataflowData();
 };

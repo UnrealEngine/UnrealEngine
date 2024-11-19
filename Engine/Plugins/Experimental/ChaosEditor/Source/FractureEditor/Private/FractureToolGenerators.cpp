@@ -904,7 +904,7 @@ AGeometryCollectionActor* UFractureToolGenerateAsset::ConvertActorsToGeometryCol
 
 	if (Dataflow)
 	{
-		FracturedGeometryCollection->DataflowAsset = Dataflow;
+		FracturedGeometryCollection->DataflowInstance.SetDataflowAsset(Dataflow);
 	}
 
 	AddSingleRootNodeIfRequired(FracturedGeometryCollection);

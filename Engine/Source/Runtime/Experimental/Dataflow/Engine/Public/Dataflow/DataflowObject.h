@@ -15,6 +15,8 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
 
+#include "StructUtils/PropertyBag.h"
+
 #include "DataflowObject.generated.h"
 
 class FArchive;
@@ -26,7 +28,7 @@ namespace UE::Dataflow { class FGraph; }
 
 
 /**
-*	FFleshAssetEdit
+*	FDataflowAssetEdit
 *     Structured RestCollection access where the scope
 *     of the object controls serialization back into the
 *     dynamic collection
@@ -113,6 +115,10 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Evaluation",meta=(EditConditionHides))
 	EDataflowType Type = EDataflowType::Construction;
+
+	// keep hidden for now until we have a proper UI for it 
+	UPROPERTY()
+	FInstancedPropertyBag Variables;
 
 public:
 	/** UObject Interface */

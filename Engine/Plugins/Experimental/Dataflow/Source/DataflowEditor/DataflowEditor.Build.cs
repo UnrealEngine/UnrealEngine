@@ -68,7 +68,8 @@ namespace UnrealBuildTool.Rules
 					"EditorWidgets",
 					"KismetWidgets",      // SScrubControlPanel
 					"AnimGraph", 
-					"ChaosCaching" // UAnimSingleNodeInstance
+					"ChaosCaching", // UAnimSingleNodeInstance
+					"StructUtilsEditor"
 				}
 			);
 		}

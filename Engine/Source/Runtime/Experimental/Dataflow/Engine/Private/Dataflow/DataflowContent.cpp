@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowContent.h"
+#include "Dataflow/DataflowInstance.h"
 #include "Dataflow/DataflowObjectInterface.h"
 #include "Dataflow/DataflowObject.h"
 #include "Animation/AnimSingleNodeInstance.h"
@@ -159,18 +160,6 @@ namespace UE::DataflowContextHelpers
 		return true;
 	}
 
-	UDataflow* GetDataflowAssetFrom(UObject* InObject)
-	{
-		if (UClass* Class = InObject->GetClass())
-		{
-			if (FProperty* Property = Class->FindPropertyByName(FName("DataflowAsset")))
-			{
-				return *Property->ContainerPtrToValuePtr<UDataflow*>(InObject);
-			}
-		}
-		return nullptr;
-	}
-
 	/*
 	* CreateNewDataflowContent
 	*
@@ -182,7 +171,7 @@ namespace UE::DataflowContextHelpers
 		bool bNeedsNewAsset = true;
 		TObjectPtr<UObject> Asset = nullptr;
 
-		UDataflow* DataflowAsset = GetDataflowAssetFrom(ContentOwner);
+		UDataflow* DataflowAsset = UE::Dataflow::InstanceUtils::GetDataflowAssetFromObject(ContentOwner);
 		if (bDataflowEnableContextCaching)
 		{
 			UClass* DataflowClass = T::StaticClass();

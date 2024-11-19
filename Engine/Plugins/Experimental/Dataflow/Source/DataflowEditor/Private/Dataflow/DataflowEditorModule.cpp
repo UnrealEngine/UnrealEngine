@@ -16,6 +16,7 @@
 #include "Dataflow/DataflowToolRegistry.h"
 #include "DataflowEditorTools/DataflowEditorWeightMapPaintTool.h"
 #include "Dataflow/DataflowCollectionAddScalarVertexPropertyNode.h"
+#include "Dataflow/DataflowInstanceDetails.h"
 
 #include "PropertyEditorModule.h"
 #include "EditorModeRegistry.h"
@@ -78,6 +79,7 @@ void FDataflowEditorModule::StartupModule()
 	{
 		PropertyModule->RegisterCustomPropertyTypeLayout(ScalarVertexPropertyGroupName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::Dataflow::FScalarVertexPropertyGroupCustomization::MakeInstance));
 		PropertyModule->RegisterCustomPropertyTypeLayout(DataflowFunctionPropertyName, FOnGetPropertyTypeCustomizationInstance::CreateStatic(&UE::Dataflow::FFunctionPropertyCustomization::MakeInstance));
+		PropertyModule->RegisterCustomPropertyTypeLayout("DataflowInstance", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FDataflowInstanceDetails::MakeInstance));
 	}
 
 	UE::Dataflow::RenderingCallbacks();

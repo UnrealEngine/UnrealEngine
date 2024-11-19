@@ -7,6 +7,7 @@
 #include "Dataflow/DataflowContent.h"
 #include "Dataflow/DataflowEditorToolkit.h"
 #include "Dataflow/DataflowEdNode.h"
+#include "Dataflow/DataflowInstance.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowRenderingFactory.h"
 #include "DynamicMesh/MeshNormals.h"
@@ -31,24 +32,12 @@ namespace UE::Dataflow::Private
 	
 	bool HasDataflowAsset(UObject* InObject)
 	{
-		if (UClass* Class = InObject->GetClass())
-		{
-			return Class->FindPropertyByName(FName("DataflowAsset")) &&
-				   Class->FindPropertyByName(FName("DataflowTerminal"));
-		}
-		return false;
+		return UE::Dataflow::InstanceUtils::HasValidDataflowAsset(InObject);
 	}
 	
 	UDataflow* GetDataflowAssetFrom(UObject* InObject)
 	{
-		if (UClass* Class = InObject->GetClass())
-		{
-			if (FProperty* Property = Class->FindPropertyByName(FName("DataflowAsset")))
-			{
-				return *Property->ContainerPtrToValuePtr<UDataflow*>(InObject);
-			}
-		}
-		return nullptr;
+		return UE::Dataflow::InstanceUtils::GetDataflowAssetFromObject(InObject);
 	}
 
 	USkeletalMesh* GetSkeletalMeshFrom(UObject* InObject)
@@ -89,14 +78,7 @@ namespace UE::Dataflow::Private
 
 	FString GetDataflowTerminalFrom(UObject* InObject)
 	{
-		if (UClass* Class = InObject->GetClass())
-		{
-			if (FProperty* Property = Class->FindPropertyByName(FName("DataflowTerminal")))
-			{
-				return *Property->ContainerPtrToValuePtr<FString>(InObject);
-			}
-		}
-		return FString();
+		return UE::Dataflow::InstanceUtils::GetTerminalNodeNameFromObject(InObject).ToString();
 	}
 };
 

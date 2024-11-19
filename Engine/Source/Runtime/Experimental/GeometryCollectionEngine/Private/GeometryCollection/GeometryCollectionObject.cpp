@@ -93,6 +93,7 @@ namespace GeometryCollectionCookStats
 #endif
 
 static constexpr float DefaultMaxSizeValue = 99999.9;
+static const FName GeometryCollectionDataflowTerminalNodeName("GeometryCollectionTerminal");
 
 UGeometryCollection::UGeometryCollection(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -137,6 +138,7 @@ UGeometryCollection::UGeometryCollection(const FObjectInitializer& ObjectInitial
 	, bSlowMovingAsSleeping(true)
 	, SlowMovingVelocityThreshold(1)
 	, EnableRemovePiecesOnFracture_DEPRECATED(false)
+	, DataflowInstance(this)
 	, GeometryCollection(new FGeometryCollection())
 {
 	PersistentGuid = FGuid::NewGuid();
@@ -150,6 +152,9 @@ UGeometryCollection::UGeometryCollection(const FObjectInitializer& ObjectInitial
 
 	// make sure we have at least one size specific entry
 	SizeSpecificData.AddDefaulted();
+
+	// set the default name for the terminal node 
+	DataflowInstance.SetDataflowTerminal(GeometryCollectionDataflowTerminalNodeName);
 }
 
 FGeometryCollectionLevelSetData::FGeometryCollectionLevelSetData()
@@ -951,6 +956,8 @@ void UGeometryCollection::Serialize(FArchive& Ar)
 	TSharedPtr<FGeometryCollection, ESPMode::ThreadSafe> ArchiveGeometryCollection = GeometryCollection;
 
 	TObjectPtr<UDataflow> StrippedDataflowAsset = nullptr;
+	FDataflowInstance StrippedDataflowInstance;
+	bool bStrippedDataflowData = false;
 
 	bool bIsCookedOrCooking = Ar.IsCooking();
 	if ((bIsCookedOrCooking && Ar.IsSaving()) || (Ar.IsCountingMemory() && Ar.IsFilterEditorOnly()))
@@ -986,6 +993,9 @@ void UGeometryCollection::Serialize(FArchive& Ar)
 		// The dataflow asset is only needed for the editor, so we just remove it when cooking 
 		StrippedDataflowAsset = DataflowAsset;
 		DataflowAsset = nullptr;
+		StrippedDataflowInstance = DataflowInstance;
+		DataflowInstance = FDataflowInstance();
+		bStrippedDataflowData = true;
 #endif
 	}
 
@@ -1029,9 +1039,10 @@ void UGeometryCollection::Serialize(FArchive& Ar)
 	}
 
 	// Important : this needs to remain after the call to Super::Serialize
-	if (StrippedDataflowAsset)
+	if (bStrippedDataflowData)
 	{
 		DataflowAsset = StrippedDataflowAsset;
+		DataflowInstance = StrippedDataflowInstance;
 	}
 
 	if ((Ar.IsLoading() || Ar.IsSaving()) && !SizeSpecificData.Num())
@@ -1997,6 +2008,13 @@ void UGeometryCollection::PostLoad()
 	}
 #endif
 
+	// migrate deprecated data if necessary 
+	MigrateDeprecatedRootProxyData();
+	MigrateDeprecatedDataflowData();
+}
+
+void UGeometryCollection::MigrateDeprecatedRootProxyData()
+{
 #if WITH_EDITORONLY_DATA
 	if (!RootProxy_DEPRECATED.IsNull())
 	{
@@ -2021,6 +2039,37 @@ void UGeometryCollection::PostLoad()
 	}
 #endif
 }
+
+void UGeometryCollection::MigrateDeprecatedDataflowData()
+{
+#if WITH_EDITORONLY_DATA
+	if (DataflowAsset != nullptr)
+	{
+		DataflowInstance.SetDataflowAsset(DataflowAsset);
+		DataflowInstance.SetDataflowTerminal(FName(DataflowTerminal));
+
+		DataflowAsset = nullptr;
+		DataflowTerminal.Empty();
+
+		// todo(ccaillaud) do not migrate the overrides until we have a solid plan to make sure they won't sync and risk of loosing them 
+	
+		//FInstancedPropertyBag& Variables = DataflowInstance.GetMutableVariables();
+		//// convert all override to be string variables 
+		//for (const TPair<FString, FString>& Pair : Overrides)
+		//{
+		//	const FName VariableName = FName(Pair.Key);
+		//	const FString& VariableValue = Pair.Value;
+
+		//	Variables.AddProperty(VariableName, EPropertyBagPropertyType::String);
+		//	Variables.SetValueString(VariableName, VariableValue);
+		//}
+		// clear all the deprecated values
+
+		// Overrides.Empty();
+	}
+#endif
+}
+
 
 void UGeometryCollection::BeginDestroy()
 {
@@ -2132,8 +2181,8 @@ void UGeometryCollection::WriteDataflowContent(const TObjectPtr<UDataflowBaseCon
 {
 	if(const TObjectPtr<UDataflowBaseContent> BaseContent = Cast<UDataflowBaseContent>(DataflowContent))
 	{
-		BaseContent->SetDataflowAsset(DataflowAsset);
-		BaseContent->SetDataflowTerminal(DataflowTerminal);
+		BaseContent->SetDataflowAsset(DataflowInstance.GetDataflowAsset());
+		BaseContent->SetDataflowTerminal(DataflowInstance.GetDataflowTerminal().ToString());
 	}
 }
 

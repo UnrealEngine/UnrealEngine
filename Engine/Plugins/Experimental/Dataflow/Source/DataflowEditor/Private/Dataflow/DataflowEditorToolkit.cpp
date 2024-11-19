@@ -26,6 +26,7 @@
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowNodeDetailExtension.h"
 #include "Dataflow/DataflowObject.h"
+#include "Dataflow/DataflowInstance.h"
 #include "Dataflow/DataflowObjectInterface.h"
 #include "Dataflow/DataflowEditorPreviewSceneBase.h"
 #include "Dataflow/DataflowRenderingFactory.h"
@@ -343,57 +344,22 @@ void FDataflowEditorToolkit::NotifyPreChange(FEditPropertyChain* PropertyAboutTo
 
 bool FDataflowEditorToolkit::CanOpenDataflowEditor(UObject* ObjectToEdit)
 {
-	if (const UClass* Class = ObjectToEdit->GetClass())
-	{
-		return (Class->FindPropertyByName(FName("DataflowAsset")) != nullptr) ;
-	}
-	return false;
+	return UE::Dataflow::InstanceUtils::HasValidDataflowAsset(ObjectToEdit);
 }
 
 bool FDataflowEditorToolkit::HasDataflowAsset(UObject* ObjectToEdit)
 {
-	if (const UClass* Class = ObjectToEdit->GetClass())
-	{
-		if (FProperty* Property = Class->FindPropertyByName(FName("DataflowAsset")))
-		{
-			return *Property->ContainerPtrToValuePtr<UDataflow*>(ObjectToEdit) != nullptr;
-		}
-	}
-	return false;
+	return (GetDataflowAsset(ObjectToEdit) != nullptr);
 }
 
 UDataflow* FDataflowEditorToolkit::GetDataflowAsset(UObject* ObjectToEdit)
 {
-	UDataflow* DataflowObject = Cast<UDataflow>(ObjectToEdit);
-
-	if (!DataflowObject)
-	{
-		if (const UClass* Class = ObjectToEdit->GetClass())
-		{
-			if (FProperty* Property = Class->FindPropertyByName(FName("DataflowAsset")))
-			{
-				DataflowObject = *Property->ContainerPtrToValuePtr<UDataflow*>(ObjectToEdit);
-			}
-		}
-	}
-	return DataflowObject;
+	return UE::Dataflow::InstanceUtils::GetDataflowAssetFromObject(ObjectToEdit);
 }
 
 const UDataflow* FDataflowEditorToolkit::GetDataflowAsset(const UObject* ObjectToEdit)
 {
-	const UDataflow* DataflowObject = Cast<UDataflow>(ObjectToEdit);
-
-	if (!DataflowObject)
-	{
-		if (const UClass* Class = ObjectToEdit->GetClass())
-		{
-			if (const FProperty* Property = Class->FindPropertyByName(FName("DataflowAsset")))
-			{
-				DataflowObject = *Property->ContainerPtrToValuePtr<const UDataflow*>(ObjectToEdit);
-			}
-		}
-	}
-	return DataflowObject;
+	return UE::Dataflow::InstanceUtils::GetDataflowAssetFromObject(ObjectToEdit);
 }
 
 //~ Begin FBaseCharacterFXEditorToolkit overrides

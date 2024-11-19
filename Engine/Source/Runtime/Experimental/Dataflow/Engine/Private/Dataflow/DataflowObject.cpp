@@ -82,7 +82,7 @@ void UDataflow::AddReferencedObjects(UObject* InThis, FReferenceCollector& Colle
 
 void UDataflow::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
-	UObject::PostEditChangeProperty(PropertyChangedEvent);
+	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
 
 #endif
@@ -236,6 +236,7 @@ bool UDataflow::CanEditChange(const FProperty* InProperty) const
 
 	return true;
 }
+
 #endif
 
 #undef LOCTEXT_NAMESPACE
