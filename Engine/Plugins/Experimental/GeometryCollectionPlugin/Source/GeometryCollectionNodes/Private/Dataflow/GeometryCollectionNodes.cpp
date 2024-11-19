@@ -76,6 +76,8 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAddCustomCollectionAttributeDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetNumElementsInCollectionGroupDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetCollectionAttributeDataTypedDataflowNode);
+		// Commented out until AnyType outputs can properly change types
+//		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetCollectionAttributeDataTypedDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSetCollectionAttributeDataTypedDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMultiplyTransformDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FInvertTransformDataflowNode);
@@ -87,6 +89,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FVisualizeTetrahedronsDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FPointsToCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCollectionToPointsDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSpheresToPointsDataflowNode);
 
 		// GeometryCollection
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY("GeometryCollection", FLinearColor(0.55f, 0.45f, 1.0f), CDefaultNodeBodyTintColor);
@@ -917,7 +920,6 @@ void FGetNumElementsInCollectionGroupDataflowNode::Evaluate(UE::Dataflow::FConte
 	}
 }
 
-
 void FGetCollectionAttributeDataTypedDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
 {
 	if (Out->IsA<TArray<bool>>(&BoolAttributeData) ||
@@ -929,7 +931,7 @@ void FGetCollectionAttributeDataTypedDataflowNode::Evaluate(UE::Dataflow::FConte
 		Out->IsA<TArray<FVector3d>>(&Vector3dAttributeData))
 	{
 		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
-		
+
 		FName InputGroupName;
 		if (GroupName != EStandardGroupNameEnum::Dataflow_EStandardGroupNameEnum_Custom)
 		{
@@ -1016,6 +1018,134 @@ void FGetCollectionAttributeDataTypedDataflowNode::Evaluate(UE::Dataflow::FConte
 						if (const TManagedArray<FLinearColor>* AttributeArr = InCollection.FindAttribute<FLinearColor>(AttributeNameVal, GroupNameVal))
 						{
 							SetValue(Context, AttributeArr->GetConstArray(), &LinearColorAttributeData);
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+void FGetCollectionAttributeDataTypedDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection))
+	{
+		SafeForwardInput(Context, &Collection, &Collection);
+	}
+	else if (Out->IsA(&BoolAttributeData) ||
+		Out->IsA(&NumericArray) ||
+		Out->IsA(&VectorArray) ||
+		Out->IsA(&StringArray))
+	{
+		const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+		
+		FName InputGroupName;
+		if (GroupName != EStandardGroupNameEnum::Dataflow_EStandardGroupNameEnum_Custom)
+		{
+			InputGroupName = GetGroupName(GroupName);
+		}
+		else
+		{
+			InputGroupName = FName(*CustomGroupName);
+		}
+
+		SetValue(Context, TArray<bool>(), &BoolAttributeData);
+		SetValue(Context, TArray<double>(), &NumericArray);
+		SetValue(Context, TArray<FVector4>(), &VectorArray);
+		SetValue(Context, TArray<FString>(), &StringArray);
+
+		FCollectionAttributeKey DefaultAttributeKey(AttrName, InputGroupName.ToString());
+		FCollectionAttributeKey AttributeKeyVal = GetValue(Context, &AttributeKey, DefaultAttributeKey);
+		FName GroupNameVal = FName(AttributeKeyVal.Group);
+		FName AttributeNameVal = FName(AttributeKeyVal.Attribute);
+
+		if (GroupNameVal.GetStringLength() > 0 && AttributeNameVal.GetStringLength() > 0)
+		{
+			if (InCollection.HasGroup(GroupNameVal))
+			{
+				if (InCollection.HasAttribute(AttributeNameVal, GroupNameVal))
+				{
+					FString TypeStr = GetArrayTypeString(InCollection.GetAttributeType(AttributeNameVal, GroupNameVal)).ToString();
+
+					if (TypeStr == FString("Bool"))
+					{
+						if (const TManagedArray<bool>* AttributeArr = InCollection.FindAttribute<bool>(AttributeNameVal, GroupNameVal))
+						{
+							TArray<bool> BoolArray = AttributeArr->GetAsBoolArray();
+							SetValue(Context, MoveTemp(BoolArray), &BoolAttributeData);
+						}
+					}
+					else if (TypeStr == FString("Float"))
+					{
+						if (const TManagedArray<float>* AttributeArr = InCollection.FindAttribute<float>(AttributeNameVal, GroupNameVal))
+						{
+							TArray<double> Arr; Arr.Reserve(AttributeArr->Num());
+							Algo::Copy(AttributeArr->GetConstArray(), Arr);
+
+							SetValue(Context, MoveTemp(Arr), &NumericArray);
+						}
+					}
+					else if (TypeStr == FString("Double"))
+					{
+						if (const TManagedArray<double>* AttributeArr = InCollection.FindAttribute<double>(AttributeNameVal, GroupNameVal))
+						{
+							SetValue(Context, AttributeArr->GetConstArray(), &NumericArray);
+						}
+					}
+					else if (TypeStr == FString("Int32"))
+					{
+						if (const TManagedArray<int32>* AttributeArr = InCollection.FindAttribute<int32>(AttributeNameVal, GroupNameVal))
+						{
+							TArray<double> Arr; Arr.Reserve(AttributeArr->Num());
+							Algo::Copy(AttributeArr->GetConstArray(), Arr);
+
+							SetValue(Context, MoveTemp(Arr), &NumericArray);
+						}
+					}
+					else if (TypeStr == FString("String"))
+					{
+						if (const TManagedArray<FString>* AttributeArr = InCollection.FindAttribute<FString>(AttributeNameVal, GroupNameVal))
+						{
+							SetValue(Context, AttributeArr->GetConstArray(), &StringArray);
+						}
+					}
+					else if (TypeStr == FString("Vector"))
+					{
+						if (const TManagedArray<FVector3f>* AttributeArr = InCollection.FindAttribute<FVector3f>(AttributeNameVal, GroupNameVal))
+						{
+							TArray<FVector4> Arr; Arr.Reserve(AttributeArr->Num());
+							for (int32 Idx = 0; Idx < AttributeArr->Num(); ++Idx)
+							{
+								const FVector3f Vec = AttributeArr->GetConstArray()[Idx];
+								Arr[Idx] = FVector4(Vec.X, Vec.Y, Vec.Z, 0.0);
+							}
+							SetValue(Context, MoveTemp(Arr), &VectorArray);
+						}
+					}
+					else if (TypeStr == FString("Vector3d"))
+					{
+						if (const TManagedArray<FVector3d>* AttributeArr = InCollection.FindAttribute<FVector3d>(AttributeNameVal, GroupNameVal))
+						{
+							TArray<FVector4> Arr; Arr.Reserve(AttributeArr->Num());
+							for (int32 Idx = 0; Idx < AttributeArr->Num(); ++Idx)
+							{
+								const FVector3d Vec = AttributeArr->GetConstArray()[Idx];
+								Arr[Idx] = FVector4(Vec.X, Vec.Y, Vec.Z, 0.0);
+							}
+							SetValue(Context, MoveTemp(Arr), &VectorArray);
+						}
+					}
+					else if (TypeStr == FString("LinearColor"))
+					{
+						if (const TManagedArray<FLinearColor>* AttributeArr = InCollection.FindAttribute<FLinearColor>(AttributeNameVal, GroupNameVal))
+						{
+							TArray<FVector4> Arr; Arr.Reserve(AttributeArr->Num());
+							for (int32 Idx = 0; Idx < AttributeArr->Num(); ++Idx)
+							{
+								const FLinearColor Vec = AttributeArr->GetConstArray()[Idx];
+								Arr[Idx] = FVector4(Vec.R, Vec.G, Vec.B, Vec.A);
+							}
+							SetValue(Context, MoveTemp(Arr), &VectorArray);
 						}
 					}
 				}
@@ -1384,5 +1514,38 @@ void FCollectionToPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, 
 		}
 
 		SetValue(Context, TArray<FVector>(), &Points);
+	}
+}
+
+void FSpheresToPointsDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Points) ||
+		Out->IsA(&Radii))
+	{
+		if (IsConnected(&Spheres))
+		{
+			const TArray<FSphere>& InSpheres = GetValue(Context, &Spheres);
+
+			const int32 NumSpheres = InSpheres.Num();
+
+			if (NumSpheres > 0)
+			{
+				TArray<FVector> OutPoints; OutPoints.AddUninitialized(NumSpheres);
+				TArray<float> OutRadii; OutRadii.AddUninitialized(NumSpheres);
+
+				for (int32 Idx = 0; Idx < NumSpheres; ++Idx)
+				{
+					OutPoints[Idx] = InSpheres[Idx].Center;
+					OutRadii[Idx] = InSpheres[Idx].W;
+				}
+
+				SetValue(Context, MoveTemp(OutPoints), &Points);
+				SetValue(Context, MoveTemp(OutRadii), &Radii);
+				return;
+			}
+		}
+
+		SetValue(Context, TArray<FVector>(), &Points);
+		SetValue(Context, TArray<float>(), &Radii);
 	}
 }

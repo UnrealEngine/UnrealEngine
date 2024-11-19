@@ -1372,7 +1372,6 @@ public:
 
 };
 
-
 /**
  *
  * Get attribute data from a Collection
@@ -1456,6 +1455,69 @@ public:
 
 };
 
+/**
+ *
+ * Get attribute data from a Collection
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FGetCollectionAttributeDataTypedDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FGetCollectionAttributeDataTypedDataflowNode_v2, "GetCollectionAttributeDataTyped", "GeometryCollection|Utilities", "")
+
+private:
+	/** Collection for the custom attribute */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/** Input to drive the Attribute and Group name */
+	UPROPERTY(meta = (DataflowInput, DisplayName = "AttributeKey"))
+	FCollectionAttributeKey AttributeKey;
+
+	/** Standard group names */
+	UPROPERTY(EditAnywhere, Category = "Attribute", meta = (DisplayName = "Group"))
+	EStandardGroupNameEnum GroupName = EStandardGroupNameEnum::Dataflow_EStandardGroupNameEnum_Transform;
+
+	/** User specified group name */
+	UPROPERTY(EditAnywhere, Category = "Attribute", meta = (DisplayName = "Custom Group", EditCondition = "GroupName == EStandardGroupNameEnum::Dataflow_EStandardGroupNameEnum_Custom"))
+	FString CustomGroupName = FString("");
+
+	/** Attribute name */
+	UPROPERTY(EditAnywhere, Category = "Attribute", meta = (DisplayName = "Attribute"))
+	FString AttrName = FString("");
+
+	/** Bool type attribute data */
+	UPROPERTY(meta = (DataflowOutput, DisplayName = "Bool Array"));
+	TArray<bool> BoolAttributeData;
+
+	/** Numeric Array types */
+	UPROPERTY(meta = (DataflowOutput));
+	FDataflowNumericArrayTypes NumericArray;
+
+	/** Vector Array types */
+	UPROPERTY(meta = (DataflowOutput));
+	FDataflowVectorArrayTypes VectorArray;
+
+	/** String Array types */
+	UPROPERTY(meta = (DataflowOutput));
+	FDataflowStringArrayTypes StringArray;
+
+public:
+	FGetCollectionAttributeDataTypedDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FDataflowNode(InParam, InGuid)
+	{
+		RegisterInputConnection(&Collection);
+		RegisterInputConnection(&AttributeKey);
+		RegisterOutputConnection(&Collection, &Collection);
+		RegisterOutputConnection(&BoolAttributeData);
+		RegisterOutputConnection(&NumericArray);
+		RegisterOutputConnection(&VectorArray);
+		RegisterOutputConnection(&StringArray);
+	}
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
 
 /**
  *
@@ -1828,6 +1890,45 @@ public:
 		RegisterInputConnection(&Collection);
 		RegisterOutputConnection(&Collection, &Collection);
 		RegisterOutputConnection(&Points);
+	}
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+/**
+ *
+ * Outputs Spheres as Points and radius values
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FSpheresToPointsDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FSpheresToPointsDataflowNode, "SpheresToPoints", "GeometryCollection|Utilities", "")
+	DATAFLOW_NODE_RENDER_TYPE_START()
+	DATAFLOW_NODE_RENDER_TYPE_ADD("PointsRender", FName("TArray<FVector>"), "Points")
+	DATAFLOW_NODE_RENDER_TYPE_END()
+
+private:
+	/** Input Spheres  */
+	UPROPERTY(meta = (DataflowInputDataflowIntrinsic))
+	TArray<FSphere> Spheres;
+
+	/** Centers of the spheres */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FVector> Points;
+
+	/** Radius values */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<float> Radii;
+
+public:
+	FSpheresToPointsDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
+		: FDataflowNode(InParam, InGuid)
+	{
+		RegisterInputConnection(&Spheres);
+		RegisterOutputConnection(&Points);
+		RegisterOutputConnection(&Radii);
 	}
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
