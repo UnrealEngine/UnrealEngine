@@ -7,7 +7,7 @@ FProposedMove UWaterMovementUtils::ComputeControlledWaterMove(const FWaterMovePa
 {
 	FProposedMove OutMove;
 
-	OutMove.DirectionIntent = UMovementUtils::ComputeDirectionIntent(InParams.MoveInput, InParams.MoveInputType);
+	OutMove.DirectionIntent = UMovementUtils::ComputeDirectionIntent(InParams.MoveInput, InParams.MoveInputType, InParams.MaxSpeed);
 	OutMove.bHasDirIntent = !OutMove.DirectionIntent.IsNearlyZero();
 
 	FComputeCombinedVelocityParams ComputeCombinedVelocityParams;

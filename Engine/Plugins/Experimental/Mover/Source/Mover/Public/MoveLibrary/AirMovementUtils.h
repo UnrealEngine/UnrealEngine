@@ -50,6 +50,9 @@ struct MOVER_API FFreeMoveParams
 
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
 	FQuat WorldToGravityQuat = FQuat::Identity;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	bool bUseAccelerationForVelocityMove = true;
 };
 
 /**

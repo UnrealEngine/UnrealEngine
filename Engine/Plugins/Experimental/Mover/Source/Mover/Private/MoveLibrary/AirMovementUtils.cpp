@@ -12,7 +12,7 @@ FProposedMove UAirMovementUtils::ComputeControlledFreeMove(const FFreeMoveParams
 
 	const FPlane MovementPlane(FVector::ZeroVector, FVector::UpVector);
 
-	OutMove.DirectionIntent = UMovementUtils::ComputeDirectionIntent(InParams.MoveInput, InParams.MoveInputType);
+	OutMove.DirectionIntent = UMovementUtils::ComputeDirectionIntent(InParams.MoveInput, InParams.MoveInputType, InParams.MaxSpeed);
 	OutMove.bHasDirIntent = !OutMove.DirectionIntent.IsNearlyZero();
 
 	FComputeVelocityParams ComputeVelocityParams;
@@ -23,6 +23,9 @@ FProposedMove UAirMovementUtils::ComputeControlledFreeMove(const FFreeMoveParams
 	ComputeVelocityParams.TurningBoost = InParams.TurningBoost;
 	ComputeVelocityParams.Deceleration = InParams.Deceleration;
 	ComputeVelocityParams.Acceleration = InParams.Acceleration;
+	ComputeVelocityParams.MoveInputType = InParams.MoveInputType;
+	ComputeVelocityParams.MoveInput = InParams.MoveInput; 
+	ComputeVelocityParams.bUseAccelerationForVelocityMove = InParams.bUseAccelerationForVelocityMove;
 	
 	OutMove.LinearVelocity = UMovementUtils::ComputeVelocity(ComputeVelocityParams);
 	OutMove.AngularVelocity = UMovementUtils::ComputeAngularVelocity(InParams.PriorOrientation, InParams.OrientationIntent, InParams.WorldToGravityQuat, InParams.DeltaSeconds, InParams.TurningRate);

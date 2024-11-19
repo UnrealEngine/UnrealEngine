@@ -66,6 +66,15 @@ struct MOVER_API FComputeVelocityParams
 	
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
 	float Acceleration = 0.f;
+	
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	FVector MoveInput = FVector::ZeroVector;
+	
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	EMoveInputType MoveInputType = EMoveInputType::DirectionalIntent;
+	
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
+	bool bUseAccelerationForVelocityMove = true;
 };
 
 // Input parameters for ComputeCombinedVelocity()
@@ -201,12 +210,11 @@ public:
 
 	/** Computes the directional movement intent based on input vector and associated type */
 	UFUNCTION(BlueprintCallable, Category = Mover)
-	static FVector ComputeDirectionIntent(const FVector& MoveInput, EMoveInputType MoveInputType);
+	static FVector ComputeDirectionIntent(const FVector& MoveInput, EMoveInputType MoveInputType, float MaxSpeed);
 
 	/** Returns whether this rotator representing angular velocity has any non-zero values. This function exists due to FRotator::IsZero queries performing undesired wrapping and clamping. */
 	UFUNCTION(BlueprintCallable, Category = Mover)
 	static bool IsAngularVelocityZero(const FRotator& AngularVelocity);
-
 
 	// Internal functions - not meant to be called outside of this library
 	

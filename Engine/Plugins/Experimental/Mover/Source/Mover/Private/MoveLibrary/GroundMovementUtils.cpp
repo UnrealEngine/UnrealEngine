@@ -14,7 +14,7 @@ FProposedMove UGroundMovementUtils::ComputeControlledGroundMove(const FGroundMov
 {
 	FProposedMove OutMove;
 
-	const FVector MoveDirIntent = UMovementUtils::ComputeDirectionIntent(InParams.MoveInput, InParams.MoveInputType);
+	const FVector MoveDirIntent = UMovementUtils::ComputeDirectionIntent(InParams.MoveInput, InParams.MoveInputType, InParams.MaxSpeed);
 
 	const FPlane MovementPlane(FVector::ZeroVector, InParams.UpDirection);
 	FVector MoveDirIntentInMovementPlane = UMovementUtils::ConstrainToPlane(MoveDirIntent, MovementPlane, true);
@@ -33,6 +33,9 @@ FProposedMove UGroundMovementUtils::ComputeControlledGroundMove(const FGroundMov
 	ComputeVelocityParams.Deceleration = InParams.Deceleration;
 	ComputeVelocityParams.Acceleration = InParams.Acceleration;
 	ComputeVelocityParams.Friction = InParams.Friction;
+	ComputeVelocityParams.MoveInputType = InParams.MoveInputType;
+	ComputeVelocityParams.MoveInput = InParams.MoveInput;
+	ComputeVelocityParams.bUseAccelerationForVelocityMove = InParams.bUseAccelerationForVelocityMove;
 	
 	// Figure out linear velocity
 	const FVector Velocity = UMovementUtils::ComputeVelocity(ComputeVelocityParams);

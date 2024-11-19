@@ -89,6 +89,7 @@ void UWalkingMode::OnGenerateMove(const FMoverTickStartData& StartState, const F
 	Params.DeltaSeconds = DeltaSeconds;
 	Params.WorldToGravityQuat = MoverComp->GetWorldToGravityTransform();
 	Params.UpDirection = UpDirection;
+	Params.bUseAccelerationForVelocityMove = CommonLegacySettings->bUseAccelerationForVelocityMove;
 	
 	if (Params.MoveInput.SizeSquared() > 0.f && !UMovementUtils::IsExceedingMaxSpeed(Params.PriorVelocity, CommonLegacySettings->MaxSpeed))
 	{

@@ -61,6 +61,7 @@ void UFlyingMode::OnGenerateMove(const FMoverTickStartData& StartState, const FM
 	Params.Deceleration = CommonLegacySettings->Deceleration;
 	Params.DeltaSeconds = DeltaSeconds;
 	Params.WorldToGravityQuat = MoverComp->GetWorldToGravityTransform();
+	Params.bUseAccelerationForVelocityMove = CommonLegacySettings->bUseAccelerationForVelocityMove;
 	
 	OutProposedMove = UAirMovementUtils::ComputeControlledFreeMove(Params);
 }

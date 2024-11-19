@@ -52,6 +52,14 @@ public:
 	float MaxSpeed = 800.f;
 
 	/**
+	 * Should use acceleration for velocity based movement intent?
+	 * If true, acceleration is applied when using velocity input to reach the target velocity.
+	 * If false, velocity is set directly, disregarding acceleration.
+	 */
+	UPROPERTY(Category="General", EditAnywhere, BlueprintReadWrite, AdvancedDisplay)
+	bool bUseAccelerationForVelocityMove = true;
+	
+	/**
 	 * Setting that affects movement control. Higher values allow faster changes in direction. This can be used to simulate slippery
 	 * surfaces such as ice or oil by lowering the value (possibly based on the material the actor is standing on).
 	 */

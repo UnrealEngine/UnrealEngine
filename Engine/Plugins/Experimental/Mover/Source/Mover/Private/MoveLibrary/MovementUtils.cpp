@@ -14,6 +14,7 @@
 namespace UE::MoverUtils
 {
 	const double SMALL_MOVE_DISTANCE = 1e-3;
+	const float  VELOCITY_INPUT_NO_ACCELERATION_DIFFERENCE = 1.01f;
 }
 
 bool UMovementUtils::IsExceedingMaxSpeed(const FVector& Velocity, float InMaxSpeed)
@@ -29,43 +30,75 @@ bool UMovementUtils::IsExceedingMaxSpeed(const FVector& Velocity, float InMaxSpe
 
 FVector UMovementUtils::ComputeVelocity(const FComputeVelocityParams& InParams)
 {
-	const FVector ControlAcceleration = InParams.MoveDirectionIntent.GetClampedToMaxSize(1.f);
+	FVector Acceleration = FVector::ZeroVector;
 	FVector Velocity = InParams.InitialVelocity;
+	float DesiredSpeed = 0.0f;
 
-	const float AnalogInputModifier = (ControlAcceleration.SizeSquared() > 0.f ? ControlAcceleration.Size() : 0.f);
-	const float MaxPawnSpeed = InParams.MaxSpeed * AnalogInputModifier;
-	const bool bExceedingMaxSpeed = IsExceedingMaxSpeed(Velocity, MaxPawnSpeed);
-
-	if (AnalogInputModifier > 0.f && !bExceedingMaxSpeed)
+	if (InParams.MoveInputType == EMoveInputType::Velocity)
 	{
-		// Apply change in velocity direction
+		const float RequestedSpeed = FMath::Min(InParams.MaxSpeed,  InParams.MoveInput.Size());
+		const FVector RequestedMoveDir = InParams.MoveInput.GetSafeNormal();
+		DesiredSpeed = RequestedSpeed;
+
+		// Compute acceleration. Use MaxAccel to limit speed increase
+		if (InParams.bUseAccelerationForVelocityMove && InParams.InitialVelocity.Size() < RequestedSpeed * UE::MoverUtils::VELOCITY_INPUT_NO_ACCELERATION_DIFFERENCE)
+		{
+			// Turn in the same manner as with input acceleration.
+			Velocity = Velocity - (Velocity - RequestedMoveDir * RequestedSpeed) * FMath::Min(InParams.DeltaSeconds * InParams.Friction, 1.f);
+
+			// How much do we need to accelerate to get to the new velocity?
+			Acceleration = (InParams.MoveInput - Velocity) / InParams.DeltaSeconds;
+			Acceleration = Acceleration.GetClampedToMaxSize(InParams.Acceleration);
+		}
+		else
+		{
+			// Just set velocity directly.
+			// If decelerating we do so instantly, so we don't slide through the destination if we can't brake fast enough.
+			Velocity = InParams.MoveInput;
+		}
+	}
+	else if (InParams.MoveInputType == EMoveInputType::DirectionalIntent)
+	{
+		const FVector ControlAcceleration = InParams.MoveDirectionIntent.GetClampedToMaxSize(1.f);
+		const float AnalogInputModifier = (ControlAcceleration.SizeSquared() > 0.f ? ControlAcceleration.Size() : 0.f);
+		DesiredSpeed = InParams.MaxSpeed * AnalogInputModifier;
+		const bool bExceedingMaxSpeed = IsExceedingMaxSpeed(Velocity, DesiredSpeed);
+
 		if (Velocity.SizeSquared() > 0.f)
 		{
-			// Change direction faster than only using acceleration, but never increase velocity magnitude.
-			const float TimeScale = FMath::Clamp(InParams.DeltaSeconds * InParams.TurningBoost, 0.f, 1.f);
-			Velocity = Velocity + (ControlAcceleration * Velocity.Size() - Velocity) * FMath::Min(TimeScale * InParams.Friction, 1.f);
+			if (AnalogInputModifier > 0.f && !bExceedingMaxSpeed)
+			{
+				// Apply change in velocity direction
+				// Change direction faster than only using acceleration, but never increase velocity magnitude.
+				const float TimeScale = FMath::Clamp(InParams.DeltaSeconds * InParams.TurningBoost, 0.f, 1.f);
+				Velocity = Velocity + (ControlAcceleration * Velocity.Size() - Velocity) * FMath::Min(TimeScale * InParams.Friction, 1.f);
+			}
+			else
+			{
+				// Dampen velocity magnitude based on deceleration.
+				const FVector OldVelocity = Velocity;
+				const float VelSize = FMath::Max(Velocity.Size() - FMath::Abs(InParams.Friction * Velocity.Size() + InParams.Deceleration) * InParams.DeltaSeconds, 0.f);
+				Velocity = Velocity.GetSafeNormal() * VelSize;
+
+				// Don't allow braking to lower us below max speed if we started above it.
+				if (bExceedingMaxSpeed && Velocity.SizeSquared() < FMath::Square(DesiredSpeed))
+				{
+					Velocity = OldVelocity.GetSafeNormal() * DesiredSpeed;
+				}
+			}
 		}
+		
+		Acceleration = ControlAcceleration * FMath::Abs(InParams.Acceleration);
 	}
 	else
 	{
-		// Dampen velocity magnitude based on deceleration.
-		if (Velocity.SizeSquared() > 0.f)
-		{
-			const FVector OldVelocity = Velocity;
-			const float VelSize = FMath::Max(Velocity.Size() - FMath::Abs(InParams.Friction * Velocity.Size() + InParams.Deceleration) * InParams.DeltaSeconds, 0.f);
-			Velocity = Velocity.GetSafeNormal() * VelSize;
-
-			// Don't allow braking to lower us below max speed if we started above it.
-			if (bExceedingMaxSpeed && Velocity.SizeSquared() < FMath::Square(MaxPawnSpeed))
-			{
-				Velocity = OldVelocity.GetSafeNormal() * MaxPawnSpeed;
-			}
-		}
+		UE_LOG(LogMover, Warning, TEXT("Mover Compute Velocity has recieved a bad input type and no velocity will be generated!"));
+		return FVector::ZeroVector;
 	}
 
 	// Apply acceleration and clamp velocity magnitude.
-	const float NewMaxSpeed = (IsExceedingMaxSpeed(Velocity, MaxPawnSpeed)) ? Velocity.Size() : MaxPawnSpeed;
-	Velocity += ControlAcceleration * FMath::Abs(InParams.Acceleration) * InParams.DeltaSeconds;
+	const float NewMaxSpeed = (IsExceedingMaxSpeed(Velocity, DesiredSpeed)) ? Velocity.Size() : DesiredSpeed;
+	Velocity += Acceleration * InParams.DeltaSeconds;
 	Velocity = Velocity.GetClampedToMaxSize(NewMaxSpeed);
 
 	return Velocity;
@@ -505,7 +538,7 @@ FRotator UMovementUtils::ComputeAngularVelocity(const FRotator& FromOrientation,
 }
 
 
-FVector UMovementUtils::ComputeDirectionIntent(const FVector& MoveInput, EMoveInputType MoveInputType)
+FVector UMovementUtils::ComputeDirectionIntent(const FVector& MoveInput, EMoveInputType MoveInputType, float MaxSpeed)
 {
 	FVector ResultDirIntent(FVector::ZeroVector);
 
@@ -517,8 +550,9 @@ FVector UMovementUtils::ComputeDirectionIntent(const FVector& MoveInput, EMoveIn
 			ResultDirIntent = MoveInput;
 			break;
 
-		case EMoveInputType::Velocity:	// note: if we had access to the max velocity, we could scale intent to match
-			ResultDirIntent = MoveInput.GetSafeNormal();
+		case EMoveInputType::Velocity:
+			const float IntentScalar = FMath::Clamp(MoveInput.Size() / MaxSpeed, 0.0f, 1.0f);
+			ResultDirIntent = MoveInput.GetSafeNormal() * IntentScalar;
 			break;
 	}
 

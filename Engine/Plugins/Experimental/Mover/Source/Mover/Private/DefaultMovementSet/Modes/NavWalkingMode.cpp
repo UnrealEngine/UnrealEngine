@@ -91,7 +91,8 @@ void UNavWalkingMode::OnGenerateMove(const FMoverTickStartData& StartState, cons
 	Params.DeltaSeconds = DeltaSeconds;
 	Params.WorldToGravityQuat = MoverComp->GetWorldToGravityTransform();
 	Params.UpDirection = UpDirection;
-	
+	Params.bUseAccelerationForVelocityMove = CommonLegacySettings->bUseAccelerationForVelocityMove;
+
 	if (Params.MoveInput.SizeSquared() > 0.f && !UMovementUtils::IsExceedingMaxSpeed(Params.PriorVelocity, CommonLegacySettings->MaxSpeed))
 	{
 		Params.Friction = CommonLegacySettings->GroundFriction;
