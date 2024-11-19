@@ -3405,6 +3405,7 @@ TArray<int32> UInstancedStaticMeshComponent::AddInstancesInternal(TConstArrayVie
 			// since it was skipped because IsNavigationRelevant() requires at least one instance.
 			if (GetInstanceCount() == 1)
 			{
+				CalcAndCacheNavigationBounds();
 				FNavigationSystem::RegisterComponent(*this);
 			}
 
