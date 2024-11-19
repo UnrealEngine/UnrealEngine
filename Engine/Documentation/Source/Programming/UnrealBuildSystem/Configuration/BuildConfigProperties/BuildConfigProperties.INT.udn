@@ -444,8 +444,6 @@ $ bDisableWaitOnMem : Disable UBA waiting on available memory before spawning ne
 
 $ bAllowKillOnMem : Let UBA kill running processes when close to out of memory
 
-$ OutputStatsThresholdMs : Threshold for when executor should output logging for the process. Defaults to never
-
 $ bWriteToDisk : Skip writing intermediate and output files to disk. Useful for validation builds where we don't need the output
 
 $ bDisableCustomAlloc : Set to true to disable mimalloc and detouring of memory allocations.
