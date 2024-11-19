@@ -28,6 +28,7 @@ public:
 #if WITH_EDITOR
 	virtual void PreEditChange(FProperty* PropertyThatWillChange) override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void SetIsTemporarilyHiddenInEditor(bool bIsHidden) override;
 #endif // WITH_EDITOR
 
 	/* Get the enabled state of the component. */

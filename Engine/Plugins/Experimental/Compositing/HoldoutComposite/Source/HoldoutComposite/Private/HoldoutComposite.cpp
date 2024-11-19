@@ -97,6 +97,20 @@ void AHoldoutComposite::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 }
+
+void AHoldoutComposite::SetIsTemporarilyHiddenInEditor(bool bIsHidden)
+{
+	Super::SetIsTemporarilyHiddenInEditor(bIsHidden);
+
+	if (IsTemporarilyHiddenInEditor())
+	{
+		UnregisterCompositeImpl();
+	}
+	else
+	{
+		RegisterCompositeImpl();
+	}
+}
 #endif
 
 bool AHoldoutComposite::IsEnabled() const
