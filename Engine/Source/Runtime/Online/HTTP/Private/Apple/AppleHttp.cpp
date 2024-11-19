@@ -668,7 +668,7 @@ bool FAppleHttpRequest::SetContentAsStreamedFile(const FString& Filename)
 	else
 	{
 		UE_LOG(LogHttp, Warning, TEXT("FAppleHttpRequest::SetContentAsStreamedFile failed to get file size errno: %d: %s"), errno, UTF8_TO_TCHAR(strerror(errno)));
-		StreamedContentSource.Emplace<FNoStreamSource>();
+		StreamedContentSource.Emplace<FInvalidStreamSource>();
 		ContentBytesLength = 0;
 		return false;
 	}
@@ -726,6 +726,11 @@ struct FAppleHttpRequest::FAppleHttpStreamFactory
 		return nil;
 	}
 	
+	NSInputStream *operator()(FInvalidStreamSource)
+	{
+		return nil;
+	}
+
 	NSInputStream *operator()(const FString& Filename)
 	{
 		return [NSInputStream inputStreamWithFileAtPath: Filename.GetNSString()];

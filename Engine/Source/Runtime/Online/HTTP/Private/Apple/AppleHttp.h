@@ -116,13 +116,14 @@ private:
 	NSURLSessionTask* Task;
     
 	struct FAppleHttpStreamFactory;
-	using FNoStreamSource = FEmptyVariantState;
+	struct FNoStreamSource{};
+	struct FInvalidStreamSource{};
 	/** Source to create stream from
 		FNoStreamedSource: No streamed data
 		FString: Filename set from SetContentAsStreamedFile
 		TSharedRef<FArchive>: Stream set from SetContentFromStream
 	 */
-	TVariant<FNoStreamSource, FString, TSharedRef<FArchive>> StreamedContentSource;
+	TVariant<FNoStreamSource, FInvalidStreamSource, FString, TSharedRef<FArchive>> StreamedContentSource;
 
 	/** The request payload length in bytes. This must be tracked separately for a file stream */
 	uint64 ContentBytesLength;
