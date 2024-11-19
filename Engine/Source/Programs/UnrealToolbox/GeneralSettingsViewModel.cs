@@ -152,7 +152,11 @@ namespace UnrealToolbox
 
 		async Task<ConnectionState> HandleRefreshAsync(CancellationToken cancellationToken)
 		{
-			using IHordeClientRef hordeClientRef = _hordeClientProvider.GetClientRef();
+			using IHordeClientRef? hordeClientRef = _hordeClientProvider.GetClientRef();
+			if (hordeClientRef == null)
+			{
+				return ConnectionState.NoServerConfigured;
+			}
 
 			IHordeClient client = hordeClientRef.Client;
 			try

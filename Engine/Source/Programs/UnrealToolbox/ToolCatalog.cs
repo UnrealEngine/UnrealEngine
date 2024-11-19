@@ -564,6 +564,11 @@ namespace UnrealToolbox
 
 		static bool IsMsiInstalled(string msiProductId)
 		{
+			if (!OperatingSystem.IsWindows())
+			{
+				return false;
+			}
+
 			string? value =
 				(Registry.GetValue($"HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{{{msiProductId}}}", "UninstallString", null) as string) ??
 				(Registry.GetValue($"HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{{{msiProductId}}}", "UninstallString", null) as string);
@@ -972,7 +977,11 @@ namespace UnrealToolbox
 
 		async Task PollForUpdatesOnceAsync(CancellationToken cancellationToken)
 		{
-			using IHordeClientRef hordeClientRef = _hordeClientProvider.GetClientRef();
+			using IHordeClientRef? hordeClientRef = _hordeClientProvider.GetClientRef();
+			if (hordeClientRef == null)
+			{
+				return;
+			}
 
 			if (_serverUri != hordeClientRef.Client.ServerUrl)
 			{

@@ -38,6 +38,6 @@ namespace UnrealToolbox
 		/// <summary>
 		/// Gets a reference to the current client instance. These references should be kept as short as possible.
 		/// </summary>
-		IHordeClientRef GetClientRef();
+		IHordeClientRef? GetClientRef();
 	}
 }

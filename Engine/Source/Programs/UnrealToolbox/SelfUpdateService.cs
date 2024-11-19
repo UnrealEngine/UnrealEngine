@@ -292,7 +292,11 @@ namespace UnrealToolbox
 				return;
 			}
 
-			using IHordeClientRef clientRef = _hordeClientProvider.GetClientRef();
+			using IHordeClientRef? clientRef = _hordeClientProvider.GetClientRef();
+			if (clientRef == null)
+			{
+				return;
+			}
 
 			ITool? tool = await clientRef.Client.Tools.GetAsync(ToolId, cancellationToken);
 			if (tool == null || tool.Deployments.Count == 0)

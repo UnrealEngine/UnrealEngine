@@ -85,6 +85,7 @@ namespace UnrealToolbox
 		}
 
 		readonly object _lockObject = new object();
+		readonly ILogger _logger;
 		readonly ILoggerFactory _loggerFactory;
 		readonly List<Task> _disposeTasks = new List<Task>();
 
@@ -105,8 +106,10 @@ namespace UnrealToolbox
 		/// </summary>
 		public HordeClientProvider(ILoggerFactory loggerFactory)
 		{
+			_logger = loggerFactory.CreateLogger<HordeClientProvider>();
 			_loggerFactory = loggerFactory;
-			_lifetime = new HordeClientLifetime(_loggerFactory);
+
+			CreateLifetime();
 		}
 
 		/// <inheritdoc/>
@@ -120,11 +123,18 @@ namespace UnrealToolbox
 		}
 
 		/// <inheritdoc/>
-		public IHordeClientRef GetClientRef()
+		public IHordeClientRef? GetClientRef()
 		{
 			lock (_lockObject)
 			{
-				return new HordeClientRef(_lifetime ?? throw new ObjectDisposedException("HordeClientProvider"));
+				if (_lifetime == null)
+				{
+					return null;
+				}
+				else
+				{
+					return new HordeClientRef(_lifetime);
+				}
 			}
 		}
 
@@ -149,8 +159,16 @@ namespace UnrealToolbox
 		{
 			Debug.Assert(_lifetime == null);
 
-			_lifetime = new HordeClientLifetime(_loggerFactory);
-			_lifetime.Client.OnAccessTokenStateChanged += OnAccessTokenStateChangedInternal;
+			try
+			{
+				_lifetime = new HordeClientLifetime(_loggerFactory);
+				_lifetime.Client.OnAccessTokenStateChanged += OnAccessTokenStateChangedInternal;
+			}
+			catch (Exception ex)
+			{
+				_logger.LogError(ex, "Unable to create Horde client lifetime: {Message}", ex.Message);
+				_lifetime = null;
+			}
 		}
 
 		void DestroyLifetime()

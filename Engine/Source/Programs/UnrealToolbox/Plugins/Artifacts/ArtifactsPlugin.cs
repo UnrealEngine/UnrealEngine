@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Runtime.Versioning;
 using Avalonia.Controls;
 using EpicGames.Core;
 using EpicGames.Horde;
@@ -127,6 +128,7 @@ namespace UnrealToolbox.Plugins.Artifacts
 			}
 		}
 
+		[SupportedOSPlatform("windows")]
 		public static void RegisterFileAssociations(string application)
 		{
 			string progId = "UnrealGameSync.Artifact";

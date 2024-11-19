@@ -194,7 +194,13 @@ namespace UnrealToolbox.Plugins.Artifacts
 				}
 				else
 				{
-					using IHordeClientRef clientRef = _hordeClientProvider!.GetClientRef();
+					using IHordeClientRef? clientRef = _hordeClientProvider!.GetClientRef();
+					if (clientRef == null)
+					{
+						ErrorMessage = $"No server is configured.";
+						return false;
+					}
+
 					using HordeHttpClient httpClient = clientRef.Client.CreateHttpClient();
 
 					if (artifactUrl.Host != httpClient.BaseUrl.Host)
