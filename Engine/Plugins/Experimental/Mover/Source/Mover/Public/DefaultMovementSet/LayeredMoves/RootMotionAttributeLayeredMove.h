@@ -13,10 +13,14 @@
 USTRUCT(BlueprintType)
 struct MOVER_API FLayeredMove_RootMotionAttribute : public FLayeredMoveBase
 {
-	GENERATED_USTRUCT_BODY()
+	GENERATED_BODY()
 
 	FLayeredMove_RootMotionAttribute();
 	virtual ~FLayeredMove_RootMotionAttribute() {}
+
+	// If true, any root motion rotations will be projected onto the movement plane (in worldspace), relative to the "up" direction. Otherwise, they'll be taken as-is.
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	bool bConstrainWorldRotToMovementPlane = true;
 
 protected:
 	// These member variables are NOT replicated. They are used if we rollback and resimulate when the root motion attribute is no longer in sync.

@@ -133,7 +133,14 @@ bool FLayeredMove_RootMotionAttribute::GenerateMove(const FMoverTickStartData& S
 		// Note that we're forcing the use of the sync state's actor transform data. This is necessary when the movement simulation 
 		// is running ahead of the actor's visual representation and may be rotated differently, such as in an async physics sim.
 		const FTransform SimActorTransform = FTransform(SyncState->GetOrientation_WorldSpace().Quaternion(), SyncState->GetLocation_WorldSpace());
-		const FTransform WorldSpaceRootMotion = MoverComp->ConvertLocalRootMotionToWorld(LocalRootMotion, DeltaSeconds, &SimActorTransform, (bHasValidWarpingContext ? &WarpingContext : nullptr));
+		FTransform WorldSpaceRootMotion = MoverComp->ConvertLocalRootMotionToWorld(LocalRootMotion, DeltaSeconds, &SimActorTransform, (bHasValidWarpingContext ? &WarpingContext : nullptr));
+
+		if (bConstrainWorldRotToMovementPlane)
+		{
+			// up direction is the locked axis. The original rotated direction is effectively projected onto the movement plane defined by the up direction.
+			const FMatrix ConstrainedRot = FRotationMatrix::MakeFromZX(MoverComp->GetUpDirection(), WorldSpaceRootMotion.GetRotation().GetForwardVector());
+			WorldSpaceRootMotion.SetRotation(ConstrainedRot.ToQuat());
+		}
 
 		OutProposedMove = FProposedMove();
 		OutProposedMove.MixMode = MixMode;
