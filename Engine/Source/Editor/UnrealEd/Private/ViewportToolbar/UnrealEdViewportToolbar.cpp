@@ -199,7 +199,16 @@ FToolMenuEntry CreateSurfaceSnapCheckboxMenu()
 			return FText::AsNumber(Settings->SnapToSurface.SnapOffsetExtent);
 		}
 	);
-	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.ToggleSurfaceSnapping");
+	Entry.Icon = TAttribute<FSlateIcon>::CreateLambda(
+		[]()
+		{
+			// todo: dynamic update works in real time for the icon in the raised entry, but not within the menu itself.
+			// In order to se the icon within the menu update, the menu needs to close and re-open
+			return GetDefault<ULevelEditorViewportSettings>()->SnapToSurface.bSnapRotation
+					 ? FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.SurfaceSnapRotateToNormal")
+					 : FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.SurfaceSnap");
+		}
+	);
 
 	return Entry;
 }
@@ -344,7 +353,7 @@ FToolMenuEntry CreateLocationSnapCheckboxMenu()
 	}
 
 	Entry.ToolBarData.LabelOverride = TAttribute<FText>::Create(&UE::UnrealEd::GetLocationGridLabel);
-	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.LocationGridSnap");
+	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.SnapLocation");
 
 	return Entry;
 }
@@ -415,7 +424,7 @@ FToolMenuEntry CreateRotationSnapCheckboxMenu()
 	);
 
 	Entry.ToolBarData.LabelOverride = TAttribute<FText>::Create(&UE::UnrealEd::GetRotationGridLabel);
-	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.RotationGridSnap");
+	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.SnapRotation");
 
 	return Entry;
 }
@@ -519,7 +528,7 @@ FToolMenuEntry CreateScaleSnapCheckboxMenu()
 	);
 
 	Entry.ToolBarData.LabelOverride = TAttribute<FText>::Create(&UE::UnrealEd::GetScaleGridLabel);
-	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.ScaleGridSnap");
+	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.SnapScale");
 
 	return Entry;
 }
@@ -852,9 +861,11 @@ FToolMenuEntry CreateTransformsSubmenu()
 						+ SHorizontalBox::Slot()
 						.FillWidth(0.1f);
 					// clang-format on
-					GizmoSection.AddEntry(FToolMenuEntry::InitWidget(
+
+					FToolMenuEntry& GizmoScaleEntry = GizmoSection.AddEntry(FToolMenuEntry::InitWidget(
 						"GizmoScale", GizmoScaleWidget, LOCTEXT("GizmoScaleLabel", "Gizmo Scale")
 					));
+					GizmoScaleEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.GizmoScale");
 				}
 			}
 		)
@@ -1181,7 +1192,7 @@ FToolMenuEntry CreateSnappingSubmenu()
 		)
 	);
 
-	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Snap");
+	Entry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.Snap");
 	Entry.InsertPosition.Position = EToolMenuInsertType::First;
 	Entry.ToolBarData.LabelOverride = FText();
 	Entry.ToolBarData.ResizeParams.ClippingPriority = 900;
@@ -2626,7 +2637,18 @@ void PopulateCameraMenu(UToolMenu* InMenu)
 				EditorViewportContext, EHidableViewModeMenuSections::Exposure
 			))
 		{
-			AddExposureSection(InMenu, EditorViewport);
+			const FEditorViewportCommands& BaseViewportCommands = FEditorViewportCommands::Get();
+
+			TSharedRef<SWidget> FixedEV100Menu = EditorViewport->BuildFixedEV100Menu();
+			TSharedPtr<FEditorViewportClient> EditorViewportClient = EditorViewport->GetViewportClient();
+			const bool bIsLevelEditor = EditorViewportClient.IsValid() && EditorViewportClient->IsLevelEditorClient();
+
+			FToolMenuSection& Section = InMenu->AddSection("Exposure", LOCTEXT("ExposureHeader", "Exposure"));
+			Section.AddMenuEntry(
+				bIsLevelEditor ? BaseViewportCommands.ToggleInGameExposure : BaseViewportCommands.ToggleAutoExposure
+			);
+			FToolMenuEntry& EVEntry = Section.AddEntry(FToolMenuEntry::InitWidget("FixedEV100", FixedEV100Menu, LOCTEXT("FixedEV100", "EV100")));
+			EVEntry.Icon = FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.EV100");
 		}
 	}
 }
@@ -3116,7 +3138,7 @@ FToolMenuEntry CreateScalabilitySubmenu()
 					FToolUIAction(),
 					EUserInterfaceActionType::Button,
 					false,
-					 FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.ViewportScalability")
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.ViewportScalability")
 				);
 
 				ScalabilitySubmenu.SetShowInToolbarTopLevel(TAttribute<bool>::Create(&UE::UnrealEd::IsScalabilityWarningVisible

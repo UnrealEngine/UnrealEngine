@@ -760,26 +760,9 @@ void FLevelEditorMenu::RegisterSelectMenu()
 	{
 		FToolMenuSection& UnnamedSection = Menu->FindOrAddSection(NAME_None);
 
-		UnnamedSection.AddMenuEntry(
-			FGenericCommands::Get().SelectAll,
-			FGenericCommands::Get().SelectAll->GetLabel(),
-			FGenericCommands::Get().SelectAll->GetDescription(),
-			FSlateIconFinder::FindIcon("FoliageEditMode.SelectAll")
-		);
-
-		UnnamedSection.AddMenuEntry(
-			FLevelEditorCommands::Get().SelectNone,
-			FLevelEditorCommands::Get().SelectNone->GetLabel(),
-			FLevelEditorCommands::Get().SelectNone->GetDescription(),
-			FSlateIconFinder::FindIcon("Cross")
-		);
-
-		UnnamedSection.AddMenuEntry(
-			FLevelEditorCommands::Get().InvertSelection,
-			FLevelEditorCommands::Get().InvertSelection->GetLabel(),
-			FLevelEditorCommands::Get().InvertSelection->GetDescription(),
-			FSlateIconFinder::FindIcon("FoliageEditMode.DeselectAll")
-		);
+		UnnamedSection.AddMenuEntry(FGenericCommands::Get().SelectAll);
+		UnnamedSection.AddMenuEntry(FLevelEditorCommands::Get().SelectNone);
+		UnnamedSection.AddMenuEntry(FLevelEditorCommands::Get().InvertSelection);
 
 		// Hierarchy based selection
 		{
@@ -794,15 +777,8 @@ void FLevelEditorMenu::RegisterSelectMenu()
 							"SelectAllHierarchy", LOCTEXT("SelectAllHierarchyLabel", "Hierarchy")
 						);
 
-						HierarchySection.AddMenuEntry(
-							FLevelEditorCommands::Get().SelectImmediateChildren,
-							LOCTEXT("HierarchySelectImmediateChildrenLabel", "Immediate Children")
-						);
-
-						HierarchySection.AddMenuEntry(
-							FLevelEditorCommands::Get().SelectAllDescendants,
-							LOCTEXT("HierarchySelectAllDescendantsLabel", "All Descendants")
-						);
+						HierarchySection.AddMenuEntry(FLevelEditorCommands::Get().SelectImmediateChildren);
+						HierarchySection.AddMenuEntry(FLevelEditorCommands::Get().SelectAllDescendants);
 					}
 				),
 				false,

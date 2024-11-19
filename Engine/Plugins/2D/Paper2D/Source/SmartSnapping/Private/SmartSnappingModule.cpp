@@ -71,7 +71,7 @@ public:
 			LOCTEXT(
 				"View_Extension_PlanarSnap_Tooltip", "If Enabled, actors will snap to the nearest location on the constraint plane (NOTE: Only works correctly in perspective views right now!)"
 			),
-			FSlateIcon(),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.SnapPlanar"),
 			Action_TogglePlanarSnap,
 			NAME_None,
 			EUserInterfaceActionType::ToggleButton

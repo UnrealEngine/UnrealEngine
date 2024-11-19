@@ -456,8 +456,10 @@ TSharedRef<ISlateStyle> FStarshipCoreStyle::Create()
 		Style->Set("GenericCommands.Delete", new IMAGE_BRUSH_SVG("Starship/Common/Delete", Icon16x16));
 		Style->Set("GenericCommands.Paste", new IMAGE_BRUSH_SVG("Starship/Common/Paste", Icon16x16));
 		Style->Set("GenericCommands.Duplicate", new IMAGE_BRUSH_SVG("Starship/Common/Duplicate", Icon16x16));
-		
+
 		Style->Set("GenericCommands.Rename", new IMAGE_BRUSH_SVG("Starship/Common/Rename", Icon16x16));
+
+		Style->Set("GenericCommands.SelectAll", new IMAGE_BRUSH_SVG("Starship/Common/SelectAll_16", Icon16x16));
 	}
 
 	// SVerticalBox Drag& Drop icon

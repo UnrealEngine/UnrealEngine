@@ -512,7 +512,9 @@ FToolMenuEntry CreateActorSnapCheckboxMenu()
 		FLevelEditorCommands::Get().EnableActorSnap->GetDescription(),
 		MakeMenuDelegate,
 		CheckboxMenuAction,
-		EUserInterfaceActionType::ToggleButton
+		EUserInterfaceActionType::ToggleButton,
+		false,
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.EnableActorSnap")
 	);
 
 	return ActorSnapping;
@@ -1718,7 +1720,9 @@ FToolMenuEntry CreateFeatureLevelPreviewSubmenu()
 					);
 				}
 			}
-		)
+		),
+		false,
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.PreviewPlatform")
 	);
 }
 
@@ -1745,7 +1749,9 @@ FToolMenuEntry CreateMaterialQualityLevelSubmenu()
 				Section.AddMenuEntry(FLevelEditorCommands::Get().MaterialQualityLevel_High);
 				Section.AddMenuEntry(FLevelEditorCommands::Get().MaterialQualityLevel_Epic);
 			}
-		)
+		),
+		false,
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.MaterialQuality")
 	);
 }
 
@@ -2548,7 +2554,7 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 								}
 							),
 							false,
-							FSlateIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.Speed"))
+							FSlateIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ViewportToolbar.CameraSpeed"))
 						);
 
 						Entry.ToolBarData.LabelOverride = TAttribute<FText>::CreateLambda(
@@ -2576,17 +2582,8 @@ void ExtendCameraSubmenu(FName InCameraOptionsSubmenuName)
 
 					// Move Camera/Object
 					{
-						FToolMenuEntry CameraToObjectMenu =
-							FToolMenuEntry::InitMenuEntry(FLevelEditorCommands::Get().SnapCameraToObject);
-						CameraToObjectMenu.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
-						CameraToObjectMenu.Label = LOCTEXT("CameraToObjectLabel", "Move Camera to Object");
-						PositioningSection.AddEntry(CameraToObjectMenu);
-
-						FToolMenuEntry ObjectToCameraMenu =
-							FToolMenuEntry::InitMenuEntry(FLevelEditorCommands::Get().SnapObjectToCamera);
-						ObjectToCameraMenu.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
-						ObjectToCameraMenu.Label = LOCTEXT("ObjectToCameraLabel", "Move Object to Camera");
-						PositioningSection.AddEntry(ObjectToCameraMenu);
+						PositioningSection.AddMenuEntry(FLevelEditorCommands::Get().SnapCameraToObject);
+						PositioningSection.AddMenuEntry(FLevelEditorCommands::Get().SnapObjectToCamera);
 					}
 				}
 
@@ -2635,30 +2632,17 @@ void ExtendTransformSubmenu(FName InTransformSubmenuName)
 	// Gizmo
 	{
 		FToolMenuSection& GizmoSection = Submenu->FindOrAddSection("Gizmo", LOCTEXT("GizmoLabel", "Gizmo"));
-		FToolMenuEntry& ShowTransformGizmoEntry = GizmoSection.AddMenuEntry(
-			FLevelEditorCommands::Get().ShowTransformWidget, LOCTEXT("ShowTransformGizmoLabel", "Show Transform Gizmo")
-		);
-
+		FToolMenuEntry& ShowTransformGizmoEntry = GizmoSection.AddMenuEntry(FLevelEditorCommands::Get().ShowTransformWidget);
 		ShowTransformGizmoEntry.InsertPosition.Position = EToolMenuInsertType::First;
 	}
 
 	// Selection
 	{
 		FToolMenuSection& SelectionSection = Submenu->FindOrAddSection("Selection", LOCTEXT("SelectionLabel", "Selection"));
-		SelectionSection.AddMenuEntry(
-			FLevelEditorCommands::Get().AllowTranslucentSelection,
-			LOCTEXT("SelectionAllowTranslucentSelectionLabel", "Translucent Objects")
-		);
-		SelectionSection.AddMenuEntry(
-			FLevelEditorCommands::Get().AllowGroupSelection, LOCTEXT("SelectionAllowGroupSelectionLabel", "Select Groups")
-		);
-		SelectionSection.AddMenuEntry(
-			FLevelEditorCommands::Get().StrictBoxSelect, LOCTEXT("SelectionStrictBoxSelectLabel", "Strict Marquee Selection")
-		);
-		SelectionSection.AddMenuEntry(
-			FLevelEditorCommands::Get().TransparentBoxSelect,
-			LOCTEXT("SelectionTransparentBoxSelectLabel", "Marquee Select Occluded")
-		);
+		SelectionSection.AddMenuEntry(FLevelEditorCommands::Get().AllowTranslucentSelection);
+		SelectionSection.AddMenuEntry(FLevelEditorCommands::Get().AllowGroupSelection);
+		SelectionSection.AddMenuEntry(FLevelEditorCommands::Get().StrictBoxSelect);
+		SelectionSection.AddMenuEntry(FLevelEditorCommands::Get().TransparentBoxSelect);
 	}
 }
 
@@ -2672,17 +2656,10 @@ void ExtendSnappingSubmenu(FName InSnappingSubmenuName)
 		SnappingSection.AddEntry(UE::LevelEditor::Private::CreateActorSnapCheckboxMenu());
 
 		// Socket Snapping
-		FToolMenuEntry SocketSnapping =
-			FToolMenuEntry::InitMenuEntry(FLevelEditorCommands::Get().ToggleSocketSnapping);
-		SocketSnapping.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
-		SocketSnapping.Label = LOCTEXT("SocketSnapLabel", "Socket");
-		SnappingSection.AddEntry(SocketSnapping);
+		SnappingSection.AddMenuEntry(FLevelEditorCommands::Get().ToggleSocketSnapping);
 
 		// Vertex Snapping
-		FToolMenuEntry VertexSnapping = FToolMenuEntry::InitMenuEntry(FLevelEditorCommands::Get().EnableVertexSnap);
-		VertexSnapping.UserInterfaceActionType = EUserInterfaceActionType::ToggleButton;
-		VertexSnapping.Label = LOCTEXT("VertexSnapLabel", "Vertex");
-		SnappingSection.AddEntry(VertexSnapping);
+		SnappingSection.AddMenuEntry(FLevelEditorCommands::Get().EnableVertexSnap);
 	}
 }
 
