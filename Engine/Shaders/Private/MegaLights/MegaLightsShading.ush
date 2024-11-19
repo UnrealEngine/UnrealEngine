@@ -3,15 +3,11 @@
 #pragma once
 
 // Change this to force recompilation of all Mega Lights shaders
-#pragma message("UESHADERMETADATA_VERSION B76D477D-F999-493C-B83B-FEDB8EF08E38")
+#pragma message("UESHADERMETADATA_VERSION 2BB09189-8A09-4ABD-9AC8-6AA28EEDC8E4")
 
 // Experimental - Stochastic lighting for Substrate
 // Select and light stochastically a single Slab for material containing several layers
 #define SUBSTRATE_STOCHASTIC_LIGHTING 0
-
-// Allow complex special materials (Glints, Specular LUT, ...)
-// TODO: Make many light use Substrate's tiles for better occupancy
-#define SUBSTRATE_COMPLEXSPECIALPATH 1
 
 #include "MegaLights.ush"
 
@@ -77,7 +73,12 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	Out.bIsSingle = SubstratePixelHeader.IsSingleMaterial();
 	Out.bIsComplexSpecial = SubstratePixelHeader.IsComplexSpecialMaterial();
 	Out.bIsHair = SubstratePixelHeader.IsHair();
+
+	#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
 	Substrate_for(uint ClosureIndex = 0, ClosureIndex < SubstratePixelHeader.ClosureCount, ++ClosureIndex)
+	#else
+	if (SubstratePixelHeader.ClosureCount > 0)
+	#endif
 	{
 		FSubstrateBSDF BSDF = UnpackSubstrateBSDF(Substrate.MaterialTextureArray, SubstrateAddressing, SubstratePixelHeader);
 
@@ -106,6 +107,12 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 			Out.bAllowSpatialFilter = false;
 		}
 #endif
+
+		#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER == 0
+		Out.BSDF = BSDF;
+		Out.BSDFTangentBasis = SubstrateBSDFContext.TangentBasis;
+		Out.BSDFAO = SubstrateGetAO(SubstratePixelHeader);
+		#endif
 	}
 #endif //SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
 
@@ -167,11 +174,16 @@ FDeferredLightingSplit GetMegaLightsSplitLighting(
 	const uint2 PixelCoord = ScreenCoord;
 
 	FDeferredLightingSplit Out = (FDeferredLightingSplit)0;
+	#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
 	FSubstrateAddressing SubstrateAddressing = GetSubstratePixelDataByteOffset(PixelCoord, uint2(View.BufferSizeAndInvSize.xy), Substrate.MaxBytesPerPixel);
 	FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
+	const bool bIsValid = SubstratePixelHeader.ClosureCount > 0;
+	#else
+	const bool bIsValid = Material.IsValid();
+	#endif
 
 	BRANCH
-		if (SubstratePixelHeader.ClosureCount > 0)
+		if (bIsValid)
 		{
 			float3 V = -CameraVector;
 			float3 L = LightData.Direction;	// Already normalized
@@ -219,9 +231,16 @@ FDeferredLightingSplit GetMegaLightsSplitLighting(
 					ToLight,
 					LightMask,
 					SubstrateShadowTermInputParameters,
+					#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
 					Substrate.MaterialTextureArray,
 					SubstrateAddressing,
-					SubstratePixelHeader);
+					SubstratePixelHeader
+					#else
+					Material.BSDF,
+					Material.BSDFTangentBasis,
+					Material.BSDFAO
+					#endif
+					);
 
 				// SUBSTRATE_TODO - Add support for SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
 				Out.DiffuseLighting = float4(SubstrateLighting.TotalDiffuseLighting, 0);

@@ -193,6 +193,11 @@ FSubstrateBSDFContext SubstrateCreateBSDFContext(FSubstratePixelHeader Substrate
 	return SubstrateCreateBSDFContext(TangentBasis, BSDF, V, L, true, SubstrateAddressing.PixelCoords);
 }
 
+FSubstrateBSDFContext SubstrateCreateBSDFContext(FSubstrateBSDF BSDF, const float3x3 TangentBasis, float3 V, float3 L)
+{
+	return SubstrateCreateBSDFContext(TangentBasis, BSDF, V, L, true, 0/*SubstrateAddressing.PixelCoords*/);
+}
+
 void FSubstrateBSDFContext::SubstrateUpdateBSDFContext(float3 NewL)
 {
 	// Update all the data related to L

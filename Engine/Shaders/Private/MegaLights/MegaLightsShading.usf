@@ -37,6 +37,10 @@
 #endif
 #endif
 
+#if SUBSTRATE_FASTPATH || SUBSTRATE_SINGLEPATH
+#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0
+#endif
+
 #include "../Common.ush"
 #include "../BlueNoise.ush"
 #include "MegaLightsShading.ush"

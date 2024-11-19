@@ -14,6 +14,12 @@
 	#error SUBSTRATE_ENABLED needs to be defined
 #endif
 
+// * If enabled, all material data will be loaded from the material buffer
+// * If disabled, material data will be passed to SubstrateDeferredLighting as args. This is only support for single slab material
+#ifndef SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
+#define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 1
+#endif
+
 #if SUBSTRATE_ENABLED
 
 float4 SubstrateReadPrecomputedShadowFactors(FSubstratePixelHeader SubstratePixelHeader, int2 PixelPos, Texture2D PrecomputedShadowTexture)
@@ -47,7 +53,8 @@ FSubstrateShadowTermInputParameters GetInitialisedSubstrateShadowTermInputParame
 }
 
 // Analytical lighting evaluation for Substrate material.
-// Unpack BSDF on-the-fly
+// * SUBSTRATE_LOAD_FROM_MATERIALCONTAINER == 1 : Unpack BSDF on-the-fly
+// * SUBSTRATE_LOAD_FROM_MATERIALCONTAINER == 0 : BSDF passed as argument
 FSubstrateDeferredLighting SubstrateDeferredLighting(
 	FDeferredLightData LightData,
 	float3 V,
@@ -55,9 +62,16 @@ FSubstrateDeferredLighting SubstrateDeferredLighting(
 	float3 ToLight,
 	float LightMask,
 	FSubstrateShadowTermInputParameters SubstrateShadowTermInputParameters,
+#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
 	FSubstrateMaterialContainer MaterialBuffer,
 	FSubstrateAddressing SubstrateAddressing,
-	FSubstratePixelHeader SubstratePixelHeader)
+	FSubstratePixelHeader SubstratePixelHeader
+#else
+	FSubstrateBSDF BSDF,
+	float3x3 BSDFTangentBasis,
+	float MaterialAO
+#endif
+	)
 {
 	FSubstrateDeferredLighting SubstrateLighting = GetInitialisedSubstrateDeferredLighting();
 #if SUBSTRATE_MATERIALCONTAINER_IS_VIEWRESOURCE
@@ -69,7 +83,10 @@ FSubstrateDeferredLighting SubstrateDeferredLighting(
 	FRectTexture RectTexture = ConvertToRectTexture(LightData);
 
 	// Get the basic shadow terms
-	FShadowTerms ShadowTerms = { SubstrateGetAO(SubstratePixelHeader), 1.0, 1.0, InitHairTransmittanceData() };
+	#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
+	const float MaterialAO = SubstrateGetAO(SubstratePixelHeader);
+	#endif
+	FShadowTerms ShadowTerms = { MaterialAO, 1.0, 1.0, InitHairTransmittanceData() };
 	if (SubstrateShadowTermInputParameters.bEvaluateShadowTerm)
 	{
 		// Get the shadow term that is independent from Substrate closures.
@@ -87,10 +104,17 @@ FSubstrateDeferredLighting SubstrateDeferredLighting(
 	const FLightFunctionColor LightFunctionColor = GetLocalLightFunctionCommon(SubstrateShadowTermInputParameters.TranslatedWorldPosition, LightData.LightFunctionAtlasLightIndex);
 #endif
 
+	#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
 	Substrate_for (uint ClosureIndex = 0, ClosureIndex < SubstratePixelHeader.ClosureCount, ++ClosureIndex)
+	#endif
 	{
 		// Unpack BSDF data
+		#if SUBSTRATE_LOAD_FROM_MATERIALCONTAINER
 		FSubstrateBSDF BSDF = UnpackSubstrateBSDF(MaterialBuffer, SubstrateAddressing, SubstratePixelHeader);
+		FSubstrateBSDFContext BSDFContext = SubstrateCreateBSDFContext(SubstratePixelHeader, BSDF, SubstrateAddressing, V, L);
+		#else
+		FSubstrateBSDFContext BSDFContext = SubstrateCreateBSDFContext(BSDF, BSDFTangentBasis, V, L);
+		#endif
 
 		FShadowTerms BSDFShadowTerms = ShadowTerms;
 		if (SubstrateShadowTermInputParameters.bEvaluateShadowTerm)	// This is going to be a evaluation done at compile time
@@ -110,7 +134,6 @@ FSubstrateDeferredLighting SubstrateDeferredLighting(
 				BSDFShadowTerms);
 		}
 
-		FSubstrateBSDFContext BSDFContext = SubstrateCreateBSDFContext(SubstratePixelHeader, BSDF, SubstrateAddressing, V, L);
 
 		float Roughness = SubstrateGetBSDFRoughness(BSDFContext.BSDF);
 

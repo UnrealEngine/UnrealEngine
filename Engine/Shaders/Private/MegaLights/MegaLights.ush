@@ -3,7 +3,7 @@
 #pragma once
 
 // Change this to force recompilation of all MegaLights shaders
-#pragma message("UESHADERMETADATA_VERSION 20B31250-3221-44EF-8034-AC9A233C2022")
+#pragma message("UESHADERMETADATA_VERSION 20B31250-3221-44EF-8034-AC9A233C2023")
 
 // Keep in sync with MegaLights::ETileType
 #define TILE_MODE_SIMPLE_SHADING						0
@@ -302,6 +302,9 @@ struct FMegaLightsMaterial
 	#if SUBSTRATE_ENABLED
 	uint ClosureIndex;
 	float PDF;
+	FSubstrateBSDF BSDF;
+	float3x3 BSDFTangentBasis;
+	float BSDFAO;
 	#else
 	FGBufferData GBuffer;
 	#endif
