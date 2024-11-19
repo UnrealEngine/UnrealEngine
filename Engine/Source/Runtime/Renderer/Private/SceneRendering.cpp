@@ -2208,6 +2208,7 @@ void FViewInfo::SetupUniformBufferParameters(
 	{
 		FBlueNoise BlueNoiseParam = GetBlueNoiseGlobalParameters();
 		ViewUniformShaderParameters.BlueNoiseScalarTexture = BlueNoiseParam.BlueNoise.ScalarTexture;
+		ViewUniformShaderParameters.BlueNoiseScalarTexture = OrBlack2DIfNull(ViewUniformShaderParameters.BlueNoiseScalarTexture);
 		ViewUniformShaderParameters.BlueNoiseDimensions = BlueNoiseParam.BlueNoise.Dimensions;
 		ViewUniformShaderParameters.BlueNoiseModuloMasks = BlueNoiseParam.BlueNoise.ModuloMasks;
 	}
