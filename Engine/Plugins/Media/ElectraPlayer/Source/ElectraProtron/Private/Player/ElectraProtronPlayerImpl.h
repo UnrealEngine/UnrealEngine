@@ -90,6 +90,8 @@ private:
 	{
 		FTimespan DurationCacheAhead { ETimespan::TicksPerSecond * 2 };
 		FTimespan DurationCacheBehind { ETimespan::TicksPerSecond * 1 };
+		FTimespan TimeAccuracyThresholdVideo { ETimespan::TicksPerMillisecond * 2 };
+		FTimespan TimeAccuracyThresholdAudio { ETimespan::TicksPerMillisecond * 2 };
 		int32 NextKeyframeThresholdMillis { 2 };
 		bool bReadFirstTimecode = true;
 		bool bReadSampleTimecode = true;
@@ -384,7 +386,7 @@ private:
 		void SetSampleQueue(const TSharedPtr<FMediaSamples, ESPMode::ThreadSafe>& InNewSampleQueue);
 	private:
 
-		void UpdateTrackIterator();
+		void UpdateTrackIterator(const FTimespan& InForTime);
 		void StepTrackIterator(bool bPerformFlush);
 		bool CreateDecoder();
 		void DestroyDecoder();
