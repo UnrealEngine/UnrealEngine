@@ -18644,15 +18644,56 @@ FLayerNodeId FMaterialLayersFunctionsTree::AddNode(const FPayload& InPayload, FN
 	return NodeId;
 }	
 
-
-
-FLayerNodeIdArray FMaterialLayersFunctionsTree::RemoveNode(FNodeId RemovedNodeId)
+int FMaterialLayersFunctionsTree::RemoveNodeBranch(FNode* BranchParentNode, TArray<FNodeId>& RemovedIds, TArray<FPayload>& RemovedPayloads)
 {
-	FLayerNodeIdArray RemovedIds;
+	int NumRemoved = 0;
+	if (BranchParentNode)
+	{
+		FNodeId RemovedNodeId = BranchParentNode->ChildrenHead;
+		while (IsValidId(RemovedNodeId))
+		{
+			FNode* RemovedNode = GetNode(RemovedNodeId);
+
+			// Record the removed node and payload
+			RemovedIds.Add(RemovedNodeId);
+			RemovedPayloads.Add(Payloads[RemovedNodeId]);
+			NumRemoved++;
+
+			// Remove the potential branch of nodes UNDER this removed node
+			NumRemoved += RemoveNodeBranch(RemovedNode, RemovedIds, RemovedPayloads);
+			
+			// Clear the deleted node
+			FNodeId NextSyblingId = RemovedNode->NextSibling;
+			Nodes[RemovedNodeId] = FNode();
+			Payloads[RemovedNodeId] = FPayload();
+
+			// Move on to the next sybling
+			RemovedNodeId = NextSyblingId;
+		}
+
+		BranchParentNode->ChildrenHead = InvalidId; // Disconnect the branch removed from the parent
+	}
+
+	return NumRemoved;
+}
+
+std::pair<TArray<FMaterialLayersFunctionsTree::FNodeId>, TArray<FMaterialLayersFunctionsTree::FPayload>> FMaterialLayersFunctionsTree::RemoveNode(FNodeId RemovedNodeId)
+{
+	TArray<FNodeId> RemovedIds;
+	TArray<FPayload> RemovedPayloads;
 
 	FNode* RemovedNode = GetNode(RemovedNodeId);
 	if (!RemovedNode)
-		return RemovedIds;
+		return { RemovedIds, RemovedPayloads };
+
+	// Record the removed node and payload
+	RemovedIds.Add(RemovedNodeId);
+	RemovedPayloads.Add(Payloads[RemovedNodeId]);
+
+	// remove the branch of nodes starting at the removed node
+	RemoveNodeBranch(RemovedNode, RemovedIds, RemovedPayloads);
+
+	// Then remove the node itself
 
 	FNodeId NextId = RemovedNode->NextSibling;
 
@@ -18698,11 +18739,11 @@ FLayerNodeIdArray FMaterialLayersFunctionsTree::RemoveNode(FNodeId RemovedNodeId
 		PrevNode->NextSibling = NextId;
 	}
 
+	// Clear the node and payload that just have been removed
 	Nodes[RemovedNodeId] = FNode();
 	Payloads[RemovedNodeId] = FPayload();
-	RemovedIds.Add(RemovedNodeId);
 
-	return RemovedIds;
+	return { RemovedIds, RemovedPayloads };
 }
 
 void FMaterialLayersFunctionsTree::MoveNode(FNodeId InNodeId, FNodeId DstParentId, int32 InSiblingIndex)
@@ -18809,22 +18850,6 @@ FString FMaterialLayersFunctionsTree::Log(FString InTab) const
 }
 
 namespace MLFT {
-
-	void RemovePayloadIndex(FMaterialLayersFunctionsTree& Tree, int32 InRemovedIdx)
-	{
-		for (auto& Payload : Tree.Payloads)
-		{
-			if (Payload.Layer > InRemovedIdx)
-			{
-				Payload.Layer--;
-			}
-			if (Payload.Blend > InRemovedIdx - 1)
-			{
-				Payload.Blend--;
-			}
-		}
-	}
-
 
 	FString Print(const FMaterialLayersFunctionsRuntimeData* LFRD, FString InTab)
 	{
@@ -19813,15 +19838,45 @@ void FMaterialLayersFunctions::RemoveLayerNodeAt(FLayerNodeId InNodeId)
 
 	if (Tree.IsValidId(InNodeId))
 	{
-		FLayerNodePayload* Payload = Tree.GetPayload(InNodeId);
-		if (Payload && (Payload->Layer >= 0 && Payload->Layer < Layers.Num()))
-		{
-			RemoveBlendedLayerAt(Payload->Layer);
+		auto [RemovedNodes, RemovedPayloads] = Tree.RemoveNode(InNodeId);
 
-			MLFT::RemovePayloadIndex(Tree, Payload->Layer);
+		// The node and its branch have been removed from the tree
+		// Now remove the actual asset from Layers and Blends functions at the corresponding indices (stored in the payload)
+		
+		// Extract the actual asset indices from the returned removed payload 
+		TArray<int32> RemovedAssetIndices;
+		for (auto& Payload : RemovedPayloads)
+		{
+			if (Payload.Layer >= 0 && Payload.Layer < Layers.Num())
+			{
+				RemovedAssetIndices.Add(Payload.Layer);
+			}
 		}
 
-		Tree.RemoveNode(InNodeId);
+		// THen sort the indices in growing order
+		RemovedAssetIndices.Sort();
+
+		// And now from back to front
+		// REMOVE the actual asset in the Layers/Blends arrays
+		// AND adjust the stored indices in the tree node payload
+		for (int i = 0; i < RemovedAssetIndices.Num(); ++i)
+		{
+			int AssetIndex = RemovedAssetIndices[RemovedAssetIndices.Num() - 1 - i];
+
+			RemoveBlendedLayerAt(AssetIndex);
+
+			for (auto& Payload : Tree.Payloads)
+			{
+				if (Payload.Layer > AssetIndex)
+				{
+					Payload.Layer--;
+				}
+				if (Payload.Blend > AssetIndex)
+				{
+					Payload.Blend--;
+				}
+			}
+		}	
 	}
 
 	MLFT::Log(this, __FUNCTION__);

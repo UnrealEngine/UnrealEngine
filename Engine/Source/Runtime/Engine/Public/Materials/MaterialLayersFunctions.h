@@ -278,8 +278,8 @@ public:
 	// detach the node from the tree hierarchy as well as all the children recursively
 	// the nodes are all cleared in the array of nodes
 	// the payloads are NOT cleared and still hold on their value
-	// return the array of Id of the removed nodes
-	TArray<FNodeId> RemoveNode(FNodeId RemovedNodeId);
+	// return the array of Id of the removed nodes AND the array of Payloads removed
+	std::pair<TArray<FNodeId>, TArray<FPayload>> RemoveNode(FNodeId RemovedNodeId);
 	
 	// Move node from one position to another
 	void MoveNode(FNodeId InNodeId, FNodeId DstParentId, int32 InSiblingIndex);
@@ -337,6 +337,8 @@ public:
 private:
 	FNodeId AllocNode(const FPayload& InPayload);
 
+	// Remove iteratively a full branch of nodes
+	int RemoveNodeBranch(FNode* BranchParentNode, TArray<FNodeId>& RemovedIds, TArray<FPayload>& RemovedPayloads);
 };
 
 template<>

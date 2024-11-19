@@ -76,6 +76,12 @@ bool IsAssetDataAMaterialLayerBlendFunction(const FAssetData& AssetData)
 	return AssetData.IsInstanceOf(UMaterialFunctionMaterialLayerBlend::StaticClass()) || AssetData.IsInstanceOf(UMaterialFunctionMaterialLayerBlendInstance::StaticClass());
 }
 
+// Check if the assetdata is avalid MaterialLayerBlend Function or FunctionInstance
+bool FilterAssetDataAMaterialLayerBlendFunction(const FAssetData& AssetData)
+{
+	return !AssetData.IsInstanceOf(UMaterialFunctionMaterialLayerBlend::StaticClass()) && !AssetData.IsInstanceOf(UMaterialFunctionMaterialLayerBlendInstance::StaticClass());
+}
+
 /// ===========================================================================================================
 /// SMaterialSubstrateItem Methods
 /// ===========================================================================================================
@@ -634,19 +640,14 @@ void SMaterialSubstrateTreeItem::Construct(const FArguments& InArgs, const TShar
                 		})
                 		.OnObjectChanged_Lambda([=, this](const FAssetData& InAssetData)
                 		{
-							if (IsAssetDataAMaterialLayerBlendFunction(InAssetData))
-							{
-								FSoftObjectPath ObjPath = InAssetData.GetSoftObjectPath();
-								AssetChild->ParameterHandle->SetValue(ObjPath.TryLoad());
+							FSoftObjectPath ObjPath = InAssetData.GetSoftObjectPath();
+							AssetChild->ParameterHandle->SetValue(ObjPath.TryLoad());
 
-								Tree->FunctionInstanceHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
-								Tree->CreateGroupsWidget();
-								Tree->RequestTreeRefresh();
-							}
+							Tree->FunctionInstanceHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+							Tree->CreateGroupsWidget();
+							Tree->RequestTreeRefresh();
                 		})
-                		// TODO: We need to authorize several UCLass in this asset picker UMaterialFunctionMaterialLayerBlend AND UMaterialFunctionMaterialLayerBlendInstance
-						// the widget only support one, we need to find a solution
-						//.AllowedClass(UMaterialFunctionMaterialLayerBlend::StaticClass())
+						.OnShouldFilterAsset_Static(&FilterAssetDataAMaterialLayerBlendFunction)
                 		.AllowClear(true)
                 		.DisplayUseSelected(false)
                 		.DisplayBrowse(false);
