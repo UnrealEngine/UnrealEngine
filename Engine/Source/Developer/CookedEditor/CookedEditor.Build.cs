@@ -30,7 +30,7 @@ public class CookedEditor : ModuleRules
 		PublicIncludePathModuleNames.Add("WindowsTargetPlatformSettings");
 		PublicIncludePathModuleNames.Add("WindowsTargetPlatformControls");
 
-		if (IsPlatformAvailable(UnrealTargetPlatform.Linux))
+		if (IsPlatformAvailable(UnrealTargetPlatform.Linux, bIgnoreSDKCheck: true))
 		{
 			PublicDefinitions.Add("COOKEDEDITOR_WITH_LINUXTARGETPLATFORM=1");
 			PublicIncludePathModuleNames.Add("LinuxTargetPlatformSettings");
