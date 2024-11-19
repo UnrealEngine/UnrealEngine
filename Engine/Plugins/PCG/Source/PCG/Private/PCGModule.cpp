@@ -57,12 +57,6 @@ void FPCGModule::StartupModule()
 void FPCGModule::ShutdownModule()
 {
 	FCoreDelegates::OnPreExit.RemoveAll(this);
-	
-#if WITH_EDITOR
-	DeregisterNativeElementDeterminismTests();
-
-	PCGDeterminismTests::FNativeTestRegistry::Destroy();
-#endif // WITH_EDITOR
 }
 
 void FPCGModule::PreExit()
@@ -70,6 +64,12 @@ void FPCGModule::PreExit()
 	// Unregistering accessor methods
 	AttributeAccessorFactory.UnregisterDefaultMethods();
 	AttributeAccessorFactory.UnregisterMethods<UPCGPointData>();
+
+#if WITH_EDITOR
+	DeregisterNativeElementDeterminismTests();
+
+	PCGDeterminismTests::FNativeTestRegistry::Destroy();
+#endif // WITH_EDITOR
 }
 
 #if WITH_EDITOR
