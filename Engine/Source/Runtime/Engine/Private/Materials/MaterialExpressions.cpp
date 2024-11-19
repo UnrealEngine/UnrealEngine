@@ -149,7 +149,6 @@
 #include "Materials/MaterialExpressionModulo.h"
 #include "Materials/MaterialExpressionMultiply.h"
 #include "Materials/MaterialExpressionNaniteReplace.h"
-#include "Materials/MaterialExpressionNoise.h"
 #include "Materials/MaterialExpressionNormalize.h"
 #include "Materials/MaterialExpressionNeuralPostProcessNode.h"
 #include "Materials/MaterialExpressionObjectBounds.h"
@@ -261,7 +260,6 @@
 #include "Materials/MaterialExpressionTruncateLWC.h"
 #include "Materials/MaterialExpressionTwoSidedSign.h"
 #include "Materials/MaterialExpressionUserSceneTexture.h"
-#include "Materials/MaterialExpressionVectorNoise.h"
 #include "Materials/MaterialExpressionVertexColor.h"
 #include "Materials/MaterialExpressionVertexNormalWS.h"
 #include "Materials/MaterialExpressionVertexTangentWS.h"
@@ -693,7 +691,7 @@ int32 CompileSubstrateBlendFunction(FMaterialCompiler* Compiler, const int32 A, 
 	return INDEX_NONE;
 }
 
-EWorldPositionIncludedOffsets GetWorldPositionTypeWithOrigin(EPositionOrigin PositionOrigin, bool IncludeOffsets = true)
+extern EWorldPositionIncludedOffsets GetWorldPositionTypeWithOrigin(EPositionOrigin PositionOrigin, bool IncludeOffsets = true)
 {
 	switch (PositionOrigin)
 	{
@@ -704,7 +702,7 @@ EWorldPositionIncludedOffsets GetWorldPositionTypeWithOrigin(EPositionOrigin Pos
 	return WPT_Default;
 }
 
-FName GetWorldPositionInputName(EPositionOrigin PositionOrigin)
+extern FName GetWorldPositionInputName(EPositionOrigin PositionOrigin)
 {
 	switch (PositionOrigin)
 	{
@@ -22899,231 +22897,6 @@ void UMaterialExpressionNaniteReplace::GetCaption(TArray<FString>& OutCaptions) 
 void UMaterialExpressionNaniteReplace::GetExpressionToolTip(TArray<FString>& OutToolTip)
 {
 	ConvertToMultilineToolTip(TEXT("Allows material to define specialized behavior when being rendered with Nanite."), 40, OutToolTip);
-}
-#endif // WITH_EDITOR
-
-///////////////////////////////////////////////////////////////////////////////
-// UMaterialExpressionNoise
-///////////////////////////////////////////////////////////////////////////////
-UMaterialExpressionNoise::UMaterialExpressionNoise(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	// Structure to hold one-time initialization
-	struct FConstructorStatics
-	{
-		FText NAME_Utility;
-		FConstructorStatics()
-			: NAME_Utility(LOCTEXT( "Utility", "Utility" ))
-		{
-		}
-	};
-	static FConstructorStatics ConstructorStatics;
-
-	Scale = 1.0f;
-	Levels = 6;
-	Quality = 1;
-	OutputMin = -1.0f;
-	OutputMax = 1.0f;
-	LevelScale = 2.0f;
-	NoiseFunction = NOISEFUNCTION_SimplexTex;
-	bTurbulence = true;
-	bTiling = false;
-	RepeatSize = 512;
-
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Utility);
-#endif
-
-}
-
-#if WITH_EDITOR
-bool UMaterialExpressionNoise::CanEditChange(const FProperty* InProperty) const
-{
-	bool bIsEditable = Super::CanEditChange(InProperty);
-	if (bIsEditable && InProperty != nullptr)
-	{
-		FName PropertyFName = InProperty->GetFName();
-
-		bool bTilableNoiseType = NoiseFunction == NOISEFUNCTION_GradientALU || NoiseFunction == NOISEFUNCTION_ValueALU 
-			|| NoiseFunction == NOISEFUNCTION_GradientTex || NoiseFunction == NOISEFUNCTION_VoronoiALU;
-
-		bool bSupportsQuality = (NoiseFunction == NOISEFUNCTION_VoronoiALU);
-
-		if (PropertyFName == GET_MEMBER_NAME_CHECKED(UMaterialExpressionNoise, bTiling))
-		{
-			bIsEditable = bTilableNoiseType;
-		}
-		else if (PropertyFName == GET_MEMBER_NAME_CHECKED(UMaterialExpressionNoise, RepeatSize))
-		{
-			bIsEditable = bTilableNoiseType && bTiling;
-		}
-
-		if (PropertyFName == GET_MEMBER_NAME_CHECKED(UMaterialExpressionNoise, Quality))
-		{
-			bIsEditable = bSupportsQuality;
-		}
-	}
-
-	return bIsEditable;
-}
-
-FName UMaterialExpressionNoise::GetInputName(int32 InputIndex) const
-{
-	if (GetInput(InputIndex) == &Position)
-	{
-		return GetWorldPositionInputName(WorldPositionOriginType);
-	}
-
-	return Super::GetInputName(InputIndex);
-}
-
-void UMaterialExpressionNoise::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
-	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, WorldPositionOriginType))
-	{
-		if (GraphNode)
-		{
-			GraphNode->ReconstructNode();
-		}
-	}
-
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-int32 UMaterialExpressionNoise::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	int32 PositionInput;
-
-	if(Position.GetTracedInput().Expression)
-	{
-		PositionInput = Position.Compile(Compiler);
-	}
-	else
-	{
-		PositionInput = Compiler->WorldPosition(GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
-	}
-
-	int32 FilterWidthInput;
-
-	if(FilterWidth.GetTracedInput().Expression)
-	{
-		FilterWidthInput = FilterWidth.Compile(Compiler);
-	}
-	else
-	{
-		FilterWidthInput = Compiler->Constant(0);
-	}
-
-	return Compiler->Noise(PositionInput, WorldPositionOriginType, Scale, Quality, NoiseFunction, bTurbulence, Levels, OutputMin, OutputMax, LevelScale, FilterWidthInput, bTiling, RepeatSize);
-}
-
-void UMaterialExpressionNoise::GetCaption(TArray<FString>& OutCaptions) const
-{
-	const UEnum* NFEnum = StaticEnum<ENoiseFunction>();
-	check(NFEnum);
-	OutCaptions.Add(NFEnum->GetDisplayNameTextByValue(NoiseFunction).ToString());
-	OutCaptions.Add(TEXT("Noise"));
-}
-#endif // WITH_EDITOR
-
-///////////////////////////////////////////////////////////////////////////////
-// UMaterialExpressionVectorNoise
-///////////////////////////////////////////////////////////////////////////////
-UMaterialExpressionVectorNoise::UMaterialExpressionVectorNoise(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	// Structure to hold one-time initialization
-	struct FConstructorStatics
-	{
-		FText NAME_Utility;
-		FConstructorStatics()
-			: NAME_Utility(LOCTEXT("Utility", "Utility"))
-		{
-		}
-	};
-	static FConstructorStatics ConstructorStatics;
-
-	Quality = 1;
-	NoiseFunction = VNF_CellnoiseALU;
-	bTiling = false;
-	TileSize = 300;
-
-#if WITH_EDITORONLY_DATA
-	MenuCategories.Add(ConstructorStatics.NAME_Utility);
-#endif
-}
-
-#if WITH_EDITOR
-bool UMaterialExpressionVectorNoise::CanEditChange(const FProperty* InProperty) const
-{
-	bool bIsEditable = Super::CanEditChange(InProperty);
-	if (bIsEditable && InProperty != nullptr)
-	{
-		FName PropertyFName = InProperty->GetFName();
-
-		bool bSupportsQuality = (NoiseFunction == VNF_VoronoiALU);
-
-		if (PropertyFName == GET_MEMBER_NAME_CHECKED(UMaterialExpressionVectorNoise, TileSize))
-		{
-			bIsEditable = bTiling;
-		}
-
-		else if (PropertyFName == GET_MEMBER_NAME_CHECKED(UMaterialExpressionVectorNoise, Quality))
-		{
-			bIsEditable = bSupportsQuality;
-		}
-	}
-
-	return bIsEditable;
-}
-
-FName UMaterialExpressionVectorNoise::GetInputName(int32 InputIndex) const
-{
-	if (GetInput(InputIndex) == &Position)
-	{
-		return GetWorldPositionInputName(WorldPositionOriginType);
-	}
-
-	return Super::GetInputName(InputIndex);
-}
-
-void UMaterialExpressionVectorNoise::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
-{
-	const FName PropertyName = PropertyChangedEvent.GetPropertyName();
-	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(ThisClass, WorldPositionOriginType))
-	{
-		if (GraphNode)
-		{
-			GraphNode->ReconstructNode();
-		}
-	}
-
-	Super::PostEditChangeProperty(PropertyChangedEvent);
-}
-
-int32 UMaterialExpressionVectorNoise::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
-{
-	int32 PositionInput;
-
-	if (Position.GetTracedInput().Expression)
-	{
-		PositionInput = Position.Compile(Compiler);
-	}
-	else
-	{
-		PositionInput = Compiler->WorldPosition(GetWorldPositionTypeWithOrigin(WorldPositionOriginType));
-	}
-
-	return Compiler->VectorNoise(PositionInput, WorldPositionOriginType, Quality, NoiseFunction, bTiling, TileSize);
-}
-
-void UMaterialExpressionVectorNoise::GetCaption(TArray<FString>& OutCaptions) const
-{
-	const UEnum* VNFEnum = StaticEnum<EVectorNoiseFunction>();
-	check(VNFEnum);
-	OutCaptions.Add(VNFEnum->GetDisplayNameTextByValue(NoiseFunction).ToString());
-	OutCaptions.Add(TEXT("Vector Noise"));
 }
 #endif // WITH_EDITOR
 

@@ -11804,6 +11804,16 @@ int32 FHLSLMaterialTranslator::VectorNoise(int32 Position, EPositionOrigin Posit
 	}
 }
 
+int32 FHLSLMaterialTranslator::ScalarBlueNoise()
+{
+	if (Material->GetMaterialDomain() != EMaterialDomain::MD_Surface)
+	{
+		Errorf(TEXT("ScalarBlueNoise node can only be used within Surface domain materials %s (asset: %s).\r\n"), *Material->GetDebugName(), *Material->GetAssetPath().ToString());
+	}
+	
+	return AddCodeChunk(MCT_Float1, TEXT("ViewScalarBlueNoise(Parameters.SvPosition.xy, View.StateFrameIndex)"));
+}
+
 int32 FHLSLMaterialTranslator::BlackBody( int32 Temp )
 {
 	if( Temp == INDEX_NONE )

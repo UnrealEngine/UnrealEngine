@@ -1372,6 +1372,10 @@ public:
 
 	/** Path of the tiled blue-noise texture */
 	UPROPERTY(globalconfig)
+	FSoftObjectPath BlueNoiseScalarMobileTextureName;
+
+	/** Path of the tiled blue-noise texture */
+	UPROPERTY(globalconfig)
 	FSoftObjectPath BlueNoiseVec2TextureName;
 
 	/** Texture used for GGX LTC integration (Amplitude Texture) */
@@ -1998,7 +2002,7 @@ public:
 	/** Delay loading this texture until it is needed by the renderer.
 	* The texture is uncompressed and contains no mips so it can't be streamed.
 	*/
-	ENGINE_API void LoadBlueNoiseTexture();
+	ENGINE_API void LoadBlueNoiseTexture(bool LoadVector2BlueNoiseTexture);
 
 	/** Delay loading this texture until it is needed by the renderer. */
 	ENGINE_API void LoadDefaultFilmGrainTexture();

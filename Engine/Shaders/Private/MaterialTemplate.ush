@@ -2004,6 +2004,13 @@ float3 RotateAboutAxis(float4 NormalizedRotationAxisAndAngle, FWSVector3 Positio
 	return R - UAxis;
 }
 
+float ViewScalarBlueNoise(uint2 ScreenCoord, uint FrameIndex)
+{
+	uint3 WrappedCoordinate = uint3(ScreenCoord, FrameIndex) & View.BlueNoiseModuloMasks;
+	uint3 TextureCoordinate = uint3(WrappedCoordinate.x, WrappedCoordinate.z * View.BlueNoiseDimensions.y + WrappedCoordinate.y, 0);
+	return View.BlueNoiseScalarTexture.Load(TextureCoordinate, 0).x;
+}
+
 // Material Expression function
 float MaterialExpressionDepthOfFieldFunction(float SceneDepth, int FunctionValueIndex)
 {
@@ -4284,6 +4291,8 @@ void GetMaterialCoverageAndClipping(FMaterialPixelParameters Parameters, FPixelM
 
 #if MATERIALBLENDING_MASKED && !SINGLE_LAYER_WATER_NO_DISCARD
 	#if MATERIAL_DITHER_OPACITY_MASK
+
+	#if 0
 		/*
 		5 value dither. Every value present in +
 		012
@@ -4301,6 +4310,12 @@ void GetMaterialCoverageAndClipping(FMaterialPixelParameters Parameters, FPixelM
 		float Dither5 = frac( ( Pos.x + Pos.y * 2 - 1.5 + ResolvedView.TemporalAAParams.x ) / 5 );
 		float Noise = frac( dot( float2( 171.0, 231.0 ) / 71, Pos.xy ) );
 		float Dither = ( Dither5 * 5 + Noise ) * (1.0 / 6.0);
+	#else
+		// New dithering based on Blue noise
+		float Noise2  = ViewScalarBlueNoise(Parameters.SvPosition.xy, View.StateFrameIndex);
+		const float LegacyAdjustement = 0.83f; // This is required to get the same look and empty areas as the legacy one.
+		float Dither = LegacyAdjustement * Noise2;
+	#endif
 
 		clip( GetMaterialMask(PixelMaterialInputs) + Dither - 0.5 );
 	#else

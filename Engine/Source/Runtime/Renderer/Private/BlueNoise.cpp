@@ -43,7 +43,11 @@ FBlueNoiseParameters GetBlueNoiseParameters()
 		&&(Out.ModuloMasks.Z + 1) == Out.Dimensions.Z);
 
 	Out.ScalarTexture = GEngine->BlueNoiseScalarTexture->GetResource()->TextureRHI;
-	Out.Vec2Texture = GEngine->BlueNoiseVec2Texture->GetResource()->TextureRHI;
+	Out.Vec2Texture = GSystemTextures.BlackDummy->GetRHI();
+	if (GEngine->BlueNoiseVec2Texture != nullptr)
+	{
+		Out.Vec2Texture = GEngine->BlueNoiseVec2Texture->GetResource()->TextureRHI;
+	}
 	return Out;
 }
 

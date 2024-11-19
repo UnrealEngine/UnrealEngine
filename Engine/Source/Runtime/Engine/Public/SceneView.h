@@ -1181,6 +1181,11 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FViewUniformShaderParamete
 
 	SHADER_PARAMETER_SRV(Buffer<float>, PhysicsFieldClipmapBuffer)
 
+	// Blue noise texture
+	SHADER_PARAMETER_TEXTURE(Texture2D<float>, BlueNoiseScalarTexture)
+	SHADER_PARAMETER(FIntVector, BlueNoiseDimensions)
+	SHADER_PARAMETER(FIntVector, BlueNoiseModuloMasks)
+
 	// Ray tracing
 	SHADER_PARAMETER(FVector3f, TLASPreViewTranslationHigh)
 	SHADER_PARAMETER(FVector3f, TLASPreViewTranslationLow)

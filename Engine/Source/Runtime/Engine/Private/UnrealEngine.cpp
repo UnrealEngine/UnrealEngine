@@ -3436,14 +3436,23 @@ void UEngine::LoadDefaultBloomTexture()
 	}
 }
 
-void UEngine::LoadBlueNoiseTexture()
+void UEngine::LoadBlueNoiseTexture(bool LoadVector2BlueNoiseTexture)
 {
+	// Always load the scalar blue noise texture.
 	if (BlueNoiseScalarTexture == nullptr)
 	{
-		LoadEngineTexture(BlueNoiseScalarTexture, *BlueNoiseScalarTextureName.ToString());
+		if (GetFeatureLevelShadingPath(GMaxRHIFeatureLevel) == EShadingPath::Mobile)
+		{
+			LoadEngineTexture(BlueNoiseScalarTexture, *BlueNoiseScalarMobileTextureName.ToString());
+		}
+		else
+		{
+			LoadEngineTexture(BlueNoiseScalarTexture, *BlueNoiseScalarTextureName.ToString());
+		}
 	}
 
-	if (BlueNoiseVec2Texture == nullptr)
+	// Only load the vector2 blue noise texture if required.
+	if (LoadVector2BlueNoiseTexture && BlueNoiseVec2Texture == nullptr)
 	{
 		LoadEngineTexture(BlueNoiseVec2Texture, *BlueNoiseVec2TextureName.ToString());
 	}
