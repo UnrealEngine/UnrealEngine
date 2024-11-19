@@ -56,7 +56,7 @@ namespace UE::Tasks
 	using LowLevelTasks::ToTaskPriority;
 
 	// special task priorities for tasks that are never sent to the scheduler
-	enum class EExtendedTaskPriority
+	enum class EExtendedTaskPriority : int8
 	{
 		None,
 		Inline, // a task priority for "inline" task execution - a task is executed "inline" by the thread that unlocked it, w/o scheduling
