@@ -475,28 +475,30 @@ namespace Chaos
 
 	FContactPoint CapsuleCapsuleContactPoint(const FCapsule& A, const FRigidTransform3& ATransform, const FCapsule& B, const FRigidTransform3& BTransform)
 	{
-		FContactPoint Result;
+		FContactPointf Result;
 
-		FVector A1 = ATransform.TransformPosition(FVector(A.GetX1f()));
-		FVector A2 = ATransform.TransformPosition(FVector(A.GetX2f()));
-		FVector B1 = BTransform.TransformPosition(FVector(B.GetX1f()));
-		FVector B2 = BTransform.TransformPosition(FVector(B.GetX2f()));
-		FVector P1, P2;
+		const FRigidTransform3f CapsuleAToCapsuleBf = FRigidTransform3f(ATransform.GetRelativeTransformNoScale(BTransform));
+
+		const FVector3f A1 = CapsuleAToCapsuleBf.TransformPosition(A.GetX1f());
+		const FVector3f A2 = CapsuleAToCapsuleBf.TransformPosition(A.GetX2f());
+		const FVector3f B1 = B.GetX1f();
+		const FVector3f B2 = B.GetX2f();
+		FVector3f P1, P2;
 		FMath::SegmentDistToSegmentSafe(A1, A2, B1, B2, P1, P2);
 
-		FVec3 Delta = P2 - P1;
-		FReal DeltaLen = Delta.Size();
+		const FVec3f Delta = P2 - P1;
+		const FRealSingle DeltaLen = Delta.Size();
 		if (DeltaLen > UE_KINDA_SMALL_NUMBER)
 		{
-			FReal NewPhi = DeltaLen - (A.GetRadiusf() + B.GetRadiusf());
-			FVec3 Dir = Delta / DeltaLen;
-			FVec3 Normal = -Dir;
-			FVec3 LocationA = P1 + Dir * A.GetRadiusf();
-			FVec3 LocationB = P2 - Dir * B.GetRadiusf();
+			const FRealSingle NewPhi = DeltaLen - (A.GetRadiusf() + B.GetRadiusf());
+			const FVec3f Dir = Delta / DeltaLen;
+			const FVec3f Normal = -Dir;
+			const FVec3f LocationA = P1 + Dir * A.GetRadiusf();
+			const FVec3f LocationB = P2 - Dir * B.GetRadiusf();
 
-			Result.ShapeContactPoints[0] = ATransform.InverseTransformPosition(LocationA);
-			Result.ShapeContactPoints[1] = BTransform.InverseTransformPosition(LocationB);
-			Result.ShapeContactNormal = BTransform.InverseTransformVector(Normal);
+			Result.ShapeContactPoints[0] = CapsuleAToCapsuleBf.InverseTransformPosition(LocationA);
+			Result.ShapeContactPoints[1] = LocationB;
+			Result.ShapeContactNormal = Normal;
 			Result.Phi = NewPhi;
 		}
 
