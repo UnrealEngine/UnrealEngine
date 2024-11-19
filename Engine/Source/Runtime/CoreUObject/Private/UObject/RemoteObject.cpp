@@ -54,7 +54,15 @@ public:
 		FRemoteObjectId Id = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object);
 		{
 			UE::TScopeLock MapLock(ObjectMapCritical);
-			IdToObjectMap.Remove(Id);
+
+			// only erase the entry from the map if the pointer matches the object
+			// we're trying to unmap, since the remote id may since have been mapped
+			// to a new object, and we don't want to remove that still-valid mapping
+			auto Iter = IdToObjectMap.CreateKeyIterator(Id);
+			if (Iter && (Iter.Value() == Object))
+			{
+				Iter.RemoveCurrent();
+			}
 		}
 	}
 
