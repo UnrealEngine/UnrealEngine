@@ -12,6 +12,19 @@ struct FFloorCheckResult;
 struct FRelativeBaseInfo;
 struct FMovementRecord;
 
+// Behavior policy for performing floor checks in walking mode when no movement is occurring. 
+UENUM(BlueprintType)
+enum class EStaticFloorCheckPolicy : uint8
+{
+	// Always perform floor checks, even when not moving. You may want this if static bases may disappear from underneath.
+	Always = 0				UMETA(DisplayName = "Always"),
+
+	// Only perform floor checks when not moving IF we're on a dynamic movement base
+	OnDynamicBaseOnly = 1	UMETA(DisplayName = "OnDynamicBaseOnly"),
+};
+
+
+
 /**
  * WalkingMode: a default movement mode for traversing surfaces and movement bases (walking, running, sneaking, etc.)
  */
@@ -37,6 +50,11 @@ public:
 	void SetTurnGeneratorClass(UPARAM(meta=(MustImplement="/Script/Mover.TurnGeneratorInterface", AllowAbstract="false")) TSubclassOf<UObject> TurnGeneratorClass);
 
 protected:
+
+	/** Choice of behavior for floor checks while not moving.  */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	EStaticFloorCheckPolicy FloorCheckPolicy = EStaticFloorCheckPolicy::OnDynamicBaseOnly;
+
 	/** Optional modular object for generating rotation towards desired orientation. If not specified, linear interpolation will be used. */
 	UPROPERTY(EditAnywhere, Instanced, Category=Mover, meta=(MustImplement="/Script/Mover.TurnGeneratorInterface"))
 	TObjectPtr<UObject> TurnGenerator;

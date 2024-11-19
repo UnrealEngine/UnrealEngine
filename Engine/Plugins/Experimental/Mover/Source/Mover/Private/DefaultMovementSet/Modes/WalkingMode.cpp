@@ -261,31 +261,35 @@ void UWalkingMode::OnSimulationTick(const FSimulationTickParams& Params, FMoverT
 	}
 	else
 	{
-		// If the actor isn't moving we still need to check if they have a valid floor
-		UFloorQueryUtils::FindFloor(MovingComponents, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, UpdatedPrimitive->GetComponentLocation(), CurrentFloor);
-		
-		FHitResult Hit(CurrentFloor.HitResult);
-		if (Hit.bStartPenetrating)
+		// If the actor isn't moving we still may need to check if they have a valid floor, such as if they're on an elevator platform moving up/down
+		if ((FloorCheckPolicy == EStaticFloorCheckPolicy::Always) || 
+		    (FloorCheckPolicy == EStaticFloorCheckPolicy::OnDynamicBaseOnly && StartingSyncState->GetMovementBase()))
 		{
-			// The floor check failed because it started in penetration
-			// We do not want to try to move downward because the downward sweep failed, rather we'd like to try to pop out of the floor.
-			Hit.TraceEnd = Hit.TraceStart + UpDirection * 2.4;
-			FVector RequestedAdjustment = UMovementUtils::ComputePenetrationAdjustment(Hit);
+			UFloorQueryUtils::FindFloor(MovingComponents, CommonLegacySettings->FloorSweepDistance, CommonLegacySettings->MaxWalkSlopeCosine, UpdatedPrimitive->GetComponentLocation(), CurrentFloor);
+		
+			FHitResult Hit(CurrentFloor.HitResult);
+			if (Hit.bStartPenetrating)
+			{
+				// The floor check failed because it started in penetration
+				// We do not want to try to move downward because the downward sweep failed, rather we'd like to try to pop out of the floor.
+				Hit.TraceEnd = Hit.TraceStart + UpDirection * 2.4;
+				FVector RequestedAdjustment = UMovementUtils::ComputePenetrationAdjustment(Hit);
 			
-			const EMoveComponentFlags IncludeBlockingOverlapsWithoutEvents = (MOVECOMP_NeverIgnoreBlockingOverlaps | MOVECOMP_DisableBlockingOverlapDispatch);
-			EMoveComponentFlags MoveComponentFlags = MOVECOMP_NoFlags;
-			MoveComponentFlags = (MoveComponentFlags | IncludeBlockingOverlapsWithoutEvents);
-			UMovementUtils::TryMoveToResolvePenetration(Params.MovingComps, MoveComponentFlags, RequestedAdjustment, Hit, UpdatedComponent->GetComponentQuat(), MoveRecord);
-		}
+				const EMoveComponentFlags IncludeBlockingOverlapsWithoutEvents = (MOVECOMP_NeverIgnoreBlockingOverlaps | MOVECOMP_DisableBlockingOverlapDispatch);
+				EMoveComponentFlags MoveComponentFlags = MOVECOMP_NoFlags;
+				MoveComponentFlags = (MoveComponentFlags | IncludeBlockingOverlapsWithoutEvents);
+				UMovementUtils::TryMoveToResolvePenetration(Params.MovingComps, MoveComponentFlags, RequestedAdjustment, Hit, UpdatedComponent->GetComponentQuat(), MoveRecord);
+			}
 		
-		if (!CurrentFloor.IsWalkableFloor() && !Hit.bStartPenetrating)
-		{
-			// No floor or not walkable, so let's let the airborne movement mode deal with it
-			OutputState.MovementEndState.NextModeName = CommonLegacySettings->AirMovementModeName;
-			OutputState.MovementEndState.RemainingMs = Params.TimeStep.StepMs;
-			MoveRecord.SetDeltaSeconds((Params.TimeStep.StepMs - OutputState.MovementEndState.RemainingMs) * 0.001f);
-			CaptureFinalState(UpdatedComponent, bDidAttemptMovement, CurrentFloor, MoveRecord, OutputSyncState);
-			return;
+			if (!CurrentFloor.IsWalkableFloor() && !Hit.bStartPenetrating)
+			{
+				// No floor or not walkable, so let's let the airborne movement mode deal with it
+				OutputState.MovementEndState.NextModeName = CommonLegacySettings->AirMovementModeName;
+				OutputState.MovementEndState.RemainingMs = Params.TimeStep.StepMs;
+				MoveRecord.SetDeltaSeconds((Params.TimeStep.StepMs - OutputState.MovementEndState.RemainingMs) * 0.001f);
+				CaptureFinalState(UpdatedComponent, bDidAttemptMovement, CurrentFloor, MoveRecord, OutputSyncState);
+				return;
+			}
 		}
 	}
 
