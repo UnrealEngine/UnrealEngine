@@ -230,7 +230,8 @@ class FInterpreter
 	VFailureContext* Failure;
 	VTask* Task;
 	VRestValue EffectToken{0};
-	VSuspension* CurrentSuspension{nullptr};
+	/// This represents the current queue that newly-unblocked suspensions get enqueued on.
+	VSuspension* UnblockedSuspensionQueue{nullptr};
 
 	VFailureContext* const OutermostFailureContext;
 	VTask* OutermostTask;
@@ -598,7 +599,7 @@ class FInterpreter
 
 	bool Def(VValue ResultSlot, VValue Value)
 	{
-		return Def(Context, ResultSlot, Value, CurrentSuspension);
+		return Def(Context, ResultSlot, Value, UnblockedSuspensionQueue);
 	}
 
 	bool Def(const TWriteBarrier<VValue>& ResultSlot, VValue Value)
@@ -619,7 +620,7 @@ class FInterpreter
 
 	bool Def(VRestValue& ResultSlot, VValue Value)
 	{
-		return Def(Context, ResultSlot, Value, CurrentSuspension);
+		return Def(Context, ResultSlot, Value, UnblockedSuspensionQueue);
 	}
 
 	bool Def(FRegisterIndex ResultSlot, VValue Value)
@@ -649,7 +650,7 @@ class FInterpreter
 
 	bool Def(VReturnSlot& ReturnSlot, VValue Value)
 	{
-		return Def(Context, ReturnSlot, Value, CurrentSuspension);
+		return Def(Context, ReturnSlot, Value, UnblockedSuspensionQueue);
 	}
 
 	void BumpEffectEpoch()
@@ -2320,7 +2321,7 @@ class FInterpreter
 	NextPC = State.PC;                            \
 	NEXT_OP(false, false)
 
-		if (CurrentSuspension)
+		if (UnblockedSuspensionQueue)
 		{
 			goto SuspensionInterpreterLoop;
 		}
@@ -2827,7 +2828,7 @@ class FInterpreter
 					V_DIE("Invalid opcode: %u", static_cast<FOpcodeInt>(State.PC->Opcode));
 			}
 
-			if (CurrentSuspension)
+			if (UnblockedSuspensionQueue)
 			{
 				goto SuspensionInterpreterLoop;
 			}
@@ -2896,12 +2897,20 @@ class FInterpreter
 	SuspensionInterpreterLoop:
 		do
 		{
-			check(!!CurrentSuspension);
+			check(!!UnblockedSuspensionQueue);
+
+			// We want the enqueueing of newly-unblocked suspensions to go onto the unblocked suspension
+			// queue, while also allowing newly-blocked suspensions to be enqueued on a different suspension queue instead.
+			// This allows us to avoid linking both suspension queues together, which would form an execution cycle.
+			VSuspension* CurrentSuspension = UnblockedSuspensionQueue;
+			UnblockedSuspensionQueue = UnblockedSuspensionQueue->Next.Get();
+			CurrentSuspension->Next.Set(Context, nullptr);
+
 			if (!CurrentSuspension->FailureContext->bFailed)
 			{
 				if (VLambdaSuspension* LambdaSuspension = CurrentSuspension->DynamicCast<VLambdaSuspension>())
 				{
-					LambdaSuspension->Callback(Context, *LambdaSuspension, CurrentSuspension);
+					LambdaSuspension->Callback(Context, *LambdaSuspension, UnblockedSuspensionQueue);
 				}
 				else
 				{
@@ -2970,8 +2979,8 @@ class FInterpreter
 									},
 									[](uint32 NamedArg) -> VValue { VERSE_UNREACHABLE(); });
 								NewFrame.ReturnSlot.EffectToken.Set(Context, GetOperand(Op.ReturnEffectToken));
-								VFailureContext& FailureContext = *CurrentSuspension->FailureContext;
-								VTask& TaskContext = *CurrentSuspension->Task;
+								VFailureContext& FailureContext = *BytecodeSuspension.FailureContext;
+								VTask& TaskContext = *BytecodeSuspension.Task;
 								FInterpreter Interpreter(
 									Context,
 									FExecutionState(Function->GetProcedure().GetOpsBegin(), &NewFrame),
@@ -2982,7 +2991,7 @@ class FInterpreter
 							}
 							else
 							{
-								FOpResult Result = CallImpl(Op, Callee, CurrentSuspension->Task.Get(), GetOperand(Op.EffectToken));
+								FOpResult Result = CallImpl(Op, Callee, BytecodeSuspension.Task.Get(), GetOperand(Op.EffectToken));
 								switch (Result.Kind)
 								{
 									case FOpResult::Return:
@@ -3021,8 +3030,8 @@ class FInterpreter
 										return GetOperand(NamedArgumentVals[NamedArg]);
 									});
 								NewFrame.ReturnSlot.EffectToken.Set(Context, GetOperand(Op.ReturnEffectToken));
-								VFailureContext& FailureContext = *CurrentSuspension->FailureContext;
-								VTask& TaskContext = *CurrentSuspension->Task;
+								VFailureContext& FailureContext = *BytecodeSuspension.FailureContext;
+								VTask& TaskContext = *BytecodeSuspension.Task;
 								FInterpreter Interpreter(
 									Context,
 									FExecutionState(Function->GetProcedure().GetOpsBegin(), &NewFrame),
@@ -3033,7 +3042,7 @@ class FInterpreter
 							}
 							else
 							{
-								OP_IMPL_HELPER(CallImpl, Callee, CurrentSuspension->Task.Get(), GetOperand(Op.EffectToken));
+								OP_IMPL_HELPER(CallImpl, Callee, BytecodeSuspension.Task.Get(), GetOperand(Op.EffectToken));
 								DEF(Op.ReturnEffectToken, GetOperand(Op.EffectToken));
 							}
 						}
@@ -3043,7 +3052,7 @@ class FInterpreter
 						{
 							VValue Callee = GetOperand(Op.Callee);
 							REQUIRE_CONCRETE(Callee);
-							FOpResult Result = CallImpl(Op, Callee, CurrentSuspension->Task.Get(), GetOperand(Op.EffectToken));
+							FOpResult Result = CallImpl(Op, Callee, BytecodeSuspension.Task.Get(), GetOperand(Op.EffectToken));
 							switch (Result.Kind)
 							{
 								case FOpResult::Return:
@@ -3071,12 +3080,8 @@ class FInterpreter
 					}
 				}
 			}
-
-			VSuspension* NextSuspension = CurrentSuspension->Next.Get();
-			CurrentSuspension->Next.Set(Context, nullptr);
-			CurrentSuspension = NextSuspension;
 		}
-		while (CurrentSuspension);
+		while (UnblockedSuspensionQueue);
 
 		if (!UnwindIfNeeded())
 		{
@@ -3217,7 +3222,7 @@ public:
 		Task.ExecNativeDefer(Context);
 
 		bool bExecute = true;
-		if (!FInterpreter::Def(Context, Task.ResumeSlot, ResumeArgument, Interpreter.CurrentSuspension))
+		if (!FInterpreter::Def(Context, Task.ResumeSlot, ResumeArgument, Interpreter.UnblockedSuspensionQueue))
 		{
 			Interpreter.Fail(*Interpreter.Failure);
 			bExecute = Interpreter.UnwindIfNeeded();
