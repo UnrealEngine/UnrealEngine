@@ -53,19 +53,39 @@ void SToolBarSeparatorBlock::BuildMultiBlockWidget(const ISlateStyle* StyleSet, 
 {
 	const FToolBarStyle& ToolBarStyle = StyleSet->GetWidgetStyle<FToolBarStyle>(StyleName);
 
-	ChildSlot
-	[
-		SNew( SHorizontalBox )
-		+SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(ToolBarStyle.SeparatorPadding)
+	const TSharedRef<const FMultiBox> MultiBox = OwnerMultiBoxWidget.Pin()->GetMultiBox();
+	if (MultiBox->GetType() == EMultiBoxType::VerticalToolBar)
+	{
+		ChildSlot
 		[
-			SNew(SSeparator)
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(ToolBarStyle.SeparatorPadding)
+			[
+				SNew(SSeparator)
+				.Orientation(Orient_Horizontal)
+				.Thickness(ToolBarStyle.SeparatorThickness)
+				.SeparatorImage(&ToolBarStyle.SeparatorBrush)
+			]
+		];
+	}
+	else
+	{
+		ChildSlot
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(ToolBarStyle.SeparatorPadding)
+			[
+				SNew(SSeparator)
 				.Orientation(Orient_Vertical)
 				.Thickness(ToolBarStyle.SeparatorThickness)
 				.SeparatorImage(&ToolBarStyle.SeparatorBrush)
-		]
-	];
+			]
+		];
+	}
 
 	// Add this widget to the search list of the multibox and hide it
 	OwnerMultiBoxWidget.Pin()->AddElement(this->AsWidget(), FText::GetEmpty(), MultiBlock->GetSearchable());

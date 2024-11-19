@@ -1783,8 +1783,9 @@ void FStarshipEditorStyle::FStyle::SetupGeneralStyles()
 
 		Set("FVerticalToolBar.ToggleButton", CheckBoxStyle);
 
-		FVerticalToolBarStyle.SetButtonPadding(FMargin(0.0f, 4.0f, 0.0f, 0.f));
+		FVerticalToolBarStyle.SetButtonPadding(FMargin(0.0f, 4.0f));
 		FVerticalToolBarStyle.SetToggleButtonStyle(CheckBoxStyle);
+		FVerticalToolBarStyle.SetSeparatorPadding(FMargin(-5.0f, 4.0f));
 		Set("FVerticalToolBar", FVerticalToolBarStyle);
 	}
 
