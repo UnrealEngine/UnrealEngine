@@ -29,12 +29,12 @@ class FPCGModule final : public IModuleInterface
 {
 public:
 	//~ IModuleInterface implementation
-#if WITH_EDITOR
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
-#endif
 	virtual bool SupportsDynamicReloading() override { return true; }
 	//~ End IModuleInterface implementation
+
+	void PreExit();
 
 	PCG_API static FPCGModule& GetPCGModuleChecked();
 	static const FPCGGetDataFunctionRegistry& ConstGetDataFunctionRegistry() { return GetPCGModuleChecked().GetDataFunctionRegistry; }
