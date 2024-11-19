@@ -1613,11 +1613,11 @@ namespace uba
 		BinaryReader reader((const u8*)entry.memory.data(), 0, entry.memory.size());
 		while (reader.GetLeft())
 		{
-			u8 index = reader.ReadByte();(void)index; // RootPaths index;
+			u8 id = reader.ReadByte();
 			reader.SkipString();
 			StringBuffer<> rootPath;
 			reader.ReadString(rootPath.Clear());
-			if (!out.RegisterRoot(m_logger, rootPath.data, true, index))
+			if (!out.RegisterRoot(m_logger, rootPath.data, true, id))
 				return false;
 		}
 
@@ -3084,7 +3084,7 @@ namespace uba
 		BinaryReader reader((const u8*)rootsData, 0, rootsDataSize);
 		while (reader.GetLeft())
 		{
-			u8 index = reader.ReadByte();(void)index; // RootPaths index;
+			u8 id = reader.ReadByte();(void)id; // Root id.. ignore for conversion from vfs to local
 			StringBuffer<> temp;
 			reader.ReadString(temp);
 			if (!temp.count) // If vfs is not set it means that vfs should not be used (the roots entry memory might be used for cacheclient though)

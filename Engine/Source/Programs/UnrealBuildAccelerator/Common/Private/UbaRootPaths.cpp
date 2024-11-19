@@ -107,6 +107,7 @@ namespace uba
 	{
 		// Register rootPath both with single path separators and double path separators on windows because text files store them with double path separators
 		#if PLATFORM_WINDOWS
+		u8 index = id * 4;
 		StringBuffer<512> forwardSlash;
 		StringBuffer<512> backwardSlash;
 		StringBuffer<512> doubleBackwardSlash;
@@ -149,16 +150,16 @@ namespace uba
 
 		const tchar* rootPaths[] = { forwardSlash.data, backwardSlash.data, doubleBackwardSlash.data, spaceEscapedBackwardSlash.data };
 		#else
+		u8 index = id;
 		const tchar* rootPaths[] = { rootPath };
 		#endif
 
 		for (const tchar* rp : rootPaths)
 		{
-			u8 index = id;
 			if (!InternalRegisterRoot2(logger, roots, rp, includeInKey, index))
 				return false;
 			if (id)
-				++id;
+				++index;
 		}
 		return true;
 	}
