@@ -325,6 +325,46 @@ namespace UE::NNE::RuntimeBasic
 			const EActivationFunction ActivationFunction,
 			const bool bActivationOnFinalLayer = false,
 			const FLinearLayerSettings& LinearLayerSettings = FLinearLayerSettings());
+		
+		/**
+		 * Makes a Multi-Layer Perceptron network using Residual layers.
+		 *
+		 * @param InputSize					Input Vector Size
+		 * @param OutputSize				Output Vector Size
+		 * @param HiddenSize				Number of hidden units to use on internal layers.
+		 * @param LayerNum					Number of layers. Includes input and output layers.
+		 * @param ActivationFunction		Activation function to use.
+		 * @param bActivationOnFinalLayer	If the activation function should be used on the final output layer.
+		 * @param LinearLayerSettings		Settings for the linear layers in the MLP.
+		 */
+		FModelBuilderElement MakeResidualMLP(
+			const uint32 InputSize,
+			const uint32 OutputSize,
+			const uint32 HiddenSize,
+			const uint32 LayerNum,
+			const EActivationFunction ActivationFunction,
+			const bool bActivationOnFinalLayer = false,
+			const FLinearLayerSettings& LinearLayerSettings = FLinearLayerSettings());
+
+		/**
+		 * Makes a Multi-Layer Perceptron network using Residual layers followed by LayerNorm layers.
+		 *
+		 * @param InputSize					Input Vector Size
+		 * @param OutputSize				Output Vector Size
+		 * @param HiddenSize				Number of hidden units to use on internal layers.
+		 * @param LayerNum					Number of layers. Includes input and output layers.
+		 * @param ActivationFunction		Activation function to use.
+		 * @param bActivationOnFinalLayer	If the activation function should be used on the final output layer.
+		 * @param LinearLayerSettings		Settings for the linear layers in the MLP.
+		 */
+		FModelBuilderElement MakeResidualMLPWithLayerNorm(
+			const uint32 InputSize,
+			const uint32 OutputSize,
+			const uint32 HiddenSize,
+			const uint32 LayerNum,
+			const EActivationFunction ActivationFunction,
+			const bool bActivationOnFinalLayer = false,
+			const FLinearLayerSettings& LinearLayerSettings = FLinearLayerSettings());
 
 		/**
 		 * Make a new Memory Cell layer.
@@ -395,6 +435,13 @@ namespace UE::NNE::RuntimeBasic
 		 * @param SubLayer		Sublayer to evaluate on each item in the array.
 		 */
 		FModelBuilderElement MakeArray(const uint32 ElementNum, const FModelBuilderElement& SubLayer);
+
+		/**
+		 * Make a residual layer which adds the result of evaluating the given sublayer on the input, to the input.
+		 *
+		 * @param SubLayer		Sublayer to evaluate on the input.
+		 */
+		FModelBuilderElement MakeResidual(const FModelBuilderElement& SubLayer);
 
 		/**
 		 * Make a layer which aggregates a set of other observations using attention. This is used by LearningAgents.

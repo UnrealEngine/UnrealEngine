@@ -191,6 +191,20 @@ export void NNERuntimeBasicCPUOperatorCopy(
 	}
 }
 
+export void NNERuntimeBasicCPUOperatorAddInplace(
+	uniform float Output[],
+	uniform const float Input[],
+	uniform const int BatchNum,
+	uniform const int Num,
+	uniform const int OutputStride,
+	uniform const int InputStride)
+{
+	foreach(BatchIdx = 0 ... BatchNum, Idx = 0 ... Num)
+	{
+		Output[BatchIdx * OutputStride + Idx] += Input[BatchIdx * InputStride + Idx];
+	}
+}
+
 export void NNERuntimeBasicCPUOperatorTile(
 	uniform float Output[],
 	uniform const float Input[],
