@@ -18,8 +18,7 @@ namespace UE::Audio::Insights
 		Log,
 		Analysis,
 		AudioMeters,
-		AudioMeter,
-		Oscilloscope
+		AudioAnalyzerRack,
 	};
 
 	class IDashboardViewFactory

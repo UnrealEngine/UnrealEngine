@@ -320,8 +320,7 @@ namespace UE::Audio::Insights
 										InvokedOutputMeterTab.IsValid() && DashboardViewFactories[FactoryName].IsValid())
 									{
 										if (const EDefaultDashboardTabStack DefaultTabStack = DashboardViewFactories[FactoryName]->GetDefaultTabStack();
-											DefaultTabStack == EDefaultDashboardTabStack::AudioMeter ||
-											DefaultTabStack == EDefaultDashboardTabStack::Oscilloscope)
+											DefaultTabStack == EDefaultDashboardTabStack::AudioAnalyzerRack)
 										{
 											InvokedOutputMeterTab->SetParentDockTabStackTabWellHidden(true);
 										}
@@ -540,8 +539,7 @@ namespace UE::Audio::Insights
 		TSharedRef<FTabManager::FStack> LogTabStack = FTabManager::NewStack();
 		TSharedRef<FTabManager::FStack> AnalysisTabStack = FTabManager::NewStack();
 		TSharedRef<FTabManager::FStack> AudioMetersTabStack = FTabManager::NewStack();
-		TSharedRef<FTabManager::FStack> AudioMeterTabStack = FTabManager::NewStack();
-		TSharedRef<FTabManager::FStack> OscilloscopeTabStack = FTabManager::NewStack();
+		TSharedRef<FTabManager::FStack> AudioAnalyzerRackTabStack = FTabManager::NewStack()->SetHideTabWell(true)->SetSizeCoefficient(0.15f);
 
 		for (const auto& KVP : DashboardViewFactories)
 		{
@@ -575,15 +573,9 @@ namespace UE::Audio::Insights
 				}
 				break;
 
-				case EDefaultDashboardTabStack::AudioMeter:
+				case EDefaultDashboardTabStack::AudioAnalyzerRack:
 				{
-					AudioMeterTabStack->AddTab(FactoryName, ETabState::OpenedTab);
-				}
-				break;
-
-				case EDefaultDashboardTabStack::Oscilloscope:
-				{
-					OscilloscopeTabStack->AddTab(FactoryName, ETabState::OpenedTab);
+					AudioAnalyzerRackTabStack->AddTab(FactoryName, ETabState::OpenedTab);
 				}
 				break;
 
@@ -594,7 +586,7 @@ namespace UE::Audio::Insights
 
 		AnalysisTabStack->SetForegroundTab(FName("MixerSources"));
 
-		return FTabManager::NewLayout("AudioDashboard_Editor_Layout_v1")
+		return FTabManager::NewLayout("AudioDashboard_Editor_Layout_v2")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -650,23 +642,7 @@ namespace UE::Audio::Insights
 				// Right column
 				->Split
 				(
-					// Top
-					FTabManager::NewSplitter()
-					->SetOrientation(Orient_Vertical)
-					->SetSizeCoefficient(0.15f) // Column width
-					->Split
-					(
-						AudioMeterTabStack
-						->SetSizeCoefficient(0.7f)
-						->SetHideTabWell(true)
-					)
-					// Bottom
-					->Split
-					(
-						OscilloscopeTabStack
-						->SetSizeCoefficient(0.3f)
-						->SetHideTabWell(true)
-					)
+					AudioAnalyzerRackTabStack
 				)
 			)
 		);

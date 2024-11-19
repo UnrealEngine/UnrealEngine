@@ -118,8 +118,7 @@ namespace UE::Audio::Insights
 										InvokedOutputMeterTab.IsValid() && DashboardViewFactories[FactoryName].IsValid())
 									{
 										if (const EDefaultDashboardTabStack DefaultTabStack = DashboardViewFactories[FactoryName]->GetDefaultTabStack();
-											DefaultTabStack == EDefaultDashboardTabStack::AudioMeter ||
-											DefaultTabStack == EDefaultDashboardTabStack::Oscilloscope)
+											DefaultTabStack == EDefaultDashboardTabStack::AudioAnalyzerRack)
 										{
 											InvokedOutputMeterTab->SetParentDockTabStackTabWellHidden(true);
 										}

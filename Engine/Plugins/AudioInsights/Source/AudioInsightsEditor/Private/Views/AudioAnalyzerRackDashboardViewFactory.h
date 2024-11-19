@@ -8,9 +8,9 @@ class USoundSubmix;
 
 namespace UE::Audio::Insights
 {
-	class FAudioMeterSubmixAnalyzer;
+	class FSubmixAudioAnalyzerRack;
 
-	class FOutputMeterDashboardViewFactory : public IDashboardViewFactory, public TSharedFromThis<FOutputMeterDashboardViewFactory>
+	class FAudioAnalyzerRackDashboardViewFactory : public IDashboardViewFactory, public TSharedFromThis<FAudioAnalyzerRackDashboardViewFactory>
 	{
 	public:
 		virtual FName GetName() const override;
@@ -23,7 +23,7 @@ namespace UE::Audio::Insights
 		void HandleOnActiveAudioDeviceChanged();
 		void HandleOnSubmixSelectionChanged(const TWeakObjectPtr<USoundSubmix> InSoundSubmix);
 
-		TSharedPtr<FAudioMeterSubmixAnalyzer> OutputMeterSubmixAnalyzer;
+		TSharedPtr<FSubmixAudioAnalyzerRack> SubmixAudioAnalyzerRack;
 		TObjectPtr<USoundSubmix> MainSubmix;
 	};
 } // namespace UE::Audio::Insights

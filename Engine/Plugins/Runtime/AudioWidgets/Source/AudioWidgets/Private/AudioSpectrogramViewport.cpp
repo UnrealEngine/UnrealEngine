@@ -122,9 +122,12 @@ FAudioSpectrogramViewport::~FAudioSpectrogramViewport()
 	// Release texture if we have one:
 	if (UpdatableTexture != nullptr)
 	{
-		if (FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer())
+		if (FSlateApplication::IsInitialized())
 		{
-			Renderer->ReleaseUpdatableTexture(UpdatableTexture);
+			if (FSlateRenderer* Renderer = FSlateApplication::Get().GetRenderer())
+			{
+				Renderer->ReleaseUpdatableTexture(UpdatableTexture);
+			}
 		}
 
 		UpdatableTexture = nullptr;
