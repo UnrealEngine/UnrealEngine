@@ -2467,23 +2467,43 @@ FBox UWorldPartition::GetRuntimeWorldBounds() const
 
 void UWorldPartition::ApplyRuntimeCellsTransformerStack(ULevel* InLevel)
 {
-	auto ApplyTransformPhase = [this, InLevel](TFunction<void(const FRuntimeCellTransformerInstance& TransformerInstance, ULevel* Level)> Func)
+	if (!RuntimeCellsTransformerStack.IsEmpty())
 	{
-		for (const FRuntimeCellTransformerInstance& TransformerInstance : RuntimeCellsTransformerStack)
+		auto ApplyTransformPhase = [this, InLevel](TFunction<void(const FRuntimeCellTransformerInstance& TransformerInstance, ULevel* Level)> Func)
 		{
-			TPair<double, int32>& TotalStats = RuntimeCellsTransformerStackTimes.FindOrAdd(TransformerInstance.Class);
-			TotalStats.Key -= FPlatformTime::Seconds();
+			for (const FRuntimeCellTransformerInstance& TransformerInstance : RuntimeCellsTransformerStack)
+			{
+				TPair<double, int32>& TotalStats = RuntimeCellsTransformerStackTimes.FindOrAdd(TransformerInstance.Class);
+				TotalStats.Key -= FPlatformTime::Seconds();
 		
-			Func(TransformerInstance, InLevel);
+				Func(TransformerInstance, InLevel);
 		
-			TotalStats.Key += FPlatformTime::Seconds();
-			TotalStats.Value++;
-		}
-	};
+				TotalStats.Key += FPlatformTime::Seconds();
+				TotalStats.Value++;
+			}
+		};
 
-	ApplyTransformPhase([](const FRuntimeCellTransformerInstance& TransformerInstance, ULevel* Level) { TransformerInstance.PreTransform(Level); });
-	ApplyTransformPhase([](const FRuntimeCellTransformerInstance& TransformerInstance, ULevel* Level) { TransformerInstance.Transform(Level); });
-	ApplyTransformPhase([](const FRuntimeCellTransformerInstance& TransformerInstance, ULevel* Level) { TransformerInstance.PostTransform(Level); });
+		// Rerun construction scripts for actors in levels before executing the cell transformers, as the Blueprint parent classes might have changed 
+		// and we want to make sure the constructed actors are up to date.
+		TArray<TObjectPtr<AActor>> LevelActors;
+		Algo::CopyIf(InLevel->Actors, LevelActors, [](AActor* InActor)
+		{
+			return IsValid(InActor) && !InActor->IsChildActor();
+		});
+	
+		for (TObjectPtr<AActor>& LevelActor : LevelActors)
+		{
+			// Deal with deleted child actors that might have been deleted from previous calls to RerunConstructionScripts
+			if (IsValid(LevelActor))
+			{
+				LevelActor->RerunConstructionScripts();
+			}
+		}
+
+		ApplyTransformPhase([](const FRuntimeCellTransformerInstance& TransformerInstance, ULevel* Level) { TransformerInstance.PreTransform(Level); });
+		ApplyTransformPhase([](const FRuntimeCellTransformerInstance& TransformerInstance, ULevel* Level) { TransformerInstance.Transform(Level); });
+		ApplyTransformPhase([](const FRuntimeCellTransformerInstance& TransformerInstance, ULevel* Level) { TransformerInstance.PostTransform(Level); });
+	}
 }
 #endif
 
