@@ -2990,12 +2990,12 @@ namespace UnrealBuildTool
 			if (bIsBuildingLibraryOrImportLibrary)
 			{
 				LinkAction.CommandPath = EnvVars.LibraryManagerPath;
-				LinkAction.CommandArguments = $"/LIB @\"{ResponseFileName}\"";
+				LinkAction.CommandArguments = $"/LIB @\"{NormalizeCommandLinePath(ResponseFileName, RootPaths)}\"";
 			}
 			else
 			{
 				LinkAction.CommandPath = EnvVars.LinkerPath;
-				LinkAction.CommandArguments = $"@\"{ResponseFileName}\"";
+				LinkAction.CommandArguments = $"@\"{NormalizeCommandLinePath(ResponseFileName, RootPaths)}\"";
 			}
 			LinkAction.CommandVersion = EnvVars.ToolChainVersion.ToString();
 			LinkAction.ProducedItems.UnionWith(ProducedItems);

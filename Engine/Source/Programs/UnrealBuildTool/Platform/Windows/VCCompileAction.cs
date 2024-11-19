@@ -629,7 +629,7 @@ namespace UnrealBuildTool
 				return String.Join(' ', Arguments);
 			}
 
-			string ResponseFileString = VCToolChain.NormalizeCommandLinePath(ResponseFile);
+			string ResponseFileString = VCToolChain.NormalizeCommandLinePath(ResponseFile, RootPaths);
 
 			// cl.exe can't handle response files with a path longer than 260 characters, and relative paths can push it over the limit
 			if (!System.IO.Path.IsPathRooted(ResponseFileString) && System.IO.Path.Combine(WorkingDirectory.FullName, ResponseFileString).Length > 260)
