@@ -399,6 +399,7 @@ namespace UnrealBuildTool
 			if (CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.None && CompilerVersionGreaterOrEqual(11, 0, 0))
 			{
 				// Validate PCH inputs by content if mtime check fails
+				Arguments.Add("-Xclang -fno-pch-timestamp"); // This is needed to prevent check on timestamp stored inside pch
 				Arguments.Add("-fpch-validate-input-files-content");
 			}
 
