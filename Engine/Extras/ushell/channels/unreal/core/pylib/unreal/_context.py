@@ -420,9 +420,12 @@ class _Project(_UfsNode):
     def get_engine(self) -> _Engine:
         return self._engine
 
-    def get_target_by_type(self, target_type:TargetType, *, create_temp:bool=False) -> _Target|None:
+    def get_target_by_type(self, target_type:TargetType) -> _Target|None:
         if target_type.value <= TargetType.PROGRAM.value:
             return
+
+        if not (self.get_dir() / "Source").is_dir():
+            return self.get_parent_node().get_target_by_type(target_type)
 
         for target in self._read_targets("Source", ancestors=False, shallow=True):
             if target.get_type() == target_type:
@@ -438,39 +441,6 @@ class _Project(_UfsNode):
             self._create_temp_target(target)
 
         return target
-
-    def _create_temp_target(self, target:_Target) -> None:
-        int_dir = self.get_dir() / "Source"
-
-        # Only do creation if we are the first to arrive
-        int_tag = int_dir / ".ushell_created"
-        if not int_dir.is_dir():
-            int_dir.mkdir(parents=True, exist_ok=True)
-            int_tag.open("wb").close()
-        else:
-            if not int_tag.is_file():
-                return
-
-        target_name = target.get_name()
-        dot_cs_path = int_dir / (target_name + ".Target.cs")
-        if dot_cs_path.is_file():
-            return
-
-        game_target = "UnrealGame"
-        if self._engine.get_version_major() <= 4:
-            game_target = "UE4Game"
-
-        type_name = target.get_type().name.title()
-        with dot_cs_path.open("wt") as dot_cs:
-            dot_cs.write(
-                "// Created by ushell to make blueprint projects work end to end.\n"
-                "// Placed in Source/ because UAT cleans Intermediate/Source/\n"
-                "using UnrealBuildTool;\n"
-                "public class " + target_name + "Target : TargetRules {\n"
-                "public " + target_name + "Target(TargetInfo Target) : base(Target) {\n"
-                "Type = TargetType." + type_name + ";\n"
-                "ExtraModuleNames.AddRange(new string[] {\"" + game_target + "\"} ); }}\n"
-            )
 
 
 

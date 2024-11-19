@@ -2,6 +2,7 @@
 
 import os
 import unreal
+import unreal.cmdline
 import subprocess as sp
 
 #-------------------------------------------------------------------------------
@@ -119,13 +120,16 @@ class Platform(_PlatformBase):
 
     def _launch(self, exec_context, stage_dir, binary_path, args):
         if stage_dir:
-            midfix = "Engine";
+            midfixes = ("Engine",);
             if project := self.get_unreal_context().get_project():
-                midfix = project.get_name()
-            base_dir = stage_dir + midfix + "/Binaries/Win64"
-            if not os.path.isdir(base_dir):
-                raise EnvironmentError(f"Failed to find base directory '{base_dir}'")
-            args = (*args, "-basedir=" + base_dir)
+                midfixes = (project.get_name(), *midfixes)
+            for midfix in midfixes:
+                base_dir = stage_dir + midfix + "/Binaries/Win64"
+                if os.path.isdir(base_dir):
+                    break
+            else:
+                raise EnvironmentError(f"Failed to find binaries directory from '{stage_dir}'")
+            args = (*args, *unreal.cmdline.read_ueified("-basedir=" + base_dir))
 
         cmd = exec_context.create_runnable(binary_path, *args)
         cmd.launch()
