@@ -249,7 +249,7 @@ void VolumeGenerateLightSamplesCS(
 				if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
 				{
 					const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LightSample.LocalLightIndex);
-					const bool bCastShadows = UnpackCastShadow(asuint(LocalLightData.LightDirectionAndShadowMask.w));
+					const bool bCastShadows = UnpackCastShadow(LocalLightData);
 
 					// Temporarily reuse bGuidedAsPartiallyVisibleLight as bCompleted until we don't implement guiding for volumes
 					LightSample.bGuidedAsPartiallyVisibleLight = bCastShadows ? false : true;

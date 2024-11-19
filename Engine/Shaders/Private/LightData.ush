@@ -191,9 +191,26 @@ struct FDeferredLightData
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Pack/unpack function related to light structures
-/**
- * Helper to unpack the shadow mask part of the FLocalLightData::LightDirectionAndShadowMask.w
- */
+
+float3 UnpackLightTranslatedWorldPosition(FLocalLightData In)
+{
+	return In.LightPositionAndInvRadius.xyz;
+}
+
+float UnpackLightInvRadius(FLocalLightData In)
+{
+	return In.LightPositionAndInvRadius.w;
+}
+
+float3 UnpackLightDirection(FLocalLightData In)
+{
+	return In.LightDirectionAndShadowMask.xyz;
+}
+
+uint UnpackLightTypeAndShadowMask(FLocalLightData In)
+{
+	return asuint(In.LightDirectionAndShadowMask.w);
+}
 
 float3 UnpackLightColor(float2 In)
 {
@@ -229,6 +246,12 @@ uint UnpackLightType(uint InShadowMapChannelMaskPacked)
 bool UnpackCastShadow(uint InShadowMapChannelMaskPacked)
 {
 	return ((InShadowMapChannelMaskPacked >> 18) & 0x1) != 0;
+}
+
+bool UnpackCastShadow(FLocalLightData In)
+{
+	const uint LightTypeAndPackedShadowMapChannelMask = asuint(In.LightDirectionAndShadowMask.w);
+	return UnpackCastShadow(LightTypeAndPackedShadowMapChannelMask);
 }
 
 bool UnpackHasLightFunction(uint InShadowMapChannelMaskPacked)

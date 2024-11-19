@@ -476,10 +476,10 @@ void GeneratePageFlagsFromPixels(
 			}
 
 			// Relative to PrimaryView
-			const float3 LightTranslatedWorldPosition = LightData.LightPositionAndInvRadius.xyz;
+			const float3 LightTranslatedWorldPosition = UnpackLightTranslatedWorldPosition(LightData);
 			float LengthSquared = length2(LightTranslatedWorldPosition - Primary.TranslatedWorldPosition);
 
-			if (LengthSquared > Square(1.0f / LightData.LightPositionAndInvRadius.w))
+			if (LengthSquared > Square(1.0f / UnpackLightInvRadius(LightData)))
 			{
 				continue;
 			}
@@ -488,18 +488,18 @@ void GeneratePageFlagsFromPixels(
 
 			// TODO: Can optimize these tests by fusing them together
 			// Also do precise cone test, since froxels are pretty coarse at times.
-			if (dot(ToLight, LightData.LightDirectionAndShadowMask.xyz) < GetLightSpotAngles(LightData).x)
+			if (dot(ToLight, UnpackLightDirection(LightData)) < GetLightSpotAngles(LightData).x)
 			{
 				continue;
 			}
 
-			const uint LightTypeAndPackedShadowMapChannelMask = asuint(LightData.LightDirectionAndShadowMask.w);
+			const uint LightTypeAndPackedShadowMapChannelMask = UnpackLightTypeAndShadowMask(LightData);
 			const uint LightType = UnpackLightType(LightTypeAndPackedShadowMapChannelMask);
 			
 			const bool bIsRectLight = LightType == LIGHT_TYPE_RECT;
 			if (bIsRectLight)
 			{
-				const bool bIsBehindRectLight = dot(ToLight, LightData.LightDirectionAndShadowMask.xyz) < 0;
+				const bool bIsBehindRectLight = dot(ToLight, UnpackLightDirection(LightData)) < 0;
 				if (bIsBehindRectLight)
 				{
 					continue;
@@ -645,11 +645,11 @@ void GeneratePageFlagsFromFroxelsCS(uint FroxelIndex : SV_DispatchThreadID)
 
 
 			// Relative to PrimaryView
-			const float3 LightTranslatedWorldPosition = LightData.LightPositionAndInvRadius.xyz;
+			const float3 LightTranslatedWorldPosition = UnpackLightTranslatedWorldPosition(LightData);
 			float3 LocToLight = LightTranslatedWorldPosition - FroxelCenterTranslatedWorld;
 			float LengthSquared = length2(LocToLight);
 
-			if (LengthSquared > Square(1.0f / LightData.LightPositionAndInvRadius.w))
+			if (LengthSquared > Square(1.0f / UnpackLightInvRadius(LightData)))
 			{
 				continue;
 			}
@@ -658,18 +658,18 @@ void GeneratePageFlagsFromFroxelsCS(uint FroxelIndex : SV_DispatchThreadID)
 
 			// TODO: Can optimize these tests by fusing them together
 			// Also do precise cone test, since froxels are pretty coarse at times.
-			if (dot(ToLight, LightData.LightDirectionAndShadowMask.xyz) < GetLightSpotAngles(LightData).x)
+			if (dot(ToLight, UnpackLightDirection(LightData)) < GetLightSpotAngles(LightData).x)
 			{
 				continue;
 			}
 
-			const uint LightTypeAndPackedShadowMapChannelMask = asuint(LightData.LightDirectionAndShadowMask.w);
+			const uint LightTypeAndPackedShadowMapChannelMask = UnpackLightTypeAndShadowMask(LightData);
 			const uint LightType = UnpackLightType(LightTypeAndPackedShadowMapChannelMask);
 			
 			const bool bIsRectLight = LightType == LIGHT_TYPE_RECT;
 			if (bIsRectLight)
 			{
-				const bool bIsBehindRectLight = dot(ToLight, LightData.LightDirectionAndShadowMask.xyz) < 0;
+				const bool bIsBehindRectLight = dot(ToLight, UnpackLightDirection(LightData)) < 0;
 				if (bIsBehindRectLight)
 				{
 					continue;

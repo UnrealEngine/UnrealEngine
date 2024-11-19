@@ -209,7 +209,7 @@ void ScreenProbeGenerateLightSamplesCS(
 						#endif
 						
 						bHasLight = bValid;
-						bCastShadow = UnpackCastShadow(asuint(LocalLight.LightDirectionAndShadowMask.w));
+						bCastShadow = UnpackCastShadow(LocalLight);
 					}
 				}
 				

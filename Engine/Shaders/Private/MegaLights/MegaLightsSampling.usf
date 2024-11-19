@@ -631,7 +631,7 @@ void GenerateLightSamplesCS(
 
 					if (LightSample.LocalLightIndex != MAX_LOCAL_LIGHT_INDEX)
 					{
-						const bool bCastShadows = UnpackCastShadow(asuint(LocalLightData.LightDirectionAndShadowMask.w));
+						const bool bCastShadows = UnpackCastShadow(LocalLightData);
 						LightSampleRay.bCompleted = bCastShadows ? false : true;
 						LightSample.Weight = LightSampler.WeightSum / (NUM_SAMPLES_PER_PIXEL_1D * LightSample.Weight);
 					}
