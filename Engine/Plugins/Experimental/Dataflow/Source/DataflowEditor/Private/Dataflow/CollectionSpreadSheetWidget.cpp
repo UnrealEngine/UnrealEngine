@@ -120,6 +120,11 @@ namespace CollectionSpreadSheetHelpers
 		return FString::Printf(TEXT("%d %d %d %d"), Value[0], Value[1], Value[2], Value[3]);
 	}
 
+	FString AttributeValueToString(FGuid Value)
+	{
+		return Value.ToString();
+	}
+
 	template<typename T>
 	FString AttributeValueToString(const FManagedArrayCollection& InCollection, const FName& InAttributeName, const FName& InGroupName, int32 InIdxColumn)
 	{
@@ -211,6 +216,10 @@ namespace CollectionSpreadSheetHelpers
 
 		case FManagedArrayCollection::EArrayType::FIntVector4Type:
 			ValueAsString = AttributeValueToString<FIntVector4>(InCollection, InAttributeName, InGroupName, InIdxColumn);
+			break;
+
+		case FManagedArrayCollection::EArrayType::FGuidType:
+			ValueAsString = AttributeValueToString<FGuid>(InCollection, InAttributeName, InGroupName, InIdxColumn);
 			break;
 
 		default:
@@ -312,6 +321,7 @@ void SCollectionSpreadSheet::Construct(const FArguments& InArgs)
 	AttrTypeWidthMap.Add("Box", 550);
 	AttrTypeWidthMap.Add("MeshSection", 0);
 	AttrTypeWidthMap.Add("UInt8", 0);
+	AttrTypeWidthMap.Add("Guid", 350);
 }
 
 

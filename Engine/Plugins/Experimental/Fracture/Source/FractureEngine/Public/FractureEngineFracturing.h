@@ -3,13 +3,15 @@
 #pragma once
 
 #include "Math/Box.h"
+#include "PlanarCut.h"
+#include "Dataflow/DataflowSelection.h"
 
 #include "FractureEngineFracturing.generated.h"
 
 namespace UE { namespace Geometry { class FDynamicMesh3; } }
 
-struct FDataflowTransformSelection;
 struct FManagedArrayCollection;
+class FGeometryCollection;
 
 UENUM(BlueprintType)
 enum class EFractureBrickBondEnum : uint8
@@ -30,6 +32,37 @@ enum class EMeshCutterCutDistribution : uint8
 	UniformRandom UMETA(DisplayName = "Uniform Random"),
 	// Arrange the cutting mesh in a regular grid pattern
 	Grid UMETA(DisplayName = "Grid"),
+};
+
+struct FUniformFractureSettings
+{
+	FTransform Transform;
+	int32 MinVoronoiSites;
+	int32 MaxVoronoiSites;
+	int32 InternalMaterialID;
+	int32 RandomSeed;
+	float ChanceToFracture;
+	bool GroupFracture;
+	bool SplitIslands;
+	float Grout;
+	FNoiseSettings NoiseSettings;
+	bool AddSamplesForCollision;
+	float CollisionSampleSpacing;
+};
+
+struct FUniformFractureProcSettings
+{
+	FBox BBox;
+	FTransform Transform;
+	int32 MinVoronoiSites;
+	int32 MaxVoronoiSites;
+	int32 InternalMaterialID;
+	int32 RandomSeed;
+	bool SplitIslands;
+	float Grout;
+	FNoiseSettings NoiseSettings;
+	bool AddSamplesForCollision;
+	float CollisionSampleSpacing;
 };
 
 class FRACTUREENGINE_API FFractureEngineFracturing
@@ -161,4 +194,11 @@ public:
 		const float InChanceToFracture,
 		const bool InSplitIslands,
 		const float InCollisionSampleSpacing);
+
+	static int32 UniformFracture(
+		FManagedArrayCollection& InOutCollection,
+		FDataflowTransformSelection InTransformSelection,
+		const FUniformFractureSettings& InUniformFractureSettings);
+
 };
+	

@@ -7,11 +7,11 @@
 #include "GeometryCollection/GeometryCollectionAlgo.h"
 #include "GeometryCollection/TransformCollection.h"
 #include "Voronoi/Voronoi.h"
-#include "PlanarCut.h"
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
 #include "Algo/RemoveIf.h"
 #include "GeometryCollection/Facades/CollectionTransformSelectionFacade.h"
 #include "GeometryCollection/GeometryCollectionClusteringUtility.h"
+#include "FractureEngineMaterials.h"
 
 static void AddAdditionalAttributesIfRequired(FManagedArrayCollection& InOutCollection)
 {
@@ -1063,5 +1063,250 @@ int32 FFractureEngineFracturing::MeshCutter(TArray<FTransform>& MeshTransforms,
 	return INDEX_NONE;
 }
 
+namespace UE::Dataflow::Private
+{
+	static void GenerateVoronoiSites(const FBox& InBoundingBox,
+		const int32 InMinVoronoiSites,
+		const int32 InMaxVoronoiSites,
+		const int32 InRandomSeed,
+		TArray<FVector>& OutSites)
+	{
+		FRandomStream RandStream(InRandomSeed);
 
+		const FVector Extent(InBoundingBox.Max - InBoundingBox.Min);
+
+		const int32 SiteCount = RandStream.RandRange(InMinVoronoiSites, InMaxVoronoiSites);
+
+		OutSites.Reserve(OutSites.Num() + SiteCount);
+		for (int32 ii = 0; ii < SiteCount; ++ii)
+		{
+			OutSites.Emplace(InBoundingBox.Min + FVector(RandStream.FRand(), RandStream.FRand(), RandStream.FRand()) * Extent);
+		}
+	}
+
+	static float GetMaxVertexMovement(const float InGrout,
+		const float InAmplitude,
+		const int32 InOctaveNumber,
+		const float InPersistence)
+	{
+		float MaxDisp = InGrout;
+		float AmplitudeScaled = InAmplitude;
+
+		for (int32 OctaveIdx = 0; OctaveIdx < InOctaveNumber; OctaveIdx++, AmplitudeScaled *= InPersistence)
+		{
+			MaxDisp += FMath::Abs(AmplitudeScaled);
+		}
+
+		return MaxDisp;
+	}
+
+	static FBox GetVoronoiBounds(const FBox& InBoundingBox,
+		const TArray<FVector>& Sites,
+		const float InGrout,
+		const float InAmplitude,
+		const int32 InOctaveNumber,
+		const float InPersistence)
+	{
+		FBox VoronoiBounds = InBoundingBox;
+		if (Sites.Num() > 0)
+		{
+			VoronoiBounds += FBox(Sites);
+		}
+
+		return VoronoiBounds.ExpandBy(GetMaxVertexMovement(InGrout, InAmplitude, InOctaveNumber, InPersistence) + KINDA_SMALL_NUMBER);
+	}
+
+	static void GenerateTemporaryGuids(FManagedArrayCollection& InCollection, int32 InStartIdx, bool InForceInit)
+	{
+		bool bNeedsInit = false;
+		if (!InCollection.HasAttribute("GUID", FTransformCollection::TransformGroup))
+		{
+			FManagedArrayCollection::FConstructionParameters Params(FName(""), false);
+			InCollection.AddAttribute<FGuid>("GUID", FTransformCollection::TransformGroup, Params);
+			bNeedsInit = true;
+		}
+
+		if (bNeedsInit || InForceInit)
+		{
+			TManagedArray<FGuid>& Guids = InCollection.ModifyAttribute<FGuid>("GUID", FTransformCollection::TransformGroup);
+			for (int32 Idx = InStartIdx; Idx < Guids.Num(); ++Idx)
+			{
+				Guids[Idx] = FGuid::NewGuid();
+			}
+		}
+	}
+
+	static int32 UniformFractureProc(
+		TUniquePtr<FGeometryCollection>& OutGeomCollection,
+		const TArray<int32>& InTransformSelectionArr,
+		const FUniformFractureProcSettings& InUniformFractureProcSettings)
+	{
+		TArray<FVector> Sites;
+		UE::Dataflow::Private::GenerateVoronoiSites(InUniformFractureProcSettings.BBox,
+			InUniformFractureProcSettings.MinVoronoiSites,
+			InUniformFractureProcSettings.MaxVoronoiSites,
+			InUniformFractureProcSettings.RandomSeed,
+			Sites);
+
+		FBox VoronoiBounds = UE::Dataflow::Private::GetVoronoiBounds(InUniformFractureProcSettings.BBox,
+			Sites,
+			InUniformFractureProcSettings.Grout,
+			InUniformFractureProcSettings.NoiseSettings.Amplitude,
+			InUniformFractureProcSettings.NoiseSettings.Octaves,
+			InUniformFractureProcSettings.NoiseSettings.Persistence);
+
+		FVector Origin = InUniformFractureProcSettings.Transform.GetTranslation();
+		for (FVector& Site : Sites)
+		{
+			Site -= Origin;
+		}
+		VoronoiBounds.Min -= Origin;
+		VoronoiBounds.Max -= Origin;
+		FVoronoiDiagram Voronoi(Sites, VoronoiBounds, .1f);
+
+		FPlanarCells VoronoiPlanarCells = FPlanarCells(Sites, Voronoi);
+		VoronoiPlanarCells.InternalSurfaceMaterials.NoiseSettings = InUniformFractureProcSettings.NoiseSettings;
+
+		int32 FirstNewGeometryIndex = CutMultipleWithPlanarCells(VoronoiPlanarCells, 
+			*OutGeomCollection, 
+			InTransformSelectionArr, 
+			InUniformFractureProcSettings.Grout,
+			InUniformFractureProcSettings.CollisionSampleSpacing,
+			InUniformFractureProcSettings.RandomSeed, 
+			InUniformFractureProcSettings.Transform, 
+			true, 
+			true, 
+			nullptr, 
+			Origin, 
+			InUniformFractureProcSettings.SplitIslands);
+
+		// Assign internal material
+		if (InUniformFractureProcSettings.InternalMaterialID > INDEX_NONE)
+		{
+			FFractureEngineMaterials::SetMaterialOnGeometryAfter(*OutGeomCollection, FirstNewGeometryIndex, FFractureEngineMaterials::ETargetFaces::InternalFaces, InUniformFractureProcSettings.InternalMaterialID);
+			OutGeomCollection->ReindexMaterials();
+		}
+
+		// Generate GUIDs
+		GenerateTemporaryGuids(*OutGeomCollection, FirstNewGeometryIndex, true);
+
+		return FirstNewGeometryIndex;
+	}
+}
+
+int32 FFractureEngineFracturing::UniformFracture(
+	FManagedArrayCollection& InOutCollection,
+	FDataflowTransformSelection InTransformSelection, 
+	const FUniformFractureSettings& InUniformFractureSettings)
+{
+	if (TUniquePtr<FGeometryCollection> GeomCollection = TUniquePtr<FGeometryCollection>(InOutCollection.NewCopy<FGeometryCollection>()))
+	{
+		RandomReduceSelection(InTransformSelection, InUniformFractureSettings.RandomSeed, InUniformFractureSettings.ChanceToFracture);
+		TArray<int32> TransformSelectionArr = InTransformSelection.AsArray();
+
+		if (!FFractureEngineSelection::IsBoneSelectionValid(InOutCollection, TransformSelectionArr))
+		{
+			return INDEX_NONE;
+		}
+
+		// Update global transforms and bounds		
+		const TManagedArray<FTransform3f>& Transform = GeomCollection->GetAttribute<FTransform3f>("Transform", FGeometryCollection::TransformGroup);
+		const TManagedArray<int32>& TransformToGeometryIndex = GeomCollection->GetAttribute<int32>("TransformToGeometryIndex", FGeometryCollection::TransformGroup);
+		const TManagedArray<FBox>& BoundingBoxes = GeomCollection->GetAttribute<FBox>("BoundingBox", FGeometryCollection::GeometryGroup);
+
+		TArray<FTransform> Transforms;
+		GeometryCollectionAlgo::GlobalMatrices(Transform, GeomCollection->Parent, Transforms);
+
+		int32 TransformCount = Transform.Num();
+		TMap<int32, FBox> BoundsToBone;
+		for (int32 Index = 0; Index < TransformCount; ++Index)
+		{
+			if (TransformToGeometryIndex[Index] > INDEX_NONE)
+			{
+				BoundsToBone.Add(Index, BoundingBoxes[TransformToGeometryIndex[Index]].TransformBy(Transforms[Index]));
+			}
+		}
+
+		FBox BoundingBox(ForceInit);
+
+		if (InUniformFractureSettings.GroupFracture)
+		{
+			FBox Bounds(ForceInit);
+			for (int32 TransformIndex : TransformSelectionArr)
+			{
+				if (TransformToGeometryIndex[TransformIndex] > INDEX_NONE)
+				{
+					Bounds += BoundsToBone[TransformIndex];
+				}
+			}
+			
+			BoundingBox = Bounds;
+
+			// Fracture
+			FUniformFractureProcSettings UniformFractureProcSettings;
+			UniformFractureProcSettings.BBox = BoundingBox;
+			UniformFractureProcSettings.Transform = InUniformFractureSettings.Transform;
+			UniformFractureProcSettings.MinVoronoiSites = InUniformFractureSettings.MinVoronoiSites;
+			UniformFractureProcSettings.MaxVoronoiSites = InUniformFractureSettings.MaxVoronoiSites;
+			UniformFractureProcSettings.InternalMaterialID = InUniformFractureSettings.InternalMaterialID;
+			UniformFractureProcSettings.RandomSeed = InUniformFractureSettings.RandomSeed;
+			UniformFractureProcSettings.SplitIslands = InUniformFractureSettings.SplitIslands;
+			UniformFractureProcSettings.Grout = InUniformFractureSettings.Grout;
+			UniformFractureProcSettings.NoiseSettings = InUniformFractureSettings.NoiseSettings;
+			UniformFractureProcSettings.AddSamplesForCollision = InUniformFractureSettings.AddSamplesForCollision;
+			UniformFractureProcSettings.CollisionSampleSpacing = InUniformFractureSettings.CollisionSampleSpacing;
+
+			int ResultGeometryIndex = UE::Dataflow::Private::UniformFractureProc(
+				GeomCollection,
+				TransformSelectionArr,
+				UniformFractureProcSettings);
+
+			InOutCollection = (const FManagedArrayCollection&)(*GeomCollection);
+
+			return ResultGeometryIndex;
+		}
+		else
+		{
+			int ResultGeometryIndex = INDEX_NONE;
+
+			for (int32 TransformIndex : TransformSelectionArr)
+			{
+				TArray<int32> TransformSelection;
+				int32 Seed;
+
+				if (TransformToGeometryIndex[TransformIndex] > INDEX_NONE)
+				{
+					TransformSelection.Add(TransformIndex);
+					Seed = InUniformFractureSettings.RandomSeed + TransformIndex;
+					BoundingBox = BoundsToBone[TransformIndex];
+
+					// Fracture
+					FUniformFractureProcSettings UniformFractureProcSettings;
+					UniformFractureProcSettings.BBox = BoundingBox;
+					UniformFractureProcSettings.Transform = InUniformFractureSettings.Transform;
+					UniformFractureProcSettings.MinVoronoiSites = InUniformFractureSettings.MinVoronoiSites;
+					UniformFractureProcSettings.MaxVoronoiSites = InUniformFractureSettings.MaxVoronoiSites;
+					UniformFractureProcSettings.InternalMaterialID = InUniformFractureSettings.InternalMaterialID;
+					UniformFractureProcSettings.RandomSeed = Seed;
+					UniformFractureProcSettings.SplitIslands = InUniformFractureSettings.SplitIslands;
+					UniformFractureProcSettings.Grout = InUniformFractureSettings.Grout;
+					UniformFractureProcSettings.NoiseSettings = InUniformFractureSettings.NoiseSettings;
+					UniformFractureProcSettings.AddSamplesForCollision = InUniformFractureSettings.AddSamplesForCollision;
+					UniformFractureProcSettings.CollisionSampleSpacing = InUniformFractureSettings.CollisionSampleSpacing;
+
+					ResultGeometryIndex = UE::Dataflow::Private::UniformFractureProc(
+						GeomCollection,
+						TransformSelection,
+						UniformFractureProcSettings);
+				}
+			}
+
+			InOutCollection = (const FManagedArrayCollection&)(*GeomCollection);
+
+			return ResultGeometryIndex;
+		}
+	}
+
+	return INDEX_NONE;
+}
 

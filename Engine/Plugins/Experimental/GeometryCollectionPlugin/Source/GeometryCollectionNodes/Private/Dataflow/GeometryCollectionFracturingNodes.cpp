@@ -59,6 +59,7 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSliceCutterDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBrickCutterDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshCutterDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FUniformFractureDataflowNode);
 
 		// GeometryCollection|Fracture
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY("GeometryCollection|Fracture", FLinearColor(1.f, 1.f, 0.8f), CDefaultNodeBodyTintColor);
@@ -953,6 +954,148 @@ void FMeshCutterDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FD
 	}
 }
 
+FUniformFractureDataflowNode::FUniformFractureDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&TransformSelection);
+	RegisterInputConnection(&Transform);
+	RegisterInputConnection(&MinVoronoiSites)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterInputConnection(&MaxVoronoiSites)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterInputConnection(&InternalMaterialID);
+	RegisterInputConnection(&RandomSeed)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterInputConnection(&ChanceToFracture)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterInputConnection(&Grout)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterInputConnection(&Amplitude)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterInputConnection(&Frequency)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterInputConnection(&Persistence)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterInputConnection(&Lacunarity)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterInputConnection(&OctaveNumber)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterInputConnection(&PointSpacing)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterInputConnection(&CollisionSampleSpacing)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&TransformSelection, &TransformSelection);
+	RegisterOutputConnection(&NewGeometryTransformSelection);
+}
 
+void FUniformFractureDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection) ||
+		Out->IsA(&TransformSelection) ||
+		Out->IsA(&NewGeometryTransformSelection))
+	{
+		FDataflowTransformSelection InTransformSelection = GetValue(Context, &TransformSelection);
+
+		//
+		// If not connected select everything by default
+		//
+		if (!IsConnected(&TransformSelection))
+		{
+			const FManagedArrayCollection& InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+
+			GeometryCollection::Facades::FCollectionTransformSelectionFacade TransformSelectionFacade(InCollection);
+			const TArray<int32>& SelectionArr = TransformSelectionFacade.SelectAll();
+
+			FDataflowTransformSelection NewTransformSelection;
+			NewTransformSelection.Initialize(InCollection.NumElements(FGeometryCollection::TransformGroup), false);
+			NewTransformSelection.SetFromArray(SelectionArr);
+
+			InTransformSelection = NewTransformSelection;
+		}
+
+		if (InTransformSelection.AnySelected())
+		{
+			FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
+
+			FUniformFractureSettings UniformFractureSettings;
+			UniformFractureSettings.Transform = GetValue(Context, &Transform);
+			UniformFractureSettings.MinVoronoiSites = GetValue(Context, &MinVoronoiSites);
+			UniformFractureSettings.MaxVoronoiSites = GetValue(Context, &MaxVoronoiSites);
+			UniformFractureSettings.InternalMaterialID = InternalMaterialID;
+			UniformFractureSettings.RandomSeed = GetValue(Context, &RandomSeed);
+			UniformFractureSettings.ChanceToFracture = GetValue(Context, &ChanceToFracture);
+			UniformFractureSettings.GroupFracture = GroupFracture;
+			UniformFractureSettings.SplitIslands = SplitIslands;
+			UniformFractureSettings.Grout = GetValue(Context, &Grout);
+			UniformFractureSettings.NoiseSettings.Amplitude = GetValue(Context, &Amplitude);
+			UniformFractureSettings.NoiseSettings.Frequency = GetValue(Context, &Frequency);
+			UniformFractureSettings.NoiseSettings.Persistence = GetValue(Context, &Persistence);
+			UniformFractureSettings.NoiseSettings.Lacunarity = GetValue(Context, &Lacunarity);
+			UniformFractureSettings.NoiseSettings.Octaves = GetValue(Context, &OctaveNumber);
+			UniformFractureSettings.NoiseSettings.PointSpacing = GetValue(Context, &PointSpacing);
+			UniformFractureSettings.AddSamplesForCollision = AddSamplesForCollision;
+			UniformFractureSettings.CollisionSampleSpacing = GetValue(Context, &CollisionSampleSpacing);
+
+			int32 ResultGeometryIndex = FFractureEngineFracturing::UniformFracture(
+				InCollection,
+				InTransformSelection,
+				UniformFractureSettings);
+
+			FDataflowTransformSelection NewSelection;
+			FDataflowTransformSelection OriginalSelection;
+
+			if (ResultGeometryIndex != INDEX_NONE)
+			{
+				if (InCollection.HasAttribute("TransformIndex", FGeometryCollection::GeometryGroup))
+				{
+					const TManagedArray<int32>& GeometryToTransformIndices = InCollection.GetAttribute<int32>("TransformIndex", FGeometryCollection::GeometryGroup);
+
+					const int32 NumTransforms = InCollection.NumElements(FGeometryCollection::TransformGroup);
+					NewSelection.Initialize(NumTransforms, false);
+					OriginalSelection.Initialize(NumTransforms, false);
+
+					// The newly fractured pieces are added to the end of the transform array (starting position is ResultGeometryIndex)
+					for (int32 GeometryIdx = ResultGeometryIndex; GeometryIdx < GeometryToTransformIndices.Num(); ++GeometryIdx)
+					{
+						const int32 TransformIdx = GeometryToTransformIndices[GeometryIdx];
+						NewSelection.SetSelected(TransformIdx);
+					}
+
+					for (int32 TransformIdx = 0; TransformIdx < InTransformSelection.Num(); ++TransformIdx)
+					{
+						if (InTransformSelection.IsSelected(TransformIdx))
+						{
+							OriginalSelection.SetSelected(TransformIdx);
+						}
+					}
+				}
+			}
+
+			SetValue(Context, MoveTemp(InCollection), &Collection);
+			SetValue(Context, OriginalSelection, &TransformSelection);
+			SetValue(Context, NewSelection, &NewGeometryTransformSelection);
+
+			return;
+		}
+
+		SafeForwardInput(Context, &Collection, &Collection);
+		SetValue(Context, InTransformSelection, &TransformSelection);
+		SetValue(Context, FDataflowTransformSelection(), &NewGeometryTransformSelection);
+	}
+}
 
 
