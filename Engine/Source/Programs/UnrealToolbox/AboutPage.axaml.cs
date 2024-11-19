@@ -17,13 +17,13 @@ namespace UnrealToolbox
 			
 			string settingsDir = Program.DataDir.FullName;
 			_settingsDirButton.Click += (sender, args) => OpenFolder(settingsDir);
-			_settingsDirText.Text = settingsDir;
+			_settingsDirButton.Content = settingsDir;
 			
 			if (Program.LogFile != null)
 			{
 				string logFile = Program.LogFile.FullName;
 				_logFileButton.Click += (sender, args) => OpenFile(logFile);
-				_logFileText.Text = logFile;
+				_logFileButton.Content = logFile;
 			}
 		}
 		
