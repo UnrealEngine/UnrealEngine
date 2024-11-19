@@ -251,7 +251,16 @@ struct FChainFK
 		const TArray<FTransform> &InitialGlobalPose,
 		FIKRigLogger& Log);
 
-	FTransform GetTransformAtParam(const TArray<FTransform>& Transforms, const float& Param) const;
+	FTransform GetTransformAtChainParam(
+		const TArray<FTransform>& Transforms,
+		const float& Param) const;
+	
+	float GetStretchAtParam(
+		const TArray<FTransform>& InitialTransforms,
+		const TArray<FTransform>& CurrentTransforms,
+		const float& Param);
+	
+	static float GetChainLength(const TArray<FTransform>& Transforms);
 
 private:
 	
@@ -307,6 +316,22 @@ struct FChainDecoderFK : public FChainFK
 		TArray<FTransform> &InOutGlobalPose);
 	
 private:
+
+	void MatchChain(
+		const bool bScaleSourceChain,
+		const FChainEncoderFK& SourceChain,
+		const TArray<int32>& TargetBoneIndices,
+		const FVector& TargetChainOrigin);
+
+	static FVector GetPointOnSplineFromIndexAndAlpha(const TArray<FVector>& InSplinePoints, const int32 InPointIndex, const double InSegmentAlpha);
+	
+	static void GetPointOnSplineDistanceFromPoint(
+		const TArray<FVector>& InSplinePoints,
+		const int32 InOriginPointIndex,
+		const double InOriginPointAlpha,
+		const double InTargetDistanceFromOrigin,
+		int32& OutPointIndex,
+		double& OutPointAlpha);
 	
 	void UpdateIntermediateParents(
 		const FTargetSkeleton& TargetSkeleton,
