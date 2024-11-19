@@ -438,7 +438,7 @@ BOOL Detoured_ReadConsoleW(HANDLE hConsoleInput, LPVOID lpBuffer, DWORD nNumberO
 UINT Detoured_GetDriveTypeW(LPCWSTR lpRootPathName)
 {
 	DETOURED_CALL(GetDriveTypeW);
-	if (g_runningRemote || g_vfsEntryCount)
+	if (g_runningRemote || IsVfsEnabled())
 	{
 		DEBUG_LOG_DETOURED(L"GetDriveType", L"%ls -> DRIVE_FIXED", lpRootPathName);
 		return DRIVE_FIXED;
@@ -1170,7 +1170,7 @@ BOOL Detoured_GetVolumePathNameW(LPCWSTR lpszFileName, LPWSTR lpszVolumePathName
 	//	return TRUE;
 	//}
 
-	if (g_runningRemote || g_vfsEntryCount)
+	if (g_runningRemote || IsVfsEnabled())
 	{
 		UBA_ASSERT(cchBufferLength > 3);
 		memcpy(lpszVolumePathName, g_virtualWorkingDir.data, 6);
@@ -1223,7 +1223,7 @@ DWORD Detoured_GetModuleFileNameW(HMODULE hModule, LPWSTR lpFilename, DWORD nSiz
 			return Shared_GetModuleFileNameW(hModule, findIt->second.c_str(), u32(findIt->second.size()), lpFilename, nSize);
 	}
 
-	if (!g_runningRemote && !g_vfsEntryCount)
+	if (!g_runningRemote && !IsVfsEnabled())
 		return True_GetModuleFileNameW(hModule, lpFilename, nSize);
 
 	wchar_t moduleName[350];

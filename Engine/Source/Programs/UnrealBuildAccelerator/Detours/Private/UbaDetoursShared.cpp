@@ -165,6 +165,101 @@ namespace uba
 		return FixPath2(path, g_virtualWorkingDir.data, g_virtualWorkingDir.count, out.data, out.capacity, &out.count);
 	}
 
+	struct VfsEntry { StringView vfs; StringView local; VfsEntry() : vfs(NoInit), local(NoInit) {}; };
+	VfsEntry g_vfsEntries[32];
+	u32 g_vfsEntryCount;
+	u32 g_vfsMatchingLength;
+
+	void PopulateVfs(BinaryReader& vfsReader)
+	{
+		while (vfsReader.GetLeft())
+		{
+			vfsReader.ReadByte(); // Index, unused
+			StringBuffer<> str;
+			vfsReader.ReadString(str);
+			if (!str.count)
+			{
+				vfsReader.SkipString();
+				continue;
+			}
+
+			u32 index = g_vfsEntryCount++;
+			UBA_ASSERT(index < sizeof_array(g_vfsEntries));
+			VfsEntry& vfsEntry = g_vfsEntries[index];
+			vfsEntry.vfs = g_memoryBlock.Strdup(str);
+			if (index == 0)
+				g_vfsMatchingLength = vfsEntry.vfs.count;
+			else
+			{
+				u32 shortest = Min(g_vfsMatchingLength, vfsEntry.vfs.count);
+				for (u32 i=0; i!=shortest; ++i)
+				{
+					if (g_vfsEntries[0].vfs.data[i] == vfsEntry.vfs.data[i])
+						continue;
+					shortest = i;
+					break;
+				}
+				g_vfsMatchingLength = shortest;
+			}
+			vfsReader.ReadString(str.Clear());
+			vfsEntry.local = g_memoryBlock.Strdup(str);
+		}
+	}
+
+	bool IsVfsEnabled()
+	{
+		return g_vfsEntryCount > 0;
+	}
+
+	void DevirtualizePath(StringBufferBase& path)
+	{
+		if (!g_vfsEntryCount)
+			return;
+
+		if (!Equals(path.data, g_vfsEntries[0].vfs.data, Min(path.count, g_vfsMatchingLength), CaseInsensitiveFs))
+			return;
+
+		// TODO: This is not great, the dirs above the vfs root should be empty except the dir to the roots
+		if (path.count < g_vfsMatchingLength)
+		{
+			path.Clear().Append(g_vfsEntries[0].local);
+			return;
+		}
+
+		for (u32 i=0, e=g_vfsEntryCount; i!=e; ++i)
+		{
+			VfsEntry& entry = g_vfsEntries[i];
+			if (!path.StartsWith(entry.vfs.data))
+				continue;
+			StringBuffer<> temp2(path.data + entry.vfs.count);
+			path.Clear().Append(entry.local).Append(temp2);
+			return;
+		}
+	}
+
+	void VirtualizePath(StringBufferBase& path)
+	{
+		if (!g_vfsEntryCount)
+			return;
+		for (u32 i=0, e=g_vfsEntryCount; i!=e; ++i)
+		{
+			VfsEntry& entry = g_vfsEntries[i];
+			if (path.count < entry.local.count || !path.StartsWith(entry.local.data))
+				continue;
+			StringBuffer<> temp2(path.data + entry.local.count);
+			path.Clear().Append(entry.vfs).Append(temp2);
+			return;
+		}
+	}
+
+	void LogVfsInfo()
+	{
+		for (u32 i=0; i!=g_vfsEntryCount; ++i)
+		{
+			DEBUG_LOG(TC("Vfs: %s -> %s"), g_vfsEntries[i].vfs.data, g_vfsEntries[i].local.data);
+		}
+	}
+
 	const tchar* GetApplicationShortName()
 	{
 		const tchar* lastBackslash = TStrrchr(g_virtualApplication.data, '\\');

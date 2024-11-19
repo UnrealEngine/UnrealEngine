@@ -310,6 +310,7 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 {
 	StringBuffer<> fileName;
 	FixPath(fileName, file);
+	DevirtualizePath(fileName);
 
 	if (!CanDetour2(fileName))
 	{
@@ -620,7 +621,7 @@ int Shared_fstat(const char* funcName, int fd, struct stat* attr, const True_fst
 		memcpy(attr, &fileAttr.data, sizeof(struct stat));
 
 	#if UBA_DEBUG_VALIDATE
-	if (!g_runningRemote)
+	if (!g_runningRemote && !IsVfsEnabled())
 	{
 		struct stat attr2;
 		int res2 = trueFstat(fd, &attr2);
@@ -664,6 +665,8 @@ int Shared_stat(const char* funcName, const char* file, struct stat* attr, const
 		fixedFile.Clear().Append(temp);
 	}
 
+	DevirtualizePath(fixedFile);
+
 	FileAttributes fileAttr;
 	const char* realName = Shared_GetFileAttributes(fileAttr, fixedFile.data);
 
@@ -684,7 +687,7 @@ int Shared_stat(const char* funcName, const char* file, struct stat* attr, const
 		memcpy(attr, &fileAttr.data, sizeof(fileAttr.data));
 
 	#if UBA_DEBUG_VALIDATE
-	if (!g_runningRemote && *file)
+	if (!g_runningRemote && !IsVfsEnabled() && *file)
 	{
 		struct stat attr2;
 		int res2 = trueStat(file, &attr2);
@@ -788,6 +791,7 @@ UBA_EXPORT int UBA_WRAPPER(mkdir)(const char* path, mode_t mode)
 		DEBUG_LOG_TRUE("mkdir", "%s -> %i", path, res);
 		return res;
 	}
+	DevirtualizePath(pathName);
 
 	u32 directoryTableSize;
 	int res;
@@ -826,6 +830,8 @@ UBA_EXPORT int UBA_WRAPPER(rmdir)(const char* path)
 		DEBUG_LOG_TRUE("rmdir", "%s -> %i", path, res);
 		return res;
 	}
+
+	DevirtualizePath(pathName);
 
 	u32 directoryTableSize;
 	bool res;
@@ -1368,6 +1374,7 @@ UBA_EXPORT int UBA_WRAPPER(access)(const char* pathname, int mode)
 		DEBUG_LOG_TRUE("access", "%s %i -> %i (%s)", pathname, mode, res, StrError(res, errno));
 		return res;
 	}
+	DevirtualizePath(fixedPath);
 
 	bool checkIfDir = false;
 	StringBuffer<> temp;
@@ -1455,10 +1462,12 @@ UBA_EXPORT int UBA_WRAPPER(rename)(const char* oldpath, const char* newpath)
 
 	StringBuffer<> fixedOldPath;
 	FixPath(fixedOldPath, oldpath);
+	DevirtualizePath(fixedOldPath);
 	StringKey oldKey = ToFilenameKey(fixedOldPath);
 
 	StringBuffer<> fixedNewPath;
 	FixPath(fixedNewPath, newpath);
+	DevirtualizePath(fixedNewPath);
 	StringKey newKey = ToFilenameKey(fixedNewPath);
 
 	// TODO: This might be really slow but it seems you can rename files on linux while they are open and they won't be properly renamed until closed
@@ -1569,6 +1578,7 @@ UBA_EXPORT int UBA_WRAPPER(chmod)(const char* pathname, mode_t mode)
 
 	StringBuffer<> fixedName;
 	FixPath(fixedName, pathname);
+	DevirtualizePath(fixedName);
 
 	if (!CanDetour2(fixedName))
 	{
@@ -1622,8 +1632,10 @@ UBA_EXPORT int UBA_WRAPPER(symlink)(const char* path1, const char* path2)
 
 	StringBuffer<> fixedPath1;
 	FixPath(fixedPath1, path1);
+	DevirtualizePath(fixedPath1);
 	StringBuffer<> fixedPath2;
 	FixPath(fixedPath2, path2);
+	DevirtualizePath(fixedPath2);
 
 	if (!CanDetour2(fixedPath1) && !CanDetour2(fixedPath2))
 	{
@@ -1662,6 +1674,7 @@ int Shared_DeleteFile(const char* funcName, const char* pathname)
 {
 	StringBuffer<> fixedName;
 	FixPath(fixedName, pathname);
+	DevirtualizePath(fixedName);
 
 	if (!CanDetour2(fixedName))
 	{
@@ -1717,8 +1730,10 @@ UBA_EXPORT int UBA_WRAPPER(link)(const char* oldpath, const char* newpath)
 
 	StringBuffer<> fixedOldPath;
 	FixPath(fixedOldPath, oldpath);
+	DevirtualizePath(fixedOldPath);
 	StringBuffer<> fixedNewPath;
 	FixPath(fixedNewPath, newpath);
+	DevirtualizePath(fixedNewPath);
 
 	if (!CanDetour2(fixedNewPath))
 	{
@@ -2493,8 +2508,19 @@ namespace uba
 			mappedFileTableHandle = reader.ReadU64();
 			mappedFileTableSize = reader.ReadU32();
 			mappedFileTableCount = reader.ReadU32();
+
+			if (u16 vfsSize = reader.ReadU16())
+			{
+				BinaryReader vfsReader(reader.GetPositionData(), 0, vfsSize);
+				PopulateVfs(vfsReader);
+			}
+
 			DEBUG_LOG_PIPE(L"Init", L"");
 		}
+
+		VirtualizePath(g_virtualApplication);
+		VirtualizePath(g_virtualWorkingDir);
+		VirtualizePath(g_exeDir);
 
 		UBA_ASSERTF(g_virtualApplicationDir.capacity > 0, "g_virtualApplicationDir.capacity > 0");
 
@@ -2529,6 +2555,8 @@ namespace uba
 		//	DEBUG_LOG("FORKING!!");
 		//},[](){},[](){});
 
+
+		LogVfsInfo();
 
 		g_isDetouring = true;
 		DEBUG_LOG("Detouring enabled");

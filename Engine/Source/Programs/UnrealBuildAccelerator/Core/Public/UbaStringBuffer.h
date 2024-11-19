@@ -90,9 +90,12 @@ namespace uba
 		tchar buf[Capacity];
 	};
 
+	enum NoInitEnum { NoInit };
+
 	struct StringView
 	{
 		StringView() : data(TC("")), count(0) {}
+		StringView(NoInitEnum) {}
 		StringView(const StringView&) = default;
 		StringView(const tchar* d, u32 c) : data(d), count(c) {}
 		StringView(const StringBufferBase& sb) : data(sb.data), count(sb.count) {}

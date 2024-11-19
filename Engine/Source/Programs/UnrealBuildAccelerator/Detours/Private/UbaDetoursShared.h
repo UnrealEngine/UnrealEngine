@@ -22,6 +22,12 @@ namespace uba
 
 	const tchar* GetApplicationShortName();
 	bool FixPath(StringBufferBase& out, const tchar* path);
+	
+	void PopulateVfs(BinaryReader& vfsReader);
+	bool IsVfsEnabled();
+	void DevirtualizePath(StringBufferBase& path);
+	void VirtualizePath(StringBufferBase& path);
+	void LogVfsInfo();
 
 	#if UBA_DEBUG_LOG_ENABLED
 		#define DEBUG_LOG_PREFIX(Prefix, Command, fmt, ...) \
