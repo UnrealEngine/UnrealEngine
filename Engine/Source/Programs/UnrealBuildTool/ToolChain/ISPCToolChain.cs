@@ -338,13 +338,9 @@ namespace UnrealBuildTool
 			{
 				path = Reference.MakeRelativeTo(Unreal.EngineSourceDirectory);
 			}
-			if (Path.DirectorySeparatorChar == '/')
+			if (Path.DirectorySeparatorChar == '\\')
 			{
 				path = path.Replace("\\", "/");
-			}
-			else
-			{
-				path = path.Replace("\\", "\\\\");
 			}
 			return path;
 		}
