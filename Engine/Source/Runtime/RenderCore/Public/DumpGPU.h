@@ -64,10 +64,15 @@ private:
 
 #else
 
+namespace UE::RenderCore::DumpGPU
+{
+
 class FDumpScope
 {
 public:
 	FDumpScope(bool bCondition = true) {}
 };
+
+} // namespace  UE::RenderCore::DumpGPU
 
 #endif // WITH_DUMPGPU
