@@ -50,7 +50,7 @@ public enum CppRootPathFolder
 /// <summary>
 /// Encapsulates the roots used for cache and vfs
 /// </summary>
-class CppRootPaths : IEnumerable<(DirectoryReference vfs, DirectoryReference local)>
+class CppRootPaths : IEnumerable<(uint id, DirectoryReference vfs, DirectoryReference local)>
 {
 	private static readonly DirectoryReference _vfsRootPath = new(OperatingSystem.IsWindows() ? "Z:/UEVFS" : "/UEVFS");
 
@@ -127,17 +127,17 @@ class CppRootPaths : IEnumerable<(DirectoryReference vfs, DirectoryReference loc
 	/// <summary>
 	/// Enumerator for all roots
 	/// </summary>
-	public IEnumerator<(DirectoryReference vfs, DirectoryReference local)> GetEnumerator()
+	public IEnumerator<(uint id, DirectoryReference vfs, DirectoryReference local)> GetEnumerator()
 	{
 		foreach (KeyValuePair<CppRootPathFolder, (DirectoryReference vfs, DirectoryReference local)> kv in _lookup)
 		{
-			yield return new (kv.Value.vfs, kv.Value.local);
+			yield return ((uint)kv.Key, kv.Value.vfs, kv.Value.local);
 		}
 
+		uint index = 7; // Max of CppRootPathFolder
 		foreach (KeyValuePair<string, (DirectoryReference vfs, DirectoryReference local)> kv in _extras)
 		{
-			DirectoryReference vfsPath = DirectoryReference.Combine(_vfsRootPath, kv.Key);
-			yield return new (kv.Value.vfs, kv.Value.local);
+			yield return (index++, kv.Value.vfs, kv.Value.local);
 		}
 		yield break;
 	}

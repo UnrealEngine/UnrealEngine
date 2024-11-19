@@ -688,9 +688,9 @@ namespace UnrealBuildTool
 				// And since pch contains absolute paths we unfortunately can't share cache data between machines that have different paths
 				if (action.ArtifactMode.HasFlag(ArtifactMode.AbsolutePath))
 				{
-					foreach ((DirectoryReference vfs, DirectoryReference local) kv in action.RootPaths)
+					foreach (var (id, vfs, local) in action.RootPaths)
 					{
-						hasher.Update(System.Text.Encoding.UTF8.GetBytes(kv.local.FullName));
+						hasher.Update(System.Text.Encoding.UTF8.GetBytes(local.FullName));
 					}
 				}
 
@@ -704,18 +704,18 @@ namespace UnrealBuildTool
 			using (BinaryWriter writer = new(outputsMemory, System.Text.Encoding.UTF8, true))
 			{
 				bool useVfs = action.RootPaths.bUseVfs;
-				foreach (var kv in action.RootPaths)
+				foreach (var (id, vfs, local) in action.RootPaths)
 				{
-					writer.Write((byte)0);// kv.Key);
+					writer.Write((byte)id);
 					if (useVfs)
 					{
-						writer.Write(kv.vfs.FullName);
+						writer.Write(vfs.FullName);
 					}
 					else
 					{
 						writer.Write("");
 					}
-					writer.Write(kv.local.FullName);
+					writer.Write(local.FullName);
 				}
 			}
 			return _session!.RegisterRoots(outputsMemory.GetBuffer(), (uint)outputsMemory.Position);
