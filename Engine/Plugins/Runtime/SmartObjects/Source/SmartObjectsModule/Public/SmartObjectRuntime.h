@@ -254,20 +254,86 @@ struct SMARTOBJECTSMODULE_API FSmartObjectRuntime
 public:
 	/* Provide default constructor to be able to compile template instantiation 'UScriptStruct::TCppStructOps<FSmartObjectRuntime>' */
 	/* Also public to pass void 'UScriptStruct::TCppStructOps<FSmartObjectRuntime>::ConstructForTests(void *)' */
-	FSmartObjectRuntime() {}
+	FSmartObjectRuntime()
+	{
+	}
 
-	FSmartObjectHandle GetRegisteredHandle() const { return RegisteredHandle; }
-	const FTransform& GetTransform() const { return Transform; }
-	const USmartObjectDefinition& GetDefinition() const { checkf(Definition != nullptr, TEXT("Initialized from a valid reference from the constructor")); return *Definition; }
+	FSmartObjectRuntime(const FSmartObjectRuntime& Other) = default;
+	FSmartObjectRuntime& operator=(const FSmartObjectRuntime& Other) = default;
+
+	FSmartObjectRuntime(FSmartObjectRuntime&& Other)
+		: PreconditionState(MoveTemp(Other.PreconditionState))
+		, Slots(MoveTemp(Other.Slots))
+		, Definition(MoveTemp(Other.Definition))
+		, OwnerComponent(MoveTemp(Other.OwnerComponent))
+		, OwnerData(MoveTemp(Other.OwnerData))
+		, Transform(MoveTemp(Other.Transform))
+		, Tags(MoveTemp(Other.Tags))
+		, OnEvent(MoveTemp(Other.OnEvent))
+		, RegisteredHandle(MoveTemp(Other.RegisteredHandle))
+		, SpatialEntryData(MoveTemp(Other.SpatialEntryData))
+	#if UE_ENABLE_DEBUG_DRAWING
+		, Bounds(MoveTemp(Other.Bounds))
+	#endif // UE_ENABLE_DEBUG_DRAWING
+		, DisableFlags(Other.DisableFlags)
+	{
+	}
+
+	FSmartObjectRuntime& operator=(FSmartObjectRuntime&& Other)
+	{
+		if (this == &Other)
+		{
+			return *this;
+		}
+		PreconditionState = MoveTemp(Other.PreconditionState);
+		Slots = MoveTemp(Other.Slots);
+		Definition = MoveTemp(Other.Definition);
+		OwnerComponent = MoveTemp(Other.OwnerComponent);
+		OwnerData = MoveTemp(Other.OwnerData);
+		Transform = MoveTemp(Other.Transform);
+		Tags = MoveTemp(Other.Tags);
+		OnEvent = MoveTemp(Other.OnEvent);
+		RegisteredHandle = MoveTemp(Other.RegisteredHandle);
+		SpatialEntryData = MoveTemp(Other.SpatialEntryData);
+#if UE_ENABLE_DEBUG_DRAWING
+		Bounds = MoveTemp(Other.Bounds);
+#endif // UE_ENABLE_DEBUG_DRAWING
+		DisableFlags = Other.DisableFlags;
+		return *this;
+	}
+
+	FSmartObjectHandle GetRegisteredHandle() const
+	{
+		return RegisteredHandle;
+	}
+
+	const FTransform& GetTransform() const
+	{
+		return Transform;
+	}
+
+	const USmartObjectDefinition& GetDefinition() const
+	{
+		checkf(Definition != nullptr, TEXT("Initialized from a valid reference from the constructor")); return *Definition;
+	}
 	
 	/** Returns all tags assigned to the smart object instance */
-	const FGameplayTagContainer& GetTags() const { return Tags; }
+	const FGameplayTagContainer& GetTags() const
+	{
+		return Tags;
+	}
 
 	/** @return reference to the Smart Object event delegate. */
-	const FOnSmartObjectEvent& GetEventDelegate() const { return OnEvent; }
+	const FOnSmartObjectEvent& GetEventDelegate() const
+	{
+		return OnEvent;
+	}
 
 	/** @return mutable reference to the Smart Object event delegate. */
-	FOnSmartObjectEvent& GetMutableEventDelegate() { return OnEvent; }
+	FOnSmartObjectEvent& GetMutableEventDelegate()
+	{
+		return OnEvent;
+	}
 
 	/**
 	 * Indicates if the Smart Object is enabled regardless of the reason.
@@ -288,7 +354,7 @@ public:
 	/**
 	 * Enables or disables the entire smart object.
 	 * @param ReasonTag Valid Tag to specify the reason for changing the enabled state of the object. Method will ensure if not valid (i.e. None).
-	 * @param bEnabled Flag indicating if the object should be enable or not.
+	 * @param bEnabled Flag indicating if the object should be enabled or not.
 	 */
 	void SetEnabled(FGameplayTag ReasonTag, bool bEnabled);
 
@@ -340,13 +406,19 @@ private:
 
 	explicit FSmartObjectRuntime(const USmartObjectDefinition& Definition);
 
-	void SetTransform(const FTransform& Value) { Transform = Value; }
+	void SetTransform(const FTransform& Value)
+	{
+		Transform = Value;
+	}
 
-	void SetRegisteredHandle(const FSmartObjectHandle Value) { RegisteredHandle = Value; }
+	void SetRegisteredHandle(const FSmartObjectHandle Value)
+	{
+		RegisteredHandle = Value;
+	}
 
 	/**
 	 * Enables or disables the entire smart object using the bit mask from a reason tag.
-	 * @param bEnabled Flag indicating if the object should be enable or not. 
+	 * @param bEnabled Flag indicating if the object should be enabled or not.
 	 * @param ReasonMask Bit mask associated to the reason for disabling the object.
 	 */
 	void SetEnabled(bool bEnabled, uint16 ReasonMask);
@@ -443,7 +515,7 @@ public:
 		const T* Item = nullptr;
 		for (FConstStructView Data : Slot->GetStateData())
 		{
-			Item = Data.template GetPtr<const T>();
+			Item = Data.GetPtr<const T>();
 			if (Item != nullptr)
 			{
 				break;
@@ -467,7 +539,7 @@ public:
 
 		for (FConstStructView Data : Slot->GetStateData())
 		{
-			if (const T* Item = Data.template GetPtr<const T>())
+			if (const T* Item = Data.GetPtr<const T>())
 			{
 				return Item;
 			}
@@ -515,7 +587,7 @@ public:
 	const T& GetDefinitionData() const
 	{
 		const FSmartObjectSlotDefinition& SlotDefinition = GetDefinition();
-		return SlotDefinition.template GetDefinitionData<T>();
+		return SlotDefinition.GetDefinitionData<T>();
 	}
 
 	/**
@@ -526,7 +598,7 @@ public:
 	const T* GetDefinitionDataPtr() const
 	{
 		const FSmartObjectSlotDefinition& SlotDefinition = GetDefinition();
-		return SlotDefinition.template GetDefinitionDataPtr<T>();
+		return SlotDefinition.GetDefinitionDataPtr<T>();
 	}
 
 	/** @return the claim state of the slot. */
@@ -599,7 +671,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectSlotView : public FConstSmartObjectSlo
 		T* Item = nullptr;
 		for (FStructView Data : const_cast<FSmartObjectRuntimeSlot*>(Slot)->GetMutableStateData())
 		{
-			Item = Data.template GetPtr<T>();
+			Item = Data.GetPtr<T>();
 			if (Item != nullptr)
 			{
 				break;
@@ -623,7 +695,7 @@ struct SMARTOBJECTSMODULE_API FSmartObjectSlotView : public FConstSmartObjectSlo
 
 		for (FStructView Data : const_cast<FSmartObjectRuntimeSlot*>(Slot)->GetMutableStateData())
 		{
-			if (T* Item = Data.template GetPtr<T>())
+			if (T* Item = Data.GetPtr<T>())
 			{
 				return Item;
 			}

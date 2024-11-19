@@ -53,8 +53,8 @@ struct WORLDCONDITIONS_API FWorldConditionEditable
 		, Operator(InOperator)
 		, bInvert(bInInvert)
 		, Condition(InCondition)
-		{
-		}
+	{
+	}
 
 	void Reset()
 	{
@@ -112,19 +112,34 @@ struct WORLDCONDITIONS_API FWorldConditionQuerySharedDefinition
 	bool Identical(const FWorldConditionQuerySharedDefinition* Other, uint32 PortFlags) const;
 
 	/** @return the schema used for the definition. */
-	TSubclassOf<UWorldConditionSchema> GetSchemaClass() const { return SchemaClass; }
+	TSubclassOf<UWorldConditionSchema> GetSchemaClass() const
+	{
+		return SchemaClass;
+	}
 
 	/** @return conditions in the definition. */
-	const FInstancedStructContainer& GetConditions() const { return Conditions; }
+	const FInstancedStructContainer& GetConditions() const
+	{
+		return Conditions;
+	}
 
 	/** @return the amount of memory needed for the state (in bytes). */
-	int32 GetStateSize() const { return StateSize; }
+	int32 GetStateSize() const
+	{
+		return StateSize;
+	}
 	
 	/** @return the alignment of the memory needed for the state (in bytes). */
-	int32 GetStateMinAlignment() const { return StateMinAlignment; }
+	int32 GetStateMinAlignment() const
+	{
+		return StateMinAlignment;
+	}
 
 	/** @return true if the shared definition is successfully linked. */
-	bool IsLinked() const { return bIsLinked; }
+	bool IsLinked() const
+	{
+		return bIsLinked;
+	}
 	
 private:
 
@@ -179,7 +194,10 @@ struct WORLDCONDITIONS_API FWorldConditionQueryDefinition
 	void SetSchemaClass(const TSubclassOf<UWorldConditionSchema> InSchema);
 
 	/** @return the schema class of the definition. */
-	TSubclassOf<UWorldConditionSchema> GetSchemaClass() const { return SchemaClass; }
+	TSubclassOf<UWorldConditionSchema> GetSchemaClass() const
+	{
+		return SchemaClass;
+	}
 	
 	/** @return true of the definition has conditions and has been initialized. */
 	bool IsValid() const;
@@ -324,7 +342,7 @@ struct WORLDCONDITIONS_API FWorldConditionResultInvalidationHandle
 	
 protected:
 
-	explicit FWorldConditionResultInvalidationHandle(const TWeakPtr<uint8> InStateMemory, const int32 InItemOffset)
+	explicit FWorldConditionResultInvalidationHandle(const TWeakPtr<uint8>& InStateMemory, const int32 InItemOffset)
 		: WeakStateMemory(InStateMemory)
 		, ItemOffset(InItemOffset)
 	{
@@ -360,7 +378,32 @@ struct WORLDCONDITIONS_API FWorldConditionQueryState
 	{
 		// Query state cannot be copied, it always needs to be initialized for specific purpose. 
 	}
-	
+
+	FWorldConditionQueryState(FWorldConditionQueryState&& Other)
+		: NumConditions(Other.NumConditions)
+		, bIsInitialized(Other.bIsInitialized)
+		, bAreConditionsActivated(Other.bAreConditionsActivated)
+		, Memory(MoveTemp(Other.Memory))
+		, SharedDefinition(MoveTemp(Other.SharedDefinition))
+		, Owner(MoveTemp(Other.Owner))
+	{
+	}
+
+	FWorldConditionQueryState& operator=(FWorldConditionQueryState&& Other)
+	{
+		if (this == &Other)
+		{
+			return *this;
+		}
+		NumConditions = Other.NumConditions;
+		bIsInitialized = Other.bIsInitialized;
+		bAreConditionsActivated = Other.bAreConditionsActivated;
+		Memory = MoveTemp(Other.Memory);
+		SharedDefinition = MoveTemp(Other.SharedDefinition);
+		Owner = MoveTemp(Other.Owner);
+		return *this;
+	}
+
 	~FWorldConditionQueryState();
 
 	FWorldConditionQueryState& operator=(const FWorldConditionQueryState& RHS)
@@ -370,12 +413,15 @@ struct WORLDCONDITIONS_API FWorldConditionQueryState
 	}
 
 	/** @return True if the state is properly initialized. */
-	bool IsInitialized() const { return bIsInitialized; }
+	bool IsInitialized() const
+	{
+		return bIsInitialized;
+	}
 
 	/**
 	 * Initialized the state for a specific query definition.
 	 * @param Owner Owner of any objects created during Init().
-	 * @param QueryDefinition definition of the state to initialized.
+	 * @param QueryDefinition definition of the state to initialize.
 	 */
 	void Initialize(const UObject& Owner, const FWorldConditionQueryDefinition& QueryDefinition);
 
@@ -409,7 +455,7 @@ struct WORLDCONDITIONS_API FWorldConditionQueryState
 	FWorldConditionItem& GetItem(const int32 Index) const
 	{
 		check(bIsInitialized);
-		check(Memory.IsValid() && Index >= 0 && Index < (int32)NumConditions);
+		check(Memory.IsValid() && Index >= 0 && Index < static_cast<int32>(NumConditions));
 		return *reinterpret_cast<FWorldConditionItem*>(Memory.Get() + ItemsOffset + Index * sizeof(FWorldConditionItem));
 	}
 
