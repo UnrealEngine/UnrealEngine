@@ -2,8 +2,9 @@
 
 #include "BlendStack/AnimNode_BlendStack.h"
 #include "Algo/MaxElement.h"
-#include "Animation/AnimComposite.h"
 #include "Animation/AnimBlendDebugScope.h"
+#include "Animation/AnimComposite.h"
+#include "Animation/AnimInertializationSyncScope.h"
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimNode_Inertialization.h"
@@ -11,20 +12,23 @@
 #include "Animation/AnimSequence.h"
 #include "Animation/AnimTrace.h"
 #include "Animation/BlendSpace.h"
+#include "Animation/NamedValueArray.h"
+#include "BlendedCurveUtils.h"
 #include "BlendStack/AnimNode_BlendStackInput.h"
-#include "BlendStackAnimEventsFilterScope.h"
-#include "Animation/AnimInertializationSyncScope.h"
 #include "BlendStack/BlendStackDefines.h"
+#include "BlendStackAnimEventsFilterScope.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_BlendStack)
 
-#if ENABLE_ANIM_DEBUG
-static TAutoConsoleVariable<bool> CVarAnimBlendStackEnable(TEXT("a.AnimNode.BlendStack.Enable"), true, TEXT("Enable / Disable Blend Stack"));
-#endif
-
 #define LOCTEXT_NAMESPACE "AnimNode_BlendStack"
 
-static constexpr FBoneIndexType RootBoneIndexType = 0;
+namespace UE::BlendStack
+{
+#if ENABLE_ANIM_DEBUG
+	static bool GVarAnimBlendStackEnable = true;
+	static FAutoConsoleVariableRef CVarAnimBlendStackEnable(TEXT("a.AnimNode.BlendStack.Enable"), GVarAnimBlendStackEnable, TEXT("Enable / Disable Blend Stack"));
+#endif
+} // namespace UE::BlendStack
 
 /////////////////////////////////////////////////////
 // FBlendStackAnimPlayer
@@ -586,7 +590,7 @@ void FAnimNode_BlendStack_Standalone::Evaluate_AnyThread(FPoseContext& Output)
 
 	bool bDisableBlendStack = false;
 #if ENABLE_ANIM_DEBUG
-	bDisableBlendStack = !CVarAnimBlendStackEnable.GetValueOnAnyThread();
+	bDisableBlendStack = !UE::BlendStack::GVarAnimBlendStackEnable;
 
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(AnimationChannel))
 	{
@@ -942,7 +946,7 @@ float FAnimNode_BlendStack_Standalone::GetAccumulatedTime() const
 static void RequestInertialBlend(const FAnimationUpdateContext& Context, float BlendTime, const UBlendProfile* BlendProfile, EAlphaBlendOption BlendOption)
 {
 #if ENABLE_ANIM_DEBUG
-	if (!CVarAnimBlendStackEnable.GetValueOnAnyThread())
+	if (!UE::BlendStack::GVarAnimBlendStackEnable)
 	{
 		return;
 	}
@@ -1153,6 +1157,7 @@ void FAnimNode_BlendStack_Standalone::GatherDebugData(FNodeDebugData& DebugData)
 void FAnimNode_BlendStack_Standalone::BlendWithPosePerBone(FAnimationPoseData& InOutPoseData, const FAnimationPoseData& OtherPoseData, TConstArrayView<float> OtherPoseWeights)
 {
 	using namespace UE::Anim;
+	using namespace UE::BlendStack;
 
 	FCompactPose& InOutPose = InOutPoseData.GetPose();
 	FBlendedCurve& InOutCurve = InOutPoseData.GetCurve();
@@ -1181,11 +1186,7 @@ void FAnimNode_BlendStack_Standalone::BlendWithPosePerBone(FAnimationPoseData& I
 	// Ensure that all of the resulting rotations are normalized
 	InOutPose.NormalizeRotations();
 
-	// @note : This isn't perfect as curve can link to joint, and it would be the best to use that information
-	// but that is very expensive option as we have to have another indirect look up table to search. 
-	// For now, replacing with combine (non-zero will be overriden)
-	// in the future, we might want to do this outside if we want per bone blend to apply curve also UE-39182
-	InOutPoseData.GetCurve().Combine(OtherPoseData.GetCurve());
+	FBlendedCurveUtils::LerpToPerBoneEx(InOutCurve, OtherPoseData.GetCurve(), InOutPoseData.GetPose().GetBoneContainer(), OtherPoseWeights);
 
 	// @todo: optimize away the copy
 	FStackAttributeContainer CustomAttributes;
@@ -1198,6 +1199,7 @@ void FAnimNode_BlendStack_Standalone::BlendWithPosePerBone(FAnimationPoseData& I
 void FAnimNode_BlendStack_Standalone::BlendWithPose(FAnimationPoseData& InOutPoseData, const FAnimationPoseData& OtherPoseData, const float InOutPoseWeight)
 {
 	using namespace UE::Anim;
+	using namespace UE::BlendStack;
 
 	FCompactPose& InOutPose = InOutPoseData.GetPose();
 	FBlendedCurve& InOutCurve = InOutPoseData.GetCurve();
@@ -1220,7 +1222,7 @@ void FAnimNode_BlendStack_Standalone::BlendWithPose(FAnimationPoseData& InOutPos
 	// Ensure that all of the resulting rotations are normalized
 	InOutPose.NormalizeRotations();
 
-	InOutCurve.LerpTo(OtherPoseData.GetCurve(), OtherPoseWeight);
+	FBlendedCurveUtils::LerpToEx(InOutCurve, OtherPoseData.GetCurve(), OtherPoseWeight);
 	
 	// @todo: optimize away the copy
 	FStackAttributeContainer CustomAttributes;
