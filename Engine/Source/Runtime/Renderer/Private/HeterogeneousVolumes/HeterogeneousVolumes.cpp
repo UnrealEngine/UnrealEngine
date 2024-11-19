@@ -107,6 +107,16 @@ static TAutoConsoleVariable<float> CVarHeterogeneousVolumesIndirectLighting(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesIndirectLightingMode(
+	TEXT("r.HeterogeneousVolumes.IndirectLighting.Mode"),
+	0,
+	TEXT("Changes where indirect is accumulated in the pipeline (Default = 0)\n")
+	TEXT("0: Off\n")
+	TEXT("1: Lighting cache\n")
+	TEXT("2: Single-scattering\n"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesStochasticFiltering(
 	TEXT("r.HeterogeneousVolumes.StochasticFiltering"),
 	3,
@@ -603,6 +613,11 @@ namespace HeterogeneousVolumes
 	float GetIndirectLightingFactor()
 	{
 		return FMath::Max(CVarHeterogeneousVolumesIndirectLighting.GetValueOnRenderThread(), 0.0f);
+	}
+
+	EIndirectLightingMode GetIndirectLightingMode()
+	{
+		return static_cast<EIndirectLightingMode>(FMath::Clamp(CVarHeterogeneousVolumesIndirectLightingMode.GetValueOnRenderThread(), 0, 2));
 	}
 
 	bool ShouldApplyHeightFog()

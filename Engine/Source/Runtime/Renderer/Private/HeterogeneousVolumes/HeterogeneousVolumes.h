@@ -92,6 +92,13 @@ namespace HeterogeneousVolumes
 	bool UseAVSMCompression();
 	float GetCameraDownsampleFactor();
 	float GetIndirectLightingFactor();
+	enum class EIndirectLightingMode
+	{
+		Disabled,
+		LightingCachePass,
+		SingleScatteringPass
+	};
+	EIndirectLightingMode GetIndirectLightingMode();
 
 	int32 GetMipLevel();
 	int32 GetDebugMode();
