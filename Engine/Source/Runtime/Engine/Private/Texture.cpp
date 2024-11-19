@@ -4127,6 +4127,10 @@ FName GetDefaultTextureFormatName( const ITargetPlatformSettings* TargetPlatform
 	else if (FormatSettings.CompressionSettings == TC_Grayscale || 
 		FormatSettings.CompressionSettings == TC_Displacementmap)
 	{
+		// TC_Displacementmap and TC_Grayscale are almost identical
+		//	EXCEPT Grayscale sets bReplicateRed (R -> RGB) and DisplacementMap sets bReplicateAlpha (A -> RGBA)
+		//	Grayscale reads source R, Displacementmap reads source A
+		
 		// Grayscale is G8 output, unless source is specifically G16
 		//	(eg. RGBA16 source still uses G8 output, not G16)
 		if (SourceFormat == TSF_G16)
