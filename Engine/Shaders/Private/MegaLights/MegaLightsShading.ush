@@ -38,6 +38,8 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 
 		Out.bIsValid = SampledMaterial.bIsValid;
 		Out.bIsSimple = SampledMaterial.bIsSimple;
+		Out.bIsSingle = SubstratePixelHeader.bIsSingle; // TODO
+		Out.bIsComplexSpecial = false;
 		Out.bIsHair = SampledMaterial.bIsHair;
 
 		Out.bNeedsSeparateSubsurfaceLightAccumulation = SampledMaterial.bNeedsSeparateSubsurfaceLightAccumulation;
@@ -71,7 +73,9 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	FSubstratePixelHeader SubstratePixelHeader = UnpackSubstrateHeaderIn(Substrate.MaterialTextureArray, SubstrateAddressing, Substrate.TopLayerTexture);
 
 	Out.bIsValid = SubstratePixelHeader.IsSubstrateMaterial();
-	Out.bIsSimple = SubstratePixelHeader.ClosureCount == 1;
+	Out.bIsSimple = SubstratePixelHeader.IsSimpleMaterial();
+	Out.bIsSingle = SubstratePixelHeader.IsSingleMaterial();
+	Out.bIsComplexSpecial = SubstratePixelHeader.IsComplexSpecialMaterial();
 	Out.bIsHair = SubstratePixelHeader.IsHair();
 	Substrate_for(uint ClosureIndex = 0, ClosureIndex < SubstratePixelHeader.ClosureCount, ++ClosureIndex)
 	{
@@ -123,6 +127,8 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
 	Out.bIsValid = bIsLit;
 	Out.bIsSimple = GBuffer.ShadingModelID == SHADINGMODELID_DEFAULT_LIT;
+	Out.bIsSingle = false;
+	Out.bIsComplexSpecial = false;
 	Out.bIsHair = GBuffer.ShadingModelID == SHADINGMODELID_HAIR;
 	Out.bNeedsSeparateSubsurfaceLightAccumulation = UseSubsurfaceProfile(GBuffer.ShadingModelID);
 	Out.WorldNormal = GBuffer.WorldNormal;

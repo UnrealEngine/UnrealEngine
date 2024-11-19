@@ -6,20 +6,34 @@
 #pragma message("UESHADERMETADATA_VERSION 20B31250-3221-44EF-8034-AC9A233C2022")
 
 // Keep in sync with MegaLights::ETileType
-#define TILE_MODE_SIMPLE_SHADING				0
-#define TILE_MODE_COMPLEX_SHADING				1
-#define TILE_MODE_SIMPLE_SHADING_RECT			2
-#define TILE_MODE_COMPLEX_SHADING_RECT			3
-#define TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED	4
-#define TILE_MODE_COMPLEX_SHADING_RECT_TEXTURED	5
-#define TILE_MODE_EMPTY							6
-#define TILE_MODE_MAX							7
+#define TILE_MODE_SIMPLE_SHADING						0
+#define TILE_MODE_COMPLEX_SHADING						1
+#define TILE_MODE_SIMPLE_SHADING_RECT					2
+#define TILE_MODE_COMPLEX_SHADING_RECT					3
+#define TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED			4
+#define TILE_MODE_COMPLEX_SHADING_RECT_TEXTURED			5
+#define TILE_MODE_EMPTY									6
+// Substrate
+#define TILE_MODE_SINGLE_SHADING						7
+#define TILE_MODE_COMPLEX_SPECIAL_SHADING				8
+#define TILE_MODE_SINGLE_SHADING_RECT					9
+#define TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT			10
+#define TILE_MODE_SINGLE_SHADING_RECT_TEXTURED			11
+#define TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT_TEXTURED	12
+// Total
+#define TILE_MODE_MAX									13
 
 bool IsSimpleShadingTileType(uint TileType)
 {
 	return TileType == TILE_MODE_SIMPLE_SHADING
 		|| TileType == TILE_MODE_SIMPLE_SHADING_RECT
-		|| TileType == TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED;
+		|| TileType == TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED
+		#if SUBSTRATE_ENABLED
+		|| TileType == TILE_MODE_SINGLE_SHADING
+		|| TileType == TILE_MODE_SINGLE_SHADING_RECT
+		|| TileType == TILE_MODE_SINGLE_SHADING_RECT_TEXTURED
+		#endif
+		;
 }
 
 bool IsRectLightTileType(uint TileType)
@@ -27,16 +41,28 @@ bool IsRectLightTileType(uint TileType)
 	return TileType == TILE_MODE_SIMPLE_SHADING_RECT
 		|| TileType == TILE_MODE_COMPLEX_SHADING_RECT
 		|| TileType == TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED
-		|| TileType == TILE_MODE_COMPLEX_SHADING_RECT_TEXTURED;
+		|| TileType == TILE_MODE_COMPLEX_SHADING_RECT_TEXTURED
+		#if SUBSTRATE_ENABLED
+		|| TileType == TILE_MODE_SINGLE_SHADING_RECT
+		|| TileType == TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT
+		|| TileType == TILE_MODE_SINGLE_SHADING_RECT_TEXTURED
+		|| TileType == TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT_TEXTURED
+		#endif
+		;
 }
 
 bool IsTexturedLightTileType(uint TileType)
 { 
 	return TileType == TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED
-		|| TileType == TILE_MODE_COMPLEX_SHADING_RECT_TEXTURED;
+		|| TileType == TILE_MODE_COMPLEX_SHADING_RECT_TEXTURED
+		#if SUBSTRATE_ENABLED
+		|| TileType == TILE_MODE_SINGLE_SHADING_RECT_TEXTURED
+		|| TileType == TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT_TEXTURED
+		#endif
+		;
 }
 
-#if TILE_TYPE == TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED || TILE_TYPE == TILE_MODE_COMPLEX_SHADING_RECT_TEXTURED
+#if TILE_TYPE == TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED || TILE_TYPE == TILE_MODE_COMPLEX_SHADING_RECT_TEXTURED || TILE_TYPE == TILE_MODE_SINGLE_SHADING_RECT_TEXTURED || TILE_TYPE == TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT_TEXTURED
 	#define USE_SOURCE_TEXTURE 1
 #else
 	#define USE_SOURCE_TEXTURE 0
@@ -82,6 +108,14 @@ void PrintTileTypeString(inout FShaderPrintContext Context, uint TileType, FFont
 		case TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED:			Print(Context, TEXT("Simple Textured Rect "), InColor); break;
 		case TILE_MODE_COMPLEX_SHADING_RECT_TEXTURED:			Print(Context, TEXT("Complex Textured Rect"), InColor); break;
 		case TILE_MODE_EMPTY:									Print(Context, TEXT("Empty                "), InColor); break;
+	#if SUBSTRATE_ENABLED
+		case TILE_MODE_SINGLE_SHADING:							Print(Context, TEXT("Single               "), InColor); break;
+		case TILE_MODE_COMPLEX_SPECIAL_SHADING:					Print(Context, TEXT("Complex Special      "), InColor); break;
+		case TILE_MODE_SINGLE_SHADING_RECT:						Print(Context, TEXT("Single Rect          "), InColor); break;
+		case TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT:			Print(Context, TEXT("Complex Special Rect "), InColor); break;
+		case TILE_MODE_SINGLE_SHADING_RECT_TEXTURED:			Print(Context, TEXT("Single Textured Rect "), InColor); break;
+		case TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT_TEXTURED:	Print(Context, TEXT("Complex Sp.Text. Rect"), InColor); break;
+	#endif
 	}
 }
 #endif
@@ -228,6 +262,8 @@ struct FMegaLightsMaterial
 	float  Roughness;
 	bool   bIsValid;
 	bool   bIsSimple;
+	bool   bIsSingle;
+	bool   bIsComplexSpecial;
 	bool   bIsHair;
 	bool   bNeedsSeparateSubsurfaceLightAccumulation;
 	bool   bAllowSpatialFilter;
@@ -243,6 +279,16 @@ struct FMegaLightsMaterial
 	bool IsSimple()
 	{
 		return bIsSimple;
+	}
+
+	bool IsSingle()
+	{
+		return bIsSingle;
+	}
+
+	bool IsComplexSpecial()
+	{
+		return bIsComplexSpecial;
 	}
 
 	void SetDepth(float In)

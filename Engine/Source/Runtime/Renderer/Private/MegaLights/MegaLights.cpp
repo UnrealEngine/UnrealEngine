@@ -463,30 +463,44 @@ namespace MegaLights
 		ComplexShading_Rect = 3,
 		SimpleShading_Rect_Textured = 4,
 		ComplexShading_Rect_Textured = 5,
-		SHADING_MAX = 6,
-
+		SHADING_MAX_LEGACY = 6,
+		
 		Empty = 6,
-		MAX = 7
+		MAX_LEGACY = 7,
+
+		SHADING_MIN_SUBSTRATE = 7,
+		SingleShading = 7,
+		ComplexSpecialShading = 8,
+		SingleShading_Rect = 9,
+		ComplexSpecialShading_Rect = 10,
+		SingleShading_Rect_Textured = 11,
+		ComplexSpecialShading_Rect_Textured = 12,
+		SHADING_MAX_SUBSTRATE = 13,
+
+		MAX_SUBSTRATE = 13
 	};
 
 	const TCHAR* GetTileTypeString(ETileType TileType)
 	{
 		switch (TileType)
 		{
-		case ETileType::SimpleShading:
-			return TEXT("Simple");
-		case ETileType::ComplexShading:
-			return TEXT("Complex");
-		case ETileType::SimpleShading_Rect:
-			return TEXT("Simple Rect");
-		case ETileType::ComplexShading_Rect:
-			return TEXT("Complex Rect");
-		case ETileType::SimpleShading_Rect_Textured:
-			return TEXT("Simple Textured Rect");
-		case ETileType::ComplexShading_Rect_Textured:
-			return TEXT("Complex Textured Rect");
-		case ETileType::Empty:
-			return TEXT("Empty");
+		case ETileType::SimpleShading:						return TEXT("Simple");
+		case ETileType::SingleShading:						return TEXT("Single");
+		case ETileType::ComplexShading:						return TEXT("Complex");
+		case ETileType::ComplexSpecialShading:				return TEXT("Complex Special ");
+
+		case ETileType::SimpleShading_Rect:					return TEXT("Simple Rect");
+		case ETileType::SingleShading_Rect:					return TEXT("Single Rect");
+		case ETileType::ComplexShading_Rect:				return TEXT("Complex Rect");
+		case ETileType::ComplexSpecialShading_Rect:			return TEXT("Complex Special Rect");
+
+		case ETileType::SimpleShading_Rect_Textured:		return TEXT("Simple Textured Rect");
+		case ETileType::SingleShading_Rect_Textured:		return TEXT("Single Textured Rect");
+		case ETileType::ComplexShading_Rect_Textured:		return TEXT("Complex Textured Rect");
+		case ETileType::ComplexSpecialShading_Rect_Textured:return TEXT("Complex Special Textured Rect");
+
+		case ETileType::Empty:								return TEXT("Empty");
+		
 		default:
 			return nullptr;
 		}
@@ -497,13 +511,20 @@ namespace MegaLights
 		return TileType == MegaLights::ETileType::SimpleShading_Rect
 			|| TileType == MegaLights::ETileType::ComplexShading_Rect
 			|| TileType == MegaLights::ETileType::SimpleShading_Rect_Textured
-			|| TileType == MegaLights::ETileType::ComplexShading_Rect_Textured;
+			|| TileType == MegaLights::ETileType::ComplexShading_Rect_Textured
+
+			|| TileType == MegaLights::ETileType::SingleShading_Rect
+			|| TileType == MegaLights::ETileType::ComplexSpecialShading_Rect
+			|| TileType == MegaLights::ETileType::SingleShading_Rect_Textured
+			|| TileType == MegaLights::ETileType::ComplexSpecialShading_Rect_Textured;
 	}
 
 	bool IsTexturedLightTileType(ETileType TileType)
 	{
 		return TileType == MegaLights::ETileType::SimpleShading_Rect_Textured
-			|| TileType == MegaLights::ETileType::ComplexShading_Rect_Textured;
+			|| TileType == MegaLights::ETileType::ComplexShading_Rect_Textured
+			|| TileType == MegaLights::ETileType::SingleShading_Rect_Textured
+			|| TileType == MegaLights::ETileType::ComplexSpecialShading_Rect_Textured;
 	}
 
 	float GetTemporalMaxFramesAccumulated()
@@ -514,6 +535,27 @@ namespace MegaLights
 	float GetSpatialFilterMaxDisocclusionFrames()
 	{
 		return FMath::Max(FMath::Min(CVarMegaLightsSpatialMaxDisocclusionFrames.GetValueOnRenderThread(), GetTemporalMaxFramesAccumulated() - 1.0f), 0.0f);
+	}
+
+	TArray<int32> GetShadingTileTypes()
+	{
+		// Build available tile types
+		TArray<int32> Out;
+		if (Out.IsEmpty())
+		{
+			for (int32 TileType = 0; TileType < (int32)MegaLights::ETileType::SHADING_MAX_LEGACY; ++TileType)
+			{
+				Out.Add(TileType);
+			}
+			if (Substrate::IsSubstrateEnabled())
+			{
+				for (int32 TileType = (int32)MegaLights::ETileType::SHADING_MIN_SUBSTRATE; TileType < (int32)MegaLights::ETileType::SHADING_MAX_SUBSTRATE; ++TileType)
+				{
+					Out.Add(TileType);
+				}
+			}
+		}
+		return Out;
 	}
 };
 
@@ -612,7 +654,7 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER(FIntPoint, HistoryVisibleLightHashViewSizeInTiles)
 	END_SHADER_PARAMETER_STRUCT()
 
-	class FTileType : SHADER_PERMUTATION_INT("TILE_TYPE", (int32)MegaLights::ETileType::SHADING_MAX);
+	class FTileType : SHADER_PERMUTATION_INT("TILE_TYPE", (int32)MegaLights::ETileType::SHADING_MAX_SUBSTRATE);
 	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 2, 4, 16);
 	class FGuideByHistory : SHADER_PERMUTATION_BOOL("GUIDE_BY_HISTORY");
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
@@ -625,6 +667,11 @@ class FGenerateLightSamplesCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (MegaLights::GetShadingTileTypes().Find(PermutationVector.Get<FTileType>()) == INDEX_NONE)
+		{
+			return false;
+		}
 		return MegaLights::ShouldCompileShaders(Parameters.Platform);
 	}
 
@@ -801,13 +848,18 @@ class FShadeLightSamplesCS : public FGlobalShader
 		return 8;
 	}
 
-	class FTileType : SHADER_PERMUTATION_INT("TILE_TYPE", (int32)MegaLights::ETileType::SHADING_MAX);
+	class FTileType : SHADER_PERMUTATION_INT("TILE_TYPE", (int32)MegaLights::ETileType::SHADING_MAX_SUBSTRATE);
 	class FNumSamplesPerPixel1d : SHADER_PERMUTATION_SPARSE_INT("NUM_SAMPLES_PER_PIXEL_1D", 2, 4, 16);
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
 	using FPermutationDomain = TShaderPermutationDomain<FTileType, FNumSamplesPerPixel1d, FDebugMode>;
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
+		FPermutationDomain PermutationVector(Parameters.PermutationId);
+		if (MegaLights::GetShadingTileTypes().Find(PermutationVector.Get<FTileType>()) == INDEX_NONE)
+		{
+			return false;
+		}
 		return MegaLights::ShouldCompileShaders(Parameters.Platform);
 	}
 
@@ -1417,12 +1469,13 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			}
 		}
 
-		FRDGBufferRef TileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), (int32)MegaLights::ETileType::MAX), TEXT("MegaLights.TileAllocator"));
-		FRDGBufferRef TileData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TileDataStride * (int32)MegaLights::ETileType::MAX), TEXT("MegaLights.TileData"));
+		const int32 TileTypeCount = Substrate::IsSubstrateEnabled() ? (int32)MegaLights::ETileType::MAX_SUBSTRATE : (int32)MegaLights::ETileType::MAX_LEGACY;
+		FRDGBufferRef TileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TileTypeCount), TEXT("MegaLights.TileAllocator"));
+		FRDGBufferRef TileData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TileDataStride * TileTypeCount), TEXT("MegaLights.TileData"));
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(TileAllocator), 0);
 
-		FRDGBufferRef DownsampledTileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), (int32)MegaLights::ETileType::MAX), TEXT("MegaLights.DownsampledTileAllocator"));
-		FRDGBufferRef DownsampledTileData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), DownsampledTileDataStride * (int32)MegaLights::ETileType::MAX), TEXT("MegaLights.DownsampledTileData"));
+		FRDGBufferRef DownsampledTileAllocator = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), TileTypeCount), TEXT("MegaLights.DownsampledTileAllocator"));
+		FRDGBufferRef DownsampledTileData = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), DownsampledTileDataStride * TileTypeCount), TEXT("MegaLights.DownsampledTileData"));
 		AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(DownsampledTileAllocator), 0);
 
 		// #ml_todo: merge classification passes or reuse downsampled one to create full res tiles
@@ -1473,8 +1526,8 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			}
 		}
 
-		FRDGBufferRef TileIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>((int32)MegaLights::ETileType::MAX), TEXT("MegaLights.TileIndirectArgs"));
-		FRDGBufferRef DownsampledTileIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>((int32)MegaLights::ETileType::MAX), TEXT("MegaLights.DownsampledTileIndirectArgs"));
+		FRDGBufferRef TileIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(TileTypeCount), TEXT("MegaLights.TileIndirectArgs"));
+		FRDGBufferRef DownsampledTileIndirectArgs = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(TileTypeCount), TEXT("MegaLights.DownsampledTileIndirectArgs"));
 
 		// Setup indirect args for classified tiles
 		{
@@ -1494,6 +1547,9 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 				PassParameters,
 				FIntVector(1, 1, 1));
 		}
+
+		// Build available tile types
+		const TArray<int32> ShadingTileTypes = MegaLights::GetShadingTileTypes();
 
 		// Generate new candidate light samples
 		{
@@ -1527,9 +1583,9 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 					(int32)MegaLights::ETileType::Empty * sizeof(FRHIDispatchIndirectParameters));
 			}
 
-			for (int32 TileType = 0; TileType < (int32)MegaLights::ETileType::SHADING_MAX; ++TileType)
+			for (const int32 TileType : ShadingTileTypes)
 			{
-				if (!View.bLightGridHasRectLights && IsRectLightTileType((MegaLights::ETileType)TileType))
+				if (!View.bLightGridHasTexturedLights && IsTexturedLightTileType((MegaLights::ETileType)TileType))
 				{
 					continue;
 				}
@@ -1673,7 +1729,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 					(int32)MegaLights::ETileType::Empty * sizeof(FRHIDispatchIndirectParameters));
 			}
 
-			for (int32 TileType = 0; TileType < (int32)MegaLights::ETileType::SHADING_MAX; ++TileType)
+			for (const int32 TileType : ShadingTileTypes)
 			{
 				if (!View.bLightGridHasRectLights && IsRectLightTileType((MegaLights::ETileType)TileType))
 				{

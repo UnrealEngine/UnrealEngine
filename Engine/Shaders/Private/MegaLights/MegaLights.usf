@@ -17,6 +17,24 @@ uint2 DownsampledViewSize;
 uint EnableTexturedRectLights;
 uint DebugMode;
 
+uint GetTileMode(uint InShading, uint InShadingRect, uint InShadingRectTextured)
+{
+	uint Out;
+	Out = InShading;
+	if (SharedTileMode[0] & 0x20) // Rect light
+	{
+		if (SharedTileMode[0] & 0x40) // Rect light with texture
+		{
+			Out = InShadingRectTextured;
+		}
+		else
+		{
+			Out = InShadingRect;
+		}
+	}
+	return Out;
+}
+
 #ifdef TileClassificationCS
 
 /**
@@ -61,9 +79,17 @@ void TileClassificationCS(
 		{
 			TileMode = 0x2;
 		}
-		else
+		else if (Material.IsSingle())
 		{
 			TileMode = 0x4;
+		}
+		else if (Material.IsComplexSpecial())
+		{
+			TileMode = 0x10;
+		}
+		else // Complex
+		{
+			TileMode = 0x8;
 		}
 
 		const float SceneDepth = Material.Depth;
@@ -74,12 +100,12 @@ void TileClassificationCS(
 
 		if (CulledLightGridHeader.bHasRectLight)
 		{
-			TileMode |= 0x8;
+			TileMode |= 0x20;
 		}
 
 		if (CulledLightGridHeader.bHasTexturedLight && EnableTexturedRectLights != 0)
 		{
-			TileMode |= 0x10;
+			TileMode |= 0x40;
 		}
 
 		SharedTileMode[LinearThreadIndex] = TileMode;
@@ -140,37 +166,21 @@ void TileClassificationCS(
 
 		int TileMode = -1;
 
-		if (SharedTileMode[0] & 0x4)
+		if (SharedTileMode[0] & 0x10) // ComplexSpecial
 		{
-			TileMode = TILE_MODE_COMPLEX_SHADING;
-
-			if (SharedTileMode[0] & 0x8)
-			{
-				if (SharedTileMode[0] & 0x10)
-				{
-					TileMode = TILE_MODE_COMPLEX_SHADING_RECT_TEXTURED;
-				}
-				else
-				{
-					TileMode = TILE_MODE_COMPLEX_SHADING_RECT;
-				}
-			}
+			TileMode = GetTileMode(TILE_MODE_COMPLEX_SPECIAL_SHADING, TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT, TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT_TEXTURED);
 		}
-		else if (SharedTileMode[0] & 0x2)
+		else if (SharedTileMode[0] & 0x8) // Complex
 		{
-			TileMode = TILE_MODE_SIMPLE_SHADING;
-
-			if (SharedTileMode[0] & 0x8)
-			{
-				if (SharedTileMode[0] & 0x10)
-				{
-					TileMode = TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED;
-				}
-				else
-				{
-					TileMode = TILE_MODE_SIMPLE_SHADING_RECT;
-				}
-			}
+			TileMode = GetTileMode(TILE_MODE_COMPLEX_SHADING, TILE_MODE_COMPLEX_SHADING_RECT, TILE_MODE_COMPLEX_SHADING_RECT_TEXTURED);
+		}
+		else if (SharedTileMode[0] & 0x4) // Single
+		{
+			TileMode = GetTileMode(TILE_MODE_SINGLE_SHADING, TILE_MODE_SINGLE_SHADING_RECT, TILE_MODE_SINGLE_SHADING_RECT_TEXTURED);
+		}
+		else if (SharedTileMode[0] & 0x2) // Simple
+		{
+			TileMode = GetTileMode(TILE_MODE_SIMPLE_SHADING, TILE_MODE_SIMPLE_SHADING_RECT, TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED);
 		}
 		else if (SharedTileMode[0] & 0x1)
 		{
@@ -194,10 +204,18 @@ void TileClassificationCS(
 					case TILE_MODE_SIMPLE_SHADING_RECT			:
 					case TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED	:
 						Color = ColorLightGreen; break;
+					case TILE_MODE_SINGLE_SHADING				:
+					case TILE_MODE_SINGLE_SHADING_RECT			:
+					case TILE_MODE_SINGLE_SHADING_RECT_TEXTURED	:
+						Color = ColorYellow; break;
 					case TILE_MODE_COMPLEX_SHADING				:
 					case TILE_MODE_COMPLEX_SHADING_RECT			:
 					case TILE_MODE_COMPLEX_SHADING_RECT_TEXTURED:
 						Color = ColorLightRed; break;
+					case TILE_MODE_COMPLEX_SPECIAL_SHADING		:
+					case TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT	:
+					case TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT_TEXTURED:
+						Color = ColorPurple; break;
 					case TILE_MODE_EMPTY						:
 					case TILE_MODE_MAX							:
 						Color = ColorSilver; break;
