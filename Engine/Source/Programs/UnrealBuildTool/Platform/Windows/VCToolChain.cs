@@ -1984,7 +1984,7 @@ namespace UnrealBuildTool
 
 					if (CompileEnvironment.PrecompiledHeaderAction != PrecompiledHeaderAction.None)
 					{
-						if (!Target.bCompilerVFS)
+						if (!Target.bUseVFS)
 						{
 							// Unfortunately we require matching absolute paths for pch to be cached if not using vfs
 							CompileAction.ArtifactMode |= ArtifactMode.AbsolutePath;

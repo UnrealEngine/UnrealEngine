@@ -425,7 +425,7 @@ namespace UnrealBuildTool
 
 		public bool bDeterministic => Inner.bDeterministic;
 
-		public bool bCompilerVFS => Inner.bCompilerVFS;
+		public bool bUseVFS => Inner.bUseVFS;
 
 		public bool bChainPCHs => Inner.bChainPCHs;
 

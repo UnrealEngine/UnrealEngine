@@ -200,7 +200,7 @@ class CppRootPaths : IEnumerable<(uint id, DirectoryReference vfs, DirectoryRefe
 		{
 			if (reference.IsUnderDirectory(item.Value.local))
 			{
-				vfsPath = item.Value.vfs.FullName + '/' + reference.FullName.Substring(item.Value.local.FullName.Length);
+				vfsPath = item.Value.vfs.FullName + reference.FullName.Substring(item.Value.local.FullName.Length);
 				if (OperatingSystem.IsWindows())
 				{
 					vfsPath = vfsPath.Replace('\\', '/');
@@ -213,7 +213,7 @@ class CppRootPaths : IEnumerable<(uint id, DirectoryReference vfs, DirectoryRefe
 		{
 			if (reference.IsUnderDirectory(item.Value.local))
 			{
-				vfsPath = item.Value.vfs.FullName + '/' + reference.FullName.Substring(item.Value.local.FullName.Length);
+				vfsPath = item.Value.vfs.FullName + reference.FullName.Substring(item.Value.local.FullName.Length);
 				if (OperatingSystem.IsWindows())
 				{
 					vfsPath = vfsPath.Replace('\\', '/');
