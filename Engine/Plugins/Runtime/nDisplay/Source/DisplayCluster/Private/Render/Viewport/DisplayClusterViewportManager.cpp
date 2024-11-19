@@ -233,8 +233,30 @@ void FDisplayClusterViewportManager::Initialize()
 	ViewportManagerPreview->RegisterPreviewRendering();
 }
 
+void FDisplayClusterViewportManager::Release()
+{
+	check(IsInGameThread());
+
+	// Calls OnSceneEnd() for all subsystems. They will release their own resources.
+	HandleEndScene();
+
+	// Frees GPU memory as fast as possible.
+	ReleaseTextures();
+
+	// This is a flag to check in the destructor that Release() has been called before.
+	bReleaseFunctionCalledBeforeDestructor = true;
+}
+
 FDisplayClusterViewportManager::~FDisplayClusterViewportManager()
 {
+	if (!bReleaseFunctionCalledBeforeDestructor)
+	{
+		// This is the wrong way to call the destructor.
+		// Lets show a message in the log
+		UE_LOG(LogDisplayClusterViewport, Error,
+			TEXT("~FDisplayClusterViewportManager() is called at an inappropriate time. The Release() function must be called before this."));
+	}
+
 	UnregisterCallbacks();
 
 	// Remove this viewport manager from the preview rendering pipeline.

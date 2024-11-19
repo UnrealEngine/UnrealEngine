@@ -37,6 +37,12 @@ public:
 
 	void Initialize();
 
+	/** 
+	* Must be called before the destructor.
+	* Because all subsystems connected to this class via WeakPtr will not work when we are in destructor.
+	*/
+	void Release();
+
 	/** Release all texture resources used for viewports.
 	* After that, the BeginNewFrame() function should be called for a new resource allocation.*/
 	void ReleaseTextures();
@@ -250,6 +256,9 @@ private:
 
 	// This VE is used to display frame information such as timecode and frame number.
 	TSharedPtr<class FDisplayClusterViewportFrameStatsViewExtension, ESPMode::ThreadSafe> FrameStatsViewExtension;
+
+	// This is a flag to check in the destructor that Release() has been called before.
+	bool bReleaseFunctionCalledBeforeDestructor = false;
 
 #if WITH_EDITOR
 	/** The handle for FCoreUObjectDelegates::GetPreGarbageCollectDelegate */

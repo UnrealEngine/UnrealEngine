@@ -302,6 +302,9 @@ void ADisplayClusterRootActor::RemoveViewportManager()
 {
 	if (ViewportManagerPtr.IsValid())
 	{
+		// This function must be called before destructor.
+		ViewportManagerPtr->Release();
+
 		// Immediately release the viewport manager with resources
 		ViewportManagerPtr.Reset();
 	}
