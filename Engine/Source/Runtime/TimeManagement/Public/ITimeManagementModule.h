@@ -9,6 +9,8 @@
 
 #define TIMEMANAGEMENT_MODULE_NAME TEXT("TimeManagement")
 
+DECLARE_LOG_CATEGORY_EXTERN(LogTimeManagement, Log, All);
+
 class FTimedDataInputCollection;
 
 class ITimeManagementModule : public IModuleInterface

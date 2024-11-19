@@ -4,6 +4,10 @@
 #include "TimedDataInputCollection.h"
 #include "CommonFrameRates.h"
 
+
+DEFINE_LOG_CATEGORY(LogTimeManagement)
+
+
 class FTimeManagementModule : public ITimeManagementModule
 {
 public:
