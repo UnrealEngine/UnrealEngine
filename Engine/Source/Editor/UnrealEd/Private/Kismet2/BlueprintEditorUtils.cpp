@@ -9736,8 +9736,9 @@ bool FBlueprintEditorUtils::CheckIfGraphHasLatentFunctions(UEdGraph* InGraph)
 
 				for( const UEdGraphNode* Node : InGraphToCheck->Nodes )
 				{
+					// BP graphs can sometimes have non-UK2Nodes (eg: UEdGraphNode_Comment)
 					const UK2Node* K2Node = Cast<UK2Node>(Node);
-					if (ensure(K2Node))
+					if (K2Node)
 					{
 						if (K2Node->IsLatentForMacros())
 						{
