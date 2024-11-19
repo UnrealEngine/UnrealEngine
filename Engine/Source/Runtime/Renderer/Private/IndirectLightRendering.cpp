@@ -1948,7 +1948,7 @@ void FDeferredShadingSceneRenderer::RenderDeferredReflectionsAndSkyLighting(
 {
 	extern int32 GLumenVisualizeIndirectDiffuse;
 	if (ViewFamily.EngineShowFlags.VisualizeLightCulling 
-		|| ViewFamily.EngineShowFlags.RayTracingDebug
+		|| HasRayTracedOverlay(ViewFamily)
 		|| ViewFamily.EngineShowFlags.PathTracing
 		|| !ViewFamily.EngineShowFlags.Lighting
 		|| GLumenVisualizeIndirectDiffuse != 0)

@@ -3518,7 +3518,8 @@ static bool AnyRayTracingPassEnabled(const FScene* Scene, const FViewInfo& View,
 	}
 
 	// Path tracer, ray tracing visualization debug modes, and sky light ray tracing force ray tracing on, regardless of what the view says
-	if (HasRayTracedOverlay(*View.Family)
+	if (View.Family->EngineShowFlags.PathTracing
+		|| View.Family->EngineShowFlags.RayTracingDebug
 		|| ShouldRenderRayTracingSkyLight(Scene->SkyLight, View.GetShaderPlatform()))
 	{
 		return true;

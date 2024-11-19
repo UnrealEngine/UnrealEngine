@@ -1227,7 +1227,7 @@ void FViewInfo::UpdatePreExposure()
 		&& !ViewFamily.EngineShowFlags.HLODColoration
 		&& !ViewFamily.EngineShowFlags.ActorColoration
 		&& ((!ViewFamily.EngineShowFlags.VisualizeBuffer) || CurrentBufferVisualizationMode != NAME_None) // disable pre-exposure for the buffer visualization modes
-		&& !ViewFamily.EngineShowFlags.RayTracingDebug;
+		&& !HasRayTracedOverlay(ViewFamily);
 
 	// Compute the PreExposure to use.
 	bool bUpdateLastExposure = false;
