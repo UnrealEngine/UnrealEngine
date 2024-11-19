@@ -28,6 +28,14 @@ struct MASSAIBEHAVIOR_API FMassNavMeshPathFollowTaskInstanceData
 
 	UPROPERTY(EditAnywhere, Category = Parameter)
 	float SpeedScale = 1.f;
+	
+	/** Maximum width of the corridor to use. */
+	UPROPERTY(EditAnywhere, Category = Parameter)
+    float CorridorWidth = 300.f;
+
+	/** Amount to offset corridor sides from navmesh borders. Used to keep movement away for navmesh borders. */
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	float OffsetFromBoundaries = 10.f;
 };
 
 /** Finds a path to TargetLocation, requests a short path, starts a move action and follow the path by updating the short path when needed. */ 

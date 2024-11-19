@@ -30,7 +30,7 @@ namespace UE::MassAvoidance
 	namespace Tweakables
 	{
 		bool bEnableEnvironmentAvoidance = true;
-		bool bEnableSettingsforExtendingColliders = true;
+		bool bEnableSettingsForExtendingColliders = true;
 		bool bUseAdjacentCorridors = true;
 		bool bUseDrawDebugHelpers = false;
 	} // Tweakables
@@ -38,7 +38,7 @@ namespace UE::MassAvoidance
 	FAutoConsoleVariableRef Vars[] = 
 	{
 		FAutoConsoleVariableRef(TEXT("ai.mass.avoidance.EnableEnvironmentAvoidance"), Tweakables::bEnableEnvironmentAvoidance, TEXT("Set to false to disable avoidance forces for environment (for debug purposes)."), ECVF_Cheat),
-		FAutoConsoleVariableRef(TEXT("ai.mass.avoidance.EnableSettingsforExtendingColliders"), Tweakables::bEnableSettingsforExtendingColliders, TEXT("Set to false to disable using different settings for extending obstacles (for debug purposes)."), ECVF_Cheat),
+		FAutoConsoleVariableRef(TEXT("ai.mass.avoidance.EnableSettingsForExtendingColliders"), Tweakables::bEnableSettingsForExtendingColliders, TEXT("Set to false to disable using different settings for extending obstacles (for debug purposes)."), ECVF_Cheat),
 		FAutoConsoleVariableRef(TEXT("ai.mass.avoidance.UseAdjacentCorridors"), Tweakables::bUseAdjacentCorridors, TEXT("Set to false to disable usage of adjacent lane width."), ECVF_Cheat),
 		FAutoConsoleVariableRef(TEXT("ai.mass.avoidance.UseDrawDebugHelpers"), Tweakables::bUseDrawDebugHelpers, TEXT("Use debug draw helpers in addition to visual logs."), ECVF_Cheat)
 	};
@@ -164,7 +164,6 @@ namespace UE::MassAvoidance
 	static const FColor CurrentAgentColor = FColor::Emerald;
 
 	static const FColor VelocityColor = FColor::Black;
-	static const FColor PrefVelocityColor = FColor::Red;
 	static const FColor DesiredVelocityColor = FColor::Yellow;
 	static const FColor FinalSteeringForceColor = FColor::Cyan;
 	static constexpr float BigArrowThickness = 6.f;
@@ -172,14 +171,14 @@ namespace UE::MassAvoidance
 
 	// Agents colors
 	static const FColor AgentsColor = FColor::Orange;
-	static const FColor AgentSeparationForceColor = FColor(255, 145, 71);	// Orange red
+	static constexpr FColor AgentSeparationForceColor = FColor(255, 145, 71);	// Orange red
 	static const FColor AgentAvoidForceColor = AgentsColor;
 	
 	// Obstacles colors
 	static const FColor ObstacleColor = FColor::Blue;
 	static const FColor ObstacleContactNormalColor = FColor::Silver;
 	static const FColor ObstacleAvoidForceColor = FColor::Magenta;
-	static const FColor ObstacleSeparationForceColor = FColor(255, 66, 66);	// Bright red
+	static constexpr FColor ObstacleSeparationForceColor = FColor(255, 66, 66);	// Bright red
 	
 	static const FVector DebugAgentHeightOffset = FVector(0., 0., 185.);
 	static const FVector DebugLowCylinderOffset = FVector(0., 0., 20.);
@@ -231,7 +230,7 @@ namespace UE::MassAvoidance
 			return;
 		}
 
-		const FVector::FReal Pointyness = 1.8;
+		constexpr FVector::FReal Pointyness = 1.8;
 		const FVector Line = End - Start;
 		const FVector UnitV = Line.GetSafeNormal();
 		const FVector Perp = FVector::CrossProduct(UnitV, FVector::UpVector);
@@ -307,8 +306,8 @@ namespace UE::MassAvoidance
 			return;
 		}
 
-		const float Thickness = 3.f;
-		const FVector::FReal Pointyness = 1.8;
+		constexpr float Thickness = 3.f;
+		constexpr FVector::FReal Pointyness = 1.8;
 		const FVector Line = End - Start;
 		const FVector UnitV = Line.GetSafeNormal();
 		const FVector Perp = FVector::CrossProduct(UnitV, FVector::UpVector);
@@ -424,6 +423,7 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 			FVector Position = FVector::ZeroVector;
 			FVector Normal = FVector::ZeroVector;
 			FVector::FReal Distance = 0.;
+			bool bRelevantForSeparation = false;
 		};
 		TArray<FEnvironmentContact, TInlineAllocator<16>> Contacts;
 
@@ -500,18 +500,23 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 			{
 				// Draw agent
 				const FString Text = FString::Printf(TEXT("%i"), Entity.Index);
-				DebugDrawCylinder(BaseDebugContext, AgentLocation, AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset, static_cast<float>(AgentRadius+1.), UE::MassAvoidance::CurrentAgentColor, Text);
+				DebugDrawCylinder(BaseDebugContext, AgentLocation, AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset, static_cast<float>(AgentRadius+1.),
+					UE::MassAvoidance::CurrentAgentColor, Text);
 
 				DebugDrawSphere(BaseDebugContext, AgentLocation, 10.f, UE::MassAvoidance::CurrentAgentColor);
 
 				// Draw current velocity (black)
-				DebugDrawVelocity(VelocitiesDebugContext, AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset, AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset + AgentVelocity, UE::MassAvoidance::VelocityColor);
+				DebugDrawVelocity(VelocitiesDebugContext, AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset,
+					AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset + AgentVelocity, UE::MassAvoidance::VelocityColor);
 
 				// Draw preferred velocity (red)
-//				DebugDrawVelocity(VelocitiesDebugContext, AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset, AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset + PrefVelocity, UE::MassAvoidance::PrefVelocityColor);
+//				DebugDrawVelocity(VelocitiesDebugContext, AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset,
+//					AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset + PrefVelocity, UE::MassAvoidance::PrefVelocityColor);
 
 				// Draw initial steering force
-				DebugDrawArrow(BaseDebugContext, AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset, AgentLocation +UE::MassAvoidance:: DebugAgentHeightOffset + SteeringForce, UE::MassAvoidance::CurrentAgentColor, UE::MassAvoidance::BigArrowHeadSize, UE::MassAvoidance::BigArrowThickness);
+				DebugDrawArrow(BaseDebugContext, AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset,
+					AgentLocation +UE::MassAvoidance:: DebugAgentHeightOffset + SteeringForce,
+					UE::MassAvoidance::CurrentAgentColor, UE::MassAvoidance::BigArrowHeadSize, UE::MassAvoidance::BigArrowThickness);
 
 				// Draw center
 				DebugDrawSphere(BaseDebugContext, AgentLocation, /*Radius*/2.f, UE::MassAvoidance::CurrentAgentColor);
@@ -531,7 +536,8 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 
 #if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
 				// Draw desired velocity (yellow)
-				UE::MassAvoidance::DebugDrawVelocity(VelocitiesDebugContext, AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset, AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset + DesiredVelocity, UE::MassAvoidance::DesiredVelocityColor);
+				UE::MassAvoidance::DebugDrawVelocity(VelocitiesDebugContext, AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset,
+					AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset + DesiredVelocity, UE::MassAvoidance::DesiredVelocityColor);
 #endif // WITH_MASSGAMEPLAY_DEBUG
 
 				OldSteeringForce = SteeringForce;
@@ -545,18 +551,19 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 					FVector::FReal EdgeLength = 0.;
 					EdgeDiff.ToDirectionAndLength(EdgeDir, EdgeLength);
 
-					const FVector AgentToEdgeStart = AgentLocation - Edge.Start;
-					const FVector::FReal DistAlongEdge = FVector::DotProduct(EdgeDir, AgentToEdgeStart);
-					const FVector::FReal DistAwayFromEdge = FVector::DotProduct(Edge.LeftDir, AgentToEdgeStart);
+					const FVector EdgeStartToAgent = AgentLocation - Edge.Start;
+					const FVector::FReal DistAlongEdge = FVector::DotProduct(EdgeDir, EdgeStartToAgent);
+					const FVector::FReal DistAwayFromEdge = FVector::DotProduct(Edge.LeftDir, EdgeStartToAgent);
 
 					FVector::FReal ConDist = 0.;
 					FVector ConNorm = FVector::ForwardVector;
 					FVector ConPos = FVector::ZeroVector;
 					bool bDirectlyBehindEdge = false;
+					bool bAlongTheEdge = false;
 					
 					if (DistAwayFromEdge < 0.)
 					{
-						// Inside or behind the edge
+						// Behind the edge
 						if (DistAlongEdge < 0.)
 						{
 							ConPos = Edge.Start;
@@ -575,6 +582,7 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 							ConNorm = Edge.LeftDir;
 							ConDist = 0.;
 							bDirectlyBehindEdge = true;
+							bAlongTheEdge = true;
 						}
 					}
 					else
@@ -583,28 +591,30 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 						{
 							// Start Corner
 							ConPos = Edge.Start;
-							EdgeDiff.ToDirectionAndLength(ConNorm, ConDist);
 						}
 						else if (DistAlongEdge > EdgeLength)
 						{
 							// End Corner
 							ConPos = Edge.End;
-							EdgeDiff.ToDirectionAndLength(ConNorm, ConDist);
 						}
 						else
 						{
 							// Front
 							ConPos = Edge.Start + EdgeDir * DistAlongEdge;
-							ConNorm = Edge.LeftDir;
-							ConDist = DistAwayFromEdge;
+							bAlongTheEdge = true;
 						}
+
+						ConNorm = Edge.LeftDir;
+						ConDist = DistAwayFromEdge;
+
 					}
 					
 					// Check to merge contacts
 					bool bAdd = true;
 					for (int ContactIndex = 0; ContactIndex < Contacts.Num(); ContactIndex++)
 					{
-						if (FVector::DotProduct(Contacts[ContactIndex].Normal, ConNorm) > 0. && FMath::Abs(FVector::DotProduct(ConNorm, Contacts[ContactIndex].Position - ConPos)) < (10./*cm*/))
+						if (FVector::DotProduct(Contacts[ContactIndex].Normal, ConNorm) > 0. &&
+							FMath::Abs(FVector::DotProduct(ConNorm, Contacts[ContactIndex].Position - ConPos)) < (10./*cm*/))
 						{
 							// Contacts are on same place, merge
 							if (ConDist < Contacts[ContactIndex].Distance)
@@ -613,6 +623,7 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 								Contacts[ContactIndex].Position = ConPos;
 								Contacts[ContactIndex].Normal = ConNorm;
 								Contacts[ContactIndex].Distance = ConDist;
+								Contacts[ContactIndex].bRelevantForSeparation = bAlongTheEdge;
 							}
 							bAdd = false;
 							break;
@@ -626,6 +637,7 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 						Contact.Position = ConPos;
 						Contact.Normal = ConNorm;
 						Contact.Distance = ConDist;
+						Contact.bRelevantForSeparation = bAlongTheEdge;
 						Contacts.Add(Contact);
 					}
 
@@ -648,18 +660,21 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 						const FVector::FReal AvoidPen = (PredictiveAvoidanceAgentRadius + MovingAvoidanceParams.PredictiveAvoidanceDistance) - AvoidDist;
 						const FVector::FReal AvoidMag = FMath::Square(FMath::Clamp(AvoidPen / MovingAvoidanceParams.PredictiveAvoidanceDistance, 0., 1.));
 						const FVector::FReal AvoidMagDist = 1. + FMath::Square(1. - CPA * InvPredictiveAvoidanceTime);
-						const FVector AvoidForce = AvoidNormal * AvoidMag * AvoidMagDist * MovingAvoidanceParams.EnvironmentPredictiveAvoidanceStiffness * NearEndScaling; // Predictive avoidance against environment is tuned down towards the end of the path
+
+						// Predictive avoidance against environment is tuned down towards the end of the path
+						const FVector AvoidForce = AvoidNormal * AvoidMag * AvoidMagDist * MovingAvoidanceParams.EnvironmentPredictiveAvoidanceStiffness * NearEndScaling; 
 
 						SteeringForce += AvoidForce;
 
 #if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
 						// Draw contact normal
-						UE::MassAvoidance::DebugDrawArrow(ObstacleDebugContext, ConPos, ConPos + 50. * ConNorm, UE::MassAvoidance::ObstacleContactNormalColor, /*HeadSize=*/ 5.f);
+						UE::MassAvoidance::DebugDrawArrow(ObstacleDebugContext, ConPos, ConPos + (ConDist * ConNorm), UE::MassAvoidance::ObstacleContactNormalColor, /*HeadSize=*/ 5.f);
 						UE::MassAvoidance::DebugDrawSphere(ObstacleDebugContext, ConPos, 2.5f, UE::MassAvoidance::ObstacleContactNormalColor);
 
 						// Draw hit pos with edge
 						UE::MassAvoidance::DebugDrawLine(ObstacleDebugContext, AgentLocation, HitAgentPos, UE::MassAvoidance::ObstacleAvoidForceColor);
-						UE::MassAvoidance::DebugDrawCylinder(ObstacleDebugContext, HitAgentPos, HitAgentPos + UE::MassAvoidance::DebugAgentHeightOffset, static_cast<float>(AgentRadius), UE::MassAvoidance::ObstacleAvoidForceColor);
+						UE::MassAvoidance::DebugDrawCylinder(ObstacleDebugContext, HitAgentPos, HitAgentPos + UE::MassAvoidance::DebugAgentHeightOffset,
+							static_cast<float>(AgentRadius), UE::MassAvoidance::ObstacleAvoidForceColor);
 
 						// Draw avoid obstacle force
 						UE::MassAvoidance::DebugDrawForce(ObstacleDebugContext, HitObPos, HitObPos + AvoidForce, UE::MassAvoidance::ObstacleAvoidForceColor);
@@ -678,23 +693,26 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 
 				// Process contacts to add edge separation force
 				const FVector SteeringForceBeforeSeparation = SteeringForce;
-				for (int ContactIndex = 0; ContactIndex < Contacts.Num(); ContactIndex++) 
+				for (const FEnvironmentContact& Contact : Contacts) 
 				{
-					const FVector ConNorm = Contacts[ContactIndex].Normal.GetSafeNormal();
-					const FVector::FReal ContactDist = Contacts[ContactIndex].Distance;
+					if (Contact.bRelevantForSeparation)
+					{
+						const FVector ConNorm = Contact.Normal.GetSafeNormal();
+						const FVector::FReal ContactDist = Contact.Distance;
 
-					// Separation force (stay away from obstacles if possible)
-					const FVector::FReal SeparationPenalty = (SeparationAgentRadius + MovingAvoidanceParams.EnvironmentSeparationDistance) - ContactDist;
-					const FVector::FReal SeparationMag = UE::MassNavigation::Smooth(FMath::Clamp(SeparationPenalty / MovingAvoidanceParams.EnvironmentSeparationDistance, 0., 1.));
-					const FVector SeparationForce = ConNorm * MovingAvoidanceParams.EnvironmentSeparationStiffness * SeparationMag;
+						// Separation force (stay away from obstacles if possible)
+						const FVector::FReal SeparationPenalty = (SeparationAgentRadius + MovingAvoidanceParams.EnvironmentSeparationDistance) - ContactDist;
+						const FVector::FReal SeparationMag = UE::MassNavigation::Smooth(FMath::Clamp(SeparationPenalty / MovingAvoidanceParams.EnvironmentSeparationDistance, 0., 1.));
+						const FVector SeparationForce = ConNorm * MovingAvoidanceParams.EnvironmentSeparationStiffness * SeparationMag;
 
-					SteeringForce += SeparationForce;
+						SteeringForce += SeparationForce;
 
-#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
-					// Draw individual contact forces
-					DebugDrawForce(ObstacleDebugContext, Contacts[ContactIndex].Position + UE::MassAvoidance::DebugAgentHeightOffset,
-					Contacts[ContactIndex].Position + SeparationForce + UE::MassAvoidance::DebugAgentHeightOffset, UE::MassAvoidance::ObstacleSeparationForceColor);
-#endif // WITH_MASSGAMEPLAY_DEBUG
+	#if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
+						// Draw individual contact forces
+						DebugDrawForce(ObstacleDebugContext, Contact.Position + UE::MassAvoidance::DebugAgentHeightOffset,
+						Contact.Position + SeparationForce + UE::MassAvoidance::DebugAgentHeightOffset, UE::MassAvoidance::ObstacleSeparationForceColor);
+	#endif // WITH_MASSGAMEPLAY_DEBUG
+					}
 				}
 				
 #if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
@@ -713,7 +731,8 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 						DebugDrawLine(ObstacleDebugContext, UE::MassAvoidance::DebugAgentHeightOffset + Edge.Start,
 							UE::MassAvoidance::DebugAgentHeightOffset + Edge.End, UE::MassAvoidance::ObstacleColor, /*Thickness=*/2.f);
 						const FVector Middle = UE::MassAvoidance::DebugAgentHeightOffset + 0.5f * (Edge.Start + Edge.End);
-						DebugDrawArrow(ObstacleDebugContext, Middle, Middle + 10. * FVector::CrossProduct((Edge.End - Edge.Start), FVector::UpVector).GetSafeNormal(), UE::MassAvoidance::ObstacleColor, /*HeadSize=*/2.f);
+						DebugDrawArrow(ObstacleDebugContext, Middle, Middle + 10. * FVector::CrossProduct((Edge.End - Edge.Start), FVector::UpVector).GetSafeNormal(),
+							UE::MassAvoidance::ObstacleColor, /*HeadSize=*/2.f);
 					}
 				}
 #endif // WITH_MASSGAMEPLAY_DEBUG
@@ -728,7 +747,9 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 
 			// Find close obstacles
 			const FNavigationObstacleHashGrid2D& AvoidanceObstacleGrid = NavigationSubsystem->GetObstacleGridMutable();
-			UE::MassAvoidance::FindCloseObstacles(AgentLocation, MovingAvoidanceParams.ObstacleDetectionDistance, AvoidanceObstacleGrid, CloseEntities, UE::MassAvoidance::MaxObstacleResults);
+
+			UE::MassAvoidance::FindCloseObstacles(AgentLocation, MovingAvoidanceParams.ObstacleDetectionDistance,
+				AvoidanceObstacleGrid, CloseEntities, UE::MassAvoidance::MaxObstacleResults);
 
 			// Remove unwanted and find the closests in the CloseEntities
 			const FVector::FReal DistanceCutOffSqr = FMath::Square(MovingAvoidanceParams.ObstacleDetectionDistance);
@@ -773,9 +794,9 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 
 			// Fill collider list from close agents
 			Colliders.Reset();
-			constexpr int32 MaxColliders = 6;
 			for (int32 Index = 0; Index < ClosestObstacles.Num(); Index++)
 			{
+				constexpr int32 MaxColliders = 6;
 				if (Colliders.Num() >= MaxColliders)
 				{
 					break;
@@ -901,8 +922,9 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 					const FVector::FReal Blend = FMath::Max(0., -FVector::DotProduct(ConNorm, RelVelNorm));
 					SeparationNormal = FMath::Lerp(ConNorm, ForcedNormal, Blend).GetSafeNormal();
 				}
-				
-				const FVector::FReal StandingScaling = Collider.bIsMoving ? 1. : MovingAvoidanceParams.StandingObstacleAvoidanceScale; // Care less about standing agents so that we can push through standing crowd.
+
+				// Care less about standing agents so that we can push through standing crowd.
+				const FVector::FReal StandingScaling = Collider.bIsMoving ? 1. : MovingAvoidanceParams.StandingObstacleAvoidanceScale; 
 				
 				// Separation force (stay away from agents if possible)
 				const FVector::FReal PenSep = (SeparationAgentRadius + Collider.Radius + MovingAvoidanceParams.ObstacleSeparationDistance) - ConDist;
@@ -913,7 +935,7 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 				SteeringForce += SeparationForce;
 				TotalAgentSeparationForce += SeparationForce;
 
-				// Calculate closest point of approach based on relative agent positions and velocities.
+				// Calculate the closest point of approach based on relative agent positions and velocities.
 				const FVector::FReal CPA = UE::MassAvoidance::ComputeClosestPointOfApproach(RelPos, RelVel, PredictiveAvoidanceAgentRadius + Collider.Radius, MovingAvoidanceParams.PredictiveAvoidanceTime);
 
 				// Calculate penetration at CPA
@@ -939,11 +961,13 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 
 #if WITH_MASSGAMEPLAY_DEBUG && UNSAFE_FOR_MT
 				// Display close agent
-				UE::MassAvoidance::DebugDrawCylinder(AgentDebugContext, Collider.Location, Collider.Location + UE::MassAvoidance::DebugLowCylinderOffset, Collider.Radius, UE::MassAvoidance::AgentsColor);
+				UE::MassAvoidance::DebugDrawCylinder(AgentDebugContext, Collider.Location,
+					Collider.Location + UE::MassAvoidance::DebugLowCylinderOffset, Collider.Radius, UE::MassAvoidance::AgentsColor);
 
 				if (bHasForcedNormal)
 				{
-					UE::MassAvoidance::DebugDrawCylinder(BaseDebugContext, Collider.Location, Collider.Location + UE::MassAvoidance::DebugAgentHeightOffset, Collider.Radius, FColor::Red);
+					UE::MassAvoidance::DebugDrawCylinder(BaseDebugContext, Collider.Location,
+						Collider.Location + UE::MassAvoidance::DebugAgentHeightOffset, Collider.Radius, FColor::Red);
 				}
 
 				// Draw agent contact separation force
@@ -957,9 +981,12 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 					// Draw agent vs agent hit positions
 					const FVector HitPosition = AgentLocation + (DesVel * CPA);
 					const FVector LeftOffset = PredictiveAvoidanceAgentRadius * UE::MassNavigation::GetLeftDirection(DesVel.GetSafeNormal(), FVector::UpVector);
-					UE::MassAvoidance::DebugDrawLine(AgentDebugContext, AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset + LeftOffset, HitPosition + UE::MassAvoidance::DebugAgentHeightOffset + LeftOffset, UE::MassAvoidance::CurrentAgentColor, 1.5f);
-					UE::MassAvoidance::DebugDrawLine(AgentDebugContext, AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset - LeftOffset, HitPosition + UE::MassAvoidance::DebugAgentHeightOffset - LeftOffset, UE::MassAvoidance::CurrentAgentColor, 1.5f);
-					UE::MassAvoidance::DebugDrawCylinder(AgentDebugContext, HitPosition, HitPosition + UE::MassAvoidance::DebugAgentHeightOffset, static_cast<float>(PredictiveAvoidanceAgentRadius), UE::MassAvoidance::CurrentAgentColor);
+					UE::MassAvoidance::DebugDrawLine(AgentDebugContext, AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset + LeftOffset,
+						HitPosition + UE::MassAvoidance::DebugAgentHeightOffset + LeftOffset, UE::MassAvoidance::CurrentAgentColor, 1.5f);
+					UE::MassAvoidance::DebugDrawLine(AgentDebugContext, AgentLocation + UE::MassAvoidance::DebugAgentHeightOffset - LeftOffset,
+						HitPosition + UE::MassAvoidance::DebugAgentHeightOffset - LeftOffset, UE::MassAvoidance::CurrentAgentColor, 1.5f);
+					UE::MassAvoidance::DebugDrawCylinder(AgentDebugContext, HitPosition,
+						HitPosition + UE::MassAvoidance::DebugAgentHeightOffset, static_cast<float>(PredictiveAvoidanceAgentRadius), UE::MassAvoidance::CurrentAgentColor);
 
 					const FVector OtherHitPosition = Collider.Location + (Collider.Velocity * CPA);
 					const FVector OtherLeftOffset = Collider.Radius * UE::MassNavigation::GetLeftDirection(Collider.Velocity.GetSafeNormal(), FVector::UpVector);
@@ -967,8 +994,10 @@ void UMassMovingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager, F
 					const FVector Right = UE::MassAvoidance::DebugAgentHeightOffset - OtherLeftOffset;
 					UE::MassAvoidance::DebugDrawLine(AgentDebugContext, Collider.Location + Left, OtherHitPosition + Left, UE::MassAvoidance::AgentsColor, 1.5f);
 					UE::MassAvoidance::DebugDrawLine(AgentDebugContext, Collider.Location + Right, OtherHitPosition + Right, UE::MassAvoidance::AgentsColor, 1.5f);
-					UE::MassAvoidance::DebugDrawCylinder(AgentDebugContext, Collider.Location, Collider.Location + UE::MassAvoidance::DebugAgentHeightOffset, static_cast<float>(AgentRadius), UE::MassAvoidance::AgentsColor);
-					UE::MassAvoidance::DebugDrawCylinder(AgentDebugContext, OtherHitPosition, OtherHitPosition + UE::MassAvoidance::DebugAgentHeightOffset, static_cast<float>(AgentRadius), UE::MassAvoidance::AgentsColor);
+					UE::MassAvoidance::DebugDrawCylinder(AgentDebugContext, Collider.Location, Collider.Location + UE::MassAvoidance::DebugAgentHeightOffset,
+						static_cast<float>(AgentRadius), UE::MassAvoidance::AgentsColor);
+					UE::MassAvoidance::DebugDrawCylinder(AgentDebugContext, OtherHitPosition, OtherHitPosition + UE::MassAvoidance::DebugAgentHeightOffset,
+						static_cast<float>(AgentRadius), UE::MassAvoidance::AgentsColor);
 
 					// Draw agent avoid force
 					UE::MassAvoidance::DebugDrawForce(AgentDebugContext,
@@ -1075,7 +1104,12 @@ void UMassStandingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager,
 		struct FSortedObstacle
 		{
 			FSortedObstacle() = default;
-			FSortedObstacle(const FMassEntityHandle InEntity, const FVector InLocation, const FVector InForward, const FVector::FReal InDistSq) : Entity(InEntity), Location(InLocation), Forward(InForward), DistSq(InDistSq) {}
+			FSortedObstacle(const FMassEntityHandle InEntity, const FVector InLocation, const FVector InForward, const FVector::FReal InDistSq)
+				: Entity(InEntity)
+				, Location(InLocation)
+				, Forward(InForward)
+				, DistSq(InDistSq)
+			{}
 			
 			FMassEntityHandle Entity;
 			FVector Location = FVector::ZeroVector;
@@ -1185,7 +1219,7 @@ void UMassStandingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager,
 				// If other has ghost active, avoid that, else avoid the actual agent.
 				if (bOtherHasGhost)
 				{
-					// Avoid the other agent more, when it is further away from it's goal location.
+					// Avoid the other agent more, when it is further away from its goal location.
 					const FVector::FReal OtherDistanceToGoal = FVector::Distance(OtherGhost->Location, OtherMoveTarget->Center);
 					const FVector::FReal OtherSteerFade = FMath::Clamp(OtherDistanceToGoal / StandingParams.GhostToTargetMaxDeviation, 0., 1.);
 					const FVector::FReal SeparationStiffness = FMath::Lerp(GhostSeparationStiffness, MovingSeparationStiffness, OtherSteerFade);
@@ -1239,7 +1273,7 @@ void UMassStandingAvoidanceProcessor::Execute(FMassEntityManager& EntityManager,
 			
 			Ghost.Location += Ghost.Velocity * DeltaTime;
 
-			// Dont let the ghost location too far from move target center.
+			// Don't let the ghost location too far from move target center.
 			const FVector DirToCenter = Ghost.Location - MoveTarget.Center;
 			const FVector::FReal DistToCenter = DirToCenter.Length();
 			if (DistToCenter > StandingParams.GhostToTargetMaxDeviation)

@@ -38,7 +38,8 @@ namespace UnrealBuildTool.Rules
 					"StateTreeModule",
 					"ZoneGraph",
 					"ZoneGraphAnnotations",
-					"MassGameplayExternalTraits"
+					"MassGameplayExternalTraits",
+					"NavCorridor"
 				}
 			);
 

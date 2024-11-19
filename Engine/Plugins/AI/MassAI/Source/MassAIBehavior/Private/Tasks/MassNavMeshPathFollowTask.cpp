@@ -8,6 +8,7 @@
 #include "MassMovementFragments.h"
 #include "MassNavigationFragments.h"
 #include "MassStateTreeExecutionContext.h"
+#include "NavCorridor.h"
 #include "NavigationSystem.h"
 #include "StateTreeLinker.h"
 
@@ -75,11 +76,19 @@ bool FMassNavMeshPathFollowTask::RequestPath(FStateTreeExecutionContext& Context
 		FMassNavMeshCachedPathFragment& CachedPathFragment = Context.GetExternalData(CachedPathHandle);
 		CachedPathFragment.NavPath = Result.Path;
 
-		// Update short path
-		const TArray<FNavPathPoint>& PathPoints = Result.Path.Get()->GetPathPoints();
+		// Build corridor
+		CachedPathFragment.Corridor = MakeShared<FNavCorridor>();
+		const FSharedConstNavQueryFilter NavQueryFilter = Query.QueryFilter ? Query.QueryFilter : NavData->GetDefaultQueryFilter();
 
+		FNavCorridorParams CorridorParams;
+		CorridorParams.SetFromWidth(InstanceData.CorridorWidth);
+		CorridorParams.PathOffsetFromBoundaries = InstanceData.OffsetFromBoundaries;
+
+		CachedPathFragment.Corridor->BuildFromPath(*CachedPathFragment.NavPath, NavQueryFilter, CorridorParams);
+
+		// Update short path
 		FMassNavMeshShortPathFragment& ShortPathFragment = Context.GetExternalData(ShortPathHandle);
-		ShortPathFragment.RequestShortPath(PathPoints, 0);
+		ShortPathFragment.RequestShortPath(CachedPathFragment.Corridor, 0);
 
 		CachedPathFragment.NavPathNextStartIndex += ShortPathFragment.NumPoints-1;
 		
@@ -107,7 +116,8 @@ bool FMassNavMeshPathFollowTask::UpdateShortPath(FStateTreeExecutionContext& Con
 	MASSBEHAVIOR_LOG(Verbose, TEXT("updating short path, starting at index %i"), CachedPathFragment.NavPathNextStartIndex);
 	
 	FMassNavMeshShortPathFragment& ShortPathFragment = Context.GetExternalData(ShortPathHandle);
-	ShortPathFragment.RequestShortPath(CachedPathFragment.NavPath.Get()->GetPathPoints(), CachedPathFragment.NavPathNextStartIndex);
+
+	ShortPathFragment.RequestShortPath(CachedPathFragment.Corridor, CachedPathFragment.NavPathNextStartIndex);
 
 	CachedPathFragment.NavPathNextStartIndex += ShortPathFragment.NumPoints-1;
 

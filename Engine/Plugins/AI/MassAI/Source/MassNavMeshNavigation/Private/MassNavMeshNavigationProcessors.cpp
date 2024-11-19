@@ -10,6 +10,7 @@
 #include "MassNavigationFragments.h"
 #include "MassSignalSubsystem.h"
 #include "MassSimulationLOD.h"
+#include "NavCorridor.h"
 
 #define UNSAFE_FOR_MT 1
 
@@ -164,12 +165,19 @@ void UMassNavMeshPathFollowProcessor::Execute(FMassEntityManager& EntityManager,
 					MixColor /= 2;
 					const FColor LightEntityColor = MixColor.ToFColorSRGB();
 
+					FLinearColor BorderMixColor(EntityColor);
+					BorderMixColor += FColor::Black;
+					BorderMixColor /= 2;
+					const FColor DarkEntityColor = BorderMixColor.ToFColorSRGB();
+
 					// Draw path
 					for (uint8 PointIndex = 0; PointIndex < ShortPath.NumPoints - 1; PointIndex++)
 					{
 						const FMassNavMeshPathPoint& CurrPoint = ShortPath.Points[PointIndex];
 						const FMassNavMeshPathPoint& NextPoint = ShortPath.Points[PointIndex + 1];
 						UE_VLOG_SEGMENT_THICK(this, LogMassNavMeshNavigation, Display, CurrPoint.Position + ZOffset, NextPoint.Position + ZOffset, EntityColor, /*Thickness*/3, TEXT(""));
+						UE_VLOG_SEGMENT_THICK(this, LogMassNavMeshNavigation, Display, CurrPoint.Left + ZOffset, NextPoint.Left + ZOffset, DarkEntityColor, /*Thickness*/2, TEXT(""));
+						UE_VLOG_SEGMENT_THICK(this, LogMassNavMeshNavigation, Display, CurrPoint.Right + ZOffset, NextPoint.Right + ZOffset, DarkEntityColor, /*Thickness*/2, TEXT(""));
 					}
 
 					// Draw tangents

@@ -70,6 +70,10 @@
 		{
 			"Name": "StateTree",
 			"Enabled": true
+		},
+		{
+			"Name": "NavCorridor",
+			"Enabled": true
 		}
 	]
 }

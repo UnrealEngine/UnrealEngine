@@ -1,0 +1,100 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "MassNavMeshNavigationBoundaryProcessor.h"
+
+#include "MassNavMeshNavigationTypes.h"
+#include "MassCommonTypes.h"
+#include "MassLODFragments.h"
+#include "MassNavigationFragments.h"
+#include "MassNavMeshNavigationFragments.h"
+#include "Avoidance/MassAvoidanceFragments.h"
+#include "MassDebugger.h"
+#include "VisualLogger/VisualLogger.h"
+
+UMassNavMeshNavigationBoundaryProcessor::UMassNavMeshNavigationBoundaryProcessor()
+	: EntityQuery(*this)
+{
+	ExecutionFlags = (int32)EProcessorExecutionFlags::AllNetModes;
+
+	bAutoRegisterWithProcessingPhases = true;
+	ExecutionOrder.ExecuteBefore.Add(UE::Mass::ProcessorGroupNames::Avoidance);
+}
+
+void UMassNavMeshNavigationBoundaryProcessor::ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager)
+{
+	EntityQuery.AddRequirement<FMassNavMeshShortPathFragment>(EMassFragmentAccess::ReadOnly);
+	EntityQuery.AddRequirement<FMassMoveTargetFragment>(EMassFragmentAccess::ReadOnly);
+	
+	EntityQuery.AddRequirement<FMassNavMeshBoundaryFragment>(EMassFragmentAccess::ReadWrite);
+	EntityQuery.AddRequirement<FMassNavigationEdgesFragment>(EMassFragmentAccess::ReadWrite);	// to output edges for avoidance
+}
+
+void UMassNavMeshNavigationBoundaryProcessor::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(UMassNavMeshNavigationBoundaryProcessor);
+
+	EntityQuery.ForEachEntityChunk(EntityManager, Context, [this](FMassExecutionContext& Context)
+	{
+		const int32 NumEntities = Context.GetNumEntities();
+
+		TConstArrayView<FMassNavMeshShortPathFragment> ShortPathList = Context.GetFragmentView<FMassNavMeshShortPathFragment>();
+		TConstArrayView<FMassMoveTargetFragment> MovementTargetList = Context.GetFragmentView<FMassMoveTargetFragment>();
+
+		TArrayView<FMassNavMeshBoundaryFragment> NavmeshBoundaryList = Context.GetMutableFragmentView<FMassNavMeshBoundaryFragment>();
+		TArrayView<FMassNavigationEdgesFragment> EdgesList = Context.GetMutableFragmentView<FMassNavigationEdgesFragment>();
+
+		for (int32 EntityIndex = 0; EntityIndex < NumEntities; ++EntityIndex)
+		{
+			const FMassNavMeshShortPathFragment& ShortPath = ShortPathList[EntityIndex];
+			const FMassMoveTargetFragment& MovementTarget = MovementTargetList[EntityIndex];
+			FMassNavMeshBoundaryFragment& NavmeshBoundary = NavmeshBoundaryList[EntityIndex];
+			FMassNavigationEdgesFragment& Edges = EdgesList[EntityIndex];
+
+			const FMassEntityHandle Entity = Context.GetEntity(EntityIndex);
+
+			// First check if we moved enough for an update.
+			const FVector::FReal DeltaDistSquared = FVector::DistSquared(MovementTarget.Center, NavmeshBoundary.LastUpdatePosition);
+			constexpr FVector::FReal UpdateDistanceThresholdSquared = FMath::Square(50.);
+
+			bool bDisplayDebug = false;
+#if WITH_MASSGAMEPLAY_DEBUG
+			FColor EntityColor = FColor::Black;
+			bDisplayDebug = UE::Mass::Debug::IsDebuggingEntity(Entity, &EntityColor);
+
+			if (bDisplayDebug)
+			{
+				// Draw MoveTarget
+				const FVector ZOffset(0,0,10);
+				constexpr float Radius = 20.f;
+				UE_VLOG_CIRCLE(this, LogMassNavMeshNavigation, Display, NavmeshBoundary.LastUpdatePosition + ZOffset, FVector(0,0,1), Radius, EntityColor, TEXT(""));
+			}
+#endif // WITH_MASSGAMEPLAY_DEBUG
+
+			if (DeltaDistSquared < UpdateDistanceThresholdSquared)
+			{
+				// Not moved enough
+				continue;
+			}
+
+			NavmeshBoundary.LastUpdatePosition = MovementTarget.Center;
+			Edges.AvoidanceEdges.Reset();
+
+			if (ShortPath.NumPoints < 2)
+			{
+				// Nothing to do
+				continue;
+			}
+
+			// Make environment edges from the short path.
+			for (int32 Index = 0; Index+1 < ShortPath.NumPoints; Index++)
+			{
+				const FMassNavMeshPathPoint& Portal = ShortPath.Points[Index];
+				const FMassNavMeshPathPoint& NextPortal = ShortPath.Points[Index+1];
+
+				// Left side: reverse start and end to keep the normal inside.
+				Edges.AvoidanceEdges.Add(FNavigationAvoidanceEdge(NextPortal.Left, Portal.Left));
+				Edges.AvoidanceEdges.Add(FNavigationAvoidanceEdge(Portal.Right, NextPortal.Right));
+			}
+		}
+	});
+}
