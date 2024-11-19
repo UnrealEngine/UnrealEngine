@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
 using Avalonia;
 using Avalonia.Controls;
 using EpicGames.Core;
@@ -127,7 +126,7 @@ namespace UnrealToolbox
 		{
 			if (OperatingSystem.IsWindows())
 			{
-				return new EventWaitHandle(false, EventResetMode.AutoReset, RefreshEventName);
+				return new EventWaitHandle(false, EventResetMode.AutoReset, name);
 			}
 			else
 			{
