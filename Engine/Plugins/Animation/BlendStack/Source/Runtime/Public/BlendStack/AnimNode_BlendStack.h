@@ -24,6 +24,7 @@ USTRUCT()
 struct BLENDSTACK_API FBlendStackAnimPlayer
 {
 	GENERATED_BODY()
+	friend struct FAnimNode_BlendStack_Standalone;
 	
 	void Initialize(const FAnimationInitializeContext& Context, UAnimationAsset* AnimationAsset, float AccumulatedTime, bool bLoop,
 		bool bMirrored, UMirrorDataTable* MirrorDataTable, float BlendTime, const UBlendProfile* BlendProfile, EAlphaBlendOption InBlendOption,
@@ -40,6 +41,7 @@ struct BLENDSTACK_API FBlendStackAnimPlayer
 	float GetBlendInPercentage() const;
 	
 	int32 GetBlendInWeightsNum() const;
+	// Important: this method fills weight array indexed with the full skeleton indices, not the compact pose!
 	void GetBlendInWeights(TArrayView<float> Weights) const;
 	float GetBlendInWeight() const;
 
