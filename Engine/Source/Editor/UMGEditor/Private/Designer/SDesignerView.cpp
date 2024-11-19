@@ -2798,6 +2798,12 @@ void SDesignerView::ProcessDropAndAddWidget(const FGeometry& MyGeometry, const F
 				DropPreview.DragOperation = DragOperation;
 				DropPreviews.Add(DropPreview);
 			}
+			
+			if (!bIsPreview && BP->WidgetTree->RootWidget)
+			{
+				// We've added a new widget to the BP, notify the BP so it can create a GUID to track it
+				BP->OnVariableAdded(BP->WidgetTree->RootWidget->GetFName());
+			}
 		}
 		// If there's already a root widget we need to try and place our widget into a parent widget that we've picked against
 		else if ( Target && Target->IsA(UPanelWidget::StaticClass()) )
@@ -2830,6 +2836,12 @@ void SDesignerView::ProcessDropAndAddWidget(const FGeometry& MyGeometry, const F
 					DropPreview.Parent = Parent;
 					DropPreview.DragOperation = DragOperation;
 					DropPreviews.Add(DropPreview);
+					
+					if (!bIsPreview && Widget)
+					{
+						// We've added a new widget to the BP, notify the BP so it can create a GUID to track it
+						BP->OnVariableAdded(Widget->GetFName());
+					}
 				}
 				else
 				{
