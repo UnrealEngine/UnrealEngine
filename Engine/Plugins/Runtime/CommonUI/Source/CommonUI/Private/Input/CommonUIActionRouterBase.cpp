@@ -958,13 +958,16 @@ FGameplayTagContainer UCommonUIActionRouterBase::GetGameplayTagsForInputMode(con
 	{
 	case ECommonInputMode::Game:
 		Tags.AddTag(TAG_InputModeGame);
+		break;
 
 	case ECommonInputMode::Menu:
 		Tags.AddTag(TAG_InputModeMenu);
+		break;
 
 	case ECommonInputMode::All:
 		Tags.AddTag(TAG_InputModeGame);
 		Tags.AddTag(TAG_InputModeMenu);
+		break;
 	}
 
 	return Tags;
