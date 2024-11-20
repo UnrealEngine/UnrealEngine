@@ -522,6 +522,19 @@ bool FActorComponentInstanceData::MatchesComponent(const UActorComponent* Compon
 	return FActorComponentInstanceSourceInfo(SourceComponentTemplate, SourceComponentCreationMethod, SourceComponentTypeSerializedIndex).MatchesComponent(Component, ComponentTemplate);
 }
 
+void FActorComponentInstanceData::DoApplyToComponent(UActorComponent* Component, const ECacheApplyPhase CacheApplyPhase)
+{
+	// First call the virtual implementation
+	ApplyToComponent(Component, CacheApplyPhase);
+
+	// Moved out of PostApplyToComponent as that is called from the middle of the ApplyToComponent. The logical thing would be to move the call to PostApplyToComponent here
+	// but that has dependencies now where some components rely on that call happening in the middle, after properties may have been applied (E.g., UStatiMeshComponent).
+	if (Component->IsRegistered())
+	{
+		Component->ReregisterComponent();
+	}
+}
+
 void FActorComponentInstanceData::ApplyToComponent(UActorComponent* Component, const ECacheApplyPhase CacheApplyPhase)
 {
 	// After the user construction script has run we will re-apply all the cached changes that do not conflict
@@ -776,7 +789,7 @@ void FComponentInstanceDataCache::ApplyToActor(AActor* Actor, const ECacheApplyP
 					const TStructOnScope<FActorComponentInstanceData>& ComponentInstanceData = ComponentsInstanceData[ComponentInstanceDataIt.GetIndex()];
 					if (ComponentInstanceData->MatchesComponent(ComponentInstance, ComponentTemplate))
 					{
-						ComponentInstanceData->ApplyToComponent(ComponentInstance, CacheApplyPhase);
+						ComponentInstanceData->DoApplyToComponent(ComponentInstance, CacheApplyPhase);
 						ComponentInstanceDataToConsider[ComponentInstanceDataIt.GetIndex()] = false;
 						break;
 					}
