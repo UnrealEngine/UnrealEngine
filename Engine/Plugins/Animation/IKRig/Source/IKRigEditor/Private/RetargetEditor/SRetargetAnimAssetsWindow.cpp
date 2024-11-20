@@ -895,7 +895,7 @@ bool SRetargetExporterAssetBrowser::OnShouldFilterAsset(const FAssetData& AssetD
 			return true;
 		}
 
-		return DesiredSkeleton->IsCompatibleForEditor(Result.GetValue());
+		return !DesiredSkeleton->IsCompatibleForEditor(Result.GetValue());
 	}
 
 	return !DesiredSkeleton->IsCompatibleForEditor(AssetData);
