@@ -148,8 +148,36 @@ namespace UE
 				UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::FindOrCreateUniqueInstance(&NodeContainer);
 				SourceNode->SetCustomAxisConversionInverseTransform(AxisConversionInverseTransform);
 
-				FrameRate = FbxTime::GetFrameRate(SDKScene->GetGlobalSettings().GetTimeMode());
-				FileDetails.FrameRate = FString::Printf(TEXT("%.2f"), FrameRate);
+				//Store the fbx frame rate and timeline
+				{
+					FrameRate = FbxTime::GetFrameRate(SDKScene->GetGlobalSettings().GetTimeMode());
+					FileDetails.FrameRate = FString::Printf(TEXT("%.2f"), FrameRate);
+					SourceNode->SetCustomSourceFrameRateNumerator(FrameRate);
+					constexpr double Denominator = 1.0;
+					SourceNode->SetCustomSourceFrameRateDenominator(Denominator);
+
+					//Timeline time span
+					FbxTimeSpan TimelineTimeSpan(FBXSDK_TIME_INFINITE, FBXSDK_TIME_MINUS_INFINITE);
+					SDKScene->GetGlobalSettings().GetTimelineDefaultTimeSpan(TimelineTimeSpan);
+					SourceNode->SetCustomSourceTimelineStart(TimelineTimeSpan.GetStart().GetSecondDouble());
+					SourceNode->SetCustomSourceTimelineEnd(TimelineTimeSpan.GetStop().GetSecondDouble());
+
+					//Animated time span
+					FbxTimeSpan AnimatedTimeSpan(FBXSDK_TIME_INFINITE, FBXSDK_TIME_MINUS_INFINITE);
+					int32 AnimCurveNodeCount = SDKScene->GetSrcObjectCount<FbxAnimCurveNode>();
+					for (int32 AnimCurveNodeIndex = 0; AnimCurveNodeIndex < AnimCurveNodeCount; AnimCurveNodeIndex++)
+					{
+						FbxAnimCurveNode* CurAnimCruveNode = SDKScene->GetSrcObject<FbxAnimCurveNode>(AnimCurveNodeIndex);
+						if (CurAnimCruveNode->IsAnimated(true))
+						{
+							FbxTimeSpan CurveTimeSpan(FBXSDK_TIME_INFINITE, FBXSDK_TIME_MINUS_INFINITE);
+							CurAnimCruveNode->GetAnimationInterval(CurveTimeSpan);
+							AnimatedTimeSpan.UnionAssignment(CurveTimeSpan);
+						}
+					}
+					SourceNode->SetCustomAnimatedTimeStart(AnimatedTimeSpan.GetStart().GetSecondDouble());
+					SourceNode->SetCustomAnimatedTimeEnd(AnimatedTimeSpan.GetStop().GetSecondDouble());
+				}
 
 				// Get the version number of the FBX file format.
 				int32 FileMajor, FileMinor, FileRevision;

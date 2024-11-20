@@ -570,53 +570,47 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 	{
 		int32 Numerator, Denominator;
 		const UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::GetUniqueInstance(BaseNodeContainer);
-		if (SourceNode && SourceNode->GetCustomSourceFrameRateNumerator(Numerator) && SourceNode->GetCustomSourceFrameRateDenominator(Denominator))
-		{
-			if (!bUse30HzToBakeBoneAnimation && CustomBoneAnimationSampleRate == 0)
-			{
-				if (Denominator > 0 && Numerator > 0)
-				{
-					SampleRate = static_cast<double>(Numerator) / static_cast<double>(Denominator);
-				}
-			}
 
-			if (AnimationRange == EInterchangeAnimationRange::Timeline)
+		//Get the sample rate from the options and the data
+		if (!bUse30HzToBakeBoneAnimation)
+		{
+			if (CustomBoneAnimationSampleRate > 0)
 			{
-				if (SourceNode->GetCustomSourceTimelineStart(StartTime))
-				{
-					if (SourceNode->GetCustomSourceTimelineEnd(StopTime))
-					{
-						bTimeRangeIsValid = true;
-					}
-				}
+				SampleRate = static_cast<double>(CustomBoneAnimationSampleRate);
 			}
-			else if (AnimationRange == EInterchangeAnimationRange::Animated)
+			else if (SourceNode && SourceNode->GetCustomSourceFrameRateNumerator(Numerator) && SourceNode->GetCustomSourceFrameRateDenominator(Denominator) && Denominator > 0 && Numerator > 0)
 			{
-				if (SourceNode->GetCustomAnimatedTimeStart(StartTime))
-				{
-					if (SourceNode->GetCustomAnimatedTimeEnd(StopTime))
-					{
-						bTimeRangeIsValid = true;
-					}
-				}
+				SampleRate = static_cast<double>(Numerator) / static_cast<double>(Denominator);
 			}
-			else if (AnimationRange == EInterchangeAnimationRange::SetRange)
+			else
 			{
-				StartTime = static_cast<double>(FrameImportRange.Min) / SampleRate;
-				StopTime = static_cast<double>(FrameImportRange.Max) / SampleRate;
-				bTimeRangeIsValid = true;
+				TrackNode.GetCustomAnimationSampleRate(SampleRate);
 			}
 		}
-		else
+
+		//Get the animation start and stop time (range) from the options and the data
+		//Some format don't fill the animation range data we fall back on the trackNode
+		if (AnimationRange == EInterchangeAnimationRange::Timeline)
 		{
-			bTimeRangeIsValid = TrackNode.GetCustomAnimationSampleRate(SampleRate);
-			bTimeRangeIsValid &= TrackNode.GetCustomAnimationStartTime(StartTime);
+			bTimeRangeIsValid = (SourceNode && SourceNode->GetCustomSourceTimelineStart(StartTime) && SourceNode->GetCustomSourceTimelineEnd(StopTime));
+		}
+		else if (AnimationRange == EInterchangeAnimationRange::Animated)
+		{
+			bTimeRangeIsValid = (SourceNode &&SourceNode->GetCustomAnimatedTimeStart(StartTime) && SourceNode->GetCustomAnimatedTimeEnd(StopTime));
+		}
+		else if (AnimationRange == EInterchangeAnimationRange::SetRange)
+		{
+			StartTime = static_cast<double>(FrameImportRange.Min) / SampleRate;
+			StopTime = static_cast<double>(FrameImportRange.Max) / SampleRate;
+			bTimeRangeIsValid = true;
+		}
+		//If we cannot get the animation range use the node track data
+		if(!bTimeRangeIsValid)
+		{
+			StartTime = 0.;
+			StopTime = 0.;
+			bTimeRangeIsValid = TrackNode.GetCustomAnimationStartTime(StartTime);
 			bTimeRangeIsValid &= TrackNode.GetCustomAnimationStopTime(StopTime);
-		}
-
-		if (!bUse30HzToBakeBoneAnimation && CustomBoneAnimationSampleRate > 0)
-		{
-			SampleRate = static_cast<double>(CustomBoneAnimationSampleRate);
 		}
 
 		FFrameRate FrameRate = UE::Interchange::Animation::ConvertSampleRatetoFrameRate(SampleRate);
