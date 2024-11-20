@@ -421,6 +421,9 @@ bool UPlayerInput::InputKey(const FInputKeyParams& Params)
 		}
 		KeyState.SampleCountAccumulator++;
 
+		// We have now processed this key's state, so we can clear its "just flushed" flag and treat it normally
+		KeyState.bWasJustFlushed = false;
+
 	#if !UE_BUILD_SHIPPING
 		CurrentEvent		= Params.Event;
 
@@ -435,9 +438,6 @@ bool UPlayerInput::InputKey(const FInputKeyParams& Params)
 		{
 			return IsKeyHandledByAction( Params.Key);
 		}
-
-		// We have now processed this key's state, so we can clear its "just flushed" flag and treat it normally
-		KeyState.bWasJustFlushed = false;
 
 		return true;
 	}
