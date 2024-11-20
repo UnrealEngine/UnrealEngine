@@ -3,6 +3,7 @@
 #include "VerseVM/VVMVerseClass.h"
 #include "AutoRTFM/AutoRTFM.h"
 #include "Containers/VersePath.h"
+#include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "UObject/ObjectSaveContext.h"
@@ -22,6 +23,9 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VVMVerseClass)
 
 DEFINE_LOG_CATEGORY_STATIC(LogSolGeneratedClass, Log, All);
+
+bool CVar_UseAuthoredNameNonEditor = true;
+static FAutoConsoleVariableRef CVarUseAuthoredNameNonEditor(TEXT("Verse.UseAuthoredNameNonEditor"), CVar_UseAuthoredNameNonEditor, TEXT(""));
 
 const FName UVerseClass::InitCDOFunctionName(TEXT("$InitCDO"));
 const FName UVerseClass::StructPaddingDummyName(TEXT("$StructPaddingDummy"));
@@ -176,18 +180,21 @@ FProperty* UVerseClass::CustomFindProperty(const FName InName) const
 
 FString UVerseClass::GetAuthoredNameForField(const FField* Field) const
 {
-#if WITH_EDITORONLY_DATA
-
 	if (Field)
 	{
+#if WITH_EDITORONLY_DATA
 		static const FName NAME_DisplayName(TEXT("DisplayName"));
 		if (const FString* NativeDisplayName = Field->FindMetaData(NAME_DisplayName))
 		{
 			return *NativeDisplayName;
 		}
-	}
-
+#else
+		if (CVar_UseAuthoredNameNonEditor)
+		{
+			return Verse::Names::UEPropToVerseName(Field->GetName());
+		}
 #endif
+	}
 
 	return Super::GetAuthoredNameForField(Field);
 }
