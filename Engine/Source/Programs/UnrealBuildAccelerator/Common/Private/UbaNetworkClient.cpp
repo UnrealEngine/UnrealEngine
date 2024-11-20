@@ -572,12 +572,16 @@ namespace uba
 			{
 				m_logger.Error(TC("Timed out after %s waiting for message response from server."), TimeToText(GetTime() - waitStart, true).str);
 				message.m_error = 4;
+				OnDisconnected(connection, 4);
 			}
 			else if (m_cryptoKey && !message.m_error && message.m_responseSize)
 			{
 				TimerScope ts(m_decryptTimer);
 				if (!Crypto::Decrypt(m_logger, m_cryptoKey, (u8*)message.m_response, message.m_responseSize))
+				{
 					message.m_error = 5;
+					OnDisconnected(connection, 5);
+				}
 			}
 		}
 		return !message.m_error;
