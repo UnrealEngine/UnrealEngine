@@ -139,6 +139,11 @@ int GetStochasticFilteringMode()
 	return StochasticFilteringMode;
 }
 
+float GetIndirectInscatteringFactor()
+{
+	return 1.0;
+}
+
 uint3 GetVolumeResolution()
 {
 	return OrthoGridUniformBuffer.TopLevelGridResolution;
