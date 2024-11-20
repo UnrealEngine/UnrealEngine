@@ -24,7 +24,7 @@ FRigVMFunction_RandomFloat_Execute()
 		LastSeed = BaseSeed = Seed;
 	}
 
-	TimeLeft = TimeLeft - ExecuteContext.GetDeltaTime();
+	TimeLeft = TimeLeft - ExecuteContext.GetDeltaTime<float>();
 	if (TimeLeft > 0.f)
 	{
 		Result = LastResult;
@@ -45,7 +45,7 @@ FRigVMFunction_RandomVector_Execute()
 		LastSeed = BaseSeed = Seed;
 	}
 
-	TimeLeft = TimeLeft - ExecuteContext.GetDeltaTime();
+	TimeLeft = TimeLeft - ExecuteContext.GetDeltaTime<float>();
 	if (TimeLeft > 0.f)
 	{
 		Result = LastResult;

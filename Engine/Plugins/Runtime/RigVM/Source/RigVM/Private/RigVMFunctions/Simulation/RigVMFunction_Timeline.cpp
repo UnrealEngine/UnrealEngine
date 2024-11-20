@@ -12,7 +12,7 @@ FRigVMFunction_Timeline_Execute()
 		bIsInitialized = true;
 	}
 
-	Time = AccumulatedValue = AccumulatedValue + ExecuteContext.GetDeltaTime() * Speed;
+	Time = AccumulatedValue = AccumulatedValue + ExecuteContext.GetDeltaTime<float>() * Speed;
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -48,7 +48,7 @@ FRigVMFunction_TimeLoop_Execute()
 	}
 
 	const float DurationClamped = FMath::Max(Duration, 0.0001f);
-	const float Increment = ExecuteContext.GetDeltaTime() * Speed;
+	const float Increment = ExecuteContext.GetDeltaTime<float>() * Speed;
 	Absolute = AccumulatedAbsolute = AccumulatedAbsolute + Increment;
 
 	AccumulatedRelative = AccumulatedRelative + Increment;

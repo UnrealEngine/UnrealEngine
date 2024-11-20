@@ -179,7 +179,7 @@ FRigVMStructUpgradeInfo FRigVMFunction_MathQuaternionSelectBool::GetUpgradeInfo(
 
 FRigVMFunction_MathQuaternionDot_Execute()
 {
-	Result = A | B;
+	Result = static_cast<float>(A | B);
 }
 
 FRigVMFunction_MathQuaternionUnit_Execute()

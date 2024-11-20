@@ -24,7 +24,7 @@ struct RIGVM_API FRigVMDrawContainer
 	TArray<FRigVMDrawInstruction>::RangedForIteratorType      end() { return Instructions.end(); }
 	TArray<FRigVMDrawInstruction>::RangedForConstIteratorType end() const { return Instructions.end(); }
 
-	uint32 GetAllocatedSize(void) const { return Instructions.GetAllocatedSize(); }
+	uint32 GetAllocatedSize() const { return static_cast<uint32>(Instructions.GetAllocatedSize()); }
 
 	void Reset();
 

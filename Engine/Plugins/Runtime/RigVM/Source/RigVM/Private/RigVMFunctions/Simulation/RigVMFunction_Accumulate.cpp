@@ -14,7 +14,7 @@ FRigVMFunction_AccumulateFloatAdd_Execute()
 	
 	if(bIntegrateDeltaTime)
 	{
-		Result = AccumulatedValue = AccumulatedValue + Increment * ExecuteContext.GetDeltaTime();
+		Result = AccumulatedValue = AccumulatedValue + Increment * ExecuteContext.GetDeltaTime<float>();
 	}
 	else
 	{
@@ -128,7 +128,7 @@ FRigVMFunction_AccumulateFloatLerp_Execute()
 		bIsInitialized = true;
 	}
 
-	Result = AccumulatedValue = FMath::Lerp<float>(AccumulatedValue, TargetValue, FMath::Clamp<float>(bIntegrateDeltaTime ? ExecuteContext.GetDeltaTime() * Blend : Blend, 0.f, 1.f));
+	Result = AccumulatedValue = FMath::Lerp<float>(AccumulatedValue, TargetValue, FMath::Clamp<float>(bIntegrateDeltaTime ? ExecuteContext.GetDeltaTime<float>() * Blend : Blend, 0.f, 1.f));
 }
 
 FRigVMFunction_AccumulateVectorLerp_Execute()
@@ -139,7 +139,7 @@ FRigVMFunction_AccumulateVectorLerp_Execute()
 		bIsInitialized = true;
 	}
 
-	Result = AccumulatedValue = FMath::Lerp<FVector>(AccumulatedValue, TargetValue, FMath::Clamp<float>(bIntegrateDeltaTime ? ExecuteContext.GetDeltaTime() * Blend : Blend, 0.f, 1.f));
+	Result = AccumulatedValue = FMath::Lerp<FVector>(AccumulatedValue, TargetValue, FMath::Clamp<double>(bIntegrateDeltaTime ? ExecuteContext.GetDeltaTime() * Blend : Blend, 0., 1.));
 }
 
 FRigVMFunction_AccumulateQuatLerp_Execute()
@@ -150,7 +150,7 @@ FRigVMFunction_AccumulateQuatLerp_Execute()
 		bIsInitialized = true;
 	}
 
-	Result = AccumulatedValue = FQuat::Slerp(AccumulatedValue, TargetValue, FMath::Clamp<float>(bIntegrateDeltaTime ? ExecuteContext.GetDeltaTime() * Blend : Blend, 0.f, 1.f));
+	Result = AccumulatedValue = FQuat::Slerp(AccumulatedValue, TargetValue, FMath::Clamp<double>(bIntegrateDeltaTime ? ExecuteContext.GetDeltaTime() * Blend : Blend, 0., 1.));
 }
 
 FRigVMFunction_AccumulateTransformLerp_Execute()
@@ -161,7 +161,7 @@ FRigVMFunction_AccumulateTransformLerp_Execute()
 		bIsInitialized = true;
 	}
 
-	float B = FMath::Clamp<float>(bIntegrateDeltaTime ? ExecuteContext.GetDeltaTime() * Blend : Blend, 0.f, 1.f);
+	double B = FMath::Clamp<double>(bIntegrateDeltaTime ? ExecuteContext.GetDeltaTime() * Blend : Blend, 0., 1.);
 	AccumulatedValue.SetTranslation(FMath::Lerp<FVector>(AccumulatedValue.GetTranslation(), TargetValue.GetTranslation(), B));
 	AccumulatedValue.SetRotation(FQuat::Slerp(AccumulatedValue.GetRotation(), TargetValue.GetRotation(), B));
 	AccumulatedValue.SetScale3D(FMath::Lerp<FVector>(AccumulatedValue.GetScale3D(), TargetValue.GetScale3D(), B));

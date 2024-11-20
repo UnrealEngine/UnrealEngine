@@ -6,9 +6,9 @@
 
 FRigVMFunction_FramesToSeconds_Execute()
 {
-    if(ExecuteContext.GetFramesPerSecond() > SMALL_NUMBER)
+    if(ExecuteContext.GetFramesPerSecond() > UE_SMALL_NUMBER)
     {
-		Seconds = Frames / ExecuteContext.GetFramesPerSecond();
+		Seconds = Frames / ExecuteContext.GetFramesPerSecond<float>();
 	}
 	else
 	{
@@ -18,9 +18,9 @@ FRigVMFunction_FramesToSeconds_Execute()
 
 FRigVMFunction_SecondsToFrames_Execute()
 {
-    if(ExecuteContext.GetFramesPerSecond() > SMALL_NUMBER)
+    if(ExecuteContext.GetFramesPerSecond() > UE_SMALL_NUMBER)
     {
-		Frames = Seconds * ExecuteContext.GetFramesPerSecond();
+		Frames = Seconds * ExecuteContext.GetFramesPerSecond<float>();
 	}
 	else
 	{

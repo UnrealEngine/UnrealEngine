@@ -13,31 +13,31 @@ namespace FRigVMFunction_MathQuatTest_Utils
 		return FMath::IsNearlyEqual(A, B, Tolerance);
 	}
 
-	bool IsNearlyEqual(const FVector& A, const FVector& B, float Tolerance = 0.001f)
+	bool IsNearlyEqual(const FVector& A, const FVector& B, double Tolerance = 0.001)
 	{
-		return IsNearlyEqual(A.X, B.X, Tolerance) &&
-			IsNearlyEqual(A.Y, B.Y, Tolerance) &&
-			IsNearlyEqual(A.Z, B.Z, Tolerance);
+		return FMath::IsNearlyEqual(A.X, B.X, Tolerance) &&
+			   FMath::IsNearlyEqual(A.Y, B.Y, Tolerance) &&
+			   FMath::IsNearlyEqual(A.Z, B.Z, Tolerance);
 	}
 
-	bool IsNearlyEqual(const FQuat& A, const FQuat& B, float Tolerance = 0.001f)
+	bool IsNearlyEqual(const FQuat& A, const FQuat& B, double Tolerance = 0.001)
 	{
-		return IsNearlyEqual(A.X, B.X, Tolerance) &&
-			IsNearlyEqual(A.Y, B.Y, Tolerance) &&
-			IsNearlyEqual(A.Z, B.Z, Tolerance) &&
-			IsNearlyEqual(A.W, B.W, Tolerance);
+		return FMath::IsNearlyEqual(A.X, B.X, Tolerance) &&
+			   FMath::IsNearlyEqual(A.Y, B.Y, Tolerance) &&
+			   FMath::IsNearlyEqual(A.Z, B.Z, Tolerance) &&
+			   FMath::IsNearlyEqual(A.W, B.W, Tolerance);
 	}
 
-	bool IsNearlyEqual(const FRotator& A, const FRotator& B, float Tolerance = 0.001f)
+	bool IsNearlyEqual(const FRotator& A, const FRotator& B, double Tolerance = 0.001)
 	{
-		return IsNearlyEqual(A.Yaw, B.Yaw, Tolerance) &&
-			IsNearlyEqual(A.Roll, B.Roll, Tolerance) &&
-			IsNearlyEqual(A.Pitch, B.Pitch, Tolerance);
+		return FMath::IsNearlyEqual(A.Yaw, B.Yaw, Tolerance) &&
+			   FMath::IsNearlyEqual(A.Roll, B.Roll, Tolerance) &&
+			   FMath::IsNearlyEqual(A.Pitch, B.Pitch, Tolerance);
 	}
 
-	bool IsNearlyEqual(const FQuat& A, const FVector& B, float Tolerance = 0.001f)
+	bool IsNearlyEqual(const FQuat& A, const FVector& B, double Tolerance = 0.001)
 	{
-		FVector Euler = A.Euler();
+		const FVector Euler = A.Euler();
 		return IsNearlyEqual(Euler, B, Tolerance);
 	}
 };
@@ -179,7 +179,7 @@ IMPLEMENT_RIGVMSTRUCT_AUTOMATION_TEST(FRigVMFunction_MathQuaternionDot)
 	Unit.A = FQuat(1.f, 2.f, 3.f, 4.f);
 	Unit.B = FQuat(5.f, 6.f, 7.f, 8.f);
 	Execute();
-	AddErrorIfFalse(FRigVMFunction_MathQuatTest_Utils::IsNearlyEqual(Unit.Result, Unit.A | Unit.B), TEXT("unexpected result"));
+	AddErrorIfFalse(FRigVMFunction_MathQuatTest_Utils::IsNearlyEqual(Unit.Result, static_cast<float>(Unit.A | Unit.B)), TEXT("unexpected result"));
 	return true;
 }
 

@@ -96,7 +96,7 @@ FArchive& operator<<(FArchive& Ar, FRigVMFunctionCompilationData& Data)
 
 	// Serialize OperandToDebugRegisters
 	{
-		uint8 NumKeys = Data.OperandToDebugRegisters.Num();
+		uint8 NumKeys = static_cast<uint8>(Data.OperandToDebugRegisters.Num());
 		Ar << NumKeys;
 
 		if (Ar.IsLoading())
@@ -121,7 +121,7 @@ FArchive& operator<<(FArchive& Ar, FRigVMFunctionCompilationData& Data)
 			for (TPair<FRigVMOperand, TArray<FRigVMOperand>>& Pair : Data.OperandToDebugRegisters)
 			{
 				Ar << Pair.Key;
-				uint8 NumValues = Pair.Value.Num();
+				uint8 NumValues = static_cast<uint8>(Pair.Value.Num());
 				Ar << NumValues;
 				for (FRigVMOperand& Operand : Pair.Value)
 				{

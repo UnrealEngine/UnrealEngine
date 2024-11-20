@@ -23,10 +23,10 @@ FRigVMFunction_MathRayIntersectRay_Execute()
 	Distance = 0;
 	if(!ClosestA.Equals(ClosestB))
 	{
-		Distance = (ClosestA - ClosestB).Size();
+		Distance = static_cast<float>((ClosestA - ClosestB).Size());
 	}
-	RatioA = A.GetParameter(ClosestA);	
-	RatioB = B.GetParameter(ClosestB);	
+	RatioA = static_cast<float>(A.GetParameter(ClosestA));	
+	RatioB = static_cast<float>(B.GetParameter(ClosestB));	
 }
 
 FRigVMFunction_MathRayIntersectPlane_Execute()
@@ -39,12 +39,12 @@ FRigVMFunction_MathRayIntersectPlane_Execute()
 		return;
 	}
 	
-	Ratio = FMath::RayPlaneIntersectionParam(Ray.Origin, Ray.Direction, FPlane(PlanePoint, NormalizedPlaneNormal));
+	Ratio = static_cast<float>(FMath::RayPlaneIntersectionParam(Ray.Origin, Ray.Direction, FPlane(PlanePoint, NormalizedPlaneNormal)));
 	Result = Ray.PointAt(Ratio);
 	Distance = 0;
 	if(!Ray.Origin.Equals(Result))
 	{
-		Distance = (Ray.Origin - Result).Size();
+		Distance = static_cast<float>((Ray.Origin - Result).Size());
 	}
 }
 

@@ -897,7 +897,7 @@ struct RIGVM_API FRigVMChangeTypeOp : public FRigVMUnaryOp
 {
 	GENERATED_USTRUCT_BODY()
 
-	void Serialize(FArchive& Ar);
+	static void Serialize(FArchive& Ar);
 	friend FArchive& operator<<(FArchive& Ar, FRigVMChangeTypeOp& P)
 	{
 		P.Serialize(Ar);
@@ -1042,7 +1042,7 @@ struct RIGVM_API FRigVMInstruction
 {
 	GENERATED_USTRUCT_BODY()
 
-	FRigVMInstruction(ERigVMOpCode InOpCode = ERigVMOpCode::Invalid, uint64 InByteCodeIndex = UINT64_MAX, uint8 InOperandAlignment = 0)
+	FRigVMInstruction(ERigVMOpCode InOpCode = ERigVMOpCode::Invalid, int32 InByteCodeIndex = INDEX_NONE, uint8 InOperandAlignment = 0)
 		: ByteCodeIndex(InByteCodeIndex)
 		, OpCode(InOpCode)
 		, OperandAlignment(InOperandAlignment)
@@ -1050,7 +1050,7 @@ struct RIGVM_API FRigVMInstruction
 	}
 
 	UPROPERTY()
-	uint64 ByteCodeIndex;
+	int32 ByteCodeIndex;
 
 	UPROPERTY()
 	ERigVMOpCode OpCode;
@@ -1164,13 +1164,13 @@ public:
 	}
 	
 	// returns the number of instructions in this container
-	uint64 Num() const;
+	int32 Num() const;
 
 	// const accessor for a byte given its index
 	const uint8& operator[](int32 InIndex) const { return ByteCode[InIndex]; }
 
 	// returns the number of entries
-	uint64 NumEntries() const;
+	int32 NumEntries() const;
 
 	// returns the entry with a given index
 	const FRigVMByteCodeEntry& GetEntry(int32 InEntryIndex) const;
@@ -1179,64 +1179,64 @@ public:
 	int32 FindEntryIndex(const FName& InEntryName) const;
 
 	// adds an execute operator given its function index operands
-	uint64 AddExecuteOp(uint16 InFunctionIndex, const FRigVMOperandArray& InOperands, const int32& StartPredicateIndex, const int32 PredicateCount);
+	int32 AddExecuteOp(uint16 InFunctionIndex, const FRigVMOperandArray& InOperands, const int32& StartPredicateIndex, const int32 PredicateCount);
 	
 	// adds an execute operator given its function index operands
-	uint64 InlineFunction(const FRigVMByteCode* FunctionByteCode, const FRigVMOperandArray& InOperands);
+	int32 InlineFunction(const FRigVMByteCode* FunctionByteCode, const FRigVMOperandArray& InOperands);
 
 	// adds a zero operator to zero the memory of a given argument
-	uint64 AddZeroOp(const FRigVMOperand& InArg);
+	int32 AddZeroOp(const FRigVMOperand& InArg);
 
 	// adds a false operator to set a given argument to false
-	uint64 AddFalseOp(const FRigVMOperand& InArg);
+	int32 AddFalseOp(const FRigVMOperand& InArg);
 
 	// adds a true operator to set a given argument to true
-	uint64 AddTrueOp(const FRigVMOperand& InArg);
+	int32 AddTrueOp(const FRigVMOperand& InArg);
 
 	// adds a copy operator to copy the content of a source argument to a target argument
-	uint64 AddCopyOp(const FRigVMOperand& InSource, const FRigVMOperand& InTarget);
+	int32 AddCopyOp(const FRigVMOperand& InSource, const FRigVMOperand& InTarget);
 
 	// adds a copy operator to copy the content of a source argument to a target argument
-	uint64 AddCopyOp(const FRigVMCopyOp& InCopyOp);
+	int32 AddCopyOp(const FRigVMCopyOp& InCopyOp);
 
 	// adds an increment operator to increment a int32 argument
-	uint64 AddIncrementOp(const FRigVMOperand& InArg);
+	int32 AddIncrementOp(const FRigVMOperand& InArg);
 
 	// adds an decrement operator to decrement a int32 argument
-	uint64 AddDecrementOp(const FRigVMOperand& InArg);
+	int32 AddDecrementOp(const FRigVMOperand& InArg);
 
 	// adds an equals operator to store the comparison result of A and B into a Result argument
-	uint64 AddEqualsOp(const FRigVMOperand& InA, const FRigVMOperand& InB, const FRigVMOperand& InResult);
+	int32 AddEqualsOp(const FRigVMOperand& InA, const FRigVMOperand& InB, const FRigVMOperand& InResult);
 
 	// adds an not-equals operator to store the comparison result of A and B into a Result argument
-	uint64 AddNotEqualsOp(const FRigVMOperand& InA, const FRigVMOperand& InB, const FRigVMOperand& InResult);
+	int32 AddNotEqualsOp(const FRigVMOperand& InA, const FRigVMOperand& InB, const FRigVMOperand& InResult);
 
 	// adds an absolute, forward or backward jump operator
-	uint64 AddJumpOp(ERigVMOpCode InOpCode, uint16 InInstructionIndex);
+	int32 AddJumpOp(ERigVMOpCode InOpCode, uint16 InInstructionIndex);
 
 	// adds an absolute, forward or backward jump operator based on a condition argument
-	uint64 AddJumpIfOp(ERigVMOpCode InOpCode, uint16 InInstructionIndex, const FRigVMOperand& InConditionArg, bool bJumpWhenConditionIs = false);
+	int32 AddJumpIfOp(ERigVMOpCode InOpCode, uint16 InInstructionIndex, const FRigVMOperand& InConditionArg, bool bJumpWhenConditionIs = false);
 
 	// adds an exit operator to exit the execution loop
-	uint64 AddExitOp();
+	int32 AddExitOp();
 
 	// adds an operator to end the last memory slice
-	uint64 AddBeginBlockOp(FRigVMOperand InCountArg, FRigVMOperand InIndexArg);
+	int32 AddBeginBlockOp(FRigVMOperand InCountArg, FRigVMOperand InIndexArg);
 
 	// adds an operator to end the last memory slice
-	uint64 AddEndBlockOp();
+	int32 AddEndBlockOp();
 
 	// adds an invoke entry operator
-	uint64 AddInvokeEntryOp(const FName& InEntryName);
+	int32 AddInvokeEntryOp(const FName& InEntryName);
 
 	// adds a jump to branch operator
-	uint64 AddJumpToBranchOp(FRigVMOperand InBranchNameArg, int32 InFirstBranchInfoIndex);
+	int32 AddJumpToBranchOp(FRigVMOperand InBranchNameArg, int32 InFirstBranchInfoIndex);
 
 	// adds a run instructions op
-	uint64 AddRunInstructionsOp(FRigVMOperand InExecuteStateArg, int32 InStartInstruction, int32 InEndInstruction);
+	int32 AddRunInstructionsOp(FRigVMOperand InExecuteStateArg, int32 InStartInstruction, int32 InEndInstruction);
 
 	// adds a setup traits op
-	uint64 AddSetupTraitsOp(FRigVMOperand InTraitListArg);
+	int32 AddSetupTraitsOp(FRigVMOperand InTraitListArg);
 
 	// adds information about a branch for an instruction's argument
 	int32 AddBranchInfo(const FRigVMBranchInfo& InBranchInfo);
@@ -1252,21 +1252,21 @@ public:
 	}
 
 	// returns the opcode at a given byte index
-	ERigVMOpCode GetOpCodeAt(uint64 InByteCodeIndex) const
+	ERigVMOpCode GetOpCodeAt(int32 InByteCodeIndex) const
 	{
-		ensure(InByteCodeIndex >= 0 && InByteCodeIndex < ByteCode.Num());
-		return (ERigVMOpCode)ByteCode[InByteCodeIndex];
+		checkSlow(InByteCodeIndex >= 0 && InByteCodeIndex < ByteCode.Num());
+		return static_cast<ERigVMOpCode>(ByteCode[InByteCodeIndex]);
 	}
 
 	// returns the size of the operator in bytes at a given byte index
-	uint64 GetOpNumBytesAt(uint64 InByteCodeIndex, bool bIncludeOperands) const;
+	int32 GetOpNumBytesAt(int32 InByteCodeIndex, bool bIncludeOperands) const;
 
 	// returns an operator at a given byte code index
 	template<class OpType>
-	const OpType& GetOpAt(uint64 InByteCodeIndex) const
+	const OpType& GetOpAt(int32 InByteCodeIndex) const
 	{
-		ensure(InByteCodeIndex >= 0 && InByteCodeIndex <= ByteCode.Num() - sizeof(OpType));
-		return *(const OpType*)(ByteCode.GetData() + InByteCodeIndex);
+		checkSlow(InByteCodeIndex >= 0 && InByteCodeIndex <= ByteCode.Num() - sizeof(OpType));
+		return *reinterpret_cast<const OpType*>(ByteCode.GetData() + InByteCodeIndex);
 	}
 
 	// returns an operator for a given instruction
@@ -1278,10 +1278,10 @@ public:
 
 	// returns an operator at a given byte code index
 	template<class OpType>
-	OpType& GetOpAt(uint64 InByteCodeIndex)
+	OpType& GetOpAt(int32 InByteCodeIndex)
 	{
-		ensure(InByteCodeIndex >= 0 && InByteCodeIndex <= ByteCode.Num() - sizeof(OpType));
-		return *(OpType*)(ByteCode.GetData() + InByteCodeIndex);
+		checkSlow(InByteCodeIndex >= 0 && InByteCodeIndex <= ByteCode.Num() - sizeof(OpType));
+		return *reinterpret_cast<OpType*>(ByteCode.GetData() + InByteCodeIndex);
 	}
 
 	// returns an operator for a given instruction
@@ -1292,20 +1292,20 @@ public:
 	}
 
 	// returns a list of operands at a given byte code index
-	FRigVMOperandArray GetOperandsAt(uint64 InByteCodeIndex, uint16 InArgumentCount) const
+	FRigVMOperandArray GetOperandsAt(int32 InByteCodeIndex, int32 InArgumentCount) const
 	{
-		ensure(InByteCodeIndex >= 0 && InByteCodeIndex <= ByteCode.Num() - sizeof(FRigVMOperand) * InArgumentCount);
-		return FRigVMOperandArray((FRigVMOperand*)(ByteCode.GetData() + InByteCodeIndex), InArgumentCount);
+		checkSlow(InByteCodeIndex >= 0 && InByteCodeIndex <= ByteCode.Num() - sizeof(FRigVMOperand) * InArgumentCount);
+		return FRigVMOperandArray(&GetOpAt<FRigVMOperand>(InByteCodeIndex), InArgumentCount);
 	}
 
 	// returns the operands for a given execute instruction
 	FRigVMOperandArray GetOperandsForExecuteOp(const FRigVMInstruction& InInstruction) const
 	{
-		uint64 ByteCodeIndex = InInstruction.ByteCodeIndex;
+		int32 ByteCodeIndex = InInstruction.ByteCodeIndex;
 		const FRigVMExecuteOp& ExecuteOp = GetOpAt<FRigVMExecuteOp>(ByteCodeIndex);
 		// if the bytecode is not aligned the OperandAlignment needs to be 0
-		ensure(bByteCodeIsAligned || InInstruction.OperandAlignment == 0);
-		ByteCodeIndex += sizeof(FRigVMExecuteOp) + (uint64)InInstruction.OperandAlignment;
+		check(bByteCodeIsAligned || InInstruction.OperandAlignment == 0);
+		ByteCodeIndex += sizeof(FRigVMExecuteOp) + InInstruction.OperandAlignment;
 		return GetOperandsAt(ByteCodeIndex, ExecuteOp.GetOperandCount());
 	}
 
@@ -1313,7 +1313,7 @@ public:
 	FRigVMOperandArray GetOperandsForOp(const FRigVMInstruction& InInstruction) const;
 
 	// returns the byte index of the first operand for this instructions
-	uint64 GetFirstOperandByteIndex(const FRigVMInstruction& InInstruction) const;
+	int32 GetFirstOperandByteIndex(const FRigVMInstruction& InInstruction) const;
 
 	// returns all of the operands for a given instruction
 	TArray<int32> GetInstructionsForOperand(const FRigVMOperand& InOperand) const;
@@ -1333,7 +1333,7 @@ public:
 	{
 		FRigVMByteCodeStatistics Statistics;
 		Statistics.InstructionCount = GetInstructions().Num();
-		Statistics.DataBytes = ByteCode.GetAllocatedSize();
+		Statistics.DataBytes = static_cast<int32>(ByteCode.GetAllocatedSize());
 		return Statistics;
 	}
 
@@ -1341,10 +1341,10 @@ public:
 	int32 GetNumInstructions() const { return NumInstructions; }
 
 	// returns the alignment for an operator given its opcode
-	uint64 GetOpAlignment(ERigVMOpCode InOpCode) const;
+	static int32 GetOpAlignment(ERigVMOpCode InOpCode);
 
 	// returns the alignment for an operand
-	uint64 GetOperandAlignment() const;
+	static int32 GetOperandAlignment();
 
 	FString DumpToText() const;
 
@@ -1407,7 +1407,7 @@ public:
 		{
 			if(InputOperandsPerInstruction[InInstructionIndex].Num() > 0)
 			{
-				return FRigVMOperandArray((FRigVMOperand*)(InputOperandsPerInstruction[InInstructionIndex].GetData()), InputOperandsPerInstruction[InInstructionIndex].Num());
+				return FRigVMOperandArray(const_cast<FRigVMOperand*>(InputOperandsPerInstruction[InInstructionIndex].GetData()), InputOperandsPerInstruction[InInstructionIndex].Num());
 			}
 		}
 		return FRigVMOperandArray();
@@ -1420,7 +1420,7 @@ public:
 		{
 			if(OutputOperandsPerInstruction[InInstructionIndex].Num() > 0)
 			{
-				return FRigVMOperandArray((FRigVMOperand*)(OutputOperandsPerInstruction[InInstructionIndex].GetData()), OutputOperandsPerInstruction[InInstructionIndex].Num());
+				return FRigVMOperandArray(const_cast<FRigVMOperand*>(OutputOperandsPerInstruction[InInstructionIndex].GetData()), OutputOperandsPerInstruction[InInstructionIndex].Num());
 			}
 		}
 		return FRigVMOperandArray();
@@ -1473,7 +1473,7 @@ public:
 private:
 
 	template<class OpType>
-	uint64 AddOp(const OpType& InOp)
+	int32 AddOp(const OpType& InOp)
 	{
 		check(
 			(InOp.OpCode > ERigVMOpCode::Execute_64_Operands) && 
@@ -1481,7 +1481,7 @@ private:
 			(InOp.OpCode < ERigVMOpCode::Invalid) 
 		);
 		
-		const uint64 ByteIndex = (uint64)ByteCode.AddZeroed(sizeof(OpType));
+		const int32 ByteIndex = ByteCode.AddZeroed(sizeof(OpType));
 		uint8* Pointer = &ByteCode[ByteIndex];
 		FMemory::Memcpy(Pointer, &InOp, sizeof(OpType));
 		InOp.ZeroPaddedMemoryIfNeeded(reinterpret_cast<OpType*>(Pointer));

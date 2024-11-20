@@ -11,29 +11,29 @@ namespace FRigVMFunction_MathTransformTest_Utils
 		return FMath::IsNearlyEqual(A, B, Tolerance);
 	}
 
-	bool IsNearlyEqual(const FVector& A, const FVector& B, float Tolerance = 0.001f)
+	bool IsNearlyEqual(const FVector& A, const FVector& B, double Tolerance = 0.001)
 	{
-		return IsNearlyEqual(A.X, B.X, Tolerance) &&
-			IsNearlyEqual(A.Y, B.Y, Tolerance) &&
-			IsNearlyEqual(A.Z, B.Z, Tolerance);
+		return FMath::IsNearlyEqual(A.X, B.X, Tolerance) &&
+			FMath::IsNearlyEqual(A.Y, B.Y, Tolerance) &&
+			FMath::IsNearlyEqual(A.Z, B.Z, Tolerance);
 	}
 
-	bool IsNearlyEqual(const FQuat& A, const FQuat& B, float Tolerance = 0.001f)
+	bool IsNearlyEqual(const FQuat& A, const FQuat& B, double Tolerance = 0.001)
 	{
-		return IsNearlyEqual(A.X, B.X, Tolerance) &&
-			IsNearlyEqual(A.Y, B.Y, Tolerance) &&
-			IsNearlyEqual(A.Z, B.Z, Tolerance) &&
-			IsNearlyEqual(A.W, B.W, Tolerance);
+		return FMath::IsNearlyEqual(A.X, B.X, Tolerance) &&
+			FMath::IsNearlyEqual(A.Y, B.Y, Tolerance) &&
+			FMath::IsNearlyEqual(A.Z, B.Z, Tolerance) &&
+			FMath::IsNearlyEqual(A.W, B.W, Tolerance);
 	}
 
-	bool IsNearlyEqual(const FRotator& A, const FRotator& B, float Tolerance = 0.001f)
+	bool IsNearlyEqual(const FRotator& A, const FRotator& B, double Tolerance = 0.001)
 	{
-		return IsNearlyEqual(A.Yaw, B.Yaw, Tolerance) &&
-			IsNearlyEqual(A.Roll, B.Roll, Tolerance) &&
-			IsNearlyEqual(A.Pitch, B.Pitch, Tolerance);
+		return FMath::IsNearlyEqual(A.Yaw, B.Yaw, Tolerance) &&
+			FMath::IsNearlyEqual(A.Roll, B.Roll, Tolerance) &&
+			FMath::IsNearlyEqual(A.Pitch, B.Pitch, Tolerance);
 	}
 
-	bool IsNearlyEqual(const FQuat& A, const FVector& B, float Tolerance = 0.001f)
+	bool IsNearlyEqual(const FQuat& A, const FVector& B, double Tolerance = 0.001)
 	{
 		FVector Euler = A.Euler();
 		return IsNearlyEqual(Euler, B, Tolerance);

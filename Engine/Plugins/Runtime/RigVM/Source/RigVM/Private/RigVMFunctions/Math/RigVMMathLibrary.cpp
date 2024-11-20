@@ -84,7 +84,7 @@ float FRigVMMathLibrary::AngleBetween(const FVector& A, const FVector& B)
 		return 0.f;
 	}
 
-	return FMath::Acos(FVector::DotProduct(A, B) / (A.Size() * B.Size()));
+	return static_cast<float>(FMath::Acos(FVector::DotProduct(A, B) / (A.Size() * B.Size())));
 }
 
 float FRigVMMathLibrary::EaseFloat(float Value, ERigVMAnimEasingType Type)
@@ -386,7 +386,7 @@ FVector FRigVMMathLibrary::ClampSpatially(const FVector& Value, EAxis::Type Axis
 				}
 			}
 
-			const float DotOnNormal = Normal.Dot(Local);
+			const double DotOnNormal = Normal.Dot(Local);
 
 			// if we are on the cylinder part of the collision, fall through 
 			if(FMath::Abs(DotOnNormal) < HalfCylinderLength)
@@ -507,8 +507,8 @@ FVector FRigVMMathLibrary::GetEquivalentEulerAngle(const FVector& InEulerAngle, 
 FVector& FRigVMMathLibrary::ChooseBetterEulerAngleForAxisFilter(const FVector& Base, FVector& A, FVector& B)
 {
 	// simply compare the sum of difference should be enough
-	float Diff1 = (A - Base).GetAbs().Dot(FVector::OneVector);
-	float Diff2 = (B - Base).GetAbs().Dot(FVector::OneVector);
+	const double Diff1 = (A - Base).GetAbs().Dot(FVector::OneVector);
+	const double Diff2 = (B - Base).GetAbs().Dot(FVector::OneVector);
 
 	return Diff1 < Diff2 ? A : B;
 }

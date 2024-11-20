@@ -1291,7 +1291,7 @@ void URigVM::RebuildByteCodeOnLoad()
 }
 
 #if WITH_EDITOR
-bool URigVM::ShouldHaltAtInstruction(FRigVMExtendedExecuteContext& Context, const FName& InEventName, const uint16 InstructionIndex)
+bool URigVM::ShouldHaltAtInstruction(FRigVMExtendedExecuteContext& Context, const FName& InEventName, const int32 InstructionIndex)
 {
 	FRigVMDebugInfo* RigVMDebugInfo = Context.GetRigVMDebugInfo();
 
@@ -1465,8 +1465,8 @@ bool URigVM::ShouldHaltAtInstruction(FRigVMExtendedExecuteContext& Context, cons
 
 				// Create new temporary breakpoint
 				const FRigVMBreakpoint& NewBreakpoint = RigVMDebugInfo->AddBreakpoint(ContextPublicData.InstructionIndex, NewBreakpointNode, 0, true);
-				RigVMDebugInfo->SetBreakpointHits(NewBreakpoint, GetInstructionVisitedCount(Context, ContextPublicData.InstructionIndex));
-				RigVMDebugInfo->SetBreakpointActivationOnHit(NewBreakpoint, GetInstructionVisitedCount(Context, ContextPublicData.InstructionIndex));
+				RigVMDebugInfo->SetBreakpointHits(NewBreakpoint, static_cast<uint16>(GetInstructionVisitedCount(Context, ContextPublicData.InstructionIndex)));
+				RigVMDebugInfo->SetBreakpointActivationOnHit(NewBreakpoint, static_cast<uint16>(GetInstructionVisitedCount(Context, ContextPublicData.InstructionIndex)));
 				RigVMDebugInfo->SetCurrentBreakpointAction(ERigVMBreakpointAction::None);
 
 				RigVMDebugInfo->SetHaltedAtBreakpoint(NewBreakpoint);
@@ -1718,7 +1718,7 @@ ERigVMExecuteResult URigVM::ExecuteInstructions(FRigVMExtendedExecuteContext& Co
 	check(!Context.CurrentVMMemory.IsEmpty());
 
 	FRigVMExecuteContext& ContextPublicData = Context.GetPublicData<>();
-	TGuardValue<uint16> InstructionIndexGuard(ContextPublicData.InstructionIndex, (uint16)InFirstInstruction);
+	TGuardValue<int32> InstructionIndexGuard(ContextPublicData.InstructionIndex, InFirstInstruction);
 #if WITH_EDITOR
 	FInstructionBracketGuard InstructionBracket(Context, InFirstInstruction, InLastInstruction);
 	if(!InstructionBracket.ErrorMessage.IsEmpty())
@@ -2308,7 +2308,7 @@ ERigVMExecuteResult URigVM::ExecuteBranch(FRigVMExtendedExecuteContext& Context,
 	TGuardValue<bool> bCurrentlyRunningRootEntryGuard(Context.bCurrentlyRunningRootEntry, Context.bCurrentlyRunningRootEntry);
 	TGuardValue<FName> EventNameGuard(PublicContext.EventName, PublicContext.EventName);
 	TGuardValue<FName> FunctionNameGuard(PublicContext.FunctionName, PublicContext.FunctionName);
-	TGuardValue<uint16> InstructionIndexGuard(PublicContext.InstructionIndex, PublicContext.InstructionIndex);
+	TGuardValue<int32> InstructionIndexGuard(PublicContext.InstructionIndex, PublicContext.InstructionIndex);
 	TGuardValue<double> DeltaTimeGuard(PublicContext.DeltaTime, PublicContext.DeltaTime);
 	TGuardValue<double> AbsoluteTimeGuard(PublicContext.AbsoluteTime, PublicContext.AbsoluteTime);
 	TGuardValue<double> FramesPerSecondGuard(PublicContext.FramesPerSecond, PublicContext.FramesPerSecond);

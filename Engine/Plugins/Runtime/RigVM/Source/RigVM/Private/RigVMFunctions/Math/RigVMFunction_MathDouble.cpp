@@ -105,29 +105,29 @@ FRigVMFunction_MathDoubleAbs_Execute()
 FRigVMFunction_MathDoubleFloor_Execute()
 {
 	Result = FMath::FloorToDouble(Value);
-	Int = (int32)Result;
+	Int = static_cast<int32>(Result);
 }
 
 FRigVMFunction_MathDoubleCeil_Execute()
 {
 	Result = FMath::CeilToDouble(Value);
-	Int = (int32)Result;
+	Int = static_cast<int32>(Result);
 }
 
 FRigVMFunction_MathDoubleRound_Execute()
 {
 	Result = FMath::RoundToDouble(Value);
-	Int = (int32)Result;
+	Int = static_cast<int32>(Result);
 }
 
 FRigVMFunction_MathDoubleToInt_Execute()
 {
-	Result = FMath::FloorToInt(Value);
+	Result = static_cast<int32>(FMath::FloorToInt(Value));
 }
 
 FRigVMFunction_MathDoubleToFloat_Execute()
 {
-	Result = (float)Value;
+	Result = static_cast<float>(Value);
 }
 
 FRigVMFunction_MathDoubleSign_Execute()

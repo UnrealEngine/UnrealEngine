@@ -79,35 +79,35 @@ FRigVMFunction_TimeOffsetFloat_Execute()
 		Result = FMath::Lerp<float>(A, B, T);
 	}
 
-	if (ExecuteContext.GetDeltaTime() > SMALL_NUMBER)
+	if (ExecuteContext.GetDeltaTime() > UE_SMALL_NUMBER)
 	{
 		if (UpperBound == 0)
 		{
 			LastInsertIndex = UpperBound;
 			Buffer[UpperBound] = Value;
-			DeltaTimes[UpperBound++] = ExecuteContext.GetDeltaTime();
+			DeltaTimes[UpperBound++] = ExecuteContext.GetDeltaTime<float>();
 		}
 		else
 		{
-			float SecondsPerEntry = TimeRange / float(MaxSize - 1);
-			if (DeltaTimes[LastInsertIndex] > SecondsPerEntry - ExecuteContext.GetDeltaTime() * 0.5f)
+			const float SecondsPerEntry = TimeRange / static_cast<float>(MaxSize - 1);
+			if (DeltaTimes[LastInsertIndex] > (SecondsPerEntry - ExecuteContext.GetDeltaTime<float>() * 0.5f))
 			{
 				if (UpperBound < MaxSize)
 				{
 					LastInsertIndex = UpperBound;
 					Buffer[UpperBound] = Value;
-					DeltaTimes[UpperBound++] = ExecuteContext.GetDeltaTime();
+					DeltaTimes[UpperBound++] = ExecuteContext.GetDeltaTime<float>();
 				}
 				else
 				{
 					LastInsertIndex = (LastInsertIndex + 1) % UpperBound;
 					Buffer[LastInsertIndex] = Value;
-					DeltaTimes[LastInsertIndex] = ExecuteContext.GetDeltaTime();
+					DeltaTimes[LastInsertIndex] = ExecuteContext.GetDeltaTime<float>();
 				}
 			}
 			else
 			{
-				DeltaTimes[LastInsertIndex] += ExecuteContext.GetDeltaTime();
+				DeltaTimes[LastInsertIndex] += ExecuteContext.GetDeltaTime<float>();
 			}
 		}
 	}
@@ -187,35 +187,35 @@ FRigVMFunction_TimeOffsetVector_Execute()
 		Result = FMath::Lerp<FVector>(A, B, T);
 	}
 
-	if (ExecuteContext.GetDeltaTime() > SMALL_NUMBER)
+	if (ExecuteContext.GetDeltaTime() > UE_SMALL_NUMBER)
 	{
 		if (UpperBound == 0)
 		{
 			LastInsertIndex = UpperBound;
 			Buffer[UpperBound] = Value;
-			DeltaTimes[UpperBound++] = ExecuteContext.GetDeltaTime();
+			DeltaTimes[UpperBound++] = ExecuteContext.GetDeltaTime<float>();
 		}
 		else
 		{
-			float SecondsPerEntry = TimeRange / float(MaxSize - 1);
-			if (DeltaTimes[LastInsertIndex] > SecondsPerEntry - ExecuteContext.GetDeltaTime() * 0.5f)
+			const float SecondsPerEntry = TimeRange / static_cast<float>(MaxSize - 1);
+			if (DeltaTimes[LastInsertIndex] > (SecondsPerEntry - ExecuteContext.GetDeltaTime<float>() * 0.5f))
 			{
 				if (UpperBound < MaxSize)
 				{
 					LastInsertIndex = UpperBound;
 					Buffer[UpperBound] = Value;
-					DeltaTimes[UpperBound++] = ExecuteContext.GetDeltaTime();
+					DeltaTimes[UpperBound++] = ExecuteContext.GetDeltaTime<float>();
 				}
 				else
 				{
 					LastInsertIndex = (LastInsertIndex + 1) % UpperBound;
 					Buffer[LastInsertIndex] = Value;
-					DeltaTimes[LastInsertIndex] = ExecuteContext.GetDeltaTime();
+					DeltaTimes[LastInsertIndex] = ExecuteContext.GetDeltaTime<float>();
 				}
 			}
 			else
 			{
-				DeltaTimes[LastInsertIndex] += ExecuteContext.GetDeltaTime();
+				DeltaTimes[LastInsertIndex] += ExecuteContext.GetDeltaTime<float>();
 			}
 		}
 	}
@@ -297,35 +297,35 @@ FRigVMFunction_TimeOffsetTransform_Execute()
 		Result.SetScale3D(FMath::Lerp<FVector>(A.GetScale3D(), B.GetScale3D(), T));
 	}
 
-	if (ExecuteContext.GetDeltaTime() > SMALL_NUMBER)
+	if (ExecuteContext.GetDeltaTime() > UE_SMALL_NUMBER)
 	{
 		if (UpperBound == 0)
 		{
 			LastInsertIndex = UpperBound;
 			Buffer[UpperBound] = Value;
-			DeltaTimes[UpperBound++] = ExecuteContext.GetDeltaTime();
+			DeltaTimes[UpperBound++] = ExecuteContext.GetDeltaTime<float>();
 		}
 		else
 		{
-			float SecondsPerEntry = TimeRange / float(MaxSize - 1);
-			if (DeltaTimes[LastInsertIndex] > SecondsPerEntry - ExecuteContext.GetDeltaTime() * 0.5f)
+			const float SecondsPerEntry = TimeRange / static_cast<float>(MaxSize - 1);
+			if (DeltaTimes[LastInsertIndex] > SecondsPerEntry - ExecuteContext.GetDeltaTime<float>() * 0.5f)
 			{
 				if (UpperBound < MaxSize)
 				{
 					LastInsertIndex = UpperBound;
 					Buffer[UpperBound] = Value;
-					DeltaTimes[UpperBound++] = ExecuteContext.GetDeltaTime();
+					DeltaTimes[UpperBound++] = ExecuteContext.GetDeltaTime<float>();
 				}
 				else
 				{
 					LastInsertIndex = (LastInsertIndex + 1) % UpperBound;
 					Buffer[LastInsertIndex] = Value;
-					DeltaTimes[LastInsertIndex] = ExecuteContext.GetDeltaTime();
+					DeltaTimes[LastInsertIndex] = ExecuteContext.GetDeltaTime<float>();
 				}
 			}
 			else
 			{
-				DeltaTimes[LastInsertIndex] += ExecuteContext.GetDeltaTime();
+				DeltaTimes[LastInsertIndex] += ExecuteContext.GetDeltaTime<float>();
 			}
 		}
 	}

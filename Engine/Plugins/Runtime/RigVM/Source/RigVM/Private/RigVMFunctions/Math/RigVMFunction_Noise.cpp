@@ -9,14 +9,14 @@ FRigVMFunction_NoiseFloat_Execute()
 
 	const float Noise = FMath::PerlinNoise1D(Value * Frequency + Time) + 0.5f;
 	Result = FMath::Lerp<float>(Minimum, Maximum, Noise);
-	Time = Time + Speed * ExecuteContext.GetDeltaTime();
+	Time = Time + Speed * ExecuteContext.GetDeltaTime<float>();
 }
 
 FRigVMFunction_NoiseDouble_Execute()
 {
-	const double Noise = double(FMath::PerlinNoise1D(Value * Frequency + Time)) + 0.5;
+	const double Noise = FMath::PerlinNoise1D(static_cast<float>(Value * Frequency + Time)) + 0.5;
 	Result = FMath::Lerp<double>(Minimum, Maximum, Noise);
-	Time = Time + Speed * ExecuteContext.GetDeltaTime();
+	Time = Time + Speed * ExecuteContext.GetDeltaTime<double>();
 }
 
 FRigVMFunction_NoiseVector_Execute()
@@ -40,12 +40,12 @@ FRigVMStructUpgradeInfo FRigVMFunction_NoiseVector::GetUpgradeInfo() const
 
 FRigVMFunction_NoiseVector2_Execute()
 {
-	const double NoiseX = double(FMath::PerlinNoise1D(Value.X * Frequency.X + Time.X)) + 0.5;
-	const double NoiseY = double(FMath::PerlinNoise1D(Value.Y * Frequency.Y + Time.Y)) + 0.5;
-	const double NoiseZ = double(FMath::PerlinNoise1D(Value.Z * Frequency.Z + Time.Z)) + 0.5;
+	const double NoiseX = FMath::PerlinNoise1D(static_cast<float>(Value.X * Frequency.X + Time.X)) + 0.5;
+	const double NoiseY = FMath::PerlinNoise1D(static_cast<float>(Value.Y * Frequency.Y + Time.Y)) + 0.5;
+	const double NoiseZ = FMath::PerlinNoise1D(static_cast<float>(Value.Z * Frequency.Z + Time.Z)) + 0.5;
 	Result.X = FMath::Lerp<double>(Minimum, Maximum, NoiseX);
 	Result.Y = FMath::Lerp<double>(Minimum, Maximum, NoiseY);
 	Result.Z = FMath::Lerp<double>(Minimum, Maximum, NoiseZ);
-	Time = Time + Speed * ExecuteContext.GetDeltaTime();
+	Time = Time + Speed * ExecuteContext.GetDeltaTime<float>();
 }
 

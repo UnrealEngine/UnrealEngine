@@ -319,7 +319,7 @@ struct FRigVMExecuteContext
 		Log(InLogSettings, FString::Printf(Fmt, Args...));
 	}
 
-	uint16 GetInstructionIndex() const { return InstructionIndex; }
+	int32 GetInstructionIndex() const { return InstructionIndex; }
 
 	uint32 GetNumExecutions() const { return NumExecutions; }
 
@@ -328,13 +328,16 @@ struct FRigVMExecuteContext
 	FName GetEventName() const { return EventName; }
 	void SetEventName(const FName& InName) { EventName = InName; }
 
-	double GetDeltaTime() const { return DeltaTime; }
+	template<typename T = double> requires std::is_floating_point_v<T>
+	T GetDeltaTime() const { return static_cast<T>(DeltaTime); }
 	void SetDeltaTime(double InDeltaTime) { DeltaTime = InDeltaTime; }
 
-	double GetAbsoluteTime() const { return AbsoluteTime; } 
+	template<typename T = double> requires std::is_floating_point_v<T>
+	T GetAbsoluteTime() const { return static_cast<T>(AbsoluteTime); } 
 	void SetAbsoluteTime(double InAbsoluteTime) { AbsoluteTime = InAbsoluteTime; }
 
-	double GetFramesPerSecond() const { return FramesPerSecond; } 
+	template<typename T = double> requires std::is_floating_point_v<T>
+	T GetFramesPerSecond() const { return static_cast<T>(FramesPerSecond); } 
 	void SetFramesPerSecond(double InFramesPerSecond) { FramesPerSecond = InFramesPerSecond; }
 
 #if WITH_EDITOR
@@ -492,7 +495,7 @@ protected:
 	
 	FName FunctionName;
 	
-	uint16 InstructionIndex;
+	int32 InstructionIndex;
 
 	uint32 NumExecutions;
 
@@ -677,6 +680,7 @@ struct RIGVM_API FRigVMExtendedExecuteContext
 		Slices.Last().SetOffset(SliceOffsets[GetPublicData<>().InstructionIndex]);
 	}
 
+
 	void EndSlice()
 	{
 		ensure(Slices.Num() > 1);
@@ -691,7 +695,7 @@ struct RIGVM_API FRigVMExtendedExecuteContext
 		{
 			if(SliceOffsets.IsValidIndex(PoppedSlice.GetInstructionIndex()))
 			{
-				SliceOffsets[PoppedSlice.GetInstructionIndex()] += PoppedSlice.Num();
+				SliceOffsets[PoppedSlice.GetInstructionIndex()] += static_cast<uint16>(PoppedSlice.Num());
 			}
 		}
 	}

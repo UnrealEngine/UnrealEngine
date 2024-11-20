@@ -6,7 +6,7 @@
 
 FRigVMFunction_GetDeltaTime_Execute()
 {
-	Result = ExecuteContext.GetDeltaTime();
+	Result = ExecuteContext.GetDeltaTime<float>();
 }
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -14,7 +14,7 @@ FRigVMFunction_GetDeltaTime_Execute()
 
 IMPLEMENT_RIGVMSTRUCT_AUTOMATION_TEST(FRigVMFunction_GetDeltaTime)
 {
-	ExecuteContext.SetDeltaTime(0.2f);
+	ExecuteContext.SetDeltaTime(0.2);
 	Execute();
 	AddErrorIfFalse(FMath::IsNearlyEqual(Unit.Result, 0.2f), TEXT("unexpected delta time"));
 	return true;

@@ -40,7 +40,7 @@ struct RIGVM_API FRigVMBreakpoint
 		Guid.Invalidate();
 	}
 	
-	FRigVMBreakpoint(const uint16 InInstructionIndex, TWeakObjectPtr<UObject> InNode, const uint16 InDepth)
+	FRigVMBreakpoint(const int32 InInstructionIndex, TWeakObjectPtr<UObject> InNode, const uint16 InDepth)
 	: bIsActive(true)
 	, Guid(FGuid::NewGuid())
 	, InstructionIndex(InInstructionIndex)
@@ -76,7 +76,7 @@ struct RIGVM_API FRigVMBreakpoint
 	FGuid Guid;
 	
 	// Instruction where this breakpoint is set
-	uint16 InstructionIndex;
+	int32 InstructionIndex;
 
 	// Node related to the breakpoint
 	TWeakObjectPtr<UObject> Subject; 
@@ -125,11 +125,11 @@ struct RIGVM_API FRigVMDebugInfo
 		return GetBreakpoints().IsEmpty() && !TemporaryBreakpoint.IsValid();
 	}
 
-	const FRigVMBreakpoint& FindBreakpoint(const uint16 InInstructionIndex, const UObject* InSubject) const;
-	TArray<FRigVMBreakpoint> FindBreakpointsAtInstruction(const uint16 InInstructionIndex) const;
+	const FRigVMBreakpoint& FindBreakpoint(const int32 InInstructionIndex, const UObject* InSubject) const;
+	TArray<FRigVMBreakpoint> FindBreakpointsAtInstruction(const int32 InInstructionIndex) const;
 	const FRigVMBreakpoint& FindBreakpoint(const FGuid& InGuid) const;
 	
-	const FRigVMBreakpoint& AddBreakpoint(const uint16 InstructionIndex, TWeakObjectPtr<UObject> InNode, const uint16 InDepth, const bool bIsTemporary = false);
+	const FRigVMBreakpoint& AddBreakpoint(const int32 InstructionIndex, TWeakObjectPtr<UObject> InNode, const uint16 InDepth, const bool bIsTemporary = false);
 
 	bool RemoveBreakpoint(const FRigVMBreakpoint& Breakpoint);
 

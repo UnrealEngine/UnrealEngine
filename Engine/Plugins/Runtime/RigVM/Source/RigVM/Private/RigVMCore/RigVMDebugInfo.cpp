@@ -20,7 +20,7 @@ void FRigVMDebugInfo::StartExecution()
 	CurrentActiveBreakpointCallstack.Empty();
 }
 
-const FRigVMBreakpoint& FRigVMDebugInfo::FindBreakpoint(const uint16 InInstructionIndex, const UObject* InSubject) const
+const FRigVMBreakpoint& FRigVMDebugInfo::FindBreakpoint(const int32 InInstructionIndex, const UObject* InSubject) const
 {
 	TArray<FRigVMBreakpoint> BreakpointAtInstruction = FindBreakpointsAtInstruction(InInstructionIndex);
 	for (const FRigVMBreakpoint& BP : BreakpointAtInstruction)
@@ -35,7 +35,7 @@ const FRigVMBreakpoint& FRigVMDebugInfo::FindBreakpoint(const uint16 InInstructi
 	return EmptyBreakpoint;
 }
 
-TArray<FRigVMBreakpoint> FRigVMDebugInfo::FindBreakpointsAtInstruction(const uint16 InInstructionIndex) const
+TArray<FRigVMBreakpoint> FRigVMDebugInfo::FindBreakpointsAtInstruction(const int32 InInstructionIndex) const
 {
 	TArray<FRigVMBreakpoint> Result;
 	for (const FRigVMBreakpoint& BP : Breakpoints)
@@ -79,7 +79,7 @@ const FRigVMBreakpoint& FRigVMDebugInfo::FindBreakpoint(const FGuid& InGuid) con
 	return EmptyBreakpoint;
 }
 
-const FRigVMBreakpoint& FRigVMDebugInfo::AddBreakpoint(const uint16 InstructionIndex, TWeakObjectPtr<UObject> InNode, const uint16 InDepth,
+const FRigVMBreakpoint& FRigVMDebugInfo::AddBreakpoint(const int32 InstructionIndex, TWeakObjectPtr<UObject> InNode, const uint16 InDepth,
                                                             const bool bIsTemporary)
 {
 	static const FRigVMBreakpoint EmptyBreakpoint;

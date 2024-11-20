@@ -248,7 +248,7 @@ FRigVMRegisterOffset::FRigVMRegisterOffset(UScriptStruct* InScriptStruct, const 
 			else
 			{
 				Offset.CPPType = *Property->GetCPPType();
-				Offset.ElementSize = Property->GetElementSize();
+				Offset.ElementSize = static_cast<uint16>(Property->GetElementSize());
 
 				if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Property))
 				{
@@ -256,7 +256,7 @@ FRigVMRegisterOffset::FRigVMRegisterOffset(UScriptStruct* InScriptStruct, const 
 					Property = ArrayProperty->Inner;
 
 					Offset.CPPType = *ArrayProperty->Inner->GetCPPType();
-					Offset.ElementSize = ArrayProperty->Inner->GetElementSize();
+					Offset.ElementSize = static_cast<uint16>(ArrayProperty->Inner->GetElementSize());
 				}
 
 				if (FStructProperty* StructProperty = CastField<FStructProperty>(Property))
@@ -314,7 +314,7 @@ FRigVMRegisterOffset::FRigVMRegisterOffset(UScriptStruct* InScriptStruct, const 
 			else
 			{
 				Offset.CPPType = *InArrayProperty->Inner->GetCPPType();
-				Offset.ElementSize = InArrayProperty->Inner->GetElementSize();
+				Offset.ElementSize = static_cast<uint16>(InArrayProperty->Inner->GetElementSize());
 
 				if (FArrayProperty* ArrayProperty = CastField<FArrayProperty>(InArrayProperty->Inner))
 				{
@@ -521,13 +521,13 @@ FRigVMMemoryContainer& FRigVMMemoryContainer::operator= (const FRigVMMemoryConta
 		const FRigVMRegister& Register = Registers[Index];
 		if (Register.IsNestedDynamic())
 		{
-			FMemory::Memzero(&Data[Register.GetWorkByteIndex()], sizeof(FRigVMNestedByteArray));
-			*(FRigVMNestedByteArray*)&Data[Register.GetWorkByteIndex()] = FRigVMNestedByteArray();
+			FMemory::Memzero(&Data[static_cast<int32>(Register.GetWorkByteIndex())], sizeof(FRigVMNestedByteArray));
+			*(FRigVMNestedByteArray*)&Data[static_cast<int32>(Register.GetWorkByteIndex())] = FRigVMNestedByteArray();
 		}
 		else if(Register.IsDynamic())
 		{
-			FMemory::Memzero(&Data[Register.GetWorkByteIndex()], sizeof(FRigVMByteArray));
-			*(FRigVMByteArray*)&Data[Register.GetWorkByteIndex()] = FRigVMByteArray();
+			FMemory::Memzero(&Data[static_cast<int32>(Register.GetWorkByteIndex())], sizeof(FRigVMByteArray));
+			*(FRigVMByteArray*)&Data[static_cast<int32>(Register.GetWorkByteIndex())] = FRigVMByteArray();
 		}
 
 		Construct(Index);
@@ -636,10 +636,9 @@ void FRigVMMemoryContainer::Load(FArchive& Ar)
 		{
 			FRigVMRegister& Register = Registers[RegisterIndex];
 
-			UScriptStruct* ScriptStruct = GetScriptStruct(Register);
-			if (ScriptStruct)
+			if (UScriptStruct* ScriptStruct = GetScriptStruct(Register))
 			{
-				Register.ElementSize = ScriptStruct->GetStructureSize();
+				Register.ElementSize = static_cast<uint16>(ScriptStruct->GetStructureSize());
 			}
 			else if (Register.Type == ERigVMRegisterType::Name)
 			{
@@ -669,10 +668,9 @@ void FRigVMMemoryContainer::Load(FArchive& Ar)
 		{
 			FRigVMRegisterOffset& RegisterOffset = RegisterOffsets[RegisterOffsetIndex];
 
-			UScriptStruct* ScriptStruct = RegisterOffset.GetScriptStruct();
-			if (ScriptStruct)
+			if (UScriptStruct* ScriptStruct = RegisterOffset.GetScriptStruct())
 			{
-				RegisterOffset.SetElementSize(ScriptStruct->GetStructureSize());
+				RegisterOffset.SetElementSize(static_cast<uint16>(ScriptStruct->GetStructureSize()));
 			}
 			if (RegisterOffset.GetType() == ERigVMRegisterType::Name)
 			{
@@ -724,7 +722,7 @@ void FRigVMMemoryContainer::Load(FArchive& Ar)
 					if (!bEncounteredErrorDuringLoad)
 					{
 						ensure(View.Num() <= Register.GetAllocatedBytes());
-						FMemory::Memcpy(&Data[Register.GetWorkByteIndex()], View.GetData(), View.Num());
+						FMemory::Memcpy(&Data[static_cast<int32>(Register.GetWorkByteIndex())], View.GetData(), View.Num());
 					}
 					break;
 				}
@@ -736,7 +734,7 @@ void FRigVMMemoryContainer::Load(FArchive& Ar)
 					if (!bEncounteredErrorDuringLoad)
 					{
 						ensure(View.Num() == Register.GetTotalElementCount());
-						RigVMCopy<FName>(&Data[Register.GetWorkByteIndex()], View.GetData(), View.Num());
+						RigVMCopy<FName>(&Data[static_cast<int32>(Register.GetWorkByteIndex())], View.GetData(), View.Num());
 					}
 					break;
 				}
@@ -748,7 +746,7 @@ void FRigVMMemoryContainer::Load(FArchive& Ar)
 					if (!bEncounteredErrorDuringLoad)
 					{
 						ensure(View.Num() == Register.GetTotalElementCount());
-						RigVMCopy<FString>(&Data[Register.GetWorkByteIndex()], View.GetData(), View.Num());
+						RigVMCopy<FString>(&Data[static_cast<int32>(Register.GetWorkByteIndex())], View.GetData(), View.Num());
 					}
 					break;
 				}
@@ -761,7 +759,7 @@ void FRigVMMemoryContainer::Load(FArchive& Ar)
 					{
 						ensure(View.Num() == Register.GetTotalElementCount());
 
-						uint8* DataPtr = &Data[Register.GetWorkByteIndex()];
+						uint8* DataPtr = &Data[static_cast<int32>(Register.GetWorkByteIndex())];
 						UScriptStruct* ScriptStruct = GetScriptStruct(Register);
 						if (ScriptStruct && !bEncounteredErrorDuringLoad)
 						{
@@ -786,14 +784,6 @@ void FRigVMMemoryContainer::Load(FArchive& Ar)
 		}
 		else if (!Register.IsNestedDynamic())
 		{
-
-			FRigVMByteArray* ArrayStorage = nullptr;
-
-			if (!bEncounteredErrorDuringLoad)
-			{
-				ArrayStorage = (FRigVMByteArray*)&Data[Register.GetWorkByteIndex()];
-			}
-			
 			// notice that all dynamic registers' memory is not really serialized
 			// serialize empty arrays here just to avoid having to increment serialization version
 			// the loaded data is not getting used at all, it will be recomputed at execution time
@@ -831,19 +821,13 @@ void FRigVMMemoryContainer::Load(FArchive& Ar)
 			FRigVMNestedByteArray* NestedArrayStorage = nullptr;
 			if (!bEncounteredErrorDuringLoad)
 			{
-				NestedArrayStorage = (FRigVMNestedByteArray*)&Data[Register.GetWorkByteIndex()];
+				NestedArrayStorage = (FRigVMNestedByteArray*)&Data[static_cast<int32>(Register.GetWorkByteIndex())];
 				NestedArrayStorage->Reset();
 				NestedArrayStorage->SetNumZeroed(Register.SliceCount);
 			}
 			
 			for (int32 SliceIndex = 0; SliceIndex < Register.SliceCount; SliceIndex++)
 			{
-				FRigVMByteArray* ArrayStorage = nullptr;
-				if (NestedArrayStorage)
-				{
-					ArrayStorage = &(*NestedArrayStorage)[SliceIndex];
-				}
-
 				// notice that all dynamic registers' memory is not really serialized
 				// serialize empty arrays here just to avoid having to increment serialization version
 				// the loaded data is not getting used at all, it will be recomputed at execution time
@@ -952,7 +936,7 @@ int32 FRigVMMemoryContainer::Allocate(const FName& InNewName, int32 InElementSiz
 	{
 		for (uint16 SliceIndex = 0; SliceIndex < NewRegister.SliceCount; SliceIndex++)
 		{
-			FMemory::Memcpy(&Data[NewRegister.GetWorkByteIndex(SliceIndex)], InDataPtr, NewRegister.GetNumBytesPerSlice());
+			FMemory::Memcpy(&Data[static_cast<int32>(NewRegister.GetWorkByteIndex(SliceIndex))], InDataPtr, NewRegister.GetNumBytesPerSlice());
 		}
 	}
 
@@ -986,7 +970,7 @@ bool FRigVMMemoryContainer::Construct(int32 InRegisterIndex, int32 InElementInde
 	int32 ElementCount = InElementIndex == INDEX_NONE ? Register.GetTotalElementCount() : 1;
 	int32 NumSlices = 1;
 
-	uint8* TopDataPtr = &Data[Register.GetWorkByteIndex()];
+	uint8* TopDataPtr = &Data[static_cast<int32>(Register.GetWorkByteIndex())];
 	if (Register.IsDynamic())
 	{
 		if (Register.IsNestedDynamic())
@@ -1100,7 +1084,7 @@ bool FRigVMMemoryContainer::Destroy(int32 InRegisterIndex, int32 InElementIndex,
 	int32 ElementCount = InElementIndex == INDEX_NONE ? Register.GetTotalElementCount() : 1;
 	int32 NumSlices = 1;
 
-	uint8* TopDataPtr = &Data[Register.GetWorkByteIndex()];
+	uint8* TopDataPtr = &Data[static_cast<int32>(Register.GetWorkByteIndex())];
 	if (Register.IsDynamic())
 	{
 		if (Register.IsNestedDynamic())
@@ -1213,7 +1197,7 @@ bool FRigVMMemoryContainer::Destroy(int32 InRegisterIndex, int32 InElementIndex,
 
 	if (Register.IsDynamic())
 	{
-		TopDataPtr = &Data[Register.GetWorkByteIndex()];
+		TopDataPtr = &Data[static_cast<int32>(Register.GetWorkByteIndex())];
 
 		if (Register.IsNestedDynamic())
 		{
@@ -1241,7 +1225,7 @@ int32 FRigVMMemoryContainer::GetOrAddRegisterOffset(int32 InRegisterIndex, const
 	ensure(Registers.IsValidIndex(InRegisterIndex));
 
 	UScriptStruct* ScriptStruct = GetScriptStruct(InRegisterIndex);
-	int32 ElementSize = (int32)Registers[InRegisterIndex].ElementSize;
+	int32 ElementSize = Registers[InRegisterIndex].ElementSize;
 	int32 InitialOffset = InArrayElement * ElementSize;
 	return GetOrAddRegisterOffset(InRegisterIndex, ScriptStruct, InSegmentPath, InitialOffset);
 }
@@ -1259,7 +1243,7 @@ int32 FRigVMMemoryContainer::GetOrAddRegisterOffset(int32 InRegisterIndex, UScri
 	if (InElementSize == 0)
 	{
 		ensure(Registers.IsValidIndex(InRegisterIndex)); 
-		InElementSize = (int32)Registers[InRegisterIndex].ElementSize;
+		InElementSize = Registers[InRegisterIndex].ElementSize;
 	}
 	
 	FName BaseCPPType = NAME_None;
@@ -1267,14 +1251,14 @@ int32 FRigVMMemoryContainer::GetOrAddRegisterOffset(int32 InRegisterIndex, UScri
 	{
 		if(InElementSize == 0)
 		{
-			InElementSize = (int32)Registers[InRegisterIndex].ElementSize;
+			InElementSize = Registers[InRegisterIndex].ElementSize;
 		}
 #if WITH_EDITORONLY_DATA
 		BaseCPPType = Registers[InRegisterIndex].BaseCPPType;
 #endif
 	}
 
-	FRigVMRegisterOffset Offset(InScriptStruct, InSegmentPath, InInitialOffset, InElementSize, BaseCPPType);
+	FRigVMRegisterOffset Offset(InScriptStruct, InSegmentPath, InInitialOffset, static_cast<uint16>(InElementSize), BaseCPPType);
 	int32 ExistingIndex = RegisterOffsets.Find(Offset);
 	if (ExistingIndex == INDEX_NONE)
 	{
@@ -1315,32 +1299,29 @@ void FRigVMMemoryContainer::UpdateRegisters()
 				continue;
 			}
 
-			ensure(Data.IsValidIndex(Register.GetWorkByteIndex()));
-
-
-			if (ensure(Data.IsValidIndex(Register.GetWorkByteIndex())))
+			if (ensure(Data.IsValidIndex(static_cast<int32>(Register.GetWorkByteIndex()))))
 			{
-				uint8* Pointer = (uint8*)(&(Data[Register.GetWorkByteIndex()]));
+				uint8* Pointer = (&(Data[static_cast<int32>(Register.GetWorkByteIndex())]));
 			
 				if (Register.AlignmentBytes > 0)
 				{
 					if (!IsAligned(Pointer, Alignment))
 					{
-						Data.RemoveAt(Register.GetFirstAllocatedByte(), Register.AlignmentBytes);
+						Data.RemoveAt(static_cast<int32>(Register.GetFirstAllocatedByte()), Register.AlignmentBytes);
 						AlignmentShift -= Register.AlignmentBytes;
 						Register.ByteIndex -= Register.AlignmentBytes;
 						Register.AlignmentBytes = 0;
-						Pointer = (uint8*)(&(Data[Register.GetWorkByteIndex()]));
+						Pointer = (&(Data[static_cast<int32>(Register.GetWorkByteIndex())]));
 					}
 				}
 
 				while (!IsAligned(Pointer, Alignment))
 				{
-					Data.InsertZeroed(Register.GetFirstAllocatedByte(), 1);
+					Data.InsertZeroed(static_cast<int32>(Register.GetFirstAllocatedByte()), 1);
 					Register.AlignmentBytes++;
 					Register.ByteIndex++;
 					AlignmentShift++;
-					Pointer = (uint8*)(&(Data[Register.GetWorkByteIndex()]));
+					Pointer = (&(Data[static_cast<int32>(Register.GetWorkByteIndex())]));
 				}
 			}
 		}

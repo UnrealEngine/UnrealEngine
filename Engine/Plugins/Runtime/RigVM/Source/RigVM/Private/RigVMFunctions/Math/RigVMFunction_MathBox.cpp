@@ -101,10 +101,10 @@ FRigVMFunction_MathBoxGetDistance_Execute()
 		return;
 	}
 
-	Distance = Box.ComputeSquaredDistanceToPoint(Position);
+	Distance = static_cast<float>(Box.ComputeSquaredDistanceToPoint(Position));
 	if(!Square && Distance >= 0)
 	{
-		Distance = sqrt(Distance);
+		Distance = FMath::Sqrt(Distance);
 	}
 	Valid = true;
 }
@@ -126,5 +126,5 @@ FRigVMFunction_MathBoxGetVolume_Execute()
 		Volume = 0.f;
 		return;
 	}
-	Volume = Box.GetVolume();
+	Volume = static_cast<float>(Box.GetVolume());
 }

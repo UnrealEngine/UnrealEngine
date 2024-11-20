@@ -91,7 +91,7 @@ FRigVMFunction_MathBoolToggled_Execute()
 
 FRigVMFunction_MathBoolFlipFlop_Execute()
 {
-	TimeLeft = TimeLeft - ExecuteContext.GetDeltaTime();
+	TimeLeft = TimeLeft - ExecuteContext.GetDeltaTime<float>();
 	if (TimeLeft <= 0.f)
 	{
 		LastValue = !LastValue;
@@ -110,7 +110,7 @@ FRigVMFunction_MathBoolOnce_Execute()
 
 	Result = LastValue;
 
-	TimeLeft -= ExecuteContext.GetDeltaTime();
+	TimeLeft -= ExecuteContext.GetDeltaTime<float>();
 	if(TimeLeft <= 0.f)
 	{
 		LastValue = false;

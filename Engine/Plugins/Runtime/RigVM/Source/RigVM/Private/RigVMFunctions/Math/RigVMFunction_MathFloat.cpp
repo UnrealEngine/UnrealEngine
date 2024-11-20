@@ -327,7 +327,7 @@ FRigVMFunction_MathFloatArrayAverage_Execute()
 		{
 			Average += Value;
 		}
-		Average = Average / Array.Num();
+		Average = Average / static_cast<float>(Array.Num());
 	}
 	else
 	{

@@ -884,7 +884,7 @@ public:
 		//}
 
 		Statistics.ByteCode = ByteCodePtr->GetStatistics();
-		Statistics.BytesForCaching = FirstHandleForInstruction.GetAllocatedSize(); // +Context.CachedMemoryHandles.GetAllocatedSize(); // Requires context, but fn deprecated already
+		Statistics.BytesForCaching = static_cast<int32>(FirstHandleForInstruction.GetAllocatedSize()); // +Context.CachedMemoryHandles.GetAllocatedSize(); // Requires context, but fn deprecated already
 		Statistics.BytesForCDO =
 			Statistics.LiteralMemory.TotalBytes +
 			Statistics.WorkMemory.TotalBytes +
@@ -1026,7 +1026,7 @@ public:
 private:
 
 #if WITH_EDITOR
-	bool ShouldHaltAtInstruction(FRigVMExtendedExecuteContext& Context, const FName& InEventName, const uint16 InstructionIndex);
+	bool ShouldHaltAtInstruction(FRigVMExtendedExecuteContext& Context, const FName& InEventName, const int32 InstructionIndex);
 #endif
 
 	UPROPERTY()

@@ -7,6 +7,8 @@ public class RigVM : ModuleRules
 {
     public RigVM(ReadOnlyTargetRules Target) : base(Target)
     {
+	    CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
+
         PrivateIncludePaths.Add(Path.Combine(EngineDirectory,"Source/ThirdParty/AHEasing/AHEasing-1.3.2"));
 
         PublicDependencyModuleNames.AddRange(

@@ -74,7 +74,7 @@ struct FRigVMFunction_MathRBFQuatWeightFunctor
 
 	float operator()(const FQuat &A, const FQuat &B) const
 	{
-		float Distance = 0.0f;
+		double Distance = 0.0;
 		switch (DistanceType)
 		{
 		case ERBFQuatDistanceType::Euclidean:
@@ -91,7 +91,7 @@ struct FRigVMFunction_MathRBFQuatWeightFunctor
 			break;
 		}
 
-		return SmoothingKernel(Distance);
+		return SmoothingKernel(static_cast<float>(Distance));
 	}
 
 	ERBFQuatDistanceType DistanceType;
@@ -112,7 +112,7 @@ struct FRigVMFunction_MathRBFVectorWeightFunctor
 
 	float operator()(const FVector &A, const FVector &B) const
 	{
-		float Distance = 0.0f;
+		double Distance = 0.0;
 		switch (DistanceType)
 		{
 		case ERBFVectorDistanceType::Euclidean:
@@ -126,7 +126,7 @@ struct FRigVMFunction_MathRBFVectorWeightFunctor
 			break;
 		}
 
-		return SmoothingKernel(Distance);
+		return SmoothingKernel(static_cast<float>(Distance));
 	}
 
 	ERBFVectorDistanceType DistanceType;
@@ -138,7 +138,16 @@ static uint64 HashValue(float v)
 	// To ensure both -0 and +0 hash to the same value. Yes, that's a thing.
 	if (v == 0.0f)
 		return 0ULL;
-	return *(uint32*)&v;
+	const uint64 x = *reinterpret_cast<uint32*>(&v);
+	return (x << 32ull) | x;
+}
+
+static uint64 HashValue(double v)
+{
+	// To ensure both -0 and +0 hash to the same value. Yes, that's a thing.
+	if (v == 0.0f)
+		return 0ULL;
+	return *reinterpret_cast<uint64*>(&v);
 }
 
 static uint64 HashValues(std::initializer_list<uint64> Values, uint64 Seed)

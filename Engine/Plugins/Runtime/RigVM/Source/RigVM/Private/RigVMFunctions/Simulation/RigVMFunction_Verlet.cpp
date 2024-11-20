@@ -15,13 +15,13 @@ FRigVMFunction_VerletIntegrateVector_Execute()
 	}
 
 	Point.LinearDamping = Damp;
-	if (ExecuteContext.GetDeltaTime() > SMALL_NUMBER)
+	if (ExecuteContext.GetDeltaTime() > UE_SMALL_NUMBER)
 	{
-		float U = FMath::Clamp<float>(Blend * ExecuteContext.GetDeltaTime(), 0.f, 1.f);
+		float U = FMath::Clamp<float>(Blend * ExecuteContext.GetDeltaTime<float>(), 0.f, 1.f);
 		const FVector CombinedForce = (Target - Point.Position) * FMath::Max(Strength, 0.0001f) + Force * ExecuteContext.GetDeltaTime() * 60.f;
 		const FVector PreviousVelocity = Point.LinearVelocity;
-		Point = Point.IntegrateVerlet(CombinedForce, Blend, ExecuteContext.GetDeltaTime());
-		Acceleration = (Point.LinearVelocity - PreviousVelocity) / ExecuteContext.GetDeltaTime();
+		Point = Point.IntegrateVerlet(CombinedForce, Blend, ExecuteContext.GetDeltaTime<float>());
+		Acceleration = (Point.LinearVelocity - PreviousVelocity) / ExecuteContext.GetDeltaTime<float>();
 		Position = Point.Position;
 		Velocity = Point.LinearVelocity;
 	}

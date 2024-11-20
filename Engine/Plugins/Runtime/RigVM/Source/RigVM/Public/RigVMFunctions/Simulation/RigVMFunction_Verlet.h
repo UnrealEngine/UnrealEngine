@@ -19,7 +19,7 @@ struct RIGVM_API FRigVMFunction_VerletIntegrateVector : public FRigVMFunction_Si
 	{
 		Target = Force = Position = Velocity = Acceleration = FVector::ZeroVector;
 		Strength = 64.f;
-		Damp = 0.01;
+		Damp = 0.01f;
 		Blend = 5.f;
 		Point = FRigVMSimPoint();
 		bInitialized = false;

@@ -256,7 +256,7 @@ void FRigVMObjectArchiveReader::Serialize(void* V, int64 Length)
 	{
 		check(V);
 		check(Archive.Buffer.Num() >= Offset + Length);
-		FMemory::Memcpy( V, &(Archive.Buffer[Offset]), Length );
+		FMemory::Memcpy( V, &(Archive.Buffer[IntCastChecked<int32, int64>(Offset)]), Length );
 		Offset += Length;
 	}
 }
@@ -381,7 +381,7 @@ FArchive& FRigVMObjectArchiveReader::operator<<(FName& Value)
 	{
 		int64 OffsetOfString = -1;
 		*this << OffsetOfString;
-		check(Archive.Buffer.IsValidIndex(OffsetOfString));
+		check(Archive.Buffer.IsValidIndex(IntCastChecked<int32, int64>(OffsetOfString)));
 		
 		if(const FName* NamePtr = OffsetToName.Find(OffsetOfString))
 		{

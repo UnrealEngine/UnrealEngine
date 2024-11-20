@@ -20,7 +20,7 @@ FRigVMFunction_MathVectorFromFloat_Execute()
 
 FRigVMFunction_MathVectorFromDouble_Execute()
 {
-	Result = FVector((float)Value, (float)Value, (float)Value);
+	Result = FVector(Value, Value, Value);
 }
 
 FRigVMFunction_MathVectorAdd_Execute()
@@ -92,16 +92,16 @@ FRigVMFunction_MathVectorMod_Execute()
 
 FRigVMFunction_MathVectorMin_Execute()
 {
-	Result.X = FMath::Min<float>(A.X, B.X);
-	Result.Y = FMath::Min<float>(A.Y, B.Y);
-	Result.Z = FMath::Min<float>(A.Z, B.Z);
+	Result.X = FMath::Min<double>(A.X, B.X);
+	Result.Y = FMath::Min<double>(A.Y, B.Y);
+	Result.Z = FMath::Min<double>(A.Z, B.Z);
 }
 
 FRigVMFunction_MathVectorMax_Execute()
 {
-	Result.X = FMath::Max<float>(A.X, B.X);
-	Result.Y = FMath::Max<float>(A.Y, B.Y);
-	Result.Z = FMath::Max<float>(A.Z, B.Z);
+	Result.X = FMath::Max<double>(A.X, B.X);
+	Result.Y = FMath::Max<double>(A.Y, B.Y);
+	Result.Z = FMath::Max<double>(A.Z, B.Z);
 }
 
 FRigVMFunction_MathVectorNegate_Execute()
@@ -144,9 +144,9 @@ FRigVMFunction_MathVectorSign_Execute()
 
 FRigVMFunction_MathVectorClamp_Execute()
 {
-	Result.X = FMath::Clamp<float>(Value.X, Minimum.X, Maximum.X);
-	Result.Y = FMath::Clamp<float>(Value.Y, Minimum.Y, Maximum.Y);
-	Result.Z = FMath::Clamp<float>(Value.Z, Minimum.Z, Maximum.Z);
+	Result.X = FMath::Clamp<double>(Value.X, Minimum.X, Maximum.X);
+	Result.Y = FMath::Clamp<double>(Value.Y, Minimum.Y, Maximum.Y);
+	Result.Z = FMath::Clamp<double>(Value.Z, Minimum.Z, Maximum.Z);
 }
 
 FRigVMFunction_MathVectorLerp_Execute()
@@ -156,7 +156,7 @@ FRigVMFunction_MathVectorLerp_Execute()
 
 FRigVMFunction_MathVectorRemap_Execute()
 {
-	FVector Ratio(0.f, 0.f, 0.f);
+	FVector Ratio = FVector::ZeroVector;
 	if (FMath::IsNearlyEqual(SourceMinimum.X, SourceMaximum.X) || FMath::IsNearlyEqual(SourceMinimum.Y, SourceMaximum.Y) || FMath::IsNearlyEqual(SourceMinimum.Z, SourceMaximum.Z))
 	{
 		if (FMath::IsNearlyEqual(SourceMinimum.X, SourceMaximum.X))
@@ -178,9 +178,9 @@ FRigVMFunction_MathVectorRemap_Execute()
 	}
 	if (bClamp)
 	{
-		Ratio.X = FMath::Clamp<float>(Ratio.X, 0.f, 1.f);
-		Ratio.Y = FMath::Clamp<float>(Ratio.Y, 0.f, 1.f);
-		Ratio.Z = FMath::Clamp<float>(Ratio.Z, 0.f, 1.f);
+		Ratio.X = FMath::Clamp<double>(Ratio.X, 0, 1);
+		Ratio.Y = FMath::Clamp<double>(Ratio.Y, 0, 1);
+		Ratio.Z = FMath::Clamp<double>(Ratio.Z, 0, 1);
 	}
 	Result = FMath::Lerp<FVector>(TargetMinimum, TargetMaximum, Ratio);
 }
@@ -246,17 +246,17 @@ FRigVMFunction_MathVectorRad_Execute()
 
 FRigVMFunction_MathVectorLengthSquared_Execute()
 {
-	Result = Value.SizeSquared();
+	Result = static_cast<float>(Value.SizeSquared());
 }
 
 FRigVMFunction_MathVectorLength_Execute()
 {
-	Result = Value.Size();
+	Result = static_cast<float>(Value.Size());
 }
 
 FRigVMFunction_MathVectorDistance_Execute()
 {
-	Result = FVector::Distance(A, B);
+	Result = static_cast<float>(FVector::Distance(A, B));
 }
 
 FRigVMFunction_MathVectorCross_Execute()
@@ -266,7 +266,7 @@ FRigVMFunction_MathVectorCross_Execute()
 
 FRigVMFunction_MathVectorDot_Execute()
 {
-	Result = A | B;
+	Result = static_cast<float>(A | B);
 }
 
 FRigVMFunction_MathVectorUnit_Execute()
@@ -299,7 +299,7 @@ FRigVMFunction_MathVectorClampLength_Execute()
 		Result = FVector::ZeroVector;
 		return;
 	}
-	float Length = Value.Size();
+	float Length = static_cast<float>(Value.Size());
 	Result = Value * FMath::Clamp<float>(Length, MinimumLength, MaximumLength) / Length;
 }
 
@@ -329,7 +329,7 @@ FRigVMFunction_MathVectorAngle_Execute()
 		Result = 0.f;
 		return;
 	}
-	Result = FRigVMMathLibrary::FindQuatBetweenVectors(A, B).GetAngle();
+	Result = static_cast<float>(FRigVMMathLibrary::FindQuatBetweenVectors(A, B).GetAngle());
 }
 
 FRigVMFunction_MathVectorParallel_Execute()
@@ -424,7 +424,7 @@ void FRigVMFunction_DrawPlane(FRigVMDrawInterface* DrawInterface, EAxis::Type Ax
 	}
 
 	const FVector PointOnPlane = FVector::PointPlaneProject(Result, FPlane(CurrentSpace.GetTranslation(), Normal));
-	const float PlaneScale = FMath::Max<float>(10.f, FVector::Distance(CurrentSpace.GetTranslation(), PointOnPlane)) * 0.525f;
+	const double PlaneScale = FMath::Max<double>(10., FVector::Distance(CurrentSpace.GetTranslation(), PointOnPlane)) * 0.525;
 
 	FTransform PlaneRotation = FTransform::Identity;
 	PlaneRotation.SetRotation(FMatrix(A, Normal.Cross(A), Normal, FVector::ZeroVector).ToQuat());
@@ -704,7 +704,7 @@ FRigVMFunction_MathIntersectPlane_Execute()
 	FPlane Plane(PlanePoint, NormalizedPlaneNormal);
 
 	Result = FMath::RayPlaneIntersection(Start, Direction, Plane);
-	Distance = (Start - Result).Size();
+	Distance = static_cast<float>((Start - Result).Size());
 }
 
 FRigVMFunction_MathDistanceToPlane_Execute()
@@ -716,7 +716,7 @@ FRigVMFunction_MathDistanceToPlane_Execute()
 		FPlane Plane(PlanePoint, UnitVectorNormal);
 
 		ClosestPointOnPlane = FVector::PointPlaneProject(Point, Plane);
-		SignedDistance = FVector::PointPlaneDist(Point, PlanePoint, UnitVectorNormal);
+		SignedDistance = static_cast<float>(FVector::PointPlaneDist(Point, PlanePoint, UnitVectorNormal));
 	}
 	else
 	{

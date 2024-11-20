@@ -4,6 +4,8 @@
 #include "RigVMFunctions/RigVMDispatch_Core.h"
 #include "RigVMCore/RigVMStructTest.h"
 
+#include "limits"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigVMFunction_MathInt)
 
 FRigVMFunction_MathIntMake_Execute()
@@ -59,8 +61,39 @@ FRigVMFunction_MathIntMax_Execute()
 
 FRigVMFunction_MathIntPow_Execute()
 {
-	Result = FMath::Pow(static_cast<float>(A), static_cast<float>(B));
-}
+	if (B >= 0)
+	{
+		// A quick way to compute exponentiate an integer that doesn't require powf()
+		Result = 1;
+		int32 P = A;
+		uint32 N = static_cast<uint32>(B);
+		for (;;)
+		{
+			if (N & 1)
+			{
+				// If the lowest bit of n is set, multiply the current exponentiated value into the result.
+				Result = P * Result;
+			}
+			N >>= 1;
+			if (N == 0)
+			{
+				break;
+			}
+			P = P * P;
+		}
+	}
+	else if (FMath::Abs(A) > 1)
+	{
+		// Negative integer powers of values greater than 1 in magnitude will always be a fraction, round to zero.
+		Result = 0;
+	}
+	else
+	{
+		// Negative powers of 1 are always 1. Negative powers of 0 are inf.
+		Result = A == 0 ? std::numeric_limits<int32>::max() : 1;
+	}
+}	
+
 
 FRigVMFunction_MathIntNegate_Execute()
 {
@@ -74,12 +107,12 @@ FRigVMFunction_MathIntAbs_Execute()
 
 FRigVMFunction_MathIntToFloat_Execute()
 {
-	Result = (float)Value;
+	Result = static_cast<float>(Value);
 }
 
 FRigVMFunction_MathIntToDouble_Execute()
 {
-	Result = (double)Value;
+	Result = static_cast<double>(Value);
 }
 
 FRigVMFunction_MathIntSign_Execute()

@@ -19,7 +19,7 @@ FRigVMFunction_AlphaInterp_Execute()
 	ScaleBiasClamp.InterpSpeedIncreasing = InterpSpeedIncreasing;
 	ScaleBiasClamp.InterpSpeedDecreasing = InterpSpeedDecreasing;
 
-	Result = ScaleBiasClamp.ApplyTo(Value, ExecuteContext.GetDeltaTime());
+	Result = ScaleBiasClamp.ApplyTo(Value, ExecuteContext.GetDeltaTime<float>());
 }
 
 FString FRigVMFunction_AlphaInterp::ProcessPinLabelForInjection(const FString& InLabel) const
@@ -60,9 +60,9 @@ FRigVMFunction_AlphaInterpVector_Execute()
 	ScaleBiasClamp.InterpSpeedIncreasing = InterpSpeedIncreasing;
 	ScaleBiasClamp.InterpSpeedDecreasing = InterpSpeedDecreasing;
 
-	Result.X = ScaleBiasClamp.ApplyTo(Value.X, ExecuteContext.GetDeltaTime());
-	Result.Y = ScaleBiasClamp.ApplyTo(Value.Y, ExecuteContext.GetDeltaTime());
-	Result.Z = ScaleBiasClamp.ApplyTo(Value.Z, ExecuteContext.GetDeltaTime());
+	Result.X = ScaleBiasClamp.ApplyTo(static_cast<float>(Value.X), ExecuteContext.GetDeltaTime<float>());
+	Result.Y = ScaleBiasClamp.ApplyTo(static_cast<float>(Value.Y), ExecuteContext.GetDeltaTime<float>());
+	Result.Z = ScaleBiasClamp.ApplyTo(static_cast<float>(Value.Z), ExecuteContext.GetDeltaTime<float>());
 }
 
 FString FRigVMFunction_AlphaInterpVector::ProcessPinLabelForInjection(const FString& InLabel) const
@@ -103,7 +103,7 @@ FRigVMFunction_AlphaInterpQuat_Execute()
 	ScaleBiasClamp.InterpSpeedIncreasing = InterpSpeedIncreasing;
 	ScaleBiasClamp.InterpSpeedDecreasing = InterpSpeedDecreasing;
 
-	const float T = ScaleBiasClamp.ApplyTo(1.f, ExecuteContext.GetDeltaTime());
+	const double T = ScaleBiasClamp.ApplyTo(1.f, ExecuteContext.GetDeltaTime<float>());
 	Result = FQuat::Slerp(FQuat::Identity, Value, T);
 }
 

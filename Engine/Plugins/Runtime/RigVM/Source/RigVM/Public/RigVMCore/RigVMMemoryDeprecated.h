@@ -434,7 +434,7 @@ private:
 		uint8* Ptr = nullptr;
 		if (Register.IsDynamic())
 		{
-			Ptr = (uint8*)&Data[Register.GetWorkByteIndex()];
+			Ptr = (uint8*)&Data[static_cast<int32>(Register.GetWorkByteIndex())];
 
 			if (Register.IsNestedDynamic())
 			{
@@ -463,7 +463,7 @@ private:
 		}
 		else
 		{
-			Ptr = (uint8*)&Data[Register.GetWorkByteIndex(InSliceIndex)];
+			Ptr = (uint8*)&Data[static_cast<int32>(Register.GetWorkByteIndex(InSliceIndex))];
 		}
 
 		if (InRegisterOffset != INDEX_NONE && Ptr != nullptr)

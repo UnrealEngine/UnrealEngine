@@ -194,11 +194,11 @@ FRigVMInstructionArray::FRigVMInstructionArray()
 
 FRigVMInstructionArray::FRigVMInstructionArray(const FRigVMByteCode& InByteCode, bool bByteCodeIsAligned)
 {
-	uint64 ByteIndex = 0;
+	int32 ByteIndex = 0;
 	while (ByteIndex < InByteCode.Num())
 	{
-		ERigVMOpCode OpCode = InByteCode.GetOpCodeAt(ByteIndex);
-		if ((int32)OpCode >= (int32)ERigVMOpCode::Invalid)
+		const ERigVMOpCode OpCode = InByteCode.GetOpCodeAt(ByteIndex);
+		if (OpCode >= ERigVMOpCode::Invalid)
 		{
 			checkNoEntry();
 			Instructions.Reset();
@@ -209,7 +209,7 @@ FRigVMInstructionArray::FRigVMInstructionArray(const FRigVMByteCode& InByteCode,
 
 		if (bByteCodeIsAligned)
 		{
-			uint64 Alignment = InByteCode.GetOpAlignment(OpCode);
+			int32 Alignment = InByteCode.GetOpAlignment(OpCode);
 			if (Alignment > 0)
 			{
 				while (!IsAligned(&InByteCode[ByteIndex], Alignment))
@@ -220,7 +220,7 @@ FRigVMInstructionArray::FRigVMInstructionArray(const FRigVMByteCode& InByteCode,
 
 			if (OpCode == ERigVMOpCode::Execute)
 			{
-				uint64 OperandByteIndex = ByteIndex + (uint64)sizeof(FRigVMExecuteOp);
+				const int32 OperandByteIndex = ByteIndex + sizeof(FRigVMExecuteOp);
 
 				Alignment = InByteCode.GetOperandAlignment();
 				if (Alignment > 0)
@@ -483,8 +483,6 @@ void FRigVMByteCode::Load(FArchive& Ar)
 		return;
 	}
 
-	FRigVMInstructionArray Instructions;
-
 	int32 InstructionCount = 0;
 	
 	ByteCode.Reset();
@@ -493,7 +491,6 @@ void FRigVMByteCode::Load(FArchive& Ar)
 
 	for (int32 InstructionIndex = 0; InstructionIndex < InstructionCount; InstructionIndex++)
 	{
-		FRigVMInstruction Instruction;
 		ERigVMOpCode OpCode = ERigVMOpCode::Invalid;
 
 		Ar << OpCode;
@@ -744,8 +741,7 @@ uint32 FRigVMByteCode::GetByteCodeHash() const
 		Hash = HashCombine(Hash, GetTypeHash(GetEntry(EntryIndex).InstructionIndex));
 	}
 
-	const FRigVMInstructionArray Instructions = GetInstructions();
-	for(const FRigVMInstruction& Instruction : Instructions)
+	for(const FRigVMInstruction& Instruction : GetInstructions())
 	{
 		Hash = HashCombine(Hash, GetOperatorHash(Instruction));
 	}
@@ -760,15 +756,13 @@ uint32 FRigVMByteCode::GetByteCodeHash() const
 
 uint32 FRigVMByteCode::GetOperatorHash(const FRigVMInstruction& InInstruction) const
 {
-	const ERigVMOpCode OpCode = GetOpCodeAt(InInstruction.ByteCodeIndex);
-	switch (OpCode)
+	switch (GetOpCodeAt(InInstruction.ByteCodeIndex))
 	{
 		case ERigVMOpCode::Execute:
 		{
 			const FRigVMExecuteOp& Op = GetOpAt<FRigVMExecuteOp>(InInstruction);
 			uint32 Hash = GetTypeHash(Op);
-			const FRigVMOperandArray Operands = GetOperandsForExecuteOp(InInstruction);
-			for(const FRigVMOperand& Operand : Operands)
+			for(const FRigVMOperand& Operand : GetOperandsForExecuteOp(InInstruction))
 			{
 				Hash = HashCombine(Hash, GetTypeHash(Operand));
 			}
@@ -866,16 +860,20 @@ uint32 FRigVMByteCode::GetOperatorHash(const FRigVMInstruction& InInstruction) c
 			ensure(false);
 			return 0;
 		}
+		default:
+		{
+			checkNoEntry();
+		}
 	}
 	return 0;
 }
 
-uint64 FRigVMByteCode::Num() const
+int32 FRigVMByteCode::Num() const
 {
-	return (uint64)ByteCode.Num();
+	return ByteCode.Num();
 }
 
-uint64 FRigVMByteCode::NumEntries() const
+int32 FRigVMByteCode::NumEntries() const
 {
 	return Entries.Num();
 }
@@ -897,10 +895,9 @@ int32 FRigVMByteCode::FindEntryIndex(const FName& InEntryName) const
 	return INDEX_NONE;
 }
 
-uint64 FRigVMByteCode::GetOpNumBytesAt(uint64 InByteCodeIndex, bool bIncludeOperands) const
+int32 FRigVMByteCode::GetOpNumBytesAt(int32 InByteCodeIndex, bool bIncludeOperands) const
 {
-	ERigVMOpCode OpCode = GetOpCodeAt(InByteCodeIndex);
-	switch (OpCode)
+	switch (GetOpCodeAt(InByteCodeIndex))
 	{
 		case ERigVMOpCode::Execute_0_Operands:
 		case ERigVMOpCode::Execute_1_Operands:
@@ -969,11 +966,11 @@ uint64 FRigVMByteCode::GetOpNumBytesAt(uint64 InByteCodeIndex, bool bIncludeOper
 		case ERigVMOpCode::Execute_64_Operands:
 		case ERigVMOpCode::Execute:
 		{
-			uint64 NumBytes = (uint64)sizeof(FRigVMExecuteOp);
+			int32 NumBytes = sizeof(FRigVMExecuteOp);
 			if(bIncludeOperands)
 			{
 				FRigVMExecuteOp ExecuteOp;
-				uint8* ExecuteOpPtr = (uint8*)&ExecuteOp;
+				uint8* ExecuteOpPtr = reinterpret_cast<uint8*>(&ExecuteOp);
 				for (int32 ByteIndex = 0; ByteIndex < sizeof(FRigVMExecuteOp); ByteIndex++)
 				{
 					ExecuteOpPtr[ByteIndex] = ByteCode[InByteCodeIndex + ByteIndex];
@@ -990,13 +987,13 @@ uint64 FRigVMByteCode::GetOpNumBytesAt(uint64 InByteCodeIndex, bool bIncludeOper
 						}
 					}
 				}
-				NumBytes += (uint64)ExecuteOp.GetOperandCount() * (uint64)sizeof(FRigVMOperand);
+				NumBytes += ExecuteOp.GetOperandCount() * sizeof(FRigVMOperand);
 			}
 			return NumBytes;
 		}
 		case ERigVMOpCode::Copy:
 		{
-			return (uint64)sizeof(FRigVMCopyOp);
+			return sizeof(FRigVMCopyOp);
 		}
 		case ERigVMOpCode::Zero:
 		case ERigVMOpCode::BoolFalse:
@@ -1006,24 +1003,24 @@ uint64 FRigVMByteCode::GetOpNumBytesAt(uint64 InByteCodeIndex, bool bIncludeOper
 		case ERigVMOpCode::ArrayReset:
 		case ERigVMOpCode::ArrayReverse:
 		{
-			return (uint64)sizeof(FRigVMUnaryOp);
+			return sizeof(FRigVMUnaryOp);
 		}
 		case ERigVMOpCode::Equals:
 		case ERigVMOpCode::NotEquals:
 		{
-			return (uint64)sizeof(FRigVMComparisonOp);
+			return sizeof(FRigVMComparisonOp);
 		}
 		case ERigVMOpCode::JumpAbsolute:
 		case ERigVMOpCode::JumpForward:
 		case ERigVMOpCode::JumpBackward:
 		{
-			return (uint64)sizeof(FRigVMJumpOp);
+			return sizeof(FRigVMJumpOp);
 		}
 		case ERigVMOpCode::JumpAbsoluteIf:
 		case ERigVMOpCode::JumpForwardIf:
 		case ERigVMOpCode::JumpBackwardIf:
 		{
-			return (uint64)sizeof(FRigVMJumpIfOp);
+			return sizeof(FRigVMJumpIfOp);
 		}
 		case ERigVMOpCode::ChangeType:
 		{
@@ -1032,7 +1029,7 @@ uint64 FRigVMByteCode::GetOpNumBytesAt(uint64 InByteCodeIndex, bool bIncludeOper
 		}
 		case ERigVMOpCode::Exit:
 		{
-			return (uint64)sizeof(FRigVMBaseOp);
+			return sizeof(FRigVMBaseOp);
 		}
 		case ERigVMOpCode::BeginBlock:
 		case ERigVMOpCode::ArrayGetNum:
@@ -1042,7 +1039,7 @@ uint64 FRigVMByteCode::GetOpNumBytesAt(uint64 InByteCodeIndex, bool bIncludeOper
 		case ERigVMOpCode::ArrayRemove:
 		case ERigVMOpCode::ArrayUnion:
 		{
-			return (uint64)sizeof(FRigVMBinaryOp);
+			return sizeof(FRigVMBinaryOp);
 		}
 		case ERigVMOpCode::ArrayAdd:
 		case ERigVMOpCode::ArrayGetAtIndex:
@@ -1051,35 +1048,35 @@ uint64 FRigVMByteCode::GetOpNumBytesAt(uint64 InByteCodeIndex, bool bIncludeOper
 		case ERigVMOpCode::ArrayDifference:
 		case ERigVMOpCode::ArrayIntersection:
 		{				
-			return (uint64)sizeof(FRigVMTernaryOp);
+			return sizeof(FRigVMTernaryOp);
 		}
 		case ERigVMOpCode::ArrayFind:
 		{				
-			return (uint64)sizeof(FRigVMQuaternaryOp);
+			return sizeof(FRigVMQuaternaryOp);
 		}
 		case ERigVMOpCode::ArrayIterator:
 		{				
-			return (uint64)sizeof(FRigVMSenaryOp);
+			return sizeof(FRigVMSenaryOp);
 		}
 		case ERigVMOpCode::EndBlock:
 		{
-			return (uint64)sizeof(FRigVMBaseOp);
+			return sizeof(FRigVMBaseOp);
 		}
 		case ERigVMOpCode::InvokeEntry:
 		{
-			return (uint64)sizeof(FRigVMInvokeEntryOp);
+			return sizeof(FRigVMInvokeEntryOp);
 		}
 		case ERigVMOpCode::JumpToBranch:
 		{
-			return (uint64)sizeof(FRigVMJumpToBranchOp);
+			return sizeof(FRigVMJumpToBranchOp);
 		}
 		case ERigVMOpCode::RunInstructions:
 		{
-			return (uint64)sizeof(FRigVMRunInstructionsOp);
+			return sizeof(FRigVMRunInstructionsOp);
 		}
 		case ERigVMOpCode::SetupTraits:
 		{
-			return (uint64)sizeof(FRigVMSetupTraitsOp);
+			return sizeof(FRigVMSetupTraitsOp);
 		}
 		case ERigVMOpCode::Invalid:
 		{
@@ -1090,31 +1087,31 @@ uint64 FRigVMByteCode::GetOpNumBytesAt(uint64 InByteCodeIndex, bool bIncludeOper
 	return 0;
 }
 
-uint64 FRigVMByteCode::AddZeroOp(const FRigVMOperand& InArg)
+int32 FRigVMByteCode::AddZeroOp(const FRigVMOperand& InArg)
 {
 	FRigVMUnaryOp Op(ERigVMOpCode::Zero, InArg);
 	return AddOp(Op);
 }
 
-uint64 FRigVMByteCode::AddFalseOp(const FRigVMOperand& InArg)
+int32 FRigVMByteCode::AddFalseOp(const FRigVMOperand& InArg)
 {
 	FRigVMUnaryOp Op(ERigVMOpCode::BoolFalse, InArg);
 	return AddOp(Op);
 }
 
-uint64 FRigVMByteCode::AddTrueOp(const FRigVMOperand& InArg)
+int32 FRigVMByteCode::AddTrueOp(const FRigVMOperand& InArg)
 {
 	FRigVMUnaryOp Op(ERigVMOpCode::BoolTrue, InArg);
 	return AddOp(Op);
 }
 
-uint64 FRigVMByteCode::AddCopyOp(const FRigVMOperand& InSource, const FRigVMOperand& InTarget)
+int32 FRigVMByteCode::AddCopyOp(const FRigVMOperand& InSource, const FRigVMOperand& InTarget)
 {
 	check(InTarget.GetMemoryType() != ERigVMMemoryType::Literal);
 	check(InSource != InTarget);
 
 	const FRigVMCopyOp Op(InSource, InTarget);
-	const uint64 ByteIndex = AddOp(Op);
+	const int32 ByteIndex = AddOp(Op);
 
 #if WITH_EDITORONLY_DATA
 	const FRigVMOperandArray InputOperands(&InSource, 1);
@@ -1125,29 +1122,29 @@ uint64 FRigVMByteCode::AddCopyOp(const FRigVMOperand& InSource, const FRigVMOper
 	return ByteIndex;
 }
 
-uint64 FRigVMByteCode::AddCopyOp(const FRigVMCopyOp& InCopyOp)
+int32 FRigVMByteCode::AddCopyOp(const FRigVMCopyOp& InCopyOp)
 {
 	return AddCopyOp(InCopyOp.Source, InCopyOp.Target);
 }
 
-uint64 FRigVMByteCode::AddIncrementOp(const FRigVMOperand& InArg)
+int32 FRigVMByteCode::AddIncrementOp(const FRigVMOperand& InArg)
 {
 	ensure(InArg.GetMemoryType() != ERigVMMemoryType::Literal);
 	FRigVMUnaryOp Op(ERigVMOpCode::Increment, InArg);
 	return AddOp(Op);
 }
 
-uint64 FRigVMByteCode::AddDecrementOp(const FRigVMOperand& InArg)
+int32 FRigVMByteCode::AddDecrementOp(const FRigVMOperand& InArg)
 {
 	ensure(InArg.GetMemoryType() != ERigVMMemoryType::Literal);
 	FRigVMUnaryOp Op(ERigVMOpCode::Decrement, InArg);
 	return AddOp(Op);
 }
 
-uint64 FRigVMByteCode::AddEqualsOp(const FRigVMOperand& InA, const FRigVMOperand& InB, const FRigVMOperand& InResult)
+int32 FRigVMByteCode::AddEqualsOp(const FRigVMOperand& InA, const FRigVMOperand& InB, const FRigVMOperand& InResult)
 {
 	const FRigVMComparisonOp Op(ERigVMOpCode::Equals, InA, InB, InResult);
-	const uint64 ByteIndex = AddOp(Op);
+	const int32 ByteIndex = AddOp(Op);
 	
 #if WITH_EDITORONLY_DATA
 	TArray<FRigVMOperand> Inputs;
@@ -1161,10 +1158,10 @@ uint64 FRigVMByteCode::AddEqualsOp(const FRigVMOperand& InA, const FRigVMOperand
 	return ByteIndex;
 }
 
-uint64 FRigVMByteCode::AddNotEqualsOp(const FRigVMOperand& InA, const FRigVMOperand& InB, const FRigVMOperand& InResult)
+int32 FRigVMByteCode::AddNotEqualsOp(const FRigVMOperand& InA, const FRigVMOperand& InB, const FRigVMOperand& InResult)
 {
 	const FRigVMComparisonOp Op(ERigVMOpCode::NotEquals, InA, InB, InResult);
-	const uint64 ByteIndex = AddOp(Op);
+	const int32 ByteIndex = AddOp(Op);
 
 #if WITH_EDITORONLY_DATA
 	TArray<FRigVMOperand> Inputs;
@@ -1178,26 +1175,26 @@ uint64 FRigVMByteCode::AddNotEqualsOp(const FRigVMOperand& InA, const FRigVMOper
 	return ByteIndex;
 }
 
-uint64 FRigVMByteCode::AddJumpOp(ERigVMOpCode InOpCode, uint16 InInstructionIndex)
+int32 FRigVMByteCode::AddJumpOp(ERigVMOpCode InOpCode, uint16 InInstructionIndex)
 {
 	FRigVMJumpOp Op(InOpCode, InInstructionIndex);
 	return AddOp(Op);
 }
 
-uint64 FRigVMByteCode::AddJumpIfOp(ERigVMOpCode InOpCode, uint16 InInstructionIndex, const FRigVMOperand& InConditionArg, bool bJumpWhenConditionIs)
+int32 FRigVMByteCode::AddJumpIfOp(ERigVMOpCode InOpCode, uint16 InInstructionIndex, const FRigVMOperand& InConditionArg, bool bJumpWhenConditionIs)
 {
 	FRigVMJumpIfOp Op(InOpCode, InConditionArg, InInstructionIndex, bJumpWhenConditionIs);
 	return AddOp(Op);
 }
 
-uint64 FRigVMByteCode::AddExecuteOp(uint16 InFunctionIndex, const FRigVMOperandArray& InOperands, const int32& StartPredicateIndex, const int32 PredicateCount)
+int32 FRigVMByteCode::AddExecuteOp(uint16 InFunctionIndex, const FRigVMOperandArray& InOperands, const int32& StartPredicateIndex, const int32 PredicateCount)
 {
 	FRigVMExecuteOp Op(InFunctionIndex, IntCastChecked<uint16>(InOperands.Num()));
-	Op.FirstPredicateIndex = StartPredicateIndex;
-	Op.PredicateCount = PredicateCount;
-	uint64 OpByteIndex = AddOp(Op);
+	Op.FirstPredicateIndex = static_cast<uint16>(StartPredicateIndex);
+	Op.PredicateCount = static_cast<uint16>(PredicateCount);
+	int32 OpByteIndex = AddOp(Op);
 
-	const uint64 OperandsByteIndex = (uint64)ByteCode.AddZeroed(sizeof(FRigVMOperand) * InOperands.Num());
+	const int32 OperandsByteIndex = ByteCode.AddZeroed(sizeof(FRigVMOperand) * InOperands.Num());
 	FMemory::Memcpy(ByteCode.GetData() + OperandsByteIndex, InOperands.GetData(), sizeof(FRigVMOperand) * InOperands.Num());
 
 	for(int32 Index = 0; Index < InOperands.Num(); Index++)
@@ -1209,18 +1206,18 @@ uint64 FRigVMByteCode::AddExecuteOp(uint16 InFunctionIndex, const FRigVMOperandA
 	return OpByteIndex;
 }
 
-uint64 FRigVMByteCode::InlineFunction(const FRigVMByteCode* FunctionByteCode, const FRigVMOperandArray& InOperands)
+int32 FRigVMByteCode::InlineFunction(const FRigVMByteCode* FunctionByteCode, const FRigVMOperandArray& InOperands)
 {
 	check(FunctionByteCode);
 	check(!FunctionByteCode->bByteCodeIsAligned);
-	uint64 OpByteIndex = ByteCode.Num();
+	const int32 OpByteIndex = ByteCode.Num();
 	ByteCode.Append(FunctionByteCode->ByteCode);
 	NumInstructions += FunctionByteCode->NumInstructions;
 	
 	return OpByteIndex;
 }
 
-uint64 FRigVMByteCode::AddExitOp()
+int32 FRigVMByteCode::AddExitOp()
 {
 	FRigVMBaseOp Op(ERigVMOpCode::Exit);
 	return AddOp(Op);
@@ -1236,14 +1233,14 @@ FString FRigVMByteCode::DumpToText() const
 		const FRigVMInstruction& Instruction = Instructions[InstructionIndex];
 		ERigVMOpCode OpCode = Instruction.OpCode;
 
-		FString Line = StaticEnum<ERigVMOpCode>()->GetNameByValue((int64)OpCode).ToString();
+		FString Line = StaticEnum<ERigVMOpCode>()->GetNameByValue(static_cast<int64>(OpCode)).ToString();
 
 		switch (OpCode)
 		{
 			case ERigVMOpCode::Execute:
 			{
 				const FRigVMExecuteOp& Op = GetOpAt<FRigVMExecuteOp>(Instruction.ByteCodeIndex);
-				Line += FString::Printf(TEXT(", FunctionIndex %d"), (int32)Op.FunctionIndex);
+				Line += FString::Printf(TEXT(", FunctionIndex %u"), Op.FunctionIndex);
 
 				FRigVMOperandArray Operands = GetOperandsForExecuteOp(Instruction);
 				if (Operands.Num() > 0)
@@ -1355,7 +1352,7 @@ FString FRigVMByteCode::DumpToText() const
 					{
 						break;
 					}
-					BranchInfoTexts.Add(FString::Printf(TEXT("%s (%d)"), *BranchInfo.Label.ToString(), (int32)BranchInfo.FirstInstruction));
+					BranchInfoTexts.Add(FString::Printf(TEXT("%s (%u)"), *BranchInfo.Label.ToString(), BranchInfo.FirstInstruction));
 				}
 				Line += FString::Join(BranchInfoTexts, TEXT(", "));
 				break;
@@ -1400,34 +1397,34 @@ FString FRigVMByteCode::DumpToText() const
 	return FString::Join(Lines, TEXT("\n"));
 }
 
-uint64 FRigVMByteCode::AddBeginBlockOp(FRigVMOperand InCountArg, FRigVMOperand InIndexArg)
+int32 FRigVMByteCode::AddBeginBlockOp(FRigVMOperand InCountArg, FRigVMOperand InIndexArg)
 {
 	FRigVMBinaryOp Op(ERigVMOpCode::BeginBlock, InCountArg, InIndexArg);
 	return AddOp(Op);
 }
 
-uint64 FRigVMByteCode::AddEndBlockOp()
+int32 FRigVMByteCode::AddEndBlockOp()
 {
 	FRigVMBaseOp Op(ERigVMOpCode::EndBlock);
 	return AddOp(Op);
 }
 
-uint64 FRigVMByteCode::AddInvokeEntryOp(const FName& InEntryName)
+int32 FRigVMByteCode::AddInvokeEntryOp(const FName& InEntryName)
 {
 	return AddOp(FRigVMInvokeEntryOp(InEntryName));
 }
 
-uint64 FRigVMByteCode::AddJumpToBranchOp(FRigVMOperand InBranchNameArg, int32 InFirstBranchInfoIndex)
+int32 FRigVMByteCode::AddJumpToBranchOp(FRigVMOperand InBranchNameArg, int32 InFirstBranchInfoIndex)
 {
 	return AddOp(FRigVMJumpToBranchOp(InBranchNameArg, InFirstBranchInfoIndex));
 }
 
-uint64 FRigVMByteCode::AddRunInstructionsOp(FRigVMOperand InExecuteStateArg, int32 InStartInstruction, int32 InEndInstruction)
+int32 FRigVMByteCode::AddRunInstructionsOp(FRigVMOperand InExecuteStateArg, int32 InStartInstruction, int32 InEndInstruction)
 {
 	return AddOp(FRigVMRunInstructionsOp(InExecuteStateArg, InStartInstruction, InEndInstruction));
 }
 
-uint64 FRigVMByteCode::AddSetupTraitsOp(FRigVMOperand InTraitListArg)
+int32 FRigVMByteCode::AddSetupTraitsOp(FRigVMOperand InTraitListArg)
 {
 	return AddOp(FRigVMSetupTraitsOp(InTraitListArg));
 }
@@ -1448,8 +1445,8 @@ int32 FRigVMByteCode::AddBranchInfo(const FName& InBranchLabel, int32 InInstruct
 	BranchInfo.Label = InBranchLabel;
 	BranchInfo.InstructionIndex = InInstructionIndex;
 	BranchInfo.ArgumentIndex = InArgumentIndex;
-	BranchInfo.FirstInstruction = InFirstBranchInstruction;
-	BranchInfo.LastInstruction = InLastBranchInstruction;
+	BranchInfo.FirstInstruction = static_cast<uint16>(InFirstBranchInstruction);
+	BranchInfo.LastInstruction = static_cast<uint16>(InLastBranchInstruction);
 	return AddBranchInfo(BranchInfo);
 }
 
@@ -1557,22 +1554,21 @@ FRigVMOperandArray FRigVMByteCode::GetOperandsForOp(const FRigVMInstruction& InI
 	return FRigVMOperandArray();
 }
 
-uint64 FRigVMByteCode::GetFirstOperandByteIndex(const FRigVMInstruction& InInstruction) const
+int32 FRigVMByteCode::GetFirstOperandByteIndex(const FRigVMInstruction& InInstruction) const
 {
 	if (InInstruction.OpCode == ERigVMOpCode::Execute)
 	{
-		const uint64 ByteCodeIndex = InInstruction.ByteCodeIndex;
+		const int32 ByteCodeIndex = InInstruction.ByteCodeIndex;
 		// if the bytecode is not aligned the OperandAlignment needs to be 0
 		ensure(bByteCodeIsAligned || InInstruction.OperandAlignment == 0);
-		return ByteCodeIndex + sizeof(FRigVMExecuteOp) + (uint64)InInstruction.OperandAlignment;
+		return ByteCodeIndex + sizeof(FRigVMExecuteOp) + InInstruction.OperandAlignment;
 	}
 
 	switch(InInstruction.OpCode)
 	{
 		case ERigVMOpCode::Copy:
 		{
-			const FRigVMCopyOp& Op = GetOpAt<FRigVMCopyOp>(InInstruction.ByteCodeIndex);
-			return InInstruction.ByteCodeIndex + ((uint64)&Op.Source - (uint64)&Op);
+			return InInstruction.ByteCodeIndex + offsetof(FRigVMCopyOp, Source);
 		}
 		case ERigVMOpCode::Zero:
 		case ERigVMOpCode::BoolFalse:
@@ -1582,21 +1578,18 @@ uint64 FRigVMByteCode::GetFirstOperandByteIndex(const FRigVMInstruction& InInstr
 		case ERigVMOpCode::ArrayReset:
 		case ERigVMOpCode::ArrayReverse:
 		{
-			const FRigVMUnaryOp& Op = GetOpAt<FRigVMUnaryOp>(InInstruction.ByteCodeIndex);
-			return InInstruction.ByteCodeIndex + ((uint64)&Op.Arg - (uint64)&Op);
+			return InInstruction.ByteCodeIndex + offsetof(FRigVMUnaryOp, Arg);
 		}
 		case ERigVMOpCode::Equals:
 		case ERigVMOpCode::NotEquals:
 		{
-			const FRigVMComparisonOp& Op = GetOpAt<FRigVMComparisonOp>(InInstruction.ByteCodeIndex);
-			return InInstruction.ByteCodeIndex + ((uint64)&Op.A - (uint64)&Op);
+			return InInstruction.ByteCodeIndex + offsetof(FRigVMComparisonOp, A);
 		}
 		case ERigVMOpCode::JumpAbsoluteIf:
 		case ERigVMOpCode::JumpForwardIf:
 		case ERigVMOpCode::JumpBackwardIf:
 		{
-			const FRigVMJumpIfOp& Op = GetOpAt<FRigVMJumpIfOp>(InInstruction.ByteCodeIndex);
-			return InInstruction.ByteCodeIndex + ((uint64)&Op.Arg - (uint64)&Op);
+			return InInstruction.ByteCodeIndex + offsetof(FRigVMJumpIfOp, Arg);
 		}
 		case ERigVMOpCode::BeginBlock:
 		case ERigVMOpCode::ArrayGetNum:
@@ -1606,8 +1599,7 @@ uint64 FRigVMByteCode::GetFirstOperandByteIndex(const FRigVMInstruction& InInstr
 		case ERigVMOpCode::ArrayRemove:
 		case ERigVMOpCode::ArrayUnion:
 		{
-			const FRigVMBinaryOp& Op = GetOpAt<FRigVMBinaryOp>(InInstruction.ByteCodeIndex);
-			return InInstruction.ByteCodeIndex + ((uint64)&Op.ArgA - (uint64)&Op);
+			return InInstruction.ByteCodeIndex + offsetof(FRigVMBinaryOp, ArgA);
 		}
 		case ERigVMOpCode::ArrayAdd:
 		case ERigVMOpCode::ArrayGetAtIndex:
@@ -1616,33 +1608,27 @@ uint64 FRigVMByteCode::GetFirstOperandByteIndex(const FRigVMInstruction& InInstr
 		case ERigVMOpCode::ArrayDifference:
 		case ERigVMOpCode::ArrayIntersection:
 		{
-			const FRigVMTernaryOp& Op = GetOpAt<FRigVMTernaryOp>(InInstruction.ByteCodeIndex);
-			return InInstruction.ByteCodeIndex + ((uint64)&Op.ArgA - (uint64)&Op);
+			return InInstruction.ByteCodeIndex + offsetof(FRigVMTernaryOp, ArgA);
 		}
 		case ERigVMOpCode::ArrayFind:
 		{
-			const FRigVMQuaternaryOp& Op = GetOpAt<FRigVMQuaternaryOp>(InInstruction.ByteCodeIndex);
-			return InInstruction.ByteCodeIndex + ((uint64)&Op.ArgA - (uint64)&Op);
+			return InInstruction.ByteCodeIndex + offsetof(FRigVMQuaternaryOp, ArgA);
 		}
 		case ERigVMOpCode::ArrayIterator:
 		{
-			const FRigVMSenaryOp& Op = GetOpAt<FRigVMSenaryOp>(InInstruction.ByteCodeIndex);
-			return InInstruction.ByteCodeIndex + ((uint64)&Op.ArgA - (uint64)&Op);
+			return InInstruction.ByteCodeIndex + offsetof(FRigVMSenaryOp, ArgA);
 		}
 		case ERigVMOpCode::JumpToBranch:
 		{
-			const FRigVMJumpToBranchOp& Op = GetOpAt<FRigVMJumpToBranchOp>(InInstruction.ByteCodeIndex);
-			return InInstruction.ByteCodeIndex + ((uint64)&Op.Arg - (uint64)&Op);
+			return InInstruction.ByteCodeIndex + offsetof(FRigVMJumpToBranchOp, Arg);
 		}
 		case ERigVMOpCode::RunInstructions:
 		{
-			const FRigVMRunInstructionsOp& Op = GetOpAt<FRigVMRunInstructionsOp>(InInstruction.ByteCodeIndex);
-			return InInstruction.ByteCodeIndex + ((uint64)&Op.Arg - (uint64)&Op);
+			return InInstruction.ByteCodeIndex + offsetof(FRigVMRunInstructionsOp, Arg);
 		}
 		case ERigVMOpCode::SetupTraits:
 		{
-			const FRigVMSetupTraitsOp& Op = GetOpAt<FRigVMSetupTraitsOp>(InInstruction.ByteCodeIndex);
-			return InInstruction.ByteCodeIndex + ((uint64)&Op.Arg - (uint64)&Op);
+			return InInstruction.ByteCodeIndex + offsetof(FRigVMSetupTraitsOp, Arg);
 		}
 		case ERigVMOpCode::JumpAbsolute:
 		case ERigVMOpCode::JumpForward:
@@ -1676,18 +1662,18 @@ TArray<int32> FRigVMByteCode::GetInstructionsForOperand(const FRigVMOperand& InO
 	return InstructionIndices;
 }
 
-uint64 FRigVMByteCode::GetOpAlignment(ERigVMOpCode InOpCode) const
+int32 FRigVMByteCode::GetOpAlignment(ERigVMOpCode InOpCode)
 {
 	switch (InOpCode)
 	{
 		case ERigVMOpCode::Execute:
 		{
-			static const uint64 Alignment = FRigVMExecuteOp::StaticStruct()->GetCppStructOps()->GetAlignment();
+			static const int32 Alignment = FRigVMExecuteOp::StaticStruct()->GetCppStructOps()->GetAlignment();
 			return Alignment;
 		}
 		case ERigVMOpCode::Copy:
 		{
-			static const uint64 Alignment = FRigVMCopyOp::StaticStruct()->GetCppStructOps()->GetAlignment();
+			static const int32 Alignment = FRigVMCopyOp::StaticStruct()->GetCppStructOps()->GetAlignment();
 			return Alignment;
 		}
 		case ERigVMOpCode::Zero:
@@ -1698,27 +1684,27 @@ uint64 FRigVMByteCode::GetOpAlignment(ERigVMOpCode InOpCode) const
 		case ERigVMOpCode::ArrayReset:
 		case ERigVMOpCode::ArrayReverse:
 		{
-			static const uint64 Alignment = FRigVMUnaryOp::StaticStruct()->GetCppStructOps()->GetAlignment();
+			static const int32 Alignment = FRigVMUnaryOp::StaticStruct()->GetCppStructOps()->GetAlignment();
 			return Alignment;
 		}
 		case ERigVMOpCode::Equals:
 		case ERigVMOpCode::NotEquals:
 		{
-			static const uint64 Alignment = FRigVMComparisonOp::StaticStruct()->GetCppStructOps()->GetAlignment();
+			static const int32 Alignment = FRigVMComparisonOp::StaticStruct()->GetCppStructOps()->GetAlignment();
 			return Alignment;
 		}
 		case ERigVMOpCode::JumpAbsolute:
 		case ERigVMOpCode::JumpForward:
 		case ERigVMOpCode::JumpBackward:
 		{
-			static const uint64 Alignment = FRigVMJumpOp::StaticStruct()->GetCppStructOps()->GetAlignment();
+			static const int32 Alignment = FRigVMJumpOp::StaticStruct()->GetCppStructOps()->GetAlignment();
 			return Alignment;
 		}
 		case ERigVMOpCode::JumpAbsoluteIf:
 		case ERigVMOpCode::JumpForwardIf:
 		case ERigVMOpCode::JumpBackwardIf:
 		{
-			static const uint64 Alignment = FRigVMJumpIfOp::StaticStruct()->GetCppStructOps()->GetAlignment();
+			static const int32 Alignment = FRigVMJumpIfOp::StaticStruct()->GetCppStructOps()->GetAlignment();
 			return Alignment;
 		}
 		case ERigVMOpCode::ChangeType:
@@ -1728,7 +1714,7 @@ uint64 FRigVMByteCode::GetOpAlignment(ERigVMOpCode InOpCode) const
 		}
 		case ERigVMOpCode::Exit:
 		{
-			static const uint64 Alignment = FRigVMBaseOp::StaticStruct()->GetCppStructOps()->GetAlignment();
+			static const int32 Alignment = FRigVMBaseOp::StaticStruct()->GetCppStructOps()->GetAlignment();
 			return Alignment;
 		}
 		case ERigVMOpCode::BeginBlock:
@@ -1739,7 +1725,7 @@ uint64 FRigVMByteCode::GetOpAlignment(ERigVMOpCode InOpCode) const
 		case ERigVMOpCode::ArrayRemove:
 		case ERigVMOpCode::ArrayUnion:
 		{
-			static const uint64 Alignment = FRigVMBinaryOp::StaticStruct()->GetCppStructOps()->GetAlignment();
+			static const int32 Alignment = FRigVMBinaryOp::StaticStruct()->GetCppStructOps()->GetAlignment();
 			return Alignment;
 		}
 		case ERigVMOpCode::ArrayAdd:
@@ -1749,42 +1735,42 @@ uint64 FRigVMByteCode::GetOpAlignment(ERigVMOpCode InOpCode) const
 		case ERigVMOpCode::ArrayDifference:
 		case ERigVMOpCode::ArrayIntersection:
 		{				
-			static const uint64 Alignment = FRigVMTernaryOp::StaticStruct()->GetCppStructOps()->GetAlignment();
+			static const int32 Alignment = FRigVMTernaryOp::StaticStruct()->GetCppStructOps()->GetAlignment();
 			return Alignment;
 		}
 		case ERigVMOpCode::ArrayFind:
 		{				
-			static const uint64 Alignment = FRigVMQuaternaryOp::StaticStruct()->GetCppStructOps()->GetAlignment();
+			static const int32 Alignment = FRigVMQuaternaryOp::StaticStruct()->GetCppStructOps()->GetAlignment();
 			return Alignment;
 		}
 		case ERigVMOpCode::ArrayIterator:
 		{				
-			static const uint64 Alignment = FRigVMSenaryOp::StaticStruct()->GetCppStructOps()->GetAlignment();
+			static const int32 Alignment = FRigVMSenaryOp::StaticStruct()->GetCppStructOps()->GetAlignment();
 			return Alignment;
 		}
 		case ERigVMOpCode::EndBlock:
 		{
-			static const uint64 Alignment = FRigVMBaseOp::StaticStruct()->GetCppStructOps()->GetAlignment();
+			static const int32 Alignment = FRigVMBaseOp::StaticStruct()->GetCppStructOps()->GetAlignment();
 			return Alignment;
 		}
 		case ERigVMOpCode::InvokeEntry:
 		{
-			static const uint64 Alignment = FRigVMInvokeEntryOp::StaticStruct()->GetCppStructOps()->GetAlignment();
+			static const int32 Alignment = FRigVMInvokeEntryOp::StaticStruct()->GetCppStructOps()->GetAlignment();
 			return Alignment;
 		}
 		case ERigVMOpCode::JumpToBranch:
 		{
-			static const uint64 Alignment = FRigVMJumpToBranchOp::StaticStruct()->GetCppStructOps()->GetAlignment();
+			static const int32 Alignment = FRigVMJumpToBranchOp::StaticStruct()->GetCppStructOps()->GetAlignment();
 			return Alignment;
 		}
 		case ERigVMOpCode::RunInstructions:
 		{
-			static const uint64 Alignment = FRigVMRunInstructionsOp::StaticStruct()->GetCppStructOps()->GetAlignment();
+			static const int32 Alignment = FRigVMRunInstructionsOp::StaticStruct()->GetCppStructOps()->GetAlignment();
 			return Alignment;
 		}
 		case ERigVMOpCode::SetupTraits:
 		{
-			static const uint64 Alignment = FRigVMSetupTraitsOp::StaticStruct()->GetCppStructOps()->GetAlignment();
+			static const int32 Alignment = FRigVMSetupTraitsOp::StaticStruct()->GetCppStructOps()->GetAlignment();
 			return Alignment;
 		}
 		case ERigVMOpCode::Invalid:
@@ -1792,13 +1778,16 @@ uint64 FRigVMByteCode::GetOpAlignment(ERigVMOpCode InOpCode) const
 			ensure(false);
 			return 0;
 		}
+		default:
+			checkNoEntry();
+			break;
 	}
 	return 0;
 }
 
-uint64 FRigVMByteCode::GetOperandAlignment() const
+int32 FRigVMByteCode::GetOperandAlignment()
 {
-	static const uint64 OperandAlignment = !FRigVMOperand::StaticStruct()->GetCppStructOps()->GetAlignment();
+	static const int32 OperandAlignment = FRigVMOperand::StaticStruct()->GetCppStructOps()->GetAlignment();
 	return OperandAlignment;
 }
 
@@ -1814,8 +1803,8 @@ void FRigVMByteCode::AlignByteCode()
 		return;
 	}
 
-	FRigVMInstructionArray Instructions(*this, false);
-	uint64 BytesToReserve = ByteCode.Num();
+	const FRigVMInstructionArray Instructions(*this, false);
+	int32 BytesToReserve = ByteCode.Num();
 
 	for (int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); InstructionIndex++)
 	{
@@ -1832,26 +1821,26 @@ void FRigVMByteCode::AlignByteCode()
 	AlignedByteCode.Reserve(BytesToReserve);
 	AlignedByteCode.AddZeroed(ByteCode.Num());
 
-	uint64 ShiftedBytes = 0;
+	int32 ShiftedBytes = 0;
 	for (int32 InstructionIndex = 0; InstructionIndex < Instructions.Num(); InstructionIndex++)
 	{
 		const FRigVMInstruction& Instruction = Instructions[InstructionIndex];
-		uint64 OriginalByteCodeIndex = Instruction.ByteCodeIndex;
-		uint64 AlignedByteCodeIndex = OriginalByteCodeIndex + ShiftedBytes;
-		uint64 OpAlignment = GetOpAlignment(Instruction.OpCode);
+		int32 OriginalByteCodeIndex = Instruction.ByteCodeIndex;
+		int32 AlignedByteCodeIndex = OriginalByteCodeIndex + ShiftedBytes;
+		int32 OpAlignment = GetOpAlignment(Instruction.OpCode);
 
 		if (OpAlignment > 0)
 		{
 			while (!IsAligned(&AlignedByteCode[AlignedByteCodeIndex], OpAlignment))
 			{
-				AlignedByteCode[AlignedByteCodeIndex] = (uint8)Instruction.OpCode;
+				AlignedByteCode[AlignedByteCodeIndex] = static_cast<uint8>(Instruction.OpCode);
 				AlignedByteCodeIndex++;
 				ShiftedBytes++;
 				AlignedByteCode.AddZeroed(1);
 			}
 		}
 
-		uint64 NumBytesToCopy = GetOpNumBytesAt(OriginalByteCodeIndex, false);
+		int32 NumBytesToCopy = GetOpNumBytesAt(OriginalByteCodeIndex, false);
 		for (int32 ByteIndex = 0; ByteIndex < NumBytesToCopy; ByteIndex++)
 		{
 			AlignedByteCode[AlignedByteCodeIndex + ByteIndex] = ByteCode[OriginalByteCodeIndex + ByteIndex];
@@ -1861,7 +1850,7 @@ void FRigVMByteCode::AlignByteCode()
 		{
 			AlignedByteCodeIndex += NumBytesToCopy;
 
-			static const uint64 OperandAlignment = GetOperandAlignment();
+			static const int32 OperandAlignment = GetOperandAlignment();
 			if (OperandAlignment > 0)
 			{
 				while (!IsAligned(&AlignedByteCode[AlignedByteCodeIndex], OperandAlignment))
@@ -1873,7 +1862,7 @@ void FRigVMByteCode::AlignByteCode()
 			}
 
 			FRigVMExecuteOp ExecuteOp;
-			uint8* ExecuteOpPtr = (uint8*)&ExecuteOp;
+			uint8* ExecuteOpPtr = reinterpret_cast<uint8*>(&ExecuteOp);
 			for (int32 ByteIndex = 0; ByteIndex < sizeof(FRigVMExecuteOp); ByteIndex++)
 			{
 				ExecuteOpPtr[ByteIndex] = ByteCode[OriginalByteCodeIndex + ByteIndex];
