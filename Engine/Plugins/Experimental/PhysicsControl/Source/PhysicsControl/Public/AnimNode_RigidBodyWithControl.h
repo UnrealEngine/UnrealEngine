@@ -51,16 +51,6 @@ enum class MapConstraintsBehaviorType : uint8
 };
 
 /**
- * A helper function that lets any immediate simulation user update their bodies in the same way that
- * RigidBodyWithControl does.
- */
-PHYSICSCONTROL_API void UpdateBodyFromModifierData(
-	ImmediatePhysics::FActorHandle* ActorHandle,
-	ImmediatePhysics::FSimulation* PhysicsSimulation,
-	const FPhysicsControlModifierData& ModifierData,
-	const FVector& SimSpaceGravity);
-
-/**
  * Controller that simulates physics based on the physics asset of the skeletal mesh component
  */
 USTRUCT()

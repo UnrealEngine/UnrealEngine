@@ -1815,6 +1815,168 @@ private:
 };
 
 USTRUCT(BlueprintType)
+struct CONTROLRIG_API FRigPhysicsSolverID
+{
+public:
+	
+	GENERATED_BODY()
+	
+	FRigPhysicsSolverID()
+		: Guid()
+	{
+	}
+
+	explicit FRigPhysicsSolverID(const FGuid& InGuid)
+		: Guid(InGuid)
+	{
+	}
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics, meta=(ShowOnlyInnerProperties))
+	FGuid Guid;
+
+	bool IsValid() const
+	{
+		return Guid.IsValid();
+	}
+
+	FString ToString() const
+	{
+		return Guid.ToString();
+	}
+
+	bool operator == (const FRigPhysicsSolverID& InOther) const
+	{
+		return Guid == InOther.Guid;
+	}
+
+	bool operator != (const FRigPhysicsSolverID& InOther) const
+	{
+		return !(*this == InOther);
+	}
+
+	friend FArchive& operator <<(FArchive& Ar, FRigPhysicsSolverID& ID)
+	{
+		Ar << ID.Guid;
+		return Ar;
+	}
+
+	friend uint32 GetTypeHash(const FRigPhysicsSolverID& InID)
+	{
+		return GetTypeHash(InID.Guid);
+	}
+};
+
+USTRUCT(BlueprintType)
+struct CONTROLRIG_API FRigPhysicsSolverDescription
+{
+public:
+	
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics, meta=(ShowOnlyInnerProperties))
+	FRigPhysicsSolverID ID;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics, meta=(ShowOnlyInnerProperties))
+	FName Name;
+
+	FRigPhysicsSolverDescription()
+	: ID()
+	, Name(NAME_None)
+	{}
+	
+	FRigPhysicsSolverDescription(const FRigPhysicsSolverDescription& InOther)
+	{
+		*this = InOther;
+	}
+	
+	FRigPhysicsSolverDescription& operator=(const FRigPhysicsSolverDescription& InOther)
+	{
+		CopyFrom(&InOther);
+		return *this;
+	}
+
+	void Serialize(FArchive& Ar);
+	void Save(FArchive& Ar);
+	void Load(FArchive& Ar);
+	friend FArchive& operator<<(FArchive& Ar, FRigPhysicsSolverDescription& P)
+	{
+		P.Serialize(Ar);
+		return Ar;
+	}
+
+	static FGuid MakeGuid(const FString& InObjectPath, const FName& InSolverName);
+	static FRigPhysicsSolverID MakeID(const FString& InObjectPath, const FName& InSolverName);
+
+private:
+
+	void CopyFrom(const FRigPhysicsSolverDescription* InOther);
+};
+
+USTRUCT(BlueprintType)
+struct CONTROLRIG_API FRigPhysicsSettings
+{
+	GENERATED_BODY()
+
+	FRigPhysicsSettings();
+
+	void Save(FArchive& Ar);
+	void Load(FArchive& Ar);
+
+
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Control)
+	float Mass;
+};
+
+USTRUCT(BlueprintType)
+struct CONTROLRIG_API FRigPhysicsElement : public FRigSingleParentElement
+{
+public:
+	
+	GENERATED_BODY()
+	DECLARE_RIG_ELEMENT_METHODS(FRigPhysicsElement)
+
+	static const EElementIndex ElementTypeIndex;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics, meta=(ShowOnlyInnerProperties))
+	FRigPhysicsSolverID Solver;
+
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Physics, meta=(ShowOnlyInnerProperties))
+	FRigPhysicsSettings Settings;
+	
+	FRigPhysicsElement()
+        : FRigPhysicsElement(nullptr)
+	{ }
+	
+	FRigPhysicsElement(const FRigPhysicsElement& InOther)
+	{
+		*this = InOther;
+	}
+	
+	FRigPhysicsElement& operator=(const FRigPhysicsElement& InOther)
+	{
+		Super::operator=(InOther);
+		Solver = InOther.Solver;
+		Settings = InOther.Settings;
+		return *this;
+	}
+	
+	virtual ~FRigPhysicsElement() override {}
+
+	virtual void Save(FArchive& A, const FRigHierarchySerializationSettings& InSettings) override;
+	virtual void Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings) override;
+
+private:
+	explicit FRigPhysicsElement(URigHierarchy* InOwner)
+		: FRigSingleParentElement(InOwner, ERigElementType::Physics)
+	{ }
+	
+	virtual void CopyFrom(const FRigBaseElement* InOther) override;
+
+	friend class URigHierarchy;
+	friend struct FRigBaseElement;
+};
+
+USTRUCT(BlueprintType)
 struct CONTROLRIG_API FRigReferenceElement final : public FRigSingleParentElement
 {
 public:

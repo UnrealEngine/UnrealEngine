@@ -2056,6 +2056,110 @@ void FRigCurveElement::CopyFrom(const FRigBaseElement* InOther)
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+// FRigPhysicsSolver
+////////////////////////////////////////////////////////////////////////////////
+
+void FRigPhysicsSolverDescription::Serialize(FArchive& Ar)
+{
+	if (Ar.IsSaving() || Ar.IsObjectReferenceCollector() || Ar.IsCountingMemory())
+	{
+		Save(Ar);
+	}
+	else if (Ar.IsLoading())
+	{
+		Load(Ar);
+	}
+}
+
+void FRigPhysicsSolverDescription::Save(FArchive& Ar)
+{
+	Ar << ID;
+	Ar << Name;
+}
+
+void FRigPhysicsSolverDescription::Load(FArchive& Ar)
+{
+	Ar << ID;
+	Ar << Name;
+}
+
+FGuid FRigPhysicsSolverDescription::MakeGuid(const FString& InObjectPath, const FName& InSolverName)
+{
+	const FString CompletePath = FString::Printf(TEXT("%s|%s"), *InObjectPath, *InSolverName.ToString());
+	return FGuid::NewDeterministicGuid(CompletePath);
+}
+
+FRigPhysicsSolverID FRigPhysicsSolverDescription::MakeID(const FString& InObjectPath, const FName& InSolverName)
+{
+	return FRigPhysicsSolverID(MakeGuid(InObjectPath, InSolverName));
+}
+
+void FRigPhysicsSolverDescription::CopyFrom(const FRigPhysicsSolverDescription* InOther)
+{
+	if(InOther)
+	{
+		ID = InOther->ID;
+		Name = InOther->Name;
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// FRigPhysicsSettings
+////////////////////////////////////////////////////////////////////////////////
+
+FRigPhysicsSettings::FRigPhysicsSettings()
+	: Mass(1.f)
+{
+}
+
+void FRigPhysicsSettings::Save(FArchive& Ar)
+{
+	Ar << Mass;
+}
+
+void FRigPhysicsSettings::Load(FArchive& Ar)
+{
+	Ar << Mass;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// FRigPhysicsElement
+////////////////////////////////////////////////////////////////////////////////
+
+const FRigBaseElement::EElementIndex FRigPhysicsElement::ElementTypeIndex = PhysicsElement;
+
+void FRigPhysicsElement::Save(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
+{
+	Super::Save(Ar, InSettings);
+
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::StaticData)
+	{
+		Ar << Solver;
+		Settings.Save(Ar);
+	}
+}
+
+void FRigPhysicsElement::Load(FArchive& Ar, const FRigHierarchySerializationSettings& InSettings)
+{
+	Super::Load(Ar, InSettings);
+
+	if(InSettings.SerializationPhase == FRigHierarchySerializationSettings::StaticData)
+	{
+		Ar << Solver;
+		Settings.Load(Ar);
+	}
+}
+
+void FRigPhysicsElement::CopyFrom(const FRigBaseElement* InOther)
+{
+	Super::CopyFrom(InOther);
+	
+	const FRigPhysicsElement* Source = CastChecked<FRigPhysicsElement>(InOther);
+	Solver = Source->Solver;
+	Settings = Source->Settings;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 // FRigReferenceElement
 ////////////////////////////////////////////////////////////////////////////////
 

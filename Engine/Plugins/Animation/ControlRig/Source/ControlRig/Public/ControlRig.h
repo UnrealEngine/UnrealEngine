@@ -21,7 +21,6 @@
 #include "Animation/MeshDeformerInstance.h"
 #include "Animation/MeshDeformerProducer.h"
 #include "Rigs/RigModuleDefines.h"
-#include "Rigs/RigPhysics.h"
 
 #if WITH_EDITOR
 #include "RigVMModel/RigVMPin.h"
@@ -45,7 +44,6 @@ class UTransformableControlHandle;
 struct FReferenceSkeleton;
 struct FRigUnit;
 struct FRigControl;
-struct FRigPhysicsSolverBase;
 
 CONTROLRIG_API DECLARE_LOG_CATEGORY_EXTERN(LogControlRig, Log, All);
 
@@ -716,37 +714,50 @@ protected:
 private:
 	float DebugBoneRadiusMultiplier;
 
-	// Physics Solvers/Worlds
-	TMap<FRigPhysicsSolverID, TSharedPtr<FRigPhysicsSolverBase>> PhysicsSolvers;
+	// Physics Solvers
+	TArray<FRigPhysicsSolverDescription> PhysicsSolvers;
 
 public:
 
 	/**
-	 * Returns the physics world given a solver ID
-	 * @param InID The id identifying the physics solver
-	 * @return The physics solver (may be null)
+	 * Returns the number of physics solvers
+	 * @return The number of physics solvers
 	 */
-	FRigPhysicsSolverBase* GetPhysicsSolver(const FRigPhysicsSolverID& InID);
+	int32 NumPhysicsSolvers() const; 
 
 	/**
-	 * Returns the physics world given a solver ID
-	 * @param InID The id identifying the physics solver
-	 * @return The physics solver (may be null)
+	 * Returns a physics solver by index (or nullptr)
+	 * @param InIndex The index of the physics solver to return
+	 * @return The physics solver
 	 */
-	const FRigPhysicsSolverBase* GetPhysicsSolver(const FRigPhysicsSolverID& InID) const;
+	const FRigPhysicsSolverDescription* GetPhysicsSolver(int32 InIndex) const; 
 
 	/**
-	 * Finds a physics solver given its name
+	 * Finds a new physics solver given its guid
+	 * @param InID The id identifying the physics solver
+	 * @return The physics solver
+	 */
+	const FRigPhysicsSolverDescription* FindPhysicsSolver(const FRigPhysicsSolverID& InID) const; 
+
+	/**
+	 * Finds a new physics solver given its name
 	 * @param InName The name identifying the physics solver in the scope of this control rig
 	 * @return The physics solver
 	 */
-	const FRigPhysicsSolverBase* FindPhysicsSolverByName(FName InName) const; 
+	const FRigPhysicsSolverDescription* FindPhysicsSolverByName(const FName& InName) const; 
 
 	/**
-	 * Registers and stores (taking ownership) of a physics world, returning an ID for it. The world will be 
-	 * responsible for the low-level storage and simulation of objects.
+	 * Adds a physics solver to the hierarchy
+	 * @param InName The suggested name of the new physics solver - will eventually be corrected by the namespace
+	 * @param bSetupUndo If set to true the stack will record the change for undo / redo
+	 * @param bPrintPythonCommand If set to true a python command equivalent to this call will be printed out
+	 * @return The ID for the newly created physics solver.
 	 */
-	FRigPhysicsSolverID RegisterPhysicsSolver(TSharedPtr<FRigPhysicsSolverBase> PhysicsWorld, FName Name);
+	UFUNCTION(BlueprintCallable, Category = ControlRig)
+	FRigPhysicsSolverID AddPhysicsSolver(
+		FName InName,
+		bool bSetupUndo = false,
+		bool bPrintPythonCommand = false);
 
 #if WITH_EDITOR	
 
