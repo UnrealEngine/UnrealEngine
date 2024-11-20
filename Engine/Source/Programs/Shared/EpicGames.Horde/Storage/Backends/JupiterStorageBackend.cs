@@ -194,7 +194,7 @@ namespace EpicGames.Horde.Storage.Backends
 			}
 		}
 
-		static byte[] CreateCbObject(ReadOnlyMemory<byte> payload, IReadOnlyCollection<BlobLocator> imports)
+		static byte[] CreateCbObject(byte[] payload, IReadOnlyCollection<BlobLocator> imports)
 		{
 			CbWriter writer = new CbWriter();
 			writer.BeginObject();
