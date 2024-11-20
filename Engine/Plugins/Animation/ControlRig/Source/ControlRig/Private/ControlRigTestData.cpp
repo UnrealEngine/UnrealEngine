@@ -3,6 +3,8 @@
 #include "ControlRigTestData.h"
 #include "ControlRig.h"
 #include "ControlRigObjectVersion.h"
+#include "Units/Execution/RigUnit_PrepareForExecution.h"
+#include "Units/Execution/RigUnit_BeginExecution.h"
 #include "HAL/PlatformTime.h"
 #if WITH_EDITOR
 #include "AssetToolsModule.h"
@@ -173,6 +175,11 @@ void UControlRigTestData::Serialize(FArchive& Ar)
 			}
 		}
 	}
+
+	if (EventQueue.IsEmpty())
+	{
+		EventQueue = {FRigUnit_BeginExecution::EventName};
+	}
 }
 
 UControlRigTestData* UControlRigTestData::CreateNewAsset(FString InDesiredPackagePath, FString InBlueprintPathName)
@@ -249,6 +256,7 @@ bool UControlRigTestData::Record(UControlRig* InControlRig, double InRecordingDu
 	ReleaseReplay();
 	ClearDelegates(InControlRig);
 
+	EventQueue = InControlRig->EventQueue;
 	DesiredRecordingDuration = InRecordingDuration;
 	TimeAtStartOfRecording = FPlatformTime::Seconds();
 
@@ -264,25 +272,58 @@ bool UControlRigTestData::Record(UControlRig* InControlRig, double InRecordingDu
 		);
 	}
 
-	PreForwardHandle = InControlRig->OnPreForwardsSolve_AnyThread().AddLambda(
-		[this](UControlRig* InControlRig, const FName& InEventName)
+	PreEventHandle = InControlRig->OnPreExecuted_AnyThread().AddLambda(
+		[this](URigVMHost* InRigVMHost, const FName& InEventName)
 		{
+			UControlRig* ControlRig = Cast<UControlRig>(InRigVMHost);
+			if (!ControlRig)
+			{
+				return;
+			}
+
+			if (InEventName == FRigUnit_PrepareForExecution::EventName)
+			{
+				return;
+			}
+
+			
+			if (InEventName != EventQueue[0])
+			{
+				return;
+			}
+			
 			FControlRigTestDataFrame Frame;
-			Frame.Store(InControlRig);
+			Frame.Store(ControlRig);
 
 			// reapply the variable data. we are doing this to make sure that
 			// the results in the rig are the same during a recording and replay.
-			Frame.RestoreVariables(InControlRig);
+			Frame.RestoreVariables(ControlRig);
 			
 			InputFrames.Add(Frame);
 		}
 	);
 
-	PostForwardHandle = InControlRig->OnPostForwardsSolve_AnyThread().AddLambda(
-		[this](UControlRig* InControlRig, const FName& InEventName)
+	PostEventHandle = InControlRig->OnExecuted_AnyThread().AddLambda(
+		[this](URigVMHost* InRigVMHost, const FName& InEventName)
 		{
+			UControlRig* ControlRig = Cast<UControlRig>(InRigVMHost);
+			if (!ControlRig)
+			{
+				return;
+			}
+
+			if (InEventName == FRigUnit_PrepareForExecution::EventName)
+			{
+				return;
+			}
+
+			if (InEventName != EventQueue.Last())
+			{
+				return;
+			}
+			
 			FControlRigTestDataFrame Frame;
-			Frame.Store(InControlRig);
+			Frame.Store(ControlRig);
 			OutputFrames.Add(Frame);
 			LastFrameIndex = INDEX_NONE;
 			(void)MarkPackageDirty();
@@ -294,7 +335,7 @@ bool UControlRigTestData::Record(UControlRig* InControlRig, double InRecordingDu
 				DesiredRecordingDuration = 0.0;
 
 				// Once clear delegates is called, we no longer have access to this pointer
-				ClearDelegates(InControlRig);
+				ClearDelegates(ControlRig);
 			}
 		}
 	);
@@ -311,7 +352,8 @@ bool UControlRigTestData::SetupReplay(UControlRig* InControlRig, bool bGroundTru
 	{
 		return false;
 	}
-	
+
+	InControlRig->EventQueue = EventQueue;
 	bIsApplyingOutputs = bGroundTruth;
 
 	if(InputFrames.IsEmpty() || OutputFrames.IsEmpty())
@@ -330,42 +372,64 @@ bool UControlRigTestData::SetupReplay(UControlRig* InControlRig, bool bGroundTru
 		}
 	);
 
-	PreForwardHandle = InControlRig->OnPreForwardsSolve_AnyThread().AddLambda(
-		[this](UControlRig* InControlRig, const FName& InEventName)
+	PreEventHandle = InControlRig->OnPreExecuted_AnyThread().AddLambda(
+		[this](URigVMHost* InRigVMHost, const FName& InEventName)
 		{
-			// loop the animation data
-			if(InControlRig->GetAbsoluteTime() < GetTimeRange().X - SMALL_NUMBER ||
-				InControlRig->GetAbsoluteTime() > GetTimeRange().Y + SMALL_NUMBER)
+			UControlRig* ControlRig = Cast<UControlRig>(InRigVMHost);
+			if (!ControlRig || InEventName == FRigUnit_PrepareForExecution::EventName)
 			{
-				InControlRig->SetAbsoluteAndDeltaTime(GetTimeRange().X, InControlRig->GetDeltaTime());
+				return;
+			}
+
+			if (InEventName != EventQueue[0])
+			{
+				return;
 			}
 			
-			const int32 FrameIndex = GetFrameIndexForTime(InControlRig->GetAbsoluteTime(), true);
+			// loop the animation data
+			if(ControlRig->GetAbsoluteTime() < GetTimeRange().X - SMALL_NUMBER ||
+				ControlRig->GetAbsoluteTime() > GetTimeRange().Y + SMALL_NUMBER)
+			{
+				ControlRig->SetAbsoluteAndDeltaTime(GetTimeRange().X, ControlRig->GetDeltaTime());
+			}
+			
+			const int32 FrameIndex = GetFrameIndexForTime(ControlRig->GetAbsoluteTime(), true);
 			const FControlRigTestDataFrame& Frame = InputFrames[FrameIndex];
-			Frame.Restore(InControlRig, false);
+			Frame.Restore(ControlRig, false);
 
 			if(Frame.DeltaTime > SMALL_NUMBER)
 			{
-				InControlRig->SetDeltaTime(Frame.DeltaTime);
+				ControlRig->SetDeltaTime(Frame.DeltaTime);
 			}
 		}
 	);
 
-	PostForwardHandle = InControlRig->OnPostForwardsSolve_AnyThread().AddLambda(
-		[this](UControlRig* InControlRig, const FName& InEventName)
+	PostEventHandle = InControlRig->OnExecuted_AnyThread().AddLambda(
+		[this](URigVMHost* InRigVMHost, const FName& InEventName)
 		{
-			const FRigPose CurrentPose = InControlRig->GetHierarchy()->GetPose();
+			UControlRig* ControlRig = Cast<UControlRig>(InRigVMHost);
+			if (!ControlRig || InEventName == FRigUnit_PrepareForExecution::EventName)
+			{
+				return;
+			}
+
+			if (InEventName != EventQueue.Last())
+			{
+				return;
+			}
+			
+			const FRigPose CurrentPose = ControlRig->GetHierarchy()->GetPose();
 
 			const FControlRigTestDataFrame& Frame = OutputFrames[LastFrameIndex];
 			if(bIsApplyingOutputs)
 			{
-				Frame.Restore(InControlRig, false);
+				Frame.Restore(ControlRig, false);
 			}
 
 			const FRigPose& ExpectedPose = Frame.Pose;
 
 			// draw differences of the pose result of the rig onto the screen
-			FRigVMDrawInterface& DrawInterface = InControlRig->GetDrawInterface();
+			FRigVMDrawInterface& DrawInterface = ControlRig->GetDrawInterface();
 			for(const FRigPoseElement& ExpectedPoseElement : ExpectedPose)
 			{
 				const int32 CurrentPoseIndex = CurrentPose.GetIndex(ExpectedPoseElement.Index.GetKey());
@@ -428,15 +492,15 @@ void UControlRigTestData::ClearDelegates(UControlRig* InControlRig)
 			InControlRig->OnPreConstruction_AnyThread().Remove(PreConstructionHandle);
 			PreConstructionHandle.Reset();
 		}
-		if(PreForwardHandle.IsValid())
+		if(PreEventHandle.IsValid())
 		{
-			InControlRig->OnPreForwardsSolve_AnyThread().Remove(PreForwardHandle);
-			PreForwardHandle.Reset();
+			InControlRig->OnPreExecuted_AnyThread().Remove(PreEventHandle);
+			PreEventHandle.Reset();
 		}
-		if(PostForwardHandle.IsValid())
+		if(PostEventHandle.IsValid())
 		{
-			InControlRig->OnPostForwardsSolve_AnyThread().Remove(PostForwardHandle);
-			PostForwardHandle.Reset();
+			InControlRig->OnExecuted_AnyThread().Remove(PostEventHandle);
+			PostEventHandle.Reset();
 		}
 	}
 }

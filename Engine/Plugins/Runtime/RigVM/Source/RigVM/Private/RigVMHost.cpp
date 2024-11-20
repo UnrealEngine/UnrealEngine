@@ -596,6 +596,12 @@ bool URigVMHost::Execute(const FName& InEventName)
 		return false;
 	}
 
+	if (ExecutedEvent.IsBound())
+	{
+		FRigVMBracketScope BracketScope(ExecuteBracket);
+		PreExecutedEvent.Broadcast(this, InEventName);
+	}
+
 	const bool bSuccess = Execute_Internal(InEventName);
 
 #if WITH_EDITOR

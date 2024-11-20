@@ -133,6 +133,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ControlRigTestData")
 	double Tolerance;
 
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "ControlRigTestData")
+	TArray<FName> EventQueue;
+
 private:
 
 	void ClearDelegates(UControlRig* InControlRig);
@@ -143,6 +146,6 @@ private:
 	TWeakObjectPtr<UControlRig> ReplayControlRig;
 	bool bIsApplyingOutputs;
 	FDelegateHandle PreConstructionHandle;
-	FDelegateHandle PreForwardHandle;
-	FDelegateHandle PostForwardHandle;
+	FDelegateHandle PreEventHandle;
+	FDelegateHandle PostEventHandle;
 };

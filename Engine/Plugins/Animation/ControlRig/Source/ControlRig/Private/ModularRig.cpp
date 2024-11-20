@@ -405,6 +405,12 @@ bool UModularRig::Execute_Internal(const FName& InEventName)
 		});
 
 		ExecuteQueue();
+
+		if (bAccumulateTime)
+		{
+			AbsoluteTime += DeltaTime;
+		}
+		
 		return true;
 	}
 	return false;

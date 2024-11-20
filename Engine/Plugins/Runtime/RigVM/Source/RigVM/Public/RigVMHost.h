@@ -258,6 +258,7 @@ public:
 	DECLARE_EVENT_TwoParams(URigVM, FRigVMExecutedEvent, class URigVMHost*, const FName&);
 	FRigVMExecutedEvent& OnInitialized_AnyThread() { return InitializedEvent; }
 	FRigVMExecutedEvent& OnExecuted_AnyThread() { return ExecutedEvent; }
+	FRigVMExecutedEvent& OnPreExecuted_AnyThread() { return PreExecutedEvent; }
 
 	const FRigVMDrawInterface& GetDrawInterface() const { return DrawInterface; };
 	FRigVMDrawInterface& GetDrawInterface() { return DrawInterface; };
@@ -412,9 +413,11 @@ public:
 	/** Broadcasts a notification whenever the RigVMHost's memory is initialized. */
 	FRigVMExecutedEvent InitializedEvent;
 
-	/** Broadcasts a not
-	 * ification whenever the RigVMHost is executed / updated. */
+	/** Broadcasts a notification whenever the RigVMHost is executed / updated. */
 	FRigVMExecutedEvent ExecutedEvent;
+
+	/** Broadcasts a notification before the RigVMHost is executed / updated. */
+	FRigVMExecutedEvent PreExecutedEvent;
 
 protected: 
 

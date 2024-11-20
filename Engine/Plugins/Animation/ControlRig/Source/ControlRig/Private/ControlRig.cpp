@@ -1140,6 +1140,12 @@ bool UControlRig::Execute(const FName& InEventName)
 			InputAnimAttributeSnapshot.CopyFrom(*ExternalAnimAttributeContainer);
 		}
 #endif
+
+		if (PreExecutedEvent.IsBound())
+		{
+			FControlRigBracketScope BracketScope(ExecuteBracket);
+			PreExecutedEvent.Broadcast(this, InEventName);
+		}
 		
 		if (bIsPreForwardSolve || (bIsForwardSolve && !bPreForwardSolveInQueue))
 		{
