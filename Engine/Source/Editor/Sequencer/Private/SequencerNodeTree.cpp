@@ -108,6 +108,9 @@ void FSequencerNodeTree::Update()
 	UMovieScene* MovieScene = CurrentSequence->GetMovieScene();
 	CleanupMuteSolo(MovieScene);
 
+	// Cache pinned state of nodes, this needs to happen before UpdateFilters() below as some filters will look at the pinned state of child nodes
+	FPinnableExtensionShim::UpdateCachedPinnedState(RootNode);
+
 	// Re-filter the tree after updating 
 	// @todo sequencer: Newly added sections may need to be visible even when there is a filter
 	bFilterUpdateRequested = true;
@@ -128,9 +131,6 @@ void FSequencerNodeTree::Update()
 		// This must happen after the sorting
 		IGeometryExtension::UpdateVirtualGeometry(0.f, RootNode);
 	}
-
-	// Cache pinned state of nodes, needs to happen after OnTreeRefreshed
-	FPinnableExtensionShim::UpdateCachedPinnedState(RootNode);
 
 	// Update curve editor tree based on new filtered hierarchy
 	auto CurveEditorIntegration = SequenceModel->CastDynamic<FCurveEditorIntegrationExtension>();
