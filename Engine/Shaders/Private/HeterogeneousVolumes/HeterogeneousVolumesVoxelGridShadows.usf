@@ -139,6 +139,11 @@ int GetStochasticFilteringMode()
 	return StochasticFilteringMode;
 }
 
+float EvalAmbientOcclusion(float3 WorldPosition)
+{
+	return 1.0;
+}
+
 float GetIndirectInscatteringFactor()
 {
 	return 1.0;
