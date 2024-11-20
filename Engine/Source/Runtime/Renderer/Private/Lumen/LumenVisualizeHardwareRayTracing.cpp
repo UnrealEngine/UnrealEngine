@@ -703,7 +703,8 @@ void LumenVisualize::VisualizeHardwareRayTracing(
 				PermutationVector,
 				PassParameters,
 				DispatchResolution,
-				true);
+				true,
+				ERDGPassFlags::Compute);
 		}
 	}
 

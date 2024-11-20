@@ -333,8 +333,6 @@ void TraceLumenHardwareRayTracedDirectLightingShadows(
 	const bool bUseMinimalPayload = true;
 	const bool bStochastic = StochasticData.IsValid();
 
-	checkf(ComputePassFlags != ERDGPassFlags::AsyncCompute || bInlineRayTracing, TEXT("Async Lumen HWRT is only supported for inline ray tracing"));
-
 	// Set indirect dispatch arguments
 	FRDGBufferRef HardwareRayTracingIndirectArgsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.Reflection.CompactTracingIndirectArgs"));
 	{
@@ -433,7 +431,8 @@ void TraceLumenHardwareRayTracedDirectLightingShadows(
 			PassParameters, 
 			PassParameters->HardwareRayTracingIndirectArgs, 
 			0, 
-			bUseMinimalPayload);
+			bUseMinimalPayload,
+			ComputePassFlags);
 	}
 #else
 	unimplemented();
@@ -460,7 +459,6 @@ FRDGBufferSRVRef TraceLumenHardwareRayTracedDebug(
 	#if RHI_RAYTRACING
 	const bool bInlineRayTracing = Lumen::UseHardwareInlineRayTracing(*View.Family);
 	const bool bUseMinimalPayload = true;
-	checkf(ComputePassFlags != ERDGPassFlags::AsyncCompute || bInlineRayTracing, TEXT("Async Lumen HWRT is only supported for inline ray tracing"));
 
 	FLumenCardTracingParameters TracingParameters;
 	GetLumenCardTracingParameters(GraphBuilder, View, *Scene->GetLumenSceneData(View), FrameTemporaries, /*bSurfaceCacheFeedback*/ false, TracingParameters);
@@ -496,7 +494,8 @@ FRDGBufferSRVRef TraceLumenHardwareRayTracedDebug(
 			PermutationVector, 
 			PassParameters, 
 			FIntPoint(1,1), 
-			bUseMinimalPayload);
+			bUseMinimalPayload,
+			ComputePassFlags);
 	}
 	#else
 	unimplemented();

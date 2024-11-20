@@ -1271,6 +1271,8 @@ static void DisableRayTracingSupport()
 	GRHISupportsRayTracingAMDHitToken = false;
 	GRHISupportsInlineRayTracing = false;
 	GRHISupportsRayTracingShaders = false;
+
+	GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch = false;
 }
 
 static void ClearPSODriverCache()

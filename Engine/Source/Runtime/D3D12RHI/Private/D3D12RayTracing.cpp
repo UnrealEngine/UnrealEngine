@@ -1901,7 +1901,6 @@ public:
 
 		if (Lifetime == ERayTracingShaderBindingTableLifetime::Transient)
 		{
-			check(BindingType == ERayTracingLocalShaderBindingType::Transient)
 			SetHitGroupSystemParameters(RecordIndex, SystemParameters);
 		}
 		else
@@ -2960,8 +2959,11 @@ void FD3D12Device::CleanupRayTracing()
 	delete RayTracingPipelineCache;
 	RayTracingPipelineCache = nullptr;
 
-	delete RayTracingDispatchRaysDescBuffer;
-	RayTracingDispatchRaysDescBuffer = nullptr;
+	for (FD3D12Queue& Queue : Queues)
+	{
+		delete Queue.RayTracingDispatchRaysDescBuffer;
+		Queue.RayTracingDispatchRaysDescBuffer = nullptr;
+	}	
 }
 
 static D3D12_RAYTRACING_INSTANCE_FLAGS TranslateRayTracingInstanceFlags(ERayTracingInstanceFlags InFlags)
@@ -5418,6 +5420,7 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 	uint32 RayGenShaderIndex,
 	FD3D12RayTracingShaderBindingTableInternal* OptShaderTable,
 	const D3D12_DISPATCH_RAYS_DESC& DispatchDesc,
+	ED3D12QueueType QueueType,
 	FD3D12Buffer* ArgumentBuffer = nullptr, uint32 ArgumentOffset = 0)
 {
 	SCOPE_CYCLE_COUNTER(STAT_D3D12DispatchRays);
@@ -5434,7 +5437,7 @@ static void DispatchRays(FD3D12CommandContext& CommandContext,
 		// Source indirect argument buffer only contains the dispatch dimensions, however D3D12 requires a full D3D12_DISPATCH_RAYS_DESC structure.
 		// We create a new buffer, fill the SBT pointers on CPU and copy the dispatch dimensions into the right place.
 
-		DispatchRaysDescBuffer = Device->GetRayTracingDispatchRaysDescBuffer();
+		DispatchRaysDescBuffer = Device->GetRayTracingDispatchRaysDescBuffer(QueueType);
 		FD3D12Resource* DispatchRaysDescBufferResource = DispatchRaysDescBuffer->GetResource();
 
 		CommandContext.TransitionResource(DispatchRaysDescBufferResource, D3D12_RESOURCE_STATE_TBD, D3D12_RESOURCE_STATE_COPY_DEST, 0);
@@ -5634,7 +5637,7 @@ void FD3D12CommandContext::RHIRayTraceDispatch(FRHIRayTracingPipelineState* InRa
 	DispatchDesc.Height = Height;
 	DispatchDesc.Depth = 1;
 
-	DispatchRays(*this, GlobalResourceBindings, Pipeline, RayGenShaderIndex, ShaderTableForDevice, DispatchDesc);
+	DispatchRays(*this, GlobalResourceBindings, Pipeline, RayGenShaderIndex, ShaderTableForDevice, DispatchDesc, QueueType);
 }
 
 void FD3D12CommandContext::RHIRayTraceDispatchIndirect(FRHIRayTracingPipelineState* InRayTracingPipelineState, FRHIRayTracingShader* RayGenShaderRHI,
@@ -5656,7 +5659,7 @@ void FD3D12CommandContext::RHIRayTraceDispatchIndirect(FRHIRayTracingPipelineSta
 
 	const FD3D12ShaderIdentifier& RayGenShaderIdentifier = Pipeline->RayGenShaders.Identifiers[RayGenShaderIndex];
 	D3D12_DISPATCH_RAYS_DESC DispatchDesc = ShaderTableForDevice->GetDispatchRaysDesc(GetParentDevice(), RayGenShaderIdentifier);
-	DispatchRays(*this, GlobalResourceBindings, Pipeline, RayGenShaderIndex, ShaderTableForDevice, DispatchDesc, RetrieveObject<FD3D12Buffer>(ArgumentBuffer), ArgumentOffset);
+	DispatchRays(*this, GlobalResourceBindings, Pipeline, RayGenShaderIndex, ShaderTableForDevice, DispatchDesc, QueueType, RetrieveObject<FD3D12Buffer>(ArgumentBuffer), ArgumentOffset);
 }
 
 static void SetRayTracingHitGroup(

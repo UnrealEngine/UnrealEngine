@@ -1025,7 +1025,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
 				Parameters,
 				TemporalResamplingState.HistoryReservoirViewSize,
 				View,
-				bUseMinimalPayload);
+				bUseMinimalPayload,
+				ERDGPassFlags::Compute);
 		}
 	}
 
@@ -1064,7 +1065,8 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenReSTIRGather(
 			Parameters,
 			ReSTIRParameters.ReservoirViewSize,
 			View,
-			bUseMinimalPayload);
+			bUseMinimalPayload,
+			ERDGPassFlags::Compute);
 	}
 
 	const bool bUseTemporalResampling = GLumenReSTIRTemporalResampling != 0 && View.ViewState;

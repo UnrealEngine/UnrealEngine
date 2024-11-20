@@ -1139,7 +1139,8 @@ void MegaLights::RayTraceLightSamples(
 						PassParameters,
 						PassParameters->CompactedTraceParameters.IndirectArgs,
 						(int32)MegaLights::ECompactedTraceIndirectArgs::NumTraces,
-						/*bUseMinimalPayload*/ true);
+						/*bUseMinimalPayload*/ true,
+						ERDGPassFlags::Compute);
 				}
 			}
 
@@ -1181,7 +1182,8 @@ void MegaLights::RayTraceLightSamples(
 						PassParameters,
 						PassParameters->CompactedTraceParameters.IndirectArgs,
 						(int32)MegaLights::ECompactedTraceIndirectArgs::NumTraces,
-						/*bUseMinimalPayload*/ true);
+						/*bUseMinimalPayload*/ true,
+						ERDGPassFlags::Compute);
 				}
 			}
 
@@ -1222,7 +1224,8 @@ void MegaLights::RayTraceLightSamples(
 					PassParameters,
 					PassParameters->CompactedTraceParameters.IndirectArgs,
 					(int32)MegaLights::ECompactedTraceIndirectArgs::NumTraces,
-					/*bUseMinimalPayload*/ false);
+					/*bUseMinimalPayload*/ false,
+					ERDGPassFlags::Compute);
 			}
 			#endif
 		}

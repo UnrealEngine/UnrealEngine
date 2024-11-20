@@ -268,6 +268,46 @@ public:
 
 	virtual void RHIDispatchComputeShader(uint32 ThreadGroupCountX, uint32 ThreadGroupCountY, uint32 ThreadGroupCountZ) = 0;
 
+	virtual void RHIRayTraceDispatch(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* RayGenShader,
+		FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings,
+		uint32 Width, uint32 Height)
+	{
+		checkNoEntry();
+	}
+
+	void RHIRayTraceDispatch(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* RayGenShader,
+		FRHIRayTracingScene* Scene,
+		const FRayTracingShaderBindings& GlobalResourceBindings,
+		uint32 Width, uint32 Height)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			RHIRayTraceDispatch(RayTracingPipelineState, RayGenShader,
+				Scene->FindOrCreateShaderBindingTable(RayTracingPipelineState),
+				GlobalResourceBindings,
+				Width, Height);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	virtual void RHIRayTraceDispatchIndirect(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* RayGenShader,
+		FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings,
+		FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset)
+	{
+		checkNoEntry();
+	}
+
+	void RHIRayTraceDispatchIndirect(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* RayGenShader,
+		FRHIRayTracingScene* Scene,
+		const FRayTracingShaderBindings& GlobalResourceBindings,
+		FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			RHIRayTraceDispatchIndirect(RayTracingPipelineState, RayGenShader,
+				Scene->FindOrCreateShaderBindingTable(RayTracingPipelineState),
+				GlobalResourceBindings,
+				ArgumentBuffer, ArgumentOffset);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
 	virtual void RHIDispatchIndirectComputeShader(FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) = 0;
 
 	virtual void RHISetAsyncComputeBudget(EAsyncComputeBudget Budget) {}
@@ -785,46 +825,6 @@ public:
 	virtual void RHIClearShaderBindingTable(FRHIShaderBindingTable* SBT)
 	{
 		checkNoEntry();
-	}
-
-	virtual void RHIRayTraceDispatch(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* RayGenShader,
-		FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings,
-		uint32 Width, uint32 Height)
-	{
-		checkNoEntry();
-	}
-
-	void RHIRayTraceDispatch(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* RayGenShader,
-		FRHIRayTracingScene* Scene,
-		const FRayTracingShaderBindings& GlobalResourceBindings,
-		uint32 Width, uint32 Height)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		RHIRayTraceDispatch(RayTracingPipelineState, RayGenShader,
-			Scene->FindOrCreateShaderBindingTable(RayTracingPipelineState),
-			GlobalResourceBindings,
-			Width, Height);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	virtual void RHIRayTraceDispatchIndirect(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* RayGenShader,
-		FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings,
-		FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset)
-	{
-		checkNoEntry();
-	}
-
-	void RHIRayTraceDispatchIndirect(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* RayGenShader,
-		FRHIRayTracingScene* Scene,
-		const FRayTracingShaderBindings& GlobalResourceBindings,
-		FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset)
-	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		RHIRayTraceDispatchIndirect(RayTracingPipelineState, RayGenShader,
-			Scene->FindOrCreateShaderBindingTable(RayTracingPipelineState),
-			GlobalResourceBindings,
-			ArgumentBuffer, ArgumentOffset);
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	
 	virtual void RHISetBindingsOnShaderBindingTable(FRHIShaderBindingTable* SBT, FRHIRayTracingPipelineState* Pipeline, uint32 NumBindings, const FRayTracingLocalShaderBindings* Bindings, ERayTracingBindingType BindingType)

@@ -504,7 +504,8 @@ void DispatchRayGenOrComputeShader(
 			Parameters,
 			Parameters->HardwareRayTracingIndirectArgs,
 			0,
-			bUseMinimalPayload);
+			bUseMinimalPayload,
+			ComputePassFlags);
 	}
 }
 
@@ -538,8 +539,6 @@ void RenderLumenHardwareRayTracingReflections(
 	const bool bUseDistantScreenTraces = !bUseFarFieldForReflections
 		&& LumenReflections::UseDistantScreenTraces(View)
 		&& RayTracing::GetCullingMode(View.Family->EngineShowFlags) != RayTracing::ECullingMode::Disabled;
-
-	checkf(ComputePassFlags != ERDGPassFlags::AsyncCompute || bInlineRayTracing, TEXT("Async Lumen HWRT is only supported for inline ray tracing"));
 
 	const FIntPoint BufferSize = ReflectionTracingParameters.ReflectionTracingBufferSize;
 	const int32 RayCount = BufferSize.X * BufferSize.Y;

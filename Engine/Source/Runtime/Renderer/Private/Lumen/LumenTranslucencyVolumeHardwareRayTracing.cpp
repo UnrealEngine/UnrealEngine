@@ -116,8 +116,6 @@ void HardwareRayTraceTranslucencyVolume(
 	bool bUseMinimalPayload = true;
 	bool bInlineRayTracing = Lumen::UseHardwareInlineRayTracing(*View.Family);
 
-	checkf(ComputePassFlags != ERDGPassFlags::AsyncCompute || bInlineRayTracing, TEXT("Async Lumen HWRT is only supported for inline ray tracing"));
-
 	// Cast rays
 	{
 		FLumenTranslucencyVolumeHardwareRayTracingRGS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLumenTranslucencyVolumeHardwareRayTracingRGS::FParameters>();
@@ -162,7 +160,8 @@ void HardwareRayTraceTranslucencyVolume(
 				PermutationVector,
 				PassParameters,
 				DispatchResolution,
-				bUseMinimalPayload);
+				bUseMinimalPayload,
+				ComputePassFlags);
 		}
 	}
 

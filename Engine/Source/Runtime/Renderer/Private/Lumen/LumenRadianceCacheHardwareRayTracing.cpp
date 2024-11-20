@@ -415,7 +415,8 @@ void DispatchRayGenOrComputeShader(
 			PassParameters,
 			PassParameters->HardwareRayTracingIndirectArgs,
 			0,
-			bUseMinimalPayload);
+			bUseMinimalPayload,
+			ComputePassFlags);
 	}	
 }
 
@@ -518,7 +519,6 @@ void LumenRadianceCache::RenderLumenHardwareRayTracingRadianceCache(
 
 		const bool bInlineRayTracing = Lumen::UseHardwareInlineRayTracing(*View.Family);
 		const bool bUseHitLighting = LumenRadianceCache::UseHitLighting(View, DiffuseIndirectMethod);
-		checkf(ComputePassFlags != ERDGPassFlags::AsyncCompute || bInlineRayTracing, TEXT("Async Lumen HWRT is only supported for inline ray tracing"));
 
 		// Setup indirect parameters
 		FRDGBufferRef HardwareRayTracingIndirectArgsBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateIndirectDesc<FRHIDispatchIndirectParameters>(1), TEXT("Lumen.RadianceCache.HardwareRayTracing.IndirectArgsBuffer"));

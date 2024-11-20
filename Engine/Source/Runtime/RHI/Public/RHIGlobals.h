@@ -427,6 +427,9 @@ struct FRHIGlobals
 
 		/** Whether or not the RHI supports async building ray tracing acceleration structures. */
 		bool SupportsAsyncBuildAccelerationStructure = false;
+		
+		/** Whether or not the RHI supports async ray trace dispatch calls. */
+		bool SupportsAsyncRayTraceDispatch = false;
 
 		/** Whether or not the RHI supports the AMD Hit Token extension. */
 		bool SupportsAMDHitToken = false;

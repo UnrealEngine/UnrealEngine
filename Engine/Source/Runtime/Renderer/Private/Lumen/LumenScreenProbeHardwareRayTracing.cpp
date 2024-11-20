@@ -379,7 +379,8 @@ void DispatchRayGenOrComputeShader(
 			Parameters,
 			Parameters->HardwareRayTracingIndirectArgs,
 			0,
-			bUseMinimalPayload);
+			bUseMinimalPayload,
+			ComputePassFlags);
 	}	
 }
 
@@ -398,9 +399,6 @@ void RenderHardwareRayTracingScreenProbe(
 	ERDGPassFlags ComputePassFlags)
 #if RHI_RAYTRACING
 {
-	// Async only supported for inline ray tracing
-	check(ComputePassFlags != ERDGPassFlags::AsyncCompute || Lumen::UseHardwareInlineRayTracing(*View.Family));
-
 	const uint32 NumTracesPerProbe = ScreenProbeParameters.ScreenProbeTracingOctahedronResolution * ScreenProbeParameters.ScreenProbeTracingOctahedronResolution;
 	FIntPoint RayTracingResolution = FIntPoint(ScreenProbeParameters.ScreenProbeAtlasViewSize.X * ScreenProbeParameters.ScreenProbeAtlasViewSize.Y * NumTracesPerProbe, 1);
 	int32 MaxRayCount = RayTracingResolution.X * RayTracingResolution.Y;
