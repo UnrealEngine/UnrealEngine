@@ -181,9 +181,14 @@ void SCurveEditorViewNormalized::UpdateViewToTransformCurves(double InputMin, do
 		{
 			continue;
 		}
+		
+		// Consider the whole time range when getting the value range
+		double MinTime;
+		double MaxTime;
+		Curve->GetTimeRange(MinTime, MaxTime);
 
 		double CurveOutputMin = 0, CurveOutputMax = 1;
-		Curve->GetValueRange(InputMin, InputMax, CurveOutputMin, CurveOutputMax);
+		Curve->GetValueRange(MinTime, MaxTime, CurveOutputMin, CurveOutputMax);
 
 		It->Value.ViewToCurveTransform = CalculateViewToCurveTransform(OutputMin, OutputMax, CurveOutputMin, CurveOutputMax);
 	}
@@ -192,19 +197,30 @@ void SCurveEditorViewNormalized::UpdateViewToTransformCurves(double InputMin, do
 
 void SCurveEditorViewNormalized::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
 {
-	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
-	if (!CurveEditor)
+	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+	if (CurveEditor.IsValid() && !CurveEditor->AreBoundTransformUpdatesSuppressed())
 	{
-		return;
+		InternalUpdateViewToTransformCurves();
 	}
 
-	if (!CurveEditor->AreBoundTransformUpdatesSuppressed())
+	SInteractiveCurveEditorView::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
+}
+
+FReply SCurveEditorViewNormalized::OnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	InternalUpdateViewToTransformCurves();
+
+	return SInteractiveCurveEditorView::OnMouseButtonUp(MyGeometry, MouseEvent);
+}
+
+void SCurveEditorViewNormalized::InternalUpdateViewToTransformCurves()
+{
+	const TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+	if (CurveEditor.IsValid())
 	{
 		bFixedOutputBounds = false;
 		double InputMin = 0, InputMax = 1;
 		GetInputBounds(InputMin, InputMax);
 		UpdateViewToTransformCurves(InputMin, InputMax);
 	}
-
-	SInteractiveCurveEditorView::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 }
