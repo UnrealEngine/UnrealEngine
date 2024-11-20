@@ -14,7 +14,8 @@ namespace UnrealBuildTool.Rules
 					"RigVM",
 					"ControlRig",
 					"Engine",
-					"RenderCore"
+					"RenderCore",
+					"HierarchyTableRuntime"
 				}
 			);
 

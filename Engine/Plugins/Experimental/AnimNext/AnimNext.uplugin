@@ -37,7 +37,15 @@
 			"Name": "EditorScriptingUtilities",
 			"Enabled": true,
 			"TargetAllowList": [ "Editor" ]
-		}
+		},
+		{
+			"Name": "HierarchyTable",
+			"Enabled": true
+		},
+		{
+			"Name": "HierarchyTableBuiltin",
+			"Enabled": true
+		},
 	],
 	"Modules" :
 	[

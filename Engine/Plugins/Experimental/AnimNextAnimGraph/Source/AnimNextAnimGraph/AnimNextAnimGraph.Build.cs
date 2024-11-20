@@ -21,6 +21,8 @@ namespace UnrealBuildTool.Rules
 					"RigVM",
 					"Engine",
 					"AnimNext",
+					"HierarchyTableRuntime",
+					"HierarchyTableBuiltinRuntime"
 				}
 			);
 

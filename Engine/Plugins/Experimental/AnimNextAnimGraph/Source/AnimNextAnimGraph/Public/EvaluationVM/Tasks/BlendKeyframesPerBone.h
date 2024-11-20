@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Animation/AnimCurveTypes.h"
+#include "Animation/NamedValueArray.h"
 #include "CoreMinimal.h"
 #include "EvaluationVM/EvaluationTask.h"
 #include "EvaluationVM/Tasks/BlendKeyframes.h"
@@ -10,6 +12,8 @@
 
 struct FBlendSampleData;
 class UBlendProfile;
+class IInterpolationIndexProvider;
+class USkeleton;
 
 /*
  * Blend Overwrite Keyframe Per Bone With Scale Task
@@ -30,6 +34,8 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask
 
 	static FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask Make(TWeakObjectPtr<const UBlendProfile> BlendProfile, const FBlendSampleData& BlendData, float ScaleFactor);
 
+	static FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask Make(const IInterpolationIndexProvider* BlendProfile, const USkeleton* Skeleton, const FBlendSampleData& BlendData, float ScaleFactor);
+
 	// Task entry point
 	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
 
@@ -40,8 +46,9 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextBlendOverwriteKeyframePerBoneWithScaleTask
 
 	// The blend profile to use
 	// An optional blend profile provides a blend weight per bone
-	UPROPERTY()
-	TWeakObjectPtr<const UBlendProfile> BlendProfile;
+	const IInterpolationIndexProvider* BlendProfile = nullptr;
+
+	const USkeleton* SourceSkeleton = nullptr;
 };
 
 /*
@@ -81,4 +88,41 @@ struct ANIMNEXTANIMGRAPH_API FAnimNextBlendAddKeyframePerBoneWithScaleTask : pub
 	// An optional blend profile provides a blend weight per bone
 	UPROPERTY()
 	TWeakObjectPtr<const UBlendProfile> BlendProfile;
+};
+
+
+USTRUCT()
+struct ANIMNEXTANIMGRAPH_API FAnimNextBlendKeyframePerBoneWithScaleTask : public FAnimNextBlendAddKeyframeWithScaleTask
+{
+	GENERATED_BODY()
+
+	DECLARE_ANIM_EVALUATION_TASK(FAnimNextBlendKeyframePerBoneWithScaleTask)
+
+	struct FNamedFloat
+	{
+		FName Name;
+		float Value;
+
+		FNamedFloat(const FName InName, const float InValue)
+			: Name(InName)
+			, Value(InValue)
+		{
+		}
+	};
+
+	static FAnimNextBlendKeyframePerBoneWithScaleTask Make(TSharedPtr<IInterpolationIndexProvider> BlendProfile, const USkeleton* Skeleton, const TArray<float>& BoneMaskWeights, const UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement>& CurveMaskWeights, const TArray<FNamedFloat>& AttributeMaskWeights, float ScaleFactor);
+
+	// Task entry point
+	virtual void Execute(UE::AnimNext::FEvaluationVM& VM) const override;
+
+private:
+	TArray<float> BoneMaskWeights;
+
+	UE::Anim::TNamedValueArray<FDefaultAllocator, UE::Anim::FCurveElement> CurveMaskWeights;
+
+	TArray<FNamedFloat> AttributeMaskWeights;
+
+	TSharedPtr<IInterpolationIndexProvider> BlendProfile = nullptr;
+
+	const USkeleton* SourceSkeleton = nullptr;
 };

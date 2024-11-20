@@ -82,18 +82,30 @@ namespace UE::AnimNext
 
 	void BlendOverwritePerBoneWithScale(
 		const FTransformArrayAoSView& Dest, const FTransformArrayAoSConstView& Source,
-		const TArrayView<const int32>& LODBoneIndexToWeightIndexMap, const TArrayView<const float>& BoneWeights, const float DefaultScaleWeight)
+		const TArrayView<const int32>& LODBoneIndexToWeightIndexMap, const TArrayView<const float>& BoneWeights, const float DefaultScaleWeight, const bool bInvert)
 	{
 		const ScalarRegister VDefaultScaleWeight(DefaultScaleWeight);
 		const int32 NumTransforms = Source.Num();
 
 		check(Dest.Num() >= NumTransforms);
-
-		for (int32 LODBoneIndex = 0; LODBoneIndex < NumTransforms; ++LODBoneIndex)
+		
+		if (bInvert)
 		{
-			const int32 PerBoneIndex = LODBoneIndexToWeightIndexMap[LODBoneIndex];
-			const ScalarRegister VScaleWeight = BoneWeights.IsValidIndex(PerBoneIndex) ? ScalarRegister(BoneWeights[PerBoneIndex]) : VDefaultScaleWeight;
-			Dest[LODBoneIndex] = Source[LODBoneIndex] * VScaleWeight;
+			for (int32 LODBoneIndex = 0; LODBoneIndex < NumTransforms; ++LODBoneIndex)
+			{
+				const int32 PerBoneIndex = LODBoneIndexToWeightIndexMap[LODBoneIndex];
+				const ScalarRegister VScaleWeight = BoneWeights.IsValidIndex(PerBoneIndex) ? ScalarRegister(1.0f - BoneWeights[PerBoneIndex]) : VDefaultScaleWeight;
+				Dest[LODBoneIndex] = Source[LODBoneIndex] * VScaleWeight;
+			}
+		}
+		else
+		{
+			for (int32 LODBoneIndex = 0; LODBoneIndex < NumTransforms; ++LODBoneIndex)
+			{
+				const int32 PerBoneIndex = LODBoneIndexToWeightIndexMap[LODBoneIndex];
+				const ScalarRegister VScaleWeight = BoneWeights.IsValidIndex(PerBoneIndex) ? ScalarRegister(BoneWeights[PerBoneIndex]) : VDefaultScaleWeight;
+				Dest[LODBoneIndex] = Source[LODBoneIndex] * VScaleWeight;
+			}
 		}
 	}
 

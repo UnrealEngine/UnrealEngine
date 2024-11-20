@@ -38,13 +38,14 @@ namespace UE::AnimNext
 	ANIMNEXT_API void BlendAddWithScale(const FTransformArraySoAView& Dest, const FTransformArraySoAConstView& Source, const float ScaleWeight);
 
 	// The source transforms are scaled by the provided per bone weight and the result is written in the destination
+	// If bInvert is set, the bone weights are set to (1 - weight), DefaultScaleWeight remains unchanged, i.e. it is not inverted
 	// Dest = Source * (WeightIndex != INDEX_NONE ? Weights[WeightIndex] : DefaultScaleWeight)
 	ANIMNEXT_API void BlendOverwritePerBoneWithScale(
 		const FTransformArrayAoSView& Dest, const FTransformArrayAoSConstView& Source,
-		const TArrayView<const int32>& LODBoneIndexToWeightIndexMap, const TArrayView<const float>& BoneWeights, const float DefaultScaleWeight);
+		const TArrayView<const int32>& LODBoneIndexToWeightIndexMap, const TArrayView<const float>& BoneWeights, const float DefaultScaleWeight, const bool bInvert = false);
 	ANIMNEXT_API void BlendOverwritePerBoneWithScale(
 		const FTransformArraySoAView& Dest, const FTransformArraySoAConstView& Source,
-		const TArrayView<const int32>& LODBoneIndexToWeightIndexMap, const TArrayView<const float>& BoneWeights, const float DefaultScaleWeight);
+		const TArrayView<const int32>& LODBoneIndexToWeightIndexMap, const TArrayView<const float>& BoneWeights, const float DefaultScaleWeight, const bool bInvert = false);
 
 	// The source transforms are scaled by the provided per bone weight and the result is added to the destination
 	// Dest = Dest + (Source * (WeightIndex != INDEX_NONE ? Weights[WeightIndex] : DefaultScaleWeight))

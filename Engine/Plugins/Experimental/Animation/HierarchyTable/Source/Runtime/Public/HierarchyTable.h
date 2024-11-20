@@ -67,6 +67,12 @@ public:
 	}
 
 	template <typename T>
+	const T& GetMetadata() const
+	{
+		return TablePayload.Get<T>();
+	}
+
+	template <typename T>
 	T* GetMutableValue()
 	{
 		check(IsOverridden());
@@ -89,7 +95,7 @@ private:
 /**
  * A general-purpose container asset for storing typed hierarchical data.
  */
-UCLASS(EditInlineNew)
+UCLASS(EditInlineNew, BlueprintType)
 class HIERARCHYTABLERUNTIME_API UHierarchyTable : public UObject
 {
 	GENERATED_BODY()
