@@ -67,11 +67,17 @@ void FRayTracingVisualizationData::Initialize()
 				AddVisualizationMode(TEXT("Performance"), LOCTEXT("Performance", "Performance"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_PERFORMANCE, false);
 			}
 
-			AddVisualizationMode(TEXT("Traversal Node"), LOCTEXT("TraversalNode", "Traversal Node"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_NODE, false, /*bHiddenInEditor*/ true);
-			AddVisualizationMode(TEXT("Traversal Cluster"), LOCTEXT("TraversalCluster", "Traversal Cluster"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_CLUSTER, false, /*bHiddenInEditor*/ true);
-			AddVisualizationMode(TEXT("Traversal Triangle"), LOCTEXT("TraversalTriangle", "Traversal Triangle"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_TRIANGLE, false, /*bHiddenInEditor*/ true);
-			AddVisualizationMode(TEXT("Traversal All"), LOCTEXT("TraversalAll", "Traversal All"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_ALL, false, /*bHiddenInEditor*/ true);
-			AddVisualizationMode(TEXT("Traversal Statistics"), LOCTEXT("TraversalStatistics", "Traversal Statistics"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_STATISTICS, false, /*bHiddenInEditor*/ true);
+			AddVisualizationMode(TEXT("Traversal Primary Node"), LOCTEXT("TraversalPrimaryNode", "Traversal Primary Node"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_PRIMARY_NODE, false, /*bHiddenInEditor*/ true);
+			AddVisualizationMode(TEXT("Traversal Primary Cluster"), LOCTEXT("TraversalPrimaryCluster", "Traversal Primary Cluster"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_PRIMARY_CLUSTER, false, /*bHiddenInEditor*/ true);
+			AddVisualizationMode(TEXT("Traversal Primary Triangle"), LOCTEXT("TraversalPrimaryTriangle", "Traversal Primary Triangle"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_PRIMARY_TRIANGLE, false, /*bHiddenInEditor*/ true);
+			AddVisualizationMode(TEXT("Traversal Primary All"), LOCTEXT("TraversalPrimaryAll", "Traversal Primary All"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_PRIMARY_ALL, false, /*bHiddenInEditor*/ true);
+			AddVisualizationMode(TEXT("Traversal Primary Statistics"), LOCTEXT("TraversalPrimaryStatistics", "Traversal Primary Statistics"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_PRIMARY_STATISTICS, false, /*bHiddenInEditor*/ true);
+
+			AddVisualizationMode(TEXT("Traversal Secondary Node"), LOCTEXT("TraversalSecondaryNode", "Traversal Secondary Node"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_SECONDARY_NODE, false, /*bHiddenInEditor*/ true);
+			AddVisualizationMode(TEXT("Traversal Secondary Cluster"), LOCTEXT("TraversalSecondaryCluster", "Traversal Secondary Cluster"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_SECONDARY_CLUSTER, false, /*bHiddenInEditor*/ true);
+			AddVisualizationMode(TEXT("Traversal Secondary Triangle"), LOCTEXT("TraversalSecondaryTriangle", "Traversal Secondary Triangle"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_SECONDARY_TRIANGLE, false, /*bHiddenInEditor*/ true);
+			AddVisualizationMode(TEXT("Traversal Secondary All"), LOCTEXT("TraversalSecondaryAll", "Traversal Secondary All"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_SECONDARY_ALL, false, /*bHiddenInEditor*/ true);
+			AddVisualizationMode(TEXT("Traversal Secondary Statistics"), LOCTEXT("TraversalSecondaryStatistics", "Traversal Secondary Statistics"), FModeType::Performance, RAY_TRACING_DEBUG_VIZ_TRAVERSAL_SECONDARY_STATISTICS, false, /*bHiddenInEditor*/ true);
 
 			if (Substrate::IsSubstrateEnabled())
 			{
