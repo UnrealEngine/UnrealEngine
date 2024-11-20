@@ -22,6 +22,7 @@ This avoids cumbersome work in the graph to access data but requires special han
 #include "NiagaraDataInterface.h"
 #include "NiagaraSimCacheCustomStorageInterface.h"
 #include "NiagaraDataInterfaceRW.h"
+#include "NiagaraDataChannel.h"
 #include "NiagaraDataInterfaceDataChannelWrite.generated.h"
 
 /** Additional compile time information used by the Write DI. */
@@ -85,6 +86,11 @@ public:
 
 	UPROPERTY()
 	FSoftObjectPath DataChannelReference;
+
+	UPROPERTY(Transient)
+	TObjectPtr<const UNiagaraDataInterfaceDataChannelWrite> DataInterface = nullptr;
+
+	FNiagaraSystemInstanceID InstanceID; 
 };
 
 /**
@@ -203,6 +209,7 @@ public:
 	//sim cache functions
 	virtual UObject* SimCacheBeginWrite(UObject* SimCache, FNiagaraSystemInstance* NiagaraSystemInstance, const void* OptionalPerInstanceData, FNiagaraSimCacheFeedbackContext& FeedbackContext) const override;
 	virtual bool SimCacheWriteFrame(UObject* StorageObject, int FrameIndex, FNiagaraSystemInstance* SystemInstance, const void* OptionalPerInstanceData, FNiagaraSimCacheFeedbackContext& FeedbackContext) const override;
+	virtual bool SimCacheEndWrite(UObject* StorageObject) const override;
 	virtual bool SimCacheReadFrame(UObject* StorageObject, int FrameA, int FrameB, float Interp, FNiagaraSystemInstance* SystemInstance, void* OptionalPerInstanceData) override;
 	virtual void SimCachePostReadFrame(void* OptionalPerInstanceData, FNiagaraSystemInstance* SystemInstance) override;
 	virtual bool SimCacheCompareFrame(const UObject* LhsStorageObject, const UObject* RhsStorageObject, int FrameIndex, TOptional<float> Tolerance, FString& OutErrors) const override;
@@ -260,9 +267,11 @@ struct FNiagaraDataInterfaceProxy_DataChannelWrite : public FNiagaraDataInterfac
 		bool bPublishToCPU = false;
 		bool bPublishToGPU = false;
 
-
 		int32 AllocationCount = 0;
 		FVector3f LwcTile;
+
+		mutable bool bCapturingSimCache = false;
+		mutable TArray<FNiagaraDataBufferRef> PendingSimCacheReadbacks;
 	};
 
 	TMap<FNiagaraSystemInstanceID, FInstanceData> SystemInstancesToProxyData_RT;

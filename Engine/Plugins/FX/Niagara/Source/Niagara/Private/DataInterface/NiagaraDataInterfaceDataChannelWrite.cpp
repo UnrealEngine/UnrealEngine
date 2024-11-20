@@ -29,6 +29,9 @@
 
 #include "NiagaraDataInterfaceUtilities.h"
 
+#include "NiagaraDataSetReadback.h"
+#include "NiagaraGpuReadbackManager.h"
+
 #if WITH_EDITOR
 #include "INiagaraEditorOnlyDataUtlities.h"
 #include "Modules/ModuleManager.h"
@@ -765,7 +768,56 @@ bool UNiagaraDataInterfaceDataChannelWrite::Equals(const UNiagaraDataInterface* 
 
 UObject* UNiagaraDataInterfaceDataChannelWrite::SimCacheBeginWrite(UObject* SimCache, FNiagaraSystemInstance* NiagaraSystemInstance, const void* OptionalPerInstanceData, FNiagaraSimCacheFeedbackContext& FeedbackContext) const
 {
-	return NewObject<UNDIDataChannelWriteSimCacheData>(SimCache);
+	UNDIDataChannelWriteSimCacheData* NewSimCacheStorage = NewObject<UNDIDataChannelWriteSimCacheData>(SimCache);
+	NewSimCacheStorage->DataInterface = this;
+	NewSimCacheStorage->InstanceID = NiagaraSystemInstance->GetId();
+
+	const FNiagaraDataInterfaceProxy_DataChannelWrite* RT_Proxy = GetProxyAs<FNiagaraDataInterfaceProxy_DataChannelWrite>();
+	if(RT_Proxy)
+	{
+		ENQUEUE_RENDER_COMMAND(NDISimCacheGPUBeginWrite)
+			(
+				[RT_Proxy, RT_InstanceID = NiagaraSystemInstance->GetId()](FRHICommandListImmediate& RHICmdList)
+				{
+					const FNiagaraDataInterfaceProxy_DataChannelWrite::FInstanceData* InstanceData = RT_Proxy->SystemInstancesToProxyData_RT.Find(RT_InstanceID);
+					if (InstanceData)
+					{
+						InstanceData->bCapturingSimCache = true;
+					}
+				}
+			);
+	}
+	return NewSimCacheStorage;
+}
+
+bool UNiagaraDataInterfaceDataChannelWrite::SimCacheEndWrite(UObject* StorageObject) const
+{
+	if (UNDIDataChannelWriteSimCacheData* Storage = Cast<UNDIDataChannelWriteSimCacheData>(StorageObject))
+	{
+		if(Storage->DataInterface)
+		{
+			const FNiagaraDataInterfaceProxy_DataChannelWrite* RT_Proxy = Storage->DataInterface->GetProxyAs<FNiagaraDataInterfaceProxy_DataChannelWrite>();
+			if(RT_Proxy)
+			{
+				ENQUEUE_RENDER_COMMAND(NDISimCacheGPUBeginWrite)
+				(
+					[RT_Proxy, RT_InstanceID = Storage->InstanceID](FRHICommandListImmediate& RHICmdList)
+					{
+						const FNiagaraDataInterfaceProxy_DataChannelWrite::FInstanceData* InstanceData = RT_Proxy->SystemInstancesToProxyData_RT.Find(RT_InstanceID);
+						if (InstanceData)
+						{
+							InstanceData->bCapturingSimCache = false;
+						}
+					}
+				);
+			}
+		}
+
+		Storage->DataInterface = nullptr;
+		Storage->InstanceID = 0;
+	}
+
+	return true;
 }
 
 bool UNiagaraDataInterfaceDataChannelWrite::SimCacheWriteFrame(UObject* StorageObject, int FrameIndex, FNiagaraSystemInstance* SystemInstance, const void* OptionalPerInstanceData, FNiagaraSimCacheFeedbackContext& FeedbackContext) const
@@ -780,20 +832,74 @@ bool UNiagaraDataInterfaceDataChannelWrite::SimCacheWriteFrame(UObject* StorageO
 		FeedbackContext.Errors.Add(TEXT("Missing per instance data for data channel writer DI"));
 		return false;
 	}
-	// put data from instance data into the storage object
+
+	UWorld* World = SystemInstance->GetWorld();
+	if(World == nullptr)
+	{
+		FeedbackContext.Errors.Add(TEXT("Missing world for data channel writer DI's System Instace."));
+		return false;
+	}
+
+
 	const FNDIDataChannelWriteInstanceData* InstanceData = static_cast<const FNDIDataChannelWriteInstanceData*>(OptionalPerInstanceData);
 	if (UNDIDataChannelWriteSimCacheData* Storage = Cast<UNDIDataChannelWriteSimCacheData>(StorageObject))
 	{
 		ensure(Storage->FrameData.Num() == FrameIndex);
 		Storage->DataChannelReference = Channel.Get();
 		FNDIDataChannelWriteSimCacheFrame& FrameData = Storage->FrameData.AddDefaulted_GetRef();
-		
-		if (InstanceData->DataChannelData && ShouldPublish() && InstanceData->DestinationData && InstanceData->DestinationData->GetNumInstances() > 0)
+
+		if (InstanceData->DataChannelData && ShouldPublish())
 		{
 			FNiagaraDataChannelGameData GameData;
 			GameData.Init(Channel->Get());
-			GameData.AppendFromDataSet(InstanceData->DestinationData, SystemInstance->GetLWCTile());
-			
+
+			if(InstanceData->DestinationData && InstanceData->DestinationData->GetNumInstances() > 0)
+			{
+				GameData.AppendFromDataSet(InstanceData->DestinationData, SystemInstance->GetLWCTile());
+			}
+
+			FNiagaraGpuComputeDispatchInterface*  DispatchInterface = FNiagaraGpuComputeDispatchInterface::Get(World);
+			if (CompiledData.UsedByGPU() && DispatchInterface)
+			{
+				const FNiagaraDataInterfaceProxy_DataChannelWrite* RT_Proxy = GetProxyAs<FNiagaraDataInterfaceProxy_DataChannelWrite>();
+
+				TArray<TSharedPtr<FNiagaraDataBufferReadback, ESPMode::ThreadSafe>> FrameReadbacks;
+
+				ENQUEUE_RENDER_COMMAND(NDISimCacheGPUWriteFrame)
+				(
+					[RT_Proxy, RT_InstanceID = SystemInstance->GetId(), NDCData_RT = InstanceData->DataChannelData, &FrameReadbacks, DispatchInterface](FRHICommandListImmediate& RHICmdList)
+					{
+						const FNiagaraDataInterfaceProxy_DataChannelWrite::FInstanceData* InstanceData_RT = RT_Proxy->SystemInstancesToProxyData_RT.Find(RT_InstanceID);
+						if (InstanceData_RT)
+						{
+							//Instance data already has a buffer we can use to read back this frame's data.
+							for (const FNiagaraDataBufferRef& ReadbackBuffer : InstanceData_RT->PendingSimCacheReadbacks)
+							{
+								//We enqueue a readback for the data if we're wanting to store in the sim cache
+								TSharedPtr<FNiagaraDataBufferReadback, ESPMode::ThreadSafe>& NewReadback = FrameReadbacks.Add_GetRef(MakeShared<FNiagaraDataBufferReadback, ESPMode::ThreadSafe>());
+								//TODO: Rework to avoid additional readback. With some refactoring we can just re-use the existing readback if available.
+								NewReadback->EnqueueReadback(RHICmdList, ReadbackBuffer, DispatchInterface->GetGpuReadbackManager(), DispatchInterface->GetGPUInstanceCounterManager());
+							}
+							InstanceData_RT->PendingSimCacheReadbacks.Reset();
+						}
+
+						DispatchInterface->GetGpuReadbackManager()->WaitCompletion(RHICmdList);
+					}
+				);
+
+				//Is it enough that we flush the RT here?
+				//Can we be sure all work has been submitted and the dispatcher has finished processing the frame etc?
+				FlushRenderingCommands();
+
+				for(TSharedPtr<FNiagaraDataBufferReadback, ESPMode::ThreadSafe>& Readback : FrameReadbacks)
+				{
+					//TODO: Direct copy path, for now copy over to a data set then to the frame data.
+					FNiagaraDataBuffer* ReadbackBuffer = InstanceData->DataChannelData->GetBufferForCPUWrite();
+					Readback->ReadResultsToDataBuffer(ReadbackBuffer);
+					GameData.AppendFromDataSet(ReadbackBuffer->UnlockForRead(), SystemInstance->GetLWCTile());
+				}
+			}
+
 			FrameData.NumElements = GameData.Num();
 			for (const FNiagaraDataChannelVariableBuffer& VarBuffer : GameData.GetVariableBuffers())
 			{
@@ -806,11 +912,12 @@ bool UNiagaraDataInterfaceDataChannelWrite::SimCacheWriteFrame(UObject* StorageO
 			{
 				FrameData.VariableData[VarPair.Value].SourceVar = VarPair.Key;
 			}
-			
+
 			FrameData.bVisibleToGame = bPublishToGame;
 			FrameData.bVisibleToCPUSims = bPublishToCPU;
 			FrameData.bVisibleToGPUSims = bPublishToGPU;
 		}
+
 		return true;
 	} 
 	return false;
@@ -1537,7 +1644,7 @@ void FNiagaraDataInterfaceProxy_DataChannelWrite::PreStage(const FNDIGpuComputeP
 
 	if (InstanceData && InstanceData->ChannelDataRTProxy)
 	{
-		if( InstanceData->BufferForCPU == nullptr && (InstanceData->bPublishToGame || InstanceData->bPublishToCPU) )
+		if( InstanceData->BufferForCPU == nullptr && (InstanceData->bPublishToGame || InstanceData->bPublishToCPU || InstanceData->bCapturingSimCache) )
 		{
 			//Allocate a separate buffer that we will write into and ship back to the CPU.			 
 			InstanceData->BufferForCPU = InstanceData->ChannelDataRTProxy->AllocateBufferForCPU(Context.GetGraphBuilder(), Context.GetComputeDispatchInterface().GetFeatureLevel(), InstanceData->AllocationCount, InstanceData->bPublishToGame, InstanceData->bPublishToCPU, InstanceData->LwcTile);
@@ -1546,6 +1653,11 @@ void FNiagaraDataInterfaceProxy_DataChannelWrite::PreStage(const FNDIGpuComputeP
 			uint32 Offset = InstanceData->BufferForCPU->GetGPUInstanceCountBufferOffset();
 			Context.GetInstanceCountManager().FreeEntry(Offset);
 			InstanceData->BufferForCPU->SetGPUInstanceCountBufferOffset(Context.GetInstanceCountManager().AcquireEntry());
+
+			if(InstanceData->bCapturingSimCache)
+			{
+				InstanceData->PendingSimCacheReadbacks.Emplace(InstanceData->BufferForCPU);
+			}
 		}
 
 		if(InstanceData->bPublishToGPU && InstanceData->GPUBuffer == nullptr)

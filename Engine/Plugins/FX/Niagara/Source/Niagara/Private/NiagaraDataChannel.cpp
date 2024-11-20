@@ -518,6 +518,7 @@ void FNiagaraDataChannelDataProxy::OnRemovedFromDispatcher(FNiagaraGpuComputeDis
 		ComputeDispatchInterface->GetGPUInstanceCounterManager().FreeEntry(Offset);
 		ReadbackInfo.Buffer->SetGPUInstanceCountBufferOffset(INDEX_NONE);
 	}
+	PendingGPUReadbackBuffers.Reset();
 }
 
 void FNiagaraDataChannelDataProxy::Reset()
@@ -534,6 +535,15 @@ void FNiagaraDataChannelDataProxy::BeginFrame(FNiagaraGpuComputeDispatchInterfac
 #endif
 
 	FNiagaraGPUInstanceCountManager& InstCountManager = DispatchInterface->GetGPUInstanceCounterManager();	
+
+	for (FNDCGpuReadbackInfo& ReadbackInfo : PendingGPUReadbackBuffers)
+	{
+		uint32 Offset = ReadbackInfo.Buffer->GetGPUInstanceCountBufferOffset();
+		DispatchInterface->GetGPUInstanceCounterManager().FreeEntry(Offset);
+		ReadbackInfo.Buffer->SetGPUInstanceCountBufferOffset(INDEX_NONE);
+	}
+	PendingGPUReadbackBuffers.Reset();
+
 	if(this->bNeedsPrevFrameData)
 	{
 		Swap(PrevFrameData, CurrFrameData);
@@ -634,9 +644,10 @@ void FNiagaraDataChannelDataProxy::EndFrame(FNiagaraGpuComputeDispatchInterface*
 			NewReadback->GetOnReadbackComplete().BindLambda(PublishOnCPU);
 			NewReadback->EnqueueReadback(RHICmdList, ReadbackInfo.Buffer, DispatchInterface->GetGpuReadbackManager(), DispatchInterface->GetGPUInstanceCounterManager());
 
-			uint32 Offset = ReadbackInfo.Buffer->GetGPUInstanceCountBufferOffset();
-			DispatchInterface->GetGPUInstanceCounterManager().FreeEntry(Offset);
-			ReadbackInfo.Buffer->SetGPUInstanceCountBufferOffset(INDEX_NONE);
+			//Defer the release of this until next frame to allow other users of this instance count
+// 			uint32 Offset = ReadbackInfo.Buffer->GetGPUInstanceCountBufferOffset();
+// 			DispatchInterface->GetGPUInstanceCounterManager().FreeEntry(Offset);
+// 			ReadbackInfo.Buffer->SetGPUInstanceCountBufferOffset(INDEX_NONE);
 		}
 		PendingGPUReadbackBuffers.Reset();
 	}
@@ -776,15 +787,20 @@ FNiagaraDataBufferRef FNiagaraDataChannelDataProxy::AllocateBufferForCPU(FRDGBui
 	FNiagaraDataBuffer* Buffer = &GPUDataSet->AllocateBuffer();
 	Buffer->AllocateGPU(GraphBuilder.RHICmdList, AllocationSize, FeatureLevel, TEXT("NDC GPU Buffers for CPU"));
 
-	FNDCGpuReadbackInfo& NewReadback = PendingGPUReadbackBuffers.AddDefaulted_GetRef();
-	NewReadback.Buffer = Buffer->UnlockForRead();
-	NewReadback.bPublishToCPU = bPublishToCPU;
-	NewReadback.bPublishToGame = bPublishToGame;
-	NewReadback.LWCTile = LWCTile;
+	FNiagaraDataBufferRef Ret = Buffer->UnlockForRead();
+
+	if(bPublishToCPU || bPublishToGame)
+	{
+		FNDCGpuReadbackInfo& NewReadback = PendingGPUReadbackBuffers.AddDefaulted_GetRef();
+		NewReadback.Buffer = Ret;
+		NewReadback.bPublishToCPU = bPublishToCPU;
+		NewReadback.bPublishToGame = bPublishToGame;
+		NewReadback.LWCTile = LWCTile;
+	}
 
 	AddTransition(GraphBuilder, ERHIAccess::SRVMask, ERHIAccess::UAVCompute, Buffer);
 
-	return NewReadback.Buffer;
+	return Ret;
 }
 
 void FNiagaraDataChannelDataProxy::AddBuffersFromCPU(const TArray<FNiagaraDataBufferRef>& BuffersFromCPU)
