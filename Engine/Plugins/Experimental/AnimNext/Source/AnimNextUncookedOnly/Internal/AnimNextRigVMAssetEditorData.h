@@ -522,5 +522,5 @@ protected:
 	bool bCompileInDebugMode = false;
 	bool bSuspendPythonMessagesForRigVMClient = true;
 	bool bSuspendEditorDataNotifications = false;
-	
+	bool bSuspendCompilationNotifications = false;
 };

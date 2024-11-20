@@ -22,7 +22,10 @@ void UAnimNextModule_EditorData::RecompileVM()
 	}
 
 #if WITH_EDITOR
-	UAnimNextModule::OnModuleCompiled().Broadcast(UE::AnimNext::UncookedOnly::FUtils::GetAsset<UAnimNextModule>(this));
+	if(!bSuspendCompilationNotifications)
+	{
+		UAnimNextModule::OnModuleCompiled().Broadcast(UE::AnimNext::UncookedOnly::FUtils::GetAsset<UAnimNextModule>(this));
+	}
 #endif
 }
 

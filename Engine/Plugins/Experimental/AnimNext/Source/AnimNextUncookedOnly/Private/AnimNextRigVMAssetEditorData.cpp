@@ -307,6 +307,8 @@ void UAnimNextRigVMAssetEditorData::HandlePackageDone()
 
 	ReconstructAllNodes(); // If this is not executed on a node for whatever reason, it will appear transparent in the editor
 
+	TGuardValue<bool> DisableCompilationNotifications(bSuspendCompilationNotifications, true);
+
 	RecompileVM();
 }
 
