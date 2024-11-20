@@ -52,6 +52,8 @@ class USkeletalMeshLODSettings;
 struct FModelResources;
 struct FModelStreamableBulkData;
 struct FObjectAndNameAsStringProxyArchive;
+struct FCustomizableObjectInstanceDescriptor;
+
 
 FGuid CUSTOMIZABLEOBJECT_API GenerateIdentifier(const UCustomizableObject& CustomizableObject);
 
@@ -1323,7 +1325,7 @@ public:
 	bool IsLocked() const;
 
 	/** Modify the provided mutable parameters so that the forced values for the given customizable object state are applied. */
-	void ApplyStateForcedValuesToParameters(int32 State, mu::FParameters* Parameters);
+	void ApplyStateForcedValuesToParameters(FCustomizableObjectInstanceDescriptor& Descriptor);
 
 	int32 FindParameter(const FString& Name) const;
 	int32 FindParameterTyped(const FString& Name, EMutableParameterType Type) const;

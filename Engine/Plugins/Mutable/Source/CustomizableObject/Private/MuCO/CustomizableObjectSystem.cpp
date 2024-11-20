@@ -155,21 +155,20 @@ static FAutoConsoleVariableSink CVarMutableSink(FConsoleCommandDelegate::CreateS
 FUpdateContextPrivate::FUpdateContextPrivate(UCustomizableObjectInstance& InInstance, const FCustomizableObjectInstanceDescriptor& Descriptor)
 {
 	check(IsInGameThread());
-	check(InInstance.GetPrivate());
 	check(InInstance.GetCustomizableObject());
 
 	Instance = &InInstance;
+
 	CapturedDescriptor = Descriptor;
+	InInstance.GetCustomizableObject()->GetPrivate()->ApplyStateForcedValuesToParameters(CapturedDescriptor);
+
 	CapturedDescriptorHash = FDescriptorHash(Descriptor);
-	Parameters = Descriptor.GetParameters();
 	NumObjectComponents = InInstance.GetCustomizableObject()->GetComponentCount();
 	FirstLODAvailable = InInstance.GetCustomizableObject()->GetPrivate()->GetMinLODIndex();
 	FirstResidentLOD = InInstance.GetPrivate()->FirstResidentLOD;
 
 	MutableSystem = UCustomizableObjectSystem::GetInstance()->GetPrivate()->MutableSystem;	
 	check(MutableSystem);
-	
-	InInstance.GetCustomizableObject()->GetPrivate()->ApplyStateForcedValuesToParameters(CapturedDescriptor.GetState(), Parameters.Get());
 
 	UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
 	System->GetPrivate()->CacheTextureParameters(CapturedDescriptor.GetTextureParameters());
@@ -3348,8 +3347,8 @@ namespace impl
 			bCancel = true;
 		}
 
-		TSharedPtr<const mu::FParameters> Parameters = Operation->Parameters;
-		if (!Parameters)
+		Operation->Parameters = Operation->GetCapturedDescriptor().GetParameters();
+		if (!Operation->Parameters)
 		{
 			bCancel = true;
 		}

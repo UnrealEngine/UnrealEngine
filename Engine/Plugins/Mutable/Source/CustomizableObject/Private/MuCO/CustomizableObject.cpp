@@ -2036,53 +2036,33 @@ bool UCustomizableObject::IsParameterMultidimensional(const int32& InParamIndex)
 }
 
 
-void UCustomizableObjectPrivate::ApplyStateForcedValuesToParameters(int32 State, mu::FParameters* Parameters)
+void UCustomizableObjectPrivate::ApplyStateForcedValuesToParameters(FCustomizableObjectInstanceDescriptor& Descriptor)
 {
-	const FString& StateName = GetPublic()->GetStateName(State);
+	const FString& StateName = Descriptor.GetCurrentState();
 	const FMutableStateData* StateData = GetModelResources().StateUIDataMap.Find(StateName);
 	if (!StateData)
 	{
 		return;
 	}
-	
-	for (const TPair<FString, FString>& ForcedParameter : StateData->ForcedParameterValues)
-	{
-		int32 ForcedParameterIndex = FindParameter(ForcedParameter.Key);
-		if (ForcedParameterIndex == INDEX_NONE)
-		{
-			continue;
-		}
 
-		bool bIsMultidimensional = Parameters->NewRangeIndex(ForcedParameterIndex) != nullptr;
-		if (!bIsMultidimensional)
+	for (FCustomizableObjectIntParameterValue& IntParameter : Descriptor.IntParameters)
+	{
+		if (const FString* Result = StateData->ForcedParameterValues.Find(IntParameter.ParameterName))
 		{
-			switch (GetParameterType(ForcedParameterIndex))
+			IntParameter.ParameterValueName = *Result;
+
+			for (FString& Range : IntParameter.ParameterRangeValueNames)
 			{
-			case EMutableParameterType::Int:
-			{
-				FString StringValue = ForcedParameter.Value;
-				if (StringValue.IsNumeric())
-				{
-					Parameters->SetIntValue(ForcedParameterIndex, FCString::Atoi(*StringValue));
-				}
-				else
-				{
-					int32 IntParameterIndex = FindIntParameterValue(ForcedParameterIndex, StringValue);
-					Parameters->SetIntValue(ForcedParameterIndex, IntParameterIndex);
-				}
-				break;
+				Range = *Result;
 			}
-			case EMutableParameterType::Bool:
-			{
-				Parameters->SetBoolValue(ForcedParameterIndex, ForcedParameter.Value.ToBool());
-				break;
-			}
-			default:
-			{
-				UE_LOG(LogMutable, Warning, TEXT("Forced parameter type not supported."));
-				break;
-			}
-			}
+		}
+	}
+
+	for (FCustomizableObjectBoolParameterValue& BoolParameter : Descriptor.BoolParameters)
+	{
+		if (const FString* Result = StateData->ForcedParameterValues.Find(BoolParameter.ParameterName))
+		{
+			BoolParameter.ParameterValue = Result->ToBool();
 		}
 	}
 }
