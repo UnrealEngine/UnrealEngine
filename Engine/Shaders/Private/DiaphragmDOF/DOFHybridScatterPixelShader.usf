@@ -27,11 +27,43 @@ Texture2D BokehLUT;
 float4 ScatterOcclusionSize;
 Texture2D ScatterOcclusion;
 
+float Petzval;
+float PetzvalFalloffPower;
+
+
+float2 ApplyPetzval(float2 BokehCenter, float2 SamplePos)
+{
+#if CONFIG_PETZVAL
+	if (Petzval != 0)
+	{
+		const float BokehCenterLength = length(BokehCenter);
+
+		const float2 Normal = BokehCenter / BokehCenterLength;
+		const float2 Tangent = float2(Normal.y, -Normal.x);
+
+		const float Intensity = pow(BokehCenterLength, PetzvalFalloffPower);
+		const float Stretch = 1 + abs(Petzval) * Intensity;
+
+		float2x2 ToSaggitalSpace = {Normal.x, Normal.y, Tangent.x, Tangent.y};
+			
+		float2 SagittalPos = mul(SamplePos, ToSaggitalSpace);
+		bool bMask = Petzval > 0;
+		SagittalPos.x *=  bMask ? Stretch : 1.0; // Sagittal
+		SagittalPos.y *= !bMask ? Stretch : 1.0; // Tangential
+		float2 Result = mul(SagittalPos, transpose(ToSaggitalSpace));
+		return Result;
+	}
+	else
+#endif //CONFIG_PETZVAL
+	{
+		return SamplePos;
+	}
+}
 
 //------------------------------------------------------- ENTRY POINT
 
 void ScatterMainPS(
-	in nointerpolation float2 BokehCenter0 : TEXCOORD0,
+	in nointerpolation float4 BokehCenterScreenAndClipPos : TEXCOORD0,
 	in nointerpolation float4 ColorAndAbsCocRadius0 : TEXCOORD1,
 	in nointerpolation float4 ColorAndAbsCocRadius1 : TEXCOORD2,
 	in nointerpolation float4 ColorAndAbsCocRadius2 : TEXCOORD3,
@@ -44,6 +76,9 @@ void ScatterMainPS(
 	out float4 OutColor : SV_Target0) 
 {
 	OutColor = 0;
+
+	const float2 BokehCenter0 = BokehCenterScreenAndClipPos.xy;
+	const float2 BokehCenterClipPos = BokehCenterScreenAndClipPos.zw;
 
 	float4 Color[PIXEL_COUNT_PER_SCATTER_GROUP] = {
 		float4(ColorAndAbsCocRadius0.rgb, 0),
@@ -83,6 +118,9 @@ void ScatterMainPS(
 	{
 		// Pixel coordinate of the center of the bokeh.
 		float2 PixelOffset = PixelOffset0 - ScatteringScaling * kSquare2x2[i];
+		
+		PixelOffset = ApplyPetzval(BokehCenterClipPos, PixelOffset);
+
 		PixelOffset.x *= rcp(CocInvSqueeze);
 
 		float Intersection;

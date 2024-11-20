@@ -1711,6 +1711,8 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 		LERP_PP(DepthOfFieldSqueezeFactor);
 		LERP_PP(DepthOfFieldDepthBlurRadius);
 		SET_PP(DepthOfFieldUseHairDepth)
+		LERP_PP(DepthOfFieldPetzvalBokeh);
+		LERP_PP(DepthOfFieldPetzvalBokehFalloff);
 		LERP_PP(DepthOfFieldDepthBlurAmount);
 		LERP_PP(DepthOfFieldFocalRegion);
 		LERP_PP(DepthOfFieldNearTransitionRegion);

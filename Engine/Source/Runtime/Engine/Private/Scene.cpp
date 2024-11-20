@@ -589,6 +589,8 @@ FPostProcessSettings::FPostProcessSettings()
 	DepthOfFieldDepthBlurAmount = 1.0f;
 	DepthOfFieldDepthBlurRadius = 0.0f;
 	DepthOfFieldUseHairDepth = 0;
+	DepthOfFieldPetzvalBokeh = 0;
+	DepthOfFieldPetzvalBokehFalloff = 1.0f;
 	DepthOfFieldFocalRegion = 0.0f;
 	DepthOfFieldNearTransitionRegion = 300.0f;
 	DepthOfFieldFarTransitionRegion = 500.0f;

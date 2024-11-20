@@ -33,7 +33,7 @@ StructuredBuffer<float4> ScatterDrawList;
 void ScatterMainVS(
 	in uint VertexId : SV_VertexID,
 	in uint InstanceId : SV_InstanceID,
-	out nointerpolation float2 BokehCenter0 : TEXCOORD0,
+	out nointerpolation float4 BokehCenterScreenAndClipPos : TEXCOORD0,
 	out nointerpolation float4 ColorAndAbsCocRadius0 : TEXCOORD1,
 	out nointerpolation float4 ColorAndAbsCocRadius1 : TEXCOORD2,
 	out nointerpolation float4 ColorAndAbsCocRadius2 : TEXCOORD3,
@@ -100,13 +100,16 @@ void ScatterMainVS(
 	}
 
 	// Output interpolators.
+	const float2 BokehCenterScreenPos = ScatteringScaling * ScatterDrawList[5 * GlobalSpriteId].xy;
+	const float2 BokehCenterClipPos = (BokehCenterScreenPos * ViewportSize.zw) * 2.0 - 1.0;
 	{
 		ColorAndAbsCocRadius0 = float4(Color[0].rgb, AbsCocRadius[0]);
 		ColorAndAbsCocRadius1 = float4(Color[1].rgb, AbsCocRadius[1]);
 		ColorAndAbsCocRadius2 = float4(Color[2].rgb, AbsCocRadius[2]);
 		ColorAndAbsCocRadius3 = float4(Color[3].rgb, AbsCocRadius[3]);
 	
-		BokehCenter0 = ScatteringScaling * ScatterDrawList[5 * GlobalSpriteId].xy;
+		BokehCenterScreenAndClipPos.xy = BokehCenterScreenPos;
+		BokehCenterScreenAndClipPos.zw = BokehCenterClipPos;
 	
 		#if TAYLOR_EXPENDED_COC_INTERSECTION
 		{
@@ -132,10 +135,10 @@ void ScatterMainVS(
 
 	#endif
 
-	// The center of the pixel group is 0.5 south east of BokehCenter0.
+	// The center of the pixel group is 0.5 south east of BokehCenterScreen.
 	const float HalfPixelShift = 0.5;
 
-	float2 ViewportUV = ((MaxAbsCocRadius * CocRadiusToCircumscribedRadius * float2(CocInvSqueeze, 1.0) + (HalfPixelShift + ANTI_ALIASING_FEATHER_OFFSET)) * VertexPos + BokehCenter0 + HalfPixelShift) * ViewportSize.zw; 
+	float2 ViewportUV = ((MaxAbsCocRadius * CocRadiusToCircumscribedRadius * float2(CocInvSqueeze, 1.0) + (HalfPixelShift + ANTI_ALIASING_FEATHER_OFFSET)) * VertexPos + BokehCenterScreenPos + HalfPixelShift) * ViewportSize.zw; 
 
 	OutPosition = float4(ViewportUV.x * 2.0 - 1.0, 1.0 - ViewportUV.y * 2.0, 0.0, 1.0);
 }

@@ -85,3 +85,8 @@
 	#error Unknown bokeh drawing method.
 
 #endif
+
+#if DIM_SCATTER_QUALITY == SCATTER_QUALITY_MEDIUM
+#elif DIM_SCATTER_QUALITY == SCATTER_QUALITY_HIGH
+	#define CONFIG_PETZVAL 1
+#endif //DIM_SCATTER_QUALITY

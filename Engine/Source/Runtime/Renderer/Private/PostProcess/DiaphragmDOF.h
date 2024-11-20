@@ -67,6 +67,10 @@ struct FPhysicalCocModel
 	// SqueezeFactor = VerticalFocalDistance / HorizontalFocalDistance
 	float Squeeze;
 
+	// Swirly bokeh Petzval lens effect
+	float Petzval;
+	float PetzvalFalloffPower;
+
 	// The maximum radius of depth blur.
 	float MaxDepthBlurRadius;
 	float DepthBlurExponent;

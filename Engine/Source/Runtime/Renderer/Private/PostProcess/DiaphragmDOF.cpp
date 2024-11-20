@@ -245,6 +245,15 @@ enum class EDiaphragmDOFGatherQuality
 	MAX,
 };
 
+/** Quality configurations for scattering passes. */
+enum class EDiaphragmDOFScatterQuality
+{
+	Medium,
+	High,
+
+	MAX,
+};
+
 /** Format of the LUT to generate. */
 enum class EDiaphragmDOFBokehLUTFormat
 {
@@ -1123,6 +1132,11 @@ class FDiaphragmDOFGatherCS : public FDiaphragmDOFShader
 
 		// This shader takes a very long time to compile with FXC, so we pre-compile it with DXC first and then forward the optimized HLSL to FXC.
 		OutEnvironment.CompilerFlags.Add(CFLAG_PrecompileWithDXC);
+
+		if (FDataDrivenShaderPlatformInfo::GetSupportsRealTypes(Parameters.Platform) == ERHIFeatureSupport::RuntimeGuaranteed)
+		{
+			OutEnvironment.CompilerFlags.Add(CFLAG_AllowRealTypes);
+		}
 	}
 
 	
@@ -1139,6 +1153,9 @@ class FDiaphragmDOFGatherCS : public FDiaphragmDOFShader
 		SHADER_PARAMETER(float, MaxRecombineAbsCocRadius)
 		SHADER_PARAMETER(float, CocSqueeze)
 		SHADER_PARAMETER(float, CocInvSqueeze)
+		
+		SHADER_PARAMETER(float, Petzval)
+		SHADER_PARAMETER(float, PetzvalFalloffPower)
 
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDOFTileDecisionParameters, TileDecisionParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FDOFCommonShaderParameters, CommonParameters)
@@ -1211,6 +1228,9 @@ BEGIN_SHADER_PARAMETER_STRUCT(FDOFHybridScatterParameters, )
 	SHADER_PARAMETER(float, CocSqueeze)
 	SHADER_PARAMETER(float, CocInvSqueeze)
 	
+	SHADER_PARAMETER(float, Petzval)
+	SHADER_PARAMETER(float, PetzvalFalloffPower)
+	
 	SHADER_PARAMETER_STRUCT_INCLUDE(FDOFCommonShaderParameters, CommonParameters)
 	
 	SHADER_PARAMETER(FVector4f, ScatterOcclusionSize)
@@ -1247,9 +1267,10 @@ class FDiaphragmDOFHybridScatterPS : public FDiaphragmDOFShader
 	DECLARE_GLOBAL_SHADER(FDiaphragmDOFHybridScatterPS);
 	SHADER_USE_PARAMETER_STRUCT(FDiaphragmDOFHybridScatterPS, FDiaphragmDOFShader);
 
-	class FBokehSimulationDim : SHADER_PERMUTATION_BOOL("DIM_BOKEH_SIMULATION");
+	class FBokehSimulationDim		: SHADER_PERMUTATION_BOOL("DIM_BOKEH_SIMULATION");
+	class FDDOFScatterQualityDim	: SHADER_PERMUTATION_ENUM_CLASS("DIM_SCATTER_QUALITY", EDiaphragmDOFScatterQuality);
 
-	using FPermutationDomain = TShaderPermutationDomain<FDDOFLayerProcessingDim, FBokehSimulationDim, FDDOFScatterOcclusionDim>;
+	using FPermutationDomain = TShaderPermutationDomain<FDDOFLayerProcessingDim, FBokehSimulationDim, FDDOFScatterOcclusionDim, FDDOFScatterQualityDim>;
 	using FParameters = FDOFHybridScatterParameters;
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
@@ -1282,7 +1303,18 @@ class FDiaphragmDOFHybridScatterPS : public FDiaphragmDOFShader
 		if (PermutationVector.Get<FDDOFLayerProcessingDim>() != EDiaphragmDOFLayerProcessing::ForegroundOnly &&
 			PermutationVector.Get<FDDOFLayerProcessingDim>() != EDiaphragmDOFLayerProcessing::BackgroundOnly) return false;
 
+		if (PermutationVector.Get<FDDOFScatterQualityDim>() != EDiaphragmDOFScatterQuality::Medium &&
+			PermutationVector.Get<FDDOFScatterQualityDim>() != EDiaphragmDOFScatterQuality::High) return false;
+
 		return FDiaphragmDOFShader::ShouldCompilePermutation(Parameters);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FDiaphragmDOFShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+
+		OutEnvironment.SetDefine(TEXT("SCATTER_QUALITY_MEDIUM"), (int)EDiaphragmDOFScatterQuality::Medium);
+		OutEnvironment.SetDefine(TEXT("SCATTER_QUALITY_HIGH"), (int)EDiaphragmDOFScatterQuality::High);
 	}
 };
 
@@ -2370,6 +2402,9 @@ bool DiaphragmDOF::AddPasses(
 			PassParameters->MaxRecombineAbsCocRadius = float(kMaxSlightOutOfFocusCocRadius) / (GatheringCocRadiusBasis / EncodedCocRadiusBasis);
 			PassParameters->CocSqueeze = CocModel.Squeeze;
 			PassParameters->CocInvSqueeze = 1.0f / CocModel.Squeeze;
+			
+			PassParameters->Petzval = CocModel.Petzval;
+			PassParameters->PetzvalFalloffPower = CocModel.PetzvalFalloffPower;
 
 			PassParameters->TileDecisionParameters.MinGatherRadius = PassParameters->MaxRecombineAbsCocRadius - 1;
 			PassParameters->TileDecisionParameters.SlightOutOfFocusRadiusBoundary = float(kMaxSlightOutOfFocusCocRadius) / (GatheringCocRadiusBasis / EncodedCocRadiusBasis);
@@ -2502,10 +2537,21 @@ bool DiaphragmDOF::AddPasses(
 			bool bIsForeground = ConvolutionSettings.LayerProcessing == EDiaphragmDOFLayerProcessing::ForegroundOnly;
 			int32 DrawIndirectParametersOffset = bIsForeground ? 0 : 1;
 
+			EDiaphragmDOFScatterQuality Quality {};
+			if (ConvolutionSettings.QualityConfig >= EDiaphragmDOFGatherQuality::HighQuality)
+			{
+				Quality = EDiaphragmDOFScatterQuality::High;
+			}
+			else
+			{
+				Quality = EDiaphragmDOFScatterQuality::Medium;
+			}
+
 			FDiaphragmDOFHybridScatterPS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FDDOFLayerProcessingDim>(ConvolutionSettings.LayerProcessing);
 			PermutationVector.Set<FDiaphragmDOFHybridScatterPS::FBokehSimulationDim>(ScatteringBokehLUT ? true : false);
 			PermutationVector.Set<FDDOFScatterOcclusionDim>(ScatterOcclusionTexture ? true : false);
+			PermutationVector.Set<FDiaphragmDOFHybridScatterPS::FDDOFScatterQualityDim>(Quality);
 			PermutationVector = FDiaphragmDOFHybridScatterPS::RemapPermutation(PermutationVector);
 
 			TShaderMapRef<FDiaphragmDOFHybridScatterVS> VertexShader(View.ShaderMap);
@@ -2517,6 +2563,8 @@ bool DiaphragmDOF::AddPasses(
 			PassParameters->ScatteringScaling = float(GatheringViewSize.X) / float(PreprocessViewSize.X);
 			PassParameters->CocSqueeze = CocModel.Squeeze;
 			PassParameters->CocInvSqueeze = 1.0 / CocModel.Squeeze;
+			PassParameters->Petzval = CocModel.Petzval;
+			PassParameters->PetzvalFalloffPower = CocModel.PetzvalFalloffPower;
 			PassParameters->CommonParameters = CommonParameters;
 			PassParameters->BokehLUT = ScatteringBokehLUT;
 			PassParameters->ScatterOcclusionSize = FVector4f(RefBufferSize.X, RefBufferSize.Y, 1.0f / RefBufferSize.X, 1.0f / RefBufferSize.Y);

@@ -85,6 +85,8 @@ float MaxNormalBias;
 float FilterWidth;
 float CameraFocusDistance;
 float2 CameraLensRadius;
+float Petzval;
+float PetzvalFalloffPower;
 
 RWTexture2D<float4> RadianceTexture;
 #if PATH_TRACER_USE_ADAPTIVE_SAMPLING
@@ -1520,6 +1522,37 @@ bool ProcessSubsurfaceRandomWalk(inout FPathTracingPayload Payload, inout float3
 	return false;
 }
 
+// Apply sagittal/tangential Petzval lens effect
+//  BokehCenterUV: Viewport UV of the center of the bokeh
+//  SampleUV: UV of the sample relative to the bokeh center, with 1 = bokeh boundary
+float2 ApplyPetzval(float2 BokehCenterUV, float2 SampleUV)
+{
+	if (Petzval != 0)
+	{
+		const float2 BokehCenter = (BokehCenterUV * 2.0-1.0);
+		const float BokehCenterLength = length(BokehCenter);
+
+		float2 Normal = BokehCenter / BokehCenterLength;
+		Normal.y *= -1.0;
+		const float2 Tangent = float2(Normal.y, -Normal.x);
+
+		const float Intensity = pow(BokehCenterLength, PetzvalFalloffPower);
+		const float Stretch = rcp(1 + abs(Petzval) * Intensity);
+
+		const float2x2 ToSagittalSpace = {Normal.x, Normal.y, Tangent.x, Tangent.y};
+			
+		float2 SagittalPos = mul(SampleUV, ToSagittalSpace);
+		bool bMask = Petzval > 0;
+		SagittalPos.x *=  bMask ? Stretch : 1.0; // Sagittal
+		SagittalPos.y *= !bMask ? Stretch : 1.0; // Tangential
+		return mul(SagittalPos, transpose(ToSagittalSpace));
+	}
+	else
+	{
+		return SampleUV;
+	}
+}
+
 FPathState CreatePathState(int2 PixelIndex, int2 TextureIndex)
 {
 	FPathState Output = (FPathState)0;
@@ -1546,6 +1579,7 @@ FPathState CreatePathState(int2 PixelIndex, int2 TextureIndex)
 #endif
 
 	// Initialize ray and payload
+	float2 ViewportUV;
 	{
 		float2 AAJitter = RandomSequence_GenerateSample2D(Output.RandSequence);
 #if 0
@@ -1558,8 +1592,9 @@ FPathState CreatePathState(int2 PixelIndex, int2 TextureIndex)
 		float Sigma = FilterWidth / 6.0; // user-provided width covers +/-3*Sigma
 		AAJitter = 0.5 + Sigma * Disk.xy * sqrt(-2.0 * log(1.0 - Disk.z * Disk.z));
 #endif
-		float2 ViewportUV = (LaunchIndex + AAJitter) * View.BufferSizeAndInvSize.zw;
-		Output.Ray = CreatePrimaryRay(ViewportUV);
+		ViewportUV = (PixelIndex + AAJitter) * View.ViewSizeAndInvSize.zw;
+		float2 JitteredViewportUV = (LaunchIndex + AAJitter) * View.BufferSizeAndInvSize.zw;
+		Output.Ray = CreatePrimaryRay(JitteredViewportUV);
 	}
 
 	if (CameraLensRadius.y > 0)
@@ -1576,7 +1611,9 @@ FPathState CreatePathState(int2 PixelIndex, int2 TextureIndex)
 		// compute focus plane
 		float3 FocusP = Origin + (CameraFocusDistance * ZFactor) * Output.Ray.Direction;
 		// nudge ray origin
-		LensSample = CameraLensRadius * UniformSampleDiskConcentric(LensSample);
+		LensSample = UniformSampleDiskConcentric(LensSample);
+		LensSample = ApplyPetzval(ViewportUV, LensSample);
+		LensSample = CameraLensRadius * LensSample;
 		Origin += LensSample.x * ViewX + LensSample.y * ViewY;
 		// recompute direction
 		Output.Ray.Direction = normalize(FocusP - Origin);

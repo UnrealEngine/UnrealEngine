@@ -563,6 +563,8 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingData, )
 	SHADER_PARAMETER(float, MeshDecalBias)
 	SHADER_PARAMETER(float, CameraFocusDistance)
 	SHADER_PARAMETER(FVector2f, CameraLensRadius)
+	SHADER_PARAMETER(float, Petzval)
+	SHADER_PARAMETER(float, PetzvalFalloffPower)
 END_SHADER_PARAMETER_STRUCT()
 
 
@@ -640,8 +642,9 @@ struct FPathTracingConfig
 	bool IsDOFDifferent(const FPathTracingConfig& Other) const
 	{
 		return PathTracingData.CameraFocusDistance != Other.PathTracingData.CameraFocusDistance ||
-			   PathTracingData.CameraLensRadius != Other.PathTracingData.CameraLensRadius;
-
+			   PathTracingData.CameraLensRadius != Other.PathTracingData.CameraLensRadius ||
+			   PathTracingData.Petzval != Other.PathTracingData.Petzval ||
+			   PathTracingData.PetzvalFalloffPower != Other.PathTracingData.PetzvalFalloffPower;
 	}
 };
 
@@ -825,14 +828,18 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 	PathTracingData.FilterWidth = CVarPathTracingFilterWidth.GetValueOnRenderThread();
 	PathTracingData.CameraFocusDistance = 0;
 	PathTracingData.CameraLensRadius = FVector2f::ZeroVector;
+	PathTracingData.Petzval = 0;
+	PathTracingData.PetzvalFalloffPower = 0;
 	if (ShowFlags.DepthOfField &&
 		PathTracing::UsesReferenceDOF(View) &&
 		PPV.DepthOfFieldFocalDistance > 0)
 	{
 		DiaphragmDOF::FPhysicalCocModel CocModel;
 		CocModel.Compile(View);
-		PathTracingData.CameraFocusDistance = CocModel.FocusDistance;
-		PathTracingData.CameraLensRadius    = CocModel.GetLensRadius();
+		PathTracingData.CameraFocusDistance 			= CocModel.FocusDistance;
+		PathTracingData.CameraLensRadius    			= CocModel.GetLensRadius();
+		PathTracingData.Petzval	 			= CocModel.Petzval;
+		PathTracingData.PetzvalFalloffPower = CocModel.PetzvalFalloffPower;
 	}
 
 	const bool bUseReferenceAtmosphere = ShouldRenderSkyAtmosphere(Scene, ShowFlags) && 

@@ -135,17 +135,20 @@
 #elif DIM_GATHER_QUALITY == GATHER_QUALITY_HIGH_QUALITY
 	#define CONFIG_WEIGHT_SAMPLE_FROM_COC 1
 	#define CONFIG_MIRRORED_SAMPLER 1
+	#define CONFIG_PETZVAL 1
 
 #elif DIM_GATHER_QUALITY == GATHER_QUALITY_SCATTER_OCCLUSION_OUTPUT
 	#define CONFIG_WEIGHT_SAMPLE_FROM_COC 1
 	#define CONFIG_GENERATE_SCATTER_OCCLUSION_BUFFER 1
 	#define CONFIG_MIRRORED_SAMPLER 1
+	#define CONFIG_PETZVAL 1
 
 #elif DIM_GATHER_QUALITY == GATHER_QUALITY_CINEMATIC
 	#define CONFIG_WEIGHT_SAMPLE_FROM_COC 1
 	#define CONFIG_GENERATE_SCATTER_OCCLUSION_BUFFER 1
 	#define CONFIG_MIRRORED_SAMPLER 1
 	#define CONFIG_LAYER_GATHERING 1
+	#define CONFIG_PETZVAL 1
 
 #else
 	#error Unknon gathering quality.
@@ -305,6 +308,8 @@ struct FGatherInputParameters
 
 	// buffer UV coordinate of the center of the kernel to gather.
 	float2 InputBufferCenterUV;
+	
+	float2 ViewportUV;
 
 	// Multiplication factors to map DispatchThreadID -> InputBufferUV.
 	float2 DispatchThreadIdToInputBufferUV;

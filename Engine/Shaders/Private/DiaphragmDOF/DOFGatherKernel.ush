@@ -20,6 +20,9 @@ Texture2D GatherInput_SeparateCoc;
 
 Texture2D BokehLUT;
 
+float Petzval;
+float PetzvalFalloffPower;
+
 
 //------------------------------------------------------- GATHERING KERNEL
 
@@ -105,6 +108,9 @@ struct FPrivateKernelSharedScope
 
 	// Multiplier to apply when computing sample intersection. Higher value sharpen, lower value feather.
 	float IntersectionMultiplier;
+
+	// Used to stretch sample positions for petzval lens effect
+	float2x2 PetzvalTransform;
 };
 
 
@@ -295,6 +301,29 @@ void UpdateRuntimeKernelScope(
 
 	KernelScope.KernelCenterUV = GatherParameters.InputBufferCenterUV + (RandomCircle * KernelRandomRange) * GatherInputSize.zw;
 
+	KernelScope.PetzvalTransform = 0;
+	if (Petzval != 0)
+	{
+		const float2 BokehCenter = GatherParameters.ViewportUV * 2.0 - 1.0;
+		const float BokehCenterLength = length(BokehCenter);
+		const float InvBokehCenterLength = rcp(BokehCenterLength);
+		const float2 KernelCenterNormal = BokehCenter * InvBokehCenterLength;
+
+		const float PetzvalIntensity = pow(BokehCenterLength, PetzvalFalloffPower);
+		const float PetzvalStretchFactor = rcp(1 + abs(Petzval) * PetzvalIntensity);
+
+		const float2 Normal = KernelCenterNormal;
+		const float2 Tangent = float2(Normal.y, -Normal.x);
+		const float2x2 ToSagittalSpace = {Normal.x, Normal.y, Tangent.x, Tangent.y};
+		bool bMask = Petzval > 0;
+		const float2x2 Scale = { 
+			bMask ? PetzvalStretchFactor : 1.0, // Sagittal
+			0.0, 0.0, 
+			!bMask ? PetzvalStretchFactor : 1.0 // Tangential
+		};
+		KernelScope.PetzvalTransform = mul(mul(ToSagittalSpace, Scale), transpose(ToSagittalSpace));
+	}
+
 	KernelScope.SampleCountToSamplePosition = GatherParameters.KernelRadius * UnitSampleRadius;
 
 	float MipTexelSize = pow(2.0, uint(MipLevel));
@@ -319,6 +348,24 @@ void UpdateRuntimeKernelScope(
 	#endif
 }
 
+// Apply approximate Petzval bokeh lens effect.
+// A more precise version would calculate the transform per sample, rather than per kernel.
+// This version assumes the bokeh that are gathered are all centered on the kernel center, rather than on the sample center.
+// This is incorrect and can cause bokeh to stretch into a 'banana shape', rather than oval.
+// But it's significantly faster and usually not noticeable (more prominent bokeh are scattered anyway).
+float2 ApplyApproxPetzval(in FPrivateKernelSharedScope KernelScope, float2 SampleUV)
+{
+#if CONFIG_PETZVAL
+	if (Petzval != 0)
+	{
+		return mul(SampleUV, KernelScope.PetzvalTransform);
+	}
+	else
+#endif //CONFIG_PETZVAL
+	{
+		return SampleUV;
+	}
+}
 
 // Transform at compile time a 2 dimensional batch's constant into sample pair constant, by using rotation invariance.
 float2 SampleConstFromBatchConst(const uint BatchSampleId, float2 BatchConst)
@@ -506,6 +553,8 @@ void GatherRingSamples(
 			for (uint k = 0; k < 2; k++)
 			{
 				const float SampleSign = (k == 0) ? 1.0 : -1.0;
+
+				SamplePosOffset[k] = ApplyApproxPetzval(KernelScope, SamplePosOffset[k]);
 
 				// Compute sample's input buffer UV.
 				float2 SampleUV = KernelScope.KernelCenterUV + SamplePosOffset[k] * GatherInputSize.zw;

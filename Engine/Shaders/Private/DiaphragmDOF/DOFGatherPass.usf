@@ -212,6 +212,7 @@ void GatherMainCS(
 	// Sets the per wave line gather parameters
 	{
 		GatherParameters.InputBufferCenterUV = InputBufferCenterUV;
+		GatherParameters.ViewportUV = ViewportUV;
 
 		// Generate random signals
 		GatherParameters.Random[0] = InterleavedGradientNoise(DispatchThreadId, 0);
