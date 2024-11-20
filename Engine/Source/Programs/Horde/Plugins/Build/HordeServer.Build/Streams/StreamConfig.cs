@@ -325,6 +325,22 @@ namespace HordeServer.Streams
 				ScheduleConfig? schedule = template.Schedule;
 				if (schedule != null)
 				{
+#pragma warning disable CS0618 // Type or member is obsolete
+					List<ChangeContentFlags>? filter = schedule.Filter;
+					if (filter != null && filter.Count > 0)
+					{
+						List<CommitTag> commits = schedule.Commits;
+						if (filter.Contains(ChangeContentFlags.ContainsCode) && !commits.Contains(CommitTag.Code))
+						{
+							commits.Add(CommitTag.Code);
+						}
+						if (filter.Contains(ChangeContentFlags.ContainsContent) && !commits.Contains(CommitTag.Content))
+						{
+							commits.Add(CommitTag.Content);
+						}
+					}
+#pragma warning restore CS0618 // Type or member is obsolete
+
 					foreach (CommitTag commitTag in schedule.Commits)
 					{
 						if (!TryGetCommitTag(commitTag, out _))

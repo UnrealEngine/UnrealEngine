@@ -55,29 +55,6 @@ namespace HordeServer.Jobs.Schedules
 		public List<ChangeContentFlags>? Filter { get; set; }
 
 		/// <summary>
-		/// Merges the list of commit tags with the legacy filter field
-		/// </summary>
-#pragma warning disable CS0618 // Type or member is obsolete
-		internal List<CommitTag> GetAllCommitTags()
-		{
-			List<CommitTag> commits = Commits;
-			if (Filter != null && Filter.Count > 0)
-			{
-				commits = new List<CommitTag>(commits);
-				if (Filter.Contains(ChangeContentFlags.ContainsCode))
-				{
-					commits.Add(CommitTag.Code);
-				}
-				if (Filter.Contains(ChangeContentFlags.ContainsContent))
-				{
-					commits.Add(CommitTag.Content);
-				}
-			}
-			return commits;
-		}
-#pragma warning restore CS0618 // Type or member is obsolete
-
-		/// <summary>
 		/// Files that should cause the job to trigger
 		/// </summary>
 		public List<string>? Files { get; set; }
