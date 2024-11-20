@@ -56,6 +56,8 @@ struct COMMONUI_API FUIActionBinding
 	bool bConsumesInput = true;
 	bool bIsPersistent = false;
 	
+	int32 PriorityWithinCollection = 0;
+
 	TWeakObjectPtr<const UWidget> BoundWidget;
 	ECommonInputMode InputMode;
 

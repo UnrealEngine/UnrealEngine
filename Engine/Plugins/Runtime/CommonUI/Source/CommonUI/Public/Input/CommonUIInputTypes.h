@@ -81,6 +81,12 @@ struct COMMONUI_API FBindUIActionArgs
 	/** Optional display name to associate with this binding instead of the default */
 	FText OverrideDisplayName;
 
+	/**
+	 * Normally, actions on a widget are triggered in the order they're registered. We can assign a priority to ensure a certain order of execution.
+	 * 0 is the order of registration.
+	 */
+	int32 PriorityWithinCollection = 0;
+
 	FSimpleDelegate OnExecuteAction;
 
 	/** If the bound action has any hold mappings, this will fire each frame while held. Has no bearing on actual execution and wholly irrelevant for non-hold actions */

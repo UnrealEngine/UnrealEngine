@@ -109,6 +109,7 @@ FUIActionBinding::FUIActionBinding(const UWidget& InBoundWidget, const FBindUIAc
 	, InputEvent(BindArgs.KeyEvent)
 	, bConsumesInput(BindArgs.bConsumeInput)
 	, bIsPersistent(BindArgs.bIsPersistent)
+	, PriorityWithinCollection(BindArgs.PriorityWithinCollection)
 	, BoundWidget(&InBoundWidget)
 	, InputMode(BindArgs.InputMode)
 	, bDisplayInActionBar(BindArgs.bDisplayInActionBar)
@@ -806,7 +807,21 @@ void FActionRouterBindingCollection::AddBinding(FUIActionBinding& Binding)
 {
 	if (ensure(!ActionBindings.Contains(Binding.Handle)))
 	{
-		ActionBindings.Add(Binding.Handle);
+		int32 IndexToInsertBinding = ActionBindings.Num();
+		for (int32 Index = ActionBindings.Num() - 1; Index >= 0; Index--)
+		{
+			if (TSharedPtr<const FUIActionBinding> UIActionBinding = FUIActionBinding::FindBinding(ActionBindings[Index]))
+			{
+				if (UIActionBinding->PriorityWithinCollection < Binding.PriorityWithinCollection)
+				{
+					IndexToInsertBinding = Index;
+					continue;
+				}
+			}
+			break;
+		}
+		ActionBindings.Insert(Binding.Handle, IndexToInsertBinding);
+
 		Binding.OwningCollection = AsShared();
 
 		if (Binding.HoldMappings.Num() > 0)
