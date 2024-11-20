@@ -114,6 +114,13 @@ void FMovieSceneTimeWarpVariant::ScaleBy(double ScaleFactor)
 {
 	switch(GetType())
 	{
+	case EMovieSceneTimeWarpType::FixedPlayRate:
+		{
+			const double NewPlayRate = AsFixedPlayRate() * ScaleFactor;
+			// Use Set() here in order to properly handle (near-)zero play rates
+			Set(NewPlayRate);
+		}
+		break;
 	case EMovieSceneTimeWarpType::Custom:
 		if (UMovieSceneTimeWarpGetter* Custom = AsCustom())
 		{
