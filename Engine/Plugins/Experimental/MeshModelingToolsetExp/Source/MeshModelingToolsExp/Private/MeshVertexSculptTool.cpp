@@ -54,6 +54,13 @@ namespace
 #else
 	static EAsyncExecution VertexSculptToolAsyncExecTarget = EAsyncExecution::ThreadPool;
 #endif
+
+static FToolTargetTypeRequirements TypeRequirements({
+	UMaterialProvider::StaticClass(),
+	UDynamicMeshProvider::StaticClass(),
+	UDynamicMeshCommitter::StaticClass(),
+	UPrimitiveComponentBackedTarget::StaticClass()
+});
 }
 
 
@@ -69,12 +76,19 @@ UMeshSurfacePointTool* UMeshVertexSculptToolBuilder::CreateNewTool(const FToolBu
 
 const FToolTargetTypeRequirements& UMeshVertexSculptToolBuilder::GetTargetRequirements() const
 {
-	static FToolTargetTypeRequirements TypeRequirements({
-		UMaterialProvider::StaticClass(),
-		UDynamicMeshProvider::StaticClass(),
-		UDynamicMeshCommitter::StaticClass(),
-		UPrimitiveComponentBackedTarget::StaticClass()
-	});
+	return TypeRequirements;
+}
+
+UMeshSurfacePointTool* UMeshVertexSculptBrushToolBuilder::CreateNewTool(const FToolBuilderState& SceneState) const
+{
+	UMeshVertexSculptTool* SculptTool = NewObject<UMeshVertexSculptTool>(SceneState.ToolManager);
+	SculptTool->SetWorld(SceneState.World);
+	SculptTool->SetDefaultPrimaryBrushID(DefaultPrimaryBrushID);
+	return SculptTool;
+}
+
+const FToolTargetTypeRequirements& UMeshVertexSculptBrushToolBuilder::GetTargetRequirements() const
+{
 	return TypeRequirements;
 }
 
@@ -215,6 +229,10 @@ void UMeshVertexSculptTool::Setup()
 	UMeshSculptToolBase::BrushProperties->bShowPerBrushProps = false;
 	UMeshSculptToolBase::BrushProperties->bShowFalloff = false;
 	SculptProperties->RestoreProperties(this, GetPropertyCacheIdentifier());
+	if (DefaultPrimaryBrushID >= 0)
+	{
+		SculptProperties->PrimaryBrushID = DefaultPrimaryBrushID;
+	}
 	AddToolPropertySource(SculptProperties);
 	CalculateBrushRadius();
 
@@ -234,6 +252,8 @@ void UMeshVertexSculptTool::Setup()
 	};
 
 	RegisterBrushes();
+
+	ensure(SculptProperties->PrimaryBrushID < RegisteredPrimaryBrushTypes.Num());
 
 	// falloffs
 	RegisterStandardFalloffTypes();
@@ -1596,6 +1616,11 @@ void UMeshVertexSculptTool::EndChange()
 
 	delete ActiveVertexChange;
 	ActiveVertexChange = nullptr;
+}
+
+void UMeshVertexSculptTool::SetDefaultPrimaryBrushID(const int32 InPrimaryBrushID)
+{
+	DefaultPrimaryBrushID = InPrimaryBrushID;
 }
 
 

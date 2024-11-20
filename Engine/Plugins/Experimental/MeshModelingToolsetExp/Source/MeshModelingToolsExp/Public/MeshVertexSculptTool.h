@@ -101,6 +101,17 @@ enum class EMeshVertexSculptBrushType : uint8
 
 };
 
+UCLASS()
+class MESHMODELINGTOOLSEXP_API UMeshVertexSculptBrushToolBuilder : public UMeshSurfacePointMeshEditingToolBuilder
+{
+	GENERATED_BODY()
+public:
+	virtual UMeshSurfacePointTool* CreateNewTool(const FToolBuilderState& SceneState) const override;
+	
+	int32 DefaultPrimaryBrushID = -1;
+protected:
+	virtual const FToolTargetTypeRequirements& GetTargetRequirements() const override;
+};
 
 
 /** Brush Triangle Filter Type */
@@ -255,6 +266,8 @@ public:
 	virtual void SetActiveFalloffType(int32 Identifier);
 	virtual void SetRegionFilterType(int32 Identifier);
 
+	void SetDefaultPrimaryBrushID(int32 InPrimaryBrushID);
+
 	/**
 	* OnDetailsPanelRequestRebuild is broadcast by the tool when it detects it needs to have it's details panel rebuilt outside
 	* of normal rebuilding triggers, such as changing property set objects. This is useful in rare circumstances, such as when
@@ -408,6 +421,8 @@ protected:
 	FMeshVertexChangeBuilder* ActiveVertexChange = nullptr;
 	void BeginChange();
 	void EndChange();
+
+	int32 DefaultPrimaryBrushID = -1;
 
 
 protected:
