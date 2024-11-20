@@ -290,9 +290,30 @@ LoadFileReadOnlyMask(FIOReaderStream& Reader, FSerializedSectionHeader Header)
 
 	if (Header.Version != FFileReadOnlyMaskSection::VERSION)
 	{
-		UNSYNC_ERROR(L"Found read-only file mask section version %llu, but only version %lly is supported.",
+		UNSYNC_ERROR(L"Found read-only file mask section version %llu, but only version %llu is supported.",
 					 llu(Header.Version),
 					 llu(FFileReadOnlyMaskSection::VERSION));
+		return Result;
+	}
+
+	Result.Resize(Header.Size);
+	uint8* ResultData = Result.Data();
+
+	Reader.Read(ResultData, Header.Size);
+
+	return Result;
+}
+
+static FBuffer
+LoadFileExecutableBit(FIOReaderStream& Reader, FSerializedSectionHeader Header)
+{
+	FBuffer Result;
+
+	if (Header.Version != FFileExecutableBitSection::VERSION)
+	{
+		UNSYNC_ERROR(L"Found executable file bit section version %llu, but only version %llu is supported.",
+					 llu(Header.Version),
+					 llu(FFileExecutableBitSection::VERSION));
 		return Result;
 	}
 
@@ -355,6 +376,29 @@ SaveFileReadOnlyMask(const FDirectoryManifest& Manifest)
 	{
 		const FFileManifest& FileManifest = FileIt.second;
 		BitArraySet(Result.Data(), FileIndex, FileManifest.bReadOnly);
+		++FileIndex;
+	}
+
+	return Result;
+}
+
+static FBuffer
+SaveFileExecutableBit(const FDirectoryManifest& Manifest)
+{
+	FBuffer			 Result;
+	FVectorStreamOut Writer(Result);
+
+	const uint64 NumFiles		  = Manifest.Files.size();
+	const uint64 NumBitArrayBytes = DivUp(NumFiles, 8);
+
+	Result.Resize(NumBitArrayBytes);
+	memset(Result.Data(), 0, Result.Size());
+
+	uint64 FileIndex = 0;
+	for (const auto& FileIt : Manifest.Files)
+	{
+		const FFileManifest& FileManifest = FileIt.second;
+		BitArraySet(Result.Data(), FileIndex, FileManifest.bIsExecutable);
 		++FileIndex;
 	}
 
@@ -479,6 +523,7 @@ LoadDirectoryManifest(FDirectoryManifest& OutManifest, const FPath& Root, FIORea
 	std::unordered_map<FHash256, FGenericBlockArray> MacroBlocks;
 
 	FBuffer FileReadOnlyMask;
+	FBuffer FileExecutableMask;
 	std::vector<std::string> FileRevisions; // TODO: use linear arena to store all strings for a manifest
 
 	if (Version >= FDirectoryManifest::EVersions::V7_OptionalSections)
@@ -531,6 +576,11 @@ LoadDirectoryManifest(FDirectoryManifest& OutManifest, const FPath& Root, FIORea
 							OutManifest.PackReferences = LoadPackReferences(Stream, SectionHeader);
 							break;
 						}
+					case SERIALIZED_SECTION_ID_FILE_EXECUTABLE_BIT:
+						{
+							FileExecutableMask = LoadFileExecutableBit(Stream, SectionHeader);
+							break;
+						}
 					case SERIALIZED_SECTION_ID_TERMINATOR:
 						bDoneLoadingOptionalSections = true;
 						break;
@@ -561,6 +611,7 @@ LoadDirectoryManifest(FDirectoryManifest& OutManifest, const FPath& Root, FIORea
 		Serialize(Stream, NumFiles);
 
 		const bool bReadOnlyMaskValid = NumFiles <= FileReadOnlyMask.Size() * 8;
+		const bool bExecutableBitValid = NumFiles <= FileExecutableMask.Size() * 8;
 
 		std::string FilenameUtf8; // shared buffer to avoid some of the reallocations
 		for (uint64 FileIndex = 0; FileIndex < NumFiles; ++FileIndex)
@@ -619,6 +670,11 @@ LoadDirectoryManifest(FDirectoryManifest& OutManifest, const FPath& Root, FIORea
 			if (bReadOnlyMaskValid)
 			{
 				FileManifest.bReadOnly = BitArrayGet(FileReadOnlyMask.Data(), FileIndex);
+			}
+
+			if (bExecutableBitValid)
+			{
+				FileManifest.bIsExecutable = BitArrayGet(FileExecutableMask.Data(), FileIndex);
 			}
 
 			if (OutManifest.bHasFileRevisionControl)
@@ -768,6 +824,11 @@ SaveDirectoryManifest(const FDirectoryManifest& Manifest, FVectorStreamOut& Stre
 	{
 		FBuffer SectionBuffer = SaveFileReadOnlyMask(Manifest);
 		WriteSection<FFileReadOnlyMaskSection>(Stream, SectionBuffer.View());
+	}
+
+	{
+		FBuffer SectionBuffer = SaveFileExecutableBit(Manifest);
+		WriteSection<FFileExecutableBitSection>(Stream, SectionBuffer.View());
 	}
 
 	if (Manifest.bHasFileRevisionControl)

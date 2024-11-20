@@ -380,9 +380,10 @@ CmdPack(const FCmdPackOptions& Options)
 				{
 					if (It.second.RevisionControlIdentity == OldFileIt->second.RevisionControlIdentity)
 					{
-						It.second.Mtime		= OldFileIt->second.Mtime;
-						It.second.Size		= OldFileIt->second.Size;
-						It.second.bReadOnly = OldFileIt->second.bReadOnly;
+						It.second.Mtime		    = OldFileIt->second.Mtime;
+						It.second.Size		    = OldFileIt->second.Size;
+						It.second.bReadOnly     = OldFileIt->second.bReadOnly;
+						It.second.bIsExecutable = OldFileIt->second.bIsExecutable;
 					}
 				}
 			}
@@ -391,9 +392,10 @@ CmdPack(const FCmdPackOptions& Options)
 			{
 				FFileAttributes Attrib = GetFileAttrib(It.second.CurrentPath);
 
-				It.second.Mtime		= Attrib.Mtime;
-				It.second.Size		= Attrib.Size;
-				It.second.bReadOnly = true;	 // treat all p4 files as read-only in the manifest
+				It.second.Mtime		    = Attrib.Mtime;
+				It.second.Size		    = Attrib.Size;
+				It.second.bReadOnly     = true;	 // treat all p4 files as read-only in the manifest
+				It.second.bIsExecutable = Attrib.bIsExecutable;
 			}
 		};
 		ParallelForEach(DirectoryManifest.Files, UpdateFileMetadata);
@@ -791,7 +793,7 @@ SyncDirectoryFromPack(const FPath& OutputRoot, const FPackDatabase& PackDb, cons
 
 				// Check if the file on disk still matches the manifest and invalidate it otherwise
 				if (!Attrib.bValid || It.second.Mtime != Attrib.Mtime || It.second.Size != Attrib.Size ||
-					It.second.bReadOnly != Attrib.bReadOnly)
+					It.second.bReadOnly != Attrib.bReadOnly || It.second.bIsExecutable != Attrib.bIsExecutable)
 				{
 					It.second = FFileManifest();
 					NumDirtyFiles++;
@@ -876,7 +878,8 @@ SyncDirectoryFromPack(const FPath& OutputRoot, const FPackDatabase& PackDb, cons
 			// TODO: fix only the the read-only flag when that's the only difference
 			if (OldFileManifest->RevisionControlIdentity == FileManifest.RevisionControlIdentity &&
 				OldFileManifest->Mtime == FileManifest.Mtime && OldFileManifest->Size == FileManifest.Size &&
-				OldFileManifest->bReadOnly == FileManifest.bReadOnly)
+				OldFileManifest->bReadOnly == FileManifest.bReadOnly &&
+				OldFileManifest->bIsExecutable == FileManifest.bIsExecutable)
 			{
 				UNSYNC_VERBOSE2(L"Skipped '%ls' (up to date)", FileIt.first.c_str());
 				Stats.NumFilesSkipped += 1;
@@ -939,6 +942,11 @@ SyncDirectoryFromPack(const FPath& OutputRoot, const FPackDatabase& PackDb, cons
 			if (FileManifest.bReadOnly)
 			{
 				SetFileReadOnly(TargetFilePath, true);
+			}
+
+			if (FileManifest.bIsExecutable)
+			{
+				SetFileExecutable(TargetFilePath, true);
 			}
 		}
 

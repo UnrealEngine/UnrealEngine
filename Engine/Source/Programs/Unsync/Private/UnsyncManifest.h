@@ -25,6 +25,7 @@ struct FFileManifest
 	FPath			   CurrentPath;
 	std::string		   RevisionControlIdentity;
 	bool			   bReadOnly = false;
+	bool               bIsExecutable = false;
 
 	bool IsValid() const { return Mtime != 0 && Size != 0; }
 };

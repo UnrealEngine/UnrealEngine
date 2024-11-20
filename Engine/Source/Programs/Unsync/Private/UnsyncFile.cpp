@@ -964,11 +964,14 @@ GetFileAttrib(const FPath& Path, FFileAttributeCache* AttribCache)
 			return Result;
 		}
 
-		Result.bDirectory = Entry.is_directory();
-		Result.Size		  = Result.bDirectory ? 0 : Entry.file_size();
-		Result.Mtime	  = ToWindowsFileTime(Entry.last_write_time());
-		Result.bReadOnly  = IsReadOnly(Status.permissions());
-		Result.bValid	  = true;
+		std::filesystem::perms Perms = Status.permissions();
+
+		Result.bDirectory    = Entry.is_directory();
+		Result.Size		     = Result.bDirectory ? 0 : Entry.file_size();
+		Result.Mtime	     = ToWindowsFileTime(Entry.last_write_time());
+		Result.bReadOnly     = IsReadOnly(Perms);
+		Result.bIsExecutable = IsExecutable(Perms);
+		Result.bValid	     = true;
 	}
 
 	return Result;
@@ -1033,6 +1036,34 @@ SetFileReadOnly(const FPath& Path, bool bReadOnly)
 	else
 	{
 		std::filesystem::permissions(ExtendedPath, std::filesystem::perms::owner_write, std::filesystem::perm_options::add, ErrorCode);
+	}
+
+	return !ErrorCode;
+}
+
+bool
+SetFileExecutable(const FPath& Path, bool Executable)
+{
+	UNSYNC_ASSERT(!GDryRun);
+
+	FPath ExtendedPath = MakeExtendedAbsolutePath(Path);
+
+	std::error_code ErrorCode;
+	// TODO: In general if the +x bit is set, it set for all, this isn't always true though
+	// so we should at some point respect what the original file had set. For now though,
+	// this is sufficient.
+	if (Executable)
+	{
+		std::filesystem::permissions(
+			ExtendedPath,
+			std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec | std::filesystem::perms::others_exec,
+			std::filesystem::perm_options::add, ErrorCode);
+	}
+	else
+	{
+		std::filesystem::permissions(ExtendedPath,
+			std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec | std::filesystem::perms::others_exec,
+			std::filesystem::perm_options::remove, ErrorCode);
 	}
 
 	return !ErrorCode;
@@ -1285,11 +1316,13 @@ CreateFileAttributeCache(const FPath& Root, const FSyncFilter* SyncFilter)
 		}
 
 		FFileAttributes Attr = {};
+		std::filesystem::perms Perms = Dir.status().permissions();
 
 		Attr.Mtime	= ToWindowsFileTime(Dir.last_write_time());
 		Attr.Size	= Dir.file_size();
 		Attr.bValid = true;
-		Attr.bReadOnly = IsReadOnly(Dir.status().permissions());
+		Attr.bReadOnly = IsReadOnly(Perms);
+		Attr.bIsExecutable = IsExecutable(Perms);
 
 		Result.Map[Dir.path().native()] = Attr;
 
@@ -1618,6 +1651,23 @@ TestFileAttrib()
 
 	const FFileAttributes FileAttribNonReadOnly = GetFileAttrib(TestFilename);
 	UNSYNC_ASSERT(!FileAttribNonReadOnly.bReadOnly);
+
+	const bool bIsExecutable = SetFileExecutable(TestFilename, true);
+	UNSYNC_ASSERT(bIsExecutable);
+
+	const FFileAttributes FileAttribExecutable = GetFileAttrib(TestFilename);
+	UNSYNC_ASSERT(FileAttribExecutable.bIsExecutable);
+
+#if UNSYNC_PLATFORM_UNIX
+	const bool bIsNotExecutable = SetFileExecutable(TestFilename, false);
+	UNSYNC_ASSERT(bIsNotExecutable);
+
+	// This part of the test will fail on Windows platforms as the +x bit
+	// means nothing there, so bIsExecutable will never be set to true.
+	const FFileAttributes FileAttribNotExecutable = GetFileAttrib(TestFilename);
+	UNSYNC_ASSERT(!FileAttribNotExecutable.bIsExecutable);
+
+#endif // UNSYNC_PLATFORM_UNIX
 
 	std::error_code ErrorCode;
 	const bool		bFileDeleted = FileRemove(TestFilename, ErrorCode);

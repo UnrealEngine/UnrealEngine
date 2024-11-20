@@ -148,6 +148,7 @@ static void LogDecodedManifestJson(const FDirectoryManifest& Manifest)
 		Output += L"{";
 		FormatJsonKeyValueStr(Output, L"name", Name, L",");
 		FormatJsonKeyValueBool(Output, L"read_only", FileManifest.bReadOnly, L", ");
+		FormatJsonKeyValueBool(Output, L"executable", FileManifest.bIsExecutable, L", ");
 		FormatJsonKeyValueUInt(Output, L"mtime", FileManifest.Mtime, L", ");
 		FormatJsonKeyValueUInt(Output, L"size", FileManifest.Size, L", ");
 		FormatJsonKeyValueUInt(Output, L"block_size", FileManifest.BlockSize, L", ");

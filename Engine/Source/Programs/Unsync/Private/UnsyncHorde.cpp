@@ -879,6 +879,11 @@ TResult<FDirectoryManifest> DecodeHordeManifestJson(const char* JsonString, std:
 				FileManifest.bReadOnly = Field.bool_value();
 			}
 
+			if (const Json& Field = FileObject["executable"]; Field.is_bool())
+			{
+				FileManifest.bIsExecutable = Field.bool_value();
+			}
+
 			if (const Json& BlocksField = FileObject["blocks"]; BlocksField.is_array())
 			{
 				for (const Json& BlockObject : BlocksField.array_items())

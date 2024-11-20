@@ -2001,6 +2001,11 @@ SyncDirectory(const FSyncDirectoryOptions& SyncOptions)
 					{
 						SetFileReadOnly(Item.TargetFilePath, true);
 					}
+
+					if (Item.SourceManifest->bIsExecutable)
+					{
+						SetFileExecutable(Item.TargetFilePath, true);
+					}
 				}
 
 				if (bBackground)

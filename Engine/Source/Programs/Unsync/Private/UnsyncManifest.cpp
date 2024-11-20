@@ -315,11 +315,14 @@ CreateDirectoryManifest(const FPath& Root, const FComputeBlocksParams& Params)
 
 		FFileManifest FileManifest;
 
-		FileManifest.Mtime		 = ToWindowsFileTime(Dir.last_write_time());
-		FileManifest.Size		 = Dir.file_size();
-		FileManifest.CurrentPath = Dir.path();
-		FileManifest.BlockSize	 = Params.BlockSize;
-		FileManifest.bReadOnly	 = IsReadOnly(Dir.status().permissions());
+		std::filesystem::perms Perms = Dir.status().permissions();
+
+		FileManifest.Mtime		   = ToWindowsFileTime(Dir.last_write_time());
+		FileManifest.Size		   = Dir.file_size();
+		FileManifest.CurrentPath   = Dir.path();
+		FileManifest.BlockSize	   = Params.BlockSize;
+		FileManifest.bReadOnly	   = IsReadOnly(Perms);
+		FileManifest.bIsExecutable = IsExecutable(Perms);
 
 		{
 			std::lock_guard<std::mutex> LockGuard(ResultMutex);

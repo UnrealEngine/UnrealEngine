@@ -460,11 +460,12 @@ bool	WriteBufferToFile(const FPath& Filename, const std::string& Buffer, EFileMo
 
 struct FFileAttributes
 {
-	uint64 Mtime	  = 0;	// Windows file time (100ns ticks since 1601-01-01T00:00:00Z)
-	uint64 Size		  = 0;
-	bool   bDirectory = false;
-	bool   bValid	  = false;
-	bool   bReadOnly  = false;
+	uint64 Mtime	     = 0;	// Windows file time (100ns ticks since 1601-01-01T00:00:00Z)
+	uint64 Size		     = 0;
+	bool   bDirectory    = false;
+	bool   bValid	     = false;
+	bool   bReadOnly     = false;
+	bool   bIsExecutable = false;
 };
 
 struct FFileAttributeCache
@@ -477,7 +478,17 @@ struct FFileAttributeCache
 inline bool
 IsReadOnly(std::filesystem::perms Perms)
 {
-	return (Perms & std::filesystem::perms::owner_write) == std::filesystem::perms::none;
+	return ((Perms & std::filesystem::perms::owner_write)  == std::filesystem::perms::none) &&
+		   ((Perms & std::filesystem::perms::group_write)  == std::filesystem::perms::none) &&
+		   ((Perms & std::filesystem::perms::others_write) == std::filesystem::perms::none);
+}
+
+inline bool
+IsExecutable(std::filesystem::perms Perms)
+{
+	return ((Perms & std::filesystem::perms::owner_exec)  != std::filesystem::perms::none) ||
+           ((Perms & std::filesystem::perms::group_exec)  != std::filesystem::perms::none) ||
+           ((Perms & std::filesystem::perms::others_exec) != std::filesystem::perms::none);
 }
 
 uint64 BlockingReadLarge(FIOReader& Reader, uint64 Offset, uint64 Size, uint8* OutputBuffer, uint64 OutputBufferSize);
@@ -487,6 +498,7 @@ FFileAttributes GetCachedFileAttrib(const FPath& Path, FFileAttributeCache& Attr
 
 bool			SetFileMtime(const FPath& Path, uint64 Mtime, bool bAllowInDryRun = false);
 bool			SetFileReadOnly(const FPath& Path, bool ReadOnly);
+bool            SetFileExecutable(const FPath& Path,  bool Executable);
 bool			IsDirectory(const FPath& Path);
 bool			PathExists(const FPath& Path);
 bool			PathExists(const FPath& Path, std::error_code& OutErrorCode);

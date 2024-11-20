@@ -79,12 +79,14 @@ void FormatJsonBlock(std::string& Output, const FGenericBlock& Block);
 void FormatJsonBlockArray(std::wstring& Output, const FGenericBlockArray& Blocks);
 void FormatJsonBlockArray(std::string& Output, const FGenericBlockArray& Blocks);
 
+// These are just random 64 bit numbers, not based on anything in particular
 static constexpr uint64 SERIALIZED_SECTION_ID_TERMINATOR			= 0;
 static constexpr uint64 SERIALIZED_SECTION_ID_METADATA_STRING		= 0xC6BD6CDCEEF79533ull;
 static constexpr uint64 SERIALIZED_SECTION_ID_MACRO_BLOCK			= 0x8390AEBB745E08BCull;
 static constexpr uint64 SERIALIZED_SECTION_ID_FILE_READ_ONLY_MASK	= 0x851F32ED3615F0ADull;
 static constexpr uint64 SERIALIZED_SECTION_ID_FILE_REVISION_CONTROL = 0x2C1C72E6B78B1B50ull;
 static constexpr uint64 SERIALIZED_SECTION_ID_PACK_REFERENCE		= 0x634EA57F1E48DFBDull;
+static constexpr uint64 SERIALIZED_SECTION_ID_FILE_EXECUTABLE_BIT	= 0x2F4212FDAEF5C1ADull;
 
 struct FSerializedSectionHeader
 {
@@ -112,6 +114,12 @@ struct FMacroBlockSection
 struct FFileReadOnlyMaskSection
 {
 	static constexpr uint64 MAGIC	= SERIALIZED_SECTION_ID_FILE_READ_ONLY_MASK;
+	static constexpr uint64 VERSION = 1;
+};
+
+struct FFileExecutableBitSection
+{
+	static constexpr uint64 MAGIC	= SERIALIZED_SECTION_ID_FILE_EXECUTABLE_BIT;
 	static constexpr uint64 VERSION = 1;
 };
 
