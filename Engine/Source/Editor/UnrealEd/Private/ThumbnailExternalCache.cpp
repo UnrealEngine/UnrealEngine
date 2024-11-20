@@ -33,7 +33,7 @@ namespace ThumbnailExternalCache
 		FImage DestImage;
 		FImageCore::ResizeImageAllocDest(SrcImage,DestImage,NewWidth,NewHeight);
 
-		Thumbnail.SetImage(DestImage,true);
+		Thumbnail.SetImage( MoveTemp(DestImage) );
 	}
 
 	// Return true if was resized
