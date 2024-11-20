@@ -139,7 +139,7 @@ protected:
 	bool bGotHistogramData;
 
 #if WITH_EDITOR
-	FDelegateHandle PostPIEStartedHandle;
+	FDelegateHandle PostWorldInitializationHandle;
 #endif
 
 	FDelegateHandle DrawOnCanvasDelegateHandle;

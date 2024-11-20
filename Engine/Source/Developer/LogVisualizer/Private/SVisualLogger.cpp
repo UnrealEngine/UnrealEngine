@@ -111,7 +111,7 @@ SVisualLogger::SVisualLogger()
 SVisualLogger::~SVisualLogger()
 {
 #if WITH_EDITOR
-	FEditorDelegates::PostPIEStarted.Remove(PostPIEStartedHandle);
+	FWorldDelegates::OnPostWorldInitialization.Remove(PostWorldInitializationHandle);
 	FGameDelegates::Get().GetEndPlayMapDelegate().RemoveAll(this);
 #endif
 		
@@ -180,7 +180,7 @@ void SVisualLogger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 	ProcessFilterVolumes();
 
 #if WITH_EDITOR
-	PostPIEStartedHandle = FEditorDelegates::PostPIEStarted.AddLambda([this](const bool bIsSimulating)
+	PostWorldInitializationHandle = FWorldDelegates::OnPostWorldInitialization.AddLambda([this](UWorld*, const UWorld::InitializationValues)
 	{
 		UWorld* World = FVisualLoggerEditorInterface::Get()->GetWorld();
 		if (World != nullptr && World != LastUsedWorld)

@@ -36,7 +36,7 @@ namespace UE::VisLog::Private
 	namespace EditorOnly
 	{
 		/** When in Editor, use this TimeStamp as a Base time so our values don't grow too large (and are canonically around 0.0). */
-		static double EditorBaseTimeStamp = 0.0;
+		static std::atomic<double> EditorBaseTimeStamp = 0.0;
 	}
 #endif
 }
@@ -282,10 +282,9 @@ double FVisualLogger::GetTimeStampForObject(const UObject* Object) const
 		if (WorldForTimeStamp)
 		{
 			using namespace UE::VisLog::Private;
-			if (EditorOnly::EditorBaseTimeStamp <= 0.0)
-			{
-				EditorOnly::EditorBaseTimeStamp = WorldForTimeStamp->TimeSeconds;
-			}
+
+			double Expected = 0;
+			EditorOnly::EditorBaseTimeStamp.compare_exchange_strong(Expected, WorldForTimeStamp->TimeSeconds);
 
 			return WorldForTimeStamp->TimeSeconds - EditorOnly::EditorBaseTimeStamp;
 		}
@@ -340,7 +339,7 @@ void FVisualLogger::AddObjectToAllowList(const UObject& InObject)
 		}
 
 	    // We are not locking the thread entry map, we do not expect other threads adding new entries while editing allow list
-	    // @todo we should add a thread access detector
+	    UE_MT_SCOPED_READ_ACCESS(CurrentEntryMapsAccessDetector);
 		for (FVisualLoggerObjectEntryMap* ThreadCurrentEntryMap : ThreadCurrentEntryMaps)
 		{
 			checkf(ThreadCurrentEntryMap, TEXT("Unexpected null map entry pointer"));
@@ -365,7 +364,7 @@ void FVisualLogger::ClearObjectAllowList()
 		}
 
 	    // We are not locking the thread entry map, we do not expect other threads adding new entries while editing allow list
-	    // @todo we should add a thread access detector
+	    UE_MT_SCOPED_READ_ACCESS(CurrentEntryMapsAccessDetector);
 		for (FVisualLoggerObjectEntryMap* ThreadCurrentEntryMap : ThreadCurrentEntryMaps)
 		{
 			checkf(ThreadCurrentEntryMap, TEXT("Unexpected null map entry pointer"));
@@ -615,7 +614,7 @@ void FVisualLogger::Tick(float DeltaTime)
 void FVisualLogger::FlushThreadsEntries()
 {
 	// We are not locking the thread entry map, we do not expect other threads adding new entries while flushing
-	// @todo we should add a thread access detector
+	UE_MT_SCOPED_READ_ACCESS(CurrentEntryMapsAccessDetector);
 	for (FVisualLoggerObjectEntryMap* ThreadCurrentEntryMap : ThreadCurrentEntryMaps)
 	{
 		checkf(ThreadCurrentEntryMap, TEXT("Unexpected null map entry pointer"));
@@ -667,6 +666,7 @@ FVisualLogger::FVisualLoggerObjectEntryMap& FVisualLogger::GetThreadCurrentEntry
 	{
 		GThreadCurrentEntryPerObject = new FVisualLoggerObjectEntryMap();
 		FWriteScopeLock Lock(EntryRWLock);
+		UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryMapsAccessDetector);
 		ThreadCurrentEntryMaps.Add(GThreadCurrentEntryPerObject);
 	}
 	checkf(GThreadCurrentEntryPerObject, TEXT("Unexpected null map entry pointer"));
@@ -874,6 +874,8 @@ void FVisualLogger::Cleanup(UWorld* OldWorld, const bool bReleaseMemory)
                 ObjectToWorldMap.Reset();
                 ChildToOwnerMap.Reset();
                 CurrentEntryPerObject.Reset();
+
+				UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryMapsAccessDetector);
 				for (FVisualLoggerObjectEntryMap* ThreadCurrentEntryMap : ThreadCurrentEntryMaps)
 				{
 					checkf(ThreadCurrentEntryMap, TEXT("Unexpected null map entry pointer"));
@@ -890,6 +892,8 @@ void FVisualLogger::Cleanup(UWorld* OldWorld, const bool bReleaseMemory)
 						FObjectKey Obj = It.Key();
                         ObjectToWorldMap.Remove(Obj);
                         CurrentEntryPerObject.Remove(Obj);
+
+						UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryMapsAccessDetector);
 						for (FVisualLoggerObjectEntryMap* ThreadCurrentEntryMap : ThreadCurrentEntryMaps)
 						{
 							checkf(ThreadCurrentEntryMap, TEXT("Unexpected null map entry pointer"));
@@ -916,6 +920,8 @@ void FVisualLogger::Cleanup(UWorld* OldWorld, const bool bReleaseMemory)
 		ObjectToWorldMap.Reset();
 		ChildToOwnerMap.Reset();
 		CurrentEntryPerObject.Reset();
+
+		UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryMapsAccessDetector);
 		for (FVisualLoggerObjectEntryMap* ThreadCurrentEntryMap : ThreadCurrentEntryMaps)
 		{
 			checkf(ThreadCurrentEntryMap, TEXT("Unexpected null map entry pointer"));

@@ -901,12 +901,19 @@ protected:
 
 	// Visual Logger extensions map
 	TMap<FName, FVisualLogExtensionInterface*> AllExtensions;
+
 	// last generated unique id for given times tamp
 	TMap<double, int32> LastUniqueIds;
+
 	// Current entry with all data
 	FVisualLoggerObjectEntryMap CurrentEntryPerObject;
+
 	// Threads current entry maps
 	TArray<FVisualLoggerObjectEntryMap*> ThreadCurrentEntryMaps;
+
+	// Multithread access detector for ThreadCurrentEntryMaps operations (adding/removing map to/from the list or in the map itself)
+	UE_MT_DECLARE_RW_ACCESS_DETECTOR(CurrentEntryMapsAccessDetector);
+
 	// Read Write lock protecting object entries
 	mutable FRWLock EntryRWLock;
 	struct FObjectNames
