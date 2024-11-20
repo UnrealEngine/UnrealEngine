@@ -315,8 +315,8 @@ private:
 								const TArray<FPackageId>& PackageIds,
 								TSet<FSharedOnDemandContainer>& OutContainersForInstallation,
 								TSet<FPackageId>& OutPackageIdsToInstall) const;
-	void					OnPostFork(EForkProcessRole ProcessRole);
-	FIoStatus				InitializeOnDemandInstallCache();
+	FIoStatus				InitializeInstallCache();
+	FIoStatus				ConditionallyInitializeInstallCache();
 	FOnDemandChunkInfo		GetChunkInfo(const FIoChunkId& ChunkId, EOnDemandContainerFlags ContainerFlags);
 	void					TryEnterTickLoop();
 	void					TickLoop();

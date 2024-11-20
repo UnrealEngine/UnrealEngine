@@ -4,9 +4,12 @@
 #include "Statistics.h"
 
 #include "Containers/StringConv.h"
+#include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "IO/IoStoreOnDemand.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/Paths.h"
 
 namespace UE::IoStore
 {
@@ -25,6 +28,62 @@ static FAutoConsoleVariableRef CVar_IasHttpAllowChunkedXfer(
 	GIasHttpAllowChunkedXfer,
 	TEXT("Enable/disable IAS' support for chunked transfer encoding")
 );
+
+FIoStatus LoadDefaultHttpCertificates(bool& bWasLoaded)
+{
+	using namespace UE::IoStore::HTTP;
+	
+	bWasLoaded = false;
+
+	static struct FDefaultCerts
+	{
+		FDefaultCerts(bool& bWasLoadedd)
+		{
+			bWasLoadedd = true;
+			Status = FIoStatus::Ok;
+
+			// The following config option is used when staging to copy root certs PEM
+			const TCHAR* CertSection = TEXT("/Script/Engine.NetworkSettings");
+			const TCHAR* CertKey = TEXT("n.VerifyPeer");
+
+			bool bVerifyPeer = false;
+			if (GConfig != nullptr)
+			{
+				GConfig->GetBool(CertSection, CertKey, bVerifyPeer, GEngineIni);
+			}
+
+			// Open the certs file
+			IFileManager& Ifm = IFileManager::Get();
+			const FString PemPath = FPaths::EngineContentDir() / TEXT("Certificates/ThirdParty/cacert.pem");
+			TUniquePtr<FArchive> Reader(Ifm.CreateFileReader(*PemPath));
+
+			if (Reader.IsValid())
+			{
+				// Buffer certificate data
+				const uint64 Size = Reader->TotalSize();
+				FIoBuffer PemData(Size);
+				FMutableMemoryView PemView = PemData.GetMutableView();
+				Reader->Serialize(PemView.GetData(), Size);
+
+				// Load the certs
+				FCertRoots CaRoots(PemData.GetView());
+
+				const uint32 NumCerts = CaRoots.Num();
+				FCertRoots::SetDefault(MoveTemp(CaRoots));
+
+				UE_LOG(LogIoStoreOnDemand, Display, TEXT("Loaded %u certificates from '%s'"), NumCerts, *PemPath);
+			}
+			else if (bVerifyPeer)
+			{
+				Status = FIoStatusBuilder(EIoErrorCode::FileNotOpen) << TEXT("Failed to open certificates file '") << PemPath << TEXT("'");
+			}
+		}
+
+		FIoStatus Status;
+	} DefaultCerts(bWasLoaded);
+
+	return DefaultCerts.Status;
+}
 
 static void LogHttpResult(const TCHAR* Host, const TCHAR* Url, uint32 StatusCode, uint64 DurationMs, uint64 Size, uint64 Offset, const char* Memo = "ok")
 {

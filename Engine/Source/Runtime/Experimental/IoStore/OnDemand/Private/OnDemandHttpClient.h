@@ -16,6 +16,8 @@
 namespace UE::IoStore
 {
 
+FIoStatus LoadDefaultHttpCertificates(bool& bWasLoaded); 
+
 enum class EHttpRedirects
 {
 	/** Redirects will be rejected and handled as failed requests. */

@@ -481,8 +481,6 @@ FOnDemandIoStore::FOnDemandIoStore()
 
 FOnDemandIoStore::~FOnDemandIoStore()
 {
-	FCoreDelegates::OnPostFork.RemoveAll(this);
-
 	FEncryptionKeyManager::Get().OnKeyAdded().RemoveAll(this);
 
 	if (OnMountPakHandle.IsValid())
@@ -499,19 +497,6 @@ FOnDemandIoStore::~FOnDemandIoStore()
 FIoStatus FOnDemandIoStore::Initialize()
 {
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/OnDemandIoStore"));
-	const FIoStatus CacheStatus = InitializeOnDemandInstallCache();
-	if (CacheStatus.GetErrorCode() == EIoErrorCode::PendingFork)
-	{
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("Deferring install cache initialization until after process fork"));
-		if (!FCoreDelegates::OnPostFork.IsBoundToObject(this))
-		{
-			FCoreDelegates::OnPostFork.AddRaw(this, &FOnDemandIoStore::OnPostFork);
-		}
-	}
-	else if (!CacheStatus.IsOk())
-	{
-		return CacheStatus;
-	}
 
 #if 0
 	OnMountPakHandle = FCoreInternalDelegates::GetOnPakMountOperation().AddLambda(
@@ -768,24 +753,7 @@ FOnDemandChunkInfo FOnDemandIoStore::GetInstalledChunkInfo(const FIoChunkId& Chu
 	return GetChunkInfo(ChunkId, EOnDemandContainerFlags::Mounted | EOnDemandContainerFlags::InstallOnDemand);
 }
 
-void FOnDemandIoStore::OnPostFork(EForkProcessRole ProcessRole)
-{
-	if (ProcessRole != EForkProcessRole::Child)
-	{
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("OnPostFork ProcessRole Parent"));
-		return;
-	}
-
-	UE_LOG(LogIoStoreOnDemand, Display, TEXT("OnPostFork ProcessRole Child"));
-
-	const FIoStatus Status = Initialize();
-	if (!Status.IsOk())
-	{
-		UE_LOG(LogIoStoreOnDemand, Fatal, TEXT("Failed to initialize I/O store on demand (post fork), reason '%s'"), *Status.ToString());
-	}
-}
-
-FIoStatus FOnDemandIoStore::InitializeOnDemandInstallCache()
+FIoStatus FOnDemandIoStore::InitializeInstallCache()
 {
 	if (FForkProcessHelper::IsForkRequested() && !FForkProcessHelper::IsForkedChildProcess())
 	{
@@ -905,6 +873,16 @@ FIoStatus FOnDemandIoStore::InitializeOnDemandInstallCache()
 #endif
 
 	return EIoErrorCode::Ok;
+}
+
+FIoStatus FOnDemandIoStore::ConditionallyInitializeInstallCache()
+{
+	FIoStatus Status = FIoStatus::Ok;
+	if (InstallCache.IsValid() == false)
+	{
+		Status = InitializeInstallCache();
+	}
+	return Status;
 }
 
 FOnDemandChunkInfo FOnDemandIoStore::GetChunkInfo(const FIoChunkId& ChunkId, EOnDemandContainerFlags ContainerFlags)
@@ -1053,6 +1031,15 @@ bool FOnDemandIoStore::Tick()
 FIoStatus FOnDemandIoStore::TickMountRequest(FMountRequest& MountRequest)
 {
 	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Ticking mount request, MountId='%s'"), *MountRequest.Args.MountId);
+
+	bool bWasLoaded = false;
+	if (FIoStatus CertStatus = LoadDefaultHttpCertificates(bWasLoaded); CertStatus.IsOk() == false) 
+	{
+		if (bWasLoaded)
+		{
+			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to load certificates, reason '%s'"), *CertStatus.ToString());
+		}
+	}
 
 	const double StartTime = FPlatformTime::Seconds();
 	ON_SCOPE_EXIT
@@ -1287,17 +1274,13 @@ FOnDemandInstallResult FOnDemandIoStore::TickInstallRequest(const FInstallReques
 		return OutResult;
 	}
 
-	if (InstallCache.IsValid() == false || PackageStoreBackend.IsValid() == false)
+	Status = ConditionallyInitializeInstallCache();
+	if (Status.IsOk() == false)
 	{
-		if (FForkProcessHelper::IsForkRequested() && !FForkProcessHelper::IsForkedChildProcess())
-		{
-			Status = FIoStatusBuilder(EIoErrorCode::PendingFork) << TEXT("Install cache waiting for fork");
-			return OutResult;
-		}
-
-		Status = FIoStatusBuilder(EIoErrorCode::InvalidCode) << TEXT("Install cache not configured");
 		return OutResult;
 	}
+
+	check(InstallCache.IsValid() && PackageStoreBackend.IsValid()); 
 
 	TAnsiStringBuilder<512> ChunkUrl;
 	TSet<FSharedOnDemandContainer> ContainersForInstallation;
