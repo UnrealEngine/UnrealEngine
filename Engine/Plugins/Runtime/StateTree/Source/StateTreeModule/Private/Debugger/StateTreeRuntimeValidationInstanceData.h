@@ -48,7 +48,7 @@ private:
 	TWeakObjectPtr<const UObject> Owner;
 
 	/** Multithread access detector. */
-	FRWRecursiveAccessDetector AccessDetector;
+	UE_MT_DECLARE_RW_RECURSIVE_ACCESS_DETECTOR(AccessDetector);
 };
 
 ENUM_CLASS_FLAGS(FRuntimeValidationInstanceData::EState);

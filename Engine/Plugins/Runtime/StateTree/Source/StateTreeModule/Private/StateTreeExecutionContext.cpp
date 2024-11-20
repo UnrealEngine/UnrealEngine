@@ -29,15 +29,8 @@ namespace UE::StateTree::Debug
 
 
 FStateTreeMinimalExecutionContext::FStateTreeMinimalExecutionContext(UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceData& InInstanceData)
-	: Owner(InOwner)
-	, RootStateTree(InStateTree)
-	, Storage(InInstanceData.GetMutableStorage())
+	: FStateTreeMinimalExecutionContext(InOwner, InStateTree, InInstanceData.GetMutableStorage())
 {
-	Storage.GetRuntimeValidation().AcquireAccess();
-	if (InStateTree.IsReadyToRun())
-	{
-		Storage.GetRuntimeValidation().SetContext(&Owner, &RootStateTree);
-	}
 }
 
 FStateTreeMinimalExecutionContext::FStateTreeMinimalExecutionContext(UObject& InOwner, const UStateTree& InStateTree, FStateTreeInstanceStorage& InStorage)

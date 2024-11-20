@@ -40,7 +40,7 @@ public:
 	/** Detect invalid multithreading access of the instance data. */
 	void AcquireAccess() const;
 
-	/** The current thread stop using the instance data. */
+	/** Stop the multitheading access detected. */
 	void ReleaseAccess() const;
 
 private:
