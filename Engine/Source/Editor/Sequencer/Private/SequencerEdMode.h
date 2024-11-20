@@ -14,7 +14,6 @@ class FCanvas;
 class FEditorViewportClient;
 class FPrimitiveDrawInterface;
 class FSceneView;
-class FEditorViewportSelectability;
 class ISequencer;
 class FSequencer;
 class FViewport;

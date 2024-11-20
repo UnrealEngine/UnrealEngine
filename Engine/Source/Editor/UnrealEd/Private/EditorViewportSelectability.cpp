@@ -3,6 +3,9 @@
 #include "EditorViewportSelectability.h"
 #include "CanvasTypes.h"
 #include "Editor/EditorPerProjectUserSettings.h"
+#include "Elements/Framework/EngineElementsLibrary.h"
+#include "Elements/Framework/TypedElementRegistry.h"
+#include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "Engine/Canvas.h"
 #include "EngineUtils.h"
 #include "LevelEditorViewport.h"
@@ -336,6 +339,23 @@ bool FEditorViewportSelectability::IsActorInLevelHiddenLayer(const AActor& InAct
 	return false;
 }
 
+TTypedElement<ITypedElementWorldInterface> FEditorViewportSelectability::GetTypedWorldElementFromActor(const AActor& InActor)
+{
+	const FTypedElementHandle ActorElementHandle = UEngineElementsLibrary::AcquireEditorActorElementHandle(&InActor);
+	if (!ActorElementHandle)
+	{
+		return TTypedElement<ITypedElementWorldInterface>();
+	}
+
+	const UTypedElementRegistry* const TypedElementRegistry = UTypedElementRegistry::GetInstance();
+	if (!TypedElementRegistry)
+	{
+		return TTypedElement<ITypedElementWorldInterface>();
+	}
+
+	return TypedElementRegistry->GetElement<ITypedElementWorldInterface>(ActorElementHandle);
+}
+
 bool FEditorViewportSelectability::DoesActorIntersectBox(const AActor& InActor, const FBox& InBox, FEditorViewportClient* const InEditorViewportClient, const bool bInUseStrictSelection)
 {
 	if (InActor.IsHiddenEd() || !IsActorSelectableClass(InActor))
@@ -350,21 +370,13 @@ bool FEditorViewportSelectability::DoesActorIntersectBox(const AActor& InActor, 
 		return false;
 	}
 
-	// Iterate over all actor components, selecting our primitive components
-	for (const UActorComponent* const Component : InActor.GetComponents())
+	const TTypedElement<ITypedElementWorldInterface> WorldActorElement = GetTypedWorldElementFromActor(InActor);
+	if (!WorldActorElement)
 	{
-		const UPrimitiveComponent* const PrimitiveComponent = Cast<UPrimitiveComponent>(Component);
-		if (PrimitiveComponent
-			&& PrimitiveComponent->IsRegistered()
-			&& PrimitiveComponent->IsVisibleInEditor()
-			&& PrimitiveComponent->IsShown(InEditorViewportClient->EngineShowFlags)
-			&& PrimitiveComponent->ComponentIsTouchingSelectionBox(InBox, false, bInUseStrictSelection))
-		{
-			return true;
-		}
+		return false;
 	}
 
-	return false;
+	return WorldActorElement.IsElementInBox(InBox, bInUseStrictSelection);
 }
 
 bool FEditorViewportSelectability::DoesActorIntersectFrustum(const AActor& InActor, const FConvexVolume& InFrustum, FEditorViewportClient* const InEditorViewportClient, const bool bInUseStrictSelection)
@@ -381,20 +393,13 @@ bool FEditorViewportSelectability::DoesActorIntersectFrustum(const AActor& InAct
 		return false;
 	}
 
-	for (const UActorComponent* const Component : InActor.GetComponents())
+	const TTypedElement<ITypedElementWorldInterface> WorldActorElement = GetTypedWorldElementFromActor(InActor);
+	if (!WorldActorElement)
 	{
-		const UPrimitiveComponent* const PrimitiveComponent = Cast<UPrimitiveComponent>(Component);
-		if (IsValid(PrimitiveComponent)
-			&& PrimitiveComponent->IsRegistered()
-			&& PrimitiveComponent->IsVisibleInEditor()
-			&& PrimitiveComponent->IsShown(InEditorViewportClient->EngineShowFlags)
-			&& PrimitiveComponent->ComponentIsTouchingSelectionFrustum(InFrustum, false, bInUseStrictSelection))
-		{
-			return true;
-		}
+		return false;
 	}
 
-	return false;
+	return WorldActorElement.IsElementInConvexVolume(InFrustum, bInUseStrictSelection);
 }
 
 bool FEditorViewportSelectability::GetCursorForHovered(EMouseCursor::Type& OutCursor) const

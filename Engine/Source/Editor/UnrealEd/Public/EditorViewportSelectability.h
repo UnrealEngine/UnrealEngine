@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Components/PrimitiveComponent.h"
+#include "Elements/Framework/TypedElementHandle.h"
 #include "GenericPlatform/ICursor.h"
 #include "Internationalization/Text.h"
 #include "Math/Color.h"
@@ -14,6 +15,7 @@ class FEditorViewportClient;
 class FLevelEditorViewportClient;
 class FUICommandInfo;
 class HHitProxy;
+class ITypedElementWorldInterface;
 struct FConvexVolume;
 struct FViewportClick;
 
@@ -83,6 +85,8 @@ protected:
 	static bool IsActorSelectableClass(const AActor& InActor);
 
 	static bool IsActorInLevelHiddenLayer(const AActor& InActor, FLevelEditorViewportClient* const InLevelEditorViewportClient);
+
+	static TTypedElement<ITypedElementWorldInterface> GetTypedWorldElementFromActor(const AActor& InActor);
 
     static bool DoesActorIntersectBox(const AActor& InActor, const FBox& InBox, FEditorViewportClient* const InEditorViewportClient, const bool bInUseStrictSelection);
     static bool DoesActorIntersectFrustum(const AActor& InActor, const FConvexVolume& InFrustum, FEditorViewportClient* const InEditorViewportClient, const bool bInUseStrictSelection);
