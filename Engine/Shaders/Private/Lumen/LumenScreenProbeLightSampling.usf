@@ -183,7 +183,7 @@ void ScreenProbeGenerateLightSamplesCS(
 
 						#define DEBUG_HARDCODE_POINT_LIGHT 0
 						#if DEBUG_HARDCODE_POINT_LIGHT
-							LightDirection = LocalLight.LightPositionAndInvRadius.xyz - TranslatedWorldPosition;
+							LightDirection = UnpackLightTranslatedWorldPosition(LocalLight) - TranslatedWorldPosition;
 							TraceDistance = length(LightDirection);
 							LightDirection /= max(TraceDistance, .000001f);
 							TraceDistance = max(TraceDistance - LightData.SourceRadius, 0.0f);

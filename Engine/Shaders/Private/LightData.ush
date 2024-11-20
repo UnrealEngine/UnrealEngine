@@ -221,6 +221,16 @@ float3 UnpackLightColor(float2 In)
 	return In.x * Dir;
 }
 
+float3 UnpackLightColor(FLocalLightData In)
+{
+	return UnpackLightColor(In.LightColorAndIdAndFalloffExponent.xy);
+}
+
+float UnpackLightFalloffExponent(FLocalLightData In)
+{
+	return In.LightColorAndIdAndFalloffExponent.w;
+}
+
 float4 UnpackShadowMapChannelMask(uint In)
 {
 	// 8 ALU

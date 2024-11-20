@@ -188,10 +188,10 @@ float4 GetSimpleLightLighting(
 	#else
 
 		FSimpleDeferredLightData SimpleLightData = (FSimpleDeferredLightData)0;
-		SimpleLightData.TranslatedWorldPosition = LocalLight.LightPositionAndInvRadius.xyz;
-		SimpleLightData.InvRadius = LocalLight.LightPositionAndInvRadius.w;
-		SimpleLightData.Color = UnpackLightColor(LocalLight.LightColorAndIdAndFalloffExponent.xy);
-		SimpleLightData.FalloffExponent = LocalLight.LightColorAndIdAndFalloffExponent.w;
+		SimpleLightData.TranslatedWorldPosition = UnpackLightTranslatedWorldPosition(LocalLight);
+		SimpleLightData.InvRadius = UnpackLightInvRadius(LocalLight);
+		SimpleLightData.Color = UnpackLightColor(LocalLight);
+		SimpleLightData.FalloffExponent = UnpackLightFalloffExponent(LocalLight);
 		SimpleLightData.bInverseSquared = SimpleLightData.FalloffExponent == 0;
 		FSubstrateDeferredLighting SubstrateLighting = GetSimpleDynamicLighting(TranslatedWorldPosition, CameraVector, ScreenSpaceData.GBuffer.WorldNormal, ScreenSpaceData.AmbientOcclusion, ScreenSpaceData.GBuffer.DiffuseColor, ScreenSpaceData.GBuffer.SpecularColor, ScreenSpaceData.GBuffer.Roughness, SimpleLightData);
 

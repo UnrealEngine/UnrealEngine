@@ -1011,7 +1011,7 @@ void LightScatteringCS(
 				LightScattering += LightData.Color * LightFunctionColor * (PhaseFunction(PhaseG, dot(L, -CameraVector)) * CombinedAttenuation * VolumetricScatteringIntensity);
 
 				// To debug culling
-				//LightScattering += LocalLight.LightColorAndFalloffExponent.xyz * .0000001f;
+				//LightScattering += UnpackLightColor(LocalLight) * .0000001f;
 			}
 		}
 	}
