@@ -480,9 +480,9 @@ namespace Chaos
 					}
 					else
 					{
-						ContactPoint.ShapeContactPoints[0] = SecondContactPos;
-						ContactPoint.ShapeContactPoints[1] = FirstTransformToSecond.TransformPositionNoScale(FirstContactPos);
-						ContactPoint.ShapeContactNormal = -FirstTransformToSecond.TransformVectorNoScale(SecondSegmentDir);
+						ContactPoint.ShapeContactPoints[0] = FirstTransformToSecond.InverseTransformPositionNoScale(SecondContactPos);
+						ContactPoint.ShapeContactPoints[1] = FirstContactPos;
+						ContactPoint.ShapeContactNormal = -SecondSegmentDir;
 					}
 					ContactPoint.Phi = ContactPhi;
 					ContactPoint.FaceIndex = INDEX_NONE;
@@ -562,7 +562,7 @@ namespace Chaos
 			}
 			else
 			{
-				MakeCapsuleEndPointContacts(TB, BCenter, BAxis, BHalfLen, CapsuleB.GetRadiusf(), CapsuleAToCapsuleBf.Inverse(), ACenter, AAxis, AHalfLen, CapsuleA.GetRadiusf(), ClosestNormal, ADotB, true);
+				MakeCapsuleEndPointContacts(TB, BCenter, BAxis, BHalfLen, CapsuleB.GetRadiusf(), CapsuleAToCapsuleBf, ACenter, AAxis, AHalfLen, CapsuleA.GetRadiusf(), ClosestNormal, ADotB, true);
 			}
 		}
 
