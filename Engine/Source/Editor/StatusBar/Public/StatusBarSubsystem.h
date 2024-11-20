@@ -47,6 +47,19 @@ private:
 	int32 Id;
 };
 
+namespace UE::Editor::Toolbars
+{
+	/** Options used to specify what parts (if any) of the status bar should be hidden. */
+	enum class ECreateStatusBarOptions : uint8
+	{
+		Default = 0,
+		HideContentBrowser = 1,
+		HideOutputLog = 1 << 1,
+		HideSourceControl = 1 << 2
+	};
+	ENUM_CLASS_FLAGS(ECreateStatusBarOptions);
+}
+
 struct FStatusBarData
 {
 	TWeakPtr<SStatusBar> StatusBarWidget;
@@ -123,7 +136,7 @@ public:
 	 * @param StatusBarName	The name of the status bar for updating it later. This name must be unique. You can use the instance number of an fname to generate a unique fname for comparison but a non-unique one for serialization of status bar data. I.E all asset editors of a specific type will be saved the same but at runtime will be indentified uniquely. This is usally what you want.
 	 * @param ParentTab	Parent tab of the status bar.
 	 */
-	TSharedRef<SWidget> MakeStatusBarWidget(FName UniqueStatusBarName, const TSharedRef<SDockTab>& InParentTab);
+	TSharedRef<SWidget> MakeStatusBarWidget(FName UniqueStatusBarName, const TSharedRef<SDockTab>& InParentTab, UE::Editor::Toolbars::ECreateStatusBarOptions CreateStatusBarOptions = UE::Editor::Toolbars::ECreateStatusBarOptions::Default);
 
 	/**
 	 * @return true if a status bar was found for the active window

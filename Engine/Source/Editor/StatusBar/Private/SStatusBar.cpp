@@ -573,6 +573,7 @@ SStatusBar::~SStatusBar()
 void SStatusBar::Construct(const FArguments& InArgs, FName InStatusBarName, const TSharedRef<SDockTab> InParentTab)
 {
 	ParentTab = InParentTab;
+	bCreateSourceControlSection = InArgs._CreateSourceControlSection;
 
 	UpArrow = FAppStyle::Get().GetBrush("StatusBar.ContentBrowserUp");
 	DownArrow = FAppStyle::Get().GetBrush("StatusBar.ContentBrowserDown");
@@ -757,7 +758,10 @@ TSharedRef<SWidget> SStatusBar::MakeStatusBarToolBarWidget()
 	RegisterStatusBarMenu();
 	
 	FToolMenuContext MenuContext;
-	RegisterSourceControlStatus();
+	if (bCreateSourceControlSection)
+	{
+		RegisterSourceControlStatus();
+	}
 
 	return UToolMenus::Get()->GenerateWidget(GetToolbarName(), MenuContext);
 }
