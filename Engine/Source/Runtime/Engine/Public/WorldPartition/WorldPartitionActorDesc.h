@@ -66,6 +66,120 @@ private:
 	TVariant<TArray<uint8>, FActorDescArchive*> DataSource;
 };
 
+struct FWorldPartitionRelativeBounds
+{
+	FWorldPartitionRelativeBounds()
+		: bIsValid(false)
+	{ }
+
+	FWorldPartitionRelativeBounds(EForceInit ForceInit)
+		: Center(ForceInit)
+		, Rotation(ForceInit)
+		, Extents(ForceInit)
+		, bIsValid(false)
+	{ }
+
+	FWorldPartitionRelativeBounds(const FVector& InCenter, const FQuat& InRotation, const FVector& InExtents)
+		: Center(InCenter)
+		, Rotation(InRotation)
+		, Extents(InExtents)
+		, bIsValid(true)
+	{ }
+
+	FWorldPartitionRelativeBounds(const FBox& InBox)
+		: FWorldPartitionRelativeBounds(ForceInit)
+	{
+		if (InBox.IsValid)
+		{
+			InBox.GetCenterAndExtents(Center, Extents);
+			Rotation = FQuat::Identity;
+			bIsValid = true;
+		}
+	}
+
+	bool Equals(const FWorldPartitionRelativeBounds& Other, double Tolerance = UE_KINDA_SMALL_NUMBER) const
+	{
+		return (!bIsValid && !Other.bIsValid) 
+			|| ((bIsValid && Other.bIsValid) && Center.Equals(Other.Center, Tolerance) && Rotation.Equals(Other.Rotation, Tolerance) && Extents.Equals(Other.Extents, Tolerance));
+	}
+
+	bool IsValid() const
+	{
+		return bIsValid;
+	}
+
+	FBox ToAABB() const
+	{
+		FBox Result(ForceInit);
+
+		if (bIsValid)
+		{
+			double X = Extents.X;
+			double Y = Extents.Y;
+			double Z = Extents.Z;
+
+			Result += Rotation * FVector(-X, -Y, -Z) + Center;
+			Result += Rotation * FVector( X, -Y, -Z) + Center;
+			Result += Rotation * FVector(-X,  Y, -Z) + Center;
+			Result += Rotation * FVector( X,  Y, -Z) + Center;
+			Result += Rotation * FVector(-X, -Y,  Z) + Center;
+			Result += Rotation * FVector( X, -Y,  Z) + Center;
+			Result += Rotation * FVector(-X,  Y,  Z) + Center;
+			Result += Rotation * FVector( X,  Y,  Z) + Center;
+		}
+
+		return Result;
+	}
+
+	FString ToString() const
+	{
+		return FString::Printf(TEXT("IsValid=%s, Center=(%s), Rotation=(%s), Extents=(%s)"), bIsValid ? TEXT("true") : TEXT("false"), *Center.ToString(), *Rotation.Euler().ToString(), *Extents.ToString());
+	}
+
+	friend FArchive& operator<<(FArchive& Ar, FWorldPartitionRelativeBounds& Bounds)
+	{
+		return Ar << Bounds.Center << Bounds.Rotation << Bounds.Extents << Bounds.bIsValid;
+	}
+
+	[[nodiscard]] FWorldPartitionRelativeBounds TransformBy(const FTransform& Transform) const
+	{
+		if (!bIsValid)
+		{
+			return FWorldPartitionRelativeBounds(ForceInit);
+		}
+
+		FWorldPartitionRelativeBounds NewBounds;
+		NewBounds.Center = Transform.TransformPosition(Center);
+		NewBounds.Rotation = Transform.GetRotation() * Rotation;
+		NewBounds.Extents = Extents * Transform.GetScale3D();
+		NewBounds.bIsValid = true;
+
+		return NewBounds;
+	}
+
+	[[nodiscard]] FWorldPartitionRelativeBounds InverseTransformBy(const FTransform& Transform) const
+	{
+		if (!bIsValid)
+		{
+			return FWorldPartitionRelativeBounds(ForceInit);
+		}
+
+		FWorldPartitionRelativeBounds NewBounds;
+		NewBounds.Center = Transform.InverseTransformPosition(Center);
+		NewBounds.Rotation = Transform.GetRotation().Inverse() * Rotation;
+		NewBounds.Extents = Extents * FTransform::GetSafeScaleReciprocal(Transform.GetScale3D());
+		NewBounds.bIsValid = true;
+
+		return NewBounds;
+	}
+
+private:
+	FVector Center;
+	FQuat Rotation;
+	FVector Extents;
+	bool bIsValid;
+};
+
 struct FWorldPartitionAssetDataPatcher
 {
 	virtual ~FWorldPartitionAssetDataPatcher() {}
@@ -353,6 +467,8 @@ public:
 		Container = InContainer;
 	}
 
+	ENGINE_API virtual void UpdateActorToWorld();
+
 	enum class EToStringMode : uint8
 	{
 		Guid,
@@ -402,6 +518,12 @@ protected:
 		ActorTransform = From->ActorTransform;
 		RuntimeBounds = From->RuntimeBounds;
 		EditorBounds = From->EditorBounds;
+
+
+		ActorTransformRelative = From->ActorTransformRelative;
+		RuntimeBoundsRelative = From->RuntimeBoundsRelative;
+		EditorBoundsRelative = From->EditorBoundsRelative;
+		bHasValidRelativeBounds = From->bHasValidRelativeBounds;
 	}
 
 	virtual uint32 GetSizeOf() const { return sizeof(FWorldPartitionActorDesc); }
@@ -415,9 +537,9 @@ protected:
 	FName							ActorPackage;	// Not serialized, comes from initialization data
 	FSoftObjectPath					ActorPath;		// Not serialized, comes from initialization data
 	FName							ActorLabel;
-	FTransform						ActorTransform;
-	FBox							RuntimeBounds;
-	FBox							EditorBounds;
+	FTransform						ActorTransformRelative;			// Relative transform for actors with parent actor, actor-to-world transform otherwise
+	FWorldPartitionRelativeBounds	RuntimeBoundsRelative;	// Runtime bounds relative to actor-to-world transform
+	FWorldPartitionRelativeBounds	EditorBoundsRelative;	// Editor bounds relative to actor-to-world transform
 	FName							RuntimeGrid;
 	bool							bIsSpatiallyLoaded;
 	bool							bActorIsEditorOnly;
@@ -445,7 +567,11 @@ protected:
 	FString							ActorLabelString;
 	FString							ActorDisplayClassNameString;
 	UActorDescContainer*			Container;
+	FTransform						ActorTransform;	// Current actor-to-world transform, considering parent transform
+	FBox							RuntimeBounds;	// Current runtime bounds, considering parent transform
+	FBox							EditorBounds;	// Current editor bounds, considering parent transform
 	bool							bIsDefaultActorDesc;
+	bool							bHasValidRelativeBounds;
 
 	static ENGINE_API TMap<TSubclassOf<AActor>, FActorDescDeprecator> Deprecators;
 

@@ -543,6 +543,9 @@ struct FFortniteMainBranchObjectVersion
 
 		// Landscape texture patches in Texture Asset source mode now use proper resolution when calculating transform
 		LandscapeTexturePatchUsesTextureAssetResolution,
+		
+		// Added support for relative transform in WorldPartitionActorDesc
+		WorldPartitionActorDescSerializeRelativeTransform,
 
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,

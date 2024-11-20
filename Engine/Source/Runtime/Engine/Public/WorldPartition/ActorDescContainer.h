@@ -205,6 +205,13 @@ private:
 	ENGINE_API void RegisterEditorDelegates();
 	ENGINE_API void UnregisterEditorDelegates();
 
+	TMap<FGuid, TSet<FGuid>> ParentActorToChildrenMap;
+
+	void AddChildActorToParentMap(FWorldPartitionActorDesc* ActorDesc);
+	void RemoveChildActorFromParentMap(FWorldPartitionActorDesc* ActorDesc);
+
+	void PropagateActorToWorldUpdate(FWorldPartitionActorDesc* ActorDesc);
+
 	static FUObjectAnnotationSparse<FDeletedObjectPlaceholderAnnotation, true> DeletedObjectPlaceholdersAnnotation;
 
 protected:

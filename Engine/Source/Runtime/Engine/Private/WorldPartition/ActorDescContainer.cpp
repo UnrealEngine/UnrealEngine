@@ -280,7 +280,21 @@ void UActorDescContainer::Initialize(const FInitializeParams& InitParams)
 		TRACE_CPUPROFILER_EVENT_SCOPE(RegisterDescriptors);
 		for (auto& [ActorGuid, ActorDesc] : ValidActorDescs)
 		{
+			AddChildActorToParentMap(ActorDesc.Get());
 			RegisterActorDescriptor(ActorDesc.Release());
+		}
+	}
+
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UpdateActorToWorld);
+		for (FActorDescList::TIterator<> ActorDescIterator(this); ActorDescIterator; ++ActorDescIterator)
+		{
+			// Update ActorToWorld for all actors, starting from "root" actors
+			if (ActorDescIterator->GetParentActor().IsValid() == false)
+			{
+				ActorDescIterator->UpdateActorToWorld();
+				PropagateActorToWorldUpdate(*ActorDescIterator);
+			}
 		}
 	}
 
@@ -487,9 +501,13 @@ void UActorDescContainer::OnObjectPreSave(UObject* Object, FObjectPreSaveContext
 				if (TUniquePtr<FWorldPartitionActorDesc>* ExistingActorDesc = GetActorDescriptor(Actor->GetActorGuid()))
 				{
 					// Existing actor
+					RemoveChildActorFromParentMap(ExistingActorDesc->Get());
 					OnActorDescUpdating(ExistingActorDesc->Get());
 					FWorldPartitionActorDescUtils::UpdateActorDescriptorFromActor(Actor, *ExistingActorDesc);
 					OnActorDescUpdated(ExistingActorDesc->Get());
+					AddChildActorToParentMap(ExistingActorDesc->Get());
+
+					PropagateActorToWorldUpdate(ExistingActorDesc->Get());
 				}
 				else
 				{
@@ -497,6 +515,9 @@ void UActorDescContainer::OnObjectPreSave(UObject* Object, FObjectPreSaveContext
 					FWorldPartitionActorDesc* AddedActorDesc = Actor->CreateActorDesc().Release();
 					RegisterActorDescriptor(AddedActorDesc);
 					OnActorDescAdded(AddedActorDesc);
+					AddChildActorToParentMap(AddedActorDesc);
+
+					PropagateActorToWorldUpdate(AddedActorDesc);
 				}
 			}
 		}
@@ -581,6 +602,7 @@ bool UActorDescContainer::RemoveActor(const FGuid& ActorGuid)
 {
 	if (TUniquePtr<FWorldPartitionActorDesc>* ExistingActorDesc = GetActorDescriptor(ActorGuid))
 	{
+		RemoveChildActorFromParentMap(ExistingActorDesc->Get());
 		OnActorDescRemoved(ExistingActorDesc->Get());
 		UnregisterActorDescriptor(ExistingActorDesc->Get());
 		ExistingActorDesc->Reset();
@@ -635,6 +657,49 @@ void UActorDescContainer::OnActorDescUpdating(FWorldPartitionActorDesc* ActorDes
 void UActorDescContainer::OnActorDescUpdated(FWorldPartitionActorDesc* ActorDesc)
 {
 	OnActorDescUpdatedEvent.Broadcast(ActorDesc);
+}
+
+void UActorDescContainer::AddChildActorToParentMap(FWorldPartitionActorDesc* ActorDesc)
+{
+	FGuid ParentActorGuid = ActorDesc->GetParentActor();
+	if (ParentActorGuid.IsValid())
+	{
+		ParentActorToChildrenMap.FindOrAdd(ParentActorGuid).Add(ActorDesc->GetGuid());
+	}
+}
+
+void UActorDescContainer::RemoveChildActorFromParentMap(FWorldPartitionActorDesc* ActorDesc)
+{
+	FGuid ParentActorGuid = ActorDesc->GetParentActor();
+	if (ParentActorGuid.IsValid())
+	{
+		if (TSet<FGuid>* ChildActors = ParentActorToChildrenMap.Find(ParentActorGuid))
+		{
+			ChildActors->Remove(ActorDesc->GetGuid());
+			if (ChildActors->IsEmpty())
+			{
+				ParentActorToChildrenMap.Remove(ParentActorGuid);
+			}
+		}
+	}
+}
+
+void UActorDescContainer::PropagateActorToWorldUpdate(FWorldPartitionActorDesc* ActorDesc)
+{
+	if (const TSet<FGuid>* Children = ParentActorToChildrenMap.Find(ActorDesc->GetGuid()))
+	{
+		for (const FGuid& ChildGuid : *Children)
+		{
+			if (FWorldPartitionActorDesc* ChildActor = GetActorDesc(ChildGuid))
+			{
+				OnActorDescUpdating(ChildActor);
+				ChildActor->UpdateActorToWorld();
+				OnActorDescUpdated(ChildActor);
+
+				PropagateActorToWorldUpdate(ChildActor);
+			}
+		}
+	}
 }
 #endif
 
