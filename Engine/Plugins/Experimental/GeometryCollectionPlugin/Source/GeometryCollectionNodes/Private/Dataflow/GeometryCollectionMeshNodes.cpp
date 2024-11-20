@@ -239,12 +239,10 @@ void FStaticMeshToMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Context, co
 				}
 
 				SetValue(Context, NewMesh, &Mesh);
-			}
-			else
-			{
-				SetValue(Context, TObjectPtr<UDynamicMesh>(NewObject<UDynamicMesh>()), &Mesh);
+				return;
 			}
 		}
+		SetValue(Context, TObjectPtr<UDynamicMesh>(NewObject<UDynamicMesh>()), &Mesh);
 	}
 #endif
 }
