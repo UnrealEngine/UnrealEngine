@@ -14,7 +14,7 @@ namespace UE::StateTree::Debug
 
 namespace Private
 {
-bool RuntimeValidationThreadingAccessDetector = true;
+bool RuntimeValidationThreadingAccessDetector = false;
 static FAutoConsoleVariableRef CVarRuntimeValidationThreadingAccessDetector(
 	TEXT("StateTree.RuntimeValidation.MultithreadAccessDetector"),
 	RuntimeValidationThreadingAccessDetector,
