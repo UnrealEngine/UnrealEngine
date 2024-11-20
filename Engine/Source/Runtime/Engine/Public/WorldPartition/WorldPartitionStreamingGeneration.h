@@ -57,8 +57,9 @@ public:
 	ENGINE_API virtual bool GetIsSpatiallyLoaded() const override;
 	ENGINE_API virtual FSoftObjectPath GetHLODLayer() const override;
 	ENGINE_API virtual const TArray<FGuid>& GetReferences() const override;
-	ENGINE_API const FDataLayerInstanceNames& GetDataLayerInstanceNames() const override;
+	ENGINE_API virtual const FDataLayerInstanceNames& GetDataLayerInstanceNames() const override;
 	ENGINE_API virtual bool IsEditorOnlyReference(const FGuid& ReferenceGuid) const override;
+	ENGINE_API virtual FString ToString(FWorldPartitionActorDesc::EToStringMode Mode) const override;
 	//~ End FWorldPartitionActorDescInstanceView interface
 
 	bool IsUnsaved() const { return bIsUnsaved; }

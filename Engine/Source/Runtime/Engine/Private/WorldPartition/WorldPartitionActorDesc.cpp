@@ -511,7 +511,7 @@ FString FWorldPartitionActorDesc::ToString(EToStringMode Mode) const
 
 	auto AppendFromBool = [&Append, Mode](const TCHAR* Name, bool bValue)
 	{
-		Append(Name, (Mode >= EToStringMode::Compact) ? (bValue ? TEXT("true") : TEXT("false")) : (bValue ? TEXT("1") : TEXT("0")));
+		Append(Name, *LexToString(bValue));
 	};
 
 	if (Mode >= EToStringMode::Compact)

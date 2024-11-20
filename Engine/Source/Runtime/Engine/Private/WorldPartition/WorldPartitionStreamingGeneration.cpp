@@ -254,6 +254,21 @@ bool FStreamingGenerationActorDescView::IsEditorOnlyReference(const FGuid& Refer
 	return Super::IsEditorOnlyReference(ReferenceGuid) || ForcedInvalidReference.Contains(ReferenceGuid);
 }
 
+FString FStreamingGenerationActorDescView::ToString(FWorldPartitionActorDesc::EToStringMode Mode) const
+{
+	FString Result = Super::ToString(Mode);
+	if (Mode >= FWorldPartitionActorDesc::EToStringMode::Compact)
+	{
+		Result += FString::Printf(TEXT(" View=(RuntimeHLODLayer=%s bIsForcedNonSpatiallyLoaded=%s bIsForcedNoRuntimeGrid=%s bIsForcedNoDataLayers=%s bIsForceNoHLODLayer=%s)"), 
+			RuntimeHLODLayer.IsSet() ? *RuntimeHLODLayer->ToString() : TEXT("none"),
+			*LexToString(bIsForcedNonSpatiallyLoaded),
+			*LexToString(bIsForcedNoRuntimeGrid),
+			*LexToString(bIsForcedNoDataLayers),
+			*LexToString(bIsForceNoHLODLayer));
+	}
+	return Result;
+}
+
 const TArray<FGuid>& FStreamingGenerationActorDescView::GetEditorReferences() const
 {
 	return EditorReferences;
