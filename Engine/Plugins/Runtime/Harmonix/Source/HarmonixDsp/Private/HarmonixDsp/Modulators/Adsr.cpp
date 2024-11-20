@@ -65,7 +65,10 @@ void FAdsr::Advance(uint32 InNumSamples)
 				Gain = Settings->LerpAttackCurve(TableIdx);
 			}
 		}
-		if (Gain >= 1.0)
+
+		Gain = FMath::Clamp(Gain, 0.0f, 1.0f);
+		int32 CurveEndFrame = Settings->AttackTime * SamplesPerSecond;
+		if (CurveAge >= CurveEndFrame)
 		{
 			if (Settings->HasDecayStage())
 			{
