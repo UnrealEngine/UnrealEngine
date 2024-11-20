@@ -27,6 +27,8 @@ protected:
 	{
 		FString PawnName;
 		FString LocalRole;
+
+		// State
 		FString MovementModeName;
 		FString MovementBaseInfo;
 		FVector Velocity;
@@ -35,6 +37,12 @@ protected:
 		TArray<FString> ModeMap;
 		TArray<FString> ActiveTransitions;
 		TArray<FString> ActiveModifiers;
+
+		// Last input
+		int8 MoveInputType;
+		FVector MoveInput;
+		FVector OrientIntentDir;
+		FString SuggestedModeName;
 
 		FRepData() {}
 
