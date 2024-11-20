@@ -310,15 +310,23 @@ bool FCollisionResponse::operator==(const FCollisionResponse& Other) const
 	{
 		for(int32 ResponseIdx = 0; ResponseIdx < ResponseArray.Num(); ++ResponseIdx)
 		{
+			bool bFound = false;
 			for(int32 InternalIdx = 0; InternalIdx < ResponseArray.Num(); ++InternalIdx)
 			{
 				if(ResponseArray[ResponseIdx].Channel == Other.ResponseArray[InternalIdx].Channel)
 				{
-					bCollisionResponseEqual &= ResponseArray[ResponseIdx] == Other.ResponseArray[InternalIdx];
+					if (ResponseArray[ResponseIdx].Response != Other.ResponseArray[InternalIdx].Response)
+					{
+						return false;
+					}
+					bFound = true;
 					break;
 				}
 			}
-			
+			if(!bFound)
+			{
+				return false;
+			}
 		}
 	}
 
