@@ -6,6 +6,10 @@
 #include "ImageCoreUtils.h"
 #include "Interfaces/ITargetPlatform.h"
 
+#if ALLOW_OTHER_PLATFORM_CONFIG
+#include "UObject/UObjectIterator.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TextureLODSettings)
 
 int32 GUITextureLODBias = 0;
@@ -436,3 +440,22 @@ ETextureMipLoadOptions UTextureLODSettings::GetMipLoadOptions(const UTexture* Te
 	}
 }
 
+#if ALLOW_OTHER_PLATFORM_CONFIG
+void UTextureLODSettings::SetPreviewTextureGroupRedirect(UTextureLODSettings* InPreviewTextureGroupRedirect)
+{
+	if (PreviewTextureGroupRedirect != InPreviewTextureGroupRedirect)
+	{
+		PreviewTextureGroupRedirect = InPreviewTextureGroupRedirect;
+
+		for (FThreadSafeObjectIterator ObjIterator(UObject::StaticClass(), RF_NoFlags); ObjIterator; ++ObjIterator)
+		{
+			//Call UpdateResource on Textures when changing the TextureLodGroup Settings to update the CachePlatformData
+			UTexture* Texture = Cast<UTexture>(*ObjIterator);
+			if (Texture != nullptr)
+			{
+				Texture->UpdateResource();
+			}
+		}
+	}
+}
+#endif

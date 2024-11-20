@@ -234,10 +234,7 @@ public:
 
 #if ALLOW_OTHER_PLATFORM_CONFIG
 public:
-	ENGINE_API void SetPreviewTextureGroupRedirect(UTextureLODSettings* InPreviewTextureGroupRedirect)
-	{
-		PreviewTextureGroupRedirect = InPreviewTextureGroupRedirect;
-	}
+	ENGINE_API void SetPreviewTextureGroupRedirect(UTextureLODSettings* InPreviewTextureGroupRedirect);
 
 	ENGINE_API UTextureLODSettings* GetPreviewTextureGroupRedirect() const
 	{
