@@ -18,6 +18,7 @@
 #include "Logic/Validators/CrossChangelistValidator.h"
 #include "Logic/Validators/PackageDataValidator.h"
 #include "Logic/Validators/ShaderValidator.h"
+#include "Logic/Validators/JsonValidator.h"
 #include "Logic/PreSubmitOperations/VirtualizationOperation.h"
 #include "Logic/Services/CacheDataService.h"
 #include "Logic/Services/SourceControl/SubmitToolPerforce.h"
@@ -232,11 +233,16 @@ void FModelInterface::ParseValidators() const
 		{
 			Tasks.Add(MakeShared<FShaderValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
 		}
+		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::JsonValidator, ESearchCase::IgnoreCase))
+		{
+			Tasks.Add(MakeShared<FJsonValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
+		}
 		else
 		{
 			UE_LOG(LogSubmitTool, Error, TEXT("[%s] is not a recognized validator type and has not been activated."), *DefinitionPair.Key.ToString());
 		}
 	}
+
 
 	ValidationService->InitializeTasks(Tasks);
 }
