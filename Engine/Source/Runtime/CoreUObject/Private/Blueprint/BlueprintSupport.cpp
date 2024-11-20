@@ -30,6 +30,10 @@
 #include "UObject/UObjectIterator.h"
 #endif
 
+#if WITH_EDITORONLY_DATA
+#include "UObject/PropertyStateTracking.h"
+#endif
+
 DEFINE_LOG_CATEGORY_STATIC(LogBlueprintSupport, Log, All);
 
 const FName FBlueprintTags::GeneratedClassPath(TEXT("GeneratedClass"));
@@ -2651,6 +2655,13 @@ bool FObjectInitializer::InitNonNativeProperty(FProperty* Property, UObject* Dat
 		if (!Property->HasAnyPropertyFlags(CPF_ZeroConstructor)) // this stuff is already zero
 		{
 			Property->InitializeValue_InContainer(Data);
+
+			#if WITH_EDITORONLY_DATA
+			if (Property->HasAnyPropertyFlags(CPF_RequiredParm))
+			{
+				UE::FInitializedPropertyValueState(Data->GetClass(), Data).Set(Property);
+			}
+			#endif
 		}
 		return true;
 	}
