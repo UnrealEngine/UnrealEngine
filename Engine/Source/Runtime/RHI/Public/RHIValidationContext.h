@@ -148,6 +148,26 @@ public:
 		RHIContext->RHISetShaderRootConstants(Constants);
 	}
 
+	virtual void RHIRayTraceDispatch(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* RayGenShader,
+		FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings,
+		uint32 Width, uint32 Height) override final
+	{
+		SBT->ValidateStateForDispatch(Tracker);
+		RHIContext->RHIRayTraceDispatch(RayTracingPipelineState, RayGenShader, SBT, GlobalResourceBindings, Width, Height);
+	}
+
+	virtual void RHIRayTraceDispatchIndirect(FRHIRayTracingPipelineState* RayTracingPipelineState, FRHIRayTracingShader* RayGenShader,
+		FRHIShaderBindingTable* SBT, const FRayTracingShaderBindings& GlobalResourceBindings,
+		FRHIBuffer* ArgumentBuffer, uint32 ArgumentOffset) override final
+	{
+		FValidationRHI::ValidateDispatchIndirectArgsBuffer(ArgumentBuffer, ArgumentOffset);
+		Tracker->Assert(ArgumentBuffer->GetWholeResourceIdentity(), ERHIAccess::IndirectArgs);
+		Tracker->Assert(ArgumentBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
+
+		SBT->ValidateStateForDispatch(Tracker);
+		RHIContext->RHIRayTraceDispatchIndirect(RayTracingPipelineState, RayGenShader, SBT, GlobalResourceBindings, ArgumentBuffer, ArgumentOffset);
+	}
+
 	virtual void RHIDispatchComputeShaderBundle(
 		FRHIShaderBundle* ShaderBundleRHI,
 		FRHIBuffer* RecordArgBuffer,
@@ -1197,12 +1217,14 @@ public:
 
 	virtual void RHIBuildAccelerationStructures(TConstArrayView<FRayTracingGeometryBuildParams> Params, const FRHIBufferRange& ScratchBufferRange) override final
 	{
-		// #yuriy_todo: explicit transitions and state validation for BLAS
 		for (const FRayTracingGeometryBuildParams& P : Params)
 		{
 			const FRayTracingGeometryInitializer& Initializer = P.Geometry->GetInitializer();
 
-//			TODO: Add ERHIAccess::SRVCompute assert for Initializer.IndexBuffer, still some resources in the wrong state eg. FHairCardIndexBuffer
+			if (Initializer.IndexBuffer)
+			{
+				Tracker->Assert(Initializer.IndexBuffer->GetWholeResourceIdentity(), ERHIAccess::SRVCompute);
+			}
 
 			for (const FRayTracingGeometrySegment& Segment : Initializer.Segments)
 			{
@@ -1215,7 +1237,6 @@ public:
 
 	virtual void RHIBuildAccelerationStructure(const FRayTracingSceneBuildParams& SceneBuildParams) override final
 	{
-		// #yuriy_todo: validate all referenced BLAS states
 		if (SceneBuildParams.Scene)
 		{
 			Tracker->Assert(SceneBuildParams.Scene->GetWholeResourceIdentity(), ERHIAccess::BVHWrite);

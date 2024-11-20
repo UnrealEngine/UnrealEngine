@@ -487,6 +487,17 @@ namespace RHIValidation
 				if (EnumHasAnyFlags(ShaderBindingMode, ERayTracingShaderBindingMode::RTPSO))
 				{
 					CollectShaderBindingTableResources(RayTracingPipelineState, this, Binding, BindingType, Context.WorkerIndex);
+
+					// Also add SRV view requirement for all index and vertex buffers used in the SBT
+					const FRayTracingGeometryInitializer& BLASInitializer = Binding.Geometry->GetInitializer();
+					if (BLASInitializer.IndexBuffer)
+					{
+						AddSRV(BLASInitializer.IndexBuffer->GetWholeResourceIdentity(), Context.WorkerIndex);
+					}
+					for (int32 SegmentIndex = 0; SegmentIndex < BLASInitializer.Segments.Num(); ++SegmentIndex)
+					{
+						AddSRV(BLASInitializer.Segments[SegmentIndex].VertexBuffer->GetWholeResourceIdentity(), Context.WorkerIndex);
+					}
 				}
 			}
 		};

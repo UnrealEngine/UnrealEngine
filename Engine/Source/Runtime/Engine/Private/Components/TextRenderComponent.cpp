@@ -739,6 +739,9 @@ void FTextRenderSceneProxy::CreateRenderThreadResources(FRHICommandListBase& RHI
 		VertexBuffers.SetOwnerName(Name);
 		IndexBuffer.SetOwnerName(Name);
 #endif
+#if RHI_RAYTRACING
+		EnumAddFlags(IndexBuffer.UsageFlags, EBufferUsageFlags::ShaderResource);
+#endif
 		VertexBuffers.InitFromDynamicVertex(RHICmdList, &VertexFactory, OutVertices);
 		// Enqueue initialization of render resources
 		IndexBuffer.InitResource(RHICmdList);

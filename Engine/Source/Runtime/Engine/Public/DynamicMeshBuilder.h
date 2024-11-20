@@ -227,6 +227,7 @@ class FDynamicMeshIndexBuffer32 : public FIndexBuffer
 {
 public:
 	TArray<uint32> Indices;
+	EBufferUsageFlags UsageFlags = EBufferUsageFlags::Static;
 
 	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 };
@@ -235,6 +236,7 @@ class FDynamicMeshIndexBuffer16 : public FIndexBuffer
 {
 public:
 	TArray<uint16> Indices;
+	EBufferUsageFlags UsageFlags = EBufferUsageFlags::Static;
 
 	ENGINE_API virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
 };

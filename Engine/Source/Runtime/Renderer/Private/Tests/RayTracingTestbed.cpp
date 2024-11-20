@@ -73,7 +73,7 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 			FVector3f(-1, -1, 0),
 		};
 
-		VertexBuffer = UE::RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("RayTracingTestbedVB"), EBufferUsageFlags::Static, MakeConstArrayView(PositionData));
+		VertexBuffer = UE::RHIResourceUtils::CreateVertexBufferFromArray(RHICmdList, TEXT("RayTracingTestbedVB"), EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource, MakeConstArrayView(PositionData));
 	}
 
 	FBufferRHIRef IndexBuffer;
@@ -84,7 +84,7 @@ bool RunRayTracingTestbed_RenderThread(const FString& Parameters)
 			0, 1, 2
 		};
 
-		IndexBuffer = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("RayTracingTestbedIB"), EBufferUsageFlags::Static, MakeConstArrayView(IndexData));
+		IndexBuffer = UE::RHIResourceUtils::CreateIndexBufferFromArray(RHICmdList, TEXT("RayTracingTestbedIB"), EBufferUsageFlags::Static | EBufferUsageFlags::ShaderResource, MakeConstArrayView(IndexData));
 	}
 
 	static constexpr uint32 NumRays = 4;
