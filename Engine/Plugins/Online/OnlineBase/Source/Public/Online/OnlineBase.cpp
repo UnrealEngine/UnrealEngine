@@ -1,4 +1,6 @@
-﻿#include "OnlineBase.h"
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "OnlineBase.h"
 
 static TAutoConsoleVariable<int32> CVarBuildIdOverride(
 TEXT("buildidoverride2"),
