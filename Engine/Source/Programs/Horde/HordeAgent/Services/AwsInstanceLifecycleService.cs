@@ -198,6 +198,7 @@ class AwsInstanceLifecycleService : BackgroundService
 			catch (Exception e)
 			{
 				_logger.LogError(e, "Unhandled exception during EC2 instance monitoring");
+				await Task.Delay(TimeSpan.FromMinutes(1), cancellationToken);
 			}
 
 			await Task.Delay(_pollInterval, cancellationToken);

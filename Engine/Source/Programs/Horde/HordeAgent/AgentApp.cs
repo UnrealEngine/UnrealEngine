@@ -176,7 +176,8 @@ namespace HordeAgent
 			}
 
 			OpenTelemetryHelper.Configure(services, settings.OpenTelemetry);
-
+			
+			services.AddSingleton<IClock, DefaultClock>();
 			services.AddHorde(options =>
 			{
 				options.ServerUrl = serverProfile.Url;
