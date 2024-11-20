@@ -46,12 +46,12 @@ namespace UbaControllerModule
 		return AbsoluteDebugInfoDirectory;
 	}
 
-	FString GetTempDir()
+	static const FString GetTempDir()
 	{
-		const FString HordeSharedDir = FPlatformMisc::GetEnvironmentVariable(TEXT("UE_HORDE_SHARED_DIR"));
-		if (!HordeSharedDir.IsEmpty())
-			return HordeSharedDir;
-		return FPlatformProcess::UserTempDir();
+		static FString HordeSharedDir = FPlatformMisc::GetEnvironmentVariable(TEXT("UE_HORDE_SHARED_DIR"));
+		if (HordeSharedDir.IsEmpty())
+			HordeSharedDir = FPlatformProcess::UserTempDir();
+		return HordeSharedDir;
 	}
 
 };
@@ -65,6 +65,11 @@ FUbaControllerModule::FUbaControllerModule()
 	, NextFileID(0)
 	, NextTaskID(0)
 {
+}
+
+FString FUbaControllerModule::GetTempDir()
+{
+	return UbaControllerModule::GetTempDir();
 }
 
 FUbaControllerModule::~FUbaControllerModule()

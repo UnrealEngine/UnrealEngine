@@ -40,6 +40,8 @@ public:
 	// Queue of tasks submitted by the engine, but not yet dispatched to the controller.
 	TQueue<FTask*, EQueueMode::Mpsc> PendingRequestedCompilationTasks;
 
+	static FString GetTempDir();
+
 private:
 	void LoadDependencies();
 
