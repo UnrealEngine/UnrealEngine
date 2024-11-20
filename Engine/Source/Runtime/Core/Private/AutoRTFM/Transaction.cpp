@@ -233,7 +233,7 @@ void FTransaction::CommitNested()
 		Parent->WriteLog.Push(Write);
 
 		FHitSet::Key HitSetEntry(Write.GetOriginal());
-		HitSetEntry.SetTopTag(static_cast<uint16_t>(Write.GetSize()));
+		HitSetEntry.TopTag().Size = static_cast<uint16_t>(Write.GetSize());
 
         Parent->HitSet.FindOrTryInsert(HitSetEntry);
     }
@@ -503,6 +503,11 @@ FTransaction::TWriteHash FTransaction::CalculateNestedWriteHash(size_t NumWriteE
 		}
 
 		const FWriteLogEntry& Entry = *Iter;
+		if (UNLIKELY(Entry.IgnoreForValidation()))
+		{
+			continue; // Next write
+		}
+
 		const uint8* Original = reinterpret_cast<const uint8*>(Entry.GetOriginal());
 		const size_t Size = Entry.GetSize();
 		if (Size > sizeof(FSmallValue))

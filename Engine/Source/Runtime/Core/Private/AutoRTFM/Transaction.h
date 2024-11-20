@@ -118,8 +118,8 @@ public:
     bool AttemptToCommit();
 
     // Record that a write is about to occur at the given LogicalAddress of Size bytes.
-    void RecordWrite(void* LogicalAddress, size_t Size);
-    void RecordWriteMaxPageSized(void* LogicalAddress, size_t Size);
+    void RecordWrite(void* LogicalAddress, size_t Size, bool bNoMemoryValidation = false);
+    void RecordWriteMaxPageSized(void* LogicalAddress, size_t Size, bool bNoMemoryValidation = false);
     template<unsigned SIZE> void RecordWrite(void* LogicalAddress);
 	template<unsigned SIZE> void RecordWriteInsertedSlow(void* LogicalAddress);
 	template<unsigned SIZE> void RecordWriteNotInsertedSlow(void* LogicalAddress);

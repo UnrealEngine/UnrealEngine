@@ -2,58 +2,59 @@
 
 #pragma once
 
-#include "AutoRTFM/HitSet.h"
+#include "MemoryLocation.h"
 #include "Utils.h"
 #include <stdint.h>
 #include <type_traits>
 
 namespace AutoRTFM
 {
-	using FMemoryLocation = FHitSet::Key;
+	class FWriteLogEntry final
+	{
+		FMemoryLocation OriginalAndFlags;
+		uintptr_t Copy;
 
-    class FWriteLogEntry final
-    {
-		static constexpr uintptr_t IsSmallBit = 0x8000;
-
-        FMemoryLocation OriginalAndIsSmallAndSize;
-        uintptr_t Copy;
 	public:
+		UE_AUTORTFM_FORCEINLINE FWriteLogEntry() = default;
+		UE_AUTORTFM_FORCEINLINE FWriteLogEntry(const FWriteLogEntry&) = default;
+		UE_AUTORTFM_FORCEINLINE FWriteLogEntry& operator=(const FWriteLogEntry&) = default;
 
-        UE_AUTORTFM_FORCEINLINE FWriteLogEntry() = default;
-        UE_AUTORTFM_FORCEINLINE FWriteLogEntry(const FWriteLogEntry&) = default;
-        UE_AUTORTFM_FORCEINLINE FWriteLogEntry& operator=(const FWriteLogEntry&) = default;
+		UE_AUTORTFM_FORCEINLINE FWriteLogEntry(void* Original, size_t Size, void* Copy) :
+			OriginalAndFlags(Original), Copy(reinterpret_cast<uintptr_t>(Copy))
+		{
+			OriginalAndFlags.TopTag().Size = static_cast<uint16_t>(Size);
+		}
 
-        UE_AUTORTFM_FORCEINLINE explicit FWriteLogEntry(void* Original, size_t Size, void* Copy) :
-			OriginalAndIsSmallAndSize(Original), Copy(reinterpret_cast<uintptr_t>(Copy))
-        {
-			OriginalAndIsSmallAndSize.SetTopTag(static_cast<uint16_t>(Size));
-        }
-
+		UE_AUTORTFM_FORCEINLINE FWriteLogEntry(FMemoryLocation OriginalAndFlags, void* Copy) :
+			OriginalAndFlags(OriginalAndFlags), Copy(reinterpret_cast<uintptr_t>(Copy))
+		{
+		}
+		
 		template<unsigned int SIZE> UE_AUTORTFM_FORCEINLINE static FWriteLogEntry CreateSmall(void* Original)
 		{
 			static_assert(SIZE <= 8);
 
 			FWriteLogEntry Entry;
 
-			Entry.OriginalAndIsSmallAndSize = Original;
+			Entry.OriginalAndFlags = Original;
 
 			// We store the 8-byte or less write log entry in the write log itself since it is small.
 			uintptr_t Temp = 0;
 			memcpy(&Temp, Original, SIZE);
 			Entry.Copy = Temp;
 
-			size_t Size = IsSmallBit | SIZE;
+			FMemoryLocationTag& Tag = Entry.OriginalAndFlags.TopTag();
+			Tag.Size = SIZE;
+			Tag.bIsSmall = 1;
 
-			ASSERT(Size <= UINT16_MAX);
-
-			Entry.OriginalAndIsSmallAndSize.SetTopTag(static_cast<uint16_t>(Size));
+			ASSERT(Tag.Size <= FMemoryLocationTag::MaxSize);
 
 			return Entry;
 		}
 
 		UE_AUTORTFM_FORCEINLINE void* GetOriginal() const
 		{
-			return OriginalAndIsSmallAndSize.Get();
+			return OriginalAndFlags.Get();
 		}
 
 		UE_AUTORTFM_FORCEINLINE void* GetCopy()
@@ -82,14 +83,19 @@ namespace AutoRTFM
 
 		UE_AUTORTFM_FORCEINLINE size_t GetSize() const
 		{
-			return OriginalAndIsSmallAndSize.GetTopTag() & ~IsSmallBit;
+			return OriginalAndFlags.TopTag().Size;
 		}
 
 		UE_AUTORTFM_FORCEINLINE bool IsSmall() const
 		{
-			return OriginalAndIsSmallAndSize.GetTopTag() & IsSmallBit;
+			return OriginalAndFlags.TopTag().bIsSmall;
 		}
-    };
+
+		UE_AUTORTFM_FORCEINLINE bool IgnoreForValidation() const
+		{
+			return OriginalAndFlags.TopTag().bNoMemoryValidation;
+		}
+	};
 
     class FWriteLog final
     {

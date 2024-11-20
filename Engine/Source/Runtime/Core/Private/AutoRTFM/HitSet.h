@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "TaggedPtr.h"
+#include "MemoryLocation.h"
 #include "Utils.h"
 
 namespace AutoRTFM
@@ -10,7 +10,7 @@ namespace AutoRTFM
 	class FHitSet final
 	{
 	public:
-		using Key = TTaggedPtr<void>;
+		using Key = FMemoryLocation;
 
 	private:
 		// TODO: Revisit a good probe depth for the hashset.

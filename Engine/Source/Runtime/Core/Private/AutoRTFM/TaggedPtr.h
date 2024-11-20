@@ -80,12 +80,12 @@ namespace AutoRTFM
 	    	return reinterpret_cast<T*>(Payload & PointerMask);
 	    }
 
-	    UE_AUTORTFM_FORCEINLINE void SetTopTag(const TopTagT Tag)
+	    UE_AUTORTFM_FORCEINLINE TopTagT& TopTag()
 	    {
-	    	*reinterpret_cast<TopTagT*>(reinterpret_cast<uint8_t*>(&Payload) + OffsetOfTopTag) = Tag;
+	    	return *reinterpret_cast<TopTagT*>(reinterpret_cast<uint8_t*>(&Payload) + OffsetOfTopTag);
 	    }
 
-	    UE_AUTORTFM_FORCEINLINE TopTagT GetTopTag() const
+	    UE_AUTORTFM_FORCEINLINE const TopTagT& TopTag() const
 	    {
 	    	return *reinterpret_cast<const TopTagT*>(reinterpret_cast<const uint8_t*>(&Payload) + OffsetOfTopTag);
 	    }

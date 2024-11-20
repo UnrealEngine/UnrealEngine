@@ -290,6 +290,16 @@ static UE_AUTORTFM_FORCEINLINE void autortfm_record_open_write(void* Ptr, size_t
 #endif
 
 #if UE_AUTORTFM_ENABLED
+UE_AUTORTFM_API void autortfm_record_open_write_no_memory_validation(void* Ptr, size_t Size);
+#else
+static UE_AUTORTFM_FORCEINLINE void autortfm_record_open_write_no_memory_validation(void* Ptr, size_t Size)
+{
+	UE_AUTORTFM_UNUSED(Ptr);
+	UE_AUTORTFM_UNUSED(Size);
+}
+#endif
+
+#if UE_AUTORTFM_ENABLED
 UE_AUTORTFM_API void autortfm_register_open_function(void* original_function, void* new_function);
 #else
 static UE_AUTORTFM_FORCEINLINE void autortfm_register_open_function(void* original_function, void* new_function)
@@ -1011,6 +1021,18 @@ static UE_AUTORTFM_FORCEINLINE void RecordOpenWrite(void* Ptr, size_t Size)
 template<typename Type> static UE_AUTORTFM_FORCEINLINE void RecordOpenWrite(Type* Ptr)
 {
 	autortfm_record_open_write(Ptr, sizeof(Type));
+}
+
+// Same as RecordOpenWrite() but marks the write as ignorable by the memory validator.
+static UE_AUTORTFM_FORCEINLINE void RecordOpenWriteNoMemoryValidation(void* Ptr, size_t Size)
+{
+	autortfm_record_open_write_no_memory_validation(Ptr, Size);
+}
+
+// Same as RecordOpenWrite() but marks the write as ignorable by the memory validator.
+template<typename Type> static UE_AUTORTFM_FORCEINLINE void RecordOpenWriteNoMemoryValidation(Type* Ptr)
+{
+	autortfm_record_open_write_no_memory_validation(Ptr, sizeof(Type));
 }
 
 // Report that a unreachable codepath is being hit. Used to manually ban certain codepaths

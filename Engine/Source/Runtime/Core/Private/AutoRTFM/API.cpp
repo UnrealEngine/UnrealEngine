@@ -452,7 +452,7 @@ AUTORTFM_CORE_API void RTFM_autortfm_open(autortfm_memory_validation_level Memor
 	}
 }
 
-AUTORTFM_CORE_API void RTFM_autortfm_record_open_write(void*, size_t)
+AUTORTFM_CORE_API void RTFM_autortfm_record_open_write_err(void*, size_t)
 {
 	UE_LOG(LogAutoRTFM, Fatal, TEXT("The function `autortfm_record_open_write` was called from closed code."));
 }
@@ -776,15 +776,29 @@ extern "C" void autortfm_record_open_write(void* Ptr, size_t Size)
 {
 	if (autortfm_is_closed())
 	{
-		return RTFM_autortfm_record_open_write(Ptr, Size);
+		return RTFM_autortfm_record_open_write_err(Ptr, Size);
 	}
-	else if (!FContext::Get()->IsTransactional())
+	else if (FContext::Get()->IsTransactional())
 	{
-		return;
+		if (FTransaction* CurrentTransaction = FContext::Get()->GetCurrentTransaction())
+		{
+			CurrentTransaction->RecordWrite(Ptr, Size);
+		}
 	}
-	else if (FTransaction* CurrentTransaction = FContext::Get()->GetCurrentTransaction())
+}
+
+extern "C" void autortfm_record_open_write_no_memory_validation(void* Ptr, size_t Size)
+{
+	if (autortfm_is_closed())
 	{
-		CurrentTransaction->RecordWrite(Ptr, Size);
+		return RTFM_autortfm_record_open_write_err(Ptr, Size);
+	}
+	else if (FContext::Get()->IsTransactional())
+	{
+		if (FTransaction* CurrentTransaction = FContext::Get()->GetCurrentTransaction())
+		{
+			CurrentTransaction->RecordWrite(Ptr, Size, /* bNoMemoryValidation */ true);
+		}
 	}
 }
 

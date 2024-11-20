@@ -260,6 +260,24 @@ TEST_CASE("Open.Collision")
             REQUIRE(WarningContext.GetWarnings().empty());
         }
 
+        SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(Assign))")
+        {
+            AutoRTFM::Transact([&] ()
+            {
+                AutoRTFM::Open([&] () 
+                {
+                    AutoRTFM::RecordOpenWriteNoMemoryValidation(&I);
+                });
+                AutoRTFM::Open([&] () 
+                {
+                    I = 42;
+                });
+            });
+
+            REQUIRE(I == 42);
+            REQUIRE(WarningContext.GetWarnings().empty());
+        }
+
         SECTION("Transact(Open(Assign), Assign)")
         {
             AutoRTFM::Transact([&] ()
@@ -505,4 +523,46 @@ TEST_CASE("Open.Collision")
         REQUIRE_THAT(WarningContext.GetWarnings(),
             Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
     }
+
+    SECTION("Transact(Open(RecordOpenWrite()), Open(Assign))")
+    {
+        AutoRTFM::Transact([&] ()
+        {
+            AutoRTFM::Open([&] () 
+            {
+                AutoRTFM::RecordOpenWrite(&I);
+            });
+            AutoRTFM::Open([&] () 
+            {
+                I = 42;
+            });
+        });
+
+        REQUIRE(I == 42);
+        REQUIRE_THAT(WarningContext.GetWarnings(),
+            Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+    }
+
+    SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(RecordOpenWrite()), Open(Assign))")
+    {
+        AutoRTFM::Transact([&] ()
+        {
+            AutoRTFM::Open([&] () 
+            {
+                AutoRTFM::RecordOpenWriteNoMemoryValidation(&I);
+            });
+            AutoRTFM::Open([&] () 
+            {
+                AutoRTFM::RecordOpenWrite(&I);
+            });
+            AutoRTFM::Open([&] () 
+            {
+                I = 42;
+            });
+        });
+
+        REQUIRE_THAT(WarningContext.GetWarnings(),
+            Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
+    }
+
 }

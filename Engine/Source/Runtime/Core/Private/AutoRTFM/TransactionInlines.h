@@ -3,11 +3,13 @@
 #pragma once
 
 #include "Context.h"
+#include "MemoryLocation.h"
 #include "ScopedGuard.h"
 #include "Transaction.h"
 
 #include "HAL/Platform.h"
 #include "Utils.h"
+#include "WriteLog.h"
 
 #if PLATFORM_HAS_ASAN_INCLUDE
 #	if defined(__SANITIZE_ADDRESS__)
@@ -95,15 +97,21 @@ UE_AUTORTFM_FORCEINLINE bool FTransaction::ShouldRecordWrite(void* LogicalAddres
     return false;
 }
 
-AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransaction::RecordWriteMaxPageSized(void* LogicalAddress, size_t Size)
+AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE
+void FTransaction::RecordWriteMaxPageSized(void* LogicalAddress, size_t Size, bool bNoMemoryValidation /* = false */)
 {
     void* CopyAddress = WriteLogBumpAllocator.Allocate(Size);
     memcpy(CopyAddress, LogicalAddress, Size);
 
-    WriteLog.Push(FWriteLogEntry(LogicalAddress, Size, CopyAddress));
+    FMemoryLocation OriginalAndFlags(LogicalAddress);
+    FMemoryLocationTag& Tag = OriginalAndFlags.TopTag();
+    Tag.bNoMemoryValidation = bNoMemoryValidation;
+    Tag.Size = static_cast<uint16_t>(Size);
+    WriteLog.Push(FWriteLogEntry(OriginalAndFlags, CopyAddress));
 }
 
-AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransaction::RecordWrite(void* LogicalAddress, size_t Size)
+AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE
+void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, bool bNoMemoryValidation /* = false */)
 {
     if (UNLIKELY(0 == Size))
     {
@@ -124,7 +132,9 @@ AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransaction::RecordWrite(void* Lo
     if (Size <= 16)
     {
         FMemoryLocation Key(LogicalAddress);
-        Key.SetTopTag(static_cast<uint16_t>(Size));
+        FMemoryLocationTag& Tag = Key.TopTag();
+        Tag.bNoMemoryValidation = bNoMemoryValidation;
+        Tag.Size = static_cast<uint16_t>(Size);
 
         if (HitSet.FindOrTryInsert(Key))
         {
@@ -153,7 +163,7 @@ AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransaction::RecordWrite(void* Lo
     }
 
     // Remainder at the end of the memcpy.
-    RecordWriteMaxPageSized(Address + I, Size - I);
+    RecordWriteMaxPageSized(Address + I, Size - I, bNoMemoryValidation);
 }
 
 template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransaction::RecordWrite(void* LogicalAddress)
@@ -167,7 +177,7 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransacti
     }
 
     FMemoryLocation Key(LogicalAddress);
-    Key.SetTopTag(static_cast<uint16_t>(SIZE));
+    Key.TopTag().Size = static_cast<uint16_t>(SIZE);
 
 	switch (HitSet.FindOrTryInsertNoResize(Key))
 	{
@@ -184,7 +194,7 @@ template<unsigned SIZE> AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE void FTransacti
 template<unsigned SIZE> AUTORTFM_NO_ASAN FORCENOINLINE void FTransaction::RecordWriteNotInsertedSlow(void* LogicalAddress)
 {
 	FMemoryLocation Key(LogicalAddress);
-	Key.SetTopTag(static_cast<uint16_t>(SIZE));
+	Key.TopTag().Size = static_cast<uint16_t>(SIZE);
 
 	if (HitSet.FindOrTryInsert(Key))
 	{
