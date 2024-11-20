@@ -29,6 +29,7 @@ void SMediaPlayerSlider::Construct(const FArguments& InArgs, const TArrayView<TW
 		.Orientation(Orient_Horizontal)
 		.SliderBarColor(FLinearColor::Transparent)
 		.Style(InArgs._Style)
+		.PreventThrottling(true)
 	];
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
@@ -97,7 +98,7 @@ void SMediaPlayerSlider::Seek(float InPlaybackPosition)
 
 			if (!ScrubberSlider->HasMouseCapture() || MediaPlayer->SupportsScrubbing())
 			{
-				MediaPlayer->Seek(MediaPlayer->GetDuration() * InPlaybackPosition);
+				MediaPlayer->Scrub(MediaPlayer->GetDuration() * InPlaybackPosition);
 				Entry.LastScrubValue = Entry.ScrubValue;
 			}
 		}

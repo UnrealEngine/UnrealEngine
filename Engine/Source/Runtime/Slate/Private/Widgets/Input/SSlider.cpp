@@ -60,6 +60,7 @@ void SSlider::Construct( const SSlider::FArguments& InDeclaration )
 	OnControllerCaptureBegin = InDeclaration._OnControllerCaptureBegin;
 	OnControllerCaptureEnd = InDeclaration._OnControllerCaptureEnd;
 	OnValueChanged = InDeclaration._OnValueChanged;
+	bPreventThrottling = InDeclaration._PreventThrottling;
 
 	bControllerInputCaptured = false;
 }
@@ -299,8 +300,13 @@ FReply SSlider::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEv
 		
 		// Release capture for controller/keyboard when switching to mouse.
 		ResetControllerState();
-		
-		return FReply::Handled().CaptureMouse(SharedThis(this));
+
+		FReply ReturnReply = FReply::Handled().CaptureMouse(SharedThis(this));
+		if (bPreventThrottling)
+		{
+			ReturnReply.PreventThrottling();
+		}
+		return ReturnReply;
 	}
 
 	return FReply::Unhandled();

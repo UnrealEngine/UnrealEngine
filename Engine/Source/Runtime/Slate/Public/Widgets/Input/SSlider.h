@@ -42,6 +42,7 @@ public:
 		, _OnMouseCaptureBegin()
 		, _OnMouseCaptureEnd()
 		, _OnValueChanged()
+		, _PreventThrottling(false)
 		{
 		}
 
@@ -97,6 +98,9 @@ public:
 
 		/** Called when the value is changed by the slider. */
 		SLATE_EVENT( FOnFloatValueChanged, OnValueChanged )
+
+		/** If refresh requests for the viewport should happen for all value changes **/
+		SLATE_ARGUMENT(bool, PreventThrottling)
 
 	SLATE_END_ARGS()
 
@@ -267,6 +271,12 @@ protected:
 
 	/** When true, this slider will be keyboard focusable. Defaults to false. */
 	bool bIsFocusable;
+
+	/*
+	 * Holds whether or not to prevent throttling during mouse capture
+	 * When true, the viewport will be updated with every single change to the value during dragging
+	 */
+	bool bPreventThrottling = false;
 
 private:
 
