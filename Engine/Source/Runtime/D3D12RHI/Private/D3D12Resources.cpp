@@ -196,6 +196,7 @@ void FD3D12Resource::CommitReservedResource(ID3D12CommandQueue* D3DCommandQueue,
 
 	check(Desc.bReservedResource);
 	check(ReservedResourceData.IsValid());
+	LLM_REALLOC_SCOPE(ReservedResourceData.Get());
 
 	checkf(GRHIGlobals.ReservedResources.Supported,
 		TEXT("Current RHI does not support reserved resources"));
