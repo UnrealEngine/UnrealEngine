@@ -493,6 +493,29 @@ void FBaseDynamicMeshSceneProxy::DrawBatch(FMeshElementCollector& Collector, con
 	Collector.AddMesh(ViewIndex, Mesh);
 }
 
+#if WITH_EDITOR
+HHitProxy* FBaseDynamicMeshSceneProxy::CreateHitProxies(UPrimitiveComponent* Component, TArray<TRefCountPtr<HHitProxy>>& OutHitProxies)
+{
+	return FBaseDynamicMeshSceneProxy::CreateHitProxies(Component->GetPrimitiveComponentInterface(), OutHitProxies);
+}
+
+HHitProxy* FBaseDynamicMeshSceneProxy::CreateHitProxies(IPrimitiveComponent* ComponentInterface, TArray<TRefCountPtr<HHitProxy>>& OutHitProxies)
+{
+	// Similar to a static mesh component, we call back into the component to ask it for a hit proxy. In our
+	//  case, we don't have section indices to give it- we're just using this as an optional customization
+	//  point for the dynamic mesh component to create a custom hit proxy without having to use a different
+	//  scene proxy.
+	HHitProxy* HitProxy = ComponentInterface->CreateMeshHitProxy(0, 0);
+	if (HitProxy)
+	{
+		OutHitProxies.Add(HitProxy);
+		return HitProxy;
+	}
+	
+	// Otherwise fall back to base class implementation
+	return FPrimitiveSceneProxy::CreateHitProxies(ComponentInterface, OutHitProxies);
+}
+#endif //WITH_EDITOR
 
 bool FBaseDynamicMeshSceneProxy::AllowStaticDrawPath(const FSceneView* View) const
 {
