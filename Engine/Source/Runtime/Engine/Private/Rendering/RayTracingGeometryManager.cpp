@@ -502,6 +502,7 @@ void FRayTracingGeometryManager::Tick(FRHICommandList& RHICmdList)
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FRayTracingGeometryManager::Tick);
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FRayTracingGeometryManager_Tick);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RayTracingGeometryManager_Tick);
 
 	// TODO: investigate fine grained locking to minimize blocking progress on render command pipes
 	// - Don't touch registered geometry/group arrays from render command pipes

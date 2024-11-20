@@ -1698,6 +1698,7 @@ namespace RayTracing
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(RayTracing_FinishGatherInstances);
 		SCOPE_CYCLE_COUNTER(STAT_RayTracing_FinishGatherInstances);
+		RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, RayTracing_FinishGatherInstances);
 
 		TaskData.GatherRelevantPrimitivesTask.Wait();
 
