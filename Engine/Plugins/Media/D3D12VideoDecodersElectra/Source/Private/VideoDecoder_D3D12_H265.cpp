@@ -770,6 +770,9 @@ IElectraDecoder::EDecoderError FD3D12VideoDecoder_H265::DecodeSlicesH265(const F
 
 	InDec->Width = Align(InSequenceParameterSet.GetWidth(), GetFrameAlignment());
 	InDec->Height = Align(InSequenceParameterSet.GetHeight(), GetFrameAlignment());
+	// Adjust the cropping values to the right and bottom to include the required alignment we had to add.
+	InDec->Crop.Right += InDec->Width - InSequenceParameterSet.GetWidth();
+	InDec->Crop.Bottom += InDec->Height - InSequenceParameterSet.GetHeight();
 	InDec->ImageWidth = InDec->Width - InDec->Crop.Left - InDec->Crop.Right;
 	InDec->ImageHeight = InDec->Height - InDec->Crop.Top - InDec->Crop.Bottom;
 	//InDec->Pitch = InDec->ImageWidth;
