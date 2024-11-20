@@ -239,6 +239,11 @@ void FSkinnedAssetCompilingManager::PostCompilation(USkinnedAsset* SkinnedAsset)
 			}
 		}
 
+		for (USkinnedMeshComponent* Component : ObjectCacheScope.GetContext().GetSkinnedMeshComponents(SkinnedAsset))
+		{
+			Component->PostAssetCompilation();
+		}
+
 		// Calling this delegate during app exit might be quite dangerous and lead to crash
 		// if the content browser wants to refresh a thumbnail it might try to load a package
 		// which will then fail due to various reasons related to the editor shutting down.

@@ -15,6 +15,7 @@
 #include "Animation/AnimBank.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "AnimationSequenceCompiler.h"
+#include "Components/AnimBankMeshComponent.h"
 
 #define LOCTEXT_NAMESPACE "AnimBankCompiler"
 
@@ -216,6 +217,12 @@ void FAnimBankCompilingManager::PostCompilation(UAnimBank* AnimBank)
 		}
 
 		AnimBank->InitResources();
+
+		FObjectCacheContextScope ObjectCacheScope;
+		for (UAnimBankMeshComponent* Component : ObjectCacheScope.GetContext().GetAnimBankMeshComponents(AnimBank))
+		{
+			Component->PostAssetCompilation();
+		}
 
 		// Calling this delegate during app exit might be quite dangerous and lead to crash
 		// if the content browser wants to refresh a thumbnail it might try to load a package

@@ -552,6 +552,14 @@ public:
 	 */
 	ENGINE_API virtual bool HasValidNaniteData() const;
 
+
+#if WITH_EDITOR
+	/**
+	 * Called by the asset compilers (FAnimBankCompilingManager / FSkinnedAssetCompilingManager) when done to allow render state to be created.
+	 */
+	ENGINE_API virtual void PostAssetCompilation() {};
+#endif
+
 #if UE_ENABLE_DEBUG_DRAWING
 	/** Get whether to draw this mesh's debug skeleton */
 	bool ShouldDrawDebugSkeleton() const
