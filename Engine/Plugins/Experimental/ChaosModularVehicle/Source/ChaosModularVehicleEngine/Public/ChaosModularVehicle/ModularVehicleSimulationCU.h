@@ -8,6 +8,7 @@
 #include "ModularVehicleBuilder.h"
 #include "Chaos/ParticleHandle.h"
 #include "Chaos/ParticleHandleFwd.h"
+#include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogModularVehicleSim, Log, All);
@@ -56,7 +57,7 @@ public:
 	void Terminate();
 	void SetInputMappings(const FInputNameMap& InNameMap)
 	{ 
-		FTransactionallySafeWriteScopeLock InputConfigLock(InputConfigurationLock);
+		UE::TWriteScopeLock InputConfigLock(InputConfigurationLock);
 		InputNameMap = InNameMap; 
 	}
 	void CacheRootParticle(IPhysicsProxyBase* Proxy);

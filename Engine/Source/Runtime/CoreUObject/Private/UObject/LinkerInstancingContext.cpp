@@ -8,6 +8,7 @@
 #include "Containers/UnrealString.h"
 #include "Templates/Tuple.h"
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/TransactionallySafeRWScopeLock.h"
 
@@ -51,7 +52,7 @@ public:
 		
 	void AddPackageMapping(FName Original, FName Instanced)
 	{
-		FTransactionallySafeWriteScopeLock ScopeLock(Lock);
+		UE::TWriteScopeLock ScopeLock(Lock);
 		LLM_SCOPE_BYTAG(Loading_LinkerInstancingContext);
 		InstancedPackageMap.AddPackageMapping(Original, Instanced);
 	}
@@ -93,27 +94,27 @@ public:
 
 	void EnableAutomationTest()
 	{
-		FTransactionallySafeWriteScopeLock ScopeLock(Lock);
+		UE::TWriteScopeLock ScopeLock(Lock);
 		InstancedPackageMap.EnableAutomationTest();
 	}
 
 	void BuildPackageMapping(FName Original, FName Instanced, bool bInSoftObjectPathRemappingEnabled)
 	{
-		FTransactionallySafeWriteScopeLock ScopeLock(Lock);
+		UE::TWriteScopeLock ScopeLock(Lock);
 		LLM_SCOPE_BYTAG(Loading_LinkerInstancingContext);
 		InstancedPackageMap.BuildPackageMapping(Original, Instanced, bInSoftObjectPathRemappingEnabled);
 	}
 
 	void AddTag(FName NewTag)
 	{
-		FTransactionallySafeWriteScopeLock ScopeLock(Lock);
+		UE::TWriteScopeLock ScopeLock(Lock);
 		LLM_SCOPE_BYTAG(Loading_LinkerInstancingContext);
 		Tags.Add(NewTag);
 	}
 
 	void AppendTags(const TSet<FName>& NewTags)
 	{
-		FTransactionallySafeWriteScopeLock ScopeLock(Lock);
+		UE::TWriteScopeLock ScopeLock(Lock);
 		LLM_SCOPE_BYTAG(Loading_LinkerInstancingContext);
 		Tags.Append(NewTags);
 	}
@@ -136,14 +137,14 @@ public:
 
 	void AddPathMapping(FSoftObjectPath Original, FSoftObjectPath Instanced)
 	{
-		FTransactionallySafeWriteScopeLock ScopeLock(Lock);
+		UE::TWriteScopeLock ScopeLock(Lock);
 		LLM_SCOPE_BYTAG(Loading_LinkerInstancingContext);
 		PathMapping.Emplace(Original.GetAssetPath(), Instanced.GetAssetPath());
 	}
 
 	void SetPackageMappingFunc(TFunction<FName(FName)> InInstancedPackageMapFunc)
 	{
-		FTransactionallySafeWriteScopeLock ScopeLock(Lock);
+		UE::TWriteScopeLock ScopeLock(Lock);
 		InstancedPackageMapFunc = MoveTemp(InInstancedPackageMapFunc);
 	}
 
@@ -169,7 +170,7 @@ public:
 
 		if (bAddPackageMapping)
 		{
-			FTransactionallySafeWriteScopeLock ScopeLock(Lock);
+			UE::TWriteScopeLock ScopeLock(Lock);
 			LLM_SCOPE_BYTAG(Loading_LinkerInstancingContext);
 			InstancedPackageMap.AddPackageMapping(PackageName, RemappedPackageName);
 		}

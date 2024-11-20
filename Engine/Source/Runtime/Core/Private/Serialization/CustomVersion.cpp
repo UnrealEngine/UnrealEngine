@@ -189,7 +189,7 @@ FCustomVersionContainer FCurrentCustomVersions::GetAll()
 		}
 	}
 
-	FTransactionallySafeWriteScopeLock Scope(Registry.Lock);
+	UE::TWriteScopeLock Scope(Registry.Lock);
 	Registry.RegisterQueue();
 	return Registry.Registered;
 }
@@ -240,7 +240,7 @@ void FCurrentCustomVersions::Register(const FGuid& Key, int32 Version, const TCH
 {
 	FStaticCustomVersionRegistry& Registry = FStaticCustomVersionRegistry::Get();
 
-	FTransactionallySafeWriteScopeLock Scope(Registry.Lock);
+	UE::TWriteScopeLock Scope(Registry.Lock);
 	check(Registry.Queue.Find(Key) == nullptr);
 	Registry.Queue.Add(Key, { Version, Name, ValidatorFunc });
 }
@@ -249,7 +249,7 @@ void FCurrentCustomVersions::Unregister(const FGuid& Key)
 {
 	FStaticCustomVersionRegistry& Registry = FStaticCustomVersionRegistry::Get();
 
-	FTransactionallySafeWriteScopeLock Scope(Registry.Lock);
+	UE::TWriteScopeLock Scope(Registry.Lock);
 	Registry.Unregister(Key);
 }
 
@@ -270,7 +270,7 @@ const FCustomVersionContainer& FCustomVersionContainer::GetRegistered()
 	FStaticCustomVersionRegistry& Registry = FStaticCustomVersionRegistry::Get();
 
 	// Even though returning a reference isn't thread-safe, we can still synchronize access to the queue
-	FTransactionallySafeWriteScopeLock Scope(Registry.Lock);
+	UE::TWriteScopeLock Scope(Registry.Lock);
 	Registry.RegisterQueue();
 	return Registry.Registered;
 }

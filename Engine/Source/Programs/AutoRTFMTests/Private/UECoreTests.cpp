@@ -1576,7 +1576,7 @@ TEST_CASE("UECore.TransactionallySafeWriteScopeLock")
 
 		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
-				FTransactionallySafeWriteScopeLock Lock(RWLock);
+				UE::TWriteScopeLock Lock(RWLock);
 				AutoRTFM::AbortTransaction();
 			});
 
@@ -1584,7 +1584,7 @@ TEST_CASE("UECore.TransactionallySafeWriteScopeLock")
 
 		Result = AutoRTFM::Transact([&]
 			{
-				FTransactionallySafeWriteScopeLock Lock(RWLock);
+				UE::TWriteScopeLock Lock(RWLock);
 			});
 
 		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
@@ -1595,7 +1595,7 @@ TEST_CASE("UECore.TransactionallySafeWriteScopeLock")
 		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
 				FTransactionallySafeRWLock RWLock;
-				FTransactionallySafeWriteScopeLock Lock(RWLock);
+				UE::TWriteScopeLock Lock(RWLock);
 				AutoRTFM::AbortTransaction();
 			});
 
@@ -1604,7 +1604,7 @@ TEST_CASE("UECore.TransactionallySafeWriteScopeLock")
 		Result = AutoRTFM::Transact([&]
 			{
 				FTransactionallySafeRWLock RWLock;
-				FTransactionallySafeWriteScopeLock Lock(RWLock);
+				UE::TWriteScopeLock Lock(RWLock);
 			});
 
 		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
@@ -1620,7 +1620,7 @@ TEST_CASE("UECore.TransactionallySafeWriteScopeLock")
 
 				InnerResult = AutoRTFM::Transact([&]
 					{
-						FTransactionallySafeWriteScopeLock Lock(RWLock);
+						UE::TWriteScopeLock Lock(RWLock);
 						AutoRTFM::CascadingAbortTransaction();
 					});
 			});
@@ -1633,7 +1633,7 @@ TEST_CASE("UECore.TransactionallySafeWriteScopeLock")
 
 				InnerResult = AutoRTFM::Transact([&]
 					{
-						FTransactionallySafeWriteScopeLock Lock(RWLock);
+						UE::TWriteScopeLock Lock(RWLock);
 						AutoRTFM::AbortTransaction();
 					});
 			});
@@ -1647,7 +1647,7 @@ TEST_CASE("UECore.TransactionallySafeWriteScopeLock")
 
 				InnerResult = AutoRTFM::Transact([&]
 					{
-						FTransactionallySafeWriteScopeLock Lock(RWLock);
+						UE::TWriteScopeLock Lock(RWLock);
 					});
 
 				AutoRTFM::AbortTransaction();
@@ -1661,7 +1661,7 @@ TEST_CASE("UECore.TransactionallySafeWriteScopeLock")
 
 				InnerResult = AutoRTFM::Transact([&]
 					{
-						FTransactionallySafeWriteScopeLock Lock(RWLock);
+						UE::TWriteScopeLock Lock(RWLock);
 					});
 			});
 

@@ -4,6 +4,7 @@
 #include "EngineStats.h"
 #include "Containers/StringFwd.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ScopeRWLock.h"
 #include "Modules/ModuleManager.h"
 #include "AI/NavDataGenerator.h" // IWYU pragma: keep
 #include "AI/NavigationSystemBase.h"
@@ -1059,7 +1060,7 @@ UObject* FVisualLogger::FindRedirectionInternal(const UObject* Object) const
 
 void FVisualLogger::CleanupRedirects()
 {
-	FTransactionallySafeWriteScopeLock Lock(RedirectRWLock);
+	UE::TWriteScopeLock Lock(RedirectRWLock);
 	for (auto It = ChildToOwnerMap.CreateIterator(); It; ++It)
 	{
 		if(!It.Value().IsValid())

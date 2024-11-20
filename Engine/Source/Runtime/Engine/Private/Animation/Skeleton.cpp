@@ -24,6 +24,7 @@
 #include "Logging/MessageLog.h"
 #include "ComponentReregisterContext.h"
 #include "Engine/SkeletalMeshSocket.h"
+#include "Misc/ScopeRWLock.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Animation/AnimBlueprint.h"
 #include "UObject/AnimObjectVersion.h"
@@ -755,7 +756,7 @@ bool USkeleton::IsCompatibleMesh(const USkinnedAsset* InSkinnedAsset, bool bDoPa
 void USkeleton::ClearCacheData()
 {
 	{
-		FTransactionallySafeWriteScopeLock Lock(SkinnedAssetLinkupCacheLock);
+		UE::TWriteScopeLock Lock(SkinnedAssetLinkupCacheLock);
 		SkinnedAssetLinkupCache.Empty();
 	}
 
@@ -790,7 +791,7 @@ const FSkeletonToMeshLinkup& USkeleton::AddMeshLinkupData(const USkinnedAsset* I
 	const uint32 SkinnedAssetHash = GetTypeHash(SkinnedAssetKey);
 
 	{
-		FTransactionallySafeWriteScopeLock Lock(SkinnedAssetLinkupCacheLock);
+		UE::TWriteScopeLock Lock(SkinnedAssetLinkupCacheLock);
 		if (const TUniquePtr<FSkeletonToMeshLinkup>* SkeletonToMeshLinkupPtr = SkinnedAssetLinkupCache.FindByHash(SkinnedAssetHash, SkinnedAssetKey))
 		{
 			// While we were building the linkup data, another thread beat us to it
@@ -838,7 +839,7 @@ int32 USkeleton::GetMeshLinkupIndex(const USkinnedAsset* InSkinnedAsset)
 void USkeleton::RemoveLinkup(const USkinnedAsset* InSkinnedAsset)
 {
 	{
-		FTransactionallySafeWriteScopeLock Lock(SkinnedAssetLinkupCacheLock);
+		UE::TWriteScopeLock Lock(SkinnedAssetLinkupCacheLock);
 		SkinnedAssetLinkupCache.Remove(InSkinnedAsset);
 	}
 

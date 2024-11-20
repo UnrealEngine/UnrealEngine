@@ -15,6 +15,7 @@
 #include "MovieSceneSequenceID.h"
 #include "UniversalObjectLocatorResolveParameterBuffer.inl"
 #include "MovieSceneBindingReferences.h"
+#include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/TransactionallySafeRWScopeLock.h"
 
@@ -56,7 +57,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 IMovieScenePlayer::IMovieScenePlayer()
 	: BindingOverrides(StaticBindingOverrides.BindingOverrides)
 {
-	FTransactionallySafeWriteScopeLock ScopeLock(UE::MovieScene::GGlobalPlayerRegistryLock);
+	UE::TWriteScopeLock ScopeLock(UE::MovieScene::GGlobalPlayerRegistryLock);
 
 	UE::MovieScene::GGlobalPlayerRegistry.Shrink();
 	UniqueIndex = UE::MovieScene::GGlobalPlayerRegistry.Add(this);
@@ -69,7 +70,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 IMovieScenePlayer::~IMovieScenePlayer()
 {	
-	FTransactionallySafeWriteScopeLock ScopeLock(UE::MovieScene::GGlobalPlayerRegistryLock);
+	UE::TWriteScopeLock ScopeLock(UE::MovieScene::GGlobalPlayerRegistryLock);
 
 	UE::MovieScene::GGlobalPlayerUpdateFlags[UniqueIndex] = 0;
 	UE::MovieScene::GGlobalPlayerRegistry.RemoveAt(UniqueIndex, 1);

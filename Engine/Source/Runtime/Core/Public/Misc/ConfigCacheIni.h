@@ -31,6 +31,7 @@
 #include "Misc/ConfigAccessTracking.h"
 #include "Misc/ConfigTypes.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWScopeLock.h"
 #include "Serialization/Archive.h"
 #include "Serialization/StructuredArchive.h"
@@ -654,7 +655,7 @@ public:
 
 	FORCEINLINE void Empty(int32 ExpectedNumElements = 0)
 	{
-		FTransactionallySafeWriteScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		FConfigFileMap::Empty(ExpectedNumElements);
 	}
 
@@ -678,50 +679,50 @@ public:
 
 	FORCEINLINE int32 Remove(KeyConstPointerType InKey)
 	{
-		FTransactionallySafeWriteScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Remove(InKey);
 	}
 
 	FORCEINLINE ValueType& Add(const KeyType& InKey, const ValueType& InValue)
 	{
-		FTransactionallySafeWriteScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Add(InKey, InValue);
 	}
 
 	FORCEINLINE ValueType& Add(const KeyType&  InKey, ValueType&& InValue)
 	{
-		FTransactionallySafeWriteScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Add(InKey, MoveTempIfPossible(InValue));
 	}
 
 	FORCEINLINE ValueType& Add(KeyType&& InKey, const ValueType&  InValue)
 	{
-		FTransactionallySafeWriteScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Add(MoveTempIfPossible(InKey), InValue);
 	}
 
 	FORCEINLINE ValueType& Add(KeyType&& InKey,	ValueType&& InValue)
 	{
-		FTransactionallySafeWriteScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Add(MoveTempIfPossible(InKey), MoveTempIfPossible(InValue));
 	}
 	
 	FORCEINLINE void Append(TMap<FString, FConfigSection> Other)
 	{
-		FTransactionallySafeWriteScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		FConfigFileMap::Append(MoveTemp(Other));
 	}
 
 	FORCEINLINE void Reset()
 	{
-		FTransactionallySafeWriteScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		FConfigFileMap::Reset();
 	}
 
 	UE_DEPRECATED(5.4, "Use FindOrAddConfigSection, and/or use the new AddToSection, etc APIs to modify sections without retrieving the section. See top of ConfigCacheIni.h for more info.")
 	FORCEINLINE ValueType& FindOrAdd(const FString& Key)
 	{
-		FTransactionallySafeWriteScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::FindOrAdd(Key);
 	}
 

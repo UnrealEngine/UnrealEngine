@@ -10,6 +10,7 @@
 #include "UObject/UObjectArray.h"
 #include "UObject/UObjectBaseUtility.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/TransactionallySafeRWScopeLock.h"
@@ -762,13 +763,13 @@ public:
 	 */
 	void AddAnnotation(int32 Index, const TAnnotation& Annotation)
 	{
-		FTransactionallySafeWriteScopeLock AnnotationArrayLock(AnnotationArrayCritical);
+		UE::TWriteScopeLock AnnotationArrayLock(AnnotationArrayCritical);
 		AddAnnotationInternal(Index, Annotation);
 	}
 
 	void AddAnnotation(int32 Index, TAnnotation&& Annotation)
 	{
-		FTransactionallySafeWriteScopeLock AnnotationArrayLock(AnnotationArrayCritical);
+		UE::TWriteScopeLock AnnotationArrayLock(AnnotationArrayCritical);
 		AddAnnotationInternal(Index, MoveTemp(Annotation));
 	}
 
@@ -785,7 +786,7 @@ public:
 	 */
 	TAnnotation& AddOrGetAnnotation(int32 Index, TFunctionRef<TAnnotation()> NewAnnotationFn)
 	{		
-		FTransactionallySafeWriteScopeLock AnnotationArrayLock(AnnotationArrayCritical);
+		UE::TWriteScopeLock AnnotationArrayLock(AnnotationArrayCritical);
 		
 		if (NumAnnotations == 0 && Chunks.Num() == 0)
 		{
@@ -838,7 +839,7 @@ public:
 	 */
 	void RemoveAnnotation(int32 Index)
 	{
-		FTransactionallySafeWriteScopeLock AnnotationArrayLock(AnnotationArrayCritical);
+		UE::TWriteScopeLock AnnotationArrayLock(AnnotationArrayCritical);
 		FreeAnnotation(Index);
 	}
 
@@ -932,7 +933,7 @@ public:
 	void RemoveAllAnnotations()
 	{
 		bool bHadAnnotations = (NumAnnotations > 0);	
-		FTransactionallySafeWriteScopeLock AnnotationArrayLock(AnnotationArrayCritical);
+		UE::TWriteScopeLock AnnotationArrayLock(AnnotationArrayCritical);
 		FreeAllAnnotations();
 		if (bHadAnnotations)
 		{
@@ -951,7 +952,7 @@ public:
 	 */
 	void TrimAnnotations()
 	{
-		FTransactionallySafeWriteScopeLock AnnotationArrayLock(AnnotationArrayCritical);
+		UE::TWriteScopeLock AnnotationArrayLock(AnnotationArrayCritical);
 		for (TAnnotationChunk& Chunk : Chunks)
 		{
 			if (Chunk.Num == 0 && Chunk.Items)

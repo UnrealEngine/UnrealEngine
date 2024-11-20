@@ -24,6 +24,8 @@
 #include "Misc/StringBuilder.h"
 #include "Misc/PathViews.h"
 #include "Misc/ScopeLock.h"
+#include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
 #include "Serialization/MemoryReader.h"
@@ -33,7 +35,6 @@
 #include "Async/ParallelFor.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Logging/MessageLog.h"
-#include "Misc/TransactionallySafeRWLock.h"
 #include <limits>
 
 namespace
@@ -961,7 +962,7 @@ FConfigFile::FConfigFile(FConfigFile&& Other)
 
 FConfigFile& FConfigFile::operator=(const FConfigFile& Other)
 {
-	FTransactionallySafeWriteScopeLock ScopeLock(ConfigFileMapLock);
+	UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 	this->FConfigFileMap::operator=(Other);
 	Dirty = Other.Dirty;
 	NoSave = Other.NoSave;
@@ -1008,7 +1009,7 @@ FConfigFile& FConfigFile::operator=(const FConfigFile& Other)
 
 FConfigFile& FConfigFile::operator=(FConfigFile&& Other)
 {
-	FTransactionallySafeWriteScopeLock ScopeLock(ConfigFileMapLock);
+	UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 	this->FConfigFileMap::operator=(MoveTemp(Other));
 	Dirty = Other.Dirty;
 	NoSave = Other.NoSave;
@@ -1146,7 +1147,7 @@ void FConfigFile::Shrink()
 	if (IsInGameThread()) GConfigShrinkTime -= FPlatformTime::Seconds();
 #endif
 
-	FTransactionallySafeWriteScopeLock ScopeLock(ConfigFileMapLock);
+	UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 	FConfigFileMap::Shrink();
 
 	for (FConfigFileMap::TIterator It(*this); It; ++It)

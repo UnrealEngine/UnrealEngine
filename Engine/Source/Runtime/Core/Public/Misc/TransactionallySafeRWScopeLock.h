@@ -26,23 +26,3 @@ private:
 	FTransactionallySafeRWLock& Lock;
 };
 
-// A transactionally safe write scope lock - that uses a transactionally safe read-write lock to back it.
-class FTransactionallySafeWriteScopeLock
-{
-public:
-	UE_NODISCARD_CTOR explicit FTransactionallySafeWriteScopeLock(FTransactionallySafeRWLock& InLock)
-		: Lock(InLock)
-	{
-		Lock.WriteLock();
-	}
-
-	~FTransactionallySafeWriteScopeLock()
-	{
-		Lock.WriteUnlock();
-	}
-
-private:
-	UE_NONCOPYABLE(FTransactionallySafeWriteScopeLock);
-
-	FTransactionallySafeRWLock& Lock;
-};
