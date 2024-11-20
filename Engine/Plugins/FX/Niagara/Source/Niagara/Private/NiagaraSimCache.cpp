@@ -346,7 +346,10 @@ bool UNiagaraSimCache::BeginWrite(FNiagaraSimCacheCreateParameters InCreateParam
 
 	for ( auto it=DataInterfaceStorage.CreateIterator(); it; ++it )
 	{
-		it->Value->MarkAsGarbage();
+		if (it->Value)
+		{
+			it->Value->MarkAsGarbage();
+		}
 	}
 	DataInterfaceStorage.Empty();
 
