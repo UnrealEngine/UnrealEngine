@@ -998,7 +998,7 @@ namespace uba
 
 				Storage::FormattingFunc formattingFunc;
 				bool escapeSpaces;
-				if (rootsHandle && rules.ShouldDevirtualizeFile(destination, escapeSpaces))
+				if (HasVfs(rootsHandle) && rules.ShouldDevirtualizeFile(destination, escapeSpaces))
 				{
 					formattingFunc = [&](MemoryBlock& destData, const void* sourceData, u64 sourceSize, const tchar* hint)
 						{
@@ -1430,13 +1430,10 @@ namespace uba
 	bool SessionServer::HandleGetRoots(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
 	{
 		RootsHandle rootsHandle = reader.ReadU64();
-		SCOPED_READ_LOCK(m_rootsLookupLock, lock);
-		auto findIt = m_rootsLookup.find(rootsHandle);
-		if (findIt == m_rootsLookup.end())
-			return m_logger.Error(TC("Remote process use roots handle %llu which does not exist"), rootsHandle);
-		RootsEntry& rootsEntry = findIt->second;
-		lock.Leave();
-		writer.WriteBytes(rootsEntry.memory.data(), rootsEntry.memory.size());
+		auto rootsEntry = GetRootsEntry(rootsHandle);
+		if (!rootsEntry)
+			return false;
+		writer.WriteBytes(rootsEntry->memory.data(), rootsEntry->memory.size());
 		return true;
 	}
 

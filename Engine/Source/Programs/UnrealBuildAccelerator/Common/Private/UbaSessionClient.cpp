@@ -1494,7 +1494,7 @@ namespace uba
 	bool SessionClient::SendRootsHandle(RootsHandle rootsHandle)
 	{
 		SCOPED_WRITE_LOCK(m_rootsLookupLock, rootsLock);
-		auto insres2 = m_rootsLookup.try_emplace(rootsHandle);
+		auto insres2 = m_rootsLookup.try_emplace(WithVfs(rootsHandle, false));
 		if (!insres2.second)
 			return true;
 		StackBinaryWriter<128> writer;

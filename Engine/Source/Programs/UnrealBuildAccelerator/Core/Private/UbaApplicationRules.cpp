@@ -631,6 +631,7 @@ namespace uba
 #else
 			{ ApplicationHash(TC("clang++")),					new ApplicationRulesClangPlusPlusExe() },
 			{ ApplicationHash(TC("ld.lld")),					new ApplicationRulesLdLLdExe() },
+			{ ApplicationHash(TC("ispc")),						new ApplicationRulesISPCExe() },
 			{ ApplicationHash(TC("shadercompileworker")),		new ApplicationRulesShaderCompileWorker() },
 #endif
 			{ 0, nullptr }

@@ -8,6 +8,7 @@
 namespace uba
 {
 	static constexpr u8 RootPathsVersion = 1;
+	static constexpr u32 PathsPerRoot = IsWindows ? 4u : 1;
 
 	class RootPaths
 	{
@@ -62,15 +63,27 @@ namespace uba
 
 		u32 destPos = 0;
 
+#if !PLATFORM_WINDOWS
+		allowPathsWithoutRoot = true; // Posix uses forward slash and no drive letter so we can't see if a path is in the middle of a path or beginning
+#endif
+
 		while (true)
 		{
 			auto absPathChars = searchPos;
 			CharType lastChar = 0;
-			while (absPathChars < strEnd && !(lastChar == ':' && ((IsWindows && *absPathChars == '\\') || *absPathChars == '/')))
+#if PLATFORM_WINDOWS
+			while (absPathChars < strEnd && !(lastChar == ':' && (*absPathChars == '\\' || *absPathChars == '/')))
 			{
 				lastChar = *absPathChars;
 				++absPathChars;
 			}
+#else
+			while (absPathChars < strEnd && *absPathChars != '/')
+			{
+				lastChar = *absPathChars;
+				++absPathChars;
+			}
+#endif
 		
 			if (absPathChars == strEnd)
 			{
@@ -78,7 +91,7 @@ namespace uba
 				return true;
 			}
 
-			auto pathStart = absPathChars - 2;
+			auto pathStart = absPathChars - (IsWindows ? 2 : 0);
 
 			auto pathEndOrMore = pathStart;
 			while (pathEndOrMore < strEnd && *pathEndOrMore != '\n')
@@ -105,7 +118,9 @@ namespace uba
 					path.Resize(lastQuote - path.data);
 				if (auto lineEnd = path.Last('\r'))
 					path.Resize(lineEnd - path.data);
+#if PLATFORM_WINDOWS
 				logger.Info(TC("PATH WITHOUT ROOT: %s (inside %s at offset %u%s)"), path.data, hint, destPos, hint2);
+#endif
 				return false;
 			}
 

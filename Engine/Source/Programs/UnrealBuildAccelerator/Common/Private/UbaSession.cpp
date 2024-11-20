@@ -48,8 +48,6 @@ typedef struct _PROCESSOR_POWER_INFORMATION {
 
 namespace uba
 {
-	constexpr u32 PathsPerRoot = 4u; // 3 + forward slashes
-
 	bool g_dummy;
 
 	ProcessStartInfo::ProcessStartInfo() = default;
@@ -948,18 +946,16 @@ namespace uba
 	RootsHandle Session::RegisterRoots(const void* rootsData, uba::u64 rootsDataSize)
 	{
 		CasKey key = ToCasKey(CasKeyHasher().Update(rootsData, rootsDataSize), false);
-		RootsHandle rootsHandle = key.a;
+		RootsHandle rootsHandle = WithVfs(key.a, false);
 
 		SCOPED_WRITE_LOCK(m_rootsLookupLock, lock);
 		auto insres = m_rootsLookup.try_emplace(rootsHandle);
 		RootsEntry& entry = insres.first->second;
-		if (!insres.second)
-		{
+		if (insres.second)
+			PopulateRootsEntry(entry, rootsData, rootsDataSize);
+		else
 			UBA_ASSERT(memcmp(entry.memory.data(), rootsData, rootsDataSize) == 0);
-			return rootsHandle;
-		}
-		PopulateRootsEntry(entry, rootsData, rootsDataSize);
-		return rootsHandle;
+		return WithVfs(rootsHandle, !entry.locals.empty());
 	}
 
 	void Session::CheckDirectoryTableOverflow(DirectoryTable& dirTable)
@@ -1578,21 +1574,18 @@ namespace uba
 			return true;
 #endif
 
-		SCOPED_READ_LOCK(m_rootsLookupLock, lock);
-		auto findIt = m_rootsLookup.find(rootsHandle);
-		if (findIt == m_rootsLookup.end())
-			return m_logger.Error(TC("Can't find entry from roots handle %llu"), rootsHandle);
-		RootsEntry& rootsEntry = findIt->second;
-		lock.Leave();
+		auto rootsEntry = GetRootsEntry(rootsHandle);
+		if (!rootsEntry)
+			return false;
 
-		if (rootsEntry.roots.IsEmpty())
+		if (rootsEntry->roots.IsEmpty())
 			return true;
 
-		auto root = rootsEntry.roots.FindRoot(inOut);
+		auto root = rootsEntry->roots.FindRoot(inOut);
 		if (!root)
 			return m_logger.Error(TC("Can't find root for path %s"), inOut.data);
 
-		auto& path = rootsEntry.locals[root->index/PathsPerRoot];
+		auto& path = rootsEntry->locals[root->index/PathsPerRoot];
 		StringBuffer<> temp;
 		temp.Append(inOut.data + root->path.size());
 		inOut.Clear().Append(path).Append(temp);
@@ -1603,14 +1596,11 @@ namespace uba
 	{
 		if (!rootsHandle)
 			return true;
-		SCOPED_READ_LOCK(m_rootsLookupLock, lock)
-		auto findIt = m_rootsLookup.find(rootsHandle);
-		if (findIt == m_rootsLookup.end())
-			return m_logger.Error(TC("Roots handle %llu does not exist"), rootsHandle);
-		RootsEntry& entry = findIt->second;
-		lock.Leave();
+		auto rootsEntry = GetRootsEntry(rootsHandle);
+		if (!rootsEntry)
+			return false;
 
-		BinaryReader reader((const u8*)entry.memory.data(), 0, entry.memory.size());
+		BinaryReader reader((const u8*)rootsEntry->memory.data(), 0, rootsEntry->memory.size());
 		while (reader.GetLeft())
 		{
 			u8 id = reader.ReadByte();
@@ -2181,6 +2171,36 @@ namespace uba
 				}
 			}
 
+			ProcessStartInfo& startInfo = msg.process.m_startInfo;
+
+			if (!m_runningRemote && HasVfs(startInfo.rootsHandle)) // For posix we write the dependency file directly to disk so we need to update it if vfs is enabled
+			{
+				bool escapeSpaces;
+				if (!msg.mappingHandle && startInfo.rules->ShouldDevirtualizeFile(file.name, escapeSpaces))
+				{
+					// TODO: On linux we don't use file mappings for outputs yet.. so we have to open the file and change it
+					FileAccessor readFile(m_logger, name);
+					if (!readFile.OpenMemoryRead())
+						return false;
+					void* mem = readFile.GetData();
+					fileSize = readFile.GetSize();
+					MemoryBlock block(5*1024*1024);
+					RootsHandle rootsHandle = startInfo.rootsHandle;
+					if (!DevirtualizeDepsFile(rootsHandle, block, mem, fileSize, escapeSpaces, name))
+						return false;
+					if (!readFile.Close())
+						return false;
+					FileAccessor writeFile(m_logger, name);
+					if (!writeFile.CreateWrite())
+						return false;
+					if (!writeFile.Write(block.memory, block.writtenSize))
+						return false;
+					if (!writeFile.Close(&lastWriteTime))
+						return false;
+					fileSize = block.writtenSize;
+				}
+			}
+
 			if (addMapping)
 			{
 				writtenFile.name = msgName;
@@ -2206,7 +2226,7 @@ namespace uba
 				lastWriteTime = writtenFile.lastWriteTime;
 			}
 
-			if (msg.process.m_extractExports && msg.process.m_startInfo.rules->ShouldExtractSymbols(file.name))
+			if (msg.process.m_extractExports && startInfo.rules->ShouldExtractSymbols(file.name))
 				if (!ExtractSymbolsFromObjectFile(msg, name, fileSize))
 					return false;
 		}
@@ -2397,7 +2417,7 @@ namespace uba
 
 					RootsHandle rootsHandle = process.GetStartInfo().rootsHandle;
 					bool escapeSpaces;
-					if (rootsHandle && rules.ShouldDevirtualizeFile(file.name, escapeSpaces))
+					if (HasVfs(rootsHandle) && rules.ShouldDevirtualizeFile(file.name, escapeSpaces))
 					{
 						// Need to turn paths back into local paths
 
@@ -3076,6 +3096,26 @@ namespace uba
 		return m_cpuLoad;
 	}
 
+	bool Session::HasVfs(RootsHandle handle) const
+	{
+		return (handle & 1ull) == 1ull;
+	}
+
+	RootsHandle Session::WithVfs(RootsHandle handle, bool vfs) const
+	{
+		return vfs ? (handle | 1ull) : (handle & ~1ull);
+	}
+
+	const Session::RootsEntry* Session::GetRootsEntry(RootsHandle rootsHandle)
+	{
+		SCOPED_READ_LOCK(m_rootsLookupLock, lock);
+		auto findIt = m_rootsLookup.find(WithVfs(rootsHandle, false));
+		if (findIt != m_rootsLookup.end())
+			return &findIt->second;
+		m_logger.Error(TC("Can't find entry from roots handle %llu"), rootsHandle);
+		return nullptr;
+	}
+
 	void Session::PopulateRootsEntry(RootsEntry& entry, const void* rootsData, uba::u64 rootsDataSize)
 	{
 		entry.memory.resize(rootsDataSize);
@@ -3166,11 +3206,12 @@ namespace uba
 
 	bool Session::DevirtualizeDepsFile(RootsHandle rootsHandle, MemoryBlock& destData, const void* sourceData, u64 sourceSize, bool escapeSpaces, const tchar* hint)
 	{
-		SCOPED_READ_LOCK(m_rootsLookupLock, lock);
-		auto findIt = m_rootsLookup.find(rootsHandle);
-		UBA_ASSERT(findIt != m_rootsLookup.end());
-		RootsEntry& rootsEntry = findIt->second;
-		lock.Leave();
+		auto rootsEntryPtr = GetRootsEntry(rootsHandle);
+		if (!rootsEntryPtr)
+			return false;
+		const RootsEntry& rootsEntry = *rootsEntryPtr;
+
+		UBA_ASSERT(!rootsEntry.locals.empty());
 
 		Vector<std::string> localsAnsi;
 		localsAnsi.reserve(rootsEntry.locals.size());

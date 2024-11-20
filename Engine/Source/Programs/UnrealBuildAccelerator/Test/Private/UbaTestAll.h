@@ -40,6 +40,7 @@ namespace uba
 		UBA_TEST(TestConfig) \
 		UBA_TEST(TestCrypto) \
 		UBA_TEST(TestBinDependencies) \
+		UBA_TEST(TestRootPaths) \
 
 
 #define UBA_POSIX_TESTS \
@@ -61,7 +62,6 @@ namespace uba
 		UBA_TEST(TestCustomService) \
 		UBA_TEST(TestStdOutLocal) \
 		UBA_TEST(TestStdOutViaCmd) \
-		UBA_TEST(TestRootPaths) \
 
 
 #define UBA_LINUX_TESTS \

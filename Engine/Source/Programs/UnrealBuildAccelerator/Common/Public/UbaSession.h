@@ -166,7 +166,10 @@ namespace uba
 		void WriteSummary(BinaryWriter& writer, const Function<void(Logger& logger)>& summaryFunc);
 		float UpdateCpuLoad();
 
+		bool HasVfs(RootsHandle handle) const;
+		RootsHandle WithVfs(RootsHandle key, bool vfs) const;
 		struct RootsEntry { Vector<u8> memory; RootPaths roots; Vector<TString> locals; };
+		const RootsEntry* GetRootsEntry(RootsHandle rootsHandle);
 		void PopulateRootsEntry(RootsEntry& entry, const void* rootsData, uba::u64 rootsDataSize);
 
 		bool ExtractSymbolsFromObjectFile(const CloseFileMessage& msg, const tchar* fileName, u64 fileSize);

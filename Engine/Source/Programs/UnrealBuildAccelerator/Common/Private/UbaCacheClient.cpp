@@ -129,7 +129,8 @@ namespace uba
 	bool CacheClient::WriteToCache(u32 bucketId, const ProcessStartInfo& info, const u8* inputs, u64 inputsSize, const u8* outputs, u64 outputsSize, const u8* logLines, u64 logLinesSize, u32 processId)
 	{
 		RootPaths rootPaths;
-		m_session.PopulateLocalToIndexRoots(rootPaths, info.rootsHandle);
+		if (!m_session.PopulateLocalToIndexRoots(rootPaths, info.rootsHandle))
+			return false;
 		return WriteToCache(rootPaths, bucketId, info, inputs, inputsSize, outputs, outputsSize, logLines, logLinesSize, processId);
 	}
 
@@ -728,12 +729,14 @@ namespace uba
 							pathTemp.Append(root);
 							char rootPath[512];
 							u32 rootPathLen = pathTemp.Parse(rootPath, sizeof_array(rootPath));
+							UBA_ASSERT(rootPathLen);
+							--rootPathLen;
 							#else
 							const char* rootPath = root.data();
 							u32 rootPathLen = root.size();
 							#endif
 
-							if (u32 toWrite = rootPathLen - 1)
+							if (u32 toWrite = rootPathLen)
 								memcpy(localBlock.Allocate(toWrite, 1, TC("")), rootPath, toWrite);
 							lastWritten = rootOffset + 1;
 						}
@@ -1214,21 +1217,21 @@ namespace uba
 					rsp.Append(rspStart, rspEnd - rspStart);
 					StringBuffer<> fullPath;
 					FixPath(rsp.data, workingDir.data, workingDir.count, fullPath);
-					if (!DevirtualizePath(rsp, info.rootsHandle))
+					if (!DevirtualizePath(fullPath, info.rootsHandle))
 					{
 						if (report)
-							m_logger.Warning(TC("Failed to normalize rsp file path %s"), rsp.data);
+							m_logger.Warning(TC("Failed to normalize rsp file path %s"), fullPath.data);
 						return CasKeyZero;
 					}
-					CasKey rspCasKey = rootPaths.NormalizeAndHashFile(m_logger, rsp.data, true);
+					CasKey rspCasKey = rootPaths.NormalizeAndHashFile(m_logger, fullPath.data, true);
 					if (rspCasKey == CasKeyZero)
 					{
 						if (report)
-							m_logger.Info(TC("   Failed to normalize rsp file %s"), rsp.data);
+							m_logger.Info(TC("   Failed to normalize rsp file %s"), fullPath.data);
 						return CasKeyZero;
 					}
 					if (report)
-						m_logger.Info(TC("   %s %s"), CasKeyString(rspCasKey).str, rsp.data);
+						m_logger.Info(TC("   %s %s"), CasKeyString(rspCasKey).str, fullPath.data);
 					hasher.Update(&rspCasKey, sizeof(CasKey));
 				}
 			}

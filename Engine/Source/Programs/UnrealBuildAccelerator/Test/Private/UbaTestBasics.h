@@ -402,7 +402,7 @@ namespace uba
 				{
 					if (strLen != 1)
 						success = false;
-					if (str[0] != RootPaths::RootStartByte + (IsWindows ? 5 : 1)) // 5 is because each root has four entries on windows and second entry is backslash
+					if (str[0] != RootPaths::RootStartByte + PathsPerRoot + (IsWindows ? 1 : 0)) // Add one for windows because second entry is backslash
 						success = false;
 					rootPos = str[0];
 				}

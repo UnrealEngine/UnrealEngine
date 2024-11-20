@@ -42,6 +42,8 @@ extern char **environ;
 
 namespace uba
 {
+	static constexpr const tchar g_extractExportsStr[] = TC("/extractexports");
+
 	void Process::AddRef()
 	{
 		++m_refCount;
@@ -172,7 +174,7 @@ namespace uba
 
 		m_startInfo.Expand();
 
-		m_extractExports = Contains(m_startInfo.arguments, TC("/extractexports"), true);
+		m_extractExports = Contains(m_startInfo.arguments, g_extractExportsStr, true);
 
 		StringBuffer<> realApplication(m_startInfo.application);
 		const tchar* realWorkingDir = m_startInfo.workingDir;
@@ -734,13 +736,11 @@ namespace uba
 			return true;
 		}
 
-		SCOPED_READ_LOCK(m_session.m_rootsLookupLock, lock);
-		auto findIt = m_session.m_rootsLookup.find(m_startInfo.rootsHandle);
-		if (findIt == m_session.m_rootsLookup.end())
-			return m_session.m_logger.Error(TC("Process use roots handle %llu which does not exist"), m_startInfo.rootsHandle);
-		Session::RootsEntry& rootsEntry = findIt->second;
-		writer.WriteU16(u16(rootsEntry.memory.size()));
-		writer.WriteBytes(rootsEntry.memory.data(), rootsEntry.memory.size());
+		auto rootsEntry = m_session.GetRootsEntry(m_startInfo.rootsHandle);
+		if (!rootsEntry)
+			return false;
+		writer.WriteU16(u16(rootsEntry->memory.size()));
+		writer.WriteBytes(rootsEntry->memory.data(), rootsEntry->memory.size());
 		return true;
 	}
 	
@@ -1470,10 +1470,9 @@ namespace uba
 
 			if (m_extractExports)
 			{
-				tchar extractExports[] = TC(" /extractexports");
 				const tchar* pos = nullptr;
-				Contains(commandLine.c_str(), extractExports, true, &pos);
-				commandLine.erase(pos - commandLine.c_str(), sizeof_array(extractExports));
+				Contains(commandLine.c_str(), g_extractExportsStr, true, &pos);
+				commandLine.erase(pos - commandLine.c_str(), sizeof_array(g_extractExportsStr));
 			}
 
 			LPCSTR dlls[] = { detoursLib };
@@ -1775,7 +1774,12 @@ namespace uba
 			}
 
 			Vector<TString> arguments;
-			if (!ParseArguments(m_startInfo.arguments, [&](const tchar* arg, u32 argLen) { arguments.push_back(TString(arg, argLen)); }))
+			if (!ParseArguments(m_startInfo.arguments, [&](const tchar* arg, u32 argLen)
+				{
+					if (Equals(arg, g_extractExportsStr))
+						return;
+					arguments.push_back(TString(arg, argLen));
+				}))
 			{
 				logger.Error("Failed to parse arguments: %s", m_startInfo.arguments);
 				return UBA_EXIT_CODE(16);
