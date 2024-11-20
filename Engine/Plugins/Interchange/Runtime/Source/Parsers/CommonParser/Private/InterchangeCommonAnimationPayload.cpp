@@ -399,6 +399,9 @@ void FInterchangeStepCurve::InternalRemoveRedundantKey(TArray<ValueType>& Values
 	TArray<ValueType> NewValues;
 	NewValues.Reserve(KeyCount);
 	ValueType LastValue = Values[0];
+	//Add the first key
+	NewKeyTimes.Add(KeyTimes[0]);
+	NewValues.Add(Values[0]);
 	for (int32 KeyIndex = 1; KeyIndex < KeyCount; ++KeyIndex)
 	{
 		//Only add the not equal keys

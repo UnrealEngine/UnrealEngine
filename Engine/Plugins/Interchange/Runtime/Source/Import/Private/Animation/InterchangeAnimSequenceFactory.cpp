@@ -48,7 +48,7 @@ namespace UE::Interchange::Private
 	bool AreAllValuesZero(const TArray<ValueType>& Values, TFunctionRef<bool(const ValueType& Value)> CompareValueToZeroFunction)
 	{
 		const int32 KeyCount = Values.Num();
-		for (int32 KeyIndex = 1; KeyIndex < KeyCount; ++KeyIndex)
+		for (int32 KeyIndex = 0; KeyIndex < KeyCount; ++KeyIndex)
 		{
 			//Only add the not equal keys
 			if (!CompareValueToZeroFunction(Values[KeyIndex]))
