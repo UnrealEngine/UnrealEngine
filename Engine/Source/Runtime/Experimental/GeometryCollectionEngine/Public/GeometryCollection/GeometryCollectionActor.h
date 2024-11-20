@@ -21,10 +21,6 @@ class AGeometryCollectionActor: public AActor
 	GENERATED_UCLASS_BODY()
 
 public:
-
-	/* Game state callback */
-	GEOMETRYCOLLECTIONENGINE_API virtual void Tick(float DeltaSeconds) override;
-
 #if WITH_EDITOR
 	GEOMETRYCOLLECTIONENGINE_API virtual bool GetReferencedContentObjects(TArray<UObject*>& Objects) const override;
 #endif

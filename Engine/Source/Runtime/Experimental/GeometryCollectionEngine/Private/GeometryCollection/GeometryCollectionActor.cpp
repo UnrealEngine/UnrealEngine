@@ -41,25 +41,10 @@ AGeometryCollectionActor::AGeometryCollectionActor(const FObjectInitializer& Obj
 	GeometryCollectionDebugDrawComponent_DEPRECATED = nullptr;
 
 	PrimaryActorTick.bCanEverTick = true;
-	SetActorTickEnabled(true);
 
 	bReplicates = true;
 	NetDormancy = DORM_Initial;
 }
-
-
-void AGeometryCollectionActor::Tick(float DeltaTime) 
-{
-	UE_LOG(AGeometryCollectionActorLogging, Verbose, TEXT("AGeometryCollectionActor::Tick()"));
-
-	Super::Tick(DeltaTime);
-
-	if (GeometryCollectionComponent)
-	{
-		GeometryCollectionComponent->SetRenderStateDirty();
-	}
-}
-
 
 const Chaos::FPhysicsSolver* GetSolver(const AGeometryCollectionActor& GeomCollectionActor)
 {

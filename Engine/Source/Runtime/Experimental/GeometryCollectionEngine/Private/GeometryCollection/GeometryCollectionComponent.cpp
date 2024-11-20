@@ -3644,7 +3644,6 @@ void UGeometryCollectionComponent::ResetDynamicCollection()
 		DynamicCollection->MakeDirty();
 		MarkRenderStateDirty();
 		MarkRenderDynamicDataDirty();
-		SetRenderStateDirty();
 	}
 	else
 	{

@@ -597,7 +597,10 @@ public:
 	GEOMETRYCOLLECTIONENGINE_API virtual bool ShouldCreateRenderState() const override;
 	GEOMETRYCOLLECTIONENGINE_API virtual void CreateRenderState_Concurrent(FRegisterComponentContext* Context) override;
 	GEOMETRYCOLLECTIONENGINE_API virtual void SendRenderDynamicData_Concurrent() override;
+
+	UE_DEPRECATED(5.6, "Render state dirty state is now based on the geometry collection change events")
 	FORCEINLINE void SetRenderStateDirty() { /* Deprecated. */ }
+
 	GEOMETRYCOLLECTIONENGINE_API virtual void SetCollisionObjectType(ECollisionChannel Channel) override;
 	GEOMETRYCOLLECTIONENGINE_API virtual void OnActorEnableCollisionChanged() override;
 	GEOMETRYCOLLECTIONENGINE_API virtual void BeginPlay() override;
