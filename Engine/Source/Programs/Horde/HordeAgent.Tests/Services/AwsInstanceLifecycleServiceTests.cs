@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
@@ -13,8 +14,6 @@ using HordeCommon.Rpc.Messages;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
-using Moq;
-using Moq.Protected;
 
 namespace HordeAgent.Tests.Services;
 
@@ -37,58 +36,82 @@ public class WorkerServiceStub : IWorkerService
 }
 
 /// <summary>
-/// Fake implementation of the AWS EC2 metadata server (IMDS)
+/// Fake implementation of the AWS EC2 metadata server (IMDSv2)
 /// </summary>
-public class FakeAwsImds
+public class FakeAwsImds : HttpMessageHandler
 {
-	public const string BaseUrl = "http://169.254.169.254/latest/meta-data";
-	public const string SpotInstanceData = "{\"action\": \"terminate\", \"time\": \"2017-09-18T08:22:00Z\"}";
-	public const string OnDemand = "on-demand";
-	public const string Spot = "spot";
+	public bool IsSpotInstance { get; set; }
+	public bool IsSpotTerminating { get; set; }
+	public bool IsAsgTerminating { get; set; }
+	private const string FakeTokenPrefix = "fakeToken-";
+	private readonly IClock _clock;
+	private readonly Dictionary<string, Func<HttpRequestMessage, HttpResponseMessage>> _responses = new();
 
-	private readonly Mock<HttpMessageHandler> _mock;
-	public string InstanceLifeCycle { get; set; } = OnDemand;
-	public string? TargetLifecycleState { get; set; }
-	public string? SpotInstanceAction { get; set; }
-
-	public FakeAwsImds()
+	public FakeAwsImds(IClock clock)
 	{
-		_mock = new(MockBehavior.Strict);
-		_mock
-			.Protected()
-			.Setup<Task<HttpResponseMessage>>(
-				"SendAsync",
-				ItExpr.IsAny<HttpRequestMessage>(),
-				ItExpr.IsAny<CancellationToken>()
-			)
-			.Returns(SendAsync);
-
-		// Ignore Dispose() calls
-		_mock.Protected().Setup("Dispose", ItExpr.IsAny<bool>());
-	}
-
-	public HttpClient GetHttpClient()
-	{
-		return new(_mock.Object);
-	}
-
-	private Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-	{
-		switch (request.RequestUri!.ToString())
+		_clock = clock;
+		_responses[AwsInstanceLifecycleService.ImdsTokenPath] = req =>
 		{
-			case $"{BaseUrl}/": return Task.FromResult(CreateResponse(HttpStatusCode.OK, "(list of sub-paths)"));
-			case $"{BaseUrl}/autoscaling/target-lifecycle-state": return Task.FromResult(CreateResponse(HttpStatusCode.OK, TargetLifecycleState));
-			case $"{BaseUrl}/spot/instance-action": return Task.FromResult(CreateResponse(HttpStatusCode.OK, SpotInstanceAction));
-			case $"{BaseUrl}/instance-life-cycle": return Task.FromResult(CreateResponse(HttpStatusCode.OK, InstanceLifeCycle));
-			default: return Task.FromResult(CreateResponse(HttpStatusCode.InternalServerError, "Invalid state"));
-		}
-	}
+			if (req.Method != HttpMethod.Put)
+			{
+				return Res(HttpStatusCode.MethodNotAllowed);
+			}
 
-	private static HttpResponseMessage CreateResponse(HttpStatusCode status, string? data)
+			if (!req.Headers.TryGetValues(AwsInstanceLifecycleService.ImdsTokenTtlHeader, out IEnumerable<string>? values))
+			{
+				return Res(HttpStatusCode.BadRequest);
+			}
+			
+			string? tokenTtlSecs = values.FirstOrDefault();
+			TimeSpan tokenTtl = TimeSpan.FromSeconds(Convert.ToInt32(tokenTtlSecs));
+			long expireTime = new DateTimeOffset(_clock.UtcNow).Add(tokenTtl).ToUnixTimeSeconds();
+			return Res(HttpStatusCode.OK, $"{FakeTokenPrefix}{expireTime}");
+		};
+		
+		_responses[AwsInstanceLifecycleService.ImdsInstanceLifeCyclePath] = req => !IsValidImdsV2Request(req)
+			? Res(HttpStatusCode.Unauthorized)
+			: Res(HttpStatusCode.OK, IsSpotInstance ? "spot" : "on-demand");
+		
+		_responses[AwsInstanceLifecycleService.ImdsSpotActionPath] = req =>
+		{
+			if (!IsValidImdsV2Request(req))
+			{
+				return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+			}
+			
+			HttpStatusCode statusCode = IsSpotTerminating ? HttpStatusCode.OK : HttpStatusCode.NotFound;
+			return Res(statusCode, IsSpotTerminating ? "{\"action\": \"terminate\", \"time\": \"2024-11-01T12:00:00Z\"}" : "");
+		};
+		
+		_responses[AwsInstanceLifecycleService.ImdsAsgTargetStatePath] = req => !IsValidImdsV2Request(req)
+			? new HttpResponseMessage(HttpStatusCode.Unauthorized)
+			: Res(HttpStatusCode.OK, IsAsgTerminating ? "Terminated" : "InService");
+	}
+	
+	public HttpClient CreateHttpClient() => new (this) { BaseAddress = new Uri("http://169.254.169.254") };
+	
+	private static HttpResponseMessage Res(HttpStatusCode statusCode, string body = "") => new (statusCode) { Content = new StringContent(body) };
+	
+	private bool IsValidImdsV2Request(HttpRequestMessage request)
 	{
-		return data != null
-			? new HttpResponseMessage { StatusCode = status, Content = new StringContent(data) }
-			: new HttpResponseMessage { StatusCode = HttpStatusCode.NotFound, Content = new StringContent("Not found") };
+		if (!request.Headers.TryGetValues(AwsInstanceLifecycleService.ImdsTokenHeader, out IEnumerable<string>? tokens))
+		{
+			return false;
+		}
+		string[] parts = tokens.First().Split(FakeTokenPrefix);
+		return parts.Length == 2 && Convert.ToInt64(parts[1]) > new DateTimeOffset(_clock.UtcNow).ToUnixTimeSeconds();
+	}
+	
+	/// <inheritdoc />
+	protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+	{
+		string path = request.RequestUri!.PathAndQuery;
+		if (_responses.TryGetValue(path, out Func<HttpRequestMessage, HttpResponseMessage>? handler))
+		{
+			return Task.FromResult(handler(request));
+		}
+		
+		return Task.FromResult(Res(HttpStatusCode.NotFound, $"FakeAwsImds: path {path} not found"));
 	}
 }
 
@@ -107,7 +130,8 @@ public sealed class AwsInstanceLifecycleServiceTests : IDisposable
 {
 	private readonly WorkerServiceStub _workerService = new();
 	private readonly HttpClient _httpClient;
-	private readonly FakeAwsImds _fakeImds = new();
+	private readonly StubClock _clock = new();
+	private readonly FakeAwsImds _fakeImds;
 	private readonly AwsInstanceLifecycleService _service;
 	private readonly FileReference _terminationSignalFile;
 	private Ec2TerminationInfo? _info;
@@ -124,12 +148,14 @@ public sealed class AwsInstanceLifecycleServiceTests : IDisposable
 		AgentSettings settings = new() { WorkingDir = new DirectoryReference(tempDir) };
 		_terminationSignalFile = settings.GetTerminationSignalFile();
 
-		_httpClient = _fakeImds.GetHttpClient();
-		_service = new AwsInstanceLifecycleService(_workerService, _httpClient, new TestOptionsMonitor<AgentSettings>(settings), loggerFactory.CreateLogger<AwsInstanceLifecycleService>());
+		_fakeImds = new(_clock);
+		_httpClient = _fakeImds.CreateHttpClient();
+		_service = new AwsInstanceLifecycleService(_workerService, _httpClient, _clock, new TestOptionsMonitor<AgentSettings>(settings),
+			loggerFactory.CreateLogger<AwsInstanceLifecycleService>());
 		_service._timeToLiveAsg = TimeSpan.FromMilliseconds(10);
 		_service._timeToLiveSpot = TimeSpan.FromMilliseconds(20);
 		_service._terminationBufferTime = TimeSpan.FromMilliseconds(2);
-
+		
 		AwsInstanceLifecycleService.TerminationWarningDelegate origWarningCallback = _service._terminationWarningCallback;
 		_service._terminationWarningCallback = (info, ct) =>
 		{
@@ -143,49 +169,59 @@ public sealed class AwsInstanceLifecycleServiceTests : IDisposable
 			return Task.CompletedTask;
 		};
 	}
-
+	
 	[TestMethod]
 	[Timeout(5000)]
 	public async Task Terminate_Asg_CallbackHasCorrectParametersAsync()
 	{
-		_fakeImds.TargetLifecycleState = "Terminated";
+		_fakeImds.IsAsgTerminating = true;
 		await _service.MonitorInstanceLifecycleAsync(CancellationToken.None);
 		Assert.AreEqual(Ec2InstanceState.TerminatingAsg, _info!.State);
 		Assert.IsFalse(_info!.IsSpot);
 		Assert.AreEqual(8, _info!.TimeToLive.TotalMilliseconds); // 10 ms for ASG, minus 2 ms for termination buffer
 	}
-
+	
 	[TestMethod]
 	[Timeout(5000)]
 	public async Task Terminate_Spot_CallbackHasCorrectParametersAsync()
 	{
-		_fakeImds.SpotInstanceAction = FakeAwsImds.SpotInstanceData;
-		_fakeImds.InstanceLifeCycle = FakeAwsImds.Spot;
+		_fakeImds.IsSpotInstance = true;
+		_fakeImds.IsSpotTerminating = true;
 		await _service.MonitorInstanceLifecycleAsync(CancellationToken.None);
 		Assert.AreEqual(Ec2InstanceState.TerminatingSpot, _info!.State);
 		Assert.IsTrue(_info!.IsSpot);
 		Assert.AreEqual(18, _info!.TimeToLive.TotalMilliseconds); // 20 ms for spot, minus 2 ms for termination buffer
 	}
-
+	
 	[TestMethod]
 	[Timeout(5000)]
 	public async Task Terminate_Spot_WritesSignalFileAsync()
 	{
-		_fakeImds.SpotInstanceAction = FakeAwsImds.SpotInstanceData;
-		_fakeImds.InstanceLifeCycle = FakeAwsImds.Spot;
+		_fakeImds.IsSpotInstance = true;
+		_fakeImds.IsSpotTerminating = true;
 		Assert.IsFalse(File.Exists(_terminationSignalFile.FullName));
-
+		
 		Assert.IsFalse(_workerService.TerminateSession);
 		await _service.MonitorInstanceLifecycleAsync(CancellationToken.None);
 		Assert.IsTrue(_workerService.TerminateSession);
-
+		
 		string data = await File.ReadAllTextAsync(_terminationSignalFile.FullName);
 		Assert.AreEqual("v1\n18\n2222000\nAWS EC2 Spot interruption\n", data); // 20 ms for spot, minus 2 ms for termination buffer
 	}
-
+	
+	[TestMethod]
+	public async Task Imds_TokenExpired_RefreshesToken_Async()
+	{
+		_fakeImds.IsSpotInstance = true;
+		Assert.AreEqual(true, await _service.IsSpotInstanceAsync(CancellationToken.None));
+		_clock.Advance(TimeSpan.FromHours(12));
+		Assert.AreEqual(true, await _service.IsSpotInstanceAsync(CancellationToken.None));
+	}
+	
 	public void Dispose()
 	{
 		_httpClient.Dispose();
 		_service.Dispose();
+		_fakeImds.Dispose();
 	}
 }

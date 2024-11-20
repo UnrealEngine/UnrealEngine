@@ -38,22 +38,13 @@ public enum Ec2InstanceState
 	TerminatingAsg
 }
 
-internal class Ec2TerminationInfo
+internal class Ec2TerminationInfo(Ec2InstanceState state, bool isSpot, TimeSpan timeToLive, DateTime terminateAt, string reason)
 {
-	public Ec2InstanceState State { get; init; }
-	public bool IsSpot { get; init; }
-	public TimeSpan TimeToLive { get; init; }
-	public DateTime TerminateAt { get; init; }
-	public string Reason { get; init; }
-
-	public Ec2TerminationInfo(Ec2InstanceState state, bool isSpot, TimeSpan timeToLive, DateTime terminateAt, string reason)
-	{
-		State = state;
-		IsSpot = isSpot;
-		TimeToLive = timeToLive;
-		TerminateAt = terminateAt;
-		Reason = reason;
-	}
+	public Ec2InstanceState State { get; } = state;
+	public bool IsSpot { get; } = isSpot;
+	public TimeSpan TimeToLive { get; } = timeToLive;
+	public DateTime TerminateAt { get; } = terminateAt;
+	public string Reason { get; } = reason;
 }
 
 /// <summary>
@@ -66,12 +57,24 @@ class AwsInstanceLifecycleService : BackgroundService
 	/// </summary>
 	public const string HttpClientName = "Horde.HttpAwsInstanceClient";
 
-	private const string BaseUri = "http://169.254.169.254/latest/meta-data";
+	
+	public const string ImdsTokenPath = "/latest/api/token";
+	public const string ImdsInstanceLifeCyclePath = "/latest/meta-data/instance-life-cycle";
+	public const string ImdsSpotActionPath = "/latest/meta-data/spot/instance-action";
+	public const string ImdsAsgTargetStatePath = "/latest/meta-data/autoscaling/target-lifecycle-state";
+	public const string ImdsTokenHeader = "X-aws-ec2-metadata-token";
+	public const string ImdsTokenTtlHeader = "X-aws-ec2-metadata-token-ttl-seconds";
+	public const string ImdsTokenTtl = "21600"; // 6 hours
+	
+	private const string BaseUri = "http://169.254.169.254"; // TODO: remove prefix
 	private readonly IWorkerService _workerService;
 	private readonly HttpClient _httpClient;
+	private readonly IClock _clock;
 	private readonly FileReference _terminationSignalFile;
 	private readonly ILogger<AwsInstanceLifecycleService> _logger;
 	private readonly TimeSpan _pollInterval = TimeSpan.FromSeconds(5);
+	private string? _imdsToken;
+	private DateTime? _imdsTokenExpireTime = DateTime.UnixEpoch;
 
 	internal delegate Task TerminationWarningDelegate(Ec2TerminationInfo info, CancellationToken cancellationToken);
 	internal delegate Task TerminationDelegate(Ec2TerminationInfo info, CancellationToken cancellationToken);
@@ -99,60 +102,72 @@ class AwsInstanceLifecycleService : BackgroundService
 	/// <summary>
 	/// Constructor
 	/// </summary>
-	public AwsInstanceLifecycleService(IWorkerService workerService, HttpClient httpClient, IOptionsMonitor<AgentSettings> settings, ILogger<AwsInstanceLifecycleService> logger)
+	public AwsInstanceLifecycleService(IWorkerService workerService, HttpClient httpClient, IClock clock, IOptionsMonitor<AgentSettings> settings, ILogger<AwsInstanceLifecycleService> logger)
 	{
 		_workerService = workerService;
 		_httpClient = httpClient;
 		_httpClient.Timeout = TimeSpan.FromSeconds(10);
+		_clock = clock;
 		_terminationWarningCallback = OnTerminationWarningAsync;
 		_terminationCallback = OnTerminationAsync;
 		_logger = logger;
 		_terminationSignalFile = settings.CurrentValue.GetTerminationSignalFile();
 	}
-
+	
+	private async Task<HttpResponseMessage> GetMetadataAsync(string path, CancellationToken cancellationToken)
+	{
+		if (_imdsToken == null || _clock.UtcNow >= _imdsTokenExpireTime)
+		{
+			// Get a token
+			using HttpRequestMessage tokenReq = new (HttpMethod.Put, new Uri($"{BaseUri}{ImdsTokenPath}"));
+			tokenReq.Headers.Add(ImdsTokenTtlHeader, ImdsTokenTtl);
+			using HttpResponseMessage tokenRes = await _httpClient.SendAsync(tokenReq, cancellationToken);
+			tokenRes.EnsureSuccessStatusCode();
+			_imdsToken = await tokenRes.Content.ReadAsStringAsync(cancellationToken);
+			_imdsTokenExpireTime = _clock.UtcNow.AddSeconds(Convert.ToInt32(ImdsTokenTtl));
+		}
+		
+		// Perform actual metadata request
+		using HttpRequestMessage request = new (HttpMethod.Get, $"{BaseUri}{path}");
+		request.Headers.Add(ImdsTokenHeader, _imdsToken);
+		return await _httpClient.SendAsync(request, cancellationToken);
+	}
+	
+	internal async Task<bool> IsSpotInstanceAsync(CancellationToken cancellationToken)
+	{
+		HttpResponseMessage res = await GetMetadataAsync(ImdsInstanceLifeCyclePath, cancellationToken);
+		if (res.StatusCode == HttpStatusCode.OK)
+		{
+			return await res.Content.ReadAsStringAsync(cancellationToken) == "spot";
+		}
+		
+		throw new Exception($"Request to IMDS server failed. Status={res.StatusCode}");
+	}
+	
 	private async Task<Ec2InstanceState> GetStateAsync(CancellationToken cancellationToken)
 	{
 		try
 		{
-			HttpResponseMessage spotRes = await _httpClient.GetAsync(new Uri(BaseUri + "/spot/instance-action"), cancellationToken);
+			HttpResponseMessage spotRes = await GetMetadataAsync(ImdsSpotActionPath, cancellationToken);
 			if (spotRes.StatusCode == HttpStatusCode.OK)
 			{
 				return Ec2InstanceState.TerminatingSpot;
 			}
-			
-			HttpResponseMessage asgRes = await _httpClient.GetAsync(new Uri(BaseUri + "/autoscaling/target-lifecycle-state"), cancellationToken);
-			if (asgRes.StatusCode == HttpStatusCode.OK)
-			{
-				string state = await asgRes.Content.ReadAsStringAsync(cancellationToken);
-				if (state == "Terminated")
-				{
-					return Ec2InstanceState.TerminatingAsg;
-				}
-			}
-			
-			return Ec2InstanceState.InService;
+
+			HttpResponseMessage asgRes = await GetMetadataAsync(ImdsAsgTargetStatePath, cancellationToken);
+			string state = await asgRes.Content.ReadAsStringAsync(cancellationToken);
+			return state.Equals("Terminated", StringComparison.OrdinalIgnoreCase)
+				? Ec2InstanceState.TerminatingAsg
+				: Ec2InstanceState.InService;
 		}
 		catch (Exception e)
 		{
 			// HTTP timeouts from the IMDS server can occur, in addition to unknown exceptions.
 			// Unclear why timeouts are seen in the first place from the metadata server.
 			// It should not be under load at all but it's possible an agent performing heavy work can affect this.
-			
-			_logger.LogWarning("Request to IMDS server failed. Reason={Reason}", e.Message);
+			_logger.LogWarning(e, "Request to IMDS server failed. Reason={Reason}", e.Message);
 			return Ec2InstanceState.Unknown;
 		}
-	}
-
-	private async Task<bool> IsSpotInstanceAsync(CancellationToken cancellationToken)
-	{
-		HttpResponseMessage res = await _httpClient.GetAsync(new Uri(BaseUri + "/instance-life-cycle"), cancellationToken);
-		if (res.StatusCode == HttpStatusCode.OK)
-		{
-			string state = await res.Content.ReadAsStringAsync(cancellationToken);
-			return state == "spot";
-		}
-
-		return false;
 	}
 
 	internal async Task MonitorInstanceLifecycleAsync(CancellationToken cancellationToken)
@@ -250,4 +265,3 @@ class AwsInstanceLifecycleService : BackgroundService
 		}
 	}
 }
-
