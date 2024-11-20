@@ -7278,7 +7278,7 @@ void UStaticMesh::ExecutePostLoadInternal(FStaticMeshPostLoadContext& Context)
 						FSupportedQualityLevelArray QualityLevels;
 						FString PlatformEntry = Pair.Key.ToString();
 
-						QualityLevels = QualityLevelProperty::PerPlatformOverrideMapping(PlatformEntry);
+						QualityLevels = QualityLevelProperty::PerPlatformOverrideMapping(PlatformEntry, this);
 
 						// we now have a range of quality levels supported on that platform or from that group
 						// note: 

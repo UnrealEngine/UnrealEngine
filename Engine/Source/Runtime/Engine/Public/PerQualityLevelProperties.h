@@ -16,7 +16,8 @@ FPerQualityLevelProperties.h: Property types that can be overridden on a quality
 #include "PerQualityLevelProperties.generated.h"
 
 #if WITH_EDITOR
-	typedef TSet<int32> FSupportedQualityLevelArray;
+class UObject;
+typedef TSet<int32> FSupportedQualityLevelArray;
 #endif
 
 
@@ -65,7 +66,7 @@ namespace QualityLevelProperty
 
 #if WITH_EDITOR
 	ENGINE_API TArray<FName> GetEnginePlatformsForPlatformOrGroupName(const FString& InPlatformName);
-	ENGINE_API FSupportedQualityLevelArray PerPlatformOverrideMapping(FString& InPlatformName);
+	ENGINE_API FSupportedQualityLevelArray PerPlatformOverrideMapping(FString& InPlatformName, UObject* RequestingAsset = nullptr);
 #endif
 };
 

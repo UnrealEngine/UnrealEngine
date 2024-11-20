@@ -97,7 +97,7 @@ namespace QualityLevelProperty
 		return EnginePlatforms;
 	}
 
-	FSupportedQualityLevelArray PerPlatformOverrideMapping(FString& InPlatformName)
+	FSupportedQualityLevelArray PerPlatformOverrideMapping(FString& InPlatformName, UObject* RequestingAsset)
 	{
 		FSupportedQualityLevelArray* CachedMappingQualitLevelInfo = nullptr;
 		{
@@ -151,14 +151,19 @@ namespace QualityLevelProperty
 				int32 Value = FNameToQualityLevel(FName(*MappingStr));
 				if (Value == INDEX_NONE)
 				{
-					UE_LOG(LogCore, Warning, TEXT("Bad QualityLevelMapping input value. Need to be either [low,medium,high,epic,cinematic]"));
+					UE_LOG(LogCore, Warning, TEXT("Bad QualityLevelMapping input value in %sEngine.ini. ")
+						TEXT("Needs to be one of [low,medium,high,epic,cinematic]."),
+						*EnginePlatformName.ToString());
 					continue;
-				}		
+				}
 				QualityLevels.Add(Value);
 			}
 			else
 			{
-				UE_LOG(LogCore, Warning, TEXT("Didnt found QualityLevelMapping in the %sEngine.ini. Need to define QualityLevelMapping under the [SystemSettings] section. All perplatform MinLOD will not be converted to PerQuality"), *EnginePlatformName.ToString());
+				UE_LOG(LogCore, Warning, TEXT("Didn't find QualityLevelMapping in %sEngine.ini, for platform %s that was requested by %s. ")
+					TEXT("Need to define QualityLevelMapping under the [SystemSettings] section. All perplatform MinLOD will not be converted to PerQuality."),
+					*EnginePlatformName.ToString(), *EnginePlatformName.ToString(),
+					(RequestingAsset ? *RequestingAsset->GetPathName() : TEXT("<Unknown>")));
 			}
 		}
 
