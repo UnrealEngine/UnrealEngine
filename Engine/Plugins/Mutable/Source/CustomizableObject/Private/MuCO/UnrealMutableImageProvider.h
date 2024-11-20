@@ -18,7 +18,7 @@ class UTexture2D;
 
 
 /** Implementation of a mutable core provider for image parameters that are application-specific. */
-class FUnrealMutableResourceProvider : public TSharedFromThis<FUnrealMutableResourceProvider>, public mu::FExternalResourceProvider, public FGCObject
+class FUnrealMutableResourceProvider : public mu::FExternalResourceProvider, public FGCObject
 {
 
 public:

@@ -3197,7 +3197,7 @@ namespace impl
 	}
 
 
-	void Task_Game_LockMeshCache(const TSharedRef<FUpdateContextPrivate>& Operation, UE::Tasks::FTask CacheRuntimeTexturesEvent)
+	void Task_Game_LockMeshCache(const TSharedRef<FUpdateContextPrivate>& Operation)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Game_LockMeshCache);
 
@@ -3220,7 +3220,7 @@ namespace impl
 			[Operation]()
 			{
 				Task_Mutable_GetMeshes(Operation);
-			}, { CacheRuntimeTexturesEvent });
+			});
 
 		SystemPrivate->AddGameThreadTask(
 			FMutableTask
@@ -3413,46 +3413,10 @@ namespace impl
 			CandidateInstancePrivateData->LiveUpdateModeInstanceID = 0;
 		}
 
-
 		Operation->Model = CustomizableObject->GetPrivate()->GetModel().ToSharedRef();
 
-		UE::Tasks::FTask CacheRuntimeTexturesEvent = UE::Tasks::MakeCompletedTask<void>();
-
 #if WITH_EDITOR
-		// Async load all Runtime Referenced Textures.
-		const TArray<TSoftObjectPtr<const UTexture>>& RuntimeReferencedTextures = CustomizableObject->GetPrivate()->GetModelResources().RuntimeReferencedTextures;
-		if (!RuntimeReferencedTextures.IsEmpty())
-		{
-			UE::Tasks::FTaskEvent Event = UE::Tasks::FTaskEvent(TEXT("Texture"));
-			CacheRuntimeTexturesEvent = Event;
-
-			TArray<FSoftObjectPath> Textures;
-			Textures.Reserve(RuntimeReferencedTextures.Num());
-			for (const TSoftObjectPtr<const UTexture>& Texture : RuntimeReferencedTextures)
-			{
-				Textures.Add(Texture.ToSoftObjectPath());
-			}
-		
-			SystemPrivateData->StreamableManager.RequestAsyncLoad(Textures, FStreamableDelegate::CreateLambda([Operation, Event]() mutable
-			{
-				UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
-				if (!System)
-				{
-					Event.Trigger();
-					return;
-				}
-				
-				UCustomizableObject* CustomizableObject = Operation->GetCapturedDescriptor().GetCustomizableObject();
-				if (!CustomizableObject)
-				{
-					Event.Trigger();
-					return;
-				}
-			
-				System->GetPrivate()->GetResourceProviderChecked()->CacheRuntimeReferencedImages(Operation->Model.ToSharedRef(), CustomizableObject->GetPrivate()->GetModelResources().RuntimeReferencedTextures);
-				Event.Trigger();
-			}));
-		}
+		SystemPrivateData->GetResourceProviderChecked()->CacheRuntimeReferencedImages(Operation->Model.ToSharedRef(), CustomizableObject->GetPrivate()->GetModelResources().RuntimeReferencedTextures);
 #endif
 		
 		// Task: Mutable Update and GetMesh
@@ -3532,9 +3496,9 @@ namespace impl
 				FMutableTask 
 				{
 					FMutableTaskDelegate::CreateLambda(
-					[Operation, CacheRuntimeTexturesEvent]()
+					[Operation]()
 					{
-						impl::Task_Game_LockMeshCache(Operation, CacheRuntimeTexturesEvent);
+						impl::Task_Game_LockMeshCache(Operation);
 					}),
 					{ Mutable_GetMeshTask }
 				});
@@ -3546,7 +3510,7 @@ namespace impl
 				[Operation]()
 				{
 					Task_Mutable_GetMeshes(Operation);
-				}, { CacheRuntimeTexturesEvent });
+				});
 
 			// Task: Lock cache
 			//-------------------------------------------------------------
