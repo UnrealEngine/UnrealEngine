@@ -563,10 +563,8 @@ public:
 	template<class ScopeLock>
 	FNameEntryHandle Create(FNameStringView Name, TOptional<FNameEntryId> ComparisonId, FNameEntryHeader Header)
 	{
-// Silence the TSAN warning as we don't care for prefetch if we fetch the old or new value
-#if !USING_THREAD_SANITISER
 		FPlatformMisc::Prefetch(Blocks[CurrentBlock]);
-#endif
+
 		FNameEntryHandle Handle = Allocate<ScopeLock>(FNameEntry::GetDataOffset() + Name.BytesWithoutTerminator());
 		FNameEntry& Entry = Resolve(Handle);
 
@@ -634,7 +632,7 @@ public:
 		return CurrentBlock + 1;
 	}
 
-	uint8** GetBlocksForDebugVisualizer() { return Blocks; }
+	uint8** GetBlocksForDebugVisualizer() { return (uint8**)Blocks; }
 
 	void DebugDump(TArray<const FNameEntry*>& Out) const
 	{
@@ -810,9 +808,9 @@ private:
 	}
 
 	mutable FRWLock Lock;
-	uint32 CurrentBlock = 0;
+	TSAN_ATOMIC(uint32) CurrentBlock = 0;
 	uint32 CurrentByteCursor = 0;
-	uint8* Blocks[FNameMaxBlocks] = {};
+	TSAN_ATOMIC(uint8*) Blocks[FNameMaxBlocks] = {};
 #if USE_FNAME_MMAP
 	TArray<uint8*> MmappedAddresses;
 	int32 MmapFile = -1;
