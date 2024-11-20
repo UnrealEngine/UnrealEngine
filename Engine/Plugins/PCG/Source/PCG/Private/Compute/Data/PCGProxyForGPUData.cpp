@@ -1,0 +1,90 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "Compute/Data/PCGProxyForGPUData.h"
+
+#include "PCGModule.h"
+
+void UPCGProxyForGPUData::Initialize(TSharedPtr<FPCGProxyForGPUDataCollection> InDataCollection, int InDataIndexInCollection)
+{
+	DataCollectionOnGPU = InDataCollection;
+	DataIndexInCollection = InDataIndexInCollection;
+}
+
+void UPCGProxyForGPUData::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const
+{
+	Super::AddToCrc(Ar, bFullDataCrc);
+
+	// This data does not have a bespoke CRC implementation so just use the unique object instance UID.
+	AddUIDToCrc(Ar);
+}
+
+EPCGDataType UPCGProxyForGPUData::GetUnderlyingDataType() const
+{
+	if (TSharedPtr<FPCGProxyForGPUDataCollection> DataCollectionGPU = GetGPUInfoValidated())
+	{
+		return DataCollectionGPU->GetDescription().DataDescs[DataIndexInCollection].Type;
+	}
+
+	return EPCGDataType::None;
+}
+
+TSharedPtr<const FPCGProxyForGPUDataCollection> UPCGProxyForGPUData::GetInputDataCollectionInfo() const
+{
+	return DataCollectionOnGPU;
+}
+
+int UPCGProxyForGPUData::GetElementCount() const
+{
+	if (TSharedPtr<FPCGProxyForGPUDataCollection> DataCollectionGPU = GetGPUInfoValidated())
+	{
+		return DataCollectionGPU->GetDescription().DataDescs[DataIndexInCollection].ElementCount;
+	}
+
+	return 0;
+}
+
+bool UPCGProxyForGPUData::GetDescription(FPCGDataDesc& OutDescription) const
+{
+	if (TSharedPtr<FPCGProxyForGPUDataCollection> DataCollectionGPU = GetGPUInfoValidated())
+	{
+		OutDescription = DataCollectionGPU->GetDescription().DataDescs[DataIndexInCollection];
+		return true;
+	}
+
+	return false;
+}
+
+UPCGProxyForGPUData::FReadbackResult UPCGProxyForGPUData::GetCPUData(FPCGContext* InContext) const
+{
+	TSharedPtr<FPCGProxyForGPUDataCollection> DataOnGPU = GetGPUInfoValidated();
+	if (!DataOnGPU)
+	{
+		UE_LOG(LogPCG, Error, TEXT("Data collection lost!"));
+
+		return FReadbackResult{ .bComplete = true, .Data = nullptr };
+	}
+
+	const UPCGData* ResultData = nullptr;
+	if (!DataOnGPU->GetCPUData(InContext, DataIndexInCollection, ResultData))
+	{
+		return FReadbackResult{ .bComplete = false, .Data = nullptr };
+	}
+
+	return FReadbackResult{ .bComplete = true, .Data = ResultData };
+}
+
+TSharedPtr<FPCGProxyForGPUDataCollection> UPCGProxyForGPUData::GetGPUInfoValidated() const
+{
+	if (!DataCollectionOnGPU)
+	{
+		ensureMsgf(false, TEXT("Data %s: GPU data collection lost"), *GetName());
+		return nullptr;
+	}
+	else if (!DataCollectionOnGPU->GetDescription().DataDescs.IsValidIndex(DataIndexInCollection))
+	{
+		ensureMsgf(false, TEXT("Data %s: DataIndexInCollection (%d) was out of range [0, %d)."), *GetName(), DataIndexInCollection, DataCollectionOnGPU->GetDescription().DataDescs.Num());
+		return nullptr;
+	}
+
+	return DataCollectionOnGPU;
+}

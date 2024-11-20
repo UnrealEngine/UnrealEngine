@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "PCGComputeCommon.h"
+#include "Compute/PCGComputeCommon.h"
 
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGParamData.h"
 #include "PCGSubsystem.h"
+#include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/PCGPinPropertiesGPU.h"
 #include "Data/PCGPointData.h"
 
@@ -31,6 +32,10 @@ namespace PCGComputeHelpers
 			{
 				return Metadata->GetItemCountForChild();
 			}
+		}
+		else if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(InData))
+		{
+			return Proxy->GetElementCount();
 		}
 
 		return 0;
@@ -321,5 +326,18 @@ namespace PCGComputeHelpers
 		}
 
 		return bBufferTooLarge;
+	}
+
+	bool ComputeDataDescription(const UPCGData* InData, const UPCGDataBinding* InBinding, FPCGDataDesc& OutDescription)
+	{
+		if (const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(InData))
+		{
+			return Proxy->GetDescription(OutDescription);
+		}
+		else
+		{
+			OutDescription = FPCGDataDesc(InData, InBinding);
+			return true;
+		}
 	}
 }

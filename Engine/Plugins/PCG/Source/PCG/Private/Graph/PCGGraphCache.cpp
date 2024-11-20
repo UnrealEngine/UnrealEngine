@@ -111,6 +111,12 @@ void FPCGGraphCache::StoreInCache(const FPCGStoreInCacheParams& Params, const FP
 		return;
 	}
 
+	// Proxies should never go into the graph cache. These can hold onto large chunks of video memory.
+	for (const FPCGTaggedData& Data : InOutput.TaggedData)
+	{
+		ensure(!Data.Data || Data.Data->IsCacheable());
+	}
+
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FPCGGraphCache::StoreInCache);
 		UE::TScopeLock ScopedLock(CacheLock);

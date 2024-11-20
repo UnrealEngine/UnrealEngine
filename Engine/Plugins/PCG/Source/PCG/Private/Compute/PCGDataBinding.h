@@ -9,6 +9,7 @@
 
 class UPCGComponent;
 class UPCGComputeGraph;
+class UPCGProxyForGPUData;
 
 USTRUCT()
 struct FPCGSpawnerPrimitives
@@ -43,6 +44,13 @@ struct FPCGSpawnerPrimitives
 	uint32 NumInstancesAllPrimitives = 0;
 };
 
+struct FPCGDataToDebug
+{
+	TStrongObjectPtr<const UPCGProxyForGPUData> Proxy;
+	TWeakObjectPtr<const UPCGSettings> ProducerSettings;
+	FName PinLabel;
+};
+
 UCLASS(Transient, Category = PCG)
 class UPCGDataBinding : public UObject
 {
@@ -59,6 +67,8 @@ public:
 
 	/** If the output pin is a connected upstream pin of the compute graph (on a CPU node or a GPU node from a different compute graph), returns a description of this data. */
 	bool ComputeCPUOutputPinDataDesc(const UPCGPin* OutputPin, FPCGDataCollectionDesc& OutDesc) const;
+
+	void ReceiveDataFromGPU_GameThread(const UPCGProxyForGPUData* InData, const UPCGSettings* InProducerSettings, EPCGExportMode InExportMode, FName InPinLabel, FName InPinLabelAlias);
 
 private:
 	void InitializeInputData(const FPCGDataCollection& InComputeGraphElementInputData);
@@ -97,6 +107,9 @@ public:
 
 	UPROPERTY()
 	TMap<TObjectPtr<const UPCGSettings>, FPCGSpawnerPrimitives> MeshSpawnersToPrimitives;
+
+	TArray<FPCGDataToDebug> DataToDebug;
+	TArray<FPCGDataToDebug> DataToInspect;
 
 protected:
 	/** All attributes present in graph at execution time. Coherent across all graph branches. Seeded using statically known created attributes at compile time, then

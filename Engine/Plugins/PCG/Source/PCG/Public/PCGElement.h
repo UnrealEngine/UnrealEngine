@@ -149,6 +149,7 @@ protected:
 	/** This function will be called once and once only, at the beginning of an execution */
 	void PreExecute(FPCGContext* Context) const;
 	/** The prepare data phase is one where it is more likely to be able to multithread */
+	bool PrepareData(FPCGContext* Context) const;
 	virtual bool PrepareDataInternal(FPCGContext* Context) const;
 	/** Core execution method for the given element. Will be called until it returns true. */
 	virtual bool ExecuteInternal(FPCGContext* Context) const = 0;
@@ -178,6 +179,9 @@ protected:
 
 	/** Let each element optionally act as a concrete factory for its own context */
 	virtual FPCGContext* CreateContext();
+
+	/** Returns true if node supports data objects that are only resident on GPU (not CPU). */
+	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const { return false; }
 
 #if WITH_EDITOR
 	virtual bool ShouldLog() const { return true; }

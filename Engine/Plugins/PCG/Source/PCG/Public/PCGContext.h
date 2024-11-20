@@ -75,6 +75,9 @@ struct PCG_API FPCGContext
 	FPCGDataCollection OutputData;
 	TWeakObjectPtr<UPCGComponent> SourceComponent = nullptr;
 
+	/** Used to track when data transformations (such as CPU readback) occurred on the input data collection as part of the element prepare data. */
+	bool bInputDataModified = false;
+
 	FPCGAsyncState AsyncState;
 	FPCGCrc DependenciesCrc;
 

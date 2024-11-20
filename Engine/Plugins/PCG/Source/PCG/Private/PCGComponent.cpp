@@ -623,6 +623,13 @@ void UPCGComponent::PostProcessGraph(const FBox& InNewBounds, bool bInGenerated,
 			{
 				if (ensure(TaggedData.Data))
 				{
+					// Proxies should never get cached on the component output. These can hold onto large chunks of video memory and are not
+					// directly serializable.
+					for (const FPCGTaggedData& Data : Context->InputData.TaggedData)
+					{
+						ensure(!Data.Data || Data.Data->CanBeSerialized());
+					}
+
 					// Visit the generated data; if the outer is the transient package or this component for all data, then
 					// we don't need to duplicate the data and can change the outer & flatten the data without any additional copies.
 					// Caveat: since that data could be in the cache currently, we shouldn't reouter it to a component that's not in the persistent level, otherwise when the

@@ -1,0 +1,61 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "PCGData.h"
+
+#include "Compute/PCGDataForGPU.h"
+
+#include "PCGProxyForGPUData.generated.h"
+
+struct FPCGContext;
+
+/** A proxy for data residing on the GPU with functionality to read the data back to the CPU. */
+UCLASS(ClassGroup = (Procedural), DisplayName = "GPU Proxy")
+class PCG_API UPCGProxyForGPUData : public UPCGData
+{
+	GENERATED_BODY()
+
+public:
+	void Initialize(TSharedPtr<FPCGProxyForGPUDataCollection> InDataCollection, int InDataIndexInCollection);
+
+	//~Begin UPCGData interface
+	virtual EPCGDataType GetDataType() const override { return EPCGDataType::ProxyForGPU; }
+	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
+	virtual bool CanBeSerialized() const override { return false; }
+	virtual bool IsCacheable() const override { return false; }
+	virtual EPCGDataType GetUnderlyingDataType() const override;
+	//~End UPCGData interface
+
+	/** Returns the GPU info. Returns null if the buffer has been discarded. */
+	TSharedPtr<const FPCGProxyForGPUDataCollection> GetInputDataCollectionInfo() const;
+
+	int GetDataIndexInCollection() const { return DataIndexInCollection; }
+
+	struct FReadbackResult
+	{
+		/** Set false until read back has been performed. */
+		bool bComplete = false;
+
+		/** The data created from readback, null if read back failed. */
+		const UPCGData* Data = nullptr;
+	};
+
+	/** Populates a CPU data object representing the GPU data, performing a readback from GPU->CPU if required. */
+	FReadbackResult GetCPUData(FPCGContext* InContext) const;
+
+	/** Returns the element count for this data. Does not trigger a GPU->CPU readback. */
+	int GetElementCount() const;
+
+	/** Returns a description of this data. Does not trigger a GPU->CPU readback. */
+	bool GetDescription(FPCGDataDesc& OutDescription) const;
+
+protected:
+	TSharedPtr<FPCGProxyForGPUDataCollection> GetGPUInfoValidated() const;
+
+protected:
+	UPROPERTY()
+	int32 DataIndexInCollection = INDEX_NONE;
+
+	TSharedPtr<FPCGProxyForGPUDataCollection> DataCollectionOnGPU;
+};

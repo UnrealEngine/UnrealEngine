@@ -94,6 +94,9 @@ enum class EPCGDataType : uint32
 	/** Combinations of concrete data and/or boolean operations. */
 	Spatial = Composite | Concrete,
 
+	/** Proxy for data that was created on the GPU and not necessarily read back to CPU. */
+	ProxyForGPU = 1 << 26 UMETA(Hidden),
+
 	Param = 1 << 27 UMETA(DisplayName = "Attribute Set"),
 
 	// Combination of Param and Point, necessary for named-based serialization of enums.

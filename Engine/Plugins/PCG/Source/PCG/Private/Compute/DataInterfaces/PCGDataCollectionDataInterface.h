@@ -5,28 +5,14 @@
 #include "Compute/PCGDataForGPU.h"
 #include "Compute/DataInterfaces/PCGComputeDataInterface.h"
 
+#include "RenderGraphResources.h"
 #include "ComputeFramework/ComputeDataProvider.h"
 
 #include "PCGDataCollectionDataInterface.generated.h"
 
 struct FPCGComputeGraphContext;
 class FPCGDataCollectionDataInterfaceParameters;
-class FRDGBuffer;
-class FRDGBufferSRV;
 class UPCGDataBinding;
-
-UENUM(meta = (Bitflags))
-enum class EPCGReadbackMode : uint8
-{
-	None = 0,
-	/** Read back and store in compute graph output data collection. */
-	GraphOutput = 1 << 1,
-	/** Read back and store inspection data. */
-	Inspection = 1 << 2,
-	/** Read back and execute debug visualization. */
-	DebugVisualization = 1 << 3,
-};
-ENUM_CLASS_FLAGS(EPCGReadbackMode);
 
 /** Compute Framework Data Interface for reading PCG data. */
 UCLASS(ClassGroup = (Procedural))
@@ -52,24 +38,23 @@ public:
 
 	void SetProducerSettings(const UPCGSettings* InProducerSettings) { ProducerSettings = InProducerSettings; }
 
-	bool GetRequiresReadback() const override;
-	void SetRequiresReadback(bool bInRequiresReadback) { bRequiresReadback = bInRequiresReadback; }
+	void SetRequiresExport(bool bInRequiresExport) { bRequiresExport = bInRequiresExport; }
 
 protected:
 	/** Settings of node that produces this data, normally the upstream node. */
 	UPROPERTY()
 	TObjectPtr<const UPCGSettings> ProducerSettings;
 
-	/** Whether this data should be copied from GPU to CPU. */
+	/** Whether this data is passed to downstream tasks outside of this compute graph. */
 	UPROPERTY()
-	bool bRequiresReadback = false;
+	bool bRequiresExport = false;
 
 	static TCHAR const* TemplateFilePath;
 };
 
 /** Compute Framework Data Provider for reading a PCG Data Collection. */
 UCLASS()
-class UPCGDataCollectionDataProvider : public UComputeDataProvider
+class UPCGDataCollectionDataProvider : public UPCGComputeDataProvider
 {
 	GENERATED_BODY()
 
@@ -78,13 +63,11 @@ public:
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
 
-	bool RequiresReadback() const { return ReadbackMode != EPCGReadbackMode::None; }
+	/** Returns true if the generated buffer should be exported to a persistent buffer to be passed to downstream nodes. */
+	bool IsExportRequired() const { return ExportMode != EPCGExportMode::NoExport; }
 
-	/** Processed read back data. Should be called after readback complete. Called from game thread. Returns true if data processed successfully. */
-	bool ProcessReadBackData(FPCGComputeGraphContext* InContext);
-
-	DECLARE_EVENT(UPCGDataProviderDataCollectionReadback, FOnReadbackComplete);
-	FOnReadbackComplete& OnReadbackComplete_RenderThread() { return OnReadbackComplete; }
+	DECLARE_EVENT(UPCGDataCollectionDataProvider, FOnDataExported);
+	FOnDataExported& OnDataExported_GameThread() { return OnDataExported; }
 
 public:
 	/** Settings of node that produces this data, normally the upstream node. */
@@ -92,43 +75,41 @@ public:
 	TObjectPtr<const UPCGSettings> ProducerSettings;
 
 	TWeakObjectPtr<UPCGDataBinding> Binding;
+
 	FPCGDataCollectionDesc PinDesc;
 
-	EPCGReadbackMode ReadbackMode = EPCGReadbackMode::None;
+	UPROPERTY()
+	EPCGExportMode ExportMode = EPCGExportMode::NoExport;
 
+	UPROPERTY()
 	FName OutputPinLabel;
+
+	UPROPERTY()
 	FName OutputPinLabelAlias;
 
-protected:
-	std::atomic<bool> bReadbackComplete = false;
-	TArray<uint8> RawReadbackData;
-
-	FOnReadbackComplete OnReadbackComplete;
+private:
+	FOnDataExported OnDataExported;
 };
 
 class FPCGDataCollectionDataProviderProxy : public FComputeDataProviderRenderProxy
 {
 public:
-	FPCGDataCollectionDataProviderProxy(const FPCGDataCollectionDesc& InPinDesc, EPCGReadbackMode InReadbackMode);
+	FPCGDataCollectionDataProviderProxy(TWeakObjectPtr<UPCGDataCollectionDataProvider> InDataProvider, const FPCGDataCollectionDesc& InPinDesc, EPCGExportMode InExportMode, FName InOutputPinLabel, FName InOutputPinLabelAlias);
 
 	//~ Begin FComputeDataProviderRenderProxy Interface
 	bool IsValid(FValidationData const& InValidationData) const override;
 	void GatherDispatchData(FDispatchData const& InDispatchData) override;
 	void AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData) override;
-	void GetReadbackData(TArray<FReadbackData>& OutReadbackData) const override;
 	//~ End FComputeDataProviderRenderProxy Interface
 
 #if WITH_EDITOR
 	void SetBufferName(const FString& InBufferName);
 #endif
 
-public:
-	FReadbackCallback AsyncReadbackCallback_RenderThread;
-
 protected:
 	uint32 SizeBytes = 0;
 
-	EPCGReadbackMode ReadbackMode = EPCGReadbackMode::None;
+	EPCGExportMode ExportMode = EPCGExportMode::NoExport;
 
 	using FParameters = FPCGDataCollectionDataInterfaceParameters;
 
@@ -136,6 +117,12 @@ protected:
 
 	FRDGBufferRef Buffer = nullptr;
 	FRDGBufferUAVRef BufferUAV = nullptr;
+
+	// Weak pointer useful for passing back buffer handles. Do not access this directly from the render thread.
+	TWeakObjectPtr<UPCGDataCollectionDataProvider> DataProviderWeakPtr;
+
+	FName OutputPinLabel;
+	FName OutputPinLabelAlias;
 
 #if WITH_EDITOR
 	FString BufferName;

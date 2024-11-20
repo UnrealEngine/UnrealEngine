@@ -603,7 +603,7 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 
 	// Create data interfaces which allow kernels to read or write data. Each data interface is associated with a node output pin.
 	// For CPU->GPU edges, an upload data interface is created. For GPU->CPU edges, a readback data interface is created.
-	auto CreateDataInterface = [&InOutContext, &InCollapsedTasks, &InCompiledTasks, InOutComputeGraph](FPCGTaskId InTaskId, bool bRequiresReadback, const FPCGPinProperties& InOutputPinProperties) -> UPCGComputeDataInterface*
+	auto CreateDataInterface = [&InOutContext, &InCollapsedTasks, &InCompiledTasks, InOutComputeGraph](FPCGTaskId InTaskId, bool bRequiresExport, const FPCGPinProperties& InOutputPinProperties) -> UPCGComputeDataInterface*
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(CreateDataInterface);
 
@@ -641,7 +641,7 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 
 			check(DataInterfacePCGData);
 			DataInterfacePCGData->SetProducerSettings(InCompiledTasks[InTaskId].Node ? InCompiledTasks[InTaskId].Node->GetSettings() : nullptr);
-			DataInterfacePCGData->SetRequiresReadback(bRequiresReadback);
+			DataInterfacePCGData->SetRequiresExport(bRequiresExport);
 
 			DataInterface = DataInterfacePCGData;
 			break;
@@ -709,8 +709,8 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 					continue;
 				}
 
-				// Request readback if any downstream task is outside of this compute graph.
-				bool bRequiresReadback = false;
+				// Request buffer export from compute graph if any downstream task is outside of this compute graph.
+				bool bRequiresExport = false;
 				if (const TArray<FPCGTaskId>* Successors = InTaskSuccessors.Find(TaskId))
 				{
 					for (FPCGTaskId Successor : *Successors)
@@ -719,14 +719,14 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 						{
 							if (Input.TaskId == TaskId && Input.UpstreamPin && !InCollapsedTasks.Contains(Successor))
 							{
-								bRequiresReadback = true;
+								bRequiresExport = true;
 								break;
 							}
 						}
 					}
 				}
 
-				if (UPCGComputeDataInterface* OutputDI = CreateDataInterface(TaskId, bRequiresReadback, OutputPinProperties))
+				if (UPCGComputeDataInterface* OutputDI = CreateDataInterface(TaskId, bRequiresExport, OutputPinProperties))
 				{
 					// Get the compute graph virtual pin corresponding to this pin, if one was created.
 					const FName* VirtualPinLabel = InOriginalToVirtualPin.Find({ TaskId, OutputPinProperties.Label, /*bIsInputPin*/false });
@@ -789,7 +789,7 @@ void FPCGGraphCompilerGPU::CreateDataInterfaces(
 			{
 				OutputDI = *FoundOutputDI;
 			}
-			else if (UPCGComputeDataInterface* NewOutputDI = CreateDataInterface(Input.TaskId, /*bRequiresReadback=*/false, *Input.UpstreamPin))
+			else if (UPCGComputeDataInterface* NewOutputDI = CreateDataInterface(Input.TaskId, /*bRequiresExport=*/false, *Input.UpstreamPin))
 			{
 				OutputDI = NewOutputDI;
 

@@ -6,8 +6,13 @@
 #include "PCGData.h"
 #include "Compute/PCGComputeCommon.h"
 
+#include "RHIGPUReadback.h"
+#include "Misc/SpinLock.h"
+
 #include "PCGDataForGPU.generated.h"
 
+class FRDGPooledBuffer;
+class FReferenceCollector;
 class UPCGDataBinding;
 class UPCGMetadata;
 class UPCGPin;
@@ -132,6 +137,8 @@ private:
 /** Data description for a single data object (UPCGData). */
 struct FPCGDataDesc
 {
+public:
+	FPCGDataDesc() = default;
 	FPCGDataDesc(EPCGDataType InType, int32 InElementCount);
 	FPCGDataDesc(const UPCGData* InData, const UPCGDataBinding* InBinding);
 
@@ -141,6 +148,7 @@ struct FPCGDataDesc
 
 	bool ContainsAttribute(FName InAttributeName) const;
 
+public:
 	EPCGDataType Type = EPCGDataType::Point;
 	TArray<FPCGKernelAttributeDesc> AttributeDescs;
 	int32 ElementCount = 0;
@@ -192,6 +200,46 @@ struct FPCGDataCollectionDesc
 
 	/** Description of each data in this data collection. */
 	TArray<FPCGDataDesc> DataDescs;
+};
+
+/** A proxy for a data collection residing in a GPU buffer along with functionality to retrieve the data on the CPU. Holds onto GPU memory. */
+struct FPCGProxyForGPUDataCollection : public TSharedFromThis<FPCGProxyForGPUDataCollection>
+{
+public:
+	FPCGProxyForGPUDataCollection(TRefCountPtr<FRDGPooledBuffer> InBuffer, uint32 InBufferSizeBytes, const FPCGDataCollectionDesc& InDescription, const TArray<FString>& InStringTable);
+
+	/** Populates a CPU data object representing the GPU data for the given index, performing a readback from GPU->CPU if required. */
+	bool GetCPUData(FPCGContext* InContext, int32 InDataIndex, const UPCGData*& OutData);
+
+	void AddReferences(FReferenceCollector& Collector);
+
+	const TRefCountPtr<FRDGPooledBuffer>& GetBuffer() const { return Buffer; }
+
+	const FPCGDataCollectionDesc& GetDescription() const { return Description; }
+
+protected:
+	/** Persistent GPU buffer that can be read back. Buffer will be freed when this ref count is 0. */
+	TRefCountPtr<FRDGPooledBuffer> Buffer;
+
+	uint32 BufferSizeBytes = 0;
+
+	FPCGDataCollectionDesc Description;
+
+	/** Used to comprehend string IDs in buffer. */
+	TArray<FString> StringTable;
+
+	/** Read back data. Populated once upon first readback request. */
+	FPCGDataCollection ReadbackData;
+
+	TSharedPtr<FRHIGPUBufferReadback> ReadbackRequest;
+
+	TArray<uint8> RawReadbackData;
+
+	std::atomic<bool> bReadbackDataProcessed = false;
+
+	bool bReadbackDataArrived = false;
+
+	UE::FSpinLock ReadbackLock;
 };
 
 namespace PCGDataForGPUHelpers

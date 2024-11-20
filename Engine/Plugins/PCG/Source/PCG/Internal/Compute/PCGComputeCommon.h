@@ -4,11 +4,14 @@
 
 #include "PCGCommon.h"
 
+#include "PCGComputeCommon.generated.h"
+
 class UPCGData;
 class UPCGDataBinding;
 class UPCGSettings;
 struct FPCGContext;
 struct FPCGDataCollectionDesc;
+struct FPCGDataDesc;
 struct FPCGPinPropertiesGPU;
 
 #define PCG_KERNEL_LOGGING_ENABLED (!(UE_BUILD_SHIPPING || UE_BUILD_TEST) || USE_LOGGING_IN_SHIPPING)
@@ -20,6 +23,21 @@ struct FPCGPinPropertiesGPU;
 #define PCG_KERNEL_VALIDATION_WARN(Context, Settings, bQuiet, ValidationMessage) // Log removed
 #define PCG_KERNEL_VALIDATION_ERR(Context, Settings, bQuiet, ValidationMessage) // Log removed
 #endif
+
+/** Modes for exporting the buffer from transient to persistent for downstream consumption. */
+UENUM(meta = (Bitflags))
+enum class EPCGExportMode : uint8
+{
+	/** Buffer is transient and freed after usage. */
+	NoExport = 0,
+	/** Buffer will be exported and a proxy will be output from the compute graph and passed to downstream nodes. */
+	ComputeGraphOutput = 1 << 0,
+	/** Producer node is being inspected, read back data and store in inspection data. */
+	Inspection = 1 << 1,
+	/** Producer node is being debugged, read back data and execute debug visualization. */
+	DebugVisualization = 1 << 2,
+};
+ENUM_CLASS_FLAGS(EPCGExportMode);
 
 namespace PCGComputeConstants
 {
@@ -47,13 +65,13 @@ namespace PCGComputeConstants
 	constexpr int POINT_STEEPNESS_ATTRIBUTE_ID = 8;
 
 	/** PCG data types supported in GPU node inputs. */
-	constexpr EPCGDataType AllowedInputTypes = EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::Landscape | EPCGDataType::BaseTexture;
+	constexpr EPCGDataType AllowedInputTypes = EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::Landscape | EPCGDataType::BaseTexture | EPCGDataType::ProxyForGPU;
 
 	/** PCG data types supported in GPU node outputs. */
-	constexpr EPCGDataType AllowedOutputTypes = EPCGDataType::Point | EPCGDataType::Param;
+	constexpr EPCGDataType AllowedOutputTypes = EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::ProxyForGPU;
 
 	/** PCG data types supported in GPU data collections. */
-	constexpr EPCGDataType AllowedDataCollectionTypes = EPCGDataType::Point | EPCGDataType::Param;
+	constexpr EPCGDataType AllowedDataCollectionTypes = EPCGDataType::Point | EPCGDataType::Param | EPCGDataType::ProxyForGPU;
 
 	constexpr uint32 KernelExecutedFlag = 1 << 31;
 
@@ -93,4 +111,6 @@ namespace PCGComputeHelpers
 
 	/** Returns true if the given buffer size is dangerously large. Optionally emits error log. */
 	bool IsBufferSizeTooLarge(uint64 InBufferSizeBytes, bool bInLogError = true);
+
+	bool ComputeDataDescription(const UPCGData* InData, const UPCGDataBinding* InBinding, FPCGDataDesc& OutDescription);
 }

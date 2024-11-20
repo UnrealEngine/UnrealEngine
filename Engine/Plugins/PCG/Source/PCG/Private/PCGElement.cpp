@@ -6,8 +6,10 @@
 #include "PCGContext.h"
 #include "PCGGraph.h"
 #include "PCGSubsystem.h"
+#include "Compute/Data/PCGProxyForGPUData.h"
 #include "Data/PCGPointData.h"
 #include "Graph/PCGGraphCache.h"
+#include "Helpers/PCGHelpers.h"
 
 #if WITH_EDITOR
 #include "PCGDataVisualization.h"
@@ -172,7 +174,7 @@ bool IPCGElement::Execute(FPCGContext* Context) const
 				TRACE_CPUPROFILER_EVENT_SCOPE(EPCGExecutionPhase::PrepareData);
 				PCG_ELEMENT_EXECUTION_BREAKPOINT();
 
-				if (PrepareDataInternal(Context))
+				if (PrepareData(Context))
 				{
 					Context->CurrentPhase = EPCGExecutionPhase::Execute;
 				}
@@ -356,6 +358,59 @@ void IPCGElement::PreExecutePrimaryLoopElement(FPCGContext* Context, const UPCGS
 	// 
 }
 
+bool IPCGElement::PrepareData(FPCGContext* Context) const
+{
+	if (!SupportsGPUResidentData(Context))
+	{
+		bool bHasPendingReadbacks = false;
+
+		// If there are any proxies in the input data, request readback to CPU.
+		for (FPCGTaggedData& Data : Context->InputData.TaggedData)
+		{
+			if (const UPCGProxyForGPUData* DataWithGPUSupport = Cast<UPCGProxyForGPUData>(Data.Data))
+			{
+				// Poll until readback is done.
+				UPCGProxyForGPUData::FReadbackResult Result = DataWithGPUSupport->GetCPUData(Context);
+
+				if (Result.bComplete)
+				{
+					// Readback done, replace the proxy with the result data.
+					ensure(Result.Data);
+					Data.Data = Result.Data;
+
+					// Will update referenced data objects.
+					Context->bInputDataModified = true;
+				}
+				else
+				{
+					bHasPendingReadbacks = true;
+				}
+			}
+		}
+
+		if (bHasPendingReadbacks)
+		{
+			Context->bIsPaused = true;
+
+			// Not ready to execute and unlikely to be in the very short term, sleep until next frame.
+			PCGHelpers::ExecuteOnGameThread(UE_SOURCE_LOCATION, [ContextHandle = Context->GetOrCreateHandle()]()
+			{
+				if (TSharedPtr<FPCGContextHandle> SharedHandle = ContextHandle.Pin())
+				{
+					if (FPCGContext* ContextPtr = SharedHandle->GetContext())
+					{
+						ContextPtr->bIsPaused = false;
+					}
+				}
+			});
+
+			return false;
+		}
+	}
+
+	return PrepareDataInternal(Context);
+}
+
 bool IPCGElement::PrepareDataInternal(FPCGContext* Context) const
 {
 	return true;
@@ -403,11 +458,26 @@ void IPCGElement::PostExecute(FPCGContext* Context) const
 	// TODO - The dependencies CRC here should always be valid except in the indirection case, which we should normalize to allow caching (tested here, otherwise it can ensure in the graph cache)
 	if (!Context->OutputData.bCancelExecution && !bHasErrorsOrWarnings && Context->DependenciesCrc.IsValid() && IsCacheableInstance(Settings))
 	{
-		UPCGSubsystem* Subsystem = Context->SourceComponent.Get() ? Context->SourceComponent->GetSubsystem() : nullptr;
-		if (Subsystem)
+		bool bCacheable = true;
+
+		// GPU proxies are never cached. Caching them would hold on to precious graphics memory.
+		for (const FPCGTaggedData& TaggedData : Context->OutputData.TaggedData)
 		{
-			FPCGStoreInCacheParams Params = { .Element = this, .Crc = Context->DependenciesCrc };
-			Subsystem->GetCache()->StoreInCache(Params, Context->OutputData);
+			if (TaggedData.Data && !TaggedData.Data->IsCacheable())
+			{
+				bCacheable = false;
+				break;
+			}
+		}
+
+		if (bCacheable)
+		{
+			UPCGSubsystem* Subsystem = Context->SourceComponent.Get() ? Context->SourceComponent->GetSubsystem() : nullptr;
+			if (Subsystem)
+			{
+				FPCGStoreInCacheParams Params = { .Element = this, .Crc = Context->DependenciesCrc };
+				Subsystem->GetCache()->StoreInCache(Params, Context->OutputData);
+			}
 		}
 	}
 
@@ -791,12 +861,13 @@ void IPCGElement::CleanupAndValidateOutput(FPCGContext* Context) const
 					const UPCGPin* OutputPin = Context->Node ? Context->Node->GetOutputPin(OutputPinProperties[MatchIndex].Label) : nullptr;
 					const EPCGDataType PinTypes = OutputPin ? OutputPin->GetCurrentTypes() : OutputPinProperties[MatchIndex].AllowedTypes;
 
-					const bool bTypesOverlap = !!(PinTypes & TaggedData.Data->GetDataType());
-					const bool bTypeIsSubset = !(~PinTypes & TaggedData.Data->GetDataType());
+					EPCGDataType DataType = TaggedData.Data->GetUnderlyingDataType();
+					const bool bTypesOverlap = !!(PinTypes & DataType);
+					const bool bTypeIsSubset = !(~PinTypes & DataType);
 					// TODO: Temporary fix for Settings directly from InputData (ie. from elements with code and not PCG nodes)
-					if ((!bTypesOverlap || !bTypeIsSubset) && TaggedData.Data->GetDataType() != EPCGDataType::Settings)
+					if ((!bTypesOverlap || !bTypeIsSubset) && DataType != EPCGDataType::Settings)
 					{
-						PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("OutputIncompatibleType", "Output data generated for pin '{0}' does not have a compatible type: '{1}'. Consider using more specific/narrower input pin types, or more general/wider output pin types."), FText::FromName(TaggedData.Pin), FText::FromString(UEnum::GetValueAsString(TaggedData.Data->GetDataType()))));
+						PCGE_LOG(Warning, GraphAndLog, FText::Format(LOCTEXT("OutputIncompatibleType", "Output data generated for pin '{0}' does not have a compatible type: '{1}'. Consider using more specific/narrower input pin types, or more general/wider output pin types."), FText::FromName(TaggedData.Pin), FText::FromString(UEnum::GetValueAsString(DataType))));
 					}
 				}
 

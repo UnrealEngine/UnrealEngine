@@ -40,6 +40,15 @@ public:
 	/** Executes a lambda over all connected data objects. */
 	virtual void VisitDataNetwork(TFunctionRef<void(const UPCGData*)> Action) const;
 
+	/** Whether this data can be serialized. */
+	virtual bool CanBeSerialized() const { return true; }
+
+	/** Whether the data can be placed in the graph cache. */
+	virtual bool IsCacheable() const { return true; }
+
+	/** If this data is a proxy, returns the underlying data type, otherwise returns this data type. */
+	virtual EPCGDataType GetUnderlyingDataType() const { return GetDataType(); }
+
 	/** Unique ID for this object instance. */
 	UPROPERTY(Transient)
 	uint64 UID = 0;
@@ -71,7 +80,7 @@ protected:
 	/** Computes Crc for this and any connected data. */
 	virtual FPCGCrc ComputeCrc(bool bFullDataCrc) const;
 
-	/** Adds this data to Crc. Fallback implementation writes object instance UID. */
+	/** Adds this data to Crc. Derived classes should override this and add all required data to CRC, or fall back to adding the unique object instance UID. */
 	virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const;
 
 	/** Whether the data distinguishes between regular crc and full crc */

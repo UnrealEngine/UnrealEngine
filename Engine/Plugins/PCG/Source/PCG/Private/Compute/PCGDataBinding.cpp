@@ -7,6 +7,7 @@
 #include "PCGSettings.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGComputeGraph.h"
+#include "Compute/Data/PCGProxyForGPUData.h"
 #include "Data/PCGPointData.h"
 #include "Metadata/PCGMetadata.h"
 
@@ -51,6 +52,37 @@ bool UPCGDataBinding::ComputeCPUOutputPinDataDesc(const UPCGPin* OutputPin, FPCG
 	OutDesc = FPCGDataCollectionDesc::BuildFromInputDataCollectionAndInputPinLabel(InputDataCollection, *FoundPinAlias, this);
 
 	return true;
+}
+
+void UPCGDataBinding::ReceiveDataFromGPU_GameThread(
+	const UPCGProxyForGPUData* InData,
+	const UPCGSettings* InProducerSettings,
+	EPCGExportMode InExportMode,
+	FName InPinLabel,
+	FName InPinLabelAlias)
+{
+	check(IsInGameThread());
+
+	if (!!(InExportMode & EPCGExportMode::ComputeGraphOutput))
+	{
+		FPCGTaggedData& TaggedData = OutputDataCollection.TaggedData.Emplace_GetRef();
+		TaggedData.Pin = InPinLabelAlias;
+		TaggedData.Data = InData;
+	}
+
+	if (!!(InExportMode & EPCGExportMode::DebugVisualization))
+	{
+		TStrongObjectPtr<const UPCGProxyForGPUData> Proxy;
+		Proxy.Reset(InData);
+		DataToDebug.Add(FPCGDataToDebug{ .Proxy = Proxy, .ProducerSettings = InProducerSettings, .PinLabel = InPinLabel });
+	}
+
+	if (!!(InExportMode & EPCGExportMode::Inspection))
+	{
+		TStrongObjectPtr<const UPCGProxyForGPUData> Proxy;
+		Proxy.Reset(InData);
+		DataToInspect.Add(FPCGDataToDebug{ .Proxy = Proxy, .ProducerSettings = InProducerSettings, .PinLabel = InPinLabel });
+	}
 }
 
 void UPCGDataBinding::InitializeInputData(const FPCGDataCollection& InComputeGraphElementInputData)

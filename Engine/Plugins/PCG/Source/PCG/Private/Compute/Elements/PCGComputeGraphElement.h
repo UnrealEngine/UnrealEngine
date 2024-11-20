@@ -28,21 +28,21 @@ public:
 	/** Data providers created from data interfaces and data bindings. */
 	FComputeGraphInstance ComputeGraphInstance;
 
-	/** Keep track of data providers that perform async operations and require multiple frames to complete. */
-	TSet<UComputeDataProvider*> ProvidersRunningAsyncOperations;
-	mutable FRWLock ProvidersRunningAsyncOperationsLock;
-
 	/** Graph enqueued (scheduled for execution by GPU). */
 	bool bGraphEnqueued = false;
-
-	/** All async operations complete and results processed. */
-	bool bAllAsyncOperationsDone = false;
 
 	/** Graph executed successfully. */
 	bool bExecutionSuccess = false;
 
 	/** Whether all required primitive proxies have been created. */
 	bool bPrimitiveProxiesValidated = false;
+
+	bool bDataProvidersReady = false;
+
+	/** Data providers with buffers that are passed to downstream tasks. The buffer will be created on the render thread, and then passed
+	* back to main thread, upon which a reference is taken to the buffer and the provider is removed from this set to signal completion.
+	*/
+	TSet<TObjectPtr<UComputeDataProvider>> ProvidersWithBufferExports;
 };
 
 /** Executes a CF graph. Created by the compiler when collapsing GPU nodes rather than by a settings/node. */
@@ -72,6 +72,7 @@ protected:
 	virtual bool ExecuteInternal(FPCGContext* InContext) const override;
 	virtual void PostExecuteInternal(FPCGContext* InContext) const override;
 	virtual void AbortInternal(FPCGContext* InContext) const override;;
+	virtual bool SupportsGPUResidentData(FPCGContext* InContext) const override { return true; }
 
 	// The calls to initialize the compute graph are not thread safe.
 	virtual bool CanExecuteOnlyOnMainThread(FPCGContext* Context) const override { return true; }
@@ -84,6 +85,12 @@ protected:
 	void ResetAsyncOperations(FPCGContext* InContext) const;
 
 #if WITH_EDITOR
+	// TODO: Debug draw has a special path here because the compute graph element represents a set of original elements which do not themselves
+	// execute. Review if this can be reconciled or unified with the normal debug draw path.
+	bool ExecuteDebugDraw(FPCGComputeGraphContext* InContext) const;
+
+	bool StoreDataForInspection(FPCGComputeGraphContext* InContext) const;
+
 	void LogCompilationMessages(FPCGComputeGraphContext* InContext) const;
 #endif
 };

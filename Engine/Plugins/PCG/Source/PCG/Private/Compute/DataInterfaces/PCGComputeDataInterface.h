@@ -3,6 +3,7 @@
 #pragma once
 
 #include "ComputeFramework/ComputeDataInterface.h"
+#include "ComputeFramework/ComputeDataProvider.h"
 
 #include "PCGComputeDataInterface.generated.h"
 
@@ -36,4 +37,13 @@ protected:
 	/** Generated PCG data will be assigned these labels. */
 	UPROPERTY()
 	TArray<FName> DownstreamInputPinLabelAliases;
+};
+
+UCLASS(Abstract, ClassGroup (Procedural))
+class UPCGComputeDataProvider : public UComputeDataProvider
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool PrepareForExecute_GameThread() { return true; }
 };

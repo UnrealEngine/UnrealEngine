@@ -9,7 +9,9 @@
 #include "PCGSubsystem.h"
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGDataBinding.h"
+#include "Compute/Data/PCGProxyForGPUData.h"
 #include "Compute/Elements/PCGComputeGraphElement.h"
+#include "Helpers/PCGHelpers.h"
 
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "RenderGraphBuilder.h"
@@ -441,17 +443,17 @@ UComputeDataProvider* UPCGDataCollectionDataInterface::CreateDataProvider(TObjec
 	Provider->ProducerSettings = ProducerSettings;
 	Provider->PinDesc = MoveTemp(PinDataDesc);
 
-	Provider->ReadbackMode = bRequiresReadback ? EPCGReadbackMode::GraphOutput : EPCGReadbackMode::None;
+	Provider->ExportMode = bRequiresExport ? EPCGExportMode::ComputeGraphOutput : EPCGExportMode::NoExport;
 
 #if WITH_EDITOR
 	if (Binding->SourceComponent->IsInspecting())
 	{
-		Provider->ReadbackMode |= EPCGReadbackMode::Inspection;
+		Provider->ExportMode |= EPCGExportMode::Inspection;
 	}
 
 	if (ProducerSettings->bDebug)
 	{
-		Provider->ReadbackMode |= EPCGReadbackMode::DebugVisualization;
+		Provider->ExportMode |= EPCGExportMode::DebugVisualization;
 	}
 #endif
 
@@ -464,21 +466,11 @@ UComputeDataProvider* UPCGDataCollectionDataInterface::CreateDataProvider(TObjec
 	return Provider;
 }
 
-bool UPCGDataCollectionDataInterface::GetRequiresReadback() const
-{
-#if WITH_EDITOR
-	// In editor DIs are always flagged as requiring readback, and decision whether to actually readback data or not
-	// is made at execution time (in GetReadbackData) based on inspection state.
-	return true;
-#else
-	return bRequiresReadback;
-#endif
-}
-
 FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataCollectionDataProvider::GetRenderProxy);
-	FPCGDataCollectionDataProviderProxy* Proxy = new FPCGDataCollectionDataProviderProxy(PinDesc, ReadbackMode);
+
+	FPCGDataCollectionDataProviderProxy* Proxy = new FPCGDataCollectionDataProviderProxy(this, PinDesc, ExportMode, OutputPinLabel, OutputPinLabelAlias);
 
 #if WITH_EDITOR
 	if (const UPCGNode* Node = Cast<UPCGNode>(ProducerSettings ? ProducerSettings->GetOuter() : nullptr))
@@ -491,130 +483,15 @@ FComputeDataProviderRenderProxy* UPCGDataCollectionDataProvider::GetRenderProxy(
 	}
 #endif
 
-	if (ReadbackMode != EPCGReadbackMode::None)
-	{
-		TWeakObjectPtr<UPCGDataCollectionDataProvider> ThisWeakPtr(this);
-
-		Proxy->AsyncReadbackCallback_RenderThread = [ThisWeakPtr](const void* InData, int InNumBytes)
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataCollectionDataProvider::ProcessReadbackData_RenderThread);
-
-			if (!ThisWeakPtr.IsValid() || !ThisWeakPtr.Get())
-			{
-				return;
-			}
-
-			UPCGDataCollectionDataProvider* ThisDataProvider = ThisWeakPtr.Get();
-			check(ThisDataProvider);
-
-			// We should never find ourselves stomping existing data.
-			check(ThisDataProvider->RawReadbackData.IsEmpty());
-
-			if (InData && InNumBytes > 0)
-			{
-				// Copy the data to temp storage for the game thread to pick up.
-				ThisDataProvider->RawReadbackData.SetNumUninitialized(InNumBytes);
-				FMemory::Memcpy(ThisDataProvider->RawReadbackData.GetData(), InData, InNumBytes);
-			}
-			else
-			{
-				// Can happen currently if no threads dispatched.
-				ThisDataProvider->RawReadbackData.Reset();
-			}
-
-			ThisDataProvider->bReadbackComplete = true;
-
-			ThisDataProvider->OnReadbackComplete.Broadcast();
-		};
-	}
-
 	return Proxy;
 }
 
-bool UPCGDataCollectionDataProvider::ProcessReadBackData(FPCGComputeGraphContext* InContext)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPCGDataCollectionDataProvider::ProcessReadBackData);
-	check(InContext);
-	check(ProducerSettings);
-	check(IsInGameThread());
-
-	if (!ensure(bReadbackComplete))
-	{
-		// This should not be called until readback has been done.
-		return false;
-	}
-
-	if (RawReadbackData.IsEmpty())
-	{
-		// If there's no data, we leave an empty data collection and we're done.
-		return true;
-	}
-
-	FPCGDataCollection DataFromGPU;
-	const EPCGUnpackDataCollectionResult Result = PinDesc.UnpackDataCollection(InContext, RawReadbackData, OutputPinLabelAlias, InContext->DataBinding->GetStringTable(), DataFromGPU);
-
-	if (Result == EPCGUnpackDataCollectionResult::DataMismatch)
-	{
-		PCG_KERNEL_VALIDATION_WARN(InContext, ProducerSettings, /*bQuiet=*/false, FText::Format(
-			LOCTEXT("UnpackDataCollectionDataMismatch", "Mismatch in expected data while unpacking GPU data collection on pin '{0}'. Static analysis does not match the received data. Data collection will be ignored."),
-			FText::FromName(OutputPinLabel)));
-	}
-
-	RawReadbackData.Reset();
-
-	// Store data in output collection.
-	if (!!(ReadbackMode & EPCGReadbackMode::GraphOutput) && ensure(Binding.IsValid()))
-	{
-		Binding->OutputDataCollection.TaggedData.Append(DataFromGPU.TaggedData);
-	}
-
-	// Store data for Inspection.
-#if WITH_EDITOR
-	if (!!(ReadbackMode & EPCGReadbackMode::Inspection))
-	{
-		const UPCGNode* Node = Cast<UPCGNode>(ProducerSettings->GetOuter());
-		UPCGComponent* Component = InContext->SourceComponent.Get();
-		if (Component && InContext->Stack && Node)
-		{
-			// Virtual pin labels confuse inspection. Apply the original output label before storing.
-			for (FPCGTaggedData& Data : DataFromGPU.TaggedData)
-			{
-				Data.Pin = OutputPinLabel;
-			}
-
-			// Required by inspection code.
-			DataFromGPU.ComputeCrcs(/*bFullDataCrc=*/false);
-
-			// Input data not yet supported.
-			Component->StoreInspectionData(InContext->Stack, Node, /*InTimer=*/nullptr, /*InInputData=*/{}, DataFromGPU, /*bUsedCache*/false);
-		}
-	}
-
-	if (!!(ReadbackMode & EPCGReadbackMode::DebugVisualization))
-	{
-		const FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetConstPCGDataVisualizationRegistry();
-
-		for (const FPCGTaggedData& Output : DataFromGPU.TaggedData)
-		{
-			if (!Output.Data)
-			{
-				continue;
-			}
-
-			if (const IPCGDataVisualization* DataVis = DataVisRegistry.GetDataVisualization(Output.Data->GetClass()))
-			{
-				DataVis->ExecuteDebugDisplay(InContext, ProducerSettings, Output.Data, InContext->GetTargetActor(nullptr));
-			}
-		}
-	}
-#endif // WITH_EDITOR
-
-	return true;
-}
-
-FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(const FPCGDataCollectionDesc& InPinDesc, EPCGReadbackMode InReadbackMode)
-	: ReadbackMode(InReadbackMode)
+FPCGDataCollectionDataProviderProxy::FPCGDataCollectionDataProviderProxy(TWeakObjectPtr<UPCGDataCollectionDataProvider> InDataProvider, const FPCGDataCollectionDesc& InPinDesc, EPCGExportMode InExportMode, FName InOutputPinLabel, FName InOutputPinLabelAlias)
+	: ExportMode(InExportMode)
 	, PinDesc(InPinDesc)
+	, DataProviderWeakPtr(InDataProvider)
+	, OutputPinLabel(InOutputPinLabel)
+	, OutputPinLabelAlias(InOutputPinLabelAlias)
 {
 	SizeBytes = PinDesc.ComputePackedSizeBytes();
 }
@@ -660,32 +537,58 @@ void FPCGDataCollectionDataProviderProxy::AllocateResources(FRDGBuilder& GraphBu
 #endif
 
 	FRDGBufferDesc Desc = FRDGBufferDesc::CreateByteAddressDesc(SizeBytes);
-	if (ReadbackMode != EPCGReadbackMode::None)
+	if (ExportMode != EPCGExportMode::NoExport)
 	{
+		// We don't know for sure whether buffer will be read back or not, so need to flag the possibility if the buffer will be passed downstream.
 		Desc.Usage |= BUF_SourceCopy;
 	}
 
 	Buffer = GraphBuilder.CreateBuffer(Desc, DebugName);
 	BufferUAV = GraphBuilder.CreateUAV(Buffer);
 
-	// Initialize with an empty data collection. The kernel may not run, for example if indirect dispatch args end up being 0. Ensure
+	// Initialize with an empty data collection. The kernel may not run, for example if indirect dispatch args end up being 0. This ensures
 	// there is something meaningful to readback.
 	TArray<uint32> PackedDataCollection;
 	PinDesc.WriteHeader(PackedDataCollection);
 
 	GraphBuilder.QueueBufferUpload(Buffer, PackedDataCollection.GetData(), PackedDataCollection.Num() * PackedDataCollection.GetTypeSize(), ERDGInitialDataFlags::None);
-}
 
-void FPCGDataCollectionDataProviderProxy::GetReadbackData(TArray<FReadbackData>& OutReadbackData) const
-{
-	if (ReadbackMode != EPCGReadbackMode::None)
+	// If buffer needs to be exported, can do it now. Pass back a reference to the main thread where it can be picked up by the compute graph element.
+	if (ExportMode != EPCGExportMode::NoExport)
 	{
-		FReadbackData Data;
-		Data.Buffer = Buffer;
-		Data.NumBytes = SizeBytes;
-		Data.ReadbackCallback_RenderThread = &AsyncReadbackCallback_RenderThread;
+		const TRefCountPtr<FRDGPooledBuffer> ExportedPooledBuffer = GraphBuilder.ConvertToExternalBuffer(Buffer);
+		GraphBuilder.SetBufferAccessFinal(Buffer, ERHIAccess::CopySrc);
 
-		OutReadbackData.Add(MoveTemp(Data));
+		PCGHelpers::ExecuteOnGameThread(UE_SOURCE_LOCATION, [ExportedPooledBuffer, DataProviderWeakPtr=DataProviderWeakPtr, PinDesc=PinDesc, OutputPinLabel=OutputPinLabel, SizeBytes=SizeBytes, ExportMode=ExportMode, OutputPinLabelAlias=OutputPinLabelAlias]()
+		{
+			// Obtain objects. No ensures added because a graph cancellation could feasibly destroy some or all of these.
+			UPCGDataCollectionDataProvider* DataProvider = DataProviderWeakPtr.Get();
+			UPCGDataBinding* Binding = DataProvider ? DataProvider->Binding.Get() : nullptr;
+			UPCGSubsystem* Subsystem = UPCGSubsystem::GetSubsystemForCurrentWorld();
+
+			if (DataProvider && Binding && Subsystem)
+			{
+				TSharedPtr<FPCGProxyForGPUDataCollection> DataCollectionOnGPU = MakeShared<FPCGProxyForGPUDataCollection>(ExportedPooledBuffer, SizeBytes, PinDesc, Binding->GetStringTable());
+
+				for (int DataIndex = 0; DataIndex < PinDesc.DataDescs.Num(); ++DataIndex)
+				{
+					UPCGProxyForGPUData* Proxy = NewObject<UPCGProxyForGPUData>();
+					Proxy->Initialize(DataCollectionOnGPU, DataIndex);
+
+					// TODO - binding is doing a lot of work. Could store a context handle in the data provider instead?
+					Binding->ReceiveDataFromGPU_GameThread(Proxy, DataProvider->ProducerSettings, ExportMode, OutputPinLabel, OutputPinLabelAlias);
+				}
+			}
+			else
+			{
+				UE_LOG(LogPCG, Error, TEXT("Could not resolve UPCGDataCollectionDataProvider object to pass back buffer handle."));
+			}
+
+			if (DataProvider)
+			{
+				DataProvider->OnDataExported_GameThread().Broadcast();
+			}
+		});
 	}
 }
 

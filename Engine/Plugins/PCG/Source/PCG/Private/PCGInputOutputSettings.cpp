@@ -5,6 +5,7 @@
 #include "PCGContext.h"
 #include "PCGCustomVersion.h"
 #include "PCGPin.h"
+#include "Graph/PCGStackContext.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGInputOutputSettings)
 
@@ -79,6 +80,27 @@ bool FPCGInputOutputElement::ExecuteInternal(FPCGContext* Context) const
 	// Essentially a pass-through element
 	Context->OutputData = Context->InputData;
 	return true;
+}
+
+bool FPCGInputOutputElement::SupportsGPUResidentData(FPCGContext* InContext) const
+{
+	check(InContext);
+
+	const UPCGGraphInputOutputSettings* Settings = InContext->GetOriginalSettings<UPCGGraphInputOutputSettings>();
+	if (!Settings || !ensure(InContext->Stack))
+	{
+		return false;
+	}
+
+	if (Settings->IsInput())
+	{
+		return true;
+	}
+	else
+	{
+		// The output node of subgraphs can return GPU data proxies, but the top graph output must read back.
+		return !InContext->Stack->IsCurrentFrameInRootGraph();
+	}
 }
 
 void UPCGGraphInputOutputSettings::PostLoad()

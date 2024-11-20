@@ -90,6 +90,11 @@ namespace PCGGraphExecutor
 		32,
 		TEXT("Max in flight PCG Element tasks allowed at the same time. Note that PCG Element execution can spawn async tasks themselves"));
 
+	TAutoConsoleVariable<bool> CVarPassGPUDataThroughGridLinks(
+		TEXT("pcg.Graph.GPU.PassGPUDataThroughGridLinks"),
+		false,
+		TEXT("Whether proxies for GPU data are cached in per pin output data and passed through grid links. If false data is read back to CPU."));
+
 	void ClearAsyncFlags(TSet<TObjectPtr<UObject>>& AsyncObjects)
 	{
 		// Remove Async Flags from Objects created in Async PCG Tasks so that they can get tracked by the GarbageCollector properly
@@ -897,6 +902,22 @@ void FPCGGraphExecutor::PostTaskExecute(TSharedPtr<FPCGGraphActiveTask> ActiveTa
 	FPCGGraphActiveTask& ActiveTask = *ActiveTaskPtr;
 	check(ActiveTask.Context);
 	check(ActiveTask.bIsExecutingTask || ActiveTask.bWasCancelled);
+
+	// If input data collection was modified (for example replacing proxies with full data), add any new references.
+	if (ActiveTask.Context->bInputDataModified)
+	{
+		PCGGraphExecutor::TScopeLock ScopeLock(LiveTasksLock);
+
+		for (const FPCGTaggedData& Data : ActiveTask.Context->InputData.TaggedData)
+		{
+			if (Data.Data)
+			{
+				ActiveTask.ExecutingReferences.AddUnique(Data.Data);
+			}
+		}
+
+		ActiveTask.Context->bInputDataModified = false;
+	}
 
 	if (!bIsDone)
 	{
@@ -2577,6 +2598,11 @@ namespace PCGGraphExecutor
 		return FromGrid == Other.FromGrid && ToGrid == Other.ToGrid && ResourceKey == Other.ResourceKey;
 	}
 #endif
+
+	bool FPCGGridLinkageElement::SupportsGPUResidentData(FPCGContext* InContext) const
+	{
+		return CVarPassGPUDataThroughGridLinks.GetValueOnAnyThread();
+	}
 
 	bool ExecuteGridLinkage(
 		EPCGHiGenGrid InGenerationGrid,

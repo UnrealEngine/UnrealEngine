@@ -11,6 +11,7 @@
 #include "PCGParamData.h"
 #include "PCGPin.h"
 #include "PCGSubsystem.h"
+#include "Compute/Data/PCGProxyForGPUData.h"
 #include "Data/PCGSpatialData.h"
 #include "Elements/IO/PCGSaveAssetElement.h"
 #include "Metadata/PCGAttributePropertySelector.h"
@@ -714,6 +715,27 @@ void SPCGEditorGraphAttributeListView::RefreshAttributeList()
 	if (!PCGData)
 	{
 		return;
+	}
+
+	// If we have a proxy for GPU data, read back CPU data for inspection.
+	const UPCGProxyForGPUData* Proxy = Cast<UPCGProxyForGPUData>(PCGData);
+	if (Proxy)
+	{
+		UPCGProxyForGPUData::FReadbackResult Result = Proxy->GetCPUData(/*InContext=*/nullptr);
+
+		if (!Result.bComplete)
+		{
+			// Poll next tick.
+			bNeedsRefresh = true;
+			return;
+		}
+
+		if (!Result.Data)
+		{
+			return;
+		}
+
+		PCGData = Result.Data;
 	}
 
 	const FPCGDataVisualizationRegistry& DataVisRegistry = FPCGModule::GetConstPCGDataVisualizationRegistry();

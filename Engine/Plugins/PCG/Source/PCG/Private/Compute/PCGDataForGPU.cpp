@@ -12,16 +12,26 @@
 #include "Compute/PCGComputeCommon.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
+#include "Compute/Data/PCGProxyForGPUData.h"
 #include "Data/PCGPointData.h"
 #include "Helpers/PCGAsync.h"
 #include "Metadata/PCGMetadata.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+#include "Utils/PCGLogErrors.h"
 
+#include "RenderGraphResources.h"
 #include "Async/ParallelFor.h"
 
 #define LOCTEXT_NAMESPACE "PCGDataForGPU"
 
 using namespace PCGComputeConstants;
+
+#if WITH_EDITOR
+static TAutoConsoleVariable<bool> CVarWarnOnGPUReadbacks(
+	TEXT("pcg.Graph.GPU.WarnOnGPUReadbacks"),
+	false,
+	TEXT("Emits warnings on nodes which trigger a readback of data from GPU to CPU."));
+#endif
 
 namespace PCGDataForGPUConstants
 {
@@ -908,7 +918,11 @@ FPCGDataCollectionDesc FPCGDataCollectionDesc::BuildFromInputDataCollectionAndIn
 			continue;
 		}
 
-		CollectionDesc.DataDescs.Emplace(Data.Data, InBinding);
+		FPCGDataDesc DataDesc;
+		if (ensure(PCGComputeHelpers::ComputeDataDescription(Data.Data, InBinding, DataDesc)))
+		{
+			CollectionDesc.DataDescs.Add(MoveTemp(DataDesc));
+		}
 	}
 
 	return CollectionDesc;
@@ -1043,6 +1057,12 @@ void FPCGDataCollectionDesc::PackDataCollection(const FPCGDataCollection& InData
 	for (int32 DataIndex = 0; DataIndex < InputData.Num(); ++DataIndex)
 	{
 		const FPCGDataDesc& DataDesc = DataDescs[DataIndex];
+
+		if (Cast<UPCGProxyForGPUData>(InputData[DataIndex].Data))
+		{
+			UE_LOG(LogPCG, Error, TEXT("Attempted to pack a data that is not resident on the CPU. Uploaded data will be uninitialized."));
+			continue;
+		}
 
 		// No work to do if there are no elements to process.
 		if (DataDesc.ElementCount <= 0)
@@ -1596,6 +1616,112 @@ void FPCGDataCollectionDesc::AddAttributeToAllData(FPCGKernelAttributeKey InAttr
 			DataDesc.AttributeDescs.Emplace(AttributeId, InAttribute.Type, InAttribute.Name, InOptionalUniqueStringKeys ? *InOptionalUniqueStringKeys : TArray<int32>());
 		}
 	}
+}
+
+FPCGProxyForGPUDataCollection::FPCGProxyForGPUDataCollection(TRefCountPtr<FRDGPooledBuffer> InBuffer, uint32 InBufferSizeBytes, const FPCGDataCollectionDesc& InDescription, const TArray<FString>& InStringTable)
+	: Buffer(InBuffer)
+	, BufferSizeBytes(InBufferSizeBytes)
+	, Description(InDescription)
+	, StringTable(InStringTable)
+{
+}
+
+bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InDataIndex, const UPCGData*& OutData)
+{
+	UE::TScopeLock Lock(ReadbackLock);
+
+	if (bReadbackDataProcessed)
+	{
+		OutData = ReadbackData.TaggedData.IsValidIndex(InDataIndex) ? ReadbackData.TaggedData[InDataIndex].Data : nullptr;
+		return true;
+	}
+
+	if (!ReadbackRequest && !bReadbackDataArrived)
+	{
+#if WITH_EDITOR
+		if (CVarWarnOnGPUReadbacks.GetValueOnAnyThread())
+		{
+			PCGLog::LogWarningOnGraph(LOCTEXT("PerformingReadback", "Performing readback"), InContext);
+		}
+#endif
+
+		ReadbackRequest = MakeShared<FRHIGPUBufferReadback>(TEXT("FPCGProxyForGPUDataCollectionReadback"));
+
+		ENQUEUE_RENDER_COMMAND(ReadbackDataCollection)([WeakThis=AsWeak(), ReadbackRequest=ReadbackRequest, Buffer=Buffer, BufferSizeBytes=BufferSizeBytes](FRHICommandListImmediate& RHICmdList)
+		{
+			FRDGPooledBuffer* RDGBuffer = Buffer.GetReference();
+
+			ReadbackRequest->EnqueueCopy(RHICmdList, Buffer->GetRHI());
+
+			auto RunnerFunc = [WeakThis, ReadbackRequest, BufferSizeBytes](auto&& RunnerFunc) -> void
+			{
+				if (TSharedPtr<FPCGProxyForGPUDataCollection> This = WeakThis.Pin())
+				{
+					if (ReadbackRequest->IsReady())
+					{
+						if (void* RawData = ReadbackRequest->Lock(BufferSizeBytes))
+						{
+							uint32* DataAsUint = static_cast<uint32*>(RawData);
+
+							This->RawReadbackData.SetNumUninitialized(BufferSizeBytes);
+							FMemory::Memcpy(This->RawReadbackData.GetData(), RawData, BufferSizeBytes);
+						}
+
+						ReadbackRequest->Unlock();
+
+						This->bReadbackDataArrived = true;
+					}
+					else
+					{
+						AsyncTask(ENamedThreads::ActualRenderingThread, [RunnerFunc]()
+						{
+							RunnerFunc(RunnerFunc);
+						});
+					}
+				}
+			};
+
+			AsyncTask(ENamedThreads::ActualRenderingThread, [RunnerFunc]()
+			{
+				RunnerFunc(RunnerFunc);
+			});
+
+		});
+	}
+
+	if (!bReadbackDataArrived)
+	{
+		OutData = nullptr;
+		return false;
+	}
+
+	ReadbackRequest.Reset();
+
+	bReadbackDataProcessed = true;
+
+	if (!RawReadbackData.IsEmpty())
+	{
+		FPCGDataCollection DataFromGPU;
+		const EPCGUnpackDataCollectionResult Result = Description.UnpackDataCollection(InContext, RawReadbackData, /*OutputPinLabelAlias*/NAME_None, StringTable, DataFromGPU);
+
+		RawReadbackData.Empty();
+
+		if (Result != EPCGUnpackDataCollectionResult::Success)
+		{
+			OutData = nullptr;
+			return true;
+		}
+
+		ReadbackData = MoveTemp(DataFromGPU);
+	}
+
+	OutData = ReadbackData.TaggedData.IsValidIndex(InDataIndex) ? ReadbackData.TaggedData[InDataIndex].Data : nullptr;
+	return true;
+}
+
+void FPCGProxyForGPUDataCollection::AddReferences(FReferenceCollector& Collector)
+{
+	ReadbackData.AddReferences(Collector);
 }
 
 #undef LOCTEXT_NAMESPACE
