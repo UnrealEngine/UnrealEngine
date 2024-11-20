@@ -38,7 +38,7 @@ FStateTreeMinimalExecutionContext::FStateTreeMinimalExecutionContext(UObject& In
 	, RootStateTree(InStateTree)
 	, Storage(InStorage)
 {
-	Storage.GetRuntimeValidation().AcquireAccess();
+	Storage.AcquireWriteAccess();
 	if (InStateTree.IsReadyToRun())
 	{
 		Storage.GetRuntimeValidation().SetContext(&Owner, &RootStateTree);
@@ -47,7 +47,7 @@ FStateTreeMinimalExecutionContext::FStateTreeMinimalExecutionContext(UObject& In
 
 FStateTreeMinimalExecutionContext::~FStateTreeMinimalExecutionContext()
 {
-	Storage.GetRuntimeValidation().ReleaseAccess();
+	Storage.ReleaseWriteAccess();
 }
 
 FString FStateTreeMinimalExecutionContext::GetInstanceDescriptionInternal() const
@@ -415,13 +415,9 @@ EStateTreeRunStatus FStateTreeExecutionContext::Start(FStartParameters Parameter
 		Stop();
 	}
 
-	// Release the access created in the constructor.
-	InstanceDataStorage->GetRuntimeValidation().ReleaseAccess();
-
 	// Initialize instance data. No active states yet, so we'll initialize the evals and global tasks.
 	InstanceData.Reset();
 
-	InstanceDataStorage->GetRuntimeValidation().AcquireAccess();
 	InstanceDataStorage->GetRuntimeValidation().SetContext(&Owner, &RootStateTree);
 	Exec.ExecutionExtension = MoveTemp(Parameters.ExecutionExtension);
 	if (Parameters.SharedEventQueue)
@@ -623,13 +619,8 @@ EStateTreeRunStatus FStateTreeExecutionContext::Stop(EStateTreeRunStatus Complet
 	UE_STATETREE_DEBUG_ACTIVE_STATES_EVENT(this, {});
 	UE_STATETREE_DEBUG_INSTANCE_EVENT(this, EStateTreeTraceEventType::Pop);
 
-	// Release the access created in the constructor.
-	InstanceDataStorage->GetRuntimeValidation().ReleaseAccess();
-
 	// Destruct all allocated instance data (does not shrink the buffer). This will invalidate Exec too.
 	InstanceData.Reset();
-
-	InstanceDataStorage->GetRuntimeValidation().AcquireAccess();
 
 	// External data needs to be recollected if this exec context is reused.
 	bActiveExternalDataCollected = false;
@@ -4999,7 +4990,9 @@ bool FStateTreeWeakExecutionContext::RequestTransition(FStateTreeStateHandle Tar
 	TSharedPtr<FStateTreeInstanceStorage> StoragePinned = Storage.Pin();
 	if (OwnerPinned && StateTreePinned && StoragePinned)
 	{
-		StoragePinned->GetRuntimeValidation().AcquireAccess();
+		// Manually acquire and release the write access.
+		//The context may already exist and we want to confirm that we are on the same thread.
+		StoragePinned->AcquireWriteAccess();
 
 		FStateTreeExecutionState& Exec = StoragePinned->GetMutableExecutionState();
 		if (Exec.CurrentExecutionContext)
@@ -5029,7 +5022,7 @@ bool FStateTreeWeakExecutionContext::RequestTransition(FStateTreeStateHandle Tar
 			return true;
 		}
 
-		StoragePinned->GetRuntimeValidation().ReleaseAccess();
+		StoragePinned->ReleaseWriteAccess();
 	}
 	return false;
 }

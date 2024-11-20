@@ -16,9 +16,18 @@
 const FGuid FStateTreeInstanceStorageCustomVersion::GUID(0x60C4F0DE, 0x8B264C34, 0xAA937201, 0x5DFF09CC);
 FCustomVersionRegistration GRegisterStateTreeInstanceStorageCustomVersion(FStateTreeInstanceStorageCustomVersion::GUID, FStateTreeInstanceStorageCustomVersion::LatestVersion, TEXT("StateTreeInstanceStorage"));
 
+namespace UE::StateTree::Debug::Private
+{
+	bool RuntimeValidationThreadingAccessDetector = true;
+	static FAutoConsoleVariableRef CVarRuntimeValidationThreadingAccessDetector(
+		TEXT("StateTree.RuntimeValidation.MultithreadAccessDetector"),
+		RuntimeValidationThreadingAccessDetector,
+		TEXT("Test if an execution context is accessed from different threads at the same time.")
+	);
+} //UE::StateTree::Debug::Private
+
 namespace UE::StateTree
 {
-
 	/**
 	 * Duplicates object, and tries to covert old BP classes (REINST_*) to their newer version.
 	 */
@@ -100,6 +109,10 @@ FStateTreeInstanceStorage::FStateTreeInstanceStorage(const FStateTreeInstanceSto
 	, EventQueue(MakeShared<FStateTreeEventQueue>(*Other.EventQueue))
 	, TransitionRequests(Other.TransitionRequests)
 	, GlobalParameters(Other.GlobalParameters)
+#if ENABLE_MT_DETECTOR
+	, AccessDetector(Other.AccessDetector)
+#endif
+	, bIsOwningEventQueue(true)
 #if WITH_STATETREE_DEBUG
 	, RuntimeValidationData(MakePimpl<UE::StateTree::Debug::FRuntimeValidationInstanceData>(*Other.RuntimeValidationData))
 #endif
@@ -113,6 +126,10 @@ FStateTreeInstanceStorage::FStateTreeInstanceStorage(FStateTreeInstanceStorage&&
 	, EventQueue(Other.EventQueue)
 	, TransitionRequests(MoveTemp(Other.TransitionRequests))
 	, GlobalParameters(MoveTemp(Other.GlobalParameters))
+#if ENABLE_MT_DETECTOR
+	, AccessDetector(MoveTemp(Other.AccessDetector))
+#endif
+	, bIsOwningEventQueue(Other.bIsOwningEventQueue)
 #if WITH_STATETREE_DEBUG
 	, RuntimeValidationData(MoveTemp(Other.RuntimeValidationData))
 #endif
@@ -132,6 +149,16 @@ FStateTreeInstanceStorage& FStateTreeInstanceStorage::operator=(const FStateTree
 	TransitionRequests = Other.TransitionRequests;
 	GlobalParameters = Other.GlobalParameters;
 
+#if ENABLE_MT_DETECTOR
+	AccessDetector = Other.AccessDetector;
+#endif
+
+	bIsOwningEventQueue = true;
+
+#if WITH_STATETREE_DEBUG
+	RuntimeValidationData = MakePimpl<UE::StateTree::Debug::FRuntimeValidationInstanceData>(*Other.RuntimeValidationData);
+#endif
+
 	return *this;
 }
 
@@ -144,6 +171,18 @@ FStateTreeInstanceStorage& FStateTreeInstanceStorage::operator=(FStateTreeInstan
 	Other.EventQueue = MakeShared<FStateTreeEventQueue>();
 	TransitionRequests = MoveTemp(Other.TransitionRequests);
 	GlobalParameters = MoveTemp(Other.GlobalParameters);
+
+#if ENABLE_MT_DETECTOR
+	AccessDetector = MoveTemp(Other.AccessDetector);
+#endif
+
+	bIsOwningEventQueue = Other.bIsOwningEventQueue;
+	Other.bIsOwningEventQueue = true;
+
+#if WITH_STATETREE_DEBUG
+	RuntimeValidationData = MoveTemp(Other.RuntimeValidationData);
+	Other.RuntimeValidationData = MakePimpl<UE::StateTree::Debug::FRuntimeValidationInstanceData>();
+#endif
 
 	return *this;
 }
@@ -289,6 +328,22 @@ void FStateTreeInstanceStorage::Reset()
 #if WITH_STATETREE_DEBUG
 	RuntimeValidationData = MakePimpl<UE::StateTree::Debug::FRuntimeValidationInstanceData>();
 #endif
+}
+
+void FStateTreeInstanceStorage::AcquireWriteAccess()
+{
+	if (UE::StateTree::Debug::Private::RuntimeValidationThreadingAccessDetector)
+	{
+		UE_MT_ACQUIRE_WRITE_ACCESS(AccessDetector)
+	}
+}
+
+void FStateTreeInstanceStorage::ReleaseWriteAccess()
+{
+	if (UE::StateTree::Debug::Private::RuntimeValidationThreadingAccessDetector)
+	{
+		UE_MT_RELEASE_WRITE_ACCESS(AccessDetector)
+	}
 }
 
 UE::StateTree::Debug::FRuntimeValidation FStateTreeInstanceStorage::GetRuntimeValidation() const

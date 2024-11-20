@@ -37,12 +37,6 @@ public:
 	/** Set the Owner of the data */
 	void SetContext(const UObject* Owner, const UStateTree* StateTree) const;
 
-	/** Detect invalid multithreading access of the instance data. */
-	void AcquireAccess() const;
-
-	/** Stop the multitheading access detected. */
-	void ReleaseAccess() const;
-
 private:
 #if WITH_STATETREE_DEBUG
 	FRuntimeValidationInstanceData* RuntimeValidationData = nullptr;

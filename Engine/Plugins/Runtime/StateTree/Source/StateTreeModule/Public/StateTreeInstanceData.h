@@ -7,6 +7,7 @@
 #include "StateTreeEvents.h"
 #include "StateTreeTypes.h"
 #include "StateTreeExecutionTypes.h"
+#include "Misc/MTAccessDetector.h"
 #include "Templates/PimplPtr.h"
 #include "Templates/SharedPointer.h"
 #include "StateTreeInstanceData.generated.h"
@@ -248,6 +249,12 @@ struct STATETREEMODULE_API FStateTreeInstanceStorage
 	/** Resets the storage to initial state. */
 	void Reset();
 
+	/** Start the invalid multithreading access detection. */
+	void AcquireWriteAccess();
+
+	/** Stop the multitheading access detection. */
+	void ReleaseWriteAccess();
+
 	/** Get the data used at runtime to confirm the inner working of the StateTree. */
 	UE::StateTree::Debug::FRuntimeValidation GetRuntimeValidation() const;
 
@@ -274,6 +281,9 @@ protected:
 	/** Global parameters */
 	UPROPERTY(Transient)
 	FInstancedPropertyBag GlobalParameters;
+
+	/** Used to detect if we are using the instance data on multiple threads at the same time. */
+	UE_MT_DECLARE_RW_RECURSIVE_ACCESS_DETECTOR(AccessDetector)
 
 	/* True if the storage owns the event queue. */
 	bool bIsOwningEventQueue = true;

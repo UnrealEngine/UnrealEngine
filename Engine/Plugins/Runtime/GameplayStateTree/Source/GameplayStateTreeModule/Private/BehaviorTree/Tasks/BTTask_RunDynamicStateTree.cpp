@@ -78,9 +78,13 @@ void UBTTask_RunDynamicStateTree::TickTask(UBehaviorTreeComponent& OwnerComp, ui
 		FinishLatentTask(OwnerComp, EBTNodeResult::Failed);
 	}
 
-	FStateTreeExecutionContext Context(*OwnerComp.GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
-	SetContextDataDelegate.ExecuteIfBound(Context, OwnerComp, InjectionTag);
-	const EStateTreeRunStatus TickStatus = Context.Tick(DeltaSeconds);
+	EStateTreeRunStatus TickStatus = EStateTreeRunStatus::Unset;
+	{
+		FStateTreeExecutionContext Context(*OwnerComp.GetOwner(), *StateTreeRef.GetStateTree(), InstanceData);
+		SetContextDataDelegate.ExecuteIfBound(Context, OwnerComp, InjectionTag);
+		TickStatus = Context.Tick(DeltaSeconds);
+	}
+
 	if (TickStatus != EStateTreeRunStatus::Running)
 	{
 		FinishLatentTask(OwnerComp, GameplayStateTreeBTUtils::StateTreeRunStatusToBTNodeResult(TickStatus));
