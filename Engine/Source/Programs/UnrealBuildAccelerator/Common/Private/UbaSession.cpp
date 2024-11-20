@@ -1622,7 +1622,7 @@ namespace uba
 			return false;
 
 		TString newString;
-		newString.resize(newSize);
+		newString.resize(newSize + 1);
 		tchar* newStringPos = newString.data();
 
 		auto handleString = [&](const tchar* str, u64 strLen, u32 rootPos)
