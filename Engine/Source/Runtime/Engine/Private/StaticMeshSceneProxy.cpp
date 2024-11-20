@@ -1193,41 +1193,38 @@ HHitProxy* FStaticMeshSceneProxy::CreateHitProxies(IPrimitiveComponent* Componen
 	// hit proxy to return.
 	HHitProxy* DefaultHitProxy = FPrimitiveSceneProxy::CreateHitProxies(ComponentInterface, OutHitProxies);
 
-	if ( ComponentInterface->GetOwner() )
+	// Sanity check for a case we'll not be handling anymore
+	check (! (ComponentInterface->GetUObject<UBrushComponent>()));
+
+	// Generate separate hit proxies for each sub mesh, so that we can perform hit tests against each section for applying materials
+	// to each one.
+	for ( int32 LODIndex = 0; LODIndex < RenderData->LODResources.Num(); LODIndex++ )
 	{
-		// Sanity check for a case we'll not be handling anymore
-		check (! (ComponentInterface->GetUObject<UBrushComponent>()));
+		const FStaticMeshLODResources& LODModel = RenderData->LODResources[LODIndex];
 
-		// Generate separate hit proxies for each sub mesh, so that we can perform hit tests against each section for applying materials
-		// to each one.
-		for ( int32 LODIndex = 0; LODIndex < RenderData->LODResources.Num(); LODIndex++ )
+		check(LODs[LODIndex].Sections.Num() == LODModel.Sections.Num());
+
+		for ( int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); SectionIndex++ )
 		{
-			const FStaticMeshLODResources& LODModel = RenderData->LODResources[LODIndex];
+			HHitProxy* HitProxy;
 
-			check(LODs[LODIndex].Sections.Num() == LODModel.Sections.Num());
-
-			for ( int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); SectionIndex++ )
-			{
-				HHitProxy* HitProxy;
-
-				int32 MaterialIndex = LODModel.Sections[SectionIndex].MaterialIndex;
+			int32 MaterialIndex = LODModel.Sections[SectionIndex].MaterialIndex;
 				
-				HitProxy  = ComponentInterface->CreateMeshHitProxy(SectionIndex, MaterialIndex);
+			HitProxy  = ComponentInterface->CreateMeshHitProxy(SectionIndex, MaterialIndex);
 
-				if (HitProxy)
-				{
-					FLODInfo::FSectionInfo& Section = LODs[LODIndex].Sections[SectionIndex];
+			if (HitProxy)
+			{
+				FLODInfo::FSectionInfo& Section = LODs[LODIndex].Sections[SectionIndex];
 
-					// Set the hitproxy.
-					check(Section.HitProxy == NULL);
-					Section.HitProxy = HitProxy;
+				// Set the hitproxy.
+				check(Section.HitProxy == NULL);
+				Section.HitProxy = HitProxy;
 
-					OutHitProxies.Add(HitProxy);
-				}
+				OutHitProxies.Add(HitProxy);
 			}
 		}
 	}
-	
+
 	return DefaultHitProxy;
 }
 #endif // WITH_EDITOR

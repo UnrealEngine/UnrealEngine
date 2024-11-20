@@ -1102,20 +1102,17 @@ FORCENOINLINE HHitProxy* FSceneProxy::CreateHitProxies(IPrimitiveComponent* Comp
 	{
 		case FSceneProxyBase::EHitProxyMode::MaterialSection:
 		{
-			if (Component->GetOwner())
+			// Generate separate hit proxies for each material section, so that we can perform hit tests against each one.
+			for (int32 SectionIndex = 0; SectionIndex < MaterialSections.Num(); ++SectionIndex)
 			{
-				// Generate separate hit proxies for each material section, so that we can perform hit tests against each one.
-				for (int32 SectionIndex = 0; SectionIndex < MaterialSections.Num(); ++SectionIndex)
-				{
-					FMaterialSection& Section = MaterialSections[SectionIndex];
-					HHitProxy* ActorHitProxy = Component->CreateMeshHitProxy(SectionIndex, SectionIndex);
+				FMaterialSection& Section = MaterialSections[SectionIndex];
+				HHitProxy* ActorHitProxy = Component->CreateMeshHitProxy(SectionIndex, SectionIndex);
 
-					if (ActorHitProxy)
-					{
-						check(!Section.HitProxy);
-						Section.HitProxy = ActorHitProxy;
-						OutHitProxies.Add(ActorHitProxy);
-					}
+				if (ActorHitProxy)
+				{
+					check(!Section.HitProxy);
+					Section.HitProxy = ActorHitProxy;
+					OutHitProxies.Add(ActorHitProxy);
 				}
 			}
 			break;
