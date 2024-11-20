@@ -1664,7 +1664,7 @@ void ExportObjectsToText(const TArray<UObject*>& ObjectsToExport, FString& Expor
 		UObject* ThisOuter = ObjectToExport->GetOuter();
 		if (LastOuter != nullptr && ThisOuter != LastOuter)
 		{
-			UE_LOG(LogSequencer, Warning, TEXT("Cannot copy objects from different outers. Only copying from %s"), *LastOuter->GetName());
+			UE_LOG(LogSequencer, Error, TEXT("Cannot copy objects from different outers. Only copying from %s"), *LastOuter->GetName());
 			continue;
 		}
 		LastOuter = ThisOuter;
@@ -2160,6 +2160,8 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 	{
 		UMovieSceneTrack* Track = PasteSectionsParams.Tracks[Index];
 
+		const bool bAllowOverlap = Track->SupportsMultipleRows() || Track->GetSupportedBlendTypes().Num() > 0;
+
 		for (int32 SectionIndex = 0; SectionIndex < ImportedSections.Num(); ++SectionIndex)
 		{
 			UMovieSceneSection* Section = ImportedSections[SectionIndex];
@@ -2169,8 +2171,6 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 			}
 
 			int32 RowIndex = SectionIndex < PasteSectionsParams.TrackRowIndices.Num() ? PasteSectionsParams.TrackRowIndices[SectionIndex] : Section->GetRowIndex();
-
-			SectionIndicesImported.AddUnique(SectionIndex);
 
 			Track->Modify();
 
@@ -2195,6 +2195,17 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 				Section->MoveSection(NewStartFrame - Section->GetInclusiveStartFrame());
 			}
 
+			if (!bAllowOverlap)
+			{
+				if (Section->OverlapsWithSections(Track->GetAllSections()))
+				{
+					Track->RemoveSection(*Section);
+					UE_LOG(LogSequencer, Error, TEXT("Could not paste section because it overlaps with existing sections and this track type does not allow overlaps"));
+					continue;
+				}
+			}
+
+			SectionIndicesImported.AddUnique(SectionIndex);
 			OutSections.Add(Section);
 		}
 
@@ -2206,6 +2217,11 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 			int32 MaxAvailableRowIndex = -1;
 			for (UMovieSceneSection* Section : OutSections)
 			{
+				if (!Track->SupportsType(Section->GetClass()))
+				{
+					continue;
+				}
+
 				if (MovieSceneToolHelpers::OverlapsSection(Track, Section, OutSections))
 				{
 					int32 AvailableRowIndex = MovieSceneToolHelpers::FindAvailableRowIndex(Track, Section, OutSections);
@@ -2246,7 +2262,7 @@ bool FSequencerUtilities::PasteSections(const FString& TextToImport, FMovieScene
 	{
 		if (!SectionIndicesImported.Contains(SectionIndex))
 		{
-			UE_LOG(LogSequencer, Display, TEXT("Could not paste section of type %s"), *ImportedSections[SectionIndex]->GetClass()->GetName());
+			UE_LOG(LogSequencer, Error, TEXT("Could not paste section of type %s"), *ImportedSections[SectionIndex]->GetClass()->GetName());
 		}
 	}
 
