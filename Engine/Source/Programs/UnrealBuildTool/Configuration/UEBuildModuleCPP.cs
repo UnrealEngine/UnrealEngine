@@ -2445,18 +2445,12 @@ namespace UnrealBuildTool
 
 			Result.RootPaths.AddExtraPath(Rules.ExtraRootPath);
 
-			// Extra root path is required if module depends on external module that has type libraries.
+			// Inherit extra root paths from dependencies
 			if (PrivateDependencyModules != null)
 			{
 				foreach (UEBuildModule Dependent in PrivateDependencyModules)
 				{
-					if (Dependent.Rules.TypeLibraries.Count != 0)
-					{
-						if (Dependent is UEBuildModuleExternal External)
-						{
-							Result.RootPaths.AddExtraPath(External.Rules.ExtraRootPath);
-						}
-					}
+					Result.RootPaths.AddExtraPath(Dependent.Rules.ExtraRootPath);
 				}
 			}
 

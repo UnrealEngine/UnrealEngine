@@ -56,7 +56,8 @@ namespace UnrealBuildTool.Rules
 			}
 			
 			string GRDKLatestPath = Environment.GetEnvironmentVariable("GRDKLatest");
-			
+			ExtraRootPath = ("GRDKLatest", GRDKLatestPath);
+
 			// GameInput.h is from    <GRDKLatest>\GameKit\Include\GameInput.h
 			
 			string IncludePath = Path.Combine(GRDKLatestPath, "GameKit", "Include");

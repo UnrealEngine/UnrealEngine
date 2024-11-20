@@ -8,7 +8,7 @@ namespace UnrealBuildTool.Rules
 	{
 		public GameInputWindows(ReadOnlyTargetRules Target) : base(Target)
 		{
-			PublicDependencyModuleNames.AddRange(
+			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
 					"Core",
