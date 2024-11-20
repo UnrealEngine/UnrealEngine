@@ -541,6 +541,9 @@ struct FFortniteMainBranchObjectVersion
 		// Added managed array property serialization
 		AddManagedArrayCollectionPropertySerialization,
 
+		// Landscape texture patches in Texture Asset source mode now use proper resolution when calculating transform
+		LandscapeTexturePatchUsesTextureAssetResolution,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

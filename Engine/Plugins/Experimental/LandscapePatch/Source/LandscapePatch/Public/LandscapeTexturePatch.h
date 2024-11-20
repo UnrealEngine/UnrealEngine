@@ -248,10 +248,12 @@ public:
 
 	// UActorComponent
 	virtual TStructOnScope<FActorComponentInstanceData> GetComponentInstanceData() const override;
+	virtual void CheckForErrors() override;
 
 	// UObject
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
+	virtual void Serialize(FArchive& Ar) override;
 
 	/**
 	 * Gets the transform from patch to world. The transform is based off of the component
@@ -263,10 +265,9 @@ public:
 
 	/**
 	 * Gives size in unscaled world coordinates (ie before applying patch transform) of the patch as measured 
-	 * between the centers of the outermost pixels. Measuring the coverage this way means that a patch can 
-	 * affect the same region of the landscape regardless of patch resolution.
-	 * This is also the range across which bilinear interpolation always has correct values, so the area outside 
-	 * this center portion is usually set as a "dead" border that doesn't affect the landscape.
+	 * between the centers of the outermost pixels. This is the range across which bilinear interpolation
+	 * always has correct values, so the area outside this center portion in the texture does not affect
+	 * the landscape.
 	 */
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	virtual FVector2D GetUnscaledCoverage() const { return FVector2D(UnscaledPatchCoverage); }
@@ -278,8 +279,10 @@ public:
 	virtual void SetUnscaledCoverage(FVector2D Coverage) { UnscaledPatchCoverage = Coverage; }
 
 	/**
-	 * Gives size in unscaled world coordinates of the patch in the world, based off of UnscaledCoverage and
-	 * texture resolution (i.e., adds a half-pixel around UnscaledCoverage).
+	 * When using an internal texture, gives size in unscaled world coordinates of the patch in the world,
+	 * based off of UnscaledCoverage and texture resolution (i.e., adds a half-pixel around UnscaledCoverage).
+	 * Does not reflect the resolution of any used texture assets (if the source mode is texture asset for
+	 * the height/weight patches).
 	 */
 	UFUNCTION(BlueprintCallable, Category = LandscapePatch)
 	virtual FVector2D GetFullUnscaledWorldSize() const;

@@ -12,7 +12,9 @@
 #include "LandscapePatchUtil.h" // CopyTextureOnRenderThread
 #include "LandscapeTexturePatchPS.h"
 #include "LandscapeUtils.h" // IsVisibilityLayer
+#include "Logging/MessageLog.h"
 #include "MathUtil.h"
+#include "Misc/UObjectToken.h"
 #include "RHIStaticStates.h"
 #include "RenderGraphUtils.h"
 #include "TextureResource.h"
@@ -20,6 +22,8 @@
 #include "Algo/AnyOf.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LandscapeTexturePatch)
+
+#define LOCTEXT_NAMESPACE "LandscapeTexturePatch"
 
 namespace LandscapeTexturePatchLocals
 {
@@ -104,6 +108,19 @@ namespace LandscapeTexturePatchLocals
 		}
 	}
 #endif // WITH_EDITOR
+
+	bool bUseExternalTextureFix = true;
+	FAutoConsoleVariableRef CVarUseExternalTextureAlignmentFix(
+		TEXT("LandscapePatch.UseExternalTextureAlignmentFix"), bUseExternalTextureFix, 
+		TEXT("Can be used to roll back an external texture alignment fix if temporarily needed."));
+
+	FVector2D GetCoverageWithExtraPixel(const FVector2D& Resolution, const FVector2D& Coverage)
+	{
+		// UnscaledPatchCoverage is meant to represent the distance between the centers of the extremal pixels.
+		//  That distance in pixels is Resolution-1.
+		FVector2D TargetPixelSize(Coverage / FVector2D::Max(Resolution - 1, FVector2D(1, 1)));
+		return TargetPixelSize * Resolution;
+	}
 }
 
 #if WITH_EDITOR
@@ -501,9 +518,12 @@ void ULandscapeTexturePatch::GetCommonShaderParams(const FTransform& LandscapeHe
 	FTransform& PatchToWorldOut, FVector2f& PatchWorldDimensionsOut, FMatrix44f& HeightmapToPatchOut, FIntRect& DestinationBoundsOut, 
 	FVector2f& EdgeUVDeadBorderOut, float& FalloffWorldMarginOut) const
 {
+	using namespace LandscapeTexturePatchLocals;
+
 	PatchToWorldOut = GetPatchToWorldTransform();
 
-	FVector2D FullPatchDimensions = GetFullUnscaledWorldSize();
+	FVector2D FullPatchDimensions = bUseExternalTextureFix ? GetCoverageWithExtraPixel(FVector2D(SourceResolutionIn), GetUnscaledCoverage())
+		: GetFullUnscaledWorldSize();
 	PatchWorldDimensionsOut = FVector2f(FullPatchDimensions);
 
 	FTransform FromPatchUVToPatch(FQuat4d::Identity, FVector3d(-FullPatchDimensions.X / 2, -FullPatchDimensions.Y / 2, 0),
@@ -1040,7 +1060,10 @@ void ULandscapeTexturePatch::ReinitializeWeightPatch(ULandscapeWeightPatchTextur
 FMatrix44f ULandscapeTexturePatch::GetPatchToHeightmapUVs(const FTransform& LandscapeHeightmapToWorld,
 	int32 PatchSizeX, int32 PatchSizeY, int32 HeightmapSizeX, int32 HeightmapSizeY) const
 {
-	FVector2D FullPatchDimensions = GetFullUnscaledWorldSize();
+	using namespace LandscapeTexturePatchLocals;
+
+	FVector2D FullPatchDimensions = bUseExternalTextureFix ? GetCoverageWithExtraPixel(FVector2D(PatchSizeX, PatchSizeY), GetUnscaledCoverage())
+		: GetFullUnscaledWorldSize();
 
 	FTransform PatchPixelToPatchLocal(FQuat4d::Identity, FVector3d(-FullPatchDimensions.X / 2, -FullPatchDimensions.Y / 2, 0),
 		FVector3d(FullPatchDimensions.X / PatchSizeX, FullPatchDimensions.Y / PatchSizeY, 1));
@@ -1169,6 +1192,47 @@ TStructOnScope<FActorComponentInstanceData> ULandscapeTexturePatch::GetComponent
 	SetAllInternalDataTransactionalFlags(true);
 
 	return ToReturn;
+}
+
+void ULandscapeTexturePatch::CheckForErrors()
+{
+	auto DidPatchUseATextureAsset = [this]()
+	{
+		if (HeightSourceMode == ELandscapeTexturePatchSourceMode::TextureAsset && HeightTextureAsset)
+		{
+			return true;
+		}
+		for (const TObjectPtr<ULandscapeWeightPatchTextureInfo>& WeightPatch : WeightPatches)
+		{
+			if (IsValid(WeightPatch) && WeightPatch->SourceMode == ELandscapeTexturePatchSourceMode::TextureAsset
+				&& WeightPatch->TextureAsset)
+			{
+				return true;
+			}
+		}
+		return false;
+	};
+
+	if (!IsTemplate()
+		&& GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::LandscapeTexturePatchUsesTextureAssetResolution
+		&& DidPatchUseATextureAsset())
+	{
+		FFormatNamedArguments Arguments;
+		Arguments.Add(TEXT("Package"), FText::FromString(*GetNameSafe(GetPackage())));
+		Arguments.Add(TEXT("Actor"), FText::FromString(*GetNameSafe(this)));
+
+		FMessageLog("MapCheck").Warning()
+			->AddToken(FUObjectToken::Create(this))
+			->AddToken(FTextToken::Create(FText::Format(LOCTEXT("PatchAlignmentMightBeAdjusted", "Patch was saved with a texture "
+				"asset when alignment code for texture assets had a minor bug. Verify that difference in landscape is negligible, and "
+				"resave the patch. "
+				"(Package: {Package}, Actor: {Actor})."), Arguments)))
+			->AddToken(FActionToken::Create(LOCTEXT("MarkDirtyButton", "Mark dirty"), FText(),
+				FOnActionTokenExecuted::CreateWeakLambda(this, [this]()
+					{
+						MarkPackageDirty();
+					})));
+	}
 }
 
 #endif
@@ -1311,12 +1375,9 @@ void ULandscapeTexturePatch::SetResolution(FVector2D ResolutionIn)
 
 FVector2D ULandscapeTexturePatch::GetFullUnscaledWorldSize() const
 {
-	FVector2D Resolution = GetResolution();
+	using namespace LandscapeTexturePatchLocals;
 
-	// UnscaledPatchCoverage is meant to represent the distance between the centers of the extremal pixels.
-	// That distance in pixels is Resolution-1.
-	FVector2D TargetPixelSize(UnscaledPatchCoverage / FVector2D::Max(Resolution - 1, FVector2D(1, 1)));
-	return TargetPixelSize * Resolution;
+	return GetCoverageWithExtraPixel(GetResolution(), UnscaledPatchCoverage);
 }
 
 FTransform ULandscapeTexturePatch::GetPatchToWorldTransform() const
@@ -1413,6 +1474,12 @@ void ULandscapeTexturePatch::PostEditChangeProperty(FPropertyChangedEvent& Prope
 	}
 
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+}
+
+void ULandscapeTexturePatch::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 }
 
 void ULandscapeWeightPatchTextureInfo::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
@@ -1997,7 +2064,7 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeTexturePatch::
 	TArray<FEditLayerRenderItem> AffectedAreas;
 
 	FTransform ComponentTransform = this->GetComponentToWorld();
-	FOOBox2D PatchArea(ComponentTransform, GetFullUnscaledWorldSize());
+	FOOBox2D PatchArea(ComponentTransform, GetUnscaledCoverage());
 	FInputWorldArea InputWorldArea = FInputWorldArea::CreateOOBox(PatchArea);
 	FOutputWorldArea OutputWorldArea = FOutputWorldArea::CreateOOBox(PatchArea);
 
@@ -2023,3 +2090,5 @@ TArray<UE::Landscape::EditLayers::FEditLayerRenderItem> ULandscapeTexturePatch::
 	return AffectedAreas;
 }
 #endif // WITH_EDITOR
+
+#undef LOCTEXT_NAMESPACE
