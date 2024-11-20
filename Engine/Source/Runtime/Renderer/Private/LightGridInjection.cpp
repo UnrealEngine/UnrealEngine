@@ -173,18 +173,18 @@ bool LightGridUses16BitBuffers(EShaderPlatform Platform)
 	return RHISupportsBufferLoadTypeConversion(Platform) && !IsMobilePlatform(Platform);
 }
 
-void SetupDummyForwardLightUniformParameters(FRDGBuilder& GraphBuilder, FForwardLightData& ForwardLightData, EShaderPlatform ShaderPlatform)
+void SetupDummyForwardLightUniformParameters(FRDGBuilder& GraphBuilder, FForwardLightUniformParameters& ForwardLightUniformParameters, EShaderPlatform ShaderPlatform)
 {
 	const FRDGSystemTextures& SystemTextures = FRDGSystemTextures::Get(GraphBuilder);
 	
-	ForwardLightData.DirectionalLightShadowmapAtlas = SystemTextures.Black;
-	ForwardLightData.DirectionalLightStaticShadowmap = GBlackTexture->TextureRHI;
+	ForwardLightUniformParameters.DirectionalLightShadowmapAtlas = SystemTextures.Black;
+	ForwardLightUniformParameters.DirectionalLightStaticShadowmap = GBlackTexture->TextureRHI;
 
 	FRDGBufferRef ForwardLocalLightBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FVector4f));
-	ForwardLightData.ForwardLocalLightBuffer = GraphBuilder.CreateSRV(ForwardLocalLightBuffer);
+	ForwardLightUniformParameters.ForwardLocalLightBuffer = GraphBuilder.CreateSRV(ForwardLocalLightBuffer);
 
 	FRDGBufferRef NumCulledLightsGrid = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32));
-	ForwardLightData.NumCulledLightsGrid = GraphBuilder.CreateSRV(NumCulledLightsGrid);
+	ForwardLightUniformParameters.NumCulledLightsGrid = GraphBuilder.CreateSRV(NumCulledLightsGrid);
 
 	const bool bLightGridUses16BitBuffers = LightGridUses16BitBuffers(ShaderPlatform);
 	FRDGBufferSRVRef CulledLightDataGridSRV = nullptr;
@@ -198,36 +198,36 @@ void SetupDummyForwardLightUniformParameters(FRDGBuilder& GraphBuilder, FForward
 		FRDGBufferRef CulledLightDataGrid = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32));
 		CulledLightDataGridSRV = GraphBuilder.CreateSRV(CulledLightDataGrid);
 	}
-	ForwardLightData.CulledLightDataGrid32Bit = CulledLightDataGridSRV;
-	ForwardLightData.CulledLightDataGrid16Bit = CulledLightDataGridSRV;
+	ForwardLightUniformParameters.CulledLightDataGrid32Bit = CulledLightDataGridSRV;
+	ForwardLightUniformParameters.CulledLightDataGrid16Bit = CulledLightDataGridSRV;
 
-	ForwardLightData.LightFunctionAtlasLightIndex = 0;
+	ForwardLightUniformParameters.LightFunctionAtlasLightIndex = 0;
 
-	ForwardLightData.bAffectsTranslucentLighting = 0;
+	ForwardLightUniformParameters.bAffectsTranslucentLighting = 0;
 
 	FRDGBufferRef LightViewDataBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(FLightViewData));
-	ForwardLightData.LightViewData = GraphBuilder.CreateSRV(LightViewDataBuffer);
+	ForwardLightUniformParameters.LightViewData = GraphBuilder.CreateSRV(LightViewDataBuffer);
 }
 
-TRDGUniformBufferRef<FForwardLightData> CreateDummyForwardLightUniformBuffer(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform)
+TRDGUniformBufferRef<FForwardLightUniformParameters> CreateDummyForwardLightUniformBuffer(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform)
 {
-	FForwardLightData* ForwardLightData = GraphBuilder.AllocParameters<FForwardLightData>();
-	SetupDummyForwardLightUniformParameters(GraphBuilder, *ForwardLightData, ShaderPlatform);
-	return GraphBuilder.CreateUniformBuffer(ForwardLightData);
+	FForwardLightUniformParameters* ForwardLightUniformParameters = GraphBuilder.AllocParameters<FForwardLightUniformParameters>();
+	SetupDummyForwardLightUniformParameters(GraphBuilder, *ForwardLightUniformParameters, ShaderPlatform);
+	return GraphBuilder.CreateUniformBuffer(ForwardLightUniformParameters);
 }
 
 void SetDummyForwardLightUniformBufferOnViews(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, TArray<FViewInfo>& Views)
 {
-	TRDGUniformBufferRef<FForwardLightData> ForwardLightUniformBuffer = CreateDummyForwardLightUniformBuffer(GraphBuilder, ShaderPlatform);
+	TRDGUniformBufferRef<FForwardLightUniformParameters> ForwardLightUniformBuffer = CreateDummyForwardLightUniformBuffer(GraphBuilder, ShaderPlatform);
 	for (auto& View : Views)
 	{
 		View.ForwardLightingResources.SetUniformBuffer(ForwardLightUniformBuffer);
 	}
 }
 
-IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FForwardLightData, "ForwardLightData");
+IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FForwardLightUniformParameters, "ForwardLightStruct");
 
-FForwardLightData::FForwardLightData()
+FForwardLightUniformParameters::FForwardLightUniformParameters()
 {
 	FMemory::Memzero(*this);
 	ShadowmapSampler = TStaticSamplerState<SF_Point,AM_Clamp,AM_Clamp,AM_Clamp>::GetRHI();
@@ -722,7 +722,7 @@ FLightGrid LightGridInjection(
 	return Output;
 }
 
-FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet, TArray<FForwardLightData*, TInlineAllocator<2>>& PerViewForwardLightData)
+FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet, TArray<FForwardLightUniformParameters*, TInlineAllocator<2>>& PerViewForwardLightUniformParameters)
 {
 	FComputeLightGridOutput Result = {};
 
@@ -747,9 +747,9 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 		View.ForwardLightingResources.SelectedForwardDirectionalLightProxy = nullptr;
 
-		FForwardLightData* ForwardLightData = PerViewForwardLightData[ViewIndex];
-		ForwardLightData->DirectionalLightShadowmapAtlas = SystemTextures.Black;
-		ForwardLightData->DirectionalLightStaticShadowmap = GBlackTexture->TextureRHI;
+		FForwardLightUniformParameters* ForwardLightUniformParameters = PerViewForwardLightUniformParameters[ViewIndex];
+		ForwardLightUniformParameters->DirectionalLightShadowmapAtlas = SystemTextures.Black;
+		ForwardLightUniformParameters->DirectionalLightStaticShadowmap = GBlackTexture->TextureRHI;
 
 		TArray<FForwardLocalLightData, SceneRenderingAllocator> ForwardLocalLightData;
 		TArray<int32, SceneRenderingAllocator>  LocalLightVisibleLightInfosIndex;
@@ -947,7 +947,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 					// On mobile there is a separate FMobileDirectionalLightShaderParameters UB which holds all directional light data.
 					else if (SortedLightInfo.SortKey.Fields.LightType == LightType_Directional && ViewFamily.EngineShowFlags.DirectionalLights && !IsMobilePlatform(View.GetShaderPlatform()))
 					{
-						// The selected forward directional light is also used for volumetric lighting using ForwardLightData UB.
+						// The selected forward directional light is also used for volumetric lighting using ForwardLightUniformParameters UB.
 						// Also some people noticed that depending on the order a two directional lights are made visible in a level, the selected light for volumetric fog lighting will be different.
 						// So to be clear and avoid such issue, we select the most intense directional light for forward shading and volumetric lighting.
 						const float LightIntensitySq = FVector3f(LightParameters.Color).SizeSquared();
@@ -972,22 +972,22 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							SelectedForwardDirectionalLightIntensitySq = LightIntensitySq;
 							View.ForwardLightingResources.SelectedForwardDirectionalLightProxy = LightProxy;
 
-							ForwardLightData->HasDirectionalLight = 1;
-							ForwardLightData->DirectionalLightColor = FVector3f(LightParameters.Color);
-							ForwardLightData->DirectionalLightVolumetricScatteringIntensity = LightProxy->GetVolumetricScatteringIntensity();
-							ForwardLightData->DirectionalLightSpecularScale = FMath::Clamp(LightProxy->GetSpecularScale(), 0.f, 1.f);
-							ForwardLightData->DirectionalLightDiffuseScale = FMath::Clamp(LightProxy->GetDiffuseScale(), 0.f, 1.f);
-							ForwardLightData->DirectionalLightDirection = LightParameters.Direction;
-							ForwardLightData->DirectionalLightSourceRadius = LightParameters.SourceRadius;
-							ForwardLightData->DirectionalLightSoftSourceRadius = LightParameters.SoftSourceRadius;
-							ForwardLightData->DirectionalLightSceneInfoExtraDataPacked = LightSceneInfoExtraDataPacked;
-							ForwardLightData->DirectionalLightVSM = INDEX_NONE;
-							ForwardLightData->LightFunctionAtlasLightIndex = LightParameters.LightFunctionAtlasLightIndex;
-							ForwardLightData->bAffectsTranslucentLighting = LightParameters.bAffectsTranslucentLighting;
+							ForwardLightUniformParameters->HasDirectionalLight = 1;
+							ForwardLightUniformParameters->DirectionalLightColor = FVector3f(LightParameters.Color);
+							ForwardLightUniformParameters->DirectionalLightVolumetricScatteringIntensity = LightProxy->GetVolumetricScatteringIntensity();
+							ForwardLightUniformParameters->DirectionalLightSpecularScale = FMath::Clamp(LightProxy->GetSpecularScale(), 0.f, 1.f);
+							ForwardLightUniformParameters->DirectionalLightDiffuseScale = FMath::Clamp(LightProxy->GetDiffuseScale(), 0.f, 1.f);
+							ForwardLightUniformParameters->DirectionalLightDirection = LightParameters.Direction;
+							ForwardLightUniformParameters->DirectionalLightSourceRadius = LightParameters.SourceRadius;
+							ForwardLightUniformParameters->DirectionalLightSoftSourceRadius = LightParameters.SoftSourceRadius;
+							ForwardLightUniformParameters->DirectionalLightSceneInfoExtraDataPacked = LightSceneInfoExtraDataPacked;
+							ForwardLightUniformParameters->DirectionalLightVSM = INDEX_NONE;
+							ForwardLightUniformParameters->LightFunctionAtlasLightIndex = LightParameters.LightFunctionAtlasLightIndex;
+							ForwardLightUniformParameters->bAffectsTranslucentLighting = LightParameters.bAffectsTranslucentLighting;
 
 							const FVector2D FadeParams = LightProxy->GetDirectionalLightDistanceFadeParameters(View.GetFeatureLevel(), LightSceneInfo->IsPrecomputedLightingValid(), View.MaxShadowCascades);
 
-							ForwardLightData->DirectionalLightDistanceFadeMAD = FVector2f(FadeParams.Y, -FadeParams.X * FadeParams.Y);	// LWC_TODO: Precision loss
+							ForwardLightUniformParameters->DirectionalLightDistanceFadeMAD = FVector2f(FadeParams.Y, -FadeParams.X * FadeParams.Y);	// LWC_TODO: Precision loss
 
 							const FMatrix TranslatedWorldToWorld = FTranslationMatrix(-View.ViewMatrices.GetPreViewTranslation());
 
@@ -995,11 +995,11 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 							{
 								const TArray<FProjectedShadowInfo*, SceneRenderingAllocator>& DirectionalLightShadowInfos = VisibleLightInfos[LightSceneInfo->Id].AllProjectedShadows;
 
-								ForwardLightData->DirectionalLightVSM = VirtualShadowMapId;
+								ForwardLightUniformParameters->DirectionalLightVSM = VirtualShadowMapId;
 
-								ForwardLightData->NumDirectionalLightCascades = 0;
+								ForwardLightUniformParameters->NumDirectionalLightCascades = 0;
 								// Unused cascades should compare > all scene depths
-								ForwardLightData->CascadeEndDepths = FVector4f(MAX_FLT, MAX_FLT, MAX_FLT, MAX_FLT);
+								ForwardLightUniformParameters->CascadeEndDepths = FVector4f(MAX_FLT, MAX_FLT, MAX_FLT, MAX_FLT);
 
 								for (const FProjectedShadowInfo* ShadowInfo : DirectionalLightShadowInfos)
 								{
@@ -1016,19 +1016,19 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 									if (ShadowInfo->IsWholeSceneDirectionalShadow() && !ShadowInfo->HasVirtualShadowMap() && ShadowInfo->bAllocated && CascadeIndex < GMaxForwardShadowCascades)
 									{
-										const FMatrix WorldToShadow = ShadowInfo->GetWorldToShadowMatrix(ForwardLightData->DirectionalLightShadowmapMinMax[CascadeIndex]);
+										const FMatrix WorldToShadow = ShadowInfo->GetWorldToShadowMatrix(ForwardLightUniformParameters->DirectionalLightShadowmapMinMax[CascadeIndex]);
 										const FMatrix44f TranslatedWorldToShadow = FMatrix44f(TranslatedWorldToWorld * WorldToShadow);
 
-										ForwardLightData->NumDirectionalLightCascades++;
-										ForwardLightData->DirectionalLightTranslatedWorldToShadowMatrix[CascadeIndex] = TranslatedWorldToShadow;
-										ForwardLightData->CascadeEndDepths[CascadeIndex] = ShadowInfo->CascadeSettings.SplitFar;
+										ForwardLightUniformParameters->NumDirectionalLightCascades++;
+										ForwardLightUniformParameters->DirectionalLightTranslatedWorldToShadowMatrix[CascadeIndex] = TranslatedWorldToShadow;
+										ForwardLightUniformParameters->CascadeEndDepths[CascadeIndex] = ShadowInfo->CascadeSettings.SplitFar;
 
 										if (CascadeIndex == 0)
 										{
-											ForwardLightData->DirectionalLightShadowmapAtlas = GraphBuilder.RegisterExternalTexture(ShadowInfo->RenderTargets.DepthTarget);
-											ForwardLightData->DirectionalLightDepthBias = ShadowInfo->GetShaderDepthBias();
-											FVector2D AtlasSize = ForwardLightData->DirectionalLightShadowmapAtlas->Desc.Extent;
-											ForwardLightData->DirectionalLightShadowmapAtlasBufferSize = FVector4f(AtlasSize.X, AtlasSize.Y, 1.0f / AtlasSize.X, 1.0f / AtlasSize.Y);
+											ForwardLightUniformParameters->DirectionalLightShadowmapAtlas = GraphBuilder.RegisterExternalTexture(ShadowInfo->RenderTargets.DepthTarget);
+											ForwardLightUniformParameters->DirectionalLightDepthBias = ShadowInfo->GetShaderDepthBias();
+											FVector2D AtlasSize = ForwardLightUniformParameters->DirectionalLightShadowmapAtlas->Desc.Extent;
+											ForwardLightUniformParameters->DirectionalLightShadowmapAtlasBufferSize = FVector4f(AtlasSize.X, AtlasSize.Y, 1.0f / AtlasSize.X, 1.0f / AtlasSize.Y);
 										}
 									}
 								}
@@ -1040,19 +1040,19 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 																	&& StaticShadowDepthMap->Data 
 																	&& !StaticShadowDepthMap->Data->WorldToLight.ContainsNaN()
 																	&& StaticShadowDepthMap->TextureRHI ? 1 : 0;
-							ForwardLightData->DirectionalLightUseStaticShadowing = bStaticallyShadowedValue;
+							ForwardLightUniformParameters->DirectionalLightUseStaticShadowing = bStaticallyShadowedValue;
 							if (bStaticallyShadowedValue)
 							{
 								const FMatrix44f TranslatedWorldToShadow = FMatrix44f(TranslatedWorldToWorld * StaticShadowDepthMap->Data->WorldToLight);
-								ForwardLightData->DirectionalLightStaticShadowBufferSize = FVector4f(StaticShadowDepthMap->Data->ShadowMapSizeX, StaticShadowDepthMap->Data->ShadowMapSizeY, 1.0f / StaticShadowDepthMap->Data->ShadowMapSizeX, 1.0f / StaticShadowDepthMap->Data->ShadowMapSizeY);
-								ForwardLightData->DirectionalLightTranslatedWorldToStaticShadow = TranslatedWorldToShadow;
-								ForwardLightData->DirectionalLightStaticShadowmap = StaticShadowDepthMap->TextureRHI;
+								ForwardLightUniformParameters->DirectionalLightStaticShadowBufferSize = FVector4f(StaticShadowDepthMap->Data->ShadowMapSizeX, StaticShadowDepthMap->Data->ShadowMapSizeY, 1.0f / StaticShadowDepthMap->Data->ShadowMapSizeX, 1.0f / StaticShadowDepthMap->Data->ShadowMapSizeY);
+								ForwardLightUniformParameters->DirectionalLightTranslatedWorldToStaticShadow = TranslatedWorldToShadow;
+								ForwardLightUniformParameters->DirectionalLightStaticShadowmap = StaticShadowDepthMap->TextureRHI;
 							}
 							else
 							{
-								ForwardLightData->DirectionalLightStaticShadowBufferSize = FVector4f(0, 0, 0, 0);
-								ForwardLightData->DirectionalLightTranslatedWorldToStaticShadow = FMatrix44f::Identity;
-								ForwardLightData->DirectionalLightStaticShadowmap = GWhiteTexture->TextureRHI;
+								ForwardLightUniformParameters->DirectionalLightStaticShadowBufferSize = FVector4f(0, 0, 0, 0);
+								ForwardLightUniformParameters->DirectionalLightTranslatedWorldToStaticShadow = FMatrix44f::Identity;
+								ForwardLightUniformParameters->DirectionalLightStaticShadowmap = GWhiteTexture->TextureRHI;
 							}
 						}
 					}
@@ -1084,23 +1084,23 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		View.bLightGridHasTexturedLights = bHasTexturedLights;
 
 		const FIntPoint LightGridSizeXY = FIntPoint::DivideAndRoundUp(View.ViewRect.Size(), GLightGridPixelSize);
-		ForwardLightData->ForwardLocalLightBuffer = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ForwardLocalLightBuffer));
-		ForwardLightData->NumLocalLights = NumLocalLightsFinal;
-		ForwardLightData->NumReflectionCaptures = View.NumBoxReflectionCaptures + View.NumSphereReflectionCaptures;
-		ForwardLightData->NumGridCells = LightGridSizeXY.X * LightGridSizeXY.Y * GLightGridSizeZ;
-		ForwardLightData->CulledGridSize = FIntVector(LightGridSizeXY.X, LightGridSizeXY.Y, GLightGridSizeZ);
-		ForwardLightData->MaxCulledLightsPerCell = GLightLinkedListCulling ? NumLocalLightsFinal: GMaxCulledLightsPerCell;
-		ForwardLightData->LightGridPixelSizeShift = FMath::FloorLog2(GLightGridPixelSize);
-		ForwardLightData->SimpleLightsEndIndex = SimpleLightsEnd;
-		ForwardLightData->ClusteredDeferredSupportedEndIndex = ClusteredSupportedEnd;
-		ForwardLightData->DirectLightingShowFlag = ViewFamily.EngineShowFlags.DirectLighting ? 1 : 0;
+		ForwardLightUniformParameters->ForwardLocalLightBuffer = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ForwardLocalLightBuffer));
+		ForwardLightUniformParameters->NumLocalLights = NumLocalLightsFinal;
+		ForwardLightUniformParameters->NumReflectionCaptures = View.NumBoxReflectionCaptures + View.NumSphereReflectionCaptures;
+		ForwardLightUniformParameters->NumGridCells = LightGridSizeXY.X * LightGridSizeXY.Y * GLightGridSizeZ;
+		ForwardLightUniformParameters->CulledGridSize = FIntVector(LightGridSizeXY.X, LightGridSizeXY.Y, GLightGridSizeZ);
+		ForwardLightUniformParameters->MaxCulledLightsPerCell = GLightLinkedListCulling ? NumLocalLightsFinal: GMaxCulledLightsPerCell;
+		ForwardLightUniformParameters->LightGridPixelSizeShift = FMath::FloorLog2(GLightGridPixelSize);
+		ForwardLightUniformParameters->SimpleLightsEndIndex = SimpleLightsEnd;
+		ForwardLightUniformParameters->ClusteredDeferredSupportedEndIndex = ClusteredSupportedEnd;
+		ForwardLightUniformParameters->DirectLightingShowFlag = ViewFamily.EngineShowFlags.DirectLighting ? 1 : 0;
 
 		// Clamp far plane to something reasonable
 		const float KilometersToCentimeters = 100000.0f;
 		const float LightCullingMaxDistance = GLightCullingMaxDistanceOverrideKilometers <= 0.0f ? (float)UE_OLD_HALF_WORLD_MAX / 5.0f : GLightCullingMaxDistanceOverrideKilometers * KilometersToCentimeters;
 		float FarPlane = FMath::Min(FMath::Max(FurthestLight, View.FurthestReflectionCaptureDistance), LightCullingMaxDistance);
 		FVector ZParams = GetLightGridZParams(View.NearClippingDistance, FarPlane + 10.f);
-		ForwardLightData->LightGridZParams = (FVector3f)ZParams;
+		ForwardLightUniformParameters->LightGridZParams = (FVector3f)ZParams;
 
 		const uint64 NumIndexableLights = !bLightGridUses16BitBuffers ? (1llu << (sizeof(FLightIndexType32) * 8llu)) : (1llu << (sizeof(FLightIndexType) * 8llu));
 
@@ -1149,20 +1149,20 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		}
 
 		RDG_EVENT_SCOPE(GraphBuilder, "CullLights %ux%ux%u NumLights %u NumCaptures %u",
-			ForwardLightData->CulledGridSize.X,
-			ForwardLightData->CulledGridSize.Y,
-			ForwardLightData->CulledGridSize.Z,
-			ForwardLightData->NumLocalLights,
-			ForwardLightData->NumReflectionCaptures);
+			ForwardLightUniformParameters->CulledGridSize.X,
+			ForwardLightUniformParameters->CulledGridSize.Y,
+			ForwardLightUniformParameters->CulledGridSize.Z,
+			ForwardLightUniformParameters->NumLocalLights,
+			ForwardLightUniformParameters->NumReflectionCaptures);
 
 		FLightGrid ParentLightGrid;
 		uint32 ParentLightGridFactor = 1;
 
-		if(CVarLightCullingTwoLevel.GetValueOnRenderThread() && (int32)ForwardLightData->NumLocalLights > CVarLightCullingTwoLevelThreshold.GetValueOnRenderThread())
+		if(CVarLightCullingTwoLevel.GetValueOnRenderThread() && (int32)ForwardLightUniformParameters->NumLocalLights > CVarLightCullingTwoLevelThreshold.GetValueOnRenderThread())
 		{
 			ParentLightGridFactor = (uint32)FMath::Pow(2.0f, FMath::Clamp(CVarLightCullingTwoLevelExponent.GetValueOnRenderThread(), 1, 4));
 
-			FIntVector ParentLightGridSize = FIntVector::DivideAndRoundUp(ForwardLightData->CulledGridSize, ParentLightGridFactor);
+			FIntVector ParentLightGridSize = FIntVector::DivideAndRoundUp(ForwardLightUniformParameters->CulledGridSize, ParentLightGridFactor);
 
 			ParentLightGrid = LightGridInjection(
 				GraphBuilder,
@@ -1171,13 +1171,13 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 				FMath::FloorLog2(GLightGridPixelSize * ParentLightGridFactor),
 				ParentLightGridFactor,
 				MaxNumCells, // TODO: could potentially be reduced on coarse grid
-				ForwardLightData->LightGridZParams,
+				ForwardLightUniformParameters->LightGridZParams,
 				LightGridCullMarginXY,
 				LightGridCullMarginZ,
 				LightGridCullMarginZParams,
 				LightGridCullMaxZ,
-				ForwardLightData->NumLocalLights,
-				ForwardLightData->NumReflectionCaptures,
+				ForwardLightUniformParameters->NumLocalLights,
+				ForwardLightUniformParameters->NumReflectionCaptures,
 				MegaLightsSupportedStart,
 				bLightGridUses16BitBuffers,
 				bHasRectLights && (GLightGridRefineRectLightBounds != 0),
@@ -1208,17 +1208,17 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		FLightGrid LightGrid = LightGridInjection(
 			GraphBuilder,
 			View,
-			ForwardLightData->CulledGridSize,
-			ForwardLightData->LightGridPixelSizeShift,
+			ForwardLightUniformParameters->CulledGridSize,
+			ForwardLightUniformParameters->LightGridPixelSizeShift,
 			1,
 			MaxNumCells,
-			ForwardLightData->LightGridZParams,
+			ForwardLightUniformParameters->LightGridZParams,
 			LightGridCullMarginXY,
 			LightGridCullMarginZ,
 			LightGridCullMarginZParams,
 			LightGridCullMaxZ,
-			ForwardLightData->NumLocalLights,
-			ForwardLightData->NumReflectionCaptures,
+			ForwardLightUniformParameters->NumLocalLights,
+			ForwardLightUniformParameters->NumReflectionCaptures,
 			MegaLightsSupportedStart,
 			bLightGridUses16BitBuffers,
 			bHasRectLights && (GLightGridRefineRectLightBounds != 0),
@@ -1232,9 +1232,9 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 			ParentLightGrid.CulledLightDataGridSRV,
 			ParentLightGridFactor);
 
-		ForwardLightData->CulledLightDataGrid32Bit = LightGrid.CulledLightDataGridSRV;
-		ForwardLightData->CulledLightDataGrid16Bit = LightGrid.CulledLightDataGridSRV;
-		ForwardLightData->NumCulledLightsGrid = LightGrid.NumCulledLightsGridSRV;
+		ForwardLightUniformParameters->CulledLightDataGrid32Bit = LightGrid.CulledLightDataGridSRV;
+		ForwardLightUniformParameters->CulledLightDataGrid16Bit = LightGrid.CulledLightDataGridSRV;
+		ForwardLightUniformParameters->NumCulledLightsGrid = LightGrid.NumCulledLightsGridSRV;
 	}
 
 #if WITH_EDITOR
@@ -1255,12 +1255,12 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 {
 	SCOPED_NAMED_EVENT(PrepareForwardLightData, FColor::Emerald);
 
-	TArray<FForwardLightData*, TInlineAllocator<2>> PerViewForwardLightData;
-	PerViewForwardLightData.Reserve(Views.Num());
+	TArray<FForwardLightUniformParameters*, TInlineAllocator<2>> PerViewForwardLightUniformParameters;
+	PerViewForwardLightUniformParameters.Reserve(Views.Num());
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
-		PerViewForwardLightData.Add(GraphBuilder.AllocParameters<FForwardLightData>());
+		PerViewForwardLightUniformParameters.Add(GraphBuilder.AllocParameters<FForwardLightUniformParameters>());
 	}
 
 	// TODO: Add simple lights to GPU Scene Lights
@@ -1355,16 +1355,16 @@ FComputeLightGridOutput FSceneRenderer::PrepareForwardLightData(FRDGBuilder& Gra
 
 		FRDGBufferRef LightViewDataBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("LightViewData"), LightViewData);
 
-		FForwardLightData* ForwardLightData = PerViewForwardLightData[ViewIndex];
-		ForwardLightData->LightViewData = GraphBuilder.CreateSRV(LightViewDataBuffer);
+		FForwardLightUniformParameters* ForwardLightUniformParameters = PerViewForwardLightUniformParameters[ViewIndex];
+		ForwardLightUniformParameters->LightViewData = GraphBuilder.CreateSRV(LightViewDataBuffer);
 	}
 
-	FComputeLightGridOutput Result = ComputeLightGrid(GraphBuilder, bCullLightsToGrid, SortedLightSet, PerViewForwardLightData);
+	FComputeLightGridOutput Result = ComputeLightGrid(GraphBuilder, bCullLightsToGrid, SortedLightSet, PerViewForwardLightUniformParameters);
 
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ++ViewIndex)
 	{
 		FViewInfo& View = Views[ViewIndex];
-		View.ForwardLightingResources.SetUniformBuffer(GraphBuilder.CreateUniformBuffer(PerViewForwardLightData[ViewIndex]));
+		View.ForwardLightingResources.SetUniformBuffer(GraphBuilder.CreateUniformBuffer(PerViewForwardLightUniformParameters[ViewIndex]));
 	}
 
 	return Result;
@@ -1485,7 +1485,7 @@ class FDebugLightGridPS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightData, Forward)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintParameters)
 		SHADER_PARAMETER_TEXTURE(Texture2D, MiniFontTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DepthTexture)
@@ -1541,7 +1541,7 @@ FScreenPassTexture AddVisualizeLightGridPass(FRDGBuilder& GraphBuilder, const FV
 		TShaderMapRef<FDebugLightGridPS> PixelShader(View.ShaderMap, PermutationVector);
 		FDebugLightGridPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FDebugLightGridPS::FParameters>();
 		PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
-		PassParameters->Forward = View.ForwardLightingResources.ForwardLightUniformBuffer;
+		PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintParameters);
 		PassParameters->DepthTexture = SceneDepthTexture.IsValid() ? SceneDepthTexture.Texture : GSystemTextures.GetMaxFP16Depth(GraphBuilder);
 		PassParameters->ScreenToPrimaryScreenPos = (

@@ -285,7 +285,7 @@ class FRenderLightingCacheWithLiveShadingCS : public FMeshMaterialShader
 		// Shadow data
 		SHADER_PARAMETER(float, ShadowStepSize)
 		SHADER_PARAMETER(float, ShadowStepFactor)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightData, ForwardLightData)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVolumeShadowingShaderParameters, VolumeShadowingShaderParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, VirtualShadowMapSamplingParameters)
 		SHADER_PARAMETER(int32, VirtualShadowMapId)
@@ -465,7 +465,7 @@ class FRenderSingleScatteringWithLiveShadingCS : public FMeshMaterialShader
 		// Shadow data
 		SHADER_PARAMETER(float, ShadowStepSize)
 		SHADER_PARAMETER(float, ShadowStepFactor)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightData, ForwardLightData)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVolumeShadowingShaderParameters, VolumeShadowingShaderParameters)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, VirtualShadowMapSamplingParameters)
 		SHADER_PARAMETER(int32, VirtualShadowMapId)
@@ -639,7 +639,7 @@ void AddComputePass(
 				FMeshDrawSingleShaderBindings SingleShaderBindings = ShaderBindings.GetSingleShaderBindings(SF_Compute);
 				ComputeShader->GetShaderBindings(Scene, Scene->GetFeatureLevel(), nullptr, *MaterialRenderProxy, Material, ShaderElementData, SingleShaderBindings);
 				SingleShaderBindings.Add(ComputeShader->template GetUniformBufferParameter<FDeferredLightUniformStruct>(), PassParameters->DeferredLight.GetUniformBuffer());
-				SingleShaderBindings.Add(ComputeShader->template GetUniformBufferParameter<FForwardLightData>(), PassParameters->ForwardLightData.GetUniformBuffer()->GetRHIRef());
+				SingleShaderBindings.Add(ComputeShader->template GetUniformBufferParameter<FForwardLightUniformParameters>(), PassParameters->ForwardLightStruct.GetUniformBuffer()->GetRHIRef());
 				SingleShaderBindings.Add(ComputeShader->template GetUniformBufferParameter<FVirtualShadowMapUniformParameters>(), PassParameters->VirtualShadowMapSamplingParameters.VirtualShadowMap.GetUniformBuffer()->GetRHIRef());
 				if constexpr (bWithLumen)
 				{
@@ -788,7 +788,7 @@ static void RenderLightingCacheWithLiveShading(
 		PassParameters->StochasticFilteringMode = static_cast<int32>(HeterogeneousVolumes::GetStochasticFilteringMode());
 
 		// Shadow data
-		PassParameters->ForwardLightData = View.ForwardLightingResources.ForwardLightUniformBuffer;
+		PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 		if (VisibleLightInfo != nullptr)
 		{
 			const FProjectedShadowInfo* ProjectedShadowInfo = GetShadowForInjectionIntoVolumetricFog(*VisibleLightInfo);
@@ -1212,7 +1212,7 @@ void RenderSingleScatteringWithLiveShading(
 		PassParameters->StochasticFilteringMode = static_cast<int32>(HeterogeneousVolumes::GetStochasticFilteringMode());
 
 		// Shadow data
-		PassParameters->ForwardLightData = View.ForwardLightingResources.ForwardLightUniformBuffer;
+		PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 		if (VisibleLightInfo != nullptr)
 		{
 			const FProjectedShadowInfo* ProjectedShadowInfo = GetShadowForInjectionIntoVolumetricFog(*VisibleLightInfo);

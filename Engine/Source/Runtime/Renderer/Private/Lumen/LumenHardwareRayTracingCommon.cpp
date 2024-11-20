@@ -397,7 +397,7 @@ void SetLumenHardwareRayTracingSharedParameters(
 	// Lighting data
 	SharedParameters->LightGridParameters = View.RayTracingLightGridUniformBuffer;
 	SharedParameters->ReflectionCapture = View.ReflectionCaptureUniformBuffer;
-	SharedParameters->Forward = View.ForwardLightingResources.ForwardLightUniformBuffer;
+	SharedParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 
 	// Inline
 	SharedParameters->HitGroupData = View.GetPrimaryView()->LumenHardwareRayTracingHitDataBuffer ? GraphBuilder.CreateSRV(View.GetPrimaryView()->LumenHardwareRayTracingHitDataBuffer) : nullptr;

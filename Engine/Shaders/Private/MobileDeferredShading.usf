@@ -7,7 +7,7 @@
 
 // Reroute MobileSceneTextures uniform buffer references to the base pass uniform buffer 
 #define MobileSceneTextures		MobileBasePass.SceneTextures
-#define ForwardLightData		MobileBasePass.Forward
+#define ForwardLightStruct		MobileBasePass.Forward
 #define PlanarReflectionStruct	MobileBasePass.PlanarReflection
 #define ReflectionStruct		MobileBasePass.ReflectionsParameters
 #define PreIntegratedGF			ReflectionStruct.PreIntegratedGF

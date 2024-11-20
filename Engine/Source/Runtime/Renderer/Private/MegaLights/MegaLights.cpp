@@ -1371,7 +1371,7 @@ void FDeferredShadingSceneRenderer::RenderMegaLights(FRDGBuilder& GraphBuilder, 
 			MegaLightsParameters.SceneTextures = GetSceneTextureParameters(GraphBuilder, SceneTextures.UniformBuffer);
 			MegaLightsParameters.SceneTexturesStruct = SceneTextures.UniformBuffer;
 			MegaLightsParameters.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-			MegaLightsParameters.ForwardLightData = View.ForwardLightingResources.ForwardLightUniformBuffer;
+			MegaLightsParameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 			MegaLightsParameters.LightFunctionAtlas = LightFunctionAtlas::BindGlobalParameters(GraphBuilder, View);
 
 			MegaLightsParameters.LightingChannelParameters = GetSceneLightingChannelParameters(GraphBuilder, LightingChannelsTexture);

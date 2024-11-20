@@ -756,7 +756,7 @@ bool GetBasePassShader<FUniformLightMapPolicy>(
 	}
 }
 
-extern void SetupDummyForwardLightUniformParameters(FRDGBuilder& GraphBuilder, FForwardLightData& ForwardLightData, EShaderPlatform ShaderPlatform);
+extern void SetupDummyForwardLightUniformParameters(FRDGBuilder& GraphBuilder, FForwardLightUniformParameters& ForwardLightUniformParameters, EShaderPlatform ShaderPlatform);
 
 void SetupSharedBasePassParameters(
 	FRDGBuilder& GraphBuilder,
@@ -765,9 +765,9 @@ void SetupSharedBasePassParameters(
 	bool bLumenGIEnabled,
 	FSharedBasePassUniformParameters& SharedParameters)
 {
-	if (View.ForwardLightingResources.ForwardLightData)
+	if (View.ForwardLightingResources.ForwardLightUniformParameters)
 	{
-		SharedParameters.Forward = *View.ForwardLightingResources.ForwardLightData;
+		SharedParameters.Forward = *View.ForwardLightingResources.ForwardLightUniformParameters;
 	}
 	else
 	{
@@ -779,14 +779,14 @@ void SetupSharedBasePassParameters(
 	if (View.IsInstancedStereoPass())
 	{
 		const FViewInfo& InstancedView = *View.GetInstancedView();
-		SharedParameters.ForwardISR = *InstancedView.ForwardLightingResources.ForwardLightData;
+		SharedParameters.ForwardISR = *InstancedView.ForwardLightingResources.ForwardLightUniformParameters;
 		SetupFogUniformParameters(GraphBuilder, (FViewInfo&)InstancedView, SharedParameters.FogISR);
 	}
 	else
 	{
-		if (View.ForwardLightingResources.ForwardLightData)
+		if (View.ForwardLightingResources.ForwardLightUniformParameters)
 		{
-			SharedParameters.ForwardISR = *View.ForwardLightingResources.ForwardLightData;
+			SharedParameters.ForwardISR = *View.ForwardLightingResources.ForwardLightUniformParameters;
 		}
 		else
 		{

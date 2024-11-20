@@ -236,10 +236,10 @@ void VisualizeMeshDistanceFieldCS(
 	float3 DirectionalLightColor = 10;
 	float3 DirectionalLightDirection = float3(.707f, 0, .707f);
 
-	if (ForwardLightData.HasDirectionalLight)
+	if (ForwardLightStruct.HasDirectionalLight)
 	{
-		DirectionalLightColor = ForwardLightData.DirectionalLightColor;
-		DirectionalLightDirection = ForwardLightData.DirectionalLightDirection;
+		DirectionalLightColor = ForwardLightStruct.DirectionalLightColor;
+		DirectionalLightDirection = ForwardLightStruct.DirectionalLightDirection;
 	}
 
 	if (bHit)

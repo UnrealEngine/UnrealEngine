@@ -193,7 +193,7 @@ FDeferredLightingSplit GetForwardDirectLightingSplit(
 			
 			#if VIRTUAL_SHADOW_MAP
 			BRANCH
-			if ( !bSkipDirLightVirtualShadowMapEvaluation && ForwardLightData.DirectionalLightVSM != INDEX_NONE )
+			if ( !bSkipDirLightVirtualShadowMapEvaluation && ForwardLightStruct.DirectionalLightVSM != INDEX_NONE )
 			{
 				#if SUPPORT_VSM_FOWARD_QUALITY == 1
 				{
@@ -203,7 +203,7 @@ FDeferredLightingSplit GetForwardDirectLightingSplit(
 					float SMRTRayOffset = ScreenRayLengthWorld;
 
 					FVirtualShadowMapSampleResult VirtualShadowMapSample = TraceDirectional(
-						ForwardLightData.DirectionalLightVSM,
+						ForwardLightStruct.DirectionalLightVSM,
 						DirectionalLight,
 						PixelPos,
 						GBufferData.Depth,
@@ -218,7 +218,7 @@ FDeferredLightingSplit GetForwardDirectLightingSplit(
 				}
 				#else
 				{
-					FVirtualShadowMapSampleResult VirtualShadowMapSample = SampleVirtualShadowMapDirectional( ForwardLightData.DirectionalLightVSM, TranslatedWorldPosition );
+					FVirtualShadowMapSampleResult VirtualShadowMapSample = SampleVirtualShadowMapDirectional( ForwardLightStruct.DirectionalLightVSM, TranslatedWorldPosition );
 					DynamicShadowFactor *= VirtualShadowMapSample.ShadowFactor;
 				}
 				#endif
@@ -262,7 +262,7 @@ FDeferredLightingSplit GetForwardDirectLightingSplit(
 	const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex, EyeIndex);
 
 	
-	// Limit max to ForwardLightData.NumLocalLights.
+	// Limit max to ForwardLightStruct.NumLocalLights.
 	// This prevents GPU hangs when the PS tries to read from uninitialized NumCulledLightsGrid buffer
 	const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumLights, GetMaxLightsPerCell(EyeIndex));
 
@@ -310,7 +310,7 @@ FDeferredLightingSplit GetForwardDirectLightingSplit(
 #endif
 
 	// Zero out direct lighting if show flag is disabled
-	if (ForwardLightData.DirectLightingShowFlag == 0)
+	if (ForwardLightStruct.DirectLightingShowFlag == 0)
 	{
 		DirectLighting.DiffuseLighting = 0.0f;
 		DirectLighting.SpecularLighting = 0.0f;
@@ -355,7 +355,7 @@ float3 GetForwardDirectLightingForVertexLighting(uint GridIndex, float3 Translat
 	
 	const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex, EyeIndex);
 
-	// Limit max to ForwardLightData.NumLocalLights.
+	// Limit max to ForwardLightStruct.NumLocalLights.
 	// This prevents GPU hangs when the PS tries to read from uninitialized NumCulledLightsGrid buffer
 	const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumLights, GetMaxLightsPerCell(EyeIndex));
 
@@ -373,7 +373,7 @@ float3 GetForwardDirectLightingForVertexLighting(uint GridIndex, float3 Translat
 	}
 
 	// Zero out direct lighting if show flag is disabled
-	if (ForwardLightData.DirectLightingShowFlag == 0)
+	if (ForwardLightStruct.DirectLightingShowFlag == 0)
 	{
 		DirectLighting = 0.0f;
 	}

@@ -643,7 +643,7 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT(FRenderVolumetricCloudGlobalParameters, )
 	SHADER_PARAMETER(float, AerialPerspectiveMieOnlyStartDistanceKm)
 	SHADER_PARAMETER(float, AerialPerspectiveMieOnlyFadeDistanceKmInv)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FFogUniformParameters, FogStruct)
-	SHADER_PARAMETER_STRUCT(FForwardLightData, ForwardLightData)
+	SHADER_PARAMETER_STRUCT(FForwardLightUniformParameters, Forward)
 	SHADER_PARAMETER_STRUCT(FBlueNoise, BlueNoise)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
@@ -700,7 +700,7 @@ void SetupDefaultRenderVolumetricCloudGlobalParameters(FRDGBuilder& GraphBuilder
 
 	VolumetricCloudParams.LFV = ViewInfo.LocalFogVolumeViewData.UniformParametersStruct;
 
-	VolumetricCloudParams.ForwardLightData = *ViewInfo.ForwardLightingResources.ForwardLightData;
+	VolumetricCloudParams.Forward = *ViewInfo.ForwardLightingResources.ForwardLightUniformParameters;
 	VolumetricCloudParams.LocalLightsShadowSampleCount = FMath::Clamp(CVarVolumetricCloudLocalLightsShadowSampleCount.GetValueOnRenderThread(), 0.0f, 128.0f);
 
 	ESceneTextureSetupMode SceneTextureSetupMode = ESceneTextureSetupMode::All;

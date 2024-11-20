@@ -14,7 +14,7 @@
 #define MobileSceneTextures MobileBasePass.SceneTextures
 #define EyeAdaptationStruct MobileBasePass
 
-#define ForwardLightData MobileBasePass.Forward
+#define ForwardLightStruct MobileBasePass.Forward
 #define ReflectionStruct MobileBasePass.ReflectionsParameters
 #define SubstrateStruct MobileBasePass.Substrate
 

@@ -756,7 +756,7 @@ class FScreenProbeGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWScreenProbeLightSampleRadiance)
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FScreenProbeParameters, ScreenProbeParameters)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightData, Forward)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
@@ -2192,7 +2192,7 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 			PassParameters->RWScreenProbeLightSampleRadiance = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(ScreenProbeParameters.ScreenProbeLightSampleRadiance));
 			PassParameters->View = View.ViewUniformBuffer;
 			PassParameters->ScreenProbeParameters = ScreenProbeParameters;
-			PassParameters->Forward = View.ForwardLightingResources.ForwardLightUniformBuffer;
+			PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 
 			auto ComputeShader = View.ShaderMap->GetShader<FScreenProbeGenerateLightSamplesCS>(0);
 

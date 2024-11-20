@@ -781,7 +781,7 @@ class FTranslucentLightingInjectBatchPS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, ViewUniformBuffer)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightData, ForwardLightData)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FVirtualShadowMapSamplingParameters, VirtualShadowMapSamplingParameters)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, BatchedLocalLights)
 		SHADER_PARAMETER(uint32, MaxBatchedLocalLights)
@@ -1313,7 +1313,7 @@ static void InjectTranslucencyLightingVolumeBatch(
 		PassParameters->VirtualShadowMapSamplingParameters = Renderer.VirtualShadowMapArray.GetSamplingParameters(GraphBuilder, ViewIndex);
 	}
 	PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;
-	PassParameters->ForwardLightData = View.ForwardLightingResources.ForwardLightUniformBuffer;
+	PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 	PassParameters->BatchedLocalLights = GraphBuilder.CreateSRV(BatchedLocalLightsRDG);
 	PassParameters->MaxBatchedLocalLights = MaxBatchedLocalLights;
 	PassParameters->VolumeCascadeIndex = VolumeCascadeIndex;

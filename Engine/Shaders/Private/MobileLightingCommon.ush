@@ -577,7 +577,7 @@ void AccumulateLightGridLocalLighting(const FCulledLightsGridHeader InLightGridH
 #endif
 	, inout FLightAccumulator DirectLighting)
 {
-	// Limit max to ForwardLightData.NumLocalLights.
+	// Limit max to ForwardLightStruct.NumLocalLights.
 	// This prevents GPU hangs when the PS tries to read from uninitialized NumCulledLightsGrid buffer
 	const uint NumLightsInGridCell = min(InLightGridHeader.NumLights, GetMaxLightsPerCell(EyeIndex));
 

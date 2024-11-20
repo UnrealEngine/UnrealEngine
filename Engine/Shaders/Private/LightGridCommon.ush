@@ -9,25 +9,25 @@
 #include "LightData.ush"
 
 #if MOBILE_MULTI_VIEW
-	#define ForwardLightDataISR MobileBasePass.ForwardMMV
+	#define ForwardLightStructISR MobileBasePass.ForwardMMV
 #elif INSTANCED_STEREO
 	#if MATERIALBLENDING_ANY_TRANSLUCENT
-		#define ForwardLightDataISR TranslucentBasePass.Shared.ForwardISR
+		#define ForwardLightStructISR TranslucentBasePass.Shared.ForwardISR
 	#else
-		#define ForwardLightDataISR OpaqueBasePass.Shared.ForwardISR
+		#define ForwardLightStructISR OpaqueBasePass.Shared.ForwardISR
 	#endif
 #endif
 
 // If this is changed, the LightGridUses16BitBuffers function from LightGridInjection.cpp should also be updated.
 #define LIGHT_GRID_USES_16BIT_BUFFERS (PLATFORM_SUPPORTS_BUFFER_LOAD_TYPE_CONVERSION && !SHADING_PATH_MOBILE)
 
-// ForwardLightData.CulledLightDataGrid could be 32bit StructuredBuffer or 16bit Buffer, make sure to access it from this function
+// ForwardLightStruct.CulledLightDataGrid could be 32bit StructuredBuffer or 16bit Buffer, make sure to access it from this function
 uint GetCulledLightDataGrid(uint GridIndex)
 {
 #if LIGHT_GRID_USES_16BIT_BUFFERS
-	return ForwardLightData.CulledLightDataGrid16Bit[GridIndex];
+	return ForwardLightStruct.CulledLightDataGrid16Bit[GridIndex];
 #else
-	return ForwardLightData.CulledLightDataGrid32Bit[GridIndex];
+	return ForwardLightStruct.CulledLightDataGrid32Bit[GridIndex];
 #endif
 }
 
@@ -35,9 +35,9 @@ uint GetCulledLightDataGrid(uint GridIndex)
 uint GetCulledLightDataGridISR(uint GridIndex)
 {
 #if LIGHT_GRID_USES_16BIT_BUFFERS
-	return ForwardLightDataISR.CulledLightDataGrid16Bit[GridIndex];
+	return ForwardLightStructISR.CulledLightDataGrid16Bit[GridIndex];
 #else
-	return ForwardLightDataISR.CulledLightDataGrid32Bit[GridIndex];
+	return ForwardLightStructISR.CulledLightDataGrid32Bit[GridIndex];
 #endif
 }
 #endif
@@ -59,17 +59,17 @@ FLightGridData GetLightGridData(uint EyeIndex)
 	{
 #endif
 
-		Result.LightGridPixelSizeShift = ForwardLightData.LightGridPixelSizeShift;
-		Result.LightGridZParams = ForwardLightData.LightGridZParams;
-		Result.CulledGridSize = ForwardLightData.CulledGridSize;
+		Result.LightGridPixelSizeShift = ForwardLightStruct.LightGridPixelSizeShift;
+		Result.LightGridZParams = ForwardLightStruct.LightGridZParams;
+		Result.CulledGridSize = ForwardLightStruct.CulledGridSize;
 
 #if (INSTANCED_STEREO || MOBILE_MULTI_VIEW)
 	}
 	else
 	{
-		Result.LightGridPixelSizeShift = ForwardLightDataISR.LightGridPixelSizeShift;
-		Result.LightGridZParams = ForwardLightDataISR.LightGridZParams;
-		Result.CulledGridSize = ForwardLightDataISR.CulledGridSize;
+		Result.LightGridPixelSizeShift = ForwardLightStructISR.LightGridPixelSizeShift;
+		Result.LightGridZParams = ForwardLightStructISR.LightGridZParams;
+		Result.CulledGridSize = ForwardLightStructISR.CulledGridSize;
 	}
 #endif
 
@@ -111,18 +111,18 @@ uint ComputeLightGridCellIndex(uint2 PixelPos, float SceneDepth)
 uint GetNumLocalLights(uint EyeIndex)
 {
 #if (INSTANCED_STEREO || MOBILE_MULTI_VIEW)
-	return (EyeIndex == 0) ? ForwardLightData.NumLocalLights : ForwardLightDataISR.NumLocalLights;
+	return (EyeIndex == 0) ? ForwardLightStruct.NumLocalLights : ForwardLightStructISR.NumLocalLights;
 #else
-	return ForwardLightData.NumLocalLights;
+	return ForwardLightStruct.NumLocalLights;
 #endif
 }
 
 uint GetMaxLightsPerCell(uint EyeIndex)
 {
 #if (INSTANCED_STEREO || MOBILE_MULTI_VIEW)
-	return (EyeIndex == 0) ? ForwardLightData.MaxCulledLightsPerCell  : ForwardLightDataISR.MaxCulledLightsPerCell ;
+	return (EyeIndex == 0) ? ForwardLightStruct.MaxCulledLightsPerCell  : ForwardLightStructISR.MaxCulledLightsPerCell ;
 #else
-	return ForwardLightData.MaxCulledLightsPerCell ;
+	return ForwardLightStruct.MaxCulledLightsPerCell ;
 #endif
 }
 
@@ -169,12 +169,12 @@ FCulledLightsGridHeader GetCulledLightsGridHeader(uint GridIndex, uint EyeIndex)
 	{
 #endif
 
-		const uint PackedData0 = ForwardLightData.NumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 0];
+		const uint PackedData0 = ForwardLightStruct.NumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 0];
 		UnpackCulledLightsGridHeader0(PackedData0, Result.NumLights, Result.NumMegaLights);
-		Result.NumLights = min(Result.NumLights, ForwardLightData.NumLocalLights);
-		Result.NumMegaLights = min(Result.NumMegaLights, ForwardLightData.NumLocalLights);
+		Result.NumLights = min(Result.NumLights, ForwardLightStruct.NumLocalLights);
+		Result.NumMegaLights = min(Result.NumMegaLights, ForwardLightStruct.NumLocalLights);
 
-		const uint PackedData1 = ForwardLightData.NumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 1];
+		const uint PackedData1 = ForwardLightStruct.NumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 1];
 		UnpackCulledLightsGridHeader1(PackedData1, Result.DataStartIndex, Result.bHasRectLight, Result.bHasTexturedLight);
 		
 		Result.MegaLightsDataStartIndex = Result.DataStartIndex + Result.NumLights - Result.NumMegaLights;
@@ -183,12 +183,12 @@ FCulledLightsGridHeader GetCulledLightsGridHeader(uint GridIndex, uint EyeIndex)
 	}
 	else
 	{
-		const uint PackedData0 = ForwardLightDataISR.NumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 0];
+		const uint PackedData0 = ForwardLightStructISR.NumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 0];
 		UnpackCulledLightsGridHeader0(PackedData0, Result.NumLights, Result.NumMegaLights);
-		Result.NumLights = min(Result.NumLights, ForwardLightDataISR.NumLocalLights);
-		Result.NumMegaLights = min(Result.NumMegaLights, ForwardLightDataISR.NumLocalLights);
+		Result.NumLights = min(Result.NumLights, ForwardLightStructISR.NumLocalLights);
+		Result.NumMegaLights = min(Result.NumMegaLights, ForwardLightStructISR.NumLocalLights);
 
-		const uint PackedData1 = ForwardLightDataISR.NumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 1];
+		const uint PackedData1 = ForwardLightStructISR.NumCulledLightsGrid[GridIndex * NUM_CULLED_LIGHTS_GRID_STRIDE + 1];
 		UnpackCulledLightsGridHeader1(PackedData1, Result.DataStartIndex, Result.bHasRectLight, Result.bHasTexturedLight);
 		
 		Result.MegaLightsDataStartIndex = Result.DataStartIndex + Result.NumLights - Result.NumMegaLights;
@@ -214,17 +214,17 @@ FCulledReflectionCapturesGridHeader GetCulledReflectionCapturesGridHeader(uint G
 	{
 #endif
 
-		const uint NumCulledEntryIndex = (ForwardLightData.NumGridCells + GridIndex) * NUM_CULLED_LIGHTS_GRID_STRIDE;
-		Result.NumReflectionCaptures = min(ForwardLightData.NumCulledLightsGrid[NumCulledEntryIndex + 0], ForwardLightData.NumReflectionCaptures);
-		Result.DataStartIndex = ForwardLightData.NumCulledLightsGrid[NumCulledEntryIndex + 1];
+		const uint NumCulledEntryIndex = (ForwardLightStruct.NumGridCells + GridIndex) * NUM_CULLED_LIGHTS_GRID_STRIDE;
+		Result.NumReflectionCaptures = min(ForwardLightStruct.NumCulledLightsGrid[NumCulledEntryIndex + 0], ForwardLightStruct.NumReflectionCaptures);
+		Result.DataStartIndex = ForwardLightStruct.NumCulledLightsGrid[NumCulledEntryIndex + 1];
 
 #if (INSTANCED_STEREO || MOBILE_MULTI_VIEW)
 	}
 	else
 	{
-		const uint NumCulledEntryIndex = (ForwardLightDataISR.NumGridCells + GridIndex) * NUM_CULLED_LIGHTS_GRID_STRIDE;
-		Result.NumReflectionCaptures = min(ForwardLightDataISR.NumCulledLightsGrid[NumCulledEntryIndex + 0], ForwardLightDataISR.NumReflectionCaptures);
-		Result.DataStartIndex = ForwardLightDataISR.NumCulledLightsGrid[NumCulledEntryIndex + 1];
+		const uint NumCulledEntryIndex = (ForwardLightStructISR.NumGridCells + GridIndex) * NUM_CULLED_LIGHTS_GRID_STRIDE;
+		Result.NumReflectionCaptures = min(ForwardLightStructISR.NumCulledLightsGrid[NumCulledEntryIndex + 0], ForwardLightStructISR.NumReflectionCaptures);
+		Result.DataStartIndex = ForwardLightStructISR.NumCulledLightsGrid[NumCulledEntryIndex + 1];
 	}
 #endif
 
@@ -241,33 +241,33 @@ FDirectionalLightData GetDirectionalLightData(uint EyeIndex)
 	{
 #endif
 	
-		Result.HasDirectionalLight						= ForwardLightData.HasDirectionalLight;
-		Result.DirectionalLightSceneInfoExtraDataPacked = ForwardLightData.DirectionalLightSceneInfoExtraDataPacked;
-		Result.DirectionalLightDistanceFadeMAD			= ForwardLightData.DirectionalLightDistanceFadeMAD;
-		Result.DirectionalLightColor					= ForwardLightData.DirectionalLightColor;
-		Result.DirectionalLightDirection				= ForwardLightData.DirectionalLightDirection;
-		Result.DirectionalLightSourceRadius				= ForwardLightData.DirectionalLightSourceRadius;
-		Result.DirectionalLightSoftSourceRadius			= ForwardLightData.DirectionalLightSoftSourceRadius;
-		Result.DirectionalLightSpecularScale			= ForwardLightData.DirectionalLightSpecularScale;
-		Result.DirectionalLightDiffuseScale				= ForwardLightData.DirectionalLightDiffuseScale;
-		Result.LightFunctionAtlasLightIndex				= ForwardLightData.LightFunctionAtlasLightIndex;
-		Result.bAffectsTranslucentLighting				= ForwardLightData.bAffectsTranslucentLighting;
+		Result.HasDirectionalLight						= ForwardLightStruct.HasDirectionalLight;
+		Result.DirectionalLightSceneInfoExtraDataPacked = ForwardLightStruct.DirectionalLightSceneInfoExtraDataPacked;
+		Result.DirectionalLightDistanceFadeMAD			= ForwardLightStruct.DirectionalLightDistanceFadeMAD;
+		Result.DirectionalLightColor					= ForwardLightStruct.DirectionalLightColor;
+		Result.DirectionalLightDirection				= ForwardLightStruct.DirectionalLightDirection;
+		Result.DirectionalLightSourceRadius				= ForwardLightStruct.DirectionalLightSourceRadius;
+		Result.DirectionalLightSoftSourceRadius			= ForwardLightStruct.DirectionalLightSoftSourceRadius;
+		Result.DirectionalLightSpecularScale			= ForwardLightStruct.DirectionalLightSpecularScale;
+		Result.DirectionalLightDiffuseScale				= ForwardLightStruct.DirectionalLightDiffuseScale;
+		Result.LightFunctionAtlasLightIndex				= ForwardLightStruct.LightFunctionAtlasLightIndex;
+		Result.bAffectsTranslucentLighting				= ForwardLightStruct.bAffectsTranslucentLighting;
 
 #if (INSTANCED_STEREO || MOBILE_MULTI_VIEW)
 	}
 	else
 	{
-		Result.HasDirectionalLight						= ForwardLightDataISR.HasDirectionalLight;
-		Result.DirectionalLightSceneInfoExtraDataPacked = ForwardLightDataISR.DirectionalLightSceneInfoExtraDataPacked;
-		Result.DirectionalLightDistanceFadeMAD			= ForwardLightDataISR.DirectionalLightDistanceFadeMAD;
-		Result.DirectionalLightColor					= ForwardLightDataISR.DirectionalLightColor;
-		Result.DirectionalLightDirection				= ForwardLightDataISR.DirectionalLightDirection;
-		Result.DirectionalLightSourceRadius				= ForwardLightDataISR.DirectionalLightSourceRadius;
-		Result.DirectionalLightSoftSourceRadius			= ForwardLightDataISR.DirectionalLightSoftSourceRadius;
-		Result.DirectionalLightSpecularScale			= ForwardLightDataISR.DirectionalLightSpecularScale;
-		Result.DirectionalLightDiffuseScale				= ForwardLightDataISR.DirectionalLightDiffuseScale;
-		Result.LightFunctionAtlasLightIndex				= ForwardLightDataISR.LightFunctionAtlasLightIndex;
-		Result.bAffectsTranslucentLighting				= ForwardLightDataISR.bAffectsTranslucentLighting;
+		Result.HasDirectionalLight						= ForwardLightStructISR.HasDirectionalLight;
+		Result.DirectionalLightSceneInfoExtraDataPacked = ForwardLightStructISR.DirectionalLightSceneInfoExtraDataPacked;
+		Result.DirectionalLightDistanceFadeMAD			= ForwardLightStructISR.DirectionalLightDistanceFadeMAD;
+		Result.DirectionalLightColor					= ForwardLightStructISR.DirectionalLightColor;
+		Result.DirectionalLightDirection				= ForwardLightStructISR.DirectionalLightDirection;
+		Result.DirectionalLightSourceRadius				= ForwardLightStructISR.DirectionalLightSourceRadius;
+		Result.DirectionalLightSoftSourceRadius			= ForwardLightStructISR.DirectionalLightSoftSourceRadius;
+		Result.DirectionalLightSpecularScale			= ForwardLightStructISR.DirectionalLightSpecularScale;
+		Result.DirectionalLightDiffuseScale				= ForwardLightStructISR.DirectionalLightDiffuseScale;
+		Result.LightFunctionAtlasLightIndex				= ForwardLightStructISR.LightFunctionAtlasLightIndex;
+		Result.bAffectsTranslucentLighting				= ForwardLightStructISR.bAffectsTranslucentLighting;
 	}
 #endif
 
@@ -305,14 +305,14 @@ FLocalLightData GetLocalLightDataNonStereo(uint LocalLightIndex)
 
 	Out = GetLocalLightData_Internal(
 		LocalLightIndex,
-		ForwardLightData.ClusteredDeferredSupportedEndIndex,
-		ForwardLightData.SimpleLightsEndIndex,
-		ForwardLightData.ForwardLocalLightBuffer[LocalLightBaseIndex + 0],
-		ForwardLightData.ForwardLocalLightBuffer[LocalLightBaseIndex + 1],
-		ForwardLightData.ForwardLocalLightBuffer[LocalLightBaseIndex + 2],
-		ForwardLightData.ForwardLocalLightBuffer[LocalLightBaseIndex + 3],
-		ForwardLightData.ForwardLocalLightBuffer[LocalLightBaseIndex + 4],
-		ForwardLightData.ForwardLocalLightBuffer[LocalLightBaseIndex + 5]);
+		ForwardLightStruct.ClusteredDeferredSupportedEndIndex,
+		ForwardLightStruct.SimpleLightsEndIndex,
+		ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 0],
+		ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 1],
+		ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 2],
+		ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 3],
+		ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 4],
+		ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 5]);
 	return Out;
 }
 
@@ -330,14 +330,14 @@ FLocalLightData GetLocalLightData(uint GridIndex, uint EyeIndex)
 
 		Out = GetLocalLightData_Internal(
 			LocalLightIndex, 
-			ForwardLightData.ClusteredDeferredSupportedEndIndex,
-			ForwardLightData.SimpleLightsEndIndex,
-			ForwardLightData.ForwardLocalLightBuffer[LocalLightBaseIndex + 0],
-			ForwardLightData.ForwardLocalLightBuffer[LocalLightBaseIndex + 1],
-			ForwardLightData.ForwardLocalLightBuffer[LocalLightBaseIndex + 2],
-			ForwardLightData.ForwardLocalLightBuffer[LocalLightBaseIndex + 3],
-			ForwardLightData.ForwardLocalLightBuffer[LocalLightBaseIndex + 4],
-			ForwardLightData.ForwardLocalLightBuffer[LocalLightBaseIndex + 5]);
+			ForwardLightStruct.ClusteredDeferredSupportedEndIndex,
+			ForwardLightStruct.SimpleLightsEndIndex,
+			ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 0],
+			ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 1],
+			ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 2],
+			ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 3],
+			ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 4],
+			ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 5]);
 #if (INSTANCED_STEREO || MOBILE_MULTI_VIEW)
 	}
 	else
@@ -347,14 +347,14 @@ FLocalLightData GetLocalLightData(uint GridIndex, uint EyeIndex)
 
 		Out = GetLocalLightData_Internal(
 			LocalLightIndex,
-			ForwardLightDataISR.ClusteredDeferredSupportedEndIndex,
-			ForwardLightDataISR.SimpleLightsEndIndex,
-			ForwardLightDataISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 0],
-			ForwardLightDataISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 1],
-			ForwardLightDataISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 2],
-			ForwardLightDataISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 3],
-			ForwardLightDataISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 4],
-			ForwardLightDataISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 5]);
+			ForwardLightStructISR.ClusteredDeferredSupportedEndIndex,
+			ForwardLightStructISR.SimpleLightsEndIndex,
+			ForwardLightStructISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 0],
+			ForwardLightStructISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 1],
+			ForwardLightStructISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 2],
+			ForwardLightStructISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 3],
+			ForwardLightStructISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 4],
+			ForwardLightStructISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 5]);
 	}
 #endif
 	return Out;
@@ -362,7 +362,7 @@ FLocalLightData GetLocalLightData(uint GridIndex, uint EyeIndex)
 
 FLightViewData GetLightViewDataNonStereo(int LightId)
 {
-	return ForwardLightData.LightViewData[LightId];
+	return ForwardLightStruct.LightViewData[LightId];
 }
 
 FLightViewData GetLightViewData(int LightId, uint EyeIndex)
@@ -372,12 +372,12 @@ FLightViewData GetLightViewData(int LightId, uint EyeIndex)
 	if (EyeIndex == 0)
 	{
 #endif
-		return ForwardLightData.LightViewData[LightId];
+		return ForwardLightStruct.LightViewData[LightId];
 #if (INSTANCED_STEREO || MOBILE_MULTI_VIEW)
 	}
 	else
 	{
-		return ForwardLightDataISR.LightViewData[LightId];
+		return ForwardLightStructISR.LightViewData[LightId];
 	}
 #endif
 }

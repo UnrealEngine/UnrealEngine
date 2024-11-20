@@ -195,7 +195,7 @@ void ConvertCloudPixelMaterialInputsToWorkingColorSpace(inout FPixelMaterialInpu
 #endif
 
 #if CLOUD_SAMPLE_LOCAL_LIGHTS
-#define ForwardLightData RenderVolumetricCloudParameters.ForwardLightData
+#define ForwardLightStruct RenderVolumetricCloudParameters.Forward
 #include "LightGridCommon.ush"
 #define SUPPORT_CONTACT_SHADOWS 0
 #include "DeferredLightingCommon.ush"
@@ -1234,7 +1234,7 @@ void MainCommon(in FMaterialPixelParameters MaterialParameters, in float4 SvPosi
 			{
 				LocalLightScatteredLuminance[ms] = 0.0f;
 			}
-			if (ForwardLightData.NumLocalLights > 0)
+			if (ForwardLightStruct.NumLocalLights > 0)
 			{ 
 				const float2 PixelPos = SvPosition.xy * RenderVolumetricCloudParameters.TracingCoordToFullResPixelCoordScaleBias.xy - ResolvedView.ViewRectMin.xy;// *RenderVolumetricCloudParameters.TracingCoordToFullResPixelCoordScaleBias.xy; // We do not take into account the bias so this owuld not work for split screens / VR.
 

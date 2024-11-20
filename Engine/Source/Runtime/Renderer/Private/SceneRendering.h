@@ -655,7 +655,7 @@ public:
 
 const int32 GMaxForwardShadowCascades = 4;
 
-BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FForwardLightData, )
+BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FForwardLightUniformParameters, )
 	SHADER_PARAMETER(uint32,NumLocalLights)
 	SHADER_PARAMETER(uint32, NumReflectionCaptures)
 	SHADER_PARAMETER(uint32, HasDirectionalLight)
@@ -699,21 +699,21 @@ BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FForwardLightData, )
 	SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FLightViewData>, LightViewData)
 END_GLOBAL_SHADER_PARAMETER_STRUCT()
 
-extern TRDGUniformBufferRef<FForwardLightData> CreateDummyForwardLightUniformBuffer(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform);
+extern TRDGUniformBufferRef<FForwardLightUniformParameters> CreateDummyForwardLightUniformBuffer(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform);
 extern void SetDummyForwardLightUniformBufferOnViews(FRDGBuilder& GraphBuilder, EShaderPlatform ShaderPlatform, TArray<FViewInfo>& Views);
 
 class FForwardLightingViewResources
 {
 public:
-	void SetUniformBuffer(TRDGUniformBufferRef<FForwardLightData> UniformBuffer)
+	void SetUniformBuffer(TRDGUniformBufferRef<FForwardLightUniformParameters> UniformBuffer)
 	{
 		check(UniformBuffer);
 		ForwardLightUniformBuffer = UniformBuffer;
-		ForwardLightData = UniformBuffer->GetContents();
+		ForwardLightUniformParameters = UniformBuffer->GetContents();
 	}
 
-	const FForwardLightData* ForwardLightData = nullptr;
-	TRDGUniformBufferRef<FForwardLightData> ForwardLightUniformBuffer = nullptr;
+	const FForwardLightUniformParameters* ForwardLightUniformParameters = nullptr;
+	TRDGUniformBufferRef<FForwardLightUniformParameters> ForwardLightUniformBuffer = nullptr;
 
 	const FLightSceneProxy* SelectedForwardDirectionalLightProxy = nullptr;
 
@@ -2529,7 +2529,7 @@ protected:
 	 * Culls local lights and reflection probes to a grid in frustum space, builds one light list and grid per view in the current Views.  
 	 * Needed for forward shading or translucency using the Surface lighting mode, and clustered deferred shading. 
 	 */
-	FComputeLightGridOutput ComputeLightGrid(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet, TArray<FForwardLightData*, TInlineAllocator<2>>& PerViewForwardLightData);
+	FComputeLightGridOutput ComputeLightGrid(FRDGBuilder& GraphBuilder, bool bCullLightsToGrid, const FSortedLightSetSceneInfo& SortedLightSet, TArray<FForwardLightUniformParameters*, TInlineAllocator<2>>& PerViewForwardLightUniformParameters);
 
 	/**
 	 * Prepare ForwardLightingResources for the Views (including building light grids)

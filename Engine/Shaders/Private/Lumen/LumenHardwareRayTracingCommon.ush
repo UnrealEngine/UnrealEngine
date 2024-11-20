@@ -883,7 +883,7 @@ FRayTracedLightingResult TraceAndCalculateRayTracedLighting(
 									0.0, // IndirectIrradiance,
 									1.0, // IndirectSpecularOcclusion
 									0.0, // ExtraIndirectSpecular
-									ForwardLightData.NumReflectionCaptures,
+									ForwardLightStruct.NumReflectionCaptures,
 									0, // ReflectionCapturesStartIndex
 									0,
 									bSkyLightAffectReflection);

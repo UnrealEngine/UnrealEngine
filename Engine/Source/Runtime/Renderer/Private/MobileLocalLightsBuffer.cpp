@@ -29,7 +29,7 @@ public:
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer<uint>, RWTileInfo)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightData, ForwardLightData)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 		SHADER_PARAMETER(FIntPoint, GroupSize)
 	END_SHADER_PARAMETER_STRUCT()
  
@@ -78,7 +78,7 @@ class FLocalLightBufferPS : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightData, ForwardLightData)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 	END_SHADER_PARAMETER_STRUCT()
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
@@ -217,7 +217,7 @@ void FMobileSceneRenderer::RenderMobileLocalLightsBuffer(FRDGBuilder& GraphBuild
 	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 	{
 		FViewInfo& View = Views[ViewIndex];
-		bool bHasNoLocalLights = (!View.ForwardLightingResources.ForwardLightData) || (View.ForwardLightingResources.ForwardLightData->NumLocalLights == 0);
+		bool bHasNoLocalLights = (!View.ForwardLightingResources.ForwardLightUniformParameters) || (View.ForwardLightingResources.ForwardLightUniformParameters->NumLocalLights == 0);
 		if (!View.ShouldRenderView() || bHasNoLocalLights)
 		{
 			continue;
@@ -234,7 +234,7 @@ void FMobileSceneRenderer::RenderMobileLocalLightsBuffer(FRDGBuilder& GraphBuild
 		{
 			auto* PassParameters = GraphBuilder.AllocParameters<FLocalLightBufferCS::FParameters>();
 			PassParameters->RWTileInfo = TileInfoBufferUAV;
-			PassParameters->ForwardLightData = View.ForwardLightingResources.ForwardLightUniformBuffer;
+			PassParameters->ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 			PassParameters->GroupSize = GroupSize;
 			auto ComputeShader = View.ShaderMap->GetShader<FLocalLightBufferCS>();
 
@@ -296,7 +296,7 @@ void FMobileSceneRenderer::RenderMobileLocalLightsBuffer(FRDGBuilder& GraphBuild
 			PassParameters->VS.View = GetShaderBinding(View.ViewUniformBuffer);
 			PassParameters->VS.TileInfo = TileInfoBufferSRV;
 			PassParameters->VS.LightGridPixelSize = LightGridPixelSize;
-			PassParameters->PS.ForwardLightData = View.ForwardLightingResources.ForwardLightUniformBuffer;
+			PassParameters->PS.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 			PassParameters->PS.View = GetShaderBinding(View.ViewUniformBuffer);
 
 			auto VertexShader = View.ShaderMap->GetShader<FLocalLightBufferVS>();

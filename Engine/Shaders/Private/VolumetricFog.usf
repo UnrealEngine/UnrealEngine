@@ -523,7 +523,7 @@ RAY_TRACING_ENTRY_RAYGEN(InjectShadowedDirectionalLightRGS)
 	float3 CellOffset = FrameJitterOffsets[SampleIndex].xyz + LightScatteringSampleJitterMultiplier * Rand3D;
 
 	const float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(Position, CellOffset);
-	OutShadowVolumeTexture[Position] = ComputeRayTracedShadowFactor(TranslatedWorldPosition, ForwardLightData.DirectionalLightDirection, 1.0e27);
+	OutShadowVolumeTexture[Position] = ComputeRayTracedShadowFactor(TranslatedWorldPosition, ForwardLightStruct.DirectionalLightDirection, 1.0e27);
 }
 
 #endif // USE_RAYTRACED_SHADOWS
@@ -829,9 +829,9 @@ void LightScatteringCS(
 		const float3 InDirectionalLightColor	= MobileDirectionalLightColor;	// DirectionalLightVolumetricScatteringIntensity is baked in MobileDirectionalLightColor
 		const float3 InDirectionalLightDirection= MobileDirectionalLightDirection;
 	#else
-		const bool	 bHasDirectionalLight		= ForwardLightData.HasDirectionalLight;
-		const float3 InDirectionalLightColor	= ForwardLightData.DirectionalLightColor * ForwardLightData.DirectionalLightVolumetricScatteringIntensity;
-		const float3 InDirectionalLightDirection= ForwardLightData.DirectionalLightDirection;
+		const bool	 bHasDirectionalLight		= ForwardLightStruct.HasDirectionalLight;
+		const float3 InDirectionalLightColor	= ForwardLightStruct.DirectionalLightColor * ForwardLightStruct.DirectionalLightVolumetricScatteringIntensity;
+		const float3 InDirectionalLightDirection= ForwardLightStruct.DirectionalLightDirection;
 	#endif
 		BRANCH
 		if (bHasDirectionalLight)
@@ -845,7 +845,7 @@ void LightScatteringCS(
 				ShadowFactor *= ComputeDirectionalLightDynamicShadowing(TranslatedWorldPosition, SceneDepth, bUnused);
 
 #if VIRTUAL_SHADOW_MAP
-				FVirtualShadowMapSampleResult VirtualShadowMapSample = SampleVirtualShadowMapTranslatedWorld(ForwardLightData.DirectionalLightVSM, TranslatedWorldPosition);
+				FVirtualShadowMapSampleResult VirtualShadowMapSample = SampleVirtualShadowMapTranslatedWorld(ForwardLightStruct.DirectionalLightVSM, TranslatedWorldPosition);
 				ShadowFactor *= VirtualShadowMapSample.ShadowFactor;
 #endif
 

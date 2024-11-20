@@ -634,16 +634,16 @@ void EvaluateLighting(
 	OutColor.rgb += BSDF_GETEMISSIVE(BSDF) * View.PreExposure;
 
 	// Apply a white directional light
-	if (ForwardLightData.HasDirectionalLight)
+	if (ForwardLightStruct.HasDirectionalLight)
 	{
 		FDeferredLightData DirLightData = (FDeferredLightData)0;
-		DirLightData.Color = ForwardLightData.DirectionalLightColor;
+		DirLightData.Color = ForwardLightStruct.DirectionalLightColor;
 		DirLightData.FalloffExponent = 0;
-		DirLightData.Direction = ForwardLightData.DirectionalLightDirection;
-		DirLightData.DistanceFadeMAD = ForwardLightData.DirectionalLightDistanceFadeMAD;
+		DirLightData.Direction = ForwardLightStruct.DirectionalLightDirection;
+		DirLightData.DistanceFadeMAD = ForwardLightStruct.DirectionalLightDistanceFadeMAD;
 		DirLightData.bRadialLight = false;
-		DirLightData.SpecularScale = ForwardLightData.DirectionalLightSpecularScale;
-		DirLightData.DiffuseScale = ForwardLightData.DirectionalLightDiffuseScale;
+		DirLightData.SpecularScale = ForwardLightStruct.DirectionalLightSpecularScale;
+		DirLightData.DiffuseScale = ForwardLightStruct.DirectionalLightDiffuseScale;
 		float4 DirLightAttenuation = float4(1, 1, 1, 1);
 		DirLightData.ShadowedBits = 1;
 		DirLightData.ShadowMapChannelMask.x = 1;

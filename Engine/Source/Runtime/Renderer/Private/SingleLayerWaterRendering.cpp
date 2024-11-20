@@ -256,7 +256,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FSingleLayerWaterCommonShaderParameters, )
 	SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 	SHADER_PARAMETER_STRUCT_REF(FReflectionCaptureShaderData, ReflectionCaptureData)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FReflectionUniformParameters, ReflectionsParameters)
-	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightData, ForwardLightData)
+	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FForwardLightUniformParameters, ForwardLightStruct)
 	SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
 END_SHADER_PARAMETER_STRUCT()
 
@@ -885,7 +885,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 			Parameters.View = View.GetShaderParameters();
 			Parameters.ReflectionCaptureData = View.ReflectionCaptureUniformBuffer;
 			Parameters.ReflectionsParameters = CreateReflectionUniformBuffer(GraphBuilder, View);
-			Parameters.ForwardLightData = View.ForwardLightingResources.ForwardLightUniformBuffer;
+			Parameters.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 			Parameters.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 		};
 

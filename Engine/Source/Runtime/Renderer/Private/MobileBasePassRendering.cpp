@@ -256,7 +256,7 @@ bool TMobileBasePassPSPolicyParamType<LightMapPolicyType>::ModifyCompilationEnvi
 	return true;
 }
 
-extern void SetupDummyForwardLightUniformParameters(FRDGBuilder& GraphBuilder, FForwardLightData& ForwardLightData, EShaderPlatform ShaderPlatform);
+extern void SetupDummyForwardLightUniformParameters(FRDGBuilder& GraphBuilder, FForwardLightUniformParameters& ForwardLightUniformParameters, EShaderPlatform ShaderPlatform);
 
 void SetupMobileBasePassUniformParameters(
 	FRDGBuilder& GraphBuilder,
@@ -278,9 +278,9 @@ void SetupMobileBasePassUniformParameters(
 		BasePassParameters.FogMMV = BasePassParameters.Fog;
 	}
 
-	if (View.ForwardLightingResources.ForwardLightData)
+	if (View.ForwardLightingResources.ForwardLightUniformParameters)
 	{
-		BasePassParameters.Forward = *View.ForwardLightingResources.ForwardLightData;
+		BasePassParameters.Forward = *View.ForwardLightingResources.ForwardLightUniformParameters;
 	}
 	else
 	{
@@ -288,7 +288,7 @@ void SetupMobileBasePassUniformParameters(
 	}
 
 	// Setup forward light data for mobile multi-view secondary view if enabled and available
-	const FForwardLightData* InstancedForwardLightData = InstancedView ? InstancedView->ForwardLightingResources.ForwardLightData : nullptr;
+	const FForwardLightUniformParameters* InstancedForwardLightData = InstancedView ? InstancedView->ForwardLightingResources.ForwardLightUniformParameters : nullptr;
 	if (View.bIsMobileMultiViewEnabled && InstancedForwardLightData)
 	{
 		BasePassParameters.ForwardMMV = *InstancedForwardLightData;
