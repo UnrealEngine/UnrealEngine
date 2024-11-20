@@ -78,7 +78,7 @@ namespace UE::AnimNext
 		// The request to update
 		FPlayAnimRequestPtr Request;
 
-		// The current request timeline progress
-		FTimelineProgress TimelineProgress;
+		// The current request timeline state
+		FTimelineState TimelineState;
 	};
 }

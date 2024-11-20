@@ -144,8 +144,8 @@ namespace UE::AnimNext
 		// Returns the request status
 		EPlayAnimStatus GetStatus() const;
 
-		// Returns the current timeline progress
-		FTimelineProgress GetTimelineProgress() const;
+		// Returns the current timeline state
+		const FTimelineState& GetTimelineState() const;
 
 		// Returns whether or not this request has expired
 		bool HasExpired() const;
@@ -167,7 +167,7 @@ namespace UE::AnimNext
 
 	private:
 		void OnStatusUpdate(EPlayAnimStatus NewStatus);
-		void OnTimelineUpdate(FTimelineProgress NewTimelineProgress);
+		void OnTimelineUpdate(const FTimelineState& NewTimelineState);
 
 		// The request arguments
 		FPlayAnimRequestArgs RequestArgs;
@@ -181,8 +181,8 @@ namespace UE::AnimNext
 		// The current request status
 		EPlayAnimStatus Status = EPlayAnimStatus::None;
 
-		// The current timeline progress
-		FTimelineProgress TimelineProgress;
+		// The current timeline state
+		FTimelineState TimelineState;
 
 		friend FPlayAnim_PlayEvent;
 		friend FPlayAnim_StatusUpdateEvent;

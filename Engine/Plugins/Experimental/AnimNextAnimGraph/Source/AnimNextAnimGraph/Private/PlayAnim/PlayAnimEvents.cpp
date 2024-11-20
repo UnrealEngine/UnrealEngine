@@ -24,6 +24,6 @@ namespace UE::AnimNext
 
 	void FPlayAnim_TimelineUpdateEvent::Execute() const
 	{
-		Request->OnTimelineUpdate(TimelineProgress);
+		Request->OnTimelineUpdate(TimelineState);
 	}
 }

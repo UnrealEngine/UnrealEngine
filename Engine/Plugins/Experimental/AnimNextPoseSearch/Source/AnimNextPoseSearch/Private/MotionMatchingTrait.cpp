@@ -92,8 +92,8 @@ namespace UE::AnimNext
 			// We adjust the motion matching state asset time to the current player node's asset time. This is done 
 			// because the player node may have ticked more or less time than we expected due to variable dt or the 
 			// dynamic playback rate adjustment and as such the motion matching state does not update by itself
-			const FTimelineProgress TimelineProgress = TimelineTrait.GetProgress(Context);
-			MotionMatchingState.AdjustAssetTime(TimelineProgress.GetPosition());
+			const float TimelinePosition = TimelineTrait.GetState(Context).GetPosition();
+			MotionMatchingState.AdjustAssetTime(TimelinePosition);
 		}
 
 		const TConstArrayView<TObjectPtr<const UPoseSearchDatabase>> DatabasesToSearch = SharedData->GetDatabases(Binding);

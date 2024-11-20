@@ -8,8 +8,24 @@
 #include "TraitCore/TraitBinding.h"
 #include "TraitInterfaces/ITimeline.h"
 
+class FMarkerTickContext;
+
 namespace UE::AnimNext
 {
+	// Encapsulates the parameters that control sync group behavior
+	struct FSyncGroupParameters
+	{
+		// The group name to belong to (if None, syncing is disabled)
+		FName GroupName;
+
+		// The role within the group
+		TEnumAsByte<EAnimGroupRole::Type> GroupRole = EAnimGroupRole::CanBeLeader;
+
+		// Whether or not to match the group sync point when joining as leader
+		// When disabled, the leader will snap the position of the group to its current position
+		bool bMatchSyncPoint = true;
+	};
+
 	/**
 	 * IGroupSynchronization
 	 *
@@ -19,20 +35,12 @@ namespace UE::AnimNext
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(IGroupSynchronization, 0xf607d0fd)
 
-		// Returns the group name used for synchronization
-		virtual FName GetGroupName(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding) const;
+		// Returns the group parameters used for synchronization
+		virtual FSyncGroupParameters GetGroupParameters(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding) const;
 
-		// Returns the group role used for synchronization
-		virtual EAnimGroupRole::Type GetGroupRole(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding) const;
+		// Called by the sync group graph instance component to advance time
+		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime) const;
 
-		// Called by the sync group graph instance component once a group has been synchronized to advance time on the leader
-		// Returns the progress ratio of playback: 0.0 = start of animation, 1.0 = end of animation
-		virtual FTimelineProgress AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime) const;
-
-		// Called by the sync group graph instance component once a group has been synchronized to advance time on each follower
-		// Progress ratio must be between [0.0, 1.0]
-		virtual void AdvanceToRatio(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float ProgressRatio) const;
-	
 #if WITH_EDITOR
 		virtual const FText& GetDisplayName() const override;
 		virtual const FText& GetDisplayShortName() const override;
@@ -45,28 +53,16 @@ namespace UE::AnimNext
 	template<>
 	struct TTraitBinding<IGroupSynchronization> : FTraitBinding
 	{
-		// @see IGroupSynchronization::GetGroupName
-		FName GetGroupName(FExecutionContext& Context) const
+		// @see IGroupSynchronization::GetGroupParameters
+		FSyncGroupParameters GetGroupParameters(FExecutionContext& Context) const
 		{
-			return GetInterface()->GetGroupName(Context, *this);
-		}
-
-		// @see IGroupSynchronization::GetGroupRole
-		EAnimGroupRole::Type GetGroupRole(FExecutionContext& Context) const
-		{
-			return GetInterface()->GetGroupRole(Context, *this);
+			return GetInterface()->GetGroupParameters(Context, *this);
 		}
 
 		// @see IGroupSynchronization::AdvanceBy
-		FTimelineProgress AdvanceBy(FExecutionContext& Context, float DeltaTime) const
+		void AdvanceBy(FExecutionContext& Context, float DeltaTime) const
 		{
-			return GetInterface()->AdvanceBy(Context, *this, DeltaTime);
-		}
-
-		// @see IGroupSynchronization::AdvanceToRatio
-		void AdvanceToRatio(FExecutionContext& Context, float ProgressRatio) const
-		{
-			GetInterface()->AdvanceToRatio(Context, *this, ProgressRatio);
+			GetInterface()->AdvanceBy(Context, *this, DeltaTime);
 		}
 
 	protected:

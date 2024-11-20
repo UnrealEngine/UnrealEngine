@@ -77,10 +77,10 @@ namespace UE::AnimNext
 		return Status;
 	}
 
-	FTimelineProgress FPlayAnimRequest::GetTimelineProgress() const
+	const FTimelineState& FPlayAnimRequest::GetTimelineState() const
 	{
 		check(IsInGameThread());
-		return TimelineProgress;
+		return TimelineState;
 	}
 
 	bool FPlayAnimRequest::HasExpired() const
@@ -151,10 +151,10 @@ namespace UE::AnimNext
 		}
 	}
 
-	void FPlayAnimRequest::OnTimelineUpdate(FTimelineProgress NewTimelineProgress)
+	void FPlayAnimRequest::OnTimelineUpdate(const FTimelineState& NewTimelineState)
 	{
 		check(IsInGameThread());
-		TimelineProgress = NewTimelineProgress;
+		TimelineState = NewTimelineState;
 	}
 
 	void FPlayAnimRequest::AddReferencedObjects(FReferenceCollector& Collector)

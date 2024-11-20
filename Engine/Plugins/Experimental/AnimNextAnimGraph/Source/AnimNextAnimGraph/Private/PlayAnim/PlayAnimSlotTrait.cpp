@@ -247,17 +247,33 @@ namespace UE::AnimNext
 			TTraitBinding<ITimeline> ChildTimelineTrait;
 			ensure(ChildStack.GetInterface(ChildTimelineTrait));
 
-			const FTimelineProgress ChildProgress = ChildTimelineTrait.SimulateAdvanceBy(Context, TraitState.GetDeltaTime());
+			const FTimelineState ChildState = ChildTimelineTrait.GetState(Context);
 
 			if (InstanceData->CurrentlyActiveRequestIndex == RequestIndex)
 			{
-				CurrentRequestTimeLeft = ChildProgress.GetTimeLeft();
+				const float ChildCurrentPosition = ChildState.GetPosition();
+				const float ChildNextPosition = ChildCurrentPosition + (TraitState.GetDeltaTime() * ChildState.GetPlayRate());
+
+				// Compute how much time is left before the timeline ends (can be negative if we overshoot)
+				const float TimeToEnd =
+					ChildNextPosition >= ChildCurrentPosition ?	// Is moving forward?
+					ChildState.GetDuration() - ChildNextPosition :
+					ChildNextPosition;
+
+				CurrentRequestTimeLeft = TimeToEnd;
 			}
 
 			{
 				auto TimelineUpdateEvent = MakeTraitEvent<FPlayAnim_TimelineUpdateEvent>();
 				TimelineUpdateEvent->Request = SlotRequest.Request;
-				TimelineUpdateEvent->TimelineProgress = ChildProgress;
+
+				// We don't have too many options here:
+				//    - We can have one frame delay (as we do now)
+				//    - We could use the speculative estimate (from above) as our new state, but this may not be fully accurate (e.g. ignores sync groups)
+				//    - We could query the timeline during PostUpdate, but this would ignore sync groups
+				//    - We could add a new graph instance component and hook PostUpdate, but then we have an ordering issue with the sync group component
+				//    - To be fully accurate, the timeline would need to broadcast when it changes, and so we would need to register callbacks on it and manage them
+				TimelineUpdateEvent->TimelineState = ChildState;
 
 				Context.RaiseOutputTraitEvent(TimelineUpdateEvent);
 			}

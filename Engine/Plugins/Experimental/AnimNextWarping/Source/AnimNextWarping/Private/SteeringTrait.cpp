@@ -93,7 +93,7 @@ namespace UE::AnimNext
 				return;
 			}
 
-			InstanceData->CurrentAnimAssetTime = TimelineTrait.GetProgress(Context).GetPosition();
+			InstanceData->CurrentAnimAssetTime = TimelineTrait.GetState(Context).GetPosition();
 		}
 
 		// Update target orientation / root motion

@@ -52,85 +52,59 @@ namespace UE::AnimNext
 		Context.AppendTask(Task);
 	}
 
-	float FSequencePlayerTrait::GetPlayRate(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
-	{
-		const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
-		return SharedData->GetPlayRate(Binding);
-	}
-
-	FTimelineProgress FSequencePlayerTrait::GetProgress(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	void FSequencePlayerTrait::GetSyncMarkers(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineSyncMarkerArray& OutSyncMarkers) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		if (const UAnimSequence* AnimSeq = InstanceData->AnimSequence.Get())
 		{
-			return FTimelineProgress(InstanceData->InternalTimeAccumulator, AnimSeq->GetPlayLength());
-		}
+			OutSyncMarkers.Reserve(AnimSeq->AuthoredSyncMarkers.Num());
 
-		return FTimelineProgress();
+			for (const FAnimSyncMarker& SyncMarker : AnimSeq->AuthoredSyncMarkers)
+			{
+				OutSyncMarkers.Add(FTimelineSyncMarker(SyncMarker.MarkerName, SyncMarker.Time));
+			}
+		}
 	}
 
-	FTimelineProgress FSequencePlayerTrait::SimulateAdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float DeltaTime) const
+	FTimelineState FSequencePlayerTrait::GetState(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
 	{
 		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-
-		if (UAnimSequence* AnimSeq = InstanceData->AnimSequence.Get())
+		if (const UAnimSequence* AnimSeq = InstanceData->AnimSequence.Get())
 		{
 			const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
 
-			TTraitBinding<ITimeline> TimelineTrait;
-			Binding.GetStackInterface(TimelineTrait);
-
-			const float PlayRate = TimelineTrait.GetPlayRate(Context);
-			const bool bIsLooping = SharedData->GetbLoop(Binding);
-			const float SequenceLength = AnimSeq->GetPlayLength();
-
-			float Position = InstanceData->InternalTimeAccumulator;
-			FAnimationRuntime::AdvanceTime(bIsLooping, DeltaTime * PlayRate, Position, SequenceLength);
-
-			return FTimelineProgress(Position, SequenceLength);
+			return FTimelineState(
+				InstanceData->InternalTimeAccumulator,
+				AnimSeq->GetPlayLength(),
+				SharedData->GetPlayRate(Binding),
+				SharedData->GetbLoop(Binding));
 		}
 
-		return FTimelineProgress();
+		return FTimelineState();
 	}
 
-	FTimelineProgress FSequencePlayerTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float DeltaTime) const
+	void FSequencePlayerTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float DeltaTime) const
 	{
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
-		if (UAnimSequence* AnimSeq = InstanceData->AnimSequence.Get())
+		// We only advance if we have a valid anim sequence
+		if (const UAnimSequence* AnimSeq = InstanceData->AnimSequence.Get())
 		{
-			const FSharedData* SharedData = Binding.GetSharedData<FSharedData>();
-
 			TTraitBinding<ITimeline> TimelineTrait;
 			Binding.GetStackInterface(TimelineTrait);
 
-			const float PlayRate = TimelineTrait.GetPlayRate(Context);
-			const bool bIsLooping = SharedData->GetbLoop(Binding);
-			const float SequenceLength = AnimSeq->GetPlayLength();
+			const FTimelineState State = TimelineTrait.GetState(Context);
+
+			const float PlayRate = State.GetPlayRate();
+			const bool bIsLooping = State.IsLooping();
+			const float SequenceLength = State.GetDuration();
 
 			const float PreviousTime = InstanceData->InternalTimeAccumulator;
 			const float MoveDelta = DeltaTime * PlayRate;
+
 			InstanceData->DeltaTimeRecord.Set(PreviousTime, MoveDelta);
+
 			FAnimationRuntime::AdvanceTime(bIsLooping, MoveDelta, InstanceData->InternalTimeAccumulator, SequenceLength);
-
-			return FTimelineProgress(InstanceData->InternalTimeAccumulator, SequenceLength);
-		}
-
-		return FTimelineProgress();
-	}
-
-	void FSequencePlayerTrait::AdvanceToRatio(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float ProgressRatio) const
-	{
-		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-
-		if (UAnimSequence* AnimSeq = InstanceData->AnimSequence.Get())
-		{
-			const float SequenceLength = AnimSeq->GetPlayLength();
-
-			const float PreviousTime = InstanceData->InternalTimeAccumulator;
-			InstanceData->InternalTimeAccumulator = FMath::Clamp(ProgressRatio, 0.0f, 1.0f) * SequenceLength;
-			const float MoveDelta = InstanceData->InternalTimeAccumulator - PreviousTime;
-			InstanceData->DeltaTimeRecord.Set(PreviousTime, MoveDelta);
 		}
 	}
 

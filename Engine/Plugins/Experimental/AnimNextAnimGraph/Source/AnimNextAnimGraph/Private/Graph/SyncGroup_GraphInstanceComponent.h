@@ -3,13 +3,19 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Animation/AnimationAsset.h"
 #include "TraitCore/TraitPtr.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "Graph/GraphInstanceComponent.h"
 
 namespace UE::AnimNext
 {
+	namespace Private
+	{
+		struct FSyncGroupState;
+	}
+
+	struct FSyncGroupParameters;
+
 	/**
 	 * FSyncGroupGraphInstanceComponent
 	 *
@@ -20,26 +26,22 @@ namespace UE::AnimNext
 		DECLARE_ANIM_GRAPH_INSTANCE_COMPONENT(FSyncGroupGraphInstanceComponent)
 
 		explicit FSyncGroupGraphInstanceComponent(FAnimNextGraphInstance& InOwnerInstance);
+		~FSyncGroupGraphInstanceComponent();
 
-		void RegisterWithGroup(FName GroupName, EAnimGroupRole::Type GroupRole, const FWeakTraitPtr& TraitPtr, const FTraitUpdateState& TraitState);
+		void RegisterWithGroup(const FSyncGroupParameters& GroupParameters, const FWeakTraitPtr& TraitPtr, const FTraitUpdateState& TraitState);
 
 		// FGraphInstanceComponent impl
 		virtual void PreUpdate(FExecutionContext& Context) override;
 		virtual void PostUpdate(FExecutionContext& Context) override;
 
 	private:
-		struct FSyncGroupMember
-		{
-			FTraitUpdateState					TraitState;
-			FWeakTraitPtr						TraitPtr;
-			TEnumAsByte<EAnimGroupRole::Type>	GroupRole;
-		};
+		// A map of sync group name -> group index
+		TMap<FName, int32> SyncGroupMap;
 
-		struct FSyncGroupState
-		{
-			TArray<FSyncGroupMember> Members;
-		};
+		// A list of groups and their data
+		TArray<Private::FSyncGroupState> SyncGroups;
 
-		TMap<FName, FSyncGroupState> SyncGroupMap;
+		// The number of members in the largest group
+		uint32 MaxNumMembers = 0;
 	};
 }

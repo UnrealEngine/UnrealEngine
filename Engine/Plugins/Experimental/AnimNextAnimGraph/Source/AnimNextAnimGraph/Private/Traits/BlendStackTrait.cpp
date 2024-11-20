@@ -219,13 +219,13 @@ namespace UE::AnimNext
 		}
 	}
 
-	float FBlendStackCoreTrait::GetPlayRate(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	FTimelineState FBlendStackCoreTrait::GetState(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
 	{
-		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 		const int32 CurrentlyActiveGraphIndex = InstanceData->CurrentlyActiveGraphIndex;
 		if (CurrentlyActiveGraphIndex != INDEX_NONE)
 		{
-			FBlendStackCoreTrait::FGraphState& ActiveGraph = InstanceData->ChildGraphs[CurrentlyActiveGraphIndex];
+			const FBlendStackCoreTrait::FGraphState& ActiveGraph = InstanceData->ChildGraphs[CurrentlyActiveGraphIndex];
 
 			FTraitStackBinding ChildTraitStack;
 			ensure(Context.GetStack(ActiveGraph.ChildPtr, ChildTraitStack));
@@ -233,32 +233,11 @@ namespace UE::AnimNext
 			UE::AnimNext::TTraitBinding<UE::AnimNext::ITimeline> Timeline;
 			if (ChildTraitStack.GetInterface<UE::AnimNext::ITimeline>(Timeline))
 			{
-				return Timeline.GetPlayRate(Context);
+				return Timeline.GetState(Context);
 			}
 		}
 
-		return 1.0f;
-	}
-
-	FTimelineProgress FBlendStackCoreTrait::GetProgress(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
-	{
-		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
-		const int32 CurrentlyActiveGraphIndex = InstanceData->CurrentlyActiveGraphIndex;
-		if (CurrentlyActiveGraphIndex != INDEX_NONE)
-		{
-			FBlendStackCoreTrait::FGraphState& ActiveGraph = InstanceData->ChildGraphs[CurrentlyActiveGraphIndex];
-
-			FTraitStackBinding ChildTraitStack;
-			ensure(Context.GetStack(ActiveGraph.ChildPtr, ChildTraitStack));
-
-			UE::AnimNext::TTraitBinding<UE::AnimNext::ITimeline> Timeline;
-			if (ChildTraitStack.GetInterface<UE::AnimNext::ITimeline>(Timeline))
-			{
-				return Timeline.GetProgress(Context);
-			}
-		}
-
-		return FTimelineProgress();
+		return FTimelineState();
 	}
 
 	void FBlendStackCoreTrait::AddReferencedObjects(const FExecutionContext& Context, const TTraitBinding<IGarbageCollection>& Binding, FReferenceCollector& Collector) const

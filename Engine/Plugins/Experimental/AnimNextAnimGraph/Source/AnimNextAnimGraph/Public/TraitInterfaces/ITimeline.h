@@ -3,36 +3,69 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/MemStack.h"
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitBinding.h"
 
 namespace UE::AnimNext
 {
-	/**
-	 * Timeline Progress
-	 * 
-	 * Encapsulates the progress along a timeline.
-	 */
-	struct FTimelineProgress
+	struct FTimelineSyncMarker
 	{
-		// Default construct with no progress
-		FTimelineProgress() = default;
+		// Default construct empty
+		FTimelineSyncMarker() = default;
 
-		// Construct with a specific position and duration
-		FTimelineProgress(float InPosition, float InDuration)
+		// Construct with a specific sync marker name and position
+		FTimelineSyncMarker(FName InName, float InPosition)
+			: Name(InName)
+			, Position(InPosition)
+		{
+		}
+
+		// Returns the sync marker name
+		FName GetName() const { return Name; }
+
+		// Returns the sync marker position (in seconds) on the timeline between [0.0, TimelineDuration]
+		float GetPosition() const { return Position; }
+
+	private:
+		// The sync marker name
+		FName Name;
+
+		// The sync marker position
+		float Position = 0.0f;
+	};
+
+	// An array of sync markers
+	// We reserve a small amount inline and spill on the memstack
+	using FTimelineSyncMarkerArray = TArray<FTimelineSyncMarker, TInlineAllocator<8, TMemStackAllocator<>>>;
+
+	/**
+	 * Timeline State
+	 *
+	 * Encapsulates the state of a timeline.
+	 */
+	struct FTimelineState
+	{
+		// Default construct with no state
+		FTimelineState() = default;
+
+		// Construct with a specific state
+		FTimelineState(float InPosition, float InDuration, float InPlayRate, bool bInIsLooping)
 			: Position(InPosition)
 			, Duration(InDuration)
+			, PlayRate(InPlayRate)
+			, bIsLooping(bInIsLooping)
 		{
 		}
 
-		// Resets the timeline progress to its initial state
+		// Resets the timeline state to its default state
 		void Reset()
 		{
-			Position = Duration = 0.0f;
+			Position = 0.0f;
+			Duration = 0.0f;
+			PlayRate = 0.0f;
+			bIsLooping = false;
 		}
-
-		// Returns the timeline duration in seconds
-		float GetDuration() const { return Duration; }
 
 		// Returns the timeline position in seconds
 		float GetPosition() const { return Position; }
@@ -41,7 +74,48 @@ namespace UE::AnimNext
 		float GetPositionRatio() const { return Duration != 0.0f ? FMath::Clamp(Position / Duration, 0.0f, 1.0f) : 0.0f; }
 
 		// Returns the time left to play in the timeline
-		float GetTimeLeft() const { return Duration - Position; }
+		float GetTimeLeft() const { return PlayRate >= 0.0f ? (Duration - Position) : Position; }
+
+		// Returns the timeline duration in seconds
+		float GetDuration() const { return Duration; }
+
+		// Returns the play rate of the timeline
+		float GetPlayRate() const { return PlayRate; }
+
+		// Returns whether or not the timeline is looping
+		bool IsLooping() const { return bIsLooping; }
+
+		// Creates a new instance of the timeline state with the supplied position
+		[[nodiscard]] FTimelineState WithPosition(float InPosition) const
+		{
+			FTimelineState Result(*this);
+			Result.Position = InPosition;
+			return Result;
+		}
+
+		// Creates a new instance of the timeline state with the supplied duration
+		[[nodiscard]] FTimelineState WithDuration(float InDuration) const
+		{
+			FTimelineState Result(*this);
+			Result.Duration = InDuration;
+			return Result;
+		}
+
+		// Creates a new instance of the timeline state with the supplied play rate
+		[[nodiscard]] FTimelineState WithPlayRate(float InPlayRate) const
+		{
+			FTimelineState Result(*this);
+			Result.PlayRate = InPlayRate;
+			return Result;
+		}
+
+		// Creates a new instance of the timeline state with the supplied looping flag
+		[[nodiscard]] FTimelineState AsLooping(bool InAsLooping = true) const
+		{
+			FTimelineState Result(*this);
+			Result.bIsLooping = InAsLooping;
+			return Result;
+		}
 
 	private:
 		// Timeline position in seconds
@@ -49,6 +123,12 @@ namespace UE::AnimNext
 
 		// Timeline duration in seconds
 		float Duration = 0.0f;
+
+		// Timeline play rate
+		float PlayRate = 0.0f;
+
+		// Timeline looping status
+		bool bIsLooping = false;
 	};
 
 	/**
@@ -60,23 +140,14 @@ namespace UE::AnimNext
 	{
 		DECLARE_ANIM_TRAIT_INTERFACE(ITimeline, 0x53760727)
 
-		// Returns the play rate of this timeline
-		virtual float GetPlayRate(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const;
+		// Returns the sync markers of this timeline sorted by time
+		virtual void GetSyncMarkers(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineSyncMarkerArray& OutSyncMarkers) const;
 
-		// Returns the progress of this timeline
-		virtual FTimelineProgress GetProgress(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const;
-
-		// Simulates the advance of time by the provided delta time (positive or negative) on this timeline
-		// Returns the progress of playback
-		virtual FTimelineProgress SimulateAdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float DeltaTime) const;
+		// Returns the state of this timeline
+		virtual FTimelineState GetState(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const;
 
 		// Advances time by the provided delta time (positive or negative) on this timeline
-		// Returns the progress of playback
-		virtual FTimelineProgress AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float DeltaTime) const;
-
-		// Advances time to the specified progress ratio on this timeline
-		// Progress ratio must be between [0.0, 1.0]
-		virtual void AdvanceToRatio(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float ProgressRatio) const;
+		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float DeltaTime) const;
 
 #if WITH_EDITOR
 		virtual const FText& GetDisplayName() const override;
@@ -90,34 +161,22 @@ namespace UE::AnimNext
 	template<>
 	struct TTraitBinding<ITimeline> : FTraitBinding
 	{
-		// @see ITimeline::GetPlayRate
-		float GetPlayRate(FExecutionContext& Context) const
+		// @see ITimeline::GetSyncMarkers
+		void GetSyncMarkers(FExecutionContext& Context, FTimelineSyncMarkerArray& OutSyncMarkers) const
 		{
-			return GetInterface()->GetPlayRate(Context, *this);
+			return GetInterface()->GetSyncMarkers(Context, *this, OutSyncMarkers);
 		}
 
-		// @see ITimeline::GetProgress
-		FTimelineProgress GetProgress(FExecutionContext& Context) const
+		// @see ITimeline::GetState
+		FTimelineState GetState(FExecutionContext& Context) const
 		{
-			return GetInterface()->GetProgress(Context, *this);
-		}
-
-		// @see ITimeline::SimulateAdvanceBy
-		FTimelineProgress SimulateAdvanceBy(FExecutionContext& Context, float DeltaTime) const
-		{
-			return GetInterface()->SimulateAdvanceBy(Context, *this, DeltaTime);
+			return GetInterface()->GetState(Context, *this);
 		}
 
 		// @see ITimeline::AdvanceBy
-		FTimelineProgress AdvanceBy(FExecutionContext& Context, float DeltaTime) const
+		void AdvanceBy(FExecutionContext& Context, float DeltaTime) const
 		{
-			return GetInterface()->AdvanceBy(Context, *this, DeltaTime);
-		}
-
-		// @see ITimeline::AdvanceToRatio
-		void AdvanceToRatio(FExecutionContext& Context, float ProgressRatio) const
-		{
-			GetInterface()->AdvanceToRatio(Context, *this, ProgressRatio);
+			GetInterface()->AdvanceBy(Context, *this, DeltaTime);
 		}
 
 	protected:

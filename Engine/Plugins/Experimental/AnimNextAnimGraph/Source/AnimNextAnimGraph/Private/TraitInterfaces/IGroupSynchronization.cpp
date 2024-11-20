@@ -21,45 +21,23 @@ namespace UE::AnimNext
 	}
 #endif // WITH_EDITOR
 
-	FName IGroupSynchronization::GetGroupName(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding) const
+	FSyncGroupParameters IGroupSynchronization::GetGroupParameters(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding) const
 	{
 		TTraitBinding<IGroupSynchronization> SuperBinding;
 		if (Binding.GetStackInterfaceSuper(SuperBinding))
 		{
-			return SuperBinding.GetGroupName(Context);
+			return SuperBinding.GetGroupParameters(Context);
 		}
 
-		return NAME_None;
+		return FSyncGroupParameters();
 	}
 
-	EAnimGroupRole::Type IGroupSynchronization::GetGroupRole(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding) const
+	void IGroupSynchronization::AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime) const
 	{
 		TTraitBinding<IGroupSynchronization> SuperBinding;
 		if (Binding.GetStackInterfaceSuper(SuperBinding))
 		{
-			return SuperBinding.GetGroupRole(Context);
-		}
-
-		return EAnimGroupRole::CanBeLeader;
-	}
-
-	FTimelineProgress IGroupSynchronization::AdvanceBy(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float DeltaTime) const
-	{
-		TTraitBinding<IGroupSynchronization> SuperBinding;
-		if (Binding.GetStackInterfaceSuper(SuperBinding))
-		{
-			return SuperBinding.AdvanceBy(Context, DeltaTime);
-		}
-
-		return FTimelineProgress();
-	}
-
-	void IGroupSynchronization::AdvanceToRatio(FExecutionContext& Context, const TTraitBinding<IGroupSynchronization>& Binding, float ProgressRatio) const
-	{
-		TTraitBinding<IGroupSynchronization> SuperBinding;
-		if (Binding.GetStackInterfaceSuper(SuperBinding))
-		{
-			SuperBinding.AdvanceToRatio(Context, ProgressRatio);
+			SuperBinding.AdvanceBy(Context, DeltaTime);
 		}
 	}
 }

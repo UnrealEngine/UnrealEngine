@@ -56,7 +56,7 @@ namespace UE::AnimNext
 		bool IsNewlyRelevant() const { return !!bIsNewlyRelevant; }
 
 		// Creates a new instance of the update state with the total weight scaled by the supplied weight
-		FTraitUpdateState WithWeight(float Weight) const
+		[[nodiscard]] FTraitUpdateState WithWeight(float Weight) const
 		{
 			FTraitUpdateState Result(*this);
 			Result.TotalWeight *= Weight;
@@ -64,7 +64,7 @@ namespace UE::AnimNext
 		}
 
 		// Creates a new instance of the update state with the total trajectory weight scaled by the supplied weight
-		FTraitUpdateState WithTrajectoryWeight(float Weight) const
+		[[nodiscard]] FTraitUpdateState WithTrajectoryWeight(float Weight) const
 		{
 			FTraitUpdateState Result(*this);
 			Result.TotalTrajectoryWeight *= Weight;
@@ -72,7 +72,7 @@ namespace UE::AnimNext
 		}
 
 		// Creates a new instance of the update state with the delta time scaled by the supplied scale factor
-		FTraitUpdateState WithTimeScale(float TimeScale) const
+		[[nodiscard]] FTraitUpdateState WithTimeScale(float TimeScale) const
 		{
 			FTraitUpdateState Result(*this);
 			Result.DeltaTime *= TimeScale;
@@ -80,7 +80,7 @@ namespace UE::AnimNext
 		}
 
 		// Creates a new instance of the update state marking it as blending out
-		FTraitUpdateState AsBlendingOut(bool InIsBlendingOut = true) const
+		[[nodiscard]] FTraitUpdateState AsBlendingOut(bool InIsBlendingOut = true) const
 		{
 			FTraitUpdateState Result(*this);
 			Result.bIsBlendingOut = InIsBlendingOut;
@@ -88,7 +88,7 @@ namespace UE::AnimNext
 		}
 
 		// Creates a new instance of the update state marking it as newly relevant
-		FTraitUpdateState AsNewlyRelevant(bool InIsNewlyRelevant = true) const
+		[[nodiscard]] FTraitUpdateState AsNewlyRelevant(bool InIsNewlyRelevant = true) const
 		{
 			FTraitUpdateState Result(*this);
 			Result.bIsNewlyRelevant = InIsNewlyRelevant;

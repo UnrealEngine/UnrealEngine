@@ -52,9 +52,7 @@ float FAnimNextStateTreeTraitContext::QueryPlaybackRatio(TNonNullPtr<UObject> In
 		UE::AnimNext::TTraitBinding<UE::AnimNext::ITimeline> Timeline;
 		if (Binding->GetStackInterface<UE::AnimNext::ITimeline>(Timeline))
 		{
-			UE::AnimNext::FTimelineProgress Progress = Timeline.GetProgress(*Context);
-
-			return Progress.GetPositionRatio();
+			return Timeline.GetState(*Context).GetPositionRatio();
 		}
 	}
 
