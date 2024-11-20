@@ -1171,6 +1171,8 @@ namespace uba
 		TString line = reader.ReadString();
 		LogEntryType entryType = isError ? LogEntryType_Error : LogEntryType_Info;
 
+		m_session.DevirtualizeString(line, m_startInfo.rootsHandle, TC("LogLine"));
+
 		if (!m_session.LogLine(*this, line.c_str(), entryType))
 			return false;
 

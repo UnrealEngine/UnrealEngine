@@ -1592,6 +1592,59 @@ namespace uba
 		return true;
 	}
 
+	bool Session::DevirtualizeString(TString& inOut, RootsHandle rootsHandle, const tchar* hint)
+	{
+		if (!HasVfs(rootsHandle))
+			return true;
+		auto rootsEntry = GetRootsEntry(rootsHandle);
+		if (!rootsEntry)
+			return false;
+
+		u64 newSize = 0;
+		bool hasRoot = false;
+		auto checkString = [&](const tchar* str, u64 strLen, u32 rootPos)
+			{
+				if (rootPos == ~0u)
+				{
+					newSize += strLen;
+					return;
+				}
+				hasRoot = true;
+				u32 localsIndex = (*str - RootPaths::RootStartByte)/PathsPerRoot;
+				auto& path = rootsEntry->locals[localsIndex];
+				newSize += path.size() - strLen;
+			};
+
+		if (!rootsEntry->roots.NormalizeString<tchar>(m_logger, inOut.data(), inOut.size(), checkString, false, hint))
+			return false;
+
+		if (!hasRoot)
+			return false;
+
+		TString newString;
+		newString.resize(newSize);
+		tchar* newStringPos = newString.data();
+
+		auto handleString = [&](const tchar* str, u64 strLen, u32 rootPos)
+			{
+				if (rootPos == ~0u)
+				{
+					memcpy(newStringPos, str, strLen*sizeof(tchar));
+					newStringPos += strLen;
+					return;
+				}
+				u32 localsIndex = (*str - RootPaths::RootStartByte)/PathsPerRoot;
+				auto& path = rootsEntry->locals[localsIndex];
+				memcpy(newStringPos, path.data(), path.size()*sizeof(tchar));
+				newStringPos += path.size();
+			};
+
+		rootsEntry->roots.NormalizeString<tchar>(m_logger, inOut.data(), inOut.size(), handleString, false, hint);
+		inOut = std::move(newString);
+
+		return true;
+	}
+
 	bool Session::PopulateLocalToIndexRoots(RootPaths& out, RootsHandle rootsHandle)
 	{
 		if (!rootsHandle)

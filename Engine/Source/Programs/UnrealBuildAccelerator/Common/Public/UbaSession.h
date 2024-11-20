@@ -85,6 +85,7 @@ namespace uba
 		u32 CreateProcessId();
 
 		bool DevirtualizePath(StringBufferBase& inOut, RootsHandle rootsHandle);
+		bool DevirtualizeString(TString& inOut, RootsHandle rootsHandle, const tchar* hint = TC(""));
 		bool PopulateLocalToIndexRoots(RootPaths& out, RootsHandle rootsHandle);
 
 	protected:
