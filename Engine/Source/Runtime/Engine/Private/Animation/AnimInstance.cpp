@@ -101,7 +101,7 @@ static FAutoConsoleVariableRef CVarRK4SpringInterpolatorMaxIter(TEXT("p.RK4Sprin
 
 namespace MontageCVars
 {
-	static bool bEarlyOutMontageWhenUninitialized = true;
+	bool bEarlyOutMontageWhenUninitialized = true;
 	static FAutoConsoleVariableRef CVarEarlyOutMontageWhenUninitialized(
 		TEXT("a.Montage.EarlyOutMontageWhenUninitialized"),
 		bEarlyOutMontageWhenUninitialized,
@@ -839,6 +839,11 @@ bool UAnimInstance::NeedsImmediateUpdate(float DeltaSeconds, bool bNeedsValidRoo
 bool UAnimInstance::NeedsUpdate() const
 {
 	return bNeedsUpdate;
+}
+
+bool UAnimInstance::IsInitialized() const
+{
+	return !bUninitialized;
 }
 
 void UAnimInstance::PreEvaluateAnimation()
@@ -2013,11 +2018,35 @@ void UAnimInstance::ConditionalFlushCompletedMontages()
 						// Need this to trigger Montage ended events.
 						MontageInstance->Terminate();
 
-						// Make sure we've cleared our references before deleting memory. Terminate might miss this call.
-						ClearMontageInstanceReferences(*MontageInstance);
-						delete MontageInstance;
-						MontageInstances.RemoveAt(InstanceIndex);
+						// UninitializeAnimation() empties the MontagesInstances array thus we need to exit early.
+						if (bUninitialized && MontageCVars::bEarlyOutMontageWhenUninitialized)
+						{
+							return;
+						}
 					}	
+				}
+			}
+
+			// After triggering the Montage Blend Out Events, it's now safe to delete invalid Montage Instances.
+			// And dispatch 'OnAllMontageInstancesEnded'
+			for (int32 InstanceIndex = 0; InstanceIndex < MontageInstances.Num(); InstanceIndex++)
+			{
+				// Should never be null
+				FAnimMontageInstance* MontageInstance = MontageInstances[InstanceIndex];
+				ensure(MontageInstance);
+				if (MontageInstance && !MontageInstance->IsValid())
+				{
+					// Make sure we've cleared our references before deleting memory
+					ClearMontageInstanceReferences(*MontageInstance);
+					
+					delete MontageInstance;
+					MontageInstances.RemoveAt(InstanceIndex);
+					--InstanceIndex;
+
+					if (MontageInstances.Num() == 0)
+					{
+						OnAllMontageInstancesEnded.Broadcast();
+					}
 				}
 			}
 		}
@@ -2340,6 +2369,12 @@ float UAnimInstance::Montage_PlayInternal(UAnimMontage* MontageToPlay, const FMo
 				if (ActiveRootMotionMontageInstance)
 				{
 					ActiveRootMotionMontageInstance->Stop(BlendInSettings);
+					
+					// Early out since we might have called UninitializeAnimation() when trigger montage blending out events above.
+					if (bUninitialized && MontageCVars::bEarlyOutMontageWhenUninitialized)
+					{
+						return 0.0f;
+					}
 				}
 			}
 
@@ -2429,6 +2464,12 @@ void UAnimInstance::Montage_StopInternal(TFunctionRef<FMontageBlendSettings(cons
 			if (MontageInstance && MontageInstance->IsActive())
 			{
 				MontageInstance->Stop(AlphaBlendSelectorFunction(MontageInstance));
+				
+				// UninitializeAnimation() empties the MontagesInstances array thus we need to exit early.
+				if (bUninitialized && MontageCVars::bEarlyOutMontageWhenUninitialized)
+				{
+					return;
+				}
 			}
 		}
 	}
@@ -3116,6 +3157,12 @@ void UAnimInstance::StopAllMontages(float BlendOut)
 	for (int32 Index = MontageInstances.Num() - 1; Index >= 0; Index--)
 	{
 		MontageInstances[Index]->Stop(FAlphaBlend(BlendOut), true);
+
+		// UninitializeAnimation() empties the MontagesInstances array thus we need to exit early.
+		if (bUninitialized && MontageCVars::bEarlyOutMontageWhenUninitialized)
+		{
+			return;
+		}
 	}
 }
 
@@ -4132,6 +4179,11 @@ bool UAnimInstance::CheckOnInstanceAndMainInstance(TFunctionRef<bool (FAnimInsta
 		return ProxyLambdaFunc(MainInstanceProxy);
 	}
 	return false;
+}
+
+uint32 UAnimInstance::GetLastMontageFlushFrame() const
+{
+	return LastMontageFlushFrame;
 }
 
 bool UAnimInstance::WasAnimNotifyStateActiveInAnyState(TSubclassOf<UAnimNotifyState> AnimNotifyStateType)

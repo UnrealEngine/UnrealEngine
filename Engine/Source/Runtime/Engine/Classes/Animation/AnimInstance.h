@@ -468,6 +468,9 @@ public:
 	// Can does this anim instance need an update (parallel or not)?
 	ENGINE_API bool NeedsUpdate() const;
 
+	// Get whether we have initialized our animation instance or not. This will return false if UninitializeAnimation() has been called.
+	ENGINE_API bool IsInitialized() const;
+	
 	/** Get whether to process notifies from any linked anim instances */
 	UFUNCTION(BlueprintPure, Category = "Animation|Notifies")
 	bool GetReceiveNotifiesFromLinkedInstances() const { return bReceiveNotifiesFromLinkedInstances; }
@@ -1468,6 +1471,10 @@ private:
 	ENGINE_API bool CheckOnInstanceAndMainInstance(TFunctionRef<bool (FAnimInstanceProxy* )> ProxyLambdaFunc);
 
 public:
+
+	// Gets the last frame any completed montages where flushed. Only important if a.Montage.FlushCompletedMontagesOnPlay is enabled.
+	uint32 GetLastMontageFlushFrame() const;
+
 	/** 
 	 * Recalculate Required Bones [RequiredBones]
 	 * Is called when bRequiredBonesUpToDate = false

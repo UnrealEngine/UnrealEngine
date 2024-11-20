@@ -47,6 +47,7 @@ namespace MontageCVars
 		TEXT("a.Montage.EndSectionRequiresTimeRemaining"),
 		bEndSectionRequiresTimeRemaining,
 		TEXT("Montage EndOfSection is only checked if there is remaining time (default false)."));
+	extern bool bEarlyOutMontageWhenUninitialized;
 } // end namespace MontageCVars
 
 ///////////////////////////////////////////////////////////////////////////
@@ -1551,10 +1552,25 @@ void FAnimMontageInstance::Stop(const FMontageBlendSettings& InBlendOutSettings,
 		{
 			if (UAnimInstance* Inst = AnimInstance.Get())
 			{
+				FAnimMontageInstance* SelfPtr = this;
+				uint32 LastMontageFlushFrame = Inst->GetLastMontageFlushFrame();
+				
 				// Let AnimInstance know we are being stopped.
 				Inst->OnMontageInstanceStopped(*this);
 				Inst->QueueMontageBlendingOutEvent(FQueuedMontageBlendingOutEvent(Montage, bInterrupted, OnMontageBlendingOutStarted));
+				
+				// UninitializeAnimation() was called for the our animation instance when executing the blending out event(s).
+				if (!Inst->IsInitialized() && MontageCVars::bEarlyOutMontageWhenUninitialized)
+				{
+					return;
+				}
 
+				// Prone to have being free self from trigger montage events.
+				if (LastMontageFlushFrame != Inst->GetLastMontageFlushFrame() && Inst->MontageInstances.Find(SelfPtr) == INDEX_NONE && MontageCVars::bEarlyOutMontageWhenUninitialized)
+				{
+					return;
+				}
+				
 				if (bShouldInertialize)
 				{
 					FInertializationRequest Request;
@@ -1719,9 +1735,25 @@ void FAnimMontageInstance::Terminate()
 		}
 		ActiveStateBranchingPoints.Empty();
 
+		FAnimMontageInstance* SelfPtr = this;
+		UAnimInstance* Inst = AnimInstance.Get();
+		uint32 LastMontageFlushFrame = Inst->GetLastMontageFlushFrame();
+		
 		// terminating, trigger end
 		AnimInstance->QueueMontageEndedEvent(FQueuedMontageEndedEvent(OldMontage, InstanceID, bInterrupted, OnMontageEnded));
 
+		// UninitializeAnimation() empties the MontagesInstances array thus we need to exit early to not use freed memory.
+		if (!AnimInstance->IsInitialized() && MontageCVars::bEarlyOutMontageWhenUninitialized)
+		{
+			return;
+		}
+
+		// Prone to have being free self from trigger montage events.
+		if (LastMontageFlushFrame != Inst->GetLastMontageFlushFrame() && Inst->MontageInstances.Find(SelfPtr) == INDEX_NONE && MontageCVars::bEarlyOutMontageWhenUninitialized)
+		{
+			return;
+		}
+		
 		// Clear references to this MontageInstance. Needs to happen before Montage is cleared to nullptr, as TMaps can use that as a key.
 		AnimInstance->ClearMontageInstanceReferences(*this);
 	}
