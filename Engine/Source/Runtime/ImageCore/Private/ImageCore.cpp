@@ -998,18 +998,6 @@ void FImage::FreeData(bool bAsyncDetached)
 	}
 }
 
-void FImage::Swap(FImage & Other)
-{
-	::Swap(RawData,Other.RawData);
-	// FImageInfo can be moved with assignment
-	FImageInfo * ThisImage = this;
-	FImageInfo * OtherImage = &Other;
-	FImageInfo Temp;
-	Temp = *ThisImage;
-	*ThisImage = *OtherImage;
-	*OtherImage = Temp;
-}
-
 void FImage::ChangeFormat(ERawImageFormat::Type DestFormat, EGammaSpace DestGammaSpace)
 {
 	if ( Format == DestFormat &&
