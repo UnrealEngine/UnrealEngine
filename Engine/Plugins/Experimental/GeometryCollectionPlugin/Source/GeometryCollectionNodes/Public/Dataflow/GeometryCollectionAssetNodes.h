@@ -19,7 +19,40 @@ namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
 class UGeometryCollection;
 class UBlueprint;
 
+/*
+* Geometry Collection asset terminal node
+*/
 USTRUCT(meta = (DataflowGeometryCollection, DataflowTerminal))
+struct FGeometryCollectionTerminalDataflowNode_v2 : public FDataflowTerminalNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FGeometryCollectionTerminalDataflowNode_v2, "GeometryCollectionTerminal", "Terminal", "")
+		DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
+
+private:
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection"))
+	FManagedArrayCollection Collection;
+
+	/** Materials to set on this asset */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Materials"))
+	TArray<TObjectPtr<UMaterialInterface>> Materials;
+
+	/** array of instanced meshes*/
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "InstancedMeshes"))
+	TArray<FGeometryCollectionAutoInstanceMesh> InstancedMeshes;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context) const override;
+	virtual void SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const override;
+
+public:
+	FGeometryCollectionTerminalDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/*
+* Geometry Collection asset terminal node
+* Deprecated (5.6) - Use version 2 of the same node that only support material interface array as materials input 
+*/
+USTRUCT(meta = (DataflowTerminal, Deprecated = "5.6"))
 struct FGeometryCollectionTerminalDataflowNode : public FDataflowTerminalNode
 {
 	GENERATED_USTRUCT_BODY()

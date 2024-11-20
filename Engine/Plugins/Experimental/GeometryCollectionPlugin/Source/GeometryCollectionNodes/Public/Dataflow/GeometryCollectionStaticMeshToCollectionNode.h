@@ -21,12 +21,58 @@ class UMaterial;
 /**
  * Create a geometry collection from a UStaticMesh
  */
-USTRUCT(meta = (DataflowContext = "GeometryCollection", DataflowGeometryCollection, DataflowTerminal))
+USTRUCT()
+struct FStaticMeshToCollectionDataflowNode_v2 : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FStaticMeshToCollectionDataflowNode_v2, "StaticMeshToCollection", "GeometryCollection|Asset", "")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender",FGeometryCollection::StaticType(),  "Collection")
+
+private:
+	/** Asset input */
+	UPROPERTY(EditAnywhere, Category = "Asset", meta = (DataflowInput));
+	TObjectPtr<UStaticMesh> StaticMesh;
+
+	/** Transform to apply to the mesh before converting it to a collection */
+	UPROPERTY(EditAnywhere, Category = "Asset", meta = (DataflowInput));
+	FTransform MeshTransform = FTransform::Identity;
+
+	/** Geometry collection newly created */
+	UPROPERTY(meta = (DataflowOutput))
+	FManagedArrayCollection Collection;
+
+	/** Material array from the static mesh */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<TObjectPtr<UMaterialInterface>> Materials;
+
+	/** Array of instanced meshes*/
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FGeometryCollectionAutoInstanceMesh> InstancedMeshes;
+
+	/** Set the internal faces from material index */
+	UPROPERTY(EditAnywhere, Category = "Asset");
+	bool bSetInternalFromMaterialIndex = true;
+
+	/** Split components - when enabled, each island of the mesh will be converted to an individual transform in the collection */
+	UPROPERTY(EditAnywhere, Category = "Asset");
+	bool bSplitComponents = false;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+public:
+	FStaticMeshToCollectionDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+/**
+ * Create a geometry collection from a UStaticMesh
+ * Deprecated (5.6) - use the second version of StaticMeshToCollection node with only one materials ouput
+ */
+USTRUCT(meta = (Deprecated = "5.6"))
 struct FStaticMeshToCollectionDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FStaticMeshToCollectionDataflowNode, "StaticMeshToCollection", "GeometryCollection|Asset", "")
-	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender",FGeometryCollection::StaticType(),  "Collection")
+		DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
 
 public:
 	/** Asset input */
@@ -64,3 +110,8 @@ public:
 	FStaticMeshToCollectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
+
+namespace UE::Dataflow
+{
+	void RegisterGeometryStaticMeshToCollectionNodes();
+}

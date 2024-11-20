@@ -19,18 +19,70 @@ namespace UE::Dataflow
 	{
 		static const FLinearColor CDefaultNodeBodyTintColor = FLinearColor(0.f, 0.f, 0.f, 0.5f);
 
-		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGeometryCollectionTerminalDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGeometryCollectionTerminalDataflowNode_v2);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetGeometryCollectionAssetDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGetGeometryCollectionSourcesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FCreateGeometryCollectionFromSourcesDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGeometryCollectionToCollectionDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBlueprintToCollectionDataflowNode);
 
+		// deprecated nodes (need to stay registered)
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FGeometryCollectionTerminalDataflowNode);
+
 		// Terminal
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY("Terminal", FLinearColor(0.f, 0.f, 0.f), CDefaultNodeBodyTintColor);
 	}
 }
 
+// ===========================================================================================================================
+
+FGeometryCollectionTerminalDataflowNode_v2::FGeometryCollectionTerminalDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowTerminalNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterOutputConnection(&Collection, &Collection);
+	RegisterInputConnection(&Materials);
+	RegisterOutputConnection(&Materials, &Materials);
+	RegisterInputConnection(&InstancedMeshes);
+	RegisterOutputConnection(&InstancedMeshes, &InstancedMeshes);
+}
+
+void FGeometryCollectionTerminalDataflowNode_v2::SetAssetValue(TObjectPtr<UObject> Asset, UE::Dataflow::FContext& Context) const
+{
+	using FGeometryCollectionPtr = TSharedPtr<FGeometryCollection, ESPMode::ThreadSafe>;
+	using FMaterialArray = TArray<TObjectPtr<UMaterialInterface>>;
+	using FInstancedMeshesArray = TArray<FGeometryCollectionAutoInstanceMesh>;
+
+	if (UGeometryCollection* CollectionAsset = Cast<UGeometryCollection>(Asset.Get()))
+	{
+		if (FGeometryCollectionPtr GeometryCollection = CollectionAsset->GetGeometryCollection())
+		{
+			const FManagedArrayCollection& InCollection = GetValue(Context, &Collection);
+			const FMaterialArray& InMaterials = GetValue(Context, &Materials);
+			const FInstancedMeshesArray& InInstancedMeshes = GetValue(Context, &InstancedMeshes);
+
+			constexpr bool bHasInternalMaterial = false; // with dataflow there's no assumption of internal materials
+			CollectionAsset->ResetFrom(InCollection, InMaterials, bHasInternalMaterial);
+
+			CollectionAsset->SetAutoInstanceMeshes(InInstancedMeshes);
+
+#if WITH_EDITOR
+			// make sure we rebuild the render data when we are done setting everything 
+			CollectionAsset->RebuildRenderData();
+			// also make sure all components using it are getting a notification about it
+			CollectionAsset->PropagateTransformUpdateToComponents();
+#endif
+		}
+	}
+}
+
+void FGeometryCollectionTerminalDataflowNode_v2::Evaluate(UE::Dataflow::FContext& Context) const
+{
+	// simply forward all inputs to corresponding outputs
+	SafeForwardInput(Context, &Collection, &Collection);
+	SafeForwardInput(Context, &Materials, &Materials);
+	SafeForwardInput(Context, &InstancedMeshes, &InstancedMeshes);
+}
 
 // ===========================================================================================================================
 
