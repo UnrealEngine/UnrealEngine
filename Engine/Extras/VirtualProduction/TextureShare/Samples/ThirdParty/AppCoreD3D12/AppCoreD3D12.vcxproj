@@ -65,6 +65,7 @@
                xcopy ..\..\..\TextureShareSDK\Binaries\Win64\TextureShareSDK*.dll $(OutDir)  /Y 1&gt;nul
                xcopy ..\..\..\TextureShareSDK\Binaries\Win64\TextureShareSDK*.pdb $(OutDir)  /Y 1&gt;nul
                xcopy ..\..\..\TextureShareSDK\Binaries\Win64\tbb.dll $(OutDir)  /Y 1&gt;nul
+               xcopy ..\..\..\TextureShareSDK\Binaries\Win64\tbbmalloc.dll $(OutDir)  /Y 1&gt;nul
       </Command>
     </PostBuildEvent>
     <PreBuildEvent>

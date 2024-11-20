@@ -2,8 +2,8 @@
 
 #pragma once
 #include "CoreMinimal.h"
-#include "Containers/TextureShareCoreContainers.h"
 #include "Containers/TextureShareContainers.h"
+#include "Containers/TextureShareCoreContainers.h"
 
 #include "RHI.h"
 #include "RHICommandList.h"
@@ -17,6 +17,7 @@ enum class ECrossGPUTransferType : uint8
 
 class FTextureShareResourcesPool;
 class FTextureShareResource;
+class FTextureRenderTargetResource;
 
 struct IPooledRenderTarget;
 
@@ -30,19 +31,51 @@ public:
 	~FTextureShareResourcesProxy();
 
 private:
-	bool ReadFromShareTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FTextureShareResource* InSrcSharedResource, FRHITexture* InDestTexture, const FIntRect* InDestTextureRect);
+	/** Reads the shared texture into the DestTexture resource.
+	* The gamma will be
+	*/
+	bool ReadFromShareTexture_RenderThread(
+		FRHICommandListImmediate& RHICmdList,
+		FTextureShareResource* InSrcSharedResource,
+		FRHITexture* InDestTexture,
+		const FTextureShareColorDesc& InDestTextureColorDesc,
+		const FIntRect* InDestTextureRect);
 
 public:
-	bool WriteToShareTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* InSrcTexture, const FIntRect* InSrcTextureRect, FTextureShareResource* InDestSharedResource);
+	/**
+	*/
+	bool WriteToShareTexture_RenderThread(
+		FRHICommandListImmediate& RHICmdList,
+		FRHITexture* InSrcTexture,
+		const FTextureShareColorDesc& InSrcTextureColorDesc,
+		const FIntRect* InSrcTextureRect,
+		FTextureShareResource* InDestSharedResource);
 
-	FTextureShareResource* GetSharedTexture_RenderThread(FRHICommandListImmediate& RHICmdList, const TSharedRef<class ITextureShareCoreObject, ESPMode::ThreadSafe>& InCoreObject, FRHITexture* InSrcTexture, const FTextureShareCoreResourceRequest& InResourceRequest);
+	FTextureShareResource* GetSharedTexture_RenderThread(
+		FRHICommandListImmediate& RHICmdList,
+		const TSharedRef<class ITextureShareCoreObject, ESPMode::ThreadSafe>& InCoreObject,
+		FRHITexture* InSrcTexture,
+		const FTextureShareCoreResourceRequest& InResourceRequest);
 
 	// save mgpu transfer and apply all at once before RHI flush
 	void PushCrossGPUTransfer_RenderThread(const ECrossGPUTransferType InType, FTextureShareResource* InSharedResource, const int32 InSrcGPUIndex, const int32 InDestGPUIndex);
 	void RunCrossGPUTransfer_RenderThread(const ECrossGPUTransferType InType, FRHICommandListImmediate& RHICmdList, const ETextureShareSyncStep InSyncStep);
 
 	// Support deferred receive (RHI stuff)
-	void PushReceiveResource_RenderThread(const FTextureShareCoreResourceRequest& InResourceRequest, FTextureShareResource* InSrcSharedResource, FRHITexture* InDestTexture, const FIntRect* InDestTextureSubRect);
+	void PushReceiveResource_RenderThread(
+		const FTextureShareCoreResourceRequest& InResourceRequest,
+		FTextureShareResource* InSrcSharedResource,
+		FRHITexture* InDestTexture,
+		const FTextureShareColorDesc& InDestTextureColorDesc,
+		const FIntRect* InDestTextureSubRect);
+
+	void PushReceiveResource_RenderThread(
+		const FTextureShareCoreResourceRequest& InResourceRequest,
+		FTextureShareResource* InSrcSharedResource,
+		FTextureRenderTargetResource* InDestRTT,
+		const FTextureShareColorDesc& InDestRTTColorDesc,
+		const FIntRect* InDestTextureSubRect);
+
 	void RunReceiveResources_RenderThread(FRHICommandListImmediate& RHICmdList, const ETextureShareSyncStep InSyncStep);
 
 	// Collect shared resources
@@ -62,7 +95,6 @@ public:
 	// Reset all deferred ops (in case when frame sync lost)
 	void Empty();
 
-	bool GetPooledTempRTT_RenderThread(FRHICommandListImmediate& RHICmdList, const FIntPoint& InSize, const EPixelFormat InFormat, const bool bIsRTT, TRefCountPtr<IPooledRenderTarget>& OutPooledTempRTT);
 
 private:
 	// Store all used temporary RTTs until RHI flush
@@ -94,23 +126,54 @@ private:
 		FTextureShareResource* const SharedResource = nullptr;
 	};
 
+	/** Contains data about receiver resource. */
 	struct FReceiveResourceData
 	{
-		FReceiveResourceData(const FTextureShareCoreResourceRequest& InResourceRequest, FTextureShareResource* InSrcSharedResource, FRHITexture* InDestTexture, const FIntRect* InDestTextureSubRect)
-			: ResourceRequest(InResourceRequest), SrcSharedResource(InSrcSharedResource), DestTexture(InDestTexture)
+		FReceiveResourceData(
+			const FTextureShareCoreResourceRequest& InResourceRequest,
+			FTextureShareResource* InSrcSharedResource,
+			FRHITexture* InDestTexture,
+			const FTextureShareColorDesc& InDestTextureColorDesc,
+			const FIntRect* InDestTextureSubRect)
+			: ResourceRequest(InResourceRequest)
+			, SrcSharedResource(InSrcSharedResource)
+			, DestTexture(InDestTexture)
+			, DestColorDesc(InDestTextureColorDesc)
+			, InDestTextureSubRect(InDestTextureSubRect ? *InDestTextureSubRect : FIntRect())
+		{ }
+
+		FReceiveResourceData(
+			const FTextureShareCoreResourceRequest& InResourceRequest,
+			FTextureShareResource* InSrcSharedResource,
+			FTextureRenderTargetResource* InDestRTT,
+			const FTextureShareColorDesc& InDestRTTColorDesc,
+			const FIntRect* InDestTextureSubRect)
+			: ResourceRequest(InResourceRequest)
+			, SrcSharedResource(InSrcSharedResource)
+			, DestRTT(InDestRTT)
+			, DestColorDesc(InDestRTTColorDesc)
 			, InDestTextureSubRect(InDestTextureSubRect ? *InDestTextureSubRect : FIntRect())
 		{ }
 
 		bool operator==(const FReceiveResourceData& In) const
 		{
-			return In.SrcSharedResource == SrcSharedResource && In.DestTexture == DestTexture;
+			return In.SrcSharedResource == SrcSharedResource
+				&& In.DestTexture == DestTexture
+				&& In.DestRTT == DestRTT
+				&& In.DestColorDesc == DestColorDesc;
 		}
 
 	public:
 		const FTextureShareCoreResourceRequest ResourceRequest;
 
 		FTextureShareResource* const SrcSharedResource = nullptr;
+
 		FRHITexture* const DestTexture = nullptr;
+		FTextureRenderTargetResource* const DestRTT = nullptr;
+
+		// DestTexture/DestRTT gamma
+		const FTextureShareColorDesc DestColorDesc;
+
 		FIntRect const InDestTextureSubRect;
 	};
 

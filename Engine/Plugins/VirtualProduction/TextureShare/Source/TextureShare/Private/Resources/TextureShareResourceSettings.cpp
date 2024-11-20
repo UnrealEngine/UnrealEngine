@@ -262,6 +262,12 @@ FTextureShareResourceSettings::FTextureShareResourceSettings(const FTextureShare
 		}
 	}
 
+	// Use required gamma
+	if (InResourceRequest.Gamma > 0)
+	{
+		new(&ColorDesc)FTextureShareColorDesc(InResourceRequest.Gamma);
+	}
+
 	// Find required pixel format:
 	{
 		// round 1
@@ -335,5 +341,6 @@ bool FTextureShareResourceSettings::Equals(const FTextureShareResourceSettings& 
 	return Size == In.Size
 		&& Format == In.Format
 		&& NumMips == In.NumMips
-		&& bShouldUseSRGB == In.bShouldUseSRGB;
+		&& bShouldUseSRGB == In.bShouldUseSRGB
+		&& ColorDesc == In.ColorDesc;
 }

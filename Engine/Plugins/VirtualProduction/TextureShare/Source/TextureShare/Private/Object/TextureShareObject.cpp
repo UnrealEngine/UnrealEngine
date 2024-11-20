@@ -25,6 +25,22 @@ FTextureShareObject::~FTextureShareObject()
 	EndSession();
 }
 
+void FTextureShareObject::SetTextureShareContext(const TSharedPtr<ITextureShareContext, ESPMode::ThreadSafe>& InTextureShareContext)
+{
+	TextureShareContext = InTextureShareContext;
+
+	// Register TS context callbacks on the game thread.
+	if (TextureShareContext.IsValid())
+	{
+		TextureShareContext->RegisterTextureShareContextCallbacks();
+	}
+}
+
+ITextureShareContext* FTextureShareObject::GetTextureShareContext() const
+{
+	return TextureShareContext.Get();
+}
+
 //////////////////////////////////////////////////////////////////////////////////////////////
 const FString& FTextureShareObject::GetName() const
 {
@@ -67,7 +83,7 @@ FTextureShareCoreFrameSyncSettings FTextureShareObject::GetFrameSyncSettings(con
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////
-bool FTextureShareObject::BeginSession()
+bool FTextureShareObject::BeginSession(FViewport* InViewport)
 {
 	if (!bSessionActive && CoreObject->BeginSession())
 	{
@@ -76,6 +92,11 @@ bool FTextureShareObject::BeginSession()
 		UE_TS_LOG(LogTextureShareObject, Log, TEXT("%s:BeginSession"), *GetName());
 
 		FTextureShareObjectProxy::BeginSession_GameThread(*this);
+
+		if (InViewport)
+		{
+			UpdateViewExtension(InViewport);
+		}
 
 		if (ITextureShareCallbacks::Get().OnTextureShareBeginSession().IsBound())
 		{
@@ -117,8 +138,16 @@ bool FTextureShareObject::IsSessionActive() const
 //////////////////////////////////////////////////////////////////////////////////////////////
 bool FTextureShareObject::BeginFrameSync()
 {
+	if (ITextureShareCallbacks::Get().OnTextureSharePreBeginFrameSync().IsBound())
+	{
+		ITextureShareCallbacks::Get().OnTextureSharePreBeginFrameSync().Broadcast(*this);
+	}
+
+	// When starting a new frame in the game thread, we must inform about it the proxy in the rendering thread.
+	FTextureShareObjectProxy::OnTextureSharePreBeginFrameSync_GameThread(*this);
+
 	if (!CoreObject->IsBeginFrameSyncActive())
-		{
+	{
 		return false;
 	}
 
@@ -147,7 +176,7 @@ bool FTextureShareObject::BeginFrameSync()
 	return true;
 }
 
-bool FTextureShareObject::EndFrameSync(FViewport* InViewport)
+bool FTextureShareObject::EndFrameSync()
 {
 	if (!IsFrameSyncActive())
 	{
@@ -161,11 +190,6 @@ bool FTextureShareObject::EndFrameSync(FViewport* InViewport)
 		CoreObject->UnlockThreadMutex(ETextureShareThreadMutex::GameThread);
 
 		return false;
-	}
-
-	if (InViewport)
-	{
-		UpdateViewExtension(InViewport);
 	}
 
 	// Always force flush sync at the frame end
@@ -277,7 +301,7 @@ TSharedPtr<FTextureShareSceneViewExtension, ESPMode::ThreadSafe> FTextureShareOb
 	return ViewExtension;
 }
 
-TSharedPtr<ITextureShareObjectProxy, ESPMode::ThreadSafe> FTextureShareObject::GetProxy() const
+TSharedRef<ITextureShareObjectProxy, ESPMode::ThreadSafe> FTextureShareObject::GetProxy() const
 {
 	return ObjectProxy;
 }
@@ -286,14 +310,9 @@ void FTextureShareObject::UpdateViewExtension(FViewport* InViewport)
 {
 	check(InViewport);
 
-	if (!ViewExtension.IsValid())
+	if (!ViewExtension.IsValid() || ViewExtension->LinkedViewport != InViewport)
 	{
 		// create new one
-		ViewExtension = FSceneViewExtensions::NewExtension<FTextureShareSceneViewExtension>(ObjectProxy, InViewport);
-	}
-	else
-	{
-		// Update viewport at runtime
-		ViewExtension->SetLinkedViewport(InViewport);
+		ViewExtension = FSceneViewExtensions::NewExtension<FTextureShareSceneViewExtension>(InViewport);
 	}
 }

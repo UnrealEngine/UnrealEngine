@@ -105,6 +105,7 @@ protected:
 
 private:
 	void UpdateSyncSettings();
+	bool DefferedResourceSync_RenderThread(const ETextureShareSyncStep InSyncStep);
 
 public:
 	// [experimental] Allow using of game thread synchronizations

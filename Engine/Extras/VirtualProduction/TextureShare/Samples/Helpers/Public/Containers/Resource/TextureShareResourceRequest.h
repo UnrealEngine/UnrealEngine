@@ -12,14 +12,22 @@ struct FTextureShareResourceRequest
 {
 public:
 	FTextureShareResourceRequest(const FTextureShareCoreResourceDesc& InResourceDesc, const FTextureShareCustomResource& InCustomResource)
-		: FTextureShareCoreResourceRequest(InResourceDesc, InCustomResource.CustomSize, InCustomResource.CustomFormat)
+		: FTextureShareCoreResourceRequest(InResourceDesc, InCustomResource.CustomSize, InCustomResource.CustomFormat, InCustomResource.CustomGamma)
 	{ }
 
-	FTextureShareResourceRequest(const FTextureShareCoreResourceDesc& InResourceDesc, const DXGI_FORMAT InCustomFormat)
-		: FTextureShareCoreResourceRequest(InResourceDesc, InCustomFormat)
+	FTextureShareResourceRequest(const FTextureShareCoreResourceDesc& InResourceDesc, const float InCustomGamma)
+		: FTextureShareCoreResourceRequest(InResourceDesc, InCustomGamma)
 	{ }
 
-	FTextureShareResourceRequest(const FTextureShareCoreResourceDesc& InResourceDesc, const FIntPoint& InSize, const DXGI_FORMAT InFormat = DXGI_FORMAT_UNKNOWN)
-		: FTextureShareCoreResourceRequest(InResourceDesc, InSize, InFormat)
+	FTextureShareResourceRequest(const FTextureShareCoreResourceDesc& InResourceDesc, const DXGI_FORMAT InCustomFormat, const float InCustomGamma = -1.f)
+		: FTextureShareCoreResourceRequest(InResourceDesc, InCustomFormat, InCustomGamma)
+	{ }
+
+	FTextureShareResourceRequest(const FTextureShareCoreResourceDesc& InResourceDesc, const FIntPoint& InSize, const float InCustomGamma = -1.f)
+		: FTextureShareCoreResourceRequest(InResourceDesc, InSize, InCustomGamma)
+	{ }
+
+	FTextureShareResourceRequest(const FTextureShareCoreResourceDesc& InResourceDesc, const FIntPoint& InSize, const DXGI_FORMAT InFormat, const float InCustomGamma = -1.f)
+		: FTextureShareCoreResourceRequest(InResourceDesc, InSize, InFormat, InCustomGamma)
 	{ }
 };

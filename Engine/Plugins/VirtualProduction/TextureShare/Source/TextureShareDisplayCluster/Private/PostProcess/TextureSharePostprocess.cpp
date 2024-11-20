@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PostProcess/TextureSharePostprocess.h"
+#include "PostProcess/TextureSharePostprocessContext.h"
 
 #include "Engine/GameViewportClient.h"
 #include "Containers/TextureShareCoreEnums.h"
@@ -60,12 +61,41 @@ using namespace UE::TextureShare;
 //////////////////////////////////////////////////////////////////////////////////////////////
 FTextureSharePostprocess::FTextureSharePostprocess(const FString& PostprocessId, const struct FDisplayClusterConfigurationPostprocess* InConfigurationPostprocess)
 	: FTextureSharePostprocessBase(PostprocessId, InConfigurationPostprocess)
+{ }
+
+FTextureSharePostprocess::~FTextureSharePostprocess()
+{ }
+
+//////////////////////////////////////////////////////////////////////////////////////////////
+bool FTextureSharePostprocess::IsEnabled() const
+{
+	return Object.IsValid() && ObjectProxy.IsValid() && GTextureShareEnableDisplayCluster != 0;
+}
+
+const FString& FTextureSharePostprocess::GetType() const
+{
+	static const FString Type(DisplayClusterStrings::Postprocess::TextureShare);
+
+	return Type;
+}
+
+void FTextureSharePostprocess::ReleaseDisplayClusterPostProcessTextureShare()
+{
+	ObjectProxy.Reset();
+	Object.Reset();
+
+	TextureShareAPI().RemoveObject(DisplayClusterStrings::DefaultShareName);
+}
+
+bool FTextureSharePostprocess::HandleStartScene(IDisplayClusterViewportManager* InViewportManager)
 {
 	if (TextureShareAPI().IsObjectExist(DisplayClusterStrings::DefaultShareName))
 	{
 		// The old object can still exists, when referenced.
 		// In this case, we show this warning to know that the TS object is still referenced by someone.
 		UE_LOG(LogTextureShareDisplayClusterPostProcess, Warning, TEXT("TextureShareDisplayCluster: TS object for nDisplay are still referenced by someone"));
+
+		return false;
 	}
 
 	// Re-use TextureShare object for nDisplay
@@ -73,6 +103,16 @@ FTextureSharePostprocess::FTextureSharePostprocess(const FString& PostprocessId,
 		Object = TextureShareAPI().GetOrCreateObject(DisplayClusterStrings::DefaultShareName);
 		if (Object.IsValid())
 		{
+			// Create and assign unique TS context:
+			{
+				// Create new TS context:
+				TSharedRef<FTextureSharePostprocessContext, ESPMode::ThreadSafe> TextureShareContext =
+					MakeShared<FTextureSharePostprocessContext, ESPMode::ThreadSafe>();
+
+				// Sets a new TS context
+				Object->SetTextureShareContext(TextureShareContext);
+			}
+
 			// Set unique process name
 			FString UniqueProcessId;
 			{
@@ -108,13 +148,11 @@ FTextureSharePostprocess::FTextureSharePostprocess(const FString& PostprocessId,
 
 			Object->SetSyncSetting(SyncSetting);
 
-			Object->BeginSession();
+			Object->BeginSession(GetDisplayViewport(InViewportManager));
 
 			UE_LOG(LogTextureShareDisplayClusterPostProcess, Log, TEXT("TextureShareDisplayCluster: Initialized"));
 
-			// When using this PP, we must disable all other types of TextureShare objects. Because they are incompatible with the nDisplay workflow.
-			const uint8* GenericThis = reinterpret_cast<uint8*>(this);
-			TextureShareAPI().DisableWorldSubsystem(GenericThis);
+			return true;
 		}
 		else
 		{
@@ -123,48 +161,16 @@ FTextureSharePostprocess::FTextureSharePostprocess(const FString& PostprocessId,
 			UE_LOG(LogTextureShareDisplayClusterPostProcess, Error, TEXT("TextureShareDisplayCluster: Failed - initization failed"));
 		}
 	}
-}
 
-FTextureSharePostprocess::~FTextureSharePostprocess()
-{
-	// Enable all other types of TextureShare objects.
-	const uint8* GenericThis = reinterpret_cast<uint8*>(this);
-	TextureShareAPI().EnableWorldSubsystem(GenericThis);
-
-	if (Object.IsValid())
-	{
-		ReleaseDisplayClusterPostProcessTextureShare();
-	}
-}
-
-//////////////////////////////////////////////////////////////////////////////////////////////
-bool FTextureSharePostprocess::IsEnabled() const
-{
-	return Object.IsValid() && ObjectProxy.IsValid() && GTextureShareEnableDisplayCluster != 0;
-}
-
-const FString& FTextureSharePostprocess::GetType() const
-{
-	static const FString Type(DisplayClusterStrings::Postprocess::TextureShare);
-
-	return Type;
-}
-
-void FTextureSharePostprocess::ReleaseDisplayClusterPostProcessTextureShare()
-{
-	ObjectProxy.Reset();
-	Object.Reset();
-
-	TextureShareAPI().RemoveObject(DisplayClusterStrings::DefaultShareName);
-}
-
-bool FTextureSharePostprocess::HandleStartScene(IDisplayClusterViewportManager* InViewportManager)
-{
-	return true;
+	return false;
 }
 
 void FTextureSharePostprocess::HandleEndScene(IDisplayClusterViewportManager* InViewportManager)
 {
+	if (Object.IsValid())
+	{
+		ReleaseDisplayClusterPostProcessTextureShare();
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////
@@ -207,7 +213,7 @@ void FTextureSharePostprocess::HandleBeginNewFrame(IDisplayClusterViewportManage
 			}
 		}
 
-		Object->EndFrameSync(GetDisplayViewport(InViewportManager));
+		Object->EndFrameSync();
 	}
 }
 

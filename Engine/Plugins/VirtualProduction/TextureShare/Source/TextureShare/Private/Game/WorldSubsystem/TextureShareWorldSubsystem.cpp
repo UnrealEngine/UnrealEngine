@@ -1,13 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Game/WorldSubsystem/TextureShareWorldSubsystem.h"
-#include "Game/WorldSubsystem/TextureShareWorldSubsystemObject.h"
+#include "Game/WorldSubsystem/TextureShareWorldSubsystemContext.h"
+#include "Game/WorldSubsystem/TextureShareWorldSubsystemProxy.h"
 #include "Game/Settings/TextureShareSettings.h"
 
 #include "Module/TextureShareLog.h"
 
 #include "ITextureShare.h"
 #include "ITextureShareAPI.h"
+#include "ITextureShareObject.h"
 
 #include "Engine/World.h"
 #include "Engine/GameViewportClient.h"
@@ -114,7 +116,6 @@ void UTextureShareWorldSubsystem::OnWorldEndPlay(UWorld& InWorld)
 
 		bWorldPlay = false;
 		Release();
-		
 	}
 }
 
@@ -122,8 +123,7 @@ void UTextureShareWorldSubsystem::Tick(float DeltaTime)
 {
 	if (bWorldPlay)
 	{
-		if (TextureShareAPI().IsWorldSubsystemEnabled()
-		&& CVarTextureShareUseWorldSubsystem.GetValueOnGameThread() > 0)
+		if (CVarTextureShareUseWorldSubsystem.GetValueOnGameThread() > 0)
 		{
 			if (TextureShare && TextureShare->IsEnabled())
 			{
@@ -155,12 +155,63 @@ void UTextureShareWorldSubsystem::Tick(float DeltaTime)
 						// Update existing objects
 						for (const FString& ShareNameIt : NamesOfExistingObjects)
 						{
-							if (UTextureShareObject* TextureShareObject = TextureShare->GetTextureShareObject(ShareNameIt))
+							if (UTextureShareObject* BPTextureShareObject = TextureShare->GetTextureShareObject(ShareNameIt))
 							{
-								FTextureShareWorldSubsystemObject ObjectAPI(TextureShare->ProcessName, TextureShareObject);
+								static ITextureShareAPI& TextureShareAPI = ITextureShare::Get().GetTextureShareAPI();
+								const TSharedPtr<ITextureShareObject, ESPMode::ThreadSafe> TextureShareObject = TextureShareAPI.GetOrCreateObject(
+									BPTextureShareObject->Desc.GetTextureShareObjectName());
 
-								// tick game->render thread
-								ObjectAPI.Tick(DstViewport);
+								if(TextureShareObject.IsValid())
+								{
+									// Update process name (empty or equal values will be ignored)
+									TextureShareObject->SetProcessId(TextureShare->ProcessName);
+
+									// Update TS object sync settings
+									const FTextureShareObjectSyncSettings InBPSyncSettings = BPTextureShareObject->Desc.Settings;
+									{
+										FTextureShareCoreSyncSettings InOutSyncSetting = TextureShareObject->GetSyncSetting();
+
+										InOutSyncSetting.TimeoutSettings.FrameBeginTimeOut = InBPSyncSettings.FrameConnectTimeOut;
+										InOutSyncSetting.TimeoutSettings.FrameSyncTimeOut = InBPSyncSettings.FrameSyncTimeOut;
+
+										InOutSyncSetting.FrameSyncSettings = TextureShareObject->GetFrameSyncSettings(ETextureShareFrameSyncTemplate::Default);
+
+										TextureShareObject->SetSyncSetting(InOutSyncSetting);
+									}
+
+									// Create new TS context:
+									TSharedRef<FTextureShareWorldSubsystemContext, ESPMode::ThreadSafe> TextureShareContext =
+										MakeShared<FTextureShareWorldSubsystemContext, ESPMode::ThreadSafe>();
+
+									// Configure context:
+									{
+										// Get any possible send resources
+										for (const FTextureShareSendTextureDesc& SendTextureDescIt : BPTextureShareObject->Textures.SendTextures)
+										{
+											FTextureShareWorldSubsystemTextureProxy SendTextureProxy(SendTextureDescIt);
+											if(SendTextureProxy.IsEnabled())
+											{
+												TextureShareContext->Send.Emplace(SendTextureDescIt.Name, SendTextureProxy);
+											}
+										}
+
+										// and receive
+										for (const FTextureShareReceiveTextureDesc& ReceiveTextureDescIt : BPTextureShareObject->Textures.ReceiveTextures)
+										{
+											FTextureShareWorldSubsystemRenderTargetResourceProxy ReceiveRTTProxy(ReceiveTextureDescIt);
+											if (ReceiveRTTProxy.IsEnabled())
+											{
+												TextureShareContext->Receive.Emplace(ReceiveTextureDescIt.Name, ReceiveRTTProxy);
+											}
+										}
+									}
+
+									// Sets a new TS context
+									TextureShareObject->SetTextureShareContext(TextureShareContext);
+
+									// Tick
+									TextureShareContext->Tick(*TextureShareObject, *BPTextureShareObject, DstViewport);
+								}
 							}
 						}
 					}

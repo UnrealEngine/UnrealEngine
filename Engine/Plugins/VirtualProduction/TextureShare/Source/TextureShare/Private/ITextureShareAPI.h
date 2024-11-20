@@ -9,6 +9,7 @@ class ITextureShareObject;
 class ITextureShareObjectProxy;
 class UWorld;
 class ITextureShareCallbacks;
+class FSceneViewExtensionBase;
 
 /**
  * TextureShare API
@@ -84,6 +85,24 @@ public:
 	 */
 	virtual TSharedPtr<ITextureShareObjectProxy, ESPMode::ThreadSafe> GetObjectProxy_RenderThread(const FString& ShareName) const = 0;
 
+	/**
+	* Get TextureShare object
+	*
+	* @param InViewExtension - View extension that used by TextureShare object.
+	*
+	* @return - Ptr to TextureShare object
+	*/
+	virtual TSharedPtr<ITextureShareObject, ESPMode::ThreadSafe> GetObject(const TSharedRef<const FSceneViewExtensionBase, ESPMode::ThreadSafe>& InViewExtension) const = 0;
+
+	/**
+	 * Get TextureShare proxy object
+	 *
+	* @param InViewExtension - View extension that used by TextureShare proxy object.
+	 *
+	 * @return - Ptr to TextureShare proxy object
+	 */
+	virtual TSharedPtr<ITextureShareObjectProxy, ESPMode::ThreadSafe> GetObjectProxy_RenderThread(const TSharedRef<const FSceneViewExtensionBase, ESPMode::ThreadSafe>& InViewExtension) const = 0;
+
 public:
 	/**
 	 * Returns a list of handles to interprocess TextureShare objects with the specified name.
@@ -123,7 +142,8 @@ public:
 	 *
 	 * @return none
 	 */
-	virtual void DisableWorldSubsystem(const uint8* InObject) = 0;
+	UE_DEPRECATED(5.6, "This function has been deprecated. Use the ITextureShareContext class to separate different implementations.")
+	virtual void DisableWorldSubsystem(const uint8* InObject) { };
 
 	/**
 	 * Enable WorldSubsystem.
@@ -132,10 +152,12 @@ public:
 	 *
 	 * @return none
 	 */
-	virtual void EnableWorldSubsystem(const uint8* InObject) = 0;
+	UE_DEPRECATED(5.6, "This function has been deprecated. Use the ITextureShareContext class to separate different implementations.")
+	virtual void EnableWorldSubsystem(const uint8* InObject) { };
 
 	/**
 	 * Return true if WorldSubsystem.can by used
 	 */
-	virtual bool IsWorldSubsystemEnabled() const = 0;
+	UE_DEPRECATED(5.6, "This function has been deprecated. Use the ITextureShareContext class to separate different implementations.")
+	virtual bool IsWorldSubsystemEnabled() const { return false; };
 };

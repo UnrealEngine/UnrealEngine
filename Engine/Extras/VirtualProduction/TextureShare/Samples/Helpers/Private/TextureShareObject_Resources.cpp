@@ -6,19 +6,38 @@
 //////////////////////////////////////////////////////////////////////////////////////////////
 // FTextureShareObject
 //////////////////////////////////////////////////////////////////////////////////////////////
-FTextureShareCoreResourceRequest ITextureShareObject::GetResourceRequest(const FTextureShareCoreResourceDesc& InResourceDesc, const ITextureShareImage& InTexture)
+FTextureShareCoreResourceRequest ITextureShareObject::GetResourceRequest(
+	const FTextureShareCoreResourceDesc& InResourceDesc,
+	const ITextureShareImage& InTexture,
+	const float InTextureGamma)
 {
+	FTextureShareCoreResourceRequest OutResourceRequest;
+
 	if (InTexture.IsValid())
 	{
 		switch (InTexture.GetDeviceType())
 		{
-		case ETextureShareDeviceType::D3D11:  return FTextureShareObject::GetResourceRequestD3D11(InResourceDesc,  static_cast<const FTextureShareImageD3D11*>(InTexture.Ptr()));
-		case ETextureShareDeviceType::D3D12:  return FTextureShareObject::GetResourceRequestD3D12(InResourceDesc,  static_cast<const FTextureShareImageD3D12*>(InTexture.Ptr()));
-		case ETextureShareDeviceType::Vulkan: return FTextureShareObject::GetResourceRequestVulkan(InResourceDesc, static_cast<const FTextureShareImageVulkan*>(InTexture.Ptr()));
+		case ETextureShareDeviceType::D3D11:
+			OutResourceRequest = FTextureShareObject::GetResourceRequestD3D11(InResourceDesc,  static_cast<const FTextureShareImageD3D11*>(InTexture.Ptr()));
+			break;
+
+		case ETextureShareDeviceType::D3D12:
+			OutResourceRequest = FTextureShareObject::GetResourceRequestD3D12(InResourceDesc,  static_cast<const FTextureShareImageD3D12*>(InTexture.Ptr()));
+			break;
+
+		case ETextureShareDeviceType::Vulkan:
+			OutResourceRequest = FTextureShareObject::GetResourceRequestVulkan(InResourceDesc, static_cast<const FTextureShareImageVulkan*>(InTexture.Ptr()));
+			break;
+
+		default:
+			return InResourceDesc;
 		}
 	}
 
-	return InResourceDesc;
+	// Also set custom gamma
+	OutResourceRequest.Gamma = InTextureGamma;
+
+	return OutResourceRequest;
 }
 
 EResourceState FTextureShareObject::SendTexture(const ITextureShareDeviceContext& InDeviceContext, const FTextureShareCoreResourceDesc& InResourceDesc, const ITextureShareImage& InSrcTexture)

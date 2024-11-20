@@ -2,10 +2,12 @@
 
 #include "Resources/TextureShareResourcesProxy.h"
 #include "Resources/TextureShareResourcesPool.h"
-#include "Resources/TextureShareResource.h"
+#include "Resources/TextureShareResourceUtils.h"
 
 #include "Containers/TextureShareContainers.h"
 #include "Containers/TextureShareCoreContainers.h"
+
+#include "Core/TextureShareCoreHelpers.h"
 
 #include "Module/TextureShareLog.h"
 
@@ -28,123 +30,7 @@
 
 #include "ScreenRendering.h"
 #include "PostProcess/DrawRectangle.h"
-
-#include "RenderTargetPool.h"
-
-namespace UE::TextureShare::ResourcesProxy
-{
-	static inline FIntRect GetTextureRect(FRHITexture* InTexture, const FIntRect* InRect)
-	{
-		// InRect must be within the size of InTexture.
-		FIntRect OutRect(FIntPoint(EForceInit::ForceInitToZero), InTexture->GetSizeXY());
-		if (InRect)
-		{
-			OutRect.Max.X = FMath::Min(OutRect.Max.X, InRect->Max.X);
-			OutRect.Max.Y = FMath::Min(OutRect.Max.Y, InRect->Max.Y);
-
-			OutRect.Min.X = FMath::Min(OutRect.Max.X, InRect->Min.X);
-			OutRect.Min.Y = FMath::Min(OutRect.Max.Y, InRect->Min.Y);
-		}
-
-		return OutRect;
-	}
-
-	static bool IsSizeResampleRequired(FRHITexture* SrcTexture, FRHITexture* DstTexture, const FIntRect* SrcTextureRect, const FIntRect* DstTextureRect, FIntRect& OutSrcRect, FIntRect& OutDstRect)
-	{
-		FIntVector SrcSizeXYZ = SrcTexture->GetSizeXYZ();
-		FIntVector DstSizeXYZ = DstTexture->GetSizeXYZ();
-
-		FIntPoint SrcSize(SrcSizeXYZ.X, SrcSizeXYZ.Y);
-		FIntPoint DstSize(DstSizeXYZ.X, DstSizeXYZ.Y);
-
-		OutSrcRect = SrcTextureRect ? (*SrcTextureRect) : (FIntRect(FIntPoint(0, 0), SrcSize));
-		OutDstRect = DstTextureRect ? (*DstTextureRect) : (FIntRect(FIntPoint(0, 0), DstSize));
-
-		if (OutSrcRect.Size() != OutDstRect.Size())
-		{
-			return true;
-		}
-
-		return false;
-	}
-
-	static void DirectCopyTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FRHITexture* DstTexture, const FIntRect* SrcTextureRect, const FIntRect* DstTextureRect)
-	{
-		FIntRect SrcRect, DstRect;
-		IsSizeResampleRequired(SrcTexture, DstTexture, SrcTextureRect, DstTextureRect, SrcRect, DstRect);
-
-		const FIntPoint InRectSize = SrcRect.Size();
-		// Copy with resolved params
-		FRHICopyTextureInfo Params = {};
-		Params.Size = FIntVector(InRectSize.X, InRectSize.Y, 0);
-		Params.SourcePosition = FIntVector(SrcRect.Min.X, SrcRect.Min.Y, 0);
-		Params.DestPosition = FIntVector(DstRect.Min.X, DstRect.Min.Y, 0);
-
-		RHICmdList.CopyTexture(SrcTexture, DstTexture, Params);
-	}
-
-	static void ResampleCopyTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FRHITexture* DstTexture, const FIntRect* SrcTextureRect, const FIntRect* DstTextureRect)
-	{
-		FIntRect SrcRect, DstRect;
-		IsSizeResampleRequired(SrcTexture, DstTexture, SrcTextureRect, DstTextureRect, SrcRect, DstRect);
-
-		// Texture format mismatch, use a shader to do the copy.
-		FRHIRenderPassInfo RPInfo(DstTexture, ERenderTargetActions::Load_Store);
-		RHICmdList.Transition(FRHITransitionInfo(DstTexture, ERHIAccess::Unknown, ERHIAccess::RTV));
-		RHICmdList.BeginRenderPass(RPInfo, TEXT("TextureShare_ResampleTexture"));
-		{
-			FIntVector SrcSizeXYZ = SrcTexture->GetSizeXYZ();
-			FIntVector DstSizeXYZ = DstTexture->GetSizeXYZ();
-
-			FIntPoint SrcSize(SrcSizeXYZ.X, SrcSizeXYZ.Y);
-			FIntPoint DstSize(DstSizeXYZ.X, DstSizeXYZ.Y);
-
-			RHICmdList.SetViewport(0.f, 0.f, 0.0f, DstSize.X, DstSize.Y, 1.0f);
-
-			FGraphicsPipelineStateInitializer GraphicsPSOInit;
-			RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
-			GraphicsPSOInit.BlendState = TStaticBlendState<>::GetRHI();
-			GraphicsPSOInit.RasterizerState = TStaticRasterizerState<>::GetRHI();
-			GraphicsPSOInit.DepthStencilState = TStaticDepthStencilState<false, CF_Always>::GetRHI();
-
-			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
-			TShaderMapRef<FScreenVS> VertexShader(ShaderMap);
-			TShaderMapRef<FScreenPS> PixelShader(ShaderMap);
-
-			GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
-			GraphicsPSOInit.BoundShaderState.VertexShaderRHI = VertexShader.GetVertexShader();
-			GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
-			GraphicsPSOInit.PrimitiveType = PT_TriangleList;
-
-			SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-
-			const bool bSameSize = (SrcRect.Size() == DstRect.Size());
-			FRHISamplerState* PixelSampler = bSameSize ? TStaticSamplerState<SF_Point>::GetRHI() : TStaticSamplerState<SF_Bilinear>::GetRHI();
-
-			SetShaderParametersLegacyPS(RHICmdList, PixelShader, PixelSampler, SrcTexture);
-
-			// Set up vertex uniform parameters for scaling and biasing the rectangle.
-			// Note: Use DrawRectangle in the vertex shader to calculate the correct vertex position and uv.
-
-			UE::Renderer::PostProcess::DrawRectangle(
-				RHICmdList, VertexShader,
-				DstRect.Min.X, DstRect.Min.Y,
-				DstRect.Size().X, DstRect.Size().Y,
-				SrcRect.Min.X, SrcRect.Min.Y,
-				SrcRect.Size().X, SrcRect.Size().Y,
-				DstSize, SrcSize
-			);
-		}
-		RHICmdList.EndRenderPass();
-	}
-};
-
-using namespace UE::TextureShare::ResourcesProxy;
-
-//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-DECLARE_STATS_GROUP(TEXT("TextureShare"), STATGROUP_TextureShare, STATCAT_Advanced);
-DECLARE_CYCLE_STAT(TEXT("CopyShared"), STAT_TextureShare_CopyShared, STATGROUP_TextureShare);
-DECLARE_CYCLE_STAT(TEXT("ResampleTempRTT"), STAT_TextureShare_ResampleTempRTT, STATGROUP_TextureShare);
+#include "TextureResource.h"
 
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // FTextureShareResourcesProxy
@@ -289,17 +175,41 @@ void FTextureShareResourcesProxy::DoCrossGPUTransfers_RenderThread(FRHICommandLi
 	InOutData.Append(DelayedData);
 }
 
-void FTextureShareResourcesProxy::PushReceiveResource_RenderThread(const FTextureShareCoreResourceRequest& InResourceRequest, FTextureShareResource* InSrcSharedResource, FRHITexture* InDestTexture, const FIntRect* InDestTextureSubRect)
+void FTextureShareResourcesProxy::PushReceiveResource_RenderThread(
+	const FTextureShareCoreResourceRequest& InResourceRequest,
+	FTextureShareResource* InSrcSharedResource,
+	FRHITexture* InDestTexture,
+	const FTextureShareColorDesc& InDestTextureColorDesc,
+	const FIntRect* InDestTextureSubRect)
 {
 	if (InSrcSharedResource && InDestTexture)
 	{
 		UE_TS_LOG(LogTextureShareResource, Log, TEXT("%s:PushReceiveResource_RenderThread(%s.%s)"), *InSrcSharedResource->GetCoreObjectName(), *InSrcSharedResource->GetResourceDesc().ViewDesc.Id, *InSrcSharedResource->GetResourceDesc().ResourceName);
-		ReceiveResourceData.AddUnique(FReceiveResourceData(InResourceRequest, InSrcSharedResource, InDestTexture, InDestTextureSubRect));
+		ReceiveResourceData.AddUnique(FReceiveResourceData(InResourceRequest, InSrcSharedResource, InDestTexture, InDestTextureColorDesc, InDestTextureSubRect));
+	}
+}
+
+void FTextureShareResourcesProxy::PushReceiveResource_RenderThread(
+	const FTextureShareCoreResourceRequest& InResourceRequest,
+	FTextureShareResource* InSrcSharedResource,
+	FTextureRenderTargetResource* InDestRTT,
+	const FTextureShareColorDesc& InDestRTTColorDesc,
+	const FIntRect* InDestTextureSubRect)
+{
+	if (InSrcSharedResource && InDestRTT)
+	{
+		UE_TS_LOG(LogTextureShareResource, Log, TEXT("%s:PushReceiveResource_RenderThread(%s.%s) [RTT]"), *InSrcSharedResource->GetCoreObjectName(), *InSrcSharedResource->GetResourceDesc().ViewDesc.Id, *InSrcSharedResource->GetResourceDesc().ResourceName);
+		ReceiveResourceData.AddUnique(FReceiveResourceData(InResourceRequest, InSrcSharedResource, InDestRTT, InDestRTTColorDesc, InDestTextureSubRect));
 	}
 }
 
 void FTextureShareResourcesProxy::RunReceiveResources_RenderThread(FRHICommandListImmediate& RHICmdList, const ETextureShareSyncStep InSyncStep)
 {
+	{
+		using namespace UE::TextureShareCore;
+		UE_TS_LOG(LogTextureShareResource, Log, TEXT("RunReceiveResources_RenderThread(%s) %d"), GetTEXT(InSyncStep), ReceiveResourceData.Num());
+	}
+
 	TArray<FReceiveResourceData> DelayedData;
 	for (FReceiveResourceData& ResourceDataIt : ReceiveResourceData)
 	{
@@ -313,8 +223,16 @@ void FTextureShareResourcesProxy::RunReceiveResources_RenderThread(FRHICommandLi
 			// This code after
 			const FIntRect* DestTextureRect = ResourceDataIt.InDestTextureSubRect.IsEmpty() ? nullptr : &ResourceDataIt.InDestTextureSubRect;
 
-			// Copy SrcTexture to DstSharedTextureShare
-			ReadFromShareTexture_RenderThread(RHICmdList, ResourceDataIt.SrcSharedResource, ResourceDataIt.DestTexture, DestTextureRect);
+			if (ResourceDataIt.DestTexture)
+			{
+				// Copy Shared Texture to Dest Texture
+				ReadFromShareTexture_RenderThread(RHICmdList, ResourceDataIt.SrcSharedResource, ResourceDataIt.DestTexture, ResourceDataIt.DestColorDesc, DestTextureRect);
+			}
+			else if (ResourceDataIt.DestRTT)
+			{
+				// Copy Shared Texture to Dest RTT Resource
+				ReadFromShareTexture_RenderThread(RHICmdList, ResourceDataIt.SrcSharedResource, ResourceDataIt.DestRTT->TextureRHI, ResourceDataIt.DestColorDesc, DestTextureRect);
+			}
 		}
 	}
 
@@ -366,66 +284,32 @@ FTextureShareResource* FTextureShareResourcesProxy::GetSharedTexture_RenderThrea
 	return nullptr;
 }
 
-bool FTextureShareResourcesProxy::GetPooledTempRTT_RenderThread(FRHICommandListImmediate& RHICmdList, const FIntPoint& InSize, const EPixelFormat InFormat, const bool bIsRTT, TRefCountPtr<IPooledRenderTarget>& OutPooledTempRTT)
-{
-	// Get new RTT and keep used refs until RHI flush
-	FPooledRenderTargetDesc OutputDesc(FPooledRenderTargetDesc::Create2DDesc(InSize, InFormat, FClearValueBinding::None, TexCreate_None, bIsRTT ? TexCreate_RenderTargetable : TexCreate_ShaderResource, false));
-	GRenderTargetPool.FindFreeElement(RHICmdList, OutputDesc, OutPooledTempRTT, TEXT("TextureShare_ResampleTexture"));
 
-	if (OutPooledTempRTT.IsValid())
-	{
-		PooledTempRTTs.Add(OutPooledTempRTT);
-		return true;
-	}
-
-	return false;
-}
-
-bool FTextureShareResourcesProxy::WriteToShareTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* InSrcTexture, const FIntRect* InSrcTextureRectPtr, FTextureShareResource* InDestSharedResource)
+bool FTextureShareResourcesProxy::WriteToShareTexture_RenderThread(
+	FRHICommandListImmediate& RHICmdList,
+	FRHITexture* InSrcTexture,
+	const FTextureShareColorDesc& InSrcTextureColorDesc,
+	const FIntRect* InSrcTextureRectPtr,
+	FTextureShareResource* InDestSharedResource)
 {
 	if (InSrcTexture && InDestSharedResource)
 	{
-		if (FRHITexture* InDestSharedTexture = InDestSharedResource->GetResourceTextureRHI())
+		if (FRHITexture* DestSharedTexture = InDestSharedResource->GetResourceTextureRHI())
 		{
 			UE_TS_LOG(LogTextureShareResource, Log, TEXT("%s:WriteToShareTexture_RenderThread(%s.%s)"), *InDestSharedResource->GetCoreObjectName(), *InDestSharedResource->GetResourceDesc().ViewDesc.Id, *InDestSharedResource->GetResourceDesc().ResourceName);
 
-			const FIntRect SrcTextureRect = GetTextureRect(InSrcTexture, InSrcTextureRectPtr);
-			const EPixelFormat InDestFormat = InDestSharedTexture->GetFormat();
-			const bool bIsFormatResampleRequired = InSrcTexture->GetFormat() != InDestFormat;
-
-			FIntRect SrcRect, DestRect;
-			const bool bResampleRequired = IsSizeResampleRequired(InSrcTexture, InDestSharedTexture, &SrcTextureRect, nullptr, SrcRect, DestRect) || bIsFormatResampleRequired;
-			if (!bResampleRequired)
+			if (FTextureShareResourceUtils::WriteToShareTexture_RenderThread(
+				RHICmdList,
+				PooledTempRTTs,
+				InSrcTexture,
+				DestSharedTexture,
+				InSrcTextureColorDesc,
+				InDestSharedResource->GetResourceSettings().ColorDesc,
+				InSrcTextureRectPtr))
 			{
-				// Copy direct to shared texture
-				SCOPE_CYCLE_COUNTER(STAT_TextureShare_CopyShared);
-				DirectCopyTexture_RenderThread(RHICmdList, InSrcTexture, InDestSharedTexture, &SrcTextureRect, nullptr);
-
 				bRHIThreadChanged = true;
 
 				return true;
-			}
-			else
-			{
-				// Resample size and format and send
-				TRefCountPtr<IPooledRenderTarget> ResampledRTT;
-				if (GetPooledTempRTT_RenderThread(RHICmdList, DestRect.Size(), InDestFormat, true, ResampledRTT))
-				{
-					if (FRHITexture* RHIResampledRTT = ResampledRTT->GetRHI())
-					{
-						// Resample source texture to PooledTempRTT (Src texture now always shader resource)
-						SCOPE_CYCLE_COUNTER(STAT_TextureShare_ResampleTempRTT);
-						ResampleCopyTexture_RenderThread(RHICmdList, InSrcTexture, RHIResampledRTT, &SrcTextureRect, nullptr);
-
-						// Copy PooledTempRTT to shared texture surface
-						SCOPE_CYCLE_COUNTER(STAT_TextureShare_CopyShared);
-						DirectCopyTexture_RenderThread(RHICmdList, RHIResampledRTT, InDestSharedTexture, nullptr, nullptr);
-
-						bRHIThreadChanged = true;
-
-						return true;
-					}
-				}
 			}
 		}
 	}
@@ -433,59 +317,31 @@ bool FTextureShareResourcesProxy::WriteToShareTexture_RenderThread(FRHICommandLi
 	return false;
 }
 
-bool FTextureShareResourcesProxy::ReadFromShareTexture_RenderThread(FRHICommandListImmediate& RHICmdList, FTextureShareResource* InSrcSharedResource, FRHITexture* InDestTexture, const FIntRect* InDestTextureRectPtr)
+bool FTextureShareResourcesProxy::ReadFromShareTexture_RenderThread(
+	FRHICommandListImmediate& RHICmdList,
+	FTextureShareResource* InSrcSharedResource,
+	FRHITexture* InDestTexture,
+	const FTextureShareColorDesc& InDestTextureColorDesc,
+	const FIntRect* InDestTextureRectPtr)
 {
 	if (InSrcSharedResource && InDestTexture)
 	{
-		if (FRHITexture* InSrcSharedTexture = InSrcSharedResource->GetResourceTextureRHI())
+		if (FRHITexture* SrcSharedTexture = InSrcSharedResource->GetResourceTextureRHI())
 		{
 			UE_TS_LOG(LogTextureShareResource, Log, TEXT("%s:ReadFromShareTexture_RenderThread(%s.%s)"), *InSrcSharedResource->GetCoreObjectName(), *InSrcSharedResource->GetResourceDesc().ViewDesc.Id, *InSrcSharedResource->GetResourceDesc().ResourceName);
 
-			const FIntRect DestTextureRect = GetTextureRect(InDestTexture, InDestTextureRectPtr);
-			const EPixelFormat InSrcFormat = InSrcSharedTexture->GetFormat();
-			const EPixelFormat InDestFormat = InDestTexture->GetFormat();
-			const bool bIsFormatResampleRequired = InSrcFormat != InDestFormat;
-
-			FIntRect SrcRect, DestRect;
-			const bool bResampleRequired = IsSizeResampleRequired(InSrcSharedTexture, InDestTexture, nullptr, &DestTextureRect, SrcRect, DestRect) || bIsFormatResampleRequired;
-			if (!bResampleRequired)
+			if (FTextureShareResourceUtils::ReadFromShareTexture_RenderThread(
+				RHICmdList,
+				PooledTempRTTs,
+				SrcSharedTexture,
+				InDestTexture,
+				InSrcSharedResource->GetResourceSettings().ColorDesc,
+				InDestTextureColorDesc,
+				InDestTextureRectPtr))
 			{
-				// Copy direct from shared texture
-				SCOPE_CYCLE_COUNTER(STAT_TextureShare_CopyShared);
-				DirectCopyTexture_RenderThread(RHICmdList, InSrcSharedTexture, InDestTexture, nullptr, &DestTextureRect);
-
 				bRHIThreadChanged = true;
 
 				return true;
-			}
-			else
-			{
-				// Receive, then resample size and format
-				TRefCountPtr<IPooledRenderTarget> ReceivedSRV, ResampledRTT;
-				if (GetPooledTempRTT_RenderThread(RHICmdList, SrcRect.Size(), InSrcFormat, false, ReceivedSRV)
-					&& GetPooledTempRTT_RenderThread(RHICmdList, DestRect.Size(), InDestFormat, true, ResampledRTT))
-				{
-					if (FRHITexture* RHIReceivedSRV = ReceivedSRV->GetRHI())
-					{
-						if (FRHITexture* RHIResampledRTT = ResampledRTT->GetRHI())
-						{
-							// Copy direct from shared texture to RHIReceivedSRV (received shared texture has only flag TexCreate_ResolveTargetable, not shader resource)
-							SCOPE_CYCLE_COUNTER(STAT_TextureShare_CopyShared);
-							DirectCopyTexture_RenderThread(RHICmdList, InSrcSharedTexture, RHIReceivedSRV, nullptr, nullptr);
-
-							// Resample RHIReceivedSRV to RHIResampledRTT
-							SCOPE_CYCLE_COUNTER(STAT_TextureShare_ResampleTempRTT);
-							ResampleCopyTexture_RenderThread(RHICmdList, RHIReceivedSRV, RHIResampledRTT, nullptr, nullptr);
-
-							// Copy RHIResampledRTT to Destination
-							DirectCopyTexture_RenderThread(RHICmdList, RHIResampledRTT, InDestTexture, nullptr, &DestTextureRect);
-
-							bRHIThreadChanged = true;
-
-							return true;
-						}
-					}
-				}
 			}
 		}
 	}

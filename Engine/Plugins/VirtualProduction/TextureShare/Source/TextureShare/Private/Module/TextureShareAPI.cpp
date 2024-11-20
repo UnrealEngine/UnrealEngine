@@ -11,6 +11,7 @@
 #include "ITextureShareCoreObject.h"
 
 #include "Framework/Application/SlateApplication.h"
+#include "Engine/GameViewportClient.h"
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 namespace UE::TextureShare::APIHelpers
@@ -53,7 +54,7 @@ FTextureShareAPI::~FTextureShareAPI()
 	FScopeLock Lock(&ThreadDataCS);
 
 	RemoveTextureShareObjectInstances();
-	UnregisterCallbacks();
+	UnregisterRendererModuleCallbacks();
 
 	UE_LOG(LogTextureShare, Log, TEXT("TextureShare API has been destroyed"));
 }
@@ -93,7 +94,7 @@ TSharedPtr<ITextureShareObject, ESPMode::ThreadSafe> FTextureShareAPI::GetOrCrea
 			});
 
 			// Register UE callbacks to access to scene textures and final backbuffer
-			RegisterCallbacks();
+			RegisterRendererModuleCallbacks();
 
 			UE_LOG(LogTextureShare, Log, TEXT("Created new TextureShare object '%s'"), *ShareName);
 
@@ -173,6 +174,38 @@ TSharedPtr<ITextureShareObjectProxy, ESPMode::ThreadSafe> FTextureShareAPI::GetO
 	return nullptr;
 }
 
+TSharedPtr<ITextureShareObject, ESPMode::ThreadSafe> FTextureShareAPI::GetObject(const TSharedRef<const FSceneViewExtensionBase, ESPMode::ThreadSafe>& InViewExtension) const
+{
+	check(IsInGameThread());
+
+	FScopeLock Lock(&ThreadDataCS);
+
+	for (const TPair<FString, TSharedPtr<FTextureShareObject, ESPMode::ThreadSafe>>& ObjectIt : Objects)
+	{
+		if (ObjectIt.Value.IsValid() && ObjectIt.Value->GetViewExtension() == InViewExtension)
+		{
+			return ObjectIt.Value;
+		}
+	}
+
+	return nullptr;
+}
+
+TSharedPtr<ITextureShareObjectProxy, ESPMode::ThreadSafe> FTextureShareAPI::GetObjectProxy_RenderThread(const TSharedRef<const FSceneViewExtensionBase, ESPMode::ThreadSafe>& InViewExtension) const
+{
+	check(IsInRenderingThread());
+
+	for (const TPair<FString, TSharedPtr<FTextureShareObjectProxy, ESPMode::ThreadSafe>>& ObjectProxyIt : ObjectProxies)
+	{
+		if (ObjectProxyIt.Value.IsValid() && ObjectProxyIt.Value->GetViewExtension_RenderThread() == InViewExtension)
+		{
+			return ObjectProxyIt.Value;
+		}
+	}
+
+	return nullptr;
+}
+
 //////////////////////////////////////////////////////////////////////////////////////////////
 bool FTextureShareAPI::GetInterprocessObjects(const FString& InShareName, TArray<FTextureShareCoreObjectDesc>& OutInterprocessObjects) const
 {
@@ -222,13 +255,10 @@ void FTextureShareAPI::OnResolvedSceneColor_RenderThread(FRDGBuilder& GraphBuild
 
 	for (TPair<FString, TSharedPtr<FTextureShareObjectProxy, ESPMode::ThreadSafe>>& ProxyIt : ObjectProxies)
 	{
-		if (ProxyIt.Value.IsValid())
+		const TSharedPtr<FTextureShareSceneViewExtension, ESPMode::ThreadSafe> ViewExtensionPtr = ProxyIt.Value.IsValid() ? ProxyIt.Value->GetViewExtension_RenderThread() : nullptr;
+		if (ViewExtensionPtr.IsValid())
 		{
-			const TSharedPtr<FTextureShareSceneViewExtension, ESPMode::ThreadSafe>& SceneViewExtension = ProxyIt.Value->GetViewExtension_RenderThread();
-			if (SceneViewExtension.IsValid())
-			{
-				SceneViewExtension->OnResolvedSceneColor_RenderThread(GraphBuilder, SceneTextures);
-			}
+			ViewExtensionPtr->OnResolvedSceneColor_RenderThread(GraphBuilder, SceneTextures);
 		}
 	}
 }
@@ -237,14 +267,65 @@ void FTextureShareAPI::OnBackBufferReadyToPresent_RenderThread(SWindow& InWindow
 {
 	check(IsInRenderingThread());
 
-	for (TPair<FString, TSharedPtr<FTextureShareObjectProxy, ESPMode::ThreadSafe>>& ProxyIt : ObjectProxies)
+	for (TPair<FString, TSharedPtr<FTextureShareObjectProxy, ESPMode::ThreadSafe>>& ObjectProxyIt : ObjectProxies)
 	{
-		if (ProxyIt.Value.IsValid())
+		if (ObjectProxyIt.Value.IsValid())
 		{
-			const TSharedPtr<FTextureShareSceneViewExtension, ESPMode::ThreadSafe>& SceneViewExtension = ProxyIt.Value->GetViewExtension_RenderThread();
-			if (SceneViewExtension.IsValid())
+			// Perform callback logic
+			if (Callbacks.OnTextureShareBackBufferReadyToPresent_RenderThread().IsBound())
 			{
-				SceneViewExtension->OnBackBufferReadyToPresent_RenderThread(InWindow, InBackbuffer);
+				Callbacks.OnTextureShareBackBufferReadyToPresent_RenderThread().Broadcast(InWindow, InBackbuffer, *ObjectProxyIt.Value);
+			}
+		}
+	}
+}
+
+void FTextureShareAPI::OnGameViewportBeginDraw()
+{
+	check(IsInGameThread());
+
+	for (TPair<FString, TSharedPtr<FTextureShareObject, ESPMode::ThreadSafe>>& ObjectIt : Objects)
+	{
+		if (ObjectIt.Value.IsValid())
+		{
+			// Perform callback logic
+			if (Callbacks.OnTextureShareGameViewportBeginDraw().IsBound())
+			{
+				Callbacks.OnTextureShareGameViewportBeginDraw().Broadcast(*ObjectIt.Value);
+			}
+		}
+	}
+}
+
+void FTextureShareAPI::OnGameViewportDraw()
+{
+	check(IsInGameThread());
+
+	for (TPair<FString, TSharedPtr<FTextureShareObject, ESPMode::ThreadSafe>>& ObjectIt : Objects)
+	{
+		if (ObjectIt.Value.IsValid())
+		{
+			// Perform callback logic
+			if (Callbacks.OnTextureShareGameViewportDraw().IsBound())
+			{
+				Callbacks.OnTextureShareGameViewportDraw().Broadcast(*ObjectIt.Value);
+			}
+		}
+	}
+}
+
+void FTextureShareAPI::OnGameViewportEndDraw()
+{
+	check(IsInGameThread());
+
+	for (TPair<FString, TSharedPtr<FTextureShareObject, ESPMode::ThreadSafe>>& ObjectIt : Objects)
+	{
+		if (ObjectIt.Value.IsValid())
+		{
+			// Perform callback logic
+			if (Callbacks.OnTextureShareGameViewportEndDraw().IsBound())
+			{
+				Callbacks.OnTextureShareGameViewportEndDraw().Broadcast(*ObjectIt.Value);
 			}
 		}
 	}
@@ -258,7 +339,7 @@ void FTextureShareAPI::OnWorldEndPlay(UWorld& InWorld)
 { }
 
 //////////////////////////////////////////////////////////////////////////////////////////////
-void FTextureShareAPI::RegisterCallbacks()
+void FTextureShareAPI::RegisterRendererModuleCallbacks()
 {
 	if (!ResolvedSceneColorCallbackHandle.IsValid())
 	{
@@ -276,9 +357,27 @@ void FTextureShareAPI::RegisterCallbacks()
 			OnBackBufferReadyToPresentHandle = FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().AddRaw(this, &FTextureShareAPI::OnBackBufferReadyToPresent_RenderThread);
 		}
 	}
+
+	if (GEngine && GEngine->GameViewport)
+	{
+		if (!OnGameViewportBeginDrawHandle.IsValid())
+		{
+			OnGameViewportBeginDrawHandle = GEngine->GameViewport->OnBeginDraw().AddRaw(this, &FTextureShareAPI::OnGameViewportBeginDraw);
+		}
+
+		if (!OnGameViewportDrawHandle.IsValid())
+		{
+			OnGameViewportDrawHandle = GEngine->GameViewport->OnBeginDraw().AddRaw(this, &FTextureShareAPI::OnGameViewportDraw);
+		}
+
+		if (!OnGameViewportEndDrawHandle.IsValid())
+		{
+			OnGameViewportEndDrawHandle = GEngine->GameViewport->OnEndDraw().AddRaw(this, &FTextureShareAPI::OnGameViewportEndDraw);
+		}
+	}
 }
 
-void FTextureShareAPI::UnregisterCallbacks()
+void FTextureShareAPI::UnregisterRendererModuleCallbacks()
 {
 	if (ResolvedSceneColorCallbackHandle.IsValid())
 	{
@@ -298,27 +397,22 @@ void FTextureShareAPI::UnregisterCallbacks()
 			FSlateApplication::Get().GetRenderer()->OnBackBufferReadyToPresent().Remove(OnBackBufferReadyToPresentHandle);
 		}
 	}
-}
 
-void FTextureShareAPI::DisableWorldSubsystem(const uint8* InObject)
-{
-	check(InObject);
+	if (GEngine && GEngine->GameViewport)
+	{
+		if (OnGameViewportBeginDrawHandle.IsValid())
+		{
+			GEngine->GameViewport->OnBeginDraw().Remove(OnGameViewportBeginDrawHandle);
+		}
 
-	FScopeLock Lock(&ThreadDataCS);
-	DisableWorldSubsystemCallers.Add(InObject);
-}
+		if (OnGameViewportDrawHandle.IsValid())
+		{
+			GEngine->GameViewport->OnBeginDraw().Remove(OnGameViewportDrawHandle);
+		}
 
-void FTextureShareAPI::EnableWorldSubsystem(const uint8* InObject)
-{
-	check(InObject);
-
-	FScopeLock Lock(&ThreadDataCS);
-	DisableWorldSubsystemCallers.Remove(InObject);
-}
-
-bool FTextureShareAPI::IsWorldSubsystemEnabled() const
-{
-	FScopeLock Lock(&ThreadDataCS);
-
-	return DisableWorldSubsystemCallers.IsEmpty();
+		if (OnGameViewportEndDrawHandle.IsValid())
+		{
+			GEngine->GameViewport->OnEndDraw().Remove(OnGameViewportEndDrawHandle);
+		}
+	}
 }

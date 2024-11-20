@@ -124,6 +124,14 @@ bool FTextureShareCoreObject::ConnectFrameProcesses()
 						}
 					}
 				}
+
+				// There is no process to connect, reset sync
+				if (FrameConnections.IsEmpty() && FrameSyncState == ETextureShareCoreInterprocessObjectFrameSyncState::NewFrame)
+				{
+					// No process to connect, let's set the synchronization state as 'FrameSyncLost'.
+					// This state is used in functions IsBeginFrameSyncActive() and IsBeginFrameSyncActive_RenderThread()
+					SetFrameSyncState(ETextureShareCoreInterprocessObjectFrameSyncState::FrameSyncLost);
+				}
 			}
 			else
 			{

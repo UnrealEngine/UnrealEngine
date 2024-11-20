@@ -28,6 +28,10 @@ public:
 	virtual TSharedPtr<ITextureShareObject, ESPMode::ThreadSafe> GetObject(const FString& ShareName) const override;
 	virtual TSharedPtr<ITextureShareObjectProxy, ESPMode::ThreadSafe> GetObjectProxy_RenderThread(const FString& ShareName) const override;
 
+	virtual TSharedPtr<ITextureShareObject, ESPMode::ThreadSafe> GetObject(const TSharedRef<const FSceneViewExtensionBase, ESPMode::ThreadSafe>& InViewExtension) const override;
+	virtual TSharedPtr<ITextureShareObjectProxy, ESPMode::ThreadSafe> GetObjectProxy_RenderThread(const TSharedRef<const FSceneViewExtensionBase, ESPMode::ThreadSafe>& InViewExtension) const override;
+
+
 	virtual bool GetInterprocessObjects(const FString& InShareName, TArray<struct FTextureShareCoreObjectDesc>& OutInterprocessObjects) const override;
 
 	virtual const struct FTextureShareCoreObjectProcessDesc& GetProcessDesc() const override;
@@ -40,11 +44,6 @@ public:
 	{
 		return Callbacks;
 	}
-
-	virtual void DisableWorldSubsystem(const uint8* InObject) override;
-	virtual void EnableWorldSubsystem(const uint8* InObject) override;
-	virtual bool IsWorldSubsystemEnabled() const override;
-
 	//~~ ITextureShare
 
 public:
@@ -59,9 +58,18 @@ private:
 
 	/** Slate app callback before present to share app backbuffer */
 	void OnBackBufferReadyToPresent_RenderThread(SWindow&, const FTextureRHIRef&);
+
+	/** GameViewport event onBeginDraw. */
+	void OnGameViewportBeginDraw();
 	
-	void RegisterCallbacks();
-	void UnregisterCallbacks();
+	/** GameViewport event onDraw. */
+	void OnGameViewportDraw();
+
+	/** GameViewport event onEndDraw. */
+	void OnGameViewportEndDraw();
+
+	void RegisterRendererModuleCallbacks();
+	void UnregisterRendererModuleCallbacks();
 
 #if WITH_EDITOR
 	void RegisterSettings_Editor();
@@ -75,10 +83,11 @@ private:
 	FDelegateHandle ResolvedSceneColorCallbackHandle;
 	FDelegateHandle OnBackBufferReadyToPresentHandle;
 
+	FDelegateHandle OnGameViewportBeginDrawHandle;
+	FDelegateHandle OnGameViewportDrawHandle;
+	FDelegateHandle OnGameViewportEndDrawHandle;
+
 	mutable FCriticalSection ThreadDataCS;
 
 	FTextureShareCallbacks Callbacks;
-
-	/** Addresses of callers to DisableWorldSubsystem. */
-	TSet<const uint8*> DisableWorldSubsystemCallers;
 };

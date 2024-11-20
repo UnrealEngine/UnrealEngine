@@ -8,6 +8,10 @@
 #include "Module/TextureShareLog.h"
 #include "Misc/TextureShareStrings.h"
 
+#include "ITextureShare.h"
+#include "ITextureShareAPI.h"
+#include "ITextureShareCallbacks.h"
+
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
 #include "RHI.h"
@@ -19,6 +23,14 @@
 
 namespace UE::TextureShare::SceneViewExtension
 {
+	/** Gets TextureShare module API. */
+	static ITextureShareAPI& GetTextureShareAPI()
+	{
+		static ITextureShareAPI& TextureShareAPISingleton = ITextureShare::Get().GetTextureShareAPI();
+
+		return TextureShareAPISingleton;
+	}
+
 	static void GetTextureShareCoreSceneViewMatrices(const FViewMatrices& InViewMatrices, FTextureShareCoreSceneViewMatrices& OutViewMatrices)
 	{
 		OutViewMatrices.ProjectionMatrix = InViewMatrices.GetProjectionMatrix();
@@ -69,43 +81,36 @@ namespace UE::TextureShare::SceneViewExtension
 		OutViewFamily.SecondaryViewFraction = InViewFamily.SecondaryViewFraction;
 	}
 };
-using namespace UE::TextureShare::SceneViewExtension;
 
-//////////////////////////////////////////////////////////////////////////////////////////////
-struct FTextureShareSceneView
+FTextureShareSceneView::FTextureShareSceneView(const FSceneViewFamily& InViewFamily, const FSceneView& InSceneView, const FTextureShareSceneViewInfo& InViewInfo)
+	: ViewInfo(InViewInfo)
+	, SceneView(InSceneView)
 {
-	FTextureShareSceneView(const FSceneViewFamily& InViewFamily, const FSceneView& InSceneView, const FTextureShareSceneViewInfo& InViewInfo)
-		: ViewInfo(InViewInfo)
-		, SceneView(InSceneView)
-	{
 #if WITH_MGPU
-		checkSlow(InSceneView.bIsViewInfo);
-		const FViewInfo& InSceneViewInfo = static_cast<const FViewInfo&>(InSceneView);
-		const uint32 GPUIndex_RenderingThread = InSceneViewInfo.GPUMask.GetFirstIndex();
+	checkSlow(InSceneView.bIsViewInfo);
+	const FViewInfo& InSceneViewInfo = static_cast<const FViewInfo&>(InSceneView);
+	const uint32 GPUIndex_RenderingThread = InSceneViewInfo.GPUMask.GetFirstIndex();
 
-		GPUIndex = (GPUIndex_RenderingThread < GNumExplicitGPUsForRendering) ? GPUIndex_RenderingThread : -1;
+	GPUIndex = (GPUIndex_RenderingThread < GNumExplicitGPUsForRendering) ? GPUIndex_RenderingThread : -1;
 #endif
 
-		UnconstrainedViewRect = SceneView.UnconstrainedViewRect;
-		UnscaledViewRect = SceneView.UnscaledViewRect;
-	}
-
-public:
-	int32 GPUIndex = -1;
-
-	FIntRect UnconstrainedViewRect;
-	FIntRect UnscaledViewRect;
-
-	FTextureShareSceneViewInfo ViewInfo;
-
-	const FSceneView& SceneView;
+	UnconstrainedViewRect = SceneView.UnconstrainedViewRect;
+	UnscaledViewRect = SceneView.UnscaledViewRect;
 };
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 // FTextureShareSceneViewExtension
 //////////////////////////////////////////////////////////////////////////////////////////////
-void FTextureShareSceneViewExtension::GetSceneViewData_RenderThread(const FTextureShareSceneView& InView)
+void FTextureShareSceneViewExtension::GetSceneViewData_RenderThread(const FTextureShareSceneView& InView, ITextureShareObjectProxy& ObjectProxy)
 {
+	if (!bUseThisViewExtension)
+	{
+		// Ignore unused VE
+		return;
+	}
+
+	using namespace UE::TextureShare::SceneViewExtension;
+
 	const FSceneView& InSceneView = InView.SceneView;
 	if (InSceneView.Family)
 	{
@@ -119,7 +124,7 @@ void FTextureShareSceneViewExtension::GetSceneViewData_RenderThread(const FTextu
 		GetTextureShareCoreSceneViewFamily(InViewFamily, SceneViewData.ViewFamily);
 
 		// Save scene viewport eye data
-		TArraySerializable<FTextureShareCoreSceneViewData>& DstSceneData = ObjectProxy->GetCoreProxyData_RenderThread().SceneData;
+		TArraySerializable<FTextureShareCoreSceneViewData>& DstSceneData = ObjectProxy.GetCoreProxyData_RenderThread().SceneData;
 		if (FTextureShareCoreSceneViewData* ExistValue = DstSceneData.FindByEqualsFunc(SceneViewData.ViewDesc))
 		{
 			*ExistValue = SceneViewData;
@@ -131,132 +136,137 @@ void FTextureShareSceneViewExtension::GetSceneViewData_RenderThread(const FTextu
 	}
 }
 
-void FTextureShareSceneViewExtension::ShareSceneViewColors_RenderThread(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, const FTextureShareSceneView& InView)
+void FTextureShareSceneViewExtension::ShareSceneViewColors_RenderThread(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, const FTextureShareSceneView& InView) const
 {
-	const auto AddShareTexturePass = [&](const TCHAR* InTextureName, const FRDGTextureRef& InTextureRef, const FIntRect* CustomSrcRect = nullptr)
+	if (!bUseThisViewExtension)
+	{
+		// Ignore unused VE
+		return;
+	}
+
+	using namespace UE::TextureShare::SceneViewExtension;
+	TSharedPtr<ITextureShareObjectProxy, ESPMode::ThreadSafe> ObjectProxy = GetTextureShareAPI().GetObjectProxy_RenderThread(SharedThis(this));
+	if (!ObjectProxy.IsValid())
+	{
+		return;
+	}
+
+	const auto AddShareTexturePass = [&](
+		const TCHAR* InTextureName,
+		const FRDGTextureRef& InTextureRef,
+		const FTextureShareColorDesc& InColorDesc,
+		const FIntRect* CustomSrcRect = nullptr)
 	{
 		// Send resource
-		ObjectProxy->ShareResource_RenderThread(GraphBuilder, FTextureShareCoreResourceDesc(InTextureName, InView.ViewInfo.ViewDesc, ETextureShareTextureOp::Read),
-			InTextureRef, InView.GPUIndex, CustomSrcRect  ? CustomSrcRect : &InView.UnconstrainedViewRect);
+		ObjectProxy->ShareResource_RenderThread(
+			GraphBuilder,
+			FTextureShareCoreResourceDesc(InTextureName, InView.ViewInfo.ViewDesc, ETextureShareTextureOp::Read),
+			InTextureRef,
+			InColorDesc,
+			InView.GPUIndex,
+			CustomSrcRect ? CustomSrcRect : &InView.UnconstrainedViewRect);
 	};
 
-	AddShareTexturePass(UE::TextureShareStrings::SceneTextures::SceneColor, SceneTextures.Color.Resolve);
+	// Scene colors textures is in linear space
+	const float SceneColorsGamma = 1.0f;
+	// Gathering UE texture color information
+	const FTextureShareColorDesc SceneColorDesc(SceneColorsGamma);
 
-	AddShareTexturePass(UE::TextureShareStrings::SceneTextures::SceneDepth, SceneTextures.Depth.Resolve);
+	// For textures that do not contain color information
+	const FTextureShareColorDesc DataColorDesc(ETextureShareResourceGammaType::None);
+
+	AddShareTexturePass(UE::TextureShareStrings::SceneTextures::SceneColor, SceneTextures.Color.Resolve, SceneColorDesc);
+
+	AddShareTexturePass(UE::TextureShareStrings::SceneTextures::SceneDepth, SceneTextures.Depth.Resolve, DataColorDesc);
 	
 	// Small depth use downscale size
 	const FIntRect SmallDepthRect = GetDownscaledRect(InView.UnconstrainedViewRect, SceneTextures.Config.SmallDepthDownsampleFactor);
-	AddShareTexturePass(UE::TextureShareStrings::SceneTextures::SmallDepthZ, SceneTextures.SmallDepth, &SmallDepthRect);
+	AddShareTexturePass(UE::TextureShareStrings::SceneTextures::SmallDepthZ, SceneTextures.SmallDepth, DataColorDesc, &SmallDepthRect);
 
-	AddShareTexturePass(UE::TextureShareStrings::SceneTextures::GBufferA, SceneTextures.GBufferA);
-	AddShareTexturePass(UE::TextureShareStrings::SceneTextures::GBufferB, SceneTextures.GBufferB);
-	AddShareTexturePass(UE::TextureShareStrings::SceneTextures::GBufferC, SceneTextures.GBufferC);
-	AddShareTexturePass(UE::TextureShareStrings::SceneTextures::GBufferD, SceneTextures.GBufferD);
-	AddShareTexturePass(UE::TextureShareStrings::SceneTextures::GBufferE, SceneTextures.GBufferE);
-	AddShareTexturePass(UE::TextureShareStrings::SceneTextures::GBufferF, SceneTextures.GBufferF);
+	AddShareTexturePass(UE::TextureShareStrings::SceneTextures::GBufferA, SceneTextures.GBufferA, DataColorDesc);
+	AddShareTexturePass(UE::TextureShareStrings::SceneTextures::GBufferB, SceneTextures.GBufferB, DataColorDesc);
+	AddShareTexturePass(UE::TextureShareStrings::SceneTextures::GBufferC, SceneTextures.GBufferC, DataColorDesc);
+	AddShareTexturePass(UE::TextureShareStrings::SceneTextures::GBufferD, SceneTextures.GBufferD, DataColorDesc);
+	AddShareTexturePass(UE::TextureShareStrings::SceneTextures::GBufferE, SceneTextures.GBufferE, DataColorDesc);
+	AddShareTexturePass(UE::TextureShareStrings::SceneTextures::GBufferF, SceneTextures.GBufferF, DataColorDesc);
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////
-FTextureShareSceneViewExtension::FTextureShareSceneViewExtension(const FAutoRegister& AutoRegister, const TSharedRef<ITextureShareObjectProxy, ESPMode::ThreadSafe>& InObjectProxy, FViewport* InLinkedViewport)
+FTextureShareSceneViewExtension::FTextureShareSceneViewExtension(const FAutoRegister& AutoRegister, FViewport* InLinkedViewport)
 	: FSceneViewExtensionBase(AutoRegister)
 	, LinkedViewport(InLinkedViewport)
-	, ObjectProxy(InObjectProxy)
 { }
 
 FTextureShareSceneViewExtension::~FTextureShareSceneViewExtension()
 { }
 
 //////////////////////////////////////////////////////////////////////////////////////////////
-void FTextureShareSceneViewExtension::Initialize(const TSharedPtr<FTextureShareSceneViewExtension, ESPMode::ThreadSafe> InViewExtension)
-{
-	FScopeLock Lock(&DataCS);
-
-	// finally restore the current value
-	if (InViewExtension.IsValid())
-	{
-		PreRenderViewFamilyFunction = InViewExtension->PreRenderViewFamilyFunction;
-		PostRenderViewFamilyFunction = InViewExtension->PostRenderViewFamilyFunction;
-
-		OnBackBufferReadyToPresentFunction = InViewExtension->OnBackBufferReadyToPresentFunction;
-	}
-}
-
-//////////////////////////////////////////////////////////////////////////////////////////////
-FViewport* FTextureShareSceneViewExtension::GetLinkedViewport() const
-{
-	FScopeLock Lock(&DataCS);
-	return LinkedViewport;
-}
-
-void FTextureShareSceneViewExtension::SetLinkedViewport(FViewport* InLinkedViewport)
-{
-	FScopeLock Lock(&DataCS);
-	LinkedViewport = InLinkedViewport;
-}
-
 bool FTextureShareSceneViewExtension::IsStereoRenderingAllowed() const
 {
 	return LinkedViewport && LinkedViewport->IsStereoRenderingAllowed();
 }
 
-void FTextureShareSceneViewExtension::SetPreRenderViewFamilyFunction(TFunctionTextureShareViewExtension* In)
-{
-	FScopeLock Lock(&DataCS);
-
-	PreRenderViewFamilyFunction.Reset();
-	if (In)
-	{
-		PreRenderViewFamilyFunction = *In;
-	}
-}
-
-void FTextureShareSceneViewExtension::SetPostRenderViewFamilyFunction(TFunctionTextureShareViewExtension* In)
-{
-	FScopeLock Lock(&DataCS);
-
-	PostRenderViewFamilyFunction.Reset();
-	if (In)
-	{
-		PostRenderViewFamilyFunction = *In;
-	}
-}
-
-void FTextureShareSceneViewExtension::SetOnBackBufferReadyToPresentFunction(TFunctionTextureShareOnBackBufferReadyToPresent* In)
-{
-	FScopeLock Lock(&DataCS);
-
-	OnBackBufferReadyToPresentFunction.Reset();
-	if (In)
-	{
-		OnBackBufferReadyToPresentFunction = *In;
-	}
-}
-
-void FTextureShareSceneViewExtension::SetEnableObjectProxySync(bool bInEnabled)
-{
-	FScopeLock Lock(&DataCS);
-
-	bEnableObjectProxySync = bInEnabled;
-}
-
 bool FTextureShareSceneViewExtension::IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const
 {
-	FScopeLock Lock(&DataCS);
+	return bUseThisViewExtension && (LinkedViewport == Context.Viewport);
+}
 
-	if (!bEnabled)
+bool FTextureShareSceneViewExtension::IsEnabled_RenderThread() const
+{
+	if (Views.IsEmpty())
 	{
+		// Ignore another ViewFamilies
 		return false;
 	}
 
-	return (LinkedViewport == Context.Viewport);
+	if (!bUseThisViewExtension)
+	{
+		// Ignore unused VE
+		return false;
+	}
+
+	return true;
+}
+
+void FTextureShareSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
+{
+	if (!bUseThisViewExtension)
+	{
+		// Ignore unused VE
+		return;
+	}
+
+	using namespace UE::TextureShare::SceneViewExtension;
+	TSharedPtr<ITextureShareObject, ESPMode::ThreadSafe> Object = GetTextureShareAPI().GetObject(SharedThis(this));
+	if (!Object.IsValid())
+	{
+		return;
+	}
+
+	// Perform callback logic
+	if (GetTextureShareAPI().GetCallbacks().OnTextureShareBeginRenderViewFamily().IsBound())
+	{
+		GetTextureShareAPI().GetCallbacks().OnTextureShareBeginRenderViewFamily().Broadcast(InViewFamily, *Object);
+	}
 }
 
 void FTextureShareSceneViewExtension::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
 {
-	FScopeLock Lock(&DataCS);
+	if (!bUseThisViewExtension)
+	{
+		// Ignore unused VE
+		return;
+	}
 
 	// Reset values
 	Views.Empty();
+
+	using namespace UE::TextureShare::SceneViewExtension;
+	TSharedPtr<ITextureShareObjectProxy, ESPMode::ThreadSafe> ObjectProxy = GetTextureShareAPI().GetObjectProxy_RenderThread(SharedThis(this));
+	if (!ObjectProxy.IsValid())
+	{
+		return;
+	}
 
 	// Initialize views
 	for (const FSceneView* SceneViewIt : InViewFamily.Views)
@@ -270,6 +280,11 @@ void FTextureShareSceneViewExtension::PreRenderViewFamily_RenderThread(FRDGBuild
 		}
 	}
 
+	if (!IsEnabled_RenderThread())
+	{
+		return;
+	}
+
 	// Add RDG pass
 	AddPass(GraphBuilder, RDG_EVENT_NAME("PreRenderViewFamily_RenderThread"), [this, &InViewFamily](FRHICommandListImmediate& RHICmdList)
 		{
@@ -279,6 +294,11 @@ void FTextureShareSceneViewExtension::PreRenderViewFamily_RenderThread(FRDGBuild
 
 void FTextureShareSceneViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
 {
+	if (!IsEnabled_RenderThread())
+	{
+		return;
+	}
+
 	AddPass(GraphBuilder, RDG_EVENT_NAME("PostRenderViewFamily_RenderThread"), [this, &InViewFamily](FRHICommandListImmediate& RHICmdList)
 		{
 			PostRenderViewFamily_RenderThread(RHICmdList, InViewFamily);
@@ -287,23 +307,53 @@ void FTextureShareSceneViewExtension::PostRenderViewFamily_RenderThread(FRDGBuil
 
 void FTextureShareSceneViewExtension::PreRenderViewFamily_RenderThread(FRHICommandListImmediate& RHICmdList, FSceneViewFamily& InViewFamily)
 {
-	FScopeLock Lock(&DataCS);
-
-	// Handle view extension functor callbacks
-	if (PreRenderViewFamilyFunction)
+	if (!IsEnabled_RenderThread())
 	{
-		PreRenderViewFamilyFunction(RHICmdList, *this);
+		return;
+	}
+
+	using namespace UE::TextureShare::SceneViewExtension;
+	TSharedPtr<ITextureShareObjectProxy, ESPMode::ThreadSafe> ObjectProxy = GetTextureShareAPI().GetObjectProxy_RenderThread(SharedThis(this));
+	if (!ObjectProxy.IsValid())
+	{
+		return;
+	}
+
+	// Perform callback logic
+	if (GetTextureShareAPI().GetCallbacks().OnTextureSharePreRenderViewFamily_RenderThread().IsBound())
+	{
+		GetTextureShareAPI().GetCallbacks().OnTextureSharePreRenderViewFamily_RenderThread().Broadcast(RHICmdList, *ObjectProxy);
 	}
 }
 
 void FTextureShareSceneViewExtension::PostRenderViewFamily_RenderThread(FRHICommandListImmediate& RHICmdList, FSceneViewFamily& InViewFamily)
 {
-	FScopeLock Lock(&DataCS);
+	if (!IsEnabled_RenderThread())
+	{
+		return;
+	}
+
+	using namespace UE::TextureShare::SceneViewExtension;
+	TSharedPtr<ITextureShareObjectProxy, ESPMode::ThreadSafe> ObjectProxy = GetTextureShareAPI().GetObjectProxy_RenderThread(SharedThis(this));
+	if (!ObjectProxy.IsValid())
+	{
+		return;
+	}
+
+	if (!InViewFamily.RenderTarget)
+	{
+		return;
+	}
+
+	// User must set this flag to make scene textures writable
+	const bool bEnableReceiving = EnumHasAnyFlags(ObjectProxy->GetObjectProxyFlags(), ETextureShareObjectProxyFlags::WritableSceneTextures);
+
+	bool bUseFrameSceneFinalColorEnd = false;
 
 	for (const FTextureShareSceneView& ViewIt : Views)
 	{
 		// Always get scene view data
-		GetSceneViewData_RenderThread(ViewIt);
+		GetSceneViewData_RenderThread(ViewIt, *ObjectProxy);
 
 		// Share only if the resource is requested from a remote process
 		if (const FTextureShareCoreResourceRequest* ExistResourceRequest = ObjectProxy->GetData_RenderThread().FindResourceRequest(FTextureShareCoreResourceDesc(UE::TextureShareStrings::SceneTextures::FinalColor, ViewIt.ViewInfo.ViewDesc, ETextureShareTextureOp::Undefined)))
@@ -311,49 +361,63 @@ void FTextureShareSceneViewExtension::PostRenderViewFamily_RenderThread(FRHIComm
 			FTextureRHIRef RenderTargetTexture = InViewFamily.RenderTarget->GetRenderTargetTexture();
 			if (RenderTargetTexture.IsValid())
 			{
+				const float DisplayGamma = InViewFamily.RenderTarget->GetDisplayGamma();
+
+				// Gathering UE texture color information
+				const FTextureShareColorDesc UEResourceColorDesc(DisplayGamma);
+
 				// Send
 				const FTextureShareCoreResourceDesc SendResourceDesc(UE::TextureShareStrings::SceneTextures::FinalColor, ViewIt.ViewInfo.ViewDesc, ETextureShareTextureOp::Read);
-				ObjectProxy->ShareResource_RenderThread(RHICmdList, SendResourceDesc, RenderTargetTexture, ViewIt.GPUIndex, &ViewIt.UnscaledViewRect);
+				
+				ObjectProxy->ShareResource_RenderThread(
+					RHICmdList,
+					SendResourceDesc,
+					RenderTargetTexture,
+					UEResourceColorDesc,
+					ViewIt.GPUIndex,
+					&ViewIt.UnscaledViewRect);
 
-				if (bEnableObjectProxySync)
+				if (bEnableReceiving)
 				{
 					// Receive
 					const FTextureShareCoreResourceDesc ReceiveResourceDesc(UE::TextureShareStrings::SceneTextures::FinalColor, ViewIt.ViewInfo.ViewDesc, ETextureShareTextureOp::Write, ETextureShareSyncStep::FrameSceneFinalColorEnd);
-					if (ObjectProxy->ShareResource_RenderThread(RHICmdList, ReceiveResourceDesc, RenderTargetTexture, ViewIt.GPUIndex, &ViewIt.UnscaledViewRect))
+					if (ObjectProxy->ShareResource_RenderThread(
+						RHICmdList,
+						ReceiveResourceDesc,
+						RenderTargetTexture,
+						UEResourceColorDesc,
+						ViewIt.GPUIndex,
+						&ViewIt.UnscaledViewRect))
 					{
-						ObjectProxy->FrameSync_RenderThread(RHICmdList, ETextureShareSyncStep::FrameSceneFinalColorEnd);
+						bUseFrameSceneFinalColorEnd = true;
 					}
 				}
 			}
 		}
 	}
 
-	// Handle view extension functor callbacks
-	if (PostRenderViewFamilyFunction)
+	if (bUseFrameSceneFinalColorEnd)
 	{
-		PostRenderViewFamilyFunction(RHICmdList, *this);
+		ObjectProxy->FrameSync_RenderThread(RHICmdList, ETextureShareSyncStep::FrameSceneFinalColorEnd);
+	}
+
+	// Perform callback logic
+	if (GetTextureShareAPI().GetCallbacks().OnTextureSharePostRenderViewFamily_RenderThread().IsBound())
+	{
+		GetTextureShareAPI().GetCallbacks().OnTextureSharePostRenderViewFamily_RenderThread().Broadcast(RHICmdList, *ObjectProxy);
 	}
 }
 
-void FTextureShareSceneViewExtension::OnResolvedSceneColor_RenderThread(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures)
+void FTextureShareSceneViewExtension::OnResolvedSceneColor_RenderThread(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures) const
 {
-	FScopeLock Lock(&DataCS);
+	if (!IsEnabled_RenderThread())
+	{
+		return;
+	}
 
 	// Send scene textures on request
 	for (const FTextureShareSceneView& ViewIt : Views)
 	{
 		ShareSceneViewColors_RenderThread(GraphBuilder, SceneTextures, ViewIt);
-	}
-}
-
-void FTextureShareSceneViewExtension::OnBackBufferReadyToPresent_RenderThread(SWindow& SlateWindow, const FTextureRHIRef& InBackbuffer)
-{
-	FScopeLock Lock(&DataCS);
-
-	// Handle view extension functor callbacks
-	if (OnBackBufferReadyToPresentFunction)
-	{
-		FRHICommandListImmediate& RHICmdList = FRHICommandListExecutor::GetImmediateCommandList();
-		OnBackBufferReadyToPresentFunction(RHICmdList, *this, InBackbuffer);
 	}
 }

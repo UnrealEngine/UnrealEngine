@@ -2,7 +2,9 @@
 
 #pragma once
 #include "CoreMinimal.h"
+#include "Containers/TextureShareEnums.h"
 #include "Containers/TextureShareContainers_Views.h"
+#include "Containers/TextureShareContainers_Color.h"
 
 /**
  * Data from TextureShareObject sent to proxy

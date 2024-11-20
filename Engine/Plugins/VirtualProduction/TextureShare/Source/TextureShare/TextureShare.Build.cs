@@ -19,6 +19,7 @@ public class TextureShare : ModuleRules
 				"Core",
 				"CoreUObject",
 				"Engine",
+				"Projects"
 			}
 		);
 

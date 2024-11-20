@@ -50,6 +50,7 @@ struct FCachedSharedResource
 	bool bUnused = false;
 };
 
+/*
 bool FTextureShareResource::FindCachedSharedResource_RenderThread(void* InNativeResourcePtr, const uint32 InGPUIndex, FTextureRHIRef& OutRHIResource) const
 {
 	if(const FCachedSharedResource* CachedResourcePtr = CachedSharedResources.FindByPredicate([InNativeResourcePtr, InGPUIndex](const FCachedSharedResource& CachedResourceIt)
@@ -96,6 +97,7 @@ void FTextureShareResource::CopyToDestResources_RenderThread(FRHICommandListImme
 		}
 	}
 }
+*/
 
 void FTextureShareResource::HandleFrameBegin_RenderThread()
 {

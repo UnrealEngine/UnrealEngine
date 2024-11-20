@@ -79,7 +79,15 @@ public:
 	virtual bool FrameSync_RenderThread(const ETextureShareSyncStep InSyncStep) = 0;
 
 public:
-	static FTextureShareCoreResourceRequest GetResourceRequest(const FTextureShareCoreResourceDesc& InResourceDesc, const ITextureShareImage& InTexture);
+	/** Return resource request based on input texture
+	* @param InResourceDesc - resource descriptor
+	* @param InTexture      - The desired size and format will be obtained from there
+	* @param InTextureGamma - Desired gamma on this side. Default -1 use gamma from UE
+	*/
+	static FTextureShareCoreResourceRequest GetResourceRequest(
+		const FTextureShareCoreResourceDesc& InResourceDesc,
+		const ITextureShareImage& InTexture,
+		const float InTextureGamma = -1.0f);
 
 	virtual EResourceState SendTexture(const ITextureShareDeviceContext& InDeviceContext,     const FTextureShareCoreResourceDesc& InResourceDesc, const ITextureShareImage& InSrcTexture) = 0;
 	virtual EResourceState ReceiveTexture(const ITextureShareDeviceContext& InDeviceContext,  const FTextureShareCoreResourceDesc& InResourceDesc, const ITextureShareImage& InDestTexture, const FTextureShareTextureCopyParameters& InCopyParameters) = 0;

@@ -2,6 +2,7 @@
 
 #pragma once
 #include "CoreMinimal.h"
+#include "ITextureShareContext.h"
 
 #include "Containers/TextureShareContainers.h"
 #include "Containers/TextureShareCoreContainers.h"
@@ -13,6 +14,21 @@ class TEXTURESHARE_API ITextureShareObject
 {
 public:
 	virtual ~ITextureShareObject() = default;
+
+public:
+	/** Assign new context data for this TS object on game thread
+	* 
+	* Every frame in the game thread we have to create a new context and populate it with new data.
+	* Then set it using the ITextureShareObject::SetTextureShareContext() function. 
+	* 
+	* This context is passed from the game thread to the rendering thread.
+	* (from the ITextureShareObject to the ITextureShareObjectProxy)
+	* With this approach, we get unique context data for both threads.
+	*/
+	virtual void SetTextureShareContext(const TSharedPtr<ITextureShareContext, ESPMode::ThreadSafe>& InTextureShareContext) = 0;
+
+	/** Returns a pointer to the assigned context. */
+	virtual const ITextureShareContext* GetTextureShareContext() const = 0;
 
 public:
 	/////////////////////////// State ///////////////////////////
@@ -79,13 +95,13 @@ public:
 	/////////////////////////// Session ///////////////////////////
 
 	/**
-	 * Start a TextureShare session for the specified device
+	 * Start a TextureShare session for the specified viewport
 	 *
-	 * @param InDeviceType     - Shared resources render device type
+	 * @param InViewport - (opt) ptr on rendering viewport
 	 *
 	 * @return True if the success
 	 */
-	virtual bool BeginSession() = 0;
+	virtual bool BeginSession(class FViewport* InViewport = nullptr) = 0;
 
 	/**
 	 * End the TextureShare session and the resources in use are also removed.
@@ -127,9 +143,8 @@ public:
 	 * Missed sync steps from the sync settings will also be called.
 	 * Game and render thread are in sync
 	 * 
-	 * @param InViewport - ptr on rendering viewport
 	 */
-	virtual bool EndFrameSync(class FViewport* InViewport) = 0;
+	virtual bool EndFrameSync() = 0;
 
 	/**
 	 * Returns a list of handles to the interprocess TextureShare objects that are currently connected to this object.
@@ -169,5 +184,5 @@ public:
 	/**
 	 * Return proxy interface
 	 */
-	virtual TSharedPtr<class ITextureShareObjectProxy, ESPMode::ThreadSafe> GetProxy() const = 0;
+	virtual TSharedRef<class ITextureShareObjectProxy, ESPMode::ThreadSafe> GetProxy() const = 0;
 };

@@ -28,6 +28,9 @@ struct FTextureShareCoreResourceRequest
 	// Required texture size (or zero if the original value is acceptable)
 	FIntPoint           Size = FIntPoint::ZeroValue;
 
+	// Required texture gamma (or negative value if the original value is acceptable)
+	float               Gamma = -1;
+
 	// Experimental: nummips feature
 	uint32 NumMips = 0;
 
@@ -36,27 +39,51 @@ public:
 
 	virtual ITextureShareSerializeStream& Serialize(ITextureShareSerializeStream & Stream) override
 	{
-		return Stream << ResourceDesc << GPUIndex << PixelFormat << Format << Size << NumMips;
+		return Stream << ResourceDesc << GPUIndex << PixelFormat << Format << Size << Gamma << NumMips;
 	}
 
 public:
 	FTextureShareCoreResourceRequest() = default;
 
-	FTextureShareCoreResourceRequest(const FTextureShareCoreResourceDesc& InResourceDesc)
+	FTextureShareCoreResourceRequest(const FTextureShareCoreResourceDesc& InResourceDesc, const float InGamma = -1.f)
 		: ResourceDesc(InResourceDesc)
+		, Gamma(InGamma)
 	{ }
 
-	FTextureShareCoreResourceRequest(const FTextureShareCoreResourceDesc& InResourceDesc, const FIntPoint& InSize, const DXGI_FORMAT InFormat = DXGI_FORMAT_UNKNOWN, const EPixelFormat InPixelFormat = EPixelFormat::PF_Unknown)
+	FTextureShareCoreResourceRequest(const FTextureShareCoreResourceDesc& InResourceDesc, const FIntPoint& InSize, const float InGamma = -1.f)
 		: ResourceDesc(InResourceDesc)
-		, PixelFormat(InPixelFormat)
+		, Size(InSize)
+		, Gamma(InGamma)
+	{ }
+
+	FTextureShareCoreResourceRequest(const FTextureShareCoreResourceDesc& InResourceDesc, const DXGI_FORMAT InFormat, const float InGamma = -1.f)
+		: ResourceDesc(InResourceDesc)
+		, Format(InFormat)
+		, Gamma(InGamma)
+	{ }
+
+	FTextureShareCoreResourceRequest(const FTextureShareCoreResourceDesc& InResourceDesc, const FIntPoint& InSize, const DXGI_FORMAT InFormat, const float InGamma = -1.f)
+		: ResourceDesc(InResourceDesc)
 		, Format(InFormat)
 		, Size(InSize)
+		, Gamma(InGamma)
 	{ }
 
-	FTextureShareCoreResourceRequest(const FTextureShareCoreResourceDesc& InResourceDesc, const DXGI_FORMAT InFormat)
+	FTextureShareCoreResourceRequest(const FTextureShareCoreResourceDesc& InResourceDesc, const EPixelFormat InPixelFormat, const float InGamma = -1.f)
 		: ResourceDesc(InResourceDesc)
-		, Format(InFormat)
+		, PixelFormat(InPixelFormat)
+		, Gamma(InGamma)
 	{ }
+
+	FTextureShareCoreResourceRequest(const FTextureShareCoreResourceDesc& InResourceDesc, const FIntPoint& InSize, const EPixelFormat InPixelFormat, const float InGamma = -1.f)
+		: ResourceDesc(InResourceDesc)
+		, PixelFormat(InPixelFormat)
+		, Size(InSize)
+		, Gamma(InGamma)
+	{ }
+
+public:
+
 
 	void SetPixelFormat(uint32 InPixelFormat)
 	{

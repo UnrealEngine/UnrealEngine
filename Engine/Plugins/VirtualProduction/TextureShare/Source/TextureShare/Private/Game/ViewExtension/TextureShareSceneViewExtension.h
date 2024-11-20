@@ -3,17 +3,28 @@
 #pragma once
 #include "SceneViewExtension.h"
 #include "Containers/TextureShareCoreEnums.h"
+#include "Containers/TextureShareContainers_Views.h"
+
+#include "Delegates/DelegateCombinations.h"
 
 class ITextureShareObjectProxy;
 class SWindow;
-struct FTextureShareCoreViewDesc;
-struct FTextureShareSceneView;
 
-/**
- * Convenience type definition of a function that gives an opinion of whether the scene view extension should be active in the given context for the current frame.
- */
-using TFunctionTextureShareViewExtension = TFunction<void(FRHICommandListImmediate& RHICmdList, class FTextureShareSceneViewExtension& InViewExtension)>;
-using TFunctionTextureShareOnBackBufferReadyToPresent = TFunction<void(FRHICommandListImmediate& RHICmdList, class FTextureShareSceneViewExtension& InViewExtension, const FTextureRHIRef& InBackbuffer)>;
+/** A container with a saved scene view for TS. */
+struct FTextureShareSceneView
+{
+	FTextureShareSceneView(const FSceneViewFamily& InViewFamily, const FSceneView& InSceneView, const FTextureShareSceneViewInfo& InViewInfo);
+
+public:
+	int32 GPUIndex = -1;
+
+	FIntRect UnconstrainedViewRect;
+	FIntRect UnscaledViewRect;
+
+	FTextureShareSceneViewInfo ViewInfo;
+
+	const FSceneView& SceneView;
+};
 
 /**
  * A view extension to handle a multi-threaded renderer for a TextureShare object.
@@ -25,7 +36,7 @@ private:
 	virtual FName GetRTTI() const { return TEXT("FTextureShareSceneViewExtension"); }
 
 public:
-	FTextureShareSceneViewExtension(const FAutoRegister&, const TSharedRef<ITextureShareObjectProxy, ESPMode::ThreadSafe>& InObjectProxy, FViewport* InLinkedViewport);
+	FTextureShareSceneViewExtension(const FAutoRegister&, FViewport* InLinkedViewport);
 	virtual ~FTextureShareSceneViewExtension();
 
 public:
@@ -33,21 +44,20 @@ public:
 	virtual int32 GetPriority() const override { return -1; }
 
 	virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) override { }
-	virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override { };
+	virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override;
 	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override { };
 
 	virtual void PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily) override;
 	virtual void PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily) override;
 
-	virtual void OnResolvedSceneColor_RenderThread(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures);
-	virtual void OnBackBufferReadyToPresent_RenderThread(SWindow&, const FTextureRHIRef&);
+	virtual void OnResolvedSceneColor_RenderThread(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures) const;
 
 	virtual bool IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const override;
 	//~End ISceneViewExtension interface
 
 public:
-	virtual void GetSceneViewData_RenderThread(const FTextureShareSceneView& InView);
-	virtual void ShareSceneViewColors_RenderThread(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, const FTextureShareSceneView& InView);
+	virtual void GetSceneViewData_RenderThread(const FTextureShareSceneView& InView, ITextureShareObjectProxy& ObjectProxy);
+	virtual void ShareSceneViewColors_RenderThread(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures, const FTextureShareSceneView& InView) const;
 
 public:
 	// Returns true if the given object is of the same type.
@@ -56,45 +66,29 @@ public:
 		return GetRTTI() == Other.GetRTTI();
 	}
 
-	const TSharedRef<ITextureShareObjectProxy, ESPMode::ThreadSafe>& GetObjectProxy() const
-	{
-		return ObjectProxy;
-	}
-
-	void Initialize(const TSharedPtr<FTextureShareSceneViewExtension, ESPMode::ThreadSafe> InViewExtension);
-
-	void SetPreRenderViewFamilyFunction(TFunctionTextureShareViewExtension* In);
-	void SetPostRenderViewFamilyFunction(TFunctionTextureShareViewExtension* In);
-	void SetOnBackBufferReadyToPresentFunction(TFunctionTextureShareOnBackBufferReadyToPresent* In);
-
-	void SetEnableObjectProxySync(bool bEnabled);
-
 	bool IsStereoRenderingAllowed() const;
 
-	FViewport* GetLinkedViewport() const;
-	void SetLinkedViewport(FViewport* InLinkedViewport);
+	/** Marks this VE as unused. */
+	void Release_RenderThread()
+	{
+		bUseThisViewExtension = false;
+	}
 
 private:
 	void PreRenderViewFamily_RenderThread(FRHICommandListImmediate& RHICmdList, FSceneViewFamily& InViewFamily);
 	void PostRenderViewFamily_RenderThread(FRHICommandListImmediate& RHICmdList, FSceneViewFamily& InViewFamily);
 
-protected:
-	mutable FCriticalSection DataCS;
+	/** true, if this VE can be used. */
+	bool IsEnabled_RenderThread() const;
 
+public:
 	/** Viewport to which we are attached */
-	FViewport* LinkedViewport;
+	FViewport* const LinkedViewport;
 
-	bool bEnableObjectProxySync = false;
-
-	bool bEnabled = true;
-
+protected:
+	// Internal collection of used views
 	TArray<FTextureShareSceneView> Views;
 
-	TFunctionTextureShareViewExtension PreRenderViewFamilyFunction;
-	TFunctionTextureShareViewExtension PostRenderViewFamilyFunction;
-
-	TFunctionTextureShareOnBackBufferReadyToPresent OnBackBufferReadyToPresentFunction;
-	
-	/** TextureShare proxy owner*/
-	TSharedRef<ITextureShareObjectProxy, ESPMode::ThreadSafe> ObjectProxy;
+	/** Is this VE used. */
+	bool bUseThisViewExtension = true;
 };

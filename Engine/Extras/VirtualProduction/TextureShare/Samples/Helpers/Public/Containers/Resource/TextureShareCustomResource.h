@@ -11,21 +11,26 @@ struct FTextureShareCustomResource
 	// Request custom size or\and format
 	const FIntPoint CustomSize = FIntPoint::ZeroValue;
 	const DXGI_FORMAT CustomFormat = DXGI_FORMAT::DXGI_FORMAT_UNKNOWN;
+	const float CustomGamma = -1.0f;
 
 public:
 	FTextureShareCustomResource()
 	{ }
 
-	FTextureShareCustomResource(const FIntPoint& InCustomSize)
-		: CustomSize(InCustomSize)
+	FTextureShareCustomResource(const float InGamma)
+		: CustomGamma(InGamma)
 	{ }
 
-	FTextureShareCustomResource(const FIntPoint& InCustomSize, const DXGI_FORMAT InCustomFormat)
-		: CustomSize(InCustomSize), CustomFormat(InCustomFormat)
+	FTextureShareCustomResource(const FIntPoint& InCustomSize, const float InGamma = -1.0f)
+		: CustomSize(InCustomSize), CustomGamma(InGamma)
 	{ }
 
-	FTextureShareCustomResource(const DXGI_FORMAT InCustomFormat)
-		: CustomFormat(InCustomFormat)
+	FTextureShareCustomResource(const FIntPoint& InCustomSize, const DXGI_FORMAT InCustomFormat, const float InGamma = -1.0f)
+		: CustomSize(InCustomSize), CustomFormat(InCustomFormat), CustomGamma(InGamma)
+	{ }
+
+	FTextureShareCustomResource(const DXGI_FORMAT InCustomFormat, const float InGamma = -1.0f)
+		: CustomFormat(InCustomFormat), CustomGamma(InGamma)
 	{ }
 };
 

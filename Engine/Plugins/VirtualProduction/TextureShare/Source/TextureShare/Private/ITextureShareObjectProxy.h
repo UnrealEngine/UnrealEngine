@@ -3,11 +3,14 @@
 #pragma once
 #include "CoreMinimal.h"
 #include "RendererInterface.h"
+#include "ITextureShareContext.h"
 
 #include "Containers/TextureShareContainers.h"
 #include "Containers/TextureShareCoreContainers.h"
+#include "Containers/TextureShareEnums.h"
 
 class FTextureShareSceneViewExtension;
+class FTextureRenderTargetResource;
 
 /**
  * TextureShare object proxy interface (RenderingThread)
@@ -16,6 +19,10 @@ class TEXTURESHARE_API ITextureShareObjectProxy
 {
 public:
 	virtual ~ITextureShareObjectProxy() = default;
+
+public:
+	/** Returns a pointer to the assigned context on rendering thread. */
+	virtual const ITextureShareContext* GetTextureShareContext_RenderThread() const = 0;
 
 public:
 	/////////////////////////// State ///////////////////////////
@@ -68,6 +75,109 @@ public:
 	virtual bool EndFrameSync_RenderThread(FRHICommandListImmediate& RHICmdList) const = 0;
 
 public:
+	/////////////////////////// Resource ///////////////////////////
+
+	/**
+	 * Share texture resource with ResourceRequest
+	 *
+	 * @param RHICmdList        - RHI cmd list
+	 * @param InResourceDesc    - resource information
+	 * @param InTexture         - Texture RHI resource
+	 * @param InTextureColor    - InTexture color desc
+	 * @param InTextureGPUIndex - Texture GPU index
+	 * @param InTextureRect     - (optional) Share only region from InTexture
+	 *
+	 * @return True if the success
+	 */
+	virtual bool ShareResource_RenderThread(
+		FRHICommandListImmediate& RHICmdList,
+		const FTextureShareCoreResourceDesc& InResourceDesc,
+		FRHITexture* InTexture,
+		const FTextureShareColorDesc& InTextureColorDesc,
+		const int32 InTextureGPUIndex,
+		const FIntRect* InTextureRect = nullptr) const = 0;
+
+	/**
+	 * Share texture resource with ResourceRequest
+	 *
+	 * @param GraphBuilder      - RDG builder
+	 * @param InResourceDesc    - resource information
+	 * @param InTextureRef      - RDG Texture ref
+	 * @param InTextureColor    - InTextureRef color desc
+	 * @param InTextureGPUIndex - Texture GPU index
+	 * @param InTextureRect     - (optional) Share only region from InTexture
+	 *
+	 * @return True if the success
+	 */
+	virtual bool ShareResource_RenderThread(
+		FRDGBuilder& GraphBuilder,
+		const FTextureShareCoreResourceDesc& InResourceDesc,
+		const FRDGTextureRef& InTextureRef,
+		const FTextureShareColorDesc& InTextureColorDesc,
+		const int32 InTextureGPUIndex,
+		const FIntRect* InTextureRect = nullptr) const = 0;
+
+	/**
+	 * Share texture resource with ResourceRequest
+	 *
+	 * @param RHICmdList        - RHI cmd list
+	 * @param InResourceRequest - resource information
+	 * @param InTexture         - Texture RHI resource
+	 * @param InTextureColor    - InTexture color desc
+	 * @param InTextureGPUIndex - Texture GPU index
+	 * @param InTextureRect     - (optional) Share only region from InTexture
+	 *
+	 * @return True if the success
+	 */
+	virtual bool ShareResource_RenderThread(
+		FRHICommandListImmediate& RHICmdList,
+		const FTextureShareCoreResourceRequest& InResourceRequest,
+		FRHITexture* InTexture,
+		const FTextureShareColorDesc& InTextureColorDesc,
+		const int32 InTextureGPUIndex,
+		const FIntRect* InTextureRect = nullptr) const = 0;
+
+	/**
+	 * Share texture RTT with ResourceRequest
+	 *
+	 * @param RHICmdList             - RHI cmd list
+	 * @param InResourceRequest      - resource information
+	 * @param InRenderTargetResource - Texture Render Target RHI resource
+	 * @param InRenderTargetColor    - Texture RTT color desc
+	 * @param InRenderTargetGPUIndex - Texture RTT GPU index
+	 * @param InRenderTargetRect     - (optional) Share only region from Texture RTT
+	 *
+	 * @return True if the success
+	 */
+	virtual bool ShareRenderTargetResource_RenderThread(
+		FRHICommandListImmediate& RHICmdList,
+		const FTextureShareCoreResourceRequest& InResourceRequest,
+		FTextureRenderTargetResource* InRenderTargetResource,
+		const FTextureShareColorDesc& InRenderTargetColorDesc,
+		const int32 InRenderTargetGPUIndex,
+		const FIntRect* InRenderTargetRect = nullptr) const = 0;
+
+	/**
+	 * Share texture resource with ResourceRequest
+	 *
+	 * @param GraphBuilder      - RDG builder
+	 * @param InResourceRequest - resource information
+	 * @param InTextureRef      - RDG Texture ref
+	 * @param InTextureColor    - InTextureRef color desc
+	 * @param InTextureGPUIndex - Texture GPU index
+	 * @param InTextureRect     - (optional) Share only region from InTexture
+	 *
+	 * @return True if the success
+	 */
+	virtual bool ShareResource_RenderThread(
+		FRDGBuilder& GraphBuilder,
+		const FTextureShareCoreResourceRequest& InResourceRequest,
+		const FRDGTextureRef& InTextureRef,
+		const FTextureShareColorDesc& InTextureColorDesc,
+		const int32 InTextureGPUIndex,
+		const FIntRect* InTextureRect = nullptr) const = 0;
+
+public:
 	/////////////////////////// Data Containers ///////////////////////////
 
 	/**
@@ -83,6 +193,16 @@ public:
 	virtual const TArray<FTextureShareCoreObjectProxyData>& GetReceivedCoreObjectProxyData_RenderThread() const = 0;
 
 	/**
+	*  Return proxy flags
+	*/
+	virtual ETextureShareObjectProxyFlags GetObjectProxyFlags() const = 0;
+
+	/**
+	*  Set new proxy flags
+	*/
+	virtual void SetObjectProxyFlags(const ETextureShareObjectProxyFlags InFlags) = 0;
+
+	/**
 	 * Get data from game thread
 	 */
 	virtual const FTextureShareData& GetData_RenderThread() const = 0;
@@ -93,8 +213,6 @@ public:
 	virtual const TSharedPtr<FTextureShareSceneViewExtension, ESPMode::ThreadSafe>& GetViewExtension_RenderThread() const = 0;
 
 public:
-	/////////////////////////// Resource ///////////////////////////
-
 	/**
 	 * Share texture resource with ResourceRequest
 	 *
@@ -106,7 +224,8 @@ public:
 	 *
 	 * @return True if the success
 	 */
-	virtual bool ShareResource_RenderThread(FRHICommandListImmediate& RHICmdList, const FTextureShareCoreResourceDesc& InResourceDesc, FRHITexture* InTexture, const int32 InTextureGPUIndex, const FIntRect* InTextureRect = nullptr) const = 0;
+	UE_DEPRECATED(5.6, "This function has been deprecated. Use the new function with other arguments. ")
+	virtual bool ShareResource_RenderThread(FRHICommandListImmediate& RHICmdList, const FTextureShareCoreResourceDesc& InResourceDesc, FRHITexture* InTexture, const int32 InTextureGPUIndex, const FIntRect* InTextureRect = nullptr) const { return false; };
 
 	/**
 	 * Share texture resource with ResourceRequest
@@ -119,7 +238,8 @@ public:
 	 *
 	 * @return True if the success
 	 */
-	virtual bool ShareResource_RenderThread(FRDGBuilder& GraphBuilder, const FTextureShareCoreResourceDesc& InResourceDesc, const FRDGTextureRef& InTextureRef, const int32 InTextureGPUIndex, const FIntRect* InTextureRect = nullptr) const = 0;
+	UE_DEPRECATED(5.6, "This function has been deprecated. Use the new function with other arguments. ")
+	virtual bool ShareResource_RenderThread(FRDGBuilder& GraphBuilder, const FTextureShareCoreResourceDesc& InResourceDesc, const FRDGTextureRef& InTextureRef, const int32 InTextureGPUIndex, const FIntRect* InTextureRect = nullptr) const { return false; };
 
 	/**
 	 * Share texture resource with ResourceRequest
@@ -132,7 +252,8 @@ public:
 	 *
 	 * @return True if the success
 	 */
-	virtual bool ShareResource_RenderThread(FRHICommandListImmediate& RHICmdList, const FTextureShareCoreResourceRequest& InResourceRequest, FRHITexture* InTexture, const int32 InTextureGPUIndex, const FIntRect* InTextureRect = nullptr) const = 0;
+	UE_DEPRECATED(5.6, "This function has been deprecated. Use the new function with other arguments. ")
+	virtual bool ShareResource_RenderThread(FRHICommandListImmediate& RHICmdList, const FTextureShareCoreResourceRequest& InResourceRequest, FRHITexture* InTexture, const int32 InTextureGPUIndex, const FIntRect* InTextureRect = nullptr) const { return false; };
 
 	/**
 	 * Share texture resource with ResourceRequest
@@ -145,5 +266,7 @@ public:
 	 *
 	 * @return True if the success
 	 */
-	virtual bool ShareResource_RenderThread(FRDGBuilder& GraphBuilder, const FTextureShareCoreResourceRequest& InResourceRequest, const FRDGTextureRef& InTextureRef, const int32 InTextureGPUIndex, const FIntRect* InTextureRect = nullptr) const = 0;
+	UE_DEPRECATED(5.6, "This function has been deprecated. Use the new function with other arguments. ")
+	virtual bool ShareResource_RenderThread(FRDGBuilder& GraphBuilder, const FTextureShareCoreResourceRequest& InResourceRequest, const FRDGTextureRef& InTextureRef, const int32 InTextureGPUIndex, const FIntRect* InTextureRect = nullptr) const { return false; };
+
 };

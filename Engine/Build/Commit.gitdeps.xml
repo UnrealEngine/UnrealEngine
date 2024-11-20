@@ -68313,6 +68313,7 @@
     <File Name="Engine/Extras/VirtualProduction/TextureShare/TextureShareSDK/Binaries/Win64/TextureShareSDK.dll" Hash="ecb8c1ca849a74fde99467f2be73ade871dde43c" />
     <File Name="Engine/Extras/VirtualProduction/TextureShare/TextureShareSDK/Binaries/Win64/TextureShareSDK.lib" Hash="3406990c1c77667a218f10e823eed9bb2ffd7d73" />
     <File Name="Engine/Extras/VirtualProduction/TextureShare/TextureShareSDK/Binaries/Win64/tbb.dll" Hash="cdbe36220a134c68a667e6417d23a7acb3ade37b" />
+    <File Name="Engine/Extras/VirtualProduction/TextureShare/TextureShareSDK/Binaries/Win64/tbbmalloc.dll" Hash="9dcc3060f706b0883ddc06480801539de5e163a1" />
     <File Name="Engine/Extras/VisualStudioDebugging/Unreal.natjmc" Hash="56af1e9ba643a9fe89c247c43acf81061d2f36d6" />
     <File Name="Engine/Extras/VisualStudioDebugging/Unreal.natstepfilter" Hash="a4e802ca026b253934f6da1fcfbe47ff8c716679" />
     <File Name="Engine/Extras/VisualStudioDebugging/Unreal.natvis" Hash="f2aa92ec9f989bec7f17e92d905d4541b53564a8" />

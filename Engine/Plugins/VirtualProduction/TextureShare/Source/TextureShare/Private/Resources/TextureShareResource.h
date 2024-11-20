@@ -104,9 +104,12 @@ protected:
 	bool VulkanReleaseTextureShareHandle_RenderThread();
 #endif
 
+	/*
 	bool FindCachedSharedResource_RenderThread(void* InNativeResourcePtr, const uint32 InGPUIndex, FTextureRHIRef& OutRHIResource) const;
 	void AddCachedSharedResource_RenderThread(void* InNativeResourcePtr, const uint32 InGPUIndex, const FTextureRHIRef& InRHIResource);
 	void CopyToDestResources_RenderThread(FRHICommandListImmediate& RHICmdList, const TArray<FTextureShareExternalTextureRHI>& InDestResources);
+	*/
+
 
 private:
 	const TSharedRef<ITextureShareCoreObject, ESPMode::ThreadSafe> CoreObject;

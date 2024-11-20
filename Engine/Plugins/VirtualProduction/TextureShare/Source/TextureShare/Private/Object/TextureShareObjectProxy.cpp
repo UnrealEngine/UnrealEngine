@@ -14,6 +14,8 @@
 #include "ITextureShareCore.h"
 
 #include "RenderGraphUtils.h"
+#include "Async/Async.h"
+#include "TextureResource.h"
 
 using namespace UE::TextureShareCore;
 
@@ -29,8 +31,126 @@ FTextureShareObjectProxy::~FTextureShareObjectProxy()
 {
 	EndSession_RenderThread();
 
-	// Finally release CoreObject
-	CoreObject->RemoveObject();
+	// Release should be on the both threads.
+	AssignNewContext_RenderThread(nullptr);
+	AssignNewViewExtension_RenderThread(nullptr);
+	ReleaseCoreObject_RenderThread();
+}
+
+void FTextureShareObjectProxy::AssignNewContext_RenderThread(const TSharedPtr<ITextureShareContext, ESPMode::ThreadSafe>& InTextureShareContext)
+{
+	if (TextureShareContext == InTextureShareContext)
+	{
+		// if the context is the same, do nothing.
+		return;
+	}
+
+	if (TextureShareContext.IsValid())
+	{
+		// Unregister old context callbacks on the rendering thread
+		TextureShareContext->UnregisterTextureShareContextCallbacks_RenderThread();
+	}
+
+	// Release old context on the game thread
+	AsyncTask(
+		ENamedThreads::GameThread_Local,
+		[TextureShareContext = TextureShareContext]()
+		{
+			// Wait for the rendering thread to finish so that the last TSharedPtr<> is in the game thread.
+			while ((TextureShareContext.IsValid() && !TextureShareContext.IsUnique()))
+			{
+				// 1ms
+				FPlatformProcess::SleepNoStats(0.0001f);
+			}
+		});
+
+	// Set new context
+	TextureShareContext = InTextureShareContext;
+
+	if (TextureShareContext.IsValid())
+	{
+		// Register callbacks for the new context on the rendering thread
+		TextureShareContext->RegisterTextureShareContextCallbacks_RenderThread();
+	}
+}
+
+/** This function assigns a new ViewExtension to the proxy object and handles multithreading issues. */
+void FTextureShareObjectProxy::AssignNewViewExtension_RenderThread(const TSharedPtr<FTextureShareSceneViewExtension, ESPMode::ThreadSafe>& InViewExtension)
+{
+	if (ViewExtension == InViewExtension)
+	{
+		// if the VE is the same, do nothing.
+		return;
+	}
+
+	// Marks the old VE as unused.
+	if (ViewExtension.IsValid())
+	{
+		ViewExtension->Release_RenderThread();
+	}
+
+	// Release VE on the game thread
+	AsyncTask(
+		ENamedThreads::GameThread_Local,
+		[ViewExtension = ViewExtension]()
+		{
+			// Wait for the rendering thread to finish so that the last TSharedPtr<> is in the game thread.
+			while ((ViewExtension.IsValid() && !ViewExtension.IsUnique()))
+			{
+				// 1ms
+				FPlatformProcess::SleepNoStats(0.0001f);
+			}
+		});
+
+	// Set new VE
+	ViewExtension = InViewExtension;
+}
+
+/** The CoreObject should be destroyed in the game thread. */
+void FTextureShareObjectProxy::ReleaseCoreObject_RenderThread()
+{
+	// Release CoreObject only on the game thread.
+	AsyncTask(
+		ENamedThreads::GameThread_Local,
+		[CoreObject = CoreObject]()
+		{
+			// Now the TextureShareContext destructor is called in the game thread
+
+			// Finally release CoreObject
+			CoreObject->RemoveObject();
+		});
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////
+const ITextureShareContext* FTextureShareObjectProxy::GetTextureShareContext_RenderThread() const
+{
+	return TextureShareContext.Get();
+}
+
+ETextureShareObjectProxyFlags FTextureShareObjectProxy::GetObjectProxyFlags() const
+{
+	ETextureShareObjectProxyFlags OutFlags = ObjectProxyFlags;
+
+	// other flags
+	if (ViewExtension.IsValid())
+	{
+		EnumAddFlags(OutFlags, ETextureShareObjectProxyFlags::ViewExtensionUsed);
+	}
+
+	// return updated flags
+	return OutFlags;
+}
+
+void FTextureShareObjectProxy::SetObjectProxyFlags(const ETextureShareObjectProxyFlags InFlags)
+{
+	// Ignore internal flags
+	const ETextureShareObjectProxyFlags NewFlags = InFlags & (~ETextureShareObjectProxyFlags::InternalFlags);
+
+	// Internal flags cannot be changed by this function.
+	const ETextureShareObjectProxyFlags InternalFlags = ObjectProxyFlags & ETextureShareObjectProxyFlags::InternalFlags;
+
+	// Merge new flags with old internal flags;
+	ObjectProxyFlags = NewFlags | InternalFlags;
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////
@@ -60,7 +180,8 @@ bool FTextureShareObjectProxy::IsFrameSyncActive_RenderThread() const
 {
 	check(IsInRenderingThread());
 
-	return bSessionStarted && bFrameProxySyncActive && CoreObject->IsFrameSyncActive_RenderThread();
+	return EnumHasAllFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::SessionStarted | ETextureShareObjectProxyFlags::FrameProxySyncActive)
+		&& CoreObject->IsFrameSyncActive_RenderThread();
 }
 
 bool FTextureShareObjectProxy::BeginFrameSync_RenderThread(FRHICommandListImmediate& RHICmdList) const
@@ -69,7 +190,7 @@ bool FTextureShareObjectProxy::BeginFrameSync_RenderThread(FRHICommandListImmedi
 
 	if (!CoreObject->IsBeginFrameSyncActive_RenderThread())
 	{
-		bFrameProxySyncActive = false;
+		EnumRemoveFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::FrameProxySyncActive);
 		UE_TS_LOG(LogTextureShareObjectProxy, Error, TEXT("%s:BeginFrameSync_RenderThread() Failed: no active sync"), *GetName_RenderThread());
 
 		return false;
@@ -77,7 +198,7 @@ bool FTextureShareObjectProxy::BeginFrameSync_RenderThread(FRHICommandListImmedi
 
 	if (!CoreObject->LockThreadMutex(ETextureShareThreadMutex::RenderingThread))
 	{
-		bFrameProxySyncActive = false;
+		EnumRemoveFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::FrameProxySyncActive);
 		UE_TS_LOG(LogTextureShareObjectProxy, Error, TEXT("%s:BeginFrameSync_RenderThread() Failed: Tread mutex failed"), *GetName_RenderThread());
 
 		return false;
@@ -87,7 +208,7 @@ bool FTextureShareObjectProxy::BeginFrameSync_RenderThread(FRHICommandListImmedi
 
 	if (!CoreObject->BeginFrameSync_RenderThread())
 	{
-		bFrameProxySyncActive = false;
+		EnumRemoveFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::FrameProxySyncActive);
 		UE_TS_LOG(LogTextureShareObjectProxy, Error, TEXT("%s:BeginFrameSync_RenderThread() Failed to begin proxy frame sync"), *GetName_RenderThread());
 
 		CoreObject->UnlockThreadMutex(ETextureShareThreadMutex::GameThread);
@@ -110,13 +231,13 @@ bool FTextureShareObjectProxy::BeginFrameSync_RenderThread(FRHICommandListImmedi
 		CoreProxyDataRef.RemoteFrameMarkers.Add(FTextureShareCoreObjectFrameMarker(ObjectDataIt.Desc, ObjectDataIt.Data.FrameMarker));
 	}
 
-	bFrameProxySyncActive = true;
+	EnumAddFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::FrameProxySyncActive);
 
 	UE_TS_LOG(LogTextureShareObjectProxy, Log, TEXT("%s:BeginFrameSync_RenderThread() Completed"), *GetName_RenderThread());
 
-	if (ITextureShareCallbacks::Get().OnTextureShareBeginFrameSyncEvent_RenderThread().IsBound())
+	if (ITextureShareCallbacks::Get().OnTextureShareBeginFrameSync_RenderThread().IsBound())
 	{
-		ITextureShareCallbacks::Get().OnTextureShareBeginFrameSyncEvent_RenderThread().Broadcast(RHICmdList, *this);
+		ITextureShareCallbacks::Get().OnTextureShareBeginFrameSync_RenderThread().Broadcast(RHICmdList, *this);
 	}
 
 	return true;
@@ -126,7 +247,7 @@ bool FTextureShareObjectProxy::EndFrameSync_RenderThread(FRHICommandListImmediat
 {
 	check(IsInRenderingThread());
 
-	if (!bFrameProxySyncActive)
+	if (!EnumHasAnyFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::FrameProxySyncActive))
 	{
 		return false;
 	}
@@ -135,7 +256,7 @@ bool FTextureShareObjectProxy::EndFrameSync_RenderThread(FRHICommandListImmediat
 	{
 		UE_TS_LOG(LogTextureShareObjectProxy, Error, TEXT("%s:EndFrameSync_RenderThread() Failed: no active sync"), *GetName_RenderThread());
 
-		bFrameProxySyncActive = false;
+		EnumRemoveFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::FrameProxySyncActive);
 
 		// Unlock game thread
 		CoreObject->UnlockThreadMutex(ETextureShareThreadMutex::GameThread);
@@ -150,11 +271,11 @@ bool FTextureShareObjectProxy::EndFrameSync_RenderThread(FRHICommandListImmediat
 
 	const bool bResult = CoreObject->EndFrameSync_RenderThread();
 
-	bFrameProxySyncActive = false;
+	EnumRemoveFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::FrameProxySyncActive);
 
-	if (ITextureShareCallbacks::Get().OnTextureShareEndFrameSyncEvent_RenderThread().IsBound())
+	if (ITextureShareCallbacks::Get().OnTextureShareEndFrameSync_RenderThread().IsBound())
 	{
-		ITextureShareCallbacks::Get().OnTextureShareEndFrameSyncEvent_RenderThread().Broadcast(RHICmdList, *this);
+		ITextureShareCallbacks::Get().OnTextureShareEndFrameSync_RenderThread().Broadcast(RHICmdList, *this);
 	}
 
 	CoreObject->UnlockThreadMutex(ETextureShareThreadMutex::GameThread);
@@ -260,9 +381,9 @@ bool FTextureShareObjectProxy::DoFrameSync_RenderThread(FRHICommandListImmediate
 	// step 6: copy received textures
 	ResourcesProxy->RunReceiveResources_RenderThread(RHICmdList, InSyncStep);
 
-	if (ITextureShareCallbacks::Get().OnTextureShareFrameSyncEvent_RenderThread().IsBound())
+	if (ITextureShareCallbacks::Get().OnTextureShareFrameSync_RenderThread().IsBound())
 	{
-		ITextureShareCallbacks::Get().OnTextureShareFrameSyncEvent_RenderThread().Broadcast(RHICmdList, *this, InSyncStep);
+		ITextureShareCallbacks::Get().OnTextureShareFrameSync_RenderThread().Broadcast(RHICmdList, *this, InSyncStep);
 	}
 
 	return true;
@@ -274,13 +395,6 @@ const FTextureShareData& FTextureShareObjectProxy::GetData_RenderThread() const
 	check(IsInRenderingThread());
 
 	return *TextureShareData;
-}
-
-const TSharedPtr<FTextureShareSceneViewExtension, ESPMode::ThreadSafe>& FTextureShareObjectProxy::GetViewExtension_RenderThread() const
-{
-	check(IsInRenderingThread());
-
-	return ViewExtension;
 }
 
 FTextureShareCoreProxyData& FTextureShareObjectProxy::GetCoreProxyData_RenderThread()
@@ -313,7 +427,13 @@ BEGIN_SHADER_PARAMETER_STRUCT(FReceiveTextureParameters, )
 RDG_TEXTURE_ACCESS(Texture, ERHIAccess::CopyDest)
 END_SHADER_PARAMETER_STRUCT()
 
-bool FTextureShareObjectProxy::ShareResource_RenderThread(FRDGBuilder& GraphBuilder, const FTextureShareCoreResourceDesc& InResourceDesc, const FRDGTextureRef& InTextureRef, const int32 InTextureGPUIndex, const FIntRect* InTextureRect) const
+bool FTextureShareObjectProxy::ShareResource_RenderThread(
+	FRDGBuilder& GraphBuilder,
+	const FTextureShareCoreResourceDesc& InResourceDesc,
+	const FRDGTextureRef& InTextureRef,
+	const FTextureShareColorDesc& InTextureColorDesc,
+	const int32 InTextureGPUIndex,
+	const FIntRect* InTextureRect) const
 {
 	if (HasBeenProduced(InTextureRef))
 	{
@@ -330,9 +450,9 @@ bool FTextureShareObjectProxy::ShareResource_RenderThread(FRDGBuilder& GraphBuil
 				RDG_EVENT_NAME("TextureShare_SendRDGTexture_%s", *InResourceDesc.ResourceName),
 				PassParameters,
 				ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,
-				[ObjectProxy = SharedThis(this), InResourceDesc, InTextureRef, InTextureGPUIndex, InViewRect](FRHICommandListImmediate& RHICmdList)
+				[ObjectProxy = SharedThis(this), InResourceDesc, InTextureRef, InTextureColorDesc, InTextureGPUIndex, InViewRect](FRHICommandListImmediate& RHICmdList)
 				{
-					ObjectProxy->ShareResource_RenderThread(RHICmdList, InResourceDesc, InTextureRef->GetRHI(), InTextureGPUIndex, &InViewRect);
+					ObjectProxy->ShareResource_RenderThread(RHICmdList, InResourceDesc, InTextureRef->GetRHI(), InTextureColorDesc, InTextureGPUIndex, &InViewRect);
 				});
 
 			return true;
@@ -348,9 +468,9 @@ bool FTextureShareObjectProxy::ShareResource_RenderThread(FRDGBuilder& GraphBuil
 				RDG_EVENT_NAME("TextureShare_ReceiveRDGTexture_%s", *InResourceDesc.ResourceName),
 				PassParameters,
 				ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,
-				[ObjectProxy = SharedThis(this), InResourceDesc, InTextureRef, InTextureGPUIndex, InViewRect](FRHICommandListImmediate& RHICmdList)
+				[ObjectProxy = SharedThis(this), InResourceDesc, InTextureRef, InTextureColorDesc, InTextureGPUIndex, InViewRect](FRHICommandListImmediate& RHICmdList)
 				{
-					ObjectProxy->ShareResource_RenderThread(RHICmdList, InResourceDesc, InTextureRef->GetRHI(), InTextureGPUIndex, &InViewRect);
+					ObjectProxy->ShareResource_RenderThread(RHICmdList, InResourceDesc, InTextureRef->GetRHI(), InTextureColorDesc, InTextureGPUIndex, &InViewRect);
 				});
 
 			return true;
@@ -365,7 +485,13 @@ bool FTextureShareObjectProxy::ShareResource_RenderThread(FRDGBuilder& GraphBuil
 	return false;
 }
 
-bool FTextureShareObjectProxy::ShareResource_RenderThread(FRDGBuilder& GraphBuilder, const FTextureShareCoreResourceRequest& InResourceRequest, const FRDGTextureRef& InTextureRef, const int32 InTextureGPUIndex, const FIntRect* InTextureRect) const
+bool FTextureShareObjectProxy::ShareResource_RenderThread(
+	FRDGBuilder& GraphBuilder,
+	const FTextureShareCoreResourceRequest& InResourceRequest,
+	const FRDGTextureRef& InTextureRef,
+	const FTextureShareColorDesc& InTextureColorDesc,
+	const int32 InTextureGPUIndex,
+	const FIntRect* InTextureRect) const
 {
 	if (HasBeenProduced(InTextureRef))
 	{
@@ -382,9 +508,9 @@ bool FTextureShareObjectProxy::ShareResource_RenderThread(FRDGBuilder& GraphBuil
 				RDG_EVENT_NAME("TextureShare_SendRDGTexture_%s", *InResourceRequest.ResourceDesc.ResourceName),
 				PassParameters,
 				ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,
-				[ObjectProxy = SharedThis(this), InResourceRequest, InTextureRef, InTextureGPUIndex, InViewRect](FRHICommandListImmediate& RHICmdList)
+				[ObjectProxy = SharedThis(this), InResourceRequest, InTextureRef, InTextureColorDesc, InTextureGPUIndex, InViewRect](FRHICommandListImmediate& RHICmdList)
 				{
-					ObjectProxy->ShareResource_RenderThread(RHICmdList, InResourceRequest, InTextureRef->GetRHI(), InTextureGPUIndex, &InViewRect);
+					ObjectProxy->ShareResource_RenderThread(RHICmdList, InResourceRequest, InTextureRef->GetRHI(), InTextureColorDesc, InTextureGPUIndex, &InViewRect);
 				});
 
 			return true;
@@ -400,9 +526,9 @@ bool FTextureShareObjectProxy::ShareResource_RenderThread(FRDGBuilder& GraphBuil
 				RDG_EVENT_NAME("TextureShare_ReceiveRDGTexture_%s", *InResourceRequest.ResourceDesc.ResourceName),
 				PassParameters,
 				ERDGPassFlags::Copy | ERDGPassFlags::NeverCull,
-				[ObjectProxy = SharedThis(this), InResourceRequest, InTextureRef, InTextureGPUIndex, InViewRect](FRHICommandListImmediate& RHICmdList)
+				[ObjectProxy = SharedThis(this), InResourceRequest, InTextureRef, InTextureColorDesc, InTextureGPUIndex, InViewRect](FRHICommandListImmediate& RHICmdList)
 				{
-					ObjectProxy->ShareResource_RenderThread(RHICmdList, InResourceRequest, InTextureRef->GetRHI(), InTextureGPUIndex, &InViewRect);
+					ObjectProxy->ShareResource_RenderThread(RHICmdList, InResourceRequest, InTextureRef->GetRHI(), InTextureColorDesc, InTextureGPUIndex, &InViewRect);
 				});
 
 			return true;
@@ -418,7 +544,13 @@ bool FTextureShareObjectProxy::ShareResource_RenderThread(FRDGBuilder& GraphBuil
 }
 
 //////////////////////////////////////////////////////////////////////////////////////////////
-bool FTextureShareObjectProxy::ShareResource_RenderThread(FRHICommandListImmediate& RHICmdList, const FTextureShareCoreResourceDesc& InResourceDesc, FRHITexture* InTexture, const int32 InTextureGPUIndex, const FIntRect* InTextureRect) const
+bool FTextureShareObjectProxy::ShareResource_RenderThread(
+	FRHICommandListImmediate& RHICmdList,
+	const FTextureShareCoreResourceDesc& InResourceDesc,
+	FRHITexture* InTexture,
+	const FTextureShareColorDesc& InTextureColorDesc,
+	const int32 InTextureGPUIndex,
+	const FIntRect* InTextureRect) const
 {
 	check(IsInRenderingThread());
 
@@ -427,7 +559,7 @@ bool FTextureShareObjectProxy::ShareResource_RenderThread(FRHICommandListImmedia
 		// Share only requested resources
 		if (const FTextureShareCoreResourceRequest* ExistResourceRequest = GetData_RenderThread().FindResourceRequest(InResourceDesc))
 		{
-			return ShareResource_RenderThread(RHICmdList, *ExistResourceRequest, InTexture, InTextureGPUIndex, InTextureRect);
+			return ShareResource_RenderThread(RHICmdList, *ExistResourceRequest, InTexture, InTextureColorDesc, InTextureGPUIndex, InTextureRect);
 		}
 	}
 
@@ -435,7 +567,13 @@ bool FTextureShareObjectProxy::ShareResource_RenderThread(FRHICommandListImmedia
 }
 
 DECLARE_GPU_STAT_NAMED(TextureShareObjectProxyShareResource, TEXT("TextureShare::ShareResource_RenderThread"));
-bool FTextureShareObjectProxy::ShareResource_RenderThread(FRHICommandListImmediate& RHICmdList, const FTextureShareCoreResourceRequest& InResourceRequest, FRHITexture* InTexture, const int32 InTextureGPUIndex, const FIntRect* InTextureRect) const
+bool FTextureShareObjectProxy::ShareResource_RenderThread(
+	FRHICommandListImmediate& RHICmdList,
+	const FTextureShareCoreResourceRequest& InResourceRequest,
+	FRHITexture* InTexture,
+	const FTextureShareColorDesc& InTextureColorDesc,
+	const int32 InTextureGPUIndex,
+	const FIntRect* InTextureRect) const
 {
 	if (FTextureShareResource* SharedResource = ResourcesProxy->GetSharedTexture_RenderThread(RHICmdList, CoreObject, InTexture, InResourceRequest))
 	{
@@ -450,7 +588,7 @@ bool FTextureShareObjectProxy::ShareResource_RenderThread(FRHICommandListImmedia
 			// Remote process request read texture, send it
 		case ETextureShareTextureOp::Read:
 			// Copy SrcTexture to DstSharedTextureShare immediatelly
-			if (ResourcesProxy->WriteToShareTexture_RenderThread(RHICmdList, InTexture, InTextureRect, SharedResource))
+			if (ResourcesProxy->WriteToShareTexture_RenderThread(RHICmdList, InTexture, InTextureColorDesc, InTextureRect, SharedResource))
 			{
 				// deferred register
 				ResourcesProxy->PushRegisterResource_RenderThread(InResourceRequest, SharedResource);
@@ -471,7 +609,7 @@ bool FTextureShareObjectProxy::ShareResource_RenderThread(FRHICommandListImmedia
 			ResourcesProxy->PushCrossGPUTransfer_RenderThread(ECrossGPUTransferType::AfterSync, SharedResource, InResourceRequest.GPUIndex, InTextureGPUIndex);
 
 			// register requestes at this point and updated latter
-			ResourcesProxy->PushReceiveResource_RenderThread(InResourceRequest, SharedResource, InTexture, InTextureRect);
+			ResourcesProxy->PushReceiveResource_RenderThread(InResourceRequest, SharedResource, InTexture, InTextureColorDesc, InTextureRect);
 
 			return true;
 
@@ -486,10 +624,73 @@ bool FTextureShareObjectProxy::ShareResource_RenderThread(FRHICommandListImmedia
 	return false;
 }
 
+DECLARE_GPU_STAT_NAMED(TextureShareObjectProxyShareRenderTargetResource, TEXT("TextureShare::ShareRenderTargetResource_RenderThread"));
+bool FTextureShareObjectProxy::ShareRenderTargetResource_RenderThread(
+	FRHICommandListImmediate& RHICmdList,
+	const FTextureShareCoreResourceRequest& InResourceRequest,
+	FTextureRenderTargetResource* InRenderTargetResource,
+	const FTextureShareColorDesc& InRenderTargetColorDesc,
+	const int32 InRenderTargetGPUIndex,
+	const FIntRect* InRenderTargetRect) const
+{
+	if (!InRenderTargetResource || !InRenderTargetResource->TextureRHI)
+	{
+		return false;
+	}
+
+	if (FTextureShareResource* SharedResource = ResourcesProxy->GetSharedTexture_RenderThread(RHICmdList, CoreObject, InRenderTargetResource->TextureRHI, InResourceRequest))
+	{
+		UE_TS_LOG(LogTextureShareObjectProxy, Log, TEXT("%s:ShareRenderTargetResource_RenderThread(%s, from GPU=%d)"), *GetName_RenderThread(), *ToString(InResourceRequest), InRenderTargetGPUIndex);
+
+		RHI_BREADCRUMB_EVENT_STAT(RHICmdList, TextureShareObjectProxyShareRenderTargetResource, "TextureShareObjectProxyShareRenderTargetResource");
+		SCOPED_GPU_STAT(RHICmdList, TextureShareObjectProxyShareRenderTargetResource);
+		TRACE_CPUPROFILER_EVENT_SCOPE(TextureShare::ShareRenderTargetResource_RenderThread);
+
+		switch (InResourceRequest.ResourceDesc.OperationType)
+		{
+			// Remote process request read texture, send it
+		case ETextureShareTextureOp::Read:
+			// Copy SrcTexture to DstSharedTextureShare immediatelly
+			if (ResourcesProxy->WriteToShareTexture_RenderThread(RHICmdList, InRenderTargetResource->TextureRHI, InRenderTargetColorDesc, InRenderTargetRect, SharedResource))
+			{
+				// deferred register
+				ResourcesProxy->PushRegisterResource_RenderThread(InResourceRequest, SharedResource);
+
+				// register shared RHI resource for mgpu transfer, before sync
+				ResourcesProxy->PushCrossGPUTransfer_RenderThread(ECrossGPUTransferType::BeforeSync, SharedResource, InRenderTargetGPUIndex, InResourceRequest.GPUIndex);
+
+				return true;
+			}
+			break;
+
+			// Remote process request write texture, receive it
+		case ETextureShareTextureOp::Write:
+			// deferred register for receive
+			ResourcesProxy->PushRegisterResource_RenderThread(InResourceRequest, SharedResource);
+
+			// register shared RHI resource for mgpu transfer, post-sync
+			ResourcesProxy->PushCrossGPUTransfer_RenderThread(ECrossGPUTransferType::AfterSync, SharedResource, InResourceRequest.GPUIndex, InRenderTargetGPUIndex);
+
+			// register requestes at this point and updated latter
+			ResourcesProxy->PushReceiveResource_RenderThread(InResourceRequest, SharedResource, InRenderTargetResource, InRenderTargetColorDesc, InRenderTargetRect);
+
+			return true;
+
+		default:
+			break;
+		}
+	}
+
+	UE_TS_LOG(LogTextureShareObjectProxy, Verbose, TEXT("%s:ShareRenderTargetResource_RenderThread('%s.%s', %s, LocalGPU=%d, RemoteGPU=%d) Skipped"), *GetName_RenderThread(),
+		*InResourceRequest.ResourceDesc.ViewDesc.Id, *InResourceRequest.ResourceDesc.ResourceName, GetTEXT(InResourceRequest.ResourceDesc.OperationType), InRenderTargetGPUIndex, InResourceRequest.GPUIndex);
+
+	return false;
+}
+
 //////////////////////////////////////////////////////////////////////////////////////////////
 bool FTextureShareObjectProxy::BeginSession_RenderThread()
 {
-	if (!bSessionStarted)
+	if (!EnumHasAnyFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::SessionStarted))
 	{
 		UE_TS_LOG(LogTextureShareObjectProxy, Log, TEXT("%s:BeginSession_RenderThread()"), *GetName_RenderThread());
 
@@ -498,7 +699,7 @@ bool FTextureShareObjectProxy::BeginSession_RenderThread()
 
 		ResourcesProxy = MakeUnique<FTextureShareResourcesProxy>();
 
-		bSessionStarted = true;
+		EnumAddFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::SessionStarted);
 
 		return true;
 	}
@@ -508,11 +709,11 @@ bool FTextureShareObjectProxy::BeginSession_RenderThread()
 
 bool FTextureShareObjectProxy::EndSession_RenderThread()
 {
-	if (bSessionStarted)
+	if (EnumHasAnyFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::SessionStarted))
 	{
 		UE_TS_LOG(LogTextureShareObjectProxy, Log, TEXT("%s:EndSession_RenderThread()"), *GetName_RenderThread());
 
-		bSessionStarted = false;
+		EnumRemoveFlags(ObjectProxyFlags, ETextureShareObjectProxyFlags::SessionStarted);
 
 		ResourcesProxy.Reset();
 
@@ -522,7 +723,10 @@ bool FTextureShareObjectProxy::EndSession_RenderThread()
 	return false;
 }
 
-void FTextureShareObjectProxy::HandleNewFrame_RenderThread(const TSharedRef<FTextureShareData, ESPMode::ThreadSafe>& InTextureShareData, const TSharedPtr<FTextureShareSceneViewExtension, ESPMode::ThreadSafe>& InViewExtension)
+void FTextureShareObjectProxy::HandleNewFrame_RenderThread(
+	const TSharedRef<FTextureShareData, ESPMode::ThreadSafe>& InTextureShareData,
+	const TSharedPtr<ITextureShareContext, ESPMode::ThreadSafe>& InTextureShareContext,
+	const TSharedPtr<FTextureShareSceneViewExtension, ESPMode::ThreadSafe>& InViewExtension)
 {
 	check(IsInRenderingThread());
 
@@ -531,7 +735,8 @@ void FTextureShareObjectProxy::HandleNewFrame_RenderThread(const TSharedRef<FTex
 	// Assign new frame data sent from game thread
 	TextureShareData = InTextureShareData;
 
-	ViewExtension = InViewExtension;
+	AssignNewContext_RenderThread(InTextureShareContext);
+	AssignNewViewExtension_RenderThread(InViewExtension);
 
 	// Mark RHI thread as dirty for flush
 	if (ResourcesProxy.IsValid())
@@ -572,10 +777,32 @@ void FTextureShareObjectProxy::UpdateProxy_GameThread(const FTextureShareObject&
 	UE_TS_LOG(LogTextureShareObjectProxy, Log, TEXT("%s:UpdateProxy_GameThread()"), *In.GetName());
 
 	ENQUEUE_RENDER_COMMAND(TextureShare_UpdateObjectProxy)(
-		[ObjectProxyRef = In.GetObjectProxyRef()
-		, NewTextureShareData = In.TextureShareData
-		, SceneViewExtension = In.ViewExtension](FRHICommandListImmediate& RHICmdList)
+		[
+			ObjectProxyRef = In.GetObjectProxyRef(),
+			NewTextureShareData = In.TextureShareData,
+			NewTextureShareContext = In.TextureShareContext,
+			SceneViewExtension = In.ViewExtension
+		](FRHICommandListImmediate& RHICmdList)
 	{
-		ObjectProxyRef->HandleNewFrame_RenderThread(NewTextureShareData, SceneViewExtension);
+		ObjectProxyRef->HandleNewFrame_RenderThread(NewTextureShareData, NewTextureShareContext, SceneViewExtension);
+	});
+}
+
+void FTextureShareObjectProxy::OnTextureSharePreBeginFrameSync_GameThread(const FTextureShareObject& In)
+{
+	ENQUEUE_RENDER_COMMAND(TextureShare_OnBeginFrameSyncEvent)(
+		[
+			ObjectProxyRef = In.GetObjectProxyRef(),
+			NewTextureShareContext = In.TextureShareContext
+		](FRHICommandListImmediate& RHICmdList)
+	{
+		// Always assign new context right before the new frame
+		ObjectProxyRef->AssignNewContext_RenderThread(NewTextureShareContext);
+
+		if (ITextureShareCallbacks::Get().OnTextureSharePreBeginFrameSync_RenderThread().IsBound())
+		{
+			ITextureShareCallbacks::Get().OnTextureSharePreBeginFrameSync_RenderThread().Broadcast(RHICmdList, *ObjectProxyRef);
+		}
+
 	});
 }

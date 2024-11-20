@@ -56,9 +56,9 @@ UTextureShare::~UTextureShare()
 TSet<FString> UTextureShare::GetTextureShareObjectNames() const
 {
 	TSet<FString> Result;
-	for (const UTextureShareObject* TextureShareObjectIt : TextureShareObjects)
+	for (const TObjectPtr<UTextureShareObject>& TextureShareObjectIt : TextureShareObjects)
 	{
-		if (TextureShareObjectIt && TextureShareObjectIt->bEnable)
+		if (IsValid(TextureShareObjectIt) && TextureShareObjectIt->bEnable)
 		{
 			Result.Add(TextureShareObjectIt->Desc.GetTextureShareObjectName().ToLower());
 		}
@@ -69,9 +69,10 @@ TSet<FString> UTextureShare::GetTextureShareObjectNames() const
 
 UTextureShareObject* UTextureShare::GetTextureShareObject(const FString& InShareName) const
 {
-	TObjectPtr<UTextureShareObject> const* ExistObject = TextureShareObjects.FindByPredicate([InShareName](const UTextureShareObject* TextureShareObjectIt)
+	TObjectPtr<UTextureShareObject> const* ExistObject = TextureShareObjects.FindByPredicate(
+		[InShareName](const TObjectPtr<UTextureShareObject>& TextureShareObjectIt)
 	{
-		if (TextureShareObjectIt && TextureShareObjectIt->bEnable)
+		if (IsValid(TextureShareObjectIt) && TextureShareObjectIt->bEnable)
 		{
 			const FString ShareName = TextureShareObjectIt->Desc.GetTextureShareObjectName().ToLower();
 			return ShareName == InShareName;
@@ -84,21 +85,34 @@ UTextureShareObject* UTextureShare::GetTextureShareObject(const FString& InShare
 
 const TArray<UTextureShareObject*> UTextureShare::GetTextureShareObjects() const
 {
-	return TextureShareObjects;
+	TArray<UTextureShareObject*> OutTextureShareObjects;
+	for (const TObjectPtr<UTextureShareObject>& TextureShareObjectIt : TextureShareObjects)
+	{
+		if (IsValid(TextureShareObjectIt))
+		{
+			OutTextureShareObjects.Add(TextureShareObjectIt.Get());
+		}
+	}
+
+	return OutTextureShareObjects;
 }
 
 bool UTextureShare::RemoveTextureShareObject(const FString& InShareName)
 {
 	const FString ShareName = GetValidTextureShareObjectName(InShareName);
 
-	const int32 Index = TextureShareObjects.IndexOfByPredicate([ShareName](UTextureShareObject* ObjectIt) {
-		return ObjectIt && ObjectIt->Desc.GetTextureShareObjectName() == ShareName;
-	});
+	const int32 Index = TextureShareObjects.IndexOfByPredicate(
+		[ShareName](const TObjectPtr<UTextureShareObject>& ObjectIt)
+		{
+			return IsValid(ObjectIt) && ObjectIt->Desc.GetTextureShareObjectName() == ShareName;
+		}
+	);
 
-	if (Index != INDEX_NONE)
+	if (TextureShareObjects.IsValidIndex(Index) && IsValid(TextureShareObjects[Index]))
 	{
 		TextureShareObjects[Index]->ConditionalBeginDestroy();
 		TextureShareObjects.RemoveAt(Index);
+
 		return true;
 	}
 
@@ -109,9 +123,9 @@ UTextureShareObject* UTextureShare::GetOrCreateTextureShareObject(const FString&
 {
 	const FString ShareName = GetValidTextureShareObjectName(InShareName);
 
-	for(UTextureShareObject* ObjectIt : TextureShareObjects)
+	for(TObjectPtr<UTextureShareObject>& ObjectIt : TextureShareObjects)
 	{
-		if (ObjectIt && ObjectIt->Desc.GetTextureShareObjectName() == ShareName)
+		if (IsValid(ObjectIt) && ObjectIt->Desc.GetTextureShareObjectName() == ShareName)
 		{
 			return ObjectIt;
 		}
