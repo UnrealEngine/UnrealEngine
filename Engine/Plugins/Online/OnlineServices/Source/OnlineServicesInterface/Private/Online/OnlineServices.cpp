@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Online/OnlineServices.h"
+#include "Online/OnlineBase.h"
 
 #include "Online/OnlineServicesLog.h"
 #include "Online/OnlineServicesRegistry.h"
@@ -18,12 +19,6 @@ int32 GetBuildUniqueId()
 	static int32 BuildId = 0;
 	static bool bUseBuildIdOverride = false;
 	static int32 BuildIdOverride = 0;
-
-	// add a cvar so it can be modified at runtime
-	static FAutoConsoleVariableRef CVarBuildIdOverride(
-		TEXT("buildidoverride"), BuildId,
-		TEXT("Sets build id used for matchmaking "),
-		ECVF_Default);
 
 	if (!bStaticCheck)
 	{
@@ -60,9 +55,13 @@ int32 GetBuildUniqueId()
 		{
 			BuildId = BuildIdOverride;
 		}
+		
+		// use a cvar so it can be modified at runtime
+		TAutoConsoleVariable<int32>& CVarBuildIdOverride = GetBuildIdOverrideCVar();
+		CVarBuildIdOverride->Set(BuildId);
 	}
 
-	return BuildId;
+	return GetBuildIdOverrideCVar()->GetInt();
 }
 
 bool IsLoaded(EOnlineServices OnlineServices, FName InstanceName, FName InstanceConfigName)

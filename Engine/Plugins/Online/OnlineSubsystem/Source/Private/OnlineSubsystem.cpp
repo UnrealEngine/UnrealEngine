@@ -8,6 +8,7 @@
 #include "Online/OnlineSessionNames.h"
 #include "OnlineIdentityErrors.h" // IWYU pragma: keep
 #include "OnlineSessionSettings.h"
+#include "Online/OnlineBase.h"
 
 #include "Interfaces/OnlineChatInterface.h"
 #include "Interfaces/OnlineIdentityInterface.h"
@@ -210,12 +211,7 @@ int32 GetBuildUniqueId()
 	static int32 BuildId = 0;
 	static bool bUseBuildIdOverride = false;
 	static int32 BuildIdOverride = 0;
-
-	// add a cvar so it can be modified at runtime
-	static FAutoConsoleVariableRef CVarBuildIdOverride(
-		TEXT("buildidoverride"), BuildId,
-		TEXT("Sets build id used for matchmaking "),
-		ECVF_Default);
+	
 
 	if (!bStaticCheck)
 	{
@@ -253,12 +249,17 @@ int32 GetBuildUniqueId()
 			BuildId = BuildIdOverride;
 		}
 
+		// use a cvar so it can be modified at runtime
+		TAutoConsoleVariable<int32>& CVarBuildIdOverride = GetBuildIdOverrideCVar();
+		CVarBuildIdOverride->Set(BuildId);
+		
+
 		// Will add an info entry to the console
 		static FTrackedActivity Ta(TEXT("BuildId"), *FString::FromInt(BuildId), FTrackedActivity::ELight::None, FTrackedActivity::EType::Info);
 		CVarBuildIdOverride->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* CVar) { Ta.Update(*CVar->GetString()); }));
 	}
 
-	return BuildId;
+	return GetBuildIdOverrideCVar()->GetInt();
 }
 
 TAutoConsoleVariable<FString> CVarPlatformOverride(
