@@ -217,6 +217,8 @@ enum class EExternalInput : uint8
 	DistanceCullFade,
 
 	IsOrthographic,
+	
+	IsFirstPerson,
 
 	AOMask,
 

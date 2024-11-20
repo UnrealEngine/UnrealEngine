@@ -299,6 +299,7 @@
 #include "Materials/MaterialExpressionSparseVolumeTextureBase.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureObject.h"
 #include "Materials/MaterialExpressionSparseVolumeTextureSample.h"
+#include "Materials/MaterialExpressionIsFirstPerson.h"
 #include "EditorSupportDelegates.h"
 #if WITH_EDITOR
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
@@ -28128,5 +28129,41 @@ FString UMaterialExpressionFirstPersonOutput::GetDisplayName() const
 {
 	return TEXT("First Person Output");
 }
+
+UMaterialExpressionIsFirstPerson::UMaterialExpressionIsFirstPerson(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+#if WITH_EDITORONLY_DATA
+	// Structure to hold one-time initialization
+	struct FConstructorStatics
+	{
+		FText NAME_Constants;
+		FText NAME_FirstPerson;
+		FConstructorStatics()
+			: NAME_Constants(LOCTEXT("Constants", "Constants")),
+			NAME_FirstPerson(LOCTEXT("FirstPerson", "First Person"))
+		{
+		}
+	};
+	static FConstructorStatics ConstructorStatics;
+
+	MenuCategories.Add(ConstructorStatics.NAME_Constants);
+	MenuCategories.Add(ConstructorStatics.NAME_FirstPerson);
+
+	bShaderInputData = true;
+#endif
+}
+
+#if WITH_EDITOR
+int32 UMaterialExpressionIsFirstPerson::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	return Compiler->IsFirstPerson();
+}
+
+void UMaterialExpressionIsFirstPerson::GetCaption(TArray<FString>& OutCaptions) const
+{
+	OutCaptions.Add(TEXT("IsFirstPerson"));
+}
+#endif // WITH_EDITOR
 
 #undef LOCTEXT_NAMESPACE

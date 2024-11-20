@@ -1193,6 +1193,7 @@ protected:
 	virtual int32 VertexNormal() override;
 	virtual int32 VertexTangent() override;
 	virtual int32 PixelNormalWS() override;
+	virtual int32 IsFirstPerson() override;
 
 	virtual int32 DDX(int32 A) override;
 	virtual int32 DDY(int32 A) override;

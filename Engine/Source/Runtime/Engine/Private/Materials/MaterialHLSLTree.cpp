@@ -183,6 +183,8 @@ FExternalInputDescription GetExternalInputDescription(EExternalInput Input)
 	case EExternalInput::DistanceCullFade: return FExternalInputDescription(TEXT("DistanceCullFade"), Shader::EValueType::Float1);
 
 	case EExternalInput::IsOrthographic: return FExternalInputDescription(TEXT("IsOrthographic"), Shader::EValueType::Float1);
+	
+	case EExternalInput::IsFirstPerson: return FExternalInputDescription(TEXT("IsFirstPerson"), Shader::EValueType::Float1);
 
 	case EExternalInput::AOMask: return FExternalInputDescription(TEXT("PrecomputedAOMask"), Shader::EValueType::Float1);
 
@@ -506,6 +508,8 @@ void FExpressionExternalInput::EmitValueShader(FEmitContext& Context, FEmitScope
 		case EExternalInput::DistanceCullFade: Code = TEXT("GetDistanceCullFade()"); break;
 
 		case EExternalInput::IsOrthographic: Code = TEXT("((View.ViewToClip[3][3] < 1.0f) ? 0.0f : 1.0f)"); break;
+		
+		case EExternalInput::IsFirstPerson: Code = TEXT("(IsFirstPerson(Parameters) ? 1.0f : 0.0f)"); break;
 
 		case EExternalInput::AOMask: Code = TEXT("Parameters.AOMaterialMask"); break;
 

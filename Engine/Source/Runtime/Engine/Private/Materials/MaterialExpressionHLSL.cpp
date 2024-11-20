@@ -243,6 +243,7 @@
 #include "Materials/MaterialExpressionWhileLoop.h"
 #include "Materials/MaterialExpressionWorldPosition.h"
 #include "Materials/MaterialExpressionFirstPersonOutput.h"
+#include "Materials/MaterialExpressionIsFirstPerson.h"
 #include "Materials/MaterialFunctionInterface.h"
 #include "Materials/MaterialParameterCollection.h"
 #include "MaterialShared.h"
@@ -5327,6 +5328,13 @@ UE::Shader::EValueType UMaterialExpressionFirstPersonOutput::GetCustomOutputType
 	}
 
 	return EValueType::Void;
+}
+
+bool UMaterialExpressionIsFirstPerson::GenerateHLSLExpression(FMaterialHLSLGenerator& Generator, UE::HLSLTree::FScope& Scope, int32 OutputIndex, UE::HLSLTree::FExpression const*& OutExpression) const
+{
+	using namespace UE::HLSLTree::Material;
+	OutExpression = Generator.GetTree().NewExpression<FExpressionExternalInput>(EExternalInput::IsFirstPerson);
+	return true;
 }
 
 #endif // WITH_EDITOR

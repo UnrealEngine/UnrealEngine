@@ -11551,6 +11551,16 @@ int32 FHLSLMaterialTranslator::PixelNormalWS()
 	return AddInlinedCodeChunk(MCT_Float3,TEXT("Parameters.WorldNormal"));	
 }
 
+int32 FHLSLMaterialTranslator::IsFirstPerson()
+{
+	if (!CheckPrimitivePropertyCompatibity(ANSI_TO_TCHAR(__FUNCTION__)))
+	{
+		return INDEX_NONE;
+	}
+
+	return AddInlinedCodeChunkZeroDeriv(MCT_Float, TEXT("(IsFirstPerson(Parameters) ? 1.0f : 0.0f)"));
+}
+
 int32 FHLSLMaterialTranslator::Derivative(int32 A, EDervativeComponent Component)
 {
 	if (A == INDEX_NONE)

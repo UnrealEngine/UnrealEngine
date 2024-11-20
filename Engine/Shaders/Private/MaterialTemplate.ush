@@ -3770,6 +3770,21 @@ half GetMaterialMaskedOpacity(FPixelMaterialInputs PixelMaterialInputs)
 }
 #endif
 
+bool IsFirstPerson_FromFlags(uint Flags)
+{
+	return (Flags & PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON_PRIMITIVE) != 0;
+}
+
+bool IsFirstPerson(FMaterialVertexParameters Parameters)
+{
+	return IsFirstPerson_FromFlags(GetPrimitiveData(Parameters).Flags);
+}
+
+bool IsFirstPerson(FMaterialPixelParameters Parameters)
+{
+	return IsFirstPerson_FromFlags(GetPrimitiveData(Parameters).Flags);
+}
+
 #if SUPPORT_FIRST_PERSON_RENDERING
 
 float GetMaterialFirstPersonInterpolationAlpha(FMaterialVertexParameters Parameters)
@@ -3837,7 +3852,7 @@ float3 GetMaterialWorldPositionOffset(FMaterialVertexParameters Parameters)
 	}
 #if SUPPORT_FIRST_PERSON_RENDERING
 	BRANCH
-	if ((GetPrimitiveData(Parameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON_PRIMITIVE) != 0)
+	if (IsFirstPerson(Parameters))
 	{
 		const float3 FirstPersonPosition = mul(Parameters.WorldPosition + WPO, (float3x3)ResolvedView.FirstPersonTransform);
 		const float3 FirstPersonWPO = FirstPersonPosition - Parameters.WorldPosition;
@@ -3866,7 +3881,7 @@ float3 GetMaterialPreviousWorldPositionOffset(FMaterialVertexParameters Paramete
 	}
 #if SUPPORT_FIRST_PERSON_RENDERING
 	BRANCH
-	if ((GetPrimitiveData(Parameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_IS_FIRST_PERSON_PRIMITIVE) != 0)
+	if (IsFirstPerson(Parameters))
 	{
 		const float3 FirstPersonPosition = mul(Parameters.WorldPosition + WPO, (float3x3)ResolvedView.PrevFirstPersonTransform);
 		const float3 FirstPersonWPO = FirstPersonPosition - Parameters.WorldPosition;
