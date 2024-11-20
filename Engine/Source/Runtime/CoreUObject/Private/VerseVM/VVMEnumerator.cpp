@@ -28,7 +28,7 @@ uint32 VEnumerator::GetTypeHashImpl()
 
 void VEnumerator::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
-	Builder << GetEnumeration()->GetName();
+	GetEnumeration()->AppendQualifiedName(Builder);
 	Builder << UTF8TEXT('.');
 	Builder << GetName()->AsStringView();
 }

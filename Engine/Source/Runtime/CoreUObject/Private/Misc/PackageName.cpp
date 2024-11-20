@@ -457,7 +457,7 @@ private:
 		MemoryRootPath = TEXT("/Memory/");
 		TempRootPath   = TEXT("/Temp/");
 
-		VerseSubPath = TEXT("/_Verse/");
+		VerseSubPath = TEXT("/_Verse");
 
 		EngineContentPath      = FPaths::EngineContentDir();
 		ContentPathShort       = TEXT("../../Content/");

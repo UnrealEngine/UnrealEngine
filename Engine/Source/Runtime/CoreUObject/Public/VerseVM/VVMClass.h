@@ -151,8 +151,6 @@ struct VClass : VNamedType
 	/// `ArchetypeValues` should match the order of IDs in `ArchetypeFields`.
 	COREUOBJECT_API UObject* NewUObject(FAllocationContext Context, VUniqueStringSet& ArchetypeFields, const TArray<VValue>& ArchetypeValues, TArray<VFunction*>& OutInitializers);
 
-	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
-
 private:
 	// Helper to find initializer procedures after archetype fields have been set on an object
 	void GatherInitializers(VUniqueStringSet& ArchetypeFields, TArray<VFunction*>& OutInitializers);
@@ -171,19 +169,20 @@ public:
 	/**
 	 * Creates a new class.
 	 *
-	 * @param Scope         Containing package or null.
-	 * @param Name          Name or null.
-	 * @param UEMangledName Name to be used when creating the UE version of the class or the UE package.  Can be null.
+	 * @param Package       Containing package.
+	 * @param RelativePath  Path within containing package.
+	 * @param ClassName     Unqualified name.
 	 * @param ImportStruct  The Unreal class/struct that is being reflected by this Verse VM type.
-	 * @param bNative       `true` if this represents a native class (i.e. defined in C++).
+	 * @param bNativeBound  True if this represents a <native> class (i.e. defined in C++).
+	 * @param bNativeRepresentation True if this class requires a UObject-based representation.
 	 * @param Kind          Class, Struct or Interface.
 	 * @param Inherited     An array of base classes, in order of inheritance.
 	 * @param Constructor   The sequence of fields and blocks in the class body.
 	 */
-	static VClass& New(FAllocationContext Context, VPackage* Scope, VArray* AttributeIndices, VArray* Attributes, UStruct* ImportStruct, VArray* Name, VArray* UEMangledName, bool bNativeBound, bool bNativeRepresentation, EKind Kind, const TArray<VClass*>& Inherited, VConstructor& Constructor);
+	static VClass& New(FAllocationContext Context, VPackage* Package, VArray* RelativePath, VArray* ClassName, VArray* AttributeIndices, VArray* Attributes, UStruct* ImportStruct, bool bNativeBound, bool bNativeRepresentation, EKind Kind, const TArray<VClass*>& Inherited, VConstructor& Constructor);
 
 private:
-	COREUOBJECT_API VClass(FAllocationContext Context, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UStruct* InImportStruct, VArray* InName, VArray* InUEMangledName, bool bInNativeBound, bool bInNativeRepresentation, EKind InKind, const TArray<VClass*>& InInherited, VConstructor& InConstructor);
+	COREUOBJECT_API VClass(FAllocationContext Context, VPackage* InRelativePackage, VArray* InPath, VArray* InClassName, VArray* InAttributeIndices, VArray* InAttributes, UStruct* InImportStruct, bool bInNativeBound, bool bInNativeRepresentation, EKind InKind, const TArray<VClass*>& InInherited, VConstructor& InConstructor);
 
 	/// Append to `Entries` those elements of `Base` which are not already overridden, indicated by `Fields`.
 	COREUOBJECT_API static void Extend(TSet<VUniqueString*>& Fields, TArray<VConstructor::VEntry>& Entries, const VConstructor& Base);
