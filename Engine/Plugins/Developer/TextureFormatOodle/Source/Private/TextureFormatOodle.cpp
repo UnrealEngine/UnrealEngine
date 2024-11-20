@@ -14,8 +14,6 @@
 #include "Misc/SecureHash.h"
 #include "Async/ParallelFor.h"
 #include "Async/TaskGraphInterfaces.h"
-#include "IImageWrapper.h"
-#include "IImageWrapperModule.h"
 #include "Misc/FileHelper.h"
 #include "Runtime/Launch/Resources/Version.h"
 #include "Serialization/CompactBinary.h"

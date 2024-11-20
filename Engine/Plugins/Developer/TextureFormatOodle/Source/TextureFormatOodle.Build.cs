@@ -83,7 +83,6 @@ public class TextureFormatOodle : ModuleRules
 			"Core",
 			"DerivedDataCache", // for FCacheBucket
 			"ImageCore",
-			"ImageWrapper",
 			"TextureBuild",
 		});
 
