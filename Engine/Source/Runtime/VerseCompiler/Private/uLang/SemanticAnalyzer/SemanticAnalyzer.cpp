@@ -10547,6 +10547,17 @@ private:
 
             MaybeAppendAttributesNotAllowedError(Identifier);
 
+            if (_CurrentTaskPhase < Deferred_Type)
+            {
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unimplemented, "Using a type alias here is unimplemented.");
+                return ReplaceMapping(Identifier, TSRef<CExprError>::New());
+            }
+            else if (!TypeAlias->IsInitialized())
+            {
+                AppendGlitch(Identifier, EDiagnostic::ErrSemantic_Unimplemented, "Can't access a type alias from a preceding expression.");
+                return ReplaceMapping(Identifier, TSRef<CExprError>::New());
+            }
+
             return ReplaceMapping(Identifier, TSRef<CExprIdentifierTypeAlias>::New(*TypeAlias, Move(Context), Move(Qualifier)));
         }
         case CDefinition::EKind::TypeVariable:
@@ -11484,6 +11495,12 @@ private:
     {
         const Vst::Node* ErrorNodeVst = ErrorNode.GetMappedVstNode();
         ULANG_ASSERT(ErrorNodeVst);
+
+        // Don't bother validating a type that was the result of an erroneous type expression.
+        if (SemanticTypeUtils::IsUnknownType(KeyType))
+        {
+            return;
+        }
 
         // Validate that the key type is comparable for equality.
         // Comparability of classes is dependent on unique attribute, and so these checks must be deferred until after
@@ -15655,6 +15672,12 @@ private:
             }
         }
 
+        if (!DefinitionAst.ValueDomain() && _Context._Scope->IsModuleOrSnippet())
+        {
+            // We don't currently allow data definitions without a value domain at module scope, so assume that this is a type alias.
+            return AnalyzeTypeAlias(DefinitionAst, ElementAnalysis, ExprCtx);
+        }
+
         return AnalyzeDataDefinition(DefinitionAst, ElementAnalysis, ExprCtx);
     }
 
@@ -16681,12 +16704,6 @@ private:
             }
 
             STypeTypes TypeAliasTypes = GetTypeTypes(*TypeAliasDefinitionAst->Value());
-            if (TypeAliasTypes._NegativeType->GetNormalType().IsA<CClass>() || TypeAliasTypes._PositiveType->GetNormalType().IsA<CClass>())
-            {
-                AppendGlitch(*TypeAliasDefinitionAst, EDiagnostic::ErrSemantic_Unimplemented, "Type aliases for classes are not yet implemented.");
-                TypeAliasTypes._NegativeType = _Program->GetDefaultUnknownType();
-                TypeAliasTypes._PositiveType = _Program->GetDefaultUnknownType();
-            }
 
             TypeAlias->InitType(TypeAliasTypes._NegativeType, TypeAliasTypes._PositiveType);
             TypeAliasDefinitionAst->SetResultType(TypeAlias->GetTypeType());

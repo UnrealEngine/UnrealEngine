@@ -59,6 +59,11 @@ public:
     {
     }
 
+    bool IsInitialized() const
+    {
+        return _TypeType != nullptr;
+    }
+
     const CTypeType* GetTypeType() const
     {
         return _TypeType;
