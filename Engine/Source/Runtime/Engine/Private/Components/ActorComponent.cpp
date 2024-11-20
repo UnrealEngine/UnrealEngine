@@ -26,6 +26,8 @@
 #include "HAL/LowLevelMemStats.h"
 #include "Logging/MessageLog.h"
 #include "Misc/MapErrors.h"
+#include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/UObjectToken.h"
 #include "Net/Core/PushModel/PushModel.h"
 #include "Net/UnrealNetwork.h"
@@ -647,7 +649,7 @@ void UActorComponent::PostLoad()
 		{
 			if (UCSModifiedProperties_DEPRECATED.Num())
 			{
-				FTransactionallySafeRWScopeLock Lock(AllUCSModifiedPropertiesLock, SLT_Write);
+				UE::TRWScopeLock Lock(AllUCSModifiedPropertiesLock, SLT_Write);
 				AllUCSModifiedProperties.Add(this, MoveTemp(UCSModifiedProperties_DEPRECATED));
 			}
 		}
@@ -2877,7 +2879,7 @@ void UActorComponent::DetermineUCSModifiedProperties()
 			}
 		}
 
-		FTransactionallySafeRWScopeLock Lock(AllUCSModifiedPropertiesLock, SLT_Write);
+		UE::TRWScopeLock Lock(AllUCSModifiedPropertiesLock, SLT_Write);
 		if (UCSModifiedProperties.Num() > 0)
 		{
 			AllUCSModifiedProperties.Add(this, MoveTemp(UCSModifiedProperties));
@@ -2891,7 +2893,7 @@ void UActorComponent::DetermineUCSModifiedProperties()
 
 void UActorComponent::GetUCSModifiedProperties(TSet<const FProperty*>& ModifiedProperties) const
 {
-	FTransactionallySafeRWScopeLock Lock(AllUCSModifiedPropertiesLock, SLT_ReadOnly);
+	UE::TRWScopeLock Lock(AllUCSModifiedPropertiesLock, SLT_ReadOnly);
 	if (TArray<FSimpleMemberReference>* UCSModifiedProperties = AllUCSModifiedProperties.Find(this))
 	{
 		for (const FSimpleMemberReference& MemberReference : *UCSModifiedProperties)
@@ -2903,7 +2905,7 @@ void UActorComponent::GetUCSModifiedProperties(TSet<const FProperty*>& ModifiedP
 
 void UActorComponent::RemoveUCSModifiedProperties(const TArray<FProperty*>& Properties)
 {
-	FTransactionallySafeRWScopeLock Lock(AllUCSModifiedPropertiesLock, SLT_Write);
+	UE::TRWScopeLock Lock(AllUCSModifiedPropertiesLock, SLT_Write);
 	if (TArray<FSimpleMemberReference>* UCSModifiedProperties = AllUCSModifiedProperties.Find(this))
 	{
 		for (FProperty* Property : Properties)
@@ -2917,7 +2919,7 @@ void UActorComponent::RemoveUCSModifiedProperties(const TArray<FProperty*>& Prop
 
 void UActorComponent::ClearUCSModifiedProperties()
 {
-	FTransactionallySafeRWScopeLock Lock(AllUCSModifiedPropertiesLock, SLT_Write);
+	UE::TRWScopeLock Lock(AllUCSModifiedPropertiesLock, SLT_Write);
 	AllUCSModifiedProperties.Remove(this);
 }
 
@@ -2925,7 +2927,7 @@ void UActorComponent::AddReferencedObjects(UObject* InThis, FReferenceCollector&
 {
 	Super::AddReferencedObjects(InThis, Collector);
 
-	FTransactionallySafeRWScopeLock Lock(AllUCSModifiedPropertiesLock, SLT_ReadOnly);
+	UE::TRWScopeLock Lock(AllUCSModifiedPropertiesLock, SLT_ReadOnly);
 	if (TArray<FSimpleMemberReference>* UCSModifiedProperties = AllUCSModifiedProperties.Find(CastChecked<UActorComponent>(InThis)))
 	{
 		for (FSimpleMemberReference& MemberReference : *UCSModifiedProperties)
@@ -2988,7 +2990,7 @@ void UActorComponent::Serialize(FArchive& Ar)
 			TArray<FSimpleMemberReference> UCSModifiedProperties;
 			Ar << UCSModifiedProperties;
 
-			FTransactionallySafeRWScopeLock Lock(AllUCSModifiedPropertiesLock, SLT_Write);
+			UE::TRWScopeLock Lock(AllUCSModifiedPropertiesLock, SLT_Write);
 			if (UCSModifiedProperties.Num() > 0)
 			{
 				AllUCSModifiedProperties.Add(this, MoveTemp(UCSModifiedProperties));
@@ -3000,7 +3002,7 @@ void UActorComponent::Serialize(FArchive& Ar)
 		}
 		else
 		{
-			FTransactionallySafeRWScopeLock Lock(AllUCSModifiedPropertiesLock, SLT_ReadOnly);
+			UE::TRWScopeLock Lock(AllUCSModifiedPropertiesLock, SLT_ReadOnly);
 			if (TArray<FSimpleMemberReference>* UCSModifiedProperties = AllUCSModifiedProperties.Find(this))
 			{
 				Ar << *UCSModifiedProperties;

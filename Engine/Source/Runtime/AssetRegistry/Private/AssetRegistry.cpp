@@ -33,7 +33,7 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TrackedActivity.h"
-#include "Misc/TransactionallySafeRWScopeLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "AssetRegistry/PackageReader.h"
 #include "ProfilingDebugging/MiscTrace.h"
 #include "Serialization/ArrayReader.h"
@@ -286,7 +286,7 @@ public:
 	}
 
 	UE::AssetRegistry::Private::FRWLockWithPriority& Lock;
-	TOptional<FTransactionallySafeRWScopeLock> GuardWrapper;
+	TOptional<UE::TRWScopeLock<FTransactionallySafeRWLock>> GuardWrapper;
 	UE::AssetRegistry::Private::ELockPriority Priority;
 	FRWScopeLockType LockType;
 };

@@ -8,7 +8,8 @@
 #include "RenderUtils.h"
 #include "Engine/EngineBaseTypes.h"
 #include "HAL/IConsoleManager.h"
-#include "Misc/TransactionallySafeRWScopeLock.h"
+#include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "SystemSettings.h"
 
 static bool IsValidNameChar(TCHAR c)
@@ -974,7 +975,7 @@ FEngineShowFlags::ECustomShowFlag FEngineShowFlags::RegisterCustomShowFlag(const
 			}
 		}
 
-		FTransactionallySafeRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_Write);
+		UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_Write);
 		ReturnIndex = (FEngineShowFlags::ECustomShowFlag)CustomShowFlagsInternal::GetRegisteredCustomShowFlags().AddDefaulted(1);
 		CustomShowFlagsInternal::GetDefaultState().Add(1);
 		CustomShowFlagsInternal::GetNameToIndex().Add(Name, ReturnIndex);
@@ -1021,7 +1022,7 @@ FSimpleMulticastDelegate FEngineShowFlags::OnCustomShowFlagRegistered;
 // Private custom show flags functions
 FEngineShowFlags::ECustomShowFlag FEngineShowFlags::FindCustomShowFlagByName(const FString& Name)
 {
-	FTransactionallySafeRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
+	UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
 
 	if (FEngineShowFlags::ECustomShowFlag* Existing = CustomShowFlagsInternal::GetNameToIndex().Find(Name))
 	{
@@ -1032,13 +1033,13 @@ FEngineShowFlags::ECustomShowFlag FEngineShowFlags::FindCustomShowFlagByName(con
 
 bool FEngineShowFlags::IsRegisteredCustomShowFlag(ECustomShowFlag Index)
 {
-	FTransactionallySafeRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
+	UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
 	return CustomShowFlagsInternal::GetRegisteredCustomShowFlags().IsValidIndex((uint32)Index);
 }
 
 FString FEngineShowFlags::GetCustomShowFlagName(ECustomShowFlag Index)
 {
-	FTransactionallySafeRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
+	UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
 	if (CustomShowFlagsInternal::GetRegisteredCustomShowFlags().IsValidIndex((uint32)Index))
 	{
 		return  CustomShowFlagsInternal::GetRegisteredCustomShowFlags()[(uint32)Index].Name;
@@ -1048,7 +1049,7 @@ FString FEngineShowFlags::GetCustomShowFlagName(ECustomShowFlag Index)
 
 FText FEngineShowFlags::GetCustomShowFlagDisplayName(ECustomShowFlag Index)
 {
-	FTransactionallySafeRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
+	UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
 	if (CustomShowFlagsInternal::GetRegisteredCustomShowFlags().IsValidIndex((uint32)Index))
 	{
 		return CustomShowFlagsInternal::GetRegisteredCustomShowFlags()[(uint32)Index].DisplayName;
@@ -1058,7 +1059,7 @@ FText FEngineShowFlags::GetCustomShowFlagDisplayName(ECustomShowFlag Index)
 
 EShowFlagGroup FEngineShowFlags::GetCustomShowFlagGroup(ECustomShowFlag Index)
 {
-	FTransactionallySafeRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
+	UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
 	if (CustomShowFlagsInternal::GetRegisteredCustomShowFlags().IsValidIndex((uint32)Index))
 	{
 		return CustomShowFlagsInternal::GetRegisteredCustomShowFlags()[(uint32)Index].Group;
@@ -1068,7 +1069,7 @@ EShowFlagGroup FEngineShowFlags::GetCustomShowFlagGroup(ECustomShowFlag Index)
 
 void FEngineShowFlags::InitCustomShowFlags(EShowFlagInitMode InitMode)
 {
-	FTransactionallySafeRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
+	UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
 	if (InitMode == ESFIM_All0)
 	{
 		CustomShowFlags.Init(false, CustomShowFlagsInternal::GetDefaultState().Num());
@@ -1081,7 +1082,7 @@ void FEngineShowFlags::InitCustomShowFlags(EShowFlagInitMode InitMode)
 
 void FEngineShowFlags::UpdateNewCustomShowFlags()
 {
-	FTransactionallySafeRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
+	UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
 	for (int32 i = CustomShowFlags.Num(); i < CustomShowFlagsInternal::GetDefaultState().Num(); ++i)
 	{
 		CustomShowFlags.Add(CustomShowFlagsInternal::GetDefaultState()[i]);
@@ -1090,7 +1091,7 @@ void FEngineShowFlags::UpdateNewCustomShowFlags()
 
 bool FEngineShowFlags::FindCustomShowFlagDisplayName(const FString& Name, FText& OutText)
 {
-	FTransactionallySafeRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
+	UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
 	if (FEngineShowFlags::ECustomShowFlag* Existing = CustomShowFlagsInternal::GetNameToIndex().Find(Name))
 	{
 		OutText = CustomShowFlagsInternal::GetRegisteredCustomShowFlags()[(int32)*Existing].DisplayName;
@@ -1101,7 +1102,7 @@ bool FEngineShowFlags::FindCustomShowFlagDisplayName(const FString& Name, FText&
 
 void FEngineShowFlags::EngineOverrideCustomShowFlagsFromCVars()
 {
-	FTransactionallySafeRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
+	UE::TRWScopeLock Lock(CustomShowFlagsInternal::GetLock(), SLT_ReadOnly);
 	for (int32 i = 0; i < CustomShowFlagsInternal::GetRegisteredCustomShowFlags().Num(); ++i)
 	{
 		int32 Val = CustomShowFlagsInternal::GetRegisteredCustomShowFlags()[i].CVar->GetInt();

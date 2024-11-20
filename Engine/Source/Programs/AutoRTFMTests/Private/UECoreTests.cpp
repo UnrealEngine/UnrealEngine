@@ -19,6 +19,7 @@
 #include "UObject/UObjectGlobals.h"
 #include "MyAutoRTFMTestObject.h"
 #include "Containers/Queue.h"
+#include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWScopeLock.h"
 #include "Misc/TransactionallySafeMutex.h"
 #include "Misc/ConfigCacheIni.h"
@@ -1152,7 +1153,7 @@ TEST_CASE("UECore.TransactionallySafeRWScopeLock")
 
 		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
-				FTransactionallySafeRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_ReadOnly);
+				UE::TRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_ReadOnly);
 				AutoRTFM::AbortTransaction();
 			});
 
@@ -1160,7 +1161,7 @@ TEST_CASE("UECore.TransactionallySafeRWScopeLock")
 
 		Result = AutoRTFM::Transact([&]
 			{
-				FTransactionallySafeRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_ReadOnly);
+				UE::TRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_ReadOnly);
 			});
 
 		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
@@ -1171,7 +1172,7 @@ TEST_CASE("UECore.TransactionallySafeRWScopeLock")
 		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
 				FTransactionallySafeRWLock RWLock;
-				FTransactionallySafeRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_ReadOnly);
+				UE::TRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_ReadOnly);
 				AutoRTFM::AbortTransaction();
 			});
 
@@ -1180,7 +1181,7 @@ TEST_CASE("UECore.TransactionallySafeRWScopeLock")
 		Result = AutoRTFM::Transact([&]
 			{
 				FTransactionallySafeRWLock RWLock;
-				FTransactionallySafeRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_ReadOnly);
+				UE::TRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_ReadOnly);
 			});
 
 		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
@@ -1196,7 +1197,7 @@ TEST_CASE("UECore.TransactionallySafeRWScopeLock")
 
 				InnerResult = AutoRTFM::Transact([&]
 					{
-						FTransactionallySafeRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_ReadOnly);
+						UE::TRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_ReadOnly);
 						AutoRTFM::CascadingAbortTransaction();
 					});
 			});
@@ -1209,7 +1210,7 @@ TEST_CASE("UECore.TransactionallySafeRWScopeLock")
 
 				InnerResult = AutoRTFM::Transact([&]
 					{
-						FTransactionallySafeRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_ReadOnly);
+						UE::TRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_ReadOnly);
 						AutoRTFM::AbortTransaction();
 					});
 			});
@@ -1223,7 +1224,7 @@ TEST_CASE("UECore.TransactionallySafeRWScopeLock")
 
 				InnerResult = AutoRTFM::Transact([&]
 					{
-						FTransactionallySafeRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_ReadOnly);
+						UE::TRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_ReadOnly);
 					});
 
 				AutoRTFM::AbortTransaction();
@@ -1237,7 +1238,7 @@ TEST_CASE("UECore.TransactionallySafeRWScopeLock")
 
 				InnerResult = AutoRTFM::Transact([&]
 					{
-						FTransactionallySafeRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_ReadOnly);
+						UE::TRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_ReadOnly);
 					});
 			});
 
@@ -1251,7 +1252,7 @@ TEST_CASE("UECore.TransactionallySafeRWScopeLock")
 
 		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
-				FTransactionallySafeRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_Write);
+				UE::TRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_Write);
 				AutoRTFM::AbortTransaction();
 			});
 
@@ -1259,7 +1260,7 @@ TEST_CASE("UECore.TransactionallySafeRWScopeLock")
 
 		Result = AutoRTFM::Transact([&]
 			{
-				FTransactionallySafeRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_Write);
+				UE::TRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_Write);
 			});
 
 		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
@@ -1270,7 +1271,7 @@ TEST_CASE("UECore.TransactionallySafeRWScopeLock")
 		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
 			{
 				FTransactionallySafeRWLock RWLock;
-				FTransactionallySafeRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_Write);
+				UE::TRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_Write);
 				AutoRTFM::AbortTransaction();
 			});
 
@@ -1279,7 +1280,7 @@ TEST_CASE("UECore.TransactionallySafeRWScopeLock")
 		Result = AutoRTFM::Transact([&]
 			{
 				FTransactionallySafeRWLock RWLock;
-				FTransactionallySafeRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_Write);
+				UE::TRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_Write);
 			});
 
 		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
@@ -1295,7 +1296,7 @@ TEST_CASE("UECore.TransactionallySafeRWScopeLock")
 
 				InnerResult = AutoRTFM::Transact([&]
 					{
-						FTransactionallySafeRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_Write);
+						UE::TRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_Write);
 						AutoRTFM::CascadingAbortTransaction();
 					});
 			});
@@ -1308,7 +1309,7 @@ TEST_CASE("UECore.TransactionallySafeRWScopeLock")
 
 				InnerResult = AutoRTFM::Transact([&]
 					{
-						FTransactionallySafeRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_Write);
+						UE::TRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_Write);
 						AutoRTFM::AbortTransaction();
 					});
 			});
@@ -1322,7 +1323,7 @@ TEST_CASE("UECore.TransactionallySafeRWScopeLock")
 
 				InnerResult = AutoRTFM::Transact([&]
 					{
-						FTransactionallySafeRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_Write);
+						UE::TRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_Write);
 					});
 
 				AutoRTFM::AbortTransaction();
@@ -1336,7 +1337,7 @@ TEST_CASE("UECore.TransactionallySafeRWScopeLock")
 
 				InnerResult = AutoRTFM::Transact([&]
 					{
-						FTransactionallySafeRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_Write);
+						UE::TRWScopeLock Lock(RWLock, FRWScopeLockType::SLT_Write);
 					});
 			});
 

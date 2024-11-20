@@ -46,38 +46,3 @@ private:
 
 	FTransactionallySafeRWLock& Lock;
 };
-
-// A transactionally safe read-write scope lock - that uses a transactionally safe read-write lock to back it.
-struct FTransactionallySafeRWScopeLock final
-{
-	UE_NODISCARD_CTOR explicit FTransactionallySafeRWScopeLock(FTransactionallySafeRWLock& InLockObject, FRWScopeLockType InLockType)
-		: LockObject(InLockObject), LockType(InLockType)
-	{
-		if (LockType != SLT_ReadOnly)
-		{
-			LockObject.WriteLock();
-		}
-		else
-		{
-			LockObject.ReadLock();
-		}
-	}
-
-	~FTransactionallySafeRWScopeLock()
-	{
-		if (LockType == SLT_ReadOnly)
-		{
-			LockObject.ReadUnlock();
-		}
-		else
-		{
-			LockObject.WriteUnlock();
-		}
-	}
-
-private:
-	UE_NONCOPYABLE(FTransactionallySafeRWScopeLock);
-
-	FTransactionallySafeRWLock& LockObject;
-	FRWScopeLockType LockType;
-};
