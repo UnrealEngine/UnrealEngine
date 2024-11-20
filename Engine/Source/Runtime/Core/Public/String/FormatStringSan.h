@@ -501,7 +501,7 @@ namespace UE::Core::Private
 		{
 			const CharType* FormatString;
 
-#if defined(__cpp_consteval)
+#if UE_VALIDATE_FORMAT_STRINGS && defined(__cpp_consteval)
 			template <int32 N>
 			consteval TCheckedFormatStringPrivate(const CharType (&Fmt)[N]) : FormatString{Fmt}
 			{
@@ -542,6 +542,7 @@ namespace UE::Core::Private
 			template <int32 N>
 			TCheckedFormatStringPrivate(const CharType(&Fmt)[N]) : FormatString{Fmt}
 			{
+				static_assert((TIsValidVariadicFunctionArg<ArgTypes>::Value && ...), "Invalid argument(s) passed to Printf");
 			}
 
 #endif // defined(__cpp_consteval)

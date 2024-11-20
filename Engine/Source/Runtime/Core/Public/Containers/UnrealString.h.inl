@@ -1562,9 +1562,6 @@ public:
 	/** Removes spaces from the string.  I.E. "Spaces Are Cool" --> "SpacesAreCool". */
 	CORE_API void RemoveSpacesInline();
 
-
-#if UE_VALIDATE_FORMAT_STRINGS
-
 	/**
 	 * Constructs a string similarly to how classic sprintf works.
 	 *
@@ -1589,29 +1586,6 @@ public:
 		AppendfImpl(*this, (const ElementType*)Fmt.FormatString, Args...);
 		return *this;
 	}
-
-#else
-
-	template <typename FmtType, typename... Types>
-	[[nodiscard]] static UE_STRING_CLASS Printf(const FmtType& Fmt, Types... Args)
-	{
-		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithPrintfFmt>::Value, "Formatting string must be a literal " PREPROCESSOR_TO_STRING(UE_STRING_PRINTF_FMT_CHARTYPE) " array.");
-		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to Printf");
-
-		return PrintfImpl((const ElementType*)Fmt, Args...);
-	}
-
-	template <typename FmtType, typename... Types>
-	UE_STRING_CLASS& Appendf(const FmtType& Fmt, Types... Args)
-	{
-		static_assert(TIsArrayOrRefOfTypeByPredicate<FmtType, TIsCharEncodingCompatibleWithPrintfFmt>::Value, "Formatting string must be a literal " PREPROCESSOR_TO_STRING(UE_STRING_PRINTF_FMT_CHARTYPE) " array.");
-		static_assert((TIsValidVariadicFunctionArg<Types>::Value && ...), "Invalid argument(s) passed to Appendf");
-
-		AppendfImpl(*this, (const ElementType*)Fmt, Args...);
-		return *this;
-	}
-
-#endif // UE_VALIDATE_FORMAT_STRINGS
 
 private:
 	static CORE_API UE_STRING_CLASS VARARGS PrintfImpl(const ElementType* Fmt, ...);
