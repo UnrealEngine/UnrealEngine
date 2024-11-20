@@ -180,24 +180,40 @@ bool SCurveEditorViewContainer::IsScrubTimeKeyEvent(const FKeyEvent& InKeyEvent)
 
 FReply SCurveEditorViewContainer::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (InKeyEvent.GetKey() == EKeys::Escape && DragOperation.IsSet())
+	FReply ToolReply = FReply::Unhandled();
+	if (CurveEditor->GetCurrentTool())
+	{
+		ToolReply = CurveEditor->GetCurrentTool()->OnKeyDown(AsShared(), MyGeometry, InKeyEvent);
+	}
+
+	if (!ToolReply.IsEventHandled() &&
+		InKeyEvent.GetKey() == EKeys::Escape && DragOperation.IsSet())
 	{
 		DragOperation->DragImpl->CancelDrag();
 		DragOperation.Reset();
 		return FReply::Handled();
 	}
 
-	if (IsScrubTimeKeyEvent(InKeyEvent))
+	if (!ToolReply.IsEventHandled() && 
+		IsScrubTimeKeyEvent(InKeyEvent))
 	{
 		bIsScrubbingTime = true;
 		return FReply::Handled();
 	}
-	return FReply::Unhandled();
+
+	return ToolReply;
 }
 
 FReply SCurveEditorViewContainer::OnKeyUp(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
-	if (IsScrubTimeKeyEvent(InKeyEvent) && bIsScrubbingTime )
+	FReply ToolReply = FReply::Unhandled();
+	if (CurveEditor->GetCurrentTool())
+	{
+		ToolReply = CurveEditor->GetCurrentTool()->OnKeyUp(AsShared(), MyGeometry, InKeyEvent);
+	}
+
+	if (!ToolReply.IsEventHandled() && 
+		IsScrubTimeKeyEvent(InKeyEvent) && bIsScrubbingTime )
 	{
 		bIsScrubbingTime = false;
 		if (DragOperation.IsSet())
@@ -208,7 +224,7 @@ FReply SCurveEditorViewContainer::OnKeyUp(const FGeometry& MyGeometry, const FKe
 		}
 	}
 	
-	return FReply::Unhandled();
+	return ToolReply;
 }
 
 FReply SCurveEditorViewContainer::OnPreviewMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)

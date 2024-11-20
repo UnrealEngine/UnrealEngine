@@ -3,6 +3,7 @@
 #include "CurveEditorRetimeTool.h"
 #include "CurveEditorToolCommands.h"
 #include "CurveEditor.h"
+#include "CurveEditorCommands.h"
 #include "Framework/Commands/UICommandList.h"
 #include "ICurveEditorBounds.h"
 #include "Rendering/DrawElementPayloads.h"
@@ -57,6 +58,20 @@ FCurveEditorRetimeTool::~FCurveEditorRetimeTool()
 		RetimeData->RemoveFromRoot();
 	}
 	RetimeData = nullptr;
+}
+
+FReply FCurveEditorRetimeTool::OnKeyDown(TSharedRef<SWidget> OwningWidget, const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	bScrubbing = IsScrubTimeKeyEvent(InKeyEvent);
+
+	return FReply::Unhandled();
+}
+
+FReply FCurveEditorRetimeTool::OnKeyUp(TSharedRef<SWidget> OwningWidget, const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	bScrubbing = false;
+
+	return FReply::Unhandled();
 }
 
 FReply FCurveEditorRetimeTool::OnMouseButtonDown(TSharedRef<SWidget> OwningWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
@@ -132,8 +147,12 @@ FReply FCurveEditorRetimeTool::OnMouseButtonDown(TSharedRef<SWidget> OwningWidge
 			DelayedDrag = FDelayedDrag(MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()), MouseEvent.GetEffectingButton());
 		}
 
-		// We always handle the left mouse button so clicks don't bubble through to selection
-		return FReply::Handled().PreventThrottling();
+		// Let scrubbing bubble through to the parent widget
+		if (!bScrubbing)
+		{
+			// Handle the left mouse button so clicks don't bubble through to selection.
+			return FReply::Handled().PreventThrottling();
+		}
 	}
 
 	// Right Clicks need to go through so that panning the graph works
@@ -605,6 +624,7 @@ void FCurveEditorRetimeTool::OnDrag(const FVector2D& InStartPosition, const FVec
 void FCurveEditorRetimeTool::OnDragEnd()
 {
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();
+
 	// For each curve we're affecting.
 	for (FPreDragChannelData& ChannelData : PreDragCurveData->CurveChannels)
 	{
@@ -636,6 +656,23 @@ void FCurveEditorRetimeTool::StopDragIfPossible()
 
 		DelayedDrag.Reset();
 	}
+}
+
+bool FCurveEditorRetimeTool::IsScrubTimeKeyEvent(const FKeyEvent& InKeyEvent) const
+{
+	const FCurveEditorCommands& Commands = FCurveEditorCommands::Get();
+	// Need to iterate through primary and secondary to make sure they are all pressed.
+	for (uint32 i = 0; i < static_cast<uint8>(EMultipleKeyBindingIndex::NumChords); ++i)
+	{
+		EMultipleKeyBindingIndex ChordIndex = static_cast<EMultipleKeyBindingIndex>(i);
+		const FInputChord& Chord = *Commands.ScrubTime->GetActiveChord(ChordIndex);
+		const bool bIsMovingTimeSlider = Chord.IsValidChord() && InKeyEvent.GetKey() == Chord.Key;
+		if (bIsMovingTimeSlider)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE // "CurveEditorToolCommands"
