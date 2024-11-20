@@ -20,13 +20,20 @@ enum class EDelayedRegisterRunPhase : uint8
 	DeviceProfileManagerReady,
 	EndOfEngineInit,
 
+	NumRunOncePhases, // Phases before this are run once
+
+	LiveCodingReload,
+
 	NumPhases,
 };
 
 struct FDelayedAutoRegisterHelper
 {
 
-	CORE_API FDelayedAutoRegisterHelper(EDelayedRegisterRunPhase RunPhase, TFunction<void()> RegistrationFunction);
+	CORE_API FDelayedAutoRegisterHelper(EDelayedRegisterRunPhase RunPhase, TFunction<void()> RegistrationFunction, const bool bRerunOnLiveCodingReload = false);
+
+	/** Overload that provides the phase being registered at the time the function is called.  */
+	CORE_API FDelayedAutoRegisterHelper(EDelayedRegisterRunPhase RunPhase, TFunction<void(const EDelayedRegisterRunPhase)> RegistrationFunction, const bool bRerunOnLiveCodingReload = false);
 
 	static CORE_API void RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase RunPhase);
 };

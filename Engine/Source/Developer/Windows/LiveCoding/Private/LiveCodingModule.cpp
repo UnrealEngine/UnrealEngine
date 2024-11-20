@@ -917,6 +917,8 @@ void FLiveCodingModule::AttemptSyncLivePatching()
 			NewObjects.Empty();
 #endif
 
+			FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase::LiveCodingReload);
+
 			OnPatchCompleteDelegate.Broadcast();
 			GHasLoadedPatch = false;
 
