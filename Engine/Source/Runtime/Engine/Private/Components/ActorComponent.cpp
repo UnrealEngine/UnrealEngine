@@ -2373,9 +2373,8 @@ void UActorComponent::DoDeferredRenderUpdates_Concurrent()
 
 void UActorComponent::MarkRenderStateDirty()
 {
-	bool bCreateOrUpdateRenderState = bRenderStateCreated || ShouldCreateRenderState();
 	// If registered and has a render state to mark as dirty
-	if(IsRegistered() && bCreateOrUpdateRenderState && (!bRenderStateDirty || !GetWorld()))
+	if(IsRegistered() && bRenderStateCreated && (!bRenderStateDirty || !GetWorld()))
 	{
 		// Flag as dirty
 		bRenderStateDirty = true;
@@ -3039,6 +3038,10 @@ void UActorComponent::Serialize(FArchive& Ar)
 
 void UActorComponent::PostApplyToComponent()
 {
+	if (IsRegistered())
+	{
+		ReregisterComponent();
+	}
 }
 
 AActor* UActorComponent::GetActorOwnerNoninline() const

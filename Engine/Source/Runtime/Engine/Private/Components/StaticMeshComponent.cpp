@@ -2363,7 +2363,17 @@ bool UStaticMeshComponent::SetStaticMesh(UStaticMesh* NewMesh)
 #endif // UE_WITH_PSO_PRECACHING
 
 	// Need to send this to render thread at some point
-	MarkRenderStateDirty();
+	if (IsRenderStateCreated())
+	{
+		MarkRenderStateDirty();
+	}
+	// If we didn't have a valid StaticMesh assigned before
+	// our render state might not have been created so
+	// do it now.
+	else if (ShouldCreateRenderState())
+	{
+		RecreateRenderState_Concurrent();
+	}
 
 	// Update physics representation right away
 	RecreatePhysicsState();

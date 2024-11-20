@@ -158,6 +158,9 @@ public:
 	/** Determines if any instance data was actually saved. */
 	virtual bool ContainsData() const { return SavedProperties.Num() > 0; }
 
+	/** Applies this component instance data to the supplied component */
+	ENGINE_API virtual void ApplyToComponent(UActorComponent* Component, const ECacheApplyPhase CacheApplyPhase);
+
 	/** Replaces any references to old instances during Actor reinstancing */
 	virtual void FindAndReplaceInstances(const TMap<UObject*, UObject*>& OldToNewInstanceMap) { };
 
@@ -167,13 +170,7 @@ public:
 
 	const UObject* GetComponentTemplate() const { return SourceComponentTemplate; }
 
-	/** Applies this component instance data to the supplied component */
-	ENGINE_API virtual void DoApplyToComponent(UActorComponent* Component, const ECacheApplyPhase CacheApplyPhase);
-
 protected:
-
-	/** Applies this component instance data to the supplied component */
-	ENGINE_API virtual void ApplyToComponent(UActorComponent* Component, const ECacheApplyPhase CacheApplyPhase);
 
 	/** The template used to create the source component */
 	UPROPERTY()
