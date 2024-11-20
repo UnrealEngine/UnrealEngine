@@ -704,6 +704,12 @@ protected:
 	 */
 	virtual bool RegisterKeyMappingsToProfile(UEnhancedPlayerMappableKeyProfile& Profile, const UInputMappingContext* IMC);
 
+	UE_DEPRECATED(5.6, "Use DetermineHardwareDeviceForActionMapping which takes in a mapping context instead")
+	virtual FHardwareDeviceIdentifier DetermineHardwareDeviceForActionMapping(const FEnhancedActionKeyMapping& ActionMapping) const final
+	{
+		return DetermineHardwareDeviceForActionMapping(ActionMapping, nullptr);
+	}
+	
 	/**
 	 * Determines the hardware device that an action key mapping is associated with. By default, the hardware will be FHardwareDeviceIdentifier::Invalid.
 	 *
@@ -711,7 +717,7 @@ protected:
 	 * devices based on some metadata on the UPlayerMappableKeySettings of the action mapping, or infer a device based
 	 * on the type of FKey it is.
 	 */
-	virtual FHardwareDeviceIdentifier DetermineHardwareDeviceForActionMapping(const FEnhancedActionKeyMapping& ActionMapping) const;
+	virtual FHardwareDeviceIdentifier DetermineHardwareDeviceForActionMapping(const FEnhancedActionKeyMapping& ActionMapping, const UInputMappingContext* IMC = nullptr) const;
 	
 	/** 
 	* Provides a space for subclasses to add additional debug info if desired.
