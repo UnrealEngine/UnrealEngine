@@ -3,34 +3,30 @@
 #pragma once
 
 #include "Async/TaskGraphInterfaces.h"		// For ENamedThreads
-#include "Engine/EngineBaseTypes.h"			// For ETickGround
+#include "Engine/EngineBaseTypes.h"			// For ETickGroup
 #include "Tasks/TaskPrivate.h"				// For ETaskPriority/EExtendedTaskPriority
 
 /**
  * Options used to specify when a binder would like to receive a message when it is broadcast.
  *
  * If you would like your listener to receive its messages within a specific tick group on the game thread,
- * then you can use binding options with the Type set to "UseTickGroup", and specify the tick group you want. 
+ * create the options with a TickGroup and it will set UseTickGroup.
  * 
  * If you would like your listener to receive its messages within a specific named thread and/or pool of named threads 
- * then you can specify the binding options with a Type of "UseTaskId", and specify the named thread on the TaskId.
+ * create the options with a named thread (including advanced variants) and it will set UseNamedThreads.
  *
  * If you would like your listener to receive its messages from within a specifc set of UE::Tasks priority thread pools
- * then you can specify the binding options with a Type of "UseTaskPriorities", and then set the task priority and extended
- * priority. 
+ * create the options with a task priority and extended priority and it will set UseTaskPriorities.
  */
 struct ASYNCMESSAGESYSTEM_API FAsyncMessageBindingOptions final
 {
-	FAsyncMessageBindingOptions() = default;
-	
+	// Construct from different options, these will call the appropriate Set function
+
+	FAsyncMessageBindingOptions();
 	FAsyncMessageBindingOptions(const ETickingGroup DesiredTickGroup);
-	
-	FAsyncMessageBindingOptions(const ENamedThreads::Type NamedThread);
-	
-	FAsyncMessageBindingOptions(
-		const UE::Tasks::ETaskPriority TaskPriority,
-		const UE::Tasks::EExtendedTaskPriority ExtendedTaskPriority);	
-	
+	FAsyncMessageBindingOptions(const ENamedThreads::Type NamedThreads);
+	FAsyncMessageBindingOptions(const UE::Tasks::ETaskPriority InTaskPriority, const UE::Tasks::EExtendedTaskPriority InExtendedTaskPriority);
+
 	/**
 	 * Determines which type of configuration this listener follows
 	 */
@@ -38,26 +34,53 @@ struct ASYNCMESSAGESYSTEM_API FAsyncMessageBindingOptions final
 	{
 		/**
 		 * If set, then this binding will receive a message on the main game thread during the specific tick group.
-		 *
-		 * The "Group" field will be used to identify which tick group to use.
 		 */
 		UseTickGroup = 0,
 
 		/**
-		 * If set, then this binding will receive a message on this TaskId's thread at some point
-		 * The "TaskId" field will be used to determine which Named Thread to you would like to use.
+		 * If set, then this binding will receive a message on a thread matching these named thread options.
 		 */
-		UseTaskId = 1,
+		UseNamedThreads = 1,
 
 		/**
 		 * If set, then this binding will receive a message on a thread determined by the UE::Tasks::ETaskPriority
 		 * and UE::Tasks::EExtendedTaskPriority.
-		 * 
-		 * The TaskPriority and ExtendedTaskPriority fields will be used to determine the UE::Tasks to launch
-		 * which will process your bindings. 
 		 */
 		UseTaskPriorities = 2,
 	};
+
+	/** Determines which type of configuration this listener follows */
+	EBindingType GetType() const
+	{
+		return Type;
+	}
+
+
+	/** Set this binding to receive a message on the main game thread during the specific tick group */
+	void SetTickGroup(const ETickingGroup DesiredTickGroup);
+
+	/** If type is UseTickGroup, this binding will receive a message on the main game thread during the specific tick group */
+	ETickingGroup GetTickGroup() const;
+
+
+	/** Set this binding to receive a message on a set of named threads */
+	void SetNamedThreads(const ENamedThreads::Type NamedThreads);
+
+	/** If type is UseNamedThreads, this will be used to determine which set of named threads you would like to use */
+	ENamedThreads::Type GetNamedThreads() const;
+
+
+	/** Set this binding to receive a message on a thread with the matching task priority and extended priority */
+	void SetTaskPriorities(const UE::Tasks::ETaskPriority InTaskPriority, const UE::Tasks::EExtendedTaskPriority InExtendedTaskPriority = UE::Tasks::EExtendedTaskPriority::None);
+
+	/** If type is UseTaskPriorities, this will be used to determine the task priority you would like to use */
+	UE::Tasks::ETaskPriority GetTaskPriority() const;
+
+	/** If type is UseTaskPriorities, this will be used to determine the extended task priority you would like to use */
+	UE::Tasks::EExtendedTaskPriority GetExtendedTaskPriority() const;
+
+
+private:
 
 	/**
 	 * The type of binding options which should be used to determine where a listener would like
@@ -65,27 +88,46 @@ struct ASYNCMESSAGESYSTEM_API FAsyncMessageBindingOptions final
 	 */
 	EBindingType Type = EBindingType::UseTickGroup;
 
-	/**
-	 * Identifies the tick group which the binding object would like to receive a callback in
-	 */
-	ETickingGroup Group = ETickingGroup::TG_PostUpdateWork;
-	
-	/**
-	 * Identifies the thread ID in which the binding object would like to receive a callback on
-	 */
-	int32 TaskId = ENamedThreads::Type::GameThread;
+	union
+	{	
+		/**
+		 * Based on type, this identifies the thread identifier in which the binding object would like to receive a callback, or the tick group on game thread
+		 */
+		int32 ThreadOrGroup;
 
-	/**
-	 * Identifies the UE::Tasks task priority which this binding would like to receive a callback on
-	 */
-	UE::Tasks::ETaskPriority TaskPriority = UE::Tasks::ETaskPriority::Normal;
+		struct 
+		{
+			/**
+			 * Identifies the UE::Tasks task priority which this binding would like to receive a callback on
+			 */
+			UE::Tasks::ETaskPriority TaskPriority;
 
-	/**
-	* Identifies the UE::Tasks extended priority which this binding would like to receive a callback on
-	*/
-    UE::Tasks::EExtendedTaskPriority ExtendedTaskPriority = UE::Tasks::EExtendedTaskPriority::None;
+			/**
+			 * Identifies the UE::Tasks extended priority which this binding would like to receive a callback on
+			 */
+			UE::Tasks::EExtendedTaskPriority ExtendedTaskPriority;
+		};
+	};
 
-	bool operator==(const FAsyncMessageBindingOptions& Other) const;
-	bool operator!=(const FAsyncMessageBindingOptions& Other) const;
-	ASYNCMESSAGESYSTEM_API friend uint32 GetTypeHash(const FAsyncMessageBindingOptions& Opts);
+public:
+
+	bool operator==(const FAsyncMessageBindingOptions& Other) const
+	{
+		return
+			Type == Other.Type &&
+			ThreadOrGroup == Other.ThreadOrGroup;
+	}
+
+	bool operator!=(const FAsyncMessageBindingOptions& Other) const
+	{
+		return !(*this == Other);
+	}
+
+	friend inline uint32 GetTypeHash(const FAsyncMessageBindingOptions& Opts)
+	{
+		// Overflow is fine here, just need a semi-unique integer
+		return static_cast<uint32>(Opts.ThreadOrGroup) + static_cast<uint8>(Opts.Type);
+	}
 };
+
+static_assert(sizeof(FAsyncMessageBindingOptions) == sizeof(uint64));

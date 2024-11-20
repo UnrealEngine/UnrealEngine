@@ -2,6 +2,7 @@
 
 #include "AsyncMessageId.h"
 #include "GameplayTagContainer.h"
+#include "GameplayTagsManager.h"
 
 // A message with an empty gameplay tag is considered invalid
 const FAsyncMessageId FAsyncMessageId::Invalid = {};
@@ -36,23 +37,7 @@ FAsyncMessageId FAsyncMessageId::GetParentMessageId() const
 	return FAsyncMessageId(InternalMessageTag.RequestDirectParent());
 }
 
-bool FAsyncMessageId::operator==(const FAsyncMessageId& Other) const
-{
-	return InternalMessageTag == Other.InternalMessageTag;
-}
-
-bool FAsyncMessageId::operator!=(const FAsyncMessageId& Other) const
-{
-	return !(*this == Other);
-}
-
-uint32 GetTypeHash(const FAsyncMessageId& InMessageId)
-{
-	// Just use the internal FName for the hash type of 
-	return GetTypeHash(InMessageId.InternalMessageTag);
-}
-
-void FAsyncMessageId::WalkMessageHierarchy(const FAsyncMessageId StartingMessage, TFunction<void(const FAsyncMessageId MessageId)> ForEachMessageFunc)
+void FAsyncMessageId::WalkMessageHierarchy(const FAsyncMessageId StartingMessage, TFunctionRef<void(const FAsyncMessageId MessageId)> ForEachMessageFunc)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncMessageId::WalkMessageHierarchy);
 
@@ -61,14 +46,15 @@ void FAsyncMessageId::WalkMessageHierarchy(const FAsyncMessageId StartingMessage
 		return;
 	}
 	
-	FAsyncMessageId CurrentMessageId = StartingMessage;	
+	// Base tag first
+	ForEachMessageFunc(StartingMessage);
 
-	while (CurrentMessageId.IsValid())
-	{		
-		// "Visit" this message
-		ForEachMessageFunc(CurrentMessageId);
+	TArray<FGameplayTag> ParentTags;
+	UGameplayTagsManager::Get().ExtractParentTags(StartingMessage.InternalMessageTag, ParentTags);
 
-		// Next we will find the parent message
-		CurrentMessageId = CurrentMessageId.GetParentMessageId();
+	// This will be the first parent up to the root tag
+	for (const FGameplayTag& Parent : ParentTags)
+	{
+		ForEachMessageFunc(FAsyncMessageId(Parent));
 	}
 }

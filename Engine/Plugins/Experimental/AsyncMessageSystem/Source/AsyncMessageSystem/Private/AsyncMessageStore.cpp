@@ -2,7 +2,7 @@
 
 #include "AsyncMessageStore.h"
 
-uint32 FAsyncMessageStore::EnqueueMessage(FAsyncMessage&& MessageToQueue, TSet<FAsyncMessageBindingOptions>& BindingTypesAddedTo)
+uint32 FAsyncMessageStore::EnqueueMessage(FAsyncMessage&& MessageToQueue, OUT TArray<FAsyncMessageBindingOptions>& BindingTypesAddedTo)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncMessageStore::EnqueueMessage);
 	
@@ -25,7 +25,7 @@ uint32 FAsyncMessageStore::EnqueueMessage(FAsyncMessage&& MessageToQueue, TSet<F
 				Pair.Value.MessageQueue->Enqueue(MessageToQueue);
 				++NumQueuesAddedTo;
 			
-				BindingTypesAddedTo.Add(Pair.Key);
+				BindingTypesAddedTo.Emplace(Pair.Key);
 			}
 		}	
 	});

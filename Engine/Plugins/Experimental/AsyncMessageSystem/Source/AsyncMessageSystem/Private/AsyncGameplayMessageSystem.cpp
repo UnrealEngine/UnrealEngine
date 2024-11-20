@@ -84,7 +84,7 @@ void FAsyncGameplayMessageSystem::Shutdown_Impl()
 	DestroyTickFunctions();
 }
 
-void FAsyncGameplayMessageSystem::PostQueueMessage(const FAsyncMessageId MessageId, const TSet<FAsyncMessageBindingOptions>& OptionsBoundTo)
+void FAsyncGameplayMessageSystem::PostQueueMessage(const FAsyncMessageId MessageId, const TArray<FAsyncMessageBindingOptions>& OptionsBoundTo)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMessageSystem::PostQueueMessage);
 
@@ -92,7 +92,7 @@ void FAsyncGameplayMessageSystem::PostQueueMessage(const FAsyncMessageId Message
 	// async task to process their message queue. 
 	for (const FAsyncMessageBindingOptions& BindingOpts : OptionsBoundTo)
 	{
-		if (BindingOpts.Type == FAsyncMessageBindingOptions::EBindingType::UseTaskId || BindingOpts.Type == FAsyncMessageBindingOptions::EBindingType::UseTaskPriorities)
+		if (BindingOpts.GetType() == FAsyncMessageBindingOptions::EBindingType::UseNamedThreads || BindingOpts.GetType() == FAsyncMessageBindingOptions::EBindingType::UseTaskPriorities)
 		{
 			StartAsyncProcessForBinding(BindingOpts);
 		}
@@ -164,20 +164,20 @@ void FAsyncGameplayMessageSystem::StartAsyncProcessForBinding(const FAsyncMessag
 
 	// We only want to do this for task ID's and priorities. Tick groups are already being processed via our tick functions
 	check(
-		Options.Type == FAsyncMessageBindingOptions::EBindingType::UseTaskId ||
-		Options.Type == FAsyncMessageBindingOptions::EBindingType::UseTaskPriorities);
+		Options.GetType() == FAsyncMessageBindingOptions::EBindingType::UseNamedThreads ||
+		Options.GetType() == FAsyncMessageBindingOptions::EBindingType::UseTaskPriorities);
 
 	// Kick off a weak lambda to process the message queue for this task graph ID, ensuring
 	// that any listeners bound to these options will get the message called back when they expect
 	TWeakPtr<FAsyncGameplayMessageSystem> WeakThisPtr = StaticCastWeakPtr<FAsyncGameplayMessageSystem>(this->AsWeak());
 	
-	UE::Tasks::ETaskPriority TaskPri = Options.TaskPriority;
-	UE::Tasks::EExtendedTaskPriority ExtendedTaskPri = Options.ExtendedTaskPriority;
+	UE::Tasks::ETaskPriority TaskPri = Options.GetTaskPriority();
+	UE::Tasks::EExtendedTaskPriority ExtendedTaskPri = Options.GetExtendedTaskPriority();
 
 	// Translate from the old named thread model to the newer UE Tasks model if we need to
-	if (Options.Type == FAsyncMessageBindingOptions::EBindingType::UseTaskId)
+	if (Options.GetType() == FAsyncMessageBindingOptions::EBindingType::UseNamedThreads)
 	{
-		const ENamedThreads::Type ThreadToProcessOn = static_cast<ENamedThreads::Type>(Options.TaskId);
+		const ENamedThreads::Type ThreadToProcessOn = Options.GetNamedThreads();
 		UE::Tasks::Private::TranslatePriority(ThreadToProcessOn, OUT TaskPri, OUT ExtendedTaskPri);
 	}
 	
@@ -238,8 +238,7 @@ void FAsyncGameplayMessageSystem::ExecuteTick(
 
 	// Process the messages for this current tick group
 	FAsyncMessageBindingOptions Options = {};
-	Options.Type = FAsyncMessageBindingOptions::EBindingType::UseTickGroup;
-	Options.Group = CurrentTickGroup;
+	Options.SetTickGroup(CurrentTickGroup);
 	
 	ProcessMessageQueueForBinding(Options);
 		

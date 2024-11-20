@@ -14,7 +14,7 @@
  * This ID is what you use to bind to (listen for) messages which are being broadcast, as well as
  * actually queue the message for broadcasting.
  *
- * Internally this is simply a FGameplayTag, which is how this Message's parent hierarchy is determinted.  
+ * Internally this is simply a FGameplayTag, which is how this Message's parent hierarchy is determined.  
  */
 USTRUCT(BlueprintType)
 struct ASYNCMESSAGESYSTEM_API FAsyncMessageId final
@@ -64,10 +64,22 @@ public:
 	*/
 	[[nodiscard]] FAsyncMessageId GetParentMessageId() const;	
 
-	bool operator==(const FAsyncMessageId& Other) const;
-	bool operator!=(const FAsyncMessageId& Other) const;
-	ASYNCMESSAGESYSTEM_API friend uint32 GetTypeHash(const FAsyncMessageId& InMapping);
-	
+	bool operator==(const FAsyncMessageId& Other) const
+	{
+		return InternalMessageTag == Other.InternalMessageTag;
+	}
+
+	bool operator!=(const FAsyncMessageId& Other) const
+	{
+		return !(*this == Other);
+	}
+
+	friend inline uint32 GetTypeHash(const FAsyncMessageId& InMessageId)
+	{
+		// Just use the internal FName for the hash type
+		return GetTypeHash(InMessageId.InternalMessageTag);
+	}
+
 	/**
 	 * Represents an invalid message ID which cannot be bound to.
 	 */
@@ -79,7 +91,7 @@ public:
 	 *
 	 * This does include the given starting message!
 	 */
-	static void WalkMessageHierarchy(const FAsyncMessageId StartingMessage, TFunction<void(const FAsyncMessageId MessageId)> ForEachMessageFunc);
+	static void WalkMessageHierarchy(const FAsyncMessageId StartingMessage, TFunctionRef<void(const FAsyncMessageId MessageId)> ForEachMessageFunc);
 	
 protected:
 	

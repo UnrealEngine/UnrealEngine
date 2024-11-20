@@ -35,7 +35,7 @@ namespace UE::AsyncMessageSystem
 			bHasShutdown = true;
 		}
 
-		virtual void PostQueueMessage(const FAsyncMessageId MessageId, const TSet<FAsyncMessageBindingOptions>& OptionsBoundTo) override
+		virtual void PostQueueMessage(const FAsyncMessageId MessageId, const TArray<FAsyncMessageBindingOptions>& OptionsBoundTo) override
 		{
 			// Dont do anything by default here in this simple test message system
 		}
@@ -96,7 +96,7 @@ namespace UE::AsyncMessageSystem
 		{
 			for (const FAsyncMessageBindingOptions& Options : OptsToProcess)
 			{
-				ProcessMessageQueueForBinding(FAsyncMessageBindingOptions{});
+				ProcessMessageQueueForBinding(Options);
 			}			
 		}
 
@@ -140,7 +140,7 @@ namespace UE::AsyncMessageSystem
 			TestTrue(TEXT("Handle Is the same as the given index"), TestHandleIdx == Handle.GetId());
 		}
 
-		// Test GetId()
+		// Test ToString()
 		{
 			constexpr uint32 TestHandleIdx = 456;
 			FAsyncMessageHandle Handle = FAsyncMessageSystemBase::GenerateHandleAtIndex(TestHandleIdx, {InternalTestTag_Invalid});

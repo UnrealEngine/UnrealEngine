@@ -26,7 +26,7 @@ public:
 
 public:
 
-	uint32 EnqueueMessage(FAsyncMessage&& MessageToQueue, OUT TSet<FAsyncMessageBindingOptions>& BindingTypesAddedTo);
+	uint32 EnqueueMessage(FAsyncMessage&& MessageToQueue, OUT TArray<FAsyncMessageBindingOptions>& BindingTypesAddedTo);
 
 	[[nodiscard]] TOptional<FAsyncMessage> GetNextMessageForBindingOption(const FAsyncMessageBindingOptions& Binding);
 

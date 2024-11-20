@@ -24,7 +24,7 @@ private:
 	//~ Begin FAsyncMessageSystemBase interface
 	virtual void Startup_Impl() override;
 	virtual void Shutdown_Impl() override;
-	virtual void PostQueueMessage(const FAsyncMessageId MessageId, const TSet<FAsyncMessageBindingOptions>& OptionsBoundTo) override;
+	virtual void PostQueueMessage(const FAsyncMessageId MessageId, const TArray<FAsyncMessageBindingOptions>& OptionsBoundTo) override;
 	//~ End FAsyncMessageSystemBase interface
 
 	/**

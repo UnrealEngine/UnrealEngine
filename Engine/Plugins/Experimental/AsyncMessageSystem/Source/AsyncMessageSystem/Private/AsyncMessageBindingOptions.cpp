@@ -2,46 +2,62 @@
 
 #include "AsyncMessageBindingOptions.h"
 
-FAsyncMessageBindingOptions::FAsyncMessageBindingOptions(const ETickingGroup DesiredTickGroup)
-	: Type(EBindingType::UseTickGroup)
-	, Group(DesiredTickGroup)
-{ }
+FAsyncMessageBindingOptions::FAsyncMessageBindingOptions()
+{
+	// Default to after main ticks
+	SetTickGroup(TG_PostUpdateWork);
+}
 
-FAsyncMessageBindingOptions::FAsyncMessageBindingOptions(const ENamedThreads::Type NamedThread)
-	: Type(EBindingType::UseTaskId)
-	, TaskId(NamedThread)
-{ }
+FAsyncMessageBindingOptions::FAsyncMessageBindingOptions(const ETickingGroup DesiredTickGroup)
+{ 
+	SetTickGroup(DesiredTickGroup);
+}
+
+FAsyncMessageBindingOptions::FAsyncMessageBindingOptions(const ENamedThreads::Type NamedThreads)
+{
+	SetNamedThreads(NamedThreads);
+}
 
 FAsyncMessageBindingOptions::FAsyncMessageBindingOptions(const UE::Tasks::ETaskPriority InTaskPriority, const UE::Tasks::EExtendedTaskPriority InExtendedTaskPriority)
-	: Type(EBindingType::UseTaskPriorities)
-	, TaskPriority(InTaskPriority)
-	, ExtendedTaskPriority(InExtendedTaskPriority)
-{ }
-
-bool FAsyncMessageBindingOptions::operator==(const FAsyncMessageBindingOptions& Other) const
 {
-	return
-		Type == Other.Type &&
-		Group == Other.Group &&
-		TaskId == Other.TaskId &&
-		TaskPriority == Other.TaskPriority && 
-		ExtendedTaskPriority == Other.ExtendedTaskPriority;
+	SetTaskPriorities(InTaskPriority, InExtendedTaskPriority);
 }
 
-bool FAsyncMessageBindingOptions::operator!=(const FAsyncMessageBindingOptions& Other) const
+void FAsyncMessageBindingOptions::SetTickGroup(const ETickingGroup DesiredTickGroup)
 {
-	return !(*this == Other);
+	Type = EBindingType::UseTickGroup;
+	ThreadOrGroup = static_cast<int32>(DesiredTickGroup);
 }
 
-uint32 GetTypeHash(const FAsyncMessageBindingOptions& Opts)
+ETickingGroup FAsyncMessageBindingOptions::GetTickGroup() const
 {
-	uint32 Hash = 0;
+	return (Type == EBindingType::UseTickGroup) ? static_cast<ETickingGroup>(ThreadOrGroup) : ETickingGroup::TG_MAX;
+}
 
-	Hash = HashCombine(Hash, GetTypeHash(static_cast<uint8>(Opts.Type)));
-	Hash = HashCombine(Hash, GetTypeHash(static_cast<int32>(Opts.Group)));
-	Hash = HashCombine(Hash, GetTypeHash(Opts.TaskId));
-	Hash = HashCombine(Hash, GetTypeHash(static_cast<int8>(Opts.TaskPriority)));
-	Hash = HashCombine(Hash, GetTypeHash(static_cast<int32>(Opts.ExtendedTaskPriority)));
-	
-	return Hash;
+void FAsyncMessageBindingOptions::SetNamedThreads(const ENamedThreads::Type NamedThreads)
+{
+	Type = EBindingType::UseNamedThreads;
+	ThreadOrGroup = static_cast<int32>(NamedThreads);
+}
+
+ENamedThreads::Type FAsyncMessageBindingOptions::GetNamedThreads() const
+{
+	return (Type == EBindingType::UseNamedThreads) ? static_cast<ENamedThreads::Type>(ThreadOrGroup) : ENamedThreads::UnusedAnchor;
+}
+
+void FAsyncMessageBindingOptions::SetTaskPriorities(const UE::Tasks::ETaskPriority InTaskPriority, const UE::Tasks::EExtendedTaskPriority InExtendedTaskPriority)
+{
+	Type = EBindingType::UseTaskPriorities;
+	TaskPriority = InTaskPriority;
+	ExtendedTaskPriority = InExtendedTaskPriority;
+}
+
+UE::Tasks::ETaskPriority FAsyncMessageBindingOptions::GetTaskPriority() const
+{
+	return (Type == EBindingType::UseTaskPriorities) ? TaskPriority : UE::Tasks::ETaskPriority::Default;
+}
+
+UE::Tasks::EExtendedTaskPriority FAsyncMessageBindingOptions::GetExtendedTaskPriority() const
+{
+	return (Type == EBindingType::UseTaskPriorities) ? ExtendedTaskPriority : UE::Tasks::EExtendedTaskPriority::None;
 }

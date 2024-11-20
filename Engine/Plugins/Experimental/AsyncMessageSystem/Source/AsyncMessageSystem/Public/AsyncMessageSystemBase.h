@@ -185,7 +185,7 @@ protected:
 	 * @param MessageId			The message which was queued
 	 * @param OptionsBoundTo	All of the binding options that this message was queued for.
 	 */
-	virtual void PostQueueMessage(const FAsyncMessageId MessageId, const TSet<FAsyncMessageBindingOptions>& OptionsBoundTo) = 0;
+	virtual void PostQueueMessage(const FAsyncMessageId MessageId, const TArray<FAsyncMessageBindingOptions>& OptionsBoundTo) = 0;
 
 	/**
 	 * Actual implementation of how we process the message queue. This will dequeue all messages out fo the message store

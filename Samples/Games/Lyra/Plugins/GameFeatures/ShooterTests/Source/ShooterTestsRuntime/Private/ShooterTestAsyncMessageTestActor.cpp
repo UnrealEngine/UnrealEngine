@@ -190,8 +190,7 @@ void AColorChangingTestListener::SetupNamedThreadListener()
 
 	// We want to receive our event on the RHI thread
 	FAsyncMessageBindingOptions Opts = {};
-	Opts.Type = FAsyncMessageBindingOptions::EBindingType::UseTaskId;
-	Opts.TaskId = ENamedThreads::RHIThread;
+	Opts.SetNamedThreads(ENamedThreads::RHIThread);
 
 	if (TSharedPtr<FAsyncGameplayMessageSystem> Sys = UAsyncMessageWorldSubsystem::GetSharedMessageSystem<FAsyncGameplayMessageSystem>(GetWorld()))
 	{
@@ -385,8 +384,7 @@ void AHeavyPerformanceListener::SetupListener()
 	}
 
 	FAsyncMessageBindingOptions BindingOpts = {};
-	BindingOpts.Type = FAsyncMessageBindingOptions::EBindingType::UseTickGroup;
-	BindingOpts.Group = GroupToListenFor;
+	BindingOpts.SetTickGroup(GroupToListenFor);
 	
 	ListenerHandle = Sys->BindListener(
 		MessageToListenFor,

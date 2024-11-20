@@ -163,7 +163,7 @@ bool FAsyncMessageSystemBase::QueueMessageForBroadcast_Impl(const FAsyncMessageI
 	const uint32 MessageSequence = NextMessageSequence++;
 	
 	uint32 NumQueuesAddedTo = 0u;
-	TSet<FAsyncMessageBindingOptions> BoundTypes;
+	TArray<FAsyncMessageBindingOptions> BoundTypes;
 	
 	// Push a new async message for this message and all it's parents.
 	FAsyncMessage NewMessage
