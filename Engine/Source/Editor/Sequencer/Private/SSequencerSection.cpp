@@ -1095,7 +1095,7 @@ bool SSequencerSection::CheckForEasingHandleInteraction( const FPointerEvent& Mo
 		return false;
 	}
 
-	FGeometry SectionGeometry = MakeSectionGeometryWithoutHandles(AllottedGeometry);
+	FGeometry SectionGeometry = MakeHandlesGeometry(AllottedGeometry);
 
 	const double MousePositionX = SectionGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition()).X;
 
@@ -1196,7 +1196,7 @@ bool SSequencerSection::CheckForEdgeInteraction( const FPointerEvent& MouseEvent
 		}
 	}
 
-	FGeometry SectionGeometry = MakeSectionGeometryWithoutHandles(AllottedGeometry);
+	FGeometry SectionGeometry = MakeHandlesGeometry(AllottedGeometry);
 
 	for (const TSharedPtr<FSectionModel>& UnderlappingSection : AllUnderlappingSections)
 	{
@@ -1415,7 +1415,7 @@ int32 SSequencerSection::OnPaint( const FPaintArgs& Args, const FGeometry& Allot
 
 	const ESlateDrawEffect DrawEffects = bEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
 
-	FGeometry SectionGeometry = MakeSectionGeometryWithoutHandles(AllottedGeometry);
+	FGeometry SectionGeometry = MakeHandlesGeometry(AllottedGeometry);
 	*TimeToPixel = ConstructTimeConverterForSection(SectionGeometry, *SectionObject, GetSequencer()); 
 
 	FSequencerSectionPainterImpl Painter(GetSequencer(), TrackAreaViewModel, SectionModel, OutDrawElements, SectionGeometry, *this);
@@ -1826,7 +1826,7 @@ void SSequencerSection::DrawSectionHandles( const FGeometry& AllottedGeometry, F
 		}
 	}
 
-	FGeometry SectionGeometry = MakeSectionGeometryWithoutHandles(AllottedGeometry);
+	FGeometry SectionGeometry = MakeHandlesGeometry(AllottedGeometry);
 
 	for (TSharedPtr<FSectionModel> SectionModel : AllUnderlappingSections)
 	{
@@ -1862,7 +1862,7 @@ void SSequencerSection::DrawSectionHandles( const FGeometry& AllottedGeometry, F
 		}
 
 		const float ThisHandleOffset = UnderlappingSectionObj == ThisSection ? HandleOffsetPx : 0.f;
-		FVector2D GripSize( UnderlappingSection->GetSectionGripSize(), AllottedGeometry.Size.Y );
+		FVector2D GripSize( UnderlappingSection->GetSectionGripSize(), UnderlappingSection->GetSectionGripHeight(AllottedGeometry.Size.Y) );
 
 		float Opacity = 0.85f;
 		if (ThisHandleOffset != 0)
@@ -1985,6 +1985,20 @@ FGeometry SSequencerSection::MakeSectionGeometryWithoutHandles(const FGeometry& 
 
 	FVector2f SectionSizeWithoutHandles = LocalSize - FVector2f(HandleOffsetPx * 2.f, 0.0f);
 	SectionSizeWithoutHandles.X = FMath::Max(1.f, SectionSizeWithoutHandles.X);
+
+	return AllottedGeometry.MakeChild(
+		SectionSizeWithoutHandles,
+		FSlateLayoutTransform(FVector2D(HandleOffsetPx, 0))
+	);
+}
+
+FGeometry SSequencerSection::MakeHandlesGeometry(const FGeometry& AllottedGeometry) const
+{
+	const FVector2f LocalSize = AllottedGeometry.GetLocalSize();
+
+	FVector2f SectionSizeWithoutHandles = LocalSize - FVector2f(HandleOffsetPx * 2.f, 0.f);
+	SectionSizeWithoutHandles.X = FMath::Max(1.f, SectionSizeWithoutHandles.X);
+	SectionSizeWithoutHandles.Y = FMath::Max(1.f, SectionInterface->GetSectionGripHeight(SectionSizeWithoutHandles.Y));
 
 	return AllottedGeometry.MakeChild(
 		SectionSizeWithoutHandles,

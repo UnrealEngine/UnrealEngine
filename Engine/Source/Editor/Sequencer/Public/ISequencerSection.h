@@ -234,6 +234,11 @@ public:
 	virtual float GetSectionGripSize() const { return SequencerSectionConstants::DefaultSectionGripSize; }
 
 	/**
+	 * @return The height of the section drag handles
+	 */
+	virtual float GetSectionGripHeight(float InSectionHeight) const { return InSectionHeight; }
+
+	/**
 	 * @ return The size of keyframe widgets
 	 */
 	virtual FVector2D GetKeySize() const { return SequencerSectionConstants::KeySize; }

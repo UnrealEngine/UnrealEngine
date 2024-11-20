@@ -157,6 +157,11 @@ private:
 	 */
 	FGeometry MakeSectionGeometryWithoutHandles(const FGeometry& AllottedGeometry) const;
 
+	/** 
+	 * Creates geometry for the section handles
+	 */
+	FGeometry MakeHandlesGeometry(const FGeometry& AllottedGeometry) const;
+
 public:
 
 	/** Indicate that the current section selection should throb the specified number of times. A single throb takes 0.2s. */
