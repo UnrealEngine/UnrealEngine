@@ -351,7 +351,7 @@ struct FNamedValueArrayUtils
 		{
 			// Reached end of ValueArray0 with remaining in ValueArray1, we can just copy the remainder of ValueArray1
 			const int32 NumResults = InOutValueArray0.Elements.Num();
-			const int32 NumNewElements = (ElementEndPtr1 - ElementPtr1);
+			const int32 NumNewElements = static_cast<int32>(ElementEndPtr1 - ElementPtr1);
 			InOutValueArray0.Elements.Reserve(NumResults + NumNewElements);
 			InOutValueArray0.Elements.AddUninitialized(NumNewElements);
 

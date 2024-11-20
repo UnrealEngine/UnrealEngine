@@ -546,7 +546,6 @@ float FChainFK::GetStretchAtParam(
 		const int32 Prev = Last - 1;
 		const double InitialLength = (InitialTransforms[Last].GetTranslation() - InitialTransforms[Prev].GetTranslation()).Length();
 		const double CurrentLength = (CurrentTransforms[Last].GetTranslation() - CurrentTransforms[Prev].GetTranslation()).Length();
-		return InitialLength < UE_KINDA_SMALL_NUMBER ? 1.0f : CurrentLength / InitialLength;
 	}
 
 	// find the bone associated with this parameter
@@ -554,7 +553,7 @@ float FChainFK::GetStretchAtParam(
 	int32 ClosestBoneChainIndex = INDEX_NONE;
 	for (int32 ChainIndex=0; ChainIndex<Params.Num(); ++ChainIndex)
 	{
-		float ParamDistance = FMath::Abs(Params[ChainIndex] - Param);
+		double ParamDistance = FMath::Abs(Params[ChainIndex] - Param);
 		if (ParamDistance < ClosestParamDistance)
 		{
 			ClosestParamDistance = ParamDistance;
@@ -574,7 +573,7 @@ float FChainFK::GetStretchAtParam(
 	// calculate the ratio of the current to the initial length of the closest bone
 	const double InitialLength = (InitialTransforms[BoneStartIndex].GetTranslation() - InitialTransforms[BoneEndIndex].GetTranslation()).Length();
 	const double CurrentLength = (CurrentTransforms[BoneStartIndex].GetTranslation() - CurrentTransforms[BoneEndIndex].GetTranslation()).Length();
-	return InitialLength < UE_KINDA_SMALL_NUMBER ? 1.0f : CurrentLength / InitialLength;
+	return static_cast<float>(InitialLength < UE_KINDA_SMALL_NUMBER ? 1.0 : CurrentLength / InitialLength);
 }
 
 bool FChainFK::CalculateBoneParameters(FIKRigLogger& Log)
@@ -621,7 +620,7 @@ double FChainFK::GetChainLength(const TArray<FTransform>& Transforms)
 	{
 		const FVector Start = Transforms[ChainIndex - 1].GetTranslation();
 		const FVector End = Transforms[ChainIndex].GetTranslation();
-		TotalLength += FVector::Dist(Start, End);
+		TotalLength += static_cast<float>(FVector::Dist(Start, End));
 	}
 	return TotalLength;
 }

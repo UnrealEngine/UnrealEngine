@@ -476,7 +476,7 @@ bool FIKRigSkeleton::GetMirroredBoneIndices(
 			FString CurrentNameStr = BoneNames[BoneIndex].ToString().ToLower();
 			float WorstCase = static_cast<float>(BaseNameStr.Len() + CurrentNameStr.Len());
 			WorstCase = WorstCase < 1.0f ? 1.0f : WorstCase;
-			const float Score = 1.0f - (Algo::LevenshteinDistance(BaseNameStr, CurrentNameStr) / WorstCase);
+			const float Score = 1.0f - (static_cast<float>(Algo::LevenshteinDistance(BaseNameStr, CurrentNameStr)) / WorstCase);
 			if (Score > HighestScore)
 			{
 				HighestScore = Score;
