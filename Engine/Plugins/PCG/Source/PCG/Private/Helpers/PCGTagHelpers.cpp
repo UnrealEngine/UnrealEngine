@@ -31,11 +31,6 @@ namespace Private
 			{
 				// Tag doesn't have an attribute - ignore
 			}
-			else if (RightSide.IsEmpty())
-			{
-				// Tag doesn't have a value, ignore the right hand side
-				Result.Attribute = MoveTemp(LeftSide);
-			}
 			else
 			{
 				if (RightSide.IsNumeric())

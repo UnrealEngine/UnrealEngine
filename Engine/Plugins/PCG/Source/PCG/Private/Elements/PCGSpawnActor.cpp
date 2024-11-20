@@ -36,9 +36,10 @@ static TAutoConsoleVariable<bool> CVarAllowActorReuse(
 class FPCGSpawnActorPartitionByAttribute : public FPCGDataPartitionBase<FPCGSpawnActorPartitionByAttribute, TSubclassOf<AActor>>
 {
 public:
-	FPCGSpawnActorPartitionByAttribute(FName InSpawnAttribute)
+	FPCGSpawnActorPartitionByAttribute(FName InSpawnAttribute, FPCGContext* InContext)
 		: FPCGDataPartitionBase<FPCGSpawnActorPartitionByAttribute, TSubclassOf<AActor>>()
 		, SpawnAttribute(InSpawnAttribute)
+		, Context(InContext)
 	{
 	}
 
@@ -109,12 +110,21 @@ public:
 				ActorClass = Blueprint->GeneratedClass.Get();
 			}
 		}
+
+		// Finally, we'll try to take the path and check if it matches a class path instead, because the (BP) asset will not be available in packaged builds.
+		if (!ActorClass)
+		{
+			ActorPath = FSoftClassPath(ActorPath.ToString() + TEXT("_C"));
+			ActorClassSoftPtr = TSoftClassPtr<AActor>(ActorPath);
+			ActorClass = ActorClassSoftPtr.LoadSynchronous();
+		}
 		
 		if (ActorClass && ActorClass->IsChildOf<AActor>())
 		{
 			return &ElementMap.FindOrAdd(ActorClass);
 		}
 
+		PCGLog::LogErrorOnGraph(LOCTEXT("InvalidActorClass", "Invalid actor class in Spawn Actor by Attribute"), Context);
 		return nullptr;
 	}
 
@@ -125,6 +135,7 @@ public:
 	TUniquePtr<const IPCGAttributeAccessor> SpawnAttributeAccessor;
 	TUniquePtr<const IPCGAttributeAccessorKeys> SpawnAttributeKeys;
 	FName SpawnAttribute = NAME_None;
+	FPCGContext* Context = nullptr;
 };
 
 UPCGSpawnActorSettings::UPCGSpawnActorSettings(const FObjectInitializer& ObjectInitializer)
@@ -570,7 +581,7 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 
 		if (Settings->bSpawnByAttribute && (!bFullySkippedDueToReuse || bGenerateOutputsWithActorReference))
 		{
-			FPCGSpawnActorPartitionByAttribute Selector(Settings->SpawnAttribute);
+			FPCGSpawnActorPartitionByAttribute Selector(Settings->SpawnAttribute, Context);
 			int32 CurrentPointIndex = 0;
 
 			// Selection is still needed if are fully skipped in order to write to the OutPointData.
