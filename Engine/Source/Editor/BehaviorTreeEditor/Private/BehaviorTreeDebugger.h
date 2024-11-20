@@ -21,7 +21,9 @@ class FBehaviorTreeEditor;
 class UBehaviorTree;
 class UBehaviorTreeGraphNode;
 class UBlackboardData;
+class UBTNode;
 class UObject;
+struct FBehaviorTreeNodeDebugContext;
 
 class FBehaviorTreeDebugger : public FTickableGameObject
 {
@@ -87,7 +89,7 @@ public:
 	bool HasContinuousNextStep() const;
 	bool HasContinuousPrevStep() const;
 
-	UBehaviorTree* GetDynamicSubtreeTaskBehaviorTree(const UBTTask_RunBehaviorDynamic* Node) const;
+	TOptional<FBehaviorTreeNodeDebugContext> GetDebugContextForNode(const UBTNode* Node) const;
 
 	/**
 	 * Find a (display) value for a given key.

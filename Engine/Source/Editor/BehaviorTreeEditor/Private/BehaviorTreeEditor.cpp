@@ -1255,48 +1255,22 @@ void FBehaviorTreeEditor::OnNodeDoubleClicked(class UEdGraphNode* Node)
 			}
 		}
 	}
-	else if (UBehaviorTreeGraphNode_Task* Task = Cast<UBehaviorTreeGraphNode_Task>(Node))
+	else if (MyNode)
 	{
-		UBehaviorTree* SubTreeToOpen = nullptr;
-		if (UBTTask_RunBehavior* SubtreeTask = Cast<UBTTask_RunBehavior>(Task->NodeInstance))
+		if (const UBTNode* NodeInstance = Cast<UBTNode>(MyNode->NodeInstance))
 		{
-			SubTreeToOpen = SubtreeTask->GetSubtreeAsset();
-		}
-		else if (UBTTask_RunBehaviorDynamic* DynamicSubTreeTask = Cast<UBTTask_RunBehaviorDynamic>(Task->NodeInstance))
-		{
-			if (Debugger)
+			const TOptional<FBehaviorTreeNodeDebugContext> DebugContext = Debugger ? Debugger->GetDebugContextForNode(NodeInstance) : TOptional<FBehaviorTreeNodeDebugContext>{};
+			if (const UObject* AssetToOpen = NodeInstance->GetAssociatedAsset(DebugContext))
 			{
-				SubTreeToOpen = Debugger->GetDynamicSubtreeTaskBehaviorTree(DynamicSubTreeTask);
+				GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(AssetToOpen);
+				if (const UBehaviorTree* OpenedBehaviorTree = Cast<UBehaviorTree>(AssetToOpen))
+				{
+					if (IBehaviorTreeEditor* ChildNodeEditor = static_cast<IBehaviorTreeEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(const_cast<UBehaviorTree*>(OpenedBehaviorTree), true)))
+					{
+						ChildNodeEditor->InitializeDebuggerState(Debugger.Get());
+					}
+				}
 			}
-			
-			if (!SubTreeToOpen)
-			{
-				SubTreeToOpen = DynamicSubTreeTask->GetDefaultBehaviorAsset();
-			}
-		}
-
-		if (SubTreeToOpen)
-		{
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(SubTreeToOpen);
-
-			IBehaviorTreeEditor* ChildNodeEditor = static_cast<IBehaviorTreeEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(SubTreeToOpen, true));
-			if (ChildNodeEditor)
-			{
-				ChildNodeEditor->InitializeDebuggerState(Debugger.Get());
-			}
-		}
-	}
-
-	if (MyNode && MyNode->NodeInstance &&
-		MyNode->NodeInstance->GetClass()->HasAnyClassFlags(CLASS_CompiledFromBlueprint))
-	{
-		UClass* NodeClass = MyNode->NodeInstance->GetClass();
-		UPackage* Pkg = NodeClass->GetOuterUPackage();
-		FString ClassName = NodeClass->GetName().LeftChop(2);
-		UBlueprint* BlueprintOb = FindObject<UBlueprint>(Pkg, *ClassName);
-		if(BlueprintOb)
-		{
-			GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(BlueprintOb);
 		}
 	}
 }

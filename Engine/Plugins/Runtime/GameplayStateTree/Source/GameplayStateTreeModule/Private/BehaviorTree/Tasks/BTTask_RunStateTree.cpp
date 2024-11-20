@@ -4,6 +4,7 @@
 
 #include "BehaviorTree/GameplayStateTreeBTUtils.h"
 #include "Components/StateTreeAIComponentSchema.h"
+#include "StateTree.h"
 #include "StateTreeExecutionContext.h"
 
 UBTTask_RunStateTree::UBTTask_RunStateTree(const FObjectInitializer& ObjectInitializer /*= FObjectInitializer::Get()*/)
@@ -80,3 +81,10 @@ TSubclassOf<UStateTreeSchema> UBTTask_RunStateTree::GetSchema() const
 {
 	return UStateTreeAIComponentSchema::StaticClass();
 }
+
+#if WITH_EDITOR
+const UObject* UBTTask_RunStateTree::GetAssociatedAsset(TOptional<FBehaviorTreeNodeDebugContext> DebugContext) const
+{
+	return StateTreeRef.GetStateTree();
+}
+#endif // WITH_EDITOR

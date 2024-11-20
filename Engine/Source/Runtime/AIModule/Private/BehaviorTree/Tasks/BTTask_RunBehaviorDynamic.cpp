@@ -78,6 +78,27 @@ bool UBTTask_RunBehaviorDynamic::SetBehaviorAsset(UBehaviorTree* NewBehaviorAsse
 }
 
 #if WITH_EDITOR
+FName UBTTask_RunBehaviorDynamic::GetNodeIconName() const
+{
+	return FName("BTEditor.Graph.BTNode.Task.RunBehavior.Icon");
+}
+
+const UObject* UBTTask_RunBehaviorDynamic::GetAssociatedAsset(TOptional<FBehaviorTreeNodeDebugContext> DebugContext) const
+{
+	if (DebugContext.IsSet())
+	{
+		static const FRegexPattern RegexPatern(FString(TEXT("[\\n\\r].*subtree path:\\s*([^\\n\\r]*)")));
+		FRegexMatcher Matcher(RegexPatern, DebugContext->RuntimeDescription);
+		if (Matcher.FindNext())
+		{
+			// Capture group 0 is the whole subtree line, capture group 1 is the path.
+			const FString SubtreePath = Matcher.GetCaptureGroup(1);
+			return FindObject<UBehaviorTree>(nullptr, *SubtreePath);
+		}
+	}
+	return GetDefaultBehaviorAsset();
+}
+
 UBehaviorTree* UBTTask_RunBehaviorDynamic::GetBehaviorAssetFromRuntimeValue(const FString& RuntimeValue) const
 {
 	static const FRegexPattern RegexPatern(FString(TEXT("[\\n\\r].*subtree path:\\s*([^\\n\\r]*)")));
@@ -89,11 +110,6 @@ UBehaviorTree* UBTTask_RunBehaviorDynamic::GetBehaviorAssetFromRuntimeValue(cons
 		return FindObject<UBehaviorTree>(nullptr, *SubtreePath);
 	}
 	return nullptr;
-}
-
-FName UBTTask_RunBehaviorDynamic::GetNodeIconName() const
-{
-	return FName("BTEditor.Graph.BTNode.Task.RunBehavior.Icon");
 }
 
 #endif	// WITH_EDITOR

@@ -61,5 +61,10 @@ FName UBTTask_RunBehavior::GetNodeIconName() const
 	return FName("BTEditor.Graph.BTNode.Task.RunBehavior.Icon");
 }
 
+const UObject* UBTTask_RunBehavior::GetAssociatedAsset(TOptional<FBehaviorTreeNodeDebugContext> DebugContext) const
+{
+	return BehaviorAsset;
+}
+
 #endif	// WITH_EDITOR
 

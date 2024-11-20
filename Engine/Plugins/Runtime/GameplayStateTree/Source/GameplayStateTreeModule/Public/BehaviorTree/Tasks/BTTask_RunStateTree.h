@@ -31,6 +31,10 @@ protected:
 
 	virtual TSubclassOf<UStateTreeSchema> GetSchema() const override;
 
+#if WITH_EDITOR
+	GAMEPLAYSTATETREEMODULE_API virtual const UObject* GetAssociatedAsset(TOptional<FBehaviorTreeNodeDebugContext> DebugContext) const override;
+#endif //WITH_EDITOR
+
 	/** State tree that will be run when the task is selected. */
 	UPROPERTY(EditAnywhere, Category = Task, meta = (Schema = "/Script/GameplayStateTreeModule.StateTreeAIComponentSchema", SchemaCanBeOverriden))
 	FStateTreeReference StateTreeRef;

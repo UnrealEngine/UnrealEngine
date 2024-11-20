@@ -254,7 +254,13 @@ void UBTNode::PreSave(FObjectPreSaveContext SaveContext)
 	Super::PreSave(SaveContext);
 }
 
-#endif
+const UObject* UBTNode::GetAssociatedAsset(TOptional<FBehaviorTreeNodeDebugContext> DebugContext) const
+{
+	// By default we return the blueprint the node is derived from. If the node is not a blueprint it will return nullptr.
+	return UBlueprint::GetBlueprintFromClass(GetClass());
+}
+
+#endif // WITH_EDITOR
 
 UGameplayTasksComponent* UBTNode::GetGameplayTasksComponent(const UGameplayTask& Task) const
 {

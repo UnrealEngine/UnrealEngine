@@ -8,7 +8,6 @@
 #include "EdGraph/EdGraph.h"
 #include "Editor/EditorEngine.h"
 #include "Editor.h"
-#include "BehaviorTree/BTNode.h"
 #include "BehaviorTree/BTTaskNode.h"
 #include "BehaviorTree/BTAuxiliaryNode.h"
 #include "BehaviorTree/Tasks/BTTask_RunBehaviorDynamic.h"
@@ -1229,7 +1228,7 @@ void FBehaviorTreeDebugger::UpdateDebuggerViewOnTick()
 #endif
 }
 
-class UBehaviorTree* FBehaviorTreeDebugger::GetDynamicSubtreeTaskBehaviorTree(const UBTTask_RunBehaviorDynamic* Node) const
+TOptional<FBehaviorTreeNodeDebugContext> FBehaviorTreeDebugger::GetDebugContextForNode(const UBTNode* Node) const
 {
 	if (UBehaviorTreeComponent* TreeComp = TreeInstance.Get())
 	{
@@ -1241,12 +1240,13 @@ class UBehaviorTree* FBehaviorTreeDebugger::GetDynamicSubtreeTaskBehaviorTree(co
 				const FBehaviorTreeDebuggerInstance& DebugInstance = ActiveStep.InstanceStack[DebuggerInstanceIndex];
 				if (DebugInstance.RuntimeDesc.IsValidIndex(Node->GetExecutionIndex()))
 				{
-					return Node->GetBehaviorAssetFromRuntimeValue(DebugInstance.RuntimeDesc[Node->GetExecutionIndex()]);
+					return FBehaviorTreeNodeDebugContext{ *TreeComp, DebugInstance.RuntimeDesc[Node->GetExecutionIndex()]};
 				}
 			}
 		}
+		return FBehaviorTreeNodeDebugContext{ *TreeComp, FString() };
 	}
-	return nullptr;
+	return {};
 }
 
 FText FBehaviorTreeDebugger::FindValueForKey(const FName& InKeyName, bool bUseCurrentState) const

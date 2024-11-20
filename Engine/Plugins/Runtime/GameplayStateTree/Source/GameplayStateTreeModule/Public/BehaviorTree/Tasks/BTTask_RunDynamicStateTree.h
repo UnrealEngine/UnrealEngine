@@ -39,6 +39,10 @@ protected:
 
 	void SetStateTreeToRun(UBehaviorTreeComponent& OwnerComp, const FStateTreeReference& StateTreeToRun, const FSetContextDataDelegate& SetContextDelegate, float Interval, float RandomDeviation);
 
+#if WITH_EDITOR
+	GAMEPLAYSTATETREEMODULE_API const UObject* GetAssociatedAsset(TOptional<FBehaviorTreeNodeDebugContext> DebugContext) const override;
+#endif //WITH_EDITOR
+
 	UPROPERTY(Transient)
 	FStateTreeReference StateTreeRef;
 

@@ -35,6 +35,14 @@ struct FBTInstancedNodeMemory
 	int32 NodeIdx;
 };
 
+struct FBehaviorTreeNodeDebugContext
+{
+	/** Behavior Tree component of the behavior tree being debugged. */
+	UBehaviorTreeComponent& OwnerComponent;
+	/** Combined string of the values returned by DescribeRuntimeValues of the node at the current debug execution step. */
+	FString RuntimeDescription;
+};
+
 UCLASS(Abstract,config=Game, MinimalAPI)
 class UBTNode : public UObject, public IGameplayTaskOwnerInterface
 {
@@ -171,6 +179,9 @@ class UBTNode : public UObject, public IGameplayTaskOwnerInterface
 	virtual void OnNodeCreated() {}
 
 	AIMODULE_API void PreSave(FObjectPreSaveContext SaveContext) override;
+
+	/** @return the external asset associated with this node that should be open on double click. If set, DebugContext contains the info of the node in the current debug step. */
+	AIMODULE_API virtual const UObject* GetAssociatedAsset(TOptional<FBehaviorTreeNodeDebugContext> DebugContext) const;
 #endif
 
 	/** Gets called only for instanced nodes(bCreateNodeInstance == true). In practive overridden by BP-implemented BT nodes */

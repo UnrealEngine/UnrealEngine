@@ -6,6 +6,7 @@
 #include "BehaviorTree/BTCompositeNode.h"
 #include "BehaviorTree/GameplayStateTreeBTUtils.h"
 #include "GameFramework/Actor.h"
+#include "Internationalization/Regex.h"
 #include "StateTreeExecutionContext.h"
 #include "VisualLogger/VisualLogger.h"
 
@@ -126,9 +127,28 @@ FString UBTTask_RunDynamicStateTree::GetStaticDescription() const
 void UBTTask_RunDynamicStateTree::DescribeRuntimeValues(const UBehaviorTreeComponent& OwnerComp, uint8* NodeMemory, EBTDescriptionVerbosity::Type Verbosity, TArray<FString>& Values) const
 {
 	Super::DescribeRuntimeValues(OwnerComp, NodeMemory, Verbosity, Values);
-	Values.Add(FString::Printf(TEXT("state tree: %s"), *GetNameSafe(StateTreeRef.GetStateTree())));
+	Values.Add(FString::Printf(TEXT("State tree: %s"), *GetNameSafe(StateTreeRef.GetStateTree())));
 	if (StateTreeRef.IsValid())
 	{
+		Values.Add(FString::Printf(TEXT("State tree path: %s"), *StateTreeRef.GetStateTree()->GetPathName()));
 		Values.Add(FString::Printf(TEXT("Interval: %.2f RandomDeviation: %.2f"), Interval, RandomDeviation));
 	}
 }
+
+#if WITH_EDITOR
+const UObject* UBTTask_RunDynamicStateTree::GetAssociatedAsset(TOptional<FBehaviorTreeNodeDebugContext> DebugContext) const
+{
+	if (DebugContext.IsSet())
+	{
+		static const FRegexPattern RegexPatern(FString(TEXT("[\\n\\r].*state tree path:\\s*([^\\n\\r]*)")));
+		FRegexMatcher Matcher(RegexPatern, DebugContext->RuntimeDescription);
+		if (Matcher.FindNext())
+		{
+			// Capture group 0 is the whole subtree line, capture group 1 is the path.
+			const FString StateTreePath = Matcher.GetCaptureGroup(1);
+			return FindObject<UStateTree>(nullptr, *StateTreePath);
+		}
+	}
+	return StateTreeRef.GetStateTree();
+}
+#endif //WITH_EDITOR

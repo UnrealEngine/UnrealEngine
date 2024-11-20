@@ -29,6 +29,7 @@ class UBTTask_RunBehavior : public UBTTaskNode
 
 #if WITH_EDITOR
 	AIMODULE_API virtual FName GetNodeIconName() const override;
+	AIMODULE_API virtual const UObject* GetAssociatedAsset(TOptional<FBehaviorTreeNodeDebugContext> DebugContext) const override;
 #endif // WITH_EDITOR
 
 	/** @returns number of injected nodes */

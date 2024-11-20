@@ -29,7 +29,11 @@ class UBTTask_RunBehaviorDynamic : public UBTTaskNode
 
 #if WITH_EDITOR
 	AIMODULE_API virtual FName GetNodeIconName() const override;
+	AIMODULE_API virtual const UObject* GetAssociatedAsset(TOptional<FBehaviorTreeNodeDebugContext> DebugContext) const override;
+
+	UE_DEPRECATED(5.6, "GetBehaviorAssetFromRuntimeValue has been replaced with the more generic GetAssociatedAsset.")
 	AIMODULE_API UBehaviorTree* GetBehaviorAssetFromRuntimeValue(const FString& RuntimeValue) const;
+
 #endif // WITH_EDITOR
 
 	AIMODULE_API bool HasMatchingTag(const FGameplayTag& Tag) const;
