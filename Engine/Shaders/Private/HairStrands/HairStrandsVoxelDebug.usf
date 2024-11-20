@@ -317,6 +317,8 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 	}
 	else if (bDrawVoxel)
 	{
+		const bool bIsPixelEnable = all(int2(PixelCoord) == GetCursorPos());
+
 		FHairTraversalResult TraversalResult = (FHairTraversalResult)0;
 
 		const float DistanceThreshold = 10000;
@@ -346,6 +348,7 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			TraversalSettings.bIsPrimaryRay		= true;
 			TraversalSettings.PixelRadius		= -1;
 			TraversalSettings.ForcedMip			= ForcedMipLevel;
+			TraversalSettings.bDebugEnabled		= false; //bIsPixelEnable;
 
 			TraversalResult = ComputeHairCountVirtualVoxel(
 				TranslatedWP0,
@@ -360,7 +363,6 @@ void MainCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			bIsValid = TraversalResult.HairCount > 0;
 		}
 
-		const bool bIsPixelEnable = all(int2(PixelCoord) == GetCursorPos());
 		if (bIsPixelEnable && bIsValid)
 		{
 			FShaderPrintContext Context = InitShaderPrintContext(true, uint2(50, 50));

@@ -85,6 +85,22 @@ struct FVirtualVoxelNodeDesc
 	bool    bIsValid;
 };
 
+uint PackVoxelWorldSize(float In)
+{
+	// Encode voxel world size [0..10] onto 10bits, i.e.: 10.f / 1023u
+	const float NormalizedVoxelWorldSize = min(In, 10.f) * 0.1f;
+	return PackUnorm10(NormalizedVoxelWorldSize);
+}
+float UnpackVoxelWorldSize(uint In)
+{
+	return UnpackUnorm10(In) * 10.f;
+}
+
+float QuantizeVoxelWorldSize(float In)
+{
+	return UnpackVoxelWorldSize(PackVoxelWorldSize(In));
+}
+
 FVirtualVoxelNodeDesc UnpackVoxelNode(FPackedVirtualVoxelNodeDesc In, uint InPageResolution)
 {
 	FVirtualVoxelNodeDesc Out;
@@ -93,16 +109,13 @@ FVirtualVoxelNodeDesc UnpackVoxelNode(FPackedVirtualVoxelNodeDesc In, uint InPag
 	Out.PageIndexResolution = uint3(In.PackedPageIndexResolution & 0xFF, (In.PackedPageIndexResolution >> 8) & 0xFF, (In.PackedPageIndexResolution >> 16) & 0xFF);
 	Out.VirtualResolution = Out.PageIndexResolution * InPageResolution;
 	Out.PageIndexOffset = (In.PageIndexOffset_VoxelWorldSize & 0x3FFFFFu);
-	Out.VoxelWorldSize = ((In.PageIndexOffset_VoxelWorldSize >> 22u) & 0x3FFu) * 0.00977517106f; // Encode voxel world size [0..10] onto 10bits, i.e.: 10.f / 1023u
+	Out.VoxelWorldSize = UnpackVoxelWorldSize(In.PageIndexOffset_VoxelWorldSize >> 22u);
 	Out.bIsValid = all(Out.PageIndexResolution != 0);
 	return Out;
 }
 
 FPackedVirtualVoxelNodeDesc PackVoxelNode(FVirtualVoxelNodeDesc In)
 {
-	// Encode voxel world size [0..10] onto 10bits, i.e.: 10.f / 1023u
-	const float NormalizedVoxelWorldSize = min(In.VoxelWorldSize, 10.f) * 0.1f;
-
 	FPackedVirtualVoxelNodeDesc Out;
 	Out.TranslatedWorldMinAABB = In.TranslatedWorldMinAABB;
 	Out.TranslatedWorldMaxAABB = In.TranslatedWorldMaxAABB;
@@ -112,7 +125,7 @@ FPackedVirtualVoxelNodeDesc PackVoxelNode(FVirtualVoxelNodeDesc In)
 		((In.PageIndexResolution.z & 0xFF)<<16);
 	Out.PageIndexOffset_VoxelWorldSize =
 		(In.PageIndexOffset & 0x3FFFFFu) |
-		(uint(NormalizedVoxelWorldSize * 1023.f) << 22u);
+		(PackVoxelWorldSize(In.VoxelWorldSize) << 22u);
 	return Out;
 }
 

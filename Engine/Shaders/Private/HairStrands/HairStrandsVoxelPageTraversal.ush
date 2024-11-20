@@ -188,10 +188,15 @@ FHairTraversalResult ComputeHairCountVirtualVoxel(
 		const float3 PagesBoundMax = InNodeDesc.TranslatedWorldMinAABB + InNodeDesc.PageIndexResolution * InNodeDesc.VoxelWorldSize * InCommonDesc.PageResolution;
 
 		#if VOXEL_TRAVERSAL_DEBUG
+		FShaderPrintContext Ctx = InitShaderPrintContext(InSettings.bDebugEnabled, uint2(750, 50));
+		#endif
+
+		#if VOXEL_TRAVERSAL_DEBUG
 		if (InSettings.bDebugEnabled)
 		{
 			AddLine(true, O, E);
 			AddAABBVolume(true, InNodeDesc.TranslatedWorldMinAABB, InNodeDesc.TranslatedWorldMaxAABB);
+			AddAABBTWS(InNodeDesc.TranslatedWorldMinAABB, PagesBoundMax, ColorPurple);
 		}
 		#endif
 
@@ -230,6 +235,15 @@ FHairTraversalResult ComputeHairCountVirtualVoxel(
 					PageCoord = IndexToCoord(PageIndex, InCommonDesc.PageCountResolution);
 				}
 			}
+
+			#if VOXEL_TRAVERSAL_DEBUG
+			if (InSettings.bDebugEnabled && bIsPageValid)
+			{
+				const float3 PageAABBMin = (PageIndexCoord  ) * InCommonDesc.PageResolution * InNodeDesc.VoxelWorldSize + InNodeDesc.TranslatedWorldMinAABB;
+				const float3 PageAABBMax = (PageIndexCoord+1) * InCommonDesc.PageResolution * InNodeDesc.VoxelWorldSize + InNodeDesc.TranslatedWorldMinAABB;
+				AddAABBTWS(Ctx, PageAABBMin, PageAABBMax, ColorRed);
+			}
+			#endif
 
 			if (bIsPageValid && bIsWithinPageBound)
 			{
