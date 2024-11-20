@@ -69,9 +69,13 @@ FString FMovieSceneCVarOverrides::GetString() const
 UMovieSceneCVarSection::UMovieSceneCVarSection(const FObjectInitializer& Init)
 	: Super(Init)
 {
+	SetRange(TRange<FFrameNumber>::All());
+
 	EvalOptions.EnableAndSetCompletionMode(EMovieSceneCompletionMode::ProjectDefault);
 
 	SetBlendType(EMovieSceneBlendType::Absolute);
+
+	bSupportsInfiniteRange = true;
 }
 
 void UMovieSceneCVarSection::ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity)

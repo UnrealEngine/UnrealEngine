@@ -104,6 +104,12 @@ void FCVarTrackEditor::HandleAddCVarTrackMenuEntryExecute()
 
 	NewTrack->SetDisplayName(LOCTEXT("CVarTrackName", "Console Variable"));
 
+	UMovieSceneSection* NewSection = NewTrack->CreateNewSection();
+	check(NewSection);
+
+	NewTrack->Modify();
+	NewTrack->AddSection(*NewSection);
+
 	if (GetSequencer().IsValid())
 	{
 		GetSequencer()->OnAddTrack(NewTrack, FGuid());
