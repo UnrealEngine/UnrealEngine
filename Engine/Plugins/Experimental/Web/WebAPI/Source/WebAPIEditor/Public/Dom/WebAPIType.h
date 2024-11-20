@@ -184,6 +184,6 @@ public:
 
 private:
 	/** Associated model, if any. */
-	UPROPERTY(VisibleAnywhere, Category = "Type", meta = (MustImplement = "/Script/WebAPIEditor.WebAPISchemaObjectInterface"))
+	UPROPERTY(VisibleAnywhere, Category = "Type", meta = (ObjectMustImplement = "/Script/WebAPIEditor.WebAPISchemaObjectInterface"))
 	TSoftObjectPtr<UObject> Model;
 };
