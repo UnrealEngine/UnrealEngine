@@ -606,28 +606,50 @@ TEST_CASE("UECore.FText")
 	FText Text;
 	REQUIRE(Text.IsEmpty());
 
-	SECTION("With Abort")
+	SECTION("FromString")
 	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		SECTION("With Abort")
+		{
+			AutoRTFM::Testing::Abort([&]
 			{
 				Text = FText::FromString(FString(TEXT("Sheesh")));
 				AutoRTFM::AbortTransaction();
 			});
+			REQUIRE(Text.IsEmpty());
+		}
 
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == Result);
-		REQUIRE(Text.IsEmpty());
-	}
-
-	SECTION("With Commit")
-	{
-		AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+		SECTION("With Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
 			{
 				Text = FText::FromString(FString(TEXT("Sheesh")));
 			});
+			REQUIRE(!Text.IsEmpty());
+			REQUIRE(Text.ToString() == TEXT("Sheesh"));
+		}
+	}
 
-		REQUIRE(AutoRTFM::ETransactionResult::Committed == Result);
-		REQUIRE(!Text.IsEmpty());
-		REQUIRE(Text.ToString() == TEXT("Sheesh"));
+	SECTION("Format")
+	{
+		SECTION("With Abort")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				Text = FText::Format(NSLOCTEXT("Cat", "Dog", "Fish[{0}]"), uint64(255));
+			});
+			REQUIRE(!Text.IsEmpty());
+			REQUIRE(Text.ToString() == TEXT("Fish[255]"));
+		}
+
+		SECTION("With Commit")
+		{
+			AutoRTFM::Testing::Commit([&]
+			{
+				Text = FText::Format(NSLOCTEXT("Cat", "Dog", "Fish[{0}]"), uint64(255));
+			});
+			REQUIRE(!Text.IsEmpty());
+			REQUIRE(Text.ToString() == TEXT("Fish[255]"));
+		}
 	}
 }
 

@@ -32,6 +32,9 @@ public class AutoRTFMTestsTarget : TargetRules
 		// Disable unity builds by default for AutoRTFMTest
 		bUseUnityBuild = false;
 
+		// Disable ICU to match the server config
+		bCompileICU = false;
+
 		// Set the RTFM clang compiler
 		if (!bGenerateProjectFiles)
 		{
