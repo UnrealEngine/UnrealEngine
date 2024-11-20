@@ -3353,7 +3353,7 @@ void UGroomComponent::InvalidateAndRecreate()
 {
 	InitResources(true);
 	UpdateHairSimulation();
-	MarkRenderStateDirty();
+	MarkRenderInstancesDirty();
 }
 #endif
 
