@@ -54,13 +54,6 @@ namespace
 #else
 	static EAsyncExecution VertexSculptToolAsyncExecTarget = EAsyncExecution::ThreadPool;
 #endif
-
-static FToolTargetTypeRequirements TypeRequirements({
-	UMaterialProvider::StaticClass(),
-	UDynamicMeshProvider::StaticClass(),
-	UDynamicMeshCommitter::StaticClass(),
-	UPrimitiveComponentBackedTarget::StaticClass()
-});
 }
 
 
@@ -74,9 +67,16 @@ UMeshSurfacePointTool* UMeshVertexSculptToolBuilder::CreateNewTool(const FToolBu
 	return SculptTool;
 }
 
+FToolTargetTypeRequirements UMeshVertexSculptToolBuilder::VSculptTypeRequirements({
+	UMaterialProvider::StaticClass(),
+	UDynamicMeshProvider::StaticClass(),
+	UDynamicMeshCommitter::StaticClass(),
+	UPrimitiveComponentBackedTarget::StaticClass()
+});
+
 const FToolTargetTypeRequirements& UMeshVertexSculptToolBuilder::GetTargetRequirements() const
 {
-	return TypeRequirements;
+	return VSculptTypeRequirements;
 }
 
 UMeshSurfacePointTool* UMeshVertexSculptBrushToolBuilder::CreateNewTool(const FToolBuilderState& SceneState) const
@@ -86,12 +86,6 @@ UMeshSurfacePointTool* UMeshVertexSculptBrushToolBuilder::CreateNewTool(const FT
 	SculptTool->SetDefaultPrimaryBrushID(DefaultPrimaryBrushID);
 	return SculptTool;
 }
-
-const FToolTargetTypeRequirements& UMeshVertexSculptBrushToolBuilder::GetTargetRequirements() const
-{
-	return TypeRequirements;
-}
-
 
 /*
  * internal Change classes
