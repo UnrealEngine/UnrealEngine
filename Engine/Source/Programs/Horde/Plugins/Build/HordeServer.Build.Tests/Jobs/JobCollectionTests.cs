@@ -755,12 +755,12 @@ namespace HordeServer.Tests.Jobs
 			job = await RunBatchAsync(job, 0);
 			job = Deref(await job.TryUpdateBatchAsync(initialBatch.Id, null, JobStepBatchState.Complete, JobStepBatchError.Cancelled));
 
-			UpdateStepResponse response = ResultToValue(await JobsController.UpdateStepAsync(job.Id, initialBatch.Id, initialBatch.Steps[0].Id, new UpdateStepRequest { Retry = true }));
+			UpdateStepResponse response = ResultToValue(await JobsController.UpdateStepAsync(job.Id, initialBatch.Id, initialBatch.Steps[2].Id, new UpdateStepRequest { Retry = true }));
 
 			job = Deref(await JobCollection.GetAsync(job.Id));
 
-			// Expecting 2 batches here, and new steps and stuff, commented out for Ben to look at, as it fails
-			// Assert.AreEqual(2, job.Batches.Count);
+			Assert.AreEqual(2, job.Batches.Count);
+			Assert.AreEqual(3, job.Batches[1].Steps.Count);
 		}
 
 		[TestMethod]

@@ -1390,7 +1390,7 @@ namespace HordeServer.Jobs
 					NodeRef nodeRef = new NodeRef(batch.GroupIdx, step.NodeIdx);
 					if (retryNodes.Remove(nodeRef))
 					{
-						if (step.State == JobStepState.Skipped)
+						if (step.State == JobStepState.Skipped && batch.Error == JobStepBatchError.None)
 						{
 							// Add all the dependencies to be retried
 							NodeRef[] dependencies = graph.GetNode(nodeRef).InputDependencies;
