@@ -4,11 +4,9 @@
 #include "NiagaraCompileHashVisitor.h"
 #include "TextureResource.h"
 #include "CanvasTypes.h"
-#include "ImageCoreUtils.h"
-#include "ImageUtils.h"
 #include "Engine/TextureRenderTarget2D.h"
 
-#include "NDIRenderTargetVolumeSimCacheData.h"
+#include "DataInterface/NDIRenderTargetSimCacheData.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraDataInterfaceRenderTargetCommon.h"
 #include "NiagaraSystemInstance.h"
@@ -583,8 +581,8 @@ NIAGARA_API UObject* UNiagaraDataInterfaceRenderTarget2D::SimCacheBeginWrite(UOb
 		return nullptr;
 	}
 
-	UNDIRenderTargetVolumeSimCacheData* SimCacheData = nullptr;
-	SimCacheData = NewObject<UNDIRenderTargetVolumeSimCacheData>(InSimCache);
+	UNDIRenderTargetSimCacheData* SimCacheData = nullptr;
+	SimCacheData = NewObject<UNDIRenderTargetSimCacheData>(InSimCache);
 	SimCacheData->CompressionType = NDIRenderTarget2DLocal::GetSimCacheCompressionType();
 	return SimCacheData;	
 }
@@ -643,50 +641,13 @@ NIAGARA_API bool UNiagaraDataInterfaceRenderTarget2D::SimCacheWriteFrame(UObject
 
 		if (TextureData.Num() > 0)
 		{
-			UNDIRenderTargetVolumeSimCacheData* SimCacheData = CastChecked<UNDIRenderTargetVolumeSimCacheData>(StorageObject);
-			SimCacheData->Frames.SetNum(FMath::Max(SimCacheData->Frames.Num(), FrameIndex + 1));
-
-			FNDIRenderTargetVolumeSimCacheFrame* CacheFrame = &SimCacheData->Frames[FrameIndex];
-
-			CacheFrame->Size = FIntVector(InstanceData_GT->Size.X, InstanceData_GT->Size.Y, 1);
-			CacheFrame->Format = GetPixelFormatFromRenderTargetFormat(InstanceData_GT->Format);
-
-			const FName CompressionType = SimCacheData->CompressionType;
-			const bool bUseCompression = CompressionType.IsNone() == false;
-			const int TextureSizeBytes = TextureData.Num() * TextureData.GetTypeSize();
-			int CompressedSize = bUseCompression ? FCompression::CompressMemoryBound(CompressionType, TextureSizeBytes) : TextureSizeBytes;
-
-			CacheFrame->UncompressedSize = TextureSizeBytes;
-			CacheFrame->CompressedSize = 0;
-			uint8* FinalPixelData = reinterpret_cast<uint8*>(FMemory::Malloc(CompressedSize));
-			if (bUseCompression)
-			{
-				if (FCompression::CompressMemory(CompressionType, FinalPixelData, CompressedSize, TextureData.GetData(), TextureSizeBytes, COMPRESS_BiasMemory))
-				{
-					CacheFrame->CompressedSize = CompressedSize;
-				}
-				else
-				{
-					UE_LOG(LogNiagara, Error, TEXT("Error compressing render target data"));
-					return false;
-				}
-			}
-
-			if (CacheFrame->CompressedSize == 0)
-			{
-				FMemory::Memcpy(FinalPixelData, TextureData.GetData(), TextureSizeBytes);
-			}
-
-			// Update bulk data
-			CacheFrame->BulkData.Lock(LOCK_READ_WRITE);
-			{
-				const int32 FinalByteSize = CacheFrame->CompressedSize > 0 ? CacheFrame->CompressedSize : CacheFrame->UncompressedSize;
-				uint8* BulkDataPtr = reinterpret_cast<uint8*>(CacheFrame->BulkData.Realloc(FinalByteSize));
-				FMemory::Memcpy(BulkDataPtr, FinalPixelData, FinalByteSize);
-			}
-			CacheFrame->BulkData.Unlock();
-
-			FMemory::Free(FinalPixelData);
+			UNDIRenderTargetSimCacheData* SimCacheData = CastChecked<UNDIRenderTargetSimCacheData>(StorageObject);
+			SimCacheData->SetPixelData(
+				FrameIndex,
+				FIntVector(InstanceData_GT->Size.X, InstanceData_GT->Size.Y, 1),
+				GetPixelFormatFromRenderTargetFormat(InstanceData_GT->Format),
+				TextureData
+			);
 		}
 	}
 
@@ -700,65 +661,41 @@ NIAGARA_API bool UNiagaraDataInterfaceRenderTarget2D::SimCacheEndWrite(UObject* 
 
 NIAGARA_API bool UNiagaraDataInterfaceRenderTarget2D::SimCacheReadFrame(UObject* StorageObject, int FrameA, int FrameB, float Interp, FNiagaraSystemInstance* SystemInstance, void* OptionalPerInstanceData)
 {
-	UNDIRenderTargetVolumeSimCacheData* SimCacheData = CastChecked<UNDIRenderTargetVolumeSimCacheData>(StorageObject);
+	UNDIRenderTargetSimCacheData* SimCacheData = CastChecked<UNDIRenderTargetSimCacheData>(StorageObject);
 
 	FRenderTarget2DRWInstanceData_GameThread* InstanceData_GT = reinterpret_cast<FRenderTarget2DRWInstanceData_GameThread*>(OptionalPerInstanceData);
 
-
 	const int FrameIndex = Interp >= 0.5f ? FrameB : FrameA;
-	if (!SimCacheData->Frames.IsValidIndex(FrameIndex))
+	if (!SimCacheData->IsValidFrame(FrameIndex))
 	{
 		return false;
 	}
 
-	FNDIRenderTargetVolumeSimCacheFrame* CacheFrame = &SimCacheData->Frames[FrameIndex];
+	{
+		const FIntVector TextureSize = SimCacheData->GetTextureSize(FrameIndex);
+		const EPixelFormat TextureFormat = SimCacheData->GetTextureFormat(FrameIndex);
 
-	InstanceData_GT->Size = FIntPoint(CacheFrame->Size.X, CacheFrame->Size.Y);
-	InstanceData_GT->Format = NiagaraDataInterfaceRenderTargetCommon::GetRenderTargetFormatFromPixelFormat(CacheFrame->Format);
-	InstanceData_GT->Filter = TextureFilter::TF_Default;
+		InstanceData_GT->Size = FIntPoint(TextureSize.X, TextureSize.Y);
+		InstanceData_GT->Format = NiagaraDataInterfaceRenderTargetCommon::GetRenderTargetFormatFromPixelFormat(TextureFormat);
+		InstanceData_GT->Filter = TextureFilter::TF_Default;
+	}
 
 	PerInstanceTick(InstanceData_GT, SystemInstance, 0.0f);
 	PerInstanceTickPostSimulate(InstanceData_GT, SystemInstance, 0.0f);
 
-	if (InstanceData_GT->TargetTexture && CacheFrame->GetPixelData() != nullptr)
+	if (InstanceData_GT->TargetTexture && SimCacheData->HasPixelData(FrameIndex))
 	{
 		FNiagaraDataInterfaceProxyRenderTarget2DProxy* RT_Proxy = GetProxyAs<FNiagaraDataInterfaceProxyRenderTarget2DProxy>();
 		FTextureRenderTargetResource* RT_TargetTexture = InstanceData_GT->TargetTexture->GameThread_GetRenderTargetResource();
-		ENQUEUE_RENDER_COMMAND(NDIRenderTargetVolumeUpdate)
+		ENQUEUE_RENDER_COMMAND(NDIRenderTargetUpdate)
 			(
-				[RT_PixelFormat = CacheFrame->Format, RT_Proxy, RT_InstanceID = SystemInstance->GetId(), RT_TargetTexture, RT_CacheFrame = CacheFrame, RT_CompressionType = SimCacheData->CompressionType, RT_Format = InstanceData_GT->Format](FRHICommandListImmediate& RHICmdList)
+				[RT_Proxy, RT_InstanceID=SystemInstance->GetId(), RT_TargetTexture, RT_SimCacheData=SimCacheData, RT_FrameIndex=FrameIndex](FRHICommandListImmediate& RHICmdList)
 				{
 					if (FRenderTarget2DRWInstanceData_RenderThread* InstanceData_RT = RT_Proxy->SystemInstancesToProxyData_RT.Find(RT_InstanceID))
 					{
-						uint32 BlockBytes = GPixelFormats[RT_PixelFormat].BlockBytes;
-						FUpdateTextureRegion2D UpdateRegion(0, 0, 0, 0, InstanceData_RT->Size.X, InstanceData_RT->Size.Y);
-						const int32 DestPitch = InstanceData_RT->Size.X * BlockBytes;
-									
-						TArray<uint8> Decompressed;
-					
-						if (RT_CacheFrame->CompressedSize > 0)
-						{
-							Decompressed.AddUninitialized(BlockBytes * InstanceData_RT->Size.X * InstanceData_RT->Size.Y);
-							bool Success = FCompression::UncompressMemory(RT_CompressionType, Decompressed.GetData(), Decompressed.Num(), RT_CacheFrame->GetPixelData(), RT_CacheFrame->CompressedSize);
-							check(Success);
-						}
-
 						uint32 Stride;
 						uint8* OutBuffer = static_cast<uint8*>(RHICmdList.LockTexture2D(InstanceData_RT->TextureRHI, 0, RLM_WriteOnly, Stride, true));
-
-						const int32 SourcePitch = InstanceData_RT->Size.X * BlockBytes;
-
-						const uint8* SrcData = Decompressed.Num() > 0 ? Decompressed.GetData() : RT_CacheFrame->GetPixelData();
-							
-						uint8* DstData = OutBuffer;
-							
-						for (int32 y = 0; y < InstanceData_RT->Size.Y; ++y)
-						{
-							FMemory::Memcpy(DstData, SrcData, SourcePitch);
-							SrcData += SourcePitch;
-							DstData += Stride;
-						}
-
+						RT_SimCacheData->GetPixelData(RT_FrameIndex, OutBuffer, Stride, 0);
 						RHICmdList.UnlockTexture2D(InstanceData_RT->TextureRHI, 0, true);						
 						//RHICmdList.UpdateTexture2D(InstanceData_RT->TextureRHI, 0, UpdateRegion, DestPitch, RT_CacheFrame->PixelData);													
 					}
@@ -769,88 +706,17 @@ NIAGARA_API bool UNiagaraDataInterfaceRenderTarget2D::SimCacheReadFrame(UObject*
 	return true;
 }
 
-namespace NiagaraRenderTarget2DImageHelper
+bool UNiagaraDataInterfaceRenderTarget2D::SimCacheCompareFrame(const UObject* LhsStorageObject, const UObject* RhsStorageObject, int FrameIndex, TOptional<float> Tolerance, FString& OutErrors) const
 {
-	void ConvertPixel(const uint8* SourceData, EPixelFormat Format, FFloat16Color& OutColor)
-	{
-		switch (Format)
-		{
-		case PF_FloatRGB:
-			OutColor.R = *reinterpret_cast<const float*>(SourceData);
-			OutColor.G = *reinterpret_cast<const float*>(SourceData + 4);
-			OutColor.B = *reinterpret_cast<const float*>(SourceData + 8);
-		case PF_FloatRGBA:
-			OutColor.R = *reinterpret_cast<const float*>(SourceData);
-			OutColor.G = *reinterpret_cast<const float*>(SourceData + 4);
-			OutColor.B = *reinterpret_cast<const float*>(SourceData + 8);
-			OutColor.A = *reinterpret_cast<const float*>(SourceData + 12);
-		case PF_G16R16F:
-		case PF_G16R16F_FILTER:
-			FMemory::Memcpy(&OutColor.R, SourceData, 4); //-V512
-		default: // do nothing;
-			break;
-		}
-	}
+	const UNDIRenderTargetSimCacheData* LhsSimCacheData = CastChecked<UNDIRenderTargetSimCacheData>(LhsStorageObject);
+	const UNDIRenderTargetSimCacheData* RhsSimCacheData = CastChecked<UNDIRenderTargetSimCacheData>(RhsStorageObject);
+	return LhsSimCacheData->CompareFrame(RhsSimCacheData, FrameIndex, Tolerance, OutErrors);
 }
 
 TSharedPtr<FJsonObject> UNiagaraDataInterfaceRenderTarget2D::SimCacheToJson(const UObject* StorageObject, int FrameIndex, TOptional<FString> TargetFolder, TOptional<FString> FilenamePrefix) const
 {
-	const UNDIRenderTargetVolumeSimCacheData* SimCacheData = CastChecked<UNDIRenderTargetVolumeSimCacheData>(StorageObject);
-	if (SimCacheData->Frames.IsValidIndex(FrameIndex))
-	{
-		FNDIRenderTargetVolumeSimCacheFrame CacheFrame = SimCacheData->Frames[FrameIndex];
-		TSharedPtr<FJsonObject> JsonCacheObject = MakeShared<FJsonObject>();
-		JsonCacheObject->SetStringField(TEXT("CompressionType"), SimCacheData->CompressionType.ToString());
-		JsonCacheObject->SetNumberField(TEXT("PixelFormat"), static_cast<int32>(CacheFrame.Format));
-		JsonCacheObject->SetNumberField(TEXT("CompressedSize"), CacheFrame.CompressedSize);
-		JsonCacheObject->SetNumberField(TEXT("UncompressedSize"), CacheFrame.UncompressedSize);
-		JsonCacheObject->SetNumberField(TEXT("SizeX"), CacheFrame.Size.X);
-		JsonCacheObject->SetNumberField(TEXT("SizeY"), CacheFrame.Size.Y);
-		
-		const uint8* PixelData = CacheFrame.GetPixelData();
-		if (!PixelData || !TargetFolder.IsSet() || !FilenamePrefix.IsSet())
-		{
-			return JsonCacheObject;
-		}
-
-		ERawImageFormat::Type ImageFormat = FImageCoreUtils::GetRawImageFormatForPixelFormat(CacheFrame.Format);
-		if (ImageFormat != ERawImageFormat::RGBA16F)
-		{
-			UE_LOG(LogNiagara, Error, TEXT("Unable to save render target to file with current pixel format"));
-			return JsonCacheObject;
-		}
-
-		uint32 PixelCount = CacheFrame.Size.X * CacheFrame.Size.Y;
-		uint32 BlockBytes = GPixelFormats[CacheFrame.Format].BlockBytes;
-		TArray<uint8> Decompressed;
-		if (CacheFrame.CompressedSize > 0)
-		{
-			Decompressed.AddUninitialized(BlockBytes * PixelCount);
-			if (!FCompression::UncompressMemory(SimCacheData->CompressionType, Decompressed.GetData(), Decompressed.Num(), PixelData, CacheFrame.CompressedSize))
-			{
-				UE_LOG(LogNiagara, Error, TEXT("Error decompressing render target data"));
-				return JsonCacheObject;
-			}
-		}
-		const uint8* SrcData = Decompressed.Num() > 0 ? Decompressed.GetData() : PixelData;
-
-		// we need to convert the raw pixel data into a format that the image utils understand 
-		TArray<FFloat16Color> ImagePixelData;
-		ImagePixelData.AddZeroed(PixelCount);
-		for (uint32 Index = 0; Index < PixelCount; Index++)
-		{
-			uint32 Offset = Index * BlockBytes;
-			NiagaraRenderTarget2DImageHelper::ConvertPixel(SrcData + Offset, CacheFrame.Format, ImagePixelData[Index]);
-		}
-		
-		FImageView ImageView(ImagePixelData.GetData(), CacheFrame.Size.X, CacheFrame.Size.Y, ImageFormat);
-		if (FImageUtils::SaveImageByExtension(*FPaths::Combine(TargetFolder.GetValue(), FilenamePrefix.GetValue() + ".exr"), ImageView))
-		{
-			JsonCacheObject->SetStringField(TEXT("TextureData"), FilenamePrefix.GetValue() + ".exr");
-			return JsonCacheObject;
-		}		
-	}
-	return TSharedPtr<FJsonObject>();
+	const UNDIRenderTargetSimCacheData* SimCacheData = CastChecked<UNDIRenderTargetSimCacheData>(StorageObject);
+	return SimCacheData->FrameToJson(FrameIndex, TargetFolder, FilenamePrefix);
 }
 
 void UNiagaraDataInterfaceRenderTarget2D::VMSetSize(FVectorVMExternalFunctionContext& Context)
