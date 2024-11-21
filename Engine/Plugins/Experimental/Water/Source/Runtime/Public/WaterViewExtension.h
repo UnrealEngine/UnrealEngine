@@ -59,6 +59,8 @@ public:
 	};
 	TWeakObjectPtrKeyMap<AWaterZone, FWaterZoneInfo> WaterZoneInfos;
 
+	bool ForceWaterZoneInfoRebuild = false;
+
 private:
 	int32 CurrentNumViews = 0;
 
@@ -108,6 +110,8 @@ private:
 	int32 GetViewIndex(const FSceneView& InView) const;
 
 	void DrawDebugInfo(FSceneView& InView, AWaterZone* WaterZone);
+
+	void OnWorldDestroyed(UWorld* InWorld);
 };
 
 struct FWaterMeshGPUWork
