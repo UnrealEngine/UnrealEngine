@@ -2822,6 +2822,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		dll[dllNameSize] = 0;
 
 		currentDir = reader.ReadString();
+		reader.ReadString(application.Clear());
 		DEBUG_LOG_PIPE(L"CreateProcess", L"%ls %ls", application.data, originalCmd.data);
 	}
 
