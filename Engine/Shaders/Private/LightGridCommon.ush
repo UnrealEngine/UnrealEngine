@@ -274,16 +274,16 @@ FDirectionalLightData GetDirectionalLightData(uint EyeIndex)
 	return Result;
 }
 
-FLocalLightData GetLocalLightData_Internal(
-	uint LocalLightIndex,
+FForwardLightData GetForwardLightData_Internal(
+	uint LightIndex,
 	uint ClusteredDeferredSupportedEndIndex,
 	uint SimpleLightsEndIndex,
 	float4 InData0, float4 InData1, float4 InData2, float4 InData3, float4 InData4, float4 InData5)
 {
-	FLocalLightData Out = (FLocalLightData)0;
+	FForwardLightData Out = (FForwardLightData)0;
 
-	Out.bClusteredDeferredSupported					= LocalLightIndex <  ClusteredDeferredSupportedEndIndex;
-	Out.bIsSimpleLight								= LocalLightIndex <  SimpleLightsEndIndex;
+	Out.bClusteredDeferredSupported					= LightIndex < ClusteredDeferredSupportedEndIndex;
+	Out.bIsSimpleLight								= LightIndex < SimpleLightsEndIndex;
 	Out.LightPositionAndInvRadius					= InData0;
 	Out.LightColorAndIdAndFalloffExponent			= InData1;
 	Out.LightDirectionAndSceneInfoExtraDataPacked	= InData2;
@@ -298,21 +298,26 @@ FLocalLightData GetLocalLightData_Internal(
 	return Out;
 }
 
+FForwardLightData GetForwardLightDataNonStereo(uint LightIndex)
+{
+	const uint LightBaseIndex = LightIndex * FORWARD_LIGHT_DATA_STRIDE;
+
+	return GetForwardLightData_Internal(
+		LightIndex,
+		ForwardLightStruct.ClusteredDeferredSupportedEndIndex,
+		ForwardLightStruct.SimpleLightsEndIndex,
+		ForwardLightStruct.ForwardLightBuffer[LightBaseIndex + 0],
+		ForwardLightStruct.ForwardLightBuffer[LightBaseIndex + 1],
+		ForwardLightStruct.ForwardLightBuffer[LightBaseIndex + 2],
+		ForwardLightStruct.ForwardLightBuffer[LightBaseIndex + 3],
+		ForwardLightStruct.ForwardLightBuffer[LightBaseIndex + 4],
+		ForwardLightStruct.ForwardLightBuffer[LightBaseIndex + 5]);
+}
+
 FLocalLightData GetLocalLightDataNonStereo(uint LocalLightIndex)
 {
 	FLocalLightData Out;
-	uint LocalLightBaseIndex = LocalLightIndex * FORWARD_LIGHT_DATA_STRIDE;
-
-	Out = GetLocalLightData_Internal(
-		LocalLightIndex,
-		ForwardLightStruct.ClusteredDeferredSupportedEndIndex,
-		ForwardLightStruct.SimpleLightsEndIndex,
-		ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 0],
-		ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 1],
-		ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 2],
-		ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 3],
-		ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 4],
-		ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 5]);
+	Out.Internal = GetForwardLightDataNonStereo(LocalLightIndex);
 	return Out;
 }
 
@@ -328,7 +333,7 @@ FLocalLightData GetLocalLightData(uint GridIndex, uint EyeIndex)
 		uint LocalLightIndex = GetCulledLightDataGrid(GridIndex);
 		uint LocalLightBaseIndex = LocalLightIndex * FORWARD_LIGHT_DATA_STRIDE;
 
-		Out = GetLocalLightData_Internal(
+		Out.Internal = GetForwardLightData_Internal(
 			LocalLightIndex, 
 			ForwardLightStruct.ClusteredDeferredSupportedEndIndex,
 			ForwardLightStruct.SimpleLightsEndIndex,
@@ -345,7 +350,7 @@ FLocalLightData GetLocalLightData(uint GridIndex, uint EyeIndex)
 		uint LocalLightIndex = GetCulledLightDataGridISR(GridIndex);
 		uint LocalLightBaseIndex = LocalLightIndex * FORWARD_LIGHT_DATA_STRIDE;
 
-		Out = GetLocalLightData_Internal(
+		Out.Internal = GetForwardLightData_Internal(
 			LocalLightIndex,
 			ForwardLightStructISR.ClusteredDeferredSupportedEndIndex,
 			ForwardLightStructISR.SimpleLightsEndIndex,

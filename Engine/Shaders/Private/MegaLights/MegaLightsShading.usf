@@ -333,7 +333,7 @@ void ShadeLightSamplesCS(
 							if (bDebug)
 							{
 								Newline(Context);
-								Print(Context, LocalLightData.LightSceneId, Select(LocalLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
+								Print(Context, LocalLightData.Internal.LightSceneId, Select(LocalLightData.Internal.LightSceneId == DebugLightId, FontSelected, FontValue));
 								Print(Context, SampleWeight, FontValue);
 							}
 							#endif

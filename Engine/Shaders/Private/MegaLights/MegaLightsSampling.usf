@@ -244,9 +244,9 @@ void SampleLight(uint2 ScreenCoord, float3 TranslatedWorldPosition, const FMegaL
 	bool bWasVisibleInLastFrame = false;
 
 	#if GUIDE_BY_HISTORY
-	if (bHasValidHistory && LightTargetPDF.Weight > MinSampleWeight && LocalLightData.PrevLocalLightIndex >= 0)
+	if (bHasValidHistory && LightTargetPDF.Weight > MinSampleWeight && LocalLightData.Internal.PrevLocalLightIndex >= 0)
 	{
-		bWasVisibleInLastFrame = GetLightVisibility(VisibleLightHash, LocalLightData.PrevLocalLightIndex);
+		bWasVisibleInLastFrame = GetLightVisibility(VisibleLightHash, LocalLightData.Internal.PrevLocalLightIndex);
 		LightTargetPDF.Weight *= bWasVisibleInLastFrame ? 1.0f : LightWasHiddenPDFWeightScale;
 	}
 	#endif
@@ -255,14 +255,14 @@ void SampleLight(uint2 ScreenCoord, float3 TranslatedWorldPosition, const FMegaL
 	if (Debug.bActive)
 	{
 		Newline(Debug.Context);
-		Print(Debug.Context, LocalLightData.LightSceneId, Select(LocalLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
-		Print(Debug.Context, LocalLightIndex, Select(LocalLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
+		Print(Debug.Context, LocalLightData.Internal.LightSceneId, Select(LocalLightData.Internal.LightSceneId == DebugLightId, FontSelected, FontValue));
+		Print(Debug.Context, LocalLightIndex, Select(LocalLightData.Internal.LightSceneId == DebugLightId, FontSelected, FontValue));
 		Print(Debug.Context, LightTargetPDF.Weight, Select(LightTargetPDF.Weight > MinSampleWeight, FontWhite, FontGrey));
 		Print(Debug.Context, LightData.LightFunctionAtlasLightIndex, Select(LightData.LightFunctionAtlasLightIndex != 0, FontWhite, FontGrey));
 		Print(Debug.Context, LightData.IESAtlasIndex, Select(LightData.IESAtlasIndex != -1, FontWhite, FontGrey));
 		Print(Debug.Context, bWasVisibleInLastFrame ? 1u : 0u, Select(bWasVisibleInLastFrame, FontWhite, FontGrey));
 
-		if ((DebugVisualizeLight != 0 && LocalLightData.LightSceneId == DebugLightId) || DebugVisualizeLight == 2)
+		if ((DebugVisualizeLight != 0 && LocalLightData.Internal.LightSceneId == DebugLightId) || DebugVisualizeLight == 2)
 		{
 			AddSphereTWS(Debug.Context, LightData.TranslatedWorldPosition, 10.0f, float4(0, 1, 0, 1));
 			AddLineTWS(Debug.Context, TranslatedWorldPosition, LightData.TranslatedWorldPosition, float4(0, 1, 0, 1));
@@ -543,9 +543,9 @@ void GenerateLightSamplesCS(
 					LightSampleRay.bSupportScreenTrace = !Material.bIsHair;
 
 					#if GUIDE_BY_HISTORY
-					if (bHasValidHistory && LocalLightData.PrevLocalLightIndex >= 0)
+					if (bHasValidHistory && LocalLightData.Internal.PrevLocalLightIndex >= 0)
 					{
-						uint VisibleInLastFrameMask = GetLightVisibilityMask(VisibleLightMaskHash, LocalLightData.PrevLocalLightIndex);
+						uint VisibleInLastFrameMask = GetLightVisibilityMask(VisibleLightMaskHash, LocalLightData.Internal.PrevLocalLightIndex);
 						bGuidedAsVisible = CandidateLightSample.bLightWasVisible;
 
 						if (GuideByHistoryMode == 2)
@@ -612,10 +612,10 @@ void GenerateLightSamplesCS(
 					if (Debug.bActive)
 					{						
 						Newline(Debug.Context);
-						Print(Debug.Context, LocalLightData.LightSceneId, Select(LocalLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
+						Print(Debug.Context, LocalLightData.Internal.LightSceneId, Select(LocalLightData.Internal.LightSceneId == DebugLightId, FontSelected, FontValue));
 						Print(Debug.Context, LightSample.Weight, FontValue);
 
-						const uint VisibleInLastFrameMask = GetLightVisibilityMask(VisibleLightMaskHash, LocalLightData.PrevLocalLightIndex);
+						const uint VisibleInLastFrameMask = GetLightVisibilityMask(VisibleLightMaskHash, LocalLightData.Internal.PrevLocalLightIndex);
 						uint VisibleInLastFrameMaskDebug = 0;
 						VisibleInLastFrameMaskDebug += VisibleInLastFrameMask & 0x1 ? 1 : 0;
 						VisibleInLastFrameMaskDebug += VisibleInLastFrameMask & 0x2 ? 10 : 0;

@@ -36,7 +36,7 @@ void VirtualShadowMapTraceLightSamplesCS(
 
 		// Get VSM from LocalLightIndex
 		const FLocalLightData LocalLightData = GetLocalLightDataNonStereo(LightSample.LocalLightIndex);
-		const int VirtualShadowMapId = LocalLightData.VirtualShadowMapId;
+		const int VirtualShadowMapId = LocalLightData.Internal.VirtualShadowMapId;
 
 		// Should we select for this separately in the tile classification instead?
 		if (VirtualShadowMapId != INDEX_NONE)

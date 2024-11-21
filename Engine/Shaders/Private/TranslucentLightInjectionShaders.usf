@@ -365,9 +365,9 @@ void InjectBatchMainPS(
 					if (Attenuation > 0.0f)
 					{
 #if VIRTUAL_SHADOW_MAP
-						if (LocalLightData.VirtualShadowMapId != INDEX_NONE)
+						if (LocalLightData.Internal.VirtualShadowMapId != INDEX_NONE)
 						{
-							FVirtualShadowMapSampleResult VirtualShadowMapSample = SampleVirtualShadowMapTranslatedWorld(LocalLightData.VirtualShadowMapId, TranslatedWorldPositionForLighting);
+							FVirtualShadowMapSampleResult VirtualShadowMapSample = SampleVirtualShadowMapTranslatedWorld(LocalLightData.Internal.VirtualShadowMapId, TranslatedWorldPositionForLighting);
 							ShadowFactor *= VirtualShadowMapSample.ShadowFactor;
 						}
 #endif

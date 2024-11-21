@@ -69,8 +69,8 @@ struct FDirectionalLightData
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
-// Local light data - 'Compact' light data used in LightGrid
-struct FLocalLightData
+// Forward light data
+struct FForwardLightData
 {
 	// Raw value form light buffers
 	float4 LightPositionAndInvRadius;
@@ -91,6 +91,17 @@ struct FLocalLightData
 	int  PrevLocalLightIndex;
 	/** Index into GPUScene lights */
 	int LightSceneId;
+};
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// Helper struct to provide type safety when loading lights from the Light Grid
+// Local lights can optimize bRadialLight=true
+struct FLocalLightData
+{
+	FForwardLightData Internal;
+#if !COMPILER_SUPPORTS_HLSL2021
+	uint Unused; // necessary to avoid ambiguity with struct FForwardLightData
+#endif
 };
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -192,24 +203,44 @@ struct FDeferredLightData
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Pack/unpack function related to light structures
 
-float3 UnpackLightTranslatedWorldPosition(FLocalLightData In)
+float3 UnpackLightTranslatedWorldPosition(FForwardLightData In)
 {
 	return In.LightPositionAndInvRadius.xyz;
 }
 
-float UnpackLightInvRadius(FLocalLightData In)
+float3 UnpackLightTranslatedWorldPosition(FLocalLightData In)
+{
+	return UnpackLightTranslatedWorldPosition(In.Internal);
+}
+
+float UnpackLightInvRadius(FForwardLightData In)
 {
 	return In.LightPositionAndInvRadius.w;
 }
 
-float3 UnpackLightDirection(FLocalLightData In)
+float UnpackLightInvRadius(FLocalLightData In)
+{
+	return UnpackLightInvRadius(In.Internal);
+}
+
+float3 UnpackLightDirection(FForwardLightData In)
 {
 	return In.LightDirectionAndSceneInfoExtraDataPacked.xyz;
 }
 
-uint UnpackLightSceneInfoExtraDataPacked(FLocalLightData In)
+float3 UnpackLightDirection(FLocalLightData In)
+{
+	return UnpackLightDirection(In.Internal);
+}
+
+uint UnpackLightSceneInfoExtraDataPacked(FForwardLightData In)
 {
 	return asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
+}
+
+uint UnpackLightSceneInfoExtraDataPacked(FLocalLightData In)
+{
+	return UnpackLightSceneInfoExtraDataPacked(In.Internal);
 }
 
 float3 UnpackLightColor(float2 In)
@@ -221,9 +252,14 @@ float3 UnpackLightColor(float2 In)
 	return In.x * Dir;
 }
 
-float3 UnpackLightColor(FLocalLightData In)
+float3 UnpackLightColor(FForwardLightData In)
 {
 	return UnpackLightColor(In.LightColorAndIdAndFalloffExponent.xy);
+}
+
+float3 UnpackLightColor(FLocalLightData In)
+{
+	return UnpackLightColor(In.Internal);
 }
 
 float UnpackLightFalloffExponent(FLocalLightData In)
@@ -242,10 +278,15 @@ uint UnpackLightingChannelMask(uint In)
 	return (In >> 8) & LIGHTING_CHANNEL_MASK;
 }
 
-uint UnpackLightingChannelMask(FLocalLightData In)
+uint UnpackLightingChannelMask(FForwardLightData In)
 {
 	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
 	return UnpackLightingChannelMask(LightSceneInfoExtraDataPacked);
+}
+
+uint UnpackLightingChannelMask(FLocalLightData In)
+{
+	return UnpackLightingChannelMask(In.Internal);
 }
 
 uint UnpackLightType(uint InLightSceneInfoExtraDataPacked)
@@ -258,10 +299,15 @@ bool UnpackCastShadow(uint InLightSceneInfoExtraDataPacked)
 	return ((InLightSceneInfoExtraDataPacked >> 18) & 0x1) != 0;
 }
 
-bool UnpackCastShadow(FLocalLightData In)
+bool UnpackCastShadow(FForwardLightData In)
 {
 	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
 	return UnpackCastShadow(LightSceneInfoExtraDataPacked);
+}
+
+bool UnpackCastShadow(FLocalLightData In)
+{
+	return UnpackCastShadow(In.Internal);
 }
 
 bool UnpackHasLightFunction(uint InLightSceneInfoExtraDataPacked)
@@ -269,10 +315,15 @@ bool UnpackHasLightFunction(uint InLightSceneInfoExtraDataPacked)
 	return ((InLightSceneInfoExtraDataPacked >> 19) & 0x1) != 0;
 }
 
-bool UnpackHasLightFunction(FLocalLightData In)
+bool UnpackHasLightFunction(FForwardLightData In)
 {
 	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
 	return UnpackHasLightFunction(LightSceneInfoExtraDataPacked);
+}
+
+bool UnpackHasLightFunction(FLocalLightData In)
+{
+	return UnpackHasLightFunction(In.Internal);
 }
 
 uint UnpackLightFunctionAtlasIndex(uint InLightSceneInfoExtraDataPacked)
@@ -280,10 +331,15 @@ uint UnpackLightFunctionAtlasIndex(uint InLightSceneInfoExtraDataPacked)
 	return ((InLightSceneInfoExtraDataPacked >> 20) & 0xFF);
 }
 
-uint UnpackLightFunctionAtlasIndex(FLocalLightData In)
+uint UnpackLightFunctionAtlasIndex(FForwardLightData In)
 {
 	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
 	return UnpackLightFunctionAtlasIndex(LightSceneInfoExtraDataPacked);
+}
+
+uint UnpackLightFunctionAtlasIndex(FLocalLightData In)
+{
+	return UnpackLightFunctionAtlasIndex(In.Internal);
 }
 
 uint UnpackAffectsTranslucentLighting(uint InLightSceneInfoExtraDataPacked)
@@ -291,10 +347,15 @@ uint UnpackAffectsTranslucentLighting(uint InLightSceneInfoExtraDataPacked)
 	return ((InLightSceneInfoExtraDataPacked >> 28) & 0x1);
 }
 
-uint UnpackAffectsTranslucentLighting(FLocalLightData In)
+uint UnpackAffectsTranslucentLighting(FForwardLightData In)
 {
 	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
 	return UnpackAffectsTranslucentLighting(LightSceneInfoExtraDataPacked);
+}
+
+uint UnpackAffectsTranslucentLighting(FLocalLightData In)
+{
+	return UnpackAffectsTranslucentLighting(In.Internal);
 }
 
 uint UnpackIsHandledByMegaLights(uint InLightSceneInfoExtraDataPacked)
@@ -302,56 +363,106 @@ uint UnpackIsHandledByMegaLights(uint InLightSceneInfoExtraDataPacked)
 	return ((InLightSceneInfoExtraDataPacked >> 29) & 0x1);
 }
 
-uint UnpackIsHandledByMegaLights(FLocalLightData In)
+uint UnpackIsHandledByMegaLights(FForwardLightData In)
 {
 	const uint LightSceneInfoExtraDataPacked = asuint(In.LightDirectionAndSceneInfoExtraDataPacked.w);
 	return UnpackIsHandledByMegaLights(LightSceneInfoExtraDataPacked);
 }
 
-float UnpackVolumetricScatteringIntensity(FLocalLightData In)
+uint UnpackIsHandledByMegaLights(FLocalLightData In)
+{
+	return UnpackIsHandledByMegaLights(In.Internal);
+}
+
+float UnpackVolumetricScatteringIntensity(FForwardLightData In)
 {
 	return f16tof32(asuint(In.SpotAnglesAndSourceRadiusPacked.w) >> 16);
 }
 
-float UnpackLightSourceRadius(FLocalLightData In)
+float UnpackVolumetricScatteringIntensity(FLocalLightData In)
+{
+	return UnpackVolumetricScatteringIntensity(In.Internal);
+}
+
+float UnpackLightSourceRadius(FForwardLightData In)
 {
 	return f16tof32(asuint(In.SpotAnglesAndSourceRadiusPacked.z) & 0xFFFF);
 }
 
-float UnpackLightSoftSourceRadius(FLocalLightData In)
+float UnpackLightSourceRadius(FLocalLightData In)
+{
+	return UnpackLightSourceRadius(In.Internal);
+}
+
+float UnpackLightSoftSourceRadius(FForwardLightData In)
 {
 	return f16tof32(asuint(In.SpotAnglesAndSourceRadiusPacked.z) >> 16);
 }
 
-float UnpackLightSourceLength(FLocalLightData In)
+float UnpackLightSoftSourceRadius(FLocalLightData In)
+{
+	return UnpackLightSoftSourceRadius(In.Internal);
+}
+
+float UnpackLightSourceLength(FForwardLightData In)
 {
 	return f16tof32(asuint(In.SpotAnglesAndSourceRadiusPacked.w));
 }
 
-float GetLightSourceRadius(FLocalLightData In)
+float UnpackLightSourceLength(FLocalLightData In)
+{
+	return UnpackLightSourceLength(In.Internal);
+}
+
+float GetLightSourceRadius(FForwardLightData In)
 {	
 	return UnpackLightSourceRadius(In);
 }
 
-float2 GetLightSpotAngles(FLocalLightData In)
+float GetLightSourceRadius(FLocalLightData In)
+{
+	return GetLightSourceRadius(In.Internal);
+}
+
+float2 GetLightSpotAngles(FForwardLightData In)
 {
 	return In.SpotAnglesAndSourceRadiusPacked.xy;
 }
 
-float UnpackLightSpecularScale(FLocalLightData In)
+float2 GetLightSpotAngles(FLocalLightData In)
+{
+	return GetLightSpotAngles(In.Internal);
+}
+
+float UnpackLightSpecularScale(FForwardLightData In)
 {
 	return UnpackUnorm10(asuint(In.LightTangentAndIESDataAndSpecularScale.w));
 }
 
-float UnpackLightDiffuseScale(FLocalLightData In)
+float UnpackLightSpecularScale(FLocalLightData In)
+{
+	return UnpackLightSpecularScale(In.Internal);
+}
+
+float UnpackLightDiffuseScale(FForwardLightData In)
 {
 	return UnpackUnorm10(asuint(In.LightTangentAndIESDataAndSpecularScale.w)>>10);
 }
 
-float UnpackLigthIESAtlasIndex(FLocalLightData In)
+float UnpackLightDiffuseScale(FLocalLightData In)
+{
+	return UnpackLightDiffuseScale(In.Internal);
+}
+
+float UnpackLigthIESAtlasIndex(FForwardLightData In)
 {
 	// Offset IESAtlasIndex here in order to preserve INDEX_NONE = -1 after encoding
 	return int(asuint(In.LightTangentAndIESDataAndSpecularScale.w) >> 20) - 1;
+}
+
+float UnpackLigthIESAtlasIndex(FLocalLightData In)
+{
+	return UnpackLigthIESAtlasIndex(In.Internal);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -366,9 +477,9 @@ FRectTexture ConvertToRectTexture(FDeferredLightData In)
 	return Output;
 }
 
-// Helper function for converting FLocalLightData into FDeferredLightData
+// Helper function for converting FForwardLightData into FDeferredLightData
 FDeferredLightData ConvertToDeferredLight(
-	const FLocalLightData In, 
+	const FForwardLightData In, 
 	float InSpecularScale, 
 	inout half4 OutPreviewShadowMapChannelMask,
 	inout uint  OutLightingChannelMask)
@@ -388,10 +499,10 @@ FDeferredLightData ConvertToDeferredLight(
 	Out.SourceLength			= UnpackLightSourceLength(In);
 	Out.Tangent					= In.LightTangentAndIESDataAndSpecularScale.xyz;
 	Out.SoftSourceRadius		= UnpackLightSoftSourceRadius(In);
-	Out.bInverseSquared			= Out.FalloffExponent == 0;
+	Out.bInverseSquared			= Out.FalloffExponent == 0 && (LightType != LIGHT_TYPE_DIRECTIONAL); // Directional lights don't use 'inverse squared attenuation'
 	Out.SpecularScale			= UnpackLightSpecularScale(In) * InSpecularScale;
 	Out.DiffuseScale			= UnpackLightDiffuseScale(In);
-	Out.bRadialLight			= true;
+	Out.bRadialLight			= LightType != LIGHT_TYPE_DIRECTIONAL;
 	Out.bSpotLight				= LightType == LIGHT_TYPE_SPOT;
 	Out.bRectLight				= LightType == LIGHT_TYPE_RECT;
 	Out.HairTransmittance		= InitHairTransmittanceData();
@@ -416,6 +527,26 @@ FDeferredLightData ConvertToDeferredLight(
 	OutPreviewShadowMapChannelMask	= UnpackShadowMapChannelMask(LightSceneInfoExtraDataPacked >> 4);
 	OutLightingChannelMask			= UnpackLightingChannelMask(LightSceneInfoExtraDataPacked);
 	return Out;
+}
+
+FDeferredLightData ConvertToDeferredLight(
+	const FLocalLightData In, 
+	float InSpecularScale, 
+	inout half4 OutPreviewShadowMapChannelMask,
+	inout uint  OutLightingChannelMask)
+{
+	FDeferredLightData DeferredLightData = ConvertToDeferredLight(In.Internal, InSpecularScale, OutPreviewShadowMapChannelMask, OutLightingChannelMask);
+	DeferredLightData.bRadialLight = true;
+	DeferredLightData.bInverseSquared = DeferredLightData.FalloffExponent == 0;
+
+	return DeferredLightData;
+}
+
+FDeferredLightData ConvertToDeferredLight(const FForwardLightData In)
+{
+	half4 OutPreviewShadowMapChannelMask = 0;
+	uint OutLightingChannelMask = LIGHTING_CHANNEL_MASK;
+	return ConvertToDeferredLight(In, 1.0f, OutPreviewShadowMapChannelMask, OutLightingChannelMask);
 }
 
 FDeferredLightData ConvertToDeferredLight(const FLocalLightData In)
@@ -475,7 +606,7 @@ FLightShaderParameters ConvertToLightShaderParameters(FDeferredLightData In)
 	return Out;
 }
 
-FLightShaderParameters ConvertFromLocal(const FLocalLightData In)
+FLightShaderParameters ConvertFromForward(const FForwardLightData In)
 {
 	FLightShaderParameters Out	= (FLightShaderParameters)0;
 	Out.TranslatedWorldPosition	= In.LightPositionAndInvRadius.xyz;
@@ -507,6 +638,11 @@ FLightShaderParameters ConvertFromLocal(const FLocalLightData In)
 	Out.RectLightAtlasMaxLevel	= RectLightData.AtlasData.AtlasMaxLevel;
 
 	return Out;
+}
+
+FLightShaderParameters ConvertFromLocal(const FLocalLightData In)
+{
+	return ConvertFromForward(In.Internal);
 }
 
 // Helper function for converting FDirectionalLightData into FDeferredLightData
@@ -563,7 +699,7 @@ FDeferredLightData ConvertToDeferredLight(FLightSceneData In, FLightViewData InV
 	Out.SourceLength			= In.SourceLength;
 	Out.Tangent					= In.Tangent;
 	Out.SoftSourceRadius		= In.SoftSourceRadius;
-	Out.bInverseSquared			= In.FalloffExponent == 0;
+	Out.bInverseSquared			= In.FalloffExponent == 0 && (LightType != LIGHT_TYPE_DIRECTIONAL); // Directional lights don't use 'inverse squared attenuation'
 	Out.SpecularScale			= In.SpecularScale;
 	Out.DiffuseScale			= In.DiffuseScale;
 	Out.bRadialLight			= LightType != LIGHT_TYPE_DIRECTIONAL;
@@ -622,10 +758,10 @@ FLightShaderParameters ConvertToLightShaderParameters(FLightSceneData In, FLight
 FSimpleDeferredLightData ConvertToSimpleLight(FLocalLightData In)
 {
 	FSimpleDeferredLightData Out = (FSimpleDeferredLightData)0;
-	Out.TranslatedWorldPosition = In.LightPositionAndInvRadius.xyz;
-	Out.InvRadius				= In.LightPositionAndInvRadius.w;
-	Out.Color					= UnpackLightColor(In.LightColorAndIdAndFalloffExponent.xy);
-	Out.FalloffExponent			= In.LightColorAndIdAndFalloffExponent.w;
+	Out.TranslatedWorldPosition = In.Internal.LightPositionAndInvRadius.xyz;
+	Out.InvRadius				= In.Internal.LightPositionAndInvRadius.w;
+	Out.Color					= UnpackLightColor(In.Internal.LightColorAndIdAndFalloffExponent.xy);
+	Out.FalloffExponent			= In.Internal.LightColorAndIdAndFalloffExponent.w;
 	Out.bInverseSquared			= Out.FalloffExponent == 0;
 	return Out;
 }
@@ -634,8 +770,13 @@ FSimpleDeferredLightData ConvertToSimpleLight(FLocalLightData In)
 // Helper functions
 
 // Return true if the point is influenced by the light
-bool IsLightVisible(FLocalLightData InLight, float3 TranslatedWorldPosition)
+bool IsLightVisible(FForwardLightData InLight, float3 TranslatedWorldPosition)
 {
 	float InvLightRadiusSq = InLight.LightPositionAndInvRadius.w * InLight.LightPositionAndInvRadius.w;
 	return length2(TranslatedWorldPosition - InLight.LightPositionAndInvRadius.xyz) * InvLightRadiusSq <= 1.0f;
+}
+
+bool IsLightVisible(FLocalLightData InLight, float3 TranslatedWorldPosition)
+{
+	return IsLightVisible(InLight.Internal, TranslatedWorldPosition);
 }

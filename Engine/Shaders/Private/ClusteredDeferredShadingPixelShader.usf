@@ -146,7 +146,7 @@ float4 GetSimpleLightLighting(
 	for (; GridLightListIndex < NumLightsInGridCell; GridLightListIndex++)
 	{
 		const FLocalLightData LocalLight = GetLocalLightData(CulledLightGridHeader.DataStartIndex + GridLightListIndex, EyeIndex);
-		if (!LocalLight.bIsSimpleLight)
+		if (!LocalLight.Internal.bIsSimpleLight)
 		{
 			break;
 		}
@@ -260,7 +260,7 @@ float4 GetLightGridLocalLighting(
 
 		// The lights are sorted such that all that support clustered deferred are at the beginning, there might be others
 		// (e.g., lights with dynamic shadows) so we break out when the condition fails.
-		if (!LocalLight.bClusteredDeferredSupported)
+		if (!LocalLight.Internal.bClusteredDeferredSupported)
 		{
 			break;
 		}
@@ -287,13 +287,13 @@ float4 GetLightGridLocalLighting(
 		// NOTE: We have to do the search as in the deferred pass again currently as the shadow masks
 		// are packed according to a prune light list that contains only shadow-casting lights.
 		uint VSMGridLightListIndex = GridLightListIndex;
-		if (LocalLight.VirtualShadowMapId != INDEX_NONE)
+		if (LocalLight.Internal.VirtualShadowMapId != INDEX_NONE)
 		{
 			LightAttenuation = GetVirtualShadowMapMaskForLight(
 				ShadowMask,
 				uint2(PixelPos),
 				SceneDepth,
-				LocalLight.VirtualShadowMapId,
+				LocalLight.Internal.VirtualShadowMapId,
 				TranslatedWorldPosition,
 				VSMGridLightListIndex).xxxx;
 		}
@@ -308,7 +308,7 @@ float4 GetLightGridLocalLighting(
 			// * Transmittance data are only computed for shadowed lights with VSM
 			// * Transmittance mask index is computed using VSM light index remapping. This needs to match HairStrandsDeepTransmittanceMask.usf
 			FHairTransmittanceMask TransmittanceMask = InitHairTransmittanceMask();
-			if (LocalLight.VirtualShadowMapId != INDEX_NONE && VSMGridLightListIndex < GetPackedShadowMaskMaxLightCount())
+			if (LocalLight.Internal.VirtualShadowMapId != INDEX_NONE && VSMGridLightListIndex < GetPackedShadowMaskMaxLightCount())
 			{
 				const uint TransmittanceSampleIndex = SampleIndex + VSMGridLightListIndex * TotalSampleCount;
 				const uint TransmittanceSampleMaxCount = TotalSampleCount * GetPackedShadowMaskMaxLightCount();

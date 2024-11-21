@@ -32,7 +32,7 @@ float GetVirtualShadowMapMaskForLight(
 	for (; OutLightIndex < LightCount; ++OutLightIndex)
 	{
 		const FLocalLightData LightData = VirtualShadowMapGetLocalLightData(LightGridHeader, OutLightIndex);
-		if (LightData.VirtualShadowMapId == VirtualShadowMapId)
+		if (LightData.Internal.VirtualShadowMapId == VirtualShadowMapId)
 		{
 			break;
 		}

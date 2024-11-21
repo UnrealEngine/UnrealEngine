@@ -154,7 +154,7 @@ void PruneLightGridCS(uint GridLinearIndex : SV_DispatchThreadID)
 	LOOP
 	for (uint Index = MinLocalLightIndex; Index < MaxIndex; ++Index)
 	{
-		int VirtualShadowMapId = GetLocalLightData(CulledLightGridHeader.DataStartIndex + Index, EyeIndex).VirtualShadowMapId;
+		int VirtualShadowMapId = GetLocalLightData(CulledLightGridHeader.DataStartIndex + Index, EyeIndex).Internal.VirtualShadowMapId;
 		if (VirtualShadowMapId != INDEX_NONE)
 		{
 			FirstLightWithVSM = min(FirstLightWithVSM, Index);
@@ -175,7 +175,7 @@ void PruneLightGridCS(uint GridLinearIndex : SV_DispatchThreadID)
 	LOOP
 	for (uint Index = FirstLightWithVSM; Index <= LastLightWithVSM; ++Index)
 	{
-		int VirtualShadowMapId = GetLocalLightData(CulledLightGridHeader.DataStartIndex + Index, EyeIndex).VirtualShadowMapId;
+		int VirtualShadowMapId = GetLocalLightData(CulledLightGridHeader.DataStartIndex + Index, EyeIndex).Internal.VirtualShadowMapId;
 		// Discard any light without a VSM
 		if (VirtualShadowMapId != INDEX_NONE && IsSinglePageVirtualShadowMap(VirtualShadowMapId))
 		{
@@ -470,7 +470,7 @@ void GeneratePageFlagsFromPixels(
 			const FLocalLightData LightData = VirtualShadowMapGetLocalLightData(LightGridHeader, Index);
 
 			// If we hit a distant light, we're done as we sorted those to the end. See PruneLightGridCS.
-			if (IsSinglePageVirtualShadowMap(LightData.VirtualShadowMapId))
+			if (IsSinglePageVirtualShadowMap(LightData.Internal.VirtualShadowMapId))
 			{
 				break;
 			}
@@ -515,7 +515,7 @@ void GeneratePageFlagsFromPixels(
 				continue;
 			}
 		#endif
-			int VirtualShadowMapId = LightData.VirtualShadowMapId;
+			int VirtualShadowMapId = LightData.Internal.VirtualShadowMapId;
 			bool bSpotLight = GetLightSpotAngles(LightData).x > -2.0f;
 			if( !bSpotLight )
 			{
@@ -638,7 +638,7 @@ void GeneratePageFlagsFromFroxelsCS(uint FroxelIndex : SV_DispatchThreadID)
 			const FLocalLightData LightData = VirtualShadowMapGetLocalLightData(LightGridData, Index);
 
 			// If we hit a distant light, we're done as we sorted those to the end. See PruneLightGridCS.
-			if (IsSinglePageVirtualShadowMap(LightData.VirtualShadowMapId))
+			if (IsSinglePageVirtualShadowMap(LightData.Internal.VirtualShadowMapId))
 			{
 				break;
 			}
@@ -678,7 +678,7 @@ void GeneratePageFlagsFromFroxelsCS(uint FroxelIndex : SV_DispatchThreadID)
 
 			// TODO: Precise radius test necessary?
 
-			int VirtualShadowMapId = LightData.VirtualShadowMapId;
+			int VirtualShadowMapId = LightData.Internal.VirtualShadowMapId;
 			bool bSpotLight = GetLightSpotAngles(LightData).x > -2.0f;
 			if( !bSpotLight )
 			{

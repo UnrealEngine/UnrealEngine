@@ -589,7 +589,7 @@ void AccumulateLightGridLocalLighting(const FCulledLightsGridHeader InLightGridH
 #if MOBILE_DEFERRED_LIGHTING
 		// The lights are sorted such that all that support clustered deferred are at the beginning, there might be others
 		// (e.g., lights with dynamic shadows) so we break out when the condition fails.
-		if (!LocalLight.bClusteredDeferredSupported)
+		if (!LocalLight.Internal.bClusteredDeferredSupported)
 		{
 			break;
 		}
