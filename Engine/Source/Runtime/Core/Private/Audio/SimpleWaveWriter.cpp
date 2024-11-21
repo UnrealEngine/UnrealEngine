@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Audio/SimpleWaveWriter.h"
+#include "Audio/SimpleWaveFormat.h"
 
 namespace Audio
 {
