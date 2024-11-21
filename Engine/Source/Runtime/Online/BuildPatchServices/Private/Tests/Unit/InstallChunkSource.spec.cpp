@@ -87,7 +87,7 @@ void FInstallChunkSourceSpec::Define()
 				It("should return the available chunks.", [this]()
 				{
 					TSet<FGuid> AvailableChunks = InstallChunkSource->GetAvailableChunks();
-					TEST_EQUAL(AvailableChunks, SomeAvailableChunks);
+					TEST_TRUE(SetsAreEqual(AvailableChunks, SomeAvailableChunks));
 				});
 			});
 		});

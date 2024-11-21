@@ -89,7 +89,7 @@ void FVerifierSpec::Define()
 				{
 					Verifier->Verify(OutDatedFiles);
 					TEST_EQUAL(OutDatedFiles.Num(), 0);
-					TEST_EQUAL(LoadedFiles(), AllFiles);
+					TEST_TRUE(SetsAreEqual(LoadedFiles(), AllFiles));
 				});
 			});
 
@@ -104,7 +104,7 @@ void FVerifierSpec::Define()
 				{
 					Verifier->Verify(OutDatedFiles);
 					TEST_EQUAL(OutDatedFiles.Num(), 0);
-					TEST_EQUAL(LoadedFiles(), TouchedFiles);
+					TEST_TRUE(SetsAreEqual(LoadedFiles(), TouchedFiles));
 				});
 			});
 
@@ -120,7 +120,7 @@ void FVerifierSpec::Define()
 					Verifier->Verify(OutDatedFiles);
 					TEST_EQUAL(OutDatedFiles.Num(), 0);
 					TEST_EQUAL(LoadedFiles().Num(), 0);
-					TEST_EQUAL(FilesSizeCheckedFiles(), AllFiles);
+					TEST_TRUE(SetsAreEqual(FilesSizeCheckedFiles(), AllFiles));
 				});
 			});
 
@@ -136,7 +136,7 @@ void FVerifierSpec::Define()
 					Verifier->Verify(OutDatedFiles);
 					TEST_EQUAL(OutDatedFiles.Num(), 0);
 					TEST_EQUAL(LoadedFiles().Num(), 0);
-					TEST_EQUAL(FilesSizeCheckedFiles(), TouchedFiles);
+					TEST_TRUE(SetsAreEqual(FilesSizeCheckedFiles(), TouchedFiles));
 				});
 			});
 
@@ -152,7 +152,7 @@ void FVerifierSpec::Define()
 				It("should provide some files.", [this]()
 				{
 					Verifier->Verify(OutDatedFiles);
-					TEST_EQUAL(TSet<FString>(OutDatedFiles), SomeFiles);
+					TEST_TRUE(SetsAreEqual(TSet<FString>(OutDatedFiles), SomeFiles));
 				});
 			});
 
@@ -168,7 +168,7 @@ void FVerifierSpec::Define()
 				It("should provide some files.", [this]()
 				{
 					Verifier->Verify(OutDatedFiles);
-					TEST_EQUAL(TSet<FString>(OutDatedFiles), SomeFiles);
+					TEST_TRUE(SetsAreEqual(TSet<FString>(OutDatedFiles), SomeFiles));
 				});
 			});
 
@@ -184,7 +184,7 @@ void FVerifierSpec::Define()
 				It("load staged files instead of installed files.", [this]()
 				{
 					Verifier->Verify(OutDatedFiles);
-					TEST_EQUAL(LoadedFiles(), AllFiles);
+					TEST_TRUE(SetsAreEqual(LoadedFiles(), AllFiles));
 				});
 			});
 

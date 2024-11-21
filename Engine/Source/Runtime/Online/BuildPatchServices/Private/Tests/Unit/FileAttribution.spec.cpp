@@ -167,7 +167,7 @@ void FFileAttributionSpec::Define()
 					{
 						AppliedFiles.Add(Call.Get<1>());
 					}
-					TEST_EQUAL(AppliedFiles, NewOrChangedCompressedFiles);
+					TEST_TRUE(SetsAreEqual(AppliedFiles, NewOrChangedCompressedFiles));
 				});
 
 				xIt("should apply readonly attributes to new or changed readonly files.", [this]()
@@ -183,7 +183,7 @@ void FFileAttributionSpec::Define()
 					{
 						AppliedFiles.Add(Call.Get<1>());
 					}
-					TEST_EQUAL(AppliedFiles, NewOrChangedReadOnlyFiles);
+					TEST_TRUE(SetsAreEqual(AppliedFiles, NewOrChangedReadOnlyFiles));
 				});
 
 				xIt("should apply executable attributes to new or changed executable files.", [this]()
@@ -199,7 +199,7 @@ void FFileAttributionSpec::Define()
 					{
 						AppliedFiles.Add(Call.Get<1>());
 					}
-					TEST_EQUAL(AppliedFiles, NewOrChangedExecutableFiles);
+					TEST_TRUE(SetsAreEqual(AppliedFiles, NewOrChangedExecutableFiles));
 				});
 			});
 
@@ -218,7 +218,7 @@ void FFileAttributionSpec::Define()
 					{
 						AppliedFiles.Add(Call.Get<1>());
 					}
-					TEST_EQUAL(AppliedFiles, FullAllFiles);
+					TEST_TRUE(SetsAreEqual(AppliedFiles, FullAllFiles));
 				});
 
 				xIt("should apply readonly attributes to all files.", [this]()
@@ -234,7 +234,7 @@ void FFileAttributionSpec::Define()
 					{
 						AppliedFiles.Add(Call.Get<1>());
 					}
-					TEST_EQUAL(AppliedFiles, FullAllFiles);
+					TEST_TRUE(SetsAreEqual(AppliedFiles, FullAllFiles));
 				});
 
 				xIt("should apply executable attributes to all files.", [this]()
@@ -250,7 +250,7 @@ void FFileAttributionSpec::Define()
 					{
 						AppliedFiles.Add(Call.Get<1>());
 					}
-					TEST_EQUAL(AppliedFiles, FullAllFiles);
+					TEST_TRUE(SetsAreEqual(AppliedFiles, FullAllFiles));
 				});
 			});
 		});

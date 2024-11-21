@@ -89,17 +89,11 @@ namespace BuildPatchTestHelpers
 #define ARRAYU64(...) ARRAY(uint64, __VA_ARGS__)
 
 template<typename ElementType>
-bool operator==(const TSet<ElementType>& LHS, const TSet<ElementType>& RHS)
+bool SetsAreEqual(const TSet<ElementType>& LHS, const TSet<ElementType>& RHS)
 {
 	return (LHS.Num() == RHS.Num())
 	    && (LHS.Difference(RHS).Num() == 0)
 	    && (RHS.Difference(LHS).Num() == 0);
-}
-
-template<typename ElementType>
-bool operator!=(const TSet<ElementType>& LHS, const TSet<ElementType>& RHS)
-{
-	return !(LHS == RHS);
 }
 
 #endif //WITH_DEV_AUTOMATION_TESTS

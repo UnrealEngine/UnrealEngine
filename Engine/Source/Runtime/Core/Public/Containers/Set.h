@@ -1815,6 +1815,11 @@ public:
 	FORCEINLINE TRangedForConstIterator begin() const { return TRangedForConstIterator(Elements.begin()); }
 	FORCEINLINE TRangedForIterator      end()         { return TRangedForIterator     (Elements.end());   }
 	FORCEINLINE TRangedForConstIterator end() const   { return TRangedForConstIterator(Elements.end());   }
+
+	// Maps are deliberately prevented from being hashed or compared, because this would hide potentially major performance problems behind default operations.
+	friend uint32 GetTypeHash(const TSet& Set) = delete;
+	friend bool operator==(const TSet&, const TSet&) = delete;
+	friend bool operator!=(const TSet&, const TSet&) = delete;
 };
 
 template <typename RangeType>

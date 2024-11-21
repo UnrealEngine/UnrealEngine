@@ -74,7 +74,7 @@ void FChunkEvictionPolicySpec::Define()
 						ExpectedCleanable.Add(NextReferences[Idx]);
 					}
 					ChunkEvictionPolicy->Query(CurrentMap, CurrentMap.Num() + 10, Cleanable, Bootable);
-					TEST_EQUAL(Cleanable, ExpectedCleanable);
+					TEST_TRUE(SetsAreEqual(Cleanable, ExpectedCleanable));
 				});
 
 				It("should provide no chunks if all chunks are referenced.", [this]()
@@ -97,7 +97,7 @@ void FChunkEvictionPolicySpec::Define()
 						ExpectedCleanable.Add(NextReferences[Idx]);
 					}
 					ChunkEvictionPolicy->Query(CurrentMap, CurrentMap.Num(), Cleanable, Bootable);
-					TEST_EQUAL(Cleanable, ExpectedCleanable);
+					TEST_TRUE(SetsAreEqual(Cleanable, ExpectedCleanable));
 				});
 
 				It("should provide no chunks if all chunks are referenced.", [this]()
@@ -120,7 +120,7 @@ void FChunkEvictionPolicySpec::Define()
 						ExpectedCleanable.Add(NextReferences[Idx]);
 					}
 					ChunkEvictionPolicy->Query(CurrentMap, CurrentMap.Num() - 3, Cleanable, Bootable);
-					TEST_EQUAL(Cleanable, ExpectedCleanable);
+					TEST_TRUE(SetsAreEqual(Cleanable, ExpectedCleanable));
 				});
 
 				It("should provide minimum number of bootable chunks.", [this]()
@@ -139,8 +139,8 @@ void FChunkEvictionPolicySpec::Define()
 					ExpectedCleanable.Add(NextReferences[1]);
 					ExpectedBootable.Add(NextReferences[9]);
 					ChunkEvictionPolicy->Query(CurrentMap, CurrentMap.Num() - 3, Cleanable, Bootable);
-					TEST_EQUAL(Cleanable, ExpectedCleanable);
-					TEST_EQUAL(Bootable, ExpectedBootable);
+					TEST_TRUE(SetsAreEqual(Cleanable, ExpectedCleanable));
+					TEST_TRUE(SetsAreEqual(Bootable, ExpectedBootable));
 				});
 
 				It("should provide bootable chunks which are needed the latest.", [this]()
@@ -150,7 +150,7 @@ void FChunkEvictionPolicySpec::Define()
 					ExpectedBootable.Add(NextReferences[8]);
 					ExpectedBootable.Add(NextReferences[7]);
 					ChunkEvictionPolicy->Query(CurrentMap, CurrentMap.Num() - 3, Cleanable, Bootable);
-					TEST_EQUAL(Bootable, ExpectedBootable);
+					TEST_TRUE(SetsAreEqual(Bootable, ExpectedBootable));
 				});
 			});
 		});

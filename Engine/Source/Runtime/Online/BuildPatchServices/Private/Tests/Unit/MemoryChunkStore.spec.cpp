@@ -83,7 +83,7 @@ void FMemoryChunkStoreSpec::Define()
 					MemoryChunkStore->DumpToOverflow();
 					TSet<FGuid> PutChunks;
 					Algo::Transform(FakeChunkStore->RxPut, PutChunks, [](const FMockChunkStore::FPut& Call) { return Call.Get<1>(); });
-					TEST_EQUAL(SomeChunks, PutChunks);
+					TEST_TRUE(SetsAreEqual(SomeChunks, PutChunks));
 				});
 
 				Describe("when a chunks was previously Get", [this]()
@@ -98,7 +98,7 @@ void FMemoryChunkStoreSpec::Define()
 						MemoryChunkStore->DumpToOverflow();
 						TSet<FGuid> PutChunks;
 						Algo::Transform(FakeChunkStore->RxPut, PutChunks, [](const FMockChunkStore::FPut& Call) { return Call.Get<1>(); });
-						TEST_EQUAL(SomeChunks, PutChunks);
+						TEST_TRUE(SetsAreEqual(SomeChunks, PutChunks));
 					});
 				});
 			});
@@ -134,7 +134,7 @@ void FMemoryChunkStoreSpec::Define()
 						MemoryChunkStore->Put(SomeChunk, TUniquePtr<IChunkDataAccess>(new FFakeChunkDataAccess()));
 						TSet<FGuid> ReleasedChunks;
 						Algo::Transform(MockMemoryChunkStoreStat->RxChunkReleased, ReleasedChunks, [](const FMockMemoryChunkStoreStat::FChunkReleased& Call) { return Call.Get<1>(); });
-						TEST_EQUAL(CleanableChunks, ReleasedChunks);
+						TEST_TRUE(SetsAreEqual(CleanableChunks, ReleasedChunks));
 					});
 				});
 
@@ -150,7 +150,7 @@ void FMemoryChunkStoreSpec::Define()
 						MemoryChunkStore->Put(SomeChunk, TUniquePtr<IChunkDataAccess>(new FFakeChunkDataAccess()));
 						TSet<FGuid> BootedChunks;
 						Algo::Transform(MockMemoryChunkStoreStat->RxChunkBooted, BootedChunks, [](const FMockMemoryChunkStoreStat::FChunkBooted& Call) { return Call.Get<1>(); });
-						TEST_EQUAL(BootableChunks, BootedChunks);
+						TEST_TRUE(SetsAreEqual(BootableChunks, BootedChunks));
 					});
 
 					It("should Put them to the overflow store.", [this]()
@@ -158,7 +158,7 @@ void FMemoryChunkStoreSpec::Define()
 						MemoryChunkStore->Put(SomeChunk, TUniquePtr<IChunkDataAccess>(new FFakeChunkDataAccess()));
 						TSet<FGuid> PutChunks;
 						Algo::Transform(FakeChunkStore->RxPut, PutChunks, [](const FMockChunkStore::FPut& Call) { return Call.Get<1>(); });
-						TEST_EQUAL(BootableChunks, PutChunks);
+						TEST_TRUE(SetsAreEqual(BootableChunks, PutChunks));
 					});
 				});
 			});

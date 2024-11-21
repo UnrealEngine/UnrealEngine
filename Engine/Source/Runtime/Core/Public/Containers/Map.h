@@ -1066,6 +1066,11 @@ public:
 	FORCEINLINE TRangedForConstIterator begin() const { return TRangedForConstIterator(Pairs.begin()); }
 	FORCEINLINE TRangedForIterator      end() { return TRangedForIterator(Pairs.end()); }
 	FORCEINLINE TRangedForConstIterator end() const { return TRangedForConstIterator(Pairs.end()); }
+
+	// Maps are deliberately prevented from being hashed or compared, because this would hide potentially major performance problems behind default operations.
+	friend uint32 GetTypeHash(const TMapBase& Map) = delete;
+	friend bool operator==(const TMapBase&, const TMapBase&) = delete;
+	friend bool operator!=(const TMapBase&, const TMapBase&) = delete;
 };
 
 /** The base type of sortable maps. */
