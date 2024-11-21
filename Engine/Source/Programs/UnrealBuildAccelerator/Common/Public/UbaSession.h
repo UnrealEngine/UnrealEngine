@@ -133,6 +133,7 @@ namespace uba
 
 		virtual bool RegisterVirtualFileInternal(const StringKey& fileNameKey, const StringView& filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize);
 
+		virtual bool ProcessThreadStart(ProcessImpl& process);
 		virtual bool GetInitResponse(InitResponse& out, const InitMessage& msg);
 		virtual bool CreateFile(CreateFileResponse& out, const CreateFileMessage& msg);
 		virtual bool CloseFile(CloseFileResponse& out, const CloseFileMessage& msg);

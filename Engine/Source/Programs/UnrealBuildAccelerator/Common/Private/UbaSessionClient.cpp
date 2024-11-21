@@ -420,11 +420,11 @@ namespace uba
 		return m_storage.CopyOrLink(casKey, out.data, fileAttributes);
 	}
 
-	bool SessionClient::GetInitResponse(InitResponse& out, const InitMessage& msg)
+	bool SessionClient::ProcessThreadStart(ProcessImpl& process)
 	{
-		if (!Session::GetInitResponse(out, msg))
+		if (!Session::ProcessThreadStart(process))
 			return false;
-		if (RootsHandle rootsHandle = msg.process.GetStartInfo().rootsHandle)
+		if (RootsHandle rootsHandle = process.GetStartInfo().rootsHandle)
 			if (!SendRootsHandle(rootsHandle))
 				return false;
 		return true;

@@ -465,6 +465,12 @@ namespace uba
 		if (HandleSpecialApplication())
 			return;
 
+		if (!m_session.ProcessThreadStart(*this))
+		{
+			m_logLines.push_back({ TString(TC("Session::ProcessThreadStart failed")), LogEntryType_Error });
+			return;
+		}
+
 		u8* comMemory = m_comMemory.memory;
 		u64 comMemorySize = CommunicationMemSize;
 		#if !PLATFORM_WINDOWS

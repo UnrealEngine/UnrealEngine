@@ -1758,6 +1758,11 @@ namespace uba
 		lock.Leave();
 	}
 
+	bool Session::ProcessThreadStart(ProcessImpl& process)
+	{
+		return true;
+	}
+
 	bool Session::GetInitResponse(InitResponse& out, const InitMessage& msg)
 	{
 		out.directoryTableHandle = m_directoryTableHandle.ToU64();
