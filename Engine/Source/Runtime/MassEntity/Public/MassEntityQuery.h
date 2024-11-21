@@ -66,10 +66,17 @@ private:
     };
 
 public:
-	enum EParallelForMode
+	enum class EParallelExecutionFlags
 	{
-		Default, // use whatever the whole system has been configured for
-		ForceParallelExecution // force
+		// Use whatever the whole system has been configured for.
+		Default = 0,
+		// Force parallel execution of a processor for each chunk even when parallel execution has been disabled.
+		Force = 1 << 0,
+		// The default behavior for parallel execution assigns each chunk to a thread before execution. This implicitly assumes all chunks
+		// take roughly the same amount of time to process. If chunks vary in the time it takes to process this flag can be used to queue
+		// chunks so threads can pick them up as soon as possible. This makes starting the processing of a chunk more expensive but can
+		// result in better overall utilization of threads.
+		AutoBalance = 1 << 1
 	};
 
 	FMassEntityQuery() = default;
@@ -91,14 +98,14 @@ public:
 	 * Attempts to process every chunk of every affected archetype in parallel.
 	 */
 	void ParallelForEachEntityChunk(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext
-		, const FMassExecuteFunction& ExecuteFunction, const EParallelForMode ParallelMode = Default);
+		, const FMassExecuteFunction& ExecuteFunction, const EParallelExecutionFlags Flags = EParallelExecutionFlags::Default);
 
 	void ForEachEntityChunkInCollections(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, FMassEntityManager& EntityManager
 		, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction);
 
 	void ParallelForEachEntityChunkInCollection(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
 		, FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction
-		, const EParallelForMode ParallelMode);
+		, const EParallelExecutionFlags Flags);
 
 	/** Will gather all archetypes from InEntityManager matching this->Requirements.
 	 *  Note that no work will be done if the cached data is up to date (as tracked by EntitySubsystemHash and 
@@ -272,7 +279,24 @@ public:
 
 	UE_DEPRECATED(5.6, "This type of FMassEntityQuery is no longer supported. Use one of the other constructors instead.")
 	FMassEntityQuery(TConstArrayView<const UScriptStruct*> InitList);
+
+	enum EParallelForMode
+	{
+		Default = static_cast<int32>(EParallelExecutionFlags::Default),
+		ForceParallelExecution = static_cast<int32>(EParallelExecutionFlags::Force),
+	};
+
+	UE_DEPRECATED(5.6, "The version of ParallelForEachEntityChunk using EParallelForMode has been replaced by the version using EParallelExecutionFlags.")
+	void ParallelForEachEntityChunk(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext
+		, const FMassExecuteFunction& ExecuteFunction, const EParallelForMode ParallelMode);
+	
+	UE_DEPRECATED(5.6, "The version of ParallelForEachEntityChunk using EParallelForMode has been replaced by the version using EParallelExecutionFlags.")
+	void ParallelForEachEntityChunkInCollection(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
+		, FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction
+		, const EParallelForMode ParallelMode);
 };
+
+ENUM_CLASS_FLAGS(FMassEntityQuery::EParallelExecutionFlags);
 
 #if WITH_ARCHETYPE_MATCH_OVERRIDE
 template <typename T> requires TArchetypeMatchOverrideConcept<T>

@@ -45,7 +45,7 @@ struct FQueryTest_ParallelForBasic : FEntityTestBase
 					return;
 				}
 				FPlatformProcess::Sleep(0.01f);
-			}, FMassEntityQuery::ForceParallelExecution);
+			}, FMassEntityQuery::EParallelExecutionFlags::Force);
 		
 		AITEST_EQUAL("All created entites should have been processed at this point", EntitiesProcessed.load(), NumEntitiesToCreate);
 		AITEST_TRUE("Some work is expected to be executed in parallel", ConcurrentAccess.load() > 0);
@@ -102,7 +102,7 @@ struct FQueryTest_ParallelForCollection : FEntityTestBase
 					return;
 				}
 				FPlatformProcess::Sleep(0.01f);
-			}, FMassEntityQuery::ForceParallelExecution);
+			}, FMassEntityQuery::EParallelExecutionFlags::Force);
 
 		AITEST_EQUAL("All entities passed for processing should have been counted", EntitiesProcessed.load(), EntitiesToProcess.Num());
 		AITEST_EQUAL("The number of jobs should match expectations", NumJobs, JobsExecuted.load());
@@ -139,7 +139,7 @@ struct FQueryTest_ParallelCommands : FEntityTestBase
 		Query.ParallelForEachEntityChunk(*EntityManager, Context, [](FMassExecutionContext& Context)
 			{
 				Context.Defer().PushCommand<FMassCommandAddTags<FTestFragment_Tag>>(Context.GetEntities());
-			}, FMassEntityQuery::ForceParallelExecution);
+			}, FMassEntityQuery::EParallelExecutionFlags::Force);
 
 		const int32 OriginalArchetypeCountAfterMove = EntityManager->DebugGetArchetypeEntitiesCount(FloatsArchetype);
 		AITEST_EQUAL("Target archetype should be empty after the move", OriginalArchetypeCountAfterMove, 0);

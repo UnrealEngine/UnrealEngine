@@ -1123,7 +1123,11 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 				};
 			if (EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::ParallelizeChunks))
 			{
-				NativeQuery.ParallelForEachEntityChunk(EntityManager, Context, ExecuteFunction);
+				FMassEntityQuery::EParallelExecutionFlags Mode =
+					EnumHasAnyFlags(ExecutionFlags, EDirectQueryExecutionFlags::AutoBalanceParallelChunkProcessing)
+					? FMassEntityQuery::EParallelExecutionFlags::AutoBalance
+					: FMassEntityQuery::EParallelExecutionFlags::Default;
+				NativeQuery.ParallelForEachEntityChunk(EntityManager, Context, ExecuteFunction, Mode);
 			}
 			else
 			{

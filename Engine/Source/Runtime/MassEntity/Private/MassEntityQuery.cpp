@@ -18,7 +18,6 @@
 #include "MassRequirementAccessDetector.h"
 #endif // WITH_MASSENTITY_DEBUG
 
-
 namespace UE::Mass::Tweakables
 {
 	/**
@@ -291,24 +290,39 @@ void FMassEntityQuery::ParallelForEachEntityChunkInCollection(TConstArrayView<FM
 	, FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction
 	, const EParallelForMode ParallelMode)
 {
-	if (UE::Mass::Tweakables::bAllowParallelExecution == false && ParallelMode != ForceParallelExecution)
+	EParallelExecutionFlags Flags = EnumHasAnyFlags(ParallelMode, ForceParallelExecution) ? EParallelExecutionFlags::Force : EParallelExecutionFlags::Default;
+	ParallelForEachEntityChunkInCollection(EntityCollections, EntityManager, ExecutionContext, ExecuteFunction, Flags);
+}
+
+void FMassEntityQuery::ParallelForEachEntityChunkInCollection(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections
+	, FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext, const FMassExecuteFunction& ExecuteFunction
+	, const EParallelExecutionFlags Flags)
+{
+	if (UE::Mass::Tweakables::bAllowParallelExecution == false && !EnumHasAnyFlags(Flags, EParallelExecutionFlags::Force))
 	{
 		ForEachEntityChunkInCollections(EntityCollections, EntityManager, ExecutionContext, ExecuteFunction);
 		return;
 	}
 
-	ParallelFor(EntityCollections.Num(), [this, &EntityManager, &ExecutionContext, &ExecuteFunction, &EntityCollections, ParallelMode](const int32 JobIndex)
+	ParallelFor(EntityCollections.Num(), [this, &EntityManager, &ExecutionContext, &ExecuteFunction, &EntityCollections, Flags](const int32 JobIndex)
 	{
 		FMassExecutionContext LocalExecutionContext = ExecutionContext; 
 		LocalExecutionContext.SetEntityCollection(EntityCollections[JobIndex]);
-		ParallelForEachEntityChunk(EntityManager, LocalExecutionContext, ExecuteFunction, ParallelMode);
+		ParallelForEachEntityChunk(EntityManager, LocalExecutionContext, ExecuteFunction, Flags);
 	});
 }
 
 void FMassEntityQuery::ParallelForEachEntityChunk(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext
 	, const FMassExecuteFunction& ExecuteFunction, const EParallelForMode ParallelMode)
 {
-	if (UE::Mass::Tweakables::bAllowParallelExecution == false && ParallelMode != ForceParallelExecution)
+	EParallelExecutionFlags Flags = EnumHasAnyFlags(ParallelMode, ForceParallelExecution) ? EParallelExecutionFlags::Force : EParallelExecutionFlags::Default;
+	ParallelForEachEntityChunk(EntityManager, ExecutionContext, ExecuteFunction, Flags);
+}
+
+void FMassEntityQuery::ParallelForEachEntityChunk(FMassEntityManager& EntityManager, FMassExecutionContext& ExecutionContext
+	, const FMassExecuteFunction& ExecuteFunction, const EParallelExecutionFlags Flags)
+{
+	if (UE::Mass::Tweakables::bAllowParallelExecution == false && !EnumHasAnyFlags(Flags, EParallelExecutionFlags::Force))
 	{
 		ForEachEntityChunk(EntityManager, ExecutionContext, ExecuteFunction);
 		return;
@@ -401,6 +415,8 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassEntityManager& EntityMana
 
 	if (Jobs.Num())
 	{
+		const EParallelForFlags ParallelForFlags = 
+			EnumHasAnyFlags(Flags, EParallelExecutionFlags::AutoBalance) ? EParallelForFlags::Unbalanced : EParallelForFlags::None;
 		if (bAllowParallelCommands)
 		{
 			struct FTaskContext
@@ -432,7 +448,7 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassEntityManager& EntityMana
 						, Jobs[JobIndex].ArchetypeIndex != INDEX_NONE ? ArchetypeFragmentMapping[Jobs[JobIndex].ArchetypeIndex] : FMassQueryRequirementIndicesMapping()
 						, Jobs[JobIndex].EntityRange
 						, ChunkCondition);
-				});
+				}, ParallelForFlags);
 
 			// merge all command buffers
 			for (FTaskContext& CommandContext : TaskContext)
@@ -449,7 +465,7 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassEntityManager& EntityMana
 						, Jobs[JobIndex].ArchetypeIndex != INDEX_NONE ? ArchetypeFragmentMapping[Jobs[JobIndex].ArchetypeIndex] : FMassQueryRequirementIndicesMapping()
 						, Jobs[JobIndex].EntityRange
 						, ChunkCondition);
-				});
+				}, ParallelForFlags);
 		}
 	}
 

@@ -312,8 +312,14 @@ namespace UE::Editor::DataStorage
 	{
 		Default = 0, //< No settings, use the default behavior.
 		ParallelizeChunks = 1 << 0, //< If set, each chunk is processed on a separate thread.
-		IgnoreActivationCount = 1 << 1, //< If set, a direct call will not check activatable queries if they're set.
-		AllowBoundQueries = 1 << 2, //< Stops checking if queries are bound when set, otherwise bound queries will assert.
+		/*
+		 * Requires ParallelizeChunks to be set.
+		 * If set together with ParallelizeChunks, each chunk will be scheduled individually. This allows work to be better
+		 * distributed among threads, but comes at additional scheduling cost. Add this flag if the processing time per chunk varies.
+		 */
+		AutoBalanceParallelChunkProcessing = 1 << 1,
+		IgnoreActivationCount = 1 << 2, //< If set, a direct call will not check activatable queries if they're set.
+		AllowBoundQueries = 1 << 3, //< Stops checking if queries are bound when set, otherwise bound queries will assert.
 	};
 	ENUM_CLASS_FLAGS(EDirectQueryExecutionFlags);
 
