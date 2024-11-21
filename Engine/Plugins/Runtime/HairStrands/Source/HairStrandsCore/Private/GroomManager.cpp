@@ -2034,6 +2034,14 @@ static void RunHairStrandsInterpolation_Cards(
 		}
 	}
 
+	ERHIPipeline CardPositionExternalAccessPipeline = ERHIPipeline::Graphics;
+#if RHI_RAYTRACING
+	// Also add async compute as queue which can access these external hair resources
+	if (GSupportsEfficientAsyncCompute && GRHIGlobals.RayTracing.SupportsAsyncRayTraceDispatch)
+	{
+		EnumAddFlags(CardPositionExternalAccessPipeline, ERHIPipeline::AsyncCompute);
+	}
+#endif
 	FRDGExternalAccessQueue ExternalAccessQueue;
 
 	// Cards only - Deform guide with skinning and/or simulation
@@ -2106,7 +2114,8 @@ static void RunHairStrandsInterpolation_Cards(
 					ShaderPrintData,
 					InstanceData.Instance,
 					InstanceData.HairLODIndex,
-					InstanceData.MeshLODIndex);
+					InstanceData.MeshLODIndex,
+					CardPositionExternalAccessPipeline);
 			}
 		}
 	}
@@ -2156,7 +2165,7 @@ static void RunHairStrandsInterpolation_Cards(
 
 			if (LOD.DeformedResource)
 			{
-				ExternalAccessQueue.Add(Register(GraphBuilder, LOD.DeformedResource->GetBuffer(FHairCardsDeformedResource::Current), ERDGImportedBufferFlags::None).Buffer, ERHIAccess::SRVMask);
+				ExternalAccessQueue.Add(Register(GraphBuilder, LOD.DeformedResource->GetBuffer(FHairCardsDeformedResource::Current), ERDGImportedBufferFlags::None).Buffer, ERHIAccess::SRVMask, CardPositionExternalAccessPipeline);
 				ExternalAccessQueue.Add(Register(GraphBuilder, LOD.DeformedResource->GetBuffer(FHairCardsDeformedResource::Previous), ERDGImportedBufferFlags::None).Buffer, ERHIAccess::SRVMask);
 			}
 		}

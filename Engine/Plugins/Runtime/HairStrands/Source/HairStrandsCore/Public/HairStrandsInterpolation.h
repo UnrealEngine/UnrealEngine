@@ -240,4 +240,5 @@ void AddHairCardsDeformationPass(
 	const FShaderPrintData* ShaderPrintData,
 	FHairGroupInstance* Instance,
 	const int32 HairLODIndex,
-	const int32 MeshLODIndex);
+	const int32 MeshLODIndex,
+	ERHIPipeline CardPositionExternalAccessPipeline);

@@ -47,12 +47,12 @@ public:
 	RENDERER_API int64 BeginUpdate();
 
 	UE_DEPRECATED(5.5, "Use AddDynamicGeometryUpdatePass instead.")
-	RENDERER_API void DispatchUpdates(FRHICommandList& RHICmdList, FRHIBuffer* ScratchBuffer);
+	RENDERER_API void DispatchUpdates(FRHICommandList& RHICmdList, FRHIBuffer* ScratchBuffer, ERHIPipeline SrcResourceAccessPipelines = ERHIPipeline::Graphics, ERHIPipeline DstResourceAccessPipelines = ERHIPipeline::Graphics);
 
 	UE_DEPRECATED(5.5, "Use AddDynamicGeometryUpdatePass instead.")
 	RENDERER_API void EndUpdate();
 
-	RENDERER_API void AddDynamicGeometryUpdatePass(const FViewInfo& View, FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, FRDGBufferRef& OutDynamicGeometryScratchBuffer);
+	RENDERER_API void AddDynamicGeometryUpdatePass(const FViewInfo& View, FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, ERHIPipeline ResourceAccessPipelines, FRDGBufferRef& OutDynamicGeometryScratchBuffer);
 
 	// Clears the working arrays to not hold any references.
 	RENDERER_API void Clear();

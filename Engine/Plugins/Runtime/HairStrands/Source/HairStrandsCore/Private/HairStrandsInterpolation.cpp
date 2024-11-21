@@ -990,7 +990,8 @@ void AddHairCardsDeformationPass(
 	const FShaderPrintData* ShaderPrintData,
 	FHairGroupInstance* Instance,
 	const int32 HairLODIndex,
-	const int32 MeshLODIndex)
+	const int32 MeshLODIndex,
+	ERHIPipeline CardPositionExternalAccessPipeline)
 {
 	if (!Instance->Cards.IsValid(HairLODIndex))
 		return;
@@ -1096,8 +1097,9 @@ void AddHairCardsDeformationPass(
 		AddCopyBufferPass(GraphBuilder, CardsDeformedPositionBuffer_Prev.Buffer, CardsDeformedPositionBuffer_Curr.Buffer);
 	}
 
+	GraphBuilder.UseExternalAccessMode(CardsDeformedPositionBuffer_Curr.Buffer, ERHIAccess::SRVMask, CardPositionExternalAccessPipeline);
+
 	GraphBuilder.UseExternalAccessMode({
-		CardsDeformedPositionBuffer_Curr.Buffer,
 		CardsDeformedPositionBuffer_Prev.Buffer,
 		CardsDeformedNormalBuffer.Buffer
 	}, ERHIAccess::SRVMask);

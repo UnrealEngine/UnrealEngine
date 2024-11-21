@@ -539,7 +539,7 @@ uint32 FRayTracingDynamicGeometryCollection::Update()
 	return BLASScratchSize;
 }
 
-void FRayTracingDynamicGeometryCollection::AddDynamicGeometryUpdatePass(const FViewInfo& View, FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, FRDGBufferRef& OutDynamicGeometryScratchBuffer)
+void FRayTracingDynamicGeometryCollection::AddDynamicGeometryUpdatePass(const FViewInfo& View, FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePassFlags, ERHIPipeline ResourceAccessPipelines, FRDGBufferRef& OutDynamicGeometryScratchBuffer)
 {
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 	RDG_EVENT_SCOPE_STAT(GraphBuilder, RayTracingDynamicGeometry, "RayTracingDynamicGeometry");
@@ -563,19 +563,21 @@ void FRayTracingDynamicGeometryCollection::AddDynamicGeometryUpdatePass(const FV
 	PassParams->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 	PassParams->DynamicGeometryScratchBuffer = OutDynamicGeometryScratchBuffer;	
 
+	ERHIPipeline SrcResourceAccessPipelines = ComputePassFlags == ERDGPassFlags::AsyncCompute ? ERHIPipeline::AsyncCompute : ERHIPipeline::Graphics;
+
 	GraphBuilder.AddPass(RDG_EVENT_NAME("RayTracingDynamicUpdate"), PassParams, ComputePassFlags | ERDGPassFlags::NeverCull,
-		[this, PassParams](FRDGAsyncTask, FRHICommandList& RHICmdList)
+		[this, SrcResourceAccessPipelines, ResourceAccessPipelines, PassParams](FRDGAsyncTask, FRHICommandList& RHICmdList)
 		{
 			FRHIBuffer* DynamicGeometryScratchBuffer = PassParams->DynamicGeometryScratchBuffer ? PassParams->DynamicGeometryScratchBuffer->GetRHI() : nullptr;
 
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			DispatchUpdates(RHICmdList, DynamicGeometryScratchBuffer);
+			DispatchUpdates(RHICmdList, DynamicGeometryScratchBuffer, SrcResourceAccessPipelines, ResourceAccessPipelines);
 			EndUpdate();
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		});
 }
 
-void FRayTracingDynamicGeometryCollection::DispatchUpdates(FRHICommandList& RHICmdList, FRHIBuffer* ScratchBuffer)
+void FRayTracingDynamicGeometryCollection::DispatchUpdates(FRHICommandList& RHICmdList, FRHIBuffer* ScratchBuffer, ERHIPipeline SrcResourceAccessPipelines, ERHIPipeline DstResourceAccessPipelines)
 {
 	if (DispatchCommands.Num() > 0)
 	{
@@ -682,7 +684,9 @@ void FRayTracingDynamicGeometryCollection::DispatchUpdates(FRHICommandList& RHIC
 
 			// Make sure buffers are readable again and disable UAV overlap.
 			RHICmdList.EndUAVOverlap(OverlapUAVs);
-			RHICmdList.Transition(TransitionsAfter);
+
+			// Transition to SRV state and mark readable on requested pipelines
+			RHICmdList.Transition(TransitionsAfter, SrcResourceAccessPipelines, DstResourceAccessPipelines);
 		}
 
 		if (BuildParams.Num() > 0)
