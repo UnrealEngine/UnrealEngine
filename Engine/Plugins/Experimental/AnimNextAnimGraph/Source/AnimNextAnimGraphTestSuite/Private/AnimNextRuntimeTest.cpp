@@ -16,13 +16,15 @@ namespace UE::AnimNext
 	FScopedClearNodeTemplateRegistry::FScopedClearNodeTemplateRegistry()
 	{
 		FNodeTemplateRegistry& Registry = FNodeTemplateRegistry::Get();
-		Swap(Registry, TmpRegistry);
+		// Can't use Swap because the move constructor is private and Swap thinks it's non-swappable
+		FMemory::Memswap(&Registry, &TmpRegistry, sizeof(FNodeTemplateRegistry));
 	}
 
 	FScopedClearNodeTemplateRegistry::~FScopedClearNodeTemplateRegistry()
 	{
 		FNodeTemplateRegistry& Registry = FNodeTemplateRegistry::Get();
-		Swap(Registry, TmpRegistry);
+		// Can't use Swap because the move constructor is private and Swap thinks it's non-swappable
+		FMemory::Memswap(&Registry, &TmpRegistry, sizeof(FNodeTemplateRegistry));
 	}
 
 	bool FTestUtils::LoadFromArchiveBuffer(UAnimNextAnimationGraph& AnimationGraph, TArray<FNodeHandle>& NodeHandles, const TArray<uint8>& SharedDataArchiveBuffer)

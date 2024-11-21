@@ -707,7 +707,7 @@ TSharedPtr<FJsonObject> FHttpCacheStore::FHttpOperation::GetBodyAsJson() const
 void FHttpCacheStore::FHttpOperation::GetStats(FRequestStats& OutStats) const
 {
 	const FHttpResponseStats& Stats = Response->GetStats();
-	TUniqueLock Lock(OutStats.Mutex);
+	TUniqueLock Lock(OutStats.Mutex.Get());
 	OutStats.PhysicalReadSize += Stats.RecvSize;
 	OutStats.PhysicalWriteSize += Stats.SendSize;
 	if (const EHttpMethod Method = Response->GetMethod(); Method == EHttpMethod::Get || Method == EHttpMethod::Head)
@@ -1044,7 +1044,7 @@ void FHttpCacheStore::FPutPackageOp::EndPutBlob(FHttpOperation* Operation, uint6
 		if (StatusCode >= 200 && StatusCode <= 204)
 		{
 			SuccessfulBlobUploads.fetch_add(1, std::memory_order_relaxed);
-			TUniqueLock Lock(RequestStats.Mutex);
+			TUniqueLock Lock(RequestStats.Mutex.Get());
 			RequestStats.LogicalWriteSize += LogicalSize;
 		}
 	}
@@ -1503,7 +1503,7 @@ void FHttpCacheStore::FGetRecordOp::EndGetValue(FHttpOperation& Operation, const
 			break;
 		}
 
-		TUniqueLock Lock(RequestStats.Mutex);
+		TUniqueLock Lock(RequestStats.Mutex.Get());
 		RequestStats.LogicalReadSize += CompressedBuffer.GetRawSize();
 	}
 

@@ -254,7 +254,7 @@ struct FZenCacheStore::TRequestWithStats
 	void EndRequest(FZenCacheStore& Outer, const EStatus Status) const
 	{
 		{
-			TUniqueLock Lock(Stats.Mutex);
+			TUniqueLock Lock(Stats.Mutex.Get());
 			Stats.EndTime = FMonotonicTimePoint::Now();
 			Stats.Status = Status;
 		}

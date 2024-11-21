@@ -627,6 +627,11 @@ UE_INTRINSIC_CAST FORCEINLINE constexpr T&& Forward(std::remove_reference_t<T>&&
 template <typename T>
 inline void Swap(T& A, T& B)
 {
+	// std::is_swappable isn't correct here, because we allow bitwise swapping of types containing e.g. const and reference members,
+	// but we don't want to allow swapping of types which are UE_NONCOPYABLE or equivalent.  We also allow bitwise swapping of arrays, so
+	// extents should be removed first.
+	static_assert(std::is_move_constructible_v<std::remove_all_extents_t<T>>, "Cannot swap non-movable types");
+
 	if constexpr (TUseBitwiseSwap<T>::Value)
 	{
 		TTypeCompatibleBytes<T> Temp;

@@ -18,6 +18,8 @@ AudioStreaming.h: Definitions of classes used for audio streaming.
 #include "AudioStreaming.h"
 #include "Sound/SoundWave.h"
 #include "Sound/SoundWaveLoadingBehavior.h"
+#include "Templates/DontCopy.h"
+#include "Templates/UniqueObj.h"
 #include "UObject/ObjectKey.h"
 
 
@@ -108,7 +110,6 @@ public:
 	};
 
 	FAudioChunkCache(uint32 InMaxChunkSize, uint32 NumChunks, uint64 InMemoryLimitInBytes);
-	
 	~FAudioChunkCache();
 
 	// Places chunk in cache, or puts this chunk back at the top of the cache if it's already loaded. Returns the static lookup ID of the chunk in the cache on success,
@@ -418,19 +419,19 @@ private:
 	int32 ChunksInUse;
 
 	// This counter is used to start evicting chunks before we hit CachePool.Num().
-	TAtomic<uint64> MemoryCounterBytes;
+	TUniqueObj<TAtomic<uint64>> MemoryCounterBytes;
 	uint64 MemoryLimitBytes;
 
-	TAtomic<uint64> ForceInlineMemoryCounterBytes;
+	TUniqueObj<TAtomic<uint64>> ForceInlineMemoryCounterBytes;
 
-	TAtomic<uint64> FeatureMemoryCounterBytes;
+	TUniqueObj<TAtomic<uint64>> FeatureMemoryCounterBytes;
 
 	// Number of async load operations we have currently in flight.
 	FThreadSafeCounter NumberOfLoadsInFlight;
 
 	// Critical section: only used when we are modifying element positions in the cache. This only happens in TouchElement, EvictLeastRecentChunk, and TrimMemory.
 	// Individual cache elements should be thread safe to access.
-	mutable FCriticalSection CacheMutationCriticalSection;
+	mutable TDontCopy<FCriticalSection> CacheMutationCriticalSection;
 
 	// Map that USoundWaves, FSoundWaveProxys, FChunkKeys, and FAudioChunkHandles can use to
 	// quickly lookup where their chunks are currently stored in the cache
@@ -444,8 +445,8 @@ private:
 	// A map to look up the number of times a sound wave has been added for memory tracking
 	// as well as the memory added for the "latest" addition
 	TMap<FSoundWaveProxyPtr, FSoundWaveMemoryTracker> SoundWaveTracker;
-	FCriticalSection SoundWaveMemoryTrackerCritSec;
-	 
+	TDontCopy<FCriticalSection> SoundWaveMemoryTrackerCritSec;
+
 	// This struct is used for logging cache misses.
 	struct FCacheMissInfo
 	{
@@ -456,12 +457,12 @@ private:
 	};
 
 	// This queue is pushed to anytime GetChunk fails to get the chunk. and bLogCacheMisses is true.
-	TQueue<FCacheMissInfo> CacheMissQueue;
+	TUniqueObj<TQueue<FCacheMissInfo>> CacheMissQueue;
 
 	// This is set to true when BeginLoggingCacheMisses is called. 
 	bool bLogCacheMisses;
 
-	uint64 GetCurrentMemoryUsageBytes() const { return MemoryCounterBytes + ForceInlineMemoryCounterBytes + FeatureMemoryCounterBytes; }
+	uint64 GetCurrentMemoryUsageBytes() const { return *MemoryCounterBytes + *ForceInlineMemoryCounterBytes + *FeatureMemoryCounterBytes; }
 
 	// Returns cached element if it exists in our cache, nullptr otherwise.
 	// If the index of the element is already known, it can be used here to avoid searching the cache.

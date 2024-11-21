@@ -6,6 +6,7 @@
 #include "Containers/ContainersFwd.h"
 #include "DerivedDataCache.h"
 #include "Misc/MonotonicTime.h"
+#include "Templates/DontCopy.h"
 
 class FText;
 struct FDerivedDataCacheResourceStat;
@@ -252,7 +253,7 @@ struct FCacheStoreRequestStats final
 	/** The status with which this request completed. */
 	EStatus Status = EStatus::Ok;
 	/** Mutex that can be used by cache stores that process a request on multiple threads. */
-	mutable FMutex Mutex;
+	mutable TDontCopy<FMutex> Mutex;
 
 	void AddLatency(FMonotonicTimeSpan Latency);
 

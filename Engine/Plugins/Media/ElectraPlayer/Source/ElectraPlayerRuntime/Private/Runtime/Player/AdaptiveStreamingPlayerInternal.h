@@ -25,6 +25,8 @@
 #include "Player/AdaptiveStreamingPlayerABR.h"
 #include "Player/AdaptivePlayerOptionKeynames.h"
 
+#include "Templates/UniqueObj.h"
+
 #include "Utilities/UtilsMP4.h"
 
 #include "ElectraCDM.h"
@@ -2311,8 +2313,8 @@ private:
 	TSharedPtrTS<IManifest::IPlayPeriod>								CurrentPlayPeriodText;
 	TSharedPtrTS<FPendingStartRequest>									PendingStartRequest;
 	TSharedPtrTS<IStreamSegment>										PendingFirstSegmentRequest;
-	TQueue<FPendingSegmentRequest>										NextPendingSegmentRequests;
-	TQueue<TSharedPtrTS<IStreamSegment>>								ReadyWaitingSegmentRequests;
+	TUniqueObj<TQueue<FPendingSegmentRequest>>							NextPendingSegmentRequests;
+	TUniqueObj<TQueue<TSharedPtrTS<IStreamSegment>>>					ReadyWaitingSegmentRequests;
 	TMultiMap<EStreamType, TSharedPtrTS<IStreamSegment>>				CompletedSegmentRequests;
 	bool																bFirstSegmentRequestIsForLooping;
 

@@ -1694,7 +1694,7 @@ bool FAdaptiveStreamingPlayer::InternalHandleThreadMessages()
 					// Add to the list of completed requests for which we need to find the next or retry segment to fetch.
 					FPendingSegmentRequest NextReq;
 					NextReq.Request = pRequest;
-					NextPendingSegmentRequests.Enqueue(MoveTemp(NextReq));
+					NextPendingSegmentRequests->Enqueue(MoveTemp(NextReq));
 				}
 				break;
 			}
@@ -3030,7 +3030,7 @@ void FAdaptiveStreamingPlayer::InternalHandlePendingFirstSegmentRequest(const FT
 			PendingFirstSegmentRequest->GetRequestedStreams(RequestedStreams);
 			for(auto &RequestedStream : RequestedStreams)
 			{
-				ReadyWaitingSegmentRequests.Enqueue(RequestedStream);
+				ReadyWaitingSegmentRequests->Enqueue(RequestedStream);
 			}
 		}
 		PendingFirstSegmentRequest.Reset();
@@ -3121,7 +3121,7 @@ void FAdaptiveStreamingPlayer::RequestNewPeriodStreams(EStreamType InType, FPend
 				SetPlaystartOptions(NextReq.StartoverPosition.Options);
 				NextReq.bStartOver = true;
 				NextReq.bDidRequestNewPeriodStreams = true;
-				NextPendingSegmentRequests.Enqueue(MoveTemp(NextReq));
+				NextPendingSegmentRequests->Enqueue(MoveTemp(NextReq));
 			}
 		};
 
@@ -3164,12 +3164,12 @@ void FAdaptiveStreamingPlayer::HandlePendingMediaSegmentRequests()
 	FTimeValue CurrentPlaybackPos = GetPlayPosition();
 
 	// Are there completed downloads for which we need to find the next segment?
-	TQueue<FPendingSegmentRequest> pendingRequests;
+	TUniqueObj<TQueue<FPendingSegmentRequest>> pendingRequests;
 	Swap(pendingRequests, NextPendingSegmentRequests);
-	while(!pendingRequests.IsEmpty())
+	while(!pendingRequests->IsEmpty())
 	{
 		FPendingSegmentRequest FinishedReq;
-		pendingRequests.Dequeue(FinishedReq);
+		pendingRequests->Dequeue(FinishedReq);
 
 		TSharedPtrTS<IManifest::IPlayPeriod> SegmentPlayPeriod;
 
@@ -3200,7 +3200,7 @@ void FAdaptiveStreamingPlayer::HandlePendingMediaSegmentRequests()
 		// If not yet ready to check again put the request back into the list.
 		if (FinishedReq.AtTime.IsValid() && FinishedReq.AtTime > CurrentTime)
 		{
-			NextPendingSegmentRequests.Enqueue(MoveTemp(FinishedReq));
+			NextPendingSegmentRequests->Enqueue(MoveTemp(FinishedReq));
 		}
 		else if (SegmentPlayPeriod.IsValid())
 		{
@@ -3241,12 +3241,12 @@ void FAdaptiveStreamingPlayer::HandlePendingMediaSegmentRequests()
 					FinishedReq.Period->SetStreamPreferences(EStreamType::Audio, StreamSelectionAttributesAud);
 					FinishedReq.Period->SetStreamPreferences(EStreamType::Subtitle, StreamSelectionAttributesTxt);
 					FinishedReq.Period->Load();
-					NextPendingSegmentRequests.Enqueue(MoveTemp(FinishedReq));
+					NextPendingSegmentRequests->Enqueue(MoveTemp(FinishedReq));
 					continue;
 				}
 				else if (PeriodState == IManifest::IPlayPeriod::EReadyState::Loading)
 				{
-					NextPendingSegmentRequests.Enqueue(MoveTemp(FinishedReq));
+					NextPendingSegmentRequests->Enqueue(MoveTemp(FinishedReq));
 					continue;
 				}
 				else if (PeriodState == IManifest::IPlayPeriod::EReadyState::Loaded)
@@ -3254,12 +3254,12 @@ void FAdaptiveStreamingPlayer::HandlePendingMediaSegmentRequests()
 					// Set the current average video bitrate in the player options for the period to retrieve if necessary.
 					PlayerOptions.Set(OptionKeyCurrentAvgStartingVideoBitrate, FVariantValue(StreamSelector->GetAverageBandwidth()));
 					FinishedReq.Period->PrepareForPlay();
-					NextPendingSegmentRequests.Enqueue(MoveTemp(FinishedReq));
+					NextPendingSegmentRequests->Enqueue(MoveTemp(FinishedReq));
 					continue;
 				}
 				else if (PeriodState == IManifest::IPlayPeriod::EReadyState::Preparing)
 				{
-					NextPendingSegmentRequests.Enqueue(MoveTemp(FinishedReq));
+					NextPendingSegmentRequests->Enqueue(MoveTemp(FinishedReq));
 					continue;
 				}
 				else if (PeriodState == IManifest::IPlayPeriod::EReadyState::IsReady)
@@ -3333,7 +3333,7 @@ void FAdaptiveStreamingPlayer::HandlePendingMediaSegmentRequests()
 				case IManifest::FResult::EType::TryAgainLater:
 				{
 					FinishedReq.AtTime = Result.GetRetryAgainAtTime();
-					NextPendingSegmentRequests.Enqueue(MoveTemp(FinishedReq));
+					NextPendingSegmentRequests->Enqueue(MoveTemp(FinishedReq));
 					break;
 				}
 				case IManifest::FResult::EType::Found:
@@ -3389,7 +3389,7 @@ void FAdaptiveStreamingPlayer::HandlePendingMediaSegmentRequests()
 					}
 
 					NextSegment->SetExecutionDelay(UTCNow, ActionDelay);
-					ReadyWaitingSegmentRequests.Enqueue(NextSegment);
+					ReadyWaitingSegmentRequests->Enqueue(NextSegment);
 					break;
 				}
 				case IManifest::FResult::EType::PastEOS:
@@ -3402,14 +3402,14 @@ void FAdaptiveStreamingPlayer::HandlePendingMediaSegmentRequests()
 						{
 							// Next period is either not there yet or is being resolved right now.
 							FinishedReq.AtTime = Result.GetRetryAgainAtTime();
-							NextPendingSegmentRequests.Enqueue(MoveTemp(FinishedReq));
+							NextPendingSegmentRequests->Enqueue(MoveTemp(FinishedReq));
 							break;
 						}
 						case IManifest::FResult::EType::Found:
 						{
 							// Get the next period ready for playback. Put it back into the queue.
 							FinishedReq.Period = NextPeriod;
-							NextPendingSegmentRequests.Enqueue(MoveTemp(FinishedReq));
+							NextPendingSegmentRequests->Enqueue(MoveTemp(FinishedReq));
 							break;
 						}
 						case IManifest::FResult::EType::PastEOS:
@@ -3470,12 +3470,12 @@ void FAdaptiveStreamingPlayer::HandlePendingMediaSegmentRequests()
 
 
 	// Go through the queue of ready-to-fetch segments to see if they should be fetched now.
-	TQueue<TSharedPtrTS<IStreamSegment>> readyRequests;
+	TUniqueObj<TQueue<TSharedPtrTS<IStreamSegment>>> readyRequests;
 	Swap(readyRequests, ReadyWaitingSegmentRequests);
-	while(!readyRequests.IsEmpty())
+	while(!readyRequests->IsEmpty())
 	{
 		TSharedPtrTS<IStreamSegment> ReadyReq;
-		readyRequests.Dequeue(ReadyReq);
+		readyRequests->Dequeue(ReadyReq);
 
 		bool bExecuteNow = true;
 		bool bSkipOver = false;
@@ -3522,12 +3522,12 @@ void FAdaptiveStreamingPlayer::HandlePendingMediaSegmentRequests()
 				// Skip over this segment. Add to the list of completed requests for which we need to find the next segment to fetch.
 				FPendingSegmentRequest NextReq;
 				NextReq.Request = ReadyReq;
-				NextPendingSegmentRequests.Enqueue(MoveTemp(NextReq));
+				NextPendingSegmentRequests->Enqueue(MoveTemp(NextReq));
 			}
 		}
 		else
 		{
-			ReadyWaitingSegmentRequests.Enqueue(ReadyReq);
+			ReadyWaitingSegmentRequests->Enqueue(ReadyReq);
 		}
 	}
 
@@ -3541,27 +3541,27 @@ void FAdaptiveStreamingPlayer::CancelPendingMediaSegmentRequests(EStreamType Str
 		StreamReaderHandler->CancelRequest(StreamType, true);
 	}
 	// Go through the queue of ready-to-fetch segments and remove those that are to be canceled.
-	TQueue<TSharedPtrTS<IStreamSegment>> readyRequests;
+	TUniqueObj<TQueue<TSharedPtrTS<IStreamSegment>>> readyRequests;
 	Swap(readyRequests, ReadyWaitingSegmentRequests);
-	while(!readyRequests.IsEmpty())
+	while(!readyRequests->IsEmpty())
 	{
 		TSharedPtrTS<IStreamSegment> ReadyReq;
-		readyRequests.Dequeue(ReadyReq);
+		readyRequests->Dequeue(ReadyReq);
 		if (ReadyReq->GetType() != StreamType)
 		{
-			ReadyWaitingSegmentRequests.Enqueue(ReadyReq);
+			ReadyWaitingSegmentRequests->Enqueue(ReadyReq);
 		}
 	}
 	// Likewise for pending segments that hadn't been made ready yet.
-	TQueue<FPendingSegmentRequest> pendingRequests;
+	TUniqueObj<TQueue<FPendingSegmentRequest>> pendingRequests;
 	Swap(pendingRequests, NextPendingSegmentRequests);
-	while(!pendingRequests.IsEmpty())
+	while(!pendingRequests->IsEmpty())
 	{
 		FPendingSegmentRequest PendingReq;
-		pendingRequests.Dequeue(PendingReq);
+		pendingRequests->Dequeue(PendingReq);
 		if (PendingReq.StreamType != StreamType)
 		{
-			NextPendingSegmentRequests.Enqueue(PendingReq);
+			NextPendingSegmentRequests->Enqueue(PendingReq);
 		}
 	}
 }
@@ -3697,7 +3697,7 @@ void FAdaptiveStreamingPlayer::InternalHandleSegmentTrackChanges(const FTimeValu
 						NextReq.StartoverPosition.Time = PlaybackState.GetPlayPosition();
 						SetPlaystartOptions(NextReq.StartoverPosition.Options);
 						NextReq.StreamType = InType;
-						NextPendingSegmentRequests.Enqueue(MoveTemp(NextReq));
+						NextPendingSegmentRequests->Enqueue(MoveTemp(NextReq));
 
 						bChangeMade = true;
 					}
@@ -4277,11 +4277,11 @@ void FAdaptiveStreamingPlayer::InternalStartAt(const FSeekParam& NewPosition, co
 	check(!PendingStartRequest.IsValid());
 	check(!InitialPlayPeriod.IsValid());
 	check(!PendingFirstSegmentRequest.IsValid());
-	check(NextPendingSegmentRequests.IsEmpty());
-	check(ReadyWaitingSegmentRequests.IsEmpty());
+	check(NextPendingSegmentRequests->IsEmpty());
+	check(ReadyWaitingSegmentRequests->IsEmpty());
 	check(CompletedSegmentRequests.Num() == 0);
-	NextPendingSegmentRequests.Empty();
-	ReadyWaitingSegmentRequests.Empty();
+	NextPendingSegmentRequests->Empty();
+	ReadyWaitingSegmentRequests->Empty();
 	PendingFirstSegmentRequest.Reset();
 	CompletedSegmentRequests.Empty();
 	InitialPlayPeriod.Reset();
@@ -4459,8 +4459,8 @@ void FAdaptiveStreamingPlayer::InternalStop(bool bHoldCurrentFrame)
 	// Release any pending segment requests.
 	PendingStartRequest.Reset();
 	PendingFirstSegmentRequest.Reset();
-	NextPendingSegmentRequests.Empty();
-	ReadyWaitingSegmentRequests.Empty();
+	NextPendingSegmentRequests->Empty();
+	ReadyWaitingSegmentRequests->Empty();
 	CompletedSegmentRequests.Empty();
 	InitialPlayPeriod.Reset();
 	CurrentPlayPeriodVideo.Reset();
