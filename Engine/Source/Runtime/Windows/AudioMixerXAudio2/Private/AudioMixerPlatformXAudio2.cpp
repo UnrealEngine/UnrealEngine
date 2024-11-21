@@ -38,28 +38,18 @@ THIRD_PARTY_INCLUDES_END
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "Async/Async.h"
 
-#define XAUDIO2_LOG_RESULT(FunctionName, Result) \
-	{ \
-		FString ErrorString = FString::Printf(TEXT("%s -> 0x%X: %s (line: %d)"), TEXT( FunctionName ), (uint32)Result, *Audio::ToErrorFString(Result), __LINE__); \
-		UE_LOG(LogAudioMixer, Error, TEXT("XAudio2 Error: %s"), *ErrorString);																		\
+#define XAUDIO2_LOG_AND_HANDLE_ON_FAIL(FunctionName, Result, OnError)\
+	if (FAILED(Result))\
+	{\
+		UE_LOG(LogAudioMixer, Error, TEXT("XAudio2 Error: %s -> 0x%X: '%s', called in '%hs' (%s:%d)"),\
+			TEXT(FunctionName), (uint32)Result, *Audio::ToErrorFString(Result), __func__, __FILEW__, __LINE__);\
+		OnError;\
 	}
-
-// Macro to check result code for XAudio2 failure, get the string version, log, and goto a cleanup
-#define XAUDIO2_GOTO_CLEANUP_ON_FAIL(Result)																										 \
-	if (FAILED(Result))																														 \
-	{																																		 \
-		FString ErrorString = FString::Printf(TEXT("%s -> 0x%X: %s (line: %d)"), TEXT( #Result ), (uint32)Result, *Audio::ToErrorFString(Result), __LINE__);\
-		UE_LOG(LogAudioMixer, Error, TEXT("XAudio2 Error: %s"), *ErrorString);																 \
-		goto Cleanup;																														 \
-	}
-
-// Macro to check result for XAudio2 failure, get string version, log, and return false
-#define XAUDIO2_RETURN_ON_FAIL(Result)																										 \
-	if (FAILED(Result))																														 \
-	{																																		 \
-		FString ErrorString = FString::Printf(TEXT("%s -> 0x%X: %s (line: %d)"), TEXT( #Result ), (uint32)Result, *Audio::ToErrorFString(Result), __LINE__);\
-		UE_LOG(LogAudioMixer, Error, TEXT("XAudio2 Error: %s"), *ErrorString);																 \
-		return false;																														 \
+	
+#define XAUDIO2_CALL_AND_HANDLE_ERROR(CALL, OnError)\
+	{\
+		const HRESULT Result = CALL;\
+		XAUDIO2_LOG_AND_HANDLE_ON_FAIL(#CALL, Result, OnError);\
 	}
 
 static XAUDIO2_PROCESSOR GetXAudio2ProcessorsToUse()
@@ -258,11 +248,7 @@ namespace Audio
 								{
 									{
 										SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_FlushSourceBuffers, FColor::Blue);
-										HRESULT Result = SourceVoice->FlushSourceBuffers();
-										if (FAILED(Result))
-										{
-											XAUDIO2_LOG_RESULT("SourceVoice->FlushSourceBuffers", Result);
-										}
+										XAUDIO2_CALL_AND_HANDLE_ERROR(SourceVoice->FlushSourceBuffers(), /* nop */ );
 									}
 									SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_DestroySourceVoice, FColor::Blue);
 									SourceVoice->DestroyVoice();
@@ -297,13 +283,7 @@ namespace Audio
 							// Create System.
 							{
 								SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_AsyncDeleteCreate_CreateSystem, FColor::Blue);
-								HRESULT Result = XAudio2Create(&Results.XAudio2System, 0, GetXAudio2ProcessorsToUse());
-								if (FAILED(Result))
-								{
-									XAUDIO2_LOG_RESULT("XAudio2Create", Result);
-
-									return {};
-								}
+								XAUDIO2_CALL_AND_HANDLE_ERROR(XAudio2Create(&Results.XAudio2System, 0, GetXAudio2ProcessorsToUse()), return {});
 							}
 
 							// Create Master
@@ -357,11 +337,10 @@ namespace Audio
 
 								if (FAILED(Result))
 								{
-									XAUDIO2_LOG_RESULT("XAudio2System->CreateSourceVoice", Result);
 									Results.OutputAudioStreamMasteringVoice->DestroyVoice();
 									Results.OutputAudioStreamMasteringVoice = nullptr;
 									SAFE_RELEASE(Results.XAudio2System);
-									return {};
+									XAUDIO2_LOG_AND_HANDLE_ON_FAIL("XAudio2System->CreateSourceVoice", Result, return {});
 								}
 							}
 
@@ -397,13 +376,8 @@ namespace Audio
 						// Ask source voice to stop. 
 						if (OutputAudioStreamSourceVoice)
 						{
-							HRESULT Hr = OutputAudioStreamSourceVoice->Stop();
-							if (FAILED(Hr))
-							{
-								XAUDIO2_LOG_RESULT("OutputAudioStreamSourceVoice->Stop()", Hr);
-							}
+							XAUDIO2_CALL_AND_HANDLE_ERROR(OutputAudioStreamSourceVoice->Stop(), /* nop */ );
 						}
-
 					}
 
 					// Start a new device swap.
@@ -464,7 +438,7 @@ namespace Audio
 						}
 						else
 						{
-							XAUDIO2_LOG_RESULT("StartEngine", Result);
+							XAUDIO2_LOG_AND_HANDLE_ON_FAIL("XAudio2System->StartEngine()", Result, {/* nop */});
 						}
 					}
 					else // We either failed to init or deliberately switched to null device.
@@ -512,23 +486,14 @@ namespace Audio
 	{
 		SAFE_RELEASE(XAudio2System);
 
-		HRESULT Result;
+		XAudio2System = nullptr;
+		XAUDIO2_CALL_AND_HANDLE_ERROR(
+			XAudio2Create(&XAudio2System, GetCreateFlags(), GetXAudio2ProcessorsToUse()),
+			return false);
+		
+		XAUDIO2_CALL_AND_HANDLE_ERROR(XAudio2System->RegisterForCallbacks(this), return false);
 
-		const uint32 Flags = GetCreateFlags();
-		Result = XAudio2Create(&XAudio2System, Flags, GetXAudio2ProcessorsToUse());
-		if (FAILED(Result))
-		{
-			XAudio2System = nullptr;
-			UE_LOG(LogAudioMixer, Error, TEXT("Failed to CreateXAudio2 HRESULT=0x%X"), (uint32)Result);
-			return false;
-		}
-
-		Result = XAudio2System->RegisterForCallbacks(this);
-		if (FAILED(Result))
-		{
-			UE_LOG(LogAudioMixer, Error, TEXT("Failed to register for callbacks. HRESULT=0x%X"), (uint32)Result);
-			return false;
-		}
+		// success.
 		return true;
 	}
 
@@ -644,30 +609,27 @@ namespace Audio
 			return false;
 		}
 
-		// XAudio2 for HoloLens doesn't have GetDeviceCount, use Windows::Devices::Enumeration instead
-		// See https://blogs.msdn.microsoft.com/chuckw/2012/04/02/xaudio2-and-windows-8/
-#if XAUDIO_SUPPORTS_DEVICE_DETAILS
+#if  XAUDIO_SUPPORTS_DEVICE_DETAILS
 
 		IMMDeviceEnumerator* DeviceEnumerator = nullptr;
 		IMMDeviceCollection* DeviceCollection = nullptr;
+		bool bSuccess = false;
 
-		HRESULT Result = CoCreateInstance(__uuidof(MMDeviceEnumerator), NULL, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&DeviceEnumerator));
-		XAUDIO2_GOTO_CLEANUP_ON_FAIL(Result);
+		XAUDIO2_CALL_AND_HANDLE_ERROR(CoCreateInstance(__uuidof(MMDeviceEnumerator), NULL, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&DeviceEnumerator)), goto Cleanup);
 
-		Result = DeviceEnumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &DeviceCollection);
-		XAUDIO2_GOTO_CLEANUP_ON_FAIL(Result);
+		XAUDIO2_CALL_AND_HANDLE_ERROR(DeviceEnumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &DeviceCollection), goto Cleanup);
 
 		uint32 DeviceCount;
-		Result = DeviceCollection->GetCount(&DeviceCount);
-		XAUDIO2_GOTO_CLEANUP_ON_FAIL(Result);
+		XAUDIO2_CALL_AND_HANDLE_ERROR(DeviceCollection->GetCount(&DeviceCount), goto Cleanup);
 
 		OutNumOutputDevices = DeviceCount;
+		bSuccess = true;
 
 	Cleanup:
 		SAFE_RELEASE(DeviceCollection);
 		SAFE_RELEASE(DeviceEnumerator);
 
-		return SUCCEEDED(Result);
+		return bSuccess;
 #else
 		OutNumOutputDevices = 1;
 		return true;
@@ -683,6 +645,7 @@ namespace Audio
 
 		OutInfo.Reset();
 
+		bool bSuccess = false;
 		IPropertyStore *PropertyStore = nullptr;
 		WAVEFORMATEX* WaveFormatEx = nullptr;
 		PROPVARIANT FriendlyName;
@@ -694,41 +657,37 @@ namespace Audio
 		PropVariantInit(&DeviceFormat);
 
 		// Get the device id
-		HRESULT Result = MMDevice->GetId(&DeviceId);
-		XAUDIO2_GOTO_CLEANUP_ON_FAIL(Result);
+		XAUDIO2_CALL_AND_HANDLE_ERROR(MMDevice->GetId(&DeviceId), goto Cleanup);
 
 		// Open up the property store so we can read properties from the device
-		Result = MMDevice->OpenPropertyStore(STGM_READ, &PropertyStore);
-		XAUDIO2_GOTO_CLEANUP_ON_FAIL(Result);
+		XAUDIO2_CALL_AND_HANDLE_ERROR(MMDevice->OpenPropertyStore(STGM_READ, &PropertyStore), goto Cleanup);
 
 #if PLATFORM_WINDOWS
 		// Grab the friendly name
 		PropVariantInit(&FriendlyName);
-		Result = PropertyStore->GetValue(PKEY_Device_FriendlyName, &FriendlyName);
-		XAUDIO2_GOTO_CLEANUP_ON_FAIL(Result);
+		XAUDIO2_CALL_AND_HANDLE_ERROR(PropertyStore->GetValue(PKEY_Device_FriendlyName, &FriendlyName), goto Cleanup);
 		OutInfo.Name = FString(FriendlyName.pwszVal);
 #endif 
 
 		// Retrieve the DeviceFormat prop variant
-		Result = PropertyStore->GetValue(PKEY_AudioEngine_DeviceFormat, &DeviceFormat);
-		XAUDIO2_GOTO_CLEANUP_ON_FAIL(Result);
+		XAUDIO2_CALL_AND_HANDLE_ERROR(PropertyStore->GetValue(PKEY_AudioEngine_DeviceFormat, &DeviceFormat), goto Cleanup);
 
 		// Get the format of the property
 		WaveFormatEx = (WAVEFORMATEX *)DeviceFormat.blob.pBlobData;
 		if (!WaveFormatEx)
 		{
 			// Some devices don't provide the Device format, so try the OEMFormat as well.
-			Result = PropertyStore->GetValue(PKEY_AudioEngine_OEMFormat, &DeviceFormat);
-			XAUDIO2_GOTO_CLEANUP_ON_FAIL(Result);
+			XAUDIO2_CALL_AND_HANDLE_ERROR(PropertyStore->GetValue(PKEY_AudioEngine_OEMFormat, &DeviceFormat), goto Cleanup);
 
 			WaveFormatEx = (WAVEFORMATEX*)DeviceFormat.blob.pBlobData;
 			if (!ensure(DeviceFormat.blob.pBlobData))
 			{
-				// Force an error if we failed to get a WaveFormat back from the data blob.
-				Result = E_FAIL;
-				XAUDIO2_GOTO_CLEANUP_ON_FAIL(Result);
+				goto Cleanup;
 			}
 		}
+
+		// We've succeeded at this point.
+		bSuccess = true; 
 		
 		OutInfo.DeviceId = FString(DeviceId);
 		OutInfo.NumChannels = FMath::Clamp((int32)WaveFormatEx->nChannels, 2, 8);
@@ -829,7 +788,7 @@ namespace Audio
 		PropVariantClear(&DeviceFormat);
 		SAFE_RELEASE(PropertyStore);
 
-		return SUCCEEDED(Result);
+		return bSuccess;
 	}
 
 	bool FMixerPlatformXAudio2::GetOutputDeviceInfo(const uint32 InDeviceIndex, FAudioPlatformDeviceInfo& OutInfo)
@@ -872,27 +831,21 @@ namespace Audio
 		bool bIsDefault = false;
 		bool bSucceeded = false;
 
-		HRESULT Result = CoCreateInstance(__uuidof(MMDeviceEnumerator), NULL, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&DeviceEnumerator));
-		XAUDIO2_GOTO_CLEANUP_ON_FAIL(Result);
+		XAUDIO2_CALL_AND_HANDLE_ERROR(CoCreateInstance(__uuidof(MMDeviceEnumerator), NULL, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&DeviceEnumerator)), goto Cleanup);
 
-		Result = DeviceEnumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &DeviceCollection);
-		XAUDIO2_GOTO_CLEANUP_ON_FAIL(Result);
+		XAUDIO2_CALL_AND_HANDLE_ERROR(DeviceEnumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &DeviceCollection), goto Cleanup);
 
 		uint32 DeviceCount;
-		Result = DeviceCollection->GetCount(&DeviceCount);
-		XAUDIO2_GOTO_CLEANUP_ON_FAIL(Result);
+		XAUDIO2_CALL_AND_HANDLE_ERROR(DeviceCollection->GetCount(&DeviceCount), goto Cleanup);
 
 		if (DeviceCount == 0)
 		{
 			UE_LOG(LogAudioMixer, Warning, TEXT("No available audio device"));
-			Result = S_FALSE;
-
 			goto Cleanup;
 		}
 
 		// Get the default device
-		Result = DeviceEnumerator->GetDefaultAudioEndpoint(eRender, eMultimedia, &DefaultDevice);
-		XAUDIO2_GOTO_CLEANUP_ON_FAIL(Result);
+		XAUDIO2_CALL_AND_HANDLE_ERROR(DeviceEnumerator->GetDefaultAudioEndpoint(eRender, eMultimedia, &DefaultDevice), goto Cleanup);
 
 		// If we are asking to get info on default device
 		if (InDeviceIndex == AUDIO_MIXER_DEFAULT_DEVICE_INDEX)
@@ -904,13 +857,11 @@ namespace Audio
 		else if (InDeviceIndex >= DeviceCount)
 		{
 			UE_LOG(LogAudioMixer, Error, TEXT("Requested device index (%d) is larger than the number of devices available (%d)"), InDeviceIndex, DeviceCount);
-			Result = S_FALSE;
 			goto Cleanup;
 		}
 		else
 		{
-			Result = DeviceCollection->Item(InDeviceIndex, &Device);
-			XAUDIO2_GOTO_CLEANUP_ON_FAIL(Result);
+			XAUDIO2_CALL_AND_HANDLE_ERROR(DeviceCollection->Item(InDeviceIndex, &Device), goto Cleanup);
 		}
 
 		if (ensure(Device))
@@ -935,7 +886,7 @@ namespace Audio
 		SAFE_RELEASE(DeviceCollection);
 		SAFE_RELEASE(DeviceEnumerator);
 
-		return bSucceeded && SUCCEEDED(Result);
+		return bSucceeded;
 
 	}
 
@@ -974,7 +925,6 @@ namespace Audio
 		AudioStreamInfo.AudioMixer = OpenStreamParams.AudioMixer;
 
 		uint32 NumOutputDevices = 0;
-		HRESULT Result = ERROR_SUCCESS;
 
 		if (GetNumOutputDevices(NumOutputDevices) && NumOutputDevices > 0)
 		{
@@ -990,33 +940,35 @@ namespace Audio
 			}
 
 #if PLATFORM_WINDOWS			
-			Result = XAudio2System->CreateMasteringVoice(
-				&OutputAudioStreamMasteringVoice,
-				AudioStreamInfo.DeviceInfo.NumChannels,
-				AudioStreamInfo.DeviceInfo.SampleRate,
-				0,
-				*AudioStreamInfo.DeviceInfo.DeviceId,
-				nullptr,
-				AudioCategory_GameEffects);
+			XAUDIO2_CALL_AND_HANDLE_ERROR(
+				XAudio2System->CreateMasteringVoice(
+					&OutputAudioStreamMasteringVoice,
+					AudioStreamInfo.DeviceInfo.NumChannels,
+					AudioStreamInfo.DeviceInfo.SampleRate,
+					0,
+					*AudioStreamInfo.DeviceInfo.DeviceId,
+					nullptr,
+					AudioCategory_GameEffects)
+					, goto Cleanup);
 #else //PLATFORM_WINDOWS
 			// Passing the device-id to CreateMasteringVoice on a non-windows platform, will prevent
 			// the creation of virtualized device which handles disconnection state for us, but
 			// if we need to handle these errors i.e. OnCriticalError callback, we need to pass the device here.
 			// This allows device swapping, so protect with a CVAR.
-			Result = XAudio2System->CreateMasteringVoice(
-				&OutputAudioStreamMasteringVoice,
-				AudioStreamInfo.DeviceInfo.NumChannels,
-				AudioStreamInfo.DeviceInfo.SampleRate,
-				0,
-				*AudioStreamInfo.DeviceInfo.DeviceId, 
-				nullptr);
+			XAUDIO2_CALL_AND_HANDLE_ERROR(
+				 XAudio2System->CreateMasteringVoice(
+					&OutputAudioStreamMasteringVoice,
+					AudioStreamInfo.DeviceInfo.NumChannels,
+					AudioStreamInfo.DeviceInfo.SampleRate,
+					0,
+					*AudioStreamInfo.DeviceInfo.DeviceId, 
+					nullptr),
+				goto Cleanup);
 #endif //#else PLATFORM_WINDOWS
 
-			XAUDIO2_GOTO_CLEANUP_ON_FAIL(Result);
-
 			// Start the xaudio2 engine running, which will now allow us to start feeding audio to it
-			XAudio2System->StartEngine();
-
+			XAUDIO2_CALL_AND_HANDLE_ERROR(XAudio2System->StartEngine(), goto Cleanup);
+				
 			// Setup the format of the output source voice
 			Format.nChannels = AudioStreamInfo.DeviceInfo.NumChannels;
 			Format.nSamplesPerSec = Params.SampleRate;
@@ -1026,8 +978,7 @@ namespace Audio
 			Format.wBitsPerSample = sizeof(float) * 8;
 
 			// Create the output source voice
-			Result = XAudio2System->CreateSourceVoice(&OutputAudioStreamSourceVoice, &Format, XAUDIO2_VOICE_NOPITCH, 2.0f, &OutputVoiceCallback);
-			XAUDIO2_RETURN_ON_FAIL(Result);
+			XAUDIO2_CALL_AND_HANDLE_ERROR(XAudio2System->CreateSourceVoice(&OutputAudioStreamSourceVoice, &Format, XAUDIO2_VOICE_NOPITCH, 2.0f, &OutputVoiceCallback), goto Cleanup);
 		}
 	Cleanup:
 
@@ -1054,7 +1005,7 @@ namespace Audio
 			AudioStreamInfo.DeviceInfo.Format = EAudioMixerStreamDataFormat::Float;
 		}
 
-#if PLATFORM_WINDOWS
+#if PLATFORM_WINDOWS || (1) // Currently all targets do this.
 		if(!bXAudioOpenSuccessfully)
 		{
 			// On Windows where we can have audio devices unplugged/removed/hot-swapped:
@@ -1248,7 +1199,6 @@ namespace Audio
 		SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_MoveAudioStreamToNewAudioDevice, FColor::Blue);
 
 		uint32 NumDevices = 0;
-		// XAudio2 for HoloLens doesn't have GetDeviceCount, use local wrapper instead
 		if (!GetNumOutputDevices(NumDevices))
 		{
 			return bDidStopGeneratingAudio;
@@ -1357,28 +1307,24 @@ namespace Audio
 			// Get the output device info at this new index
 			GetOutputDeviceInfo(AudioStreamInfo.OutputDeviceIndex, AudioStreamInfo.DeviceInfo);
 
-			HRESULT Result;
 			// Create a new master voice
 			{
 				SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_MoveAudioStreamToNewAudioDevice_CreateMaster, FColor::Blue);
 
 				// open up on the default device
-				Result = XAudio2System->CreateMasteringVoice(
+				OutputAudioStreamMasteringVoice = nullptr;
+				XAUDIO2_CALL_AND_HANDLE_ERROR(
+					XAudio2System->CreateMasteringVoice(
 					&OutputAudioStreamMasteringVoice,
 					AudioStreamInfo.DeviceInfo.NumChannels,
 					AudioStreamInfo.DeviceInfo.SampleRate,
 					0,
 					*AudioStreamInfo.DeviceInfo.DeviceId,
 					nullptr,
-					AudioCategory_GameEffects);
-				if (FAILED(Result))
-				{
-					XAUDIO2_LOG_RESULT("XAudio2System->CreateMasteringVoice", Result);
-					// Switch to running null device by setting OutputAudioStreamMasteringVoice to null.
-					// Will default to null device when calling `ResumePlaybackOnNewDevice()`
-					OutputAudioStreamMasteringVoice = nullptr;
-				}			
-				UE_CLOG(SUCCEEDED(Result), LogAudioMixer, Display, TEXT("XAudio2 CreateMasterVoice Channels=%u SampleRate=%u DeviceId=%s Name=%s"),
+					AudioCategory_GameEffects),
+					/* nop */);
+							
+				UE_CLOG(OutputAudioStreamMasteringVoice, LogAudioMixer, Display, TEXT("XAudio2 CreateMasterVoice Channels=%u SampleRate=%u DeviceId=%s Name=%s"),
 					AudioStreamInfo.DeviceInfo.NumChannels, AudioStreamInfo.DeviceInfo.SampleRate, *AudioStreamInfo.DeviceInfo.DeviceId, *AudioStreamInfo.DeviceInfo.Name
 				);
 			}
@@ -1396,14 +1342,10 @@ namespace Audio
 				SCOPED_NAMED_EVENT(FMixerPlatformXAudio2_MoveAudioStreamToNewAudioDevice_CreateSource, FColor::Blue);
 
 				// Create the output source voice
-				Result = XAudio2System->CreateSourceVoice(&OutputAudioStreamSourceVoice, &Format, XAUDIO2_VOICE_NOPITCH, 2.0f, &OutputVoiceCallback);
-				if (FAILED(Result))
-				{
-					XAUDIO2_LOG_RESULT("XAudio2System->CreateSourceVoice", Result);
-					// Switch to running null device by setting OutputAudioStreamSourceVoice to null.
-					// Will default to null device when calling `ResumePlaybackOnNewDevice()`
-					OutputAudioStreamSourceVoice = nullptr;
-				}
+				OutputAudioStreamSourceVoice = nullptr;
+					XAUDIO2_CALL_AND_HANDLE_ERROR(
+						XAudio2System->CreateSourceVoice(&OutputAudioStreamSourceVoice, &Format, XAUDIO2_VOICE_NOPITCH, 2.0f, &OutputVoiceCallback),
+						/* nop */);
 			}
 
 			// Reinitialize the output circular buffer to match the buffer math of the new audio device.

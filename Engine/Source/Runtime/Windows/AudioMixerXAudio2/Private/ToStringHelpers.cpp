@@ -77,6 +77,7 @@ namespace Audio
 #endif //PLATFORM_WINDOWS
 
 		case HRESULT(0xe000020b):						return TEXT("ERROR_NO_SUCH_DEVINST");
+		case HRESULT(0x80010108):						return TEXT("RPC_E_DISCONNECTED");
 
 		default:
 		{
