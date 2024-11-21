@@ -64,6 +64,7 @@ namespace AndroidTexFormat
 	};
 
 	static const FName NameASTC_RGB_HDR(TEXT("ASTC_RGB_HDR"));
+	static const FName NameASTC_RGB_LDR(TEXT("ASTC_RGB"));
 
 	const static FName ASTCRemap[][2] =
 	{

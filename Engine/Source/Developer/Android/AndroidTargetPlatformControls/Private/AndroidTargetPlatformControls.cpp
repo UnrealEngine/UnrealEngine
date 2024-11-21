@@ -585,7 +585,7 @@ void FAndroid_ASTCTargetPlatformControls::GetTextureFormats(const UTexture* Text
 		{
 			if (TextureFormatName == AndroidTexFormat::NameASTC_RGB_HDR)
 			{
-				TextureFormatName = AndroidTexFormat::NameRGBA16F;
+				TextureFormatName = AndroidTexFormat::NameASTC_RGB_LDR;
 			}
 		}
 	}

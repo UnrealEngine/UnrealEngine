@@ -473,6 +473,7 @@ void FIOSTargetPlatformControls::GetPlatformSpecificProjectAnalytics( TArray<FAn
 #if WITH_ENGINE
 
 static const FName NameASTC_RGB_HDR(TEXT("ASTC_RGB_HDR"));
+static const FName NameASTC_RGB_LDR(TEXT("ASTC_RGB"));
 static const FName NameBC5(TEXT("BC5"));
 static const FName NameBC4(TEXT("BC4"));
 static const FName NameASTC_NormalLA(TEXT("ASTC_NormalLA"));
@@ -563,7 +564,7 @@ void FIOSTargetPlatformControls::GetTextureFormats( const UTexture* Texture, TAr
 		{
 			if ( TextureFormatName == NameASTC_RGB_HDR )
 			{
-				TextureFormatName = NameRGBA16F;
+				TextureFormatName = NameASTC_RGB_LDR;
 			}
 		}
 	}
