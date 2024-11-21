@@ -581,12 +581,6 @@ FRDGBuilder::FRDGBuilder(FRHICommandListImmediate& InRHICmdList, FRDGEventName I
 	, BarrierValidation(&Passes, BuilderName)
 #endif
 {
-	if (GSupportsEfficientAsyncCompute)
-	{
-		// Insert a manual fence from async compute to graphics to synchronize any all pipeline external access resources from the last run.
-		RHICmdList.Transition({}, ERHIPipeline::AsyncCompute, ERHIPipeline::Graphics);
-	}
-
 	ProloguePass = SetupEmptyPass(Passes.Allocate<FRDGSentinelPass>(Allocators.Root, RDG_EVENT_NAME("Graph Prologue (Graphics)")));
 
 	bSupportsAsyncCompute = IsAsyncComputeSupported(ShaderPlatform);
@@ -2059,6 +2053,12 @@ void FRDGBuilder::Execute()
 				QueuedCmdLists.Reset();
 			}
 		};
+
+		if (GSupportsEfficientAsyncCompute)
+		{
+			// Insert a manual fence from async compute to graphics to synchronize any all pipeline external access resources from the last run.
+			RHICmdList.Transition({}, ERHIPipeline::AsyncCompute, ERHIPipeline::Graphics);
+		}
 
 		for (FRDGPassHandle PassHandle = ProloguePassHandle; PassHandle <= EpiloguePassHandle; ++PassHandle)
 		{
