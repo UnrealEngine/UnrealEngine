@@ -19,11 +19,20 @@ struct FWeakObjectPtr;
 struct FLazyObjectPtr;
 struct FSoftObjectPath;
 
+/* Base archive class for FPackageHarvester and FPostSaveArchive used to setup all the common flags. */
+class FArchiveSavePackageCollector : public FArchiveUObject
+{
+public:
+	FArchiveSavePackageCollector(FSaveContext& SaveContext);
+
+	void SetArchiveFlags(FSaveContext& SaveContext);
+};
+
 /**
  * Helper class used to gather all package exports, imports and dependencies to build linker tables when saving packages
  * Gather Export, Imports, Referenced Names, SoftObjectPaths, Custom Object Versions
  */
-class FPackageHarvester : public FArchiveUObject
+class FPackageHarvester : public FArchiveSavePackageCollector
 {
 public:
 	using FExportingRealmsArray = TArray<ESaveRealm, TInlineAllocator<2>>;

@@ -193,6 +193,26 @@ bool DoesObjectNeedLoadForEditorGame(UObject* InObject)
 	return bNeedsLoadForEditorGame;
 }
 
+FArchiveSavePackageCollector::FArchiveSavePackageCollector(FSaveContext& SaveContext)
+	: FArchiveUObject()
+{
+	SetArchiveFlags(SaveContext);
+}
+
+void FArchiveSavePackageCollector::SetArchiveFlags(FSaveContext& SaveContext)
+{
+	this->SetIsSaving(true);
+	this->SetIsPersistent(true);
+	ArIsObjectReferenceCollector = true;
+	ArShouldSkipBulkData = true;
+	ArIgnoreClassGeneratedByRef = SaveContext.IsCooking();
+
+	this->SetPortFlags(SaveContext.GetPortFlags());
+	this->SetFilterEditorOnly(SaveContext.IsFilterEditorOnly());
+	this->SetSavePackageData(&SaveContext.GetArchiveSavePackageData());
+	this->SetUseUnversionedPropertySerialization(SaveContext.IsSaveUnversionedProperties());
+}
+
 FPackageHarvester::FExportScope::FExportScope(FPackageHarvester& InHarvester, const FExportWithContext& InToProcess)
 	: Harvester(InHarvester)
 	, PreviousExportHarvestingRealms(InHarvester.CurrentExportHarvestingRealms)
@@ -436,19 +456,9 @@ bool FPackageHarvester::HasAnyExportHarvestingRealms()
 }
 
 FPackageHarvester::FPackageHarvester(FSaveContext& InContext)
-	: SaveContext(InContext)
+	: FArchiveSavePackageCollector(InContext)
+	, SaveContext(InContext)
 {
-	this->SetIsSaving(true);
-	this->SetIsPersistent(true);
-	ArIsObjectReferenceCollector = true;
-	ArShouldSkipBulkData = true;
-	ArIgnoreClassGeneratedByRef = SaveContext.IsCooking();
-
-	this->SetPortFlags(SaveContext.GetPortFlags());
-	this->SetFilterEditorOnly(SaveContext.IsFilterEditorOnly());
-	this->SetSavePackageData(&SaveContext.GetArchiveSavePackageData());
-	this->SetUseUnversionedPropertySerialization(SaveContext.IsSaveUnversionedProperties());
-
 	ResolveOverrides();
 	// Clear the SaveContext's Saveable cache. It was used earlier during RoutePreSave, and the PreSave functions
 	// may have modified RF_Transient or other flags on UObjects and therefore invalidated the cached result. It

@@ -2749,6 +2749,22 @@ ESavePackageResult BeginCachePlatformCookedData(FSaveContext& SaveContext)
 #endif
 }
 
+/** 
+ * Archive used during post save serialization.
+ * It ignores serialization of primitive types. It is just used to provide a callback hook for UStruct::Serialize and UObject::Serialize to execute custom code.
+ */
+class FPostSaveArchive : public FArchiveSavePackageCollector
+{
+public:
+	FPostSaveArchive(FSaveContext& InContext)
+		: FArchiveSavePackageCollector(InContext)
+	{
+		//disable the delta serialization to make sure the objects are serialized no matter what.
+		ArNoDelta = true;
+		ArNoIntraPropertyDelta = true;
+	}
+};
+
 void PostSavePackage(FSaveContext& SaveContext)
 {
 	UPackage* Package = SaveContext.GetPackage();
