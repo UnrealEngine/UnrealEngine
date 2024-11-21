@@ -114,10 +114,12 @@ void FChangelistService::FindInitialChangelistsAsync()
 
 				// Fire & Forget updating all CLs
 				TSharedRef<FUpdatePendingChangelistsStatus> UpdatePendingChangelistsOperation = ISourceControlOperation::Create<FUpdatePendingChangelistsStatus>();
+				ActiveP4Operations.Add(UpdatePendingChangelistsOperation);
 				UpdatePendingChangelistsOperation->SetUpdateFilesStates(true);
 				UpdatePendingChangelistsOperation->SetUpdateShelvedFilesStates(true);
 				UpdatePendingChangelistsOperation->SetUpdateAllChangelists(true);
-				CachedSCCProvider->Execute(UpdatePendingChangelistsOperation, EConcurrency::Asynchronous);
+				CachedSCCProvider->Execute(UpdatePendingChangelistsOperation, EConcurrency::Asynchronous, FSourceControlOperationComplete::CreateLambda(
+				[this, UpdatePendingChangelistsOperation](const FSourceControlOperationRef& Operation, ECommandResult::Type Result) { ActiveP4Operations.Remove(UpdatePendingChangelistsOperation); }));
 			}
 			else
 			{
@@ -484,7 +486,7 @@ void FChangelistService::CancelP4Operations(FName OperationName)
 {
 	for(const TSharedRef<ISourceControlOperation>& Operation : ActiveP4Operations)
 	{
-		if(OperationName == FName() || Operation->GetName().IsEqual(OperationName, ENameCase::IgnoreCase))
+		if(OperationName.IsNone() || Operation->GetName().IsEqual(OperationName, ENameCase::IgnoreCase))
 		{
 			if(CachedSCCProvider->CanCancelOperation(Operation))
 			{

@@ -479,6 +479,8 @@ void FModelInterface::StartSubmitProcess()
 		{
 			const TArray<FString>& FilesInCL = ChangelistService->GetFilesDepotPaths();
 
+			FConfiguration::AddOrUpdateEntry(TEXT("$(StreamRoot)"), *GetRootStreamName());
+
 			for(const FIncompatibleFilesGroup& FileGroup : Parameters.IncompatibleFilesParams.IncompatibleFileGroups)
 			{
 				TArray<size_t, TInlineAllocator<8>> Indexes;

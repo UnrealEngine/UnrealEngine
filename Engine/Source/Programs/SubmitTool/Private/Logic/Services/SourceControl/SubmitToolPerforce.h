@@ -11,13 +11,34 @@
 class FProcessWrapper;
 class ISourceControlProvider;
 
-struct FClientApiWrapper
+DECLARE_DELEGATE_RetVal(bool, FOnIsCancelled);
+
+class FP4KeepAlive : public KeepAlive
 {
-	FClientApiWrapper(TUniquePtr<ClientApi>&& InConnection)
-	: bIsReady(true), Connection(Forward<TUniquePtr<ClientApi>>(InConnection))
+public:
+	FP4KeepAlive(FOnIsCancelled InIsCancelled)
+		: IsCancelled(InIsCancelled)
 	{}
 
+	/** Called when the perforce connection wants to know if it should stay connected */
+	virtual int IsAlive() override
+	{
+		return 0;
+	}
+
+	FOnIsCancelled IsCancelled;
+};
+
+struct FClientApiWrapper
+{
+	FClientApiWrapper(TUniquePtr<ClientApi>&& InConnection, FOnIsCancelled InKeepAlive)
+	: bIsReady(true), KeepAlive(InKeepAlive), Connection(Forward<TUniquePtr<ClientApi>>(InConnection))
+	{
+		Connection->SetBreak(&KeepAlive);
+	}
+
 	bool bIsReady = true;
+	FP4KeepAlive KeepAlive;
 	TUniquePtr<ClientApi> Connection;
 };
 
@@ -41,12 +62,13 @@ public:
 	~FConnectionPool();
 	TUniquePtr<FP4Connection> GetAvailableConnection();
 	
+	void RequestCancel(){ bWantsCancel = true; }
 private:
 	size_t CreateConnection();
+	bool bWantsCancel = false;
 	bool bConnectionFailed = false;
 	TArray<TUniquePtr<FClientApiWrapper>> P4Connections;
 	FCriticalSection Mutex;
-	const int32 MaxConnections = 5;
 };
 
 class FSubmitToolPerforce final : public ISTSourceControlService

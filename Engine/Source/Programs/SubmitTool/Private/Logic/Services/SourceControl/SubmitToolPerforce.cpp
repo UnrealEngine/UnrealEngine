@@ -18,7 +18,7 @@ constexpr size_t MaxRecentUsers = 12;
 constexpr size_t RecentUsersDatVersion = 1;
 constexpr size_t MaxRecentGroups = 12;
 constexpr size_t RecentGroupsDatVersion = 1;
-constexpr size_t MaxConnections = 1;
+constexpr size_t MaxConnections = 7;
 constexpr size_t MaxConnectionsAttempts = 10;
 
 
@@ -37,6 +37,7 @@ FP4Connection::~FP4Connection()
 
 FConnectionPool::~FConnectionPool()
 {
+	RequestCancel();
 	for(TUniquePtr<FClientApiWrapper>& ConWrapper : P4Connections)
 	{
 		Error P4Error;
@@ -65,6 +66,7 @@ TUniquePtr<FP4Connection> FConnectionPool::GetAvailableConnection()
 
 	if(P4Connections.Num() < MaxConnections)
 	{
+		UE_LOG(LogSubmitToolP4Debug, Log, TEXT("Creating new p4 connection %d/%d."), P4Connections.Num()+1, MaxConnections);
 		size_t Idx = CreateConnection();
 		if(Idx != -1)
 		{
@@ -100,7 +102,7 @@ size_t FConnectionPool::CreateConnection()
 	}
 
 	FScopeLock Lock(&Mutex);
-	return P4Connections.Add(MakeUnique<FClientApiWrapper>(MoveTemp(P4Client)));
+	return P4Connections.Add(MakeUnique<FClientApiWrapper>(MoveTemp(P4Client), FOnIsCancelled::CreateLambda([this] { return bWantsCancel; })));
 }
 
 FSubmitToolPerforce::FSubmitToolPerforce(const FSubmitToolParameters& InParameters)
