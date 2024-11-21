@@ -1308,16 +1308,25 @@ void FMVVMViewBlueprintCompiler::CreateRequiredProperties(const FWidgetBlueprint
 void FMVVMViewBlueprintCompiler::CreatePublicFunctionsDeclaration(const FWidgetBlueprintCompilerContext::FCreateVariableContext& Context)
 {
 	// Clean all previous intermediate function graph. It should stay alive. The graph lives on the Blueprint not on the class and it's used to generate the UFunction.
+	for (UEdGraph* OldGraph : BlueprintView->TemporaryGraph)
 	{
-		for (UEdGraph* OldGraph : BlueprintView->TemporaryGraph)
+		if (OldGraph)
 		{
-			if (OldGraph)
-			{
-				RenameObjectToTransientPackage(OldGraph);
-			}
+			RenameObjectToTransientPackage(OldGraph);
 		}
-		BlueprintView->TemporaryGraph.Reset();
 	}
+	// During deserialization for undo/redo, the existing graphs can get renamed to leave room for the serialized objects with the same name. When this happens, we basically don't have
+	// any pointers left on the graphs and nobody can clean them anymore.
+	for (FName OldGraphName : BlueprintView->TemporaryGraphNames)
+	{
+		UEdGraph* OldGraph = static_cast<UEdGraph*>(StaticFindObjectFastSafe(UEdGraph::StaticClass(), WidgetBlueprintCompilerContext.Blueprint, OldGraphName));
+		if (OldGraph)
+		{
+			RenameObjectToTransientPackage(OldGraph);
+		}
+	}
+	BlueprintView->TemporaryGraph.Reset();
+	BlueprintView->TemporaryGraphNames.Reset();
 
 	if (GetDefault<UMVVMDeveloperProjectSettings>()->bAllowGeneratedViewModelSetter)
 	{
@@ -1340,7 +1349,7 @@ void FMVVMViewBlueprintCompiler::CreatePublicFunctionsDeclaration(const FWidgetB
 				);
 
 				if (Setter.SetterGraph != nullptr)
-				{ 
+				{
 					RenameObjectToTransientPackage(Setter.SetterGraph);
 					Setter.SetterGraph = nullptr;
 				}
@@ -1350,14 +1359,15 @@ void FMVVMViewBlueprintCompiler::CreatePublicFunctionsDeclaration(const FWidgetB
 
 			Setter.SetterGraph->ClearFlags(RF_Transactional);
 			BlueprintView->TemporaryGraph.Add(Setter.SetterGraph);
-			FunctionPermissionsToAdd.AddUnique(Setter.SetterGraph->GetFName());
-			GeneratedFunctions.AddUnique(Setter.SetterGraph->GetFName());
+			FName GraphName = Setter.SetterGraph->GetFName();
+			BlueprintView->TemporaryGraphNames.Add(GraphName);
+			FunctionPermissionsToAdd.AddUnique(GraphName);
+			GeneratedFunctions.AddUnique(GraphName);
 
 			UE::MVVM::FunctionGraphHelper::AddFunctionArgument(Setter.SetterGraph, const_cast<UClass*>(Setter.Class), "Viewmodel");
 		}
 	}
 }
-
 
 void FMVVMViewBlueprintCompiler::CreateFunctions(const FWidgetBlueprintCompilerContext::FCreateFunctionContext& Context)
 {

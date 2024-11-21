@@ -206,6 +206,10 @@ public:
 	UPROPERTY(Transient, NonTransactional)
 	TArray<TObjectPtr<UEdGraph>> TemporaryGraph;
 
+	// Use during compilation to clean the automatically generated graph.
+	UPROPERTY(Transient)
+	TArray<FName> TemporaryGraphNames;
+
 private:
 	UPROPERTY(Instanced)
 	TObjectPtr<UMVVMBlueprintViewSettings> Settings;
