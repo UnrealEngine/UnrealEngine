@@ -9,7 +9,6 @@
 #include "TickableEditorObject.h"
 
 #include "BaseTools/MeshSurfacePointTool.h"
-#include "Containers/SpscQueue.h"
 #include "Widgets/SWidget.h"
 
 namespace UE::Modeling

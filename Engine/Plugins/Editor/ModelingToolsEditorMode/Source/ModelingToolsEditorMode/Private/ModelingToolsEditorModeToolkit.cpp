@@ -663,6 +663,13 @@ void FModelingToolsEditorModeToolkit::Init(const TSharedPtr<IToolkitHost>& InitT
 
 	UModelingToolsModeCustomizationSettings* ModelingCustomizationSettings = GetMutableDefault<UModelingToolsModeCustomizationSettings>();
 	ModelingCustomizationSettings->OnSettingChanged().AddSP(SharedThis(this),  &FModelingToolsEditorModeToolkit::UpdateSelectionColors);
+
+#if ENABLE_STYLUS_SUPPORT
+	if (InitToolkitHost)
+	{
+		StylusInputHandler->RegisterWindow(InitToolkitHost->GetParentWidget());
+	}
+#endif
 }
 
 void FModelingToolsEditorModeToolkit::MakeToolShutdownOverlayWidget()
@@ -2073,11 +2080,6 @@ void FModelingToolsEditorModeToolkit::InvokeUI()
 	// and the details panel in the middle has it's own scrollbar already. The SScrollBar is hardcoded as the content
 	// of FModeToolkit::InlineContentHolder so we can just replace it here
 	InlineContentHolder->SetContent(GetInlineContent().ToSharedRef());
-
-#if ENABLE_STYLUS_SUPPORT
-	// The ToolkitWidget is only attached to a valid window from this point onwards.
-	StylusInputHandler->RegisterWindow(ToolkitWidget.ToSharedRef());
-#endif
 
 	// if the ToolkitBuilder is being used, it will make up the UI
 	if (HasToolkitBuilder())
