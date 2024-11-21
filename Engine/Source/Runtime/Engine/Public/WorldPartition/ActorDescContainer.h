@@ -133,8 +133,8 @@ public:
 	const TArray<FAssetData>& GetInvalidActors() const { return InvalidActors; }
 	void ClearInvalidActors() { InvalidActors.Empty(); }
 
-	ENGINE_API void RegisterActorDescriptor(FWorldPartitionActorDesc* ActorDesc);
-	ENGINE_API void UnregisterActorDescriptor(FWorldPartitionActorDesc* ActorDesc);
+	ENGINE_API void RegisterActorDescriptor(FWorldPartitionActorDesc* InActorDesc);
+	ENGINE_API void UnregisterActorDescriptor(FWorldPartitionActorDesc* InActorDesc);
 
 	ENGINE_API void OnActorDescAdded(FWorldPartitionActorDesc* NewActorDesc);
 	ENGINE_API void OnActorDescRemoved(FWorldPartitionActorDesc* ActorDesc);
