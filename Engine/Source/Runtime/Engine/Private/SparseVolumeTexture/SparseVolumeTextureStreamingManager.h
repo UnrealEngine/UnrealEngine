@@ -326,7 +326,6 @@ private:
 	TSet<FFrameInfo*> InvalidatedSVTFrames; // Set of SVT frames where tiles have been streamed in or out. Used in PatchPageTable().
 	TArray<FTileRange> TileRangesToStream; // Output of FilterRequests(), consumed in IssueRequests().
 	TArray<FTileDataTask> UploadTasks; // Accessed on the async thread
-	TArray<int32> RequestsToCleanUp; // Accessed on the async thread. Stores indices into PendingRequests.
 	TBitArray<> ResidentPagesNew; // Used as temporary memory in PatchPageTable()
 	TBitArray<> ResidentPagesDiff; // Used as temporary memory in PatchPageTable()
 
