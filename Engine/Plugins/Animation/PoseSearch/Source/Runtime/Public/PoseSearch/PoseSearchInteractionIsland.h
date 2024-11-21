@@ -7,6 +7,7 @@
 struct FPoseSearchInteractionBlueprintResult;
 struct FPoseSearchContinuingProperties;
 class UCharacterMovementComponent;
+class UMultiAnimAsset;
 
 namespace UE::PoseSearch
 {
@@ -33,6 +34,7 @@ struct FInteractionSearchContext
 
 	bool IsValid() const { return !AnimContexts.IsEmpty(); }
 	bool IsEquivalent(const FInteractionSearchContext& Other) const;
+	bool GetActorTransforms(TArrayView<FTransform> ActorTransforms, const UMultiAnimAsset* MultiAnimAsset) const;
 
 #if DO_CHECK
 	bool CheckForConsistency() const;

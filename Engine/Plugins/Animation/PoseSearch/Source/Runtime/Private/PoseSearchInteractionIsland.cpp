@@ -250,6 +250,41 @@ bool FInteractionSearchContext::IsEquivalent(const FInteractionSearchContext& Ot
 	return false;
 }
 
+bool FInteractionSearchContext::GetActorTransforms(TArrayView<FTransform> ActorTransforms, const UMultiAnimAsset* MultiAnimAsset) const
+{
+	check(MultiAnimAsset);
+	check(ActorTransforms.Num() == MultiAnimAsset->GetNumRoles());
+
+	const FRoleToIndex InteractionSearchContextRoleToIndex = MakeRoleToIndex(Roles);
+
+	bool bAllRolesResolved = true;
+	for (int32 MultiAnimAssetRoleIndex = 0; MultiAnimAssetRoleIndex < MultiAnimAsset->GetNumRoles(); ++MultiAnimAssetRoleIndex)
+	{
+		const FRole& MultiAnimAssetRole = MultiAnimAsset->GetRole(MultiAnimAssetRoleIndex);
+
+		if (const int32* InteractionSearchContextRoleIndex = InteractionSearchContextRoleToIndex.Find(MultiAnimAssetRole))
+		{
+			if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContexts[*InteractionSearchContextRoleIndex].Get()))
+			{
+				ActorTransforms[MultiAnimAssetRoleIndex] = AnimInstance->GetSkelMeshComponent()->GetComponentTransform();
+			}
+			else
+			{
+				ActorTransforms[MultiAnimAssetRoleIndex] = FTransform::Identity;
+				bAllRolesResolved = false;
+				break;
+			}
+		}
+		else
+		{
+			ActorTransforms[MultiAnimAssetRoleIndex] = FTransform::Identity;
+			bAllRolesResolved = false;
+			break;
+		}
+	}
+	return bAllRolesResolved;
+}
+
 // FInteractionSearchResult
 ///////////////////////////////////////////////////////////
 bool FInteractionSearchResult::operator==(const FInteractionSearchResult& Other) const
