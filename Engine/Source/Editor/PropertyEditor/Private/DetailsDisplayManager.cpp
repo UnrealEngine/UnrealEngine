@@ -28,6 +28,11 @@ FDetailsDisplayManager::~FDetailsDisplayManager()
 	OnDetailsNeedsUpdate.Unbind();
 }
 
+TOptional<bool> FDetailsDisplayManager::OverrideCreateCategoryNodes() const
+{
+	return TOptional<bool>();
+}
+
 bool FDetailsDisplayManager::ShouldHideComponentEditor()
 {
 	return !GetForceShowSubObjectEditor();
