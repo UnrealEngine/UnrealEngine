@@ -194,6 +194,15 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FObjectInstanceTransactedDelegate, const FTr
 #endif //WITH_EDITOR
 
 
+/** Indicates the status of the generated Skeletal Mesh. */
+enum class ESkeletalMeshStatus : uint8
+{
+	NotGenerated, // Set only when loading the Instance for the first time or after compiling. Any generation, successful or not, can not end up in this state.
+	Success, // Generated successfully.
+	Error // Not generated. Set only after a failed update.
+};
+
+
 UCLASS()
 class CUSTOMIZABLEOBJECT_API UCustomizableInstancePrivate : public UObject
 {
