@@ -191,16 +191,20 @@ void FVulkanGPUTiming::DiscardExpiredQueries(bool bNeedSpace)
 	auto CanBeDiscarded = [this](uint32 QueryIndex)
 	{
 		FVulkanTimingQueryPool::FCmdBufferFence& QuerySyncPoint = Pool->TimestampListHandles[QueryIndex];
-		if (QuerySyncPoint.CmdBuffer && (QuerySyncPoint.FenceCounter < QuerySyncPoint.CmdBuffer->GetFenceSignaledCounter()))
+
+		if (!QuerySyncPoint.CmdBuffer)
+		{
+			return true;
+		}
+		if (QuerySyncPoint.FenceCounter < QuerySyncPoint.CmdBuffer->GetFenceSignaledCounter())
 		{
 			const uint64 Availability = Pool->MappedPointer[QueryIndex * 2 + 1];
-
-			if (Availability || (QuerySyncPoint.Attempts < TIMING_QUERY_RETRIES))
+			if (!Availability && (QuerySyncPoint.Attempts >= TIMING_QUERY_RETRIES))
 			{
-				return false;
+				return true;
 			}
 		}
-		return true;
+		return false;
 	};
 
 	auto IsQueryExpired = [&](uint32 QueryIndex)

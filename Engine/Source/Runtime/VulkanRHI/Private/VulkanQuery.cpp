@@ -404,10 +404,13 @@ void FVulkanCommandListContext::ReadAndCalculateGPUFrameTime()
 		{
 			Delta = FrameTiming->GetTiming(false);
 		}
-	
-		const double SecondsPerCycle = FPlatformTime::GetSecondsPerCycle();
-		const double Frequency = double(FVulkanGPUTiming::GetTimingFrequency());
-		GGPUFrameTime = FMath::TruncToInt(double(Delta) / Frequency / SecondsPerCycle);
+
+		if (Delta > 0)
+		{
+			const double SecondsPerCycle = FPlatformTime::GetSecondsPerCycle();
+			const double Frequency = double(FVulkanGPUTiming::GetTimingFrequency());
+			GGPUFrameTime = FMath::TruncToInt(double(Delta) / Frequency / SecondsPerCycle);
+		}
 	}
 	else if(!FVulkanPlatform::HasCustomFrameTiming())
 	{
