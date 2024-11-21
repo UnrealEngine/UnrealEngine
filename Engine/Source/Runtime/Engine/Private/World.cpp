@@ -212,6 +212,11 @@ namespace UE::Private::World
 	};
 }
 
+namespace UE::Gameplay::CVars
+{
+	extern bool bDelayOnActorSpawnedUntilFinishedSpawning;
+}
+
 /*-----------------------------------------------------------------------------
 	FAdaptiveAddToWorld implementation.
 -----------------------------------------------------------------------------*/
@@ -6014,11 +6019,14 @@ void UWorld::RemoveOnActorSpawnedHandler(FDelegateHandle InHandle) const
 
 void UWorld::OnActorFinishedSpawning(AActor* Actor)
 {
-	// Broadcast notification of spawn
-	OnActorSpawned.Broadcast(Actor);
+	if (UE::Gameplay::CVars::bDelayOnActorSpawnedUntilFinishedSpawning)
+	{
+		// Broadcast notification of spawn
+		OnActorSpawned.Broadcast(Actor);
 
-	// Add this newly spawned actor to the network actor list
-	AddNetworkActor(Actor);
+		// Add this newly spawned actor to the network actor list
+		AddNetworkActor(Actor);
+	}
 }
 
 FDelegateHandle UWorld::AddOnActorPreSpawnInitialization(const FOnActorSpawned::FDelegate& InHandler) const
