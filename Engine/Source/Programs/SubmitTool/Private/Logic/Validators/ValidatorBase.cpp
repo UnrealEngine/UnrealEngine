@@ -2,6 +2,7 @@
 
 #include "ValidatorBase.h"
 #include "HAL/FileManagerGeneric.h"
+#include "Internationalization/Regex.h"
 #include "Misc/Paths.h"
 #include "Misc/Timespan.h"
 #include "AnalyticsEventAttribute.h"
@@ -70,9 +71,17 @@ void FValidatorBase::StartValidation()
 		}
 		else
 		{
-			const FString Extensions = Definition->IncludeFilesWithExtension.IsEmpty() ? TEXT(".*") : *FString::Join(Definition->IncludeFilesWithExtension, TEXT("|"));
-			UE_LOG(LogValidators, Log, TEXT("[%s] No files match the filter %s{%s} %s doesn't need to run"), *ValidatorName, *Definition->IncludeFilesInDirectory, *Extensions, *ValidatorName);
-			UE_LOG(LogValidatorsResult, Log, TEXT("[%s] No files match the filter %s{%s} %s doesn't need to run"), *ValidatorName, *Definition->IncludeFilesInDirectory, *Extensions, *ValidatorName);
+			if(!Definition->AppliesToCLRegex.IsEmpty())
+			{
+				UE_LOG(LogValidators, Log, TEXT("[%s] No files match the regex %s. %s"), *ValidatorName, *FConfiguration::Substitute(Definition->AppliesToCLRegex), *Definition->NotApplicableToCLMessage);
+				UE_LOG(LogValidatorsResult, Log, TEXT("[%s] No files match the regex %s. %s"), *ValidatorName, *FConfiguration::Substitute(Definition->AppliesToCLRegex), *Definition->NotApplicableToCLMessage);
+			}
+			else
+			{
+				const FString Extensions = Definition->IncludeFilesWithExtension.IsEmpty() ? TEXT(".*") : *FString::Join(Definition->IncludeFilesWithExtension, TEXT("|"));
+				UE_LOG(LogValidators, Log, TEXT("[%s] No files match the filter %s{%s} %s doesn't need to run"), *ValidatorName, *Definition->IncludeFilesInDirectory, *Extensions, *ValidatorName);
+				UE_LOG(LogValidatorsResult, Log, TEXT("[%s] No files match the filter %s{%s} %s doesn't need to run"), *ValidatorName, *Definition->IncludeFilesInDirectory, *Extensions, *ValidatorName);
+			}
 		}
 		Skip();
 	}
@@ -352,29 +361,40 @@ bool FValidatorBase::AppliesToFile(const FSourceControlStateRef InFile, bool Inb
 		FString Filename = InFile->GetFilename();
 		FPaths::NormalizeFilename(Filename);
 
-		if(!Definition->IncludeFilesInDirectory.IsEmpty())
+		if (!Definition->AppliesToCLRegex.IsEmpty())
 		{
-			if(!Filename.StartsWith(Definition->IncludeFilesInDirectory, ESearchCase::IgnoreCase))
+			const FString RegexPat = FConfiguration::Substitute(Definition->AppliesToCLRegex);
+			FRegexPattern Pattern = FRegexPattern(RegexPat, ERegexPatternFlags::CaseInsensitive);
+			FRegexMatcher regex = FRegexMatcher(Pattern, Filename);
+
+			bIncluded = regex.FindNext();
+		}
+		else
+		{
+			if(!Definition->IncludeFilesInDirectory.IsEmpty())
 			{
-				return false;
+				if(!Filename.StartsWith(Definition->IncludeFilesInDirectory, ESearchCase::IgnoreCase))
+				{
+					return false;
+				}
 			}
-		}
 
-		if(Definition->IncludeFilesWithExtension.IsEmpty())
-		{
-			bIncluded = true;
-		}
-
-		for(int Idx = 0; Idx < Definition->IncludeFilesWithExtension.Num(); Idx++)
-		{
-			if(Filename.EndsWith(Definition->IncludeFilesWithExtension[Idx], ESearchCase::IgnoreCase))
+			if(Definition->IncludeFilesWithExtension.IsEmpty())
 			{
 				bIncluded = true;
-				break;
+			}
+
+			for(int Idx = 0; Idx < Definition->IncludeFilesWithExtension.Num(); Idx++)
+			{
+				if(Filename.EndsWith(Definition->IncludeFilesWithExtension[Idx], ESearchCase::IgnoreCase))
+				{
+					bIncluded = true;
+					break;
+				}
 			}
 		}
 
-		if(InbAllowIncremental)
+		if(InbAllowIncremental && bIncluded)
 		{
 			FFileManagerGeneric FileManager;
 			FDateTime LastValidation = ServiceProvider.Pin()->GetService<ICacheDataService>()->GetLastValidationDate(ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID(), GetValidatorNameId(), GetValidationConfigId(), InFile->GetFilename());

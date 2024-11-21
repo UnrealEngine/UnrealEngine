@@ -61,12 +61,27 @@ struct FValidatorDefinition
 	FString CustomName;
 
 	///
+	/// Regex to test paths to check if this validator should be applied
+	/// Replaces IncludeFilesWithExtension & IncludeFilesInDirectory
+	/// 
+	UPROPERTY()
+	FString AppliesToCLRegex;
+
+	///
+	/// Optional message to print when the validator doesn't apply to CL to give more context to AppliesToCLRegex
+	/// 
+	UPROPERTY()
+	FString NotApplicableToCLMessage;
+
+	///
+	/// DEPRECATED: USE AppliesToCLRegex
 	/// Files with any of these extensions will be included
 	/// 
 	UPROPERTY()
 	TArray<FString> IncludeFilesWithExtension;
 
 	///
+	/// DEPRECATED: USE AppliesToCLRegex
 	///	Only run this validator for files under this directory
 	/// 
 	UPROPERTY()
