@@ -129,19 +129,24 @@ void FSlateTexture2DRHIRef::SetRHIRef( FTextureRHIRef InRHIRef, uint32 InWidth, 
 void FSlateTexture2DRHIRef::SetTextureData( FSlateTextureDataPtr NewTextureData )
 {
 	check( IsInRenderingThread() );
+
 	Width = NewTextureData->GetWidth();
 	Height = NewTextureData->GetHeight();
 	TextureData = NewTextureData;
+
+	// we will memcpy the TextureData into the RHI texture without checks later, so they must match exactly
+	//	typically BytesPerPixel == 4 and PixelFormat == BGRA8 , but other things are possible here for viewports & movies and such.
+	check( NewTextureData->GetBytesPerPixel() == GPixelFormats[PixelFormat].BlockBytes );
 }
 
 void FSlateTexture2DRHIRef::SetTextureData( FSlateTextureDataPtr NewTextureData, EPixelFormat InPixelFormat, ETextureCreateFlags InTexCreateFlags )
 {
 	check( IsInRenderingThread() );
-
-	SetTextureData( NewTextureData );
-
+	
 	PixelFormat = InPixelFormat;
 	TexCreateFlags = InTexCreateFlags;
+
+	SetTextureData( NewTextureData );
 }
 
 
@@ -222,7 +227,9 @@ void FSlateTexture2DRHIRef::UpdateTextureThreadSafe(const TArray<uint8>& Bytes)
 	if(IsInGameThread())
 	{
 		// Make bulk data for updating the texture memory later
-		FSlateTextureData* BulkData = new FSlateTextureData( Bytes.Num(), 0, 1, Bytes );
+		uint32 BytesPerPixel = GPixelFormats[PixelFormat].BlockBytes;
+		check( Width*Height*BytesPerPixel == Bytes.Num() );
+		FSlateTextureData* BulkData = new FSlateTextureData( Width,Height,BytesPerPixel, Bytes );
 
 		// Update the texture RHI
 		FSlateTexture2DRHIRef* ThisTexture = this;
@@ -248,7 +255,14 @@ void FSlateTexture2DRHIRef::UpdateTextureThreadSafeRaw(uint32 InWidth, uint32 In
 void FSlateTexture2DRHIRef::UpdateTextureThreadSafeWithTextureData(FSlateTextureData* BulkData)
 {
 	check(IsInGameThread());
+	
 	// Update the texture RHI
+	// BEWARE this is enqueued, but is not holding a ref on "BulkData" ; should probably use a TSharedPtr<FSlateTextureData>
+
+	// we will memcpy the TextureData into the RHI texture without checks later, so they must match exactly
+	//	typically BytesPerPixel == 4 and PixelFormat == BGRA8 , but other things are possible here for viewports & movies and such.
+	check( BulkData->GetBytesPerPixel() == GPixelFormats[PixelFormat].BlockBytes );
+
 	FSlateTexture2DRHIRef* ThisTexture = this;
 	ENQUEUE_RENDER_COMMAND(FSlateTexture2DRHIRef_UpdateTextureThreadSafeWithTextureData)(
 		[ThisTexture, BulkData](FRHICommandListImmediate& RHICmdList)

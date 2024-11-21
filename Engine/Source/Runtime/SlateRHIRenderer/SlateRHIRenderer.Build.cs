@@ -17,7 +17,7 @@ public class SlateRHIRenderer : ModuleRules
                 "RHI",
                 "RenderCore",
 				"Renderer",
-                "ImageWrapper",
+                "ImageCore",
 				"HeadMountedDisplay"
 			}
 		);

@@ -17,8 +17,6 @@
 #include "Engine/Engine.h"
 #include "Slate/SlateTextures.h"
 #include "SlateRHITextureAtlas.h"
-#include "IImageWrapper.h"
-#include "IImageWrapperModule.h"
 #include "SlateNativeTextureResource.h"
 #include "SlateUTextureResource.h"
 #include "SlateMaterialResource.h"
@@ -441,17 +439,21 @@ void FSlateRHIResourceManager::CreateTextures( const TArray< const FSlateBrush* 
 		}
 	}
 
-	// This must be loaded before going multi-threaded
-	FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
+	// ImageWrapper module must be loaded on game thread before going multi-threaded
+	//	-> note this is the first place that ImageWrapper module is loaded in LaunchEngineLoop
+	FModuleManager::Get().LoadModuleChecked(FName("ImageWrapper"));
 
 	TArray<FName> TexturesToLoad;
 	TextureInfoMap.GenerateKeyArray(TexturesToLoad);
 
-	const uint32 Stride = GPixelFormats[PF_R8G8B8A8].BlockBytes;
+	const uint32 BytesPerPixel = GPixelFormats[PF_R8G8B8A8].BlockBytes;
+	check( BytesPerPixel == 4 );
+
 	ParallelFor(
 		TexturesToLoad.Num(),
 		[&](int32 TextureIndex)
 		{
+			// TextureInfoMap is being accessed multi-threaded, it must not be changed during this phase
 			FName& TextureName = TexturesToLoad[TextureIndex];
 			FLoadTextureInfo& Info = TextureInfoMap.FindChecked(TextureName);
 
@@ -460,10 +462,13 @@ void FSlateRHIResourceManager::CreateTextures( const TArray< const FSlateBrush* 
 			TArray<uint8> RawData;
 			Info.bSucceeded = LoadTexture(*Info.Brush, Width, Height, RawData);
 
-			Info.TextureData = MakeShareable(new FSlateTextureData(Width, Height, Stride, MoveTemp(RawData)));
+			if ( Info.bSucceeded )
+			{
+				Info.TextureData = MakeShareable(new FSlateTextureData(Width, Height, BytesPerPixel, MoveTemp(RawData)));
 
-			const bool bTooLargeForAtlas = (Width >= (uint32)MaxAltasedTextureSize.X || Height >= (uint32)MaxAltasedTextureSize.Y || Width >= AtlasSize || Height >= AtlasSize);
-			Info.bShouldAtlas &= !bTooLargeForAtlas;
+				const bool bTooLargeForAtlas = (Width >= (uint32)MaxAltasedTextureSize.X || Height >= (uint32)MaxAltasedTextureSize.Y || Width >= AtlasSize || Height >= AtlasSize);
+				Info.bShouldAtlas &= !bTooLargeForAtlas;
+			}
 		},
 		EParallelForFlags::Unbalanced
 	);
@@ -506,49 +511,25 @@ bool FSlateRHIResourceManager::LoadTexture( const FSlateBrush& InBrush, uint32& 
  *
  * @param TextureName	The name of the texture to load
  */
-bool FSlateRHIResourceManager::LoadTexture( const FName& TextureName, const FString& ResourcePath, uint32& Width, uint32& Height, TArray<uint8>& DecodedImage )
+bool FSlateRHIResourceManager::LoadTexture( const FName& TextureName, const FString& ResourcePath, 
+	uint32& OutWidth, uint32& OutHeight, TArray<uint8>& OutDecodedImage )
 {
-	bool bSucceeded = false;
-	uint32 BytesPerPixel = 4;
+	OutWidth = OutHeight = 0;
 
-	TArray<uint8> RawFileData;
-	if( FFileHelper::LoadFileToArray( RawFileData, *ResourcePath ) )
+	FImage Image;
+	if ( ! FImageUtils::LoadImage(*ResourcePath,Image) )
 	{
-		IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>( FName("ImageWrapper") );
-
-		//Try and determine format, if that fails assume PNG
-		EImageFormat ImageFormat = ImageWrapperModule.DetectImageFormat(RawFileData.GetData(), RawFileData.Num());
-		if (ImageFormat == EImageFormat::Invalid)
-		{
-			ImageFormat = EImageFormat::PNG;
-		}
-		TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(ImageFormat, *ResourcePath);
-
-		if ( ImageWrapper.IsValid() && ImageWrapper->SetCompressed( RawFileData.GetData(), RawFileData.Num()) )
-		{
-			Width = ImageWrapper->GetWidth();
-			Height = ImageWrapper->GetHeight();
-			
-			if (ImageWrapper->GetRaw( ERGBFormat::BGRA, 8, DecodedImage))
-			{
-				bSucceeded = true;
-			}
-			else
-			{
-				UE_LOG(LogSlate, Log, TEXT("Invalid texture format for Slate resource only RGBA and RGB pngs are supported: %s"), *TextureName.ToString() );
-			}
-		}
-		else
-		{
-			UE_LOG(LogSlate, Log, TEXT("Only pngs are supported in Slate"));
-		}
-	}
-	else
-	{
-		UE_LOG(LogSlate, Log, TEXT("Could not find file for Slate resource: %s"), *TextureName.ToString() );
+		UE_LOG(LogSlate, Log, TEXT("Could not load file for Slate resource: [%s] file: [%s]"), *TextureName.ToString(),*ResourcePath );
+		return false;
 	}
 
-	return bSucceeded;
+	Image.ChangeFormat(ERawImageFormat::BGRA8,EGammaSpace::sRGB);
+
+	OutWidth = Image.SizeX;
+	OutHeight = Image.SizeY;
+	OutDecodedImage = MoveTemp(Image.RawData);
+
+	return true;
 }
 
 FSlateShaderResourceProxy* FSlateRHIResourceManager::GenerateTextureResource( const FNewTextureInfo& Info, const FName TextureName )
@@ -729,6 +710,8 @@ TSharedPtr<FSlateDynamicTextureResource> FSlateRHIResourceManager::MakeDynamicTe
 
 	TextureResource->Proxy->ActualSize = FIntPoint(TextureData->GetWidth(), TextureData->GetHeight());
 
+	// TextureData hard-coded assumption to be BGRA8-SRGB
+	check( TextureData->GetBytesPerPixel() == 4 );
 
 	// Init render thread data
 	FSlateDynamicTextureResource* InTextureResource = TextureResource.Get();

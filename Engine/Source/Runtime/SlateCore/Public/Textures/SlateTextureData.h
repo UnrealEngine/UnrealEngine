@@ -5,11 +5,15 @@
 #include "CoreMinimal.h"
 #include "Stats/Stats.h"
 #include "SlateGlobals.h"
+#include "ImageCore.h"
 
 DECLARE_MEMORY_STAT_EXTERN(TEXT("Texture Data Memory (CPU)"), STAT_SlateTextureDataMemory, STATGROUP_SlateMemory, SLATECORE_API);
 
 /**
  * Holds texture data for upload to a rendering resource
+ * Makes a copy of the bytes passed to it and holds ownership of the image data array.
+ *
+ * Note that "BytesPerPixel" is a variable but in practice this must be BGRA8-SRGB , and BytesPerPixel == 4
  */
 struct FSlateTextureData
 {
@@ -22,6 +26,7 @@ struct FSlateTextureData
 		INC_MEMORY_STAT_BY( STAT_SlateTextureDataMemory, Bytes.GetAllocatedSize() );
 	}
 
+	// Move from TArray :
 	FSlateTextureData(uint32 InWidth, uint32 InHeight, uint32 InBytesPerPixel, TArray<uint8>&& InBytes)
 		: Bytes(InBytes)
 		, Width(InWidth)
@@ -60,6 +65,24 @@ struct FSlateTextureData
 	{
 		INC_MEMORY_STAT_BY( STAT_SlateTextureDataMemory, Bytes.GetAllocatedSize() );
 	}
+	
+	FSlateTextureData( const FImageView &Other )
+		: Bytes()
+		, Width(0)
+		, Height(0)
+		, BytesPerPixel(0)
+	{
+		SetImage(Other);
+	}
+	
+	FSlateTextureData( FImage && Other )
+		: Bytes()
+		, Width(0)
+		, Height(0)
+		, BytesPerPixel(0)
+	{
+		SetImage(Other);
+	}
 
 	FSlateTextureData& operator=( const FSlateTextureData& Other )
 	{
@@ -87,6 +110,38 @@ struct FSlateTextureData
 		INC_MEMORY_STAT_BY( STAT_SlateTextureDataMemory, Bytes.GetAllocatedSize() );
 	}
 	
+	// copy FImageView into the FSlateTextureData
+	//	convert to BGRA8-SRGB if not already in that format
+	void SetImage( const FImageView & Image )
+	{
+		// if Image is already BGRA8-SRGB then this is just a memcpy
+		//	which is what we need anyway to copy the bytes into a new array
+		//	so there is no inefficiency in just always using the FImage copy here
+		FImage Converted;
+		Image.CopyTo(Converted,ERawImageFormat::BGRA8,EGammaSpace::sRGB);
+		SetImage( MoveTemp(Converted) );
+	}
+		
+	// move FImage into the FSlateTextureData
+	//	convert to BGRA8-SRGB if not already in that format
+	void SetImage( FImage && MoveFrom )
+	{
+		// change format if needed, nop if not
+		// MoveFrom is discardable so it's okay if we just change it in place
+		MoveFrom.ChangeFormat(ERawImageFormat::BGRA8,EGammaSpace::sRGB);
+
+		DEC_MEMORY_STAT_BY( STAT_SlateTextureDataMemory, Bytes.GetAllocatedSize() );
+
+		Width = MoveFrom.SizeX;
+		Height = MoveFrom.SizeY;
+		BytesPerPixel = 4;		
+		Bytes = MoveTemp(MoveFrom.RawData);
+
+		INC_MEMORY_STAT_BY( STAT_SlateTextureDataMemory, Bytes.GetAllocatedSize() );
+
+		MoveFrom.Reset();
+	}
+
 	void Empty()
 	{
 		DEC_MEMORY_STAT_BY( STAT_SlateTextureDataMemory, Bytes.GetAllocatedSize() );
@@ -121,7 +176,7 @@ struct FSlateTextureData
 
 private:
 
-	/** Raw uncompressed texture data */
+	/** Raw uncompressed texture data (in practice always FColor, BGRA8-sRGB */
 	TArray<uint8> Bytes;
 
 	/** Width of the texture */
@@ -130,7 +185,7 @@ private:
 	/** Height of the texture */
 	uint32 Height;
 
-	/** The number of bytes of each pixel */
+	/** The number of bytes of each pixel (in practice must always be 4) */
 	uint32 BytesPerPixel;
 };
 

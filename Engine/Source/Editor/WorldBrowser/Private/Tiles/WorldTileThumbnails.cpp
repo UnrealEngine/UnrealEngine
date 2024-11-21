@@ -95,10 +95,10 @@ FSlateTextureDataPtr FTileThumbnail::ToSlateTextureData(const FObjectThumbnail* 
 		FIntPoint TargetSize = ThumbnailRenderTarget->GetSizeXY();
 		if (TargetSize == ImageSize)
 		{
-			const TArray<uint8>& ImageData = ObjectThumbnail->GetUncompressedImageData();
-			if (ImageData.Num())
+			FImageView Image = ObjectThumbnail->GetImage();
+			if ( Image.GetNumPixels() > 0 )
 			{
-				Result = MakeShareable(new FSlateTextureData(ImageData.GetData(), ImageSize.X, ImageSize.Y, 4));
+				Result = MakeShareable(new FSlateTextureData(Image));
 			}
 		}
 	}

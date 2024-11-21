@@ -2026,10 +2026,12 @@ bool FAssetThumbnailPool::LoadThumbnail(TSharedRef<FThumbnailInfo> ThumbnailInfo
 
 	if (FoundThumbnail)
 	{
-		if (FoundThumbnail->GetImageWidth() > 0 && FoundThumbnail->GetImageHeight() > 0 && FoundThumbnail->GetUncompressedImageData().Num() > 0)
+		FImageView Image = FoundThumbnail->GetImage();
+
+		if ( Image.GetNumPixels() > 0 )
 		{
 			// Make bulk data for updating the texture memory later
-			FSlateTextureData* BulkData = new FSlateTextureData(FoundThumbnail->GetImageWidth(), FoundThumbnail->GetImageHeight(), GPixelFormats[PF_B8G8R8A8].BlockBytes, FoundThumbnail->AccessImageData());
+			FSlateTextureData* BulkData = new FSlateTextureData(Image);
 
 			// Update the texture RHI
 			FThumbnailInfo_RenderThread ThumbInfo = ThumbnailInfo.Get();
