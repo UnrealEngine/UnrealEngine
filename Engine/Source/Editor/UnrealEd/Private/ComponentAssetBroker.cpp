@@ -125,43 +125,6 @@ public:
 };
 
 //////////////////////////////////////////////////////////////////////////
-// FAudioComponentBroker
-
-class FAudioComponentBroker : public IComponentAssetBroker
-{
-public:
-	UClass* GetSupportedAssetClass() override
-	{
-		return USoundBase::StaticClass();
-	}
-
-	virtual bool AssignAssetToComponent(UActorComponent* InComponent, UObject* InAsset) override
-	{
-		if (UAudioComponent* AudioComp = Cast<UAudioComponent>(InComponent))
-		{
-			USoundBase* Sound = Cast<USoundBase>(InAsset);
-
-			if ((Sound != NULL) || (InAsset == NULL))
-			{
-				AudioComp->SetSound(Sound);
-				return true;
-			}
-		}
-
-		return false;
-	}
-
-	virtual UObject* GetAssetFromComponent(UActorComponent* InComponent) override
-	{
-		if (UAudioComponent* AudioComp = Cast<UAudioComponent>(InComponent))
-		{
-			return AudioComp->Sound;
-		}
-		return NULL;
-	}
-};
-
-//////////////////////////////////////////////////////////////////////////
 // FChildActorComponentBroker
 
 class FChildActorComponentBroker : public IComponentAssetBroker
@@ -328,7 +291,6 @@ void FComponentAssetBrokerage::InitializeMap()
 		RegisterBroker(MakeShareable(new FStaticMeshComponentBroker), UStaticMeshComponent::StaticClass(), true, true);
 		RegisterBroker(MakeShareable(new FSkeletalMeshComponentBroker), USkeletalMeshComponent::StaticClass(), true, true);
 		RegisterBroker(MakeShareable(new FParticleSystemComponentBroker), UParticleSystemComponent::StaticClass(), true, true);
-		RegisterBroker(MakeShareable(new FAudioComponentBroker), UAudioComponent::StaticClass(), true, true);
 		RegisterBroker(MakeShareable(new FChildActorComponentBroker), UChildActorComponent::StaticClass(), true, false);
 	}
 }

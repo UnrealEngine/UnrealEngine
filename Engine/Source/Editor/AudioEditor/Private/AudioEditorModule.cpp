@@ -8,6 +8,7 @@
 #include "AssetTypeActions/AssetTypeActions_SoundEffectPreset.h"
 #include "AssetTypeActions/AssetTypeActions_SoundSubmix.h"
 #include "ClassTemplateEditorSubsystem.h"
+#include "ComponentAssetBroker.h"
 #include "Components/SynthComponent.h"
 #include "EdGraphUtilities.h"
 #include "Factories/ReimportSoundFactory.h"
@@ -66,6 +67,36 @@ static const FVector2D Icon64 = FVector2D(64.0f, 64.0f);
 
 #define SET_AUDIO_ICON_SVG_SIMPLE(CLASS_NAME) SET_AUDIO_ICON_SVG(CLASS_NAME, CLASS_NAME)
 
+UClass* FAudioComponentBroker::GetSupportedAssetClass()
+{
+	return USoundBase::StaticClass();
+}
+
+bool FAudioComponentBroker::AssignAssetToComponent(UActorComponent* InComponent, UObject* InAsset)
+{
+	if (UAudioComponent* AudioComp = Cast<UAudioComponent>(InComponent))
+	{
+		USoundBase* Sound = Cast<USoundBase>(InAsset);
+
+		if ((Sound != NULL) || (InAsset == NULL))
+		{
+			AudioComp->SetSound(Sound);
+			return true;
+		}
+	}
+
+	return false;
+}
+
+UObject* FAudioComponentBroker::GetAssetFromComponent(UActorComponent* InComponent)
+{
+	if (UAudioComponent* AudioComp = Cast<UAudioComponent>(InComponent))
+	{
+		return AudioComp->Sound;
+	}
+	return NULL;
+}
+
 class FAudioEditorModule : public IAudioEditorModule
 {
 public:
@@ -123,6 +154,14 @@ public:
 		AddCustomClass("SoundfieldSubmix", FOnGetDetailCustomizationInstance::CreateStatic(&FSoundfieldSubmixDetailsCustomization::MakeInstance));
 
 		SetupIcons();
+
+		// Disable audio component asset broker in restricted mode 
+		// to disable CreateBlueprintUsing asset action
+		if (!IsRestrictedMode())
+		{
+			AudioComponentBroker = MakeShareable(new FAudioComponentBroker());
+			FComponentAssetBrokerage::RegisterBroker(AudioComponentBroker, UAudioComponent::StaticClass(), true, true);
+		}
 #if WITH_SNDFILE_IO
 		if (!Audio::SoundFileUtils::InitSoundFileIOManager())
 		{
@@ -167,6 +206,11 @@ public:
 				PropertyModule.UnregisterCustomClassLayout(ClassName);
 			}
 			CustomClassLayoutNames.Reset();
+		}
+
+		if (UObjectInitialized() && !IsRestrictedMode())
+		{
+			FComponentAssetBrokerage::UnregisterBroker(AudioComponentBroker);
 		}
 	}
 
@@ -326,6 +370,16 @@ public:
 		return ImportObject<USoundWave>(SoundWavePackage, *InSoundWaveAssetName, RF_Public | RF_Standalone, *InWavFilename, nullptr, SoundWaveFactory);
 	}
 
+	bool IsRestrictedMode() const override
+	{
+		return bIsRestricted;
+	}
+
+	void SetRestrictedMode(bool bInRestricted) override
+	{
+		bIsRestricted = bInRestricted;
+	}
+
 private:
 
 	void SetupIcons()
@@ -385,6 +439,12 @@ private:
 	TSharedPtr<FGraphPanelPinConnectionFactory> SoundCueGraphConnectionFactory;
 	TSharedPtr<FGraphPanelPinConnectionFactory> SoundSubmixGraphConnectionFactory;
 	TSharedPtr<FSlateStyleSet> AudioStyleSet;
+
+	TSharedPtr<IComponentAssetBroker> AudioComponentBroker;
+
+	// Whether or not the editor is in restricted mode
+	// (to disable asset actions)
+	bool bIsRestricted;
 };
 
 IMPLEMENT_MODULE( FAudioEditorModule, AudioEditor );

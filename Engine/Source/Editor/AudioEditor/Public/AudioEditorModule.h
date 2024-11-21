@@ -2,9 +2,9 @@
 
 #pragma once
 
+#include "ComponentAssetBroker.h"
 #include "Containers/Array.h"
 #include "Containers/UnrealString.h"
-#include "CoreMinimal.h"
 #include "ISoundClassEditor.h"
 #include "ISoundCueEditor.h"
 #include "ISoundSubmixEditor.h"
@@ -34,6 +34,14 @@ struct FDialogueContextMapping;
 AUDIOEDITOR_API DECLARE_LOG_CATEGORY_EXTERN(LogAudioEditor, Log, All);
 
 extern const FName AudioEditorAppIdentifier;
+
+class FAudioComponentBroker : public IComponentAssetBroker
+{
+public:
+	UClass* GetSupportedAssetClass() override;
+	virtual bool AssignAssetToComponent(UActorComponent* InComponent, UObject* InAsset) override;
+	virtual UObject* GetAssetFromComponent(UActorComponent* InComponent) override;
+};
 
 /** Sound class editor module interface */
 class IAudioEditorModule :	public IModuleInterface
@@ -80,4 +88,10 @@ public:
 
 	/** Imports a sound wave from the given package. */
 	virtual USoundWave* ImportSoundWave(UPackage* const SoundWavePackage, const FString& InSoundWaveAssetName, const FString& InWavFilename) = 0;
+
+	// Queries if the Audio editor is in "restricted mode" 
+	virtual bool IsRestrictedMode() const = 0;
+
+	// Sets if the Audio editor is in "restricted mode" (certain asset actions may be disabled)
+	virtual void SetRestrictedMode(bool bInRestricted) = 0;
 };
