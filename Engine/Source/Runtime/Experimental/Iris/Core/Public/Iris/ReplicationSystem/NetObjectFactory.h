@@ -85,7 +85,6 @@ public:
 	struct FInstantiateContext;
 	struct FPostInstantiationContext;
 	struct FPostInitContext;
-	struct FDestroyedContext;
 
 	/**
 	 * Creates the header containing all information required to instantiate a remote version of the object represented by the handle.
@@ -132,22 +131,6 @@ public:
 	 * @param Context Gives you access to the new object.
 	 */
 	virtual void PostInit(const FPostInitContext& Context) {}
-
-	/** 
-	 * Optional callback triggered when a root object managed by this factory gets assigned a dynamic subobject. 
-	 * This callback is called on remotes only. 
-	 * At the time of the callback the RootObject will have the latest replicated properties set, but the subobject will only be default constructed and won't be assigned the replicated properties received alongside the creation request. 
-	 * @param RootObject The root object that owns the subobject
-	 * @param SubObjectCreated The subobject that was just instantiated
-	*/
-
-	virtual void SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated) {}
-
-	/** 
-	 * Optional callback triggered when an remote object is about to be destroyed.
-	 * @param Context Gives access to the instance that is about to be destroyed and details on what type of destruction is requested.
-	*/
-	virtual void DestroyedFromReplication(const FDestroyedContext& Context) {}
 
 public:
 
@@ -196,17 +179,6 @@ public:
 		UObject* Instance = nullptr;
 		/** The handle of the object */
 		UE::Net::FNetRefHandle Handle;
-	};
-
-	/** Contextual information for the DestroyedFromReplication callback*/
-	struct FDestroyedContext
-	{
-		/** The object about to be destroyed */
-		UObject* DestroyedInstance = nullptr;
-		/** Optional pointer to the root object when the destroyed object is a subobject */
-		UObject* RootObject = nullptr;
-		EReplicationBridgeDestroyInstanceReason DestroyReason = EReplicationBridgeDestroyInstanceReason::DoNotDestroy;
-		EReplicationBridgeDestroyInstanceFlags DestroyFlags = EReplicationBridgeDestroyInstanceFlags::None;
 	};
 
 protected:

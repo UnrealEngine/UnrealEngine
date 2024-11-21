@@ -32,6 +32,7 @@
 
 UReplicatedTestObjectBridge::UReplicatedTestObjectBridge()
 : UObjectReplicationBridge()
+, CreatedObjectsOnNode(nullptr)
 {
 	
 }
@@ -108,6 +109,28 @@ void UReplicatedTestObjectBridge::EndReplication(UReplicatedTestObject* Instance
 	StopReplicatingNetObject(Instance, Flags);
 }
 
+void UReplicatedTestObjectBridge::DestroyInstanceFromRemote(const FDestroyInstanceParams& Params)
+{
+	if (!Params.Instance)
+	{
+		return;
+	}
+
+	if (Params.DestroyReason == EReplicationBridgeDestroyInstanceReason::Destroy)
+	{
+		if (EnumHasAnyFlags(Params.DestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote))
+		{
+			// Remove the object from the created objects on the node
+			if (CreatedObjectsOnNode)
+			{
+				CreatedObjectsOnNode->Remove(TStrongObjectPtr<UObject>(Params.Instance));
+			}
+
+			Params.Instance->PreDestroyFromReplication();
+			Params.Instance->MarkAsGarbage();
+		}
+	}
+}
 
 bool UReplicatedTestObjectBridge::IsAllowedToDestroyInstance(const UObject* Instance) const
 {
@@ -128,17 +151,6 @@ void UReplicatedTestObjectBridge::SetExternalPreUpdateFunctor(TFunction<void(TAr
 {
 	SetInstancePreUpdateFunction(PreUpdateFunctor);
 }
-
-void UReplicatedTestObjectBridge::SetCreatedObjectsOnNode(TArray<TStrongObjectPtr<UObject>>* InCreatedObjectsOnNode)
-{
-	using namespace UE::Net;
-	UNetObjectFactory* Factory = GetNetFactory(ReplicatedObjectFactoryId);
-	if (ensure(Factory))
-	{
-		CastChecked<UReplicatedTestObjectFactory>(Factory)->SetCreatedObjectsOnNode(InCreatedObjectsOnNode);
-	}
-}
-
 
 //////////////////////////////////////////////////////////////////////////
 // Implementation for UTestReplicatedIrisPropertyComponent

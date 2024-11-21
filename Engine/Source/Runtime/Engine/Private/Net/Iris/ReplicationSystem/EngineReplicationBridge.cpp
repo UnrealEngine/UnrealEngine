@@ -288,8 +288,8 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 
 	// Create handles for the registered fragments
 	Super::FRootObjectReplicationParams RootObjectParams = {
-		.bNeedsPreUpdate = true,
-		.bNeedsWorldLocationUpdate = true,
+		.bNeedsPreUpdate = 1U,
+		.bNeedsWorldLocationUpdate = 1U,
 		.bIsDormant = Actor->NetDormancy > DORM_Awake,
 		.StaticPriority = (Actor->bAlwaysRelevant || Actor->bOnlyRelevantToOwner) ? Actor->NetPriority : 0.0f,
 		.PollFrequency = Actor->GetNetUpdateFrequency()
@@ -521,6 +521,61 @@ void UEngineReplicationBridge::StopReplicatingComponent(UActorComponent* ActorCo
 		ensureMsgf(IsValid(ActorComponent), TEXT("StopReplicatingActor called on invalid component tied to handle: %s."), *ComponentHandle.ToString());
 		
 		StopReplicatingNetRefHandle(ComponentHandle, EndReplicationFlags);
+	}
+}
+
+//$IRIS todo: move this to be a factory callback
+void UEngineReplicationBridge::OnSubObjectCreatedFromReplication(FNetRefHandle SubObjectHandle)
+{
+	AActor* RootObject = Cast<AActor>(GetReplicatedObject(GetRootObjectOfSubObject(SubObjectHandle)));
+	UObject* SubObject = GetReplicatedObject(SubObjectHandle);
+	if (IsValid(RootObject) && IsValid(SubObject))
+	{
+		RootObject->OnSubobjectCreatedFromReplication(SubObject);
+	}
+}
+
+void UEngineReplicationBridge::DestroyInstanceFromRemote(const FDestroyInstanceParams& Params)
+{
+	if (Params.DestroyReason == EReplicationBridgeDestroyInstanceReason::DoNotDestroy)
+	{
+		return;
+	}
+
+	if (AActor* Actor = Cast<AActor>(Params.Instance))
+	{
+		if ((Params.DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff) && !NetDriver->ShouldClientDestroyTearOffActors())
+		{
+			NetDriver->ClientSetActorTornOff(Actor);
+		}
+		else if (EnumHasAnyFlags(Params.DestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote))
+		{
+			// Any subobjects have already been detached from ReplicationBridge
+			Actor->PreDestroyFromReplication();
+			Actor->Destroy(true);
+		}
+	}
+	else
+	{
+		// If the SubObject is being torn off it is up to owning actor to clean it up properly
+		if (Params.DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff)
+		{
+			return;
+		}
+
+		if (!EnumHasAnyFlags(Params.DestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote))
+		{
+			return;
+		}
+
+		AActor* Owner = Cast<AActor>(Params.RootObject);
+		if (ensureMsgf(IsValid(Owner) && !Owner->IsUnreachable(), TEXT("UEngineReplicationBridge::DestroyInstanceFromRemote Destroyed subobject: %s has an invalid owner: %s"), *GetNameSafe(Params.Instance), *GetPathNameSafe(Params.RootObject)))
+		{
+			Owner->OnSubobjectDestroyFromReplication(Params.Instance);
+		}
+
+		Params.Instance->PreDestroyFromReplication();
+		Params.Instance->MarkAsGarbage();
 	}
 }
 

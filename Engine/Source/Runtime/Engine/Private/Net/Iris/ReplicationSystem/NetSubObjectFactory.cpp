@@ -197,35 +197,6 @@ bool UNetSubObjectFactory::SerializeHeader(const UE::Net::FCreationHeaderContext
 	return SubObjectHeader->Serialize(Context);
 }
 
-void UNetSubObjectFactory::SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated)
-{
-	ensureMsgf(false, TEXT("NetSubObjectFactory::SubObjectCreatedFromReplication should never be called since subobjects cannot have their own subobject list. RootObject: %s, SubObjectCreated: %s"), *Bridge->PrintObjectFromNetRefHandle(RootObject), *Bridge->PrintObjectFromNetRefHandle(SubObjectCreated));
-}
-
-void UNetSubObjectFactory::DestroyedFromReplication(const FDestroyedContext& Context)
-{
-	// If the SubObject is being torn off it is up to owning actor to clean it up properly
-	if (Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff)
-	{
-		return;
-	}
-
-	if (!EnumHasAnyFlags(Context.DestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote))
-	{
-		return;
-	}
-
-	AActor* Owner = Cast<AActor>(Context.RootObject);
-
-	if (ensureMsgf(IsValid(Owner) && !Owner->IsUnreachable(), TEXT("UEngineReplicationBridge::DestroyInstanceFromRemote Destroyed subobject: %s has an invalid owner: %s"), *GetNameSafe(Context.DestroyedInstance), *GetPathNameSafe(Context.RootObject)))
-	{
-		Owner->OnSubobjectDestroyFromReplication(Context.DestroyedInstance);
-	}
-
-	Context.DestroyedInstance->PreDestroyFromReplication();
-	Context.DestroyedInstance->MarkAsGarbage();
-}
-
 //------------------------------------------------------------------------
 
 namespace UE::Net

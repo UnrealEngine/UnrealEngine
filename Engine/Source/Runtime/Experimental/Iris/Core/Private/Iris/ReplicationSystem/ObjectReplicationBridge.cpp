@@ -753,42 +753,36 @@ void UObjectReplicationBridge::StopReplicatingNetObject(UObject* Instance, EEndR
 	}
 }
 
-void UObjectReplicationBridge::DetachInstanceFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags, UE::Net::FNetObjectFactoryId NetFactoryId)
+void UObjectReplicationBridge::DetachInstanceFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags)
 {
-	using namespace UE::Net;
-	using namespace UE::Net::Private;
-
 	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("DetachInstanceFromRemote %s DestroyReason: %s DestroyFlags: %u"), *PrintObjectFromNetRefHandle(Handle), ToCStr(LexToString(DestroyReason)), unsigned(DestroyFlags));
 
-	// Tell factory about the imminent destruction
+	using namespace UE::Net::Private;
+
+	FDestroyInstanceParams DestroyInstanceParams;
+	
+	DestroyInstanceParams.Instance = GetObjectFromReferenceHandle(Handle);
+	DestroyInstanceParams.DestroyReason = DestroyReason;
+	DestroyInstanceParams.DestroyFlags = DestroyFlags;
+
 	if (DestroyReason != EReplicationBridgeDestroyInstanceReason::DoNotDestroy)
 	{
-		UNetObjectFactory::FDestroyedContext DestroyInstanceParams
-		{
-			.DestroyedInstance = GetObjectFromReferenceHandle(Handle),
-			.DestroyReason = DestroyReason,
-			.DestroyFlags = DestroyFlags,
-        };
-
-		// Tell the factory to handle the object if the instance exists
-        if (ensureMsgf(NetFactoryId != InvalidNetObjectFactoryId, TEXT("Received invalid netfactory for %s: %s"), *Handle.ToString(), *GetPathNameSafe(DestroyInstanceParams.DestroyedInstance)))
-		{
-            if (DestroyInstanceParams.DestroyedInstance)
-            {
-                const FInternalNetRefIndex DestroyedObjectIndex = NetRefHandleManager->GetInternalIndex(Handle);
-                const FNetRefHandleManager::FReplicatedObjectData& DestroyedObjectData = NetRefHandleManager->GetReplicatedObjectData(DestroyedObjectIndex);
-
-                DestroyInstanceParams.RootObject = DestroyedObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex ? NetRefHandleManager->GetReplicatedObjectInstance(DestroyedObjectData.SubObjectRootIndex) : nullptr;
-
-                UNetObjectFactory* Factory = GetNetFactory(NetFactoryId);
-                Factory->DestroyedFromReplication(DestroyInstanceParams);
-            }
-		}
+		const FInternalNetRefIndex ObjectNetIndex = NetRefHandleManager->GetInternalIndex(Handle);
+		const FNetRefHandleManager::FReplicatedObjectData& RepObjectData = NetRefHandleManager->GetReplicatedObjectData(ObjectNetIndex);
+		DestroyInstanceParams.RootObject = RepObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex ? NetRefHandleManager->GetReplicatedObjectInstance(RepObjectData.SubObjectRootIndex) : nullptr;
 	}
 	
-	UnregisterInstance(Handle);	
+	UnregisterInstance(Handle);
+
+	// Destroy instance if requested
+	if (DestroyInstanceParams.Instance && DestroyReason != EReplicationBridgeDestroyInstanceReason::DoNotDestroy)
+	{
+		DestroyInstanceFromRemote(DestroyInstanceParams);
+	}
 
 	// $IRIS TODO: Cleanup any pending creation data if we have not yet instantiated the instance.
+
+	Super::DetachInstanceFromRemote(Handle, DestroyReason, DestroyFlags);
 }
 
 void UObjectReplicationBridge::DetachInstance(FNetRefHandle RefHandle)
@@ -964,15 +958,9 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 	return CreateResult;
 }
 
-void UObjectReplicationBridge::SubObjectCreatedFromReplication(UE::Net::Private::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated)
+void UObjectReplicationBridge::SubObjectCreatedFromReplication(FNetRefHandle Handle)
 {
-	using namespace UE::Net;
-	using namespace UE::Net::Private;
-
-	const FNetObjectFactoryId FactoryId = NetRefHandleManager->GetReplicatedObjectDataNoCheck(RootObjectIndex).NetFactoryId;
-	UNetObjectFactory* Factory = GetNetFactory(FactoryId);
-
-	Factory->SubObjectCreatedFromReplication(NetRefHandleManager->GetNetRefHandleFromInternalIndex(RootObjectIndex), SubObjectCreated);
+	OnSubObjectCreatedFromReplication(Handle);
 }
 
 void UObjectReplicationBridge::PostApplyInitialState(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex)
