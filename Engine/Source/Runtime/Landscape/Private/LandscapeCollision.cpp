@@ -592,9 +592,7 @@ FPrimitiveSceneProxy* ULandscapeHeightfieldCollisionComponent::CreateSceneProxy(
 			{
 				Chaos::FChaosPhysicsMaterial* ChaosMaterial = MaterialHandle.Get();
 				UPhysicalMaterial* PhysicalMaterial = (ChaosMaterial != nullptr) ? FChaosUserData::Get<UPhysicalMaterial>(ChaosMaterial->UserData) : nullptr;
-				uint32 Hash = PointerHash(PhysicalMaterial);
-				uint8* HashElement = reinterpret_cast<uint8*>(&Hash);
-				MaterialIndexColors.Emplace(HashElement[0], HashElement[1], HashElement[2]);
+				MaterialIndexColors.Emplace(PhysicalMaterial->DebugColor.ToFColor(/*bSRGB = */false));
 			}
 
 			for (int32 I = 0; I < NumVerts; I++)

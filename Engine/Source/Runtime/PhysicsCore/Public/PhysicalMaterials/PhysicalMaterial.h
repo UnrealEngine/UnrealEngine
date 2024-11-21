@@ -186,6 +186,10 @@ class UPhysicalMaterial : public UObject
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = PhysicalProperties)
 	FPhysicalMaterialDamageModifier DamageModifier;
 
+	/** Color used to represent this material in certain debug views (e.g. landscape collision) */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Debugging", AdvancedDisplay)
+	FLinearColor DebugColor;
+
 	//
 	// Experimental properties
 	//
@@ -224,6 +228,8 @@ public:
 	PHYSICSCORE_API virtual void PostLoad() override;
 	PHYSICSCORE_API virtual void FinishDestroy() override;
 	//~ End UObject Interface
+
+	virtual void Serialize(FArchive& Ar) override;
 
 	/** Get the physics-interface derived version of this material */
 	PHYSICSCORE_API FPhysicsMaterialHandle& GetPhysicsMaterial();

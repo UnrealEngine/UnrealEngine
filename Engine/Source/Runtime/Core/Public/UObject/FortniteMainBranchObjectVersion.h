@@ -550,6 +550,9 @@ struct FFortniteMainBranchObjectVersion
 		// Make sure scene graph entities are not public by default
 		SceneGraphEntitiesPrivateByDefault,
 
+		// Added debug color for physical materials
+		DebugColorForPhysicalMaterials,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

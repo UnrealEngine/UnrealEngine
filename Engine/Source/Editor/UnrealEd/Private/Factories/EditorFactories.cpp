@@ -2087,6 +2087,9 @@ UObject* UPhysicalMaterialFactoryNew::FactoryCreateNew(UClass* Class, UObject* I
 	check(ClassToUse->IsChildOf(UPhysicalMaterial::StaticClass()));
 
 	UPhysicalMaterial* NewMaterial = NewObject<UPhysicalMaterial>(InParent, ClassToUse, Name, MaterialFlags);
+	// Assign a random debug color in the factory. The user can then change it at will : 
+	NewMaterial->DebugColor = FLinearColor::MakeRandomSeededColor(GetTypeHash(NewMaterial->GetPathName()));
+
 	// A call to get will ensure any physics-engine specific data is built
 	NewMaterial->GetPhysicsMaterial();
 	return NewMaterial;

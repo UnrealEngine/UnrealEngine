@@ -10,6 +10,7 @@
 #include "LandscapeComponent.h"
 #include "LandscapeVersion.h"
 #include "LandscapeInfoMap.h"
+#include "LandscapeHeightfieldCollisionComponent.h"
 #include "Materials/MaterialInstance.h"
 
 #include "LandscapeProxy.h"
@@ -19,11 +20,14 @@
 #include "Engine/Texture2D.h"
 #include "EngineUtils.h"
 
+#include "Chaos/PhysicalMaterials.h"
+
 #if WITH_EDITOR
 #include "WorldPartition/WorldPartitionActorDesc.h"
 #include "UObject/UE5MainStreamObjectVersion.h"
 #endif
 
+#define ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
 // Register the custom version with core
 FCustomVersionRegistration GRegisterLandscapeCustomVersion(FLandscapeCustomVersion::GUID, FLandscapeCustomVersion::LatestVersion, TEXT("Landscape"));
@@ -39,13 +43,23 @@ public:
 
 	virtual void SetLandscapeEditorServices(ILandscapeEditorServices* InLandscapeEditorServices) override { LandscapeEditorServices = InLandscapeEditorServices; }
 	virtual ILandscapeEditorServices* GetLandscapeEditorServices() const override { return LandscapeEditorServices; }
+
 private:
 	void OnPostEngineInit();
 	void OnEnginePreExit();
 
+#if ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY
+	void OnUpdatePhysicalMaterial(Chaos::FMaterialHandle InHandle);
+#endif // ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY
+
 private:
 	TSharedPtr<FLandscapeSceneViewExtension, ESPMode::ThreadSafe> SceneViewExtension;
 	ILandscapeEditorServices* LandscapeEditorServices = nullptr;
+
+	/** Event binding handles */
+#if ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY
+	FDelegateHandle OnUpdatePhysicalMaterialHandle;
+#endif // ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY
 };
 
 /**
@@ -218,6 +232,14 @@ void FLandscapeModule::StartupModule()
 	FCoreDelegates::OnPostEngineInit.AddRaw(this, &FLandscapeModule::OnPostEngineInit);
 	FCoreDelegates::OnEnginePreExit.AddRaw(this, &FLandscapeModule::OnEnginePreExit);
 
+	// Bind material events
+#if ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY
+	{
+		Chaos::FPhysicalMaterialManager& MaterialManager = Chaos::FPhysicalMaterialManager::Get();
+		OnUpdatePhysicalMaterialHandle = MaterialManager.OnMaterialUpdated.Add(Chaos::FMaterialUpdatedDelegate::CreateRaw(this, &FLandscapeModule::OnUpdatePhysicalMaterial));
+	}
+#endif // ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY
+
 #if WITH_EDITOR
 	// Register LandscapeSplineActorDesc Deprecation
 	FWorldPartitionActorDesc::RegisterActorDescDeprecator(ALandscapeSplineActor::StaticClass(), [](FArchive& Ar, FWorldPartitionActorDesc* ActorDesc)
@@ -234,7 +256,7 @@ void FLandscapeModule::StartupModule()
 			ActorDesc->AddProperty(ALandscape::AffectsLandscapeActorDescProperty, *LandscapeGuid.ToString());
 		}
 	});
-#endif
+#endif // WITH_EDITOR
 }
 
 void FLandscapeModule::OnPostEngineInit()
@@ -251,8 +273,30 @@ void FLandscapeModule::OnEnginePreExit()
 
 void FLandscapeModule::ShutdownModule()
 {
+	// Unbind material events
+#if ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY
+	{
+		Chaos::FPhysicalMaterialManager& MaterialManager = Chaos::FPhysicalMaterialManager::Get();
+		MaterialManager.OnMaterialUpdated.Remove(OnUpdatePhysicalMaterialHandle);
+	}
+#endif // ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY
+
 	FCoreDelegates::OnEnginePreExit.RemoveAll(this);
 	FCoreDelegates::OnPostEngineInit.RemoveAll(this);
 }
 
+#if ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY
+void FLandscapeModule::OnUpdatePhysicalMaterial(Chaos::FMaterialHandle InHandle)
+{
+	// Just rebuild all collision components' render states when the Chaos material changes, this is just for debug purposes anyway : 
+	for (ULandscapeHeightfieldCollisionComponent* LandscapeHeightfieldCollisionComponent 
+		: TObjectRange<ULandscapeHeightfieldCollisionComponent>(RF_ClassDefaultObject | RF_ArchetypeObject, /*bIncludeDerivedClasses = */true, EInternalObjectFlags::Garbage))
+	{
+		LandscapeHeightfieldCollisionComponent->MarkRenderStateDirty();
+	}
+}
+#endif // ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY
+
 IMPLEMENT_MODULE(FLandscapeModule, Landscape);
+
+#undef ALLOW_LANDSCAPE_COLLISION_COMPONENT_DEBUG_DISPLAY
