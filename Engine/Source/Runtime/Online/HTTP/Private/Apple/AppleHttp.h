@@ -136,6 +136,9 @@ private:
 
 	/** Last reported bytesread */
 	int32 LastReportedBytesRead;
+	
+	// UE-228716: This request should follow same logic as the rest of implementations
+	const bool bStartTaskInHttpThread;
 };
 
 @class FAppleHttpResponseDelegate;
