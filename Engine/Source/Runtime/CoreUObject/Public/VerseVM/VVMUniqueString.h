@@ -186,7 +186,7 @@ private:
 	friend struct FHashableUniqueStringSetKeyFuncs;
 };
 
-uint32 GetTypeHash(const TSet<VUniqueString*>& Set);
+uint32 GetSetVUniqueStringTypeHash(const TSet<VUniqueString*>& Set);
 uint32 GetTypeHash(const VUniqueStringSet& Set);
 
 struct FHashableUniqueStringSetKey

@@ -157,10 +157,10 @@ inline bool VUniqueStringSet::Equals(const TSet<VUniqueString*>& A, const TSet<V
 	{
 		return false;
 	}
-	return GetTypeHash(A) == GetTypeHash(B);
+	return GetSetVUniqueStringTypeHash(A) == GetSetVUniqueStringTypeHash(B);
 }
 
-inline uint32 GetTypeHash(const TSet<VUniqueString*>& Set)
+inline uint32 GetSetVUniqueStringTypeHash(const TSet<VUniqueString*>& Set)
 {
 	// Each of the strings in the set should already be pointing at a globally-unique string; thus we should be
 	// able to reliably hash just the pointers of each string, rather than having to hash the contents of each
@@ -301,7 +301,7 @@ inline uint32 FHashableUniqueStringSetKeyFuncs::GetKeyHash(KeyInitType Key)
 			return GetTypeHash(*Key.Cell);
 		case FHashableUniqueStringSetKey::EType::Set:
 			V_DIE_UNLESS(Key.Set);
-			return GetTypeHash(*Key.Set);
+			return GetSetVUniqueStringTypeHash(*Key.Set);
 		case FHashableUniqueStringSetKey::EType::Invalid:
 		default:
 			break;
