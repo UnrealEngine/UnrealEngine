@@ -43,6 +43,9 @@ public:
 	// Invoked when content begins installing via predownload
 	virtual void OnGameFeaturePredownloading(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier) {}
 
+	// Invoked when pre-downloading content has finished.
+	virtual void OnGameFeaturePostPredownloading(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier) {}
+
 	// Invoked when content begins installing
 	virtual void OnGameFeatureDownloading(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier) {}
 

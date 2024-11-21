@@ -673,6 +673,7 @@ private:
 	friend struct FGameFeaturePluginState_CheckingStatus;
 
 	void OnGameFeaturePredownloading(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
+	void OnGameFeaturePostPredownloading(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
 
 	void OnGameFeatureDownloading(const FString& PluginName, const FGameFeaturePluginIdentifier& PluginIdentifier);
 	friend struct FGameFeaturePluginState_Downloading;
@@ -786,6 +787,7 @@ private:
 		CheckingStatus,
 		Terminating,
 		Predownloading,
+		PostPredownloading,
 		Downloading,
 		Releasing,
 		PreMounting,
