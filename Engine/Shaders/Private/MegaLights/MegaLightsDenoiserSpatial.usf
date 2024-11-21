@@ -1,5 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+// When loading Substrate material, needs to support all types of pixels (Simple/Single/Complex/Special) 
+// as the temporal pass does not have tile types
+#define SUBSTRATE_FASTPATH 0
+#define SUBSTRATE_SINGLEPATH 0
+#define SUBSTRATE_COMPLEXSPECIALPATH 1
+
 #include "../Common.ush"
 #include "MegaLightsShading.ush"
 #include "../Lumen/LumenReflectionDenoiserCommon.ush"
