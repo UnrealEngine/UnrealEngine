@@ -203,7 +203,7 @@ namespace BuildGraph.Tasks
 						}
 					}
 
-					dumpSymsArgs = extraOptions + sourceFile.FullName;
+					dumpSymsArgs = extraOptions + "\"" + sourceFile.FullName + "\"";
 				}
 
 				IProcessResult result = CommandUtils.Run(symbolDumperExeForFile, dumpSymsArgs, null, CommandUtils.ERunOptions.AppMustExist, null, FilterSpew, null, workingDirectory);

@@ -412,6 +412,9 @@
 		Engine/Source/ThirdParty/Catch2/Catch2.build.cs
 		Engine/Source/ThirdParty/Catch2/Catch2.tps
 		Engine/Source/ThirdParty/Catch2/Catch2Extras.Build.cs
+		
+		<!-- debug tools -->
+		Engine/Source/ThirdParty/Breakpad/src/tools/mac/binaries/dump_syms
 	</Property>
 
 	<Property Name="CopyEditorExceptionsMac" Value="$(CopyEditorExceptions)">
