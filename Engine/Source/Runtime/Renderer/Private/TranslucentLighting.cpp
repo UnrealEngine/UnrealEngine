@@ -1168,10 +1168,10 @@ void FTranslucentLightInjectionCollector::AddLightForInjection(
 		// If it would otherwise be supported, see if we can find the local light index in the light grid
 		if (bSupportsBatching && View.ForwardLightingResources.ForwardLightUniformBuffer && View.ViewState)
 		{
-			const int32* Value = View.ViewState->LightSceneIdToLocalLightIndex.Find(LightSceneInfo.Id);
+			const int32* Value = View.ViewState->LightSceneIdToForwardLightIndex.Find(LightSceneInfo.Id);
 			if (Value)
 			{
-				const int32 LocalLightIndex = *Value;
+				const int32 ForwardLightIndex = *Value;
 
 				FPerViewData& InjectionData = InjectionDataPerView[ViewIndex];
 				// There shouldn't be any duplication here
@@ -1182,8 +1182,8 @@ void FTranslucentLightInjectionCollector::AddLightForInjection(
 					if (VolumeBounds[VolumeCascadeIndex].IsValid())
 					{
 						TBitArray<SceneRenderingAllocator>& Bits = InjectionData.BatchedLocalLights[VolumeCascadeIndex];
-						Bits.PadToNum(LocalLightIndex + 1, false);
-						Bits[LocalLightIndex] = true;
+						Bits.PadToNum(ForwardLightIndex + 1, false);
+						Bits[ForwardLightIndex] = true;
 					}
 				}
 

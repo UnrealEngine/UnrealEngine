@@ -53,6 +53,8 @@ StructuredBuffer<float4> LightViewSpacePositionAndRadius;
 StructuredBuffer<float4> LightViewSpaceDirAndPreprocAngle;
 StructuredBuffer<float4> LightViewSpaceRectPlanes;
 
+StructuredBuffer<int> IndirectionIndices;
+
 #if USE_PARENT_LIGHT_GRID
 	StructuredBuffer<uint> ParentNumCulledLightsGrid;
 #	if LIGHT_GRID_USES_16BIT_BUFFERS
@@ -313,14 +315,20 @@ bool OverlapsReflectionCapture(uint ReflectionCaptureIndex, FCellBounds CellBoun
 	return (BoxDistanceSq < CaptureRadius * CaptureRadius);
 }
 
-void OutputReversedLinkedList(uint LinkOffset, uint NumPrimitives, uint CulledLightDataStart)
+void OutputReversedLinkedList(uint LinkOffset, uint NumPrimitives, uint CulledLightDataStart, bool bApplyIndirection)
 {
 	uint CurrentIndex = 0;
 
 	while (LinkOffset != 0xFFFFFFFF && CurrentIndex < NumPrimitives)
 	{
 		// Reverse the order as we write them out, which restores the original order before the reverse linked list was built
-		const uint PrimitiveIndex = RWCulledLightLinks[LinkOffset * LIGHT_LINK_STRIDE + 0];
+		uint PrimitiveIndex = RWCulledLightLinks[LinkOffset * LIGHT_LINK_STRIDE + 0];
+
+		if (bApplyIndirection)
+		{
+			PrimitiveIndex = IndirectionIndices[PrimitiveIndex];
+		}
+
 		RWCulledLightDataGrid[CulledLightDataStart + NumPrimitives - CurrentIndex - 1] = PrimitiveIndex;
 		CurrentIndex++;
 		LinkOffset = RWCulledLightLinks[LinkOffset * LIGHT_LINK_STRIDE + 1];
@@ -422,7 +430,11 @@ void CullLights_SingleThread(uint GridIndex, FCellBounds CellBounds, uint Parent
 #else // !USE_LINKED_CULL_LIST
 			if (NumVisibleLights < MaxCulledLightsPerCell)
 			{
-				RWCulledLightDataGrid[GridIndex * MaxCulledLightsPerCell + NumVisibleLights] = LocalLightIndex;
+				uint PrimitiveIndex = LocalLightIndex;
+#if APPLY_INDIRECTION
+				PrimitiveIndex = IndirectionIndices[PrimitiveIndex];
+#endif
+				RWCulledLightDataGrid[GridIndex * MaxCulledLightsPerCell + NumVisibleLights] = PrimitiveIndex;
 
 				++NumVisibleLights;
 				if (LocalLightIndex >= MegaLightsSupportedStartIndex)
@@ -445,7 +457,7 @@ void CullLights_SingleThread(uint GridIndex, FCellBounds CellBounds, uint Parent
 	#endif
 
 	// Mega Lights are order dependent
-	OutputReversedLinkedList(LinkOffset, NumVisibleLights, CulledLightDataStart);
+	OutputReversedLinkedList(LinkOffset, NumVisibleLights, CulledLightDataStart, APPLY_INDIRECTION);
 #else
 	uint CulledLightDataStart = GridIndex * MaxCulledLightsPerCell;
 #endif
@@ -499,7 +511,7 @@ void CullReflectionCaptures_SingleThread(uint GridIndex, FCellBounds CellBounds,
 	WaveInterlockedAdd_(RWNextCulledLightData[0], NumVisibleCaptures, CulledReflectionCaptureDataStart);
 
 	// Reflection captures are order dependent
-	OutputReversedLinkedList(LinkOffset, NumVisibleCaptures, CulledReflectionCaptureDataStart);
+	OutputReversedLinkedList(LinkOffset, NumVisibleCaptures, CulledReflectionCaptureDataStart, false);
 #else
 	uint CulledReflectionCaptureDataStart = (NumGridCells + GridIndex) * MaxCulledLightsPerCell;
 #endif
@@ -565,14 +577,21 @@ bool AddToCell(inout FCellWriter CellWriter, uint PrimitiveIndex, uint IndexInCe
 	return false;
 }
 
-void OutputCell(FCellWriter CellWriter, uint NumPrimitives, uint CulledLightDataStart, uint ThreadIndex)
+void OutputCell(FCellWriter CellWriter, uint NumPrimitives, uint CulledLightDataStart, uint ThreadIndex, bool bApplyIndirection)
 {
 #if USE_LDS
 	// output entries in LDS to RWCulledLightDataGrid
 	LOOP
 	for (uint OutIndex = ThreadIndex; OutIndex < NumPrimitives; OutIndex += THREADGROUP_SIZE)
 	{
-		RWCulledLightDataGrid[CulledLightDataStart + OutIndex] = CellLDSItems[OutIndex];
+		uint PrimitiveIndex = CellLDSItems[OutIndex];
+
+		if (bApplyIndirection)
+		{
+			PrimitiveIndex = IndirectionIndices[PrimitiveIndex];
+		}
+
+		RWCulledLightDataGrid[CulledLightDataStart + OutIndex] = PrimitiveIndex;
 	}
 #endif
 
@@ -582,11 +601,15 @@ void OutputCell(FCellWriter CellWriter, uint NumPrimitives, uint CulledLightData
 	{
 		const uint PackedData0 = RWCulledLightLinks[CellWriter.LinkOffset * LIGHT_LINK_STRIDE + 0];
 		const uint PackedData1 = RWCulledLightLinks[CellWriter.LinkOffset * LIGHT_LINK_STRIDE + 1];
-		const uint PrimitiveIndex = (PackedData0 & 0xFFFFFF);
+		uint PrimitiveIndex = (PackedData0 & 0xFFFFFF);
 		const uint LinkOffset = (PackedData1 & 0xFFFFFF);
 		const uint IndexInCellL8 = (PackedData0 >> 24) & 0xFF;
 		const uint IndexInCellH8 = (PackedData1 >> 24) & 0xFF;
 		const uint IndexInCell = (IndexInCellH8 << 8) | IndexInCellL8;
+
+#if APPLY_INDIRECTION
+		PrimitiveIndex = IndirectionIndices[PrimitiveIndex];
+#endif
 
 		RWCulledLightDataGrid[CulledLightDataStart + IndexInCell] = PrimitiveIndex;
 		CellWriter.LinkOffset = LinkOffset;
@@ -682,7 +705,7 @@ void CullLights_ThreadGroup(uint ThreadIndex, uint GridIndex, FCellBounds CellBo
 
 	GroupMemoryBarrierWithGroupSync();
 
-	OutputCell(CellWriter, CellNumVisibleLights, CulledLightDataStart, ThreadIndex);
+	OutputCell(CellWriter, CellNumVisibleLights, CulledLightDataStart, ThreadIndex, APPLY_INDIRECTION);
 
 	if (ThreadIndex == 0)
 	{
@@ -753,7 +776,7 @@ void CullReflectionCaptures_ThreadGroup(uint ThreadIndex, uint GridIndex, FCellB
 
 	GroupMemoryBarrierWithGroupSync();
 
-	OutputCell(CellWriter, CellNumVisibleReflectionCaptures, CulledLightDataStart, ThreadIndex);
+	OutputCell(CellWriter, CellNumVisibleReflectionCaptures, CulledLightDataStart, ThreadIndex, false);
 
 	if (ThreadIndex == 0)
 	{

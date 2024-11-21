@@ -104,8 +104,8 @@ uint ComputeLightGridCellIndex(uint2 PixelPos, float SceneDepth)
 #define NUM_CULLED_LIGHTS_GRID_STRIDE 0
 #endif
 
-#ifndef LOCAL_LIGHT_DATA_STRIDE
-#define LOCAL_LIGHT_DATA_STRIDE 0
+#ifndef FORWARD_LIGHT_DATA_STRIDE
+#define FORWARD_LIGHT_DATA_STRIDE 0
 #endif
 
 uint GetNumLocalLights(uint EyeIndex)
@@ -301,18 +301,18 @@ FLocalLightData GetLocalLightData_Internal(
 FLocalLightData GetLocalLightDataNonStereo(uint LocalLightIndex)
 {
 	FLocalLightData Out;
-	uint LocalLightBaseIndex = LocalLightIndex * LOCAL_LIGHT_DATA_STRIDE;
+	uint LocalLightBaseIndex = LocalLightIndex * FORWARD_LIGHT_DATA_STRIDE;
 
 	Out = GetLocalLightData_Internal(
 		LocalLightIndex,
 		ForwardLightStruct.ClusteredDeferredSupportedEndIndex,
 		ForwardLightStruct.SimpleLightsEndIndex,
-		ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 0],
-		ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 1],
-		ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 2],
-		ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 3],
-		ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 4],
-		ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 5]);
+		ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 0],
+		ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 1],
+		ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 2],
+		ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 3],
+		ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 4],
+		ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 5]);
 	return Out;
 }
 
@@ -326,35 +326,35 @@ FLocalLightData GetLocalLightData(uint GridIndex, uint EyeIndex)
 	{
 #endif
 		uint LocalLightIndex = GetCulledLightDataGrid(GridIndex);
-		uint LocalLightBaseIndex = LocalLightIndex * LOCAL_LIGHT_DATA_STRIDE;
+		uint LocalLightBaseIndex = LocalLightIndex * FORWARD_LIGHT_DATA_STRIDE;
 
 		Out = GetLocalLightData_Internal(
 			LocalLightIndex, 
 			ForwardLightStruct.ClusteredDeferredSupportedEndIndex,
 			ForwardLightStruct.SimpleLightsEndIndex,
-			ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 0],
-			ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 1],
-			ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 2],
-			ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 3],
-			ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 4],
-			ForwardLightStruct.ForwardLocalLightBuffer[LocalLightBaseIndex + 5]);
+			ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 0],
+			ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 1],
+			ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 2],
+			ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 3],
+			ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 4],
+			ForwardLightStruct.ForwardLightBuffer[LocalLightBaseIndex + 5]);
 #if (INSTANCED_STEREO || MOBILE_MULTI_VIEW)
 	}
 	else
 	{
 		uint LocalLightIndex = GetCulledLightDataGridISR(GridIndex);
-		uint LocalLightBaseIndex = LocalLightIndex * LOCAL_LIGHT_DATA_STRIDE;
+		uint LocalLightBaseIndex = LocalLightIndex * FORWARD_LIGHT_DATA_STRIDE;
 
 		Out = GetLocalLightData_Internal(
 			LocalLightIndex,
 			ForwardLightStructISR.ClusteredDeferredSupportedEndIndex,
 			ForwardLightStructISR.SimpleLightsEndIndex,
-			ForwardLightStructISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 0],
-			ForwardLightStructISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 1],
-			ForwardLightStructISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 2],
-			ForwardLightStructISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 3],
-			ForwardLightStructISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 4],
-			ForwardLightStructISR.ForwardLocalLightBuffer[LocalLightBaseIndex + 5]);
+			ForwardLightStructISR.ForwardLightBuffer[LocalLightBaseIndex + 0],
+			ForwardLightStructISR.ForwardLightBuffer[LocalLightBaseIndex + 1],
+			ForwardLightStructISR.ForwardLightBuffer[LocalLightBaseIndex + 2],
+			ForwardLightStructISR.ForwardLightBuffer[LocalLightBaseIndex + 3],
+			ForwardLightStructISR.ForwardLightBuffer[LocalLightBaseIndex + 4],
+			ForwardLightStructISR.ForwardLightBuffer[LocalLightBaseIndex + 5]);
 	}
 #endif
 	return Out;
