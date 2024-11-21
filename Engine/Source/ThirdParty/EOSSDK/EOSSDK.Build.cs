@@ -77,7 +77,8 @@ public class EOSSDK : ModuleRules
 		string PlatformDir = Path.Combine(ParentDir, EOSSDKPlatformName);
 		if (bHasMultiplePlatformSDKBuilds)
 		{
-			List<string> AvailableBuilds = new List<string>(Directory.GetDirectories(PlatformDir));
+			List<string> AvailableBuilds = Directory.GetDirectories(PlatformDir).ToList();
+			AvailableBuilds = AvailableBuilds.Where(x => Directory.EnumerateFiles(x, "*").Any()).ToList(); // ignore empty folders
 			string IdealBuildDir = AvailableBuilds.FirstOrDefault(Elem => Elem.Split("\\").Last().StartsWith(EOSSDKIdealPlatformSDKVersion));
 			if (Directory.Exists(IdealBuildDir))
 			{
@@ -93,7 +94,11 @@ public class EOSSDK : ModuleRules
 				// Fall back to latest one available.
 				string LatestBuildDir = AvailableBuilds.Last();
 				string LatestBuildSDKVersion = LatestBuildDir.Split("\\").Last();
-				Log.TraceWarningOnce("Unable to find EOSSDK for platform SDK \"{0}\", falling back on EOSSDK for platform SDK \"{1}\".", EOSSDKIdealPlatformSDKVersion, LatestBuildSDKVersion);
+				Log.TraceWarningOnce("Unable to find EOSSDK for platform SDK \"{0}\" in directory \"{1}\" (available builds: [{2}]), falling back on EOSSDK for platform SDK \"{3}\".",
+					EOSSDKIdealPlatformSDKVersion,
+					ParentDir,
+					string.Join(", ", AvailableBuilds.Select(elem => elem.Split("\\").Last())),
+					LatestBuildSDKVersion);
 
 				return LatestBuildDir;
 			}
