@@ -257,8 +257,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			// This will create a "../" path which is not great
 			if (relativePath == null)
 			{
-				Session.Logger.LogWarning("There are no include paths in module {ModuleName} for {FileName}. Will create \"../\" path", headerFile.Module.ShortName, headerFile.FilePath);
-				relativePath = Path.GetRelativePath(headerFile.Module.Module.IncludePaths[0], headerFile.FilePath);
+				string? includePath = headerFile.Module.Module.IncludePaths.Find(includePath => includePath.StartsWith(headerFile.Module.Module.BaseDirectory, StringComparison.Ordinal));
+				if (includePath == null)
+				{
+					Session.Logger.LogWarning("There are no include paths in module {ModuleName} for {FileName}. It will be included by a \"../\" path external to the module.", headerFile.Module.ShortName, headerFile.FilePath);
+					includePath = headerFile.Module.Module.IncludePaths.First();
+				}
+				relativePath = Path.GetRelativePath(includePath!, headerFile.FilePath);
 			}
 
 			headerInfo.IncludePath = relativePath.Replace('\\', '/');
