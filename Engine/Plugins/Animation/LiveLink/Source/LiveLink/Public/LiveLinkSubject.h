@@ -15,29 +15,32 @@ class FLiveLinkTimedDataInput;
 class ULiveLinkSubjectSettings;
 struct FLiveLinkSubjectTimeSyncData;
 
+enum class ELiveLinkSubjectState : uint8;
 
 struct FLiveLinkInterpolationInfo;
 
 struct FLiveLinkTimeSynchronizationData
 {
-	// Whether or not synchronization has been established.
+	/** Whether or not synchronization has been established. */
 	bool bHasEstablishedSync = false;
 
-	// The frame in our buffer where a rollover was detected. Only applicable for time synchronized sources.
+	/** The frame in our buffer where a rollover was detected. Only applicable for time synchronized sources. */
 	int32 RolloverFrame = INDEX_NONE;
 
-	// Frame offset that will be used for this source.
+	/** Frame offset that will be used for this source. */
 	int32 Offset = 0;
 
-	// Frame Time value modulus. When this value is not set, we assume no rollover occurs.
+	/** Frame Time value modulus. When this value is not set, we assume no rollover occurs. */
 	TOptional<FFrameTime> RolloverModulus;
 
-	// Frame rate used as the base for synchronization.
+	/** Frame rate used as the base for synchronization. */
 	FFrameRate SyncFrameRate;
 
-	// Frame time that synchronization was established (relative to SynchronizationFrameRate).
+	/** Frame time that synchronization was established (relative to SynchronizationFrameRate). */
 	FFrameTime SyncStartTime;
 };
+
+DECLARE_DELEGATE_OneParam(FOnStateChanged, ELiveLinkSubjectState /*NewState*/);
 
 /**
  * Manages subject manipulation either to add or get frame data for specific roles
@@ -110,10 +113,10 @@ public:
 
 	bool HasStaticData() const;
 
-	// Handling setting a new static data. Create role data if not found in map.
+	/** Handling setting a new static data. Create role data if not found in map. */
 	void SetStaticData(TSubclassOf<ULiveLinkRole> InRole, FLiveLinkStaticDataStruct&& InStaticData);
 
-	// Add a frame of data from a FLiveLinkFrameData
+	/** Add a frame of data from a FLiveLinkFrameData */
 	void AddFrameData(FLiveLinkFrameDataStruct&& InFrameData);
 
 	void CacheSettings(ULiveLinkSourceSettings* SourceSetting, ULiveLinkSubjectSettings* SubjectSetting);
@@ -133,44 +136,50 @@ public:
 	/** Clear the override static data for this subject. */
 	void ClearOverrideStaticData_AnyThread();
 
+	/** Get the delegate triggered when the state changes. */
+	FOnStateChanged& OnStateChanged() { return OnStateChangedDelegate; }
+
 private:
 	int32 FindNewFrame_WorldTime(const FLiveLinkWorldTime& FrameTime) const;
 	int32 FindNewFrame_WorldTimeInternal(const FLiveLinkWorldTime& FrameTime) const;
 	int32 FindNewFrame_SceneTime(const FQualifiedFrameTime& FrameTime, const FLiveLinkWorldTime& WorldTime) const;
 	int32 FindNewFrame_Latest(const FLiveLinkWorldTime& FrameTime) const;
 
-	// Reorder frame with the same timecode and create subframes
+	/** Reorder frame with the same timecode and create subframes */
 	void AdjustSubFrame_SceneTime(int32 FrameIndex);
 
-	// Populate OutFrame with a frame based off of the supplied time (pre offsetted)
+	/** Populate OutFrame with a frame based off of the supplied time (pre offsetted) */
 	bool GetFrameAtWorldTime(const double InSeconds, FLiveLinkSubjectFrameData& OutFrame);
 	bool GetFrameAtWorldTime_Closest(const double InSeconds, FLiveLinkSubjectFrameData& OutFrame);
 	bool GetFrameAtWorldTime_Interpolated(const double InSeconds, FLiveLinkSubjectFrameData& OutFrame);
 
-	// Populate OutFrame with a frame based off of the supplied scene time (pre offsetted).
+	/** Populate OutFrame with a frame based off of the supplied scene time (pre offsetted). */
 	bool GetFrameAtSceneTime(const FQualifiedFrameTime& InSceneTime, FLiveLinkSubjectFrameData& OutFrame);
 	bool GetFrameAtSceneTime_Closest(const FQualifiedFrameTime& InSceneTime, FLiveLinkSubjectFrameData& OutFrame);
 	bool GetFrameAtSceneTime_Interpolated(const FQualifiedFrameTime& InSceneTime, FLiveLinkSubjectFrameData& OutFrame);
 	
-	// Verify interpolation result to update our internal statistics
+	/** Verify interpolation result to update our internal statistics */
 	void VerifyInterpolationInfo(const FLiveLinkInterpolationInfo& InterpolationInfo);
 
-	// Populate OutFrame with the latest frame.
+	/** Populate OutFrame with the latest frame. */
 	bool GetLatestFrame(FLiveLinkSubjectFrameData& OutFrame);
 
 	void ResetFrame(FLiveLinkSubjectFrameData& OutFrame) const;
 
-	// Update our internal statistics
+	/** Update our internal statistics */
 	void IncreaseFrameDroppedStat();
 	void IncreaseBufferUnderFlowStat();
 	void IncreaseBufferOverFlowStat();
 	void UpdateEvaluationData(const FTimedDataInputEvaluationData& EvaluationData);
 
-	//Remove frames from our buffer - based on receiving order
+	/** Remove frames from our buffer - based on receiving order */
 	void RemoveFrames(int32 Count);
 
+	/** Update the cached state for this subject. */
+	void UpdateState();
+
 protected:
-	// The role the subject was build with
+	/** The role the subject was build with */
 	TSubclassOf<ULiveLinkRole> Role;
 
 	TArray<ULiveLinkFramePreProcessor::FWorkerSharedPtr> FramePreProcessors;
@@ -202,65 +211,70 @@ private:
 		FSubjectEvaluationStatistics& operator=(const FSubjectEvaluationStatistics&) = delete;
 	};
 
-	// Static data of the subject
+	/** Static data of the subject */
 	FLiveLinkStaticDataStruct StaticData;
 
-	// Override static data, set by the remapper.
+	/** Override static data, set by the remapper. */
 	TOptional<FLiveLinkStaticDataStruct> OverrideStaticData;
 
-	// Frames added to the subject
+	/** Frames added to the subject */
 	TArray<FLiveLinkFrameDataStruct> FrameData;
 
-	// Contains identifier of each frame in the order they were received
+	/** Contains identifier of each frame in the order they were received */
 	TQueue<FLiveLinkFrameIdentifier> ReceivedOrderedFrames;
 
-	// Next identifier to assign to next received frame
+	/** Next identifier to assign to next received frame */
 	FLiveLinkFrameIdentifier NextIdentifier = 0;
 
-	// Current frame snapshot of the evaluation
+	/** Current frame snapshot of the evaluation */
 	FLiveLinkSubjectFrameData FrameSnapshot;
 
-	// Name of the subject
+	/** Name of the subject */
 	FLiveLinkSubjectKey SubjectKey;
 
-	// Timed data input group for the subject
+	/** Timed data input group for the subject */
 	TWeakPtr<FLiveLinkTimedDataInput> TimedDataGroup;
 
-	// Connection settings specified by user
+	/** Connection settings specified by user */
 	FLiveLinkCachedSettings CachedSettings;
 
-	// Override mode, determined by frame data
+	/** Override mode, determined by frame data */
 	TOptional<ELiveLinkSourceMode> ModeOverride;
 
-	// Last time a frame was pushed
+	/** Last time a frame was pushed */
 	double LastPushTime = 0.0;
 
-	// Logging stats is enabled by default. If monitor opens at a later stage,previous stats will be able to be seen
+	/** Logging stats is enabled by default. If monitor opens at a later stage,previous stats will be able to be seen */
 	bool bIsStatLoggingEnabled = true;
 
-	// Some stats compiled by the subject.
+	/** Some stats compiled by the subject. */
 	FSubjectEvaluationStatistics EvaluationStatistics;
 
-	// Last Timecode FrameRate received
+	/** Last Timecode FrameRate received */
 	FFrameRate LastTimecodeFrameRate;
 
-	// If enabled, rebroadcast this subject
+	/** If enabled, rebroadcast this subject */
     bool bRebroadcastSubject = false;
 
-	// If true, static data has been sent for this rebroadcast
+	/** If true, static data has been sent for this rebroadcast */
 	bool bRebroadcastStaticDataSent = false;
 
-	// If true, override static data may remap when caching settings.
+	/** If true, override static data may remap when caching settings. */
 	bool bNeedsStaticRemap = false;
 
 	/** Flag set to clear the override static data for a subject. */
 	std::atomic<bool> bClearOverrideStaticData = false;
+
+	/** Current state of this subject. */
+	ELiveLinkSubjectState State;
+
+	/** Delegate called when the state of this subject has changed. */
+	FOnStateChanged OnStateChangedDelegate;
 	
 	/** 
 	 * Evaluation can be done on any thread so we need to protect statistic logging 
 	 * Some stats requires more than atomic sized vars so a critical section is used to protect when necessary
 	 */
-
 	mutable FCriticalSection StatisticCriticalSection;
 
 	/** Used to protect access to translators, preprocessors and interpolation processors since they can be set and accessed in different threads. */

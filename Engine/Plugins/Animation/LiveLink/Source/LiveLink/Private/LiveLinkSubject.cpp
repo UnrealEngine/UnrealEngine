@@ -26,6 +26,7 @@ FLiveLinkSubject::FSubjectEvaluationStatistics::FSubjectEvaluationStatistics()
 
 FLiveLinkSubject::FLiveLinkSubject(TSharedPtr<FLiveLinkTimedDataInput> InTimedDataGroup)
 	: TimedDataGroup(InTimedDataGroup)
+	, State(ELiveLinkSubjectState::Unknown)
 {
 	check(InTimedDataGroup.IsValid());
 }
@@ -205,6 +206,8 @@ void FLiveLinkSubject::Update()
 		const FTimecode FrameTC = FTimecode::FromFrameNumber(FrameSnapshot.FrameData.GetBaseData()->MetaData.SceneTime.Time.GetFrame(), FrameSnapshot.FrameData.GetBaseData()->MetaData.SceneTime.Rate);
 		UE_LOG(LogLiveLink, Verbose, TEXT("Subject '%s' created snapshot with frame ID %d - Timecode:[%s.%0.3f] - SourceTime: %0.4f, Offset: %0.6f, CorrectedTime: %0.4f"), *SubjectKey.SubjectName.ToString(), FrameSnapshot.FrameData.GetBaseData()->FrameId, *FrameTC.ToString(), FrameSnapshot.FrameData.GetBaseData()->MetaData.SceneTime.Time.GetSubFrame(), FrameSnapshot.FrameData.GetBaseData()->WorldTime.GetSourceTime(), FrameSnapshot.FrameData.GetBaseData()->WorldTime.GetOffset(), FrameSnapshot.FrameData.GetBaseData()->WorldTime.GetOffsettedTime());
 	}
+
+	UpdateState();
 }
 
 void FLiveLinkSubject::ClearFrames()
@@ -1058,6 +1061,19 @@ void FLiveLinkSubject::RemoveFrames(int32 InCount)
 	}
 }
 
+void FLiveLinkSubject::UpdateState()
+{
+	const ELiveLinkSubjectState PreviousState = State;
+
+	const bool bHasValidFrame = (FApp::GetCurrentTime() - GetLastPushTime() < GetDefault<ULiveLinkSettings>()->GetTimeWithoutFrameToBeConsiderAsInvalid());
+	State = (bHasValidFrame && HasValidFrameSnapshot()) ? ELiveLinkSubjectState::Connected : ELiveLinkSubjectState::Unresponsive;
+
+	if (State != PreviousState)
+	{
+		OnStateChangedDelegate.ExecuteIfBound(State);
+	}
+}
+
 void FLiveLinkSubject::SetStaticData(TSubclassOf<ULiveLinkRole> InRole, FLiveLinkStaticDataStruct&& InStaticData)
 {
 	if (Role == nullptr)
@@ -1270,8 +1286,16 @@ FText FLiveLinkSubject::GetDisplayName() const
 
 ETimedDataInputState FLiveLinkSubject::GetState() const
 {
-	bool bHasValidFrame = (FApp::GetCurrentTime() - GetLastPushTime() < GetDefault<ULiveLinkSettings>()->GetTimeWithoutFrameToBeConsiderAsInvalid());
-	return (bHasValidFrame && HasValidFrameSnapshot()) ? ETimedDataInputState::Connected : ETimedDataInputState::Unresponsive;
+	using enum ELiveLinkSubjectState;
+	switch (State)
+	{
+		case Connected: return ETimedDataInputState::Connected;
+		case Unresponsive: return ETimedDataInputState::Unresponsive;
+		case Disconnected: return ETimedDataInputState::Disconnected;
+		default:
+			ensureMsgf(false, TEXT("Unhandled ELiveLinkSubjectState::%d"), State);
+			return ETimedDataInputState::Disconnected;
+	}
 }
 
 FTimedDataChannelSampleTime FLiveLinkSubject::GetOldestDataTime() const

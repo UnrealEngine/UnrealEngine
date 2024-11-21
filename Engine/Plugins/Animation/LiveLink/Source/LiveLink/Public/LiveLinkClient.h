@@ -108,6 +108,7 @@ public:
 	virtual FOnLiveLinkSourceChangedDelegate& OnLiveLinkSourceRemoved() override;
 	virtual FOnLiveLinkSubjectChangedDelegate& OnLiveLinkSubjectAdded() override;
 	virtual FOnLiveLinkSubjectChangedDelegate& OnLiveLinkSubjectRemoved() override;
+	virtual FOnLiveLinkSubjectStateChanged& OnLiveLinkSubjectStateChanged() override;
 #if WITH_EDITOR
 	virtual FOnLiveLinkSubjectEvaluated& OnLiveLinkSubjectEvaluated() override;
 #endif

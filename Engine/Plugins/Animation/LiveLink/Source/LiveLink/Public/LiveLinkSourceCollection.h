@@ -151,6 +151,7 @@ public:
 	FOnLiveLinkSourceChangedDelegate& OnLiveLinkSourceRemoved() { return OnLiveLinkSourceRemovedDelegate; }
 	FOnLiveLinkSubjectChangedDelegate& OnLiveLinkSubjectAdded() { return OnLiveLinkSubjectAddedDelegate; }
 	FOnLiveLinkSubjectChangedDelegate& OnLiveLinkSubjectRemoved() { return OnLiveLinkSubjectRemovedDelegate; }
+	FOnLiveLinkSubjectStateChanged& OnLiveLinkSubjectStateChanged() { return OnLiveLinkSubjectStateChangedDelegate; }
 
 	/** Utility method used to broadcast delegates on the game thread if this function is called on a different thread. */
 	template <typename DelegateType, typename... ArgTypes>
@@ -168,6 +169,11 @@ public:
 			});
 		}
 	}
+
+private:
+
+	/** Handles broadcasting the inner subject state change delegate to all listeners of the collection's delegate. */
+	void HandleSubjectStateChanged(ELiveLinkSubjectState NewState, FLiveLinkSubjectKey SubjectKey);
 
 private:
 	TArray<FLiveLinkCollectionSourceItem> Sources;
@@ -191,6 +197,9 @@ private:
 
 	/** Notify when a client subject's is removed */
 	FOnLiveLinkSubjectChangedDelegate OnLiveLinkSubjectRemovedDelegate;
+
+	/** Notify when a client subject's state has changed. (ie. it became stale) */
+	FOnLiveLinkSubjectStateChanged OnLiveLinkSubjectStateChangedDelegate;
 
 	/** Lock to stop multiple threads accessing the Subjects from the collection at the same time */
 	mutable UE::FRecursiveMutex SubjectsLock;

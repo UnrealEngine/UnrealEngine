@@ -229,6 +229,11 @@ void FLiveLinkSourceCollection::AddSubject(FLiveLinkCollectionSubjectItem InSubj
 {
 	FLiveLinkSubjectKey Key = InSubject.Key;
 
+	if (FLiveLinkSubject* LiveLinkSubject = InSubject.GetLiveSubject())
+	{
+		LiveLinkSubject->OnStateChanged().BindRaw(this, &FLiveLinkSourceCollection::HandleSubjectStateChanged, Key);
+	}
+
 	{
 		UE::TUniqueLock Lock(SubjectsLock);
 		Subjects.Add(MoveTemp(InSubject));
@@ -441,4 +446,9 @@ void FLiveLinkSourceCollection::ForEachSource(TFunctionRef<void(const FLiveLinkC
 	{
 		VisitorFunc(Source);
 	}
+}
+
+void FLiveLinkSourceCollection::HandleSubjectStateChanged(ELiveLinkSubjectState NewState, FLiveLinkSubjectKey SubjectKey)
+{
+	BroadcastOnGameThread(OnLiveLinkSubjectStateChanged(), SubjectKey, NewState);
 }
