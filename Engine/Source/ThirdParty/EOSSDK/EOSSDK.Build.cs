@@ -296,9 +296,12 @@ public class EOSSDK : ModuleRules
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
 		{
-			string DylibPath = Path.Combine(Target.UEThirdPartyBinariesDirectory, "EOSSDK", "Mac", RuntimeLibraryFileName);
-			PublicDelayLoadDLLs.Add(DylibPath);
-			RuntimeDependencies.Add(DylibPath);
+			if (bEnableLink)
+			{
+				string DylibPath = Path.Combine(Target.UEThirdPartyBinariesDirectory, "EOSSDK", "Mac", RuntimeLibraryFileName);
+				PublicDelayLoadDLLs.Add(DylibPath);
+				RuntimeDependencies.Add(DylibPath);
+			}
 		}
 		else
 		{
