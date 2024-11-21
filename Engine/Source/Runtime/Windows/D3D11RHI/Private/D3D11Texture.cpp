@@ -1660,7 +1660,9 @@ void FD3D11DynamicRHI::RHICopyTexture(FRHITexture* SourceTextureRHI, FRHITexture
 
 	check(SourceTexture && DestTexture);
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 	RegisterGPUWork();
+#endif
 
 	const FRHITextureDesc& SourceDesc = SourceTextureRHI->GetDesc();
 	const FRHITextureDesc& DestDesc = DestTextureRHI->GetDesc();
@@ -1732,7 +1734,9 @@ void FD3D11DynamicRHI::RHICopyBufferRegion(FRHIBuffer* DstBuffer, uint64 DstOffs
 	check(DstBufferD3D11 && SrcBufferD3D11);
 	check(DstOffset + NumBytes <= DstBuffer->GetSize() && SrcOffset + NumBytes <= SrcBuffer->GetSize());
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 	RegisterGPUWork();
+#endif
 
 	D3D11_BOX SrcBox;
 	SrcBox.left = SrcOffset;

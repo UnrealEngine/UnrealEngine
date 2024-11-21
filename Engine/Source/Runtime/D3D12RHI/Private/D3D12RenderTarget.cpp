@@ -184,10 +184,12 @@ void FD3D12CommandContext::ResolveTextureUsingShader(
 		// Clear the destination texture.
 		if (bClearDestTexture)
 		{
+		#if (RHI_NEW_GPU_PROFILER == 0)
 			if (IsDefaultContext())
 			{
 				GetParentDevice()->RegisterGPUWork(0);
 			}
+		#endif
 
 			TransitionResource(DestTextureDSV, D3D12_RESOURCE_STATE_DEPTH_WRITE);
 
@@ -215,10 +217,12 @@ void FD3D12CommandContext::ResolveTextureUsingShader(
 		// Clear the destination texture.
 		if (bClearDestTexture)
 		{
+		#if (RHI_NEW_GPU_PROFILER == 0)
 			if (IsDefaultContext())
 			{
 				GetParentDevice()->RegisterGPUWork(0);
 			}
+		#endif
 
 			TransitionResource(DestTextureRTV, D3D12_RESOURCE_STATE_RENDER_TARGET);
 
@@ -310,10 +314,12 @@ void FD3D12CommandContext::ResolveTexture(UE::RHICore::FResolveTextureInfo Info)
 {
 	uint32 GPUIndex = GetGPUIndex();
 
+#if (RHI_NEW_GPU_PROFILER == 0)
 	if (IsDefaultContext())
 	{
 		GetParentDevice()->RegisterGPUWork();
 	}
+#endif
 
 	FD3D12Texture* SourceTexture         = GetD3D12TextureFromRHITexture(Info.SourceTexture, GPUIndex);
 	FD3D12Resource* SourceResource       = SourceTexture->GetResource();

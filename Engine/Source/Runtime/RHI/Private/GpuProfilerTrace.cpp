@@ -320,6 +320,9 @@ UE_TRACE_EVENT_BEGIN(GpuProfiler, EventStats)
 	UE_TRACE_EVENT_FIELD(uint32, QueueId)
 	UE_TRACE_EVENT_FIELD(uint32, NumDraws)
 	UE_TRACE_EVENT_FIELD(uint32, NumPrimitives)
+	// @todo add num dispatches / num vertices stats
+	//UE_TRACE_EVENT_FIELD(uint32, NumDispatches)
+	//UE_TRACE_EVENT_FIELD(uint32, NumVertices)
 UE_TRACE_EVENT_END()
 
 struct FGPUProfilerSink_Trace final : public FEventSink
@@ -448,7 +451,11 @@ struct FGPUProfilerSink_Trace final : public FEventSink
 					UE_TRACE_LOG(GpuProfiler, EventStats, GpuChannel)
 						<< EventStats.QueueId(Queue.Value)
 						<< EventStats.NumDraws(Stats.NumDraws)
-						<< EventStats.NumPrimitives(Stats.NumPrimitives);
+						<< EventStats.NumPrimitives(Stats.NumPrimitives)
+						// @todo add num dispatches / num vertices stats
+						//<< EventStats.NumDispatches(Stats.NumDispatches)
+						//<< EventStats.NumVertices(Stats.NumVertices)
+						;
 					break;
 				}
 

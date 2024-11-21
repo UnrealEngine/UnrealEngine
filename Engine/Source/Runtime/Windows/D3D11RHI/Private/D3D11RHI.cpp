@@ -690,7 +690,9 @@ ID3D11ShaderResourceView* FD3D11DynamicRHI::RHIGetShaderResourceView(FRHITexture
 
 void FD3D11DynamicRHI::RHIRegisterWork(uint32 NumPrimitives)
 {
+#if (RHI_NEW_GPU_PROFILER == 0)
 	RegisterGPUWork(NumPrimitives);
+#endif
 }
 
 void FD3D11DynamicRHI::RHIVerifyResult(ID3D11Device* Device, HRESULT Result, const ANSICHAR* Code, const ANSICHAR* Filename, uint32 Line) const

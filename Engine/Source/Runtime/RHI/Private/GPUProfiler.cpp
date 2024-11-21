@@ -1463,11 +1463,9 @@ namespace UE::RHI::GPUProfiler
 				FStats& operator += (FEvent::FStats const& Stats)
 				{
 					NumDraws      += Stats.NumDraws;
+					NumDispatches += Stats.NumDispatches;
 					NumPrimitives += Stats.NumPrimitives;
-
-					// @todo add NumDispatches / NumVertices to FEvent::FStats
-					//NumDispatches += Stats.NumDispatches;
-					//NumVertices   += Stats.NumVertices;
+					NumVertices   += Stats.NumVertices;
 
 					return *this;
 				}
@@ -2281,42 +2279,43 @@ namespace UE::RHI::GPUProfiler
 			return bDisplayEvent;
 		};
 
-		Recurse(Recurse, nullptr, State.First, false, 0);
-
-		if (Table.HasRows())
+		// Skip building the table if there was no useful work
+		if (State.First && State.First->Inclusive.BusyCycles > 0)
 		{
-			FString Final = FString::Printf(
-				TEXT("\n")
-				TEXT("GPU Profile for Frame %d - GPU %d - %s %d\n")
-				TEXT("\n")
-				TEXT("    - %-30s: %.2fms\n")
-				TEXT("    - %-30s: \"%s\"\n")
-				TEXT("    - %-30s: %.2f%%\n")
-				TEXT("    - %-30s: %s\n")
-				TEXT("\n")
-				TEXT("%s")
-				, FrameNumber
-				, Queue.GPU
-				, Queue.GetTypeString()
-				, Queue.Index
-				, TEXT("Frame Time")
-				, State.First->Inclusive.GetBusyMilliseconds()
-				, *IConsoleManager::Get().FindConsoleObjectName(GCVarProfileGPU_Root.AsVariable())
-				, *RootWildcard
-				, *IConsoleManager::Get().FindConsoleObjectName(GCVarProfileGPU_ThresholdPercent.AsVariable())
-				, PercentThreshold
-				, *IConsoleManager::Get().FindConsoleObjectName(GCVarProfileGPU_ShowLeafEvents.AsVariable())
-				, bShowEmptyNodes ? TEXT("true") : TEXT("false")
-				, *Table.ToString()
-			);
+			Recurse(Recurse, nullptr, State.First, false, 0);
+		}
 
-			TArray<FString> Lines;
-			Final.ParseIntoArrayLines(Lines, false);
+		FString Final = FString::Printf(
+			TEXT("\n")
+			TEXT("GPU Profile for Frame %d - GPU %d - %s %d\n")
+			TEXT("\n")
+			TEXT("    - %-30s: %.2fms\n")
+			TEXT("    - %-30s: \"%s\"\n")
+			TEXT("    - %-30s: %.2f%%\n")
+			TEXT("    - %-30s: %s\n")
+			TEXT("\n")
+			TEXT("%s")
+			, FrameNumber
+			, Queue.GPU
+			, Queue.GetTypeString()
+			, Queue.Index
+			, TEXT("Frame Time")
+			, State.First->Inclusive.GetBusyMilliseconds()
+			, *IConsoleManager::Get().FindConsoleObjectName(GCVarProfileGPU_Root.AsVariable())
+			, *RootWildcard
+			, *IConsoleManager::Get().FindConsoleObjectName(GCVarProfileGPU_ThresholdPercent.AsVariable())
+			, PercentThreshold
+			, *IConsoleManager::Get().FindConsoleObjectName(GCVarProfileGPU_ShowLeafEvents.AsVariable())
+			, bShowEmptyNodes ? TEXT("true") : TEXT("false")
+			, Table.HasRows() ? *Table.ToString() : TEXT("    No recorded work for this queue.\n")
+		);
 
-			for (FString const& Line : Lines)
-			{
-				UE_LOG(LogRHI, Display, TEXT("%s"), *Line);
-			}
+		TArray<FString> Lines;
+		Final.ParseIntoArrayLines(Lines, false);
+
+		for (FString const& Line : Lines)
+		{
+			UE_LOG(LogRHI, Display, TEXT("%s"), *Line);
 		}
 	}
 

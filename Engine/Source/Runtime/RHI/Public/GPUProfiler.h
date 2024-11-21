@@ -163,11 +163,16 @@ namespace UE::RHI::GPUProfiler
 		struct FStats
 		{
 			uint32 NumDraws;
+			uint32 NumDispatches;
 			uint32 NumPrimitives;
+			uint32 NumVertices;
 
 			operator bool() const
 			{
-				return NumDraws > 0 || NumPrimitives > 0;
+				return NumDraws > 0
+					|| NumDispatches > 0
+					|| NumPrimitives > 0
+					|| NumVertices > 0;
 			}
 		};
 

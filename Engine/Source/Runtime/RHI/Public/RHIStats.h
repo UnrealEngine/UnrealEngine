@@ -101,14 +101,24 @@ struct FRHIDrawStatsCategory
 
 #endif
 
-// Macros for use inside RHI context Draw functions.
+// Macros for use inside RHI context Draw/Dispatch functions.
 // Updates the Stats structure on the executing RHI command list
 #if RHI_NEW_GPU_PROFILER
-	#define RHI_DRAW_CALL_INC()             do { StatEvent.NumDraws++; GetExecutingCommandList().Stats_AddDraw(); } while (false)
-	#define RHI_DRAW_CALL_STATS(Type,Prims) do { StatEvent.NumDraws++; StatEvent.NumPrimitives += Prims; GetExecutingCommandList().Stats_AddDrawAndPrimitives(Type, Prims); } while (false)
+	#define RHI_DRAW_CALL_STATS(Type,Verts,Prims,Instances)                \
+	do                                                                     \
+	{                                                                      \
+		StatEvent.NumDraws++;                                              \
+		StatEvent.NumPrimitives += Prims * FMath::Max(1u, Instances);      \
+		StatEvent.NumVertices   += Verts * FMath::Max(1u, Instances);      \
+		GetExecutingCommandList().Stats_AddDrawAndPrimitives(Type, Prims); \
+	} while (false)
+
+	#define RHI_DRAW_CALL_INC()                             do { StatEvent.NumDraws++; GetExecutingCommandList().Stats_AddDraw(); } while (false)
+	#define RHI_DISPATCH_CALL_INC()			                do { StatEvent.NumDispatches++; } while (false)
 #else
-	#define RHI_DRAW_CALL_INC()             do { GetExecutingCommandList().Stats_AddDraw(); } while (false)
-	#define RHI_DRAW_CALL_STATS(Type,Prims) do { GetExecutingCommandList().Stats_AddDrawAndPrimitives(Type, Prims); } while (false)
+	#define RHI_DRAW_CALL_INC()                             do { GetExecutingCommandList().Stats_AddDraw(); } while (false)
+	#define RHI_DRAW_CALL_STATS(Type,Verts,Prims,Instances) do { GetExecutingCommandList().Stats_AddDrawAndPrimitives(Type, Prims); } while (false)
+	#define RHI_DISPATCH_CALL_INC()			                do { } while (false)
 #endif
 
 struct FRHIDrawStats
