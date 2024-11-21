@@ -134,6 +134,24 @@ struct FCpuProfilerTrace
 	*/
 	CORE_API static void FlushThreadBuffer();
 
+	/*
+	 * Get or create a unique event definition id for the given parameters.
+	 * @param InOutSpecId - The event definition id.
+	 * @param Name - The name of event
+	 * @param File - The source filename
+	 * @param Line - The line number in source file
+	 */
+	CORE_API static void GetOrCreateSpecId(uint32& InOutSpecId, const ANSICHAR* InEventString, const ANSICHAR* File, uint32 Line);
+	
+	/*
+	 * Get or create a unique event definition id for the given parameters.
+	 * @param InOutSpecId - The event definition id.
+	 * @param Name - The name of event
+	 * @param File - The source filename
+	 * @param Line - The line number in source file
+	 */
+	CORE_API static void GetOrCreateSpecId(uint32& InOutSpecId, const TCHAR* InEventString, const ANSICHAR* File, uint32 Line);
+
 	class FEventScope
 	{
 	public:
@@ -194,13 +212,7 @@ struct FCpuProfilerTrace
 		{
 			if (bEnabled)
 			{
-				// We only do relaxed here to avoid barrier cost as the worst case that can happen is multiple threads could each create an event type.
-				// At some point the last thread in the race will set the output event and no more thread will try to create new ones from then on.
-				// We don't care which event type wins as long as all threads eventually converge and stop creating new ones.
-				if (FPlatformAtomics::AtomicRead_Relaxed((volatile int32*)&InOutSpecId) == 0)
-				{
-					FPlatformAtomics::AtomicStore_Relaxed((volatile int32*)&InOutSpecId, FCpuProfilerTrace::OutputEventType(InEventString, File, Line));
-				}
+				GetOrCreateSpecId(InOutSpecId, InEventString, File, Line);
 				OutputBeginEvent(FPlatformAtomics::AtomicRead_Relaxed((volatile int32*)&InOutSpecId));
 			}
 		}
@@ -209,13 +221,7 @@ struct FCpuProfilerTrace
 		{
 			if (bEnabled)
 			{
-				// We only do relaxed here to avoid barrier cost as the worst case that can happen is multiple threads could each create an event type.
-				// At some point the last thread in the race will set the output event and no more thread will try to create new ones from then on.
-				// We don't care which event type wins as long as all threads eventually converge and stop creating new ones.
-				if (FPlatformAtomics::AtomicRead_Relaxed((volatile int32*)&InOutSpecId) == 0)
-				{
-					FPlatformAtomics::AtomicStore_Relaxed((volatile int32*)&InOutSpecId, FCpuProfilerTrace::OutputEventType(InEventString, File, Line));
-				}
+				GetOrCreateSpecId(InOutSpecId, InEventString, File, Line);
 				OutputBeginEvent(FPlatformAtomics::AtomicRead_Relaxed((volatile int32*)&InOutSpecId));
 			}
 		}
@@ -271,6 +277,9 @@ struct FCpuProfilerTrace
 
 		bool bEnabled;
 	};
+
+private:
+	static uint8 OnAbortKey;
 };
 
 // Advanced macro for integrating e.g. stats/named events with CPU trace.

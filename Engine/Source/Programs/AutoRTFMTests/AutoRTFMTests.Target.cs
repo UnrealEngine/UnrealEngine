@@ -62,5 +62,8 @@ public class AutoRTFMTestsTarget : TargetRules
 
 		GlobalDefinitions.Add("MALLOC_LEAKDETECTION=1");
 		GlobalDefinitions.Add("PLATFORM_USES_FIXED_GMalloc_CLASS=0");
+
+		// For testing insights, this sets `UE_TRACE_ENABLED`.
+		bEnableTrace = true;
 	}
 }
