@@ -999,9 +999,6 @@ void FMassEntityManager::RemoveEntityFromGroupType(FMassEntityHandle EntityHandl
 	{
 		if (CurrentArchetype->IsInGroupOfType(GroupType))
 		{
-			/*UE::Mass::FArchetypeGroups NewGroups = CurrentArchetype->GetGroups();
-			NewGroups.Remove(GroupType);
-			const FMassArchetypeHandle NewArchetypeHandle = InternalCreateSimilarArchetype(CurrentArchetypeHandle.DataPtr, MoveTemp(NewGroups));*/
 			const FMassArchetypeHandle NewArchetypeHandle = InternalCreateSimilarArchetype(CurrentArchetypeHandle.DataPtr, CurrentArchetype->GetGroups().Remove(GroupType));
 
 			CurrentArchetype->MoveEntityToAnotherArchetype(EntityHandle, *NewArchetypeHandle.DataPtr.Get());

@@ -59,9 +59,9 @@ namespace UE::Mass
 		const int32 GroupTypeIndex = static_cast<int32>(GroupType);
 		if (IDContainer.IsValidIndex(GroupTypeIndex))
 		{
-			const bool IsLastElement = ((IDContainer.GetMaxIndex() - 1) == GroupTypeIndex);
+			const bool bIsLastElement = ((IDContainer.GetMaxIndex() - 1) == GroupTypeIndex);
 			IDContainer.RemoveAtUninitialized(GroupTypeIndex);
-			if (IsLastElement)
+			if (bIsLastElement)
 			{
 				Shrink();
 			}
@@ -77,7 +77,7 @@ namespace UE::Mass
 			Copy.IDContainer.RemoveAtUninitialized(GroupTypeIndex);
 
 			// if we removed the last element we need to shrink the container too.
-			if (const bool IsLastElement = ((IDContainer.GetMaxIndex() - 1) == GroupTypeIndex))
+			if (const bool bIsLastElement = ((IDContainer.GetMaxIndex() - 1) == GroupTypeIndex))
 			{
 				Copy.Shrink();
 			}
