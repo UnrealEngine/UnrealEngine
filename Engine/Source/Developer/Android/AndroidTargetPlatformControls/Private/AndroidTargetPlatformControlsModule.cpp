@@ -37,11 +37,13 @@ protected:
 
 			TMap<EAndroidTextureFormatCategory, ITargetPlatformSettings*> OutMap;
 			ITargetPlatformSettings* OutMulti = nullptr;
+			ITargetPlatformSettings* OutXR = nullptr;
 			IAndroidTargetPlatformSettingsModule* Module = FModuleManager::GetModulePtr<IAndroidTargetPlatformSettingsModule>(PlatformSettingsModuleName);
 			if (Module != nullptr)
 			{
 				Module->GetSinglePlatformSettings(OutMap);
 				OutMulti = Module->GetMultiPlatformSettings();
+				OutXR = Module->GetXRPlatformSettings();
 			}
 
 			for (int32 Type = 0; Type < 2; Type++)
@@ -54,6 +56,9 @@ protected:
 				SinglePlatforms.Add(new FAndroid_ASTCTargetPlatformControls(bIsClient, OutMap[EAndroidTextureFormatCategory::ASTC]));
 				SinglePlatforms.Add(new FAndroid_DXTTargetPlatformControls(bIsClient, OutMap[EAndroidTextureFormatCategory::DXT]));
 				SinglePlatforms.Add(new FAndroid_ETC2TargetPlatformControls(bIsClient, OutMap[EAndroidTextureFormatCategory::ETC2]));
+				
+				// XR target platform
+				SinglePlatforms.Add(new FAndroid_XRTargetPlatformControls(bIsClient, OutXR));
 
 				// these are used in NotifyMultiSelectedFormatsChanged, so track in another array
 				MultiPlatforms.Add(new FAndroid_MultiTargetPlatformControls(bIsClient, OutMulti));

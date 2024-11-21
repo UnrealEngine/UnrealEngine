@@ -15,4 +15,5 @@ class IAndroidTargetPlatformSettingsModule : public ITargetPlatformSettingsModul
 public:
 	virtual void GetSinglePlatformSettings(TMap<EAndroidTextureFormatCategory, ITargetPlatformSettings*>& OutMap) = 0;
 	virtual ITargetPlatformSettings* GetMultiPlatformSettings() = 0;
+	virtual ITargetPlatformSettings* GetXRPlatformSettings() = 0;
 };

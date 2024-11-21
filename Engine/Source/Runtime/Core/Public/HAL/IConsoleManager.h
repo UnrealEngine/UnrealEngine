@@ -196,6 +196,20 @@ extern CORE_API const TCHAR* GetConsoleVariableSetByName(EConsoleVariableFlags C
 /** Inverse of GetConsoleVariableSetByName() */
 extern CORE_API EConsoleVariableFlags GetConsoleVariableSetByValue(const TCHAR* SetByName);
 
+namespace ConsoleVariablePlatformMapping
+{
+	// Store a mapping from EShaderPlatform (as int) to a Platform that is currently cooking for that ShaderPlatform
+	CORE_API void RegisterShaderPlatformToPlatformMapping(int ShaderPlatform, FName PlatformName);
+	// Store a mapping from Platform to a DevicveProfile that is currently being used when cooking for that Platform
+	CORE_API void RegisterPlatformToDeviceProfileMapping(FName PlatformName, FName DeviceProfileName);
+
+	// Receives the mapping previously set with RegisterShaderPlatformToPlatformMapping
+	// Returns NAME_None if no mapping exists
+	CORE_API FName GetShaderPlatformToPlatformMapping(int ShaderPlatform);
+	// Receives the mapping previously set with RegisterPlatformToDeviceProfileMapping
+	// Returns NAME_None if no mapping exists
+	CORE_API FName GetPlatformToDeviceProfileMapping(FName PlatformName);
+}
 
 class IConsoleVariable;
 

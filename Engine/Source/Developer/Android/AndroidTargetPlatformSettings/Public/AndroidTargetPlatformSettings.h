@@ -172,7 +172,7 @@ public:
 class FAndroid_ASTCTargetPlatformSettings : public FAndroidTargetPlatformSettings
 {
 public:
-	FAndroid_ASTCTargetPlatformSettings() : FAndroidTargetPlatformSettings(TEXT("ASTC"))
+	FAndroid_ASTCTargetPlatformSettings(const TCHAR* Name=TEXT("ASTC")) : FAndroidTargetPlatformSettings(Name)
 	{
 	}
 
@@ -214,5 +214,14 @@ public:
 			return false;
 		}
 		return FAndroidTargetPlatformSettings::SupportsFeature(Feature);
+	}
+};
+
+class FAndroid_XRTargetPlatformSettings : public FAndroid_ASTCTargetPlatformSettings
+{
+
+public:
+	FAndroid_XRTargetPlatformSettings() : FAndroid_ASTCTargetPlatformSettings(TEXT("XR"))
+	{
 	}
 };

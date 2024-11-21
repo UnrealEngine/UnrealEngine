@@ -247,6 +247,22 @@ public:
 #endif
 };
 
+// XR using the ASTC TPC now
+class FAndroid_XRTargetPlatformControls : public FAndroid_ASTCTargetPlatformControls
+{
+public:
+	FAndroid_XRTargetPlatformControls(bool bIsClient, ITargetPlatformSettings* TargetPlatformSettings)
+		: FAndroid_ASTCTargetPlatformControls(bIsClient, TargetPlatformSettings, TEXT("XR"))
+	{
+	}
+
+	virtual FString CookingDeviceProfileName() const override
+	{
+		return TEXT("Android_XR");
+	}
+};
+
+
 class FAndroid_MultiTargetPlatformControls : public FAndroidTargetPlatformControls
 {
 	TArray<FAndroidTargetPlatformControls*> FormatTargetPlatforms;

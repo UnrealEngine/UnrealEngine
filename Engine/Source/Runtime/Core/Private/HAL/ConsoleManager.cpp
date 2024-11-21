@@ -1505,17 +1505,36 @@ static FName MakePlatformKey(FName PlatformName, const FString& DeviceProfileNam
 	return *(PlatformName.ToString() + TEXT("/") + (DeviceProfileName.Len() ? DeviceProfileName : PlatformName.ToString()));
 }
 
-template<class T>
-bool FConsoleVariableExtendedData<T>::HasPlatformValueVariable(FName PlatformName, const FString& DeviceProfileName)
+static FString CheckForRemappedDP(FName PlatformName, const FString& DeviceProfileName)
 {
+	// check if we have an mapped override value (when cooking, usually) unless we passed in a DPName
+	if (DeviceProfileName == TEXT(""))
+	{
+		FName MappedOverride = ConsoleVariablePlatformMapping::GetPlatformToDeviceProfileMapping(PlatformName);
+		if (MappedOverride != NAME_None)
+		{
+			return MappedOverride.ToString();
+		}
+	}
+
+	return DeviceProfileName;
+}
+
+template<class T>
+bool FConsoleVariableExtendedData<T>::HasPlatformValueVariable(FName PlatformName, const FString& InDeviceProfileName)
+{
+	FString DeviceProfileName = CheckForRemappedDP(PlatformName, InDeviceProfileName);
+
 	// cheap lock here, contention is very rare
 	FRWScopeLock Lock(PlatformValuesLock, SLT_Write);
 	return PlatformValues.Contains(MakePlatformKey(PlatformName, DeviceProfileName));
 }
 
 template<class T>
-TSharedPtr<IConsoleVariable> FConsoleVariableExtendedData<T>::GetPlatformValueVariable(FName PlatformName, const FString& DeviceProfileName)
+TSharedPtr<IConsoleVariable> FConsoleVariableExtendedData<T>::GetPlatformValueVariable(FName PlatformName, const FString& InDeviceProfileName)
 {
+	FString DeviceProfileName = CheckForRemappedDP(PlatformName, InDeviceProfileName);
+
 	// if we have GSpecialDPNameForPremadePlatformKey passed in, we have already gone through the
 	// Load and we have a premade key in PlatformName
 	if (DeviceProfileName != GSpecialDPNameForPremadePlatformKey)
@@ -5035,6 +5054,42 @@ FAutoConsoleCommandDeprecated::FAutoConsoleCommandDeprecated(const TCHAR* Name, 
 #endif
 }
 
+
+namespace ConsoleVariablePlatformMapping
+{
+	TMap<int, FName> ShaderPlatformToPlatformMap;
+	TMap<FName, FName> PlatformToDeviceProfileMap;
+
+	void RegisterShaderPlatformToPlatformMapping(int ShaderPlatform, FName PlatformName)
+	{
+		checkf(!ShaderPlatformToPlatformMap.Contains(ShaderPlatform) || ShaderPlatformToPlatformMap.FindRef(ShaderPlatform) == PlatformName, 
+			TEXT("There's already a platform (%s) targeting ShaderPlatform %d, when setting mapping to %s"), 
+			*ShaderPlatformToPlatformMap.FindRef(ShaderPlatform).ToString(), ShaderPlatform, *PlatformName.ToString());
+
+		ShaderPlatformToPlatformMap.Add(ShaderPlatform, PlatformName);
+	}
+
+	void RegisterPlatformToDeviceProfileMapping(FName PlatformName, FName DeviceProfileName)
+	{
+		checkf(!PlatformToDeviceProfileMap.Contains(PlatformName) || PlatformToDeviceProfileMap.FindRef(PlatformName) == DeviceProfileName,
+			TEXT("There's already a DP (%s) being used for platform %s, when setting mapping to %s"), 
+			*PlatformToDeviceProfileMap.FindRef(PlatformName).ToString(), *PlatformName.ToString(), *DeviceProfileName.ToString());
+
+		PlatformToDeviceProfileMap.Add(PlatformName, DeviceProfileName);
+	}
+
+	FName GetShaderPlatformToPlatformMapping(int ShaderPlatform)
+	{
+		// this will return NAME_None if it's not present
+		return ShaderPlatformToPlatformMap.FindRef(ShaderPlatform);
+	}
+
+	FName GetPlatformToDeviceProfileMapping(FName PlatformName)
+	{
+		// this will return NAME_None if it's not present
+		return PlatformToDeviceProfileMap.FindRef(PlatformName);
+	}
+}
 
 
 #undef LOCTEXT_NAMESPACE
