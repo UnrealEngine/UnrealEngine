@@ -645,8 +645,17 @@ namespace UnrealBuildTool
 			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
 			InnerToolChain.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);
 
-			GlobalCompileEnvironment.RootPaths[CppRootPathFolder.Analyzer] = AnalyzerFile.Directory;
-			GlobalLinkEnvironment.RootPaths[CppRootPathFolder.Analyzer] = AnalyzerFile.Directory;
+			if (!AnalyzerFile.IsUnderDirectory(Unreal.RootDirectory))
+			{
+				GlobalCompileEnvironment.RootPaths.AddExtraPath(("PVSAnalyzer", AnalyzerFile.Directory.FullName));
+				GlobalLinkEnvironment.RootPaths.AddExtraPath(("PVSAnalyzer", AnalyzerFile.Directory.FullName));
+			}
+
+			if (LicenseFile != null && !LicenseFile.IsUnderDirectory(Unreal.RootDirectory))
+			{
+				GlobalCompileEnvironment.RootPaths.AddExtraPath(("PVSLicense", LicenseFile.Directory.FullName));
+				GlobalLinkEnvironment.RootPaths.AddExtraPath(("PVSLicense", LicenseFile.Directory.FullName));
+			}
 		}
   
 		public override void SetEnvironmentVariables()

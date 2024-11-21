@@ -577,7 +577,7 @@ namespace UnrealBuildTool
 				Action.DeleteItems.UnionWith(DeleteItems.Select(x => FileItem.GetItemByPath(x)));
 			}
 
-			if (Object.TryGetObjectArrayField("RootPaths", out JsonObject[]? RootPaths))
+			if (Object.TryGetObjectField("RootPaths", out JsonObject? RootPaths))
 			{
 				Action.RootPaths.Read(RootPaths);
 			}
@@ -683,9 +683,9 @@ namespace UnrealBuildTool
 			}
 			Writer.WriteArrayEnd();
 
-			Writer.WriteArrayStart("RootPaths");
+			Writer.WriteObjectStart("RootPaths");
 			Action.RootPaths.Write(Writer);
-			Writer.WriteArrayEnd();
+			Writer.WriteObjectEnd();
 
 			if (Action.DependencyListFile != null)
 			{
