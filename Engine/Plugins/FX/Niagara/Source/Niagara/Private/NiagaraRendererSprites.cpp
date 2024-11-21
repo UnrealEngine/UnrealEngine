@@ -22,11 +22,11 @@
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("NumSprites"), STAT_NiagaraNumSprites, STATGROUP_Niagara);
 
-static int32 GbEnableNiagaraSpriteRendering = 1;
+static bool GbEnableNiagaraSpriteRendering = true;
 static FAutoConsoleVariableRef CVarEnableNiagaraSpriteRendering(
 	TEXT("fx.EnableNiagaraSpriteRendering"),
 	GbEnableNiagaraSpriteRendering,
-	TEXT("If == 0, Niagara Sprite Renderers are disabled. \n"),
+	TEXT("If false Niagara Sprite Renderers are disabled."),
 	ECVF_Default
 );
 
@@ -238,7 +238,7 @@ void FNiagaraRendererSprites::PrepareParticleSpriteRenderData(FRHICommandListBas
 
 	// Early out if we have no data or instances, this must be done before we read the material
 	FNiagaraDataBuffer* CurrentParticleData = ParticleSpriteRenderData.DynamicDataSprites->GetParticleDataToRender(RHICmdList, bGpuLowLatencyTranslucency);
-	if (!CurrentParticleData || (SourceMode == ENiagaraRendererSourceDataMode::Particles && CurrentParticleData->GetNumInstances() == 0) || (GbEnableNiagaraSpriteRendering == 0))
+	if (!CurrentParticleData || (SourceMode == ENiagaraRendererSourceDataMode::Particles && CurrentParticleData->GetNumInstances() == 0) || (GbEnableNiagaraSpriteRendering == false))
 	{
 		return;
 	}

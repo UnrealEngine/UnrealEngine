@@ -55,6 +55,28 @@ namespace NiagaraDebuggerLocal
 	{
 		return TAttribute<T>::Create(TAttribute<T>::FGetter::CreateLambda(InFunction));
 	}
+
+	static void CreateConsoleVariableMenuEntry(FMenuBuilder& MenuBuilder, const FText& Label, const TCHAR* ConsoleVariableName)
+	{
+		IConsoleVariable* ConsoleVariable = IConsoleManager::Get().FindConsoleVariable(ConsoleVariableName);
+		if ( !ensure(ConsoleVariable) )
+		{
+			return;
+		}
+
+		MenuBuilder.AddMenuEntry(
+			Label,
+			FText::Format(LOCTEXT("ConsoleVariableFormat", "{0}\nSee console variable '{1}'"), ConsoleVariable->GetDetailedHelp(), FText::FromString(ConsoleVariableName)),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([ConsoleVariable]() { ConsoleVariable->Set(!ConsoleVariable->GetBool()); }),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda([ConsoleVariable]() { return ConsoleVariable->GetBool(); })
+			),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton
+		);
+	}
 }
 
 namespace NiagaraDebugHudTab
@@ -1469,6 +1491,25 @@ TSharedRef<SWidget> SNiagaraDebugger::MakeModeOptionsMenu()
 				FIsActionChecked::CreateLambda([=]() { return Settings->Data.bValidationEnabled; })
 			),
 			NAME_None, EUserInterfaceActionType::ToggleButton);
+	}
+	{
+		MenuBuilder.AddMenuSeparator();
+
+		NiagaraDebuggerLocal::CreateConsoleVariableMenuEntry(MenuBuilder, LOCTEXT("NiagaraComponentsEnabled", "Niagara Components Enabled"), TEXT("fx.NiagaraComponentsEnabled"));
+
+		MenuBuilder.AddSubMenu(
+			LOCTEXT("RendererEnabled", "Renderer Enabled"),
+			FText(),
+			FNewMenuDelegate::CreateLambda(
+				[](FMenuBuilder& SubMenuBuilder)
+				{
+					NiagaraDebuggerLocal::CreateConsoleVariableMenuEntry(SubMenuBuilder, LOCTEXT("LightRenderingEnabled", "Light Renderer Enabled"), TEXT("fx.EnableNiagaraLightRendering"));
+					NiagaraDebuggerLocal::CreateConsoleVariableMenuEntry(SubMenuBuilder, LOCTEXT("MeshRenderingEnabled", "Mesh Renderer Enabled"), TEXT("fx.EnableNiagaraMeshRendering"));
+					NiagaraDebuggerLocal::CreateConsoleVariableMenuEntry(SubMenuBuilder, LOCTEXT("RibbonRenderingEnabled", "Ribbon Renderer Enabled"), TEXT("fx.EnableNiagaraRibbonRendering"));
+					NiagaraDebuggerLocal::CreateConsoleVariableMenuEntry(SubMenuBuilder, LOCTEXT("SpriteRendererEnabled", "Sprite Renderer Enabled"), TEXT("fx.EnableNiagaraSpriteRendering"));
+				}
+			)
+		);
 	}
 
 	return MenuBuilder.MakeWidget();

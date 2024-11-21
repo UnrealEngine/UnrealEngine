@@ -20,11 +20,11 @@
 
 DECLARE_CYCLE_STAT(TEXT("Generate Particle Lights"), STAT_NiagaraGenLights, STATGROUP_Niagara);
 
-static int32 GbEnableNiagaraLightRendering = 1;
+static bool GbEnableNiagaraLightRendering = true;
 static FAutoConsoleVariableRef CVarEnableNiagaraLightRendering(
 	TEXT("fx.EnableNiagaraLightRendering"),
 	GbEnableNiagaraLightRendering,
-	TEXT("If == 0, Niagara Light Renderers are disabled. \n"),
+	TEXT("If false Niagara Light Renderers are disabled."),
 	ECVF_Default
 );
 
@@ -203,7 +203,7 @@ FNiagaraDynamicDataBase* FNiagaraRendererLights::GenerateDynamicData(const FNiag
 
 void FNiagaraRendererLights::GatherSimpleLights(FSimpleLightArray& OutParticleLights)const
 {
-	if (GbEnableNiagaraLightRendering == 0)
+	if (GbEnableNiagaraLightRendering == false)
 	{
 		return;
 	}

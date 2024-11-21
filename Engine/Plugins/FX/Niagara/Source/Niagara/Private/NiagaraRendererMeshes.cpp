@@ -35,11 +35,11 @@ DECLARE_CYCLE_STAT(TEXT("Generate Mesh Vertex Data [GT]"), STAT_NiagaraGenMeshVe
 DECLARE_DWORD_COUNTER_STAT(TEXT("NumMeshesRenderer"), STAT_NiagaraNumMeshes, STATGROUP_Niagara);
 DECLARE_DWORD_COUNTER_STAT(TEXT("NumMeshVerts"), STAT_NiagaraNumMeshVerts, STATGROUP_Niagara);
 
-static int32 GbEnableNiagaraMeshRendering = 1;
+static bool GbEnableNiagaraMeshRendering = true;
 static FAutoConsoleVariableRef CVarEnableNiagaraMeshRendering(
 	TEXT("fx.EnableNiagaraMeshRendering"),
 	GbEnableNiagaraMeshRendering,
-	TEXT("If == 0, Niagara Mesh Renderers are disabled. \n"),
+	TEXT("If false Niagara Mesh Renderers are disabled."),
 	ECVF_Default
 );
 
@@ -1382,7 +1382,7 @@ void FNiagaraRendererMeshes::GetDynamicMeshElements(const TArray<const FSceneVie
 	FParticleMeshRenderData ParticleMeshRenderData;
 	PrepareParticleMeshRenderData(Collector.GetRHICommandList(), ParticleMeshRenderData, ViewFamily, Collector, DynamicDataRender, SceneProxy, false, ENiagaraGpuComputeTickStage::Last);
 
-	if (ParticleMeshRenderData.SourceParticleData == nullptr || GbEnableNiagaraMeshRendering == 0)
+	if (ParticleMeshRenderData.SourceParticleData == nullptr || GbEnableNiagaraMeshRendering == false)
 	{
 		return;
 	}

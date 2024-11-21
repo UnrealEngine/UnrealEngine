@@ -71,11 +71,11 @@ static FAutoConsoleVariableRef CVarNiagaraSoloAllowAsyncWorkToEndOfFrame(
 	ECVF_Default
 );
 
-static int32 GbSuppressNiagaraSystems = 0;
-static FAutoConsoleVariableRef CVarSuppressNiagaraSystems(
-	TEXT("fx.SuppressNiagaraSystems"),
-	GbSuppressNiagaraSystems,
-	TEXT("If > 0 Niagara particle systems will not be activated. \n"),
+static bool GbNiagaraComponentsEnabled = true;
+static FAutoConsoleVariableRef CVarNiagaraComponentsEnabled(
+	TEXT("fx.NiagaraComponentsEnabled"),
+	GbNiagaraComponentsEnabled,
+	TEXT("If false Niagara particle components will not be activated."),
 	ECVF_Default
 );
 
@@ -1242,7 +1242,7 @@ void UNiagaraComponent::ActivateInternal(bool bReset /* = false */, bool bIsScal
 		CurrLocalBounds.Init();
 	}
 
-	if (GbSuppressNiagaraSystems != 0)
+	if (!GbNiagaraComponentsEnabled)
 	{
 		UnregisterWithScalabilityManager();
 		OnSystemComplete(true);

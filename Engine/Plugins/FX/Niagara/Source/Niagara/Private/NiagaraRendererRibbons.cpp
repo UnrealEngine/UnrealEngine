@@ -104,11 +104,11 @@ static FAutoConsoleVariableRef CVarNiagaraRibbonMinSegmentLength(
 	ECVF_Scalability
 );
 
-static int32 GbEnableNiagaraRibbonRendering = 1;
+static bool GbEnableNiagaraRibbonRendering = true;
 static FAutoConsoleVariableRef CVarEnableNiagaraRibbonRendering(
 	TEXT("fx.EnableNiagaraRibbonRendering"),
 	GbEnableNiagaraRibbonRendering,
-	TEXT("If == 0, Niagara Ribbon Renderers are disabled. \n"),
+	TEXT("If false Niagara Ribbon Renderers are disabled."),
 	ECVF_Default
 );
 
@@ -827,7 +827,7 @@ void FNiagaraRendererRibbons::GetDynamicMeshElements(const TArray<const FSceneVi
 
 	FNiagaraDataBuffer* SourceParticleData = DynamicData->GetParticleDataToRender(Collector.GetRHICommandList());
 
-	if (GbEnableNiagaraRibbonRendering == 0 || SourceParticleData == nullptr)
+	if (GbEnableNiagaraRibbonRendering == false || SourceParticleData == nullptr)
 	{
 		return;
 	}
