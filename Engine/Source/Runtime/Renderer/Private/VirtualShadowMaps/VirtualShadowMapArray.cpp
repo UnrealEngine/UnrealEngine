@@ -1946,7 +1946,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		}	
 		
 		// This view contained no local lights (that were stored in the light grid), and no directional lights, so nothing to do.
-		if (View.ForwardLightingResources.LocalLightVisibleLightInfosIndex.Num() + DirectionalLightIds.Num() == 0)
+		if (View.ForwardLightingResources.ForwardLightUniformParameters->NumLocalLights + DirectionalLightIds.Num() == 0)
 		{
 			PerViewData = MakeEmptyVirtualShadowMapPerViewParameters(GraphBuilder);
 			continue;
