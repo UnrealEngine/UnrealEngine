@@ -73,6 +73,7 @@
 #include "UObject/UnrealNames.h"
 #include "UObject/ObjectPtr.h"
 #include <type_traits>
+#include <atomic>
 
 class FArchive;
 class FEditPropertyChain;
@@ -449,10 +450,10 @@ public:
 #endif
 
 	/** Cached schema for optimized unversioned and filtereditoronly property serialization, owned by this. */
-	mutable const struct FUnversionedStructSchema* UnversionedGameSchema = nullptr;
+	mutable std::atomic<const struct FUnversionedStructSchema*> UnversionedGameSchema = nullptr;
 #if WITH_EDITORONLY_DATA
 	/** Cached schema for optimized unversioned property serialization, with editor data, owned by this. */
-	mutable const struct FUnversionedStructSchema* UnversionedEditorSchema = nullptr;
+	mutable std::atomic<const struct FUnversionedStructSchema*> UnversionedEditorSchema = nullptr;
 
 	/** Get the Schema Hash for this struct - the hash of its property names and types. */
 	COREUOBJECT_API const FBlake3Hash& GetSchemaHash(bool bSkipEditorOnly) const;
