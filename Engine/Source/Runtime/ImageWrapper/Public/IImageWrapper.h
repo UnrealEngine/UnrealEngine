@@ -76,10 +76,10 @@ enum class ERGBFormat : int8
 {
 	Invalid = -1,
 
-	// Red, Green, Blue and Alpha
+	// Red, Green, Blue and Alpha ; requires RB swap from FColor
 	RGBA =  0,
 
-	// Blue, Green, Red and Alpha
+	// Blue, Green, Red and Alpha ; is ERawImageFormat::BGRA8 and Fcolor
 	BGRA =  1,
 
 	// Gray scale
