@@ -1225,6 +1225,10 @@ public:
 #endif
 	UE::SavePackageUtilities::EEditorOnlyObjectFlags GetEditorOnlyObjectFlags() const;
 
+	void AddObjectToPostSaveSerialization(UObject* Object);
+
+	const TSet<UObject*>& GetPostSaveObjectsToSerialize() const;
+
 public:
 	ESavePackageResult Result;
 
@@ -1312,6 +1316,9 @@ private:
 	TArray<FName> PackageBuildDependencies;
 	// Empty list of FNames, used for functions that need to return a reference to an empty array.
 	TArray<FName> EmptyList;
+
+	// List of objects to serialize again during the post save phase.
+	TSet<UObject*> PostSaveObjectsToSerialize;
 };
 
 const TCHAR* LexToString(ESaveableStatus Status);

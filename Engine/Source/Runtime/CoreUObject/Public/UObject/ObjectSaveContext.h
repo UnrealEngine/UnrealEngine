@@ -160,6 +160,9 @@ struct FObjectSaveContextData
 	/** Call-site enforcement; records whether the base PreSave was called. */
 	bool bBaseClassCalled = false;
 
+	/** Set to true when the current object being serialized needs to call serialize again in PostSave phase. */
+	bool bRequestPostSaveSerialization = false;
+
 };
 
 /** Interface used by CollectSaveOverrides to access the save parameters. */
@@ -381,6 +384,8 @@ public:
 	 * their callback class for adding determinism diagnostics the package save.
 	 */
 	COREUOBJECT_API void RegisterDeterminismHelper(const TRefCountPtr<UE::Cook::IDeterminismHelper>& DeterminismHelper);
+	/** Called during the Harvest phase when the current object need to call Serialize again during the PostSave phase. */
+	COREUOBJECT_API void RequestPostSaveSerialization();
 #endif
 
 	/**

@@ -262,6 +262,16 @@ UE::SavePackageUtilities::EEditorOnlyObjectFlags FSaveContext::GetEditorOnlyObje
 			: EEditorOnlyObjectFlags::None);
 }
 
+void FSaveContext::AddObjectToPostSaveSerialization(UObject* Object)
+{
+	PostSaveObjectsToSerialize.Add(Object);
+}
+
+const TSet<UObject*>& FSaveContext::GetPostSaveObjectsToSerialize() const
+{
+	return PostSaveObjectsToSerialize;
+}
+
 namespace
 {
 	TArray<UClass*> AutomaticOptionalInclusionAssetTypeList;

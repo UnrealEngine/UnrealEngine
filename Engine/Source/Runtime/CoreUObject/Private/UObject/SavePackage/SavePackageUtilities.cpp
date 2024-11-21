@@ -890,6 +890,18 @@ void FObjectSavePackageSerializeContext::RegisterDeterminismHelper(
 	}
 }
 
+void FObjectSavePackageSerializeContext::RequestPostSaveSerialization()
+{
+	if (GetPhase() != EObjectSaveContextPhase::Harvest || !IsCooking())
+	{
+		UE_LOG(LogSavePackage, Error,
+			TEXT("RequestPostSaveSerialization called when GetPhase() != EObjectSaveContextPhase::Harvest or !IsCooking(). This is invalid and will be ignored."));
+		FDebug::DumpStackTraceToLog(ELogVerbosity::Error);
+		return;
+	}
+	Data.bRequestPostSaveSerialization = true;
+}
+
 #endif
 
 void FObjectSaveContextData::Set(UPackage* Package, const ITargetPlatform* InTargetPlatform, const TCHAR* InTargetFilename, uint32 InSaveFlags)

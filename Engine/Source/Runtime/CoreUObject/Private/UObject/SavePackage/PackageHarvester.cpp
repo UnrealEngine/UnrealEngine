@@ -569,6 +569,16 @@ void FPackageHarvester::ProcessExport(const FExportWithContext& InProcessContext
 		Export->Serialize(*this);
 	}
 
+	{
+		// Register the object for the post save serialization if requested
+		FObjectSaveContextData& ObjectSaveContext = SaveContext.GetObjectSaveContext();
+		if (ObjectSaveContext.bRequestPostSaveSerialization)
+		{
+			SaveContext.AddObjectToPostSaveSerialization(Export);
+			ObjectSaveContext.bRequestPostSaveSerialization = false;
+		}
+	}
+
 	// Gather object preload dependencies
 	if (SaveContext.IsCooking())
 	{

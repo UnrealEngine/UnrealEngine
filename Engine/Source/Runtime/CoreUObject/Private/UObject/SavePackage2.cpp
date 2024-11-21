@@ -2771,7 +2771,19 @@ void PostSavePackage(FSaveContext& SaveContext)
 	// restore initial packages flags since the save can currently mutate the package flags in an undesirable fashion, (i.e. clearing/adding editor only filtering)
 	Package->SetPackageFlagsTo(SaveContext.GetInitialPackageFlags());
 
-	// Do not run the rest of post save and send out events if the save wasn't succesful
+	// Call PostSave serialization
+	{
+		FPostSaveArchive PostSaveArchive(SaveContext);
+
+		const TSet<UObject*>& ObjectsToSerialize = SaveContext.GetPostSaveObjectsToSerialize();
+		for (UObject* Object : ObjectsToSerialize)
+		{
+			Object->Serialize(PostSaveArchive);
+		}
+	}
+
+	// If the save wasn't successful, do not run operations that update the in-memory package to match the on-disk package, and do not broadcast
+	// that the package was saved.
 	if (SaveContext.Result != ESavePackageResult::Success)
 	{
 		return;
