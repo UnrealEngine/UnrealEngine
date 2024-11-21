@@ -622,19 +622,20 @@ TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetProjectInfo()
 	});
 }
 
-TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetOplog()
+TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetOplog(bool bTrimByReferencedSet)
 {
 #if WITH_EDITOR
 	EAsyncExecution ThreadPool = EAsyncExecution::LargeThreadPool;
 #else
 	EAsyncExecution ThreadPool = EAsyncExecution::ThreadPool;
 #endif
-	return Async(ThreadPool, [this]
+	return Async(ThreadPool, [this, bTrimByReferencedSet]
 	{
 		UE::Zen::FZenScopedRequestPtr Request(RequestPool.Get());
 		
 		TStringBuilder<128> Uri;
-		Uri << OplogPath << "/entries";
+		Uri << OplogPath << TEXT("/entries");
+		Uri << TEXT("?") << TEXT("trim_by_referencedset=") << (bTrimByReferencedSet ? TEXT("true") : TEXT("false"));
 
 		TArray64<uint8> GetBuffer;
 		if (Download(*Request, Uri, &GetBuffer, Zen::EContentType::CbObject) && Request->GetResponseCode() == 200)
@@ -818,7 +819,7 @@ TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetProjectInfo()
 	return TFuture<TIoStatusOr<FCbObject>>();
 }
 
-TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetOplog()
+TFuture<TIoStatusOr<FCbObject>> FZenStoreHttpClient::GetOplog(bool bTrimByReferencedSet)
 {
 	return TFuture<TIoStatusOr<FCbObject>>();
 }

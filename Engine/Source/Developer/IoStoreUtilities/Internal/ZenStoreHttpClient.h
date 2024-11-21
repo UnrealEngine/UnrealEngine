@@ -63,7 +63,7 @@ public:
 #endif
 
 	TFuture<TIoStatusOr<FCbObject>> GetProjectInfo();
-	TFuture<TIoStatusOr<FCbObject>> GetOplog();
+	TFuture<TIoStatusOr<FCbObject>> GetOplog(bool bTrimByReferencedset = true);
 	TFuture<TIoStatusOr<FCbObject>> GetFiles();
 	TFuture<TIoStatusOr<FCbObject>> GetChunkInfos();
 
