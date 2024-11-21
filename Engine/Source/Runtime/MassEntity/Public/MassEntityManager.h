@@ -29,9 +29,13 @@ class FOutputDevice;
 struct FMassDebugger;
 enum class EMassFragmentAccess : uint8;
 enum class EForkProcessRole : uint8;
-namespace UE::Mass::Private
+namespace UE::Mass
 {
-	struct FEntityStorageInitializer;
+	struct FEntityBuilder;
+	namespace Private
+	{
+		struct FEntityStorageInitializer;
+	}
 }
 
 // use REQUESTED_MASS_CONCURRENT_RESERVE=0 in your project's Build.cs file to disable concurrent storage
@@ -1014,6 +1018,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 		}
 	}
+
+	[[nodiscard]] UE::Mass::FEntityBuilder MakeEntityBuilder();
 
 	FMassObserverManager& GetObserverManager() { return ObserverManager; }
 

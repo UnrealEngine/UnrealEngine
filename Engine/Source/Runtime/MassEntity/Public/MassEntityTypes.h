@@ -11,6 +11,7 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "StructUtils/SharedStruct.h"
 #include "MassEntityElementTypes.h"
+#include "MassEntityConcepts.h"
 #ifdef WITH_AITESTSUITE
 #include "TestableEnsures.h"
 #else
@@ -138,6 +139,27 @@ struct FMassArchetypeCompositionDescriptor
 	MASSENTITY_API int32 CountStoredTypes() const;
 
 	MASSENTITY_API void DebugOutputDescription(FOutputDevice& Ar) const;
+
+	template<UE::Mass::CFragment T>
+	FMassFragmentBitSet& GetContainer();
+
+	template<UE::Mass::CTag T>
+	FMassTagBitSet& GetContainer();
+
+	template<UE::Mass::CChunkFragment T>
+	FMassChunkFragmentBitSet& GetContainer();
+
+	template<UE::Mass::CSharedFragment T>
+	FMassSharedFragmentBitSet& GetContainer();
+
+	template<UE::Mass::CConstSharedFragment T>
+	FMassConstSharedFragmentBitSet& GetContainer();
+
+	template<typename T>
+	bool Contains() const;
+
+	template<typename T>
+	bool Add();
 
 	FMassFragmentBitSet Fragments;
 	FMassTagBitSet Tags;
@@ -632,3 +654,47 @@ struct FMassArchetypeCreationParams
 	FName DebugName;
 };
 
+//-----------------------------------------------------------------------------
+// INLINES
+//-----------------------------------------------------------------------------
+template<UE::Mass::CFragment T>
+FMassFragmentBitSet& FMassArchetypeCompositionDescriptor::GetContainer()
+{
+	return Fragments;
+}
+
+template<UE::Mass::CTag T>
+FMassTagBitSet& FMassArchetypeCompositionDescriptor::GetContainer()
+{
+	return Tags;
+}
+
+template<UE::Mass::CChunkFragment T>
+FMassChunkFragmentBitSet& FMassArchetypeCompositionDescriptor::GetContainer()
+{
+	return ChunkFragments;
+}
+
+template<UE::Mass::CSharedFragment T>
+FMassSharedFragmentBitSet& FMassArchetypeCompositionDescriptor::GetContainer()
+{
+	return SharedFragments;
+}
+
+template<UE::Mass::CConstSharedFragment T>
+FMassConstSharedFragmentBitSet& FMassArchetypeCompositionDescriptor::GetContainer()
+{
+	return ConstSharedFragments;
+}
+
+template<typename T>
+bool FMassArchetypeCompositionDescriptor::Contains() const
+{
+	return GetContainer<T>().template Contains<T>();
+}
+
+template<typename T>
+bool FMassArchetypeCompositionDescriptor::Add()
+{
+	return GetContainer<T>().template Add<T>();
+}

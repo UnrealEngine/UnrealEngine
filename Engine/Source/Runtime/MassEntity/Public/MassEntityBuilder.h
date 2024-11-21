@@ -1,0 +1,305 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MassEntityConcepts.h"
+#include "MassEntityHandle.h"
+#include "MassEntityTypes.h"
+
+
+struct FMassEntityManager;
+
+namespace UE::Mass
+{
+
+/**
+ * FEntityBuilder is a utility struct that provides a convenient way to create and configure entities
+ * in the Mass framework. It bridges multiple APIs from FMassEntityManager, MassSpawnerSubsystem,
+ * MassEntityTemplates, and other related components, allowing for streamlined entity creation and configuration.
+ *
+ * Key Features:
+ * - Can be seamlessly used in place of FMassEntityHandle, allowing for consistent and intuitive usage.
+ * - An entity only gets created once Commit() is called
+ * - Copyable, but copied instances represent new entities without carrying over the reserved entity handle.
+ *
+ * Example Usage:
+ * {
+ * 		FEntityBuilder Builder(EntityManager);
+ * 		Builder.Add<FTransformFragment>(FTransform(FVector(100, 200, 300)))
+ * 			.Commit();	// the entity gets reserved and built by this call
+ * } 
+ *
+ * {
+ *     FEntityBuilder Builder(EntityManager);
+ *     FMassEntityHandle ReservedEntity = Builder; // Entity handle reserved, can be used for commands.
+ *     Builder.Add_GetRef<FTransformFragment>().GetMutableTransform().SetTranslation(FVector(100, 200, 300));
+ *     Builder.Commit(); // Entity creation is finalized at this point.
+ * }
+ *
+ * // Example of chaining with FMassEntityManager's MakeEntityBuilder() method:
+ * FMassEntityHandle NewEntity = EntityManager.MakeEntityBuilder()
+ *     .Add<FMassStaticRepresentationTag>()
+ *     .Add<FTransformFragment>()
+ *     .Add<FAgentRadiusFragment>(FAgentRadiusFragment{ .Radius = 35.f})
+ *     .Add<FMassVelocityFragment>()
+ *     .Commit();
+ *
+ * Current Limitations:
+ * - Committing entities while Mass's processing is in progress is not yet supported; this functionality will be implemented in the near future.
+ * - no support for entity grouping
+ */
+struct MASSENTITY_API FEntityBuilder
+{
+	/** Constructs a FEntityBuilder using a reference to a FMassEntityManager. */
+	explicit FEntityBuilder(FMassEntityManager& InEntityManager);
+
+	/** Constructs a FEntityBuilder using a shared reference to a FMassEntityManager. */
+	explicit FEntityBuilder(const TSharedRef<FMassEntityManager>& InEntityManager);
+
+	/** Copy constructor - copies-create a new instance that represents a new entity and does not carry over reserved handle. */
+	FEntityBuilder(const FEntityBuilder& Other);
+
+	/** Assignment operator - copies represent new entities, with no carryover of reserved handle from the original. */
+	FEntityBuilder& operator=(const FEntityBuilder& Other);
+
+	/** Move assignment operator - moves over all the data from Other, including the internal state (like whether the entity handle has already been reserved) */
+	FEntityBuilder& operator=(FEntityBuilder&& Other);
+
+	/** Destructor - automatically commits entity creation if not explicitly aborted or committed beforehand. */
+	~FEntityBuilder();
+
+	/**
+	 * Finalizes the creation of the entity with the specified fragments and configurations.
+	 * Note that this function needs to be called manually, no automated entity creation will take place upon builder's destruction. 
+	 */
+	FMassEntityHandle Commit();
+
+	/** Resets the builder to its initial state, discarding all previous entity configurations. */
+	void Reset();
+
+	/**
+	 * Adds a fragment of type T to the entity and returns a reference to it, constructing it with the provided arguments.
+	 * The function will assert if an element of type T already exists.
+	 * @param T - The type of fragment to add.
+	 * @param InArgs - Constructor arguments for initializing the fragment.
+	 * @return A reference to the added fragment.
+	 */
+	template<typename T, typename... TArgs>
+	T& Add_GetRef(TArgs&&... InArgs) requires (!(CTag<T> || CChunkFragment<T>));
+
+	/**
+	 * Adds a fragment of type T to the entity and returns a reference to it, constructing it with the provided arguments.
+	 * If a fragment of the given type already exists then it will be overriden and its reference returned.
+	 * @return A reference to the added fragment.
+	 */
+	template<typename T, typename... TArgs>
+	T& GetOrCreate(TArgs&&... InArgs) requires (!(CTag<T> || CChunkFragment<T>));
+
+	/**
+	 * Adds a tag of type T to the entity.
+	 * @return Reference to this FEntityBuilder for method chaining.
+	 */
+	template<CTag T>
+	FEntityBuilder& Add();
+
+	/**
+	 * Adds a chunk fragment of type T to the entity.
+	 * @return Reference to this FEntityBuilder for method chaining.
+	 */
+	template<CChunkFragment T>
+	FEntityBuilder& Add();
+
+	/**
+	 * Adds a fragment of type T to the entity, constructing it with the provided arguments.
+	 * @return Reference to this FEntityBuilder for method chaining.
+	 */
+	template<typename T, typename... TArgs>
+	FEntityBuilder& Add(TArgs&&... InArgs) requires (!(CTag<T> || CChunkFragment<T>));
+
+	/**
+	 * Finds and retrieves a pointer to a fragment of type T if it exists.
+	 * @param T - The type of fragment to find.
+	 * @return Pointer to the fragment, or nullptr if it does not exist.
+	 */
+	template<typename T>
+	T* Find();
+
+	/** Converts the builder to a FMassEntityHandle, reserving the entity handle if not already committed. */
+	[[nodiscard]] FMassEntityHandle GetEntityHandle() const;
+
+	/** Checks whether the builder is in a valid, expected state */
+	bool IsValid() const;
+
+	/** @return whether the builder has an entity handle reserved and the data has not been committed yet */
+	bool HasReservedEntityHandle() const;
+
+	/** @return whether the builder has already committed the data */
+	bool IsCommitted() const;
+
+private:
+	TSharedRef<FMassEntityManager> EntityManager;
+	mutable FMassEntityHandle EntityHandle;
+
+	FMassArchetypeCompositionDescriptor Composition;
+
+	template<CFragment T> 
+	TArray<FInstancedStruct>& GetInstancedStructContainer() 
+	{ 
+		return Fragments; 
+	}
+
+	template<CSharedFragment T> 
+	TArray<FInstancedStruct>& GetInstancedStructContainer() 
+	{ 
+		return SharedFragments; 
+	}
+
+	template<CConstSharedFragment T> 
+	TArray<FInstancedStruct>& GetInstancedStructContainer() 
+	{ 
+		return ConstSharedFragments; 
+	}
+
+	template<typename T>
+	auto& GetBitSetBuilder()
+	{
+		return Composition.GetContainer<T>();
+	}
+
+	/** Releases reserved handle if it has not been committed yet */
+	void ConditionallyReleaseEntityHandle();
+
+	void CacheEntityHandle() const;
+
+	TArray<FInstancedStruct> Fragments;
+	TArray<FInstancedStruct> SharedFragments;
+	TArray<FInstancedStruct> ConstSharedFragments;
+
+	enum class EState : uint8
+	{
+		Empty,
+		ReadyToCommit,
+		Committed,
+		Invalid,
+	};
+	EState State = EState::Empty;
+};
+
+struct FScopedEntityBuilder : FEntityBuilder
+{
+	UE_NONCOPYABLE(FScopedEntityBuilder);
+
+	template<typename... TArgs>
+	FScopedEntityBuilder(TArgs&&... InArgs)
+		: FEntityBuilder(Forward<TArgs>(InArgs)...)
+	{	
+	}
+
+	~FScopedEntityBuilder()
+	{
+		Commit();
+	}
+};
+
+//-----------------------------------------------------------------------------
+// Inlines and specializations
+//-----------------------------------------------------------------------------
+template<CTag T>
+FEntityBuilder& FEntityBuilder::Add()
+{
+	Composition.Tags.Add<T>();
+	State = EState::ReadyToCommit;
+	return *this;
+}
+
+template<CChunkFragment T>
+FEntityBuilder& FEntityBuilder::Add()
+{
+	Composition.ChunkFragments.Add<T>();
+	State = EState::ReadyToCommit;
+	return *this;
+}
+
+template<typename T, typename... TArgs>
+FEntityBuilder& FEntityBuilder::Add(TArgs&&... InArgs) requires (!(CTag<T> || CChunkFragment<T>))
+{
+	Add_GetRef<T>(InArgs...);
+	return *this;
+}
+
+template<typename T, typename... TArgs>
+T& FEntityBuilder::Add_GetRef(TArgs&&... InArgs) requires (!(CTag<T> || CChunkFragment<T>))
+{
+	State = EState::ReadyToCommit;
+
+	if (ensureMsgf(GetBitSetBuilder<T>().template Contains<T>() == false, TEXT("Element of type %s has already been added"), *T::StaticStruct()->GetName()))
+	{
+		GetBitSetBuilder<T>().template Add<T>();
+		return GetInstancedStructContainer<T>().Add_GetRef(FInstancedStruct::Make<T>(InArgs...)).template GetMutable<T>();
+	}
+
+	return GetInstancedStructContainer<T>().FindByPredicate([](const FInstancedStruct& ExistingElement)
+		{
+			return ExistingElement.GetScriptStruct() == T::StaticStruct();
+		})->template GetMutable<T>();
+}
+
+template<typename T, typename... TArgs>
+T& FEntityBuilder::GetOrCreate(TArgs&&... InArgs) requires (!(CTag<T> || CChunkFragment<T>))
+{
+	State = EState::ReadyToCommit;
+
+	FInstancedStruct* ElementFound = nullptr;
+	if (GetBitSetBuilder<T>().template Contains<T>())
+	{
+		// replace
+		ElementFound = GetInstancedStructContainer<T>().FindByPredicate([](const FInstancedStruct& ExistingElement)
+		{
+			return ExistingElement.GetScriptStruct() == T::StaticStruct();
+		});
+
+		checkf(ElementFound, TEXT("We expect the element to be found since we already tested the Composition"));
+		ElementFound->GetMutable<T>() = T(InArgs...);
+	}
+	else
+	{
+		GetBitSetBuilder<T>().template Add<T>();
+		ElementFound = &GetInstancedStructContainer<T>().Add_GetRef(FInstancedStruct::Make<T>(InArgs...));
+	}
+
+	return ElementFound->GetMutable<T>();
+}
+
+template<typename T>
+T* FEntityBuilder::Find()
+{
+	if (GetBitSetBuilder<T>().template Contains<T>())
+	{
+		FInstancedStruct* ElementFound = GetInstancedStructContainer<T>().FindByPredicate([](const FInstancedStruct& Element)
+		{
+			return Element.GetScriptStruct() == T::StaticStruct();
+		});
+
+		checkf(ElementFound, TEXT("We expect the element to be found since we already tested the Composition"));
+		return ElementFound->GetMutablePtr<T>();
+	}
+
+	return nullptr;
+}
+
+inline bool FEntityBuilder::IsValid() const
+{
+	return State != EState::Invalid;
+}
+
+inline bool FEntityBuilder::HasReservedEntityHandle() const
+{
+	return State != EState::Committed && EntityHandle.IsValid();
+}
+
+inline bool FEntityBuilder::IsCommitted() const
+{
+	return State == EState::Committed;
+}
+
+} // namespace UE::Mass

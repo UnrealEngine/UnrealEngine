@@ -14,6 +14,8 @@
 #include "Misc/CoreDelegates.h"
 #include "Algo/Find.h"
 #include "MassEntityUtils.h"
+#include "MassEntityBuilder.h"
+
 
 const FMassEntityHandle FMassEntityManager::InvalidEntity;
 
@@ -2049,6 +2051,11 @@ bool FMassEntityManager::DirtyCreationContext()
 		return true;
 	}
 	return false;
+}
+
+UE::Mass::FEntityBuilder FMassEntityManager::MakeEntityBuilder()
+{
+	return UE::Mass::FEntityBuilder(AsShared());
 }
 
 bool FMassEntityManager::DebugDoCollectionsOverlapCreationContext(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections) const
