@@ -706,6 +706,9 @@ namespace uba
 	{
 		if (IsCancelled())// || m_startInfo.stdoutHandle != INVALID_HANDLE_VALUE)
 			return;
+
+		m_session.DevirtualizeString(line, m_startInfo.rootsHandle, TC("LogLine"));
+
 		if (printInSession)
 			m_session.m_logger.Log(LogEntryType_Warning, line.c_str(), u32(line.size()));
 		if (m_startInfo.logLineFunc)
@@ -1170,8 +1173,6 @@ namespace uba
 		bool isError = reader.ReadBool();
 		TString line = reader.ReadString();
 		LogEntryType entryType = isError ? LogEntryType_Error : LogEntryType_Info;
-
-		m_session.DevirtualizeString(line, m_startInfo.rootsHandle, TC("LogLine"));
 
 		if (!m_session.LogLine(*this, line.c_str(), entryType))
 			return false;
