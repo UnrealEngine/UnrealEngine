@@ -262,9 +262,14 @@ float3 UnpackLightColor(FLocalLightData In)
 	return UnpackLightColor(In.Internal);
 }
 
-float UnpackLightFalloffExponent(FLocalLightData In)
+float UnpackLightFalloffExponent(FForwardLightData In)
 {
 	return In.LightColorAndIdAndFalloffExponent.w;
+}
+
+float UnpackLightFalloffExponent(FLocalLightData In)
+{
+	return UnpackLightFalloffExponent(In.Internal);
 }
 
 float4 UnpackShadowMapChannelMask(uint In)
