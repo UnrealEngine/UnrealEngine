@@ -14,7 +14,9 @@ public class HarmonixDspTests : ModuleRules
 				"Engine",
 				"UnrealEd",
 				"HarmonixDsp",
+				"HarmonixDspEditor",
 				"HarmonixMidi",
+				"Projects",
 				"SignalProcessing"
 			}
 		);

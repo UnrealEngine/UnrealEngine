@@ -23,7 +23,7 @@ enum class EAdsrMode
 	SustainOut
 };
 
-struct FAdsr
+struct HARMONIXDSP_API FAdsr
 {
 public:
 
