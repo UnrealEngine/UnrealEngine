@@ -19,6 +19,21 @@ MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_IsSwimming);
 MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_IsCrouching);
 MOVER_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(Mover_IsNavWalking);
 
+/** List of Mover tick phases where different parts of work are being performed */
+UENUM(BlueprintType)
+enum class EMoverTickPhase : uint8
+{
+	Invalid = 0             UMETA(Hidden),
+
+	/** This tick is where an input for the next movement step is authored */
+	ProduceInput = 1        UMETA(DisplayName = "ProduceInput"),
+
+	/** This tick is where movement based on {input, state} is simulated, to produce a new state */
+	SimulateMovement = 2    UMETA(DisplayName = "SimulateMovement"),
+
+	/** This tick is where the newest simulation state is applied to the actor and its components */
+	ApplyState = 3          UMETA(DisplayName = "ApplyState")
+};
 
 /** Options for how to handle smoothing frame data from the backend. Typically this is for advancing the simulation at a lower or fixed rate versus the game thread/render rate. */
 UENUM(BlueprintType)

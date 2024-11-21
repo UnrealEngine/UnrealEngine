@@ -2,19 +2,95 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "Backends/MoverBackendLiaison.h"
-#include "MoverTypes.h"
-
 #include "MoverStandaloneLiaison.generated.h"
 
 class UMoverComponent;
+class UMoverStandaloneLiaisonComponent;
+class AController;
+
+
+
+
+
+// Tick task for producing input before the next movement simulation step
+USTRUCT()
+struct FMoverStandaloneProduceInputTickFunction : public FTickFunction
+{
+	GENERATED_BODY()
+
+	/** Standalone liaison that is the target of this tick **/
+	TWeakObjectPtr<UMoverStandaloneLiaisonComponent> Target;
+
+	virtual void ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
+	virtual FString DiagnosticMessage() override;
+	virtual FName DiagnosticContext(bool bDetailed) override;
+};
+
+template<>
+struct TStructOpsTypeTraits<FMoverStandaloneProduceInputTickFunction> : public TStructOpsTypeTraitsBase2<FMoverStandaloneProduceInputTickFunction>
+{
+	enum
+	{
+		WithCopy = false
+	};
+};
+
+
+// Tick task for advancing the movement simulation step, after input has been produced
+USTRUCT()
+struct FMoverStandaloneSimulateMovementTickFunction : public FTickFunction
+{
+	GENERATED_BODY()
+
+	/** Standalone liaison that is the target of this tick **/
+	TWeakObjectPtr<UMoverStandaloneLiaisonComponent> Target;
+
+	virtual void ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
+	virtual FString DiagnosticMessage() override;
+	virtual FName DiagnosticContext(bool bDetailed) override;
+};
+
+template<>
+struct TStructOpsTypeTraits<FMoverStandaloneSimulateMovementTickFunction> : public TStructOpsTypeTraitsBase2<FMoverStandaloneSimulateMovementTickFunction>
+{
+	enum
+	{
+		WithCopy = false
+	};
+};
+
+
+// Tick task for applying the new simulation state to the actor/components, after movement has been simulated
+USTRUCT()
+struct FMoverStandaloneApplyStateTickFunction : public FTickFunction
+{
+	GENERATED_BODY()
+
+	/** Standalone liaison that is the target of this tick **/
+	TWeakObjectPtr<UMoverStandaloneLiaisonComponent> Target;
+
+	virtual void ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
+	virtual FString DiagnosticMessage() override;
+	virtual FName DiagnosticContext(bool bDetailed) override;
+};
+
+template<>
+struct TStructOpsTypeTraits<FMoverStandaloneApplyStateTickFunction> : public TStructOpsTypeTraitsBase2<FMoverStandaloneApplyStateTickFunction>
+{
+	enum
+	{
+		WithCopy = false
+	};
+};
+
+
+
 
 /**
  * MoverStandaloneLiaison: this component acts as a backend driver for an actor's Mover component, for use in Standalone (non-networked) games.
  * This class is set on a Mover component as the "back end".
- * TODO: Support options for fixed ticking rates and state smoothing
  */
 UCLASS()
 class MOVER_API UMoverStandaloneLiaisonComponent : public UActorComponent, public IMoverBackendLiaisonInterface
@@ -32,10 +108,18 @@ public:
 	// End IMoverBackendLiaisonInterface
 
 	// Begin UActorComponent interface
+	virtual void RegisterComponentTickFunctions(bool bRegister) override;
 	virtual void BeginPlay() override;
-	virtual void TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	// End UActorComponent interface
 
+protected:
+	void TickInputProduction(float DeltaSeconds);
+	void TickMovementSimulation(float DeltaSeconds);
+	void TickApplySimulationState(float DeltaSeconds);
+
+	// Called when controller changes, used to manage ticking dependencies
+	UFUNCTION()
+	virtual void OnControllerChanged(APawn* Pawn, AController* OldController, AController* NewController);
 
 protected:
 	TObjectPtr<UMoverComponent> MoverComp;	// the component that we're in charge of driving
@@ -43,6 +127,16 @@ protected:
 	double CurrentSimTimeMs;
 	int32 CurrentSimFrame;
 
+	FMoverInputCmdContext LastProducedInputCmd;
+	FMoverInputCmdContext LastUsedInputCmd;
 	FMoverSyncState CachedLastSyncState;
 	FMoverAuxStateContext CachedLastAuxState;
+
+	FMoverStandaloneProduceInputTickFunction ProduceInputTickFunction;
+	FMoverStandaloneSimulateMovementTickFunction SimulateMovementTickFunction;
+	FMoverStandaloneApplyStateTickFunction ApplyStateTickFunction;
+
+	friend struct FMoverStandaloneProduceInputTickFunction;
+	friend struct FMoverStandaloneSimulateMovementTickFunction;
+	friend struct FMoverStandaloneApplyStateTickFunction;
 };

@@ -2,7 +2,8 @@
 
 #include "Backends/MoverStandaloneLiaison.h"
 #include "Engine/World.h"
-#include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/Controller.h"
 #include "MoverComponent.h"
 
 
@@ -10,7 +11,24 @@ UMoverStandaloneLiaisonComponent::UMoverStandaloneLiaisonComponent(const FObject
 	: Super(ObjectInitializer)
 {
 	PrimaryComponentTick.TickGroup = TG_PrePhysics;
-	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bCanEverTick = false;
+
+	ProduceInputTickFunction.bCanEverTick = true;
+	ProduceInputTickFunction.bStartWithTickEnabled = true;
+	ProduceInputTickFunction.SetTickFunctionEnable(true);
+	ProduceInputTickFunction.TickGroup = TG_PrePhysics;
+	ProduceInputTickFunction.bAllowTickBatching = true;
+
+	SimulateMovementTickFunction.bCanEverTick = true;
+	SimulateMovementTickFunction.bStartWithTickEnabled = true;
+	SimulateMovementTickFunction.SetTickFunctionEnable(true);
+	SimulateMovementTickFunction.TickGroup = TG_PrePhysics;
+
+	ApplyStateTickFunction.bCanEverTick = true;
+	ApplyStateTickFunction.bStartWithTickEnabled = true;
+	ApplyStateTickFunction.SetTickFunctionEnable(true);
+	ApplyStateTickFunction.TickGroup = TG_PrePhysics;
+	ApplyStateTickFunction.bAllowTickBatching = true;
 
 	bWantsInitializeComponent = true;
 	bAutoActivate = true;
@@ -49,7 +67,7 @@ void UMoverStandaloneLiaisonComponent::BeginPlay()
 	Super::BeginPlay();
 
 	CurrentSimTimeMs = GetWorld()->GetTimeSeconds() * 1000.0;
-	CurrentSimFrame = 0;
+	CurrentSimFrame = GFrameCounter;
 
 	if (const AActor* OwnerActor = GetOwner())
 	{
@@ -61,52 +79,232 @@ void UMoverStandaloneLiaisonComponent::BeginPlay()
 
 			MoverComp->InitMoverSimulation();
 
-			MoverComp->InitializeSimulationState(OUT &CachedLastSyncState, OUT &CachedLastAuxState);
+			MoverComp->InitializeSimulationState(OUT & CachedLastSyncState, OUT & CachedLastAuxState);
 		}
 		else
 		{
 			ensureMsgf(MoverComp, TEXT("Owning actor %s does not have a MoverComponent."), *GetNameSafe(GetOwner()));
+
+			// Disable tick if we don't have mover for some reason..
+			SetComponentTickEnabled(false);
+			ProduceInputTickFunction.SetTickFunctionEnable(false);
+			SimulateMovementTickFunction.SetTickFunctionEnable(false);
+			ApplyStateTickFunction.SetTickFunctionEnable(false);
 		}
-	}	
+	}
+}
+
+void UMoverStandaloneLiaisonComponent::RegisterComponentTickFunctions(bool bRegister)
+{
+	Super::RegisterComponentTickFunctions(bRegister);
+
+	if (bRegister)
+	{
+		if (SetupActorComponentTickFunction(&ProduceInputTickFunction))
+		{
+			// Set up tick dependencies so this order always holds true:
+			//   1) Controller update, which triggers input events
+			//   2) Mover input production for the next movement simulation step
+			//   3) Perform simulation step to generate new state
+			//   4) Apply new state to actor/components
+
+			ProduceInputTickFunction.Target = this;
+			
+			// Input production should always wait for the controller update, and we will watch for controller changes
+			if (APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+			{
+				if (AController* OwnerController = OwnerPawn->GetController())
+				{
+					ProduceInputTickFunction.AddPrerequisite(OwnerController, OwnerController->PrimaryActorTick);
+				}
+
+				OwnerPawn->ReceiveControllerChangedDelegate.AddDynamic(this, &UMoverStandaloneLiaisonComponent::OnControllerChanged);
+			}
+
+			if (SetupActorComponentTickFunction(&SimulateMovementTickFunction))
+			{
+				SimulateMovementTickFunction.Target = this;
+				SimulateMovementTickFunction.AddPrerequisite(this, this->ProduceInputTickFunction);
+
+				if (SetupActorComponentTickFunction(&ApplyStateTickFunction))
+				{
+					ApplyStateTickFunction.Target = this;
+					ApplyStateTickFunction.AddPrerequisite(this, this->SimulateMovementTickFunction);
+				}
+			}
+		}
+	}
+	else
+	{
+		if (APawn* OwnerPawn = Cast<APawn>(GetOwner()))
+		{
+			if (AController* OwnerController = OwnerPawn->GetController())
+			{
+				ProduceInputTickFunction.RemovePrerequisite(OwnerController, OwnerController->PrimaryActorTick);
+			}
+
+			OwnerPawn->ReceiveControllerChangedDelegate.RemoveDynamic(this, &UMoverStandaloneLiaisonComponent::OnControllerChanged);
+		}
+
+		if (ProduceInputTickFunction.IsTickFunctionRegistered())
+		{
+			ProduceInputTickFunction.UnRegisterTickFunction();
+		}
+
+		if (SimulateMovementTickFunction.IsTickFunctionRegistered())
+		{
+			SimulateMovementTickFunction.UnRegisterTickFunction();
+		}
+
+		if (ApplyStateTickFunction.IsTickFunctionRegistered())
+		{
+			ApplyStateTickFunction.UnRegisterTickFunction();
+		}
+	}
 }
 
 
-void UMoverStandaloneLiaisonComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+void UMoverStandaloneLiaisonComponent::TickInputProduction(float DeltaSeconds)
 {
-	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	const int32 DeltaTimeMs = DeltaSeconds * 1000.f;
 
-	if (MoverComp)
+	CurrentSimTimeMs = GetWorld()->GetTimeSeconds() * 1000.0;
+	CurrentSimFrame = GFrameCounter;
+
+	FMoverInputCmdContext InputCmd;
 	{
-		// TODO Here is where we might accumulate time and perform fixed tick updates
+		SCOPED_NAMED_EVENT(StandaloneMoverBackendLiaison_Tick_ProduceInput, FColor::Yellow);
+		MoverComp->ProduceInput(DeltaTimeMs, OUT &LastProducedInputCmd);
+	}
+}
 
-		const int32 DeltaTimeMs = DeltaTime * 1000.f;
+void UMoverStandaloneLiaisonComponent::TickMovementSimulation(float DeltaSeconds)
+{
+	FMoverTimeStep TimeStep;
+	TimeStep.ServerFrame = CurrentSimFrame;
+	TimeStep.BaseSimTimeMs = CurrentSimTimeMs;
+	TimeStep.StepMs = FMath::Floor(DeltaSeconds * 1000.f);
 
-		CurrentSimTimeMs = GetWorld()->GetTimeSeconds() * 1000.0;
-		CurrentSimFrame = GFrameCounter;
+	FMoverTickStartData StartData;
+	FMoverTickEndData EndData;
 
-		FMoverInputCmdContext InputCmd;
-		MoverComp->ProduceInput(DeltaTimeMs, OUT &InputCmd);
+	StartData.InputCmd = LastProducedInputCmd;
+	StartData.SyncState = CachedLastSyncState;
+	StartData.AuxState = CachedLastAuxState;
 
-		FMoverTimeStep TimeStep;
-		TimeStep.ServerFrame = CurrentSimFrame;
-		TimeStep.BaseSimTimeMs = CurrentSimTimeMs;
-		TimeStep.StepMs = FMath::Floor(DeltaTime * 1000.f);
-
-		FMoverTickStartData StartData;
-		FMoverTickEndData EndData;
-
-		StartData.InputCmd = InputCmd;
-		StartData.SyncState = CachedLastSyncState;
-		StartData.AuxState = CachedLastAuxState;
-
+	{
+		SCOPED_NAMED_EVENT(StandaloneMoverBackendLiaison_Tick_SimulationTick, FColor::Blue);
 		MoverComp->SimulationTick(TimeStep, StartData, OUT EndData);
-
-		CachedLastSyncState = EndData.SyncState;
-		CachedLastAuxState = EndData.AuxState;
-
-		MoverComp->FinalizeFrame(&EndData.SyncState, &EndData.AuxState);
 	}
 
+	LastUsedInputCmd = StartData.InputCmd;
+	CachedLastSyncState = EndData.SyncState;
+	CachedLastAuxState = EndData.AuxState;
+}
+
+void UMoverStandaloneLiaisonComponent::TickApplySimulationState(float DeltaSeconds)
+{
+	{
+		SCOPED_NAMED_EVENT(SilverMoverBackendLiaison_Tick_FinalizeFrame, FColor::Green);
+		MoverComp->FinalizeFrame(&CachedLastSyncState, &CachedLastAuxState);
+	}
+}
+
+void UMoverStandaloneLiaisonComponent::OnControllerChanged(APawn* Pawn, AController* OldController, AController* NewController)
+{
+	if (OldController)
+	{
+		ProduceInputTickFunction.RemovePrerequisite(OldController, OldController->PrimaryActorTick);
+	}
+
+	if (NewController)
+	{
+		ProduceInputTickFunction.AddPrerequisite(NewController, NewController->PrimaryActorTick);
+	}
 }
 
 
+// FMoverStandaloneProduceInputTickFunction ---------------------
+
+void FMoverStandaloneProduceInputTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+{
+	FActorComponentTickFunction::ExecuteTickHelper(Target.Get(), /*bTickInEditor=*/ false, DeltaTime, TickType, [this](float DilatedTime)
+		{
+			if (Target.IsValid())
+			{
+				Target->TickInputProduction(DilatedTime);
+			}
+		});
+}
+
+FString FMoverStandaloneProduceInputTickFunction::DiagnosticMessage()
+{
+	return Target->GetFullName() + TEXT("[UMoverStandaloneLiaisonComponent::ProduceInputTick]");
+}
+
+FName FMoverStandaloneProduceInputTickFunction::DiagnosticContext(bool bDetailed)
+{
+	if (bDetailed)
+	{
+		return FName(*FString::Printf(TEXT("MoverStandaloneProduceInputTickFunction/%s"), *GetFullNameSafe(Target.Get())));
+	}
+
+	return FName(TEXT("MoverStandaloneProduceInputTickFunction"));
+}
+
+// FMoverStandaloneSimulateMovementTickFunction ---------------------
+
+void FMoverStandaloneSimulateMovementTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+{
+	FActorComponentTickFunction::ExecuteTickHelper(Target.Get(), /*bTickInEditor=*/ false, DeltaTime, TickType, [this](float DilatedTime)
+		{
+			if (Target.IsValid())
+			{
+				Target->TickMovementSimulation(DilatedTime);
+			}
+		});
+}
+
+FString FMoverStandaloneSimulateMovementTickFunction::DiagnosticMessage()
+{
+	return Target->GetFullName() + TEXT("[UMoverStandaloneLiaisonComponent::SimulateMovement]");
+}
+
+FName FMoverStandaloneSimulateMovementTickFunction::DiagnosticContext(bool bDetailed)
+{
+	if (bDetailed)
+	{
+		return FName(*FString::Printf(TEXT("MoverStandaloneSimulateMovementTickFunction/%s"), *GetFullNameSafe(Target.Get())));
+	}
+
+	return FName(TEXT("MoverStandaloneSimulateMovementTickFunction"));
+}
+
+
+// FMoverStandaloneApplyStateTickFunction ---------------------
+
+void FMoverStandaloneApplyStateTickFunction::ExecuteTick(float DeltaTime, enum ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
+{
+	FActorComponentTickFunction::ExecuteTickHelper(Target.Get(), /*bTickInEditor=*/ false, DeltaTime, TickType, [this](float DilatedTime)
+		{
+			if (Target.IsValid())
+			{
+				Target->TickApplySimulationState(DilatedTime);
+			}
+		});
+}
+
+FString FMoverStandaloneApplyStateTickFunction::DiagnosticMessage()
+{
+	return Target->GetFullName() + TEXT("[UMoverStandaloneLiaisonComponent::ApplyState]");
+}
+
+FName FMoverStandaloneApplyStateTickFunction::DiagnosticContext(bool bDetailed)
+{
+	if (bDetailed)
+	{
+		return FName(*FString::Printf(TEXT("MoverStandaloneApplyStateTickFunction/%s"), *GetFullNameSafe(Target.Get())));
+	}
+
+	return FName(TEXT("MoverStandaloneApplyStateTickFunction"));
+}
