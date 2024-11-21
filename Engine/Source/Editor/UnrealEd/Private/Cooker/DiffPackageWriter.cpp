@@ -4,6 +4,7 @@
 
 #include "Containers/Array.h"
 #include "Containers/Map.h"
+#include "Cooker/CookTypes.h"
 #include "CookOnTheSide/CookLog.h"
 #include "CoreGlobals.h"
 #include "EditorDomain/EditorDomainUtils.h"
@@ -472,14 +473,7 @@ bool FLinkerDiffPackageWriter::IsAnotherSaveNeeded(FSavePackageResultStruct& Pre
 		// The contract with the Inner is that every Begin is paired with a single commit.
 		// Send the old commit and the new begin.
 		IPackageWriter::FCommitPackageInfo CommitInfo;
-		if (OtherResult == ESavePackageResult::Success)
-		{
-			CommitInfo.Status = IPackageWriter::ECommitStatus::Success;
-		}
-		else
-		{
-			CommitInfo.Status = IPackageWriter::ECommitStatus::Error;
-		}
+		CommitInfo.Status = PackageResultToCommitStatus(OtherResult.Result);
 		CommitInfo.PackageName = BeginInfo.PackageName;
 		CommitInfo.WriteOptions = IPackageWriter::EWriteOptions::None;
 		Inner->CommitPackage(MoveTemp(CommitInfo));

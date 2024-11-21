@@ -4599,7 +4599,6 @@ private: // Used only by UCookOnTheFlyServer, which has private access
 		TArray<FAssetDependency>* OverrideDependencies);
 	IPackageWriter::EWriteOptions GetCommitWriteOptions() const;
 	static void AddDependency(TMap<FPackageData*, EInstigator>& InDependencies, FPackageData* PackageData, bool bHard);
-	static IPackageWriter::ECommitStatus PackageResultToCommitStatus(FSavePackageResultStruct& Result);
 
 	// General Package Data
 	UCookOnTheFlyServer& COTFS;
@@ -6692,7 +6691,7 @@ void FSaveCookedPackageContext::FinishPlatform()
 		ICookedPackageWriter::FCommitPackageInfo Info;
 		// Note GetCommitAttachments mutates the SaveResult; it moves CookDependencies out of it
 		Info.Attachments = GetCommitAttachments(GeneratedResult.GetPtrOrNull(), OverridePackageDependencies.GetPtrOrNull());
-		Info.Status = PackageResultToCommitStatus(SavePackageResult);
+		Info.Status = PackageResultToCommitStatus(SavePackageResult.Result);
 		Info.PackageName = Package->GetFName();
 		Info.PackageHash = AssetPackageData ? AssetPackageData->GetPackageSavedHash() : FIoHash();
 		Info.WriteOptions = GetCommitWriteOptions();
@@ -6988,23 +6987,6 @@ void FSaveCookedPackageContext::AddDependency(TMap<FPackageData*, EInstigator>& 
 	else if (Existing == EInstigator::Unspecified)
 	{
 		Existing = EInstigator::SoftDependency;
-	}
-}
-
-IPackageWriter::ECommitStatus FSaveCookedPackageContext::PackageResultToCommitStatus(
-	FSavePackageResultStruct& Result)
-{
-	if (Result.IsSuccessful())
-	{
-		return IPackageWriter::ECommitStatus::Success;
-	}
-	else if (Result.Result == ESavePackageResult::Timeout)
-	{
-		return IPackageWriter::ECommitStatus::Canceled;
-	}
-	else
-	{
-		return IPackageWriter::ECommitStatus::Error;
 	}
 }
 

@@ -101,7 +101,9 @@ public:
 	{
 		Success,
 		Canceled,
-		Error
+		NothingToCook,
+		Error,
+		NotCommitted,
 	};
 	struct FCommitPackageInfo
 	{
@@ -341,6 +343,12 @@ public:
 	 * Returns an empty object if not found.
 	 */
 	virtual FCbObject GetOplogAttachment(FName PackageName, FUtf8StringView AttachmentKey) = 0;
+
+	/**
+	 * Report commit status for the given package. If cooking incrementally, this reports the status
+	 * from a previous cook if it has not yet been committed in the current cook.
+	 */
+	virtual ECommitStatus GetCommitStatus(FName PackageName) = 0;
 
 	/**
 	 * Remove the given cooked package(s) from storage; they have been modified since the last cook.

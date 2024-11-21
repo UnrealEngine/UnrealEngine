@@ -90,6 +90,10 @@ public:
 	{
 		return Inner->GetOplogAttachment(PackageName, AttachmentKey);
 	}
+	virtual ECommitStatus GetCommitStatus(FName PackageName) override
+	{
+		return Inner->GetCommitStatus(PackageName);
+	}
 	virtual void RemoveCookedPackages(TArrayView<const FName> PackageNamesToRemove) override
 	{
 		Inner->RemoveCookedPackages(PackageNamesToRemove);
@@ -242,6 +246,10 @@ public:
 	virtual FCbObject GetOplogAttachment(FName PackageName, FUtf8StringView AttachmentKey) override
 	{
 		return Inner->GetOplogAttachment(PackageName, AttachmentKey);
+	}
+	virtual ECommitStatus GetCommitStatus(FName PackageName) override
+	{
+		return Inner->GetCommitStatus(PackageName);
 	}
 	virtual void RemoveCookedPackages(TArrayView<const FName> PackageNamesToRemove) override
 	{

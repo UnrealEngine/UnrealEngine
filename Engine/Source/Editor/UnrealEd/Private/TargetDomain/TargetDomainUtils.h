@@ -186,6 +186,7 @@ struct FCookAttachments
 {
 	FCookDependencies Dependencies;
 	FBuildDefinitionList BuildDefinitions;
+	IPackageWriter::ECommitStatus CommitStatus = IPackageWriter::ECommitStatus::NotCommitted;
 
 	void Reset();
 	void Empty();

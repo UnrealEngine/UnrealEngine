@@ -1096,3 +1096,23 @@ FMultiPackageReaderResults GetSaveExportsAndImports(UPackage* Package, UObject* 
 
 	return Result;
 }
+
+IPackageWriter::ECommitStatus PackageResultToCommitStatus(ESavePackageResult Result)
+{
+	if (IsSuccessful(Result))
+	{
+		return IPackageWriter::ECommitStatus::Success;
+	}
+	else if (Result == ESavePackageResult::Timeout)
+	{
+		return IPackageWriter::ECommitStatus::Canceled;
+	}
+	else if (Result == ESavePackageResult::ContainsEditorOnlyData)
+	{
+		return IPackageWriter::ECommitStatus::NothingToCook;
+	}
+	else
+	{
+		return IPackageWriter::ECommitStatus::Error;
+	}
+}

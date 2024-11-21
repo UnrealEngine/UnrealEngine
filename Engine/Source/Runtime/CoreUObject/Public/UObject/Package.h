@@ -87,6 +87,14 @@ enum class ESavePackageResult
 	Timeout,
 };
 
+inline bool IsSuccessful(ESavePackageResult Result)
+{
+	return
+		Result == ESavePackageResult::Success ||
+		Result == ESavePackageResult::GenerateStub ||
+		Result == ESavePackageResult::ReplaceCompletely;
+}
+
 /**
 * Struct returned from save package, contains the enum as well as extra data about what was written
 */
@@ -139,10 +147,7 @@ struct FSavePackageResultStruct
 	/** Returns whether the package save was successful */
 	bool IsSuccessful() const
 	{
-		return
-			Result == ESavePackageResult::Success ||
-			Result == ESavePackageResult::GenerateStub ||
-			Result == ESavePackageResult::ReplaceCompletely;
+		return ::IsSuccessful(Result);
 	}
 };
 

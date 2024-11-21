@@ -44,13 +44,16 @@ struct FPackageStoreEntry
 };
 
 /**
- * Package store entry flags.
+ * Package store entry flags. These flags are persisted in the oplog as integers so
+ * do not change their values.
  */
 enum class EPackageStoreEntryFlags : uint32
 {
-	None		= 0,
-	AutoOptional= 0x02,
-	OptionalSegment = 0x04,
+	None				= 0,
+	HasPackageData		= 0x00000001,
+	AutoOptional		= 0x00000002,
+	OptionalSegment		= 0x00000004,
+	HasCookError		= 0x00000008,
 };
 ENUM_CLASS_FLAGS(EPackageStoreEntryFlags);
 
@@ -94,11 +97,28 @@ struct FPackageStoreEntryResource
 		return EnumHasAnyFlags(Flags, EPackageStoreEntryFlags::OptionalSegment);
 	}
 
+	bool HasPackageData() const
+	{
+		return EnumHasAnyFlags(Flags, EPackageStoreEntryFlags::HasPackageData);
+	}
+
+	bool HasCookError() const
+	{
+		return EnumHasAnyFlags(Flags, EPackageStoreEntryFlags::HasCookError);
+	}
+
 	CORE_API friend FArchive& operator<<(FArchive& Ar, FPackageStoreEntryResource& PackageStoreEntry);
 	
 	CORE_API friend FCbWriter& operator<<(FCbWriter& Writer, const FPackageStoreEntryResource& PackageStoreEntry);
 	
 	CORE_API static FPackageStoreEntryResource FromCbObject(FCbObjectView Obj);
+
+	/**
+	 * Creates a PackageStoreEntryResource that records a packagename and will be in an op with possible metadata
+	 * stored in attachments, but for which the op has no packagedata. This is used for tracking build dependencies
+	 * on packages even if those packages fail to cook due to error or editoronly.
+	 */
+	CORE_API static FPackageStoreEntryResource CreateEmptyPackage(FName PackageName, bool bHasCookError);
 };
 
 /**

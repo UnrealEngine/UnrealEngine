@@ -97,7 +97,8 @@ void FLooseCookedPackageWriter::CommitPackageInternal(FPackageWriterRecords::FPa
 	{
 		AsyncSave(Record, Info);
 	}
-	if (Info.Status != IPackageWriter::ECommitStatus::Canceled)
+	if (Info.Status != IPackageWriter::ECommitStatus::Canceled &&
+		Info.Status != IPackageWriter::ECommitStatus::NotCommitted)
 	{
 		UpdateManifest(Record);
 	}
@@ -816,6 +817,12 @@ FCbObject FLooseCookedPackageWriter::GetOplogAttachment(FName PackageName, FUtf8
 {
 	/** Oplog attachments are not implemented by FLooseCookedPackageWriter */
 	return FCbObject();
+}
+
+IPackageWriter::ECommitStatus FLooseCookedPackageWriter::GetCommitStatus(FName PackageName)
+{
+	// GetCommitStatus is not implemented by FLooseCookedPackageWriter
+	return ECommitStatus::NotCommitted;
 }
 
 void FLooseCookedPackageWriter::RemoveCookedPackages(TArrayView<const FName> PackageNamesToRemove)

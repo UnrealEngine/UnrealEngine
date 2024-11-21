@@ -1070,7 +1070,7 @@ void FPackageStoreOptimizer::LoadScriptObjectsBuffer(const FIoBuffer& ScriptObje
 FPackageStoreEntryResource FPackageStoreOptimizer::CreatePackageStoreEntry(const FPackageStorePackage* Package, const FPackageStorePackage* OptionalSegmentPackage) const
 {
 	FPackageStoreEntryResource Result;
-	Result.Flags = EPackageStoreEntryFlags::None;
+	Result.Flags = EPackageStoreEntryFlags::HasPackageData;
 
 	if (OptionalSegmentPackage)
 	{

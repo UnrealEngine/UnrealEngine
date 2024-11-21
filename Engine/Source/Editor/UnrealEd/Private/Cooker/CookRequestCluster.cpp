@@ -1803,6 +1803,17 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 			}
 		}
 		bool bShouldIterativelySkip = bIterativelyUnmodified;
+		if (QueryPlatformData.CookAttachments.CommitStatus == IPackageWriter::ECommitStatus::Error)
+		{
+			// Recook packages with errors even if they have not changed, so that the error is not hidden from
+			// the output for the incremental cook.
+			bShouldIterativelySkip = false;
+
+			// ITERATIVECOOK_TODO: Need to mark a generator package as not iteratively skippable if any of its
+			// generated packages had errors. This will require waiting on the generated package results to be fetched,
+			// and will require care to avoid causing a softlock in the presence of a transitive build dependency
+			// cycle.
+		}
 		PackageWriter->UpdatePackageModificationStatus(PackageName, bIterativelyUnmodified,
 			bShouldIterativelySkip);
 

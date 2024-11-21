@@ -299,7 +299,13 @@ EPackageMountPoint GetPackageMountPoint(FName PackageName, FName TransientPackag
 	}
 	TStringBuilder<256> StringBuffer;
 	PackageName.ToString(StringBuffer);
-	if (FPackageName::IsMemoryPackage(StringBuffer) ||
+	if (
+		// Some packages get renamed to "TrashedPackage" during blueprint compilation and are no longer valid for
+		// saving but might have been dereferenced by TObjectPtr during PostLoad/PreSave. We need to discard these
+		// packages, which we can do by requiring a valid package name; all valid packages start with /MountPoint/.
+		!StringBuffer.ToView().StartsWith('/') ||
+		// Ignore /Memory and /Temp packages
+		FPackageName::IsMemoryPackage(StringBuffer) ||
 		FPackageName::IsTempPackage(StringBuffer))
 	{
 		return EPackageMountPoint::Transient;
@@ -982,9 +988,11 @@ void FCookAttachments::Fetch(TArrayView<FName> PackageNames, const ITargetPlatfo
 	{
 		FCbObject DependenciesObj;
 		FCbObject BuildDefinitionsObj;
+		IPackageWriter::ECommitStatus CommitStatus = IPackageWriter::ECommitStatus::NotCommitted;
 		if (TargetPlatform)
 		{
 			check(PackageWriter);
+			CommitStatus = PackageWriter->GetCommitStatus(PackageName);
 			DependenciesObj = PackageWriter->GetOplogAttachment(PackageName, CookDependenciesAttachmentKey);
 			BuildDefinitionsObj = PackageWriter->GetOplogAttachment(PackageName, CookDependenciesAttachmentKey);
 		}
@@ -997,6 +1005,8 @@ void FCookAttachments::Fetch(TArrayView<FName> PackageNames, const ITargetPlatfo
 			}
 			DependenciesObj = GEditorDomainOplog->GetOplogAttachment(PackageName, CookDependenciesAttachmentKey);
 			BuildDefinitionsObj = GEditorDomainOplog->GetOplogAttachment(PackageName, BuildDefinitionsAttachmentKey);
+			CommitStatus = DependenciesObj ? IPackageWriter::ECommitStatus::Success
+				: IPackageWriter::ECommitStatus::NotCommitted;
 		}
 
 		FCookAttachments Result;
@@ -1005,6 +1015,7 @@ void FCookAttachments::Fetch(TArrayView<FName> PackageNames, const ITargetPlatfo
 			Result.Dependencies.PackageName = PackageName;
 		}
 		LoadFromCompactBinary(MoveTemp(BuildDefinitionsObj), Result.BuildDefinitions);
+		Result.CommitStatus = CommitStatus;
 
 		Callback(PackageName, MoveTemp(Result));
 	}

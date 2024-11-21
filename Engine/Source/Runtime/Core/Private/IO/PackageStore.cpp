@@ -129,6 +129,15 @@ FPackageStoreEntryResource FPackageStoreEntryResource::FromCbObject(FCbObjectVie
 	return Entry;
 }
 
+FPackageStoreEntryResource FPackageStoreEntryResource::CreateEmptyPackage(FName PackageName, bool bHasCookError)
+{
+	FPackageStoreEntryResource Entry;
+	Entry.PackageName = PackageName;
+	Entry.PackageId = FPackageId::FromName(PackageName);
+	Entry.Flags = bHasCookError ? EPackageStoreEntryFlags::HasCookError : EPackageStoreEntryFlags::None;
+	return Entry;
+}
+
 thread_local int32 FPackageStore::ThreadReadCount = 0;
 
 FPackageStoreReadScope::FPackageStoreReadScope(FPackageStore& InPackageStore)
