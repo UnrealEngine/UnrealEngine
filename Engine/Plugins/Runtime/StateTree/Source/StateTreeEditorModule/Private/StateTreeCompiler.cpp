@@ -449,6 +449,13 @@ bool FStateTreeCompiler::CreateStateRecursive(UStateTreeState& State, const FSta
 	CompactState.bCheckPrerequisitesWhenActivatingChildDirectly = State.bCheckPrerequisitesWhenActivatingChildDirectly;
 	CompactState.Weight = State.Weight;
 
+	CompactState.bHasCustomTickRate = State.bHasCustomTickRate && Schema->IsScheduledTickAllowed();
+	CompactState.CustomTickRate = FMath::Max(State.CustomTickRate, 0.0f);
+	if (CompactState.bHasCustomTickRate && State.CustomTickRate < 0.0f)
+	{
+		Log.Reportf(EMessageSeverity::Warning, TEXT("The custom tick rate has to be greater than or equal to 0."));
+	}
+
 	CompactState.Type = State.Type;
 	CompactState.SelectionBehavior = State.SelectionBehavior;
 

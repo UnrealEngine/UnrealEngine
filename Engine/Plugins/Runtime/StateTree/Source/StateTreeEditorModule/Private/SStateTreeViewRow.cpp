@@ -898,10 +898,10 @@ void SStateTreeViewRow::MakeFlagsWidget()
 	{
 		if (const FCompactStateTreeState* RuntimeState = StateTree->GetStateFromHandle(StateTree->GetStateHandleFromId(State->ID)))
 		{
-			if (RuntimeState->bHasTickTasks || RuntimeState->bHasTickTasksOnlyOnEvents || RuntimeState->bHasTransitionTasks)
+			if (RuntimeState->bHasTickTasks || RuntimeState->bHasTickTasksOnlyOnEvents || RuntimeState->bHasTransitionTasks || RuntimeState->bHasCustomTickRate)
 			{
 				TSharedRef<SHorizontalBox> Box = SNew(SHorizontalBox);
-				if (RuntimeState->bHasTickTasks)
+				if (RuntimeState->bHasCustomTickRate)
 				{
 					Box->AddSlot()
 					.AutoWidth()
@@ -910,11 +910,22 @@ void SStateTreeViewRow::MakeFlagsWidget()
 						SNew(SImage)
 						.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Flags.Tick"))
 						.ColorAndOpacity(IconTint)
-						.ToolTipText(LOCTEXT("NodeTick", "The node ticks at runtime."))
+						.ToolTipText(LOCTEXT("StateCustomTick", "The state has a custom tick rate."))
 					];
 				}
-
-				if (!RuntimeState->bHasTickTasks && RuntimeState->bHasTickTasksOnlyOnEvents)
+				else if (RuntimeState->bHasTickTasks)
+				{
+					Box->AddSlot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(SImage)
+						.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Flags.Tick"))
+						.ColorAndOpacity(IconTint)
+						.ToolTipText(LOCTEXT("StateNodeTick", "The state contains at least one task that ticks at runtime."))
+					];
+				}
+				else if (RuntimeState->bHasTickTasksOnlyOnEvents)
 				{
 					Box->AddSlot()
 					.AutoWidth()
@@ -923,10 +934,10 @@ void SStateTreeViewRow::MakeFlagsWidget()
 						SNew(SImage)
 						.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Flags.TickOnEvent"))
 						.ColorAndOpacity(IconTint)
-						.ToolTipText(LOCTEXT("NodeTickEvent", "The node ticks on event at runtime."))
+						.ToolTipText(LOCTEXT("StateNodeTickEvent", "The state contains at least one task that ticks at runtime when there's an event."))
 					];
 				}
-
+				
 				if (RuntimeState->bHasTransitionTasks)
 				{
 					Box->AddSlot()
@@ -936,7 +947,7 @@ void SStateTreeViewRow::MakeFlagsWidget()
 						SNew(SImage)
 						.Image(FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transitions"))
 						.ColorAndOpacity(IconTint)
-						.ToolTipText(LOCTEXT("NodeTickTransition", "The node ticks on to trigger transition."))
+						.ToolTipText(LOCTEXT("StateNodeTickTransition", "The state contains at least one task that ticks at runtime when evaluating transitions."))
 					];
 				}
 

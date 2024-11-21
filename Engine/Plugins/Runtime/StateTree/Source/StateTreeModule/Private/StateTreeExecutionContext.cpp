@@ -99,36 +99,54 @@ FStateTreeScheduledTick FStateTreeMinimalExecutionContext::GetNextScheduledTick(
 	const FStateTreeEventQueue& EventQueue = Storage.GetEventQueue();
 	const bool bHasEvents = EventQueue.HasEvents();
 
-	// Do we have a state that require a tick or is waiting for an event.
-	for (int32 FrameIndex = 0; FrameIndex < Exec.ActiveFrames.Num(); ++FrameIndex)
+	// Do we have a state that requires a tick or is waiting for an event.
 	{
-		const FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
-		const UStateTree* CurrentStateTree = CurrentFrame.StateTree;
-
-		// Test global tasks.
-		if (CurrentStateTree->ShouldTickGlobalTasks(bHasEvents))
+		TOptional<float> StateCustomTickRate;
+		bool bHasTaskWithEveryFramesTick = false;
+		for (int32 FrameIndex = 0; FrameIndex < Exec.ActiveFrames.Num(); ++FrameIndex)
 		{
-			return FStateTreeScheduledTick::MakeEveryFrames();
-		}
+			const FStateTreeExecutionFrame& CurrentFrame = Exec.ActiveFrames[FrameIndex];
+			const UStateTree* CurrentStateTree = CurrentFrame.StateTree;
 
-		// Test active states tasks.
-		for (int32 StateIndex = 0; StateIndex < CurrentFrame.ActiveStates.Num(); ++StateIndex)
-		{
-			const FStateTreeStateHandle CurrentHandle = CurrentFrame.ActiveStates[StateIndex];
-			const FCompactStateTreeState& State = CurrentStateTree->States[CurrentHandle.Index];
-			if (State.bEnabled)
+			// Test global tasks.
+			if (CurrentStateTree->ShouldTickGlobalTasks(bHasEvents))
 			{
-				if (State.ShouldTickTasks(bHasEvents)
-					|| State.bHasTransitionTasks
-					|| State.ShouldTickTransitions(bHasEvents)
-					)
+				bHasTaskWithEveryFramesTick = true;
+			}
+
+			// Test active states tasks.
+			for (int32 StateIndex = 0; StateIndex < CurrentFrame.ActiveStates.Num(); ++StateIndex)
+			{
+				const FStateTreeStateHandle CurrentHandle = CurrentFrame.ActiveStates[StateIndex];
+				const FCompactStateTreeState& State = CurrentStateTree->States[CurrentHandle.Index];
+				if (State.bEnabled)
 				{
-					// todo: ShouldTickTransitions has onevent or ontick. both can be already triggered and we are waiting for the delay
-					// todo: find out if we need EveryFrames or NextFrame
-					// todo: ask the task->GetScheduledTick
-					return FStateTreeScheduledTick::MakeEveryFrames();
+					if (State.bHasCustomTickRate)
+					{
+						StateCustomTickRate = StateCustomTickRate.IsSet() ? FMath::Min(StateCustomTickRate.GetValue(), State.CustomTickRate) : State.CustomTickRate;
+					}
+					else if (!StateCustomTickRate.IsSet())
+					{
+						if (State.ShouldTickTasks(bHasEvents)
+							|| State.bHasTransitionTasks
+							|| State.ShouldTickTransitions(bHasEvents)
+							)
+						{
+							// todo: ShouldTickTransitions has onevent or ontick. both can be already triggered and we are waiting for the delay
+							// todo: find out if we need EveryFrames or NextFrame
+							bHasTaskWithEveryFramesTick = true;
+						}
+					}
 				}
 			}
+		}
+		if (StateCustomTickRate.IsSet())
+		{
+			return FStateTreeScheduledTick::MakeCustomTickRate(StateCustomTickRate.GetValue());
+		}
+		if (bHasTaskWithEveryFramesTick)
+		{
+			return FStateTreeScheduledTick::MakeEveryFrames();
 		}
 	}
 

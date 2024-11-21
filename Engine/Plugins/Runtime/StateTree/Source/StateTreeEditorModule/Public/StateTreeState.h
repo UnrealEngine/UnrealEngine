@@ -352,6 +352,19 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "State")
 	TObjectPtr<UStateTree> LinkedAsset = nullptr;
 
+	/** 
+	 * Tick rate in seconds the state tasks and transitions should tick.
+	 * If set the state cannot sleep.
+	 * If set all the other states (children or parents) will also tick at that rate.
+	 * If more than one active states has a custom tick rate then the smallest custom tick rate wins.
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "State", meta = (EditCondition = "bHasCustomTickRate", ClampMin = 0.0f))
+	float CustomTickRate = 0.0f;
+
+	/** Activate the CustomTickRate. */
+	UPROPERTY(EditDefaultsOnly, Category = "Enter Conditions", meta=(InlineEditConditionToggle))
+	bool bHasCustomTickRate = false;
+
 	/** Parameters of this state. If the state is linked to another state or asset, the parameters are for the linked state. */
 	UPROPERTY(EditDefaultsOnly, Category = "State")
 	FStateTreeStateParameters Parameters;

@@ -755,6 +755,14 @@ struct STATETREEMODULE_API FCompactStateTreeState
 	/** Weight used to scale the normalized final utility score for this state */
 	UPROPERTY()
 	float Weight = 1.f;
+	
+	/**
+	 * Tick rate in seconds the state tasks and transitions should tick
+	 * If set the state cannot sleep.
+	 * Must be greater than or equal to 0.
+	 */
+	UPROPERTY()
+	float CustomTickRate = 0.f;
 
 	/** Number of enter conditions */
 	UPROPERTY()
@@ -843,6 +851,10 @@ struct STATETREEMODULE_API FCompactStateTreeState
 	/** If set to true, the required event is consumed (later state selection cannot react to it) if state selection can be made. */
 	UPROPERTY()
 	uint8 bConsumeEventOnSelect : 1 = true;
+
+	/** If set to true, the state has a custom tick rate. */
+	UPROPERTY()
+	uint8 bHasCustomTickRate : 1 = false;
 };
 
 USTRUCT()
