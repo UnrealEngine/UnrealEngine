@@ -3754,7 +3754,7 @@ void FMaterialShaderMap::GetEstimatedLWCFuncUsageComplexity(uint32& LWCComplexit
 void FMaterialShaderMap::DumpDebugInfo(FOutputDevice& OutputDevice) const
 {
 	// Turn off as it makes diffing hard
-	TGuardValue<ELogTimes::Type> DisableLogTimes(GPrintLogTimes, ELogTimes::None);
+	TGuardValue DisableLogTimes(GPrintLogTimes, ELogTimes::None);
 
 	OutputDevice.Logf(TEXT("Frequency, Target, VFType, ShaderType, SourceHash, VFSourceHash, OutputHash, IsShaderPipeline"));
 

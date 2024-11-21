@@ -113,7 +113,7 @@ static SIZE_T GetCompressedCurveSize(const FCompressedAnimSequence& CompressedDa
 void FACLPlugin::ListCodecs(const TArray<FString>& Args)
 {
 	// Turn off log times to make diffing easier
-	TGuardValue<ELogTimes::Type> DisableLogTimes(GPrintLogTimes, ELogTimes::None);
+	TGuardValue DisableLogTimes(GPrintLogTimes, ELogTimes::None);
 
 	// Make sure to log everything
 	const ELogVerbosity::Type OldVerbosity = LogAnimationCompression.GetVerbosity();
@@ -256,7 +256,7 @@ void FACLPlugin::ListCodecs(const TArray<FString>& Args)
 void FACLPlugin::ListAnimSequences(const TArray<FString>& Args)
 {
 	// Turn off log times to make diffing easier
-	TGuardValue<ELogTimes::Type> DisableLogTimes(GPrintLogTimes, ELogTimes::None);
+	TGuardValue DisableLogTimes(GPrintLogTimes, ELogTimes::None);
 
 	// Make sure to log everything
 	const ELogVerbosity::Type OldVerbosity = LogAnimationCompression.GetVerbosity();

@@ -5179,7 +5179,7 @@ void FKismetCompilerContext::CompileFunctions(EInternalCompilerFlags InternalFla
 
 		if (bDisplayBytecode && bIsFullCompile && !IsRunningCommandlet())
 		{
-			TGuardValue<ELogTimes::Type> DisableLogTimes(GPrintLogTimes, ELogTimes::None);
+			TGuardValue DisableLogTimes(GPrintLogTimes, ELogTimes::None);
 
 			FKismetBytecodeDisassembler Disasm(*GLog);
 

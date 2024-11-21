@@ -7501,7 +7501,7 @@ int32 Describe(
 	}
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(GenerateReport);
-		TGuardValue<ELogTimes::Type> GuardPrintLogTimes(GPrintLogTimes, ELogTimes::None);
+		TGuardValue GuardPrintLogTimes(GPrintLogTimes, ELogTimes::None);
 		TGuardValue GuardPrintLogCategory(GPrintLogCategory, false);
 		TGuardValue GuardPrintLogVerbosity(GPrintLogVerbosity, false);
 
@@ -8326,7 +8326,7 @@ bool DiffIoStoreContainer(const TCHAR* CmdLine)
 
 bool LegacyDiffIoStoreContainers(const TCHAR* InContainerFilename1, const TCHAR* InContainerFilename2, bool bInLogUniques1, bool bInLogUniques2, const FKeyChain& InKeyChain1, const FKeyChain* InKeyChain2)
 {
-	TGuardValue<ELogTimes::Type> DisableLogTimes(GPrintLogTimes, ELogTimes::None);
+	TGuardValue DisableLogTimes(GPrintLogTimes, ELogTimes::None);
 	UE_LOG(LogIoStore, Log, TEXT("FileEventType, FileName, Size1, Size2"));
 
 	TUniquePtr<FIoStoreReader> Reader1 = CreateIoStoreReader(InContainerFilename1, InKeyChain1);

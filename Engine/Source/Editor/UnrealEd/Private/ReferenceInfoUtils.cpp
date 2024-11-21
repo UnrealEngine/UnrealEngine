@@ -630,7 +630,7 @@ namespace ReferenceInfoUtils
 
 	void GenerateOutput(UWorld* InWorld, int32 Depth, bool bShowDefault, bool bShowScript)
 	{
-		auto PrintLogTimes = GPrintLogTimes;
+		ELogTimes::Type PrintLogTimes = GPrintLogTimes;
 
 		// Create log file
 		

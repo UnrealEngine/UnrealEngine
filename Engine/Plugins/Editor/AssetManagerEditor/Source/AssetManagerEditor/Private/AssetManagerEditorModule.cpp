@@ -2328,7 +2328,7 @@ void FAssetManagerEditorModule::InitializeRegistrySources(bool bNeedManagementDa
 void FAssetManagerEditorModule::PerformAuditConsoleCommand(const TArray<FString>& Args)
 {
 	// Turn off as it makes diffing hard
-	TGuardValue<ELogTimes::Type> DisableLogTimes(GPrintLogTimes, ELogTimes::None);
+	TGuardValue DisableLogTimes(GPrintLogTimes, ELogTimes::None);
 
 	UAssetManager::Get().UpdateManagementDatabase();
 

@@ -390,7 +390,7 @@ void FDiffPackageWriter::ConditionallyDumpObjList()
 			FString ObjListExec = TEXT("OBJ LIST ");
 			ObjListExec += DumpObjListParams;
 
-			TGuardValue<ELogTimes::Type> GuardLogTimes(GPrintLogTimes, ELogTimes::None);
+			TGuardValue GuardLogTimes(GPrintLogTimes, ELogTimes::None);
 			TGuardValue GuardLogCategory(GPrintLogCategory, false);
 			TGuardValue GuardPrintLogVerbosity(GPrintLogVerbosity, false);
 
@@ -415,7 +415,7 @@ void FDiffPackageWriter::ConditionallyDumpObjects()
 				AllObjects.Sort();
 			}
 
-			TGuardValue<ELogTimes::Type> GuardLogTimes(GPrintLogTimes, ELogTimes::None);
+			TGuardValue GuardLogTimes(GPrintLogTimes, ELogTimes::None);
 			TGuardValue GuardLogCategory(GPrintLogCategory, false);
 			TGuardValue GuardPrintLogVerbosity(GPrintLogVerbosity, false);
 

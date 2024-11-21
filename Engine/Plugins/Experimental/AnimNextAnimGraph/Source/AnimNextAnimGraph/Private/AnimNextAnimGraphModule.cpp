@@ -121,7 +121,7 @@ FString FAnimNextAnimGraphModule::GetReferencerName() const
 void FAnimNextAnimGraphModule::ListNodeTemplates(const TArray<FString>& Args)
 {
 	// Turn off log times to make diff-ing easier
-	TGuardValue<ELogTimes::Type> DisableLogTimes(GPrintLogTimes, ELogTimes::None);
+	TGuardValue DisableLogTimes(GPrintLogTimes, ELogTimes::None);
 
 	// Make sure to log everything
 	const ELogVerbosity::Type OldVerbosity = LogAnimation.GetVerbosity();
@@ -176,7 +176,7 @@ void FAnimNextAnimGraphModule::ListNodeTemplates(const TArray<FString>& Args)
 void FAnimNextAnimGraphModule::ListAnimationGraphs(const TArray<FString>& Args)
 {
 	// Turn off log times to make diff-ing easier
-	TGuardValue<ELogTimes::Type> DisableLogTimes(GPrintLogTimes, ELogTimes::None);
+	TGuardValue DisableLogTimes(GPrintLogTimes, ELogTimes::None);
 
 	// Make sure to log everything
 	const ELogVerbosity::Type OldVerbosity = LogAnimation.GetVerbosity();
