@@ -53,6 +53,11 @@
 #include "MegaLightsRayTracing.ush"
 #include "../LightFunctionAtlas/LightFunctionAtlasCommon.usf"
 
+// Allow register spilling on certain platform to avoid shader compilation issue
+#if SUBSTRATE_ENABLED
+#pragma warning (default:7203)
+#endif
+
 ADAPTIVE_LICM
 
 struct FCandidateLightSample
