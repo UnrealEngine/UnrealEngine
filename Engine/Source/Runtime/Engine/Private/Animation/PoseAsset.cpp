@@ -1718,6 +1718,17 @@ FTransform UPoseAsset::GetComponentSpaceTransform(FName BoneName, const TArray<F
 	return ComponentSpaceTransform;
 }
 
+const FTransform& UPoseAsset::GetLocalSpaceTransform(FName BoneName, int32 PoseIndex) const
+{
+	const int32 TrackIdx = GetTrackIndexByName(BoneName);
+	if (!PoseContainer.Poses.IsValidIndex(PoseIndex) || TrackIdx == INDEX_NONE)
+	{
+		UE_LOG(LogAnimation, Error, TEXT("Can't find bone with name %s when trying to get local space transform"), *BoneName.ToString());
+		return FTransform::Identity;
+	}
+	return PoseContainer.Poses[PoseIndex].SourceLocalSpacePose[TrackIdx];
+}
+
 bool UPoseAsset::ConvertSpace(bool bNewAdditivePose, int32 NewBasePoseIndex)
 {
 	// first convert to full pose first
