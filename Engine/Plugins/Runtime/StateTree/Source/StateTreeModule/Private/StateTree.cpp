@@ -678,13 +678,9 @@ void UStateTree::UpdateRuntimeFlags()
 	for (FCompactStateTreeState& State : States)
 	{
 		// Update the state task flags.
-		
-		// Tick Linked and LinkedAsset because they CopyBatchOnActiveInstances when they tick. That info might be important when doing transaction.
-		const bool bShouldTickByDefault = (State.Type == EStateTreeStateType::Linked || State.Type == EStateTreeStateType::LinkedAsset);
-		State.bHasTickTasks = bShouldTickByDefault;
-		State.bHasTickTasksOnlyOnEvents = bShouldTickByDefault;
+		State.bHasTickTasks = false;
+		State.bHasTickTasksOnlyOnEvents = false;
 		State.bHasTransitionTasks = false;
-
 		for (int32 TaskIndex = State.TasksBegin; TaskIndex < (State.TasksBegin + State.TasksNum); ++TaskIndex)
 		{
 			const FStateTreeTaskBase& Task = Nodes[TaskIndex].Get<const FStateTreeTaskBase>();
