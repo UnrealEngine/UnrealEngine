@@ -201,6 +201,7 @@ bool FStateTreeTraceAnalyzer::OnEvent(const uint16 RouteId, EStyle Style, const 
 		{
 			const FStateTreeTraceTransitionEvent Event(WorldTime,
 				FStateTreeTransitionSource(
+					nullptr, // we simply reuse the struct to hold the received data, we don't need to provide a StateTree
 					EventData.GetValue<EStateTreeTransitionSourceType>("SourceType"),
 					FStateTreeIndex16(EventData.GetValue<uint16>("TransitionIndex")),
 					FStateTreeStateHandle(EventData.GetValue<uint16>("TargetStateIndex")),

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StateTreeExecutionTypes.h"
+#include "StateTree.h"
 
 const FStateTreeExternalDataHandle FStateTreeExternalDataHandle::Invalid = FStateTreeExternalDataHandle();
 
@@ -8,6 +9,27 @@ const FStateTreeExternalDataHandle FStateTreeExternalDataHandle::Invalid = FStat
 const FStateTreeInstanceDebugId FStateTreeInstanceDebugId::Invalid = FStateTreeInstanceDebugId();
 #endif // WITH_STATETREE_TRACE
 
+//----------------------------------------------------------------------//
+// FStateTreeTransitionSource
+//----------------------------------------------------------------------//
+FStateTreeTransitionSource::FStateTreeTransitionSource(
+	const UStateTree* StateTree,
+	const EStateTreeTransitionSourceType SourceType,
+	const FStateTreeIndex16 TransitionIndex,
+	const FStateTreeStateHandle TargetState,
+	const EStateTreeTransitionPriority Priority
+	)
+	: Asset(StateTree)
+	, SourceType(SourceType)
+	, TransitionIndex(TransitionIndex)
+	, TargetState(TargetState)
+	, Priority(Priority)
+{
+}
+
+//----------------------------------------------------------------------//
+// FStateTreeTransitionResult
+//----------------------------------------------------------------------//
 FStateTreeTransitionResult::FStateTreeTransitionResult(const FRecordedStateTreeTransitionResult& RecordedTransition)
 {
 	for (int32 RecordedFrameIndex = 0; RecordedFrameIndex < RecordedTransition.NextActiveFrames.Num(); RecordedFrameIndex++)
@@ -36,6 +58,9 @@ FStateTreeTransitionResult::FStateTreeTransitionResult(const FRecordedStateTreeT
 	SourceRootState = RecordedTransition.SourceRootState;
 }
 
+//----------------------------------------------------------------------//
+// FRecordedStateTreeTransitionResult
+//----------------------------------------------------------------------//
 FRecordedStateTreeTransitionResult::FRecordedStateTreeTransitionResult(const FStateTreeTransitionResult& Transition)
 {
 	check(Transition.NextActiveFrames.Num() == Transition.NextActiveFrameEvents.Num());
@@ -65,6 +90,9 @@ FRecordedStateTreeTransitionResult::FRecordedStateTreeTransitionResult(const FSt
 	SourceRootState = Transition.SourceRootState;
 }
 
+//----------------------------------------------------------------------//
+// FStateTreeExecutionFrame
+//----------------------------------------------------------------------//
 FStateTreeExecutionFrame::FStateTreeExecutionFrame(const FRecordedStateTreeExecutionFrame& RecordedExecutionFrame)
 {
 	StateTree = RecordedExecutionFrame.StateTree;
@@ -73,6 +101,9 @@ FStateTreeExecutionFrame::FStateTreeExecutionFrame(const FRecordedStateTreeExecu
 	bIsGlobalFrame = RecordedExecutionFrame.bIsGlobalFrame;
 }
 
+//----------------------------------------------------------------------//
+// FRecordedStateTreeExecutionFrame
+//----------------------------------------------------------------------//
 FRecordedStateTreeExecutionFrame::FRecordedStateTreeExecutionFrame(const FStateTreeExecutionFrame& ExecutionFrame)
 {
 	StateTree = ExecutionFrame.StateTree;
@@ -81,6 +112,9 @@ FRecordedStateTreeExecutionFrame::FRecordedStateTreeExecutionFrame(const FStateT
 	bIsGlobalFrame = ExecutionFrame.bIsGlobalFrame;
 }
 
+//----------------------------------------------------------------------//
+// FStateTreeScheduledTick
+//----------------------------------------------------------------------//
 FStateTreeScheduledTick FStateTreeScheduledTick::MakeSleep()
 {
 	return FStateTreeScheduledTick(UE_FLOAT_NON_FRACTIONAL);

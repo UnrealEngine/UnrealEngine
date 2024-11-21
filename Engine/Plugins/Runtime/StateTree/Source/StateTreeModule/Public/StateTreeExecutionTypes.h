@@ -459,21 +459,33 @@ struct STATETREEMODULE_API FStateTreeTransitionSource
 
 	FStateTreeTransitionSource() = default;
 
+	UE_DEPRECATED(5.6, "Use the version that requires a pointer to the StateTree asset.")
 	explicit FStateTreeTransitionSource(const EStateTreeTransitionSourceType SourceType, const FStateTreeIndex16 TransitionIndex, const FStateTreeStateHandle TargetState, const EStateTreeTransitionPriority Priority)
-	: SourceType(SourceType)
-	, TransitionIndex(TransitionIndex)
-	, TargetState(TargetState)
-	, Priority(Priority)
+	: FStateTreeTransitionSource(nullptr, SourceType, TransitionIndex, TargetState, Priority)
 	{
 	}
 
+	UE_DEPRECATED(5.6, "Use the version that requires a pointer to the StateTree asset.")
 	explicit FStateTreeTransitionSource(const FStateTreeIndex16 TransitionIndex, const FStateTreeStateHandle TargetState, const EStateTreeTransitionPriority Priority)
-	: FStateTreeTransitionSource(EStateTreeTransitionSourceType::Asset, TransitionIndex, TargetState, Priority)
+	: FStateTreeTransitionSource(nullptr, EStateTreeTransitionSourceType::Asset, TransitionIndex, TargetState, Priority)
 	{
 	}
 
+	UE_DEPRECATED(5.6, "Use the version that requires a pointer to the StateTree asset.")
 	explicit FStateTreeTransitionSource(const EStateTreeTransitionSourceType SourceType, const FStateTreeStateHandle TargetState, const EStateTreeTransitionPriority Priority)
-	: FStateTreeTransitionSource(SourceType, FStateTreeIndex16::Invalid, TargetState, Priority)
+	: FStateTreeTransitionSource(nullptr, SourceType, FStateTreeIndex16::Invalid, TargetState, Priority)
+	{
+	}
+
+	explicit FStateTreeTransitionSource(const UStateTree* StateTree, const EStateTreeTransitionSourceType SourceType, const FStateTreeIndex16 TransitionIndex, const FStateTreeStateHandle TargetState, const EStateTreeTransitionPriority Priority);
+
+	explicit FStateTreeTransitionSource(const UStateTree* StateTree, const FStateTreeIndex16 TransitionIndex, const FStateTreeStateHandle TargetState, const EStateTreeTransitionPriority Priority)
+	: FStateTreeTransitionSource(StateTree, EStateTreeTransitionSourceType::Asset, TransitionIndex, TargetState, Priority)
+	{
+	}
+
+	explicit FStateTreeTransitionSource(const UStateTree* StateTree, const EStateTreeTransitionSourceType SourceType, const FStateTreeStateHandle TargetState, const EStateTreeTransitionPriority Priority)
+	: FStateTreeTransitionSource(StateTree, SourceType, FStateTreeIndex16::Invalid, TargetState, Priority)
 	{
 	}
 
@@ -481,6 +493,9 @@ struct STATETREEMODULE_API FStateTreeTransitionSource
 	{
 		*this = {};
 	}
+
+	/** The StateTree asset owning the transition and state. */
+	TWeakObjectPtr<const UStateTree> Asset;
 
 	/** Describes where the transition originated. */
 	EStateTreeTransitionSourceType SourceType = EStateTreeTransitionSourceType::Unset;

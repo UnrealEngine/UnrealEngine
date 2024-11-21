@@ -902,12 +902,14 @@ void SStateTreeDebuggerView::OnDebuggerScrubStateChanged(const UE::StateTreeDebu
 		if (const FStateTreeTraceStateEvent* StateEvent = Event.TryGet<FStateTreeTraceStateEvent>())
 		{
 			if (StateEvent->EventType == EStateTreeTraceEventType::OnEntering
-			 	|| StateEvent->EventType == EStateTreeTraceEventType::OnExiting)
+			 	|| StateEvent->EventType == EStateTreeTraceEventType::OnExiting
+				|| StateEvent->EventType == EStateTreeTraceEventType::Push)
 			{
 				bShouldAddToScopeStack = true;
 			}
 			else if (StateEvent->EventType == EStateTreeTraceEventType::OnEntered
-				|| StateEvent->EventType == EStateTreeTraceEventType::OnExited)
+				|| StateEvent->EventType == EStateTreeTraceEventType::OnExited
+				|| StateEvent->EventType == EStateTreeTraceEventType::Pop)
 			{
 				bShouldPopScopeStack = true;
 			}

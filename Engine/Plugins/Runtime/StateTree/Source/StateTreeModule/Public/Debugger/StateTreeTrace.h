@@ -31,6 +31,7 @@ namespace UE::StateTreeTrace
 	void OutputPhaseScopeEvent(FStateTreeInstanceDebugId InstanceId, EStateTreeUpdatePhase Phase, EStateTreeTraceEventType EventType, FStateTreeStateHandle StateHandle);
 	void OutputAssetDebugIdEvent(const UStateTree* StateTree, FStateTreeIndex16 AssetDebugId);
 	void OutputInstanceLifetimeEvent(FStateTreeInstanceDebugId InstanceId, const UStateTree* StateTree, const TCHAR* InstanceName, EStateTreeTraceEventType EventType);
+	void OutputInstanceAssetEvent(FStateTreeInstanceDebugId InstanceId, const UStateTree* StateTree);
 	void OutputInstanceFrameEvent(FStateTreeInstanceDebugId InstanceId, const FStateTreeExecutionFrame* Frame);
 	void OutputLogEventTrace(FStateTreeInstanceDebugId InstanceId, ELogVerbosity::Type Verbosity, const TCHAR* Fmt, ...);
 	void OutputStateEventTrace(FStateTreeInstanceDebugId InstanceId, FStateTreeStateHandle StateHandle, EStateTreeTraceEventType EventType);
@@ -91,15 +92,15 @@ namespace UE::StateTreeTrace
 
 #else //WITH_STATETREE_TRACE
 
-#define TRACE_STATETREE_INSTANCE_EVENT(InstanceID, StateTree, InstanceName, EventType)
-#define TRACE_STATETREE_INSTANCE_FRAME_EVENT(InstanceID, Frame)
-#define TRACE_STATETREE_PHASE_EVENT(InstanceID, Phase, EventType, StateHandle)
-#define TRACE_STATETREE_LOG_EVENT(InstanceId, TraceVerbosity, Format, ...)
-#define TRACE_STATETREE_STATE_EVENT(InstanceId, StateHandle, EventType)
-#define TRACE_STATETREE_TASK_EVENT(InstanceId, TaskIdx, DataView, EventType, Status)
-#define TRACE_STATETREE_EVALUATOR_EVENT(InstanceId, EvaluatorIdx, DataView, EventType)
-#define TRACE_STATETREE_CONDITION_EVENT(InstanceId, ConditionIdx, DataView, EventType)
-#define TRACE_STATETREE_TRANSITION_EVENT(InstanceId, TransitionIdx, EventType)
-#define TRACE_STATETREE_ACTIVE_STATES_EVENT(InstanceId, ActiveFrames)
+#define TRACE_STATETREE_INSTANCE_EVENT(...)
+#define TRACE_STATETREE_INSTANCE_FRAME_EVENT(...)
+#define TRACE_STATETREE_PHASE_EVENT(...)
+#define TRACE_STATETREE_LOG_EVENT(...)
+#define TRACE_STATETREE_STATE_EVENT(...)
+#define TRACE_STATETREE_TASK_EVENT(...)
+#define TRACE_STATETREE_EVALUATOR_EVENT(...)
+#define TRACE_STATETREE_CONDITION_EVENT(...)
+#define TRACE_STATETREE_TRANSITION_EVENT(...)
+#define TRACE_STATETREE_ACTIVE_STATES_EVENT(...)
 
 #endif // WITH_STATETREE_TRACE

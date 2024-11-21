@@ -603,18 +603,18 @@ void OutputInstanceLifetimeEvent(
 	}
 }
 
-void OutputInstanceFrameEvent(
+void OutputInstanceAssetEvent(
 	const FStateTreeInstanceDebugId InstanceId,
-	const FStateTreeExecutionFrame* Frame
+	const UStateTree* StateTree
 	)
 {
-	check(Frame != nullptr);
+	check(StateTree != nullptr);
 
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(StateTreeDebugChannel))
 	{
 		TraceBufferedEvents(InstanceId);
 
-		const FStateTreeIndex16 AssetDebugId = FindOrAddDebugIdForAsset(Frame->StateTree.Get());
+		const FStateTreeIndex16 AssetDebugId = FindOrAddDebugIdForAsset(StateTree);
 
 		UE_TRACE_LOG(StateTreeDebugger, InstanceFrameEvent, StateTreeDebugChannel)
 			<< InstanceFrameEvent.Cycle(FPlatformTime::Cycles64())
@@ -624,6 +624,15 @@ void OutputInstanceFrameEvent(
 	}
 	// No need to buffer since frame event are sent each time a FrameScope is used by the execution context
 	// and we don't expect the trace channel to be enabled/disabled during a single execution context update.
+}
+
+void OutputInstanceFrameEvent(
+	const FStateTreeInstanceDebugId InstanceId,
+	const FStateTreeExecutionFrame* Frame
+	)
+{
+	check(Frame != nullptr);
+	OutputInstanceAssetEvent(InstanceId, Frame->StateTree.Get());
 }
 
 void OutputLogEventTrace(
@@ -711,6 +720,12 @@ void OutputTransitionEventTrace(
 	const EStateTreeTraceEventType EventType
 	)
 {
+	// Output an instance Frame/Asset event to put the transition data in the proper context when it gets read.
+	if (const UStateTree* StateTree = Source.Asset.Get())
+	{
+		OutputInstanceAssetEvent(InstanceId, StateTree);
+	}
+
 	FBufferArchive Archive;
 	Archive << EventType;
 
