@@ -1987,7 +1987,7 @@ void FReplicationReader::DispatchStateData(FNetSerializationContext& Context)
 		{
 			if (ObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex)
 			{
-				ReplicationBridge->CallSubObjectCreatedFromReplication(ObjectData.RefHandle);
+				ReplicationBridge->CallSubObjectCreatedFromReplication(ObjectData.SubObjectRootIndex, ObjectData.RefHandle);
 			}
 		}
 

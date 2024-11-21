@@ -483,6 +483,36 @@ void UNetActorFactory::PostInit(const FPostInitContext& Context)
 	}
 }
 
+void UNetActorFactory::SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated)
+{
+	AActor* RootActor = Cast<AActor>(Bridge->GetReplicatedObject(RootObject));
+	UObject* SubObject = Bridge->GetReplicatedObject(SubObjectCreated);
+	if (IsValid(RootActor) && IsValid(SubObject))
+	{
+		RootActor->OnSubobjectCreatedFromReplication(SubObject);
+	}
+}
+
+void UNetActorFactory::DestroyedFromReplication(const FDestroyedContext& Context)
+{
+	UEngineReplicationBridge* ActorBridge = CastChecked<UEngineReplicationBridge>(Bridge);
+	UNetDriver* NetDriver = ActorBridge->GetNetDriver();
+
+	if (AActor* Actor = Cast<AActor>(Context.DestroyedInstance))
+	{
+		if ((Context.DestroyReason == EReplicationBridgeDestroyInstanceReason::TearOff) && !NetDriver->ShouldClientDestroyTearOffActors())
+		{
+			NetDriver->ClientSetActorTornOff(Actor);
+		}
+		else if (EnumHasAnyFlags(Context.DestroyFlags, EReplicationBridgeDestroyInstanceFlags::AllowDestroyInstanceFromRemote))
+		{
+			// Any subobjects have already been detached from ReplicationBridge
+			Actor->PreDestroyFromReplication();
+			Actor->Destroy(true);
+		}
+	}	
+}
+
  namespace UE::Net
  {
 

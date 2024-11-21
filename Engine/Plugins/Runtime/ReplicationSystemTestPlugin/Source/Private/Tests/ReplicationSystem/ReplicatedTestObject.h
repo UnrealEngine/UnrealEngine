@@ -538,7 +538,7 @@ public:
 
 	virtual void Initialize(UReplicationSystem* InReplicationSystem) override;
 	
-	void SetCreatedObjectsOnNode(TArray<TStrongObjectPtr<UObject>>* InCreatedObjectsOnNode) { CreatedObjectsOnNode = InCreatedObjectsOnNode; }
+	void SetCreatedObjectsOnNode(TArray<TStrongObjectPtr<UObject>>* InCreatedObjectsOnNode);
 
 	// This is the local Interface, it is up to each bridge implementation to define the interface for that type
 	// In this example we have methods that directly uses UReplicatedTestObject;
@@ -577,15 +577,10 @@ public:
 		bool bSuppressCreateInstanceFailedEnsure;
 	};
 
-public:
-
-	TArray<TStrongObjectPtr<UObject>>* CreatedObjectsOnNode;
-
 protected:
 
 	friend FSupressCreateInstanceFailedEnsureScope;
 
-	virtual void DestroyInstanceFromRemote(const FDestroyInstanceParams& Params) override;
 	virtual bool IsAllowedToDestroyInstance(const UObject* Instance) const override;
 
 	TFunction<void(FNetRefHandle NetHandle, const UObject* ReplicatedObject, FVector& OutLocation, float& OutCullDistance)> WorldLocationUpdateFunc;
