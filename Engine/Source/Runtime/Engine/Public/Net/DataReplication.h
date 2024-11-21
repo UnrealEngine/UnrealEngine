@@ -320,6 +320,8 @@ public:
 
 private:
 	TWeakObjectPtr<UObject> WeakObjectPtr;
+
+	static void CallProcessEventForReceivedRPC(UObject* Object, UFunction* Function, uint8* Params);
 };
 
 class FScopedActorRoleSwap

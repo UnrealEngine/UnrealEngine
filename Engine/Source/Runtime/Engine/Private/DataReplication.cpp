@@ -27,6 +27,7 @@
 #include "Net/Core/PushModel/Types/PushModelPerNetDriverState.h"
 #include "Net/RPCDoSDetection.h"
 #include "UObject/CoreNetContext.h"
+#include "UObject/RemoteObjectTransfer.h"
 
 DECLARE_LLM_MEMORY_STAT(TEXT("NetObjReplicator"), STAT_NetObjReplicatorLLM, STATGROUP_LLMFULL);
 LLM_DEFINE_TAG(NetObjReplicator, NAME_None, TEXT("Networking"), GET_STATFNAME(STAT_NetObjReplicatorLLM), GET_STATFNAME(STAT_NetworkingSummaryLLM));
@@ -1387,10 +1388,19 @@ bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, const FReplicationFla
 				// Call the function.
 				if (Connection->Driver->IsExecuteRPCFunctionsEnabled())
 				{
-					UE::Net::FScopedNetContextRPC CallingRPC;
-					UE::Net::Private::FScopedRemoteRPCMode ReceivingRemoteRPC(Function, UE::Net::Private::ERemoteFunctionMode::Receiving);
-
-					Object->ProcessEvent(Function, Parms);
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+					if (Connection->Driver->bReplicateTransactionally)
+					{
+						UE::RemoteObject::Transfer::ExecuteTransactional([Object, Function, Parms]()
+							{
+								CallProcessEventForReceivedRPC(Object, Function, Parms);
+							});
+					}
+					else
+#endif
+					{
+						CallProcessEventForReceivedRPC(Object, Function, Parms);
+					}
 				}
 			}
 		}
@@ -1416,6 +1426,14 @@ bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, const FReplicationFla
 	}
 
 	return true;
+}
+
+void FObjectReplicator::CallProcessEventForReceivedRPC(UObject* Object, UFunction* Function, uint8* Params)
+{
+	UE::Net::FScopedNetContextRPC CallingRPC;
+	UE::Net::Private::FScopedRemoteRPCMode ReceivingRemoteRPC(Function, UE::Net::Private::ERemoteFunctionMode::Receiving);
+
+	Object->ProcessEvent(Function, Params);
 }
 
 void FObjectReplicator::UpdateGuidToReplicatorMap()

@@ -88,6 +88,7 @@ void AMultiServerBeaconClient::ConnectToServer(const FString& ConnectInfo)
 	FURL ConnectURL(NULL, *ConnectInfo, TRAVEL_Absolute);
 	if (InitClient(ConnectURL))
 	{
+		NetDriver->SetReplicateTransactionally(false);
 		bSuccess = true;
 	}
 	else
