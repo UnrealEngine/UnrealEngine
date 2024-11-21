@@ -46,9 +46,11 @@ class SClippingHorizontalBox : public SHorizontalBox
 {
 public:
 	SLATE_BEGIN_ARGS(SClippingHorizontalBox) 
-		: _StyleSet(&FCoreStyle::Get())
+		: _AllowWrapButton(true)
+		, _StyleSet(&FCoreStyle::Get())
 		, _StyleName(NAME_None)
 		, _IsFocusable(true) { }
+		SLATE_ARGUMENT(TOptional<bool>, AllowWrapButton)
 		SLATE_ARGUMENT(FOnGetContent, OnWrapButtonClicked)
 		SLATE_ARGUMENT(const ISlateStyle*, StyleSet)
 		SLATE_ARGUMENT(FName, StyleName)
@@ -80,6 +82,9 @@ private:
 
 	/** The button that is displayed when a toolbar or menubar is clipped */
 	TSharedPtr<SComboButton> WrapButton;
+
+	/** Whether or not to (ever) produce a wrap button */
+	bool bAllowWrapButton = true;
 
 	/** Callback for when the wrap button is clicked */
 	FOnGetContent OnWrapButtonClicked;

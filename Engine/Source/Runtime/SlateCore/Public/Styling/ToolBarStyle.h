@@ -141,6 +141,11 @@ struct FToolBarStyle : public FSlateWidgetStyle
 		return *this;
 	}
 
+	/** Set to false if the wrap button should never be shown (even if entries are clipped) */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Appearance)
+	bool bAllowWrapButton = true;
+	FToolBarStyle& SetAllowWrapButton(bool bInAllowWrapButton) { bAllowWrapButton = bInAllowWrapButton; return *this; }
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Appearance)
 	FDeprecateSlateVector2D IconSize;
 	FToolBarStyle& SetIconSize(const UE::Slate::FDeprecateVector2DParameter& InIconSize) { IconSize = InIconSize; return *this; }

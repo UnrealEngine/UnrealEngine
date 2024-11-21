@@ -288,9 +288,20 @@ void SClippingHorizontalBox::OnArrangeChildren(const FGeometry& AllottedGeometry
 	const double InAllottedWidth = AllottedGeometry.GetLocalSize().X;
 	const FToolBarStyle& ToolBarStyle = StyleSet->GetWidgetStyle<FToolBarStyle>(StyleName);
 	double WrapButtonX = 0.0;
-	UE::Slate::PrioritizedResize(
-		InAllottedWidth, WrapButtonWidth, ToolBarStyle.WrapButtonPadding, WrapButtonIndex, ClippingInfos, WrapButtonX
-	);
+
+	if (bAllowWrapButton)
+	{
+		UE::Slate::PrioritizedResize(
+			InAllottedWidth, WrapButtonWidth, ToolBarStyle.WrapButtonPadding, WrapButtonIndex, ClippingInfos, WrapButtonX
+		);
+	}
+	else
+	{
+		// We don't care about WrapButton stuff here, so use placeholder values.
+		UE::Slate::PrioritizedResize(
+			InAllottedWidth, 0.0, FMargin(0.0f), 0, ClippingInfos, WrapButtonX
+		);
+	}
 
 	const int32 NumClippedWidgets = ClippingInfos
 										.FilterByPredicate(
@@ -374,6 +385,9 @@ void SClippingHorizontalBox::Construct( const FArguments& InArgs )
 	StyleName = InArgs._StyleName;
 	bIsFocusable = InArgs._IsFocusable;
 	OnGetWidgetResizeParams = InArgs._OnGetWidgetResizeParams;
+
+	const FToolBarStyle& ToolBarStyle = StyleSet->GetWidgetStyle<FToolBarStyle>(StyleName);
+	bAllowWrapButton = InArgs._AllowWrapButton.Get(ToolBarStyle.bAllowWrapButton);
 }
 
 void SClippingHorizontalBox::AddWrapButton()
@@ -400,7 +414,7 @@ void SClippingHorizontalBox::AddWrapButton()
 
 	// Perform a prepass to get a valid DesiredSize value below
 	WrapButton->SlatePrepass(1.0f);
-	WrapButtonWidth = WrapButton->GetDesiredSize().X;
+	WrapButtonWidth = bAllowWrapButton ? WrapButton->GetDesiredSize().X : 0.0f;
 	WrapButtonIndex = ToolBarStyle.WrapButtonIndex;
 
 	// Add the wrap button

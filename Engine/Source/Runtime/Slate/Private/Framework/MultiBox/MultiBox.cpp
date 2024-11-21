@@ -1094,6 +1094,7 @@ void SMultiBoxWidget::BuildMultiBoxWidget()
 		{
 			MainWidget = HorizontalBox = ClippedHorizontalBox =
 				SNew(SClippingHorizontalBox)
+					.AllowWrapButton(MultiBox->bAllowWrapButton)
 					.OnWrapButtonClicked(FOnGetContent::CreateSP(this, &SMultiBoxWidget::OnWrapButtonClicked))
 					.OnGetWidgetResizeParams(FOnGetWidgetResizeParams::CreateLambda(
 						[this](const TSharedRef<SWidget>& InWidget) -> FMenuEntryResizeParams

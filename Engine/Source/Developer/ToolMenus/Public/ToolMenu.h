@@ -190,6 +190,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ToolBar")
 	bool bToolBarIsFocusable;
 
+	/** Whether to (ever) allow the wrap button/overflow menu. Defauls to the style. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ToolBar")
+	TOptional<bool> bAllowToolBarWrapButton;
+
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ToolBar")
 	bool bToolBarForceSmallIcons;
 

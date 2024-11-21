@@ -540,6 +540,9 @@ public:
 
 	SLATE_API void SetIsFocusable(bool bInIsFocusable);
 
+	/** Whether to allow the wrap button/overflow menu, if applicable. Defaults to the style. */
+	SLATE_API void SetAllowWrapButton(const TOptional<bool>& bInAllowWrapButton) const;
+
 	/**
 	 * Adds a tool bar button
 	 *

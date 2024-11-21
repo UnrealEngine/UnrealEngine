@@ -457,6 +457,11 @@ void FToolBarBuilder::SetIsFocusable(bool bInIsFocusable)
 	MultiBox->bIsFocusable = bIsFocusable;
 }
 
+void FToolBarBuilder::SetAllowWrapButton(const TOptional<bool>& bInAllowWrapButton) const
+{
+	MultiBox->bAllowWrapButton = bInAllowWrapButton;
+}
+
 void FToolBarBuilder::AddToolBarButton(
 	const TSharedPtr<const FUICommandInfo> InCommand,
 	FName InExtensionHook,

@@ -479,6 +479,9 @@ public:
 	/** Whether the MultiBox can be focused. */
 	bool bIsFocusable;
 
+	/** Whether the WrapButton/Overflow can be shown (if applicable). Defaults to the style. */
+	TOptional<bool> bAllowWrapButton;
+
 	/* Returns the last command list used */
 	const TSharedPtr<const FUICommandList> GetLastCommandList() const { return CommandLists.Num() > 0 ? CommandLists.Last() : nullptr; }
 
