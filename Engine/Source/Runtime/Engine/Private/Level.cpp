@@ -2143,6 +2143,9 @@ bool ULevel::IncrementalUnregisterComponents(int32 NumComponentsToUnregister, FU
 				NumComponentsUnregistered += NumComponents;
 				const bool bForReregister = false;
 				Actor->UnregisterAllComponents(bForReregister);
+
+				// Also unregister the actor ticks at this point, this matches the call in IncrementalRegisterComponents
+				Actor->RegisterAllActorTickFunctions(false, false);
 			}
 			CurrentActorIndexForUnregisterComponents++;
 			if (NumComponentsUnregistered > NumComponentsToUnregister)
