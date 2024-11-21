@@ -252,8 +252,18 @@ UObject* UFusionPatchAssetFactory::FactoryCreateText(UClass* InClass, UObject* I
 	const FString SourceFile = GetCurrentFilename();
 	FString JsonString;
 	const FString DtaString = FString::ConstructFromPtrSize(Buffer, BufferEnd - Buffer);
-
-	FDtaParser::DtaStringToJsonString(DtaString, JsonString);
+	FString DtaErrorMessage;
+	if (!FDtaParser::DtaStringToJsonString(DtaString, JsonString, DtaErrorMessage))
+	{
+		const FText ImportErrorMessage = FText::Format(
+			LOCTEXT("ImportFailed_Json", "Failed to import asset:\n'{0}'.\nFailed to read .fusion file - data malformed: {1}\n"),
+			FText::FromString(SourceFile), FText::FromString(DtaErrorMessage)
+		);
+		FMessageDialog::Open(EAppMsgType::Ok, ImportErrorMessage);
+		UE_LOG(LogFusionPatchAssetFactory, Error, TEXT("Failed to import .fusion asset: %s - %s"), *SourceFile, *DtaErrorMessage);
+		return nullptr;
+	}
+	
 	FString ErrorMessage;
 	TSharedPtr<FJsonObject> JsonObj = FJsonImporter::ParseJsonString(JsonString, ErrorMessage);
 	bool bImportSuccessful = false;
