@@ -17,6 +17,8 @@ FName FReferenceViewerStyle::StyleName("ReferenceViewerStyle");
 FReferenceViewerStyle::FReferenceViewerStyle()
 	: FSlateStyleSet(StyleName)
 {
+	const FVector2D Icon16x16(16.0f, 16.0f);
+
 	SetParentStyleName("EditorStyle");
 
 	SetContentRoot(FPaths::EnginePluginsDir() / TEXT("Editor/AssetManagerEditor/Content"));
@@ -115,10 +117,22 @@ FReferenceViewerStyle::FReferenceViewerStyle()
 		);
 	}
 
-	const FTableRowStyle AlternatingTableRowStyle = FTableRowStyle()
-		.SetEvenRowBackgroundBrush(FSlateNoResource())
-		.SetOddRowBackgroundBrush(FSlateNoResource());
-	Set("Graph.ReferencedPropertiesTableRow", AlternatingTableRowStyle);
+	// Referenced Properties List Rows
+	{
+		const FTableRowStyle AlternatingTableRowStyle = FTableRowStyle()
+		   .SetEvenRowBackgroundBrush(FSlateNoResource())
+		   .SetOddRowBackgroundBrush(FSlateNoResource());
+		Set("Graph.ReferencedPropertiesTableRow", AlternatingTableRowStyle);
+	}
+
+	// Referenced Properties Close Button
+	{
+		const FButtonStyle CloseButton = FButtonStyle()
+		   .SetNormal(CORE_IMAGE_BRUSH_SVG("Starship/Common/close-small", Icon16x16, FStyleColors::Foreground))
+		   .SetPressed(CORE_IMAGE_BRUSH_SVG("Starship/Common/close-small", Icon16x16, FStyleColors::Foreground))
+		   .SetHovered(CORE_IMAGE_BRUSH_SVG("Starship/Common/close-small", Icon16x16, FStyleColors::ForegroundHover));
+		Set("Graph.ReferencedPropertiesCloseButton", CloseButton);
+	}
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

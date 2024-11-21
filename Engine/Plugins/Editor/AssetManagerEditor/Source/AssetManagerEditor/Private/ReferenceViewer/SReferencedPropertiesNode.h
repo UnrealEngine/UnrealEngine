@@ -41,6 +41,8 @@ public:
 
 private:
 	TSharedRef<ITableRow> OnGenerateRow(FReferencingPropertyDescriptionPtr ReferencingPropertyDescription, const TSharedRef<STableViewBase>& TableViewBase) const;
+	FReply CloseNode() const;
+	FText GetTooltipText() const;
 
 	TArray<FReferencingPropertyDescriptionPtr> ReferencingPropertiesSource;
 	TSharedPtr<SListView<FReferencingPropertyDescriptionPtr>> PropertiesTreeView;

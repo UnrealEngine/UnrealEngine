@@ -371,6 +371,21 @@ void UEdGraph_ReferenceViewer::RefreshReferencedPropertiesNode(const UEdGraphNod
 	CreateReferencedPropertiesNode(ReferencingPropertiesArray, ReferencingNode, ReferencedNode);
 }
 
+void UEdGraph_ReferenceViewer::CloseReferencedPropertiesNode(UEdGraphNode_ReferencedProperties* InNode)
+{
+	if (InNode)
+	{
+		uint32 NodesPairHash = GetTypeHash(InNode->GetReferencingNode()) ^ GetTypeHash(InNode->GetReferencedNode());
+
+		if (ReferencedPropertiesNodes.Find(NodesPairHash))
+		{
+			ReferencedPropertiesNodes.Remove(NodesPairHash);
+		}
+
+		RemoveNode(InNode);
+	}
+}
+
 void UEdGraph_ReferenceViewer::RefreshReferencedPropertiesNodes()
 {
 	for (const TPair<uint32, TWeakObjectPtr<UEdGraphNode_ReferencedProperties>>& Pair : ReferencedPropertiesNodes)

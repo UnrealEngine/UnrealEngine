@@ -1,13 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SReferencedPropertiesNode.h"
+#include "ReferenceViewer/EdGraphNode_Reference.h"
 #include "ReferenceViewer/EdGraphNode_ReferencedProperties.h"
 #include "ReferenceViewerStyle.h"
 #include "SlateOptMacros.h"
 #include "Styling/SlateIconFinder.h"
-#include "Widgets/Layout/SBox.h"
-#include "Widgets/SBoxPanel.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SSpacer.h"
+#include "Widgets/SBoxPanel.h"
 
 #define LOCTEXT_NAMESPACE "ReferencedPropertyNode"
 
@@ -25,7 +28,7 @@ FText GetInvalidReferenceDescription()
 class SReferencedPropertyNode : public STableRow<FReferencingPropertyDescriptionPtr>
 {
 public:
-	SLATE_BEGIN_ARGS(SReferencedPropertiesNode)
+	SLATE_BEGIN_ARGS(SReferencedPropertyNode)
 		{
 		}
 
@@ -107,20 +110,71 @@ void SReferencedPropertiesNode::UpdateGraphNode()
 		MainWidget = SNullWidget::NullWidget;
 	}
 
+	const FButtonStyle* CloseButtonStyle =
+		&FReferenceViewerStyle::Get().GetWidgetStyle<FButtonStyle>(TEXT("Graph.ReferencedPropertiesCloseButton"));
+
 	// clang-format off
 	GetOrAddSlot(ENodeZone::Center)
 	.HAlign(HAlign_Center)
 	.VAlign(VAlign_Center)
 	[
-		SNew(SBox)
-		.MaxDesiredHeight(200.0f)
-		.MinDesiredWidth(200.0f)
+		SNew(SBorder)
+		.ToolTipText(this, &SReferencedPropertiesNode::GetTooltipText)
+		.ColorAndOpacity(FLinearColor::White)
+		.BorderImage(FReferenceViewerStyle::Get().GetBrush("Graph.Node.BodyBackground"))
+		.Padding(0.0f)
 		[
 			SNew(SBorder)
-			.Padding(FMargin(6.0f, 4.0f, 6.0f, 4.0f))
-			.BorderImage(FReferenceViewerStyle::Get().GetBrush(TEXT("Graph.ReferencedPropertiesBrush")))
+			.BorderImage(FReferenceViewerStyle::Get().GetBrush("Graph.Node.BodyBorder"))
+			.BorderBackgroundColor(FLinearColor(0.5f, 0.5f, 0.5f, 0.4f))
+			.Padding(0.0f)
 			[
-				MainWidget.ToSharedRef()
+				SNew(SBorder)
+				.BorderImage(FReferenceViewerStyle::Get().GetBrush("Graph.Node.Body"))
+				.Padding(0.0f)
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						SNew(SBox)
+						.Padding(4.0f)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot()
+							.HAlign(HAlign_Left)
+							.AutoWidth()
+							.Padding(4.0, 2.0f, 0.0f, 0.0f)
+							[
+								SNew(STextBlock)
+								.TextStyle(&FReferenceViewerStyle::Get(), TEXT("Graph.Node.NodeTitleExtraLines"))
+								.Text(LOCTEXT("ReferencingPropertiesLabel", "Referencing Properties"))
+							]
+							+ SHorizontalBox::Slot()
+							.HAlign(HAlign_Right)
+							[
+								SNew(SButton)
+								.ContentPadding(1.0f)
+								.ButtonStyle(CloseButtonStyle)
+								.OnClicked(this, &SReferencedPropertiesNode::CloseNode)
+								[
+									SNew(SSpacer)
+									.Size(CloseButtonStyle->Normal.ImageSize)
+								]
+							]
+						]
+					]
+					+ SVerticalBox::Slot()
+					[
+						SNew(SBox)
+						.MaxDesiredHeight(200.0f)
+						.MinDesiredWidth(200.0f)
+						.Padding(2.0f)
+						[
+							MainWidget.ToSharedRef()
+						]
+					]
+				]
 			]
 		]
 	];
@@ -143,6 +197,39 @@ TSharedRef<ITableRow> SReferencedPropertiesNode::OnGenerateRow(
 ) const
 {
 	return SNew(SReferencedPropertyNode, ReferencingPropertyDescription, TableViewBase);
+}
+
+FReply SReferencedPropertiesNode::CloseNode() const
+{
+	if (UEdGraphNode_ReferencedProperties* ReferencedPropertiesNode = Cast<UEdGraphNode_ReferencedProperties>(GraphNode))
+	{
+		if (UEdGraph_ReferenceViewer* Graph = Cast<UEdGraph_ReferenceViewer>(GraphNode->GetGraph()))
+		{
+			Graph->CloseReferencedPropertiesNode(ReferencedPropertiesNode);
+		}
+	}
+
+	return FReply::Handled();
+}
+
+FText SReferencedPropertiesNode::GetTooltipText() const
+{
+	if (UEdGraphNode_ReferencedProperties* ReferencedPropertiesNode = Cast<UEdGraphNode_ReferencedProperties>(GraphNode))
+	{
+		TObjectPtr<UEdGraphNode_Reference> ReferencedNode = ReferencedPropertiesNode->GetReferencedNode();
+		TObjectPtr<UEdGraphNode_Reference> ReferencingNode = ReferencedPropertiesNode->GetReferencingNode();
+
+		if (ReferencedNode && ReferencingNode)
+		{
+			FFormatNamedArguments Arguments;
+			Arguments.Add(TEXT("0"), FText::FromName(ReferencingNode->GetAssetData().AssetName));
+			Arguments.Add(TEXT("1"), FText::FromName(ReferencedNode->GetAssetData().AssetName));
+
+			return FText::Format(LOCTEXT("ReferencingPropertiesNodeTooltip", "{0} properties referencing {1}"), Arguments);
+		}
+	}
+
+	return FText();
 }
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION

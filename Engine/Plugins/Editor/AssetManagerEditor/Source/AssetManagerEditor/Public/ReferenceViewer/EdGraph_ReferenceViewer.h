@@ -121,6 +121,9 @@ public:
 	/** Refreshes the information of existing Referenced Properties Nodes */
 	void RefreshReferencedPropertiesNodes();
 
+	/** Closes (removes) the specified Referenced Properties Node */
+	void CloseReferencedPropertiesNode(UEdGraphNode_ReferencedProperties* InNode);
+
 private:
 
 	/**
