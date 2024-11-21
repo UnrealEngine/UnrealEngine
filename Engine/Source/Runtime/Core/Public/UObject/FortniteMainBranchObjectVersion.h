@@ -547,6 +547,9 @@ struct FFortniteMainBranchObjectVersion
 		// Added support for relative transform in WorldPartitionActorDesc
 		WorldPartitionActorDescSerializeRelativeTransform,
 
+		// Make sure scene graph entities are not public by default
+		SceneGraphEntitiesPrivateByDefault,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
