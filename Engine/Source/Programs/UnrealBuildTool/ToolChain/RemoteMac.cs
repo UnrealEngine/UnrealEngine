@@ -126,9 +126,10 @@ namespace UnrealBuildTool
 		/// </summary>
 		/// <param name="ProjectFile">Project to read settings from</param>
 		/// <param name="Logger">Logger for output</param>
+		/// <param name="RemoteIniPath">Remote ini path, or null to use UnrealBuildTool.GetRemoteIniPath()</param>
 		/// <param name="bIsPrimary">Is the primary Remote Mac or not. True by default.</param>
 		/// <param name="bPrepareForSecondaryMac">Added arguments when preparing a secondary Mac for debug. False by default.</param>
-		public RemoteMac(FileReference? ProjectFile, ILogger Logger, bool bIsPrimary = true, bool bPrepareForSecondaryMac = false)
+		public RemoteMac(FileReference? ProjectFile, ILogger Logger, string? RemoteIniPath = null, bool bIsPrimary = true, bool bPrepareForSecondaryMac = false)
 		{
 			RsyncExe = FileReference.Combine(Unreal.EngineDirectory, "Extras", "ThirdPartyNotUE", "cwrsync", "bin", "rsync.exe");
 			SshExe = FileReference.Combine(Unreal.EngineDirectory, "Extras", "ThirdPartyNotUE", "cwrsync", "bin", "ssh.exe");
@@ -149,9 +150,13 @@ namespace UnrealBuildTool
 
 			// Get the project config file path
 			DirectoryReference? EngineIniPath = ProjectFile?.Directory;
-			if (EngineIniPath == null && UnrealBuildTool.GetRemoteIniPath() != null)
+			if (RemoteIniPath == null)
 			{
-				EngineIniPath = new DirectoryReference(UnrealBuildTool.GetRemoteIniPath()!);
+				RemoteIniPath = UnrealBuildTool.GetRemoteIniPath();
+			}
+			if (EngineIniPath == null && RemoteIniPath != null)
+			{
+				EngineIniPath = new DirectoryReference(RemoteIniPath!);
 			}
 			ConfigHierarchy Ini = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, EngineIniPath, UnrealTargetPlatform.IOS);
 

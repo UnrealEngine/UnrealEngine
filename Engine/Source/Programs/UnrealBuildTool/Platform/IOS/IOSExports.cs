@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
 using System.Diagnostics;
@@ -185,10 +185,10 @@ namespace UnrealBuildTool
 
 		public static void SetSecondaryRemoteMac(string ClientPlatform, FileReference ProjectFile, ILogger Logger)
 		{
-			RemoteMac Remote = new RemoteMac(ProjectFile, Logger, true, true);
+			RemoteMac Remote = new RemoteMac(ProjectFile, Logger, null, true, true);
 			Remote.RetrieveFilesGeneratedOnPrimaryMac(ProjectFile, Logger, ClientPlatform);
 
-			RemoteMac SecondaryRemote = new RemoteMac(ProjectFile, Logger, false);
+			RemoteMac SecondaryRemote = new RemoteMac(ProjectFile, Logger, null, false);
 			SecondaryRemote.UploadToSecondaryMac(ProjectFile, Logger);
 		}
 
