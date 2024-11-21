@@ -69,7 +69,6 @@ int RunSubmitTool(const TCHAR* CommandLine, const FGuid& InSessionID)
 	FAppStyle::SetAppStyleSet(FSubmitToolStyle::Get());
 	FSlateApplication::InitHighDPI(true);
 
-
 	// App Scope
 	{
 		UE_LOG(LogSubmitTool, Log, TEXT("Version %s"), *FAppVersion::GetVersion());
@@ -157,26 +156,37 @@ int RunSubmitTool(const TCHAR* CommandLine, const FGuid& InSessionID)
 				Tab->GetParentWindow()->Maximize();
 			}
 
+			double DeltaTime = 0.0;
+			double LastTime = FPlatformTime::Seconds();
+			const float IdealFrameTime = 1.0f / 60;
+			const float BackgroundFrameTime = 1.0f / 4;
+
 			// Loop the engine
-			while(!IsEngineExitRequested())
+			while (!IsEngineExitRequested())
 			{
 				BeginExitIfRequested();
 
 				FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
-				UE::Stats::FStats::AdvanceFrame(false);
-				FTSTicker::GetCoreTicker().Tick(FSlateApplication::Get().GetDeltaTime());
+				FTSTicker::GetCoreTicker().Tick(DeltaTime);
 				FSlateApplication::Get().PumpMessages();
 				FSlateApplication::Get().Tick();
 
-				if(IsEngineExitRequested())
+				if (IsEngineExitRequested())
 				{
 					// Dispose here so SCCProvider has time to clean up
 					ModelInterface->Dispose();
 				}
 
-				FPlatformProcess::Sleep(0.01f);
-				GFrameCounter++;
+				const float FrameTime = !FPlatformApplicationMisc::IsThisApplicationForeground() && (FPlatformTime::Seconds() - FSlateApplication::Get().GetLastUserInteractionTime()) > 5 ? BackgroundFrameTime : IdealFrameTime;
+				FPlatformProcess::Sleep(FMath::Max<float>(0.f, FrameTime - static_cast<float>(FPlatformTime::Seconds() - LastTime)));
 
+				DeltaTime = FPlatformTime::Seconds() - LastTime;
+				LastTime = FPlatformTime::Seconds();
+
+				UE::Stats::FStats::AdvanceFrame(false);
+				FCoreDelegates::OnEndFrame.Broadcast();
+
+				GFrameCounter++;
 			}
 		}
 		// ensure all the telemetry events are flushed before unloading modules

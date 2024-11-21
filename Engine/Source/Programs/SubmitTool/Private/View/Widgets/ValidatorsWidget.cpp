@@ -87,13 +87,19 @@ TSharedRef<SWidget> SValidatorsWidget::BuildValidatorsView(bool bListPreSubmitOp
 
 	for(const TPair<FName, TArray<TWeakPtr<const FValidatorBase>>>& Pair : Validators)
 	{
+		bool bInitiallyCollapsed = false;
+		if (!(bListPreSubmitOperations && Pair.Key.IsEqual(ActiveSection)))
+		{
+			bInitiallyCollapsed = !FSubmitToolUserPrefs::Get()->UISectionExpandState.FindOrAdd(Pair.Key, false);
+		}
+
 		VBox->AddSlot()
 			.Padding(FMargin(0.f, 2.f))
 			.AutoHeight()
 			.AttachWidget
 			(
 				SNew(SExpandableArea)
-				.InitiallyCollapsed(!bListPreSubmitOperations && !FSubmitToolUserPrefs::Get()->UISectionExpandState.FindOrAdd(Pair.Key, false))
+				.InitiallyCollapsed(bInitiallyCollapsed)
 				.BorderImage(FAppStyle::Get().GetBrush("Brushes.Header"))
 				.BodyBorderImage(FAppStyle::Get().GetBrush("Brushes.Recessed"))
 				.OnAreaExpansionChanged_Lambda([DisplayName = Pair.Key](bool bExpanded) { FSubmitToolUserPrefs::Get()->UISectionExpandState.FindOrAdd(DisplayName, false) = bExpanded; })
