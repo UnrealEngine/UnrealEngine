@@ -1326,13 +1326,7 @@ bool FStateTreeCompiler::CreatePropertyFunction(const FStateTreeEditorNode& Func
 		return false;
 	}
 
-	FStateTreeBindableStructDesc StructDesc;
-	StructDesc.StatePath = UE::StateTree::Editor::PropertyFunctionStateName;
-	StructDesc.ID = FuncEditorNode.ID;
-	StructDesc.Name = FuncEditorNode.GetName();
-	StructDesc.DataSource = EStateTreeBindableStructSource::PropertyFunction;
-
-	FStateTreeNodeBase* Node = CreateNodeWithSharedInstanceData(nullptr, FuncEditorNode, StructDesc);
+	FStateTreeNodeBase* Node = CreateNodeWithSharedInstanceData(nullptr, UE::StateTree::Editor::PropertyFunctionStateName, FuncEditorNode, EStateTreeBindableStructSource::PropertyFunction);
 	if(Node == nullptr)
 	{
 		return false;
@@ -1360,7 +1354,7 @@ bool FStateTreeCompiler::CreatePropertyFunction(const FStateTreeEditorNode& Func
 }
 
 template<class T>
-T* FStateTreeCompiler::CreateNodeWithSharedInstanceData(UStateTreeState* State, const FStateTreeEditorNode& EditorNode, FStateTreeBindableStructDesc& StructDesc)
+T* FStateTreeCompiler::CreateNodeWithSharedInstanceData(UStateTreeState* State, const FString& StatePath, const FStateTreeEditorNode& EditorNode, EStateTreeBindableStructSource StructSource)
 {
 	if (!EditorNode.Node.IsValid())
 	{
@@ -1368,6 +1362,12 @@ T* FStateTreeCompiler::CreateNodeWithSharedInstanceData(UStateTreeState* State, 
 	}
 
 	check(EditorNode.Node.GetScriptStruct()->IsChildOf<T>());
+
+	FStateTreeBindableStructDesc StructDesc;
+	StructDesc.StatePath = StatePath;
+	StructDesc.ID = EditorNode.ID;
+	StructDesc.Name = EditorNode.GetName();
+	StructDesc.DataSource = StructSource;
 
 	// Check that item has valid instance initialized.
 	if (!EditorNode.Instance.IsValid() && EditorNode.InstanceObject == nullptr)
@@ -1528,22 +1528,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FStateTreeCompiler::CreateCondition(UStateTreeState& State, const FString& StatePath, const FStateTreeEditorNode& CondNode, const EStateTreeExpressionOperand Operand, const int8 DeltaIndent)
 {
-	FStateTreeBindableStructDesc StructDesc;
-	StructDesc.StatePath = StatePath;
-	StructDesc.ID = CondNode.ID;
-	StructDesc.Name = CondNode.GetName();
-	StructDesc.DataSource = EStateTreeBindableStructSource::Condition;
-
-	if (FStateTreeConditionBase* Cond = CreateNodeWithSharedInstanceData<FStateTreeConditionBase>(&State, CondNode, StructDesc))
+	if (!CondNode.Node.IsValid())
 	{
-		if (Cond->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedFalse
-			|| Cond->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedTrue)
-		{
-			Log.Reportf(EMessageSeverity::Info, StructDesc, 
-						TEXT("The condition result will always be %s."),
-						Cond->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedTrue ? TEXT("True") : TEXT("False"));
-		}
+		// Empty line in conditions array, just silently ignore.
+		return true;
+	}
 
+	if (FStateTreeConditionBase* Cond = CreateNodeWithSharedInstanceData<FStateTreeConditionBase>(&State, StatePath, CondNode, EStateTreeBindableStructSource::Condition))
+	{
 		Cond->Operand = Operand;
 		Cond->DeltaIndent = DeltaIndent;
 		return true;
@@ -1590,13 +1582,13 @@ bool FStateTreeCompiler::CreateConsiderations(UStateTreeState& State, const FStr
 
 bool FStateTreeCompiler::CreateConsideration(UStateTreeState& State, const FString& StatePath, const FStateTreeEditorNode& ConsiderationNode, const EStateTreeExpressionOperand Operand, const int8 DeltaIndent)
 {
-	FStateTreeBindableStructDesc StructDesc;
-	StructDesc.StatePath = StatePath;
-	StructDesc.ID = ConsiderationNode.ID;
-	StructDesc.Name = ConsiderationNode.GetName();
-	StructDesc.DataSource = EStateTreeBindableStructSource::Consideration;
+	if (!ConsiderationNode.Node.IsValid())
+	{
+		// Empty line in conditions array, just silently ignore.
+		return true;
+	}
 
-	if (FStateTreeConsiderationBase* Consideration = CreateNodeWithSharedInstanceData<FStateTreeConsiderationBase>(&State, ConsiderationNode, StructDesc))
+	if (FStateTreeConsiderationBase* Consideration = CreateNodeWithSharedInstanceData<FStateTreeConsiderationBase>(&State, StatePath, ConsiderationNode, EStateTreeBindableStructSource::Consideration))
 	{
 		Consideration->Operand = Operand;
 		Consideration->DeltaIndent = DeltaIndent;
@@ -1744,11 +1736,6 @@ bool FStateTreeCompiler::CreateTask(UStateTreeState* State, const FStateTreeEdit
 	}
 
 	StructDesc.DataHandle = Task.InstanceDataHandle;
-
-	if (!Task.bTaskEnabled)
-	{
-		Log.Reportf(EMessageSeverity::Info, StructDesc, TEXT("Task is disabled and will have no effect."));
-	}
 
 	if (!CompileAndValidateNode(State, StructDesc, Node,  InstanceDataView))
 	{
