@@ -1561,26 +1561,43 @@ namespace uba
 		return ++m_processIdCounter;
 	}
 
+	bool Session::VirtualizePath(StringBufferBase& inOut, RootsHandle rootsHandle)
+	{
+		if (!rootsHandle)
+			return true;
+		if (IsWindows ? inOut[1] != ':' : inOut[0] != '/')
+			return true;
+		auto rootsEntry = GetRootsEntry(rootsHandle);
+		if (!rootsEntry)
+			return false;
+		if (rootsEntry->roots.IsEmpty())
+			return true;
+		auto& locals = rootsEntry->locals;
+		auto& vfs = rootsEntry->vfs;
+		for (u32 i=0, e=u32(locals.size()); i!=e; ++i)
+		{
+			if (!inOut.StartsWith(locals[i].c_str()))
+				continue;
+			StringBuffer<> temp;
+			temp.Append(inOut.data + locals[i].size());
+			inOut.Clear().Append(vfs[i]).Append(temp);
+			return true;
+		}
+
+		return true;
+	}
+
 	bool Session::DevirtualizePath(StringBufferBase& inOut, RootsHandle rootsHandle)
 	{
 		if (!rootsHandle)
 			return true;
-		
-#if PLATFORM_WINDOWS
-		if (inOut[1] != ':')
+		if (IsWindows ? inOut[1] != ':' : inOut[0] != '/')
 			return true;
-#else
-		if (inOut[0] != '/')
-			return true;
-#endif
-
 		auto rootsEntry = GetRootsEntry(rootsHandle);
 		if (!rootsEntry)
 			return false;
-
 		if (rootsEntry->roots.IsEmpty())
 			return true;
-
 		auto root = rootsEntry->roots.FindRoot(inOut);
 		if (!root)
 			return m_logger.Error(TC("Can't find root for path %s"), inOut.data);
@@ -3194,6 +3211,10 @@ namespace uba
 			if (!temp.count) // If vfs is not set it means that vfs should not be used (the roots entry memory might be used for cacheclient though)
 				break;
 			entry.roots.RegisterRoot(m_logger, temp.data);
+			entry.vfs.emplace_back(temp.data, temp.count);
+			#if PLATFORM_WINDOWS
+			Replace((tchar*)entry.vfs.data(), '/', '\\');
+			#endif
 			reader.ReadString(temp.Clear());
 			entry.locals.emplace_back(temp.data, temp.count);
 		}

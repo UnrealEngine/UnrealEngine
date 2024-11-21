@@ -723,7 +723,10 @@ int Shared_stat(const char* funcName, const char* file, struct stat* attr, const
 UBA_EXPORT int UBA_WRAPPER(_NSGetExecutablePath)(char* buf, uint32_t* bufsize)
 {
 	if (!g_isDetouring)
+	{
+		DEBUG_LOG_TRUE("NSGetExecutablePath", "");
 		return TRUE_WRAPPER(_NSGetExecutablePath)(buf, bufsize);
+	}
 	if (bufsize == nullptr)
 		return -1;
 	const uint32_t requiredBufsize = g_virtualApplication.count + 1;
@@ -733,6 +736,7 @@ UBA_EXPORT int UBA_WRAPPER(_NSGetExecutablePath)(char* buf, uint32_t* bufsize)
 		return -1;
 	if (buf != nullptr)
 		memcpy(buf, g_virtualApplication.data, requiredBufsize);
+	DEBUG_LOG_DETOURED("NSGetExecutablePath", "%s", buf);
 	return 0;
 }
 
@@ -903,7 +907,7 @@ UBA_EXPORT char* UBA_WRAPPER(realpath)(const char* path, char* resolved_path)
 {
 	UBA_INIT_DETOUR(realpath, path, resolved_path);
 
-	if (!g_runningRemote)
+	if (!g_runningRemote && !IsVfsEnabled())
 	{
 		auto res = TRUE_WRAPPER(realpath)(path, resolved_path);
 		DEBUG_LOG_TRUE("realpath", "(%s) -> %s", path, res);
@@ -1374,7 +1378,6 @@ UBA_EXPORT int UBA_WRAPPER(access)(const char* pathname, int mode)
 		DEBUG_LOG_TRUE("access", "%s %i -> %i (%s)", pathname, mode, res, StrError(res, errno));
 		return res;
 	}
-	DevirtualizePath(fixedPath);
 
 	bool checkIfDir = false;
 	StringBuffer<> temp;
@@ -1389,6 +1392,8 @@ UBA_EXPORT int UBA_WRAPPER(access)(const char* pathname, int mode)
 		}
 		fixedPath.Clear().Append(temp);
 	}
+
+	DevirtualizePath(fixedPath);
 
 	if (!CanDetour(pathname))
 	{
@@ -1899,22 +1904,24 @@ int shared_posix_spawn(pid_t* pid, const char* path, const posix_spawn_file_acti
 		tempArgv[argc3] = 0;
 		argv = (char*const*)tempArgv;
 	}
-
+	else if (IsVfsEnabled() && (!path || !*path))
+	{
+		FixPath(result, argv[0]);
+		DevirtualizePath(result);
+		path = result.data;
+	}
 	//DEBUG_LOG("LIBRARY_SEARCH_PATHS: %s", getenv("LIBRARY_SEARCH_PATHS"));
 	//DEBUG_LOG("PATH: %s", getenv("PATH"));
 
-	TString cmdLine;
-	u32 argc = 0;
-	for (u32 i = 0; argv[i]; ++i)
+	TString cmdLineWithoutApplication;
+	for (u32 i = 1; argv[i]; ++i)
 	{
 		if (i != 0)
-			cmdLine.append(" ");
-		cmdLine.append(argv[i]);
-		++argc;
+			cmdLineWithoutApplication.append(" ");
+		cmdLineWithoutApplication.append(argv[i]);
 	}
 
 	TString realApplication;
-	TString commandLine;
 	u32 processId = 0;
 	StringBuffer<512> currentDir;
 	StringBuffer<256> comIdVar;
@@ -1939,7 +1946,7 @@ int shared_posix_spawn(pid_t* pid, const char* path, const posix_spawn_file_acti
 		BinaryWriter writer;
 		writer.WriteByte(MessageType_CreateProcess);
 		writer.WriteString(path); // Application
-		WriteLongString(writer, cmdLine); // Full command line
+		WriteLongString(writer, cmdLineWithoutApplication);
 		writer.WriteString(pwd); // Current dir
 		writer.WriteBool(false); // Start suspended
 		writer.WriteBool(true); // Is child
@@ -1963,7 +1970,6 @@ int shared_posix_spawn(pid_t* pid, const char* path, const posix_spawn_file_acti
 		reader.ReadString(currentDir);
 
 		realApplication = reader.ReadString();
-		commandLine = reader.ReadString();
 
 		comIdVar.Append("UBA_COMID=").AppendValue(reader.ReadU64()).Append('+').AppendValue(reader.ReadU32());
 
@@ -2521,6 +2527,10 @@ namespace uba
 		VirtualizePath(g_virtualApplication);
 		VirtualizePath(g_virtualWorkingDir);
 		VirtualizePath(g_exeDir);
+
+		DEBUG_LOG("Application: %s", g_virtualApplication.data);
+		DEBUG_LOG("WorkingDir: %s", g_virtualWorkingDir.data);
+		DEBUG_LOG("ExeDir: %s", g_exeDir.data);
 
 		UBA_ASSERTF(g_virtualApplicationDir.capacity > 0, "g_virtualApplicationDir.capacity > 0");
 

@@ -84,6 +84,7 @@ namespace uba
 
 		u32 CreateProcessId();
 
+		bool VirtualizePath(StringBufferBase& inOut, RootsHandle rootsHandle);
 		bool DevirtualizePath(StringBufferBase& inOut, RootsHandle rootsHandle);
 		bool DevirtualizeString(TString& inOut, RootsHandle rootsHandle, const tchar* hint = TC(""));
 		bool PopulateLocalToIndexRoots(RootPaths& out, RootsHandle rootsHandle);
@@ -169,7 +170,7 @@ namespace uba
 
 		bool HasVfs(RootsHandle handle) const;
 		RootsHandle WithVfs(RootsHandle key, bool vfs) const;
-		struct RootsEntry { Vector<u8> memory; RootPaths roots; Vector<TString> locals; };
+		struct RootsEntry { Vector<u8> memory; RootPaths roots; Vector<TString> locals; Vector<TString> vfs; };
 		const RootsEntry* GetRootsEntry(RootsHandle rootsHandle);
 		void PopulateRootsEntry(RootsEntry& entry, const void* rootsData, uba::u64 rootsDataSize);
 

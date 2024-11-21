@@ -963,7 +963,7 @@ namespace uba
 		#endif
 
 		TString applicationStr = reader.ReadString();
-		TString fullCommandLine = ReadLongString(reader);
+		TString commandLineWithoutApplication = ReadLongString(reader);
 
 		StringBuffer<> currentDir;
 		reader.ReadString(currentDir);
@@ -972,45 +972,10 @@ namespace uba
 		bool startSuspended = reader.ReadBool();
 		bool isChild = reader.ReadBool();
 
-		const tchar* commandLine = nullptr;
-
-		// Remove application from command line
-		if (fullCommandLine[0] == '"')
-		{
-			const tchar* second = TStrchr(fullCommandLine.data() + 1, '"');
-			if (!second)
-				second = fullCommandLine.data() + fullCommandLine.size();
-			//UBA_ASSERTF(second, TC("Missing second '\"' in command line: %s"), fullCommandLine.data); // "Unsupported cmd line format"
-			commandLine = second + 1;
-			if (applicationStr.empty())
-				applicationStr.assign(fullCommandLine.data() + 1, u64(second - fullCommandLine.data() - 1));
-		}
-		else
-		{
-			u32 searchOffset = 1;
-			if (applicationStr.empty() && IsWindows)
-			{
-				const tchar* extPos = nullptr;
-				Contains(fullCommandLine.data(),TC(".exe"), true, &extPos);
-				UBA_ASSERT(extPos);
-				searchOffset = u32(extPos - fullCommandLine.data());
-			}
-			const tchar* secondParamStart = TStrchr(fullCommandLine.data() + searchOffset, ' ');
-			if (!secondParamStart)
-				commandLine = TC("");
-			else
-				commandLine = secondParamStart + 1;
-			if (applicationStr.empty())
-				applicationStr.assign(fullCommandLine.data(), u64(secondParamStart - fullCommandLine.data()));
-		}
-
-		while (*commandLine == ' ')
-			++commandLine;
-
 		StringBuffer<> temp;
 		ProcessStartInfo info;
 		info.application = applicationStr.c_str();
-		info.arguments = commandLine;
+		info.arguments = commandLineWithoutApplication.c_str();
 		info.workingDir = currentDir.data;
 		info.logFile = InternalGetChildLogFile(temp);
 		info.priorityClass = m_startInfo.priorityClass;
@@ -1048,13 +1013,8 @@ namespace uba
 
 		writer.WriteString(m_realWorkingDir);
 
-		commandLine = process.m_startInfo.arguments;
-		#if PLATFORM_WINDOWS
-		TString realCommandLine = TC("\"") + process.m_realApplication + TC("\" ") + commandLine;
-		writer.WriteString(realCommandLine);
-		#else
 		writer.WriteString(process.m_realApplication);
-		writer.WriteString(commandLine);
+		#if !PLATFORM_WINDOWS
 		writer.WriteU64(process.m_comMemory.handle.uid);
 		writer.WriteU32(process.m_comMemory.offset);
 		writer.WriteString(info.logFile);
@@ -1469,7 +1429,10 @@ namespace uba
 			if (!*detoursLib)
 				detoursLib = UBA_DETOURS_LIBRARY_ANSI;
 
-			TString commandLine = TC("\"") + m_realApplication + TC("\" ") + m_startInfo.arguments;
+			StringBuffer<> application(m_realApplication);
+			m_session.VirtualizePath(application, m_startInfo.rootsHandle);
+
+			TString commandLine = TString(TC("\"")) + application.data + TC("\" ") + m_startInfo.arguments;
 
 			if (m_extractExports)
 			{
@@ -1551,7 +1514,7 @@ namespace uba
 
 				if (m_detourEnabled)
 				{
-					if (DetourCreateProcessWithDlls(NULL, (tchar*)commandLine.c_str(), NULL, NULL, inheritHandles, creationFlags, environment, workingDir, &si, &processInfo, sizeof_array(dlls), dlls, NULL))
+					if (DetourCreateProcessWithDlls(m_realApplication.c_str(), (tchar*)commandLine.c_str(), NULL, NULL, inheritHandles, creationFlags, environment, workingDir, &si, &processInfo, sizeof_array(dlls), dlls, NULL))
 					{
 						DisableProcessPowerThrottling(processInfo.hProcess);
 						break;
@@ -1789,7 +1752,11 @@ namespace uba
 			}
 			Vector<const char*> arguments2;
 			arguments2.reserve(arguments.size() + 2);
-			arguments2.push_back(m_startInfo.application);
+			{
+				StringBuffer<512> application(m_startInfo.application);
+				m_session.VirtualizePath(application, m_startInfo.rootsHandle);
+				arguments2.push_back(application.data);
+			}
 			for (auto& s : arguments)
 				arguments2.push_back(s.data());
 			arguments2.push_back(nullptr);

@@ -2453,8 +2453,22 @@ DWORD Detoured_SearchPathW(LPCWSTR lpPath, LPCWSTR lpFileName, LPCWSTR lpExtensi
 		return DWORD(pathLen);
 	}
 
-	DEBUG_LOG_TRUE(L"SearchPathW", L"%ls %ls", lpPath, lpFileName);
-	return True_SearchPathW(lpPath, lpFileName, lpExtension, nBufferLength, lpBuffer, lpFilePart);
+	DWORD res = True_SearchPathW(lpPath, lpFileName, lpExtension, nBufferLength, lpBuffer, lpFilePart);
+	if (res && IsVfsEnabled())
+	{
+		UBA_ASSERT(res < nBufferLength);
+		StringBuffer<> temp(lpBuffer);
+		if (VirtualizePath(temp))
+		{
+			memcpy(lpBuffer, temp.data, sizeof(tchar)*temp.count+1);
+			res = temp.count;
+			if (lpFilePart)
+				*lpFilePart = TStrrchr(lpBuffer, '\\') + 1;
+		}
+
+	}
+	DEBUG_LOG_TRUE(L"SearchPathW", L"%ls %ls -> %s", lpPath, lpFileName, lpBuffer);
+	return res;
 }
 
 using AdditionalLoads = Vector<HMODULE, GrowingAllocator<HMODULE>>;
@@ -2749,18 +2763,38 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		isChild = false;
 	}
 
-	StringBuffer<> application;
+	StringBuffer<512> application;
+	StringView commandLineWithoutApplication;
+
+	{
+		const tchar* endOfApplication;
+		if (originalCmd.data[0] == '"')
+			endOfApplication = TStrchr(originalCmd.data+1, '"') + 1;
+		else
+			endOfApplication = TStrchr(originalCmd.data, ' ') + 1;
+		commandLineWithoutApplication = StringView(endOfApplication, originalCmd.count - u32(endOfApplication - originalCmd.data));
+	}
+
 	if (lpApplicationName)
 	{
 		FixPath(application, lpApplicationName);
-		DevirtualizePath(application);
 	}
+	else
+	{
+		StringBuffer<512> temp;
+		if (originalCmd.data[0] == '"')
+			temp.Append(originalCmd.data+1, commandLineWithoutApplication.data - originalCmd.data - 2);
+		else
+			temp.Append(originalCmd.data, commandLineWithoutApplication.data - originalCmd.data - 1);
+		FixPath(application, temp.data);
+	}
+	DevirtualizePath(application);
+
 	bool startSuspended = (dwCreationFlags & CREATE_SUSPENDED) != 0;
 
 	StringBuffer<> workingDir(lpCurrentDirectory ? lpCurrentDirectory : g_virtualWorkingDir.data);
 	DevirtualizePath(workingDir);
 
-	TString commandLine;
 	TString currentDir;
 	u32 processId = 0;
 	char dll[1024];
@@ -2770,7 +2804,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		BinaryWriter writer;
 		writer.WriteByte(MessageType_CreateProcess);
 		writer.WriteString(application);
-		WriteLongString(writer, originalCmd);
+		WriteLongString(writer, commandLineWithoutApplication);
 		writer.WriteString(workingDir);
 		writer.WriteBool(startSuspended);
 		writer.WriteBool(isChild);
@@ -2788,7 +2822,6 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		dll[dllNameSize] = 0;
 
 		currentDir = reader.ReadString();
-		commandLine = reader.ReadString();
 		DEBUG_LOG_PIPE(L"CreateProcess", L"%ls %ls", application.data, originalCmd.data);
 	}
 
@@ -2841,7 +2874,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 	while (true)
 	{
 		res = true;
-		if (DetourCreateProcessWithDllsW(NULL, (wchar_t*)commandLine.c_str(), NULL, NULL, bInheritHandles, dwCreationFlags, lpEnvironment, currentDir.c_str(), lpStartupInfo, lpProcessInformation, sizeof_array(dlls), dlls, True_CreateProcessW))
+		if (DetourCreateProcessWithDllsW(application.data, lpCommandLine, NULL, NULL, bInheritHandles, dwCreationFlags, lpEnvironment, currentDir.c_str(), lpStartupInfo, lpProcessInformation, sizeof_array(dlls), dlls, True_CreateProcessW))
 			break;
 		res = false;
 		lastError = GetLastError();
@@ -2853,7 +2886,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		if (retryCount++ >= 5)
 			break;
 		const wchar_t* errorText = lastError == ERROR_ACCESS_DENIED ? L"access denied" : L"internal error";
-		Rpc_WriteLogf(L"DetourCreateProcessWithDllEx failed with %ls, retrying %ls (Working dir: %ls)", errorText, commandLine.c_str(), currentDir.c_str());
+		Rpc_WriteLogf(L"DetourCreateProcessWithDllEx failed with %ls, retrying %ls (Working dir: %ls)", errorText, originalCmd.data, currentDir.c_str());
 		Sleep(100 + (rand() % 200)); // We have no idea
 		continue;
 	}
@@ -2873,10 +2906,10 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		writer.WriteU32(lpProcessInformation->dwProcessId);
 		writer.WriteU64(u64(lpProcessInformation->hThread));
 		writer.Flush();
-		DEBUG_LOG_PIPE(L"StartProcess", L"%ls %ls", lpApplicationName, originalCmd);
+		DEBUG_LOG_PIPE(L"StartProcess", L"%ls %ls", application.data, originalCmd.data);
 	}
 
-	UBA_ASSERTF(res, L"Failed to spawn process %ls (Error code: %u)", commandLine.c_str(), lastError);
+	UBA_ASSERTF(res, L"Failed to spawn process %ls (Error code: %u)", originalCmd.data, lastError);
 
 	HANDLE trueHandle = lpProcessInformation->hProcess;
 

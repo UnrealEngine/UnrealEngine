@@ -25,8 +25,8 @@ namespace uba
 	
 	void PopulateVfs(BinaryReader& vfsReader);
 	bool IsVfsEnabled();
-	void DevirtualizePath(StringBufferBase& path);
-	void VirtualizePath(StringBufferBase& path);
+	bool DevirtualizePath(StringBufferBase& path);
+	bool VirtualizePath(StringBufferBase& path);
 	void LogVfsInfo();
 
 	#if UBA_DEBUG_LOG_ENABLED

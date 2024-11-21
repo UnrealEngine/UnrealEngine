@@ -183,10 +183,15 @@ namespace uba
 				continue;
 			}
 
+			#if PLATFORM_WINDOWS
+			str.Replace('/', '\\');
+			#endif
+
 			u32 index = g_vfsEntryCount++;
 			UBA_ASSERT(index < sizeof_array(g_vfsEntries));
 			VfsEntry& vfsEntry = g_vfsEntries[index];
 			vfsEntry.vfs = g_memoryBlock.Strdup(str);
+
 			if (index == 0)
 				g_vfsMatchingLength = vfsEntry.vfs.count;
 			else
@@ -211,19 +216,19 @@ namespace uba
 		return g_vfsEntryCount > 0;
 	}
 
-	void DevirtualizePath(StringBufferBase& path)
+	bool DevirtualizePath(StringBufferBase& path)
 	{
 		if (!g_vfsEntryCount)
-			return;
+			return false;
 
 		if (!Equals(path.data, g_vfsEntries[0].vfs.data, Min(path.count, g_vfsMatchingLength), CaseInsensitiveFs))
-			return;
+			return false;
 
 		// TODO: This is not great, the dirs above the vfs root should be empty except the dir to the roots
 		if (path.count < g_vfsMatchingLength)
 		{
 			path.Clear().Append(g_vfsEntries[0].local);
-			return;
+			return true;
 		}
 
 		for (u32 i=0, e=g_vfsEntryCount; i!=e; ++i)
@@ -233,14 +238,15 @@ namespace uba
 				continue;
 			StringBuffer<> temp2(path.data + entry.vfs.count);
 			path.Clear().Append(entry.local).Append(temp2);
-			return;
+			return true;
 		}
+		return false;
 	}
 
-	void VirtualizePath(StringBufferBase& path)
+	bool VirtualizePath(StringBufferBase& path)
 	{
 		if (!g_vfsEntryCount)
-			return;
+			return false;
 		for (u32 i=0, e=g_vfsEntryCount; i!=e; ++i)
 		{
 			VfsEntry& entry = g_vfsEntries[i];
@@ -248,8 +254,9 @@ namespace uba
 				continue;
 			StringBuffer<> temp2(path.data + entry.local.count);
 			path.Clear().Append(entry.vfs).Append(temp2);
-			return;
+			return true;
 		}
+		return false;
 	}
 
 	void LogVfsInfo()

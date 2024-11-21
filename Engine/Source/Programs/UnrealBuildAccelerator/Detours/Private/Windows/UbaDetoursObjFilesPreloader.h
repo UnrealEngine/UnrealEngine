@@ -13,7 +13,7 @@
 namespace uba
 {
 	constexpr bool UseLargePages = false;
-	void DevirtualizePath(StringBufferBase& path);
+	bool DevirtualizePath(StringBufferBase& path);
 
 	u64 GetLargePageSize()
 	{
