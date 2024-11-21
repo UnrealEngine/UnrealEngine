@@ -4,6 +4,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraSimCache.h"
 #include "NiagaraEditorCommon.h"
+#include "NiagaraEditorSimCacheUtils.h"
 #include "NiagaraDebuggerCommon.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Serialization/MemoryReader.h"
@@ -809,6 +810,20 @@ void FNiagaraSimCacheViewModel::CopyActiveToClipboard() const
 		}
 	}
 	FPlatformApplicationMisc::ClipboardCopy(*ClipboardString);
+}
+
+bool FNiagaraSimCacheViewModel::CanExportToDisk() const
+{
+	return IsCacheValid();
+}
+
+void FNiagaraSimCacheViewModel::ExportToDisk() const
+{
+	if (!IsCacheValid())
+	{
+		return;
+	}
+	FNiagaraEditorSimCacheUtils::ExportToDisk(SimCache.Get());
 }
 
 void FNiagaraSimCacheViewModel::AddReferencedObjects(FReferenceCollector& Collector)

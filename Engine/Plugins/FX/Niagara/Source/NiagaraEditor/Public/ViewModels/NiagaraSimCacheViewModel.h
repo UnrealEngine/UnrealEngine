@@ -99,6 +99,9 @@ public:
 	bool CanCopyActiveToClipboard() const;
 	void CopyActiveToClipboard() const;
 
+	bool CanExportToDisk() const;
+	void ExportToDisk() const;
+
 	UNiagaraComponent* GetPreviewComponent() { return PreviewComponent; }
 
 	//~ FGCObject interface

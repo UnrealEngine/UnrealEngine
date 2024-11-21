@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AssetDefinition_NiagaraSimCache.h"
+#include "NiagaraEditorSimCacheUtils.h"
 
 #include "ContentBrowserMenuContexts.h"
 #include "DesktopPlatformModule.h"
@@ -14,8 +15,6 @@
 #include "Widgets/Notifications/SNotificationList.h"
 
 #define LOCTEXT_NAMESPACE "UAssetDefinition_NiagaraSimCache"
-
-DEFINE_LOG_CATEGORY_STATIC(LogNiagaraSimCache, Log, All);
 
 FLinearColor UAssetDefinition_NiagaraSimCache::GetAssetColor() const
 {
@@ -38,67 +37,13 @@ EAssetCommandResult UAssetDefinition_NiagaraSimCache::OpenAssets(const FAssetOpe
 
 namespace MenuExtension_NiagaraSimCache
 {	
-	void ExportToDisk(const FToolMenuContext& InContext)
+	static void ExportToDisk(const FToolMenuContext& InContext)
 	{
-		FString ExportFolder;
-		
-		if (IDesktopPlatform* DesktopPlatform = FDesktopPlatformModule::Get())
-		{
-			const bool bFolderPicked = DesktopPlatform->OpenDirectoryDialog(
-				FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr),
-				LOCTEXT("ExportSimCache", "Pick SimCache Export Folder" ).ToString(),
-				*(FEditorDirectories::Get().GetLastDirectory(ELastDirectory::GENERIC_EXPORT)),
-				ExportFolder);
-
-			if (!bFolderPicked)
-			{
-				return;
-			}
-			FEditorDirectories::Get().SetLastDirectory(ELastDirectory::GENERIC_EXPORT, ExportFolder); 
-		}
-		
-		bool bWarning = false;
 		const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
-		IFileManager& FileManager = IFileManager::Get();
-		for (UNiagaraSimCache* Cache : CBContext->LoadSelectedObjects<UNiagaraSimCache>())
-		{
-			if (Cache == nullptr)
-			{
-				continue;
-			}
-
-			FString CacheRootFolder = FPaths::Combine(ExportFolder, FPaths::MakeValidFileName(Cache->GetName(), '_'));
-			if (FileManager.DirectoryExists(*CacheRootFolder))
-			{
-				if (!FileManager.DeleteDirectory(*CacheRootFolder, true, true))
-				{
-					UE_LOG(LogNiagaraSimCache, Warning, TEXT("Unable to delete existing folder %s"), *CacheRootFolder);
-					bWarning = true;
-					continue;
-				}
-			}
-			if (!FileManager.MakeDirectory(*CacheRootFolder, true))
-			{
-				UE_LOG(LogNiagaraSimCache, Warning, TEXT("Unable to create folder %s"), *CacheRootFolder);
-				bWarning = true;
-				continue;
-			}
-			if (!FNiagaraSimCacheJson::DumpToFile(*Cache, CacheRootFolder, FNiagaraSimCacheJson::EExportType::SeparateEachFrame))
-			{
-				bWarning = true;
-			}
-		}
-		
-		FNotificationInfo Info(LOCTEXT("ExportToDisk_DoneInfo", "Export completed."));
-		Info.ExpireDuration = 4.0f;
-		if (bWarning)
-		{
-			Info.Text = LOCTEXT("ExportData_DoneWarn", "Export completed with warnings.\nPlease check the log.");
-			Info.Image = FCoreStyle::Get().GetBrush(TEXT("MessageLog.Warning"));
-		}
-		FSlateNotificationManager::Get().AddNotification(Info);
+		TArray<UNiagaraSimCache*> Assets = CBContext->LoadSelectedObjects<UNiagaraSimCache>();
+		FNiagaraEditorSimCacheUtils::ExportToDisk(Assets);
 	}
-	
+
 	static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit, []{ 
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateLambda([]()
 		{

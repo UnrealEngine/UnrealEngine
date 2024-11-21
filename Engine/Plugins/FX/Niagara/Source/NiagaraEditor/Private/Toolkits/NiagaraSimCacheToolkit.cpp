@@ -277,6 +277,17 @@ void FNiagaraSimCacheToolkit::ExtendToolbar()
 					LOCTEXT("CopyToCSVTooltip", "Copies the currently selected view to the clipboard in CSV format."),
 					FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy")
 				);
+
+				ToolbarBuilder.AddToolBarButton(
+					FUIAction(
+						FExecuteAction::CreateSP(SimCacheViewModelRef, &FNiagaraSimCacheViewModel::ExportToDisk),
+						FCanExecuteAction::CreateSP(SimCacheViewModelRef, &FNiagaraSimCacheViewModel::CanExportToDisk)
+					),
+					NAME_None,
+					LOCTEXT("ExportToJson", "Export To Disk"),
+					LOCTEXT("ExportToJsonTooltip", "Exports the raw data for each frame to disk. Note that data from data interfaces is only exported if they implement support for it."),
+					FSlateIcon()//-TODO:FAppStyle::GetAppStyleSetName(), "GenericCommands.Copy")
+				);
 			}
 			ToolbarBuilder.EndSection();
 		}
