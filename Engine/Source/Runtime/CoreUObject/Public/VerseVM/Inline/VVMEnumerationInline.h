@@ -14,9 +14,9 @@ inline VEnumerator& VEnumeration::GetEnumeratorChecked(int32 IntValue) const
 	return *Enumerators[IntValue].Get();
 }
 
-inline VEnumeration& VEnumeration::New(FAllocationContext Context, VPackage* Package, VArray* RelativePath, VArray* EnumName, VArray* AttributeIndices, VArray* Attributes, UEnum* ImportEnum, bool bNative, const TArray<VEnumerator*>& Enumerators)
+inline VEnumeration& VEnumeration::New(FAllocationContext Context, VPackage* Scope, VArray* AttributeIndices, VArray* Attributes, UEnum* ImportEnum, VArray* Name, VArray* UEMangledName, bool bNative, const TArray<VEnumerator*>& Enumerators)
 {
-	return *new (Context.AllocateFastCell(sizeof(VEnumeration) + Enumerators.Num() * sizeof(TWriteBarrier<VEnumerator>))) VEnumeration(Context, Package, RelativePath, EnumName, AttributeIndices, Attributes, ImportEnum, bNative, Enumerators);
+	return *new (Context.AllocateFastCell(sizeof(VEnumeration) + Enumerators.Num() * sizeof(TWriteBarrier<VEnumerator>))) VEnumeration(Context, Scope, AttributeIndices, Attributes, ImportEnum, Name, UEMangledName, bNative, Enumerators);
 }
 
 } // namespace Verse

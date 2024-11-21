@@ -23,7 +23,7 @@ void VProgram::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(Intrinsics, TEXT("Intrinsics"));
 }
 
-void VProgram::Reset(FAllocationContext Context)
+void VProgram::ResetPackages(FAllocationContext Context)
 {
 	PackageMap.Reset(Context);
 	TupleTypeMap.Reset(Context);

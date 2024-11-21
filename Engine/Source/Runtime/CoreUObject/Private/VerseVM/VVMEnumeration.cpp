@@ -3,11 +3,9 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMEnumeration.h"
 #include "Async/ExternalMutex.h"
-#include "UObject/CoreRedirects.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/VVMEngineEnvironment.h"
 #include "VerseVM/VVMEnumerator.h"
-#include "VerseVM/VVMPackage.h"
 #include "VerseVM/VVMVerse.h"
 #include "VerseVM/VVMVerseEnum.h"
 
@@ -41,8 +39,13 @@ void VEnumeration::VisitReferencesImpl(TVisitor& Visitor)
 	}
 }
 
-VEnumeration::VEnumeration(FAllocationContext Context, VPackage* InPackage, VArray* InRelativePath, VArray* InEnumName, VArray* InAttributeIndices, VArray* InAttributes, UEnum* InImportEnum, bool bInNative, const TArray<VEnumerator*>& InEnumerators)
-	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), InPackage, InRelativePath, InEnumName, InAttributeIndices, InAttributes, InImportEnum, bInNative)
+void VEnumeration::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
+{
+	Builder << GetName();
+}
+
+VEnumeration::VEnumeration(FAllocationContext Context, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UEnum* InImportEnum, VArray* InName, VArray* InUEMangledName, bool bInNative, const TArray<VEnumerator*>& InEnumerators)
+	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), InScope, InAttributeIndices, InAttributes, InImportEnum, InName, InUEMangledName, bInNative)
 	, NumEnumerators(InEnumerators.Num())
 {
 	for (VEnumerator* Enumerator : InEnumerators)
@@ -62,19 +65,11 @@ UEnum* VEnumeration::CreateUEType(FAllocationContext Context)
 	check(Environment);
 
 	// Create package for the enumeration
-	UPackage* UePackage = Package->GetOrCreateUPackage(Context);
-
-	AddRedirect(ECoreRedirectFlags::Type_Enum);
-
-	TUtf8StringBuilder<Names::DefaultNameLength> UeName;
-	AppendMangledName(UeName);
-
-	TUtf8StringBuilder<Names::DefaultNameLength> QualifiedName;
-	AppendQualifiedName(QualifiedName);
+	FPackageInfo PackageInfo = GetOrCreateUPackage(Context);
 
 	// Create the UE enum
-	UVerseEnum* UeEnum = NewObject<UVerseEnum>(UePackage, FName(UeName), RF_Public /* | RF_Transient*/);
-	AssociatedUEType.Set(Context, UeEnum);
+	UVerseEnum* UeEnum = NewObject<UVerseEnum>(PackageInfo.Package, PackageInfo.TypeFName, RF_Public /* | RF_Transient*/);
+	SetUEType(Context, UeEnum);
 	UeEnum->Enumeration.Set(Context, this);
 	if (IsNativeBound())
 	{
@@ -88,8 +83,8 @@ UEnum* VEnumeration::CreateUEType(FAllocationContext Context)
 	// Initialize the UVerseEnum
 	TArray<TPair<FName, int64>> NameValuePairs;
 	// TODO: Initialize the enumerator array - currently not used
-	UeEnum->Initialize(FUtf8String(QualifiedName), MoveTemp(NameValuePairs), UEnum::ECppForm::EnumClass);
-	UeEnum->CppType = FString(UeName);
+	UeEnum->Initialize(FUtf8String(GetName()), MoveTemp(NameValuePairs), UEnum::ECppForm::EnumClass);
+	UeEnum->CppType = FString(PackageInfo.TypeName);
 
 	return UeEnum;
 }

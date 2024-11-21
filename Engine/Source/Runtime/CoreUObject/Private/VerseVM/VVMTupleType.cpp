@@ -62,7 +62,9 @@ UVerseStruct* VTupleType::CreateUStruct(FAllocationContext Context, VPackage* Sc
 	check(Environment);
 
 	// Create package for the struct
-	UPackage* Package = Scope->GetOrCreateUPackage(Context);
+	EVersePackageType PackageType;
+	FString PackageName = Verse::FPackageName::GetUClassPackagePath(*Scope->GetName().AsString(), *FString(GetUEMangledName().AsStringView()), &PackageType);
+	UPackage* Package = Scope->GetOrCreateUPackage(Context, *PackageName);
 
 	// Create the UE struct
 	UVerseStruct* UeStruct = NewObject<UVerseStruct>(Package, FName(GetUEMangledName().AsStringView()), RF_Public /* | RF_Transient*/);

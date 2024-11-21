@@ -21,7 +21,7 @@ void VValueObject::VisitReferencesImpl(TVisitor& Visitor)
 	const VEmergentType* EmergentType = GetEmergentType();
 	if constexpr (TVisitor::bIsAbstractVisitor)
 	{
-		Visitor.VisitObject(TEXT(""), EmergentType->Type->StaticCast<VClass>().GetBaseName().AsStringView(), [this, &Visitor, EmergentType] {
+		Visitor.VisitObject(TEXT(""), EmergentType->Type->StaticCast<VClass>().GetName(), [this, &Visitor, EmergentType] {
 			const VCppClassInfo* CppClassInfo = EmergentType->CppClassInfo;
 			for (VShape::FieldsMap::TConstIterator I = EmergentType->Shape->Fields; I; ++I)
 			{
@@ -31,6 +31,13 @@ void VValueObject::VisitReferencesImpl(TVisitor& Visitor)
 					case EFieldType::Offset:
 					{
 						VRestValue& Value = GetFieldData(*CppClassInfo)[I->Value.Index];
+						::Verse::Visit(Visitor, Value, *Key);
+						break;
+					}
+					case EFieldType::FProperty:
+					{
+						check(I->Value.UProperty->IsA<FVRestValueProperty>());
+						VRestValue& Value = *I->Value.UProperty->ContainerPtrToValuePtr<VRestValue>(GetData(*CppClassInfo));
 						::Verse::Visit(Visitor, Value, *Key);
 						break;
 					}
