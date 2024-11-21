@@ -527,11 +527,6 @@ namespace UnrealBuildTool
 
 		protected virtual void GetCompileArguments_IncludePaths(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
 		{
-            if (CompileEnvironment.RootPaths.bUseVfs)
-            {
-                Arguments.Add($"-resource-dir=\"{NormalizeCommandLinePath(GetResourceDir(CompileEnvironment), CompileEnvironment.RootPaths)}\"");
-            }
-
             Arguments.AddRange(CompileEnvironment.UserIncludePaths.Select(IncludePath => GetUserIncludePathArgument(IncludePath, CompileEnvironment)));
 			Arguments.AddRange(CompileEnvironment.SystemIncludePaths.Select(IncludePath => GetSystemIncludePathArgument(IncludePath, CompileEnvironment)));
 
