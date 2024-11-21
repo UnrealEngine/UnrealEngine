@@ -38,11 +38,18 @@ namespace UE::AvaEditor::Private
 		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
 		check(AssetEditorSubsystem);
 
+		constexpr bool bFocusIfOpen = false;
+		IAssetEditorInstance* AssetEditor = AssetEditorSubsystem->FindEditorForAsset(InSequence, bFocusIfOpen);
+
+		// Return early if it's already opened
+		if (AssetEditor)
+		{
+			return static_cast<ILevelSequenceEditorToolkit*>(AssetEditor);
+		}
+
 		AssetEditorSubsystem->OpenEditorForAsset(InSequence);
 
-		constexpr bool bFocusIfOpen = false;
-		IAssetEditorInstance* const AssetEditor = AssetEditorSubsystem->FindEditorForAsset(InSequence, bFocusIfOpen);
-
+		AssetEditor = AssetEditorSubsystem->FindEditorForAsset(InSequence, bFocusIfOpen);
 		if (ensureAlwaysMsgf(AssetEditor, TEXT("Unable to find Editor for Sequence: %s"), *InSequence->GetName()))
 		{
 			return static_cast<ILevelSequenceEditorToolkit*>(AssetEditor);
