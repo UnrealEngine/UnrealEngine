@@ -152,7 +152,7 @@ struct FGCDirectReference
 };
 
 /** True if Garbage Collection is running. Use IsGarbageCollecting() functio n instead of using this variable directly */
-extern COREUOBJECT_API bool GIsGarbageCollecting;
+extern COREUOBJECT_API TSAN_ATOMIC(bool) GIsGarbageCollecting;
 
 /**
  * Gets the last time that the GC was run.
