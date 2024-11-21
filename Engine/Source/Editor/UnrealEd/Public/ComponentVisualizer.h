@@ -172,6 +172,11 @@ public:
 	virtual void DrawVisualizationHUD(const UActorComponent* Component, const FViewport* Viewport, const FSceneView* View, FCanvas* Canvas) {}
 	/** */
 	virtual bool VisProxyHandleClick(FEditorViewportClient* InViewportClient, HComponentVisProxy* VisProxy, const FViewportClick& Click) { return false; }
+	/** 
+	 * Determines whether, if the visualizer returns true from VisProxyHandleClick, the hitproxy element should
+	 *  be automatically selected. By default, uses the value of Editor.ComponentVisualizer.AutoSelectComponent.
+	 */
+	UNREALED_API virtual bool ShouldAutoSelectElementOnHandleClick() const;
 	/** */
 	virtual void EndEditing() {}
 	/** */

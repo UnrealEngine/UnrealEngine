@@ -16,6 +16,17 @@
 
 IMPLEMENT_HIT_PROXY(HComponentVisProxy, HHitProxy);
 
+namespace ComponentVisualizers
+{
+	static bool GAutoSelectComponentWithPointSelection = true;
+	static FAutoConsoleVariableRef CVarAutoSelectComponentWithPointSelection(
+		TEXT("Editor.ComponentVisualizer.AutoSelectComponent"),
+		GAutoSelectComponentWithPointSelection,
+		TEXT("Automatically adds the visualized component to the selection set if "
+			"available when visualization handles a click (e.g. select spline component when a point is selected on the spline).")
+	);
+
+}; // namespace ComponentVisualizers
 
 static FPropertyNameAndIndex GetActorPropertyNameAndIndexForComponent(const AActor* Actor, const UActorComponent* Component)
 {
@@ -199,6 +210,11 @@ bool FComponentPropertyPath::IsValid() const
 	return true;
 }
 
+
+bool FComponentVisualizer::ShouldAutoSelectElementOnHandleClick() const
+{
+	return ComponentVisualizers::GAutoSelectComponentWithPointSelection;
+}
 
 FPropertyNameAndIndex FComponentVisualizer::GetComponentPropertyName(const UActorComponent* Component)
 {

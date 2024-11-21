@@ -11,17 +11,6 @@
 #include "EditorModeManager.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 
-namespace ComponentVisualizers
-{
-	static bool GAutoSelectComponentWithPointSelection = true;
-	static FAutoConsoleVariableRef CVarAutoSelectComponentWithPointSelection(
-		TEXT("Editor.ComponentVisualizer.AutoSelectComponent"),
-		GAutoSelectComponentWithPointSelection,
-		TEXT("Automatically adds the spline component to the selection set if avaialable when a point is selected on the spline")
-	);
-
-}; // namespace ComponentVisualizers
-
 
 FComponentVisualizerManager::FComponentVisualizerManager()
 	: EditedVisualizerViewportClient(nullptr)
@@ -83,8 +72,12 @@ bool FComponentVisualizerManager::HandleProxyForComponentVis(FEditorViewportClie
 				bool bIsActive = Visualizer->VisProxyHandleClick(InViewportClient, VisProxy, Click);
 				if (bIsActive)
 				{
-					// Set the selection set to the spline component, so clicking the component doesn't reselect and clear the current editing state.
-					if (ComponentVisualizers::GAutoSelectComponentWithPointSelection && ElementSelectionSet)
+					// For spline components in particular, it is nice to select the component itself when manipulating the spline. Otherwise,
+					//  if we have the actor selected but not the component, move a component point, and then select the component in the 
+					//  component outliner, we lose the point selection state, which feels unexpected.
+					bool bShouldSelectElement = Visualizer->ShouldAutoSelectElementOnHandleClick();
+
+					if (bShouldSelectElement && ElementSelectionSet)
 					{
 						if (!ElementSelectionSet->IsElementSelected(SelectedComponentHandle, FTypedElementIsSelectedOptions()))
 						{
@@ -94,7 +87,7 @@ bool FComponentVisualizerManager::HandleProxyForComponentVis(FEditorViewportClie
 
 					SetActiveComponentVis(InViewportClient, Visualizer);
 
-					if (ComponentVisualizers::GAutoSelectComponentWithPointSelection && ElementSelectionSet)
+					if (bShouldSelectElement && ElementSelectionSet)
 					{
 						ElementSelectionSet->NotifyPendingChanges();
 					}
