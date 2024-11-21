@@ -15,7 +15,7 @@ namespace PCGGeneratedResourcesLogging
 {
 	void LogAddToManagedResources(const UPCGComponent* InComponent, UPCGManagedResource* InResource);
 	
-	void LogCleanupInternal(const UPCGComponent* InComponent, bool bRemoveComponents);
+	void LogCleanupLocal(const UPCGComponent* InComponent, bool bRemoveComponents);
 	
 	void LogCleanupLocalImmediate(const UPCGComponent* InComponent, bool bHardRelease, const TArray<UPCGManagedResource*>& GeneratedResources);
 	void LogCleanupLocalImmediateResource(const UPCGComponent* InComponent, UPCGManagedResource* InResource);

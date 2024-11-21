@@ -632,7 +632,7 @@ FPCGTaskId UPCGSubsystem::ScheduleComponent(UPCGComponent* PCGComponent, EPCGHiG
 			if (!GridSizes.Contains(LocalComponent->GetGenerationGridSize()))
 			{
 				// Local component with invalid grid size. Grid sizes may have changed in graph.
-				return LocalComponent->CleanupInternal(/*bRemoveComponents=*/true, Dependencies);
+				return LocalComponent->CleanupLocal(/*bRemoveComponents=*/true, Dependencies);
 			}
 			else if (Grid != EPCGHiGenGrid::Uninitialized && !(Grid & LocalComponent->GetGenerationGrid()))
 			{
@@ -650,14 +650,25 @@ FPCGTaskId UPCGSubsystem::ScheduleComponent(UPCGComponent* PCGComponent, EPCGHiG
 			// Ensure that the PCG actor match our original
 			LocalComponent->SetPropertiesFromOriginal(OriginalComponent);
 
+			FPCGTaskId LocalCleanupTaskId = InvalidPCGTaskId;
 			if (LocalComponent->bGenerated && !OriginalComponent->bGenerated)
 			{
 				// Detected a mismatch between the original component and the local component.
 				// Request a cleanup first
-				LocalComponent->CleanupLocalImmediate(true);
+				LocalCleanupTaskId = LocalComponent->CleanupLocal(/*bRemoveComponents=*/true, Dependencies);
 			}
 
-			return LocalComponent->GenerateInternal(bForce, LocalComponent->GetGenerationGrid(), EPCGComponentGenerationTrigger::GenerateOnDemand, Dependencies);
+			TArray<FPCGTaskId> AdditionalDependencies;
+			const TArray<FPCGTaskId>* AllDependencies = &Dependencies;
+			if (LocalCleanupTaskId != InvalidPCGTaskId)
+			{
+				AdditionalDependencies.Reserve(Dependencies.Num() + 1);
+				AdditionalDependencies.Append(Dependencies);
+				AdditionalDependencies.Add(LocalCleanupTaskId);
+				AllDependencies = &AdditionalDependencies;
+			}
+
+			return LocalComponent->GenerateInternal(bForce, LocalComponent->GetGenerationGrid(), EPCGComponentGenerationTrigger::GenerateOnDemand, *AllDependencies);
 		};
 
 		ExecutionDependencyTasks.Append(ActorAndComponentMapping.DispatchToRegisteredLocalComponents(PCGComponent, LocalGenerateTask));
@@ -731,7 +742,7 @@ FPCGTaskId UPCGSubsystem::ScheduleCleanup(UPCGComponent* PCGComponent, bool bRem
 			}
 
 			// Always executes regardless of local component grid size - clean up as much as possible.
-			return LocalComponent->CleanupInternal(bRemoveComponents, Dependencies);
+			return LocalComponent->CleanupLocal(bRemoveComponents, Dependencies);
 		};
 
 		AllTasks.Append(ActorAndComponentMapping.DispatchToRegisteredLocalComponents(PCGComponent, LocalCleanupTask));
@@ -1303,6 +1314,11 @@ APCGPartitionActor* UPCGSubsystem::FindOrCreatePCGPartitionActor(const FPCGGridD
 	return NewActor;
 }
 
+TSet<TObjectPtr<APCGPartitionActor>> UPCGSubsystem::GetPCGComponentPartitionActorMappings(UPCGComponent* InComponent) const
+{
+	return ActorAndComponentMapping.GetPCGComponentPartitionActorMappings(InComponent);
+}
+
 bool UPCGSubsystem::IsGraphCacheDebuggingEnabled() const
 {
 	return GraphExecutor && GraphExecutor->IsGraphCacheDebuggingEnabled();
@@ -1862,11 +1878,6 @@ void UPCGSubsystem::CreatePartitionActorsWithinBounds(UPCGComponent* InComponent
 void UPCGSubsystem::UpdateMappingPCGComponentPartitionActor(UPCGComponent* InComponent) 
 { 
 	ActorAndComponentMapping.UpdateMappingPCGComponentPartitionActor(InComponent); 
-}
-
-TSet<TObjectPtr<APCGPartitionActor>> UPCGSubsystem::GetPCGComponentPartitionActorMappings(UPCGComponent* InComponent) const 
-{ 
-	return ActorAndComponentMapping.GetPCGComponentPartitionActorMappings(InComponent); 
 }
 
 void UPCGSubsystem::OnPCGGraphCancelled(UPCGComponent* InComponent)

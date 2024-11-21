@@ -79,7 +79,7 @@ public:
 	void UnregisterPCGComponent(UPCGComponent* InComponent, bool bForce = false);
 
 	/** Register a new Partition actor, will be added to a map and will query all intersecting volume to bind to them if asked. Thread safe */
-	void RegisterPartitionActor(APCGPartitionActor* InActor, bool bDoComponentMapping = true);
+	void RegisterPartitionActor(APCGPartitionActor* InActor);
 
 	/** Unregister a Partition actor, will be removed from the map and remove itself to all intersecting volumes. Thread safe */
 	void UnregisterPartitionActor(APCGPartitionActor* InActor);
@@ -149,7 +149,7 @@ private:
 	void ForAllIntersectingPartitionActors(const FBox& InBounds, TFunctionRef<void(APCGPartitionActor*)> InFunc) const;
 
 	/** Update the current mapping between a PCG component and its PCG Partition actors */
-	void UpdateMappingPCGComponentPartitionActor(UPCGComponent* InComponent);
+	void UpdateMappingPCGComponentPartitionActor(UPCGComponent* InComponent, bool bInChangeGraphInstances = true);
 
 	/** Returns the current mapping between a PCG component and its PCG Partition actors */
 	TSet<TObjectPtr<APCGPartitionActor>> GetPCGComponentPartitionActorMappings(UPCGComponent* InComponent) const;

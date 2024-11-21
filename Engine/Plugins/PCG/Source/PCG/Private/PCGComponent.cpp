@@ -383,9 +383,12 @@ bool UPCGComponent::ShouldGenerate(bool bForce, EPCGComponentGenerationTrigger R
 
 	// A request is invalid only if it was requested "GenerateOnLoad", but it is "GenerateOnDemand"
 	// Meaning that all "GenerateOnDemand" requests are always valid, and "GenerateOnLoad" request is only valid if we want a "GenerateOnLoad" trigger.
-	bool bValidRequest = !(RequestedGenerationTrigger == EPCGComponentGenerationTrigger::GenerateOnLoad && GenerationTrigger == EPCGComponentGenerationTrigger::GenerateOnDemand);
+	const bool bValidRequest = !(RequestedGenerationTrigger == EPCGComponentGenerationTrigger::GenerateOnLoad && GenerationTrigger == EPCGComponentGenerationTrigger::GenerateOnDemand);
+	
+	// Consider the component Generated only if it is not currently cleaning up
+	const bool bConsiderGenerated = bGenerated && !IsCleaningUp();
 
-	return ((!bGenerated && bValidRequest) ||
+	return ((!bConsiderGenerated && bValidRequest) ||
 #if WITH_EDITOR
 			bDirtyGenerated || 
 #endif
@@ -551,25 +554,17 @@ FPCGTaskId UPCGComponent::CreateGenerateTask(bool bForce, const TArray<FPCGTaskI
 	TArray<FPCGTaskId> AdditionalDependencies;
 	const TArray<FPCGTaskId>* AllDependencies = &Dependencies;
 
-#if WITH_EDITOR
-	// If PCG is currently paused, we don't want to do immediate cleanup here otherwise it looks wrong and can't be cancelled.
-	// In this case, we'll "pre-queue" a cleanup before so it behaves as-if we had done this exactly.
-	if (bGenerated && PCGSystemSwitches::CVarPausePCGExecution.GetValueOnAnyThread())
+	if (bGenerated)
 	{
-		CleanupInternal(/*bRemoveComponents=*/false, Dependencies);
+		CleanupLocal(/*bRemoveComponents=*/false, Dependencies);
 	}
-#endif
 
 	if (IsCleaningUp())
 	{
-		AdditionalDependencies = Dependencies;
+		AdditionalDependencies.Reserve(Dependencies.Num() + 1);
+		AdditionalDependencies.Append(Dependencies);
 		AdditionalDependencies.Add(CurrentCleanupTask);
 		AllDependencies = &AdditionalDependencies;
-	}
-	else if (bGenerated)
-	{
-		// Immediate pass to mark all resources unused (and remove the ones that cannot be re-used)
-		CleanupLocalImmediate(/*bRemoveComponents=*/false);
 	}
 
 	const FBox NewBounds = GetGridBounds();
@@ -884,16 +879,6 @@ void UPCGComponent::OnProcessGraphAborted(bool bQuiet, bool bCleanupUnusedResour
 
 void UPCGComponent::Cleanup()
 {
-	if (!GetSubsystem() || IsCleaningUp())
-	{
-		return;
-	}
-
-	if (!bGenerated && !IsGenerating() && GeneratedResources.IsEmpty())
-	{
-		return;
-	}
-
 	if (IsManagedByRuntimeGenSystem())
 	{
 		UE_LOG(LogPCG, Warning, TEXT("Cleanup request denied as this component is managed by the runtime generation scheduler."));
@@ -907,7 +892,7 @@ void UPCGComponent::Cleanup()
 	CleanupLocal(/*bRemoveComponents=*/true);
 }
 
-void UPCGComponent::Cleanup_Implementation(bool bRemoveComponents, bool bSave)
+void UPCGComponent::Cleanup_Implementation(bool bRemoveComponents)
 {
 	CleanupLocal(bRemoveComponents);
 }
@@ -1015,34 +1000,30 @@ void UPCGComponent::CleanupLocalDeleteAllGeneratedObjects(const TArray<FPCGTaskI
 		Subsystem->ForAllRegisteredLocalComponents(this, SchedulePurge);
 	}
 
-	CleanupLocal(/*bRemoveComponents=*/true, /*bSave=*/true, TaskIds);
+	CleanupLocal(/*bRemoveComponents=*/true, TaskIds);
 }
 
-void UPCGComponent::CleanupLocal(bool bRemoveComponents, bool bSave)
+void UPCGComponent::CleanupLocal(bool bRemoveComponents)
 {
-	CleanupLocal(bRemoveComponents, bSave, {});
+	CleanupLocal(bRemoveComponents, TArray<FPCGTaskId>());
 }
 
-void UPCGComponent::CleanupLocal(bool bRemoveComponents, bool bSave, const TArray<FPCGTaskId>& Dependencies)
-{
-	CleanupInternal(bRemoveComponents, Dependencies);
-}
-
-FPCGTaskId UPCGComponent::CleanupInternal(bool bRemoveComponents, const TArray<FPCGTaskId>& Dependencies)
+FPCGTaskId UPCGComponent::CleanupLocal(bool bRemoveComponents, const TArray<FPCGTaskId>& Dependencies)
 {
 	if (!GetSubsystem() || IsCleaningUp())
 	{
 		return InvalidPCGTaskId;
 	}
 
-	if (!bGenerated && !IsGenerating() && GeneratedResources.IsEmpty())
+	const bool bNeedsLocalCleanup = bGenerated || IsGenerating() || !GeneratedResources.IsEmpty();
+	if (!bNeedsLocalCleanup && GetSubsystem()->GetPCGComponentPartitionActorMappings(this).IsEmpty())
 	{
 		return InvalidPCGTaskId;
 	}
 
-	PCGGeneratedResourcesLogging::LogCleanupInternal(this, bRemoveComponents);
+	PCGGeneratedResourcesLogging::LogCleanupLocal(this, bRemoveComponents);
 
-	Modify(!IsInPreviewMode());
+	Modify(!IsInPreviewMode() && bNeedsLocalCleanup);
 
 #if WITH_EDITOR
 	ExtraCapture.ResetCapturedMessages();
@@ -1407,7 +1388,8 @@ FPCGTaskId UPCGComponent::CreateCleanupTask(bool bRemoveComponents, const TArray
 
 	if (IsGenerating())
 	{
-		AdditionalDependencies = Dependencies;
+		AdditionalDependencies.Reserve(Dependencies.Num() + 1);
+		AdditionalDependencies.Append(Dependencies);
 		AdditionalDependencies.Add(CurrentGenerationTask);
 		AllDependencies = &AdditionalDependencies;
 	}

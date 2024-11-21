@@ -395,6 +395,11 @@ bool FPCGActorAndComponentMapping::RegisterOrUpdatePartitionedPCGComponent(UPCGC
 			// If we do not want a mapping, delete the existing one
 			DeleteMappingPCGComponentPartitionActor(InComponent);
 		}
+		else
+		{
+			// Here bDoActorMapping is false so we just want to update the ComponentToPartitionActorsMap without adding/removing graph instances
+			UpdateMappingPCGComponentPartitionActor(InComponent, /*bChangeGraphInstances=*/false);
+		}
 	}
 
 	return bComponentHasChanged;
@@ -592,7 +597,7 @@ TArray<UPCGComponent*> FPCGActorAndComponentMapping::GetAllIntersectingComponent
 	return Result;
 }
 
-void FPCGActorAndComponentMapping::RegisterPartitionActor(APCGPartitionActor* InActor, bool bDoComponentMapping)
+void FPCGActorAndComponentMapping::RegisterPartitionActor(APCGPartitionActor* InActor)
 {
 	check(InActor);
 		
@@ -651,15 +656,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if (!PartitionActorDescriptor.IsRuntime())
 	{
 		FWriteScopeLock WriteLock(ComponentToPartitionActorsMapLock);
-		ForAllIntersectingPartitionedComponents(FBoxCenterAndExtent(InActor->GetFixedBounds()), [this, InActor, bDoComponentMapping, WorldActor, PartitionActorDescriptor](UPCGComponent* Component)
+		ForAllIntersectingPartitionedComponents(FBoxCenterAndExtent(InActor->GetFixedBounds()), [this, InActor, WorldActor, PartitionActorDescriptor](UPCGComponent* Component)
 		{
-			// For each component, do the mapping if we ask it explicitly, or if the component is generated
-			if (Component && (bDoComponentMapping || Component->bGenerated))
+			// For each component, do the mapping if the component is generated or if the Partition Actor already has a local component
+			// Partition Actors could have a local component while the original doesn't have a mapping if for instance a cleanup/save on the original component happened
+			// while not saving the Partition Actors
+			if (Component)
 			{
 				FPCGGridDescriptor ComponentGridDescriptor = Component->GetGridDescriptor(InActor->GetPCGGridSize());
 				if (ComponentGridDescriptor == PartitionActorDescriptor)
 				{
-					if (TSet<TObjectPtr<APCGPartitionActor>>* PartitionActorsPtr = ComponentToPartitionActorsMap.Find(Component))
+					if (Component->bGenerated || (InActor->GetLocalComponent(Component) != nullptr))
 					{
 						bool bHasUnbounded = false;
 						PCGHiGenGrid::FSizeArray GridSizes;
@@ -669,8 +676,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						{
 							// In editor we might load/create partition actors while the component is registering. Because of that,
 							// the mapping might not already exists, even if the component is marked generated.
-							InActor->AddGraphInstance(Component);
-							PartitionActorsPtr->Add(InActor);
+							if (!UE::GetIsEditorLoadingPackage())
+							{
+								InActor->AddGraphInstance(Component);
+							}
+							
+							// Either we already had a local component or one was just added
+							if (InActor->GetLocalComponent(Component))
+							{
+								// Add mapping
+								ComponentToPartitionActorsMap.FindOrAdd(Component).Add(InActor);
+							}
 						}
 					}
 				}
@@ -776,7 +792,7 @@ void FPCGActorAndComponentMapping::ForAllIntersectingPartitionActors(const FBox&
 	}
 }
 
-void FPCGActorAndComponentMapping::UpdateMappingPCGComponentPartitionActor(UPCGComponent* InComponent)
+void FPCGActorAndComponentMapping::UpdateMappingPCGComponentPartitionActor(UPCGComponent* InComponent, bool bInChangeGraphInstances)
 {
 	if (!PCGSubsystem->IsInitialized())
 	{
@@ -784,6 +800,9 @@ void FPCGActorAndComponentMapping::UpdateMappingPCGComponentPartitionActor(UPCGC
 	}
 
 	check(InComponent);
+
+	// Do not modify Partition Actors when loading
+	const bool bChangeGraphInstances = bInChangeGraphInstances && !UE::GetIsEditorLoadingPackage();
 
 	if (!InComponent->GetGraph())
 	{
@@ -810,23 +829,16 @@ void FPCGActorAndComponentMapping::UpdateMappingPCGComponentPartitionActor(UPCGC
 			return InComponent->GetGridDescriptor(GridSize);
 		});
 
-		auto UpdateMapping = [this, InComponent, &Bounds, WorldActor, &GridDescriptors]()
+		auto UpdateMapping = [this, InComponent, &Bounds, WorldActor, &GridDescriptors, bChangeGraphInstances]()
 		{
 			TSet<TObjectPtr<APCGPartitionActor>> RemovedActors;
 
 			{
 				FWriteScopeLock WriteLock(ComponentToPartitionActorsMapLock);
-				TSet<TObjectPtr<APCGPartitionActor>>* PartitionActorsPtr = ComponentToPartitionActorsMap.Find(InComponent);
-
-				if (!PartitionActorsPtr)
-				{
-					// Does not yet exists, add it
-					PartitionActorsPtr = &ComponentToPartitionActorsMap.Emplace(InComponent);
-					check(PartitionActorsPtr);
-				}
+				TSet<TObjectPtr<APCGPartitionActor>>& PartitionActors = ComponentToPartitionActorsMap.FindOrAdd(InComponent);
 
 				TSet<TObjectPtr<APCGPartitionActor>> NewMapping;
-				ForAllIntersectingPartitionActors(Bounds, [&NewMapping, InComponent, WorldActor, &GridDescriptors](APCGPartitionActor* Actor)
+				ForAllIntersectingPartitionActors(Bounds, [&NewMapping, InComponent, WorldActor, &GridDescriptors, bChangeGraphInstances](APCGPartitionActor* Actor)
 				{
 					if (!Actor)
 					{
@@ -836,23 +848,37 @@ void FPCGActorAndComponentMapping::UpdateMappingPCGComponentPartitionActor(UPCGC
 					// Only add a graph instance to partition actors with compatible Grid Descriptors
 					if (GridDescriptors.Contains(Actor->GetGridDescriptor()))
 					{
-						Actor->AddGraphInstance(InComponent);
-						NewMapping.Add(Actor);
+						if (bChangeGraphInstances)
+						{
+							Actor->AddGraphInstance(InComponent);
+						}
+
+						// Either we already had a local component or one was just added
+						if (Actor->GetLocalComponent(InComponent))
+						{
+							NewMapping.Add(Actor);
+						}
 					}
 				});
 
 				// Find the ones that were removed
-				RemovedActors = PartitionActorsPtr->Difference(NewMapping);
+				RemovedActors = PartitionActors.Difference(NewMapping);
 
-				*PartitionActorsPtr = MoveTemp(NewMapping);
+				PartitionActors = MoveTemp(NewMapping);
 			}
 
-			// No need to be locked to do this.
-			for (APCGPartitionActor* RemovedActor : RemovedActors)
+			// Here we can only remove graph instances if bChangeGraphInstances, which means in some edge cases
+			// we might have Partition Actors that have a PCG Component which is no longer linked to the original component.
+			// Those need to be manually cleaned up
+			if (bChangeGraphInstances)
 			{
-				if (RemovedActor)
+				// No need to be locked to do this.
+				for (APCGPartitionActor* RemovedActor : RemovedActors)
 				{
-					RemovedActor->RemoveGraphInstance(InComponent);
+					if (RemovedActor)
+					{
+						RemovedActor->RemoveGraphInstance(InComponent);
+					}
 				}
 			}
 		};

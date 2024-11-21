@@ -56,16 +56,6 @@ void APCGPartitionActor::PostLoad()
 	}
 
 #if WITH_EDITOR
-	if (LocalToOriginalMap_DEPRECATED.Num() > 0)
-	{
-		for (const TPair<TObjectPtr<UPCGComponent>, TWeakObjectPtr<UPCGComponent>>& LocalToOriginalPair : LocalToOriginalMap_DEPRECATED)
-		{
-			LocalToOriginal.Emplace(LocalToOriginalPair.Key, LocalToOriginalPair.Value.Get());
-		}
-
-		LocalToOriginalMap_DEPRECATED.Reset();
-	}
-
 	if (GetGridSize() != PCGGridSize)
 	{
 		SetGridSize(PCGGridSize);
@@ -86,9 +76,6 @@ void APCGPartitionActor::PostLoad()
 	{
 		LocalToOriginal.Remove(nullptr);
 	}
-
-	// Make sure that we don't track objects that do not exist anymore
-	CleanupDeadGraphInstances(/*bRemoveNullOnly=*/true);
 
 	// Mark all our local components as local
 	for (UPCGComponent* LocalComponent : GetAllLocalPCGComponents())
@@ -202,7 +189,10 @@ void APCGPartitionActor::RebuildOriginalToLocal()
 	OriginalToLocal.Reserve(LocalToOriginal.Num());
 	for (const auto& It : LocalToOriginal)
 	{
-		OriginalToLocal.Add(It.Value.Get(), It.Key);
+		if (UPCGComponent* OriginalComponent = It.Value.Get())
+		{
+			OriginalToLocal.Add(OriginalComponent, It.Key);
+		}
 	}
 }
 
@@ -221,18 +211,20 @@ void APCGPartitionActor::BeginPlay()
 		// Pass through all the pcg components, to verify if we need to generate them.
 		for (auto& It : OriginalToLocal)
 		{
-			if (It.Key && It.Value)
+			UPCGComponent* OriginalComponent = It.Key.Get();
+			UPCGComponent* LocalComponent = It.Value;
+			if (OriginalComponent && LocalComponent)
 			{
 				// If we have an original component that is generated (or generating), this one is automatically generated => GenerateOnLoad.
 				// But if its runtime generated then it's handled by the runtime generation scheduler.
-				if ((It.Key->bGenerated || It.Key->IsGenerating()) && ensure(!It.Key->IsManagedByRuntimeGenSystem()))
+				if ((OriginalComponent->bGenerated || OriginalComponent->IsGenerating()) && ensure(!OriginalComponent->IsManagedByRuntimeGenSystem()))
 				{
-					It.Value->GenerationTrigger = EPCGComponentGenerationTrigger::GenerateOnLoad;
+					LocalComponent->GenerationTrigger = EPCGComponentGenerationTrigger::GenerateOnLoad;
 				}
 				// Otherwise, make them match
 				else
 				{
-					It.Value->GenerationTrigger = It.Key->GenerationTrigger;
+					LocalComponent->GenerationTrigger = OriginalComponent->GenerationTrigger;
 				}
 			}
 		}
@@ -246,10 +238,10 @@ void APCGPartitionActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	// It is possible for a PA to get called EndPlay before its original volume actor so make sure to cleanup properly here
 	if (IsRuntimeGenerated())
 	{
-		TMap<TObjectPtr<UPCGComponent>, TObjectPtr<UPCGComponent>> OriginalToLocalCopy(OriginalToLocal);
-		for (const TTuple<TObjectPtr<UPCGComponent>, TObjectPtr<UPCGComponent>>& OriginalToLocalItem : OriginalToLocalCopy)
+		TMap<TWeakObjectPtr<UPCGComponent>, TObjectPtr<UPCGComponent>> OriginalToLocalCopy(OriginalToLocal);
+		for (const TTuple<TWeakObjectPtr<UPCGComponent>, TObjectPtr<UPCGComponent>>& OriginalToLocalItem : OriginalToLocalCopy)
 		{
-			RemoveGraphInstance(OriginalToLocalItem.Key.Get());
+			RemoveGraphInstance(OriginalToLocalItem.Key.GetEvenIfUnreachable());
 		}
 	}
 
@@ -374,7 +366,7 @@ void APCGPartitionActor::RegisterPCG()
 	{
 		if (!bIsRegistered)
 		{
-			Subsystem->RegisterPartitionActor(this, /*bDoComponentMapping=*/false);
+			Subsystem->RegisterPartitionActor(this);
 			bIsRegistered = true;
 		}
 	}
@@ -413,7 +405,7 @@ UPCGComponent* APCGPartitionActor::GetLocalComponent(const UPCGComponent* Origin
 	{
 		return *LocalComponent;
 	}
-	else if (bRebuildMappingOnNullEntries && OriginalToLocal.Contains(nullptr))
+	else if (bRebuildMappingOnNullEntries && (OriginalToLocal.Contains(nullptr) || (OriginalToLocal.Num() != LocalToOriginal.Num())))
 	{
 		const_cast<APCGPartitionActor*>(this)->RebuildOriginalToLocal();
 		return GetLocalComponent(OriginalComponent, /*bRebuildMappingOnNullEntries=*/false);
@@ -428,10 +420,16 @@ UPCGComponent* APCGPartitionActor::GetOriginalComponent(const UPCGComponent* Loc
 	return OriginalComponent ? (*OriginalComponent).Get() : nullptr;
 }
 
+// deprecated
 void APCGPartitionActor::CleanupDeadGraphInstances(bool bRemoveNonNullOnly)
 {
+	CleanupDeadGraphInstancesInternal();
+}
+
+void APCGPartitionActor::CleanupDeadGraphInstancesInternal()
+{
 	// First find if we have any local dead instance (= nullptr) hooked to an original component.
-	TSet<TObjectPtr<UPCGComponent>> DeadOriginalInstances;
+	TSet<TWeakObjectPtr<UPCGComponent>> DeadOriginalInstances;
 	for (const auto& OriginalToLocalItem : OriginalToLocal)
 	{
 		if (!OriginalToLocalItem.Value)
@@ -444,7 +442,7 @@ void APCGPartitionActor::CleanupDeadGraphInstances(bool bRemoveNonNullOnly)
 	{
 		Modify();
 
-		for (const TObjectPtr<UPCGComponent>& DeadInstance : DeadOriginalInstances)
+		for (const TWeakObjectPtr<UPCGComponent>& DeadInstance : DeadOriginalInstances)
 		{
 			OriginalToLocal.Remove(DeadInstance);
 		}
@@ -456,8 +454,7 @@ void APCGPartitionActor::CleanupDeadGraphInstances(bool bRemoveNonNullOnly)
 	TSet<TObjectPtr<UPCGComponent>> DeadLocalInstances;
 	for (const auto& LocalToOriginalItem : LocalToOriginal)
 	{
-		if((bRemoveNonNullOnly && LocalToOriginalItem.Value.IsNull()) ||
-			(!bRemoveNonNullOnly && !LocalToOriginalItem.Value.IsValid()))
+		if(!LocalToOriginalItem.Value.IsValid())
 		{
 			DeadLocalInstances.Add(LocalToOriginalItem.Key);
 		}
@@ -570,7 +567,7 @@ bool APCGPartitionActor::RemoveGraphInstance(UPCGComponent* OriginalComponent)
 	{
 		// If we don't have a local component, perhaps the original component is already dead,
 		// so do some clean up
-		CleanupDeadGraphInstances();
+		CleanupDeadGraphInstancesInternal();
 		return false;
 	}
 
@@ -676,9 +673,12 @@ TSet<TObjectPtr<UPCGComponent>> APCGPartitionActor::GetAllLocalPCGComponents() c
 TSet<TObjectPtr<UPCGComponent>> APCGPartitionActor::GetAllOriginalPCGComponents() const
 {
 	TSet<TObjectPtr<UPCGComponent>> ResultComponents;
-	for(const TPair<TObjectPtr<UPCGComponent>, TObjectPtr<UPCGComponent>>& OriginalPair : OriginalToLocal)
+	for(const TPair<TWeakObjectPtr<UPCGComponent>, TObjectPtr<UPCGComponent>>& OriginalPair : OriginalToLocal)
 	{
-		ResultComponents.Add(OriginalPair.Key.Get());
+		if (UPCGComponent* OriginalComponent = OriginalPair.Key.Get())
+		{
+			ResultComponents.Add(OriginalComponent);
+		}
 	}
 
 	return ResultComponents;

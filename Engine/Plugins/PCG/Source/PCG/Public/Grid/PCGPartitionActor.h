@@ -85,6 +85,8 @@ public:
 	void AddGraphInstance(UPCGComponent* OriginalComponent);
 	void RemapGraphInstance(const UPCGComponent* OldOriginalComponent, UPCGComponent* NewOriginalComponent);
 	bool RemoveGraphInstance(UPCGComponent* OriginalComponent);
+
+	UE_DEPRECATED(5.6, "This function will be removed")
 	void CleanupDeadGraphInstances(bool bRemoveNonNullOnly = false);
 
 	// When a local component is destroyed. It calls this function. We make sure we don't keep mappings that are dead.
@@ -124,6 +126,8 @@ public:
 	FGuid PCGGuid;
 
 private:
+	void CleanupDeadGraphInstancesInternal();
+
 	UPCGSubsystem* GetSubsystem() const;
 
 	friend class FPCGActorAndComponentMapping;
@@ -139,7 +143,7 @@ private:
 	UPCGComponent* GetLocalComponent(const UPCGComponent* OriginalComponent, bool bRebuildMappingOnNullEntries) const;
 
 	// Note: this map is not a property and not serialized since we will rebuild it from the LocalToOriginal
-	mutable TMap<TObjectPtr<UPCGComponent>, TObjectPtr<UPCGComponent>> OriginalToLocal;
+	mutable TMap<TWeakObjectPtr<UPCGComponent>, TObjectPtr<UPCGComponent>> OriginalToLocal;
 
 	UPROPERTY(NonTransactional)
 	TMap<TObjectPtr<UPCGComponent>, TSoftObjectPtr<UPCGComponent>> LocalToOriginal;
@@ -147,11 +151,6 @@ private:
 	// PCG components that are cleared when in preview-on-load mode are kept aside and put back when serializing to prevent changes
 	UPROPERTY(Transient)
 	TMap<TObjectPtr<UPCGComponent>, TSoftObjectPtr<UPCGComponent>> LoadedPreviewComponents;
-
-#if WITH_EDITORONLY_DATA
-	UPROPERTY()
-	TMap<TObjectPtr<UPCGComponent>, TWeakObjectPtr<UPCGComponent>> LocalToOriginalMap_DEPRECATED;
-#endif
 
 	UPROPERTY(VisibleAnywhere, Category = WorldPartition)
 	uint32 PCGGridSize;

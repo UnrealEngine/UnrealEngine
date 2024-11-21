@@ -127,7 +127,7 @@ namespace PCGGeneratedResourcesLogging
 #endif
 	}
 
-	void LogCleanupInternal(const UPCGComponent* InComponent, bool bRemoveComponents)
+	void LogCleanupLocal(const UPCGComponent* InComponent, bool bRemoveComponents)
 	{
 #if WITH_EDITOR
 		if (!LogEnabled())
@@ -136,7 +136,7 @@ namespace PCGGeneratedResourcesLogging
 		}
 
 		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES]")); // Blank line
-		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGComponent::CleanupInternal, bRemoveComponents: %d"),
+		UE_LOG(LogPCG, Log, TEXT("[PCGMANAGEDRESOURCES] [%s/%s] UPCGComponent::CleanupLocal, bRemoveComponents: %d"),
 			(InComponent && InComponent->GetOwner()) ? *InComponent->GetOwner()->GetName() : TEXT("MISSINGCOMPONENT"),
 			(InComponent && InComponent->GetGraph()) ? *InComponent->GetGraph()->GetName() : TEXT("MISSINGGRAPH"),
 			bRemoveComponents);

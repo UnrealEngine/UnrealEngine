@@ -1601,7 +1601,7 @@ bool FPCGWorldPartitionBuilder::UpdatePartitionedActors(UWorld* InWorld, const T
 		if (PartitionActor->GetLevel() == InWorld->PersistentLevel)
 		{
 			// Here we cleanup dead graphs since we tried to load the Original components before, if they can't resolve it means they don't exist anymore.
-			PartitionActor->CleanupDeadGraphInstances();
+			PartitionActor->CleanupDeadGraphInstancesInternal();
 
 			// Remove Graph Instances from Partition Actors that are no longer part of the component mappings (bounds change)
 			for (const TKeyValuePair<UPCGComponent*, TSet<TObjectPtr<APCGPartitionActor>>>& Mapping : UpdatedMappings)
