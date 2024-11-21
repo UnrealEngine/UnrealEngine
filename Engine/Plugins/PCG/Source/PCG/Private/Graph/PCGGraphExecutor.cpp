@@ -76,7 +76,7 @@ namespace PCGGraphExecutor
 
 	TAutoConsoleVariable<bool> CVarPausePCGExecutionWhileTransactionActive(
 		TEXT("pcg.PauseExecutionWhileTransactionActive"),
-		false,
+		true,
 		TEXT("Pauses all execution of PCG while user transactions are active"));
 #endif
 
