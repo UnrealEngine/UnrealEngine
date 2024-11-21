@@ -242,7 +242,7 @@ bool FSourceControlFileStatusMonitor::Tick(float DeltaTime)
 	ensure(IsInGameThread()); // Concurrency issues if the callback in invoked from a background thread.
 
 	// Nothing to check or a request is already in-flight.
-	if (!ISourceControlModule::Get().IsEnabled() || MonitoredFiles.IsEmpty() || HasOngoingRequest())
+	if (!ISourceControlModule::Get().IsEnabled() || !ISourceControlModule::Get().GetProvider().IsAvailable() || MonitoredFiles.IsEmpty() || HasOngoingRequest())
 	{
 		return true;
 	}
