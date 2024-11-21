@@ -138,6 +138,9 @@ namespace RuntimeVirtualTexture
 			SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 			SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
 			SHADER_PARAMETER_STRUCT_INCLUDE(FInstanceCullingDrawParams, InstanceCullingDrawParams)
+			RDG_TEXTURE_ACCESS(PhysicalTexture0, ERHIAccess::SRVGraphics)
+			RDG_TEXTURE_ACCESS(PhysicalTexture1, ERHIAccess::SRVGraphics)
+			RDG_TEXTURE_ACCESS(PhysicalTexture2, ERHIAccess::SRVGraphics)
 			RENDER_TARGET_BINDING_SLOTS()
 		END_SHADER_PARAMETER_STRUCT()
 
@@ -1579,10 +1582,20 @@ namespace RuntimeVirtualTexture
 		// Draw Pass
 		if (GraphSetup.bRenderPass)
 		{
+			RDG_EVENT_SCOPE(GraphBuilder, "RenderPass");
+
 			ERenderTargetLoadAction LoadAction = bClearTextures ? ERenderTargetLoadAction::EClear : ERenderTargetLoadAction::ENoAction;
 			FShader_VirtualTextureMaterialDraw::FParameters* PassParameters = GraphBuilder.AllocParameters<FShader_VirtualTextureMaterialDraw::FParameters>();
 			PassParameters->View = View->ViewUniformBuffer;
 			PassParameters->Scene = SceneRenderer->GetSceneUniformBufferRef(GraphBuilder);
+			// When direct aliasing the output physical texture for compression, the texture gets managed by RDG.
+			// The texture needs to be transitioned to UAV during the compression pass.
+			// But we may also be accessing the physical texture in a material in this render pass (using the raw RHI SRV).
+			// So we need to declare the physical textures as SRV here to avoid RDG hoisting their UAV transition to before this pass.
+			const bool bFixEarlyUAVTransition = GraphSetup.bCompressPass && GraphSetup.bDirectAliasing;
+			PassParameters->PhysicalTexture0 = bFixEarlyUAVTransition ? GraphSetup.CompressTexture0 : nullptr;
+			PassParameters->PhysicalTexture1 = bFixEarlyUAVTransition ? GraphSetup.CompressTexture1 : nullptr;
+			PassParameters->PhysicalTexture2 = bFixEarlyUAVTransition ? GraphSetup.CompressTexture2 : nullptr;
 			PassParameters->RenderTargets[0] = GraphSetup.RenderTexture0 ? FRenderTargetBinding(GraphSetup.RenderTexture0, LoadAction) : FRenderTargetBinding();
 			PassParameters->RenderTargets[1] = GraphSetup.RenderTexture1 ? FRenderTargetBinding(GraphSetup.RenderTexture1, LoadAction) : FRenderTargetBinding();
 			PassParameters->RenderTargets[2] = GraphSetup.RenderTexture2 ? FRenderTargetBinding(GraphSetup.RenderTexture2, LoadAction) : FRenderTargetBinding();
