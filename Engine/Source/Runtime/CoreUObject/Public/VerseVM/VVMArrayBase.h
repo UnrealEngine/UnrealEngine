@@ -146,7 +146,7 @@ struct VBuffer : TAux<void>
 		checkSlow(GetArrayType() == EArrayType::VValue);
 		if constexpr (bTransactional)
 		{
-			GetData<TWriteBarrier<VValue>>()[Index].SetTransactionally(Context, *this, Value);
+			GetData<TWriteBarrier<VValue>>()[Index].SetTransactionally(Context, Value);
 		}
 		else
 		{
@@ -186,11 +186,11 @@ protected:
 	TWriteBarrier<VBuffer> Buffer;
 
 	template <bool bTransactional = false>
-	void SetBufferWithoutStoreBarrier(FAccessContext Context, VBuffer NewBuffer)
+	void SetBufferWithoutStoreBarrier(FAllocationContext Context, VBuffer NewBuffer)
 	{
 		if constexpr (bTransactional)
 		{
-			reinterpret_cast<TWriteBarrier<TAux<void>>&>(Buffer).SetTransactionally(Context, this, NewBuffer);
+			reinterpret_cast<TWriteBarrier<TAux<void>>&>(Buffer).SetTransactionally(Context, NewBuffer);
 		}
 		else
 		{
@@ -198,7 +198,7 @@ protected:
 		}
 	}
 	template <bool bTransactional = false>
-	void SetBufferWithStoreBarrier(FAccessContext Context, VBuffer NewBuffer)
+	void SetBufferWithStoreBarrier(FAllocationContext Context, VBuffer NewBuffer)
 	{
 		StoreStoreFence();
 		SetBufferWithoutStoreBarrier<bTransactional>(Context, NewBuffer);

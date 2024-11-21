@@ -622,11 +622,6 @@ V_NO_SANITIZE_ADDRESS void FContextImpl::MarkReferencedCells()
 	{
 		UE_LOG(LogVerseGC, Verbose, TEXT("Conservatively marked %zu cells in %p"), NumMarked, this);
 	}
-
-	if (FTransaction* Transaction = CurrentTransaction())
-	{
-		FTransaction::MarkReferencedCells(*Transaction, MarkStack);
-	}
 }
 
 void FContextImpl::AcquireAccessSlow()

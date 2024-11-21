@@ -218,11 +218,6 @@ FOpResult WriteImpl(FAllocationContext Context, BaseType Root, FunctionType F)
 {
 	if constexpr (bTransactional)
 	{
-		if constexpr (!std::is_same_v<BaseType, std::nullptr_t>)
-		{
-			Context.CurrentTransaction()->AddRoot(Context, Root);
-		}
-
 		AutoRTFM::EContextStatus Status = AutoRTFM::Close(F);
 		V_RUNTIME_ERROR_IF(Status != AutoRTFM::EContextStatus::OnTrack, Context, "Closed write to native field did not yield AutoRTFM::EContextStatus::OnTrack");
 	}

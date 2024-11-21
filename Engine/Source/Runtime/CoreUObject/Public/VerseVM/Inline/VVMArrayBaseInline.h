@@ -128,7 +128,6 @@ inline void VArrayBase::SetValueImpl(FAllocationContext Context, uint32 Index, V
 
 		if constexpr (bTransactional)
 		{
-			Context.CurrentTransaction()->AddAuxRoot(Context, Buffer.Get());
 			(void)AutoRTFM::Close(DoSet);
 		}
 		else

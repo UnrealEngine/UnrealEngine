@@ -2017,7 +2017,7 @@ class FInterpreter
 			switch (Field->Type)
 			{
 				case EFieldType::Offset:
-					Object->GetFieldData(*EmergentType->CppClassInfo)[Field->Index].SetTransactionally(Context, Object, Value);
+					Object->GetFieldData(*EmergentType->CppClassInfo)[Field->Index].SetTransactionally(Context, Value);
 					break;
 				case EFieldType::FProperty:
 				{
@@ -2026,7 +2026,7 @@ class FInterpreter
 					break;
 				}
 				case EFieldType::FVerseProperty:
-					Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo))->SetTransactionally(Context, Object, Value);
+					Field->UProperty->ContainerPtrToValuePtr<VRestValue>(Object->GetData(*EmergentType->CppClassInfo))->SetTransactionally(Context, Value);
 					break;
 				case EFieldType::FPropertyVar:
 				default:

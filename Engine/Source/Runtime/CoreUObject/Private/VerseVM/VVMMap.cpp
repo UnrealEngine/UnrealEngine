@@ -221,8 +221,8 @@ TPair<uint32, bool> VMapBase::AddWithoutLocking(FAllocationContext Context, uint
 		// these values, it's guaranteed to see a valid VValue.
 		if (bTransactional)
 		{
-			PairTable[Slot].Get<0>().SetTransactionally(Context, Data.Get(), Key);
-			PairTable[Slot].Get<1>().SetTransactionally(Context, Data.Get(), Value);
+			PairTable[Slot].Get<0>().SetTransactionally(Context, Key);
+			PairTable[Slot].Get<1>().SetTransactionally(Context, Value);
 		}
 		else
 		{
@@ -233,13 +233,6 @@ TPair<uint32, bool> VMapBase::AddWithoutLocking(FAllocationContext Context, uint
 
 	if (bTransactional && (bGrewCapacity || bAddedNewEntry))
 	{
-		Context.CurrentTransaction()->AddRoot(Context, this);
-		if (bGrewCapacity)
-		{
-			Context.CurrentTransaction()->AddAuxRoot(Context, OldData);
-			Context.CurrentTransaction()->AddAuxRoot(Context, OldSequenceData);
-		}
-
 		const AutoRTFM::EContextStatus Status = AutoRTFM::Close([this, bAddedNewEntry, bGrewCapacity, OldCapacity, OldData, OldSequenceData] {
 			// TODO: Check that `this` always lives long enough!
 			AutoRTFM::OnAbort([this, bAddedNewEntry, bGrewCapacity, OldCapacity, OldData, OldSequenceData] {

@@ -27,7 +27,7 @@ struct VVar : VCell
 		return Value.Get(Context);
 	}
 
-	void Set(FAccessContext Context, VValue NewValue);
+	void Set(FAllocationContext Context, VValue NewValue);
 
 	void SetNonTransactionally(FAccessContext Context, VValue NewValue)
 	{
