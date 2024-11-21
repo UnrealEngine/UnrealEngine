@@ -364,7 +364,6 @@ namespace UE { namespace TasksTests
 			Prerequisites(TArrayView<FTask>{});
 		}
 
-#if TASKGRAPH_NEW_FRONTEND
 		{	// a basic test for a named thread task
 			FTask GTTask = Launch
 			(
@@ -375,7 +374,6 @@ namespace UE { namespace TasksTests
 			);
 			GTTask.Wait();
 		}
-#endif
 
 		//{	// Cancelled task is completed only after nested
 		//	FTaskEvent ParentBlocker{ UE_SOURCE_LOCATION };

@@ -4372,9 +4372,7 @@ bool USkeletalMeshComponent::HandleExistingParallelEvaluationTask(bool bBlockOnT
 {
 	// We are already processing eval and we are not inside it
 	if (IsRunningParallelEvaluation()
-#if TASKGRAPH_NEW_FRONTEND 
 		&& ParallelAnimationEvaluationTask->IsAwaitable()
-#endif
 	)
 	{
 		if (bBlockOnTask)

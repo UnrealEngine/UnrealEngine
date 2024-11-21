@@ -1335,32 +1335,7 @@ public:
 private:
 	void QueueTask(class FBaseGraphTask* Task, bool bWakeUpWorker, ENamedThreads::Type InThreadToExecuteOn, ENamedThreads::Type InCurrentThreadIfKnown) override
 	{
-		if (ENamedThreads::GetThreadIndex(InThreadToExecuteOn) == ENamedThreads::AnyThread)
-		{
-#if TASKGRAPH_NEW_FRONTEND
-			checkNoEntry();
-#else
-			uint32 ThreadPriority = GetThreadPriorityIndex(InThreadToExecuteOn);
-			check(ThreadPriority < uint32(ENamedThreads::NumThreadPriorities));
-			LowLevelTasks::ETaskPriority Conversion[int(ENamedThreads::NumThreadPriorities)] = { LowLevelTasks::ETaskPriority::Normal, LowLevelTasks::ETaskPriority::High, LowLevelTasks::ETaskPriority::BackgroundNormal };
-			LowLevelTasks::ETaskPriority Priority = Conversion[ThreadPriority];
-
-			if (Priority == LowLevelTasks::ETaskPriority::BackgroundNormal && GetTaskPriority(InThreadToExecuteOn))
-			{
-				Priority = LowLevelTasks::ETaskPriority::BackgroundHigh;
-			}
-
-			Task->GetTaskHandle().Init(TEXT("TaskGraphTask"), Priority, [Task, InThreadToExecuteOn, Deleter(LowLevelTasks::TDeleter<FBaseGraphTask, &FBaseGraphTask::DeleteTask>(Task))]()
-			{
-				Task->Execute(NewTasks, InThreadToExecuteOn, false);
-			});
-	
-			bWakeUpWorker |= LowLevelTasks::FSchedulerTls::IsBusyWaiting();
-
-			verifySlow(LowLevelTasks::TryLaunch(Task->GetTaskHandle(), bWakeUpWorker ? LowLevelTasks::EQueuePreference::GlobalQueuePreference : LowLevelTasks::EQueuePreference::LocalQueuePreference, bWakeUpWorker));
-			return;
-#endif
-		}
+		check(ENamedThreads::GetThreadIndex(InThreadToExecuteOn) != ENamedThreads::AnyThread);
 
 		ENamedThreads::Type CurrentThreadIfKnown;
 		if (ENamedThreads::GetThreadIndex(InCurrentThreadIfKnown) == ENamedThreads::AnyThread)
@@ -1466,7 +1441,6 @@ private:
 		TaskTrace::FWaitingScope WaitingScope(GetTraceIds(Tasks));
 		TRACE_CPUPROFILER_EVENT_SCOPE(WaitUntilTasksComplete);
 
-#if TASKGRAPH_NEW_FRONTEND
 		// try retraction first and only invoke named thread waiting as a last resort
 		bool bAllTasksCompleted = true;
 		for (const FGraphEventRef& Task : Tasks)
@@ -1483,7 +1457,6 @@ private:
 		{
 			return;
 		}
-#endif
 
 		ENamedThreads::Type CurrentThread = CurrentThreadIfKnown;
 		if (ENamedThreads::GetThreadIndex(CurrentThreadIfKnown) == ENamedThreads::AnyThread)
@@ -1574,9 +1547,9 @@ private:
 			InEvent->Trigger();
 			return;
 		}
-#if TASKGRAPH_NEW_FRONTEND
-		// When the new taskgraph frontend is active, FGraphEventArray can be used as prerequisites.
-		// We prefer the new task system because it avoids a potential deadlock situation if all threads are used
+
+		// With the new taskgraph frontend FGraphEventArray can be used as prerequisites.
+		// This which avoids a potential deadlock situation if all threads are used
 		// while the condition is met because this one will execute inline from the thread that completed the prereqs
 		// instead of scheduling yet another task just to trigger the event that may never run if the taskgraph is already full.
 		UE::Tasks::Launch(
@@ -1589,9 +1562,6 @@ private:
 			LowLevelTasks::ETaskPriority::Normal,
 			UE::Tasks::EExtendedTaskPriority::Inline
 		);
-#else
-		TGraphTask<FTriggerEventGraphTask>::CreateTask(&Tasks, CurrentThreadIfKnown).ConstructAndDispatchWhenReady(InEvent, TriggerThread);
-#endif
 	}
 
 	void AddShutdownCallback(TFunction<void()>& Callback) override
@@ -1716,126 +1686,12 @@ bool FTaskGraphInterface::IsMultithread()
 	return FPlatformProcess::SupportsMultithreading() || (FForkProcessHelper::IsForkedMultithreadInstance() && GAllowTaskGraphForkMultithreading);
 }
 
-#if TASKGRAPH_NEW_FRONTEND
-
 FGraphEventImplAllocator& GetGraphEventImplAllocator()
 {
 	static FGraphEventImplAllocator Singleton;
 	return Singleton;
 }
 
-#else
-
-// Statics and some implementations from FBaseGraphTask and FGraphEvent
-
-#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-void FBaseGraphTask::LogPossiblyInvalidSubsequentsTask(const TCHAR* TaskName)
-{
-	UE_LOG(LogTaskGraph, Warning, TEXT("Subsequents of %s look like they contain invalid pointer(s)."), TaskName);
-}
-#endif
-
-static TLockFreeClassAllocator_TLSCache<FGraphEvent, PLATFORM_CACHE_LINE_SIZE>& GetGraphEventAllocator()
-{
-	static TLockFreeClassAllocator_TLSCache<FGraphEvent, PLATFORM_CACHE_LINE_SIZE> Allocator;
-	return Allocator;
-}
-
-FGraphEventRef FGraphEvent::CreateGraphEvent()
-{
-	FGraphEvent* Instance = new(GetGraphEventAllocator().Allocate()) FGraphEvent{};
-	return Instance;
-}
-
-void FGraphEvent::Recycle(FGraphEvent* ToRecycle)
-{
-	GetGraphEventAllocator().Free(ToRecycle);
-}
-
-void FGraphEvent::DispatchSubsequents(ENamedThreads::Type CurrentThreadIfKnown)
-{
-	TArray<FBaseGraphTask*> NewTasks;
-	DispatchSubsequents(NewTasks, CurrentThreadIfKnown);
-}
-
-void FGraphEvent::DispatchSubsequents(TArray<FBaseGraphTask*>& NewTasks, ENamedThreads::Type CurrentThreadIfKnown, bool bInternal/* = false */)
-{
-	if (EventsToWaitFor.Num())
-	{
-		// need to save this first and empty the actual tail of the task might be recycled faster than it is cleared.
-		FGraphEventArray TempEventsToWaitFor;
-		Exchange(EventsToWaitFor, TempEventsToWaitFor);
-
-		bool bSpawnGatherTask = true;
-
-		if (GTestDontCompleteUntilForAlreadyComplete)
-		{
-			bSpawnGatherTask = false;
-			for (FGraphEventRef& Item : TempEventsToWaitFor)
-			{
-				if (!Item->IsComplete())
-				{
-					bSpawnGatherTask = true;
-					break;
-				}
-			}
-		}
-
-		if (bSpawnGatherTask)
-		{
-			// create the Gather...this uses a special version of private CreateTask that "assumes" the subsequent list (which other threads might still be adding too).
-			DECLARE_CYCLE_STAT(TEXT("FNullGraphTask.DontCompleteUntil"), STAT_FNullGraphTask_DontCompleteUntil, STATGROUP_TaskGraphTasks);
-
-			ENamedThreads::Type LocalThreadToDoGatherOn = ENamedThreads::AnyHiPriThreadHiPriTask;
-			if (!GIgnoreThreadToDoGatherOn)
-			{
-				//LocalThreadToDoGatherOn = ThreadToDoGatherOn;
-				ENamedThreads::Type CurrentThreadIndex = ENamedThreads::GetThreadIndex(CurrentThreadIfKnown);
-				if (CurrentThreadIndex <= ENamedThreads::ActualRenderingThread)
-				{
-					LocalThreadToDoGatherOn = CurrentThreadIndex;
-				}
-			}
-
-//#if UE_TASK_TRACE_ENABLED
-//			// regenerate TraceId as we're going to use the same event with another task
-//			TraceId = TaskTrace::GenerateTaskId();
-//#endif
-			TGraphTask<FNullGraphTask>::CreateTask(FGraphEventRef(this), &TempEventsToWaitFor, CurrentThreadIfKnown).ConstructAndDispatchWhenReady(GET_STATID(STAT_FNullGraphTask_DontCompleteUntil), LocalThreadToDoGatherOn);
-			return;
-		}
-	}
-
-	bool bWakeUpWorker = false;
-	TArray<FBaseGraphTask*> PoppedTasks;
-	SubsequentList.PopAllAndClose(PoppedTasks);
-	for (FBaseGraphTask* NewTask : ReverseIterate(PoppedTasks)) // reverse the order since PopAll is implicitly backwards
-	{
-		checkThreadGraph(NewTask);
-		NewTask->ConditionalQueueTask(CurrentThreadIfKnown, bWakeUpWorker);
-	}
-
-	if (!bInternal)
-	{
-		TaskTrace::Launched(GetTraceId(), TEXT("Standalone graph event"), true, ENamedThreads::AnyThread, sizeof(FGraphEvent));
-	}
-	TaskTrace::Completed(GetTraceId());
-}
-
-FGraphEvent::~FGraphEvent()
-{
-#if DO_CHECK
-	if (!IsComplete())
-	{
-		check(SubsequentList.IsClosed());
-	}
-#endif
-	CheckDontCompleteUntilIsEmpty(); // We should not have any wait untils outstanding
-
-	TaskTrace::Destroyed(GetTraceId());
-}
-
-#endif
 
 DECLARE_CYCLE_STAT(TEXT("FBroadcastTask"), STAT_FBroadcastTask, STATGROUP_TaskGraphTasks);
 
@@ -2087,55 +1943,7 @@ static FAutoConsoleCommand TaskThreadPriorityCmd(
 
 int32 WaitForAnyTaskCompleted(const FGraphEventArray& GraphEvents, FTimespan Timeout /*= FTimespan::MaxValue()*/)
 {
-#if TASKGRAPH_NEW_FRONTEND
 	return UE::Tasks::WaitAny(GraphEvents, Timeout);
-#else
-	if (UNLIKELY(GraphEvents.Num() == 0))
-	{
-		return INDEX_NONE;
-	}
-
-	// Avoid memory allocations if any of the events are already completed
-	for (int32 Index = 0; Index < GraphEvents.Num(); ++Index)
-	{
-		if (GraphEvents[Index]->IsComplete())
-		{
-			return Index;
-		}
-	}
-
-	struct FSharedData
-	{
-		UE::FManualResetEvent Event;
-		std::atomic<int32>    CompletedTaskIndex{ 0 };
-	};
-
-	// Shared data usage is important to avoid the variable to go out of scope
-	// before all the task have been run even if we exit after the first event
-	// is triggered.
-	TSharedRef<FSharedData> SharedData = MakeShared<FSharedData>();
-
-	for (int32 Index = 0; Index < GraphEvents.Num(); ++Index)
-	{
-		FFunctionGraphTask::CreateAndDispatchWhenReady(
-			[SharedData, Index]
-			{
-				SharedData->CompletedTaskIndex.store(Index, std::memory_order_relaxed);
-				SharedData->Event.Notify();
-			},
-			TStatId{},
-			GraphEvents[Index],
-			ENamedThreads::AnyHiPriThreadHiPriTask /* Run as soon as possible. */
-		);
-	}
-
-	if (SharedData->Event.WaitFor(UE::FMonotonicTimeSpan::FromMilliseconds(Timeout.GetTotalMilliseconds())))
-	{
-		return SharedData->CompletedTaskIndex.load(std::memory_order_relaxed);
-	}
-
-	return INDEX_NONE;
-#endif
 }
 
 FGraphEventRef AnyTaskCompleted(const FGraphEventArray& GraphEvents)

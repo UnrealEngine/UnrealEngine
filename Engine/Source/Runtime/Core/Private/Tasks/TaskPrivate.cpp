@@ -24,7 +24,6 @@ namespace UE::Tasks
 		{
 			TaskTrace::Scheduled(GetTraceId());
 
-#if TASKGRAPH_NEW_FRONTEND
 			if (IsNamedThreadTask())
 			{
 				ENamedThreads::Type ConversionMap[] =
@@ -48,7 +47,6 @@ namespace UE::Tasks
 				FTaskGraphInterface::Get().QueueTask(static_cast<FBaseGraphTask*>(this), true, ConversionMap[(int32)ExtendedPriority - (int32)EExtendedTaskPriority::GameThreadNormalPri]);
 				return;
 			}
-#endif
 			
 			// In case a thread is waiting on us to perform retraction, now is the time to try retraction again.
 			// This needs to be before the launch as performing the execution can destroy the task.
@@ -97,13 +95,11 @@ namespace UE::Tasks
 				return false;
 			}
 
-#if TASKGRAPH_NEW_FRONTEND
 			// task retraction is not supported for named thread tasks
 			if (IsNamedThreadTask())
 			{
 				return false;
 			}
-#endif
 
 			// avoid stack overflow. is not expected in a real-life cases but happens in stress tests
 			if (RecursionDepth == 200)
@@ -317,7 +313,6 @@ namespace UE::Tasks
 
 		bool TryWaitOnNamedThread(FTaskBase& Task)
 		{
-#if TASKGRAPH_NEW_FRONTEND
 			// handle waiting only on a named thread and if not called from inside a task
 			FTaskGraphInterface& TaskGraph = FTaskGraphInterface::Get();
 			ENamedThreads::Type CurrentThread = TaskGraph.GetCurrentThreadIfKnown();
@@ -338,7 +333,6 @@ namespace UE::Tasks
 				check(Task.IsCompleted());
 				return true;
 			}
-#endif
 
 			return false;
 		}
@@ -357,7 +351,6 @@ namespace UE::Tasks
 			TEXT("Inline"),
 			TEXT("TaskEvent"),
 
-#if TASKGRAPH_NEW_FRONTEND
 			TEXT("GameThreadNormalPri"),
 			TEXT("GameThreadHiPri"),
 			TEXT("GameThreadNormalPriLocalQueue"),
@@ -372,7 +365,6 @@ namespace UE::Tasks
 			TEXT("RHIThreadHiPri"),
 			TEXT("RHIThreadNormalPriLocalQueue"),
 			TEXT("RHIThreadHiPriLocalQueue")
-#endif
 		};
 		return ExtendedTaskPriorityToStr[(int32)ExtendedPriority];
 	}
@@ -390,7 +382,6 @@ namespace UE::Tasks
 		CONVERT_EXTENDED_TASK_PRIORITY(Inline);
 		CONVERT_EXTENDED_TASK_PRIORITY(TaskEvent);
 
-#if TASKGRAPH_NEW_FRONTEND
 		CONVERT_EXTENDED_TASK_PRIORITY(GameThreadNormalPri);
 		CONVERT_EXTENDED_TASK_PRIORITY(GameThreadHiPri);
 		CONVERT_EXTENDED_TASK_PRIORITY(GameThreadNormalPriLocalQueue);
@@ -405,7 +396,6 @@ namespace UE::Tasks
 		CONVERT_EXTENDED_TASK_PRIORITY(RHIThreadHiPri);
 		CONVERT_EXTENDED_TASK_PRIORITY(RHIThreadNormalPriLocalQueue);
 		CONVERT_EXTENDED_TASK_PRIORITY(RHIThreadHiPriLocalQueue);
-#endif
 
 #undef CONVERT_EXTENDED_TASK_PRIORITY
 
@@ -467,8 +457,6 @@ namespace UE::Tasks
 		{
 			using namespace UE::Tasks;
 
-#if TASKGRAPH_NEW_FRONTEND
-
 			ENamedThreads::Type ThreadIndex = ENamedThreads::GetThreadIndex(ThreadType);
 			if (ThreadIndex != ENamedThreads::AnyThread)
 			{
@@ -497,18 +485,6 @@ namespace UE::Tasks
 			{
 				OutPriority = ETaskPriority::BackgroundHigh;
 			}
-
-#else
-			uint32 ThreadPriority = GetThreadPriorityIndex(ThreadType);
-			check(ThreadPriority < uint32(ENamedThreads::NumThreadPriorities));
-			ETaskPriority Conversion[int(ENamedThreads::NumThreadPriorities)] = { ETaskPriority::Normal, ETaskPriority::High, ETaskPriority::BackgroundNormal };
-			OutPriority = Conversion[ThreadPriority];
-
-			if (OutPriority == ETaskPriority::BackgroundNormal && GetTaskPriority(ThreadType))
-			{
-				OutPriority = ETaskPriority::BackgroundHigh;
-			}
-#endif
 		}
 
 		ENamedThreads::Type TranslatePriority(ETaskPriority Priority)
@@ -526,16 +502,6 @@ namespace UE::Tasks
 
 			return ConversionMap[(int32)Priority];
 		}
-
-#if !TASKGRAPH_NEW_FRONTEND
-
-		ENamedThreads::Type TranslatePriority(ETaskPriority Priority, EExtendedTaskPriority /*ExtendedPriority*/)
-		{
-			checkSlow(Priority <= ETaskPriority::Count);
-			return TranslatePriority(Priority);
-		}
-
-#else // !TASKGRAPH_NEW_FRONTEND
 
 		// task priority translation from the new API to the old API
 		ENamedThreads::Type TranslatePriority(EExtendedTaskPriority Priority)
@@ -571,13 +537,10 @@ namespace UE::Tasks
 			return ExtendedPriority < EExtendedTaskPriority::GameThreadNormalPri || ExtendedPriority == EExtendedTaskPriority::Count ? TranslatePriority(Priority) : TranslatePriority(ExtendedPriority);
 		}
 
-#endif // !TASKGRAPH_NEW_FRONTEND
-
 		bool ShouldForceWaitWithNamedThreadsSupport(EExtendedTaskPriority ExtendedPriority)
 		{
 			// We force wait named thread support when we're waiting on a task that must run on the same thread we're currently on.
 			// If we don't do this, it's a guaranteed deadlock.
-#if TASKGRAPH_NEW_FRONTEND
 			const bool bIsNamedThreadTask = ExtendedPriority >= EExtendedTaskPriority::GameThreadNormalPri;
 			if (bIsNamedThreadTask)
 			{
@@ -589,7 +552,6 @@ namespace UE::Tasks
 					return TaskThreadIndex == CurrentThreadIndex;
 				}
 			}
-#endif
 			return false;
 		}
 	}

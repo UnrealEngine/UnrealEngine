@@ -311,12 +311,7 @@ public:
 };
 
 // Declare the internal async task that is used for scheduling tick tasks with the task graph backend
-// TODO remove this when old frontend is removed. Batching does not work with the old frontend
-#if TASKGRAPH_NEW_FRONTEND
 using FTickGraphTask = FBaseGraphTask;
-#else
-using FTickGraphTask = TGraphTask<FTickFunctionTask>;
-#endif
 
 /** Info used to execute a batch tick */
 struct FTickBatchInfo
@@ -657,8 +652,6 @@ public:
 	/** This will add to an existing batch, create a new batch, or just spawn a single task and return null */
 	FTickBatchInfo* QueueOrBatchTickTask(TArray<FTickFunction*>& Prerequisites, FTickFunction* TickFunction, const FTickContext& TickContext)
 	{
-		// Batching is not supported with the old frontend
-#if TASKGRAPH_NEW_FRONTEND
 		if (bAllowBatchedTicksForFrame)
 		{
 			FTickGroupCondition Condition = FTickGroupCondition(TickFunction);
@@ -728,7 +721,6 @@ public:
 				return BatchInfo;
 			}
 		}
-#endif //TASKGRAPH_NEW_FRONTEND
 
 		// No batching, create a single task
 		// FGraphEventArray array has some inline members so it is faster to not explicitly reserve space

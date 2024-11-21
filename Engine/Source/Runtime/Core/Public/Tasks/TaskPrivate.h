@@ -62,7 +62,7 @@ namespace UE::Tasks
 		Inline, // a task priority for "inline" task execution - a task is executed "inline" by the thread that unlocked it, w/o scheduling
 		TaskEvent, // a task priority used by task events, allows to shortcut task execution
 
-#if TASKGRAPH_NEW_FRONTEND
+
 		// for integration with named threads
 		GameThreadNormalPri,
 		GameThreadHiPri,
@@ -78,7 +78,6 @@ namespace UE::Tasks
 		RHIThreadHiPri,
 		RHIThreadNormalPriLocalQueue,
 		RHIThreadHiPriLocalQueue,
-#endif
 
 		Count
 	};
@@ -207,12 +206,10 @@ namespace UE::Tasks
 				return FPlatformTLS::GetCurrentThreadId() != ExecutingThreadId.load(std::memory_order_relaxed);
 			}
 
-#if TASKGRAPH_NEW_FRONTEND
 			bool IsNamedThreadTask() const
 			{
 				return ExtendedPriority >= EExtendedTaskPriority::GameThreadNormalPri;
 			}
-#endif
 
 			ETaskPriority GetPriority() const
 			{
