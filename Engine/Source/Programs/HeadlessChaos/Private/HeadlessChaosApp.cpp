@@ -114,6 +114,7 @@ TEST(CollisionTests, Collisions) {
 	ChaosTest::CollisionBoxPlaneRestitution();
 	ChaosTest::CollisionCubeCubeRestitution();
 	ChaosTest::CollisionBoxToStaticBox();
+	ChaosTest::CollisionCapsuleCapsule();
 	ChaosTest::CollisionConvexConvex();
 
 	// @ todo: Make this work at some point

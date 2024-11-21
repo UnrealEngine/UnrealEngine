@@ -27,4 +27,6 @@ namespace ChaosTest {
 	void CollisionCubeCubeRestitution();
 
 	void CollisionBoxToStaticBox();
+
+	void CollisionCapsuleCapsule();
 }
