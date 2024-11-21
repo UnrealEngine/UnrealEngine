@@ -1279,6 +1279,11 @@ void SSceneOutliner::AddToSelection(const TArray<FSceneOutlinerTreeItemPtr>& InI
 	OutlinerTreeView->SetItemSelection(InItems, true, SelectInfo);
 }
 
+void SSceneOutliner::AddToSelection(const FSceneOutlinerTreeItemPtr& InItem, ESelectInfo::Type SelectInfo)
+{
+	OutlinerTreeView->SetItemSelection(InItem, true, SelectInfo);
+}
+
 void SSceneOutliner::RemoveFromSelection(const TArray<FSceneOutlinerTreeItemPtr>& InItems, ESelectInfo::Type SelectInfo)
 {
 	OutlinerTreeView->SetItemSelection(InItems, false, SelectInfo);
