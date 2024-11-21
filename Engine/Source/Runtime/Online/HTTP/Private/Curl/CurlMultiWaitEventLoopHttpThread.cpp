@@ -113,7 +113,6 @@ FCurlMultiWaitEventLoopHttpThread::FCurlMultiWaitEventLoopHttpThread()
 {
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool FCurlMultiWaitEventLoopHttpThread::StartThreadedRequest(FHttpRequestCommon* Request)
 {
 	FCurlHttpRequest* CurlRequest = static_cast<FCurlHttpRequest*>(Request);
@@ -152,7 +151,6 @@ void FCurlMultiWaitEventLoopHttpThread::CompleteThreadedRequest(FHttpRequestComm
 
 	CurlRequest->CleanupRequestHttpThread();
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FCurlMultiWaitEventLoopHttpThread::CreateEventLoop()
 {
@@ -202,9 +200,7 @@ void FCurlMultiWaitEventLoopHttpThread::ProcessCurlRequests()
 			CURL* CompletedHandle = Message->easy_handle;
 			curl_multi_remove_handle(FCurlHttpManager::GMultiHandle, CompletedHandle);
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			FHttpRequestCommon** Request = HandlesToRequests.Find(CompletedHandle);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (Request)
 			{
 				FCurlHttpRequest* CurlRequest = static_cast<FCurlHttpRequest*>(*Request);
@@ -225,10 +221,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// If any requests completed, immediately process requests to handle completion event.
 	if (CompletedRequest)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		TArray<FHttpRequestCommon*> RequestsToCancel;
 		TArray<FHttpRequestCommon*> RequestsToComplete;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Process(RequestsToCancel, RequestsToComplete);
 	}
 }

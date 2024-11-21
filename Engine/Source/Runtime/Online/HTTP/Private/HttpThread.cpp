@@ -153,7 +153,6 @@ void FHttpThreadBase::StopThread()
 	bIsSingleThread = true;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FHttpThreadBase::AddRequest(FHttpRequestCommon* Request)
 {
 	NewThreadedRequests.Enqueue(Request);
@@ -172,7 +171,6 @@ void FHttpThreadBase::GetCompletedRequests(TArray<FHttpRequestCommon*>& OutCompl
 		OutCompletedRequests.Add(Request);
 	}
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FHttpThreadBase::Init()
 {
@@ -207,7 +205,6 @@ void FHttpThreadBase::HttpThreadTick(float DeltaSeconds)
 {
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool FHttpThreadBase::StartThreadedRequest(FHttpRequestCommon* Request)
 {
 	return Request->StartThreadedRequest();
@@ -451,7 +448,6 @@ void FLegacyHttpThread::Tick()
 		Process(RequestsToCancel, RequestsToComplete);
 	}
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TSharedPtr<IHttpTaskTimerHandle> FLegacyHttpThread::AddHttpThreadTask(TFunction<void()>&& Task, float InDelay)
 {
@@ -487,11 +483,9 @@ bool FLegacyHttpThread::Init()
 UE_DISABLE_OPTIMIZATION_SHIP
 uint32 FLegacyHttpThread::Run()
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// Arrays declared outside of loop to re-use memory
 	TArray<FHttpRequestCommon*> RequestsToCancel;
 	TArray<FHttpRequestCommon*> RequestsToComplete;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	while (!ExitRequest.GetValue())
 	{
 		if (ensureMsgf(!NeedsSingleThreadTick(), TEXT("HTTP Thread was set to singlethread mode while it was running autonomously!")))

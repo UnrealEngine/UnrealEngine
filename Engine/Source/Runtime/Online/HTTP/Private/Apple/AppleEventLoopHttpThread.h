@@ -87,10 +87,8 @@ class FAppleEventLoopHttpThread
 {
 protected:
 	//~ Begin FHttpThread Interface
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual bool StartThreadedRequest(FHttpRequestCommon* Request) override;
 	virtual void CompleteThreadedRequest(FHttpRequestCommon* Request) override;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	//~ End FHttpThread Interface
 protected:
 	virtual void CreateEventLoop() override;

@@ -46,9 +46,7 @@ void FCurlHttpThread::HttpThreadTick(float DeltaSeconds)
 					CURL* CompletedHandle = Message->easy_handle;
 					curl_multi_remove_handle(FCurlHttpManager::GMultiHandle, CompletedHandle);
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 					FHttpRequestCommon** Request = HandlesToRequests.Find(CompletedHandle);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					if (Request)
 					{
 						FCurlHttpRequest* CurlRequest = static_cast<FCurlHttpRequest*>(*Request);
@@ -70,7 +68,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FLegacyHttpThread::HttpThreadTick(DeltaSeconds);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool FCurlHttpThread::StartThreadedRequest(FHttpRequestCommon* Request)
 {
 	FCurlHttpRequest* CurlRequest = static_cast<FCurlHttpRequest*>(Request);
@@ -110,6 +107,5 @@ void FCurlHttpThread::CompleteThreadedRequest(FHttpRequestCommon* Request)
 
 	CurlRequest->CleanupRequestHttpThread();
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #endif

@@ -99,7 +99,6 @@ void FEventLoopHttpThread::UpdateConfigs()
 	FHttpThreadBase::UpdateConfigs();
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FEventLoopHttpThread::AddRequest(FHttpRequestCommon* Request)
 {
 	FHttpThreadBase::AddRequest(Request);
@@ -136,7 +135,6 @@ void FEventLoopHttpThread::GetCompletedRequests(TArray<FHttpRequestCommon*>& Out
 {
 	FHttpThreadBase::GetCompletedRequests(OutCompletedRequests);
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FEventLoopHttpThread::Tick()
 {
@@ -173,11 +171,9 @@ void FEventLoopHttpThread::ResetTickTimer()
 
 	RequestTickTimer = EventLoop.SetTimer([this]()
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		TArray<FHttpRequestCommon*> RequestsToCancel;
 		TArray<FHttpRequestCommon*> RequestsToComplete;
 		Process(RequestsToCancel, RequestsToComplete);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	},
 	FTimespan::FromSeconds(FHttpModule::Get().GetHttpEventLoopThreadTickIntervalInSeconds()),
 	true /* repeat */);

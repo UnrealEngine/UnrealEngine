@@ -53,7 +53,6 @@ public:
 	 */
 	bool IsStopped() const { return bIsStopped; }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/**
 	 * Add a request to begin processing on HTTP thread.
 	 *
@@ -74,7 +73,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	 * @param OutCompletedRequests array of requests that have been completed
 	 */
 	virtual void GetCompletedRequests(TArray<FHttpRequestCommon*>& OutCompletedRequests);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	//~ Begin FSingleThreadRunnable Interface
 	virtual void Tick() override;
@@ -111,7 +109,6 @@ protected:
 	 */
 	virtual void HttpThreadTick(float DeltaSeconds);
 	
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** 
 	 * Start processing a request on the http thread
 	 */
@@ -147,7 +144,6 @@ private:
 	void StartRequestsWaitingInQueue(TArray<FHttpRequestCommon*>& RequestsToComplete);
 	void FinishRequestsFromHttpThreadWithCallbacks(TArray<FHttpRequestCommon*>& RequestsToComplete);
 	void UpdateThreadPriorityIfNeeded();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 protected:
 	/** Pointer to Runnable Thread */
@@ -170,7 +166,6 @@ private:
 	int32 MaxConcurrentRequests;
 
 protected:
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** 
 	 * Threaded requests that are waiting to be processed on the http thread.
 	 * Added to on (any) non-HTTP thread, processed then cleared on HTTP thread.
@@ -200,7 +195,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	 * Added to on HTTP thread, processed then cleared on game thread (Single producer, single consumer)
 	 */
 	TSpscQueue<FHttpRequestCommon*> CompletedThreadedRequests;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 class FLegacyHttpThread	: public FHttpThreadBase
@@ -212,11 +206,9 @@ public:
 
 	virtual void StartThread() override final;
 	virtual void StopThread() override final;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual void AddRequest(FHttpRequestCommon* Request) override final;
 	virtual void CancelRequest(FHttpRequestCommon* Request) override final;
 	virtual void GetCompletedRequests(TArray<FHttpRequestCommon*>& OutCompletedRequests) override final;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	//~ Begin FSingleThreadRunnable Interface
 	// Cannot be overridden to ensure identical behavior with the threaded tick

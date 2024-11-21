@@ -4,7 +4,6 @@
 
 #include "Apple/AppleHttp.h" 
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool FAppleEventLoopHttpThread::StartThreadedRequest(FHttpRequestCommon* Request)
 {
 	FHttpResponsePtr Response = Request->GetResponse();
@@ -31,7 +30,6 @@ void FAppleEventLoopHttpThread::CreateEventLoop()
 	};
 	EventLoop.Emplace(MoveTemp(EventLoopParams));
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FAppleEventLoopHttpThread::DestroyEventLoop()
 {

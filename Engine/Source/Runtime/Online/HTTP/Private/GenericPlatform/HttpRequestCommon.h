@@ -11,7 +11,7 @@ class IHttpTaskTimerHandle;
 /**
  * Contains implementation of some common functions that don't vary between implementations of different platforms
  */
-class UE_DEPRECATED(5.5, "FHttpRequestCommon is deprecated and will be moved to internal") FHttpRequestCommon : public FHttpRequestImpl
+class FHttpRequestCommon : public FHttpRequestImpl
 {
 public:
 	FHttpRequestCommon();
@@ -171,9 +171,7 @@ protected:
 	FString EffectiveURL;
 
 	/** The response object which we will use to pair with this request */
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	TSharedPtr<FHttpResponseCommon> ResponseCommon;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** The stream to receive response body */
 	TSharedPtr<FArchive> ResponseBodyReceiveStream;

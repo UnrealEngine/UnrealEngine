@@ -54,10 +54,7 @@ static int SslCertVerify(int PreverifyOk, X509_STORE_CTX* Context)
 		FCurlHttpRequest* Request = static_cast<FCurlHttpRequest*>(SSL_CTX_get_app_data(SslContext));
 		check(Request);
 
-// FHttpRequestCommon deprecation
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const FString Domain = FPlatformHttp::GetUrlDomain(Request->GetURL());
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (!FSslModule::Get().GetCertificateManager().VerifySslCertificates(Context, Domain))
 		{
@@ -86,7 +83,6 @@ static CURLcode sslctx_function(CURL * curl, void * sslctx, void * parm)
 }
 #endif //#if WITH_SSL
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FCurlHttpRequest::FCurlHttpRequest()
 	: EasyHandle(nullptr)
 	, HeaderList(nullptr)
@@ -1396,6 +1392,5 @@ FString FCurlHttpResponse::GetContentAsString() const
 	return FString(TCHARData.Length(), TCHARData.Get());
 }
 
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #endif //WITH_CURL

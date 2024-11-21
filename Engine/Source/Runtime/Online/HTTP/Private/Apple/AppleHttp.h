@@ -18,9 +18,7 @@ DECLARE_DELEGATE(FNewAppleHttpEventDelegate);
 /**
  * Apple implementation of an Http request
  */
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 class FAppleHttpRequest : public FHttpRequestCommon
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 public:
 	// implementation friends
@@ -68,7 +66,6 @@ public:
 	virtual ~FAppleHttpRequest();
 
 PACKAGE_SCOPE:
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	using FHttpRequestCommon::StartProcessTime;
 	using FHttpRequestCommon::ConnectTime;
 	using FHttpRequestCommon::BroadcastResponseHeadersReceived;
@@ -78,7 +75,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	using FHttpRequestCommon::HandleStatusCodeReceived;
 	using FHttpRequestCommon::SetEffectiveURL;
 	using FHttpRequestCommon::PassReceivedDataToStream;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	bool IsInitializedWithValidStream() const;
 
@@ -146,9 +142,7 @@ private:
 /**
  * Apple implementation of an Http response
  */
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 class FAppleHttpResponse : public FHttpResponseCommon
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 public:
 	//~ Begin IHttpBase Interface

@@ -10,7 +10,6 @@
 #include "Misc/CommandLine.h"
 #include "Stats/Stats.h"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 namespace UE::HttpRequestCommon::Private
 {
 
@@ -789,4 +788,3 @@ void FHttpRequestCommon::LogResponse(const TSharedPtr<IHttpResponse>& InResponse
 		StartPos = EndPos + 1;
 	}
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

@@ -507,7 +507,6 @@ bool FHttpManager::Tick(float DeltaSeconds)
 			}
 		}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		TArray<FHttpRequestCommon*> CompletedThreadedRequests;
 
 		{
@@ -532,7 +531,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				BroadcastHttpRequestCompleted(CompletedRequestRef);
 			}
 		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	
 	// Report csv stats.
@@ -572,7 +570,6 @@ void FHttpManager::RemoveRequest(const FHttpRequestRef& Request)
 	Requests.Remove(Request);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FHttpManager::AddThreadedRequest(const TSharedRef<FHttpRequestCommon, ESPMode::ThreadSafe>& Request)
 {
 	check(Thread);
@@ -587,7 +584,6 @@ void FHttpManager::CancelThreadedRequest(const TSharedRef<FHttpRequestCommon, ES
 	check(Thread);
 	Thread->CancelRequest(&Request.Get());
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FHttpManager::IsValidRequest(const IHttpRequest* RequestPtr) const
 {

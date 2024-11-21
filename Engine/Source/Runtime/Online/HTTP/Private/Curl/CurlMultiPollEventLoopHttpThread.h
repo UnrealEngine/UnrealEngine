@@ -77,10 +77,8 @@ public:
 
 protected:
 	//~ Begin FHttpThread Interface
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	virtual bool StartThreadedRequest(FHttpRequestCommon* Request) override;
 	virtual void CompleteThreadedRequest(FHttpRequestCommon* Request) override;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	//~ End FHttpThread Interface
 protected:
 	virtual void CreateEventLoop() override;
@@ -93,10 +91,8 @@ protected:
 
 	TOptional<UE::EventLoop::TEventLoop<FCurlMultiPollIOManager>> EventLoop;
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	/** Mapping of libcurl easy handles to HTTP requests */
 	TMap<CURL*, FHttpRequestCommon*> HandlesToRequests;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
 
 #endif // WITH_CURL_MULTIPOLL

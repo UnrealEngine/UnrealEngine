@@ -4,7 +4,6 @@
 #include "GenericPlatform/HttpRequestCommon.h"
 #include "GenericPlatform/GenericPlatformHttp.h"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 FHttpResponseCommon::FHttpResponseCommon(const FHttpRequestCommon& HttpRequest)
 	: URL(HttpRequest.GetURL())
 	, EffectiveURL(HttpRequest.GetEffectiveURL())
@@ -68,4 +67,3 @@ void FHttpResponseCommon::SetResponseCode(int32 InResponseCode)
 	ResponseCode = InResponseCode;
 }
 
-PRAGMA_ENABLE_DEPRECATION_WARNINGS

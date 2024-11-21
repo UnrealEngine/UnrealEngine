@@ -59,7 +59,6 @@ void FCurlSocketEventLoopHttpThread::HttpThreadTick(float DeltaSeconds)
 	FEventLoopHttpThread::HttpThreadTick(DeltaSeconds);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool FCurlSocketEventLoopHttpThread::StartThreadedRequest(FHttpRequestCommon* Request)
 {
 	FCurlHttpRequest* CurlRequest = static_cast<FCurlHttpRequest*>(Request);
@@ -99,7 +98,6 @@ void FCurlSocketEventLoopHttpThread::CompleteThreadedRequest(FHttpRequestCommon*
 
 	CurlRequest->CleanupRequestHttpThread();
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FCurlSocketEventLoopHttpThread::CreateEventLoop()
 {
@@ -248,7 +246,6 @@ void FCurlSocketEventLoopHttpThread::ProcessCurlSocketEvent(curl_socket_t Socket
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FCurlSocketEventLoopHttpThread::ProcessCurlRequests()
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FCurlSocketEventLoopHttpThread_ProcessCurlRequests);
@@ -296,7 +293,6 @@ void FCurlSocketEventLoopHttpThread::ProcessCurlRequests()
 		Process(RequestsToCancel, RequestsToComplete);
 	}
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #endif // WITH_CURL_MULTISOCKET
 #endif // WITH_CURL

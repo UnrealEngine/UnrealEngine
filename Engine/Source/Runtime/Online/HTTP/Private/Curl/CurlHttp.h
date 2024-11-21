@@ -135,9 +135,7 @@ namespace
 /**
  * Curl implementation of an HTTP request
  */
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 class FCurlHttpRequest : public FHttpRequestCommon
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 public:
 
@@ -409,9 +407,7 @@ private:
 /**
  * Curl implementation of an HTTP response
  */
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 class FCurlHttpResponse : public FHttpResponseCommon
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 {
 public:
 	// implementation friends
