@@ -30,6 +30,7 @@ SHeaderRow::FColumn::FArguments FAvaRundownPageEnabledColumn::ConstructHeaderRow
 		[
 			SNew(SCheckBox)
 			.IsChecked(true)
+			.Visibility(EVisibility::Hidden)
 		];
 }
 
