@@ -4,7 +4,7 @@
 
 #include "Modules/ModuleInterface.h"
 
-class FHierarchyTableBuiltinRuntimeModule : public IModuleInterface
+class FHierarchyTableAnimationUncookedOnlyModule : public IModuleInterface
 {
 public:
 	virtual void StartupModule() override;

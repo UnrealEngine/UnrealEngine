@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "HierarchyTableBuiltinEditorModule.h"
+#include "HierarchyTableAnimationEditorModule.h"
 #include "TimeProfile/HierarchyTableTypeTime.h"
 #include "MaskProfile/HierarchyTableTypeMask.h"
 #include "Modules/ModuleManager.h"
@@ -10,7 +10,7 @@
 #include "MaskProfile/MaskProfileProxyColumn.h"
 #include "TimeProfile/TimeProfileProxyColumn.h"
 
-void FHierarchyTableBuiltinEditorModule::StartupModule()
+void FHierarchyTableAnimationEditorModule::StartupModule()
 {
 	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::LoadModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
 	
@@ -23,7 +23,7 @@ void FHierarchyTableBuiltinEditorModule::StartupModule()
 		{ FHierarchyTableTimeColumn_StartTime::StaticStruct(), FHierarchyTableTimeColumn_EndTime::StaticStruct(), FHierarchyTableTimeColumn_TimeFactor::StaticStruct() });
 }
 
-void FHierarchyTableBuiltinEditorModule::ShutdownModule()
+void FHierarchyTableAnimationEditorModule::ShutdownModule()
 {
 	if (FModuleManager::Get().IsModuleLoaded("HierarchyTableEditor"))
 	{
@@ -34,4 +34,4 @@ void FHierarchyTableBuiltinEditorModule::ShutdownModule()
 	}
 }
 
-IMPLEMENT_MODULE(FHierarchyTableBuiltinEditorModule, HierarchyTableBuiltinEditor)
+IMPLEMENT_MODULE(FHierarchyTableAnimationEditorModule, HierarchyTableAnimationEditor)

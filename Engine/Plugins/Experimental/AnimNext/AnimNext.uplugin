@@ -43,9 +43,9 @@
 			"Enabled": true
 		},
 		{
-			"Name": "HierarchyTableBuiltin",
+			"Name": "HierarchyTableAnimation",
 			"Enabled": true
-		},
+		}
 	],
 	"Modules" :
 	[

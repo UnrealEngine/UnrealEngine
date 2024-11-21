@@ -3,9 +3,9 @@
 using EpicGames.Core;
 using UnrealBuildTool;
 
-public class HierarchyTableBuiltinUncookedOnly : ModuleRules
+public class HierarchyTableAnimationUncookedOnly : ModuleRules
 {
-	public HierarchyTableBuiltinUncookedOnly(ReadOnlyTargetRules Target) : base(Target)
+	public HierarchyTableAnimationUncookedOnly(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PublicDependencyModuleNames.AddRange(
 			new string[]
@@ -27,7 +27,7 @@ public class HierarchyTableBuiltinUncookedOnly : ModuleRules
 			"UnrealEd",
 			"HierarchyTableRuntime",
 			"HierarchyTableEditor",
-			"HierarchyTableBuiltinRuntime"
+			"HierarchyTableAnimationRuntime"
 		);
 
 		if (Target.bBuildEditor == true)

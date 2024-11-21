@@ -2,9 +2,9 @@
 
 using UnrealBuildTool;
 
-public class HierarchyTableBuiltinRuntime : ModuleRules
+public class HierarchyTableAnimationRuntime : ModuleRules
 {
-	public HierarchyTableBuiltinRuntime(ReadOnlyTargetRules Target) : base(Target)
+	public HierarchyTableAnimationRuntime(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PublicDependencyModuleNames.AddRange(
 			new string[]

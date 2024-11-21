@@ -3,9 +3,9 @@
 using EpicGames.Core;
 using UnrealBuildTool;
 
-public class HierarchyTableBuiltinEditor : ModuleRules
+public class HierarchyTableAnimationEditor : ModuleRules
 {
-	public HierarchyTableBuiltinEditor(ReadOnlyTargetRules Target) : base(Target)
+	public HierarchyTableAnimationEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PrivateDependencyModuleNames.AddAll(
 			"Core",
@@ -17,7 +17,7 @@ public class HierarchyTableBuiltinEditor : ModuleRules
 			"UnrealEd",
 			"HierarchyTableRuntime",
 			"HierarchyTableEditor",
-			"HierarchyTableBuiltinRuntime",
+			"HierarchyTableAnimationRuntime",
 			"TypedElementFramework", // TODO: Remove
 			"ToolMenus"
 		);

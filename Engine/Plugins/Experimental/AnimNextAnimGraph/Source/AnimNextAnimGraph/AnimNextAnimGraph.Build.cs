@@ -22,7 +22,7 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"AnimNext",
 					"HierarchyTableRuntime",
-					"HierarchyTableBuiltinRuntime"
+					"HierarchyTableAnimationRuntime"
 				}
 			);
 

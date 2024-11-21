@@ -12,7 +12,7 @@ class UHierarchyTable;
 enum class EHierarchyTableEntryType : uint8;
 
 USTRUCT(BlueprintInternalUseOnly)
-struct HIERARCHYTABLEBUILTINRUNTIME_API FAnimNode_BlendProfileLayeredBlend : public FAnimNode_Base
+struct HIERARCHYTABLEANIMATIONRUNTIME_API FAnimNode_BlendProfileLayeredBlend : public FAnimNode_Base
 {
 	GENERATED_BODY()
 

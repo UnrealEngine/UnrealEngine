@@ -17,17 +17,17 @@
 	"Installed": false,
 	"Modules": [
 		{
-			"Name": "HierarchyTableBuiltinRuntime",
+			"Name": "HierarchyTableAnimationRuntime",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "HierarchyTableBuiltinEditor",
+			"Name": "HierarchyTableAnimationEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "HierarchyTableBuiltinUncookedOnly",
+			"Name": "HierarchyTableAnimationUncookedOnly",
 			"Type": "UncookedOnly",
 			"LoadingPhase": "Default"
 		}
