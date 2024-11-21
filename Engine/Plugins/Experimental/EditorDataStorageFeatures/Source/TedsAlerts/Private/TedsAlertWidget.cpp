@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Widgets/AlertWidget.h"
+#include "TedsAlertWidget.h"
 
 #include "Columns/SlateHeaderColumns.h"
-#include "Elements/Columns/TypedElementAlertColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
+#include "TedsAlertColumns.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SOverlay.h"
@@ -19,20 +19,22 @@ namespace UE::Editor::DataStorage::Widgets::Private
 	void UpdateWidget(const TSharedPtr<SWidget>& Widget, const FText& Alert, bool bIsWarning, uint16 ErrorCount, uint16 WarningCount,
 		RowHandle RowWithAlertAction)
 	{
+		using namespace UE::Editor::DataStorage::Columns;
+
 		if (Widget)
 		{
 			uint32 ChildCount = ErrorCount + WarningCount;
 			if (FChildren* Children = Widget->GetChildren())
 			{
-				SImage& Background = 
+				SImage& Background =
 					static_cast<SImage&>(*Children->GetSlotAt(FAlertWidgetConstructor::IconBackgroundSlot).GetWidget());
-				SImage& Badge = 
+				SImage& Badge =
 					static_cast<SImage&>(*Children->GetSlotAt(FAlertWidgetConstructor::IconBadgeSlot).GetWidget());
 				STextBlock& CounterText =
 					static_cast<STextBlock&>(*Children->GetSlotAt(FAlertWidgetConstructor::CounterTextSlot).GetWidget());
 				SButton& ActionButton =
 					static_cast<SButton&>(*Children->GetSlotAt(FAlertWidgetConstructor::ActionButtonSlot).GetWidget());
-				
+
 				// Setup the background image
 				if (ChildCount > 0)
 				{
@@ -79,7 +81,7 @@ namespace UE::Editor::DataStorage::Widgets::Private
 						CounterText.SetText(FText::AsNumber(TotalChildCount));
 						CounterText.SetFont(FCoreStyle::GetDefaultFontStyle("Regular", FAlertWidgetConstructor::BadgeFontSize));
 						CounterText.SetMargin(FMargin(
-							FAlertWidgetConstructor::BadgeHorizontalOffset, 
+							FAlertWidgetConstructor::BadgeHorizontalOffset,
 							FAlertWidgetConstructor::BadgeVerticalOffset));
 					}
 					else
@@ -124,8 +126,8 @@ namespace UE::Editor::DataStorage::Widgets::Private
 					ActionButton.SetOnClicked(FOnClicked::CreateLambda([RowWithAlertAction]()
 						{
 							const IEditorDataStorageProvider* DataStorage = GetDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-							if (const FTypedElementAlertActionColumn* Action =
-								DataStorage->GetColumn<FTypedElementAlertActionColumn>(RowWithAlertAction))
+							if (const FAlertActionColumn* Action =
+								DataStorage->GetColumn<FAlertActionColumn>(RowWithAlertAction))
 							{
 								Action->Action(RowWithAlertAction);
 							}
@@ -150,13 +152,14 @@ void UAlertWidgetFactory::RegisterWidgetConstructors(
 	IEditorDataStorageProvider& DataStorage,
 	IEditorDataStorageUiProvider& DataStorageUi) const
 {
+	using namespace UE::Editor::DataStorage::Columns;
 	using namespace UE::Editor::DataStorage::Queries;
 
 	DataStorageUi.RegisterWidgetFactory<FAlertWidgetConstructor>(FName(TEXT("General.Cell")),
-		TColumn<FTypedElementAlertColumn>() || TColumn<FTypedElementChildAlertColumn>());
-	
+		TColumn<FAlertColumn>() || TColumn<FChildAlertColumn>());
+
 	DataStorageUi.RegisterWidgetFactory<FAlertHeaderWidgetConstructor>(FName(TEXT("General.Header")),
-		TColumn<FTypedElementAlertColumn>() || TColumn<FTypedElementChildAlertColumn>());
+		TColumn<FAlertColumn>() || TColumn<FChildAlertColumn>());
 }
 
 void UAlertWidgetFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
@@ -167,31 +170,32 @@ void UAlertWidgetFactory::RegisterQueries(IEditorDataStorageProvider& DataStorag
 
 void UAlertWidgetFactory::RegisterAlertQueries(IEditorDataStorageProvider& DataStorage)
 {
+	using namespace UE::Editor::DataStorage::Columns;
 	using namespace UE::Editor::DataStorage::Queries;
-	
+
 	QueryHandle UpdateWidget_OnlyAlert = DataStorage.RegisterQuery(
 		Select()
-			.ReadOnly<FTypedElementAlertColumn>()
+		.ReadOnly<FAlertColumn>()
 		.Where()
 			.Any<FTypedElementSyncFromWorldTag, FTypedElementSyncBackToWorldTag>()
-			.None<FTypedElementChildAlertColumn>()
+			.None<FChildAlertColumn>()
 		.Compile());
 
 	QueryHandle UpdateWidget_OnlyChildAlert = DataStorage.RegisterQuery(
 		Select()
-			.ReadOnly<FTypedElementChildAlertColumn>()
+		.ReadOnly<FChildAlertColumn>()
 		.Where()
 			.Any<FTypedElementSyncFromWorldTag, FTypedElementSyncBackToWorldTag>()
-			.None<FTypedElementAlertColumn>()
+			.None<FAlertColumn>()
 		.Compile());
 
 	QueryHandle UpdateWidget_Both = DataStorage.RegisterQuery(
 		Select()
-			.ReadOnly<FTypedElementAlertColumn, FTypedElementChildAlertColumn>()
+		.ReadOnly<FAlertColumn, FChildAlertColumn>()
 		.Where()
 			.Any<FTypedElementSyncFromWorldTag, FTypedElementSyncBackToWorldTag>()
 		.Compile());
-	
+
 	DataStorage.RegisterQuery(
 		Select(TEXT("Update alert widget state"),
 			FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncWidgets))
@@ -201,61 +205,62 @@ void UAlertWidgetFactory::RegisterAlertQueries(IEditorDataStorageProvider& DataS
 				const FTypedElementRowReferenceColumn& ReferenceColumn)
 			{
 				Context.RunSubquery(0, ReferenceColumn.Row, CreateSubqueryCallbackBinding(
-					[&Widget](ISubqueryContext& Context, RowHandle Row, const FTypedElementAlertColumn& Alert)
+					[&Widget](ISubqueryContext& Context, RowHandle Row, const FAlertColumn& Alert)
 					{
 						checkf(
-							Alert.AlertType == FTypedElementAlertColumnType::Warning ||
-							Alert.AlertType == FTypedElementAlertColumnType::Error,
+							Alert.AlertType == FAlertColumnType::Warning ||
+							Alert.AlertType == FAlertColumnType::Error,
 							TEXT("Alert column has unsupported type %i"), static_cast<int>(Alert.AlertType));
 						Widgets::Private::UpdateWidget(Widget.Widget.Pin(), Alert.Message,
-							Alert.AlertType == FTypedElementAlertColumnType::Warning, 0, 0,
-							Context.HasColumn<FTypedElementAlertActionColumn>() ? Row : InvalidRowHandle);
+							Alert.AlertType == FAlertColumnType::Warning, 0, 0,
+							Context.HasColumn<FAlertActionColumn>() ? Row : InvalidRowHandle);
 					}));
 				Context.RunSubquery(1, ReferenceColumn.Row, CreateSubqueryCallbackBinding(
-					[&Widget](ISubqueryContext& Context, RowHandle Row, const FTypedElementChildAlertColumn& ChildAlert)
+					[&Widget](ISubqueryContext& Context, RowHandle Row, const FChildAlertColumn& ChildAlert)
 					{
 						Widgets::Private::UpdateWidget(Widget.Widget.Pin(), FText::GetEmpty(), false,
-							ChildAlert.Counts[static_cast<size_t>(FTypedElementAlertColumnType::Error)],
-							ChildAlert.Counts[static_cast<size_t>(FTypedElementAlertColumnType::Warning)],
-							Context.HasColumn<FTypedElementAlertActionColumn>() ? Row : InvalidRowHandle);
+							ChildAlert.Counts[static_cast<size_t>(FAlertColumnType::Error)],
+							ChildAlert.Counts[static_cast<size_t>(FAlertColumnType::Warning)],
+							Context.HasColumn<FAlertActionColumn>() ? Row : InvalidRowHandle);
 					}));
 				Context.RunSubquery(2, ReferenceColumn.Row, CreateSubqueryCallbackBinding(
 					[&Widget](
-						ISubqueryContext& Context, RowHandle Row, 
-						const FTypedElementAlertColumn& Alert, 
-						const FTypedElementChildAlertColumn& ChildAlert)
+						ISubqueryContext& Context, RowHandle Row,
+						const FAlertColumn& Alert,
+						const FChildAlertColumn& ChildAlert)
 					{
 						checkf(
-							Alert.AlertType == FTypedElementAlertColumnType::Warning ||
-							Alert.AlertType == FTypedElementAlertColumnType::Error,
+							Alert.AlertType == FAlertColumnType::Warning ||
+							Alert.AlertType == FAlertColumnType::Error,
 							TEXT("Alert column has unsupported type %i"), static_cast<int>(Alert.AlertType));
 						Widgets::Private::UpdateWidget(Widget.Widget.Pin(), Alert.Message,
-							Alert.AlertType == FTypedElementAlertColumnType::Warning,
-							ChildAlert.Counts[static_cast<size_t>(FTypedElementAlertColumnType::Error)],
-							ChildAlert.Counts[static_cast<size_t>(FTypedElementAlertColumnType::Warning)],
-							Context.HasColumn<FTypedElementAlertActionColumn>() ? Row : InvalidRowHandle);
+							Alert.AlertType == FAlertColumnType::Warning,
+							ChildAlert.Counts[static_cast<size_t>(FAlertColumnType::Error)],
+							ChildAlert.Counts[static_cast<size_t>(FAlertColumnType::Warning)],
+							Context.HasColumn<FAlertActionColumn>() ? Row : InvalidRowHandle);
 					}));
 			}
 		)
 		.Where()
 			.All<FAlertWidgetTag>()
-			.DependsOn()
-				.SubQuery(UpdateWidget_OnlyAlert)
-				.SubQuery(UpdateWidget_OnlyChildAlert)
-				.SubQuery(UpdateWidget_Both)
+		.DependsOn()
+			.SubQuery(UpdateWidget_OnlyAlert)
+			.SubQuery(UpdateWidget_OnlyChildAlert)
+			.SubQuery(UpdateWidget_Both)
 		.Compile());
 }
 
 void UAlertWidgetFactory::RegisterAlertHeaderQueries(IEditorDataStorageProvider& DataStorage)
 {
+	using namespace UE::Editor::DataStorage::Columns;
 	using namespace UE::Editor::DataStorage::Queries;
-	
+
 	QueryHandle AlertCount = DataStorage.RegisterQuery(
 		Count()
 		.Where()
-			.Any<FTypedElementAlertColumn>()
+			.Any<FAlertColumn>()
 		.Compile());
-	
+
 	DataStorage.RegisterQuery(
 		Select(TEXT("Update alert header"),
 			FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncWidgets))
@@ -282,7 +287,7 @@ void UAlertWidgetFactory::RegisterAlertHeaderQueries(IEditorDataStorageProvider&
 	DataStorage.RegisterQuery(
 		Select(TEXT("Update active alert header"),
 			FProcessor(EQueryTickPhase::FrameEnd, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncWidgets))
-				.SetExecutionMode(EExecutionMode::GameThread),
+			.SetExecutionMode(EExecutionMode::GameThread),
 			[](IQueryContext& Context, RowHandle Row, FTypedElementSlateWidgetReferenceColumn& Widget)
 			{
 				FQueryResult Result = Context.RunSubquery(0);
@@ -344,7 +349,7 @@ TSharedPtr<SWidget> FAlertWidgetConstructor::CreateWidget(
 				.Image(FAppStyle::GetBrush("Icons.Alert.Badge"))
 				.DesiredSizeOverride(FVector2D(16.0f, 16.0f))
 		]
-		+ SOverlay::Slot()
+		+SOverlay::Slot()
 			.VAlign(VAlign_Bottom)
 			.HAlign(HAlign_Center)
 		[
@@ -365,28 +370,29 @@ bool FAlertWidgetConstructor::FinalizeWidget(IEditorDataStorageProvider* DataSto
 	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget)
 {
 	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Columns;
 
 	const FTypedElementRowReferenceColumn* RowReferenceColumn = DataStorage->GetColumn<FTypedElementRowReferenceColumn>(Row);
-	
+
 	if (!ensureMsgf(RowReferenceColumn, TEXT("The alert widget requires your widget to have a target row")))
 	{
 		return false;
 	}
-	
+
 	RowHandle TargetRow = RowReferenceColumn->Row;
-	const FTypedElementAlertColumn* Alert = DataStorage->GetColumn<FTypedElementAlertColumn>(TargetRow);
-	const FTypedElementChildAlertColumn* ChildAlert = DataStorage->GetColumn<FTypedElementChildAlertColumn>(TargetRow);
-	
-	uint16 ErrorCount = ChildAlert ? ChildAlert->Counts[static_cast<size_t>(FTypedElementAlertColumnType::Error)] : 0;
-	uint16 WarningCount = ChildAlert ? ChildAlert->Counts[static_cast<size_t>(FTypedElementAlertColumnType::Warning)] : 0;
+	const FAlertColumn* Alert = DataStorage->GetColumn<FAlertColumn>(TargetRow);
+	const FChildAlertColumn* ChildAlert = DataStorage->GetColumn<FChildAlertColumn>(TargetRow);
+
+	uint16 ErrorCount = ChildAlert ? ChildAlert->Counts[static_cast<size_t>(FAlertColumnType::Error)] : 0;
+	uint16 WarningCount = ChildAlert ? ChildAlert->Counts[static_cast<size_t>(FAlertColumnType::Warning)] : 0;
 
 	Widgets::Private::UpdateWidget(
-		Widget, 
-		Alert ? Alert->Message : FText::GetEmpty(), 
-		Alert ? (Alert->AlertType == FTypedElementAlertColumnType::Warning) : false, 
+		Widget,
+		Alert ? Alert->Message : FText::GetEmpty(),
+		Alert ? (Alert->AlertType == FAlertColumnType::Warning) : false,
 		ErrorCount, WarningCount,
-		DataStorage->HasColumns<FTypedElementAlertActionColumn>(TargetRow) ? TargetRow : InvalidRowHandle);
-	
+		DataStorage->HasColumns<FAlertActionColumn>(TargetRow) ? TargetRow : InvalidRowHandle);
+
 	return true;
 }
 
@@ -417,7 +423,7 @@ TConstArrayView<const UScriptStruct*> FAlertHeaderWidgetConstructor::GetAddition
 	return Columns;
 }
 
-bool FAlertHeaderWidgetConstructor::FinalizeWidget(IEditorDataStorageProvider* DataStorage, 
+bool FAlertHeaderWidgetConstructor::FinalizeWidget(IEditorDataStorageProvider* DataStorage,
 	IEditorDataStorageUiProvider* DataStorageUi, UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget)
 {
 	DataStorage->AddColumn(Row, FHeaderWidgetSizeColumn

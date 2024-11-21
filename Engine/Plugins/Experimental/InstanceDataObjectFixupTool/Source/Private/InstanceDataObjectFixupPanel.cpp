@@ -10,10 +10,10 @@
 #include "Modules/ModuleManager.h"
 #include "Editor.h"
 #include "Editor/PropertyEditor/Private/PropertyNode.h"
+#include "TedsAlerts.h"
 #include "UObject/PropertyBagRepository.h"
 #include "UObject/PropertyStateTracking.h"
 
-#include "Elements/Columns/TypedElementAlertColumns.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Interfaces/TypedElementDataStorageCompatibilityInterface.h"
@@ -260,13 +260,15 @@ FInstanceDataObjectFixupPanel::~FInstanceDataObjectFixupPanel()
 		{
 			if (!ObjectHasLoosePropertiesThatNeedFixup(Instance))
 			{
+				static FName AlertName = FName("EntityLoosePropertiesErrorAlert");
+
 				UE::FPropertyBagRepository& Repository = UE::FPropertyBagRepository::Get();
 				Repository.MarkAsFixedUp(Repository.FindInstanceForDataObject(Instance));
 
 				// If a UObject isn't registered with TEDS, there's a chance its parent is registered and is the one
 				// with the alert column on it, so search upward until the nearest registered parent is found.
 				RowHandle Row = DataStorageCompatibility->FindRowWithCompatibleObject(InstancesOwner ? InstancesOwner.Get() : Instance);
-				DataStorage->RemoveColumns<FTypedElementAlertColumn>(Row);
+				Alerts::RemoveAlert(*DataStorage, Row, AlertName);
 			}
 		}
 	}

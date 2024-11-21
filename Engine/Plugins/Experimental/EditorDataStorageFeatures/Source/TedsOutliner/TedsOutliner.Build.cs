@@ -32,6 +32,7 @@ public class TedsOutliner : ModuleRules
 					"UnrealEd", // FEditorUndoClient used by SSceneOutliner
 					"ToolMenus",
 					"ApplicationCore",
+					"TedsAlerts",
 					"TedsTableViewer",
 					"ToolWidgets",
 					"InputCore"

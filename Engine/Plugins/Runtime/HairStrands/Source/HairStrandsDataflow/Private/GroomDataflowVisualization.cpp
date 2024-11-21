@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "GroomDataflowVisualization.h"
 #include "GroomComponent.h"
@@ -6,7 +6,6 @@
 #include "Dataflow/DataflowEditorToolkit.h"
 #include "Dataflow/DataflowSimulationViewportClient.h"
 #include "Dataflow/DataflowSimulationScene.h"
-#include "Elements/Columns/TypedElementAlertColumns.h"
 
 #define LOCTEXT_NAMESPACE "ChaosClothAssetDataflowSimulationVisualization"
 

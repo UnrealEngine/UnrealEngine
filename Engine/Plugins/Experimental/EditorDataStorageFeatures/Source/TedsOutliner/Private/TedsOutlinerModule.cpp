@@ -7,7 +7,6 @@
 #include "TedsOutlinerMode.h"
 #include "WorkspaceMenuStructureModule.h"
 #include "WorkspaceMenuStructure.h"
-#include "Elements/Columns/TypedElementAlertColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
@@ -19,6 +18,7 @@
 #include "Modules/ModuleManager.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "Compatibility/SceneOutlinerRowHandleColumn.h"
+#include "TedsAlertColumns.h"
 #include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "TedsOutlinerModule"
@@ -118,19 +118,20 @@ void FTedsOutlinerModule::ShutdownModule()
 DataStorage::QueryHandle FTedsOutlinerModule::GetLevelEditorTedsOutlinerColumnQuery()
 {
 	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Columns;
 	IEditorDataStorageProvider* Storage = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
 		
 	using namespace DataStorage::Queries;
 
 	static DataStorage::QueryHandle ColumnQuery = Storage->RegisterQuery(
 		Select()
-			.ReadOnly<FTypedElementClassTypeInfoColumn, FTypedElementAlertColumn, FTypedElementChildAlertColumn, FVisibleInEditorColumn>()
+			.ReadOnly<FTypedElementClassTypeInfoColumn, FAlertColumn, FChildAlertColumn, FVisibleInEditorColumn>()
 		.Compile());
 
 	// Query to also include revision control info
 	static DataStorage::QueryHandle RevisionControlQuery = Storage->RegisterQuery(
 		Select()
-			.ReadOnly<FTypedElementClassTypeInfoColumn, FTypedElementPackageReference, FTypedElementAlertColumn, FVisibleInEditorColumn>()
+			.ReadOnly<FTypedElementClassTypeInfoColumn, FTypedElementPackageReference, FAlertColumn, FVisibleInEditorColumn>()
 		.Compile());
 
 	return Private::bUseNewRevisionControlWidgets ? RevisionControlQuery : ColumnQuery;

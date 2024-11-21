@@ -30,6 +30,7 @@ public class TedsContentBrowser : ModuleRules
 		            "ContentBrowser",
 		            "ContentBrowserData",
 		            "InputCore",
+					"TedsAlerts",
 		            "TedsAssetData",
 		            "ToolWidgets"
             	});

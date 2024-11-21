@@ -14,10 +14,10 @@
 #include "Elements/Interfaces/TypedElementQueryStorageInterfaces.h"
 #include "Experimental/ContentBrowserExtensionUtils.h"
 #include "TedsAssetDataColumns.h"
-#include "Elements/Columns/TypedElementAlertColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Framework/TypedElementIndexHasher.h"
 #include "String/LexFromString.h"
+#include "TedsAlerts.h"
 
 #define LOCTEXT_NAMESPACE "UTedsAssetDataFactory"
 
@@ -86,6 +86,8 @@ namespace UE::TedsAssetDataFactory::Private
 
 void UTedsAssetDataFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
 {
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Columns;
 	using namespace UE::Editor::DataStorage::Queries;
 
 	DataStorage.RegisterQuery(
@@ -160,6 +162,7 @@ void UTedsAssetDataFactory::RegisterQueries(IEditorDataStorageProvider& DataStor
 			[](IQueryContext& Context, const RowHandle* Rows)
 			{
 				const int32 NumRows = Context.GetRowCount();
+				static const FName AlertName = "NonSquareTextureAlert";
 
 				TConstArrayView<FItemStringAttributeColumn_Experimental> ColumnView = MakeConstArrayView(
 								Context.GetColumn<FItemStringAttributeColumn_Experimental>("Dimensions"),
@@ -169,14 +172,13 @@ void UTedsAssetDataFactory::RegisterQueries(IEditorDataStorageProvider& DataStor
 				{
 					if (UE::TedsAssetDataFactory::Private::IsTextureNonSquare(ColumnView[Index].Value))
 					{
-						FTypedElementAlertColumn Alert;
-						Alert.AlertType = FTypedElementAlertColumnType::Error;
-						Alert.Message = LOCTEXT("NonSquareTextureAlert", "Texture has a non-square aspect ratio");
-						Context.AddColumn(Rows[Index], MoveTemp(Alert));
+						Alerts::AddAlert(Context, Rows[Index], AlertName,
+							LOCTEXT("NonSquareTextureAlert", "Texture has a non-square aspect ratio."),
+							FAlertColumnType::Error);
 					}
 					else
 					{
-						Context.RemoveColumns<FTypedElementAlertColumn>(Rows[Index]);
+						Alerts::RemoveAlert(Context, Rows[Index], AlertName);
 					}
 				}
 			}

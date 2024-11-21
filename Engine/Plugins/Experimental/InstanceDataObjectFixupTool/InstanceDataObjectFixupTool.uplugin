@@ -15,8 +15,11 @@
 	"IsBetaVersion" : false,
 	"IsExperimentalVersion" : true,
 	"Installed" : false,
-	"Plugins": 
-	[
+	"Plugins": [
+		{
+			"Name": "EditorDataStorageFeatures",
+			"Enabled": true
+		}
 	],
 	"Modules" :
 	[

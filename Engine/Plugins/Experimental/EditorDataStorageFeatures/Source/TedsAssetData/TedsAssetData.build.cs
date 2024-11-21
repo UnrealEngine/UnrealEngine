@@ -27,6 +27,7 @@ public class TedsAssetData : ModuleRules
 					"Engine",
 					"Slate",
 					"SlateCore",
+					"TedsAlerts",
 					"TypedElementFramework",
 					"UnrealEd",
 					"UnrealEd",

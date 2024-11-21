@@ -20,6 +20,10 @@
 			"Type": "Editor"
 		},
 		{
+			"Name": "TedsAlerts",
+			"Type":  "Editor"
+		},
+		{
 			"Name": "TedsAssetData",
 			"Type":  "Editor"
 		},

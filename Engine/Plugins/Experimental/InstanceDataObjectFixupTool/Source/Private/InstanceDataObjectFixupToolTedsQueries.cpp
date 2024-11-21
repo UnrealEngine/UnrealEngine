@@ -2,7 +2,6 @@
 
 #include "InstanceDataObjectFixupToolTedsQueries.h"
 
-#include "Elements/Columns/TypedElementAlertColumns.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Common/EditorDataStorageFeatures.h"
@@ -12,7 +11,9 @@
 #include "UObject/PropertyBagRepository.h"
 #include "InstanceDataObjectFixupToolModule.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "TedsAlerts.h"
 #include "Widgets/Notifications/SNotificationList.h"
+
 #define LOCTEXT_NAMESPACE "FixupToolTedsQueries"
 
 void UInstanceDataObjectFixupToolTedsQueryFactory::RegisterQueries(IEditorDataStorageProvider& DataStorage)
@@ -23,26 +24,26 @@ void UInstanceDataObjectFixupToolTedsQueryFactory::RegisterQueries(IEditorDataSt
 		Select(
 			TEXT("Add fix-up tool to serialization placeholder alerts"),
 			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)),
-			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& Object)
+			[](IQueryContext& Context, RowHandle Row)
 			{
-				Context.AddColumn(Row, FTypedElementAlertActionColumn{ .Action = ShowFixUpToolForPlaceholders });
+				static FName AlertName("PlaceholderAlert");
+				Alerts::UpdateAlertAction(Context, Row, AlertName, ShowFixUpToolForPlaceholders);
 			})
 		.Where()
-			.All<FTypedElementSyncFromWorldTag, FTypedElementAlertColumn, FTypedElementPropertyBagPlaceholderTag>()
-			.None<FTypedElementAlertActionColumn>()
+			.All<FTypedElementSyncFromWorldTag, FTypedElementUObjectColumn, FTypedElementPropertyBagPlaceholderTag>()
 		.Compile());
 
 	DataStorage.RegisterQuery(
 		Select(
 			TEXT("Add fix-up tool to serialization loose property alerts"),
 			FProcessor(EQueryTickPhase::PrePhysics, DataStorage.GetQueryTickGroupName(EQueryTickGroups::SyncExternalToDataStorage)),
-			[](IQueryContext& Context, RowHandle Row, const FTypedElementUObjectColumn& Object)
+			[](IQueryContext& Context, RowHandle Row)
 			{
-				Context.AddColumn(Row, FTypedElementAlertActionColumn{ .Action = ShowFixUpToolForLooseProperties });
+				static FName AlertName = FName("EntityLoosePropertiesErrorAlert");
+				Alerts::UpdateAlertAction(Context, Row, AlertName, ShowFixUpToolForLooseProperties);
 			})
 		.Where()
-			.All<FTypedElementSyncFromWorldTag, FTypedElementAlertColumn, FTypedElementLoosePropertyTag>()
-			.None<FTypedElementAlertActionColumn>()
+			.All<FTypedElementSyncFromWorldTag, FTypedElementUObjectColumn, FTypedElementLoosePropertyTag>()
 		.Compile());
 }
 

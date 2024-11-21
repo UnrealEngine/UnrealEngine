@@ -6,19 +6,19 @@
 #include "Elements/Common/TypedElementCommonTypes.h"
 #include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 
-#include "AlertWidget.generated.h"
+#include "TedsAlertWidget.generated.h"
 
 UCLASS()
-class UAlertWidgetFactory : public UEditorDataStorageFactory
+class UAlertWidgetFactory final : public UEditorDataStorageFactory
 {
 	GENERATED_BODY()
 
 public:
-	TEDSOUTLINER_API ~UAlertWidgetFactory() override = default;
+	~UAlertWidgetFactory() override = default;
 
-	TEDSOUTLINER_API void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
+	void RegisterWidgetConstructors(IEditorDataStorageProvider& DataStorage,
 		IEditorDataStorageUiProvider& DataStorageUi) const override;
-	TEDSOUTLINER_API void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
+	void RegisterQueries(IEditorDataStorageProvider& DataStorage) override;
 
 private:
 	void RegisterAlertQueries(IEditorDataStorageProvider& DataStorage);
@@ -26,7 +26,7 @@ private:
 };
 
 USTRUCT()
-struct FAlertWidgetConstructor : public FTypedElementWidgetConstructor
+struct FAlertWidgetConstructor final : public FTypedElementWidgetConstructor
 {
 	GENERATED_BODY()
 
@@ -40,13 +40,13 @@ public:
 	static constexpr float BadgeHorizontalOffset = 13.0f;
 	static constexpr float BadgeVerticalOffset = 1.0f;
 
-	TEDSOUTLINER_API FAlertWidgetConstructor();
-	TEDSOUTLINER_API ~FAlertWidgetConstructor() override = default;
+	FAlertWidgetConstructor();
+	~FAlertWidgetConstructor() override = default;
 
-protected:
-	TEDSOUTLINER_API TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
-	TEDSOUTLINER_API TConstArrayView<const UScriptStruct*> GetAdditionalColumnsList() const override;
-	TEDSOUTLINER_API bool FinalizeWidget(IEditorDataStorageProvider* DataStorage, IEditorDataStorageUiProvider* DataStorageUi,
+private:
+	TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+	TConstArrayView<const UScriptStruct*> GetAdditionalColumnsList() const override;
+	bool FinalizeWidget(IEditorDataStorageProvider* DataStorage, IEditorDataStorageUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget) override;
 };
 
@@ -57,18 +57,18 @@ struct FAlertWidgetTag : public FEditorDataStorageTag
 };
 
 USTRUCT()
-struct FAlertHeaderWidgetConstructor : public FTypedElementWidgetConstructor
+struct FAlertHeaderWidgetConstructor final : public FTypedElementWidgetConstructor
 {
 	GENERATED_BODY()
 
 public:
-	TEDSOUTLINER_API FAlertHeaderWidgetConstructor();
-	TEDSOUTLINER_API ~FAlertHeaderWidgetConstructor() override = default;
+	FAlertHeaderWidgetConstructor();
+	~FAlertHeaderWidgetConstructor() override = default;
 
 protected:
-	TEDSOUTLINER_API TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
-	TEDSOUTLINER_API TConstArrayView<const UScriptStruct*> GetAdditionalColumnsList() const override;
-	TEDSOUTLINER_API bool FinalizeWidget(IEditorDataStorageProvider* DataStorage, IEditorDataStorageUiProvider* DataStorageUi,
+	TSharedPtr<SWidget> CreateWidget(const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+	TConstArrayView<const UScriptStruct*> GetAdditionalColumnsList() const override;
+	bool FinalizeWidget(IEditorDataStorageProvider* DataStorage, IEditorDataStorageUiProvider* DataStorageUi,
 		UE::Editor::DataStorage::RowHandle Row, const TSharedPtr<SWidget>& Widget) override;
 };
 
