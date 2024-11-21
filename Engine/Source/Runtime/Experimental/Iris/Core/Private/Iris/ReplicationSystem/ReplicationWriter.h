@@ -255,6 +255,8 @@ private:
 		uint32 bHasHugeObjectToSend : 1;
 		// Whether there are OOB attachments to send or not
 		uint32 bHasOOBAttachmentsToSend : 1;
+		// Whether this packet is mainly intended for OOB and HugeObject data
+		uint32 bIsOOBPacket : 1;
 		// Whether this context is valid or not
 		uint32 bIsValid : 1;
 
