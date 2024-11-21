@@ -260,7 +260,7 @@ bool FTasksService::AreTasksPendingQueue() const
 }
 
 
-bool FTasksService::GetIsRunSuccessful() const
+bool FTasksService::GetIsRunSuccessful(bool bWaitForOptionalCompletes) const
 {
 	for(const TPair<FName, TSharedPtr<FValidatorBase>>& TaskPair : Tasks)
 	{
@@ -273,7 +273,7 @@ bool FTasksService::GetIsRunSuccessful() const
 		}
 		else
 		{
-			if (TaskPair.Value->Definition->bRequireCompleteWhenOptional && TaskPair.Value->GetIsRunningOrQueued())
+			if (bWaitForOptionalCompletes && TaskPair.Value->Definition->bRequireCompleteWhenOptional && TaskPair.Value->GetIsRunningOrQueued())
 			{
 				return false;
 			}

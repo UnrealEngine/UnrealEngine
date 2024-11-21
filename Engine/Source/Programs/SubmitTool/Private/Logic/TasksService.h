@@ -32,7 +32,7 @@ public:
 	virtual void CheckForLocalFileEdit();
 	virtual void CheckForTagSkips();
 
-	virtual bool GetIsRunSuccessful() const;
+	virtual bool GetIsRunSuccessful(bool bWaitForOptionalCompletes = true) const;
 	virtual bool GetIsAnyTaskRunning() const;
 	virtual bool AreTasksPendingQueue() const;
 
