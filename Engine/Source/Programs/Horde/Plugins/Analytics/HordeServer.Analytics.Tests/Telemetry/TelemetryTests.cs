@@ -443,7 +443,6 @@ namespace HordeServer.Analytics.Tests.Telemetry
 			}
 		}
 
-		/*
 		[TestMethod]
 		public async Task TopAndBottomAsync()
 		{
@@ -508,7 +507,7 @@ namespace HordeServer.Analytics.Tests.Telemetry
 
 			// BottomN
 			{
-				Clock.UtcNow = new DateTime(2023, 6, 8, 4, 30, 0, DateTimeKind.Utc);
+				Clock.UtcNow = new DateTime(2024, 6, 8, 4, 30, 0, DateTimeKind.Utc);
 
 				MetricConfig metricConfig = new MetricConfig();
 				metricConfig.Id = new MetricId("test-metric-1");
@@ -551,7 +550,7 @@ namespace HordeServer.Analytics.Tests.Telemetry
 				await sink.FlushAsync(CancellationToken.None);
 				await collection.FlushAsync(CancellationToken.None);
 
-				List<IMetric> metrics = await collection.FindAsync(telemetryStoreConfig.Id, [metricConfig.Id]);
+				List<IMetric> metrics = await collection.FindAsync(telemetryStoreConfig.Id, [metricConfig.Id], new DateTime(2024, 1, 1, 1, 1, 1, DateTimeKind.Utc));
 				metrics = metrics.OrderBy(x => x.Group).ToList();
 				Assert.AreEqual(3, metrics.Count);
 
@@ -567,7 +566,6 @@ namespace HordeServer.Analytics.Tests.Telemetry
 				Assert.AreEqual(1, metrics[2].Count);
 				Assert.AreEqual(5, metrics[2].Value);
 			}
-		}
-		*/
+		}		
 	}
 }
