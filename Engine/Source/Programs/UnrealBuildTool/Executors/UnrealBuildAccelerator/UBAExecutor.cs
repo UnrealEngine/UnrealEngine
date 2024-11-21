@@ -126,7 +126,10 @@ namespace UnrealBuildTool
 			foreach (TargetDescriptor targetDescriptor in targetDescriptors)
 			{
 				if (targetDescriptor.HotReloadMode != HotReloadMode.Disabled)
+				{
 					UBAConfig.bStoreObjFilesCompressed = false;
+					UBAConfig.CacheServer = null;
+				}
 				targetDescriptor.AdditionalArguments.ApplyTo(this);
 				targetDescriptor.AdditionalArguments.ApplyTo(UBAConfig);
 				hordeAgentCoordinators.Add(new UBAAgentCoordinatorHorde(logger, UBAConfig, targetDescriptor.AdditionalArguments, targetDescriptor.ProjectFile?.Directory));
@@ -239,8 +242,10 @@ namespace UnrealBuildTool
 
 		private static void RemoveLogLineSpam(List<string> logLines)
 		{
-			logLines.RemoveAll((line) => 
-			((line.StartsWith("   Creating library ", StringComparison.OrdinalIgnoreCase) || line.StartsWith("   Creating object ", StringComparison.OrdinalIgnoreCase)) && line.EndsWith(".exp", StringComparison.OrdinalIgnoreCase)) || line.EndsWith("file(s) copied.", StringComparison.OrdinalIgnoreCase));
+			logLines.RemoveAll(line => 
+				line.StartsWith("   Creating library ", StringComparison.Ordinal) ||
+				line.StartsWith("   Creating object ", StringComparison.Ordinal) ||
+				line.EndsWith("file(s) copied.", StringComparison.Ordinal));
 		}
 
 		class UBAActionArtifactCache : IActionArtifactCache

@@ -244,6 +244,35 @@ class CppRootPaths : IEnumerable<(uint id, DirectoryReference vfs, DirectoryRefe
 	}
 
 	/// <summary>
+	/// Always return a local file reference (convert from vfs if needed)
+	/// </summary>
+	public FileReference GetLocalPath(FileReference reference)
+	{
+		if (!bUseVfs)
+		{
+			return reference;
+		}
+
+		foreach (KeyValuePair<CppRootPathFolder, (DirectoryReference vfs, DirectoryReference local)> item in _lookup)
+		{
+			if (reference.IsUnderDirectory(item.Value.vfs))
+			{
+				return FileReference.FromString(item.Value.local.FullName + reference.FullName.Substring(item.Value.vfs.FullName.Length));
+			}
+		}
+
+		foreach (KeyValuePair<string, (DirectoryReference vfs, DirectoryReference local)> item in _extras)
+		{
+			if (reference.IsUnderDirectory(item.Value.vfs))
+			{
+				return FileReference.FromString(item.Value.local.FullName + reference.FullName.Substring(item.Value.vfs.FullName.Length));
+			}
+		}
+
+		return reference;
+	}
+
+	/// <summary>
 	/// Populate from json objects
 	/// </summary>
 	public void Read(JsonObject Object)
