@@ -491,19 +491,11 @@ namespace UE::PixelStreamingVCam
 			}
 
 			MediaOutput->GetStreamer()->SetTargetWindow(InputWindow);
-			if (const TSharedPtr<FSceneViewport> Viewport = This->GetTargetSceneViewport())
-			{
-				MediaOutput->GetStreamer()->SetTargetViewport(Viewport->GetViewportWidget());
-			}
 			MediaOutput->GetStreamer()->SetInputHandlerType(EPixelStreamingInputType::RouteToWidget);
 		}
 		else
 		{
 			MediaOutput->GetStreamer()->SetTargetWindow(This->GetTargetInputWindow());
-			if (const TSharedPtr<FSceneViewport> Viewport = This->GetTargetSceneViewport())
-			{
-				MediaOutput->GetStreamer()->SetTargetViewport(Viewport->GetViewportWidget());
-			}
 			MediaOutput->GetStreamer()->SetInputHandlerType(EPixelStreamingInputType::RouteToWidget);
 			UE_LOG(LogPixelStreamingVCam, Log, TEXT("InputChannel callback - Routing input to active viewport"));
 		}
