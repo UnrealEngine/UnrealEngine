@@ -333,19 +333,21 @@ void FVisualLogger::AddObjectToAllowList(const UObject& InObject)
 
 	if (!bIsAlreadyInSet)
 	{
-		FVisualLogEntry* CurrentEntry = CurrentEntryPerObject.Find(&InObject);
-		if (CurrentEntry)
 		{
-			CurrentEntry->SetPassedObjectAllowList(true);
+			UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryPerObject.EntriesAccessDetector);
+			if (FVisualLogEntry* CurrentEntry = CurrentEntryPerObject.Find(&InObject))
+			{
+				CurrentEntry->SetPassedObjectAllowList(true);
+			}
 		}
 
-	    // We are not locking the thread entry map, we do not expect other threads adding new entries while editing allow list
-	    UE_MT_SCOPED_READ_ACCESS(CurrentEntryMapsAccessDetector);
+		// We are not locking the thread entry map, we do not expect other threads adding new entries while editing allow list
+		UE_MT_SCOPED_READ_ACCESS(ThreadLocalMapListAccessDetector);
 		for (FVisualLoggerObjectEntryMap* ThreadCurrentEntryMap : ThreadCurrentEntryMaps)
 		{
 			checkf(ThreadCurrentEntryMap, TEXT("Unexpected null map entry pointer"));
-			FVisualLogEntry* ThreadCurrentEntry = ThreadCurrentEntryMap->Find(&InObject);
-			if (ThreadCurrentEntry)
+			UE_MT_SCOPED_WRITE_ACCESS(ThreadCurrentEntryMap->EntriesAccessDetector);
+			if (FVisualLogEntry* ThreadCurrentEntry = ThreadCurrentEntryMap->Find(&InObject))
 			{
 				ThreadCurrentEntry->SetPassedObjectAllowList(true);
 			}
@@ -358,19 +360,21 @@ void FVisualLogger::ClearObjectAllowList()
 	FWriteScopeLock Lock(EntryRWLock);
 	for (FObjectKey It : ObjectAllowList)
 	{
-		FVisualLogEntry* CurrentEntry = CurrentEntryPerObject.Find(It);
-		if (CurrentEntry)
 		{
-			CurrentEntry->SetPassedObjectAllowList(false);
+			UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryPerObject.EntriesAccessDetector);
+			if (FVisualLogEntry* CurrentEntry = CurrentEntryPerObject.Find(It))
+			{
+				CurrentEntry->SetPassedObjectAllowList(false);
+			}
 		}
 
-	    // We are not locking the thread entry map, we do not expect other threads adding new entries while editing allow list
-	    UE_MT_SCOPED_READ_ACCESS(CurrentEntryMapsAccessDetector);
+		// We are not locking the thread entry map, we do not expect other threads adding new entries while editing allow list
+		UE_MT_SCOPED_READ_ACCESS(ThreadLocalMapListAccessDetector);
 		for (FVisualLoggerObjectEntryMap* ThreadCurrentEntryMap : ThreadCurrentEntryMaps)
 		{
 			checkf(ThreadCurrentEntryMap, TEXT("Unexpected null map entry pointer"));
-			FVisualLogEntry* ThreadCurrentEntry = ThreadCurrentEntryMap->Find(It);
-			if (ThreadCurrentEntry)
+			UE_MT_SCOPED_WRITE_ACCESS(ThreadCurrentEntryMap->EntriesAccessDetector);
+			if (FVisualLogEntry* ThreadCurrentEntry = ThreadCurrentEntryMap->Find(It))
 			{
 				ThreadCurrentEntry->SetPassedObjectAllowList(false);
 			}
@@ -387,18 +391,35 @@ bool FVisualLogger::IsObjectAllowed(const UObject* InObject) const
 
 FVisualLogEntry* FVisualLogger::GetLastEntryForObject(const UObject* Object)
 {
+	FVisualLogEntry* FoundEntry = nullptr;
+	ExecuteOnLastEntryForObject(Object, [&FoundEntry](FVisualLogEntry& LogEntry)
+	{
+		FoundEntry = &LogEntry;
+	});
+
+	return FoundEntry;
+}
+
+bool FVisualLogger::ExecuteOnLastEntryForObject(const UObject* Object, TFunctionRef<void(FVisualLogEntry&)> Function)
+{
 	const UObject* LogOwner = nullptr;
 	{
 		FTransactionallySafeReadScopeLock Lock(RedirectRWLock);
 		LogOwner = FindRedirectionInternal(Object);
 	}
-	if (LogOwner == nullptr)
+
+	if (LogOwner != nullptr)
 	{
-		return nullptr;
+		FVisualLoggerObjectEntryMap& ThreadCurrentEntryMap = GetThreadCurrentEntryMap();
+		UE_MT_SCOPED_WRITE_ACCESS(ThreadCurrentEntryMap.EntriesAccessDetector);
+		if (FVisualLogEntry* LogEntry = ThreadCurrentEntryMap.Find(LogOwner))
+		{
+			Function(*LogEntry);
+			return true;
+		}
 	}
 
-	FVisualLoggerObjectEntryMap& ThreadCurrentEntryPerObject = GetThreadCurrentEntryMap();
-	return ThreadCurrentEntryPerObject.Find(LogOwner);
+	return false;
 }
 
 FVisualLogEntry* FVisualLogger::GetEntryToWrite(const UObject* Object, const double TimeStamp, ECreateIfNeeded ShouldCreate)
@@ -414,6 +435,8 @@ FVisualLogEntry* FVisualLogger::GetEntryToWrite(const UObject* Object, const dou
 	}
 
 	FVisualLoggerObjectEntryMap& ThreadCurrentEntryPerObject = GetThreadCurrentEntryMap();
+	// Using the Write access since it might flush and reset an entry and/or initialize one.
+	UE_MT_SCOPED_WRITE_ACCESS(ThreadCurrentEntryPerObject.EntriesAccessDetector);
 	FVisualLogEntry* ThreadCurrentEntry = ThreadCurrentEntryPerObject.Find(LogOwner);
 	bool bInitializeEntry = false;
 	if (ThreadCurrentEntry)
@@ -423,6 +446,7 @@ FVisualLogEntry* FVisualLogger::GetEntryToWrite(const UObject* Object, const dou
 			if (ThreadCurrentEntry->ShouldFlush(TimeStamp))
 			{
 				FWriteScopeLock Lock(EntryRWLock);
+				UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryPerObject.EntriesAccessDetector);
 				if (FVisualLogEntry* GlobalCurrentEntry = GetEntryToWriteInternal(LogOwner, ThreadCurrentEntry->TimeStamp, ShouldCreate))
 				{
 					ThreadCurrentEntry->MoveTo(*GlobalCurrentEntry);
@@ -439,6 +463,7 @@ FVisualLogEntry* FVisualLogger::GetEntryToWrite(const UObject* Object, const dou
 		if (ShouldCreate != ECreateIfNeeded::Create)
 		{
 			FReadScopeLock Lock(EntryRWLock);
+			UE_MT_SCOPED_READ_ACCESS(CurrentEntryPerObject.EntriesAccessDetector);
 			if (CurrentEntryPerObject.Find(LogOwner))
 			{
 				ShouldCreate = ECreateIfNeeded::Create;
@@ -473,7 +498,6 @@ FVisualLogEntry* FVisualLogger::GetEntryToWrite(const UObject* Object, const dou
 	return ThreadCurrentEntry;
 }
 
-
 FVisualLogEntry* FVisualLogger::GetEntryToWriteInternal(const UObject* Object, const double TimeStamp, const ECreateIfNeeded ShouldCreate)
 {
 	using namespace UE::VisLog::Private;
@@ -487,8 +511,10 @@ FVisualLogEntry* FVisualLogger::GetEntryToWriteInternal(const UObject* Object, c
 
 	// Entry can be created or reused (after being flushed) and will need to be initialized
 	bool bInitializeEntry = false;
-	FVisualLogEntry* CurrentEntry = CurrentEntryPerObject.Find(LogOwner);
 
+	// Using the Write access since it might flush and reset an entry and/or initialize one.
+	UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryPerObject.EntriesAccessDetector);
+	FVisualLogEntry* CurrentEntry = CurrentEntry = CurrentEntryPerObject.Find(LogOwner);
 	if (CurrentEntry)
 	{
 		if (CurrentEntry->ShouldLog(ShouldCreate))
@@ -588,7 +614,7 @@ FVisualLogEntry* FVisualLogger::GetEntryToWriteInternal(const UObject* Object, c
 	return CurrentEntry;
 }
 
-void FVisualLogger::CalculateEntryAllowLogging(FVisualLogEntry* CurrentEntry, const UObject* LogOwner, const UObject* Object)
+void FVisualLogger::CalculateEntryAllowLogging(FVisualLogEntry* CurrentEntry, const UObject* LogOwner, const UObject* Object) const
 {
 	// IsClassAllowed isn't super fast, but this gets calculated only once for every 
 	// object trying to log something
@@ -614,11 +640,12 @@ void FVisualLogger::Tick(float DeltaTime)
 
 void FVisualLogger::FlushThreadsEntries()
 {
-	// We are not locking the thread entry map, we do not expect other threads adding new entries while flushing
-	UE_MT_SCOPED_READ_ACCESS(CurrentEntryMapsAccessDetector);
+	UE_MT_SCOPED_READ_ACCESS(ThreadLocalMapListAccessDetector);
+	UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryPerObject.EntriesAccessDetector);
 	for (FVisualLoggerObjectEntryMap* ThreadCurrentEntryMap : ThreadCurrentEntryMaps)
 	{
 		checkf(ThreadCurrentEntryMap, TEXT("Unexpected null map entry pointer"));
+		UE_MT_SCOPED_READ_ACCESS(ThreadCurrentEntryMap->EntriesAccessDetector);
 		for (auto& ThreadCurrentEntry : *ThreadCurrentEntryMap)
 		{
 			if (ThreadCurrentEntry.Value.bIsInitialized)
@@ -639,6 +666,8 @@ void FVisualLogger::Flush()
 
 	FlushThreadsEntries();
 
+	// Using the Write access since it might flush and reset entries.
+	UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryPerObject.EntriesAccessDetector);
 	for (auto &CurrentEntry : CurrentEntryPerObject)
 	{
 		if (CurrentEntry.Value.bIsInitialized)
@@ -667,7 +696,7 @@ FVisualLogger::FVisualLoggerObjectEntryMap& FVisualLogger::GetThreadCurrentEntry
 	{
 		GThreadCurrentEntryPerObject = new FVisualLoggerObjectEntryMap();
 		FWriteScopeLock Lock(EntryRWLock);
-		UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryMapsAccessDetector);
+		UE_MT_SCOPED_WRITE_ACCESS(ThreadLocalMapListAccessDetector);
 		ThreadCurrentEntryMaps.Add(GThreadCurrentEntryPerObject);
 	}
 	checkf(GThreadCurrentEntryPerObject, TEXT("Unexpected null map entry pointer"));
@@ -869,50 +898,53 @@ void FVisualLogger::Cleanup(UWorld* OldWorld, const bool bReleaseMemory)
 		// perform cleanup only if provided world is valid and was registered
 		if (WorldToRedirectionMap.Remove(OldWorld))
 		{
-		    if (WorldToRedirectionMap.Num() == 0)
-            {
-                WorldToRedirectionMap.Reset();
-                ObjectToWorldMap.Reset();
-                ChildToOwnerMap.Reset();
-                CurrentEntryPerObject.Reset();
+			if (WorldToRedirectionMap.Num() == 0)
+			{
+				WorldToRedirectionMap.Reset();
+				ObjectToWorldMap.Reset();
+				ChildToOwnerMap.Reset();
 
-				UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryMapsAccessDetector);
+				UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryPerObject.EntriesAccessDetector);
+				CurrentEntryPerObject.Reset();
+
 				for (FVisualLoggerObjectEntryMap* ThreadCurrentEntryMap : ThreadCurrentEntryMaps)
 				{
 					checkf(ThreadCurrentEntryMap, TEXT("Unexpected null map entry pointer"));
+					UE_MT_SCOPED_WRITE_ACCESS(ThreadCurrentEntryMap->EntriesAccessDetector);
 					ThreadCurrentEntryMap->Reset();
 				}
 				ObjectToNamesMap.Reset();
-            }
-            else
-            {
-                for (auto It = ObjectToWorldMap.CreateIterator(); It; ++It)
-                {
-                    if (It.Value() == OldWorld)
-                    {
+			}
+			else
+			{
+				UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryPerObject.EntriesAccessDetector);
+				for (auto It = ObjectToWorldMap.CreateIterator(); It; ++It)
+				{
+					if (It.Value() == OldWorld)
+					{
 						FObjectKey Obj = It.Key();
-                        ObjectToWorldMap.Remove(Obj);
-                        CurrentEntryPerObject.Remove(Obj);
+						ObjectToWorldMap.Remove(Obj);
+						CurrentEntryPerObject.Remove(Obj);
 
-						UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryMapsAccessDetector);
 						for (FVisualLoggerObjectEntryMap* ThreadCurrentEntryMap : ThreadCurrentEntryMaps)
 						{
 							checkf(ThreadCurrentEntryMap, TEXT("Unexpected null map entry pointer"));
+							UE_MT_SCOPED_WRITE_ACCESS(ThreadCurrentEntryMap->EntriesAccessDetector);
 							ThreadCurrentEntryMap->Remove(Obj);
 						}
 						ObjectToNamesMap.Remove(Obj);
-                    }
-                }
+					}
+				}
 
-                for (FChildToOwnerRedirectionMap::TIterator It = ChildToOwnerMap.CreateIterator(); It; ++It)
-                {
+				for (FChildToOwnerRedirectionMap::TIterator It = ChildToOwnerMap.CreateIterator(); It; ++It)
+				{
 					UObject* Object = It->Key.ResolveObjectPtrEvenIfGarbage();
 					if (Object == nullptr || Object->GetWorld() == OldWorld)
-                    {
-                        It.RemoveCurrent();
-                    }
-                }
-            }
+					{
+						It.RemoveCurrent();
+					}
+				}
+			}
 		}
 	}
 	else
@@ -920,12 +952,14 @@ void FVisualLogger::Cleanup(UWorld* OldWorld, const bool bReleaseMemory)
 		WorldToRedirectionMap.Reset();
 		ObjectToWorldMap.Reset();
 		ChildToOwnerMap.Reset();
+
+		UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryPerObject.EntriesAccessDetector);
 		CurrentEntryPerObject.Reset();
 
-		UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryMapsAccessDetector);
 		for (FVisualLoggerObjectEntryMap* ThreadCurrentEntryMap : ThreadCurrentEntryMaps)
 		{
 			checkf(ThreadCurrentEntryMap, TEXT("Unexpected null map entry pointer"));
+			UE_MT_SCOPED_WRITE_ACCESS(ThreadCurrentEntryMap->EntriesAccessDetector);
 			ThreadCurrentEntryMap->Reset();
 		}
 		ObjectToNamesMap.Reset();

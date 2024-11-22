@@ -87,24 +87,24 @@ void UMassEntityEQSSpawnPointsGenerator::OnEQSQueryFinished(TSharedPtr<FEnvQuery
 	UE_VLOG(this, LogMassSpawner, Log, TEXT("Spawning at %d locations"), LocationIndex);
 	if (GetDefault<UMassGameplaySettings>()->bLogSpawnLocations)
 	{
-		if (FVisualLogEntry* LogEntry = FVisualLogger::Get().GetLastEntryForObject(this))
-		{
-			FVisualLogShapeElement Element(TEXT(""), FColor::Orange, /*Thickness*/20, LogMassSpawner.GetCategoryName());
-
-			Element.Points.Reserve(LocationIndex);
-			for (const FMassEntitySpawnDataGeneratorResult& Result : Results)
+		FVisualLogger::Get().ExecuteOnLastEntryForObject(this, [LocationIndex, &Results](FVisualLogEntry& LogEntry)
 			{
-				const FMassTransformsSpawnData& Transforms = Result.SpawnData.Get<FMassTransformsSpawnData>();
-				for (int i = 0; i < Result.NumEntities; i++)
+				FVisualLogShapeElement Element(TEXT(""), FColor::Orange, /*Thickness*/20, LogMassSpawner.GetCategoryName());
+
+				Element.Points.Reserve(LocationIndex);
+				for (const FMassEntitySpawnDataGeneratorResult& Result : Results)
 				{
-					Element.Points.Add(Transforms.Transforms[i].GetLocation());
+					const FMassTransformsSpawnData& Transforms = Result.SpawnData.Get<FMassTransformsSpawnData>();
+					for (int i = 0; i < Result.NumEntities; i++)
+					{
+						Element.Points.Add(Transforms.Transforms[i].GetLocation());
+					}
 				}
-			}
-			
-			Element.Type = EVisualLoggerShapeElement::SinglePoint;
-			Element.Verbosity = ELogVerbosity::Display;
-			LogEntry->AddElement(Element);
-		}
+
+				Element.Type = EVisualLoggerShapeElement::SinglePoint;
+				Element.Verbosity = ELogVerbosity::Display;
+				LogEntry.AddElement(Element);
+			});
 	}
 #endif // ENABLE_VISUAL_LOG
 

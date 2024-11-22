@@ -805,9 +805,21 @@ public:
 	 * @param LogCategory - The LogCategory we are logging about.  This function will only return a valid log entry if the visual logging is enabled for the category.
 	 */
 	[[nodiscard]] static ENGINE_API FVisualLogEntry* GetEntryToWrite(const UObject* LogOwner, const FLogCategoryBase& LogCategory);
+
 	/** Retrieves last used entry for given UObject
 	 *	@note this function can return null */
+	UE_DEPRECATED(5.6, "This method will no longer be exposed, use ExecuteOnLastEntryForObject instead.")
 	ENGINE_API FVisualLogEntry* GetLastEntryForObject(const UObject* Object);
+
+	/**
+	 * Executes the provided function using the last used entry for given UObject if any.
+	 * Method provides validation for thread safe access when adding information to an existing LogEntry.
+	 * @param Object The object to find a LogEntry for.
+	 * @param Function Function to execute if a valid view can be created.
+	 * @return Whether a LogEntry was found and the function was called
+	 */
+	ENGINE_API bool ExecuteOnLastEntryForObject(const UObject* Object, TFunctionRef<void(FVisualLogEntry&)> Function);
+
 	/** flush and serialize data if timestamp allows it */
 	ENGINE_API virtual void Flush() override;
 	/** Moves all threads entries into the global entry map */
@@ -850,15 +862,19 @@ public:
 	ENGINE_API void ClearObjectAllowList();
 	ENGINE_API bool IsObjectAllowed(const UObject* InObject) const;
 
-	typedef TMap<FObjectKey, FVisualLogEntry> FVisualLoggerObjectEntryMap;
+	struct FVisualLoggerObjectEntryMap : TMap<FObjectKey, FVisualLogEntry>
+	{
+		// Multithread access detector for map entries (adding/removing to/from the map or modifying an entry)
+		UE_MT_DECLARE_RW_RECURSIVE_ACCESS_DETECTOR(EntriesAccessDetector);
+	};
 
 private:
 	ENGINE_API FVisualLogger();
-	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override { ensureMsgf(0, TEXT("Regular serialize is forbiden for visual logs")); }
+	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override { ensureMsgf(0, TEXT("Regular serialize is forbidden for visual logs")); }
 
 	ENGINE_API FVisualLoggerObjectEntryMap& GetThreadCurrentEntryMap();
 
-	/** Get global entry to write where all logs are combined together, not thread safe */
+	/** Get global entry to write where all logs are combined, not thread safe */
 	ENGINE_API FVisualLogEntry* GetEntryToWriteInternal(const UObject* Object, double TimeStamp, ECreateIfNeeded ShouldCreate);
 
 	/** Redirect internal implementation, not thread safe */
@@ -868,7 +884,7 @@ private:
 	/** Cleanup invalid redirects */
 	ENGINE_API void CleanupRedirects();
 	/** Figure out all conditions if this entry is allowed to log */
-	ENGINE_API void CalculateEntryAllowLogging(FVisualLogEntry* CurrentEntry, const UObject* LogOwner, const UObject* Object);
+	ENGINE_API void CalculateEntryAllowLogging(FVisualLogEntry* CurrentEntry, const UObject* LogOwner, const UObject* Object) const;
 
 protected:
 	/** Flushes entries recorded in the frame */
@@ -912,8 +928,8 @@ protected:
 	// Threads current entry maps
 	TArray<FVisualLoggerObjectEntryMap*> ThreadCurrentEntryMaps;
 
-	// Multithread access detector for ThreadCurrentEntryMaps operations (adding/removing map to/from the list or in the map itself)
-	UE_MT_DECLARE_RW_ACCESS_DETECTOR(CurrentEntryMapsAccessDetector);
+	// Multithread access detector for the list of thread local FVisualLoggerObjectEntryMap. Each map has its own MT detector for its entries.
+	UE_MT_DECLARE_RW_ACCESS_DETECTOR(ThreadLocalMapListAccessDetector);
 
 	// Read Write lock protecting object entries
 	mutable FRWLock EntryRWLock;

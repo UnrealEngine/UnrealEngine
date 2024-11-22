@@ -1255,11 +1255,10 @@ ENavigationQueryResult::Type FPImplRecastNavMesh::PostProcessPathInternal(dtStat
 	if (dtStatusDetail(FindPathStatus, DT_INVALID_CYCLE_PATH))
 	{
 		UE_VLOG(NavMeshOwner, LogNavigation, Error, TEXT("FPImplRecastNavMesh::FindPath resulted in a cyclic path!"));
-		FVisualLogEntry* Entry = FVisualLogger::Get().GetLastEntryForObject(NavMeshOwner);
-		if (Entry)
+		FVisualLogger::Get().ExecuteOnLastEntryForObject(NavMeshOwner, [&Path](FVisualLogEntry& LogEntry)
 		{
-			Path.DescribeSelfToVisLog(Entry);
-		}
+			Path.DescribeSelfToVisLog(&LogEntry);
+		});
 	}
 #endif // ENABLE_VISUAL_LOG
 
