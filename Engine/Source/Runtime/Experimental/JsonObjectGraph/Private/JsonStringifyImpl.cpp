@@ -32,6 +32,7 @@ struct FPackageReferenceFinder : public FArchiveUObject
 		SetIsPersistent(true);
 		SetIsSaving(true);
 		SetFilterEditorOnly(bFilterEditorOnly);
+		SetUseUnversionedPropertySerialization(true);
 		ArIsObjectReferenceCollector = true;
 		ArShouldSkipBulkData = true;
 		if (Obj->HasAnyFlags(RF_ClassDefaultObject))
