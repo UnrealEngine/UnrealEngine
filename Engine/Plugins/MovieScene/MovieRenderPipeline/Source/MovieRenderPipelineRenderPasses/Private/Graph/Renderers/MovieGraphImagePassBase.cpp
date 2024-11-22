@@ -571,8 +571,11 @@ TSharedRef<::MoviePipeline::IMoviePipelineAccumulationArgs> FMovieGraphImagePass
 	AccumulationArgs->OutputMerger = InGraphRenderer->GetOwningGraph()->GetOutputMerger();
 	AccumulationArgs->ImageAccumulator = StaticCastSharedPtr<FImageOverlappedAccumulator>(AccumulatorInstance->Accumulator);
 	AccumulationArgs->AccumulatorInstance = SampleAccumulatorPool->GetAccumulatorInstance_GameThread<FImageOverlappedAccumulator>(InSampleState.TraversalContext.Time.OutputFrameNumber, InSampleState.TraversalContext.RenderDataIdentifier);
-	AccumulationArgs->bIsFirstSample = InSampleState.TraversalContext.Time.bIsFirstTemporalSampleForFrame;
-	AccumulationArgs->bIsLastSample = InSampleState.TraversalContext.Time.bIsLastTemporalSampleForFrame;
+	
+	const bool bFirstSpatialSample = InSampleState.TraversalContext.Time.SpatialSampleIndex == 0;
+	const bool bLastSpatialSample = InSampleState.TraversalContext.Time.SpatialSampleIndex == InSampleState.TraversalContext.Time.SpatialSampleCount - 1;
+	AccumulationArgs->bIsFirstSample = InSampleState.TraversalContext.Time.bIsFirstTemporalSampleForFrame && bFirstSpatialSample;
+	AccumulationArgs->bIsLastSample = InSampleState.TraversalContext.Time.bIsLastTemporalSampleForFrame && bLastSpatialSample;
 
 	return AccumulationArgs;
 }
