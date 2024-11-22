@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Widgets/SVerticalResizeBox.h"
+#include "SResizeBox.h"
 #include "Brushes/SlateColorBrush.h"
 #include "Widgets/Layout/SBox.h"
 

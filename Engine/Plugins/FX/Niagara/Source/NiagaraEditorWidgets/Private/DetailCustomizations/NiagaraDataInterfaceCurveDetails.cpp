@@ -31,7 +31,7 @@
 #include "SCurveKeyDetailPanel.h"
 #include "CurveEditorCommands.h"
 
-#include "Widgets/SVerticalResizeBox.h"
+#include "SResizeBox.h"
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Images/SImage.h"

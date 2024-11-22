@@ -48,7 +48,6 @@ public class NiagaraEditor : ModuleRules
 				"AssetDefinition",
 				"ContentBrowser",
 				"ContentBrowserData",
-				"ToolWidgets",
 				"AssetTools",
 				"LevelSequence",
 				"SparseVolumeTexture",
@@ -86,6 +85,7 @@ public class NiagaraEditor : ModuleRules
 				"EditorFramework",
                 "UnrealEd",
                 "AppFramework",
+				"ToolWidgets",
             }
         );
 

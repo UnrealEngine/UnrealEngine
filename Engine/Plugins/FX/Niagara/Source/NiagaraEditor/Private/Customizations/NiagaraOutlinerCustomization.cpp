@@ -24,11 +24,11 @@
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "SResizeBox.h"
 ///Niagara
 #include "NiagaraEditorModule.h"
 #include "NiagaraComponent.h"
 #include "NiagaraEditorStyle.h"
-#include "Widgets/SVerticalResizeBox.h"
 
 #include "NiagaraSimCache.h"
 
