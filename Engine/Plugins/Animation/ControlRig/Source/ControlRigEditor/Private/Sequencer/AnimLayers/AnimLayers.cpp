@@ -1864,10 +1864,10 @@ static void MergeControlRigSections(UMovieSceneControlRigParameterSection* BaseS
 		return (CRSection->GetControlNameMask(ControlElement->GetFName()) == false &&
 				CRSection->GetBlendType().IsValid() && CRSection->GetBlendType() == EMovieSceneBlendType::Override);
 	};
-	if (!BaseSection || !Section)
 	{
-		return;
-	}
+		return (CRSection->GetControlNameMask(ControlElement->GetFName()) == false &&
+				CRSection->GetBlendType().IsValid() && CRSection->GetBlendType() == EMovieSceneBlendType::Override);
+	};
 	TArrayView<FMovieSceneFloatChannel*> BaseFloatChannels = BaseSection->GetChannelProxy().GetChannels<FMovieSceneFloatChannel>();
 	if (BaseFloatChannels.Num() > 0)
 	{
@@ -1896,8 +1896,7 @@ static void MergeControlRigSections(UMovieSceneControlRigParameterSection* BaseS
 
 			if (FChannelMapInfo* pChannelIndex = BaseSection->ControlChannelMap.Find(ControlElement->GetFName()))
 			{
-				const int32 ChannelIndex = pChannelIndex->ChannelIndex;
-				
+				const int32 ChannelIndex = pChannelIndex->ChannelIndex;			
 				//if section is additive an control not there, skip it. we need to keep overrides since we may be blending over
 				//an additive and we want the full override value (with prpoer scale)
 				const bool bMaskKeyOut = (Section->GetBlendType().IsValid() && Section->GetBlendType() == EMovieSceneBlendType::Additive 
@@ -1914,8 +1913,8 @@ static void MergeControlRigSections(UMovieSceneControlRigParameterSection* BaseS
 					bBaseSectionResetActive = BaseSection->IsActive();
 					BaseSection->SetIsActive(false);
 				}
-				
-				if (ShouldDisableSection(Section,ControlElement))
+
+				if (ShouldDisableSection(Section, ControlElement))				
 				{
 					bSectionResetActive = Section->IsActive();
 					Section->SetIsActive(false);
@@ -2213,6 +2212,7 @@ bool UAnimLayers::MergeAnimLayers(ISequencer* InSequencer, const TArray<int32>& 
 		UAnimLayer* BaseLayer = LayersToMerge[Index + 1];
 		UAnimLayer* AnimLayer = LayersToMerge[Index];
 		BaseLayer->Modify();
+		AnimLayer->Modify();
 		for (TPair<TWeakObjectPtr<UObject>, FAnimLayerItem>& Pair : AnimLayer->AnimLayerItems)
 		{
 			if (Pair.Key != nullptr)
