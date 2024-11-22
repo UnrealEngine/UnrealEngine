@@ -188,6 +188,10 @@ public:
 	virtual void Tick(double InCurrentTime, float InDeltaTime)
 	{
 		TableViewerColumnImpl->Tick();
+		if (FallbackColumn)
+		{
+			FallbackColumn->Tick(InCurrentTime, InDeltaTime);
+		}
 	}
 
 	bool IsRowVisible(const UE::Editor::DataStorage::RowHandle InRowHandle) const
