@@ -74,6 +74,12 @@ FName UWorldBookmark::GetWorldNameAssetTag()
 	return NAME_WorldName;
 }
 
+FName UWorldBookmark::GetCategoryAssetTag()
+{
+	static const FName NAME_WorldBookmarkCategory = "WorldBookmarkCategory";
+	return NAME_WorldBookmarkCategory;
+}
+
 FSoftObjectPath UWorldBookmark::GetWorldFromAssetData(const FAssetData& InAssetData)
 {
 	FSoftObjectPath WorldPath;
@@ -86,6 +92,19 @@ FSoftObjectPath UWorldBookmark::GetWorldFromAssetData(const FAssetData& InAssetD
 	}
 
 	return WorldPath;
+}
+
+FWorldBookmarkCategory UWorldBookmark::GetCategoryFromAssetData(const FAssetData& InAssetData)
+{
+	FWorldBookmarkCategory Category;
+
+	FString CategoryImportText;
+	if (InAssetData.GetTagValue(GetCategoryAssetTag(), CategoryImportText))
+	{
+		FWorldBookmarkCategory::StaticStruct()->ImportText(*CategoryImportText, &Category, nullptr, PPF_None, GLog, FWorldBookmarkCategory::StaticStruct()->GetName());
+	}
+
+	return Category;
 }
 
 void UWorldBookmark::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
@@ -101,6 +120,13 @@ void UWorldBookmark::GetAssetRegistryTags(FAssetRegistryTagsContext Context) con
 			UAssetRegistryHelpers::FixupRedirectedAssetPath(WorldPath);
 
 			Context.AddTag(FAssetRegistryTag(GetWorldNameAssetTag(), WorldPath.ToString(), FAssetRegistryTag::TT_Hidden));
+		}
+
+		if (!Category.Name.IsNone())
+		{
+			FString CategoryExportText;
+			FWorldBookmarkCategory::StaticStruct()->ExportText(CategoryExportText, &Category, nullptr, nullptr, PPF_None, nullptr);
+			Context.AddTag(FAssetRegistryTag(GetCategoryAssetTag(), CategoryExportText, FAssetRegistryTag::TT_Hidden));
 		}
 	}
 }
@@ -281,6 +307,21 @@ void UWorldBookmark::SetUserLastLoadedTimeStampUTC(const FDateTime& InLastLoaded
 {
 	LastLoadedTimeStampUTC = InLastLoadedTimeStampUTC;
 	SaveConfig();
+}
+
+const FWorldBookmarkCategory& UWorldBookmark::GetBookmarkCategory() const
+{
+	return Category;
+}
+
+bool FWorldBookmarkCategory::operator<(const FWorldBookmarkCategory& Other) const
+{
+	if (Name.IsNone() || Other.Name.IsNone())
+	{
+		return Name.IsNone();
+	}
+
+	return Name.LexicalLess(Other.Name);
 }
 
 #undef LOCTEXT_NAMESPACE

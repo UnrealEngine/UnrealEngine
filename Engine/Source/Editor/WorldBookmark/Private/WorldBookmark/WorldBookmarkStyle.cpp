@@ -32,12 +32,16 @@ FWorldBookmarkStyle::FWorldBookmarkStyle()
 	Set("WorldBookmark.RemoveFromFavorite", new IMAGE_BRUSH("Icons/EmptyStar_16x", Icon16x16));
 	Set("WorldBookmark.PlayFromLocation", new IMAGE_BRUSH_SVG("Starship/Common/play", Icon20x20));
 	Set("WorldBookmark.MoveCameraToLocation", new IMAGE_BRUSH_SVG("Starship/EditorViewport/actor-pilot-camera", Icon16x16));
+	Set("WorldBookmark.MoveBookmarkToNewFolder", new CORE_IMAGE_BRUSH_SVG("Starship/Common/folder-plus", Icon16x16));
+	Set("WorldBookmark.CreateBookmarkInFolder", new IMAGE_BRUSH_SVG("Starship/AssetIcons/WorldBookmark_16", Icon16x16));
 
 	// Icons
-	Set("WorldBookmark.TabIcon", new IMAGE_BRUSH_SVG("Starship/AssetIcons/WorldBookmark_16", Icon16x16));
+	Set("WorldBookmark.TabIcon", new IMAGE_BRUSH_SVG("Starship/Common/Bookmarks", Icon16x16));
 	Set("WorldBookmark.IsFavorite", new IMAGE_BRUSH("Icons/Star_16x", Icon16x16));
 	Set("WorldBookmark.IsNotFavorite", new IMAGE_BRUSH("Icons/EmptyStar_16x", Icon16x16));
-	Set("WorldBookmark.RecentlyUsed", new IMAGE_BRUSH("Icons/Clock_24x", Icon16x16));
+	Set("WorldBookmark.RecentlyUsed", new CORE_IMAGE_BRUSH_SVG("Starship/Common/Recent", Icon20x20));
+	Set("WorldBookmark.FolderClosed", new CORE_IMAGE_BRUSH_SVG("Starship/Common/folder-closed", Icon16x16, FStyleColors::AccentFolder));
+	Set("WorldBookmark.FolderOpen", new CORE_IMAGE_BRUSH_SVG("Starship/Common/folder-open", Icon16x16, FStyleColors::AccentFolder));
 
 	FSlateStyleRegistry::RegisterSlateStyle(*this);
 }

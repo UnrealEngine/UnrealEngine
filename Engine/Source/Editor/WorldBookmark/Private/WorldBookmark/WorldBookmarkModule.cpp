@@ -38,6 +38,9 @@ void FWorldBookmarkModule::StartupModule()
 		ClassesToUnregisterOnShutdown.Add(UWorldBookmark::StaticClass()->GetFName());
 		PropertyModule.RegisterCustomClassLayout(UWorldBookmark::StaticClass()->GetFName(), FOnGetDetailCustomizationInstance::CreateStatic(&FWorldBookmarkDetailsCustomization::MakeInstance));
 
+		StructsToUnregisterOnShutdown.Add(UWorldBookmark::StaticClass()->GetFName());
+		PropertyModule.RegisterCustomPropertyTypeLayout(FWorldBookmarkCategory::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FWorldBookmarkCategoryCustomization::MakeInstance));
+
 		OnAddExtraObjectsToDeleteDelegateHandle = FEditorDelegates::OnAddExtraObjectsToDelete.AddRaw(this, &FWorldBookmarkModule::OnAddExtraObjectsToDelete);
 	}
 }
@@ -61,6 +64,11 @@ void FWorldBookmarkModule::ShutdownModule()
 			for (const FName& ClassName : ClassesToUnregisterOnShutdown)
 			{
 				PropertyModule->UnregisterCustomClassLayout(ClassName);
+			}
+
+			for (const FName& StructName : StructsToUnregisterOnShutdown)
+			{
+				PropertyModule->UnregisterCustomPropertyTypeLayout(StructName);
 			}
 		}
 

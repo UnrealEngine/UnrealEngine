@@ -1,13 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WorldBookmark/Browser/BookmarkTableRow.h"
+#include "WorldBookmark/Browser/Columns.h"
+#include "WorldBookmark/Browser/CommonTableRow.h"
+#include "WorldBookmark/Browser/Icons.h"
+#include "WorldBookmark/Browser/Settings.h"
+#include "WorldBookmark/WorldBookmark.h"
 
 #include "AssetToolsModule.h"
 #include "AssetViewUtils.h"
 #include "Modules/ModuleManager.h"
-#include "WorldBookmark/Browser/Columns.h"
-#include "WorldBookmark/Browser/Icons.h"
-#include "WorldBookmark/WorldBookmark.h"
+#include "Widgets/Colors/SColorBlock.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
@@ -16,13 +19,16 @@
 
 void FWorldBookmarkTableRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, FWorldBookmarkTreeItemRef InItem)
 {
-	WeakWorldBookmarkTreeItem = InItem;	
-	SMultiColumnTableRow<FWorldBookmarkTreeItemPtr>::Construct(InArgs, OwnerTable);
+	WeakTreeItem = InItem;
+	SMultiColumnTableRow<FWorldBookmarkTreeItemPtr>::Construct(
+		STableRow::FArguments(InArgs)
+		.OnDragDetected(this, &FWorldBookmarkTableRowBase::OnRowDragDetected),
+		OwnerTable);
 }
 
 TSharedRef<SWidget> FWorldBookmarkTableRow::GenerateWidgetForColumn(const FName& ColumnName)
 {
-	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = WeakWorldBookmarkTreeItem.Pin())
+	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = GetTreeItem())
 	{
 		if (ColumnName == WorldBookmarkBrowserColumn::Favorite.Id)
 		{
@@ -47,39 +53,18 @@ TSharedRef<SWidget> FWorldBookmarkTableRow::GenerateWidgetForColumn(const FName&
 		}
 		else if (ColumnName == WorldBookmarkBrowserColumn::Label.Id)
 		{
-			TSharedPtr<SInlineEditableTextBlock> InlineEditableTextBlock;
-
-			TSharedRef<SWidget> LabelWidget =
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot()
-				.Padding(10, 5, 0, 0)
-				.AutoHeight()
-				[
-					SAssignNew(InlineEditableTextBlock, SInlineEditableTextBlock)
-						.Text(FText::FromName(WorldBookmarkTreeItem->BookmarkAsset.AssetName))
-						.OnVerifyTextChanged(this, &FWorldBookmarkTableRow::OnLabelTextVerifyChanged)
-						.OnTextCommitted(this, &FWorldBookmarkTableRow::OnLabelTextCommitted)
-						.OnEnterEditingMode(this, &FWorldBookmarkTableRow::OnEnterEditingMode)
-						.OnExitEditingMode(this, &FWorldBookmarkTableRow::OnExitEditingMode)
-						.IsSelected(this, &FWorldBookmarkTableRow::IsSelected)
-				]
-				+ SVerticalBox::Slot()
-				.Padding(10, 0, 0, 5)
-				.AutoHeight()
-				[
-					SNew(STextBlock)
-						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-						.Text(this, &FWorldBookmarkTableRow::GetLastAccessedText)
-				];
-
-			WorldBookmarkTreeItem->OnRenameRequested.BindSP(InlineEditableTextBlock.Get(), &SInlineEditableTextBlock::EnterEditingMode);
-
-			return LabelWidget;
+			if (UWorldBookmarkBrowserSettings::IsViewMode(EWorldBookmarkBrowserViewMode::TreeView))
+			{
+				return GenerateLabelForTreeView();
+			}
+			else
+			{
+				return GenerateLabelForListView();
+			}
 		}
 		else if (ColumnName == WorldBookmarkBrowserColumn::World.Id)
 		{
 			return SNew(SBox)
-				.Padding(2.0f)
 				.HAlign(HAlign_Left)
 				.VAlign(VAlign_Center)
 				[
@@ -87,72 +72,50 @@ TSharedRef<SWidget> FWorldBookmarkTableRow::GenerateWidgetForColumn(const FName&
 						.Text(this, &FWorldBookmarkTableRow::GetWorldNameText)
 				];
 		}
+		else if (ColumnName == WorldBookmarkBrowserColumn::Category.Id)
+		{
+			return SNew(SBox)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SColorBlock)
+						.Color(this, &FWorldBookmarkTableRow::GetCategoryColor)
+						.ToolTipText(this, &FWorldBookmarkTableRow::GetCategoryText)
+						.CornerRadius(FVector4(4.0f, 4.0f, 4.0f, 4.0f))
+				];
+		}
 	}
 
 	return SNullWidget::NullWidget;
 }
 
-static FSoftObjectPath GetBookmarkObjectPath(FWorldBookmarkTreeItemPtr InWorldBookmarkTreeItem)
+TSharedRef<SWidget> FWorldBookmarkTableRow::GenerateLabelForTreeView()
 {
-	return InWorldBookmarkTreeItem->BookmarkAsset.GetSoftObjectPath();
+	return CreateTreeLabelWidget(SharedThis(this));
 }
 
-static FSoftObjectPath GetRenamedBookmarkObjectPath(FWorldBookmarkTreeItemPtr InWorldBookmarkTreeItem, const FText& InNewAssetName)
+TSharedRef<SWidget> FWorldBookmarkTableRow::GenerateLabelForListView()
 {
-	const FString PackagePath = InWorldBookmarkTreeItem->BookmarkAsset.PackagePath.ToString();
-	const FString NewObjectPath = FString::Format(TEXT("{0}/{1}.{1}"), { *PackagePath, *InNewAssetName.ToString() });
-	return FSoftObjectPath(NewObjectPath);
-}
-
-bool FWorldBookmarkTableRow::OnLabelTextVerifyChanged(const FText& InNewText, FText& OutErrorMessage)
-{
-	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = WeakWorldBookmarkTreeItem.Pin())
-	{
-		const FSoftObjectPath NewObjectPath = GetRenamedBookmarkObjectPath(WorldBookmarkTreeItem, InNewText);
-		return AssetViewUtils::IsValidObjectPathForCreate(NewObjectPath.ToString(), OutErrorMessage);
-	}
-
-	return false;
-}
-
-void FWorldBookmarkTableRow::OnLabelTextCommitted(const FText& InNewText, ETextCommit::Type InTextCommit)
-{
-	FText ErrorMessage;
-	if (OnLabelTextVerifyChanged(InNewText, ErrorMessage))
-	{
-		if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = WeakWorldBookmarkTreeItem.Pin())
-		{
-			FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
-
-			TArray<FAssetRenameData> AssetsAndNames;
-			const FSoftObjectPath OldObjectPath = GetBookmarkObjectPath(WorldBookmarkTreeItem);
-			const FSoftObjectPath NewObjectPath = GetRenamedBookmarkObjectPath(WorldBookmarkTreeItem, InNewText);
-			new (AssetsAndNames) FAssetRenameData(OldObjectPath, NewObjectPath);
-
-			AssetToolsModule.Get().RenameAssetsWithDialog(AssetsAndNames);
-		}
-	}
-}
-
-void FWorldBookmarkTableRow::OnEnterEditingMode()
-{
-	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = WeakWorldBookmarkTreeItem.Pin())
-	{
-		WorldBookmarkTreeItem->bInEditingMode = true;
-	}
-}
-
-void FWorldBookmarkTableRow::OnExitEditingMode()
-{
-	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = WeakWorldBookmarkTreeItem.Pin())
-	{
-		WorldBookmarkTreeItem->bInEditingMode = false;
-	}
+	return SNew(SVerticalBox)
+		+ SVerticalBox::Slot()
+		.Padding(10, 5, 0, 0)
+		.AutoHeight()
+		[
+			CreateEditableLabelWidget(SharedThis(this))
+		]
+		+ SVerticalBox::Slot()
+		.Padding(10, 0, 0, 5)
+		.AutoHeight()
+		[
+			SNew(STextBlock)
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Text(this, &FWorldBookmarkTableRow::GetLastAccessedText)
+		];
 }
 
 FText FWorldBookmarkTableRow::GetLastAccessedText() const
 {
-	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = WeakWorldBookmarkTreeItem.Pin())
+	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = GetTreeItem())
 	{
 		if (UWorldBookmark* WorldBookmark = Cast<UWorldBookmark>(WorldBookmarkTreeItem->BookmarkAsset.GetAsset()))
 		{
@@ -174,12 +137,48 @@ FText FWorldBookmarkTableRow::GetLastAccessedText() const
 
 FText FWorldBookmarkTableRow::GetWorldNameText() const
 {
-	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = WeakWorldBookmarkTreeItem.Pin())
+	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = GetTreeItem())
 	{
 		return FText::FromString(WorldBookmarkTreeItem->GetBookmarkWorld().GetAssetName());
 	}
 
 	return FText();
+}
+
+FLinearColor FWorldBookmarkTableRow::GetCategoryColor() const
+{
+	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = GetTreeItem())
+	{
+		if (UWorldBookmark* WorldBookmark = Cast<UWorldBookmark>(WorldBookmarkTreeItem->BookmarkAsset.GetAsset()))
+		{
+			if (WorldBookmark->GetBookmarkCategory().Name != NAME_None)
+			{
+				return WorldBookmark->GetBookmarkCategory().Color;
+			}
+		}
+	}
+
+	return FLinearColor::Transparent;
+}
+
+FText FWorldBookmarkTableRow::GetCategoryText() const
+{
+	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = GetTreeItem())
+	{
+		if (UWorldBookmark* WorldBookmark = Cast<UWorldBookmark>(WorldBookmarkTreeItem->BookmarkAsset.GetAsset()))
+		{
+			return FText::FromName(WorldBookmark->GetBookmarkCategory().Name);
+		}
+	}
+
+	return FText();
+}
+
+FSlateColor FWorldBookmarkTableRow::GetIconColor() const
+{
+	FLinearColor IconColor = GetCategoryColor();
+	
+	return IconColor == FLinearColor::Transparent ? FSlateColor::UseForeground() : IconColor;
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -110,3 +110,23 @@ void UWorldBookmarkBrowserSettings::SetMaxLastRecentlyUsedItems(int32 InMaxLastR
 		Settings.ApplySettingsChanges();
 	}
 }
+
+EWorldBookmarkBrowserViewMode UWorldBookmarkBrowserSettings::GetViewMode()
+{
+	return Get().ViewMode;
+}
+
+bool UWorldBookmarkBrowserSettings::IsViewMode(EWorldBookmarkBrowserViewMode InViewMode)
+{
+	return GetViewMode() == InViewMode;
+}
+
+void UWorldBookmarkBrowserSettings::SetViewMode(EWorldBookmarkBrowserViewMode InViewMode)
+{
+	UWorldBookmarkBrowserSettings& Settings = Get();
+	if (Settings.ViewMode != InViewMode)
+	{
+		Settings.ViewMode = InViewMode;
+		Settings.ApplySettingsChanges();
+	}
+}

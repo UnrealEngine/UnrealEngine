@@ -8,6 +8,7 @@
 #include "UnrealEdMisc.h"
 #include "Widgets/Views/STreeView.h"
 
+#include "WorldBookmark/Browser/FolderTreeItem.h"
 #include "WorldBookmark/Browser/BookmarkTreeItem.h"
 
 class UWorldBookmark;
@@ -48,6 +49,7 @@ private:
 	void RefreshItems(bool bForceRefresh = false);
 	void SortItems();
 
+	void RecreateColumns();
 	EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const;
 	EColumnSortPriority::Type GetColumnSortPriority(const FName InColumnId) const;
 	TArray<FAssetViewCustomColumn> GetCustomColumns() const;
@@ -70,27 +72,36 @@ private:
 	FWorldBookmarkTreeItemPtr GetSelectedBookmarkTreeItem() const;
 	UWorldBookmark* GetSelectedBookmark() const;
 	void SetSelectedBookmark(UWorldBookmark* InBookmark);
+	bool IsValidBookmarkSelected() const;
+	bool IsValidItemSelected() const;
 
 	bool CanExecuteBookmarkAction() const;
 
 	void LoadSelectedBookmark();
 	void UpdateSelectedBookmark();
-	void FindSelectedBookmarkInContentBrowser();
-	bool IsValidBookmarkSelected() const;
 
 	bool IsSelectedBookmarkFavorite() const;
 	bool IsSelectedBookmarkNotFavorite() const;
 	void AddSelectedBookmarkToFavorites();
 	void RemoveSelectedBookmarkFromFavorites();	
 
-	void RequestRenameSelectedBookmark();
-	void DeleteSelectedBookmark();
+	void FindSelectedItemInContentBrowser();
+	void RequestRenameSelectedItem();
+
+	bool CanRenameOrDeleteSelectedItem() const;
+	void DeleteSelectedItem();
 
 	bool CanGoToSelectedBookmarkLocation() const;
 	void PlayFromSelectedBookmarkLocation();
 	void GoToSelectedBookmarkLocation();
 
 	void UpdateDetailsView(UWorldBookmark* InSelectedWorldBookmark);
+
+	void OnItemExpansionChanged(FTreeItemPtr InTreeItem, bool bIsExpanded);
+	void SetItemExpansionRecursive(FTreeItemPtr InTreeItem, bool bIsExpanded);
+
+	void MoveSelectedBookmarkToNewFolder();
+	void CreateBookmarkInSelectedFolder();
 
 private:
 	FDelegateHandle OnAssetAddedHandle;
@@ -103,8 +114,10 @@ private:
 	FDelegateHandle OnSettingsChangedHandle;
 	FDelegateHandle OnUncontrolledChangelistModuleChangedHandle;
 
-	TArray<FTreeItemPtr> TreeItems;
+	FFolderTreeItemPtr TreeRoot;
+	TMap<FName, FWorldBookmarkTreeItemPtr> BookmarkTreeItems;
 
+	TSharedPtr<SHeaderRow> HeaderRow;
 	TSharedPtr<STreeView<FTreeItemPtr>> BookmarksView;
 	TSharedPtr<IDetailsView> PropertyView;
 	TSharedPtr<SVerticalBox> DetailsBox;
@@ -119,4 +132,5 @@ private:
 
 	bool bIsInTick;
 	bool bPendingRefresh;
+	bool bExpandAllItemsOnNextRefresh;
 };

@@ -3,26 +3,25 @@
 
 #include "Widgets/Views/STableRow.h"
 #include "Widgets/Views/SListView.h"
+
 #include "WorldBookmark/Browser/BookmarkTreeItem.h"
+#include "WorldBookmark/Browser/CommonTableRow.h"
 
-class SWidget;
-
-class FWorldBookmarkTableRow : public SMultiColumnTableRow<FWorldBookmarkTreeItemPtr>
+class FWorldBookmarkTableRow : public SMultiColumnTableRow<FWorldBookmarkTreeItemPtr>, public FWorldBookmarkTableRowBase<FWorldBookmarkTreeItem>
 {
 public:
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, FWorldBookmarkTreeItemRef InItem);
 
-private:
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
+
+	TSharedRef<SWidget> GenerateLabelForTreeView();
+	TSharedRef<SWidget> GenerateLabelForListView();
 
 	FText GetLastAccessedText() const;
 	FText GetWorldNameText() const;
 
-	bool OnLabelTextVerifyChanged(const FText& InNewText, FText& OutErrorMessage);
-	void OnLabelTextCommitted(const FText& NewText, ETextCommit::Type InTextCommit);
-	void OnEnterEditingMode();
-	void OnExitEditingMode();
+	FLinearColor GetCategoryColor() const;
+	FText GetCategoryText() const;
 
-private:
-	TWeakPtr<FWorldBookmarkTreeItem> WeakWorldBookmarkTreeItem;
+	FSlateColor GetIconColor() const;
 };

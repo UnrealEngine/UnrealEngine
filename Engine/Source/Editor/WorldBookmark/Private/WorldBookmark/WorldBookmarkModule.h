@@ -37,4 +37,5 @@ private:
 	FDelegateHandle OnAddExtraObjectsToDeleteDelegateHandle;
 
 	TArray<FName> ClassesToUnregisterOnShutdown;
+	TArray<FName> StructsToUnregisterOnShutdown;
 };

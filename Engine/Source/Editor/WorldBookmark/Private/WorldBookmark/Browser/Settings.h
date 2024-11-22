@@ -5,6 +5,13 @@
 
 #include "Settings.generated.h"
 
+UENUM()
+enum class EWorldBookmarkBrowserViewMode : uint8
+{
+	ListView,
+	TreeView
+};
+
 UCLASS(EditorConfig = "WorldBookmarkBrowser")
 class UWorldBookmarkBrowserSettings : public UEditorConfigBase
 {
@@ -33,6 +40,10 @@ public:
 	static int32 GetMaxLastRecentlyUsedItems();
 	static void SetMaxLastRecentlyUsedItems(int32 InMaxLastRecentlyUsedItems);
 
+	static EWorldBookmarkBrowserViewMode GetViewMode();
+	static bool IsViewMode(EWorldBookmarkBrowserViewMode InViewMode);
+	static void SetViewMode(EWorldBookmarkBrowserViewMode InViewMode);
+
 private:
 	static UWorldBookmarkBrowserSettings& Get();
 
@@ -55,6 +66,9 @@ private:
 
 	UPROPERTY(meta=(EditorConfig))
 	TArray<FName> HiddenColumns;
+
+	UPROPERTY(meta=(EditorConfig))
+	EWorldBookmarkBrowserViewMode ViewMode;
 
 	FWorldBookmarkBrowserSettingChanged OnSettingsChangedDelegate;
 

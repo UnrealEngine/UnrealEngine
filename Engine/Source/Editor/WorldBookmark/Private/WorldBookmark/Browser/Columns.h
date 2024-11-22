@@ -18,6 +18,7 @@ namespace WorldBookmarkBrowserColumn
 	extern const FColumnDefinition RecentlyUsed;
 	extern const FColumnDefinition Label;
 	extern const FColumnDefinition World;
+	extern const FColumnDefinition Category;
 
 	extern const TArray<FName> DefaultHiddenColumns;
 }

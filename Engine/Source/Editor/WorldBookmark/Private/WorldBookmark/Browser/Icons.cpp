@@ -4,6 +4,7 @@
 
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/SBoxPanel.h"
 #include "WorldBookmark/WorldBookmarkStyle.h"
 
 FSlateIcon GetFavoriteWorldBookmarkIcon(bool bIsFavorite)
@@ -18,15 +19,26 @@ FSlateIcon GetRecentlyUsedWorldBookmarkIcon()
 	return FSlateIcon(FWorldBookmarkStyle::Get().GetStyleSetName(), RecentlyUsedIconName);
 }
 
+FSlateIcon GetFolderIcon(bool bIsExpanded)
+{
+	const FName FolderIconName = bIsExpanded ? "WorldBookmark.FolderOpen" : "WorldBookmark.FolderClosed";
+	return FSlateIcon(FWorldBookmarkStyle::Get().GetStyleSetName(), FolderIconName);
+}
+
+FSlateIcon GetWorldBookmarkIcon()
+{
+	const FName WorldBookmarkIconName = "ClassIcon.WorldBookmark";
+	return FSlateIcon(FWorldBookmarkStyle::Get().GetStyleSetName(), WorldBookmarkIconName);
+}
+
 TSharedRef<SWidget> CreateIconWidget(const FSlateIcon& SlateIcon)
 {
 	return SNew(SBox)
-		.Padding(2.0f)
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
 		[
 			SNew(SImage)
-				.DesiredSizeOverride(FVector2D(20, 20))
+				.DesiredSizeOverride(FVector2D(16, 16))
 				.ColorAndOpacity(FSlateColor::UseForeground())
 				.Image(SlateIcon.GetIcon())
 		];

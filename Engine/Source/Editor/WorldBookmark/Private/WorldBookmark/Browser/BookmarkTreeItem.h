@@ -19,15 +19,20 @@ public:
 
 	FAssetData BookmarkAsset;
 
-	virtual FString GetName() const override
-	{
-		return BookmarkAsset.AssetName.ToString();
-	}
+	virtual FName GetName() const override;
+	virtual FName GetAssetName() const override;
+	virtual bool CanRename() const override;
+	virtual bool TryRename(FName InNewName, FText& OutErrorMessage) const override;
+	virtual bool Rename(FName InNewName) override;
+	virtual bool Delete() override;
+	virtual FName GetIconName() const override;
+	virtual FText GetText() const override;
+	virtual FText GetTooltipText() const override;
+	virtual void ShowInContentBrowser() const override;
 
 	const FSoftObjectPath& GetBookmarkWorld() const;
 
 private:
-
 	mutable FSoftObjectPath CachedBookmarkWorld;
 };
 

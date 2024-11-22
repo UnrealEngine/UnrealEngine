@@ -36,6 +36,13 @@ namespace WorldBookmarkBrowserColumn
 		LOCTEXT("Column_World_Tooltip", "World Name")
 	};
 
+	const FColumnDefinition Category =
+	{
+		TEXT("Category"),
+		LOCTEXT("Column_Category_Text", "Category"),
+		LOCTEXT("Column_Category_Tooltip", "Category")
+	};
+
 	const TArray<FName> DefaultHiddenColumns = { World.Id };
 }
 

@@ -20,6 +20,7 @@ public class WorldBookmark : ModuleRules
 				"Engine",
 				"InputCore",
 				"LevelEditor",
+				"Projects",
 				"PropertyEditor",
 				"SceneOutliner",
 				"SourceControl",

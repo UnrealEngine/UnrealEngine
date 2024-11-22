@@ -22,6 +22,9 @@ void FWorldBookmarkCommands::RegisterCommands()
 	UI_COMMAND(RemoveFromFavorite, "Remove from Favorite", "Remove this bookmark from your favorites.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(PlayFromLocation, "Play From Here", "Play from here.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(MoveCameraToLocation, "Move Camera Here", "Move the camera to the selected location.", EUserInterfaceActionType::Button, FInputChord());
+
+	UI_COMMAND(MoveBookmarkToNewFolder, "Move to New Folder", "Create a new folder containing the current selection.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(CreateBookmarkInFolder, "Create Bookmark", "Create a new bookmark in the selected folder.", EUserInterfaceActionType::Button, FInputChord());
 }
 
 #undef LOCTEXT_NAMESPACE

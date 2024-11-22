@@ -15,6 +15,8 @@ public:
 	TSharedPtr<FUICommandInfo> RemoveFromFavorite;
 	TSharedPtr<FUICommandInfo> PlayFromLocation;
 	TSharedPtr<FUICommandInfo> MoveCameraToLocation;
+	TSharedPtr<FUICommandInfo> MoveBookmarkToNewFolder;
+	TSharedPtr<FUICommandInfo> CreateBookmarkInFolder;
 	
 	/**
 	 * Initialize commands

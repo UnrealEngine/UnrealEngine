@@ -8,6 +8,23 @@
 #include "WorldBookmark.generated.h"
 
 /**
+ * World Bookmark Category
+ */
+USTRUCT()
+struct FWorldBookmarkCategory
+{
+	GENERATED_BODY()
+
+	bool operator<(const FWorldBookmarkCategory& Other) const;
+
+	UPROPERTY(EditAnywhere, Category=Category)
+	FName Name;
+
+	UPROPERTY(EditAnywhere, Category=Category, Meta=(HideAlphaChannel))
+	FColor Color;
+};
+
+/**
  * World Bookmarks are assets that stores the state of the editor world.
  */
 UCLASS(MinimalAPI, Config = UserWorldBookmarks, PerObjectConfig)
@@ -48,11 +65,20 @@ class UWorldBookmark : public UObject
 	/** Store the last time that bookmark was loaded, in UTC. */
 	void SetUserLastLoadedTimeStampUTC(const FDateTime& InLastLoadedTimeStampUTC);
 
+	/** Retrieve the world bookmark category for this bookmark. */
+	const FWorldBookmarkCategory& GetBookmarkCategory() const;
+
     /** Get the asset registry tag used to store the matching world's name. */
 	static FName GetWorldNameAssetTag();
 
+	/** Get the asset registry tag used to store bookmark category info. */
+	static FName GetCategoryAssetTag();
+
 	/** Get the world associated with a bookmark's asset data. */
 	static FSoftObjectPath GetWorldFromAssetData(const FAssetData& InAssetData);
+
+	/** Get the bookmark category associated with a bookmark's asset data. */
+	static FWorldBookmarkCategory GetCategoryFromAssetData(const FAssetData& InAssetData);
 
 	template <typename TEditorStateType>
 	typename TEnableIf<TIsDerivedFrom<TEditorStateType, UEditorState>::IsDerived, bool>::Type HasEditorState() const
@@ -82,6 +108,9 @@ private:
 	// State of the editor.
 	UPROPERTY()
 	FEditorStateCollection EditorState;
+
+	UPROPERTY(EditAnywhere, Category=Category)
+	FWorldBookmarkCategory Category;
 
 	// BookmarkGuid is our key to fetch the user settings for this bookmark in the Bookmarks.ini config file.
 	// It will remain unique even if redirectors are created for the world or the bookmark itself.
