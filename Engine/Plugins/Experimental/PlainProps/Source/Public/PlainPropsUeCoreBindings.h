@@ -486,6 +486,57 @@ struct FTransformBinding : ICustomBinding
 
 //////////////////////////////////////////////////////////////////////////
 
+struct FGuidBinding : ICustomBinding
+{
+	using Type = FGuid;
+	const FMemberId MemberIds[4];
+
+	template<class Ids>
+	FGuidBinding(TCustomInit<Ids>)
+	: MemberIds{Ids::IndexMember("A"), Ids::IndexMember("B"), Ids::IndexMember("C"), Ids::IndexMember("D")}
+	{}
+
+	PLAINPROPS_API void	Save(FMemberBuilder& Dst, const FGuid& Src, const FGuid* Default, const FSaveContext&) const;
+	PLAINPROPS_API void	Load(FGuid& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	inline static bool	Diff(FGuid A, FGuid B) { return A != B; }
+};
+
+//////////////////////////////////////////////////////////////////////////
+
+struct FColorBinding : ICustomBinding
+{
+	using Type = FColor;
+	const FMemberId MemberIds[4];
+
+	template<class Ids>
+	FColorBinding(TCustomInit<Ids>)
+	: MemberIds{Ids::IndexMember("B"), Ids::IndexMember("G"), Ids::IndexMember("R"), Ids::IndexMember("A")}
+	{}
+
+	PLAINPROPS_API void	Save(FMemberBuilder& Dst, const FColor& Src, const FColor* Default, const FSaveContext&) const;
+	PLAINPROPS_API void	Load(FColor& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	inline static bool	Diff(FColor A, FColor B) { return A != B; }
+};
+
+//////////////////////////////////////////////////////////////////////////
+
+struct FLinearColorBinding : ICustomBinding
+{
+	using Type = FLinearColor;
+	const FMemberId MemberIds[4];
+
+	template<class Ids>
+	FLinearColorBinding(TCustomInit<Ids>)
+	: MemberIds{Ids::IndexMember("R"), Ids::IndexMember("G"), Ids::IndexMember("B"), Ids::IndexMember("A")}
+	{}
+
+	PLAINPROPS_API void	Save(FMemberBuilder& Dst, const FLinearColor& Src, const FLinearColor* Default, const FSaveContext&) const;
+	PLAINPROPS_API void	Load(FLinearColor& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	inline static bool	Diff(FLinearColor A, FLinearColor B) { return A != B; }
+};
+
+//////////////////////////////////////////////////////////////////////////
+
 struct FBaseDeltaBinding
 {
 	enum class EOp { Del, Add };
@@ -875,33 +926,18 @@ struct TMapDeltaBinding : TBaseDeltaBinding<TMap<K, V, SetAllocator, KeyFuncs>, 
 namespace PlainProps
 {
 
-template <>
-struct TTypename<FName>
-{
-	inline static constexpr std::string_view DeclName = "Name";
-	inline static constexpr std::string_view Namespace;
-};
-
-template <>
-struct TTypename<FTransform>
-{
-	inline static constexpr std::string_view DeclName = "Transform";
-	inline static constexpr std::string_view Namespace;
-};
+template <> struct TTypename<FName>					{ inline static constexpr std::string_view DeclName = "Name"; };
+template <> struct TTypename<FTransform>			{ inline static constexpr std::string_view DeclName = "Transform"; };
+template <> struct TTypename<FGuid>					{ inline static constexpr std::string_view DeclName = "Guid"; };
+template <> struct TTypename<FColor>				{ inline static constexpr std::string_view DeclName = "Color"; };
+template <> struct TTypename<FLinearColor>			{ inline static constexpr std::string_view DeclName = "LinearColor"; };
+template <> struct TTypename<FString>				{ inline static constexpr std::string_view RangeBindName = "String"; };
 
 template <typename K, typename V>
 struct TTypename<TPair<K,V>>
 {
 	inline static constexpr std::string_view DeclName = "Pair";
-	inline static constexpr std::string_view Namespace;
 	using Parameters = std::tuple<K, V>;
-};
-
-template <>
-struct TTypename<FString>
-{
-	inline static constexpr std::string_view RangeBindName = "String";
-	inline static constexpr std::string_view Namespace;
 };
 
 inline static constexpr std::string_view UeArrayName = "Array";
@@ -957,23 +993,9 @@ struct TRangeBind<TArray<T, Allocator>>
 	using Type = UE::TArrayBinding<T, Allocator>;
 };
 
-template<>
-struct TRangeBind<FString>
-{
-	using Type = UE::TStringBinding<FString>;
-};
-
-template<>
-struct TRangeBind<FAnsiString>
-{
-	using Type = UE::TStringBinding<FAnsiString>;
-};
-
-template<>
-struct TRangeBind<FUtf8String>
-{
-	using Type = UE::TStringBinding<FUtf8String>;
-};
+template<> struct TRangeBind<FString> { using Type = UE::TStringBinding<FString>; };
+template<> struct TRangeBind<FAnsiString> {	using Type = UE::TStringBinding<FAnsiString>; };
+template<> struct TRangeBind<FUtf8String> {	using Type = UE::TStringBinding<FUtf8String>; };
 
 template<typename T>
 struct TRangeBind<TUniquePtr<T>>
@@ -1011,25 +1033,25 @@ struct TRangeBind<TOptional<T>>
 	using Type = UE::TOptionalBinding<T>;
 };
 
-template<>
-struct TOccupancyOf<FQuat> : FRequireAll {};
+template<> struct TOccupancyOf<FQuat> : FRequireAll {};
+template<> struct TOccupancyOf<FVector> : FRequireAll {};
+template<> struct TOccupancyOf<FGuid> : FRequireAll {};
+template<> struct TOccupancyOf<FColor> : FRequireAll {};
+template<> struct TOccupancyOf<FLinearColor> : FRequireAll {};
 
-template<>
-struct TOccupancyOf<FVector> : FRequireAll {};
+template<> struct TCustomBind<FTransform> {	using Type = UE::FTransformBinding; };
+template<> struct TCustomBind<FGuid> { using Type = UE::FGuidBinding; };
+template<> struct TCustomBind<FColor> { using Type = UE::FColorBinding; };
+template<> struct TCustomBind<FLinearColor> { using Type = UE::FLinearColorBinding; };
 
-template<>
-struct TCustomBind<FTransform>
-{
-	using Type = UE::FTransformBinding;
-};
+
+template<typename K, typename V>
+struct TOccupancyOf<TPair<K, V>> : FRequireAll {};
 
 template<typename K, typename V> requires (!std::is_default_constructible_v<TPair<K,V>>)
 struct TCustomBind<TPair<K, V>>
 {
 	using Type = UE::TPairBinding<K, V>;
 };
-
-template<typename K, typename V>
-struct TOccupancyOf<TPair<K, V>> : FRequireAll {};
 
 } // namespace PlainProps

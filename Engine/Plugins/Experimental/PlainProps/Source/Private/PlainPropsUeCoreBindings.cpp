@@ -96,6 +96,62 @@ void FTransformBinding::Load(FTransform& Dst, FStructLoadView Src, ECustomLoadMe
 	checkSlow(!Members.HasMore());
 }
 
+//////////////////////////////////////////////////////////////////////////
+
+void FGuidBinding::Save(FMemberBuilder& Dst, const FGuid& Src, const FGuid*, const FSaveContext&) const
+{
+	Dst.AddHex(MemberIds[0], Src.A);
+	Dst.AddHex(MemberIds[1], Src.B);
+	Dst.AddHex(MemberIds[2], Src.C);
+	Dst.AddHex(MemberIds[3], Src.D);
+}
+
+void FGuidBinding::Load(FGuid& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	Src.Values.CheckSize(sizeof(FGuid));
+	FMemory::Memcpy(&Dst, Src.Values.Peek(), sizeof(FGuid));
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+void FColorBinding::Save(FMemberBuilder& Dst, const FColor& Src, const FColor*, const FSaveContext&) const
+{
+	Dst.Add(MemberIds[0], Src.B);
+	Dst.Add(MemberIds[1], Src.G);
+	Dst.Add(MemberIds[2], Src.R);
+	Dst.Add(MemberIds[3], Src.A);
+}
+
+void FColorBinding::Load(FColor& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	static_assert(offsetof(FColor, B) == 0);
+	static_assert(offsetof(FColor, G) == 1);
+	static_assert(offsetof(FColor, R) == 2);
+	static_assert(offsetof(FColor, A) == 3);
+	Src.Values.CheckSize(sizeof(FColor));
+	FMemory::Memcpy(&Dst, Src.Values.Peek(), sizeof(FColor));
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+void FLinearColorBinding::Save(FMemberBuilder& Dst, const FLinearColor& Src, const FLinearColor*, const FSaveContext&) const
+{
+	Dst.Add(MemberIds[0], Src.R);
+	Dst.Add(MemberIds[1], Src.G);
+	Dst.Add(MemberIds[2], Src.B);
+	Dst.Add(MemberIds[3], Src.A);
+}
+
+void FLinearColorBinding::Load(FLinearColor& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	static_assert(offsetof(FLinearColor, R) == 0);
+	static_assert(offsetof(FLinearColor, G) == 4);
+	static_assert(offsetof(FLinearColor, B) == 8);
+	static_assert(offsetof(FLinearColor, A) == 12);
+	Src.Values.CheckSize(sizeof(FLinearColor));
+	FMemory::Memcpy(&Dst, Src.Values.Peek(), sizeof(FLinearColor));
+}
+
 } // namespace PlainProps::UE
 
 //////////////////////////////////////////////////////////////////////////

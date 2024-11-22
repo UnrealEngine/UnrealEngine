@@ -97,7 +97,7 @@ void CopyItems(T* It, TConstArrayView<T> Items)
 	}
 }
 
-static void Declare(TArray<TUniquePtr<FStructDeclaration>>& Out, FStructSchemaId DeclId, FTypeId Type, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalStructSchemaId Super, uint16 NumMembers)
+static const FStructDeclaration& Declare(TArray<TUniquePtr<FStructDeclaration>>& Out, FStructSchemaId DeclId, FTypeId Type, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalStructSchemaId Super, uint16 NumMembers)
 {
 	if (static_cast<int32>(DeclId.Idx) >= Out.Num())
 	{
@@ -123,20 +123,22 @@ static void Declare(TArray<TUniquePtr<FStructDeclaration>>& Out, FStructSchemaId
 		Ptr.Reset(new (Data) FStructDeclaration(Header));
 		CopyItems(Ptr->MemberOrder, MemberOrder);
 	}
+	
+	return *Ptr;
 }
 
 
-void FDeclarations::DeclareStruct(FStructSchemaId DeclId, FTypeId Type, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalStructSchemaId Super)
+const FStructDeclaration& FDeclarations::DeclareStruct(FStructSchemaId DeclId, FTypeId Type, TConstArrayView<FMemberId> MemberOrder, EMemberPresence Occupancy, FOptionalStructSchemaId Super)
 {
-	Declare(/* out */ DeclaredStructs, DeclId, Type, MemberOrder, Occupancy, Super, IntCastChecked<uint16>(MemberOrder.Num()));
+	return Declare(/* out */ DeclaredStructs, DeclId, Type, MemberOrder, Occupancy, Super, IntCastChecked<uint16>(MemberOrder.Num()));
 }
 
-void FDeclarations::DeclareNumeralStruct(FStructSchemaId DeclId, FTypeId Type, uint16 NumMembers, EMemberPresence Occupancy)
+const FStructDeclaration& FDeclarations::DeclareNumeralStruct(FStructSchemaId DeclId, FTypeId Type, uint16 NumMembers, EMemberPresence Occupancy)
 {
-	Declare(/* out */ DeclaredStructs, DeclId, Type, {}, Occupancy, NoId, NumMembers);
+	return Declare(/* out */ DeclaredStructs, DeclId, Type, {}, Occupancy, NoId, NumMembers);
 }
 
-void FDeclarations::DeclareEnum(FEnumSchemaId Id, FTypeId Type, EEnumMode Mode, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy)
+const FEnumDeclaration& FDeclarations::DeclareEnum(FEnumSchemaId Id, FTypeId Type, EEnumMode Mode, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy)
 {
 	if (static_cast<int32>(Id.Idx) >= DeclaredEnums.Num())
 	{
@@ -158,6 +160,8 @@ void FDeclarations::DeclareEnum(FEnumSchemaId Id, FTypeId Type, EEnumMode Mode, 
 	CopyItems(Ptr->Enumerators, Enumerators);
 
 	ValidateDeclaration(*Ptr);
+
+	return *Ptr;
 }
 
 void FDeclarations::DropStructRef(FStructSchemaId DeclId)

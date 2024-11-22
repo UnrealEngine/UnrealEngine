@@ -27,9 +27,9 @@ struct FSaveContext
 };
 
 template<typename Runtime>
-FSaveContext MakeSaveContext(FScratchAllocator& Scratch, IDefaultStructs* Defaults)
+FSaveContext MakeSaveContext(FScratchAllocator& Scratch)
 {
-	return { Runtime::GetTypes(), Runtime::GetSchemas(), Runtime::GetCustoms(), Scratch, Defaults };
+	return { Runtime::GetTypes(), Runtime::GetSchemas(), Runtime::GetCustoms(), Scratch, Runtime::GetDefaults() };
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////

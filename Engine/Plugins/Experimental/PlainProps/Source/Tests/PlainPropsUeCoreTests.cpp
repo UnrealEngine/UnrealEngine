@@ -28,11 +28,11 @@ DEFINE_LOG_CATEGORY_STATIC(LogPlainPropsUeCoreTests, Log, All);
 namespace PlainProps::UE::Test
 {
 
-static TIdIndexer<FName>	GNames;
-static FDeclarations		GTypes(/* debug */ GNames);
-static FSchemaBindings		GSchemas(/* debug */ GNames);
-static FCustomBindings		GCustoms(/* debug */ GNames);
-static FCustomBindings		GDeltaCustoms(/* debug */ GNames, /* base*/ &GCustoms);
+static TIdIndexer<FName>		GNames;
+static FDeclarations			GTypes(/* debug */ GNames);
+static FSchemaBindings			GSchemas(/* debug */ GNames);
+static FCustomBindingsBottom	GCustoms(/* debug */ GNames);
+static FCustomBindingsOverlay	GDeltaCustoms(/* base*/ GCustoms);
 
 struct FIds
 {
@@ -154,14 +154,14 @@ private:
 	using IdBuiltStructPair = TPair<FStructSchemaId, FBuiltStruct*>;
 	TArray<IdBuiltStructPair>	SavedObjects;
 	FNameBinding				SavedNames;
-	FCustomBindings				Customs;
+	FCustomBindingsOverlay		Customs;
 	mutable FScratchAllocator	Scratch;
 };
 
-FBatchSaver::FBatchSaver(const FCustomBindings& CustomBase)
-: Customs(/* debug */ GNames, &CustomBase)
+FBatchSaver::FBatchSaver(const FCustomBindings& Underlay)
+: Customs(Underlay)
 {
-	Customs.BindStruct(SavedNames.Declaration.Id, SavedNames.Declaration.Id, {}, SavedNames);
+	Customs.BindStruct(SavedNames.Declaration.Id, SavedNames, GTypes.Get(SavedNames.Declaration.Id), {});
 }
 
 template<class T>
@@ -330,8 +330,8 @@ void PrintLoadStruct(const FIdBinding& Binding, FStructView StructView, int32 Lo
 class FBatchLoader
 {
 public:
-	FBatchLoader(FMemoryView Data, const FCustomBindings& CustomBase)
-	: Customs(/* debug */ GNames, &CustomBase)
+	FBatchLoader(FMemoryView Data, const FCustomBindings& Underlay)
+	: Customs(Underlay)
 	{
 		// Read ids
 		FByteReader It(Data);
@@ -371,7 +371,7 @@ public:
 
 		// Read names and bind custom loader
 		Names.Names.Append(GrabNumAndArray<FName>(It));
-		Customs.BindStruct(Names.Declaration.Id, Names.Declaration.Id, {}, Names);
+		Customs.BindStruct(Names.Declaration.Id, Names, GTypes.Get(Names.Declaration.Id), {});
 		CHECK(It.Grab<uint32>() == Magics[5]);
 
 		// Finally create load plans
@@ -416,7 +416,7 @@ private:
 	TConstArrayView<FName>		Ids;
 	FNameBinding				Names;
 	FIdBinding					IdBinding;
-	FCustomBindings				Customs;
+	FCustomBindingsOverlay		Customs;
 	FLoadBatchPtr				Plans;
 	TArray<FStructView>			Objects;
 	int32						LoadIdx = 0;

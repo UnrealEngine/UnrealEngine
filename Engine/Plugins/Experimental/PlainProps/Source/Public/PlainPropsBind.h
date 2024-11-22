@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
+#include "Containers/Set.h"
 #include "Containers/StringView.h"
 #include "Memory/MemoryFwd.h"
 #include "Memory/MemoryView.h"
@@ -18,6 +19,7 @@ namespace PlainProps
 
 struct FBuiltRange;
 struct FBuiltStruct;
+struct FCustomBindingHandle;
 class FIdIndexerBase;
 struct FLoadBatch;
 class FMemberBuilder;
@@ -248,40 +250,68 @@ struct FInnersHandle
 	uint32			Idx = 0;
 };
 
-struct FCustomBindingEntry
+struct FIdWindow
 {
-	FStructSchemaId BindId;
-	FStructSchemaId DeclId;
-	ICustomBinding* Binding = nullptr;
-	FInnersHandle	LoweredInners;
+	uint32			Min = 0;
+	uint32			Num = 0;
+};
 
-	explicit operator bool() const { return !!Binding; }
+// Slightly optimized map from FStructSchemaId to ICustomBinding/FStructDeclaration/FInnersHandle
+class FCustomBindingMap
+{
+public:
+	UE_NONCOPYABLE(FCustomBindingMap);
+	explicit FCustomBindingMap(const FDebugIds& Dbg) : Debug(Dbg) {}
+	~FCustomBindingMap() { FMemory::Free(Values); }
+
+	void							Bind(FStructSchemaId BindId, ICustomBinding& Binding, const FStructDeclaration& Declaration, FInnersHandle LoweredInners);
+	FCustomBindingHandle			Find(FStructSchemaId BindId) const;
+	void							Drop(FStructSchemaId BindId);
+
+private:
+	FIdWindow						Window;
+	TSet<FStructSchemaId>			Keys;
+	ICustomBinding**				Values = nullptr;
+	uint32							MaxValues = 0;
+public:
+	const FDebugIds&				Debug;
 };
 
 class FCustomBindings
 {
 public:
-	UE_NONCOPYABLE(FCustomBindings);
-	FCustomBindings(const FDebugIds& Dbg, const FCustomBindings* InBase = nullptr) : Base(InBase), Debug(Dbg) {}
-
 	// @param Binding must outlive this or call DropStruct()
-	PLAINPROPS_API void						BindStruct(FStructSchemaId BindId, FStructSchemaId DeclId, TConstArrayView<FInnerStruct> LoweredInners, ICustomBinding& Binding);
-	const ICustomBinding*					FindStruct(FStructSchemaId BindId) const		{ return Find(BindId).Binding; }
-	PLAINPROPS_API const ICustomBinding*	FindStruct(FStructSchemaId BindId, TConstArrayView<FInnerStruct>& OutLoweredInners) const;
-	FOptionalStructSchemaId					FindStructDeclId(FStructSchemaId BindId) const;
-	FCustomBindingEntry						FindStructToSave(FStructSchemaId BindId)		{ return Find(BindId); }
-	PLAINPROPS_API void						DropStruct(FStructSchemaId BindId);
+	PLAINPROPS_API void							BindStruct(FStructSchemaId BindId, ICustomBinding& Binding, const FStructDeclaration& Declaration, TConstArrayView<FInnerStruct> LoweredInners = {});
+	PLAINPROPS_API const ICustomBinding*		FindStruct(FStructSchemaId BindId) const;
+	PLAINPROPS_API const ICustomBinding*		FindStruct(FStructSchemaId BindId, TConstArrayView<FInnerStruct>& OutLoweredInners) const;
+	PLAINPROPS_API ICustomBinding*				FindStructToSave(FStructSchemaId BindId, const FStructDeclaration*& OutDeclaration) const;
+	PLAINPROPS_API const FStructDeclaration*	FindDeclaration(FStructSchemaId BindId) const;
+	PLAINPROPS_API void							DropStruct(FStructSchemaId BindId);
 
-private:
-	PLAINPROPS_API FCustomBindingEntry		Find(FStructSchemaId BindId) const;
-	const FCustomBindings&					GetBottom() const;
-	FInnersHandle							StoreInners(TConstArrayView<FInnerStruct> In);
-	TConstArrayView<FInnerStruct>			FetchInners(FInnersHandle In) const;
-	
-	const FCustomBindings*					Base = nullptr;
-	TArray<FCustomBindingEntry, TInlineAllocator<8>>		Entries;
-	mutable TArray<FInnerStruct>			AllLoweredInners;
-	const FDebugIds&						Debug;
+	virtual FCustomBindingHandle				Find(FStructSchemaId BindId) const = 0;
+protected:
+	FCustomBindings(TArray<FInnerStruct>& Inners, const FDebugIds& Dbg) : Map(Dbg), BottomInners(Inners) {}
+	FCustomBindings(const FCustomBindings* Under) : Map(Under->Map.Debug), BottomInners(Under->BottomInners) {}
+	~FCustomBindings() = default;
+
+	FCustomBindingMap							Map;
+	TArray<FInnerStruct>&						BottomInners;
+};
+
+class FCustomBindingsBottom final : public FCustomBindings
+{
+	mutable TArray<FInnerStruct>				AllInners;
+	PLAINPROPS_API virtual FCustomBindingHandle	Find(FStructSchemaId BindId) const override;	
+public:
+	explicit FCustomBindingsBottom(const FDebugIds& Dbg) : FCustomBindings(/* unconstructed */  AllInners, Dbg) {}
+};
+
+class FCustomBindingsOverlay final : public FCustomBindings
+{
+	const FCustomBindings&						Underlay;
+	PLAINPROPS_API virtual FCustomBindingHandle	Find(FStructSchemaId BindId) const override;
+public:
+	explicit FCustomBindingsOverlay(const FCustomBindings& Under) : FCustomBindings(&Under), Underlay(Under) {}
 };
 
 template<typename T>
@@ -425,17 +455,17 @@ struct FExistingItems
 	uint32				Stride = 0;
 	FExistingItemSlice	Slice;
 
-	void SetAll(FExistingItemSlice Whole, uint32 InStride)
+	void SetAll(const void* Items, uint64 Num, uint32 InStride)
 	{
-		NumTotal = Whole.Num;
+		NumTotal = Num;
 		Stride = InStride;
-		Slice = Whole;
+		Slice = { Items, Num };
 	}
 
 	template<typename ItemType>
-	void SetAll(const ItemType* Items, uint64 NumItems)
+	void SetAll(const ItemType* Items, uint64 Num)
 	{
-		SetAll(FExistingItemSlice{Items, NumItems}, sizeof(ItemType));
+		SetAll(Items, Num, sizeof(ItemType));
 	}
 };
 
@@ -564,7 +594,7 @@ private:
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-// Lookup default instances when saving struct ranges
+// Lookup default instances when delta-saving struct ranges
 struct IDefaultStructs
 {
 	virtual const void* Get(FStructSchemaId Id) = 0;
@@ -587,22 +617,21 @@ struct FStructBindIds : IStructBindIds
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-template<class Ids, typename Typename>
-FScopeId IndexNamespaceId()
+template<class Ids, class Typename>
+FScopeId IndexNamespaceId() requires (Typename::Namespace.size() > 0)
 {
 	// Opt: Make cached GetNamespaceId(), either via new namespace CTTI types (maybe PP_REFLECT_NAMESPACE)
 	//		or some compile time string template parameters, perhaps a variadic template taking any number of chars
-	if constexpr (Typename::Namespace.size())
-	{
-		return Ids::IndexScope(ToAnsiView(Typename::Namespace));
-	}
-	else
-	{
-		return NoId;
-	}
+	return Ids::IndexScope(ToAnsiView(Typename::Namespace));
 }
 
-template<ETypename Kind, typename Typename>
+template<class Ids, class Typename>
+FScopeId IndexNamespaceId()
+{
+	return NoId;
+}
+
+template<ETypename Kind, class Typename>
 constexpr std::string_view SelectStructName()
 {	
 	if constexpr (Kind == ETypename::Bind && ExplicitBindName<Typename>)
@@ -615,11 +644,11 @@ constexpr std::string_view SelectStructName()
 	}
 }
 
-template<class Ids, ETypename Kind, typename Typename>
+template<class Ids, ETypename Kind, class Typename>
 FTypeId IndexStructName()
 {
 	FTypeId BaseName = { IndexNamespaceId<Ids, Typename>(), 
-						 Ids::IndexTypename(ToAnsiView(SelectStructName<Kind, Typename>())) };
+						 FTypenameId(Ids::IndexTypename(ToAnsiView(SelectStructName<Kind, Typename>()))) };
 	
 	if constexpr (ParametricName<Typename>)
 	{
@@ -631,7 +660,7 @@ FTypeId IndexStructName()
 	}
 }
 
-template<class Ids, typename Typename>
+template<class Ids, class Typename>
 FStructSchemaId IndexStructBindIdIfNeeded(FStructSchemaId DeclId)
 {
 	if constexpr (ExplicitBindName<Typename> || ParametricName<Typename>)
@@ -645,7 +674,7 @@ FStructSchemaId IndexStructBindIdIfNeeded(FStructSchemaId DeclId)
 	}
 }
 
-template<class Ids, typename Typename>
+template<class Ids, class Typename>
 FDualStructSchemaId IndexStructDualId(FTypeId DeclName = IndexStructName<Ids, ETypename::Decl, Typename>())
 {	
 	FDualStructSchemaId Out;
@@ -802,11 +831,23 @@ struct TScopedStructBinding : FDualStructSchemaId, CustomBinding
 	using Typename = TCustomTypename<CustomBinding>;
 
 	explicit TScopedStructBinding(FTypeId DeclName = IndexStructName<Ids, ETypename::Decl, Typename>(), InnerStructArray Lowered = {})
-	: FDualStructSchemaId(IndexStructDualId<Ids, Typename>(DeclName))
+	: TScopedStructBinding(DeclName, IndexStructDualId<Ids, Typename>(DeclName), Lowered)
+	{}
+
+	explicit TScopedStructBinding(FDualStructSchemaId Id, InnerStructArray Lowered = {})
+	: TScopedStructBinding(Ids::GetIndexer().Resolve(Id.DeclId), Id, Lowered)
+	{}
+
+	explicit TScopedStructBinding(FStructSchemaId Id, InnerStructArray Lowered = {})
+	: TScopedStructBinding(Ids::GetIndexer().Resolve(Id), {Id, Id}, Lowered)
+	{}
+
+	TScopedStructBinding(FTypeId DeclName, FDualStructSchemaId DualId, InnerStructArray& Lowered)
+	: FDualStructSchemaId(DualId)
 	, CustomBinding(TCustomInit<Ids>{{Lowered}})
 	{
-		Runtime::GetTypes().DeclareStruct(DeclId, DeclName, CustomBinding::MemberIds, TOccupancyOf<T>::Value);
-		Runtime::GetCustoms().BindStruct(BindId, DeclId, Lowered, *this);
+		const FStructDeclaration& Declaration = Runtime::GetTypes().DeclareStruct(DeclId, DeclName, CustomBinding::MemberIds, TOccupancyOf<T>::Value);
+		Runtime::GetCustoms().BindStruct(BindId, *this, Declaration, Lowered);
 	}
 
 	~TScopedStructBinding()

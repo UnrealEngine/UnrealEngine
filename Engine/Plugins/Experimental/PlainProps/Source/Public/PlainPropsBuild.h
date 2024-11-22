@@ -239,7 +239,7 @@ public:
 	template<Arithmetic T>
 	void Add(FMemberId Name, T Value)
 	{
-		AddLeaf(Name, ReflectArithmetic<T>, {}, ValueCast(Value));
+		AddLeaf(Name, ReflectArithmetic<T>, NoId, ValueCast(Value));
 	}
 
 	template<Enumeration T>
@@ -252,6 +252,11 @@ public:
 	void AddEnum16(FMemberId Name, FEnumSchemaId Schema, uint16 Value)	{ AddLeaf(Name, {ELeafType::Enum, ELeafWidth::B16}, ToOptional(Schema), Value); }
 	void AddEnum32(FMemberId Name, FEnumSchemaId Schema, uint32 Value)	{ AddLeaf(Name, {ELeafType::Enum, ELeafWidth::B32}, ToOptional(Schema), Value); }
 	void AddEnum64(FMemberId Name, FEnumSchemaId Schema, uint64 Value)	{ AddLeaf(Name, {ELeafType::Enum, ELeafWidth::B64}, ToOptional(Schema), Value); }
+	
+	void AddHex(FMemberId Name, uint8 Value)							{ AddLeaf(Name, {ELeafType::Hex, ELeafWidth::B8}, NoId, Value); }
+	void AddHex(FMemberId Name, uint16 Value)							{ AddLeaf(Name, {ELeafType::Hex, ELeafWidth::B16}, NoId, Value); }
+	void AddHex(FMemberId Name, uint32 Value)							{ AddLeaf(Name, {ELeafType::Hex, ELeafWidth::B32}, NoId, Value); }
+	void AddHex(FMemberId Name, uint64 Value)							{ AddLeaf(Name, {ELeafType::Hex, ELeafWidth::B64}, NoId, Value); }
 
 	void AddLeaf(FMemberId Name, FUnpackedLeafType Leaf, FOptionalEnumSchemaId Enum, uint64 Value)	{ Members.Emplace(Name, Leaf, Enum, Value); }
 	void AddRange(FMemberId Name, FTypedRange Range)												{ Members.Emplace(Name, Range); }

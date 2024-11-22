@@ -157,69 +157,99 @@ void* FLeafRangeAllocator::Allocate(uint64 Num, SIZE_T LeafSize)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-static bool operator==(FInnerStruct A, FInnerStruct B) { return A.Name == B.Name && A.BindId == B.BindId; }
-
-void FCustomBindings::BindStruct(FStructSchemaId BindId, FStructSchemaId DeclId, TConstArrayView<FInnerStruct> LoweredInners, ICustomBinding& Binding)
+inline bool Cull(FIdWindow Window, uint32 Id)
 {
-	checkf(!Find(BindId), TEXT("'%s' already bound"), *Debug.Print(BindId));
-	FInnersHandle Inners = StoreInners(LoweredInners);
-	check(Algo::Compare(LoweredInners, FetchInners(Inners)));
-	Entries.Emplace(BindId, DeclId, &Binding, Inners);
+	return Id - Window.Min < Window.Num;
 }
 
-const ICustomBinding* FCustomBindings::FindStruct(FStructSchemaId BindId, TConstArrayView<FInnerStruct>& OutLoweredInners) const
+static void UpdateCulling(FIdWindow& Window, uint32 Id)
 {
-	FCustomBindingEntry Entry = Find(BindId);
-	OutLoweredInners = FetchInners(Entry.LoweredInners);
-	return Entry.Binding;
-}
-
-void FCustomBindings::DropStruct(FStructSchemaId BindId)
-{
-	for (FCustomBindingEntry& Entry : Entries)
+	if (Window.Num == 0)
 	{
-		if (Entry.BindId == BindId)
+		Window = { Id, 1 };
+	}
+	else if (Id < Window.Min)
+	{
+		Window = { Id, Window.Num + Window.Min - Id };
+	}
+	else 
+	{
+		Window.Num = FMath::Max(1u + Id - Window.Min, Window.Num);
+	}
+}
+
+struct FCustomBindingHandle
+{
+	ICustomBinding**				Bindings = nullptr;
+	uint32							Max = 0;
+
+	explicit						operator bool() { return !!Bindings;}
+	const FStructDeclaration**		GetDeclarations() { return reinterpret_cast<const FStructDeclaration**>((void*)(Bindings + Max)); }
+	FInnersHandle*					GetLoweredInners() { return reinterpret_cast<FInnersHandle*>(Bindings + 2 * Max); }
+};
+
+void FCustomBindingMap::Bind(FStructSchemaId BindId, ICustomBinding& Binding, const FStructDeclaration& Declaration, FInnersHandle LoweredInners)
+{
+	// Add key
+	bool bExists = false;
+	int32 SetIdx = Keys.Add(BindId, &bExists).AsInteger();
+	checkf(!bExists, TEXT("'%s' already bound"), *Debug.Print(BindId));
+
+	// Grow values if needed
+	uint32 MaxKeys = static_cast<uint32>(Keys.GetMaxIndex());
+	if (MaxValues < MaxKeys)
+	{
+		FCustomBindingHandle Old = { Values, MaxValues };
+		SIZE_T Size = sizeof(ICustomBinding*) + sizeof(FStructDeclaration*) + sizeof(FInnersHandle);
+
+		MaxValues = FMath::RoundUpToPowerOfTwo(FMath::Max(MaxKeys, 4u));
+		Values = reinterpret_cast<ICustomBinding**>(FMemory::MallocZeroed(MaxValues * Size));
+
+		if (Old)
 		{
-			Entries.RemoveAtSwap(&Entry - Entries.GetData(), EAllowShrinking::No);
-			return;
+			FCustomBindingHandle New = { Values, MaxValues };
+			FMemory::Memcpy(New.Bindings,			Old.Bindings,			Old.Max * sizeof(ICustomBinding*));
+			FMemory::Memcpy(New.GetDeclarations(),	Old.GetDeclarations(),	Old.Max * sizeof(FStructDeclaration*));
+			FMemory::Memcpy(New.GetLoweredInners(), Old.GetLoweredInners(), Old.Max * sizeof(FInnersHandle));
+			FMemory::Free(Old.Bindings);
 		}
 	}
-	
-	checkf(false, TEXT("'%s' unbound"), *Debug.Print(BindId));
+
+	// Add value
+	FCustomBindingHandle Value(Values + SetIdx, MaxValues);
+	*Value.Bindings = &Binding;
+	*Value.GetDeclarations() = &Declaration;
+	*Value.GetLoweredInners() = LoweredInners;
+
+	UpdateCulling(/* in-out */ Window, BindId.Idx);
 }
 
-FOptionalStructSchemaId	FCustomBindings::FindStructDeclId(FStructSchemaId BindId) const
-{ 
-	 FCustomBindingEntry Entry = Find(BindId);
-	 return Entry ? ToOptional(Entry.DeclId) : NoId;
-}
-
-FCustomBindingEntry	FCustomBindings::Find(FStructSchemaId BindId) const
+inline FCustomBindingHandle FCustomBindingMap::Find(FStructSchemaId BindId) const
 {
-	for (FCustomBindingEntry Entry : Entries)
+	if (Cull(Window, BindId.Idx))
 	{
-		if (Entry.BindId == BindId)
+		if (FSetElementId Idx = Keys.FindId(BindId); Idx.IsValidId())
 		{
-			return Entry;
+			return {Values + Idx.AsInteger(), MaxValues};
 		}
 	}
-
-	return Base ? Base->Find(BindId) : FCustomBindingEntry{};
+	return {};
 }
 
-const FCustomBindings& FCustomBindings::GetBottom() const
+void FCustomBindingMap::Drop(FStructSchemaId BindId)
 {
-	const FCustomBindings* It;
-	for (It = this; It->Base; It = It->Base) {}
-	return *It;
+	int32 NumRemoved = Keys.Remove(BindId);
+	checkf(NumRemoved == 1, TEXT("'%s' unbound"), *Debug.Print(BindId));
 }
 
-FInnersHandle FCustomBindings::StoreInners(TConstArrayView<FInnerStruct> In)
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+static FInnersHandle StoreInners(TArray<FInnerStruct>& All, TConstArrayView<FInnerStruct> In)
 {
 	if (uint32 Num = static_cast<uint32>(In.Num()))
 	{
 		// Optimizable: Inline encode if Num == 1
-		TArray<FInnerStruct>& All = GetBottom().AllLoweredInners;
+		// Note: Grows indefinitely, might needs improvement if type erasure becomes common
 		FInnersHandle Out = { Num, static_cast<uint32>(All.Num()) };
 		All.Append(In);
 		return Out;
@@ -228,14 +258,69 @@ FInnersHandle FCustomBindings::StoreInners(TConstArrayView<FInnerStruct> In)
 	return {};
 }
 
-TConstArrayView<FInnerStruct> FCustomBindings::FetchInners(FInnersHandle In) const
+static TConstArrayView<FInnerStruct> FetchInners(const TArray<FInnerStruct>& All, FInnersHandle In)
 {
 	if (int32 Num = static_cast<int32>(In.Num))
 	{
-		const TArray<FInnerStruct>& All = GetBottom().AllLoweredInners;
 		return { &All[In.Idx], Num };
 	}
 	return {};
+}
+
+static bool operator==(FInnerStruct A, FInnerStruct B) { return A.Name == B.Name && A.BindId == B.BindId; }
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FCustomBindings::BindStruct(FStructSchemaId BindId, ICustomBinding& Binding, const FStructDeclaration& Declaration, TConstArrayView<FInnerStruct> LoweredInners)
+{
+	FInnersHandle StoredInners = StoreInners(/* out */ BottomInners, LoweredInners);
+	check(Algo::Compare(LoweredInners, FetchInners(BottomInners, StoredInners)));
+	Map.Bind(BindId, Binding, Declaration, StoredInners);
+}
+
+const ICustomBinding* FCustomBindings::FindStruct(FStructSchemaId BindId) const
+{
+	FCustomBindingHandle Handle = Find(BindId);
+	return Handle ? *Handle.Bindings : nullptr;
+}
+
+const ICustomBinding* FCustomBindings::FindStruct(FStructSchemaId BindId, TConstArrayView<FInnerStruct>& OutLoweredInners) const
+{
+	if (FCustomBindingHandle Handle = Find(BindId))
+	{
+		OutLoweredInners = FetchInners(BottomInners, *Handle.GetLoweredInners());
+		return *Handle.Bindings;
+	}
+	return nullptr;
+}
+
+ICustomBinding* FCustomBindings::FindStructToSave(FStructSchemaId BindId, const FStructDeclaration*& OutDeclaration) const
+{
+	FCustomBindingHandle Handle = Find(BindId);
+	OutDeclaration = Handle ? *Handle.GetDeclarations() : nullptr;
+	return Handle ? *Handle.Bindings : nullptr;
+}
+
+const FStructDeclaration* FCustomBindings::FindDeclaration(FStructSchemaId BindId) const
+{ 
+	FCustomBindingHandle Handle = Find(BindId);
+	return Handle ? *Handle.GetDeclarations() : nullptr;
+}
+
+void FCustomBindings::DropStruct(FStructSchemaId BindId)
+{
+	Map.Drop(BindId);
+}
+
+FCustomBindingHandle FCustomBindingsBottom::Find(FStructSchemaId BindId) const
+{
+	return Map.Find(BindId);
+}
+
+FCustomBindingHandle FCustomBindingsOverlay::Find(FStructSchemaId BindId) const
+{
+	FCustomBindingHandle Handle = Map.Find(BindId);
+	return Handle ? Handle : Underlay.Find(BindId);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -351,8 +436,8 @@ FStructSchemaId FSchemaBindings::GetDeclId(FStructSchemaId BindId) const
 
 FStructSchemaId FStructBindIds::GetDeclId(FStructSchemaId BindId) const
 {
-	FOptionalStructSchemaId CustomId = Customs.FindStructDeclId(BindId);
-	return CustomId ? CustomId.Get() : Schemas.GetDeclId(BindId);
+	const FStructDeclaration* CustomDecl = Customs.FindDeclaration(BindId);
+	return CustomDecl ? CustomDecl->Id : Schemas.GetDeclId(BindId);
 }
 
 //////////////////////////////////////////////////////////////////////////

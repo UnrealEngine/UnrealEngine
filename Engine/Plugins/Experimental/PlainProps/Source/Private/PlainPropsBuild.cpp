@@ -136,22 +136,25 @@ void FMemberBuilder::BuildSuperStruct(FScratchAllocator& Scratch, const FStructD
 FBuiltStruct* FMemberBuilder::BuildAndReset(FScratchAllocator& Scratch, const FStructDeclaration& Declared, const FDebugIds& Debug)
 {
 	checkf(!(Declared.Super && Declared.Occupancy == EMemberPresence::RequireAll),
-		TEXT("Requiring sub structs to be dense isn't implemented"));
+		TEXT("Requiring sub structs to be dense isn't implemented, %s"), *Debug.Print(Declared.Id));
 #if DO_CHECK
 	// Verify members were added in declared order
 	if (int32 Num = Members.Num())
 	{
-		int32 OrderIdx = 0;
-		TConstArrayView<FMemberId> Order = Declared.GetMemberOrder();
-		int32 SkipSuper = Declared.Super && IsSuper(Members[0].Schema.Type);
-		for (FBuiltMember* It = Members.GetData() + SkipSuper, *End = Members.GetData() + Num; It != End; ++It)
+		if (Declared.bNamedMembers)
 		{
-			FBuiltMember& Member = *It;
-			for (; OrderIdx < Order.Num() && Order[OrderIdx] != Member.Name; ++OrderIdx)
-			{}	
-			checkf(OrderIdx < Order.Num(), TEXT("Member '%s' in '%s' %s"), *Debug.Print(Member.Name), *Debug.Print(Declared.Type),
-					Order.Contains(Member.Name) ? TEXT("appeared in non-declared order") : TEXT("is undeclared"));
-			++OrderIdx;
+			int32 OrderIdx = 0;
+			TConstArrayView<FMemberId> Order = Declared.GetMemberOrder();
+			int32 SkipSuper = Declared.Super && IsSuper(Members[0].Schema.Type);
+			for (FBuiltMember* It = Members.GetData() + SkipSuper, *End = Members.GetData() + Num; It != End; ++It)
+			{
+				FBuiltMember& Member = *It;
+				for (; OrderIdx < Order.Num() && Order[OrderIdx] != Member.Name; ++OrderIdx)
+				{}	
+				checkf(OrderIdx < Order.Num(), TEXT("Member '%s' in '%s' %s"), *Debug.Print(Member.Name), *Debug.Print(Declared.Type),
+						Order.Contains(Member.Name) ? TEXT("appeared in non-declared order") : TEXT("is undeclared"));
+				++OrderIdx;
+			}
 		}
 	}
 #endif
@@ -193,8 +196,8 @@ FBuiltStruct* FDenseMemberBuilder::BuildHomo(const FStructDeclaration& Declarati
 template<typename IntType, typename FloatType>
 inline IntType CheckFiniteBitCast(FloatType Value)
 {
-	// Reject NaN / INF and ignore negative zero for now
-	checkf(FMath::IsFinite(Value), TEXT("Saving NaN or INF isn't supported"));
+	// Todo: Decide if we should accept, reject or sanitize NaN / INF / -0
+	//checkf(FMath::IsFinite(Value), TEXT("Saving NaN or INF isn't supported"));
 	return BitCast<IntType>(Value);
 }
 
