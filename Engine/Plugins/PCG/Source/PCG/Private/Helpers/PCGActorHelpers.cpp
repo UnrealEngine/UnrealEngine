@@ -291,7 +291,7 @@ UPCGManagedAnimBankMeshComponent* UPCGActorHelpers::GetOrCreateManagedABMC(AActo
 					{
 						if (IsValid(ABMC) &&
 							ABMC->GetOwner() == InTargetActor &&
-							ABMC->NumCustomDataFloats == InParams.NumCustomDataFloats &&
+							ABMC->GetNumCustomDataFloats() == InParams.NumCustomDataFloats &&
 							Resource->GetDescriptor() == Descriptor &&
 							ABMC->HasAnyFlags(RF_Transient) == InParams.bTransient)
 						{

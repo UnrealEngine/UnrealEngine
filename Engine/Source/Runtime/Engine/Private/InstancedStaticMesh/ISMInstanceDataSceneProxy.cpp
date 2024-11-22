@@ -2,7 +2,7 @@
 
 #include "InstancedStaticMesh/ISMInstanceDataSceneProxy.h"
 #include "InstancedStaticMesh/ISMInstanceUpdateChangeSet.h"
-#include "InstancedStaticMesh/ISMScatterGatherUtil.h"
+#include "InstanceData/InstanceDataUpdateUtils.h"
 #include "Engine/InstancedStaticMesh.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Rendering/RenderingSpatialHash.h"
@@ -18,172 +18,6 @@ DEFINE_LOG_CATEGORY(LogInstanceProxy);
 	#define LOG_INST_DATA(_Format_, ...) 
 #endif
 
-/**
- * Vector register version of FRenderTransform, used to preload the primitive to world transform into registers
- */
-struct FRenderTransformVectorRegister
-{
-	VectorRegister4f R0;
-	VectorRegister4f R1;
-	VectorRegister4f R2;
-	VectorRegister4f Origin;
-
-	FORCEINLINE FRenderTransformVectorRegister(const FRenderTransform &RenderTransform)
-	{
-		//  we can use unaligmed vectorized load since we know there is data beyond the three rows (the origin), so it is ok to load whatever into the 4th component.
-		R0 = VectorLoad(&RenderTransform.TransformRows[0].X);
-		R1 = VectorLoad(&RenderTransform.TransformRows[1].X);
-		R2 = VectorLoad(&RenderTransform.TransformRows[2].X);
-		// But not for the origin
-		Origin = VectorLoadFloat3(&RenderTransform.Origin);
-	}
-};
-
-FORCEINLINE_DEBUGGABLE FRenderTransform VectorMatrixMultiply(const FRenderTransform& LocalToPrimitive, const FRenderTransformVectorRegister& PrimitiveToWorld)
-{
-	FRenderTransform Result;
-
-	// First row of result (Matrix1[0] * Matrix2).
-	{
-		//  we can use unaligmed vectorized load since we know there is data beyond the three rows (the origin), so it is ok to load whatever into the 4th component.
-		const VectorRegister4Float ARow = VectorLoad(&LocalToPrimitive.TransformRows[0].X);
-		VectorRegister4Float R0 = VectorMultiply(VectorReplicate(ARow, 0), PrimitiveToWorld.R0);
-		R0 = VectorMultiplyAdd(VectorReplicate(ARow, 1), PrimitiveToWorld.R1, R0);
-		R0 = VectorMultiplyAdd(VectorReplicate(ARow, 2), PrimitiveToWorld.R2, R0);
-	
-		// We can use unaligmed vectorized store since we know there is data beyond the three floats that is written later
-		// Note: stomps the X of the TransformRows[1]
-		VectorStore(R0, &Result.TransformRows[0].X);		
-	}
-
-	// Second row of result (Matrix1[1] * Matrix2).
-	{
-		//  we can use unaligmed vectorized load since we know there is data beyond the three rows (the origin), so it is ok to load whatever into the 4th component.
-		const VectorRegister4Float ARow = VectorLoad(&LocalToPrimitive.TransformRows[1].X);
-		VectorRegister4Float R1 = VectorMultiply(VectorReplicate(ARow, 0), PrimitiveToWorld.R0);
-		R1 = VectorMultiplyAdd(VectorReplicate(ARow, 1), PrimitiveToWorld.R1, R1);
-		R1 = VectorMultiplyAdd(VectorReplicate(ARow, 2), PrimitiveToWorld.R2, R1);
-
-		// We can use unaligmed vectorized store since we know there is data beyond the three floats that is written later
-		// Note: stomps the X of the TransformRows[2]
-		VectorStore(R1, &Result.TransformRows[1].X);
-	}
-
-	// Third row of result (Matrix1[2] * Matrix2).
-	{
-		//  we can use unaligmed vectorized load since we know there is data beyond the three rows (the origin), so it is ok to load whatever into the 4th component.
-		const VectorRegister4Float ARow = VectorLoad(&LocalToPrimitive.TransformRows[2].X);
-		VectorRegister4Float R2 = VectorMultiply(VectorReplicate(ARow, 0), PrimitiveToWorld.R0);
-		R2 = VectorMultiplyAdd(VectorReplicate(ARow, 1), PrimitiveToWorld.R1, R2);
-		R2 = VectorMultiplyAdd(VectorReplicate(ARow, 2), PrimitiveToWorld.R2, R2);
-
-		// We can use unaligmed vectorized store since we know there is data beyond the three floats that is written later
-		// Note: stomps the X of the Origin
-		VectorStore(R2, &Result.TransformRows[2].X);
-	}
-
-	// Fourth row of result (Matrix1[3] * Matrix2).
-	{
-		//  can _NOT_ use VectorLoad, or we'll run off the end of the FRenderTransform struct.
-		const VectorRegister4Float ARow = VectorLoadFloat3(&LocalToPrimitive.Origin);
-		
-		// Add B3 at once (instead of mult by 1.0 which would have been the fourth value in the 4x4 version of the matrix)
-		VectorRegister4Float R3 = VectorMultiplyAdd(VectorReplicate(ARow, 0), PrimitiveToWorld.R0, PrimitiveToWorld.Origin);
-		R3 = VectorMultiplyAdd(VectorReplicate(ARow, 1), PrimitiveToWorld.R1, R3);
-		R3 = VectorMultiplyAdd(VectorReplicate(ARow, 2), PrimitiveToWorld.R2, R3);
-
-		VectorStoreFloat3(R3, &Result.Origin);
-	}
-	return Result;
-}
-
-
-/**
- * Helper function to apply transform update that selectively performs Orthogonalize only if the primitive transform has any non-uniform scale.
- */
-template <typename DeltaType, typename IndexRemapType, typename TransformOutputType>
-FORCEINLINE void ApplyTransformUpdatesEx(const DeltaType &DeltaRange, const IndexRemapType &IndexRemap, const FRenderTransform &PrimitiveToRelativeWorld, const TArray<FRenderTransform> &InstanceTransforms, int32 PostUpdateNumTransforms, TransformOutputType &OutInstanceToPrimitiveRelative)
-{
-	OutInstanceToPrimitiveRelative.SetNum(PostUpdateNumTransforms);
-
-	if (DeltaRange.IsEmpty())
-	{
-		return;
-	}
-
-	if (PrimitiveToRelativeWorld.IsScaleNonUniform())
-	{
-		FRenderTransformVectorRegister PrimitiveToRelativeWorldVR(PrimitiveToRelativeWorld);
-		for (auto It = DeltaRange.GetIterator(); It; ++It)
-		{
-			int32 ItemIndex = It.GetItemIndex();
-			int32 InstanceIndex = It.GetIndex();
-
-			if (IndexRemap.Remap(ItemIndex, InstanceIndex))
-			{
-				FRenderTransform LocalToPrimitiveRelativeWorld = VectorMatrixMultiply(InstanceTransforms[ItemIndex], PrimitiveToRelativeWorldVR);
-				// Remove shear
-				LocalToPrimitiveRelativeWorld.Orthogonalize();
-				OutInstanceToPrimitiveRelative.Set(InstanceIndex, LocalToPrimitiveRelativeWorld);
-			}
-		}
-	}
-	else
-	{
-		FRenderTransformVectorRegister PrimitiveToRelativeWorldVR(PrimitiveToRelativeWorld);
-		for (auto It = DeltaRange.GetIterator(); It; ++It)
-		{
-			int32 ItemIndex = It.GetItemIndex();
-			int32 InstanceIndex = It.GetIndex();
-
-			if (IndexRemap.Remap(ItemIndex, InstanceIndex))
-			{
-				OutInstanceToPrimitiveRelative.Set(InstanceIndex, VectorMatrixMultiply(InstanceTransforms[ItemIndex], PrimitiveToRelativeWorldVR));
-			}
-		}
-	}
-}
-
-template <typename DeltaType, typename IndexRemapType>
-FORCEINLINE void ApplyTransformUpdates(const DeltaType &DeltaRange, const IndexRemapType &IndexRemap, const FRenderTransform &PrimitiveToRelativeWorld, const TArray<FRenderTransform> &InstanceTransforms, int32 PostUpdateNumTransforms, TArray<FRenderTransform> &OutInstanceToPrimitiveRelative)
-{
-	struct FArrayTransformCollector
-	{
-		FORCEINLINE void SetNum(int32 Num) { OutArray.SetNumUninitialized(Num); }
-		FORCEINLINE void Set(int32 Index, const FRenderTransform &Transform) { OutArray[Index] = Transform; }
-		TArray<FRenderTransform> &OutArray;
-	};
-
-	FArrayTransformCollector TransformCollector {OutInstanceToPrimitiveRelative};
-
-	ApplyTransformUpdatesEx(DeltaRange, IndexRemap, PrimitiveToRelativeWorld, InstanceTransforms, PostUpdateNumTransforms, TransformCollector);
-};
-/**
- * Helper class to apply transform concatenation that selectively performs Orthogonalize only if the primitive transform has any non-uniform scale.
- */
-struct FInstanceTransformApplyHelper
-{
-	FORCEINLINE_DEBUGGABLE FInstanceTransformApplyHelper(bool bHasWork, const FRenderTransform &InPrimitiveToRelativeWorld)
-	: PrimitiveToRelativeWorldVR(InPrimitiveToRelativeWorld)
-	, bNeedsOrthogonalization(bHasWork && InPrimitiveToRelativeWorld.IsScaleNonUniform())
-	{
-	}
-
-	FORCEINLINE_DEBUGGABLE FRenderTransform Apply(const FRenderTransform &InstanceTransform)
-	{
-		FRenderTransform LocalToPrimitiveRelativeWorld = VectorMatrixMultiply(InstanceTransform, PrimitiveToRelativeWorldVR);
-		if (bNeedsOrthogonalization)
-		{
-			// Remove shear
-			LocalToPrimitiveRelativeWorld.Orthogonalize();
-		}
-		return LocalToPrimitiveRelativeWorld;
-	}
-	FRenderTransformVectorRegister PrimitiveToRelativeWorldVR;
-	bool bNeedsOrthogonalization = false;
-};
-
-
 FISMCInstanceDataSceneProxy::FISMCInstanceDataSceneProxy(FStaticShaderPlatform InShaderPlatform, ERHIFeatureLevel::Type InFeatureLevel) 
 	: ShaderPlatform(InShaderPlatform)
 	, FeatureLevel(InFeatureLevel) 
@@ -191,32 +25,10 @@ FISMCInstanceDataSceneProxy::FISMCInstanceDataSceneProxy(FStaticShaderPlatform I
 	bUseLegacyRenderingPath = !UseGPUScene(ShaderPlatform, FeatureLevel);
 }
 
-struct FIdentityIndexRemap
-{
-	FORCEINLINE constexpr bool IsIdentity() const { return true; }
-
-	inline int32 operator[](int32 InIndex) const { return InIndex; }
-
-	template <typename DeltaType, typename ValueType>
-	inline void Scatter(bool bHasData, const DeltaType &Delta, TArray<ValueType> &DestData, int32 NumOutElements, TArray<ValueType> &&InData, int32 ElementStride = 1) const
-	{
-		if (bHasData)
-		{
-			::Scatter(Delta, DestData, NumOutElements, MoveTemp(InData), ElementStride);
-		}
-		else
-		{
-			DestData.Reset();
-		}
-	}
-
-	FORCEINLINE constexpr bool RemapDestIndex(int32 Index) const { return true; }
-
-	FORCEINLINE bool Remap(int32 &SrcIndex, int32 &DstIndex) const  { return true; }
-};
-
 struct FReorderTableIndexRemap
 {
+	FORCEINLINE constexpr bool IsIdentity() const { return false; }
+
 	FReorderTableIndexRemap(const TArray<int32> &InReorderTable, int32 InMaxValidIndex) : ReorderTable(InReorderTable), MaxValidIndex(InMaxValidIndex) {}
 
 	inline int32 ClampValidIndex(int32 Index) const
@@ -286,7 +98,7 @@ void FISMCInstanceDataSceneProxy::ApplyAttributeChanges(FISMInstanceUpdateChange
 	if (ChangeSet.Flags.bHasPerInstanceCustomData)
 	{
 		ProxyData.NumCustomDataFloats = ChangeSet.NumCustomDataFloats;
-		IndexRemap.Scatter(ChangeSet.Flags.bHasPerInstanceCustomData, ChangeSet.GetCustomDataDelta(), ProxyData.InstanceCustomData, ChangeSet.PostUpdateNumInstances, MoveTemp(ChangeSet.PerInstanceCustomData), ProxyData.NumCustomDataFloats);
+		Scatter(ChangeSet.GetCustomDataDelta(), ProxyData.InstanceCustomData, ChangeSet.PostUpdateNumInstances, MoveTemp(ChangeSet.PerInstanceCustomData), IndexRemap, ProxyData.NumCustomDataFloats);
 	}
 	else
 	{
@@ -294,9 +106,9 @@ void FISMCInstanceDataSceneProxy::ApplyAttributeChanges(FISMInstanceUpdateChange
 		ProxyData.InstanceCustomData.Reset();
 	}
 
-	IndexRemap.Scatter(ChangeSet.Flags.bHasPerInstanceLMSMUVBias, ChangeSet.GetInstanceLightShadowUVBiasDelta(), ProxyData.InstanceLightShadowUVBias, ChangeSet.PostUpdateNumInstances, MoveTemp(ChangeSet.InstanceLightShadowUVBias));
+	Scatter(ChangeSet.Flags.bHasPerInstanceLMSMUVBias, ChangeSet.GetInstanceLightShadowUVBiasDelta(), ProxyData.InstanceLightShadowUVBias, ChangeSet.PostUpdateNumInstances, MoveTemp(ChangeSet.InstanceLightShadowUVBias), IndexRemap);
 #if WITH_EDITOR
-	IndexRemap.Scatter(ChangeSet.Flags.bHasPerInstanceEditorData, ChangeSet.GetInstanceEditorDataDelta(), ProxyData.InstanceEditorData, ChangeSet.PostUpdateNumInstances, MoveTemp(ChangeSet.InstanceEditorData));
+	Scatter(ChangeSet.Flags.bHasPerInstanceEditorData, ChangeSet.GetInstanceEditorDataDelta(), ProxyData.InstanceEditorData, ChangeSet.PostUpdateNumInstances, MoveTemp(ChangeSet.InstanceEditorData), IndexRemap);
 
 	// replace the HP container.
 	if (ChangeSet.HitProxyContainer)
@@ -320,7 +132,7 @@ void FISMCInstanceDataSceneProxy::ApplyAttributeChanges(FISMInstanceUpdateChange
 			TmpInstanceRandomIDs.SetNumZeroed(ChangeSet.PostUpdateNumInstances);
 			ChangeSet.GeneratePerInstanceRandomIds(TmpInstanceRandomIDs);
 			FIdentityDeltaRange PerInstanceRandomDelta(TmpInstanceRandomIDs.Num());
-			IndexRemap.Scatter(true, PerInstanceRandomDelta, ProxyData.InstanceRandomIDs, ChangeSet.PostUpdateNumInstances, MoveTemp(TmpInstanceRandomIDs));
+			Scatter(PerInstanceRandomDelta, ProxyData.InstanceRandomIDs, ChangeSet.PostUpdateNumInstances, MoveTemp(TmpInstanceRandomIDs), IndexRemap);
 		}
 		//else 
 		//{
@@ -365,48 +177,6 @@ void FISMCInstanceDataSceneProxy::ApplyDataChanges(FISMInstanceUpdateChangeSet &
 
 	ApplyAttributeChanges(ChangeSet, IndexRemap, ProxyData);
 }
-
-template<typename ValueType>
-void CondMove(bool bCondition, TArray<ValueType> &Data, int32 FromIndex, int32 ToIndex, int32 NumElements = 1)
-{
-	if (bCondition)
-	{
-		FMemory::Memcpy(&Data[ToIndex * NumElements], &Data[FromIndex * NumElements], NumElements * sizeof(ValueType));
-	}
-}
-
-struct FSrcIndexRemap
-{
-	FORCEINLINE constexpr bool IsIdentity() const { return false; }
-
-	FSrcIndexRemap(const TArray<int32> &InIndexRemap) : IndexRemap(InIndexRemap) {}
-
-	FORCEINLINE bool RemapDestIndex(int32 &Index) const 
-	{ 
-		return true;
-	}
-
-	FORCEINLINE bool Remap(int32 &SrcIndex, int32 &DstIndex) const 
-	{ 
-		SrcIndex = IndexRemap[SrcIndex];
-		return true; 
-	}
-
-	template <typename DeltaType, typename ValueType>
-	FORCEINLINE void Scatter(bool bHasData, const DeltaType &Delta, TArray<ValueType> &DestData, int32 NumOutElements, TArray<ValueType> &&InData, int32 ElementStride = 1) const
-	{
-		if (bHasData)
-		{
-			::Scatter(Delta, DestData, NumOutElements, MoveTemp(InData), *this, ElementStride);
-		}
-		else
-		{
-			DestData.Reset();
-		}
-	}
-
-	const TArray<int32> &IndexRemap;
-};
 
 void FISMCInstanceDataSceneProxy::BuildFromOptimizedDataBuffers(FISMInstanceUpdateChangeSet& ChangeSet, FInstanceIdIndexMap &OutInstanceIdIndexMap, FInstanceSceneDataBuffers::FWriteView &ProxyData)
 {
@@ -556,40 +326,7 @@ void FISMCInstanceDataSceneProxy::Build(FISMInstanceUpdateChangeSet&& ChangeSet)
 template <typename IndexRemapType>
 void FISMCInstanceDataSceneProxy::UpdateIdMapping(FISMInstanceUpdateChangeSet& ChangeSet, const IndexRemapType &IndexRemap)
 {
-	// update mapping, create explicit mapping if needed
-	if (ChangeSet.bIdentityIdMap && IndexRemap.IsIdentity())
-	{
-		// Reset to identity mapping with the new number of instances
-		InstanceIdIndexMap.Reset(ChangeSet.PostUpdateNumInstances);
-	}
-	else
-	{
-		InstanceIdIndexMap.ResizeExplicit(ChangeSet.PostUpdateNumInstances, ChangeSet.MaxInstanceId);
-
-		// If any were removed, we need to clear the associated IDs, before updating (since they may have been added again)
-		for (TConstSetBitIterator<> It(ChangeSet.InstanceAttributeTracker.GetRemovedIterator()); It; ++It)
-		{
-			// There may be more bits set as things that are marked as removed may no longer be in the map
-			if (It.GetIndex() >= InstanceIdIndexMap.GetMaxInstanceId())
-			{
-				break;
-			}
-			InstanceIdIndexMap.SetInvalid(FPrimitiveInstanceId{It.GetIndex()});
-		}
-
-		// Update index mappings (if not identity)
-		auto IndexDelta = ChangeSet.GetIndexChangedDelta();
-		for (auto It = IndexDelta.GetIterator(); It; ++It)
-		{
-			int32 NewInstanceIndex = It.GetIndex();
-			int32 ItemIndex = It.GetItemIndex();
-			
-			IndexRemap.Remap(ItemIndex, NewInstanceIndex);
-
-			FPrimitiveInstanceId InstanceId = ChangeSet.bIdentityIdMap ? FPrimitiveInstanceId{ItemIndex} : ChangeSet.IndexToIdMapDeltaData[ItemIndex];
-			InstanceIdIndexMap.Update(InstanceId, NewInstanceIndex);
-		}
-	}
+	::UpdateIdMapping(ChangeSet, IndexRemap, InstanceIdIndexMap);
 }
 
 void FISMCInstanceDataSceneProxy::Update(FISMInstanceUpdateChangeSet&& ChangeSet)

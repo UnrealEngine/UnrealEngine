@@ -4,6 +4,8 @@
 
 #include "CoreMinimal.h"
 
+#include "InstanceDataTypes.generated.h"
+
 class FInstanceSceneDataBuffers;
 class FInstanceDataUpdateTaskInfo;
 class FInstanceDataSceneProxy;
@@ -12,14 +14,21 @@ class FInstanceDataSceneProxy;
  * ID of an instance within a primitive, persistent for the lifetime of the instance. 
  * Can be used as a linear index as the maximum possible value is never higher than the high-water-mark for the number of instances in the component.
  */
+USTRUCT(BlueprintType)
 struct FPrimitiveInstanceId
 {
-	//FPrimitiveInstanceId(int32 InId) : Id(InId) {}
+	GENERATED_BODY()
 	inline bool IsValid() const { return Id != INDEX_NONE; }
 	inline bool operator==(const FPrimitiveInstanceId &Other) const { return Other.Id == Id;}
 
 	inline int32 GetAsIndex() const { return Id; }
-//private:
+
+	friend FArchive& operator<<(FArchive& Ar, FPrimitiveInstanceId& InstanceData)
+	{
+		Ar << InstanceData.Id;
+		return Ar;
+	}
+
 	int32 Id = INDEX_NONE;
 };
 

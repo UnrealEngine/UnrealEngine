@@ -1081,6 +1081,12 @@ FIoHash UAnimBank::BeginCacheDerivedData(const ITargetPlatform* TargetPlatform)
 		return KeyHash;
 	}
 
+	// If nothing has changed and we already started the compilation we should be all good.
+	if (CacheTasksByKeyHash.Contains(KeyHash))
+	{
+		return KeyHash;
+	}
+
 	// Make sure we finish the previous build before starting another one
 	FAnimBankCompilingManager::Get().FinishCompilation({ this });
 
@@ -1425,7 +1431,7 @@ void FAnimBankMeshComponentDescriptor::InitFrom(const UAnimBankMeshComponent* Te
 	ComponentClass = Template->GetClass();
 	Mobility = Template->Mobility;
 	SkinnedAsset = Template->GetSkinnedAsset();
-	BankItems = Template->AnimBankItems;
+	BankItems = Template->GetAnimBankItems();
 }
 
 uint32 FAnimBankMeshComponentDescriptor::ComputeHash() const
@@ -1444,7 +1450,7 @@ void FAnimBankMeshComponentDescriptor::InitComponent(UAnimBankMeshComponent* Com
 {
 	Component->SetSkinnedAsset(SkinnedAsset);
 	Component->Mobility = Mobility;
-	Component->AnimBankItems = BankItems;
+	Component->SetAnimBankItems(BankItems);
 }
 
 void FAnimBankMeshComponentDescriptor::PostLoadFixup(UObject* Loader)
@@ -1501,11 +1507,7 @@ void FSoftAnimBankMeshComponentDescriptor::InitFrom(const UAnimBankMeshComponent
 	ComponentClass = Template->GetClass();
 	Mobility = Template->Mobility;
 	SkinnedAsset = Template->GetSkinnedAsset();
-	BankItems.Reset(Template->AnimBankItems.Num());
-	for (const FAnimBankItem& BankItem : Template->AnimBankItems)
-	{
-		BankItems.Emplace(BankItem);
-	}
+	BankItems = Template->GetAnimBankItems();
 }
 
 uint32 FSoftAnimBankMeshComponentDescriptor::ComputeHash() const
@@ -1523,11 +1525,12 @@ void FSoftAnimBankMeshComponentDescriptor::InitComponent(UAnimBankMeshComponent*
 {
 	Component->SetSkinnedAsset(SkinnedAsset.LoadSynchronous());
 	Component->Mobility = Mobility;
-	Component->AnimBankItems.Reset(BankItems.Num());
+	TArray<FAnimBankItem> AnimBankItems;
 	for (const FSoftAnimBankItem& BankItem : BankItems)
 	{
-		Component->AnimBankItems.Emplace(BankItem);
+		AnimBankItems.Emplace(BankItem);
 	}
+	Component->SetAnimBankItems(AnimBankItems);
 }
 
 void FSoftAnimBankMeshComponentDescriptor::PostLoadFixup(UObject* Loader)

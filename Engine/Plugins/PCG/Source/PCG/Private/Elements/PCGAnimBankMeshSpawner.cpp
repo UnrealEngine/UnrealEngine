@@ -647,22 +647,18 @@ void FPCGAnimBankMeshSpawnerElement::SpawnAnimBankMeshInstances(FPCGAnimBankMesh
 	const int32 NewInstanceCount = InstanceList.Instances.Num();
 	const int32 NumCustomDataFloats = PackedCustomData.NumCustomDataFloats;
 
-	check((ABMC->NumCustomDataFloats == 0 && PreExistingInstanceCount == 0) || ABMC->NumCustomDataFloats == NumCustomDataFloats);
+	check((ABMC->GetNumCustomDataFloats() == 0 && PreExistingInstanceCount == 0) || ABMC->GetNumCustomDataFloats() == NumCustomDataFloats);
 	ABMC->SetNumCustomDataFloats(NumCustomDataFloats);
 
-	// The index in ABMC PerInstanceSMCustomData where we should pick up to begin inserting new floats
-	const int32 PreviousCustomDataOffset = PreExistingInstanceCount * NumCustomDataFloats;
-
 	// Populate the instances
-	ABMC->AddInstances(InstanceList.Instances, /*bShouldReturnIndices=*/false, /*bWorldSpace=*/true);
+	TArray<FPrimitiveInstanceId> NewIds = ABMC->AddInstances(InstanceList.Instances, /*bShouldReturnIndices=*/true, /*bWorldSpace=*/true);
 
 	// Copy new CustomData into the ABMC PerInstanceSMCustomData
 	if (NumCustomDataFloats > 0)
 	{
-		check(PreviousCustomDataOffset + PackedCustomData.CustomData.Num() == ABMC->InstanceCustomData.Num());
 		for (int32 NewIndex = 0; NewIndex < NewInstanceCount; ++NewIndex)
 		{
-			ABMC->SetCustomData(PreExistingInstanceCount + NewIndex, MakeArrayView(&PackedCustomData.CustomData[NewIndex * NumCustomDataFloats], NumCustomDataFloats));
+			ABMC->SetCustomData(NewIds[NewIndex], MakeArrayView(&PackedCustomData.CustomData[NewIndex * NumCustomDataFloats], NumCustomDataFloats));
 		}
 	}
 

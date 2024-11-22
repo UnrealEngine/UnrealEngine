@@ -60,6 +60,50 @@ void FInstanceIdIndexMap::CreateExplicitIdentityMapping()
 	}
 }
 
+void FInstanceIdIndexMap::Serialize(FArchive& Ar)
+{
+	// Serialize the smaller of the two maps (1:1 with instances, whereas the other might have holes).
+	Ar << IndexToIdMap;
+	Ar << NumInstances;
+
+	int32 MaxInstanceId = GetMaxInstanceId();
+	Ar << MaxInstanceId;
+	
+	if (Ar.IsLoading()) 
+	{
+		// if we're loading a non-identity map then restore the ID to index map as well
+		if (!IndexToIdMap.IsEmpty())
+		{
+			RebuildFromIndexToIdMap(MaxInstanceId);
+		}
+		else
+		{
+			// identity mapping, make sure the array is empty
+			IdToIndexMap.Reset();
+		}
+	}
+}
+
+void FInstanceIdIndexMap::RebuildFromIndexToIdMap(int32 MaxInstanceId)
+{
+	IdToIndexMap.SetNum(MaxInstanceId);
+	for (int32 Index = 0; Index < MaxInstanceId; ++Index)
+	{
+		IdToIndexMap[Index] = INDEX_NONE;
+	}
+	for (int32 InstanceIndex = 0; InstanceIndex < IndexToIdMap.Num(); ++InstanceIndex)
+	{
+		FPrimitiveInstanceId Id = IndexToIdMap[InstanceIndex];
+		IdToIndexMap[Id.Id] = InstanceIndex;
+	}
+}
+
+void FInstanceIdIndexMap::RebuildFromIndexToIdMap(TArray<FPrimitiveInstanceId>&& InIndexToIdMap, int32 MaxInstanceId)
+{
+	IndexToIdMap = MoveTemp(InIndexToIdMap);
+	RebuildFromIndexToIdMap(MaxInstanceId);
+}
+
 FInstanceSceneDataBuffers::FInstanceSceneDataBuffers()
 {
 }

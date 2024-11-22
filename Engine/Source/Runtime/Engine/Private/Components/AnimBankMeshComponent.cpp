@@ -18,6 +18,8 @@
 #include "SkeletalRenderPublic.h"
 #include "SkinningDefinitions.h"
 #include "SkinnedMeshSceneProxyDesc.h"
+#include "InstanceData/InstanceUpdateChangeSet.h"
+#include "InstanceData/InstanceDataUpdateUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimBankMeshComponent)
 
@@ -62,76 +64,11 @@ public:
 			}
 		}
 	#endif
-
-		MeshBounds = InComponent->GetSkinnedAsset()->GetBounds();
-
-		FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
-		FInstanceSceneDataBuffers::FWriteView ProxyData = InstanceSceneDataBuffersImpl.BeginWriteAccess(AccessTag);
-
 		const bool bForceRefPose = CVarAnimBankForceRefPose.GetValueOnAnyThread() != 0;
 		const bool bUseAnimBank = !bForceRefPose && InComponent->AnimBankItems.Num() > 0;
 
-		ProxyData.Flags.bHasPerInstanceHierarchyOffset = false;
-		ProxyData.Flags.bHasPerInstanceLocalBounds = bUseAnimBank && InComponent->AnimBankItems.Num() > 1;
-		ProxyData.Flags.bHasPerInstanceDynamicData = false;
-		ProxyData.Flags.bHasPerInstanceSkinningData = true;
-	#if WITH_EDITOR
-		ProxyData.Flags.bHasPerInstanceEditorData = false;// GIsEditor != 0 && HasPerInstanceHitProxies();
-	#endif
-
-		const int32 InstanceCount = InComponent->GetInstanceCount();
-
-		InstanceTransforms.Reset(InstanceCount);
-		if (ProxyData.Flags.bHasPerInstanceLocalBounds)
-		{
-			InstanceBounds.Reset(InstanceCount);
-		}
-		else if (bUseAnimBank && InComponent->AnimBankItems.Num() == 1)
-		{
-			// No use wasting memory/perf with per-instance local bounds if they all point to the same anim bank sequence
-			const FAnimBankItem& BankItem = InComponent->AnimBankItems[0];
-			if (BankItem.BankAsset != nullptr && CVarAnimBankSampledBounds.GetValueOnAnyThread() != 0)
-			{
-				const FAnimBankData& BankData = BankItem.BankAsset->GetData();
-				if (BankItem.SequenceIndex < BankData.Entries.Num())
-				{
-					MeshBounds = BankData.Entries[BankItem.SequenceIndex].SampledBounds;
-				}
-			}
-		}
-
-		ProxyData.InstanceSkinningData.SetNumUninitialized(InstanceCount);
-
-		for (int32 InstanceIndex = 0; InstanceIndex < InstanceCount; ++InstanceIndex)
-		{
-			const FAnimBankMeshInstanceData& Instance = InComponent->InstanceData[InstanceIndex];
-
-			if (ProxyData.Flags.bHasPerInstanceLocalBounds)
-			{
-				FRenderBounds& SampledBounds = InstanceBounds.Emplace_GetRef(MeshBounds);
-
-				if (Instance.BankIndex < uint32(InComponent->AnimBankItems.Num()))
-				{
-					const FAnimBankItem& BankItem = InComponent->AnimBankItems[Instance.BankIndex];
-					if (BankItem.BankAsset != nullptr)
-					{
-						const FAnimBankData& BankData = BankItem.BankAsset->GetData();
-						if (BankItem.SequenceIndex < BankData.Entries.Num())
-						{
-							SampledBounds = BankData.Entries[BankItem.SequenceIndex].SampledBounds;
-						}
-					}
-				}
-			}
-
-			InstanceTransforms.Emplace(FRenderTransform(Instance.Transform));
-			ProxyData.InstanceSkinningData[InstanceIndex] = Instance.BankIndex * MaxBoneTransformCount * 2u /* Current and Previous */;
-		}
-
-		InstanceSceneDataBuffersImpl.EndWriteAccess(AccessTag);
-
-		// Nanite supports the GPUScene instance data buffer.
-		SetupInstanceSceneDataBuffers(&InstanceSceneDataBuffersImpl);
+		InstanceDataSceneProxy = InComponent->InstanceDataManager.GetOrCreateProxy();
+		SetupInstanceSceneDataBuffers(InstanceDataSceneProxy->GeInstanceSceneDataBuffers());
 
 		// Note: ideally this would be picked up from the Flags.bHasPerInstanceDynamicData above, but that path is not great at the moment.
 		bAlwaysHasVelocity = true;
@@ -162,62 +99,6 @@ public:
 			static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
 			TransformProviderId = RefPoseProviderId;
 		}
-	}
-
-	virtual ~FAnimBankMeshSceneProxy()
-	{
-	}
-
-	virtual void OnTransformChanged(FRHICommandListBase& RHICmdList) override
-	{
-		Super::OnTransformChanged(RHICmdList);
-
-		FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
-		FInstanceSceneDataBuffers::FWriteView ProxyData = InstanceSceneDataBuffersImpl.BeginWriteAccess(AccessTag);
-
-		InstanceSceneDataBuffersImpl.SetPrimitiveLocalToWorld(GetLocalToWorld(), AccessTag);
-
-		const FRenderTransform& PrimitiveToRelativeWorld = InstanceSceneDataBuffersImpl.GetPrimitiveToRelativeWorld(AccessTag);
-
-		const int32 InstanceCount = InstanceTransforms.Num();
-		ProxyData.InstanceToPrimitiveRelative.Reset(InstanceCount);
-		if (ProxyData.Flags.bHasPerInstanceLocalBounds)
-		{
-			ProxyData.InstanceLocalBounds.Reset(InstanceCount);
-		}
-
-		for (int32 InstanceIndex = 0; InstanceIndex < InstanceCount; ++InstanceIndex)
-		{
-			FRenderTransform InstanceToPrimitiveRelativeWorld = InstanceTransforms[InstanceIndex] * PrimitiveToRelativeWorld;
-			
-			// Remove shear
-			InstanceToPrimitiveRelativeWorld.Orthogonalize();
-
-			//FRenderTransform& PrevInstanceToPrimitiveRelative = ProxyData.PrevInstanceToPrimitiveRelative.Emplace_GetRef();
-			//PrevInstanceToPrimitiveRelative = InstanceToPrimitiveRelative;
-
-			ProxyData.InstanceToPrimitiveRelative.Emplace(InstanceToPrimitiveRelativeWorld);
-
-			if (ProxyData.Flags.bHasPerInstanceLocalBounds)
-			{
-				ProxyData.InstanceLocalBounds.Emplace(InstanceBounds[InstanceIndex]);
-			}
-		}
-
-		if (!ProxyData.Flags.bHasPerInstanceLocalBounds)
-		{
-			if (InstanceCount > 0)
-			{
-				ProxyData.InstanceLocalBounds.SetNum(1);
-				ProxyData.InstanceLocalBounds[0] = MeshBounds;
-			}
-			else
-			{
-				ProxyData.InstanceLocalBounds.SetNum(0);
-			}
-		}
-
-		InstanceSceneDataBuffersImpl.EndWriteAccess(AccessTag);
 	}
 
 	virtual void CreateRenderThreadResources(FRHICommandListBase& RHICmdList) override
@@ -272,13 +153,12 @@ public:
 		Super::DestroyRenderThreadResources();
 	}
 
+	// FSkinnedSceneProxy interface
 	virtual const TConstArrayView<uint64> GetAnimationProviderData(bool& bOutValid) const override
 	{
 		bOutValid = (AnimBankIds.Num() == UniqueAnimationCount);
 		return AnimBankIds;
 	}
-
-	// FSkinnedSceneProxy interface
 	virtual float GetAnimationMinScreenSize() const  override { return AnimationMinScreenSize; }
 
 public:
@@ -290,12 +170,7 @@ public:
 	}
 
 private:
-	FInstanceSceneDataBuffers InstanceSceneDataBuffersImpl;
-
-	TArray<FRenderTransform> InstanceTransforms;
-	TArray<FRenderBounds> InstanceBounds;
-	FRenderBounds MeshBounds;
-
+	TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> InstanceDataSceneProxy; 
 	TArray<uint64> AnimBankIds;
 	TArray<FAnimBankRecordHandle> AnimBankHandles;
 	TArray<FAnimBankItem> AnimBankItems;
@@ -430,7 +305,7 @@ public:
 	{
 		for (int32 LODIndex = 0; LODIndex < InRenderData->LODRenderData.Num(); ++LODIndex)
 		{
-			new(LODs) FAnimBankMeshObjectLOD(InFeatureLevel, InRenderData, LODIndex);
+			LODs.Emplace(InFeatureLevel, InRenderData, LODIndex);
 		}
 
 		InitResources(InMeshDesc);
@@ -443,7 +318,6 @@ public:
 
 	virtual ~FAnimBankMeshObject()
 	{
-		delete DynamicData;
 	}
 
 	virtual void InitResources(const FSkinnedMeshSceneProxyDesc& InMeshDesc) override
@@ -487,7 +361,7 @@ public:
 	{
 		// Create the new dynamic data for use by the rendering thread
 		// this data is only deleted when another update is sent
-		FAnimBankMeshData* NewDynamicData = new FAnimBankMeshData(InSkinnedAsset, AnimBankItems, LODIndex, PreviousBoneTransformUpdateMode);
+		TUniquePtr<FAnimBankMeshData> NewDynamicData = MakeUnique<FAnimBankMeshData>(InSkinnedAsset, AnimBankItems, LODIndex, PreviousBoneTransformUpdateMode);
 
 		uint64 FrameNumberToPrepare = GFrameCounter;
 		uint32 RevisionNumber = 0;
@@ -501,10 +375,10 @@ public:
 		{
 			FAnimBankMeshObject* MeshObject = this;
 			ENQUEUE_RENDER_COMMAND(SkelMeshObjectUpdateDataCommand)(UE::RenderCommandPipe::SkeletalMesh,
-				[MeshObject, FrameNumberToPrepare, RevisionNumber, NewDynamicData](FRHICommandList& RHICmdList)
+				[MeshObject, FrameNumberToPrepare, RevisionNumber, NewDynamicData=MoveTemp(NewDynamicData)](FRHICommandList& RHICmdList) mutable
 				{
 					FScopeCycleCounter Context(MeshObject->GetStatId());
-					MeshObject->UpdateDynamicData_RenderThread(RHICmdList, NewDynamicData, FrameNumberToPrepare, RevisionNumber);
+					MeshObject->UpdateDynamicData_RenderThread(RHICmdList, MoveTemp(NewDynamicData), FrameNumberToPrepare, RevisionNumber);
 				}
 			);
 		}
@@ -512,16 +386,13 @@ public:
 
 	void UpdateDynamicData_RenderThread(
 		FRHICommandList& RHICmdList,
-		FAnimBankMeshData* InDynamicData,
+		TUniquePtr<FAnimBankMeshData>&& InDynamicData,
 		uint64 FrameNumberToPrepare,
 		uint32 RevisionNumber
 	)
 	{
-		// We should be done with the old data at this point
-		delete DynamicData;
-
 		// Update with new data
-		DynamicData = InDynamicData;
+		DynamicData = MoveTemp(InDynamicData);
 		check(DynamicData);
 
 		check(IsInParallelRenderingThread());
@@ -635,7 +506,7 @@ public:
 	virtual bool IsNaniteMesh() const override { return true; }
 
 private:
-	FAnimBankMeshData* DynamicData = nullptr;
+	TUniquePtr<FAnimBankMeshData> DynamicData;
 
 	struct FAnimBankMeshObjectLOD
 	{
@@ -704,20 +575,69 @@ static FSkeletalMeshObject* CreateAnimBankMeshObjectFn(void* UserData, USkinnedM
 
 UAnimBankMeshComponent::UAnimBankMeshComponent(FVTableHelper& Helper)
 : Super(Helper)
-, NumCustomDataFloats(0)
 , bInheritPerInstanceData(false)
+, InstanceDataManager(this)
 {
 }
+
+UAnimBankMeshComponent::UAnimBankMeshComponent(const FObjectInitializer& ObjectInitializer) 
+: Super(ObjectInitializer) 
+, bInheritPerInstanceData(false)
+, InstanceDataManager(this)
+{
+}
+
 
 UAnimBankMeshComponent::~UAnimBankMeshComponent()
 {
 
 }
 
+
+
+struct FAnimBankMeshInstanceData_Deprecated
+{
+	FMatrix Transform;
+	uint32 BankIndex;
+	uint32 Padding[3]; // Need to respect 16 byte alignment for bulk-serialization
+
+	FAnimBankMeshInstanceData_Deprecated()
+	: Transform(FMatrix::Identity)
+	, BankIndex(0)
+	{
+		Padding[0] = 0;
+		Padding[1] = 0;
+		Padding[2] = 0;
+	}
+
+	FAnimBankMeshInstanceData_Deprecated(const FMatrix& InTransform, uint32 InBankIndex)
+	: Transform(InTransform)
+	, BankIndex(InBankIndex)
+	{
+		Padding[0] = 0;
+		Padding[1] = 0;
+		Padding[2] = 0;
+	}
+
+	friend FArchive& operator<<(FArchive& Ar, FAnimBankMeshInstanceData_Deprecated& InstanceData)
+	{
+		// @warning BulkSerialize: FAnimBankMeshInstanceData is serialized as memory dump
+		// See TArray::BulkSerialize for detailed description of implied limitations.
+		Ar << InstanceData.Transform;
+		Ar << InstanceData.BankIndex;
+		Ar << InstanceData.Padding[0];
+		Ar << InstanceData.Padding[1];
+		Ar << InstanceData.Padding[2];
+		return Ar;
+	}
+};
+
 void UAnimBankMeshComponent::Serialize(FArchive& Ar)
 {
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
 	Super::Serialize(Ar);
+
+	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 
 	bool bCooked = Ar.IsCooking();
 	Ar << bCooked;
@@ -735,9 +655,24 @@ void UAnimBankMeshComponent::Serialize(FArchive& Ar)
 		// Read existing data if it was serialized
 		TArray<FAnimBankMeshInstanceData> TempInstanceData;
 		TArray<float> TempInstanceCustomData;
+
 		if (bHasSkipSerializationPropertiesData)
 		{
-			TempInstanceData.BulkSerialize(Ar, false /* force per element serialization */);
+			if (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::AnimBankInstanceDataSerializationV2)
+			{
+				TArray<FAnimBankMeshInstanceData_Deprecated> TempInstanceData_Deprecated;
+				TempInstanceData_Deprecated.BulkSerialize(Ar, false /* force per element serialization */);
+
+				TempInstanceData.Reserve(TempInstanceData_Deprecated.Num());
+				for (const auto& Item : TempInstanceData_Deprecated)
+				{
+					TempInstanceData.Emplace(FTransform3f(FMatrix44f(Item.Transform)), Item.BankIndex);
+				}
+			}
+			else
+			{
+				Ar << TempInstanceData;
+			}
 			TempInstanceCustomData.BulkSerialize(Ar);
 		}
 
@@ -755,7 +690,7 @@ void UAnimBankMeshComponent::Serialize(FArchive& Ar)
 	}
 	else if (bHasSkipSerializationPropertiesData)
 	{
-		InstanceData.BulkSerialize(Ar, false /* force per element serialization */);
+		Ar << InstanceData;
 		InstanceCustomData.BulkSerialize(Ar);
 	}
 
@@ -765,6 +700,30 @@ void UAnimBankMeshComponent::Serialize(FArchive& Ar)
 		Ar << SelectedInstances;
 	}
 #endif
+
+	if (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) >= FUE5MainStreamObjectVersion::AnimBankInstanceDataSerializationV2)
+	{
+		InstanceDataManager.Serialize(Ar, bCooked);
+	}
+	else if (Ar.IsLoading())
+	{
+		// Prior to this the id mapping was not saved so we need to reset it.
+		InstanceDataManager.Reset(InstanceData.Num());
+	}
+
+	if (bCooked)
+	{
+		if (Ar.IsLoading())
+		{
+			InstanceDataManager.ReadCookedRenderData(Ar);
+		}
+#if WITH_EDITOR
+		else if (Ar.IsSaving())
+		{
+			InstanceDataManager.WriteCookedRenderData(Ar, GetComponentDesc(GMaxRHIFeatureLevel));
+		}
+#endif
+	}
 }
 
 void UAnimBankMeshComponent::PostLoad()
@@ -810,6 +769,52 @@ int32 UAnimBankMeshComponent::GetInstanceCount() const
 	return InstanceData.Num();
 }
 
+TArrayView<const struct FAnimBankItem> UAnimBankMeshComponent::GetAnimBankItems() const
+{
+	return MakeArrayView(AnimBankItems);
+}
+
+void UAnimBankMeshComponent::SetAnimBankItems(TArrayView<const struct FAnimBankItem> InAnimBankItems)
+{
+	AnimBankItems = InAnimBankItems;
+	// We use the transform dirty state to drive the update of the animation data (to defer the need to add more bits), so we mark those as dirty here.
+	InstanceDataManager.TransformsChangedAll();
+	MarkRenderStateDirty();
+}
+
+template <typename ArrayType>
+inline void ReorderArray(ArrayType& InOutDataArray, const TArray<int32>& OldIndexArray, int32 ElementStride = 1)
+{
+	// TODO: this fails for FAnimBankMeshInstanceData, it is not really a problem here because the ctor just performs initializaiton and we'll overwrite it anyway 
+	// static_assert(std::is_trivially_constructible_v<decltype(InOutDataArray[0])>, "Must have trivially constructible type to safely call SetNumUninitialized below");
+	ArrayType TmpDataArray = MoveTemp(InOutDataArray);
+	InOutDataArray.Empty(TmpDataArray.Num());
+	for (int32 NewIndex = 0; NewIndex < TmpDataArray.Num(); ++NewIndex)
+	{
+		int32 OldIndex = OldIndexArray[NewIndex];
+		for (int32 SubIndex = 0; SubIndex < ElementStride; ++SubIndex)
+		{
+			InOutDataArray.Add(TmpDataArray[OldIndex * ElementStride + SubIndex]);
+		}
+	}
+}
+
+void UAnimBankMeshComponent::OptimizeInstanceData(bool bShouldRetainIdMap)
+{
+	// compute the optimal order 
+	TArray<int32> IndexRemap = InstanceDataManager.Optimize(GetComponentDesc(GMaxRHIFeatureLevel), bShouldRetainIdMap);
+	
+	if (!IndexRemap.IsEmpty())
+	{
+		// Reorder instances according to the remap
+		ReorderArray(InstanceData, IndexRemap);
+		ReorderArray(InstanceCustomData, IndexRemap, NumCustomDataFloats);
+#if WITH_EDITOR
+		ReorderArray(SelectedInstances, IndexRemap);
+#endif
+	}
+}
+
 void UAnimBankMeshComponent::ApplyInheritedPerInstanceData(const UAnimBankMeshComponent* InArchetype)
 {
 	check(InArchetype);
@@ -828,9 +833,9 @@ bool UAnimBankMeshComponent::ShouldInheritPerInstanceData(const UAnimBankMeshCom
 	return (bInheritPerInstanceData || !bEditableWhenInherited) && InArchetype && InArchetype->IsInBlueprint() && !IsTemplate();
 }
 
-void UAnimBankMeshComponent::SetupNewInstanceData(FAnimBankMeshInstanceData& InOutNewInstanceData, int32 InInstanceIndex, const FTransform& InInstanceTransform, int32 InBankIndex)
+void UAnimBankMeshComponent::SetupNewInstanceData(FAnimBankMeshInstanceData& InOutNewInstanceData, int32 InInstanceIndex, const FTransform3f& InInstanceTransform, int32 InBankIndex)
 {
-	InOutNewInstanceData.Transform = InInstanceTransform.ToMatrixWithScale();
+	InOutNewInstanceData.Transform = InInstanceTransform;
 	InOutNewInstanceData.BankIndex = InBankIndex;
 
 	if (bPhysicsStateCreated)
@@ -843,6 +848,129 @@ const Nanite::FResources* UAnimBankMeshComponent::GetNaniteResources() const
 {
 	return Super::GetNaniteResources();
 }
+
+#if WITH_EDITOR
+
+void UAnimBankMeshComponent::PostAssetCompilation()
+{
+	InstanceDataManager.ClearChangeTracking();
+	MarkRenderStateDirty();
+}
+
+#endif 
+
+FInstanceDataManagerSourceDataDesc UAnimBankMeshComponent::GetComponentDesc(ERHIFeatureLevel::Type FeatureLevel)
+{
+	FInstanceDataManagerSourceDataDesc ComponentDesc;
+
+
+	ComponentDesc.PrimitiveMaterialDesc = GetUsedMaterialPropertyDesc(FeatureLevel);
+
+	FInstanceDataFlags Flags;
+	Flags.bHasPerInstanceRandom = ComponentDesc.PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceRandom;
+	Flags.bHasPerInstanceCustomData = ComponentDesc.PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceCustomData && NumCustomDataFloats != 0;
+#if WITH_EDITOR
+	Flags.bHasPerInstanceEditorData = GIsEditor != 0 && bHasPerInstanceHitProxies;
+#endif
+	
+	const bool bForceRefPose = CVarAnimBankForceRefPose.GetValueOnAnyThread() != 0;
+	const bool bUseAnimBank = !bForceRefPose && AnimBankItems.Num() > 0;
+
+	Flags.bHasPerInstanceHierarchyOffset = false;
+	Flags.bHasPerInstanceLocalBounds = bUseAnimBank && AnimBankItems.Num() > 1;
+	Flags.bHasPerInstanceDynamicData = false;
+	Flags.bHasPerInstanceSkinningData = true;
+
+
+	Flags.bHasPerInstanceLMSMUVBias = false;//IsStaticLightingAllowed();
+
+	ComponentDesc.Flags = Flags;
+	
+	// TODO: rename
+	ComponentDesc.MeshBounds = GetSkinnedAsset()->GetBounds();
+	ComponentDesc.NumCustomDataFloats = NumCustomDataFloats;
+	ComponentDesc.NumInstances = InstanceData.Num();
+
+	ComponentDesc.PrimitiveLocalToWorld = GetRenderMatrix();
+	ComponentDesc.ComponentMobility = Mobility;
+
+	const FReferenceSkeleton& RefSkeleton = GetSkinnedAsset()->GetRefSkeleton();
+	uint32 MaxBoneTransformCount = RefSkeleton.GetRawBoneNum();
+
+	ComponentDesc.BuildChangeSet = [&, MaxBoneTransformCount, MeshBounds = ComponentDesc.MeshBounds](FInstanceUpdateChangeSet& ChangeSet)
+	{
+		// publish data
+		ChangeSet.GetTransformWriter().Gather([&](int32 InstanceIndex) -> FRenderTransform { return FRenderTransform(InstanceData[InstanceIndex].Transform.ToMatrixWithScale()); });
+		ChangeSet.GetCustomDataWriter().Gather(MakeArrayView(InstanceCustomData), NumCustomDataFloats);
+
+		ChangeSet.GetSkinningDataWriter().Gather(
+			[&](int32 InstanceIndex) -> uint32 
+			{ 
+				return InstanceData[InstanceIndex].BankIndex * MaxBoneTransformCount * 2u; 
+			});
+
+		ChangeSet.GetLocalBoundsWriter().Gather(
+			[&](int32 InstanceIndex) -> FRenderBounds 
+			{				
+				uint32 BankIndex = InstanceData[InstanceIndex].BankIndex;
+				if (BankIndex < uint32(AnimBankItems.Num()))
+				{
+					const FAnimBankItem& BankItem = AnimBankItems[BankIndex];
+					if (BankItem.BankAsset != nullptr)
+					{
+						const FAnimBankData& BankData = BankItem.BankAsset->GetData();
+						if (BankItem.SequenceIndex < BankData.Entries.Num())
+						{
+							return BankData.Entries[BankItem.SequenceIndex].SampledBounds;
+						}
+					}
+				}
+				return MeshBounds; 
+			});
+
+#if WITH_EDITOR
+	if (ChangeSet.Flags.bHasPerInstanceEditorData)
+	{
+		// TODO: the way hit proxies are managed seems daft, why don't we just add them when needed and store them in an array alonside the instances?
+		//       this will always force us to update all the hit proxy data for every instances.
+		TArray<TRefCountPtr<HHitProxy>> HitProxies;
+		CreateHitProxyData(HitProxies);
+		ChangeSet.SetEditorData(HitProxies, SelectedInstances);
+	}
+#endif
+
+
+	};
+
+	return ComponentDesc;
+}
+
+void UAnimBankMeshComponent::SendRenderInstanceData_Concurrent()
+{
+	Super::SendRenderInstanceData_Concurrent();
+
+	// If the primitive isn't hidden update its instances.
+	const bool bDetailModeAllowsRendering = true;//DetailMode <= GetCachedScalabilityCVars().DetailMode;
+	// The proxy may not be created, this can happen when a SM is async loading for example.
+	if (bDetailModeAllowsRendering && (ShouldRender() || bCastHiddenShadow || bAffectIndirectLightingWhileHidden || bRayTracingFarField))
+	{
+		if (SceneProxy != nullptr)
+		{
+			// Make sure the instance data proxy is up to date:
+			if (InstanceDataManager.FlushChanges(GetComponentDesc(SceneProxy->GetScene().GetFeatureLevel())))
+			{
+				UpdateBounds();
+				GetWorld()->Scene->UpdatePrimitiveInstances(this);
+			}
+		}
+		else
+		{
+			UpdateBounds();
+			GetWorld()->Scene->AddPrimitive(this);
+		}
+	}
+}
+
 
 void UAnimBankMeshComponent::CreateRenderState_Concurrent(FRegisterComponentContext* Context)
 {
@@ -874,6 +1002,14 @@ FPrimitiveSceneProxy* UAnimBankMeshComponent::CreateSceneProxy()
 	if (InstanceData.Num() == 0 || SkinnedAssetPtr == nullptr || SkinnedAssetPtr->IsCompiling())
 	{
 		return nullptr;
+	}
+
+	for (FAnimBankItem& BankItem : AnimBankItems)
+	{
+		if (BankItem.BankAsset->IsCompiling())
+		{
+			return nullptr;
+		}
 	}
 
 	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
@@ -910,6 +1046,12 @@ FPrimitiveSceneProxy* UAnimBankMeshComponent::CreateSceneProxy()
 			{
 				Result = Super::CreateSceneProxy();
 			}
+
+			// Unclear exactly how this is supposed to work with a non-instanced proxy - will be interesting...
+			if (Result)
+			{
+				InstanceDataManager.FlushChanges(GetComponentDesc(Result->GetScene().GetFeatureLevel()));
+			}
 		}
 	}
 
@@ -920,10 +1062,18 @@ FPrimitiveSceneProxy* UAnimBankMeshComponent::CreateSceneProxy()
 	return Result;
 }
 
+void UAnimBankMeshComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport)
+{
+	Super::OnUpdateTransform(UpdateTransformFlags, Teleport);
+	InstanceDataManager.PrimitiveTransformChanged();
+}
+
 #if WITH_EDITOR
 
 void UAnimBankMeshComponent::PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent)
 {
+	// Always clear the change tracking because in the editor, attributes may have been set without any sort of notification
+	InstanceDataManager.ClearChangeTracking();
 	if (PropertyChangedEvent.Property != nullptr)
 	{
 		if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimBankMeshComponent, InstanceData))
@@ -936,7 +1086,6 @@ void UAnimBankMeshComponent::PostEditChangeChainProperty(FPropertyChangedChainEv
 
 				AddInstanceInternal(
 					AddedAtIndex,
-					&InstanceData[AddedAtIndex],
 					PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd ? FTransform::Identity : FTransform(InstanceData[AddedAtIndex].Transform),
 					PropertyChangedEvent.ChangeType == EPropertyChangeType::ArrayAdd ? 0 : InstanceData[AddedAtIndex].BankIndex,
 					/*bWorldSpace*/false
@@ -959,21 +1108,16 @@ void UAnimBankMeshComponent::PostEditChangeChainProperty(FPropertyChangedChainEv
 			else if (PropertyChangedEvent.ChangeType == EPropertyChangeType::ValueSet)
 			{
 			}
-			
 			MarkRenderStateDirty();
 		}
-		else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimBankMeshInstanceData, Transform))
+		else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimBankMeshInstanceData, Transform) 
+			 || PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(FAnimBankMeshInstanceData, BankIndex))
 		{
-
+			MarkRenderStateDirty();
 		}
 		else if (PropertyChangedEvent.Property->GetFName() == "NumCustomDataFloats")
 		{
-			// Can't just call SetNumCustomDataFloats because it doesn't do anything if the value is the same, and the editor has already modified the value...
-			NumCustomDataFloats = FMath::Max(NumCustomDataFloats, 0);
-
-			// Clear out and reinit to 0
-			InstanceCustomData.Empty(InstanceData.Num() * NumCustomDataFloats);
-			InstanceCustomData.SetNumZeroed(InstanceData.Num() * NumCustomDataFloats);
+			SetNumCustomDataFloats(NumCustomDataFloats);
 		}
 		else if (PropertyChangedEvent.PropertyChain.GetActiveMemberNode()->GetValue()->GetFName() == "InstanceCustomData")
 		{
@@ -982,6 +1126,7 @@ void UAnimBankMeshComponent::PostEditChangeChainProperty(FPropertyChangedChainEv
 			{
 				int32 InstanceIndex = ChangedCustomValueIndex / NumCustomDataFloats;
 			}
+			MarkRenderStateDirty();
 		}
 		else if (
 			(PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UAnimBankMeshComponent, AnimBankItems)) ||
@@ -1024,6 +1169,31 @@ void UAnimBankMeshComponent::PostEditUndo()
 {
 	Super::PostEditUndo();
 	MarkRenderStateDirty();
+}
+
+void UAnimBankMeshComponent::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
+{
+	for (FAnimBankItem& BankItem : AnimBankItems)
+	{
+		if (BankItem.BankAsset)
+		{
+			BankItem.BankAsset->BeginCacheForCookedPlatformData(TargetPlatform);
+		}
+	}
+
+}
+
+bool UAnimBankMeshComponent::IsCachedCookedPlatformDataLoaded( const ITargetPlatform* TargetPlatform ) 
+{
+	for (FAnimBankItem& BankItem : AnimBankItems)
+	{
+		if (BankItem.BankAsset->IsCompiling())
+		{
+			return false;
+		}
+	}
+
+	return Super::IsCachedCookedPlatformDataLoaded(TargetPlatform);
 }
 
 #endif
@@ -1080,7 +1250,6 @@ void UAnimBankMeshComponent::ApplyComponentInstanceData(struct FAnimBankMeshComp
 
 	SelectedInstances = InstancedMeshData->SelectedInstances;
 	bHasPerInstanceHitProxies = InstancedMeshData->bHasPerInstanceHitProxies;
-	bIsInstanceDataApplyCompleted = true;
 #endif
 }
 
@@ -1121,7 +1290,7 @@ FBoxSphereBounds UAnimBankMeshComponent::CalcBounds(const FTransform& LocalToWor
 					for (int32 InstanceIndex = 0; InstanceIndex < InstanceData.Num(); InstanceIndex++)
 					{
 						const FAnimBankMeshInstanceData& Instance = InstanceData[InstanceIndex];
-						BoundsBuilder += MergedBounds.TransformBy(Instance.Transform * BoundTransformMatrix);
+						BoundsBuilder += MergedBounds.TransformBy(FTransform(Instance.Transform) * LocalToWorld);
 					}
 				}
 			}
@@ -1133,13 +1302,17 @@ FBoxSphereBounds UAnimBankMeshComponent::CalcBounds(const FTransform& LocalToWor
 					if (Instance.BankIndex < uint32(AnimBankItems.Num()))
 					{
 						const FAnimBankItem& BankItem = AnimBankItems[Instance.BankIndex];
-						if (BankItem.BankAsset != nullptr)
+						if (BankItem.BankAsset != nullptr
+#if WITH_EDITOR
+							&& !BankItem.BankAsset->IsCompiling()
+#endif
+							)
 						{
 							const FAnimBankData& BankData = BankItem.BankAsset->GetData();
 							if (BankItem.SequenceIndex < BankData.Entries.Num())
 							{
 								const FBox BankBounds = BankData.Entries[BankItem.SequenceIndex].SampledBounds.GetBox();
-								BoundsBuilder += BankBounds.TransformBy(Instance.Transform * BoundTransformMatrix);
+								BoundsBuilder += BankBounds.TransformBy(FTransform(Instance.Transform) * LocalToWorld);
 							}
 						}
 					}
@@ -1155,7 +1328,7 @@ FBoxSphereBounds UAnimBankMeshComponent::CalcBounds(const FTransform& LocalToWor
 			{
 				for (int32 InstanceIndex = 0; InstanceIndex < InstanceData.Num(); InstanceIndex++)
 				{
-					BoundsBuilder += InstanceBounds.TransformBy(InstanceData[InstanceIndex].Transform * BoundTransformMatrix);
+					BoundsBuilder += InstanceBounds.TransformBy(FTransform(InstanceData[InstanceIndex].Transform) * LocalToWorld);
 				}
 
 				return BoundsBuilder;
@@ -1199,18 +1372,55 @@ void UAnimBankMeshComponent::RefreshBoneTransforms(FActorComponentTickFunction* 
 	//bNeedsRefreshTransform = false;
 }
 
-int32 UAnimBankMeshComponent::AddInstance(const FTransform& InstanceTransform, int32 BankIndex, bool bWorldSpace)
+FPrimitiveInstanceId UAnimBankMeshComponent::AddInstance(const FTransform& InstanceTransform, int32 BankIndex, bool bWorldSpace)
 {
-	return AddInstanceInternal(InstanceData.Num(), nullptr, InstanceTransform, BankIndex, bWorldSpace);
+	return AddInstanceInternal(InstanceData.Num(), InstanceTransform, BankIndex, bWorldSpace);
 }
 
-TArray<int32> UAnimBankMeshComponent::AddInstances(const TArray<FTransform>& InstanceTransforms, bool bShouldReturnIndices, bool bWorldSpace, bool bUpdateNavigation)
+TArray<FPrimitiveInstanceId> UAnimBankMeshComponent::AddInstances(const TArray<FTransform>& InstanceTransforms, bool bShouldReturnIds, bool bWorldSpace)
 {
-	return AddInstancesInternal(InstanceTransforms, bShouldReturnIndices, bWorldSpace, bUpdateNavigation);
+	TArray<FPrimitiveInstanceId> NewInstanceIds;
+	if (InstanceTransforms.IsEmpty())
+	{
+		return NewInstanceIds;
+	}
+
+	Modify();
+
+	const int32 NumToAdd = InstanceTransforms.Num();
+
+	if (bShouldReturnIds)
+	{
+		NewInstanceIds.SetNumUninitialized(NumToAdd);
+	}
+
+
+	// Reserve memory space
+	const int32 NewNumInstances = InstanceData.Num() + NumToAdd;
+	InstanceData.Reserve(NewNumInstances);
+	InstanceCustomData.Reserve(NumCustomDataFloats * NewNumInstances);
+#if WITH_EDITOR
+	SelectedInstances.Reserve(NewNumInstances);
+#endif
+
+	for (int32 AddIndex = 0; AddIndex < NumToAdd; ++AddIndex)
+	{
+		const FTransform& InstanceTransform = InstanceTransforms[AddIndex];
+		int32 BankIndex = 0; // TODO
+		FPrimitiveInstanceId InstanceId = AddInstanceInternal(InstanceData.Num(), InstanceTransform, BankIndex, bWorldSpace);
+		if (bShouldReturnIds)
+		{
+			NewInstanceIds[AddIndex] = InstanceId;
+		}
+	}
+
+	return NewInstanceIds;
 }
 
-bool UAnimBankMeshComponent::SetCustomDataValue(int32 InstanceIndex, int32 CustomDataIndex, float CustomDataValue, bool bMarkRenderStateDirty)
+bool UAnimBankMeshComponent::SetCustomDataValue(FPrimitiveInstanceId InstanceId, int32 CustomDataIndex, float CustomDataValue)
 {
+	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+
 	if (!InstanceData.IsValidIndex(InstanceIndex) || CustomDataIndex < 0 || CustomDataIndex >= NumCustomDataFloats)
 	{
 		return false;
@@ -1218,13 +1428,26 @@ bool UAnimBankMeshComponent::SetCustomDataValue(int32 InstanceIndex, int32 Custo
 
 	Modify();
 
+	InstanceDataManager.CustomDataChanged(InstanceIndex);
 	InstanceCustomData[InstanceIndex * NumCustomDataFloats + CustomDataIndex] = CustomDataValue;
 
-	if (bMarkRenderStateDirty)
+	return true;
+}
+
+bool UAnimBankMeshComponent::SetCustomData(FPrimitiveInstanceId InstanceId, TArrayView<const float> CustomDataFloats)
+{
+	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+
+	if (!InstanceData.IsValidIndex(InstanceIndex) || CustomDataFloats.Num() == 0)
 	{
-		MarkRenderStateDirty();
+		return false;
 	}
 
+	Modify();
+
+	const int32 NumToCopy = FMath::Min(CustomDataFloats.Num(), NumCustomDataFloats);
+	InstanceDataManager.CustomDataChanged(InstanceIndex);
+	FMemory::Memcpy(&InstanceCustomData[InstanceIndex * NumCustomDataFloats], CustomDataFloats.GetData(), NumToCopy * CustomDataFloats.GetTypeSize());
 	return true;
 }
 
@@ -1233,6 +1456,11 @@ void UAnimBankMeshComponent::SetNumCustomDataFloats(int32 InNumCustomDataFloats)
 	if (FMath::Max(InNumCustomDataFloats, 0) != NumCustomDataFloats)
 	{
 		NumCustomDataFloats = FMath::Max(InNumCustomDataFloats, 0);
+	}
+
+	if (InstanceData.Num() * NumCustomDataFloats != InstanceCustomData.Num())
+	{
+		InstanceDataManager.NumCustomDataChanged();
 
 		// Clear out and reinit to 0
 		InstanceCustomData.Empty(InstanceData.Num() * NumCustomDataFloats);
@@ -1240,37 +1468,9 @@ void UAnimBankMeshComponent::SetNumCustomDataFloats(int32 InNumCustomDataFloats)
 	}
 }
 
-bool UAnimBankMeshComponent::SetCustomData(int32 InstanceIndex, TArrayView<const float> CustomDataFloats, bool bMarkRenderStateDirty)
+bool UAnimBankMeshComponent::GetInstanceTransform(FPrimitiveInstanceId InstanceId, FTransform& OutInstanceTransform, bool bWorldSpace) const
 {
-	if (!InstanceData.IsValidIndex(InstanceIndex) || CustomDataFloats.Num() == 0)
-	{
-		return false;
-	}
-
-	if (bMarkRenderStateDirty)
-	{
-		Modify();
-	}
-
-	const int32 NumToCopy = FMath::Min(CustomDataFloats.Num(), NumCustomDataFloats);
-	FMemory::Memcpy(&InstanceCustomData[InstanceIndex * NumCustomDataFloats], CustomDataFloats.GetData(), NumToCopy * CustomDataFloats.GetTypeSize());
-
-	if (bMarkRenderStateDirty)
-	{
-		MarkRenderStateDirty();
-	}
-
-	return true;
-}
-
-void UAnimBankMeshComponent::PreAllocateInstancesMemory(int32 AddedInstanceCount)
-{
-	InstanceData.Reserve(InstanceData.Num() + AddedInstanceCount);
-	InstanceCustomData.Reserve(InstanceCustomData.Num() + AddedInstanceCount * NumCustomDataFloats);
-}
-
-bool UAnimBankMeshComponent::GetInstanceTransform(int32 InstanceIndex, FTransform& OutInstanceTransform, bool bWorldSpace) const
-{
+	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
 	if (!InstanceData.IsValidIndex(InstanceIndex))
 	{
 		return false;
@@ -1287,70 +1487,38 @@ bool UAnimBankMeshComponent::GetInstanceTransform(int32 InstanceIndex, FTransfor
 	return true;
 }
 
-bool UAnimBankMeshComponent::RemoveInstance(int32 InstanceIndex)
+bool UAnimBankMeshComponent::RemoveInstance(FPrimitiveInstanceId InstanceId)
 {
-	return RemoveInstanceInternal(InstanceIndex, false);
+	int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+	if (InstanceData.IsValidIndex(InstanceIndex))
+	{
+		Modify();
+		return RemoveInstanceInternal(InstanceIndex, false);
+	}
+	return false;
 }
 
-bool UAnimBankMeshComponent::RemoveInstances(const TArray<int32>& InstancesToRemove)
+void UAnimBankMeshComponent::RemoveInstances(const TArray<FPrimitiveInstanceId>& InstancesToRemove)
 {
-	return RemoveInstances(InstancesToRemove, false /*bInstanceArrayAlreadySortedInReverseOrder*/);
-}
+	Modify();
 
-bool UAnimBankMeshComponent::RemoveInstances(const TArray<int32>& InstancesToRemove, bool bInstanceArrayAlreadySortedInReverseOrder)
-{
-	if (InstancesToRemove.IsEmpty())
+	for (FPrimitiveInstanceId InstanceId : InstancesToRemove)
 	{
-		return false;
+		int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
+		RemoveInstanceInternal(InstanceIndex, false);
 	}
-	
-	auto RemoveInstancedWithSortedArray = [this](const TArray<int32>& SortedInstancesToRemove) -> bool
-	{
-		if (!InstanceData.IsValidIndex(SortedInstancesToRemove[0]) || !InstanceData.IsValidIndex(SortedInstancesToRemove.Last()))
-		{
-			return false;
-		}
-
-		for (const int32 InstanceIndex : SortedInstancesToRemove)
-		{
-			RemoveInstanceInternal(InstanceIndex, false);
-		}
-
-		return true;
-	};
-
-	bool bSuccess = false;
-	if (bInstanceArrayAlreadySortedInReverseOrder)
-	{
-		bSuccess = RemoveInstancedWithSortedArray(InstancesToRemove);
-	}
-	else
-	{
-		// Sort so Remove doesn't alter the indices of items still to remove
-		TArray<int32> SortedInstancesToRemove = InstancesToRemove;
-		SortedInstancesToRemove.Sort(TGreater<int32>());
-		bSuccess = RemoveInstancedWithSortedArray(SortedInstancesToRemove);
-	}
-
-	return bSuccess;
 }
 
 void UAnimBankMeshComponent::ClearInstances()
 {
-#if WITH_EDITOR
-	DeletionState = EInstanceDeletionReason::Clearing;
-#endif
-
-	const int32 PrevNumInstances = GetInstanceCount();
+	Modify();
 
 	// Clear all the per-instance data
 	InstanceData.Empty();
 	InstanceCustomData.Empty();
 
-	//ProxySize = 0;
-
 #if WITH_EDITOR
-	DeletionState = EInstanceDeletionReason::NotDeleting;
+	SelectedInstances.Empty();
 #endif
 }
 
@@ -1424,115 +1592,55 @@ void UAnimBankMeshComponent::CreateHitProxyData(TArray<TRefCountPtr<HHitProxy>>&
 	}
 }
 
-int32 UAnimBankMeshComponent::AddInstanceInternal(int32 InstanceIndex, FAnimBankMeshInstanceData* InNewInstanceData, const FTransform& InstanceTransform, int32 BankIndex, bool bWorldSpace)
+FPrimitiveInstanceId UAnimBankMeshComponent::AddInstanceInternal(int32 InstanceIndex, const FTransform& InstanceTransform, int32 BankIndex, bool bWorldSpace)
 {
-	FAnimBankMeshInstanceData* NewInstanceData = InNewInstanceData;
-
-	if (NewInstanceData == nullptr)
+	// This happens because the editor modifies the InstanceData array _before_ callbacks. If we could change the UI to not do that we could remove this ugly hack.
+	if (!InstanceData.IsValidIndex(InstanceIndex))
 	{
-		NewInstanceData = &InstanceData.AddDefaulted_GetRef();
+		check(InstanceIndex == InstanceData.Num());
+		InstanceData.AddDefaulted();
 	}
 
-	const FTransform LocalTransform = bWorldSpace ? InstanceTransform.GetRelativeTransform(GetComponentTransform()) : InstanceTransform;
-	SetupNewInstanceData(*NewInstanceData, InstanceIndex, LocalTransform, BankIndex);
+	FPrimitiveInstanceId InstanceId = InstanceDataManager.Add(InstanceIndex);
+
+	const FTransform3f LocalTransform = FTransform3f(bWorldSpace ? InstanceTransform.GetRelativeTransform(GetComponentTransform()) : InstanceTransform);
+	SetupNewInstanceData(InstanceData[InstanceIndex], InstanceIndex, LocalTransform, BankIndex);
 
 	// Add custom data to instance
 	InstanceCustomData.AddZeroed(NumCustomDataFloats);
 
 #if WITH_EDITOR
-	if (SelectedInstances.Num())
-	{
-		SelectedInstances.Add(false);
-	}
+	SelectedInstances.Add(false);
 #endif
 
-	return InstanceIndex;
+	return InstanceId;
 }
 
-TArray<int32> UAnimBankMeshComponent::AddInstancesInternal(TConstArrayView<FTransform> InstanceTransforms, bool bShouldReturnIndices, bool bWorldSpace, bool bUpdateNavigation)
+bool UAnimBankMeshComponent::RemoveInstanceInternal(int32 InstanceIndex, bool bInstanceAlreadyRemoved)
 {
-	const int32 Count = InstanceTransforms.Num();
-
-	TArray<int32> NewInstanceIndices;
-
-	if (bShouldReturnIndices)
+	if (!ensure(bInstanceAlreadyRemoved || InstanceData.IsValidIndex(InstanceIndex)))
 	{
-		NewInstanceIndices.Reserve(Count);
+		return false;
 	}
-
-	int32 InstanceIndex = InstanceData.Num();
-
-	InstanceCustomData.AddZeroed(NumCustomDataFloats * Count);
-
-#if WITH_EDITOR
-	SelectedInstances.Add(false, Count);
-#endif
-
-	const int32 NumInstances = InstanceIndex + Count;
-	InstanceData.Reserve(NumInstances);
-
-	for (const FTransform& InstanceTransform : InstanceTransforms)
-	{
-		FAnimBankMeshInstanceData& NewInstanceData = InstanceData.AddDefaulted_GetRef();
-
-		int32 BankIndex = 0; // TODO
-
-		const FTransform LocalTransform = bWorldSpace ? InstanceTransform.GetRelativeTransform(GetComponentTransform()) : InstanceTransform;
-		SetupNewInstanceData(NewInstanceData, InstanceIndex, LocalTransform, BankIndex);
-
-		if (bShouldReturnIndices)
-		{
-			NewInstanceIndices.Add(InstanceIndex);
-		}
-
-		++InstanceIndex;
-	}
-
-	return NewInstanceIndices;
-}
-
-bool UAnimBankMeshComponent::RemoveInstanceInternal(int32 InstanceIndex, bool InstanceAlreadyRemoved, bool bForceRemoveAtSwap, bool bUpdateNavigation)
-{
-#if WITH_EDITOR
-	DeletionState = InstanceAlreadyRemoved ? EInstanceDeletionReason::EntryAlreadyRemoved : EInstanceDeletionReason::EntryRemoval;
-#endif
-
-	const bool bUseRemoveAtSwap = true;
-
+	InstanceDataManager.RemoveAtSwap(InstanceIndex);
+	
 	// remove instance
-	if (!InstanceAlreadyRemoved && InstanceData.IsValidIndex(InstanceIndex))
+	if (!bInstanceAlreadyRemoved)
 	{
-		if (bUseRemoveAtSwap)
-		{
-			InstanceData.RemoveAtSwap(InstanceIndex, EAllowShrinking::No);
-			InstanceCustomData.RemoveAtSwap(InstanceIndex * NumCustomDataFloats, NumCustomDataFloats, EAllowShrinking::No);
-		}
-		else
-		{
-			InstanceData.RemoveAt(InstanceIndex);
-			InstanceCustomData.RemoveAt(InstanceIndex * NumCustomDataFloats, NumCustomDataFloats);
-		}
+		InstanceData.RemoveAtSwap(InstanceIndex, EAllowShrinking::No);
+	}
+	
+	if (InstanceCustomData.IsValidIndex(InstanceIndex * NumCustomDataFloats))
+	{
+		InstanceCustomData.RemoveAtSwap(InstanceIndex * NumCustomDataFloats, NumCustomDataFloats, EAllowShrinking::No);
 	}
 
 #if WITH_EDITOR
 	// remove selection flag if array is filled in
 	if (SelectedInstances.IsValidIndex(InstanceIndex))
 	{
-		if (bUseRemoveAtSwap)
-		{
-			SelectedInstances.RemoveAtSwap(InstanceIndex);
-		}
-		else
-		{
-			SelectedInstances.RemoveAt(InstanceIndex);
-		}
+		SelectedInstances.RemoveAtSwap(InstanceIndex);
 	}
-#endif
-
-	const int32 LastInstanceIndex = InstanceData.Num();
-
-#if WITH_EDITOR
-	DeletionState = EInstanceDeletionReason::NotDeleting;
 #endif
 	return true;
 }

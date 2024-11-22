@@ -840,8 +840,8 @@ TObjectCacheIterator<UAnimBankMeshComponent> FObjectCacheContext::GetAnimBankMes
 TObjectCacheIterator<UAnimBankMeshComponent> FObjectCacheContext::GetAnimBankMeshComponents(UAnimBank* InAnimBank)
 {
 	return AnimBankMeshCache.Get<TObjectIterator<UAnimBankMeshComponent>>(InAnimBank, 
-		[](UAnimBankMeshComponent* Component){ return Component->AnimBankItems.Num();  },
-		[](UAnimBankMeshComponent* Component, int32 Index)->const UAnimBank* { return Component->AnimBankItems[Index].BankAsset; }
+		[](UAnimBankMeshComponent* Component){ return Component->GetAnimBankItems().Num();  },
+		[](UAnimBankMeshComponent* Component, int32 Index)->const UAnimBank* { return Component->GetAnimBankItems()[Index].BankAsset; }
 	);
 }
 

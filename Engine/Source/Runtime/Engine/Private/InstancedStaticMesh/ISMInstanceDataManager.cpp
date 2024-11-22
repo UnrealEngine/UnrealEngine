@@ -2,7 +2,7 @@
 
 #include "InstancedStaticMesh/ISMInstanceDataManager.h"
 #include "InstancedStaticMesh/ISMInstanceUpdateChangeSet.h"
-#include "InstancedStaticMesh/ISMScatterGatherUtil.h"
+#include "InstanceData/InstanceDataUpdateUtils.h"
 
 #include "Engine/InstancedStaticMesh.h"
 #include "DataDrivenShaderPlatformInfo.h"
@@ -44,7 +44,7 @@ static TAutoConsoleVariable<int32> CVarInstanceDataMinInstanceCountToOptimize(
 namespace RenderingSpatialHash
 {
 	template <typename ScalarType>
-	FArchive& operator<<(FArchive& Ar, TLocation<ScalarType>& Item)
+	inline FArchive& operator<<(FArchive& Ar, TLocation<ScalarType>& Item)
 	{
 		Ar << Item.Coord;
 		Ar << Item.Level;
@@ -52,7 +52,7 @@ namespace RenderingSpatialHash
 	}
 }
 
-FArchive& operator<<(FArchive& Ar, FInstanceSceneDataBuffers::FCompressedSpatialHashItem& Item)
+inline FArchive& operator<<(FArchive& Ar, FInstanceSceneDataBuffers::FCompressedSpatialHashItem& Item)
 {
 	Ar << Item.Location;
 	Ar << Item.NumInstances;
@@ -392,86 +392,6 @@ union FChangeDesc
 
 };
 
-template <typename TaskLambdaType>
-void FPrimitiveInstanceDataManager::BeginUpdateTask(FInstanceDataUpdateTaskInfo &InstanceDataUpdateTaskInfo, TaskLambdaType &&TaskLambda, const FInstanceDataBufferHeader &InInstanceDataBufferHeader)
-{
-	// Make sure any previous tasks are done.
-	InstanceDataUpdateTaskInfo.WaitForUpdateCompletion();
-	InstanceDataUpdateTaskInfo.InstanceDataBufferHeader = InInstanceDataBufferHeader;
-
-#if IDPROXY_ENABLE_ASYNC_TASK
-	auto OuterTaskFunc = [TaskLambda = MoveTemp(TaskLambda)]() mutable
-	{
-		const float DebugDelay = CVarInstanceUpdateTaskDebugDelay.GetValueOnAnyThread();
-		if (DebugDelay != 0.0f)
-		{
-			UE_LOG(LogTemp, Warning, TEXT("Instance update debug delay %5.1fs (CVar r.InstanceUpdateTaskDebugDelay)"), DebugDelay);
-			FPlatformProcess::Sleep(DebugDelay);
-		}
-
-		TaskLambda();
-	};
-	InstanceDataUpdateTaskInfo.UpdateTaskHandle = UE::Tasks::Launch(TEXT("FInstanceDataUpdateTaskInfo::BeginUpdateTask"), MoveTemp(OuterTaskFunc));
-#else
-	InstanceDataUpdateTaskInfo.UpdateTaskHandle = UE::Tasks::FTask();
-	TaskLambda();
-#endif
-}
-
-template <typename TaskLambdaType>
-void FPrimitiveInstanceDataManager::DispatchUpdateTask(bool bIsUnattached, const FInstanceDataBufferHeader &InstanceDataBufferHeader, TaskLambdaType &&TaskLambda)
-{
-	FInstanceDataUpdateTaskInfo *InstanceDataUpdateTaskInfo = Proxy->GetUpdateTaskInfo();
-#if DO_CHECK
-	auto OuterTaskLambda = [InnerTaskLambda = MoveTemp(TaskLambda), InstanceDataBufferHeader, Proxy = Proxy]() mutable
-	{
-		FInstanceDataUpdateTaskInfo *InstanceDataUpdateTaskInfo = Proxy->GetUpdateTaskInfo();
-		check(!InstanceDataUpdateTaskInfo || InstanceDataUpdateTaskInfo->GetHeader() == InstanceDataBufferHeader);
-		InnerTaskLambda();
-		check(!InstanceDataUpdateTaskInfo || InstanceDataUpdateTaskInfo->GetHeader() == InstanceDataBufferHeader);
-		check(!InstanceDataUpdateTaskInfo || InstanceDataBufferHeader.NumInstances == Proxy->GetData().GetNumInstances());
-		// check(InstanceDataBufferHeader.Flags == Proxy->GetData().GetFlags());
-		const FInstanceDataFlags HeaderFlags = InstanceDataBufferHeader.Flags;
-		const bool bHasAnyPayloadData = HeaderFlags.bHasPerInstanceHierarchyOffset || HeaderFlags.bHasPerInstanceLocalBounds || HeaderFlags.bHasPerInstanceDynamicData || HeaderFlags.bHasPerInstanceLMSMUVBias || HeaderFlags.bHasPerInstanceCustomData || HeaderFlags.bHasPerInstancePayloadExtension || HeaderFlags.bHasPerInstanceEditorData;
-		check(bHasAnyPayloadData || InstanceDataBufferHeader.PayloadDataStride == 0);
-		check(!bHasAnyPayloadData || InstanceDataBufferHeader.PayloadDataStride != 0);
-	};
-#else
-	TaskLambdaType OuterTaskLambda = MoveTemp(TaskLambda);
-#endif
-	// Dispatch from any thread.
-	if (bIsUnattached)
-	{
-		if (InstanceDataUpdateTaskInfo)
-		{
-			BeginUpdateTask(*InstanceDataUpdateTaskInfo, MoveTemp(OuterTaskLambda), InstanceDataBufferHeader);
-		}
-		else
-		{
-			OuterTaskLambda();
-		}
-	}
-	else
-	{
-		// Mutating an existing data, must dispatch from RT (such that it does not happen mid-frame).
-		// (One could imagine other scheduling mechanisms)
-		ENQUEUE_RENDER_COMMAND(UpdateInstanceProxyData)(
-			[InstanceDataUpdateTaskInfo, 
-			InstanceDataBufferHeader, 
-			OuterTaskLambda = MoveTemp(OuterTaskLambda)](FRHICommandList& RHICmdList) mutable
-		{
-			if (InstanceDataUpdateTaskInfo)
-			{
-				BeginUpdateTask(*InstanceDataUpdateTaskInfo, MoveTemp(OuterTaskLambda), InstanceDataBufferHeader);
-			}
-			else
-			{
-				OuterTaskLambda();
-			}
-		});
-	}
-}
-
 /**
  * Data captured that may be flushed to rebuild the proxy from legacy data AKA FStaticMeshInstanceData.
  * Is marshalled across via the FLegacyRebuildChangeSet.
@@ -513,11 +433,7 @@ void FPrimitiveInstanceDataManager::InitChangeSet(const FChangeDesc &ChangeDesc,
 		Gather(ChangeSet.GetIndexChangedDelta(), ChangeSet.IndexToIdMapDeltaData, IndexToIdMap);
 	}
 
-	ChangeSet.bNumCustomDataChanged = bNumCustomDataChanged;
-	ChangeSet.bBakedLightingDataChanged = bBakedLightingDataChanged;
-
 #if WITH_EDITOR
-	ChangeSet.bAnyEditorDataChanged = bAnyEditorDataChanged;
 	bAnyEditorDataChanged = false;
 #endif	
 
@@ -534,7 +450,7 @@ void FPrimitiveInstanceDataManager::InitChangeSet(const FChangeDesc &ChangeDesc,
 	ChangeSet.NumCustomDataFloats = NumCustomDataFloats;
 
 	// This is the odd one out
-	ChangeSet.SetInstanceLocalBounds(ComponentData.StaticMeshBounds);
+	ChangeSet.SetSharedLocalBounds(ComponentData.StaticMeshBounds);
 }
 
 bool FPrimitiveInstanceDataManager::FlushChanges(FInstanceUpdateComponentDesc &&ComponentData, bool bNewPrimitiveProxy)
@@ -616,7 +532,7 @@ bool FPrimitiveInstanceDataManager::FlushChanges(FInstanceUpdateComponentDesc &&
 		InstanceDataBufferHeader.PayloadDataStride = FInstanceSceneDataBuffers::CalcPayloadDataStride(ExternalChangeSet.Flags, NumCustomDataFloats, 0);
 		InstanceDataBufferHeader.Flags = ExternalChangeSet.Flags;
 
-		DispatchUpdateTask(bIsUnattached, InstanceDataBufferHeader, [ExternalChangeSet = MoveTemp(ExternalChangeSet), Proxy = Proxy] () mutable 
+		DispatchInstanceDataUpdateTask(bIsUnattached, Proxy, InstanceDataBufferHeader, [ExternalChangeSet = MoveTemp(ExternalChangeSet), Proxy = Proxy] () mutable 
 		{
 			FISMCInstanceDataSceneProxy &ProxyRef = *Proxy;
 			
@@ -712,7 +628,7 @@ bool FPrimitiveInstanceDataManager::FlushChanges(FInstanceUpdateComponentDesc &&
 		bool bNeedFullUpdate = ChangeDesc.bUntrackedState || ChangeDesc.bMaterialUsageFlagsChanged || GetState() == ETrackingState::Optimized;
 
 		// NOTE: Moving the update tracker to the change set implicitly resets it.
-		FISMInstanceUpdateChangeSet ChangeSet(bNeedFullUpdate, MoveTemp(InstanceUpdateTracker));
+		FISMInstanceUpdateChangeSet ChangeSet(bNeedFullUpdate, MoveTemp(InstanceUpdateTracker), ComponentData.NumProxyInstances);
 		ChangeSet.bUpdateAllInstanceTransforms = ChangeDesc.bPrimitiveTransformChanged || bTransformChangedAllInstances;
 		ChangeSet.PostUpdateNumInstances = ComponentData.NumProxyInstances;
 		ChangeSet.NumSourceInstances = ComponentData.NumSourceInstances;
@@ -763,7 +679,7 @@ bool FPrimitiveInstanceDataManager::FlushChanges(FInstanceUpdateComponentDesc &&
 		{
 			LOG_INST_DATA(TEXT("Primitive Transform Update %s"), TEXT(""));
 			SuccessorTrackingState = ETrackingState::Initial;
-			DispatchUpdateTask(bIsUnattached, InstanceDataBufferHeader, [ChangeSet = MoveTemp(ChangeSet), Proxy = Proxy, NumHeaderInstances = InstanceDataBufferHeader.NumInstances] () mutable 
+			DispatchInstanceDataUpdateTask(bIsUnattached, Proxy, InstanceDataBufferHeader, [ChangeSet = MoveTemp(ChangeSet), Proxy = Proxy, NumHeaderInstances = InstanceDataBufferHeader.NumInstances] () mutable 
 			{
 				Proxy->UpdatePrimitiveTransform(MoveTemp(ChangeSet));
 				check(NumHeaderInstances == Proxy->GeInstanceSceneDataBuffers()->GetNumInstances());
@@ -783,7 +699,7 @@ bool FPrimitiveInstanceDataManager::FlushChanges(FInstanceUpdateComponentDesc &&
 				SuccessorTrackingState = ETrackingState::Optimized;
 			}
 
-			DispatchUpdateTask(bIsUnattached, InstanceDataBufferHeader, [ChangeSet = MoveTemp(ChangeSet), Proxy = Proxy, NumHeaderInstances = InstanceDataBufferHeader.NumInstances] () mutable 
+			DispatchInstanceDataUpdateTask(bIsUnattached, Proxy, InstanceDataBufferHeader, [ChangeSet = MoveTemp(ChangeSet), Proxy = Proxy, NumHeaderInstances = InstanceDataBufferHeader.NumInstances] () mutable 
 			{
 				Proxy->Build(MoveTemp(ChangeSet));
 				check(NumHeaderInstances == Proxy->GeInstanceSceneDataBuffers()->GetNumInstances());
@@ -793,7 +709,7 @@ bool FPrimitiveInstanceDataManager::FlushChanges(FInstanceUpdateComponentDesc &&
 		{
 			LOG_INST_DATA(TEXT("Delta Update %s"), TEXT(""));
 			check(!ChangeDesc.bUntrackedState);
-			DispatchUpdateTask(bIsUnattached, InstanceDataBufferHeader, [ChangeSet = MoveTemp(ChangeSet), Proxy = Proxy, NumHeaderInstances = InstanceDataBufferHeader.NumInstances] () mutable 
+			DispatchInstanceDataUpdateTask(bIsUnattached, Proxy, InstanceDataBufferHeader, [ChangeSet = MoveTemp(ChangeSet), Proxy = Proxy, NumHeaderInstances = InstanceDataBufferHeader.NumInstances] () mutable 
 			{
 				Proxy->Update(MoveTemp(ChangeSet));
 				check(NumHeaderInstances == Proxy->GeInstanceSceneDataBuffers()->GetNumInstances());
@@ -931,11 +847,6 @@ void FPrimitiveInstanceDataManager::MarkComponentRenderInstancesDirty()
 bool FPrimitiveInstanceDataManager::HasIdentityMapping() const
 {
 	return IndexToIdMap.IsEmpty();
-}
-
-bool FPrimitiveInstanceDataManager::ShouldTrackIds() const
-{
-	return Proxy != nullptr;
 }
 
 void FPrimitiveInstanceDataManager::FreeInstanceId(FPrimitiveInstanceId InstanceId)

@@ -372,7 +372,10 @@ struct FUE5MainStreamObjectVersion
 
 		// Visual Logger format now includes a WorldTimeStamp in addition to TimeStamp for easier debugging between multiple instances.
 		VisualLoggerAddedSeparateWorldTime,
-		
+
+		// Added support for InstanceDataManagerSerialization and changed format for the instances to FTransform3f
+		AnimBankInstanceDataSerializationV2,
+	
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

@@ -174,12 +174,6 @@ public:
 	void ReadCookedRenderData(FArchive& Ar);
 
 private:
-	template <typename TaskLambdaType>
-	static void BeginUpdateTask(FInstanceDataUpdateTaskInfo &InstanceDataUpdateTaskInfo, TaskLambdaType &&TaskLambda, const FInstanceDataBufferHeader &InInstanceDataBufferHeader);
-
-	template <typename TaskLambdaType>
-	void DispatchUpdateTask(bool bUnattached, const FInstanceDataBufferHeader &InstanceDataBufferHeader, TaskLambdaType &&TaskLambda);
-
 	using EChangeFlag = FInstanceAttributeTracker::EFlag;
 
 	template<EChangeFlag Flag>
@@ -190,8 +184,6 @@ private:
 	void MarkComponentRenderInstancesDirty();
 
 	bool HasIdentityMapping() const;
-
-	bool ShouldTrackIds() const;
 
 	void FreeInstanceId(FPrimitiveInstanceId InstanceId);
 
