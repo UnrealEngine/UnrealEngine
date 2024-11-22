@@ -719,15 +719,7 @@ namespace UnrealBuildTool
 				// We have 'this' vs nullptr comparisons that get optimized away for newer versions of Clang, which is undesirable until we refactor these checks.
 				Arguments.Add("-fno-delete-null-pointer-checks");
 			}
-		}
 
-		/// <summary>
-		/// Compile arguments for architecture specific settings
-		/// </summary>
-		/// <param name="CompileEnvironment"></param>
-		/// <param name="Arguments"></param>
-		protected virtual void GetCompileArguments_Architecture(CppCompileEnvironment CompileEnvironment, List<string> Arguments)
-		{
 			// architecture (all but None are AVX)
 			if (CompileEnvironment.Architecture == UnrealArch.X64 && CompileEnvironment.MinCpuArchX64 != MinimumCpuArchitectureX64.None)
 			{
@@ -767,12 +759,6 @@ namespace UnrealBuildTool
 					Arguments.Add("-DPLATFORM_ALWAYS_HAS_AVX_512=1");
 				}
 			}
-
-			// Treat chars as signed on arm64
-			if (CompileEnvironment.Architecture == UnrealArch.Arm64)
-			{
-				Arguments.Add("-fsigned-char");
-			}
 		}
 
 		/// <summary>
@@ -798,9 +784,6 @@ namespace UnrealBuildTool
 			{
 				Arguments.Add("-fextend-lifetimes");
 			}
-
-			// Generate unwind tables as they are needed for backtrace
-			Arguments.Add("-funwind-tables");
 		}
 
 		/// <summary>
@@ -952,9 +935,6 @@ namespace UnrealBuildTool
 
 			// Add optimization flags to the argument list.
 			GetCompileArguments_Optimizations(CompileEnvironment, Arguments);
-
-			// Add architecture flags to the argument list.
-			GetCompileArguments_Architecture(CompileEnvironment, Arguments);
 
 			// Add debugging flags to the argument list.
 			GetCompileArguments_Debugging(CompileEnvironment, Arguments);
