@@ -2,12 +2,16 @@
 
 #pragma once
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "CoreMinimal.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "UObject/ObjectMacros.h"
 #include "AI/Navigation/NavigationTypes.h"
-#include "EnvironmentQuery/EnvQueryTypes.h"
 #include "EnvironmentQuery/EnvQueryGenerator.h"
+
 #include "EnvQueryGenerator_ProjectedPoints.generated.h"
+
+class EnvQueryContext;
 
 UCLASS(Abstract, MinimalAPI)
 class UEnvQueryGenerator_ProjectedPoints : public UEnvQueryGenerator
@@ -37,4 +41,8 @@ class UEnvQueryGenerator_ProjectedPoints : public UEnvQueryGenerator
 	AIMODULE_API virtual void StoreNavPoints(const TArray<FNavLocation>& Points, FEnvQueryInstance& QueryInstance) const;
 
 	AIMODULE_API virtual void PostLoad() override;
+
+	/** Navigation Data Override */
+	UPROPERTY(EditDefaultsOnly, Category = "Generator")
+	TSubclassOf<UEnvQueryContext> NavDataOverrideContext;
 };
