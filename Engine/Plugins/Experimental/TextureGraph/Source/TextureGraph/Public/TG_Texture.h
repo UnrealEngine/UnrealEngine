@@ -67,6 +67,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	FORCEINLINE operator BufferDescriptor() const { return ToBufferDescriptor(); }
+	FORCEINLINE bool IsDefault() const
+	{
+		return Width == EResolution::Auto && Height == EResolution::Auto && TextureFormat == ETG_TextureFormat::Auto;
+	}
 };
 
 USTRUCT()

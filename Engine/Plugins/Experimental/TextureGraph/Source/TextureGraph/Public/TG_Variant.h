@@ -156,6 +156,7 @@ public:
 	const FLinearColor& GetColor() const;
 	const FVector4f& GetVector() const;
 	const FTG_Texture& GetTexture() const;
+	FTG_Texture& GetTexture();
 
 	FLinearColor GetColor(FLinearColor Default = FLinearColor::Black);
 	FVector4f GetVector(FVector4f Default = FVector4f { 0, 0, 0, 0 });
@@ -193,11 +194,17 @@ private:
 	TArray<FTG_Variant> Array;			/// An array of textures
 	int ViewIndex = 0;
 
+
 public:
 	void SetNum(int Count);
 	void Set(int Index, const FTG_Variant& Var);
 	void Set(int Index, const FTG_Texture& Tex);
 	void SetViewIndex(int Index);
+
+	FORCEINLINE bool IsTexture()
+	{
+		return !Array.IsEmpty() && Array[0].IsTexture();
+	}
 
 	FORCEINLINE int Num() const
 	{
@@ -210,9 +217,23 @@ public:
 		return Array[Index];
 	}
 
+	FORCEINLINE const FTG_Variant& Get(int Index) const
+	{
+		check(Index >= 0 && Index < Array.Num());
+		return Array[Index];
+	}
+
 	FORCEINLINE const TArray<FTG_Variant>& GetArray() const
 	{
 		return Array;
+	}
+
+	FORCEINLINE FTG_Texture* GetViewTexturePtr() 
+	{
+		if (ViewIndex >= 0 && ViewIndex < Array.Num() && Array[ViewIndex].IsTexture())
+			return &(Array[ViewIndex].GetTexture());
+
+		return nullptr;
 	}
 
 	FORCEINLINE FTG_Texture GetViewTexture() const

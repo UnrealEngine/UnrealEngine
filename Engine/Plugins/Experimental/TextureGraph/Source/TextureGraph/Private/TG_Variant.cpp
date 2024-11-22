@@ -217,6 +217,13 @@ const FTG_Texture& FTG_Variant::GetTexture() const
 	check(IsTexture());
 	return Data.Get<FTG_Texture>();
 }
+
+FTG_Texture& FTG_Variant::GetTexture() 
+{
+	check(IsTexture());
+	return Data.Get<FTG_Texture>();
+}
+
 FTG_Texture& FTG_Variant::EditTexture()
 {
 	ResetTypeAs(EType::Texture);

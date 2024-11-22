@@ -62,14 +62,18 @@ void UTG_Expression_ArrayGrid::Evaluate(FTG_EvaluationContext* InContext)
 
 	if (OutRows * OutCols > Inputs.Num())
 	{
-		Output = FTG_Texture::GetBlack();
 		FTextureGraphErrorReporter* ErrorReporter = TextureGraphEngine::GetErrorReporter(InContext->Cycle->GetMix());
 		if (ErrorReporter)
 		{
-			ErrorReporter->ReportWarning((int32)ETextureGraphErrorType::NODE_WARNING, FString::Printf(TEXT("Number of rows and columns for the tiling do not match the number of inputs. Grid: %d x %d [Max Inputs: %d]"), 
+			ErrorReporter->ReportWarning((int32)ETextureGraphErrorType::NODE_WARNING, FString::Printf(TEXT("Number of rows and columns for the tiling do not match the number of inputs. Grid: %d x %d [Max Inputs: %d]. Padding with black images."), 
 				OutRows, OutCols, Inputs.Num()), GetParentNode());
 		}
-		return;
+
+		int32 NumDesiredEntires = OutRows * OutCols;
+		for (int32 Index = Inputs.Num(); Index < NumDesiredEntires; Index++)
+		{
+			Inputs.Add(TextureHelper::GetBlack());
+		}
 	}
 
 	BufferDescriptor DesiredDesc = Output.Descriptor;

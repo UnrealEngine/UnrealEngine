@@ -560,6 +560,7 @@ FTG_Evaluation::ConverterMap FTG_Evaluation::DefaultConverters
 		VAR_CONVERTER(FTG_Variant.Color, FTG_Texture, FTG_VariantToFTG_Texture_Converter),
 		VAR_CONVERTER(FTG_Variant.Vector, FTG_Texture, FTG_VariantToFTG_Texture_Converter),
 		VAR_CONVERTER(FTG_Variant.Texture, FTG_Texture, FTG_VariantToFTG_Texture_Converter),
+		VAR_CONVERTER(FTG_Variant, FTG_Texture, FTG_VariantToFTG_Texture_Converter),
 
 		VAR_CONVERTER(FTG_Variant.Scalar, FVector2f, FTG_VariantToFVector2f_Converter),
 		VAR_CONVERTER(FTG_Variant.Color, FVector2f, FTG_VariantToFVector2f_Converter),
@@ -664,19 +665,50 @@ void FTG_Evaluation::EvaluateNodeArray(UTG_Node* InNode, const TArray<TObjectPtr
 	check(!ArrayInputs.IsEmpty());
 	check(MaxCount > 0);
 
-	/// Non array pins only need to have transfer once
+	/// Initialize an array for each of the output pins/vars
+	TMap<FName, FTG_VariantArray> ArrayOutputs;
+
+	/// Non array pins only need to have transfer once. We use the same loop to construct our
+	/// array pins and copy over the value of the pins that were evaluated as arrays in prevous
+	/// update cycles. This way we retain the texture descriptors
 	for (UTG_Pin* Pin : NonArrayPins)
 	{
+		FTG_Argument Arg = Pin->GetArgument();
+		const auto VarId = Pin->GetVarId();
+		FTG_Var* Var = InContext->Graph->GetVar(VarId);
+
+		if (Arg.IsOutput())
+		{
+			FTG_VariantArray ArrayOutput;
+			if (Var->IsArray())
+				ArrayOutput = Var->GetAs<FTG_VariantArray>();
+			ArrayOutput.SetNum(MaxCount);
+			ArrayOutputs.Add(Arg.GetName(), std::move(ArrayOutput));
+		}
+
 		FTG_Evaluation::TransferVarToPin(Pin, InContext, -1);
 	}
 
-	/// Initialize an array for each of the output pins/vars
-	TMap<FName, FTG_VariantArray> ArrayOutputs;
+	/// Transfer the descriptors of the outputs to the output vars ... one index at a time (only if they've been modified)
 	for (auto& OutputVar : InContext->Outputs.VarArguments)
 	{
-		FTG_VariantArray ArrayOutput;
-		ArrayOutput.SetNum(MaxCount);
-		ArrayOutputs.Add(OutputVar.Key, std::move(ArrayOutput));
+		const FTG_VariantArray* ArrayOutput = ArrayOutputs.Find(OutputVar.Key);
+		if (!ArrayOutput->GetArray().IsEmpty())
+		{
+			const FTG_Variant& ArrayValue = ArrayOutput->Get(0);
+
+			/// We only need to do this for textures
+			if (ArrayValue.IsTexture() && !ArrayValue.GetTexture().Descriptor.IsDefault())
+			{
+				const FTG_Texture& ArrayTexture = ArrayValue.GetTexture();
+				FString ToType = OutputVar.Value.Argument.GetCPPTypeName().ToString();
+
+				if (ToType.Find("FTG_Variant") >= 0)
+					OutputVar.Value.Var->EditAs<FTG_Variant>().EditTexture().Descriptor = ArrayTexture.Descriptor;
+				else if (ToType == TEXT("FTG_Texture"))
+					OutputVar.Value.Var->EditAs<FTG_Texture>().Descriptor = ArrayTexture.Descriptor;
+			}
+		}
 	}
 
 	for (int VarIndex = 0; VarIndex < MaxCount; VarIndex++)
@@ -706,6 +738,7 @@ void FTG_Evaluation::EvaluateNodeArray(UTG_Node* InNode, const TArray<TObjectPtr
 			FTG_Evaluation::TransferVarToPin(ArrayPin, InContext, VarArrayIndex);
 		}
 
+		/// Now we evaluate the expression
 		UTG_Expression* Expression = InNode->GetExpression();
 		/// Trigger the Evaluation
 		Expression->SetupAndEvaluate(InContext);
@@ -715,7 +748,6 @@ void FTG_Evaluation::EvaluateNodeArray(UTG_Node* InNode, const TArray<TObjectPtr
 			FTG_VariantArray* ArrayOutput = ArrayOutputs.Find(OutputVar.Key);
 			check(ArrayOutput && ArrayOutput->Num() > VarIndex);
 
-			FName ConverterKey = FName();
 			FString FromType = OutputVar.Value.Argument.GetCPPTypeName().ToString();
 			FString ToType = TEXT("FTG_Variant");
 

@@ -117,7 +117,7 @@ public:
 	// Check if the Var has No Data allocated
 	bool IsEmpty() const { return !Concept; } 
 	bool IsArray() const { return Concept && Concept->IsArray(); }
-	void SetArray() { check(Concept);  Concept->SetArray(); }
+	void SetArray() { check(Concept); Concept->SetArray(); }
 
 	FString LogValue() const { if (Concept) return Concept->LogValue(); else return TEXT("nullptr"); }
 

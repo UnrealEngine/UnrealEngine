@@ -171,6 +171,7 @@ public:
 	bool IsArgColor() const { return Argument.IsColor(); }
 	bool IsArgVector() const { return Argument.IsVector(); }
 	bool IsArgArray() const { return Argument.IsArray() || (GetSelfVar() && GetSelfVar()->IsArray()); }
+	bool IsArgTextureArray() const { return IsArgArray() && GetSelfVar() && GetSelfVar()->GetAs<FTG_VariantArray>().IsTexture(); }
 	bool IsArgTexture() const { return Argument.IsTexture(); }
 	bool IsArgVariant() const { return Argument.IsVariant(); }
 	bool IsArgObject(UClass* InClass) const { return Argument.IsObject(InClass); }

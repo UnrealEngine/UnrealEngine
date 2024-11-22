@@ -196,7 +196,8 @@ void UTG_Pin::NotifyPinSelfVarChanged(bool bIsTweaking /*= false*/)
 	// then we also transfer the new value to the Expression's own matching value.
 	if ((IsInput() && !IsConnected()) || (IsOutput()))
 	{
-		EditSelfVar()->CopyTo(GetNodePtr()->GetExpression(), Argument);
+		if (!IsArgTextureArray())
+			EditSelfVar()->CopyTo(GetNodePtr()->GetExpression(), Argument);
 	}
 
 #if WITH_EDITOR
@@ -589,6 +590,14 @@ bool UTG_Pin::SetValue(const FTG_TextureDescriptor& Value)
 		if (IsArgVariant())
 		{
 			EditSelfVar()->EditAs<FTG_Variant>().EditTexture().Descriptor = Value;
+		}
+		else if (IsArgTextureArray())
+		{
+			FTG_VariantArray& VarArray = EditSelfVar()->EditAs<FTG_VariantArray>();
+			for (int Index = 0; Index < VarArray.Num(); Index++)
+			{
+				VarArray.Get(Index).GetTexture().Descriptor = Value;
+			}
 		}
 		else
 		{
