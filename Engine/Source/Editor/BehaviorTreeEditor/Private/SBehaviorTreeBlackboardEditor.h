@@ -52,6 +52,12 @@ private:
 
 	/** Handle deleting the currently selected entry */
 	void HandleDeleteEntry();
+
+	/** Handle copying the currently selected entry */
+	void HandleCopyEntry();
+
+	/** Handle pasting the currently copied entry */
+	void HandlePasteEntry();
 	
 	/** Handle duplicating the currently selected entry */
 	void HandleDuplicateEntry();
@@ -70,6 +76,12 @@ private:
 
 	/** Check whether the 'Delete' operation can be performed on the selected item  */
 	bool CanDeleteEntry() const;
+
+	/** Check whether the 'Copy' operation can be performed on the selected item  */
+	bool CanCopyEntry() const;
+
+	/** Check whether the 'Paste' operation can be performed on the copied item  */
+	bool CanPasteEntry() const;
 	
 	/** Check whether the 'Duplicate' operation can be performed on the selected item  */
 	bool CanDuplicateEntry() const;
