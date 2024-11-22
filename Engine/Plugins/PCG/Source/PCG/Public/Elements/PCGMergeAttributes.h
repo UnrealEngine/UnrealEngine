@@ -2,13 +2,13 @@
 
 #pragma once
 
-#include "PCGSettings.h"
+#include "PCGSettingsWithDynamicInputs.h"
 
 #include "PCGMergeAttributes.generated.h"
 
 /** Merges multiple attribute sets together into a single attribute set */
 UCLASS(MinimalAPI, BlueprintType, Classgroup = (Procedural))
-class UPCGMergeAttributesSettings : public UPCGSettings
+class UPCGMergeAttributesSettings : public UPCGSettingsWithDynamicInputs
 {
 	GENERATED_BODY()
 
@@ -23,10 +23,20 @@ public:
 	
 
 protected:
-	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
 	virtual TArray<FPCGPinProperties> OutputPinProperties() const override;
 	virtual FPCGElementPtr CreateElement() const override;
 	//~End UPCGSettings interface
+
+	//~Begin UPCGDynamicSettings interface
+	virtual FName GetDynamicInputPinsBaseLabel() const override;
+	/** The input pin properties that are statically defined */
+	virtual TArray<FPCGPinProperties> StaticInputPinProperties() const override;
+
+public:
+#if WITH_EDITOR
+	virtual void AddDefaultDynamicInputPin() override;
+#endif // WITH_EDITOR
+	//~End UPCGDynamicSettings interface
 };
 
 class FPCGMergeAttributesElement : public IPCGElement

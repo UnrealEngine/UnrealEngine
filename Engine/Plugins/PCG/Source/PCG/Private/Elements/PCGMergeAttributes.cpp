@@ -7,6 +7,8 @@
 #include "PCGPin.h"
 #include "Metadata/PCGMetadata.h"
 
+#include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMergeAttributes)
+
 #define LOCTEXT_NAMESPACE "PCGMergeAttributesSettings"
 
 #if WITH_EDITOR
@@ -21,15 +23,6 @@ FText UPCGMergeAttributesSettings::GetNodeTooltipText() const
 }
 #endif // WITH_EDITOR
 
-TArray<FPCGPinProperties> UPCGMergeAttributesSettings::InputPinProperties() const
-{
-	TArray<FPCGPinProperties> PinProperties;
-	FPCGPinProperties& InputPinProperty = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Param, /*bAllowMultipleConnections=*/true);
-	InputPinProperty.SetRequiredPin();
-
-	return PinProperties;
-}
-
 TArray<FPCGPinProperties> UPCGMergeAttributesSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
@@ -43,6 +36,28 @@ FPCGElementPtr UPCGMergeAttributesSettings::CreateElement() const
 	return MakeShared<FPCGMergeAttributesElement>();
 }
 
+FName UPCGMergeAttributesSettings::GetDynamicInputPinsBaseLabel() const
+{
+	return PCGPinConstants::DefaultInputLabel;
+}
+
+TArray<FPCGPinProperties> UPCGMergeAttributesSettings::StaticInputPinProperties() const
+{
+	TArray<FPCGPinProperties> PinProperties;
+	FPCGPinProperties& InputPinProperty = PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Param, /*bAllowMultipleConnections=*/true);
+	InputPinProperty.SetRequiredPin();
+
+	return PinProperties;
+}
+
+#if WITH_EDITOR
+void UPCGMergeAttributesSettings::AddDefaultDynamicInputPin()
+{
+	FPCGPinProperties SecondaryPinProperties(FName(GetDynamicInputPinsBaseLabel().ToString() + FString::FromInt(DynamicInputPinProperties.Num() + 2)), EPCGDataType::Param);
+	AddDynamicInputPin(std::move(SecondaryPinProperties));
+}
+#endif // WITH_EDITOR
+
 bool FPCGMergeAttributesElement::ExecuteInternal(FPCGContext* Context) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMergeAttributesElement::Execute);
@@ -53,7 +68,15 @@ bool FPCGMergeAttributesElement::ExecuteInternal(FPCGContext* Context) const
 	FPCGTaggedData* MergedOutput = nullptr;
 	UPCGParamData* MergedAttributeSet = nullptr;
 
-	for (const FPCGTaggedData& Source : Context->InputData.TaggedData)
+	TArray<FPCGTaggedData> Sources;
+	for (const UPCGPin* InputPin : Context->Node->GetInputPins())
+	{
+		check(InputPin);
+
+		Sources.Append(Context->InputData.GetInputsByPin(InputPin->Properties.Label));
+	}
+
+	for (const FPCGTaggedData& Source : Sources)
 	{
 		const UPCGParamData* SourceData = Cast<const UPCGParamData>(Source.Data);
 

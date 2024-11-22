@@ -17,11 +17,6 @@ FText UPCGMergeSettings::GetNodeTooltipText() const
 }
 #endif
 
-TArray<FPCGPinProperties> UPCGMergeSettings::InputPinProperties() const
-{
-	return Super::DefaultPointInputPinProperties();
-}
-
 TArray<FPCGPinProperties> UPCGMergeSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
@@ -35,6 +30,24 @@ FPCGElementPtr UPCGMergeSettings::CreateElement() const
 	return MakeShared<FPCGMergeElement>();
 }
 
+FName UPCGMergeSettings::GetDynamicInputPinsBaseLabel() const
+{
+	return PCGPinConstants::DefaultInputLabel;
+}
+
+TArray<FPCGPinProperties> UPCGMergeSettings::StaticInputPinProperties() const
+{
+	return DefaultPointInputPinProperties();
+}
+
+#if WITH_EDITOR
+void UPCGMergeSettings::AddDefaultDynamicInputPin()
+{
+	FPCGPinProperties SecondaryPinProperties(FName(GetDynamicInputPinsBaseLabel().ToString() + FString::FromInt(DynamicInputPinProperties.Num() + 2)), EPCGDataType::Point);
+	AddDynamicInputPin(std::move(SecondaryPinProperties));
+}
+#endif // WITH_EDITOR
+
 bool FPCGMergeElement::ExecuteInternal(FPCGContext* Context) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FPCGMergeElement::Execute);
@@ -43,7 +56,14 @@ bool FPCGMergeElement::ExecuteInternal(FPCGContext* Context) const
 	const UPCGMergeSettings* Settings = Context->GetInputSettings<UPCGMergeSettings>();
 	const bool bMergeMetadata = !Settings || Settings->bMergeMetadata;
 
-	TArray<FPCGTaggedData> Sources = Context->InputData.GetInputsByPin(PCGPinConstants::DefaultInputLabel);
+	TArray<FPCGTaggedData> Sources;
+	for (const UPCGPin* InputPin : Context->Node->GetInputPins())
+	{
+		check(InputPin);
+
+		Sources.Append(Context->InputData.GetInputsByPin(InputPin->Properties.Label));
+	}
+
 	TArray<FPCGTaggedData>& Outputs = Context->OutputData.TaggedData;
 
 	UPCGPointData* TargetPointData = nullptr;
