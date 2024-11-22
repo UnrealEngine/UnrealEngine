@@ -220,11 +220,6 @@ void FDynamicMeshAttributeSet::CompactInPlace(const FCompactMaps& CompactMaps)
 	{
 		WeightLayers[WeightLayerIdx].CompactInPlace(CompactMaps);
 	}
-
-	for (const TPair<FName, TUniquePtr<FDynamicMeshVertexSkinWeightsAttribute>>& AttribPair : SkinWeightAttributes)
-	{
-		AttribPair.Value->CompactInPlace(CompactMaps);
-	}
 	
 	for (FDynamicMeshAttributeBase* RegAttrib : RegisteredAttributes)
 	{
@@ -1474,6 +1469,11 @@ bool FDynamicMeshAttributeSet::CheckValidity(bool bAllowNonmanifold, EValidityCh
 		{
 			bValid = Pair.Value->CheckValidity(bAllowNonmanifold, FailMode) && bValid;
 		}
+
+		// Skin Weight Attributes are in the RegisteredAttributes array
+		int32 FoundIndex;
+		const bool bFound = RegisteredAttributes.Find(Pair.Value.Get(), FoundIndex);
+		bValid = bFound && bValid;
 	}
 
 	bValid = CheckBoneValidity(FailMode) && bValid;
