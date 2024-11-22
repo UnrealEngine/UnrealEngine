@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/StringView.h"
 #include "IO/IoDispatcherBackend.h"
 #include "Templates/UniquePtr.h"
 
@@ -48,6 +49,25 @@ struct FOnDemandEndpointConfig
 	bool IsValid() const
 	{
 		return (DistributionUrl.Len() > 0 || ServiceUrls.Num() > 0) && TocPath.Len() > 0;
+	}
+
+	bool RequiresTls() const
+	{
+		auto IsHttps = [](FStringView Url) -> bool { return Url.StartsWith(TEXTVIEW("https"), ESearchCase::IgnoreCase); };
+
+		if (IsHttps(DistributionUrl) || IsHttps(FallbackUrl))
+		{
+			return true;
+		}
+		for (const FString& Url : ServiceUrls)
+		{
+			if (IsHttps(Url))
+			{
+				return true;
+			}
+		}
+
+		return false;
 	}
 };
 

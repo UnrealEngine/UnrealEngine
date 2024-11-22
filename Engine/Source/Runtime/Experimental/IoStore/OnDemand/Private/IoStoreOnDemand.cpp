@@ -1518,6 +1518,16 @@ void FIoStoreOnDemandModule::InitializeInternal()
 		UE_LOG(LogIas, Log, TEXT("File cache disabled - streaming only (zero-quota)"));
 	}
 
+	bool bFirstAttempt = false;
+	if (FIoStatus Status = LoadDefaultHttpCertificates(bFirstAttempt); !Status.IsOk())
+	{
+		if (EndpointConfig.RequiresTls())
+		{
+			UE_LOG(LogIas, Error, TEXT("Endpoint configuration requires TLS but certificates was not loaded, reason '%s'"),
+				*Status.ToString());
+			return;
+		}
+	}
 	HttpIoDispatcherBackend = MakeOnDemandIoDispatcherBackend(EndpointConfig, *IoStore, MoveTemp(Cache));
 
 	int32 BackendPriority = -10;
