@@ -310,47 +310,6 @@ USocialToolkit* USocialManager::GetSocialToolkit(FUniqueNetIdRepl LocalUserId) c
 	return nullptr;
 }
 
-void USocialManager::HandlePlatformSessionInviteAccepted(const FUniqueNetIdRef& LocalUserId, const FOnlineSessionSearchResult& InviteResult)
-{
-	ABORT_DURING_SHUTDOWN();
-
-	UE_LOG(LogParty, Log, TEXT("LocalUser w/ ID [%s] has accepted platform party session invite. Attempting to join persistent party."), *LocalUserId->ToDebugString());
-
-	// Session invites are always for the persistent party
-	const FOnlinePartyTypeId PersistentPartyTypeId = IOnlinePartySystem::GetPrimaryPartyTypeId();
-
-	FJoinPartyAttempt NewAttempt(nullptr, PersistentPartyTypeId, PartyJoinMethod::PlatformSession, FOnJoinPartyAttemptComplete());
-	FJoinPartyResult ValidationResult = ValidateJoinAttempt(PersistentPartyTypeId);
-	if (ValidationResult.WasSuccessful())
-	{
-		FJoinPartyAttempt& JoinAttempt = JoinAttemptsByTypeId.Add(PersistentPartyTypeId, NewAttempt);
-
-		JoinAttempt.JoinInfo = GetJoinInfoFromSession(InviteResult);
-		if (JoinAttempt.JoinInfo.IsValid())
-		{
-			// We don't want to process an invitation to a party that we're already in
-			USocialParty* CurrentParty = GetPartyInternal(PersistentPartyTypeId);
-			if (CurrentParty && CurrentParty->GetPartyId() == *JoinAttempt.JoinInfo->GetPartyId())
-			{
-				FinishJoinPartyAttempt(JoinAttempt, FJoinPartyResult(EJoinPartyCompletionResult::AlreadyInParty));
-			}
-			else
-			{
-				QueryPartyJoinabilityInternal(JoinAttempt);
-			}			
-		}
-		else
-		{
-			FinishJoinPartyAttempt(JoinAttempt, FJoinPartyResult(EPartyJoinDenialReason::PlatformSessionMissingJoinInfo));
-		}
-	}
-	else
-	{
-		// As in JoinParty, we don't want to call FinishJoinPartyAttempt when the attempt object isn't registered in our map yet
-		OnJoinPartyAttemptCompleteInternal(NewAttempt, ValidationResult);
-	}
-}
-
 TSubclassOf<USocialDebugTools> USocialManager::GetSocialDebugToolsClass() const
 {
 	return USocialDebugTools::StaticClass();
