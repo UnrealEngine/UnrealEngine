@@ -13,11 +13,57 @@
 #include <catch2/catch_test_case_info.hpp>
 #include <catch2/interfaces/catch_interfaces_registry_hub.hpp>
 
-class OnlineSubsystemTestBase : public Catch::ITestInvoker
+class FOnlineSubsystemFixtureInvoker : public Catch::ITestInvoker
+{
+public:
+	virtual void invoke() const = 0;
+
+	void SetSubsystem(const FString& InStoredSubsystem) {
+		StoredSubsystem = InStoredSubsystem;
+	}
+
+protected:
+	FString StoredSubsystem;
+};
+
+template <typename C>
+class TestInvokerFixture : public FOnlineSubsystemFixtureInvoker
+{
+public:
+	constexpr TestInvokerFixture(void (C::* InTestAsMethod)() const) noexcept :
+		TestAsMethod(InTestAsMethod) {}
+
+	void PrepareTestCase() const {
+		Fixture = Catch::Detail::make_unique<C>();
+		Fixture->ConstructInternal(StoredSubsystem);
+	}
+
+	void TearDownTestCase() const {
+		Fixture.reset();
+	}
+
+	void invoke() const override {
+		PrepareTestCase();
+		auto* f = Fixture.get();
+		(f->*TestAsMethod)();
+		TearDownTestCase();
+	}
+
+private:
+	void (C::* TestAsMethod)() const;
+	mutable Catch::Detail::unique_ptr<C> Fixture = nullptr;
+};
+
+template<typename C>
+Catch::Detail::unique_ptr<FOnlineSubsystemFixtureInvoker> MakeTestInvokerFixture(void (C::* TestAsMethod)() const) {
+	return Catch::Detail::make_unique<TestInvokerFixture<C>>(TestAsMethod);
+}
+
+class FOnlineSubsystemTestBaseFixture : public Catch::ITestInvoker
 {
 public:
 	void ConstructInternal(FString ServiceName);
-	virtual ~OnlineSubsystemTestBase();
+	virtual ~FOnlineSubsystemTestBaseFixture();
 
 	/* Loads all necessary services for the current test run */
 	static void LoadServiceModules();
@@ -27,11 +73,11 @@ public:
 
 protected:
 
-	OnlineSubsystemTestBase();
+	FOnlineSubsystemTestBaseFixture();
 	
 	FString GetSubsystem() const;
 
-	void DestroyCurrentOnlineSubsystemModule() const;
+	virtual void DestroyCurrentOnlineSubsystemModule() const;
 
 #if OSSTESTS_USEEXTERNAUTH
 	TArray<FOnlineAccountCredentials> CustomCredentials(int32 LocalUserNum, int32 NumUsers) const;
@@ -62,9 +108,7 @@ private:
 	mutable uint32 NumUsersToLogout = -1;
 };
 
-typedef OnlineSubsystemTestBase* (*OnlineSubsystemTestConstructor)();
-
-class OnlineSubsystemAutoReg
+class FOnlineSubsystemAutoReg
 {
 private:
 	// TODO: This should poll some info from the tags and generate the list based on that
@@ -112,29 +156,29 @@ public:
 	static bool ShouldDisableTest(const FString& ServiceName, const FReportingSkippableTags& SkippableTags, const TCHAR* InTag);
 
 	// This code is kept identical to Catch internals so that there is as little deviation from OSS_TESTS and Online_OSS_TESTS as possible
-	OnlineSubsystemAutoReg(OnlineSubsystemTestConstructor TestCtor, Catch::SourceLineInfo LineInfo, const char* Name, const char* Tags, const char* AddlOnlineInfo);
+	FOnlineSubsystemAutoReg(Catch::Detail::unique_ptr<FOnlineSubsystemFixtureInvoker> TestInvoker, Catch::SourceLineInfo LineInfo, const char* Name, const char* Tags, const char* AddlOnlineInfo);
+
 };
 
 TArray<TFunction<void()>>* GetGlobalInitalizers();
 
-
-// INTERNAL_CATCH_UNIQUE_NAME is what Catch uses to translate the name of the test into a unique identifier without any spaces
-
-#define INTERNAL_ONLINESUBSYSTEM_TEST_CASE_NAMED(RegName, Name, Tags, ...)\
+#define INTERNAL_ONLINESUBSYSTEM_TEST_CASE_NAMED_FIXTURE(RegName, ClassName, Name, Tags, ...)\
 namespace {\
-class PREPROCESSOR_JOIN(OnlineSubsystemTest_,RegName) : public OnlineSubsystemTestBase {\
-protected:\
+class PREPROCESSOR_JOIN(OnlineSubsystemTest_,RegName) : public ClassName {\
+public:\
 	virtual void invoke() const override;\
+	void test() const;\
 };\
-	OnlineSubsystemTestBase* PREPROCESSOR_JOIN(Construct_,RegName) (){\
-		return new PREPROCESSOR_JOIN(OnlineSubsystemTest_,RegName) ();\
-	}\
-	OnlineSubsystemAutoReg RegName( PREPROCESSOR_JOIN(&Construct_,RegName) , CATCH_INTERNAL_LINEINFO , Name, Tags, "");\
+	FOnlineSubsystemAutoReg RegName( ::MakeTestInvokerFixture( PREPROCESSOR_JOIN(&OnlineSubsystemTest_,RegName)::test ), CATCH_INTERNAL_LINEINFO, Name, Tags, "");\
 }\
+void PREPROCESSOR_JOIN(OnlineSubsystemTest_,RegName)::test() const { invoke(); }\
 void PREPROCESSOR_JOIN(OnlineSubsystemTest_,RegName)::invoke() const\
 
+#define ONLINESUBSYSTEM_TEST_CASE_FIXTURE(ClassName, Name, Tags, ...) \
+	INTERNAL_ONLINESUBSYSTEM_TEST_CASE_NAMED_FIXTURE(INTERNAL_CATCH_UNIQUE_NAME(OnlineSubsystemRegistrar), ClassName, Name, Tags, __VA_ARGS__)
+
 #define ONLINESUBSYSTEM_TEST_CASE(Name, Tags, ...) \
-	INTERNAL_ONLINESUBSYSTEM_TEST_CASE_NAMED(INTERNAL_CATCH_UNIQUE_NAME(OnlineSubsystemRegistrar), Name, Tags, __VA_ARGS__)
+	INTERNAL_ONLINESUBSYSTEM_TEST_CASE_NAMED_FIXTURE(INTERNAL_CATCH_UNIQUE_NAME(OnlineSubsystemRegistrar), FOnlineSubsystemTestBaseFixture, Name, Tags, __VA_ARGS__)
 
 #define REQUIRE_OP(Op)\
 	CAPTURE(Op);\

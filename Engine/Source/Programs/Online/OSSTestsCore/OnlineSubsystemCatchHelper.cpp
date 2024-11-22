@@ -41,7 +41,7 @@ TArray<TFunction<void()>>* GetGlobalInitalizers()
 	return &gInitalizersToCallInMain;
 }
 
-TArray<OnlineSubsystemAutoReg::FApplicableServicesConfig> OnlineSubsystemAutoReg::GetApplicableServices()
+TArray<FOnlineSubsystemAutoReg::FApplicableServicesConfig> FOnlineSubsystemAutoReg::GetApplicableServices()
 {
 	static TArray<FApplicableServicesConfig> ServicesConfig =
 		[]()
@@ -89,7 +89,7 @@ TArray<FString> GetServiceModules()
 {
 	TArray<FString> Modules;
 
-	for (const OnlineSubsystemAutoReg::FApplicableServicesConfig& Config : OnlineSubsystemAutoReg::GetApplicableServices())
+	for (const FOnlineSubsystemAutoReg::FApplicableServicesConfig& Config : FOnlineSubsystemAutoReg::GetApplicableServices())
 	{
 		for (const FString& Module : Config.ModulesToLoad)
 		{
@@ -100,7 +100,7 @@ TArray<FString> GetServiceModules()
 	return Modules;
 }
 
-void OnlineSubsystemTestBase::LoadServiceModules()
+void FOnlineSubsystemTestBaseFixture::LoadServiceModules()
 {
 	for (const FString& Module : GetServiceModules())
 	{
@@ -108,7 +108,7 @@ void OnlineSubsystemTestBase::LoadServiceModules()
 	}
 }
 
-void OnlineSubsystemTestBase::UnloadServiceModules()
+void FOnlineSubsystemTestBaseFixture::UnloadServiceModules()
 {
 	const TArray<FString>& Modules = GetServiceModules();
 	// Shutdown in reverse order
@@ -121,7 +121,7 @@ void OnlineSubsystemTestBase::UnloadServiceModules()
 	}
 }
 
-void OnlineSubsystemTestBase::DestroyCurrentOnlineSubsystemModule() const
+void FOnlineSubsystemTestBaseFixture::DestroyCurrentOnlineSubsystemModule() const
 {
 	FName SubsystemName = FName(GetSubsystem());
 	FModuleManager& ModuleManager = FModuleManager::Get();
@@ -131,29 +131,28 @@ void OnlineSubsystemTestBase::DestroyCurrentOnlineSubsystemModule() const
 	FModuleManager::LoadModulePtr<IModuleInterface>(ModuleName);
 }
 
-void OnlineSubsystemTestBase::ConstructInternal(FString SubsystemName)
+void FOnlineSubsystemTestBaseFixture::ConstructInternal(FString SubsystemName)
 {
 	Subsystem = SubsystemName;
 }
 
-OnlineSubsystemTestBase::OnlineSubsystemTestBase()
+FOnlineSubsystemTestBaseFixture::FOnlineSubsystemTestBaseFixture()
 	: Driver()
 	, Pipeline(Driver.MakePipeline())
 {
 	// handle most cxn in ConstructInternal
 }
 
-OnlineSubsystemTestBase::~OnlineSubsystemTestBase()
+FOnlineSubsystemTestBaseFixture::~FOnlineSubsystemTestBaseFixture()
 {
-
 }
 
-FString OnlineSubsystemTestBase::GetSubsystem() const
+FString FOnlineSubsystemTestBaseFixture::GetSubsystem() const
 {
 	return Subsystem;
 }
 
-TArray<FOnlineAccountCredentials> OnlineSubsystemTestBase::GetIniCredentials(int32 NumUsers) const
+TArray<FOnlineAccountCredentials> FOnlineSubsystemTestBaseFixture::GetIniCredentials(int32 NumUsers) const
 {
 	FString LoginCredentialCategory = FString::Printf(TEXT("LoginCredentials %s"), *Subsystem);
 	TArray<FString> CredentialsArr;
@@ -179,7 +178,7 @@ TArray<FOnlineAccountCredentials> OnlineSubsystemTestBase::GetIniCredentials(int
 	return OnlineAccountCredentials;
 }
 
-TArray<FOnlineAccountCredentials> OnlineSubsystemTestBase::GetCredentials(int32 LocalUserNum, int32 NumUsers) const
+TArray<FOnlineAccountCredentials> FOnlineSubsystemTestBaseFixture::GetCredentials(int32 LocalUserNum, int32 NumUsers) const
 {
 #if OSSTESTS_USEEXTERNAUTH
 	return CustomCredentials(LocalUserNum, NumUsers);
@@ -188,12 +187,12 @@ TArray<FOnlineAccountCredentials> OnlineSubsystemTestBase::GetCredentials(int32 
 #endif // OSSTESTS_USEEXTERNAUTH
 }
 
-FString OnlineSubsystemTestBase::GetLoginCredentialCategory() const
+FString FOnlineSubsystemTestBaseFixture::GetLoginCredentialCategory() const
 {
 	return FString::Printf(TEXT("LoginCredentials %s"), *Subsystem);
 }
 
-FTestPipeline& OnlineSubsystemTestBase::GetLoginPipeline(uint32 NumUsersToLogin) const
+FTestPipeline& FOnlineSubsystemTestBaseFixture::GetLoginPipeline(uint32 NumUsersToLogin) const
 {
 	REQUIRE(NumLocalUsers == -1); // Don't call GetLoginPipeline more than once per test
 	NumLocalUsers = NumUsersToLogin;
@@ -230,12 +229,12 @@ FTestPipeline& OnlineSubsystemTestBase::GetLoginPipeline(uint32 NumUsersToLogin)
 	return Pipeline;
 }
 
-FTestPipeline& OnlineSubsystemTestBase::GetPipeline() const
+FTestPipeline& FOnlineSubsystemTestBaseFixture::GetPipeline() const
 {
 	return GetLoginPipeline(0);
 }
 
-void OnlineSubsystemTestBase::RunToCompletion() const
+void FOnlineSubsystemTestBaseFixture::RunToCompletion() const
 {
 	bool bUseAutoLogin = false;
 	bool bUseImplicitLogin = false;
@@ -267,15 +266,14 @@ void OnlineSubsystemTestBase::RunToCompletion() const
 	Driver.RunToCompletion();
 }
 
-// TODO: This should poll some info from the tags and generate the list based on that
-TArray<FString> OnlineSubsystemAutoReg::GetApplicableSubsystems()
+TArray<FString> FOnlineSubsystemAutoReg::GetApplicableSubsystems()
 {
 	TArray<FString> Subsystems;
 	GConfig->GetArray(TEXT("OnlineSubsystemTests"), TEXT("Subsystems"), Subsystems, GEngineIni);
 	return Subsystems;
 }
 
-bool OnlineSubsystemAutoReg::CheckAllTagsIsIn(const TArray<FString>& TestTags, const TArray<FString>& InputTags)
+bool FOnlineSubsystemAutoReg::CheckAllTagsIsIn(const TArray<FString>& TestTags, const TArray<FString>& InputTags)
 {
 	if (InputTags.Num() == 0)
 	{
@@ -305,7 +303,7 @@ bool OnlineSubsystemAutoReg::CheckAllTagsIsIn(const TArray<FString>& TestTags, c
 	return bAllInputTagsInTestTags;
 }
 
-bool OnlineSubsystemAutoReg::CheckAllTagsIsIn(const TArray<FString>& TestTags, const FString& RawTagString)
+bool FOnlineSubsystemAutoReg::CheckAllTagsIsIn(const TArray<FString>& TestTags, const FString& RawTagString)
 {
 	TArray<FString> InputTags;
 	RawTagString.ParseIntoArray(InputTags, TEXT(","));
@@ -318,7 +316,7 @@ bool OnlineSubsystemAutoReg::CheckAllTagsIsIn(const TArray<FString>& TestTags, c
 	return CheckAllTagsIsIn(TestTags, InputTags);
 }
 
-FString OnlineSubsystemAutoReg::GenerateTags(const FString& ServiceName, const FReportingSkippableTags& SkippableTags, const TCHAR* InTag)
+FString FOnlineSubsystemAutoReg::GenerateTags(const FString& ServiceName, const FReportingSkippableTags& SkippableTags, const TCHAR* InTag)
 {
 	//Copy String here for ease-of-manipulation
 	FString RawInTag = InTag;
@@ -359,7 +357,7 @@ FString OnlineSubsystemAutoReg::GenerateTags(const FString& ServiceName, const F
 	return FString::Printf(TEXT("[%s] %s"), *ServiceName, *RawInTag);
 }
 
-bool OnlineSubsystemAutoReg::ShouldDisableTest(const FString& ServiceName, const FReportingSkippableTags& SkippableTags, const TCHAR* InTag)
+bool FOnlineSubsystemAutoReg::ShouldDisableTest(const FString& ServiceName, const FReportingSkippableTags& SkippableTags, const TCHAR* InTag)
 {
 	//Copy String here for ease-of-manipulation
 	const FString RawInTag = InTag;
@@ -380,6 +378,23 @@ bool OnlineSubsystemAutoReg::ShouldDisableTest(const FString& ServiceName, const
 		return true;
 	}
 
+	// Check for exclusive runs
+	for (const FApplicableServicesConfig& Config : GetApplicableServices())
+	{
+		const FString& ServiceTag = Config.Tag;
+		if (ServiceName.Equals(ServiceTag, ESearchCase::IgnoreCase))
+		{
+			continue;
+		}
+
+		// If we contain [.NULL] and we're running with [EOS] we shouldn't
+		// generate a test for [EOS] here.
+		if (RawInTag.Contains("." + ServiceTag))
+		{
+			return true;
+		}
+	}
+
 	// If we contain tags from config it means 
 	// we shouldn't run this test
 	for (const FString& DisableTag : SkippableTags.DisableTestTags)
@@ -395,11 +410,13 @@ bool OnlineSubsystemAutoReg::ShouldDisableTest(const FString& ServiceName, const
 }
 
 // This code is kept identical to Catch internals so that there is as little deviation from OSS_TESTS and Online_OSS_TESTS as possible
-OnlineSubsystemAutoReg::OnlineSubsystemAutoReg(OnlineSubsystemTestConstructor TestCtor, Catch::SourceLineInfo LineInfo, const char* Name, const char* Tags, const char* AddlOnlineInfo)
+FOnlineSubsystemAutoReg::FOnlineSubsystemAutoReg(Catch::Detail::unique_ptr<FOnlineSubsystemFixtureInvoker> TestInvoker, Catch::SourceLineInfo LineInfo, const char* Name, const char* Tags, const char* AddlOnlineInfo)
 {
+	auto TestInvokerPtr = TestInvoker.release();
+
 	auto GlobalInitalizersPtr = GetGlobalInitalizers();
 	ensure(GlobalInitalizersPtr);
-	GlobalInitalizersPtr->Add([=, this]() -> void
+	GlobalInitalizersPtr->Add([TestInvokerPtr = MoveTemp(TestInvokerPtr), LineInfo, Name, Tags, this]() mutable -> void
 		{
 			for (const FString& Subsystem : GetApplicableSubsystems())
 			{
@@ -418,17 +435,16 @@ OnlineSubsystemAutoReg::OnlineSubsystemAutoReg(OnlineSubsystemTestConstructor Te
 					continue;
 				}
 
-				// TestCtor will create a new instance of the test we are calling- ConstructInternal is separate so that we can pass any arguments we want instead of baking them into the macro
-				OnlineSubsystemTestBase* NewTest = TestCtor();
-				NewTest->ConstructInternal(Subsystem);
+				TestInvokerPtr->SetSubsystem(Subsystem);
 
 				// This code is lifted from Catch internals to register a test
 				Catch::getMutableRegistryHub().registerTest(Catch::makeTestCaseInfo(
 					std::string(Catch::StringRef()),  // Used for testing a static method instead of a function- not needed since we're passing an ITestInvoker macro
 					Catch::NameAndTags{ NewName.Get(), NewTags.Get() },
 					LineInfo),
-					Catch::Detail::unique_ptr(NewTest) // This is taking the ITestInvoker macro and will call invoke() to run the test
+					Catch::Detail::unique_ptr(TestInvokerPtr) // This is taking the ITestInvoker macro and will call invoke() to run the test
 				);
 			}
 		});
 }
+

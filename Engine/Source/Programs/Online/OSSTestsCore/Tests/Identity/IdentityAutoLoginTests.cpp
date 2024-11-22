@@ -4,20 +4,21 @@
 
 #include "Helpers/Identity/IdentityAutoLoginHelper.h"
 #include "Helpers/Identity/IdentityLogoutHelper.h"
+#include "Helpers/OnlineSubsystemTestFixtures.h"
+
 #include "Misc/CommandLine.h"
 #include "OnlineSubsystemCatchHelper.h"
 
 #define IDENTITY_TAG "[suite_identity]"
 #define EG_IDENTITY_AUTOLOGIN_TAG IDENTITY_TAG "[autologin]"
-#define EG_IDENTITY_AUTOLOGIN_LEGACY_FLOW_TAG IDENTITY_TAG "[autologin][.NULL]"
+#define EG_IDENTITY_AUTOLOGIN_LEGACY_EOS_FLOW_TAG IDENTITY_TAG "[autologin][.EOS]"
 
 #define IDENTITY_TEST_CASE(x, ...) ONLINESUBSYSTEM_TEST_CASE(x, IDENTITY_TAG __VA_ARGS__)
 
-IDENTITY_TEST_CASE("Verify calling Identity AutoLogin with valid inputs and using legacy login flow returns the expected result(Success Case)", EG_IDENTITY_AUTOLOGIN_LEGACY_FLOW_TAG)
-{
-	GConfig->SetString(TEXT("/Script/OnlineSubsystemEOS.EOSSettings"), TEXT("bUseNewLoginFlow"), TEXT("false"), GEngineIni);
-	DestroyCurrentOnlineSubsystemModule();
+#define IDENTITY_LEGACY_EOS_TEST(x, ...) ONLINESUBSYSTEM_TEST_CASE_FIXTURE(FOnlineSubsystemEOSLegacyTestFixture, x, __VA_ARGS__)
 
+IDENTITY_LEGACY_EOS_TEST("Verify calling Identity AutoLogin with valid inputs and using legacy login flow returns the expected result(Success Case)", EG_IDENTITY_AUTOLOGIN_LEGACY_EOS_FLOW_TAG)
+{
 	FTestDriver LocalDriver;
 	int32 LocalUserNum = 0;
 	int32 NumUsers = 1;
@@ -37,11 +38,6 @@ IDENTITY_TEST_CASE("Verify calling Identity AutoLogin with valid inputs and usin
 	FPipelineTestContext TestContext = FPipelineTestContext(FName(GetSubsystem()));
 	REQUIRE(LocalDriver.AddPipeline(MoveTemp(LocalPipeline), TestContext));
 	LocalDriver.RunToCompletion();
-
-	bool bUseNewLoginFlow = false;
-	GConfig->SetString(TEXT("/Script/OnlineSubsystemEOS.EOSSettings"), TEXT("bUseNewLoginFlow"), TEXT("true"), GEngineIni);
-	GConfig->GetBool(TEXT("/Script/OnlineSubsystemEOS.EOSSettings"), TEXT("bUseNewLoginFlow"), bUseNewLoginFlow, GEngineIni);
-	DestroyCurrentOnlineSubsystemModule();
 }
 
 IDENTITY_TEST_CASE("Verify calling Identity AutoLogin with valid inputs returns the expected result(Success Case)", EG_IDENTITY_AUTOLOGIN_TAG)

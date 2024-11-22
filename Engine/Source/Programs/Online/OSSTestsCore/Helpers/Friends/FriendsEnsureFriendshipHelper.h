@@ -15,13 +15,13 @@
 #include "Helpers/Friends/FriendsIsFriendHelper.h"
 #include "Helpers/Friends/FriendsUnblockPlayerHelper.h"
 
-#include "Helpers/CommonHelper.h"
+#include "Helpers/InnerStepBuilder.h"
 
 struct FFriendsEnsureFriendshipStep : public FTestPipeline::FStep
 {
 	FFriendsEnsureFriendshipStep(int32 InLocalUserNum, int32 InTargetUserNum, FUniqueNetIdPtr* InLocalUserId, FUniqueNetIdPtr* InTargetUserId, FString& InLocalListName, bool InbIsFriendsListPopulated = false)
 		: InnerSteps(
-			FInnerStepArrayBuilder<FTestPipeline::FStep>()
+			TInnerStepArrayBuilder<FTestPipeline::FStep>()
 			.EmplaceInnerStep<FFriendsDeleteFriendListStep>(InLocalUserNum, InLocalListName)
 			.EmplaceInnerStep<FFriendsDeleteFriendListStep>(InTargetUserNum, InLocalListName)
 			.EmplaceInnerStep<FFriendsUnblockPlayerStep>(InLocalUserNum, InTargetUserId)
