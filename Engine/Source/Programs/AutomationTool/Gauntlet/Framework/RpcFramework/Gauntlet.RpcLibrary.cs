@@ -399,14 +399,14 @@ namespace Gauntlet
 					return false;
 				}
 
-				FortBaseRpcHttpResponse ResponseObject = GetResponseAsObject<FortBaseRpcHttpResponse>(Response);
-
-				if (ResponseObject.WasSuccessful == false && !string.IsNullOrEmpty(ResponseObject.Message))
+				SimpleResponse SimpleResponse = GetSimpleResponse(Response);
+				if (!SimpleResponse.Succeeded)
 				{
-					throw new TestException("CheckFEngineLoopInitComplete failed! Error: {0}", ResponseObject.Message);
+					InTarget.LogInfo("CheckFEngineLoopInitComplete failed! Error: {0}", SimpleResponse.Value);
+					return false;
 				}
 
-				return ResponseObject.WasSuccessful;
+				return true;
 
 			}
 			catch (TestException)

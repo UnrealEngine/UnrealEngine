@@ -5,6 +5,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "Misc/App.h"
+#include "Misc/CoreDelegates.h"
 #include "HttpServerResponse.h"
 #include "Serialization/JsonWriter.h"
 #include "Logging/LogMacros.h"
@@ -85,12 +86,24 @@ bool UExternalRpcRegistry::IsEnabled()
 	return false;
 }
 
+void UExternalRpcRegistry::OnEngineInitComplete()
+{
+	bIsFEngineLoopInitComplete = true;
+}
+
+void UExternalRpcRegistry::BindEngineInitCompleteDelegate()
+{
+	FCoreDelegates::OnFEngineLoopInitComplete.AddUObject(this, &UExternalRpcRegistry::OnEngineInitComplete);
+}
+
+
 UExternalRpcRegistry* UExternalRpcRegistry::GetInstance()
 {
 #if WITH_RPC_REGISTRY
 	if (ObjectInstance == nullptr)
 	{		
 		ObjectInstance = NewObject<UExternalRpcRegistry>();
+		ObjectInstance->BindEngineInitCompleteDelegate();
 		FString InCommandLineValue;
 		if (FParse::Value(FCommandLine::Get(), TEXT("enabledrpccategories="), InCommandLineValue))
 		{

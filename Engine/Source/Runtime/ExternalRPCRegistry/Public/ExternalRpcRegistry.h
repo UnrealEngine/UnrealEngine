@@ -148,9 +148,13 @@ protected:
 	TMap<FName, FExternalRouteDesc> RegisteredRoutes;
 	TArray<FString> ActiveRpcCategories;
 	TArray<FRpcLedgerEntry> RequestLedger;
+
 public:
 	static EXTERNALRPCREGISTRY_API UExternalRpcRegistry * GetInstance();
 	static EXTERNALRPCREGISTRY_API bool IsEnabled();
+	EXTERNALRPCREGISTRY_API void OnEngineInitComplete();
+	EXTERNALRPCREGISTRY_API void BindEngineInitCompleteDelegate();
+	bool bIsFEngineLoopInitComplete;
 
 	EXTERNALRPCREGISTRY_API ~UExternalRpcRegistry();
 
