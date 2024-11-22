@@ -676,6 +676,7 @@ TSharedPtr<FEditorViewportClient> FDataflowEditorToolkit::CreateEditorViewportCl
 	EditorModeManager.Get(), ObjectScene.Get(), true);
 	LocalConstructionClient->SetDataflowEditorToolkit(StaticCastSharedRef<FDataflowEditorToolkit>(
 		const_cast<FDataflowEditorToolkit*>(this)->AsShared()));
+
 	return LocalConstructionClient;
 }
 
@@ -705,8 +706,6 @@ void FDataflowEditorToolkit::CreateSimulationViewportClient()
 		}
 		return Viewport;
 	};
-
-	SimulationViewportClient->RegisterDelegates();
 }
 
 //~ End FBaseAssetToolkit overrides

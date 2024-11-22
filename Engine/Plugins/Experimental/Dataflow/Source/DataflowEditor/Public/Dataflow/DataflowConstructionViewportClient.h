@@ -48,7 +48,6 @@ public:
 	void SetToolCommandList(TWeakPtr<FUICommandList> ToolCommandList);
 
 	// FGCObject Interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override { return TEXT("FDataflowConstructionViewportClient"); }
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSelectionChangedMulticast, const TArray<UPrimitiveComponent*>&)
@@ -78,9 +77,6 @@ private:
 	/** Construction view mode */
 	const UE::Dataflow::IDataflowConstructionViewMode* ConstructionViewMode = nullptr;
 
-	/** Behavior set for the behavior UI */
-	TObjectPtr<UInputBehaviorSet> BehaviorSet;
-	
 	/** Flag to enable scene ticking from the client */
 	bool bEnableSceneTicking = false;
 

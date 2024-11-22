@@ -241,12 +241,6 @@ void FDataflowConstructionViewportClient::SetConstructionViewMode(const UE::Data
 }
 
 
-void FDataflowConstructionViewportClient::AddReferencedObjects(FReferenceCollector& Collector)
-{
-	Super::AddReferencedObjects(Collector);
-	Collector.AddReferencedObject(BehaviorSet);
-}
-
 void FDataflowConstructionViewportClient::Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI)
 {
 	FEditorViewportClient::Draw(View, PDI);

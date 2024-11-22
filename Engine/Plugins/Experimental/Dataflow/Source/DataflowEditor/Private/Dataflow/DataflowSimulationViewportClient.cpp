@@ -18,7 +18,6 @@
 #include "Selection.h"
 #include "SGraphPanel.h"
 #include "SNodePanel.h"
-#include "AssetViewerSettings.h"
 
 FDataflowSimulationViewportClient::FDataflowSimulationViewportClient(FEditorModeTools* InModeTools,
                                                              FPreviewScene* InPreviewScene,  const bool bCouldTickScene,
@@ -31,13 +30,7 @@ FDataflowSimulationViewportClient::FDataflowSimulationViewportClient(FEditorMode
 	EngineShowFlags.SetSelectionOutline(true);
 	EngineShowFlags.EnableAdvancedFeatures();
 
-	PreviewScene = static_cast<FDataflowPreviewSceneBase*>(InPreviewScene);
 	bEnableSceneTicking = bCouldTickScene;
-}
-
-FDataflowSimulationViewportClient::~FDataflowSimulationViewportClient()
-{
-	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().Remove(OnAssetViewerSettingsChangedDelegateHandle);
 }
 
 void FDataflowSimulationViewportClient::SetDataflowEditorToolkit(TWeakPtr<FDataflowEditorToolkit> InDataflowEditorToolkitPtr)
@@ -53,9 +46,9 @@ void FDataflowSimulationViewportClient::SetToolCommandList(TWeakPtr<FUICommandLi
 void FDataflowSimulationViewportClient::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (PreviewScene)
+	if (DataflowPreviewScene)
 	{
-		PreviewScene->TickDataflowScene(DeltaSeconds);
+		DataflowPreviewScene->TickDataflowScene(DeltaSeconds);
 	}
 }
 
@@ -96,42 +89,6 @@ void FDataflowSimulationViewportClient::OnViewportClicked(HHitProxy* HitProxy)
 	}
 }
 
-void FDataflowSimulationViewportClient::RegisterDelegates()
-{
-	// Remove any existing delegate in case this function is called twice
-	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().Remove(OnAssetViewerSettingsChangedDelegateHandle);
-
-	auto SyncDrawGridSettings = [this]()
-	{
-		checkf(PreviewScene, TEXT("Expected valid PreviewScene pointer"));
-		const int32 CurrentProfileIndex = PreviewScene->GetCurrentProfileIndex();
-
-		const UAssetViewerSettings* const DefaultSettings = UAssetViewerSettings::Get();
-
-		checkf(DefaultSettings && DefaultSettings->Profiles.IsValidIndex(CurrentProfileIndex), TEXT("Invalid default settings pointer or current profile index"));
-
-		const FPreviewSceneProfile& Profile = DefaultSettings->Profiles[CurrentProfileIndex];
-		EngineShowFlags.Grid = Profile.bShowGrid;
-		DrawHelper.bDrawGrid = Profile.bShowGrid;
-	};
-
-	// Run the lambda once to get things in sync
-	SyncDrawGridSettings();
-
-	OnAssetViewerSettingsChangedDelegateHandle = UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().AddLambda([this, SyncDrawGridSettings](const FName& InPropertyName)
-	{
-		if ((InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bShowGrid)) || (InPropertyName == NAME_None))		// NAME_None is passed in when the current profile changes
-		{
-			SyncDrawGridSettings();
-		}
-	});
-}
-
-void FDataflowSimulationViewportClient::AddReferencedObjects(FReferenceCollector& Collector)
-{
-	Super::AddReferencedObjects(Collector);
-	Collector.AddReferencedObject(BehaviorSet);
-}
 
 void FDataflowSimulationViewportClient::Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI)
 {

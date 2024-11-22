@@ -25,10 +25,7 @@ public:
 	FDataflowSimulationViewportClient(FEditorModeTools* InModeTools, FPreviewScene* InPreviewScene,  const bool bCouldTickScene,
 								  const TWeakPtr<SEditorViewport> InEditorViewportWidget = nullptr);
 
-	virtual ~FDataflowSimulationViewportClient();
-
-	// FDataflowEditorViewportClientBase
-	virtual void RegisterDelegates() override;
+	virtual ~FDataflowSimulationViewportClient() = default;
 
 	/** Set the data flow toolkit used to create the client*/
 	void SetDataflowEditorToolkit(TWeakPtr<FDataflowEditorToolkit> DataflowToolkit);
@@ -40,7 +37,6 @@ public:
 	void SetToolCommandList(TWeakPtr<FUICommandList> ToolCommandList);
 
 	// FGCObject Interface
-	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override { return TEXT("FDataflowSimulationViewportClient"); }
 
 private:
@@ -54,19 +50,11 @@ private:
 	virtual void Draw(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
 	virtual void DrawCanvas(FViewport& InViewport, FSceneView& View, FCanvas& Canvas) override;
 
-	FDelegateHandle OnAssetViewerSettingsChangedDelegateHandle;
-
 	/** Toolkit used to create the viewport client */
 	TWeakPtr<FDataflowEditorToolkit> DataflowEditorToolkitPtr = nullptr;
 
-	/** Dataflow preview scene from the toolkit */
-	FDataflowPreviewSceneBase* PreviewScene = nullptr;
-
 	// @todo(brice) : Is this needed?
 	TWeakPtr<FUICommandList> ToolCommandList;
-
-	/** Behavior set for the behavior UI */
-	TObjectPtr<UInputBehaviorSet> BehaviorSet;
 	
 	/** Flag to enable scene ticking from the client */
 	bool bEnableSceneTicking = false;

@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowEditorViewportClientBase.h"
+#include "Dataflow/DataflowEditorPreviewSceneBase.h"
 #include "EditorModeManager.h"
 #include "EdModeInteractiveToolsContext.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
+#include "AssetViewerSettings.h"
 
 #define LOCTEXT_NAMESPACE "DataflowEditorViewportClientBase"
 
@@ -41,11 +43,73 @@ FDataflowEditorViewportClientBase::FDataflowEditorViewportClientBase(FEditorMode
 	BehaviorSet->Add(ClickDragBehavior);
 
 	ModeTools->GetInteractiveToolsContext()->InputRouter->RegisterSource(this);
+
+	DataflowPreviewScene = static_cast<FDataflowPreviewSceneBase*>(InPreviewScene);
+
+	RegisterDelegates();
+}
+
+FDataflowEditorViewportClientBase::~FDataflowEditorViewportClientBase()
+{
+	DeregisterDelegates();
 }
 
 const UInputBehaviorSet* FDataflowEditorViewportClientBase::GetInputBehaviors() const
 {
 	return BehaviorSet;
+}
+
+void FDataflowEditorViewportClientBase::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Super::AddReferencedObjects(Collector);
+	Collector.AddReferencedObject(BehaviorSet);
+}
+
+void FDataflowEditorViewportClientBase::RegisterDelegates()
+{
+	// Remove any existing delegate in case this function is called twice
+	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().Remove(OnAssetViewerSettingsChangedDelegateHandle);
+
+	auto SyncEngineShowFlags = [this]()
+	{
+		checkf(DataflowPreviewScene, TEXT("Expected valid DataflowPreviewScene pointer"));
+		const int32 CurrentProfileIndex = DataflowPreviewScene->GetCurrentProfileIndex();
+
+		const UAssetViewerSettings* const DefaultSettings = UAssetViewerSettings::Get();
+
+		checkf(DefaultSettings && DefaultSettings->Profiles.IsValidIndex(CurrentProfileIndex), TEXT("Invalid default settings pointer or current profile index"));
+
+		const FPreviewSceneProfile& Profile = DefaultSettings->Profiles[CurrentProfileIndex];
+		EngineShowFlags.Grid = Profile.bShowGrid;
+		DrawHelper.bDrawGrid = Profile.bShowGrid;
+
+		if (Profile.bPostProcessingEnabled)
+		{
+			EngineShowFlags.EnableAdvancedFeatures();
+		}
+		else
+		{
+			EngineShowFlags.DisableAdvancedFeatures();
+		}
+	};
+
+	// Run the lambda once to get things in sync
+	SyncEngineShowFlags();
+
+	OnAssetViewerSettingsChangedDelegateHandle = UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().AddLambda([this, SyncEngineShowFlags](const FName& InPropertyName)
+	{
+		if ((InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bShowGrid)) ||
+			(InPropertyName == GET_MEMBER_NAME_CHECKED(FPreviewSceneProfile, bPostProcessingEnabled)) ||
+			(InPropertyName == NAME_None))		// NAME_None is passed in when the current profile changes
+		{
+			SyncEngineShowFlags();
+		}
+	});
+}
+
+void FDataflowEditorViewportClientBase::DeregisterDelegates()
+{
+	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().Remove(OnAssetViewerSettingsChangedDelegateHandle);
 }
 
 #undef LOCTEXT_NAMESPACE 
