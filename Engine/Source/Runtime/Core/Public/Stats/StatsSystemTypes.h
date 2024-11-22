@@ -57,6 +57,12 @@ struct TStatIdData
 		return LocalName.IsNone();
 	}
 
+	TStatIdData() = default;
+
+	TStatIdData(FMinimalName InName) : Name(InName)
+	{
+	}
+
 	/** Name of the active stat; stored as a minimal name to minimize the data size */
 	TAtomic<FMinimalName> Name;
 
