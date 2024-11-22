@@ -135,9 +135,6 @@ protected:
 	RowHandle TargetRow;
 	RowHandle WidgetRow;
 
-	// Pointer to the outliner tree item associated with this widget. 
-	TWeakPtr<ISceneOutlinerTreeItem> TreeItem;
-
 	/** Scoped undo transaction */
 	TUniquePtr<FScopedTransaction> UndoTransaction;
 
@@ -156,9 +153,11 @@ private:
 	static void SetVisibility_Recursive(IEditorDataStorageProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bVisible);
 
 	// Returns the tree item associated with this widget.
-	FSceneOutlinerTreeItemPtr GetTreeItem() const;
+	FSceneOutlinerTreeItemPtr GetTreeItem(RowHandle InRow) const;
 
 	static IEditorDataStorageProvider* GetDataStorage();
 	static IEditorDataStorageProvider* GetDataStorageUI();
 	static IEditorDataStorageCompatibilityProvider* GetDataStorageCompatibility();
+
+	static void GetSelectedRows(TArray<RowHandle>& OutSelectedRows);
 };
