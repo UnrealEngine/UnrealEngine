@@ -36,6 +36,8 @@ public:
 	/** Find the FNetFactoryID that was assigned to name on registration */
 	IRISCORE_API static FNetObjectFactoryId GetFactoryIdFromName(FName FactoryName);
 
+	IRISCORE_API static bool IsValidFactoryId(FNetObjectFactoryId Id);
+
 	/** The engine sets this false after it created an Iris replication system since its now illegal to register new factories */
 	IRISCORE_API static void SetFactoryRegistrationAllowed(bool bAllowed);
 

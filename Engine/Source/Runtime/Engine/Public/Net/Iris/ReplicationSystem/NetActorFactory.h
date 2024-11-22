@@ -123,6 +123,11 @@ public:
 
 	virtual void PostInit(const FPostInitContext& Context) override;
 
+	virtual void SubObjectCreatedFromReplication(UE::Net::FNetRefHandle RootObject, UE::Net::FNetRefHandle SubObjectCreated) override;
+
+	virtual void DestroyedFromReplication(const FDestroyedContext& Context) override;
+
+
 protected:
 
 	virtual TUniquePtr<UE::Net::FNetObjectCreationHeader> CreateAndFillHeader(UE::Net::FNetRefHandle Handle) override;

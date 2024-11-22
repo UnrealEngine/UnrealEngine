@@ -123,4 +123,9 @@ FNetObjectFactoryId FNetObjectFactoryRegistry::GetFactoryIdFromName(FName Factor
 	return InvalidNetObjectFactoryId;
 }
 
+bool FNetObjectFactoryRegistry::IsValidFactoryId(FNetObjectFactoryId Id)
+{
+	return NetFactories.IsValidIndex(Id);
+}
+
 } // end namespace UE::Net

@@ -7,6 +7,7 @@
 #include "Containers/Map.h"
 #include "Iris/Core/NetObjectReference.h"
 #include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Iris/ReplicationSystem/NetObjectFactory.h"
 #include "Iris/ReplicationSystem/NetObjectGroupHandle.h"
 #include "Iris/ReplicationSystem/ReplicationBridgeTypes.h"
 #include "Misc/EnumClassFlags.h"
@@ -85,9 +86,9 @@ public:
 	IRISCORE_API UReplicationBridge();
 	IRISCORE_API virtual ~UReplicationBridge();
 
-	// Local interface
-	
-	struct FEndReplicationParameters
+
+	/** The destruction info needed to replicate the destruction event later. */
+	struct FDestructionParameters
 	{
 		/** The location of the object. Used for distance based prioritization. */
 		FVector Location;
@@ -95,6 +96,8 @@ public:
 		const UObject* Level = nullptr;
 		/** Whether to use distance based priority for the destruction of the object. */
 		bool bUseDistanceBasedPrioritization = false;
+		/** The NetFactory that the replicated object would be assigned to. */
+		UE::Net::FNetObjectFactoryId NetFactoryId = UE::Net::InvalidNetObjectFactoryId;
 	};
 
 	enum class ESubObjectInsertionOrder : uint8
@@ -113,7 +116,7 @@ public:
 	IRISCORE_API void StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndReplicationFlags EndReplicationFlags);
 
 	/** Store destruction info for the referenced object. */
-	IRISCORE_API FNetRefHandle StoreDestructionInfo(FNetRefHandle Handle, const FEndReplicationParameters& Parameters);
+	IRISCORE_API FNetRefHandle StoreDestructionInfo(FNetRefHandle Handle, const FDestructionParameters& Parameters);
 
 	/** Returns true if the handle is replicated. */
 	IRISCORE_API bool IsReplicatedHandle(FNetRefHandle Handle) const;
@@ -165,8 +168,8 @@ protected:
 	/** Read data required to instantiate NetObject from bitstream. */
 	IRISCORE_API virtual FReplicationBridgeCreateNetRefHandleResult CreateNetRefHandleFromRemote(FNetRefHandle RootObjectOfSubObject, FNetRefHandle WantedNetHandle, FReplicationBridgeSerializationContext& Context);
 
-	/** Invoked right before we apply the state for a new received subobject but after we have applied state for owning/root object in order to behave like old replication system */
-	IRISCORE_API virtual void SubObjectCreatedFromReplication(FNetRefHandle SubObjectRefHandle);
+	/** Invoked right before we apply the state for a new received subobject but after we have applied state on the root object. */
+ 	IRISCORE_API virtual void SubObjectCreatedFromReplication(UE::Net::Private::FInternalNetRefIndex RootObjectIndex,FNetRefHandle SubObjectCreated);
 
 	/** Invoked after we have applied the initial state for an object.*/
 	virtual void PostApplyInitialState(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex) {}
@@ -177,7 +180,7 @@ protected:
 	 * @param DestroyReason Reason for destroying the instance. 
 	 * @param DestroyFlags Special flags such as whether the instance may be destroyed when reason is TearOff, which may revert to destroying, or Destroy.
 	 */
-	IRISCORE_API virtual void DetachInstanceFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags);
+	IRISCORE_API virtual void DetachInstanceFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags,  UE::Net::FNetObjectFactoryId NetFactoryId);
 
 	/** Called when we detach instance protocol from the local instance */
 	IRISCORE_API virtual void DetachInstance(FNetRefHandle Handle);
@@ -216,6 +219,9 @@ protected:
 	inline UReplicationSystem* GetReplicationSystem() const { return ReplicationSystem; }
 	inline UE::Net::Private::FReplicationStateDescriptorRegistry* GetReplicationStateDescriptorRegistry() const { return ReplicationStateDescriptorRegistry; }
 	inline UE::Net::Private::FObjectReferenceCache* GetObjectReferenceCache() const { return ObjectReferenceCache; }
+
+	/** Return the NetFactoryId assigned to a replicated object. */
+	IRISCORE_API UE::Net::FNetObjectFactoryId GetNetObjectFactoryId(FNetRefHandle RefHandle) const;
 
 	/** Creates a group for a level for object filtering purposes. */
 	IRISCORE_API UE::Net::FNetObjectGroupHandle CreateLevelGroup(const UObject* Level, FName PackageName);
@@ -259,12 +265,12 @@ private:
 	bool CallCacheNetRefHandleCreationInfo(FNetRefHandle Handle);
 	bool CallWriteNetRefHandleCreationInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle);
 	bool CallWriteNetRefHandleDestructionInfo(FReplicationBridgeSerializationContext& Context, FNetRefHandle Handle);
-	void CallSubObjectCreatedFromReplication(FNetRefHandle SubObjectHandle);
+	void CallSubObjectCreatedFromReplication(UE::Net::Private::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated);
 	void CallPostApplyInitialState(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex);
 	void CallPruneStaleObjects();
 	void CallGetInitialDependencies(FNetRefHandle Handle, FNetDependencyInfoArray& OutDependencies) const;
 	void CallDetachInstance(FNetRefHandle Handle);
-	void CallDetachInstanceFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags);
+	void CallDetachInstanceFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags, UE::Net::FNetObjectFactoryId NetFactoryId);
 
 private:
 
@@ -327,6 +333,7 @@ private:
 	{
 		UE::Net::FNetObjectReference StaticRef;
 		UE::Net::FNetObjectGroupHandle LevelGroupHandle;
+		UE::Net::FNetObjectFactoryId NetFactoryId = UE::Net::InvalidNetObjectFactoryId;
 		UE::Net::Private::FInternalNetRefIndex InternalReplicationIndex;
 	};
 

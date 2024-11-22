@@ -3985,7 +3985,13 @@ void UNetDriver::NotifyActorDestroyed(AActor* ThisActor, bool IsSeamlessTravel)
 					const UE::Net::FNetObjectReference Reference = Bridge->GetOrCreateObjectReference(ThisActor);
 					if (Reference.GetRefHandle().IsValid() && Reference.GetRefHandle().IsStatic())
 					{
-						const UReplicationBridge::FEndReplicationParameters Params = { .Location = ThisActor->GetActorLocation(), .Level = ThisActor->GetLevel(), .bUseDistanceBasedPrioritization = true };
+						const UReplicationBridge::FDestructionParameters Params
+						{ 
+							.Location = ThisActor->GetActorLocation(), 
+							.Level = ThisActor->GetLevel(), 
+							.bUseDistanceBasedPrioritization = true,
+							.NetFactoryId = Bridge->GetActorFactoryId()
+						};
 						Bridge->AddStaticDestructionInfo(ThisActor->GetName(), ThisActor->GetOuter(), Params);
 					}
 				}
@@ -6630,12 +6636,15 @@ void UNetDriver::CreateReplicatedStaticActorDestructionInfo(ULevel* Level, const
 	if (ReplicationSystem)
 	{
 		if (UEngineReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridgeAs<UEngineReplicationBridge>())
-		{			
+		{
 			// Add explicit destruction info for this object
-			UReplicationBridge::FEndReplicationParameters Params;
-			Params.Level = Level;
-			Params.Location = Info.DestroyedPosition;
-			Params.bUseDistanceBasedPrioritization = true;
+			const UReplicationBridge::FDestructionParameters Params
+			{
+				.Location = Info.DestroyedPosition,
+				.Level = Level,				
+				.bUseDistanceBasedPrioritization = true,
+				.NetFactoryId = Bridge->GetActorFactoryId()
+			};
 
 			Bridge->AddStaticDestructionInfo(Info.PathName.ToString(), Info.ObjOuter.Get(), Params);
 		}

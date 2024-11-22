@@ -259,7 +259,7 @@ UE::Net::FNetObjectReference UObjectReplicationBridge::GetOrCreateObjectReferenc
 	return GetObjectReferenceCache()->GetOrCreateObjectReference(Path, Outer);
 }
 
-void UObjectReplicationBridge::AddStaticDestructionInfo(const FString& ObjectPath, const UObject* Outer, const FEndReplicationParameters& Parameters)
+void UObjectReplicationBridge::AddStaticDestructionInfo(const FString& ObjectPath, const UObject* Outer, const FDestructionParameters& Parameters)
 {
 	UE::Net::FNetObjectReference ObjectRef = GetOrCreateObjectReference(ObjectPath, Outer);
 	if (ObjectRef.IsValid())
@@ -753,36 +753,42 @@ void UObjectReplicationBridge::StopReplicatingNetObject(UObject* Instance, EEndR
 	}
 }
 
-void UObjectReplicationBridge::DetachInstanceFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags)
+void UObjectReplicationBridge::DetachInstanceFromRemote(FNetRefHandle Handle, EReplicationBridgeDestroyInstanceReason DestroyReason, EReplicationBridgeDestroyInstanceFlags DestroyFlags, UE::Net::FNetObjectFactoryId NetFactoryId)
 {
-	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("DetachInstanceFromRemote %s DestroyReason: %s DestroyFlags: %u"), *PrintObjectFromNetRefHandle(Handle), ToCStr(LexToString(DestroyReason)), unsigned(DestroyFlags));
-
+	using namespace UE::Net;
 	using namespace UE::Net::Private;
 
-	FDestroyInstanceParams DestroyInstanceParams;
-	
-	DestroyInstanceParams.Instance = GetObjectFromReferenceHandle(Handle);
-	DestroyInstanceParams.DestroyReason = DestroyReason;
-	DestroyInstanceParams.DestroyFlags = DestroyFlags;
+	UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("DetachInstanceFromRemote %s DestroyReason: %s DestroyFlags: %u"), *PrintObjectFromNetRefHandle(Handle), ToCStr(LexToString(DestroyReason)), unsigned(DestroyFlags));
 
+	// Tell factory about the imminent destruction
 	if (DestroyReason != EReplicationBridgeDestroyInstanceReason::DoNotDestroy)
 	{
-		const FInternalNetRefIndex ObjectNetIndex = NetRefHandleManager->GetInternalIndex(Handle);
-		const FNetRefHandleManager::FReplicatedObjectData& RepObjectData = NetRefHandleManager->GetReplicatedObjectData(ObjectNetIndex);
-		DestroyInstanceParams.RootObject = RepObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex ? NetRefHandleManager->GetReplicatedObjectInstance(RepObjectData.SubObjectRootIndex) : nullptr;
+		UNetObjectFactory::FDestroyedContext DestroyInstanceParams
+		{
+			.DestroyedInstance = GetObjectFromReferenceHandle(Handle),
+			.DestroyReason = DestroyReason,
+			.DestroyFlags = DestroyFlags,
+        };
+
+		// Tell the factory to handle the object if the instance exists
+        if (ensureMsgf(NetFactoryId != InvalidNetObjectFactoryId, TEXT("Received invalid netfactory for %s: %s"), *Handle.ToString(), *GetPathNameSafe(DestroyInstanceParams.DestroyedInstance)))
+		{
+            if (DestroyInstanceParams.DestroyedInstance)
+            {
+                const FInternalNetRefIndex DestroyedObjectIndex = NetRefHandleManager->GetInternalIndex(Handle);
+                const FNetRefHandleManager::FReplicatedObjectData& DestroyedObjectData = NetRefHandleManager->GetReplicatedObjectData(DestroyedObjectIndex);
+
+                DestroyInstanceParams.RootObject = DestroyedObjectData.SubObjectRootIndex != FNetRefHandleManager::InvalidInternalIndex ? NetRefHandleManager->GetReplicatedObjectInstance(DestroyedObjectData.SubObjectRootIndex) : nullptr;
+
+                UNetObjectFactory* Factory = GetNetFactory(NetFactoryId);
+                Factory->DestroyedFromReplication(DestroyInstanceParams);
+            }
+		}
 	}
 	
-	UnregisterInstance(Handle);
-
-	// Destroy instance if requested
-	if (DestroyInstanceParams.Instance && DestroyReason != EReplicationBridgeDestroyInstanceReason::DoNotDestroy)
-	{
-		DestroyInstanceFromRemote(DestroyInstanceParams);
-	}
+	UnregisterInstance(Handle);	
 
 	// $IRIS TODO: Cleanup any pending creation data if we have not yet instantiated the instance.
-
-	Super::DetachInstanceFromRemote(Handle, DestroyReason, DestroyFlags);
 }
 
 void UObjectReplicationBridge::DetachInstance(FNetRefHandle RefHandle)
@@ -958,9 +964,15 @@ FReplicationBridgeCreateNetRefHandleResult UObjectReplicationBridge::CreateNetRe
 	return CreateResult;
 }
 
-void UObjectReplicationBridge::SubObjectCreatedFromReplication(FNetRefHandle Handle)
+void UObjectReplicationBridge::SubObjectCreatedFromReplication(UE::Net::Private::FInternalNetRefIndex RootObjectIndex, FNetRefHandle SubObjectCreated)
 {
-	OnSubObjectCreatedFromReplication(Handle);
+	using namespace UE::Net;
+	using namespace UE::Net::Private;
+
+	const FNetObjectFactoryId FactoryId = NetRefHandleManager->GetReplicatedObjectDataNoCheck(RootObjectIndex).NetFactoryId;
+	UNetObjectFactory* Factory = GetNetFactory(FactoryId);
+
+	Factory->SubObjectCreatedFromReplication(NetRefHandleManager->GetNetRefHandleFromInternalIndex(RootObjectIndex), SubObjectCreated);
 }
 
 void UObjectReplicationBridge::PostApplyInitialState(UE::Net::Private::FInternalNetRefIndex InternalObjectIndex)

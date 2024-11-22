@@ -98,13 +98,17 @@ public:
 	 */
 	ENGINE_API void ConsumeNetMetrics(TArray<FAnalyticsEventAttribute>& OutAttrs);
 
+	/** Access to the factory id that handles actors */
+	UE::Net::FNetObjectFactoryId GetActorFactoryId() const { return ActorFactoryId; }
+
+	/** Access to the factory id that handles subobjects */
+	UE::Net::FNetObjectFactoryId GetSubObjectFactoryId() const { return SubObjectFactoryId; }
+
 protected:
 
 	// UObjectReplicationBridge
 	virtual void Initialize(UReplicationSystem* ReplicationSystem) override;
 	virtual void Deinitialize() override;
-	virtual void OnSubObjectCreatedFromReplication(FNetRefHandle SubObjectHandle) override;
-	virtual void DestroyInstanceFromRemote(const FDestroyInstanceParams& Params) override;
 	virtual void GetInitialDependencies(FNetRefHandle Handle, FNetDependencyInfoArray& OutDependencies) const override;
 	virtual bool RemapPathForPIE(uint32 ConnectionId, FString& Path, bool bReading) const override;
 	virtual bool ObjectLevelHasFinishedLoading(UObject* Object) const override;
