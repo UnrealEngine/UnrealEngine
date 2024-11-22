@@ -270,6 +270,16 @@ static FAutoConsoleVariableRef CVarShaderPipelineCacheDoNotPrecompileComputePSO(
 												ECVF_Default
 												);
 
+// Ray tracing PSOs are recorded into the cache incorrectly due to a bug.
+bool GShaderPipelineCacheDoNotPrecompileRayTracingPSO = true;
+static FAutoConsoleVariableRef CVarShaderPipelineCacheDoNotPrecompileRayTracingPSO(
+	TEXT("r.ShaderPipelineCache.DoNotPrecompileRayTracingPSO"),
+	GShaderPipelineCacheDoNotPrecompileRayTracingPSO,
+	TEXT("Disables precompilation of raytracing PSOs (from a file cache) on start."),
+	ECVF_Default
+);
+
+
 uint32 FShaderPipelineCache::BatchSize = 0;
 float FShaderPipelineCache::BatchTime = 0.0f;
 
@@ -1132,7 +1142,7 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 			// it is possible for the wrong size to be used here, which leads to a D3D run-time error when attempting to create the PSO.
 			// Ray tracing shader pre-compilation is disabled until a robust solution is found.
 			// Consider setting r.RayTracing.NonBlockingPipelineCreation=1 meanwhile to avoid most of the RTPSO creation stalls during gameplay.
-			if (IsRayTracingEnabled())
+			if (!GShaderPipelineCacheDoNotPrecompileRayTracingPSO && IsRayTracingEnabled())
 			{
 				FRayTracingShaderRHIRef RayTracingShader = FShaderCodeLibrary::CreateRayTracingShader(Platform, PSO.RayTracingDesc.ShaderHash, PSO.RayTracingDesc.Frequency);
 				if (RayTracingShader.IsValid())
@@ -1168,6 +1178,10 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 					FRayTracingPipelineState* RayTracingPipeline = PipelineStateCache::GetAndOrCreateRayTracingPipelineState(RHICmdList, Initializer);
 					bOk = RayTracingPipeline != nullptr;
 				}
+			}
+			else
+			{
+				bOk = GShaderPipelineCacheDoNotPrecompileRayTracingPSO;
 			}
 		}
 		else
