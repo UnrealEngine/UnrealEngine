@@ -5620,8 +5620,6 @@ bool FConfigCacheIni::CreateGConfigFromSaved(const TCHAR* Filename)
 		return false;
 	}
 
-	UE_LOG(LogInit, Display, TEXT("Loading binary GConfig from %lld bytes of data..."), Size);
-
 	// serialize right out of the preloaded data
 	FLargeMemoryReader MemoryReader((uint8*)PreloadedData, Size);
 	MemoryReader.SetIsPersistent(true);
@@ -5655,6 +5653,11 @@ bool FConfigCacheIni::CreateGConfigFromSaved(const TCHAR* Filename)
 		TRACE_CPUPROFILER_EVENT_SCOPE(ConfigReadyForUseBroadcast);
 		FCoreDelegates::TSConfigReadyForUse().Broadcast();
 	}
+
+	// This Log is likely the first one happening in the engine and will trigger the creation of the log file
+	// It must be done after GConfig has been allocated and ready to use to ensure IFileHandle log wont be a 
+	// FManagedStorageFileWriteHandle (which might cause dead lock on some platforms when reporting a crash)
+	UE_LOG(LogInit, Display, TEXT("Loaded binary GConfig from %lld bytes of data..."), Size);
 
 	FMemory::Free(PreloadedData);
 	return true;
