@@ -1340,7 +1340,7 @@ namespace UE::GameplayTags::GameplayTagDynamicSerialization
 				if (!NetFieldExport.bExported)
 				{
 					NetFieldExport = FNetFieldExport(TagTokenIndex, 0, GameplayTag.GetTagName());
-					UE_LOG(LogGameplayTags, Log, TEXT("Replay> Exported Tag %s as NetFieldIndex %u"), *NetFieldExport.ExportName.ToString(), TagTokenIndex);
+					UE_LOG(LogGameplayTags, Verbose, TEXT("Replay> Exported Tag %s as NetFieldIndex %u"), *NetFieldExport.ExportName.ToString(), TagTokenIndex);
 				}
 
 				// Track the export so that it gets added to the replay index
