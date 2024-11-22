@@ -266,21 +266,6 @@ namespace UnrealBuildTool
 			return Out.ToString();
 		}
 
-		/// <summary>
-		/// Architecture-specific compiler switches
-		/// </summary>
-		static string ArchitectureSpecificSwitches(UnrealArch Architecture)
-		{
-			string Result = "";
-
-			if (Architecture == UnrealArch.Arm64)
-			{
-				Result += "-fsigned-char";
-			}
-
-			return Result;
-		}
-
 		private static bool ShouldUseLibcxx()
 		{
 			// set UE_LINUX_USE_LIBCXX to either 0 or 1. If unset, defaults to 1.
@@ -517,8 +502,6 @@ namespace UnrealBuildTool
 			{
 				Arguments.Add("-funwind-tables");               // generate unwind tables as they are needed for backtrace (on x86(64) they are generated implicitly)
 			}
-
-			Arguments.Add(ArchitectureSpecificSwitches(CompileEnvironment.Architecture));
 
 			Arguments.Add("-fno-math-errno");               // do not assume that math ops have side effects
 
