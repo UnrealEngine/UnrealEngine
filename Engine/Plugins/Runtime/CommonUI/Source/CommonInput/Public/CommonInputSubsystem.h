@@ -122,6 +122,8 @@ private:
 
 	bool CheckForInputMethodThrashing(ECommonInputType NewInputType);
 
+	void RecalculateCurrentInputType();
+
 	FTSTicker::FDelegateHandle TickHandle;
 
 	UPROPERTY(BlueprintAssignable, Category = CommonInputSubsystem, meta = (AllowPrivateAccess))
@@ -136,11 +138,11 @@ private:
 	UPROPERTY(Transient)
 	double LastTimeInputMethodThrashingBegan = 0;
 
-	/**  */
+	/** The most recent input type that the user used, before considering locks and thrashing, but does consider PlatformSupportsInputType() */
 	UPROPERTY(Transient)
-	ECommonInputType LastInputType;
+	ECommonInputType RawInputType;
 
-	/**  */
+	/** The current effective input type after considering input locks and thrashing */
 	UPROPERTY(Transient)
 	ECommonInputType CurrentInputType;
 
