@@ -205,6 +205,12 @@ void FModelInterface::ParseValidators() const
 			continue;
 		}
 
+		if (TaskDefinition.bIsDisabled)
+		{
+			UE_LOG(LogSubmitToolDebug, Log, TEXT("Task %s was disabled by configuration"), *DefinitionPair.Key.ToString());
+			continue;
+		}
+
 		if(TaskDefinition.Type.Equals(SubmitToolParseConstants::TagValidator, ESearchCase::IgnoreCase))
 		{
 			Tasks.Add(MakeShared<FTagValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
@@ -340,7 +346,7 @@ bool FModelInterface::CanLaunchPreflight() const
 
 void FModelInterface::ReevaluateSubmitToolTag()
 {
-	UpdateSubmitToolTag(ValidationService->GetIsRunSuccessful());	
+	UpdateSubmitToolTag(ValidationService->GetIsRunSuccessful(!IsIntegrationRequired()));	
 }
 
 void FModelInterface::UpdateSubmitToolTag(bool InbAdd)

@@ -394,6 +394,30 @@ bool FValidatorBase::AppliesToFile(const FSourceControlStateRef InFile, bool Inb
 			}
 		}
 
+		if(bIncluded && (!Definition->RequireFileInHierarchy.IsEmpty() || !Definition->ExcludeWhenFileInHierarchy.IsEmpty()))
+		{
+			bIncluded = false;
+			FString CurrentDir = FPaths::GetPath(Filename);
+
+			while (!CurrentDir.IsEmpty() && IFileManager::Get().DirectoryExists(*CurrentDir))
+			{
+				TArray<FString> IncludeFilesFound;
+				IFileManager::Get().FindFiles(IncludeFilesFound, *(CurrentDir / Definition->RequireFileInHierarchy), true, false);
+
+				TArray<FString> ExcludeFilesFound;
+				IFileManager::Get().FindFiles(ExcludeFilesFound, *(CurrentDir / Definition->ExcludeWhenFileInHierarchy), true, false);
+
+
+				if (IncludeFilesFound.Num() > 0 || ExcludeFilesFound.Num() > 0)
+				{		
+					bIncluded = ExcludeFilesFound.Num() == 0;
+					break;
+				}
+				
+				CurrentDir = FPaths::GetPath(CurrentDir);
+			}
+		}
+
 		if(InbAllowIncremental && bIncluded)
 		{
 			FFileManagerGeneric FileManager;

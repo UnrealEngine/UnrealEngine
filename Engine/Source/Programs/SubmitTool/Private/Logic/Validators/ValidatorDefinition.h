@@ -35,7 +35,13 @@ struct FValidatorDefinition
 	///
 	UPROPERTY()
 	FString Type;
-	
+
+	///
+	///	If true, this validator will be disabled and not loaded, useful for config overriding a parent validator
+	/// 
+	UPROPERTY()
+	bool bIsDisabled = false;
+
 	/// 
 	/// Whether the validator is required to allow submission or not, a failing required validation will always block submission
 	/// 
@@ -86,7 +92,21 @@ struct FValidatorDefinition
 	/// 
 	UPROPERTY()
 	FString IncludeFilesInDirectory;
+	
+	///
+	/// Wildcard pattern: only apply this validator if a file matching this pattern is somewhere in the path parent structure
+	/// i.e: *.uproject -> validator will only run if there is a uproject in their parent folder structure
+	/// 
+	UPROPERTY()
+	FString RequireFileInHierarchy;
 
+	///
+	/// Wildcard pattern: Opposite of RequireFileInHierarchy this validator will never run if a file matching this pattern is somewhere in the path parent structure
+	/// i.e: *.uproject -> validator will never run if there is a uproject in their parent folder structure
+	/// 
+	UPROPERTY()
+	FString ExcludeWhenFileInHierarchy;
+	
 	///
 	///	This text will be added to the description if this validation passes
 	/// 
