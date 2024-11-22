@@ -108,7 +108,7 @@ private:
 			{
 //				if (TargetPlatform->HasValidBuild(SelectedProfile->GetProjectPath(), SelectedProfile->GetBuildConfiguration()))
 				{
-					return FAppStyle::GetColor("Foreground");
+					return FAppStyle::GetColor("Colors.Foreground");
 				}
 			}
 		}
