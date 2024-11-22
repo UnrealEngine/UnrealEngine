@@ -42,10 +42,6 @@ public:
 	/** Destructor */
 	ENGINE_API virtual ~UStreamableRenderAsset();
 
-#if WITH_EDITOR
-	ENGINE_API virtual void PreSave(FObjectPreSaveContext SaveContext);
-#endif
-
 	/** Get an integer representation of the LOD group */
 	virtual int32 GetLODGroupForStreaming() const
 	{

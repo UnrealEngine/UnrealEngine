@@ -9,6 +9,7 @@
 #include "PlatformInfo.h"
 #include "DeviceProfiles/DeviceProfile.h"
 #include "DeviceProfiles/DeviceProfileManager.h"
+#include "UObject/ObjectSaveContext.h"
 #endif
 
 
@@ -173,6 +174,20 @@ namespace QualityLevelProperty
 			CachedMappingQualitLevelInfo = &CachedPerPlatformToQualityLevels.Add(InPlatformName, QualityLevels);
 			return *CachedMappingQualitLevelInfo;
 		}
+	}
+
+	template<typename StructType, typename ValueType>
+	void SaveQualityLevel(const StructType& Property, FSavedData<ValueType>& OutSavedData)
+	{
+		OutSavedData.Default = Property.Default;
+		OutSavedData.PerQuality = Property.PerQuality;
+	}
+
+	template<typename StructType, typename ValueType>
+	void RestoreQualityLevel(const FSavedData<ValueType>& SavedProperty, StructType& OutProperty)
+	{
+		OutProperty.Default = SavedProperty.Default;
+		OutProperty.PerQuality = SavedProperty.PerQuality;
 	}
 #endif
 }
@@ -428,8 +443,24 @@ ENGINE_API FArchive& operator<<(FArchive& Ar, FPerQualityLevelProperty<StructTyp
 	if (Ar.IsCooking())
 	{
 		bCooked = true;
-		const FDataDrivenPlatformInfo& PlatformInfo = Ar.CookingTarget()->GetPlatformInfo();
-		This->StripQualityLevelForCooking(*(PlatformInfo.IniPlatformName.ToString()));
+
+		FObjectSavePackageSerializeContext& ObjectSavePackageSerializeContext = Ar.GetSavePackageData()->SavePackageContext;
+		EObjectSaveContextPhase CurrentSavePhase = ObjectSavePackageSerializeContext.GetPhase();
+		if (CurrentSavePhase == EObjectSaveContextPhase::Harvest)
+		{
+			// Save data so they can be restored in the PostSave phase.
+			QualityLevelProperty::SaveQualityLevel(*This, This->SavedValue);
+
+			const FDataDrivenPlatformInfo& PlatformInfo = Ar.CookingTarget()->GetPlatformInfo();
+			This->StripQualityLevelForCooking(*(PlatformInfo.IniPlatformName.ToString()));
+
+			// Request post save serialization on this object so its state can be restored.
+			ObjectSavePackageSerializeContext.RequestPostSaveSerialization();
+		}
+		else if (CurrentSavePhase == EObjectSaveContextPhase::PostSave)
+		{
+			QualityLevelProperty::RestoreQualityLevel(This->SavedValue, *This);
+		}
 	}
 #endif
 	{

@@ -64,6 +64,13 @@ namespace QualityLevelProperty
 		return ConvertQualityLevelData(Data);
 	}
 
+	template <typename ValueType>
+	struct FSavedData
+	{
+		ValueType Default = 0;
+		TMap<int32, ValueType> PerQuality;
+	};
+
 #if WITH_EDITOR
 	ENGINE_API TArray<FName> GetEnginePlatformsForPlatformOrGroupName(const FString& InPlatformName);
 	ENGINE_API FSupportedQualityLevelArray PerPlatformOverrideMapping(FString& InPlatformName, UObject* RequestingAsset = nullptr);
@@ -196,6 +203,19 @@ struct FPerQualityLevelProperty
 	FString ScalabilitySection;
 #endif
 	FString CVarName;
+
+private:
+
+#if WITH_EDITOR
+	
+	/* Make this operator friend so it can access private member SavedValue. */
+	template<typename __StructType, typename __ValueType, EName __BasePropertyName>
+	friend ENGINE_API FArchive& operator<<(FArchive& Ar, FPerQualityLevelProperty<__StructType, __ValueType, __BasePropertyName>& Property);
+
+	/* Store values here during harvesting so they can be restored during PostSave. */
+	QualityLevelProperty::FSavedData<ValueType> SavedValue;
+#endif
+
 };
 
 template< typename _StructType, typename _ValueType, EName _BasePropertyName>
