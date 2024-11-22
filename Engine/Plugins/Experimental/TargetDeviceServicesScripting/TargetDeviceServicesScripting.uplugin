@@ -9,9 +9,9 @@
 	"CreatedByURL": "https://epicgames.com",
 	"EnabledByDefault": false,
 	"CanContainContent": false,
-	"IsBetaVersion": true,
-	"Installed": false,
+	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
+	"Installed": false,
 	"Modules": [
 		{
 			"Name": "TargetDeviceServicesScripting",

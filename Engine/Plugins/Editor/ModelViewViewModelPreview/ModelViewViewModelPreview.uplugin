@@ -1,4 +1,4 @@
-﻿{
+{
 	"FileVersion": 3,
 	"FriendlyName": "UMG Viewmodel for UMG Preview",
 	"Version": 1,
@@ -10,7 +10,7 @@
 	"EnabledByDefault": false,
 	"CanContainContent": false,
 	"IsBetaVersion": true,
-	"IsExperimentalVersion": true,
+	"IsExperimentalVersion": false,
 	"Installed": false,
 	"Modules": [
 		{

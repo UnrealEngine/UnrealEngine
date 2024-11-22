@@ -13,8 +13,8 @@
 	"EnabledByDefault": true,
 	"CanContainContent": false,
 	"IsBetaVersion": true,
+	"IsExperimentalVersion": false,
 	"Installed": false,
-	"IsExperimentalVersion": true,
 	"Modules": [
 		{
 			"Name": "InterchangeTests",
