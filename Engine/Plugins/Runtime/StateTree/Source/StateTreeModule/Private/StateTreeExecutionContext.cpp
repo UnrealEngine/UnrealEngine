@@ -3471,10 +3471,16 @@ bool FStateTreeExecutionContext::TriggerTransitions()
 			const FStateTreeDataView TaskInstanceView = GetDataView(CurrentParentFrame, CurrentFrame, Task.InstanceDataHandle);
 			FNodeInstanceDataScope DataScope(*this, Task.InstanceDataHandle, TaskInstanceView);
 
+			// Copy bound properties.
+			if (Task.BindingsBatch.IsValid())
+			{
+				CopyBatchOnActiveInstances(CurrentParentFrame, CurrentFrame, TaskInstanceView, Task.BindingsBatch);
+			}
+
 			STATETREE_LOG(VeryVerbose, TEXT("%*sTriggerTransitions: '%s'"), UE::StateTree::Debug::IndentSize, TEXT(""), *Task.Name.ToString());
 			UE_STATETREE_DEBUG_TASK_EVENT(this, Handler.TaskIndex.Get(), TaskInstanceView, EStateTreeTraceEventType::OnEvaluating, EStateTreeRunStatus::Running);
 			check(TaskInstanceView.IsValid());
-			// TODO: bug the batch data might not be copied if !State.ShouldTickTasks() && State.bHasTransitionTasks and the same for bellow, need to copy at least once
+
 			Task.TriggerTransitions(*this);
 		}
 		else if (Handler.StateHandle.IsValid())

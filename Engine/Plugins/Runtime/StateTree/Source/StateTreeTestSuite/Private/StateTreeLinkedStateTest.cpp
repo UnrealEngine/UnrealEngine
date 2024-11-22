@@ -271,100 +271,127 @@ struct FStateTreeTest_MultipleSameLinkedAsset : FStateTreeTestBase
 			AITEST_TRUE("StateTree should get compiled", bResult);
 		}
 
-		const FString EnterStateStr(TEXT("EnterState"));
-		const FString ExitStateStr(TEXT("ExitState"));
-
 		{
-			EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
 			FStateTreeInstanceData InstanceData;
 			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
-			const bool bInitSucceeded = Exec.IsValid();
-			AITEST_TRUE("StateTree should init", bInitSucceeded);
-
-			Status = Exec.Start();
-			AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
-			AITEST_TRUE("Start should enter Global tasks", Exec.Expect("Tree1GlobalTaskA", TEXT("EnterState99"))
-				.Then("Tree1StateRootTaskA", TEXT("EnterState88"))
-				.Then("Tree1StateATaskA", TEXT("EnterState1")));
-			Exec.LogClear();
-
-			Status = Exec.Tick(1.5f); // over tick, should trigger
-			AITEST_EQUAL("1st Tick should complete with Running", Status, EStateTreeRunStatus::Running);
-			AITEST_TRUE("1st should tick tasks", Exec.Expect("Tree1GlobalTaskA", TEXT("Tick99"))
-				.Then("Tree1StateRootTaskA", TEXT("Tick88"))
-				.Then("Tree1StateATaskA", TEXT("Tick1")));
-			Exec.LogClear();
-
-			Status = Exec.Tick(1.0f);
-			AITEST_EQUAL("2nd Tick should complete with Running", Status, EStateTreeRunStatus::Running);
-			AITEST_TRUE("2nd Tick should tick tasks", Exec.Expect("Tree1GlobalTaskA", TEXT("Tick99"))
-				.Then("Tree1StateRootTaskA", TEXT("Tick88"))
-				.Then("Tree1StateATaskA", TEXT("Tick1"))
-				.Then("Tree1StateATaskA", TEXT("ExitState1"))
-				.Then("Tree1StateBTaskA", TEXT("EnterState2")));
-			Exec.LogClear();
-
-			Status = Exec.Tick(1.0f);
-			AITEST_EQUAL("3rd Tick should complete with Running", Status, EStateTreeRunStatus::Running);
-			AITEST_TRUE("3rd should tick tasks", Exec.Expect("Tree1GlobalTaskA", TEXT("Tick99"))
-				.Then("Tree1StateRootTaskA", TEXT("Tick88"))
-				.Then("Tree1StateBTaskA", TEXT("Tick2")));
-			Exec.LogClear();
-
-			Status = Exec.Tick(1.0f);
-			AITEST_EQUAL("4th Tick should complete with Running", Status, EStateTreeRunStatus::Running);
-			AITEST_TRUE("4th Tick should tick tasks", Exec.Expect("Tree1GlobalTaskA", TEXT("Tick99"))
-				.Then("Tree1StateRootTaskA", TEXT("Tick88"))
-				.Then("Tree1StateBTaskA", TEXT("Tick2")));
-			//bug: binding are not executed
-			//AITEST_TRUE("4th Tick should enter the Global", Exec.Expect("Tree2GlobalTaskA", TEXT("EnterState111")));
-			AITEST_TRUE("4th Tick should exit the State", Exec.Expect("Tree1StateBTaskA", TEXT("ExitState2")));
-			AITEST_TRUE("4th Tick should enter the Root", Exec.Expect("Tree2StateRootTaskA", TEXT("EnterState111")));
-			AITEST_TRUE("4th Tick should enter the LinkedTree", Exec.Expect("Tree2StateATaskA", TEXT("EnterState111")));
-			Exec.LogClear();
-
-			Status = Exec.Tick(0.001f);
-			AITEST_EQUAL("5th Tick should complete with Running", Status, EStateTreeRunStatus::Running);
-			AITEST_TRUE("5h Tick should tick the tasks", Exec.Expect("Tree1GlobalTaskA", TEXT("Tick99")));
-			//bug: the task should be tick in the correct order
 			{
-				//.Then("Tree1StateRootTaskA", TEXT("Tick88"))
-				//.Then("Tree2GlobalTaskA", TEXT("Tick111"))
-				//.Then("Tree2StateRootTaskA", TEXT("Tick111"))
-				//.Then("Tree2StateATaskA", TEXT("Tick111")));
-				AITEST_TRUE("5th Tick should exit the State", Exec.Expect("Tree1StateRootTaskA", TEXT("Tick88")));
-				AITEST_TRUE("5th Tick should enter the Root", Exec.Expect("Tree2GlobalTaskA", TEXT("Tick111")));
-				AITEST_TRUE("5th Tick should enter the State", Exec.Expect("Tree2StateRootTaskA", TEXT("Tick111")));
-				AITEST_TRUE("5th Tick should enter the LinkedTree", Exec.Expect("Tree2StateATaskA", TEXT("Tick111")));
+				const bool bInitSucceeded = Exec.IsValid();
+				AITEST_TRUE("StateTree should init", bInitSucceeded);
 			}
-			Exec.LogClear();
-
-			Status = Exec.Tick(1.0f);
-			AITEST_EQUAL("6th Tick should complete with Running", Status, EStateTreeRunStatus::Running);
-			AITEST_TRUE("6th Tick should tick the tasks", Exec.Expect("Tree1GlobalTaskA", TEXT("Tick99")));
-			//bug: the task should be tick in the correct order
 			{
-				//.Then("Tree1StateRootTaskA", TEXT("Tick88"))
-				//.Then("Tree2GlobalTaskA", TEXT("Tick111"))
-				//.Then("Tree2StateRootTaskA", TEXT("Tick111"))
-				//.Then("Tree2StateATaskA", TEXT("Tick111")));
-				AITEST_TRUE("6th Tick should exit the State", Exec.Expect("Tree1StateRootTaskA", TEXT("Tick88")));
-				AITEST_TRUE("6th Tick should enter the Root", Exec.Expect("Tree2GlobalTaskA", TEXT("Tick111")));
-				AITEST_TRUE("6th Tick should enter the Root", Exec.Expect("Tree2StateRootTaskA", TEXT("Tick111")));
-				AITEST_TRUE("6th Tick should enter the LinkedTree", Exec.Expect("Tree2StateATaskA", TEXT("Tick111")));
+				EStateTreeRunStatus Status = Exec.Start();
+				AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1GlobalTaskA", TEXT("EnterState99"));
+				AITEST_TRUE("Start should enter Tree1GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateRootTaskA", TEXT("EnterState88"));
+				AITEST_TRUE("Start should enter Tree1StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateATaskA", TEXT("EnterState1"));
+				AITEST_TRUE("Start should enter Tree1StateATaskA", LogOrder);
+				Exec.LogClear();
 			}
-			//bug: the global task are not exited
-			//AITEST_TRUE("6th Tick should exit the global tasks", Exec.Expect("Tree2GlobalTaskA", TEXT("ExitState111")));
-			AITEST_TRUE("6th Tick should exit the state", Exec.Expect("Tree2StateRootTaskA", TEXT("ExitState111")));
-			AITEST_TRUE("6th Tick should exit the StateLinkedTree", Exec.Expect("Tree2StateATaskA", TEXT("ExitState111")));
-			//AITEST_TRUE("6th Tick should enter the global tasks", Exec.Expect("Tree2GlobalTaskA", TEXT("EnterState222")));
-			AITEST_TRUE("6th Tick should enter the state", Exec.Expect("Tree2StateRootTaskA", TEXT("EnterState222")));
-			AITEST_TRUE("6th Tick should enter the StateLinkedTree", Exec.Expect("Tree2StateATaskA", TEXT("EnterState222")));
-			Exec.LogClear();
-
-			Status = Exec.Tick(1.0f);
-			Exec.LogClear();
-
+			{
+				EStateTreeRunStatus Status = Exec.Tick(1.5f); // over tick, should trigger
+				AITEST_EQUAL("1st Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1GlobalTaskA", TEXT("Tick99"));
+				AITEST_TRUE("1st should tick tasks Tree1GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateRootTaskA", TEXT("Tick88"));
+				AITEST_TRUE("1st should tick tasks Tree1StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateATaskA", TEXT("Tick1"));
+				AITEST_TRUE("1st should tick tasks Tree1StateATaskA", LogOrder);
+				Exec.LogClear();
+			}
+			{
+				EStateTreeRunStatus Status = Exec.Tick(1.0f);
+				AITEST_EQUAL("2nd Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1GlobalTaskA", TEXT("Tick99"));
+				AITEST_TRUE("2nd Tick should tick Tree1GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateRootTaskA", TEXT("Tick88"));
+				AITEST_TRUE("2nd Tick should tick Tree1StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateATaskA", TEXT("Tick1"));
+				AITEST_TRUE("2nd Tick should tick Tree1StateATaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateATaskA", TEXT("ExitState1"));
+				AITEST_TRUE("2nd Tick should exit Tree1StateATaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateBTaskA", TEXT("EnterState2"));
+				AITEST_TRUE("2nd Tick should enter Tree1StateBTaskA", LogOrder);
+				Exec.LogClear();
+			}
+			{
+				EStateTreeRunStatus Status = Exec.Tick(1.0f);
+				AITEST_EQUAL("3rd Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1GlobalTaskA", TEXT("Tick99"));
+				AITEST_TRUE("3rd should tick Tree1GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateRootTaskA", TEXT("Tick88"));
+				AITEST_TRUE("3rd should tick Tree1StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateBTaskA", TEXT("Tick2"));
+				AITEST_TRUE("3rd should tick Tree1StateBTaskA", LogOrder);
+				Exec.LogClear();
+			}
+			{
+				EStateTreeRunStatus Status = Exec.Tick(1.0f);
+				AITEST_EQUAL("4th Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1GlobalTaskA", TEXT("Tick99"));
+				AITEST_TRUE("4th Tick should tick Tree1GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateRootTaskA", TEXT("Tick88"));
+				AITEST_TRUE("4th Tick should tick Tree1StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateBTaskA", TEXT("Tick2"));
+				AITEST_TRUE("4th Tick should tick Tree1StateBTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateBTaskA", TEXT("ExitState2"));
+				AITEST_TRUE("4th Tick should exit Tree1StateBTaskA", LogOrder);
+				//@todo: bug: order is wrong
+				//LogOrder = LogOrder.Then("Tree2GlobalTaskA", TEXT("EnterState111"))
+				//AITEST_TRUE("4th Tick should enter Tree2GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2StateRootTaskA", TEXT("EnterState111"));
+				AITEST_TRUE("4th Tick should enter Tree2StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2StateATaskA", TEXT("EnterState111"));
+				AITEST_TRUE("4th Tick should enter Tree2StateATaskA", LogOrder);
+				//@todo: bug: Binding are not executed
+				//AITEST_TRUE("4th Tick should tick tasks", Exec.Expect("Tree2GlobalTaskA", TEXT("EnterState111")));
+				Exec.LogClear();
+			}
+			{
+				EStateTreeRunStatus Status = Exec.Tick(0.001f);
+				AITEST_EQUAL("5th Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1GlobalTaskA", TEXT("Tick99"));
+				AITEST_TRUE("5h Tick should tick Tree1GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2GlobalTaskA", TEXT("Tick111"));
+				AITEST_TRUE("5h Tick should tick Tree2GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateRootTaskA", TEXT("Tick88"));
+				AITEST_TRUE("5h Tick should tick Tree1StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2StateRootTaskA", TEXT("Tick111"));
+				AITEST_TRUE("5h Tick should tick Tree2StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2StateATaskA", TEXT("Tick111"));
+				AITEST_TRUE("5h Tick should tick Tree2StateATaskA", LogOrder);
+				Exec.LogClear();
+			}
+			{
+				EStateTreeRunStatus Status = Exec.Tick(1.0f);
+				AITEST_EQUAL("6th Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1GlobalTaskA", TEXT("Tick99"));
+				AITEST_TRUE("6th Tick should tick Tree1GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2GlobalTaskA", TEXT("Tick111"));
+				AITEST_TRUE("6th Tick should tick Tree2GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateRootTaskA", TEXT("Tick88"));
+				AITEST_TRUE("6th Tick should tick Tree1StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2StateRootTaskA", TEXT("Tick111"));
+				AITEST_TRUE("6th Tick should tick Tree2StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2StateATaskA", TEXT("Tick111"));
+				AITEST_TRUE("6th Tick should tick Tree2StateATaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2StateATaskA", TEXT("ExitState111"));
+				AITEST_TRUE("6th Tick should exit Tree2StateATaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2StateRootTaskA", TEXT("ExitState111"));
+				AITEST_TRUE("6th Tick should exit Tree2StateRootTaskA", LogOrder);
+				//@todo: bug: The exit state is not called on the global, it's a new frame.
+				//LogOrder = LogOrder.Then("Tree2GlobalTaskA", TEXT("ExitState111"));
+				//AITEST_TRUE("6th Tick should exit Tree2GlobalTaskA", LogOrder);
+				//@todo: bug: The enter state is not called on the global, it's a new frame.
+				//LogOrder = LogOrder.Then("Tree2GlobalTaskA", TEXT("EnterState222"));
+				//AITEST_TRUE("6th Tick should enter Tree2GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2StateRootTaskA", TEXT("EnterState222"));
+				AITEST_TRUE("6th Tick should enter Tree2StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2StateATaskA", TEXT("EnterState222"));
+				AITEST_TRUE("6th Tick should enter Tree2StateATaskA", LogOrder);
+				Exec.LogClear();
+			}
 			Exec.Stop();
 		}
 
@@ -472,77 +499,106 @@ struct FStateTreeTest_EmptyStateWithTickTransitionLinkedAsset : FStateTreeTestBa
 			AITEST_TRUE("StateTree should get compiled", bResult);
 		}
 
-		const FString EnterStateStr(TEXT("EnterState"));
-		const FString ExitStateStr(TEXT("ExitState"));
-
 		{
-			EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
 			FStateTreeInstanceData InstanceData;
 			FTestStateTreeExecutionContext Exec(StateTree1, StateTree1, InstanceData);
-			const bool bInitSucceeded = Exec.IsValid();
-			AITEST_TRUE("StateTree should init", bInitSucceeded);
-
-			Status = Exec.Start();
-			AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
-			AITEST_TRUE("Start tick in the correct order", Exec.Expect("Tree1GlobalTaskA", TEXT("EnterState11"))
-				.Then("Tree1StateRootTaskA", TEXT("EnterState12"))
-				.Then("Tree1StateATaskA", TEXT("EnterState13")));
-			AITEST_TRUE("Start should be in the correct states", Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1StateA"));
-			Exec.LogClear();
-
-			Status = Exec.Tick(1.5f); // over tick, should trigger
-			AITEST_EQUAL("1st Tick should complete with Running", Status, EStateTreeRunStatus::Running);
-			AITEST_TRUE("1st Tick should tick the Global task", Exec.Expect("Tree1GlobalTaskA", TEXT("Tick11"))
-				.Then("Tree1StateRootTaskA", TEXT("Tick12"))
-				.Then("Tree1StateATaskA", TEXT("Tick13")));
-			AITEST_TRUE("Start should be in the correct states", Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1StateA"));
-			Exec.LogClear();
-
-			Status = Exec.Tick(1.0f);
-			AITEST_EQUAL("2nd Tick should complete with Running", Status, EStateTreeRunStatus::Running);
-			AITEST_TRUE("2nd Tick should tick the Global task", Exec.Expect("Tree1GlobalTaskA", TEXT("Tick11")));
-			AITEST_TRUE("2nd Tick should tick the Root task", Exec.Expect("Tree1StateRootTaskA", TEXT("Tick12")));
-			AITEST_TRUE("2nd Tick should tick the TaskA", Exec.Expect("Tree1StateATaskA", TEXT("Tick13")));
-
-			AITEST_TRUE("2nd Tick should enter the Global task", Exec.Expect("Tree2GlobalTaskA", TEXT("EnterState21")));
-			AITEST_TRUE("2nd Tick should exit the TaskA", Exec.Expect("Tree1StateATaskA", TEXT("ExitState13")));
-			AITEST_TRUE("2nd Tick should enter the Root task", Exec.Expect("Tree2StateRootTaskA", TEXT("EnterState22")));
-			AITEST_FALSE("2nd Tick should NOT enter the FailTask", Exec.Expect("Tree2StateFailTaskA"));
-
-			AITEST_TRUE("2nd Tick should be in the correct states", Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1StateLinkedTree", "Tree2StateRoot", "Tree2StateB"));
-			Exec.LogClear();
-
-			Status = Exec.Tick(1.0f);
-			AITEST_EQUAL("3rd Tick should complete with Running", Status, EStateTreeRunStatus::Running);
-			AITEST_TRUE("3rd Tick should tick Global tasks", Exec.Expect("Tree1GlobalTaskA", TEXT("Tick11")));
-			AITEST_TRUE("3rd Tick should tick the Root task", Exec.Expect("Tree1StateRootTaskA", TEXT("Tick12")));
-			AITEST_TRUE("3rd Tick should tick Global tasks", Exec.Expect("Tree2GlobalTaskA", TEXT("Tick21")));
-			AITEST_TRUE("3rd Tick should tick the Root task", Exec.Expect("Tree2StateRootTaskA", TEXT("Tick22")));
-
-			AITEST_TRUE("3rd Tick should be in the correct states", Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1StateLinkedTree", "Tree2StateRoot", "Tree2StateB"));
-			Exec.LogClear();
-
-			Status = Exec.Tick(1.0f);
-			AITEST_EQUAL("4th Tick should complete with Running", Status, EStateTreeRunStatus::Running);
-			AITEST_TRUE("4th Tick should tick Global tasks", Exec.Expect("Tree1GlobalTaskA", TEXT("Tick11")));
-			AITEST_TRUE("4th Tick should tick the Root task", Exec.Expect("Tree1StateRootTaskA", TEXT("Tick12")));
-			AITEST_TRUE("4th Tick should tick Global tasks", Exec.Expect("Tree2GlobalTaskA", TEXT("Tick21")));
-			AITEST_TRUE("4th Tick should tick the Root task", Exec.Expect("Tree2StateRootTaskA", TEXT("Tick22")));
-			AITEST_TRUE("4th Tick should tick Global tasks", Exec.Expect("Tree2StateRootTaskA", TEXT("ExitState22")));
-			AITEST_TRUE("4th Tick should tick Global tasks", Exec.Expect("Tree2GlobalTaskA", TEXT("ExitState21")));
-			AITEST_TRUE("4th Tick should tick the Root task", Exec.Expect("Tree1StateBTaskA", TEXT("EnterState14")));
-
-			AITEST_TRUE("4th Tick should be in the correct states", Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1StateB"));
-			Exec.LogClear();
-
-			Status = Exec.Tick(0.001f);
-			AITEST_EQUAL("5th Tick should complete with Running", Status, EStateTreeRunStatus::Running);
-			AITEST_TRUE("Start tick in the correct order", Exec.Expect("Tree1GlobalTaskA", TEXT("Tick11"))
-				.Then("Tree1StateRootTaskA", TEXT("Tick12"))
-				.Then("Tree1StateBTaskA", TEXT("Tick14")));
-			AITEST_TRUE("5th Tick should be in the correct states", Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1StateB"));
-			Exec.LogClear();
-
+			{
+				const bool bInitSucceeded = Exec.IsValid();
+				AITEST_TRUE("StateTree should init", bInitSucceeded);
+			}
+			{
+				EStateTreeRunStatus Status = Exec.Start();
+				AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1GlobalTaskA", TEXT("EnterState11"));
+				AITEST_TRUE("Start enters in the correct order Tree1GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateRootTaskA", TEXT("EnterState12"));
+				AITEST_TRUE("Start enters in the correct order Tree1StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateATaskA", TEXT("EnterState13"));
+				AITEST_TRUE("Start enters in the correct order Tree1StateATaskA", LogOrder);
+				AITEST_TRUE("Start should be in the correct states", Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1StateA"));
+				Exec.LogClear();
+			}
+			{
+				EStateTreeRunStatus Status = Exec.Tick(1.5f); // over tick, should trigger
+				AITEST_EQUAL("1st Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1GlobalTaskA", TEXT("Tick11"));
+				AITEST_TRUE("1st Tick should tick Tree1GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateRootTaskA", TEXT("Tick12"));
+				AITEST_TRUE("1st Tick should tick Tree1StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateATaskA", TEXT("Tick13"));
+				AITEST_TRUE("1st Tick should tick Tree1StateATaskA", LogOrder);
+				AITEST_TRUE("Start should be in the correct states", Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1StateA"));
+				Exec.LogClear();
+			}
+			{
+				EStateTreeRunStatus Status = Exec.Tick(1.0f);
+				AITEST_EQUAL("2nd Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1GlobalTaskA", TEXT("Tick11"));
+				AITEST_TRUE("2nd Tick should tick Tree1GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateRootTaskA", TEXT("Tick12"));
+				AITEST_TRUE("2nd Tick should tick Tree1StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateATaskA", TEXT("Tick13"));
+				AITEST_TRUE("2nd Tick should tick Tree1StateATaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2GlobalTaskA", TEXT("EnterState21"));
+				AITEST_TRUE("2nd Tick should enter Tree2GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("State Tree Test Boolean Condition", TEXT("TestCondition=0"));
+				AITEST_TRUE("2nd Tick should test Bool", LogOrder);
+				LogOrder = LogOrder.Then("State Tree Test Boolean Condition", TEXT("TestCondition=1"));
+				AITEST_TRUE("2nd Tick should test Bool", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateATaskA", TEXT("ExitState13"));
+				AITEST_TRUE("2nd Tick should exit Tree1StateATaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2StateRootTaskA", TEXT("EnterState22"));
+				AITEST_TRUE("2nd Tick should enter Tree2StateRootTaskA", LogOrder);
+				AITEST_FALSE("2nd Tick should not enter the fail state.", Exec.Expect("Tree2StateFailTaskA"));
+				AITEST_TRUE("2nd Tick should be in the correct states", Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1StateLinkedTree", "Tree2StateRoot", "Tree2StateB"));
+				Exec.LogClear();
+			}
+			{
+				EStateTreeRunStatus Status = Exec.Tick(1.0f);
+				AITEST_EQUAL("3rd Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1GlobalTaskA", TEXT("Tick11"));
+				AITEST_TRUE("3rd Tick should tick Tree1GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2GlobalTaskA", TEXT("Tick21"));
+				AITEST_TRUE("3rd Tick should tick Tree2GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateRootTaskA", TEXT("Tick12"));
+				AITEST_TRUE("3rd Tick should tick Tree1StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2StateRootTaskA", TEXT("Tick22"));
+				AITEST_TRUE("3rd Tick should tick Tree2StateRootTaskA", LogOrder);
+				AITEST_TRUE("3rd Tick should be in the correct states", Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1StateLinkedTree", "Tree2StateRoot", "Tree2StateB"));
+				Exec.LogClear();
+			}
+			{
+				EStateTreeRunStatus Status = Exec.Tick(1.0f);
+				AITEST_EQUAL("4th Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1GlobalTaskA", TEXT("Tick11"));
+				AITEST_TRUE("4th Tick should tick Tree1GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2GlobalTaskA", TEXT("Tick21"));
+				AITEST_TRUE("4th Tick should tick Tree2GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateRootTaskA", TEXT("Tick12"));
+				AITEST_TRUE("4th Tick should tick Tree1StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2StateRootTaskA", TEXT("Tick22"));
+				AITEST_TRUE("4th Tick should tick Tree2StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2StateRootTaskA", TEXT("ExitState22"));
+				AITEST_TRUE("4th Tick should exit Tree2StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree2GlobalTaskA", TEXT("ExitState21"));
+				AITEST_TRUE("4th Tick should exit Tree2GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateBTaskA", TEXT("EnterState14"));
+				AITEST_TRUE("4th Tick should enter Tree1StateBTaskA", LogOrder);
+				AITEST_TRUE("4th Tick should be in the correct states", Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1StateB"));
+				Exec.LogClear();
+			}
+			{
+				EStateTreeRunStatus Status = Exec.Tick(0.001f);
+				AITEST_EQUAL("5th Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+				FTestStateTreeExecutionContext::FLogOrder LogOrder = Exec.Expect("Tree1GlobalTaskA", TEXT("Tick11"));
+				AITEST_TRUE("5th Tick should tick Tree1GlobalTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateRootTaskA", TEXT("Tick12"));
+				AITEST_TRUE("5th Tick should tick Tree1StateRootTaskA", LogOrder);
+				LogOrder = LogOrder.Then("Tree1StateBTaskA", TEXT("Tick14"));
+				AITEST_TRUE("5th Tick should tick Tree1StateBTaskA", LogOrder);
+				AITEST_TRUE("5th Tick should be in the correct states", Exec.ExpectInActiveStates("Tree1StateRoot", "Tree1StateB"));
+				Exec.LogClear();
+			}
 			Exec.Stop();
 		}
 

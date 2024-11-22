@@ -69,41 +69,47 @@ struct FTestStateTreeExecutionContext : public FStateTreeExecutionContext
 
 	struct FLogOrder
 	{
-		FLogOrder(const FTestStateTreeExecutionContext& InContext, const int32 InIndex) : Context(InContext), Index(InIndex) {}
+		FLogOrder(const FTestStateTreeExecutionContext& InContext, const int32 InIndex)
+			: Context(&InContext), Index(InIndex)
+		{}
 
 		FLogOrder Then(const FName& Name) const
 		{
 			int32 NextIndex = Index;
-			while (NextIndex < Context.Log.Items.Num())
+			while (NextIndex < Context->Log.Items.Num())
 			{
-				const FStateTreeTestLog::FLogItem& Item = Context.Log.Items[NextIndex];
+				const FStateTreeTestLog::FLogItem& Item = Context->Log.Items[NextIndex];
 				if (Item.Name == Name)
 				{
 					break;
 				}
 				NextIndex++;
 			}
-			return FLogOrder(Context, NextIndex);
+			return FLogOrder(*Context, NextIndex);
 		}
 
 		FLogOrder Then(const FName& Name, const FString& Message) const
 		{
 			int32 NextIndex = Index;
-			while (NextIndex < Context.Log.Items.Num())
+			while (NextIndex < Context->Log.Items.Num())
 			{
-				const FStateTreeTestLog::FLogItem& Item = Context.Log.Items[NextIndex];
+				const FStateTreeTestLog::FLogItem& Item = Context->Log.Items[NextIndex];
 				if (Item.Name == Name && Item.Message == Message)
 				{
 					break;
 				}
 				NextIndex++;
 			}
-			return FLogOrder(Context, NextIndex);
+			return FLogOrder(*Context, NextIndex);
 		}
 
-		operator bool() const { return Index < Context.Log.Items.Num(); }
-		
-		const FTestStateTreeExecutionContext& Context;
+		operator bool() const
+		{
+			return Index < Context->Log.Items.Num();
+		}
+
+	private:
+		const FTestStateTreeExecutionContext* Context;
 		int32 Index = 0;
 	};
 
@@ -223,6 +229,31 @@ struct FTestTask_PrintValueInstanceData
 
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	int32 Value = 0;
+	
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	TArray<int32> ArrayValue;
+
+	FString GetArrayDescription() const
+	{
+		if (ArrayValue.IsEmpty())
+		{
+			return TEXT("{}");
+		}
+		TStringBuilder<256> StringBuilder;
+		StringBuilder << TEXT('{');
+		bool bFirst = true;
+		for (int32 It : ArrayValue)
+		{
+			if (!bFirst)
+			{
+				StringBuilder << TEXT(", ");
+			}
+			bFirst = false;
+			StringBuilder << It;
+		}
+		StringBuilder << TEXT('}');
+		return StringBuilder.ToString();
+	}
 };
 
 USTRUCT()
@@ -243,6 +274,7 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 		FStateTreeTestLog& TestLog = Context.GetExternalData(LogHandle);
 		const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 		TestLog.Log(Name,  FString::Printf(TEXT("EnterState%d"), InstanceData.Value));
+		TestLog.Log(Name, FString::Printf(TEXT("EnterState:%s"), *InstanceData.GetArrayDescription()));
 		return EStateTreeRunStatus::Running;
 	}
 
@@ -251,6 +283,7 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 		FStateTreeTestLog& TestLog = Context.GetExternalData(LogHandle);
 		const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 		TestLog.Log(Name,  FString::Printf(TEXT("ExitState%d"), InstanceData.Value));
+		TestLog.Log(Name, FString::Printf(TEXT("ExitState:%s"), *InstanceData.GetArrayDescription()));
 	}
 
 	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override
@@ -258,9 +291,18 @@ struct FTestTask_PrintValue : public FStateTreeTaskBase
 		FStateTreeTestLog& TestLog = Context.GetExternalData(LogHandle);
 		const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 		TestLog.Log(Name,  FString::Printf(TEXT("Tick%d"), InstanceData.Value));
+		TestLog.Log(Name,  FString::Printf(TEXT("Tick:%s"), *InstanceData.GetArrayDescription()));
 		
 		return EStateTreeRunStatus::Running;
-	};
+	}
+
+	virtual void TriggerTransitions(FStateTreeExecutionContext& Context) const override
+	{
+		FStateTreeTestLog& TestLog = Context.GetExternalData(LogHandle);
+		const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+		TestLog.Log(Name, FString::Printf(TEXT("TriggerTransitions%d"), InstanceData.Value));
+		TestLog.Log(Name, FString::Printf(TEXT("TriggerTransitions:%s"), *InstanceData.GetArrayDescription()));
+	}
 
 	virtual bool Link(FStateTreeLinker& Linker) override
 	{
@@ -282,7 +324,8 @@ struct FTestTask_PrintAndResetValue : public FTestTask_PrintValue
 	{
 		EStateTreeRunStatus Status = Super::EnterState(Context, Transition);
 		FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-		InstanceData.Value = 0;
+		InstanceData.Value = ResetValue;
+		InstanceData.ArrayValue = ResetArrayValue;
 		return Status;
 	}
 
@@ -290,9 +333,60 @@ struct FTestTask_PrintAndResetValue : public FTestTask_PrintValue
 	{
 		EStateTreeRunStatus Status = Super::Tick(Context, DeltaTime);
 		FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
-		InstanceData.Value = 0;
+		InstanceData.Value = ResetValue;
+		InstanceData.ArrayValue = ResetArrayValue;
 		return Status;
-	};
+	}
+
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
+	{
+		Super::ExitState(Context, Transition);
+		FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+		InstanceData.Value = ResetValue;
+		InstanceData.ArrayValue = ResetArrayValue;
+	}
+
+	UPROPERTY()
+	int32 ResetValue = 0;
+
+	UPROPERTY()
+	TArray<int32> ResetArrayValue;
+};
+
+USTRUCT()
+struct FTestTask_PrintValue_TransitionTick : public FTestTask_PrintValue
+{
+	GENERATED_BODY()
+
+	FTestTask_PrintValue_TransitionTick()
+	{
+		bShouldCallTick = true;
+		bShouldAffectTransitions = true;
+	}
+	FTestTask_PrintValue_TransitionTick(const FName InName)
+		: FTestTask_PrintValue(InName)
+	{
+		bShouldCallTick = true;
+		bShouldAffectTransitions = true;
+	}
+};
+
+USTRUCT()
+struct FTestTask_PrintValue_TransitionNoTick : public FTestTask_PrintValue
+{
+	GENERATED_BODY()
+
+	FTestTask_PrintValue_TransitionNoTick()
+	{
+		bShouldCallTick = false;
+		bShouldAffectTransitions = true;
+	}
+	FTestTask_PrintValue_TransitionNoTick(const FName InName)
+		: FTestTask_PrintValue(InName)
+	{
+		bShouldCallTick = false;
+		bShouldAffectTransitions = true;
+	}
 };
 
 

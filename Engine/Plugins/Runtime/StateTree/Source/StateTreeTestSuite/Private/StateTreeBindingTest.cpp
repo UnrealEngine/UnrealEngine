@@ -471,6 +471,246 @@ struct FStateTreeTest_ReferencesConstness : FStateTreeTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_ReferencesConstness, "System.StateTree.Binding.ReferencesConstness");
 
+struct FStateTreeTest_MutableArray : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		//Tree 1
+		//	Root
+		//		StateA -> Succeeded(Root)
+
+		FStateTreeCompilerLog Log;
+		FStateTreePropertyBindings Bindings;
+		FStateTreePropertyBindingCompiler BindingCompiler;
+
+		UStateTree& StateTree = NewStateTree();
+		FGuid RootParameter_ArrayValueID;
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+			{
+				// Parameters
+				EditorData.RootParameters.Parameters.AddProperty("Value", EPropertyBagPropertyType::Int32);
+				EditorData.RootParameters.Parameters.SetValueInt32("Value", -111);
+				EditorData.RootParameters.Parameters.AddContainerProperty("ArrayValue", FPropertyBagContainerTypes(EPropertyBagContainerType::Array), EPropertyBagPropertyType::Int32, nullptr);
+				EditorData.RootParameters.Parameters.AddProperty("ArrayValue", EPropertyBagPropertyType::Int32);
+				FPropertyBagArrayRef ValueArrayRef = EditorData.RootParameters.Parameters.GetMutableArrayRef("ArrayValue").GetValue();
+				ValueArrayRef.EmptyAndAddValues(4);
+				ValueArrayRef.SetValueInt32(0, -11);
+				ValueArrayRef.SetValueInt32(1, -22);
+				ValueArrayRef.SetValueInt32(2, -33);
+				ValueArrayRef.SetValueInt32(3, -44);
+
+				// Global
+				TStateTreeEditorNode<FTestTask_PrintValue>& TaskA = EditorData.AddGlobalTask<FTestTask_PrintValue>("Tree1GlobalTaskA");
+				TaskA.GetInstanceData().Value = -2;
+				TaskA.GetInstanceData().ArrayValue = {-1, -2};
+				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskA.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("ArrayValue")), FStateTreePropertyPath(TaskA.ID, TEXT("ArrayValue")));
+
+			}
+			UStateTreeState& Root = EditorData.AddSubTree("Tree1StateRoot");
+			{
+				UStateTreeState& State = Root.AddChildState("Tree1StateA", EStateTreeStateType::State);
+
+				FStateTreeTransition& Transition = State.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::Succeeded);
+				Transition.bDelayTransition = true;
+				Transition.DelayDuration = 60.0;
+
+				FStateTreePropertyPath RootParametersArrayValue3(EditorData.RootParameters.ID);
+				RootParametersArrayValue3.AddPathSegment("ArrayValue", 3);
+
+				TStateTreeEditorNode<FTestTask_PrintAndResetValue>& TaskA = State.AddTask<FTestTask_PrintAndResetValue>("Tree1StateATaskA");
+				TaskA.GetInstanceData().Value = -2;
+				TaskA.GetInstanceData().ArrayValue = { -1, -2, -3, -4 };
+				TaskA.GetNode().ResetValue = 22;
+				TaskA.GetNode().ResetArrayValue = {200, 201, 202, 203, 204, 205};
+
+				FStateTreePropertyPath TaskAArrayValue3(TaskA.ID);
+				TaskAArrayValue3.AddPathSegment("ArrayValue", 3);
+
+				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, "Value"), FStateTreePropertyPath(TaskA.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(RootParametersArrayValue3, TaskAArrayValue3);
+				
+				TStateTreeEditorNode<FTestTask_PrintAndResetValue>& TaskB = State.AddTask<FTestTask_PrintAndResetValue>("Tree1StateATaskB");
+				TaskB.GetInstanceData().Value = -2;
+				TaskB.GetInstanceData().ArrayValue = { -1, -2, -3, -4 };
+				TaskB.GetNode().ResetValue = 33;
+				TaskB.GetNode().ResetArrayValue = { 300, 301, 302, 303, 304, 305, 306, 307, 308, 309, 310, 311, 312, 313, 314, 315 };
+
+				FStateTreePropertyPath TaskBArrayValue3(TaskB.ID);
+				TaskBArrayValue3.AddPathSegment("ArrayValue", 3);
+
+				EditorData.AddPropertyBinding(FStateTreePropertyPath(TaskA.ID, TEXT("Value")), FStateTreePropertyPath(TaskB.ID, TEXT("Value")));
+				EditorData.AddPropertyBinding(TaskAArrayValue3, TaskBArrayValue3);
+			}
+		}
+		{
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree);
+			AITEST_TRUE("StateTree2 should get compiled", bResult);
+		}
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+			EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+			FInstancedPropertyBag GlobalParameters = StateTree.GetDefaultParameters();
+			{
+				GlobalParameters.SetValueInt32("Value", 11);
+				FPropertyBagArrayRef ValueArrayRef = GlobalParameters.GetMutableArrayRef("ArrayValue").GetValue();
+				ValueArrayRef.EmptyAndAddValues(2);
+				ValueArrayRef.SetValueInt32(0, 911);
+				ValueArrayRef.SetValueInt32(1, 922);
+				Status = Exec.Start(&GlobalParameters);
+			}
+			AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE("Start should enter Global tasks", Exec.Expect("Tree1GlobalTaskA", TEXT("EnterState11"))
+				.Then("Tree1GlobalTaskA", TEXT("EnterState:{911, 922}")) // should copy the full array
+				.Then("Tree1StateATaskA", TEXT("EnterState11"))
+				.Then("Tree1StateATaskA", TEXT("EnterState:{-1, -2, -3, -4}")) // should not copy anything since [3] is out of scope
+				.Then("Tree1StateATaskB", TEXT("EnterState22")) // TaskA set the value to 22  and {200, 201, 202, 203, 204, 205} (in EnterTask)
+				.Then("Tree1StateATaskB", TEXT("EnterState:{-1, -2, -3, 203}"))
+			);
+			Exec.LogClear();
+
+			Exec.Stop();
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_MutableArray, "System.StateTree.Binding.MutableArray");
+
+struct FStateTreeTest_TransitionTaskWithBinding : FStateTreeTestBase
+{
+	virtual bool InstantTest() override
+	{
+		//Tree 1
+		//	Root
+		//		StateA -> Succeeded(Root)
+
+		FStateTreeCompilerLog Log;
+		FStateTreePropertyBindings Bindings;
+		FStateTreePropertyBindingCompiler BindingCompiler;
+
+		UStateTree& StateTree = NewStateTree();
+		{
+			UStateTreeEditorData& EditorData = *Cast<UStateTreeEditorData>(StateTree.EditorData);
+			{
+				// Parameters
+				EditorData.RootParameters.Parameters.AddProperty("Value", EPropertyBagPropertyType::Int32);
+				EditorData.RootParameters.Parameters.SetValueInt32("Value", -111);
+
+				// Global
+				TStateTreeEditorNode<FTestTask_PrintValue>& TaskA = EditorData.AddGlobalTask<FTestTask_PrintValue>("Tree1GlobalTaskA");
+				TaskA.GetInstanceData().Value = -2;
+				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskA.ID, TEXT("Value")));
+
+				TStateTreeEditorNode<FTestTask_PrintValue_TransitionTick>& TaskB = EditorData.AddGlobalTask<FTestTask_PrintValue_TransitionTick>("Tree1GlobalTaskB");
+				TaskB.GetInstanceData().Value = -2;
+				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskB.ID, TEXT("Value")));
+
+				TStateTreeEditorNode<FTestTask_PrintValue_TransitionNoTick>& TaskC = EditorData.AddGlobalTask<FTestTask_PrintValue_TransitionNoTick>("Tree1GlobalTaskC");
+				TaskC.GetInstanceData().Value = -2;
+				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskC.ID, TEXT("Value")));
+			}
+			UStateTreeState& Root = EditorData.AddSubTree("Tree1StateRoot");
+			{
+				TStateTreeEditorNode<FTestTask_PrintValue>& TaskA = Root.AddTask<FTestTask_PrintValue>("Tree1StateRootTaskA");
+				TaskA.GetInstanceData().Value = -2;
+				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskA.ID, TEXT("Value")));
+				
+				TStateTreeEditorNode<FTestTask_PrintValue_TransitionTick>& TaskB = Root.AddTask<FTestTask_PrintValue_TransitionTick>("Tree1StateRootTaskB");
+				TaskB.GetInstanceData().Value = -2;
+				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskB.ID, TEXT("Value")));
+				
+				TStateTreeEditorNode<FTestTask_PrintValue_TransitionNoTick>& TaskC = Root.AddTask<FTestTask_PrintValue_TransitionNoTick>("Tree1StateRootTaskC");
+				TaskC.GetInstanceData().Value = -2;
+				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskC.ID, TEXT("Value")));
+			}
+			{
+				UStateTreeState& State = Root.AddChildState("Tree1StateA", EStateTreeStateType::State);
+
+				FStateTreeTransition& Transition = State.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::Succeeded);
+				Transition.bDelayTransition = true;
+				Transition.DelayDuration = 5.0;
+
+				TStateTreeEditorNode<FTestTask_PrintValue>& TaskA = State.AddTask<FTestTask_PrintValue>("Tree1StateATaskA");
+				TaskA.GetInstanceData().Value = -2;
+				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskA.ID, TEXT("Value")));
+
+				TStateTreeEditorNode<FTestTask_PrintValue_TransitionTick>& TaskB = State.AddTask<FTestTask_PrintValue_TransitionTick>("Tree1StateATaskB");
+				TaskB.GetInstanceData().Value = -2;
+				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskB.ID, TEXT("Value")));
+
+				TStateTreeEditorNode<FTestTask_PrintValue_TransitionNoTick>& TaskC = State.AddTask<FTestTask_PrintValue_TransitionNoTick>("Tree1StateATaskC");
+				TaskC.GetInstanceData().Value = -2;
+				EditorData.AddPropertyBinding(FStateTreePropertyPath(EditorData.RootParameters.ID, TEXT("Value")), FStateTreePropertyPath(TaskC.ID, TEXT("Value")));
+			}
+		}
+		{
+			FStateTreeCompiler Compiler(Log);
+			const bool bResult = Compiler.Compile(StateTree);
+			AITEST_TRUE("StateTree2 should get compiled", bResult);
+		}
+		{
+			FStateTreeInstanceData InstanceData;
+			FTestStateTreeExecutionContext Exec(StateTree, StateTree, InstanceData);
+
+			const bool bInitSucceeded = Exec.IsValid();
+			AITEST_TRUE("StateTree should init", bInitSucceeded);
+
+			EStateTreeRunStatus Status = EStateTreeRunStatus::Unset;
+			FInstancedPropertyBag GlobalParameters = StateTree.GetDefaultParameters();
+
+			{
+				GlobalParameters.SetValueInt32("Value", 99);
+				Status = Exec.Start(&GlobalParameters);
+			}
+			AITEST_EQUAL("Start should complete with Running", Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE("Start should enter Global tasks", Exec.Expect("Tree1GlobalTaskA", TEXT("EnterState99"))
+				.Then("Tree1GlobalTaskB", TEXT("EnterState99"))
+				.Then("Tree1GlobalTaskC", TEXT("EnterState99"))
+				.Then("Tree1StateRootTaskA", TEXT("EnterState99"))
+				.Then("Tree1StateRootTaskB", TEXT("EnterState99"))
+				.Then("Tree1StateRootTaskC", TEXT("EnterState99"))
+				.Then("Tree1StateATaskA", TEXT("EnterState99"))
+				.Then("Tree1StateATaskB", TEXT("EnterState99"))
+				.Then("Tree1StateATaskC", TEXT("EnterState99"))
+			);
+			Exec.LogClear();
+
+			GlobalParameters.SetValueInt32("Value", 88);
+			InstanceData.GetMutableStorage().SetGlobalParameters(GlobalParameters);
+
+			Status = Exec.Tick(1.0f);
+			AITEST_EQUAL("2nd Tick should complete with Running", Status, EStateTreeRunStatus::Running);
+			AITEST_TRUE("2nd Tick should tick tasks", Exec.Expect("Tree1GlobalTaskA", TEXT("Tick88"))
+				.Then("Tree1GlobalTaskB", TEXT("Tick88"))
+				.Then("Tree1StateRootTaskA", TEXT("Tick88"))
+				.Then("Tree1StateRootTaskB", TEXT("Tick88"))
+				.Then("Tree1StateATaskA", TEXT("Tick88"))
+				.Then("Tree1StateATaskB", TEXT("Tick88"))
+				.Then("Tree1StateATaskC", TEXT("TriggerTransitions88"))
+				.Then("Tree1StateATaskB", TEXT("TriggerTransitions88"))
+				.Then("Tree1StateRootTaskC", TEXT("TriggerTransitions88"))
+				.Then("Tree1StateRootTaskB", TEXT("TriggerTransitions88"))
+				.Then("Tree1GlobalTaskC", TEXT("TriggerTransitions88"))
+				.Then("Tree1GlobalTaskB", TEXT("TriggerTransitions88"))
+			);
+			Exec.LogClear();
+
+			Exec.Stop();
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FStateTreeTest_TransitionTaskWithBinding, "System.StateTree.Binding.TransitionTaskWithBinding");
+
 } // namespace UE::StateTree::Tests
 
 UE_ENABLE_OPTIMIZATION_SHIP
