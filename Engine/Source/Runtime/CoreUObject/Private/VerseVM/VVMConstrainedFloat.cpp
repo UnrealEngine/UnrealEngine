@@ -29,13 +29,15 @@ bool VConstrainedFloat::SubsumesImpl(FAllocationContext Context, VValue Value)
 	}
 
 	VFloat Float = Value.AsFloat();
-	return GetMin() <= Float && GetMax() >= Float;
+	return GetMin() <= Float && (GetMax().IsNaN() || GetMax() >= Float);
 }
 
 void VConstrainedFloat::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
 {
 	const bool bUnconstrainedMin = GetMin() == -VFloat::Infinity();
-	const bool bUnconstrainedMax = GetMax().IsNaN();
+	// If there is a lower bound, then NaN is already excluded, and we can treat NaN and +Infinity as equivalently unconstrained upper bounds.
+	const bool bUnconstrainedMax = GetMax().IsNaN()
+								|| (GetMax().IsInfinite() && !bUnconstrainedMin);
 	if (bUnconstrainedMin && bUnconstrainedMax)
 	{
 		Builder << UTF8TEXT("float");

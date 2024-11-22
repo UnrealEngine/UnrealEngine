@@ -48,7 +48,7 @@ void VConstrainedInt::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAlloc
 	{
 		Builder << UTF8TEXT("int");
 	}
-	else if (GetMin().IsZero() && GetMax().IsUninitialized())
+	else if (GetMax().IsUninitialized() && GetMin().IsZero())
 	{
 		Builder << UTF8TEXT("nat");
 	}
