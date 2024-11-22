@@ -573,7 +573,7 @@ namespace Gauntlet
 					{
 						if(RemainingTimePerFile <= DeltaTime)
 						{
-							throw new AutomationException("Install timed out after {MaxPerFileInstallTime} seconds", RemainingTimePerFile);
+							throw new AutomationException("Install timed out after {0} seconds", RemainingTimePerFile);
 						}
 						else
 						{
