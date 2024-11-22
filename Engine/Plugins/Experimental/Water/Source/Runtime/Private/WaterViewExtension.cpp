@@ -56,7 +56,7 @@ FWaterViewExtension::~FWaterViewExtension()
 {
 }
 
-// this delegates helps the editor view's WaterViewExtension detect scenarios when PIE ends, to make sure we schedule a ForceWaterZoneInfoRebuild
+// this delegates helps the editor view's WaterViewExtension detect scenarios when PIE ends, to make sure we schedule a bForceWaterZoneInfoRebuild
 void FWaterViewExtension::OnWorldDestroyed(UWorld* InWorld)
 {
 	// this is needed because when switching back from PIE to Editor, there isn't a proper initialization of
@@ -65,7 +65,7 @@ void FWaterViewExtension::OnWorldDestroyed(UWorld* InWorld)
 	// water rendering artifacts until stepping out of bounds forces the first update.
 	if (InWorld->IsPlayInEditor())
 	{
-		ForceWaterZoneInfoRebuild = true;
+		bForceWaterZoneInfoRebuild = true;
 	}
 }
 
@@ -656,7 +656,7 @@ void FWaterViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& 
 			}
 		}
 
-		if (ForceWaterZoneInfoRebuild)
+		if (bForceWaterZoneInfoRebuild)
 		{
 			CurrentNumViews = 0;
 		}

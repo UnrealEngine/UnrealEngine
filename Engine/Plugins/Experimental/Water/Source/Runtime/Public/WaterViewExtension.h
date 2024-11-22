@@ -57,12 +57,13 @@ public:
 		};
 		TArray<FWaterZoneViewInfo, TInlineAllocator<4>> ViewInfos;
 	};
-	TWeakObjectPtrKeyMap<AWaterZone, FWaterZoneInfo> WaterZoneInfos;
 
-	bool ForceWaterZoneInfoRebuild = false;
+	const TWeakObjectPtrKeyMap<AWaterZone, FWaterZoneInfo>& GetWaterZoneInfos() const  { return WaterZoneInfos; };
 
 private:
 	int32 CurrentNumViews = 0;
+
+	TWeakObjectPtrKeyMap<AWaterZone, FWaterZoneInfo> WaterZoneInfos;
 
 	struct FWaterGPUResources
 	{
@@ -93,6 +94,8 @@ private:
 	bool bWaterInfoTextureRebuildPending = true;
 
 	bool bRebuildGPUData = true;
+
+	bool bForceWaterZoneInfoRebuild = false;
 
 	// store the locations of every active water mesh scene proxy quad tree based on the key
 	TMap<int32, FVector2D> QuadTreeKeyLocationMap;

@@ -132,7 +132,7 @@ void AWaterZone::GetAllDynamicWaterInfoBounds(TArray<FBox>& OutBounds) const
 {
 	if (const FWaterViewExtension* WaterViewExtension = UWaterSubsystem::GetWaterViewExtension(GetWorld()))
 	{
-		const FWaterViewExtension::FWaterZoneInfo* WaterZoneInfo = WaterViewExtension->WaterZoneInfos.Find(this);
+		const FWaterViewExtension::FWaterZoneInfo* WaterZoneInfo = WaterViewExtension->GetWaterZoneInfos().Find(this);
 
 		if (WaterZoneInfo != nullptr)
 		{
@@ -161,7 +161,7 @@ void AWaterZone::GetAllDynamicWaterInfoCenters(TArray<FVector>& OutCenters) cons
 {
 	if (const FWaterViewExtension* WaterViewExtension = UWaterSubsystem::GetWaterViewExtension(GetWorld()))
 	{
-		const FWaterViewExtension::FWaterZoneInfo* WaterZoneInfo = WaterViewExtension->WaterZoneInfos.Find(this);
+		const FWaterViewExtension::FWaterZoneInfo* WaterZoneInfo = WaterViewExtension->GetWaterZoneInfos().Find(this);
 
 		if (WaterZoneInfo != nullptr)
 		{
