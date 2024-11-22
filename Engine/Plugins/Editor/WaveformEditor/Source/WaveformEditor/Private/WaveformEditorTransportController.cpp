@@ -1,14 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "WaveformEditorTransportController.h"
+#include "Sound/SoundBase.h"
 
 FWaveformEditorTransportController::FWaveformEditorTransportController(UAudioComponent* InAudioComponent)
 	: AudioComponent(InAudioComponent)
-{}
+{
+	check(InAudioComponent != nullptr);
+	AudioComponentPlayStateChangedDelegateHandle = InAudioComponent->OnAudioPlayStateChangedNative.AddRaw(this, &FWaveformEditorTransportController::HandleAudioComponentPlayStateChanged);
+}
 
 FWaveformEditorTransportController::~FWaveformEditorTransportController()
 {
 	Stop();
+	check(AudioComponent != nullptr);
+	AudioComponent->OnAudioPlayStateChangedNative.Remove(AudioComponentPlayStateChangedDelegateHandle);
 }
 
 void FWaveformEditorTransportController::Play()
@@ -29,8 +35,7 @@ void FWaveformEditorTransportController::Play()
 		
 	}
 
-	AudioComponent->Play(CachedAudioStartTime);
-	
+	AudioComponent->Play(CachedAudioStartTime);	
 }
 
 void FWaveformEditorTransportController::Play(const float StartTime)
@@ -62,8 +67,7 @@ void FWaveformEditorTransportController::Stop()
 		return;
 	}
 
-	Play(0.f);
-	AudioComponent->StopDelayed(0.1f);
+	AudioComponent->Stop();
 
 	if (IsPaused())
 	{
@@ -107,6 +111,7 @@ bool FWaveformEditorTransportController::IsPlaying() const
 
 void FWaveformEditorTransportController::CacheStartTime(const float StartTime)
 {
+	ensure(StartTime >= 0.0f);
 	CachedAudioStartTime = StartTime;
 
 	if (IsPaused())
@@ -124,7 +129,39 @@ void FWaveformEditorTransportController::Seek(const float SeekTime)
 	AudioComponent->Play(SeekTime);
 }
 
+float FWaveformEditorTransportController::GetCachedAudioStartTimeAsPercentage() const
+{
+	check(AudioComponent != nullptr);
+
+	if (AudioComponent->Sound != nullptr)
+	{
+		const float SoundDuration = AudioComponent->Sound->Duration; // not GetDuration() to get the raw duration and not INDEFINITELY_LOOPING_DURATION if looping
+		if (SoundDuration > 0.0f)
+		{
+			ensure(CachedAudioStartTime >= 0.0f);
+			const float PlaybackPercentage = CachedAudioStartTime / SoundDuration;
+			return FGenericPlatformMath::Fmod(PlaybackPercentage, 1.0f);
+		}
+	}
+	
+	return 0.0f;
+}
+
 const bool FWaveformEditorTransportController::SoundBaseIsValid() const
 {
 	return AudioComponent->GetSound() != nullptr;
+}
+
+void FWaveformEditorTransportController::HandleAudioComponentPlayStateChanged(const UAudioComponent* InAudioComponent, EAudioComponentPlayState NewPlayState)
+{
+	ensure(InAudioComponent == AudioComponent);
+
+	switch (NewPlayState)
+	{
+	default:
+		break;
+	case EAudioComponentPlayState::Stopped:
+		bCachedTimeDuringPause = false;
+		break;
+	}
 }

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Components/AudioComponent.h"
+#include "Delegates/IDelegateInstance.h"
 
 class FWaveformEditorTransportController
 {
@@ -21,13 +22,15 @@ public:
 	bool IsPlaying() const;
 	void CacheStartTime(const float StartTime);
 	void Seek(const float SeekTime);
+	float GetCachedAudioStartTimeAsPercentage() const;
 
 private:
 	const bool SoundBaseIsValid() const;
+	// Playback delegates handlers
+	void HandleAudioComponentPlayStateChanged(const UAudioComponent* InAudioComponent, EAudioComponentPlayState NewPlayState);
+	FDelegateHandle AudioComponentPlayStateChangedDelegateHandle;
 
 	UAudioComponent* AudioComponent = nullptr;
 	float CachedAudioStartTime = 0.f;
 	bool bCachedTimeDuringPause = false;
-
-	FDelegateHandle PlayStateChangeDelegateHandle;
 };

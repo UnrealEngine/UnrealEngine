@@ -840,8 +840,8 @@ void FWaveformEditor::HandleAudioComponentPlayStateChanged(const UAudioComponent
 
 		if (!bIgnoreStopState)
 		{
-			TransportController->CacheStartTime(0.f);
-			TransportCoordinator->Stop();
+			const float CachedAudioStartTimeAsPercentage = TransportController->GetCachedAudioStartTimeAsPercentage();
+			TransportCoordinator->SetProgressRatio(CachedAudioStartTimeAsPercentage); // show cached start time for next play rather than playhead stop point (doesn't affect pause)
 		}
 
 		break;
