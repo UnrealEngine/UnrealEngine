@@ -16,6 +16,7 @@
 #include "eos_userinfo_types.h"
 
 DEFINE_LOG_CATEGORY(LogEOSSDK);
+DEFINE_LOG_CATEGORY(LogEOSShared);
 
 FString LexToString(const EOS_EResult EosResult)
 {
