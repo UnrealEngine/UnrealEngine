@@ -7,6 +7,9 @@
 #include "Widgets/SBoxPanel.h"
 #include "WorldBookmark/WorldBookmarkStyle.h"
 
+namespace UE::WorldBookmark::Browser
+{
+
 FSlateIcon GetFavoriteWorldBookmarkIcon(bool bIsFavorite)
 {
 	const FName FavoriteIconName = bIsFavorite ? "WorldBookmark.IsFavorite" : "WorldBookmark.IsNotFavorite";
@@ -42,4 +45,6 @@ TSharedRef<SWidget> CreateIconWidget(const FSlateIcon& SlateIcon)
 				.ColorAndOpacity(FSlateColor::UseForeground())
 				.Image(SlateIcon.GetIcon())
 		];
+}
+
 }

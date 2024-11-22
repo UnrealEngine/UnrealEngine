@@ -74,3 +74,4 @@ private:
 
 	static TObjectPtr<UWorldBookmarkBrowserSettings> Instance;
 };
+

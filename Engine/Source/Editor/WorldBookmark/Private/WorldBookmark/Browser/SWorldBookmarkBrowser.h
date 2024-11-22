@@ -15,6 +15,9 @@ class UWorldBookmark;
 class IDetailsView;
 class SAssetView;
 
+namespace UE::WorldBookmark::Browser
+{
+
 class SWorldBookmarkBrowser : public SCompoundWidget
 {
 public:
@@ -134,3 +137,5 @@ private:
 	bool bPendingRefresh;
 	bool bExpandAllItemsOnNextRefresh;
 };
+
+}

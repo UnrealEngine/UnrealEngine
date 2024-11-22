@@ -13,6 +13,9 @@
 #include "WorldBookmark/Browser/TreeItem.h"
 #include "WorldBookmark/WorldBookmarkStyle.h"
 
+namespace UE::WorldBookmark::Browser
+{
+
 template <class TItemType = ITreeItem>
 class FWorldBookmarkTableRowBase
 {
@@ -230,4 +233,6 @@ TSharedRef<SWidget> CreateTreeLabelWidget(TSharedRef<TTableRow> TableRow)
 			]
 		]
 	];
+}
+
 }

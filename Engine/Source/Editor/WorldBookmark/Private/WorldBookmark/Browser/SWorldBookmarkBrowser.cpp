@@ -45,6 +45,9 @@
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Views/SHeaderRow.h"
 
+namespace UE::WorldBookmark::Browser
+{
+
 #define LOCTEXT_NAMESPACE "WorldBookmarkBrowser"
 
 static UWorld* GetCurrentWorld()
@@ -79,8 +82,8 @@ SWorldBookmarkBrowser::SWorldBookmarkBrowser()
 	FLevelEditorModule& LevelEditorModule = FModuleManager::LoadModuleChecked<FLevelEditorModule>(TEXT("LevelEditor"));
 	OnMapChangedHandle = LevelEditorModule.OnMapChanged().AddRaw(this, &SWorldBookmarkBrowser::OnMapChanged);
 
-	ColumnsSortingParams[EColumnSortPriority::Primary] = { WorldBookmarkBrowserColumn::Favorite.Id, EColumnSortMode::Ascending };
-	ColumnsSortingParams[EColumnSortPriority::Secondary] = { WorldBookmarkBrowserColumn::Label.Id, EColumnSortMode::Ascending };
+	ColumnsSortingParams[EColumnSortPriority::Primary] = { Columns::Favorite.Id, EColumnSortMode::Ascending };
+	ColumnsSortingParams[EColumnSortPriority::Secondary] = { Columns::Label.Id, EColumnSortMode::Ascending };
 
 	OnSettingsChangedHandle = UWorldBookmarkBrowserSettings::OnSettingsChanged().AddRaw(this, &SWorldBookmarkBrowser::OnSettingsChanged);
 }
@@ -277,7 +280,7 @@ void SWorldBookmarkBrowser::RecreateColumns()
 {
 	HeaderRow->ClearColumns();
 
-	auto HeaderRowColumn = [this](const WorldBookmarkBrowserColumn::FColumnDefinition& InColumn) -> SHeaderRow::FColumn::FArguments
+	auto HeaderRowColumn = [this](const Columns::FColumnDefinition& InColumn) -> SHeaderRow::FColumn::FArguments
 	{
 		return SHeaderRow::Column(InColumn.Id)
 			.SortMode(this, &SWorldBookmarkBrowser::GetColumnSortMode, InColumn.Id)
@@ -287,7 +290,7 @@ void SWorldBookmarkBrowser::RecreateColumns()
 			.DefaultTooltip(InColumn.ToolTipText);
 	};
 
-	auto HeaderRowIconColumn = [this, &HeaderRowColumn](const WorldBookmarkBrowserColumn::FColumnDefinition& InColumn)->SHeaderRow::FColumn::FArguments
+	auto HeaderRowIconColumn = [this, &HeaderRowColumn](const Columns::FColumnDefinition& InColumn)->SHeaderRow::FColumn::FArguments
 	{
 		return HeaderRowColumn(InColumn)
 			.FixedWidth(24.f)
@@ -301,31 +304,31 @@ void SWorldBookmarkBrowser::RecreateColumns()
 
 	// Favorite
 	SHeaderRow::FColumn::FArguments FavoriteColumn =
-		HeaderRowIconColumn(WorldBookmarkBrowserColumn::Favorite)
+		HeaderRowIconColumn(Columns::Favorite)
 		[
 			CreateIconWidget(GetFavoriteWorldBookmarkIcon(true))
 		];
 
 	// RecentlyUsed
 	SHeaderRow::FColumn::FArguments RecentlyUsedColumn =
-		HeaderRowIconColumn(WorldBookmarkBrowserColumn::RecentlyUsed)
+		HeaderRowIconColumn(Columns::RecentlyUsed)
 		[
 			CreateIconWidget(GetRecentlyUsedWorldBookmarkIcon())
 		];
 
 	// LabelColumn
 	SHeaderRow::FColumn::FArguments LabelColumn =
-		HeaderRowColumn(WorldBookmarkBrowserColumn::Label)
+		HeaderRowColumn(Columns::Label)
 		.ShouldGenerateWidget(true); // Ensure the column cannot be hidden (grayed out in the show/hide drop down menu)
 
 	// World
 	SHeaderRow::FColumn::FArguments WorldColumn =
-		HeaderRowColumn(WorldBookmarkBrowserColumn::World)
+		HeaderRowColumn(Columns::World)
 		.FillWidth(0.65f);
 
 	// Category
 	SHeaderRow::FColumn::FArguments CategoryColumn =
-		HeaderRowIconColumn(WorldBookmarkBrowserColumn::Category)
+		HeaderRowIconColumn(Columns::Category)
 		[
 			SNew(SColorBlock)
 				.Color(FStyleColors::Foreground.GetSpecifiedColor())
@@ -686,8 +689,8 @@ void SWorldBookmarkBrowser::SortItems()
 {
 	auto CompareFolderTreeItems = [this](const FFolderTreeItem* A, const FFolderTreeItem* B) -> bool
 	{
-		const bool bReverseSort = (ColumnsSortingParams[EColumnSortPriority::Primary].Key == WorldBookmarkBrowserColumn::Label.Id && ColumnsSortingParams[EColumnSortPriority::Primary].Value == EColumnSortMode::Descending) ||
-							(ColumnsSortingParams[EColumnSortPriority::Secondary].Key == WorldBookmarkBrowserColumn::Label.Id && ColumnsSortingParams[EColumnSortPriority::Secondary].Value == EColumnSortMode::Descending);
+		const bool bReverseSort = (ColumnsSortingParams[EColumnSortPriority::Primary].Key == Columns::Label.Id && ColumnsSortingParams[EColumnSortPriority::Primary].Value == EColumnSortMode::Descending) ||
+							(ColumnsSortingParams[EColumnSortPriority::Secondary].Key == Columns::Label.Id && ColumnsSortingParams[EColumnSortPriority::Secondary].Value == EColumnSortMode::Descending);
 
 		return bReverseSort ? B->GetName().LexicalLess(A->GetName()) : A->GetName().LexicalLess(B->GetName());
 	};
@@ -709,23 +712,23 @@ void SWorldBookmarkBrowser::SortItems()
 				return WorldBookmarkA ? -1 : 0;
 			}
 
-			if (SortOrder.Key == WorldBookmarkBrowserColumn::Favorite.Id)
+			if (SortOrder.Key == Columns::Favorite.Id)
 			{
 				return ApplySortMode(WorldBookmarkA->GetIsUserFavorite() == WorldBookmarkB->GetIsUserFavorite() ? 0 : WorldBookmarkA->GetIsUserFavorite() ? -1 : 1);
 			}
-			else if (SortOrder.Key == WorldBookmarkBrowserColumn::RecentlyUsed.Id)
+			else if (SortOrder.Key == Columns::RecentlyUsed.Id)
 			{
 				return ApplySortMode(WorldBookmarkA->GetUserLastLoadedTimeStampUTC() == WorldBookmarkB->GetUserLastLoadedTimeStampUTC() ? 0 : WorldBookmarkA->GetUserLastLoadedTimeStampUTC() < WorldBookmarkB->GetUserLastLoadedTimeStampUTC() ? -1 : 1);
 			}
-			else if (SortOrder.Key == WorldBookmarkBrowserColumn::Label.Id)
+			else if (SortOrder.Key == Columns::Label.Id)
 			{
 				return ApplySortMode(WorldBookmarkA->GetName() == WorldBookmarkB->GetName() ? 0 : WorldBookmarkA->GetName() < WorldBookmarkB->GetName() ? -1 : 1);
 			}
-			else if (SortOrder.Key == WorldBookmarkBrowserColumn::World.Id)
+			else if (SortOrder.Key == Columns::World.Id)
 			{
 				return ApplySortMode(A->GetBookmarkWorld().GetAssetName() == B->GetBookmarkWorld().GetAssetName() ? 0 : A->GetBookmarkWorld().GetAssetName() < B->GetBookmarkWorld().GetAssetName() ? -1 : 1);
 			}
-			else if (SortOrder.Key == WorldBookmarkBrowserColumn::Category.Id)
+			else if (SortOrder.Key == Columns::Category.Id)
 			{
 				return ApplySortMode(WorldBookmarkA->GetBookmarkCategory().Name == WorldBookmarkB->GetBookmarkCategory().Name ? 0 : WorldBookmarkA->GetBookmarkCategory() < WorldBookmarkB->GetBookmarkCategory() ? -1 : 1);
 			}
@@ -1489,3 +1492,4 @@ void SWorldBookmarkBrowser::CreateBookmarkInSelectedFolder()
 
 #undef LOCTEXT_NAMESPACE
 
+}

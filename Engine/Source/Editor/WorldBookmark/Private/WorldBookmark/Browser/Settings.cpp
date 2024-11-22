@@ -12,7 +12,7 @@ UWorldBookmarkBrowserSettings& UWorldBookmarkBrowserSettings::Get()
 	{
 		Instance = NewObject<UWorldBookmarkBrowserSettings>();
 
-		Instance->HiddenColumns = WorldBookmarkBrowserColumn::DefaultHiddenColumns;
+		Instance->HiddenColumns = UE::WorldBookmark::Browser::Columns::DefaultHiddenColumns;
 
 		Instance->LoadEditorConfig();
 		Instance->AddToRoot();

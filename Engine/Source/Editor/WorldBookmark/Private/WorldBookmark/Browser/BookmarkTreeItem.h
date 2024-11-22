@@ -5,6 +5,9 @@
 
 #include "AssetRegistry/AssetData.h"
 
+namespace UE::WorldBookmark::Browser
+{
+
 struct FWorldBookmarkTreeItem : public ITreeItem
 {
 public:
@@ -38,3 +41,5 @@ private:
 
 typedef TSharedPtr<FWorldBookmarkTreeItem> FWorldBookmarkTreeItemPtr;
 typedef TSharedRef<FWorldBookmarkTreeItem> FWorldBookmarkTreeItemRef;
+
+}

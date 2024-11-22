@@ -7,6 +7,9 @@
 #include "WorldBookmark/Browser/BookmarkTreeItem.h"
 #include "WorldBookmark/Browser/CommonTableRow.h"
 
+namespace UE::WorldBookmark::Browser
+{
+
 class FWorldBookmarkTableRow : public SMultiColumnTableRow<FWorldBookmarkTreeItemPtr>, public FWorldBookmarkTableRowBase<FWorldBookmarkTreeItem>
 {
 public:
@@ -25,3 +28,5 @@ public:
 
 	FSlateColor GetIconColor() const;
 };
+
+}

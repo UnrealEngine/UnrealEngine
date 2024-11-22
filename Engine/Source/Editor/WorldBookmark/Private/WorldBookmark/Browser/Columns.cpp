@@ -4,9 +4,12 @@
 
 #include "Internationalization/Internationalization.h"
 
+namespace UE::WorldBookmark::Browser
+{
+
 #define LOCTEXT_NAMESPACE "WorldBookmarkBrowser"
 
-namespace WorldBookmarkBrowserColumn
+namespace Columns
 {
 	const FColumnDefinition Favorite =
 	{
@@ -47,3 +50,5 @@ namespace WorldBookmarkBrowserColumn
 }
 
 #undef LOCTEXT_NAMESPACE
+
+}

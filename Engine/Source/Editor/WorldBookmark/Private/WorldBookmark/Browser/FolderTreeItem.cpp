@@ -10,6 +10,9 @@
 #include "IContentBrowserSingleton.h"
 #include "ObjectTools.h"
 
+namespace UE::WorldBookmark::Browser
+{
+
 const ETreeItemType FFolderTreeItem::Type(ETreeItemType::Folder);
 
 
@@ -294,4 +297,6 @@ void FFolderTreeItem::Sort(TFunctionRef<bool(const FTreeItemPtr& A, const FTreeI
 void FFolderTreeItem::Reset()
 {
 	Children.Reset();
+}
+
 }

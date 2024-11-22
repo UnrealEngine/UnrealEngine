@@ -6,6 +6,9 @@
 #include "Widgets/Views/STableRow.h"
 #include "WorldBookmark/Browser/TreeItem.h"
 
+namespace UE::WorldBookmark::Browser
+{
+
 class FTableRowDragDropOp : public FDecoratedDragDropOp
 {
 public:
@@ -17,3 +20,5 @@ public:
 
 	TWeakPtr<ITreeItem> DraggedItem;
 };
+
+}

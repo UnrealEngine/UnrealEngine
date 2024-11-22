@@ -6,8 +6,11 @@
 
 class SWidget;
 
-FSlateIcon GetFavoriteWorldBookmarkIcon(bool bIsFavorite);
-FSlateIcon GetRecentlyUsedWorldBookmarkIcon();
-FSlateIcon GetFolderIcon(bool bIsExpanded);
-FSlateIcon GetWorldBookmarkIcon();
-TSharedRef<SWidget> CreateIconWidget(const FSlateIcon& SlateIcon);
+namespace UE::WorldBookmark::Browser
+{
+	FSlateIcon GetFavoriteWorldBookmarkIcon(bool bIsFavorite);
+	FSlateIcon GetRecentlyUsedWorldBookmarkIcon();
+	FSlateIcon GetFolderIcon(bool bIsExpanded);
+	FSlateIcon GetWorldBookmarkIcon();
+	TSharedRef<SWidget> CreateIconWidget(const FSlateIcon& SlateIcon);
+}

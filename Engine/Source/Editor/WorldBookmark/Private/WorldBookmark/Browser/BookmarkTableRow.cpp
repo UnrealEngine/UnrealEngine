@@ -15,6 +15,9 @@
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
 
+namespace UE::WorldBookmark::Browser
+{
+
 #define LOCTEXT_NAMESPACE "WorldBookmarkBrowser"
 
 void FWorldBookmarkTableRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTable, FWorldBookmarkTreeItemRef InItem)
@@ -30,7 +33,7 @@ TSharedRef<SWidget> FWorldBookmarkTableRow::GenerateWidgetForColumn(const FName&
 {
 	if (FWorldBookmarkTreeItemPtr WorldBookmarkTreeItem = GetTreeItem())
 	{
-		if (ColumnName == WorldBookmarkBrowserColumn::Favorite.Id)
+		if (ColumnName == Columns::Favorite.Id)
 		{
 			if (UWorldBookmark* WorldBookmark = Cast<UWorldBookmark>(WorldBookmarkTreeItem->BookmarkAsset.GetAsset()))
 			{
@@ -40,7 +43,7 @@ TSharedRef<SWidget> FWorldBookmarkTableRow::GenerateWidgetForColumn(const FName&
 				}
 			}
 		}
-		else if (ColumnName == WorldBookmarkBrowserColumn::RecentlyUsed.Id)
+		else if (ColumnName == Columns::RecentlyUsed.Id)
 		{
 			if (UWorldBookmark* WorldBookmark = Cast<UWorldBookmark>(WorldBookmarkTreeItem->BookmarkAsset.GetAsset()))
 			{
@@ -51,7 +54,7 @@ TSharedRef<SWidget> FWorldBookmarkTableRow::GenerateWidgetForColumn(const FName&
 				}
 			}
 		}
-		else if (ColumnName == WorldBookmarkBrowserColumn::Label.Id)
+		else if (ColumnName == Columns::Label.Id)
 		{
 			if (UWorldBookmarkBrowserSettings::IsViewMode(EWorldBookmarkBrowserViewMode::TreeView))
 			{
@@ -62,7 +65,7 @@ TSharedRef<SWidget> FWorldBookmarkTableRow::GenerateWidgetForColumn(const FName&
 				return GenerateLabelForListView();
 			}
 		}
-		else if (ColumnName == WorldBookmarkBrowserColumn::World.Id)
+		else if (ColumnName == Columns::World.Id)
 		{
 			return SNew(SBox)
 				.HAlign(HAlign_Left)
@@ -72,7 +75,7 @@ TSharedRef<SWidget> FWorldBookmarkTableRow::GenerateWidgetForColumn(const FName&
 						.Text(this, &FWorldBookmarkTableRow::GetWorldNameText)
 				];
 		}
-		else if (ColumnName == WorldBookmarkBrowserColumn::Category.Id)
+		else if (ColumnName == Columns::Category.Id)
 		{
 			return SNew(SBox)
 				.HAlign(HAlign_Center)
@@ -182,3 +185,5 @@ FSlateColor FWorldBookmarkTableRow::GetIconColor() const
 }
 
 #undef LOCTEXT_NAMESPACE
+
+}

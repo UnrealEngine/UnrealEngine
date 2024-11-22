@@ -3,6 +3,9 @@
 
 #include "WorldBookmark/Browser/TreeItem.h"
 
+namespace UE::WorldBookmark::Browser
+{
+
 struct FFolderTreeItem : public ITreeItem
 {
 public:
@@ -88,3 +91,5 @@ private:
 
 typedef TSharedPtr<FFolderTreeItem> FFolderTreeItemPtr;
 typedef TSharedRef<FFolderTreeItem> FFolderTreeItemRef;
+
+}

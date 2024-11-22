@@ -9,6 +9,9 @@
 #include "IContentBrowserSingleton.h"
 #include "ObjectTools.h"
 
+namespace UE::WorldBookmark::Browser
+{
+
 const ETreeItemType FWorldBookmarkTreeItem::Type(ETreeItemType::WorldBookmark);
 
 FName FWorldBookmarkTreeItem::GetName() const
@@ -80,4 +83,6 @@ void FWorldBookmarkTreeItem::ShowInContentBrowser() const
 {
 	FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
 	ContentBrowserModule.Get().SyncBrowserToAssets(TArray<FAssetData>({ BookmarkAsset }));
+}
+
 }

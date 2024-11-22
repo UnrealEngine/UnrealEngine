@@ -7,6 +7,9 @@
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 #include "Widgets/Text/STextBlock.h"
 
+namespace UE::WorldBookmark::Browser
+{
+
 void FFolderTableRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, FFolderTreeItemRef InItem)
 {
 	WeakTreeItem = InItem;
@@ -21,4 +24,6 @@ void FFolderTableRow::Construct(const FArguments& InArgs, const TSharedRef<STabl
 	[
 		CreateTreeLabelWidget(SharedThis(this))
 	];
+}
+
 }

@@ -5,7 +5,7 @@
 #include "Internationalization/Text.h"
 #include "UObject/NameTypes.h"
 
-namespace WorldBookmarkBrowserColumn
+namespace UE::WorldBookmark::Browser::Columns
 {
 	struct FColumnDefinition
 	{

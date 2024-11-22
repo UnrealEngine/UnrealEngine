@@ -7,6 +7,9 @@
 #include "WorldBookmark/Browser/Settings.h"
 #include "WorldBookmark/WorldBookmarkStyle.h"
 
+namespace UE::WorldBookmark::Browser
+{
+
 TSharedPtr<FTableRowDragDropOp> FTableRowDragDropOp::New(FTreeItemPtr InTreeItem)
 {
 	if (UWorldBookmarkBrowserSettings::IsViewMode(EWorldBookmarkBrowserViewMode::TreeView))
@@ -61,3 +64,4 @@ FReply FTableRowDragDropOp::AcceptDrop(FTreeItemPtr DropTarget) const
 	return FReply::Handled().EndDragDrop();
 }
 
+}

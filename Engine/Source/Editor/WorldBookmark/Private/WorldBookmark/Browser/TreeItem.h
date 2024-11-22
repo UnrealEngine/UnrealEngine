@@ -4,6 +4,9 @@
 #include "Delegates/Delegate.h"
 #include "Templates/SharedPointer.h"
 
+namespace UE::WorldBookmark::Browser
+{
+
 enum ETreeItemType
 {
 	Folder,
@@ -86,3 +89,5 @@ protected:
 
 typedef TSharedPtr<ITreeItem> FTreeItemPtr;
 typedef TSharedRef<ITreeItem> FTreeItemRef;
+
+}

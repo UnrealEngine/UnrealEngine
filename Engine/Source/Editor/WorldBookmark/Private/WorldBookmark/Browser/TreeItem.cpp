@@ -2,6 +2,9 @@
 
 #include "WorldBookmark/Browser/TreeItem.h"
 
+namespace UE::WorldBookmark::Browser
+{
+
 ITreeItem::ITreeItem(ETreeItemType InType)
 	: TreeItemType(InType)
 	, ParentItem(nullptr)
@@ -37,4 +40,6 @@ FString ITreeItem::GetAssetPath() const
 	} while (CurrentItem = CurrentItem->GetParent(), CurrentItem);
 
 	return FString(FullPathBuilder);
+}
+
 }

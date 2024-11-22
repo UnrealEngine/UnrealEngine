@@ -106,7 +106,7 @@ TSharedRef<SDockTab> FWorldBookmarkModule::SpawnWorldBookmarkBrowserTab(const FS
 
 TSharedRef<SWidget> FWorldBookmarkModule::CreateWorldBookmarkBrowser()
 {
-	return SNew(SWorldBookmarkBrowser);
+	return SNew(UE::WorldBookmark::Browser::SWorldBookmarkBrowser);
 }
 
 void FWorldBookmarkModule::OnAddExtraObjectsToDelete(const TArray<UObject*>& InObjectsToDelete, TSet<UObject*>& OutSecondaryObjects)
