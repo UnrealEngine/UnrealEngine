@@ -263,7 +263,9 @@ namespace Metasound
 					{
 						if (UMetasoundEditorGraphNode* MetasoundEditorNode = Cast<UMetasoundEditorGraphNode>(Pin->GetOwningNode()))
 						{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 							FNodeHandle NodeHandle = MetasoundEditorNode->GetNodeHandle();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							return NodeHandle->GetInputWithVertexName(Pin->GetFName());
 						}
 					}

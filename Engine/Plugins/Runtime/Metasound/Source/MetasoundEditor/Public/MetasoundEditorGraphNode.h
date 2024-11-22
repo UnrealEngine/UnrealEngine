@@ -172,7 +172,10 @@ public:
 
 	Metasound::Frontend::FGraphHandle GetRootGraphHandle() const;
 	Metasound::Frontend::FConstGraphHandle GetConstRootGraphHandle() const;
+
+	UE_DEPRECATED(5.6, "Node Handles are actively being deprecated, use the MetaSound Frontend Document Builder API")
 	Metasound::Frontend::FNodeHandle GetNodeHandle() const;
+
 	Metasound::Frontend::FConstNodeHandle GetConstNodeHandle() const;
 	Metasound::Frontend::FDataTypeRegistryInfo GetPinDataTypeInfo(const UEdGraphPin& InPin) const;
 
@@ -393,10 +396,10 @@ public:
 	virtual UMetasoundEditorGraphMember* GetMember() const override;
 	virtual bool EnableInteractWidgets() const override;
 
-	
 	virtual FMetasoundFrontendClassName GetClassName() const override;
 	virtual FGuid GetNodeID() const override;
 	virtual FName GetCornerIcon() const override;
+	virtual void GetPinHoverText(const UEdGraphPin& Pin, FString& OutHoverText) const override;
 	virtual void PinDefaultValueChanged(UEdGraphPin* Pin) override;
 
 	virtual EMetasoundFrontendClassType GetClassType() const;
