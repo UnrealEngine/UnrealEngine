@@ -402,6 +402,9 @@ struct FDisplayMetrics
 	// The title safe zone ratio that will be returned by FDisplayMetrics::GetDisplayMetrics on platforms that don't have a defined safe zone
 	APPLICATIONCORE_API static float GetDebugTitleSafeZoneRatio();
 protected:
+	// Fills the InOutTitleSafePaddingSize with CVar overwrites (Sets padding to 0 for values that are not set).
+	bool TryGetTitleSafeZoneOverwrite(FVector4& InOutTitleSafePaddingSize);
+
 	// The action safe zone ratio that will be returned by FDisplayMetrics::GetDisplayMetrics on platforms that don't have a defined safe zone
 	static float GetDebugActionSafeZoneRatio();
 
