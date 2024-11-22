@@ -7,8 +7,9 @@
 #include "DerivedDataRequestOwner.h"
 #include "NiagaraCompiler.h"
 #include "NiagaraCompilationPrivate.h"
+#include "Templates/SharedPointer.h"
 
-struct FNiagaraSystemCompilationTask
+struct FNiagaraSystemCompilationTask : public TSharedFromThis<FNiagaraSystemCompilationTask, ESPMode::ThreadSafe>
 {
 	// helper for script DDC get requests
 	struct FDispatchAndProcessDataCacheGetRequests
@@ -19,7 +20,7 @@ struct FNiagaraSystemCompilationTask
 		std::atomic<int32> PendingGetRequestCount = 0;
 	};
 
-	// helepr for script DDC put requests
+	// helper for script DDC put requests
 	struct FDispatchDataCachePutRequests
 	{
 		void Launch(FNiagaraSystemCompilationTask* SystemCompileTask);
@@ -252,6 +253,8 @@ struct FNiagaraSystemCompilationTask
 
 	void GetAvailableCollections(TArray<FNiagaraCompilationNPCHandle>& OutCollections) const;
 
+	bool GenerateCompileMetaData() const;
+
 	UE::DerivedData::FRequestOwner DDCRequestOwner;
 
 private:
@@ -274,4 +277,6 @@ private:
 	UE::Tasks::FTaskEvent CompileCompletionEvent = UE::Tasks::FTaskEvent(UE_SOURCE_LOCATION);
 
 	bool bAborting = false;
+
+	bool bGenerateCompileMetaData = false;
 };

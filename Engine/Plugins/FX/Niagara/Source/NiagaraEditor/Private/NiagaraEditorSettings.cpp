@@ -909,5 +909,10 @@ bool UNiagaraEditorSettings::GetUpdateStackValuesOnCommitOnly() const
 	return bUpdateStackValuesOnCommitOnly;
 }
 
+bool UNiagaraEditorSettings::GetGenerateMetaDataOnCompile() const
+{
+	return bGenerateMetaDataOnCompile;
+}
+
 #undef LOCTEXT_NAMESPACE
 
