@@ -432,10 +432,10 @@ struct STATETREEMODULE_API FStateTreeActiveStates
 	FORCEINLINE const FStateTreeStateHandle* end  () const { return &States[0] + Num(); }
 
 
-	UPROPERTY(EditDefaultsOnly, Category = Default)
+	UPROPERTY(VisibleDefaultsOnly, Category = Default)
 	FStateTreeStateHandle States[MaxStates];
 
-	UPROPERTY(EditDefaultsOnly, Category = Default)
+	UPROPERTY(VisibleDefaultsOnly, Category = Default)
 	uint8 NumStates = 0;
 };
 
@@ -620,7 +620,7 @@ struct STATETREEMODULE_API FStateTreeExecutionFrame
 
 	/** Handle to the global parameter data, exists in ParentFrame. */
 	UPROPERTY()
-	FStateTreeDataHandle GlobalParameterDataHandle = FStateTreeDataHandle::Invalid; 
+	FStateTreeDataHandle GlobalParameterDataHandle = FStateTreeDataHandle::Invalid;
 
 	/** Number of states in ActiveStates which have instance data. Used during state selection to decide which active state data is safe to access. */
 	uint8 NumCurrentlyActiveStates = 0;

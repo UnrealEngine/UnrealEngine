@@ -362,7 +362,7 @@ public:
 	float CustomTickRate = 0.0f;
 
 	/** Activate the CustomTickRate. */
-	UPROPERTY(EditDefaultsOnly, Category = "Enter Conditions", meta=(InlineEditConditionToggle))
+	UPROPERTY(EditDefaultsOnly, Category = "State", meta=(InlineEditConditionToggle))
 	bool bHasCustomTickRate = false;
 
 	/** Parameters of this state. If the state is linked to another state or asset, the parameters are for the linked state. */

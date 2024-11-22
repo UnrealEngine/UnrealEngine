@@ -47,7 +47,7 @@ struct STATETREEMODULE_API FStateTreeMinimalExecutionContext
 public:
 	explicit FStateTreeMinimalExecutionContext(UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceData& InInstanceData);
 	explicit FStateTreeMinimalExecutionContext(UObject& Owner, const UStateTree& StateTree, FStateTreeInstanceStorage& Storage);
-	~FStateTreeMinimalExecutionContext();
+	virtual ~FStateTreeMinimalExecutionContext();
 
 public:
 	/**
@@ -176,9 +176,13 @@ public:
 	/** Sets callback used to collect external data views during State Tree execution. */
 	void SetCollectExternalDataCallback(const FOnCollectStateTreeExternalData& Callback);
 
-	/** */
+	/**
+	 * Overrides for linked State Trees. This table is used to override State Tree references on linked states.
+	 * If a linked state's tag is exact match of the tag specified on the table, the reference from the table is used instead.
+	 */
 	void SetLinkedStateTreeOverrides(const FStateTreeReferenceOverrides* InLinkedStateTreeOverrides);
 
+	/** @return the first state tree reference set by SetLinkedStateTreeOverrides that matches the StateTag. Or null if not found. */
 	const FStateTreeReference* GetLinkedStateTreeOverrideForTag(const FGameplayTag StateTag) const;
 
 	/** @return const references to the instance data in use, or nullptr if the context is not valid. */
@@ -605,7 +609,7 @@ protected:
 	 */
 	void StateCompleted();
 
-	/**
+	/** 
 	 * Tick evaluators and global tasks by delta time.
 	 */
 	EStateTreeRunStatus TickEvaluatorsAndGlobalTasks(const float DeltaTime, bool bTickGlobalTasks = true);
