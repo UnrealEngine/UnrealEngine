@@ -3,7 +3,7 @@
 #include "Misc/AutomationTest.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/Skeleton.h"
-#include "AutoRTFM/AutoRTFMTesting.h"
+#include "AutoRTFM/AutoRTFM.h"
 #include "AutoRTFMTestActor.h"
 #include "AutoRTFMTestAnotherActor.h"
 #include "AutoRTFMTestBodySetup.h"
@@ -20,7 +20,6 @@
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsProxy/SingleParticlePhysicsProxy.h"
 #include "Rendering/SkeletalMeshRenderData.h"
-#include "UObject/Package.h"
 #include "UObject/UObjectArray.h"
 #include "UObject/UObjectGlobals.h"
 
@@ -491,27 +490,6 @@ AUTORTFM_ACTOR_COMPONENT_TEST(WorldBlockTillLevelStreamingCompleted)
 	TestFalseExpr(World->HasStreamingLevelsToConsider());
 
 	TestTrueExpr(AutoRTFM::ETransactionResult::Committed == Result);
-}
-
-AUTORTFM_ACTOR_COMPONENT_TEST(ReconstructObject)
-{
-	FName Name = TEXT("MyObjectToBeReplaced");
-	UObject* Outer = static_cast<UObject*>(GetTransientPackage());
-	AActor* Old = NewObject<AActor>(Outer, Name);
-	TestTrueExpr(0 == Old->ActorCategory);
-	Old->ActorCategory = 123;
-
-	AActor* New = nullptr;
-
-	AutoRTFM::Testing::Abort([&]
-		{
-			// Reconstruct the object by using the same name, then immediately abort.
-			New = NewObject<AActor>(Outer, Name);
-			AutoRTFM::AbortTransaction();
-		});
-
-	TestTrueExpr(nullptr == New);
-	TestTrueExpr(123 == Old->ActorCategory);
 }
 
 }  // anonymous namespace

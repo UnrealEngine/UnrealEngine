@@ -23,10 +23,10 @@ TEST_CASE("Open")
     bool bDidRun = false;
     REQUIRE(
         AutoRTFM::ETransactionResult::Committed ==
-        AutoRTFM::Transact([&]
+        AutoRTFM::Transact([&] ()
         {
-            AutoRTFM::Open([&] { bDidRun = true; });
-            AutoRTFM::Open([&] { REQUIRE(bDidRun); });
+            AutoRTFM::Open([&] () { bDidRun = true; });
+            AutoRTFM::Open([&] () { REQUIRE(bDidRun); });
         }));
     REQUIRE(bDidRun);
 }
@@ -46,7 +46,7 @@ TEST_CASE("Open.Large")
     m[6].push_back(9);
     REQUIRE(
         AutoRTFM::ETransactionResult::Committed ==
-        AutoRTFM::Transact([&] {
+        AutoRTFM::Transact([&] () {
             x = 5;
 
             for (size_t n = 10; n--;)
@@ -59,7 +59,7 @@ TEST_CASE("Open.Large")
             m[12].push_back(13);
             m[12].push_back(14);
 
-            AutoRTFM::Open([&] {
+            AutoRTFM::Open([&] () {
 #if 0
                 // These checks are UB, because the open is interacting with transactional data!
                 REQUIRE(x == 42);
@@ -107,10 +107,10 @@ TEST_CASE("Open.Atomics")
     std::atomic<bool> bDidRun = false;
     REQUIRE(
         AutoRTFM::ETransactionResult::Committed ==
-        AutoRTFM::Transact([&]
+        AutoRTFM::Transact([&] ()
         {
-            AutoRTFM::Open([&] { bDidRun = true; });
-            AutoRTFM::Open([&] { REQUIRE(bDidRun); });
+            AutoRTFM::Open([&] () { bDidRun = true; });
+            AutoRTFM::Open([&] () { REQUIRE(bDidRun); });
         }));
     REQUIRE(bDidRun);
 }
@@ -128,7 +128,7 @@ TEST_CASE("Open.ReturnValue")
     SECTION("int")
     {
         int Value = 10;
-        AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+        AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&] ()
             {
                 int Got = AutoRTFM::Open([] { return 42; });
                 AutoRTFM::Open([&] { Value = Got; });
@@ -140,7 +140,7 @@ TEST_CASE("Open.ReturnValue")
     SECTION("char*")
     {
         std::string Value = "<unassigned>";
-        AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+        AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&] ()
             {
                 // Note: AutoRTFM::Open() is returning a const char*
                 std::string Got = AutoRTFM::Open([] { return "meow"; });
@@ -154,7 +154,7 @@ TEST_CASE("Open.ReturnValue")
     {
         int Int = 0;
         std::string String = "<unassigned>";
-        AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&]
+        AutoRTFM::ETransactionResult Result = AutoRTFM::Transact([&] ()
             {
                 auto [I, S] = AutoRTFM::Open([] 
                     { 
@@ -241,11 +241,6 @@ TEST_CASE("Open.Collision")
 {
     AUTORTFM_SCOPED_ENABLE_MEMORY_VALIDATION_AS_WARNING();
 
-    struct FLargeStruct
-    {
-        int V[256];
-    };
-
     AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
     int I = 0;
     int J = 0;
@@ -254,10 +249,10 @@ TEST_CASE("Open.Collision")
     {
         SECTION("Different Memory Locations")
         {
-            AutoRTFM::Transact([&]
+            AutoRTFM::Transact([&] ()
             {
                 I = 42;
-                AutoRTFM::Open([&] { J = 24; });
+                AutoRTFM::Open([&] () { J = 24; });
             });
 
             REQUIRE(I == 42);
@@ -267,13 +262,13 @@ TEST_CASE("Open.Collision")
 
         SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(Assign))")
         {
-            AutoRTFM::Transact([&]
+            AutoRTFM::Transact([&] ()
             {
-                AutoRTFM::Open([&]
+                AutoRTFM::Open([&] () 
                 {
                     AutoRTFM::RecordOpenWriteNoMemoryValidation(&I);
                 });
-                AutoRTFM::Open([&]
+                AutoRTFM::Open([&] () 
                 {
                     I = 42;
                 });
@@ -283,36 +278,11 @@ TEST_CASE("Open.Collision")
             REQUIRE(WarningContext.GetWarnings().empty());
         }
 
-        SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(Assign)) <large>")
-        {
-            FLargeStruct LargeStruct;
-            AutoRTFM::Transact([&]
-            {
-                AutoRTFM::Open([&]
-                {
-                    AutoRTFM::RecordOpenWriteNoMemoryValidation(&LargeStruct);
-                });
-                AutoRTFM::Open([&]
-                {
-                    for (int& V : LargeStruct.V)
-                    {
-                        V = 42;
-                    }
-                });
-            });
-
-            for (int V : LargeStruct.V)
-            {
-                REQUIRE(V == 42);
-            }
-            REQUIRE(WarningContext.GetWarnings().empty());
-        }
-
         SECTION("Transact(Open(Assign), Assign)")
         {
-            AutoRTFM::Transact([&]
+            AutoRTFM::Transact([&] ()
             {
-                AutoRTFM::Open([&] { I = 24; });
+                AutoRTFM::Open([&] () { I = 24; });
                 I = 42;
             });
 
@@ -322,12 +292,12 @@ TEST_CASE("Open.Collision")
 
         SECTION("Transact(Assign, Open(Transact(Assign)))")
         {
-            AutoRTFM::Transact([&]
+            AutoRTFM::Transact([&] ()
             {
                 I = 24;
-                AutoRTFM::Open([&]
+                AutoRTFM::Open([&] ()
                 {
-                    AutoRTFM::Transact([&]
+                    AutoRTFM::Transact([&] ()
                     {
                         I = 42;
                     });
@@ -340,11 +310,11 @@ TEST_CASE("Open.Collision")
 
         SECTION("Transact(Open(Transact(Assign)), Assign)")
         {
-            AutoRTFM::Transact([&]
+            AutoRTFM::Transact([&] ()
             {
-                AutoRTFM::Open([&]
+                AutoRTFM::Open([&] ()
                 {
-                    AutoRTFM::Transact([&]
+                    AutoRTFM::Transact([&] ()
                     {
                         I = 24;
                     });
@@ -359,10 +329,10 @@ TEST_CASE("Open.Collision")
 
     SECTION("Transact(Assign, Open(Assign))")
     {
-        AutoRTFM::Transact([&]
+        AutoRTFM::Transact([&] ()
         {
             I = 42;
-            AutoRTFM::Open([&] { I = 24; });
+            AutoRTFM::Open([&] () { I = 24; });
         });
 
         REQUIRE_THAT(WarningContext.GetWarnings(),
@@ -371,12 +341,12 @@ TEST_CASE("Open.Collision")
 
     SECTION("Transact(Assign, Transact(Open(Assign)))")
     {
-        AutoRTFM::Transact([&]
+        AutoRTFM::Transact([&] ()
         {
             I = 42;
-            AutoRTFM::Transact([&]
+            AutoRTFM::Transact([&] ()
             {
-                AutoRTFM::Open([&] { I = 24; });
+                AutoRTFM::Open([&] () { I = 24; });
             });
         });
 
@@ -386,14 +356,14 @@ TEST_CASE("Open.Collision")
 
     SECTION("Transact(Assign, Transact(Transact(Open(Assign))))")
     {
-        AutoRTFM::Transact([&]
+        AutoRTFM::Transact([&] ()
         {
             I = 42;
-            AutoRTFM::Transact([&]
+            AutoRTFM::Transact([&] ()
             {
-                AutoRTFM::Transact([&]
+                AutoRTFM::Transact([&] ()
                 {
-                    AutoRTFM::Open([&]
+                    AutoRTFM::Open([&] ()
                     {
                         I = 24;
                     });
@@ -407,14 +377,14 @@ TEST_CASE("Open.Collision")
 
     SECTION("Transact(Transact(Assign, Transact(Open(Assign))))")
     {
-        AutoRTFM::Transact([&]
+        AutoRTFM::Transact([&] ()
         {
-            AutoRTFM::Transact([&]
+            AutoRTFM::Transact([&] ()
             {
                 I = 42;
-                AutoRTFM::Transact([&]
+                AutoRTFM::Transact([&] ()
                 {
-                    AutoRTFM::Open([&]
+                    AutoRTFM::Open([&] ()
                     {
                         I = 24;
                     });
@@ -428,13 +398,13 @@ TEST_CASE("Open.Collision")
 
     SECTION("Transact(Transact(Assign, Open(Assign, Transact())))")
     {
-        AutoRTFM::Transact([&]
+        AutoRTFM::Transact([&] ()
         {
             I = 42;
-            AutoRTFM::Open([&]
+            AutoRTFM::Open([&] ()
             {
                 I = 24;
-                AutoRTFM::Transact([&] {});
+                AutoRTFM::Transact([&] () {});
             });
         });
 
@@ -444,12 +414,12 @@ TEST_CASE("Open.Collision")
 
     SECTION("Transact(Transact(Assign, Open(Transact(), Assign)))")
     {
-        AutoRTFM::Transact([&]
+        AutoRTFM::Transact([&] ()
         {
             I = 42;
-            AutoRTFM::Open([&]
+            AutoRTFM::Open([&] ()
             {
-                AutoRTFM::Transact([&] {});
+                AutoRTFM::Transact([&] () {});
                 I = 24;
             });
         });
@@ -460,7 +430,7 @@ TEST_CASE("Open.Collision")
 
     SECTION("Transact(Assign, CallOpen(Assign))")
     {
-        AutoRTFM::Transact([&]
+        AutoRTFM::Transact([&] ()
         {
             I = 42;
             AssignIntPointer(&I, 24);
@@ -472,10 +442,10 @@ TEST_CASE("Open.Collision")
 
     SECTION("Transact(Assign, Transact(CallOpen(Assign)))")
     {
-        AutoRTFM::Transact([&]
+        AutoRTFM::Transact([&] ()
         {
             I = 42;
-            AutoRTFM::Transact([&]
+            AutoRTFM::Transact([&] ()
             {
                 AssignIntPointer(&I, 24);
             });
@@ -487,7 +457,7 @@ TEST_CASE("Open.Collision")
 
     SECTION("Transact(Assign, OpenNoValidation(Assign))")
     {
-        AutoRTFM::Transact([&]
+        AutoRTFM::Transact([&] ()
         {
             I = 42;
             AutoRTFM::Open<AutoRTFM::EMemoryValidationLevel::Disabled>([&]
@@ -510,7 +480,7 @@ TEST_CASE("Open.Collision")
             }
         };
 
-        AutoRTFM::Transact([&]
+        AutoRTFM::Transact([&] ()
         {
             I = 42;
             S::AssignToInt(I);
@@ -521,7 +491,7 @@ TEST_CASE("Open.Collision")
 
     SECTION("Transact(Assign, Open(Assign, OpenNoValidation()))")
     {
-        AutoRTFM::Transact([&]
+        AutoRTFM::Transact([&] ()
         {
             I = 42;
             AutoRTFM::Open([&]
@@ -537,7 +507,7 @@ TEST_CASE("Open.Collision")
     
     SECTION("Transact(Assign, Open(Assign, Close(OpenNoValidation())))")
     {
-        AutoRTFM::Transact([&]
+        AutoRTFM::Transact([&] ()
         {
             I = 42;
             AutoRTFM::Open([&]
@@ -556,13 +526,13 @@ TEST_CASE("Open.Collision")
 
     SECTION("Transact(Open(RecordOpenWrite()), Open(Assign))")
     {
-        AutoRTFM::Transact([&]
+        AutoRTFM::Transact([&] ()
         {
-            AutoRTFM::Open([&]
+            AutoRTFM::Open([&] () 
             {
                 AutoRTFM::RecordOpenWrite(&I);
             });
-            AutoRTFM::Open([&]
+            AutoRTFM::Open([&] () 
             {
                 I = 42;
             });
@@ -575,17 +545,17 @@ TEST_CASE("Open.Collision")
 
     SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(RecordOpenWrite()), Open(Assign))")
     {
-        AutoRTFM::Transact([&]
+        AutoRTFM::Transact([&] ()
         {
-            AutoRTFM::Open([&]
+            AutoRTFM::Open([&] () 
             {
                 AutoRTFM::RecordOpenWriteNoMemoryValidation(&I);
             });
-            AutoRTFM::Open([&]
+            AutoRTFM::Open([&] () 
             {
                 AutoRTFM::RecordOpenWrite(&I);
             });
-            AutoRTFM::Open([&]
+            AutoRTFM::Open([&] () 
             {
                 I = 42;
             });
@@ -595,27 +565,4 @@ TEST_CASE("Open.Collision")
             Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
     }
 
-
-    SECTION("Transact(Open(RecordOpenWriteNoMemoryValidation()), Open(RecordOpenWrite()), Open(Assign)) <large>")
-    {
-        FLargeStruct LargeStruct;
-        AutoRTFM::Transact([&]
-        {
-            AutoRTFM::Open([&]
-            {
-                AutoRTFM::RecordOpenWriteNoMemoryValidation(&LargeStruct);
-            });
-            AutoRTFM::Open([&]
-            {
-                AutoRTFM::RecordOpenWrite(&LargeStruct);
-            });
-            AutoRTFM::Open([&]
-            {
-                LargeStruct.V[255] = 42;
-            });
-        });
-
-        REQUIRE_THAT(WarningContext.GetWarnings(),
-            Catch::Matchers::VectorContains(FString(AutoRTFMTestUtils::kMemoryModifiedWarning)));
-    }
 }

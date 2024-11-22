@@ -3499,8 +3499,7 @@ UObject* StaticAllocateObject
 	UObject* Obj = NULL;
 	if(InName == NAME_None)
 	{
-		UE_AUTORTFM_OPEN
-		{
+		AutoRTFM::Open([&]{
 #if WITH_EDITOR
 			if ( GOutputCookingWarnings && GetTransientPackage() != InOuter->GetOutermost() )
 			{
@@ -3511,7 +3510,7 @@ UObject* StaticAllocateObject
 			{
 				InName = MakeUniqueObjectName(InOuter, InClass);
 			}
-		};
+		});
 	}
 	else
 	{
@@ -3702,21 +3701,11 @@ UObject* StaticAllocateObject
 			*InClass->GetPathName(), *GetPathNameSafe(InOuter), *InName.ToString(), *OldRemoteId.ToString(), *RemoteId.ToString());
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
+		// perform the UObjectBase construction in the open - we expect the GC to invoke
+		// the destructor in the case of transaction abort
+		// Validation temporarily disabled until SOL-7253 is investigated
 		UE_AUTORTFM_OPEN_NO_VALIDATION
 		{
-			// If a this is a new object, we *do not* want to record the write as reverting the
-			// memory would bring the object to an uninitialized memory state, which will
-			// cause the GC to access uninitialized memory.
-			// If this is a recycled object, then we *do* want to record the write so an abort
-			// will return the object to the previous object's state.
-			if (bWasConstructedOnOldObject)
-			{
-				// We disable validation on this write because this spans the entire object's memory
-				// including fields that may be accessed only in the open (e.g. object flags which
-				// are set atomically), and mixing closed writes with open writes will trigger the
-				// memory validator.
-				AutoRTFM::RecordOpenWriteNoMemoryValidation((void *)Obj, TotalSize);
-			}
 			FMemory::Memzero((void *)Obj, TotalSize);
 			new ((void *)Obj) UObjectBase(const_cast<UClass*>(InClass), InFlags|RF_NeedInitialization, InternalSetFlags, InOuter, InName, OldIndex, OldSerialNumber == 0 ? SerialNumber : OldSerialNumber, 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
@@ -4276,7 +4265,7 @@ void FObjectInitializer::PostConstructInit()
 	// need a fence to guarantee that the cleared flag is only visible to other threads
 	// after the other initialization-related writes
 	std::atomic_thread_fence(std::memory_order_release);
-	Obj->ClearFlags(RF_NeedInitialization);
+	UE_AUTORTFM_OPEN{ Obj->ClearFlags(RF_NeedInitialization); };
 
 	// clear the object pointer so we can guard against running this function again
 	Obj = nullptr;

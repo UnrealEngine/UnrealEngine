@@ -98,7 +98,7 @@ UE_AUTORTFM_FORCEINLINE bool FTransaction::ShouldRecordWrite(void* LogicalAddres
 }
 
 AUTORTFM_NO_ASAN UE_AUTORTFM_FORCEINLINE
-void FTransaction::RecordWriteMaxPageSized(void* LogicalAddress, size_t Size, bool bNoMemoryValidation)
+void FTransaction::RecordWriteMaxPageSized(void* LogicalAddress, size_t Size, bool bNoMemoryValidation /* = false */)
 {
     void* CopyAddress = WriteLogBumpAllocator.Allocate(Size);
     memcpy(CopyAddress, LogicalAddress, Size);
@@ -159,7 +159,7 @@ void FTransaction::RecordWrite(void* LogicalAddress, size_t Size, bool bNoMemory
 
     for (; (I + FWriteLogBumpAllocator::MaxSize) < Size; I += FWriteLogBumpAllocator::MaxSize)
     {
-        RecordWriteMaxPageSized(Address + I, FWriteLogBumpAllocator::MaxSize, bNoMemoryValidation);
+        RecordWriteMaxPageSized(Address + I, FWriteLogBumpAllocator::MaxSize);
     }
 
     // Remainder at the end of the memcpy.

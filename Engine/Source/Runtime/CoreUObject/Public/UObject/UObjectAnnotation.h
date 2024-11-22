@@ -867,7 +867,7 @@ public:
 
 		UE_AUTORTFM_OPEN
 		{
-			UE::TReadScopeLock AnnotationArrayLock(AnnotationArrayCritical);
+			FTransactionallySafeReadScopeLock AnnotationArrayLock(AnnotationArrayCritical);
 
 			const int32 ChunkIndex = Index / NumAnnotationsPerChunk;
 			if (ChunkIndex < Chunks.Num())
@@ -1093,13 +1093,13 @@ public:
 	 */
 	void AddAnnotation(int32 Index, const TAnnotation& Annotation)
 	{
-		UE::TWriteScopeLock AnnotationArrayLock(AnnotationArrayCritical);
+		FRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_Write);
 		AddAnnotationInternal(Index, Annotation);
 	}
 
 	void AddAnnotation(int32 Index, TAnnotation&& Annotation)
 	{
-		UE::TWriteScopeLock AnnotationArrayLock(AnnotationArrayCritical);
+		FRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_Write);
 		AddAnnotationInternal(Index, MoveTemp(Annotation));
 	}
 
@@ -1156,7 +1156,7 @@ public:
 	 */
 	void RemoveAnnotation(int32 Index)
 	{
-		UE::TWriteScopeLock AnnotationArrayLock(AnnotationArrayCritical);
+		FRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_Write);
 		RemoveAnnotationInternal(Index);
 	}
 
@@ -1177,7 +1177,7 @@ public:
 	 */
 	void RemoveAllAnnotations()
 	{
-		UE::TWriteScopeLock AnnotationArrayLock(AnnotationArrayCritical);
+		FRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_Write);
 		bool bHadElements = (AnnotationArray.Num() > 0);
 		AnnotationArray.Empty();
 		if (bHadElements)
@@ -1217,7 +1217,7 @@ public:
 	FORCEINLINE TAnnotation GetAnnotation(int32 Index)
 	{
 		check(Index >= 0);
-		UE::TReadScopeLock AnnotationArrayLock(AnnotationArrayCritical);
+		FRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_ReadOnly);
 		if (Index < AnnotationArray.Num())
 		{
 			return AnnotationArray[Index];
@@ -1246,7 +1246,7 @@ public:
 	 */
 	FORCEINLINE TAnnotation& GetAnnotationRef(int32 Index)
 	{
-		UE::TWriteScopeLock AnnotationArrayLock(AnnotationArrayCritical);
+		FRWScopeLock AnnotationArrayLock(AnnotationArrayCritical, SLT_Write);
 		if (Index >= AnnotationArray.Num())
 		{
 			AddAnnotationInternal(Index, TAnnotation());
@@ -1266,7 +1266,7 @@ private:
 	 * Map from live objects to an annotation
 	 */
 	TArray<TAnnotation> AnnotationArray;
-	FTransactionallySafeRWLock AnnotationArrayCritical;
+	FRWLock AnnotationArrayCritical;
 
 };
 
