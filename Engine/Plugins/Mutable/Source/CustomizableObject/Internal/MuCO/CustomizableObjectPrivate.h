@@ -1177,7 +1177,15 @@ struct FModelResources
 
 	UPROPERTY()
 	FString ReleaseVersion;
-	
+
+#if WITH_EDITORONLY_DATA
+	/** Value of the variable TextureCompression in the last compilation of this CO.
+		* this is needed since we can compile a CO through blueprints with a different 
+		* compilation setting than the stored in the COE.*/
+	UPROPERTY()
+	bool bCompiledWithHDTextureCompression = false;
+#endif
+
 #if WITH_EDITORONLY_DATA
 	void CUSTOMIZABLEOBJECT_API Serialize(FObjectAndNameAsStringProxyArchive& Ar, bool bIsCooking);
 	bool CUSTOMIZABLEOBJECT_API Unserialize(FObjectAndNameAsStringProxyArchive& Ar, UCustomizableObject& Outer, const ITargetPlatform* InTargetPlatform, bool bIsCooking);
@@ -1613,6 +1621,8 @@ public:
 		ImageParametersInServerBuilds,
 
 		RemovedUnnecessarySerializationVersioning,
+
+		AddTextureCompressionSettingCompilationInfo,
 
 		// -----<new versions can be added above this line>--------
 		LastCustomizableObjectVersion

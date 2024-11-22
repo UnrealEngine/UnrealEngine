@@ -19,6 +19,12 @@ ECustomizableObjectCompilationState UCustomizableObjectEditorFunctionLibrary::Co
 	ECustomizableObjectTextureCompression InTextureCompression,
 	bool bGatherReferences)
 {
+	if (!CustomizableObject)
+	{
+		UE_LOG(LogMutable, Warning, TEXT("Compilation Failed: Trying to compile a null CO!"));
+		return ECustomizableObjectCompilationState::Failed;
+	}
+
 	// store package dirty state so that we can restore it - compile is not an edit:
 	const bool bPackageWasDirty = CustomizableObject->GetOutermost()->IsDirty();
 
@@ -26,7 +32,24 @@ ECustomizableObjectCompilationState UCustomizableObjectEditorFunctionLibrary::Co
 
 	TSharedRef<FCompilationRequest> CompileRequest = MakeShared<FCompilationRequest>(*CustomizableObject, false);
 	FCompilationOptions& Options = CompileRequest->GetCompileOptions();
-	Options.OptimizationLevel = static_cast<int32>(InOptimizationLevel);
+
+	switch (InOptimizationLevel)
+	{
+	case ECustomizableObjectOptimizationLevel::None:
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	case ECustomizableObjectOptimizationLevel::Minimal:
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		Options.OptimizationLevel = 0;
+		break;
+		
+	case ECustomizableObjectOptimizationLevel::Maximum:
+		Options.OptimizationLevel = UE_MUTABLE_MAX_OPTIMIZATION;
+		break;
+
+	default:
+		unimplemented();
+	}
+	
 	Options.TextureCompression = InTextureCompression;
 	Options.bSilentCompilation = false;
 	Options.bGatherReferences = bGatherReferences;

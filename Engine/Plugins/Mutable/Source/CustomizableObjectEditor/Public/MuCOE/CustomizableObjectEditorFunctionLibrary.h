@@ -10,9 +10,9 @@
 UENUM(BlueprintType)
 enum class ECustomizableObjectOptimizationLevel : uint8
 {
-	None,
-	Minimal,
-	Maximum
+	None = 0, 
+	Minimal UE_DEPRECATED(5.6, "Converted internally to None. Use None instead.") = 1,
+	Maximum = 2
 };
 
 
@@ -70,7 +70,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CustomizableObject")
 	static ECustomizableObjectCompilationState CompileCustomizableObjectSynchronously(
 		UCustomizableObject* CustomizableObject, 
-		ECustomizableObjectOptimizationLevel OptimizationLevel = ECustomizableObjectOptimizationLevel::Minimal, 
+		ECustomizableObjectOptimizationLevel OptimizationLevel = ECustomizableObjectOptimizationLevel::None, 
 		ECustomizableObjectTextureCompression TextureCompression = ECustomizableObjectTextureCompression::Fast,
 		bool bGatherReferences = false);
 
@@ -78,3 +78,4 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CustomizableObject")
 	static UCustomizableObject* NewCustomizableObject(const FNewCustomizableObjectParameters& Parameters);
 };
+

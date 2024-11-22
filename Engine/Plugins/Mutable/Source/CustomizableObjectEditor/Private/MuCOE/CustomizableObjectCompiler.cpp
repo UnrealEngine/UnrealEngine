@@ -959,6 +959,8 @@ void FCustomizableObjectCompiler::CompileInternal(bool bAsync)
 		
 		ModelResources.bIsCompiledWithOptimization = GenerationContext.Options.OptimizationLevel == UE_MUTABLE_MAX_OPTIMIZATION;
 
+		ModelResources.bCompiledWithHDTextureCompression = GenerationContext.Options.TextureCompression == ECustomizableObjectTextureCompression::HighQuality;
+
 		CurrentObject->GetPrivate()->GetAlwaysLoadedExtensionData() = MoveTemp(GenerationContext.AlwaysLoadedExtensionData);
 
 		CurrentObject->GetPrivate()->GetStreamedExtensionData().Empty(GenerationContext.StreamedExtensionData.Num());

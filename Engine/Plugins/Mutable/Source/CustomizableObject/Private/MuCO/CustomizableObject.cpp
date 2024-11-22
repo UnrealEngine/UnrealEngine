@@ -789,6 +789,10 @@ void FModelResources::Serialize(FObjectAndNameAsStringProxyArchive& MemoryWriter
 		MemoryWriter << EditorOnlyMorphTargetReconstructionData;
 		MemoryWriter << EditorOnlyClothingMeshToMeshVertData;
 	}
+
+#if WITH_EDITORONLY_DATA
+	MemoryWriter << bCompiledWithHDTextureCompression;
+#endif
 }
 
 
@@ -943,6 +947,10 @@ bool FModelResources::Unserialize(FObjectAndNameAsStringProxyArchive& MemoryRead
 		MemoryReader << EditorOnlyMorphTargetReconstructionData;
 		MemoryReader << EditorOnlyClothingMeshToMeshVertData;
 	}
+
+#if WITH_EDITORONLY_DATA
+	MemoryReader << bCompiledWithHDTextureCompression;
+#endif
 
 	return true;
 }

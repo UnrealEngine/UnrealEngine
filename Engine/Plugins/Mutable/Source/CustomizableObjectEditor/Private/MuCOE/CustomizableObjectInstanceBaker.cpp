@@ -4,6 +4,7 @@
 
 #include "MuCO/CustomizableObject.h"
 #include "MuCO/CustomizableObjectInstance.h"
+#include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuCO/CustomizableObjectSystem.h"
 #include "MuCOE/CustomizableObjectInstanceBakingUtils.h"
 
@@ -25,7 +26,9 @@ void UCustomizableObjectInstanceBaker::BakeInstance(UCustomizableObjectInstance*
 		FinishBakingOperation(false, nullptr);
 		return;
 	}
-	InstanceToBake = InTargetInstance;
+
+	// We clone the InTargetInstance to ensure that the baked it is not open in a COI edior.
+	InstanceToBake = InTargetInstance->Clone();
 	
 	if (Configuration.OutputPath.IsEmpty())
 	{
@@ -58,7 +61,7 @@ void UCustomizableObjectInstanceBaker::OnInstanceUpdate(const FUpdateContext& Re
 	const EUpdateResult InstanceUpdateResult = Result.UpdateResult;
 	UE_LOG(LogMutable, Display, TEXT("Instance finished update with state : %s."), *UEnum::GetValueAsString(InstanceUpdateResult));
 	
-	if (UCustomizableObjectSystem::IsUpdateResultValid(InstanceUpdateResult))
+	if (InstanceToBake->GetPrivate()->SkeletalMeshStatus == ESkeletalMeshStatus::Success)
 	{
 		Bake();
 	}
