@@ -27,7 +27,7 @@
 #include "StructUtils/PropertyBag.h"
 #include "Utils.h"
 
-DEFINE_LOG_CATEGORY_STATIC(LogAutoRTFMTests, Log, All)
+DEFINE_LOG_CATEGORY_STATIC(LogAutoRTFM_UECoreTests, Log, All)
 
 TEST_CASE("UECore.FDelegateHandle")
 {
@@ -2381,14 +2381,14 @@ TEST_CASE("UECore.UE_LOGFMT")
 	{
 		AutoRTFM::Testing::Commit([&]
 		{
-			UE_LOGFMT(LogAutoRTFMTests, Log, "{Animal} says {Sound}", TEXT("Cat"), TEXT("meow!"));
+			UE_LOGFMT(LogAutoRTFM_UECoreTests, Log, "{Animal} says {Sound}", TEXT("Cat"), TEXT("meow!"));
 		});
 	}
 	SECTION("Abort")
 	{
 		AutoRTFM::Testing::Abort([&]
 		{
-			UE_LOGFMT(LogAutoRTFMTests, Log, "{Animal} says {Sound}", TEXT("Cat"), TEXT("meow!"));
+			UE_LOGFMT(LogAutoRTFM_UECoreTests, Log, "{Animal} says {Sound}", TEXT("Cat"), TEXT("meow!"));
 			AutoRTFM::AbortTransaction();
 		});
 	}

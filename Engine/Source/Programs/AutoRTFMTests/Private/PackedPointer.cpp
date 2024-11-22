@@ -4,12 +4,13 @@
 #include <AutoRTFM/AutoRTFM.h>
 #include <inttypes.h>
 
-#pragma pack(1)
+#pragma pack(push,1)
 struct Foo
 {
     uint8_t a;
     uint64_t b;
 };
+#pragma pack(pop)
 
 TEST_CASE("PackedPointer")
 {
