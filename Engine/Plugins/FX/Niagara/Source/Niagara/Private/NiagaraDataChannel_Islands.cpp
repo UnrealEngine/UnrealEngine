@@ -152,10 +152,24 @@ void UNiagaraDataChannelHandler_Islands::BeginFrame(float DeltaTime, FNiagaraWor
 void UNiagaraDataChannelHandler_Islands::EndFrame(float DeltaTime, FNiagaraWorldManager* OwningWorld)
 {
 	Super::EndFrame(DeltaTime, OwningWorld);
+	const UNiagaraDataChannel_Islands* IslandChannel = GetChannelTyped<const UNiagaraDataChannel_Islands>();
 	for (auto It = ActiveIslands.CreateIterator(); It; ++It)
 	{
 		FNDCIsland& Island = IslandPool[*It];
 		Island.EndFrame();
+
+		if (IslandChannel->GetDebugDrawSettings().ShowBounds())
+		{
+			Island.DebugDrawBounds();
+		}
+
+		//Free up islands that are not being used.
+		if (Island.IsBeingUsed() == false && Island.GetData()->HasData() == false)
+		{
+			FreeIslands.Emplace(*It);
+			Island.OnReleased();
+			It.RemoveCurrentSwap();
+		}
 	}
 }
 
@@ -170,20 +184,6 @@ void UNiagaraDataChannelHandler_Islands::Tick(float DeltaTime, ETickingGroup Tic
 	{
 		FNDCIsland& Island = IslandPool[*It];
 		Island.Tick(TickGroup);
-
-		if(IslandChannel->GetDebugDrawSettings().ShowBounds())
-		{
-			Island.DebugDrawBounds();
-		}
-
-		//Free up islands that are not being used.
-		//We do this immediately as we leave it up to the handler systems to delay their cleanup as long as they want to.
-		if (Island.IsBeingUsed() == false)
-		{
-			FreeIslands.Emplace(*It);
-			Island.OnReleased();
-			It.RemoveCurrentSwap();
-		}
 	}
 }
 
@@ -203,9 +203,6 @@ FNDCIsland* UNiagaraDataChannelHandler_Islands::FindOrCreateIsland(const FNiagar
 	FVector Location = SearchParams.GetLocation();
 	if (AccessType == ENiagaraResourceAccess::ReadOnly)
 	{
-		//If we're reading only then we just try to find the right island to read from.
-		//When writing we'll grow/spawn islands to accommodate the data.
-
 		//First we see if this is an islands handler system.
 		if(SearchParams.GetOwner())
 		{
@@ -217,71 +214,59 @@ FNDCIsland* UNiagaraDataChannelHandler_Islands::FindOrCreateIsland(const FNiagar
 					return &Island;
 				}
 			}
-			//Failing that, we'll just return the first island that intersects the owners bounds.
-			for (int32 i : ActiveIslands)
-			{
-				FNDCIsland& Island = IslandPool[i];
-				if (Island.Intersects(SearchParams.GetOwner()->Bounds))
-				{
-					return &Island;
-				}
-			}
 		}
-		else
-		{
-			//We don't have an owning component so just return the first island to contain the location.
-			for (int32 i : ActiveIslands)
-			{
-				FNDCIsland& Island = IslandPool[i];
-				if (Island.Contains(Location))
-				{
-					return &Island;
-				}
-			}
-		}
-		return nullptr;
 	}
-	else
-	{
-		UWorld* World = GetWorld();
-		check(World);
-		double WorldTime = World->GetTimeSeconds();
 
-		//Find the first island that could contain this point.
-		//For now we do a linear search of active islands.
-		//Assuming that overall active island count will be low.
-		//If this is not the case then we'll want to add an acceleration structure to speed up this search.
-		FNDCIsland* IslandToUse = nullptr;
-		FVector MaxExtents = IslandChannel->GetMaxExtents();
-		FVector PerElementExtents = IslandChannel->GetPerElementExtents();
+	UWorld* World = GetWorld();
+	check(World);
+	double WorldTime = World->GetTimeSeconds();
+
+	//Find the first island that could contain this point.
+	//For now we do a linear search of active islands.
+	//Assuming that overall active island count will be low.
+	//If this is not the case then we'll want to add an acceleration structure to speed up this search.
+	FVector MaxExtents = IslandChannel->GetMaxExtents();
+	FVector PerElementExtents = IslandChannel->GetPerElementExtents();
+
+	if(IslandChannel->GetMode() == ENiagraDataChannel_IslandMode::AlignedStatic)
+	{
+		//for static islands we can just find the first one that contains our point.
 		for (int32 i : ActiveIslands)
 		{
 			FNDCIsland& Island = IslandPool[i];
-			if (Island.TryGrow(Location, PerElementExtents, MaxExtents))
+			if(Island.Contains(Location))
 			{
-				IslandToUse = &Island;
+				return &Island;
 			}
 		}
-
-		if (IslandToUse)
-		{
-			return IslandToUse;
-		}
-
-		//Failing that, get a init a new island from the pool.
-		int32 NewIslandIndex = ActivateNewIsland(Location);
-		if (ensure(NewIslandIndex != INDEX_NONE))
-		{
-			IslandToUse = &IslandPool[NewIslandIndex];
-		}
-
-		if (IslandToUse)
-		{
-			IslandToUse->OnAcquired(Location);
-		}
-
-		return IslandToUse;
 	}
+	else if(IslandChannel->GetMode() == ENiagraDataChannel_IslandMode::Dynamic)
+	{
+		//for dynamic islands we find the first island that can grow to accommodate this point.
+		for (int32 i : ActiveIslands)
+		{
+			FNDCIsland& Island = IslandPool[i];
+			if(Island.TryGrow(Location, PerElementExtents, MaxExtents))
+			{
+				return &Island;
+			}
+		}
+	}
+
+	//Failing that, get a init a new island from the pool.
+	FNDCIsland* IslandToUse = nullptr;
+	int32 NewIslandIndex = ActivateNewIsland(Location);
+	if (ensure(NewIslandIndex != INDEX_NONE))
+	{
+		IslandToUse = &IslandPool[NewIslandIndex];
+	}
+
+	if (IslandToUse)
+	{
+		IslandToUse->OnAcquired(Location);
+	}
+
+	return IslandToUse;
 }
 
 int32 UNiagaraDataChannelHandler_Islands::ActivateNewIsland(FVector Location)

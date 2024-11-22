@@ -1183,6 +1183,11 @@ bool FNiagaraDataChannelData::IsLayoutValid(UNiagaraDataChannelHandler* Owner)co
 	return false;
 }
 
+bool FNiagaraDataChannelData::HasData()const
+{
+	return GameData->Num() > 0 || (CPUSimData && CPUSimData->GetCurrentData()->GetNumInstances() > 0) || PublishRequestsForGPU.Num() > 0;
+}
+
 void FNiagaraDataChannelData::DestroyRenderThreadProxy(FNiagaraGpuComputeDispatchInterface* ComputeDispatchInterface)
 {
 	//We can leave the proxy to be destroyed by the dispatcher ( or in some edge cases perhaps a DI proxy ).

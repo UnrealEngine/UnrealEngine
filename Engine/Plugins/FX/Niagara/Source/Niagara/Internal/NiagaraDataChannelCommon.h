@@ -105,6 +105,10 @@ struct FNiagaraDataChannelData final : public TSharedFromThis<FNiagaraDataChanne
 
 	//Returns if this data is still valid. This can return false in cases where the owning data channel has been modified for example.
 	bool IsLayoutValid(UNiagaraDataChannelHandler* Owner)const;
+
+	//Return true if data has been written to this NDC data for the current frame.
+	bool HasData()const;
+
 private:
 
 	void CreateRenderThreadProxy(UNiagaraDataChannelHandler* Owner);
