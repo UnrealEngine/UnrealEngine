@@ -3176,6 +3176,19 @@ static FNiagaraVariant GetParameterValueFromStore(const FNiagaraVariableBase& Va
 }
 
 #if WITH_EDITOR
+bool UNiagaraComponent::CanEditChange(const FProperty* InProperty) const
+{
+	if (InProperty)
+	{
+		// We don't support changing this property as it is fully controlled by Niagara in both batached and solo mode
+		if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(FTickFunction, bStartWithTickEnabled))
+		{
+			return false;
+		}
+	}
+
+	return Super::CanEditChange(InProperty);
+}
 
 void UNiagaraComponent::PreEditChange(FProperty* PropertyAboutToChange)
 {
