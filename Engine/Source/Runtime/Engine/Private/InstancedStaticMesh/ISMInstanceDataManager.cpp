@@ -41,25 +41,6 @@ static TAutoConsoleVariable<int32> CVarInstanceDataMinInstanceCountToOptimize(
 	2,
 	TEXT("Minimum number of instances to perform optimized build for (if enabled), can be used to disable optimized build for small ISMs as there is some overhead from doing so."));
 
-namespace RenderingSpatialHash
-{
-	template <typename ScalarType>
-	inline FArchive& operator<<(FArchive& Ar, TLocation<ScalarType>& Item)
-	{
-		Ar << Item.Coord;
-		Ar << Item.Level;
-		return Ar;
-	}
-}
-
-inline FArchive& operator<<(FArchive& Ar, FInstanceSceneDataBuffers::FCompressedSpatialHashItem& Item)
-{
-	Ar << Item.Location;
-	Ar << Item.NumInstances;
-
-	return Ar;
-}
-
 FPrimitiveInstanceDataManager::FPrimitiveInstanceDataManager(UPrimitiveComponent* InPrimitiveComponent) 
 	: bNumCustomDataChanged(false)
 	, bBakedLightingDataChanged(false)
