@@ -4,6 +4,16 @@
 #include "AnalyticsEventAttribute.h"
 #include "HAL/IConsoleManager.h"
 
+int32 GFallbackASTCHDRProfile = 0;
+static FAutoConsoleVariableRef CVarFallbackASTCHDRProfile(
+	TEXT("cook.FallbackForASTCHDRProfile"),
+	GFallbackASTCHDRProfile,
+	TEXT("What Fallback Format we use if ASTC HDR Profile is not supported.")
+	TEXT("0 = Fallback to ASTC LDR")
+	TEXT("1 = Fallback to RGBA16F"),
+	ECVF_Default | ECVF_ReadOnly
+);
+
 bool FTargetPlatformSettingsBase::UsesForwardShading() const
 {
 	static IConsoleVariable* CVarForwardShading = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ForwardShading"));
@@ -103,6 +113,23 @@ bool FTargetPlatformSettingsBase::UsesASTCHDR() const
 	const bool bUsesASTCHDR = (CVarASTCHDR ? (CVarASTCHDR->GetInt() != 0) : false);
 
 	return (bUsesARMCompressor && bUsesASTCHDR);
+}
+
+
+
+FName FTargetPlatformSettingsBase::GetFallbackASTCHDR() const
+{
+	static const FName NameRGBA16F(TEXT("RGBA16F"));
+	static const FName NameASTC_RGB_LDR(TEXT("ASTC_RGB"));
+
+	switch (GFallbackASTCHDRProfile)
+	{
+	case 0:
+		return NameASTC_RGB_LDR;
+	case 1:
+		return NameRGBA16F;
+	}
+	return NameRGBA16F;
 }
 
 void FTargetPlatformSettingsBase::GetRayTracingShaderFormats(TArray<FName>& OutFormats) const

@@ -564,7 +564,7 @@ void FIOSTargetPlatformControls::GetTextureFormats( const UTexture* Texture, TAr
 		{
 			if ( TextureFormatName == NameASTC_RGB_HDR )
 			{
-				TextureFormatName = NameASTC_RGB_LDR;
+				TextureFormatName = GetTargetPlatformSettings()->GetFallbackASTCHDR();
 			}
 		}
 	}

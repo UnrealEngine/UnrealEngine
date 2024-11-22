@@ -232,6 +232,11 @@ public:
 	virtual bool UsesASTCHDR() const = 0;
 
 	/**
+	 * Gets the fallback format when ASTC HDR is not supported
+	 */
+	virtual FName GetFallbackASTCHDR() const = 0;
+
+	/**
 	* Gets the shader formats this platform can use.
 	*
 	* @param OutFormats Will contain the shader formats.

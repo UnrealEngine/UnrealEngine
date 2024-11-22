@@ -109,6 +109,8 @@ public:
 	TARGETPLATFORM_API virtual bool UsesMobileDBuffer() const override;
 
 	TARGETPLATFORM_API virtual bool UsesASTCHDR() const override;
+	
+	TARGETPLATFORM_API virtual FName GetFallbackASTCHDR() const override;
 
 	TARGETPLATFORM_API virtual void GetRayTracingShaderFormats(TArray<FName>& OutFormats) const override;
 
@@ -854,6 +856,10 @@ public:
 	virtual bool UsesASTCHDR() const override 
 	{
 		return TargetPlatformSettings->UsesASTCHDR();
+	}
+	virtual FName GetFallbackASTCHDR() const override
+	{
+		return TargetPlatformSettings->GetFallbackASTCHDR();
 	}
 	virtual void GetAllPossibleShaderFormats(TArray<FName>& OutFormats) const override 
 	{

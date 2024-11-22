@@ -124,6 +124,22 @@ bool FTargetPlatformBase::UsesASTCHDR() const
 	return (bUsesARMCompressor && GASTCHDRProfile != 0);
 }
 
+FName FTargetPlatformBase::GetFallbackASTCHDR() const
+{
+	static IConsoleVariable* CVarFallbackForASTCHDRProfile = IConsoleManager::Get().FindConsoleVariable(TEXT("cook.FallbackForASTCHDRProfile"));
+	static const FName NameRGBA16F(TEXT("RGBA16F"));
+	static const FName NameASTC_RGB_LDR(TEXT("ASTC_RGB"));
+
+	switch (CVarFallbackForASTCHDRProfile->GetInt())
+	{
+	case 0:
+		return NameASTC_RGB_LDR;
+	case 1:
+		return NameRGBA16F;
+	}
+	return NameRGBA16F;
+}
+
 void FTargetPlatformBase::GetRayTracingShaderFormats(TArray<FName>& OutFormats) const
 {
 	if (UsesRayTracing())
