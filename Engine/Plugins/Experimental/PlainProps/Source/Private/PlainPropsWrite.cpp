@@ -389,12 +389,15 @@ static void WriteSchema(TArray64<uint8>& Out, const FBuiltStructSchema& Struct, 
 	BinaryHeader.NumRangeTypes = IntCastChecked<uint16>(InnerRangeTypes.Num());
 	BinaryHeader.NumInnerSchemas = IntCastChecked<uint16>(InnerSchemas.Num());
 
-	check(IsAligned(Out.Num(), alignof(FStructSchema)));
+	const int64 Num = Out.Num(); (void)Num;
+	check(IsAligned(Num, alignof(FStructSchema)));
 	WriteData(Out, HeaderData, sizeof(HeaderData));
 	WriteArray(Out, MemberTypes);
 	WriteArray(Out, InnerRangeTypes);
 	WriteAlignedArray(Out, MakeArrayView(MemberNames));
 	WriteAlignedArray(Out, MakeArrayView(InnerSchemas));
+	check(IsAligned(Out.Num(), alignof(FStructSchema)));
+	check(Out.Num() - Num == CalculateSize(*reinterpret_cast<FStructSchema*>(Out.GetData() + Num)));
 }
 
 static bool IsFlatSequence(TConstArrayView<uint64> Constants)
@@ -458,7 +461,8 @@ static void WriteSchema(TArray64<uint8>& Out, const FBuiltEnumSchema& Enum, cons
 	BinaryHeader.Width = Enum.Width;
 	BinaryHeader.Num = IntCastChecked<uint16>(Names.Num());
 
-	check(IsAligned(Out.Num(), alignof(FEnumSchema)));
+	const int64 Num = Out.Num(); (void)Num;
+	check(IsAligned(Num, alignof(FEnumSchema)));
 	WriteData(Out, &BinaryHeader, sizeof(BinaryHeader));
 	WriteArray(Out, Names);
 	if (BinaryHeader.ExplicitConstants)
@@ -466,6 +470,7 @@ static void WriteSchema(TArray64<uint8>& Out, const FBuiltEnumSchema& Enum, cons
 		WriteEnumConstants(Out, Enum.Width, Enum.Constants);
 	}
 	WriteAlignmentPadding<FEnumSchema>(Out);
+	check(Out.Num() - Num == CalculateSize(*reinterpret_cast<FEnumSchema*>(Out.GetData() + Num)));
 }
 
 template<typename T>
