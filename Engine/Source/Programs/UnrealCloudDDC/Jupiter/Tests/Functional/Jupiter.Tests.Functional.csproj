@@ -39,6 +39,24 @@
   </ItemGroup>
 
   <ItemGroup>
+    <None Update="Builds\TestData\ExistingBlocks\file-1.bin">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Builds\TestData\ExistingBlocks\file-2.bin">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Builds\TestData\SampleBuild\large-file.bin">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Builds\TestData\SampleBuild\loose-file.bin">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Builds\TestData\SampleBuild\small-file-1.bin">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Builds\TestData\SampleBuild\small-file-2.bin">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Update="ContentId\Payloads\05d7c699a2668efdecbe48f10db0d621d736f449.uecomp">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

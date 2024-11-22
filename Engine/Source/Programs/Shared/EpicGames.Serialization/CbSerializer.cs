@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using System;
+using System.Text.Json;
+using EpicGames.Core;
 
 namespace EpicGames.Serialization
 {
@@ -204,5 +206,202 @@ namespace EpicGames.Serialization
 		/// <param name="data"></param>
 		/// <returns></returns>
 		public static T Deserialize<T>(ReadOnlyMemory<byte> data) => Deserialize<T>(new CbField(data));
+	}
+
+	/// <summary>
+	/// Helper to convert a json string into a cb object with conventions for how to detect types that json can not naturally encode
+	/// </summary>
+	public static class CbJsonReader
+	{
+		/// <summary>
+		/// Converts a json object into a CbObject
+		/// </summary>
+		/// <returns></returns>
+		public static CbObject FromJson(string json)
+		{
+			JsonDocument document = JsonDocument.Parse(json);
+			CbWriter writer = new CbWriter();
+			ReadJsonField(document.RootElement, null, writer);
+
+			return writer.ToObject();
+		}
+
+		private static void ReadJsonField(JsonElement jsonElement, string? fieldName, CbWriter writer)
+		{
+			switch (jsonElement.ValueKind)
+			{
+				case JsonValueKind.Object:
+				{
+					if (String.IsNullOrEmpty(fieldName))
+					{
+						writer.BeginObject();
+					}
+					else
+					{
+						writer.BeginObject(fieldName);
+					}
+
+					foreach (JsonProperty prop in jsonElement.EnumerateObject())
+					{
+						ReadJsonField(prop.Value, prop.Name, writer);
+					}
+					break;
+				}
+				case JsonValueKind.Array:
+				{
+					if (String.IsNullOrEmpty(fieldName))
+					{
+						writer.BeginArray();
+					}
+					else
+					{
+						writer.BeginArray(fieldName);
+					}
+
+					foreach (JsonElement prop in jsonElement.EnumerateArray())
+					{
+						ReadJsonField(prop, null, writer);
+					}
+					break;
+				}
+				case JsonValueKind.Null:
+				{
+					if (String.IsNullOrEmpty(fieldName))
+					{
+						writer.WriteNullValue();
+					}
+					else
+					{
+						writer.WriteNull(fieldName);
+					}
+					break;
+				}
+				case JsonValueKind.True:
+				{
+					if (String.IsNullOrEmpty(fieldName))
+					{
+						writer.WriteBoolValue(true);
+					}
+					else
+					{
+						writer.WriteBool(fieldName, true);
+					}
+					break;
+				}
+				case JsonValueKind.False:
+				{
+					if (String.IsNullOrEmpty(fieldName))
+					{
+						writer.WriteBoolValue(false);
+					}
+					else
+					{
+						writer.WriteBool(fieldName, false);
+					}
+					break;
+				}
+				case JsonValueKind.Number:
+				{
+					if (String.IsNullOrEmpty(fieldName))
+					{
+						writer.WriteDoubleValue(jsonElement.GetDouble());
+					}
+					else
+					{
+						writer.WriteDouble(fieldName, jsonElement.GetDouble());
+					}
+					break;
+				}
+				case JsonValueKind.String:
+				{
+					string? value = jsonElement.GetString() ?? "";
+
+					if (CbObjectId.TryParse(value, out CbObjectId oid))
+					{
+						if (String.IsNullOrEmpty(fieldName))
+						{
+							writer.WriteObjectIdValue(oid);
+						}
+						else
+						{
+							writer.WriteObjectId(fieldName, oid);
+						}
+
+						return;
+					}
+
+					{
+						if (IoHash.TryParse(value, out IoHash hash))
+						{
+							if (String.IsNullOrEmpty(fieldName))
+							{
+								writer.WriteHashValue(hash);
+							}
+							else
+							{
+								writer.WriteHash(fieldName, hash);
+							}
+
+							return;
+						}
+					}
+
+					int pos = value.IndexOf(BinaryAttachmentPrefix, StringComparison.OrdinalIgnoreCase);
+					if  (pos != -1)
+					{
+						value = value.Substring(pos);
+						if (IoHash.TryParse(value, out IoHash hash))
+						{
+							if (String.IsNullOrEmpty(fieldName))
+							{
+								writer.WriteBinaryAttachmentValue(hash);
+							}
+							else
+							{
+								writer.WriteBinaryAttachment(fieldName, hash);
+							}
+
+							return;
+						}
+					}
+
+					pos = value.IndexOf(CompactBinaryAttachmentPrefix, StringComparison.OrdinalIgnoreCase);
+					if  (pos != -1)
+					{
+						value = value.Substring(pos);
+						if (IoHash.TryParse(value, out IoHash hash))
+						{
+							if (String.IsNullOrEmpty(fieldName))
+							{
+								writer.WriteObjectAttachmentValue(hash);
+							}
+							else
+							{
+								writer.WriteObjectAttachment(fieldName, hash);
+							}
+
+							return;
+						}
+					}
+
+					if (String.IsNullOrEmpty(fieldName))
+					{
+						writer.WriteStringValue(value);
+					}
+					else
+					{
+						writer.WriteString(fieldName, value);
+					}
+					break;
+				}
+				case JsonValueKind.Undefined:
+					break;
+				default:
+					throw new NotImplementedException();
+			}
+		}
+
+		private const string CompactBinaryAttachmentPrefix = "obj/";
+		private const string BinaryAttachmentPrefix = "bin/";
 	}
 }

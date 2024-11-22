@@ -134,6 +134,11 @@ namespace Jupiter.Implementation
 		{
 			throw new NotImplementedException("DeleteBucket is not supported on a cached reference store");
 		}
+
+		public Task UpdateTTL(NamespaceId ns, BucketId bucket, RefId refId, uint ttl, CancellationToken cancellationToken = default)
+		{
+			throw new NotImplementedException("Update TTL is not supported on a cached reference store");
+		}
 	}
 
 	class UpstreamReferenceStore : RelayStore, IReferencesStore
@@ -274,6 +279,11 @@ namespace Jupiter.Implementation
 		public Task<long> DeleteBucketAsync(NamespaceId ns, BucketId bucket, CancellationToken cancellationToken)
 		{
 			throw new NotImplementedException("DeleteBucket is not supported on a upstream reference store");
+		}
+
+		public Task UpdateTTL(NamespaceId ns, BucketId bucket, RefId refId, uint ttl, CancellationToken cancellationToken = default)
+		{
+			throw new NotImplementedException("UpdateTTL is not supported on a upstream reference store");
 		}
 	}
 }

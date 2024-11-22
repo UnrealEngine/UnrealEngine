@@ -97,7 +97,7 @@ namespace Jupiter.Implementation
 				if (!blobHash.Equals(new BlobId(found.BlobIdentifier)))
 				{
 					// blob was not the same, e.g. we attempted to change the value, this is not allowed
-					throw new RefAlreadyExistsException(ns, bucket, key);
+					throw new RefAlreadyExistsException(ns, bucket, key, found.ToRefRecord());
 				}
 			}
 			else
@@ -271,6 +271,11 @@ namespace Jupiter.Implementation
 
 			// failed to delete
 			return 0L;
+		}
+
+		public Task UpdateTTL(NamespaceId ns, BucketId bucket, RefId refId, uint ttl, CancellationToken cancellationToken = default)
+		{
+			throw new NotImplementedException();
 		}
 
 		public void SetLastAccessTTLDuration(TimeSpan duration)

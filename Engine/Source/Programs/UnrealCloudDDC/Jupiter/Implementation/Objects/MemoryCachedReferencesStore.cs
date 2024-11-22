@@ -199,6 +199,11 @@ namespace Jupiter.Implementation.Objects
 			return _actualStore.DeleteBucketAsync(ns, bucket, cancellationToken);
 		}
 
+		public Task UpdateTTL(NamespaceId ns, BucketId bucket, RefId refId, uint ttl, CancellationToken cancellationToken = default)
+		{
+			return _actualStore.UpdateTTL(ns, bucket, refId, ttl, cancellationToken);
+		}
+
 		public void Clear()
 		{
 			_referenceCaches.Clear();

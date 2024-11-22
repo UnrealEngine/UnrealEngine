@@ -56,7 +56,7 @@ namespace Jupiter.Implementation
 						// check to see if we are trying to mutate the ref
 						if (!o.BlobHash.Equals(blobHash))
 						{
-							throw new RefAlreadyExistsException(ns, bucket, key);
+							throw new RefAlreadyExistsException(ns, bucket, key, o.ToRefRecord(IReferencesStore.FieldFlags.All));
 						}
 
 						return o;
@@ -207,6 +207,12 @@ namespace Jupiter.Implementation
 			}
 
 			return Task.FromResult(removedCount);
+		}
+
+		public Task UpdateTTL(NamespaceId ns, BucketId bucket, RefId refId, uint ttl, CancellationToken cancellationToken = default)
+		{
+			// we do not support ttl in memory stores
+			return Task.CompletedTask;
 		}
 
 		private static string BuildKey(NamespaceId ns, BucketId bucket, RefId name)

@@ -141,6 +141,9 @@ namespace Jupiter
 			services.AddSingleton(serviceType: typeof(IBlobIndex), BlobIndexFactory);
 			services.AddSingleton(serviceType: typeof(IAmazonS3), CreateS3);
 
+			services.AddSingleton(serviceType: typeof(IBlockStore), BlockIndexFactory);
+			services.AddSingleton(serviceType: typeof(IBuildStore), BuildStoreFactory);
+
 			services.AddSingleton<AmazonS3Store>();
 			services.AddSingleton<FileSystemStore>();
 			services.AddSingleton<AzureBlobStore>();
@@ -216,6 +219,34 @@ namespace Jupiter
 
 			services.AddSingleton<BlobStoreConsistencyCheckService>();
 			services.AddSingleton(typeof(IPeerServiceDiscovery), ServiceDiscoveryFactory);
+		}
+
+		private IBlockStore BlockIndexFactory(IServiceProvider provider)
+		{
+			UnrealCloudDDCSettings settings = provider.GetService<IOptionsMonitor<UnrealCloudDDCSettings>>()!.CurrentValue!;
+			switch (settings.BuildStoreImplementation)
+			{
+				case UnrealCloudDDCSettings.BuildStoreImplementations.Memory:
+					return ActivatorUtilities.CreateInstance<MemoryBlockStore>(provider);
+				case UnrealCloudDDCSettings.BuildStoreImplementations.Scylla:
+					return ActivatorUtilities.CreateInstance<ScyllaBlockStore>(provider);
+				default:
+					throw new NotImplementedException($"Unknown build store implementation: {settings.BuildStoreImplementation}");
+			}
+		}
+
+		private IBuildStore BuildStoreFactory(IServiceProvider provider)
+		{
+			UnrealCloudDDCSettings settings = provider.GetService<IOptionsMonitor<UnrealCloudDDCSettings>>()!.CurrentValue!;
+			switch (settings.BuildStoreImplementation)
+			{
+				case UnrealCloudDDCSettings.BuildStoreImplementations.Memory:
+					return ActivatorUtilities.CreateInstance<MemoryBuildStore>(provider);
+				case UnrealCloudDDCSettings.BuildStoreImplementations.Scylla:
+					return ActivatorUtilities.CreateInstance<ScyllaBuildStore>(provider);
+				default:
+					throw new NotImplementedException($"Unknown blob store implementation: {settings.BuildStoreImplementation}");
+			}
 		}
 
 		private IBlobIndex BlobIndexFactory(IServiceProvider provider)

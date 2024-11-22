@@ -53,6 +53,12 @@ namespace Jupiter
 			Cache
 		}
 
+		public enum BuildStoreImplementations
+		{
+			Memory,
+			Scylla,
+		}
+
 		public enum LeaderElectionImplementations
 		{
 			Static,
@@ -106,6 +112,7 @@ namespace Jupiter
 		public LeaderElectionImplementations LeaderElectionImplementation { get; set; } = LeaderElectionImplementations.Static;
 		public ContentIdStoreImplementations ContentIdStoreImplementation { get; set; } = ContentIdStoreImplementations.Memory;
 		public BlobIndexImplementations BlobIndexImplementation { get; set; } = BlobIndexImplementations.Memory;
+		public BuildStoreImplementations BuildStoreImplementation { get; set; } = BuildStoreImplementations.Memory;
 		public ServiceDiscoveryImplementations ServiceDiscoveryImplementation { get; set; } = ServiceDiscoveryImplementations.Static;
 
 		public int? MaxSingleBlobSize { get; set; } = null; // disable blob partitioning

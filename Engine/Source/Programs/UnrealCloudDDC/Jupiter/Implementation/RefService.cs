@@ -352,5 +352,10 @@ namespace Jupiter.Implementation
 			List<BlobId> referencedBlobs = await _referenceResolver.GetReferencedBlobsAsync(ns, cbObject, ignoreMissingBlobs, cancellationToken).ToListAsync(cancellationToken);
 			return referencedBlobs;
 		}
+
+		public Task UpdateTTL(NamespaceId ns, BucketId bucket, RefId refId, uint ttl, CancellationToken cancellationToken = default)
+		{
+			return _referencesStore.UpdateTTL(ns, bucket, refId, ttl, cancellationToken);
+		}
 	}
 }

@@ -21,6 +21,7 @@ namespace Jupiter.Implementation
 		private readonly IBlobService _blobService;
 		private readonly IRefService _refService;
 		private readonly IBlobIndex _blobIndex;
+		private readonly IBlockStore _blockStore;
 		private readonly ILeaderElection _leaderElection;
 		private readonly INamespacePolicyResolver _namespacePolicyResolver;
 		private readonly Tracer _tracer;
@@ -30,12 +31,13 @@ namespace Jupiter.Implementation
 		private readonly Counter<long> _deletedBlobCounter;
 
 		// ReSharper disable once UnusedMember.Global
-		public OrphanBlobCleanupRefs(IOptionsMonitor<GCSettings> gcSettings, IBlobService blobService, IRefService refService, IBlobIndex blobIndex, ILeaderElection leaderElection, INamespacePolicyResolver namespacePolicyResolver, Tracer tracer, ILogger<OrphanBlobCleanupRefs> logger, Meter meter)
+		public OrphanBlobCleanupRefs(IOptionsMonitor<GCSettings> gcSettings, IBlobService blobService, IRefService refService, IBlobIndex blobIndex, IBlockStore blockStore, ILeaderElection leaderElection, INamespacePolicyResolver namespacePolicyResolver, Tracer tracer, ILogger<OrphanBlobCleanupRefs> logger, Meter meter)
 		{
 			_gcSettings = gcSettings;
 			_blobService = blobService;
 			_refService = refService;
 			_blobIndex = blobIndex;
+			_blockStore = blockStore;
 			_leaderElection = leaderElection;
 			_namespacePolicyResolver = namespacePolicyResolver;
 			_tracer = tracer;
@@ -204,6 +206,18 @@ namespace Jupiter.Implementation
 			if (cancellationToken.IsCancellationRequested)
 			{
 				return false;
+			}
+
+			foreach (NamespaceId namespaceId in namespacesThatSharePool)
+			{
+				removeBlobScope.SetAttribute("wasBlock", true.ToString());
+
+				BlobId? metadata = await _blockStore.GetBlockMetadataAsync(namespaceId, blob);
+				if (metadata != null)
+				{
+					// this blob is a block, GC the block unique tracking
+					await _blockStore.DeleteBlockAsync(namespaceId, blob);
+				}
 			}
 
 			removeBlobScope.SetAttribute("removed", (!found).ToString());

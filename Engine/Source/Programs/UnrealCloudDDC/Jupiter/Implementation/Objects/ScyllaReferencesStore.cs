@@ -169,7 +169,7 @@ namespace Jupiter.Implementation
 					if (!oldRecord.BlobIdentifier.Equals(blobHash))
 					{
 						// blob was not the same, e.g. we attempted to change the value, this is not allowed
-						throw new RefAlreadyExistsException(ns, bucket, name);
+						throw new RefAlreadyExistsException(ns, bucket, name, oldRecord);
 					}
 					
 					// new record is the same as the old, this is fine there is no need to write anything
@@ -578,6 +578,16 @@ namespace Jupiter.Implementation
 			await _mapper.DeleteAsync<ScyllaBucket>(new ScyllaBucket(ns, bucket));
 
 			return deletedCount;
+		}
+
+		public async Task UpdateTTL(NamespaceId ns, BucketId bucket, RefId key, uint ttl, CancellationToken cancellationToken = default)
+		{
+			using TelemetrySpan scope = _tracer.BuildScyllaSpan("scylla.update_ttl");
+			ScyllaObject? o = await _mapper.SingleOrDefaultAsync<ScyllaObject>("WHERE namespace=? AND bucket=? AND name=?", ns.ToString(), bucket.ToString(), key.ToString());
+			if (o != null)
+			{
+				await _mapper.InsertAsync<ScyllaObject>(o, false, (int)ttl);
+			}
 		}
 
 		private async Task AddBucketAsync(NamespaceId ns, BucketId bucket)

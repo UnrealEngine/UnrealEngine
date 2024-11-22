@@ -1019,6 +1019,31 @@ namespace EpicGames.Serialization
 		}
 
 		/// <summary>
+		/// Writes a named object id
+		/// </summary>
+		/// <param name="writer">Writer for output data</param>
+		/// <param name="name">Name of the field</param>
+		/// <param name="objectId">The object id</param>
+		/// <exception cref="NotImplementedException"></exception>
+		public static void WriteObjectId(this ICbWriter writer, CbFieldName name, CbObjectId objectId)
+		{
+			Span<byte> buffer = writer.WriteField(CbFieldType.ObjectId, name, 12);
+			objectId.CopyTo(buffer);
+		}
+
+		/// <summary>
+		/// Writes a unnamed object id
+		/// </summary>
+		/// <param name="writer">Writer for output data</param>
+		/// <param name="objectId">The object id</param>
+		/// <exception cref="NotImplementedException"></exception>
+		public static void WriteObjectIdValue(this ICbWriter writer, CbObjectId objectId)
+		{
+			Span<byte> buffer = writer.WriteField(CbFieldType.ObjectId, default, 12);
+			objectId.CopyTo(buffer);
+		}
+
+		/// <summary>
 		/// Writes an unnamed string value
 		/// </summary>
 		/// <param name="writer">Writer for output data</param>

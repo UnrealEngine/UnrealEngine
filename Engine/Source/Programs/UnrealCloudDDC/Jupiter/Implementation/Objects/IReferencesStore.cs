@@ -43,6 +43,7 @@ namespace Jupiter.Implementation
 		Task<bool> DeleteAsync(NamespaceId ns, BucketId bucket, RefId key, CancellationToken cancellationToken = default);
 		Task<long> DropNamespaceAsync(NamespaceId ns, CancellationToken cancellationToken = default);
 		Task<long> DeleteBucketAsync(NamespaceId ns, BucketId bucket, CancellationToken cancellationToken = default);
+		Task UpdateTTL(NamespaceId ns, BucketId bucket, RefId refId, uint ttl, CancellationToken cancellationToken = default);
 	}
 
 	public class RefRecord
@@ -83,12 +84,15 @@ namespace Jupiter.Implementation
 
 	public class RefAlreadyExistsException : Exception
 	{
-		public RefAlreadyExistsException(NamespaceId ns, BucketId bucket, RefId key) : base($"Object already found {key} in bucket {bucket} namespace {ns}")
+		public RefAlreadyExistsException(NamespaceId ns, BucketId bucket, RefId key, RefRecord oldObject) : base($"Object already found {key} in bucket {bucket} namespace {ns}")
 		{
 			Namespace = ns;
 			Bucket = bucket;
 			Key = key;
+			OldObject = oldObject;
 		}
+
+		public RefRecord OldObject { get; set; }
 
 		public NamespaceId Namespace { get; }
 		public BucketId Bucket { get; }

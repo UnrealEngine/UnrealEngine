@@ -1,0 +1,1051 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+using EpicGames.AspNet;
+using EpicGames.Core;
+using EpicGames.Horde.Storage;
+using EpicGames.Serialization;
+using Jupiter.Common.Implementation;
+using Jupiter.Common;
+using Jupiter.Implementation;
+using Jupiter.Utils;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http.Extensions;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Primitives;
+using OpenTelemetry.Trace;
+using Serilog;
+using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net.Mime;
+using System.Net;
+using System.Text;
+using System.Threading.Tasks;
+using System;
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading;
+using Jupiter.Implementation.Blob;
+using Jupiter.Implementation.Builds;
+using ContentHash = Jupiter.Implementation.ContentHash;
+using CbField = EpicGames.Serialization.CbField;
+using NotImplementedException = System.NotImplementedException;
+
+namespace Jupiter.Controllers
+{
+	
+	[ApiController]
+	[Route("api/v2/builds", Order = 0)]
+	[Authorize]
+	[Produces(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
+	[FormatFilter]
+	public class BuildsController : ControllerBase
+	{
+		private readonly IRefService _refService;
+		private readonly IBlobService _blobStore;
+		private readonly IBlockStore _blockStore;
+		private readonly IDiagnosticContext _diagnosticContext;
+		private readonly FormatResolver _formatResolver;
+		private readonly BufferedPayloadFactory _bufferedPayloadFactory;
+		private readonly NginxRedirectHelper _nginxRedirectHelper;
+		private readonly INamespacePolicyResolver _namespacePolicyResolver;
+		private readonly IRequestHelper _requestHelper;
+		private readonly Tracer _tracer;
+		private readonly ILogger<BuildsController> _logger;
+		private readonly IBuildStore _buildStore;
+		private readonly IBlobIndex _blobIndex;
+		private readonly IReferenceResolver _referenceResolver;
+
+		public BuildsController(IRefService refService, IBlobService blobStore, IBlockStore blockStore, IBuildStore buildStore, IBlobIndex blobIndex, IReferenceResolver referenceResolver, IDiagnosticContext diagnosticContext, FormatResolver formatResolver, BufferedPayloadFactory bufferedPayloadFactory, NginxRedirectHelper nginxRedirectHelper, INamespacePolicyResolver namespacePolicyResolver, IRequestHelper requestHelper, Tracer tracer, ILogger<BuildsController> logger)
+		{
+			_refService = refService;
+			_blobStore = blobStore;
+			_blockStore = blockStore;
+			_buildStore = buildStore;
+			_blobIndex = blobIndex;
+			_referenceResolver = referenceResolver;
+			_diagnosticContext = diagnosticContext;
+			_formatResolver = formatResolver;
+			_bufferedPayloadFactory = bufferedPayloadFactory;
+			_nginxRedirectHelper = nginxRedirectHelper;
+			_namespacePolicyResolver = namespacePolicyResolver;
+			_requestHelper = requestHelper;
+			_tracer = tracer;
+			_logger = logger;
+		}
+
+		#region Build endpoints
+		[HttpPut("{ns}/{bucket}/{buildName}.{format?}")]
+		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> PutBuildAsync(NamespaceId ns, BucketId bucket, BuildName buildName)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
+			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
+
+			CbObject buildObject;
+			try
+			{
+				using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, HttpContext.RequestAborted);
+
+				switch (Request.ContentType)
+				{
+					 case MediaTypeNames.Application.Json:
+						{
+							await using MemoryStream ms = new MemoryStream();
+							await using Stream payloadStream = payload.GetStream();
+							await payloadStream.CopyToAsync(ms);
+							byte[] b = await ms.ToByteArrayAsync(HttpContext.RequestAborted);
+							string s = Encoding.UTF8.GetString(b);
+							buildObject = CbObject.FromJson(s);
+							break;
+						}
+					case CustomMediaTypeNames.UnrealCompactBinary:
+						{
+							await using MemoryStream ms = new MemoryStream();
+							await using Stream payloadStream = payload.GetStream();
+							await payloadStream.CopyToAsync(ms);
+							buildObject = new CbObject(ms.ToArray());
+							break;
+						}
+					default:
+						throw new Exception($"Unknown request type {Request.ContentType}");
+				}
+			}
+			catch (ClientSendSlowException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
+			}
+
+			try
+			{
+				// verify that all the required fields needed to construct a build context are present
+				BlockContext _ = BlockContext.FromObject(buildObject);
+			}
+			catch (RequiredFieldMissingException e)
+			{
+				return BadRequest(e.Message);
+			}
+
+			uint ttl = (uint)_namespacePolicyResolver.GetPoliciesForNs(ns).DefaultTTL.TotalSeconds;
+			await _buildStore.PutBuildAsync(ns, bucket, buildName, buildObject, ttl);
+
+			return Ok();
+		}
+
+		[HttpPost("{ns}/{bucket}/{buildName}/finalize")]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> FinalizeBuildAsync(NamespaceId ns, BucketId bucket, BuildName buildName)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
+			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
+
+			await _buildStore.FinalizeBuildAsync(ns, bucket, buildName);
+
+			return Ok();
+		}
+
+		[HttpGet("{ns}/{bucket}/{buildName}/ttl")]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> GetTTLAsync(NamespaceId ns, BucketId bucket, BuildName buildName)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
+			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
+
+			uint? ttl = await _buildStore.GetTTL(ns, bucket, buildName);
+
+			if (!ttl.HasValue)
+			{
+				return NotFound();
+			}
+			return Ok(new GetTTLResponse { TTL = ttl.Value});
+		}
+
+		[HttpPost("{ns}/{bucket}/{buildName}/updateTTL")]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> UpdateTTLAsync(NamespaceId ns, BucketId bucket, BuildName buildName, [FromBody] UpdateTTLRequest request)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.AdminAction });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
+			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
+
+			await foreach ((string _, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildName))
+			{
+				RefId refId = RefId.FromName($"{buildName}/{partId}");
+				await _refService.UpdateTTL(ns, bucket, refId, request.TTL);
+			}
+
+			await _buildStore.UpdateTTL(ns, bucket, buildName, request.TTL);
+
+			return Ok();
+		}
+
+		[HttpDelete("{ns}/{bucket}/{buildName}")]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> DeleteBuildAsync(NamespaceId ns, BucketId bucket, BuildName buildName)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.DeleteObject });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
+			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
+
+			await foreach ((string _, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildName))
+			{
+				RefId refId = RefId.FromName($"{buildName}/{partId}");
+				await _refService.DeleteAsync(ns, bucket, refId);
+			}
+
+			await _buildStore.DeleteBuild(ns, bucket, buildName);
+
+			return Ok();
+		}
+
+		[HttpGet("{ns}/{bucket}/{buildName}.{format?}")]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> GetBuildAsync(NamespaceId ns, BucketId bucket, BuildName buildName, string? format = null)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
+			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
+
+			BuildRecord? buildRecord = await _buildStore.GetBuildAsync(ns, bucket, buildName);
+
+			if (buildRecord == null)
+			{
+				return NotFound($"Build \"{buildName}\" in bucket {bucket} and namespace {ns}");
+			}
+
+			// write a new cb object because we want to append the parts field to it for the build parts
+			CbWriter newObjectWriter = new CbWriter();
+			newObjectWriter.BeginObject();
+			foreach (CbField field in buildRecord.BuildObject)
+			{
+				newObjectWriter.WriteField(field);
+			}
+
+			// inject the build parts into the object
+			await foreach ((string partName, CbObjectId partId) in _buildStore.GetBuildPartsAsync(ns, bucket, buildName))
+			{
+				newObjectWriter.BeginObject("parts");
+				newObjectWriter.WriteObjectId(partName, partId);
+				newObjectWriter.EndObject();
+			}
+
+			newObjectWriter.EndObject();
+			CbObject newObject = newObjectWriter.ToObject();
+			
+			string responseType = _formatResolver.GetResponseType(Request, format, CustomMediaTypeNames.UnrealCompactBinary);
+			Tracer.CurrentSpan.SetAttribute("response-type", responseType);
+
+			switch (responseType)
+			{
+				case CustomMediaTypeNames.UnrealCompactBinary:
+				{
+					Response.ContentType = CustomMediaTypeNames.UnrealCompactBinary;
+					Response.StatusCode = 200;
+					await Response.Body.WriteAsync(newObject.GetView());
+					return new EmptyResult();
+				}
+				case MediaTypeNames.Application.Json:
+				{
+					string s = newObject.ToJson();
+					Response.ContentType = MediaTypeNames.Application.Json;
+					return Ok(s);
+				}
+				default:
+					throw new NotImplementedException($"Unknown response type: {responseType}");
+			}
+		}
+
+		[HttpPost("{ns}/{bucket}/search")]
+		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> SearchBuildAsync(NamespaceId ns, BucketId bucket, [FromBody] SearchRequest searchRequest)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.EnumerateBucket });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			List<ISearchOp> searchOps = searchRequest.ToSearchOps();
+
+			List<BuildMetadata> foundResults = new List<BuildMetadata>();
+			int count = 0;
+			bool checkForMaxTime = searchRequest.Options.MaxTimeMs != 0u;
+			DateTime startTime = DateTime.Now;
+			TimeSpan maxTimeToSpend = TimeSpan.FromMilliseconds(searchRequest.Options.MaxTimeMs);
+			bool partialResult = false;
+			await foreach (BuildMetadata build in _buildStore.ListBuildsAsync(ns, bucket))
+			{
+				count++;
+				if (count < searchRequest.Options.Skip)
+				{
+					continue;
+				}
+
+				if (count >= searchRequest.Options.Max)
+				{
+					// we have considered all the builds we are allowed to
+					partialResult = true;
+					break;
+				}
+
+				TimeSpan timeSpent = DateTime.Now - startTime;
+				if (checkForMaxTime && timeSpent > maxTimeToSpend)
+				{
+					// spent all the time we were given for this query
+					OkObjectResult result = Ok(new SearchResult(foundResults, true));
+					result.StatusCode = (int)HttpStatusCode.RequestTimeout;
+					return result;
+				}
+
+				bool match = true;
+				foreach (ISearchOp op in searchOps)
+				{
+					CbObject o = build.Metadata;
+					if (!op.Matches(o))
+					{
+						match = false;
+						break;
+					}
+				}
+
+				if (match)
+				{
+					foundResults.Add(build);
+				}
+
+				if (foundResults.Count >= searchRequest.Options.Limit)
+				{
+					partialResult = true;
+					break;
+				}
+			}
+
+			return Ok(new SearchResult(foundResults, partialResult));
+		}
+		#endregion
+		#region Build parts endpoints
+		[HttpGet("{ns}/{bucket}/{buildName}/parts/{partId}.{format?}")]
+		[Produces(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Json)]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> GetBuildPartAsync(NamespaceId ns, BucketId bucket, BuildName buildName, string partId, [FromRoute] string? format = null)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			try
+			{
+				Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
+				Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
+
+				RefId refId = RefId.FromName($"{buildName}/{partId}");
+				(RefRecord objectRecord, BlobContents? blob) = await _refService.GetAsync(ns, bucket, refId, Array.Empty<string>());
+
+				if (blob == null)
+				{
+					throw new InvalidOperationException($"Blob was null when attempting to fetch {ns} {bucket} {buildName}");
+				}
+
+				if (!objectRecord.IsFinalized)
+				{
+					// we do not consider un-finalized objects as valid
+					return BadRequest(new ProblemDetails { Title = $"Build {objectRecord.Bucket} {objectRecord.Name} is not finalized." });
+				}
+
+				Response.Headers[CommonHeaders.HashHeaderName] = objectRecord.BlobIdentifier.ToString();
+				Response.Headers[CommonHeaders.LastAccessHeaderName] = objectRecord.LastAccess.ToString(CultureInfo.InvariantCulture);
+
+				async Task WriteBody(BlobContents blobContents, string contentType)
+				{
+					IServerTiming? serverTiming = Request.HttpContext.RequestServices.GetService<IServerTiming>();
+					using ServerTimingMetricScoped? serverTimingScope = serverTiming?.CreateServerTimingMetricScope("body.write", "Time spent writing body");
+
+					long contentLength = blobContents.Length;
+					using TelemetrySpan scope = _tracer.StartActiveSpan("body.write").SetAttribute("operation.name", "body.write");
+					scope.SetAttribute("content-length", contentLength);
+					const int BufferSize = 64 * 1024;
+					Stream outputStream = Response.Body;
+					Response.ContentLength = contentLength;
+					Response.ContentType = contentType;
+					Response.StatusCode = StatusCodes.Status200OK;
+					try
+					{
+						await StreamCopyOperation.CopyToAsync(blobContents.Stream, outputStream, count: null, bufferSize: BufferSize, cancel: Response.HttpContext.RequestAborted);
+					}
+					catch (OperationCanceledException)
+					{
+						// do not raise exceptions for cancelled writes
+						// as we have already started writing a response we can not change the status code
+						// so we just drop a warning and proceed
+						_logger.LogWarning("The operation was canceled while writing the body");
+					}
+				}
+
+				string responseType = _formatResolver.GetResponseType(Request, format, CustomMediaTypeNames.UnrealCompactBinary);
+				Tracer.CurrentSpan.SetAttribute("response-type", responseType);
+
+				switch (responseType)
+				{
+					case CustomMediaTypeNames.UnrealCompactBinary:
+						{
+							// for compact binary we can just serialize our internal object
+							await WriteBody(blob, CustomMediaTypeNames.UnrealCompactBinary);
+
+							break;
+						}
+					case MediaTypeNames.Application.Json:
+						{
+							byte[] blobMemory;
+							{
+								using TelemetrySpan scope = _tracer.StartActiveSpan("json.readblob").SetAttribute("operation.name", "json.readblob");
+								blobMemory = await blob.Stream.ToByteArrayAsync(HttpContext.RequestAborted);
+							}
+							CbObject cb = new CbObject(blobMemory);
+							string s = cb.ToJson();
+							await using BlobContents contents = new BlobContents(Encoding.UTF8.GetBytes(s));
+							await WriteBody(contents, MediaTypeNames.Application.Json);
+							break;
+						}
+					default:
+						throw new NotImplementedException($"Unknown expected response type {responseType}");
+				}
+
+				// this result is ignored as we write to the body explicitly
+				return new EmptyResult();
+
+			}
+			catch (NamespaceNotFoundException e)
+			{
+				return NotFound(new ProblemDetails { Title = $"Namespace {e.Namespace} did not exist" });
+			}
+			catch (RefNotFoundException)
+			{
+				return NotFound(new ProblemDetails { Title = $"Build part \'{partId}\' in build {buildName} and bucket {bucket} did not exist" });
+			}
+			catch (BlobNotFoundException e)
+			{
+				return NotFound(new ProblemDetails { Title = $"Blob {e.Blob} in {e.Ns} not found" });
+			}
+		}
+
+		[HttpPut("{ns}/{bucket}/{buildName}/parts/{partId}.{format?}")]
+		[DisableRequestSizeLimit]
+		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary, MediaTypeNames.Application.Json)]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> PutBuildPartAsync(NamespaceId ns, BucketId bucket, BuildName buildName, CbObjectId partId)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			_diagnosticContext.Set("Content-Length", Request.ContentLength ?? -1);
+			
+			Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
+			Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
+
+			CbObject payloadObject;
+			BlobId payloadHash;
+			try
+			{
+				using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, HttpContext.RequestAborted);
+
+				switch (Request.ContentType)
+				{
+					case MediaTypeNames.Application.Json:
+						{
+							await using MemoryStream ms = new MemoryStream();
+							await using Stream payloadStream = payload.GetStream();
+							await payloadStream.CopyToAsync(ms);
+							byte[] b = await ms.ToByteArrayAsync(HttpContext.RequestAborted);
+							string s = Encoding.UTF8.GetString(b);
+							payloadObject = CbObject.FromJson(s);
+							payloadHash = BlobId.FromBlob(payloadObject.GetView().ToArray());
+							break;
+						}
+					case CustomMediaTypeNames.UnrealCompactBinary:
+						{
+							await using MemoryStream ms = new MemoryStream();
+							await using Stream payloadStream = payload.GetStream();
+							await payloadStream.CopyToAsync(ms);
+							payloadObject = new CbObject(ms.ToArray());
+							payloadHash = BlobId.FromBlob(payloadObject.GetView().ToArray());
+							break;
+						}
+					default:
+						throw new Exception($"Unknown request type {Request.ContentType}");
+				}
+			}
+			catch (HashMismatchException e)
+			{
+				return BadRequest(new ProblemDetails
+				{
+					Title = $"Incorrect hash, got hash \"{e.SuppliedHash}\" but hash of content was determined to be \"{e.ContentHash}\""
+				});
+			}
+			catch (ClientSendSlowException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
+			}
+
+			CbField partNameField = payloadObject["name"];
+			if (partNameField.Equals(CbField.Empty))
+			{
+				return BadRequest("required field \'name\' was missing from part object");
+			}
+			string partName = partNameField.AsString();
+
+			uint ttl = (uint)_namespacePolicyResolver.GetPoliciesForNs(ns).DefaultTTL.TotalSeconds;
+			await _buildStore.PutBuildPartAsync(ns, bucket, buildName, partId, partName, ttl);
+
+			RefId refId = RefId.FromName($"{buildName}/{partId}");
+			try
+			{
+				{
+					using TelemetrySpan scope = _tracer.StartActiveSpan("ref.put").SetAttribute("operation.name", "ref.put");
+
+					(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.PutAsync(ns, bucket, refId, payloadHash, payloadObject, cancellationToken: HttpContext.RequestAborted);
+
+					List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
+					missingHashes.AddRange(missingBlobs);
+					ContentHash[] missingArray = missingHashes.ToArray();
+					scope.SetAttribute("NeedsCount", missingArray.Length);
+
+					if (missingHashes.Count == 0)
+					{
+						using TelemetrySpan _ = _tracer.StartActiveSpan("build.finalize").SetAttribute("operation.name", "build.finalize");
+						
+						await DoFinalizeBuildPartAsync(ns, bucket, buildName, payloadObject, cancellationToken: HttpContext.RequestAborted);
+					}
+
+					return Ok(new PutObjectResponse(missingArray));
+				}
+			}
+			catch (RefAlreadyExistsException)
+			{
+				return Problem($"Build already exists {ns} {bucket} {buildName}", statusCode: (int)HttpStatusCode.Conflict);
+			}
+		}
+
+		[HttpPost("{ns}/{bucket}/{buildName}/parts/{partId}/finalize/{hash}.{format?}")]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> FinalizeBuildPartAsync(NamespaceId ns, BucketId bucket, BuildName buildName, CbObjectId partId, BlobId hash)
+		{
+			ActionResult? accessResult = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
+			if (accessResult != null)
+			{
+				return accessResult;
+			}
+
+			try
+			{
+				Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
+				Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
+
+				RefId refId = RefId.FromName($"{buildName}/{partId}");
+				(ContentId[] missingReferences, BlobId[] missingBlobs) = await _refService.FinalizeAsync(ns, bucket, refId, hash, HttpContext.RequestAborted);
+				List<ContentHash> missingHashes = new List<ContentHash>(missingReferences);
+				missingHashes.AddRange(missingBlobs);
+
+				if (missingHashes.Count == 0)
+				{
+					using TelemetrySpan _ = _tracer.StartActiveSpan("build.finalize").SetAttribute("operation.name", "build.finalize");
+
+					(RefRecord _, BlobContents? blob) = await _refService.GetAsync(ns, bucket, refId, doLastAccessTracking: false, cancellationToken: HttpContext.RequestAborted);
+					if (blob == null)
+					{
+						throw new InvalidOperationException("No blob when attempting to finalize");
+					}
+
+					byte[] blobContents = await blob.Stream.ToByteArrayAsync(HttpContext.RequestAborted);
+					CbObject partObject = new CbObject(blobContents);
+
+					await DoFinalizeBuildPartAsync(ns, bucket, buildName, partObject, HttpContext.RequestAborted);
+				}
+
+				return Ok(new PutObjectResponse(missingHashes.ToArray()));
+			}
+			catch (ObjectHashMismatchException e)
+			{
+				return BadRequest(e.Message);
+			}
+			catch (RefNotFoundException e)
+			{
+				return NotFound(e.Message);
+			}
+		}
+
+		private async Task DoFinalizeBuildPartAsync(NamespaceId ns, BucketId bucket, BuildName buildName, CbObject partObject, CancellationToken cancellationToken)
+		{
+			BuildRecord? buildRecord = await _buildStore.GetBuildAsync(ns, bucket, buildName);
+			if (buildRecord == null)
+			{
+				throw new NotImplementedException($"No build found for namespace {ns} bucket {bucket} name {buildName}");
+			}
+
+			// no need to finalize again
+			if (buildRecord.IsFinalized)
+			{
+				return;
+			}
+
+			BlockContext blockContext = BlockContext.FromObject(buildRecord.BuildObject);
+			{
+				using TelemetrySpan _ = _tracer.StartActiveSpan("BuildService.ResolveReferences").SetAttribute("operation.name", "BuildService.ResolveReferences");
+				IAsyncEnumerable<BlobId> references = _referenceResolver.GetReferencedBlobsAsync(ns, partObject, cancellationToken: cancellationToken);
+
+				await Parallel.ForEachAsync(references, cancellationToken, async (blobId, token) =>
+				{
+					BlobId? metadataBlob = await _blockStore.GetBlockMetadataAsync(ns, blobId);
+					if (metadataBlob != null)
+					{
+						// this is a valid block because it has metadata submitted
+						await _blockStore.AddBlockToContextAsync(ns, blockContext, metadataBlob);
+					}
+				});
+			}
+		}
+
+		#endregion
+
+		#region Blob endpoints
+
+		[HttpGet("{ns}/{bucket}/{buildName}/parts/{partId}/blobs/{id}")]
+		[ProducesResponseType(type: typeof(byte[]), 200)]
+		[ProducesResponseType(type: typeof(ValidationProblemDetails), 400)]
+		[Produces(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Octet)]
+
+		public async Task<IActionResult> GetBlobAsync(
+			[FromRoute][Required] NamespaceId ns,
+#pragma warning disable IDE0060
+			[FromRoute][Required] BucketId bucket,
+			[FromRoute][Required] BuildName buildName,
+#pragma warning restore IDE0060
+			[Required] ContentId id)
+		{
+			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.ReadObject });
+			if (result != null)
+			{
+				return result;
+			}
+
+			try
+			{
+				(BlobContents blobContents, string mediaType) = await _blobStore.GetCompressedObjectAsync(ns, id, HttpContext.RequestServices, supportsRedirectUri: true);
+
+				StringValues acceptHeader = Request.Headers["Accept"];
+				if (!acceptHeader.Contains("*/*") && acceptHeader.Count != 0 && !acceptHeader.Contains(mediaType))
+				{
+					return new UnsupportedMediaTypeResult();
+				}
+
+				if (blobContents.RedirectUri != null)
+				{
+					return Redirect(blobContents.RedirectUri.ToString());
+				}
+
+				if (_nginxRedirectHelper.CanRedirect(Request, blobContents))
+				{
+					return _nginxRedirectHelper.CreateActionResult(blobContents, mediaType);
+				}
+
+				return File(blobContents.Stream, mediaType, enableRangeProcessing: true);
+			}
+			catch (BlobNotFoundException e)
+			{
+				return NotFound(new ValidationProblemDetails { Title = $"Blob {e.Blob} not found" });
+			}
+			catch (ContentIdResolveException e)
+			{
+				return NotFound(new ValidationProblemDetails { Title = $"Content Id {e.ContentId} not found" });
+			}
+		}
+
+		[HttpPut("{ns}/{bucket}/{buildName}/parts/{partId}/blobs/{id}.{format?}")]
+		[DisableRequestSizeLimit]
+		[RequiredContentType(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Octet)]
+
+		public async Task<IActionResult> PutBlobAsync(
+			[FromRoute][Required] NamespaceId ns,
+			[FromRoute][Required] BucketId bucket,
+#pragma warning disable IDE0060
+			[FromRoute][Required] BuildName buildName,
+#pragma warning restore IDE0060
+			[Required] BlobId id)
+		{
+			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
+			if (result != null)
+			{
+				return result;
+			}
+
+			_diagnosticContext.Set("Content-Length", Request.ContentLength ?? -1);
+
+			try
+			{
+				bool? bypassCache = _namespacePolicyResolver.GetPoliciesForNs(ns).BypassCacheOnWrite;
+				if (Request.ContentType == CustomMediaTypeNames.UnrealCompressedBuffer)
+				{
+					ContentId cid = ContentId.FromBlobIdentifier(id);
+					using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, HttpContext.RequestAborted);
+
+					ContentId identifier = await _blobStore.PutCompressedObjectAsync(ns, payload, cid, HttpContext.RequestServices, bucketHint: bucket, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
+
+					return Ok(new { Identifier = identifier.ToString() });
+				}
+				else if (Request.ContentType == MediaTypeNames.Application.Octet)
+				{
+					Uri? uri = await _blobStore.MaybePutObjectWithRedirectAsync(ns, id, bucketHint: bucket, cancellationToken: HttpContext.RequestAborted);
+					if (uri != null)
+					{
+						return Ok(new BlobUploadResponse(id.ToString(), uri));
+					}
+					using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, HttpContext.RequestAborted);
+
+					BlobId identifier = await _blobStore.PutObjectAsync(ns, payload, id, bucketHint: bucket, bypassCache: bypassCache, cancellationToken: HttpContext.RequestAborted);
+					return Ok(new
+					{
+						Identifier = identifier.ToString()
+					});
+				}
+				else
+				{
+					throw new NotImplementedException("Unsupported mediatype: " + Request.ContentType);
+				}
+			}
+			catch (HashMismatchException e)
+			{
+				return BadRequest(new ProblemDetails
+				{
+					Title =
+						$"Incorrect hash, got hash \"{e.SuppliedHash}\" but hash of content was determined to be \"{e.ContentHash}\""
+				});
+			}
+			catch (ResourceHasToManyRequestsException)
+			{
+				return StatusCode(StatusCodes.Status429TooManyRequests);
+			}
+			catch (ClientSendSlowException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
+			}
+		}
+
+		#endregion
+
+		#region Block endpoints
+
+		[HttpPut("{ns}/{bucket}/{buildName}/parts/{partId}/blocks/{id}.{format?}")]
+		[DisableRequestSizeLimit]
+		[RequiredContentType(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Octet)]
+		public async Task<IActionResult> PutBlockAsync(NamespaceId ns, BucketId bucket, BuildName buildName, BlobId id)
+		{
+			return await PutBlobAsync(ns, bucket, buildName, id);
+		}
+
+		[HttpPut("{ns}/{bucket}/{buildName}/parts/{partId}/blocks/{id}/metadata")]
+		[DisableRequestSizeLimit]
+		[RequiredContentType(CustomMediaTypeNames.UnrealCompactBinary)]
+		[ProducesDefaultResponseType]
+		public async Task<IActionResult> PutBlockMetadataAsync(NamespaceId ns, BucketId bucket, BuildName buildName, BlobId id)
+		{
+			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.WriteObject });
+			if (result != null)
+			{
+				return result;
+			}
+			
+			_diagnosticContext.Set("Content-Length", Request.ContentLength ?? -1);
+
+			
+			try
+			{
+				using IBufferedPayload payload = await _bufferedPayloadFactory.CreateFromRequestAsync(Request, HttpContext.RequestAborted);
+
+				await using MemoryStream ms = new MemoryStream();
+				await using Stream payloadStream = payload.GetStream();
+				await payloadStream.CopyToAsync(ms);
+				byte[] metadataBuffer = ms.ToArray();
+				BlobId metadataBlockId = BlobId.FromBlob(metadataBuffer);
+				CbObject metadataObject = new CbObject(metadataBuffer);
+				ActionResult? verifyResult = VerifyBlockMetadata(metadataObject);
+				if (verifyResult != null)
+				{
+					return verifyResult;
+				}
+				await _blobStore.PutObjectAsync(ns, payload, metadataBlockId, bucketHint: bucket, cancellationToken: HttpContext.RequestAborted);
+
+				await _blockStore.PutBlockMetadataAsync(ns, id, metadataBlockId);
+				await _blobIndex.AddBlobReferencesAsync(ns, id, metadataBlockId);
+
+				return Ok();
+			}
+			catch (ResourceHasToManyRequestsException)
+			{
+				return StatusCode(StatusCodes.Status429TooManyRequests);
+			}
+			catch (ClientSendSlowException e)
+			{
+				return Problem(e.Message, null, (int)HttpStatusCode.RequestTimeout);
+			}
+		}
+
+		private ActionResult? VerifyBlockMetadata(CbObject metadataObject)
+		{
+			if (metadataObject["offsets"].Equals(CbField.Empty))
+			{
+				return BadRequest("Missing offsets field in metadata");
+			}
+			if (metadataObject["lengths"].Equals(CbField.Empty))
+			{
+				return BadRequest("Missing lengths field in metadata");
+			}
+
+			return null;
+		}
+
+		[HttpGet("{ns}/{bucket}/{buildName}/parts/{partId}/blocks/{blockIdentifier}")]
+		[Produces(MediaTypeNames.Application.Octet, CustomMediaTypeNames.UnrealCompressedBuffer)]
+		public async Task<IActionResult> GetBlockAsync(NamespaceId ns, BucketId bucket, BuildName buildName, ContentId blockIdentifier)
+		{
+			return await GetBlobAsync(ns, bucket, buildName, blockIdentifier);
+		}
+
+		[HttpGet("{ns}/{bucket}/{buildName}/parts/{partId}/blocks/listBlocks")]
+		[Produces(CustomMediaTypeNames.UnrealCompressedBuffer, MediaTypeNames.Application.Json)]
+		public async Task<IActionResult> ListBlockAsync(NamespaceId ns, BucketId bucket, BuildName buildName, string? format = null, [FromQuery] int count = 5000, [FromQuery] int skip = 0)
+		{
+			ActionResult? result = await _requestHelper.HasAccessToNamespaceAsync(User, Request, ns, new[] { JupiterAclAction.EnumerateBucket });
+			if (result != null)
+			{
+				return result;
+			}
+
+			BuildRecord? buildRecord = await _buildStore.GetBuildAsync(ns, bucket, buildName);
+			if (buildRecord == null)
+			{
+				return NotFound($"Build {buildName} in bucket {bucket} and namespace {ns}");
+			}
+
+			BlockContext context = BlockContext.FromObject(buildRecord.BuildObject, useBaseBranch: false);
+			IAsyncEnumerable<BlockMetadata> enumerable = _blockStore.ListBlockIndexAsync(ns, context);
+
+			CbWriter responseObject = new CbWriter();
+			responseObject.BeginObject();
+			responseObject.BeginArray("blocks");
+
+			bool blocksFound = false;
+			await foreach (BlockMetadata blockMetadata in enumerable.Skip(skip).Take(count))
+			{
+				blocksFound = true;
+				try
+				{
+					await using BlobContents contents = await _blobStore.GetObjectAsync(ns, blockMetadata.MetadataBlobId);
+					byte[] b = await contents.Stream.ReadAllBytesAsync();
+					CbObject o = new CbObject(b);
+					responseObject.WriteObject(o);
+				}
+				catch (BlobNotFoundException)
+				{
+					// ignore any blobs whose metadata we fail to retrieve
+				}
+			}
+
+			if (!blocksFound)
+			{
+				context = BlockContext.FromObject(buildRecord.BuildObject, useBaseBranch: true);
+				enumerable = _blockStore.ListBlockIndexAsync(ns, context);
+				
+				await foreach (BlockMetadata blockMetadata in enumerable.Skip(skip).Take(count))
+				{
+					try
+					{
+						await using BlobContents contents = await _blobStore.GetObjectAsync(ns, blockMetadata.MetadataBlobId);
+						byte[] b = await contents.Stream.ReadAllBytesAsync();
+						CbObject o = new CbObject(b);
+						responseObject.WriteObject(o);
+					}
+					catch (BlobNotFoundException)
+					{
+						// ignore any blobs whose metadata we fail to retrieve
+					}
+				}
+			}
+
+			responseObject.EndArray();
+			responseObject.EndObject();
+
+			string responseType = _formatResolver.GetResponseType(Request, format, CustomMediaTypeNames.UnrealCompactBinary);
+			Tracer.CurrentSpan.SetAttribute("response-type", responseType);
+
+			switch (responseType)
+			{
+				case CustomMediaTypeNames.UnrealCompactBinary:
+					{
+						Response.ContentType = CustomMediaTypeNames.UnrealCompactBinary;
+						Response.StatusCode = 200;
+						await Response.Body.WriteAsync(responseObject.ToByteArray());
+						return new EmptyResult();
+					}
+				case MediaTypeNames.Application.Json:
+					{
+						CbObject o = responseObject.ToObject();
+						string s = o.ToJson();
+						Response.ContentType = MediaTypeNames.Application.Json;
+						return Ok(s);
+					}
+				default:
+					throw new NotImplementedException($"Unknown response type: {responseType}");
+			}
+		}
+		
+		#endregion
+	}
+
+	public class GetTTLResponse
+	{
+		[CbField("ttl")]
+		public uint TTL { get; set; }
+	}
+
+	public class UpdateTTLRequest
+	{
+		/// <summary>
+		/// New TTL to set in seconds, lowest valid value is 120 seconds and max is 1 year (31536000 seconds)
+		/// </summary>
+		[Range(120, 31536000)]
+		[Required]
+		[CbField("ttl")]
+		public uint TTL { get; set; }
+	}
+
+	public class BuildSearchResult
+	{
+		[CbField("buildName")]
+		public BuildName BuildName { get; set; }
+		[CbField("metadata")]
+		public CbObject Metadata { get; set; } = null!;
+	}
+	
+	public class SearchResult
+	{
+#pragma warning disable CA2227
+		[CbField("results")]
+		public List<BuildSearchResult> Results { get; set; }
+#pragma warning restore CA2227
+
+		[CbField("partialResult")]
+		public bool PartialResult { get; set; }
+
+		public SearchResult()
+		{
+			Results = new List<BuildSearchResult>();
+			PartialResult = false;
+		}
+
+		public SearchResult(List<BuildMetadata> foundResults, bool partialResult)
+		{
+			PartialResult = partialResult;
+			Results = foundResults.Select(b => new BuildSearchResult {BuildName = b.BuildName, Metadata = b.Metadata}).ToList();
+		}
+	}
+
+	public class SearchOptions
+	{
+		[CbField("limit")]
+		public int Limit { get; set; } = 500;
+
+		[CbField("skip")]
+		public int Skip { get; set; } = 0;
+
+		[CbField("max")]
+		public int Max { get; set; } = 2000;
+
+		[CbField("maxTimeMS")]
+		public uint MaxTimeMs { get; set; } = Debugger.IsAttached ? 0u : 120_000; // default to 2 minutes max per search unless debugging in which case we disable it
+	}
+
+	public class SearchRequest
+	{
+		// ReSharper disable once AutoPropertyCanBeMadeGetOnly.Global
+#pragma warning disable CA2227
+		[CbField("query")] [JsonIgnore] public CbObject? QueryCB { get; set; } = null;
+#pragma warning restore CA2227
+
+		// ReSharper disable once AutoPropertyCanBeMadeGetOnly.Global
+#pragma warning disable CA2227
+		[CbIgnore]
+		public object Query { get; set; } = new();
+#pragma warning restore CA2227
+
+		[CbField("options")]
+		public SearchOptions Options { get; set; } = new ();
+
+		internal List<ISearchOp> ToSearchOps()
+		{
+			List<ISearchOp> ops = new List<ISearchOp>();
+			if (Query is JsonElement jsonElement)
+			{
+				foreach (JsonProperty prop in jsonElement.EnumerateObject())
+				{
+					ops.AddRange(SearchOpHelpers.Parse(prop));
+
+				}
+			}
+
+			if (QueryCB != null)
+			{
+				foreach (CbField field in QueryCB)
+				{
+					ops.AddRange(SearchOpHelpers.Parse(field));
+				}
+			}
+
+			return ops;
+		}
+	}
+}
