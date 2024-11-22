@@ -9,8 +9,7 @@
     #if defined(TRIMD_PLATFORM_X86)
         #define RL_BUILD_WITH_SSE 1
         #if defined(RL_AUTODETECT_HALF_FLOATS) && !defined(RL_BUILD_WITH_HALF_FLOATS)
-            #if defined(__F16C__) || (defined(_MSC_VER) && (_MSC_VER >= 1700) && defined(__AVX__)) || \
-            (defined(__INTEL_COMPILER) && defined(__AVX__))
+            #if defined(__F16C__)
                 #define RL_BUILD_WITH_HALF_FLOATS 1
             #endif
         #endif  // RL_AUTODETECT_HALF_FLOATS
