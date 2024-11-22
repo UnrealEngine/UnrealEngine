@@ -869,17 +869,20 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 
 			for (FPackageDataEntry& PkgData : PackageState->PackageData)
 			{
+				FCompressedBuffer Payload = PkgData.CompressedPayload.Get();
 				if (bComputeHash)
 				{
-					PackageState->PackageHashes->ChunkHashes.Add(PkgData.Info.ChunkId, PkgData.CompressedPayload.Get().GetRawHash());
+					PackageState->PackageHashes->ChunkHashes.Add(PkgData.Info.ChunkId, Payload.GetRawHash());
 				}
 
-				FCbAttachment PkgDataAttachment = FCbAttachment(PkgData.CompressedPayload.Get());
+				FCbAttachment PkgDataAttachment = FCbAttachment(Payload);
 				PkgHashGen.Update(PkgDataAttachment.GetHash().GetBytes(), sizeof(FIoHash::ByteArray));
 				OplogEntry.AddAttachment(PkgDataAttachment);
 
 				OplogEntryDesc.BeginObject();
 				OplogEntryDesc << "id" << PkgData.ChunkId;
+				OplogEntryDesc << "size" << Payload.GetCompressedSize();
+				OplogEntryDesc << "rawsize" << Payload.GetRawSize();
 				OplogEntryDesc << "data" << PkgDataAttachment;
 				AppendFileNameAndRegionsToOplog(PkgData.Info.LooseFilePath, PkgData.FileRegions);
 				OplogEntryDesc.EndObject();
@@ -894,18 +897,21 @@ void FZenStoreWriter::CommitPackageInternal(FZenCommitInfo&& ZenCommitInfo)
 
 			for (FBulkDataEntry& Bulk : PackageState->BulkData)
 			{
+				FCompressedBuffer Payload = Bulk.CompressedPayload.Get();
 				if (bComputeHash)
 				{
-					PackageState->PackageHashes->ChunkHashes.Add(Bulk.Info.ChunkId, Bulk.CompressedPayload.Get().GetRawHash());
+					PackageState->PackageHashes->ChunkHashes.Add(Bulk.Info.ChunkId, Payload.GetRawHash());
 				}
 
-				FCbAttachment BulkAttachment(Bulk.CompressedPayload.Get());
+				FCbAttachment BulkAttachment(Payload);
 				PkgHashGen.Update(BulkAttachment.GetHash().GetBytes(), sizeof(FIoHash::ByteArray));
 				OplogEntry.AddAttachment(BulkAttachment);
 
 				OplogEntryDesc.BeginObject();
 				OplogEntryDesc << "id" << Bulk.ChunkId;
 				OplogEntryDesc << "type" << LexToString(Bulk.Info.BulkDataType);
+				OplogEntryDesc << "size" << Payload.GetCompressedSize();
+				OplogEntryDesc << "rawsize" << Payload.GetRawSize();
 				OplogEntryDesc << "data" << BulkAttachment;
 				AppendFileNameAndRegionsToOplog(Bulk.Info.LooseFilePath, Bulk.FileRegions);
 				OplogEntryDesc.EndObject();
