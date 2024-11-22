@@ -133,6 +133,7 @@ namespace EpicGames.Core
 				while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
 				{
 					ReadOnlySpan<byte> propertyName = reader.ValueSpan;
+
 					if (!reader.Read())
 					{
 						break;
@@ -152,6 +153,25 @@ namespace EpicGames.Core
 					else if (propertyName.SequenceEqual(LogEventPropertyName.LineCount) && reader.TokenType == JsonTokenType.Number)
 					{
 						reader.TryGetInt32(out lineCount);
+					}
+					else if (propertyName.SequenceEqual(LogEventPropertyName.Properties) && reader.TokenType == JsonTokenType.StartObject)
+					{
+						while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
+						{
+							ReadOnlySpan<byte> innerPropertyName = reader.ValueSpan;
+
+							if (!reader.Read())
+							{
+								break;
+							}
+
+							// In the case of UE_LOGFMT the event id can be nested within the properties instead
+							if (innerPropertyName.SequenceEqual(LogEventPropertyName.Id) && reader.TokenType == JsonTokenType.Number)
+							{
+								eventId = reader.GetInt32();
+							}
+							reader.Skip();
+						}
 					}
 					reader.Skip();
 				}
