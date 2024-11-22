@@ -1275,19 +1275,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return FText::GetEmpty();
 		}
 
-		Frontend::FDocumentHandle FMetasoundMemberDetailCustomization::GetDocumentHandle() const
-		{
-			if (GraphMember.IsValid())
-			{
-				if (UMetasoundEditorGraph* Graph = GraphMember->GetOwningGraph())
-				{
-					return Graph->GetDocumentHandle();
-				}
-			}
-
-			return Frontend::IDocumentController::GetInvalidHandle();
-		}
-
 		bool FMetasoundMemberDetailCustomization::IsGraphEditable() const
 		{
 			if (GraphMember.IsValid())
@@ -1544,11 +1531,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		bool FMetasoundInputDetailCustomization::GetInputInheritsDefault() const
 		{
-			if (UMetasoundEditorGraphInput* Input = Cast<UMetasoundEditorGraphInput>(GraphMember.Get()))
+			if (const UMetasoundEditorGraphInput* Input = Cast<UMetasoundEditorGraphInput>(GraphMember.Get()))
 			{
-				const TSet<FName>& InputsInheritingDefault = GetDocumentHandle()->GetRootGraph()->GetInputsInheritingDefault();
-				FName NodeName = Input->GetConstNodeHandle()->GetNodeName();
-				return InputsInheritingDefault.Contains(NodeName);
+				if (const TSet<FName>* InputsInheritingDefault = Input->GetFrontendBuilderChecked().GetGraphInputsInheritingDefault())
+				{
+					FName MemberName = Input->GetMemberName();
+					return InputsInheritingDefault->Contains(MemberName);
+				}
 			}
 
 			return false;
@@ -1567,8 +1556,16 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					MemberDefaultLiteral->Modify();
 
 					constexpr bool bDefaultIsInherited = true;
-					const FName NodeName = Input->GetConstNodeHandle()->GetNodeName();
-					GetDocumentHandle()->GetRootGraph()->SetInputInheritsDefault(NodeName, bDefaultIsInherited);
+					const FName MemberName = Input->GetMemberName();
+					FMetaSoundFrontendDocumentBuilder& DocumentBuilder = GraphMember->GetFrontendBuilderChecked();
+					DocumentBuilder.SetGraphInputInheritsDefault(MemberName, bDefaultIsInherited);
+
+					Input->UpdateFrontendDefaultLiteral(false /* bPostTransaction */);
+
+					if (UMetasoundEditorGraphMemberDefaultLiteral* Literal = Input->GetLiteral())
+					{
+						Literal->ForceRefresh();
+					}
 
 					if (UObject* Metasound = Input->GetOutermostObject())
 					{
@@ -1591,8 +1588,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					MemberDefaultLiteral->Modify();
 
 					constexpr bool bDefaultIsInherited = false;
-					const FName NodeName = Input->GetConstNodeHandle()->GetNodeName();
-					GetDocumentHandle()->GetRootGraph()->SetInputInheritsDefault(NodeName, bDefaultIsInherited);
+					const FName MemberName = Input->GetMemberName();
+					FMetaSoundFrontendDocumentBuilder& DocumentBuilder = GraphMember->GetFrontendBuilderChecked();
+					DocumentBuilder.SetGraphInputInheritsDefault(MemberName, bDefaultIsInherited);
 
 					Input->UpdateFrontendDefaultLiteral(false /* bPostTransaction */);
 
@@ -1662,13 +1660,13 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			if (InGraphVertex.IsValid() && AdvancedPinCheckbox.IsValid())
 			{
-				bool Checked = InNewState == ECheckBoxState::Checked;		
+				const bool Checked = InNewState == ECheckBoxState::Checked;
 				InGraphVertex->SetIsAdvancedDisplay(Checked);
 
 				if (FMetasoundAssetBase* MetasoundAsset = Metasound::IMetasoundUObjectRegistry::Get().GetObjectAsAssetBase(GraphMember->GetOutermostObject()))
 				{
 					MetasoundAsset->GetModifyContext().AddMemberIDsModified({ GraphMember->GetMemberID() });
-				}				
+				}
 			}
 		}
 #endif // WITH_EDITORONLY_DATA
@@ -1690,7 +1688,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			// Build preset row first if graph has managed interface, not default constructed, & not a trigger
-			const bool bIsPreset = GetDocumentHandle()->GetRootGraphClass().PresetOptions.bIsPreset;
+			const bool bIsPreset = GraphMember->GetFrontendBuilderChecked().IsPreset();
 			const bool bIsDefaultConstructed = MemberDefaultLiteral->GetLiteralType() == EMetasoundFrontendLiteralType::None;
 			const bool bIsTriggerDataType = GraphMember->GetDataType() == GetMetasoundDataTypeName<FTrigger>();
 

@@ -232,10 +232,15 @@ struct METASOUNDEDITOR_API FMetasoundGraphSchemaAction_NewVariableNode : public 
 	//~ End FMetasoundGraphSchemaAction Interface
 	
 protected:
-	// Derived classes should override this method to create the desired frontend node.
+	UE_DEPRECATED(5.6, "Deprecated in favor of direct creation via Document Builder API")
 	virtual Metasound::Frontend::FNodeHandle CreateFrontendVariableNode(const Metasound::Frontend::FGraphHandle& InFrontendGraph, const FGuid& InVariableID) const
 	{
 		return Metasound::Frontend::INodeController::GetInvalidHandle();
+	}
+
+	virtual const FMetasoundFrontendNode* CreateFrontendVariableNode(FMetaSoundFrontendDocumentBuilder& DocBuilder) const
+	{
+		return nullptr;
 	}
 };
 
@@ -254,7 +259,7 @@ struct METASOUNDEDITOR_API FMetasoundGraphSchemaAction_NewVariableAccessorNode :
 	virtual ~FMetasoundGraphSchemaAction_NewVariableAccessorNode() = default;
 
 protected:
-	virtual Metasound::Frontend::FNodeHandle CreateFrontendVariableNode(const Metasound::Frontend::FGraphHandle& InFrontendGraph, const FGuid& InVariableID) const override;
+	virtual const FMetasoundFrontendNode* CreateFrontendVariableNode(FMetaSoundFrontendDocumentBuilder& DocBuilder) const override;
 
 };
 
@@ -273,7 +278,7 @@ struct METASOUNDEDITOR_API FMetasoundGraphSchemaAction_NewVariableDeferredAccess
 	FMetasoundGraphSchemaAction_NewVariableDeferredAccessorNode(FText InNodeCategory, FText InDisplayName, FGuid InVariableID, FText InToolTip);
 	
 protected:
-	virtual Metasound::Frontend::FNodeHandle CreateFrontendVariableNode(const Metasound::Frontend::FGraphHandle& InFrontendGraph, const FGuid& InVariableID) const override;
+	virtual const FMetasoundFrontendNode* CreateFrontendVariableNode(FMetaSoundFrontendDocumentBuilder& DocBuilder) const override;
 };
 
 /** Adds a variable node to the graph */
@@ -289,9 +294,9 @@ struct METASOUNDEDITOR_API FMetasoundGraphSchemaAction_NewVariableMutatorNode : 
 	virtual ~FMetasoundGraphSchemaAction_NewVariableMutatorNode() = default;
 
 	FMetasoundGraphSchemaAction_NewVariableMutatorNode(FText InNodeCategory, FText InDisplayName, FGuid InVariableID, FText InToolTip);
-	
+
 protected:
-	virtual Metasound::Frontend::FNodeHandle CreateFrontendVariableNode(const Metasound::Frontend::FGraphHandle& InFrontendGraph, const FGuid& InVariableID) const override;
+	virtual const FMetasoundFrontendNode* CreateFrontendVariableNode(FMetaSoundFrontendDocumentBuilder& DocBuilder) const override;
 };
 
 /** Promotes an input to a graph variable & respective getter node, using its respective literal value as the default value */

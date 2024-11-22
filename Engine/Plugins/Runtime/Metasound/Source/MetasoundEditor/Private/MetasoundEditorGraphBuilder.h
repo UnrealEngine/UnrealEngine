@@ -130,8 +130,8 @@ namespace Metasound
 
 			static Frontend::FNodeHandle AddExternalNodeHandle(UObject& InMetaSound, const FMetasoundFrontendClassName& InClassName);
 
-			// Adds an variable node with the given node handle to the editor graph.
-			static UMetasoundEditorGraphVariableNode* AddVariableNode(UObject& InMetaSound, const Frontend::FConstNodeHandle& InNodeHandle, bool bInSelectNewNode = true);
+			// Adds an variable editor node with the given variable node (ex. mutator, accessor) to the editor graph.
+			static UMetasoundEditorGraphVariableNode* AddVariableNode(UObject& InMetaSound, const FGuid& InNodeID, bool bInSelectNewNode = true);
 
 			// Adds an input node to the editor graph that corresponds to the provided input template node in the document with the given ID.
 			static UMetasoundEditorGraphInputNode* AddInputNode(UObject& InMetaSound, const FGuid& InInputTemplateNodeID, bool bInSelectNewNode = true);
@@ -140,33 +140,11 @@ namespace Metasound
 			static UMetasoundEditorGraphOutputNode* AddOutputNode(UObject& InMetaSound, const FGuid& InNodeID, bool bInSelectNewNode = true);
 
 			// Create a unique name for the variable.
-			static FName GenerateUniqueVariableName(const Frontend::FConstGraphHandle& InFrontendGraph, const FString& InBaseName);
+			static FName GenerateUniqueVariableName(const FMetaSoundFrontendDocumentBuilder& InBuilder, const FString& InBaseName);
 
 			// Convenience method for walking to the outermost object and transforming to a base MetaSound
 			static FMetasoundAssetBase& GetOutermostMetaSoundChecked(UObject& InSubObject);
 			static const FMetasoundAssetBase& GetOutermostConstMetaSoundChecked(const UObject& InSubObject);
-
-			// Adds a frontend variable to the root graph of the MetaSound
-			//
-			// @param InMetaSound - FMetasoundAssetBase derived UObject.
-			// @param InTypeName - Data type of variable.
-			// @param InNameBase - (optional) Name of the Variable, if not given default naming is used.
-			// 
-			// @return The added frontend variable handle. On error, the returned handle is invalid.
-			static Frontend::FVariableHandle AddVariableHandle(UObject& InMetaSound, const FName& InTypeName, const FName* InNameBase = nullptr);
-
-			// Generates Duplicate FVariableHandle from the given handle.
-			static Frontend::FVariableHandle DuplicateVariableHandle(UObject& InMetaSound, const Frontend::FConstVariableHandle& InHandle);
-
-			// Adds a frontend variable node to root graph using the supplied node class name.
-			//
-			// @param InMetaSound - FMetasoundAssetBase derived UObject.
-			// @param InVariableID - ID of variable existing on the root graph.
-			// @param InVariableNodeClassName - FNodeClassName of the variable node to add.
-			// @param InEditorNode - (Optional) Editor node to set as referencing new variable node handle.
-			//
-			// @return The added frontend node handle. On error, the returned handle is invalid.
-			static Frontend::FNodeHandle AddVariableNodeHandle(UObject& InMetaSound, const FGuid& InVariableID, const Metasound::FNodeClassName& InVariableNodeClassName, UMetasoundEditorGraphVariableNode* InEditorNode = nullptr);
 
 			// Attempts to connect Frontend node counterparts together for provided pins.  Returns true if succeeded,
 			// and breaks pin link and returns false if failed.  If bConnectEdPins is set, will attempt to connect
@@ -232,9 +210,6 @@ namespace Metasound
 
 			// Rebuilds all editor node pins based on the provided node handle's class definition.
 			static void RebuildNodePins(UMetasoundEditorGraphNode& InGraphNode);
-
-			// Deletes all nodes from a parent graph that are linked to a given member.
-			static bool DeleteMemberNodes(const UMetasoundEditorGraphMember& InGraphMember);
 
 			// Deletes both the editor graph & frontend nodes from respective graphs
 			static bool DeleteNode(UEdGraphNode& InNode, bool bRemoveUnusedDependencies = true);

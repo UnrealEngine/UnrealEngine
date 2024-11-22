@@ -25,6 +25,7 @@
 #include "MetasoundEditorSettings.h"
 #include "MetasoundFrontend.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
+#include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
 #include "MetasoundFrontendRegistries.h"
 #include "MetasoundFrontendSearchEngine.h"
@@ -643,7 +644,11 @@ void UMetasoundEditorGraphNode::OnUpdateCommentText(const FString& NewComment)
 		const FScopedTransaction Transaction(LOCTEXT("CommentCommitted", "Comment Changed"));
 		Modify();
 		NodeComment = NewComment;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FNodeHandle NodeHandle = GetNodeHandle();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 		FMetasoundFrontendNodeStyle Style = NodeHandle->GetNodeStyle();
 		Style.Display.Comment = NewComment;
 		NodeHandle->SetNodeStyle(Style);
@@ -818,7 +823,7 @@ FString UMetasoundEditorGraphMemberNode::GetFindReferenceSearchString_Impl(EGetF
 	
 		if (!GraphMember->GetDisplayName().IsEmpty())
 		{
-			NameToSearch = GraphMember->GetDisplayName().ToString();		
+			NameToSearch = GraphMember->GetDisplayName().ToString();
 		}
 		else
 		{
@@ -1541,22 +1546,26 @@ void UMetasoundEditorGraphVariableNode::CacheBreadcrumb()
 	using namespace Metasound::Frontend;
 
 	Breadcrumb = { };
+
 	if (Variable)
 	{
-		FConstVariableHandle VariableHandle = Variable->GetConstVariableHandle();
+		if (const FMetasoundFrontendVariable* FrontendVariable = Variable->GetFrontendVariable())
+		{
+			Breadcrumb.MemberName = FrontendVariable->Name;
+			Breadcrumb.DataType = FrontendVariable->TypeName;
 
-		Breadcrumb.MemberName = VariableHandle->GetName();
-		Breadcrumb.DataType = VariableHandle->GetDataType();
-		// Hack to reuse the default literals breadcrumb property for variables, which only have a single (rather than paged) literals
-		TMap<FGuid, FMetasoundFrontendLiteral> DefaultLiterals;
-		DefaultLiterals.Add(DefaultPageID, VariableHandle->GetLiteral());
-		Breadcrumb.DefaultLiterals = DefaultLiterals;
+			// Hack to reuse the default literals breadcrumb property for variables, which only have a single (rather than paged) literals
+			Breadcrumb.DefaultLiterals = TMap<FGuid, FMetasoundFrontendLiteral>
+			{
+				{ DefaultPageID, FrontendVariable->Literal }
+			};
 
-		FMetasoundFrontendVertexMetadata VertexMetadata;
-		VertexMetadata.SetDisplayName(VariableHandle->GetDisplayName());
-		VertexMetadata.SetDescription(VariableHandle->GetDescription());
-		
-		Breadcrumb.VertexMetadata = VertexMetadata;
+			FMetasoundFrontendVertexMetadata VertexMetadata;
+			VertexMetadata.SetDisplayName(FrontendVariable->DisplayName);
+			VertexMetadata.SetDescription(FrontendVariable->Description);
+
+			Breadcrumb.VertexMetadata = VertexMetadata;
+		}
 	}
 }
 
@@ -1623,6 +1632,22 @@ FName UMetasoundEditorGraphVariableNode::GetCornerIcon() const
 	}
 
 	return Super::GetCornerIcon();
+}
+
+void UMetasoundEditorGraphVariableNode::GetPinHoverText(const UEdGraphPin& Pin, FString& OutHoverText) const
+{
+	using namespace Metasound::Editor;
+	using namespace Metasound::Frontend;
+
+	if (Variable)
+	{
+		OutHoverText = Variable->GetBreadcrumb().Description.ToString();
+	}
+
+	if (OutHoverText.IsEmpty())
+	{
+		Super::GetPinHoverText(Pin, OutHoverText);
+	}
 }
 
 void UMetasoundEditorGraphVariableNode::PinDefaultValueChanged(UEdGraphPin* Pin)

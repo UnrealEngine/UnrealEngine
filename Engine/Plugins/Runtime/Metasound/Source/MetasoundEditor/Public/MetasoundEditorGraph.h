@@ -240,7 +240,7 @@ public:
 	/** Whether the displayed default supports paged values or is a single default value (i.e. characterized per page). */
 	virtual bool IsDefaultPaged() const { return false; }
 
-	/** Cache breadcrumb data before copying member to the clipboard*/
+	/** Cache breadcrumb data before copying member to the clipboard */
 	virtual void CacheBreadcrumb() { };
 
 #if WITH_EDITOR
@@ -352,7 +352,7 @@ public:
 	bool SetIsAdvancedDisplay(const bool IsAdvancedDisplay);
 #endif // WITH_EDITORONLY_DATA
 
-	/** Returns the node handle associated with the vertex. */
+	UE_DEPRECATED(5.6, "Node Handles are actively being deprecated, use the MetaSound Frontend Document Builder API")
 	Metasound::Frontend::FNodeHandle GetNodeHandle();
 
 	/** Returns the node handle associated with the vertex. */
@@ -477,10 +477,12 @@ public:
 	/* ~EndUMetasoundEditorGraphMember interface */
 
 	const FGuid& GetVariableID() const;
+	const FMetasoundFrontendVariable* GetFrontendVariable() const;
 
 	/**Returns Breadcrumb data of this Variable*/
 	const FMetasoundEditorGraphVariableBreadcrumb& GetBreadcrumb() const { return Breadcrumb; };
 
+	UE_DEPRECATED(5.6, "")
 	Metasound::Frontend::FVariableHandle GetVariableHandle();
 	Metasound::Frontend::FConstVariableHandle GetConstVariableHandle() const;
 
@@ -513,7 +515,7 @@ private:
 
 	FVariableEditorNodes GetVariableNodes() const;
 	FVariableNodeLocations GetVariableNodeLocations() const;
-	void AddVariableNodes(UObject& InMetasound, Metasound::Frontend::FGraphHandle& InFrontendGraph, const FVariableNodeLocations& InNodeLocs);
+	void AddVariableNodes(UObject& InMetaSound, const FVariableNodeLocations& InNodeLocs);
 };
 
 UCLASS()
@@ -525,9 +527,14 @@ public:
 	UE_DEPRECATED(5.5, "Input node creation is no longer supported publically via the MetasoundEditorGraph.")
 	UMetasoundEditorGraphInputNode* CreateInputNode(Metasound::Frontend::FNodeHandle InNodeHandle, bool bInSelectNewNode);
 
+	UE_DEPRECATED(5.6, "Document Handles are actively being deprecated, use the MetaSound Frontend Document Builder API")
 	Metasound::Frontend::FDocumentHandle GetDocumentHandle();
+
 	Metasound::Frontend::FConstDocumentHandle GetDocumentHandle() const;
+
+	UE_DEPRECATED(5.6, "Document Handles are actively being deprecated, use the MetaSound Frontend Document Builder API")
 	Metasound::Frontend::FGraphHandle GetGraphHandle();
+
 	Metasound::Frontend::FConstGraphHandle GetGraphHandle() const;
 
 	virtual void PreSave(FObjectPreSaveContext InSaveContext) override;
@@ -579,14 +586,21 @@ public:
 	UMetasoundEditorGraphInput* FindInput(FGuid InNodeID) const;
 	UMetasoundEditorGraphInput* FindInput(FName InName) const;
 	UMetasoundEditorGraphInput* FindOrAddInput(const FGuid& InNodeID);
+
+	UE_DEPRECATED(5.6, "ConstNodeHandle is being deprecated, use overload which is provided NodeID instead")
 	UMetasoundEditorGraphInput* FindOrAddInput(Metasound::Frontend::FConstNodeHandle InNodeHandle);
 
 	UMetasoundEditorGraphOutput* FindOutput(FGuid InNodeID) const;
 	UMetasoundEditorGraphOutput* FindOutput(FName InName) const;
 	UMetasoundEditorGraphOutput* FindOrAddOutput(const FGuid& InNodeID);
+
+	UE_DEPRECATED(5.6, "ConstNodeHandle is being deprecated, use overload which is provided NodeID instead")
 	UMetasoundEditorGraphOutput* FindOrAddOutput(Metasound::Frontend::FConstNodeHandle InNodeHandle);
 
 	UMetasoundEditorGraphVariable* FindVariable(const FGuid& InVariableID) const;
+	UMetasoundEditorGraphVariable* FindOrAddVariable(FName VariableName);
+
+	UE_DEPRECATED(5.6, "ConstVariableHandle is being deprecated, use overload which is provided VariableName instead")
 	UMetasoundEditorGraphVariable* FindOrAddVariable(const Metasound::Frontend::FConstVariableHandle& InVariableHandle);
 
 	UMetasoundEditorGraphMember* FindMember(FGuid InMemberID) const;
@@ -625,13 +639,13 @@ private:
 	}
 
 public:
-	UE_DEPRECATED(5.5, "Use the associated Frontend builder and synchronize the graph remove a given member.")
+	UE_DEPRECATED(5.5, "Use the associated Frontend builder and synchronize the graph to remove a given editor member.")
 	bool RemoveMember(UMetasoundEditorGraphMember& InGraphMember) { return false; }
 
-	UE_DEPRECATED(5.5, "Use the associated Frontend builder and synchronize the graph remove all member nodes.")
+	UE_DEPRECATED(5.5, "Use the associated Frontend builder and synchronize the graph to remove all editor member nodes.")
 	bool RemoveMemberNodes(UMetasoundEditorGraphMember& InGraphMember) { return false; }
 
-	UE_DEPRECATED(5.5, "Use RemoveMember instead")
+	UE_DEPRECATED(5.5, "Use the associated Frontend builder and synchronize the graph to remove all editor member nodes")
 	bool RemoveFrontendMember(UMetasoundEditorGraphMember& InGraphMember) { return false; }
 
 	friend class UMetaSoundFactory;

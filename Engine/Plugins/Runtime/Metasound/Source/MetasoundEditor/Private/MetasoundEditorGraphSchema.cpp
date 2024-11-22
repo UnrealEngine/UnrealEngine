@@ -275,7 +275,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				const FMetasoundFrontendClassName& ClassName = InVariableClass.Metadata.GetClassName();
 
 				UMetasoundEditorGraph* MetaSoundGraph = CastChecked<UMetasoundEditorGraph>(ConnectedNode->GetGraph());
-				const FName NodeName = FGraphBuilder::GenerateUniqueVariableName(MetaSoundGraph->GetGraphHandle(), BaseName.ToString());
+				FMetaSoundFrontendDocumentBuilder& DocBuilder = MetaSoundGraph->GetBuilderChecked().GetBuilder();
+				const FName NodeName = FGraphBuilder::GenerateUniqueVariableName(DocBuilder, BaseName.ToString());
 
 				const FScopedTransaction Transaction(FText::Format(
 					LOCTEXT("PromoteNodeVertexToGraphVariableFormat", "Promote MetaSound Node {0} to {1}"),
@@ -293,49 +294,49 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					FGraphBuilder::GetPinLiteral(FromPin, DefaultValue);
 				}
 
-				FVariableHandle VariableHandle = FGraphBuilder::AddVariableHandle(ParentMetaSound, DataType);
-				if (ensure(VariableHandle->IsValid()))
+				const FMetasoundFrontendVariable* FrontendVariable = DocBuilder.AddGraphVariable(NodeName, DataType);
+				if (ensure(FrontendVariable))
 				{
-					UMetasoundEditorGraphVariable* Variable = MetaSoundGraph->FindOrAddVariable(VariableHandle);
+					UMetasoundEditorGraphVariable* Variable = MetaSoundGraph->FindOrAddVariable(FrontendVariable->Name);
 					if (ensure(Variable))
 					{
-						constexpr bool bPostSubTransaction = false;
-						Variable->SetMemberName(NodeName, bPostSubTransaction);
-
-						FConstNodeHandle NodeHandle = FGraphBuilder::AddVariableNodeHandle(ParentMetaSound, Variable->GetVariableID(), ClassName.ToNodeClassName());
-
-						if (UMetasoundEditorGraphVariableNode* NewGraphNode = FGraphBuilder::AddVariableNode(ParentMetaSound, NodeHandle))
+						const FMetasoundFrontendNode* NewVariableNode = DocBuilder.AddGraphVariableNode(FrontendVariable->Name, InVariableClass.Metadata.GetType());
+						if (ensure(NewVariableNode))
 						{
-							NewGraphNode->UpdateFrontendNodeLocation(InLocation);
-							NewGraphNode->SyncLocationFromFrontendNode();
-
-							// Set the literal using the new value if connecting to an input
-							if (FromPin.Direction == EGPD_Input)
+							UMetasoundEditorGraphVariableNode* NewGraphNode = FGraphBuilder::AddVariableNode(ParentMetaSound, NewVariableNode->GetID());
+							if (ensure(NewGraphNode))
 							{
-								UMetasoundEditorGraphMemberDefaultLiteral* DefaultLiteral = Variable->GetLiteral();
-								if (ensure(DefaultLiteral))
+								NewGraphNode->UpdateFrontendNodeLocation(InLocation);
+								NewGraphNode->SyncLocationFromFrontendNode();
+
+								// Set the literal using the new value if connecting to an input
+								if (FromPin.Direction == EGPD_Input)
 								{
-									DefaultLiteral->SetFromLiteral(DefaultValue);
+									UMetasoundEditorGraphMemberDefaultLiteral* DefaultLiteral = Variable->GetLiteral();
+									if (ensure(DefaultLiteral))
+									{
+										DefaultLiteral->SetFromLiteral(DefaultValue);
+									}
+
+									// Ensures the setter node value is synced with the editor literal value
+									constexpr bool bPostTransaction = false;
+									Variable->UpdateFrontendDefaultLiteral(bPostTransaction);
 								}
 
-								// Ensures the setter node value is synced with the editor literal value
-								constexpr bool bPostTransaction = false;
-								Variable->UpdateFrontendDefaultLiteral(bPostTransaction);
-							}
-
-							UEdGraphNode* EdGraphNode = CastChecked<UEdGraphNode>(NewGraphNode);
-							if (ensure(SchemaPrivate::TryConnectNewNodeToMatchingDataTypePin(*EdGraphNode, &FromPin)))
-							{
-								FGraphBuilder::RegisterGraphWithFrontend(ParentMetaSound);
-								if (bSelectNode)
+								UEdGraphNode* EdGraphNode = CastChecked<UEdGraphNode>(NewGraphNode);
+								if (ensure(SchemaPrivate::TryConnectNewNodeToMatchingDataTypePin(*EdGraphNode, &FromPin)))
 								{
-									SchemaPrivate::SelectNodeInEditorForRename(*MetaSoundGraph, *NewGraphNode);
+									FGraphBuilder::RegisterGraphWithFrontend(ParentMetaSound);
+									if (bSelectNode)
+									{
+										SchemaPrivate::SelectNodeInEditorForRename(*MetaSoundGraph, *NewGraphNode);
+									}
+									else
+									{
+										SchemaPrivate::SelectNodeInEditor(*MetaSoundGraph, *NewGraphNode);
+									}
+									return EdGraphNode;
 								}
-								else
-								{
-									SchemaPrivate::SelectNodeInEditor(*MetaSoundGraph, *NewGraphNode);
-								}
-								return EdGraphNode;
 							}
 						}
 					}
@@ -474,13 +475,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				InputVertex->TypeName,
 				Builder.GetNodeInputAccessType(InputVertexHandle.NodeID, InputVertex->VertexID)
 			};
-			FMetasoundFrontendClassInput ClassInput = FGraphBuilder::CreateUniqueClassInput(ParentMetasound, VertexParams, DefaultLiterals, &InputVertex->Name);
-			if (const FMetasoundFrontendNode* NewNode = Builder.AddGraphInput(ClassInput))
+
+			const FMetasoundFrontendNode* NewNode = nullptr;
+			{
+				FMetasoundFrontendClassInput ClassInput = FGraphBuilder::CreateUniqueClassInput(ParentMetasound, VertexParams, DefaultLiterals, &InputVertex->Name);
+				NewNode = Builder.AddGraphInput(MoveTemp(ClassInput));
+			}
+
+			if (ensure(NewNode))
 			{
 				UMetasoundEditorGraphInput* Input = MetasoundGraph->FindOrAddInput(NewNode->GetID());
 				if (ensure(Input))
 				{
-					if (const FMetasoundFrontendNode* NewTemplateNode = FInputNodeTemplate::CreateNode(Builder, ClassInput.Name))
+					if (const FMetasoundFrontendNode* NewTemplateNode = FInputNodeTemplate::CreateNode(Builder, InputVertex->Name))
 					{
 						if (UMetasoundEditorGraphNode* NewGraphNode = FGraphBuilder::AddInputNode(ParentMetasound, NewTemplateNode->GetID()))
 						{
@@ -772,7 +779,10 @@ UEdGraphNode* FMetasoundGraphSchemaAction_NewInput::PerformAction(UEdGraph* Pare
 		return nullptr;
 	}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FNodeHandle InputNodeHandle = Input->GetNodeHandle();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	if (!ensure(InputNodeHandle->IsValid()))
 	{
 		return nullptr;
@@ -946,10 +956,10 @@ UEdGraphNode* FMetasoundGraphSchemaAction_NewVariableNode::PerformAction(UEdGrap
 				MetasoundGraph->Modify();
 				Variable->Modify();
 				
-				FConstNodeHandle FrontendNode = CreateFrontendVariableNode(MetasoundGraph->GetGraphHandle(), VariableID);
-				if (ensure(FrontendNode->IsValid()))
+				const FMetasoundFrontendNode* FrontendNode = CreateFrontendVariableNode(MetasoundGraph->GetBuilderChecked().GetBuilder());
+				if (ensure(FrontendNode))
 				{
-					if (UMetasoundEditorGraphVariableNode* NewGraphNode = FGraphBuilder::AddVariableNode(*ParentMetasound, FrontendNode, bSelectNewNode))
+					if (UMetasoundEditorGraphVariableNode* NewGraphNode = FGraphBuilder::AddVariableNode(*ParentMetasound, FrontendNode->GetID(), bSelectNewNode))
 					{
 						NewGraphNode->Modify();
 						NewGraphNode->UpdateFrontendNodeLocation(Location);
@@ -985,9 +995,14 @@ FMetasoundGraphSchemaAction_NewVariableAccessorNode::FMetasoundGraphSchemaAction
 {
 }
 
-Metasound::Frontend::FNodeHandle FMetasoundGraphSchemaAction_NewVariableAccessorNode::CreateFrontendVariableNode(const Metasound::Frontend::FGraphHandle& InFrontendGraph, const FGuid& InVariableID) const
+const FMetasoundFrontendNode* FMetasoundGraphSchemaAction_NewVariableAccessorNode::CreateFrontendVariableNode(FMetaSoundFrontendDocumentBuilder& DocBuilder) const
 {
-	return InFrontendGraph->AddVariableAccessorNode(InVariableID);
+	if (const FMetasoundFrontendVariable* Variable = DocBuilder.FindGraphVariable(VariableID))
+	{
+		return DocBuilder.AddGraphVariableAccessorNode(Variable->Name);
+	}
+
+	return nullptr;
 }
 
 FMetasoundGraphSchemaAction_NewVariableDeferredAccessorNode::FMetasoundGraphSchemaAction_NewVariableDeferredAccessorNode(FText InNodeCategory, FText InDisplayName, FGuid InVariableID, FText InToolTip)
@@ -995,9 +1010,14 @@ FMetasoundGraphSchemaAction_NewVariableDeferredAccessorNode::FMetasoundGraphSche
 {
 }
 
-Metasound::Frontend::FNodeHandle FMetasoundGraphSchemaAction_NewVariableDeferredAccessorNode::CreateFrontendVariableNode(const Metasound::Frontend::FGraphHandle& InFrontendGraph, const FGuid& InVariableID) const
+const FMetasoundFrontendNode* FMetasoundGraphSchemaAction_NewVariableDeferredAccessorNode::CreateFrontendVariableNode(FMetaSoundFrontendDocumentBuilder& DocBuilder) const
 {
-	return InFrontendGraph->AddVariableDeferredAccessorNode(InVariableID);
+	if (const FMetasoundFrontendVariable* Variable = DocBuilder.FindGraphVariable(VariableID))
+	{
+		return DocBuilder.AddGraphVariableDeferredAccessorNode(Variable->Name);
+	}
+
+	return nullptr;
 }
 
 FMetasoundGraphSchemaAction_NewVariableMutatorNode::FMetasoundGraphSchemaAction_NewVariableMutatorNode(FText InNodeCategory, FText InDisplayName, FGuid InVariableID, FText InToolTip)
@@ -1005,19 +1025,14 @@ FMetasoundGraphSchemaAction_NewVariableMutatorNode::FMetasoundGraphSchemaAction_
 {
 }
 
-Metasound::Frontend::FNodeHandle FMetasoundGraphSchemaAction_NewVariableMutatorNode::CreateFrontendVariableNode(const Metasound::Frontend::FGraphHandle& InFrontendGraph, const FGuid& InVariableID) const
+const FMetasoundFrontendNode* FMetasoundGraphSchemaAction_NewVariableMutatorNode::CreateFrontendVariableNode(FMetaSoundFrontendDocumentBuilder& DocBuilder) const
 {
-	using namespace Metasound::Frontend;
-
-	// Only one mutator node should exist per variable. Check to
-	// make sure that one does not already exist for this variable.
-	FConstVariableHandle Variable = InFrontendGraph->FindVariable(InVariableID);
-	FConstNodeHandle MutatorNode = Variable->FindMutatorNode();
-	if (ensure(!MutatorNode->IsValid()))
+	if (const FMetasoundFrontendVariable* Variable = DocBuilder.FindGraphVariable(VariableID))
 	{
-		return InFrontendGraph->FindOrAddVariableMutatorNode(InVariableID);
+		return DocBuilder.AddGraphVariableMutatorNode(Variable->Name);
 	}
-	return INodeController::GetInvalidHandle();
+
+	return nullptr;
 }
 
 UEdGraphNode* FMetasoundGraphSchemaAction_NewFromSelected::PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode /* = true*/)
@@ -1904,7 +1919,7 @@ FText UMetasoundEditorGraphSchema::GetPinDisplayName(const UEdGraphPin* Pin) con
 				UMetasoundEditorGraphMember* Member = MemberNode->GetMember();
 				if (ensure(Member))
 				{
-					return MemberNode->GetMember()->GetDisplayName();
+					return Member->GetDisplayName();
 				}
 			}
 		}

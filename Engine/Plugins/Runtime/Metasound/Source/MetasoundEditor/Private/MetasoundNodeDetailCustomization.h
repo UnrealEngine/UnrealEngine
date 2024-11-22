@@ -357,7 +357,6 @@ namespace Metasound
 			// End of IDetailCustomization interface
 
 			void OnNameChanged(const FText& InNewName);
-			Frontend::FDocumentHandle GetDocumentHandle() const;
 			FText GetName() const;
 			bool IsGraphEditable() const;
 			FText GetDisplayName() const;
