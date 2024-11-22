@@ -3180,6 +3180,11 @@ FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
 
 				UnnamedSection.AddEntry(CreateToggleRealtimeEntry());
 
+				if (const UUnrealEdViewportToolbarContext* Context = Submenu->FindContext<UUnrealEdViewportToolbarContext>())
+				{
+					UnnamedSection.AddEntry(CreateRemoveRealtimeOverrideEntry(Context->Viewport));
+				}
+
 				UnnamedSection.AddSubMenu(
 					"ScreenPercentage",
 					LOCTEXT("ScreenPercentageSubMenu", "Screen Percentage"),
@@ -3427,6 +3432,52 @@ FToolMenuEntry CreateToggleRealtimeEntry()
 				InnerSection.AddEntry(ToggleRealtime);
 			}
 		)
+	);
+}
+
+FToolMenuEntry CreateRemoveRealtimeOverrideEntry(TWeakPtr<SEditorViewport> WeakViewport)
+{
+	FUIAction Action;
+	Action.ExecuteAction = FExecuteAction::CreateLambda(
+		[WeakViewport]()
+		{
+			if (TSharedPtr<SEditorViewport> ViewportPinned = WeakViewport.Pin())
+			{
+				ViewportPinned->GetViewportClient()->PopRealtimeOverride();
+			}
+		}
+	);
+	Action.IsActionVisibleDelegate = FIsActionButtonVisible::CreateLambda(
+		[WeakViewport]() -> bool
+		{
+			if (TSharedPtr<SEditorViewport> ViewportPinned = WeakViewport.Pin())
+			{
+				return ViewportPinned->GetViewportClient()->IsRealtimeOverrideSet();
+			}
+
+			return false;
+		}
+	);
+
+	TAttribute<FText> Tooltip = TAttribute<FText>::CreateLambda(
+		[WeakViewport]()
+		{
+			if (TSharedPtr<SEditorViewport> ViewportPinned = WeakViewport.Pin())
+			{
+				return FText::Format(
+					LOCTEXT(
+						"DisableRealtimeOverrideToolTip", "Realtime is currently overridden by \"{0}\". Click to remove that override."
+					),
+					ViewportPinned->GetViewportClient()->GetRealtimeOverrideMessage()
+				);
+			}
+
+			return FText::GetEmpty();
+		}
+	);
+
+	return FToolMenuEntry::InitMenuEntry(
+		"DisableRealtimeOverride", LOCTEXT("DisableRealtimeOverride", "Disable Realtime Override"), Tooltip, FSlateIcon(), Action
 	);
 }
 

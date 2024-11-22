@@ -1768,6 +1768,12 @@ FToolMenuEntry CreatePerformanceAndScalabilitySubmenu()
 					FToolMenuSection& UnnamedSection = Submenu->FindOrAddSection(NAME_None);
 
 					UnnamedSection.AddEntry(UE::UnrealEd::CreateToggleRealtimeEntry());
+
+					if (const UUnrealEdViewportToolbarContext* Context =
+							Submenu->FindContext<UUnrealEdViewportToolbarContext>())
+					{
+						UnnamedSection.AddEntry(UE::UnrealEd::CreateRemoveRealtimeOverrideEntry(Context->Viewport));
+					}
 				}
 
 				{

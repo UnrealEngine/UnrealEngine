@@ -188,6 +188,7 @@ UNREALED_API FToolMenuEntry CreateDefaultShowSubmenu();
 UNREALED_API void AddDefaultShowFlags(UToolMenu* InMenu);
 
 UNREALED_API FToolMenuEntry CreateToggleRealtimeEntry();
+UNREALED_API FToolMenuEntry CreateRemoveRealtimeOverrideEntry(TWeakPtr<SEditorViewport> WeakViewport);
 
 UNREALED_API FOnViewportClientCamSpeedChanged& OnViewportClientCamSpeedChanged();
 UNREALED_API FOnViewportClientCamSpeedScalarChanged& OnViewportClientCamSpeedScalarChanged();

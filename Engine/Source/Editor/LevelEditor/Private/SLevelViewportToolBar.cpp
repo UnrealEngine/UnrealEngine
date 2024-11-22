@@ -497,21 +497,9 @@ void SLevelViewportToolBar::FillOptionsMenu(UToolMenu* Menu)
 
 			// Add an option to disable the temporary override if there is one
 			{
-				FUIAction Action;
-				Action.ExecuteAction.BindSP(this, &SLevelViewportToolBar::OnDisableRealtimeOverride);
-				Action.IsActionVisibleDelegate.BindSP(this, &SLevelViewportToolBar::IsRealtimeOverrideToggleVisible);
-
-				TAttribute<FText> Tooltip(this, &SLevelViewportToolBar::GetRealtimeOverrideTooltip);
-
-				Section.AddMenuEntry(
-					"DisableRealtimeOverride",
-					LOCTEXT("DisableRealtimeOverride", "Disable Realtime Override"),
-					Tooltip,
-					FSlateIcon(),
-					Action);
+				Section.AddEntry(UE::UnrealEd::CreateRemoveRealtimeOverrideEntry(Viewport));
 
 				Section.AddSeparator("DisableRealtimeOverrideSeparator");
-					
 			}
 
 			Section.AddMenuEntry(FEditorViewportCommands::Get().ToggleFPS);
@@ -1005,35 +993,6 @@ void SLevelViewportToolBar::FillViewMenu(UToolMenu* Menu)
 	Menu->Context.AddObject(ContextObject);
 
 	UE::LevelEditor::PopulateViewModesMenu(Menu);
-}
-
-
-void SLevelViewportToolBar::OnDisableRealtimeOverride()
-{
-	if (TSharedPtr<SLevelViewport> ViewportPinned = Viewport.Pin())
-	{
-		ViewportPinned->GetLevelViewportClient().PopRealtimeOverride();
-	}
-}
-
-bool SLevelViewportToolBar::IsRealtimeOverrideToggleVisible() const
-{
-	if (TSharedPtr<SLevelViewport> ViewportPinned = Viewport.Pin())
-	{
-		return ViewportPinned->GetLevelViewportClient().IsRealtimeOverrideSet();
-	}
-
-	return false;
-}
-
-FText SLevelViewportToolBar::GetRealtimeOverrideTooltip() const
-{
-	if (TSharedPtr<SLevelViewport> ViewportPinned = Viewport.Pin())
-	{
-		return FText::Format(LOCTEXT("DisableRealtimeOverrideToolTip", "Realtime is currently overridden by \"{0}\".  Click to remove that override"), ViewportPinned->GetLevelViewportClient().GetRealtimeOverrideMessage());
-	}
-
-	return FText::GetEmpty();
 }
 
 float SLevelViewportToolBar::GetTransformToolbarWidth() const

@@ -242,11 +242,6 @@ private:
 	/** Gets the world we are editing */
 	TWeakObjectPtr<UWorld> GetWorld() const;
 
-	/** Called when the user disables realtime override from the toolbar */
-	void OnDisableRealtimeOverride();
-	bool IsRealtimeOverrideToggleVisible() const;
-	FText GetRealtimeOverrideTooltip() const;
-
 	float GetTransformToolbarWidth() const;
 
 private:
