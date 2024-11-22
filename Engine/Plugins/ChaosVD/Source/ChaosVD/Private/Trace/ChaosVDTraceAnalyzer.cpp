@@ -140,6 +140,7 @@ bool FChaosVDTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEvent
 				EventData.GetString("StepName", DebugNameView);
 				NewSolverStageData.StepName = DebugNameView;
 				EnumAddFlags(NewSolverStageData.StageFlags, EChaosVDSolverStageFlags::Open);
+				EnumAddFlags(NewSolverStageData.StageFlags, EChaosVDSolverStageFlags::ExplicitStage);
 			}
 	
 			break;
