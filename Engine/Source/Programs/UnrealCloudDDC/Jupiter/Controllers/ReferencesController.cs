@@ -917,8 +917,17 @@ namespace Jupiter.Controllers
 				{
 					using TelemetrySpan scope = _tracer.StartActiveSpan("blob.get").SetAttribute("operation.name", "blob.get");
 
-					await using BlobContents blobContents = await _blobStore.GetObjectAsync(ns, e.OldObject.BlobIdentifier, cancellationToken: HttpContext.RequestAborted); 
-					payload = await blobContents.Stream.ToByteArrayAsync(HttpContext.RequestAborted);
+					try
+					{
+						await using BlobContents blobContents = await _blobStore.GetObjectAsync(ns, e.OldObject.BlobIdentifier, cancellationToken: HttpContext.RequestAborted); 
+						payload = await blobContents.Stream.ToByteArrayAsync(HttpContext.RequestAborted);
+					}
+					catch (BlobNotFoundException)
+					{
+						(CbObject errorObject, _) = ToErrorResult("Failed to find old ref during overwrite");
+						payload = errorObject.GetView().ToArray();
+					}
+
 				}
 				
 				// if a ref exists we send back the existing ref, always as a compact binary as that is how it is stored

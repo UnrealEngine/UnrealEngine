@@ -164,7 +164,7 @@ namespace Jupiter.Implementation
 				bool insertRef = false;
 				try
 				{
-					RefRecord oldRecord = await GetAsync(ns, bucket, name, IReferencesStore.FieldFlags.None, IReferencesStore.OperationFlags.None, cancellationToken);
+					RefRecord oldRecord = await GetAsync(ns, bucket, name, IReferencesStore.FieldFlags.IncludePayload, IReferencesStore.OperationFlags.None, cancellationToken);
 
 					if (!oldRecord.BlobIdentifier.Equals(blobHash))
 					{
