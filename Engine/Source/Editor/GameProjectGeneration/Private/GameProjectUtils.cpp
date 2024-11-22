@@ -1187,7 +1187,8 @@ void GameProjectUtils::OpenAddToProjectDialog(const FAddToProjectConfig& Config,
 		.InitialPath(Config._InitialPath)
 		.OnAddedToProject( Config._OnAddedToProject )
 		.DefaultClassPrefix( Config._DefaultClassPrefix )
-		.DefaultClassName( Config._DefaultClassName );
+		.DefaultClassName( Config._DefaultClassName )
+		.SyncContentBrowserToNewClass(Config._SyncContentBrowserToNewClass);
 
 	AddCodeWindow->SetContent( NewClassDialog );
 

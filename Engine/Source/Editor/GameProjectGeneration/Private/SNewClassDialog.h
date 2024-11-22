@@ -49,7 +49,9 @@ class SNewClassDialog : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS( SNewClassDialog )
-		: _ClassDomain(EClassDomain::Native), _Class(NULL)
+		: _ClassDomain(EClassDomain::Native)
+		, _Class(NULL)
+		, _SyncContentBrowserToNewClass(true)
 	{}
 
 	/** A reference to the parent window */
@@ -79,6 +81,9 @@ public:
 
 	/** Event called when code is successfully added to the project */
 	SLATE_EVENT( FOnAddedToProject, OnAddedToProject )
+
+	/** Whether we should sync the content browser to focus on the newly created asset */
+	SLATE_ARGUMENT(bool, SyncContentBrowserToNewClass)
 
 	SLATE_END_ARGS()
 
@@ -301,4 +306,7 @@ private:
 
 	/** Flag set when PathPicker selects a path*/
 	bool IsBlueprintPathSelected = false;
+
+	/** Whether we should sync the content browser to navigate to the newly created asset */
+	bool bSyncContentBrowserToNewClass = true;
 };

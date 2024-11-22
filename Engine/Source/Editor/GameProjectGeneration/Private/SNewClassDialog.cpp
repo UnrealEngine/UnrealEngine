@@ -100,6 +100,7 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SNewClassDialog::Construct( const FArguments& InArgs )
 {
 	ClassDomain = InArgs._ClassDomain;
+	bSyncContentBrowserToNewClass = InArgs._SyncContentBrowserToNewClass;
 
 	{
 		TArray<FModuleContextInfo> CurrentModules = GameProjectUtils::GetCurrentProjectModules();
@@ -1164,8 +1165,11 @@ void SNewClassDialog::FinishClicked()
 
 					OnAddedToProject.ExecuteIfBound( NewClassName, PackagePath, FString() );
 
-					// Sync the content browser to the new asset
-					GEditor->SyncBrowserToObject(NewBP);
+					if (bSyncContentBrowserToNewClass)
+					{
+						// Sync the content browser to the new asset
+						GEditor->SyncBrowserToObject(NewBP);
+					}
 
 					// Open the editor for the new asset
 					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(NewBP);

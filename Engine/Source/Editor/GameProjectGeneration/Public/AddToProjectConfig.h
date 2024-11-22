@@ -179,6 +179,8 @@ public:
 	FAddToProjectConfig& FeatureActorClasses()										{ _FeaturedClasses = FFeaturedClasses::ActorClasses(); return *this; }
 	/** Set the add to project dialog to show component types on the initial 'featured' classes list */
 	FAddToProjectConfig& FeatureComponentClasses()									{ _FeaturedClasses = FFeaturedClasses::ComponentClasses(); return *this; }
+	/** Set whether the content browser will be synced to view the newly created class */
+	FAddToProjectConfig& SyncContentBrowserToNewClass(bool bInSyncContentBrowser)	{ _SyncContentBrowserToNewClass = bInSyncContentBrowser; return *this; }
 
 public:
 
@@ -205,4 +207,7 @@ public:
 
 	/** Delegate to invoke when the (blueprint) class has been added to the project */
 	FOnAddedToProject _OnAddedToProject;
+
+	/** Whether the content browser will be synced to view the newly created class */
+	bool _SyncContentBrowserToNewClass = true;
 };
