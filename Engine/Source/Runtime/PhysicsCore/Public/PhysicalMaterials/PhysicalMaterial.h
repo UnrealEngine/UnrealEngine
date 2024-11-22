@@ -229,7 +229,7 @@ public:
 	PHYSICSCORE_API virtual void FinishDestroy() override;
 	//~ End UObject Interface
 
-	virtual void Serialize(FArchive& Ar) override;
+	PHYSICSCORE_API virtual void Serialize(FArchive& Ar) override;
 
 	/** Get the physics-interface derived version of this material */
 	PHYSICSCORE_API FPhysicsMaterialHandle& GetPhysicsMaterial();
