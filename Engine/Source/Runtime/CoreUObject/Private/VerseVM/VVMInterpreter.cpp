@@ -3188,8 +3188,7 @@ public:
 		}
 	}
 
-	// Upon failure, returns an uninitialized VValue
-	static FOpResult Invoke(FRunningContext Context, VFunction::Args&& IncomingArguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, VFunction::Args* NamedArgVals, VFunction& Function)
+	static FOpResult Invoke(FRunningContext Context, VFunction& Function, VFunction::Args&& IncomingArguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, VFunction::Args* NamedArgVals)
 	{
 		// This function expects to be run in the open
 		check(!AutoRTFM::IsClosed());
@@ -3235,6 +3234,74 @@ public:
 		}
 
 		return NativeContext->FailureContext->bFailed ? FOpResult(FOpResult::Fail) : FOpResult(FOpResult::Return, ReturnSlot.Get(Context));
+	}
+
+	static VTask* Spawn(FRunningContext Context, VValue CalleeValue, VFunction::Args&& IncomingArguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, VFunction::Args* NamedArgVals)
+	{
+		// This function expects to be run in the open
+		check(!AutoRTFM::IsClosed());
+
+		const FNativeContext* NativeContext = Context.NativeContext();
+		V_DIE_UNLESS(NativeContext);
+
+		VTask* Task = &VTask::New(Context, &StopInterpreterSentry, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
+
+		VTask::FCallerSpec CallerSpec = VTask::MakeFrameForSpawn(Context);
+
+		VFunction::Args Arguments = MoveTemp(IncomingArguments);
+
+		if (VFunction* Callee = CalleeValue.DynamicCast<VFunction>())
+		{
+			TArrayView<TWriteBarrier<VUniqueString>> NamedArgsViewStorage;
+			TArrayView<TWriteBarrier<VUniqueString>>* NamedArgsView = nullptr;
+			if (NamedArgs)
+			{
+				NamedArgsViewStorage = *NamedArgs;
+				NamedArgsView = &NamedArgsViewStorage;
+			}
+			VFrame& Frame = MakeFrameForCallee(
+				Context, CallerSpec.PC, CallerSpec.Frame, CallerSpec.ReturnSlot, *Callee, Arguments.Num(), NamedArgsView,
+				[&](uint32 Arg) {
+					return Arguments[Arg];
+				},
+				[&](uint32 NamedArg) {
+					return (*NamedArgVals)[NamedArg];
+				});
+
+			FInterpreter Interpreter(
+				Context,
+				FExecutionState(Callee->GetProcedure().GetOpsBegin(), &Frame),
+				NativeContext->FailureContext,
+				Task,
+				VValue::EffectDoneMarker());
+
+			Interpreter.Execute();
+		}
+		else if (VNativeFunction* NativeCallee = CalleeValue.DynamicCast<VNativeFunction>())
+		{
+			V_DIE_IF(NamedArgs);
+
+			Task->Suspend(Context); // So that Call.Return invokes Task->Resume()
+			Task->ResumePC = CallerSpec.PC;
+			Task->ResumeFrame.Set(Context, CallerSpec.Frame);
+			Task->ResumeSlot.Set(Context, CallerSpec.ReturnSlot);
+
+			FAccessContext(Context).RunInNativeContext(
+				NativeContext->FailureContext,
+				CallerSpec.PC,
+				CallerSpec.Frame,
+				Task, [&] {
+					FOpResult OpResult = NativeCallee->Thunk(Context, NativeCallee->Self.Get(), Arguments);
+					V_DIE_IF(OpResult.Kind == FOpResult::EKind::Error);
+				});
+		}
+
+		if (CVarTraceExecution.GetValueOnAnyThread())
+		{
+			UE_LOG(LogVerseVM, Display, TEXT("\n"));
+		}
+
+		return Task;
 	}
 
 	static void Resume(FRunningContext Context, VValue ResumeArgument, VTask& Task)
@@ -3310,7 +3377,7 @@ public:
 
 FOpResult VFunction::Invoke(FRunningContext Context, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, Args* NamedArgVals)
 {
-	FOpResult Result = FInterpreter::Invoke(Context, MoveTemp(Arguments), NamedArgs, NamedArgVals, *this);
+	FOpResult Result = FInterpreter::Invoke(Context, *this, MoveTemp(Arguments), NamedArgs, NamedArgVals);
 	check(Result.Kind != FOpResult::Return || !Result.Value.IsPlaceholder());
 	return Result;
 }
@@ -3321,12 +3388,17 @@ FOpResult VFunction::Invoke(FRunningContext Context, VValue Argument, TWriteBarr
 	{
 		TArray<TWriteBarrier<VUniqueString>> NamedArgs{*NamedArg};
 		Args NamedArgVals{Argument};
-		FOpResult Result = FInterpreter::Invoke(Context, VFunction::Args{Argument}, &NamedArgs, &NamedArgVals, *this);
+		FOpResult Result = FInterpreter::Invoke(Context, *this, VFunction::Args{Argument}, &NamedArgs, &NamedArgVals);
 		return Result;
 	}
-	FOpResult Result = FInterpreter::Invoke(Context, VFunction::Args{Argument}, nullptr, nullptr, *this);
+	FOpResult Result = FInterpreter::Invoke(Context, *this, VFunction::Args{Argument}, nullptr, nullptr);
 	check(Result.Kind != FOpResult::Return || !Result.Value.IsPlaceholder());
 	return Result;
+}
+
+VTask* VFunction::Spawn(FRunningContext Context, VValue Callee, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs /*= nullptr*/, Args* NamedArgVals /*= nullptr*/)
+{
+	return FInterpreter::Spawn(Context, Callee, MoveTemp(Arguments), NamedArgs, NamedArgVals);
 }
 
 void VTask::Resume(FRunningContext Context, VValue ResumeArgument)

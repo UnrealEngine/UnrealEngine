@@ -26,8 +26,9 @@ void VerseVM::Startup()
 
 	Verse::VEmergentTypeCreator::Initialize(Context);
 	Verse::VFalse::InitializeGlobals(Context);
+	Verse::VFrame::InitializeGlobals(Context);
+	Verse::VTask::InitializeGlobals(Context);
 	Verse::VTask::BindStructTrivial(Context);
-	Verse::VFrame::InitializeGlobalEmpty(Context);
 
 	// VerseVM requires RTFM enabled
 #if UE_AUTORTFM || defined(__INTELLISENSE__)

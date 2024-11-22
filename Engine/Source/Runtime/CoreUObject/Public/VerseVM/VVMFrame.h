@@ -43,7 +43,7 @@ struct VFrame : VCell
 		return VFrame::New(Context, *this);
 	}
 
-	static void InitializeGlobalEmpty(FAllocationContext Context);
+	static void InitializeGlobals(FAllocationContext Context);
 
 private:
 	static VFrame& New(FAllocationContext Context, VFrame& Other)

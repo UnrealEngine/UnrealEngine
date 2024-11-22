@@ -7,6 +7,7 @@
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/Inline/VVMMarkStackVisitorInline.h"
 #include "VerseVM/Inline/VVMUniqueStringInline.h"
+#include "VerseVM/VVMBytecodeEmitter.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMFrame.h"
 
@@ -54,7 +55,7 @@ FOpResult VTask::ActiveImpl(FRunningContext Context, VValue Scope, VNativeFuncti
 	V_DIE_UNLESS(Scope.IsCellOfType<VTask>());
 	VTask* Self = &Scope.StaticCast<VTask>();
 
-	V_FAIL_UNLESS(Self->Phase < EPhase::CancelStarted && !Self->Result);
+	V_FAIL_UNLESS(Self->Active());
 	V_RETURN(GlobalFalse());
 }
 
@@ -63,7 +64,7 @@ FOpResult VTask::CompletedImpl(FRunningContext Context, VValue Scope, VNativeFun
 	V_DIE_UNLESS(Scope.IsCellOfType<VTask>());
 	VTask* Self = &Scope.StaticCast<VTask>();
 
-	V_FAIL_UNLESS(Self->Result);
+	V_FAIL_UNLESS(Self->Completed());
 	V_RETURN(GlobalFalse());
 }
 
@@ -230,7 +231,7 @@ bool VTask::CancelChildren(FRunningContext Context)
 	return true;
 }
 
-void VTask::Await(FAllocationContext Context, VTaskNativeHook& Hook)
+void VTask::Await(FAccessContext Context, VTaskNativeHook& Hook)
 {
 	// This function expects to be run in the open
 	V_DIE_IF(AutoRTFM::IsClosed());
@@ -273,6 +274,45 @@ void VTask::ExecNativeAwaits(FAccessContext Context)
 		V_DIE_UNLESS(Status == AutoRTFM::EContextStatus::OnTrack);
 	}
 	NativeAwaitsTail.Reset();
+}
+
+namespace
+{
+struct
+{
+	TGlobalHeapPtr<VProcedure> Procedure;
+	FRegisterIndex ResultRegister;
+	FOp* EndTaskPC;
+} EndTaskHelper;
+} // namespace
+
+void VTask::InitializeGlobals(FAllocationContext Context)
+{
+	VUniqueString& EmptyString = VUniqueString::New(Context, "");
+	FOpEmitter Emitter(Context, EmptyString, EmptyString, 0, 0);
+	EndTaskHelper.ResultRegister = Emitter.AllocateRegister(EmptyLocation());
+	FOpEmitter::FLabel EndTasklabel = Emitter.AllocateLabel();
+	Emitter.EnterUnwindRegion(EndTasklabel);
+	Emitter.Err(EmptyLocation()); // There must be at least one bytecode op inside the unwind region
+	Emitter.NoteUnwind();
+	Emitter.LeaveUnwindRegion();
+	Emitter.BindLabel(EndTasklabel);
+	Emitter.EndTask(EmptyLocation(), Emitter.NoRegister(), FValueOperand{}, EndTaskHelper.ResultRegister);
+	Emitter.Return(EmptyLocation(), EndTaskHelper.ResultRegister);
+	VProcedure& EndTaskProcedure = Emitter.MakeProcedure(Context);
+	EndTaskHelper.EndTaskPC = EndTaskProcedure.GetPCForOffset(Emitter.GetOffsetForLabel(EndTasklabel));
+	EndTaskHelper.Procedure.Set(Context, &EndTaskProcedure);
+}
+
+VTask::FCallerSpec VTask::MakeFrameForSpawn(FAllocationContext Context)
+{
+	extern FOpErr StopInterpreterSentry;
+
+	VFrame& EndTaskFrame = VFrame::New(Context, &StopInterpreterSentry, nullptr, nullptr, *EndTaskHelper.Procedure);
+	return {
+		.PC = EndTaskHelper.EndTaskPC,
+		.Frame = &EndTaskFrame,
+		.ReturnSlot = &EndTaskFrame.Registers[EndTaskHelper.ResultRegister.Index]};
 }
 
 template <typename TVisitor>

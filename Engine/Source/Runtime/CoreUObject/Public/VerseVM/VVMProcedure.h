@@ -81,11 +81,12 @@ struct VProcedure : VCell
 	TWriteBarrier<VValue>* GetConstantsBegin() { return BitCast<TWriteBarrier<VValue>*>(BitCast<std::byte*>(this) + GetLayout().ConstantsOffset); }
 	TWriteBarrier<VValue>* GetConstantsEnd() { return GetConstantsBegin() + NumConstants; }
 
-	FOp* GetOpsBegin() { return BitCast<FOp*>(BitCast<std::byte*>(this) + GetLayout().OpsOffset); }
-	FOp* GetOpsEnd() { return BitCast<FOp*>(BitCast<std::byte*>(this) + GetLayout().OpsOffset + NumOpBytes); }
+	FOp* GetPCForOffset(uint32 Offset) { return BitCast<FOp*>(BitCast<std::byte*>(this) + GetLayout().OpsOffset + Offset); }
+	FOp* GetOpsBegin() { return GetPCForOffset(0); }
+	FOp* GetOpsEnd() { return GetPCForOffset(NumOpBytes); }
 	bool ContainsPC(FOp* PC)
 	{
-		return GetOpsBegin() <= PC && PC < GetOpsEnd();
+		return uintptr_t(BitCast<std::byte*>(PC) - BitCast<std::byte*>(this)) - uintptr_t(GetLayout().OpsOffset) < uintptr_t(NumOpBytes);
 	}
 
 	FValueOperand* GetOperandsBegin() { return BitCast<FValueOperand*>(BitCast<std::byte*>(this) + GetLayout().OperandsOffset); }

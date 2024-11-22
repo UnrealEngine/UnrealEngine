@@ -32,9 +32,9 @@ struct VFunction : VHeapValue
 	/// The lexical scope that this function is allocated with. For now, this represents the superclass if specified in the scope.
 	TWriteBarrier<VScope> ParentScope;
 
-	// Upon failure, returns an uninitialized VValue
 	COREUOBJECT_API FOpResult Invoke(FRunningContext Context, VValue Argument, TWriteBarrier<VUniqueString>* NamedArg = nullptr);
 	COREUOBJECT_API FOpResult Invoke(FRunningContext Context, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs = nullptr, Args* NamedArgVals = nullptr);
+	COREUOBJECT_API static VTask* Spawn(FRunningContext Context, VValue Callee, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs = nullptr, Args* NamedArgVals = nullptr);
 
 	static VFunction& New(FAllocationContext Context, VProcedure& Procedure, VValue Self)
 	{

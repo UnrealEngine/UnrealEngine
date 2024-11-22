@@ -38,15 +38,16 @@ void VFrame::VisitReferencesImpl(TVisitor& Visitor)
 
 TGlobalHeapPtr<VFrame> VFrame::GlobalEmptyFrame;
 
-void VFrame::InitializeGlobalEmpty(FAllocationContext Context)
+void VFrame::InitializeGlobals(FAllocationContext Context)
 {
 	VUniqueString& EmptyString = VUniqueString::New(Context, "");
-	VProcedure& Procedure = VProcedure::NewUninitialized(
+
+	VProcedure& EmptyProcedure = VProcedure::NewUninitialized(
 		Context,
 		EmptyString,
 		EmptyString,
 		0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
-	GlobalEmptyFrame.Set(Context, &VFrame::New(Context, nullptr, nullptr, VValue(), Procedure));
+	GlobalEmptyFrame.Set(Context, &VFrame::New(Context, nullptr, nullptr, nullptr, EmptyProcedure));
 }
 
 } // namespace Verse

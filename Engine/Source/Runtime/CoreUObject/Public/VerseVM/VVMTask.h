@@ -90,6 +90,9 @@ struct VTask : VValueObject
 	COREUOBJECT_API void Resume(FRunningContext Context, VValue ResumeArgument);
 	COREUOBJECT_API void Unwind(FRunningContext Context);
 
+	bool Active() const { return Phase < EPhase::CancelStarted && !Result; }
+	bool Completed() const { return !!Result; }
+
 	COREUOBJECT_API static FOpResult ActiveImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
 	COREUOBJECT_API static FOpResult CompletedImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
 	COREUOBJECT_API static FOpResult CancelingImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
@@ -164,7 +167,7 @@ struct VTask : VValueObject
 		typename FunctorType
 			UE_REQUIRES(
 				!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAccessContext, VTask*>)>
-	void Await(FAllocationContext Context, FunctorType&& Func)
+	void Await(FRunningContext Context, FunctorType&& Func)
 	{
 		Await(Context, VTaskNativeHook::New(Context, Func));
 	}
@@ -172,7 +175,23 @@ struct VTask : VValueObject
 	COREUOBJECT_API void ExecNativeDefer(FAccessContext Context);
 	COREUOBJECT_API void ExecNativeAwaits(FAccessContext Context);
 
+	struct FCallerSpec
+	{
+		FOp* PC;
+		VFrame* Frame;
+		VRestValue* ReturnSlot;
+	};
+	COREUOBJECT_API static FCallerSpec MakeFrameForSpawn(FAllocationContext Context);
+
+	COREUOBJECT_API static void InitializeGlobals(FAllocationContext Context);
+
 private:
+	enum class EEndTaskProcedureRegister : uint32
+	{
+		TaskResult = FRegisterIndex::PARAMETER_START,
+		__MAX
+	};
+
 	VTask(FAllocationContext Context, VEmergentType& TaskEmergentType, FOp* YieldPC, VFrame* YieldFrame, VTask* YieldTask, VTask* Parent)
 		: VValueObject(Context, TaskEmergentType)
 		, TIntrusiveTree(Context, Parent)
@@ -183,7 +202,7 @@ private:
 	{
 	}
 
-	COREUOBJECT_API void Await(FAllocationContext Context, VTaskNativeHook& Hook);
+	COREUOBJECT_API void Await(FAccessContext Context, VTaskNativeHook& Hook);
 };
 
 // A counting semaphore with room for a single waiting task. Used for structured concurrency.
