@@ -195,15 +195,15 @@ int32 UInternationalizationSettingsModel::GetTimezoneValue() const
 	case ETimezoneSetting::Harare_Pretoria:
 	case ETimezoneSetting::Damascus:
 	case ETimezoneSetting::Istanbul:
+	case ETimezoneSetting::Kaliningrad:
 		return 200;
+	case ETimezoneSetting::Moscow_StPetersburg_Volgograd:
 	case ETimezoneSetting::Kuwait_Riyadh:
 	case ETimezoneSetting::Baghdad:
 	case ETimezoneSetting::Nairobi:
-	case ETimezoneSetting::Kaliningrad:
 		return 300;
 	case ETimezoneSetting::Tehran:
 		return 330;
-	case ETimezoneSetting::Moscow_StPetersburg_Volgograd:
 	case ETimezoneSetting::AbuDhabi_Muscat:
 	case ETimezoneSetting::Baku:
 	case ETimezoneSetting::Yerevan:
@@ -212,6 +212,7 @@ int32 UInternationalizationSettingsModel::GetTimezoneValue() const
 		return 400;
 	case ETimezoneSetting::Kabul:
 		return 430;
+	case ETimezoneSetting::Ekaterinburg:
 	case ETimezoneSetting::Tashkent:
 	case ETimezoneSetting::Islamabad_Karachi:
 		return 500;
@@ -220,39 +221,38 @@ int32 UInternationalizationSettingsModel::GetTimezoneValue() const
 		return 530;
 	case ETimezoneSetting::Kathmandu:
 		return 545;
-	case ETimezoneSetting::Ekaterinburg:
 	case ETimezoneSetting::Astana:
 	case ETimezoneSetting::Dhaka:
 		return 600;
 	case ETimezoneSetting::Yangon_Rangoon:
 		return 630;
+	case ETimezoneSetting::Krasnoyarsk:
 	case ETimezoneSetting::Novosibirsk:
 	case ETimezoneSetting::Bangkok_Hanoi_Jakarta:
 		return 700;
-	case ETimezoneSetting::Krasnoyarsk:
+	case ETimezoneSetting::Irkutsk:
 	case ETimezoneSetting::Beijing_Chongqing_HongKong_Urumqi:
 	case ETimezoneSetting::KualaLumpur_Singapore:
 	case ETimezoneSetting::Taipei:
 	case ETimezoneSetting::Perth:
 	case ETimezoneSetting::Ulaanbaatar:
 		return 800;
-	case ETimezoneSetting::Irkutsk:
+	case ETimezoneSetting::Yakutsk:
 	case ETimezoneSetting::Seoul:
 	case ETimezoneSetting::Osaka_Sapporo_Tokyo:
 		return 900;
 	case ETimezoneSetting::Darwin:
 	case ETimezoneSetting::Adelaide:
 		return 930;
-	case ETimezoneSetting::Yakutsk:
+	case ETimezoneSetting::Vladivostok:
 	case ETimezoneSetting::Canberra_Melbourne_Sydney:
 	case ETimezoneSetting::Brisbane:
 	case ETimezoneSetting::Hobart:
 	case ETimezoneSetting::Guam_PortMoresby:
 		return 1000;
-	case ETimezoneSetting::Vladivostok:
+	case ETimezoneSetting::Magadan:
 	case ETimezoneSetting::SolomonIs_NewCaledonia:
 		return 1100;
-	case ETimezoneSetting::Magadan:
 	case ETimezoneSetting::Fiji:
 	case ETimezoneSetting::Auckland_Wellington:
 	case ETimezoneSetting::CoordinatedUniversalTime12:
