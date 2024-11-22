@@ -22,6 +22,7 @@ namespace UE::Insights::MemoryProfiler
 const FName FMemTagTreeViewColumns::NameColumnID(TEXT("Name")); // TEXT("_Hierarchy")
 const FName FMemTagTreeViewColumns::TypeColumnID(TEXT("Type"));
 const FName FMemTagTreeViewColumns::TrackerColumnID(TEXT("Tracker"));
+const FName FMemTagTreeViewColumns::TagSetColumnID(TEXT("TagSet"));
 const FName FMemTagTreeViewColumns::InstanceCountColumnID(TEXT("Count"));
 const FName FMemTagTreeViewColumns::MinValueColumnID(TEXT("Min"));
 const FName FMemTagTreeViewColumns::MaxValueColumnID(TEXT("Max"));
@@ -36,6 +37,7 @@ void FMemTagTreeViewColumnFactory::CreateMemTagTreeViewColumns(TArray<TSharedRef
 	Columns.Add(CreateNameColumn());
 	Columns.Add(CreateTypeColumn());
 	Columns.Add(CreateTrackerColumn());
+	Columns.Add(CreateTagSetColumn());
 	//Columns.Add(CreateInstanceCountColumn());
 	//Columns.Add(CreateMinValueColumn());
 	//Columns.Add(CreateMaxValueColumn());
@@ -139,7 +141,7 @@ TSharedRef<FTableColumn> FMemTagTreeViewColumnFactory::CreateTrackerColumn()
 
 	Column.SetDataType(ETableCellDataType::Text);
 
-	class FMemTagNodeTypeValueGetter : public FTableCellValueGetter
+	class FMemTagNodeTrackerValueGetter : public FTableCellValueGetter
 	{
 	public:
 		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
@@ -150,7 +152,7 @@ TSharedRef<FTableColumn> FMemTagTreeViewColumnFactory::CreateTrackerColumn()
 		}
 	};
 
-	TSharedRef<ITableCellValueGetter> Getter = MakeShared<FMemTagNodeTypeValueGetter>();
+	TSharedRef<ITableCellValueGetter> Getter = MakeShared<FMemTagNodeTrackerValueGetter>();
 	Column.SetValueGetter(Getter);
 
 	TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FTextValueFormatter>();
@@ -158,6 +160,48 @@ TSharedRef<FTableColumn> FMemTagTreeViewColumnFactory::CreateTrackerColumn()
 
 	TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FMemTagNodeSortingByTracker>(ColumnRef);
 	Column.SetValueSorter(Sorter);
+
+	return ColumnRef;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<FTableColumn> FMemTagTreeViewColumnFactory::CreateTagSetColumn()
+{
+	TSharedRef<FTableColumn> ColumnRef = MakeShared<FTableColumn>(FMemTagTreeViewColumns::TagSetColumnID);
+	FTableColumn& Column = *ColumnRef;
+
+	Column.SetShortName(LOCTEXT("TagSet_ColumnName", "Tag Set"));
+	Column.SetTitleName(LOCTEXT("TagSet_ColumnTitle", "Tag Set"));
+	Column.SetDescription(LOCTEXT("TagSet_ColumnDesc", "Tag set of the LLM tag"));
+
+	Column.SetFlags(ETableColumnFlags::CanBeHidden |
+		ETableColumnFlags::CanBeFiltered);
+
+	Column.SetHorizontalAlignment(HAlign_Left);
+	Column.SetInitialWidth(60.0f);
+
+	Column.SetDataType(ETableCellDataType::Text);
+
+	class FMemTagNodeTagSetValueGetter : public FTableCellValueGetter
+	{
+	public:
+		virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const
+		{
+			ensure(Column.GetId() == FMemTagTreeViewColumns::TagSetColumnID);
+			const FMemTagNode& MemTagNode = static_cast<const FMemTagNode&>(Node);
+			return FTableCellValue(MemTagNode.GetTagSetText());
+		}
+	};
+
+	TSharedRef<ITableCellValueGetter> Getter = MakeShared<FMemTagNodeTagSetValueGetter>();
+	Column.SetValueGetter(Getter);
+
+	TSharedRef<ITableCellValueFormatter> Formatter = MakeShared<FTextValueFormatter>();
+	Column.SetValueFormatter(Formatter);
+
+	//TSharedRef<ITableCellValueSorter> Sorter = MakeShared<FMemTagNodeSortingByTagSet>(ColumnRef);
+	//Column.SetValueSorter(Sorter);
 
 	return ColumnRef;
 }

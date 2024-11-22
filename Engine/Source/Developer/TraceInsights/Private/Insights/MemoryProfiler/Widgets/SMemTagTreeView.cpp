@@ -46,6 +46,7 @@ SMemTagTreeView::SMemTagTreeView()
 	, bExpansionSaved(false)
 	, bFilterOutZeroCountMemTags(false)
 	, TrackersFilter(uint64(-1))
+	, TagSetFilter(FMemoryTagSet::DefaultTagSetId)
 	, GroupingMode(EMemTagNodeGroupingMode::Flat)
 	, AvailableSorters()
 	, CurrentSorter(nullptr)
@@ -233,6 +234,62 @@ bool SMemTagTreeView::IsTrackerChecked(FMemoryTrackerId InTrackerId) const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void SMemTagTreeView::TagSet_OnSelectionChanged(TSharedPtr<FMemoryTagSetId> NewTagSet, ESelectInfo::Type SelectInfo)
+{
+	if (NewTagSet.IsValid())
+	{
+		TagSetFilter = *NewTagSet;
+		ApplyFiltering();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<SWidget> SMemTagTreeView::TagSet_OnGenerateWidget(TSharedPtr<FMemoryTagSetId> InTagSet) const
+{
+	FText TagSetName;
+	if (InTagSet.IsValid())
+	{
+		TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
+		if (ProfilerWindow.IsValid())
+		{
+			FMemorySharedState& SharedState = ProfilerWindow->GetSharedState();
+			const FMemoryTagSet* TagSet = SharedState.GetTagSetById(*InTagSet);
+			if (TagSet)
+			{
+				TagSetName = FText::FromString(TagSet->GetName());
+			}
+		}
+
+		if (TagSetName.IsEmpty())
+		{
+			TagSetName = FText::AsNumber((int64)(*InTagSet));
+		}
+	}
+
+	return SNew(STextBlock)
+		.Text(TagSetName);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SMemTagTreeView::TagSet_GetSelectedText() const
+{
+	TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
+	if (ProfilerWindow.IsValid())
+	{
+		FMemorySharedState& SharedState = ProfilerWindow->GetSharedState();
+		const FMemoryTagSet* TagSet = SharedState.GetTagSetById(TagSetFilter);
+		if (TagSet)
+		{
+			return FText::FromString(TagSet->GetName());
+		}
+	}
+	return FText::GetEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 TSharedRef<SWidget> SMemTagTreeView::ConstructTagsFilteringWidgetArea()
 {
 	FSlimHorizontalToolBarBuilder ToolbarBuilder(TSharedPtr<const FUICommandList>(), FMultiBoxCustomization::None);
@@ -258,6 +315,18 @@ TSharedRef<SWidget> SMemTagTreeView::ConstructTagsFilteringWidgetArea()
 			FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.Filter.ToolBar"),
 			false
 		);
+
+		// Select Tag Set
+		ToolbarBuilder.AddWidget(
+			SAssignNew(TagSetComboBox, SComboBox<TSharedPtr<FMemoryTagSetId>>)
+				.ToolTipText(LOCTEXT("TagSetToolTip", "Select the LLM tag set."))
+				.OptionsSource(&AvailableTagSets)
+				.OnSelectionChanged(this, &SMemTagTreeView::TagSet_OnSelectionChanged)
+				.OnGenerateWidget(this, &SMemTagTreeView::TagSet_OnGenerateWidget)
+				[
+					SNew(STextBlock)
+					.Text(this, &SMemTagTreeView::TagSet_GetSelectedText)
+				]);
 	}
 	ToolbarBuilder.EndSection();
 
@@ -295,7 +364,7 @@ TSharedRef<SWidget> SMemTagTreeView::ConstructTagsFilteringWidgetArea()
 	//	]
 	//]
 
-	// Filter LLM tags by tracker.
+	// Trackers and Tag Sets
 	+ SHorizontalBox::Slot()
 	.VAlign(VAlign_Center)
 	.Padding(FMargin(-2.0f, -5.0f))
@@ -1007,6 +1076,7 @@ void SMemTagTreeView::ApplyFiltering()
 			const FMemTagNodePtr& NodePtr = StaticCastSharedPtr<FMemTagNode, FBaseTreeNode>(Child);
 			const bool bIsChildVisible = (!bFilterOutZeroCountMemTags || NodePtr->GetAggregatedStats().InstanceCount > 0)
 									  && (!FMemoryTracker::IsValidTrackerId(NodePtr->GetMemTrackerId()) || ((FMemoryTracker::AsFlag(NodePtr->GetMemTrackerId()) & TrackersFilter) != 0))
+									  && (NodePtr->GetMemTagSetId() == TagSetFilter)
 									  && Filters->PassesAllFilters(NodePtr);
 			if (bIsChildVisible)
 			{
@@ -1917,6 +1987,16 @@ void SMemTagTreeView::RebuildTree(bool bResync)
 					check(ParentNodePtr != NodePtr);
 					NodePtr->SetParentTagNode(ParentNodePtr);
 				}
+			}
+		}
+
+		const auto& TagSets = SharedState.GetTagSets();
+		if (AvailableTagSets.Num() != TagSets.Num())
+		{
+			AvailableTagSets.Reset();
+			for (const auto& TagSet : TagSets)
+			{
+				AvailableTagSets.Add(MakeShared<FMemoryTagSetId>(TagSet->GetId()));
 			}
 		}
 	}

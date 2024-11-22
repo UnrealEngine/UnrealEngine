@@ -18,6 +18,7 @@ struct FMemTagTreeViewColumns
 	static const FName NameColumnID;
 	static const FName TypeColumnID;
 	static const FName TrackerColumnID;
+	static const FName TagSetColumnID;
 	static const FName InstanceCountColumnID;
 	static const FName MinValueColumnID;
 	static const FName MaxValueColumnID;
@@ -32,6 +33,7 @@ public:
 	static TSharedRef<FTableColumn> CreateNameColumn();
 	static TSharedRef<FTableColumn> CreateTypeColumn();
 	static TSharedRef<FTableColumn> CreateTrackerColumn();
+	static TSharedRef<FTableColumn> CreateTagSetColumn();
 	static TSharedRef<FTableColumn> CreateInstanceCountColumn();
 	static TSharedRef<FTableColumn> CreateMinValueColumn();
 	static TSharedRef<FTableColumn> CreateMaxValueColumn();

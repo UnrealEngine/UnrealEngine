@@ -120,6 +120,8 @@ void FMemorySharedState::OnBeginSession(Timing::ITimingViewSession& InSession)
 	DefaultTracker = nullptr;
 	PlatformTracker = nullptr;
 
+	TagSets.Reset();
+
 	MainGraphTrack = nullptr;
 	LiveAllocsGraphTrack = nullptr;
 	AllocFreeGraphTrack = nullptr;
@@ -146,6 +148,8 @@ void FMemorySharedState::OnEndSession(Timing::ITimingViewSession& InSession)
 	Trackers.Reset();
 	DefaultTracker = nullptr;
 	PlatformTracker = nullptr;
+
+	TagSets.Reset();
 
 	MainGraphTrack = nullptr;
 	LiveAllocsGraphTrack = nullptr;
@@ -291,6 +295,8 @@ void FMemorySharedState::Tick(Timing::ITimingViewSession& InSession, const Trace
 		SyncTrackers();
 	}
 
+	UpdateTagSets();
+
 	// Scan for mem tags to show as default, but only when new mem tags are added.
 	const int32 NewTagCount = TagList.GetTags().Num();
 	if (NewTagCount > PrevTagCount)
@@ -427,6 +433,47 @@ void FMemorySharedState::SyncTrackers()
 			}
 		}
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FMemorySharedState::UpdateTagSets()
+{
+	TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+	if (Session.IsValid())
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
+		const TraceServices::IMemoryProvider* MemoryProvider = TraceServices::ReadMemoryProvider(*Session.Get());
+		if (MemoryProvider)
+		{
+			if ((int32)MemoryProvider->GetTagSetCount() != TagSets.Num())
+			{
+				MemoryProvider->EnumerateTagSets([this](const TraceServices::FMemoryTagSetInfo& TagSet)
+				{
+					int32 Index = (int32)TagSet.Id;
+					if (Index >= 0)
+					{
+						if (TagSets.Num() <= Index)
+						{
+							TagSets.AddDefaulted(Index - TagSets.Num() + 1);
+						}
+						TagSets[Index] = MakeShared<FMemoryTagSet>(static_cast<FMemoryTagSetId>(TagSet.Id), TagSet.Name);
+					}
+				});
+			}
+		}
+	}
+	else
+	{
+		TagSets.Reset();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const FMemoryTagSet* FMemorySharedState::GetTagSetById(FMemoryTagSetId InMemTagSetId) const
+{
+	return (int32)InMemTagSetId >= 0 && (int32)InMemTagSetId < TagSets.Num() ? TagSets[(int32)InMemTagSetId].Get() : nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

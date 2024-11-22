@@ -175,7 +175,8 @@ void FMemoryTagList::UpdateInternal()
 								Tag.ParentId = static_cast<FMemoryTagId>(TraceTag.ParentId);
 								Tag.StatName = TraceTag.Name;
 								Tag.StatFullName = TraceTag.Name;
-								Tag.TrackerId = FMemoryTrackerId(TrackerId);
+								Tag.TrackerId = static_cast<FMemoryTrackerId>(TrackerId);
+								Tag.TagSetId = static_cast<FMemoryTagSetId>(TraceTag.TagSetId);
 								Tag.SetColorAuto();
 
 								// Skip the parent prefix if it is already included in the name.

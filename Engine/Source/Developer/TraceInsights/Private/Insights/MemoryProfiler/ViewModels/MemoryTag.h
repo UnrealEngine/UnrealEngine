@@ -17,7 +17,29 @@ namespace UE::Insights::MemoryProfiler
 
 class FMemoryGraphTrack;
 
+typedef int64 FMemoryTagSetId;
 typedef int64 FMemoryTagId;
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FMemoryTagSet
+{
+public:
+	static const FMemoryTagSetId InvalidTagSetId = -1;
+	static const FMemoryTagSetId DefaultTagSetId = 0;
+
+public:
+	FMemoryTagSet(FMemoryTagSetId InId, const FString& InName) : Id(InId), Name(InName) {}
+	virtual ~FMemoryTagSet() {}
+
+	int32 GetIndex() const { return (int32)Id; }
+	FMemoryTagSetId GetId() const { return Id; }
+	const FString& GetName() const { return Name; }
+
+private:
+	FMemoryTagSetId Id = InvalidTagSetId;
+	FString Name;
+};
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -43,6 +65,7 @@ public:
 	bool MatchesWildcard(const TArray<FString>& FullNames) const;
 
 	FMemoryTrackerId GetTrackerId() const { return TrackerId; }
+	FMemoryTagSetId GetTagSetId() const { return TagSetId; }
 
 	const FLinearColor& GetColor() const { return Color; }
 	void SetColor(FLinearColor InColor) { Color = InColor; }
@@ -65,6 +88,8 @@ private:
 	FString StatName;
 	FString StatFullName; // includes the parent prefix
 	FMemoryTrackerId TrackerId = FMemoryTracker::InvalidTrackerId;
+	FMemoryTagSetId TagSetId = FMemoryTagSet::InvalidTagSetId;
+
 	FLinearColor Color;
 	FMemoryTag* Parent = nullptr;
 	TSet<FMemoryTag*> Children;

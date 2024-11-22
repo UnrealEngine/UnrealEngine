@@ -183,6 +183,10 @@ private:
 	void ToggleTracker(FMemoryTrackerId InTrackerId);
 	bool IsTrackerChecked(FMemoryTrackerId InTrackerId) const;
 
+	void TagSet_OnSelectionChanged(TSharedPtr<FMemoryTagSetId> NewTagSet, ESelectInfo::Type SelectInfo);
+	TSharedRef<SWidget> TagSet_OnGenerateWidget(TSharedPtr<FMemoryTagSetId> InTagSet) const;
+	FText TagSet_GetSelectedText() const;
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Grouping
 
@@ -388,6 +392,11 @@ private:
 
 	/** Filter the LLM tags by tracker. */
 	uint64 TrackersFilter;
+
+	/** Filter the LLM tags by tag set. */
+	FMemoryTagSetId TagSetFilter;
+	TArray<TSharedPtr<FMemoryTagSetId>> AvailableTagSets;
+	TSharedPtr<SComboBox<TSharedPtr<FMemoryTagSetId>>> TagSetComboBox;
 
 	//////////////////////////////////////////////////
 	// Grouping

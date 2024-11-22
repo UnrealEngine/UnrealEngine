@@ -32,6 +32,24 @@ FText FMemTagNode::GetTrackerText() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+FText FMemTagNode::GetTagSetText() const
+{
+	FMemorySharedState* SharedState = FMemoryProfilerManager::Get()->GetSharedState();
+	if (SharedState)
+	{
+		FMemoryTagSetId TagSetId = GetMemTagSetId();
+		const FMemoryTagSet* TagSet = SharedState->GetTagSetById(TagSetId);
+		if (TagSet)
+		{
+			return FText::FromString(TagSet->GetName());
+		}
+	}
+
+	return FText::GetEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void FMemTagNode::ResetAggregatedStats()
 {
 	//AggregatedStats = TraceServices::FMemoryProfilerAggregatedStats();
