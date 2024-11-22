@@ -39,10 +39,9 @@ FRigUnit_GenerateMoverTrajectory_Execute()
 		return;
 	}
 
-	UMoverTrajectoryPredictor::GetCurrentState_Static(*MoverComponent, CurrentPosition, CurrentFacing, CurrentVelocity);
-
+	UMoverTrajectoryPredictor::GetCurrentState(*MoverComponent, CurrentPosition, CurrentFacing, CurrentVelocity);
 	UPoseSearchTrajectoryLibrary::InitTrajectorySamples(InOutTrajectory, TrajectoryData, CurrentPosition, CurrentFacing, TrajectoryDataSampling, DeltaTime);
 	UPoseSearchTrajectoryLibrary::UpdateHistory_TransformHistory(InOutTrajectory, TrajectoryData, CurrentPosition, CurrentVelocity, TrajectoryDataSampling, DeltaTime);
-	UMoverTrajectoryPredictor::Predict_Static(*MoverComponent, InOutTrajectory,
+	UMoverTrajectoryPredictor::Predict(*MoverComponent, InOutTrajectory,
 		NumPredictionSamples + 1, PredictionSamplingInterval, NumHistorySamples);
 }

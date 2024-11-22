@@ -30,9 +30,8 @@ public:
 	virtual void GetVelocity_Implementation(FVector& OutVelocity) override;
 
 	// Share code in static helper functions so we can call it from AnimNext, which doesn't support interfaces
-	// For Review: what is naming convention here?
-	static void Predict_Static(UMoverComponent& Mover, FPoseSearchQueryTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples);
-	static void GetCurrentState_Static(UMoverComponent& Mover, FVector& OutPosition, FQuat& OutFacing, FVector& OutVelocity);
+	static void Predict(UMoverComponent& Mover, FPoseSearchQueryTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples);
+	static void GetCurrentState(UMoverComponent& Mover, FVector& OutPosition, FQuat& OutFacing, FVector& OutVelocity);
 
 
 protected:

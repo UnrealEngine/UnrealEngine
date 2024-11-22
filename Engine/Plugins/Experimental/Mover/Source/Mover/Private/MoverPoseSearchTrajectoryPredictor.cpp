@@ -14,10 +14,10 @@ void UMoverTrajectoryPredictor::Predict_Implementation(FPoseSearchQueryTrajector
 		return;
 	}
 
-	Predict_Static(*MoverComponent, InOutTrajectory, NumPredictionSamples, SecondsPerPredictionSample, NumHistorySamples);
+	Predict(*MoverComponent, InOutTrajectory, NumPredictionSamples, SecondsPerPredictionSample, NumHistorySamples);
 }
 
-void UMoverTrajectoryPredictor::Predict_Static(UMoverComponent& MoverComponent, FPoseSearchQueryTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples)
+void UMoverTrajectoryPredictor::Predict(UMoverComponent& MoverComponent, FPoseSearchQueryTrajectory& InOutTrajectory, int32 NumPredictionSamples, float SecondsPerPredictionSample, int32 NumHistorySamples)
 {
 	FMoverPredictTrajectoryParams PredictParams;
 	PredictParams.NumPredictionSamples = NumPredictionSamples;
@@ -72,10 +72,10 @@ void UMoverTrajectoryPredictor::GetCurrentState_Implementation(FVector& OutPosit
 		return;
 	}
 
-	GetCurrentState_Static(*MoverComponent, OutPosition, OutFacing, OutVelocity);
+	GetCurrentState(*MoverComponent, OutPosition, OutFacing, OutVelocity);
 }
 
-void UMoverTrajectoryPredictor::GetCurrentState_Static(UMoverComponent& MoverComponent, FVector& OutPosition, FQuat& OutFacing, FVector& OutVelocity)
+void UMoverTrajectoryPredictor::GetCurrentState(UMoverComponent& MoverComponent, FVector& OutPosition, FQuat& OutFacing, FVector& OutVelocity)
 {
 	const USceneComponent* VisualComp = MoverComponent.GetPrimaryVisualComponent();
 
