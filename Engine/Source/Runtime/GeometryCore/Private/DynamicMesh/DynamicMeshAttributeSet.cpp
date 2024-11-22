@@ -91,6 +91,8 @@ void FDynamicMeshAttributeSet::Copy(const FDynamicMeshAttributeSet& Copy)
 		AttachAttribute(AttribPair.Key, AttribPair.Value->MakeCopy(ParentMesh));
 	}
 
+	SculptLayers.Copy(this, Copy.SculptLayers);
+
 	// parent mesh is *not* copied!
 }
 
@@ -185,6 +187,8 @@ void FDynamicMeshAttributeSet::CompactCopy(const FCompactMaps& CompactMaps, cons
 	{
 		AttachAttribute(AttribPair.Key, AttribPair.Value->MakeCompactCopy(CompactMaps, ParentMesh));
 	}
+
+	SculptLayers.CompactCopy(this, CompactMaps, Copy.SculptLayers);
 
 	// parent mesh is *not* copied!
 }
@@ -405,6 +409,8 @@ void FDynamicMeshAttributeSet::EnableMatchingAttributes(const FDynamicMeshAttrib
 	}
 
 	EnableMatchingBoneAttributes(ToMatch, bClearExisting, bDiscardExtraAttributes);
+
+	SculptLayers.EnableMatching(this, ToMatch.SculptLayers, bClearExisting, bDiscardExtraAttributes);
 }
 
 
@@ -807,6 +813,15 @@ void FDynamicMeshAttributeSet::OnNewVertex(int VertexID, bool bInserted)
 	for (TPair<FName, TUniquePtr<FDynamicMeshAttributeBase>>& AttribPair : GenericAttributes)
 	{
 		AttribPair.Value->OnNewVertex(VertexID, bInserted);
+	}
+
+	// When adding a new vertex (note: not via a edge split or triangle poke!) want to default layer 0 to use the new position
+	// even if we're operating on a different layer, so we don't end up with the base geometry collapsed at the origin
+	// (need to handle this here instead of in the layer itself since it depends on the layer index / active layer info)
+	if (NumSculptLayers() > 0)
+	{
+		checkSlow(ParentMesh);
+		SculptLayers.Layers[0].SetValue(VertexID, ParentMesh->GetVertex(VertexID));
 	}
 }
 
@@ -1436,8 +1451,27 @@ void FDynamicMeshAttributeSet::Serialize(FArchive& Ar, const FCompactMaps* Compa
 		}
 	}
 
+	// TODO: Serialize sculpt layers
+	
 	//Ar << GenericAttributes; // TODO
 }
+
+
+void FDynamicMeshAttributeSet::EnableSculptLayers(int32 MinLayers)
+{
+	if (!ensure(ParentMesh))
+	{
+		return;
+	}
+
+	SculptLayers.Enable(this, MinLayers);
+}
+
+void FDynamicMeshAttributeSet::DiscardSculptLayers()
+{
+	SculptLayers.Discard(this);
+}
+
 
 bool FDynamicMeshAttributeSet::CheckValidity(bool bAllowNonmanifold, EValidityCheckFailMode FailMode) const
 {
@@ -1477,6 +1511,8 @@ bool FDynamicMeshAttributeSet::CheckValidity(bool bAllowNonmanifold, EValidityCh
 	}
 
 	bValid = CheckBoneValidity(FailMode) && bValid;
+
+	bValid = SculptLayers.CheckValidity(this, bAllowNonmanifold, FailMode) && bValid;
 
 	return bValid;
 }

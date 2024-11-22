@@ -2111,6 +2111,11 @@ void FDynamicMeshEditor::AppendMesh(const FDynamicMesh3* AppendMesh,
 				ToAttrib->CopyThroughMapping(AttribPair.Value.Get(), IndexMapsOut);
 			}
 		}
+
+		if (Mesh->Attributes()->NumSculptLayers() > 0 && AppendMesh->Attributes()->NumSculptLayers() > 0)
+		{
+			Mesh->Attributes()->GetSculptLayers()->CopyThroughMapping(*AppendMesh->Attributes()->GetSculptLayers(), IndexMapsOut);
+		}
 	}
 
 	// Flip tri orientations if requested, after all appends -- note we do this after mapping across all the attributes, as that logic assumes triangle vertices have matching vertex order
@@ -2462,6 +2467,11 @@ static void AppendVertexAttributes(const FDynamicMesh3* FromMesh, FDynamicMesh3*
 			FDynamicMeshAttributeBase* ToAttrib = ToMesh->Attributes()->GetAttachedAttribute(AttribPair.Key);
 			ToAttrib->CopyThroughMapping(AttribPair.Value.Get(), IndexMaps);
 		}
+	}
+
+	if (FromMesh->Attributes()->NumSculptLayers() > 0 && ToMesh->Attributes()->NumSculptLayers() > 0)
+	{
+		ToMesh->Attributes()->GetSculptLayers()->CopyThroughMapping(*FromMesh->Attributes()->GetSculptLayers(), IndexMaps);
 	}
 }
 

@@ -11,6 +11,7 @@
 #include "DynamicMesh/DynamicMeshOverlay.h"
 #include "DynamicMesh/DynamicMeshTriangleAttribute.h"
 #include "DynamicMesh/DynamicVertexAttribute.h"
+#include "DynamicMesh/DynamicMeshSculptLayers.h"
 #include "GeometryTypes.h"
 #include "HAL/PlatformCrt.h"
 #include "InfoTypes.h"
@@ -487,6 +488,30 @@ public:
 		return BoneColorAttrib.Get();
 	}
 
+	const FDynamicMeshSculptLayers* GetSculptLayers() const
+	{
+		return &SculptLayers;
+	}
+	
+	FDynamicMeshSculptLayers* GetSculptLayers()
+	{
+		return &SculptLayers;
+	}
+
+	// Number of sculpt layers enabled on the mesh
+	inline int32 NumSculptLayers() const
+	{
+		return SculptLayers.Layers.Num();
+	}
+
+	// Enable sculpt layers on the mesh, if they are not already enabled.
+	// @param MinLayers Number of layers to enabled. If more layers already exist, no layers will be removed.
+	GEOMETRYCORE_API void EnableSculptLayers(int32 MinLayers);
+
+	// Discard sculpt layer data from the mesh.
+	GEOMETRYCORE_API void DiscardSculptLayers();
+
+
 	// Attach a new attribute (and transfer ownership of it to the attribute set)
 	void AttachAttribute(FName AttribName, FDynamicMeshAttributeBase* Attribute)
 	{
@@ -583,6 +608,13 @@ protected:
 
 	using GenericAttributesMap = TMap<FName, TUniquePtr<FDynamicMeshAttributeBase>>;
 	GenericAttributesMap GenericAttributes;
+
+private:
+
+	// Class to manage sculpt layer data, separated out mainly for clearer organization
+	FDynamicMeshSculptLayers SculptLayers;
+	friend class FDynamicMeshSculptLayers;
+	
 	
 protected:
 	friend class FDynamicMesh3;
