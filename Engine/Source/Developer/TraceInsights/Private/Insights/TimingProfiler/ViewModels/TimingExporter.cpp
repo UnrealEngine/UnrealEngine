@@ -20,7 +20,7 @@
 // TraceInsights
 #include "Insights/Log.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
-#include "Insights/TimingProfiler/Tracks/ThreadTimingTrack.h"
+#include "Insights/TimingProfiler/Tracks/GpuTimingTrack.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::TimingProfiler::FTimingExporter"
 

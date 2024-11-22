@@ -39,7 +39,7 @@
 #include "Insights/InsightsStyle.h"
 #include "Insights/Log.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
-#include "Insights/TimingProfiler/Tracks/ThreadTimingTrack.h"
+#include "Insights/TimingProfiler/Tracks/GpuTimingTrack.h"
 #include "Insights/TimingProfiler/ViewModels/TimerAggregator.h"
 #include "Insights/TimingProfiler/ViewModels/TimerNodeHelper.h"
 #include "Insights/TimingProfiler/ViewModels/TimersViewColumnFactory.h"

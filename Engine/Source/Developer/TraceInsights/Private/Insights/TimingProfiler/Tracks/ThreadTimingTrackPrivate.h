@@ -8,6 +8,7 @@
 #include "TraceServices/Model/TimingProfiler.h"
 
 // TraceInsights
+#include "Insights/TimingProfiler/Tracks/ThreadTimingTrack.h"
 #include "Insights/ViewModels/TimingEventSearch.h" // for TTimingEventSearchCache
 #include "Insights/ViewModels/TimingEventsTrack.h"
 
@@ -23,23 +24,15 @@ class FThreadTimingSharedState;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-class FThreadTimingTrack : public FTimingEventsTrack
+class FThreadTimingTrackImpl : public FThreadTimingTrack
 {
-	INSIGHTS_DECLARE_RTTI(FThreadTimingTrack, FTimingEventsTrack)
+	INSIGHTS_DECLARE_RTTI(FThreadTimingTrackImpl, FThreadTimingTrack)
 
 public:
 	typedef typename TraceServices::ITimeline<TraceServices::FTimingProfilerEvent>::FTimelineEventInfo TimelineEventInfo;
 
-	struct FPendingEventInfo
-	{
-		double StartTime;
-		double EndTime;
-		uint32 Depth;
-		uint32 TimerIndex;
-	};
-
-	explicit FThreadTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, const TCHAR* InGroupName, uint32 InTimelineIndex, uint32 InThreadId)
-		: FTimingEventsTrack(InName)
+	explicit FThreadTimingTrackImpl(FThreadTimingSharedState& InSharedState, const FString& InName, const TCHAR* InGroupName, uint32 InTimelineIndex, uint32 InThreadId)
+		: FThreadTimingTrack(InName)
 		, SharedState(InSharedState)
 		, GroupName(InGroupName)
 		, TimelineIndex(InTimelineIndex)
@@ -47,18 +40,21 @@ public:
 	{
 	}
 
-	virtual ~FThreadTimingTrack() override {}
+	virtual ~FThreadTimingTrackImpl() override {}
 
 	const TCHAR* GetGroupName() const { return GroupName; };
 
 	uint32 GetTimelineIndex() const { return TimelineIndex; }
-	//void SetTimelineIndex(uint32 InTimelineIndex) { TimelineIndex = InTimelineIndex; }
 
-	uint32 GetThreadId() const { return ThreadId; }
-	//void SetThreadId(uint32 InThreadId) { ThreadId = InThreadId; }
+	//////////////////////////////////////////////////
+	// FThreadTimingTrack
 
-	virtual void BuildDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context) override;
-	virtual void BuildFilteredDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context) override;
+	virtual uint32 GetThreadId() const override { return ThreadId; }
+
+	virtual int32 GetDepthAt(double Time) const override;
+
+	//////////////////////////////////////////////////
+	// FBaseTimingTrack
 
 	virtual void PostDraw(const ITimingTrackDrawContext& Context) const override;
 
@@ -72,16 +68,30 @@ public:
 	virtual void OnClipboardCopyEvent(const ITimingEvent& InSelectedEvent) const override;
 	virtual void BuildContextMenu(FMenuBuilder& MenuBuilder) override;
 
-	int32 GetDepthAt(double Time) const;
-
 	virtual void SetFilterConfigurator(TSharedPtr<FFilterConfigurator> InFilterConfigurator) override;
+
+	//////////////////////////////////////////////////
+	// FTimingEventsTrack
+
+	virtual void BuildDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context) override;
+	virtual void BuildFilteredDrawState(ITimingEventsTrackDrawStateBuilder& Builder, const ITimingTrackUpdateContext& Context) override;
+
+	//////////////////////////////////////////////////
 
 	TSharedPtr<const ITimingEvent> FindMaxEventInstance(uint32 TimerId, double StartTime, double EndTime) const;
 	TSharedPtr<const ITimingEvent> FindMinEventInstance(uint32 TimerId, double StartTime, double EndTime) const;
 
 protected:
-	virtual bool HasCustomFilter() const override;
 	FThreadTimingSharedState& GetSharedState() const { return SharedState; }
+
+	//////////////////////////////////////////////////
+	// FTimingEventsTrack
+
+	virtual bool HasCustomFilter() const override;
+
+	//////////////////////////////////////////////////
+
+	virtual void PostInitTooltip(FTooltipDrawState& InOutTooltip, const FThreadTrackEvent& TooltipEvent, const TraceServices::IAnalysisSession& Session, const TCHAR* TimerName) const {}
 
 private:
 	bool FindTimingProfilerEvent(const FThreadTrackEvent& InTimingEvent, TFunctionRef<void(double, double, uint32, const TraceServices::FTimingProfilerEvent&)> InFoundPredicate) const;
@@ -105,72 +115,6 @@ private:
 
 	// Search cache
 	mutable TTimingEventSearchCache<TraceServices::FTimingProfilerEvent> SearchCache;
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-class FCpuTimingTrack : public FThreadTimingTrack
-{
-	INSIGHTS_DECLARE_RTTI(FCpuTimingTrack, FThreadTimingTrack)
-
-public:
-	explicit FCpuTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, const TCHAR* InGroupName, uint32 InTimelineIndex, uint32 InThreadId)
-		: FThreadTimingTrack(InSharedState, InName, InGroupName, InTimelineIndex, InThreadId)
-	{
-	}
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-class FGpuTimingTrack : public FThreadTimingTrack
-{
-	INSIGHTS_DECLARE_RTTI(FGpuTimingTrack, FThreadTimingTrack)
-
-public:
-	static constexpr uint32 Gpu1ThreadId = uint32('GPU1');
-	static constexpr uint32 Gpu2ThreadId = uint32('GPU2');
-
-public:
-	explicit FGpuTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, const TCHAR* InGroupName, uint32 InTimelineIndex, uint32 InThreadId)
-		: FThreadTimingTrack(InSharedState, InName, InGroupName, InTimelineIndex, InThreadId)
-	{
-	}
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-class FGpuQueueTimingTrack : public FThreadTimingTrack
-{
-	INSIGHTS_DECLARE_RTTI(FGpuQueueTimingTrack, FThreadTimingTrack)
-
-public:
-	explicit FGpuQueueTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, uint32 InTimelineIndex, uint32 InQueueId)
-		: FThreadTimingTrack(InSharedState, InName, nullptr, InTimelineIndex, InQueueId)
-	{
-	}
-
-	uint32 GetQueueId() const { return GetThreadId(); }
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-class FGpuQueueWorkTimingTrack : public FThreadTimingTrack
-{
-	INSIGHTS_DECLARE_RTTI(FGpuQueueWorkTimingTrack, FThreadTimingTrack)
-
-public:
-	explicit FGpuQueueWorkTimingTrack(FThreadTimingSharedState& InSharedState, const FString& InName, uint32 InTimelineIndex, uint32 InQueueId)
-		: FThreadTimingTrack(InSharedState, InName, nullptr, InTimelineIndex, InQueueId)
-	{
-	}
-
-	uint32 GetQueueId() const { return GetThreadId(); }
-
-	virtual void Draw(const ITimingTrackDrawContext& Context) const override;
-	virtual void PostDraw(const ITimingTrackDrawContext& Context) const override;
-
-private:
-	void DrawLineEvents(const ITimingTrackDrawContext& Context, const float OffsetY) const;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
