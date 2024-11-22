@@ -192,7 +192,8 @@
 			"property": "$.Payload.Efficiency",
 			"groupBy": "$.Payload.Build_BranchName,$.Payload.ProjectName,$.Payload.AssetType",
 			"function": "Average",
-			"interval": "03:00:00"
+			"interval": "03:00:00",
+			"bottomN": 25
 		},
 		{
 			"id": "core-loading-user-timetoedit-percentile",
