@@ -1632,7 +1632,7 @@ bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InD
 
 	if (bReadbackDataProcessed)
 	{
-		OutData = ReadbackData.TaggedData.IsValidIndex(InDataIndex) ? ReadbackData.TaggedData[InDataIndex].Data : nullptr;
+		OutData = ReadbackData.IsValidIndex(InDataIndex) ? ReadbackData[InDataIndex].Get() : nullptr;
 		return true;
 	}
 
@@ -1712,16 +1712,15 @@ bool FPCGProxyForGPUDataCollection::GetCPUData(FPCGContext* InContext, int32 InD
 			return true;
 		}
 
-		ReadbackData = MoveTemp(DataFromGPU);
+		ReadbackData.Reset();
+		for (const FPCGTaggedData& TaggedData : DataFromGPU.TaggedData)
+		{
+			ReadbackData.Add(TStrongObjectPtr<const UPCGData>(TaggedData.Data));
+		}
 	}
 
-	OutData = ReadbackData.TaggedData.IsValidIndex(InDataIndex) ? ReadbackData.TaggedData[InDataIndex].Data : nullptr;
+	OutData = ReadbackData.IsValidIndex(InDataIndex) ? ReadbackData[InDataIndex].Get() : nullptr;
 	return true;
-}
-
-void FPCGProxyForGPUDataCollection::AddReferences(FReferenceCollector& Collector)
-{
-	ReadbackData.AddReferences(Collector);
 }
 
 #undef LOCTEXT_NAMESPACE

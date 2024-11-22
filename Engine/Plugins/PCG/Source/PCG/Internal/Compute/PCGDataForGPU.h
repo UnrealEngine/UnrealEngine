@@ -211,8 +211,6 @@ public:
 	/** Populates a CPU data object representing the GPU data for the given index, performing a readback from GPU->CPU if required. */
 	bool GetCPUData(FPCGContext* InContext, int32 InDataIndex, const UPCGData*& OutData);
 
-	void AddReferences(FReferenceCollector& Collector);
-
 	const TRefCountPtr<FRDGPooledBuffer>& GetBuffer() const { return Buffer; }
 
 	const FPCGDataCollectionDesc& GetDescription() const { return Description; }
@@ -229,7 +227,7 @@ protected:
 	TArray<FString> StringTable;
 
 	/** Read back data. Populated once upon first readback request. */
-	FPCGDataCollection ReadbackData;
+	TArray<TStrongObjectPtr<const UPCGData>> ReadbackData;
 
 	TSharedPtr<FRHIGPUBufferReadback> ReadbackRequest;
 
