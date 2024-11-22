@@ -10232,6 +10232,7 @@ bool UEngine::HandleGetIniCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 			TEXT(" ADD"),
 			TEXT("UNIQ"),
 			TEXT("REMV"),
+			TEXT("EMPT"),
 			TEXT(" CLR"),
 			TEXT(" AOS"),
 			TEXT(" POC"),
