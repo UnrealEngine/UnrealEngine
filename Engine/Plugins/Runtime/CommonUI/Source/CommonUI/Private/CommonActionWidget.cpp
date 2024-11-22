@@ -331,7 +331,7 @@ void UCommonActionWidget::UpdateActionWidget()
 	if (GetWorld())
 	{
 		const UCommonInputSubsystem* CommonInputSubsystem = GetInputSubsystem();
-		if (IsDesignTime() || (GetGameInstance() && ensure(CommonInputSubsystem) && CommonInputSubsystem->ShouldShowInputKeys()))
+		if (IsDesignTime() || (GetGameInstance() && CommonInputSubsystem && CommonInputSubsystem->ShouldShowInputKeys()))
 		{
 			if (ShouldUpdateActionWidgetIcon())
 			{
