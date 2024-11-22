@@ -89,6 +89,6 @@ public:
 		FString Subject;
 	};
 
-	DECLARE_DELEGATE_RetVal_TwoParams(bool, FVerifySslCertificates, const FString&, const TArray<FCertInfo>&);
+	using FVerifySslCertificates = TTSDelegate<bool(const FString&, const TArray<FCertInfo>&)>;
 	static SSL_API FVerifySslCertificates VerifySslCertificates;
 };
