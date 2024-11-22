@@ -640,6 +640,11 @@ FBlackboardEntry* SBehaviorTreeBlackboardView::GetSelectedEntry(bool& bOutIsInhe
 	return nullptr;
 }
 
+bool SBehaviorTreeBlackboardView::SetSelectedEntry(const FName EntryName) const
+{
+	return GraphActionMenu->SelectItemByName(EntryName);
+}
+
 void SBehaviorTreeBlackboardView::SetObject(UBlackboardData* InBlackboardData)
 {
 	BlackboardData = InBlackboardData;

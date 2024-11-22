@@ -52,6 +52,9 @@ private:
 
 	/** Handle deleting the currently selected entry */
 	void HandleDeleteEntry();
+	
+	/** Handle duplicating the currently selected entry */
+	void HandleDuplicateEntry();
 
 	/** Handle renaming the currently selected entry */
 	void HandleRenameEntry();
@@ -67,6 +70,9 @@ private:
 
 	/** Check whether the 'Delete' operation can be performed on the selected item  */
 	bool CanDeleteEntry() const;
+	
+	/** Check whether the 'Duplicate' operation can be performed on the selected item  */
+	bool CanDuplicateEntry() const;
 
 	/** Check whether the 'Rename' operation can be performed on the selected item  */
 	bool CanRenameEntry() const;

@@ -97,6 +97,14 @@ public:
 	 * @return A pointer to the currently selected entry (nullptr if a category is selected, or nothing at all)
 	 */
 	FBlackboardEntry* GetSelectedEntry(bool& bOutIsInherited) const;
+	
+	/**
+	 * Selects a blackboard item
+	 * @param	EntryName	The name of blackboard item to select
+	 * @return true if the item was selected
+	 */
+	bool SetSelectedEntry(FName EntryName) const;
+
 
 	/**
 	 * Retrieves the blackboard item index currently selected by the user.
