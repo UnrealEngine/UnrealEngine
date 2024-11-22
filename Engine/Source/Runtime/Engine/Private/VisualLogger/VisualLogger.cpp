@@ -514,7 +514,7 @@ FVisualLogEntry* FVisualLogger::GetEntryToWriteInternal(const UObject* Object, c
 
 	// Using the Write access since it might flush and reset an entry and/or initialize one.
 	UE_MT_SCOPED_WRITE_ACCESS(CurrentEntryPerObject.EntriesAccessDetector);
-	FVisualLogEntry* CurrentEntry = CurrentEntry = CurrentEntryPerObject.Find(LogOwner);
+	FVisualLogEntry* CurrentEntry = CurrentEntryPerObject.Find(LogOwner);
 	if (CurrentEntry)
 	{
 		if (CurrentEntry->ShouldLog(ShouldCreate))
