@@ -78,6 +78,7 @@ namespace Audio
 
 			bool bShouldWait = true;
 			CaptureThread->Kill(bShouldWait);
+			CaptureThread = nullptr;
 		}
 	}
 
@@ -91,6 +92,7 @@ namespace Audio
 			// the stream is disposed of mid-callback.
 			bool bShouldWait = true;
 			CaptureThread->Kill(bShouldWait);
+			CaptureThread = nullptr;
 		}
 	}
 }
