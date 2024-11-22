@@ -4,12 +4,16 @@
 
 #if WITH_EOS_SDK
 
+#include "HAL/LowLevelMemTracker.h"
+
 #if defined(EOS_PLATFORM_BASE_FILE_NAME)
 #include EOS_PLATFORM_BASE_FILE_NAME
 #endif
 #include "eos_base.h"
 
 enum class EOS_EVM_AccessType : int32_t;
+
+LLM_DECLARE_TAG_API(KITT, EOSSHARED_API);
 
 // Generic VMem callback implementations used by most platforms requiring VMem callbacks
 namespace EOSVirtualMemoryCallbacks
