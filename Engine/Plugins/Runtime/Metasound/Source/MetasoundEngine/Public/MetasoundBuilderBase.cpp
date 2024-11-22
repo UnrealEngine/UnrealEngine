@@ -173,45 +173,18 @@ void UMetaSoundBuilderBase::AddGraphPage(FName PageName, bool bDuplicateLastGrap
 
 void UMetaSoundBuilderBase::AddGraphVariable(FName Name, FName DataType, FMetasoundFrontendLiteral DefaultValue, EMetaSoundBuilderResult& OutResult)
 {
-	using namespace Metasound;
-
-	OutResult = EMetaSoundBuilderResult::Failed;
-	if (Frontend::IDataTypeRegistry::Get().FindDataTypeRegistryEntry(DataType) == nullptr)
-	{
-		UE_LOG(LogMetaSound, Error, TEXT("AddGraphVariable Failed: Attempted creation of variable '%s' with unregistered DataType '%s'"), *Name.ToString(), *DataType.ToString());
-	}
-	else
-	{
-		const FMetasoundFrontendVariable* Variable = Builder.FindGraphVariable(Name);
-		if (Variable)
-		{
-			UE_LOG(LogMetaSound, Warning, TEXT("AddGraphVariable Failed: Variable already exists with name '%s' (existing DataType '%s', requested DataType '%s')"), *Name.ToString(), *Variable->TypeName.ToString(), *DataType.ToString());
-		}
-		else
-		{
-			Variable = Builder.AddGraphVariable(Name, DataType, &DefaultValue);
-			OutResult = Variable ? EMetaSoundBuilderResult::Succeeded : EMetaSoundBuilderResult::Failed;
-		}
-	}
+	const FMetasoundFrontendVariable* Variable = Builder.AddGraphVariable(Name, DataType, &DefaultValue);
+	OutResult = Variable ? EMetaSoundBuilderResult::Succeeded : EMetaSoundBuilderResult::Failed;
 }
 
 FMetaSoundNodeHandle UMetaSoundBuilderBase::AddGraphVariableGetNode(FName Name, EMetaSoundBuilderResult& OutResult)
 {
-	using namespace Metasound;
-
 	OutResult = EMetaSoundBuilderResult::Failed;
 	FMetaSoundNodeHandle NodeHandle;
-	if (const FMetasoundFrontendVariable* Variable = Builder.FindGraphVariable(Name))
+	if (const FMetasoundFrontendNode* AccessorNode = Builder.AddGraphVariableAccessorNode(Name))
 	{
-		if (const FMetasoundFrontendNode* AccessorNode = Builder.AddGraphVariableAccessorNode(Name))
-		{
-			NodeHandle.NodeID = AccessorNode->GetID();
-			OutResult = EMetaSoundBuilderResult::Succeeded;
-		}
-	}
-	else
-	{
-		UE_LOG(LogMetaSound, Warning, TEXT("AddGraphVariableGetNode Failed: Variable does not exists with name '%s'"), *Name.ToString());
+		NodeHandle.NodeID = AccessorNode->GetID();
+		OutResult = EMetaSoundBuilderResult::Succeeded;
 	}
 
 	return NodeHandle;
@@ -223,17 +196,10 @@ FMetaSoundNodeHandle UMetaSoundBuilderBase::AddGraphVariableGetDelayedNode(FName
 
 	OutResult = EMetaSoundBuilderResult::Failed;
 	FMetaSoundNodeHandle NodeHandle;
-	if (const FMetasoundFrontendVariable* Variable = Builder.FindGraphVariable(Name))
+	if (const FMetasoundFrontendNode* AccessorNode = Builder.AddGraphVariableDeferredAccessorNode(Name))
 	{
-		if (const FMetasoundFrontendNode* AccessorNode = Builder.AddGraphVariableDeferredAccessorNode(Name))
-		{
-			NodeHandle.NodeID = AccessorNode->GetID();
-			OutResult = EMetaSoundBuilderResult::Succeeded;
-		}
-	}
-	else
-	{
-		UE_LOG(LogMetaSound, Warning, TEXT("AddGraphVariableGetDelayedNode Failed: Variable does not exists with name '%s'"), *Name.ToString());
+		NodeHandle.NodeID = AccessorNode->GetID();
+		OutResult = EMetaSoundBuilderResult::Succeeded;
 	}
 
 	return NodeHandle;
@@ -245,23 +211,10 @@ FMetaSoundNodeHandle UMetaSoundBuilderBase::AddGraphVariableSetNode(FName Name, 
 
 	OutResult = EMetaSoundBuilderResult::Failed;
 	FMetaSoundNodeHandle NodeHandle;
-	if (const FMetasoundFrontendVariable* Variable = Builder.FindGraphVariable(Name))
+	if (const FMetasoundFrontendNode* MutatorNode = Builder.AddGraphVariableMutatorNode(Name))
 	{
-		const bool bAlreadyContainsMutator = Variable->MutatorNodeID.IsValid();
-		if (const FMetasoundFrontendNode* MutatorNode = Builder.AddGraphVariableMutatorNode(Name))
-		{
-			NodeHandle.NodeID = MutatorNode->GetID();
-
-			// Frontend Document builder already logs warning if
-			// attempting to add addition mutator and returns the
-			// existing one, so just handle the OutResult but no
-			// log necessary.
-			OutResult = bAlreadyContainsMutator ? EMetaSoundBuilderResult::Failed : EMetaSoundBuilderResult::Succeeded;
-		}
-	}
-	else
-	{
-		UE_LOG(LogMetaSound, Warning, TEXT("AddGraphVariableSetNode Failed: Variable does not exists with name '%s'"), *Name.ToString());
+		NodeHandle.NodeID = MutatorNode->GetID();
+		OutResult = EMetaSoundBuilderResult::Succeeded;
 	}
 
 	return NodeHandle;

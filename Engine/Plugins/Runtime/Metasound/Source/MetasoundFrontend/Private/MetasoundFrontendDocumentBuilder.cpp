@@ -1291,91 +1291,99 @@ const FMetasoundFrontendVariable* FMetaSoundFrontendDocumentBuilder::AddGraphVar
 {
 	using namespace Metasound::Frontend;
 
-	checkf(FindGraphVariable(VariableName, InPageID) == nullptr, TEXT("Attempted to add variable '%s' that already exists"), *VariableName.ToString());
+	if (const FMetasoundFrontendVariable* ExistingVariable = FindGraphVariable(VariableName))
+	{
+		UE_LOG(LogMetaSound, Warning, TEXT("AddGraphVariable Failed: Variable already exists with name '%s' (existing DataType '%s', requested DataType '%s')"),
+			*VariableName.ToString(), *ExistingVariable->TypeName.ToString(), *DataType.ToString());
+		return nullptr;
+	}
 
 	const IDataTypeRegistry& Registry = IDataTypeRegistry::Get();
 	FDataTypeRegistryInfo Info;
-	if (ensure(Registry.GetDataTypeInfo(DataType, Info)))
+	if (!Registry.GetDataTypeInfo(DataType, Info))
 	{
-		FMetasoundFrontendVariable Variable
-		{
-			.Name = VariableName,
-			.ID = FGuid::NewGuid()
-		};
+		UE_LOG(LogMetaSound, Error, TEXT("AddGraphVariable Failed: Attempted creation of variable '%s' with unregistered DataType '%s'"), *VariableName.ToString(), *DataType.ToString());
+		return nullptr;
+	}
 
-		Variable.TypeName = Info.DataTypeName;
-		if (Literal)
-		{
-			Variable.Literal = *Literal;
-		}
-		else
-		{
-			Variable.Literal.SetFromLiteral(Registry.CreateDefaultLiteral(DataType));
-		}
+	FMetasoundFrontendVariable Variable
+	{
+		.Name = VariableName,
+		.ID = FGuid::NewGuid()
+	};
+
+	Variable.TypeName = Info.DataTypeName;
+	if (Literal)
+	{
+		Variable.Literal = *Literal;
+	}
+	else
+	{
+		Variable.Literal.SetFromLiteral(Registry.CreateDefaultLiteral(DataType));
+	}
 
 #if WITH_EDITORONLY_DATA
-		if (DisplayName)
-		{
-			Variable.DisplayName = *DisplayName;
-		}
+	if (DisplayName)
+	{
+		Variable.DisplayName = *DisplayName;
+	}
 
-		if (Description)
-		{
-			Variable.Description = *Description;
-		}
+	if (Description)
+	{
+		Variable.Description = *Description;
+	}
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-		GetDocumentChecked().Metadata.ModifyContext.AddMemberIDModified(Variable.ID);
+	GetDocumentChecked().Metadata.ModifyContext.AddMemberIDModified(Variable.ID);
 #endif // WITH_EDITOR
 
-		FNodeRegistryKey VariableNodeClassKey;
+	FNodeRegistryKey VariableNodeClassKey;
+	{
+		FMetasoundFrontendClass VariableNodeClass;
+		if (!IDataTypeRegistry::Get().GetFrontendVariableClass(Variable.TypeName, VariableNodeClass))
 		{
-			FMetasoundFrontendClass VariableNodeClass;
-			if (!IDataTypeRegistry::Get().GetFrontendVariableClass(Variable.TypeName, VariableNodeClass))
-			{
-				return nullptr;
-			}
-
-			VariableNodeClassKey = FNodeRegistryKey(VariableNodeClass.Metadata);
-			const FMetasoundFrontendClass* Dependency = FindDependency(VariableNodeClass.Metadata);
-			if (!Dependency)
-			{
-				Dependency = AddDependency(MoveTemp(VariableNodeClass));
-			}
-			check(Dependency);
+			return nullptr;
 		}
 
-		auto FinalizeNode = [](FMetasoundFrontendNode& InOutNode, const Metasound::Frontend::FNodeRegistryKey& ClassKey)
+		VariableNodeClassKey = FNodeRegistryKey(VariableNodeClass.Metadata);
+		const FMetasoundFrontendClass* Dependency = FindDependency(VariableNodeClass.Metadata);
+		if (!Dependency)
 		{
+			Dependency = AddDependency(MoveTemp(VariableNodeClass));
+		}
+		check(Dependency);
+	}
+
+	auto FinalizeNode = [](FMetasoundFrontendNode& InOutNode, const Metasound::Frontend::FNodeRegistryKey& ClassKey)
+	{
 #if WITH_EDITOR
-			using namespace Metasound::Frontend;
+		using namespace Metasound::Frontend;
 
-			// Cache the asset name on the node if it node is reference to asset-defined graph.
-			const FTopLevelAssetPath Path = IMetaSoundAssetManager::GetChecked().FindAssetPath(FAssetKey(ClassKey.ClassName, ClassKey.Version));
-			if (Path.IsValid())
-			{
-				InOutNode.Name = Path.GetAssetName();
-				return;
-			}
-
-			InOutNode.Name = ClassKey.ClassName.GetFullName();
-#endif // WITH_EDITOR
-		};
-
-		const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
-		if (FMetasoundFrontendNode* VariableNode = AddNodeInternal(VariableNodeClassKey, FinalizeNode, PageID))
+		// Cache the asset name on the node if it node is reference to asset-defined graph.
+		const FTopLevelAssetPath Path = IMetaSoundAssetManager::GetChecked().FindAssetPath(FAssetKey(ClassKey.ClassName, ClassKey.Version));
+		if (Path.IsValid())
 		{
-			Variable.VariableNodeID = VariableNode->GetID();
-			FMetasoundFrontendGraph& Graph = GetDocumentChecked().RootGraph.FindGraphChecked(PageID);
-			return &Graph.Variables.Add_GetRef(MoveTemp(Variable));
+			InOutNode.Name = Path.GetAssetName();
+			return;
 		}
+
+		InOutNode.Name = ClassKey.ClassName.GetFullName();
+#endif // WITH_EDITOR
+	};
+
+	const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
+	if (FMetasoundFrontendNode* VariableNode = AddNodeInternal(VariableNodeClassKey, FinalizeNode, PageID))
+	{
+		Variable.VariableNodeID = VariableNode->GetID();
+		FMetasoundFrontendGraph& Graph = GetDocumentChecked().RootGraph.FindGraphChecked(PageID);
+		return &Graph.Variables.Add_GetRef(MoveTemp(Variable));
 	}
 
 	return nullptr;
 }
 
-const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddGraphVariableNode(FName VariableName, EMetasoundFrontendClassType ClassType, FGuid InNodeID,const FGuid* InPageID)
+const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddGraphVariableNode(FName VariableName, EMetasoundFrontendClassType ClassType, FGuid InNodeID, const FGuid* InPageID)
 {
 	using namespace Metasound::Frontend;
 
@@ -1389,15 +1397,7 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddGraphVariabl
 
 		case EMetasoundFrontendClassType::VariableMutator:
 		{
-			const FMetasoundFrontendVariable* Variable = FindGraphVariable(VariableName, InPageID);
-			if (Variable && Variable->MutatorNodeID.IsValid())
-			{
-				UE_LOG(LogMetaSound, Error, TEXT("Cannot add node: variable mutator already exists for variable \"%s\""), *Variable->Name.ToString());
-			}
-			else
-			{
-				return AddGraphVariableMutatorNode(VariableName, InNodeID, InPageID);
-			}
+			return AddGraphVariableMutatorNode(VariableName, InNodeID, InPageID);
 		}
 		break;
 
@@ -1410,140 +1410,148 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddGraphVariabl
 	return nullptr;
 }
 
-const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddGraphVariableAccessorNode(FName VariableName, FGuid InNodeID,const FGuid* InPageID)
+const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddGraphVariableAccessorNode(FName VariableName, FGuid InNodeID, const FGuid* InPageID)
 {
 	using namespace Metasound::Frontend;
 	using namespace Metasound::VariableNames;
 
-	if (FMetasoundFrontendVariable* Variable = FindGraphVariableInternal(VariableName, InPageID))
+	FMetasoundFrontendVariable* Variable = FindGraphVariableInternal(VariableName, InPageID);
+	if (!Variable)
 	{
-		FNodeRegistryKey VariableNodeClassKey;
+		UE_LOG(LogMetaSound, Error, TEXT("AddGraphVariableAccessorNode Failed: Variable does not exists with name '%s'"), *VariableName.ToString());
+		return nullptr;
+	} 
+	
+	FNodeRegistryKey VariableNodeClassKey;
+	{
+		FMetasoundFrontendClass NodeClass;
+		if (!IDataTypeRegistry::Get().GetFrontendVariableAccessorClass(Variable->TypeName, NodeClass))
 		{
-			FMetasoundFrontendClass NodeClass;
-			if (!IDataTypeRegistry::Get().GetFrontendVariableAccessorClass(Variable->TypeName, NodeClass))
-			{
-				UE_LOG(LogMetaSound, Error, TEXT("Could not find registered \"get variable\" node class for data type \"%s\""), *Variable->TypeName.ToString());
-				return nullptr;
-			}
-
-			VariableNodeClassKey = FNodeRegistryKey(NodeClass.Metadata);
-			const FMetasoundFrontendClass* Dependency = FindDependency(NodeClass.Metadata);
-			if (!Dependency)
-			{
-				Dependency = AddDependency(MoveTemp(NodeClass));
-			}
-			check(Dependency);
+			UE_LOG(LogMetaSound, Error, TEXT("Could not find registered \"get variable\" node class for data type \"%s\""), *Variable->TypeName.ToString());
+			return nullptr;
 		}
 
-		auto FinalizeNodeFunction = [](const FMetasoundFrontendNode&, const Metasound::Frontend::FNodeRegistryKey&) { };
-		const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
-		if (const FMetasoundFrontendNode* NewNode = AddNodeInternal(VariableNodeClassKey, FinalizeNodeFunction, PageID, InNodeID))
+		VariableNodeClassKey = FNodeRegistryKey(NodeClass.Metadata);
+		const FMetasoundFrontendClass* Dependency = FindDependency(NodeClass.Metadata);
+		if (!Dependency)
 		{
-			// Connect new node.
-			const FMetasoundFrontendVertex* NewInput = FindNodeInput(NewNode->GetID(), METASOUND_GET_PARAM_NAME(InputVariable), InPageID);
-			check(NewInput);
-
-			const FMetasoundFrontendNode* TailNode = FindTailNodeInVariableStack(VariableName, InPageID);
-			if (!TailNode)
-			{
-				// variable stack is empty. Connect to init variable node.
-				TailNode = FindNode(Variable->VariableNodeID, InPageID);
-			}
-
-			if (ensure(TailNode))
-			{
-				// connect new node to the last "get" node.
-				const FMetasoundFrontendVertex* TailNodeOutput = FindNodeOutput(TailNode->GetID(), METASOUND_GET_PARAM_NAME(OutputVariable), InPageID);
-				check(TailNodeOutput);
-
-				FMetasoundFrontendEdge NewEdge;
-				NewEdge.FromNodeID = TailNode->GetID();
-				NewEdge.FromVertexID = TailNodeOutput->VertexID;
-				NewEdge.ToNodeID = NewNode->GetID();
-				NewEdge.ToVertexID = NewInput->VertexID;
-				AddEdge(MoveTemp(NewEdge), InPageID);
-			}
-
-			// Add node ID to variable after connecting since the array
-			// order of node ids is used to determine whether a node 
-			// is the tail node.
-			Variable->AccessorNodeIDs.Add(NewNode->GetID());
-			return NewNode;
+			Dependency = AddDependency(MoveTemp(NodeClass));
 		}
+		check(Dependency);
+	}
+
+	auto FinalizeNodeFunction = [](const FMetasoundFrontendNode&, const Metasound::Frontend::FNodeRegistryKey&) { };
+	const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
+	if (const FMetasoundFrontendNode* NewNode = AddNodeInternal(VariableNodeClassKey, FinalizeNodeFunction, PageID, InNodeID))
+	{
+		// Connect new node.
+		const FMetasoundFrontendVertex* NewInput = FindNodeInput(NewNode->GetID(), METASOUND_GET_PARAM_NAME(InputVariable), InPageID);
+		check(NewInput);
+
+		const FMetasoundFrontendNode* TailNode = FindTailNodeInVariableStack(VariableName, InPageID);
+		if (!TailNode)
+		{
+			// variable stack is empty. Connect to init variable node.
+			TailNode = FindNode(Variable->VariableNodeID, InPageID);
+		}
+
+		if (ensure(TailNode))
+		{
+			// connect new node to the last "get" node.
+			const FMetasoundFrontendVertex* TailNodeOutput = FindNodeOutput(TailNode->GetID(), METASOUND_GET_PARAM_NAME(OutputVariable), InPageID);
+			check(TailNodeOutput);
+
+			FMetasoundFrontendEdge NewEdge;
+			NewEdge.FromNodeID = TailNode->GetID();
+			NewEdge.FromVertexID = TailNodeOutput->VertexID;
+			NewEdge.ToNodeID = NewNode->GetID();
+			NewEdge.ToVertexID = NewInput->VertexID;
+			AddEdge(MoveTemp(NewEdge), InPageID);
+		}
+
+		// Add node ID to variable after connecting since the array
+		// order of node ids is used to determine whether a node 
+		// is the tail node.
+		Variable->AccessorNodeIDs.Add(NewNode->GetID());
+		return NewNode;
 	}
 
 	return nullptr;
 }
 
-const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddGraphVariableDeferredAccessorNode(FName VariableName, FGuid InNodeID,const FGuid* InPageID)
+const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddGraphVariableDeferredAccessorNode(FName VariableName, FGuid InNodeID, const FGuid* InPageID)
 {
 	using namespace Metasound::Frontend;
 	using namespace Metasound::VariableNames;
 
-	if (FMetasoundFrontendVariable* Variable = FindGraphVariableInternal(VariableName, InPageID))
+	FMetasoundFrontendVariable* Variable = FindGraphVariableInternal(VariableName, InPageID);
+	if (!Variable)
 	{
-		FNodeRegistryKey ClassKey;
-		{
-			FMetasoundFrontendClass NodeClass;
-			if (!IDataTypeRegistry::Get().GetFrontendVariableDeferredAccessorClass(Variable->TypeName, NodeClass))
-			{
-				UE_LOG(LogMetaSound, Error, TEXT("Could not find registered \"get variable\" node class for data type \"%s\""), *Variable->TypeName.ToString());
-				return nullptr;
-			}
+		UE_LOG(LogMetaSound, Error, TEXT("AddGraphVariableGetDelayedNode Failed: Variable does not exists with name '%s'"), *VariableName.ToString());
+		return nullptr;
+	}
 
-			ClassKey = FNodeRegistryKey(NodeClass.Metadata);
-			const FMetasoundFrontendClass* Dependency = FindDependency(NodeClass.Metadata);
-			if (!Dependency)
-			{
-				Dependency = AddDependency(MoveTemp(NodeClass));
-			}
-			check(Dependency);
+	FNodeRegistryKey ClassKey;
+	{
+		FMetasoundFrontendClass NodeClass;
+		if (!IDataTypeRegistry::Get().GetFrontendVariableDeferredAccessorClass(Variable->TypeName, NodeClass))
+		{
+			UE_LOG(LogMetaSound, Error, TEXT("AddGraphVariableGetDelayedNode Failed: Could not find registered \"get variable\" node class for data type \"%s\""), *Variable->TypeName.ToString());
+			return nullptr;
 		}
 
-		auto FinalizeNodeFunction = [](const FMetasoundFrontendNode&, const Metasound::Frontend::FNodeRegistryKey&) { };
-		const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
-		if (const FMetasoundFrontendNode* NewNode = AddNodeInternal(ClassKey, FinalizeNodeFunction, PageID, InNodeID))
+		ClassKey = FNodeRegistryKey(NodeClass.Metadata);
+		const FMetasoundFrontendClass* Dependency = FindDependency(NodeClass.Metadata);
+		if (!Dependency)
 		{
-			// Connect new node.
-			const FMetasoundFrontendVertex* NewNodeOutput = FindNodeOutput(NewNode->GetID(), METASOUND_GET_PARAM_NAME(OutputVariable), InPageID);
-			const FMetasoundFrontendNode* HeadNode = FindHeadNodeInVariableStack(VariableName, InPageID);
-			if (HeadNode)
-			{
-				const FMetasoundFrontendVertex* HeadNodeInput = FindNodeInput(HeadNode->GetID(), METASOUND_GET_PARAM_NAME(InputVariable), InPageID);
-				check(HeadNodeInput);
+			Dependency = AddDependency(MoveTemp(NodeClass));
+		}
+		check(Dependency);
+	}
 
-				RemoveEdgeToNodeInput(HeadNode->GetID(), HeadNodeInput->VertexID, InPageID);
+	auto FinalizeNodeFunction = [](const FMetasoundFrontendNode&, const Metasound::Frontend::FNodeRegistryKey&) { };
+	const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
+	if (const FMetasoundFrontendNode* NewNode = AddNodeInternal(ClassKey, FinalizeNodeFunction, PageID, InNodeID))
+	{
+		// Connect new node.
+		const FMetasoundFrontendVertex* NewNodeOutput = FindNodeOutput(NewNode->GetID(), METASOUND_GET_PARAM_NAME(OutputVariable), InPageID);
+		const FMetasoundFrontendNode* HeadNode = FindHeadNodeInVariableStack(VariableName, InPageID);
+		if (HeadNode)
+		{
+			const FMetasoundFrontendVertex* HeadNodeInput = FindNodeInput(HeadNode->GetID(), METASOUND_GET_PARAM_NAME(InputVariable), InPageID);
+			check(HeadNodeInput);
 
-				FMetasoundFrontendEdge NewEdge;
-				NewEdge.FromNodeID = NewNode->GetID();
-				NewEdge.FromVertexID = NewNodeOutput->VertexID;
-				NewEdge.ToNodeID = HeadNode->GetID();
-				NewEdge.ToVertexID = HeadNodeInput->VertexID;
-				AddEdge(MoveTemp(NewEdge), InPageID);
-			}
-
-			const FMetasoundFrontendVertex* NewNodeInput = FindNodeInput(NewNode->GetID(), METASOUND_GET_PARAM_NAME(InputVariable), InPageID);
-			check(NewNodeInput);
-
-			const FMetasoundFrontendNode* VariableNode = FindNode(Variable->VariableNodeID, InPageID);
-			check(VariableNode);
-
-			const FMetasoundFrontendVertex* VariableNodeOutput = FindNodeOutput(VariableNode->GetID(), METASOUND_GET_PARAM_NAME(OutputVariable), InPageID);
-			check(VariableNodeOutput);
+			RemoveEdgeToNodeInput(HeadNode->GetID(), HeadNodeInput->VertexID, InPageID);
 
 			FMetasoundFrontendEdge NewEdge;
-			NewEdge.FromNodeID = VariableNode->GetID();
-			NewEdge.FromVertexID = VariableNodeOutput->VertexID;
-			NewEdge.ToNodeID = NewNode->GetID();
-			NewEdge.ToVertexID = NewNodeInput->VertexID;
+			NewEdge.FromNodeID = NewNode->GetID();
+			NewEdge.FromVertexID = NewNodeOutput->VertexID;
+			NewEdge.ToNodeID = HeadNode->GetID();
+			NewEdge.ToVertexID = HeadNodeInput->VertexID;
 			AddEdge(MoveTemp(NewEdge), InPageID);
-
-			// Add node ID to variable after connecting since the array
-			// order of node ids is used to determine whether a node 
-			// is the tail node.
-			Variable->DeferredAccessorNodeIDs.Add(NewNode->GetID());
-			return NewNode;
 		}
+
+		const FMetasoundFrontendVertex* NewNodeInput = FindNodeInput(NewNode->GetID(), METASOUND_GET_PARAM_NAME(InputVariable), InPageID);
+		check(NewNodeInput);
+
+		const FMetasoundFrontendNode* VariableNode = FindNode(Variable->VariableNodeID, InPageID);
+		check(VariableNode);
+
+		const FMetasoundFrontendVertex* VariableNodeOutput = FindNodeOutput(VariableNode->GetID(), METASOUND_GET_PARAM_NAME(OutputVariable), InPageID);
+		check(VariableNodeOutput);
+
+		FMetasoundFrontendEdge NewEdge;
+		NewEdge.FromNodeID = VariableNode->GetID();
+		NewEdge.FromVertexID = VariableNodeOutput->VertexID;
+		NewEdge.ToNodeID = NewNode->GetID();
+		NewEdge.ToVertexID = NewNodeInput->VertexID;
+		AddEdge(MoveTemp(NewEdge), InPageID);
+
+		// Add node ID to variable after connecting since the array
+		// order of node ids is used to determine whether a node 
+		// is the tail node.
+		Variable->DeferredAccessorNodeIDs.Add(NewNode->GetID());
+		return NewNode;
 	}
 
 	return nullptr;
@@ -1554,94 +1562,96 @@ const FMetasoundFrontendNode* FMetaSoundFrontendDocumentBuilder::AddGraphVariabl
 	using namespace Metasound::Frontend;
 	using namespace Metasound::VariableNames;
 
-	if (FMetasoundFrontendVariable* Variable = FindGraphVariableInternal(VariableName, InPageID))
+	FMetasoundFrontendVariable* Variable = FindGraphVariableInternal(VariableName, InPageID);
+	if (!Variable)
 	{
-		const FMetasoundFrontendNode* MutatorNode = FindNode(Variable->MutatorNodeID, InPageID);
-		if (MutatorNode)
+		UE_LOG(LogMetaSound, Error, TEXT("AddGraphVariableMutatorNode Failed: Variable does not exists with name '%s'"), *VariableName.ToString());
+		return nullptr;
+	}
+
+	if (const FMetasoundFrontendNode* ExistingMutatorNode = FindNode(Variable->MutatorNodeID, InPageID))
+	{
+		UE_LOG(LogMetaSound, Error, TEXT("Cannot add mutator node as one already exists for variable '%s'."), *VariableName.ToString());
+		return nullptr;
+	}
+
+	FNodeRegistryKey ClassKey;
+	{
+		FMetasoundFrontendClass MutatorNodeClass;
+		if (!IDataTypeRegistry::Get().GetFrontendVariableMutatorClass(Variable->TypeName, MutatorNodeClass))
 		{
-			UE_LOG(LogMetaSound, Warning, TEXT("Cannot add mutator node as one already exists for variable '%s'. Returning existing mutator"), *VariableName.ToString());
-			return MutatorNode;
+			UE_LOG(LogMetaSound, Error, TEXT("Could not find registered \"set variable\" node class for data type \"%s\""), *Variable->TypeName.ToString());
+			return nullptr;
 		}
-		else
+
+		ClassKey = FNodeRegistryKey(MutatorNodeClass.Metadata);
+		const FMetasoundFrontendClass* Dependency = FindDependency(MutatorNodeClass.Metadata);
+		if (!Dependency)
 		{
-			FNodeRegistryKey ClassKey;
-			{
-				FMetasoundFrontendClass MutatorNodeClass;
-				if (!IDataTypeRegistry::Get().GetFrontendVariableMutatorClass(Variable->TypeName, MutatorNodeClass))
-				{
-					UE_LOG(LogMetaSound, Error, TEXT("Could not find registered \"set variable\" node class for data type \"%s\""), *Variable->TypeName.ToString());
-					return nullptr;
-				}
-
-				ClassKey = FNodeRegistryKey(MutatorNodeClass.Metadata);
-				const FMetasoundFrontendClass* Dependency = FindDependency(MutatorNodeClass.Metadata);
-				if (!Dependency)
-				{
-					Dependency = AddDependency(MoveTemp(MutatorNodeClass));
-				}
-				check(Dependency);
-			}
-
-			auto FinalizeNodeFunction = [](const FMetasoundFrontendNode&, const Metasound::Frontend::FNodeRegistryKey&) { };
-			const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
-			MutatorNode = AddNodeInternal(ClassKey, FinalizeNodeFunction, PageID, InNodeID);
-			if (MutatorNode)
-			{
-				// Initialize mutator default literal value to that of the variable
-				const FMetasoundFrontendVertex* MutatorDataInput = FindNodeInput(MutatorNode->GetID(), METASOUND_GET_PARAM_NAME(InputData), InPageID);
-				check(MutatorDataInput);
-				SetNodeInputDefault(MutatorNode->GetID(), MutatorDataInput->VertexID, Variable->Literal, InPageID);
-
-				Variable->MutatorNodeID = MutatorNode->GetID();
-				FGuid SourceVariableNodeID = Variable->VariableNodeID;
-
-				// Connect last delayed getter in variable stack.
-				if (!Variable->DeferredAccessorNodeIDs.IsEmpty())
-				{
-					SourceVariableNodeID = Variable->DeferredAccessorNodeIDs.Last();
-				}
-
-				const FMetasoundFrontendNode* SourceVariableNode = FindNode(SourceVariableNodeID, InPageID);
-				if (ensure(SourceVariableNode))
-				{
-					const FMetasoundFrontendVertex* MutatorNodeInput = FindNodeInput(MutatorNode->GetID(), METASOUND_GET_PARAM_NAME(InputVariable), InPageID);
-					check(MutatorNodeInput);
-
-					const FMetasoundFrontendNode* VariableSourceNode = FindNode(SourceVariableNodeID, InPageID);
-					check(VariableSourceNode);
-
-					const FMetasoundFrontendVertex* SourceVariableNodeOutput = FindNodeOutput(VariableSourceNode->GetID(), METASOUND_GET_PARAM_NAME(OutputVariable), InPageID);
-					check(SourceVariableNodeOutput);
-
-					FMetasoundFrontendEdge NewEdge;
-					NewEdge.FromNodeID = SourceVariableNodeID;
-					NewEdge.FromVertexID = SourceVariableNodeOutput->VertexID;
-					NewEdge.ToNodeID = MutatorNode->GetID();
-					NewEdge.ToVertexID = MutatorNodeInput->VertexID;
-					AddEdge(MoveTemp(NewEdge), InPageID);
-				}
-
-				// Connect to first inline getter in variable stack
-				if (!Variable->AccessorNodeIDs.IsEmpty())
-				{
-					const FGuid& HeadAccessorNodeID = Variable->AccessorNodeIDs[0];
-					const FMetasoundFrontendVertex* MutatorNodeOutput = FindNodeOutput(MutatorNode->GetID(), METASOUND_GET_PARAM_NAME(OutputVariable), InPageID);
-					check(MutatorNodeOutput);
-
-					const FMetasoundFrontendVertex* AccessorNodeInput = FindNodeInput(HeadAccessorNodeID, METASOUND_GET_PARAM_NAME(InputVariable), InPageID);
-					check(AccessorNodeInput);
-
-					RemoveEdgeToNodeInput(HeadAccessorNodeID, AccessorNodeInput->VertexID, InPageID);
-
-					FMetasoundFrontendEdge NewEdge;
-					NewEdge.FromNodeID = MutatorNode->GetID();
-					NewEdge.FromVertexID = MutatorNodeOutput->VertexID;
-					NewEdge.ToNodeID = HeadAccessorNodeID;
-					NewEdge.ToVertexID = AccessorNodeInput->VertexID;
-					AddEdge(MoveTemp(NewEdge), InPageID);
-				}
-			}
+			Dependency = AddDependency(MoveTemp(MutatorNodeClass));
 		}
+		check(Dependency);
+	}
+
+	auto FinalizeNodeFunction = [](const FMetasoundFrontendNode&, const Metasound::Frontend::FNodeRegistryKey&) { };
+	const FGuid& PageID = InPageID ? *InPageID : BuildPageID;
+	const FMetasoundFrontendNode* MutatorNode = AddNodeInternal(ClassKey, FinalizeNodeFunction, PageID, InNodeID);
+	if (MutatorNode)
+	{
+		// Initialize mutator default literal value to that of the variable
+		const FMetasoundFrontendVertex* MutatorDataInput = FindNodeInput(MutatorNode->GetID(), METASOUND_GET_PARAM_NAME(InputData), InPageID);
+		check(MutatorDataInput);
+		SetNodeInputDefault(MutatorNode->GetID(), MutatorDataInput->VertexID, Variable->Literal, InPageID);
+
+		Variable->MutatorNodeID = MutatorNode->GetID();
+		FGuid SourceVariableNodeID = Variable->VariableNodeID;
+
+		// Connect last delayed getter in variable stack.
+		if (!Variable->DeferredAccessorNodeIDs.IsEmpty())
+		{
+			SourceVariableNodeID = Variable->DeferredAccessorNodeIDs.Last();
+		}
+
+		const FMetasoundFrontendNode* SourceVariableNode = FindNode(SourceVariableNodeID, InPageID);
+		if (ensure(SourceVariableNode))
+		{
+			const FMetasoundFrontendVertex* MutatorNodeInput = FindNodeInput(MutatorNode->GetID(), METASOUND_GET_PARAM_NAME(InputVariable), InPageID);
+			check(MutatorNodeInput);
+
+			const FMetasoundFrontendNode* VariableSourceNode = FindNode(SourceVariableNodeID, InPageID);
+			check(VariableSourceNode);
+
+			const FMetasoundFrontendVertex* SourceVariableNodeOutput = FindNodeOutput(VariableSourceNode->GetID(), METASOUND_GET_PARAM_NAME(OutputVariable), InPageID);
+			check(SourceVariableNodeOutput);
+
+			FMetasoundFrontendEdge NewEdge;
+			NewEdge.FromNodeID = SourceVariableNodeID;
+			NewEdge.FromVertexID = SourceVariableNodeOutput->VertexID;
+			NewEdge.ToNodeID = MutatorNode->GetID();
+			NewEdge.ToVertexID = MutatorNodeInput->VertexID;
+			AddEdge(MoveTemp(NewEdge), InPageID);
+		}
+
+		// Connect to first inline getter in variable stack
+		if (!Variable->AccessorNodeIDs.IsEmpty())
+		{
+			const FGuid& HeadAccessorNodeID = Variable->AccessorNodeIDs[0];
+			const FMetasoundFrontendVertex* MutatorNodeOutput = FindNodeOutput(MutatorNode->GetID(), METASOUND_GET_PARAM_NAME(OutputVariable), InPageID);
+			check(MutatorNodeOutput);
+
+			const FMetasoundFrontendVertex* AccessorNodeInput = FindNodeInput(HeadAccessorNodeID, METASOUND_GET_PARAM_NAME(InputVariable), InPageID);
+			check(AccessorNodeInput);
+
+			RemoveEdgeToNodeInput(HeadAccessorNodeID, AccessorNodeInput->VertexID, InPageID);
+
+			FMetasoundFrontendEdge NewEdge;
+			NewEdge.FromNodeID = MutatorNode->GetID();
+			NewEdge.FromVertexID = MutatorNodeOutput->VertexID;
+			NewEdge.ToNodeID = HeadAccessorNodeID;
+			NewEdge.ToVertexID = AccessorNodeInput->VertexID;
+			AddEdge(MoveTemp(NewEdge), InPageID);
+		}
+
 		return MutatorNode;
 	}
 
@@ -3472,26 +3482,6 @@ Metasound::Frontend::EInvalidEdgeReason FMetaSoundFrontendDocumentBuilder::IsVal
 	}
 
 	return EInvalidEdgeReason::None;
-}
-
-void FMetaSoundFrontendDocumentBuilder::IterateNodesDownstreamDepthFirst(const FGuid& InNodeID, FDepthFirstVisitFunction VisitFunction)
-{
-	TArray<FGuid> Stack({ InNodeID });
-	TSet<FGuid> Visited;
-	while (!Stack.IsEmpty())
-	{
-		// Do not revisit a node that has already been visited.
-		const FGuid CurrentNodeID = Stack.Pop();
-		if (!Visited.Contains(CurrentNodeID))
-		{
-			if (const FMetasoundFrontendNode* CurrentNode = FindNode(CurrentNodeID))
-			{
-				TArray<FGuid> Children = VisitFunction(CurrentNode->GetID()).Array();
-				Stack.Append(Children);
-				Visited.Add(CurrentNodeID);
-			}
-		}
-	}
 }
 
 void FMetaSoundFrontendDocumentBuilder::IterateNodesConnectedWithVertex(const FMetasoundFrontendVertexHandle& Vertex, TFunctionRef<void(const FMetasoundFrontendEdge&, FMetasoundFrontendNode&)> NodeIndexIterFunc, const FGuid& InPageID)

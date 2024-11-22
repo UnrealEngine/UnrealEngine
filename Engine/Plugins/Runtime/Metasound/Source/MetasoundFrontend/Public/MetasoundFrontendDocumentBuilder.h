@@ -147,8 +147,6 @@ struct METASOUNDFRONTEND_API FMetaSoundFrontendDocumentBuilder
 	GENERATED_BODY()
 
 public:
-	using FDepthFirstVisitFunction = TFunctionRef<TSet<FGuid>(const FGuid& /* InNodeID */)>;
-
 	// Default ctor should typically never be used directly as builder interface (and optionally delegates) should be specified on construction (Default exists only to make UObject reflection happy).
 	FMetaSoundFrontendDocumentBuilder(TScriptInterface<IMetaSoundDocumentInterface> InDocumentInterface = { }, TSharedPtr<Metasound::Frontend::FDocumentModifyDelegates> InDocumentDelegates = { }, bool bPrimeCache = false);
 	virtual ~FMetaSoundFrontendDocumentBuilder();
@@ -373,10 +371,6 @@ public:
 	// Returns whether or not the given edge is valid (i.e. represents an input and output that equate in data and access types) or malformed.
 	// Note that this does not return whether or not the given edge exists, but rather if it could be legally applied to the given edge vertices.
 	Metasound::Frontend::EInvalidEdgeReason IsValidEdge(const FMetasoundFrontendEdge& InEdge, const FGuid* InPageID = nullptr) const;
-
-	// Iterates nodes directly downstream from that with the given ID. If item(s) of interest not found,
-	// provided VisitFunction should return IDs of children to continue non-recursive, depth-first search.
-	void IterateNodesDownstreamDepthFirst(const FGuid& InNodeID, FDepthFirstVisitFunction VisitFunction);
 
 	// Iterates nodes that are filtered by only subscribing to a class with the given type (asserts if provided invalid class type).
 	void IterateNodesByClassType(Metasound::Frontend::FConstClassAndNodeFunctionRef Func, EMetasoundFrontendClassType ClassType, const FGuid* InPageID = nullptr) const;
