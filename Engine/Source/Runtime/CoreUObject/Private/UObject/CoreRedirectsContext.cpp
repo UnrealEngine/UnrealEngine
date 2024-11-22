@@ -83,7 +83,7 @@ void FCoreRedirectsContext::InitializeContext()
 FCoreRedirectsContext& FCoreRedirectsContext::GetGlobalContext()
 {
 	using namespace UE::CoreRedirects::Private;
-	return GlobalCoreRedirectContext;
+	return GlobalCoreRedirectContext; // -V558
 }
 
 FCoreRedirectsContext& FCoreRedirectsContext::GetThreadContext()
