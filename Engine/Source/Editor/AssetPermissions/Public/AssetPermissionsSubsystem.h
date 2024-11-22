@@ -19,28 +19,26 @@ class ASSETPERMISSIONS_API UAssetPermissionsSubsystem : public UEditorSubsystem
 	GENERATED_BODY()
 
 public:
-	/** Default constructor. */
-	UAssetPermissionsSubsystem();
-
 	/**
-	 * Return a unique asset permissions factory for the given object context.
-	 * Note: A NULL/invalid context will return the default permissions factory.
+	 * Return the asset permissions factory for the given object context.
 	 * 
 	 * @param ForObject		Input context.
-	 * @return The asset permissions factory registered for the input context.
+	 * @return The asset permissions factory registered for the input context, or the default
+	 *         asset permissions factory instance if no unique factory instance was registered.
 	 */
-	UAssetPermissionsFactory* GetAssetPermissionsFactory(const UObject* ForObject);
+	UAssetPermissionsFactory* GetAssetPermissionsFactory(const UObject* ForObject) const;
 
 	/**
-	 * Return a unique asset permissions factory for the given asset context.
+	 * Return the asset permissions factory for the given asset data context.
 	 *
 	 * @param ForAsset		Input context.
-	 * @return The asset permissions factory registered for the input context.
+	 * @return The asset permissions factory registered for the input context, or the default
+	 *         asset permissions factory instance if no unique factory instance was registered.
 	 */
-	UAssetPermissionsFactory* GetAssetPermissionsFactory(const FAssetData& ForAsset);
+	UAssetPermissionsFactory* GetAssetPermissionsFactory(const FAssetData& ForAsset) const;
 
 	/**
-	 * Return a unique asset permissions factory for the given string context.
+	 * Return the asset permissions factory for the given input context string.
 	 * 
 	 * Note: The input context can represent any valid string. However, path strings are a special case.
 	 * If the context represents a valid path, we also check the package name as well as the package root.
@@ -61,7 +59,42 @@ public:
 	 * @return The asset permissions factory registered for the input context.
 	 *		   An empty input string will return the default permissions factory.
 	 */
-	UAssetPermissionsFactory* GetAssetPermissionsFactory(const FStringView ForContext = FString());
+	UAssetPermissionsFactory* GetAssetPermissionsFactory(const FStringView ForContext = FString()) const;
+
+	/**
+	 * Find or add a unique asset permissions factory for the given object context.
+	 *
+	 * @param ForObject		Input context.
+	 * @return The asset permissions factory that's registered for the input context.
+	 */
+	UAssetPermissionsFactory* FindOrAddAssetPermissionsFactory(const UObject* ForObject);
+
+	/**
+	 * Find or add a unique asset permissions factory for the given asset data context.
+	 *
+	 * @param ForAsset		Input context.
+	 * @return The asset permissions factory that's registered for the input context.
+	 */
+	UAssetPermissionsFactory* FindOrAddAssetPermissionsFactory(const FAssetData& ForAsset);
+
+	/**
+	 * Find or add a unique asset permissions factory for the given string context.
+	 *
+	 * @param ForContext	Input context.
+	 * @return The asset permissions factory that's registered for the input context.
+	 */
+	UAssetPermissionsFactory* FindOrAddAssetPermissionsFactory(const FStringView ForContext);
+
+	/**
+	 * Resets the subsystem and clears all registered asset permissions factories.
+	 */
+	void ClearAssetPermissions();
+
+protected:
+	/** Begin USubsystem interface */
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	virtual void Deinitialize() override;
+	/** End USubsystem interface */
 
 private:
 	/** Default permissions factory. Used as a fallback when no context is specified. */

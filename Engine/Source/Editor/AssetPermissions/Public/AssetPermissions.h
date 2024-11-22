@@ -74,6 +74,11 @@ public:
 		return CastChecked<T>(GetTypedPermissionsObject(T::StaticClass()));
 	}
 
+	/**
+	 * Resets the asset permissions factory and clears all typed objects.
+	 */
+	void ClearAssetPermissions();
+
 protected:
 	/** Internal helper method to register/access a specific typed instance. */
 	TObjectPtr<UAssetPermissions>& GetTypedPermissionsObject(UClass* ForClass);

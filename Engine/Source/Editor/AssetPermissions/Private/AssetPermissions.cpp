@@ -33,6 +33,11 @@ FPathPermissionList& UAssetPermissions::GetPathPermissionList(FName ListId)
 	return PathPermissionLists.FindOrAdd(ListId);
 }
 
+void UAssetPermissionsFactory::ClearAssetPermissions()
+{
+	AssetPermissionsObjects.Reset();
+}
+
 TObjectPtr<UAssetPermissions>& UAssetPermissionsFactory::GetTypedPermissionsObject(UClass* ForClass)
 {
 	TObjectPtr<UAssetPermissions>& AssetPermissionsObject = AssetPermissionsObjects.FindOrAdd(ForClass);
