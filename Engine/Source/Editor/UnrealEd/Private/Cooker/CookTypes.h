@@ -770,3 +770,4 @@ FMultiPackageReaderResults GetSaveExportsAndImports(UPackage* Package, UObject* 
 
 IPackageWriter::ECommitStatus PackageResultToCommitStatus(ESavePackageResult Result);
 
+extern int32 GCookProgressDisplay;

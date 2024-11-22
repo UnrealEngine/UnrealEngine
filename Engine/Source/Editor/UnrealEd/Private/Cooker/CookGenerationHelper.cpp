@@ -1848,7 +1848,7 @@ void FGenerationHelper::PostGarbageCollect(const TRefCountPtr<FGenerationHelper>
 				
 				{
 					// Compute UCookOnTheFlyServer's references so they are gathered by OBJ REFS below 
-					UCookOnTheFlyServer::FScopeFindCookReferences(Owner.GetPackageDatas().GetCookOnTheFlyServer());
+					FScopeFindCookReferences(Owner.GetPackageDatas().GetCookOnTheFlyServer());
 
 					StaticExec(nullptr, *FString::Printf(TEXT("OBJ REFS NAME=%s"),
 						*Info.PackageData->GetPackageName().ToString()));

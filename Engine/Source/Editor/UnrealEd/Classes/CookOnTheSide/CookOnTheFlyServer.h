@@ -216,6 +216,7 @@ namespace UE::Cook
 	struct FPackageTracker;
 	struct FPendingCookedPlatformData;
 	struct FPlatformManager;
+	struct FScopeFindCookReferences;
 	struct FTickStackData;
 }
 namespace UE::Cook::Private
@@ -1453,16 +1454,7 @@ private:
 
 		UCookOnTheFlyServer& COTFS;
 	};
-	/** Scoped type to call Set/Clear SoftGCPackageToObjectListBuffer. */
-	struct FScopeFindCookReferences
-	{
-		FScopeFindCookReferences(UCookOnTheFlyServer& InCOTFS);
-		~FScopeFindCookReferences();
 
-		UCookOnTheFlyServer& COTFS;
-		TGuardValue<bool> SoftGCGuard;
-		bool bNeedsConstructBuffer;
-	};
 	/** Callback for FGenericCrashContext; provides the current ActivePackage as context. */
 	void DumpCrashContext(FCrashContextExtendedWriter& Writer);
 	/** Callback for analytics when a new UPackage is loaded. */
@@ -1661,6 +1653,7 @@ private:
 	friend UE::Cook::FPlatformManager;
 	friend UE::Cook::FRequestCluster;
 	friend UE::Cook::FSaveCookedPackageContext;
+	friend UE::Cook::FScopeFindCookReferences;
 	friend UE::Cook::FSoftGCHistory;
 	friend UE::Cook::FWorkerRequestsLocal;
 	friend UE::Cook::FWorkerRequestsRemote;
