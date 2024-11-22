@@ -625,3 +625,20 @@ export void NNERuntimeBasicCPUOperatorLayerNorm(
 		}
 	}
 }
+
+export void NNERuntimeBasicCPUOperatorLayerFiLM(
+	uniform float InputOutput[],
+	uniform const float Condition[],
+	uniform const int BatchNum,
+	uniform const int InputOutputNum,
+	uniform const int InputOutputStride,
+	uniform const int ConditionStride)
+{
+	foreach (BatchIdx = 0 ... BatchNum, Idx = 0 ... InputOutputNum)
+	{
+		InputOutput[BatchIdx * InputOutputStride + Idx] =
+			(InputOutput[BatchIdx * InputOutputStride + Idx] *
+				Condition[BatchIdx * ConditionStride + Idx]) +
+			Condition[BatchIdx * ConditionStride + InputOutputNum + Idx];
+	}
+}

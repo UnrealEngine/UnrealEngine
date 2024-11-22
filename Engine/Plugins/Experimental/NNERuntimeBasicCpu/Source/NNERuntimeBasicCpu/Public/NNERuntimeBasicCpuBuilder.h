@@ -507,6 +507,17 @@ namespace UE::NNE::RuntimeBasic
 		/** Makes a Tile Layer */
 		FModelBuilderElement MakeTile(const uint32 InputSize, const uint32 Repeats);
 
+		/**
+		 * Make a new FiLM conditioned Network.
+		 *
+		 * @param Prefix				Prefix Element
+		 * @param Condition				Condition Element
+		 * @param Postfix				Postfix Element
+		 */
+		FModelBuilderElement MakeFiLMNetwork(
+			const FModelBuilderElement& Prefix,
+			const FModelBuilderElement& Condition,
+			const FModelBuilderElement& Postfix);
 
 	public:
 
