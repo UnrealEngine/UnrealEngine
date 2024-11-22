@@ -164,6 +164,7 @@ public:
 	ENGINE_API SIZE_T GetAllocatedSize() const;
 
 protected:
+	static bool ShouldUsePrecomputed();
 
 	void CreateExplicitIdentityMapping();
 

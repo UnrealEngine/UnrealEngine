@@ -174,6 +174,8 @@ public:
 	void ReadCookedRenderData(FArchive& Ar);
 
 private:
+	static bool ShouldUsePrecomputed();
+
 	using EChangeFlag = FInstanceAttributeTracker::EFlag;
 
 	template<EChangeFlag Flag>

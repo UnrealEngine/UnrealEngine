@@ -453,3 +453,60 @@ inline FArchive& operator<<(FArchive& Ar, FInstanceSceneDataBuffers::FCompressed
 
 	return Ar;
 }
+
+#if WITH_EDITOR
+
+class FSpatialHashSortBuilder
+{
+public:
+	struct FSortedInstanceItem
+	{
+		RenderingSpatialHash::FLocation64 InstanceLoc;
+		int32 InstanceIndex;
+	};
+
+	template <typename GetWorldSpaceInstanceSphereFuncType>
+	void BuildOptimizedSpatialHashOrder(int32 NumInstances, int32 MinLevel, GetWorldSpaceInstanceSphereFuncType&& GetWorldSpaceInstanceSphere)
+	{
+		int32 FirstLevel = MinLevel;
+
+		SortedInstances.Reserve(NumInstances);
+		for (int32 InstanceIndex = 0; InstanceIndex < NumInstances; ++InstanceIndex)
+		{
+			FSphere InstanceWorldSpaceSphere = GetWorldSpaceInstanceSphere(InstanceIndex);
+
+			RenderingSpatialHash::FLocation64 InstanceLoc = RenderingSpatialHash::CalcLevelAndLocationClamped(InstanceWorldSpaceSphere.Center, InstanceWorldSpaceSphere.W, FirstLevel);
+
+			FSortedInstanceItem& Item = SortedInstances.AddDefaulted_GetRef();
+			Item.InstanceLoc = InstanceLoc;
+			Item.InstanceIndex = InstanceIndex;
+		}
+	
+		// Sort the instances according to hash location (first level, then coordinate) and last on instance Index.
+		SortedInstances.Sort(
+			[](const FSortedInstanceItem& A, const FSortedInstanceItem& B) -> bool
+			{
+				if (A.InstanceLoc.Level != B.InstanceLoc.Level)
+				{
+					return A.InstanceLoc.Level < B.InstanceLoc.Level;
+				}
+				if (A.InstanceLoc.Coord.X != B.InstanceLoc.Coord.X)
+				{
+					return A.InstanceLoc.Coord.X < B.InstanceLoc.Coord.X;
+				}
+				if (A.InstanceLoc.Coord.Y != B.InstanceLoc.Coord.Y)
+				{
+					return A.InstanceLoc.Coord.Y < B.InstanceLoc.Coord.Y;
+				}
+				if (A.InstanceLoc.Coord.Z != B.InstanceLoc.Coord.Z)
+				{
+					return A.InstanceLoc.Coord.Z < B.InstanceLoc.Coord.Z;
+				}
+				return A.InstanceIndex < B.InstanceIndex;
+			}
+		);
+	}
+	TArray<FSortedInstanceItem> SortedInstances;
+};
+
+#endif //WITH_EDITOR
