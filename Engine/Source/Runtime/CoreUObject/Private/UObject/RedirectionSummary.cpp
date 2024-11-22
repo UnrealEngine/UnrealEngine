@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RedirectionSummary.h"
+#include "UObject/CoreRedirects/RedirectionSummary.h"
 
 #if WITH_EDITOR
 

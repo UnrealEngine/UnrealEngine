@@ -1,0 +1,239 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+#include "Containers/Map.h"
+#include "Containers/UnrealString.h"
+#include "RedirectionSummary.h"
+#include "UObject/CoreRedirects.h"
+
+/**
+* Stores state required for FCoreRedirects API. The context encapsulates the necessary state for 
+* the FCoreRedirects API to function. Changine the context can be used to change the set of
+* CoreRedirects for the current thread without affecting other threads. It is up to the user to ensure
+* contexts are shared or not between threads. By default a single global context is shared amoung all
+* threads until a thread local context is set.
+*/
+struct COREUOBJECT_API FCoreRedirectsContext
+{
+	/*
+	* Returns the global context used by FCoreRedirects when no new context has been provided as an override.
+	*/
+	static FCoreRedirectsContext& GetGlobalContext();
+
+	/*
+	* Returns the current context used by FCoreRedirects for the current thread. If no new context has been applied,
+	* a global context is used for all threads.
+	*/
+	static FCoreRedirectsContext& GetThreadContext();
+
+	/*
+	* Changes the context for FCoreRedirects calls to use for the current thread. The passed in context must remain
+	* valid until PopThreadContext is called.
+	*/
+	static void SetThreadContext(FCoreRedirectsContext& NewContext);
+
+	/**
+	 * Run initialization steps that are needed before any data can be stored from FCoreRedirects calls.
+	 */
+	void InitializeContext();
+
+	/** Creates a context with a debug context name */
+	FCoreRedirectsContext(const FString& ContextName);
+
+	/** Creates a  context with a debug context name, and inherits the state from OtherContext.
+	The state from OtherContext is copied into the new context*/
+	FCoreRedirectsContext(const FString& ContextName, FCoreRedirectsContext& OtherContext);
+
+	/** Describes the context's intended purpose */
+	const FString& GetName() const;
+
+	/** Get whether this has been initialized */
+	const bool IsInitialized() const;
+
+	/** True if we are in debug mode that does extra validation */
+	const bool IsInDebugMode() const;
+
+	/** True if we have done our initial validation. After initial validation, each change to redirects will validate independently */
+	const bool HasValidated() const;
+
+	/** Map from config name to flag */
+	TMap<FName, ECoreRedirectFlags>& GetConfigKeyMap();
+
+	/** Map from name of thing being mapped to full list. List must be filtered further */
+	FCoreRedirects::FRedirectTypeMap& GetRedirectTypeMap();
+
+#if WITH_EDITOR
+	FRedirectionSummary& GetRedirectionSummary();
+#endif
+
+private:
+	friend void FCoreRedirects::ValidateAllRedirects();
+	/** Sets that we have done our initial validation. After initial validation, each change to redirects will validate independently */
+	void SetHasValidated();
+
+	/** This lock allows exclusive locking (WriteLock) and shared locking (ReadLock)
+	 *  Additionally, it permits limited types of recursion. It is possible to ReadLock()
+	 *  or WriteLock() while locked for write. It is NOT possible to Read or WriteLock() while
+	 *  locked for read. I.e., if the lock is held exclusively, it re-acquiring it is always permitted.
+	 *  If the lock is held shared, re-acquiring it is never permitted.
+	 */
+	struct FRWLockWithExclusiveRecursion
+	{
+		void ReadLock();
+
+		void WriteLock();
+
+		void WriteUnlock();
+
+		void ReadUnlock();
+
+	private:
+		uint32 LoadWriteLockOwnerThreadIdRelaxed() const;
+		void StoreWriteLockOwnerThreadId(uint32 ThreadId, std::memory_order Order = std::memory_order_seq_cst);
+
+		FTransactionallySafeRWLock InternalLock;
+		std::atomic<uint32> WriteLockOwnerThreadId = 0;
+		int32 RecursionCount = 0;
+	};
+	friend struct FScopeCoreRedirectsReadLockedContext;
+	friend struct FScopeCoreRedirectsWriteLockedContext;
+
+private:
+	FString Name;
+	std::atomic<bool> bInitialized;
+	std::atomic<bool> bInDebugMode;
+	bool bValidatedOnce;
+	TMap<FName, ECoreRedirectFlags> ConfigKeyMap;
+	FCoreRedirects::FRedirectTypeMap RedirectTypeMap;
+	/** Lock to protect multithreaded access to the CoreRedirect system */
+	FRWLockWithExclusiveRecursion RWLock;
+
+#if WITH_EDITOR
+	FRedirectionSummary RedirectionSummary;
+#endif
+};
+
+/**
+* RAII type for swapping the current thread's FCoreRedirects context to a new context. Can optionally
+* copy the existing state from another context when created.
+*/
+struct COREUOBJECT_API FScopeCoreRedirectsContext
+{
+	FScopeCoreRedirectsContext(const FString& Name);
+	FScopeCoreRedirectsContext(const FString& Name, FCoreRedirectsContext& ContextToCopyFrom);
+	~FScopeCoreRedirectsContext();
+
+	FCoreRedirectsContext ScopeContext;
+	FCoreRedirectsContext& ContextToRestore;
+};
+
+
+/**
+* RAII type for locking a context for reading. Supports recursively entering the lock.
+*/
+struct FScopeCoreRedirectsReadLockedContext
+{
+public:
+	explicit FScopeCoreRedirectsReadLockedContext(FCoreRedirectsContext& InContext)
+		: Context(InContext)
+		, NeedsUnlock(true)
+	{
+		Context.RWLock.ReadLock();
+	}
+
+	~FScopeCoreRedirectsReadLockedContext()
+	{
+		if (NeedsUnlock)
+		{
+			Context.RWLock.ReadUnlock();
+		}
+	}
+
+	FCoreRedirectsContext& Get() { return Context; }
+
+protected:
+	enum class EInitFlag
+	{
+		InitFlag
+	};
+
+	FScopeCoreRedirectsReadLockedContext(FCoreRedirectsContext& InContext, EInitFlag Unused)
+		: Context(InContext)
+		, NeedsUnlock(false)
+	{}
+
+	FCoreRedirectsContext& Context;
+	bool NeedsUnlock;
+};
+
+/**
+* RAII type for locking a context for writing. Supports recursively entering the lock.
+*/
+struct FScopeCoreRedirectsWriteLockedContext : public FScopeCoreRedirectsReadLockedContext
+{
+public:
+	explicit FScopeCoreRedirectsWriteLockedContext(FCoreRedirectsContext& InContext)
+		: FScopeCoreRedirectsReadLockedContext(InContext, EInitFlag::InitFlag)
+	{
+		Context.RWLock.WriteLock();
+	}
+
+	~FScopeCoreRedirectsWriteLockedContext()
+	{
+		Context.RWLock.WriteUnlock();
+	}
+};
+
+///////////////////////////////////////////////////////
+// Inline implementations
+///////////////////////////////////////////////////////
+
+inline const FString& FCoreRedirectsContext::GetName() const 
+{
+	return Name;
+}
+
+/** Get whether this has been initialized */
+inline const bool FCoreRedirectsContext::IsInitialized() const
+{
+	// Use an atomic variable rather than take a read lock because we might already be under a read lock
+	return bInitialized.load(std::memory_order_acquire);
+}
+
+/** True if we are in debug mode that does extra validation */
+inline const bool FCoreRedirectsContext::IsInDebugMode() const
+{
+	// Use an atomic variable rather than take a read lock because we might already be under a read lock
+	return bInDebugMode.load(std::memory_order_relaxed);
+}
+
+/** True if we have done our initial validation. After initial validation, each change to redirects will validate independently */
+inline const bool FCoreRedirectsContext::HasValidated() const 
+{ 
+	return bValidatedOnce; 
+}
+
+/** Sets that we have done our initial validation. After initial validation, each change to redirects will validate independently */
+inline void FCoreRedirectsContext::SetHasValidated() 
+{ 
+	bValidatedOnce = true;
+}
+
+/** Map from config name to flag */
+inline TMap<FName, ECoreRedirectFlags>& FCoreRedirectsContext::GetConfigKeyMap()
+{ 
+	return ConfigKeyMap;
+}
+
+/** Map from name of thing being mapped to full list. List must be filtered further */
+inline FCoreRedirects::FRedirectTypeMap& FCoreRedirectsContext::GetRedirectTypeMap() 
+{ 
+	return RedirectTypeMap;
+}
+
+#if WITH_EDITOR
+inline FRedirectionSummary& FCoreRedirectsContext::GetRedirectionSummary() 
+{ 
+	return RedirectionSummary;
+}
+#endif

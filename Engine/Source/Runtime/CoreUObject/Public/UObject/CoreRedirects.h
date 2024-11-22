@@ -15,6 +15,7 @@
 #include "CoreTypes.h"
 #include "Misc/TransactionallySafeRWLock.h"
 #include "Misc/EnumClassFlags.h"
+#include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
 #include "UObject/CoreRedirects/PM-k.h"
@@ -24,9 +25,10 @@ class IPakFile;
 class UClass;
 struct FSoftObjectPath;
 struct FTopLevelAssetPath;
+struct FCoreRedirectsContext;
+struct FScopeCoreRedirectsReadLockedContext;
+struct FScopeCoreRedirectsWriteLockedContext;
 namespace UE::CoreRedirects::Private { struct FCoreRedirectObjectUtf8Name; }
-namespace UE::CoreRedirects::Private { class FRWWithExclusiveRecursionScopeLockForRead; }
-namespace UE::CoreRedirects::Private { class FRWWithExclusiveRecursionScopeLockForWrite; }
 
 DECLARE_LOG_CATEGORY_EXTERN(LogCoreRedirects, Log, All);
 
@@ -408,39 +410,37 @@ struct FCoreRedirects
 	static COREUOBJECT_API void RemoveAllAssetRedirects();
 	 
 private:
-	typedef UE::CoreRedirects::Private::FRWWithExclusiveRecursionScopeLockForRead FCoreRedirectorScopeLockForRead;
-	typedef UE::CoreRedirects::Private::FRWWithExclusiveRecursionScopeLockForWrite FCoreRedirectorScopeLockForWrite;
 
 	/** Static only class, never constructed */
 	COREUOBJECT_API FCoreRedirects();
 
 	/** Internal implementation for AddRedirectList that requires a write lock to already have been acquired */
 	static COREUOBJECT_API bool AddRedirectListUnderWriteLock(TArrayView<const FCoreRedirect> Redirects, 
-		const FString& SourceString, const FCoreRedirectorScopeLockForWrite& HeldLock);
+		const FString& SourceString, FScopeCoreRedirectsWriteLockedContext& LockedContext);
 
 	/** Internal implementation for AddSingleRedirect that requires a write lock to already have been acquired */
 	static COREUOBJECT_API bool AddSingleRedirectUnderWriteLock(const FCoreRedirect& NewRedirect, 
-		const FString& SourceString, const FCoreRedirectorScopeLockForWrite& HeldLock);
+		const FString& SourceString, FScopeCoreRedirectsWriteLockedContext& LockedContext);
 
 	/** Internal implementation for RemoveSingleRedirect that requires a write lock to already have been acquired */
 	static COREUOBJECT_API bool RemoveSingleRedirectUnderWriteLock(const FCoreRedirect& OldRedirect, 
-		const FString& SourceString, const FCoreRedirectorScopeLockForWrite& HeldLock);
+		const FString& SourceString, FScopeCoreRedirectsWriteLockedContext& LockedContext);
 
 	/** Add native redirects, called before ini is parsed for the first time */
-	static COREUOBJECT_API void RegisterNativeRedirectsUnderWriteLock(const FCoreRedirectorScopeLockForWrite& HeldLock);
+	static COREUOBJECT_API void RegisterNativeRedirectsUnderWriteLock(FScopeCoreRedirectsWriteLockedContext& LockedContext);
 
 	/** Internal implementation for GetMatchingRedirects that requires a read lock to already have been acquired */
 	static COREUOBJECT_API bool GetMatchingRedirectsUnderReadLock(ECoreRedirectFlags Type, 
 		const FCoreRedirectObjectName& OldObjectName, TArray<const FCoreRedirect*>& FoundRedirects, ECoreRedirectMatchFlags MatchFlags, 
-		const FCoreRedirectorScopeLockForRead& HeldLock);
+		FScopeCoreRedirectsReadLockedContext& LockedContext);
 
 	/** Internal implementation for RedirectNameAndValues that requires a read lock to already have been acquired */
 	static COREUOBJECT_API bool RedirectNameAndValuesUnderReadLock(ECoreRedirectFlags Type, const FCoreRedirectObjectName& OldObjectName,
 		FCoreRedirectObjectName& NewObjectName, const FCoreRedirect** FoundValueRedirect,
-		ECoreRedirectMatchFlags MatchFlags, const FCoreRedirectorScopeLockForRead& HeldLock);
+		ECoreRedirectMatchFlags MatchFlags, FScopeCoreRedirectsReadLockedContext& LockedContext);
 
 	/** Internal implementation for ValidateAssetRedirects that requires a read lock to already have been acquired */
-	static COREUOBJECT_API bool ValidateAssetRedirectsUnderReadLock(const FCoreRedirectorScopeLockForRead& HeldLock);
+	static COREUOBJECT_API bool ValidateAssetRedirectsUnderReadLock(FScopeCoreRedirectsReadLockedContext& LockedContext);
 
 	/** Container for managing Wildcard redirects (substrings, prefixes, suffixes) */
 	struct FWildcardData
@@ -467,20 +467,8 @@ private:
 		/** Map from name of thing being mapped to full list. List must be filtered further */
 		TMap<FName, TArray<FCoreRedirect>> RedirectMap;
 		/** Used to manage wildcard data and accelerate wildcard queries */
-		TUniquePtr<FWildcardData> Wildcards;
+		TSharedPtr<FWildcardData> Wildcards;
 	};
-
-	/** Whether this has been initialized at least once */
-	static COREUOBJECT_API std::atomic<bool> bInitialized;
-
-	/** True if we are in debug mode that does extra validation */
-	static COREUOBJECT_API std::atomic<bool> bInDebugMode;
-
-	/** True if we have done our initial validation. After initial validation, each change to redirects will validate independently */
-	static COREUOBJECT_API bool bValidatedOnce;
-
-	/** Map from config name to flag */
-	static COREUOBJECT_API TMap<FName, ECoreRedirectFlags> ConfigKeyMap;
 
 	/** Map from name of thing being mapped to full list. List must be filtered further */
 	struct FRedirectTypeMap
@@ -496,38 +484,8 @@ private:
 		TMap<ECoreRedirectFlags, FRedirectNameMap*> Map;
 		TArray<TPair<ECoreRedirectFlags, FRedirectNameMap>> FastIterable;
 	};
-	static COREUOBJECT_API FRedirectTypeMap RedirectTypeMap;
 
-	/** This lock allows exclusive locking (WriteLock) and shared locking (ReadLock)
-	 *  Additionally, it permits limited types of recursion. It is possible to ReadLock() 
-	 *  or WriteLock() while locked for write. It is NOT possible to Read or WriteLock() while
-	 *  locked for read. I.e., if the lock is held exclusively, it re-acquiring it is always permitted.
-	 *  If the lock is held shared, re-acquiring it is never permitted.
-	 */
-	struct FRWLockWithExclusiveRecursion
-	{
-		void ReadLock();
-
-		void WriteLock();
-
-		void WriteUnlock();
-
-		void ReadUnlock();
-
-	private:
-		uint32 LoadWriteLockOwnerThreadIdRelaxed() const;
-		void StoreWriteLockOwnerThreadId(uint32 ThreadId, std::memory_order Order = std::memory_order_seq_cst);
-
-		FTransactionallySafeRWLock InternalLock;
-		std::atomic<uint32> WriteLockOwnerThreadId = 0;
-		int32 RecursionCount = 0;
-	};
-	friend class UE::CoreRedirects::Private::FRWWithExclusiveRecursionScopeLockForRead;
-	friend class UE::CoreRedirects::Private::FRWWithExclusiveRecursionScopeLockForWrite;
-
-	/**
-	 * Lock to protect multithreaded access to the CoreRedirect system
-	 */
-	static COREUOBJECT_API FRWLockWithExclusiveRecursion RWLock;
+	friend struct FCoreRedirectsContext;
 };
+
 

@@ -2,6 +2,8 @@
 
 #include "UObject/CoreRedirects.h"
 
+#include "UObject/CoreRedirects/CoreRedirectsContext.h"
+#include "UObject/CoreRedirects/RedirectionSummary.h"
 #include "UObject/Linker.h"
 #include "UObject/Package.h"
 #include "UObject/PropertyHelper.h"
@@ -13,12 +15,9 @@
 #include "Hash/Blake3.h"
 #include "Logging/StructuredLog.h"
 #include "Misc/AutomationTest.h"
-#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
-#include "Misc/CoreDelegates.h"
 #include "Misc/PackageName.h"
 #include "Misc/ScopeRWLock.h"
-#include "RedirectionSummary.h"
 #include "Serialization/DeferredMessageLog.h"
 #include "Templates/Casts.h"
 
@@ -429,10 +428,6 @@ namespace UE::CoreRedirects::Private
 		return bSuccess;
 	}
 }
-
-#if WITH_EDITOR
-FRedirectionSummary GRedirectionSummary;
-#endif
 
 FCoreRedirectObjectName::FCoreRedirectObjectName(const FTopLevelAssetPath& TopLevelAssetPath)
 	: FCoreRedirectObjectName(TopLevelAssetPath.GetAssetName(), NAME_None, TopLevelAssetPath.GetPackageName())
@@ -1263,66 +1258,6 @@ int FCoreRedirectObjectName::Compare(const FCoreRedirectObjectName& Other) const
 	return 0;
 }
 
-std::atomic<bool> FCoreRedirects::bInitialized = false;
-std::atomic<bool> FCoreRedirects::bInDebugMode = false;
-bool FCoreRedirects::bValidatedOnce = false;
-
-TMap<FName, ECoreRedirectFlags> FCoreRedirects::ConfigKeyMap;
-FCoreRedirects::FRedirectTypeMap FCoreRedirects::RedirectTypeMap;
-FCoreRedirects::FRWLockWithExclusiveRecursion FCoreRedirects::RWLock;
-
-namespace UE::CoreRedirects::Private
-{
-class FRWWithExclusiveRecursionScopeLockForRead
-{
-public:
-	explicit FRWWithExclusiveRecursionScopeLockForRead(FCoreRedirects::FRWLockWithExclusiveRecursion& InLock)
-	: InternalLock(InLock)
-	, NeedsUnlock(true)
-	{
-		InternalLock.ReadLock();
-	}
-
-	~FRWWithExclusiveRecursionScopeLockForRead()
-	{
-		if (NeedsUnlock)
-		{
-			InternalLock.ReadUnlock();
-		}
-	}
-
-protected:
-	enum class EInitFlag
-	{
-		InitFlag
-	};
-
-	FRWWithExclusiveRecursionScopeLockForRead(FCoreRedirects::FRWLockWithExclusiveRecursion& InLock, EInitFlag Unused)
-	: InternalLock(InLock)
-	, NeedsUnlock(false)
-	{}
-
-	FCoreRedirects::FRWLockWithExclusiveRecursion& InternalLock;
-	bool NeedsUnlock;
-};
-
-class FRWWithExclusiveRecursionScopeLockForWrite :  public FRWWithExclusiveRecursionScopeLockForRead
-{
-public:
-	explicit FRWWithExclusiveRecursionScopeLockForWrite(FCoreRedirects::FRWLockWithExclusiveRecursion& InLock)
-	: FRWWithExclusiveRecursionScopeLockForRead(InLock, EInitFlag::InitFlag)
-	{
-		InternalLock.WriteLock();
-	}
-
-	~FRWWithExclusiveRecursionScopeLockForWrite()
-	{
-		InternalLock.WriteUnlock();
-	}
-};
-
-}
-
 FCoreRedirects::FRedirectNameMap& FCoreRedirects::FRedirectTypeMap::FindOrAdd(ECoreRedirectFlags Key)
 {
 	FRedirectNameMap*& NameMap = Map.FindOrAdd(Key);
@@ -1350,7 +1285,7 @@ FCoreRedirects::FRedirectNameMap& FCoreRedirects::FRedirectTypeMap::FindOrAdd(EC
 
 	if (EnumHasAnyFlags(Key, ECoreRedirectFlags::Option_MatchWildcardMask))
 	{
-		NewPair.Value.Wildcards.Reset(new FWildcardData());
+		NewPair.Value.Wildcards = MakeShareable<FWildcardData>(new FWildcardData());
 	}
 	
 	return NewPair.Value;
@@ -1370,66 +1305,29 @@ void FCoreRedirects::FRedirectTypeMap::Empty()
 void FCoreRedirects::Initialize()
 {
 	ensureMsgf(IsInGameThread(), TEXT("FCoreRedirects can only be initialized on the game thread."));
-	if (bInitialized.load(std::memory_order_relaxed))
-	{
-		return;
-	}
-	
-	{
-		FCoreRedirectorScopeLockForWrite ScopeLock(RWLock);
 
-#if !UE_BUILD_SHIPPING
-		if (FParse::Param(FCommandLine::Get(), TEXT("FullDebugCoreRedirects")))
-		{
-			// Enable debug mode and set to maximum verbosity
-			bInDebugMode.store(true, std::memory_order_relaxed);
-			UE_SET_LOG_VERBOSITY(LogCoreRedirects, VeryVerbose);
-			FCoreDelegates::OnFEngineLoopInitComplete.AddStatic(ValidateAllRedirects);
-		}
-		else if (FParse::Param(FCommandLine::Get(), TEXT("DebugCoreRedirects")))
-		{
-			// Enable debug mode and increase log levels but don't show every message
-			bInDebugMode.store(true, std::memory_order_relaxed);
-			UE_SET_LOG_VERBOSITY(LogCoreRedirects, Verbose);
-			FCoreDelegates::OnFEngineLoopInitComplete.AddStatic(ValidateAllRedirects);
-		}
-#endif
+	FCoreRedirectsContext& Context = FCoreRedirectsContext::GetGlobalContext();
+	Context.InitializeContext();
 
-		// Setup map
-		ConfigKeyMap.Add(TEXT("ObjectRedirects"), ECoreRedirectFlags::Type_Object);
-		ConfigKeyMap.Add(TEXT("ClassRedirects"), ECoreRedirectFlags::Type_Class);
-		ConfigKeyMap.Add(TEXT("StructRedirects"), ECoreRedirectFlags::Type_Struct);
-		ConfigKeyMap.Add(TEXT("EnumRedirects"), ECoreRedirectFlags::Type_Enum);
-		ConfigKeyMap.Add(TEXT("FunctionRedirects"), ECoreRedirectFlags::Type_Function);
-		ConfigKeyMap.Add(TEXT("PropertyRedirects"), ECoreRedirectFlags::Type_Property);
-		ConfigKeyMap.Add(TEXT("PackageRedirects"), ECoreRedirectFlags::Type_Package);
-		ConfigKeyMap.Add(TEXT("AssetRedirects"), ECoreRedirectFlags::Type_Asset);
-
-		RegisterNativeRedirectsUnderWriteLock(ScopeLock);
-
-		// Prepopulate RedirectTypeMap entries that some threads write to after the engine goes multi-threaded.
-		// Most RedirectTypeMap entries are written to only from InitUObject's call to ReadRedirectsFromIni, and at that point the Engine is single-threaded.
-		// Known missing packages and plugin loads can add entries to existing lists but will not add brand new types.
-		// Taking advantage of this, we treat the list of Key/Value pairs of RedirectTypeMap as immutable and read from it without synchronization.
-		// Note that the values for those written-during-multithreading entries need to be synchronized; it is only the list of Key/Value pairs that is immutable.
-		RedirectTypeMap.FindOrAdd(ECoreRedirectFlags::Type_Package | ECoreRedirectFlags::Category_Removed | ECoreRedirectFlags::Option_MissingLoad);
-
-		bInitialized.store(true, std::memory_order_release);
-	}
 	// Enable to run startup tests
-	// RunTests();
+#if 0
+	{
+		FScopeCoreRedirectsContext ScopeContext(TEXT("FCoreRedirects::RunTests"));
+		ensure(RunTests());
+	}
+#endif
 }
 
 bool FCoreRedirects::RedirectNameAndValues(ECoreRedirectFlags Type, const FCoreRedirectObjectName& OldObjectName,
 	FCoreRedirectObjectName& NewObjectName, const FCoreRedirect** FoundValueRedirect, ECoreRedirectMatchFlags MatchFlags)
 {
-	FCoreRedirectorScopeLockForRead ScopeLock(RWLock);
-	return RedirectNameAndValuesUnderReadLock(Type, OldObjectName, NewObjectName, FoundValueRedirect, MatchFlags, ScopeLock);
+	FScopeCoreRedirectsReadLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
+	return RedirectNameAndValuesUnderReadLock(Type, OldObjectName, NewObjectName, FoundValueRedirect, MatchFlags, LockedContext);
 }
 
 bool FCoreRedirects::RedirectNameAndValuesUnderReadLock(ECoreRedirectFlags Type, const FCoreRedirectObjectName& OldObjectName,
 	FCoreRedirectObjectName& NewObjectName, const FCoreRedirect** FoundValueRedirect, ECoreRedirectMatchFlags MatchFlags,
-	const FCoreRedirectorScopeLockForRead& HeldLock)
+	FScopeCoreRedirectsReadLockedContext& LockedContext)
 {
 	auto ProcessRedirect = [&FoundValueRedirect, OldObjectName](const FCoreRedirect* Redirect, const FCoreRedirectObjectName& NewObjectName)
 	{
@@ -1455,7 +1353,7 @@ bool FCoreRedirects::RedirectNameAndValuesUnderReadLock(ECoreRedirectFlags Type,
 
 	NewObjectName = OldObjectName;
 	TArray<const FCoreRedirect*> FoundRedirects;
-	if (GetMatchingRedirectsUnderReadLock(Type, OldObjectName, FoundRedirects, MatchFlags, HeldLock))
+	if (GetMatchingRedirectsUnderReadLock(Type, OldObjectName, FoundRedirects, MatchFlags, LockedContext))
 	{
 		if (FoundRedirects.Num() > 1)
 		{
@@ -1485,15 +1383,15 @@ bool FCoreRedirects::RedirectNameAndValuesUnderReadLock(ECoreRedirectFlags Type,
 	}
 
 	const bool bDidRedirect = NewObjectName != OldObjectName;
-	UE_CLOG(IsInDebugMode() && bDidRedirect, LogCoreRedirects, Verbose,
+	UE_CLOG(LockedContext.Get().IsInDebugMode() && bDidRedirect, LogCoreRedirects, Verbose,
 		TEXT("RedirectNameAndValues(%s) replaced by %s"), *OldObjectName.ToString(), *NewObjectName.ToString());
 	return bDidRedirect;
 }
 
-bool FCoreRedirects::ValidateAssetRedirectsUnderReadLock(const FCoreRedirectorScopeLockForRead& HeldLock)
+bool FCoreRedirects::ValidateAssetRedirectsUnderReadLock(FScopeCoreRedirectsReadLockedContext& LockedContext)
 {
 	bool bValidationSucceeded = true;
-	FRedirectNameMap* RedirectNameMap = RedirectTypeMap.Find(ECoreRedirectFlags::Type_Asset);
+	FRedirectNameMap* RedirectNameMap = LockedContext.Get().GetRedirectTypeMap().Find(ECoreRedirectFlags::Type_Asset);
 	if (RedirectNameMap != nullptr)
 	{
 		for (const TPair<FName, TArray<FCoreRedirect>>& Pair : RedirectNameMap->RedirectMap)
@@ -1521,10 +1419,10 @@ bool FCoreRedirects::ValidateAssetRedirectsUnderReadLock(const FCoreRedirectorSc
 FCoreRedirectObjectName FCoreRedirects::GetRedirectedName(ECoreRedirectFlags Type,
 	const FCoreRedirectObjectName& OldObjectName, ECoreRedirectMatchFlags MatchFlags)
 {
-	FCoreRedirectorScopeLockForRead ScopeLock(RWLock);
+	FScopeCoreRedirectsReadLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
 	FCoreRedirectObjectName NewObjectName;
 
-	RedirectNameAndValuesUnderReadLock(Type, OldObjectName, NewObjectName, nullptr, MatchFlags, ScopeLock);
+	RedirectNameAndValuesUnderReadLock(Type, OldObjectName, NewObjectName, nullptr, MatchFlags, LockedContext);
 
 	return NewObjectName;
 }
@@ -1532,15 +1430,15 @@ FCoreRedirectObjectName FCoreRedirects::GetRedirectedName(ECoreRedirectFlags Typ
 const TMap<FString, FString>* FCoreRedirects::GetValueRedirects(ECoreRedirectFlags Type,
 	const FCoreRedirectObjectName& OldObjectName, ECoreRedirectMatchFlags MatchFlags)
 {
-	FCoreRedirectorScopeLockForRead ScopeLock(RWLock);
+	FScopeCoreRedirectsReadLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
 	FCoreRedirectObjectName NewObjectName;
 	const FCoreRedirect* FoundRedirect = nullptr;
 
-	RedirectNameAndValuesUnderReadLock(Type, OldObjectName, NewObjectName, &FoundRedirect, MatchFlags, ScopeLock);
+	RedirectNameAndValuesUnderReadLock(Type, OldObjectName, NewObjectName, &FoundRedirect, MatchFlags, LockedContext);
 
 	if (FoundRedirect && FoundRedirect->ValueChanges.Num() > 0)
 	{
-		UE_CLOG(IsInDebugMode() , LogCoreRedirects, VeryVerbose, TEXT("GetValueRedirects found %d matches for %s"),
+		UE_CLOG(LockedContext.Get().IsInDebugMode(), LogCoreRedirects, VeryVerbose, TEXT("GetValueRedirects found %d matches for %s"),
 			FoundRedirect->ValueChanges.Num(), *OldObjectName.ToString());
 
 		return &FoundRedirect->ValueChanges;
@@ -1552,12 +1450,12 @@ const TMap<FString, FString>* FCoreRedirects::GetValueRedirects(ECoreRedirectFla
 bool FCoreRedirects::GetMatchingRedirects(ECoreRedirectFlags SearchFlags, const FCoreRedirectObjectName& OldObjectName,
 	TArray<const FCoreRedirect*>& FoundRedirects, ECoreRedirectMatchFlags MatchFlags)
 {
-	FCoreRedirectorScopeLockForRead ScopeLock(RWLock);
-	return GetMatchingRedirectsUnderReadLock(SearchFlags, OldObjectName, FoundRedirects, MatchFlags, ScopeLock);
+	FScopeCoreRedirectsReadLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
+	return GetMatchingRedirectsUnderReadLock(SearchFlags, OldObjectName, FoundRedirects, MatchFlags, LockedContext);
 }
 
 bool FCoreRedirects::GetMatchingRedirectsUnderReadLock(ECoreRedirectFlags SearchFlags, const FCoreRedirectObjectName& OldObjectName,
-	TArray<const FCoreRedirect*>& FoundRedirects, ECoreRedirectMatchFlags MatchFlags, const FCoreRedirectorScopeLockForRead& HeldLock)
+	TArray<const FCoreRedirect*>& FoundRedirects, ECoreRedirectMatchFlags MatchFlags, FScopeCoreRedirectsReadLockedContext& LockedContext)
 {
 	// Look for all redirects that match the given names and flags
 	bool bFound = false;
@@ -1573,7 +1471,7 @@ bool FCoreRedirects::GetMatchingRedirectsUnderReadLock(ECoreRedirectFlags Search
 		(!(MatchFlags & ECoreRedirectMatchFlags::AllowPartialMatch) || !OldObjectName.PackageName.IsNone());
 
 	// Determine list of maps to look over, need to handle being passed multiple types in a bit mask
-	for (const TPair<ECoreRedirectFlags, FRedirectNameMap>& Pair : RedirectTypeMap)
+	for (const TPair<ECoreRedirectFlags, FRedirectNameMap>& Pair : LockedContext.Get().GetRedirectTypeMap())
 	{
 		ECoreRedirectFlags PairFlags = Pair.Key;
 
@@ -1610,7 +1508,7 @@ bool FCoreRedirects::GetMatchingRedirectsUnderReadLock(ECoreRedirectFlags Search
 
 bool FCoreRedirects::FindPreviousNames(ECoreRedirectFlags SearchFlags, const FCoreRedirectObjectName& NewObjectName, TArray<FCoreRedirectObjectName>& PreviousNames)
 {
-	FCoreRedirectorScopeLockForRead ScopeLock(RWLock);
+	FScopeCoreRedirectsReadLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
 
 	// Look for reverse direction redirects
 	bool bFound = false;
@@ -1639,7 +1537,7 @@ bool FCoreRedirects::FindPreviousNames(ECoreRedirectFlags SearchFlags, const FCo
 		};
 
 	// Determine list of maps to look over, need to handle being passed multiple Flags in a bit mask
-	for (const TPair<ECoreRedirectFlags, FRedirectNameMap>& Pair : RedirectTypeMap)
+	for (const TPair<ECoreRedirectFlags, FRedirectNameMap>& Pair : LockedContext.Get().GetRedirectTypeMap())
 	{
 		ECoreRedirectFlags PairFlags = Pair.Key;
 
@@ -1698,7 +1596,7 @@ bool FCoreRedirects::FindPreviousNames(ECoreRedirectFlags SearchFlags, const FCo
 		}
 	}
 
-	UE_CLOG(bFound && IsInDebugMode(), LogCoreRedirects, VeryVerbose, TEXT("FindPreviousNames found %d previous names for %s"), PreviousNames.Num(), *NewObjectName.ToString());
+	UE_CLOG(bFound && LockedContext.Get().IsInDebugMode(), LogCoreRedirects, VeryVerbose, TEXT("FindPreviousNames found %d previous names for %s"), PreviousNames.Num(), *NewObjectName.ToString());
 
 	return bFound;
 }
@@ -1706,9 +1604,8 @@ bool FCoreRedirects::FindPreviousNames(ECoreRedirectFlags SearchFlags, const FCo
 bool FCoreRedirects::IsKnownMissing(ECoreRedirectFlags Type, const FCoreRedirectObjectName& ObjectName)
 {
 	TArray<const FCoreRedirect*> FoundRedirects;
-
-	FCoreRedirectorScopeLockForRead ScopeLock(RWLock);
-	return FCoreRedirects::GetMatchingRedirectsUnderReadLock(Type | ECoreRedirectFlags::Category_Removed, ObjectName, FoundRedirects, ECoreRedirectMatchFlags::None, ScopeLock);
+	FScopeCoreRedirectsReadLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
+	return FCoreRedirects::GetMatchingRedirectsUnderReadLock(Type | ECoreRedirectFlags::Category_Removed, ObjectName, FoundRedirects, ECoreRedirectMatchFlags::None, LockedContext);
 }
 
 bool FCoreRedirects::AddKnownMissing(ECoreRedirectFlags Type, const FCoreRedirectObjectName& ObjectName, ECoreRedirectFlags Channel)
@@ -1734,8 +1631,8 @@ void FCoreRedirects::ClearKnownMissing(ECoreRedirectFlags Type, ECoreRedirectFla
 	check((Channel & ~ECoreRedirectFlags::Option_MissingLoad) == ECoreRedirectFlags::None);
 	ECoreRedirectFlags RedirectFlags = Type | ECoreRedirectFlags::Category_Removed | Channel;
 
-	FCoreRedirectorScopeLockForWrite ScopeLock(RWLock);
-	FRedirectNameMap* RedirectNameMap = RedirectTypeMap.Find(RedirectFlags);
+	FScopeCoreRedirectsReadLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
+	FRedirectNameMap* RedirectNameMap = LockedContext.Get().GetRedirectTypeMap().Find(RedirectFlags);
 	if (RedirectNameMap)
 	{
 		RedirectNameMap->RedirectMap.Empty();
@@ -1745,26 +1642,26 @@ void FCoreRedirects::ClearKnownMissing(ECoreRedirectFlags Type, ECoreRedirectFla
 #if WITH_EDITOR
 void FCoreRedirects::AppendHashOfRedirectsAffectingPackages(FBlake3& Hasher, TConstArrayView<FName> PackageNames)
 {
-	GRedirectionSummary.AppendHashAffectingPackages(Hasher, PackageNames);
+	FCoreRedirectsContext::GetThreadContext().GetRedirectionSummary().AppendHashAffectingPackages(Hasher, PackageNames);
 }
 
 void FCoreRedirects::AppendHashOfGlobalRedirects(FBlake3& Hasher)
 {
-	GRedirectionSummary.AppendHashGlobal(Hasher);
+	FCoreRedirectsContext::GetThreadContext().GetRedirectionSummary().AppendHashGlobal(Hasher);
 }
 
 void FCoreRedirects::RecordAddedObjectRedirector(const FSoftObjectPath& Source, const FSoftObjectPath& Dest)
 {
 	FCoreRedirect ConvertedToCoreRedirect(ECoreRedirectFlags::Type_Object,
 		FCoreRedirectObjectName(Source), FCoreRedirectObjectName(Dest));
-	GRedirectionSummary.Add(ConvertedToCoreRedirect, false /* bIsWildcardMatch */);
+	FCoreRedirectsContext::GetThreadContext().GetRedirectionSummary().Add(ConvertedToCoreRedirect, false /* bIsWildcardMatch */);
 }
 
 void FCoreRedirects::RecordRemovedObjectRedirector(const FSoftObjectPath& Source, const FSoftObjectPath& Dest)
 {
 	FCoreRedirect ConvertedToCoreRedirect(ECoreRedirectFlags::Type_Object,
 		FCoreRedirectObjectName(Source), FCoreRedirectObjectName(Dest));
-	GRedirectionSummary.Remove(ConvertedToCoreRedirect, false /* bIsWildcardMatch */);
+	FCoreRedirectsContext::GetThreadContext().GetRedirectionSummary().Remove(ConvertedToCoreRedirect, false /* bIsWildcardMatch */);
 }
 
 #endif
@@ -1772,13 +1669,6 @@ void FCoreRedirects::RecordRemovedObjectRedirector(const FSoftObjectPath& Source
 bool FCoreRedirects::RunTests()
 {
 	bool bSuccess = true;
-
-	FRedirectTypeMap BackupMap = MoveTemp(RedirectTypeMap);
-	RedirectTypeMap.Empty();
-#if WITH_EDITOR
-	FRedirectionSummary BackupSummary = MoveTemp(GRedirectionSummary);
-	GRedirectionSummary = FRedirectionSummary();
-#endif
 
 	UE_LOG(LogCoreRedirects, Log, TEXT("Running FCoreRedirect Tests"));
 
@@ -1971,91 +1861,87 @@ bool FCoreRedirects::RunTests()
 		UE_LOG(LogCoreRedirects, Error, TEXT("FCoreRedirect Test Failed: /Game/NotRemovedPackage should no longer be removed!"));
 	}
 
-	// Restore old state
-	RedirectTypeMap = MoveTemp(BackupMap);
-#if WITH_EDITOR
-	GRedirectionSummary = MoveTemp(BackupSummary);
-#endif
-
 	UE_LOG(LogCoreRedirects, Log, TEXT("FCoreRedirect Test %s!"), (bSuccess ? TEXT("Passed") : TEXT("Failed")));
 	return bSuccess;
 }
 
 void FCoreRedirects::AddAssetRedirects(const TMap<FSoftObjectPath, FSoftObjectPath>& InRedirects)
 {
-	if (InRedirects.Num() > 0)
+	if (InRedirects.IsEmpty())
 	{
-		FCoreRedirectorScopeLockForWrite ScopeLock(RWLock);
-		FRedirectNameMap* ExistingMap = &RedirectTypeMap.FindOrAdd(ECoreRedirectFlags::Type_Asset);
-		int32 NumAdded = 0;
-		int32 NumSkipped = 0;
-		for (const TPair<FSoftObjectPath, FSoftObjectPath>& Pair : InRedirects)
+		return;
+	}
+
+	FScopeCoreRedirectsWriteLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
+	FRedirectNameMap* ExistingMap = &LockedContext.Get().GetRedirectTypeMap().FindOrAdd(ECoreRedirectFlags::Type_Asset);
+	int32 NumAdded = 0;
+	int32 NumSkipped = 0;
+	for (const TPair<FSoftObjectPath, FSoftObjectPath>& Pair : InRedirects)
+	{
+		// Asset redirects are, by definition, not package redirects
+		if (Pair.Key.GetLongPackageFName().IsNone() || Pair.Value.GetAssetFName().IsNone())
 		{
-			// Asset redirects are, by definition, not package redirects
-			if (Pair.Key.GetLongPackageFName().IsNone() || Pair.Value.GetAssetFName().IsNone())
+			UE_LOG(LogCoreRedirects, Warning, TEXT("Attempted to register asset redirector that was missing a package or object name. Redirector was from %s to %s"),
+				*Pair.Key.ToString(), *Pair.Value.ToString());
+			NumSkipped++;
+			continue;
+		}
+
+		// Asset redirects use the package as the lookup key but contain multiple redirects underneath
+		// Conceptually, for each object redirector we add two core redirects: one for the package and one for the object itself
+		// In practice, we can just add the package redirect the first time
+
+		FCoreRedirect ObjectRedirector(ECoreRedirectFlags::Type_Asset, Pair.Key.ToString(), Pair.Value.ToString());
+		TArray<FCoreRedirect>& ExistingRedirects = ExistingMap->RedirectMap.FindOrAdd(ObjectRedirector.GetSearchKey());
+
+		if (ExistingRedirects.Num() == 0)
+		{
+			// This is a new redirector. Add two entries, one for the package first
+			FCoreRedirect PackageRedirect(ECoreRedirectFlags::Type_Asset, 
+				Pair.Key.GetLongPackageName(), Pair.Value.GetLongPackageName());
+
+			ExistingRedirects.Add(PackageRedirect);
+		}
+
+		// Check that, among the existing redirects, this one won't be a duplicate. Don't bother checking the package entry
+		bool bShouldAddRedirect = true;
+		for (int32 RedirectIndex = 1; RedirectIndex < ExistingRedirects.Num(); RedirectIndex++)
+		{
+			if (Pair.Key.GetLongPackageFName() == ExistingRedirects[RedirectIndex].OldName.PackageName
+				&& Pair.Key.GetAssetName() == ExistingRedirects[RedirectIndex].OldName.ObjectName)
 			{
-				UE_LOG(LogCoreRedirects, Warning, TEXT("Attempted to register asset redirector that was missing a package or object name. Redirector was from %s to %s"),
-					*Pair.Key.ToString(), *Pair.Value.ToString());
+				const FCoreRedirectObjectName& ExistingTargetName = ExistingRedirects[0].NewName;
+
+				UE_LOGFMT(LogCoreRedirects, Error, "Skipping new redirect target '{target}' due to existing map from '{source}' to '{dest}'",
+					Pair.Value.ToString(), Pair.Key.ToString(), ExistingTargetName.ToString());
+
+				bShouldAddRedirect = false;
 				NumSkipped++;
-				continue;
-			}
-
-			// Asset redirects use the package as the lookup key but contain multiple redirects underneath
-			// Conceptually, for each object redirector we add two core redirects: one for the package and one for the object itself
-			// In practice, we can just add the package redirect the first time
-
-			FCoreRedirect ObjectRedirector(ECoreRedirectFlags::Type_Asset, Pair.Key.ToString(), Pair.Value.ToString());
-			TArray<FCoreRedirect>& ExistingRedirects = ExistingMap->RedirectMap.FindOrAdd(ObjectRedirector.GetSearchKey());
-
-			if (ExistingRedirects.Num() == 0)
-			{
-				// This is a new redirector. Add two entries, one for the package first
-				FCoreRedirect PackageRedirect(ECoreRedirectFlags::Type_Asset, 
-					Pair.Key.GetLongPackageName(), Pair.Value.GetLongPackageName());
-
-				ExistingRedirects.Add(PackageRedirect);
-			}
-
-			// Check that, among the existing redirects, this one won't be a duplicate. Don't bother checking the package entry
-			bool bShouldAddRedirect = true;
-			for (int32 RedirectIndex = 1; RedirectIndex < ExistingRedirects.Num(); RedirectIndex++)
-			{
-				if (Pair.Key.GetLongPackageFName() == ExistingRedirects[RedirectIndex].OldName.PackageName
-					&& Pair.Key.GetAssetName() == ExistingRedirects[RedirectIndex].OldName.ObjectName)
-				{
-					const FCoreRedirectObjectName& ExistingTargetName = ExistingRedirects[0].NewName;
-
-					UE_LOGFMT(LogCoreRedirects, Error, "Skipping new redirect target '{target}' due to existing map from '{source}' to '{dest}'",
-						Pair.Value.ToString(), Pair.Key.ToString(), ExistingTargetName.ToString());
-
-					bShouldAddRedirect = false;
-					NumSkipped++;
-					break;
-				}
-			}
-
-			if (bShouldAddRedirect)
-			{
-				ExistingRedirects.Add(ObjectRedirector);
-				NumAdded++;
+				break;
 			}
 		}
 
-		UE_LOG(LogCoreRedirects, Display, 
-			TEXT("Object redirects provided to FCoreRedirects: %d. Redirects add: %d. Redirects skipped: %d"),
-			InRedirects.Num(), NumAdded, NumSkipped);
-
-		if (IsInDebugMode())
+		if (bShouldAddRedirect)
 		{
-			ValidateAssetRedirects();
+			ExistingRedirects.Add(ObjectRedirector);
+			NumAdded++;
 		}
+	}
+
+	UE_LOG(LogCoreRedirects, Display, 
+		TEXT("Object redirects provided to FCoreRedirects: %d. Redirects add: %d. Redirects skipped: %d"),
+		InRedirects.Num(), NumAdded, NumSkipped);
+
+	if (LockedContext.Get().IsInDebugMode())
+	{
+		ValidateAssetRedirects();
 	}
 }
 
 void FCoreRedirects::RemoveAllAssetRedirects()
 {
-	FCoreRedirectorScopeLockForWrite ScopeLock(RWLock);
-	FRedirectNameMap* ExistingMap = &RedirectTypeMap.FindOrAdd(ECoreRedirectFlags::Type_Asset);
+	FScopeCoreRedirectsWriteLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
+	FRedirectNameMap* ExistingMap = &LockedContext.Get().GetRedirectTypeMap().FindOrAdd(ECoreRedirectFlags::Type_Asset);
 	ExistingMap->RedirectMap.Reset();
 }
 
@@ -2067,7 +1953,7 @@ bool FCoreRedirectTest::RunTest(const FString& Parameters)
 
 bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 {
-	FCoreRedirectorScopeLockForWrite ScopeLock(RWLock);
+	FScopeCoreRedirectsWriteLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
 	ensureMsgf(IsInitialized(), TEXT("FCoreRedirects must be initialized on the game thread before use."));
 
 	if (GConfig)
@@ -2099,7 +1985,7 @@ bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 
 				FParse::Value(*ValueString, TEXT("OverrideClassName="), OverrideClassName);
 
-				ECoreRedirectFlags* FlagPtr = ConfigKeyMap.Find(It.Key());
+				ECoreRedirectFlags* FlagPtr = LockedContext.Get().GetConfigKeyMap().Find(It.Key());
 
 				// If valid type
 				if (FlagPtr)
@@ -2218,17 +2104,17 @@ bool FCoreRedirects::ReadRedirectsFromIni(const FString& IniName)
 
 bool FCoreRedirects::AddRedirectList(TArrayView<const FCoreRedirect> Redirects, const FString& SourceString)
 {
-	FCoreRedirectorScopeLockForWrite ScopeLock(RWLock);
+	FScopeCoreRedirectsWriteLockedContext ScopeLock(FCoreRedirectsContext::GetThreadContext());
 	ensureMsgf(IsInitialized(), TEXT("FCoreRedirects must be initialized on the game thread before use."));
 	return AddRedirectListUnderWriteLock(Redirects, SourceString, ScopeLock);
 }
 
 bool FCoreRedirects::AddRedirectListUnderWriteLock(TArrayView<const FCoreRedirect> Redirects, const FString & SourceString, 
-	const FCoreRedirectorScopeLockForWrite& HeldLock)
+	FScopeCoreRedirectsWriteLockedContext& LockedContext)
 {
 	UE_LOG(LogCoreRedirects, Verbose, TEXT("AddRedirect(%s) adding %d redirects"), *SourceString, Redirects.Num());
 
-	if (IsInDebugMode() && bValidatedOnce)
+	if (LockedContext.Get().IsInDebugMode() && LockedContext.Get().HasValidated())
 	{
 		// Validate on apply because we finished our initial validation pass
 		ValidateRedirectList(Redirects, SourceString);
@@ -2265,7 +2151,7 @@ bool FCoreRedirects::AddRedirectListUnderWriteLock(TArrayView<const FCoreRedirec
 			UE_LOG(LogCoreRedirects, Log, TEXT("AddRedirect(%s) has wildcard redirect %s, these are very slow and should be resolved as soon as possible! Please refer to the documentation in Engine/Config/BaseEngine.ini."), *SourceString, *NewRedirect.OldName.ToString());
 		}
 		
-		if (AddSingleRedirectUnderWriteLock(NewRedirect, SourceString, HeldLock))
+		if (AddSingleRedirectUnderWriteLock(NewRedirect, SourceString, LockedContext))
 		{
 			bAddedAny = true;
 
@@ -2275,7 +2161,7 @@ bool FCoreRedirects::AddRedirectListUnderWriteLock(TArrayView<const FCoreRedirec
 				FCoreRedirect ValueRedirect = NewRedirect;
 				ValueRedirect.OldName = ValueRedirect.NewName;
 
-				AddSingleRedirectUnderWriteLock(ValueRedirect, SourceString, HeldLock);
+				AddSingleRedirectUnderWriteLock(ValueRedirect, SourceString, LockedContext);
 			}
 		}
 	}
@@ -2284,12 +2170,12 @@ bool FCoreRedirects::AddRedirectListUnderWriteLock(TArrayView<const FCoreRedirec
 }
 
 bool FCoreRedirects::AddSingleRedirectUnderWriteLock(const FCoreRedirect& NewRedirect, const FString& SourceString, 
-	const FCoreRedirectorScopeLockForWrite& HeldLock)
+	FScopeCoreRedirectsWriteLockedContext& LockedContext)
 {
 	const bool bIsWildcardMatch = NewRedirect.IsWildcardMatch();
 	FRedirectNameMap* ExistingNameMap;
 
-	ExistingNameMap = &RedirectTypeMap.FindOrAdd(NewRedirect.RedirectFlags);
+	ExistingNameMap = &LockedContext.Get().GetRedirectTypeMap().FindOrAdd(NewRedirect.RedirectFlags);
 
 	TArray<FCoreRedirect>* ExistingRedirects = nullptr;
 	if (bIsWildcardMatch)
@@ -2374,8 +2260,9 @@ bool FCoreRedirects::AddSingleRedirectUnderWriteLock(const FCoreRedirect& NewRed
 	{
 		ExistingRedirects->Add(NewRedirect);
 	}
+
 #if WITH_EDITOR
-	GRedirectionSummary.Add(NewRedirect, bIsWildcardMatch);
+	LockedContext.Get().GetRedirectionSummary().Add(NewRedirect, bIsWildcardMatch);
 #endif
 
 	return true;
@@ -2383,7 +2270,7 @@ bool FCoreRedirects::AddSingleRedirectUnderWriteLock(const FCoreRedirect& NewRed
 
 bool FCoreRedirects::RemoveRedirectList(TArrayView<const FCoreRedirect> Redirects, const FString& SourceString)
 {
-	FCoreRedirectorScopeLockForWrite ScopeLock(RWLock);
+	FScopeCoreRedirectsWriteLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
 	UE_LOG(LogCoreRedirects, Verbose, TEXT("RemoveRedirect(%s) Removing %d redirects"), *SourceString, Redirects.Num());
 
 	bool bRemovedAny = false;
@@ -2418,7 +2305,7 @@ bool FCoreRedirects::RemoveRedirectList(TArrayView<const FCoreRedirect> Redirect
 			UE_LOG(LogCoreRedirects, Log, TEXT("RemoveRedirect(%s) has wildcard redirect %s, these are very slow and should be resolved as soon as possible! Please refer to the documentation in Engine/Config/BaseEngine.ini."), *SourceString, *RedirectToRemove.OldName.ToString());
 		}
 
-		bRemovedAny |= RemoveSingleRedirectUnderWriteLock(RedirectToRemove, SourceString, ScopeLock);
+		bRemovedAny |= RemoveSingleRedirectUnderWriteLock(RedirectToRemove, SourceString, LockedContext);
 	}
 
 	return bRemovedAny;
@@ -2426,21 +2313,19 @@ bool FCoreRedirects::RemoveRedirectList(TArrayView<const FCoreRedirect> Redirect
 
 bool FCoreRedirects::IsInitialized()
 {
-	// Use an atomic variable rather than take a read lock because we might already be under a read lock
-	return bInitialized.load(std::memory_order_acquire);
+	return FCoreRedirectsContext::GetThreadContext().IsInitialized();
 }
 
 bool FCoreRedirects::IsInDebugMode()
 {
-	// Use an atomic variable rather than take a read lock because we might already be under a read lock
-	return bInDebugMode.load(std::memory_order_relaxed);
+	return FCoreRedirectsContext::GetThreadContext().IsInDebugMode();
 }
 
 bool FCoreRedirects::RemoveSingleRedirectUnderWriteLock(const FCoreRedirect& RedirectToRemove, const FString& SourceString,
-	const FCoreRedirectorScopeLockForWrite& HeldLock)
+	FScopeCoreRedirectsWriteLockedContext& LockedContext)
 {
 	const bool bIsWildcardMatch = RedirectToRemove.IsWildcardMatch();
-	FRedirectNameMap* ExistingNameMap = RedirectTypeMap.Find(RedirectToRemove.RedirectFlags);
+	FRedirectNameMap* ExistingNameMap = LockedContext.Get().GetRedirectTypeMap().Find(RedirectToRemove.RedirectFlags);
 
 	if (!ExistingNameMap)
 	{
@@ -2500,8 +2385,9 @@ bool FCoreRedirects::RemoveSingleRedirectUnderWriteLock(const FCoreRedirect& Red
 			// tables to avoid unnecessary false positives
 			ExistingNameMap->Wildcards->Rebuild();
 		}
+
 #if WITH_EDITOR
-		GRedirectionSummary.Remove(RedirectToRemove, bIsWildcardMatch);
+		LockedContext.Get().GetRedirectionSummary().Remove(RedirectToRemove, bIsWildcardMatch);
 #endif
 	}
 
@@ -2598,12 +2484,12 @@ void FCoreRedirects::ValidateRedirectList(TArrayView<const FCoreRedirect> Redire
 
 void FCoreRedirects::ValidateAllRedirects()
 {
-	FCoreRedirectorScopeLockForRead ReadLock(RWLock);
-	bValidatedOnce = true;
+	FScopeCoreRedirectsReadLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
+	LockedContext.Get().SetHasValidated();
 
 	// Validate all existing redirects
 
-	for (const TPair<ECoreRedirectFlags, FRedirectNameMap>& Pair : RedirectTypeMap)
+	for (const TPair<ECoreRedirectFlags, FRedirectNameMap>& Pair : LockedContext.Get().GetRedirectTypeMap())
 	{
 		ECoreRedirectFlags PairFlags = Pair.Key;
 		FString ListName = FString::Printf(TEXT("Type %d"), (int32)PairFlags);
@@ -2614,20 +2500,20 @@ void FCoreRedirects::ValidateAllRedirects()
 		}
 	}
 
-	ValidateAssetRedirectsUnderReadLock(ReadLock);
+	ValidateAssetRedirectsUnderReadLock(LockedContext);
 }
 
 bool FCoreRedirects::ValidateAssetRedirects()
 {
-	FCoreRedirectorScopeLockForRead ReadLock(RWLock);
-	return ValidateAssetRedirectsUnderReadLock(ReadLock);
+	FScopeCoreRedirectsReadLockedContext LockedContext(FCoreRedirectsContext::GetThreadContext());
+	return ValidateAssetRedirectsUnderReadLock(LockedContext);
 }
 
 const TMap<FName, ECoreRedirectFlags>& FCoreRedirects::GetConfigKeyMap()
 {
 	// The config key map is only written to during initialization. That allows us to provide unguarded access after initialization
 	ensureMsgf(IsInitialized(), TEXT("It is not legal to read the config key map until after FCoreRedirects has been initialized."));
-	return ConfigKeyMap;
+	return FCoreRedirectsContext::GetThreadContext().GetConfigKeyMap();
 }
 
 ECoreRedirectFlags FCoreRedirects::GetFlagsForTypeName(FName PackageName, FName TypeName)
@@ -3427,7 +3313,7 @@ static void RegisterNativeRedirects49(TArray<FCoreRedirect>& Redirects)
 
 UE_ENABLE_OPTIMIZATION_SHIP
 
-void FCoreRedirects::RegisterNativeRedirectsUnderWriteLock(const FCoreRedirectorScopeLockForWrite& HeldLock)
+void FCoreRedirects::RegisterNativeRedirectsUnderWriteLock(FScopeCoreRedirectsWriteLockedContext& LockedContext)
 {
 	// Registering redirects here instead of in baseengine.ini is faster to parse and can clean up the ini, but is not required
 	TArray<FCoreRedirect> Redirects;
@@ -3438,111 +3324,10 @@ void FCoreRedirects::RegisterNativeRedirectsUnderWriteLock(const FCoreRedirector
 
 	// 4.10 and later are in baseengine.ini
 
-	AddRedirectListUnderWriteLock(Redirects, TEXT("RegisterNativeRedirects"), HeldLock);
+	AddRedirectListUnderWriteLock(Redirects, TEXT("RegisterNativeRedirects"), LockedContext);
 }
 #else
-void FCoreRedirects::RegisterNativeRedirectsUnderWriteLock(const FCoreRedirectorScopeLock& HeldLock)
+void FCoreRedirects::RegisterNativeRedirectsUnderWriteLock(const FCoreRedirectorScopeLock& HeldLock, FCoreRedirectsContext& Context)
 {
 }
 #endif // UE_WITH_CORE_REDIRECTS
-
-uint32 FCoreRedirects::FRWLockWithExclusiveRecursion::LoadWriteLockOwnerThreadIdRelaxed() const
-{
-	uint32 ThreadId;
-	// Memory validation is disabled, as this is a hot code path.
-	UE_AUTORTFM_OPEN_NO_VALIDATION
-	{
-		ThreadId = WriteLockOwnerThreadId.load(std::memory_order_relaxed);
-	};
-	return ThreadId;
-}
-
-void FCoreRedirects::FRWLockWithExclusiveRecursion::StoreWriteLockOwnerThreadId(uint32 ThreadId, std::memory_order Order)
-{
-	if (AutoRTFM::IsClosed())
-	{
-		// Memory validation is disabled, as this is a hot code path.
-		// If an abort occurs, we want to restore the variable's previous value, so we use
-		// `RecordOpenWrite` here so that AutoRTFM can undo our work. (We aren't overly
-		// concerned with atomicity as all loads are done in `memory_order_relaxed`.)
-		UE_AUTORTFM_OPEN_NO_VALIDATION
-		{
-			AutoRTFM::RecordOpenWrite(&ThreadId);
-			WriteLockOwnerThreadId.store(ThreadId, Order);
-		};
-	}
-	else
-	{
-		WriteLockOwnerThreadId.store(ThreadId, Order);
-	}
-}
-
-void FCoreRedirects::FRWLockWithExclusiveRecursion::ReadLock()
-{
-	uint32 InitialLockOwner = LoadWriteLockOwnerThreadIdRelaxed();
-	
-	// Avoid calling GetCurrentThreadId in the common case where we start out unlocked
-	// If we are unowned at the start, then there are three cases to consider:
-	// 1. We are unlocked. In that case we'll pass the InitialLockOwner check and call ReadLock()
-	// 2. We are already in a ReadLock() state. Taking the read lock again will cause us to deadlock. 
-	// That is part of the contract for this lock so it's okay.
-	// 3. We are write locked, in which case we'll enter the first block 
-	if (InitialLockOwner != 0)
-	{
-		// If we are initially write locked, there are two possibilities:
-		// 1. This thread owns the write lock. In that case, it's safe to just bump the recursion count
-		// 2. Another thread owns the write lock, in which case we want to block with a ReadLock()
-		if (InitialLockOwner == FPlatformTLS::GetCurrentThreadId())
-		{
-			// Allow recursive read locking by bumping the recursion count
-			RecursionCount++;
-		}
-		else
-		{
-			InternalLock.ReadLock();
-		}
-	}
-	else
-	{
-		// We may or may not still be locked at this point if another thread took a WriteLock
-		// but it doesn't matter because in either case we want to take a ReadLock and potentially wait
-		InternalLock.ReadLock();
-	}
-}
-
-void FCoreRedirects::FRWLockWithExclusiveRecursion::WriteLock()
-{
-	uint32 CurrentThreadId = FPlatformTLS::GetCurrentThreadId();
-	if (LoadWriteLockOwnerThreadIdRelaxed() != CurrentThreadId)
-	{
-		InternalLock.WriteLock();
-		StoreWriteLockOwnerThreadId(CurrentThreadId);
-	}
-	RecursionCount++;
-}
-
-void FCoreRedirects::FRWLockWithExclusiveRecursion::WriteUnlock()
-{
-	ensure(LoadWriteLockOwnerThreadIdRelaxed() == FPlatformTLS::GetCurrentThreadId());
-	ensure(RecursionCount > 0);
-	RecursionCount--;
-	if (RecursionCount == 0)
-	{
-		StoreWriteLockOwnerThreadId(0, std::memory_order_relaxed);
-		InternalLock.WriteUnlock();
-	}
-}
-
-void FCoreRedirects::FRWLockWithExclusiveRecursion::ReadUnlock()
-{
-	if (RecursionCount > 0)
-	{
-		ensureMsgf(LoadWriteLockOwnerThreadIdRelaxed() == FPlatformTLS::GetCurrentThreadId(),
-			TEXT("Called ReadUnlock() on a lock held exclusively by another thread."));
-		RecursionCount--;
-	}
-	else
-	{
-		InternalLock.ReadUnlock();
-	}
-}
