@@ -57,8 +57,8 @@ void ACameraActor::Serialize(FArchive& Ar)
 void ACameraActor::PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph)
 {
 	USceneComponent* OldRoot = RootComponent;
-	USceneComponent* OldAttachParent = OldRoot->GetAttachParent();
-	const FName OldSocketName = OldRoot->GetAttachSocketName();
+	USceneComponent* OldAttachParent = OldRoot ? OldRoot->GetAttachParent() : nullptr;
+	const FName OldSocketName = OldRoot ? OldRoot->GetAttachSocketName() : FName();
 
 	Super::PostLoadSubobjects(OuterInstanceGraph);
 	
