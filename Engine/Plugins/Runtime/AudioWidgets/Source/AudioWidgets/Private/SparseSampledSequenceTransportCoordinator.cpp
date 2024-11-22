@@ -96,6 +96,11 @@ void FSparseSampledSequenceTransportCoordinator::UpdateZoomRatioAndDisplayRange(
 	MoveFocusPoint(NewPlayheadPosition);
 }
 
+void FSparseSampledSequenceTransportCoordinator::Stop()
+{
+	SetProgressRatio(0.f);
+}
+
 const float FSparseSampledSequenceTransportCoordinator::GetFocusPoint() const
 {
 	return FocusPoint;

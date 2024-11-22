@@ -34,6 +34,7 @@ public:
 	float ConvertAbsoluteRatioToZoomed(const float InAbsoluteRatio) const override;
 	float ConvertZoomedRatioToAbsolute(const float InZoomedRatio) const override;
 	void UpdatePlaybackRange(const TRange<double>& NewRange);
+	void Stop();
 
 private:
 	FORCEINLINE void MoveFocusPoint(const double InFocusPoint);
