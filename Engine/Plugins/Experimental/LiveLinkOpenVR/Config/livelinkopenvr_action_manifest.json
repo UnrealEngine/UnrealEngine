@@ -91,15 +91,11 @@
 			"type": "vector1"
 		},
 		{
-			"name": "/actions/LiveLinkGamepadInputDevice/in/LeftStickUp",
-			"type": "vector1"
+			"name": "/actions/LiveLinkGamepadInputDevice/in/LeftStick_2D",
+			"type": "vector2"
 		},
 		{
 			"name": "/actions/LiveLinkGamepadInputDevice/in/LeftStickDown",
-			"type": "vector1"
-		},
-		{
-			"name": "/actions/LiveLinkGamepadInputDevice/in/LeftStickRight",
 			"type": "vector1"
 		},
 		{
@@ -107,15 +103,11 @@
 			"type": "vector1"
 		},
 		{
-			"name": "/actions/LiveLinkGamepadInputDevice/in/RightStickUp",
-			"type": "vector1"
+			"name": "/actions/LiveLinkGamepadInputDevice/in/RightStick_2D",
+			"type": "vector2"
 		},
 		{
 			"name": "/actions/LiveLinkGamepadInputDevice/in/RightStickDown",
-			"type": "vector1"
-		},
-		{
-			"name": "/actions/LiveLinkGamepadInputDevice/in/RightStickRight",
 			"type": "vector1"
 		},
 		{

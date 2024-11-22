@@ -190,7 +190,17 @@ uint32 FLiveLinkOpenVRSource::Run()
 		{ "SpecialLeft_2D", FOpenVRInputAction::Analog2D,
 		  &FLiveLinkGamepadInputDeviceFrameData::SpecialLeft_X, &FLiveLinkGamepadInputDeviceFrameData::SpecialLeft_Y },
 
-#define DECLARE_VECTOR1_ACTION(ActionNameToken)                     \
+		{ "LeftStick_2D", FOpenVRInputAction::Analog2D,
+		  &FLiveLinkGamepadInputDeviceFrameData::LeftStickRight, &FLiveLinkGamepadInputDeviceFrameData::LeftStickUp },
+
+		{ "RightStick_2D", FOpenVRInputAction::Analog2D,
+		  &FLiveLinkGamepadInputDeviceFrameData::RightStickRight, &FLiveLinkGamepadInputDeviceFrameData::RightStickUp },
+
+		// All actions delcared in the manifest are listed below.
+		// Most are 1D/float actions, but the few that are commented
+		// out are the ones that have been combined into 2D axes above.
+
+#define DECLARE_VECTOR1_ACTION(ActionNameToken)                        \
 		{ UE_STRINGIZE(ActionNameToken), FOpenVRInputAction::Analog1D, \
 		  &FLiveLinkGamepadInputDeviceFrameData::ActionNameToken },
 
@@ -218,13 +228,13 @@ uint32 FLiveLinkOpenVRSource::Run()
 		DECLARE_VECTOR1_ACTION(DPadDown)
 		DECLARE_VECTOR1_ACTION(DPadRight)
 		DECLARE_VECTOR1_ACTION(DPadLeft)
-		DECLARE_VECTOR1_ACTION(LeftStickUp)
+		//DECLARE_VECTOR1_ACTION(LeftStickUp)
 		DECLARE_VECTOR1_ACTION(LeftStickDown)
-		DECLARE_VECTOR1_ACTION(LeftStickRight)
+		//DECLARE_VECTOR1_ACTION(LeftStickRight)
 		DECLARE_VECTOR1_ACTION(LeftStickLeft)
-		DECLARE_VECTOR1_ACTION(RightStickUp)
+		//DECLARE_VECTOR1_ACTION(RightStickUp)
 		DECLARE_VECTOR1_ACTION(RightStickDown)
-		DECLARE_VECTOR1_ACTION(RightStickRight)
+		//DECLARE_VECTOR1_ACTION(RightStickRight)
 		DECLARE_VECTOR1_ACTION(RightStickLeft)
 
 #undef DECLARE_VECTOR1_ACTION

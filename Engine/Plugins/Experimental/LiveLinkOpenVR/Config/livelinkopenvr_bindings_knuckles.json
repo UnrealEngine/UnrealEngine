@@ -10,7 +10,7 @@
 					"mode": "joystick",
 					"inputs": {
 						"position": {
-							"output": "/actions/LiveLinkGamepadInputDevice/in/LeftAnalog_2D"
+							"output": "/actions/LiveLinkGamepadInputDevice/in/LeftStick_2D"
 						},
 						"click": {
 							"output": "/actions/LiveLinkGamepadInputDevice/in/LeftThumb"
@@ -31,10 +31,43 @@
 					"mode": "trackpad",
 					"inputs": {
 						"position": {
-							"output": "/actions/LiveLinkGamepadInputDevice/in/SpecialLeft_2D"
-						},
-						"click": {
+							"output": "/actions/LiveLinkGamepadInputDevice/in/LeftAnalog_2D"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/left/input/trackpad",
+					"mode": "force_sensor",
+					"inputs": {
+						"force": {
 							"output": "/actions/LiveLinkGamepadInputDevice/in/SpecialLeft"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/left/input/a",
+					"mode": "button",
+					"inputs": {
+						"click": {
+							"output": "/actions/LiveLinkGamepadInputDevice/in/FaceButtonLeft"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/left/input/b",
+					"mode": "button",
+					"inputs": {
+						"click": {
+							"output": "/actions/LiveLinkGamepadInputDevice/in/FaceButtonTop"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/left/input/grip",
+					"mode": "trigger",
+					"inputs": {
+						"pull": {
+							"output": "/actions/LiveLinkGamepadInputDevice/in/LeftShoulder"
 						}
 					}
 				},
@@ -43,7 +76,7 @@
 					"mode": "joystick",
 					"inputs": {
 						"position": {
-							"output": "/actions/LiveLinkGamepadInputDevice/in/RightAnalog_2D"
+							"output": "/actions/LiveLinkGamepadInputDevice/in/RightStick_2D"
 						},
 						"click": {
 							"output": "/actions/LiveLinkGamepadInputDevice/in/RightThumb"
@@ -56,6 +89,51 @@
 					"inputs": {
 						"pull": {
 							"output": "/actions/LiveLinkGamepadInputDevice/in/RightTriggerAnalog"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/right/input/trackpad",
+					"mode": "trackpad",
+					"inputs": {
+						"position": {
+							"output": "/actions/LiveLinkGamepadInputDevice/in/RightAnalog_2D"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/right/input/trackpad",
+					"mode": "force_sensor",
+					"inputs": {
+						"force": {
+							"output": "/actions/LiveLinkGamepadInputDevice/in/SpecialRight"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/right/input/a",
+					"mode": "button",
+					"inputs": {
+						"click": {
+							"output": "/actions/LiveLinkGamepadInputDevice/in/FaceButtonBottom"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/right/input/b",
+					"mode": "button",
+					"inputs": {
+						"click": {
+							"output": "/actions/LiveLinkGamepadInputDevice/in/FaceButtonRight"
+						}
+					}
+				},
+				{
+					"path": "/user/hand/right/input/grip",
+					"mode": "trigger",
+					"inputs": {
+						"pull": {
+							"output": "/actions/LiveLinkGamepadInputDevice/in/RightShoulder"
 						}
 					}
 				}
