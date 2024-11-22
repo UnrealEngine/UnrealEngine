@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.Collections.Generic;
 using System.IO;
 using UnrealBuildTool;
 
@@ -13,17 +14,24 @@ public class Boost : ModuleRules
 
 		PublicSystemIncludePaths.Add(Path.Combine(DeploymentDirectory, "include"));
 
-		string[] BoostLibraries = {
+		List<string> BoostLibraries = new List<string> {
 			"atomic",
 			"chrono",
 			"filesystem",
 			"iostreams",
 			"program_options",
-			"python311",
 			"regex",
 			"system",
 			"thread"
 		};
+
+		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Architecture.bIsX64)
+		{
+			// We have universal binaries for Python on Mac, but currently only x64
+			// builds of Python for Windows and Linux, so we restrict boost::python
+			// to those platforms/architectures.
+			BoostLibraries.Add("python311");
+		}
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
