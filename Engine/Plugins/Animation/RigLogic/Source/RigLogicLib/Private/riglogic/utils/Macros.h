@@ -18,6 +18,6 @@
     #endif
 #endif
 
-#if !defined(UNUSED)
-    #define UNUSED(x) static_cast<void>(x)
+#if !defined(RL_UNUSED)
+    #define RL_UNUSED(x) static_cast<void>(x)
 #endif

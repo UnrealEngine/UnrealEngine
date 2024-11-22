@@ -85,11 +85,11 @@ using Block4StorageValueTypeList = ::testing::Types<
         std::tuple<StorageValueType, trimd::neon::F128, TCalculationType<rl4::CalculationType::NEON>,
                    rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz> >,
 #endif  // RL_BUILD_WITH_NEON
-#if !defined(RL_USE_HALF_FLOATS)
+#if !defined(RL_BUILD_WITH_HALF_FLOATS)
         std::tuple<StorageValueType, trimd::scalar::F128, TCalculationType<rl4::CalculationType::Scalar>, rl4::bpcm::NoopAdapter>,
         std::tuple<StorageValueType, trimd::scalar::F128, TCalculationType<rl4::CalculationType::Scalar>,
                    rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz> >,
-#endif  // RL_USE_HALF_FLOATS
+#endif  // RL_BUILD_WITH_HALF_FLOATS
     std::tuple<>
     >;
 

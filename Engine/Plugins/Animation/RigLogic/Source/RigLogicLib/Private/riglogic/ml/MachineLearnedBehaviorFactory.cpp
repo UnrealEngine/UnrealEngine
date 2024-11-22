@@ -18,42 +18,59 @@ namespace rl4 {
 MachineLearnedBehaviorEvaluator::Pointer createMLEvaluator(const Configuration& config,
                                                            const dna::MachineLearnedBehaviorReader* reader,
                                                            MemoryResource* memRes) {
-    #if defined(__clang__)
-        #pragma clang diagnostic push
-        #pragma clang diagnostic ignored "-Wunused-local-typedef"
-    #endif
-    #if !defined(__clang__) && defined(__GNUC__)
-        #pragma GCC diagnostic push
-        #pragma GCC diagnostic ignored "-Wunused-local-typedefs"
-    #endif
-    #ifdef RL_USE_HALF_FLOATS
-        using StorageValueType = std::uint16_t;
-    #else
-        using StorageValueType = float;
-    #endif  // RL_USE_HALF_FLOATS
-    #if !defined(__clang__) && defined(__GNUC__)
-        #pragma GCC diagnostic pop
-    #endif
-    #if defined(__clang__)
-        #pragma clang diagnostic pop
-    #endif
-
-    // Work around unused parameter warning when building without SSE and AVX
-    static_cast<void>(config);
+    auto features = trimd::getCPUFeatures();
+    RL_UNUSED(features);
+    RL_UNUSED(config);
     #ifdef RL_BUILD_WITH_SSE
-        if ((config.calculationType == CalculationType::SSE) || (config.calculationType == CalculationType::AnyVector)) {
-            return ml::cpu::Factory<StorageValueType, trimd::sse::F256, trimd::sse::F128>::create(reader, memRes);
+        #ifdef RL_DISABLE_RUNTIME_FEATURE_DETECTION
+            features.SSE2 = true;
+        #endif  // RL_DISABLE_RUNTIME_FEATURE_DETECTION
+        if (features.SSE2 &&
+            ((config.calculationType == CalculationType::SSE) || (config.calculationType == CalculationType::AnyVector))) {
+            #ifdef RL_BUILD_WITH_HALF_FLOATS
+                #ifdef RL_DISABLE_RUNTIME_FEATURE_DETECTION
+                    features.F16C = true;
+                #endif  // RL_DISABLE_RUNTIME_FEATURE_DETECTION
+                if (features.F16C) {
+                    return ml::cpu::Factory<std::uint16_t, trimd::sse::F256, trimd::sse::F128>::create(reader, memRes);
+                }
+            #endif  // RL_BUILD_WITH_HALF_FLOATS
+            return ml::cpu::Factory<float, trimd::sse::F256, trimd::sse::F128>::create(reader, memRes);
         }
     #endif  // RL_BUILD_WITH_SSE
     #ifdef RL_BUILD_WITH_AVX
-        if ((config.calculationType == CalculationType::AVX) || (config.calculationType == CalculationType::AnyVector)) {
+        #ifdef RL_DISABLE_RUNTIME_FEATURE_DETECTION
+            features.AVX = true;
+        #endif  // RL_DISABLE_RUNTIME_FEATURE_DETECTION
+        if (features.AVX &&
+            ((config.calculationType == CalculationType::AVX) || (config.calculationType == CalculationType::AnyVector))) {
             // Use 256-bit AVX registers and whatever 128-bit width type is available
-            return ml::cpu::Factory<StorageValueType, trimd::avx::F256, trimd::sse::F128>::create(reader, memRes);
+            #ifdef RL_BUILD_WITH_HALF_FLOATS
+                #ifdef RL_DISABLE_RUNTIME_FEATURE_DETECTION
+                    features.F16C = true;
+                #endif  // RL_DISABLE_RUNTIME_FEATURE_DETECTION
+                if (features.F16C) {
+                    return ml::cpu::Factory<std::uint16_t, trimd::avx::F256, trimd::sse::F128>::create(reader, memRes);
+                }
+            #endif  // RL_BUILD_WITH_HALF_FLOATS
+            return ml::cpu::Factory<float, trimd::avx::F256, trimd::sse::F128>::create(reader, memRes);
         }
     #endif  // RL_BUILD_WITH_AVX
     #ifdef RL_BUILD_WITH_NEON
-        if ((config.calculationType == CalculationType::NEON) || (config.calculationType == CalculationType::AnyVector)) {
-            return ml::cpu::Factory<StorageValueType, trimd::neon::F256, trimd::neon::F128>::create(reader, memRes);
+        #ifdef RL_DISABLE_RUNTIME_FEATURE_DETECTION
+            features.NEON = true;
+        #endif  // RL_DISABLE_RUNTIME_FEATURE_DETECTION
+        if (features.NEON &&
+            ((config.calculationType == CalculationType::NEON) || (config.calculationType == CalculationType::AnyVector))) {
+            #ifdef RL_BUILD_WITH_HALF_FLOATS
+                #ifdef RL_DISABLE_RUNTIME_FEATURE_DETECTION
+                    features.FP16 = true;
+                #endif  // RL_DISABLE_RUNTIME_FEATURE_DETECTION
+                if (features.FP16) {
+                    return ml::cpu::Factory<std::uint16_t, trimd::neon::F256, trimd::neon::F128>::create(reader, memRes);
+                }
+            #endif  // RL_BUILD_WITH_HALF_FLOATS
+            return ml::cpu::Factory<float, trimd::neon::F256, trimd::neon::F128>::create(reader, memRes);
         }
     #endif  // RL_BUILD_WITH_NEON
     return ml::cpu::Factory<float, trimd::scalar::F256, trimd::scalar::F128>::create(reader, memRes);

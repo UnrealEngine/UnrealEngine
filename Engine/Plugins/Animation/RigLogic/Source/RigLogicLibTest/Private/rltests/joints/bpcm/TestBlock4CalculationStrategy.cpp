@@ -107,7 +107,7 @@ using Block4JointCalculationTypeList = ::testing::Types<
         std::tuple<StorageValueType, trimd::neon::F128, TStrategyTestParams<3>, rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg,
                                                                                                                     tdm::rot_seq::xyz> >,
 #endif  // RL_BUILD_WITH_NEON
-#if !defined(RL_USE_HALF_FLOATS)
+#if !defined(RL_BUILD_WITH_HALF_FLOATS)
         std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<0>, rl4::bpcm::NoopAdapter>,
         std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<0>,
                    rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz> >,
@@ -120,7 +120,7 @@ using Block4JointCalculationTypeList = ::testing::Types<
         std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<3>, rl4::bpcm::NoopAdapter>,
         std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<3>,
                    rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz> >,
-#endif  // RL_USE_HALF_FLOATS
+#endif  // RL_BUILD_WITH_HALF_FLOATS
     std::tuple<>
     >;
 

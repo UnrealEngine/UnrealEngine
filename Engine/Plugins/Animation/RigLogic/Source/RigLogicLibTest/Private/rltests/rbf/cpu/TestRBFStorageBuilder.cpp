@@ -86,41 +86,41 @@ class RBFStorageBuilderTest : public ::testing::Test {
 
 #if defined(RL_BUILD_WITH_AVX) && defined(RL_BUILD_WITH_SSE)
     using StorageValueTypeList = ::testing::Types<
-    #ifdef RL_USE_HALF_FLOATS
+    #ifdef RL_BUILD_WITH_HALF_FLOATS
             std::tuple<float, trimd::avx::F256, trimd::sse::F128>,
             std::tuple<float, trimd::sse::F256, trimd::sse::F128>
     #else
             std::tuple<float, trimd::avx::F256, trimd::sse::F128>,
             std::tuple<float, trimd::sse::F256, trimd::sse::F128>,
             std::tuple<float, trimd::scalar::F256, trimd::scalar::F128>
-    #endif  // RL_USE_HALF_FLOATS
+    #endif  // RL_BUILD_WITH_HALF_FLOATS
         >;
 #elif defined(RL_BUILD_WITH_AVX)
     using StorageValueTypeList = ::testing::Types<
-    #ifdef RL_USE_HALF_FLOATS
+    #ifdef RL_BUILD_WITH_HALF_FLOATS
             std::tuple<float, trimd::avx::F256, trimd::sse::F128>
     #else
             std::tuple<float, trimd::avx::F256, trimd::sse::F128>,
             std::tuple<float, trimd::scalar::F256, trimd::scalar::F128>
-    #endif  // RL_USE_HALF_FLOATS
+    #endif  // RL_BUILD_WITH_HALF_FLOATS
         >;
 #elif defined(RL_BUILD_WITH_SSE)
     using StorageValueTypeList = ::testing::Types<
-    #ifdef RL_USE_HALF_FLOATS
+    #ifdef RL_BUILD_WITH_HALF_FLOATS
             std::tuple<float, trimd::sse::F256, trimd::sse::F128>
     #else
             std::tuple<float, trimd::sse::F256, trimd::sse::F128>,
             std::tuple<float, trimd::scalar::F256, trimd::scalar::F128>
-    #endif  // RL_USE_HALF_FLOATS
+    #endif  // RL_BUILD_WITH_HALF_FLOATS
         >;
 #else
-    #ifndef RL_USE_HALF_FLOATS
+    #ifndef RL_BUILD_WITH_HALF_FLOATS
         using StorageValueTypeList = ::testing::Types<
             std::tuple<float, trimd::scalar::F256, trimd::scalar::F128>
             >;
     #else
         using StorageValueTypeList = ::testing::Types<std::tuple<> >;
-    #endif  // RL_USE_HALF_FLOATS
+    #endif  // RL_BUILD_WITH_HALF_FLOATS
 #endif
 
 TYPED_TEST_SUITE(RBFStorageBuilderTest, StorageValueTypeList, );

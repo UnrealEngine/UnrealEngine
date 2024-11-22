@@ -393,9 +393,9 @@ TEST(T128Test, RsqrtScalar) {
     v = trimd::scalar::rsqrt(v);
     trimd::scalar::F128 e{1.0f, 0.70710678f, 0.57735026f, 0.33333333f};
     #ifdef TRIMD_ENABLE_FAST_INVERSE_SQRT
-    static constexpr float threshold = 0.0004f;
+        static constexpr float threshold = 0.0004f;
     #else
-    static constexpr float threshold = 0.0002f;
+        static constexpr float threshold = 0.0002f;
     #endif  // TRIMD_ENABLE_FAST_INVERSE_SQRT
     ASSERT_TRUE(near(v, e, threshold));
 }
@@ -444,9 +444,9 @@ TEST(T128Test, RsqrtScalar) {
         v = trimd::sse::rsqrt(v);
         trimd::sse::F128 e{1.0f, 0.70710678f, 0.57735026f, 0.33333333f};
         #ifdef TRIMD_ENABLE_FAST_INVERSE_SQRT
-        static constexpr float threshold = 0.0004f;
+            static constexpr float threshold = 0.0004f;
         #else
-        static constexpr float threshold = 0.0003f;
+            static constexpr float threshold = 0.0003f;
         #endif  // TRIMD_ENABLE_FAST_INVERSE_SQRT
         ASSERT_TRUE(near(v, e, threshold));
     }
@@ -542,9 +542,9 @@ TEST(T128Test, RsqrtScalar) {
         v = trimd::neon::rsqrt(v);
         trimd::neon::F128 e{1.0f, 0.70710678f, 0.57735026f, 0.33333333f};
         #ifdef TRIMD_ENABLE_FAST_INVERSE_SQRT
-        static constexpr float threshold = 0.0004f;
+            static constexpr float threshold = 0.0004f;
         #else
-        static constexpr float threshold = 0.0002f;
+            static constexpr float threshold = 0.0002f;
         #endif  // TRIMD_ENABLE_FAST_INVERSE_SQRT
         ASSERT_TRUE(near(v, e, threshold));
     }

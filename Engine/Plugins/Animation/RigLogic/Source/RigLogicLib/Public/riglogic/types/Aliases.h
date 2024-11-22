@@ -13,6 +13,7 @@
 #include <pma/resources/ArenaMemoryResource.h>
 #include <pma/resources/DefaultMemoryResource.h>
 #include <status/Status.h>
+#include <tdm/TDM.h>
 #include <trio/Stream.h>
 #include <trio/streams/FileStream.h>
 #include <trio/streams/MemoryMappedFileStream.h>
@@ -31,6 +32,8 @@ using dna::BinaryStreamWriter;
 using dna::StringView;
 using dna::UnknownLayerPolicy;
 using dna::Vector3;
+using tdm::fvec3;
+using tdm::fquat;
 
 template<typename T>
 using ArrayView = dna::ArrayView<T>;

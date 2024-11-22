@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "trimd/Platform.h"
+// Includes that go after platform detection macros
 #include "trimd/AVX.h"
 #include "trimd/NEON.h"
 #include "trimd/SSE.h"

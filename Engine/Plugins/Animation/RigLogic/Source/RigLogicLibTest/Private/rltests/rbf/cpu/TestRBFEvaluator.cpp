@@ -51,39 +51,39 @@ class RBFBehaviorTest : public ::testing::Test {
 
 #if defined(RL_BUILD_WITH_AVX) && defined(RL_BUILD_WITH_SSE)
     using RBFEvaluatorTypeList = ::testing::Types<
-    #ifdef RL_USE_HALF_FLOATS
+    #ifdef RL_BUILD_WITH_HALF_FLOATS
             std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128>,
             std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128>
     #else
             std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128>,
             std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128>,
             std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128>
-    #endif  // RL_USE_HALF_FLOATS
+    #endif  // RL_BUILD_WITH_HALF_FLOATS
         >;
 #elif defined(RL_BUILD_WITH_AVX)
     using RBFEvaluatorTypeList = ::testing::Types<
-    #ifdef RL_USE_HALF_FLOATS
+    #ifdef RL_BUILD_WITH_HALF_FLOATS
             std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128>
     #else
             std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128>,
             std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128>
-    #endif  // RL_USE_HALF_FLOATS
+    #endif  // RL_BUILD_WITH_HALF_FLOATS
         >;
 #elif defined(RL_BUILD_WITH_SSE)
     using RBFEvaluatorTypeList = ::testing::Types<
-    #ifdef RL_USE_HALF_FLOATS
+    #ifdef RL_BUILD_WITH_HALF_FLOATS
             std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128>
     #else
             std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128>,
             std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128>
-    #endif  // RL_USE_HALF_FLOATS
+    #endif  // RL_BUILD_WITH_HALF_FLOATS
         >;
 #else
-    #ifndef RL_USE_HALF_FLOATS
+    #ifndef RL_BUILD_WITH_HALF_FLOATS
         using RBFEvaluatorTypeList = ::testing::Types<std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128> >;
     #else
         using RBFEvaluatorTypeList = ::testing::Types<std::tuple<> >;
-    #endif  // RL_USE_HALF_FLOATS
+    #endif  // RL_BUILD_WITH_HALF_FLOATS
 #endif
 
 TYPED_TEST_SUITE(RBFBehaviorTest, RBFEvaluatorTypeList, );
@@ -113,11 +113,11 @@ TYPED_TEST(RBFBehaviorTest, SolverPerLOD) {
         // Call twice to make sure the output control values are not accumulating between calls
         this->evaluator->calculate(inputInstance.get(), intermediateOutputs.get(), lod);
         const auto& expected = rltests::rbf::output::valuesPerLOD[lod];
-        #ifdef RL_USE_HALF_FLOATS
+        #ifdef RL_BUILD_WITH_HALF_FLOATS
             static constexpr float threshold = 0.05f;
         #else
             static constexpr float threshold = 0.0001f;
-        #endif  // RL_USE_HALF_FLOATS
+        #endif  // RL_BUILD_WITH_HALF_FLOATS
         ASSERT_ELEMENTS_NEAR(outputBuffer, expected, expected.size(), threshold);
     }
 }

@@ -12,41 +12,59 @@ UniqueInstance<JointsBuilder>::PointerType TwistSwingJointsBuilderFactory::creat
     // At the moment, only a Scalar implementation exists for twist and swing evaluation, so there is no need to
     // compile any other configuration.
     /*
-    #if defined(__clang__)
-        #pragma clang diagnostic push
-        #pragma clang diagnostic ignored "-Wunused-local-typedef"
-    #endif
-    #if !defined(__clang__) && defined(__GNUC__)
-        #pragma GCC diagnostic push
-        #pragma GCC diagnostic ignored "-Wunused-local-typedefs"
-    #endif
-    #ifdef RL_USE_HALF_FLOATS
-        using StorageType = std::uint16_t;
-    #else
-        using StorageType = float;
-    #endif  // RL_USE_HALF_FLOATS
-    #if !defined(__clang__) && defined(__GNUC__)
-        #pragma GCC diagnostic pop
-    #endif
-    #if defined(__clang__)
-        #pragma clang diagnostic pop
-    #endif
-
+    auto features = trimd::getCPUFeatures();
+    RL_UNUSED(features);
     #ifdef RL_BUILD_WITH_SSE
-        if ((config.calculationType == CalculationType::SSE) || (config.calculationType == CalculationType::AnyVector)) {
-            using SSETwistSwingJointsBuilder = TwistSwingJointsBuilder<StorageType, trimd::sse::F256, trimd::sse::F128>;
+        #ifdef RL_DISABLE_RUNTIME_FEATURE_DETECTION
+        features.SSE2 = true;
+        #endif  // RL_DISABLE_RUNTIME_FEATURE_DETECTION
+        if (features.SSE2 && ((config.calculationType == CalculationType::SSE) || (config.calculationType == CalculationType::AnyVector))) {
+            #ifdef RL_BUILD_WITH_HALF_FLOATS
+                #ifdef RL_DISABLE_RUNTIME_FEATURE_DETECTION
+                features.F16C = true;
+                #endif  // RL_DISABLE_RUNTIME_FEATURE_DETECTION
+                if (features.F16C) {
+                    using SSETwistSwingJointsBuilder = TwistSwingJointsBuilder<std::uint16_t, trimd::sse::F256, trimd::sse::F128>;
+                    return UniqueInstance<SSETwistSwingJointsBuilder, JointsBuilder>::with(memRes).create(config, memRes);
+                }
+            #endif  // RL_BUILD_WITH_HALF_FLOATS
+            using SSETwistSwingJointsBuilder = TwistSwingJointsBuilder<float, trimd::sse::F256, trimd::sse::F128>;
             return UniqueInstance<SSETwistSwingJointsBuilder, JointsBuilder>::with(memRes).create(config, memRes);
         }
     #endif  // RL_BUILD_WITH_SSE
     #ifdef RL_BUILD_WITH_AVX
-        if ((config.calculationType == CalculationType::AVX) || (config.calculationType == CalculationType::AnyVector)) {
-            using AVXTwistSwingJointsBuilder = TwistSwingJointsBuilder<StorageType, trimd::avx::F256, trimd::sse::F128>;
+        #ifdef RL_DISABLE_RUNTIME_FEATURE_DETECTION
+        features.AVX = true;
+        #endif  // RL_DISABLE_RUNTIME_FEATURE_DETECTION
+        if (features.AVX && ((config.calculationType == CalculationType::AVX) || (config.calculationType == CalculationType::AnyVector))) {
+            #ifdef RL_BUILD_WITH_HALF_FLOATS
+                #ifdef RL_DISABLE_RUNTIME_FEATURE_DETECTION
+                features.F16C = true;
+                #endif  // RL_DISABLE_RUNTIME_FEATURE_DETECTION
+                if (features.F16C) {
+                    using AVXTwistSwingJointsBuilder = TwistSwingJointsBuilder<std::uint16_t, trimd::avx::F256, trimd::sse::F128>;
+                    return UniqueInstance<AVXTwistSwingJointsBuilder, JointsBuilder>::with(memRes).create(config, memRes);
+                }
+            #endif  // RL_BUILD_WITH_HALF_FLOATS
+            using AVXTwistSwingJointsBuilder = TwistSwingJointsBuilder<float, trimd::avx::F256, trimd::sse::F128>;
             return UniqueInstance<AVXTwistSwingJointsBuilder, JointsBuilder>::with(memRes).create(config, memRes);
         }
     #endif  // RL_BUILD_WITH_AVX
     #ifdef RL_BUILD_WITH_NEON
-        if ((config.calculationType == CalculationType::NEON) || (config.calculationType == CalculationType::AnyVector)) {
-            using NEONTwistSwingJointsBuilder = TwistSwingJointsBuilder<StorageType, trimd::neon::F256, trimd::neon::F128>;
+        #ifdef RL_DISABLE_RUNTIME_FEATURE_DETECTION
+        features.NEON = true;
+        #endif  // RL_DISABLE_RUNTIME_FEATURE_DETECTION
+        if (features.NEON && ((config.calculationType == CalculationType::NEON) || (config.calculationType == CalculationType::AnyVector))) {
+            #ifdef RL_BUILD_WITH_HALF_FLOATS
+                #ifdef RL_DISABLE_RUNTIME_FEATURE_DETECTION
+                features.FP16 = true;
+                #endif  // RL_DISABLE_RUNTIME_FEATURE_DETECTION
+                if (features.FP16) {
+                    using NEONTwistSwingJointsBuilder = TwistSwingJointsBuilder<std::uint16_t, trimd::neon::F256, trimd::neon::F128>;
+                    return UniqueInstance<NEONTwistSwingJointsBuilder, JointsBuilder>::with(memRes).create(config, memRes);
+                }
+            #endif  // RL_BUILD_WITH_HALF_FLOATS
+            using NEONTwistSwingJointsBuilder = TwistSwingJointsBuilder<float, trimd::neon::F256, trimd::neon::F128>;
             return UniqueInstance<NEONTwistSwingJointsBuilder, JointsBuilder>::with(memRes).create(config, memRes);
         }
     #endif  // RL_BUILD_WITH_NEON

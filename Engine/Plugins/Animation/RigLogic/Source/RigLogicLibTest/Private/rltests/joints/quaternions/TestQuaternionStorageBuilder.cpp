@@ -91,7 +91,7 @@ class QuaternionJointStorageBuilderTest : public ::testing::Test {
 
 #if defined(RL_BUILD_WITH_AVX) && defined(RL_BUILD_WITH_SSE)
     using StorageValueTypeList = ::testing::Types<
-    #ifdef RL_USE_HALF_FLOATS
+    #ifdef RL_BUILD_WITH_HALF_FLOATS
             std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
             std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
                                                                                                            tdm::rot_seq::xyz> >,
@@ -108,11 +108,11 @@ class QuaternionJointStorageBuilderTest : public ::testing::Test {
             std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>,
             std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
                                                                                                                  tdm::rot_seq::xyz> >
-    #endif  // RL_USE_HALF_FLOATS
+    #endif  // RL_BUILD_WITH_HALF_FLOATS
         >;
 #elif defined(RL_BUILD_WITH_AVX)
     using StorageValueTypeList = ::testing::Types<
-    #ifdef RL_USE_HALF_FLOATS
+    #ifdef RL_BUILD_WITH_HALF_FLOATS
             std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
             std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
                                                                                                            tdm::rot_seq::xyz> >
@@ -123,11 +123,11 @@ class QuaternionJointStorageBuilderTest : public ::testing::Test {
             std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>,
             std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
                                                                                                                  tdm::rot_seq::xyz> >
-    #endif  // RL_USE_HALF_FLOATS
+    #endif  // RL_BUILD_WITH_HALF_FLOATS
         >;
 #elif defined(RL_BUILD_WITH_SSE)
     using StorageValueTypeList = ::testing::Types<
-    #ifdef RL_USE_HALF_FLOATS
+    #ifdef RL_BUILD_WITH_HALF_FLOATS
             std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
             std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
                                                                                                            tdm::rot_seq::xyz> >
@@ -138,10 +138,10 @@ class QuaternionJointStorageBuilderTest : public ::testing::Test {
             std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>,
             std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
                                                                                                                  tdm::rot_seq::xyz> >
-    #endif  // RL_USE_HALF_FLOATS
+    #endif  // RL_BUILD_WITH_HALF_FLOATS
         >;
 #else
-    #ifndef RL_USE_HALF_FLOATS
+    #ifndef RL_BUILD_WITH_HALF_FLOATS
         using StorageValueTypeList = ::testing::Types<
             std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>,
             std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
@@ -149,7 +149,7 @@ class QuaternionJointStorageBuilderTest : public ::testing::Test {
             >;
     #else
         using StorageValueTypeList = ::testing::Types<std::tuple<> >;
-    #endif  // RL_USE_HALF_FLOATS
+    #endif  // RL_BUILD_WITH_HALF_FLOATS
 #endif
 
 TYPED_TEST_SUITE(QuaternionJointStorageBuilderTest, StorageValueTypeList, );

@@ -74,7 +74,7 @@ class TwistSwingEvaluatorTest : public ::testing::Test {
 
 #if defined(RL_BUILD_WITH_AVX) && defined(RL_BUILD_WITH_SSE)
     using TwistSwingEvaluatorTypeList = ::testing::Types<
-    #ifdef RL_USE_HALF_FLOATS
+    #ifdef RL_BUILD_WITH_HALF_FLOATS
             std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz> >,
             std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
             std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz> >,
@@ -87,11 +87,11 @@ class TwistSwingEvaluatorTest : public ::testing::Test {
             std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
                                                                                                       tdm::rot_seq::xyz> >,
             std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>
-    #endif  // RL_USE_HALF_FLOATS
+    #endif  // RL_BUILD_WITH_HALF_FLOATS
         >;
 #elif defined(RL_BUILD_WITH_AVX)
     using TwistSwingEvaluatorTypeList = ::testing::Types<
-    #ifdef RL_USE_HALF_FLOATS
+    #ifdef RL_BUILD_WITH_HALF_FLOATS
             std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz> >,
             std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>
     #else
@@ -100,11 +100,11 @@ class TwistSwingEvaluatorTest : public ::testing::Test {
             std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
                                                                                                       tdm::rot_seq::xyz> >,
             std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>
-    #endif  // RL_USE_HALF_FLOATS
+    #endif  // RL_BUILD_WITH_HALF_FLOATS
         >;
 #elif defined(RL_BUILD_WITH_SSE)
     using TwistSwingEvaluatorTypeList = ::testing::Types<
-    #ifdef RL_USE_HALF_FLOATS
+    #ifdef RL_BUILD_WITH_HALF_FLOATS
             std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz> >,
             std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>
     #else
@@ -113,10 +113,10 @@ class TwistSwingEvaluatorTest : public ::testing::Test {
             std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
                                                                                                       tdm::rot_seq::xyz> >,
             std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>
-    #endif  // RL_USE_HALF_FLOATS
+    #endif  // RL_BUILD_WITH_HALF_FLOATS
         >;
 #else
-    #ifndef RL_USE_HALF_FLOATS
+    #ifndef RL_BUILD_WITH_HALF_FLOATS
         using TwistSwingEvaluatorTypeList = ::testing::Types<
             std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad,
                                                                                                       tdm::rot_seq::xyz> >,
@@ -124,7 +124,7 @@ class TwistSwingEvaluatorTest : public ::testing::Test {
             >;
     #else
         using TwistSwingEvaluatorTypeList = ::testing::Types<std::tuple<> >;
-    #endif  // RL_USE_HALF_FLOATS
+    #endif  // RL_BUILD_WITH_HALF_FLOATS
 #endif
 
 TYPED_TEST_SUITE(TwistSwingEvaluatorTest, TwistSwingEvaluatorTypeList, );
@@ -152,11 +152,11 @@ TYPED_TEST(TwistSwingEvaluatorTest, EvaluatePerLOD) {
         std::fill(outputBuffer.begin(), outputBuffer.end(), 0.0f);
         this->evaluator->calculate(inputInstance.get(), &outputInstance, lod);
         const auto& expected = rltests::twsw::output::valuesPerLODPerConfig[this->rotationSelectorIndex][lod];
-        #ifdef RL_USE_HALF_FLOATS
+        #ifdef RL_BUILD_WITH_HALF_FLOATS
             static constexpr float threshold = 0.05f;
         #else
             static constexpr float threshold = 0.002f;
-        #endif  // RL_USE_HALF_FLOATS
+        #endif  // RL_BUILD_WITH_HALF_FLOATS
         ASSERT_ELEMENTS_NEAR(outputBuffer, expected, expected.size(), threshold);
     }
 }

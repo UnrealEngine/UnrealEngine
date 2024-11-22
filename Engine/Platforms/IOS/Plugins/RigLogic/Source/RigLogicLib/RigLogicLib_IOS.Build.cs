@@ -5,8 +5,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public RigLogicLib_IOS(ReadOnlyTargetRules Target) : base(Target)
 		{
-			PrivateDefinitions.Add("RL_AUTODETECT_NEON=1");
-			PrivateDefinitions.Add("RL_AUTODETECT_HALF_FLOATS=1");
+			PrivateDefinitions.Add("RL_AUTODETECT_NEON");
+			PrivateDefinitions.Add("RL_AUTODETECT_HALF_FLOATS");
 		}
 	}
 }
