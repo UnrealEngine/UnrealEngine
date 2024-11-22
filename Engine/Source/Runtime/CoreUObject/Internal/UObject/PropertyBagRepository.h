@@ -4,7 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/Map.h"
-#include "HAL/CriticalSection.h"
+#include "Misc/TransactionallySafeMutex.h"
 #include "UObject/GCObject.h"
 #include "Templates/FunctionFwd.h"
 
@@ -33,7 +33,7 @@ class FPropertyBagRepository : public FGCObject
 
 private:
 	friend class FPropertyBagRepositoryLock;
-	mutable FCriticalSection CriticalSection;
+	mutable FTransactionallySafeMutex CriticalSection;
 
 	// Lifetimes/ownership:
 	// Managed within UObjectBase and synced with object lifetime. The repo tracks pointers to bags, not the bags themselves.

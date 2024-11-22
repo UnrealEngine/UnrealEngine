@@ -10,8 +10,9 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 
 #include "MyAutoRTFMTestObject.h"
-#include <AutoRTFM/AutoRTFM.h>
+#include "AutoRTFM/AutoRTFMTesting.h"
 #include "UObject/GCObject.h"
+#include "UObject/Package.h"
 #include "UObject/ReachabilityAnalysis.h"
 #include "UObject/UObjectAnnotation.h"
 
@@ -21,7 +22,7 @@ TEST_CASE("UObject.NewObject")
 	{
 		UMyAutoRTFMTestObject* Object = nullptr;
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				Object = NewObject<UMyAutoRTFMTestObject>();
 			});
@@ -34,11 +35,11 @@ TEST_CASE("UObject.NewObject")
 	{
 		UMyAutoRTFMTestObject* Object = nullptr;
 
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
+		AutoRTFM::Testing::Abort([&]
 			{
 				Object = NewObject<UMyAutoRTFMTestObject>();
 				AutoRTFM::AbortTransaction();
-			}));
+			});
 
 		REQUIRE(nullptr == Object);
 	}
@@ -51,7 +52,7 @@ TEST_CASE("UObject.NewObjectWithOuter")
 		UMyAutoRTFMTestObject* Outer = NewObject<UMyAutoRTFMTestObject>();
 		UMyAutoRTFMTestObject* Object = nullptr;
 
-		AutoRTFM::Commit([&]
+		AutoRTFM::Testing::Commit([&]
 			{
 				Object = NewObject<UMyAutoRTFMTestObject>(Outer);
 			});
@@ -67,14 +68,52 @@ TEST_CASE("UObject.NewObjectWithOuter")
 		UMyAutoRTFMTestObject* Outer = NewObject<UMyAutoRTFMTestObject>();
 		UMyAutoRTFMTestObject* Object = nullptr;
 
-		REQUIRE(AutoRTFM::ETransactionResult::AbortedByRequest == AutoRTFM::Transact([&]
+		AutoRTFM::Testing::Abort([&]
 			{
 				Object = NewObject<UMyAutoRTFMTestObject>(Outer);
 				AutoRTFM::AbortTransaction();
-			}));
+			});
 
 		REQUIRE(nullptr == Object);
 		REQUIRE(42 == Outer->Value);
+	}
+}
+
+TEST_CASE("UObject.ReconstructObject")
+{
+	FName Name = TEXT("MyObjectToBeReplaced");
+	UObject* Outer = static_cast<UObject*>(GetTransientPackage());
+	UMyAutoRTFMTestObject* Old = NewObject<UMyAutoRTFMTestObject>(Outer, Name);
+	REQUIRE(42 == Old->Value);
+	Old->Value = 123;
+
+	SECTION("Create")
+	{
+		UMyAutoRTFMTestObject* New = nullptr;
+
+		AutoRTFM::Testing::Commit([&]
+			{
+				// Reconstruct the object by using the same name.
+				New = NewObject<UMyAutoRTFMTestObject>(Outer, Name);
+			});
+
+		REQUIRE(Old == New);
+		REQUIRE(42 == New->Value);
+	}
+
+	SECTION("Abort")
+	{
+		UMyAutoRTFMTestObject* New = nullptr;
+
+		AutoRTFM::Testing::Abort([&]
+			{
+				// Reconstruct the object by using the same name, then immediately abort.
+				New = NewObject<UMyAutoRTFMTestObject>(Outer, Name);
+				AutoRTFM::AbortTransaction();
+			});
+
+		REQUIRE(nullptr == New);
+		REQUIRE(123 == Old->Value);
 	}
 }
 
@@ -136,10 +175,10 @@ TEST_CASE("UObject.MarkAsReachable")
 			return true;
 		}
 
-		REQUIRE(AutoRTFM::ETransactionResult::Committed == AutoRTFM::Transact([&]
+		AutoRTFM::Testing::Commit([&]
 		{
 			Object->MarkAsReachable();
-		}));
+		});
 
 		return false;
 	});
