@@ -41,6 +41,7 @@
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMOption.h"
 #include "VerseVM/VVMProcedure.h"
+#include "VerseVM/VVMProfilingLibrary.h"
 #include "VerseVM/VVMPropertyInlineCache.h"
 #include "VerseVM/VVMRational.h"
 #include "VerseVM/VVMSamplingProfiler.h"
@@ -1997,6 +1998,45 @@ class FInterpreter
 	}
 
 	template <typename OpType>
+	FOpResult BeginProfileBlockImpl(OpType& Op)
+	{
+		DEF(Op.Dest, VInt(Context, BitCast<int64>(FPlatformTime::Cycles64())));
+
+		FVerseProfilingDelegates::RaiseBeginProfilingEvent();
+
+		return FOpResult{FOpResult::Return};
+	}
+
+	template <typename OpType>
+	FOpResult EndProfileBlockImpl(OpType& Op)
+	{
+		const uint64_t WallTimeEnd = FPlatformTime::Cycles64();
+
+		const uint64_t WallTimeStart = BitCast<uint64_t>(GetOperand(Op.WallTimeStart).AsInt().AsInt64());
+		const double WallTimeTotal = FPlatformTime::ToMilliseconds64(WallTimeEnd - WallTimeStart);
+
+		// Build the locus
+		const VUniqueString* SnippetPath = Op.SnippetPath.Get();
+		TOptional<FUtf8String> SnippetPathStr = SnippetPath->AsOptionalUtf8String();
+
+		const FProfileLocus Locus = {
+			.BeginRow = GetOperand(Op.BeginRow).AsUint32(),
+			.BeginColumn = GetOperand(Op.BeginColumn).AsUint32(),
+			.EndRow = GetOperand(Op.EndRow).AsUint32(),
+			.EndColumn = GetOperand(Op.EndColumn).AsUint32(),
+			.SnippetPath = SnippetPathStr ? SnippetPathStr.GetValue() : "",
+		};
+
+		const VValue UserTag = GetOperand(Op.UserTag);
+		const VCell& UserTagCell = UserTag.AsCell();
+		const FUtf8StringView UserTagStr = UserTag.AsCell().StaticCast<VArray>().AsStringView();
+
+		FVerseProfilingDelegates::RaiseEndProfilingEvent(UserTagStr.Len() ? reinterpret_cast<const char*>(UserTagStr.GetData()) : "", WallTimeTotal, Locus);
+
+		return FOpResult{FOpResult::Return};
+	}
+
+	template <typename OpType>
 	FOpResult SetFieldImpl(OpType& Op)
 	{
 		const VValue ObjectOperand = GetOperand(Op.Object);
@@ -2420,6 +2460,9 @@ class FInterpreter
 				OP_WITH_IMPL(LoadFieldICFunction, LoadFieldImpl)
 				OP_WITH_IMPL(LoadFieldICNativeFunction, LoadFieldImpl)
 				OP(LoadFieldFromSuper)
+
+				OP(BeginProfileBlock)
+				OP(EndProfileBlock)
 
 				BEGIN_OP_CASE(Err)
 				{

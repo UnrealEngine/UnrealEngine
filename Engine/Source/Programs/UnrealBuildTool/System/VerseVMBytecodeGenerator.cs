@@ -984,6 +984,21 @@ namespace UnrealBuildTool
 				.Arg("Values", Role.Use, Arity.Variadic)
 				.Suspends();
 
+			Inst("BeginProfileBlock")
+				.Arg("Dest", Role.UnifyDef)
+				.Suspends();
+
+			Inst("EndProfileBlock")
+				.Arg("WallTimeStart", Role.Use)
+				.Arg("UserTag", Role.Use)
+				// Locus Info
+				.Arg("SnippetPath", Role.Immediate, Arity.Fixed, "VUniqueString")
+				.Arg("BeginRow", Role.Use)
+				.Arg("BeginColumn", Role.Use)
+				.Arg("EndRow", Role.Use)
+				.Arg("EndColumn", Role.Use)
+				.Suspends();
+
 			string[] LoadFieldOps = ["LoadField", "LoadFieldICOffset", "LoadFieldICConstant", "LoadFieldICFunction", "LoadFieldICNativeFunction"];
 			foreach (string Op in LoadFieldOps)
 			{

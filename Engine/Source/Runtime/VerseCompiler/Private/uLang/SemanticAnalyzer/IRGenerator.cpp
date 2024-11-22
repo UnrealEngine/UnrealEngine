@@ -2513,6 +2513,12 @@ private:
         IrNode->SetExpr(GenNode(AstNode.Expr()));
         IrNode->_UserTag = GenNode(AstNode._UserTag.Get());
 
+#if WITH_VERSE_BPVM
+        // Cache some tracking structure types for the profiling system
+        IrNode->_ProfileLocusType = GetProgram()->GetProfileLocusType();
+        IrNode->_ProfileDataType = GetProgram()->GetProfileDataType();
+#endif
+
         return IrNode;
     }
 

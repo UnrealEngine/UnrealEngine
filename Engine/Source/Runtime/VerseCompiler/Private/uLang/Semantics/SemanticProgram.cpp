@@ -1867,4 +1867,42 @@ CDefinition* CSemanticProgram::FindDefinitionByVersePathInternal(CUTF8StringView
     return Result;
 }
 
+#if WITH_VERSE_BPVM
+
+// A tracking structure for profile-time data defined as a mirror of FProfileLocus
+const CTupleType* CSemanticProgram::GetProfileLocusType()
+{
+    if (!_ProfileLocusType)
+    {
+        _ProfileLocusType = &GetOrCreateTupleType(
+            {
+                _intType,               // BeginRow
+                _intType,               // BeginColumn
+                _intType,               // EndRow
+                _intType,               // EndColumn
+                _stringAlias->GetType() // SnippetName
+            });
+    }
+
+    return _ProfileLocusType;
+}
+
+// A tracking structure for profile-time data defined as a mirror of FSolarisProfilingData
+const CTupleType* CSemanticProgram::GetProfileDataType()
+{
+    if (!_ProfileDataType)
+    {
+        if (const CTypeBase* ProfileLocusType = GetProfileLocusType())
+        {
+            _ProfileDataType = &GetOrCreateTupleType(
+                {
+                    _intType,           // WallTimeStart
+                    ProfileLocusType,   // Locus
+                });
+        }
+    }
+    return _ProfileDataType;
+}
+#endif // WITH_VERSE_BPVM
+
 } // namespace uLang

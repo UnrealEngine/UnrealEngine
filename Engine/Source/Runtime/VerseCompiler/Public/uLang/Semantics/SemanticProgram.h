@@ -581,6 +581,11 @@ public:
     TOptional<SEffectSet> ConvertEffectClassesToEffectSet(const TArray<const CClass*>& EffectClasses, const SEffectSet& DefaultEffectSet, uint32_t UploadedAtFNVersion = VerseFN::UploadedAtFNVersion::Latest) const;
     TOptional<TArray<const CClass*>> ConvertEffectSetToEffectClasses(const SEffectSet& EffectSet, const SEffectSet& DefaultEffectSet) const;
 
+#if WITH_VERSE_BPVM
+    const CTupleType* GetProfileLocusType();
+    const CTupleType* GetProfileDataType();
+#endif
+
 private:
     friend class CScope;
     friend class CLogicalScope;
@@ -655,6 +660,12 @@ private:
     void ValidateEffectDescriptorTable(const TMap<const CClass*, SEffectDescriptor>& DescriptorTable) const;
     CDefinition* FindDefinitionByVersePathInternal(CUTF8StringView VersePath) const;
     const TMap<const CClass*, SEffectDescriptor>& GetEffectDescriptorTableForVersion(uint32_t UploadedAtFNVersion) const;
+
+#if WITH_VERSE_BPVM
+    // Caches of some profiling data structures
+    const CTupleType* _ProfileDataType = nullptr;
+    const CTupleType* _ProfileLocusType = nullptr;
+#endif
 };
 
 }  // namespace uLang

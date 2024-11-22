@@ -3102,6 +3102,12 @@ public:
     }
 
     TSPtr<uLang::CExpressionBase> _UserTag;         // Must resolve to a string type
+    
+#if WITH_VERSE_BPVM
+    const uLang::CTupleType* _ProfileLocusType; 
+    const uLang::CTupleType* _ProfileDataType;
+#endif
+
 };
 
 /**
