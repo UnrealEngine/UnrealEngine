@@ -309,8 +309,19 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = WaterBody)
 	virtual float GetWaterVelocityAtSplineInputKey(float InKey) const;
+
+	UFUNCTION(BlueprintCallable, Category = WaterBody)
 	virtual FVector GetWaterVelocityVectorAtSplineInputKey(float InKey) const;
+
+	UFUNCTION(BlueprintCallable, Category = WaterBody)
 	virtual float GetAudioIntensityAtSplineInputKey(float InKey) const;
+
+
+	UFUNCTION(BlueprintCallable, Category = WaterBody)
+	void SetWaterVelocityAtSplineInputKey(float InKey, float InVelocity);
+
+	UFUNCTION(BlueprintCallable, Category = WaterBody)
+	void SetAudioIntensityAtSplineInputKey(float InKey, float InAudioIntensity);
 
 	/**
 	 * Gets the islands that influence this water body

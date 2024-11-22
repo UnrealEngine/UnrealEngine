@@ -879,6 +879,24 @@ float UWaterBodyComponent::GetAudioIntensityAtSplineInputKey(float InKey) const
 	return WaterSplineMetadata ? WaterSplineMetadata->AudioIntensity.Eval(InKey, 0.f) : 0.0f;
 }
 
+void UWaterBodyComponent::SetWaterVelocityAtSplineInputKey(float InKey, float InVelocity)
+{
+	if (WaterSplineMetadata)
+	{
+		const int32 PointIndexForKey = WaterSplineMetadata->WaterVelocityScalar.GetPointIndexForInputValue(InKey);
+		WaterSplineMetadata->WaterVelocityScalar.Points[PointIndexForKey].OutVal = InVelocity;
+	}
+}
+
+void UWaterBodyComponent::SetAudioIntensityAtSplineInputKey(float InKey, float InAudioIntensity)
+{
+	if (WaterSplineMetadata)
+	{
+		const int32 PointIndexForKey = WaterSplineMetadata->AudioIntensity.GetPointIndexForInputValue(InKey);
+		WaterSplineMetadata->AudioIntensity.Points[PointIndexForKey].OutVal = InAudioIntensity;
+	}
+}
+
 void UWaterBodyComponent::OnRegister()
 {
 #if WITH_EDITORONLY_DATA

@@ -38,6 +38,19 @@ public:
 	UFUNCTION(BlueprintCallable, Category = Rendering)
 	void SetLakeAndOceanTransitionMaterials(UMaterialInterface* InLakeTransition, UMaterialInterface* InOceanTransition);
 
+
+	UFUNCTION(BlueprintCallable, Category = WaterBody)
+	float GetRiverWidthAtSplineInputKey(float InKey) const;
+
+	UFUNCTION(BlueprintCallable, Category = WaterBody)
+	float GetRiverDepthAtSplineInputKey(float InKey) const;
+
+	UFUNCTION(BlueprintCallable, Category = WaterBody)
+	void SetRiverWidthAtSplineInputKey(float InKey, float InWidth);
+
+	UFUNCTION(BlueprintCallable, Category = WaterBody)
+	void SetRiverDepthAtSplineInputKey(float InKey, float InDepth);
+
 protected:
 	/** UWaterBodyComponent Interface */
 	virtual void Reset() override;

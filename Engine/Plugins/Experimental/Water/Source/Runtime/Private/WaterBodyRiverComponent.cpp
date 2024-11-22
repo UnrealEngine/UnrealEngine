@@ -376,6 +376,34 @@ void UWaterBodyRiverComponent::SetLakeAndOceanTransitionMaterials(UMaterialInter
 	}
 }
 
+float UWaterBodyRiverComponent::GetRiverWidthAtSplineInputKey(float InKey) const
+{
+	return WaterSplineMetadata ? WaterSplineMetadata->RiverWidth.Eval(InKey, 0.f) : 0.0f;
+}
+
+float UWaterBodyRiverComponent::GetRiverDepthAtSplineInputKey(float InKey) const
+{
+	return WaterSplineMetadata ? WaterSplineMetadata->Depth.Eval(InKey, 0.f) : 0.0f;
+}
+
+void UWaterBodyRiverComponent::SetRiverWidthAtSplineInputKey(float InKey, float InWidth)
+{
+	if (WaterSplineMetadata)
+	{
+		const int32 PointIndexForKey = WaterSplineMetadata->RiverWidth.GetPointIndexForInputValue(InKey);
+		WaterSplineMetadata->RiverWidth.Points[PointIndexForKey].OutVal = InWidth;
+	}
+}
+
+void UWaterBodyRiverComponent::SetRiverDepthAtSplineInputKey(float InKey, float InDepth)
+{
+	if (WaterSplineMetadata)
+	{
+		const int32 PointIndexForKey = WaterSplineMetadata->Depth.GetPointIndexForInputValue(InKey);
+		WaterSplineMetadata->Depth.Points[PointIndexForKey].OutVal = InDepth;
+	}
+}
+
 void UWaterBodyRiverComponent::Reset()
 {
 	for (USplineMeshComponent* Comp : SplineMeshComponents)
