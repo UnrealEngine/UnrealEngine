@@ -1264,10 +1264,6 @@ bool UObject::ConditionalFinishDestroy()
 #endif
 		FinishDestroy();
 
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-		UE::RemoteObject::Private::UnmapObject(this);
-#endif
-
 		// Make sure this object can't be accessed via weak pointers after it's been FinishDestroyed
 		GUObjectArray.ResetSerialNumber(this);
 

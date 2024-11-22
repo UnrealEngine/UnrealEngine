@@ -12,6 +12,7 @@
 #include "UObject/RemoteObjectSerialization.h"
 #include "UObject/RemoteObjectPrivate.h"
 #include "UObject/ObjectHandlePrivate.h"
+#include "UObject/UObjectHash.h"
 #include "Misc/CommandLine.h"
 #include "Misc/CoreDelegates.h"
 #include <atomic>
@@ -29,49 +30,8 @@ class FRemoteObjectMaps
 {
 	mutable FTransactionallySafeCriticalSection ObjectMapCritical;
 	TMap<FRemoteObjectId, UE::RemoteObject::Handle::FRemoteObjectStub*> RemoteObjects;
-	TMap<FRemoteObjectId, UObject*> IdToObjectMap;
 
 public:
-
-	bool IsMapped(FRemoteObjectId ObjectId) const
-	{
-		UE::TScopeLock MapLock(ObjectMapCritical);
-		return IdToObjectMap.Contains(ObjectId);
-	}
-
-	void MapObject(UObject* Object)
-	{
-		FRemoteObjectId Id = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object);
-		{
-			UE::TScopeLock MapLock(ObjectMapCritical);
-			UObject*& MappedObject = IdToObjectMap.FindOrAdd(Id);
-			MappedObject = Object;
-		}
-	}
-
-	void UnmapObject(UObject* Object)
-	{
-		FRemoteObjectId Id = UE::CoreUObject::Private::FObjectHandleUtils::GetRemoteId(Object);
-		{
-			UE::TScopeLock MapLock(ObjectMapCritical);
-
-			// only erase the entry from the map if the pointer matches the object
-			// we're trying to unmap, since the remote id may since have been mapped
-			// to a new object, and we don't want to remove that still-valid mapping
-			auto Iter = IdToObjectMap.CreateKeyIterator(Id);
-			if (Iter && (Iter.Value() == Object))
-			{
-				Iter.RemoveCurrent();
-			}
-		}
-	}
-
-	UObject* FindObject(FRemoteObjectId Id)
-	{
-		UE::TScopeLock MapLock(ObjectMapCritical);
-		UObject** MappedObject = IdToObjectMap.Find(Id);
-		return MappedObject ? *MappedObject : nullptr;
-	}
 
 	UE::RemoteObject::Handle::FRemoteObjectStub* FindRemoteObjectStub(FRemoteObjectId Id)
 	{
@@ -164,7 +124,6 @@ void RegisterRemoteObjectId(FRemoteObjectId ObjectId, FRemoteServerId OwnerServe
 
 void RegisterSharedObject(UObject* Object)
 {
-	MapObject(Object);
 	MarkAsLocal(Object);
 }
 
@@ -182,22 +141,6 @@ void MarkAsLocal(UObject* Object)
 	FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
 	ObjectItem->ClearFlags(EInternalObjectFlags::Remote);
 	ObjectItem->SetFlags(EInternalObjectFlags::RemoteReference);
-}
-
-void MapObject(UObject* Object)
-{
-	ObjectMaps->MapObject(Object);
-}
-
-void UnmapObject(UObject* Object)
-{
-	ObjectMaps->UnmapObject(Object);
-}
-
-UObject* FindObject(FRemoteObjectId ObjectId)
-{
-	UObject* Object = ObjectMaps->FindObject(ObjectId);
-	return Object;
 }
 
 UE::RemoteObject::Handle::FRemoteObjectStub* FindRemoteObjectStub(FRemoteObjectId ObjectId)
@@ -237,7 +180,7 @@ bool IsRemote(FRemoteObjectId ObjectId)
 	{
 		return false;
 	}
-	if (UObject* Object = ObjectMaps->FindObject(ObjectId))
+	if (UObject* Object = StaticFindObjectFastInternal(ObjectId))
 	{
 		return IsRemote(Object);
 	}
@@ -263,7 +206,7 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefTy
 	using namespace UE::RemoteObject::Private;
 
 	// This is a slightly faster version of IsRemote(FRemoteObjectId) because we already know a Stub exists and we are going to re-use the Object pointer
-	UObject* Object = ObjectMaps->FindObject(Stub->Id);
+	UObject* Object = StaticFindObjectFastInternal(Stub->Id);
 	if (GIsGarbageCollecting && (Object || RefType == ERemoteReferenceType::Weak)) // Not a thread-safe test
 	{
 		// Begin/FinishDestroy overrides may attempt to access subobjects of objects that have been migrated in which case we
@@ -278,14 +221,14 @@ UObject* ResolveObject(const FRemoteObjectStub* Stub, ERemoteReferenceType RefTy
 	{
 		checkf(!GIsGarbageCollecting, TEXT("Resolving remote objects while collecting garbage is not allowed (trying to resolve object %s (%s)"), *Stub->Id.ToString(), *Stub->Name.ToString());
 
-		UObject* Outer = Object ? Object->GetOuter() : ObjectMaps->FindObject(Stub->OuterId);
+		UObject* Outer = Object ? Object->GetOuter() : StaticFindObjectFastInternal(Stub->OuterId);
 
 		MigrateObjectFromRemoteServer(Stub->Id, Stub->RemoteServerId, Outer);
 
 		// if running transactionally, we will have aborted and not reached here
 
 		// if running non-transactionally, object migrated immediately, so we just re-resolve
-		Object = ObjectMaps->FindObject(Stub->Id);
+		Object = StaticFindObjectFastInternal(Stub->Id);
 		bRemoteObject = !Object || IsRemote(Object);
 		checkf(!bRemoteObject, TEXT("Failed to resolve remote object %s, either this code is not running in a transaction and should be, or the transaction failed to abort"), *Stub->Id.ToString());
 	}
@@ -298,7 +241,7 @@ bool RequestObject(const FRemoteObjectStub* Stub)
 	using namespace UE::RemoteObject::Transfer;
 	using namespace UE::RemoteObject::Private;
 
-	UObject* Object = ObjectMaps->FindObject(Stub->Id);
+	UObject* Object = StaticFindObjectFastInternal(Stub->Id);
 	bool bRemoteObject = false;
 	if (Object)
 	{
@@ -355,7 +298,7 @@ bool CanResolveObject(FRemoteObjectId ObjectId)
 
 	// Note: this function needs to reflect the logic of ResolveObject(...) functions
 	
-	if (UObject* Object = ObjectMaps->FindObject(ObjectId))
+	if (UObject* Object = StaticFindObjectFastInternal(ObjectId))
 	{
 		// Object memory is local and even if it's already been migrated we can resolve it
 		return true;
@@ -380,13 +323,13 @@ namespace UE::CoreUObject::Private
 	void FObjectHandleUtils::ChangeRemoteId(UObjectBase* Object, FRemoteObjectId Id)
 	{
 		using namespace UE::RemoteObject::Private;
-		UnmapObject((UObject*)Object);
+		UnhashObject(Object);
 		FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
 		// ObjectItem may not exist when the UObject system hasn't been initialized yet but theoretically this function should only get called when
 		// something attempts to re-construct a default subobject that already exists so ObjectItem should always be valid
 		checkf(ObjectItem, TEXT("Attempting to change remote ID for an object that does not exist in the global UObject array (it's possible GUObjectArray is not initialized yet, ObjectIndex=%d)"), GUObjectArray.ObjectToIndex(Object));
 		ObjectItem->RemoteId = Id;
-		MapObject((UObject*)Object);
+		HashObject(Object);
 	}
 
 	FRemoteObjectId FRemoteObjectHandlePrivate::GetRemoteId() const
@@ -416,7 +359,7 @@ namespace UE::CoreUObject::Private
 		UObject* Obj = nullptr;
 		if (ObjectId.IsValid())
 		{
-			Obj = ObjectMaps->FindObject(ObjectId);
+			Obj = StaticFindObjectFastInternal(ObjectId);
 			if (Obj && !Obj->HasAnyInternalFlags(EInternalObjectFlags::Remote))
 			{
 				return FRemoteObjectHandlePrivate(Obj);

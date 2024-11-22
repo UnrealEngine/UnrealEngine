@@ -201,15 +201,6 @@ class FArchiveRemoteObjectWriter : public FMemoryWriter
 			FNameIndexType PathNameIndex = AddPathNameToNameMap(Obj);
 			*this << PathNameIndex;
 		}
-
-		if (Obj)
-		{
-			// Map all references we encounter during serialization, especially if they're objects that are not going to be serialized
-			// because we may end up needing to resolve them later if a remote server requests them with their unique id.
-			// Note: we could just hash all objects with their FRemoteObjectId in UObjectHash.cpp but for now we can limit the memory impact by hashing 
-			// only those we encounter when serializing objects that are actually going to be migrated
-			UE::RemoteObject::Private::MapObject(Obj);
-		}
 	}
 
 public:
@@ -438,10 +429,6 @@ void SerializeRemoteObject(UObject* Object, FArchive& Ar, FRemoteObjectHeader& O
 	OutHeader.Outer = Outer;
 	OutHeader.Archetype = Object->GetArchetype();
 
-	MapObject(OutHeader.Class.Get());
-	MapObject(Outer);
-	MapObject(OutHeader.Archetype.Get());
-
 	Object->Serialize(Ar);
 }
 
@@ -652,7 +639,6 @@ UObject* ConstructRemoteObject(const FRemoteObjectHeader& Header, FRemoteObjectC
 
 	checkf(FRemoteObjectId(Object) == Header.RemoteId, TEXT("Created an object with a different ID:%s than requested:%s"), *FRemoteObjectId(Object).ToString(), *Header.RemoteId.ToString());
 
-	MapObject(Object);
 	MarkAsLocal(Object);
 	// It's possible that one of the migrated objects was still in memory on this server and it was marked as Garbage in PostMigrate so clear the flag in case we migrated it back
 	Object->ClearGarbage();

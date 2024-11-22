@@ -29,22 +29,6 @@ namespace UE::RemoteObject::Private
 	void MarkAsLocal(UObject* Object);
 
 	/**
-	* Maps an object with its id
-	*/
-	void MapObject(UObject* Object);
-
-	/**
-	* Unmaps object memory from its id
-	*/
-	void UnmapObject(UObject* Object);
-
-	/**
-	* Finds a local object by its unique id
-	* @returns Object if it exists in the current processes (and has been mapped with its id)
-	*/
-	UObject* FindObject(FRemoteObjectId ObjectId);
-
-	/**
 	* Registers a stub for a remote object that is known to be owned by a specific server
 	*/
 	void RegisterRemoteObjectId(FRemoteObjectId ObjectId, FRemoteServerId OwnerServerId);

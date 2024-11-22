@@ -403,6 +403,10 @@ public:
 	/** Map of object to their external package. */
 	TMap<UObjectBase*, UPackage*> ObjectToPackageMap;
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	TBucketMap<uint32> HashId;
+#endif
+
 	FUObjectHashTables()
 		: AllClassesVersion(0)
 		, NativeClassesVersion(0)
@@ -413,7 +417,8 @@ public:
 	{
 		const EParallelForFlags BaseFlags = FTaskGraphInterface::IsRunning() ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread;
 		double StartTime = FPlatformTime::Seconds();
-		ParallelFor(7,
+		constexpr int32 NumHashTables = UE_WITH_REMOTE_OBJECT_HANDLE ? 8 : 7;
+		ParallelFor(NumHashTables,
 			[this](int32 Index)
 		{
 			switch (Index)
@@ -459,6 +464,11 @@ public:
 			case 6:
 				ObjectToPackageMap.Compact();
 				break;
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+			case 7:
+				HashId.Compact();
+				break;
+#endif
 			}
 		}, BaseFlags | EParallelForFlags::Unbalanced);
 		UE_LOG(LogUObjectHash, Log, TEXT("Compacting FUObjectHashTables data took %6.2fms"), 1000.0f * float(FPlatformTime::Seconds() - StartTime));
@@ -989,6 +999,58 @@ UObject* StaticFindFirstObjectFastInternal(const UClass* ObjectClass, FName Obje
 	return Result;
 }
 
+UObject* StaticFindObjectFastInternalThreadSafe(FUObjectHashTables& ThreadHash, FRemoteObjectId RemoteId, EObjectFlags InExclusiveFlags, EInternalObjectFlags InExlusiveInternalFlags)
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	const EInternalObjectFlags ExclusiveInternalFlags = EInternalObjectFlags::Unreachable | InExlusiveInternalFlags;
+	uint32 Hash = GetTypeHash(RemoteId);
+
+	FHashTableLock HashLock(ThreadHash);
+	FHashBucket* Bucket = ThreadHash.HashId.Find(Hash);
+	if (Bucket)
+	{
+		for (FHashBucketIterator It(*Bucket); It; ++It)
+		{
+			UObject* Object = (UObject*)*It;
+			if ((FRemoteObjectId(Object) == RemoteId)
+				/* Don't return objects that have any of the exclusive flags set */
+				&& !Object->HasAnyFlags(InExclusiveFlags)
+				&& !Object->HasAnyInternalFlags(ExclusiveInternalFlags)
+				)
+			{
+				checkf(!Object->IsUnreachable(), TEXT("%s"), *Object->GetFullName());
+				if (UE::GC::GIsIncrementalReachabilityPending)
+				{
+					UE::GC::MarkAsReachable(Object);
+				}
+				return Object;
+			}
+		}
+	}
+#else
+	UE_LOG(LogUObjectHash, Fatal, TEXT("StaticFindObjectFastInternal override that takes FRemoteObjectId can only be used with remote object handles enabled"));
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
+
+	return nullptr;
+}
+
+UObject* StaticFindObjectFastInternal(FRemoteObjectId RemoteId, EObjectFlags InExclusiveFlags, EInternalObjectFlags InExlusiveInternalFlags)
+{
+	UObject* Result = nullptr;
+
+	// Transactionally, a static find operation has to occur in the open as it touches shared state.
+	UE_AUTORTFM_OPEN
+	{
+		INC_DWORD_STAT(STAT_FindObjectFast);
+
+		FUObjectHashTables& ThreadHash = FUObjectHashTables::Get();
+		Result = StaticFindObjectFastInternalThreadSafe(ThreadHash, RemoteId, InExclusiveFlags, InExlusiveInternalFlags);
+	};
+
+	return Result;
+}
+
+
 // Assumes that ThreadHash's critical is already locked
 FORCEINLINE static void AddToOuterMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
 {
@@ -1046,6 +1108,15 @@ FORCEINLINE static UPackage* AssignExternalPackageToObject(FUObjectHashTables& T
 	return OldPackage;
 }
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+// Assumes that ThreadHash's critical is already locked
+FORCEINLINE static void AddToRemoteIdMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
+{
+	FHashBucket& Bucket = ThreadHash.HashId.FindOrAdd(GetTypeHash(FRemoteObjectId(Object)));
+	checkSlow(!Bucket.Contains(Object)); // if it already exists, something is wrong with the external code
+	Bucket.Add(Object);
+}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 // Assumes that ThreadHash's critical is already locked
 FORCEINLINE static void RemoveFromOuterMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
@@ -1144,6 +1215,26 @@ FORCEINLINE static UPackage* UnassignExternalPackageFromObject(FUObjectHashTable
 	ThreadHash.ObjectToPackageMap.RemoveAndCopyValue(Object, OldPackage);
 	return OldPackage;
 }
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+// Assumes that ThreadHash's critical is already locked
+FORCEINLINE static void RemoveFromRemoteIdMap(FUObjectHashTables& ThreadHash, UObjectBase* Object)
+{
+	const uint32 Hash = GetTypeHash(FRemoteObjectId(Object));
+	FHashBucket& Bucket = ThreadHash.HashId.FindOrAdd(Hash);
+	int32 NumRemoved = Bucket.Remove(Object);
+
+	if (!LIKELY(NumRemoved == 1))
+	{
+		OnHashFailure((UObjectBaseUtility*)Object, TEXT("HashId"), TEXT("remove miscount"));
+	}
+
+	if (!Bucket.Num())
+	{
+		ThreadHash.HashId.Remove(Hash);
+	}
+}
+#endif // UE_WITH_REMOTE_OBJECT_HANDLE
 
 void ShrinkUObjectHashTables()
 {
@@ -1619,6 +1710,10 @@ void HashObject(UObjectBase* Object)
 		}
 
 		AddToClassMap( ThreadHash, Object );
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		AddToRemoteIdMap(ThreadHash, Object);
+#endif
 	}
 }
 
@@ -1667,6 +1762,10 @@ void UnhashObject(UObjectBase* Object)
 		}
 
 		RemoveFromClassMap( ThreadHash, Object );
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		RemoveFromRemoteIdMap(ThreadHash, Object);
+#endif
 	}
 }
 

@@ -11,6 +11,7 @@
 #include "UObject/RemoteObject.h"
 #include "UObject/RemoteObjectPrivate.h"
 #include "UObject/ObjectHandlePrivate.h"
+#include "UObject/UObjectHash.h"
 #include "HAL/CriticalSection.h"
 #include "AutoRTFM/AutoRTFM.h"
 #include "Templates/Atomic.h"
@@ -364,7 +365,7 @@ void MigrateObjectToRemoteServer(uint32 RequestToken, FRemoteObjectId ObjectId, 
 
 	UE_LOG(LogRemoteObject, Verbose, TEXT("MigrateObjectToRemoteServer(%u) obj %s to %s"), RequestToken, *ObjectId.ToString(), *DestinationServerId.ToString());
 
-	UObject* Object = FindObject(ObjectId);
+	UObject* Object = StaticFindObjectFastInternal(ObjectId);
 	if (Object && !IsRemote(Object))
 	{
 		UE_LOG(LogRemoteObject, VeryVerbose, TEXT("    : MigrateObjectToRemoteServer(%u) found obj %s"), RequestToken, *ObjectId.ToString());

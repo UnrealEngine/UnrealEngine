@@ -10,6 +10,7 @@
 #include "UObject/ObjectPtr.h"
 #include "UObject/RemoteObject.h"
 #include "UObject/RemoteObjectPrivate.h"
+#include "UObject/UObjectHash.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogWeakObjectPtr, Log, All);
 
@@ -184,7 +185,7 @@ FUObjectItem* FWeakObjectPtr::TryResolveRemoteObject() const
 	using namespace UE::RemoteObject::Handle;
 	using namespace UE::RemoteObject::Private;
 
-	UObject* ResolvedObject = FindObject(ObjectRemoteId);
+	UObject* ResolvedObject = StaticFindObjectFastInternal(ObjectRemoteId);
 
 	if (ResolvedObject)
 	{		

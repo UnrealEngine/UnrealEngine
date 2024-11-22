@@ -87,13 +87,23 @@ COREUOBJECT_API UObject* StaticFindFirstObjectFastInternal(const UClass* ObjectC
  * Variation of StaticFindObjectFast that uses explicit path.
  *
  * @param	ObjectClass		The to be found object's class
- * @param	ObjectName		The to be found object's class
+ * @param	ObjectName		The to be found object's name
  * @param	ObjectPathName	Full path name for the object to search for
  * @param	ExactClass		Whether to require an exact match with the passed in class
  * @param	ExclusiveFlags	Ignores objects that contain any of the specified exclusive flags
  * @return	Returns a pointer to the found object or NULL if none could be found
  */
 UObject* StaticFindObjectFastExplicit(const UClass* ObjectClass, FName ObjectName, const FString& ObjectPathName, bool bExactClass, EObjectFlags ExcludeFlags = RF_NoFlags);
+
+/**
+ * Variation of StaticFindObjectFastInternal that uses remote id.
+ *
+ * @param	RemoteId				The to be found object's remote id
+ * @param	InExclusiveFlags		Ignores objects that contain any of the specified exclusive flags
+ * @param	InExlusiveInternalFlags	Ignores objects that contain any of the specified internal exclusive flags
+ * @return	Returns a pointer to the found object or NULL if none could be found
+ */
+COREUOBJECT_API UObject* StaticFindObjectFastInternal(FRemoteObjectId RemoteId, EObjectFlags InExclusiveFlags = RF_NoFlags, EInternalObjectFlags InExlusiveInternalFlags = EInternalObjectFlags::None);
 
 /**
  * Return all objects with a given outer
