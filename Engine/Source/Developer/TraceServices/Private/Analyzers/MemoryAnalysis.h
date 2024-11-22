@@ -26,6 +26,7 @@ private:
 	enum : uint16
 	{
 		RouteId_TagsSpec,
+		RouteId_TagSetSpec,
 		RouteId_TrackerSpec,
 		RouteId_TagValue,
 	};

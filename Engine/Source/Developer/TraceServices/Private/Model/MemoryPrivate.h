@@ -14,18 +14,27 @@ class FMemoryProvider : public IMemoryProvider
 {
 public:
 	explicit FMemoryProvider(IAnalysisSession& Session);
-	virtual ~FMemoryProvider() {}
+	virtual ~FMemoryProvider();
 
-	void AddEventSpec(FMemoryTagId Tag, const TCHAR* Name, FMemoryTagId ParentTag);
-	void AddTrackerSpec(FMemoryTrackerId TrackerId, const TCHAR* Name);
+	void AddTrackerSpec(FMemoryTrackerId TrackerId, const FString& Name);
+	void AddTagSetSpec(FMemoryTagSetId TagSetId, const FString& Name);
+	void AddTagSpec(FMemoryTagId Tag, const FString& Name, FMemoryTagId ParentTag, FMemoryTagSetId TagSet);
+
 	void AddTagSnapshot(FMemoryTrackerId TrackerId, double Time, const int64* Tags, const FMemoryTagSample* Values, uint32 TagCount);
 
 	virtual uint32 GetTagSerial() const override;
 	virtual uint32 GetTagCount() const override;
-	virtual void EnumerateTags(TFunctionRef<void(const FMemoryTagInfo&)> Callback) const override;
 	virtual const FMemoryTagInfo* GetTag(FMemoryTagId Id) const override;
+
+	virtual void EnumerateTags(TFunctionRef<void(const FMemoryTagInfo&)> Callback) const override;
+	virtual void EnumerateTags(FMemoryTagSetId TagSetId, TFunctionRef<void(const FMemoryTagInfo&)> Callback) const override;
+
 	virtual uint32 GetTrackerCount() const override;
 	virtual void EnumerateTrackers(TFunctionRef<void(const FMemoryTrackerInfo&)> Callback) const override;
+
+	virtual uint32 GetTagSetCount() const override;
+	virtual void EnumerateTagSets(TFunctionRef<void(const FMemoryTagSetInfo&)> Callback) const override;
+
 	virtual uint64 GetTagSampleCount(FMemoryTrackerId Tracker, FMemoryTagId Tag) const override;
 	virtual void EnumerateTagSamples(
 		FMemoryTrackerId Tracker,
@@ -36,42 +45,71 @@ public:
 		TFunctionRef<void(double Time, double Duration, const FMemoryTagSample&)> Callback) const override;
 
 private:
-	enum {
-		DefaultPageSize = 65536,
-	};
-
 	struct FTagSampleData
 	{
 		// Sample values.
 		TPagedArray<FMemoryTagSample> Values;
 
-		// Cached pointer to the actual memory tag.
-		FMemoryTagInfo* TagPtr;
+		FMemoryTagInfo* TagInfo = nullptr;
 
-		FTagSampleData(ILinearAllocator& Allocator) : Values(Allocator, DefaultPageSize), TagPtr(nullptr) {}
-		FTagSampleData(const FTagSampleData& Other) : Values(Other.Values), TagPtr(Other.TagPtr) {}
+		FTagSampleData(ILinearAllocator& Allocator)
+			: Values(Allocator, 65536)
+		{}
+		FTagSampleData(const FTagSampleData& Other)
+			: Values(Other.Values)
+		{}
 	};
 
 	struct FTrackerData
 	{
-		// Timestamps for samples
-		TArray<double> SampleTimes;
+		// The memory tracker.
+		FMemoryTrackerInfo* Info = nullptr;
 
-		// Samples for each tag
-		TMap<FMemoryTagId, FTagSampleData> Samples;
+		// All tags and samples for this tracker.
+		TMap<FMemoryTagId, FTagSampleData*> Samples;
 
-		FTrackerData() {}
+		FTrackerData(FMemoryTrackerInfo* InInfo) : Info(InInfo) {}
 
 	private:
 		FTrackerData(const FTrackerData&) = delete;
 	};
 
+	struct FTagSetData
+	{
+		// The memory tag set.
+		FMemoryTagSetInfo* Info = nullptr;
+
+		// All tags for this tag set.
+		TMap<FMemoryTagId, FMemoryTagInfo*> Tags; // tag id --> TagInfo
+
+		FTagSetData(FMemoryTagSetInfo* InInfo) : Info(InInfo) {}
+
+	private:
+		FTagSetData(const FTagSetData&) = delete;
+	};
+
+private:
+	FTrackerData* GetTracker(FMemoryTrackerId TrackerId) const;
+	FTrackerData* GetOrAddTracker(FMemoryTrackerId TrackerId);
+	FTagSetData* GetTagSet(FMemoryTagSetId TagSetId) const;
+	FTagSetData* GetOrAddTagSet(FMemoryTagSetId TagSetId);
+
+private:
 	IAnalysisSession& Session;
-	TMap<FMemoryTagId, FMemoryTagInfo*> TagDescs;
-	TPagedArray<FMemoryTagInfo> TagDescsPool;
-	TMap<FMemoryTrackerId, FMemoryTrackerInfo> TrackerDescs;
-	TArray<FTrackerData> Trackers;
-	uint32 TagsSerial;
+
+	TArray<FTrackerData*> AvailableTrackers;
+	uint32 NumTrackers = 0;
+
+	TArray<FTagSetData*> AvailableTagSets;
+	uint32 NumTagSets = 0;
+
+	TArray<FMemoryTagInfo*> AvailableTags;
+	TMap<FMemoryTagId, FMemoryTagInfo*> TagMap; // tag id --> TagInfo
+
+	// Timestamps for samples
+	TPagedArray<double> SnapshotTimes;
+
+	uint32 TagsSerial = 0;
 };
 
 } // namespace TraceServices

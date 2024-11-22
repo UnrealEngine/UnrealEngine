@@ -8,13 +8,143 @@ namespace TraceServices
 
 FMemoryProvider::FMemoryProvider(IAnalysisSession& InSession)
 	: Session(InSession)
-	, TagDescsPool(Session.GetLinearAllocator(), 1024)
-	, TagsSerial(0)
+	, SnapshotTimes(Session.GetLinearAllocator(), 8 * 1024)
 {
-	TagDescs.Reserve(256);
+	AddTagSetSpec((FMemoryTagSetId)0, TEXT("Default"));
 }
 
-void FMemoryProvider::AddEventSpec(FMemoryTagId TagId, const TCHAR* Name, FMemoryTagId ParentTagId)
+FMemoryProvider::~FMemoryProvider()
+{
+	for (FTrackerData* Tracker : AvailableTrackers)
+	{
+		if (Tracker)
+		{
+			delete Tracker->Info;
+			delete Tracker;
+		}
+	}
+	AvailableTrackers.Reset();
+	NumTrackers = 0;
+
+	for (FTagSetData* TagSet : AvailableTagSets)
+	{
+		if (TagSet)
+		{
+			delete TagSet->Info;
+			delete TagSet;
+		}
+	}
+	AvailableTagSets.Reset();
+	NumTagSets = 0;
+
+	for (FMemoryTagInfo* TagInfo : AvailableTags)
+	{
+		delete TagInfo;
+	}
+	AvailableTags.Reset();
+	TagMap.Reset();
+}
+
+void FMemoryProvider::AddTrackerSpec(FMemoryTrackerId TrackerId, const FString& Name)
+{
+	if (TrackerId < 0 || TrackerId >= FMemoryTrackerInfo::MaxTrackers)
+	{
+		// invalid tracker id
+		return;
+	}
+
+	while (AvailableTrackers.Num() <= TrackerId)
+	{
+		AvailableTrackers.AddDefaulted();
+	}
+
+	FTrackerData* Tracker = AvailableTrackers[TrackerId];
+	if (Tracker)
+	{
+		// The tracker is already registered.
+		check(Tracker->Info);
+
+		// Update name.
+		Tracker->Info->Name = Name;
+		return;
+	}
+
+	FMemoryTrackerInfo* TrackerInfo = new FMemoryTrackerInfo({ TrackerId, Name });
+	AvailableTrackers[(int32)TrackerId] = new FTrackerData(TrackerInfo);
+	++NumTrackers;
+}
+
+FMemoryProvider::FTrackerData* FMemoryProvider::GetTracker(FMemoryTrackerId TrackerId) const
+{
+	if (TrackerId >= 0 && TrackerId < AvailableTrackers.Num())
+	{
+		return AvailableTrackers[TrackerId];
+	}
+	return nullptr;
+}
+
+FMemoryProvider::FTrackerData* FMemoryProvider::GetOrAddTracker(FMemoryTrackerId TrackerId)
+{
+	FTrackerData* Tracker = (TrackerId >= 0 && TrackerId < AvailableTrackers.Num()) ? AvailableTrackers[TrackerId] : nullptr;
+	if (Tracker)
+	{
+		return Tracker;
+	}
+	AddTagSetSpec(TrackerId, TEXT("<unknown>"));
+	return AvailableTrackers[TrackerId];
+}
+
+void FMemoryProvider::AddTagSetSpec(FMemoryTagSetId TagSetId, const FString& Name)
+{
+	if (TagSetId < 0 || TagSetId >= FMemoryTagSetInfo::MaxTagSets)
+	{
+		// invalid tag set id
+		return;
+	}
+
+	while (AvailableTagSets.Num() <= TagSetId)
+	{
+		AvailableTagSets.AddDefaulted();
+	}
+
+	FTagSetData* TagSet = AvailableTagSets[TagSetId];
+	if (TagSet)
+	{
+		// The tag set is already registered.
+		check(TagSet->Info);
+
+		// Update name.
+		TagSet->Info->Name = Name;
+
+		return;
+	}
+
+	FMemoryTagSetInfo* TagSetInfo = new FMemoryTagSetInfo({ TagSetId, Name });
+	AvailableTagSets[TagSetId] = new FTagSetData(TagSetInfo);
+	++NumTagSets;
+}
+
+FMemoryProvider::FTagSetData* FMemoryProvider::GetTagSet(FMemoryTagSetId TagSetId) const
+{
+	if (TagSetId >= 0 && TagSetId < AvailableTagSets.Num())
+	{
+		return AvailableTagSets[TagSetId];
+	}
+	return nullptr;
+}
+
+FMemoryProvider::FTagSetData* FMemoryProvider::GetOrAddTagSet(FMemoryTagSetId TagSetId)
+{
+	FTagSetData* TagSet = (TagSetId >= 0 && TagSetId < AvailableTagSets.Num()) ? AvailableTagSets[TagSetId] : nullptr;
+	if (TagSet)
+	{
+		return TagSet;
+	}
+	AddTagSetSpec(TagSetId, TEXT("<unknown>"));
+	return AvailableTagSets[TagSetId];
+}
+
+void FMemoryProvider::AddTagSpec(FMemoryTagId TagId, const FString& Name, FMemoryTagId ParentTagId, FMemoryTagSetId TagSetId)
 {
 	if (TagId == FMemoryTagInfo::InvalidTagId || TagId == -1)
 	{
@@ -27,75 +157,68 @@ void FMemoryProvider::AddEventSpec(FMemoryTagId TagId, const TCHAR* Name, FMemor
 		ParentTagId = FMemoryTagInfo::InvalidTagId;
 	}
 
-	if (TagDescs.Contains(TagId))
+	if (TagSetId < 0 || TagSetId >= FMemoryTagSetInfo::MaxTagSets)
 	{
-		// tag already registered
+		// invalid tag set id
+		return;
+	}
+	FTagSetData* TagSet = GetOrAddTagSet(TagSetId);
+	check(TagSet);
+
+	FMemoryTagInfo** FoundTagInfo = TagMap.Find(TagId);
+	if (FoundTagInfo)
+	{
+		// The tag is already registered.
+		(*FoundTagInfo)->ParentId = ParentTagId;
+		(*FoundTagInfo)->TagSetId = TagSetId;
+		(*FoundTagInfo)->Name = Name;
 		return;
 	}
 
-	// Do not remove or insert from TagDescsPool, cached references to this memory are stored and inserts / removes will
-	// result in dangerous memory moves
-	FMemoryTagInfo& NewMemoryInfo = TagDescsPool.EmplaceBack(FMemoryTagInfo{ TagId, FString(Name), ParentTagId, 0 });
+	uint64 Trackers = 0; // flags for trackers using this tag
+	FMemoryTagInfo* TagInfo = new FMemoryTagInfo({ TagId, ParentTagId, TagSetId, Trackers, Name });
+	TagMap.Add(TagId, TagInfo);
 
-	TagDescs.Add(TagId, &NewMemoryInfo);
+	AvailableTags.Add(TagInfo);
+	TagSet->Tags.Add(TagId, TagInfo);
+
 	++TagsSerial;
-}
-
-void FMemoryProvider::AddTrackerSpec(FMemoryTrackerId TrackerId, const TCHAR* Name)
-{
-	if (TrackerId < 0 || TrackerId > FMemoryTrackerInfo::MaxValidTrackerId)
-	{
-		// invalid tracker id
-		return;
-	}
-
-	if (TrackerDescs.Contains(TrackerId))
-	{
-		// tracker already registerd
-		return;
-	}
-
-	TrackerDescs.Add(TrackerId, FMemoryTrackerInfo{ TrackerId, FString(Name) });
 }
 
 void FMemoryProvider::AddTagSnapshot(FMemoryTrackerId TrackerId, double Time, const int64* Tags, const FMemoryTagSample* Values, uint32 TagCount)
 {
-	if (TrackerId < 0 || TrackerId >= TrackerDescs.Num())
+	if (TrackerId < 0 || TrackerId >= FMemoryTrackerInfo::MaxTrackers)
 	{
-		// tracker id is invalid or not yet registered
+		// invalid tracker id
 		return;
 	}
+	FTrackerData* Tracker = GetOrAddTracker(TrackerId);
+	check(Tracker);
 
-	if (TrackerId >= Trackers.Num())
-	{
-		Trackers.AddDefaulted(TrackerId - Trackers.Num() + 1);
-	}
-
-	FTrackerData& TrackerData = Trackers[TrackerId];
-	FMemoryTrackerInfo& Tracker = TrackerDescs[TrackerId];
-
-	TrackerData.SampleTimes.Push(Time);
-	const int32 SampleCount = TrackerData.SampleTimes.Num();
+	SnapshotTimes.EmplaceBack(Time);
+	const uint64 SampleCount = SnapshotTimes.Num();
 
 	for (uint32 TagIndex = 0; TagIndex < TagCount; ++TagIndex)
 	{
 		const FMemoryTagId TagId = FMemoryTagId(Tags[TagIndex]);
+		const FMemoryTagSample& Value = Values[TagIndex];
 
-		FTagSampleData* TagSamples = TrackerData.Samples.Find(TagId);
+		FTagSampleData* TagSamples = Tracker->Samples.FindRef(TagId);
 		if (!TagSamples)
 		{
-			TagSamples = &TrackerData.Samples.Add(TagId, FTagSampleData(Session.GetLinearAllocator()));
+			FTagSampleData* TagSampleData = new FTagSampleData(Session.GetLinearAllocator());
+			TagSamples = Tracker->Samples.Add(TagId, TagSampleData);
 		}
 
 		auto& TagValues = TagSamples->Values;
 
 		// Add "past values". If new value is added, we need to ensure we have
 		// the same number of elements in the value array as in the timestamp array.
-		int32 CurrentSampleCount = int32(TagValues.Num());
+		uint64 CurrentSampleCount = TagValues.Num();
 		if (CurrentSampleCount < SampleCount - 1)
 		{
 			const FMemoryTagSample LastValue = (CurrentSampleCount > 0) ? TagValues.Last() : FMemoryTagSample { 0 };
-			for (int32 ValueIndex = SampleCount - 1; ValueIndex > CurrentSampleCount; --ValueIndex)
+			for (uint64 ValueIndex = SampleCount - 1; ValueIndex > CurrentSampleCount; --ValueIndex)
 			{
 				TagValues.PushBack() = LastValue;
 			}
@@ -104,21 +227,21 @@ void FMemoryProvider::AddTagSnapshot(FMemoryTrackerId TrackerId, double Time, co
 		TagValues.PushBack() = Values[TagIndex];
 		check(int32(TagValues.Num()) == SampleCount);
 
-		if (!TagSamples->TagPtr)
+		if (!TagSamples->TagInfo)
 		{
 			// Cache pointer to FMemoryTagInfo to avoid further lookups for this tag.
-			if (FMemoryTagInfo** TagInfo = TagDescs.Find(TagId))
+			if (FMemoryTagInfo* TagInfo = const_cast<FMemoryTagInfo*>(GetTag(TagId)))
 			{
-				TagSamples->TagPtr = *TagInfo;
+				TagSamples->TagInfo = TagInfo;
 			}
 		}
 
-		if (TagSamples->TagPtr)
+		if (TagSamples->TagInfo)
 		{
 			const uint64 TrackerFlag = 1ULL << TrackerId;
-			if ((TagSamples->TagPtr->Trackers & TrackerFlag) == 0)
+			if ((TagSamples->TagInfo->Trackers & TrackerFlag) == 0)
 			{
-				TagSamples->TagPtr->Trackers |= TrackerFlag;
+				TagSamples->TagInfo->Trackers |= TrackerFlag;
 				++TagsSerial;
 			}
 		}
@@ -132,48 +255,78 @@ uint32 FMemoryProvider::GetTagSerial() const
 
 uint32 FMemoryProvider::GetTagCount() const
 {
-	return TagDescs.Num();
+	return AvailableTags.Num();
 }
 
 void FMemoryProvider::EnumerateTags(TFunctionRef<void(const FMemoryTagInfo&)> Callback) const
 {
-	for (auto& Tag : TagDescs)
+	for (const FMemoryTagInfo* Tag : AvailableTags)
 	{
-		Callback(*Tag.Value);
+		Callback(*Tag);
+	}
+}
+
+void FMemoryProvider::EnumerateTags(FMemoryTagSetId TagSetId, TFunctionRef<void(const FMemoryTagInfo&)> Callback) const
+{
+	FTagSetData* TagSet = GetTagSet(TagSetId);
+	if (!TagSet)
+	{
+		return;
+	}
+
+	for (const auto& KV : TagSet->Tags)
+	{
+		Callback(*KV.Value);
 	}
 }
 
 const FMemoryTagInfo* FMemoryProvider::GetTag(FMemoryTagId TagId) const
 {
-	if (FMemoryTagInfo* const * TagInfo = TagDescs.Find(TagId))
-	{
-		return *TagInfo;
-	}
-	return nullptr;
+	return TagMap.FindRef(TagId);
 }
 
 uint32 FMemoryProvider::GetTrackerCount() const
 {
-	return TrackerDescs.Num();
+	return NumTrackers;
 }
 
 void FMemoryProvider::EnumerateTrackers(TFunctionRef<void(const FMemoryTrackerInfo&)> Callback) const
 {
-	for (auto& Desc : TrackerDescs)
+	for (const FTrackerData* Tracker : AvailableTrackers)
 	{
-		Callback(Desc.Value);
+		if (Tracker)
+		{
+			Callback(*Tracker->Info);
+		}
+	}
+}
+
+uint32 FMemoryProvider::GetTagSetCount() const
+{
+	return NumTagSets;
+}
+
+void FMemoryProvider::EnumerateTagSets(TFunctionRef<void(const FMemoryTagSetInfo&)> Callback) const
+{
+	for (const FTagSetData* TagSet : AvailableTagSets)
+	{
+		if (TagSet)
+		{
+			Callback(*TagSet->Info);
+		}
 	}
 }
 
 uint64 FMemoryProvider::GetTagSampleCount(FMemoryTrackerId TrackerId, FMemoryTagId TagId) const
 {
-	if (TrackerId < 0 || TrackerId >= Trackers.Num())
+	FTrackerData* Tracker = GetTracker(TrackerId);
+	if (!Tracker)
 	{
 		// invalid tracker id
 		return 0;
 	}
 
-	const FTagSampleData* TagSamples = Trackers[TrackerId].Samples.Find(TagId);
+	const FTagSampleData* TagSamples = Tracker->Samples.FindRef(TagId);
 	if (!TagSamples)
 	{
 		// invalid tag id
@@ -185,49 +338,58 @@ uint64 FMemoryProvider::GetTagSampleCount(FMemoryTrackerId TrackerId, FMemoryTag
 
 void FMemoryProvider::EnumerateTagSamples(FMemoryTrackerId TrackerId, FMemoryTagId TagId, double StartTime, double EndTime, bool bIncludeRangeNeighbours, TFunctionRef<void(double Time, double Duration, const FMemoryTagSample&)> Callback) const
 {
-	if (TrackerId < 0 || TrackerId >= Trackers.Num())
+	FTrackerData* Tracker = GetTracker(TrackerId);
+	if (!Tracker)
 	{
 		// invalid tracker id
 		return;
 	}
 
-	const FTagSampleData* TagSamples = Trackers[TrackerId].Samples.Find(TagId);
+	const FTagSampleData* TagSamples = Tracker->Samples.FindRef(TagId);
 	if (!TagSamples)
 	{
 		// invalid tag id
 		return;
 	}
 
-	const TArray<double>& SampleTimes = Trackers[TrackerId].SampleTimes;
 	const TPagedArray<FMemoryTagSample>& SampleValues = TagSamples->Values;
 
-	int32 IndexStart = Algo::LowerBound(SampleTimes, StartTime);
-	int32 IndexEnd = Algo::UpperBound(SampleTimes, EndTime);
+	int32 IndexStart = (int32)PagedArrayAlgo::LowerBound(SnapshotTimes, StartTime);
+	int32 IndexEnd = (int32)PagedArrayAlgo::UpperBound(SnapshotTimes, EndTime);
 
 	if (bIncludeRangeNeighbours)
 	{
 		IndexStart = FMath::Max(IndexStart - 1, 0);
 		IndexEnd = FMath::Min(IndexEnd + 1, static_cast<int32>(SampleValues.Num()));
 	}
-
-	const bool bEnumerateLastSample = (IndexEnd == static_cast<uint32>(SampleValues.Num()));
-	if (bEnumerateLastSample)
+	else
 	{
-		// Skip last sample from regular enumeration.
-		--IndexEnd;
+		IndexStart = FMath::Max(IndexStart, 0);
+		IndexEnd = FMath::Min(IndexEnd, static_cast<int32>(SampleValues.Num()));
 	}
 
+	if (IndexStart >= IndexEnd)
+	{
+		return;
+	}
+
+	auto TimeIt = SnapshotTimes.GetIteratorFromItem(IndexStart);
+	auto ValueIt = SampleValues.GetIteratorFromItem(IndexStart);
+
+	double Time = *TimeIt;
 	for (int32 SampleIndex = IndexStart; SampleIndex < IndexEnd; ++SampleIndex)
 	{
-		const double Time = SampleTimes[SampleIndex];
-		const double Duration = SampleTimes[SampleIndex + 1] - Time;
-		Callback(Time, Duration, SampleValues[SampleIndex]);
-	}
-
-	if (bEnumerateLastSample)
-	{
-		// Last sample has 0 duration.
-		Callback(SampleTimes[IndexEnd], 0.0, SampleValues[IndexEnd]);
+		if (TimeIt.NextItem())
+		{
+			double NextTime = *TimeIt;
+			Callback(Time, NextTime - Time, SampleValues[SampleIndex]);
+			Time = NextTime;
+		}
+		else
+		{
+			// Last sample has 0 duration.
+			Callback(Time, 0.0, *ValueIt);
+		}
 	}
 }
 

@@ -13,37 +13,52 @@ namespace TraceServices
 {
 
 typedef int32 FMemoryTrackerId;
+typedef int32 FMemoryTagSetId;
 typedef int64 FMemoryTagId;
 
 struct FMemoryTrackerInfo
 {
-	static const FMemoryTrackerId InvalidTrackerId = -1;
-	static const FMemoryTrackerId MaxValidTrackerId = 63;
+	static constexpr FMemoryTrackerId InvalidTrackerId = -1;
+	static constexpr int32 MaxTrackers = 8;
 
-	// Unique identifier of the llm tracker. Can also be used as an index, limited to [0 .. 63] range.
+	// The unique identifier of the memory tracker. Can also be used as an index, limited to [0 .. MaxTrackers-1] range.
 	FMemoryTrackerId Id;
 
-	// Name of the llm tracker.
+	// The name of the memory tracker.
+	FString Name;
+};
+
+struct FMemoryTagSetInfo
+{
+	static constexpr FMemoryTagSetId InvalidTagSetId = -1;
+	static constexpr int32 MaxTagSets = 8;
+
+	// The unique identifier of the memory tag set. Can also be used as an index, limited to [0 .. MaxTagSets-1] range.
+	FMemoryTagSetId Id;
+
 	FString Name;
 };
 
 struct FMemoryTagInfo
 {
-	static const FMemoryTagId InvalidTagId = 0;
+	static constexpr FMemoryTagId InvalidTagId = 0;
 
-	// Unique identifier of the llm tag.
+	// The unique identifier of the memory tag.
 	FMemoryTagId Id;
 
-	// Name of the stat associated with the llm tag.
-	FString Name;
-
-	// Id of parent, 0 if no parent.
+	// The id of the parent tag, 0 if no parent.
 	FMemoryTagId ParentId;
 
-	// Bit flags for trackers using this llm tag.
+	// The set id of the memory tag.
+	FMemoryTagSetId TagSetId;
+
+	// Bit flags for trackers using this memory tag.
 	// The bit position represents the tracker id; this limits the valid tracker ids to range [0 .. 63].
 	// It can be updated during analysis (as new trackers / snapshots are analyzed).
 	uint64 Trackers;
+
+	// The name of the memory tag.
+	FString Name;
 };
 
 struct FMemoryTagSample
@@ -76,23 +91,29 @@ public:
 	virtual void EnumerateTags(TFunctionRef<void(const FMemoryTagInfo&)> Callback) const = 0;
 
 	/**
-	 * Returns the meta data for a tag id.
-	 * @param Id Tag id
+	 * Enumerate the registered tags for a specified tag set.
+	 * @param Callback Function that will be called for each registered tag.
+	 */
+	virtual void EnumerateTags(FMemoryTagSetId TagSetId, TFunctionRef<void(const FMemoryTagInfo&)> Callback) const = 0;
+
+	/**
+	 * Returns the meta data for a memory tag specified by id.
+	 * @param TagId The id of the memory tag.
 	 * @return Memory tag information.
 	 */
-	virtual const FMemoryTagInfo* GetTag(FMemoryTagId Id) const = 0;
+	virtual const FMemoryTagInfo* GetTag(FMemoryTagId TagId) const = 0;
 
 	/**
 	 * Gets the number of samples for a given tag from a given tracker.
 	 * @param Tracker Tracer index.
-	 * @param Tag The id of the LLM tag.
+	 * @param TagId The id of the memory tag.
 	 * @return Number of samples that has been recorded.
 	 */
-	virtual uint64 GetTagSampleCount(FMemoryTrackerId Tracker, FMemoryTagId Tag) const = 0;
+	virtual uint64 GetTagSampleCount(FMemoryTrackerId Tracker, FMemoryTagId TagId) const = 0;
 
 	/**
-	 * Return the number of registered tracker descriptions.
-	 * @return Number of tracker descriptions.
+	 * Return the number of registered trackers.
+	 * @return Number of trackers.
 	 */
 	virtual uint32 GetTrackerCount() const = 0;
 
@@ -102,15 +123,27 @@ public:
 	 */
 	virtual void EnumerateTrackers(TFunctionRef<void(const FMemoryTrackerInfo&)> Callback) const = 0;
 
+	/**
+	 * Return the number of registered tag sets.
+	 * @return Number of tag sets.
+	 */
+	virtual uint32 GetTagSetCount() const = 0;
+
+	/**
+	 * Enumerate the registered tag sets.
+	 * @param Callback Function that is called for each registered tag set.
+	 */
+	virtual void EnumerateTagSets(TFunctionRef<void(const FMemoryTagSetInfo&)> Callback) const = 0;
+
 	/** Enumerates samples (values) for a specified LLM tag.
-	 * @param Tracker Tracker index.
-	 * @param Tag The id/index of the LLM tag.
+	 * @param Tracker The tracker index.
+	 * @param TagId The id of the memory tag.
 	 * @param StartSample The inclusive start index in the sample array of specified memory tag.
 	 * @param EndSample The exclusive end index in the sample array of specified memory tag.
 	 * @param Callback A callback function called for each sample enumerated.
-	 * @param bIncludeRangeNeighbours Includes the sample immediately before and after the selected range.
+	 * @param bIncludeRangeNeighbors Includes the sample immediately before and after the selected range.
 	 */
-	virtual void EnumerateTagSamples(FMemoryTrackerId Tracker, FMemoryTagId Tag, double StartTime, double EndTime, bool bIncludeRangeNeighbours, TFunctionRef<void(double Time, double Duration, const FMemoryTagSample&)> Callback) const = 0;
+	virtual void EnumerateTagSamples(FMemoryTrackerId Tracker, FMemoryTagId TagId, double StartTime, double EndTime, bool bIncludeRangeNeighbors, TFunctionRef<void(double Time, double Duration, const FMemoryTagSample&)> Callback) const = 0;
 };
 
 TRACESERVICES_API FName GetMemoryProviderName();
