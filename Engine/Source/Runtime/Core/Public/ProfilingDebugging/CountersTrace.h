@@ -387,6 +387,9 @@ struct FCountersTrace
 #define TRACE_COUNTER_SET(CounterName, Value) \
 	PREPROCESSOR_JOIN(__GTraceCounter, CounterName).Set(Value);
 
+#define TRACE_COUNTER_GET(CounterName) \
+	PREPROCESSOR_JOIN(__GTraceCounter, CounterName).Get();
+
 #define TRACE_COUNTER_ADD(CounterName, Value) \
 	PREPROCESSOR_JOIN(__GTraceCounter, CounterName).Add(Value);
 

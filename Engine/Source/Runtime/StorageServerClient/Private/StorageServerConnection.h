@@ -13,6 +13,15 @@
 #include "HAL/PlatformTime.h"
 #include "StorageServerHttpClient.h"
 #include "IStorageServerPlatformFile.h"
+#include "Cache/CacheStrategy.h"
+
+#ifndef PLATFORM_SUPPORTS_STORAGE_SERVER_CACHE
+	#define PLATFORM_SUPPORTS_STORAGE_SERVER_CACHE (PLATFORM_WINDOWS || PLATFORM_ANDROID)
+#endif
+
+#ifndef HAS_STORAGE_SERVER_PLATFORM_CACHE_STRATEGY
+	#define HAS_STORAGE_SERVER_PLATFORM_CACHE_STRATEGY 0
+#endif
 
 #if !UE_BUILD_SHIPPING
 
@@ -31,6 +40,7 @@ public:
 
 	void PackageStoreRequest(TFunctionRef<void(FPackageStoreEntryResource&&)> Callback);
 	void FileManifestRequest(TFunctionRef<void(FIoChunkId Id, FStringView Path, int64 RawSize)> Callback);
+	void ChunkInfosRequest(TFunctionRef<void(FIoChunkId Id, FIoHash RawHash, int64 RawSize)> Callback);
 	int64 ChunkSizeRequest(const FIoChunkId& ChunkId);
 	TIoStatusOr<FIoBuffer> ReadChunkRequest(
 		const FIoChunkId& ChunkId,
@@ -57,6 +67,7 @@ public:
 
 private:
 	TUniquePtr<IStorageServerHttpClient> HttpClient;
+	TUniquePtr<StorageServer::ICacheStrategy> CacheStrategy;
 	FAnsiString BaseURI;
 	FString CurrentHostAddr;
 
@@ -71,6 +82,8 @@ private:
 	TUniquePtr<IStorageServerHttpClient> CreateHttpClient(const FString Address, const int32 Port);
 	TSharedPtr<FInternetAddr> StringToInternetAddr(const FString Address, const int32 Port);
 	bool HandshakeRequest();
+	void SetupCacheStrategy();
+	void RefreshCacheEntries();
 	void BuildReadChunkRequestUrl(FAnsiStringBuilderBase& Builder, const FIoChunkId& ChunkId, const uint64 Offset, const uint64 Size);
 	static TIoStatusOr<FIoBuffer> ReadChunkRequestProcessHttpResult(
 		IStorageServerHttpClient::FResult ResultTuple,

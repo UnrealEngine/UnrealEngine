@@ -22,12 +22,54 @@
 #include "BuiltInHttpClient/BuiltInHttpClientPlatformSocket.h"
 #include "HAL/PlatformMath.h"
 
+#include "Cache/CacheJournalSimple.h"
+#include "Cache/CacheStorageBlocking.h"
+#include "Cache/CacheStrategyLinear.h"
+
 #if !UE_BUILD_SHIPPING
+
+// Set to true to enable cache, temporarily disabled for now
+static constexpr bool bEnableZenCache = true; // PLATFORM_SUPPORTS_STORAGE_SERVER_CACHE;
+
+// TODO implement a way to control cache via cvars, right now it's not possible as cvars are initialized at later stage than cache
+extern "C" int32 GStorageServerLocalCacheSizeKB = bEnableZenCache ? 8 * 1024 * 1024 : 0; // 8 GB
+extern "C" float GStorageServerLocalCacheFlushInterval = 10.0;
+extern "C" int32 GStorageServerLocalCacheFlushEveryNEntries = 0; // set to >0 to flush journal every N new entries
+extern "C" int32 GStorageServerLocalCacheAbandonSizeKB = 512 * 1024; // abandon cache if >= 512 MB of it is invalid
+extern "C" int32 GStorageServerLocalCacheInvalidate = 0; // set to 1 to invalidate
 
 DEFINE_LOG_CATEGORY(LogStorageServerConnection);
 
 TRACE_DECLARE_INT_COUNTER(ZenHttpClientSerializedBytes, TEXT("ZenClient/SerializedBytes (compressed)"));
 TRACE_DECLARE_INT_COUNTER(ZenHttpClientThroughputBytes, TEXT("ZenClient/ThroughputBytes (decompressed)"));
+
+TRACE_DECLARE_FLOAT_COUNTER (ZenCacheRatio,     TEXT("ZenClient/Cache/HitRatio"));
+TRACE_DECLARE_INT_COUNTER   (ZenCacheHit,       TEXT("ZenClient/Cache/Hit"));
+TRACE_DECLARE_INT_COUNTER   (ZenCacheMiss,      TEXT("ZenClient/Cache/Miss"));
+TRACE_DECLARE_MEMORY_COUNTER(ZenCacheHitBytes,  TEXT("ZenClient/Cache/HitBytes"));
+TRACE_DECLARE_MEMORY_COUNTER(ZenCacheMissBytes, TEXT("ZenClient/Cache/MissBytes"));
+
+static void SetZenCacheRatio()
+{
+	const int64 HitCount = TRACE_COUNTER_GET(ZenCacheHit);
+	const int64 MissCount = TRACE_COUNTER_GET(ZenCacheMiss);
+	const float Ratio = (HitCount + MissCount > 0) ? ((float)HitCount / (HitCount + MissCount)) : 0.0f;
+	TRACE_COUNTER_SET(ZenCacheRatio, Ratio * 100.0f);
+}
+
+static void ZenCacheHit(const uint64 Bytes)
+{
+	TRACE_COUNTER_ADD(ZenCacheHit, 1);
+	TRACE_COUNTER_ADD(ZenCacheHitBytes, Bytes);
+	SetZenCacheRatio();
+}
+
+static void ZenCacheMiss(const uint64 Bytes)
+{
+	TRACE_COUNTER_ADD(ZenCacheMiss, 1);
+	TRACE_COUNTER_ADD(ZenCacheMissBytes, Bytes);
+	SetZenCacheRatio();
+}
 
 static FCbObject ProcessResponse(FIoBuffer IoBuffer, EStorageServerContentType ContentType)
 {
@@ -63,6 +105,7 @@ bool FStorageServerConnection::Initialize(TArrayView<const FString> HostAddresse
 		if (HandshakeRequest())
 		{
 			UE_LOG(LogStorageServerConnection, Display, TEXT("Zen store connection established to %s:%i."), *CurrentHostAddr, Port);
+			SetupCacheStrategy();
 			return true;
 		}
 	}
@@ -132,9 +175,49 @@ void FStorageServerConnection::FileManifestRequest(TFunctionRef<void(FIoChunkId 
 	}
 }
 
+void FStorageServerConnection::ChunkInfosRequest(TFunctionRef<void(FIoChunkId Id, FIoHash RawHash, int64 RawSize)> Callback)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FStorageServerConnection::ChunkInfosRequest);
+
+	TAnsiStringBuilder<256> ResourceBuilder;
+	ResourceBuilder.Append(BaseURI).Append("/chunkinfos?fieldnames=id,rawhash,rawsize");
+
+	IStorageServerHttpClient::FResult ResultTuple = HttpClient->RequestSync(*ResourceBuilder, EStorageServerContentType::CbObject);
+	TIoStatusOr<FIoBuffer> Result = ResultTuple.Get<0>();
+	if (Result.IsOk())
+	{
+		FMemoryReaderView Reader(Result.ValueOrDie().GetView());
+		FCbObject ResponseObj = LoadCompactBinary(Reader).AsObject();
+		for (FCbField& FileArrayEntry : ResponseObj["chunkinfos"].AsArray())
+		{
+			FCbObject Entry = FileArrayEntry.AsObject();
+			FCbObjectId Id = Entry["id"].AsObjectId();
+			FIoHash RawHash = Entry["rawhash"].AsHash();
+			int64 ResponseRawSize = Entry["rawsize"].AsInt64(-1);
+
+			FIoChunkId ChunkId;
+			ChunkId.Set(Id.GetView());
+
+			Callback(ChunkId, RawHash, ResponseRawSize);
+		}
+	}
+	else
+	{
+		UE_LOG(LogStorageServerConnection, Fatal, TEXT("Failed to read file manifest from storage server. '%s'"), *Result.Status().ToString());
+	}
+}
+
 int64 FStorageServerConnection::ChunkSizeRequest(const FIoChunkId& ChunkId)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FStorageServerConnection::ChunkSizeRequest);
+
+	int64 ChunkSize = 0;
+	if (CacheStrategy.IsValid() && CacheStrategy->TryGetChunkSize(ChunkId, ChunkSize))
+	{
+		return ChunkSize;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FStorageServerConnection::ChunkSizeRequest::Http);
 
 	TAnsiStringBuilder<256> ResourceBuilder;
 	ResourceBuilder.Append(BaseURI);
@@ -150,7 +233,13 @@ int64 FStorageServerConnection::ChunkSizeRequest(const FIoChunkId& ChunkId)
 
 		FMemoryReaderView Reader(Result.ValueOrDie().GetView());
 		FCbObject ResponseObj = LoadCompactBinary(Reader).AsObject();
-		const int64 ChunkSize = ResponseObj["size"].AsInt64(0);
+		ChunkSize = ResponseObj["size"].AsInt64(0);
+
+		if (CacheStrategy.IsValid())
+		{
+			CacheStrategy->CacheChunkSize(ChunkId, ChunkSize);
+		}
+
 		return ChunkSize;
 	}
 	else if (Result.Status().GetErrorCode() != EIoErrorCode::NotFound)
@@ -173,14 +262,38 @@ TIoStatusOr<FIoBuffer> FStorageServerConnection::ReadChunkRequest(
 
 	const double StartTime = FPlatformTime::Seconds();
 
-	TAnsiStringBuilder<256> ResourceBuilder;
-	BuildReadChunkRequestUrl(ResourceBuilder, ChunkId, Offset, Size);
+	IStorageServerHttpClient::FResult ResultTuple;
 
-	IStorageServerHttpClient::FResult HttpResultTuple = HttpClient->RequestSync(*ResourceBuilder);
-	TIoStatusOr<FIoBuffer> ResultBuffer = ReadChunkRequestProcessHttpResult(HttpResultTuple, Offset, Size, OptDestination, bHardwareTargetBuffer);
+	bool bWasCached = false;
+	FIoBuffer CacheChunkBuffer;
+	EStorageServerContentType CacheContentType;
+	// TODO is there a way to pass destination directly?
+	if (CacheStrategy.IsValid() && CacheStrategy->ReadChunk(ChunkId, Offset, Size, TOptional<FIoBuffer>(), CacheChunkBuffer, CacheContentType))
+	{
+		bWasCached = true;
+		ZenCacheHit(CacheChunkBuffer.GetSize());
+		ResultTuple = IStorageServerHttpClient::FResult(CacheChunkBuffer, CacheContentType);
+	}
+	else
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FStorageServerConnection::ReadChunkRequest::Http);
+
+		TAnsiStringBuilder<256> ResourceBuilder;
+		BuildReadChunkRequestUrl(ResourceBuilder, ChunkId, Offset, Size);
+
+		ResultTuple = HttpClient->RequestSync(*ResourceBuilder);
+	}
+
+	TIoStatusOr<FIoBuffer> ResultBuffer = ReadChunkRequestProcessHttpResult(ResultTuple, Offset, Size, OptDestination, bHardwareTargetBuffer);
 
 	if (ResultBuffer.IsOk())
 	{
+		if (!bWasCached && CacheStrategy.IsValid())
+		{
+			ZenCacheMiss(ResultTuple.Key.ValueOrDie().GetSize());
+			CacheStrategy->CacheChunk(ChunkId, Offset, Size, ResultTuple.Key.ValueOrDie(), ResultTuple.Value);
+		}
+
 		const double Duration = FPlatformTime::Seconds() - StartTime;
 		AddTimingInstance(Duration, ResultBuffer.ValueOrDie().GetSize());
 	}
@@ -203,6 +316,8 @@ void FStorageServerConnection::ReadChunkRequestAsync(
 
 	TAnsiStringBuilder<256> ResourceBuilder;
 	BuildReadChunkRequestUrl(ResourceBuilder, ChunkId, Offset, Size);
+
+	// TODO use CacheStrategy
 
 	HttpClient->RequestAsync([this, Offset, Size, OptDestination, bHardwareTargetBuffer, OnResponse, StartTime](IStorageServerHttpClient::FResult HttpResultTuple)
 	{
@@ -463,6 +578,53 @@ bool FStorageServerConnection::HandshakeRequest()
 	}
 
 	return false;
+}
+
+#if !HAS_STORAGE_SERVER_PLATFORM_CACHE_STRATEGY
+void FStorageServerConnection::SetupCacheStrategy()
+{
+	if (GStorageServerLocalCacheSizeKB <= 0)
+	{
+		CacheStrategy.Reset();
+		return;
+	}
+
+	FString DevStoragePath;
+#if defined(STORAGE_SERVER_PLATFORM_CACHE_ROOT_DIR)
+	DevStoragePath = STORAGE_SERVER_PLATFORM_CACHE_ROOT_DIR;
+#elif PLATFORM_ANDROID
+	DevStoragePath = FPlatformMisc::GamePersistentDownloadDir();
+#endif
+
+	const uint64 Size = ((uint64)GStorageServerLocalCacheSizeKB) * 1024;
+	const float FlushInterval = GStorageServerLocalCacheFlushInterval;
+	const uint64 FlushEveryNEntries = GStorageServerLocalCacheFlushEveryNEntries;
+	const uint64 AbandonSize = ((uint64)GStorageServerLocalCacheAbandonSizeKB) * 1024;
+	const bool bShouldInvalidate = GStorageServerLocalCacheInvalidate != 0;
+
+	TUniquePtr<StorageServer::ICacheJournal> Journal = MakeUnique<StorageServer::FCacheJournalSimple>(*(DevStoragePath / TEXT("ZenCache.db")), FlushEveryNEntries);
+	TUniquePtr<StorageServer::ICacheStorage> Storage = MakeUnique<StorageServer::FCacheStorageBlocking>(*(DevStoragePath / TEXT("ZenCache.storage")), Size);
+	CacheStrategy = MakeUnique<StorageServer::FCacheStrategyLinear>(MoveTemp(Journal), MoveTemp(Storage), AbandonSize, FlushInterval, bShouldInvalidate);
+
+	RefreshCacheEntries();
+}
+#endif // !HAS_STORAGE_SERVER_PLATFORM_CACHE_STRATEGY
+
+void FStorageServerConnection::RefreshCacheEntries()
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(StorageServerRefreshCacheEntries);
+
+	if (!CacheStrategy.IsValid())
+	{
+		return;
+	}
+
+	// TODO replace with a new zen server endpoint when it will become available
+	// TODO make it async
+	ChunkInfosRequest([&](FIoChunkId Id, FIoHash RawHash, int64 RawSize)
+	{
+		CacheStrategy->SetChunkInfo(Id, RawHash, RawSize); // using RawHash as a subtitute for ModHash.
+	});
 }
 
 void FStorageServerConnection::BuildReadChunkRequestUrl(FAnsiStringBuilderBase& Builder, const FIoChunkId& ChunkId, const uint64 Offset, const uint64 Size)
