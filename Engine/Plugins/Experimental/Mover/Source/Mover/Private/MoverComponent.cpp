@@ -1811,19 +1811,19 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 
 		if (const UBaseMovementMode* CurrentMovementMode = ModeFSM->GetCurrentMode())
 		{
-			const bool bOrigHasGravityOverride = bHasGravityOverride;
-			const FVector OrigGravityAccelOverride = GravityAccelOverride;
-
-			if (PredictionParams.bDisableGravity)
-			{
-				SetGravityOverride(true, FVector::ZeroVector);
-			}
-
-			TArray<FTrajectorySampleInfo> OutSamples;
-			OutSamples.AddDefaulted(PredictionParams.NumPredictionSamples);
-
 			if (FMoverDefaultSyncState* StepSyncState = StepState.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
 			{
+				const bool bOrigHasGravityOverride = bHasGravityOverride;
+				const FVector OrigGravityAccelOverride = GravityAccelOverride;
+
+				if (PredictionParams.bDisableGravity)
+				{
+					SetGravityOverride(true, FVector::ZeroVector);
+				}
+
+				TArray<FTrajectorySampleInfo> OutSamples;
+				OutSamples.SetNumUninitialized(PredictionParams.NumPredictionSamples);
+
 				FVector PriorLocation = StepSyncState->GetLocation_WorldSpace();
 				FRotator PriorOrientation = StepSyncState->GetOrientation_WorldSpace();
 				FVector PriorVelocity = StepSyncState->GetVelocity_WorldSpace();
@@ -1839,7 +1839,7 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 					// Capture sample from current step state
 					FTrajectorySampleInfo& Sample = OutSamples[i];
 
-					Sample.Transform.SetLocation(StepSyncState->GetLocation_WorldSpace());
+					Sample.Transform.SetTranslationAndScale3D(StepSyncState->GetLocation_WorldSpace(), FVector::OneVector);
 					Sample.Transform.SetRotation(StepSyncState->GetOrientation_WorldSpace().Quaternion());
 					Sample.LinearVelocity = StepSyncState->GetVelocity_WorldSpace();
 					Sample.InstantaneousAcceleration = (StepSyncState->GetVelocity_WorldSpace() - PriorVelocity) / PredictionParams.SecondsPerSample;
@@ -1881,14 +1881,14 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 						}
 					}
 				}
-			}
+				
+				if (PredictionParams.bDisableGravity)
+				{
+					SetGravityOverride(bOrigHasGravityOverride, OrigGravityAccelOverride);
+				}
 
-			if (PredictionParams.bDisableGravity)
-			{
-				SetGravityOverride(bOrigHasGravityOverride, OrigGravityAccelOverride);
+				return OutSamples;
 			}
-
-			return OutSamples;
 		}
 	}
 

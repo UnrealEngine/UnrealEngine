@@ -439,18 +439,19 @@ void UPoseSearchTrajectoryLibrary::PoseSearchGeneratePredictorTrajectory(
 	FVector CurrentVelocity = FVector::ZeroVector;
 	FQuat CurrentFacing = FQuat::Identity;
 
-	if (InPredictor)
+	IPoseSearchTrajectoryPredictorInterface* PredictorObject = Cast<IPoseSearchTrajectoryPredictorInterface>(InPredictor);
+
+	if (PredictorObject)
 	{
-		IPoseSearchTrajectoryPredictorInterface::Execute_GetCurrentState(InPredictor, CurrentPosition, CurrentFacing, CurrentVelocity);
+		PredictorObject->GetCurrentState(CurrentPosition, CurrentFacing, CurrentVelocity);
 	}
 
 	InitTrajectorySamples(InOutTrajectory, InTrajectoryData, CurrentPosition, CurrentFacing, TrajectoryDataSampling, InDeltaTime);
 	UpdateHistory_TransformHistory(InOutTrajectory, InTrajectoryData, CurrentPosition, CurrentVelocity, TrajectoryDataSampling, InDeltaTime);
 
-	if (InPredictor)
+	if (PredictorObject)
 	{
-		IPoseSearchTrajectoryPredictorInterface::Execute_Predict(InPredictor, InOutTrajectory,
-			InTrajectoryPredictionCount + 1, InPredictionSamplingInterval, InTrajectoryHistoryCount);
+		PredictorObject->Predict(InOutTrajectory, InTrajectoryPredictionCount + 1, InPredictionSamplingInterval, InTrajectoryHistoryCount);
 	}
 
 	//InOutDesiredControllerYawLastUpdate = TrajectoryDataState.DesiredControllerYawLastUpdate;

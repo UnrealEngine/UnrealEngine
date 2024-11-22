@@ -5,7 +5,7 @@
  #include "MoverComponent.h"
  #include "MoveLibrary/MovementUtils.h"
  
-void UMoverTrajectoryPredictor::Predict_Implementation(FPoseSearchQueryTrajectory& InOutTrajectory,
+void UMoverTrajectoryPredictor::Predict(FPoseSearchQueryTrajectory& InOutTrajectory,
 	int32 NumPredictionSamples, float SecondsPerPredictionSample, int NumHistorySamples)
 {
 	if (!MoverComponent)
@@ -49,7 +49,7 @@ void UMoverTrajectoryPredictor::Predict(UMoverComponent& MoverComponent, FPoseSe
 	}
 }
 
-void UMoverTrajectoryPredictor::GetGravity_Implementation(FVector& OutGravityAccel)
+void UMoverTrajectoryPredictor::GetGravity(FVector& OutGravityAccel)
 {
 	if (!MoverComponent)
 	{
@@ -62,7 +62,7 @@ void UMoverTrajectoryPredictor::GetGravity_Implementation(FVector& OutGravityAcc
 }
 
 
-void UMoverTrajectoryPredictor::GetCurrentState_Implementation(FVector& OutPosition, FQuat& OutFacing, FVector& OutVelocity)
+void UMoverTrajectoryPredictor::GetCurrentState(FVector& OutPosition, FQuat& OutFacing, FVector& OutVelocity)
 {
 	if (!MoverComponent)
 	{
@@ -111,7 +111,7 @@ void UMoverTrajectoryPredictor::GetCurrentState(UMoverComponent& MoverComponent,
 }
 
 
-void UMoverTrajectoryPredictor::GetVelocity_Implementation(FVector& OutVelocity)
+void UMoverTrajectoryPredictor::GetVelocity(FVector& OutVelocity)
 {
 	if (!MoverComponent)
 	{
