@@ -4270,3 +4270,15 @@ public class AndroidPlatformASTC : AndroidPlatform
         return new TargetPlatformDescriptor(TargetPlatformType, "ASTC");
     }
 }
+
+public class AndroidPlatformXR : AndroidPlatform
+{
+	public override string GetCookPlatform(bool bDedicatedServer, bool bIsClientOnly)
+	{
+		return bIsClientOnly ? "Android_XRClient" : "Android_XR";
+	}
+	public override TargetPlatformDescriptor GetTargetPlatformDescriptor()
+	{
+		return new TargetPlatformDescriptor(TargetPlatformType, "XR");
+	}
+}

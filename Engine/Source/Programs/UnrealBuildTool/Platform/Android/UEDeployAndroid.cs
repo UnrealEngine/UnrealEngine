@@ -475,7 +475,7 @@ namespace UnrealBuildTool
 			return OculusMobileDevices;
 		}
 
-		public bool IsPackagingForMetaQuest(ConfigHierarchy? Ini = null)
+		public bool IsPackagingForMetaQuest(string CookFlavor, ConfigHierarchy? Ini = null)
 		{
 			// make a new one if one wasn't passed in
 			Ini ??= GetConfigCacheIni(ConfigHierarchyType.Engine);
@@ -485,7 +485,7 @@ namespace UnrealBuildTool
 
 			bool result = Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bPackageForMetaQuest", out bool bPackageForMetaQuest);
 
-			return (result && bPackageForMetaQuest) || bTargetOculusDevices;
+			return (result && bPackageForMetaQuest) || bTargetOculusDevices || CookFlavor == "_XR";
 		}
 
 		public bool DisableVerifyOBBOnStartUp(ConfigHierarchy? Ini = null)
@@ -2416,12 +2416,12 @@ namespace UnrealBuildTool
 			}
 		}
 
-		private void PickSplashScreenOrientation(string UnrealBuildPath, bool bNeedPortrait, bool bNeedLandscape)
+		private void PickSplashScreenOrientation(string CookFlavor, string UnrealBuildPath, bool bNeedPortrait, bool bNeedLandscape)
 		{
 			ConfigHierarchy Ini = GetConfigCacheIni(ConfigHierarchyType.Engine);
 			bool bShowLaunchImage = false;
 			Ini.GetBool("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "bShowLaunchImage", out bShowLaunchImage);
-			bool bPackageForMetaQuest = IsPackagingForMetaQuest(Ini);
+			bool bPackageForMetaQuest = IsPackagingForMetaQuest(CookFlavor, Ini);
 
 			//override the parameters if we are not showing a launch image or are packaging for Meta Quest
 			if (bPackageForMetaQuest || !bShowLaunchImage)
@@ -2696,7 +2696,7 @@ namespace UnrealBuildTool
 			Ini.GetString("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "ExtraApplicationSettings", out ExtraApplicationSettings);
 			List<string>? ExtraPermissions;
 			Ini.GetArray("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings", "ExtraPermissions", out ExtraPermissions);
-			bool bPackageForMetaQuest = IsPackagingForMetaQuest(Ini);
+			bool bPackageForMetaQuest = IsPackagingForMetaQuest(CookFlavor, Ini);
 			bool bEnableIAP = false;
 			Ini.GetBool("OnlineSubsystemGooglePlay.Store", "bSupportsInAppPurchasing", out bEnableIAP);
 			bool bShowLaunchImage = false;
@@ -2806,6 +2806,7 @@ namespace UnrealBuildTool
 						bDXTEnabled = true;
 						break;
 					case "_ASTC":
+					case "_XR":
 						bASTCEnabled = true;
 						break;
 					default:
@@ -4582,6 +4583,7 @@ namespace UnrealBuildTool
 			// Initialize UPL contexts for each architecture enabled
 			UPL.Init(NDKArches, bForDistribution, EngineDirectory, IntermediateAndroidPath, ProjectDirectory, Configuration.ToString(), bSkipGradleBuild, bPerArchBuildDir: true, ArchRemapping: ArchRemapping);
 			UPL.SetGlobalContextVariable("AndroidPackageName", PackageName);
+			UPL.SetGlobalContextVariable("CookFlavor", CookFlavor);
 
 			IEnumerable<Tuple<UnrealArch, string>>? BuildList = null;
 
@@ -4997,7 +4999,7 @@ namespace UnrealBuildTool
 				DetermineScreenOrientationRequirements(NDKArches[0], out bNeedPortrait, out bNeedLandscape);
 
 				//Now keep the splash screen images matching orientation requested
-				PickSplashScreenOrientation(UnrealBuildPath, bNeedPortrait, bNeedLandscape);
+				PickSplashScreenOrientation(CookFlavor, UnrealBuildPath, bNeedPortrait, bNeedLandscape);
 
 				//Similarly, keep only the downloader screen image matching the orientation requested
 				PickDownloaderScreenOrientation(UnrealBuildPath, bNeedPortrait, bNeedLandscape);
