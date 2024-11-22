@@ -21,6 +21,7 @@
 #include "InterchangeAnimationTrackSetNode.h"
 #include "InterchangeAnimationDefinitions.h"
 #include "InterchangeFbxSettings.h"
+#include "InterchangeHelper.h"
 
 #define LOCTEXT_NAMESPACE "InterchangeFbxScene"
 
@@ -840,15 +841,19 @@ namespace UE
 				if (UInterchangeSceneNode* UnrealNode = const_cast<UInterchangeSceneNode*>(Cast< UInterchangeSceneNode >(NodeContainer.GetNode(NodeUniqueID))))
 				{
 					bool HasSkeletonAttribute = false;
-					auto ApplySkeletonAttribute = [&SDKScene, &HasSkeletonAttribute, &SkeletonRootNodeUids, &NodeUniqueID, &SkeletalAnimationTrackNode, &UnrealNode, &AnimationIndex, &NodeContainer]()
+					auto ApplySkeletonAttribute = [&SDKScene, &HasSkeletonAttribute, &SkeletonRootNodeUids, &NodeUniqueID, &SkeletalAnimationTrackNode, &UnrealNode, &AnimationIndex, &NodeContainer, &Node]()
 					{
 						HasSkeletonAttribute = true;
 						if (SkeletonRootNodeUids.Contains(NodeUniqueID))
 						{
+							FbxAnimStack* CurrentAnimationStack = (FbxAnimStack*)SDKScene->GetSrcObject<FbxAnimStack>(AnimationIndex);
+							FString DisplayString = FFbxConvert::MakeString(CurrentAnimationStack->GetName());
+							constexpr bool bIsJointFalse = false;
+							UE::Interchange::SanitizeName(DisplayString, bIsJointFalse);
 							SkeletalAnimationTrackNode = NewObject< UInterchangeSkeletalAnimationTrackNode >(&NodeContainer);
 							FString TrackNodeUid = "\\SkeletalAnimation\\" + UnrealNode->GetUniqueID() + "_" + FString::FromInt(AnimationIndex);
-							FString DisplayString = "Anim_" + FString::FromInt(AnimationIndex) + "_" + UnrealNode->GetDisplayLabel();
 							SkeletalAnimationTrackNode->InitializeNode(TrackNodeUid, DisplayString, EInterchangeNodeContainerType::TranslatedAsset);
+							SkeletalAnimationTrackNode->AddBooleanAttribute(TEXT("RenameLikeLegacyFbx"), true);
 
 							double FrameRate = FbxTime::GetFrameRate(SDKScene->GetGlobalSettings().GetTimeMode());
 							SkeletalAnimationTrackNode->SetCustomAnimationSampleRate(FrameRate);
@@ -856,11 +861,11 @@ namespace UE
 							SkeletalAnimationTrackNode->SetCustomSkeletonNodeUid(UnrealNode->GetUniqueID());
 
 							//Calculate AnimationTime:
-							FbxAnimStack* CurrentAnimationStack = (FbxAnimStack*)SDKScene->GetSrcObject<FbxAnimStack>(AnimationIndex);
-							FbxTimeSpan TimeSpan = CurrentAnimationStack->GetLocalTimeSpan();
+							FbxTimeSpan AnimatedInterval(FBXSDK_TIME_INFINITE, FBXSDK_TIME_MINUS_INFINITE);
+							Node->GetAnimationInterval(AnimatedInterval, CurrentAnimationStack);
 
-							SkeletalAnimationTrackNode->SetCustomAnimationStartTime(TimeSpan.GetStart().GetSecondDouble());
-							SkeletalAnimationTrackNode->SetCustomAnimationStopTime(TimeSpan.GetStop().GetSecondDouble());
+							SkeletalAnimationTrackNode->SetCustomAnimationStartTime(AnimatedInterval.GetStart().GetSecondDouble());
+							SkeletalAnimationTrackNode->SetCustomAnimationStopTime(AnimatedInterval.GetStop().GetSecondDouble());
 
 							return true;
 						}

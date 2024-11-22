@@ -6,10 +6,12 @@
 #include "CoreMinimal.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "InterchangeGenericAssetsPipeline.h"
 #include "InterchangeGenericMeshPipeline.h"
 #include "InterchangeLevelSequenceFactoryNode.h"
 #include "InterchangeAnimationTrackSetNode.h"
 #include "InterchangeAnimSequenceFactoryNode.h"
+#include "InterchangeHelper.h"
 #include "InterchangeMeshNode.h"
 #include "InterchangePipelineLog.h"
 #include "InterchangeSceneNode.h"
@@ -68,6 +70,71 @@ namespace UE::Interchange::Private
 		}
 
 		return bContainOnlyJointAnimation;
+	}
+
+	//Legacy fbx has a very particular way for naming animation sequences.
+	void RenameAnimSequenceLikeLegacyFbx(FString& DisplayString, UInterchangeSkeletalAnimationTrackNode& TrackNode, const TArray<const UInterchangeSourceData*>& SourceDatas, UInterchangePipelineBase* OuterMostPipeline, UInterchangeBaseNodeContainer* NodeContainer)
+	{
+		if(!SourceDatas.IsValidIndex(0))
+		{
+			return;
+		}
+		bool bRenameAnimSequenceLegacyFbxWay = false;
+		TrackNode.GetBooleanAttribute(TEXT("RenameLikeLegacyFbx"), bRenameAnimSequenceLegacyFbxWay);
+		if (!bRenameAnimSequenceLegacyFbxWay)
+		{
+			return;
+		}
+
+		FString SkeletonNodeUid;
+		TrackNode.GetCustomSkeletonNodeUid(SkeletonNodeUid);
+		FString BaseFilename = FPaths::GetBaseFilename(SourceDatas[0]->GetFilename());
+		FString MeshName;
+		if (UInterchangeGenericAssetsPipeline* GenericAssetPipeline = Cast<UInterchangeGenericAssetsPipeline>(OuterMostPipeline))
+		{
+			if (!GenericAssetPipeline->bUseSourceNameForAsset)
+			{
+				NodeContainer->BreakableIterateNodesOfType<UInterchangeMeshNode>([&SkeletonNodeUid, &MeshName, &NodeContainer](const FString& NodeUid, UInterchangeMeshNode* MeshNode)
+					{
+						if (MeshNode)
+						{
+							TArray<FString> SkeletonDependencies;
+							MeshNode->GetSkeletonDependencies(SkeletonDependencies);
+							if(SkeletonDependencies.IsValidIndex(0))
+							{
+								if(SkeletonDependencies.Contains(SkeletonNodeUid) || NodeContainer->GetIsAncestor(SkeletonDependencies[0], SkeletonNodeUid))
+								{
+									int32 MeshReferenceCount = MeshNode->GetSceneInstanceUidsCount();
+									if (MeshReferenceCount == 1)
+									{
+										FString SceneNodeUid;
+										MeshNode->GetSceneInstanceUid(0, SceneNodeUid);
+										if (const UInterchangeSceneNode* SceneNode = Cast<UInterchangeSceneNode>(NodeContainer->GetNode(SceneNodeUid)))
+										{
+											MeshName = TEXT("_") + SceneNode->GetDisplayLabel();
+											return true;
+										}
+									}
+									MeshName = TEXT("_") + MeshNode->GetDisplayLabel();
+									return true;
+								}
+							}
+						}
+						return false;
+					});
+			}
+		}
+
+		DisplayString = BaseFilename + MeshName + TEXT("_Anim");
+
+		int32 AnimationCount = 0;
+		NodeContainer->BreakableIterateNodesOfType<UInterchangeSkeletalAnimationTrackNode>([&AnimationCount](const FString&, UInterchangeSkeletalAnimationTrackNode*) { return (AnimationCount++ > 0); });
+		if (AnimationCount > 1)
+		{
+			DisplayString += TEXT("_") + TrackNode.GetDisplayLabel();
+		}
+		constexpr bool bIsJointFalse = false;
+		UE::Interchange::SanitizeName(DisplayString, bIsJointFalse);
 	}
 }
 
@@ -594,17 +661,13 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 		{
 			bTimeRangeIsValid = (SourceNode && SourceNode->GetCustomSourceTimelineStart(StartTime) && SourceNode->GetCustomSourceTimelineEnd(StopTime));
 		}
-		else if (AnimationRange == EInterchangeAnimationRange::Animated)
-		{
-			bTimeRangeIsValid = (SourceNode &&SourceNode->GetCustomAnimatedTimeStart(StartTime) && SourceNode->GetCustomAnimatedTimeEnd(StopTime));
-		}
 		else if (AnimationRange == EInterchangeAnimationRange::SetRange)
 		{
 			StartTime = static_cast<double>(FrameImportRange.Min) / SampleRate;
 			StopTime = static_cast<double>(FrameImportRange.Max) / SampleRate;
 			bTimeRangeIsValid = true;
 		}
-		//If we cannot get the animation range use the node track data
+		//No custom time specified, use the track default
 		if(!bTimeRangeIsValid)
 		{
 			StartTime = 0.;
@@ -676,7 +739,11 @@ void UInterchangeGenericAnimationPipeline::CreateAnimSequenceFactoryNode(UInterc
 	const FString AnimSequenceUid = TEXT("\\AnimSequence") + TrackNode.GetUniqueID();
 
 	UInterchangeAnimSequenceFactoryNode* AnimSequenceFactoryNode = NewObject<UInterchangeAnimSequenceFactoryNode>(BaseNodeContainer, NAME_None);
-	AnimSequenceFactoryNode->InitializeAnimSequenceNode(AnimSequenceUid, TrackNode.GetDisplayLabel());
+
+	FString DisplayString = TrackNode.GetDisplayLabel();
+	UE::Interchange::Private::RenameAnimSequenceLikeLegacyFbx(DisplayString, TrackNode, SourceDatas, GetMostPipelineOuter(), BaseNodeContainer);
+
+	AnimSequenceFactoryNode->InitializeAnimSequenceNode(AnimSequenceUid, DisplayString);
 
 	if (SkeletonFactoryNode)
 	{

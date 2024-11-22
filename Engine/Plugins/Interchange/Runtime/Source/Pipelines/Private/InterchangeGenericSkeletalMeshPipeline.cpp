@@ -69,6 +69,31 @@ namespace UE::Interchange::SkeletalMeshGenericPipeline
 			}
 		}
 	}
+
+	void RenameSkeletalMeshLikeLegacyFbx(FString& DisplayLabel, const UInterchangeMeshNode* MeshNode, const TArray<const UInterchangeSourceData*>& SourceDatas, UInterchangePipelineBase* OuterMostPipeline)
+	{
+		if(!MeshNode || !SourceDatas.IsValidIndex(0))
+		{
+			return;
+		}
+		bool bRenameLikeLegacyFbx = false;
+		MeshNode->GetBooleanAttribute(TEXT("RenameLikeLegacyFbx"), bRenameLikeLegacyFbx);
+		if (!bRenameLikeLegacyFbx)
+		{
+			return;
+		}
+
+		FString BaseFilename = FPaths::GetBaseFilename(SourceDatas[0]->GetFilename());
+		FString MeshName;
+		if (UInterchangeGenericAssetsPipeline* GenericAssetPipeline = Cast<UInterchangeGenericAssetsPipeline>(OuterMostPipeline))
+		{
+			if (!GenericAssetPipeline->bUseSourceNameForAsset && !DisplayLabel.IsEmpty())
+			{
+				MeshName = TEXT("_") + DisplayLabel;
+			}
+		}
+		DisplayLabel = BaseFilename + MeshName;
+	}
 }
 
 void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineSkeletalMesh()
@@ -394,14 +419,14 @@ UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkel
 	FString SkeletalMeshUid_MeshNamePart = FirstMeshNodeUid;
 	if(FirstSceneNode)
 	{
-		//If we are instancing one scene node, we want to use it to name the mesh
-		if (SceneNodeCount == 1)
-		{
-			DisplayLabel = FirstSceneNode->GetDisplayLabel();
-		}
+		//use the scene node to name the skeletal mesh
+		DisplayLabel = FirstSceneNode->GetDisplayLabel();
 		//Use the first scene node uid this skeletalmesh reference, add backslash since this uid is not asset typed (\\Mesh\\) like FirstMeshNodeUid
 		SkeletalMeshUid_MeshNamePart = TEXT("\\") + FirstSceneNode->GetUniqueID();
 	}
+
+	UE::Interchange::SkeletalMeshGenericPipeline::RenameSkeletalMeshLikeLegacyFbx(DisplayLabel, FirstMeshNode, SourceDatas, GetMostPipelineOuter());
+
 	const FString SkeletalMeshUid = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(SkeletalMeshUid_MeshNamePart + SkeletonUid);
 	UInterchangeSkeletalMeshFactoryNode* SkeletalMeshFactoryNode = NewObject<UInterchangeSkeletalMeshFactoryNode>(BaseNodeContainer, NAME_None);
 	if (!ensure(SkeletalMeshFactoryNode))
