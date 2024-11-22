@@ -126,6 +126,9 @@ public:
 	/** Finds a track has been added via Add*Track(). */
 	virtual TSharedPtr<FBaseTimingTrack> FindTrack(uint64 InTrackId) = 0;
 
+	/** Enumerate all available tracks (for all locations). */
+	virtual void EnumerateTracks(TFunctionRef<void(TSharedPtr<FBaseTimingTrack> Track)> Callback) = 0;
+
 	//////////////////////////////////////////////////
 
 	/** Gets the current marker time. */

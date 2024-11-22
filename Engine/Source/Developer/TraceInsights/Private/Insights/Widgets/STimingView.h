@@ -295,6 +295,7 @@ public:
 	virtual bool RemoveTrack(TSharedPtr<FBaseTimingTrack> Track) override;
 
 	virtual TSharedPtr<FBaseTimingTrack> FindTrack(uint64 InTrackId) override;
+	virtual void EnumerateTracks(TFunctionRef<void(TSharedPtr<FBaseTimingTrack> Track)> Callback) override;
 
 	virtual double GetTimeMarker() const override;
 	virtual void SetTimeMarker(double InTimeMarker) override;

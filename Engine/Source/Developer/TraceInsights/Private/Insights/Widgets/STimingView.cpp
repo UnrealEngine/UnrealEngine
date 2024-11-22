@@ -5287,6 +5287,16 @@ TSharedPtr<FBaseTimingTrack> STimingView::FindTrack(uint64 InTrackId)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void STimingView::EnumerateTracks(TFunctionRef<void(TSharedPtr<FBaseTimingTrack> Track)> Callback)
+{
+	for (auto& Entry : AllTracks)
+	{
+		Callback(Entry.Value);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 TArray<Timing::ITimingViewExtender*> STimingView::GetExtenders() const
 {
 	return IModularFeatures::Get().GetModularFeatureImplementations<Timing::ITimingViewExtender>(Timing::TimingViewExtenderFeatureName);
