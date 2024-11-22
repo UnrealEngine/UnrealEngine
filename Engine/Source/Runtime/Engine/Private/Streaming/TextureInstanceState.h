@@ -27,13 +27,66 @@ enum class EAddComponentResult : uint8
 class FRenderAssetInstanceState : public FRenderAssetInstanceView
 {
 public:
+	struct FPreAddRenderAssetElement
+	{
+		FPreAddRenderAssetElement(const UStreamableRenderAsset* InRenderAsset, float InMergedTexelFactor)
+			: RenderAsset(InRenderAsset)
+			, MergedTexelFactor(InMergedTexelFactor)
+		{}
+
+		const UStreamableRenderAsset* RenderAsset;
+		float MergedTexelFactor;
+	};
+
+	struct FPreAddBounds
+	{
+		FPreAddBounds(FBoxSphereBounds InInfoBounds, uint32 InPackedRelativeBox, bool bInIsPacked, const FVector& InRangeOrigin, float InMinDistanceSq, float InMinRangeSq, float InMaxRangeSq)
+			: InfoBounds(InInfoBounds)
+			, PackedRelativeBox(InPackedRelativeBox)
+			, RangeOrigin(InRangeOrigin)
+			, MinDistanceSq(InMinDistanceSq)
+			, MinRangeSq(InMinRangeSq)
+			, MaxRangeSq(InMaxRangeSq)
+			, bIsPacked(bInIsPacked)
+		{}
+
+		FBoxSphereBounds InfoBounds;
+		uint32 PackedRelativeBox;
+		FVector RangeOrigin;
+		float MinDistanceSq;
+		float MinRangeSq;
+		float MaxRangeSq;
+		bool bIsPacked;
+		TArray<FPreAddRenderAssetElement> RenderAssets;
+	};
+
+	struct FPreAddComponentPayload
+	{
+		const UPrimitiveComponent* Component;
+		EAddComponentResult Result;
+		TArray<FPreAddBounds> Bounds;
+	};
+
+	struct FPreAddComponentIgnoreBoundsPayload
+	{
+		const UPrimitiveComponent* Component;
+		EAddComponentResult Result;
+		TArray<FPreAddRenderAssetElement> RenderAssets;
+	};
+
 	FRenderAssetInstanceState(bool bForDynamicInstances);
+
+	static void PreAddComponent(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity, FPreAddComponentPayload& OutPayload);
+	static void PreAddComponentIgnoreBounds(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, FPreAddComponentIgnoreBoundsPayload& OutPayload);
 
 	// Will also remove bounds
 	EAddComponentResult AddComponent(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity);
+	EAddComponentResult AddComponent(const FPreAddComponentPayload& Payload);
+	EAddComponentResult AddComponents(const TArray<FRenderAssetInstanceState::FPreAddComponentPayload>& Payloads, TArray<EAddComponentResult>& OutResults);
 
 	// Similar to AddComponent, but ignore the streaming data bounds. Used for dynamic components. A faster implementation that does less processing.
 	EAddComponentResult AddComponentIgnoreBounds(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext);
+	EAddComponentResult AddComponentIgnoreBounds(const FPreAddComponentIgnoreBoundsPayload& Payload);
 
 	FORCEINLINE bool HasComponentReferences(const UPrimitiveComponent* Component) const { return ComponentMap.Contains(Component); }
 
@@ -82,6 +135,10 @@ private:
 	FORCEINLINE int32 AddBounds(const UPrimitiveComponent* Component);
 	void RemoveBounds(int32 Index);
 
+	static EAddComponentResult AddComponentInternal(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity, FRenderAssetInstanceState* State, FPreAddComponentPayload* OutPreAddPayload);
+	static EAddComponentResult AddComponentIgnoreBoundsInternal(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, FRenderAssetInstanceState* State, FPreAddComponentIgnoreBoundsPayload* OutPreAddPayload);
+
+	void AddRenderAssetElements(const UPrimitiveComponent* Component, const TArray<FPreAddRenderAssetElement>& RenderAssetElements, int32 BoundsIndex, int32*& ComponentLink);
 	void AddRenderAssetElements(const UPrimitiveComponent* Component, const TArrayView<FStreamingRenderAssetPrimitiveInfo>& RenderAssetInstanceInfos, int32 BoundsIndex, int32*& ComponentLink);
 
 private:

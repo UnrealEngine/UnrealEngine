@@ -97,6 +97,17 @@ static TAutoConsoleVariable<int32> CVarProcessAddedRenderAssetsAfterAsyncWork(
 	TEXT("Whether to call ProcessAddedRenderAssets in subsqequent UpdateResourceStreaming stages after Async work has completed."),
 	ECVF_Default);
 
+namespace UE::Private::RenderAssetStreamingManager
+{
+	static bool bAllowParallelProcessComponents = false;
+	static FAutoConsoleVariableRef CVarAllowParallelProcessComponents(
+		TEXT("r.Streaming.AllowParallelRenderAssetStreamingManagerProcessComponents"),
+		bAllowParallelProcessComponents,
+		TEXT("Whether it is allowed for RenderAssetStreamingManager to process components to add with a ParallelFor to use more cores. ")
+		TEXT("When enabled, texture streaming built data is not used to retrieve the primitive streaming render asset information."),
+		ECVF_Default);
+}
+
 bool TrackRenderAsset( const FString& AssetName );
 bool UntrackRenderAsset( const FString& AssetName );
 void ListTrackedRenderAssets( FOutputDevice& Ar, int32 NumTextures );
@@ -412,6 +423,12 @@ bool FRenderAssetStreamingManager::StreamOutRenderAssetData( int64 RequiredMemor
 int64 FRenderAssetStreamingManager::GetPoolSize() const
 {
 	return GTexturePoolSize;
+}
+
+bool FRenderAssetStreamingManager::IsParallelProcessComponentsAllowed(int32 NumComponentsToProcess)
+{
+	static int32 MinComponentsToProcessForParallelProcessing = 8;
+	return UE::Private::RenderAssetStreamingManager::bAllowParallelProcessComponents && FApp::ShouldUseThreadingForPerformance() && (NumComponentsToProcess >= MinComponentsToProcessForParallelProcessing);
 }
 
 void FRenderAssetStreamingManager::IncrementalUpdate(float Percentage, bool bUpdateDynamicComponents)
@@ -1306,6 +1323,7 @@ bool FRenderAssetStreamingManager::FastForceFullyResident(UStreamableRenderAsset
  */
 void FRenderAssetStreamingManager::UpdateStreamingRenderAssets(int32 StageIndex, int32 NumUpdateStages, bool bWaitForMipFading, bool bAsync)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateStreamingRenderAssets);
 	if ( StageIndex == 0 )
 	{
 		CurrentUpdateStreamingRenderAssetIndex = 0;

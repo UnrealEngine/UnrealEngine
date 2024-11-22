@@ -5,7 +5,9 @@
 =============================================================================*/
 
 #include "Streaming/DynamicTextureInstanceManager.h"
+#include "Streaming/StreamingManagerTexture.h"
 #include "Components/PrimitiveComponent.h"
+#include "Async/ParallelFor.h"
 
 // TODO: Remove this cvar and old code path once effectiveness and correctness is verified
 static int32 GStreamingDeferredRemoveDyanmicInstances = 1;
@@ -79,6 +81,7 @@ void FDynamicRenderAssetInstanceManager::RegisterTasks(RenderAssetInstanceTask::
 
 void FDynamicRenderAssetInstanceManager::IncrementalUpdate(FRemovedRenderAssetArray& RemovedRenderAssets, float Percentage)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FDynamicRenderAssetInstanceManager::IncrementalUpdate);
 	FRenderAssetInstanceState* State = StateSync.SyncAndGetState();
 
 	// First try to apply the pending defrag.
@@ -104,22 +107,57 @@ void FDynamicRenderAssetInstanceManager::IncrementalUpdate(FRemovedRenderAssetAr
 	}
 
 	// Now insert everything, checking for duplicates through bAttachedToStreamingManagerAsDynamic
-	for (const UPrimitiveComponent* Component : PendingComponents)
+	if (PendingComponents.Num())
 	{
-		check(Component);
-
-		// Check bAttachedToStreamingManagerAsDynamic here to prevent handling the component twice.
-		if (!Component->bAttachedToStreamingManagerAsDynamic && CanManage(Component) && Component->IsRegistered() && (!Component->IsRenderStateCreated() || Component->SceneProxy))
+		const int32 ToProcessComponentCount = PendingComponents.Num();
+		if (FRenderAssetStreamingManager::IsParallelProcessComponentsAllowed(ToProcessComponentCount))
 		{
-			FStreamingTextureLevelContext LevelContext(EMaterialQualityLevel::Num, Component);
-			if (State->AddComponentIgnoreBounds(Component, LevelContext) == EAddComponentResult::Success)
+			TArray<FRenderAssetInstanceState::FPreAddComponentIgnoreBoundsPayload> Payloads;
+			Payloads.SetNum(ToProcessComponentCount);
+			ParallelFor(TEXT("PreAddComponentsIgnoreBounds"), ToProcessComponentCount, 1, [&](int32 Index)
 			{
-				Component->bAttachedToStreamingManagerAsDynamic = true;
+				FOptionalTaskTagScope Scope(ETaskTag::EParallelGameThread);
+				const UPrimitiveComponent* Component = PendingComponents[Index];
+				check(Component);
+				if (!Component->bAttachedToStreamingManagerAsDynamic && CanManage(Component) && Component->IsRegistered() && (!Component->IsRenderStateCreated() || Component->SceneProxy))
+				{
+					FStreamingTextureLevelContext LevelContext(EMaterialQualityLevel::Num, Component);
+					FRenderAssetInstanceState::PreAddComponentIgnoreBounds(Component, LevelContext, Payloads[Index]);
+				}
+				else
+				{
+					Payloads[Index].Result = EAddComponentResult::Fail;
+				}
+			});
+			{
+				for (FRenderAssetInstanceState::FPreAddComponentIgnoreBoundsPayload& Payload : Payloads)
+				{
+					if (State->AddComponentIgnoreBounds(Payload) == EAddComponentResult::Success)
+					{
+						Payload.Component->bAttachedToStreamingManagerAsDynamic = true;
+					}
+				}
 			}
 		}
-	}
+		else
+		{
+			for (const UPrimitiveComponent* Component : PendingComponents)
+			{
+				check(Component);
 
-	PendingComponents.Reset();
+				// Check bAttachedToStreamingManagerAsDynamic here to prevent handling the component twice.
+				if (!Component->bAttachedToStreamingManagerAsDynamic && CanManage(Component) && Component->IsRegistered() && (!Component->IsRenderStateCreated() || Component->SceneProxy))
+				{
+					FStreamingTextureLevelContext LevelContext(EMaterialQualityLevel::Num, Component);
+					if (State->AddComponentIgnoreBounds(Component, LevelContext) == EAddComponentResult::Success)
+					{
+						Component->bAttachedToStreamingManagerAsDynamic = true;
+					}
+				}
+			}
+		}
+		PendingComponents.Reset();
+	}
 
 	// Now update the bounds
 	Refresh(Percentage);

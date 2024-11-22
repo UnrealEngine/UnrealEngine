@@ -192,6 +192,9 @@ struct FRenderAssetStreamingManager final : public IRenderAssetStreamingManager
 	 */
 	void SetRenderAssetsRemovedTimestamp(const FRemovedRenderAssetArray& RemovedRenderAssets);
 
+	/** Whether it is allowed for this manager to process components to add with a ParallelFor to use more cores. */
+	static bool IsParallelProcessComponentsAllowed(int32 NumComponentsToProcess);
+
 private:
 //BEGIN: Thread-safe functions and data
 		friend class FRenderAssetStreamingMipCalcTask;

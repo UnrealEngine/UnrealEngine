@@ -39,15 +39,18 @@ public:
 #else
 	FMICReentranceGuard(const UMaterialInstance* InMaterial)
 	{
-		bIsInGameThread = IsInGameThread();
-		Material = const_cast<UMaterialInstance*>(InMaterial);
-
-		if (Material->GetReentrantFlag(bIsInGameThread) == true)
+		if (!IsInParallelGameThread())
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("InMaterial: %s GameThread: %d RenderThread: %d"), *InMaterial->GetFullName(), IsInGameThread(), IsInRenderingThread());
-			check(!Material->GetReentrantFlag(bIsInGameThread));
+			bIsInGameThread = IsInGameThread();
+			Material = const_cast<UMaterialInstance*>(InMaterial);
+
+			if (Material->GetReentrantFlag(bIsInGameThread) == true)
+			{
+				UE_LOG(LogMaterial, Warning, TEXT("InMaterial: %s GameThread: %d RenderThread: %d"), *InMaterial->GetFullName(), IsInGameThread(), IsInRenderingThread());
+				check(!Material->GetReentrantFlag(bIsInGameThread));
+			}
+			Material->SetReentrantFlag(true, bIsInGameThread);
 		}
-		Material->SetReentrantFlag(true, bIsInGameThread);
 	}
 
 	~FMICReentranceGuard()

@@ -224,7 +224,7 @@ void FUniformParameterOverrides::SetTextureOverride(EMaterialTextureParameterTyp
 
 UTexture* FUniformParameterOverrides::GetTextureOverride_GameThread(EMaterialTextureParameterType Type, const FMaterialTextureParameterInfo& ParameterInfo) const
 {
-	check(IsInGameThread());
+	check(IsInGameThread() || IsInParallelGameThread());
 	const uint32 TypeIndex = (uint32)Type;
 	const FTextureParameterKey Key{ ParameterInfo.ParameterInfo, ParameterInfo.TextureIndex };
 	UTexture* const* Result = GameThreadTextureOverides[TypeIndex].Find(Key);
@@ -723,7 +723,7 @@ void FUniformExpressionSet::SetVTLayer(int32 StackIndex, int32 VTLayerIndex, int
 
 void FUniformExpressionSet::GetGameThreadTextureValue(EMaterialTextureParameterType Type, int32 Index, const UMaterialInterface* MaterialInterface, const FMaterial& Material, UTexture*& OutValue, bool bAllowOverride) const
 {
-	check(IsInGameThread());
+	check(IsInGameThread() || IsInParallelGameThread());
 	OutValue = NULL;
 	const FMaterialTextureParameterInfo& Parameter = GetTextureParameter(Type, Index);
 #if WITH_EDITOR

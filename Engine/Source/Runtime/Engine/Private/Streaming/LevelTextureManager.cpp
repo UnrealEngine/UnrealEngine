@@ -11,6 +11,8 @@
 #include "SceneInterface.h"
 #include "Streaming/DynamicTextureInstanceManager.h"
 #include "Streaming/StaticTextureInstanceManager.h"
+#include "Streaming/StreamingManagerTexture.h"
+#include "Async/ParallelFor.h"
 
 FLevelRenderAssetManager::FLevelRenderAssetManager(ULevel* InLevel, RenderAssetInstanceTask::FDoWorkTask& AsyncTask)
 	: Level(InLevel)
@@ -110,6 +112,7 @@ void FLevelRenderAssetManager::SetAsDynamic(FDynamicRenderAssetInstanceManager& 
 
 void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManager& DynamicComponentManager, FStreamingTextureLevelContext& LevelContext, bool bForceCompletion, int64& NumStepsLeft)
 {
+	QUICK_SCOPE_CYCLE_COUNTER(FLevelRenderAssetManager_IncrementalBuild);
 	check(Level);
 
 	const float MaxTextureUVDensity = CVarStreamingMaxTextureUVDensity.GetValueOnAnyThread();
@@ -118,6 +121,7 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 	{
 	case EStaticBuildStep::BuildTextureLookUpMap:
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FLevelRenderAssetManager::IncrementalBuild_BuildTextureLookUpMap);
 		// Build the map to convert from a guid to the level index. 
 		TextureGuidToLevelIndex.Reserve(Level->StreamingTextureGuids.Num());
 		for (int32 TextureIndex = 0; TextureIndex < Level->StreamingTextureGuids.Num(); ++TextureIndex)
@@ -133,6 +137,7 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 	}
 	case EStaticBuildStep::ProcessActors:
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FLevelRenderAssetManager::IncrementalBuild_ProcessActors);
 		// All actors needs to be processed at once here because of the logic around bStaticComponentsRegisteredInStreamingManager.
 		// All components must have either bHandledByStreamingManagerAsDynamic or bAttachedToStreamingManagerAsStatic set once bStaticComponentsRegisteredInStreamingManager gets set.
 		// If any component gets created after, the logic in UPrimitiveComponent::CreateRenderState_Concurrent() will detect it as a new component and put it through the dynamic path.
@@ -171,25 +176,67 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 	}
 	case EStaticBuildStep::ProcessComponents:
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FLevelRenderAssetManager::IncrementalBuild_ProcessComponents);
 		const bool bLevelIsVisible = Level->bIsVisible;
 
-		while ((bForceCompletion || NumStepsLeft > 0) && UnprocessedComponents.Num())
+		const int32 UnprocessedComponentCount = UnprocessedComponents.Num();
+		const int32 ToProcessComponentCount = bForceCompletion ? UnprocessedComponentCount : FMath::Min<int32>(NumStepsLeft, UnprocessedComponentCount);
+		if (FRenderAssetStreamingManager::IsParallelProcessComponentsAllowed(ToProcessComponentCount) && !StaticInstances.CanAddComponent())
 		{
-			const UPrimitiveComponent* Primitive = UnprocessedComponents.Pop(EAllowShrinking::No);
-
-			const EAddComponentResult AddResult = StaticInstances.Add(Primitive, LevelContext, MaxTextureUVDensity);
-			if (AddResult == EAddComponentResult::Fail && !bLevelIsVisible)
+			TArray<FRenderAssetInstanceState::FPreAddComponentPayload> Payloads;
+			Payloads.SetNum(ToProcessComponentCount);
+			// Because LevelContext is not thread-safe when ComponentBuildData is valid, we force not to use built data
 			{
-				// Retry once the level becomes visible.
-				PendingComponents.Add(Primitive);
-			}
-			else if (AddResult != EAddComponentResult::Success)
-			{
-				// Here we also handle the case for Fail_UIDensityConstraint.
-				SetAsDynamic(DynamicComponentManager, LevelContext, Primitive);
+				LevelContext.SetForceNoUseBuiltData(true);
+				ParallelFor(TEXT("PreAddComponents"), ToProcessComponentCount, 1, [&](int32 Index)
+				{
+					FOptionalTaskTagScope Scope(ETaskTag::EParallelGameThread);
+					const UPrimitiveComponent* Primitive = UnprocessedComponents[UnprocessedComponentCount - Index - 1];
+					FRenderAssetInstanceState::PreAddComponent(Primitive, LevelContext, MaxTextureUVDensity, Payloads[Index]);
+				});
+				LevelContext.SetForceNoUseBuiltData(false);
 			}
 
-			--NumStepsLeft;
+			TArray<EAddComponentResult> AddResults;
+			StaticInstances.Add(Payloads, AddResults);
+			for (int32 i=0; i < ToProcessComponentCount; ++i)
+			{
+				EAddComponentResult AddResult = AddResults[i];
+				if (AddResult == EAddComponentResult::Fail && !bLevelIsVisible)
+				{
+					// Retry once the level becomes visible.
+					PendingComponents.Add(Payloads[i].Component);
+				}
+				else if (AddResult != EAddComponentResult::Success)
+				{
+					// Here we also handle the case for Fail_UIDensityConstraint.
+					SetAsDynamic(DynamicComponentManager, LevelContext, Payloads[i].Component);
+				}
+			}
+
+			NumStepsLeft -= ToProcessComponentCount;
+			UnprocessedComponents.SetNum(UnprocessedComponentCount - ToProcessComponentCount, EAllowShrinking::No);
+		}
+		else
+		{
+			while ((bForceCompletion || NumStepsLeft > 0) && UnprocessedComponents.Num())
+			{
+				const UPrimitiveComponent* Primitive = UnprocessedComponents.Pop(EAllowShrinking::No);
+
+				const EAddComponentResult AddResult = StaticInstances.Add(Primitive, LevelContext, MaxTextureUVDensity);
+				if (AddResult == EAddComponentResult::Fail && !bLevelIsVisible)
+				{
+					// Retry once the level becomes visible.
+					PendingComponents.Add(Primitive);
+				}
+				else if (AddResult != EAddComponentResult::Success)
+				{
+					// Here we also handle the case for Fail_UIDensityConstraint.
+					SetAsDynamic(DynamicComponentManager, LevelContext, Primitive);
+				}
+
+				--NumStepsLeft;
+			}
 		}
 
 		if (!UnprocessedComponents.Num())
@@ -201,6 +248,7 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 	}
 	case EStaticBuildStep::NormalizeLightmapTexelFactors:
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FLevelRenderAssetManager::IncrementalBuild_NormalizeLightmapTexelFactors);
 		// Unfortunately, PendingInsertionStaticPrimtivComponents won't be taken into account here.
 		StaticInstances.NormalizeLightmapTexelFactor();
 		BuildStep = EStaticBuildStep::CompileElements;
@@ -208,6 +256,7 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 	}
 	case EStaticBuildStep::CompileElements:
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FLevelRenderAssetManager::IncrementalBuild_CompileElements);
 		// Compile elements (to optimize runtime) for what is there.
 		// PendingInsertionStaticPrimitives will be added after.
 		NumStepsLeft -= (int64)StaticInstances.CompileElements();
@@ -217,6 +266,7 @@ void FLevelRenderAssetManager::IncrementalBuild(FDynamicRenderAssetInstanceManag
 	case EStaticBuildStep::WaitForRegistration:
 		if (Level->bIsVisible)
 		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(FLevelRenderAssetManager::IncrementalBuild_WaitForRegistration);
 			// Remove unregistered component and resolve the bounds using the packed relative boxes.
 			TArray<const UPrimitiveComponent*> RemovedPrimitives;
 			NumStepsLeft -= (int64)StaticInstances.CheckRegistrationAndUnpackBounds(RemovedPrimitives);

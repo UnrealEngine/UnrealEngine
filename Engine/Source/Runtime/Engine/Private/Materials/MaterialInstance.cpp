@@ -998,7 +998,7 @@ UMaterialInstance::~UMaterialInstance()
 
 const UMaterial* UMaterialInstance::GetMaterial() const
 {
-	check(IsInGameThread() || IsAsyncLoading());
+	check(IsInGameThread() || IsInParallelGameThread() || IsAsyncLoading());
 	if(GetReentrantFlag())
 	{
 		return UMaterial::GetDefaultMaterial(MD_Surface);

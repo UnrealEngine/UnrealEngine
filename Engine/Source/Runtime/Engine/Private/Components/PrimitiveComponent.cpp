@@ -515,7 +515,7 @@ void UPrimitiveComponent::GetStreamingRenderAssetInfo(FStreamingTextureLevelCont
 					LevelContext.ProcessMaterial(Bounds, MaterialData, Bounds.SphereRadius, OutStreamingRenderAssets, bIsValidTextureStreamingBuiltData, this);
 				}
 				// Remove all instances of this material in case there were duplicates.
-				UsedMaterials.RemoveSwap(MaterialInterface);
+				UsedMaterials.RemoveSwap(MaterialInterface, EAllowShrinking::No);
 			}
 		}
 	}
@@ -566,7 +566,7 @@ void UPrimitiveComponent::GetStreamingRenderAssetInfoWithNULLRemoval(FStreamingT
 			const FStreamingRenderAssetPrimitiveInfo& Info = OutStreamingRenderAssets[Index];
 			if (!Info.RenderAsset || !Info.RenderAsset->IsStreamable())
 			{
-				OutStreamingRenderAssets.RemoveAtSwap(Index--);
+				OutStreamingRenderAssets.RemoveAtSwap(Index--, EAllowShrinking::No);
 			}
 			else
 			{
@@ -582,7 +582,7 @@ void UPrimitiveComponent::GetStreamingRenderAssetInfoWithNULLRemoval(FStreamingT
 
 				if (!bForceMipStreaming && !bCanBeStreamedByDistance && Info.TexelFactor >= 0.f)
 				{
-					OutStreamingRenderAssets.RemoveAtSwap(Index--);
+					OutStreamingRenderAssets.RemoveAtSwap(Index--, EAllowShrinking::No);
 				}
 			}
 		}

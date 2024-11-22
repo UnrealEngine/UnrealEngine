@@ -679,16 +679,21 @@ public:
 	FORCEINLINE bool GetReentrantFlag(bool bIsInGameThread = IsInGameThread()) const
 	{
 #if WITH_EDITOR
-		return ReentrantFlag[bIsInGameThread ? 0 : 1];
-#else
-		return false;
+		if (!IsInParallelGameThread())
+		{
+			return ReentrantFlag[bIsInGameThread ? 0 : 1];
+		}
 #endif
+		return false;
 	}
 
 	FORCEINLINE void SetReentrantFlag(const bool bValue, bool bIsInGameThread = IsInGameThread())
 	{
 #if WITH_EDITOR
-		ReentrantFlag[bIsInGameThread ? 0 : 1] = bValue;
+		if (!IsInParallelGameThread())
+		{
+			ReentrantFlag[bIsInGameThread ? 0 : 1] = bValue;
+		}
 #endif
 	}
 

@@ -81,6 +81,21 @@ void FStaticRenderAssetInstanceManager::Refresh(float Percentage)
 	}
 }
 
+bool FStaticRenderAssetInstanceManager::CanAddComponent() const
+{
+	return !!AsyncView;
+}
+
+EAddComponentResult FStaticRenderAssetInstanceManager::Add(const TArray<FRenderAssetInstanceState::FPreAddComponentPayload>& Payloads, TArray<EAddComponentResult>& OutResults)
+{
+	if (!AsyncView)
+	{
+		FRenderAssetInstanceState* State = StateSync.SyncAndGetState();
+		return State->AddComponents(Payloads, OutResults);
+	}
+	return EAddComponentResult::Fail;
+}
+
 EAddComponentResult FStaticRenderAssetInstanceManager::Add(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity)
 {
 	if (!AsyncView)

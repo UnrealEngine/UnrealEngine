@@ -51,6 +51,9 @@ public:
 	/** Add a component streaming data, the LevelContext gives support for precompiled data. */
 	EAddComponentResult Add(const UPrimitiveComponent* Component, FStreamingTextureLevelContext& LevelContext, float MaxAllowedUIDensity) final override;
 
+	/** Add a batch of components streaming data. */
+	EAddComponentResult Add(const TArray<FRenderAssetInstanceState::FPreAddComponentPayload>& Payloads, TArray<EAddComponentResult>& OutResults);
+
 	/** Remove a component, the RemoveTextures is the list of textures not referred anymore. */
 	 void Remove(const UPrimitiveComponent* Component, FRemovedRenderAssetArray* RemovedRenderAssets) final override;
 
@@ -59,6 +62,9 @@ public:
 
 	/** Return a view of the data that has to be 100% thread safe. The content is allowed to be updated, but not memory must be reallocated. */
 	const FRenderAssetInstanceView* GetAsyncView(bool bCreateIfNull) final override;
+
+	/** Returns whether we can add components to the manager. */
+	bool CanAddComponent() const;
 
 	/** Return the size taken for sub-allocation. */
 	uint32 GetAllocatedSize() const final override;

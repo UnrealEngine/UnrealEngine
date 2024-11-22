@@ -450,6 +450,7 @@ FStreamingTextureLevelContext::FStreamingTextureLevelContext(EMaterialQualityLev
 	, bUseRelativeBoxes(false)
 	, BuildDataTimestamp(0)
 	, ComponentBuildData(nullptr)
+	, bForceNoUseBuiltData(false)
 {
 	ULevel* Level = Primitive && Primitive->GetOwner() ? Primitive->GetOwner()->GetLevel() : nullptr;
 	UpdateQualityAndFeatureLevel(InQualityLevel, GMaxRHIFeatureLevel, Level);
@@ -460,6 +461,7 @@ FStreamingTextureLevelContext::FStreamingTextureLevelContext(EMaterialQualityLev
 	, bUseRelativeBoxes(InUseRelativeBoxes)
 	, BuildDataTimestamp(0)
 	, ComponentBuildData(nullptr)
+	, bForceNoUseBuiltData(false)
 {
 	UpdateQualityAndFeatureLevel(InQualityLevel, InFeatureLevel);
 }
@@ -469,12 +471,14 @@ FStreamingTextureLevelContext::FStreamingTextureLevelContext(EMaterialQualityLev
 , bUseRelativeBoxes(false)
 , BuildDataTimestamp(0)
 , ComponentBuildData(nullptr)
+, bForceNoUseBuiltData(false)
 {
 	UpdateContext(InQualityLevel, InLevel, InTextureGuidToLevelIndex);
 }
 
 void FStreamingTextureLevelContext::UpdateContext(EMaterialQualityLevel::Type InQualityLevel, const ULevel* InLevel, const TMap<FGuid, int32>* InTextureGuidToLevelIndex)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FStreamingTextureLevelContext::UpdateContext);
 	TextureGuidToLevelIndex = nullptr;
 	bUseRelativeBoxes = false;
 	BuildDataTimestamp = 0;
@@ -546,7 +550,7 @@ void FStreamingTextureLevelContext::UpdateQualityAndFeatureLevel(EMaterialQualit
 
 bool FStreamingTextureLevelContext::CanUseTextureStreamingBuiltData() const
 {
-	return bIsBuiltDataValid && GUseTextureStreamingBuiltData != 0;
+	return !bForceNoUseBuiltData && bIsBuiltDataValid && GUseTextureStreamingBuiltData != 0;
 }
 
 FStreamingTextureLevelContext::~FStreamingTextureLevelContext()
