@@ -28,7 +28,7 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
 	int32 TimeSigDenominator = 4;
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
-	float Tempo = 120.0f;
+	float Tempo = 120.0f;	// Tempo in beats per minute.
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
 	float BarsIncludingCountIn = 0.0f; // total bars from the beginning of the song.
 	UPROPERTY(BlueprintReadOnly, Category = "MidiSongPosition")
