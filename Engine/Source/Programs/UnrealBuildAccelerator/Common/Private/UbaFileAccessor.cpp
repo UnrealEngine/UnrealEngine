@@ -408,35 +408,46 @@ namespace uba
 			if (!SetDeleteOnClose(m_logger, realFileName, m_fileHandle, false))
 				return m_logger.Error(TC("Failed to remove delete on close for file %s (%s)"), realFileName, LastErrorToText().data);
 			#else
-			if (m_tempPath && rename(realFileName, m_fileName) == -1)
+			if (m_tempPath)
 			{
-				if (errno != EXDEV)
-					return m_logger.Error(TC("Failed to rename temporary file %s to %s (%s)"), realFileName, m_fileName, strerror(errno));
-
-				// Need to copy, can't rename over devices
-				int targetFd = open(m_fileName, O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, m_flagsAndAttributes);
-				auto g = MakeGuard([targetFd]() { close(targetFd); });
-				if (targetFd == -1)
-					return m_logger.Error(TC("Failed to create file %s for move from temporary file %s (%s)"), m_fileName, realFileName, strerror(errno));
-						
-				#if PLATFORM_MAC
-				if (fcopyfile(asFileDescriptor(m_fileHandle), targetFd, 0, COPYFILE_ALL) == -1)
-					return m_logger.Error(TC("Failed to do fcopyfile from temporary %s to file %s (%s)"), realFileName, m_fileName, strerror(errno));
-				#else
-				int sourceFd = asFileDescriptor(m_fileHandle);
-				if (lseek(sourceFd, 0, SEEK_SET) == -1)
-					return m_logger.Error(TC("Failed to do lseek to beginning for sendfile (%s)"), strerror(errno));
-				u64 left = m_size;
-				while (left)
+				if (rename(realFileName, m_fileName) == -1)
 				{
-					u64 written = sendfile(targetFd, sourceFd, NULL, left);
-					if (written == -1)
-						return m_logger.Error(TC("Failed to do sendfile from temporary %s (%i) to file %s (%i) (%s)"), realFileName, targetFd, m_fileName, sourceFd, strerror(errno));
-					left -= written;
-				}
-				#endif
+					if (errno != EXDEV)
+						return m_logger.Error(TC("Failed to rename temporary file %s to %s (%s)"), realFileName, m_fileName, strerror(errno));
 
-				remove(realFileName); // Remove real file now when we have copied it over
+					// Need to copy, can't rename over devices
+					int targetFd = open(m_fileName, O_CREAT | O_TRUNC | O_WRONLY | O_CLOEXEC, m_flagsAndAttributes);
+					auto closeTargetFile = MakeGuard([&]() { close(targetFd); });
+					if (targetFd == -1)
+						return m_logger.Error(TC("Failed to create file %s for move from temporary file %s (%s)"), m_fileName, realFileName, strerror(errno));
+						
+					int sourceFd = asFileDescriptor(m_fileHandle);
+					#if PLATFORM_MAC
+					if (fcopyfile(sourceFd, targetFd, 0, COPYFILE_ALL) == -1)
+						return m_logger.Error(TC("Failed to do fcopyfile from temporary %s to file %s (%s)"), realFileName, m_fileName, strerror(errno));
+					#else
+					if (lseek(sourceFd, 0, SEEK_SET) == -1)
+						return m_logger.Error(TC("Failed to do lseek to beginning for sendfile (%s)"), strerror(errno));
+					u64 left = m_size;
+					while (left)
+					{
+						u64 written = sendfile(targetFd, sourceFd, NULL, left);
+						if (written == -1)
+							return m_logger.Error(TC("Failed to do sendfile from temporary %s (%i) to file %s (%i) (%s)"), realFileName, targetFd, m_fileName, sourceFd, strerror(errno));
+						left -= written;
+					}
+					#endif
+
+					remove(realFileName); // Remove real file now when we have copied it over
+				}
+				
+				if (lastWriteTime) // Have to reopen it seems
+				{
+					if (!CloseFile(m_fileName, m_fileHandle))
+						return m_logger.Error(TC("Failed to close file %s (%s)"), m_fileName, LastErrorToText().data);
+					if (!OpenFileSequentialRead(m_logger, m_fileName, m_fileHandle))
+						return m_logger.Error(TC("Failed to re-open file %s (%s)"), m_fileName, LastErrorToText().data);
+				}
 			}
 			#endif
 
@@ -444,7 +455,9 @@ namespace uba
 			{
 				*lastWriteTime = 0;
 				if (!GetFileLastWriteTime(*lastWriteTime, m_fileHandle))
-					m_logger.Warning(TC("Failed to get file time for %s (%s)"), realFileName, LastErrorToText().data);
+				{
+					m_logger.Warning(TC("Failed to get file time for %s %llu (%s)"), m_fileName, m_fileHandle, LastErrorToText().data);
+				}
 			}
 		}
 		else

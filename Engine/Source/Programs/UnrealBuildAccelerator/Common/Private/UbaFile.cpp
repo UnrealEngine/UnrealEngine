@@ -614,7 +614,8 @@ namespace uba
 		int res = fstat(asFileDescriptor(hFile), &attr);
 		if (res != 0)
 		{
-			UBA_ASSERTF(false, TC("GetFileLastWriteTime (fstat) error handling not implemented: %s"), strerror(errno));
+			UBA_ASSERTF(errno == ENOENT, TC("GetFileLastWriteTime (fstat) error handling not implemented: %s"), strerror(errno));
+			SetLastError(ERROR_FILE_NOT_FOUND);
 			return false;
 		}
 		outTime = FromTimeSpec(attr.st_mtimespec);

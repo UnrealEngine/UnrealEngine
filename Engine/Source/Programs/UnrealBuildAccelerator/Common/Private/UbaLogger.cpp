@@ -141,27 +141,40 @@ namespace uba
 	{
 		#if !PLATFORM_WINDOWS
 		constexpr size_t _TRUNCATE = (size_t)-1;
+		va_list args2;
+		va_copy(args2, args);
+		auto g = MakeGuard([&]() { va_end(args2); });
 		#endif
 
 		tchar buffer[2048];
 		int len = _vsnwprintf_s(buffer, sizeof_array(buffer), _TRUNCATE, format, args);
-		if (len != -1)
+		if (len >= 0 && len < sizeof_array(buffer))
 		{
 			Log(type, buffer, u32(len));
 			return;
 		}
 
+		#if PLATFORM_WINDOWS
 		len = _vscwprintf(format, args);
-		if (len == -1)
+		if (len < 0)
 		{
 			Error(TC("LogArg failed. bad format"));
 			return;
 		}
+		va_list& newArgs = args;
+		#else
+		va_list& newArgs = args2;
+		#endif
 
 		Vector<tchar> buf;
 		buf.resize(len + 1);
-		_vsnwprintf_s(buf.data(), buf.size(), buf.size(), format, args);
-		Log(type, buf.data(), u32(buf.size()));
+		len = _vsnwprintf_s(buf.data(), buf.size(), buf.size(), format, newArgs);
+		if (len < 0)
+		{
+			Error(TC("LogArg failed. bad format"));
+			return;
+		}
+		Log(type, buf.data(), u32(len));
 	}
 
 	LoggerWithWriter::LoggerWithWriter(LogWriter& writer, const tchar* prefix)
