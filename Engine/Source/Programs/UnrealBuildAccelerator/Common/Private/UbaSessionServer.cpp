@@ -628,6 +628,7 @@ namespace uba
 		CasKey clientDetoursKey = reader.ReadCasKey();
 
 		CasKey& detoursBinaryKey = m_detoursBinaryKey[isClientArm];
+		CasKey& detoursSymbolsKey = m_detoursSymbolsKey[isClientArm];
 		CasKey& agentBinaryKey = m_agentBinaryKey[isClientArm];
 
 		bool binAsVersion = clientAgentKey != CasKeyZero;
@@ -682,6 +683,16 @@ namespace uba
 				dir.Resize(dirCount).Append(PathSeparator).Append(UBA_DETOURS_LIBRARY);
 				if (!m_storage.StoreCasFile(detoursBinaryKey, dir.data, CasKeyZero, deferCreation, fileIsCompressed) || detoursBinaryKey == CasKeyZero)
 					return m_logger.Error(TC("Failed to create cas for %s"), dir.data);
+
+#if UBA_DEBUG
+				#if PLATFORM_WINDOWS
+				dir.Resize(dir.count - 3).Append("pdb");
+				#else
+				dir.Resize(dir.count - 2).Append("debug");
+				#endif
+				if (!m_storage.StoreCasFile(detoursSymbolsKey, dir.data, CasKeyZero, deferCreation, fileIsCompressed) || detoursSymbolsKey == CasKeyZero)
+					return m_logger.Error(TC("Failed to create cas for %s"), dir.data);
+#endif
 			}
 		}
 
@@ -732,6 +743,7 @@ namespace uba
 			return false;
 
 		writer.WriteCasKey(detoursBinaryKey);
+		writer.WriteCasKey(detoursSymbolsKey);
 		writer.WriteBool(m_resetCas);
 		writer.WriteU32(sessionId);
 		writer.WriteU32(m_uiLanguage);

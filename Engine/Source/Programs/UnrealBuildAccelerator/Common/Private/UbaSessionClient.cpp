@@ -1191,6 +1191,7 @@ namespace uba
 		}
 
 		CasKey detoursBinaryKey = reader.ReadCasKey();
+		CasKey detoursSymbolsKey = reader.ReadCasKey();
 
 		StringBuffer<> detoursFile;
 		if (m_downloadDetoursLib)
@@ -1204,6 +1205,20 @@ namespace uba
 			KeyToString dir(StringKeyZero);
 			if (!WriteBinFile(detoursFile, UBA_DETOURS_LIBRARY, detoursBinaryKey, dir, DefaultAttributes()))
 				return;
+
+			if (detoursSymbolsKey != CasKeyZero)
+			{
+				StringBuffer<128> symbolsFile(UBA_DETOURS_LIBRARY);
+				#if PLATFORM_WINDOWS
+				symbolsFile.Resize(symbolsFile.count - 3).Append("pdb");
+				#else
+				symbolsFile.Resize(symbolsFile.count - 2).Append("debug");
+				#endif
+				Storage::RetrieveResult result;
+				StringBuffer<> throwaway;
+				if (m_storage.RetrieveCasFile(result, AsCompressed(detoursSymbolsKey, false), symbolsFile.data))
+					WriteBinFile(throwaway, symbolsFile.data, detoursSymbolsKey, dir, DefaultAttributes());
+			}
 		}
 		else
 		{
