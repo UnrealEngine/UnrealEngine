@@ -935,9 +935,11 @@ public:
 
 #if WITH_EDITORONLY_DATA
 	/** List of bones that should be mirrored. */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UE_DEPRECATED(4.27, "Please do not access this member directly; Use UMirrorDataTable for mirroring support")
 	UPROPERTY(EditAnywhere, editfixedsize, Category=Mirroring)
 	TArray<struct FBoneMirrorInfo> SkelMirrorTable;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
 	/** Settings related to building Nanite data. */

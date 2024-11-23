@@ -393,8 +393,10 @@ struct UE_DEPRECATED(4.26, "APEX is deprecated. Destruction in future will be su
 		the element [0] of the array applies to the level 0 (unfractured) chunk, element [1] applies
 		to the level 1 chunks, etc.
 	*/
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY(EditAnywhere, editfixedsize, Category=DestructibleParameters)
 	TArray<struct FDestructibleDepthParameters> DepthParameters;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** A collection of flags defined in DestructibleParametersFlag. */
 	UPROPERTY(EditAnywhere, Category=DestructibleParameters)
@@ -420,8 +422,10 @@ class UE_DEPRECATED(4.26, "APEX is deprecated. Destruction in future will be sup
 
 #if WITH_EDITORONLY_DATA
 	/** Information used to author an NxDestructibleAsset*/
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY(instanced)
 	TObjectPtr<class UDestructibleFractureSettings> FractureSettings;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	
 	/** Static mesh this destructible mesh is created from. Is nullptr if not created from a static mesh */
 	UPROPERTY()

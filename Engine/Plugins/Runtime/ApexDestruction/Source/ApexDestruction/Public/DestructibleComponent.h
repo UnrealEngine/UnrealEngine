@@ -55,8 +55,10 @@ class APEXDESTRUCTION_API UDestructibleComponent : public USkinnedMeshComponent,
 
 #if WITH_EDITORONLY_DATA
 	/** Provide a blueprint interface for setting the destructible mesh */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	UPROPERTY(Transient, BlueprintSetter=SetDestructibleMesh, BlueprintGetter=GetDestructibleMesh, Category = "Components|Destructible", meta = (DeprecatedProperty, DeprecatedMessage = "Destructible mesh is now deprected, use UGeometryCollection instead"))
 	TObjectPtr<class UDestructibleMesh> DestructibleMesh_DEPRECATED;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
