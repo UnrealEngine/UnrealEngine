@@ -260,6 +260,7 @@ public:
 #if WITH_EDITOR
 	void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
 #endif
+	virtual void PostReloadConfig(FProperty* PropertyThatWasLoaded) override;
 
 protected:
 	void InitializeControllerData() const;

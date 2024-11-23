@@ -405,6 +405,13 @@ void UCommonInputPlatformSettings::PostEditChangeProperty(struct FPropertyChange
 }
 #endif
 
+void UCommonInputPlatformSettings::PostReloadConfig(FProperty* PropertyThatWasLoaded)
+{
+	Super::PostReloadConfig(PropertyThatWasLoaded);
+
+	ControllerDataClasses.Reset();
+}
+
 bool FCommonInputPlatformBaseData::TryGetInputBrush(FSlateBrush& OutBrush, FKey Key, ECommonInputType InputType, const FName& GamepadName) const
 {
 	if (ControllerDataClasses.Num() > 0)
