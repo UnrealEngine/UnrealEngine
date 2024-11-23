@@ -484,7 +484,7 @@ void UIKRigProcessor::ResolveFinalGoalTransforms(const FTransform& WorldToCompon
             ComponentSpaceGoalPosition,
             Goal.PositionAlpha);
 		
-		Goal.FinalBlendedRotation = FQuat::FastLerp(
+		Goal.FinalBlendedRotation = FQuat::Slerp(
             InputPoseBoneTransform.GetRotation(),
             ComponentSpaceGoalRotation,
             Goal.RotationAlpha);
