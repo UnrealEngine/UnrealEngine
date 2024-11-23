@@ -200,7 +200,7 @@ namespace UnrealBuildTool
 		{
 			try
 			{
-				GenerateProjectFilesMode.TryParseProjectFileArgument(Arguments, Logger, out FileReference? ProjectFileArg);
+				Utils.TryParseProjectFileArgument(Arguments, Logger, out FileReference? ProjectFileArg);
 
 				List<UnrealTargetPlatform> Platforms = new();
 				foreach (UnrealTargetPlatform Platform in UnrealTargetPlatform.GetValidPlatforms())
@@ -333,7 +333,7 @@ namespace UnrealBuildTool
 				return 1;
 			}
 
-			GenerateProjectFilesMode.TryParseProjectFileArgument(Arguments, Logger, out FileReference? ProjectFileArg);
+			Utils.TryParseProjectFileArgument(Arguments, Logger, out FileReference? ProjectFileArg);
 			List<string> RawArgs = new List<string> { TargetName, TargetConfiguration, TargetPlatform };
 			if (ProjectFileArg != null)
 			{

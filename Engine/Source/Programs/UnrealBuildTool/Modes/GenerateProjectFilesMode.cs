@@ -79,7 +79,7 @@ namespace UnrealBuildTool
 
 			// Parse rocket-specific arguments.
 			FileReference? ProjectFile;
-			TryParseProjectFileArgument(Arguments, Logger, out ProjectFile);
+			Utils.TryParseProjectFileArgument(Arguments, Logger, out ProjectFile);
 
 			// Apply the XML config again with a project specific BuildConfiguration.xml 
 			XmlConfig.ReadConfigFiles(null, ProjectFile?.Directory, Logger);
@@ -269,75 +269,6 @@ namespace UnrealBuildTool
 				bPerformOneTimeOperations = false;
 			}
 			return Task.FromResult((int)CompilationResult.Succeeded);
-		}
-
-		/// <summary>
-		/// Try to parse the project file from the command line
-		/// </summary>
-		/// <param name="Arguments">The command line arguments</param>
-		/// <param name="Logger">Logger for output</param>
-		/// <param name="ProjectFile">The project file that was parsed</param>
-		/// <returns>True if the project file was parsed, false otherwise</returns>
-		public static bool TryParseProjectFileArgument(CommandLineArguments Arguments, ILogger Logger, [NotNullWhen(true)] out FileReference? ProjectFile)
-		{
-			string? CandidateProjectPath = null;
-
-			// look for -project=<path>, if it does not exist check arguments for anything that has .uproject in it
-			if (!Arguments.TryGetValue("-Project=", out CandidateProjectPath))
-			{
-				// Go through the argument list and try to match poorly (or well..) formed arguments like 
-				// EngineTest, EngineTest.uproject
-				// Collaboration/FooProject
-				// by checking for those in the native project list
-				for (int Idx = 0; Idx < Arguments.Count; Idx++)
-				{
-					if (Arguments[Idx][0] != '-' && Arguments[Idx].EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
-					{
-						CandidateProjectPath = Arguments[Idx];
-						Arguments.MarkAsUsed(Idx);
-						break;
-					}
-				}
-			}
-
-			// We have a project file either via -project= or because there was something called .uproject in the arg list
-			// so now validate it
-			if (!String.IsNullOrEmpty(CandidateProjectPath))
-			{
-				FileReference? CandidateProjectFile = FileReference.FindCorrectCase(new FileReference(CandidateProjectPath));
-
-				// if the path doesn't exist then check native paths (ueprojectdirs)
-				if (!FileReference.Exists(CandidateProjectFile))
-				{
-					// clean everything the user provided to just the name and make sure it has the expected extension
-					string ProjectName = CandidateProjectFile.ChangeExtension("uproject").GetFileName();
-
-					// check native project paths (uprojectdirs)
-					IEnumerable<FileReference> NativeProjectFiles = NativeProjects.EnumerateProjectFiles(Logger);
-
-					CandidateProjectFile = NativeProjectFiles.Where(F => F.GetFileName().Equals(ProjectName, StringComparison.InvariantCultureIgnoreCase)).FirstOrDefault();
-				}
-
-				if (CandidateProjectFile == null || !FileReference.Exists(CandidateProjectFile))
-				{
-					// if we didn't find anything then throw an error as the user explicitly provided a uproject
-					throw new Exception(String.Format("Unable to find project file based on argument {0}", CandidateProjectPath));
-				}
-
-				Logger.LogDebug("Resolved project argument {CandidateProjectPath} to {CandidateProjectFile}", CandidateProjectPath, CandidateProjectFile);
-				ProjectFile = CandidateProjectFile;
-				return true;
-			}
-
-			FileReference? InstalledProjectFile = Unreal.GetInstalledProjectFile();
-			if (InstalledProjectFile != null)
-			{
-				ProjectFile = InstalledProjectFile;
-				return true;
-			}
-
-			ProjectFile = null;
-			return false;
 		}
 	}
 }
