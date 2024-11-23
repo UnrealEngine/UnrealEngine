@@ -6,7 +6,7 @@
 #if !PLATFORM_WINDOWS
 #include <execinfo.h>
 #include <limits.h>
-extern const char* __progname;
+#include <dlfcn.h>
 #else
 #include <conio.h>
 #include <psapi.h>
@@ -194,10 +194,10 @@ namespace uba
 		}
 #else
 		out.Append(TC("ASSERT: ")).Append(*text ? text : TC("Unknown")).Append('\n');
-		if (expr && strcmp(expr, "false") != 0)
+		if (!*text && expr && strcmp(expr, "false") != 0)
 			out.Appendf(TC(" EXPR: %s\n"), expr);
 		if (file && *file)
-			out.Appendf(TC("LOCATION: %s:%u"), file, line);
+			out.Appendf(TC(" LOCATION: %s:%u"), file, line);
 
 		constexpr u32 maxCallers = 100;
 		void* buffer[maxCallers];
@@ -205,29 +205,55 @@ namespace uba
 
 		if (true)
 		{
+			bool tryResolve = false;
 			char progName[256];
-			int res = readlink("/proc/self/exe", progName, sizeof_array(progName));
-			if (res != -1)
+
+			u64 baseOffset = 0;
+			Dl_info info;
+			if (dladdr((void*)&WriteAssertInfo, &info))
 			{
-				progName[res] = 0;
+				if (strstr(info.dli_fname, "UbaDetours"))
+				{
+					baseOffset = u64(info.dli_fbase);
+					strcpy(progName, info.dli_fname);
+					tryResolve = true;
+				}
+			}
+			if (!tryResolve)
+			{
+				int res = readlink("/proc/self/exe", progName, sizeof_array(progName));
+				if (res > 0)
+				{
+					progName[res] = 0;
+					tryResolve = true;
+				}
+			}
+
+			if (tryResolve)
+			{
 				fflush(stdout);
-				char str[4096];
+				char str[2048];
 				strcpy_s(str, sizeof(str), "addr2line");
 				for (int i = 0; i < nptrs; ++i)
 				{
 					char v[32];
-					snprintf(v, sizeof_array(v), " %llx", u64(buffer[i]));
+					u64 offset = u64(buffer[i]);
+					if (offset > baseOffset)
+						offset -= baseOffset;
+					snprintf(v, sizeof_array(v), " %llx", offset);
 					strcat_s(str, sizeof(str), v);
 				}
 				strcat_s(str, sizeof(str), " -e ");
 
 				strcat_s(str, sizeof(str), progName);
 				fflush(stdout);
+
 				if (FILE* fp = popen(str, "r"))
 				{
 					out.Append('\n');
 					u32 index = 0;
 					u32 countBeforeCallstack = out.count;
+					errno = 0;
 					while (fgets(str, sizeof(str), fp) != NULL)
 					{
 						if (str[0] == '?')
@@ -242,10 +268,14 @@ namespace uba
 							continue;
 						if (out.capacity - out.count < strlen(fileName) + 5)
 							break;
-						out.Appendf(TC("  %s"), fileName);
+						out.Appendf(TC(" %s"), fileName);
 					}
+					int errnoCopy = errno;
+					int err = ferror(fp);
 					fclose(fp);
-					if (countBeforeCallstack != out.count)
+					if (err)
+						out.Appendf(TC("   fgets failed for %s (%s)\n"), progName, strerror(errnoCopy));
+					else if (countBeforeCallstack != out.count)
 						return;
 				}
 			}
@@ -258,7 +288,12 @@ namespace uba
 			return;
 		}
 		for (int i = 0; i < nptrs; ++i)
-			out.Appendf(TC("%s\n"), strings[i]);
+		{
+			if (char* absoluteAddressStart = strrchr(strings[i], '['))
+				if (absoluteAddressStart > strings[i] && absoluteAddressStart[-1] == ' ')
+					absoluteAddressStart[-1] = 0;
+			out.Appendf(TC("  %s\n"), strings[i]);
+		}
 		free(strings);
 #endif
 	}

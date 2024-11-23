@@ -958,6 +958,8 @@ UBA_EXPORT char* UBA_WRAPPER(realpath)(const char* path, char* resolved_path)
 
 UBA_EXPORT ssize_t UBA_WRAPPER(readlink)(const char* pathname, char* buf, size_t bufsiz)
 {
+	UBA_INIT_DETOUR(readlink, pathname, buf, bufsiz);
+
 	// Beautiful hack. Some of our tools use je_malloc and dlsym do memory allocation so we end up in a deadlock when initializing detour (since detour use dlsym to figure out true function)
 	if (!g_isDetouring && Equals(pathname, "/etc/je_malloc.conf"))
 	{
@@ -1712,7 +1714,7 @@ UBA_EXPORT int UBA_WRAPPER(symlink)(const char* path1, const char* path2)
 	return TRUE_WRAPPER(symlink)(path1, path2);
 }
 
-UBA_EXPORT ssize_t	 UBA_WRAPPER(pread)(int __fd, void * __buf, size_t __nbyte, off_t __offset)
+UBA_EXPORT ssize_t UBA_WRAPPER(pread)(int __fd, void * __buf, size_t __nbyte, off_t __offset)
 {
 	// char filePath[PATH_MAX];
 	// if (fcntl(__fd, F_GETPATH, filePath) != -1)
@@ -2155,9 +2157,11 @@ UBA_EXPORT int UBA_WRAPPER(waitid)(idtype_t idtype, id_t id, siginfo_t* infop, i
 UBA_EXPORT pid_t UBA_WRAPPER(wait3)(int* status, int options, struct rusage* rusage)
 {
 	UBA_INIT_DETOUR(wait3, status, options, rusage);
-	DEBUG_LOG_TRUE("wait3", "");
 	UBA_ASSERTF(!t_inVfork, "wait3: is in fork");
 	pid_t res =TRUE_WRAPPER(wait3)(status, options, rusage);
+	DEBUG_LOG_TRUE("wait3", "-> %i (%i)", res, *status);
+	if (WIFEXITED(*status))
+		Rpc_UpdateTables();
 	return res;
 }
 
