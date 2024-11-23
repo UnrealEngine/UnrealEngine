@@ -564,7 +564,7 @@ namespace uba
 		KernelStats::GetGlobal().Add(m_kernelStats);
 
 		#if UBA_DEBUG_TRACK_PROCESS
-		g_debugLogger.Info(TC("ProcessExitedStart (%u)\n"), m_id);
+		m_session.m_debugLogger->Info(TC("ProcessExitedStart (%u)\n"), m_id);
 		#endif
 
 		// For some reason a parent can exit before a child. Need to figure out repro for this but I've seen it happen on ClangEditor win64
@@ -616,7 +616,7 @@ namespace uba
 		m_session.ProcessExited(*this, m_processStats.wallTime);
 
 		#if UBA_DEBUG_TRACK_PROCESS
-		g_debugLogger.Info(TC("ProcessExitedDone  (%u)\n"), m_id);
+		m_session.m_debugLogger->Info(TC("ProcessExitedDone  (%u)\n"), m_id);
 		#endif
 	}
 
@@ -1027,7 +1027,7 @@ namespace uba
 		#endif
 
 		#if UBA_DEBUG_TRACK_PROCESS
-		g_debugLogger.Info(TC("CreateChildProcess (%u creating child %u at index %u) %s %s (%s)\n"), m_id, process.m_id, childProcessId-1, process.m_realApplication.c_str(), commandLine, info.logFile);
+		m_session.m_debugLogger->Info(TC("CreateChildProcess (%u creating child %u at index %u) %s %s (%s)\n"), m_id, process.m_id, childProcessId-1, process.m_realApplication.c_str(), commandLineWithoutApplication.c_str(), info.logFile);
 		#endif
 		return true;
 	}
@@ -1077,13 +1077,13 @@ namespace uba
 #endif
 		
 		#if UBA_DEBUG_TRACK_PROCESS
-		g_debugLogger.Info(TC("WaitForChildProcessReady (%u waiting for child %u at index %u)\n"), m_id, process.m_id, processId-1);
+		m_session.m_debugLogger->Info(TC("WaitForChildProcessReady (%u waiting for child %u at index %u)\n"), m_id, process.m_id, processId-1);
 		#endif
 
 		setWaitForParent.Execute();
 
 		#if UBA_DEBUG_TRACK_PROCESS
-		g_debugLogger.Info(TC("WaitForChildProcessReadyDone (%u waiting for child %u at index %u)\n"), m_id, process.m_id, processId-1);
+		m_session.m_debugLogger->Info(TC("WaitForChildProcessReadyDone (%u waiting for child %u at index %u)\n"), m_id, process.m_id, processId-1);
 		#endif
 
 		#if PLATFORM_WINDOWS
@@ -1608,13 +1608,13 @@ namespace uba
 			m_nativeThreadHandle = processInfo.hThread;
 
 			#if UBA_DEBUG_TRACK_PROCESS
-			g_debugLogger.Info(TC("CreateRealProcess  (%u) %s %s\n"), m_id, m_realApplication.c_str(), m_startInfo.arguments);
+			m_session.m_debugLogger->Info(TC("CreateRealProcess  (%u) %s %s\n"), m_id, m_realApplication.c_str(), m_startInfo.arguments);
 			#endif
 		}
 		else
 		{
 			#if UBA_DEBUG_TRACK_PROCESS
-			g_debugLogger.Info(TC("WaitingForParentReady (%u)\n"), m_id);
+			m_session.m_debugLogger->Info(TC("WaitingForParentReady (%u)\n"), m_id);
 			#endif
 
 			WaitForParent();
@@ -1622,7 +1622,7 @@ namespace uba
 				return UBA_EXIT_CODE(7);
 
 			#if UBA_DEBUG_TRACK_PROCESS
-			g_debugLogger.Info(TC("WaitingForParentReadyDone (%u)\n"), m_id);
+			m_session.m_debugLogger->Info(TC("WaitingForParentReadyDone (%u)\n"), m_id);
 			#endif
 
 			m_extractExports = m_parentProcess->m_extractExports;
@@ -1945,13 +1945,13 @@ namespace uba
 			pipeGuard0.Cancel();
 
 			#if UBA_DEBUG_TRACK_PROCESS
-			g_debugLogger.Info(TC("CreateRealProcess  (%u) %s %.100s\n"), m_id, m_realApplication.c_str(), m_startInfo.arguments);
+			m_session.m_debugLogger->Info(TC("CreateRealProcess  (%u) %s %.100s\n"), m_id, m_realApplication.c_str(), m_startInfo.arguments);
 			#endif
 		}
 		else
 		{
 			#if UBA_DEBUG_TRACK_PROCESS
-			g_debugLogger.Info(TC("WaitingForParent (%u) %.100s\n"), m_id, m_realApplication.c_str());
+			m_session.m_debugLogger->Info(TC("WaitingForParent (%u) %.100s\n"), m_id, m_realApplication.c_str());
 			#endif
 
 			//logger.Info("Waiting for parent");

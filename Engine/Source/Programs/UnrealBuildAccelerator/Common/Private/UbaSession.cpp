@@ -268,9 +268,9 @@ namespace uba
 		}
 
 		#if UBA_DEBUG_TRACK_DIR
-		g_debugLogger.BeginScope();
-		auto dg = MakeGuard([]() { g_debugLogger.EndScope(); });
-		g_debugLogger.Info(TC("TRACKDIR %s\n"), dirPath);
+		m_debugLogger->BeginScope();
+		auto dg = MakeGuard([&]() { m_debugLogger->EndScope(); });
+		m_debugLogger->Info(TC("TRACKDIR %s\n"), dirPath);
 		#endif
 
 
@@ -292,7 +292,7 @@ namespace uba
 				memoryWriter.WriteString(e.name, e.nameLen);
 
 				#if UBA_DEBUG_TRACK_DIR
-				g_debugLogger.Info(TC("    %s (Size: %llu, Key: %s, Id: %llu)\n"), e.name, e.size, KeyToString(fileKey).data, e.id);
+				m_debugLogger->Info(TC("    %s (Size: %llu, Key: %s, Id: %llu)\n"), e.name, e.size, KeyToString(fileKey).data, e.id);
 				#endif
 
 				u64 id = e.id;
@@ -851,7 +851,7 @@ namespace uba
 		}
 
 		#if UBA_DEBUG_TRACK_DIR
-		g_debugLogger.Info(TC("TRACKADD    %s (Size: %llu, Key: %s, Id: %llu)\n"), fileName.data, fileSize, KeyToString(fileNameKey).data, fileIndex);
+		m_debugLogger->Info(TC("TRACKADD    %s (Size: %llu, Key: %s, Id: %llu)\n"), fileName.data, fileSize, KeyToString(fileNameKey).data, fileIndex);
 		#endif
 
 
@@ -928,7 +928,7 @@ namespace uba
 		}
 
 		#if UBA_DEBUG_TRACK_DIR
-		g_debugLogger.Info(TC("TRACKDEL    %s (Key: %s)\n"), fileName.data, KeyToString(fileNameKey).data);
+		m_debugLogger->Info(TC("TRACKDEL    %s (Key: %s)\n"), fileName.data, KeyToString(fileNameKey).data);
 		#endif
 
 		SCOPED_WRITE_LOCK(dirTable.m_memoryLock, memoryLock);
@@ -1000,7 +1000,7 @@ namespace uba
 				return m_logger.Error("Failed to find file %s", applicationName);
 			//UBA_ASSERTF(false, TC("DIR NOT FOUND: %s"), applicationName);
 			#else
-			return m_logger.Error("Code path not implemented for linux!");
+			return m_logger.Error("Code path not implemented for linux! (CopyImports %s)", library);
 			#endif
 
 			applicationName = temp;
@@ -1137,7 +1137,7 @@ namespace uba
 	bool Session::Create(const SessionCreateInfo& info)
 	{
 		#if UBA_DEBUG_LOGGER
-		StartDebugLogger(m_logger, StringBuffer<512>().Append(m_sessionDir).Append(TC("SessionDebug.log")).data);
+		m_debugLogger = StartDebugLogger(m_logger, StringBuffer<512>().Append(m_sessionDir).Append(TC("SessionDebug.log")).data);
 		#endif
 
 		#if PLATFORM_WINDOWS
@@ -1266,7 +1266,7 @@ namespace uba
 		//#endif
 
 		#if UBA_DEBUG_LOGGER
-		StopDebugLogger();
+		m_debugLogger = StopDebugLogger(m_debugLogger);
 		#endif
 	}
 

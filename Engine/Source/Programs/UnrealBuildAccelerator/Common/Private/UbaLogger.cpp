@@ -414,16 +414,17 @@ namespace uba
 		FileAccessor* m_file = nullptr;
 		ReaderWriterLock m_logLock;
 
-	} g_debugLogWriter;
+	};
 
-	bool StartDebugLogger(Logger& outerLogger, const tchar* fileName)
+	Logger* StartDebugLogger(Logger& outerLogger, const tchar* fileName)
 	{
-		g_debugLogWriter.m_fileName = fileName;
-		auto fa = new FileAccessor(outerLogger, g_debugLogWriter.m_fileName.c_str());
+		auto debugWriter = new DebugLogWriter();
+		debugWriter->m_fileName = fileName;
+		auto fa = new FileAccessor(outerLogger, debugWriter->m_fileName.c_str());
 		if (!fa->CreateWrite())
 		{
 			delete fa;
-			return false;
+			return new LoggerWithWriter(g_nullLogWriter);
 		}
 
 		#if PLATFORM_WINDOWS
@@ -431,20 +432,28 @@ namespace uba
 		fa->Write(utf8BOM, sizeof(utf8BOM));
 		#endif
 
-		g_debugLogWriter.m_file = fa;
-		return true;
+		debugWriter->m_file = fa;
+		return new LoggerWithWriter(*debugWriter);
 	}
 
-	void StopDebugLogger()
+	Logger* StopDebugLogger(Logger* logger)
 	{
-		if (!g_debugLogWriter.m_file)
-			return;
-		g_debugLogWriter.m_file->Close();
-		delete g_debugLogWriter.m_file;
-		g_debugLogWriter.m_file = nullptr;
+		auto debugLogger = (LoggerWithWriter*)logger;
+		if (&debugLogger->m_writer != &g_nullLogWriter)
+		{
+			auto debugWriter = (DebugLogWriter*)&debugLogger->m_writer;
+			if (debugWriter->m_file)
+			{
+				debugWriter->m_file->Close();
+				delete debugWriter->m_file;
+				debugWriter->m_file = nullptr;
+			}
+			delete debugWriter;
+		}
+		delete debugLogger;
+		return nullptr;
 	}
 
-	LoggerWithWriter g_debugLogger(g_debugLogWriter);
 #endif
 
 	#if UBA_TRACK_CONTENTION

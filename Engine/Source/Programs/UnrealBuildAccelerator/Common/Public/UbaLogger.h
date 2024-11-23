@@ -82,9 +82,8 @@ namespace uba
 
 
 	#if UBA_DEBUG_LOGGER
-	bool StartDebugLogger(Logger& outerLogger, const tchar* fileName);
-	void StopDebugLogger();
-	extern LoggerWithWriter g_debugLogger;
+	Logger* StartDebugLogger(Logger& outerLogger, const tchar* fileName);
+	Logger* StopDebugLogger(Logger* logger);
 	#endif
 
 	void PrintContentionSummary(class Logger& logger);

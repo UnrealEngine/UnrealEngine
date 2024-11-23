@@ -652,6 +652,11 @@ namespace uba
 			if (!msg.Send(reader, Stats().sendFileMsg))
 				return m_logger.Error(TC("Failed to send file %s to server"), source.name.c_str());
 		}
+
+		#if UBA_DEBUG_LOGGER
+		m_debugLogger->Info(TC("SENDFILE %s\n"), destination);
+		#endif
+
 		if (!reader.ReadBool())
 			return m_logger.Error(TC("Server failed to receive file %s (%s)"), source.name.c_str(), destination);
 		return true;

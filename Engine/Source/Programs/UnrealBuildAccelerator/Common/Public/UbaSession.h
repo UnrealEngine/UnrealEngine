@@ -287,6 +287,10 @@ namespace uba
 		GetNextProcessFunction m_getNextProcessFunction;
 		CustomServiceFunction m_customServiceFunction;
 
+		#if UBA_DEBUG_LOGGER
+		Logger* m_debugLogger = nullptr;
+		#endif
+
 		friend class ProcessImpl;
 	};
 
