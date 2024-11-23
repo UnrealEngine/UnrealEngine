@@ -201,15 +201,20 @@ bool FDynamicMeshSculptLayers::CheckValidity(const FDynamicMeshAttributeSet* Att
 		bValid = (AttributeSet->GetParentMesh() == Layer.GetParent()) && bValid;
 	}
 
-	switch (FailMode)
+	if (!bValid)
 	{
-	case EValidityCheckFailMode::Check:
-		check(false);
-	case EValidityCheckFailMode::Ensure:
-		ensure(false);
-	default:
-		return false;
+		switch (FailMode)
+		{
+		case EValidityCheckFailMode::Check:
+			check(false);
+		case EValidityCheckFailMode::Ensure:
+			ensure(false);
+		default:
+			return false;
+		}
 	}
+
+	return true;
 }
 
 bool FDynamicMeshSculptLayers::UpdateLayersFromMesh()
