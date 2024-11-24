@@ -1521,9 +1521,13 @@ bool Shared_MoveFile(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, DWORD dw
 
 	DEBUG_LOG_DETOURED(L"MoveFileExW", L"(PIPE) (%ls to %ls) -> %ls (%u)", lpExistingFileName, lpNewFileName, ToString(result), errorCode);
 
-	g_directoryTable.ParseDirectoryTable(directoryTableSize);
-	g_mappedFileTable.SetDeleted(sourceKey, source.data, true);
-	g_mappedFileTable.SetDeleted(destKey, dest.data, false);
+	if (result)
+	{
+		g_directoryTable.ParseDirectoryTable(directoryTableSize);
+		g_mappedFileTable.SetDeleted(sourceKey, source.data, true);
+		g_mappedFileTable.SetDeleted(destKey, dest.data, false);
+	}
+
 	SetLastError(errorCode);
 
 	return result;

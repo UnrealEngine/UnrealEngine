@@ -75,14 +75,14 @@ namespace uba
 		// This is an optimization to not store the file in the mapping table since it will not be read again and would just take up space
 		virtual bool IsRarelyRead(const StringView& file) const
 		{
-			return false;
+			return true;
 		}
 
 		// Return true if the file is never/rarely read after it was written.
 		// This is an optimization where the written file is not kept in file mappings after written
 		virtual bool IsRarelyReadAfterWritten(const StringView& fileName) const
 		{
-			return false;
+			return true;
 		}
 
 		virtual bool AllowStorageProxy(const StringView& file) const

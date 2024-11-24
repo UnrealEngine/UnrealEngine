@@ -294,11 +294,6 @@ namespace uba
 			return fileName.Contains(TC(".tmp")); // both .so.tmp and .tmp123456
 		}
 
-		virtual bool IsRarelyRead(const StringView& file) const override
-		{
-			return file.EndsWith(TC(".so.rsp"));
-		}
-
 		virtual u64 FileTypeMaxSize(const StringView& file, bool isSystemOrTempFile) const override
 		{
 			return 14ull * 1024 * 1024 * 1024; // This is ridiculous (needed for asan targets)
