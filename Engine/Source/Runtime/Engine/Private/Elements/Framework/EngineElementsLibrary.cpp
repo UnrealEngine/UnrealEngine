@@ -401,7 +401,10 @@ void UEngineElementsLibrary::UnregisterActorElement(const AActor* InActor)
 #if WITH_EDITOR
 void UEngineElementsLibrary::CreateEditorActorElement(const AActor* Actor)
 {
-	EngineElementsLibraryUtil::CreateEditorTypedElement<AActor, FActorElementData>(Actor, GActorElementOwnerStore, &UEngineElementsLibrary::CreateActorElement);
+	if (Actor->GetLevel())
+	{
+		EngineElementsLibraryUtil::CreateEditorTypedElement<AActor, FActorElementData>(Actor, GActorElementOwnerStore, &UEngineElementsLibrary::CreateActorElement);
+	}
 }
 
 void UEngineElementsLibrary::DestroyEditorActorElement(const AActor* Actor)
