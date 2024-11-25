@@ -40,6 +40,7 @@
 #include "Misc/ScopedSlowTask.h"
 #include "Nodes/InterchangeBaseNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
+#include "Nodes/InterchangeSourceNode.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Rendering/SkeletalMeshLODImporterData.h"
 #include "Rendering/SkeletalMeshLODModel.h"
@@ -1058,6 +1059,18 @@ namespace UE
 				ensure(RootJointNode->GetCustomLocalTransform(RootJointNodeLocalTransform));
 				FTransform BakeToRootJointTransfromModifier = RootJointNodeGlobalTransform.Inverse() * RootJointNodeLocalTransform; //It is used for !bBakeMeshes, and so the GlobalTransform will be inversed out when multiplied into the CustomBindPoseGlobalTransform
 				FTransform BakeFromRootJointTransfromModifier = RootJointNodeLocalTransform.Inverse() * RootJointNodeGlobalTransform * GlobalOffsetTransform.Inverse(); //GlobalOffseTransform will be added by the BindPoseGlobalTransform when bBakeMeshes && !bRootAncestorOfMeshDependency is used
+
+				{
+					// Temporary 5.5.2: fbx legacy has a special way to bake the skeletal mesh that do not fit the interchange standard.
+					// This fix the issue with blender armature bone skip if the armature has transform not identity.
+					const UInterchangeSourceNode* SourceNode = UInterchangeSourceNode::GetUniqueInstance(Arguments.NodeContainer);
+					bool bUseSceneNodeGlobalTransform = false;
+					SourceNode->GetBooleanAttribute(TEXT("SkeletalMesh-Bake-UseSceneNodeGlobalTransform"), bUseSceneNodeGlobalTransform);
+					if (bUseSceneNodeGlobalTransform)
+					{
+						BakeFromRootJointTransfromModifier.SetIdentity();
+					}
+				}
 
 				//Scope to query the mesh node
 				{
