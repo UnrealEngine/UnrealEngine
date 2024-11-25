@@ -26,11 +26,52 @@ static FAutoConsoleVariableRef CVarPoseSearchInteractionIslandResultPolicy(TEXT(
 
 // Utils functions
 ///////////////////////////////////////////////////////////
-static FInteractionSearchResult InitSearchResult(const FSearchResult& SearchResult, int32 SearchIndex)
+static FInteractionSearchResult InitSearchResult(const FSearchResult& SearchResult, const FInteractionSearchContext& SearchContext, int32 SearchIndex)
 {
 	FInteractionSearchResult InteractionSearchResult;
 	static_cast<FSearchResult&>(InteractionSearchResult) = SearchResult;
 	InteractionSearchResult.SearchIndex = SearchIndex;
+
+	const int32 AnimContextsNum = SearchContext.AnimContexts.Num();
+	InteractionSearchResult.ActorRootTransforms.SetNum(AnimContextsNum);
+	InteractionSearchResult.ActorRootBoneTransforms.SetNum(AnimContextsNum);
+
+	for (int32 AnimContextIndex = 0; AnimContextIndex < AnimContextsNum; ++AnimContextIndex)
+	{
+		if (const UObject* AnimContext = SearchContext.AnimContexts[AnimContextIndex].Get())
+		{
+			if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext))
+			{
+				if (const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = SearchContext.HistoryCollectors[AnimContextIndex])
+				{
+					const USkeleton* Skeleton = AnimInstance->GetRequiredBonesOnAnyThread().GetSkeletonAsset();
+					check(Skeleton);
+					HistoryCollector->GetPoseHistory().GetTransformAtTime(0.f, InteractionSearchResult.ActorRootBoneTransforms[AnimContextIndex], Skeleton, RootBoneIndexType, ComponentSpaceIndexType);
+
+					// @todo: should we use the pose history ActorRootTransforms?
+					//HistoryCollector->GetPoseHistory().GetTransformAtTime(0.f, InteractionSearchResult.ActorRootTransforms[AnimContextIndex], Skeleton, ComponentSpaceIndexType, WorldSpaceIndexType);
+					InteractionSearchResult.ActorRootTransforms[AnimContextIndex] = AnimInstance->GetSkelMeshComponent()->GetComponentTransform();
+				}
+				else
+				{
+					InteractionSearchResult.ActorRootBoneTransforms[AnimContextIndex] = FTransform::Identity;
+					InteractionSearchResult.ActorRootTransforms[AnimContextIndex] = AnimInstance->GetSkelMeshComponent()->GetComponentTransform();
+				}
+			}
+			else
+			{
+				unimplemented();
+				InteractionSearchResult.ActorRootTransforms[AnimContextIndex] = FTransform::Identity;
+				InteractionSearchResult.ActorRootBoneTransforms[AnimContextIndex] = FTransform::Identity;
+			}
+		}
+		else
+		{
+			InteractionSearchResult.ActorRootTransforms[AnimContextIndex] = FTransform::Identity;
+			InteractionSearchResult.ActorRootBoneTransforms[AnimContextIndex] = FTransform::Identity;
+		}
+	}
+
 	return InteractionSearchResult;
 }
 
@@ -117,7 +158,7 @@ static void InitSearchResults(TArray<FInteractionSearchResult>& SearchResults, T
 			if (PoseSearchResults[BestSearchIndex].IsValid())
 			{
 				SearchResults.SetNum(1, EAllowShrinking::No);
-				SearchResults[0] = InitSearchResult(PoseSearchResults[BestSearchIndex], BestSearchIndex);
+				SearchResults[0] = InitSearchResult(PoseSearchResults[BestSearchIndex], SearchContexts[BestSearchIndex], BestSearchIndex);
 			}
 		}
 		else
@@ -128,7 +169,7 @@ static void InitSearchResults(TArray<FInteractionSearchResult>& SearchResults, T
 			{
 				if (IsPoseSearchResultUsable(SearchIndex, PoseSearchResults, SearchContexts, VisitedAnimContexts))
 				{
-					SearchResults.Add(InitSearchResult(PoseSearchResults[SearchIndex], SearchIndex));
+					SearchResults.Add(InitSearchResult(PoseSearchResults[SearchIndex], SearchContexts[SearchIndex], SearchIndex));
 					
 					for (const TWeakObjectPtr<const UObject>& SearchAnimContext : SearchContexts[SearchIndex].AnimContexts)
 					{
@@ -143,6 +184,42 @@ static void InitSearchResults(TArray<FInteractionSearchResult>& SearchResults, T
 
 // FInteractionSearchContext
 ///////////////////////////////////////////////////////////
+bool FInteractionSearchContext::IsEquivalent(const FInteractionSearchContext& Other) const
+{
+	if (Database != Other.Database)
+	{
+		return false;
+	}
+
+	const int32 Num = AnimContexts.Num();
+	if (Num != Other.AnimContexts.Num())
+	{
+		return false;
+	}
+
+	int32 CommonRoledAnimContexts = 0;
+	for (int32 IndexThis = 0; IndexThis < Num; ++IndexThis)
+	{
+		for (int32 IndexOther = 0; IndexOther < Num; ++IndexOther)
+		{
+			if (AnimContexts[IndexThis] == Other.AnimContexts[IndexOther] &&
+				HistoryCollectors[IndexThis] == Other.HistoryCollectors[IndexOther] &&
+				Roles[IndexThis] == Other.Roles[IndexOther])
+			{
+				++CommonRoledAnimContexts;
+			}
+		}
+	}
+
+	// using >= in case there are duplicated AnimContexts in this or Other (this->IsValid() should be false!)
+	if (CommonRoledAnimContexts >= Num)
+	{
+		return true;
+	}
+
+	return false;
+}
+
 #if DO_CHECK
 bool FInteractionSearchContext::CheckForConsistency() const
 {
@@ -212,84 +289,31 @@ bool FInteractionSearchContext::CheckForConsistency() const
 
 	return true;
 }
+
+void FInteractionSearchContext::TestHistoryCollectorsThreadingAccess() const
+{
+	for (int32 Index = 0; Index < AnimContexts.Num(); ++Index)
+	{
+		const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContexts[Index].Get());
+		const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector = HistoryCollectors[Index];
+		
+		if (AnimInstance && HistoryCollector)
+		{
+			const USkeleton* Skeleton = AnimInstance->GetRequiredBonesOnAnyThread().GetSkeletonAsset();
+			check(Skeleton);
+
+			FTransform ActorRootBoneTransform;
+			HistoryCollector->GetPoseHistory().GetTransformAtTime(0.f, ActorRootBoneTransform, Skeleton, RootBoneIndexType, ComponentSpaceIndexType);
+		}
+	}
+}
 #endif // DO_CHECK
-
-bool FInteractionSearchContext::IsEquivalent(const FInteractionSearchContext& Other) const
-{
-	if (Database != Other.Database)
-	{
-		return false;
-	}
-
-	const int32 Num = AnimContexts.Num();
-	if (Num != Other.AnimContexts.Num())
-	{
-		return false;
-	}
-
-	int32 CommonRoledAnimContexts = 0;
-	for (int32 IndexThis = 0; IndexThis < Num; ++IndexThis)
-	{
-		for (int32 IndexOther = 0; IndexOther < Num; ++IndexOther)
-		{
-			if (AnimContexts[IndexThis] == Other.AnimContexts[IndexOther] &&
-				HistoryCollectors[IndexThis] == Other.HistoryCollectors[IndexOther] &&
-				Roles[IndexThis] == Other.Roles[IndexOther])
-			{
-				++CommonRoledAnimContexts;
-			}
-		}
-	}
-
-	// using >= in case there are duplicated AnimContexts in this or Other (this->IsValid() should be false!)
-	if (CommonRoledAnimContexts >= Num)
-	{
-		return true;
-	}
-
-	return false;
-}
-
-bool FInteractionSearchContext::GetActorTransforms(TArrayView<FTransform> ActorTransforms, const UMultiAnimAsset* MultiAnimAsset) const
-{
-	check(MultiAnimAsset);
-	check(ActorTransforms.Num() == MultiAnimAsset->GetNumRoles());
-
-	const FRoleToIndex InteractionSearchContextRoleToIndex = MakeRoleToIndex(Roles);
-
-	bool bAllRolesResolved = true;
-	for (int32 MultiAnimAssetRoleIndex = 0; MultiAnimAssetRoleIndex < MultiAnimAsset->GetNumRoles(); ++MultiAnimAssetRoleIndex)
-	{
-		const FRole& MultiAnimAssetRole = MultiAnimAsset->GetRole(MultiAnimAssetRoleIndex);
-
-		if (const int32* InteractionSearchContextRoleIndex = InteractionSearchContextRoleToIndex.Find(MultiAnimAssetRole))
-		{
-			if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContexts[*InteractionSearchContextRoleIndex].Get()))
-			{
-				ActorTransforms[MultiAnimAssetRoleIndex] = AnimInstance->GetSkelMeshComponent()->GetComponentTransform();
-			}
-			else
-			{
-				ActorTransforms[MultiAnimAssetRoleIndex] = FTransform::Identity;
-				bAllRolesResolved = false;
-				break;
-			}
-		}
-		else
-		{
-			ActorTransforms[MultiAnimAssetRoleIndex] = FTransform::Identity;
-			bAllRolesResolved = false;
-			break;
-		}
-	}
-	return bAllRolesResolved;
-}
 
 // FInteractionSearchResult
 ///////////////////////////////////////////////////////////
 bool FInteractionSearchResult::operator==(const FInteractionSearchResult& Other) const
 {
-	// not checking for SearchIndex equality
+	// not checking SearchIndex, nor ActorRootTransforms, nor ActorRootBoneTransforms for equality
 	return static_cast<const FSearchResult&>(*this) == static_cast<const FSearchResult&>(Other);
 }
 
@@ -536,8 +560,53 @@ bool FInteractionIsland::IsUninjected() const
 	return PostTickComponents.IsEmpty();
 }
 
+const AActor* FInteractionIsland::GetMainActor() const
+{
+	if (!IsUninjected())
+	{
+		if (const UActorComponent* ActorComponent = PostTickComponents[0].Get())
+		{
+			return ActorComponent->GetOwner();
+		}
+	}
+	return nullptr;
+}
+
+bool FInteractionIsland::CanPerformSearch(const UObject* AnimContext) const
+{
+	check(AnimContext);
+
+	const UAnimInstance* AnimInstance = Cast<UAnimInstance>(AnimContext);
+	if (!AnimInstance)
+	{
+		// @todo: implement AnimNext support (AnimContext is not an UAnimInstance)
+		unimplemented();
+		return false;
+	}
+
+	const AActor* MainActor = GetMainActor();
+	if (!MainActor)
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::CanPerformSearch invalid MainActor during the search!"));
+		return false;
+	}
+
+	const AActor* Actor = AnimInstance->GetOwningActor();
+	check(Actor);
+
+	if (Actor != MainActor)
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::CanPerformSearch search NOT performed by the MainActor!"));
+		return false;
+	}
+	
+	return true;
+}
+
 bool FInteractionIsland::DoSearch_AnyThread(UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result)
 {
+	check(AnimContext);
+
 	bool bDoPerfomSearch = false;
 	{
 		// thread safety note!
@@ -549,6 +618,24 @@ bool FInteractionIsland::DoSearch_AnyThread(UObject* AnimContext, const FPoseSea
 		//			fly of FInteractionIsland within the same island that requires searches is forbidden
 		FScopeLock Lock(&SearchResultsMutex);
 		bDoPerfomSearch = !bSearchPerfomed;
+
+		if (bDoPerfomSearch)
+		{
+			if (!CanPerformSearch(AnimContext))
+			{
+				// search failed, because AnimContext is not the context from the main actor. continuing the search would lead to threading issues,
+				// since the threading model expect the main actor to perform the search! (this happens when recompiling animation blue prints..)
+				bSearchPerfomed = true;
+				InitSearchResults(SearchResults, TConstArrayView<FSearchResult>(), TConstArrayView<FInteractionSearchContext>());
+
+				Result = FPoseSearchInteractionBlueprintResult();
+				return false;
+			}
+		}
+		else
+		{
+			return GetResult_AnyThread(AnimContext, Result);
+		}
 	}
 
 	if (bDoPerfomSearch)
@@ -641,65 +728,44 @@ bool FInteractionIsland::DoSearch_AnyThread(UObject* AnimContext, const FPoseSea
 				PoseSearchResults[SearchIndex] = PoseSearchResult;
 			}
 		}
+		
+		// locking to update SearchResults and bSearchPerfomed
+		FScopeLock Lock(&SearchResultsMutex);
 
-		if (!PoseSearchResults.IsEmpty())
+		if (!bSearchPerfomed)
 		{
-			// locking to update SearchResults and bSearchPerfomed
-			FScopeLock Lock(&SearchResultsMutex);
+			InitSearchResults(SearchResults, PoseSearchResults, SearchContexts);
 
-			if (!bSearchPerfomed)
-			{
-				InitSearchResults(SearchResults, PoseSearchResults, SearchContexts);
-
-				bSearchPerfomed = true;
-			}
-			else
-			{
-				UE_LOG(LogPoseSearch, Warning, TEXT("FInteractionIsland::DoSearch_AnyThread performance warning: performed duplicated search :("));
+			bSearchPerfomed = true;
+		}
+		else
+		{
+			UE_LOG(LogPoseSearch, Warning, TEXT("FInteractionIsland::DoSearch_AnyThread performance warning: performed duplicated search :("));
 				
 #if DO_CHECK
-				TArray<FInteractionSearchResult> CompareSearchResults;
-				InitSearchResults(CompareSearchResults, PoseSearchResults, SearchContexts);
+			TArray<FInteractionSearchResult> CompareSearchResults;
+			InitSearchResults(CompareSearchResults, PoseSearchResults, SearchContexts);
 
-				if (CompareSearchResults != SearchResults)
-				{
-					UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::DoSearch_AnyThread duplicated search differs from original one. Searches are NOT deterministic!"));
-				}
-#endif // DO_CHECK
-			}
-	
-			// calling this funtion within this scope since we already locked SearchResultsMutex
-			return GetResult_AnyThread(AnimContext, Result);
-		}
-	}
-
-	return GetResult_AnyThread(AnimContext, Result);
-}
-
-FInteractionSearchContext FInteractionIsland::FindSearchContext_AnyThread(UObject* AnimContext)
-{
-	FScopeLock Lock(&SearchResultsMutex);
-
-	if (bSearchPerfomed)
-	{
-		for (const FInteractionSearchResult& SearchResult : SearchResults)
-		{
-			const FInteractionSearchContext& SearchContext = SearchContexts[SearchResult.SearchIndex];
-			for (int32 AnimContextIndex = 0; AnimContextIndex < SearchContext.AnimContexts.Num(); ++AnimContextIndex)
+			if (CompareSearchResults != SearchResults)
 			{
-				if (SearchContext.AnimContexts[AnimContextIndex].Get() == AnimContext)
-				{
-					return SearchContext;
-				}
+				UE_LOG(LogPoseSearch, Error, TEXT("FInteractionIsland::DoSearch_AnyThread duplicated search differs from original one. Searches are NOT deterministic!"));
 			}
+#endif // DO_CHECK
 		}
+	
+		// calling this funtion within this scope since we already locked SearchResultsMutex
+		return GetResult_AnyThread(AnimContext, Result);
 	}
 
-	return FInteractionSearchContext();
+	checkNoEntry();
+	Result = FPoseSearchInteractionBlueprintResult();
+	return false;
 }
 
 bool FInteractionIsland::GetResult_AnyThread(UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result)
 {
+	check(AnimContext);
+
 	// locking to read SearchResults
 	FScopeLock Lock(&SearchResultsMutex);
 
@@ -750,12 +816,31 @@ bool FInteractionIsland::GetResult_AnyThread(UObject* AnimContext, FPoseSearchIn
 				//	}
 				//}
 
+				if (const UMultiAnimAsset* MultiAnimAsset = Cast<UMultiAnimAsset>(Result.SelectedAnimation))
+				{
+					const int32 NumRoles = MultiAnimAsset->GetNumRoles();
+					Result.ActorRootTransforms.SetNum(NumRoles);
+					Result.ActorRootBoneTransforms.SetNum(NumRoles);
+
+					const FRoleToIndex InteractionSearchContextRoleToIndex = MakeRoleToIndex(SearchContext.Roles);
+
+					for (int32 MultiAnimAssetRoleIndex = 0; MultiAnimAssetRoleIndex < NumRoles; ++MultiAnimAssetRoleIndex)
+					{
+						if (const int32* InteractionSearchContextRoleIndex = InteractionSearchContextRoleToIndex.Find(MultiAnimAsset->GetRole(MultiAnimAssetRoleIndex)))
+						{
+							Result.ActorRootTransforms[MultiAnimAssetRoleIndex] = SearchResult.ActorRootTransforms[*InteractionSearchContextRoleIndex];
+							Result.ActorRootBoneTransforms[MultiAnimAssetRoleIndex] = SearchResult.ActorRootBoneTransforms[*InteractionSearchContextRoleIndex];
+						}
+					}
+				}
+
 				// we found our AnimContext: we can stop searching
 				return true;
 			}
 		}
 	}
 
+	Result = FPoseSearchInteractionBlueprintResult();
 	return false;
 }
 

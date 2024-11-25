@@ -12,6 +12,7 @@
 // with one of the roles in RolesFilter (if empty ANY of the Database roles can be taken) the MotionMatchInteraction_Pure will ultimately setup a motion matching query
 // using looking for the pose history "PoseHistoryName" to gather bone and trajectory positions for this character for an interaction to be valid,
 // the query needs to find all the other interacting characters within BroadPhaseRadius, and reach a maximum cost of MaxCost
+// Experimental, this feature might be removed without warning, not for production use
 USTRUCT(Experimental, BlueprintType, Category = "Animation|Pose Search")
 struct POSESEARCH_API FPoseSearchInteractionAvailability
 {
@@ -34,6 +35,7 @@ struct POSESEARCH_API FPoseSearchInteractionAvailability
 	float MaxCost = 0.f;
 };
 
+// Experimental, this feature might be removed without warning, not for production use
 USTRUCT(Experimental, BlueprintType, Category="Animation|Pose Search")
 struct POSESEARCH_API FPoseSearchInteractionBlueprintResult
 {
@@ -79,8 +81,17 @@ public:
 	// assigned role to this character (AnimInstance)
 	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
 	FName Role;
+
+	// cached actors root transforms for all the roles in SelectedAnimation (as UMultiAnimAsset)
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
+	TArray<FTransform> ActorRootTransforms;
+
+	// cached actors root bone transforms for all the roles in SelectedAnimation (as UMultiAnimAsset)
+	UPROPERTY(Transient, VisibleAnywhere, BlueprintReadOnly, Category=State)
+	TArray<FTransform> ActorRootBoneTransforms;
 };
 
+// Experimental, this feature might be removed without warning, not for production use
 UCLASS(Experimental)
 class UPoseSearchInteractionLibrary : public UBlueprintFunctionLibrary
 {
@@ -107,10 +118,6 @@ public:
 
 	// version of MotionMatchInteraction_Pure referencing directly the HistoryCollector rather than looking for it by name
 	static FPoseSearchInteractionBlueprintResult MotionMatchInteraction(const TArrayView<const FPoseSearchInteractionAvailability> Availabilities, UObject* AnimInstance, const FPoseSearchContinuingProperties& ContinuingProperties, const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector, bool bValidateResultAgainstAvailabilities = true);
-
-	// returns the associated FInteractionSearchContext to AnimContext. We do a copy to be thread safe.
-	// check FInteractionSearchContext::IsValid for its validity
-	static UE::PoseSearch::FInteractionSearchContext FindSearchContext_AnyThread(UObject* AnimContext);
 
 	UFUNCTION(Experimental, BlueprintPure, Category = "Animation|Pose Search", meta = (BlueprintThreadSafe))
 	static FPoseSearchContinuingProperties GetMontageContinuingProperties(UAnimInstance* AnimInstance);

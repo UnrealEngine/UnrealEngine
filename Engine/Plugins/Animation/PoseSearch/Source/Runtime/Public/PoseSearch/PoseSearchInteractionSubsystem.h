@@ -4,6 +4,7 @@
 
 #include "Subsystems/WorldSubsystem.h"
 #include "PoseSearch/PoseSearchInteractionLibrary.h"
+#include "PoseSearch/PoseSearchInteractionValidator.h"
 #include "PoseSearchInteractionSubsystem.generated.h"
 
 struct FPoseSearchContinuingProperties;
@@ -54,7 +55,7 @@ typedef TMap<TWeakObjectPtr<UObject>, TArray<FInteractionAvailabilityEx>> FAvail
 //			{
 //				for each Actor[k][i]
 //				{
-//					Tick CharacterMovementComponent[k][i]
+//					Tick CharacterMovementComponent[k][i] in parallel
 //				}
 // 
 //				Tick Island[k].PreTickFunction (that eventually generates the trajectories with all the updated CMCs)
@@ -66,7 +67,7 @@ typedef TMap<TWeakObjectPtr<UObject>, TArray<FInteractionAvailabilityEx>> FAvail
 //				for each Actor[k][i]
 //				{
 //					if (i != 0)
-//						Tick SkeletalMeshComponent[k][i] (that DoSearch_AnyThread get the cached result calculated by Tick Actor[k][0].SkeletalMeshComponent)
+//						Tick SkeletalMeshComponent[k][i] (that DoSearch_AnyThread get the cached result calculated by Tick Actor[k][0].SkeletalMeshComponent) in parallel
 //				}
 //			}
 // - next frame UPoseSearchInteractionLibrary::MotionMatchInteraction_Pure(TArray<FPoseSearchInteractionAvailability> Availabilities, UObject* AnimInstance), with the context of all the published 
@@ -99,23 +100,27 @@ public:
 		const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result,
 		FName PoseHistoryName, const FAnimNode_PoseSearchHistoryCollector_Base* HistoryCollector, bool bValidateResultAgainstAvailabilities);
 
-	// returns the associated FInteractionSearchContext to AnimContext. We do a copy to be thread safe.
-	// check FInteractionSearchContext::IsValid for its validity
-	UE::PoseSearch::FInteractionSearchContext FindSearchContext_AnyThread(UObject* AnimContext);
-
 private:
+#if ENABLE_ANIM_DEBUG
+	friend struct UE::PoseSearch::FInteractionValidator;
+#endif // ENABLE_ANIM_DEBUG
+
 	UE::PoseSearch::FInteractionIsland& CreateIsland();
 	UE::PoseSearch::FInteractionIsland& GetAvailableIsland();
 
 	void DestroyIsland(int32 Index);
 	void DestroyAllIslands();
 	void UninjectAllIslands();
+#if DO_CHECK
 	bool ValidateAllIslands() const;
+#endif // DO_CHECK
 
 	void PopulateContinuingProperties(UE::PoseSearch::FInteractionSearchContext& SearchContext, float DeltaSeconds) const;
 	UE::PoseSearch::FInteractionIsland* FindIsland(const UObject* AnimContext);
 	
+#if ENABLE_DRAW_DEBUG
 	void DebugDraw() const;
+#endif // ENABLE_DRAW_DEBUG
 
 	UE::PoseSearch::FAvailabilityRequestsMap AvailabilityRequestsMap;
 	FCriticalSection AvailabilityRequestsMapMutex;

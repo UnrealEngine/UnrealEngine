@@ -41,6 +41,10 @@ struct POSESEARCH_API FAnimNode_MotionMatchingInteraction : public FAnimNode_Ble
 	UPROPERTY(EditAnywhere, Category = Warping, meta = (PinHiddenByDefault))
 	bool bUsePoseSearchWarpingNotifyStates = true;
 
+	// enable / disable the usage of UAnimNotifyState_PoseSearchIKWindow(s) to calculate IK constraints and feed them to the related Goals
+	UPROPERTY(EditAnywhere, Category = Warping, meta = (PinHiddenByDefault))
+	bool bUsePoseSearchIKWindowNotifyStates = true;
+
 	// Reset the blend stack if it has become relevant to the graph after not being updated on previous frames.
 	UPROPERTY(EditAnywhere, Category = Settings)
 	bool bResetOnBecomingRelevant = true;

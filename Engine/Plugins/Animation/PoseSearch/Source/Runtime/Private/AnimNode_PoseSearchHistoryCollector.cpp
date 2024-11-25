@@ -5,6 +5,7 @@
 #include "Animation/AnimNodeMessages.h"
 #include "Animation/AnimStats.h"
 #include "Engine/SkinnedAsset.h"
+#include "PoseSearch/PoseSearchInteractionValidator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNode_PoseSearchHistoryCollector)
 
@@ -112,6 +113,9 @@ void FAnimNode_PoseSearchHistoryCollector::Evaluate_AnyThread(FPoseContext& Outp
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(Evaluate_AnyThread);
 	ANIM_MT_SCOPE_CYCLE_COUNTER_VERBOSE(PoseSearchHistoryCollector, !IsInGameThread());
 
+	using namespace UE::PoseSearch;
+
+	CheckInteractionThreadSafety(Output.AnimInstanceProxy->GetAnimInstanceObject(), FInteractionValidator::EPhase::HistoryCollectorEvaluate);
 	check(Output.AnimInstanceProxy);
 
 	Super::Evaluate_AnyThread(Output);
@@ -150,6 +154,10 @@ void FAnimNode_PoseSearchHistoryCollector::Evaluate_AnyThread(FPoseContext& Outp
 void FAnimNode_PoseSearchHistoryCollector::Update_AnyThread(const FAnimationUpdateContext& Context)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(Update_AnyThread);
+
+	using namespace UE::PoseSearch;
+
+	CheckInteractionThreadSafety(Context.AnimInstanceProxy->GetAnimInstanceObject(), FInteractionValidator::EPhase::HistoryCollectorUpdate);
 
 	if (bGenerateTrajectory)
 	{
@@ -190,6 +198,10 @@ void FAnimNode_PoseSearchComponentSpaceHistoryCollector::EvaluateComponentSpace_
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(EvaluateComponentSpace_AnyThread);
 	ANIM_MT_SCOPE_CYCLE_COUNTER_VERBOSE(PoseSearchComponentSpaceHistoryCollector, !IsInGameThread());
 
+	using namespace UE::PoseSearch;
+
+	CheckInteractionThreadSafety(Output.AnimInstanceProxy->GetAnimInstanceObject(), FInteractionValidator::EPhase::HistoryCollectorEvaluate);
+
 	check(Output.AnimInstanceProxy);
 
 	Super::EvaluateComponentSpace_AnyThread(Output);
@@ -225,6 +237,10 @@ void FAnimNode_PoseSearchComponentSpaceHistoryCollector::EvaluateComponentSpace_
 void FAnimNode_PoseSearchComponentSpaceHistoryCollector::Update_AnyThread(const FAnimationUpdateContext& Context)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(Update_AnyThread);
+
+	using namespace UE::PoseSearch;
+
+	CheckInteractionThreadSafety(Context.AnimInstanceProxy->GetAnimInstanceObject(), FInteractionValidator::EPhase::HistoryCollectorUpdate);
 
 	if (bGenerateTrajectory)
 	{

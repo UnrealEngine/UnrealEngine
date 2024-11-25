@@ -48,8 +48,8 @@ static FAutoConsoleVariableRef CVarAnimPoseHistoryDebugDrawTrajectoryMaxNumOfPre
 *
 * @returns Position of the first element >= Value, may be position after last element in range
 */
-template <typename IteratorType, typename ValueType, typename ProjectionType, typename SortPredicateType>
-FORCEINLINE auto LowerBound(IteratorType First, IteratorType Last, const ValueType& Value, ProjectionType Projection, SortPredicateType SortPredicate) -> decltype(First.GetIndex())
+template <typename IteratorType, typename ValueType, typename SortPredicateType = TLess<>()>
+FORCEINLINE auto LowerBound(IteratorType First, IteratorType Last, const ValueType& Value, SortPredicateType SortPredicate) -> decltype(First.GetIndex())
 {
 	using SizeType = decltype(First.GetIndex());
 
@@ -69,17 +69,9 @@ FORCEINLINE auto LowerBound(IteratorType First, IteratorType Last, const ValueTy
 
 		const SizeType CheckIndex = Start + Size;
 		const SizeType StartIfLess = CheckIndex + LeftoverSize;
-
-		auto&& CheckValue = Invoke(Projection, *(First + CheckIndex));
-		Start = SortPredicate(CheckValue, Value) ? StartIfLess : Start;
+		Start = SortPredicate(*(First + CheckIndex), Value) ? StartIfLess : Start;
 	}
 	return Start;
-}
-
-template <typename IteratorType, typename ValueType, typename SortPredicateType = TLess<>()>
-FORCEINLINE auto LowerBound(IteratorType First, IteratorType Last, const ValueType& Value, SortPredicateType SortPredicate) -> decltype(First.GetIndex())
-{
-	return LowerBound(First, Last, Value, FIdentityFunctor(), SortPredicate);
 }
 
 static FBoneIndexType GetRemappedBoneIndexType(FBoneIndexType BoneIndexType, const USkeleton* BoneIndexSkeleton, const USkeleton* LastUpdateSkeleton)
@@ -629,13 +621,9 @@ FPoseHistory::FPoseHistory(FPoseHistory&& Other)
 FPoseHistory& FPoseHistory::operator=(const FPoseHistory& Other)
 {
 #if ENABLE_ANIM_DEBUG
-	CheckThreadSafetyWrite(ReadPoseDataThreadSafeCounter);
-	CheckThreadSafetyWrite(WritePoseDataThreadSafeCounter);
-
-	FThreadSafeCounter& OtherReadPoseDataThreadSafeCounter = Other.ReadPoseDataThreadSafeCounter;
-	FThreadSafeCounter& OtherWritePoseDataThreadSafeCounter = Other.WritePoseDataThreadSafeCounter;
-	CheckThreadSafetyWrite(OtherReadPoseDataThreadSafeCounter);
-	CheckThreadSafetyWrite(OtherWritePoseDataThreadSafeCounter);
+	FThreadSafeCounter& OtherPoseDataThreadSafeCounter = Other.PoseDataThreadSafeCounter;
+	CheckThreadSafetyWrite(OtherPoseDataThreadSafeCounter);
+	CheckThreadSafetyWrite(PoseDataThreadSafeCounter);
 #endif // ENABLE_ANIM_DEBUG
 
 	MaxNumPoses = Other.MaxNumPoses;
@@ -652,13 +640,9 @@ FPoseHistory& FPoseHistory::operator=(const FPoseHistory& Other)
 FPoseHistory& FPoseHistory::operator=(FPoseHistory&& Other)
 {
 #if ENABLE_ANIM_DEBUG
-	CheckThreadSafetyWrite(ReadPoseDataThreadSafeCounter);
-	CheckThreadSafetyWrite(WritePoseDataThreadSafeCounter);
-
-	FThreadSafeCounter& OtherReadPoseDataThreadSafeCounter = Other.ReadPoseDataThreadSafeCounter;
-	FThreadSafeCounter& OtherWritePoseDataThreadSafeCounter = Other.WritePoseDataThreadSafeCounter;
-	CheckThreadSafetyWrite(OtherReadPoseDataThreadSafeCounter);
-	CheckThreadSafetyWrite(OtherWritePoseDataThreadSafeCounter);
+	FThreadSafeCounter& OtherPoseDataThreadSafeCounter = Other.PoseDataThreadSafeCounter;
+	CheckThreadSafetyWrite(OtherPoseDataThreadSafeCounter);
+	CheckThreadSafetyWrite(PoseDataThreadSafeCounter);
 #endif // ENABLE_ANIM_DEBUG
 
 	MaxNumPoses = MoveTemp(Other.MaxNumPoses);
@@ -674,7 +658,7 @@ FPoseHistory& FPoseHistory::operator=(FPoseHistory&& Other)
 
 void FPoseHistory::Initialize_AnyThread(int32 InNumPoses, float InSamplingInterval)
 {
-	CheckThreadSafetyWrite(WritePoseDataThreadSafeCounter);
+	CheckThreadSafetyWrite(PoseDataThreadSafeCounter);
 	check(InNumPoses >= 2);
 
 	MaxNumPoses = InNumPoses;
@@ -689,7 +673,7 @@ void FPoseHistory::Initialize_AnyThread(int32 InNumPoses, float InSamplingInterv
 
 bool FPoseHistory::GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton, FBoneIndexType BoneIndexType, FBoneIndexType ReferenceBoneIndexType, bool bExtrapolate) const
 {
-	CheckThreadSafetyRead(ReadPoseDataThreadSafeCounter);
+	CheckThreadSafetyRead(PoseDataThreadSafeCounter);
 
 	static_assert(RootBoneIndexType == 0 && ComponentSpaceIndexType == FBoneIndexType(-1) && WorldSpaceIndexType == FBoneIndexType(-2)); // some assumptions
 	
@@ -747,7 +731,7 @@ bool FPoseHistory::GetTransformAtTime(float Time, FTransform& OutBoneTransform, 
 
 bool FPoseHistory::GetCurveValueAtTime(float Time, const FName& CurveName, float& OutCurveValue, bool bExtrapolate /*= false*/) const
 {
-	CheckThreadSafetyRead(ReadPoseDataThreadSafeCounter);
+	CheckThreadSafetyRead(PoseDataThreadSafeCounter);
 
 	const int32 NumEntries = PoseData.Entries.Num();
 	if (NumEntries > 0)
@@ -774,43 +758,43 @@ bool FPoseHistory::GetCurveValueAtTime(float Time, const FName& CurveName, float
 
 const FPoseSearchQueryTrajectory& FPoseHistory::GetTrajectory() const
 {
-	CheckThreadSafetyRead(ReadPoseDataThreadSafeCounter);
+	CheckThreadSafetyRead(PoseDataThreadSafeCounter);
 	return Trajectory;
 }
 
 float FPoseHistory::GetTrajectorySpeedMultiplier() const
 {
-	CheckThreadSafetyRead(ReadPoseDataThreadSafeCounter);
+	CheckThreadSafetyRead(PoseDataThreadSafeCounter);
 	return TrajectorySpeedMultiplier;
 }
 
 bool FPoseHistory::IsEmpty() const
 {
-	CheckThreadSafetyRead(ReadPoseDataThreadSafeCounter);
+	CheckThreadSafetyRead(PoseDataThreadSafeCounter);
 	return PoseData.Entries.IsEmpty();
 }
 
 const FBoneToTransformMap& FPoseHistory::GetBoneToTransformMap() const
 {
-	CheckThreadSafetyRead(ReadPoseDataThreadSafeCounter);
+	CheckThreadSafetyRead(PoseDataThreadSafeCounter);
 	return PoseData.BoneToTransformMap;
 }
 
 const TConstArrayView<FName> FPoseHistory::GetCollectedCurves() const
 {
-	CheckThreadSafetyRead(ReadPoseDataThreadSafeCounter);
+	CheckThreadSafetyRead(PoseDataThreadSafeCounter);
 	return MakeConstArrayView(PoseData.CollectedCurves);
 }
 
 int32 FPoseHistory::GetNumEntries() const
 {
-	CheckThreadSafetyRead(ReadPoseDataThreadSafeCounter);
+	CheckThreadSafetyRead(PoseDataThreadSafeCounter);
 	return PoseData.Entries.Num();
 }
 
 const FPoseHistoryEntry& FPoseHistory::GetEntry(int32 EntryIndex) const
 {
-	CheckThreadSafetyRead(ReadPoseDataThreadSafeCounter);
+	CheckThreadSafetyRead(PoseDataThreadSafeCounter);
 	return PoseData.Entries[EntryIndex];
 }
 
@@ -833,7 +817,7 @@ void FPoseHistory::SetTrajectory(const FPoseSearchQueryTrajectory& InTrajectory,
 {
 	if (!InTrajectory.Samples.IsEmpty())
 	{
-		CheckThreadSafetyWrite(ReadPoseDataThreadSafeCounter);
+		CheckThreadSafetyWrite(PoseDataThreadSafeCounter);
 
 		// @todo: THIS IS NOT THREAD SAFE! in the contex of multi character motion matching (CheckThreadSafetyWrite will assert in case of improper usage)
 		Trajectory = InTrajectory;
@@ -856,8 +840,7 @@ void FPoseHistory::EvaluateComponentSpace_AnyThread(float DeltaTime, IComponentS
 	bool bNeedsReset, bool bCacheBones, const TArray<FBoneIndexType>& RequiredBones,
 	const FBlendedCurve& Curves, const TConstArrayView<FName>& CollectedCurves)
 {
-	CheckThreadSafetyWrite(WritePoseDataThreadSafeCounter);
-	CheckThreadSafetyRead(ReadPoseDataThreadSafeCounter);
+	CheckThreadSafetyWrite(PoseDataThreadSafeCounter);
 
 	check(MaxNumPoses >= 2);
 
@@ -969,7 +952,7 @@ void FPoseHistory::EvaluateComponentSpace_AnyThread(float DeltaTime, FCSPose<FCo
 #if ENABLE_DRAW_DEBUG && ENABLE_ANIM_DEBUG
 void FPoseHistory::DebugDraw(FAnimInstanceProxy& AnimInstanceProxy, FColor Color) const
 {
-	CheckThreadSafetyRead(ReadPoseDataThreadSafeCounter);
+	CheckThreadSafetyRead(PoseDataThreadSafeCounter);
 
 	if (GVarAnimPoseHistoryDebugDrawTrajectory)
 	{

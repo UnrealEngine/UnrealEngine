@@ -30,15 +30,6 @@ FPoseSearchInteractionBlueprintResult UPoseSearchInteractionLibrary::MotionMatch
 	return Result;
 }
 
-UE::PoseSearch::FInteractionSearchContext UPoseSearchInteractionLibrary::FindSearchContext_AnyThread(UObject* AnimContext)
-{
-	if (UPoseSearchInteractionSubsystem* InteractionSubsystem = UPoseSearchInteractionSubsystem::GetSubsystem_AnyThread(AnimContext))
-	{
-		return InteractionSubsystem->FindSearchContext_AnyThread(AnimContext);
-	}
-	return UE::PoseSearch::FInteractionSearchContext();
-}
-
 FPoseSearchContinuingProperties UPoseSearchInteractionLibrary::GetMontageContinuingProperties(UAnimInstance* AnimInstance)
 {
 	FPoseSearchContinuingProperties ContinuingProperties;

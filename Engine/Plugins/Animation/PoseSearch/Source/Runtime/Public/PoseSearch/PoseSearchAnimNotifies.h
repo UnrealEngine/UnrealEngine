@@ -118,8 +118,20 @@ public:
 	uint32 GetBranchInId() const;
 };
 
+// multi character interaction notifies
 UCLASS(Experimental, Blueprintable, meta = (DisplayName = "Pose Search: Warping"))
 class POSESEARCH_API UAnimNotifyState_PoseSearchWarping : public UAnimNotifyState_PoseSearchBase
 {
 	GENERATED_BODY()
+};
+
+UCLASS(Experimental, Blueprintable, meta = (DisplayName = "Pose Search: IKWindow"))
+class POSESEARCH_API UAnimNotifyState_PoseSearchIKWindow : public UAnimNotifyState_PoseSearchBase
+{
+	GENERATED_BODY()
+
+public:
+	// list of IK goals to update with transforms from the fully aligned pose
+	UPROPERTY(EditAnywhere, Category = Config)
+	TArray<FName> GoalNames;
 };

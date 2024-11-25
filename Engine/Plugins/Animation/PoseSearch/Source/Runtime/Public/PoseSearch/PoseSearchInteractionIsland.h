@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "PoseSearch/PoseSearchInteractionValidator.h"
 #include "PoseSearch/PoseSearchLibrary.h"
 
 struct FPoseSearchInteractionBlueprintResult;
@@ -34,9 +35,10 @@ struct FInteractionSearchContext
 
 	bool IsValid() const { return !AnimContexts.IsEmpty(); }
 	bool IsEquivalent(const FInteractionSearchContext& Other) const;
-	bool GetActorTransforms(TArrayView<FTransform> ActorTransforms, const UMultiAnimAsset* MultiAnimAsset) const;
 
 #if DO_CHECK
+	// method that queries the HistoryCollectors. the PoseHistory will complain if accessed in a non thread safe manner!
+	void TestHistoryCollectorsThreadingAccess() const;
 	bool CheckForConsistency() const;
 #endif // DO_CHECK
 };
@@ -45,6 +47,14 @@ struct FInteractionSearchContext
 struct FInteractionSearchResult : public FSearchResult
 {
 	int32 SearchIndex = INDEX_NONE;
+
+	// cached actors root transforms for all the roles in SelectedAnimation (as UMultiAnimAsset),
+	// so we don't have to query the pose history to gather it when it's not thread safe to do so
+	TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> ActorRootTransforms;
+
+	// cached actors root bone transforms for all the roles in SelectedAnimation (as UMultiAnimAsset),
+	// so we don't have to query the pose history to gather it when it's not thread safe to do so
+	TArray<FTransform, TInlineAllocator<PreallocatedRolesNum>> ActorRootBoneTransforms;
 
 	bool operator==(const FInteractionSearchResult& Other) const;
 };
@@ -62,7 +72,6 @@ struct FInteractionIsland
 	~FInteractionIsland();
 
 	bool DoSearch_AnyThread(UObject* AnimContext, const FPoseSearchContinuingProperties& ContinuingProperties, FPoseSearchInteractionBlueprintResult& Result);
-	UE::PoseSearch::FInteractionSearchContext FindSearchContext_AnyThread(UObject* AnimContext);
 
 	const TArray<TWeakObjectPtr<UActorComponent>>& GetPreTickComponents() const { return PreTickComponents; }
 	const TArray<TWeakObjectPtr<UActorComponent>>& GetPostTickComponents() const { return PostTickComponents; }
@@ -83,6 +92,8 @@ struct FInteractionIsland
 
 private:
 	bool GetResult_AnyThread(UObject* AnimContext, FPoseSearchInteractionBlueprintResult& Result);
+	const AActor* GetMainActor() const;
+	bool CanPerformSearch(const UObject* AnimContext) const;
 
 	struct FPreTickFunction : public FTickFunction
 	{
@@ -110,6 +121,12 @@ private:
 	bool bSearchPerfomed = false;
 
 	FCriticalSection SearchResultsMutex;
+
+#if ENABLE_ANIM_DEBUG
+	// used to analyze thread safety
+	friend struct UE::PoseSearch::FInteractionValidator;
+	FThreadSafeCounter InteractionIslandThreadSafeCounter = 0;
+#endif // ENABLE_ANIM_DEBUG
 };
 
 } // namespace UE::PoseSearch

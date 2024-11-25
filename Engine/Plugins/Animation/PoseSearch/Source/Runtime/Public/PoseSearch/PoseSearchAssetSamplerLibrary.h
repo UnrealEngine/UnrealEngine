@@ -5,6 +5,8 @@
 #include "Animation/AnimCurveTypes.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "PoseSearch/PoseSearchAssetSampler.h"
+#include "PoseSearch/PoseSearchDefines.h"
+#include "DrawDebugHelpers.h"
 #include "PoseSearchAssetSamplerLibrary.generated.h"
 
 USTRUCT(Experimental, BlueprintType, Category="Animation|Pose Search")
@@ -66,17 +68,80 @@ class POSESEARCH_API UPoseSearchAssetSamplerLibrary : public UBlueprintFunctionL
 {
 	GENERATED_BODY()
 
+public:
 	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
 	static FPoseSearchAssetSamplerPose SamplePose(const UAnimInstance* AnimInstance, const FPoseSearchAssetSamplerInput Input);
 
 	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
-	static FTransform GetTransform(UPARAM(ref) FPoseSearchAssetSamplerPose& AssetSamplerPose, int32 BoneIndex = -1, EPoseSearchAssetSamplerSpace Space = EPoseSearchAssetSamplerSpace::World);
-
-	UFUNCTION(BlueprintPure, Category = "Animation|Pose Search|Experimental", meta = (BlueprintThreadSafe))
 	static FTransform GetTransformByName(UPARAM(ref) FPoseSearchAssetSamplerPose& AssetSamplerPose, FName BoneName, EPoseSearchAssetSamplerSpace Space = EPoseSearchAssetSamplerSpace::World);
+
+	static FTransform GetTransform(FPoseSearchAssetSamplerPose& AssetSamplerPose, FCompactPoseBoneIndex CompactPoseBoneIndex = FCompactPoseBoneIndex(INDEX_NONE), EPoseSearchAssetSamplerSpace Space = EPoseSearchAssetSamplerSpace::World);
 
 	// @todo: it'd be nice if it was threadsafe...
 	UFUNCTION(BlueprintCallable, Category="Animation|Pose Search|Experimental")
 	static void Draw(const UAnimInstance* AnimInstance, UPARAM(ref) FPoseSearchAssetSamplerPose& AssetSamplerPose);
+
+	template<typename FComponentSpacePoseType>
+	static FTransform GetTransform(FComponentSpacePoseType& ComponentSpacePose, const FTransform& RootTransform, FCompactPoseBoneIndex CompactPoseBoneIndex = FCompactPoseBoneIndex(INDEX_NONE), EPoseSearchAssetSamplerSpace Space = EPoseSearchAssetSamplerSpace::World)
+	{
+		if (!ComponentSpacePose.GetPose().IsValid())
+		{
+			UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::GetTransform invalid Pose"));
+			return FTransform::Identity;
+		}
+
+		if (CompactPoseBoneIndex.GetInt() == INDEX_NONE)
+		{
+			if (Space != EPoseSearchAssetSamplerSpace::World)
+			{
+				UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::GetTransform invalid Space %s to get the RootTransform. Expected space: %s"), *UEnum::GetDisplayValueAsText(Space).ToString(), *UEnum::GetDisplayValueAsText(EPoseSearchAssetSamplerSpace::World).ToString());
+			}
+			return RootTransform;
+		}
+	
+		if (!ComponentSpacePose.GetPose().IsValidIndex(CompactPoseBoneIndex))
+		{
+			UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::GetTransform invalid CompactPoseBoneIndex %d"), CompactPoseBoneIndex.GetInt());
+			return FTransform::Identity;
+		}
+	
+		switch (Space)
+		{
+		case EPoseSearchAssetSamplerSpace::Local:
+			return ComponentSpacePose.GetPose()[CompactPoseBoneIndex];
+
+		case EPoseSearchAssetSamplerSpace::Component:
+			return ComponentSpacePose.GetComponentSpaceTransform(CompactPoseBoneIndex);
+
+		case EPoseSearchAssetSamplerSpace::World:
+			return ComponentSpacePose.GetComponentSpaceTransform(CompactPoseBoneIndex) * RootTransform;
+		}
+
+		checkNoEntry();
+		return FTransform::Identity;
+	}
+
+#if ENABLE_DRAW_DEBUG
+	template<typename FComponentSpacePoseType>
+	static void Draw(const UWorld* World, FComponentSpacePoseType& ComponentSpacePose, const FTransform& RootTransform, float DebugDrawSamplerRootAxisLength = 20.f, float DebugDrawSamplerSize = 6.f)
+	{
+		if (World)
+		{
+			if (DebugDrawSamplerRootAxisLength > 0.f)
+			{
+				const FTransform AxisWorldTransform = GetTransform(ComponentSpacePose, RootTransform);
+				DrawDebugLine(World, AxisWorldTransform.GetTranslation(), AxisWorldTransform.GetTranslation() + AxisWorldTransform.GetScaledAxis(EAxis::X) * DebugDrawSamplerRootAxisLength, FColor::Red, false, 0.f, SDPG_Foreground);
+				DrawDebugLine(World, AxisWorldTransform.GetTranslation(), AxisWorldTransform.GetTranslation() + AxisWorldTransform.GetScaledAxis(EAxis::Y) * DebugDrawSamplerRootAxisLength, FColor::Green, false, 0.f, SDPG_Foreground);
+				DrawDebugLine(World, AxisWorldTransform.GetTranslation(), AxisWorldTransform.GetTranslation() + AxisWorldTransform.GetScaledAxis(EAxis::Z) * DebugDrawSamplerRootAxisLength, FColor::Blue, false, 0.f, SDPG_Foreground);
+			}
+
+			for (int32 BoneIndex = 0; BoneIndex < ComponentSpacePose.GetPose().GetNumBones(); ++BoneIndex)
+			{
+				const FTransform BoneWorldTransform = GetTransform(ComponentSpacePose, RootTransform, FCompactPoseBoneIndex(BoneIndex), EPoseSearchAssetSamplerSpace::World);
+				DrawDebugPoint(World, BoneWorldTransform.GetTranslation(), DebugDrawSamplerSize, FColor::Red, false, 0.f, SDPG_Foreground);
+			}
+		}
+	}
+#endif // ENABLE_DRAW_DEBUG
 };
 

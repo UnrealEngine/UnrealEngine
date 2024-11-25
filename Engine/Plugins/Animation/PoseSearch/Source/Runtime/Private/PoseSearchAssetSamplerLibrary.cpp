@@ -51,45 +51,9 @@ FPoseSearchAssetSamplerPose UPoseSearchAssetSamplerLibrary::SamplePose(const UAn
 	return AssetSamplerPose;
 }
 
-FTransform UPoseSearchAssetSamplerLibrary::GetTransform(UPARAM(ref) FPoseSearchAssetSamplerPose& AssetSamplerPose, int32 BoneIndex, EPoseSearchAssetSamplerSpace Space)
+FTransform UPoseSearchAssetSamplerLibrary::GetTransform(FPoseSearchAssetSamplerPose& AssetSamplerPose, FCompactPoseBoneIndex CompactPoseBoneIndex, EPoseSearchAssetSamplerSpace Space)
 {
-	const FCompactPoseBoneIndex CompactPoseBoneIndex(BoneIndex);
-
-	if (!AssetSamplerPose.Pose.IsValid())
-	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::GetBoneTransform invalid AssetSamplerPose.Pose"));
-		return FTransform::Identity;
-	}
-
-	if (BoneIndex == INDEX_NONE)
-	{
-		if (Space != EPoseSearchAssetSamplerSpace::World)
-		{
-			UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::GetBoneTransform invalid Space %s to get the RootTransform. Expected space: %s"), *UEnum::GetDisplayValueAsText(Space).ToString(), *UEnum::GetDisplayValueAsText(EPoseSearchAssetSamplerSpace::World).ToString());
-		}
-		return AssetSamplerPose.RootTransform;
-	}
-	
-	if (!AssetSamplerPose.Pose.IsValidIndex(CompactPoseBoneIndex))
-	{
-		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::GetBoneTransform invalid BoneIndex %d"), BoneIndex);
-		return FTransform::Identity;
-	}
-	
-	switch (Space)
-	{
-	case EPoseSearchAssetSamplerSpace::Local:
-		return AssetSamplerPose.Pose[CompactPoseBoneIndex];
-
-	case EPoseSearchAssetSamplerSpace::Component:
-		return AssetSamplerPose.ComponentSpacePose.GetComponentSpaceTransform(CompactPoseBoneIndex);
-
-	case EPoseSearchAssetSamplerSpace::World:
-		return AssetSamplerPose.ComponentSpacePose.GetComponentSpaceTransform(CompactPoseBoneIndex) * AssetSamplerPose.RootTransform;
-	}
-
-	checkNoEntry();
-	return FTransform::Identity;
+	return GetTransform(AssetSamplerPose.ComponentSpacePose, AssetSamplerPose.RootTransform, CompactPoseBoneIndex, Space);
 }
 
 FTransform UPoseSearchAssetSamplerLibrary::GetTransformByName(UPARAM(ref) FPoseSearchAssetSamplerPose& AssetSamplerPose, FName BoneName, EPoseSearchAssetSamplerSpace Space)
@@ -100,7 +64,8 @@ FTransform UPoseSearchAssetSamplerLibrary::GetTransformByName(UPARAM(ref) FPoseS
 		return FTransform::Identity;
 	}
 
-	const USkeleton* Skeleton = AssetSamplerPose.Pose.GetBoneContainer().GetSkeletonAsset();
+	const FBoneContainer& BoneContainer = AssetSamplerPose.Pose.GetBoneContainer();
+	const USkeleton* Skeleton = BoneContainer.GetSkeletonAsset();
 
 	FBoneReference BoneReference;
 	BoneReference.BoneName = BoneName;
@@ -111,32 +76,27 @@ FTransform UPoseSearchAssetSamplerLibrary::GetTransformByName(UPARAM(ref) FPoseS
 		return FTransform::Identity;
 	}
 
-	return GetTransform(AssetSamplerPose, BoneReference.BoneIndex, Space);
+	const FCompactPoseBoneIndex CompactPoseBoneIndex = BoneContainer.GetCompactPoseIndexFromSkeletonPoseIndex(FSkeletonPoseBoneIndex(BoneReference.BoneIndex));
+	if (CompactPoseBoneIndex.IsValid())
+	{
+		UE_LOG(LogPoseSearch, Error, TEXT("UPoseSearchAssetSamplerLibrary::GetTransformByName invalid FCompactPoseBoneIndex for BoneName %s for Skeleton %s"), *BoneName.ToString(), *GetNameSafe(Skeleton));
+		return FTransform::Identity;
+	}
+
+	return GetTransform(AssetSamplerPose, CompactPoseBoneIndex, Space);
 }
 
 void UPoseSearchAssetSamplerLibrary::Draw(const UAnimInstance* AnimInstance, UPARAM(ref) FPoseSearchAssetSamplerPose& AssetSamplerPose)
 {
+#if ENABLE_DRAW_DEBUG
 	static float DebugDrawSamplerRootAxisLength = 20.f;
 	static float DebugDrawSamplerSize = 6.f;
 
 	if (AnimInstance)
 	{
-		if (UWorld* World = AnimInstance->GetWorld())
-		{
-			if (DebugDrawSamplerRootAxisLength > 0.f)
-			{
-				const FTransform RootTransform = GetTransform(AssetSamplerPose);
-				DrawDebugLine(World, RootTransform.GetTranslation(), RootTransform.GetTranslation() + RootTransform.GetScaledAxis(EAxis::X) * DebugDrawSamplerRootAxisLength, FColor::Red, false, 0.f, SDPG_Foreground);
-				DrawDebugLine(World, RootTransform.GetTranslation(), RootTransform.GetTranslation() + RootTransform.GetScaledAxis(EAxis::Y) * DebugDrawSamplerRootAxisLength, FColor::Green, false, 0.f, SDPG_Foreground);
-				DrawDebugLine(World, RootTransform.GetTranslation(), RootTransform.GetTranslation() + RootTransform.GetScaledAxis(EAxis::Z) * DebugDrawSamplerRootAxisLength, FColor::Blue, false, 0.f, SDPG_Foreground);
-			}
-
-			for (int32 BoneIndex = 0; BoneIndex < AssetSamplerPose.ComponentSpacePose.GetPose().GetNumBones(); ++BoneIndex)
-			{
-				const FTransform BoneWorldTransforms = GetTransform(AssetSamplerPose, BoneIndex, EPoseSearchAssetSamplerSpace::World);
-				DrawDebugPoint(World, BoneWorldTransforms.GetTranslation(), DebugDrawSamplerSize, FColor::Red, false, 0.f, SDPG_Foreground);
-			}
-		}
+		Draw(AnimInstance->GetWorld(), AssetSamplerPose.ComponentSpacePose, AssetSamplerPose.RootTransform);
 	}
+#endif // ENABLE_DRAW_DEBUG
 }
+
 

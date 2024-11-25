@@ -210,8 +210,7 @@ private:
 #if ENABLE_ANIM_DEBUG
 	
 	// used to analyze thread safety
-	mutable FThreadSafeCounter ReadPoseDataThreadSafeCounter = 0;
-	mutable FThreadSafeCounter WritePoseDataThreadSafeCounter = 0;
+	mutable FThreadSafeCounter PoseDataThreadSafeCounter = 0;
 
 #endif // ENABLE_ANIM_DEBUG
 };
