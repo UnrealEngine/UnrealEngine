@@ -106,26 +106,9 @@ public:
 	UPROPERTY(meta = (DataflowInput, DisplayName = "TransformSelection"))
 	FDataflowTransformSelection TransformSelection;
 
-	FAutoClusterDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
-		: FDataflowNode(InParam, InGuid)
-	{
-		RegisterInputConnection(&Collection);
-		RegisterInputConnection(&TransformSelection);
-		RegisterInputConnection(&ClusterSites);
-		RegisterInputConnection(&ClusterFraction);
-		RegisterInputConnection(&SiteSize);
-		RegisterInputConnection(&ClusterGridWidth);
-		RegisterInputConnection(&ClusterGridDepth);
-		RegisterInputConnection(&ClusterGridHeight);
-		RegisterInputConnection(&MinimumSize);
-		RegisterInputConnection(&bPreferConvexity);
-		RegisterInputConnection(&ConcavityTolerance);
-
-		RegisterOutputConnection(&Collection, &Collection);
-	}
+	FAutoClusterDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
 };
 
 

@@ -107,6 +107,12 @@ public:
 	static CHAOS_API const FName StatusFlagsAttribute;
 	static CHAOS_API const FName ExternalCollisionsAttribute;
 	static CHAOS_API const FName ColorAttribute;
+	static CHAOS_API const FName BoneColorAttribute;
+	static CHAOS_API const FName TransformToGeometryIndexAttribute;
+	static CHAOS_API const FName BoundingBoxAttribute;
+	static CHAOS_API const FName TransformIndexAttribute;
+	static CHAOS_API const FName VertexStartAttribute;
+	static CHAOS_API const FName VertexCountAttribute;
 
 	enum ESimulationTypes : uint8
 	{

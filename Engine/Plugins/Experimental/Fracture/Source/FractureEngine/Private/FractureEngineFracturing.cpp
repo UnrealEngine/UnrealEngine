@@ -84,29 +84,28 @@ static bool GetValidGeoCenter(FManagedArrayCollection& InOutCollection,
 //
 // TODO: Rewrite this using facades
 //
-void FFractureEngineFracturing::GenerateExplodedViewAttribute(FManagedArrayCollection& InOutCollection, const FVector& InScale, float InUniformScale)
+void FFractureEngineFracturing::GenerateExplodedViewAttribute(FManagedArrayCollection& InOutCollection, const FVector& InScale, const float InUniformScale, const int32 InViewFractureLevel, const int32 InMaxFractureLevel)
 {
 	// Check if InOutCollection is not empty
-	if (InOutCollection.HasAttribute("Transform", FGeometryCollection::TransformGroup))
+	if (InOutCollection.HasAttribute(FTransformCollection::TransformAttribute, FGeometryCollection::TransformGroup))
 	{
 		InOutCollection.AddAttribute<FVector3f>("ExplodedVector", FGeometryCollection::TransformGroup, FManagedArrayCollection::FConstructionParameters(FName(), false));
 		check(InOutCollection.HasAttribute("ExplodedVector", FGeometryCollection::TransformGroup));
 
 		TManagedArray<FVector3f>& ExplodedVectors = InOutCollection.ModifyAttribute<FVector3f>("ExplodedVector", FGeometryCollection::TransformGroup);
-		const TManagedArray<FTransform3f>& Transforms = InOutCollection.GetAttribute<FTransform3f>("Transform", FGeometryCollection::TransformGroup);
-		const TManagedArray<int32>& TransformToGeometryIndices = InOutCollection.GetAttribute<int32>("TransformToGeometryIndex", FGeometryCollection::TransformGroup);
-		const TManagedArray<FBox>& BoundingBoxes = InOutCollection.GetAttribute<FBox>("BoundingBox", FGeometryCollection::GeometryGroup);
+		const TManagedArray<FTransform3f>& Transforms = InOutCollection.GetAttribute<FTransform3f>(FTransformCollection::TransformAttribute, FGeometryCollection::TransformGroup);
+		const TManagedArray<int32>& TransformToGeometryIndices = InOutCollection.GetAttribute<int32>(FGeometryCollection::TransformToGeometryIndexAttribute, FGeometryCollection::TransformGroup);
+		const TManagedArray<FBox>& BoundingBoxes = InOutCollection.GetAttribute<FBox>(FGeometryCollection::BoundingBoxAttribute, FGeometryCollection::GeometryGroup);
 
 		// Make sure we have valid "Level"
 		AddAdditionalAttributesIfRequired(InOutCollection);
 
-		const TManagedArray<int32>& Levels = InOutCollection.GetAttribute<int32>("Level", FTransformCollection::TransformGroup);
-		const TManagedArray<int32>& Parents = InOutCollection.GetAttribute<int32>("Parent", FTransformCollection::TransformGroup);
-		const TManagedArray<TSet<int32>>& Children = InOutCollection.GetAttribute<TSet<int32>>("Children", FGeometryCollection::TransformGroup);
-		const TManagedArray<int32>& SimulationTypes = InOutCollection.GetAttribute<int32>("SimulationType", FGeometryCollection::TransformGroup);
+		const TManagedArray<int32>& Levels = InOutCollection.GetAttribute<int32>(FTransformCollection::LevelAttribute, FTransformCollection::TransformGroup);
+		const TManagedArray<int32>& Parents = InOutCollection.GetAttribute<int32>(FTransformCollection::ParentAttribute, FTransformCollection::TransformGroup);
+		const TManagedArray<TSet<int32>>& Children = InOutCollection.GetAttribute<TSet<int32>>(FTransformCollection::ChildrenAttribute, FGeometryCollection::TransformGroup);
+		const TManagedArray<int32>& SimulationTypes = InOutCollection.GetAttribute<int32>(FGeometryCollection::SimulationTypeAttribute, FGeometryCollection::TransformGroup);
 
-		int32 ViewFractureLevel = -1;
-		int32 MaxFractureLevel = ViewFractureLevel;
+		int32 MaxFractureLevel = InMaxFractureLevel;
 		for (int32 Idx = 0, ni = Transforms.Num(); Idx < ni; ++Idx)
 		{
 			if (Levels[Idx] > MaxFractureLevel)
@@ -130,7 +129,7 @@ void FFractureEngineFracturing::GenerateExplodedViewAttribute(FManagedArrayColle
 			if (GetValidGeoCenter(InOutCollection, TransformToGeometryIndices, TransformArr, Parents, Children, BoundingBoxes, SimulationTypes, Idx, GeoCenter))
 			{
 				TransformedCenters[Idx] = GeoCenter;
-				if ((ViewFractureLevel < 0) || Levels[Idx] == ViewFractureLevel)
+				if ((InViewFractureLevel < 0) || Levels[Idx] == InViewFractureLevel)
 				{
 					Center += TransformedCenters[Idx];
 					++TransformsCount;
@@ -144,7 +143,7 @@ void FFractureEngineFracturing::GenerateExplodedViewAttribute(FManagedArrayColle
 		{
 			for (int32 Idx = 0, ni = TransformArr.Num(); Idx < ni; ++Idx)
 			{
-				if ((ViewFractureLevel < 0) || Levels[Idx] == ViewFractureLevel)
+				if ((InViewFractureLevel < 0) || Levels[Idx] == InViewFractureLevel)
 				{
 					FVector ScaleVec = InScale * InUniformScale;
 					ExplodedVectors[Idx] = (FVector3f)(TransformedCenters[Idx] - Center) * (FVector3f)ScaleVec;
@@ -222,15 +221,15 @@ int32 FFractureEngineFracturing::VoronoiFracture(FManagedArrayCollection& InOutC
 			//
 			FBox BoundingBox(ForceInit);
 
-			if (InOutCollection.HasAttribute("Transform", FGeometryCollection::TransformGroup) &&
-				InOutCollection.HasAttribute("Parent", FGeometryCollection::TransformGroup) &&
-				InOutCollection.HasAttribute("TransformIndex", FGeometryCollection::GeometryGroup) &&
-				InOutCollection.HasAttribute("BoundingBox", FGeometryCollection::GeometryGroup))
+			if (InOutCollection.HasAttribute(FTransformCollection::TransformAttribute, FGeometryCollection::TransformGroup) &&
+				InOutCollection.HasAttribute(FTransformCollection::ParentAttribute, FGeometryCollection::TransformGroup) &&
+				InOutCollection.HasAttribute(FGeometryCollection::TransformIndexAttribute, FGeometryCollection::GeometryGroup) &&
+				InOutCollection.HasAttribute(FGeometryCollection::BoundingBoxAttribute, FGeometryCollection::GeometryGroup))
 			{
-				const TManagedArray<FTransform3f>& Transforms = InOutCollection.GetAttribute<FTransform3f>("Transform", FGeometryCollection::TransformGroup);
-				const TManagedArray<int32>& ParentIndices = InOutCollection.GetAttribute<int32>("Parent", FGeometryCollection::TransformGroup);
-				const TManagedArray<int32>& TransformIndices = InOutCollection.GetAttribute<int32>("TransformIndex", FGeometryCollection::GeometryGroup);
-				const TManagedArray<FBox>& BoundingBoxes = InOutCollection.GetAttribute<FBox>("BoundingBox", FGeometryCollection::GeometryGroup);
+				const TManagedArray<FTransform3f>& Transforms = InOutCollection.GetAttribute<FTransform3f>(FTransformCollection::TransformAttribute, FGeometryCollection::TransformGroup);
+				const TManagedArray<int32>& ParentIndices = InOutCollection.GetAttribute<int32>(FTransformCollection::ParentAttribute, FGeometryCollection::TransformGroup);
+				const TManagedArray<int32>& TransformIndices = InOutCollection.GetAttribute<int32>(FGeometryCollection::TransformIndexAttribute, FGeometryCollection::GeometryGroup);
+				const TManagedArray<FBox>& BoundingBoxes = InOutCollection.GetAttribute<FBox>(FGeometryCollection::BoundingBoxAttribute, FGeometryCollection::GeometryGroup);
 
 				TArray<FMatrix> TmpGlobalMatrices;
 				GeometryCollectionAlgo::GlobalMatrices(Transforms, ParentIndices, TmpGlobalMatrices);
@@ -1210,9 +1209,9 @@ int32 FFractureEngineFracturing::UniformFracture(
 		}
 
 		// Update global transforms and bounds		
-		const TManagedArray<FTransform3f>& Transform = GeomCollection->GetAttribute<FTransform3f>("Transform", FGeometryCollection::TransformGroup);
-		const TManagedArray<int32>& TransformToGeometryIndex = GeomCollection->GetAttribute<int32>("TransformToGeometryIndex", FGeometryCollection::TransformGroup);
-		const TManagedArray<FBox>& BoundingBoxes = GeomCollection->GetAttribute<FBox>("BoundingBox", FGeometryCollection::GeometryGroup);
+		const TManagedArray<FTransform3f>& Transform = GeomCollection->GetAttribute<FTransform3f>(FTransformCollection::TransformAttribute, FGeometryCollection::TransformGroup);
+		const TManagedArray<int32>& TransformToGeometryIndex = GeomCollection->GetAttribute<int32>(FGeometryCollection::TransformToGeometryIndexAttribute, FGeometryCollection::TransformGroup);
+		const TManagedArray<FBox>& BoundingBoxes = GeomCollection->GetAttribute<FBox>(FGeometryCollection::BoundingBoxAttribute, FGeometryCollection::GeometryGroup);
 
 		TArray<FTransform> Transforms;
 		GeometryCollectionAlgo::GlobalMatrices(Transform, GeomCollection->Parent, Transforms);
@@ -1310,3 +1309,318 @@ int32 FFractureEngineFracturing::UniformFracture(
 	return INDEX_NONE;
 }
 
+namespace UE::Dataflow::Private
+{
+	static void SetBoneColor(FManagedArrayCollection& InCollection, const int32 InBoneIdx, const FLinearColor InBoneColor)
+	{
+		const TManagedArray<TSet<int32>>& Children = InCollection.GetAttribute<TSet<int32>>(FTransformCollection::ChildrenAttribute, FGeometryCollection::TransformGroup);
+		TManagedArray<FLinearColor>& BoneColors = InCollection.ModifyAttribute<FLinearColor>(FGeometryCollection::BoneColorAttribute, FGeometryCollection::TransformGroup);
+
+		if (Children[InBoneIdx].Num() == 0)
+		{
+			BoneColors[InBoneIdx] = InBoneColor;
+			return;
+		}
+
+		for (int32 Child : Children[InBoneIdx])
+		{
+			SetBoneColor(InCollection, Child, InBoneColor);
+		}
+	}
+
+	static FLinearColor GetRandomColor(const FRandomStream& InRandomStream)
+	{
+		const uint8 R = static_cast<uint8>(InRandomStream.FRandRange(5, 105));
+		const uint8 G = static_cast<uint8>(InRandomStream.FRandRange(5, 105));
+		const uint8 B = static_cast<uint8>(InRandomStream.FRandRange(5, 105));
+
+		return FLinearColor(FColor(R, G, B, 255));
+	}
+}
+
+void FFractureEngineFracturing::InitColors(FManagedArrayCollection& InCollection)
+{
+	//constexpr FLinearColor BoneColor = FLinearColor(0.01, 0.1, 0.1, 1.0);
+	const FLinearColor BoneColor = FLinearColor(FColor(255U, 255U, 255U, 255U));
+	constexpr FLinearColor VertexColor = FLinearColor(1.0, 1.0, 1.0, 1.0);
+
+	TManagedArray<FLinearColor>& BoneColors = InCollection.ModifyAttribute<FLinearColor>(FGeometryCollection::BoneColorAttribute, FGeometryCollection::TransformGroup);
+	const int32 NumBones = BoneColors.Num();
+	for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
+	{
+		BoneColors[BoneIdx] = BoneColor;
+	}
+
+	TManagedArray<FLinearColor>& VertexColors = InCollection.ModifyAttribute<FLinearColor>(FGeometryCollection::ColorAttribute, FGeometryCollection::VerticesGroup);
+	const int32 NumVertices = VertexColors.Num();
+	for (int32 VertexIdx = 0; VertexIdx < NumVertices; ++VertexIdx)
+	{
+		VertexColors[VertexIdx] = VertexColor;
+	}
+}
+
+void FFractureEngineFracturing::TransferBoneColorToVertexColor(FManagedArrayCollection& InCollection)
+{
+	const int32 NumTransforms = InCollection.NumElements(FGeometryCollection::TransformGroup);
+
+	TManagedArray<FLinearColor>& BoneColors = InCollection.ModifyAttribute<FLinearColor>(FGeometryCollection::BoneColorAttribute, FGeometryCollection::TransformGroup);
+	const TManagedArray<int32>& TransformToGeometryIndexArr = InCollection.GetAttribute<int32>(FGeometryCollection::TransformToGeometryIndexAttribute, FGeometryCollection::TransformGroup);
+	const TManagedArray<int32>& VertexStartArr = InCollection.GetAttribute<int32>(FGeometryCollection::VertexStartAttribute, FGeometryCollection::GeometryGroup);
+	const TManagedArray<int32>& VertexCountArr = InCollection.GetAttribute<int32>(FGeometryCollection::VertexCountAttribute, FGeometryCollection::GeometryGroup);
+
+	TManagedArray<FLinearColor>& VertexColorArr = InCollection.ModifyAttribute<FLinearColor>(FGeometryCollection::ColorAttribute, FGeometryCollection::VerticesGroup);
+
+	for (int32 TransformIdx = 0; TransformIdx < NumTransforms; ++TransformIdx)
+	{
+		const int32 GeometryIndex = TransformToGeometryIndexArr[TransformIdx];
+		// Only transfer color to non clusters
+		if (GeometryIndex != -1)
+		{
+			const int32 VertexStart = VertexStartArr[GeometryIndex];
+			const int32 VertexCount = VertexCountArr[GeometryIndex];
+
+			for (int32 VertexIdx = VertexStart; VertexIdx < VertexStart + VertexCount; ++VertexIdx)
+			{
+				VertexColorArr[VertexIdx] = BoneColors[TransformIdx];
+			}
+		}
+	}
+}
+
+void FFractureEngineFracturing::SetBoneColorByParent(
+	FManagedArrayCollection& InCollection,
+	const FRandomStream& InRandomStream,
+	int32 InLevel)
+{
+	TManagedArray<FLinearColor>& BoneColors = InCollection.ModifyAttribute<FLinearColor>(FGeometryCollection::BoneColorAttribute, FGeometryCollection::TransformGroup);
+	const int32 NumBones = BoneColors.Num();
+	const TManagedArray<int32>& Levels = InCollection.GetAttribute<int32>(FTransformCollection::LevelAttribute, FGeometryCollection::TransformGroup);
+	const TManagedArray<TSet<int32>>& Children = InCollection.GetAttribute<TSet<int32>>(FTransformCollection::ChildrenAttribute, FGeometryCollection::TransformGroup);
+
+	const FLinearColor BlankColor(FColor(255U, 255U, 255U, 255U));
+
+	if (InLevel == 0)
+	{
+		FLinearColor Color = UE::Dataflow::Private::GetRandomColor(InRandomStream);
+
+		for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
+		{
+			BoneColors[BoneIdx] = Color;
+		}
+	}
+	else if (InLevel > 0)
+	{
+		for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
+		{
+			if (Levels[BoneIdx] == InLevel - 1)
+			{
+				FLinearColor Color = UE::Dataflow::Private::GetRandomColor(InRandomStream);
+
+				for (int32 ChildBoneIdx : Children[BoneIdx])
+				{
+					UE::Dataflow::Private::SetBoneColor(InCollection, ChildBoneIdx, Color);
+				}
+			}
+		}
+	}
+}
+
+void FFractureEngineFracturing::SetBoneColorByLevel(FManagedArrayCollection& InCollection, int32 InLevel)
+{
+	const FColor ColorsPerDepth[] =
+	{
+		FColor::Cyan,
+		FColor::Orange,
+		FColor::Emerald,
+		FColor::Yellow,
+		FColor::Purple,
+		FColor::Magenta,
+		FColor::Turquoise,
+		FColor::Emerald,
+		FColor::Silver,
+		FColor::Blue
+	};
+
+	const FLinearColor BlankColor(FColor(255U, 255U, 255U, 255U));
+
+	TManagedArray<FLinearColor>& BoneColors = InCollection.ModifyAttribute<FLinearColor>(FGeometryCollection::BoneColorAttribute, FGeometryCollection::TransformGroup);
+	const int32 NumBones = BoneColors.Num();
+	const TManagedArray<int32>& Levels = InCollection.GetAttribute<int32>(FTransformCollection::LevelAttribute, FGeometryCollection::TransformGroup);
+
+	for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
+	{
+		if (InLevel >= 0)
+		{
+			if (Levels[BoneIdx] >= InLevel)
+			{
+				BoneColors[BoneIdx] = ColorsPerDepth[InLevel];
+			}
+			else
+			{
+				BoneColors[BoneIdx] = BlankColor;
+			}
+		}
+	}
+}
+
+ void FFractureEngineFracturing::SetBoneColorByCluster(
+	 FManagedArrayCollection& InCollection, 
+	 const FRandomStream& InRandomStream, 
+	 int32 InLevel)
+{
+	TArray<FLinearColor> RandomColors;
+
+	FRandomStream Random(1);
+	for (int i = 0; i < 100; i++)
+	{
+		const uint8 R = static_cast<uint8>(Random.FRandRange(5, 105));
+		const uint8 G = static_cast<uint8>(Random.FRandRange(5, 105));
+		const uint8 B = static_cast<uint8>(Random.FRandRange(5, 105));
+		RandomColors.Push(FLinearColor(FColor(R, G, B, 255)));
+	}
+
+	const FLinearColor BlankColor(FColor(255U, 255U, 255U, 255U));
+
+	const TManagedArray<int32>& Parents = InCollection.GetAttribute<int32>("Parent", FGeometryCollection::TransformGroup);
+
+	const TManagedArray<int32>& Levels = InCollection.GetAttribute<int32>(FTransformCollection::LevelAttribute, FGeometryCollection::TransformGroup);
+	TManagedArray<FLinearColor>& BoneColors = InCollection.ModifyAttribute<FLinearColor>(FGeometryCollection::BoneColorAttribute, FGeometryCollection::TransformGroup);
+
+	const int32 NumParents = Parents.Num();
+
+	for (int32 BoneIndex = 0, NumBones = NumParents; BoneIndex < NumBones; ++BoneIndex)
+	{
+		FLinearColor BoneColor = FLinearColor(FColor::Black);
+
+		if (Levels[BoneIndex] >= InLevel)
+		{
+			// go up until we find parent at the required ViewLevel
+			int32 Bone = BoneIndex;
+			while (Bone != -1 && Levels[Bone] > InLevel)
+			{
+				Bone = Parents[Bone];
+			}
+
+			int32 ColorIndex = Bone + 1; // parent can be -1 for root, range [-1..n]
+			BoneColor = RandomColors[ColorIndex % RandomColors.Num()];
+
+			BoneColor.LinearRGBToHSV();
+			BoneColor.B *= .5;
+			BoneColor.HSVToLinearRGB();
+		}
+		else
+		{
+			BoneColor = BlankColor;
+		}
+
+		BoneColors[BoneIndex] = BoneColor;
+	}
+}
+
+ void FFractureEngineFracturing::SetBoneColorByLeafLevel(FManagedArrayCollection& InCollection, int32 InLevel)
+ {
+	 const FColor ColorsPerDepth[] =
+	 {
+		 FColor::Cyan,
+		 FColor::Orange,
+		 FColor::Emerald,
+		 FColor::Yellow,
+		 FColor::Purple,
+		 FColor::Magenta,
+		 FColor::Turquoise,
+		 FColor::Emerald,
+		 FColor::Silver,
+		 FColor::Blue
+	 };
+
+	 const FLinearColor BlankColor(FColor(255U, 255U, 255U, 255U));
+
+	 TManagedArray<FLinearColor>& BoneColors = InCollection.ModifyAttribute<FLinearColor>(FGeometryCollection::BoneColorAttribute, FGeometryCollection::TransformGroup);
+	 const int32 NumBones = BoneColors.Num();
+	 const TManagedArray<int32>& Levels = InCollection.GetAttribute<int32>(FTransformCollection::LevelAttribute, FGeometryCollection::TransformGroup);
+	 const TManagedArray<TSet<int32>>& Children = InCollection.GetAttribute<TSet<int32>>(FTransformCollection::ChildrenAttribute, FGeometryCollection::TransformGroup);
+
+	 for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
+	 {
+		 if (Levels[BoneIdx] >= InLevel)
+		 {
+			 BoneColors[BoneIdx] = Children[BoneIdx].Num() == 0 ? ColorsPerDepth[Levels[BoneIdx]] : FColor::Black;
+		 }
+		 else
+		 {
+			 BoneColors[BoneIdx] = BlankColor;
+		 }
+	 }
+ }
+
+ void FFractureEngineFracturing::SetBoneColorByLeaf(FManagedArrayCollection& InCollection, const FRandomStream& InRandomStream, int32 InLevel)
+ {
+	 const FLinearColor BlankColor(FColor(255U, 255U, 255U, 255U));
+
+	 TManagedArray<FLinearColor>& BoneColors = InCollection.ModifyAttribute<FLinearColor>(FGeometryCollection::BoneColorAttribute, FGeometryCollection::TransformGroup);
+	 const TManagedArray<int32>& Levels = InCollection.GetAttribute<int32>(FTransformCollection::LevelAttribute, FGeometryCollection::TransformGroup);
+	 const int32 NumBones = BoneColors.Num();
+
+	 for (int32 BoneIdx = 0; BoneIdx < NumBones; ++BoneIdx)
+	 {
+		 if (Levels[BoneIdx] >= InLevel)
+		 {
+			 BoneColors[BoneIdx] = UE::Dataflow::Private::GetRandomColor(InRandomStream);
+		 }
+		 else
+		 {
+			 BoneColors[BoneIdx] = BlankColor;
+		 }
+	 }
+ }
+
+ void FFractureEngineFracturing::SetBoneColorByAttr(
+	 FManagedArrayCollection& InCollection,
+	 const FString InAttribute,
+	 const float InMinAttrValue,
+	 float InMaxAttrValue,
+	 const FLinearColor InMinColor,
+	 const FLinearColor InMaxColor)
+ {
+	 const FName AttrName = FName(*InAttribute);
+	 if (InCollection.HasAttribute(AttrName, FGeometryCollection::TransformGroup))
+	 {
+		 const TManagedArray<float>& AttrValues = InCollection.GetAttribute<float>(AttrName, FGeometryCollection::TransformGroup);
+		 TManagedArray<FLinearColor>& BoneColors = InCollection.ModifyAttribute<FLinearColor>(FGeometryCollection::BoneColorAttribute, FGeometryCollection::TransformGroup);
+
+		 for (int32 Idx = 0; Idx < AttrValues.Num(); ++Idx)
+		 {
+			 float AttrValue = AttrValues[Idx];
+
+			 // Make sure AttrValue is valid
+			 AttrValue = FMath::Max(AttrValue, InMinAttrValue);
+			 AttrValue = FMath::Min(AttrValue, InMaxAttrValue);
+			 if (InMaxAttrValue < InMinAttrValue)
+			 {
+				 InMaxAttrValue = InMinAttrValue + 0.01f;
+			 }
+
+			 // Lerp between InMinColor and InMaxColor
+			 float Alpha = (AttrValue - InMinAttrValue) / (InMaxAttrValue - InMinAttrValue);
+			 FLinearColor NewColor = FLinearColor::LerpUsingHSV(InMinColor, InMaxColor, Alpha);
+			 BoneColors[Idx] = NewColor;
+		 }
+	 }
+ }
+
+ void FFractureEngineFracturing::SetBoneColorRandom(
+	 FManagedArrayCollection& InCollection, 
+	 const FRandomStream& InRandomStream)
+ {
+	 TManagedArray<FLinearColor>& BoneColors = InCollection.ModifyAttribute<FLinearColor>(FGeometryCollection::BoneColorAttribute, FGeometryCollection::TransformGroup);
+	 const int32 NumBones = BoneColors.Num();
+
+	 for (int32 Idx = 0; Idx < NumBones; ++Idx)
+	 {
+		 const uint8 R = static_cast<uint8>(InRandomStream.FRandRange(5, 105));
+		 const uint8 G = static_cast<uint8>(InRandomStream.FRandRange(5, 105));
+		 const uint8 B = static_cast<uint8>(InRandomStream.FRandRange(5, 105));
+
+		 BoneColors[Idx] = FLinearColor(FColor(R, G, B, 255));
+	 }
+ }

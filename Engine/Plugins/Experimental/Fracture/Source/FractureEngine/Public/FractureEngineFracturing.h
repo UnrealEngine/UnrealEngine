@@ -68,8 +68,12 @@ struct FUniformFractureProcSettings
 class FRACTUREENGINE_API FFractureEngineFracturing
 {
 public:
-
-	static void GenerateExplodedViewAttribute(FManagedArrayCollection& InOutCollection, const FVector& InScale, float InUniformScale);
+	static void GenerateExplodedViewAttribute(
+		FManagedArrayCollection& InOutCollection,
+		const FVector& InScale,
+		const float InUniformScale,
+		const int32 InViewFractureLevel = -1,
+		const int32 InMaxFractureLevel = -1);
 
 	static int32 VoronoiFracture(FManagedArrayCollection& InOutCollection,
 		FDataflowTransformSelection InTransformSelection,
@@ -200,5 +204,43 @@ public:
 		FDataflowTransformSelection InTransformSelection,
 		const FUniformFractureSettings& InUniformFractureSettings);
 
+	static void InitColors(FManagedArrayCollection& InCollection);
+
+	static void TransferBoneColorToVertexColor(FManagedArrayCollection& InCollection);
+
+	static void SetBoneColorByParent(
+		FManagedArrayCollection& InCollection,
+		const FRandomStream& InRandomStream,
+		int32 InLevel);
+
+	static void SetBoneColorByLevel(
+		FManagedArrayCollection& InCollection, 
+		int32 InLevel);
+
+	static void SetBoneColorByCluster(
+		FManagedArrayCollection& InCollection,
+		const FRandomStream& InRandomStream,
+		int32 InLevel);
+
+	static void SetBoneColorByLeafLevel(
+		FManagedArrayCollection& InCollection, 
+		int32 InLevel);
+
+	static void SetBoneColorByLeaf(
+		FManagedArrayCollection& InCollection, 
+		const FRandomStream& InRandomStream,
+		int32 InLevel);
+
+	static void SetBoneColorByAttr(
+		FManagedArrayCollection& InCollection,
+		const FString InAttribute,
+		const float InMinAttrValue,
+		float InMaxAttrValue,
+		const FLinearColor InMinColor,
+		const FLinearColor InMaxColor);
+
+	static void SetBoneColorRandom(
+		FManagedArrayCollection& InCollection,
+		const FRandomStream& InRandomStream);
 };
 	

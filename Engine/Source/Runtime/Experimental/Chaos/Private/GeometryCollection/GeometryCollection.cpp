@@ -42,6 +42,12 @@ const FName FGeometryCollection::SimulationTypeAttribute("SimulationType");
 const FName FGeometryCollection::StatusFlagsAttribute("StatusFlags");
 const FName FGeometryCollection::ExternalCollisionsAttribute("ExternalCollisions");
 const FName FGeometryCollection::ColorAttribute("Color");
+const FName FGeometryCollection::BoneColorAttribute("BoneColor");
+const FName FGeometryCollection::TransformToGeometryIndexAttribute("TransformToGeometryIndex");
+const FName FGeometryCollection::BoundingBoxAttribute("BoundingBox");
+const FName FGeometryCollection::TransformIndexAttribute("TransformIndex");
+const FName FGeometryCollection::VertexStartAttribute("VertexStart");
+const FName FGeometryCollection::VertexCountAttribute("VertexCount");
 
 bool FGeometryCollection::AreCollisionParticlesEnabled()
 {

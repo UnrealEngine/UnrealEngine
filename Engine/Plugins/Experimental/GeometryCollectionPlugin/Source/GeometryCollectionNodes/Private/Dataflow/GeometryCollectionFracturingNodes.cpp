@@ -60,6 +60,9 @@ namespace UE::Dataflow
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FBrickCutterDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FMeshCutterDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FUniformFractureDataflowNode);
+		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FVisualizeFractureDataflowNode);
+//		Commented out until we decide how to make generic data setter nodes
+//		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSetFloatAttributeDataflowNode);
 
 		// GeometryCollection|Fracture
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY_NODE_COLORS_BY_CATEGORY("GeometryCollection|Fracture", FLinearColor(1.f, 1.f, 0.8f), CDefaultNodeBodyTintColor);
@@ -589,6 +592,17 @@ void FExplodedViewDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const 
 	{
 		FManagedArrayCollection InCollection = GetValue<FManagedArrayCollection>(Context, &Collection);
 
+		// Translate collection
+		FVector InOffset = GetValue(Context, &Offset);
+		if (InOffset.Length() > UE_KINDA_SMALL_NUMBER)
+		{
+			TManagedArray<FVector3f>& Vertex = InCollection.ModifyAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
+			for (int32 VertexIdx = 0; VertexIdx < Vertex.Num(); ++VertexIdx)
+			{
+				Vertex[VertexIdx] += FVector3f(InOffset);
+			}
+		}
+
 		FFractureEngineFracturing::GenerateExplodedViewAttribute(InCollection, GetValue<FVector>(Context, &Scale), GetValue<float>(Context, &UniformScale));
 
 		SetValue(Context, MoveTemp(InCollection), &Collection);
@@ -1098,4 +1112,224 @@ void FUniformFractureDataflowNode::Evaluate(UE::Dataflow::FContext& Context, con
 	}
 }
 
+/** ------------------------------------------------------------------------------------------------------------ **/
 
+FVisualizeFractureDataflowNode::FVisualizeFractureDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&RandomSeed)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterInputConnection(&Level)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterInputConnection(&ExplodeAmount)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterInputConnection(&Scale)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterInputConnection(&Offset)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterOutputConnection(&Collection, &Collection);
+}
+
+void FVisualizeFractureDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection))
+	{
+		FManagedArrayCollection InCollection = GetValue(Context, &Collection);
+
+		// Translate collection
+		FVector InOffset = GetValue(Context, &Offset);
+		if (InOffset.Length() > UE_KINDA_SMALL_NUMBER)
+		{
+			TManagedArray<FVector3f>& Vertex = InCollection.ModifyAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup);
+			for (int32 VertexIdx = 0; VertexIdx < Vertex.Num(); ++VertexIdx)
+			{
+				Vertex[VertexIdx] += FVector3f(InOffset);
+			}
+		}
+
+		const int32 InLevel = GetValue(Context, &Level);
+		check(InLevel >= 0);
+
+		if (bApplyExplodedView)
+		{
+			FFractureEngineFracturing::GenerateExplodedViewAttribute(
+				InCollection, 
+				GetValue(Context, &Scale), 
+				GetValue(Context, &ExplodeAmount),
+				InLevel);
+		}
+
+		if (bApplyColor)
+		{
+			if (InCollection.HasAttribute("BoneColor", FGeometryCollection::TransformGroup))
+			{
+				TManagedArray<FLinearColor>& BoneColors = InCollection.ModifyAttribute<FLinearColor>("BoneColor", FGeometryCollection::TransformGroup);
+
+				const int32 NumBones = BoneColors.Num();
+				const int32 InRandomSeed = GetValue(Context, &RandomSeed);
+
+				FRandomStream RandomStream(NumBones + InRandomSeed);
+
+				// Clear BoneColors
+				FFractureEngineFracturing::InitColors(InCollection);
+
+				if (ColoringType == EDataflowVisualizeFractureColoringType::ColorByParent && 
+					InCollection.HasAttribute(FTransformCollection::LevelAttribute, FGeometryCollection::TransformGroup))
+				{
+					FFractureEngineFracturing::SetBoneColorByParent(InCollection, RandomStream, InLevel);
+				}
+				else if (ColoringType == EDataflowVisualizeFractureColoringType::ColorByLevel &&
+					InCollection.HasAttribute(FTransformCollection::LevelAttribute, FGeometryCollection::TransformGroup))
+				{
+					FFractureEngineFracturing::SetBoneColorByLevel(InCollection, InLevel);
+				}
+				else if (ColoringType == EDataflowVisualizeFractureColoringType::ColorByCluster &&
+					InCollection.HasAttribute(FTransformCollection::LevelAttribute, FGeometryCollection::TransformGroup))
+				{
+					// This what the Geometry Tools uses
+					FFractureEngineFracturing::SetBoneColorByCluster(InCollection, RandomStream, InLevel);
+				}
+				else if (ColoringType == EDataflowVisualizeFractureColoringType::ColorByLeafLevel &&
+					InCollection.HasAttribute(FTransformCollection::LevelAttribute, FGeometryCollection::TransformGroup))
+				{
+					FFractureEngineFracturing::SetBoneColorByLeafLevel(InCollection, InLevel);
+				}
+				else if (ColoringType == EDataflowVisualizeFractureColoringType::ColorByLeaf)
+				{
+					FFractureEngineFracturing::SetBoneColorByLeaf(InCollection, RandomStream, InLevel);
+				}
+				else if (ColoringType == EDataflowVisualizeFractureColoringType::ColorByAttr)
+				{
+					FFractureEngineFracturing::SetBoneColorByAttr(InCollection,
+						Attribute,
+						Min.MinAttrValue,
+						Max.MaxAttrValue,
+						Min.MinColor,
+						Max.MaxColor);
+				}
+
+				// Transfer BoneColors to VertexColor
+				FFractureEngineFracturing::TransferBoneColorToVertexColor(InCollection);
+
+				SetValue(Context, MoveTemp(InCollection), &Collection);
+			}
+		}
+		else
+		{
+			SafeForwardInput(Context, &Collection, &Collection);
+		}
+	}
+}
+
+FSetFloatAttributeDataflowNode::FSetFloatAttributeDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
+	: FDataflowNode(InParam, InGuid)
+{
+	RegisterInputConnection(&Collection);
+	RegisterInputConnection(&RandomSeed)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterInputConnection(&NoiseScale)
+		.SetCanHidePin(true)
+		.SetPinIsHidden(true);
+	RegisterOutputConnection(&Collection, &Collection);
+	RegisterOutputConnection(&FloatArray);
+}
+
+void FSetFloatAttributeDataflowNode::Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const
+{
+	if (Out->IsA(&Collection) || Out->IsA(&FloatArray))
+	{
+		if (IsConnected(&Collection))
+		{
+			FManagedArrayCollection InCollection = GetValue(Context, &Collection);
+			const FName AttrName = FName(*Attribute);
+
+			if (InCollection.HasAttribute(AttrName, FGeometryCollection::TransformGroup))
+			{
+				TManagedArray<float>& AttrValues = InCollection.ModifyAttribute<float>(AttrName, FGeometryCollection::TransformGroup);
+				const int32 NumAttrValues = AttrValues.Num();
+
+				TArray<float> OutFloatArray; OutFloatArray.AddUninitialized(NumAttrValues);
+
+				if (Method == EDataflowSetFloatArrayMethod::Random)
+				{
+					const int32 InRandomSeed = GetValue(Context, &RandomSeed);
+					FRandomStream RandomStream(InRandomSeed);
+
+					for (int32 Idx = 0; Idx < NumAttrValues; ++Idx)
+					{
+						AttrValues[Idx] = RandomStream.FRandRange(0.f, 1.f);
+						OutFloatArray[Idx] = AttrValues[Idx];
+					}
+				}
+				else if (Method == EDataflowSetFloatArrayMethod::Noise)
+				{
+					const int32 InNoiseScale = GetValue(Context, &NoiseScale);
+
+					const TManagedArray<int32>& TransformToGeometryIndices = InCollection.GetAttribute<int32>(FGeometryCollection::TransformToGeometryIndexAttribute, FGeometryCollection::TransformGroup);
+					const TManagedArray<FBox>& BoundingBoxes = InCollection.GetAttribute<FBox>(FGeometryCollection::BoundingBoxAttribute, FGeometryCollection::GeometryGroup);
+
+					for (int32 Idx = 0; Idx < NumAttrValues; ++Idx)
+					{
+						int32 GeometryIdx = TransformToGeometryIndices[Idx];
+						if (GeometryIdx != -1)
+						{
+							FVector Center = BoundingBoxes[GeometryIdx].GetCenter();
+
+							AttrValues[Idx] = 0.5f * FMath::PerlinNoise3D(InNoiseScale * Center) + 1.f;
+						}
+						else
+						{
+							AttrValues[Idx] = 0.f;
+						}
+					}
+				}
+				else if (Method == EDataflowSetFloatArrayMethod::ByBoundingBox)
+				{
+					const TManagedArray<int32>& TransformToGeometryIndices = InCollection.GetAttribute<int32>(FGeometryCollection::TransformToGeometryIndexAttribute, FGeometryCollection::TransformGroup);
+					const TManagedArray<FBox>& BoundingBoxes = InCollection.GetAttribute<FBox>(FGeometryCollection::BoundingBoxAttribute, FGeometryCollection::GeometryGroup);
+
+					// Compute BoundingBox for the entire collection
+					FBox BBox = FBox(ForceInit);
+
+					for (int32 Idx = 0; Idx < NumAttrValues; ++Idx)
+					{
+						int32 GeometryIdx = TransformToGeometryIndices[Idx];
+						if (GeometryIdx != -1)
+						{
+							BBox += BoundingBoxes[GeometryIdx];
+						}
+					}
+
+					for (int32 Idx = 0; Idx < NumAttrValues; ++Idx)
+					{
+						int32 GeometryIdx = TransformToGeometryIndices[Idx];
+						if (GeometryIdx != -1)
+						{
+							FVector Center = BoundingBoxes[GeometryIdx].GetCenter();
+
+							AttrValues[Idx] = (Center.X - BBox.Min.X) / (BBox.Max.X - BBox.Min.X);
+						}
+						else
+						{
+							AttrValues[Idx] = 0.f;
+						}
+					}
+				}
+
+				SetValue(Context, MoveTemp(InCollection), &Collection);
+				SetValue(Context, OutFloatArray, &FloatArray);
+				return;
+			}
+		}
+
+		SafeForwardInput(Context, &Collection, &Collection);
+		SetValue(Context, TArray<float>(), &FloatArray);
+	}
+}

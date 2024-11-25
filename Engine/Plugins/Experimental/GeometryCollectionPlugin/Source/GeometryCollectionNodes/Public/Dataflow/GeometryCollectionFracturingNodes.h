@@ -60,6 +60,7 @@ struct FUniformScatterPointsDataflowNode_v2 : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FUniformScatterPointsDataflowNode_v2, "UniformScatterPoints", "Generators|Point", "")
+	DATAFLOW_NODE_RENDER_TYPE("PointsRender", FName("TArray<FVector>"), "Points")
 
 public:
 	/** Minimum for the random range */
@@ -153,6 +154,7 @@ struct FRadialScatterPointsDataflowNode_v2 : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FRadialScatterPointsDataflowNode_v2, "RadialScatterPoints", "Generators|Point", "")
+	DATAFLOW_NODE_RENDER_TYPE("PointsRender", FName("TArray<FVector>"), "Points")
 
 public:
 	/** BoundingBox to generate points inside of */
@@ -248,6 +250,7 @@ struct FGridScatterPointsDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FGridScatterPointsDataflowNode, "GridScatterPoints", "Generators|Point", "")
+	DATAFLOW_NODE_RENDER_TYPE("PointsRender", FName("TArray<FVector>"), "Points")
 
 public:
 	/** Number of points in X direction */
@@ -728,12 +731,23 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Scale", meta = (DataflowInput))
 	FVector Scale = FVector(1.0);
 
+	/** Translate collection for exploded view */
+	UPROPERTY(EditAnywhere, Category = "Exploded View", meta = (DataflowInput))
+	FVector Offset = FVector(0.0);
+
 	FExplodedViewDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid())
 		: FDataflowNode(InParam, InGuid)
 	{
 		RegisterInputConnection(&Collection);
-		RegisterInputConnection(&UniformScale);
-		RegisterInputConnection(&Scale);
+		RegisterInputConnection(&UniformScale)
+			.SetCanHidePin(true)
+			.SetPinIsHidden(true);
+		RegisterInputConnection(&Scale)
+			.SetCanHidePin(true)
+			.SetPinIsHidden(true);
+		RegisterInputConnection(&Offset)
+			.SetCanHidePin(true)
+			.SetPinIsHidden(true);
 		RegisterOutputConnection(&Collection, &Collection);
 	}
 
@@ -1274,6 +1288,159 @@ private:
 
 public:
 	FUniformFractureDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+UENUM(BlueprintType)
+enum class EDataflowVisualizeFractureColoringType : uint8
+{
+	ColorByParent UMETA(DisplayName = "Color by Parent"),
+	ColorByLevel UMETA(DisplayName = "Color by Level"),
+	ColorByCluster UMETA(DisplayName = "Color by Cluster"),
+	ColorByLeafLevel UMETA(DisplayName = "Color by Leaf Level"),
+	ColorByLeaf UMETA(DisplayName = "Color by Leaf"),
+	ColorByAttr UMETA(DisplayName = "Color by Attribute"),
+};
+
+USTRUCT() 
+struct FMinSettings
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Color", meta = (DisplayName = "Minimum Attr Value", EditCondition = "ColoringType == EDataflowVisualizeFractureColoringType::ColorByAttr", EditConditionHides))
+	float MinAttrValue = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Color", meta = (EditCondition = "ColoringType == EDataflowVisualizeFractureColoringType::ColorByAttr", EditConditionHides))
+	FLinearColor MinColor = FLinearColor(FLinearColor::Green);
+};
+
+USTRUCT()
+struct FMaxSettings
+{
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Color", meta = (DisplayName = "Maximum Attr Value", EditCondition = "ColoringType == EDataflowVisualizeFractureColoringType::ColorByAttr", EditConditionHides))
+	float MaxAttrValue = 1.f;
+
+	UPROPERTY(EditAnywhere, Category = "Color", meta = (EditCondition = "ColoringType == EDataflowVisualizeFractureColoringType::ColorByAttr", EditConditionHides))
+	FLinearColor MaxColor = FLinearColor(FLinearColor::Red);
+};
+
+/**
+ * 
+ * Visualizing fracture/cluster info in fractured collection
+ * 
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FVisualizeFractureDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FVisualizeFractureDataflowNode, "VisualizeFracture", "GeometryCollection|Fracture|Utilities", "")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
+
+private:
+	/** Collection to visualize */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/**  */
+	UPROPERTY(EditAnywhere, Category = "Level", meta = (DataflowInput, UIMin = "0", ClampMin = "0"));
+	int32 Level = 0;
+
+	/** Seed for random */
+	UPROPERTY(EditAnywhere, Category = "Random", meta = (DataflowInput, UIMin = "0", ClampMin = "0"));
+	int32 RandomSeed = 0;
+
+	/** Use cluster level for coloring and explode */
+	UPROPERTY(EditAnywhere, Category = "Exploded View");
+	bool bApplyExplodedView = true;
+
+	/** Scale amount to expand the pieces uniformly in all directions */
+	UPROPERTY(EditAnywhere, Category = "Exploded View", meta = (DataflowInput, UIMin = "0.0", ClampMin = "0.0", UIMax = "1.0", ClampMax = "1.0", EditCondition = "bApplyExplodedView"))
+	float ExplodeAmount = 0.5f;
+
+	/** Scale amounts to expand the pieces in all 3 directions */
+	UPROPERTY(EditAnywhere, Category = "Exploded View", meta = (DataflowInput, EditCondition = "bApplyExplodedView"))
+	FVector Scale = FVector(1.0);
+
+	/**  */
+	UPROPERTY(EditAnywhere, Category = "Color");
+	bool bApplyColor = true;
+
+	/**  */
+	UPROPERTY(EditAnywhere, Category = "Color", meta = (EditCondition = "bApplyColor"));
+	EDataflowVisualizeFractureColoringType ColoringType = EDataflowVisualizeFractureColoringType::ColorByLevel;
+
+	/**  */
+	UPROPERTY(EditAnywhere, Category = "Color", meta = (EditCondition = "ColoringType == EDataflowVisualizeFractureColoringType::ColorByAttr", EditConditionHides))
+	FString Attribute;
+
+	/**  */
+	UPROPERTY(EditAnywhere, Category = "Color", meta = (EditCondition = "ColoringType == EDataflowVisualizeFractureColoringType::ColorByAttr", EditConditionHides))
+	FMinSettings Min;
+
+	/**  */
+	UPROPERTY(EditAnywhere, Category = "Color", meta = (EditCondition = "ColoringType == EDataflowVisualizeFractureColoringType::ColorByAttr", EditConditionHides))
+	FMaxSettings Max;
+
+	/** Translate collection for exploded view */
+	UPROPERTY(EditAnywhere, Category = "Offset", meta = (DataflowInput))
+	FVector Offset = FVector(0.0);
+
+public:
+	FVisualizeFractureDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+};
+
+UENUM(BlueprintType)
+enum class EDataflowSetFloatArrayMethod : uint8
+{
+	Random UMETA(DisplayName = "Random"),
+	Noise UMETA(DisplayName = "Noise"),
+	ByBoundingBox UMETA(DisplayName = "By BoundinBox"),
+};
+
+/**
+ *
+ * Set a float values in an array
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FSetFloatAttributeDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FSetFloatAttributeDataflowNode, "SetFloatAttribute", "GeometryCollection|Utilities", "")
+	DATAFLOW_NODE_RENDER_TYPE("SurfaceRender", FGeometryCollection::StaticType(), "Collection")
+
+private:
+	/** Collection to visualize */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
+	FManagedArrayCollection Collection;
+
+	/**  */
+	UPROPERTY(EditAnywhere, Category = "Attribute");
+	FString Attribute;
+
+	/**  */
+	UPROPERTY(EditAnywhere, Category = "Method");
+	EDataflowSetFloatArrayMethod Method = EDataflowSetFloatArrayMethod::Random;
+
+	/** Seed for random */
+	UPROPERTY(EditAnywhere, Category = "Random", meta = (DataflowInput, UIMin = "0", EditCondition = "Method == EDataflowSetFloatArrayMethod::Random", EditConditionHides));
+	int32 RandomSeed = 0;
+
+	/** Seed for random */
+	UPROPERTY(EditAnywhere, Category = "Random", meta = (DataflowInput, UIMin = "0", EditCondition = "Method == EDataflowSetFloatArrayMethod::Noise", EditConditionHides));
+	float NoiseScale = 1.f;
+
+	/** Output float array */
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<float> FloatArray;
+
+public:
+	FSetFloatAttributeDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
 };
