@@ -19,7 +19,7 @@ TGlobalHeapPtr<VEmergentType> VTask::EmergentType;
 
 void VTask::BindStruct(FAllocationContext Context, VClass& TaskClass)
 {
-	Verse::VPackage* VerseNativePackage = TaskClass.GetScope();
+	Verse::VPackage* VerseNativePackage = &TaskClass.GetPackage();
 
 	const FUtf8StringView VerseModulePath = "/Verse.org/Concurrency";
 	const FUtf8StringView VerseScopeName = "task";

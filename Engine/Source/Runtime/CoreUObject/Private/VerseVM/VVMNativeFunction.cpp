@@ -66,7 +66,7 @@ void VNativeFunction::SetThunk(Verse::VPackage* Package, FUtf8StringView VerseSc
 	//
 	// Wrapper: (/Verse/path/to/function/definition:)(/Verse/path/to/overridden/function:)FunctionName(...)
 	// Native:  (/Verse/path/to/function/definition/(/Verse/path/to/overridden/function:)FunctionName(...):)Native
-	TUtf8StringBuilder<Names::DefaultNameLength> Name = Names::GetDecoratedName(VerseScopePath, DecoratedName, DecoratorString);
+	TUtf8StringBuilder<Names::DefaultNameLength> Name = Names::GetDecoratedName<UTF8CHAR>(VerseScopePath, DecoratedName, DecoratorString);
 	Verse::VNativeFunction* Function = Package->LookupDefinition<Verse::VNativeFunction>(Name.ToView());
 	if (!ensure(Function))
 	{

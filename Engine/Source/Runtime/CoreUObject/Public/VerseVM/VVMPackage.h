@@ -11,6 +11,7 @@
 #include "VerseVM/VVMNames.h"
 
 class UPackage;
+struct FCoreRedirect;
 
 namespace Verse
 {
@@ -39,28 +40,16 @@ struct VPackage : VCell
 
 	TOptional<FVersionedDigest> DigestVariants[2]; // One for each variant
 
-	VProgram& GetProgram() const { return *Program; }
-
-	VArray& GetName() const { return *PackageName; }
+	VArray& GetName() const { return *Name; }
+	VArray& GetRootPath() const { return *RootPath; }
 
 	uint32 NumDefinitions() const { return Definitions.Num(); }
 	const VArray& GetDefinitionName(uint32 Index) const { return Definitions.GetName(Index); }
 	VValue GetDefinition(uint32 Index) const { return Definitions.GetValue(Index).Follow(); }
-	void AddDefinition(FAllocationContext Context, FUtf8StringView Name, VValue Definition) { Definitions.AddValue(Context, Name, Definition); }
-	void AddDefinition(FAllocationContext Context, VArray& Name, VValue Definition) { Definitions.AddValue(Context, Name, Definition); }
-	VValue LookupDefinition(FUtf8StringView Name) const { return Definitions.Lookup(Name); }
+	void AddDefinition(FAllocationContext Context, VArray& Path, VValue Definition) { Definitions.AddValue(Context, Path, Definition); }
+	VValue LookupDefinition(FUtf8StringView Path) const { return Definitions.Lookup(Path); }
 	template <typename CellType>
-	CellType* LookupDefinition(FUtf8StringView Name) const { return Definitions.LookupCell<CellType>(Name); }
-
-	// The following two variations are primarily for VFunction lookup where the path must get prepended to the name prior to the map lookup
-	VValue LookupDefinition(FUtf8StringView Path, FUtf8StringView Name) const { return Definitions.Lookup(Names::GetDecoratedName(Path, Name).ToView()); }
-	template <typename CellType>
-	CellType* LookupDefinition(FUtf8StringView Path, FUtf8StringView Name) const { return Definitions.LookupCell<CellType>(Names::GetDecoratedName(Path, Name).ToView()); }
-
-	COREUOBJECT_API UPackage* GetUPackage(const TCHAR* UEPackageName) const;
-	COREUOBJECT_API UPackage* GetOrCreateUPackage(FAllocationContext Context, const TCHAR* UEPackageName);
-	uint32 NumUPackages() const { return UPackages.Num(); }
-	COREUOBJECT_API UPackage* GetUPackage(uint32 Index) const;
+	CellType* LookupDefinition(FUtf8StringView Path) const { return Definitions.LookupCell<CellType>(Path); }
 
 	COREUOBJECT_API void NotifyUsedTupleType(FAllocationContext Context, VTupleType* TupleType);
 	template <typename FunctorType> // FunctorType is (VTupleType*) -> void
@@ -70,32 +59,33 @@ struct VPackage : VCell
 	template <typename FunctorType> // FunctorType is (VNamedType*) -> void
 	void ForEachUsedImport(FunctorType&& Functor);
 
-	static VPackage& New(FAllocationContext Context, VProgram& Program, VArray& Name, uint32 Capacity)
+	COREUOBJECT_API UPackage* GetUPackage() const;
+	COREUOBJECT_API UPackage* GetOrCreateUPackage(FAllocationContext Context);
+	void AddRedirect(FCoreRedirect&& Redirect);
+	COREUOBJECT_API void ApplyRedirects();
+	COREUOBJECT_API void ResetRedirects();
+
+	static VPackage& New(FAllocationContext Context, VArray& Name, VArray& RootPath, uint32 Capacity)
 	{
-		return *new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VPackage))) VPackage(Context, Program, Name, Capacity);
+		return *new (Context.Allocate(FHeap::DestructorAndCensusSpace, sizeof(VPackage))) VPackage(Context, Name, RootPath, Capacity);
 	}
 
 private:
-	VPackage(FAllocationContext Context, VProgram& InProgram, VArray& Name, uint32 Capacity)
-		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
-		, Program(Context, InProgram)
-		, PackageName(Context, &Name)
-		, Definitions(Context, Capacity)
-		, UPackages(Context, 0)
-	{
-	}
+	COREUOBJECT_API VPackage(FAllocationContext Context, VArray& InName, VArray& InRootPath, uint32 Capacity);
+	~VPackage();
 
-	UPackage* GetUPackageInternal(FUtf8StringView UEPackageName) const;
+	TWriteBarrier<VArray> Name;
+	TWriteBarrier<VArray> RootPath;
 
-	TWriteBarrier<VProgram> Program; // The program that owns this package
-	TWriteBarrier<VArray> PackageName;
 	VNameValueMap Definitions;
-	VNameValueMap UPackages;
 
 	// Keep track of tuple types and imports here in addition to the corresponding global maps in VProgram
 	// so that during incremental compilation we can populate the global maps with these
 	TWriteBarrier<VWeakCellMap> UsedTupleTypes;
 	TWriteBarrier<VMutableArray> UsedImports;
+
+	TWriteBarrier<VValue> AssociatedUPackage;
+	TArray<FCoreRedirect> Redirects;
 };
 } // namespace Verse
 #endif // WITH_VERSE_VM

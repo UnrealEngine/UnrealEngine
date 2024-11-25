@@ -4,14 +4,16 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 
 #include "Templates/Casts.h"
-#include "VerseVM/VVMArray.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMType.h"
+#include "VerseVM/VVMWriteBarrier.h"
 
 class UField;
+enum class ECoreRedirectFlags : uint32;
 
 namespace Verse
 {
+struct VArray;
 struct VPackage;
 
 // Abstract base class for VClass and VEnumeration
@@ -19,62 +21,42 @@ struct VNamedType : VType
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VType);
 
-	FUtf8StringView GetName() const { return Name.Get() != nullptr ? Name->AsStringView() : FUtf8StringView(); }
-	FUtf8StringView GetUEMangledName() const { return UEMangledName.Get() != nullptr ? UEMangledName->AsStringView() : FUtf8StringView(); }
-	COREUOBJECT_API FUtf8StringView GetBaseName() const;
-	VPackage* GetScope() const { return Scope.Get(); }
+	VPackage& GetPackage() const { return *Package; }
+	VArray& GetBaseName() const { return *BaseName; }
+
+	void AppendQualifiedName(FUtf8StringBuilderBase& Builder) const;
+	COREUOBJECT_API void AppendMangledName(FUtf8StringBuilderBase& Builder) const;
+
 	bool IsNativeBound() const { return bNativeBound; }
 
 	bool HasUEType() const { return !!AssociatedUEType; }
-	template <class SubTypeOfUStruct>
-	SubTypeOfUStruct* GetUEType() const; // Returns nullptr if it's not there
-	template <class SubTypeOfUStruct>
-	SubTypeOfUStruct* GetUETypeChecked() const; // Fails if it's not there
+	template <typename UFieldType>
+	UFieldType* GetUEType() const { return Cast<UFieldType>(AssociatedUEType.Get().ExtractUObject()); }
+	template <typename UFieldType>
+	UFieldType* GetUETypeChecked() const { return CastChecked<UFieldType>(AssociatedUEType.Get().AsUObject()); }
+	void AddRedirect(ECoreRedirectFlags Kind);
+
+	COREUOBJECT_API void AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth);
 
 protected:
-	COREUOBJECT_API VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UField* InImportType, VArray* InName, VArray* InUEMangledName, bool bInNativeBound);
+	COREUOBJECT_API VNamedType(FAllocationContext Context, VEmergentType* EmergentType, VPackage* InPackage, VArray* InRelativePath, VArray* InBaseName, VArray* InAttributeIndices, VArray* InAttributes, UField* InImportType, bool bInNativeBound);
 
-	COREUOBJECT_API void SetUEType(FAllocationContext Context, UField* UEType);
+	// The Verse path identifying this type, split into package, path, and name.
 
-	// Helper function for CreateUEType() implementations
-	struct FPackageInfo
-	{
-		UPackage* Package;
-		FUtf8StringView TypeName;
-		FName TypeFName;
-	};
-	COREUOBJECT_API FPackageInfo GetOrCreateUPackage(FAllocationContext Context) const;
+	TWriteBarrier<VPackage> Package;
+	TWriteBarrier<VArray> RelativePath;
+	TWriteBarrier<VArray> BaseName;
 
-private:
-	/// The package this type is in
-	TWriteBarrier<VPackage> Scope;
-
-protected:
 	// Attributes holds all the attributes for this type and its members, flattened into one array.
 	// Each entry of AttributeIndices is the starting index of a group in Attributes.
 	// AttributeIndices has one extra element at the end, to simplify lookup.
 	TWriteBarrier<VArray> AttributeIndices;
 	TWriteBarrier<VArray> Attributes;
 
-private:
-	TWriteBarrier<VArray> Name;
-	TWriteBarrier<VArray> UEMangledName;
-
 	bool bNativeBound;
 
 	/// An associated UClass/UScriptStruct/UEnum allows this VNamedType to create UObject/VNativeStruct/FEnumProperty instances
 	TWriteBarrier<VValue> AssociatedUEType;
 };
-
-template <class SubTypeOfUField>
-inline SubTypeOfUField* VNamedType::GetUEType() const
-{
-	return Cast<SubTypeOfUField>(AssociatedUEType.Get().AsUObject());
-}
-template <class SubTypeOfUField>
-inline SubTypeOfUField* VNamedType::GetUETypeChecked() const
-{
-	return CastChecked<SubTypeOfUField>(AssociatedUEType.Get().AsUObject());
-}
 } // namespace Verse
 #endif // WITH_VERSE_VM

@@ -1645,10 +1645,13 @@ class FInterpreter
 
 		bool bNativeRepresentation = Op.bNativeBound || Attrs.Num() > 0 || InheritedClasses.ContainsByPredicate([](VClass* Class) { return Class->IsNativeRepresentation(); });
 		VClass& NewClass = VClass::New(
-			Context, Op.Package.Get(),
-			AttrIndicesValue, AttrsValue, ImportStruct,
-			Op.Name.Get(), Op.UEMangledName.Get(), Op.bNativeBound, bNativeRepresentation, Op.ClassKind, InheritedClasses,
-			*Op.Constructor);
+			Context, Op.Package.Get(), Op.RelativePath.Get(), Op.ClassName.Get(),
+			AttrIndicesValue, AttrsValue, ImportStruct, Op.bNativeBound, bNativeRepresentation,
+			Op.ClassKind, InheritedClasses, *Op.Constructor);
+		if (ImportStruct)
+		{
+			GlobalProgram->AddImport(Context, NewClass);
+		}
 
 		DEF(Op.Dest, NewClass);
 		return {FOpResult::Return};
@@ -1759,7 +1762,7 @@ class FInterpreter
 		{
 			if (!Class.IsStruct())
 			{
-				V_RUNTIME_ERROR_IF(!verse::CanAllocateUObjects(), Context, FUtf8String::Printf("Ran out of memory for allocating `UObject`s while attempting to construct a Verse object of type %s!", *FString(Class.GetName())));
+				V_RUNTIME_ERROR_IF(!verse::CanAllocateUObjects(), Context, FUtf8String::Printf("Ran out of memory for allocating `UObject`s while attempting to construct a Verse object of type %s!", *Class.GetBaseName().AsString()));
 
 				NewObject = Class.NewUObject(Context, ArchetypeFields, ArchetypeValues, Initializers);
 			}

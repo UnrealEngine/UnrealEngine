@@ -4,6 +4,7 @@
 #include "VerseVM/VVMClass.h"
 #include "Async/ExternalMutex.h"
 #include "UObject/Class.h"
+#include "UObject/CoreRedirects.h"
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/VerseValueProperty.h"
@@ -150,7 +151,7 @@ TGlobalTrivialEmergentTypePtr<&VClass::StaticCppClassInfo> VClass::GlobalTrivial
 template <typename TVisitor>
 void VClass::VisitReferencesImpl(TVisitor& Visitor)
 {
-	Visitor.VisitClass(GetName(), [this, &Visitor] {
+	Visitor.VisitClass(GetBaseName().AsStringView(), [this, &Visitor] {
 		Visitor.Visit(Constructor, TEXT("Constructor"));
 
 		// Mark the inherited classes to ensure that they don't get swept during GC since we want to keep their information
@@ -173,8 +174,8 @@ void VClass::VisitReferencesImpl(TVisitor& Visitor)
 	});
 }
 
-VClass::VClass(FAllocationContext Context, VPackage* InScope, VArray* InAttributeIndices, VArray* InAttributes, UStruct* InImportStruct, VArray* InName, VArray* InUEMangledName, bool bInNativeBound, bool bInNativeRepresentation, EKind InKind, const TArray<VClass*>& InInherited, VConstructor& InConstructor)
-	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), InScope, InAttributeIndices, InAttributes, InImportStruct, InName, InUEMangledName, bInNativeBound)
+VClass::VClass(FAllocationContext Context, VPackage* InPackage, VArray* InPath, VArray* InClassName, VArray* InAttributeIndices, VArray* InAttributes, UStruct* InImportStruct, bool bInNativeBound, bool bInNativeRepresentation, EKind InKind, const TArray<VClass*>& InInherited, VConstructor& InConstructor)
+	: VNamedType(Context, &GlobalTrivialEmergentType.Get(Context), InPackage, InPath, InClassName, InAttributeIndices, InAttributes, InImportStruct, bInNativeBound)
 	, bNativeRepresentation(bInNativeRepresentation)
 	, Kind(InKind)
 	, NumInherited(InInherited.Num())
@@ -240,7 +241,6 @@ VClass::VClass(FAllocationContext Context, VPackage* InScope, VArray* InAttribut
 
 	if (InImportStruct != nullptr)
 	{
-		SetUEType(Context, InImportStruct);
 		bool bIsUHTVerseClass = false;
 		if (UVerseClass* UeClass = Cast<UVerseClass>(InImportStruct))
 		{
@@ -253,14 +253,13 @@ VClass::VClass(FAllocationContext Context, VPackage* InScope, VArray* InAttribut
 
 		if (bIsUHTVerseClass)
 		{
-			CreateShapeForUStruct(Context,
-				[this, InImportStruct](VConstructor::VEntry& Entry, int32 Index) {
-					FString PropName = Entry.Name.Get()->AsString();
-					FName UePropName = Verse::Names::VersePropToUEFName(PropName, PropName);
-					FProperty* FieldProperty = InImportStruct->FindPropertyByName(UePropName);
-					check(FieldProperty); // should have been verified at script compile time
-					return FieldProperty;
-				});
+			CreateShapeForUStruct(Context, [this, InImportStruct](VConstructor::VEntry& Entry, int32 Index) {
+				FString PropName = Entry.Name.Get()->AsString();
+				FName UePropName = Verse::Names::VersePropToUEFName(PropName, PropName);
+				FProperty* FieldProperty = InImportStruct->FindPropertyByName(UePropName);
+				check(FieldProperty); // should have been verified at script compile time
+				return FieldProperty;
+			});
 			ValidateShape();
 		}
 	}
@@ -380,11 +379,6 @@ UObject* VClass::NewUObject(FAllocationContext Context, VUniqueStringSet& Archet
 	GatherInitializers(ArchetypeFields, OutInitializers);
 
 	return NewObject;
-}
-
-void VClass::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAllocationContext Context, EValueStringFormat Format, uint32 RecursionDepth)
-{
-	Builder << GetName();
 }
 
 void VClass::GatherInitializers(VUniqueStringSet& ArchetypeFields, TArray<VFunction*>& OutInitializers)
@@ -606,7 +600,10 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 	check(Environment);
 
 	// Create package for the class/struct
-	FPackageInfo PackageInfo = GetOrCreateUPackage(Context);
+	UPackage* UePackage = Package->GetOrCreateUPackage(Context);
+
+	TUtf8StringBuilder<Names::DefaultNameLength> UeName;
+	AppendMangledName(UeName);
 
 	// Create the UE class/struct
 	UStruct* UeClassOrStruct = nullptr;
@@ -616,9 +613,14 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 	{
 		// Create the UE script struct
 
-		UeClassOrStruct = UeStruct = NewObject<UVerseStruct>(PackageInfo.Package, PackageInfo.TypeFName, RF_Public /* | RF_Transient*/);
-		UeStruct->QualifiedName = GetName();
-		SetUEType(Context, UeStruct);
+		AddRedirect(ECoreRedirectFlags::Type_Struct);
+
+		TUtf8StringBuilder<Names::DefaultNameLength> QualifiedName;
+		AppendQualifiedName(QualifiedName);
+
+		UeClassOrStruct = UeStruct = NewObject<UVerseStruct>(UePackage, FName(UeName), RF_Public /* | RF_Transient*/);
+		UeStruct->QualifiedName = MoveTemp(QualifiedName);
+		AssociatedUEType.Set(Context, UeStruct);
 
 		if (IsNativeBound())
 		{
@@ -629,9 +631,11 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 	{
 		// Create the UE class
 
-		UeClassOrStruct = UeClass = NewObject<UVerseClass>(PackageInfo.Package, PackageInfo.TypeFName, RF_Public /* | RF_Transient*/);
-		SetUEType(Context, UeClass);
+		AddRedirect(ECoreRedirectFlags::Type_Class);
+
+		UeClassOrStruct = UeClass = NewObject<UVerseClass>(UePackage, FName(UeName), RF_Public /* | RF_Transient*/);
 		UeClass->Class.Set(Context, this);
+		AssociatedUEType.Set(Context, UeClass);
 
 		if (GetKind() == VClass::EKind::Interface)
 		{
@@ -708,7 +712,7 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 	CreateShapeForUStruct(Context, [this, Environment, &Context, UeClassOrStruct, &AttributeElements](VConstructor::VEntry& Entry, int32 Index) {
 		// Create the property
 		bool bHasAttributes = AttributeIndices && AttributeIndices->GetValue(1 + Index + 0).AsInt32() < AttributeIndices->GetValue(1 + Index + 1).AsInt32();
-		FProperty* FieldProperty = Environment->CreateProperty(Context, GetScope(), UeClassOrStruct, Entry.Name.Get()->AsStringView(), Entry.Type.Get(), Entry.bNative || bHasAttributes);
+		FProperty* FieldProperty = Environment->CreateProperty(Context, Package.Get(), UeClassOrStruct, Entry.Name.Get()->AsStringView(), Entry.Type.Get(), Entry.bNative || bHasAttributes);
 
 		// If needed update the property flags prior to finalizing the UClass
 		if (Entry.bDynamic && !Entry.Value.Get())
@@ -741,7 +745,7 @@ UStruct* VClass::CreateUEType(FAllocationContext Context)
 	// to the actual location of the data in the native C++ class.
 	if (IsNativeBound())
 	{
-		Environment->TryBindNativeStruct(GetScope(), UeClassOrStruct);
+		Environment->TryBindNativeStruct(Package.Get(), UeClassOrStruct);
 	}
 
 	ValidateShape();

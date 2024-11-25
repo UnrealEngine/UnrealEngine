@@ -50,7 +50,7 @@ TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationContext Context, VVal
 	else if (VClass* AttributeType = AttributeValue.DynamicCast<VClass>())
 	{
 		TSharedPtr<CAttributeTypeValue> TypePayload = MakeShared<CAttributeTypeValue>();
-		TypePayload->TypeName = FString(AttributeType->GetBaseName());
+		TypePayload->TypeName = FString(AttributeType->GetBaseName().AsStringView());
 		TypePayload->FullTypeName = TypePayload->TypeName;
 		return TypePayload;
 	}
