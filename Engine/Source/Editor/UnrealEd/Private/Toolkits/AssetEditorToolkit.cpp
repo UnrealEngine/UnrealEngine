@@ -37,6 +37,7 @@
 #include "Framework/Commands/GenericCommands.h"
 #include "Interfaces/Interface_AsyncCompilation.h"
 #include "Widgets/Images/SImage.h"
+#include "StatusBarSubsystem.h"
 
 #define LOCTEXT_NAMESPACE "AssetEditorToolkit"
 
@@ -58,6 +59,12 @@ FAssetEditorToolkit::FAssetEditorToolkit()
 	, OpenMethod(EAssetOpenMethod::Edit)
 {
 	WorkspaceMenuCategory = FWorkspaceItem::NewGroup(LOCTEXT("WorkspaceMenu_BaseAssetEditor", "Asset Editor"));
+
+	if (!FAssetEditorCommonCommands::IsRegistered())
+	{
+		// Ensure the asset editor common commands are registered in case UnrealEdMisc isn't used, and therefore not initializing the commands.
+		FAssetEditorCommonCommands::Register();
+	}
 }
 
 void FAssetEditorToolkit::InitAssetEditor( const EToolkitMode::Type Mode, const TSharedPtr< class IToolkitHost >& InitToolkitHost, const FName AppIdentifier, const TSharedRef<FTabManager::FLayout>& StandaloneDefaultLayout, const bool bCreateDefaultStandaloneMenu, const bool bCreateDefaultToolbar, UObject* ObjectToEdit, const bool bInIsToolbarFocusable, const bool bInUseSmallToolbarIcons, const TOptional<EAssetOpenMethod>& InOpenMethod )
@@ -254,53 +261,7 @@ void FAssetEditorToolkit::InitAssetEditor( const EToolkitMode::Type Mode, const 
 	check( ToolkitHost.IsValid() );
 	ToolkitManager.RegisterNewToolkit( SharedThis( this ) );
 
-	ToolkitCommands->MapAction(
-		FAssetEditorCommonCommands::Get().SaveAsset,
-		FExecuteAction::CreateSP( this, &FAssetEditorToolkit::SaveAsset_Execute ),
-		FCanExecuteAction::CreateSP( this, &FAssetEditorToolkit::CanSaveAsset_Internal ),
-		FIsActionChecked(),
-		FIsActionButtonVisible::CreateSP( this, &FAssetEditorToolkit::IsSaveAssetVisible ));
-
-	ToolkitCommands->MapAction(
-		FAssetEditorCommonCommands::Get().SaveAssetAs,
-		FExecuteAction::CreateSP( this, &FAssetEditorToolkit::SaveAssetAs_Execute ),
-		FCanExecuteAction::CreateSP( this, &FAssetEditorToolkit::CanSaveAssetAs_Internal ),
-		FIsActionChecked(),
-		FIsActionButtonVisible::CreateSP( this, &FAssetEditorToolkit::IsSaveAssetAsVisible ));
-
-	ToolkitCommands->MapAction(
-		FGlobalEditorCommonCommands::Get().FindInContentBrowser,
-		FExecuteAction::CreateSP( this, &FAssetEditorToolkit::FindInContentBrowser_Execute ),
-		FCanExecuteAction::CreateSP( this, &FAssetEditorToolkit::CanFindInContentBrowser ),
-		FIsActionChecked(),
-		FIsActionButtonVisible::CreateSP(this, &FAssetEditorToolkit::IsFindInContentBrowserButtonVisible));
-		
-	ToolkitCommands->MapAction(
-		FGlobalEditorCommonCommands::Get().OpenDocumentation,
-		FExecuteAction::CreateSP(this, &FAssetEditorToolkit::BrowseDocumentation_Execute));
-
-	ToolkitCommands->MapAction(
-		FAssetEditorCommonCommands::Get().ReimportAsset,
-		FExecuteAction::CreateSP( this, &FAssetEditorToolkit::Reimport_Execute ),
-		FCanExecuteAction::CreateSP(this, &FAssetEditorToolkit::CanReimport_Internal));
-
-	FGlobalEditorCommonCommands::MapActions(ToolkitCommands);
-
-	if( IsWorldCentricAssetEditor() )
-	{
-		ToolkitCommands->MapAction(
-			FAssetEditorCommonCommands::Get().SwitchToStandaloneEditor,
-			FExecuteAction::CreateStatic( &FAssetEditorToolkit::SwitchToStandaloneEditor_Execute, TWeakPtr< FAssetEditorToolkit >( AsShared() ) ) );
-	}
-	else
-	{
-		if( GetPreviousWorldCentricToolkitHost().IsValid() )
-		{
-			ToolkitCommands->MapAction(
-				FAssetEditorCommonCommands::Get().SwitchToWorldCentricEditor,
-				FExecuteAction::CreateStatic( &FAssetEditorToolkit::SwitchToWorldCentricEditor_Execute, TWeakPtr< FAssetEditorToolkit >( AsShared() ) ) );
-		}
-	}
+	MapToolkitCommands();
 
 	InitializeReadOnlyMenuProfiles();
 
@@ -849,6 +810,57 @@ FLinearColor FAssetEditorToolkit::GetDefaultTabColor() const
 void FAssetEditorToolkit::CreateEditorModeManager()
 {
 	EditorModeManager = MakeShared<FEditorModeTools>();
+}
+
+void FAssetEditorToolkit::MapToolkitCommands()
+{
+	ToolkitCommands->MapAction(
+		FAssetEditorCommonCommands::Get().SaveAsset,
+		FExecuteAction::CreateSP(this, &FAssetEditorToolkit::SaveAsset_Execute),
+		FCanExecuteAction::CreateSP(this, &FAssetEditorToolkit::CanSaveAsset_Internal),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &FAssetEditorToolkit::IsSaveAssetVisible));
+
+	ToolkitCommands->MapAction(
+		FAssetEditorCommonCommands::Get().SaveAssetAs,
+		FExecuteAction::CreateSP(this, &FAssetEditorToolkit::SaveAssetAs_Execute),
+		FCanExecuteAction::CreateSP(this, &FAssetEditorToolkit::CanSaveAssetAs_Internal),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &FAssetEditorToolkit::IsSaveAssetAsVisible));
+
+	ToolkitCommands->MapAction(
+		FGlobalEditorCommonCommands::Get().FindInContentBrowser,
+		FExecuteAction::CreateSP(this, &FAssetEditorToolkit::FindInContentBrowser_Execute),
+		FCanExecuteAction::CreateSP(this, &FAssetEditorToolkit::CanFindInContentBrowser),
+		FIsActionChecked(),
+		FIsActionButtonVisible::CreateSP(this, &FAssetEditorToolkit::IsFindInContentBrowserButtonVisible));
+
+	ToolkitCommands->MapAction(
+		FGlobalEditorCommonCommands::Get().OpenDocumentation,
+		FExecuteAction::CreateSP(this, &FAssetEditorToolkit::BrowseDocumentation_Execute));
+
+	ToolkitCommands->MapAction(
+		FAssetEditorCommonCommands::Get().ReimportAsset,
+		FExecuteAction::CreateSP(this, &FAssetEditorToolkit::Reimport_Execute),
+		FCanExecuteAction::CreateSP(this, &FAssetEditorToolkit::CanReimport_Internal));
+
+	FGlobalEditorCommonCommands::MapActions(ToolkitCommands);
+
+	if (IsWorldCentricAssetEditor())
+	{
+		ToolkitCommands->MapAction(
+			FAssetEditorCommonCommands::Get().SwitchToStandaloneEditor,
+			FExecuteAction::CreateStatic(&FAssetEditorToolkit::SwitchToStandaloneEditor_Execute, TWeakPtr< FAssetEditorToolkit >(AsShared())));
+	}
+	else
+	{
+		if (GetPreviousWorldCentricToolkitHost().IsValid())
+		{
+			ToolkitCommands->MapAction(
+				FAssetEditorCommonCommands::Get().SwitchToWorldCentricEditor,
+				FExecuteAction::CreateStatic(&FAssetEditorToolkit::SwitchToWorldCentricEditor_Execute, TWeakPtr< FAssetEditorToolkit >(AsShared())));
+		}
+	}
 }
 
 FAssetEditorModeManager* FAssetEditorToolkit::GetAssetEditorModeManager() const
@@ -1549,6 +1561,11 @@ bool FAssetEditorToolkit::IsActuallyAnAsset() const
 		bIsActuallyAnAsset |= ObjectBeingEdited != NULL && ObjectBeingEdited->IsAsset();
 	}
 	return bIsActuallyAnAsset;
+}
+
+UE::Editor::Toolbars::ECreateStatusBarOptions FAssetEditorToolkit::GetStatusBarCreationOptions() const
+{
+	return UE::Editor::Toolbars::ECreateStatusBarOptions::Default;
 }
 
 void FAssetEditorToolkit::AddMenuExtender(TSharedPtr<FExtender> Extender)

@@ -27,6 +27,11 @@ class SStandaloneAssetEditorToolkitHost;
 class FWorkspaceItem;
 class UToolMenu;
 
+namespace UE::Editor::Toolbars
+{
+	enum class ECreateStatusBarOptions : uint8;
+}
+
 DECLARE_DELEGATE_RetVal( bool, FRequestAssetEditorClose );
 DECLARE_DELEGATE_RetVal( void, FAssetEditorClosing);
 
@@ -233,6 +238,8 @@ public:
 	/** Get name used by tool menu */
 	UNREALED_API virtual FName GetToolMenuToolbarName(FName& OutParentName) const;
 	UNREALED_API virtual void InitToolMenuContext(FToolMenuContext& MenuContext);
+	/** Method that can be overriden by derived classes to provide a custom MenuBar to the Standalone Toolkit Host. */
+	UNREALED_API virtual TSharedPtr<SWidget> CreateMenuBar(const TSharedPtr<FTabManager>& InTabManager, const FName InMenuName, FToolMenuContext& InToolMenuContext) { return nullptr; }
 	UNREALED_API FName GetToolMenuToolbarName() const;
 	UNREALED_API FName GetToolMenuAppName() const;
 	UNREALED_API FName GetToolMenuName() const;
@@ -278,6 +285,9 @@ public:
 	/** True if this actually is editing an asset */
 	UNREALED_API bool IsActuallyAnAsset() const;
 
+	/** Called by StandaloneAssetEditorToolkitHost to determine what sections of the StatusBar should be created. */
+	UNREALED_API virtual UE::Editor::Toolbars::ECreateStatusBarOptions GetStatusBarCreationOptions() const;
+	
 	/**
 	 * Gets the text to display in a toolkit titlebar for an object
 	 * @param	InObject	The object we want a description of
@@ -327,7 +337,7 @@ protected:
 	UNREALED_API TArray<TObjectPtr<UObject>>& GetEditingObjectPtrs();
 
 	/** Generate the toolbar for common asset actions like Save*/
-	UNREALED_API UToolMenu* GenerateCommonActionsToolbar(FToolMenuContext& MenuContext);
+	virtual UNREALED_API UToolMenu* GenerateCommonActionsToolbar(FToolMenuContext& MenuContext);
 
 	/** Generate the toolbar for read only mode specific content */
 	UToolMenu* GenerateReadOnlyToolbar(FToolMenuContext& MenuContext);
@@ -441,6 +451,9 @@ protected:
 
 	/** Get the name of the profile registered with UToolMenus for read only menu customizations */
 	UNREALED_API virtual FName GetReadOnlyMenuProfileName() { return ReadOnlyMenuProfileName; }
+
+	/** Can be overriden to prevent registering the default commands.  */
+	UNREALED_API virtual void MapToolkitCommands();
 
 private:
 	// Callback for persisting the Asset Editor's layout.

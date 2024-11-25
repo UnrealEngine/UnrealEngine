@@ -190,9 +190,15 @@ void SStandaloneAssetEditorToolkitHost::RestoreFromLayout( const TSharedRef<FTab
 
 	checkf(RestoredUI.IsValid(), TEXT("The layout must have a primary dock area"));
 
+	UE::Editor::Toolbars::ECreateStatusBarOptions StatusBarCreationOptions = UE::Editor::Toolbars::ECreateStatusBarOptions::Default;
+	if (HostedAssetEditorToolkit.IsValid())
+	{
+		StatusBarCreationOptions = HostedAssetEditorToolkit->GetStatusBarCreationOptions();
+	}
+
 	if (UStatusBarSubsystem* StatusBarSubsystem = GEditor ? GEditor->GetEditorSubsystem<UStatusBarSubsystem>() : nullptr)
 	{
-		StatusBarWidget = StatusBarSubsystem->MakeStatusBarWidget(StatusBarName, HostTab);
+		StatusBarWidget = StatusBarSubsystem->MakeStatusBarWidget(StatusBarName, HostTab, StatusBarCreationOptions);
 	}
 
 	this->ChildSlot
@@ -232,18 +238,35 @@ FName SStandaloneAssetEditorToolkitHost::GetMenuName() const
 	return *(FString(TEXT("AssetEditor.")) + MenuAppName.ToString() + TEXT(".MainMenu"));
 }
 
+TSharedRef<SWidget> SStandaloneAssetEditorToolkitHost::CreateMenuBar(FToolMenuContext& ToolMenuContext) const
+{
+	TSharedPtr<SWidget> ToolbarMenu;
+
+	const FName AssetEditorMenuName = GetMenuName();
+	if (HostedAssetEditorToolkit.IsValid())
+	{
+		// This might return nullptr if the implementation doesn't provide a custom toolbar menu.
+		ToolbarMenu = HostedAssetEditorToolkit->CreateMenuBar(MyTabManager, AssetEditorMenuName, ToolMenuContext);
+	}
+
+	if (!ToolbarMenu)
+	{
+		IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>( "MainFrame" );
+		ToolbarMenu = MainFrameModule.MakeMainMenu(MyTabManager, AssetEditorMenuName, ToolMenuContext);
+	}
+	
+	return ToolbarMenu.ToSharedRef();
+}
+
 void SStandaloneAssetEditorToolkitHost::GenerateMenus(bool bForceCreateMenu)
 {
 	if( bForceCreateMenu || DefaultMenuWidget != SNullWidget::NullWidget )
 	{
-		const FName AssetEditorMenuName = GetMenuName();
-
 		UAssetEditorToolkitMenuContext* ContextObject = NewObject<UAssetEditorToolkitMenuContext>();
 		ContextObject->Toolkit = HostedAssetEditorToolkit;
 		FToolMenuContext ToolMenuContext(HostedAssetEditorToolkit->GetToolkitCommands(), FExtender::Combine(MenuExtenders), ContextObject);
 		HostedAssetEditorToolkit->InitToolMenuContext(ToolMenuContext);
-		IMainFrameModule& MainFrameModule = FModuleManager::LoadModuleChecked<IMainFrameModule>( "MainFrame" );
-		DefaultMenuWidget = MainFrameModule.MakeMainMenu( MyTabManager, AssetEditorMenuName, ToolMenuContext );
+		DefaultMenuWidget = CreateMenuBar(ToolMenuContext);
 	}
 }
 
