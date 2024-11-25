@@ -1539,7 +1539,7 @@ namespace UnrealBuildTool
 				// by checking for those in the native project list
 				for (int Idx = 0; Idx < Arguments.Count; Idx++)
 				{
-					if (Arguments[Idx][0] != '-' && Arguments[Idx].EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
+					if (!Arguments[Idx].StartsWith("-") && Arguments[Idx].EndsWith(".uproject", StringComparison.OrdinalIgnoreCase))
 					{
 						CandidateProjectPath = Arguments[Idx];
 
