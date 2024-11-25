@@ -327,9 +327,27 @@ APCGWorldActor* UPCGSubsystem::GetPCGWorldActor()
 	return PCGWorldActor;
 }
 
-APCGWorldActor* UPCGSubsystem::FindPCGWorldActor()
+APCGWorldActor* UPCGSubsystem::FindPCGWorldActor() const
 {
 	return PCGWorldActor;
+}
+
+APCGWorldActor* UPCGSubsystem::FindPCGWorldActor(ULevel* InLevel) const
+{
+	ensure(IsInGameThread());
+	if (ensure(InLevel))
+	{
+		if (InLevel->IsPersistentLevel())
+		{
+			return PCGWorldActor;
+		}
+		else if(TWeakObjectPtr<APCGWorldActor>const* FoundPCGWorldActor = PCGWorldActors.Find(InLevel))
+		{
+			return FoundPCGWorldActor->Get();
+		}
+	}
+
+	return nullptr;
 }
 
 int32 UPCGSubsystem::GetPCGQualityLevel()
@@ -483,22 +501,45 @@ void UPCGSubsystem::LogAbnormalComponentStates(bool bGroupByState) const
 
 void UPCGSubsystem::RegisterPCGWorldActor(APCGWorldActor* InActor)
 {
-	// TODO: we should support merging or multi world actor support when relevant
-	if (!PCGWorldActor)
+	// @todo_pcg: Revisit the need for merging, for now do not merge multiple PCGWorldActors of sub-levels
+	check(InActor);
+	if (ULevel* Level = InActor->GetLevel())
 	{
-		PCGWorldActor = InActor;
-	}
-	else if (InActor != PCGWorldActor)
-	{
-		PCGWorldActor->MergeFrom(InActor);
+		if (Level->IsPersistentLevel())
+		{
+			if (!PCGWorldActor)
+			{
+				PCGWorldActor = InActor;
+			}
+			else if (InActor != PCGWorldActor)
+			{
+				PCGWorldActor->MergeFrom(InActor);
+			}
+		}
+		else 
+		{
+			ensure(IsInGameThread());
+			TWeakObjectPtr<APCGWorldActor>& FoundActor = PCGWorldActors.FindOrAdd(Level, InActor);
+			ensure(FoundActor.Get() == InActor);
+		}
 	}
 }
 
 void UPCGSubsystem::UnregisterPCGWorldActor(APCGWorldActor* InActor)
 {
+	check(InActor);
+
 	if (PCGWorldActor == InActor)
 	{
 		PCGWorldActor = nullptr;
+	}
+	else if(ULevel* Level = InActor->GetLevel())
+	{
+		TWeakObjectPtr<APCGWorldActor> FoundActor;
+		if (PCGWorldActors.RemoveAndCopyValue(Level, FoundActor))
+		{
+			ensure(FoundActor.GetEvenIfUnreachable() == InActor);
+		}
 	}
 }
 

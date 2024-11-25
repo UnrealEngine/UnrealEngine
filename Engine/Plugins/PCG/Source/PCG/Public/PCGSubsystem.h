@@ -99,7 +99,8 @@ public:
 	bool IsInitialized() const { return GraphExecutor != nullptr; }
 
 	APCGWorldActor* GetPCGWorldActor();
-	APCGWorldActor* FindPCGWorldActor();
+	APCGWorldActor* FindPCGWorldActor() const;
+	APCGWorldActor* FindPCGWorldActor(ULevel* InLevel) const;
 
 	/** Returns current quality level between Low (0) and Cinematic (4). */
 	static int32 GetPCGQualityLevel();
@@ -391,7 +392,12 @@ private:
 
 	void ExecuteBeginTickActions();
 
+	// Main PCG World Actor
 	APCGWorldActor* PCGWorldActor = nullptr;
+
+	// Other Level PCG World Actors
+	TMap<ULevel*, TWeakObjectPtr<APCGWorldActor>> PCGWorldActors;
+
 	FPCGGraphExecutor* GraphExecutor = nullptr;
 	FPCGRuntimeGenScheduler* RuntimeGenScheduler = nullptr;
 	bool bHasTickedOnce = false;

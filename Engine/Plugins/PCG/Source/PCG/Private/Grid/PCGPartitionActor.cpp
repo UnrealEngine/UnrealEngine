@@ -609,7 +609,7 @@ void APCGPartitionActor::RemoveLocalComponent(UPCGComponent* LocalComponent)
 #if WITH_EDITOR
 AActor* APCGPartitionActor::GetSceneOutlinerParent() const
 {
-	if (APCGWorldActor* PCGActor = PCGHelpers::GetPCGWorldActor(GetWorld()))
+	if (APCGWorldActor* PCGActor = PCGHelpers::FindPCGWorldActor(GetLevel()))
 	{
 		return PCGActor;
 	}

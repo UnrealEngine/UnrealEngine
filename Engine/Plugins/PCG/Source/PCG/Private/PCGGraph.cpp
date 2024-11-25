@@ -24,6 +24,7 @@
 #include "Editor.h"
 #include "Dialogs/Dialogs.h"
 #include "EdGraph/EdGraphPin.h"
+#include "GameFramework/Actor.h"
 #else
 #include "UObject/Package.h"
 #endif
@@ -2039,10 +2040,18 @@ void UPCGGraphInstance::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeTy
 
 bool UPCGGraphInstance::CanEditChange(const FProperty* InProperty) const
 {
+	UPCGComponent* Component = Cast<UPCGComponent>(GetOuter());
+	AActor* ComponentOwner = Component ? Component->GetOwner() : nullptr;
+		
+	if(ComponentOwner && ComponentOwner->IsInLevelInstance() && !ComponentOwner->IsInEditLevelInstance())
+	{
+		return false;
+	}
+
 	// Graph can only be changed if it is not in a local PCGComponent
 	if (InProperty && InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UPCGGraphInstance, Graph))
 	{
-		if (UPCGComponent* Component = Cast<UPCGComponent>(GetOuter()))
+		if (Component)
 		{
 			return !Component->IsLocalComponent();
 		}
