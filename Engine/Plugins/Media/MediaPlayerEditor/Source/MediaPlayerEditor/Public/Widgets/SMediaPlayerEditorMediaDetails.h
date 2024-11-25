@@ -29,7 +29,7 @@ public:
 	 * @param InArgs			The declaration data for this widget.
 	 * @param InMediaPlayer		The MediaPlayer to show the details for.
 	 * @param InMediaTexture	The MediaTexture to show the details for.
-	 * 
+	 *
 	 */
 	void Construct(const FArguments& InArgs, UMediaPlayer* InMediaPlate, UMediaTexture* InMediaTexture);
 
@@ -58,4 +58,5 @@ private:
 	TSharedPtr<STextBlock> ResolutionText;
 	TSharedPtr<STextBlock> ResourceSizeText;
 	TSharedPtr<STextBlock> StartTimecodeText;
+	TSharedPtr<STextBlock> SeekPerformance;
 };

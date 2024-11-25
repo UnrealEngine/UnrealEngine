@@ -1310,6 +1310,8 @@ public:
 	static MEDIAASSETS_API FLazyName MediaInfoNameStartTimecodeValue;
 	/** Start Timecode frame rate. String. */
 	static MEDIAASSETS_API FLazyName MediaInfoNameStartTimecodeFrameRate;
+	/** Keyframe interval. Int32. */
+	static MEDIAASSETS_API FLazyName MediaInfoNameKeyframeInterval;
 
 	/**
 	 * Duration of samples to cache ahead of the play head.

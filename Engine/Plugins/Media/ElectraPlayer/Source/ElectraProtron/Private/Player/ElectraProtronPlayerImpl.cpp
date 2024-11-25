@@ -16,6 +16,7 @@ namespace ElectraProtronOptionNames
 {
 	const FName StartTimecodeValue(TEXT("StartTimecodeValue"));				// maybe use:  UMediaPlayer::MediaInfoNameSourceNumTiles.Resolve()
 	const FName StartTimecodeFrameRate(TEXT("StartTimecodeFrameRate"));
+	const FName KeyframeInterval(TEXT("KeyframeInterval"));
 }
 
 
@@ -910,23 +911,25 @@ void FElectraProtronPlayer::FImpl::GetTrackCodecInfo(ElectraProtronUtils::FCodec
 
 FVariant FElectraProtronPlayer::FImpl::GetMediaInfo(FName InInfoName)
 {
-	if (InInfoName == ElectraProtronOptionNames::StartTimecodeValue || InInfoName == ElectraProtronOptionNames::StartTimecodeFrameRate)
+	if (InInfoName == ElectraProtronOptionNames::StartTimecodeValue || InInfoName == ElectraProtronOptionNames::StartTimecodeFrameRate || InInfoName == ElectraProtronOptionNames::KeyframeInterval)
 	{
 		auto ci = CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video);
 		int32 SelectedVideoTrackIndex = TrackSelection.SelectedTrackIndex[ci];
 		if (SelectedVideoTrackIndex >= 0 && SelectedVideoTrackIndex < UsableTrackArrayIndicesByType[ci].Num())
 		{
 			const FTrackInfo& ti(*Tracks[UsableTrackArrayIndicesByType[ci][SelectedVideoTrackIndex]]);
-			if (ti.FirstSampleTimecode.IsSet())
+
+			if (InInfoName == ElectraProtronOptionNames::StartTimecodeValue && ti.FirstSampleTimecode.IsSet())
 			{
-				if (InInfoName == ElectraProtronOptionNames::StartTimecodeValue)
-				{
-					return FVariant(ti.FirstSampleTimecode.GetValue().Timecode);
-				}
-				else //if (InInfoName == ElectraProtronOptionNames::StartTimecodeFrameRate)
-				{
-					return FVariant(ti.FirstSampleTimecode.GetValue().Framerate);
-				}
+				return FVariant(ti.FirstSampleTimecode.GetValue().Timecode);
+			}
+			else if (InInfoName == ElectraProtronOptionNames::StartTimecodeFrameRate && ti.FirstSampleTimecode.IsSet())
+			{
+				return FVariant(ti.FirstSampleTimecode.GetValue().Framerate);
+			}
+			else if (InInfoName == ElectraProtronOptionNames::KeyframeInterval)
+			{
+				return FVariant(ti.bIsKeyframeOnlyFormat ? (int32)1 : (int32)0);
 			}
 		}
 	}
