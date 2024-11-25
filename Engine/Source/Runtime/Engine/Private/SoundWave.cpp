@@ -4549,6 +4549,16 @@ const FWaveTransformUObjectConfiguration& USoundWave::UpdateTransformations()
 	TransformationChainConfig.SampleRate = ImportedSampleRate > 0 ? ImportedSampleRate : GetSampleRateForCurrentPlatform();
 	TransformationChainConfig.StartTime = 0.f;
 	TransformationChainConfig.EndTime = TotalSamples / TransformationChainConfig.SampleRate;
+	for (const FSoundWaveCuePoint& CuePoint : CuePoints)
+	{
+		FWaveCue WaveCue;
+		WaveCue.CuePointID = CuePoint.CuePointID;
+		WaveCue.Position = CuePoint.FramePosition;
+		WaveCue.Label = CuePoint.Label;
+		WaveCue.SampleLength = CuePoint.FrameLength;
+
+		TransformationChainConfig.WaveCues.Emplace(WaveCue);
+	}
 
 	for (TObjectPtr<UWaveformTransformationBase>& Transformation : Transformations)
 	{

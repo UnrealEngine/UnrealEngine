@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Audio.h"
 #include "Containers/Array.h"
 #include "HAL/Platform.h"
 #include "DSP/BufferVectorOperations.h"
@@ -56,6 +57,7 @@ struct FWaveTransformUObjectConfiguration
 	float SampleRate = 0;
 	float StartTime = 0.f; 
 	float EndTime = -1.f; 
+	TArray<FWaveCue> WaveCues; // List of cues parsed from the wave file
 };
 
 // Base class to hold editor configurable properties for an arbitrary transformation of audio waveform data
