@@ -440,6 +440,19 @@ void FSceneViewport::OnDrawViewport( const FGeometry& AllottedGeometry, const FS
 				}
 			}
 		}
+
+		// Because DrawSize and GetSizeXY() are fixed for VR PIE after launch, we need to manually check if a viewport resize is necessary due to window resizes.
+		// This ensures the spectator view will be stretched to fit to the newly resized window without changing the size of the HMD render target.
+		else if (GIsEditor && IsStereoRenderingAllowed())
+		{
+			TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(ViewportWidget.Pin().ToSharedRef());
+			if (Window.IsValid())
+			{
+				ensure(PaintWindow == Window.Get());
+
+				FSlateApplication::Get().GetRenderer()->UpdateFullscreenState(Window.ToSharedRef());
+			}
+		}
 	}
 	
 }
