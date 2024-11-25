@@ -13,6 +13,7 @@
 #include "VolumetricCloudRendering.h"
 #include "LumenTracingUtils.h"
 #include "LightFunctionAtlas.h"
+#include "LightFunctionRendering.h"
 
 using namespace LightFunctionAtlas;
 
@@ -754,6 +755,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FLightFunctionParameters, )
 	SHADER_PARAMETER(FVector4f, LightFunctionParameters)
 	SHADER_PARAMETER(FMatrix44f, LightFunctionTranslatedWorldToLight)
 	SHADER_PARAMETER(FVector3f, LightFunctionParameters2)
+	SHADER_PARAMETER(FVector3f, CameraRelativeLightPosition)
 END_SHADER_PARAMETER_STRUCT()
 
 class FLumenDirectLightingShadowMaskFromLightAttenuationWithLightFunctionCS : public FMaterialShader
@@ -946,6 +948,8 @@ void SetupLightFunctionParameters(const FViewInfo& View, const FLightSceneInfo* 
 		LightSceneInfo->Proxy->GetLightFunctionFadeDistance(),
 		LightSceneInfo->Proxy->GetLightFunctionDisabledBrightness(),
 		PreviewShadowsMask);
+
+	OutParameters.CameraRelativeLightPosition = GetCamRelativeLightPosition(View.ViewMatrices, *LightSceneInfo);
 
 	OutParameters.PrimitiveUniformBuffer = GIdentityPrimitiveUniformBuffer.GetUniformBufferRef();
 }
