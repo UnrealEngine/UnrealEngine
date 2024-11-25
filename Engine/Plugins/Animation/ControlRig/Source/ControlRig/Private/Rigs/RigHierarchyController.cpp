@@ -107,11 +107,34 @@ bool URigHierarchyController::SelectElement(FRigElementKey InKey, bool bSelect, 
 	FRigElementKey Key = InKey;
 	if(Hierarchy->ElementKeyRedirector)
 	{
-		if(const FCachedRigElement* Cache = Hierarchy->ElementKeyRedirector->Find(Key))
+		if(const FRigElementKeyRedirector::FCachedKeyArray* Cache = Hierarchy->ElementKeyRedirector->Find(Key))
 		{
-			if(const_cast<FCachedRigElement*>(Cache)->UpdateCache(Hierarchy))
+			if(!Cache->IsEmpty())
 			{
-				Key = Cache->GetKey();
+				FRigElementKeyRedirector::FKeyArray Keys;
+				for(const FCachedRigElement& CachedRigElement : *Cache)
+				{
+					if(const_cast<FCachedRigElement*>(&CachedRigElement)->UpdateCache(Hierarchy))
+					{
+						Keys.Add(CachedRigElement.GetKey());
+					}
+				}
+
+				if(Keys.Num() == 1)
+				{
+					Key = Keys[0];
+				}
+				else
+				{
+					for(const FRigElementKey& RedirectedKey : Keys)
+					{
+						if(!SelectElement(RedirectedKey, bSelect, false))
+						{
+							return false;
+						}
+					}
+					return true;
+				}
 			}
 		}
 	}
@@ -2435,7 +2458,7 @@ int32 URigHierarchyController::AddElement(FRigBaseElement* InElementToAdd, FRigB
 
 				if(Hierarchy->ElementKeyRedirector)
 				{
-					Hierarchy->ElementKeyRedirector->Add(FRigElementKey(DesiredName.GetFName(), InElementToAdd->Key.Type), InElementToAdd->Key, Hierarchy);
+					Hierarchy->ElementKeyRedirector->Add(FRigElementKey(DesiredName.GetFName(), InElementToAdd->Key.Type), {InElementToAdd->Key}, Hierarchy);
 				}
 			}
 

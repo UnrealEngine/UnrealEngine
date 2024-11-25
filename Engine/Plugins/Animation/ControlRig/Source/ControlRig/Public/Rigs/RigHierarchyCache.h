@@ -376,23 +376,52 @@ public:
 		, Hash(UINT32_MAX)
 	{}
 
-	FRigElementKeyRedirector(const TMap<FRigElementKey, FRigElementKey>& InMap, const URigHierarchy* InHierarchy);
+	typedef TArray<FRigElementKey, TInlineAllocator<1>> FKeyArray;
+	typedef TMap<FRigElementKey, FKeyArray> FKeyMap;
+	typedef TPair<FRigElementKey, FKeyArray> FKeyPair;
+	typedef TArray<FCachedRigElement, TInlineAllocator<1>> FCachedKeyArray;
+	typedef TMap<FRigElementKey, FCachedKeyArray> FCachedKeyMap;
+	typedef TPair<FRigElementKey, FCachedKeyArray> FCachedKeyPair;
+
+	FRigElementKeyRedirector(const FKeyMap& InMap, const URigHierarchy* InHierarchy);
+	FRigElementKeyRedirector(const TMap<FRigElementKey, FRigElementKeyCollection>& InMap, const URigHierarchy* InHierarchy);
 	FRigElementKeyRedirector(const FRigElementKeyRedirector& InOther, const URigHierarchy* InHierarchy);
 	FRigElementKeyRedirector(const FModularRigConnections& InOther, const URigHierarchy* InHierarchy);
 
 	bool Contains(const FRigElementKey& InKey) const { return InternalKeyToExternalKey.Contains(InKey); }
-	const FCachedRigElement* Find(const FRigElementKey& InKey) const { return InternalKeyToExternalKey.Find(InKey); }
-	const FRigElementKey* FindExternalKey(const FRigElementKey& InKey) const { return ExternalKeys.Find(InKey); }
-	FCachedRigElement* Find(const FRigElementKey& InKey) { return InternalKeyToExternalKey.Find(InKey); }
+	const FCachedKeyArray* Find(const FRigElementKey& InKey) const { return InternalKeyToExternalKey.Find(InKey); }
+	const FKeyArray* FindExternalKey(const FRigElementKey& InKey) const { return ExternalKeys.Find(InKey); }
+	FCachedKeyArray* Find(const FRigElementKey& InKey) { return InternalKeyToExternalKey.Find(InKey); }
 	const FRigElementKey* FindReverse(const FRigElementKey& InKey) const;
 	uint32 GetHash() const { return Hash; }
 	
 private:
 
-	void Add(const FRigElementKey& InSource, const FRigElementKey& InTarget, const URigHierarchy* InHierarchy);
+	void Add(const FRigElementKey& InSource, const FKeyArray& InTargets, const URigHierarchy* InHierarchy);
 
-	TMap<FRigElementKey, FCachedRigElement> InternalKeyToExternalKey;
-	TMap<FRigElementKey, FRigElementKey> ExternalKeys;
+	static FKeyArray Convert(const FCachedKeyArray& InCachedKeys);
+	static FKeyArray Convert(const TArray<FRigElementKey>& InKeys);
+	static FCachedKeyArray Convert(const FKeyArray& InKeys, const URigHierarchy* InHierarchy, bool bForceStoreKey = false);
+
+	template<typename T = FKeyArray>
+	static bool IsValid(const T& InKeys)
+	{
+		if(InKeys.IsEmpty())
+		{
+			return false;
+		}
+		for(const FRigElementKey& Key : InKeys)
+		{
+			if(!Key.IsValid())
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	FCachedKeyMap InternalKeyToExternalKey;
+	FKeyMap ExternalKeys;
 	uint32 Hash;
 
 	friend class URigHierarchy;

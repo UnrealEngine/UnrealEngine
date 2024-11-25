@@ -722,12 +722,15 @@ const FSlateBrush* FControlRigSchematicModel::GetBrushForKey(const FRigElementKe
 				int32 Count = 0;
 				for(const FModularRigSingleConnection& Connection : ControlRigBlueprint->ModularRigModel.Connections)
 				{
-					if(Connection.Target == InKey)
+					for(const FRigElementKey& Target : Connection.Targets)
 					{
-						Count++;
-						if(Count == 2)
+						if(Target == InKey)
 						{
-							break;
+							Count++;
+							if(Count == 2)
+							{
+								break;
+							}
 						}
 					}
 				}
@@ -796,12 +799,15 @@ const FSlateBrush* FControlRigSchematicModel::GetBrushForKey(const FRigElementKe
 						int32 Count = 0;
 						for(const FModularRigSingleConnection& Connection : ControlRigBlueprint->ModularRigModel.Connections)
 						{
-							if(Connection.Target == InKey)
+							for(const FRigElementKey& Target : Connection.Targets)
 							{
-								Count++;
-								if(Count == 2)
+								if(Target == InKey)
 								{
-									return ResolvedMultipleSocketBrush;
+									Count++;
+									if(Count == 2)
+									{
+										return ResolvedMultipleSocketBrush;
+									}
 								}
 							}
 						}
@@ -857,12 +863,15 @@ const FSlateBrush* FControlRigSchematicModel::GetBrushForNode(const FSchematicGr
 				int32 Count = 0;
 				for(const FModularRigSingleConnection& Connection : ControlRigBlueprint->ModularRigModel.Connections)
 				{
-					if(Connection.Target == Node->GetKey())
+					for(const FRigElementKey& Target : Connection.Targets)
 					{
-						Count++;
-						if(Count == 2)
+						if(Target == Node->GetKey())
 						{
-							return OutlineDoubleBrush;
+							Count++;
+							if(Count == 2)
+							{
+								return OutlineDoubleBrush;
+							}
 						}
 					}
 				}

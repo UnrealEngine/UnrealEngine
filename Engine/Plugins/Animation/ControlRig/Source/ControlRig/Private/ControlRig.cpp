@@ -662,34 +662,39 @@ bool UControlRig::AllConnectorsAreResolved(FString* OutFailureReason, FRigElemen
 		const TArray<FRigModuleConnector> Connectors = GetRigModuleSettings().ExposedConnectors;
 
 		// collect the connection map
-		TMap<FRigElementKey, FRigElementKey> ConnectionMap;
+		TMap<FRigElementKey, FRigElementKeyRedirector::FKeyArray> ConnectionMap;
 		for(const FRigModuleConnector& Connector : Connectors)
 		{
 			if (Connector.Settings.bOptional)
 			{
 				continue;
 			}
-			
+
+			FRigElementKeyRedirector::FKeyArray TargetKeys;
 			const FRigElementKey ConnectorKey(*Connector.Name, ERigElementType::Connector);
-			if(const FCachedRigElement* Cache = ElementKeyRedirector.Find(ConnectorKey))
+			if(const FRigElementKeyRedirector::FCachedKeyArray* Cache = ElementKeyRedirector.Find(ConnectorKey))
 			{
-				if(const_cast<FCachedRigElement*>(Cache)->UpdateCache(Hierarchy))
+				for(const FCachedRigElement& CachedRigElement : *Cache)
 				{
-					ConnectionMap.Add(ConnectorKey, Cache->GetKey());
-				}
-				else
-				{
-					if(OutFailureReason)
+					if(const_cast<FCachedRigElement*>(&CachedRigElement)->UpdateCache(Hierarchy))
 					{
-						static constexpr TCHAR Format[] = TEXT("Connector '%s%s' has invalid target '%s'.");
-						*OutFailureReason = FString::Printf(Format, *GetRigModuleNameSpace(), *Connector.Name, *Cache->GetKey().ToString());
+						TargetKeys.Add(CachedRigElement.GetKey());
 					}
-					if(OutConnector)
+					else
 					{
-						*OutConnector = ConnectorKey;
+						if(OutFailureReason)
+						{
+							static constexpr TCHAR Format[] = TEXT("Connector '%s%s' has invalid target '%s'.");
+							*OutFailureReason = FString::Printf(Format, *GetRigModuleNameSpace(), *Connector.Name, *CachedRigElement.GetKey().ToString());
+						}
+						if(OutConnector)
+						{
+							*OutConnector = ConnectorKey;
+						}
+						return false;
 					}
-					return false;
 				}
+				ConnectionMap.Add(ConnectorKey, TargetKeys);
 			}
 			else
 			{

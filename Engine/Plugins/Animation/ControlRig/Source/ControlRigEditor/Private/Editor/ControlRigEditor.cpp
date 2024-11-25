@@ -3152,7 +3152,7 @@ void FControlRigEditor::FilterDraggedKeys(TArray<FRigElementKey>& Keys, bool bRe
 		{
 			for(const FModularRigSingleConnection& Connection : ControlRigBlueprint->ModularRigModel.Connections)
 			{
-				if(Connection.Target == Key)
+				if(Connection.Targets.Contains(Key))
 				{
 					Key = Connection.Connector;
 					break;

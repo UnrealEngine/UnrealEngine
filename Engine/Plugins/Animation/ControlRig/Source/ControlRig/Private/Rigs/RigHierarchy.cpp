@@ -3463,9 +3463,12 @@ const FRigElementKey& URigHierarchy::GetResolvedTarget(const FRigElementKey& InC
 	{
 		if(ElementKeyRedirector)
 		{
-			if(const FCachedRigElement* Target = ElementKeyRedirector->Find(InConnectorKey))
+			if(const FRigElementKeyRedirector::FCachedKeyArray* Targets = ElementKeyRedirector->Find(InConnectorKey))
 			{
-				return Target->GetKey();
+				if(!Targets->IsEmpty())
+				{
+					return (*Targets)[0].GetKey();
+				}
 			}
 		}
 	}

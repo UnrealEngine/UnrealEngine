@@ -168,9 +168,12 @@ const FRigTransformElement* FRigConnectionRuleInput::ResolveConnector(const FRig
 {
 	check(Redirector);
 
-	if(const FCachedRigElement* Target = Redirector->Find(InConnector->GetKey()))
+	if(const FRigElementKeyRedirector::FCachedKeyArray* Cache = Redirector->Find(InConnector->GetKey()))
 	{
-		return Cast<FRigTransformElement>(Target->GetElement());
+		if(!Cache->IsEmpty())
+		{
+			return Cast<FRigTransformElement>(Cache->operator[](0).GetElement());
+		}
 	}
 
 	if(OutErrorMessage)

@@ -76,9 +76,16 @@ TArray<const FRigConnectorElement*> FRigModuleReference::FindConnectors(const UR
 	return Connectors;
 }
 
-TMap<FRigElementKey, FRigElementKey> FModularRigConnections::GetModuleConnectionMap(const FString& InModulePath) const
+FRigElementKeyRedirector::FKeyArray FModularRigSingleConnection::GetTargetArray() const
 {
-	TMap<FRigElementKey, FRigElementKey> Result;
+	FRigElementKeyRedirector::FKeyArray Result;
+	Result.Append(Targets);
+	return Result;
+}
+
+FRigElementKeyRedirector::FKeyMap FModularRigConnections::GetModuleConnectionMap(const FString& InModulePath) const
+{
+	FRigElementKeyRedirector::FKeyMap Result;
 	for (const FModularRigSingleConnection& Connection : ConnectionList)
 	{
 		FString Path, Name;
@@ -87,10 +94,26 @@ TMap<FRigElementKey, FRigElementKey> FModularRigConnections::GetModuleConnection
 		// Exactly the same path (do not return connectors from child modules)
 		if (Path == InModulePath)
 		{
-			Result.Add(FRigElementKey(*Name, ERigElementType::Connector), Connection.Target);
+			Result.Add(FRigElementKey(*Name, ERigElementType::Connector), Connection.GetTargetArray());
 		}
 	}
 	return Result;
+}
+
+void FModularRigConnections::PatchOnLoad()
+{
+	for(FModularRigSingleConnection& Connection : ConnectionList)
+	{
+		if(Connection.Targets.IsEmpty() || !Connection.Targets[0].IsValid())
+		{
+			if(Connection.Target_DEPRECATED.IsValid())
+			{
+				Connection.Targets.Reset();
+				Connection.Targets.Add(Connection.Target_DEPRECATED);
+				Connection.Target_DEPRECATED.Reset();
+			}
+		}
+	}
 }
 
 void FModularRigModel::PatchModelsOnLoad()
@@ -104,12 +127,13 @@ void FModularRigModel::PatchModelsOnLoad()
 			{
 				const FString ConnectorPath = FString::Printf(TEXT("%s%s"), *ModuleNamespace, *Connection.Key.Name.ToString());
 				FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
-				Connections.AddConnection(ConnectorKey, Connection.Value);
+				Connections.AddConnection(ConnectorKey, {Connection.Value});
 			}
 			return true;
 		});
 	}
 
+	Connections.PatchOnLoad();
 	Connections.UpdateFromConnectionList();
 }
 

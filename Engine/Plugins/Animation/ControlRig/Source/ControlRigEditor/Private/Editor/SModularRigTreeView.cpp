@@ -465,9 +465,11 @@ TSharedRef<SWidget> SModularRigModelItem::GenerateWidgetForColumn(const FName& C
 		TreeDelegates.OnGetSelection.BindLambda([this]() -> TArray<FRigElementKey>
 		{
 			const FRigElementKeyRedirector Redirector = Delegates.GetModularRig()->GetElementKeyRedirector();
-			if (const FRigElementKey* Key = Redirector.FindExternalKey(ConnectorKey))
+			if (const FRigElementKeyRedirector::FKeyArray* Cache = Redirector.FindExternalKey(ConnectorKey))
 			{
-				return {*Key};
+				TArray<FRigElementKey> Keys;
+				Keys.Append(*Cache);
+				return Keys;
 			}
 			return {};
 		});
@@ -510,9 +512,12 @@ TSharedRef<SWidget> SModularRigModelItem::GenerateWidgetForColumn(const FName& C
 		const UModularRig* ModularRig = Delegates.GetModularRig();
 		const FRigElementKeyRedirector& Redirector = ModularRig->GetElementKeyRedirector();
 		FRigElementKey CurrentTargetKey;
-		if (const FRigElementKey* Key = Redirector.FindExternalKey(ConnectorKey))
+		if (const FRigElementKeyRedirector::FKeyArray* Keys = Redirector.FindExternalKey(ConnectorKey))
 		{
-			CurrentTargetKey = *Key;
+			if(!Keys->IsEmpty())
+			{
+				CurrentTargetKey = (*Keys)[0];
+			}
 		}
 		TPair<const FSlateBrush*, FSlateColor> IconAndColor = SRigHierarchyItem::GetBrushForElementType(ModularRig->GetHierarchy(), CurrentTargetKey);
 
@@ -618,9 +623,12 @@ TSharedRef<SWidget> SModularRigModelItem::GenerateWidgetForColumn(const FName& C
 				if (const UModularRig* ModularRig = Delegates.GetModularRig())
 				{
 					const FRigElementKeyRedirector& Redirector = ModularRig->GetElementKeyRedirector();
-					if (const FRigElementKey* TargetKey = Redirector.FindExternalKey(ConnectorKey))
+					if (const FRigElementKeyRedirector::FKeyArray* TargetKeys = Redirector.FindExternalKey(ConnectorKey))
 					{
-						ModularRig->GetHierarchy()->GetController()->SelectElement(*TargetKey, true, true);
+						for(const FRigElementKey& TargetKey : *TargetKeys)
+						{
+							ModularRig->GetHierarchy()->GetController()->SelectElement(TargetKey, true, true);
+						}
 					}
 				}
 				return FReply::Handled();

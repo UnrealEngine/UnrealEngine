@@ -377,28 +377,30 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 				});
 				TreeDelegates.OnGetSelection.BindLambda([this, Connector]() -> TArray<FRigElementKey>
 				{
-					FRigElementKey Target;
+					TOptional<FRigElementKey> Target;
 					FRigElementKeyRedirector Redirector = PerModuleInfos[0].GetModularRig()->GetElementKeyRedirector();
 					for (int32 ModuleIndex=0; ModuleIndex<PerModuleInfos.Num(); ++ModuleIndex)
 					{
 						FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *PerModuleInfos[ModuleIndex].Path, *Connector.Name);
 						FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
-						if (const FRigElementKey* Key = Redirector.FindExternalKey(ConnectorKey))
+						if (const FRigElementKeyRedirector::FKeyArray* Keys = Redirector.FindExternalKey(ConnectorKey))
 						{
-							if (ModuleIndex == 0)
+							for(const FRigElementKey& Key : *Keys)
 							{
-								Target = *Key;
-							}
-							else if (Target != *Key)
-							{
-								Target.Name = *ControlRigModuleDetailsMultipleValues.ToString();
-								return {Target};
+								if (!Target.IsSet())
+								{
+									Target = Key;
+								}
+								else if (Target.GetValue() != Key)
+								{
+									Target.GetValue().Name = *ControlRigModuleDetailsMultipleValues.ToString();
+									return {Target.GetValue()};
+								}
 							}
 						}
 						else
 						{
-							Target.Name = *ControlRigModuleDetailsMultipleValues.ToString();
-							return {Target};
+							return {FRigElementKey(*ControlRigModuleDetailsMultipleValues.ToString(), ERigElementType::None)};
 						}
 					}
 					return {};
@@ -591,9 +593,11 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 										{
 											FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *PerModuleInfos[0].Path, *Connector.Name);
 											FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
-											if (const FRigElementKey* TargetKey = ModularRig->GetElementKeyRedirector().FindExternalKey(ConnectorKey))
+											if (const FRigElementKeyRedirector::FKeyArray* TargetKeys = ModularRig->GetElementKeyRedirector().FindExternalKey(ConnectorKey))
 											{
-												ModularRig->GetHierarchy()->GetController()->SelectElement(*TargetKey, true, true);
+												TArray<FRigElementKey> KeysToSelect;
+												KeysToSelect.Append(*TargetKeys);
+												ModularRig->GetHierarchy()->GetController()->SetSelection(KeysToSelect, true);
 											}
 										}
 										return FReply::Handled();
@@ -619,26 +623,35 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 				FRigElementKey CurrentTargetKey;
 				if (PerModuleInfos.Num() >= 1)
 				{
+					TOptional<FRigElementKey> TargetKey;
 					for (int32 ModuleIndex=0; ModuleIndex<PerModuleInfos.Num(); ++ModuleIndex)
 					{
-						FRigElementKey TargetKey;
 						FString ConnectorPath = FString::Printf(TEXT("%s:%s"), *PerModuleInfos[ModuleIndex].Path, *Connector.Name);
 						FRigElementKey ConnectorKey(*ConnectorPath, ERigElementType::Connector);
-						if (const FRigElementKey* Key = PerModuleInfos[ModuleIndex].GetModularRig()->GetElementKeyRedirector().FindExternalKey(ConnectorKey))
+						if (const FRigElementKeyRedirector::FKeyArray* Keys = PerModuleInfos[ModuleIndex].GetModularRig()->GetElementKeyRedirector().FindExternalKey(ConnectorKey))
 						{
-							TargetKey = *Key;
-						}
-						if (ModuleIndex == 0)
-						{
-							CurrentTargetKey = TargetKey;
-						}
-						else
-						{
-							if (CurrentTargetKey != TargetKey)
+							for(const FRigElementKey& Key : *Keys)
 							{
-								CurrentTargetKey.Name = *ControlRigModuleDetailsMultipleValues.ToString();
+								if (!TargetKey.IsSet())
+								{
+									TargetKey = Key;
+								}
+								else
+								{
+									if (TargetKey.GetValue() != Key)
+									{
+										CurrentTargetKey.Name = *ControlRigModuleDetailsMultipleValues.ToString();
+										break;
+									}
+								}
 							}
+							break;
 						}
+					}
+
+					if(TargetKey.IsSet())
+					{
+						CurrentTargetKey = TargetKey.GetValue();
 					}
 				}
 				TPair<const FSlateBrush*, FSlateColor> IconAndColor = SRigHierarchyItem::GetBrushForElementType(PerModuleInfos[0].GetModularRig()->GetHierarchy(), CurrentTargetKey);

@@ -593,70 +593,87 @@ bool SRigHierarchyTreeView::AddElement(const FRigBaseElement* InElement)
 				if(UControlRig* ControlRig = Hierarchy->GetTypedOuter<UControlRig>())
 				{
 					FRigElementKeyRedirector& Redirector = ControlRig->GetElementKeyRedirector();
-					if(const FCachedRigElement* Cache = Redirector.Find(InElement->GetKey()))
+					if(const FRigElementKeyRedirector::FCachedKeyArray* Cache = Redirector.Find(InElement->GetKey()))
 					{
-						if(const_cast<FCachedRigElement*>(Cache)->UpdateCache(Hierarchy))
+						bool bValid = true;
+						TArray<TSharedPtr<FRigTreeElement>> TargetElementPtrs;
+						for(const FCachedRigElement& CachedRigElement : *Cache)
 						{
-							if(const TSharedPtr<FRigTreeElement>* TargetElementPtr = ElementMap.Find(Cache->GetKey()))
+							if(!const_cast<FCachedRigElement*>(&CachedRigElement)->UpdateCache(Hierarchy))
 							{
-								const FRigElementKey ConnectorKey = InElement->GetKey();
-
-								SRigHierarchyTagWidget::FArguments TagArguments;
-
-								static const FLinearColor BackgroundColor = FColor::FromHex(TEXT("#26BBFF"));
-								static const FLinearColor TextColor = FColor::FromHex(TEXT("#0F0F0F"));
-								static const FLinearColor IconColor = FColor::FromHex(TEXT("#1A1A1A"));
-
-								static const FSlateBrush* PrimaryBrush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorPrimary");
-								static const FSlateBrush* SecondaryBrush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorSecondary");
-								static const FSlateBrush* OptionalBrush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorOptional");
-
-								const FSlateBrush* IconBrush = PrimaryBrush;
-								if(const FRigConnectorElement* ConnectorElement = Cast<FRigConnectorElement>(InElement))
-								{
-									if(ConnectorElement->Settings.Type == EConnectorType::Secondary)
-									{
-										IconBrush = ConnectorElement->Settings.bOptional ? OptionalBrush : SecondaryBrush;
-									}
-								}
-
-								FName Name = ConnectorKey.Name;
-								if (GetRigTreeDelegates().GetDisplaySettings().bUseShortName)
-								{
-									Name = *Hierarchy->GetDisplayNameForUI(ConnectorKey).ToString();
-								}
-								TagArguments.Text(FText::FromName(Name));
-								TagArguments.TooltipText(FText::FromName(ConnectorKey.Name));
-								TagArguments.Color(BackgroundColor);
-								TagArguments.IconColor(IconColor);
-								TagArguments.TextColor(TextColor);
-								TagArguments.Icon(IconBrush);
-								TagArguments.IconSize(FVector2d(16.f, 16.f));
-								TagArguments.AllowDragDrop(true);
-								FString Identifier;
-								FRigElementKey::StaticStruct()->ExportText(Identifier, &ConnectorKey, nullptr, nullptr, PPF_None, nullptr);
-								TagArguments.Identifier(Identifier);
-
-								TagArguments.OnClicked_Lambda([ConnectorKey, this]()
-								{
-									Delegates.RequestDetailsInspection(ConnectorKey);
-								});
-
-								if (!ControlRig->IsModularRig())
-								{
-									TagArguments.OnRenamed_Lambda([ConnectorKey, this](const FText& InNewName, ETextCommit::Type InCommitType)
-									{
-										Delegates.HandleRenameElement(ConnectorKey, InNewName.ToString());
-									});
-									TagArguments.OnVerifyRename_Lambda([ConnectorKey, this](const FText& InText, FText& OutError)
-									{
-										return Delegates.HandleVerifyElementNameChanged(ConnectorKey, InText.ToString(), OutError);
-									});
-								}
-
-								TargetElementPtr->Get()->Tags.Add(TagArguments);
-								return true;
+								bValid = false;
 							}
+							if(const TSharedPtr<FRigTreeElement>* TargetElementPtr = ElementMap.Find(CachedRigElement.GetKey()))
+							{
+								if(TargetElementPtr->IsValid())
+								{
+									TargetElementPtrs.Add(*TargetElementPtr);
+								}
+							}
+						}
+						
+						if(bValid && !TargetElementPtrs.IsEmpty())
+						{
+							const FRigElementKey ConnectorKey = InElement->GetKey();
+
+							SRigHierarchyTagWidget::FArguments TagArguments;
+
+							static const FLinearColor BackgroundColor = FColor::FromHex(TEXT("#26BBFF"));
+							static const FLinearColor TextColor = FColor::FromHex(TEXT("#0F0F0F"));
+							static const FLinearColor IconColor = FColor::FromHex(TEXT("#1A1A1A"));
+
+							static const FSlateBrush* PrimaryBrush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorPrimary");
+							static const FSlateBrush* SecondaryBrush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorSecondary");
+							static const FSlateBrush* OptionalBrush = FControlRigEditorStyle::Get().GetBrush("ControlRig.ConnectorOptional");
+
+							const FSlateBrush* IconBrush = PrimaryBrush;
+							if(const FRigConnectorElement* ConnectorElement = Cast<FRigConnectorElement>(InElement))
+							{
+								if(ConnectorElement->Settings.Type == EConnectorType::Secondary)
+								{
+									IconBrush = ConnectorElement->Settings.bOptional ? OptionalBrush : SecondaryBrush;
+								}
+							}
+
+							FName Name = ConnectorKey.Name;
+							if (GetRigTreeDelegates().GetDisplaySettings().bUseShortName)
+							{
+								Name = *Hierarchy->GetDisplayNameForUI(ConnectorKey).ToString();
+							}
+							TagArguments.Text(FText::FromName(Name));
+							TagArguments.TooltipText(FText::FromName(ConnectorKey.Name));
+							TagArguments.Color(BackgroundColor);
+							TagArguments.IconColor(IconColor);
+							TagArguments.TextColor(TextColor);
+							TagArguments.Icon(IconBrush);
+							TagArguments.IconSize(FVector2d(16.f, 16.f));
+							TagArguments.AllowDragDrop(true);
+							FString Identifier;
+							FRigElementKey::StaticStruct()->ExportText(Identifier, &ConnectorKey, nullptr, nullptr, PPF_None, nullptr);
+							TagArguments.Identifier(Identifier);
+
+							TagArguments.OnClicked_Lambda([ConnectorKey, this]()
+							{
+								Delegates.RequestDetailsInspection(ConnectorKey);
+							});
+
+							if (!ControlRig->IsModularRig())
+							{
+								TagArguments.OnRenamed_Lambda([ConnectorKey, this](const FText& InNewName, ETextCommit::Type InCommitType)
+								{
+									Delegates.HandleRenameElement(ConnectorKey, InNewName.ToString());
+								});
+								TagArguments.OnVerifyRename_Lambda([ConnectorKey, this](const FText& InText, FText& OutError)
+								{
+									return Delegates.HandleVerifyElementNameChanged(ConnectorKey, InText.ToString(), OutError);
+								});
+							}
+
+							for(TSharedPtr<FRigTreeElement> TargetElementPtr : TargetElementPtrs)
+							{
+								TargetElementPtr->Tags.Add(TagArguments);
+							}
+							return true;
 						}
 					}
 				}

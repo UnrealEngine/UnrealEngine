@@ -203,7 +203,10 @@ public:
 	TArray<FModuleReferenceData> ModuleReferenceData;
 
 	UPROPERTY()
-	TMap<FRigElementKey, FRigElementKey> ConnectionMap;
+	TMap<FRigElementKey, FRigElementKey> ConnectionMap_DEPRECATED;
+
+	UPROPERTY()
+	TMap<FRigElementKey, FRigElementKeyCollection> ArrayConnectionMap;
 
 	UFUNCTION(BlueprintPure, Category = "Control Rig Blueprint")
 	TArray<FModuleReferenceData> FindReferencesToModule() const;

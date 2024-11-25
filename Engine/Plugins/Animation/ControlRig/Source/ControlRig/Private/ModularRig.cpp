@@ -731,7 +731,7 @@ void UModularRig::RunPostConstructionEvent()
 }
 
 FRigModuleInstance* UModularRig::AddModuleInstance(const FName& InModuleName, TSubclassOf<UControlRig> InModuleClass, const FRigModuleInstance* InParent,
-                                                   const TMap<FRigElementKey, FRigElementKey>& InConnectionMap, const TMap<FName, FString>& InVariableDefaultValues) 
+                                                   const FRigElementKeyRedirector::FKeyMap& InConnectionMap, const TMap<FName, FString>& InVariableDefaultValues) 
 {
 	// Make sure there are no name clashes
 	if (InParent)
@@ -913,7 +913,10 @@ void UModularRig::RecomputeShortestDisplayPathCache() const
 	for(const FModularRigSingleConnection& Connection : ModularRigModel.Connections)
 	{
 		AllKeys.AddUnique(Connection.Connector);
-		AllKeys.AddUnique(Connection.Target);
+		for(const FRigElementKey& Target : Connection.Targets)
+		{
+			AllKeys.AddUnique(Target);
+		}
 	}
 
 	auto GetNameForElement = [Hierarchy](const FRigElementKey& InElementKey)

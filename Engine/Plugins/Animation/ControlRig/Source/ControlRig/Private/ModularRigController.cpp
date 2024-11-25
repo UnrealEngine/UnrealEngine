@@ -304,7 +304,7 @@ bool UModularRigController::ConnectConnectorToElement(const FRigElementKey& InCo
 		DisconnectConnector_Internal(InConnectorKey, false, &PreviousConnections, bSetupUndo);
 	}
 	
-	Model->Connections.AddConnection(InConnectorKey, InTargetKey);
+	Model->Connections.AddConnection(InConnectorKey, {InTargetKey});
 
 	// restore previous connections if possible
 	for(const TPair<FRigElementKey, FRigElementKey>& PreviousConnection : PreviousConnections)
@@ -520,24 +520,29 @@ TArray<FRigElementKey> UModularRigController::DisconnectCyclicConnectors(bool bS
 	for (const FModularRigSingleConnection& Connection : Model->Connections)
 	{
 		const FString ConnectorModulePath = Hierarchy->GetModulePath(Connection.Connector);
-		const FString TargetModulePath = Hierarchy->GetModulePath(Connection.Target);
 
-		// targets in the base hierarchy are always allowed
-		if(TargetModulePath.IsEmpty())
+		for(const FRigElementKey& Target : Connection.Targets)
 		{
-			continue;
-		}
+			const FString TargetModulePath = Hierarchy->GetModulePath(Target);
 
-		const FRigModuleReference* ConnectorModule = Model->FindModule(ConnectorModulePath);
-		const FRigModuleReference* TargetModule = Model->FindModule(TargetModulePath);
-		if(ConnectorModule == nullptr || TargetModule == nullptr)
-		{
-			continue;
-		}
+			// targets in the base hierarchy are always allowed
+			if(TargetModulePath.IsEmpty())
+			{
+				continue;
+			}
 
-		if(!Model->IsModuleParentedTo(ConnectorModule, TargetModule))
-		{
-			ConnectorsToDisconnect.Add(Connection.Connector);
+			const FRigModuleReference* ConnectorModule = Model->FindModule(ConnectorModulePath);
+			const FRigModuleReference* TargetModule = Model->FindModule(TargetModulePath);
+			if(ConnectorModule == nullptr || TargetModule == nullptr)
+			{
+				continue;
+			}
+
+			if(!Model->IsModuleParentedTo(ConnectorModule, TargetModule))
+			{
+				ConnectorsToDisconnect.Add(Connection.Connector);
+				break;
+			}
 		}
 	}
 
@@ -666,7 +671,7 @@ bool UModularRigController::AutoConnectSecondaryConnectors(const TArray<FRigElem
 				bool bFoundMatch = false;
 				if (RuleResults.GetMatches().Num() == 1)
 				{
-					Model->Connections.AddConnection(ConnectorKey, RuleResults.GetMatches()[0].GetKey());
+					Model->Connections.AddConnection(ConnectorKey, {RuleResults.GetMatches()[0].GetKey()});
 					Notify(EModularRigNotification::ConnectionChanged, Module);
 					bFoundMatch = true;
 				}
@@ -676,7 +681,7 @@ bool UModularRigController::AutoConnectSecondaryConnectors(const TArray<FRigElem
 					{
 						if (Result.GetState() == ERigElementResolveState::DefaultTarget)
 						{
-							Model->Connections.AddConnection(ConnectorKey, Result.GetKey());
+							Model->Connections.AddConnection(ConnectorKey, {Result.GetKey()});
 							Notify(EModularRigNotification::ConnectionChanged, Module);
 							bFoundMatch = true;
 							break;
@@ -1114,11 +1119,15 @@ bool UModularRigController::DeleteModule(const FString& InModulePath, bool bSetu
 				ToRemove.Add(Connection.Connector);
 			}
 
-			FString TargetModulePath, TargetName;
-			(void)URigHierarchy::SplitNameSpace(Connection.Target.Name.ToString(), &TargetModulePath, &TargetName);
-			if (TargetModulePath == InModulePath)
+			for(const FRigElementKey& Target : Connection.Targets)
 			{
-				ToRemove.Add(Connection.Connector);
+				FString TargetModulePath, TargetName;
+				(void)URigHierarchy::SplitNameSpace(Target.Name.ToString(), &TargetModulePath, &TargetName);
+				if (TargetModulePath == InModulePath)
+				{
+					ToRemove.Add(Connection.Connector);
+					break;
+				}
 			}
 		}
 		for (FRigElementKey& KeyToRemove : ToRemove)
@@ -1219,9 +1228,12 @@ FString UModularRigController::RenameModule(const FString& InModulePath, const F
 			{
 				Connection.Connector.Name = *FString::Printf(TEXT("%s%s"), *NewNamespace, *Connection.Connector.Name.ToString().RightChop(OldNamespace.Len()));
 			}
-			if (Connection.Target.Name.ToString().StartsWith(OldNamespace, ESearchCase::IgnoreCase))
+			for(FRigElementKey& Target : Connection.Targets)
 			{
-				Connection.Target.Name = *FString::Printf(TEXT("%s%s"), *NewNamespace, *Connection.Target.Name.ToString().RightChop(OldNamespace.Len()));
+				if (Target.Name.ToString().StartsWith(OldNamespace, ESearchCase::IgnoreCase))
+				{
+					Target.Name = *FString::Printf(TEXT("%s%s"), *NewNamespace, *Target.Name.ToString().RightChop(OldNamespace.Len()));
+				}
 			}
 		}
 		Model->Connections.UpdateFromConnectionList();
@@ -1351,10 +1363,14 @@ FString UModularRigController::ReparentModule(const FString& InModulePath, const
 			{
 				Connection.Connector.Name = *FString::Printf(TEXT("%s%s"), *NewPath, *Connection.Connector.Name.ToString().RightChop(OldPath.Len()));
 			}
-			const TPair<FRigName, FRigName> TargetNamespace = URigHierarchy::SplitNameSpace(Connection.Target.Name);
-			if (TargetNamespace.Key.ToString().StartsWith(OldPath, ESearchCase::IgnoreCase))
+
+			for(FRigElementKey& Target : Connection.Targets)
 			{
-				Connection.Target.Name = *FString::Printf(TEXT("%s%s"), *NewPath, *Connection.Target.Name.ToString().RightChop(OldPath.Len()));
+				const TPair<FRigName, FRigName> TargetNamespace = URigHierarchy::SplitNameSpace(Target.Name);
+				if (TargetNamespace.Key.ToString().StartsWith(OldPath, ESearchCase::IgnoreCase))
+				{
+					Target.Name = *FString::Printf(TEXT("%s%s"), *NewPath, *Target.Name.ToString().RightChop(OldPath.Len()));
+				}
 			}
 		}
 		Model->Connections.UpdateFromConnectionList();
@@ -1425,7 +1441,7 @@ FString UModularRigController::MirrorModule(const FString& InModulePath, const F
 	}
 
 	// Before any changes, gather all the information we need from the OriginalModule, as the pointer might become invalid afterwards
-	const TMap<FRigElementKey, FRigElementKey> OriginalConnectionMap = Model->Connections.GetModuleConnectionMap(InModulePath);
+	const FRigElementKeyRedirector::FKeyMap OriginalConnectionMap = Model->Connections.GetModuleConnectionMap(InModulePath);
 	const TMap<FName, FString> OriginalBindings = OriginalModule->Bindings;
 	const TSubclassOf<UControlRig> OriginalClass = OriginalModule->Class.Get();
 	const FString OriginalParentPath = OriginalModule->ParentPath;
@@ -1440,15 +1456,18 @@ FString UModularRigController::MirrorModule(const FString& InModulePath, const F
 		return FString();
 	}
 
-	for (const TPair<FRigElementKey, FRigElementKey>& Pair : OriginalConnectionMap)
+	for (const  FRigElementKeyRedirector::FKeyPair& Pair : OriginalConnectionMap)
 	{
-		FString OriginalTargetPath = Pair.Value.Name.ToString();
-		FString NewTargetPath = OriginalTargetPath.Replace(*InSettings.SearchString, *InSettings.ReplaceString, ESearchCase::CaseSensitive);
-		FRigElementKey NewTargetKey(*NewTargetPath, Pair.Value.Type);
+		for(const FRigElementKey& Target : Pair.Value)
+		{
+			FString OriginalTargetPath = Target.Name.ToString();
+			FString NewTargetPath = OriginalTargetPath.Replace(*InSettings.SearchString, *InSettings.ReplaceString, ESearchCase::CaseSensitive);
+			FRigElementKey NewTargetKey(*NewTargetPath, Target.Type);
 
-		FString NewConnectorPath = URigHierarchy::JoinNameSpace(NewModulePath, Pair.Key.Name.ToString());
-		FRigElementKey NewConnectorKey(*NewConnectorPath, ERigElementType::Connector);
-		ConnectConnectorToElement(NewConnectorKey, NewTargetKey, bSetupUndo, false, false);
+			FString NewConnectorPath = URigHierarchy::JoinNameSpace(NewModulePath, Pair.Key.Name.ToString());
+			FRigElementKey NewConnectorKey(*NewConnectorPath, ERigElementType::Connector);
+			ConnectConnectorToElement(NewConnectorKey, NewTargetKey, bSetupUndo, false, false);
+		}
 
 		// Path might change after connecting
 		NewModulePath = NewModule->GetPath();
@@ -1674,10 +1693,14 @@ bool UModularRigController::SwapModuleClass(const FString& InModulePath, TSubcla
 					continue;
 				}
 
-				FText ErrorMessage;
-				if (!CanConnectConnectorToElement(Connection.Connector, Connection.Target, ErrorMessage))
+				for(const FRigElementKey& Target : Connection.Targets)
 				{
-					ConnectionsToRemove.Add(Connection.Connector);
+					FText ErrorMessage;
+					if (!CanConnectConnectorToElement(Connection.Connector, Target, ErrorMessage))
+					{
+						ConnectionsToRemove.Add(Connection.Connector);
+						break;
+					}
 				}
 			}
 		}

@@ -1153,12 +1153,12 @@ bool UControlRigBlueprint::ResolveConnector(const FRigElementKey& DraggedKey, co
 	}
 	if(TargetKey.IsValid())
 	{
-		FRigElementKey& ExistingTargetKey = ConnectionMap.FindOrAdd(DraggedKey);
-		if(ExistingTargetKey == TargetKey)
+		FRigElementKeyCollection& ExistingTargetKeys = ArrayConnectionMap.FindOrAdd(DraggedKey);
+		if(ExistingTargetKeys.Keys.Num() == 1 && ExistingTargetKeys.Keys.Contains(TargetKey))
 		{
 			return false;
 		}
-		ExistingTargetKey = TargetKey;
+		ExistingTargetKeys.Keys = {TargetKey};
 
 		if (IsModularRig())
 		{
@@ -1170,7 +1170,7 @@ bool UControlRigBlueprint::ResolveConnector(const FRigElementKey& DraggedKey, co
 		}
 		else
 		{
-			ConnectionMap.FindOrAdd(DraggedKey) = TargetKey;
+			ArrayConnectionMap.FindOrAdd(DraggedKey) = ExistingTargetKeys;
 		}
 	}
 	else
@@ -1185,7 +1185,7 @@ bool UControlRigBlueprint::ResolveConnector(const FRigElementKey& DraggedKey, co
 		}
 		else
 		{
-			ConnectionMap.Remove(DraggedKey);
+			ArrayConnectionMap.Remove(DraggedKey);
 		}
 	}
 
@@ -1213,11 +1213,11 @@ void UControlRigBlueprint::UpdateConnectionMapFromModel()
 {
 	if (IsModularRig())
 	{
-		ConnectionMap.Reset();
+		ArrayConnectionMap.Reset();
 
 		for (const FModularRigSingleConnection& Connection : ModularRigModel.Connections)
 		{
-			ConnectionMap.Add(Connection.Connector, Connection.Target);
+			ArrayConnectionMap.Add(Connection.Connector, {Connection.Targets});
 		}
 	}
 }
@@ -1366,7 +1366,16 @@ void UControlRigBlueprint::PostLoad()
 	}
 #endif
 
+	if(ArrayConnectionMap.IsEmpty() && !ConnectionMap_DEPRECATED.IsEmpty())
+	{
+		for(const TPair<FRigElementKey, FRigElementKey>& Pair : ConnectionMap_DEPRECATED)
+		{
+			ArrayConnectionMap.Add(Pair.Key, FRigElementKeyCollection({Pair.Value}));
+		}
+	}
+
 	ModularRigModel.PatchModelsOnLoad();
+
 	UpdateModularDependencyDelegates();
 }
 
@@ -1447,8 +1456,8 @@ void UControlRigBlueprint::UpdateConnectionMapAfterRename(const FString& InOldNa
 	const FString OldNameSpace = InOldNameSpace + UModularRig::NamespaceSeparator;
 	const FString NewNameSpace = RigModuleSettings.Identifier.Name + UModularRig::NamespaceSeparator;
 	
-	TMap<FRigElementKey, FRigElementKey> FixedConnectionMap;
-	for(const TPair<FRigElementKey, FRigElementKey>& Pair : ConnectionMap)
+	TMap<FRigElementKey, FRigElementKeyCollection> FixedConnectionMap;
+	for(const TPair<FRigElementKey, FRigElementKeyCollection>& Pair : ArrayConnectionMap)
 	{
 		auto FixUpConnectionMap = [OldNameSpace, NewNameSpace](const FRigElementKey& InKey) -> FRigElementKey
 		{
@@ -1461,11 +1470,15 @@ void UControlRigBlueprint::UpdateConnectionMapAfterRename(const FString& InOldNa
 		};
 
 		const FRigElementKey Key = FixUpConnectionMap(Pair.Key);
-		const FRigElementKey Value = FixUpConnectionMap(Pair.Value);
-		FixedConnectionMap.FindOrAdd(Key) = Value;
+		FRigElementKeyCollection Values;
+		for(const FRigElementKey& OldValue : Pair.Value)
+		{
+			Values.Keys.Add(FixUpConnectionMap(OldValue));
+		}
+		FixedConnectionMap.FindOrAdd(Key) = Values;
 	}
 
-	Swap(ConnectionMap, FixedConnectionMap);
+	Swap(ArrayConnectionMap, FixedConnectionMap);
 }
 
 UClass* UControlRigBlueprint::GetRigVMEdGraphNodeClass() const
@@ -1597,7 +1610,7 @@ void UControlRigBlueprint::PostTransacted(const FTransactionObjectEvent& Transac
 			PropagateDrawInstructionsFromBPToInstances();
 		}
 
-		if (PropertiesChanged.Contains(GET_MEMBER_NAME_CHECKED(UControlRigBlueprint, ConnectionMap)))
+		if (PropertiesChanged.Contains(GET_MEMBER_NAME_CHECKED(UControlRigBlueprint, ArrayConnectionMap)))
 		{
 			PropagateHierarchyFromBPToInstances();
 		}
@@ -2304,7 +2317,7 @@ void UControlRigBlueprint::UpdateElementKeyRedirector(UControlRig* InControlRig)
 {
 	InControlRig->HierarchySettings = HierarchySettings;
 	InControlRig->RigModuleSettings = RigModuleSettings;
-	InControlRig->ElementKeyRedirector = FRigElementKeyRedirector(ConnectionMap, InControlRig->GetHierarchy());
+	InControlRig->ElementKeyRedirector = FRigElementKeyRedirector(ArrayConnectionMap, InControlRig->GetHierarchy());
 }
 
 void UControlRigBlueprint::PropagatePoseFromInstanceToBP(UControlRig* InControlRig) const
@@ -2645,7 +2658,7 @@ void UControlRigBlueprint::RefreshModuleConnectors(const FRigModuleReference* In
 				{
 					Hierarchy->Modify();
 					(void)Controller->RemoveElement(Connector);
-					ConnectionMap.Remove(Connector);
+					ArrayConnectionMap.Remove(Connector);
 				}
 			}
 
@@ -2709,10 +2722,10 @@ void UControlRigBlueprint::HandleHierarchyModified(ERigHierarchyNotification InN
 			Influences.OnKeyRenamed(OldKey, InElement->GetKey());
 			if (IsControlRigModule() && InElement->IsTypeOf(ERigElementType::Connector))
 			{
-				if (FRigElementKey* Target = ConnectionMap.Find(OldKey))
+				if (FRigElementKeyCollection* Targets = ArrayConnectionMap.Find(OldKey))
 				{
-					ConnectionMap.FindOrAdd(InElement->GetKey(), *Target);
-					ConnectionMap.Remove(OldKey);
+					ArrayConnectionMap.FindOrAdd(InElement->GetKey(), *Targets);
+					ArrayConnectionMap.Remove(OldKey);
 				}
 			}
 			PropagateHierarchyFromBPToInstances();
@@ -2810,7 +2823,7 @@ void UControlRigBlueprint::HandleRigModulesModified(EModularRigNotification InNo
 						struct ConnectionInfo
 						{
 							FString NewPath;
-							FRigElementKey TargetConnection;
+							FRigElementKeyCollection TargetConnections;
 							FRigConnectorSettings Settings;
 						};
 						FString OldNamespace;
@@ -2839,9 +2852,9 @@ void UControlRigBlueprint::HandleRigModulesModified(EModularRigNotification InNo
 								ConnectionInfo& Info = RenamedConnectors.FindOrAdd(Connector);
 								Info.NewPath = OldConnectorName.Replace(*OldNamespace, *NewNamespace);
 								Info.Settings = CastChecked<FRigConnectorElement>(Controller->GetHierarchy()->FindChecked(Connector))->Settings;
-								if (FRigElementKey* TargetKey = ConnectionMap.Find(Connector))
+								if (FRigElementKeyCollection* TargetKeys = ArrayConnectionMap.Find(Connector))
 								{
-									Info.TargetConnection = *TargetKey;
+									Info.TargetConnections = *TargetKeys;
 								}
 							}
 						}

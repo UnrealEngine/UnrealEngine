@@ -149,17 +149,31 @@ bool FCachedRigComponent::IsIdentical(const FRigElementKey& InKey, const FName& 
 // FRigElementKeyRedirector
 ////////////////////////////////////////////////////////////////////////////////
 
-FRigElementKeyRedirector::FRigElementKeyRedirector(const TMap<FRigElementKey, FRigElementKey>& InMap, const URigHierarchy* InHierarchy)
+FRigElementKeyRedirector::FRigElementKeyRedirector(const FKeyMap& InMap, const URigHierarchy* InHierarchy)
 {
 	check(InHierarchy);
 	InternalKeyToExternalKey.Reserve(InMap.Num());
 	ExternalKeys.Reserve(InMap.Num());
 
 	Hash = 0;
-	for(const TPair<FRigElementKey, FRigElementKey>& Pair : InMap)
+	for(const FKeyPair& Pair : InMap)
 	{
 		check(Pair.Key.IsValid());
 		Add(Pair.Key, Pair.Value, InHierarchy);
+	}
+}
+
+FRigElementKeyRedirector::FRigElementKeyRedirector(const TMap<FRigElementKey, FRigElementKeyCollection>& InMap, const URigHierarchy* InHierarchy)
+{
+	check(InHierarchy);
+	InternalKeyToExternalKey.Reserve(InMap.Num());
+	ExternalKeys.Reserve(InMap.Num());
+
+	Hash = 0;
+	for(const TPair<FRigElementKey, FRigElementKeyCollection>& Pair : InMap)
+	{
+		check(Pair.Key.IsValid());
+		Add(Pair.Key, Convert(Pair.Value.Keys), InHierarchy);
 	}
 }
 
@@ -170,10 +184,10 @@ FRigElementKeyRedirector::FRigElementKeyRedirector(const FRigElementKeyRedirecto
 	ExternalKeys.Reserve(InOther.ExternalKeys.Num());
 
 	Hash = 0;
-	for(const TPair<FRigElementKey, FCachedRigElement>& Pair : InOther.InternalKeyToExternalKey)
+	for(const FCachedKeyPair& Pair : InOther.InternalKeyToExternalKey)
 	{
 		check(Pair.Key.IsValid());
-		Add(Pair.Key, Pair.Value.GetKey(), InHierarchy);
+		Add(Pair.Key, Convert(Pair.Value), InHierarchy);
 	}
 }
 
@@ -187,35 +201,68 @@ FRigElementKeyRedirector::FRigElementKeyRedirector(const FModularRigConnections&
 	for(const FModularRigSingleConnection& Connection : InOther)
 	{
 		check(Connection.Connector.IsValid());
-		check(Connection.Target.IsValid());
-		Add(Connection.Connector, Connection.Target, InHierarchy);
+		check(IsValid(Connection.Targets));
+		Add(Connection.Connector, Convert(Connection.Targets), InHierarchy);
 	}
 }
 
 const FRigElementKey* FRigElementKeyRedirector::FindReverse(const FRigElementKey& InKey) const
 {
-	for(const TPair<FRigElementKey, FCachedRigElement>& Pair : InternalKeyToExternalKey)
+	for(const FCachedKeyPair& Pair : InternalKeyToExternalKey)
 	{
-		if(Pair.Value.GetKey() == InKey)
+		for(const FCachedRigElement& Target : Pair.Value)
 		{
-			return &Pair.Key;
+			if(Target.GetKey() == InKey)
+			{
+				return &Pair.Key;
+			}
 		}
 	}
 	return nullptr;
 }
 
-void FRigElementKeyRedirector::Add(const FRigElementKey& InSource, const FRigElementKey& InTarget, const URigHierarchy* InHierarchy)
+void FRigElementKeyRedirector::Add(const FRigElementKey& InSource, const FKeyArray& InTargets, const URigHierarchy* InHierarchy)
 {
-	if(!InSource.IsValid() || InSource == InTarget)
+	if(!InSource.IsValid() || InTargets.IsEmpty() || InTargets.Contains(InSource))
 	{
 		return;
 	}
 
-	if (InTarget.IsValid())
+	if (IsValid(InTargets))
 	{
-		InternalKeyToExternalKey.Add(InSource, FCachedRigElement(InTarget, InHierarchy, true));
+		InternalKeyToExternalKey.Add(InSource, Convert(InTargets, InHierarchy, true));
 	}
-	ExternalKeys.Add(InSource, InTarget);
-	Hash = HashCombine(Hash, HashCombine(GetTypeHash(InSource), GetTypeHash(InTarget)));
+	
+	ExternalKeys.Add(InSource, InTargets);
+	Hash = HashCombine(Hash, HashCombine(GetTypeHash(InSource), GetTypeHash(InTargets)));
 }
 
+FRigElementKeyRedirector::FKeyArray FRigElementKeyRedirector::Convert(const FCachedKeyArray& InCachedKeys)
+{
+	FKeyArray Result;
+	Result.Reserve(InCachedKeys.Num());
+	for(int32 Index = 0; Index < InCachedKeys.Num(); Index++)
+	{
+		Result.Add(InCachedKeys[Index].GetKey());
+	}
+	return Result;
+}
+
+FRigElementKeyRedirector::FKeyArray FRigElementKeyRedirector::Convert(const TArray<FRigElementKey>& InKeys)
+{
+	FKeyArray Result;
+	Result.Append(InKeys);
+	return Result;
+}
+
+FRigElementKeyRedirector::FCachedKeyArray FRigElementKeyRedirector::Convert(const FKeyArray& InKeys, const URigHierarchy* InHierarchy,
+	bool bForceStoreKey)
+{
+	FCachedKeyArray Result;
+	Result.Reserve(InKeys.Num());
+	for(const FRigElementKey& Key : InKeys)
+	{
+		Result.Emplace(Key, InHierarchy, bForceStoreKey);
+	}
+	return Result;
+}

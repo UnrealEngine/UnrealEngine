@@ -107,9 +107,12 @@ private:
 						// look up the resolved name
 						if(Element->GetType() == ERigElementType::Connector)
 						{
-							if(const FCachedRigElement* Cache = InControlRig->GetElementKeyRedirector().Find(Element->GetKey()))
+							if(const FRigElementKeyRedirector::FCachedKeyArray* Cache = InControlRig->GetElementKeyRedirector().Find(Element->GetKey()))
 							{
-								Tag = FRigVMStringTag(Cache->GetKey().Name, Color);
+								if(!Cache->IsEmpty())
+								{
+									Tag = FRigVMStringTag((*Cache)[0].GetKey().Name, Color);
+								}
 							}
 						}
 					}

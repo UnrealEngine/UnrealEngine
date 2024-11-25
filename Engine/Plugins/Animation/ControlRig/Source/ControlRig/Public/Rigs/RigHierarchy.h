@@ -433,12 +433,15 @@ public:
 	{
 		if(ElementKeyRedirector)
 		{
-			if(FCachedRigElement* CachedRigElement = ElementKeyRedirector->Find(InKey))
+			if(FRigElementKeyRedirector::FCachedKeyArray* CachedRigElements = ElementKeyRedirector->Find(InKey))
 			{
-				if(CachedRigElement->UpdateCache(this))
+				if(CachedRigElements->Num() == 1)
 				{
-					return CachedRigElement->GetIndex();
-				}
+					if((*CachedRigElements)[0].UpdateCache(this))
+					{
+						return (*CachedRigElements)[0].GetIndex();
+					}
+			}
 				return INDEX_NONE;
 			}
 		}
@@ -3003,7 +3006,6 @@ public:
 	/**
 	 * Sets a curve's value given its index
 	 * @param InElementIndex The index of the element to set the value for
-	 * @param InValue The value to set on the curve
 	 * @param bSetupUndo If true the transform stack will be setup for undo / redo
 	 */
 	UFUNCTION(BlueprintCallable, Category = URigHierarchy)
@@ -3185,7 +3187,7 @@ public:
 
 	/**
 	 * Returns the child elements of a given element key
-	 * @param InKey The key of the element to retrieve the children for
+	 * @param InElement The element to retrieve the children for
 	 * @param bRecursive If set to true grand-children will also be returned etc
 	 * @return Returns the child elements
 	 */

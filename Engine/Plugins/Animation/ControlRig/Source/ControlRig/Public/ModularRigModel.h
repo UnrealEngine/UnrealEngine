@@ -126,16 +126,24 @@ struct FModularRigSingleConnection
 	GENERATED_BODY()
 
 	FModularRigSingleConnection()
-		: Connector(FRigElementKey()), Target(FRigElementKey()) {}
+		: Connector(FRigElementKey()), Targets({FRigElementKey()}) {}
 	
 	FModularRigSingleConnection(const FRigElementKey& InConnector, const FRigElementKey& InTarget)
-		: Connector(InConnector), Target(InTarget) {}
+		: Connector(InConnector), Targets({InTarget}) {}
+
+	FModularRigSingleConnection(const FRigElementKey& InConnector, const FRigElementKeyRedirector::FKeyArray& InTargets)
+		: Connector(InConnector), Targets(InTargets) {}
 
 	UPROPERTY()
 	FRigElementKey Connector;
 
 	UPROPERTY()
-	FRigElementKey Target;
+	FRigElementKey Target_DEPRECATED;
+
+	UPROPERTY()
+	TArray<FRigElementKey> Targets;
+
+	FRigElementKeyRedirector::FKeyArray GetTargetArray() const;
 };
 
 USTRUCT(BlueprintType)
@@ -172,18 +180,24 @@ public:
 		ReverseConnectionMap.Reset();
 		for (const FModularRigSingleConnection& Connection : ConnectionList)
 		{
-			TArray<FRigElementKey>& Connectors = ReverseConnectionMap.FindOrAdd(Connection.Target);
-			Connectors.AddUnique(Connection.Connector);
+			for(const FRigElementKey& Target : Connection.Targets)
+			{
+				TArray<FRigElementKey>& Connectors = ReverseConnectionMap.FindOrAdd(Target);
+				Connectors.AddUnique(Connection.Connector);
+			}
 		}
 	}
 
-	void AddConnection(const FRigElementKey& Connector, const FRigElementKey& Target)
+	void AddConnection(const FRigElementKey& Connector, const FRigElementKeyRedirector::FKeyArray& Targets)
 	{
 		// Remove any existing connection
 		RemoveConnection(Connector);
 
-		ConnectionList.Add(FModularRigSingleConnection(Connector, Target));
-		ReverseConnectionMap.FindOrAdd(Target).AddUnique(Connector);
+		ConnectionList.Add(FModularRigSingleConnection(Connector, Targets));
+		for(const FRigElementKey& Target : Targets)
+		{
+			ReverseConnectionMap.FindOrAdd(Target).AddUnique(Connector);
+		}
 	}
 
 	void RemoveConnection(const FRigElementKey& Connector)
@@ -191,15 +205,19 @@ public:
 		int32 ExistingIndex = FindConnectionIndex(Connector);
 		if (ConnectionList.IsValidIndex(ExistingIndex))
 		{
-			if (TArray<FRigElementKey>* Connectors = ReverseConnectionMap.Find(ConnectionList[ExistingIndex].Target))
+			const TArray<FRigElementKey>& Targets = ConnectionList[ExistingIndex].Targets;
+			for(const FRigElementKey& Target : Targets)
 			{
-				*Connectors = Connectors->FilterByPredicate([Connector](const FRigElementKey& TargetConnector)
+				if (TArray<FRigElementKey>* Connectors = ReverseConnectionMap.Find(Target))
 				{
-					return TargetConnector != Connector;
-				});
-				if (Connectors->IsEmpty())
-				{
-					ReverseConnectionMap.Remove(ConnectionList[ExistingIndex].Target);
+					*Connectors = Connectors->FilterByPredicate([Connector](const FRigElementKey& TargetConnector)
+					{
+						return TargetConnector != Connector;
+					});
+					if (Connectors->IsEmpty())
+					{
+						ReverseConnectionMap.Remove(Target);
+					}
 				}
 			}
 			ConnectionList.RemoveAt(ExistingIndex);
@@ -219,10 +237,23 @@ public:
 		int32 Index = FindConnectionIndex(InConnectorKey);
 		if (ConnectionList.IsValidIndex(Index))
 		{
-			return ConnectionList[Index].Target;
+			check(ConnectionList[Index].Targets.Num() == 1);
+			return ConnectionList[Index].Targets[0];
 		}
 		static const FRigElementKey EmptyKey;
 		return EmptyKey;
+	}
+
+	TArray<FRigElementKey> FindTargetsFromConnector(const FRigElementKey& InConnectorKey) const
+	{
+		int32 Index = FindConnectionIndex(InConnectorKey);
+		if (ConnectionList.IsValidIndex(Index))
+		{
+			check(!ConnectionList[Index].Targets.IsEmpty());
+			return ConnectionList[Index].Targets;
+		}
+		static const TArray<FRigElementKey> EmptyKeys;
+		return EmptyKeys;
 	}
 
 	const TArray<FRigElementKey>& FindConnectorsFromTarget(const FRigElementKey& InTargetKey) const
@@ -251,7 +282,9 @@ public:
 	}
 
 	/** Gets the connection map for a single module, where the connectors are identified without its namespace*/
-	TMap<FRigElementKey, FRigElementKey> GetModuleConnectionMap(const FString& InModulePath) const;
+	FRigElementKeyRedirector::FKeyMap GetModuleConnectionMap(const FString& InModulePath) const;
+
+	void PatchOnLoad();
 };
 
 // A management struct containing all modules in the rig
