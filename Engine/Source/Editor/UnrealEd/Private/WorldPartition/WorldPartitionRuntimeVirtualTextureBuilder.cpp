@@ -44,16 +44,11 @@ bool UWorldPartitionRuntimeVirtualTextureBuilder::RunInternal(UWorld* World, con
 {
 	IVirtualTexturingEditorModule& VTModule = FModuleManager::Get().LoadModuleChecked<IVirtualTexturingEditorModule>("VirtualTexturingEditor");
 	
-	UWorldPartition* WorldPartition = World->GetWorldPartition();
-	if (!WorldPartition)
-	{
-		UE_LOG(LogWorldPartitionRuntimeVirtualTextureBuilder, Error, TEXT("Failed to retrieve WorldPartition."));
-		return false;
-	}
-		
-	// Load required actors
 	FWorldPartitionHelpers::FForEachActorWithLoadingResult ForEachActorWithLoadingResult;
-	LoadRuntimeVirtualTextureActors(WorldPartition, ForEachActorWithLoadingResult);
+	if (UWorldPartition* WorldPartition = World->GetWorldPartition())
+	{
+		LoadRuntimeVirtualTextureActors(WorldPartition, ForEachActorWithLoadingResult);
+	}
 	
 	// Recreate render state after shader compilation complete
 	{
