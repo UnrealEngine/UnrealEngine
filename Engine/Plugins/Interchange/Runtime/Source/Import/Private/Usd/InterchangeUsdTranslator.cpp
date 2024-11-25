@@ -42,6 +42,7 @@
 #include "InterchangeTexture2DNode.h"
 #include "InterchangeTranslatorHelper.h"
 #include "Mesh/InterchangeMeshPayload.h"
+#include "Modules/ModuleManager.h"
 #include "MovieSceneSection.h"
 #include "Rendering/SkeletalMeshLODImporterData.h"
 #include "StaticMeshAttributes.h"
@@ -2455,6 +2456,7 @@ TArray<FString> UInterchangeUSDTranslator::GetSupportedFormats() const
 	TArray<FString> Extensions;
 	if (GInterchangeEnableUSDImport)
 	{
+		FModuleManager::Get().LoadModuleChecked(TEXT("UnrealUSDWrapper"));
 		UnrealUSDWrapper::AddUsdImportFileFormatDescriptions(Extensions);
 	}
 	return Extensions;

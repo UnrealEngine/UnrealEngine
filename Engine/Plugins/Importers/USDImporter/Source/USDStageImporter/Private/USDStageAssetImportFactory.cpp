@@ -16,6 +16,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "USDStageAssetImportFactory"
 
@@ -34,6 +35,7 @@ UUsdStageAssetImportFactory::UUsdStageAssetImportFactory(const FObjectInitialize
 	bEditorImport = true;
 	bText = false;
 
+	FModuleManager::Get().LoadModuleChecked(TEXT("UnrealUSDWrapper"));
 	UnrealUSDWrapper::AddUsdImportFileFormatDescriptions(Formats);
 }
 

@@ -9,6 +9,7 @@
 
 #include "AssetImportTask.h"
 #include "Editor.h"
+#include "Modules/ModuleManager.h"
 
 #define LOCTEXT_NAMESPACE "USDImportFactory"
 
@@ -24,6 +25,7 @@ UUsdStageImportFactory::UUsdStageImportFactory(const FObjectInitializer& ObjectI
 	bEditorImport = true;
 	bText = false;
 
+	FModuleManager::Get().LoadModuleChecked(TEXT("UnrealUSDWrapper"));
 	UnrealUSDWrapper::AddUsdImportFileFormatDescriptions(Formats);
 }
 
@@ -66,7 +68,7 @@ UObject* UUsdStageImportFactory::FactoryCreateFile(
 		GEditor->RedrawLevelEditingViewports();
 
 		ImportedObject = ImportContext.ImportedAsset ? ToRawPtr(ImportContext.ImportedAsset) : Cast<UObject>(ImportContext.SceneActor);
-		
+
 		ImportContext.ImportedAssets.Remove(ImportedObject);
 		AdditionalImportedObjects = ImportContext.ImportedAssets;
 	}
