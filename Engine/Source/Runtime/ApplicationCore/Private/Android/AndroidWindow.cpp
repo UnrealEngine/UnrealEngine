@@ -621,7 +621,7 @@ FPlatformRect FAndroidWindow::GetScreenRect(bool bUseEventThreadWindow)
 		const bool bMobileHDR = (MobileHDRCvar && MobileHDRCvar->GetValueOnAnyThread() == 1);
 		UE_LOG(LogAndroid, Log, TEXT("Mobile HDR: %s"), bMobileHDR ? TEXT("YES") : TEXT("no"));
 
-		if (!bIsOculusMobileApp)
+		if (!bIsOculusMobileApp && (GAndroidWindowOverride == nullptr))
 		{
 			if (CurrentParams.WindowDPI && RequestedResX == 0 && RequestedResY == 0)
 			{
