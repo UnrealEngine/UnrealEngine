@@ -38,14 +38,28 @@ private:
 	void									ReserveFlags(uint32 Idx);
 };
 
-// todo split into FCommonStructs, FCommonScopes, FCommonTypenames, FCommonMembers, access via e.g. GUE.Members.Object
-struct FCommonUObjectIds
+struct FCommonScopeIds
 {
-	explicit FCommonUObjectIds(TIdIndexer<FName>& Names);
+	explicit FCommonScopeIds(TIdIndexer<FName>& Names);
 	
 	FScopeId					Core;
 	FScopeId					CoreUObject;
+};
 
+struct FCommonTypenameIds
+{
+	explicit FCommonTypenameIds(TIdIndexer<FName>& Names);
+	
+	FConcreteTypenameId			Optional;
+	FConcreteTypenameId			Map;
+	FConcreteTypenameId			Set;
+	FConcreteTypenameId			Pair;
+};
+
+struct FCommonStructIds
+{
+	explicit FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FName>& Names);
+	
 	FStructSchemaId				Name;
 	FStructSchemaId				Text;
 	FStructSchemaId				Guid;
@@ -60,11 +74,12 @@ struct FCommonUObjectIds
 	FStructSchemaId				MulticastDelegate;
 	FStructSchemaId				MulticastInlineDelegate;
 	FStructSchemaId				MulticastSparseDelegate;
+};
+
+struct FCommonMemberIds
+{
+	explicit FCommonMemberIds(TIdIndexer<FName>& Names);
 	
-	FConcreteTypenameId			Optional;
-	FConcreteTypenameId			Map;
-	FConcreteTypenameId			Set;
-	FConcreteTypenameId			Pair;
 	FMemberId					Key;
 	FMemberId					Value;
 	FMemberId					Add;
@@ -86,8 +101,11 @@ struct FGlobals
 	FSchemaBindings				Schemas;
 	FCustomBindingsBottom		Customs;
 	FCustomBindingsOverlay		DeltaCustoms;
-	FCommonUObjectIds			CommonIds;
 	FDefaultStructs				Defaults;
+	FCommonScopeIds				Scopes;
+	FCommonStructIds			Structs;
+	FCommonTypenameIds			Typenames;
+	FCommonMemberIds			Members;
 };
 PLAINPROPSUOBJECT_API extern FGlobals GUE;
 
@@ -130,7 +148,7 @@ struct FFieldPathBinding : ICustomBinding
 	using Type = FFieldPath;
 	const FMemberId MemberIds[2];
 
-	FFieldPathBinding(TCustomInit<FIds>) : MemberIds{GUE.CommonIds.Path, GUE.CommonIds.Owner} {}
+	FFieldPathBinding(TCustomInit<FIds>) : MemberIds{GUE.Members.Path, GUE.Members.Owner} {}
 
 	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -142,7 +160,7 @@ struct FDelegateBinding : ICustomBinding
 	using Type = FScriptDelegate;
 	const FMemberId MemberIds[2];
 
-	FDelegateBinding(TCustomInit<FIds>) : MemberIds{GUE.CommonIds.Object, GUE.CommonIds.Function} {}
+	FDelegateBinding(TCustomInit<FIds>) : MemberIds{GUE.Members.Object, GUE.Members.Function} {}
 
 	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
@@ -154,7 +172,7 @@ struct FMulticastInlineDelegateBinding : ICustomBinding
 	using Type = FMulticastScriptDelegate;
 	const FMemberId MemberIds[1];
 
-	FMulticastInlineDelegateBinding(TCustomInit<FIds>) : MemberIds{GUE.CommonIds.Invocations} {}
+	FMulticastInlineDelegateBinding(TCustomInit<FIds>) : MemberIds{GUE.Members.Invocations} {}
 
 	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
 	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
