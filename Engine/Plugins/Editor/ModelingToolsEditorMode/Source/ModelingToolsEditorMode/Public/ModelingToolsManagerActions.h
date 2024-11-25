@@ -66,6 +66,7 @@ public:
 	TSharedPtr<FUICommandInfo> BeginRevolveSplineTool;
 	TSharedPtr<FUICommandInfo> BeginShapeSprayTool;
 	TSharedPtr<FUICommandInfo> BeginDrawSplineTool;
+	TSharedPtr<FUICommandInfo> BeginExtractSplineTool;
 	TSharedPtr<FUICommandInfo> BeginTriangulateSplinesTool;
 
 	TSharedPtr<FUICommandInfo> BeginSculptMeshTool;

@@ -282,6 +282,7 @@ void FModelingToolsEditorModeToolkit::RegisterPalettes()
 		Commands.BeginDrawAndRevolveTool,
 		Commands.BeginRevolveSplineTool,
 		Commands.BeginDrawSplineTool,
+		Commands.BeginExtractSplineTool,
 		Commands.BeginTriangulateSplinesTool
 	});
 	ToolkitBuilder->AddPalette(

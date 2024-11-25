@@ -48,6 +48,7 @@
 #include "DrawPolyPathTool.h"
 #include "DrawAndRevolveTool.h"
 #include "DrawSplineTool.h"
+#include "ExtractSplineTool.h"
 #include "RevolveSplineTool.h"
 #include "ShapeSprayTool.h"
 #include "VoxelSolidifyMeshesTool.h"
@@ -534,6 +535,9 @@ void UModelingToolsEditorMode::Enter()
 
 	auto DrawSplineToolBuilder = NewObject<UDrawSplineToolBuilder>();
 	RegisterTool(ToolManagerCommands.BeginDrawSplineTool, TEXT("BeginDrawSplineTool"), DrawSplineToolBuilder);
+
+	auto ExtractSplineToolBuilder = NewObject<UExtractSplineToolBuilder>();
+	RegisterTool(ToolManagerCommands.BeginExtractSplineTool, TEXT("BeginExtractSplineTool"), ExtractSplineToolBuilder);
 
 	auto TriangulateSplinesToolBuilder = NewObject<UTriangulateSplinesToolBuilder>();
 	RegisterTool(ToolManagerCommands.BeginTriangulateSplinesTool, TEXT("BeginTriangulateSplinesTool"), TriangulateSplinesToolBuilder);
