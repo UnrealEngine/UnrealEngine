@@ -479,9 +479,8 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::DecodeOneFrame()
 				// If handling to a specific time see if this sample is discardable and does not require decoding.
 				if (SeekTimeToDecodeTo.IsSet())
 				{
-					const FTimespan& kThreshold = DecoderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video) ? Config.TimeAccuracyThresholdVideo : Config.TimeAccuracyThresholdAudio;
-					FTimespan Start = CurrentInputSample->Sample->EffectivePTS - kThreshold;
-					FTimespan End = CurrentInputSample->Sample->EffectivePTS + CurrentInputSample->Sample->Duration + kThreshold;
+					FTimespan Start = CurrentInputSample->Sample->EffectivePTS;
+					FTimespan End = CurrentInputSample->Sample->EffectivePTS + CurrentInputSample->Sample->Duration;
 					FTimespan X = SeekTimeToDecodeTo.GetValue();
 					if (X >= Start && X < End)
 					{
@@ -682,13 +681,13 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 		TOptional<FTimespan> AdjustToTime;
 		bool bSendToOutput = true;
 
-		auto AdjustForSeek = [&](const FTimespan& InThreshold) -> void
+		auto AdjustForSeek = [&]() -> void
 		{
 			// Is this the frame we were supposed to decode up to?
 			if (SeekTimeToHandleTo.IsSet())
 			{
-				FTimespan Start = InputForCurrentDecoderOutput->Sample->EffectivePTS - InThreshold;
-				FTimespan End = InputForCurrentDecoderOutput->Sample->EffectivePTS + InputForCurrentDecoderOutput->Sample->Duration + InThreshold;
+				FTimespan Start = InputForCurrentDecoderOutput->Sample->EffectivePTS;
+				FTimespan End = InputForCurrentDecoderOutput->Sample->EffectivePTS + InputForCurrentDecoderOutput->Sample->Duration;
 				FTimespan X = SeekTimeToHandleTo.GetValue();
 				if (X >= Start && X < End)
 				{
@@ -709,7 +708,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 
 		if (DecoderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Video))
 		{
-			AdjustForSeek(Config.TimeAccuracyThresholdVideo);
+			AdjustForSeek();
 
 			// When sending the output we need to wait until there is room to receive it.
 			// If the output is not to be sent we can handle it quickly without waiting.
@@ -845,7 +844,7 @@ void FElectraProtronPlayer::FImpl::FDecoderThread::HandleOutputFrame()
 		}
 		else if (DecoderTypeIndex == CodecTypeIndex(ElectraProtronUtils::FCodecInfo::EType::Audio))
 		{
-			AdjustForSeek(Config.TimeAccuracyThresholdAudio);
+			AdjustForSeek();
 
 			// When sending the output we need to wait until there is room to receive it.
 			// If the output is not to be sent we can handle it quickly without waiting.

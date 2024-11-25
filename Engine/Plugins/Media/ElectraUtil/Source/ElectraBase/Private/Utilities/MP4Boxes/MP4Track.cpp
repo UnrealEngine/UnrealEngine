@@ -504,7 +504,12 @@ namespace Electra
 			CurrentPTS.SetFromND(PTS, Timescale);
 			CurrentEffectiveDTS.SetFromND(DTS - Convs.DTSShiftAtZeroPoint, Timescale);
 			CurrentEffectivePTS.SetFromND(PTS - Convs.CompositionTimeAtZeroPoint, Timescale);
+			// Set the duration as the fraction of the duration and the timescale.
 			CurrentDuration.SetFromND(Duration, Timescale);
+			// Also set the duration as the delta of the DTS of this sample and the next
+			// in timespan units. This is to avoid transformation issues from media local
+			// time into the timescale used in engine.
+			CurrentDurationTS = FTimeFraction(DTS + Duration, Timescale).GetAsTimespan() - CurrentDTS.GetAsTimespan();
 			CurrentSampleSize = stszIt.GetCurrentSampleSize();
 			bCurrentIsSyncOrRAP = stssIt.IsSyncSample() || rapIt.GetCurrentGroupDescriptionIndex() != 0;
 

@@ -485,7 +485,7 @@ TSharedPtr<FElectraProtronPlayer::FImpl::FMP4Sample, ESPMode::ThreadSafe> FElect
 	Sample->PTS = InSampleIt->GetPTS().GetAsTimespan();
 	Sample->EffectiveDTS = InSampleIt->GetEffectiveDTS().GetAsTimespan();
 	Sample->EffectivePTS = InSampleIt->GetEffectivePTS().GetAsTimespan();
-	Sample->Duration = InSampleIt->GetDuration().GetAsTimespan();
+	Sample->Duration = InSampleIt->GetDurationAsTimespan();
 	Sample->SizeInBytes = InSampleIt->GetSampleSize();
 	Sample->OffsetInFile = InSampleIt->GetSampleFileOffset();
 	Sample->TrackID = InSampleIt->GetTrackID();

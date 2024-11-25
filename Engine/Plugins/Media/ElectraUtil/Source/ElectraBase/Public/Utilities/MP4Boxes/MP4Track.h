@@ -82,6 +82,9 @@ namespace Electra
 				{ return CurrentEffectivePTS; }
 				FTimeFraction GetDuration() const
 				{ return CurrentDuration; }
+				// Returns the duration as an FTimespan, which may be slightly more accurate than as a fraction.
+				FTimespan GetDurationAsTimespan() const
+				{ return CurrentDurationTS; }
 				bool IsSyncOrRAPSample() const
 				{ return bCurrentIsSyncOrRAP; }
 				int64 GetSampleSize() const
@@ -156,6 +159,7 @@ namespace Electra
 				FTimeFraction CurrentEffectiveDTS;
 				FTimeFraction CurrentEffectivePTS;
 				FTimeFraction CurrentDuration;
+				FTimespan CurrentDurationTS;
 				int64 CurrentSampleFileOffset = 0;
 				int64 CurrentSampleSize = 0;
 				bool bCurrentIsSyncOrRAP = false;
