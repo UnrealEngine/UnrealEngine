@@ -234,6 +234,7 @@ void FTransaction::CommitNested()
 
 		FHitSet::Key HitSetEntry(Write.GetOriginal());
 		HitSetEntry.TopTag().Size = static_cast<uint16_t>(Write.GetSize());
+		HitSetEntry.TopTag().bNoMemoryValidation = Write.IgnoreForValidation();
 
         Parent->HitSet.FindOrTryInsert(HitSetEntry);
     }
