@@ -232,8 +232,9 @@ namespace LowLevelTasks
 	private:
 		Private::FWaitingQueue                         WaitingQueue[2] = { { WorkerEvents, OversubscriptionLimitReachedEvent }, { WorkerEvents, OversubscriptionLimitReachedEvent } };
 		FSchedulerTls::FQueueRegistry                  QueueRegistry;
+		FCriticalSection                               WorkerCreationCS;
 		FCriticalSection                               WorkerThreadsCS;
-		TArray<TUniquePtr<FThread>>                    WorkerThreads;
+		TArray<std::atomic<FThread*>>                  WorkerThreads;
 		TAlignedArray<FSchedulerTls::FLocalQueueType>  WorkerLocalQueues;
 		TAlignedArray<Private::FWaitEvent>             WorkerEvents;
 		std::atomic_uint                               ActiveWorkers { 0 };

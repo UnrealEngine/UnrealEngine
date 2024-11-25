@@ -1736,6 +1736,30 @@ namespace UE { namespace TasksTests
 
 		LowLevelTasks::FScheduler::Get().RestartWorkers();
 	}
+
+	// StressTest RestartWorkers while having task performing oversubscription
+	TEST_CASE_NAMED(FTaskGraphOversubscribeDuringRestartWorkers, "System::Core::Async::Tasks::OversubscribeDuringRestartWorkers", "[.][ApplicationContextMask][EngineFilter]")
+	{
+		for (int32 Index = 0; Index < 10; ++Index)
+		{
+			FTask Task = Launch(TEXT("Task"),
+				[&]()
+				{
+					// Just trigger oversubscription
+					LowLevelTasks::FOversubscriptionScope _;
+				});
+
+			// For the repro to work we need to trigger oversubscription right between the time
+			// we acquire the critical section and before the waiting queues are shut down.
+			// This reproed very reliably before the fix.
+			LowLevelTasks::FScheduler::Get().RestartWorkers(0, 4);
+
+			Task.Wait();
+		}
+
+		// Restore original worker count
+		LowLevelTasks::FScheduler::Get().RestartWorkers();
+	}
 }}
 
 #endif // WITH_TESTS

@@ -129,11 +129,12 @@ namespace LowLevelTasks
 
 			WorkerEvents.SetNum(MaxWorkers);
 			WorkerLocalQueues.Reserve(MaxWorkers);
-			WorkerThreads.Reserve(MaxWorkers);
+			WorkerThreads.SetNum(MaxWorkers);
 
 			auto CreateThread =
 				[this, IsForkable](Private::ELocalQueueType LocalQueueType, const TCHAR* ThreadGroup, const TCHAR* Prefix, std::atomic<int32>& CreationIndex, int32 NumWorkers, int32 NumMaxWorkers, EThreadPriority Priority, uint64 Affinity)
 				{
+					FScopeLock Lock(&WorkerCreationCS);
 					LLM_SCOPE_BYNAME(TEXT("EngineMisc/WorkerThreads"));
 
 					// Thread creation can end up waiting, we don't want to recursively oversubscribe if that happens.
@@ -156,7 +157,7 @@ namespace LowLevelTasks
 					UE::Trace::ThreadGroupBegin(ThreadGroup);
 					WorkerLocalQueues.Emplace(QueueRegistry, LocalQueueType);
 					WorkerEvents[WorkerId].bIsStandby = bIsStandbyWorker;
-					WorkerThreads.Add(
+					WorkerThreads[WorkerId] =
 						CreateWorker(
 							WorkerId,
 							*WorkerName,
@@ -165,22 +166,20 @@ namespace LowLevelTasks
 							&WorkerEvents[WorkerId],
 							&WorkerLocalQueues[WorkerId],
 							Priority,
-							Affinity)
-					);
+							Affinity).Release();
+
 					UE::Trace::ThreadGroupEnd();
 				};
 
 			TFunction<void()> ForegroundCreateThread =
 				[this, CreateThread, NumWorkers = NumForegroundWorkers, MaxWorkers = MaxForegroundWorkers]()
 				{
-					FScopeLock Lock(&WorkerThreadsCS);
 					CreateThread(Private::ELocalQueueType::EForeground, TEXT("Foreground Workers"), TEXT("Foreground"), ForegroundCreationIndex, NumWorkers, MaxWorkers, WorkerPriority, WorkerAffinity);
 				};
 
 			TFunction<void()> BackgroundCreateThread =
 				[this, CreateThread, NumWorkers = NumBackgroundWorkers, MaxWorkers = MaxBackgroundWorkers, ActualBackgroundPriority]()
 				{
-					FScopeLock Lock(&WorkerThreadsCS);
 					CreateThread(Private::ELocalQueueType::EBackground, TEXT("Background Workers"), TEXT("Background"), BackgroundCreationIndex, NumWorkers, MaxWorkers, ActualBackgroundPriority, BackgroundAffinity);
 				};
 
@@ -288,11 +287,14 @@ namespace LowLevelTasks
 			WaitingQueue[0].StartShutdown();
 			WaitingQueue[1].StartShutdown();
 
-			for (TUniquePtr<FThread>& Thread : WorkerThreads)
+			// We wait on threads to exit, once we're done with that
+			// it means no more threads can possibly get created.
+			for (std::atomic<FThread*>& ThreadEntry : WorkerThreads)
 			{
-				if (Thread.IsValid())
+				if (FThread* Thread = ThreadEntry.exchange(nullptr))
 				{
 					Thread->Join();
+					delete Thread;
 				}
 			}
 
