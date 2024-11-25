@@ -212,6 +212,9 @@ public:
 			});
 	}
 
+	/** Set a null value : this means that the connected input will get a default value and that this output will not be set re-evaluate next time */
+	DATAFLOWCORE_API void SetNullValue(UE::Dataflow::FContext& Context) const;
+
 	template<class T>
 	const T& GetValue(UE::Dataflow::FContext& Context, const T& Default) const
 	{

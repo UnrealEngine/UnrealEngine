@@ -364,8 +364,17 @@ void FDataflowOutput::ForwardInput(const FDataflowInput* Input, UE::Dataflow::FC
 		{
 			// if there's no connection we make a invalid reference 
 			// so when the input is going to pull the cached value , it will return a default value instead
-			Context.SetNullData(CacheKey(), Property, GetOwningNodeGuid(), GetOwningNodeValueHash(), GetOwningNodeTimestamp());
+			SetNullValue(Context);
 		}
+	}
+}
+
+void FDataflowOutput::SetNullValue(UE::Dataflow::FContext& Context) const
+{
+	if (Property && OwningNode)
+	{
+		// so when the input is going to pull the cached value , it will return a default value instead
+		Context.SetNullData(CacheKey(), Property, GetOwningNodeGuid(), GetOwningNodeValueHash(), GetOwningNodeTimestamp());
 	}
 }
 
