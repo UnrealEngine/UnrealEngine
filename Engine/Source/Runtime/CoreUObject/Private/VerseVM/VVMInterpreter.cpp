@@ -52,6 +52,7 @@
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMValuePrinting.h"
 #include "VerseVM/VVMVar.h"
+#include "VerseVM/VVMVerseException.h"
 #include <stdio.h>
 
 static_assert(UE_AUTORTFM, "New VM depends on AutoRTFM.");
@@ -659,7 +660,7 @@ class FInterpreter
 		EffectToken.Reset(0);
 	}
 
-	void FinishedExecutingFailureContextLeniently(VFailureContext& FailureContext, FOp* StartPC, FOp* EndPC, VValue NextEffectToken)
+	FOpResult::EKind FinishedExecutingFailureContextLeniently(VFailureContext& FailureContext, FOp* StartPC, FOp* EndPC, VValue NextEffectToken)
 	{
 		VFailureContext* ParentFailure = FailureContext.Parent.Get();
 		VTask* ParentTask = FailureContext.Task.Get();
@@ -679,7 +680,11 @@ class FInterpreter
 				ParentTask,
 				NextEffectToken,
 				StartPC, EndPC);
-			Interpreter.Execute();
+			FOpResult::EKind Result = Interpreter.Execute();
+			if (Result == FOpResult::Error)
+			{
+				return Result;
+			}
 
 			// TODO: We need to think through exactly what control flow inside
 			// of the then/else of a failure context means. For example, then/else
@@ -702,11 +707,12 @@ class FInterpreter
 			// We increment the suspension count for our parent failure
 			// context when this failure context sees lenient execution.
 			// So this is the decrement to balance that out that increment.
-			FinishedExecutingSuspensionIn(*ParentFailure);
+			return FinishedExecutingSuspensionIn(*ParentFailure);
 		}
+		return FOpResult::Return;
 	}
 
-	void Fail(VFailureContext& FailureContext)
+	FOpResult::EKind Fail(VFailureContext& FailureContext)
 	{
 		V_DIE_IF(FailureContext.bFailed);
 		V_DIE_UNLESS(Task == FailureContext.Task.Get());
@@ -716,17 +722,17 @@ class FInterpreter
 
 		if (LIKELY(!FailureContext.bExecutedEndFailureContextOpcode))
 		{
-			return;
+			return FOpResult::Return;
 		}
 
 		FOp* StartPC = FailureContext.FailurePC;
 		FOp* EndPC = FailureContext.DonePC;
 		VValue NextEffectToken = FailureContext.IncomingEffectToken.Get();
 
-		FinishedExecutingFailureContextLeniently(FailureContext, StartPC, EndPC, NextEffectToken);
+		return FinishedExecutingFailureContextLeniently(FailureContext, StartPC, EndPC, NextEffectToken);
 	}
 
-	void FinishedExecutingSuspensionIn(VFailureContext& FailureContext)
+	FOpResult::EKind FinishedExecutingSuspensionIn(VFailureContext& FailureContext)
 	{
 		V_DIE_IF(FailureContext.bFailed);
 
@@ -734,12 +740,12 @@ class FInterpreter
 		uint32 RemainingCount = --FailureContext.SuspensionCount;
 		if (RemainingCount)
 		{
-			return;
+			return FOpResult::Return;
 		}
 
 		if (LIKELY(!FailureContext.bExecutedEndFailureContextOpcode))
 		{
-			return;
+			return FOpResult::Return;
 		}
 
 		FailureContext.FinishedExecuting(Context);
@@ -758,7 +764,7 @@ class FInterpreter
 			FailureContext.Transaction.Commit(Context);
 		}
 
-		FinishedExecutingFailureContextLeniently(FailureContext, StartPC, EndPC, NextEffectToken);
+		return FinishedExecutingFailureContextLeniently(FailureContext, StartPC, EndPC, NextEffectToken);
 	}
 
 	// Returns true if unwinding succeeded. False if we are trying to unwind past
@@ -936,28 +942,30 @@ class FInterpreter
 		FAIL();              \
 	}
 
-#define OP_RESULT_HELPER(Result)                                             \
-	if (Result.Kind != FOpResult::Return)                                    \
-	{                                                                        \
-		if (Result.Kind == FOpResult::Block)                                 \
-		{                                                                    \
-			check(Result.Value.IsPlaceholder());                             \
-			ENQUEUE_SUSPENSION(Result.Value);                                \
-		}                                                                    \
-		else if (Result.Kind == FOpResult::Fail)                             \
-		{                                                                    \
-			FAIL();                                                          \
-		}                                                                    \
-		else if (Result.Kind == FOpResult::Yield)                            \
-		{                                                                    \
-			YIELD();                                                         \
-		}                                                                    \
-		else                                                                 \
-		{                                                                    \
-			check(Result.Kind == FOpResult::Error);                          \
-			/* TODO: SOL-4563 Implement proper handling of runtime errors */ \
-			V_DIE("%s", *Result.Value.StaticCast<VArray>().AsString());      \
-		}                                                                    \
+#define OP_RESULT_HELPER(Result)                  \
+	if (Result.Kind != FOpResult::Return)         \
+	{                                             \
+		if (Result.Kind == FOpResult::Block)      \
+		{                                         \
+			check(Result.Value.IsPlaceholder());  \
+			ENQUEUE_SUSPENSION(Result.Value);     \
+		}                                         \
+		else if (Result.Kind == FOpResult::Fail)  \
+		{                                         \
+			FAIL();                               \
+		}                                         \
+		else if (Result.Kind == FOpResult::Yield) \
+		{                                         \
+			YIELD();                              \
+		}                                         \
+		else if (Result.Kind == FOpResult::Error) \
+		{                                         \
+			RUNTIME_ERROR(Result.Value);          \
+		}                                         \
+		else                                      \
+		{                                         \
+			VERSE_UNREACHABLE();                  \
+		}                                         \
 	}
 
 	// Macro definitions to be used in impl functions.
@@ -979,6 +987,22 @@ class FInterpreter
 	{                    \
 		FOpResult::Yield \
 	}
+
+#define RUNTIME_ERROR(Value)    \
+	return                      \
+	{                           \
+		FOpResult::Error, Value \
+	}
+
+#define RAISE_RUNTIME_ERROR_CODE(Context, Diagnostic)                                           \
+	const Verse::SRuntimeDiagnosticInfo& DiagnosticInfo = GetRuntimeDiagnosticInfo(Diagnostic); \
+	Context.RaiseVerseRuntimeError(Diagnostic, FText::FromString(DiagnosticInfo.Description));
+
+#define RAISE_RUNTIME_ERROR(Context, Diagnostic, Message) \
+	Context.RaiseVerseRuntimeError(Diagnostic, FText::FromString(DiagnosticInfo.Description));
+
+#define RAISE_RUNTIME_ERROR_FORMAT(Context, Diagnostic, FormatString, ...) \
+	Context.RaiseVerseRuntimeError(Diagnostic, FText::FromString(FString::Printf(FormatString, ##__VA_ARGS__)));
 
 	VRational& PrepareRationalSourceHelper(VValue& Source)
 	{
@@ -1762,7 +1786,11 @@ class FInterpreter
 		{
 			if (!Class.IsStruct())
 			{
-				V_RUNTIME_ERROR_IF(!verse::CanAllocateUObjects(), Context, FUtf8String::Printf("Ran out of memory for allocating `UObject`s while attempting to construct a Verse object of type %s!", *Class.GetBaseName().AsString()));
+				if (!verse::CanAllocateUObjects())
+				{
+					RAISE_RUNTIME_ERROR_FORMAT(Context, ERuntimeDiagnostic::ErrRuntime_MemoryLimitExceeded, TEXT("Ran out of memory for allocating `UObject`s while attempting to construct a Verse object of type %s!"), *Class.GetBaseName().AsString());
+					return {FOpResult::Error};
+				}
 
 				NewObject = Class.NewUObject(Context, ArchetypeFields, ArchetypeValues, Initializers);
 			}
@@ -2280,14 +2308,15 @@ class FInterpreter
 #undef ENQUEUE_SUSPENSION
 #undef FAIL
 #undef YIELD
+#undef RUNTIME_ERROR
 
 	// NOTE: (yiliang.siew) We don't templat-ize `bHasOutermostPCBounds` since it would mean duplicating the codegen
 	// where `ExecuteImpl` gets called. Since it's the interpreter loop and a really big function, it bloats compile times.
 	template <bool bPrintTrace>
-	FORCENOINLINE void ExecuteImpl(const bool bHasOutermostPCBounds)
+	FORCENOINLINE FOpResult::EKind ExecuteImpl(const bool bHasOutermostPCBounds)
 	{
 		// Macros to be used in both the interpreter loops.
-		// Parameterized over the implementation of BEGIN/END_OP_CASE as well as ENQUEUE_SUSPENSION, FAIL, and YIELD
+		// Parameterized over the implementation of BEGIN/END_OP_CASE as well as ENQUEUE_SUSPENSION, FAIL, YIELD, and RUNTIME_ERROR
 
 #define OP_IMPL_HELPER(OpImpl, ...)               \
 	FOpResult Result = OpImpl(Op, ##__VA_ARGS__); \
@@ -2346,23 +2375,28 @@ class FInterpreter
 	++Failure->SuspensionCount;                                                                                                                \
 	NEXT_OP(true, false)
 
-#define FAIL()             \
-	Fail(*Failure);        \
-	if (!UnwindIfNeeded()) \
-	{                      \
-		return;            \
-	}                      \
-	NextPC = State.PC;     \
+#define FAIL()                              \
+	if (Fail(*Failure) == FOpResult::Error) \
+	{                                       \
+		return FOpResult::Error;            \
+	}                                       \
+	if (!UnwindIfNeeded())                  \
+	{                                       \
+		return FOpResult::Fail;             \
+	}                                       \
+	NextPC = State.PC;                      \
 	NEXT_OP(false, true)
 
 #define YIELD()                                   \
 	Suspend(*Failure, *Task, MakeReturnSlot(Op)); \
 	if (!YieldIfNeeded(NextPC))                   \
 	{                                             \
-		return;                                   \
+		return FOpResult::Yield;                  \
 	}                                             \
 	NextPC = State.PC;                            \
 	NEXT_OP(false, false)
+
+#define RUNTIME_ERROR(Value) return FOpResult::Error
 
 		if (UnblockedSuspensionQueue)
 		{
@@ -2403,18 +2437,33 @@ class FInterpreter
 				State.PC = NextPC;
 			};
 
-			Context.CheckForHandshake([&] {
-				if (FDebugger* Debugger = GetDebugger(); Debugger && State.PC != &StopInterpreterSentry)
-				{
-					Debugger->Notify(Context, *State.PC, *State.Frame, *Task);
-				}
+			{
+				bool bRuntimeError = false;
+				Context.CheckForHandshake([&] {
+					if (Context.IsRuntimeErrorRequested())
+					{
+						bRuntimeError = true;
+						Context.ClearRuntimeErrorRequest();
+						return;
+					}
 
-				if (FSamplingProfiler* SamplingProfiler = GetSamplingProfiler())
+					if (FDebugger* Debugger = GetDebugger(); Debugger && State.PC != &StopInterpreterSentry)
+					{
+						Debugger->Notify(Context, *State.PC, *State.Frame, *Task);
+					}
+
+					if (FSamplingProfiler* SamplingProfiler = GetSamplingProfiler())
+					{
+						SamplingProfiler->ProcedureToSample = State.Frame->Procedure.Get();
+						SamplingProfiler->PCToSample = State.PC;
+					}
+				});
+				if (bRuntimeError)
 				{
-					SamplingProfiler->ProcedureToSample = State.Frame->Procedure.Get();
-					SamplingProfiler->PCToSample = State.PC;
+					RAISE_RUNTIME_ERROR_CODE(Context, ERuntimeDiagnostic::ErrRuntime_Internal);
+					return FOpResult::Error;
 				}
-			});
+			}
 
 			switch (State.PC->Opcode)
 			{
@@ -2472,11 +2521,11 @@ class FInterpreter
 					// If this is the stop interpreter sentry op, return.
 					if (&Op == &StopInterpreterSentry)
 					{
-						return;
+						return FOpResult::Return;
 					}
 
-					UE_LOG(LogVerseVM, Error, TEXT("Interpreted Err op"));
-					return;
+					RAISE_RUNTIME_ERROR_CODE(Context, ERuntimeDiagnostic::ErrRuntime_ErrorRequested);
+					return FOpResult::Error;
 				}
 				END_OP_CASE()
 
@@ -2714,7 +2763,7 @@ class FInterpreter
 					// A resumed task may already have been re-suspended or canceled.
 					if (Task == nullptr || !YieldIfNeeded(NextPC))
 					{
-						return;
+						return FOpResult::Yield;
 					}
 					NextPC = State.PC;
 				}
@@ -2923,12 +2972,15 @@ class FInterpreter
 	}                                                     \
 	break
 
-#define FAIL()                                 \
-	if constexpr (bPrintTrace)                 \
-	{                                          \
-		EndTraceWithCaptures(Op, false, true); \
-	}                                          \
-	Fail(*BytecodeSuspension.FailureContext);  \
+#define FAIL()                                                        \
+	if constexpr (bPrintTrace)                                        \
+	{                                                                 \
+		EndTraceWithCaptures(Op, false, true);                        \
+	}                                                                 \
+	if (Fail(*BytecodeSuspension.FailureContext) == FOpResult::Error) \
+	{                                                                 \
+		return FOpResult::Error;                                      \
+	}                                                                 \
 	break
 
 #define YIELD()                                                                                \
@@ -3033,7 +3085,12 @@ class FInterpreter
 									&FailureContext,
 									Task,
 									GetOperand(Op.EffectToken));
-								Interpreter.Execute();
+								FOpResult::EKind Result = Interpreter.Execute();
+								if (Result == FOpResult::Error)
+								{
+									return Result;
+								}
+								V_DIE_UNLESS(Result == FOpResult::Return);
 							}
 							else
 							{
@@ -3084,7 +3141,12 @@ class FInterpreter
 									&FailureContext,
 									Task,
 									GetOperand(Op.EffectToken));
-								Interpreter.Execute();
+								FOpResult::EKind Result = Interpreter.Execute();
+								if (Result == FOpResult::Error)
+								{
+									return Result;
+								}
+								V_DIE_UNLESS(Result == FOpResult::Return);
 							}
 							else
 							{
@@ -3131,11 +3193,11 @@ class FInterpreter
 
 		if (!UnwindIfNeeded())
 		{
-			return;
+			return FOpResult::Return;
 		}
 		if (!YieldIfNeeded(State.PC))
 		{
-			return;
+			return FOpResult::Return;
 		}
 
 		goto MainInterpreterLoop;
@@ -3145,6 +3207,11 @@ class FInterpreter
 #undef END_OP_CASE
 #undef ENQUEUE_SUSPENSION
 #undef FAIL
+#undef YIELD
+#undef RUNTIME_ERROR
+#undef RAISE_RUNTIME_ERROR_CODE
+#undef RAISE_RUNTIME_ERROR
+#undef RAISE_RUNTIME_ERROR_FORMAT
 	}
 
 #undef OP_RESULT_HELPER
@@ -3165,28 +3232,30 @@ public:
 		EffectToken.Set(Context, IncomingEffectToken);
 	}
 
-	void Execute()
+	FOpResult::EKind Execute()
 	{
+		V_DIE_UNLESS(AutoRTFM::ForTheRuntime::GetContextStatus() == AutoRTFM::EContextStatus::OnTrack);
+
 		if (CVarTraceExecution.GetValueOnAnyThread())
 		{
 			if (OutermostStartPC)
 			{
-				ExecuteImpl<true>(true);
+				return ExecuteImpl<true>(true);
 			}
 			else
 			{
-				ExecuteImpl<true>(false);
+				return ExecuteImpl<true>(false);
 			}
 		}
 		else
 		{
 			if (OutermostStartPC)
 			{
-				ExecuteImpl<false>(true);
+				return ExecuteImpl<false>(true);
 			}
 			else
 			{
-				ExecuteImpl<false>(false);
+				return ExecuteImpl<false>(false);
 			}
 		}
 	}
@@ -3229,14 +3298,14 @@ public:
 			NativeContext->Task,
 			VValue::EffectDoneMarker());
 
-		Interpreter.Execute();
+		FOpResult::EKind Result = Interpreter.Execute();
 
 		if (CVarTraceExecution.GetValueOnAnyThread())
 		{
 			UE_LOG(LogVerseVM, Display, TEXT("\n"));
 		}
 
-		return NativeContext->FailureContext->bFailed ? FOpResult(FOpResult::Fail) : FOpResult(FOpResult::Return, ReturnSlot.Get(Context));
+		return {Result, Result == FOpResult::Return ? ReturnSlot.Get(Context) : VValue()};
 	}
 
 	static VTask* Spawn(FRunningContext Context, VValue CalleeValue, VFunction::Args&& IncomingArguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, VFunction::Args* NamedArgVals)
@@ -3307,14 +3376,14 @@ public:
 		return Task;
 	}
 
-	static void Resume(FRunningContext Context, VValue ResumeArgument, VTask& Task)
+	static FOpResult::EKind Resume(FRunningContext Context, VValue ResumeArgument, VTask& Task)
 	{
 		// This function expects to be run in the open + inside native C++ code that was invoked by Verse
 		V_DIE_UNLESS(!AutoRTFM::IsClosed() && Context.NativeContext());
 
 		if (Task.Phase != VTask::EPhase::Active)
 		{
-			return;
+			return FOpResult::Return;
 		}
 
 		if (CVarTraceExecution.GetValueOnAnyThread())
@@ -3341,15 +3410,17 @@ public:
 			bExecute = Interpreter.UnwindIfNeeded();
 		}
 
+		FOpResult::EKind Result = FOpResult::Return;
 		if (bExecute)
 		{
-			Interpreter.Execute();
+			Result = Interpreter.Execute();
 		}
 
-		V_DIE_IF(Interpreter.Failure->bFailed || Interpreter.Failure->Transaction.bHasAborted);
+		V_DIE_IF(Result == FOpResult::Fail);
+		return Result;
 	}
 
-	static void Unwind(FRunningContext Context, VTask& Task)
+	static FOpResult::EKind Unwind(FRunningContext Context, VTask& Task)
 	{
 		// This function expects to be run in the open + inside native C++ code that was invoked by Verse
 		V_DIE_UNLESS(!AutoRTFM::IsClosed() && Context.NativeContext());
@@ -3372,11 +3443,12 @@ public:
 			VValue::EffectDoneMarker());
 
 		Interpreter.BeginUnwind(Interpreter.State.PC);
-		Interpreter.Execute();
+		FOpResult::EKind Result = Interpreter.Execute();
 
-		V_DIE_IF(Interpreter.Failure->bFailed || Interpreter.Failure->Transaction.bHasAborted);
+		V_DIE_IF(Result == FOpResult::Fail);
+		return Result;
 	}
-};
+}; // namespace Verse
 
 FOpResult VFunction::Invoke(FRunningContext Context, Args&& Arguments, TArray<TWriteBarrier<VUniqueString>>* NamedArgs, Args* NamedArgVals)
 {
@@ -3404,14 +3476,14 @@ VTask* VFunction::Spawn(FRunningContext Context, VValue Callee, Args&& Arguments
 	return FInterpreter::Spawn(Context, Callee, MoveTemp(Arguments), NamedArgs, NamedArgVals);
 }
 
-void VTask::Resume(FRunningContext Context, VValue ResumeArgument)
+FOpResult::EKind VTask::Resume(FRunningContext Context, VValue ResumeArgument)
 {
-	FInterpreter::Resume(Context, ResumeArgument, *this);
+	return FInterpreter::Resume(Context, ResumeArgument, *this);
 }
 
-void VTask::Unwind(FRunningContext Context)
+FOpResult::EKind VTask::Unwind(FRunningContext Context)
 {
-	FInterpreter::Unwind(Context, *this);
+	return FInterpreter::Unwind(Context, *this);
 }
 
 } // namespace Verse

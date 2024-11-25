@@ -32,16 +32,6 @@
 	{                             \
 		::Verse::FOpResult::Yield \
 	}
-#define V_RUNTIME_ERROR(Context, Message)                                 \
-	return                                                                \
-	{                                                                     \
-		::Verse::FOpResult::Error, ::Verse::VArray::New(Context, Message) \
-	}
-#define V_RUNTIME_ERROR_IF(Condition, Context, Message) \
-	if (Condition)                                      \
-	{                                                   \
-		V_RUNTIME_ERROR(Context, Message);              \
-	}
 
 namespace Verse
 {

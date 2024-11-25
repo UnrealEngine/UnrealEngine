@@ -229,6 +229,12 @@ static UE_AUTORTFM_FORCEINLINE void autortfm_clear_transaction_status() {}
 #endif
 
 #if UE_AUTORTFM_ENABLED
+UE_AUTORTFM_API autortfm_status autortfm_get_context_status();
+#else
+static UE_AUTORTFM_FORCEINLINE autortfm_status autortfm_get_context_status() { return autortfm_status::autortfm_status_idle; }
+#endif
+
+#if UE_AUTORTFM_ENABLED
 static UE_AUTORTFM_FORCEINLINE void autortfm_abort_if_transactional(void)
 {
 	if (autortfm_is_transactional())
@@ -1152,6 +1158,16 @@ namespace ForTheRuntime
 	static UE_AUTORTFM_FORCEINLINE void ClearTransactionStatus()
 	{
 		autortfm_clear_transaction_status();
+	}
+
+	static UE_AUTORTFM_FORCEINLINE EContextStatus GetContextStatus()
+	{
+		return static_cast<EContextStatus>(autortfm_get_context_status());
+	}
+
+	static UE_AUTORTFM_FORCEINLINE EContextStatus ResetContextStatus()
+	{
+		return static_cast<EContextStatus>(autortfm_get_context_status());
 	}
 
 	// Register a transactional version of a function that wasn't compiled by the

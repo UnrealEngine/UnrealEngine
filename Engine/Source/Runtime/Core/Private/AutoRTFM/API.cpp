@@ -696,6 +696,11 @@ extern "C" void autortfm_clear_transaction_status()
 	FContext::Get()->ClearTransactionStatus();
 }
 
+extern "C" autortfm_status autortfm_get_context_status()
+{
+	return static_cast<autortfm_status>(FContext::Get()->GetStatus());
+}
+
 extern "C" UE_AUTORTFM_NOAUTORTFM bool autortfm_is_aborting()
 {
 	if (ForTheRuntime::IsAutoRTFMRuntimeEnabled())

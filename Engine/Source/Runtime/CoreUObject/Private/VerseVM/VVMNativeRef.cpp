@@ -11,6 +11,7 @@
 #include "VerseVM/Inline/VVMVarInline.h"
 #include "VerseVM/VVMNativeConverter.h"
 #include "VerseVM/VVMVerseEnum.h"
+#include "VerseVM/VVMVerseException.h"
 #include "VerseVM/VVMVerseStruct.h"
 
 namespace Verse
@@ -219,7 +220,11 @@ FOpResult WriteImpl(FAllocationContext Context, BaseType Root, FunctionType F)
 	if constexpr (bTransactional)
 	{
 		AutoRTFM::EContextStatus Status = AutoRTFM::Close(F);
-		V_RUNTIME_ERROR_IF(Status != AutoRTFM::EContextStatus::OnTrack, Context, "Closed write to native field did not yield AutoRTFM::EContextStatus::OnTrack");
+		if (Status != AutoRTFM::EContextStatus::OnTrack)
+		{
+			Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Closed write to native field did not yield AutoRTFM::EContextStatus::OnTrack"));
+			return {FOpResult::Error};
+		}
 	}
 	else
 	{
@@ -257,7 +262,11 @@ FOpResult VNativeRef::Set(FAllocationContext Context, BaseType Base, void* Conta
 		V_DIE_UNLESS(Value.IsCellOfType<VEnumerator>() && EnumProperty->GetUnderlyingProperty()->IsA<FByteProperty>());
 		VEnumerator& Enumerator = Value.StaticCast<VEnumerator>();
 		uint8 NativeValue = static_cast<uint8>(Enumerator.GetIntValue());
-		V_RUNTIME_ERROR_IF(NativeValue != Enumerator.GetIntValue(), Context, "Native enumerators must be integers between 0 and 255");
+		if (NativeValue != Enumerator.GetIntValue())
+		{
+			Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_NativeInternal, FText::FromString("Native enumerators must be integers between 0 and 255"));
+			return {FOpResult::Error};
+		}
 		return WriteImpl<bTransactional>(Context, Base, [EnumProperty, Container, NativeValue] {
 			*EnumProperty->ContainerPtrToValuePtr<uint8>(Container) = NativeValue;
 		});

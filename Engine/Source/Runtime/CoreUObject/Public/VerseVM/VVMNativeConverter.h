@@ -36,6 +36,7 @@
 #include "VerseVM/VVMUnreachable.h"
 #include "VerseVM/VVMValue.h"
 #include "VerseVM/VVMVerseClass.h"
+#include "VerseVM/VVMVerseException.h"
 
 enum class EVerseFalse : uint8;
 enum class EVerseTrue : uint8;
@@ -344,7 +345,11 @@ struct FNativeConverter
 		V_REQUIRE_CONCRETE(Value);
 		V_DIE_UNLESS(Value.IsInt());
 		VInt ValueHelper(Value);
-		V_RUNTIME_ERROR_IF(!ValueHelper.IsInt64(), Context, "Value exceeds the range of a 64 bit integer.");
+		if (!ValueHelper.IsInt64())
+		{
+			Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_GeneratedNativeInternal, FText::FromString("Value exceeds the range of a 64 bit integer."));
+			return {FOpResult::Error};
+		}
 		OutNative.Value = ValueHelper.AsInt64();
 		return {FOpResult::Return};
 	}
@@ -390,7 +395,11 @@ struct FNativeConverter
 		V_DIE_UNLESS(Value.IsEnumerator());
 		int32 IntValue = Value.StaticCast<VEnumerator>().GetIntValue();
 		OutNative.Value = EnumType(IntValue);
-		V_RUNTIME_ERROR_IF(static_cast<int32>(OutNative.Value) != IntValue, Context, "Native enumerators must be integers between 0 and 255");
+		if (static_cast<int32>(OutNative.Value) != IntValue)
+		{
+			Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_GeneratedNativeInternal, FText::FromString("Native enumerators must be integers between 0 and 255"));
+			return {FOpResult::Error};
+		}
 		return {FOpResult::Return};
 	}
 
@@ -449,7 +458,11 @@ struct FNativeConverter
 	{
 		V_REQUIRE_CONCRETE(Value);
 		VClass* Class = Value.DynamicCast<VClass>();
-		V_RUNTIME_ERROR_IF(!Class, Context, "Attempted to assign an incompatible type to a native function parameter or native field.");
+		if (!Class)
+		{
+			Context.RaiseVerseRuntimeError(ERuntimeDiagnostic::ErrRuntime_GeneratedNativeInternal, FText::FromString("Attempted to assign an incompatible type to a native function parameter or native field."));
+			return {FOpResult::Error};
+		}
 		OutNative.Value = Class->GetOrCreateUEType<UClass>(Context);
 		return {FOpResult::Return};
 	}

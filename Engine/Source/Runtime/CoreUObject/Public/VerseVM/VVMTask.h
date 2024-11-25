@@ -87,8 +87,8 @@ struct VTask : VValueObject
 		return Result;
 	}
 
-	COREUOBJECT_API void Resume(FRunningContext Context, VValue ResumeArgument);
-	COREUOBJECT_API void Unwind(FRunningContext Context);
+	COREUOBJECT_API FOpResult::EKind Resume(FRunningContext Context, VValue ResumeArgument);
+	COREUOBJECT_API FOpResult::EKind Unwind(FRunningContext Context);
 
 	bool Active() const { return Phase < EPhase::CancelStarted && !Result; }
 	bool Completed() const { return !!Result; }

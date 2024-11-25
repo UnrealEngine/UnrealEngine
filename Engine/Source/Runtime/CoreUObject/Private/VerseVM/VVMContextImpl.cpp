@@ -420,6 +420,20 @@ void FContextImpl::CancelStop()
 	StateConditionVariable.NotifyAll();
 }
 
+void FContextImpl::RequestRuntimeError()
+{
+	using namespace UE;
+	TUniqueLock Lock(StateMutex);
+	State |= RuntimeErrorRequestedBit;
+}
+
+void FContextImpl::ClearRuntimeErrorRequest()
+{
+	using namespace UE;
+	TUniqueLock Lock(StateMutex);
+	State &= ~RuntimeErrorRequestedBit;
+}
+
 void FContextImpl::PairHandshake(FContextImpl* TargetContext, TFunctionRef<void(FHandshakeContext)> HandshakeAction)
 {
 	using namespace UE;
@@ -794,33 +808,28 @@ void FContextImpl::AttachedSamplingProfiler()
 	});
 }
 
-FNativeContext FContextImpl::MakeNewNativeContext()
+FNativeContext FContextImpl::MakeNewNativeContext(EEnterVMMode Mode)
 {
-	check(!AutoRTFM::IsClosed());
 	extern FOpErr StopInterpreterSentry;
 	FAllocationContext Context(this, EIsInHandshake::No);
 
+	// This FailureContext doesn't care about `IncomingEffectToken` here, since we bail out if we fail.
 	VFailureContext* FailureContext;
 	VTask* Task;
 	if (_NativeContext)
 	{
-		FailureContext = _NativeContext->FailureContext;
 		Task = _NativeContext->Task;
+		FailureContext = Mode == EEnterVMMode::NewTransaction ? &VFailureContext::New(Context, Task, _NativeContext->FailureContext, *VFrame::GlobalEmptyFrame.Get(), VValue(), &StopInterpreterSentry) : _NativeContext->FailureContext;
 	}
 	else
 	{
-		FailureContext = nullptr;
-		// We're at top level - create a new outer task
+		// We're at top level - create a new outer task/failure
 		Task = &VTask::New(Context, &StopInterpreterSentry, VFrame::GlobalEmptyFrame.Get(), /*YieldTask*/ nullptr, /*Parent*/ nullptr);
+		FailureContext = &VFailureContext::New(Context, Task, nullptr, *VFrame::GlobalEmptyFrame.Get(), VValue(), &StopInterpreterSentry);
 	}
+
 	return {
-		.FailureContext = &VFailureContext::New(
-			Context,
-			Task,
-			FailureContext,
-			*VFrame::GlobalEmptyFrame.Get(),
-			VValue(), // IncomingEffectToken doesn't matter here, since we bail out if we fail.
-			&StopInterpreterSentry),
+		.FailureContext = FailureContext,
 		.PC = nullptr,
 		.Frame = nullptr,
 		.Task = Task,
@@ -838,6 +847,11 @@ void FNativeContext::Commit(FRunningContext Context) const
 	{
 		FailureContext->Transaction.Commit(Context);
 	}
+}
+
+bool FNativeContext::HasStarted() const
+{
+	return FailureContext->Transaction.bHasStarted;
 }
 
 void FContextImpl::StartComputationWatchdog()
@@ -865,8 +879,8 @@ void FContextImpl::StartComputationWatchdog()
 
 				if (bVerseIsRunning && VerseHangDetection::IsComputationLimitExceeded(StartTime))
 				{
-					// Turn this into a runtime error (SOL-4563)
-					V_DIE("Current top-level transaction has exceeded its maximum running time. Possible infinite loop or excessive computation.");
+					RequestRuntimeError();
+					UE_LOG(LogVerseVM, Log, TEXT("Current top-level transaction has exceeded its maximum running time. Possible infinite loop or excessive computation."));
 				}
 			}
 		});

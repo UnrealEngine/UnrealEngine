@@ -75,6 +75,12 @@ enum class EContextLifecycleState
 	LiveAndInUse
 };
 
+enum class EEnterVMMode
+{
+	Auto,
+	NewTransaction // ensures a new transaction is made
+};
+
 // Context variables stashed in the context during native C++ code invocation from the VM
 struct FNativeContext
 {
@@ -88,6 +94,8 @@ struct FNativeContext
 
 	COREUOBJECT_API void Start(FRunningContext Context) const;
 	COREUOBJECT_API void Commit(FRunningContext Context) const;
+
+	COREUOBJECT_API bool HasStarted() const;
 };
 
 // One must have a FContext to talk to Verse VM objects on some thread. Each thread should only have one
@@ -150,12 +158,12 @@ struct FContextImpl
 		uint8 CurrentState = State.load(std::memory_order_relaxed);
 		if (CurrentState != HasAccessBit)
 		{
-			static constexpr TState DebuggerOrProfilerBits = HasDebuggerBit | HasSamplingProfilerBit;
-			if ((CurrentState & ~DebuggerOrProfilerBits) != HasAccessBit)
+			static constexpr TState Bits = RuntimeErrorRequestedBit | HasDebuggerBit | HasSamplingProfilerBit;
+			if ((CurrentState & ~Bits) != HasAccessBit)
 			{
 				CheckForHandshakeSlow();
 			}
-			if (!!(CurrentState & DebuggerOrProfilerBits))
+			if (!!(CurrentState & Bits))
 			{
 				Callback();
 			}
@@ -165,6 +173,9 @@ struct FContextImpl
 	COREUOBJECT_API void RequestStop();
 	COREUOBJECT_API void WaitForStop();
 	COREUOBJECT_API void CancelStop();
+
+	COREUOBJECT_API void RequestRuntimeError();
+	COREUOBJECT_API void ClearRuntimeErrorRequest();
 
 	COREUOBJECT_API void PairHandshake(FContextImpl* TargetContext, TFunctionRef<void(FHandshakeContext)> HandshakeAction);
 	COREUOBJECT_API void SoftHandshake(TFunctionRef<void(FHandshakeContext)> HandshakeAction);
@@ -188,6 +199,10 @@ struct FContextImpl
 	bool IsStopRequested() const
 	{
 		return State.load(std::memory_order_relaxed) & StopRequestedBit;
+	}
+	bool IsRuntimeErrorRequested()
+	{
+		return State.load(std::memory_order_relaxed) & RuntimeErrorRequestedBit;
 	}
 
 	void RunWriteBarrierNonNull(const VCell* Cell)
@@ -504,10 +519,7 @@ private:
 
 	COREUOBJECT_API void ClearManualStackScanRequestWhileHoldingLock();
 
-	COREUOBJECT_API FNativeContext MakeNewNativeContext();
-
-	template <typename TFunctor>
-	void EnterVM(const TFunctor& F);
+	COREUOBJECT_API FNativeContext MakeNewNativeContext(EEnterVMMode Mode);
 
 	template <typename Function>
 	static void AttachedOrDetachedDebuggerOrProfilerImpl(Function F);
@@ -519,6 +531,7 @@ private:
 	static constexpr TState StopRequestedBit = 4;
 	static constexpr TState HasDebuggerBit = 8;
 	static constexpr TState HasSamplingProfilerBit = 16;
+	static constexpr TState RuntimeErrorRequestedBit = 32;
 
 	// This variable has a very particular synchronization story:
 	// - The thread that this context belongs to may CAS this without holding the StateMutex.

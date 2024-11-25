@@ -35,6 +35,8 @@ struct FStopRequest;
 struct FHardHandshakeContext;
 struct VValue;
 
+enum class ERuntimeDiagnostic : uint16_t;
+
 template <typename T>
 struct TWriteBarrier;
 
@@ -130,6 +132,8 @@ struct FContext
 	{
 		FContextImpl::AttachedSamplingProfiler();
 	}
+
+	COREUOBJECT_API void RaiseVerseRuntimeError(const Verse::ERuntimeDiagnostic Diagnostic, const FText& ErrorMsg);
 
 protected:
 	friend class FHeap; // FHeap should try to use FContext API whenever possible, but sometimes it isn't practical.
@@ -544,35 +548,78 @@ struct FRunningContext : FAccessContext
 		CheckForHandshake([] {});
 	}
 
-	// The entry point that all `C++` calls into Verse should go through
+	// API for non-mutator threads to request runtime errors
+	void RequestRuntimeError() { GetImpl()->RequestRuntimeError(); }
+	void ClearRuntimeErrorRequest() { GetImpl()->ClearRuntimeErrorRequest(); }
+	bool IsRuntimeErrorRequested() { return GetImpl()->IsRuntimeErrorRequested(); }
+
 	template <typename TFunctor>
-	void EnterVM(TFunctor F)
+	bool EnterVM(TFunctor F) { return EnterVM_Internal(F, EEnterVMMode::Auto); }
+
+	// Creates a new transaction and ensure a new matching failure context is created to match
+	template <typename TFunctor>
+	bool TransactThenEnterVM(TFunctor F)
 	{
-		const bool bTopLevel = GetImpl()->_NativeContext == nullptr;
-		if (bTopLevel)
-		{
-			GetImpl()->StartComputationWatchdog();
-		}
-
-		if (AutoRTFM::IsTransactional())
-		{
-			GetImpl()->EnterVM(F);
-		}
-		else
-		{
-			AutoRTFM::TransactThenOpen([&] {
-				GetImpl()->EnterVM(F);
-			});
-		}
-
-		if (bTopLevel)
-		{
-			GetImpl()->PauseComputationWatchdog();
-		}
+		bool bResult = false;
+		AutoRTFM::TransactThenOpen([&] {
+			bResult = EnterVM_Internal(F, EEnterVMMode::NewTransaction);
+		});
+		return bResult;
 	}
 
 private:
 	friend struct FIOContext;
+
+	// The entry point that all `C++` calls into Verse should go through
+	// Returns false if a runtime error occured
+	//
+	// Style note: Try not to split this function out into other calls too much...
+	// we want anyone who reads this to easily be able to grasp the logic-flow.
+	template <typename TFunctor>
+	bool EnterVM_Internal(TFunctor F, EEnterVMMode Mode)
+	{
+		V_DIE_UNLESS(!AutoRTFM::IsClosed());
+		FContextImpl* Impl = GetImpl();
+		const bool bTopLevel = Impl->_NativeContext == nullptr;
+
+		if (bTopLevel)
+		{
+			Impl->StartComputationWatchdog();
+		}
+
+		auto RunInNewNativeContext = [&]() {
+			FNativeContext NativeContext = Impl->MakeNewNativeContext(Mode);
+			TGuardValue<FNativeContext*> NativeContextGuard(Impl->_NativeContext, &NativeContext);
+			const bool bStart = !NativeContext.HasStarted();
+			if (bStart)
+			{
+				NativeContext.Start(*this);
+			}
+			F();
+			if (bStart)
+			{
+				NativeContext.Commit(*this);
+			}
+		};
+
+		if (AutoRTFM::IsTransactional())
+		{
+			RunInNewNativeContext();
+		}
+		else
+		{
+			// `NativeContext.Start` calls `AutoRTFM::ForTheRuntime::StartTransaction()`
+			// which can't start a new transaction stack, so we need to make one first.
+			AutoRTFM::TransactThenOpen([&] { RunInNewNativeContext(); });
+		}
+
+		if (bTopLevel)
+		{
+			Impl->PauseComputationWatchdog();
+		}
+
+		return AutoRTFM::ForTheRuntime::GetContextStatus() != AutoRTFM::EContextStatus::AbortedByCascade;
+	}
 
 	FRunningContext(const FIOContext& Other)
 		: FAccessContext(Other.GetImpl(), EIsInHandshake::No)
@@ -784,17 +831,6 @@ void FContextImpl::RunInNativeContext(VFailureContext* FailureContext, const FOp
 		.Tail = _NativeContext};
 	TGuardValue<FNativeContext*> NativeContextGuard(_NativeContext, &NativeContext);
 	F();
-}
-
-template <typename TFunctor>
-void FContextImpl::EnterVM(const TFunctor& F)
-{
-	FNativeContext NativeContext = MakeNewNativeContext();
-	TGuardValue<FNativeContext*> NativeContextGuard(_NativeContext, &NativeContext);
-	FRunningContext Context(this, EIsInHandshake::No);
-	_NativeContext->Start(Context);
-	F();
-	_NativeContext->Commit(Context);
 }
 
 } // namespace Verse
