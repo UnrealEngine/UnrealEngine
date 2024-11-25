@@ -80,6 +80,7 @@
 #include "RectLightSceneProxy.h"
 #include "RectLightTextureManager.h"
 #include "RenderCore.h"
+#include "SceneRenderBuilder.h"
 #include "IESTextureManager.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
@@ -7265,6 +7266,15 @@ FSceneViewStateInterface* FRendererModule::AllocateViewState(ERHIFeatureLevel::T
 FSceneViewStateInterface* FRendererModule::AllocateViewState(ERHIFeatureLevel::Type FeatureLevel, FSceneViewStateInterface* ShareOriginTarget)
 {
 	return new FSceneViewState(FeatureLevel, (FSceneViewState*)ShareOriginTarget);
+}
+
+TUniquePtr<ISceneRenderBuilder> FRendererModule::CreateSceneRenderBuilder(FSceneInterface* SceneInterface)
+{
+	check(SceneInterface);
+	FScene* Scene = SceneInterface->GetRenderScene();
+	check(Scene);
+
+	return MakeUnique<FSceneRenderBuilder>(Scene);
 }
 
 void FRendererModule::InvalidatePathTracedOutput()

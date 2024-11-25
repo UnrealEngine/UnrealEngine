@@ -158,6 +158,8 @@ public:
 	virtual void FreeStateStream(IStateStreamManager* Manager) override;
 #endif
 
+	virtual TUniquePtr<ISceneRenderBuilder> CreateSceneRenderBuilder(FSceneInterface* Scene) override;
+
 private:
 	TSet<FSceneInterface*> AllocatedScenes;
 	FOnPostOpaqueRender PostOpaqueRenderDelegate;

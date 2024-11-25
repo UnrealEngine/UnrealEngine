@@ -42,6 +42,7 @@ class FSceneUniformBuffer;
 class FBatchedPrimitiveParameters;
 class ISceneRenderer;
 class IStateStreamManager;
+class ISceneRenderBuilder;
 
 namespace Nanite
 {
@@ -880,5 +881,7 @@ public:
 	virtual const FGlobalDistanceFieldParameterData* GetGlobalDistanceFieldParameterData(const FSceneView& View) = 0;
 	virtual void RequestStaticMeshUpdate(FPrimitiveSceneInfo* Info) = 0;
 	virtual void AddMeshBatchToGPUScene(FGPUScenePrimitiveCollector* Collector, FMeshBatch& MeshBatch) = 0;
+
+	virtual TUniquePtr<ISceneRenderBuilder> CreateSceneRenderBuilder(FSceneInterface* Scene) = 0;
 };
 
