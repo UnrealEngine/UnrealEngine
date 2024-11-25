@@ -48,7 +48,11 @@ protected:
 	FNetBitStreamReader Reader;
 };
 
-class FNetBitStreamSubstreamTest : public FNetBitStreamWriterTest
+class FNetBitStreamWriterSubstreamTest : public FNetBitStreamWriterTest
+{
+};
+
+class FNetBitStreamReaderSubstreamTest : public FNetBitStreamReaderTest
 {
 };
 
@@ -340,7 +344,8 @@ UE_NET_TEST_FIXTURE(FNetBitStreamReaderWriterTest, ReadStreamWithBitsWrittenAtAr
 	}
 }
 
-UE_NET_TEST_FIXTURE(FNetBitStreamSubstreamTest, CanCreateSubstream)
+// Writer substream tests
+UE_NET_TEST_FIXTURE(FNetBitStreamWriterSubstreamTest, CanCreateSubstream)
 {
 	Writer.InitBytes(Buffer.GetBuffer(), Buffer.GetBufferCapacity());
 	Writer.Seek(1U);
@@ -354,7 +359,7 @@ UE_NET_TEST_FIXTURE(FNetBitStreamSubstreamTest, CanCreateSubstream)
 	Writer.DiscardSubstream(Substream);
 }
 
-UE_NET_TEST_FIXTURE(FNetBitStreamSubstreamTest, CanCreateSmallSubstream)
+UE_NET_TEST_FIXTURE(FNetBitStreamWriterSubstreamTest, CanCreateSmallSubstream)
 {
 	Writer.InitBytes(Buffer.GetBuffer(), Buffer.GetBufferCapacity());
 	Writer.Seek(1U);
@@ -368,7 +373,21 @@ UE_NET_TEST_FIXTURE(FNetBitStreamSubstreamTest, CanCreateSmallSubstream)
 	Writer.DiscardSubstream(Substream);
 }
 
-UE_NET_TEST_FIXTURE(FNetBitStreamSubstreamTest, CanDiscardSubstream)
+UE_NET_TEST_FIXTURE(FNetBitStreamWriterSubstreamTest, CanCreateEmptySubstream)
+{
+	Writer.InitBytes(Buffer.GetBuffer(), Buffer.GetBufferCapacity());
+	Writer.Seek(1U);
+
+	FNetBitStreamWriter Substream = Writer.CreateSubstream(0U);
+
+	UE_NET_ASSERT_FALSE(Substream.IsOverflown());
+	UE_NET_ASSERT_EQ(Substream.GetPosBits(), 0U);
+	UE_NET_ASSERT_EQ(Substream.GetBitsLeft(), 0U);
+
+	Writer.DiscardSubstream(Substream);
+}
+
+UE_NET_TEST_FIXTURE(FNetBitStreamWriterSubstreamTest, CanDiscardSubstream)
 {
 	Writer.InitBytes(Buffer.GetBuffer(), Buffer.GetBufferCapacity());
 
@@ -384,7 +403,7 @@ UE_NET_TEST_FIXTURE(FNetBitStreamSubstreamTest, CanDiscardSubstream)
 	UE_NET_ASSERT_EQ(Writer.GetPosBits(), 0U);
 }
 
-UE_NET_TEST_FIXTURE(FNetBitStreamSubstreamTest, CanCommitSubstream)
+UE_NET_TEST_FIXTURE(FNetBitStreamWriterSubstreamTest, CanCommitSubstream)
 {
 	Writer.InitBytes(Buffer.GetBuffer(), Buffer.GetBufferCapacity());
 	constexpr uint32 SeekPos = 33;
@@ -404,7 +423,7 @@ UE_NET_TEST_FIXTURE(FNetBitStreamSubstreamTest, CanCommitSubstream)
 	UE_NET_ASSERT_EQ(Writer.GetPosBits(), SeekPos + WriteBitCount);
 }
 
-UE_NET_TEST_FIXTURE(FNetBitStreamSubstreamTest, CanCreateSubstreamFromOverflowedStream)
+UE_NET_TEST_FIXTURE(FNetBitStreamWriterSubstreamTest, CanCreateSubstreamFromOverflowedStream)
 {
 	Writer.InitBytes(Buffer.GetBuffer(), Buffer.GetBufferCapacity());
 	Writer.Seek(Buffer.GetBufferCapacity()*8 + 1);
@@ -430,7 +449,7 @@ UE_NET_TEST_FIXTURE(FNetBitStreamSubstreamTest, CanCreateSubstreamFromOverflowed
 	UE_NET_ASSERT_EQ(CurrentBitPos, PreviousBitPos);
 }
 
-UE_NET_TEST_FIXTURE(FNetBitStreamSubstreamTest, CanCreateSubSubstream)
+UE_NET_TEST_FIXTURE(FNetBitStreamWriterSubstreamTest, CanCreateSubSubstream)
 {
 	Writer.InitBytes(Buffer.GetBuffer(), Buffer.GetBufferCapacity());
 
@@ -452,7 +471,7 @@ UE_NET_TEST_FIXTURE(FNetBitStreamSubstreamTest, CanCreateSubSubstream)
 	UE_NET_ASSERT_EQ(CurrentBitPos, SeekCount1 + WriteCount2);
 }
 
-UE_NET_TEST_FIXTURE(FNetBitStreamSubstreamTest, CanWriteToSubSubstream)
+UE_NET_TEST_FIXTURE(FNetBitStreamWriterSubstreamTest, CanWriteToSubSubstream)
 {
 	uint32 Word = 0;
 	Writer.InitBytes(&Word, sizeof(Word));
@@ -474,7 +493,7 @@ UE_NET_TEST_FIXTURE(FNetBitStreamSubstreamTest, CanWriteToSubSubstream)
 	UE_NET_ASSERT_EQ(Word, 0xFFFF0000U);
 }
 
-UE_NET_TEST_FIXTURE(FNetBitStreamSubstreamTest, CanReadDataCommittedFromSubstream)
+UE_NET_TEST_FIXTURE(FNetBitStreamWriterSubstreamTest, CanReadDataCommittedFromSubstream)
 {
 	Writer.InitBytes(Buffer.GetBuffer(), Buffer.GetBufferCapacity());
 
@@ -506,7 +525,7 @@ UE_NET_TEST_FIXTURE(FNetBitStreamSubstreamTest, CanReadDataCommittedFromSubstrea
 	}
 }
 
-UE_NET_TEST_FIXTURE(FNetBitStreamWriterTest, CanWriteToEndOfSubStreamTest1)
+UE_NET_TEST_FIXTURE(FNetBitStreamWriterSubstreamTest, CanWriteToEndOfSubStreamTest1)
 {
 	constexpr uint32 Sentinel = 0xBAAAAAADU;
 
@@ -521,6 +540,7 @@ UE_NET_TEST_FIXTURE(FNetBitStreamWriterTest, CanWriteToEndOfSubStreamTest1)
 		Writer.CommitWrites();
 	}
 
+	// Test normal reading
 	{
 		FNetBitStreamReader Reader;
 		Reader.InitBits(Buffer.GetBuffer(), Writer.GetPosBits());
@@ -529,9 +549,22 @@ UE_NET_TEST_FIXTURE(FNetBitStreamWriterTest, CanWriteToEndOfSubStreamTest1)
 		const uint32 ReadSentinel = Reader.ReadBits(32);
 		UE_NET_ASSERT_EQ(ReadSentinel, Sentinel);
 	}
+
+	// Test reading via substream
+	{
+		FNetBitStreamReader Reader;
+		Reader.InitBits(Buffer.GetBuffer(), Buffer.GetBufferCapacity()*8U);
+
+		FNetBitStreamReader Substream = Reader.CreateSubstream(Writer.GetPosBits());
+		Substream.Seek(Substream.GetBitsLeft() - 32U);
+
+		const uint32 ReadSentinel = Substream.ReadBits(32U);
+		UE_NET_ASSERT_EQ(ReadSentinel, Sentinel);
+		Reader.CommitSubstream(Substream);
+	}
 }
 
-UE_NET_TEST_FIXTURE(FNetBitStreamWriterTest, CanWriteToEndOfSubStreamTest2)
+UE_NET_TEST_FIXTURE(FNetBitStreamWriterSubstreamTest, CanWriteToEndOfSubStreamTest2)
 {
 	constexpr uint32 Sentinel1 = 0xBAAAAAADU;
 	constexpr uint32 Sentinel2 = 0xBAADF00DU;
@@ -552,19 +585,233 @@ UE_NET_TEST_FIXTURE(FNetBitStreamWriterTest, CanWriteToEndOfSubStreamTest2)
 		Writer.CommitWrites();
 	}
 
+	// Test normal reading
 	{
 		FNetBitStreamReader Reader;
 		Reader.InitBits(Buffer.GetBuffer(), Writer.GetPosBits());
 		Reader.Seek(Reader.GetBitsLeft() - 64U);
 
-		const uint32 ReadSentinel1 = Reader.ReadBits(32);
+		const uint32 ReadSentinel1 = Reader.ReadBits(32U);
 		UE_NET_ASSERT_EQ(ReadSentinel1, Sentinel1);
 
-		const uint32 ReadSentinel2 = Reader.ReadBits(32);
+		const uint32 ReadSentinel2 = Reader.ReadBits(32U);
 		UE_NET_ASSERT_EQ(ReadSentinel2, Sentinel2);
+	}
+
+	// Test reading via substream
+	{
+		FNetBitStreamReader Reader;
+		Reader.InitBits(Buffer.GetBuffer(), Writer.GetPosBits());
+		Reader.Seek(Reader.GetBitsLeft() - 64U);
+
+		FNetBitStreamReader Substream1 = Reader.CreateSubstream(32U);
+		const uint32 ReadSentinel1 = Substream1.ReadBits(32U);
+		UE_NET_ASSERT_EQ(ReadSentinel1, Sentinel1);
+		Reader.CommitSubstream(Substream1);
+
+		FNetBitStreamReader Substream2 = Reader.CreateSubstream();
+		const uint32 ReadSentinel2 = Substream2.ReadBits(32U);
+		UE_NET_ASSERT_EQ(ReadSentinel2, Sentinel2);
+		Reader.CommitSubstream(Substream2);
 	}
 }
 
+UE_NET_TEST_FIXTURE(FNetBitStreamWriterSubstreamTest, SubStreamSeek)
+{
+	Writer.InitBytes(Buffer.GetBuffer(), Buffer.GetBufferCapacity());
+	Writer.WriteBits(0x12345678,32);
+
+	FNetBitStreamWriter SubStream = Writer.CreateSubstream();
+	const uint32 SubStreamStartPos = SubStream.GetPosBits();
+	SubStream.Seek(0);
+	UE_NET_ASSERT_EQ(SubStreamStartPos, SubStream.GetPosBits());
+
+	Writer.CommitSubstream(SubStream);
+}
+
+// Reader substream tests
+UE_NET_TEST_FIXTURE(FNetBitStreamReaderSubstreamTest, CanCreateSubstream)
+{
+	Reader.InitBits(Buffer.GetBuffer(), Buffer.GetBufferCapacity()*8);
+	Reader.Seek(1U);
+
+	FNetBitStreamReader Substream = Reader.CreateSubstream(~0U);
+
+	UE_NET_ASSERT_FALSE(Substream.IsOverflown());
+	UE_NET_ASSERT_EQ(Substream.GetPosBits(), 0U);
+	UE_NET_ASSERT_EQ(Substream.GetBitsLeft(), Reader.GetBitsLeft());
+
+	Reader.DiscardSubstream(Substream);
+}
+
+UE_NET_TEST_FIXTURE(FNetBitStreamReaderSubstreamTest, CanCreateSmallSubstream)
+{
+	Reader.InitBits(Buffer.GetBuffer(), Buffer.GetBufferCapacity()*8);
+	Reader.Seek(1U);
+
+	FNetBitStreamReader Substream = Reader.CreateSubstream(3U);
+
+	UE_NET_ASSERT_FALSE(Substream.IsOverflown());
+	UE_NET_ASSERT_EQ(Substream.GetPosBits(), 0U);
+	UE_NET_ASSERT_EQ(Substream.GetBitsLeft(), 3U);
+
+	Reader.DiscardSubstream(Substream);
+}
+
+UE_NET_TEST_FIXTURE(FNetBitStreamReaderSubstreamTest, CanCreateEmptySubstream)
+{
+	Reader.InitBits(Buffer.GetBuffer(), Buffer.GetBufferCapacity()*8);
+	Reader.Seek(1U);
+
+	FNetBitStreamReader Substream = Reader.CreateSubstream(0U);
+
+	UE_NET_ASSERT_FALSE(Substream.IsOverflown());
+	UE_NET_ASSERT_EQ(Substream.GetPosBits(), 0U);
+	UE_NET_ASSERT_EQ(Substream.GetBitsLeft(), 0U);
+
+	Reader.DiscardSubstream(Substream);
+}
+
+UE_NET_TEST_FIXTURE(FNetBitStreamReaderSubstreamTest, CanDiscardSubstream)
+{
+	Reader.InitBits(Buffer.GetBuffer(), Buffer.GetBufferCapacity()*8);
+	Reader.Seek(1U);
+
+	const uint32 PreviousBitPos = Reader.GetPosBits();
+
+	{
+		FNetBitStreamReader Substream = Reader.CreateSubstream();
+		Substream.ReadBits(32U);
+
+		UE_NET_ASSERT_FALSE(Substream.IsOverflown());
+
+		Reader.DiscardSubstream(Substream);
+	}
+
+	// A discarded substream should not affect its parent's position.
+	UE_NET_ASSERT_EQ(Reader.GetPosBits(), PreviousBitPos);
+}
+
+UE_NET_TEST_FIXTURE(FNetBitStreamReaderSubstreamTest, CanCommitSubstream)
+{
+	Reader.InitBits(Buffer.GetBuffer(), Buffer.GetBufferCapacity()*8);
+
+	constexpr uint32 SeekPos = 33;
+	constexpr uint32 ReadBitCount = 32;
+
+	Reader.Seek(SeekPos);
+
+	{
+		FNetBitStreamReader Substream = Reader.CreateSubstream();
+		Substream.ReadBits(ReadBitCount);
+
+		UE_NET_ASSERT_FALSE(Substream.IsOverflown());
+
+		Reader.CommitSubstream(Substream);
+	}
+
+	UE_NET_ASSERT_EQ(Reader.GetPosBits(), SeekPos + ReadBitCount);
+}
+
+UE_NET_TEST_FIXTURE(FNetBitStreamReaderSubstreamTest, CanCreateSubstreamFromOverflowedStream)
+{
+	Reader.InitBits(Buffer.GetBuffer(), Buffer.GetBufferCapacity()*8);
+	Reader.Seek(Reader.GetBitsLeft() + 1);
+
+	UE_NET_ASSERT_TRUE(Reader.IsOverflown());
+
+	const uint32 PreviousBitPos = Reader.GetPosBits();
+	{
+		FNetBitStreamReader Substream = Reader.CreateSubstream();
+		UE_NET_ASSERT_TRUE(Substream.IsOverflown());
+
+		Substream.Seek(0U);
+		UE_NET_ASSERT_EQ(Substream.GetBitsLeft(), 0U);
+		
+		Substream.ReadBits(1U);
+		UE_NET_ASSERT_TRUE(Substream.IsOverflown());
+
+		// Commit overflown substream. Because of the overflow this should not affects its parent's position.
+		Reader.CommitSubstream(Substream);
+	}
+	const uint32 CurrentBitPos = Reader.GetPosBits();
+
+	UE_NET_ASSERT_EQ(CurrentBitPos, PreviousBitPos);
+}
+
+UE_NET_TEST_FIXTURE(FNetBitStreamReaderSubstreamTest, CanCreateSubSubstream)
+{
+	Reader.InitBits(Buffer.GetBuffer(), Buffer.GetBufferCapacity()*8);
+
+	constexpr uint32 SeekPosSubstream1 = 33;
+	constexpr uint32 ReadCountSubstream2 = 32;
+
+	{
+		FNetBitStreamReader Substream1 = Reader.CreateSubstream();
+		Substream1.Seek(SeekPosSubstream1);
+
+		FNetBitStreamReader Substream2 = Substream1.CreateSubstream();
+		Substream2.ReadBits(ReadCountSubstream2);
+
+		Substream1.CommitSubstream(Substream2);
+		Reader.CommitSubstream(Substream1);
+	}
+	const uint32 CurrentBitPos = Reader.GetPosBits();
+
+	UE_NET_ASSERT_EQ(CurrentBitPos, SeekPosSubstream1 + ReadCountSubstream2);
+}
+
+UE_NET_TEST_FIXTURE(FNetBitStreamReaderSubstreamTest, CanReadFromSubstream)
+{
+	const uint32 Word = 0xFFFF0000U;
+	Reader.InitBits(&Word, sizeof(Word)*8);
+	Reader.Seek(16);
+
+	constexpr uint32 SubstreamBitCount = 15U;
+	FNetBitStreamReader Substream = Reader.CreateSubstream(SubstreamBitCount);
+	const uint32 SubStreamReadValue = Substream.ReadBits(SubstreamBitCount);
+	UE_NET_ASSERT_EQ(SubStreamReadValue, 0b111111111111111U);
+
+	Reader.CommitSubstream(Substream);
+	const uint32 StreamReadValue = Reader.ReadBits(1U);
+	UE_NET_ASSERT_EQ(StreamReadValue, 0b1U);
+}
+
+UE_NET_TEST_FIXTURE(FNetBitStreamReaderSubstreamTest, CanReadFromSubSubstream)
+{
+	const uint32 Word = 0xFFFF0000U;
+	Reader.InitBits(&Word, sizeof(Word)*8);
+
+	const uint32 FirstStreamReadValue = Reader.ReadBits(16U);
+	UE_NET_ASSERT_EQ(FirstStreamReadValue, 0U);
+	{
+		constexpr uint32 SubstreamBitCount = 15U;
+		FNetBitStreamReader Substream1 = Reader.CreateSubstream(SubstreamBitCount);
+		FNetBitStreamReader Substream2 = Substream1.CreateSubstream();
+		const uint32 SubSubStreamReadValue = Substream2.ReadBits(SubstreamBitCount);
+		UE_NET_ASSERT_EQ(SubSubStreamReadValue, 0b111111111111111U);
+
+		Substream1.CommitSubstream(Substream2);
+		Reader.CommitSubstream(Substream1);
+	}
+	const uint32 SecondStreamReadValue = Reader.ReadBits(1U);
+	UE_NET_ASSERT_EQ(SecondStreamReadValue, 0b1U);
+}
+
+UE_NET_TEST_FIXTURE(FNetBitStreamReaderSubstreamTest, SubStreamSeek)
+{
+	Reader.InitBits(Buffer.GetBuffer(), Buffer.GetBufferCapacity()*8U);
+	Reader.ReadBits(32);
+
+	FNetBitStreamReader SubStream = Reader.CreateSubstream();
+	const uint32 SubStreamStartPos = SubStream.GetPosBits();
+	SubStream.Seek(0);
+	UE_NET_ASSERT_EQ(SubStreamStartPos, SubStream.GetPosBits());
+
+	Reader.CommitSubstream(SubStream);
+}
+
+// Misc tests
 UE_NET_TEST_FIXTURE(FNetBitStreamWriterTest, RollbackToValidPositionAfterOverflow)
 {
 	Writer.InitBytes(Buffer.GetBuffer(), Buffer.GetBufferCapacity());
@@ -623,19 +870,6 @@ UE_NET_TEST_FIXTURE(FNetBitStreamWriterTest, WriteScopeCanRewriteBits)
 		UE_NET_ASSERT_EQ(0U, Reader.ReadBits(32));
 		UE_NET_ASSERT_EQ(0xFFFFFFFF, Reader.ReadBits(32));
 	}
-}
-
-UE_NET_TEST_FIXTURE(FNetBitStreamWriterTest, SubStreamSeek)
-{
-	Writer.InitBytes(Buffer.GetBuffer(), Buffer.GetBufferCapacity());
-	Writer.WriteBits(0x12345678,32);
-
-	FNetBitStreamWriter SubStream = Writer.CreateSubstream();
-	const uint32 SubStreamStartPos = SubStream.GetPosBits();
-	SubStream.Seek(0);
-	UE_NET_ASSERT_EQ(SubStreamStartPos, SubStream.GetPosBits());
-
-	Writer.CommitSubstream(SubStream);
 }
 
 UE_NET_TEST_FIXTURE(FNetBitStreamWriterTest, WriteScopeOverflow)
