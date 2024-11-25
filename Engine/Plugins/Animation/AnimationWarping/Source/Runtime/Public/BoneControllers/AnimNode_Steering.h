@@ -23,6 +23,10 @@ struct ANIMATIONWARPINGRUNTIME_API FAnimNode_Steering : public FAnimNode_Skeleta
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Filtering)
 	bool bEnableTargetSmoothing = false;
+
+	// True if input animation is mirrored
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Filtering, meta = (PinShownByDefault))
+	bool bMirrored = false;
 	
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Filtering)
 	float SmoothTargetStiffness = 300;
@@ -50,6 +54,10 @@ struct ANIMATIONWARPINGRUNTIME_API FAnimNode_Steering : public FAnimNode_Skeleta
 	// below this movement speed (based on the root motion in the animation) disable steering
 	UPROPERTY(EditAnywhere, Category=Evaluation)
 	float DisableSteeringBelowSpeed = 1.0f;
+
+	// If bMirrored is set, MirrorDataTable will be used for mirroring the CurrentAnimAsset during prediction
+	UPROPERTY(EditAnywhere, Transient, BlueprintReadWrite, Category = Evaluation, meta = (PinShownByDefault))
+	TObjectPtr<UMirrorDataTable> MirrorDataTable;
 	
 	// Animation Asset for incorporating root motion data. If CurrentAnimAsset is set, and the animation has root motion rotation within the TargetTime, then those rotations will be scaled to reach the TargetOrientation
 	UPROPERTY(EditAnywhere, Transient, BlueprintReadWrite, Category=Evaluation, meta=(PinShownByDefault))

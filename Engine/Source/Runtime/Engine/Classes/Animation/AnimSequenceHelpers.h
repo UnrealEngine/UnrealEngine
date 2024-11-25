@@ -195,6 +195,18 @@ namespace Anim {
 	ENGINE_API FTransform MirrorTransform(const FTransform& Transform, const UMirrorDataTable& MirrorDataTable);
 
 	/**
+	 * Extract relative root motion between start and end position of the animation asset. With optional looping if applicable.
+	 * NOTE WELL: Our second time param is a delta time, not an end like like other variations of this API.
+	 *
+	 * @param	Animation		Animation asset to extract the root motion from.
+	 * @param	MirrorDataTable	[optional] Animation data mirroring data table.
+	 * @param	StartTime		Start Position of the animation.
+	 * @param	DeltaTime		Delta time to Advance, can be negative.
+	 * @param	bAllowLooping	True if we should accumulate and loop.
+	 */
+	ENGINE_API FTransform ExtractRootMotionFromAnimationAsset(const UAnimationAsset* Animation, const UMirrorDataTable* MirrorDataTable, float StartTime, float DeltaTime, bool bAllowLooping);
+
+	/**
 	 * Extract relative root motion between start and end position of the animation asset.
 	 *
 	 * @param	Animation		Animation asset to extract the root motion from.
