@@ -81,8 +81,11 @@ UObject* FLevelSequenceEditorSpawnRegister::SpawnObject(const FGuid& BindingId, 
 		// Mark as replay rewindable so it persists while a replay is going on in PIE.
 		NewActor->bReplayRewindable = true;
 
-		// Add an entry to the tracked objects map to keep track of this object (so that it can be saved when modified)
-		TrackedObjects.Add(NewActor, FTrackedObjectState(Template, BindingId, BindingIndex));
+		if (!TrackedObjects.Find(NewActor))
+		{ 
+			// Add an entry to the tracked objects map to keep track of this object (so that it can be saved when modified)
+			TrackedObjects.Add(NewActor, FTrackedObjectState(Template, BindingId, BindingIndex));
+		}
 
 		if (ULayersSubsystem* Layers = GEditor->GetEditorSubsystem<ULayersSubsystem>())
 		{
