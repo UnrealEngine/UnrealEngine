@@ -112,6 +112,8 @@ public:
 	virtual void BeginPlay() override;
 	// End UActorComponent interface
 
+	FTickFunction* FindTickFunction(EMoverTickPhase MoverTickPhase);
+
 protected:
 	void TickInputProduction(float DeltaSeconds);
 	void TickMovementSimulation(float DeltaSeconds);

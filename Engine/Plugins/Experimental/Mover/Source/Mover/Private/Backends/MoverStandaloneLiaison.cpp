@@ -94,6 +94,31 @@ void UMoverStandaloneLiaisonComponent::BeginPlay()
 	}
 }
 
+FTickFunction* UMoverStandaloneLiaisonComponent::FindTickFunction(EMoverTickPhase MoverTickPhase)
+{
+	FTickFunction* FoundFunction = nullptr;
+
+	switch (MoverTickPhase)
+	{
+		case EMoverTickPhase::ProduceInput:
+			FoundFunction = &ProduceInputTickFunction;
+			break;
+
+		case EMoverTickPhase::SimulateMovement:
+			FoundFunction = &SimulateMovementTickFunction;
+			break;
+
+		case EMoverTickPhase::ApplyState:
+			FoundFunction = &ApplyStateTickFunction;
+			break;
+			
+		default:
+			break;
+	}
+
+	return FoundFunction;
+}
+
 void UMoverStandaloneLiaisonComponent::RegisterComponentTickFunctions(bool bRegister)
 {
 	Super::RegisterComponentTickFunctions(bRegister);
@@ -109,7 +134,7 @@ void UMoverStandaloneLiaisonComponent::RegisterComponentTickFunctions(bool bRegi
 			//   4) Apply new state to actor/components
 
 			ProduceInputTickFunction.Target = this;
-			
+
 			// Input production should always wait for the controller update, and we will watch for controller changes
 			if (APawn* OwnerPawn = Cast<APawn>(GetOwner()))
 			{
@@ -174,7 +199,7 @@ void UMoverStandaloneLiaisonComponent::TickInputProduction(float DeltaSeconds)
 	FMoverInputCmdContext InputCmd;
 	{
 		SCOPED_NAMED_EVENT(StandaloneMoverBackendLiaison_Tick_ProduceInput, FColor::Yellow);
-		MoverComp->ProduceInput(DeltaTimeMs, OUT &LastProducedInputCmd);
+		MoverComp->ProduceInput(DeltaTimeMs, OUT & LastProducedInputCmd);
 	}
 }
 
