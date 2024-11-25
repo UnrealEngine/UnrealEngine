@@ -370,9 +370,6 @@ void UMovieGraphRenderPropertyModifier::SetActorAndComponentState(const TArray<F
 			if (bOverride_bIsHidden)
 			{
 				AsPrimitiveComponent->SetHiddenInGame(InNewComponentState.bIsHidden);
-#if WITH_EDITOR
-				AsPrimitiveComponent->SetIsTemporarilyHiddenInEditor(InNewComponentState.bIsHidden);
-#endif
 			}
 		}
 		// Volumetrics are special cases as they don't inherit from UPrimitiveComponent, and don't support all of the flags.
