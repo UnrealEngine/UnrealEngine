@@ -14,6 +14,7 @@
 
 struct FStateTreeTransitionRequest;
 struct FStateTreeExecutionState;
+struct FStateTreeDelegateDispatcher;
 
 #if WITH_STATETREE_DEBUG
 namespace UE::StateTree::Debug
@@ -58,6 +59,22 @@ struct STATETREEMODULE_API FStateTreeTemporaryInstanceData
 	
 	UPROPERTY()
 	FInstancedStruct Instance;
+};
+
+/**
+ * Represents a delegate that was broadcasted.
+ */
+USTRUCT()
+struct FStateTreeBroadcastedDelegate
+{
+	GENERATED_BODY()
+
+	bool operator==(const FStateTreeBroadcastedDelegate&) const = default;
+
+	FObjectKey  FrameStateTree;
+
+	UPROPERTY()
+	FStateTreeIndex16 DelegateID = FStateTreeIndex16::Invalid;
 };
 
 struct STATETREEMODULE_API FStateTreeInstanceStorageCustomVersion
@@ -138,6 +155,18 @@ struct STATETREEMODULE_API FStateTreeInstanceStorage
 	 * @param Request transition to request.
 	*/
 	void AddTransitionRequest(const UObject* Owner, const FStateTreeTransitionRequest& Request);
+
+	/** Marks delegate as broadcasted. */
+	void MarkDelegateAsBroadcasted(FStateTreeDelegateDispatcher Dispatcher, gsl::not_null<const UStateTree*> BelongingStateTree);
+
+	/** @return true if the delegate of the given index was broadcasted. */
+	bool IsDelegateBroadcasted(FStateTreeIndex16 DispatcherID, const FStateTreeExecutionFrame& BelongingFrame) const;
+
+	/** Resets the list of broadcasted delegates. */
+	void ResetBroadcastedDelegates();
+
+	/** @return true if there's any broadcasted delegates. */
+	bool HasBroadcastedDelegates() const;
 
 	/** @return currently pending transition requests. */
 	TConstArrayView<FStateTreeTransitionRequest> GetTransitionRequests() const
@@ -274,6 +303,9 @@ protected:
 	/** Events (Transient) */
 	TSharedRef<FStateTreeEventQueue> EventQueue = MakeShared<FStateTreeEventQueue>();
 	
+	/** Array of broadcasted delegates. */
+	TArray<FStateTreeBroadcastedDelegate> BroadcastedDelegates;
+
 	/** Requested transitions */
 	UPROPERTY(Transient)
 	TArray<FStateTreeTransitionRequest> TransitionRequests;

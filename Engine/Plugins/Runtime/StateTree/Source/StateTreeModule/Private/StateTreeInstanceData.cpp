@@ -10,6 +10,7 @@
 #include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 #include "Serialization/CustomVersion.h"
 #include "Serialization/PropertyLocalizationDataGathering.h"
+#include "StateTreeDelegate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeInstanceData)
 
@@ -204,6 +205,26 @@ void FStateTreeInstanceStorage::AddTransitionRequest(const UObject* Owner, const
 	}
 
 	TransitionRequests.Add(Request);
+}
+
+void FStateTreeInstanceStorage::MarkDelegateAsBroadcasted(FStateTreeDelegateDispatcher Dispatcher, gsl::not_null<const UStateTree*> BelongingStateTree)
+{
+	BroadcastedDelegates.Add({BelongingStateTree, Dispatcher.GetDelegateID()});
+}
+
+bool FStateTreeInstanceStorage::IsDelegateBroadcasted(FStateTreeIndex16 DispatcherID, const FStateTreeExecutionFrame& BelongingFrame) const
+{
+	return BroadcastedDelegates.Contains(FStateTreeBroadcastedDelegate{BelongingFrame.StateTree, DispatcherID});
+}
+
+void FStateTreeInstanceStorage::ResetBroadcastedDelegates()
+{
+	BroadcastedDelegates.Reset();
+}
+
+bool FStateTreeInstanceStorage::HasBroadcastedDelegates() const
+{
+	return !BroadcastedDelegates.IsEmpty();
 }
 
 void FStateTreeInstanceStorage::ResetTransitionRequests()

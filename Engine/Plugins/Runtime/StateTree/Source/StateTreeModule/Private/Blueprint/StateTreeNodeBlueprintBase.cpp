@@ -6,6 +6,7 @@
 #include "VisualLogger/VisualLogger.h"
 #include "StateTreePropertyRef.h"
 #include "StateTreePropertyRefHelpers.h"
+#include "StateTreeDelegate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeNodeBlueprintBase)
 
@@ -100,7 +101,7 @@ void UStateTreeNodeBlueprintBase::SendEvent(const FStateTreeEvent& Event)
 {
 	if (!WeakExecutionContext.SendEvent(Event.Tag, Event.Payload, Event.Origin))
 	{
-		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Trying to call SendEvent() while node is not active. Use SendEvent() on UStateTreeComponent instead for sending signals externally."));
+		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Failed to send the event. The instance probably stopped."));
 	}
 }
 
@@ -108,7 +109,15 @@ void UStateTreeNodeBlueprintBase::RequestTransition(const FStateTreeStateLink& T
 {
 	if (!WeakExecutionContext.RequestTransition(TargetState.StateHandle, Priority, TargetState.Fallback))
 	{
-		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Trying to call SendEvent() while node is not active. Use SendEvent() on UStateTreeComponent instead for sending signals externally."));
+		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Failed to request a transition. The instance probably stopped."));
+	}
+}
+
+void UStateTreeNodeBlueprintBase::BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher)
+{
+	if (!WeakExecutionContext.BroadcastDelegate(Dispatcher))
+	{
+		UE_VLOG_UELOG(this, LogStateTree, Error, TEXT("Failed to broadcast the delegate. The instance probably stopped."));
 	}
 }
 

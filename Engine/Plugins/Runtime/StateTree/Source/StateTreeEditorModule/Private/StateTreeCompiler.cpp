@@ -16,6 +16,7 @@
 #include "StateTreePropertyRefHelpers.h"
 #include "StateTreePropertyHelpers.h"
 #include "StateTreePropertyFunctionBase.h"
+#include "StateTreeDelegate.h"
 
 
 namespace UE::StateTree::Compiler
@@ -991,6 +992,33 @@ bool FStateTreeCompiler::CreateStateTransitions()
 			CompactTransition.Trigger = Transition.Trigger;
 			CompactTransition.Priority = Transition.Priority;
 
+			if (Transition.Trigger == EStateTreeTransitionTrigger::OnDelegate)
+			{
+				FStateTreePropertyPath DelegateBindingPath(Transition.ID, GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelegateListener));
+
+				const FStateTreePropertyPathBinding* Binding = EditorData->EditorBindings.FindPropertyBinding(DelegateBindingPath);
+
+				if (Binding == nullptr)
+				{
+					bTransitionSucceeded = false;
+					Log.Reportf(EMessageSeverity::Error,
+						TEXT("On Delegate Transition to '%s' requires to be bound to some delegate dispatcher."),
+						*Transition.State.Name.ToString());
+					continue;
+				}
+
+				CompactTransition.DelegateDispatcherID = BindingsCompiler.GetDispatcherIDFromPath(Binding->GetSourcePath());
+
+				if (!CompactTransition.DelegateDispatcherID.IsValid())
+				{
+					bTransitionSucceeded = false;
+					Log.Reportf(EMessageSeverity::Error,
+						TEXT("On Delegate Transition to '%s' is bound to unknown delegate dispatcher"),
+						*Transition.State.Name.ToString());
+					continue;
+				}
+			}
+
 			CompactTransition.bTransitionEnabled = Transition.bTransitionEnabled;
 
 			if (Transition.bDelayTransition)
@@ -1090,6 +1118,7 @@ bool FStateTreeCompiler::CreateStateTransitions()
 			{
 				CompactState.bHasTickTriggerTransitions |= EnumHasAnyFlags(Transition.Trigger, EStateTreeTransitionTrigger::OnTick);
 				CompactState.bHasEventTriggerTransitions |= EnumHasAnyFlags(Transition.Trigger, EStateTreeTransitionTrigger::OnEvent);
+				CompactState.bHasDelegateTriggerTransitions |= EnumHasAnyFlags(Transition.Trigger, EStateTreeTransitionTrigger::OnDelegate);
 				CompactState.bHasSucceededTriggerTransitions |= EnumHasAnyFlags(Transition.Trigger, EStateTreeTransitionTrigger::OnStateCompleted);
 				CompactState.bHasSucceededTriggerTransitions |= EnumHasAnyFlags(Transition.Trigger, EStateTreeTransitionTrigger::OnStateSucceeded);
 				CompactState.bHasFailedTriggerTransitions |= EnumHasAnyFlags(Transition.Trigger, EStateTreeTransitionTrigger::OnStateFailed);
@@ -1261,32 +1290,41 @@ bool FStateTreeCompiler::CreateBindingsForNodes(TConstArrayView<FStateTreeEditor
 
 bool FStateTreeCompiler::CreateBindingsForStruct(const FStateTreeBindableStructDesc& TargetStruct, FStateTreeDataView TargetValue, FStateTreeIndex16 PropertyFuncsBegin, FStateTreeIndex16 PropertyFuncsEnd, FStateTreeIndex16& OutBatchIndex)
 {
-	TArray<FStateTreePropertyPathBinding> CopyBindings;
-	TArray<FStateTreePropertyPathBinding> ReferenceBindings;
+	FValidatedPathBindings Bindings;
 
 	// Check that the bindings for this struct are still all valid.
-	if (!GetAndValidateBindings(TargetStruct, TargetValue, CopyBindings, ReferenceBindings))
+	if (!GetAndValidateBindings(TargetStruct, TargetValue, Bindings))
 	{
 		return false;
 	}
 
-	int32 BatchIndex = INDEX_NONE;
+	// Copy Bindings
+	{
+		int32 BatchIndex = INDEX_NONE;
 
-	// Compile batch copy for this struct, we pass in all the bindings, the compiler will pick up the ones for the target structs.
-	if (!BindingsCompiler.CompileBatch(TargetStruct, CopyBindings, PropertyFuncsBegin, PropertyFuncsEnd, BatchIndex))
+		// Compile batch copy for this struct, we pass in all the bindings, the compiler will pick up the ones for the target structs.
+		if (!BindingsCompiler.CompileBatch(TargetStruct, Bindings.CopyBindings, PropertyFuncsBegin, PropertyFuncsEnd, BatchIndex))
+		{
+			return false;
+		}
+
+		if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(BatchIndex); Validation.DidFail())
+		{
+			Validation.Log(Log, TEXT("CopiesBatchIndex"), TargetStruct);
+			return false;
+		}
+
+		OutBatchIndex = FStateTreeIndex16(BatchIndex);
+	}
+
+	// Delegate Bindings
+	if (!BindingsCompiler.CompileDelegates(TargetStruct, Bindings.DelegateSourceBindings, Bindings.DelegateTargetBindings, TargetValue))
 	{
 		return false;
 	}
 
-	if (const auto Validation = UE::StateTree::Compiler::IsValidIndex16(BatchIndex); Validation.DidFail())
-	{
-		Validation.Log(Log, TEXT("BatchIndex"), TargetStruct);
-		return false;
-	}
-
-	OutBatchIndex = FStateTreeIndex16(BatchIndex);
-
-	if (!BindingsCompiler.CompileReferences(TargetStruct, ReferenceBindings, TargetValue, IDToStructValue))
+	// Reference Bindings
+	if (!BindingsCompiler.CompileReferences(TargetStruct, Bindings.ReferenceBindings, TargetValue, IDToStructValue))
 	{
 		return false;
 	}
@@ -1941,12 +1979,11 @@ bool FStateTreeCompiler::ValidateStructRef(const FStateTreeBindableStructDesc& S
 }
 
 
-bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDesc& TargetStruct, FStateTreeDataView TargetValue, TArray<FStateTreePropertyPathBinding>& OutCopyBindings, TArray<FStateTreePropertyPathBinding>& OutReferenceBindings) const
+bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDesc& TargetStruct, FStateTreeDataView TargetValue, FValidatedPathBindings& OutValidatedBindings) const
 {
 	check(EditorData);
 	
-	OutCopyBindings.Reset();
-	OutReferenceBindings.Reset();
+	OutValidatedBindings = FValidatedPathBindings();
 
 	// If target struct is not set, nothing to do.
 	if (TargetStruct.Struct == nullptr)
@@ -1960,8 +1997,33 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 	{
 		if (Binding.GetTargetPath().GetStructID() != TargetStruct.ID)
 		{
+			if(Binding.GetSourcePath().GetStructID() == TargetStruct.ID)
+			{
+				if (IsPropertyOfTypeOrChild(*FStateTreeDelegateDispatcher::StaticStruct(), TargetStruct, Binding.GetSourcePath()))
+				{
+					FStateTreePropertyPathBinding& BindingCopy = OutValidatedBindings.DelegateSourceBindings.Add_GetRef(Binding);
+					BindingCopy.SetSourceDataHandle(TargetStruct.DataHandle);
+				}
+			}
+
 			continue;
 		}
+
+		TArray<FStateTreePropertyPathBinding>* OutputBindings = nullptr;
+		if (IsPropertyOfTypeOrChild(*FStateTreeDelegateListener::StaticStruct(), TargetStruct, Binding.GetTargetPath()))
+		{
+			OutputBindings = &OutValidatedBindings.DelegateTargetBindings;
+		}
+		else if (IsPropertyOfTypeOrChild(*FStateTreePropertyRef::StaticStruct(), TargetStruct, Binding.GetTargetPath()))
+		{
+			OutputBindings = &OutValidatedBindings.ReferenceBindings;
+		}
+		else
+		{
+			OutputBindings = &OutValidatedBindings.CopyBindings;
+		}
+
+		check(OutputBindings);
 
 		// Source must be one of the source structs we have discovered in the tree.
 		const FGuid SourceStructID = Binding.GetSourcePath().GetStructID();
@@ -2039,7 +2101,7 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 			continue;
 		}
 		
-		FStateTreePropertyPathBinding BindingCopy(Binding);
+		FStateTreePropertyPathBinding& BindingCopy = OutputBindings->Add_GetRef(Binding);
 		BindingCopy.SetSourceDataHandle(SourceStruct->DataHandle);
 
 		// Special case for AnyEnum. StateTreeBindingExtension allows AnyEnums to bind to other enum types.
@@ -2057,15 +2119,6 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 			{
 				BindingCopy.GetMutableTargetPath().AddPathSegment(GET_MEMBER_NAME_STRING_CHECKED(FStateTreeAnyEnum, Value));
 			}
-		}
-
-		if (IsPropertyOfTypeOrChild(*FStateTreePropertyRef::StaticStruct(), TargetStruct, Binding.GetTargetPath()))
-		{
-			OutReferenceBindings.Add(BindingCopy);
-		}
-		else
-		{
-			OutCopyBindings.Add(BindingCopy);
 		}
 		
 		// Check if the bindings is for struct ref and validate the types.
@@ -2115,7 +2168,7 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 				const void* PropertyRef = TargetIndirections.Last().GetPropertyAddress();
 				const bool bIsOptional = UE::StateTree::PropertyRefHelpers::IsPropertyRefMarkedAsOptional(*Property, PropertyRef);
 
-				if (bIsOptional == false && !IsPropertyBound(PropertyName, OutReferenceBindings))
+				if (bIsOptional == false && !IsPropertyBound(PropertyName, OutValidatedBindings.ReferenceBindings))
 				{
 					Log.Reportf(EMessageSeverity::Error, TargetStruct,
 						TEXT("Property reference '%s' on % s is expected to have a binding."),
@@ -2132,7 +2185,7 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 			if (Usage == EStateTreePropertyUsage::Input)
 			{
 				// Make sure that an Input property is bound unless marked optional.
-				if (bIsOptional == false && !IsPropertyBound(PropertyName, OutCopyBindings))
+				if (bIsOptional == false && !IsPropertyBound(PropertyName, OutValidatedBindings.CopyBindings))
 				{
 					Log.Reportf(EMessageSeverity::Error, TargetStruct,
 						TEXT("Input property '%s' on %s is expected to have a binding."),
@@ -2163,7 +2216,7 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 					continue;
 				}
 
-				const bool bIsBound = IsPropertyBound(PropertyName, OutCopyBindings);
+				const bool bIsBound = IsPropertyBound(PropertyName, OutValidatedBindings.CopyBindings);
 
 				if (!bIsBound)
 				{
@@ -2172,7 +2225,7 @@ bool FStateTreeCompiler::GetAndValidateBindings(const FStateTreeBindableStructDe
 					if (Desc.IsValid())
 					{
 						// Add automatic binding to Context data.
-						OutCopyBindings.Emplace(FStateTreePropertyPath(Desc.ID), FStateTreePropertyPath(TargetStruct.ID, PropertyName));
+						OutValidatedBindings.CopyBindings.Emplace(FStateTreePropertyPath(Desc.ID), FStateTreePropertyPath(TargetStruct.ID, PropertyName));
 					}
 					else
 					{

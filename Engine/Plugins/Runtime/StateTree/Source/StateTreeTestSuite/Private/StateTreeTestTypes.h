@@ -9,6 +9,7 @@
 #include "StateTreeLinker.h"
 #include "StateTreePropertyRef.h"
 #include "StateTreePropertyFunctionBase.h"
+#include "StateTreeDelegate.h"
 #include "StateTreeTestTypes.generated.h"
 
 class UStateTree;
@@ -797,4 +798,211 @@ struct FStateTreeTestBooleanCondition : public FStateTreeConditionCommonBase
 	}
 
 	TStateTreeExternalDataHandle<FStateTreeTestLog> LogHandle;
+};
+
+USTRUCT()
+struct FTestTask_BroadcastDelegate_InstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	FStateTreeDelegateDispatcher OnEnterDelegate;
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	FStateTreeDelegateDispatcher OnTickDelegate;
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	FStateTreeDelegateDispatcher OnExitDelegate;
+};
+
+USTRUCT()
+struct FTestTask_BroadcastDelegate : public FStateTreeTaskBase
+{
+	GENERATED_BODY()
+
+	FTestTask_BroadcastDelegate() = default;
+	FTestTask_BroadcastDelegate(const FName InName) { Name = InName; }
+
+	using FInstanceDataType = FTestTask_BroadcastDelegate_InstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
+	{
+		FTestTask_BroadcastDelegate_InstanceData& InstanceData = Context.GetInstanceData<FTestTask_BroadcastDelegate_InstanceData>(*this);
+		Context.BroadcastDelegate(InstanceData.OnEnterDelegate);
+		return EStateTreeRunStatus::Running;
+	}
+
+	virtual EStateTreeRunStatus Tick(FStateTreeExecutionContext& Context, const float DeltaTime) const override
+	{
+		FTestTask_BroadcastDelegate_InstanceData& InstanceData = Context.GetInstanceData<FTestTask_BroadcastDelegate_InstanceData>(*this);
+		Context.BroadcastDelegate(InstanceData.OnTickDelegate);
+		return EStateTreeRunStatus::Running;
+	}
+
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
+	{
+		FTestTask_BroadcastDelegate_InstanceData& InstanceData = Context.GetInstanceData<FTestTask_BroadcastDelegate_InstanceData>(*this);
+		Context.BroadcastDelegate(InstanceData.OnExitDelegate);
+	}
+};
+
+USTRUCT()
+struct FTestTask_ListenDelegate_InstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	FStateTreeDelegateListener Listener;
+
+	uint32 TriggersAmount = 0u;
+};
+
+USTRUCT()
+struct FTestTask_ListenDelegate : public FStateTreeTaskBase
+{
+	GENERATED_BODY()
+
+	FTestTask_ListenDelegate() = default;
+	FTestTask_ListenDelegate(const FName InName) { Name = InName; }
+
+	using FInstanceDataType = FTestTask_ListenDelegate_InstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
+	{
+		FTestTask_ListenDelegate_InstanceData& InstanceData = Context.GetInstanceData<FTestTask_ListenDelegate_InstanceData>(*this);
+		FStateTreeTestLog& TestLog = Context.GetExternalData(LogHandle);
+		Context.AddDelegateListener(InstanceData.Listener, FSimpleDelegate::CreateLambda([&TestLog, this, InstanceDataRef = Context.GetInstanceDataStructRef(*this)]()
+			{
+				if (FInstanceDataType* InstanceData = InstanceDataRef.GetPtr())
+				{
+					++InstanceData->TriggersAmount;
+					TestLog.Log(Name, FString::Printf(TEXT("OnDelegate%d"), InstanceData->TriggersAmount));
+				}
+			}));
+
+		return EStateTreeRunStatus::Running;
+	}
+
+	virtual bool Link(FStateTreeLinker& Linker) override
+	{
+		Linker.LinkExternalData(LogHandle);
+		return true;
+	}
+
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
+	{
+		if (bRemoveOnExit)
+		{
+			FTestTask_ListenDelegate_InstanceData& InstanceData = Context.GetInstanceData<FTestTask_ListenDelegate_InstanceData>(*this);
+			Context.RemoveDelegateListener(InstanceData.Listener);
+		}
+	}
+	
+	bool bRemoveOnExit = true;
+	TStateTreeExternalDataHandle<FStateTreeTestLog> LogHandle;
+};
+
+USTRUCT()
+struct FTestTask_RebroadcastDelegate_InstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	FStateTreeDelegateListener Listener;
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	FStateTreeDelegateDispatcher Dispatcher;
+};
+
+USTRUCT()
+struct FTestTask_RebroadcastDelegate : public FStateTreeTaskBase
+{
+	GENERATED_BODY()
+
+	FTestTask_RebroadcastDelegate() = default;
+	FTestTask_RebroadcastDelegate(const FName InName) { Name = InName; }
+
+	using FInstanceDataType = FTestTask_RebroadcastDelegate_InstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
+	{
+		FTestTask_RebroadcastDelegate_InstanceData& InstanceData = Context.GetInstanceData<FTestTask_RebroadcastDelegate_InstanceData>(*this);
+
+		Context.AddDelegateListener(InstanceData.Listener, FSimpleDelegate::CreateLambda([Dispatcher = InstanceData.Dispatcher, WeakContext = Context.MakeWeakExecutionContext()]()
+			{
+				WeakContext.BroadcastDelegate(Dispatcher);
+			}));
+
+		return EStateTreeRunStatus::Running;
+	}
+
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
+	{
+		FTestTask_RebroadcastDelegate_InstanceData& InstanceData = Context.GetInstanceData<FTestTask_RebroadcastDelegate_InstanceData>(*this);
+		Context.RemoveDelegateListener(InstanceData.Listener);
+	}
+};
+
+USTRUCT()
+struct FTestTask_CustomFuncOnDelegate_InstanceData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = Parameter)
+	FStateTreeDelegateListener Listener;
+};
+
+USTRUCT()
+struct FTestTask_CustomFuncOnDelegate : public FStateTreeTaskBase
+{
+	GENERATED_BODY()
+
+	FTestTask_CustomFuncOnDelegate() = default;
+	FTestTask_CustomFuncOnDelegate(const FName InName) { Name = InName; }
+
+	using FInstanceDataType = FTestTask_CustomFuncOnDelegate_InstanceData;
+
+	virtual const UStruct* GetInstanceDataType() const override
+	{
+		return FInstanceDataType::StaticStruct();
+	}
+
+	virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
+	{
+		FTestTask_CustomFuncOnDelegate_InstanceData& InstanceData = Context.GetInstanceData<FTestTask_CustomFuncOnDelegate_InstanceData>(*this);
+
+		Context.AddDelegateListener(InstanceData.Listener, FSimpleDelegate::CreateLambda([Func = CustomFunc, Listener = InstanceData.Listener, WeakContext = Context.MakeWeakExecutionContext()]()
+			{
+				Func(WeakContext, Listener);
+			}));
+		return EStateTreeRunStatus::Running;
+	}
+
+	virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override
+	{
+		if (bRemoveOnExit)
+		{
+			FTestTask_CustomFuncOnDelegate_InstanceData& InstanceData = Context.GetInstanceData<FTestTask_CustomFuncOnDelegate_InstanceData>(*this);
+			Context.RemoveDelegateListener(InstanceData.Listener);
+		}
+	}
+
+	TFunction<void(const FStateTreeWeakExecutionContext&, FStateTreeDelegateListener)> CustomFunc;
+
+	bool bRemoveOnExit = true;
 };

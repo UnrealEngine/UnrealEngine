@@ -26,6 +26,7 @@
 #include "StateTreeNodeClassCache.h"
 #include "StateTreePropertyFunctionBase.h"
 #include "StateTreeEditorData.h"
+#include "StateTreeDelegate.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
@@ -298,6 +299,16 @@ TSharedRef<SWidget> MakeContextStructWidget(const FStateTreeBindableStructDesc& 
 			SNew(STextBlock)
 			.Text(FText::FromName(InContextStruct.Name))
 		];
+}
+
+bool IsDelegateListenerProperty(const FProperty& Property)
+{
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(&Property))
+	{
+		return StructProperty->Struct == FStateTreeDelegateListener::StaticStruct() || StructProperty->Struct == FStateTreeTransitionDelegateListener::StaticStruct();
+	}
+
+	return false;
 }
 
 TSharedRef<SWidget> MakeBindingPropertyInfoWidget(const FText& InDisplayText, const FEdGraphPinType& InPinType)
@@ -689,8 +700,6 @@ struct FCachedBindingData : public TSharedFromThis<FCachedBindingData>
 
 	void UpdateData()
 	{
-		static FName PropertyIcon(TEXT("Kismet.Tabs.Variables"));
-
 		SourceStructName = FText::GetEmpty();
 		FormatableText = FText::GetEmpty();
 		FormatableTooltipText = FText::GetEmpty();
@@ -733,6 +742,7 @@ struct FCachedBindingData : public TSharedFromThis<FCachedBindingData>
 		BindingOwner->GetDataViewByID(TargetPath.GetStructID(), TargetDataView);
 
 		FEdGraphPinType PinType;
+		FName IconName;
 		const bool bIsPropertyRef = UE::StateTree::PropertyRefHelpers::IsPropertyRef(*Property);
 		if (bIsPropertyRef && TargetDataView.IsValid())
 		{
@@ -743,10 +753,17 @@ struct FCachedBindingData : public TSharedFromThis<FCachedBindingData>
 				const void* PropertyRef = TargetIndirections.Last().GetPropertyAddress();
 				PinType = UE::StateTree::PropertyRefHelpers::GetPropertyRefInternalTypeAsPin(*Property, PropertyRef);
 			}
+			IconName = TEXT("Kismet.Tabs.Variables");
+		}
+		else if (UE::StateTree::PropertyBinding::IsDelegateListenerProperty(*Property))
+		{
+			PinType.PinCategory = UEdGraphSchema_K2::PC_Delegate;
+			IconName = TEXT("Icons.Event");
 		}
 		else
 		{
 			Schema->ConvertPropertyToPinType(Property, PinType);
+			IconName = TEXT("Kismet.Tabs.Variables");
 		}
 
 
@@ -839,7 +856,7 @@ struct FCachedBindingData : public TSharedFromThis<FCachedBindingData>
 						Schema->ConvertPropertyToPinType(SourceLeafProperty, PinType);
 					}
 
-					Image = FAppStyle::GetBrush(PropertyIcon);
+					Image = FAppStyle::GetBrush(IconName);
 					Color = Schema->GetPinTypeColor(PinType);
 				}
 				else
@@ -894,7 +911,7 @@ struct FCachedBindingData : public TSharedFromThis<FCachedBindingData>
 			FormatableText = FText::GetEmpty();
 			TooltipBuilder.AppendLineFormat(LOCTEXT("BindTooltip", "Bind {0} to value from another property."), UE::StateTree::PropertyBinding::GetPropertyTypeText(Property));
 
-			Image = FAppStyle::GetBrush(PropertyIcon);
+			Image = FAppStyle::GetBrush(IconName);
 			Color = Schema->GetPinTypeColor(PinType);
 
 			CachedSourcePath.Reset();
@@ -1140,6 +1157,13 @@ struct FCachedBindingData : public TSharedFromThis<FCachedBindingData>
 			check(TargetPropertyValue);
 			bCanBind = UE::StateTree::PropertyRefHelpers::IsPropertyRefCompatibleWithProperty(*TargetStructProperty, *SourceProperty, TargetPropertyValue, SourcePropertyValue);
 		}
+		else if (TargetStructProperty && UE::StateTree::PropertyBinding::IsDelegateListenerProperty(*TargetStructProperty))
+		{
+			if (const FStructProperty* SourceStructProperty = CastField<FStructProperty>(SourceProperty))
+			{
+				bCanBind = SourceStructProperty->Struct == FStateTreeDelegateDispatcher::StaticStruct();
+			}
+		}
 		else
 		{
 			// Note: We support type promotion here
@@ -1293,26 +1317,26 @@ struct FCachedBindingData : public TSharedFromThis<FCachedBindingData>
 		// Bound PropertyFunction is allowed to override it's icon.
 		if (IStateTreeEditorPropertyBindingsOwner* BindingOwner = Cast<IStateTreeEditorPropertyBindingsOwner>(WeakOwnerObject.Get()))
 		{
-				if(FStateTreeEditorPropertyBindings* EditorBindings = BindingOwner->GetPropertyEditorBindings())
+			if(FStateTreeEditorPropertyBindings* EditorBindings = BindingOwner->GetPropertyEditorBindings())
+			{
+				const FStateTreePropertyPathBinding* CurrentBinding = EditorBindings->GetBindings().FindByPredicate([this](const FStateTreePropertyPathBinding& Binding)
 				{
-					const FStateTreePropertyPathBinding* CurrentBinding = EditorBindings->GetBindings().FindByPredicate([this](const FStateTreePropertyPathBinding& Binding)
-					{
-						return Binding.GetTargetPath() == TargetPath;
-					});
+					return Binding.GetTargetPath() == TargetPath;
+				});
 
-					if (CurrentBinding)
+				if (CurrentBinding)
+				{
+					const FConstStructView PropertyFunctionEditorNodeView = CurrentBinding->GetPropertyFunctionNode();
+					if (PropertyFunctionEditorNodeView.IsValid())
 					{
-						const FConstStructView PropertyFunctionEditorNodeView = CurrentBinding->GetPropertyFunctionNode();
-						if (PropertyFunctionEditorNodeView.IsValid())
+						const FStateTreeEditorNode& EditorNode = PropertyFunctionEditorNodeView.Get<const FStateTreeEditorNode>();
+						if (const FStateTreeNodeBase* Node = EditorNode.Node.GetPtr<const FStateTreeNodeBase>())
 						{
-							const FStateTreeEditorNode& EditorNode = PropertyFunctionEditorNodeView.Get<const FStateTreeEditorNode>();
-							if (const FStateTreeNodeBase* Node = EditorNode.Node.GetPtr<const FStateTreeNodeBase>())
-							{
-								return UE::StateTreeEditor::EditorNodeUtils::ParseIcon(Node->GetIconName()).GetIcon();
-							}
+							return UE::StateTreeEditor::EditorNodeUtils::ParseIcon(Node->GetIconName()).GetIcon();
 						}
 					}
 				}
+			}
 		}
 
 		return Image;
@@ -1483,6 +1507,15 @@ bool FStateTreeBindingExtension::IsPropertyExtendable(const UClass* InObjectClas
 	FStateTreePropertyPath TargetPath;
 	// Figure out the structs we're editing, and property path relative to current property.
 	const EStateTreePropertyUsage Usage = UE::StateTree::PropertyBinding::MakeStructPropertyPathFromPropertyHandle(PropertyHandle.AsShared(), TargetPath);
+
+	// Binding from Delegate Dispatcher is not allowed.
+	if (const FStructProperty* StructProperty = CastField<FStructProperty>(PropertyHandle.GetProperty()))
+	{
+		if (StructProperty->Struct == FStateTreeDelegateDispatcher::StaticStruct())
+		{
+			return false;
+		}
+	}
 
 	if (Usage == EStateTreePropertyUsage::Input || Usage == EStateTreePropertyUsage::Context)
 	{

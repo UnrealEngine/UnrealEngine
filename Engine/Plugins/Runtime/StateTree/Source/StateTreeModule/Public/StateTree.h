@@ -170,6 +170,12 @@ public:
 		return bHasGlobalTickTasks || (bHasEvents && bHasGlobalTickTasksOnlyOnEvents);
 	}
 
+	/** @return true if the tree can use the scheduled tick feature. */
+	bool IsScheduledTickAllowed() const
+	{
+		return bScheduledTickAllowed;
+	}
+
 #if WITH_EDITOR
 	/** Resets the compiled data to empty. */
 	void ResetCompiled();

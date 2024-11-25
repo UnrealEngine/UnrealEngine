@@ -53,6 +53,10 @@ public:
 	UFUNCTION(CustomThunk)
 	void GetPropertyReference(const FStateTreeBlueprintPropertyRef& PropertyRef) const;
 
+	/** Broadcasts provided delegate. */
+	UFUNCTION(BlueprintCallable, Category = "StateTree", meta = (HideSelfPin = "true"))
+	void BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher);
+
 	/** Returns true if reference to selected property in State Tree is accessible. */
 	UFUNCTION()
 	bool IsPropertyRefValid(const FStateTreeBlueprintPropertyRef& PropertyRef) const;

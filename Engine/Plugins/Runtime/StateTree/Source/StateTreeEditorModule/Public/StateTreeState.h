@@ -63,6 +63,15 @@ private:
 };
 
 /**
+ * StateTree's internal delegate listener used exclusively in transitions.
+ */
+USTRUCT()
+struct FStateTreeTransitionDelegateListener
+{
+	GENERATED_BODY()
+};
+
+/**
  * Editor representation of a transition in StateTree
  */
 USTRUCT()
@@ -116,6 +125,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY(EditDefaultsOnly, Category = "Transition")
 	FGuid ID;
+
+	/** Listener to the selected delegate dispatcher. */
+	UPROPERTY(EditDefaultsOnly, Category = "Transition", DisplayName = "Delegate")
+	FStateTreeTransitionDelegateListener DelegateListener;
 
 	/**
 	 * Transition priority when multiple transitions happen at the same time.

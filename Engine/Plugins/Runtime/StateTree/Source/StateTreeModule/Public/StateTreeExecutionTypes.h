@@ -4,11 +4,15 @@
 #include "StateTreeTypes.h"
 #include "StateTreeEvents.h"
 #include "StateTreeExecutionExtension.h"
+#include "UObject/ObjectKey.h"
 
 #include "StateTreeExecutionTypes.generated.h"
 
 struct FStateTreeExecutionContext;
 class UStateTree;
+struct FStateTreeInstanceStorage;
+struct FStateTreeDelegateDispatcher;
+struct FStateTreeDelegateListener;
 
 /**
  * Enumeration for the different update phases.
@@ -576,6 +580,56 @@ struct STATETREEMODULE_API FStateTreeTransitionDelayedState
 	FStateTreeIndex16 TransitionIndex = FStateTreeIndex16::Invalid;
 };
 
+/** Describes added delegate listeners. */
+USTRUCT()
+struct STATETREEMODULE_API FStateTreeDelegateActiveListeners
+{
+	GENERATED_BODY()
+
+	~FStateTreeDelegateActiveListeners();
+
+	/** Adds the listener to the list. */
+	bool AddListener(FStateTreeDelegateListener Listener, FSimpleDelegate Delegate, gsl::not_null<const UStateTree*> FrameStateTree, FStateTreeStateHandle FrameRootState, FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex);
+	
+	/** Removes the listener. Safe to be called during broadcasting. */
+	void RemoveListener(FStateTreeDelegateListener Listener, gsl::not_null<const UStateTree*> FrameStateTree);
+
+	/** Removes the listener by predicate. */
+	void RemoveListenersByPredicate(TFunctionRef<bool(FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex, const UStateTree* FrameStateTree, FStateTreeStateHandle FrameRootState)> Predicate);
+
+	/** Broadcasts the listener by predicate. */
+	void BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher, gsl::not_null<const UStateTree*> FrameStateTree, const FStateTreeExecutionState& Exec);
+
+private:
+	void RemoveUnboundListeners();
+
+	struct FActiveListener
+	{
+		FActiveListener() = default;
+		FActiveListener(FStateTreeDelegateListener Listener, FSimpleDelegate InDelegate, gsl::not_null<const UStateTree*> FrameStateTree, FStateTreeStateHandle FrameRootState, FStateTreeStateHandle OwningState, FStateTreeIndex16 OwningNodeIndex);
+
+		bool IsValid() const
+		{
+			return Delegate.IsBound();
+		}
+
+		FObjectKey FrameStateTree;
+		FSimpleDelegate Delegate;
+
+		FStateTreeIndex16 DispatcherID = FStateTreeIndex16::Invalid;
+		FStateTreeIndex16 ListenerID = FStateTreeIndex16::Invalid;
+
+		FStateTreeStateHandle OwningState = FStateTreeStateHandle::Invalid;
+		FStateTreeIndex16 OwningNodeIndex = FStateTreeIndex16::Invalid;
+
+		FStateTreeStateHandle FrameRootState;
+	};
+
+	TArray<FActiveListener> Listeners;
+	uint32 BroadcastingLockCount : 31 = 0;
+	uint32 bContainsUnboundListeners : 1 = false;
+};
+
 /** Describes an active branch of a State Tree. */
 USTRUCT(BlueprintType)
 struct STATETREEMODULE_API FStateTreeExecutionFrame
@@ -613,6 +667,14 @@ struct STATETREEMODULE_API FStateTreeExecutionFrame
 	/** Index within the instance data to the first active state's instance data (e.g. tasks) */
 	UPROPERTY()
 	FStateTreeIndex16 ActiveInstanceIndexBase = FStateTreeIndex16::Invalid;
+
+	/** Index within the active listeners to the first listener belonging to the frame. */
+	UPROPERTY()
+	FStateTreeIndex16 ActiveListenersIndexBase = FStateTreeIndex16::Invalid;
+
+	/** Index of the first delegate dispatcher belonging to the frame. */
+	UPROPERTY()
+	FStateTreeIndex16 DelegateDispatcherIndexBase = FStateTreeIndex16::Invalid;
 
 	/** Handle to the state parameter data, exists in ParentFrame. */
 	UPROPERTY()
@@ -680,6 +742,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UPROPERTY()
 	FRandomStream RandomStream;
 
+	/** Active delegate listeners. */
+	UPROPERTY()
+	FStateTreeDelegateActiveListeners DelegateActiveListeners;
+
 #if WITH_STATETREE_TRACE
 	/** Id for the active instance used for debugging. */
 	mutable FStateTreeInstanceDebugId InstanceDebugId;
@@ -699,6 +765,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** The index of the frame that failed during enter state. Exit state uses it to call ExitState() symmetrically. */
 	UPROPERTY()
 	FStateTreeIndex16 EnterStateFailedTaskIndex = FStateTreeIndex16::Invalid;
+
+	/** The index of the node that just finished exiting. */
+	UPROPERTY()
+	FStateTreeIndex16 LastExitedNodeIndex = FStateTreeIndex16::Invalid;
 
 	/** Result of last tick */
 	UPROPERTY()

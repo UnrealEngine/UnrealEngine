@@ -172,6 +172,9 @@ enum class EStateTreeTransitionTrigger : uint8
 	/** Try trigger transition on specific State Tree event. */
 	OnEvent = 0x8,
 
+	/** Try trigger transition on specific State Tree delegate. */
+	OnDelegate = 0x10,
+
 	MAX
 };
 ENUM_CLASS_FLAGS(EStateTreeTransitionTrigger)
@@ -619,6 +622,10 @@ struct STATETREEMODULE_API FCompactStateTransition
 	UPROPERTY()
 	uint16 ConditionsBegin = 0;
 
+	/** ID of the delegate dispatcher the transition is listening to. */
+	UPROPERTY()
+	FStateTreeIndex16 DelegateDispatcherID = FStateTreeIndex16::Invalid;
+
 	/** Target state of the transition */
 	UPROPERTY()
 	FStateTreeStateHandle State = FStateTreeStateHandle::Invalid;
@@ -679,9 +686,9 @@ struct STATETREEMODULE_API FCompactStateTreeState
 	}
 
 	/** @return True if the state has any transitions that need ticking. */
-	bool ShouldTickTransitions(bool bHasEvent) const
+	bool ShouldTickTransitions(bool bHasEvent, bool bHasBroadcastedDelegates) const
 	{
-		return bHasTickTriggerTransitions || (bHasEvent && bHasEventTriggerTransitions);
+		return bHasTickTriggerTransitions || (bHasEvent && bHasEventTriggerTransitions) || (bHasBroadcastedDelegates && bHasDelegateTriggerTransitions);
 	}
 
 	/** @return True if the state has any transitions that tick on completion. */
@@ -755,7 +762,7 @@ struct STATETREEMODULE_API FCompactStateTreeState
 	/** Weight used to scale the normalized final utility score for this state */
 	UPROPERTY()
 	float Weight = 1.f;
-	
+
 	/**
 	 * Tick rate in seconds the state tasks and transitions should tick
 	 * If set the state cannot sleep.
@@ -827,6 +834,10 @@ struct STATETREEMODULE_API FCompactStateTreeState
 	/** True if the state contains transitions with event trigger. */
 	UPROPERTY()	
 	uint8 bHasEventTriggerTransitions : 1 = false;
+
+	/** True if the state contains transitions with delegate trigger. */
+	UPROPERTY()	
+	uint8 bHasDelegateTriggerTransitions : 1 = false;
 
 	/** True if the state contains transitions with completed trigger. */
 	UPROPERTY()

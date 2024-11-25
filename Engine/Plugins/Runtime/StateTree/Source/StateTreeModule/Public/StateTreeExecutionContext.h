@@ -16,6 +16,7 @@ struct FStateTreeReferenceOverrides;
 struct FStateTreeEvaluatorBase;
 struct FStateTreeTaskBase;
 struct FStateTreeConditionBase;
+struct FStateTreeDelegateDispatcher;
 struct FStateTreeEvent;
 struct FStateTreeMinimalExecutionContext;
 struct FStateTreeTransitionRequest;
@@ -280,6 +281,15 @@ public:
 	
 	/** @return the names of all the active state. */
 	TArray<FName> GetActiveStateNames() const;
+
+	/** Broadcasts the delegate. */
+	void BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher);
+
+	/** Adds delegate listener. */
+	bool AddDelegateListener(FStateTreeDelegateListener Listener, FSimpleDelegate Delegate);
+
+	/** Removes delegate listener. */
+	void RemoveDelegateListener(FStateTreeDelegateListener Listener);
 
 	/**
 	 * Iterates over all events.
@@ -605,11 +615,24 @@ protected:
 	void ExitState(const FStateTreeTransitionResult& Transition);
 
 	/**
+	 * Removes all delegate listeners of deactivated frames and states.
+	 * @param ChangedFrame The frame where the change of the state took place.
+	 * @param ChangedState First state in ChangedFrame that became inactive.
+	 * @param DeactivatedFrames Frames that were entirely deactivated.
+	 */
+	void RemoveDeactivatedDelegateListeners(const FStateTreeExecutionFrame* ChangedFrame, FStateTreeStateHandle ChangedState, TConstArrayView<FStateTreeExecutionFrame> DeactivatedFrames);
+
+	/**
+	 * Removes all delegate listeners.
+	 */
+	void RemoveAllDelegateListeners();
+
+	/**
 	 * Handles logic for signaling State completed. StateCompleted is called on current active Evaluators and Tasks in reverse order (from leaf to root).
 	 */
 	void StateCompleted();
 
-	/** 
+	/**
 	 * Tick evaluators and global tasks by delta time.
 	 */
 	EStateTreeRunStatus TickEvaluatorsAndGlobalTasks(const float DeltaTime, bool bTickGlobalTasks = true);
@@ -1034,6 +1057,7 @@ struct STATETREEMODULE_API FStateTreeWeakExecutionContext
 {
 public:
 	FStateTreeWeakExecutionContext() = default;
+	explicit FStateTreeWeakExecutionContext(const FStateTreeExecutionContext& Context);
 	explicit FStateTreeWeakExecutionContext(gsl::not_null<UObject*> Owner, gsl::not_null<const UStateTree*> StateTree, FStateTreeInstanceData& Storage);
 	explicit FStateTreeWeakExecutionContext(gsl::not_null<UObject*> Owner, gsl::not_null<const UStateTree*> StateTree, TWeakPtr<FStateTreeInstanceStorage> Storage);
 
@@ -1064,8 +1088,20 @@ public:
 	 */
 	bool RequestTransition(FStateTreeStateHandle TargetState, EStateTreeTransitionPriority Priority = EStateTreeTransitionPriority::Normal, EStateTreeSelectionFallback Fallback = EStateTreeSelectionFallback::None) const;
 
+	/** Broadcasts the delegate. */
+	bool BroadcastDelegate(FStateTreeDelegateDispatcher Dispatcher) const;
+
+	/** Removes Delegate Listener. */
+	bool RemoveDelegateListener(FStateTreeDelegateListener Listener) const;
+
 private:
+	static void ScheduleNextTick(gsl::not_null<UObject*> Owner, gsl::not_null<const UStateTree*> RootStateTree, FStateTreeInstanceStorage& Storage);
+
 	TWeakObjectPtr<UObject> Owner;
 	TWeakObjectPtr<const UStateTree> StateTree;
 	TWeakPtr<FStateTreeInstanceStorage> Storage;
+
+	// This will be replace by StatePath
+	TWeakObjectPtr<const UStateTree> FrameStateTree;
+	FStateTreeStateHandle FrameRootState = FStateTreeStateHandle::Invalid;
 };

@@ -64,7 +64,7 @@ void SStateTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 	auto MakeTransitionWidget = [this](const EStateTreeTransitionTrigger Trigger, const FSlateBrush* Icon)
 	{
 		FTransitionDescFilterOptions FilterOptions;
-		FilterOptions.bUseMask = EnumHasAnyFlags(Trigger, EStateTreeTransitionTrigger::OnTick | EStateTreeTransitionTrigger::OnEvent);
+		FilterOptions.bUseMask = EnumHasAnyFlags(Trigger, EStateTreeTransitionTrigger::OnTick | EStateTreeTransitionTrigger::OnEvent| EStateTreeTransitionTrigger::OnDelegate);
 		
 			return SNew(SBox)
 			.HeightOverride(GetDefault<UStateTreeEditorUserSettings>()->GetStatesViewStateRowHeight())
@@ -443,7 +443,7 @@ void SStateTreeViewRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 			.VAlign(VAlign_Top)
 			.AutoWidth()
 			[
-				MakeTransitionWidget(EStateTreeTransitionTrigger::OnTick | EStateTreeTransitionTrigger::OnEvent, FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transition.Condition"))
+				MakeTransitionWidget(EStateTreeTransitionTrigger::OnTick | EStateTreeTransitionTrigger::OnEvent | EStateTreeTransitionTrigger::OnDelegate, FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transition.Condition"))
 			]
 		];
 	}
@@ -1606,7 +1606,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeTransitionWidgets(const EStateTreeTra
 	}
 
 	// Find states from transition tasks
-	if (EnumHasAnyFlags(Trigger, EStateTreeTransitionTrigger::OnTick | EStateTreeTransitionTrigger::OnEvent))
+	if (EnumHasAnyFlags(Trigger, EStateTreeTransitionTrigger::OnTick | EStateTreeTransitionTrigger::OnEvent | EStateTreeTransitionTrigger::OnDelegate))
 	{
 		auto AddLinksFromStruct = [&DescItems, TreeEditorData](FStateTreeDataView Struct, const FGuid NodeID)
 		{
@@ -1772,7 +1772,7 @@ FText SStateTreeViewRow::GetTransitionsDesc(const EStateTreeTransitionTrigger Tr
 	}
 
 	// Find states from transition tasks
-	if (EnumHasAnyFlags(Trigger, EStateTreeTransitionTrigger::OnTick | EStateTreeTransitionTrigger::OnEvent))
+	if (EnumHasAnyFlags(Trigger, EStateTreeTransitionTrigger::OnTick | EStateTreeTransitionTrigger::OnEvent| EStateTreeTransitionTrigger::OnDelegate))
 	{
 		auto AddLinksFromStruct = [EditorData, &DescItems](FStateTreeDataView Struct)
 		{
@@ -1829,7 +1829,7 @@ const FSlateBrush* SStateTreeViewRow::GetTransitionsIcon(const EStateTreeTransit
 		return nullptr;
 	}
 
-	if (EnumHasAnyFlags(Trigger, EStateTreeTransitionTrigger::OnTick | EStateTreeTransitionTrigger::OnEvent))
+	if (EnumHasAnyFlags(Trigger, EStateTreeTransitionTrigger::OnTick | EStateTreeTransitionTrigger::OnEvent| EStateTreeTransitionTrigger::OnDelegate))
 	{
 		return FStateTreeEditorStyle::Get().GetBrush("StateTreeEditor.Transition.Goto");
 	}
@@ -1965,7 +1965,7 @@ EVisibility SStateTreeViewRow::GetTransitionsVisibility(const EStateTreeTransiti
 	}
 
 	// Find states from transition tasks
-	if (EnumHasAnyFlags(Trigger, EStateTreeTransitionTrigger::OnTick | EStateTreeTransitionTrigger::OnEvent))
+	if (EnumHasAnyFlags(Trigger, EStateTreeTransitionTrigger::OnTick | EStateTreeTransitionTrigger::OnEvent| EStateTreeTransitionTrigger::OnDelegate))
 	{
 		auto HasAnyLinksInStruct = [](FStateTreeDataView Struct) -> bool
 		{

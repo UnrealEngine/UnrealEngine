@@ -222,6 +222,18 @@ FText GetTransitionDesc(const UStateTreeEditorData* EditorData, const FStateTree
 		
 		TriggerText = FText::Format(TransitionFormat, FText::Join(INVTEXT(", "), PayloadItems));
 	}
+	else if (Transition.Trigger == EStateTreeTransitionTrigger::OnDelegate)
+	{
+		FStateTreeBindingLookup BindingLookup(EditorData);
+
+		const FText BoundDelegateText = BindingLookup.GetBindingSourceDisplayName(FStateTreePropertyPath(Transition.ID, GET_MEMBER_NAME_CHECKED(FStateTreeTransition, DelegateListener)), Formatting);
+
+		const FText TransitionFormat = Formatting == EStateTreeNodeFormatting::RichText
+			? LOCTEXT("TransitionOnDelegateRich", "<b>On Delegate</> ({0})")
+			: LOCTEXT("TransitionOnDelegate", "On Delegate ({0})");
+
+		TriggerText = FText::Format(TransitionFormat, BoundDelegateText);
+	}
 
 	FText ActionText = Formatting == EStateTreeNodeFormatting::RichText
 		? LOCTEXT("ActionGotoRichRich", "<s>go to</>")

@@ -42,6 +42,7 @@
 #include "Styling/SlateTypes.h"
 #include "TextStyleDecorator.h"
 #include "Framework/Application/SlateApplication.h"
+#include "StateTreeDelegate.h"
 
 #define LOCTEXT_NAMESPACE "StateTreeEditor"
 
@@ -108,6 +109,17 @@ namespace UE::StateTreeEditor::Internal
 		return UEdGraphSchema_K2::GetCategoryText(PinType.PinCategory, NAME_None, true);
 	}
 
+	/** @return if property is struct property of DelegateDispatcher type. */
+	bool IsDelegateDispatcherProperty(const FProperty& Property)
+	{
+		if (const FStructProperty* StructProperty = CastField<FStructProperty>(&Property))
+		{
+			return StructProperty->Struct == FStateTreeDelegateDispatcher::StaticStruct();
+		}
+
+		return false;
+	}
+
 	/** @return UClass or UScriptStruct of class or struct property, nullptr for others. */
 	UStruct* GetPropertyStruct(TSharedPtr<IPropertyHandle> PropHandle)
 	{
@@ -164,7 +176,9 @@ namespace UE::StateTreeEditor::Internal
 
 			const bool bHasChildPropertyBinding = EditorPropBindings->HasPropertyBinding(Path, FStateTreeEditorPropertyBindings::ESearchMode::Includes);
 			const bool bValidUsage = Usage == EStateTreePropertyUsage::Input || Usage == EStateTreePropertyUsage::Output || Usage == EStateTreePropertyUsage::Context;
-			if (bHasChildPropertyBinding || bValidUsage)
+			const bool bIsDelegateDispatcher = UE::StateTreeEditor::Internal::IsDelegateDispatcherProperty(*Property);
+
+			if (bHasChildPropertyBinding || bValidUsage || bIsDelegateDispatcher)
 			{				
 				FEdGraphPinType PinType;
 				const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
@@ -203,7 +217,16 @@ namespace UE::StateTreeEditor::Internal
 				FText LabelToolTip;
 				FSlateColor TextColor = FSlateColor::UseForeground();
 
-				if (Usage == EStateTreePropertyUsage::Input)
+				if (bIsDelegateDispatcher)
+				{
+					Label = LOCTEXT("LabelDelegate", "DELEGATE");
+					LabelToolTip = LOCTEXT("DelegateToolTip", "This is Delegate Dispatcher. You can bind to it from listeners.");
+
+					FEdGraphPinType DelegatePinType;
+					DelegatePinType.PinCategory = UEdGraphSchema_K2::PC_Delegate;
+					IconColor = Schema->GetPinTypeColor(DelegatePinType);
+				}
+				else if (Usage == EStateTreePropertyUsage::Input)
 				{
 					Label = LOCTEXT("LabelInput", "IN");
 					LabelToolTip = LOCTEXT("InputToolTip", "This is Input property. It is always expected to be bound to some other property.");

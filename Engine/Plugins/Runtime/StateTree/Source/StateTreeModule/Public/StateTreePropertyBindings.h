@@ -41,6 +41,8 @@ enum class EStateTreeBindableStructSource : uint8
 	StateEvent,
 	/** Source is Property Function */
 	PropertyFunction,
+	/** Source is Transition */
+	Transition,
 };
 
 

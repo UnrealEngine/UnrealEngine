@@ -1327,6 +1327,21 @@ EStateTreeVisitor UStateTreeEditorData::VisitStateNodes(const UStateTreeState& S
 			const FStateTreeTransition& Transition = State.Transitions[TransitionIndex];
 			const FString StatePathWithTransition = StatePath + FString::Printf(TEXT("/Transition[%d]"), TransitionIndex);
 
+			{
+				FStateTreeBindableStructDesc Desc;
+				Desc.StatePath = StatePathWithTransition;
+				Desc.Struct = FStateTreeTransition::StaticStruct();
+				Desc.Name = FName(TEXT("Transition"));
+				Desc.ID = Transition.ID;
+				Desc.DataSource = EStateTreeBindableStructSource::Transition;
+
+				if (InFunc(&State, Desc, FStateTreeDataView(FStructView::Make(const_cast<FStateTreeTransition&>(Transition)))) == EStateTreeVisitor::Break)
+				{
+					bContinue = false;
+					break;
+				}
+			}
+
 			if (Transition.Trigger == EStateTreeTransitionTrigger::OnEvent)
 			{
 				FStateTreeBindableStructDesc Desc;
