@@ -10,6 +10,8 @@
 #include "MaterialXBase.h"
 #include "MaterialXManager.h"
 
+enum EVectorNoiseFunction : int;
+
 class FMaterialXSurfaceShaderAbstract : public FMaterialXBase
 {
 protected:
@@ -259,6 +261,15 @@ protected:
 	/** <time> */
 	void ConnectTimeInputToOutput(const FConnectNode& Connect);
 
+	/** <noise2d> */
+	void ConnectNoise2DInputToOutput(const FConnectNode& Connect);
+
+	/** <cellnoise2d> */
+	void ConnectCellNoise2DInputToOutput(const FConnectNode& Connect);
+
+	/** <worleynoise2d> */
+	void ConnectWorleyNoise2DInputToOutput(const FConnectNode& Connect);
+
 	/** <noise3d> */
 	void ConnectNoise3DInputToOutput(const FConnectNode& Connect);
 
@@ -291,6 +302,9 @@ protected:
 
 	/** <refract> */
 	void ConnectRefractInputToOutput(const FConnectNode& Connect);
+
+	/** <bump> */
+	void ConnectBumpInputToOutput(const FConnectNode& Connect);
 
 	/** End Connect MaterialX nodes*/
 
@@ -497,7 +511,7 @@ protected:
 private:
 	
 	UInterchangeShaderNode* ConnectGeometryInputToOutput(const FConnectNode& Connect, const FString& ShaderType, const FString& TransformShaderType, const FString& TransformInput, const FString& TransformSourceType, int32 TransformSource, const FString& TransformType, int32 TransformSDestination, bool bIsVector = true);
-
+	UInterchangeShaderNode* ConnectNoise2DInputToOutput(const FConnectNode& Connect, const FString& ShaderType, EVectorNoiseFunction NoiseFunction, uint8 Mask);
 protected:
 
 	/** 

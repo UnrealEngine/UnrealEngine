@@ -84,20 +84,23 @@ private:
 
 	FMaterialXManager();
 
+	/** Helper function that returns the input as a string by also adding it in the MaterialExpressionInputs container*/
+	const TCHAR* ExpressionInput(const TCHAR* Input);
+
+	/** The different inputs of material expression that we may encounter, the MaterialX Document is modified consequently regarding those*/
+	TSet<FString> MaterialExpressionInputs;
+
 	/** Given a MaterialX node (category (optionally a nodegroup) - input), return the UE/Interchange input name.*/
 	TMap<TPair<FKeyCategoryNodegroup, FString>, FString> MatchingInputNames;
 
 	/** Given a MaterialX node category, optionally with a node group, return the UE material expression class name*/
 	TMap<FKeyCategoryNodegroup, FString> MatchingMaterialExpressions;
 
-	/** Given a MaterialX node category, return the UE material function, used for BSDF nodes*/
-	TMap<FString, FMaterialXMaterialFunction> MatchingMaterialFunctions;
-
-	/** The different inputs of material expression that we may encounter, the MaterialX Document is modified consequently regarding those*/
-	TSet<FString> MaterialExpressionInputs;
-
 	/** Container of a MaterialX document, to translate the different nodes based on their category*/
 	TMap<FString, FOnGetMaterialXInstance> MaterialXContainerDelegates;
+
+	/** Given a MaterialX node category, return the UE material function, used for BSDF nodes*/
+	TMap<FString, FMaterialXMaterialFunction> MatchingMaterialFunctions;
 
 	bool bIsSubstrateEnabled;
 };

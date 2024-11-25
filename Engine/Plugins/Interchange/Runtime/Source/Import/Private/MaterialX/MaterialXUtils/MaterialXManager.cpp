@@ -30,204 +30,163 @@ const TCHAR FMaterialXManager::TexturePayloadSeparator = TEXT('{');
 #define MX_MATERIALFUNCTION(AssetName) TEXT("/InterchangeAssets/") + FString{bIsSubstrateEnabled ? TEXT("Substrate/") : TEXT("Functions/")} + TEXT(AssetName) TEXT(".") TEXT(AssetName)
 
 FMaterialXManager::FMaterialXManager()
-	: MatchingInputNames {
-		{{TEXT(""),                            TEXT("amplitude")},   TEXT("Amplitude")},
-		{{TEXT(""),                            TEXT("bg")},          TEXT("B")},
-		{{TEXT(""),                            TEXT("center")},      TEXT("Center")},
-		{{TEXT(""),                            TEXT("diminish")},    TEXT("Diminish")},
-		{{TEXT(""),                            TEXT("fg")},          TEXT("A")},
-		{{TEXT(""),                            TEXT("high")},        TEXT("Max")},
-		{{TEXT(""),                            TEXT("in")},          TEXT("Input")},
-		{{TEXT(""),                            TEXT("in1")},         TEXT("A")},
-		{{TEXT(""),                            TEXT("in2")},         TEXT("B")},
-		{{TEXT(""),                            TEXT("in3")},         TEXT("C")},
-		{{TEXT(""),                            TEXT("in4")},         TEXT("D")},
-		{{TEXT(""),                            TEXT("inlow")},       TEXT("InputLow")},
-		{{TEXT(""),                            TEXT("inhigh")},      TEXT("InputHigh")},
-		{{TEXT(""),                            TEXT("lacunarity")},  TEXT("Lacunarity")},
-		{{TEXT(""),                            TEXT("low")},         TEXT("Min")},
-		{{TEXT(""),                            TEXT("lumacoeffs")},  TEXT("LuminanceFactors")}, // for the moment not yet handled by Interchange, because of the attribute being an advanced pin
-		{{TEXT(""),                            TEXT("mix")},         TEXT("Alpha")},
-		{{TEXT(""),                            TEXT("offset")},      TEXT("Offset")},
-		{{TEXT(""),                            TEXT("position")},    TEXT("Position")},
-		{{TEXT(""),                            TEXT("texcoord")},    TEXT("Coordinates")},
-		{{TEXT(""),                            TEXT("octaves")},     TEXT("Octaves")},
-		{{TEXT(""),                            TEXT("temperature")}, TEXT("Temp")},
-		{{TEXT(""),                            TEXT("outlow")},      TEXT("TargetLow")},
-		{{TEXT(""),                            TEXT("outhigh")},     TEXT("TargetHigh")},
-		{{TEXT(""),                            TEXT("valuel")},      TEXT("A")},
-		{{TEXT(""),                            TEXT("valuer")},      TEXT("B")},
-		{{TEXT(""),                            TEXT("valuet")},      TEXT("A")},
-		{{TEXT(""),                            TEXT("valueb")},      TEXT("B")},
-		{{TEXT(""),                            TEXT("valuetl")},     TEXT("A")},
-		{{TEXT(""),                            TEXT("valuetr")},     TEXT("B")},
-		{{TEXT(""),                            TEXT("valuebl")},     TEXT("C")},
-		{{TEXT(""),                            TEXT("valuebr")},     TEXT("D")},
-		{{TEXT(""),                            TEXT("value1")},      TEXT("A")},
-		{{TEXT(""),                            TEXT("value2")},      TEXT("B")},
-		{{MaterialX::Category::Atan2,          TEXT("in1")},         TEXT("Y")},
-		{{MaterialX::Category::Atan2,          TEXT("in2")},         TEXT("X")},
-		{{MaterialX::Category::HeightToNormal, TEXT("scale")},       UE::Interchange::Materials::Standard::Nodes::NormalFromHeightMap::Inputs::Intensity.ToString()},
-		{{MaterialX::Category::IfGreater,      TEXT("in1")},         TEXT("AGreaterThanB")},
-		{{MaterialX::Category::IfGreater,      TEXT("in2")},         TEXT("ALessThanB")},     //another input is added for the case 'equal', see ConnectIfGreater
-		{{MaterialX::Category::IfGreaterEq,    TEXT("in1")},         TEXT("AGreaterThanB")},  //another input is added for the case 'equal', see ConnectIfGreaterEq
-		{{MaterialX::Category::IfGreaterEq,    TEXT("in2")},         TEXT("ALessThanB")},
-		{{MaterialX::Category::IfEqual,        TEXT("in1")},         TEXT("AEqualsB")},
-		{{MaterialX::Category::IfEqual,        TEXT("in2")},         TEXT("ALessThanB")},     // another input is added for the case 'greater', see ConnectIfEqual
-		{{MaterialX::Category::Inside,         TEXT("in")},          TEXT("A")},			  // Inside is treated as a Multiply node
-		{{MaterialX::Category::Inside,         TEXT("mask")},        TEXT("B")},			  // Inside is treated as a Multiply node
-		{{MaterialX::Category::Invert,         TEXT("amount")},      TEXT("A")},
-		{{MaterialX::Category::Invert,         TEXT("in")},          TEXT("B")},
-		{{MaterialX::Category::Mix,            TEXT("fg")},          TEXT("B")},
-		{{MaterialX::Category::Mix,            TEXT("bg")},          TEXT("A")},
-		{{MaterialX::Category::Mix,            TEXT("mix")},		 TEXT("Factor")},
-		{{MaterialX::Category::Noise3D,        TEXT("amplitude")},   TEXT("B")},              // The amplitude of the noise is connected to a multiply node
-		{{MaterialX::Category::Noise3D,        TEXT("pivot")},       TEXT("B")},              // The pivot of the noise is connected to a add node
-		{{MaterialX::Category::Normalize,      TEXT("in")},          TEXT("VectorInput")},
-		{{MaterialX::Category::NormalMap,      TEXT("in")},          TEXT("Normal")},
-		{{MaterialX::Category::NormalMap,      TEXT("scale")},       TEXT("Flatness")},
-		{{MaterialX::Category::Outside,        TEXT("in")},          TEXT("A")},			  // Outside is treated as Multiply node
-		{{MaterialX::Category::Outside,        TEXT("mask")},        TEXT("B")},			  // Outside is treated as Multiply node
-		{{MaterialX::Category::Power,          TEXT("in1")},         TEXT("Base")},
-		{{MaterialX::Category::Power,          TEXT("in2")},         TEXT("Exponent")},
-		{{MaterialX::Category::Refract,        TEXT("in")},          TEXT("Ray Direction")},
-		{{MaterialX::Category::Refract,        TEXT("normal")},      TEXT("Surface Normal")},
-		{{MaterialX::Category::Refract,        TEXT("ior")},         TEXT("Refractive Index Origin")},
-		{{MaterialX::Category::Rotate2D,       TEXT("in")},          TEXT("Coordinate")},
-		{{MaterialX::Category::Rotate2D,       TEXT("amount")},      TEXT("Time")},
-		{{MaterialX::Category::Rotate3D,       TEXT("amount")},      TEXT("RotationAngle")},
-		{{MaterialX::Category::Rotate3D,       TEXT("axis")},		 TEXT("NormalizedRotationAxis")},
-		{{MaterialX::Category::Rotate3D,       TEXT("in")},          TEXT("Position")},
-		{{MaterialX::Category::Saturate,       TEXT("amount")},      TEXT("Fraction")},
-		{{MaterialX::Category::Smoothstep,     TEXT("in")},          TEXT("Value")},
-		{{MaterialX::Category::Switch,         TEXT("in1")},         TEXT("in1")},
-		{{MaterialX::Category::Switch,         TEXT("in2")},         TEXT("in2")},
-		{{MaterialX::Category::Switch,         TEXT("in3")},         TEXT("in3")},
-		{{MaterialX::Category::Switch,         TEXT("in4")},         TEXT("in4")},
-		{{MaterialX::Category::Switch,         TEXT("which")},       TEXT("SwitchValue")},
+	: MatchingInputNames{
+	   {{TEXT(""),                            TEXT("amplitude")},   ExpressionInput(UE::Expressions::Inputs::Amplitude)},
+	   {{TEXT(""),                            TEXT("bg")},          ExpressionInput(UE::Expressions::Inputs::B)},
+	   {{TEXT(""),                            TEXT("center")},      ExpressionInput(UE::Expressions::Inputs::Center)},
+	   {{TEXT(""),                            TEXT("diminish")},    ExpressionInput(UE::Expressions::Inputs::Diminish)},
+	   {{TEXT(""),                            TEXT("fg")},          ExpressionInput(UE::Expressions::Inputs::A)},
+	   {{TEXT(""),                            TEXT("high")},        ExpressionInput(UE::Expressions::Inputs::Max)},
+	   {{TEXT(""),                            TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::Input)},
+	   {{TEXT(""),                            TEXT("in1")},         ExpressionInput(UE::Expressions::Inputs::A)},
+	   {{TEXT(""),                            TEXT("in2")},         ExpressionInput(UE::Expressions::Inputs::B)},
+	   {{TEXT(""),                            TEXT("in3")},         ExpressionInput(UE::Expressions::Inputs::C)},
+	   {{TEXT(""),                            TEXT("in4")},         ExpressionInput(UE::Expressions::Inputs::D)},
+	   {{TEXT(""),                            TEXT("inlow")},       ExpressionInput(UE::Expressions::Inputs::InputLow)},
+	   {{TEXT(""),                            TEXT("inhigh")},      ExpressionInput(UE::Expressions::Inputs::InputHigh)},
+	   {{TEXT(""),                            TEXT("lacunarity")},  ExpressionInput(UE::Expressions::Inputs::Lacunarity)},
+	   {{TEXT(""),                            TEXT("low")},         ExpressionInput(UE::Expressions::Inputs::Min)},
+	   {{TEXT(""),                            TEXT("lumacoeffs")},  ExpressionInput(UE::Expressions::Inputs::LuminanceFactors)}, // for the moment not yet handled by Interchange, because of the attribute being an advanced pin
+	   {{TEXT(""),                            TEXT("mix")},         ExpressionInput(UE::Expressions::Inputs::Alpha)},
+	   {{TEXT(""),                            TEXT("offset")},      ExpressionInput(UE::Expressions::Inputs::Offset)},
+	   {{TEXT(""),                            TEXT("position")},    ExpressionInput(UE::Expressions::Inputs::Position)},
+	   {{TEXT(""),                            TEXT("texcoord")},    ExpressionInput(UE::Expressions::Inputs::Coordinates)},
+	   {{TEXT(""),                            TEXT("octaves")},     ExpressionInput(UE::Expressions::Inputs::Octaves)},
+	   {{TEXT(""),                            TEXT("temperature")}, ExpressionInput(UE::Expressions::Inputs::Temp)},
+	   {{TEXT(""),                            TEXT("outlow")},      ExpressionInput(UE::Expressions::Inputs::TargetLow)},
+	   {{TEXT(""),                            TEXT("outhigh")},     ExpressionInput(UE::Expressions::Inputs::TargetHigh)},
+	   {{TEXT(""),                            TEXT("valuel")},      ExpressionInput(UE::Expressions::Inputs::A)},
+	   {{TEXT(""),                            TEXT("valuer")},      ExpressionInput(UE::Expressions::Inputs::B)},
+	   {{TEXT(""),                            TEXT("valuet")},      ExpressionInput(UE::Expressions::Inputs::A)},
+	   {{TEXT(""),                            TEXT("valueb")},      ExpressionInput(UE::Expressions::Inputs::B)},
+	   {{TEXT(""),                            TEXT("valuetl")},     ExpressionInput(UE::Expressions::Inputs::A)},
+	   {{TEXT(""),                            TEXT("valuetr")},     ExpressionInput(UE::Expressions::Inputs::B)},
+	   {{TEXT(""),                            TEXT("valuebl")},     ExpressionInput(UE::Expressions::Inputs::C)},
+	   {{TEXT(""),                            TEXT("valuebr")},     ExpressionInput(UE::Expressions::Inputs::D)},
+	   {{TEXT(""),                            TEXT("value1")},      ExpressionInput(UE::Expressions::Inputs::A)},
+	   {{TEXT(""),                            TEXT("value2")},      ExpressionInput(UE::Expressions::Inputs::B)},
+	   {{mx::Category::Atan2,                 TEXT("in1")},         ExpressionInput(UE::Expressions::Inputs::Y)},
+	   {{mx::Category::Atan2,                 TEXT("in2")},         ExpressionInput(UE::Expressions::Inputs::X)},
+	   {{mx::Category::HeightToNormal,        TEXT("scale")},       ExpressionInput(*UE::Interchange::Materials::Standard::Nodes::NormalFromHeightMap::Inputs::Intensity.ToString())},
+	   {{mx::Category::IfGreater,             TEXT("in1")},         ExpressionInput(UE::Expressions::Inputs::AGreaterThanB)},
+	   {{mx::Category::IfGreater,             TEXT("in2")},         ExpressionInput(UE::Expressions::Inputs::ALessThanB)},     //another input is added for the case 'equal', see ConnectIfGreater
+	   {{mx::Category::IfGreaterEq,           TEXT("in1")},         ExpressionInput(UE::Expressions::Inputs::AGreaterThanB)},  //another input is added for the case 'equal', see ConnectIfGreaterEq
+	   {{mx::Category::IfGreaterEq,           TEXT("in2")},         ExpressionInput(UE::Expressions::Inputs::ALessThanB)},
+	   {{mx::Category::IfEqual,               TEXT("in1")},         ExpressionInput(UE::Expressions::Inputs::AEqualsB)},
+	   {{mx::Category::IfEqual,               TEXT("in2")},         ExpressionInput(UE::Expressions::Inputs::ALessThanB)},     // another input is added for the case 'greater', see ConnectIfEqual
+	   {{mx::Category::Inside,                TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::A)},			  // Inside is treated as a Multiply node
+	   {{mx::Category::Inside,                TEXT("mask")},        ExpressionInput(UE::Expressions::Inputs::B)},			  // Inside is treated as a Multiply node
+	   {{mx::Category::Invert,                TEXT("amount")},      ExpressionInput(UE::Expressions::Inputs::A)},
+	   {{mx::Category::Invert,                TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::B)},
+	   {{mx::Category::Mix,                   TEXT("fg")},          ExpressionInput(UE::Expressions::Inputs::B)},
+	   {{mx::Category::Mix,                   TEXT("bg")},          ExpressionInput(UE::Expressions::Inputs::A)},
+	   {{mx::Category::Mix,                   TEXT("mix")},		    ExpressionInput(UE::Expressions::Inputs::Factor)},
+	   {{mx::Category::Noise2D,               TEXT("amplitude")},   ExpressionInput(UE::Expressions::Inputs::B)},              // The amplitude of the noise is connected to a multiply node
+	   {{mx::Category::Noise2D,               TEXT("pivot")},       ExpressionInput(UE::Expressions::Inputs::B)},              // The pivot of the noise is connected to a add node
+	   {{mx::Category::Noise3D,               TEXT("amplitude")},   ExpressionInput(UE::Expressions::Inputs::B)},              // The amplitude of the noise is connected to a multiply node
+	   {{mx::Category::Noise3D,               TEXT("pivot")},       ExpressionInput(UE::Expressions::Inputs::B)},              // The pivot of the noise is connected to a add node
+	   {{mx::Category::Normalize,             TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::VectorInput)},
+	   {{mx::Category::NormalMap,             TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::Normal)},
+	   {{mx::Category::NormalMap,             TEXT("scale")},       ExpressionInput(UE::Expressions::Inputs::Flatness)},
+	   {{mx::Category::Outside,               TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::A)},			  // Outside is treated as Multiply node
+	   {{mx::Category::Outside,               TEXT("mask")},        ExpressionInput(UE::Expressions::Inputs::B)},			  // Outside is treated as Multiply node
+	   {{mx::Category::Power,                 TEXT("in1")},         ExpressionInput(UE::Expressions::Inputs::Base)},
+	   {{mx::Category::Power,                 TEXT("in2")},         ExpressionInput(UE::Expressions::Inputs::Exponent)},
+	   {{mx::Category::Refract,               TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::RayDirection)},
+	   {{mx::Category::Refract,               TEXT("normal")},      ExpressionInput(UE::Expressions::Inputs::SurfaceNormal)},
+	   {{mx::Category::Refract,               TEXT("ior")},         ExpressionInput(UE::Expressions::Inputs::RefractiveIndexOrigin)},
+	   {{mx::Category::Rotate2D,              TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::Coordinate)},
+	   {{mx::Category::Rotate2D,              TEXT("amount")},      ExpressionInput(UE::Expressions::Inputs::Time)},
+	   {{mx::Category::Rotate3D,              TEXT("amount")},      ExpressionInput(UE::Expressions::Inputs::RotationAngle)},
+	   {{mx::Category::Rotate3D,              TEXT("axis")},		ExpressionInput(UE::Expressions::Inputs::NormalizedRotationAxis)},
+	   {{mx::Category::Rotate3D,              TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::Position)},
+	   {{mx::Category::Saturate,              TEXT("amount")},      ExpressionInput(UE::Expressions::Inputs::Fraction)},
+	   {{mx::Category::Smoothstep,            TEXT("in")},          ExpressionInput(UE::Expressions::Inputs::Value)},
+	   {{mx::Category::Switch,                TEXT("in1")},         ExpressionInput(UE::Expressions::Inputs::in1)},
+	   {{mx::Category::Switch,                TEXT("in2")},         ExpressionInput(UE::Expressions::Inputs::in2)},
+	   {{mx::Category::Switch,                TEXT("in3")},         ExpressionInput(UE::Expressions::Inputs::in3)},
+	   {{mx::Category::Switch,                TEXT("in4")},         ExpressionInput(UE::Expressions::Inputs::in4)},
+	   {{mx::Category::Switch,                TEXT("in5")},         ExpressionInput(UE::Expressions::Inputs::in5)},
+	   {{mx::Category::Switch,                TEXT("which")},       ExpressionInput(UE::Expressions::Inputs::SwitchValue)},
 	}
 	, MatchingMaterialExpressions {
 		// Math nodes
-		{MaterialX::Category::Absval,       TEXT("Abs")},
-		{MaterialX::Category::Add,          TEXT("Add")},
-		{MaterialX::Category::Acos,         TEXT("Arccosine")},
-		{MaterialX::Category::Asin,         TEXT("Arcsine")},
-		{MaterialX::Category::Atan2,        TEXT("Arctangent2")},
-		{MaterialX::Category::Ceil,         TEXT("Ceil")},
-		{MaterialX::Category::Clamp,        TEXT("Clamp")},
-		{MaterialX::Category::Cos,          TEXT("Cosine")},
-		{MaterialX::Category::CrossProduct, TEXT("Crossproduct")},
-		{MaterialX::Category::Divide,       TEXT("Divide")},
-		{MaterialX::Category::Distance,     TEXT("Distance")},
-		{MaterialX::Category::DotProduct,   TEXT("Dotproduct")},
-		{MaterialX::Category::Exp,          TEXT("Exponential")},
-		{MaterialX::Category::Floor,        TEXT("Floor")},
-		{MaterialX::Category::Invert,       TEXT("Subtract")},
-		{MaterialX::Category::Ln,           TEXT("Logarithm")},
-		{MaterialX::Category::Magnitude,    TEXT("Length")},
-		{MaterialX::Category::Max,          TEXT("Max")},
-		{MaterialX::Category::Min,          TEXT("Min")},
-		{MaterialX::Category::Modulo,       TEXT("Fmod")},
-		{MaterialX::Category::Multiply,     TEXT("Multiply")},
-		{MaterialX::Category::Normalize,    TEXT("Normalize")},
-		{MaterialX::Category::Power,        TEXT("Power")},
-		{MaterialX::Category::RampLR,       TEXT("MaterialXRampLeftRight")},
-		{MaterialX::Category::RampTB,       TEXT("MaterialXRampTopBottom")},
-		{MaterialX::Category::Round,        TEXT("Round")},
-		{MaterialX::Category::Sign,         TEXT("Sign")},
-		{MaterialX::Category::Sin,          TEXT("Sine")},
-		{MaterialX::Category::SplitLR,      TEXT("MaterialXSplitLeftRight")},
-		{MaterialX::Category::SplitTB,      TEXT("MaterialXSplitTopBottom")},
-		{MaterialX::Category::Sqrt,         TEXT("SquareRoot")},
-		{MaterialX::Category::Sub,          TEXT("Subtract")},
-		{MaterialX::Category::Tan,          TEXT("Tangent")},
+		{mx::Category::Absval,       UE::Expressions::Names::Abs},
+		{mx::Category::Add,          UE::Expressions::Names::Add},
+		{mx::Category::Acos,         UE::Expressions::Names::Arccosine},
+		{mx::Category::Asin,         UE::Expressions::Names::Arcsine},
+		{mx::Category::Atan2,        UE::Expressions::Names::Arctangent2},
+		{mx::Category::Ceil,         UE::Expressions::Names::Ceil},
+		{mx::Category::Clamp,        UE::Expressions::Names::Clamp},
+		{mx::Category::Cos,          UE::Expressions::Names::Cosine},
+		{mx::Category::CrossProduct, UE::Expressions::Names::Crossproduct},
+		{mx::Category::Divide,       UE::Expressions::Names::Divide},
+		{mx::Category::Distance,     UE::Expressions::Names::Distance},
+		{mx::Category::DotProduct,   UE::Expressions::Names::Dotproduct},
+		{mx::Category::Exp,          UE::Expressions::Names::Exponential},
+		{mx::Category::Floor,        UE::Expressions::Names::Floor},
+		{mx::Category::Invert,       UE::Expressions::Names::Subtract},
+		{mx::Category::Ln,           UE::Expressions::Names::Logarithm},
+		{mx::Category::Magnitude,    UE::Expressions::Names::Length},
+		{mx::Category::Max,          UE::Expressions::Names::Max},
+		{mx::Category::Min,          UE::Expressions::Names::Min},
+		{mx::Category::Modulo,       UE::Expressions::Names::Fmod},
+		{mx::Category::Multiply,     UE::Expressions::Names::Multiply},
+		{mx::Category::Normalize,    UE::Expressions::Names::Normalize},
+		{mx::Category::Power,        UE::Expressions::Names::Power},
+		{mx::Category::RampLR,       UE::Expressions::Names::MaterialXRampLeftRight},
+		{mx::Category::RampTB,       UE::Expressions::Names::MaterialXRampTopBottom},
+		{mx::Category::Round,        UE::Expressions::Names::Round},
+		{mx::Category::Sign,         UE::Expressions::Names::Sign},
+		{mx::Category::Sin,          UE::Expressions::Names::Sine},
+		{mx::Category::SplitLR,      UE::Expressions::Names::MaterialXSplitLeftRight},
+		{mx::Category::SplitTB,      UE::Expressions::Names::MaterialXSplitTopBottom},
+		{mx::Category::Sqrt,         UE::Expressions::Names::SquareRoot},
+		{mx::Category::Sub,          UE::Expressions::Names::Subtract},
+		{mx::Category::Tan,          UE::Expressions::Names::Tangent},
 		// Compositing nodes
-		{MaterialX::Category::Burn,         TEXT("MaterialXBurn")},
-		{MaterialX::Category::Difference,   TEXT("MaterialXDifference")},
-		{MaterialX::Category::Disjointover, TEXT("MaterialXDisjointover")},
-		{MaterialX::Category::Dodge,        TEXT("MaterialXDodge")},
-		{MaterialX::Category::In,           TEXT("MaterialXIn")},
-		{MaterialX::Category::Inside,       TEXT("Multiply")},
-		{MaterialX::Category::Mask,         TEXT("MaterialXMask")},
-		{MaterialX::Category::Matte,        TEXT("MaterialXMatte")},
-		{MaterialX::Category::Minus,        TEXT("MaterialXMinus")},
-		{MaterialX::Category::Mix,          TEXT("Lerp")},
-		{MaterialX::Category::Out,          TEXT("MaterialXOut")},
-		{MaterialX::Category::Over,         TEXT("MaterialXOver")},
-		{MaterialX::Category::Overlay,      TEXT("MaterialXOverlay")},
-		{MaterialX::Category::Plus,         TEXT("MaterialXPlus")},
-		{MaterialX::Category::Premult,      TEXT("MaterialXPremult")},
-		{MaterialX::Category::Screen,       TEXT("MaterialXScreen")},
-		{MaterialX::Category::Unpremult,    TEXT("MaterialXUnpremult")},
+		{mx::Category::Burn,         UE::Expressions::Names::MaterialXBurn},
+		{mx::Category::Difference,   UE::Expressions::Names::MaterialXDifference},
+		{mx::Category::Disjointover, UE::Expressions::Names::MaterialXDisjointover},
+		{mx::Category::Dodge,        UE::Expressions::Names::MaterialXDodge},
+		{mx::Category::In,           UE::Expressions::Names::MaterialXIn},
+		{mx::Category::Inside,       UE::Expressions::Names::Multiply},
+		{mx::Category::Mask,         UE::Expressions::Names::MaterialXMask},
+		{mx::Category::Matte,        UE::Expressions::Names::MaterialXMatte},
+		{mx::Category::Minus,        UE::Expressions::Names::MaterialXMinus},
+		{mx::Category::Mix,          UE::Expressions::Names::Lerp},
+		{mx::Category::Out,          UE::Expressions::Names::MaterialXOut},
+		{mx::Category::Over,         UE::Expressions::Names::MaterialXOver},
+		{mx::Category::Overlay,      UE::Expressions::Names::MaterialXOverlay},
+		{mx::Category::Plus,         UE::Expressions::Names::MaterialXPlus},
+		{mx::Category::Premult,      UE::Expressions::Names::MaterialXPremult},
+		{mx::Category::Screen,       UE::Expressions::Names::MaterialXScreen},
+		{mx::Category::Unpremult,    UE::Expressions::Names::MaterialXUnpremult},
 		// Channel nodes
-		{MaterialX::Category::Combine2,     TEXT("AppendVector")},
-		{MaterialX::Category::Combine3,     TEXT("MaterialXAppend3Vector")},
-		{MaterialX::Category::Combine4,     TEXT("MaterialXAppend4Vector")},
+		{mx::Category::Combine2,     UE::Expressions::Names::AppendVector},
+		{mx::Category::Combine3,     UE::Expressions::Names::MaterialXAppend3Vector},
+		{mx::Category::Combine4,     UE::Expressions::Names::MaterialXAppend4Vector},
 		// PBR
-		{MaterialX::Category::Blackbody,    TEXT("BlackBody")},
+		{mx::Category::Blackbody,    UE::Expressions::Names::BlackBody},
 		// Procedural2D nodes
-		{MaterialX::Category::Ramp4,        TEXT("MaterialXRamp4")},
-		{MaterialX::Category::RampLR,       TEXT("MaterialXRampLeftRight")},
-		{MaterialX::Category::RampTB,       TEXT("MaterialXRampTopBottom")},
-		{MaterialX::Category::SplitLR,      TEXT("MaterialXSplitLeftRight")},
-		{MaterialX::Category::SplitTB,      TEXT("MaterialXSplitTopBottom")},
+		{mx::Category::Ramp4,        UE::Expressions::Names::MaterialXRamp4},
+		{mx::Category::RampLR,       UE::Expressions::Names::MaterialXRampLeftRight},
+		{mx::Category::RampTB,       UE::Expressions::Names::MaterialXRampTopBottom},
+		{mx::Category::SplitLR,      UE::Expressions::Names::MaterialXSplitLeftRight},
+		{mx::Category::SplitTB,      UE::Expressions::Names::MaterialXSplitTopBottom},
 		// Procedural3D nodes
-		{MaterialX::Category::Fractal3D,    TEXT("MaterialXFractal3D")},
+		{mx::Category::Fractal3D,    UE::Expressions::Names::MaterialXFractal3D},
 		// Geometric nodes 
-		{MaterialX::Category::GeomColor,	TEXT("VertexColor")},
+		{mx::Category::GeomColor,    UE::Expressions::Names::VertexColor},
 		// Adjustment nodes,
-		{MaterialX::Category::HsvToRgb,		TEXT("HsvToRgb")},
-		{MaterialX::Category::Luminance,    TEXT("MaterialXLuminance")},
-		{MaterialX::Category::Remap,        TEXT("MaterialXRemap")},
-		{MaterialX::Category::RgbToHsv,		TEXT("RgbToHsv")},
-		{MaterialX::Category::Saturate,		TEXT("Desaturation")},
-		{MaterialX::Category::Smoothstep,   TEXT("SmoothStep")}
+		{mx::Category::HsvToRgb,     UE::Expressions::Names::HsvToRgb},
+		{mx::Category::Luminance,    UE::Expressions::Names::MaterialXLuminance},
+		{mx::Category::Remap,        UE::Expressions::Names::MaterialXRemap},
+		{mx::Category::RgbToHsv,     UE::Expressions::Names::RgbToHsv},
+		{mx::Category::Saturate,     UE::Expressions::Names::Desaturation},
+		{mx::Category::Smoothstep,   UE::Expressions::Names::SmoothStep}
 	}
-	, MaterialExpressionInputs {
-		TEXT("A"),
-		TEXT("Alpha"),
-		TEXT("Amplitude"),
-		TEXT("B"),
-		TEXT("Base"),
-		TEXT("C"),
-		TEXT("Center"),
-		TEXT("Coordinate"),
-		TEXT("Coordinates"),
-		TEXT("D"),
-		TEXT("Default"),
-		TEXT("Exponent"),
-		TEXT("Factor"),
-		TEXT("Fraction"),
-		TEXT("Input"),
-		TEXT("InputLow"),
-		TEXT("InputHigh"),
-		TEXT("Lacunarity"),
-		TEXT("LuminanceFactors"),
-		TEXT("Max"),
-		TEXT("Min"),
-		TEXT("Octaves"),
-		TEXT("Offset"),
-		TEXT("Pivot"),
-		TEXT("Position"),
-		TEXT("RotationAngle"),
-		TEXT("Scale"),
-		TEXT("SwitchValue"),
-		TEXT("TargetLow"),
-		TEXT("TargetHigh"),
-		TEXT("Temp"),
-		TEXT("Time"),
-		TEXT("Value"),
-		TEXT("VectorInput"),
-		TEXT("X"),
-		TEXT("Y"),
-
-		// case for Refract material function
-		TEXT("Ray Direction"),
-		TEXT("Surface Normal"),
-		TEXT("Refractive Index Origin"),
-		TEXT("Refractive Index Target"),
-	}
-	, MaterialXContainerDelegates{
+	, MaterialXContainerDelegates {
 		{mx::Category::OpenPBRSurface, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXOpenPBRSurfaceShader::MakeInstance)},
 		{mx::Category::Surface, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXSurfaceShader::MakeInstance)},
 		{mx::Category::SurfaceUnlit, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXSurfaceUnlitShader::MakeInstance)},
@@ -239,69 +198,62 @@ FMaterialXManager::FMaterialXManager()
 		{mx::Category::SpotLight, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXSpotLightShader::MakeInstance)},
 		{mx::SURFACE_MATERIAL_NODE_STRING.c_str(), FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXSurfaceMaterial::MakeInstance)}
 	}
+	, MatchingMaterialFunctions {
+		// BSDF Nodes
+		{mx::Category::BurleyDiffuseBSDF,		FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::BurleyDiffuse}},
+		{mx::Category::ConductorBSDF,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::Conductor}},
+		{mx::Category::DielectricBSDF,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::Dielectric}},
+		{mx::Category::GeneralizedSchlickBSDF,	FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::GeneralizedSchlick}},
+		{mx::Category::OrenNayarDiffuseBSDF ,	FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::OrenNayarDiffuse}},
+		{mx::Category::SheenBSDF,				FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::Sheen}},
+		{mx::Category::SubsurfaceBSDF ,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::Subsurface}},
+		{mx::Category::ThinFilmBSDF,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::ThinFilm}},
+		{mx::Category::TranslucentBSDF,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::Translucent}},
+		// EDF Nodes
+		{mx::Category::ConicalEDF,				FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXEDF>{}, EInterchangeMaterialXEDF::Conical}},
+		{mx::Category::MeasuredEDF,				FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXEDF>{}, EInterchangeMaterialXEDF::Measured}},
+		{mx::Category::UniformEDF,				FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXEDF>{}, EInterchangeMaterialXEDF::Uniform}},
+		// VDF Nodes
+		{mx::Category::AbsorptionVDF,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXVDF>{}, EInterchangeMaterialXVDF::Absorption}},
+		{mx::Category::AnisotropicVDF,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXVDF>{}, EInterchangeMaterialXVDF::Anisotropic}},
+		// Utility nodes
+		{mx::Category::ArtisticIOR,				FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_Artistic_IOR.MX_Artistic_IOR")}},
+		{mx::Category::RoughnessAnisotropy,		FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_Roughness_Anisotropy.MX_Roughness_Anisotropy")}},
+		{mx::Category::RoughnessDual,			FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_Roughness_Dual.MX_Roughness_Dual")}},
+		// Math
+		{mx::Category::Place2D,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_Place2D.MX_Place2D")}},
+		{mx::Category::Refract,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/Engine/Functions/Engine_MaterialFunctions01/Vectors/Refract.Refract")}},
+		//ColorTransform
+		{mx::Category::ACEScgToLinRec709,		FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_ACEScgToRec709.MX_ACEScgToRec709")}},
+		{mx::Category::AdobeRgbToLinRec709,		FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_AdobeRGBToRec709.MX_AdobeRGBToRec709")}},
+		{mx::Category::LinAdobeRgbToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_LinearAdobeRGBToRec709.MX_LinearAdobeRGBToRec709")}},
+		{mx::Category::LinDisplayP3ToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_LinearDisplayP3ToRec709.MX_LinearDisplayP3ToRec709")}},
+		{mx::Category::SrgbDisplayP3ToLinRec709,FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_SrgbDisplayP3ToRec709.MX_SrgbDisplayP3ToRec709")}},
+		{mx::Category::SrgbTextureToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_SrgbToRec709.MX_SrgbToRec709")}},
+	}
 	, bIsSubstrateEnabled{ IInterchangeImportModule::IsAvailable() ? IInterchangeImportModule::Get().IsSubstrateEnabled() : false }
 {
-		MatchingMaterialFunctions = {
-			// BSDF Nodes
-			{mx::Category::BurleyDiffuseBSDF,		FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::BurleyDiffuse}},
-			{mx::Category::ConductorBSDF,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::Conductor}},
-			{mx::Category::DielectricBSDF,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::Dielectric}},
-			{mx::Category::GeneralizedSchlickBSDF,	FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::GeneralizedSchlick}},
-			{mx::Category::OrenNayarDiffuseBSDF ,	FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::OrenNayarDiffuse}},
-			{mx::Category::SheenBSDF,				FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::Sheen}},
-			{mx::Category::SubsurfaceBSDF ,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::Subsurface}},
-			{mx::Category::ThinFilmBSDF,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::ThinFilm}},
-			{mx::Category::TranslucentBSDF,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXBSDF>{}, EInterchangeMaterialXBSDF::Translucent}},
-			// EDF Nodes
-			{mx::Category::ConicalEDF,				FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXEDF>{}, EInterchangeMaterialXEDF::Conical}},
-			{mx::Category::MeasuredEDF,				FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXEDF>{}, EInterchangeMaterialXEDF::Measured}},
-			{mx::Category::UniformEDF,				FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXEDF>{}, EInterchangeMaterialXEDF::Uniform}},
-			// VDF Nodes
-			{mx::Category::AbsorptionVDF,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXVDF>{}, EInterchangeMaterialXVDF::Absorption}},
-			{mx::Category::AnisotropicVDF,			FMaterialXMaterialFunction{TInPlaceType<EInterchangeMaterialXVDF>{}, EInterchangeMaterialXVDF::Anisotropic}},
-			// Utility nodes
-			{mx::Category::ArtisticIOR,				FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_Artistic_IOR.MX_Artistic_IOR")}},
-			{mx::Category::RoughnessAnisotropy,		FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_Roughness_Anisotropy.MX_Roughness_Anisotropy")}},
-			{mx::Category::RoughnessDual,			FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_Roughness_Dual.MX_Roughness_Dual")}},
-			// Math
-			{mx::Category::Place2D,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_Place2D.MX_Place2D")}},
-			{mx::Category::Refract,					FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/Engine/Functions/Engine_MaterialFunctions01/Vectors/Refract.Refract")}},
-			//ColorTransform
-			{mx::Category::ACEScgToLinRec709,		FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_ACEScgToRec709.MX_ACEScgToRec709")}},
-			{mx::Category::AdobeRgbToLinRec709,		FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_AdobeRGBToRec709.MX_AdobeRGBToRec709")}},
-			{mx::Category::LinAdobeRgbToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_LinearAdobeRGBToRec709.MX_LinearAdobeRGBToRec709")}},
-			{mx::Category::LinDisplayP3ToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_LinearDisplayP3ToRec709.MX_LinearDisplayP3ToRec709")}},
-			{mx::Category::SrgbDisplayP3ToLinRec709,FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_SrgbDisplayP3ToRec709.MX_SrgbDisplayP3ToRec709")}},
-			{mx::Category::SrgbTextureToLinRec709,	FMaterialXMaterialFunction{TInPlaceType<FString>{}, TEXT("/InterchangeAssets/Functions/MX_SrgbToRec709.MX_SrgbToRec709")}},
-		};
+	if (bIsSubstrateEnabled)
+	{
+		// Vertical Layering
+		MatchingInputNames.Add({ TEXT(""), TEXT("top") }, ExpressionInput(UE::Expressions::Inputs::Top));
+		MatchingInputNames.Add({ TEXT(""), TEXT("base") }, ExpressionInput(UE::Expressions::Inputs::Bottom));
+		MatchingMaterialExpressions.Add({ mx::Category::Layer }, UE::Expressions::Names::SubstrateVerticalLayering);
 
-		if(bIsSubstrateEnabled)
-		{
-			// Vertical Layering
-			MatchingInputNames.Add({ TEXT(""), TEXT("top") }, TEXT("Top"));
-			MatchingInputNames.Add({ TEXT(""), TEXT("base") }, TEXT("Bottom"));
-			MaterialExpressionInputs.Add(TEXT("Top"));
-			MaterialExpressionInputs.Add(TEXT("Bottom"));
-			MatchingMaterialExpressions.Add({ MaterialX::Category::Layer }, TEXT("SubstrateVerticalLayering"));
+		// Horizontal Layering, MaterialX names it mix so we have to be careful not to take the lerp expression
+		MatchingInputNames.Add({ FKeyCategoryNodegroup{mx::Category::Mix, mx::NodeGroup::PBR}, TEXT("bg") }, ExpressionInput(UE::Expressions::Inputs::Background));
+		MatchingInputNames.Add({ FKeyCategoryNodegroup{mx::Category::Mix, mx::NodeGroup::PBR}, TEXT("fg") }, ExpressionInput(UE::Expressions::Inputs::Foreground));
+		MatchingInputNames.Add({ FKeyCategoryNodegroup{mx::Category::Mix, mx::NodeGroup::PBR}, TEXT("mix") }, ExpressionInput(UE::Expressions::Inputs::Mix));
+		MatchingMaterialExpressions.Add({ mx::Category::Mix, mx::NodeGroup::PBR }, UE::Expressions::Names::SubstrateHorizontalMixing);
 
-			// Horizontal Layering, MaterialX names it mix so we have to be careful not to take the lerp expression
-			MatchingInputNames.Add({ FKeyCategoryNodegroup{MaterialX::Category::Mix, MaterialX::NodeGroup::PBR}, TEXT("bg") }, TEXT("Background"));
-			MatchingInputNames.Add({ FKeyCategoryNodegroup{MaterialX::Category::Mix, MaterialX::NodeGroup::PBR}, TEXT("fg") }, TEXT("Foreground"));
-			MatchingInputNames.Add({ FKeyCategoryNodegroup{MaterialX::Category::Mix, MaterialX::NodeGroup::PBR}, TEXT("mix") }, TEXT("Mix"));
-			MaterialExpressionInputs.Add(TEXT("Background"));
-			MaterialExpressionInputs.Add(TEXT("Foreground"));
-			MaterialExpressionInputs.Add(TEXT("Mix"));
-			MatchingMaterialExpressions.Add({ MaterialX::Category::Mix, MaterialX::NodeGroup::PBR }, TEXT("SubstrateHorizontalMixing"));
+		// Add
+		MatchingMaterialExpressions.Add({ mx::Category::Add, mx::NodeGroup::PBR }, UE::Expressions::Names::SubstrateAdd);
 
-			// Add
-			MatchingMaterialExpressions.Add({ MaterialX::Category::Add, MaterialX::NodeGroup::PBR }, TEXT("SubstrateAdd"));
-
-			// Multiply
-			MatchingInputNames.Add({ FKeyCategoryNodegroup{MaterialX::Category::Multiply, MaterialX::NodeGroup::PBR}, TEXT("in2") }, TEXT("Weight"));
-			MaterialExpressionInputs.Add(TEXT("Weight"));
-			MatchingMaterialExpressions.Add({ MaterialX::Category::Multiply, MaterialX::NodeGroup::PBR }, TEXT("SubstrateWeight"));
-		}
+		// Multiply
+		MatchingInputNames.Add({ FKeyCategoryNodegroup{mx::Category::Multiply, mx::NodeGroup::PBR}, TEXT("in2") }, ExpressionInput(UE::Expressions::Inputs::Weight));
+		MatchingMaterialExpressions.Add({ mx::Category::Multiply, mx::NodeGroup::PBR }, UE::Expressions::Names::SubstrateWeight);
 	}
+}
 
 FMaterialXManager& FMaterialXManager::GetInstance()
 {
@@ -380,6 +332,13 @@ bool FMaterialXManager::IsSubstrateEnabled() const
 {
 	return bIsSubstrateEnabled;
 }
+
+const TCHAR* FMaterialXManager::ExpressionInput(const TCHAR* Input)
+{
+	MaterialExpressionInputs.FindOrAdd(Input);
+	return Input;
+}
+
 #endif
 
 namespace UE::Interchange::MaterialX
