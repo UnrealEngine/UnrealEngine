@@ -493,6 +493,8 @@ void FFontFaceEditor::UpdatePreviewFonts()
 	const int PreviewFontNum = UE_ARRAY_COUNT(*PreviewTextBlocks);
 	if (IsFontFaceDistanceFieldEnabled())
 	{
+		// This ensures that font geometry is preprocessed before cloning the face, otherwise it would be needlessly redone for each copy.
+		FontFace->CacheSubFaces();
 		PreviewFaces.SetNum(PreviewFontNum, EAllowShrinking::No);
 		PreviewFonts.SetNum(PreviewFontNum, EAllowShrinking::No);
 		ClonePreviewFontFace(PreviewFaces[0], EFontRasterizationMode::Bitmap);

@@ -992,6 +992,10 @@ public:
 	 */
 	SLATECORE_API SIZE_T GetFontDataAssetResidentMemory(const UObject* FontDataAsset) const;
 
+#if WITH_EDITOR && WITH_FREETYPE
+	SLATECORE_API bool EnsurePreprocessedFontGeometry(FFontFaceDataRef FontFaceData);
+#endif
+
 private:
 	// Non-copyable
 	SLATECORE_API FSlateFontCache(const FSlateFontCache&);

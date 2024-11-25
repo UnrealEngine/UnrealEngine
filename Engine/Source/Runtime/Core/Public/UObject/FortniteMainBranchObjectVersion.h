@@ -553,6 +553,9 @@ struct FFortniteMainBranchObjectVersion
 		// Added debug color for physical materials
 		DebugColorForPhysicalMaterials,
 
+		// Added PreprocessedFontGeometry to FFontFaceData
+		AddedPreprocessedFontGeometry,
+
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

@@ -12,6 +12,7 @@
 #include "HAL/PlatformProcess.h"
 #include "Trace/SlateMemoryTags.h"
 
+#include "Fonts/PreprocessedFontGeometry.h"
 #include "Fonts/UnicodeBlockRange.h"
 #include <limits>
 
@@ -420,6 +421,32 @@ FFreeTypeFace::FFreeTypeFace(const EFontLayoutMethod InLayoutMethod)
 	LayoutMethod = InLayoutMethod;
 }
 
+SIZE_T FFreeTypeFace::GetAllocatedMemorySize() const
+{
+#if WITH_FREETYPE
+	if (Memory.IsValid())
+	{
+		return Memory->GetAllocatedSize();
+	}
+#endif
+	return 0;
+}
+
+const UE::Slate::FPreprocessedFontGeometry* FFreeTypeFace::GetPreprocessedFontGeometry() const
+{
+#if WITH_FREETYPE
+	if (Memory.IsValid())
+	{
+		const int32 FaceIndex = FTFace->face_index&0x7fff; // Bits 0-15 according to FreeType documentation
+		if (Memory->GetPreprocessedFontGeometries().IsValidIndex(FaceIndex))
+		{
+			return &Memory->GetPreprocessedFontGeometries()[FaceIndex];
+		}
+	}
+#endif
+	return nullptr;
+}
+
 void FFreeTypeFace::FailAsyncLoad()
 {
 #if WITH_FREETYPE
@@ -448,6 +475,8 @@ void FFreeTypeFace::CompleteAsyncLoad(const FFreeTypeLibrary* InFTLibrary, FFont
 		ensureAlwaysMsgf(FTFace == nullptr, TEXT("FT_New_Memory_Face failed but also returned a non-null FT_Face. This is unexpected and may leak memory!"));
 		FTFace = nullptr;
 	}
+
+	ensureAlwaysMsgf(FTFace == nullptr || (FTFace->face_index&0x7fff) == InFaceIndex, TEXT("FTFace->face_index value differs from requested face index! Avoid using the face_index value"));
 
 	ParseAttributes();
 

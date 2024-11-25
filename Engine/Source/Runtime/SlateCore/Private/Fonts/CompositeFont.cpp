@@ -3,7 +3,9 @@
 #include "Fonts/CompositeFont.h"
 #include "SlateGlobals.h"
 #include "UObject/EditorObjectVersion.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "Fonts/FontFaceInterface.h"
+#include "Fonts/PreprocessedFontGeometry.h"
 #include "Templates/Casts.h"
 #include "Fonts/FontBulkData.h"
 
@@ -14,14 +16,76 @@
 // The total true type memory we are using for resident font faces
 DECLARE_MEMORY_STAT(TEXT("Resident Font Memory (TTF/OTF)"), STAT_SlateRawFontDataMemory, STATGROUP_SlateMemory);
 
+FFontFaceData::FFontFaceData()
+{
+}
+
+FFontFaceData::FFontFaceData(TArray<uint8>&& InData)
+	: Data(MoveTemp(InData))
+{
+	TrackMemoryUsage();
+}
+
+FFontFaceData::~FFontFaceData()
+{
+	UntrackMemoryUsage();
+}
+
+void FFontFaceData::SetData(TArray<uint8>&& InData)
+{
+	UntrackMemoryUsage();
+	Data = MoveTemp(InData);
+	PreprocessedFontGeometries.Reset();
+	TrackMemoryUsage();
+}
+
+void FFontFaceData::SetPreprocessedFontGeometries(TArray<UE::Slate::FPreprocessedFontGeometry>&& InPreprocessedFontGeometries)
+{
+	UntrackMemoryUsage();
+	PreprocessedFontGeometries = MoveTemp(InPreprocessedFontGeometries);
+	TrackMemoryUsage();
+}
+
+SIZE_T FFontFaceData::GetAllocatedSize() const
+{
+	SIZE_T TotalSize = Data.GetAllocatedSize()+PreprocessedFontGeometries.GetAllocatedSize();
+	for (const UE::Slate::FPreprocessedFontGeometry &SubFaceGeometry : PreprocessedFontGeometries)
+	{
+		TotalSize += SubFaceGeometry.GetAllocatedSize();
+	}
+	return TotalSize;
+}
+
+void FFontFaceData::Serialize(FArchive& Ar)
+{
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (Ar.IsLoading())
+	{
+		UntrackMemoryUsage();
+	}
+	Ar << Data;
+	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AddedPreprocessedFontGeometry)
+	{
+		Ar << PreprocessedFontGeometries;
+	}
+	else if (Ar.IsLoading())
+	{
+		PreprocessedFontGeometries.Reset();
+	}
+	if (Ar.IsLoading())
+	{
+		TrackMemoryUsage();
+	}
+}
+
 void FFontFaceData::TrackMemoryUsage() const
 {
-	INC_DWORD_STAT_BY(STAT_SlateRawFontDataMemory, Data.GetAllocatedSize());
+	INC_DWORD_STAT_BY(STAT_SlateRawFontDataMemory, GetAllocatedSize());
 }
 
 void FFontFaceData::UntrackMemoryUsage() const
 {
-	DEC_DWORD_STAT_BY(STAT_SlateRawFontDataMemory, Data.GetAllocatedSize());
+	DEC_DWORD_STAT_BY(STAT_SlateRawFontDataMemory, GetAllocatedSize());
 }
 
 FFontData::FFontData()

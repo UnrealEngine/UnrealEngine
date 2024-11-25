@@ -8,16 +8,26 @@
 #include "Containers/StaticArray.h"
 #include "HAL/IConsoleManager.h"
 #include "SlateFontRenderer.h"
+#include "PreprocessedFontGeometry.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Stats/StatsMisc.h"
-#include "ThirdParty/msdfgen/msdfgen.h"
 
-// Disable msdfgen FreeType features if FreeType is not available
-#if defined(MSDFGEN_USE_FREETYPE) && !WITH_FREETYPE
-#undef MSDFGEN_USE_FREETYPE
+// Only enable Skia-dependent features of MSDFgen for Editor build
+#if WITH_EDITOR
+#define MSDFGEN_USE_SKIA
+// Include Windows.h before Skia so that its unnecessary defines are cleaned up and Skia's include will be ignored
+#if PLATFORM_WINDOWS
+#include "Windows/WindowsHWrapper.h"
 #endif
-
+#include "ThirdParty/skia/skia-simplify.h"
 // Including source file directly, as seen in dlmalloc third-party dependency
+#include "ThirdParty/skia/skia-simplify.cpp"
+#endif // WITH_EDITOR
+
+#define MSDFGEN_PARENT_NAMESPACE SlateMsdfgen
+#if !WITH_FREETYPE
+#define MSDFGEN_NO_FREETYPE
+#endif
 #include "ThirdParty/msdfgen/msdfgen.cpp"
 
 CSV_DECLARE_CATEGORY_MODULE_EXTERN(SLATECORE_API, Slate);
@@ -34,6 +44,8 @@ static constexpr double SDF_BOUNDS_MITER_LIMIT = 1.0;
 
 namespace SdfUtils
 {
+
+using namespace SlateMsdfgen;
 
 /**
  * Specifies how the glyph's shape geometry will be mapped into the distance field's pixel coordinate system
@@ -211,29 +223,42 @@ bool FFreeTypeShapeBuilder::Build(TSharedPtr<FFreeTypeFace> InFace,
 		return false;
 	}
 
-	FT_Error Error = ::FT_Load_Glyph(InFace->GetFace(), 
-									 InGlyphIndex, 
-									 FT_LOAD_NO_SCALE
-									 | FT_LOAD_IGNORE_TRANSFORM
-									 | FT_LOAD_NO_HINTING
-									 | FT_LOAD_NO_AUTOHINT
-									 | FT_LOAD_NO_BITMAP);
-	if (Error != 0)
+	UE::Slate::FPreprocessedGlyphGeometryView PreprocessedGlyphGeometry;
+	if (const UE::Slate::FPreprocessedFontGeometry* PreprocessedFontGeometry = InFace->GetPreprocessedFontGeometry())
 	{
-		return false;
-	}
-	if (!FreeTypeUtils::IsGlyphEligibleForSdf(InFace->GetFace()->glyph)
-		|| InFace->GetFace()->glyph->metrics.width <= 0
-		|| InFace->GetFace()->glyph->metrics.height <= 0
-		|| InFace->GetFace()->glyph->outline.n_points <= 0)
-	{
-		return false;
+		PreprocessedGlyphGeometry = PreprocessedFontGeometry->ViewGlyph(InGlyphIndex);
 	}
 
-	Error = msdfgen::readFreetypeOutline(OutMsdfgenShape, &InFace->GetFace()->glyph->outline, 1);
-	if (Error != 0 || OutMsdfgenShape.contours.empty())
+	// Preprocessed glyph geometry may contain the full shape, only load it from FreeType if it does not
+	if (!PreprocessedGlyphGeometry.UpdateGeometry(OutMsdfgenShape))
 	{
-		return false;
+		FT_Error Error = ::FT_Load_Glyph(InFace->GetFace(), 
+										 InGlyphIndex, 
+										 FT_LOAD_NO_SCALE
+										 | FT_LOAD_IGNORE_TRANSFORM
+										 | FT_LOAD_NO_HINTING
+										 | FT_LOAD_NO_AUTOHINT
+										 | FT_LOAD_NO_BITMAP);
+		if (Error != 0)
+		{
+			return false;
+		}
+		if (!FreeTypeUtils::IsGlyphEligibleForSdf(InFace->GetFace()->glyph)
+			|| InFace->GetFace()->glyph->metrics.width <= 0
+			|| InFace->GetFace()->glyph->metrics.height <= 0
+			|| InFace->GetFace()->glyph->outline.n_points <= 0)
+		{
+			return false;
+		}
+
+		Error = msdfgen::readFreetypeOutline(OutMsdfgenShape, &InFace->GetFace()->glyph->outline, 1);
+		if (Error != 0 || OutMsdfgenShape.contours.empty())
+		{
+			return false;
+		}
+
+		// Preprocessed glyph data may also contain information about reversed contour windings. If not, this will have no effect.
+		PreprocessedGlyphGeometry.UpdateWindings(OutMsdfgenShape);
 	}
 
 	// MSDFgen uses bottom-up Y coordinates but UE uses top-down.

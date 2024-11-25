@@ -330,14 +330,13 @@ public:
 	/**
 	 * Gets the memory size of the loaded font or 0 if the font is streamed
 	 */
-	FORCEINLINE SIZE_T GetAllocatedMemorySize() const
-	{
-#if WITH_FREETYPE
-		return Memory.IsValid() ? Memory->GetData().GetAllocatedSize() : 0;
-#else
-		return 0;
-#endif
-	}
+	SIZE_T GetAllocatedMemorySize() const;
+
+	/**
+	 * Returns the preprocessed font geometry object associated with the font data if available.
+	 * It can only be available if this was initialized with a FontFaceData object.
+	 */
+	const UE::Slate::FPreprocessedFontGeometry* GetPreprocessedFontGeometry() const;
 
 	void OverrideAscent(bool InOverride, int32 Value = 0)
 	{

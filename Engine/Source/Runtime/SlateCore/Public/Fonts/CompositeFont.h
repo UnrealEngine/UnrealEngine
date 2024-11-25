@@ -12,6 +12,14 @@
 class UFontBulkData;
 struct FFontFaceData;
 
+namespace UE
+{
+namespace Slate
+{
+class FPreprocessedFontGeometry;
+}
+}
+
 UENUM()
 enum class EFontHinting : uint8
 {
@@ -60,22 +68,13 @@ struct FFontFaceData
 {
 public:
 	/** Default constructor */
-	FFontFaceData()
-	{
-	}
+	SLATECORE_API FFontFaceData();
 
 	/** Construct from an existing block of font data */
-	FFontFaceData(TArray<uint8>&& InData)
-		: Data(MoveTemp(InData))
-	{
-		TrackMemoryUsage();
-	}
+	SLATECORE_API FFontFaceData(TArray<uint8>&& InData);
 
 	/** Destructor */
-	~FFontFaceData()
-	{
-		UntrackMemoryUsage();
-	}
+	SLATECORE_API ~FFontFaceData();
 
 	/** @return true if this instance has data set on it */
 	bool HasData() const
@@ -84,12 +83,10 @@ public:
 	}
 
 	/** Set from an existing block of font data */
-	void SetData(TArray<uint8>&& InData)
-	{
-		UntrackMemoryUsage();
-		Data = MoveTemp(InData);
-		TrackMemoryUsage();
-	}
+	SLATECORE_API void SetData(TArray<uint8>&& InData);
+	
+	/** Set the preprocessed font geometry data per sub-face for the given font data */
+	SLATECORE_API void SetPreprocessedFontGeometries(TArray<UE::Slate::FPreprocessedFontGeometry>&& InPreprocessedFontGeometries);
 
 	/** @return The data set on this instance */
 	const TArray<uint8>& GetData() const
@@ -97,19 +94,17 @@ public:
 		return Data;
 	}
 
-	/** Serialize the data on this instance to/from an archive */
-	void Serialize(FArchive& Ar)
+	/** @return The preprocessed font geometry per sub-face of the font represented by Data */
+	TArrayView<const UE::Slate::FPreprocessedFontGeometry> GetPreprocessedFontGeometries() const
 	{
-		if (Ar.IsLoading())
-		{
-			UntrackMemoryUsage();
-		}
-		Ar << Data;
-		if (Ar.IsLoading())
-		{
-			TrackMemoryUsage();
-		}
+		return PreprocessedFontGeometries;
 	}
+
+	/** @return the memory size of the raw font data and the associated preprocessed data */
+	SLATECORE_API SIZE_T GetAllocatedSize() const;
+
+	/** Serialize the data on this instance to/from an archive */
+	SLATECORE_API void Serialize(FArchive& Ar);
 
 	/** Helper function to construct a default font face data */
 	static FFontFaceDataRef MakeFontFaceData()
@@ -130,6 +125,9 @@ private:
 
 	/** Internal data */
 	TArray<uint8> Data;
+
+	/** Preprocessed font geometry data per font sub-face */
+	TArray<UE::Slate::FPreprocessedFontGeometry> PreprocessedFontGeometries;
 };
 
 /** Font face rasterization settings */

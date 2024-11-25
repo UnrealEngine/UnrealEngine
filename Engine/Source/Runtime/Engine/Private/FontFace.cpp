@@ -209,6 +209,12 @@ void UFontFace::CacheSubFaces()
 	if (FSlateApplication::IsInitialized())
 	{
 		SubFaces = FSlateApplication::Get().GetRenderer()->GetFontCache()->GetAvailableFontSubFaces(FontFaceData);
+#if WITH_EDITOR && WITH_FREETYPE
+		if (bEnableDistanceFieldRendering && GetDefault<UUserInterfaceSettings>()->bEnableDistanceFieldFontRasterization && IsSlateSdfTextFeatureEnabled())
+		{
+			FSlateApplication::Get().GetRenderer()->GetFontCache()->EnsurePreprocessedFontGeometry(FontFaceData);
+		}
+#endif
 	}
 }
 #endif // WITH_EDITORONLY_DATA
