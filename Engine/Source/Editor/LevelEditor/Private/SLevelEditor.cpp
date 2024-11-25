@@ -768,21 +768,6 @@ TSharedPtr<ISceneOutliner> SLevelEditor::GetMostRecentlyUsedSceneOutliner()
 	return SceneOutlinerPtr.Pin();
 }
 
-TSharedPtr<ISceneOutliner> SLevelEditor::GetSceneOutliner() const
-{
-	// Simply pick the first available outliner
-	for(const TPair<FName, TWeakPtr<ISceneOutliner>>& Outliner : SceneOutliners)
-	{
-		if(TSharedPtr<ISceneOutliner> OutlinerPin = Outliner.Value.Pin())
-		{
-			return OutlinerPin;
-		}
-	}
-
-	// No outliners are open currently
-	return nullptr;
-}
-
 TSharedRef<SDockTab> SLevelEditor::SummonDetailsPanel( FName TabIdentifier )
 {
 	TSharedRef<SActorDetails> ActorDetails = StaticCastSharedRef<SActorDetails>( CreateActorDetails( TabIdentifier ) );
@@ -1945,11 +1930,6 @@ TArray< TSharedPtr< SLevelViewport > > SLevelEditor::GetViewports() const
 TSharedPtr<SLevelViewport> SLevelEditor::GetActiveViewportInterface()
 {
 	return GetActiveViewport();
-}
-
-TSharedPtr<FAssetThumbnailPool> SLevelEditor::GetThumbnailPool() const
-{
-	return UThumbnailManager::Get().GetSharedThumbnailPool();
 }
 
 void SLevelEditor::AppendCommands( const TSharedRef<FUICommandList>& InCommandsToAppend )

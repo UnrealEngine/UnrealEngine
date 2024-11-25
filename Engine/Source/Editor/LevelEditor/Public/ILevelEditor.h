@@ -37,17 +37,6 @@ public:
 	/** Summons a context menu for this level editor at the mouse cursor's location */
 	virtual void SummonLevelViewportContextMenu(const FTypedElementHandle& HitProxyElement = FTypedElementHandle()) = 0;
 
-	UE_DEPRECATED(5.0, "Use the SummonLevelViewportContextMenu overload which takes a FTypedElementHandle.")
-	void SummonLevelViewportContextMenu(AActor* HitProxyActor)
-	{
-		FTypedElementHandle HitProxyElement;
-		if (HitProxyActor)
-		{
-			HitProxyElement = UEngineElementsLibrary::AcquireEditorActorElementHandle(HitProxyActor);
-		}
-		SummonLevelViewportContextMenu(HitProxyElement);
-	}
-
 	/** Gets the title for the context menu for this level editor */
 	virtual FText GetLevelViewportContextMenuTitle() const = 0;
 
@@ -62,10 +51,6 @@ public:
 	
 	/** Gets the active level viewport for this level editor */
 	virtual TSharedPtr<SLevelViewport> GetActiveViewportInterface() = 0;
-
-	/** Get the thumbnail pool used by this level editor */
-	UE_DEPRECATED(5.0, "GetThumbnailPool has been replaced by UThumbnailManager::Get().GetSharedThumbnailPool().")
-	virtual TSharedPtr< class FAssetThumbnailPool > GetThumbnailPool() const = 0;
 
 	/** Access the level editor's action command list */
 	virtual const TSharedPtr< FUICommandList >& GetLevelEditorActions() const = 0;
@@ -94,10 +79,6 @@ public:
 
 	UE_DEPRECATED(5.5, "Use AddActorDetailsSCSEditorUICustomization/RemoveActorDetailsSCSEditorUICustomization instead.")
 	virtual void SetActorDetailsSCSEditorUICustomization(TSharedPtr<class ISCSEditorUICustomization> ActorDetailsSCSEditorUICustomization) {};
-
-	/** Return the most recently interacted with Outliner */
-	UE_DEPRECATED(5.1, "The Level Editor has multiple outliners, use GetAllSceneOutliners() or GetMostRecentlyUsedSceneOutliner() instead to avoid ambiguity")
-	virtual TSharedPtr<ISceneOutliner> GetSceneOutliner() const = 0;
 
 	/** Get an array containing weak pointers to all 4 Scene Outliners which could be potentially active */
 	virtual TArray<TWeakPtr<ISceneOutliner>> GetAllSceneOutliners() const = 0;

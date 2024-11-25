@@ -77,9 +77,6 @@ public:
 	virtual const TArray< TSharedPtr< class IToolkit > >& GetHostedToolkits() const override;
 	virtual TArray< TSharedPtr< SLevelViewport > > GetViewports() const override;
 	virtual TSharedPtr<SLevelViewport> GetActiveViewportInterface() override;
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	virtual TSharedPtr< class FAssetThumbnailPool > GetThumbnailPool() const override;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	virtual void AppendCommands( const TSharedRef<FUICommandList>& InCommandsToAppend ) override;
 	virtual void AddStandaloneLevelViewport( const TSharedRef<SLevelViewport>& LevelViewport ) override;
 
@@ -113,8 +110,6 @@ public:
 	 * @param InKeyEvent	The event which just occurred	
 	 */
 	virtual FReply OnKeyDownInViewport( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
-
-	bool CanCloseApp();
 
 	/** Returns the full action list for this level editor instance */
 	virtual const TSharedPtr< FUICommandList >& GetLevelEditorActions() const override
@@ -162,10 +157,6 @@ public:
 	
 	/** Return the most recently interacted with Outliner */
 	virtual TSharedPtr<ISceneOutliner> GetMostRecentlyUsedSceneOutliner() override;
-	
-	/** Return the most recently interacted with Outliner */
-	UE_DEPRECATED(5.1, "The Level Editor has multiple outliners, use GetAllSceneOutliners() or GetMostRecentlyUsedSceneOutliner() instead to avoid ambiguity")
-	virtual TSharedPtr<ISceneOutliner> GetSceneOutliner() const override;
 
 	virtual TWeakPtr<UE::WorldHierarchy::IWorldHierarchy> GetWorldHierarchy() override { return WorldHierarchy; }
 	
@@ -219,9 +210,6 @@ private:
 	 * @param InKeyEvent	The event which just occurred	
 	 */
 	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
-
-	/** Callback for when the property view changes */
-	void OnPropertyObjectArrayChanged(const FString& NewTitle, const TArray< UObject* >& UObjects );
 
 	/** Callback for when the level editor layout has changed */
 	void OnLayoutHasChanged();
