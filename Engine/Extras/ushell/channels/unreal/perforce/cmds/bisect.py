@@ -55,6 +55,9 @@ class _Bisectomatron(object):
 
 #-------------------------------------------------------------------------------
 def _resolve_script_path(script_path):
+    if os.name != "nt" and script_path.endswith(".sh"):
+        raise ValueError(f"A suitable script interpreter should also specified; 'bash {script_path}'");
+
     import shutil
     if whiched := shutil.which(script_path):
         return Path(whiched)
@@ -77,7 +80,7 @@ class Bisect(unrealcmd.Cmd):
     is considered next is controlled by the scripts exit code; 0=good, 80=bad, and
     90=failed_build. The exit codes are chosen to avoid interference from general
     scripting errors. Here is an example Batch script that could be used with the
-    command line '.p4 bisect 123 456 path/to/script.bat test_case debug';
+    command line '.p4 bisect 123 456 -- path/to/script.bat test_case debug';
 
       @echo off
       .build editor %2

@@ -22,13 +22,13 @@ fd.bin("fd.exe")
 fd.source("https://github.com/sharkdp/fd/releases/latest", "fd-v([0-9.]+)-x86_64")
 
 #-------------------------------------------------------------------------------
-fzf_win32 = flow.describe.Tool()
-fzf_win32.version("0.54.3")
-fzf_win32.payload("https://github.com/junegunn/fzf/releases/download/v$VERSION/fzf-$VERSION-windows_amd64.zip")
-fzf_win32.sha1("2c3ceab1a099ad3ab30eaffb6edaaa8f1a8ce2b4")
-fzf_win32.platform("win32")
-fzf_win32.bin("fzf.exe")
-fzf_win32.source("https://github.com/junegunn/fzf/releases/latest", r"fzf-(\d+\.\d+\.\d+)-windows")
+fzf = flow.describe.Tool()
+fzf.version("0.54.3")
+fzf.source("https://github.com/junegunn/fzf/releases/latest", r"fzf-(\d+\.\d+\.\d+)-windows")
+if bundle := fzf.bundle(platform="win32"):
+    bundle.payload("https://github.com/junegunn/fzf/releases/download/v$VERSION/fzf-$VERSION-windows_amd64.zip")
+    bundle.bin("fzf.exe")
+    bundle.sha1("2c3ceab1a099ad3ab30eaffb6edaaa8f1a8ce2b4")
 
 #-------------------------------------------------------------------------------
 shell_cmd = flow.describe.Command()

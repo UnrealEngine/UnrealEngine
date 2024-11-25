@@ -5,26 +5,31 @@ from . import _backtrace
 #-------------------------------------------------------------------------------
 class Tool(object):
     class _Bundle(object):
-        def __init__(self):                    self._payloads = []
-        def payload(self, url, filetype=None): self._payloads.append((url, filetype))
+        def __init__(self):                       self._payloads = []; self._bin_paths = []
+        def platform(self, platform):             self._platform = platform
+        def bin(self, bin_path):                  self._bin_paths.append(bin_path)
+        def sha1(self, sha1):                     self._sha1 = sha1
+        def payload(self, url, *, filetype=None): self._payloads.append((url, filetype))
 
     def __init__(self):
-        self._bin_paths = []
         self._bundles = {}
         self._root_dir = None
-        self._sha1 = None
         self._version = None
-        self._platform = None
         self._source = (None, None)
 
-    def sha1(self, sha1):                  self._sha1 = sha1
-    def version(self, version):            self._version = version
-    def platform(self, platform):          self._platform = platform
-    def source(self, url, ver_regex):      self._source = (url, ver_regex)
-    def bin(self, bin_path):               self._bin_paths.append(bin_path)
-    def root_dir(self, root_dir):          self._root_dir = root_dir
-    def bundle(self, name="$"):            return self._bundles.setdefault(name, Tool._Bundle())
-    def payload(self, url, filetype=None): self.bundle().payload(url, filetype)
+    def bundle(self, name="$", *, platform=None):
+        if platform: name += f"-{platform}"
+        bundle = self._bundles.setdefault(name, Tool._Bundle())
+        if platform: bundle.platform(platform)
+        return bundle
+
+    def version(self, version):               self._version = version
+    def source(self, url, ver_regex):         self._source = (url, ver_regex)
+    def root_dir(self, root_dir):             self._root_dir = root_dir
+    def payload(self, url, *, filetype=None): self.bundle().payload(url, filetype=filetype)
+    def platform(self, platform):             self.bundle().platform(platform)
+    def bin(self, bin_path):                  self.bundle().bin(bin_path)
+    def sha1(self, sha1):                     self.bundle().sha1(sha1)
 
     # Implemented elsewhere.
     #def extract(self, src_path, dest_dir):

@@ -1,61 +1,45 @@
 # Copyright Epic Games, Inc. All Rights Reserved.
 
-import sys
 import flow.describe
 
 #-------------------------------------------------------------------------------
-fzf_linux = flow.describe.Tool()
-fzf_linux.version("0.54.3")
-fzf_linux.payload("https://github.com/junegunn/fzf/releases/download/v$VERSION/fzf-$VERSION-linux_amd64.tar.gz")
-fzf_linux.sha1("e46fcd29c453ee61be0d41ca22b7eefd944f91f6")
-fzf_linux.platform("linux")
-fzf_linux.bin("fzf")
-
-fzf_darwin_x64 = flow.describe.Tool()
-fzf_darwin_x64.version("0.54.3")
-fzf_darwin_x64.payload("https://github.com/junegunn/fzf/releases/download/v$VERSION/fzf-$VERSION-darwin_amd64.tar.gz")
-fzf_darwin_x64.sha1("3723b3445037bdaa302d1d365d4940beb4c283c8")
-fzf_darwin_x64.platform("darwin-amd64")
-fzf_darwin_x64.bin("fzf")
-
-fzf_darwin_arm = flow.describe.Tool()
-fzf_darwin_arm.version("0.54.3")
-fzf_darwin_arm.payload("https://github.com/junegunn/fzf/releases/download/v$VERSION/fzf-$VERSION-darwin_arm64.tar.gz")
-fzf_darwin_arm.sha1("c52657e62c095909fb1ac69e6d714eac3a10dc4c")
-fzf_darwin_arm.platform("darwin-arm64")
-fzf_darwin_arm.bin("fzf")
+fzf = flow.describe.Tool()
+fzf.version("0.54.3")
+if bundle := fzf.bundle(platform="linux"):
+    bundle.payload("https://github.com/junegunn/fzf/releases/download/v$VERSION/fzf-$VERSION-linux_amd64.tar.gz")
+    bundle.bin("fzf")
+    bundle.sha1("e46fcd29c453ee61be0d41ca22b7eefd944f91f6")
+if bundle := fzf.bundle(platform="darwin-amd64"):
+    bundle.payload("https://github.com/junegunn/fzf/releases/download/v$VERSION/fzf-$VERSION-darwin_amd64.tar.gz")
+    bundle.bin("fzf")
+    bundle.sha1("3723b3445037bdaa302d1d365d4940beb4c283c8")
+if bundle := fzf.bundle(platform="darwin-arm64"):
+    bundle.payload("https://github.com/junegunn/fzf/releases/download/v$VERSION/fzf-$VERSION-darwin_arm64.tar.gz")
+    bundle.bin("fzf")
+    bundle.sha1("c52657e62c095909fb1ac69e6d714eac3a10dc4c")
 
 
 
 #-------------------------------------------------------------------------------
-ripgrep_win32 = flow.describe.Tool()
-ripgrep_win32.version("14.1.0")
-ripgrep_win32.payload("https://github.com/BurntSushi/ripgrep/releases/download/$VERSION/ripgrep-$VERSION-x86_64-pc-windows-msvc.zip")
-ripgrep_win32.sha1("ba7820c05aeb49050d9242a109e422585c3fc767")
-ripgrep_win32.platform("win32")
-ripgrep_win32.bin("rg.exe")
-ripgrep_win32.source("https://github.com/BurntSushi/ripgrep/releases/latest", r"ripgrep-(\d+\.\d+\.\d+)-x86_64")
-
-ripgrep_linux = flow.describe.Tool()
-ripgrep_linux.version("14.1.0")
-ripgrep_linux.payload("https://github.com/BurntSushi/ripgrep/releases/download/$VERSION/ripgrep-$VERSION-x86_64-unknown-linux-musl.tar.gz")
-ripgrep_linux.sha1("8267841999fa96f5a5a375ed518a24bebef6ca4c")
-ripgrep_linux.platform("linux")
-ripgrep_linux.bin("rg")
-
-ripgrep_darwin_x64 = flow.describe.Tool()
-ripgrep_darwin_x64.version("14.1.0")
-ripgrep_darwin_x64.payload("https://github.com/BurntSushi/ripgrep/releases/download/$VERSION/ripgrep-$VERSION-x86_64-apple-darwin.tar.gz")
-ripgrep_darwin_x64.sha1("0d98d699f08c4eed18f4379734d4e1d973f59cde")
-ripgrep_darwin_x64.platform("darwin-amd64")
-ripgrep_darwin_x64.bin("rg")
-
-ripgrep_darwin_arm = flow.describe.Tool()
-ripgrep_darwin_arm.version("14.1.0")
-ripgrep_darwin_arm.payload("https://github.com/BurntSushi/ripgrep/releases/download/$VERSION/ripgrep-$VERSION-aarch64-apple-darwin.tar.gz")
-ripgrep_darwin_arm.sha1("59d0d543a7e25831b29ebe2943da366d4c005d26")
-ripgrep_darwin_arm.platform("darwin-arm64")
-ripgrep_darwin_arm.bin("rg")
+ripgrep = flow.describe.Tool()
+ripgrep.version("14.1.0")
+ripgrep.source("https://github.com/BurntSushi/ripgrep/releases/latest", r"ripgrep-(\d+\.\d+\.\d+)-x86_64")
+if bundle := ripgrep.bundle(platform="win32"):
+    bundle.payload("https://github.com/BurntSushi/ripgrep/releases/download/$VERSION/ripgrep-$VERSION-x86_64-pc-windows-msvc.zip")
+    bundle.bin("rg.exe")
+    bundle.sha1("ba7820c05aeb49050d9242a109e422585c3fc767")
+if bundle := ripgrep.bundle(platform="linux"):
+    bundle.payload("https://github.com/BurntSushi/ripgrep/releases/download/$VERSION/ripgrep-$VERSION-x86_64-unknown-linux-musl.tar.gz")
+    bundle.bin("rg")
+    bundle.sha1("8267841999fa96f5a5a375ed518a24bebef6ca4c")
+if bundle := ripgrep.bundle(platform="darwin-amd64"):
+    bundle.payload("https://github.com/BurntSushi/ripgrep/releases/download/$VERSION/ripgrep-$VERSION-x86_64-apple-darwin.tar.gz")
+    bundle.bin("rg")
+    bundle.sha1("0d98d699f08c4eed18f4379734d4e1d973f59cde")
+if bundle := ripgrep.bundle(platform="darwin-arm64"):
+    bundle.payload("https://github.com/BurntSushi/ripgrep/releases/download/$VERSION/ripgrep-$VERSION-aarch64-apple-darwin.tar.gz")
+    bundle.bin("rg")
+    bundle.sha1("59d0d543a7e25831b29ebe2943da366d4c005d26")
 
 
 

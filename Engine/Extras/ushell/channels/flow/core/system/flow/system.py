@@ -139,13 +139,13 @@ class _Tool(_FlowObject):
         return self._name
 
     def get_dir(self):
-        return self.get_system().get_tools_dir() + f"{self._name}-{self._data[0]}/"
+        return self.get_system().get_tools_dir() + self._data["double"]
 
     def get_version(self):
-        return self._data[0]
+        return self._data["version"]
 
     def get_bin_paths(self):
-        return self._data[1]
+        return self._data["bin_paths"]
 
 
 
