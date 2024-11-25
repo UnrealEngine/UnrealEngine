@@ -90,6 +90,11 @@ class FLumenShortRangeAOHardwareRayTracing : public FGlobalShader
 	{
 		return ERayTracingPayloadType::RayTracingMaterial;
 	}
+
+	static const FShaderBindingLayout* GetShaderBindingLayout(const FShaderPermutationParameters& Parameters) 
+	{
+		return RayTracing::GetShaderBindingLayout(Parameters.Platform);
+	}
 };
 
 IMPLEMENT_GLOBAL_SHADER(FLumenShortRangeAOHardwareRayTracing, "/Engine/Private/Lumen/LumenShortRangeAOHardwareRayTracing.usf", "LumenShortRangeAOHardwareRayTracing", SF_RayGen);
@@ -152,14 +157,17 @@ void RenderHardwareRayTracingShortRangeAO(
 
 		FIntPoint Resolution(View.ViewRect.Width(), View.ViewRect.Height());
 
+		FRHIUniformBuffer* SceneUniformBuffer = View.GetSceneUniforms().GetBufferRHI(GraphBuilder);
+
 		GraphBuilder.AddPass(
 			RDG_EVENT_NAME("ShortRangeAO_HWRT(Rays=%u)", NumPixelRays),
 			PassParameters,
 			ERDGPassFlags::Compute,
-			[&View, RayGenerationShader, PassParameters, Resolution, &RayTracingScene, &RayTracingSBT](FRHICommandList& RHICmdList)
+			[&View, SceneUniformBuffer, RayGenerationShader, PassParameters, Resolution, &RayTracingScene, &RayTracingSBT](FRHICommandList& RHICmdList)
 			{
 				FRHIBatchedShaderParameters& GlobalResources = RHICmdList.GetScratchShaderParameters();
 				SetShaderParameters(GlobalResources, RayGenerationShader, *PassParameters);
+				TOptional<FScopedUniformBufferStaticBindings> StaticUniformBufferScope = RayTracing::BindStaticUniformBufferBindings(View, SceneUniformBuffer, RHICmdList);
 
 				bool bBentNormalEnableMaterials = false;
 
@@ -170,6 +178,12 @@ void RenderHardwareRayTracingShortRangeAO(
 				else
 				{
 					FRayTracingPipelineStateInitializer Initializer;
+
+					const FShaderBindingLayout* ShaderBindingLayout = RayTracing::GetShaderBindingLayout(View.GetShaderPlatform());
+					if (ShaderBindingLayout)
+					{
+						Initializer.ShaderBindingLayout = &ShaderBindingLayout->RHILayout;
+					}
 
 					Initializer.MaxPayloadSizeInBytes = GetRayTracingPayloadTypeMaxSize(ERayTracingPayloadType::RayTracingMaterial);
 
