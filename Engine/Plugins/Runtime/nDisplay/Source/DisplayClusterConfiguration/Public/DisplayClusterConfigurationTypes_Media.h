@@ -302,9 +302,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (DisplayName = "Media Output Groups"))
 	TArray<FDisplayClusterConfigurationMediaTiledOutputGroup> TiledMediaOutputGroups;
 
-	/** Allows the receviers to apply their own OCIO transformations (per node OCIO override). Requires the media to support FloatRGBA.*/
+	/** Allows the receviers to apply their own OCIO transformations (per node OCIO override). Requires the media to support PF_FloatRGBA pixel format if PQ transfer is not used. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (DisplayName = "Receivers Apply OCIO"))
 	bool bLateOCIOPass = false;
+
+	/** Use perceptual quantizer (PQ) transfer function to reduce bandwith. Requires PF_A2B10G10R10 pixel format configured on media side. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Media", meta = (DisplayName = "Use PQ-Encoding for Transfer", EditCondition = "bLateOCIOPass"))
+	bool bTransferPQ = false;
 
 public:
 	/** Returns true if these media settings can be used for tiling. */

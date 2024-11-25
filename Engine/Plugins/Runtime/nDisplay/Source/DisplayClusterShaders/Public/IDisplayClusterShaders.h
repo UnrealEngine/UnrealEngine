@@ -13,13 +13,16 @@ class IDisplayClusterRender_MeshComponentProxy;
 class FDisplayClusterShaderParameters_ICVFX;
 class FDisplayClusterShaderParameters_Override;
 
+class FSceneInterface;
+class FRDGBuilder;
+class FRenderTarget;
+
 struct FDisplayClusterShaderParameters_GenerateMips;
+struct FDisplayClusterShaderParameters_MediaPQ;
 struct FDisplayClusterShaderParameters_PostprocessBlur;
 struct FDisplayClusterShaderParameters_WarpBlend;
 struct FDisplayClusterShaderParameters_UVLightCards;
 
-class FSceneInterface;
-class FRenderTarget;
 
 class IDisplayClusterShaders : public IModuleInterface
 {
@@ -132,4 +135,20 @@ public:
 	* @return - true if success
 	*/
 	virtual bool GenerateMips(FRHICommandListImmediate& RHICmdList, FRHITexture* InOutMipsTexture, const FDisplayClusterShaderParameters_GenerateMips& InSettings) const = 0;
+
+	/**
+	* Adds Linear-To-PQ encoding pass
+	*
+	* @param GraphBuilder - RDG builder
+	* @param Parameters   - Conversion parameters
+	*/
+	virtual void AddLinearToPQPass(FRDGBuilder& GraphBuilder, const FDisplayClusterShaderParameters_MediaPQ& Parameters) const = 0;
+
+	/**
+	* Adds PQ-To-Linear decoding pass (API wrapper)
+	*
+	* @param GraphBuilder - RDG builder
+	* @param Parameters   - Conversion parameters
+	*/
+	virtual void AddPQToLinearPass(FRDGBuilder& GraphBuilder, const FDisplayClusterShaderParameters_MediaPQ& Parameters) const = 0;
 };

@@ -1,21 +1,28 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Capture/DisplayClusterMediaCaptureTile.h"
+#include "Capture/DisplayClusterMediaCaptureViewportTile.h"
+
+#include "DisplayClusterMediaHelpers.h"
 
 
-FDisplayClusterMediaCaptureTile::FDisplayClusterMediaCaptureTile(
+FDisplayClusterMediaCaptureViewportTile::FDisplayClusterMediaCaptureViewportTile(
 	const FString& InMediaId,
 	const FString& InClusterNodeId,
 	const FString& InViewportId,
+	const FIntPoint& InTilePosition,
 	UMediaOutput* InMediaOutput,
-	UDisplayClusterMediaOutputSynchronizationPolicy* SyncPolicy,
-	bool bInLateOCIO
+	UDisplayClusterMediaOutputSynchronizationPolicy* SyncPolicy
 )
-	: FDisplayClusterMediaCaptureViewport(InMediaId, InClusterNodeId, InViewportId, InMediaOutput, SyncPolicy, bInLateOCIO)
+	: FDisplayClusterMediaCaptureViewportBase(
+		InMediaId,
+		InClusterNodeId,
+		DisplayClusterMediaHelpers::GenerateTileViewportName(InViewportId, InTilePosition),
+		InMediaOutput,
+		SyncPolicy)
 {
 }
 
-bool FDisplayClusterMediaCaptureTile::GetCaptureSizeFromConfig(FIntPoint& OutSize) const
+bool FDisplayClusterMediaCaptureViewportTile::GetCaptureSizeFromConfig(FIntPoint& OutSize) const
 {
 	// The upper level logic always tries to get actual capture size from the game proxy. If the game proxy
 	// is not available (camera/viewport is disabled or deactivated on start and therefore not being rendered),

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Capture/DisplayClusterMediaCaptureViewport.h"
+#include "Capture/DisplayClusterMediaCaptureViewportBase.h"
 
 #include "IDisplayCluster.h"
 #include "IDisplayClusterCallbacks.h"
@@ -26,34 +26,29 @@
 #include "RHIResources.h"
 
 
-FDisplayClusterMediaCaptureViewport::FDisplayClusterMediaCaptureViewport(
+FDisplayClusterMediaCaptureViewportBase::FDisplayClusterMediaCaptureViewportBase(
 	const FString& InMediaId,
 	const FString& InClusterNodeId,
 	const FString& InViewportId,
 	UMediaOutput* InMediaOutput,
-	UDisplayClusterMediaOutputSynchronizationPolicy* SyncPolicy,
-	bool bInLateOCIO
+	UDisplayClusterMediaOutputSynchronizationPolicy* SyncPolicy
 )
-	: FDisplayClusterMediaCaptureBase(InMediaId, InClusterNodeId, InMediaOutput, SyncPolicy, bInLateOCIO)
+	: FDisplayClusterMediaCaptureBase(InMediaId, InClusterNodeId, InMediaOutput, SyncPolicy)
 	, ViewportId(InViewportId)
 {
 }
 
 
-bool FDisplayClusterMediaCaptureViewport::StartCapture()
+bool FDisplayClusterMediaCaptureViewportBase::StartCapture()
 {
 	// Subscribe for events
-	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterUpdateViewportMediaState().AddRaw(this, &FDisplayClusterMediaCaptureViewport::OnUpdateViewportMediaState);
+	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterUpdateViewportMediaState().AddRaw(this, &FDisplayClusterMediaCaptureViewportBase::OnUpdateViewportMediaState);
 
-	// Depending on late OCIO configuration, grab the image in different places
-	if (IsLateOCIO())
-	{
-		IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostTonemapPass_RenderThread().AddRaw(this, &FDisplayClusterMediaCaptureViewport::OnPostTonemapPass_RenderThread);
-	}
-	else
-	{
-		IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostRenderViewFamily_RenderThread().AddRaw(this, &FDisplayClusterMediaCaptureViewport::OnPostRenderViewFamily_RenderThread);
-	}
+	// PostTonemap callback for the late OCIO path
+	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostTonemapPass_RenderThread().AddRaw(this, &FDisplayClusterMediaCaptureViewportBase::OnPostTonemapPass_RenderThread);
+
+	// PostRenderViewFamily for a regular capture path
+	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostRenderViewFamily_RenderThread().AddRaw(this, &FDisplayClusterMediaCaptureViewportBase::OnPostRenderViewFamily_RenderThread);
 
 	// Start capture
 	const bool bStarted = FDisplayClusterMediaCaptureBase::StartCapture();
@@ -61,7 +56,7 @@ bool FDisplayClusterMediaCaptureViewport::StartCapture()
 	return bStarted;
 }
 
-void FDisplayClusterMediaCaptureViewport::StopCapture()
+void FDisplayClusterMediaCaptureViewportBase::StopCapture()
 {
 	// Unsubscribe from external events/callbacks
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostRenderViewFamily_RenderThread().RemoveAll(this);
@@ -72,13 +67,16 @@ void FDisplayClusterMediaCaptureViewport::StopCapture()
 	FDisplayClusterMediaCaptureBase::StopCapture();
 }
 
-void FDisplayClusterMediaCaptureViewport::OnUpdateViewportMediaState(IDisplayClusterViewport* InViewport, EDisplayClusterViewportMediaState& InOutMediaState)
+void FDisplayClusterMediaCaptureViewportBase::OnUpdateViewportMediaState(IDisplayClusterViewport* InViewport, EDisplayClusterViewportMediaState& InOutMediaState)
 {
 	// Set capture flag for the matching viewport
 	if (InViewport && InViewport->GetId().Equals(GetViewportId(), ESearchCase::IgnoreCase))
 	{
 		// Raise flags that this viewport will be captured by media.
 		InOutMediaState |= EDisplayClusterViewportMediaState::Capture;
+
+		// Update late OCIO state on current frame
+		UpdateLateOCIOState(InViewport);
 
 		// Late OCIO flag
 		if (IsLateOCIO())
@@ -88,12 +86,12 @@ void FDisplayClusterMediaCaptureViewport::OnUpdateViewportMediaState(IDisplayClu
 	}
 }
 
-FIntPoint FDisplayClusterMediaCaptureViewport::GetCaptureSize() const
+FIntPoint FDisplayClusterMediaCaptureViewportBase::GetCaptureSize() const
 {
 	return GetViewportSize();
 }
 
-FIntPoint FDisplayClusterMediaCaptureViewport::GetViewportSize() const
+FIntPoint FDisplayClusterMediaCaptureViewportBase::GetViewportSize() const
 {
 	FIntPoint CaptureSize{ FIntPoint::ZeroValue };
 
@@ -107,13 +105,13 @@ FIntPoint FDisplayClusterMediaCaptureViewport::GetViewportSize() const
 	}
 	else
 	{
-		UE_LOG(LogDisplayClusterMedia, Verbose, TEXT("'%s' couldn't acquire capture"), *GetMediaId());
+		UE_LOG(LogDisplayClusterMedia, Verbose, TEXT("'%s' couldn't acquire capture size"), *GetMediaId());
 	}
 
 	return CaptureSize;
 }
 
-bool FDisplayClusterMediaCaptureViewport::GetCaptureSizeFromConfig(FIntPoint& OutSize) const
+bool FDisplayClusterMediaCaptureViewportBase::GetCaptureSizeFromConfig(FIntPoint& OutSize) const
 {
 	if (const ADisplayClusterRootActor* const ActiveRootActor = IDisplayCluster::Get().GetGameMgr()->GetRootActor())
 	{
@@ -133,7 +131,7 @@ bool FDisplayClusterMediaCaptureViewport::GetCaptureSizeFromConfig(FIntPoint& Ou
 	return false;
 }
 
-bool FDisplayClusterMediaCaptureViewport::GetCaptureSizeFromGameProxy(FIntPoint& OutSize) const
+bool FDisplayClusterMediaCaptureViewportBase::GetCaptureSizeFromGameProxy(FIntPoint& OutSize) const
 {
 	// We need to get actual texture size for the viewport
 	if (const IDisplayClusterRenderManager* const RenderMgr = IDisplayCluster::Get().GetRenderMgr())
@@ -155,10 +153,23 @@ bool FDisplayClusterMediaCaptureViewport::GetCaptureSizeFromGameProxy(FIntPoint&
 	return false;
 }
 
-void FDisplayClusterMediaCaptureViewport::OnPostTonemapPass_RenderThread(FRDGBuilder& GraphBuilder, const IDisplayClusterViewportProxy* ViewportProxy, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, const uint32 ContextNum)
+void FDisplayClusterMediaCaptureViewportBase::UpdateLateOCIOState(IDisplayClusterViewport* Viewport)
+{
+	// So far, regular viewports dont't support late OCIO feature.
+}
+
+void FDisplayClusterMediaCaptureViewportBase::HandleLateOCIOChanged(const FLateOCIOData& NewLateOCIOConfiguration)
+{
+	// Restart capture
+	StopCapture();
+	StartCapture();
+}
+
+void FDisplayClusterMediaCaptureViewportBase::OnPostTonemapPass_RenderThread(FRDGBuilder& GraphBuilder, const IDisplayClusterViewportProxy* ViewportProxy, const FSceneView& View, const FPostProcessMaterialInputs& Inputs, const uint32 ContextNum)
 {
 	checkSlow(ViewportProxy);
 
+	// If late OCIO is not used currently, we have to ignore this PostTonemap callback.
 	if (!IsLateOCIO())
 	{
 		return;
@@ -194,11 +205,11 @@ void FDisplayClusterMediaCaptureViewport::OnPostTonemapPass_RenderThread(FRDGBui
 	}
 }
 
-void FDisplayClusterMediaCaptureViewport::OnPostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, const FSceneViewFamily& ViewFamily, const IDisplayClusterViewportProxy* ViewportProxy)
+void FDisplayClusterMediaCaptureViewportBase::OnPostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, const FSceneViewFamily& ViewFamily, const IDisplayClusterViewportProxy* ViewportProxy)
 {
 	checkSlow(ViewportProxy);
 
-	// Nothing to do if late OCIO is required. The texture has been exported already on PostTonemap callback.
+	// If late OCIO is used currently, we have to ignore this PostRenderViewFamily callback.
 	if (IsLateOCIO())
 	{
 		return;

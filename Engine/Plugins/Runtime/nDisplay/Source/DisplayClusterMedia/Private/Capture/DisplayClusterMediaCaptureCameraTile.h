@@ -2,23 +2,24 @@
 
 #pragma once
 
-#include "Capture/DisplayClusterMediaCaptureViewport.h"
+#include "Capture/DisplayClusterMediaCaptureCameraBase.h"
 
 
 /**
- * Tile media capture
+ * Camera capture adapter (tile)
  */
-class FDisplayClusterMediaCaptureTile
-	: public FDisplayClusterMediaCaptureViewport
+class FDisplayClusterMediaCaptureCameraTile
+	: public FDisplayClusterMediaCaptureCameraBase
 {
 public:
-	FDisplayClusterMediaCaptureTile(
+
+	FDisplayClusterMediaCaptureCameraTile(
 		const FString& MediaId,
 		const FString& ClusterNodeId,
-		const FString& ViewportId,
+		const FString& CameraId,
+		const FIntPoint& TilePosition,
 		UMediaOutput* MediaOutput,
-		UDisplayClusterMediaOutputSynchronizationPolicy* SyncPolicy = nullptr,
-		bool bInLateOCIO = false
+		UDisplayClusterMediaOutputSynchronizationPolicy* SyncPolicy
 	);
 
 protected:

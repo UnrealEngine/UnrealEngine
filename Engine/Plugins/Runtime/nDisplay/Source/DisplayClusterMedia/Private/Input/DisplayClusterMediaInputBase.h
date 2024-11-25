@@ -3,10 +3,12 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "DisplayClusterMediaBase.h"
+
+#include "Common/DisplayClusterMediaBase.h"
+#include "UObject/GCObject.h"
+
 #include "IMediaEventSink.h"
 #include "OpenColorIORendering.h"
-#include "UObject/GCObject.h"
 
 class FRHICommandListImmediate;
 class FRHITexture;
@@ -17,21 +19,22 @@ class UMediaTexture;
 
 
 /**
- * Base media input class
+ * Base media input adapter class
  */
 class FDisplayClusterMediaInputBase
 	: public FDisplayClusterMediaBase
 	, public FGCObject
 {
 public:
+
 	FDisplayClusterMediaInputBase(
 		const FString& MediaId,
 		const FString& ClusterNodeId,
-		UMediaSource* MediaSource,
-		bool bInLateOCIO = false
+		UMediaSource* MediaSource
 	);
 
 public:
+
 	//~ Begin FGCObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
@@ -90,11 +93,11 @@ protected:
 
 private:
 
-	/** Applies OCIO transformation to the SRC texture, and stores result into DST */
-	bool ProcessLateOCIO(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, const FOpenColorIORenderPassResources& OCIORenderPassResources);
+	/** Import implementation for non-OCIO path */
+	void ImportMediaDataDirect_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, const FIntRect& SrcRect, FRHITexture* DstTexture, const FIntRect& DstRect);
 
-	/** Creates an internal intermediate texture */
-	FTextureRHIRef CreateTexture(const FRHITexture* ReferenceTexture);
+	/** Import implementation for OCIO path */
+	void ImportMediaDataOCIO_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, const FIntRect& SrcRect, FRHITexture* DstTexture, const FIntRect& DstRect, const FOpenColorIORenderPassResources& OCIOResources);
 
 private:
 
@@ -110,10 +113,8 @@ private:
 	/** [TEMP] A temporary workaround to cut off extra pixels for Rivermax input streams */
 	void OverrideTextureRegions_RenderThread(FIntRect& InOutSrcRect, FIntRect& InOutDstRect) const;
 
-	/** Releases internal resources */
-	void ReleaseInternals();
-
 private:
+
 	//~ Begin GC by AddReferencedObjects
 	TObjectPtr<UMediaSource>  MediaSource;
 	TObjectPtr<UMediaPlayer>  MediaPlayer;
@@ -125,9 +126,6 @@ private:
 
 	/** Used to control the rate at which we try to restart the player */
 	double LastRestartTimestamp = 0;
-
-	/** Intermediate texture for late OCIO pass */
-	FTextureRHIRef OCIOAppliedTexture;
 
 	/** [Temp workaround] Whether current media is Rivermax */
 	bool bRunningRivermaxMedia = false;

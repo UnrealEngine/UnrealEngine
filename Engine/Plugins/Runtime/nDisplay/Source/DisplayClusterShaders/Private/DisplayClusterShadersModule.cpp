@@ -2,16 +2,18 @@
 
 #include "DisplayClusterShadersModule.h"
 
-#include "Interfaces/IPluginManager.h"
-#include "Misc/Paths.h"
 #include "ShaderCore.h"
 
+#include "Interfaces/IPluginManager.h"
+#include "Misc/Paths.h"
+
+#include "Shaders/DisplayClusterShadersGenerateMips.h"
+#include "Shaders/DisplayClusterShadersMedia.h"
 #include "Shaders/DisplayClusterShadersPreprocess_UVLightCards.h"
 #include "Shaders/DisplayClusterShadersPostprocess_Blur.h"
 #include "Shaders/DisplayClusterShadersPostprocess_OutputRemap.h"
 #include "Shaders/DisplayClusterShadersWarpblend_ICVFX.h"
 #include "Shaders/DisplayClusterShadersWarpblend_MPCDI.h"
-#include "Shaders/DisplayClusterShadersGenerateMips.h"
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 // IModuleInterface
@@ -62,6 +64,15 @@ bool FDisplayClusterShadersModule::GenerateMips(FRHICommandListImmediate& RHICmd
 	return FDisplayClusterShadersGenerateMips::GenerateMips(RHICmdList, InOutMipsTexture, InSettings);
 }
 
+void FDisplayClusterShadersModule::AddLinearToPQPass(FRDGBuilder& GraphBuilder, const FDisplayClusterShaderParameters_MediaPQ& Parameters) const
+{
+	FDisplayClusterShadersMedia::AddLinearToPQPass(GraphBuilder, Parameters);
+}
+
+void FDisplayClusterShadersModule::AddPQToLinearPass(FRDGBuilder& GraphBuilder, const FDisplayClusterShaderParameters_MediaPQ& Parameters) const
+{
+	FDisplayClusterShadersMedia::AddPQToLinearPass(GraphBuilder, Parameters);
+}
 
 IMPLEMENT_MODULE(FDisplayClusterShadersModule, DisplayClusterShaders);
 

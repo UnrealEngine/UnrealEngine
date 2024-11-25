@@ -75,6 +75,14 @@ namespace DisplayClusterMediaHelpers
 		return FString::Printf(TEXT("%s_tile_%d_%d"), *InViewportId, InTilePos.X, InTilePos.Y);
 	}
 
+	FString GenerateICVFXTileViewportName(const FString& ClusterNodeId, const FString& ICVFXCameraName, const FIntPoint& InTilePos)
+	{
+		const FString BaseCameraViewportId = GenerateICVFXViewportName(ClusterNodeId, ICVFXCameraName);
+		const FString CameraTileViewportId = GenerateTileViewportName(BaseCameraViewportId, InTilePos);
+
+		return CameraTileViewportId;
+	}
+
 	template<class TScreenPixelShader>
 	void ResampleTextureImpl_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FRHITexture* DstTexture, const FIntRect& SrcRect, const FIntRect& DstRect)
 	{

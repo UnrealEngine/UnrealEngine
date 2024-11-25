@@ -22,7 +22,7 @@ public:
 		const FString& MediaId,
 		const FString& ClusterNodeId,
 		UMediaOutput* MediaOutput,
-		UDisplayClusterMediaOutputSynchronizationPolicy* SyncPolicy = nullptr
+		UDisplayClusterMediaOutputSynchronizationPolicy* SyncPolicy
 	);
 
 public:

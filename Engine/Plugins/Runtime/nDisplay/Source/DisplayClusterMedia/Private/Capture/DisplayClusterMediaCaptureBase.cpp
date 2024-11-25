@@ -1,13 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Capture/DisplayClusterMediaCaptureBase.h"
+
 #include "DisplayClusterMediaHelpers.h"
 #include "DisplayClusterMediaLog.h"
-#include "IDisplayCluster.h"
-#include "IDisplayClusterCallbacks.h"
-
 #include "DisplayClusterConfigurationTypes_Media.h"
 #include "DisplayClusterConfigurationTypes_MediaSync.h"
+
+#include "IDisplayCluster.h"
+#include "IDisplayClusterCallbacks.h"
+#include "IDisplayClusterShaders.h"
 
 #include "MediaCapture.h"
 #include "MediaOutput.h"
@@ -17,6 +19,8 @@
 #include "RHICommandList.h"
 #include "RHIUtilities.h"
 
+#include "ShaderParameters/DisplayClusterShaderParameters_Media.h"
+
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Package.h"
 
@@ -25,10 +29,9 @@ FDisplayClusterMediaCaptureBase::FDisplayClusterMediaCaptureBase(
 	const FString& InMediaId,
 	const FString& InClusterNodeId,
 	UMediaOutput* InMediaOutput,
-	UDisplayClusterMediaOutputSynchronizationPolicy* InSyncPolicy,
-	bool bInLateOCIO
+	UDisplayClusterMediaOutputSynchronizationPolicy* InSyncPolicy
 )
-	: FDisplayClusterMediaBase(InMediaId, InClusterNodeId, bInLateOCIO)
+	: FDisplayClusterMediaBase(InMediaId, InClusterNodeId)
 	, SyncPolicy(InSyncPolicy)
 {
 	checkSlow(InMediaOutput);
@@ -126,29 +129,97 @@ void FDisplayClusterMediaCaptureBase::StopCapture()
 
 void FDisplayClusterMediaCaptureBase::ExportMediaData_RenderThread(FRDGBuilder& GraphBuilder, const FMediaOutputTextureInfo& TextureInfo)
 {
-	// Check if source texture is valid
-	if (!TextureInfo.Texture)
+	// Check if request data is valid
+	if (!IsValidRequestData(TextureInfo))
 	{
-		UE_LOG(LogDisplayClusterMedia, Warning, TEXT("MediaCapture '%s': invalid source texture on RT frame %lu"), *GetMediaId(), GFrameCounterRenderThread);
+		UE_LOG(LogDisplayClusterMedia, Warning, TEXT("MediaCapture '%s': no capture performed on RT frame %lu"), *GetMediaId(), GFrameCounterRenderThread);
 		return;
 	}
 
 	MediaCapture->SetValidSourceGPUMask(GraphBuilder.RHICmdList.GetGPUMask());
 
-	const FIntPoint SrcTextureSize = TextureInfo.Texture->Desc.Extent;
-	const FIntPoint SrcRegionSize  = TextureInfo.Region.Size();
+	{
+		const FIntPoint& SrcTextureSize = TextureInfo.Texture->Desc.Extent;
+		const FIntPoint  SrcRegionSize = TextureInfo.Region.Size();
 
-	LastSrcRegionSize = FIntSize(SrcRegionSize);
+		LastSrcRegionSize = FIntSize(SrcRegionSize);
 
-	UE_LOG(LogDisplayClusterMedia, VeryVerbose, TEXT("MediaCapture '%s': exporting texture [size=%dx%d, rect=%dx%d] on RT frame '%lu'..."),
-		*GetMediaId(), SrcTextureSize.X, SrcTextureSize.Y, SrcRegionSize.X, SrcRegionSize.Y, GFrameCounterRenderThread);
+		UE_LOG(LogDisplayClusterMedia, VeryVerbose, TEXT("MediaCapture '%s': Requested texture export [size=%dx%d, rect=%dx%d, format=%u] on RT frame '%lu'..."),
+			*GetMediaId(), SrcTextureSize.X, SrcTextureSize.Y, SrcRegionSize.X, SrcRegionSize.Y, (uint32)TextureInfo.Texture->Desc.Format, GFrameCounterRenderThread);
+	}
 
-	// Capture
-	bool bCaptureSucceeded = MediaCapture->TryCaptureImmediate_RenderThread(GraphBuilder, TextureInfo.Texture, TextureInfo.Region);
+	bool bCaptureSucceeded = false;
+
+	// Is PQ-encoding required?
+	constexpr bool bConsideringLateOCIOEnabled = true;
+	const bool bLateOCIOWithPQTransfer = IsTransferPQ(bConsideringLateOCIOEnabled);
+
+	// When PQ encoding is required, we have to add a separate PQ-encoding pass
+	if (bLateOCIOWithPQTransfer)
+	{
+		// Allocate intermediate PQ texture of PF_A2B10G10R10 pixel format
+		FRDGTextureDesc TexturePQDesc = FRDGTextureDesc::Create2D(TextureInfo.Region.Size(), PF_A2B10G10R10, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_RenderTargetable);
+		FRDGTextureRef TexturePQ = GraphBuilder.CreateTexture(TexturePQDesc, TEXT("DC.MediaTexturePQ"));
+
+		// Add PQ-encoding pass
+		FDisplayClusterShaderParameters_MediaPQ Parameters{ TextureInfo.Texture, TextureInfo.Region, TexturePQ, { {0, 0}, TexturePQ->Desc.Extent } };
+		IDisplayClusterShaders::Get().AddLinearToPQPass(GraphBuilder, Parameters);
+
+		UE_LOG(LogDisplayClusterMedia, VeryVerbose, TEXT("MediaCapture '%s': PQ exporting TexSize[%s], TexRect[%s], TexFormat[%u] on RT frame '%lu'..."),
+			*GetMediaId(),
+			*Parameters.OutputTexture->Desc.Extent.ToString(),
+			*Parameters.OutputRect.ToString(),
+			(uint32)Parameters.OutputTexture->Desc.Format,
+			GFrameCounterRenderThread);
+
+		// Pass the texture to the capture device
+		bCaptureSucceeded = MediaCapture->TryCaptureImmediate_RenderThread(GraphBuilder, Parameters.OutputTexture, Parameters.OutputRect);
+	}
+	else
+	{
+		UE_LOG(LogDisplayClusterMedia, VeryVerbose, TEXT("MediaCapture '%s': Direct exporting TexSize[%s], TexRect[%s], TexFormat[%u] on RT frame '%lu'..."),
+			*GetMediaId(),
+			*TextureInfo.Texture->Desc.Extent.ToString(),
+			*TextureInfo.Region.ToString(),
+			(uint32)TextureInfo.Texture->Desc.Format,
+			GFrameCounterRenderThread);
+
+		// Direct capture
+		bCaptureSucceeded = MediaCapture->TryCaptureImmediate_RenderThread(GraphBuilder, TextureInfo.Texture, TextureInfo.Region);
+	}
+
 	if(!bCaptureSucceeded)
 	{
-		UE_LOG(LogDisplayClusterMedia, VeryVerbose, TEXT("MediaCapture '%s': failed to capture resource"), *GetMediaId());
+		UE_LOG(LogDisplayClusterMedia, Warning, TEXT("MediaCapture '%s': failed to capture resource"), *GetMediaId());
 	}
+}
+
+bool FDisplayClusterMediaCaptureBase::IsValidRequestData(const FMediaOutputTextureInfo& TextureInfo) const
+{
+	// Check if source texture is valid
+	if (!TextureInfo.Texture)
+	{
+		UE_LOG(LogDisplayClusterMedia, Warning, TEXT("MediaCapture '%s': invalid source texture on RT frame %lu"), *GetMediaId(), GFrameCounterRenderThread);
+		return false;
+	}
+
+	// Check if region matches the texture
+	const FIntPoint RegionSize = TextureInfo.Region.Size();
+	const bool bCorrectRegion =
+		TextureInfo.Region.Min.X >= 0 &&
+		TextureInfo.Region.Min.Y >= 0 &&
+		RegionSize.X > 0 &&
+		RegionSize.Y > 0 &&
+		RegionSize.X <= TextureInfo.Texture->Desc.Extent.X &&
+		RegionSize.Y <= TextureInfo.Texture->Desc.Extent.Y;
+
+	if (!bCorrectRegion)
+	{
+		UE_LOG(LogDisplayClusterMedia, Warning, TEXT("MediaCapture '%s': invalid source region on RT frame %lu"), *GetMediaId(), GFrameCounterRenderThread);
+		return false;
+	}
+
+	return true;
 }
 
 void FDisplayClusterMediaCaptureBase::OnPostClusterTick()

@@ -5,6 +5,8 @@
 #include "DisplayClusterMediaHelpers.h"
 #include "DisplayClusterMediaLog.h"
 
+#include "IDisplayClusterShaders.h"
+
 #include "MediaPlayer.h"
 #include "MediaSource.h"
 #include "MediaTexture.h"
@@ -15,9 +17,12 @@
 #include "OpenColorIORendering.h"
 
 #include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
 #include "ScreenPass.h"
 
 #include "Engine/Engine.h"
+
+#include "ShaderParameters/DisplayClusterShaderParameters_Media.h"
 
 #include "UObject/UObjectGlobals.h"
 #include "UObject/Package.h"
@@ -51,10 +56,9 @@ TAutoConsoleVariable<int32> CVarTempRivermaxExtraPixelsRemove(
 FDisplayClusterMediaInputBase::FDisplayClusterMediaInputBase(
 	const FString& InMediaId,
 	const FString& InClusterNodeId,
-	UMediaSource* InMediaSource,
-	bool bInLateOCIO
+	UMediaSource* InMediaSource
 )
-	: FDisplayClusterMediaBase(InMediaId, InClusterNodeId, bInLateOCIO)
+	: FDisplayClusterMediaBase(InMediaId, InClusterNodeId)
 {
 	checkSlow(InMediaSource);
 	MediaSource = DuplicateObject(InMediaSource, GetTransientPackage());
@@ -114,9 +118,6 @@ void FDisplayClusterMediaInputBase::Stop()
 		MediaPlayer->OnMediaEvent().RemoveAll(this);
 	}
 
-	// Release internals
-	ReleaseInternals();
-
 	bRunningRivermaxMedia = false;
 }
 
@@ -155,15 +156,11 @@ void FDisplayClusterMediaInputBase::OverrideTextureRegions_RenderThread(FIntRect
 	}
 }
 
-void FDisplayClusterMediaInputBase::ReleaseInternals()
-{
-	OCIOAppliedTexture.SafeRelease();
-}
-
 void FDisplayClusterMediaInputBase::ImportMediaData_RenderThread(FRHICommandListImmediate& RHICmdList, const FMediaInputTextureInfo& TextureInfo)
 {
 	UE_LOG(LogDisplayClusterMedia, Verbose, TEXT("MediaInput '%s': importing texture on RT frame '%llu'..."), *GetMediaId(), GFrameCounterRenderThread);
 
+	// Render media texture
 	MediaTexture->JustInTimeRender();
 
 	FRHITexture* SrcTexture = MediaTexture->GetResource() ? MediaTexture->GetResource()->GetTextureRHI() : nullptr;
@@ -171,140 +168,100 @@ void FDisplayClusterMediaInputBase::ImportMediaData_RenderThread(FRHICommandList
 
 	if (!SrcTexture || !DstTexture)
 	{
+		UE_LOG(LogDisplayClusterMedia, Warning, TEXT("MediaInput '%s': wrong texture on RT frame '%llu'..."), *GetMediaId(), GFrameCounterRenderThread);
 		return;
 	}
 
-	// Apply OCIO if needed
+	// [Temp workaround]
+	// There is an extra pixel issue in Rivermax. Allow to work around it.
+	FIntRect SrcRect{ { 0, 0 }, SrcTexture->GetDesc().Extent };
+	FIntRect DstRect{ TextureInfo.Region };
+	OverrideTextureRegions_RenderThread(SrcRect, DstRect);
+
+	// Process import
 	if (IsLateOCIO())
 	{
-		const bool bApplied = ProcessLateOCIO(RHICmdList, SrcTexture, TextureInfo.OCIOPassResources);
-		if (bApplied)
-		{
-			// Redirect SrcTexture to the intermediate OCIO texture so we'll be importing this new one
-			SrcTexture = OCIOAppliedTexture;
-		}
+		ImportMediaDataOCIO_RenderThread(RHICmdList, SrcTexture, SrcRect, DstTexture, DstRect, TextureInfo.OCIOPassResources);
 	}
-
-	if (SrcTexture && DstTexture)
-	{
-		FIntRect SrcRect(FIntPoint(0, 0), SrcTexture->GetDesc().Extent);
-		FIntRect DstRect(TextureInfo.Region);
-		OverrideTextureRegions_RenderThread(SrcRect, DstRect);
-
-		const bool bSrcSrgb = EnumHasAnyFlags(SrcTexture->GetFlags(), TexCreate_SRGB);
-		const bool bDstSrgb = EnumHasAnyFlags(DstTexture->GetFlags(), TexCreate_SRGB);
-
-		if ((SrcTexture->GetDesc().Format == DstTexture->GetDesc().Format)
-			&& (SrcRect.Size() == DstRect.Size())
-			&& (bSrcSrgb == bDstSrgb)
-			)
-		{
-			FRHICopyTextureInfo CopyInfo;
-			CopyInfo.SourcePosition = FIntVector(SrcRect.Min.X, SrcRect.Min.Y, 0);
-			CopyInfo.DestPosition = FIntVector(DstRect.Min.X, DstRect.Min.Y, 0);
-			CopyInfo.Size = FIntVector(DstRect.Size().X, DstRect.Size().Y, 0);
-
-			TransitionAndCopyTexture(RHICmdList, SrcTexture, DstTexture, CopyInfo);
-		}
-		else
-		{
-			DisplayClusterMediaHelpers::ResampleTexture_RenderThread(RHICmdList, SrcTexture, DstTexture, SrcRect, DstRect);
-		}
-	}
-}
-
-bool FDisplayClusterMediaInputBase::ProcessLateOCIO(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, const FOpenColorIORenderPassResources& OCIORenderPassResources)
-{
-	checkSlow(SrcTexture);
-
-	if (!SrcTexture)
-	{
-		return false;
-	}
-
-	if (!OCIORenderPassResources.IsValid())
-	{
-		return false;
-	}
-
-	// Create an intermediate texture if not exists
-	if (!OCIOAppliedTexture)
-	{
-		OCIOAppliedTexture = CreateTexture(SrcTexture);
-	}
-	// Re-create it if parameters don't match
 	else
 	{
-		const bool bSameFormat = (OCIOAppliedTexture->GetDesc().Format == SrcTexture->GetDesc().Format);
-		const bool bSameSize   = (OCIOAppliedTexture->GetDesc().Extent == SrcTexture->GetDesc().Extent);
-
-		if (!bSameFormat || !bSameSize)
-		{
-			OCIOAppliedTexture = CreateTexture(SrcTexture);
-		}
+		ImportMediaDataDirect_RenderThread(RHICmdList, SrcTexture, SrcRect, DstTexture, DstRect);
 	}
-
-	if (!OCIOAppliedTexture)
-	{
-		return false;
-	}
-
-	FRDGBuilder GraphBuilder(RHICmdList);
-
-	FRDGTextureRef InputTexture = RegisterExternalTexture(GraphBuilder, SrcTexture, TEXT("DCMediaLateOCIOTexIn"));
-	FRDGTextureRef OutputTexture = RegisterExternalTexture(GraphBuilder, OCIOAppliedTexture, TEXT("DCMediaLateOCIOTexOut"));
-
-	const FIntPoint OutputResolution = OCIOAppliedTexture->GetDesc().Extent;
-	const FIntRect  OutputRect = FIntRect(FIntPoint::ZeroValue, OutputResolution);
-
-	FScreenPassTexture Input = FScreenPassTexture(InputTexture);
-	FScreenPassRenderTarget Output = FScreenPassRenderTarget(OutputTexture, OutputRect, ERenderTargetLoadAction::EClear);
-
-	FOpenColorIORendering::AddPass_RenderThread(
-		GraphBuilder,
-		FScreenPassViewInfo(),
-		GEngine->GetDefaultWorldFeatureLevel(),
-		Input,
-		Output,
-		OCIORenderPassResources,
-		1.0f,
-		EOpenColorIOTransformAlpha::None
-	);
-
-	GraphBuilder.Execute();
-
-	return true;
 }
 
-FTextureRHIRef FDisplayClusterMediaInputBase::CreateTexture(const FRHITexture* ReferenceTexture)
+void FDisplayClusterMediaInputBase::ImportMediaDataDirect_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, const FIntRect& SrcRect, FRHITexture* DstTexture, const FIntRect& DstRect)
 {
-	if (!ReferenceTexture)
+	if (!SrcTexture || !DstTexture)
 	{
-		return nullptr;
+		return;
 	}
 
-	// Use original format and size
-	const int32 SizeX = ReferenceTexture->GetDesc().Extent.X;
-	const int32 SizeY = ReferenceTexture->GetDesc().Extent.Y;
-	const EPixelFormat Format = ReferenceTexture->GetFormat();
+	const bool bSrcSrgb = EnumHasAnyFlags(SrcTexture->GetFlags(), TexCreate_SRGB);
+	const bool bDstSrgb = EnumHasAnyFlags(DstTexture->GetFlags(), TexCreate_SRGB);
 
-	// Prepare description
-	FRHITextureCreateDesc Desc =
-		FRHITextureCreateDesc::Create2D(TEXT("DisplayClusterFrameQueueCacheTexture"), SizeX, SizeY, Format)
-		.SetClearValue(FClearValueBinding::Black)
-		.SetNumMips(1)
-		.SetFlags(ETextureCreateFlags::Dynamic)
-		.AddFlags(ETextureCreateFlags::MultiGPUGraphIgnore)
-		.SetInitialState(ERHIAccess::SRVMask);
+	const bool bSameSrgb = (bSrcSrgb == bDstSrgb);
+	const bool bSameFormat = (SrcTexture->GetDesc().Format == DstTexture->GetDesc().Format);
+	const bool bSameSize = (SrcRect.Size() == DstRect.Size());
 
-	// Leave original flags, but make sure it's ResolveTargetable but not RenderTargetable
-	ETextureCreateFlags Flags = ReferenceTexture->GetFlags();
-	Flags &= ~ETextureCreateFlags::RenderTargetable;
-	Flags |= ETextureCreateFlags::ResolveTargetable;
-	Desc.SetFlags(Flags);
+	const bool bCanCopy = (bSameFormat && bSameSize && bSameSrgb);
 
-	// Create texture
-	return RHICreateTexture(Desc);
+	// Based on the texture properties, copy it directly or resample
+	if (bCanCopy)
+	{
+		FRHICopyTextureInfo CopyInfo;
+		CopyInfo.SourcePosition = FIntVector(SrcRect.Min.X, SrcRect.Min.Y, 0);
+		CopyInfo.DestPosition = FIntVector(DstRect.Min.X, DstRect.Min.Y, 0);
+		CopyInfo.Size = FIntVector(DstRect.Size().X, DstRect.Size().Y, 0);
+
+		TransitionAndCopyTexture(RHICmdList, SrcTexture, DstTexture, CopyInfo);
+	}
+	else
+	{
+		DisplayClusterMediaHelpers::ResampleTexture_RenderThread(RHICmdList, SrcTexture, DstTexture, SrcRect, DstRect);
+	}
+}
+
+void FDisplayClusterMediaInputBase::ImportMediaDataOCIO_RenderThread(FRHICommandListImmediate& RHICmdList, FRHITexture* InSrcTexture, const FIntRect& InSrcRect, FRHITexture* InDstTexture, const FIntRect& InDstRect, const FOpenColorIORenderPassResources& OCIOResources)
+{
+	FRDGBuilder GraphBuilder(RHICmdList);
+
+	// Register RHI textures for further processing
+	FRDGTextureRef SrcTexture = RegisterExternalTexture(GraphBuilder, InSrcTexture, TEXT("DC.MediaTextureSrc"));
+	FRDGTextureRef DstTexture = RegisterExternalTexture(GraphBuilder, InDstTexture, TEXT("DC.MediaTextureDst"));
+
+	// A helper reference to the actual input texture
+	FRDGTextureRef InputTexture = SrcTexture;
+
+	// Is PQ-decode pass required?
+	if (IsTransferPQ())
+	{
+		// An intermediate texture to process PQ decoding and OCIO in linear space
+		FRDGTextureDesc InterimTextureDesc = FRDGTextureDesc::Create2D(InDstRect.Size(), PF_FloatRGBA, FClearValueBinding::Black, TexCreate_ShaderResource | TexCreate_RenderTargetable);
+		FRDGTextureRef TextureLinear = GraphBuilder.CreateTexture(InterimTextureDesc, TEXT("DC.MediaTextureTempLinear"));
+
+		// Add PQ-decode pass
+		FDisplayClusterShaderParameters_MediaPQ Parameters{ SrcTexture, InSrcRect, TextureLinear, InDstRect };
+		IDisplayClusterShaders::Get().AddPQToLinearPass(GraphBuilder, Parameters);
+
+		// Use this texture in the OCIO pass
+		InputTexture = TextureLinear;
+	}
+
+	// Now apply OCIO and store to the destination
+	{
+		FOpenColorIORendering::AddPass_RenderThread(
+			GraphBuilder,
+			FScreenPassViewInfo(),
+			GEngine->GetDefaultWorldFeatureLevel(),
+			FScreenPassTexture(InputTexture),
+			FScreenPassRenderTarget(DstTexture, InDstRect, ERenderTargetLoadAction::EClear),
+			OCIOResources,
+			1.0f,
+			EOpenColorIOTransformAlpha::None
+		);
+	}
+
+	GraphBuilder.Execute();
 }
 
 void FDisplayClusterMediaInputBase::OnMediaEvent(EMediaEvent MediaEvent)

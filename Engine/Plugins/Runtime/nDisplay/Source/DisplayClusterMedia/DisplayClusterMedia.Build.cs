@@ -19,6 +19,7 @@ public class DisplayClusterMedia : ModuleRules
 				"Core",
 				"CoreUObject",
 				"DisplayCluster",
+				"DisplayClusterShaders",
 				"Engine",
 				"OpenColorIO",
 				"Renderer",

@@ -15,18 +15,17 @@ class IDisplayClusterViewportManagerProxy;
 
 
 /**
- * Viewport media input adapter
+ * Base viewport input adapter
  */
-class FDisplayClusterMediaInputViewport
+class FDisplayClusterMediaInputViewportBase
 	: public FDisplayClusterMediaInputBase
 {
 public:
-	FDisplayClusterMediaInputViewport(
+	FDisplayClusterMediaInputViewportBase(
 		const FString& MediaId,
 		const FString& ClusterNodeId,
 		const FString& ViewportId,
-		UMediaSource* MediaSource,
-		bool bInLateOCIO = false
+		UMediaSource* MediaSource
 	);
 
 public:
@@ -41,6 +40,14 @@ public:
 	{
 		return ViewportId;
 	}
+
+protected:
+
+	/** Updates late OCIO state */
+	virtual void UpdateLateOCIOState(IDisplayClusterViewport* Viewport);
+
+	/** Process late OCIO state updates */
+	virtual void HandleLateOCIOChanged(const FLateOCIOData& NewLateOCIOConfiguration) override;
 
 private:
 

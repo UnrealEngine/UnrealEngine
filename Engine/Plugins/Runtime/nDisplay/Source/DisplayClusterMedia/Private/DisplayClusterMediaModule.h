@@ -7,11 +7,9 @@
 
 #include "Synchronization/LatencyQueue/DisplayClusterFrameQueue.h"
 
-class FDisplayClusterMediaCaptureNode;
-class FDisplayClusterMediaCaptureViewport;
-class FDisplayClusterMediaInputViewport;
+class FDisplayClusterMediaCaptureBase;
+class FDisplayClusterMediaInputBase;
 class FSceneViewFamilyContext;
-class IMediaPlayerFactory;
 class UDisplayClusterConfigurationClusterNode;
 class UDisplayClusterConfigurationViewport;
 class UDisplayClusterICVFXCameraComponent;
@@ -24,12 +22,14 @@ class FDisplayClusterMediaModule :
 	public IModuleInterface
 {
 public:
+
 	//~ Begin IModuleInterface Implementation
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
 	//~ End IModuleInterface Implementation
 
 protected:
+
 	/** Initialize all media internals (from instance) */
 	void InitializeMedia();
 
@@ -49,6 +49,7 @@ protected:
 	void StopMedia();
 
 private:
+
 	/** Backbuffer output initializer */
 	void InitializeBackbufferOutput(const UDisplayClusterConfigurationClusterNode* ClusterNode, const FString& RootActorName, const FString& ClusterNodeId);
 	
@@ -59,18 +60,19 @@ private:
 	void InitializeViewportOutput(const UDisplayClusterConfigurationViewport* Viewport, const FString& ViewportId, const FString& RootActorName, const FString& ClusterNodeId);
 
 	/** ICVFX camera input initializer (full frame) */
-	void InitializeICVFXCameraFullFrameInput(const UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent, const FString& RootActorName, const FString& ClusterNodeId, const FString& ExplicitCameraName = FString());
+	void InitializeICVFXCameraFullFrameInput(const UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent, const FString& RootActorName, const FString& ClusterNodeId);
 
 	/** ICVFX camera output initializer (full frame) */
-	void InitializeICVFXCameraFullFrameOutput(const UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent, const FString& RootActorName, const FString& ClusterNodeId, const FString& ExplicitCameraName = FString());
+	void InitializeICVFXCameraFullFrameOutput(const UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent, const FString& RootActorName, const FString& ClusterNodeId);
 
 	/** ICVFX camera input initializer (uniform tiles) */
-	void InitializeICVFXCameraUniformTilesInput(const UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent, const FString& RootActorName, const FString& ClusterNodeId, const FString& ExplicitCameraName = FString());
+	void InitializeICVFXCameraUniformTilesInput(const UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent, const FString& RootActorName, const FString& ClusterNodeId);
 
 	/** ICVFX camera output initializer (uniform tiles) */
-	void InitializeICVFXCameraUniformTilesOutput(const UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent, const FString& RootActorName, const FString& ClusterNodeId, const FString& ExplicitCameraName = FString());
+	void InitializeICVFXCameraUniformTilesOutput(const UDisplayClusterICVFXCameraComponent* ICVFXCameraComponent, const FString& RootActorName, const FString& ClusterNodeId);
 
 private:
+
 	/** PreSubmitViewFamilies event handler. It's used to initialize media on start. */
 	void OnPreSubmitViewFamilies(TArray<FSceneViewFamilyContext*>&);
 
@@ -78,15 +80,15 @@ private:
 	void OnEnginePreExit();
 
 private:
-	/** Active media devices that capture viewports */
-	TMap<FString, TSharedPtr<FDisplayClusterMediaCaptureViewport>> CaptureViewports;
 
-	/** Active media devices that capture local backbuffer */
-	TMap<FString, TSharedPtr<FDisplayClusterMediaCaptureNode>>     CaptureNode;
+	/** Active media capture devices */
+	TMap<FString, TSharedPtr<FDisplayClusterMediaCaptureBase>> CaptureDevices;
 
-	/** Active media devices for viewport playback */
-	TMap<FString, TSharedPtr<FDisplayClusterMediaInputViewport>>   InputViewports;
+	/** Active media input devices */
+	TMap<FString, TSharedPtr<FDisplayClusterMediaInputBase>> InputDevices;
 
-	// Latency queue
+private:
+
+	/** Latency queue */
 	FDisplayClusterFrameQueue FrameQueue;
 };

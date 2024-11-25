@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Input/DisplayClusterMediaInputViewport.h"
+#include "Input/DisplayClusterMediaInputViewportBase.h"
 
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -13,10 +13,7 @@
 #include "IDisplayCluster.h"
 #include "IDisplayClusterCallbacks.h"
 
-#include "MediaTexture.h"
-
 #include "OpenColorIOColorSpace.h"
-
 #include "RenderGraphUtils.h"
 
 #include "RHICommandList.h"
@@ -24,27 +21,26 @@
 #include "RHIResources.h"
 
 
-FDisplayClusterMediaInputViewport::FDisplayClusterMediaInputViewport(
+FDisplayClusterMediaInputViewportBase::FDisplayClusterMediaInputViewportBase(
 	const FString& InMediaId,
 	const FString& InClusterNodeId,
 	const FString& InViewportId,
-	UMediaSource* InMediaSource,
-	bool bInLateOCIO
+	UMediaSource* InMediaSource
 )
-	: FDisplayClusterMediaInputBase(InMediaId, InClusterNodeId, InMediaSource, bInLateOCIO)
+	: FDisplayClusterMediaInputBase(InMediaId, InClusterNodeId, InMediaSource)
 	, ViewportId(InViewportId)
 {
 }
 
 
-bool FDisplayClusterMediaInputViewport::Play()
+bool FDisplayClusterMediaInputViewportBase::Play()
 {
 	// If playback has started successfully, subscribe for rendering callbacks
 	if (FDisplayClusterMediaInputBase::Play())
 	{
-		IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPreSubmitViewFamilies().AddRaw(this, &FDisplayClusterMediaInputViewport::OnPreSubmitViewFamilies);
-		IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostCrossGpuTransfer_RenderThread().AddRaw(this, &FDisplayClusterMediaInputViewport::OnPostCrossGpuTransfer_RenderThread);
-		IDisplayCluster::Get().GetCallbacks().OnDisplayClusterUpdateViewportMediaState().AddRaw(this, &FDisplayClusterMediaInputViewport::OnUpdateViewportMediaState);
+		IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPreSubmitViewFamilies().AddRaw(this, &FDisplayClusterMediaInputViewportBase::OnPreSubmitViewFamilies);
+		IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostCrossGpuTransfer_RenderThread().AddRaw(this, &FDisplayClusterMediaInputViewportBase::OnPostCrossGpuTransfer_RenderThread);
+		IDisplayCluster::Get().GetCallbacks().OnDisplayClusterUpdateViewportMediaState().AddRaw(this, &FDisplayClusterMediaInputViewportBase::OnUpdateViewportMediaState);
 
 		return true;
 	}
@@ -52,9 +48,10 @@ bool FDisplayClusterMediaInputViewport::Play()
 	return false;
 }
 
-void FDisplayClusterMediaInputViewport::Stop()
+void FDisplayClusterMediaInputViewportBase::Stop()
 {
 	// Unsubscribe from external events/callbacks
+	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPreSubmitViewFamilies().RemoveAll(this);
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterPostCrossGpuTransfer_RenderThread().RemoveAll(this);
 	IDisplayCluster::Get().GetCallbacks().OnDisplayClusterUpdateViewportMediaState().RemoveAll(this);
 
@@ -62,42 +59,50 @@ void FDisplayClusterMediaInputViewport::Stop()
 	FDisplayClusterMediaInputBase::Stop();
 }
 
-void FDisplayClusterMediaInputViewport::OnPreSubmitViewFamilies(TArray<FSceneViewFamilyContext*>&)
+void FDisplayClusterMediaInputViewportBase::UpdateLateOCIOState(IDisplayClusterViewport* Viewport)
+{
+	// So far, regular viewports dont't support late OCIO feature. But it can be overrided down the hierarchy.
+}
+
+void FDisplayClusterMediaInputViewportBase::HandleLateOCIOChanged(const FLateOCIOData& NewLateOCIOConfiguration)
+{
+	// Restart playback
+	Stop();
+	Play();
+}
+
+void FDisplayClusterMediaInputViewportBase::OnPreSubmitViewFamilies(TArray<FSceneViewFamilyContext*>&)
 {
 	// Get OCIO settings if there are any
 	if (const IDisplayClusterViewportManager* const ViewportMgr = IDisplayCluster::Get().GetRenderMgr()->GetViewportManager())
 	{
 		if (const IDisplayClusterViewport* const Viewport = ViewportMgr->FindViewport(ViewportId))
 		{
+			// Get OCIO settings assigned to this viewport
 			FOpenColorIOColorConversionSettings OCIOConversionSettings;
+			Viewport->GetOCIOConversionSettings(OCIOConversionSettings);
 
-			const bool bSettingsAvailable = Viewport->GetOCIOConversionSettings(OCIOConversionSettings);
-			if (bSettingsAvailable && OCIOConversionSettings.IsValid())
-			{
-				const UWorld* const CurrentWorld = ViewportMgr->GetConfiguration().GetCurrentWorld();
+			const UWorld* const CurrentWorld = ViewportMgr->GetConfiguration().GetCurrentWorld();
 
-				const ERHIFeatureLevel::Type FeatureLevel = (CurrentWorld ?
-					CurrentWorld->GetFeatureLevel() :
-					GEngine->GetDefaultWorldFeatureLevel());
+			const ERHIFeatureLevel::Type FeatureLevel = (CurrentWorld ?
+				CurrentWorld->GetFeatureLevel() :
+				GEngine->GetDefaultWorldFeatureLevel());
 
-				// Get OCIO render pass resources
-				FOpenColorIORenderPassResources OCIOPassResources = FOpenColorIORendering::GetRenderPassResources(OCIOConversionSettings, FeatureLevel);
-				if (OCIOPassResources.IsValid())
+			// Get OCIO render pass resources
+			FOpenColorIORenderPassResources OCIOPassResources = FOpenColorIORendering::GetRenderPassResources(OCIOConversionSettings, FeatureLevel);
+
+			// And push it to the rendering thread
+			ENQUEUE_RENDER_COMMAND(DCMediaInputUpdateOCIOResources)(
+				[this, InOCIOPassResources = MoveTemp(OCIOPassResources)](FRHICommandListImmediate& RHICmdList)
 				{
-					// And push it to the rendering thread
-					ENQUEUE_RENDER_COMMAND(DCMediaInputUpdateOCIOResources)(
-						[this, InOCIOPassResources = MoveTemp(OCIOPassResources)](FRHICommandListImmediate& RHICmdList)
-						{
-							OCIOPassResources_RT = InOCIOPassResources;
-						}
-					);
+					OCIOPassResources_RT = InOCIOPassResources;
 				}
-			}
+			);
 		}
 	}
 }
 
-void FDisplayClusterMediaInputViewport::OnUpdateViewportMediaState(IDisplayClusterViewport* InViewport, EDisplayClusterViewportMediaState& InOutMediaState)
+void FDisplayClusterMediaInputViewportBase::OnUpdateViewportMediaState(IDisplayClusterViewport* InViewport, EDisplayClusterViewportMediaState& InOutMediaState)
 {
 	// Note: Media currently supports only one DCRA.
 	// In the future, after the media redesign, the DCRA name will also need to be checked here.
@@ -105,6 +110,9 @@ void FDisplayClusterMediaInputViewport::OnUpdateViewportMediaState(IDisplayClust
 	{
 		// Raise flags that this viewport texture will be overridden by media.
 		InOutMediaState |= EDisplayClusterViewportMediaState::Input;
+
+		// Update late OCIO state on current frame
+		UpdateLateOCIOState(InViewport);
 
 		// Late OCIO flag
 		if (IsLateOCIO())
@@ -114,7 +122,7 @@ void FDisplayClusterMediaInputViewport::OnUpdateViewportMediaState(IDisplayClust
 	}
 }
 
-void FDisplayClusterMediaInputViewport::OnPostCrossGpuTransfer_RenderThread(FRHICommandListImmediate& RHICmdList, const IDisplayClusterViewportManagerProxy* ViewportManagerProxy, FViewport* Viewport)
+void FDisplayClusterMediaInputViewportBase::OnPostCrossGpuTransfer_RenderThread(FRHICommandListImmediate& RHICmdList, const IDisplayClusterViewportManagerProxy* ViewportManagerProxy, FViewport* Viewport)
 {
 	checkSlow(ViewportManagerProxy);
 

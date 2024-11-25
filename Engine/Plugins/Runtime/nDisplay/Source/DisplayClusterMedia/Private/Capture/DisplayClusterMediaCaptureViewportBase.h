@@ -12,26 +12,26 @@ class FSceneViewFamily;
 class IDisplayClusterViewport;
 class IDisplayClusterViewportProxy;
 struct FPostProcessMaterialInputs;
-struct FScreenPassTexture;
 
 
 /**
- * Viewport media capture
+ * Base viewport capture adapter
  */
-class FDisplayClusterMediaCaptureViewport
+class FDisplayClusterMediaCaptureViewportBase
 	: public FDisplayClusterMediaCaptureBase
 {
 public:
-	FDisplayClusterMediaCaptureViewport(
+
+	FDisplayClusterMediaCaptureViewportBase(
 		const FString& MediaId,
 		const FString& ClusterNodeId,
 		const FString& ViewportId,
 		UMediaOutput* MediaOutput,
-		UDisplayClusterMediaOutputSynchronizationPolicy* SyncPolicy = nullptr,
-		bool bInLateOCIO = false
+		UDisplayClusterMediaOutputSynchronizationPolicy* SyncPolicy
 	);
 
 public:
+
 	/** Start capturing */
 	virtual bool StartCapture() override;
 
@@ -53,6 +53,14 @@ public:
 	/** Provides texture size from a game proxy (if available) */
 	bool GetCaptureSizeFromGameProxy(FIntPoint& OutSize) const;
 
+protected:
+
+	/** Updates late OCIO state */
+	virtual void UpdateLateOCIOState(IDisplayClusterViewport* Viewport);
+
+	/** Process late OCIO state updates */
+	virtual void HandleLateOCIOChanged(const FLateOCIOData& NewLateOCIOConfiguration) override;
+
 private:
 
 	/** UpdateViewportMediaState callback to configure media state for a viewoprt */
@@ -70,6 +78,7 @@ private:
 	virtual FIntPoint GetViewportSize() const;
 
 private:
+
 	/** Viewport ID assigned to capture */
 	const FString ViewportId;
 };
