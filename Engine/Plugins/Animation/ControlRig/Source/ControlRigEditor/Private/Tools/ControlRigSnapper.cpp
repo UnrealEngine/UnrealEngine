@@ -236,9 +236,10 @@ struct FGuidAndActor
 		}
 
 		// fill channels to key
-		EMovieSceneTransformChannel Channels;
+		EMovieSceneTransformChannel Channels = EMovieSceneTransformChannel::AllTransform;
 		if (SnapSettings)
 		{
+			Channels = EMovieSceneTransformChannel::None;
 			if (SnapSettings->bSnapPosition)
 			{
 				EnumAddFlags(Channels, EMovieSceneTransformChannel::Translation);
@@ -250,6 +251,10 @@ struct FGuidAndActor
 			if (SnapSettings->bSnapScale)
 			{
 				EnumAddFlags(Channels, EMovieSceneTransformChannel::Scale);
+			}
+			if (Channels == EMovieSceneTransformChannel::None)
+			{
+				return false;
 			}
 		}
 
@@ -746,6 +751,9 @@ bool FControlRigSnapper::SnapIt(FFrameNumber StartFrame, FFrameNumber EndFrame,c
 	}
 	return true;
 }
+
+
+
 
 
 
