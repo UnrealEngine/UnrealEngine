@@ -68,7 +68,6 @@ struct SActorFolderTreeLabel : FSceneOutlinerCommonLabelData, public SCompoundWi
 					[
 						SNew(SImage)
 						.Image(this, &SActorFolderTreeLabel::GetIcon)
-						.ColorAndOpacity(FSlateColor::UseForeground())
 					]
 				]
 				+ SHorizontalBox::Slot()
