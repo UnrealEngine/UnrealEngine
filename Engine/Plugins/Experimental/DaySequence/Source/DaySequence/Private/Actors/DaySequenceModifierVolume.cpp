@@ -41,7 +41,6 @@ void ADaySequenceModifierVolume::SetBlendTarget(APlayerController* InPC)
 	CurrentBlendTarget = InPC;
 
 	DaySequenceModifier->SetBlendTarget(InPC);
-	DaySequenceModifier->SetUserBlendWeight(1.f);
 }
 
 void ADaySequenceModifierVolume::BeginPlay()	
