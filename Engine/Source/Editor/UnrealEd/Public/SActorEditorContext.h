@@ -13,13 +13,16 @@ public:
 
 	UNREALED_API void Construct(const FArguments& InArgs);
 	UNREALED_API ~SActorEditorContext();
+	UNREALED_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
 	static UNREALED_API bool IsVisible(UWorld* InWorld);
 private:
 
 	void OnEditorMapChange(uint32 MapChangeFlags = 0) { Rebuild(); }
+	void OnActorEditorContextSubsystemChanged();
 	void Rebuild();
 	
+	bool bNeedsRebuild;
 	bool bIsContextExpanded;
 	UWorld* World;
 };

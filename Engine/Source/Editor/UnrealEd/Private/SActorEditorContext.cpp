@@ -15,10 +15,11 @@
 void SActorEditorContext::Construct(const FArguments& InArgs)
 {
 	World = (InArgs._World);
+	bNeedsRebuild = false;
 	bIsContextExpanded = true;
 	check(GEditor);
 	GEditor->GetEditorWorldContext().AddRef(World);
-	UActorEditorContextSubsystem::Get()->OnActorEditorContextSubsystemChanged().AddSP(this, &SActorEditorContext::Rebuild);
+	UActorEditorContextSubsystem::Get()->OnActorEditorContextSubsystemChanged().AddSP(this, &SActorEditorContext::OnActorEditorContextSubsystemChanged);
 	FEditorDelegates::MapChange.AddSP(this, &SActorEditorContext::OnEditorMapChange);
 	Rebuild();
 }
@@ -34,6 +35,22 @@ SActorEditorContext::~SActorEditorContext()
 			ActorEditorContextSubsystem->OnActorEditorContextSubsystemChanged().RemoveAll(this);
 		}
 	}
+}
+
+void SActorEditorContext::OnActorEditorContextSubsystemChanged()
+{
+	bNeedsRebuild = true;
+}
+
+void SActorEditorContext::Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	if (bNeedsRebuild)
+	{
+		bNeedsRebuild = false;
+		Rebuild();
+	}
+
+	SCompoundWidget::Tick(AllottedGeometry, InCurrentTime, InDeltaTime);
 }
 
 void SActorEditorContext::Rebuild()
