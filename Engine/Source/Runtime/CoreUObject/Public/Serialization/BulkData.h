@@ -1318,6 +1318,12 @@ public:
 	 */
 	COREUOBJECT_API bool WaitFor(const FTimespan& WaitTime);
 
+	/**
+	 * Adjusts the priority of the request(s) (if possible).
+	 * @param Priority The new priority to use
+	 */
+	COREUOBJECT_API void UpdatePriority(const EAsyncIOPriorityAndFlags Priority);
+
 	/** Issue one or more I/O request in a single batch. */
 	class FBatchBuilder : public FBuilder
 	{

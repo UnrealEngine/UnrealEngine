@@ -61,6 +61,7 @@ protected:
 	bool WaitForChunkRequest(float TimeLimitSeconds = 0.0f);
 	void CancelChunkRequest();
 	int64 GetSizeResult() const { return SizeResult; }
+	void UpdatePriority(const uint32 Pri) { Request.UpdatePriority(Pri); }
 	
 	FIoBuffer			Buffer;
 
@@ -480,6 +481,7 @@ public:
 	virtual FBulkDataRequest::EStatus GetStatus() const = 0;
 	virtual bool Cancel() = 0;
 	virtual bool Wait(uint32 Milliseconds) = 0;
+	virtual void UpdatePriority(const EAsyncIOPriorityAndFlags Priority) = 0;
 };
 
 //////////////////////////////////////////////////////////////////////////////
@@ -530,6 +532,10 @@ public:
 	virtual bool Wait(uint32 Milliseconds) override
 	{
 		return false;
+	}
+
+	virtual void UpdatePriority(const EAsyncIOPriorityAndFlags Priority) override
+	{
 	}
 
 private:
@@ -603,6 +609,15 @@ public:
 		return true;
 	}
 
+	virtual void UpdatePriority(const EAsyncIOPriorityAndFlags Priority) override
+	{
+		if (IoHandle.Status().GetErrorCode() <= EIoErrorCode::Unknown )
+		{
+			const int32 IoPriority = ConvertToIoDispatcherPriority(Priority);
+			IoHandle.UpdatePriority(IoPriority);
+		}
+	}
+
 	FBulkDataRequest::IHandle* Batch = nullptr;
 	FIoRequest IoHandle;
 };
@@ -653,6 +668,14 @@ public:
 	{
 		check(GetStatus() != FBulkDataRequest::EStatus::None);
 		return DoneEvent.WaitFor(UE::FMonotonicTimeSpan::FromMilliseconds(Milliseconds));
+	}
+
+	virtual void UpdatePriority(const EAsyncIOPriorityAndFlags Priority) override final
+	{
+		for (FChunkBatchReadRequest& ReadRequest : Requests)
+		{
+			ReadRequest.UpdatePriority(Priority);
+		}
 	}
 
 	void Read(
@@ -827,6 +850,14 @@ bool FBulkDataBatchRequest::WaitFor(uint32 Milliseconds)
 bool FBulkDataBatchRequest::WaitFor(const FTimespan& WaitTime)
 {
 	return WaitFor((uint32)FMath::Clamp<int64>(WaitTime.GetTicks() / ETimespan::TicksPerMillisecond, 0, MAX_uint32));
+}
+
+void FBulkDataBatchRequest::UpdatePriority(const EAsyncIOPriorityAndFlags Priority)
+{
+	if (Handle.IsValid() && Handle->GetStatus() <= EStatus::Pending) 
+	{
+		Handle->UpdatePriority(Priority);
+	}
 }
 
 //////////////////////////////////////////////////////////////////////////////
