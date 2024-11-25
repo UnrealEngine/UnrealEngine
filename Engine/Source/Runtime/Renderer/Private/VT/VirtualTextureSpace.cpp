@@ -490,10 +490,7 @@ void FVirtualTextureSpace::ApplyUpdates(FVirtualTextureSystem* System, FRDGBuild
 		const uint32 LayerInTexture = LayerIndex % LayersPerPageTableTexture;
 		FTextureEntry& PageTableEntry = PageTable[TextureIndex];
 
-		// Use ForceImmediateFirstBarrier to prevent PageTableTexture RVT transition from being hoisted to earlier in the render graph.
-		// This can be a problem if the raw RHI object for the page table is being used earlier in the graph.
-		// An example where that can happen is if we sample virtual textures while rendering runtime virtual texture pages.
-		FRDGTextureRef PageTableTexture = GraphBuilder.RegisterExternalTexture(PageTableEntry.RenderTarget, ERDGTextureFlags::ForceImmediateFirstBarrier);
+		FRDGTextureRef PageTableTexture = GraphBuilder.RegisterExternalTexture(PageTableEntry.RenderTarget, ERDGTextureFlags::None);
 		GraphBuilder.UseInternalAccessMode(PageTableTexture);
 
 		// Use color write mask to update the proper page table entry for this layer
