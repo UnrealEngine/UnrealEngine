@@ -307,6 +307,9 @@ private:
 	// Callback for getting the start color of a color slider.
 	APPFRAMEWORK_API FLinearColor HandleColorSliderStartColor(EColorPickerChannels Channel) const;
 
+	// Callback for value changes in the color wheel picker.
+	APPFRAMEWORK_API void HandleColorWheelValueChanged(FLinearColor NewValue);
+
 	// Callback for value changes in the color spectrum picker.
 	APPFRAMEWORK_API void HandleColorSpectrumValueChanged(FLinearColor NewValue);
 

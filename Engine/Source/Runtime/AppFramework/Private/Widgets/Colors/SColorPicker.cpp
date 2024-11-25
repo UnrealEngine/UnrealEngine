@@ -158,7 +158,7 @@ void SColorPicker::GenerateDefaultColorPickerContent( bool bAdvancedSectionExpan
 												SNew(SColorWheel)
 													.SelectedColor(this, &SColorPicker::GetCurrentColor)
 													.Visibility(this, &SColorPicker::HandleColorPickerModeVisibility, EColorPickerModes::Wheel)
-													.OnValueChanged(this, &SColorPicker::HandleColorSpectrumValueChanged)
+													.OnValueChanged(this, &SColorPicker::HandleColorWheelValueChanged)
 													.OnMouseCaptureBegin(this, &SColorPicker::HandleInteractiveChangeBegin)
 													.OnMouseCaptureEnd(this, &SColorPicker::HandleInteractiveChangeEnd)
 											]
@@ -535,7 +535,7 @@ void SColorPicker::GenerateInlineColorPickerContent()
 				SNew(SColorWheel)
 					.SelectedColor(this, &SColorPicker::GetCurrentColor)
 					.Visibility(this, &SColorPicker::HandleColorPickerModeVisibility, EColorPickerModes::Wheel)
-					.OnValueChanged(this, &SColorPicker::HandleColorSpectrumValueChanged)
+					.OnValueChanged(this, &SColorPicker::HandleColorWheelValueChanged)
 					.OnMouseCaptureBegin(this, &SColorPicker::HandleInteractiveChangeBegin)
 					.OnMouseCaptureEnd(this, &SColorPicker::HandleInteractiveChangeEnd)
 			]
@@ -1031,7 +1031,7 @@ FLinearColor SColorPicker::HandleColorSliderStartColor( EColorPickerChannels Cha
 }
 
 
-void SColorPicker::HandleColorSpectrumValueChanged( FLinearColor NewValue )
+void SColorPicker::HandleColorWheelValueChanged(FLinearColor NewValue)
 {
 	// In this color, R = H, G = S, B = V
 	if (FMath::IsNearlyZero(NewValue.B))
@@ -1042,6 +1042,12 @@ void SColorPicker::HandleColorSpectrumValueChanged( FLinearColor NewValue )
 	{
 		NewValue.A = 1.0f;
 	}
+	SetNewTargetColorHSV(NewValue);
+}
+
+
+void SColorPicker::HandleColorSpectrumValueChanged(FLinearColor NewValue)
+{
 	SetNewTargetColorHSV(NewValue);
 }
 
