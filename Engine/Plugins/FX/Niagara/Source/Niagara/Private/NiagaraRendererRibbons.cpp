@@ -594,7 +594,7 @@ public:
 	}
 
 	//-OPT: These caches should be more central and are as a simple solution to reduce memory thrashing / poor performance for ribbons
-	const TSharedPtr<FRWBuffer>& GetOrAllocateIndirectDrawBuffer(FRHICommandListBase& RHICmdList)
+	TSharedPtr<FRWBuffer> GetOrAllocateIndirectDrawBuffer(FRHICommandListBase& RHICmdList)
 	{
 		UE::TScopeLock ScopeLock(AllocateGuard);
 
@@ -614,7 +614,7 @@ public:
 		return BufferEntry->Buffer;
 	}
 
-	const TSharedPtr<FNiagaraRibbonIndexBuffer>& GetOrAllocateIndexBuffer(FRHICommandListBase& RHICmdList, int32 NumIndices, int32 MaxIndicesEstimate)
+	TSharedPtr<FNiagaraRibbonIndexBuffer> GetOrAllocateIndexBuffer(FRHICommandListBase& RHICmdList, int32 NumIndices, int32 MaxIndicesEstimate)
 	{
 		UE::TScopeLock ScopeLock(AllocateGuard);
 
