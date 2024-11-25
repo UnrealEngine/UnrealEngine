@@ -19,21 +19,6 @@ namespace UE::VirtualProductionUtilities::Private
 		, WidgetRenderTarget(&WidgetRenderTarget)
 	{}
 
-	void FPostProcessSceneViewExtension::SetupViewFamily(FSceneViewFamily& InViewFamily)
-	{}
-
-	void FPostProcessSceneViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)
-	{}
-
-	void FPostProcessSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
-	{}
-
-	void FPostProcessSceneViewExtension::PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
-	{}
-	
-	void FPostProcessSceneViewExtension::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
-	{}
-
 	void FPostProcessSceneViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder,FSceneViewFamily& InViewFamily)
 	{
 		if (!WidgetRenderTarget.IsValid())

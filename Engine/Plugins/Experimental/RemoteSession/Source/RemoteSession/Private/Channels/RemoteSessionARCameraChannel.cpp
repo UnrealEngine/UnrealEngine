@@ -144,11 +144,7 @@ public:
 
 private:
 	//~ISceneViewExtension interface
-	virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) override;
-	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override;
-	virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override;
 	virtual void PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView) override;
-	virtual void PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily) override;
 	virtual void PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily) override;
 	virtual bool IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const override;
 	//~ISceneViewExtension interface
@@ -170,21 +166,6 @@ FARCameraSceneViewExtension::FARCameraSceneViewExtension(const FAutoRegister& Au
 	FSceneViewExtensionBase(AutoRegister),
 	Channel(InChannel)
 {
-}
-
-void FARCameraSceneViewExtension::SetupViewFamily(FSceneViewFamily& InViewFamily)
-{
-
-}
-
-void FARCameraSceneViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)
-{
-
-}
-
-void FARCameraSceneViewExtension::BeginRenderViewFamily(FSceneViewFamily& InViewFamily)
-{
-
 }
 
 void FARCameraSceneViewExtension::PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
@@ -213,11 +194,6 @@ void FARCameraSceneViewExtension::PreRenderView_RenderThread(FRDGBuilder& GraphB
 	}
 
 	PPMaterial = Channel.GetPostProcessMaterial();
-}
-
-void FARCameraSceneViewExtension::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)
-{
-
 }
 
 void FARCameraSceneViewExtension::PostRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily)

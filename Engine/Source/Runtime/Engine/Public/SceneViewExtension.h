@@ -129,12 +129,12 @@ public:
 	/**
      * Called on game thread when creating the view family.
      */
-    virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) = 0;
+	virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) {};
 
 	/**
 	 * Called on game thread when creating the view.
 	 */
-	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) = 0;
+	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) {}
 
 	/**
 	* Called when creating the viewpoint, before culling, in case an external tracking device needs to modify the base location of the view
@@ -149,7 +149,7 @@ public:
     /**
      * Called on game thread when view family is about to be rendered.
      */
-    virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) = 0;
+	virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) {};
 
 	/**
 	* Called on game thread after the scene renderers have been created
@@ -220,21 +220,6 @@ public:
 
 	///////////////////////////////////////////////////////////////////////////////////////
 	//! Deprecated APIs - These are no longer called and must be converted to restore functionality.
-
-	UE_DEPRECATED(5.1, "Use PreRenderViewFamily_RenderThread with an RDG builder instead. RHI commands can be enqueued directly using GraphBuilder.RHICmdList or queued onto the graph.")
-	virtual void PreRenderViewFamily_RenderThread(FRHICommandListImmediate& RHICmdList, FSceneViewFamily& InViewFamily) {}
-
-	UE_DEPRECATED(5.1, "Use PreRenderView_RenderThread with an RDG builder instead. RHI commands can be enqueued directly using GraphBuilder.RHICmdList or queued onto the graph.")
-	virtual void PreRenderView_RenderThread(FRHICommandListImmediate& RHICmdList, FSceneView& InView) {};
-
-	UE_DEPRECATED(5.1, "Use PostRePostRenderView_RenderThreadnderViewFamily_RenderThread with an RDG builder instead. RHI commands can be enqueued directly using GraphBuilder.RHICmdList or queued onto the graph.")
-	virtual void PostRenderView_RenderThread(FRHICommandListImmediate& RHICmdList, FSceneView& InView) {}
-
-	UE_DEPRECATED(5.1, "Use PostRenderViewFamily_RenderThread with an RDG builder instead. RHI commands can be enqueued directly using GraphBuilder.RHICmdList or queued onto the graph.")
-	virtual void PostRenderViewFamily_RenderThread(FRHICommandListImmediate& RHICmdList, FSceneViewFamily& InViewFamily) {}
-
-	UE_DEPRECATED(5.1, "PostRenderBasePass now has a mobile and deferred variant.")
-	virtual void PostRenderBasePass_RenderThread(FRHICommandListImmediate& RHICmdList, FSceneView& InView) {};
 
 	UE_DEPRECATED(5.5, "SubscribeToPostProcessingPass now takes a SceneView")
 	virtual void SubscribeToPostProcessingPass(EPostProcessingPass Pass, FPostProcessingPassDelegateArray& InOutPassCallbacks, bool bIsPassEnabled) {}

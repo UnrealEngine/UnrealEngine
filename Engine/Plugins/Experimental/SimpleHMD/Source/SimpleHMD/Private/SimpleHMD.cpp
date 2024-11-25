@@ -291,16 +291,6 @@ void FSimpleHMD::SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)
 	InView.BaseHmdLocation = FVector(0.f);
 }
 
-void FSimpleHMD::PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
-{
-	check(IsInRenderingThread());
-}
-
-void FSimpleHMD::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& ViewFamily)
-{
-	check(IsInRenderingThread());
-}
-
 FSimpleHMD::FSimpleHMD(const FAutoRegister& AutoRegister) :
 	FHeadMountedDisplayBase(nullptr),
 	FHMDSceneViewExtension(AutoRegister),

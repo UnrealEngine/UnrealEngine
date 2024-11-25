@@ -12,7 +12,5 @@ public:
 	FAvaPlayableGroupSceneViewExtension(const FAutoRegister& InAutoReg);
 	virtual ~FAvaPlayableGroupSceneViewExtension() override = default;
 
-	void SetupViewFamily(FSceneViewFamily& InViewFamily) override {}
 	void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override;
-	void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override {}
 };

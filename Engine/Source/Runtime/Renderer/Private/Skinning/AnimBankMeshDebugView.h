@@ -21,28 +21,6 @@ class FAnimBankMeshDebugViewExtension : public FSceneViewExtensionBase
 public:
 	FAnimBankMeshDebugViewExtension(const FAutoRegister& AutoRegister);
 
-	virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) override
-	{
-	}
-
-	/**
-	 * Called on game thread when creating the view.
-	 */
-	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)  override
-	{
-	}
-
-	/**
-	 * Called on game thread when view family is about to be rendered.
-	 */
-	virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override
-	{
-	}
-
-	virtual void PostRenderBasePassDeferred_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView, const FRenderTargetBindingSlots& RenderTargets, TRDGUniformBufferRef < FSceneTextureUniformParameters > SceneTextures) override
-	{
-	}
-
 	virtual void SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& View, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled) override;
 
 	FScreenPassTexture PostProcessPass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& View, const struct FPostProcessMaterialInputs& InOutInputs);

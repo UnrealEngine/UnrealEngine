@@ -51,11 +51,6 @@ public:
 		return true;
 	}
 
-	void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override {}
-	void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override {}
-	void PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily) override {}
-	void PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView) override {}
-
 	/** We always want to go last. */
 	virtual int32 GetPriority() const override { return MIN_int32; }
 };

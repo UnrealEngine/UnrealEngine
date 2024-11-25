@@ -13,8 +13,6 @@ public:
 	}
 
 	//~ Begin FSceneViewExtensionBase
-	void SetupViewFamily(FSceneViewFamily& InViewFamily) override {}
 	void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override;
-	void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override {}
 	//~ End FSceneViewExtensionBase
 };

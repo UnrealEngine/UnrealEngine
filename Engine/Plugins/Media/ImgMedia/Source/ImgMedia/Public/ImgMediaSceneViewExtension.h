@@ -54,8 +54,6 @@ public:
 	 */
 	IMGMEDIA_API const TArray<FImgMediaViewInfo>& GetDisplayResolutionViewInfos() const { return DisplayResolutionCachedViewInfos; };
 
-	void SetupViewFamily(FSceneViewFamily& InViewFamily) override {}
-	void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override {}
 	void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override;
 	int32 GetPriority() const override;
 

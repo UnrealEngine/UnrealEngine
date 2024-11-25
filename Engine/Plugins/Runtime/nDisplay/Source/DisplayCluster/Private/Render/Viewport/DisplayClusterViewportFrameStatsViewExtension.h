@@ -17,8 +17,6 @@ public:
 
 public:
 	//~ Begin ISceneViewExtension interface
-	virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) override { }
-	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override { }
 	virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override;
 
 	void SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& View, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled);

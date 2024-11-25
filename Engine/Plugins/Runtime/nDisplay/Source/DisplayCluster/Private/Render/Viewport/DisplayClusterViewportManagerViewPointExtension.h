@@ -17,10 +17,6 @@ public:
 
 public:
 	//~ Begin ISceneViewExtension interface
-	virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) override { }
-	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override { }
-	virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override { }
-
 	virtual void SetupViewPoint(APlayerController* Player, FMinimalViewInfo& InOutViewInfo) override;
 
 	virtual int32 GetPriority() const override { return DISPLAYCLUSTER_SCENE_VIEWPOINT_EXTENSION_PRIORITY; }

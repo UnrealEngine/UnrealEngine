@@ -39,7 +39,6 @@ public:
 		return Priority;
 	}
 
-	virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) override {};
 	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override 
 	{
 		if (bValidPhase)
@@ -71,8 +70,7 @@ public:
 			}
 		}
 	};
-	virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override {}; 
-	
+
 	virtual void SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& View, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled) override
 	{
 		if ((CapturePhase == EMediaCapturePhase::AfterMotionBlur && PassId == EPostProcessingPass::MotionBlur)

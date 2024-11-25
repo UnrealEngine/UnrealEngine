@@ -347,13 +347,3 @@ void FPixelStreaming2HMD::SetupViewFamily(FSceneViewFamily& InViewFamily)
 		WorldToMeters = World->GetWorldSettings()->WorldToMeters;
 	}
 }
-
-void FPixelStreaming2HMD::PreRenderView_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView)
-{
-	check(IsInRenderingThread());
-}
-
-void FPixelStreaming2HMD::PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& ViewFamily)
-{
-	check(IsInRenderingThread());
-}

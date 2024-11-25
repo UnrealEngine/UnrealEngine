@@ -20,9 +20,6 @@ class FViewExtension final : public FSceneViewExtensionBase
 		FViewExtension(const FAutoRegister& AutoRegister);
 		virtual ~FViewExtension();
 
-		void SetupViewFamily(FSceneViewFamily& InViewFamily) override { }
-		void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override { }
-			
 		void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override;
 
 		void PreRenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneViewFamily& InViewFamily) override;
