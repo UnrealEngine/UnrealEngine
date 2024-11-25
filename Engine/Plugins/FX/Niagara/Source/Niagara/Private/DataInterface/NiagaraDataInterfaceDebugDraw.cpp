@@ -264,18 +264,21 @@ struct FNDIDebugDrawInstanceData_GameThread
 
 	void AddCone(const FVector3f& Location, const FVector3f& Axis, float Height, float RadiusTop, float RadiusBottom, int32 NumHeightSegments, int32 NumRadiusSegments, const FLinearColor& Color)
 	{
-		FQuat4f Rotation = FQuat4f::FindBetweenNormals(FVector3f::UpVector, Axis);
+		FQuat4f Rotation = FQuat4f::FindBetweenVectors(FVector3f::UpVector, Axis);
 
 		AddCone(Location, Rotation, Height, RadiusTop, RadiusBottom, NumHeightSegments, NumRadiusSegments, Color, FVector3f::OneVector, true);
 	}
 
 	void AddCone(const FVector3f& Location, const FQuat4f& Rotation, float Height, float RadiusTop, float RadiusBottom, int32 NumHeightSegments, int32 NumRadiusSegments, const FLinearColor& Color, const FVector3f& NonUniformScale, bool bCenterVertically)
 	{
+		NumHeightSegments = FMath::Clamp(NumHeightSegments, 2, 32);
+		NumRadiusSegments = FMath::Clamp(NumRadiusSegments, 3, 32);
+
 		const FVector3f HeightVector = FVector3f::ZAxisVector * Height;
 		const FVector3f HalfHeightOffset = bCenterVertically ? HeightVector * 0.5f : FVector3f::ZeroVector;
-		const FVector3f AxisStep = FVector3f::ZAxisVector * Height / float(NumHeightSegments);
+		const FVector3f AxisStep = FVector3f::ZAxisVector * Height / float(NumHeightSegments - 1);
 
-		const float HeightSegmentStepAlpha = 1.0f / float(NumHeightSegments);
+		const float HeightSegmentStepAlpha = 1.0f / float(NumHeightSegments - 1);
 
 		float CurrentRotation = 0.0f;
 		FVector3f LastPointNormal = (FVector3f::YAxisVector * FMath::Cos(CurrentRotation)) + (FVector3f::XAxisVector * FMath::Sin(CurrentRotation));
@@ -286,20 +289,14 @@ struct FNDIDebugDrawInstanceData_GameThread
 
 			FVector3f CurrentPointNormal = (FVector3f::YAxisVector * FMath::Cos(CurrentRotation)) + (FVector3f::XAxisVector * FMath::Sin(CurrentRotation));
 
-			const FVector3f LastBottom = LastPointNormal * RadiusBottom - HalfHeightOffset;
-			const FVector3f LastTop = LastPointNormal * RadiusTop + HeightVector - HalfHeightOffset;
-
 			const FVector3f CurrentBottom = CurrentPointNormal * RadiusBottom - HalfHeightOffset;
 			const FVector3f CurrentTop = CurrentPointNormal * RadiusTop + HeightVector - HalfHeightOffset;
 
 			// Add Height line
 			AddLine(Location + Rotation.RotateVector(CurrentBottom * NonUniformScale), Location + Rotation.RotateVector(CurrentTop * NonUniformScale), Color);
 
-			// Add Bottom
-			AddLine(Location + Rotation.RotateVector(LastBottom * NonUniformScale), Location + Rotation.RotateVector(CurrentBottom * NonUniformScale), Color);
-
-			// Add all Rings + top
-			for (int32 HeightIdx = 1; HeightIdx <= NumHeightSegments; HeightIdx++)
+			// Add Rings
+			for (int32 HeightIdx = 0; HeightIdx < NumHeightSegments; HeightIdx++)
 			{
 				float RingRadius = FMath::Lerp(RadiusBottom, RadiusTop, HeightSegmentStepAlpha * HeightIdx);
 
@@ -318,6 +315,9 @@ struct FNDIDebugDrawInstanceData_GameThread
 
 	void AddTorus(const FVector3f& Location, const FVector3f& Axis, float MajorRadius, float MinorRadius, int32 MajorRadiusSegments, int32 MinorRadiusSegments, const FLinearColor& Color)
 	{
+		MinorRadiusSegments = FMath::Clamp(MinorRadiusSegments, 3, 32);
+		MajorRadiusSegments = FMath::Clamp(MajorRadiusSegments, 3, 32);
+
 		const FVector3f AxisNorm = Axis.GetSafeNormal();
 
 		const FQuat4f AxisRotation = FQuat4f::FindBetweenNormals(FVector3f::UpVector, AxisNorm);
@@ -331,7 +331,7 @@ struct FNDIDebugDrawInstanceData_GameThread
 		float CurrentMajorRotation = 0.0f;
 		FVector3f PreviousMajorNormal = (TangentX * FMath::Cos(CurrentMajorRotation)) + (TangentY * FMath::Sin(CurrentMajorRotation));
 
-		for (int32 MajorIdx = 0; MajorIdx < MajorRadiusSegments; MajorIdx++)
+		for (int32 MajorIdx = 0; MajorIdx < MajorRadiusSegments; ++MajorIdx)
 		{
 			CurrentMajorRotation += MajorRotationDelta;
 			const FVector3f CurrentMajorNormal = (TangentX * FMath::Cos(CurrentMajorRotation)) + (TangentY * FMath::Sin(CurrentMajorRotation));
@@ -339,7 +339,7 @@ struct FNDIDebugDrawInstanceData_GameThread
 			float CurrentMinorRotation = 0.0f;
 			FVector3f PreviousMinorNormal = (CurrentMajorNormal * FMath::Cos(CurrentMinorRotation)) + (AxisNorm * FMath::Sin(CurrentMinorRotation));
 
-			for (int32 MinorIdx = 0; MinorIdx < MinorRadiusSegments; MinorIdx++)
+			for (int32 MinorIdx = 0; MinorIdx < MinorRadiusSegments; ++MinorIdx)
 			{
 				CurrentMinorRotation += MinorRotationDelta;
 				FVector3f CurrentMinorNormal = (CurrentMajorNormal * FMath::Cos(CurrentMinorRotation)) + (AxisNorm * FMath::Sin(CurrentMinorRotation));
@@ -356,7 +356,6 @@ struct FNDIDebugDrawInstanceData_GameThread
 
 			PreviousMajorNormal = CurrentMajorNormal;
 		}
-
 	}
 
 	void AddCoordinateSystem(const FVector3f& Location, const FQuat4f& Rotation, float Scale)

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "NiagaraCommon.ush"
+#include "NiagaraQuaternionUtils.ush"
 #include "NiagaraDebugDraw.ush"
 
 RWBuffer<uint>		RWNDIDebugDrawArgs;
@@ -379,80 +380,124 @@ void NDIDebugDraw_Cylinder(bool bDraw, float3 Location, float3 Axis, float Heigh
 
 void NDIDebugDraw_Cone(bool bDraw, float3 Location, float3 Axis, float Height, float RadiusTop, float RadiusBottom, int NumHeightSegments, int NumRadiusSegments, float4 Color)
 {
-	if ( bDraw && (NDIDebugDrawLineMaxInstances > 0) )
+    if (!bDraw || (NDIDebugDrawLineMaxInstances <= 0))
+    {
+        return;
+    }
+
+    NumHeightSegments = clamp(NumHeightSegments, 2, 16);
+    NumRadiusSegments = clamp(NumRadiusSegments, 3, 16);
+    const int NumLines = NumRadiusSegments + (NumRadiusSegments * NumHeightSegments);
+ 
+	uint InstanceIndex = 0;
+	InterlockedAdd(RWNDIDebugDrawArgs[1], NumLines, InstanceIndex);
+	if (InstanceIndex + NumLines > NDIDebugDrawLineMaxInstances)
 	{
-		NumHeightSegments = clamp(NumHeightSegments, 1, 16);
-		NumRadiusSegments = clamp(NumRadiusSegments, 3, 16);
+		InterlockedAdd(RWNDIDebugDrawArgs[1], -NumLines);
+		return;
+	}
+    
+    const float3 AxisNorm = normalize(Axis);
+	const float4 Rotation = FindQuatBetweenNormals(float3(0, 0, 1), AxisNorm);
+    
+	const float HeightOffset = Height * 0.5f;
+	const float HeightStep = Height / float(NumHeightSegments - 1);
 
-		int NumLines = NumRadiusSegments + (NumRadiusSegments * NumHeightSegments + 1);
+	const float HeightSegmentStepAlpha = 1.0f / float(NumHeightSegments - 1);
 
-		uint InstanceIndex = 0;
-		InterlockedAdd(RWNDIDebugDrawArgs[1], NumLines, InstanceIndex);
-		if ( InstanceIndex + NumLines <= NDIDebugDrawLineMaxInstances )
+	float CurrentRotation = 0.0f;
+	float3 LastPointNormal = float3(sin(CurrentRotation), cos(CurrentRotation), 0.0f);
+	
+	for (int Idx = 1; Idx <= NumRadiusSegments; Idx++)
+	{
+		CurrentRotation = 2.0f * PI / float(NumRadiusSegments) * Idx;
+
+		const float3 CurrentPointNormal = float3(sin(CurrentRotation), cos(CurrentRotation), 0.0f);
+		const float3 CurrentBottom = RotateVectorByQuat(CurrentPointNormal * RadiusBottom + float3(0.0f, 0.0f, -HeightOffset), Rotation);
+		const float3 CurrentTop = RotateVectorByQuat(CurrentPointNormal * RadiusTop + float3(0.0f, 0.0f, Height - HeightOffset), Rotation);
+
+        PackLine(RWNDIDebugDrawLineVertex, InstanceIndex++, Location + CurrentBottom, Location + CurrentTop, Color);
+        
+		for (int HeightIdx=0; HeightIdx < NumHeightSegments; ++HeightIdx)
 		{
-			float3 AxisNorm = normalize(Axis);
+			const float RingRadius = lerp(RadiusBottom, RadiusTop, HeightSegmentStepAlpha * float(HeightIdx));
+			const float3 RingOffset = float3(0.0f, 0.0f, (HeightStep * float(HeightIdx)) - HeightOffset);
 
-			const float3x3 AxisRotation = NiagaraFindRotationBetweenNormals(float3(0,0,1), AxisNorm);
+			const float3 LastRingPosition = RotateVectorByQuat(LastPointNormal * RingRadius + RingOffset, Rotation);
+			const float3 CurrentRingPosition = RotateVectorByQuat(CurrentPointNormal * RingRadius + RingOffset, Rotation);
 
-			float3 TangentXScaled = mul(AxisRotation, float3(1, 0, 0));
-			float3 TangentYScaled = mul(AxisRotation, float3(0, 1, 0));
-
-			float3 HalfHeightOffset = AxisNorm * Height * 0.5f;
-			float3 AxisStep = AxisNorm * Height / NumHeightSegments;
-
-			float CurrentRotation = 0.0f;
-			float3 LastPointNormal = Location + (TangentXScaled * cos(CurrentRotation)) + (TangentYScaled * sin(CurrentRotation));
-
-			float HeightSegmentStepAlpha = 1.0 / NumHeightSegments;
-
-			for (int Idx = 1; Idx <= NumRadiusSegments; Idx++)
-			{
-				CurrentRotation = 2.0f * PI / NumRadiusSegments * Idx;
-				float3 CurrentPointNormal = (TangentXScaled * cos(CurrentRotation)) + (TangentYScaled * sin(CurrentRotation));
-				float3 CurrentPoint = Location + CurrentPointNormal;
-				
-				float3 LocationBottom = Location - HalfHeightOffset;
-				float3 LocationTop = Location + HalfHeightOffset;
-
-				float3 LastBottom = LocationBottom + (LastPointNormal * RadiusBottom);
-				float3 LastTop = LocationTop + (LastPointNormal * RadiusTop);
-
-				float3 CurrentBottom = (LocationBottom + (CurrentPointNormal * RadiusBottom));
-				float3 CurrentTop = (LocationTop + (CurrentPointNormal * RadiusTop));
-				
-				// Add Height Line
-				PackLine(RWNDIDebugDrawLineVertex, InstanceIndex++, CurrentBottom, CurrentTop, Color);
-
-				// Add Bottom
-				PackLine(RWNDIDebugDrawLineVertex, InstanceIndex++, LastBottom, CurrentBottom, Color);
-				
-				// Add all Rings + top
-				for (int HeightIdx = 1; HeightIdx <= NumHeightSegments; HeightIdx++)
-				{
-					float RingRadius = lerp(RadiusBottom, RadiusTop, HeightSegmentStepAlpha * HeightIdx);
-
-					float3 RingOffset = AxisStep * HeightIdx;
-					float3 LocationRing = LocationBottom + RingOffset;
-
-					float3 LastRingPosition = LocationRing + (LastPointNormal * RingRadius);
-					float3 CurrRingPosition = LocationRing + (CurrentPointNormal * RingRadius);
-
-					PackLine(RWNDIDebugDrawLineVertex, InstanceIndex++, LastRingPosition, CurrRingPosition, Color);
-				}
-
-				LastPointNormal = CurrentPointNormal;
-			}
+			PackLine(RWNDIDebugDrawLineVertex, InstanceIndex++, Location + LastRingPosition, Location + CurrentRingPosition, Color);
 		}
-		else
-		{
-			// Not enough space, reduce count back to original
-			InterlockedAdd(RWNDIDebugDrawArgs[1], -NumLines);
-		}
+
+		LastPointNormal = CurrentPointNormal;
 	}
 }
 
 void NDIDebugDraw_Torus(bool bDraw, float3 Location, float3 Axis, float MajorRadius, float MinorRadius, float MajorRadiusSegments, float MinorRadiusSegments, float4 Color)
 {
+	if (!bDraw || (NDIDebugDrawLineMaxInstances <= 0))
+	{
+		return;
+	}
+
+	MinorRadiusSegments = clamp(MinorRadiusSegments, 3, 32);
+	MajorRadiusSegments = clamp(MajorRadiusSegments, 3, 32);
+
+	const int NumLines = MajorRadiusSegments * MinorRadiusSegments * 2;
+ 
+	uint InstanceIndex = 0;
+	InterlockedAdd(RWNDIDebugDrawArgs[1], NumLines, InstanceIndex);
+	if (InstanceIndex + NumLines > NDIDebugDrawLineMaxInstances)
+	{
+		InterlockedAdd(RWNDIDebugDrawArgs[1], -NumLines);
+		return;
+	}
+    
+	const float3 AxisNorm = normalize(Axis);
+	const float4 Rotation = FindQuatBetweenNormals(float3(0, 0, 1), AxisNorm);
+
+	const float3 TangentX = RotateVectorByQuat(float3(1, 0, 0), Rotation);
+	const float3 TangentY = RotateVectorByQuat(float3(0, 1, 0), Rotation);
+
+	const float MajorRotationDelta = 2.0f * PI / float(MajorRadiusSegments);
+	const float MinorRotationDelta = 2.0f * PI / float(MinorRadiusSegments);
+
+	float CurrentMajorRotation = 0.0f;
+	float3 PreviousMajorNormal = (TangentX * cos(CurrentMajorRotation)) + (TangentY * sin(CurrentMajorRotation));
+	
+	for (int MajorIdx = 0; MajorIdx < MajorRadiusSegments; ++MajorIdx)
+	{
+		CurrentMajorRotation += MajorRotationDelta;
+		const float3 CurrentMajorNormal = (TangentX * cos(CurrentMajorRotation)) + (TangentY * sin(CurrentMajorRotation));
+
+		float CurrentMinorRotation = 0.0f;
+		float3 PreviousMinorNormal = (CurrentMajorNormal * cos(CurrentMinorRotation)) + (AxisNorm * sin(CurrentMinorRotation));
+
+		for (int MinorIdx = 0; MinorIdx < MinorRadiusSegments; ++MinorIdx)
+		{
+			CurrentMinorRotation += MinorRotationDelta;
+			const float3 CurrentMinorNormal = (CurrentMajorNormal * cos(CurrentMinorRotation)) + (AxisNorm * sin(CurrentMinorRotation));
+
+			PackLine(
+				RWNDIDebugDrawLineVertex, InstanceIndex++,
+				Location + CurrentMajorNormal * MajorRadius + PreviousMinorNormal * MinorRadius,
+				Location + CurrentMajorNormal * MajorRadius + CurrentMinorNormal * MinorRadius,
+				Color
+			);
+
+			const float3 PreviousMajorMinorNormal = (PreviousMajorNormal * cos(CurrentMinorRotation)) + (AxisNorm * sin(CurrentMinorRotation));
+			PackLine(
+				RWNDIDebugDrawLineVertex, InstanceIndex++,
+				Location + PreviousMajorNormal * MajorRadius + PreviousMajorMinorNormal * MinorRadius,
+				Location + CurrentMajorNormal * MajorRadius + CurrentMinorNormal * MinorRadius,
+				Color
+			);
+
+			PreviousMinorNormal = CurrentMinorNormal;
+		}
+
+		PreviousMajorNormal = CurrentMajorNormal;
+	}
 }
 
 
