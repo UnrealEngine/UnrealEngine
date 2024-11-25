@@ -27,6 +27,12 @@ public:
 	/** Get the stored hash value. */
 	uint64 GetHash() const { return Hash; }
 
+	// Stores whether the last time the data was read back and written to the texture, it was an intermediate render.  That intermediate
+	// render did not update the stored hash and the data should not be stored permanently.  The next regular readback that occurs should ignore
+	// the stored hash and copy the new data into the texture.
+	void SetLastReadbackWasIntermediate(bool bValue);
+	bool GetLastReadbackWasIntermediate() const;
+
 	using FPerChannelLayerNames = TStaticArray<FName, 4>;
 
 	/** Per component context required for processing read back results. */
@@ -72,6 +78,7 @@ public:
 	static void FlushAllReadbackTasks();
 
 private:
-	uint64 Hash;
+	uint64 Hash = 0;
 	TArray<int32> TaskHandles;
+	bool bLastReadbackWasIntermediate = false;
 };
