@@ -467,7 +467,8 @@ protected:
 		FD3D12Buffer* Buffer,
 		FD3D12ResourceLocation& ResourceLocation,
 		ID3D12ResourceAllocator* ResourceAllocator,
-		const TCHAR* InDebugName);
+		const TCHAR* InDebugName,
+		const FName& OwnerName);
 
 	// Creates default root and execute indirect signatures
 	virtual void CreateCommandSignatures();
