@@ -2816,6 +2816,7 @@ void CollectRasterPSOInitializersForPipeline(
 			RasterPipeline.bPerPixelEval = !bForceDisablePixelEval;
 			RasterPipeline.bSplineMesh = false; //bSplineMesh;
 			RasterPipeline.bSkinnedMesh = false; //bSkinnedMesh;
+			RasterPipeline.bIsTwoSided = RasterMaterial.IsTwoSided();
 
 			const uint32 MaterialBitFlags = PackMaterialBitFlags_GameThread(RasterMaterial, RasterPipeline);
 			const bool bVertexProgrammable = FNaniteMaterialShader::IsVertexProgrammable(MaterialBitFlags);
