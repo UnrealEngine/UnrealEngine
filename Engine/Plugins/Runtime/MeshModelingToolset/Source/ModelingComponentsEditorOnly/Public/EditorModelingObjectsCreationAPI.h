@@ -43,6 +43,10 @@ public:
 	// UFUNCTION(BlueprintCallable, Category = "Modeling Objects")
 	virtual FCreateActorResult CreateNewActor(const FCreateActorParams& CreateActorParams) override;
 
+	// UFUNCTION(BlueprintCallable, Category = "Modeling Objects")
+	virtual FCreateComponentResult CreateNewComponentOnActor(const FCreateComponentParams& CreateComponentParams) override;
+
+
 	//
 	// Non-UFunction variants that support std::move operators
 	//
@@ -57,6 +61,7 @@ public:
 
 	virtual FCreateActorResult CreateNewActor(FCreateActorParams&& CreateActorParams) override;
 
+	virtual FCreateComponentResult CreateNewComponentOnActor(FCreateComponentParams&& CreateComponentParams) override;
 
 	//
 	// Callbacks that editor can hook into to handle asset creation
@@ -76,6 +81,9 @@ public:
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FModelingActorCreatedSignature, const FCreateActorResult& CreatedInfo);
 	FModelingActorCreatedSignature OnModelingActorCreated;
+
+	DECLARE_MULTICAST_DELEGATE_OneParam(FModelingComponentCreatedSignature, const FCreateComponentResult& CreatedInfo);
+	FModelingComponentCreatedSignature OnModelingComponentCreated;
 
 	//
 	// Utility functions to handle registration/unregistration

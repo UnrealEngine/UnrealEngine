@@ -153,7 +153,25 @@ FCreateActorResult UE::Modeling::CreateNewActor(UInteractiveToolManager* ToolMan
 
 
 
-
+FCreateComponentResult UE::Modeling::CreateNewComponentOnActor(UInteractiveToolManager* ToolManager, FCreateComponentParams&& CreateComponentParams)
+{
+	if (ensure(ToolManager))
+	{
+		UModelingObjectsCreationAPI* UseAPI = ToolManager->GetContextObjectStore()->FindContext<UModelingObjectsCreationAPI>();
+		if (UseAPI)
+		{
+			if (UseAPI->HasMoveVariants())
+			{
+				return UseAPI->CreateNewComponentOnActor(MoveTemp(CreateComponentParams));
+			}
+			else
+			{
+				return UseAPI->CreateNewComponentOnActor(CreateComponentParams);
+			}
+		}
+	}
+	return FCreateComponentResult{ ECreateModelingObjectResult::Failed_NoAPIFound };
+}
 
 
 

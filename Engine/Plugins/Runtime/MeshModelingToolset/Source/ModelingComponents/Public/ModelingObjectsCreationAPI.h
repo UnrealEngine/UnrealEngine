@@ -37,6 +37,7 @@ enum class ECreateModelingObjectResult : uint8
 	Failed_AssetCreationFailed,
 	Failed_ActorCreationFailed,
 	Failed_InvalidMaterial,
+	Failed_InvalidActor
 };
 
 /**
@@ -446,8 +447,55 @@ struct MODELINGCOMPONENTS_API FCreateActorResult
 	bool IsOK() const { return ResultCode == ECreateModelingObjectResult::Ok; }
 };
 
+/**
+ * FCreateComponentParams is a collection of input data intended to be passed to
+ * UModelingObjectsCreationAPI::CreateNewComponentOnActor().
+ */
+USTRUCT(BlueprintType)
+struct MODELINGCOMPONENTS_API FCreateComponentParams
+{
+	GENERATED_BODY()
 
+	/** An actor to host the new component */
+	UPROPERTY(Category = "CreateComponentParams", EditAnywhere)
+	TObjectPtr<AActor> HostActor = nullptr;
 
+	/** A component class to instantiate a new component instance of. */
+	UPROPERTY(Category = "CreateComponentParams", EditAnywhere)
+	TObjectPtr<UClass> ComponentClass;
+
+	/** The base name of the new Component */
+	UPROPERTY(Category = "CreateComponentParams", EditAnywhere)
+	FString BaseName;
+
+	/** If true, and if the component class is derived from USceneComponent, set this component as the root of the Actor. */
+	UPROPERTY(Category = "CreateComponentParams", EditAnywhere)
+	bool bSetAsRoot = false;
+
+	/** If true, wrap the creation operation in a transaction. */
+	UPROPERTY(Category = "CreateComponentParams", EditAnywhere)
+	bool bTransact;
+};
+
+/**
+ * FCreateComponentResult is returned by UModelingObjectsCreationAPI::CreateNewComponentOnActor()
+ * to indicate success/failure and provide information about created components
+ */
+USTRUCT(BlueprintType)
+struct MODELINGCOMPONENTS_API FCreateComponentResult
+{
+	GENERATED_BODY()
+
+	/** Success/Failure status for the requested operation */
+	UPROPERTY(Category = "CreateComponentResult", VisibleAnywhere)
+	ECreateModelingObjectResult ResultCode = ECreateModelingObjectResult::Ok;
+
+	/** A pointer to a newly-created Component */
+	UPROPERTY(Category = "CreateComponentResult", VisibleAnywhere)
+	TObjectPtr<UActorComponent> NewComponent = nullptr;
+
+	bool IsOK() const { return ResultCode == ECreateModelingObjectResult::Ok; }
+};
 
 
 /**
@@ -503,6 +551,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Modeling Objects")
 	virtual FCreateActorResult CreateNewActor(const FCreateActorParams& CreateActorParams) { return FCreateActorResult{ ECreateModelingObjectResult::Failed_Unknown }; }
 
+	/**
+	 * Create a new component on the specified actor of the requested class.
+	 * @return a results data structure, containing a result code and information about the new component created.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Modeling Objects")
+	virtual FCreateComponentResult CreateNewComponentOnActor(const FCreateComponentParams& CreateComponentParams) { return FCreateComponentResult{ ECreateModelingObjectResult::Failed_Unknown }; }
+
 	//
 	// Non-UFunction variants that support std::move operators
 	//
@@ -517,6 +572,7 @@ public:
 	virtual FCreateTextureObjectResult CreateTextureObject(FCreateTextureObjectParams&& CreateTexParams) { return FCreateTextureObjectResult{ ECreateModelingObjectResult::Failed_Unknown }; }
 	virtual FCreateMaterialObjectResult CreateMaterialObject(FCreateMaterialObjectParams&& CreateMaterialParams) { return FCreateMaterialObjectResult{ ECreateModelingObjectResult::Failed_Unknown }; }
 	virtual FCreateActorResult CreateNewActor(FCreateActorParams&& CreateActorParams) { return FCreateActorResult{ ECreateModelingObjectResult::Failed_Unknown }; }
+	virtual FCreateComponentResult CreateNewComponentOnActor(FCreateComponentParams&& CreateComponentParams) { return FCreateComponentResult{ ECreateModelingObjectResult::Failed_Unknown }; }
 
 };
 
@@ -564,7 +620,13 @@ MODELINGCOMPONENTS_API FCreateMaterialObjectResult CreateMaterialObject(UInterac
  */
 MODELINGCOMPONENTS_API FCreateActorResult CreateNewActor(UInteractiveToolManager* ToolManager, FCreateActorParams&& CreateActorParams);
 
-
+/**
+ * Create a new component on an actor based on the data in CreateComponentParams.
+ * This is a convenience function that will try to locate a UModelingObjectsCreationAPI instance in the ToolManager's ContextObjectStore,
+ * and then call UModelingObjectsCreationAPI::CreateNewComponentOnActor()
+ * @return a results data structure, containing a result code and information about any new objects created
+ */
+MODELINGCOMPONENTS_API FCreateComponentResult CreateNewComponentOnActor(UInteractiveToolManager* ToolManager, FCreateComponentParams&& CreateComponentParams);
 
 /**
  * Strip the appended auto-generated _UUID suffix on the given string, if we can detect one
