@@ -154,10 +154,24 @@ private:
  */
 struct FTestWorlds
 {
+	/** Creates a server world using the default map (Entry) and default GameMode class (GameMode) */
+	ENGINE_API FTestWorlds();
+
+	/** 
+	 * Creates a server world using a specific map name and GameMode class
+	 * @param MapName Full path name of the map. ex: /Engine/Maps/Entry
+	 * @param GameModeName Full path name of the game mode. ex: /Script/EngineTest.MyGameMode
+	 */
+	ENGINE_API FTestWorlds(const FString& MapName, const FString& GameModeName);
+
 	/** Creates a server world using the given URL. */
-	ENGINE_API explicit FTestWorlds(const TCHAR* ServerURL, float DeltaSeconds = 0.0166f);
+	ENGINE_API explicit FTestWorlds(const TCHAR* ServerURL);
+
 	ENGINE_API ~FTestWorlds();
 
+	ENGINE_API void SetTickInSeconds(float TickInSeconds);
+	
+	/** Create a client and fully connect it to the server before returning */
 	ENGINE_API bool CreateAndConnectClient();
 
 	/** Ticks all server & client worlds NumTick times synchronously. */
@@ -201,6 +215,8 @@ public:
 	TArray<FTestWorldInstance> Clients;
 
 private:
+
+	void InitDelegates();
 
 	void OnNetDriverCreated(UWorld* InWorld, UNetDriver* InNetDriver);
 	FDelegateHandle NetDriverCreatedHandle;

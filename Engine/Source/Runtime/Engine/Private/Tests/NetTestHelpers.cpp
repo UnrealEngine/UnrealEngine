@@ -10,7 +10,6 @@
 #include "Engine/GameViewportClient.h"
 #include "Engine/PackageMapClient.h"
 #include "EngineUtils.h"
-#include "GameFramework/PlayerController.h"
 #include "GameFramework/PlayerState.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformMath.h"
@@ -45,6 +44,7 @@ FTestWorldInstance FTestWorldInstance::CreateServer(const TCHAR* InURL)
 	ServerParams.WorldFeatureLevel = ERHIFeatureLevel::SM5;
 	ServerParams.EditorPlaySettings = nullptr;
 	ServerParams.NetMode = PIE_ListenServer;
+	ServerParams.OverrideMapURL = TEXT("/Engine/Maps/Entry"); // always start from an empty map. Otherwise it will clone the current editor map to start the server in.
 
 	FTestWorldInstance NewInstance(ServerParams);
 
@@ -99,6 +99,7 @@ FTestWorldInstance FTestWorldInstance::CreateProxy()
 	ServerParams.WorldFeatureLevel = ERHIFeatureLevel::SM5;
 	ServerParams.EditorPlaySettings = nullptr;
 	ServerParams.NetMode = PIE_ListenServer;
+	ServerParams.OverrideMapURL = TEXT("/Engine/Maps/Entry"); // always start from an empty map. Otherwise it will clone the current editor map to start the server in.
 		
 	FTestWorldInstance NewInstance(ServerParams);
 
@@ -149,10 +150,7 @@ void FTestWorldInstance::Shutdown()
 
 	if (World)
 	{
-		for (FActorIterator ActorIt(World); ActorIt; ++ActorIt)
-		{
-			ActorIt->RouteEndPlay(EEndPlayReason::EndPlayInEditor);
-		}
+		World->EndPlay(EEndPlayReason::EndPlayInEditor);
 	}
 
 	if (GameInstance)
@@ -163,7 +161,6 @@ void FTestWorldInstance::Shutdown()
 	
 	if (World)
 	{
-		World->BeginTearingDown();
 		GEngine->ShutdownWorldNetDriver(World);
 		GEngine->DestroyWorldContext(World);
 		World->CleanupWorld();
@@ -265,11 +262,28 @@ void FTestWorldInstance::UnloadStreamingLevel(FName LevelName)
 // FTestWorlds
 //============================================================================
 
-FTestWorlds::FTestWorlds(const TCHAR* ServerURL, float DeltaSeconds)
+FTestWorlds::FTestWorlds()
 	: Server(true)
-	, TickDeltaSeconds(DeltaSeconds)
 {
-	NetDriverCreatedHandle = FWorldDelegates::OnNetDriverCreated.AddRaw(this, &FTestWorlds::OnNetDriverCreated);
+	InitDelegates();
+
+	Server = FTestWorldInstance::CreateServer(TEXT("/Engine/Maps/Entry?listen?Game=/Script/Engine.GameMode"));
+}
+
+FTestWorlds::FTestWorlds(const FString& MapName, const FString& GameModeName)
+	: Server(true)
+{
+	InitDelegates();
+
+	FString URL = FString::Printf(TEXT("%s?listen?Game=%s"), *MapName, *GameModeName);
+
+	Server = FTestWorldInstance::CreateServer(*URL);
+}
+
+FTestWorlds::FTestWorlds(const TCHAR* ServerURL)
+	: Server(true)
+{
+	InitDelegates();
 
 	Server = FTestWorldInstance::CreateServer(ServerURL);
 }
@@ -277,6 +291,16 @@ FTestWorlds::FTestWorlds(const TCHAR* ServerURL, float DeltaSeconds)
 FTestWorlds::~FTestWorlds()
 {
 	FWorldDelegates::OnNetDriverCreated.Remove(NetDriverCreatedHandle);
+}
+
+void FTestWorlds::SetTickInSeconds(float TickInSeconds)
+{
+	TickDeltaSeconds = TickInSeconds;
+}
+
+void FTestWorlds::InitDelegates()
+{
+	NetDriverCreatedHandle = FWorldDelegates::OnNetDriverCreated.AddRaw(this, &FTestWorlds::OnNetDriverCreated);
 }
 
 void FTestWorlds::OnNetDriverCreated(UWorld* InWorld, UNetDriver* InNetDriver)
