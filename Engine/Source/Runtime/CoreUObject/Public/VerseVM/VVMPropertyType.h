@@ -78,16 +78,16 @@ struct VIntPropertyType final : VPropertyType
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VPropertyType);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
-	static VIntPropertyType& New(FAllocationContext Context, int64 ClampMin, int64 ClampMax)
+	static VIntPropertyType& New(FAllocationContext Context, TOptional<int64> ClampMin, TOptional<int64> ClampMax)
 	{
 		return *new (Context.AllocateFastCell(sizeof(VIntPropertyType))) VIntPropertyType(Context, ClampMin, ClampMax);
 	}
 
-	int64 ClampMin;
-	int64 ClampMax;
+	TOptional<int64> ClampMin;
+	TOptional<int64> ClampMax;
 
 protected:
-	VIntPropertyType(FAllocationContext Context, int64 InClampMin, int64 InClampMax)
+	VIntPropertyType(FAllocationContext Context, TOptional<int64> InClampMin, TOptional<int64> InClampMax)
 		: VPropertyType(Context, EPropertyType::Int, &GlobalTrivialEmergentType.Get(Context))
 		, ClampMin(InClampMin)
 		, ClampMax(InClampMax)

@@ -508,7 +508,7 @@ const CFunctionType& CSemanticProgram::GetOrCreateFunctionType(
     return *ParamsType._FunctionTypesWithThisParameterType[TypeIndex];
 }
 
-const CIntType& CSemanticProgram::GetOrCreateConstrainedIntType(CIntType::Constraint Min, CIntType::Constraint Max)
+const CIntType& CSemanticProgram::GetOrCreateConstrainedIntType(FIntOrNegativeInfinity Min, FIntOrPositiveInfinity Max)
 {
     const CIntType* PreexistingConstrainedInt = _ConstrainedIntTypes.FindByPredicate([&](const CIntType* ConstrainedInt)
     {
@@ -685,7 +685,7 @@ void CSemanticProgram::PopulateCoreAPI()
 
     _typeType = &GetOrCreateTypeType(&_falseType, &_anyType, ERequiresCastable::No);
 
-    _intType = &GetOrCreateConstrainedIntType(INT64_MIN, INT64_MAX);
+    _intType = &GetOrCreateConstrainedIntType(FIntOrNegativeInfinity::Infinity(), FIntOrPositiveInfinity::Infinity());
     _floatType = &GetOrCreateConstrainedFloatType(-INFINITY, NAN);
 
     // Create type aliases for the global types that are accessible by users.

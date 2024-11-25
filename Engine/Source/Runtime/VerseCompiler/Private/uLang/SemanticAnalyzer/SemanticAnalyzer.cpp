@@ -9440,10 +9440,10 @@ private:
         // The only forms supported are when Lhs is a numeric and the Rhs looks like a range.
         if (LhsType->GetNormalType().IsA<CIntType>())
         {
-			CIntType::Constraint Min(INT64_MIN);
-			CIntType::Constraint Max(INT64_MAX);
+			FIntOrNegativeInfinity MinConstraint = FIntOrNegativeInfinity::Infinity();
+            FIntOrPositiveInfinity MaxConstraint = FIntOrPositiveInfinity::Infinity();
 
-            auto UpdateBounds = [&](Vst::BinaryOpCompare::op Comparator, CIntType::Constraint Bound) -> TSPtr<CExpressionBase>
+            auto UpdateBounds = [&](Vst::BinaryOpCompare::op Comparator, int64_t Bound) -> TSPtr<CExpressionBase>
             {
                 switch (Comparator)
                 {
@@ -9455,12 +9455,12 @@ private:
                         AppendGlitch(Where, EDiagnostic::ErrSemantic_Unimplemented, "ints are currently only 64-bit so it's not possible for an int to be strictly less than the minimum int64");
                         return ReplaceWhereWithError(Where);
                     }
-					Bound.GetValue()--;
+                    --Bound;
                     ULANG_FALLTHROUGH;
                 }
                 case Vst::BinaryOpCompare::op::lteq:
                 {
-                    Max = CMath::Min(Max, Bound);
+                    MaxConstraint = CMath::Min(MaxConstraint, FIntOrPositiveInfinity(Bound));
                     break;
                 }
                 case Vst::BinaryOpCompare::op::gt:
@@ -9471,12 +9471,12 @@ private:
                         AppendGlitch(Where, EDiagnostic::ErrSemantic_Unimplemented, "ints are currently only 64-bit so it's not possible for an int to be strictly greater than the maximum int64");
                         return ReplaceWhereWithError(Where);
                     }
-                    Bound.GetValue()++;
+                    ++Bound;
                     ULANG_FALLTHROUGH;
                 }
                 case Vst::BinaryOpCompare::op::gteq:
                 {
-                    Min = CMath::Max(Min, Bound);
+                    MinConstraint = CMath::Max(MinConstraint, FIntOrNegativeInfinity(Bound));
                     break;
                 }
 
@@ -9495,7 +9495,7 @@ private:
                 return Error;
             }
 
-            const CIntType& Type = _Program->GetOrCreateConstrainedIntType(Min, Max);
+            const CIntType& Type = _Program->GetOrCreateConstrainedIntType(MinConstraint, MaxConstraint);
             Where.SetResultType(&Type);
             Definition->RefineResultType(&Type);
 
@@ -12924,15 +12924,21 @@ private:
                 // If we can prove the type has been constrained we know that the range of possible values is just [-OldMax, -OldMin]
                 const CNormalType& OperandType = NewInvocation.As<CExprUnaryArithmetic>()->Operand()->GetResultType(*_Program)->GetNormalType();
                 // This should work for any int but we don't have a way to negate the INT64_MIN right now.
-                if (const CIntType* OperandIntType = OperandType.AsNullable<CIntType>(); OperandIntType && OperandIntType->GetMin().GetValue() != INT64_MIN)
+                if (const CIntType* OperandIntType = OperandType.AsNullable<CIntType>())
                 {
-					const CIntType& RefinedResultType = _Program->GetOrCreateConstrainedIntType(-1 * OperandIntType->GetMax().GetValue(), -1 * OperandIntType->GetMin().GetValue());
-                    NewInvocation->RefineResultType(&RefinedResultType);
+                    if (OperandIntType->GetMin().IsSafeToNegate() && OperandIntType->GetMax().IsSafeToNegate())
+                    {
+                        const CIntType& RefinedResultType = _Program->GetOrCreateConstrainedIntType(-OperandIntType->GetMax(), -OperandIntType->GetMin());
+                        NewInvocation->RefineResultType(&RefinedResultType);
+                    }
                 }
-                if (const CFloatType* OperandFloatType = OperandType.AsNullable<CFloatType>(); OperandFloatType && !OperandFloatType->IsIntrinsicFloatType())
+                else if (const CFloatType* OperandFloatType = OperandType.AsNullable<CFloatType>())
                 {
-                    const CFloatType& RefinedResultType = _Program->GetOrCreateConstrainedFloatType(-1 * OperandFloatType->GetMax(), -1 * OperandFloatType->GetMin());
-                    NewInvocation->RefineResultType(&RefinedResultType);
+                    if (!OperandFloatType->IsIntrinsicFloatType())
+                    {
+                        const CFloatType& RefinedResultType = _Program->GetOrCreateConstrainedFloatType(-1 * OperandFloatType->GetMax(), -1 * OperandFloatType->GetMin());
+                        NewInvocation->RefineResultType(&RefinedResultType);
+                    }
                 }
 
                 return NewInvocation;

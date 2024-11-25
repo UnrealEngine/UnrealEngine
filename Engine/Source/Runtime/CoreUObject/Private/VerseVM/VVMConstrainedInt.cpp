@@ -52,12 +52,6 @@ void VConstrainedInt::AppendToStringImpl(FUtf8StringBuilderBase& Builder, FAlloc
 	{
 		Builder << UTF8TEXT("nat");
 	}
-	else if (GetMin() == GetMax())
-	{
-		Builder << UTF8TEXT("type{");
-		GetMin().AppendDecimalToString(Builder, Context);
-		Builder << UTF8TEXT('}');
-	}
 	else
 	{
 		Builder << UTF8TEXT("type{");

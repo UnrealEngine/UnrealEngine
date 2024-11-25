@@ -518,7 +518,7 @@ public:
         TArray<const CTypeVariable*> TypeVariables = {},
         bool ImplicitlySpecialized = false);
 
-    const CIntType& GetOrCreateConstrainedIntType(CIntType::Constraint Min, CIntType::Constraint Max);
+    const CIntType& GetOrCreateConstrainedIntType(FIntOrNegativeInfinity Min, FIntOrPositiveInfinity Max);
     const CFloatType& GetOrCreateConstrainedFloatType(double Min, double Max);
 
     CFlowType& CreateFlowType(ETypePolarity);

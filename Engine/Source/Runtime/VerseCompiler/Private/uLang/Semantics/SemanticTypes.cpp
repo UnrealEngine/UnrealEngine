@@ -324,32 +324,37 @@ CUTF8String CFunctionType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence
 
 CUTF8String CIntType::AsCodeRecursive(ETypeSyntaxPrecedence OuterPrecedence, TArray<const CFlowType*>& VisitedFlowTypes, bool bLinkable) const
 {
-    if ((!GetMin() || GetMin() == INT64_MIN) &&
-        (!GetMax() || GetMax() == INT64_MAX))
+    if (GetMin().IsInfinity() && GetMax().IsInfinity())
     {
         return "int";
+    }
+
+    if (!IsInhabitable())
+    {
+        return "false";
     }
 
     CUTF8StringBuilder DestCode;
     if (GetMin() == GetMax())
     {
-        DestCode.AppendFormat("type{%ld}", *GetMin());
+        ULANG_ASSERT(GetMin().IsFinite()); // There shouldn't be a way to get a CIntType where both sides are the same infinity.
+        DestCode.AppendFormat("type{%ld}", GetMin().GetFiniteInt());
         return DestCode.MoveToString();
     }
 
     DestCode.Append("type{_X:int where ");
     const char* Separator = "";
 
-    if (GetMin() && GetMin() != INT64_MIN)
+    if (GetMin().IsFinite())
     {
-        DestCode.AppendFormat("%ld <= _X", *GetMin());
+        DestCode.AppendFormat("%ld <= _X", GetMin().GetFiniteInt());
         Separator = ", ";
     }
 
-    if (GetMax() && GetMax() != INT64_MAX)
+    if (GetMax().IsFinite())
     {
         DestCode.Append(Separator);
-        DestCode.AppendFormat("_X <= %ld", *GetMax());
+        DestCode.AppendFormat("_X <= %ld", GetMax().GetFiniteInt());
     }
     DestCode.Append("}");
     return DestCode.MoveToString();
@@ -2757,8 +2762,8 @@ const CTypeBase& JoinInt(CSemanticProgram& Program, const CIntType& IntType1, co
 {
     if (const CIntType* IntType2 = Type2.AsNullable<CIntType>())
     {
-        CIntType::Constraint Min = CMath::Min(IntType1.GetMin(), IntType2->GetMin());
-        CIntType::Constraint Max = CMath::Max(IntType1.GetMax(), IntType2->GetMax());
+        FIntOrNegativeInfinity Min = CMath::Min(IntType1.GetMin(), IntType2->GetMin());
+        FIntOrPositiveInfinity Max = CMath::Max(IntType1.GetMax(), IntType2->GetMax());
         return Program.GetOrCreateConstrainedIntType(Min, Max);
     }
     if (Type2.IsA<CRationalType>())
@@ -3248,8 +3253,8 @@ const CTypeBase& MeetInt(CSemanticProgram& Program, const CIntType& IntType1, co
 {
     if (const CIntType* IntType2 = Type2.AsNullable<CIntType>())
     {
-        CIntType::Constraint Min = CMath::Max(IntType1.GetMin(), IntType2->GetMin());
-        CIntType::Constraint Max = CMath::Min(IntType1.GetMax(), IntType2->GetMax());
+        FIntOrNegativeInfinity Min = CMath::Max(IntType1.GetMin(), IntType2->GetMin());
+        FIntOrPositiveInfinity Max = CMath::Min(IntType1.GetMax(), IntType2->GetMax());
         return Program.GetOrCreateConstrainedIntType(Min, Max);
     }
     if (Type2.IsA<CRationalType>())

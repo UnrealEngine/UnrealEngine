@@ -12,6 +12,7 @@
 #include "uLang/Common/Text/Named.h"
 #include "uLang/Common/Text/UTF8StringBuilder.h"
 #include "uLang/Semantics/Effects.h"
+#include "uLang/Semantics/IntOrInfinity.h"
 #include "uLang/Semantics/MemberOrigin.h"
 #include "uLang/Semantics/Revision.h"
 #include "uLang/Semantics/SmallDefinitionArray.h"
@@ -1123,44 +1124,15 @@ class VERSECOMPILER_API CIntType : public CNormalType
 public:
     static constexpr ETypeKind StaticTypeKind = ETypeKind::Int;
 
-    // We use this to support unconstrained integers
-    struct Constraint : public TOptional<int64_t>
-    {
-        Constraint(int64_t Constraint)
-            : TOptional<int64_t>(Constraint) {}
-
-        friend bool operator<(const Constraint& lhs, const Constraint& rhs)
-        {
-            if (lhs == rhs)
-            {
-                return false;
-            }
-            if (!lhs) // LHS = unconstrained, RHS = constrained
-            {
-                return true;
-            }
-            if (!rhs) // LHS = constrained, RHS = unconstrained
-            {
-                return false;
-            }
-
-            return *lhs < *rhs;
-        }
-
-        friend bool operator<=(const Constraint& lhs, const Constraint& rhs) { return lhs == rhs || lhs < rhs; }
-        friend bool operator>(const Constraint& lhs, const Constraint& rhs) { return rhs < lhs; }
-        friend bool operator>=(const Constraint& lhs, const Constraint& rhs) { return lhs == rhs || rhs < lhs; }
-    };
-
-    CIntType(CSemanticProgram& Program, Constraint Min, Constraint Max)
+    CIntType(CSemanticProgram& Program, const FIntOrNegativeInfinity& Min, const FIntOrPositiveInfinity& Max)
         : CNormalType(StaticTypeKind, Program)
         , _MinInclusive(Min)
         , _MaxInclusive(Max)
     {
     }
 
-    Constraint GetMin() const { return _MinInclusive; }
-    Constraint GetMax() const { return _MaxInclusive; }
+    const FIntOrNegativeInfinity& GetMin() const { return _MinInclusive; }
+    const FIntOrPositiveInfinity& GetMax() const { return _MaxInclusive; }
 
     bool IsInhabitable() const { return GetMin() <= GetMax(); }
 
@@ -1173,8 +1145,8 @@ public:
     virtual bool CanBeCustomAccessorDataType() const override { return true; }
 
 private:
-    Constraint _MinInclusive;
-    Constraint _MaxInclusive;
+    FIntOrNegativeInfinity _MinInclusive;
+    FIntOrPositiveInfinity _MaxInclusive;
 };
 
 // the float type is a special form of CFloatType where _MaxInclusive is NaN. The only other way NaN can be encoded is for the NaN literal intrinsic.
