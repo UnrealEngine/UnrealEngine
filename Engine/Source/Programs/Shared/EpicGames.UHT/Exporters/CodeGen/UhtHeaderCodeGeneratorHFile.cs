@@ -61,9 +61,13 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					builder.Append("#include \"Net/Core/PushModel/PushModelMacros.h\"\r\n");
 				}
-				if (headerInfo.NeedsVerseHeaders)
+				if (headerInfo.NeedsVerseString)
 				{
-					builder.Append("#include \"UObject/VerseTypes.h\"\r\n");
+					builder.Append("#include \"VerseVM/VVMNativeString.h\"\r\n");
+				}
+				if (headerInfo.NeedsVerseValue)
+				{
+					builder.Append("#include \"VerseValue.h\"\r\n");
 				}
 				if (headerInfo.NeedsVerseInterop)
 				{

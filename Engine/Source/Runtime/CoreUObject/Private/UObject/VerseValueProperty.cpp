@@ -2,11 +2,12 @@
 
 #include "UObject/VerseValueProperty.h"
 #include "UObject/GarbageCollectionSchema.h"
-#include "UObject/VerseTypes.h"
 #include "VerseVM/VVMAbstractVisitor.h"
 #include "VerseVM/VVMCell.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMStructuredArchiveVisitor.h"
+#include "VerseVM/VVMValue.h"
+#include "VerseVM/VVMWriteBarrier.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)

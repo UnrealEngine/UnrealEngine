@@ -5,11 +5,23 @@
 #include "Containers/StringFwd.h"
 #include "VerseVM/VVMVerseClass.h"
 
+#if WITH_VERSE_BPVM
+#include "Serialization/StructuredArchive.h"
+#endif
+
 class FString;
 class UPackage;
 class UStruct;
 class UEnum;
 struct FTopLevelAssetPath;
+
+#if WITH_VERSE_BPVM
+class FOutputDevice;
+namespace UE::Verse
+{
+struct FRuntimeType;
+}
+#endif
 
 namespace uLang
 {
@@ -42,6 +54,12 @@ public:
 
 	// Add session vars
 	virtual void AddSessionVars(UObject* Object, const TArray<FVerseSessionVar>& Vars) = 0;
+
+#if WITH_VERSE_BPVM
+	virtual void ArchiveType(FStructuredArchive::FSlot Slot, UE::Verse::FRuntimeType*& Type) = 0;
+	virtual UE::Verse::FRuntimeType* ImportRuntimeTypeFromText(const TCHAR*& InputCursor, FOutputDevice* ErrorText) = 0;
+	virtual void ExportRuntimeTypeToText(FString& OutputString, UE::Verse::FRuntimeType& Type) = 0;
+#endif
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	// Collect property information during code generation.

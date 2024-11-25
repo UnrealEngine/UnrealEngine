@@ -86,11 +86,15 @@
 #include "Containers/VersePath.h"
 #include "AutoRTFM/AutoRTFM.h"
 #include "UObject/PropertyOptional.h"
-#include "UObject/VerseValueProperty.h"
 #include "UObject/ObjectHandlePrivate.h"
 #include "UObject/RemoteObjectSerialization.h"
 #include "UObject/VerseStringProperty.h"
 #include "VerseVM/VVMVerseClass.h"
+#if WITH_VERSE_BPVM
+#include "VerseVM/VBPVMDynamicProperty.h"
+#else
+#include "UObject/VerseValueProperty.h"
+#endif
 
 #include "Interfaces/IPluginManager.h"
 
@@ -6344,13 +6348,17 @@ namespace UECodeGen_Private
 			}
 			break;
 
-#if WITH_VERSE_VM || defined(__INTELLISENSE__)
-			case EPropertyGenFlags::VValue:
+			case EPropertyGenFlags::VerseValue:
 			{
-				NewProp = NewFProperty<FVValueProperty, FVerseValuePropertyParams>(Outer, *PropBase);
+#if WITH_VERSE_BPVM
+				// NOTE: When this code is removed, make sure to remove the NewVerseDynamicProperty method chain and
+				// merge NewFProperty back into this source file from the UObjectGlobalsInternal.h.
+				NewProp = NewFProperty<FVerseDynamicProperty, FVerseValuePropertyParams>(Outer, *PropBase);
+#else
+				NewProp = NewFProperty<FVRestValueProperty, FVerseValuePropertyParams>(Outer, *PropBase);
+#endif
 			}
 			break;
-#endif
 
 			case EPropertyGenFlags::Utf8Str:
 			{

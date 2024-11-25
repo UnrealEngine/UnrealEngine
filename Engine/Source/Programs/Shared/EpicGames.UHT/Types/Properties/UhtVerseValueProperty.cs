@@ -20,7 +20,7 @@ namespace EpicGames.UHT.Types
 		public override string EngineClassName => "VValueProperty";
 
 		/// <inheritdoc/>
-		protected override string CppTypeText => "Verse::TWriteBarrier<Verse::VValue>";
+		protected override string CppTypeText => "FVerseValue";
 
 		/// <inheritdoc/>
 		protected override string PGetMacroText => "PROPERTY";
@@ -39,7 +39,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendNullConstructorArg(StringBuilder builder, bool isInitializer)
 		{
-			builder.Append("TEXT(\"\")");
+			builder.AppendPropertyText(this, UhtPropertyTextType.Construction).Append("()");
 			return builder;
 		}
 
@@ -52,7 +52,7 @@ namespace EpicGames.UHT.Types
 		/// <inheritdoc/>
 		public override StringBuilder AppendMemberDef(StringBuilder builder, IUhtPropertyMemberContext context, string name, string nameSuffix, string? offset, int tabs)
 		{
-			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FVerseValuePropertyParams", "UECodeGen_Private::EPropertyGenFlags::VValue");
+			AppendMemberDefStart(builder, context, name, nameSuffix, offset, tabs, "FVerseValuePropertyParams", "UECodeGen_Private::EPropertyGenFlags::VerseValue");
 			AppendMemberDefEnd(builder, context, name, nameSuffix);
 			return builder;
 		}
@@ -69,35 +69,11 @@ namespace EpicGames.UHT.Types
 			return other is UhtVerseValueProperty;
 		}
 
-		/// <inheritdoc/>
-		public override void Validate(UhtStruct outerStruct, UhtProperty outermostProperty, UhtValidationOptions options)
-		{
-			base.Validate(outerStruct, outermostProperty, options);
-			if (!DefineScope.HasAnyFlags(UhtDefineScope.VerseVM))
-			{
-				this.LogError("Verse value property types must be wrapped in a \"#if WITH_VERSE_VM\" block");
-			}
-		}
-
-		[UhtPropertyType(Keyword = "Verse")]
-		[UhtPropertyType(Keyword = "TWriteBarrier", Options = UhtPropertyTypeOptions.Immediate)]
+		[UhtPropertyType(Keyword = "FVerseValue", Options = UhtPropertyTypeOptions.Simple | UhtPropertyTypeOptions.Immediate)]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
 		private static UhtProperty? VerseProperty(UhtPropertyResolvePhase resolvePhase, UhtPropertySettings propertySettings, IUhtTokenReader tokenReader, UhtToken matchedToken)
 		{
-			if (propertySettings.PropertyCategory != UhtPropertyCategory.Member)
-			{
-				tokenReader.LogError("Verse value properties can not be used as function parameters or returns");
-			}
-
-			tokenReader
-				.OptionalNamespace("Verse")
-				.Require("TWriteBarrier")
-				.Require("<")
-				.OptionalNamespace("Verse")
-				.Require("VValue")
-				.Require(">");
-
 			UhtVerseValueProperty property = new(propertySettings);
 			return property;
 		}

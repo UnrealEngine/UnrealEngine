@@ -5,7 +5,9 @@
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "HAL/Platform.h"
 #include "UObject/UnrealType.h"
-#include "UObject/VerseTypes.h"
+#include "VerseVM/VVMRestValue.h"
+#include "VerseVM/VVMValue.h"
+#include "VerseVM/VVMWriteBarrier.h"
 
 // Specialization of the property type fundamentals for our two types
 template<>

@@ -40,7 +40,8 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			public uint BodyHash { get; set; }
 			public bool NeedsPushModelHeaders { get; set; }
 			public bool NeedsFastArrayHeaders { get; set; }
-			public bool NeedsVerseHeaders { get; set; }
+			public bool NeedsVerseValue { get; set; }
+			public bool NeedsVerseString { get; set; }
 			public bool NeedsVerseClass { get; set; }
 			public bool NeedsVerseStruct { get; set; }
 			public bool NeedsVerseEnum { get; set; }
@@ -347,14 +348,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					headerInfo.NeedsPushModelHeaders = true;
 				}
-				if (classObj.IsVerseField)
-				{
-					headerInfo.NeedsVerseClass = true;
-				}
-				if (classObj.Children.Any(x => x is UhtVerseValueProperty))
-				{
-					headerInfo.NeedsVerseHeaders = true;
-				}
+				InitVerseInfo(ref headerInfo, classObj);
 				if (classObj.ClassType == UhtClassType.NativeInterface)
 				{
 					if (classObj.AlternateObject != null)
@@ -365,14 +359,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			}
 			else if (obj is UhtScriptStruct scriptStructObj)
 			{
-				if (scriptStructObj.IsVerseField)
-				{
-					headerInfo.NeedsVerseStruct = true;
-				}
-				if (scriptStructObj.Children.Any(x => x is UhtVerseValueProperty))
-				{
-					headerInfo.NeedsVerseHeaders = true;
-				}
+				InitVerseInfo(ref headerInfo, scriptStructObj);
 
 				// Check to see if we are a FastArraySerializer and should try to deduce the FastArraySerializerItemType
 				// To fulfill that requirement the struct should be derived from FFastArraySerializer and have a single replicated TArrayProperty
@@ -441,6 +428,27 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				{
 					InitObjectInfo(builder, package, ref headerInfo, childObject);
 				}
+			}
+		}
+
+		/// <summary>
+		/// Given a structure (class or script struct), initialize the header info based on the existence of verse elements
+		/// </summary>
+		/// <param name="headerInfo">Header information to be initialized</param>
+		/// <param name="structObj">Structure in question</param>
+		static void InitVerseInfo(ref HeaderInfo headerInfo, UhtStruct structObj)
+		{
+			if (structObj.IsVerseField)
+			{
+				headerInfo.NeedsVerseStruct = true;
+			}
+			if (structObj.Children.Any(x => x is UhtVerseValueProperty))
+			{
+				headerInfo.NeedsVerseValue = true;
+			}
+			if (structObj.Children.Any(x => x is UhtVerseStringProperty))
+			{
+				headerInfo.NeedsVerseString = true;
 			}
 		}
 		#endregion
