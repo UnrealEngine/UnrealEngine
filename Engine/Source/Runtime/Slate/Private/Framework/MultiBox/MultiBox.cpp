@@ -1410,6 +1410,12 @@ void SMultiBoxWidget::BuildMultiBoxWidget()
 	MainVerticalBox = VerticalBox;
 }
 
+void SMultiBoxWidget::UpdateMultiBoxWidget(TSharedRef<FMultiBox> InMultiBox)
+{
+	SetMultiBox(InMultiBox);
+	BuildMultiBoxWidget();
+}
+
 TSharedRef<SWidget> SMultiBoxWidget::OnWrapButtonClicked()
 {
 	FMenuBuilder MenuBuilder(true, MultiBox->GetLastCommandList(), TSharedPtr<FExtender>(), false, GetStyleSet());

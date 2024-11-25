@@ -729,6 +729,9 @@ public:
 	 */
 	SLATE_API void BuildMultiBoxWidget();
 
+	/** Rebuilds this MultiBox widget using the input MultiBox */
+	SLATE_API void UpdateMultiBoxWidget(TSharedRef<FMultiBox> InMultiBox);
+
 	/** Generates the tiles for an STileView for button rows */
 	SLATE_API TSharedRef<ITableRow> GenerateTiles(TSharedPtr<SWidget> Item, const TSharedRef<STableViewBase>& OwnerTable);
 
