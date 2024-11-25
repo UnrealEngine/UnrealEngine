@@ -2,10 +2,12 @@
 
 #include "Traits/BlendStackTrait.h"
 
+#include "Animation/AnimSequence.h"
 #include "AnimNextAnimGraphSettings.h"
 #include "AnimNextDataInterfacePayload.h"
 #include "DataInterface/DataInterfaceStructAdapter.h"
 #include "Graph/AnimNextGraphInstance.h"
+#include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
 #include "TraitCore/NodeInstance.h"
 #include "TraitCore/ExecutionContext.h"
 #include "TraitInterfaces/IGraphFactory.h"
@@ -23,6 +25,7 @@ namespace UE::AnimNext
 		GeneratorMacro(IGarbageCollection) \
 		GeneratorMacro(IHierarchy) \
 		GeneratorMacro(ISmoothBlend) \
+		GeneratorMacro(IAttributeProvider) \
 		GeneratorMacro(ITimeline) \
 		GeneratorMacro(IUpdateTraversal) \
 		GeneratorMacro(IBlendStack) \
@@ -217,6 +220,40 @@ namespace UE::AnimNext
 			// Unknown child
 			return nullptr;
 		}
+	}
+
+	FOnExtractRootMotionAttribute FBlendStackCoreTrait::GetOnExtractRootMotionAttribute(FExecutionContext& Context, const TTraitBinding<IAttributeProvider>& Binding) const
+	{
+		TTraitBinding<IBlendStack> BlendStackTrait;
+		Binding.GetStackInterface(BlendStackTrait);
+
+		IBlendStack::FGraphRequestPtr ActiveGraphRequest;
+		BlendStackTrait.GetActiveGraph(Context, ActiveGraphRequest);
+
+		if (ActiveGraphRequest)
+		{
+			for (const FInstancedStruct& Payload : ActiveGraphRequest->GraphPayload.GetNativePayloads())
+			{
+				if (const FAnimNextNativeDataInterface_AnimSequencePlayer* PlayAnimPayload = Payload.GetPtr<FAnimNextNativeDataInterface_AnimSequencePlayer>())
+				{
+					// @TODO: Selecting the first active payload in a blend stack doesn't typically make sense, a wrapper trait is better.
+					// However this implementation is still useful for prototyping / debugging purposes. Still consider future removal.
+					if (PlayAnimPayload->AnimSequence)
+					{
+						auto ExtractRootMotionAttribute = [AnimSequence = PlayAnimPayload->AnimSequence](float StartTime, float DeltaTime, bool bAllowLooping)
+						{
+							// We do not check for lifetimes, assume the sequence is alive during pose list exectuion.
+							check(AnimSequence->IsValidLowLevel());
+							return AnimSequence->ExtractRootMotion(StartTime, DeltaTime, bAllowLooping);
+						};
+
+						return FOnExtractRootMotionAttribute::CreateLambda(ExtractRootMotionAttribute);
+					}
+				}
+			}
+		}
+
+		return FOnExtractRootMotionAttribute();
 	}
 
 	FTimelineState FBlendStackCoreTrait::GetState(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const

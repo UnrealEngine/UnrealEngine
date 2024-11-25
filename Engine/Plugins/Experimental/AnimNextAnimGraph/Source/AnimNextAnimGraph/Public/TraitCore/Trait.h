@@ -20,6 +20,7 @@ class FArchive;
 
 // Helper macros
 // In the trait class declaration, this macro declares the Super alias and base functions we override
+// We use use FNV1A32 to hash entire TraitName, including 'F' part (Currently must be manually done). 
 #define DECLARE_ANIM_TRAIT(TraitName, TraitNameHash, SuperTraitName) \
 	using TraitSuper = SuperTraitName; \
 	/* FTrait impl */ \

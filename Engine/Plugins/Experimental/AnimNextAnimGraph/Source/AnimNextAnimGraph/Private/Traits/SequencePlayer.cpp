@@ -2,6 +2,7 @@
 
 #include "Traits/SequencePlayer.h"
 
+#include "Animation/AnimSequenceBase.h"
 #include "AnimationRuntime.h"
 #include "TraitCore/ExecutionContext.h"
 #include "EvaluationVM/Tasks/PushAnimSequenceKeyframe.h"
@@ -13,6 +14,7 @@ namespace UE::AnimNext
 	// Trait implementation boilerplate
 	#define TRAIT_INTERFACE_ENUMERATOR(GeneratorMacro) \
 		GeneratorMacro(IEvaluate) \
+		GeneratorMacro(IAttributeProvider) \
 		GeneratorMacro(ITimeline) \
 		GeneratorMacro(IUpdate) \
 		GeneratorMacro(IGarbageCollection) \
@@ -50,6 +52,25 @@ namespace UE::AnimNext
 		Task.bExtractTrajectory = true;	/*Output.AnimInstanceProxy->ShouldExtractRootMotion()*/
 
 		Context.AppendTask(Task);
+	}
+
+	FOnExtractRootMotionAttribute FSequencePlayerTrait::GetOnExtractRootMotionAttribute(FExecutionContext& Context, const TTraitBinding<IAttributeProvider>& Binding) const
+	{
+		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+
+		if (InstanceData->AnimSequence)
+		{
+			auto ExtractRootMotionAttribute = [AnimSequence = InstanceData->AnimSequence](float StartTime, float DeltaTime, bool bAllowLooping)
+			{
+				// We do not check for lifetimes, assume the sequence is alive during pose list exectuion.
+				check(AnimSequence->IsValidLowLevel());
+				return AnimSequence->ExtractRootMotion(StartTime, DeltaTime, bAllowLooping);
+			};
+
+			return FOnExtractRootMotionAttribute::CreateLambda(ExtractRootMotionAttribute);
+		}
+
+		return FOnExtractRootMotionAttribute();
 	}
 
 	void FSequencePlayerTrait::GetSyncMarkers(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, FTimelineSyncMarkerArray& OutSyncMarkers) const

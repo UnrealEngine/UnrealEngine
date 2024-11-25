@@ -5,14 +5,14 @@
 #include "AnimNextAnimGraphSettings.h"
 #include "AnimNextWarpingLog.h"
 #include "Animation/AnimRootMotionProvider.h"
-#include "Animation/AnimSequence.h"
+#include "Animation/AnimSequenceBase.h"
 #include "DataInterface/DataInterfaceStructAdapter.h"
 #include "EvaluationVM/EvaluationVM.h"
 #include "EvaluationVM/KeyframeState.h"
-#include "GraphInterfaces/AnimNextNativeDataInterface_AnimSequencePlayer.h"
-#include "TraitInterfaces/IBlendStack.h"
+#include "TraitInterfaces/IAttributeProvider.h"
 #include "TraitInterfaces/IGraphFactory.h"
 #include "TraitInterfaces/ITimeline.h"
+#include "VisualLogger/VisualLogger.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // FSteeringTrait
@@ -25,8 +25,12 @@ namespace UE::AnimNext
 		GeneratorMacro(IUpdate) \
 		GeneratorMacro(IEvaluate) \
 
+	// Trait required interfaces implementation boilerplate
+	#define TRAIT_REQUIRED_INTERFACE_ENUMERATOR(GeneratorMacroRequired) \
+		GeneratorMacroRequired(IAttributeProvider) \
+
 	// Trait implementation boilerplate
-	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FSteeringTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
+	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FSteeringTrait, TRAIT_INTERFACE_ENUMERATOR, TRAIT_REQUIRED_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 	#undef TRAIT_INTERFACE_ENUMERATOR
 
 	void FSteeringTrait::PreUpdate(FUpdateTraversalContext& Context, const TTraitBinding<IUpdate>& Binding, const FTraitUpdateState& TraitState) const
@@ -51,37 +55,14 @@ namespace UE::AnimNext
 
 		// Get Current Anim Asset
 		{
-			TTraitBinding<IBlendStack> BlendStackTrait;
-			if (!Binding.GetStackInterface(BlendStackTrait))
+			TTraitBinding<IAttributeProvider> AttributeTrait;
+			if (!Binding.GetStackInterface(AttributeTrait))
 			{
-				UE_LOG(LogAnimNextWarping, Error, TEXT("FSteeringTrait::PostEvaluate, missing IBlendStack"));
+				UE_LOG(LogAnimNextWarping, Error, TEXT("FSteeringTrait::PostEvaluate, missing IAttributeProvider"));
 				return;
 			}
 
-			// @TODO: See if we want this as a trait interface (Some trait to get anim asset). 
-			auto GetCurrentAnimAsset = [&]()
-			{
-				TObjectPtr<const UAnimSequence> Result = nullptr;
-
-				IBlendStack::FGraphRequestPtr ActiveGraphRequest;
-				BlendStackTrait.GetActiveGraph(Context, ActiveGraphRequest);
-
-				if (ActiveGraphRequest)
-				{
-					for (const FInstancedStruct& Payload : ActiveGraphRequest->GraphPayload.GetNativePayloads())
-					{
-						if (const FAnimNextNativeDataInterface_AnimSequencePlayer* PlayAnimPayload = Payload.GetPtr<FAnimNextNativeDataInterface_AnimSequencePlayer>())
-						{
-							Result = PlayAnimPayload->AnimSequence;
-							return Result;
-						}
-					}
-				}
-
-				return Result;
-			};
-
-			InstanceData->CurrentAnimAsset = GetCurrentAnimAsset();
+			InstanceData->OnExtractRootMotionAttribute = AttributeTrait.GetOnExtractRootMotionAttribute(Context);
 		}
 
 		// Get Current Anim Asset Time
@@ -96,11 +77,13 @@ namespace UE::AnimNext
 			InstanceData->CurrentAnimAssetTime = TimelineTrait.GetState(Context).GetPosition();
 		}
 
-		// Update target orientation / root motion
-		{
-			InstanceData->TargetOrientation = SharedData->GetTargetOrientation(Binding);
-			InstanceData->RootBoneTransform = SharedData->GetRootBoneTransform(Binding);
-		}
+		// Update target orientation, root bone transform, & other properties 
+		InstanceData->TargetOrientation = SharedData->GetTargetOrientation(Binding);
+		InstanceData->RootBoneTransform = SharedData->GetRootBoneTransform(Binding);
+
+#if ENABLE_ANIM_DEBUG 
+		InstanceData->HostObject = Context.GetHostObject();
+#endif // ENABLE_ANIM_DEBUG 
 
 		Context.AppendTask(FAnimNextSteeringTask::Make(InstanceData, SharedData));
 	}
@@ -158,32 +141,36 @@ void FAnimNextSteeringTask::Execute(UE::AnimNext::FEvaluationVM& VM) const
 					{
 						FQuat RootBoneRotation = InstanceData->RootBoneTransform.GetRotation();
 
-						//UE_VLOG_ARROW(Output.AnimInstanceProxy->GetAnimInstanceObject(), "Steering", Display,
-						//	RootBoneTransform.GetLocation(),
-						//	RootBoneTransform.GetLocation() + RootBoneRotation.GetRightVector() * 90,
-						//	FColor::Green, TEXT(""));
+#if ENABLE_ANIM_DEBUG
+						UE_VLOG_ARROW(InstanceData->HostObject, "Steering", Display,
+							InstanceData->RootBoneTransform.GetLocation(),
+							InstanceData->RootBoneTransform.GetLocation() + RootBoneRotation.GetRightVector() * 90,
+							FColor::Green, TEXT(""));
 
-						//UE_VLOG_ARROW(Output.AnimInstanceProxy->GetAnimInstanceObject(), "Steering", Display,
-						//	RootBoneTransform.GetLocation(),
-						//	RootBoneTransform.GetLocation() + InstanceData->TargetOrientation.GetRightVector() * 100,
-						//	FColor::Blue, TEXT(""));
+						UE_VLOG_ARROW(InstanceData->HostObject, "Steering", Display,
+							InstanceData->RootBoneTransform.GetLocation(),
+							InstanceData->RootBoneTransform.GetLocation() + InstanceData->TargetOrientation.GetRightVector() * 100,
+							FColor::Blue, TEXT(""));
+#endif // ENABLE_ANIM_DEBUG 
 
 						FQuat DeltaToTargetOrientation = RootBoneRotation.Inverse() * InstanceData->TargetOrientation;
 
 						if (SharedData->AnimatedTargetTime > 0.0f)
 						{
-							if (const UAnimSequenceBase* AnimSequence = InstanceData->CurrentAnimAsset)
+							if (InstanceData->OnExtractRootMotionAttribute.IsBound())
 							{
-								FTransform PredictedRootMotionTransform = AnimSequence->ExtractRootMotion(InstanceData->CurrentAnimAssetTime, SharedData->AnimatedTargetTime, true);
+								FTransform PredictedRootMotionTransform = InstanceData->OnExtractRootMotionAttribute.Execute(InstanceData->CurrentAnimAssetTime, SharedData->AnimatedTargetTime, true);
 								FQuat PredictedRootMotionQuat = PredictedRootMotionTransform.GetRotation();
 								float PredictedRootMotionYaw = FRotator(PredictedRootMotionQuat).Yaw;
 
 								if (fabs(PredictedRootMotionYaw) > SharedData->RootMotionThreshold)
 								{
-									//UE_VLOG_ARROW(Output.AnimInstanceProxy->GetAnimInstanceObject(), "Steering", Display,
-									//	RootBoneTransform.GetLocation(),
-									//	RootBoneTransform.GetLocation() + (PredictedRootMotionQuat * RootBoneRotation).GetRightVector() * 100,
-									//	FColor::Orange, TEXT(""));
+#if ENABLE_ANIM_DEBUG
+									UE_VLOG_ARROW(InstanceData->HostObject, "Steering", Display,
+										InstanceData->RootBoneTransform.GetLocation(),
+										InstanceData->RootBoneTransform.GetLocation() + (PredictedRootMotionQuat * RootBoneRotation).GetRightVector() * 100,
+										FColor::Orange, TEXT(""));
+#endif // ENABLE_ANIM_DEBUG 
 
 									float YawToTargetOrientation = FRotator(DeltaToTargetOrientation).Yaw;
 

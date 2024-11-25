@@ -3,14 +3,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "EngineDefines.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "TraitCore/Trait.h"
 #include "TraitCore/TraitSharedData.h"
+#include "TraitInterfaces/IAttributeProvider.h"
 #include "TraitInterfaces/IEvaluate.h"
 #include "TraitInterfaces/IUpdate.h"
 #include "SteeringTrait.generated.h"
-
-class UAnimSequence;
 
 /**
  * Data needed to execute steering
@@ -89,28 +89,23 @@ namespace UE::AnimNext
 
 struct FSteeringTrait : FAdditiveTrait, IUpdate, IEvaluate
 {
-	// @TODO: Hash we use use FNV1A32. Update macro to mention that and also comment if we still need it (?)
 	DECLARE_ANIM_TRAIT(FSteeringTrait, 0x387fdf2a, FAdditiveTrait)
 
 	using FSharedData = FSteeringTraitSharedData;
 
-	// @TOOD: Memlayout this, after review, right now is organized to diff against old
 	struct FInstanceData : FTrait::FInstanceData
 	{
-		/** Delta in seconds between updates, populated during PreUpdate */
-		float DeltaTime = 0.f;
-
 		/** Target orientation per instance */
 		FQuat TargetOrientation = FQuat::Identity;
 
-		/** Current Anim Asset, we look ahead to determine how much steering is needed, populated during PostEvaluate */
-		TObjectPtr<const UAnimSequence> CurrentAnimAsset = nullptr;
+		/** Callback provided by attribute trait on stack to evaluate root motion at a later time */
+		FOnExtractRootMotionAttribute OnExtractRootMotionAttribute = FOnExtractRootMotionAttribute();
 
 		/** Current Anim Asset time, used with ProceduralTargetTime to get future root motion, populated during PostEvaluate  */
 		float CurrentAnimAssetTime = 0;
 
-		// @TODO: Currently not used, for reinits
-		bool bResetFilter = true;
+		/** Delta in seconds between updates, populated during PreUpdate */
+		float DeltaTime = 0.f;
 
 		/** Target after a smoothing spring has been applied */
 		FQuat FilteredTarget = FQuat::Identity;
@@ -120,6 +115,14 @@ struct FSteeringTrait : FAdditiveTrait, IUpdate, IEvaluate
 
 		/** Last root bone transform sampled */
 		FTransform RootBoneTransform = FTransform::Identity;
+
+		// @TODO: Currently not used, for reinits
+		bool bResetFilter = true;
+
+#if ENABLE_ANIM_DEBUG 
+		/** Debug Object for VisualLogger */
+		TObjectPtr<const UObject> HostObject = nullptr;
+#endif // ENABLE_ANIM_DEBUG 
 	};
 
 	// IUpdate impl 
