@@ -164,20 +164,48 @@ namespace UnrealGameSync
 				ApplyThemeRecursively(form);
 			}
 		}
-		public void ApplyThemeRecursively(Control control)
+
+		private void ControlHandleCreated(object? sender, EventArgs args)
 		{
-			control.HandleCreated += (_, __) =>
+			if (sender is Control control)
 			{
 				ApplyThemeRecursively(control);
-			};
-			control.EnabledChanged +=  (_, __) => ApplyThemeRecursively(control);
-			control.ControlAdded += (_, args) =>
+			}
+		}
+
+		private void ControlEnabledChanged(object? sender, EventArgs args)
+		{
+			if (sender is Control control)
 			{
-				if (args.Control != null)
-				{
-					ApplyThemeRecursively(args.Control);
-				}
-			};
+				ApplyThemeRecursively(control);
+			}
+		}
+
+		private void ControlAdded(object? sender, ControlEventArgs args)
+		{
+			if (args.Control != null)
+			{
+				ApplyThemeRecursively(args.Control);
+			}
+		}
+
+		private void ControlHandleDestroyed(object? sender, EventArgs args)
+		{
+			if (sender is Control control)
+			{
+				control.HandleCreated -= ControlHandleCreated;
+				control.EnabledChanged -= ControlEnabledChanged;
+				control.ControlAdded -= ControlAdded;
+				control.HandleDestroyed -= ControlHandleDestroyed;
+			}
+		}
+
+		public void ApplyThemeRecursively(Control control)
+		{
+			control.HandleCreated += ControlHandleCreated;
+			control.EnabledChanged += ControlEnabledChanged;
+			control.ControlAdded += ControlAdded;
+			control.HandleDestroyed += ControlHandleDestroyed;
 
 			if (control is ICustomThemeHandler themeHandler)
 			{
