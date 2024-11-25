@@ -7,8 +7,9 @@
 #include "Iris/ReplicationSystem/ChangeMaskUtil.h"
 #include "Iris/ReplicationSystem/NetRefHandleManager.h"
 #include "Iris/ReplicationSystem/ObjectReferenceCache.h"
-#include "Iris/ReplicationSystem/ReplicationTypes.h"
 #include "Iris/ReplicationSystem/PendingBatchData.h"
+#include "Iris/ReplicationSystem/ReplicationDataStreamDebug.h"
+#include "Iris/ReplicationSystem/ReplicationTypes.h"
 #include "Containers/Map.h"
 #include "Misc/MemStack.h"
 
@@ -141,7 +142,12 @@ private:
 	void ReadObjectInBatch(FNetSerializationContext& Context, FNetRefHandle BatchHandle, bool bIsSubObject);
 
 	uint32 ReadObjectsInBatch(FNetSerializationContext& Context, FNetRefHandle InCompleteHandle, bool bHasBatchOwnerData, uint32 BatchEndBitPosition);
+	uint32 ReadObjectsInBatchWithoutSizes(FNetSerializationContext& Context, FNetRefHandle InCompleteHandle, bool bHasBatchOwnerData, uint32 BatchEndBitPosition);
+	uint32 ReadObjectsInBatchWithSizes(FNetSerializationContext& Context, FNetRefHandle InCompleteHandle, bool bHasBatchOwnerData, uint32 BatchEndBitPosition);
 
+
+	// Read stream debug features. Use StreamDebugFeatures to see if a feature is enabled.
+	void ReadStreamDebugFeatures(FNetSerializationContext& Context);
 	// Read objects pending destroy. This will call ReadObjectsAndSubObjectsPendingDestroy or ReadRootObjectsPendingDestroy depending on sending side settings.
 	uint32 ReadObjectsPendingDestroy(FNetSerializationContext& Context);
 	// Receive both objects and subobject destruction. Legacy Iris behavior.
@@ -216,6 +222,9 @@ private:
 	// Remove a handle from the hot and cold unresolved caches used by ResolveAndDispatchUnresolvedReferences(). If this handle is marked as unresolved
 	// again, it will be added to the hot cache.
 	void RemoveFromUnresolvedCache(const FNetRefHandle Handle);
+
+	// Reads and verifies the sentinel was read properly. If an error is detected the context will have an error set. The function will return true if the sentinel matches, false otherwise.
+	bool ReadSentinel(FNetSerializationContext& Context, const TCHAR* DebugName);
 	
 private:
 
@@ -282,6 +291,9 @@ private:
 
 	IConsoleVariable const* DelayAttachmentsWithUnresolvedReferences;
 	uint32 NumHandlesPendingResolveLastUpdate = 0U;
+
+	// Features that can aid in tracking down bitstream errors etc.
+	EReplicationDataStreamDebugFeatures StreamDebugFeatures = EReplicationDataStreamDebugFeatures::None;
 };
 
 }

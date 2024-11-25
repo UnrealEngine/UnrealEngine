@@ -7,6 +7,13 @@
 
 namespace UE::Net::Private
 {
+
+enum EReplicationDataStreamDebugFeatures : uint32;
+
+}
+
+namespace UE::Net::Private
+{
 // Queued data chunk
 struct FQueuedDataChunk
 {
@@ -22,6 +29,7 @@ struct FQueuedDataChunk
 	uint32 NumBits : 30;
 	uint32 bHasBatchOwnerData : 1;
 	uint32 bIsEndReplicationChunk : 1;
+	EReplicationDataStreamDebugFeatures StreamDebugFeatures = static_cast<EReplicationDataStreamDebugFeatures>(0U);
 };
 
 // Struct to contain storage and required data for queued batches pending must be mapped references

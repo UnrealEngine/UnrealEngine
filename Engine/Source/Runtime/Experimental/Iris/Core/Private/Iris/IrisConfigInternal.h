@@ -31,12 +31,6 @@
 #endif 
 #endif
 
-// When enabled will add bit stream guards to detect overflow or serialization errors.
-// Increases bandwidth and replication time so should only be enabled for local or unit testing.
-#ifndef UE_NET_USE_READER_WRITER_SENTINEL
-#	define UE_NET_USE_READER_WRITER_SENTINEL 0
-#endif
-
 #ifndef UE_NET_VALIDATE_DC_BASELINES
 #if (UE_BUILD_SHIPPING || UE_BUILD_TEST)
 #	define UE_NET_VALIDATE_DC_BASELINES 0

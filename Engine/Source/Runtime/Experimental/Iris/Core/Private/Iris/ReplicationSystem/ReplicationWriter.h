@@ -13,6 +13,7 @@
 #include "Iris/ReplicationSystem/NetRefHandle.h"
 #include "Iris/ReplicationSystem/NetExports.h"
 #include "Iris/ReplicationSystem/ObjectReferenceCache.h"
+#include "Iris/ReplicationSystem/ReplicationDataStreamDebug.h"
 #include "Iris/Stats/NetStats.h"
 #include "Containers/Array.h"
 #include "Containers/List.h"
@@ -468,6 +469,10 @@ private:
 	// Partial sort of OutScheduledObjectIndices, will sort at most PartialSortObjectCount objects
 	uint32 SortScheduledObjects(FScheduleObjectInfo* ScheduledObjectIndices, uint32 ScheduledObjectCount, uint32 StartIndex);
 
+	// Update the active set of stream debug features based on cvars, build configuration etc. Enabling certain debug features can help track down bitstream errors. 
+	void UpdateStreamDebugFeatures();
+	// Write stream debug features.
+	void WriteStreamDebugFeatures(FNetSerializationContext& Context);
 	// Write all objects pending destroy (or as many as we fit in the current packet). Will call one of WriteObjectsAndSubObjectsPendingDestroy and WriteRootObjectsPendingDestroy depending on cvar net.Iris.DestroyRootAndSubObjectsIndividually
 	uint32 WriteObjectsPendingDestroy(FNetSerializationContext& Context);
 	// Used when net.Iris.DestroyRootAndSubObjectsIndividually is true. Will send destroy for every root and subobject. Leagcy Iris behavior.
@@ -557,6 +562,10 @@ private:
 
 	void MarkObjectDirty(FInternalNetRefIndex InternalIndex, const char* Caller);
 
+	// Writes a sentinel naking it easier for the receiver to detect bitstream errors.
+	void WriteSentinel(FNetBitStreamWriter* Writer, const TCHAR* DebugName);
+
+
 private:
 	// Replication parameters
 	FReplicationParameters Parameters;
@@ -601,6 +610,8 @@ private:
 	FWriteContext WriteContext;
 	FBitStreamInfo WriteBitStreamInfo;
 	FHugeObjectSendQueue HugeObjectSendQueue;
+	// Features that can aid in tracking down bitstream errors etc.
+	EReplicationDataStreamDebugFeatures StreamDebugFeatures = EReplicationDataStreamDebugFeatures::None;
 
 	// Is replication enabled?
 	bool bReplicationEnabled = false;

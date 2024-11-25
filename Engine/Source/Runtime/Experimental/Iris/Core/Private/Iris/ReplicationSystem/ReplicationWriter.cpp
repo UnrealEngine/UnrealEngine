@@ -89,6 +89,15 @@ static FAutoConsoleVariableRef CvarValidateObjectsWithDirtyChanges(TEXT("net.Iri
 static bool bDestroyRootAndSubObjectsIndividually = false;
 static FAutoConsoleVariableRef CvarDestroyRootAndSubObjectsIndividually(TEXT("net.Iris.DestroyRootAndSubObjectsIndividually"), bDestroyRootAndSubObjectsIndividually, TEXT("TEMPORARY. Whether to send destroy on both root and subobjects (Iris legacy behavior) or just root objects and have the receiving end destroy the subobjects with it. Default is false, only sending destroy for root objects."));
 
+// net.Iris.ReplicationWriter.WriteBatchSizePerObject
+static bool bDebugBatchSizePerObjectEnabled = false;
+static FAutoConsoleVariableRef CvarWriteBatchSizePerObject(TEXT("net.Iris.ReplicationWriter.WriteBatchSizePerObject"), bDebugBatchSizePerObjectEnabled, TEXT("Write batch size per object. Helps tracking down bitstream errors. Requires code to be compiled with UE_NET_REPLICATIONDATASTREAM_DEBUG to be enabled."));
+
+// net.Iris.ReplicationWriter.WriteSentinels
+static bool bDebugSentinelsEnabled = false;
+static FAutoConsoleVariableRef CvarWriteSentinels(TEXT("net.Iris.ReplicationWriter.WriteSentinels"), bDebugSentinelsEnabled, TEXT("Write sentinels at carefully chosen points in the stream. Helps tracking down bitstream errors. Requires code to be compiled with UE_NET_REPLICATIONDATASTREAM_DEBUG to be enabled."));
+
+
 static const FName NetError_ObjectStateTooLarge("Object state is too large to be split.");
 
 const TCHAR* FReplicationWriter::LexToString(const EReplicatedObjectState State)
@@ -1814,6 +1823,25 @@ void FReplicationWriter::CommitBatchRecord(const FBatchRecord& BatchRecord)
 	}
 }
 
+void FReplicationWriter::UpdateStreamDebugFeatures()
+{
+	StreamDebugFeatures = EReplicationDataStreamDebugFeatures::None;
+#if UE_NET_REPLICATIONDATASTREAM_DEBUG
+	// Enable these features for object replication. This isn't the best test.
+	if (Parameters.ReplicationSystem && Parameters.ReplicationSystem->IsServer())
+	{
+		StreamDebugFeatures |= (bDebugBatchSizePerObjectEnabled ? EReplicationDataStreamDebugFeatures::BatchSizePerObject : EReplicationDataStreamDebugFeatures::None);
+		StreamDebugFeatures |= (bDebugSentinelsEnabled ? EReplicationDataStreamDebugFeatures::Sentinels : EReplicationDataStreamDebugFeatures::None);
+	}
+#endif
+}
+
+void FReplicationWriter::WriteStreamDebugFeatures(FNetSerializationContext& Context)
+{
+	FNetBitStreamWriter* Writer = Context.GetBitStreamWriter();
+	WriteReplicationDataStreamDebugFeatures(Writer, StreamDebugFeatures);
+}
+
 uint32 FReplicationWriter::WriteObjectsPendingDestroy(FNetSerializationContext& Context)
 {
 	FNetBitStreamWriter& Writer = *Context.GetBitStreamWriter();
@@ -2313,7 +2341,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 			NetRefHandleForTraceScope = NetRefHandleManager->GetReplicatedObjectDataNoCheck(HugeObjectInternalIndex).RefHandle;
 		}
 	}
-	UE_NET_TRACE_OBJECT_SCOPE(NetRefHandleForTraceScope, Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
+	UE_NET_TRACE_NAMED_OBJECT_SCOPE(ObjectTraceScope, NetRefHandleForTraceScope, Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
 #endif
 
 	// We only need to write batch info for root objects
@@ -2325,12 +2353,10 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 	if (bWriteBatchInfo)
 	{
 		// Write bit indicating that we are not a destruction info.
-		const bool bIsDestructionInfo = false;
+		constexpr bool bIsDestructionInfo = false;
 		Writer.WriteBool(bIsDestructionInfo);
 
-	#if UE_NET_USE_READER_WRITER_SENTINEL
-		WriteSentinelBits(&Writer, 8);
-	#endif
+		WriteSentinel(&Writer, TEXT("DestructionInfo"));
 
 		// A batch starts with (RefHandleId | BatchSize | bHasBatchObjectData | bHasExports)
 		// We write the header up front, and then we seek back and update relevant info is the object + subobjects is successfully serialized along with necessary exports
@@ -2431,6 +2457,16 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 
 	if (bHasState | bWriteAttachments | bSentTearOff | Info.SubObjectPendingDestroy)
 	{
+#if UE_NET_REPLICATIONDATASTREAM_DEBUG
+		uint32 BatchSizePos = Writer.GetPosBits();
+		const uint32 BatchSizeBits = EnumHasAnyFlags(StreamDebugFeatures, EReplicationDataStreamDebugFeatures::BatchSizePerObject) ? Parameters.NumBitsUsedForHugeObjectBatchSize : 0U;
+		if (BatchSizeBits)
+		{
+			UE_NET_TRACE_SCOPE(BatchSize, Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
+			Writer.WriteBits(0U, BatchSizeBits);
+		}
+#endif
+
 		// Only need to write the handle if this is a subobject
 		if (Info.IsSubObject)
 		{
@@ -2453,9 +2489,7 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 
 		if (Writer.WriteBool(bHasState))
 		{
-#if UE_NET_USE_READER_WRITER_SENTINEL
-			WriteSentinelBits(&Writer, 8);
-#endif
+			WriteSentinel(&Writer, TEXT("HasState"));
 
 			BatchEntry.bSentState = 1;
 
@@ -2576,9 +2610,8 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 					FReplicationProtocolOperations::SerializeWithMask(Context, Info.GetChangeMaskStoragePointer(), ReplicatedObjectStateBuffer, ObjectData.Protocol);
 				}
 			}
-#if UE_NET_USE_READER_WRITER_SENTINEL
-			WriteSentinelBits(&Writer, 8);
-#endif
+
+			WriteSentinel(&Writer, TEXT("HasStateEnd"));
 		}
 
 		{
@@ -2661,6 +2694,16 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 			return EWriteObjectStatus::BitStreamOverflow;
 		}
 
+#if UE_NET_REPLICATIONDATASTREAM_DEBUG
+		// Write batch size if we didn't roll back the whole thing already.
+		if (BatchSizeBits && (Writer.GetPosBits() > BatchSizePos))
+		{
+			const uint32 BatchSize = Writer.GetPosBits()  - BatchSizePos - BatchSizeBits;
+			FNetBitStreamWriteScope WriteScope(Writer, BatchSizePos);
+			Writer.WriteBits(BatchSize, BatchSizeBits);
+		}
+#endif
+
 		if (bWriteReplicatedDestroyHeader)
 		{
 			// Rewrite destroy header if necessary	
@@ -2689,6 +2732,8 @@ FReplicationWriter::EWriteObjectStatus FReplicationWriter::WriteObjectAndSubObje
 			}
 		}
 	}
+
+	UE_NET_TRACE_EXIT_NAMED_SCOPE(ObjectTraceScope);
 
 	// Success so far. Fill in batch entry. Keep index to update info later as the array can resize.
 	const int ParentBatchEntryIndex = OutBatchInfo.ObjectInfos.Num();
@@ -2903,6 +2948,9 @@ int FReplicationWriter::PrepareAndSendHugeObjectPayload(FNetSerializationContext
 	const uint32 HeaderPos = HugeObjectWriter.GetPosBits();
 	FNetObjectBlob::SerializeHeader(HugeObjectSerializationContext, HugeObjectHeader);
 	const uint32 PastHeaderPos = HugeObjectWriter.GetPosBits();
+
+	// As the huge object will most likely be processed out of order we need to write the stream debug features again
+	WriteStreamDebugFeatures(HugeObjectSerializationContext);
 
 	FHugeObjectContext HugeObjectContext;
 
@@ -3180,12 +3228,7 @@ int FReplicationWriter::WriteDestructionInfo(FNetSerializationContext& Context, 
 		return 0;
 	}
 
-#if UE_NET_USE_READER_WRITER_SENTINEL
-	{
-		UE_NET_TRACE_SCOPE(Sentinel, Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
-		WriteSentinelBits(&Writer, 8);
-	}
-#endif
+	WriteSentinel(&Writer, TEXT("DestructionInfo"));
 
 	// Push record
 	if (!Writer.IsOverflown())
@@ -3731,9 +3774,14 @@ UDataStream::EWriteResult FReplicationWriter::Write(FNetSerializationContext& Co
 	WriteBitStreamInfo.ReplicationStartPos = Writer.GetPosBits();
 	WriteBitStreamInfo.ReplicationCapacity = Writer.GetBitsLeft();
 
+	UpdateStreamDebugFeatures();
+
 	UE_NET_TRACE_SCOPE(ReplicationData, Writer, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
 	
 	FNetBitStreamRollbackScope Rollback(Writer);
+
+	WriteStreamDebugFeatures(Context);
+
 	const uint32 HeaderPos = Writer.GetPosBits();
 
 	uint32 WrittenObjectCount = 0;
@@ -4040,6 +4088,16 @@ void FReplicationWriter::MarkObjectDirty(FInternalNetRefIndex InternalIndex, con
 	}
 
 	ObjectsWithDirtyChanges.SetBit(InternalIndex);
+}
+
+void FReplicationWriter::WriteSentinel(FNetBitStreamWriter* Writer, const TCHAR* DebugName)
+{
+#if UE_NET_REPLICATIONDATASTREAM_DEBUG
+	if (EnumHasAnyFlags(StreamDebugFeatures, EReplicationDataStreamDebugFeatures::Sentinels))
+	{
+		WriteSentinelBits(Writer, 8U);
+	}
+#endif
 }
 
 FReplicationWriter::FHugeObjectContext::FHugeObjectContext() = default;

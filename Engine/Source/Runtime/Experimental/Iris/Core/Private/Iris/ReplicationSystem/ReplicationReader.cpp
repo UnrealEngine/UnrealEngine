@@ -376,6 +376,22 @@ FNetRefHandle FReplicationReader::ReadNetRefHandleId(FNetSerializationContext& C
 	return RefHandle;
 }
 	
+void FReplicationReader::ReadStreamDebugFeatures(FNetSerializationContext& Context)
+{
+	FNetBitStreamReader* Reader = Context.GetBitStreamReader();
+	StreamDebugFeatures = ReadReplicationDataStreamDebugFeatures(Reader);
+
+#if !UE_NET_REPLICATIONDATASTREAM_DEBUG
+	// If datastream debug features isn't enabled in this build the debug functions won't do any useful work and will cause bitstream errors.
+	if (!ensure(StreamDebugFeatures != EReplicationDataStreamDebugFeatures::None))
+	{
+		UE_LOG(LogIris, Error, TEXT("StreamDebugFeatures enabled on sending side despite receiving side not being able to use them."));
+		Context.SetError(GNetError_InvalidValue);
+		return;
+	}
+#endif
+}
+
 uint32 FReplicationReader::ReadObjectsPendingDestroy(FNetSerializationContext& Context)
 {
 	FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
@@ -760,7 +776,7 @@ FPendingBatchData* FReplicationReader::UpdateUnresolvedMustBeMappedReferences(FN
 	return nullptr;
 }
 
-uint32 FReplicationReader::ReadObjectsInBatch(FNetSerializationContext& Context, FNetRefHandle IncompleteHandle, bool bHasBatchOwnerData, uint32 BatchEndBitPosition)
+uint32 FReplicationReader::ReadObjectsInBatchWithoutSizes(FNetSerializationContext& Context, FNetRefHandle IncompleteHandle, bool bHasBatchOwnerData, uint32 BatchEndBitPosition)
 {
 	uint32 ReadObjectCount = 0;
 	FNetBitStreamReader& Reader = *Context.GetBitStreamReader();
@@ -776,7 +792,11 @@ uint32 FReplicationReader::ReadObjectsInBatch(FNetSerializationContext& Context,
 		++ReadObjectCount;
 	}
 
-	ensure(Reader.GetPosBits() <= BatchEndBitPosition);
+	if (!ensure(Reader.GetPosBits() <= BatchEndBitPosition))
+	{
+		Context.SetError(GNetError_BitStreamOverflow);
+		return 0U;
+	}
 
 	// ReadSubObjects 
 	while (Reader.GetPosBits() < BatchEndBitPosition)
@@ -790,6 +810,91 @@ uint32 FReplicationReader::ReadObjectsInBatch(FNetSerializationContext& Context,
 	}
 
 	return ReadObjectCount;
+}
+
+uint32 FReplicationReader::ReadObjectsInBatchWithSizes(FNetSerializationContext& Context, FNetRefHandle IncompleteHandle, const bool bHasBatchOwnerData, uint32 BatchEndBitPosition)
+{
+#if !UE_NET_REPLICATIONDATASTREAM_DEBUG
+	return 0;
+#else
+	const uint32 BatchSize = BatchEndBitPosition - Context.GetBitStreamReader()->GetPosBits();
+	FNetBitStreamReader BatchReader = Context.GetBitStreamReader()->CreateSubstream(BatchSize);
+
+	FNetSerializationContext ObjectContext;
+	FNetBitStreamReader ObjectReader;
+
+	bool bIsSubObject = !bHasBatchOwnerData;
+	uint32 ReadObjectCount = 0;
+	while (BatchReader.GetBitsLeft() > 0U)
+	{
+		{
+			UE_NET_TRACE_SCOPE(BatchSize, BatchReader, Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
+			const uint32 ObjectSize = BatchReader.ReadBits(Parameters.NumBitsUsedForHugeObjectBatchSize);
+			ObjectReader = BatchReader.CreateSubstream(ObjectSize);
+
+			// If we were unable to create a substream of the correct size we have bitstream corruption.
+			if (ObjectReader.GetBitsLeft() != ObjectSize)
+			{
+				BatchReader.DiscardSubstream(ObjectReader);
+				Context.GetBitStreamReader()->DiscardSubstream(BatchReader);
+				Context.SetError(GNetError_BitStreamError);
+				break;
+			}
+		}
+
+		ObjectContext = Context.MakeSubContext(&ObjectReader);
+		ReadObjectInBatch(ObjectContext, IncompleteHandle, bIsSubObject);
+
+		// Check for error
+		if (ObjectContext.HasErrorOrOverflow())
+		{
+			BatchReader.DiscardSubstream(ObjectReader);
+			Context.GetBitStreamReader()->DiscardSubstream(BatchReader);
+			Context.SetError(ObjectContext.GetError(), ObjectReader.IsOverflown());
+			break;
+		}
+
+		// Check for underflow
+		if (ObjectReader.GetBitsLeft() != 0U)
+		{
+			BatchReader.DiscardSubstream(ObjectReader);
+			Context.GetBitStreamReader()->DiscardSubstream(BatchReader);
+			Context.SetError(GNetError_BitStreamError);
+			UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObjectsInBatchWithSizes Bitstream underflow after reading replicated object with Handle: %s. %s"), ToCStr(ObjectContext.GetErrorHandleContext().ToString()), ToCStr(ObjectContext.PrintReadJournal()));
+			break;
+		}
+
+		BatchReader.CommitSubstream(ObjectReader);
+
+		++ReadObjectCount;
+		// Only the first batch can be the subobject owner. The rest will be subobjects.
+		bIsSubObject = true;
+	}
+
+	if (Context.HasErrorOrOverflow())
+	{
+		return 0U;
+	}
+	else
+	{
+		Context.GetBitStreamReader()->CommitSubstream(BatchReader);
+		return ReadObjectCount;
+	}
+#endif
+}
+
+uint32 FReplicationReader::ReadObjectsInBatch(FNetSerializationContext& Context, FNetRefHandle IncompleteHandle, bool bHasBatchOwnerData, uint32 BatchEndBitPosition)
+{
+#if UE_NET_REPLICATIONDATASTREAM_DEBUG
+	if (EnumHasAnyFlags(StreamDebugFeatures, EReplicationDataStreamDebugFeatures::BatchSizePerObject))
+	{
+		return ReadObjectsInBatchWithSizes(Context, IncompleteHandle, bHasBatchOwnerData, BatchEndBitPosition);
+	}
+	else
+#endif
+	{
+		return ReadObjectsInBatchWithoutSizes(Context, IncompleteHandle, bHasBatchOwnerData, BatchEndBitPosition);
+	}
 }
 
 uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, uint32 ReadObjectFlags)
@@ -809,9 +914,7 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 		FForceInlineExportScope ForceInlineExportScope(Context.GetInternalContext());
 		ReplicationBridge->ReadAndExecuteDestructionInfoFromRemote(BridgeContext);
 
-#if UE_NET_USE_READER_WRITER_SENTINEL
-		ReadAndVerifySentinelBits(&Reader, TEXT("DestructionInfo"), 8);
-#endif
+		ReadSentinel(Context, TEXT("DestructionInfo"));
 
 		if (Context.HasErrorOrOverflow())
 		{
@@ -822,10 +925,13 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 
 		return 1U;
 	}
-
-#if UE_NET_USE_READER_WRITER_SENTINEL
-	ReadAndVerifySentinelBits(&Reader, TEXT("ReadObject"), 8);
-#endif
+	
+	if (!ReadSentinel(Context, TEXT("Object")))
+	{
+		UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject Failed to read object sentinel. \n%s"), *Context.PrintReadJournal());
+		Context.SetError(GNetError_BitStreamError);
+		return 0U;
+	}
 
 	uint32 ObjectsReadInBatch = 0U;
 	
@@ -920,6 +1026,7 @@ uint32 FReplicationReader::ReadObjectBatch(FNetSerializationContext& Context, ui
 		DataChunk.StorageOffset = PendingBatchData->DataChunkStorage.Num();
 		DataChunk.bHasBatchOwnerData = bHasBatchOwnerData;
 		DataChunk.bIsEndReplicationChunk = false;
+		DataChunk.StreamDebugFeatures = StreamDebugFeatures;
 
 		// Make sure we have space
 		PendingBatchData->DataChunkStorage.AddUninitialized(NumDataWords);
@@ -991,9 +1098,11 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 	const bool bHasState = Reader.ReadBool();
 	if (bHasState)
 	{
-#if UE_NET_USE_READER_WRITER_SENTINEL
-		ReadAndVerifySentinelBits(&Reader, TEXT("HasState"), 8);
-#endif
+		if (!ReadSentinel(Context, TEXT("HasState")))
+		{
+			UE_LOG(LogIris, Error, TEXT("FReplicationReader::ReadObject Failed to read replicated object with Handle: %s. Error '%s'. %s"), ToCStr(IncompleteHandle.ToString()), (Context.HasError() ? ToCStr(Context.GetError().ToString()) : TEXT("BitStream Overflow")), ToCStr(Context.PrintReadJournal()));
+			return;
+		}
 	}
 
 	uint32 NewBaselineIndex = FDeltaCompressionBaselineManager::InvalidBaselineIndex;
@@ -1187,9 +1296,11 @@ void FReplicationReader::ReadObjectInBatch(FNetSerializationContext& Context, FN
 				}
 			}
 
-#if UE_NET_USE_READER_WRITER_SENTINEL
-			ReadAndVerifySentinelBits(&Reader, TEXT("HasStateEnd"), 8);
-#endif
+			if (!ReadSentinel(Context, TEXT("HasStateEnd")))
+			{
+				bHasErrors = true;
+				goto ErrorHandling;
+			}
 
 			// Should we store a new baseline?
 			if (NewBaselineIndex != FDeltaCompressionBaselineManager::InvalidBaselineIndex)
@@ -2374,6 +2485,7 @@ void FReplicationReader::ProcessHugeObjectAttachment(FNetSerializationContext& C
 	// Find out how many objects to read so we can reserve object dispatch infos.
 	FNetObjectBlob::FHeader HugeObjectHeader = {};
 	FNetObjectBlob::DeserializeHeader(HugeObjectSerializationContext, HugeObjectHeader);
+	ReadStreamDebugFeatures(HugeObjectSerializationContext);
 	if (HugeObjectSerializationContext.HasErrorOrOverflow() || HugeObjectHeader.ObjectCount < 1U)
 	{
 		if (!Context.HasError())
@@ -2555,6 +2667,9 @@ void FReplicationReader::ProcessQueuedBatches()
 				// Need to set this pointer as we are dealing with temporary linear allocations
 				ObjectsToDispatchArray = &TempObjectsToDispatchArray;
 
+				// Use whatver StreamDebugFeatures were set when receiving the chunk
+				StreamDebugFeatures = CurrentChunk.StreamDebugFeatures;
+
 				// $IRIS: $TODO: Implement special dispatch to defer RepNotifies if we are processing multiple batches for the same object.
 				ReadObjectsInBatch(Context, PendingBatchData.Handle, CurrentChunk.bHasBatchOwnerData, CurrentChunk.NumBits);
 
@@ -2648,6 +2763,12 @@ void FReplicationReader::Read(FNetSerializationContext& Context)
 	Context.SetNetBlobReceiver(&ReplicationSystemInternal->GetNetBlobHandlerManager());
 
 	UE_NET_TRACE_SCOPE(ReplicationData, *Context.GetBitStreamReader(), Context.GetTraceCollector(), ENetTraceVerbosity::Trace);
+
+	ReadStreamDebugFeatures(Context);
+	if (Context.HasErrorOrOverflow())
+	{
+		return;
+	}
 
 	FMemMark TempAllocatorScope(TempLinearAllocator);
 
@@ -2828,6 +2949,24 @@ void FReplicationReader::ResolveAndDispatchAttachments(FNetSerializationContext&
 		ObjectsWithAttachmentPendingResolve.RemoveSwap(InternalIndex);
 	}
 	ReplicationInfo->bHasAttachments = bHasUnresolvedReferences;
+}
+
+bool FReplicationReader::ReadSentinel(FNetSerializationContext& Context, const TCHAR* DebugName)
+{
+	bool bSuccess = true;
+
+#if UE_NET_REPLICATIONDATASTREAM_DEBUG
+	if (EnumHasAnyFlags(StreamDebugFeatures, EReplicationDataStreamDebugFeatures::Sentinels))
+	{
+		bSuccess = ReadAndVerifySentinelBits(Context.GetBitStreamReader(), DebugName, 8U);
+		if (!bSuccess)
+		{
+			Context.SetError(GNetError_BitStreamError);
+		}
+	}
+#endif
+
+	return bSuccess;
 }
 
 } // end namespace UE::Net::Private
