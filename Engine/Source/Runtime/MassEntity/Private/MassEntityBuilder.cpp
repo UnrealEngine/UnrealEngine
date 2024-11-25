@@ -144,7 +144,7 @@ FMassEntityHandle FEntityBuilder::Commit()
 
 		FMassArchetypeHandle ArchetypeHandle = EntityManager->CreateArchetype(Composition);
 		EntityManager->BuildEntity(EntityHandle, ArchetypeHandle, SharedFragmentValues);
-		EntityManager->SetEntityFragmentsValues(EntityHandle, Fragments);
+		EntityManager->SetEntityFragmentValues(EntityHandle, Fragments);
 	}
 
 	State = EState::Committed;

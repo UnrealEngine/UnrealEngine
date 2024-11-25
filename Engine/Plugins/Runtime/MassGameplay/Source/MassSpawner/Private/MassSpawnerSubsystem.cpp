@@ -135,7 +135,7 @@ void UMassSpawnerSubsystem::DoSpawning(const FMassEntityTemplate& EntityTemplate
 	// 2. Copy data from FMassEntityTemplate.Fragments.
 	//		a. @todo, could be done as part of creation?
 	TConstArrayView<FInstancedStruct> FragmentInstances = EntityTemplate.GetInitialFragmentValues();
-	EntityManager->BatchSetEntityFragmentsValues(CreationContext->GetEntityCollections(), FragmentInstances);
+	EntityManager->BatchSetEntityFragmentValues(CreationContext->GetEntityCollections(), FragmentInstances);
 	
 	// 3. Run SpawnDataInitializer, if set. This is a special type of processor that operates on the entities to initialize them.
 	// e.g., will run UInstancedActorsInitializerProcessor for Mass InstancedActors
