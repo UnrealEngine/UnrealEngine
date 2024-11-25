@@ -2351,6 +2351,19 @@ TSharedRef<SWidget> FNiagaraRendererMaterialParameterCustomization::OnGetMateria
 				);
 			}
 		}
+
+		if (AddedParameterNames.IsEmpty())
+		{
+			MenuBuilder.AddMenuEntry(
+				LOCTEXT("NoParametersFound", "No Parameters Found"),
+				FText(),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction(),
+					FCanExecuteAction::CreateLambda([]() { return false;} )
+				)
+			);
+		}
 	}
 
 	return MenuBuilder.MakeWidget();
