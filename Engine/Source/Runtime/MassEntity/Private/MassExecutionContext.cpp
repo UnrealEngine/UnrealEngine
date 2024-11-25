@@ -31,6 +31,7 @@ void FMassExecutionContext::ClearExecutionData()
 	ConstSharedFragmentViews.Reset();
 	SharedFragmentViews.Reset();
 	CurrentArchetypeCompositionDescriptor.Reset();
+	EntityListView = {};
 	ChunkSerialModificationNumber = -1;
 }
 
