@@ -233,11 +233,40 @@ void UMoviePipelineVideoOutputBase::OnReceiveImageDataImpl(FMoviePipelineMergerO
 		FMoviePipelineBackgroundMediaTasks Task;
 		FImagePixelData* RawRenderPassData = RenderPassData.Value.Get();
 
-		FAsyncCropImage CropImagePreprocessor(Payload->SampleState.CropRectangle);
-		if (ShouldCropOverscanImpl())
+		// Pixel data pointer for the cropped result to ensure it stays in memory while the image write is processed
+		TUniquePtr<FImagePixelData> CroppedPixelData;
+		const bool bIsCropRectValid = !Payload->SampleState.CropRectangle.IsEmpty();
+		const bool bCanCropResolution = RenderPassData.Value->GetSize() == Payload->SampleState.EffectiveOutputResolution;
+		if (ShouldCropOverscanImpl() && bIsCropRectValid && bCanCropResolution)
 		{
-			CropImagePreprocessor(RawRenderPassData);
-			RawRenderPassData = CropImagePreprocessor.OutCroppedImage.Get();
+			switch (RenderPassData.Value->GetType())
+			{
+			case EImagePixelType::Color:
+				{
+					TAsyncCropImage<FColor> CropImagePreprocessor(Payload->SampleState.CropRectangle);
+					CropImagePreprocessor(RawRenderPassData);
+					CroppedPixelData = MoveTemp(CropImagePreprocessor.OutCroppedImage);
+				}
+				break;
+
+			case EImagePixelType::Float16:
+				{
+					TAsyncCropImage<FFloat16Color> CropImagePreprocessor(Payload->SampleState.CropRectangle);
+					CropImagePreprocessor(RawRenderPassData);
+					CroppedPixelData = MoveTemp(CropImagePreprocessor.OutCroppedImage);
+				}
+				break;
+
+			case EImagePixelType::Float32:
+				{
+					TAsyncCropImage<FLinearColor> CropImagePreprocessor(Payload->SampleState.CropRectangle);
+					CropImagePreprocessor(RawRenderPassData);
+					CroppedPixelData = MoveTemp(CropImagePreprocessor.OutCroppedImage);
+				}
+				break;
+			}
+			
+			RawRenderPassData = CroppedPixelData.Get();
 		}
 		
 		// Making sure that if OCIO is enabled the Quantization won't do additional color conversion.

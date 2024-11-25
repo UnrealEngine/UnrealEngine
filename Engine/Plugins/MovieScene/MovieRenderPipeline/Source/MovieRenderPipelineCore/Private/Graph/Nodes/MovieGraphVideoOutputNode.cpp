@@ -85,11 +85,40 @@ void UMovieGraphVideoOutputNode::OnReceiveImageDataImpl(UMovieGraphPipeline* InP
 		FImagePixelData* RawRenderPassData = RenderPassData.Value.Get();
 		const UE::MovieGraph::FMovieGraphSampleState* Payload = RawRenderPassData->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
 
-		FAsyncCropImage CropImagePreprocessor(Payload->CropRectangle);
-		if (ShouldCropOverscanImpl())
+		// Pixel data pointer for the cropped result to ensure it stays in memory while the image write is processed
+		TUniquePtr<FImagePixelData> CroppedPixelData;
+		const bool bIsCropRectValid = !Payload->CropRectangle.IsEmpty();
+		const bool bCanCropResolution = RenderPassData.Value->GetSize() == Payload->BackbufferResolution;
+		if (ShouldCropOverscanImpl() && bIsCropRectValid && bCanCropResolution)
 		{
-			CropImagePreprocessor(RawRenderPassData);
-			RawRenderPassData = CropImagePreprocessor.OutCroppedImage.Get();
+			switch (RenderPassData.Value->GetType())
+			{
+			case EImagePixelType::Color:
+				{
+					TAsyncCropImage<FColor> CropImagePreprocessor(Payload->CropRectangle);
+					CropImagePreprocessor(RawRenderPassData);
+					CroppedPixelData = MoveTemp(CropImagePreprocessor.OutCroppedImage);
+				}
+				break;
+
+			case EImagePixelType::Float16:
+				{
+					TAsyncCropImage<FFloat16Color> CropImagePreprocessor(Payload->CropRectangle);
+					CropImagePreprocessor(RawRenderPassData);
+					CroppedPixelData = MoveTemp(CropImagePreprocessor.OutCroppedImage);
+				}
+				break;
+
+			case EImagePixelType::Float32:
+				{
+					TAsyncCropImage<FLinearColor> CropImagePreprocessor(Payload->CropRectangle);
+					CropImagePreprocessor(RawRenderPassData);
+					CroppedPixelData = MoveTemp(CropImagePreprocessor.OutCroppedImage);
+				}
+				break;
+			}
+			
+			RawRenderPassData = CroppedPixelData.Get();
 		}
 		
 		// Write this frame's beauty pass, and pass along other passes so the encoder can composite them
@@ -291,7 +320,10 @@ UMovieGraphVideoOutputNode::FMovieGraphCodecWriterWithPromise* UMovieGraphVideoO
 	if (!OutputWriter)
 	{
 		FIntPoint OutputResolution = InRenderPassData.Value->GetSize();
-		if (ShouldCropOverscanImpl())
+		
+		const bool bIsCropRectValid = !Payload->CropRectangle.IsEmpty();
+		const bool bCanCropResolution = InRenderPassData.Value->GetSize() == Payload->BackbufferResolution;
+		if (ShouldCropOverscanImpl() && bIsCropRectValid && bCanCropResolution)
 		{
 			OutputResolution = Payload->CropRectangle.Size();
 		}

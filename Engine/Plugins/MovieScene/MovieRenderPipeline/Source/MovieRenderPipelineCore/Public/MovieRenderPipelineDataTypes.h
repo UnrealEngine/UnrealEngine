@@ -1678,15 +1678,15 @@ struct TAsyncCompositeImage<FLinearColor>
 	FIntPoint Offset;
 };
 
-
-struct FAsyncCropImage
+template<typename PixelType>
+struct TAsyncCropImage
 {
-	FAsyncCropImage(FImageWriteTask* InParentWriteTask, const FIntRect& InCropRect)
+	TAsyncCropImage(FImageWriteTask* InParentWriteTask, const FIntRect& InCropRect)
 		: ParentWriteTask(InParentWriteTask)
 		, CropRect(InCropRect)
 	{ }
 
-	FAsyncCropImage(const FIntRect& InCropRect)
+	TAsyncCropImage(const FIntRect& InCropRect)
 		: ParentWriteTask(nullptr)
 		, CropRect(InCropRect)
 	{ }
@@ -1700,16 +1700,16 @@ struct FAsyncCropImage
 			return;
 		}
 
-		TRACE_CPUPROFILER_EVENT_SCOPE(MoviePipeline::FAsyncCropImage)
+		TRACE_CPUPROFILER_EVENT_SCOPE(MoviePipeline::TAsyncCropImage)
 		
-		TArray64<FFloat16Color> DefaultPixels;
+		TArray64<PixelType> DefaultPixels;
 		DefaultPixels.AddUninitialized(CropRect.Size().X * CropRect.Size().Y);
 
 		TSharedRef<FImagePixelDataPayload> NewPayload = PixelData->GetPayload<FImagePixelDataPayload>()->Copy();
 		
-		TUniquePtr<FImagePixelData> CroppedImage = MakeUnique<TImagePixelData<FFloat16Color>>(CropRect.Size(), MoveTemp(DefaultPixels), NewPayload);
-		TImagePixelData<FFloat16Color>* DestColorData = static_cast<TImagePixelData<FFloat16Color>*>(CroppedImage.Get());
-		TImagePixelData<FFloat16Color>* SrcColorData = static_cast<TImagePixelData<FFloat16Color>*>(PixelData);
+		TUniquePtr<FImagePixelData> CroppedImage = MakeUnique<TImagePixelData<PixelType>>(CropRect.Size(), MoveTemp(DefaultPixels), NewPayload);
+		TImagePixelData<PixelType>* DestColorData = static_cast<TImagePixelData<PixelType>*>(CroppedImage.Get());
+		TImagePixelData<PixelType>* SrcColorData = static_cast<TImagePixelData<PixelType>*>(PixelData);
 
 		ParallelFor(DestColorData->GetSize().Y,
 			[&](int32 ScanlineIndex = 0)
@@ -1717,7 +1717,7 @@ struct FAsyncCropImage
 				int64 DstIndex = int64(ScanlineIndex) * int64(DestColorData->GetSize().X);
 				int64 SrcIndex = (int64(ScanlineIndex) + int64(CropRect.Min.Y)) * int64(SrcColorData->GetSize().X) + int64(CropRect.Min.X);
 				
-				FMemory::Memcpy(&DestColorData->Pixels[DstIndex], &SrcColorData->Pixels[SrcIndex], DestColorData->GetSize().X * sizeof(FFloat16Color));
+				FMemory::Memcpy(&DestColorData->Pixels[DstIndex], &SrcColorData->Pixels[SrcIndex], DestColorData->GetSize().X * sizeof(PixelType));
 			});
 
 		// If we have a parent write task that is holding the image being processed, write to that. Otherwise,

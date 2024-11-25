@@ -207,9 +207,26 @@ void UMoviePipelineImageSequenceOutputBase::OnReceiveImageDataImpl(FMoviePipelin
 
 		// If the overscan isn't cropped from the final image, offset any composites to the top-left of the original frustum
 		FIntPoint CompositeOffset = FIntPoint::ZeroValue;
-		if (ShouldCropOverscanImpl())
+
+		// For now, only passes that were rendered at the overscanned resolution can be cropped using the crop rectangle
+		const bool bIsCropRectValid = !Payload->SampleState.CropRectangle.IsEmpty();
+		const bool bCanCropResolution = RenderPassData.Value->GetSize() == Payload->SampleState.EffectiveOutputResolution;
+		if (ShouldCropOverscanImpl() && bIsCropRectValid && bCanCropResolution)
 		{
-			TileImageTask->PixelPreProcessors.Add(FAsyncCropImage(TileImageTask.Get(), Payload->SampleState.CropRectangle));
+			switch (RenderPassData.Value->GetType())
+			{
+			case EImagePixelType::Color:
+				TileImageTask->PixelPreProcessors.Add(TAsyncCropImage<FColor>(TileImageTask.Get(), Payload->SampleState.CropRectangle));
+				break;
+
+			case EImagePixelType::Float16:
+				TileImageTask->PixelPreProcessors.Add(TAsyncCropImage<FFloat16Color>(TileImageTask.Get(), Payload->SampleState.CropRectangle));
+				break;
+
+			case EImagePixelType::Float32:
+				TileImageTask->PixelPreProcessors.Add(TAsyncCropImage<FLinearColor>(TileImageTask.Get(), Payload->SampleState.CropRectangle));
+				break;
+			}
 		}
 		else
 		{

@@ -160,10 +160,27 @@ void UMovieGraphImageSequenceOutputNode::OnReceiveImageDataImpl(UMovieGraphPipel
 		UE::MovieGraph::FMovieGraphSampleState* Payload = RenderData.Value->GetPayload<UE::MovieGraph::FMovieGraphSampleState>();
 
 		// If the overscan isn't cropped from the final image, offset any composites to the top-left of the original frustum
+		// TODO: Would prefer to check against "effective output resolution" (desired resolution scaled by overscan) but MRG does not pass that value down.
+		// This should be addressed in UE-228752
 		FIntPoint CompositeOffset = FIntPoint::ZeroValue;
-		if (ShouldCropOverscanImpl())
+		const bool bIsCropRectValid = !Payload->CropRectangle.IsEmpty();
+		const bool bCanCropResolution = RenderData.Value->GetSize() == Payload->BackbufferResolution;
+		if (ShouldCropOverscanImpl() && bIsCropRectValid && bCanCropResolution)
 		{
-			TileImageTask->PixelPreProcessors.Add(FAsyncCropImage(TileImageTask.Get(), Payload->CropRectangle));
+			switch (RenderData.Value->GetType())
+			{
+			case EImagePixelType::Color:
+				TileImageTask->PixelPreProcessors.Add(TAsyncCropImage<FColor>(TileImageTask.Get(), Payload->CropRectangle));
+				break;
+
+			case EImagePixelType::Float16:
+				TileImageTask->PixelPreProcessors.Add(TAsyncCropImage<FFloat16Color>(TileImageTask.Get(), Payload->CropRectangle));
+				break;
+
+			case EImagePixelType::Float32:
+				TileImageTask->PixelPreProcessors.Add(TAsyncCropImage<FLinearColor>(TileImageTask.Get(), Payload->CropRectangle));
+				break;
+			}
 		}
 		else
 		{
