@@ -69,6 +69,7 @@ struct ANIMATIONWARPINGRUNTIME_API FAnimNode_Steering : public FAnimNode_Skeleta
 
 	// FAnimNodeBase interface
 	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context) override;
+	virtual void GatherDebugData(FNodeDebugData& DebugData) override;
 	// End of FAnimNodeBase interface
 	
 	// FAnimNode_SkeletalControlBase interface

@@ -1051,6 +1051,39 @@ void FAnimNode_DeadBlending::Evaluate_AnyThread(FPoseContext& Output)
 	TRACE_ANIM_INERTIALIZATION(*Output.AnimInstanceProxy, GetNodeIndex(), InertializationWeight, FAnimTrace::EInertializationType::DeadBlending);
 }
 
+void FAnimNode_DeadBlending::GatherDebugData(FNodeDebugData& DebugData)
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(GatherDebugData)
+
+	FString DebugLine = DebugData.GetNodeName(this);
+	
+	float InertializationWeight = InertializationState == EInertializationState::Active ?
+		1.0f - FAlphaBlend::AlphaToBlendOption(
+			FMath::Clamp(InertializationTime / FMath::Max(InertializationDuration, UE_SMALL_NUMBER), 0.0f, 1.0f),
+			InertializationBlendMode, InertializationCustomBlendCurve) : 0.0f;
+	
+	if (InertializationDuration > UE_KINDA_SMALL_NUMBER)
+	{
+		DebugLine += FString::Printf(TEXT("('%s' Time: %.3f / %.3f (%.0f%%) Weight: %.3f"),
+			*UEnum::GetValueAsString(InertializationState),
+			InertializationTime,
+			InertializationDuration,
+			100.0f * InertializationTime / InertializationDuration,
+			InertializationWeight);
+	}
+	else
+	{
+		DebugLine += FString::Printf(TEXT("('%s' Time: %.3f / %.3f) Weight: %.3f"),
+			*UEnum::GetValueAsString(InertializationState),
+			InertializationTime,
+			InertializationDuration,
+			InertializationWeight);
+	}
+
+	DebugData.AddDebugItem(DebugLine);
+	Source.GatherDebugData(DebugData);
+}
+
 bool FAnimNode_DeadBlending::NeedsDynamicReset() const
 {
 	return true;

@@ -34,6 +34,19 @@ void FAnimNode_Steering::Initialize_AnyThread(const FAnimationInitializeContext&
 	bResetFilter = true;
 }
 
+void FAnimNode_Steering::GatherDebugData(FNodeDebugData& DebugData)
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(GatherDebugData)
+
+	FString DebugLine = DebugData.GetNodeName(this);
+	// Just track alpha, there are clearer tools for the visualization of steering elsewhere.  
+	DebugLine += FString::Printf(TEXT("Alpha:%.3f"),
+		Alpha
+		);
+	
+	ComponentPose.GatherDebugData(DebugData);
+}
+
 
 void FAnimNode_Steering::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms)
 {

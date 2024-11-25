@@ -167,7 +167,7 @@ public: // FAnimNode_Base
 	ENGINE_API virtual void CacheBones_AnyThread(const FAnimationCacheBonesContext& Context) override;
 	ENGINE_API virtual void Update_AnyThread(const FAnimationUpdateContext& Context) override;
 	ENGINE_API virtual void Evaluate_AnyThread(FPoseContext& Output) override;
-
+	ENGINE_API virtual void GatherDebugData(FNodeDebugData& DebugData) override;
 	ENGINE_API virtual bool NeedsDynamicReset() const override;
 
 private:

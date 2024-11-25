@@ -70,6 +70,20 @@ void FAnimNode_EvaluationNotifies::Initialize_AnyThread(const FAnimationInitiali
 	FAnimNode_SkeletalControlBase::Initialize_AnyThread(Context);
 }
 
+void FAnimNode_EvaluationNotifies::GatherDebugData(FNodeDebugData& DebugData)
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(GatherDebugData)
+
+	FString DebugLine = DebugData.GetNodeName(this);
+	// Just tracking the animation asset for now. Tracking the map of notifies being evaluated would be better suited in rewind debugger.
+	DebugLine += FString::Printf(TEXT("(Animation: %s, Animation Time: %.3f"),
+		*CurrentAnimAsset.GetName(),
+		CurrentAnimAssetTime
+		);
+
+	ComponentPose.GatherDebugData(DebugData);
+}
+
 
 void FAnimNode_EvaluationNotifies::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms)
 {

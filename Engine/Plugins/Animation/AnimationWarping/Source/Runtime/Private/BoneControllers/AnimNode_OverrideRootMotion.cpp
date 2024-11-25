@@ -25,6 +25,23 @@ void FAnimNode_OverrideRootMotion::CacheBones_AnyThread(const FAnimationCacheBon
 	Source.CacheBones(Context);
 }
 
+void FAnimNode_OverrideRootMotion::GatherDebugData(FNodeDebugData& DebugData)
+{
+	DECLARE_SCOPE_HIERARCHICAL_COUNTER_ANIMNODE(GatherDebugData)
+
+	// Folded variables.
+	FVector StaticOverrideVelocity = GetOverrideVelocity();
+	float StaticAlpha = GetAlpha();
+	
+	FString DebugLine = DebugData.GetNodeName(this);
+	DebugLine += FString::Printf(TEXT("(Override Velocity: %s, Alpha: %.3f"),
+		*StaticOverrideVelocity.ToString(),
+		StaticAlpha
+		);
+	
+	Source.GatherDebugData(DebugData);
+}
+
 void FAnimNode_OverrideRootMotion::Update_AnyThread(const FAnimationUpdateContext& Context)
 {
 	Super::Update_AnyThread(Context);
