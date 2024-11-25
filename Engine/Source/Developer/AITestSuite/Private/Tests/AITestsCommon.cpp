@@ -11,6 +11,23 @@ DEFINE_LOG_CATEGORY(LogTestableEnsures);
 
 namespace UE::AITestSuite
 {
+	bool bBreakOnTestFail = false;
+	FAutoConsoleVariableRef CVarBreakOnTestFail(TEXT("test.BreakOnTestFail")
+		, bBreakOnTestFail
+		, TEXT("Enables AITestSuite-implemented tests to cause a debug break when tests fail. Used when fixing test offenders or during test-driven development.")
+		, ECVF_Cheat);
+
+	void ConditionallyBreakOnTestFail()
+	{
+		if (bBreakOnTestFail)
+		{
+			UE_DEBUG_BREAK();
+		}
+	}
+}
+
+namespace UE::AITestSuite
+{
 	int32 TestsInProgress = 0;
 } // namespace UE::AITestSuite
 
