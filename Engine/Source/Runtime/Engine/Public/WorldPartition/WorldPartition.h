@@ -684,6 +684,18 @@ public:
 private:
 #endif
 
+	//~ Begin Verse support
+	ENGINE_API void AddReferencedObject(UObject* InObject);
+	ENGINE_API void RemoveReferencedObject(UObject* InObject);
+	const TSet<TObjectPtr<UObject>>& GetReferencedObjects() const { return ReferencedObjects; }
+	//~ End Verse support
+
+	/** Referenced objects (used by verse) */
+	UPROPERTY(Transient)
+	TSet<TObjectPtr<UObject>> ReferencedObjects;
+
+	friend class UVerseWorldPartitionHelperBase;
+
 	EWorldPartitionInitState InitState;
 	TOptional<FTransform> InstanceTransform;
 

@@ -140,21 +140,11 @@ private:
 	ENGINE_API TArray<UDataLayerInstance*> ConvertArgsToDataLayers(const TArray<FString>& InArgs);
 	//~ End Debugging
 
-	//~ Begin Verse support
-	ENGINE_API void AddReferencedObject(UObject* InObject);
-	ENGINE_API void RemoveReferencedObject(UObject* InObject);
-	const TSet<TObjectPtr<UObject>>& GetReferencedObjects() const { return ReferencedObjects; }
-	//~ End Verse support
-
 	ENGINE_API AWorldDataLayers* GetWorldDataLayers() const;
 	ENGINE_API const UDataLayerInstance* GetDataLayerInstanceFromAssetName(const FName& InDataLayerAssetPathName) const;
 	ENGINE_API void BroadcastOnDataLayerInstanceRuntimeStateChanged(const UDataLayerInstance* InDataLayer, EDataLayerRuntimeState InState);
 	ENGINE_API static bool IsAnyDataLayerInEffectiveRuntimeState(TArrayView<const FName> InDataLayerNames, EDataLayerRuntimeState InState, const FWorldDataLayersEffectiveStates& InEffectiveStates);
 	ENGINE_API static bool IsAllDataLayerInEffectiveRuntimeState(TArrayView<const FName> InDataLayerNames, EDataLayerRuntimeState InState, const FWorldDataLayersEffectiveStates& InEffectiveStates);
-
-	/** Referenced objects (used by verse) */
-	UPROPERTY(Transient)
-	TSet<TObjectPtr<UObject>> ReferencedObjects;
 
 	/** Console command used to toggle activation of a Data Layer */
 	static ENGINE_API class FAutoConsoleCommand ToggleDataLayerActivation;
@@ -178,7 +168,6 @@ private:
 	friend class UWorldPartitionRuntimeCell;
 	friend class UWorldPartitionSubsystem;
 	friend class FWorldPartitionDebugHelper;
-	friend class UVerseDataLayerManagerBase;
 	friend struct FWorldPartitionStreamingContext;
 
 #if WITH_EDITOR

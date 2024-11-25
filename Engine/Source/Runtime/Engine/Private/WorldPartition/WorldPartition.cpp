@@ -2532,4 +2532,15 @@ TArray<UWorldPartitionRuntimeCell*> UWorldPartition::GetWorldAssetStreamingCells
 	return RuntimeHash ? RuntimeHash->GetWorldAssetStreamingCells(InWorldAssetStreamingGuid) : TArray<UWorldPartitionRuntimeCell*>();
 }
 
+void UWorldPartition::AddReferencedObject(UObject* InObject)
+{
+	ReferencedObjects.Add(InObject);
+}
+
+void UWorldPartition::RemoveReferencedObject(UObject* InObject)
+{
+	ReferencedObjects.Remove(InObject);
+}
+
+
 #undef LOCTEXT_NAMESPACE
