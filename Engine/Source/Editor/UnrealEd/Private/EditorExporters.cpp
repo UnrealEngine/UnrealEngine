@@ -98,7 +98,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogEditorExporters, Log, All);
 
 namespace Private
 {
-	bool bLevelExportT3D_UseActorExporters = true;
+	bool bLevelExportT3D_UseActorExporters = false;
 	static FAutoConsoleVariableRef CVarDumpHandlerTick(
 		TEXT("UnrealEd.T3DUseActorExporters"),
 		bLevelExportT3D_UseActorExporters,
@@ -536,6 +536,15 @@ bool UActorExporterT3D::ExportText(const FExportObjectInnerContext* Context, UOb
 		GEditor->GetSelectedActors()->Deselect(Actor);
 	}
 	return true;
+}
+
+bool UActorExporterT3D::SupportsObject(UObject* Object) const
+{
+	if (Private::bLevelExportT3D_UseActorExporters)
+	{
+		return Super::SupportsObject(Object);
+	}
+	return false;
 }
 
 UGroupActorExporterT3D::UGroupActorExporterT3D(const FObjectInitializer& ObjectInitializer)

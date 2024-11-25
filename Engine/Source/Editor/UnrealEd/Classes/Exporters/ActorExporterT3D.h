@@ -22,10 +22,11 @@ public:
 
 	//~ Begin UExporter Interface
 	UNREALED_API virtual bool ExportText( const FExportObjectInnerContext* Context, UObject* Object, const TCHAR* Type, FOutputDevice& Ar, FFeedbackContext* Warn, uint32 PortFlags=0 ) override;
+	virtual bool SupportsObject(UObject* Object) const override;
 	//~ End UExporter Interface
 };
 
-UCLASS()
+UCLASS(MinimalAPI)
 class UGroupActorExporterT3D : public UActorExporterT3D
 {
 	GENERATED_BODY()
@@ -37,7 +38,7 @@ public:
 	//~ End UExporter Interface
 };
 
-UCLASS()
+UCLASS(MinimalAPI)
 class UPhysicsVolumeExporterT3D : public UActorExporterT3D
 {
 	GENERATED_BODY()
