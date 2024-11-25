@@ -56,7 +56,7 @@ public:
 	TSoftObjectPtr<UCineCameraComponent> CineCameraComponent;
 
 public:
-	virtual void UpdateSceneCaptureContents(FSceneInterface* Scene) override;
+	virtual void UpdateSceneCaptureContents(FSceneInterface* Scene, ISceneRenderBuilder& SceneRenderBuilder) override;
 	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
 

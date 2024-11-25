@@ -100,7 +100,7 @@ public:
 	//~ USceneCaptureComponent interface
 
 	virtual const AActor* GetViewOwner() const override;
-	virtual void UpdateSceneCaptureContents(FSceneInterface* Scene) override;
+	virtual void UpdateSceneCaptureContents(FSceneInterface* Scene, ISceneRenderBuilder& SceneRenderBuilder) override;
 
 public:
 	//~ Blueprint API	

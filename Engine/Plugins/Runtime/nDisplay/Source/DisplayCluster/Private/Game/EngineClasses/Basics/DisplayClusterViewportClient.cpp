@@ -723,10 +723,6 @@ void UDisplayClusterViewportClient::Draw(FViewport* InViewport, FCanvas* SceneCa
 #endif
 
 				ViewFamily.ProfileDescription = DCViewFamily.Views[0].Viewport->GetId();
-				if (!ViewFamily.ProfileDescription.IsEmpty())
-				{
-					ViewFamily.ProfileSceneRenderTime = ((FDisplayClusterSceneViewport*)InViewport)->GetNextHistoryWriteAddress(ViewFamily.ProfileDescription);
-				}
 
 				// Draw the player views.
 				if (!bDisableWorldRendering && PlayerViewMap.Num() > 0 && FSlateApplication::Get().GetPlatformApplication()->IsAllowedToRender()) //-V560

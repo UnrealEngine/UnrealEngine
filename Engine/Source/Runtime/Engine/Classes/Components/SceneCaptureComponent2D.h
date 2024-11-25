@@ -278,7 +278,7 @@ public:
 	UFUNCTION(BlueprintCallable,Category = "Rendering|SceneCapture")
 	ENGINE_API void CaptureScene();
 
-	ENGINE_API void UpdateSceneCaptureContents(FSceneInterface* Scene) override;
+	ENGINE_API void UpdateSceneCaptureContents(FSceneInterface* Scene, ISceneRenderBuilder& SceneRenderBuilder) override;
 
 	/* Return if orthographic tiling rendering is enabled or not */
 	ENGINE_API bool GetEnableOrthographicTiling() const;

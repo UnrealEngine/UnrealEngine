@@ -65,7 +65,7 @@ public:
 	// For backwards compatibility
 	void UpdateContent() { CaptureSceneDeferred(); }
 
-	ENGINE_API void UpdateSceneCaptureContents(FSceneInterface* Scene) override;
+	ENGINE_API void UpdateSceneCaptureContents(FSceneInterface* Scene, ISceneRenderBuilder& SceneRenderBuilder) override;
 
 	/** Whether this component is a USceneCaptureComponentCube */
 	virtual bool IsCube() const override { return true; }

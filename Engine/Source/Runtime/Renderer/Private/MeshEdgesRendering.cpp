@@ -34,6 +34,7 @@
 #include "LegacyScreenPercentageDriver.h"
 #include "ScreenPass.h"
 #include "PostProcess/TemporalAA.h"
+#include "SceneRenderBuilder.h"
 
 class FComposeMeshEdgesPS : public FGlobalShader
 {
@@ -265,39 +266,6 @@ void CopyViewFamily(const FSceneViewFamily& SrcViewFamily, FSceneViewFamily& Vie
 	}
 }
 
-void RenderMeshEdges_RenderThread(
-	FRHICommandListImmediate& RHICmdList,
-	FSceneRenderer* SceneRenderer,
-	FMeshEdgesViewFamilyData& MeshEdgesData,
-	bool bUseSceneColorTexture)
-{
-	MeshEdgesData.WireframeColor->InitResource(RHICmdList);
-	MeshEdgesData.WireframeDepth->InitResource(RHICmdList);
-
-	SceneRenderer->RenderThreadBegin(RHICmdList);
-
-	FUniformExpressionCacheAsyncUpdateScope AsyncUpdateScope;
-
-	FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("MeshEdges"), ERDGBuilderFlags::Parallel, SceneRenderer->ShaderPlatform);
-	{
-		RDG_EVENT_SCOPE(GraphBuilder, "RenderMeshEdges_RenderThread");
-
-		// Render the scene normally
-		{
-			RDG_RHI_EVENT_SCOPE(GraphBuilder, RenderScene);
-			SceneRenderer->Render(GraphBuilder);
-		}
-	}
-	GraphBuilder.Execute();
-	
-	for (const FViewInfo& ViewInfo : SceneRenderer->Views)
-	{
-		MeshEdgesData.ViewRects.Emplace(ViewInfo.ViewRect);
-	}
-
-	SceneRenderer->RenderThreadEnd(RHICmdList);
-}
-
 void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 {
 	if (!ViewFamily.EngineShowFlags.MeshEdges || ViewFamily.EngineShowFlags.HitProxies)
@@ -385,10 +353,25 @@ void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 		}
 	}
 
-	ENQUEUE_RENDER_COMMAND(CaptureCommand)(
-		[SceneRenderer, ViewFamilyData](FRHICommandListImmediate& RHICmdList)
+	FSceneRenderBuilder SceneRenderBuilder(SceneRenderer->Scene);
+
+	ON_SCOPE_EXIT
 	{
-		RenderMeshEdges_RenderThread(RHICmdList, SceneRenderer, *ViewFamilyData, true);
+		SceneRenderBuilder.Execute();
+	};
+
+	SceneRenderBuilder.AddRenderer(SceneRenderer, TEXT("RenderMeshEdges"),
+		[ViewFamilyData] (FRDGBuilder& GraphBuilder, const FSceneRenderFunctionInputs& Inputs)
+	{
+		ViewFamilyData->WireframeColor->InitResource(GraphBuilder.RHICmdList);
+		ViewFamilyData->WireframeDepth->InitResource(GraphBuilder.RHICmdList);
+
+		Inputs.Renderer->Render(GraphBuilder);
+
+		for (const FViewInfo& ViewInfo : Inputs.Renderer->Views)
+		{
+			ViewFamilyData->ViewRects.Emplace(ViewInfo.ViewRect);
+		}
 	});
 }
 

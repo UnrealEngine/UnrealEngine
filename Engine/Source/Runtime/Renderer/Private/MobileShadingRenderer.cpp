@@ -1123,11 +1123,6 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder)
 		BeginOcclusionScope(GraphBuilder, Views);
 	}
 	
-	if (bIsFirstSceneRenderer)
-	{
-		GraphBuilder.SetFlushResourcesRHI();
-	}
-
 	// Allow scene extensions to affect the scene uniform buffer
 	GetSceneExtensionsRenderers().UpdateSceneUniformBuffer(GraphBuilder, GetSceneUniforms());
 

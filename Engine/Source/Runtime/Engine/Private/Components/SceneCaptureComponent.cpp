@@ -38,6 +38,7 @@
 #include "Engine/SCS_Node.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "UnrealEngine.h"
+#include "SceneRenderBuilderInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SceneCaptureComponent)
 
@@ -45,9 +46,6 @@
 
 static TMultiMap<TWeakObjectPtr<UWorld>, TWeakObjectPtr<USceneCaptureComponent> > SceneCapturesToUpdateMap;
 static FCriticalSection SceneCapturesToUpdateMapCS;
-
-// Tracks the latest frame a scene capture was rendered
-static uint64 GSceneCaptureLatestRenderedFrame = INDEX_NONE;
 
 static TAutoConsoleVariable<bool> CVarSCOverrideOrthographicTilingValues(
 	TEXT("r.SceneCapture.OverrideOrthographicTilingValues"),
@@ -448,17 +446,6 @@ void USceneCaptureComponent::UpdateShowFlags()
 	}
 }
 
-bool USceneCaptureComponent::SetFrameUpdated()
-{
-	bool bFirstCaptureThisFrame = GFrameCounter != GSceneCaptureLatestRenderedFrame;
-	bool bRepeatOfThisCapture = GFrameCounter == FrameUpdated;
-	GSceneCaptureLatestRenderedFrame = GFrameCounter;
-	FrameUpdated = GFrameCounter;
-
-	// We consider this a "multiple" capture if it's not the first capture this frame, and not a repeat of the same capture.
-	return !bFirstCaptureThisFrame && !bRepeatOfThisCapture;
-}
-
 #if WITH_EDITOR
 
 bool USceneCaptureComponent::CanEditChange(const FProperty* InProperty) const
@@ -521,11 +508,12 @@ void USceneCaptureComponent::Serialize(FArchive& Ar)
 
 void USceneCaptureComponent::UpdateDeferredCaptures(FSceneInterface* Scene)
 {
-	TArray<const FSceneViewFamily*> EmptyViewFamilies;
-	SceneCaptureUpdateDeferredCapturesInternal(Scene, EmptyViewFamilies);
+	TUniquePtr<ISceneRenderBuilder> SceneRenderBuilder = ISceneRenderBuilder::Create(Scene);
+	SceneCaptureUpdateDeferredCapturesInternal(Scene, {}, *SceneRenderBuilder);
+	SceneRenderBuilder->Execute();
 }
 
-void SceneCaptureUpdateDeferredCapturesInternal(FSceneInterface* Scene, TArray<const FSceneViewFamily*>& InOutViewFamilies)
+void SceneCaptureUpdateDeferredCapturesInternal(FSceneInterface* Scene, TConstArrayView<const FSceneViewFamily*> ViewFamilies, ISceneRenderBuilder& SceneRenderBuilder)
 {
 	FScopeLock ScopeLock(&SceneCapturesToUpdateMapCS);
 	UWorld* World = Scene->GetWorld();
@@ -540,7 +528,7 @@ void SceneCaptureUpdateDeferredCapturesInternal(FSceneInterface* Scene, TArray<c
 	SceneCapturesToUpdateMap.MultiFind(World, SceneCapturesToUpdate);
 
 	const FSceneViewFamily* MainViewFamily = nullptr;
-	for (const FSceneViewFamily* Family : InOutViewFamilies)
+	for (const FSceneViewFamily* Family : ViewFamilies)
 	{
 		if (Family->bIsMainViewFamily)
 		{
@@ -592,7 +580,7 @@ void SceneCaptureUpdateDeferredCapturesInternal(FSceneInterface* Scene, TArray<c
 				((USceneCaptureComponent2D*)Component.Get())->MainViewFamily = MainViewFamily;
 			}
 
-			Component->UpdateSceneCaptureContents(Scene);
+			Component->UpdateSceneCaptureContents(Scene, SceneRenderBuilder);
 
 			if (bIsCaptureComponent2D)
 			{
@@ -822,7 +810,10 @@ void USceneCaptureComponent2D::CaptureScene()
 
 		// We must push any deferred render state recreations before causing any rendering to happen, to make sure that deleted resource references are updated
 		World->SendAllEndOfFrameUpdates();
-		UpdateSceneCaptureContents(World->Scene);
+
+		TUniquePtr<ISceneRenderBuilder> SceneRenderBuilder = ISceneRenderBuilder::Create(World->Scene);
+		UpdateSceneCaptureContents(World->Scene, *SceneRenderBuilder);
+		SceneRenderBuilder->Execute();
 	}
 
 	if (bCaptureEveryFrame)
@@ -979,9 +970,9 @@ void USceneCaptureComponent2D::Serialize(FArchive& Ar)
 	}
 }
 
-void USceneCaptureComponent2D::UpdateSceneCaptureContents(FSceneInterface* Scene)
+void USceneCaptureComponent2D::UpdateSceneCaptureContents(FSceneInterface* Scene, ISceneRenderBuilder& SceneRenderBuilder)
 {
-	Scene->UpdateSceneCaptureContents(this);
+	Scene->UpdateSceneCaptureContents(this, SceneRenderBuilder);
 }
 
 bool USceneCaptureComponent2D::GetEnableOrthographicTiling() const
@@ -1425,8 +1416,11 @@ void USceneCaptureComponentCube::CaptureScene()
 
 		// We must push any deferred render state recreations before causing any rendering to happen, to make sure that deleted resource references are updated
 		World->SendAllEndOfFrameUpdates();
-		UpdateSceneCaptureContents(World->Scene);
-	}	
+
+		TUniquePtr<ISceneRenderBuilder> SceneRenderBuilder = ISceneRenderBuilder::Create(World->Scene);
+		UpdateSceneCaptureContents(World->Scene, *SceneRenderBuilder);
+		SceneRenderBuilder->Execute();
+	}
 
 	if (bCaptureEveryFrame)
 	{
@@ -1434,9 +1428,9 @@ void USceneCaptureComponentCube::CaptureScene()
 	}
 }
 
-void USceneCaptureComponentCube::UpdateSceneCaptureContents(FSceneInterface* Scene)
+void USceneCaptureComponentCube::UpdateSceneCaptureContents(FSceneInterface* Scene, ISceneRenderBuilder& SceneRenderBuilder)
 {
-	Scene->UpdateSceneCaptureContents(this);
+	Scene->UpdateSceneCaptureContents(this, SceneRenderBuilder);
 }
 
 #if WITH_EDITOR

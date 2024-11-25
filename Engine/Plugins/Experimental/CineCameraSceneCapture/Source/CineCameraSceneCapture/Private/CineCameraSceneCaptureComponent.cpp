@@ -165,7 +165,7 @@ UCineCaptureComponent2D::UCineCaptureComponent2D(const FObjectInitializer& Objec
 	bUseRayTracingIfEnabled = true;
 }
 
-void UCineCaptureComponent2D::UpdateSceneCaptureContents(FSceneInterface* Scene)
+void UCineCaptureComponent2D::UpdateSceneCaptureContents(FSceneInterface* Scene, ISceneRenderBuilder& SceneRenderBuilder)
 {
 	if (!CineCameraComponent.IsValid() || !CineCaptureSVE.IsValid())
 	{
@@ -179,7 +179,7 @@ void UCineCaptureComponent2D::UpdateSceneCaptureContents(FSceneInterface* Scene)
 	bOverride_CustomNearClippingPlane = CineCameraComponent->bOverride_CustomNearClippingPlane;
 	CustomNearClippingPlane = CineCameraComponent->CustomNearClippingPlane;
 
-	Scene->UpdateSceneCaptureContents(this);
+	Scene->UpdateSceneCaptureContents(this, SceneRenderBuilder);
 }
 
 void UCineCaptureComponent2D::CheckResizeRenderTarget()

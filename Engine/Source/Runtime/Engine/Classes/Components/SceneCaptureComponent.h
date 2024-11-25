@@ -240,10 +240,13 @@ public:
 	/** Whether this component is a USceneCaptureComponentCube */
 	virtual bool IsCube() const { return false; }
 
-	/** Updates "FrameUpdated" field, returns "true" if this is one of multiple scene captures this frame.  Called from FScene::UpdateSceneCaptureContents. */
-	ENGINE_API bool SetFrameUpdated();
+	UE_DEPRECATED(5.6, "SetFrameUpdated is no longer used")
+	bool SetFrameUpdated() { return false; }
 
+	UE_DEPRECATED(5.6, "UpdateSceneCaptureContents now requires a SceneRenderBuilder")
 	virtual void UpdateSceneCaptureContents(FSceneInterface* Scene) {};
+
+	virtual void UpdateSceneCaptureContents(FSceneInterface* Scene, class ISceneRenderBuilder& SceneRenderBuilder) {};
 
 	/**
 	 * Returns whether a scene capture doesn't want or need lighting, and can disable several additional rendering features to save performance
@@ -273,9 +276,6 @@ protected:
 	 * NOTE: It is not safe to put a FSceneViewStateReference in a TArray, which moves its contents around without calling element constructors during realloc.
 	 */
 	TIndirectArray<FSceneViewStateReference> ViewStates;
-
-	/** Frame this scene capture was last updated */
-	uint64 FrameUpdated;
 
 #if WITH_EDITORONLY_DATA
 	/** The mesh used by ProxyMeshComponent */

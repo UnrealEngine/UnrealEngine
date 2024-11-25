@@ -36,6 +36,7 @@
 #include "SceneTextureParameters.h"
 #include "SceneViewExtension.h"
 #include "Substrate/Substrate.h"
+#include "SceneRenderBuilder.h"
 
 void SetupPlanarReflectionUniformParameters(const class FSceneView& View, const FPlanarReflectionSceneProxy* ReflectionSceneProxy, FPlanarReflectionUniformParameters& OutParameters)
 {
@@ -273,7 +274,6 @@ struct FUpdatePlanarReflectionContentsInputs
 	FPlanarReflectionSceneProxy* SceneProxy;
 	FPlanarReflectionRenderTarget* RenderTarget;
 	FPlane MirrorPlane;
-	FName OwnerName;
 	bool bIsMobilePixelProjectedReflectionEnabled;
 };
 
@@ -372,8 +372,6 @@ static void UpdatePlanarReflectionContents_RenderThread(
 		return;
 	}
 
-	FUniformExpressionCacheAsyncUpdateScope AsyncUpdateScope;
-
 	const ERHIFeatureLevel::Type FeatureLevel = SceneRenderer->FeatureLevel;
 
 	// Make sure we render to the same set of GPUs as the main scene renderer.
@@ -385,14 +383,6 @@ static void UpdatePlanarReflectionContents_RenderThread(
 	{
 		Inputs.RenderTarget->SetActiveGPUMask(FRHIGPUMask::GPU0());
 	}
-
-#if WANTS_DRAW_MESH_EVENTS
-	FString EventName;
-	Inputs.OwnerName.ToString(EventName);
-	RDG_EVENT_SCOPE(GraphBuilder, "PlanarReflection %s", *EventName);
-#else
-	RDG_EVENT_SCOPE(GraphBuilder, "UpdatePlanarReflectionContent_RenderThread");
-#endif
 
 	// Applies late update (if any) to view matrices and re-reflects
 	if (SceneRenderer->Views.Num() > 1)
@@ -411,11 +401,7 @@ static void UpdatePlanarReflectionContents_RenderThread(
 		}
 	}
 
-	// Render the scene normally
-	{
-		RDG_RHI_EVENT_SCOPE(GraphBuilder, RenderScene);
-		SceneRenderer->Render(GraphBuilder);
-	}
+	SceneRenderer->Render(GraphBuilder);
 
 	FRDGTextureRef ReflectionOutputTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(Inputs.RenderTarget->TextureRHI, TEXT("ReflectionOutputTexture")));
 	GraphBuilder.SetTextureAccessFinal(ReflectionOutputTexture, ERHIAccess::SRVGraphics);
@@ -455,7 +441,7 @@ extern void SetupSceneViewExtensionsForSceneCapture(
 	FSceneViewFamily& ViewFamily,
 	TConstArrayView<FSceneView*> Views);
 
-void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureComponent, FSceneRenderer& ParentSceneRenderer)
+void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureComponent, FSceneRenderer& ParentSceneRenderer, ISceneRenderBuilder& SceneRenderBuilder)
 {
 	check(CaptureComponent);
 
@@ -473,7 +459,7 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 								&& (bIsMobilePixelProjectedReflectionEnabled || CaptureComponent->RenderTarget->TextureRHI.IsValid());
 
 	FPlanarReflectionRenderTarget* RenderTargetToRelease = nullptr;
-	bool bInitResource = false;
+	FPlanarReflectionRenderTarget* RenderTargetToInit = nullptr;
 
 	if (CaptureComponent->RenderTarget != nullptr && !bIsRenderTargetValid)
 	{
@@ -486,7 +472,10 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 		CaptureComponent->RenderTarget = new FPlanarReflectionRenderTarget(DesiredPlanarReflectionTextureSize);
 
 		// Don't create the RenderTarget's RHI if it is used for mobile pixel projected reflection
-		bInitResource = !bIsMobilePixelProjectedReflectionEnabled;
+		if (!bIsMobilePixelProjectedReflectionEnabled)
+		{
+			RenderTargetToInit = CaptureComponent->RenderTarget;
+		}
 	}
 
 	const FMatrix ComponentTransform = CaptureComponent->GetComponentTransform().ToMatrixWithScale();
@@ -598,50 +587,63 @@ void FScene::UpdatePlanarReflectionContents(UPlanarReflectionComponent* CaptureC
 		CaptureComponent->ProjectionWithExtraFOV[ViewIndex] = SceneCaptureViewInfo[ViewIndex].ProjectionMatrix;
 	}
 
-	const FUpdatePlanarReflectionContentsInputs Inputs
+	FString EventName = TEXT("PlanarReflection");
+
+#if WANTS_DRAW_MESH_EVENTS
+	if (CaptureComponent->GetOwner())
+	{
+		EventName = CaptureComponent->GetOwner()->GetFName().ToString();
+	}
+#endif
+
+	SCENE_RENDER_GROUP_SCOPE(SceneRenderBuilder, MoveTemp(EventName), ESceneRenderGroupFlags::None);
+
+	if (RenderTargetToRelease)
+	{
+		SceneRenderBuilder.AddRenderCommand([RenderTargetToRelease](FRHICommandListImmediate& RHICmdList)
+		{
+			RenderTargetToRelease->ReleaseResource();
+			delete RenderTargetToRelease;
+		});
+		RenderTargetToRelease = nullptr;
+	}
+
+	if (RenderTargetToInit)
+	{
+		SceneRenderBuilder.AddRenderCommand([RenderTargetToInit] (FRHICommandListImmediate& RHICmdList)
+		{
+			RenderTargetToInit->InitResource(RHICmdList);
+		});
+	}
+
+	const FUpdatePlanarReflectionContentsInputs UpdateInputs
 	{
 		  .ParentSceneRenderer = &ParentSceneRenderer
 		, .SceneProxy = CaptureComponent->SceneProxy
 		, .RenderTarget = CaptureComponent->RenderTarget
 		, .MirrorPlane = MirrorPlane
-		, .OwnerName = CaptureComponent->GetOwner() ? CaptureComponent->GetOwner()->GetFName() : NAME_None
 		, .bIsMobilePixelProjectedReflectionEnabled = bIsMobilePixelProjectedReflectionEnabled
 	};
 
 	FSceneRenderer* SceneRenderer = FSceneRenderer::CreateSceneRenderer(&ViewFamily, nullptr);
 
-	ENQUEUE_RENDER_COMMAND(RenderReflectionCapture)(
-		[SceneRenderer, Inputs, SceneCaptureViewInfo = MoveTemp(SceneCaptureViewInfo), RenderTargetToRelease, bInitResource, bIsStereo] (FRHICommandListImmediate& RHICmdList)
+	SceneRenderBuilder.AddRenderer(SceneRenderer,
+		[
+			  UpdateInputs
+			, SceneCaptureViewInfo = MoveTemp(SceneCaptureViewInfo)
+			, bIsStereo
+		] (FRDGBuilder& GraphBuilder, const FSceneRenderFunctionInputs& Inputs)
 	{
-		SceneRenderer->RenderThreadBegin(RHICmdList);
+		// Remove the render target on the planar reflection proxy so that this planar reflection is not getting drawn in its own FSceneRenderer.
+		UpdateInputs.SceneProxy->RenderTarget = nullptr;
+	
+		for (int32 ViewIndex = 0; ViewIndex < SceneCaptureViewInfo.Num(); ++ViewIndex)
 		{
-			FRDGBuilder GraphBuilder(RHICmdList, RDG_EVENT_NAME("PlanarReflection"), ERDGBuilderFlags::Parallel, SceneRenderer->ShaderPlatform);
-	
-			if (RenderTargetToRelease)
-			{
-				RenderTargetToRelease->ReleaseResource();
-				delete RenderTargetToRelease;
-			}
-	
-			if (bInitResource)
-			{
-				Inputs.RenderTarget->InitResource(GraphBuilder.RHICmdList);
-			}
-	
-			// Remove the render target on the planar reflection proxy so that this planar reflection is not getting drawn in its own FSceneRenderer.
-			Inputs.SceneProxy->RenderTarget = nullptr;
-	
-			for (int32 ViewIndex = 0; ViewIndex < SceneCaptureViewInfo.Num(); ++ViewIndex)
-			{
-				Inputs.SceneProxy->ProjectionWithExtraFOV[ViewIndex] = SceneCaptureViewInfo[ViewIndex].ProjectionMatrix;
-				Inputs.SceneProxy->bIsStereo = bIsStereo;
-			}
-	
-			UpdatePlanarReflectionContents_RenderThread(GraphBuilder, SceneRenderer, Inputs);
-
-			GraphBuilder.Execute();
+			UpdateInputs.SceneProxy->ProjectionWithExtraFOV[ViewIndex] = SceneCaptureViewInfo[ViewIndex].ProjectionMatrix;
+			UpdateInputs.SceneProxy->bIsStereo = bIsStereo;
 		}
-		SceneRenderer->RenderThreadEnd(RHICmdList);
+	
+		UpdatePlanarReflectionContents_RenderThread(GraphBuilder, Inputs.Renderer, UpdateInputs);
 	});
 }
 

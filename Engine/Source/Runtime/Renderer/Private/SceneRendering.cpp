@@ -110,6 +110,7 @@
 #include "VolumetricCloudProxy.h"
 #include "VT/VirtualTextureScalability.h"
 #include "VT/VirtualTextureSystem.h"
+#include "SceneRenderBuilder.h"
 #include <type_traits>
 #include "BlueNoise.h"
 
@@ -209,6 +210,11 @@ static TAutoConsoleVariable<int32> CVarSplitScreenDebugMGPU(
 	1,
 	TEXT("For split screen debugging, if MGPU is active, run the second view on the other GPU.  Uses two scene renderers."),
 	ECVF_Default);
+
+static bool IsSplitScreenDebugEnabled(TConstArrayView<const FSceneViewFamily*> ViewFamilies)
+{
+	return CVarSplitScreenDebugEnable.GetValueOnGameThread() > 0 && ViewFamilies.Num() == 1 && ViewFamilies[0]->bSplitScreenDebugAllowed && ViewFamilies[0]->Views.Num() == 1;
+}
 
 #endif  // !UE_BUILD_SHIPPING
 
@@ -2722,8 +2728,6 @@ FSceneRenderer::FSceneRenderer(const FSceneViewFamily* InViewFamily, FHitProxyCo
 ,	bHasRequestedToggleFreeze(false)
 ,	bUsedPrecomputedVisibility(false)
 ,	bGPUMasksComputed(false)
-,	bIsFirstSceneRenderer(true)		// By default, assume there is just one scene renderer, so it will be the first and last
-,	bIsLastSceneRenderer(true)
 ,	FamilySize(0, 0)
 ,	GPUSceneDynamicContext(CheckPointer(Scene)->GPUScene)
 ,	bShadowDepthRenderCompleted(false)
@@ -4726,7 +4730,7 @@ void FSceneRenderer::SetupMeshPass(FViewInfo& View, FExclusiveDepthStencil::Type
 }
 
 #if !UE_BUILD_SHIPPING
-void FSceneRenderer::CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& InFamily, TArrayView<const FSceneViewFamily*>& OutFamilies, TArray<const FSceneViewFamily*, TFixedAllocator<2>>& OutFamiliesStorage)
+void FSceneRenderer::CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& InFamily, TConstArrayView<const FSceneViewFamily*>& OutFamilies, TArray<const FSceneViewFamily*, TFixedAllocator<2>>& OutFamiliesStorage)
 {
 	// We either generate a single family with 2 views, or two families with 1 view each for MGPU
 	int32 NumFamilies;
@@ -4922,9 +4926,9 @@ void FSceneRenderer::CreateSplitScreenDebugViewFamilies(const FSceneViewFamily& 
 	OutFamilies = OutFamiliesStorage;
 }
 
-void FSceneRenderer::DestroySplitScreenDebugViewFamilies(TArrayView<const FSceneViewFamily*> Families)
+void FSceneRenderer::DestroySplitScreenDebugViewFamilies(TConstArrayView<const FSceneViewFamily*> ViewFamilies)
 {
-	for (const FSceneViewFamily* Family : Families)
+	for (const FSceneViewFamily* Family : ViewFamilies)
 	{
 		for (int32 ViewIndex = 0; ViewIndex < Family->Views.Num(); ViewIndex++)
 		{
@@ -4935,7 +4939,7 @@ void FSceneRenderer::DestroySplitScreenDebugViewFamilies(TArrayView<const FScene
 }
 #endif  // !UE_BUILD_SHIPPING
 
-void FSceneRenderer::CreateSceneRenderers(TArrayView<const FSceneViewFamily*> InViewFamilies, FHitProxyConsumer* HitProxyConsumer, bool bAllowSplitScreenDebug, TArray<FSceneRenderer*>& OutSceneRenderers)
+void FSceneRenderer::CreateSceneRenderers(TConstArrayView<const FSceneViewFamily*> InViewFamilies, FHitProxyConsumer* HitProxyConsumer, bool bAllowSplitScreenDebug, TArray<FSceneRenderer*>& OutSceneRenderers)
 {
 	OutSceneRenderers.Empty(InViewFamilies.Num());
 
@@ -4947,7 +4951,7 @@ void FSceneRenderer::CreateSceneRenderers(TArrayView<const FSceneViewFamily*> In
 #if !UE_BUILD_SHIPPING
 	bool bSplitScreenDebug = false;
 	TArray<const FSceneViewFamily*, TFixedAllocator<2>> DebugViewFamilyStorage;
-	if (CVarSplitScreenDebugEnable.GetValueOnGameThread() > 0 && bAllowSplitScreenDebug && InViewFamilies.Num() == 1 && InViewFamilies[0]->bSplitScreenDebugAllowed && InViewFamilies[0]->Views.Num() == 1)
+	if (bAllowSplitScreenDebug && IsSplitScreenDebugEnabled(InViewFamilies))
 	{
 		CreateSplitScreenDebugViewFamilies(*InViewFamilies[0], InViewFamilies, DebugViewFamilyStorage);
 		bSplitScreenDebug = true;
@@ -4976,9 +4980,6 @@ void FSceneRenderer::CreateSceneRenderers(TArrayView<const FSceneViewFamily*> In
 			check(ShadingPath == EShadingPath::Mobile);
 			OutSceneRenderers.Add(new FMobileSceneRenderer(InViewFamily, HitProxyConsumer));
 		}
-
-		OutSceneRenderers.Last()->bIsFirstSceneRenderer = (FamilyIndex == 0);
-		OutSceneRenderers.Last()->bIsLastSceneRenderer = (FamilyIndex == InViewFamilies.Num() - 1);
 
 		for (int ViewExt = 0; ViewExt < InViewFamily->ViewExtensions.Num(); ViewExt++)
 		{
@@ -5378,144 +5379,87 @@ void ResetAndShrinkModifiedBounds(TArray<FBox>& Bounds)
 	Bounds.Reset();
 }
 
-/**
- * Helper function performing actual work in render thread.
- *
- * @param SceneRenderers	List of scene renderers to use for rendering.
- */
-static void RenderViewFamilies_RenderThread(FRHICommandListImmediate& RHICmdList, TConstArrayView<FSceneRenderer*> SceneRenderers)
+static void RenderViewFamily_RenderThread(FRDGBuilder& GraphBuilder, FSceneRenderer* Renderer, int32 ViewFamilyIndex)
 {
+	FSceneViewFamily& ViewFamily = Renderer->ViewFamily;
+
 	LLM_SCOPE(ELLMTag::SceneRender);
-
-	// All renderers point to the same Scene (calling code asserts this)
-	FScene* const Scene = SceneRenderers[0]->Scene;
-
-	FSceneRenderer::RenderThreadBegin(RHICmdList, SceneRenderers);
-
-	bool bAnyShowHitProxies = false;
+	SCOPE_CYCLE_COUNTER(STAT_TotalSceneRenderingTime);
+	SCOPED_NAMED_EVENT_TCHAR_CONDITIONAL(*ViewFamily.ProfileDescription, FColor::Red, !ViewFamily.ProfileDescription.IsEmpty());
 
 #if WITH_DEBUG_VIEW_MODES
-	// Flag so we only call FGPUSkinCacheVisualizationData::Update and draw the visualization text once
-	bool bUpdatedGPUSkinCacheVisualization = false;
-#endif
-
-#if WITH_STATE_STREAM
-	FStateStreamManagerImpl* StateStreamManager = static_cast<FStateStreamManagerImpl*>(Scene->GetWorld()->GetStateStreamManager());
-	StateStreamManager->Render_Update(Scene->GetWorld()->RealTimeSeconds);
-	StateStreamManager->Render_GarbageCollect(true);
-#endif
-
-	for (FSceneRenderer* SceneRenderer : SceneRenderers)
+	if (AllowDebugViewShaderMode(DVSM_VisualizeGPUSkinCache, ViewFamily.GetShaderPlatform(), ViewFamily.GetFeatureLevel()))
 	{
-		const ERHIFeatureLevel::Type FeatureLevel = SceneRenderer->FeatureLevel;
-		
-		FSceneViewFamily& ViewFamily = SceneRenderer->ViewFamily;
+		FViewInfo& View = Renderer->Views[0];
+		FGPUSkinCacheVisualizationData& VisualizationData = GetGPUSkinCacheVisualizationData();
 
-		FRDGBuilder GraphBuilder(
-			RHICmdList,
-			RDG_EVENT_NAME("SceneRenderer_%s(ViewFamily=%s)",
-				ViewFamily.EngineShowFlags.HitProxies ? TEXT("RenderHitProxies") : TEXT("Render"),
-				ViewFamily.bResolveScene ? TEXT("Primary") : TEXT("Auxiliary")
-			),
-			ERDGBuilderFlags::Parallel
-		);
-
-#if WITH_GPUDEBUGCRASH
-		if (GRHIGlobals.TriggerGPUCrash != ERequestedGPUCrash::None) 
+		// Only run visualization update once, but set debug flags for all view families if the mode is active
+		// Note VisualizationData.Update needs to be called per frame, as || lazy evaluation is used, so need to do it before evaluating VisualizeGPUSkinCache flag
+		if (ViewFamilyIndex > 0 || VisualizationData.Update(View.CurrentGPUSkinCacheVisualizationMode) || ViewFamily.EngineShowFlags.VisualizeGPUSkinCache)
 		{
-			ScheduleGPUDebugCrash(GraphBuilder);
-		}
-#endif
-		SCOPE_CYCLE_COUNTER(STAT_TotalSceneRenderingTime);
-		SCOPED_NAMED_EVENT_TCHAR_CONDITIONAL(*ViewFamily.ProfileDescription, FColor::Red, !ViewFamily.ProfileDescription.IsEmpty());
-		const uint64 FamilyRenderStart = FPlatformTime::Cycles64();
+			// When activating visualization from the command line, enable VisualizeGPUSkinCache.
+			ViewFamily.EngineShowFlags.SetVisualizeGPUSkinCache(true);
+			ViewFamily.DebugViewShaderMode = DVSM_VisualizeGPUSkinCache;
 
-#if WITH_DEBUG_VIEW_MODES
-		const bool bAllowGPUSkinCacheVisualization = AllowDebugViewShaderMode(DVSM_VisualizeGPUSkinCache, ViewFamily.GetShaderPlatform(), ViewFamily.GetFeatureLevel());
-		if (bAllowGPUSkinCacheVisualization && SceneRenderer->Views.Num() > 0)
-		{
-			FViewInfo& View = SceneRenderer->Views[0];
-
-			FGPUSkinCacheVisualizationData& VisualizationData = GetGPUSkinCacheVisualizationData();
-
-			// Only run visualization update once, but set debug flags for all view families if the mode is active
-			// Note VisualizationData.Update needs to be called per frame, as || lazy evaluation is used, so need to do it before evaluating VisualizeGPUSkinCache flag
-			if (bUpdatedGPUSkinCacheVisualization || VisualizationData.Update(View.CurrentGPUSkinCacheVisualizationMode) || ViewFamily.EngineShowFlags.VisualizeGPUSkinCache)
+			// Only draw the visualization info text once.
+			if (ViewFamilyIndex == 0)
 			{
-				// When activating visualization from the command line, enable VisualizeGPUSkinCache.
-				ViewFamily.EngineShowFlags.SetVisualizeGPUSkinCache(true);
-				ViewFamily.DebugViewShaderMode = DVSM_VisualizeGPUSkinCache;
-
-				// Only draw the visualization info text once.
-				if (!bUpdatedGPUSkinCacheVisualization)
-				{
-					SceneRenderer->DrawGPUSkinCacheVisualizationInfoText();
-					bUpdatedGPUSkinCacheVisualization = true;
-				}
+				Renderer->DrawGPUSkinCacheVisualizationInfoText();
 			}
 		}
+	}
 #endif  // WITH_DEBUG_VIEW_MODES
 
 #if WITH_MGPU
-		if (ViewFamily.bForceCopyCrossGPU)
-		{
-			GraphBuilder.EnableForceCopyCrossGPU();
-		}
+	if (ViewFamily.bForceCopyCrossGPU)
+	{
+		GraphBuilder.EnableForceCopyCrossGPU();
+	}
 #endif
 
-		if (ViewFamily.EngineShowFlags.HitProxies)
-		{
-			// Render the scene's hit proxies.
-			SceneRenderer->RenderHitProxies(GraphBuilder);
-			bAnyShowHitProxies = true;
-		}
-		else
-		{
-			// We don't want to run visualize texture for hit proxies, so do this here.  Note that the reason we run this here
-			// rather than inside the scene renderer is to customize the user facing description string for the visualization in
-			// other code paths (scene captures), in addition to skipping it for views where it's not useful (hit proxies and
-			// utility scene renderers like water).
-			VISUALIZE_TEXTURE_BEGIN_VIEW(SceneRenderer->FeatureLevel, SceneRenderer->Views[0].GetViewKey(),
-				ViewFamily.ProfileDescription.IsEmpty() ? (ViewFamily.bResolveScene ? TEXT("ScenePrimary") : TEXT("SceneAuxiliary")) : *ViewFamily.ProfileDescription, false);
+	if (ViewFamily.EngineShowFlags.HitProxies)
+	{
+		Renderer->RenderHitProxies(GraphBuilder);
+	}
+	else
+	{
+		Renderer->Render(GraphBuilder);
+	}
 
-			// Render the scene.
-			SceneRenderer->Render(GraphBuilder);
-
-			VISUALIZE_TEXTURE_END_VIEW();
-		}
-
-		SceneRenderer->FlushCrossGPUFences(GraphBuilder);
-
-		GraphBuilder.Execute();
+	Renderer->FlushCrossGPUFences(GraphBuilder);
 
 #if MESH_DRAW_COMMAND_STATS
-		// Needs to happen after graph builder execute to make sure all FMeshDrawCommandPassSetupTask are finished.
-		// Only during iteration of the visible MDCs we know the custom indirect args used in the frame
-		if (FMeshDrawCommandStatsManager* Instance = FMeshDrawCommandStatsManager::Get())
+	// Needs to happen after graph builder execute to make sure all FMeshDrawCommandPassSetupTask are finished.
+	// Only during iteration of the visible MDCs we know the custom indirect args used in the frame
+	if (FMeshDrawCommandStatsManager* Instance = FMeshDrawCommandStatsManager::Get())
+	{
+		GraphBuilder.AddPostExecuteCallback([Instance, &RHICmdList = GraphBuilder.RHICmdList]
 		{
 			Instance->QueueCustomDrawIndirectArgsReadback(RHICmdList);
-		}
+		});
+	}
 #endif
 
-		// Copy relevant data from ViewInfo to ViewState->PrevFrameViewInfo
-		for (FViewInfo& View : SceneRenderer->Views)
+	// Copy relevant data from ViewInfo to ViewState->PrevFrameViewInfo
+	for (FViewInfo& View : Renderer->Views)
+	{
+		if (View.ViewState)
 		{
-			if (View.ViewState)
-			{
-				View.ViewState->PrevFrameViewInfo.bUsesGlobalDistanceField = View.bUsesGlobalDistanceField;
-			}
-		}
-
-		if (SceneRenderer->ViewFamily.ProfileSceneRenderTime)
-		{
-			*SceneRenderer->ViewFamily.ProfileSceneRenderTime = (float)FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - FamilyRenderStart);
+			View.ViewState->PrevFrameViewInfo.bUsesGlobalDistanceField = View.bUsesGlobalDistanceField;
 		}
 	}
+}
+
+static void CleanupViewFamilies_RenderThread(TConstArrayView<FSceneRenderer*> SceneRenderers)
+{
+	LLM_SCOPE(ELLMTag::SceneRender);
+
+	FScene* Scene = SceneRenderers[0]->Scene;
 
 	{
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(PostRenderCleanUp);
 
-		if (IsHairStrandsEnabled(EHairStrandsShaderType::All, Scene->GetShaderPlatform()) && (SceneRenderers[0]->AllFamilyViews.Num() > 0) && !bAnyShowHitProxies)
+		if (IsHairStrandsEnabled(EHairStrandsShaderType::All, Scene->GetShaderPlatform()) && (SceneRenderers[0]->AllFamilyViews.Num() > 0) )
 		{
 			FHairStrandsBookmarkParameters Parameters;
 			CreateHairStrandsBookmarkParameters(Scene, SceneRenderers[0]->Views, SceneRenderers[0]->AllFamilyViews, Parameters, false /*bComputeVisibleInstances*/);
@@ -5580,8 +5524,6 @@ static void RenderViewFamilies_RenderThread(FRHICommandListImmediate& RHICmdList
 		SET_CYCLE_COUNTER(STAT_TotalGPUFrameTime, RHIGetGPUFrameCycles());
 	}
 #endif
-
-	FSceneRenderer::RenderThreadEnd(RHICmdList, SceneRenderers);
 }
 
 void OnChangeCVarRequiringRecreateRenderState(IConsoleVariable* Var)
@@ -5644,6 +5586,14 @@ void FRendererModule::BeginRenderingViewFamilies(FCanvas* Canvas, TConstArrayVie
 			UE::Stats::FThreadIdleStats::EndCriticalPath();
 
 			GetNaniteVisualizationData().Pick(World);
+
+		#if WITH_STATE_STREAM
+			ENQUEUE_RENDER_COMMAND(UpdateStateStream)([StateStreamManager = static_cast<FStateStreamManagerImpl*>(World->GetStateStreamManager()), RealTimeSeconds = World->RealTimeSeconds] (FRHICommandListImmediate&)
+			{
+				StateStreamManager->Render_Update(RealTimeSeconds);
+				StateStreamManager->Render_GarbageCollect(true);
+			});
+		#endif
 		}
 	}
 
@@ -5715,42 +5665,41 @@ void FRendererModule::BeginRenderingViewFamilies(FCanvas* Canvas, TConstArrayVie
 		check(ViewFamily->GetTemporalUpscalerInterface() == nullptr);
 		check(ViewFamily->GetPrimarySpatialUpscalerInterface() == nullptr);
 		check(ViewFamily->GetSecondarySpatialUpscalerInterface() == nullptr);
-
-		for (int ViewExt = 0; ViewExt < ViewFamily->ViewExtensions.Num(); ViewExt++)
-		{
-			ViewFamily->ViewExtensions[ViewExt]->BeginRenderViewFamily(*ViewFamily);
-		}
-
 		checkf(!(ViewFamily->GetTemporalUpscalerInterface() != nullptr && ViewFamily->GetPrimarySpatialUpscalerInterface() != nullptr),
 			TEXT("Conflict setting up a third party primary spatial upscaler or temporal upscaler."));
 	}
 
 	if (Scene)
-	{		
+	{
 		// Set the world's "needs full lighting rebuild" flag if the scene has any uncached static lighting interactions.
-		if(World)
+		if (World)
 		{
 			// Note: reading NumUncachedStaticLightingInteractions on the game thread here which is written to by the rendering thread
 			// This is reliable because the RT uses interlocked mechanisms to update it
 			World->SetMapNeedsLightingFullyRebuilt(Scene->NumUncachedStaticLightingInteractions, Scene->NumUnbuiltReflectionCaptures);
 		}
 
-		// Construct the scene renderers.  This copies the view family attributes into its own structures.
-		TArray<FSceneRenderer*> SceneRenderers;
-
-		TArray<const FSceneViewFamily*> ViewFamiliesConst;
-		for (FSceneViewFamily* ViewFamily : ViewFamilies)
+	#if CSV_PROFILER && !CSV_PROFILER_MINIMAL
+		ENQUEUE_RENDER_COMMAND(SetDrawSceneCommand_StartDelay)([DrawSceneEnqueue = FPlatformTime::Cycles64()] (FRHICommandListImmediate&)
 		{
-			ViewFamiliesConst.Add(ViewFamily);
-		}
+			const uint64 SceneRenderStart = FPlatformTime::Cycles64();
+			const float StartDelayMillisec = FPlatformTime::ToMilliseconds64(SceneRenderStart - DrawSceneEnqueue);
+			CSV_CUSTOM_STAT_GLOBAL(DrawSceneCommand_StartDelay, StartDelayMillisec, ECsvCustomStatOp::Set);
+		});
+	#endif
+
+		// Construct the scene renderers.  This copies the view family attributes into its own structures.
+		const bool bAllowSplitScreenDebug = true;
+		TArray<FSceneRenderer*> SceneRenderers;
+		FSceneRenderer::CreateSceneRenderers(ViewFamilies, Canvas->GetHitProxyConsumer(), bAllowSplitScreenDebug, SceneRenderers);
+
+		FSceneRenderBuilder SceneRenderBuilder(Scene);
 
 		bool bShowHitProxies = (Canvas->GetHitProxyConsumer() != nullptr);
 		if (!bShowHitProxies)
 		{
-			SceneCaptureUpdateDeferredCapturesInternal(Scene, ViewFamiliesConst);
+			SceneCaptureUpdateDeferredCapturesInternal(Scene, ViewFamilies, SceneRenderBuilder);
 		}
-
-		FSceneRenderer::CreateSceneRenderers(ViewFamiliesConst, Canvas->GetHitProxyConsumer(), /*bAllowSplitScreenDebug=*/ true, SceneRenderers);
 
 		if (!bShowHitProxies)
 		{
@@ -5763,28 +5712,31 @@ void FRendererModule::BeginRenderingViewFamilies(FCanvas* Canvas, TConstArrayVie
 					{
 						continue;
 					}
-					Scene->UpdatePlanarReflectionContents(ReflectionComponent, *SceneRenderer);
+					Scene->UpdatePlanarReflectionContents(ReflectionComponent, *SceneRenderer, SceneRenderBuilder);
 				}
 			}
 		}
 
-		for (FSceneRenderer* SceneRenderer : SceneRenderers)
-		{
-			SceneRenderer->ViewFamily.DisplayInternalsData.Setup(World);
-		}
-
 		FSceneRenderer::PreallocateCrossGPUFences(SceneRenderers);
 
-		const uint64 DrawSceneEnqueue = FPlatformTime::Cycles64();
-		ENQUEUE_RENDER_COMMAND(FDrawSceneCommand)(
-			[LocalSceneRenderers = CopyTemp(SceneRenderers), DrawSceneEnqueue](FRHICommandListImmediate& RHICmdList)
+		for (int32 ViewFamilyIndex = 0; ViewFamilyIndex < ViewFamilies.Num(); ++ViewFamilyIndex)
+		{
+			FSceneRenderer* SceneRenderer = SceneRenderers[ViewFamilyIndex];
+			SceneRenderer->ViewFamily.DisplayInternalsData.Setup(World);
+
+			SceneRenderBuilder.AddRenderer(SceneRenderer, bShowHitProxies ? TEXT("HitProxies") : TEXT("ViewFamilies"),
+				[ViewFamilyIndex] (FRDGBuilder& GraphBuilder, const FSceneRenderFunctionInputs& Inputs)
 			{
-				uint64 SceneRenderStart = FPlatformTime::Cycles64();
-				const float StartDelayMillisec = FPlatformTime::ToMilliseconds64(SceneRenderStart - DrawSceneEnqueue);
-				CSV_CUSTOM_STAT_GLOBAL(DrawSceneCommand_StartDelay, StartDelayMillisec, ECsvCustomStatOp::Set);
-				RenderViewFamilies_RenderThread(RHICmdList, LocalSceneRenderers);
-				FlushPendingDeleteRHIResources_RenderThread();
+				RenderViewFamily_RenderThread(GraphBuilder, Inputs.Renderer, ViewFamilyIndex);
 			});
+		}
+
+		SceneRenderBuilder.AddRenderCommand([SceneRenderers = MoveTemp(SceneRenderers)](FRHICommandListImmediate&)
+		{
+			CleanupViewFamilies_RenderThread(SceneRenderers);
+		});
+
+		SceneRenderBuilder.Execute();
 
 		// Force kick the RT if we've got RT polling on.
 		// This saves us having to wait until the polling period before the scene draw starts executing.
