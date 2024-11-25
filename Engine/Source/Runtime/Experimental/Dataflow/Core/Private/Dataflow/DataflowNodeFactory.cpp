@@ -20,6 +20,7 @@ namespace UE::Dataflow
 		RegisterCoreNodes();
 		RegisterDataflowMathNodes();
 		RegisterDataflowVectorNodes();
+		UE::Dataflow::RegisterAnyTypes();
 	}
 
 	TSharedPtr<FDataflowNode> FNodeFactory::NewNodeFromRegisteredType(FGraph& Graph, const FNewNodeParameters& Param)

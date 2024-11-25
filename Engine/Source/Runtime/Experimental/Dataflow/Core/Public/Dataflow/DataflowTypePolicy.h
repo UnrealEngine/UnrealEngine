@@ -86,6 +86,11 @@ struct FDataflowAllTypesPolicy : public IDataflowTypePolicy
 		return true;
 	}
 
+	static bool SupportsTypeStatic(FName InType)
+	{
+		return true;
+	}
+
 	static IDataflowTypePolicy* GetInterface()
 	{
 		static FDataflowAllTypesPolicy Instance;

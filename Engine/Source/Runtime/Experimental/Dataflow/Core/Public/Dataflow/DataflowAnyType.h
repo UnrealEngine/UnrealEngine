@@ -205,3 +205,9 @@ struct FDataflowTransformArrayTypes : public FDataflowAnyType
 	TArray<FTransform> Value;
 };
 
+namespace UE::Dataflow
+{
+	DATAFLOWCORE_API bool AreTypesCompatible(FName TypeA, FName TypeB);
+
+	DATAFLOWCORE_API void RegisterAnyTypes();
+}
