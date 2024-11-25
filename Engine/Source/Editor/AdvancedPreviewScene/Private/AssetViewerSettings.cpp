@@ -7,6 +7,7 @@
 
 FName UDefaultEditorProfiles::DefaultProfileName = FName("Epic Headquarters");
 FName UDefaultEditorProfiles::EditingProfileName = FName("Grey Wireframe");
+FName UDefaultEditorProfiles::GreyAmbientProfileName = FName("Grey Ambient");
 
 const FPreviewSceneProfile* UDefaultEditorProfiles::GetProfile(const FString& ProfileName)
 {
