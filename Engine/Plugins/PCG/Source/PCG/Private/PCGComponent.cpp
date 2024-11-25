@@ -1861,7 +1861,7 @@ void UPCGComponent::SetupCallbacksOnCreation()
 bool UPCGComponent::CanEditChange(const FProperty* InProperty) const
 {
 	// Can't change anything if the component is local
-	return !bIsComponentLocal && Super::CanEditChange(InProperty);
+	return !bIsComponentLocal;
 }
 #endif
 

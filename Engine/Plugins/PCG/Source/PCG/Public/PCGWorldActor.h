@@ -26,9 +26,6 @@ public:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 #if WITH_EDITOR
-	virtual void PostRegisterAllComponents() override;
-	virtual void PostUnregisterAllComponents() override;
-	virtual void Destroyed() override;
 	virtual bool ActorTypeSupportsDataLayer() const override { return false; }
 	virtual bool ActorTypeSupportsExternalDataLayer() const override { return false; }
 	virtual bool CanChangeIsSpatiallyLoadedFlag() const override { return false; }

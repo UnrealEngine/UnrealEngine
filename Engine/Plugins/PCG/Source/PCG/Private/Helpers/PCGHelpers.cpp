@@ -13,7 +13,6 @@
 #include "Components/BillboardComponent.h"
 #include "Landscape.h"
 #include "Algo/AnyOf.h"
-#include "Engine/Level.h"
 #include "UObject/UObjectIterator.h"
 
 #if WITH_EDITOR
@@ -316,12 +315,6 @@ namespace PCGHelpers
 	APCGWorldActor* GetPCGWorldActor(UWorld* InWorld)
 	{
 		return (InWorld && InWorld->GetSubsystem<UPCGSubsystem>()) ? InWorld->GetSubsystem<UPCGSubsystem>()->GetPCGWorldActor() : nullptr;
-	}
-
-	APCGWorldActor* FindPCGWorldActor(ULevel* InLevel)
-	{
-		UWorld* World = InLevel ? InLevel->GetWorld() : nullptr;
-		return (World && World->GetSubsystem<UPCGSubsystem>()) ? World->GetSubsystem<UPCGSubsystem>()->FindPCGWorldActor(InLevel) : nullptr;
 	}
 
 	// TODO: Temporary validation during transition of allowing spaces in tags/attributes. Deprecate in 5.6.

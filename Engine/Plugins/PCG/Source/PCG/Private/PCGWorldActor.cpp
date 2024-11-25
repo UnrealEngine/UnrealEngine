@@ -159,56 +159,6 @@ void APCGWorldActor::MergeFrom(APCGWorldActor* OtherWorldActor)
 }
 
 #if WITH_EDITOR
-void APCGWorldActor::PostRegisterAllComponents()
-{
-	Super::PostRegisterAllComponents();
-
-	UWorld* World = GetWorld();
-	ULevel* Level = GetLevel();
-	// Register sub level PCGWorldActors
-	if (World && Level && !World->IsGameWorld() && !Level->IsPersistentLevel())
-	{
-		RegisterToSubsystem();
-	}
-}
-
-void APCGWorldActor::PostUnregisterAllComponents()
-{
-	Super::PostUnregisterAllComponents();
-		
-	ULevel* Level = GetLevel();
-	if (!Level)
-	{
-		return;
-	}
-
-	// If we are not unloading, do not unregister to prevent temporary unregistering on property changes
-	if (!UE::GetIsEditorLoadingPackage() && !Level->bIsBeingRemoved)
-	{
-		return;
-	}
-
-	UWorld* World = GetWorld();
-	if (World && !World->IsGameWorld() && !Level->IsPersistentLevel())
-	{
-		UnregisterFromSubsystem();
-	}
-}
-
-void APCGWorldActor::Destroyed()
-{
-	Super::Destroyed();
-
-	UWorld* World = GetWorld();
-	ULevel* Level = GetLevel();
-
-	// Handle case where actor is deleted
-	if (World && Level && !World->IsGameWorld() && !Level->IsPersistentLevel())
-	{
-		UnregisterFromSubsystem();
-	}
-}
-
 APCGWorldActor* APCGWorldActor::CreatePCGWorldActor(UWorld* InWorld)
 {
 	APCGWorldActor* PCGActor = nullptr;
@@ -318,7 +268,6 @@ void APCGWorldActor::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 
 void APCGWorldActor::BeginDestroy()
 {
-	// @todo_pcg: revisit because at this point it is possible that we can't properly unregister
 	UnregisterFromSubsystem();
 	Super::BeginDestroy();
 }

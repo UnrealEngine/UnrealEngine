@@ -54,7 +54,6 @@ namespace PCGHelpers
 	PCG_API bool IsRuntimeOrPIE();
 
 	PCG_API APCGWorldActor* GetPCGWorldActor(UWorld* InWorld);
-	PCG_API APCGWorldActor* FindPCGWorldActor(ULevel* InLevel);
 
 	UE_DEPRECATED(5.5, "This function was incorrectly parsing by whitespace. Please use 'GetStringArrayFromCommaSeparatedList' instead.")
 	PCG_API TArray<FString> GetStringArrayFromCommaSeparatedString(const FString& InCommaSeparatedString, const FPCGContext* InOptionalContext = nullptr);

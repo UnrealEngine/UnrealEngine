@@ -61,19 +61,6 @@ void FPCGComponentDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
 		}
 	}
 
-	for (TWeakObjectPtr<UPCGComponent>& ComponentPtr : SelectedComponents)
-	{
-		if (UPCGComponent* Component = ComponentPtr.Get())
-		{
-			AActor* ComponentOwner = Component->GetOwner();
-			if (!ComponentOwner || (ComponentOwner->IsInLevelInstance() && !ComponentOwner->IsInEditLevelInstance()))
-			{
-				// Do not customize for non editing Level Instance
-				return;
-			}
-		}
-	}
-
 	FDetailWidgetRow& NewRow = PCGCategory.AddCustomRow(FText::GetEmpty());
 
 	NewRow.ValueContent()
