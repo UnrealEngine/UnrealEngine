@@ -3,7 +3,6 @@
 #include "DirtyNetObjectTracker.h"
 #include "HAL/PlatformAtomics.h"
 #include "Iris/IrisConstants.h"
-#include "Iris/Core/IrisLog.h"
 #include "Iris/Core/IrisProfiler.h"
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Iris/ReplicationSystem/ReplicationSystemInternal.h"
@@ -13,14 +12,8 @@
 
 #include <atomic>
 
-// Don't compile verbose logs in Shipping builds
-#if (UE_BUILD_SHIPPING)
-#	define UE_NET_DIRTYOBJECTTRACKER_LOG_COMPIL_VERBOSITY Log
-#else
-#	define UE_NET_DIRTYOBJECTTRACKER_LOG_COMPIL_VERBOSITY All
-#endif 
 
-DEFINE_LOG_CATEGORY_STATIC(LogIrisDirtyTracker, Log, UE_NET_DIRTYOBJECTTRACKER_LOG_COMPIL_VERBOSITY)
+DEFINE_LOG_CATEGORY(LogIrisDirtyTracker)
 
 namespace UE::Net::Private
 {

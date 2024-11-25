@@ -54,11 +54,14 @@ namespace UE::Net::Private
 	
 	EActorNetSpawnInfoFlags GetSpawnInfoFlags()
 	{
+		// Disable performance warnings on FindConsoleVariable. We we call it once per NetActorFactory that is created, but in tests this can be thousands of times.
+		constexpr bool bWarnOnFrequentFindCVar = false;
+
 		// Init spawninfo flags from CVARs
 		EActorNetSpawnInfoFlags Flags = EActorNetSpawnInfoFlags::None;
 		{
 			bool bQuantizeActorScaleOnSpawn = false;
-			IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("net.QuantizeActorScaleOnSpawn"));
+			IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("net.QuantizeActorScaleOnSpawn"), bWarnOnFrequentFindCVar);
 			if (ensure(CVar))
 			{
 				bQuantizeActorScaleOnSpawn = CVar->GetBool();
@@ -68,7 +71,7 @@ namespace UE::Net::Private
 
 		{
 			bool bQuantizeActorLocationOnSpawn = true;
-			IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("net.QuantizeActorLocationOnSpawn"));
+			IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("net.QuantizeActorLocationOnSpawn"), bWarnOnFrequentFindCVar);
 			if (ensure(CVar))
 			{
 				bQuantizeActorLocationOnSpawn = CVar->GetBool();
@@ -78,7 +81,7 @@ namespace UE::Net::Private
 
 		{
 			bool bQuantizeActorVelocityOnSpawn = true;
-			IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("net.QuantizeActorVelocityOnSpawn"));
+			IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("net.QuantizeActorVelocityOnSpawn"), bWarnOnFrequentFindCVar);
 			if (ensure(CVar))
 			{
 				bQuantizeActorVelocityOnSpawn = CVar->GetBool();

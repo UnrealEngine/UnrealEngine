@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Logging/LogMacros.h"
+
 #include "Net/Core/NetBitArray.h"
 #include "Net/Core/DirtyNetObjectTracker/GlobalDirtyNetObjectTracker.h"
 
@@ -15,6 +17,17 @@ namespace UE::Net::Private
 	
 	typedef uint32 FInternalNetRefIndex;
 }
+
+#ifndef UE_NET_DIRTYOBJECTTRACKER_LOG_COMPILE_VERBOSITY
+// Don't compile verbose logs in Shipping builds	
+#if UE_BUILD_SHIPPING
+#	define UE_NET_DIRTYOBJECTTRACKER_LOG_COMPILE_VERBOSITY Log
+#else
+#	define UE_NET_DIRTYOBJECTTRACKER_LOG_COMPILE_VERBOSITY All
+#endif
+#endif
+
+IRISCORE_API DECLARE_LOG_CATEGORY_EXTERN(LogIrisDirtyTracker, Log, UE_NET_DIRTYOBJECTTRACKER_LOG_COMPILE_VERBOSITY);
 
 namespace UE::Net::Private
 {
