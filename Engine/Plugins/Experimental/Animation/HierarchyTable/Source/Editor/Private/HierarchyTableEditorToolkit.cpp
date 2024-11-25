@@ -1,35 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HierarchyTableEditorToolkit.h"
-#include "Widgets/Docking/SDockTab.h"
+
+#include "HierarchyTableEditorModule.h"
+#include "HierarchyTableType.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
-#include "TedsOutlinerModule.h"
-#include "Elements/Columns/TypedElementLabelColumns.h"
-#include "Elements/Columns/TypedElementTypeInfoColumns.h"
-#include "Elements/Columns/TypedElementSelectionColumns.h"
-#include "Elements/Columns/TypedElementMiscColumns.h"
-#include "Elements/Common/EditorDataStorageFeatures.h"
-#include "Elements/Framework/TypedElementQueryBuilder.h"
-#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
-#include "SceneOutlinerPublicTypes.h"
-#include "TedsOutlinerMode.h"
-#include "ReferenceSkeleton.h"
-#include "Animation/Skeleton.h"
-#include "HierarchyTable/Columns/OverrideColumn.h"
-#include "HierarchyTableType.h"
+#include "SHierarchyTable.h"
 #include "ToolMenus.h"
-#include "Framework/Application/SlateApplication.h"
-#include "HierarchyTableEditorModule.h"
-#include "Widgets/Input/STextEntryPopup.h"
-#include "PersonaModule.h"
-#include "TedsOutlinerItem.h"
+#include "Widgets/Docking/SDockTab.h"
 
 #define LOCTEXT_NAMESPACE "HierarchyTableEditorToolkit"
 
 void FHierarchyTableEditorToolkit::InitEditor(const TArray<UObject*>& InObjects)
 {
-	HierarchyTable = Cast<UHierarchyTable>(InObjects[0]);
+	HierarchyTable = CastChecked<UHierarchyTable>(InObjects[0]);
 
 	const TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("HierarchyTableEditorLayout")
 		->AddArea
@@ -60,44 +45,36 @@ void FHierarchyTableEditorToolkit::RegisterTabSpawners(const TSharedRef<class FT
 
 	WorkspaceMenuCategory = InTabManager->AddLocalWorkspaceMenuCategory(LOCTEXT("HierarchyTableEditor", "Hierarchy Table Editor"));
 
-	InTabManager->RegisterTabSpawner("HierarchyTableEditorTableTab", FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs&)
-		{
-			return SNew(SDockTab)
-				[
-					CreateTedsOutliner()
-				];
-		}))
-		.SetDisplayName(LOCTEXT("HierarchyTable", "Hierarchy Table"))
-		.SetGroup(WorkspaceMenuCategory.ToSharedRef());
-
-
-	FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
-	FDetailsViewArgs DetailsViewArgs;
-	DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
-	TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
-	DetailsView->SetObjects(TArray<UObject*>{ HierarchyTable });
-	InTabManager->RegisterTabSpawner("HierarchyTableEditorDetailsTab", FOnSpawnTab::CreateLambda([=](const FSpawnTabArgs&)
-		{
-			return SNew(SDockTab)
-				[
-					DetailsView
-				];
-		}))
-		.SetDisplayName(INVTEXT("Details"))
-		.SetGroup(WorkspaceMenuCategory.ToSharedRef());
-}
-
-void FHierarchyTableEditorToolkit::OnClose()
-{
-	using namespace UE::Editor::DataStorage;
-	IEditorDataStorageProvider* DSI = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-
-	for (const TTuple<int32, RowHandle>& Row : EntryIndexToHandleMap)
+	// Table view
 	{
-		DSI->RemoveRow(Row.Value);
+		InTabManager->RegisterTabSpawner("HierarchyTableEditorTableTab", FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs&)
+			{
+				return SNew(SDockTab)
+					[
+						SAssignNew(HierarchyTableWidget, SHierarchyTable, HierarchyTable)
+					];
+			}))
+			.SetDisplayName(LOCTEXT("HierarchyTable", "Hierarchy Table"))
+			.SetGroup(WorkspaceMenuCategory.ToSharedRef());
 	}
-	
-	HierarchyTable->UnregisterOnEntryAdded(OnEntryAddedHandle);
+
+	// Details panel
+	{
+		FPropertyEditorModule& PropertyEditorModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
+		FDetailsViewArgs DetailsViewArgs;
+		DetailsViewArgs.NameAreaSettings = FDetailsViewArgs::HideNameArea;
+		TSharedRef<IDetailsView> DetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
+		DetailsView->SetObjects(TArray<UObject*>{ HierarchyTable });
+		InTabManager->RegisterTabSpawner("HierarchyTableEditorDetailsTab", FOnSpawnTab::CreateLambda([=](const FSpawnTabArgs&)
+			{
+				return SNew(SDockTab)
+					[
+						DetailsView
+					];
+			}))
+			.SetDisplayName(INVTEXT("Details"))
+			.SetGroup(WorkspaceMenuCategory.ToSharedRef());
+	}
 }
 
 void FHierarchyTableEditorToolkit::UnregisterTabSpawners(const TSharedRef<class FTabManager>& InTabManager)
@@ -105,95 +82,6 @@ void FHierarchyTableEditorToolkit::UnregisterTabSpawners(const TSharedRef<class 
 	FAssetEditorToolkit::UnregisterTabSpawners(InTabManager);
 	InTabManager->UnregisterTabSpawner("HierarchyTableEditorTableTab");
 	InTabManager->UnregisterTabSpawner("HierarchyTableEditorDetailsTab");
-}
-
-TSharedRef<SWidget> FHierarchyTableEditorToolkit::CreateTedsOutliner()
-{
-	using namespace UE::Editor::DataStorage::Queries;
-	using namespace UE::Editor::Outliner;
-
-	if (!AreEditorDataStorageFeaturesEnabled())
-	{
-		return SNew(STextBlock)
-			.Text(INVTEXT("You need to enable the Typed Element Data Storage plugin to see the table viewer!"));
-	}
-
-	if (!ensure(HierarchyTable->GetElementType()))
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
-
-	TArray<UScriptStruct*> HierarchyTableTypeColumns = HierarchyTableModule.GetElementTypeEditorColumns(HierarchyTable);
-	HierarchyTableTypeColumns.Add(FTypedElementOverrideColumn::StaticStruct());
-
-	FQueryDescription ColumnQueryDescription =
-		Select()
-			.ReadOnly(HierarchyTableTypeColumns)
-		.Compile();
-
-	InitialColumnQuery = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName)->RegisterQuery(MoveTemp(ColumnQueryDescription));
-
-	FSceneOutlinerInitializationOptions InitOptions;
-	InitOptions.bShowHeaderRow = true;
-	InitOptions.FilterBarOptions.bHasFilterBar = true;
-	InitOptions.OutlinerIdentifier = "HierarchyTableTedsOutliner";
-
-	FTedsOutlinerParams Params(nullptr);
-	{
-		FQueryDescription RowQueryDescription =
-			Select()
-			.Where()
-			.All<FTypedElementOverrideColumn>()
-			.Compile();
-
-		Params.QueryDescription = RowQueryDescription;
-		Params.CellWidgetPurposes = TArray<FName>{ TEXT("General.Cell") };
-		Params.HierarchyData = FTedsOutlinerHierarchyData::GetDefaultHierarchyData();
-		Params.bShowRowHandleColumn = false;
-	}
-
-	FTedsOutlinerModule& TedsOutlinerModule = FModuleManager::GetModuleChecked<FTedsOutlinerModule>("TedsOutliner");
-
-	IEditorDataStorageProvider* DSI = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-	static TableHandle Table = DSI->FindTable(FName("Editor_HierarchyTableTable"));
-	
-	TArray<UScriptStruct*> BaseHierarchyTableTypeColumns = HierarchyTableModule.GetElementTypeEditorColumns(HierarchyTable);
-
-	for (int32 EntryIndex = 0; EntryIndex < HierarchyTable->GetTableData().Num(); ++EntryIndex)
-	{
-		const FHierarchyTableEntryData* const Entry = HierarchyTable->GetTableEntry(EntryIndex);
-
-		RowHandle Row = DSI->AddRow(Table);
-
-		FTypedElementOverrideColumn OverrideEntry;
-		OverrideEntry.OwnerEntryIndex = EntryIndex;
-		OverrideEntry.OwnerTable = HierarchyTable;
-		DSI->AddColumn(Row, MoveTemp(OverrideEntry));
-
-		DSI->AddColumn<FTypedElementLabelColumn>(Row, { .Label = Entry->Identifier.ToString() });
-
-		RowHandle* ParentRow = EntryIndexToHandleMap.Find(Entry->Parent);
-		if (ParentRow)
-		{
-			DSI->AddColumn<FTableRowParentColumn>(Row, { .Parent = *ParentRow });
-		}
-
-		for (const UScriptStruct* Column : BaseHierarchyTableTypeColumns)
-		{
-			DSI->AddColumn(Row, Column);
-		}
-
-		EntryIndexToHandleMap.Add(EntryIndex, Row);
-	}
-
-	TSharedRef<ISceneOutliner> TedsOutliner = TedsOutlinerModule.CreateTedsOutliner(InitOptions, Params, InitialColumnQuery);
-	TedsOutlinerPtr = TedsOutliner;
-
-	OnEntryAddedHandle = HierarchyTable->RegisterOnEntryAdded(UHierarchyTable::FOnEntryAdded::FDelegate::CreateRaw(this, &FHierarchyTableEditorToolkit::HandleOnEntryAdded));
-
-	return TedsOutliner;
 }
 
 void FHierarchyTableEditorToolkit::ExtendToolbar()
@@ -211,60 +99,11 @@ void FHierarchyTableEditorToolkit::ExtendToolbar()
 	static const FName MenuName = GetToolMenuToolbarName(ParentName);
 
 	UToolMenu* ToolMenu = UToolMenus::Get()->ExtendMenu(MenuName);
-	Handler->ExtendToolbar(ToolMenu, this);
-}
-
-int32 FHierarchyTableEditorToolkit::GetSelectedEntryIndex() const
-{
-	using namespace UE::Editor::DataStorage;
-	IEditorDataStorageProvider* DSI = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-	
-	TArray<FSceneOutlinerTreeItemPtr> Selection = TedsOutlinerPtr->GetTree().GetSelectedItems();
-	if (Selection.Num() > 0)
-	{
-		const UE::Editor::Outliner::FTedsOutlinerTreeItem* TedsItem = Selection[0]->CastTo<UE::Editor::Outliner::FTedsOutlinerTreeItem>();
-		const UE::Editor::DataStorage::RowHandle ParentRowHandle = TedsItem->GetRowHandle();
-
-		const FTypedElementOverrideColumn* OverrideColumn = DSI->GetColumn<FTypedElementOverrideColumn>(ParentRowHandle);
-		return OverrideColumn->OwnerEntryIndex;
-	}
-
-	return INDEX_NONE;
+	Handler->ExtendToolbar(ToolMenu, *HierarchyTableWidget);
 }
 
 void FHierarchyTableEditorToolkit::HandleOnEntryAdded(const int32 EntryIndex)
 {
-	const FHierarchyTableEntryData* const EntryData = HierarchyTable->GetTableEntry(EntryIndex);
-
-	using namespace UE::Editor::DataStorage;
-	IEditorDataStorageProvider* DSI = GetMutableDataStorageFeature<IEditorDataStorageProvider>(StorageFeatureName);
-	static TableHandle Table = DSI->FindTable(FName("Editor_HierarchyTableTable"));
-
-	const RowHandle Row = DSI->AddRow(Table);
-	{
-		FTypedElementOverrideColumn OverrideEntry;
-		OverrideEntry.OwnerEntryIndex = EntryIndex;
-		OverrideEntry.OwnerTable = HierarchyTable;
-		DSI->AddColumn(Row, MoveTemp(OverrideEntry));
-	}
-
-	// Ideally would read the label directly from the HT entry struct instead of storing it itself
-	// but this is a built-in TEDS column type that is used the the tabel viewer widget.
-	DSI->AddColumn<FTypedElementLabelColumn>(Row, { .Label = EntryData->Identifier.ToString() });
-
-	const RowHandle* ParentRow = EntryIndexToHandleMap.Find(EntryData->Parent);
-	if (ParentRow)
-	{
-		DSI->AddColumn<FTableRowParentColumn>(Row, { .Parent = *ParentRow });
-	}
-
-	FHierarchyTableEditorModule& HierarchyTableModule = FModuleManager::GetModuleChecked<FHierarchyTableEditorModule>("HierarchyTableEditor");
-	for (const UScriptStruct* Column : HierarchyTableModule.GetElementTypeEditorColumns(HierarchyTable))
-	{
-		DSI->AddColumn(Row, Column);
-	}
-
-	EntryIndexToHandleMap.Add(EntryIndex, Row);
 }
 
 #undef LOCTEXT_NAMESPACE

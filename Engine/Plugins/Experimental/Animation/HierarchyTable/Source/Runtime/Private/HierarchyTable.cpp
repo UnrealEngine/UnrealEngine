@@ -97,11 +97,42 @@ bool UHierarchyTable::HasIdentifier(const FName Identifier) const
 
 int32 UHierarchyTable::AddEntry(const FHierarchyTableEntryData& Entry)
 {
+	// Do not allow entries with duplicate identifiers
+	if (HasIdentifier(Entry.Identifier))
+	{
+		return INDEX_NONE;
+	}
+
 	const int32 EntryIndex = TableData.Add(Entry);
 #if WITH_EDITOR
 	OnEntryAdded.Broadcast(EntryIndex);
 #endif //WITH_EDITOR
 	return EntryIndex;
+}
+
+void UHierarchyTable::RemoveEntry(const int32 IndexToRemove)
+{
+	if (!TableData.IsValidIndex(IndexToRemove))
+	{
+		return;
+	}
+	FHierarchyTableEntryData& EntryToRemove = TableData[IndexToRemove];
+
+	for (int32 EntryIndex = 0; EntryIndex < TableData.Num(); ++EntryIndex)
+	{
+		FHierarchyTableEntryData& Entry = TableData[EntryIndex];
+
+		if (Entry.Parent == IndexToRemove)
+		{
+			Entry.Parent = EntryToRemove.Parent;
+		}
+		else if (Entry.Parent > IndexToRemove)
+		{
+			--Entry.Parent;
+		}
+	}
+
+	TableData.RemoveAt(IndexToRemove);
 }
 
 #if WITH_EDITOR

@@ -4,8 +4,10 @@
 
 #include "CoreMinimal.h"
 
-class IHierarchyTableEditor
+class IHierarchyTable
 {
 public:
 	virtual int32 GetSelectedEntryIndex() const = 0;
+
+	virtual void RegenerateHierarchy() = 0;
 };

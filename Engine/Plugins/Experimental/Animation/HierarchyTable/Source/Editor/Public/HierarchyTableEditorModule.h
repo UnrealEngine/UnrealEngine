@@ -7,6 +7,8 @@
 #include "Modules/ModuleInterface.h"
 #include "HierarchyTable.h"
 
+struct IHierarchyTableColumn;
+
 class FHierarchyTableEditorModule : public IModuleInterface
 {
 public:
@@ -22,14 +24,14 @@ public:
 
 	HIERARCHYTABLEEDITOR_API const TObjectPtr<UHierarchyTable_TableTypeHandler> CreateTableHandler(const TObjectPtr<const UScriptStruct> TableType);
 
-	HIERARCHYTABLEEDITOR_API void RegisterElementTypeEditorColumns(const UScriptStruct* ElementType, const TArray<TObjectPtr<UScriptStruct>> Columns);
+	HIERARCHYTABLEEDITOR_API void RegisterElementTypeEditorColumns(const UScriptStruct* ElementType, const TArray<TSharedPtr<IHierarchyTableColumn>> Columns);
 
 	HIERARCHYTABLEEDITOR_API void UnregisterElementTypeEditorColumns(const UScriptStruct* ElementType);
 
-	TArray<UScriptStruct*> GetElementTypeEditorColumns(const TObjectPtr<const UHierarchyTable> HierarchyTable);
+	TArray<TSharedPtr<IHierarchyTableColumn>> GetElementTypeEditorColumns(const TObjectPtr<const UHierarchyTable> HierarchyTable);
 
 private:
 	TMap<const UScriptStruct*, const UClass*> TableHandlers;
 
-	TMap<const UScriptStruct*, TArray<UScriptStruct*>> EditorColumns;
+	TMap<TObjectPtr<const UScriptStruct>, TArray<TSharedPtr<IHierarchyTableColumn>>> EditorColumns;
 };

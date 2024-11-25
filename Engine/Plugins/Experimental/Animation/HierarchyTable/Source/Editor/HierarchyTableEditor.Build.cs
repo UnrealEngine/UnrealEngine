@@ -17,12 +17,8 @@ public class HierarchyTableEditor : ModuleRules
 			"SlateCore",
 			"UnrealEd",
 			"HierarchyTableRuntime",
-			"TedsOutliner",
-			"TypedElementFramework",
-			"SceneOutliner",
 			"ToolMenus",
-			"ToolWidgets",
-			"TedsTableViewer"
+			"ToolWidgets"
 		);
 	}
 }

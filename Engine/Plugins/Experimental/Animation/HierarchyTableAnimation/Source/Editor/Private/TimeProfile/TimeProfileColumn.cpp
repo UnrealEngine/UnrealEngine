@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "TimeProfileWidgetConstructor.h"
+#include "TimeProfileColumn.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "TimeProfile/HierarchyTableTypeTime.h"
 #include "HierarchyTable.h"
 
-TSharedRef<SWidget> FHierarchyTableTimeWidgetConstructor_StartTime::CreateInternalWidget(UHierarchyTable* HierarchyTable, int32 EntryIndex)
+TSharedRef<SWidget> FHierarchyTableColumn_TimeProfile_StartTime::CreateEntryWidget(TObjectPtr<UHierarchyTable> HierarchyTable, int32 EntryIndex)
 {
 	return SNew(SSpinBox<float>)
 		.IsEnabled_Lambda([HierarchyTable, EntryIndex]() { return HierarchyTable->GetTableEntry(EntryIndex)->IsOverridden(); })
@@ -22,7 +22,12 @@ TSharedRef<SWidget> FHierarchyTableTimeWidgetConstructor_StartTime::CreateIntern
 			});
 }
 
-TSharedRef<SWidget> FHierarchyTableTimeWidgetConstructor_EndTime::CreateInternalWidget(UHierarchyTable* HierarchyTable, int32 EntryIndex)
+TSharedRef<SWidget> FHierarchyTableColumn_TimeProfile_StartTime::CreateHeaderWidget()
+{
+	return SNullWidget::NullWidget;
+}
+
+TSharedRef<SWidget> FHierarchyTableColumn_TimeProfile_EndTime::CreateEntryWidget(TObjectPtr<UHierarchyTable> HierarchyTable, int32 EntryIndex)
 {
 	return SNew(SSpinBox<float>)
 		.IsEnabled_Lambda([HierarchyTable, EntryIndex]() { return HierarchyTable->GetTableEntry(EntryIndex)->IsOverridden(); })
@@ -39,7 +44,12 @@ TSharedRef<SWidget> FHierarchyTableTimeWidgetConstructor_EndTime::CreateInternal
 			});
 }
 
-TSharedRef<SWidget> FHierarchyTableTimeWidgetConstructor_TimeFactor::CreateInternalWidget(UHierarchyTable* HierarchyTable, int32 EntryIndex)
+TSharedRef<SWidget> FHierarchyTableColumn_TimeProfile_EndTime::CreateHeaderWidget()
+{
+	return SNullWidget::NullWidget;
+}
+
+TSharedRef<SWidget> FHierarchyTableColumn_TimeProfile_TimeFactor::CreateEntryWidget(TObjectPtr<UHierarchyTable> HierarchyTable, int32 EntryIndex)
 {
 	return SNew(SSpinBox<float>)
 		.IsEnabled_Lambda([HierarchyTable, EntryIndex]() { return HierarchyTable->GetTableEntry(EntryIndex)->IsOverridden(); })
@@ -56,8 +66,18 @@ TSharedRef<SWidget> FHierarchyTableTimeWidgetConstructor_TimeFactor::CreateInter
 			});
 }
 
-TSharedRef<SWidget> FHierarchyTableTimeWidgetConstructor_Preview::CreateInternalWidget(UHierarchyTable* HierarchyTable, int32 EntryIndex)
+TSharedRef<SWidget> FHierarchyTableColumn_TimeProfile_TimeFactor::CreateHeaderWidget()
+{
+	return SNullWidget::NullWidget;
+}
+
+TSharedRef<SWidget> FHierarchyTableColumn_TimeProfile_Preview::CreateEntryWidget(TObjectPtr<UHierarchyTable> HierarchyTable, int32 EntryIndex)
 {
 	return SNew(STextBlock)
 		.Text(INVTEXT("PREVIEW"));
+}
+
+TSharedRef<SWidget> FHierarchyTableColumn_TimeProfile_Preview::CreateHeaderWidget()
+{
+	return SNullWidget::NullWidget;
 }

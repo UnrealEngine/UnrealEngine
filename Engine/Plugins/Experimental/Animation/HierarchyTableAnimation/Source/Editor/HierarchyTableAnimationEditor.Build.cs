@@ -18,7 +18,6 @@ public class HierarchyTableAnimationEditor : ModuleRules
 			"HierarchyTableRuntime",
 			"HierarchyTableEditor",
 			"HierarchyTableAnimationRuntime",
-			"TypedElementFramework", // TODO: Remove
 			"ToolMenus"
 		);
 	}

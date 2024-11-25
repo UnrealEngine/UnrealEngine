@@ -5,13 +5,16 @@
 #include "UObject/Object.h"
 #include "StructUtils/InstancedStruct.h"
 #include "HierarchyTableType.h"
+#include "IHierarchyTable.h"
 #include "HierarchyTableTypeHandler.generated.h"
 
 class UHierarchyTable;
 class UScriptStruct;
 class UToolMenu;
 class SWidget;
-class IHierarchyTableEditor;
+class FMenuBuilder;
+struct FSlateIcon;
+struct FSlateColor;
 
 UCLASS(Abstract)
 class HIERARCHYTABLEEDITOR_API UHierarchyTable_TableTypeHandler : public UObject
@@ -25,9 +28,13 @@ public:
 
 	virtual bool FactoryConfigureProperties(FInstancedStruct& TableType) const { return false; }
 
-	virtual void ExtendToolbar(UToolMenu* ToolMenu, const IHierarchyTableEditor* Editor) const {}
+	virtual void ExtendToolbar(UToolMenu* ToolMenu, IHierarchyTable& HierarchyTableView) const {}
 
-	virtual TSharedRef<SWidget> CreateLabelWidget(const int32 EntryIndex) const;
+	virtual void ExtendContextMenu(FMenuBuilder& MenuBuilder, IHierarchyTable& HierarchyTableView) const {}
+
+	virtual FSlateIcon GetEntryIcon(const int32 EntryIndex) const;
+
+	virtual FSlateColor GetEntryIconColor(const int32 EntryIndex) const;
 
 	virtual void ConstructHierarchy() {};
 

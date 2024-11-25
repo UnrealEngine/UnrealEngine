@@ -16,12 +16,17 @@ public:
 
 	virtual bool FactoryConfigureProperties(FInstancedStruct& TableType) const override;
 
-	virtual void ExtendToolbar(UToolMenu* ToolMenu, const IHierarchyTableEditor* Editor) const override;
+	virtual void ExtendToolbar(UToolMenu* ToolMenu, IHierarchyTable& HierarchyTableView) const override;
 
-	virtual TSharedRef<SWidget> CreateLabelWidget(const int32 EntryIndex) const;
+	virtual void ExtendContextMenu(FMenuBuilder& MenuBuilder, IHierarchyTable& HierarchyTableView) const override;
+
+	virtual FSlateIcon GetEntryIcon(const int32 EntryIndex) const override;
+
+	virtual FSlateColor GetEntryIconColor(const int32 EntryIndex) const override;
 
 private:
 	void AddCurve(const int32 ParentIndex, const FName Identifier) const;
+	void RemoveCurve(const int32 Index) const;
 	
 	void AddAttribute(const int32 ParentIndex, const FName Identifier) const;
 };

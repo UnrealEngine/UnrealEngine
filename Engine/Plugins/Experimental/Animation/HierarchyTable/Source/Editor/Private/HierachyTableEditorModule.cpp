@@ -48,7 +48,7 @@ const TObjectPtr<UHierarchyTable_TableTypeHandler> FHierarchyTableEditorModule::
 	return nullptr;
 }
 
-void FHierarchyTableEditorModule::RegisterElementTypeEditorColumns(const UScriptStruct* ElementType, const TArray<TObjectPtr<UScriptStruct>> Columns)
+void FHierarchyTableEditorModule::RegisterElementTypeEditorColumns(const UScriptStruct* ElementType, const TArray<TSharedPtr<IHierarchyTableColumn>> Columns)
 {
 	EditorColumns.Add(ElementType, Columns);
 }
@@ -58,15 +58,16 @@ void FHierarchyTableEditorModule::UnregisterElementTypeEditorColumns(const UScri
 	EditorColumns.Remove(ElementType);
 }
 
-TArray<UScriptStruct*> FHierarchyTableEditorModule::GetElementTypeEditorColumns(const TObjectPtr<const UHierarchyTable> HierarchyTable)
+TArray<TSharedPtr<IHierarchyTableColumn>> FHierarchyTableEditorModule::GetElementTypeEditorColumns(const TObjectPtr<const UHierarchyTable> HierarchyTable)
 {
-	const TArray<UScriptStruct*>* Result = EditorColumns.Find(HierarchyTable->GetElementType());
+	const TArray<TSharedPtr<IHierarchyTableColumn>>* Result = EditorColumns.Find(HierarchyTable->GetElementType());
 
 	if (Result)
 	{
 		return *Result;
 	}
-	return TArray<UScriptStruct*>();
+
+	return TArray<TSharedPtr<IHierarchyTableColumn>>();
 }
 
 IMPLEMENT_MODULE(FHierarchyTableEditorModule, HierarchyTableEditor)

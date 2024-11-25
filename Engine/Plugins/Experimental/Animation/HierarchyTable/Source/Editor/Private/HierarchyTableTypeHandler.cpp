@@ -2,18 +2,19 @@
 
 #include "HierarchyTableTypeHandler.h"
 #include "HierarchyTable.h"
+#include "Styling/SlateColor.h"
+#include "Textures/SlateIcon.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
 
-TSharedRef<SWidget> UHierarchyTable_TableTypeHandler::CreateLabelWidget(const int32 EntryIndex) const
+FSlateIcon UHierarchyTable_TableTypeHandler::GetEntryIcon(const int32 EntryIndex) const
 {
-	return SNew(SHorizontalBox)
-		+SHorizontalBox::Slot()
-		.FillWidth(1.0f)
-		[
-			SNew(STextBlock)
-			.Text(FText::FromName(HierarchyTable->GetTableEntry(EntryIndex)->Identifier))
-		];
+	return FSlateIcon();
+}
+
+FSlateColor UHierarchyTable_TableTypeHandler::GetEntryIconColor(const int32 EntryIndex) const
+{
+	return FSlateColor::UseForeground();
 }

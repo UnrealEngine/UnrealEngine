@@ -1,14 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "MaskProfile/MaskProfileWidgetConstructor.h"
+#include "MaskProfile/MaskProfileColumn.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "MaskProfile/HierarchyTableTypeMask.h"
 #include "HierarchyTable.h"
 #include "Editor.h"
 
-#define LOCTEXT_NAMESPACE "FHierarchyTableMaskWidgetConstructor_Value"
+#define LOCTEXT_NAMESPACE "FHierarchyTableColumn_Mask"
 
-TSharedRef<SWidget> FHierarchyTableMaskWidgetConstructor_Value::CreateInternalWidget(UHierarchyTable* HierarchyTable, int32 EntryIndex)
+TSharedRef<SWidget> FHierarchyTableColumn_Mask::CreateEntryWidget(TObjectPtr<UHierarchyTable> HierarchyTable, int32 EntryIndex)
 {
 	return SNew(SSpinBox<float>)
 		.IsEnabled_Lambda([HierarchyTable, EntryIndex]() { return HierarchyTable->GetTableEntry(EntryIndex)->IsOverridden(); })
@@ -32,6 +32,11 @@ TSharedRef<SWidget> FHierarchyTableMaskWidgetConstructor_Value::CreateInternalWi
 			{
 				GEditor->EndTransaction();
 			});
+}
+
+TSharedRef<SWidget> FHierarchyTableColumn_Mask::CreateHeaderWidget()
+{
+	return SNullWidget::NullWidget;
 }
 
 #undef LOCTEXT_NAMESPACE

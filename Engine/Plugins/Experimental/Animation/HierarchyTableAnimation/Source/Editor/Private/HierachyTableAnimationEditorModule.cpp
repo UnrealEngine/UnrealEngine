@@ -7,8 +7,8 @@
 #include "HierarchyTableEditorModule.h"
 #include "SkeletonHierarchyTableType.h"
 #include "SkeletonHierarchyTableTypeHandler.h"
-#include "MaskProfile/MaskProfileProxyColumn.h"
-#include "TimeProfile/TimeProfileProxyColumn.h"
+#include "MaskProfile/MaskProfileColumn.h"
+#include "TimeProfile/TimeProfileColumn.h"
 
 void FHierarchyTableAnimationEditorModule::StartupModule()
 {
@@ -17,10 +17,17 @@ void FHierarchyTableAnimationEditorModule::StartupModule()
 	HierarchyTableModule.RegisterTableType(FHierarchyTable_TableType_Skeleton::StaticStruct(), UHierarchyTable_TableTypeHandler_Skeleton::StaticClass());
 
 	HierarchyTableModule.RegisterElementTypeEditorColumns(FHierarchyTable_ElementType_Mask::StaticStruct(),
-		{ FHierarchyTableMaskColumn_Value::StaticStruct() });
+		{
+			MakeShared<FHierarchyTableColumn_Mask>(),
+		});
 
 	HierarchyTableModule.RegisterElementTypeEditorColumns(FHierarchyTable_ElementType_Time::StaticStruct(),
-		{ FHierarchyTableTimeColumn_StartTime::StaticStruct(), FHierarchyTableTimeColumn_EndTime::StaticStruct(), FHierarchyTableTimeColumn_TimeFactor::StaticStruct() });
+		{
+			MakeShared<FHierarchyTableColumn_TimeProfile_StartTime>(),
+			MakeShared<FHierarchyTableColumn_TimeProfile_EndTime>(),
+			MakeShared<FHierarchyTableColumn_TimeProfile_TimeFactor>(),
+			MakeShared<FHierarchyTableColumn_TimeProfile_Preview>(),
+		});
 }
 
 void FHierarchyTableAnimationEditorModule::ShutdownModule()

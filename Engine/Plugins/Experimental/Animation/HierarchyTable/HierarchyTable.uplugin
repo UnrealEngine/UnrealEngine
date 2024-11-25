@@ -28,9 +28,5 @@
 		}
 	],
 	"Plugins": [
-		{
-			"Name": "EditorDataStorageFeatures",
-			"Enabled": true
-		}
 	]
 }

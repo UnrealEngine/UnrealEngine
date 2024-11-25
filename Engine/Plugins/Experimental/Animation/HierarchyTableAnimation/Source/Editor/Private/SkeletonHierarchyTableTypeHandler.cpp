@@ -20,9 +20,153 @@
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/SBoxPanel.h"
-#include "IHierarchyTableEditor.h"
+#include "Widgets/Input/SEditableTextBox.h"
 
 #define LOCTEXT_NAMESPACE "UHierarchyTable_TableTypeHandler_Skeleton"
+
+FSlateIcon UHierarchyTable_TableTypeHandler_Skeleton::GetEntryIcon(const int32 EntryIndex) const
+{
+	const FHierarchyTableEntryData* const Entry = HierarchyTable->GetTableEntry(EntryIndex);
+	const FHierarchyTable_TablePayloadType_Skeleton& EntryTablePayload = Entry->TablePayload.Get<FHierarchyTable_TablePayloadType_Skeleton>();
+
+	switch (EntryTablePayload.EntryType)
+	{
+	case ESkeletonHierarchyTable_TablePayloadEntryType::Bone:
+		return FSlateIcon(FAppStyle::GetAppStyleSetName(), "SkeletonTree.Bone");
+	case ESkeletonHierarchyTable_TablePayloadEntryType::Curve:
+		return FSlateIcon(FAppStyle::GetAppStyleSetName(), "AnimGraph.Attribute.Curves.Icon");
+	case ESkeletonHierarchyTable_TablePayloadEntryType::Attribute:
+		return FSlateIcon(FAppStyle::GetAppStyleSetName(), "AnimGraph.Attribute.Attributes.Icon");
+	}
+
+	return FSlateIcon();
+}
+
+FSlateColor UHierarchyTable_TableTypeHandler_Skeleton::GetEntryIconColor(const int32 EntryIndex) const
+{
+	const FHierarchyTableEntryData* const Entry = HierarchyTable->GetTableEntry(EntryIndex);
+	const FHierarchyTable_TablePayloadType_Skeleton& EntryTablePayload = Entry->TablePayload.Get<FHierarchyTable_TablePayloadType_Skeleton>();
+
+	switch (EntryTablePayload.EntryType)
+	{
+	case ESkeletonHierarchyTable_TablePayloadEntryType::Bone:
+		return FSlateColor::UseForeground();
+	case ESkeletonHierarchyTable_TablePayloadEntryType::Curve:
+		return FAppStyle::GetSlateColor("AnimGraph.Attribute.Curves.Color");
+	case ESkeletonHierarchyTable_TablePayloadEntryType::Attribute:
+		return  FAppStyle::GetSlateColor("AnimGraph.Attribute.Attributes.Color");
+	}
+
+	return FSlateColor::UseForeground();
+}
+
+void UHierarchyTable_TableTypeHandler_Skeleton::ExtendContextMenu(FMenuBuilder& MenuBuilder, IHierarchyTable& HierarchyTableView) const
+{
+	const int32 SelectedIndex = HierarchyTableView.GetSelectedEntryIndex();
+
+	const FHierarchyTableEntryData* EntryData = HierarchyTable->GetTableEntry(SelectedIndex);
+	check(EntryData);
+
+	const FHierarchyTable_TablePayloadType_Skeleton& EntryMetadata = EntryData->GetMetadata<FHierarchyTable_TablePayloadType_Skeleton>();
+
+	FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
+
+	const FHierarchyTable_TableType_Skeleton TableMetadata = HierarchyTable->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
+
+	MenuBuilder.AddSubMenu(
+		LOCTEXT("AddCurve_Label", "Add Curve"),
+		LOCTEXT("AddCurve_Tooltip", "Add a new curve entry parented to this entry"),
+		FNewMenuDelegate::CreateLambda([this, SelectedIndex, &HierarchyTableView, &PersonaModule, TableMetadata](FMenuBuilder& InSubMenuBuilder)
+			{
+				InSubMenuBuilder.BeginSection(NAME_None, LOCTEXT("NewCurveSection", "New Curve"));
+				{
+					InSubMenuBuilder.AddWidget(
+						SNew(SBox)
+						.Padding(FMargin(8.0f, 0.0f))
+						[
+							SNew(SEditableTextBox)
+								.Text(LOCTEXT("NewCurveDefault", "NewCurve"))
+								.OnTextCommitted_Lambda([this, SelectedIndex, &HierarchyTableView](const FText& InText, ETextCommit::Type InTextCommit)
+									{
+										if (InTextCommit == ETextCommit::OnEnter)
+										{
+											const int32 ParentIndex = SelectedIndex == INDEX_NONE ? 0 : SelectedIndex;
+											AddCurve(ParentIndex, FName(InText.ToString()));
+											HierarchyTableView.RegenerateHierarchy();
+										}
+									})
+								.OnVerifyTextChanged_Lambda([this](const FText& InNewText, FText& OutErrorMessage) -> bool
+									{
+										if (InNewText.IsEmpty())
+										{
+											OutErrorMessage = LOCTEXT("CurveNameEmpty", "Name can't be empty.");
+											return false;
+										}
+
+										if (HierarchyTable->HasIdentifier(FName(InNewText.ToString())))
+										{
+											OutErrorMessage = LOCTEXT("CurveNameExists", "Name already exists in the hierarchy.");
+											return false;
+										}
+
+										return true;
+									})
+						],
+						FText::GetEmpty(), true);
+				}
+				InSubMenuBuilder.EndSection();
+
+				InSubMenuBuilder.BeginSection(NAME_None, LOCTEXT("ExistingCurveSection", "Existing Curve"));
+				{
+					InSubMenuBuilder.AddWidget(
+						PersonaModule.CreateCurvePicker(TableMetadata.Skeleton,
+							FOnCurvePicked::CreateLambda([this, SelectedIndex, &HierarchyTableView](const FName& InName)
+								{
+									FSlateApplication::Get().DismissAllMenus();
+
+									const int32 ParentIndex = SelectedIndex == INDEX_NONE ? 0 : SelectedIndex;
+									AddCurve(ParentIndex, InName);
+									HierarchyTableView.RegenerateHierarchy();
+								}),
+							FIsCurveNameMarkedForExclusion::CreateLambda([this](const FName& InName)
+								{
+									return HierarchyTable->HasIdentifier(InName);
+								})),
+						FText::GetEmpty(), true);
+				}
+				InSubMenuBuilder.EndSection();
+			})
+	);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("AddAttribute_Label", "Add Attribute"),
+		LOCTEXT("AddAttribute_Tooltip", "Add a new attribute entry parented to this entry"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([this, SelectedIndex, &HierarchyTableView]()
+				{
+					AddAttribute(SelectedIndex, "Test");
+					HierarchyTableView.RegenerateHierarchy();
+				}
+			)
+		));
+
+	if (EntryMetadata.EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Curve || EntryMetadata.EntryType == ESkeletonHierarchyTable_TablePayloadEntryType::Attribute)
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("RemoveEntry_Label", "Remove Entry"),
+			LOCTEXT("RemoveEntry_Tooltip", "Remove the selected entry"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([this, SelectedIndex, &HierarchyTableView]()
+					{
+						RemoveCurve(SelectedIndex);
+						HierarchyTableView.RegenerateHierarchy();
+					}
+				)
+			));
+	}
+}
 
 void UHierarchyTable_TableTypeHandler_Skeleton::ConstructHierarchy()
 {
@@ -87,165 +231,8 @@ bool UHierarchyTable_TableTypeHandler_Skeleton::FactoryConfigureProperties(FInst
 	return SkeletonTableType.Skeleton != nullptr;
 }
 
-void UHierarchyTable_TableTypeHandler_Skeleton::ExtendToolbar(UToolMenu* ToolMenu, const IHierarchyTableEditor* Editor) const
+void UHierarchyTable_TableTypeHandler_Skeleton::ExtendToolbar(UToolMenu* ToolMenu, IHierarchyTable& HierarchyTableView) const
 {
-	const FToolMenuInsert SectionInsertLocation("Asset", EToolMenuInsertType::After);
-	{
-		FToolMenuSection& HierarchyTableSection = ToolMenu->AddSection("HierarchyTable", LOCTEXT("HierarchyTable_ToolbarLabel", "HierarchyTable"), SectionInsertLocation);
-
-		HierarchyTableSection.AddEntry(FToolMenuEntry::InitComboButton(
-			"AddCurve",
-			FUIAction(),
-			FNewToolMenuDelegate::CreateLambda([=, this](UToolMenu* InSubMenu)
-				{
-					FToolUIAction Action;
-				    Action.ExecuteAction = FToolMenuExecuteAction::CreateLambda([=, this](const FToolMenuContext& Context)
-				    {
-						TSharedRef<STextEntryPopup> TextEntry = SNew(STextEntryPopup)
-							.Label(LOCTEXT("NewCurveEntryLabal", "Curve Name"))
-							.OnTextCommitted_Lambda([=, this](const FText& CommittedText, ETextCommit::Type CommitInfo)
-								{
-									const int32 SelectedIndex = Editor->GetSelectedEntryIndex();
-									const int32 ParentIndex = SelectedIndex == INDEX_NONE ? 0 : SelectedIndex;
-									AddCurve(ParentIndex, FName(CommittedText.ToString()));
-									FSlateApplication::Get().DismissAllMenus();
-								});
-
-						FSlateApplication& SlateApp = FSlateApplication::Get();
-						SlateApp.PushMenu(
-							SlateApp.GetInteractiveTopLevelWindows()[0],
-							FWidgetPath(),
-							TextEntry,
-							SlateApp.GetCursorPos(),
-							FPopupTransitionEffect::TypeInPopup);
-				    });
-
-				    FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
-					    FName("AddNewCurve"),
-					    LOCTEXT("AddNewCurve_Label", "Add New Curve"),
-					    LOCTEXT("AddNewCurve_Tooltip", "Add a new curve value"),
-					    FSlateIcon(),
-					    FToolUIActionChoice(Action),
-						EUserInterfaceActionType::Button);
-				
-				    InSubMenu->AddMenuEntry("AddNewCurve", Entry);
-
-					const FHierarchyTable_TableType_Skeleton& SkeletonTableMetadata = HierarchyTable->GetTableMetadata<FHierarchyTable_TableType_Skeleton>();
-
-					FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
-					InSubMenu->AddMenuEntry("ExistingCurveMenu", FToolMenuEntry::InitWidget(
-						"ExistingCurveMenu",
-						SNew(SVerticalBox)
-						+SVerticalBox::Slot()
-						.AutoHeight()
-						[
-							PersonaModule.CreateCurvePicker(SkeletonTableMetadata.Skeleton,
-								FOnCurvePicked::CreateLambda([&](const FName& InName)
-									{
-										const int32 SelectedIndex = Editor->GetSelectedEntryIndex();
-										const int32 ParentIndex = SelectedIndex == INDEX_NONE ? 0 : SelectedIndex;
-										AddCurve(ParentIndex, InName);
-										FSlateApplication::Get().DismissAllMenus();
-									}))
-						],
-						FText(),
-						true,
-						false,
-						true
-					));
-				}),
-			LOCTEXT("AddCurve_Label", "Add Curve"),
-			LOCTEXT("AddCurve_ToolTip", "Add a new curve to the hierarchy"),
-			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Plus")
-		));
-
-		HierarchyTableSection.AddEntry(FToolMenuEntry::InitComboButton(
-			"AddAttribute",
-			FUIAction(),
-			FNewToolMenuDelegate::CreateLambda([=, this](UToolMenu* InSubMenu)
-				{
-					FToolUIAction Action;
-				    Action.ExecuteAction = FToolMenuExecuteAction::CreateLambda([=, this](const FToolMenuContext& Context)
-				    {
-						TSharedRef<STextEntryPopup> TextEntry = SNew(STextEntryPopup)
-							.Label(LOCTEXT("NewAttributeEntryLabal", "Attribute Name"))
-							.OnTextCommitted_Lambda([=, this](const FText& CommittedText, ETextCommit::Type CommitInfo)
-								{
-									const int32 SelectedIndex = Editor->GetSelectedEntryIndex();
-									const int32 ParentIndex = SelectedIndex == INDEX_NONE ? 0 : SelectedIndex;
-									AddAttribute(ParentIndex, FName(CommittedText.ToString()));
-									FSlateApplication::Get().DismissAllMenus();
-								});
-
-						FSlateApplication& SlateApp = FSlateApplication::Get();
-						SlateApp.PushMenu(
-							SlateApp.GetInteractiveTopLevelWindows()[0],
-							FWidgetPath(),
-							TextEntry,
-							SlateApp.GetCursorPos(),
-							FPopupTransitionEffect::TypeInPopup);
-				    });
-
-				    FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
-					    FName("AddNewAttribute"),
-					    LOCTEXT("AddNewAttribute_Label", "Add New Attribute"),
-					    LOCTEXT("AddNewAttribute_Tooltip", "Add a new attribute value"),
-					    FSlateIcon(),
-					    FToolUIActionChoice(Action),
-						EUserInterfaceActionType::Button);
-				
-				    InSubMenu->AddMenuEntry("AddNewAttribute", Entry);
-				}),
-			LOCTEXT("AddAttribute_Label", "Add Attribute"),
-			LOCTEXT("AddAttribute_ToolTip", "Add a new attribute to the hierarchy"),
-			FSlateIcon(FAppStyle::Get().GetStyleSetName(), "Icons.Plus")
-		));
-	}
-}
-
-TSharedRef<SWidget> UHierarchyTable_TableTypeHandler_Skeleton::CreateLabelWidget(const int32 EntryIndex) const
-{
-	const FSlateBrush* LabelIcon = nullptr;
-	FSlateColor LabelIconColor = FSlateColor::UseForeground();
-
-	const FHierarchyTableEntryData* const Entry = HierarchyTable->GetTableEntry(EntryIndex);
-	const FHierarchyTable_TablePayloadType_Skeleton& EntryTablePayload = Entry->TablePayload.Get<FHierarchyTable_TablePayloadType_Skeleton>();
-
-	switch (EntryTablePayload.EntryType)
-	{
-		case ESkeletonHierarchyTable_TablePayloadEntryType::Bone:
-			LabelIcon = FAppStyle::GetBrush("SkeletonTree.Bone");
-			break;
-		case ESkeletonHierarchyTable_TablePayloadEntryType::Curve:
-			LabelIcon = FAppStyle::GetBrush("AnimGraph.Attribute.Curves.Icon");
-			LabelIconColor = FAppStyle::GetSlateColor("AnimGraph.Attribute.Curves.Color");
-			break;
-		case ESkeletonHierarchyTable_TablePayloadEntryType::Attribute:
-			LabelIcon = FAppStyle::GetBrush("AnimGraph.Attribute.Attributes.Icon");
-			LabelIconColor = FAppStyle::GetSlateColor("AnimGraph.Attribute.Attributes.Color");
-			break;
-	}
-
-	return SNew(SHorizontalBox)
-		+SHorizontalBox::Slot()
-		.AutoWidth()
-		[
-			SNew(SImage)
-			.Image(LabelIcon)
-			.ColorAndOpacity(LabelIconColor)
-		]
-		+SHorizontalBox::Slot()
-		.AutoWidth()
-		[
-			SNew(SSpacer)
-			.Size(FVector2D(5.0f, 0.0f))
-		]
-		+SHorizontalBox::Slot()
-		.FillWidth(1.0f)
-		[
-			SNew(STextBlock)
-			.Text(FText::FromName(Entry->Identifier))
-		];
 }
 
 void UHierarchyTable_TableTypeHandler_Skeleton::AddCurve(const int32 ParentIndex, const FName Identifier) const
@@ -265,6 +252,11 @@ void UHierarchyTable_TableTypeHandler_Skeleton::AddCurve(const int32 ParentIndex
 	}
 
 	HierarchyTable->AddEntry(NewEntry);
+}
+
+void UHierarchyTable_TableTypeHandler_Skeleton::RemoveCurve(const int32 Index) const
+{
+	HierarchyTable->RemoveEntry(Index);
 }
 	
 void UHierarchyTable_TableTypeHandler_Skeleton::AddAttribute(const int32 ParentIndex, const FName Identifier) const

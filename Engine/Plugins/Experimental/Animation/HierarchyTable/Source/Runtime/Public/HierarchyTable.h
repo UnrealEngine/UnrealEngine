@@ -162,6 +162,8 @@ public:
 
 	int32 AddEntry(const FHierarchyTableEntryData& Entry);
 
+	void RemoveEntry(const int32 Index);
+
 	TArray<const FHierarchyTableEntryData*> GetChildren(const FHierarchyTableEntryData& Parent) const;
 
 	bool HasIdentifier(const FName Identifier) const;

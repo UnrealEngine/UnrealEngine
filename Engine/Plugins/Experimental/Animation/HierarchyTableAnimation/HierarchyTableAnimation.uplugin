@@ -36,10 +36,6 @@
 		{
 			"Name": "HierarchyTable",
 			"Enabled": true
-		},
-		{
-			"Name": "EditorDataStorageFeatures",
-			"Enabled": true
 		}
 	]
 }
