@@ -135,11 +135,11 @@ namespace HeterogeneousVolumes
 
 	enum class EFogMode
 	{
-		Off,
+		Disabled,
 		Reference,
-		Stochastic
+		LinearApprox
 	};
-	EFogMode GetApplyFogInscattering();
+	EFogMode GetFogInscatteringMode();
 	bool ShouldWriteVelocity();
 
 	bool EnableIndirectionGrid();

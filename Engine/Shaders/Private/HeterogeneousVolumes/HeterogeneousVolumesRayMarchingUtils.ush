@@ -30,14 +30,6 @@
 #define DIM_USE_ADAPTIVE_VOLUMETRIC_SHADOW_MAP 0
 #endif // DIM_USE_ADAPTIVE_VOLUMETRIC_SHADOW_MAP
 
-#define APPLY_FOG_INSCATTERING_OFF 0
-#define APPLY_FOG_INSCATTERING_REFERENCE 1
-#define APPLY_FOG_INSCATTERING_STOCHASTIC 2
-
-#ifndef APPLY_FOG_INSCATTERING
-#define APPLY_FOG_INSCATTERING APPLY_FOG_INSCATTERING_OFF
-#endif // APPLY_FOG_INSCATTERING
-
 #ifndef IS_OFFLINE_RENDER
 #define IS_OFFLINE_RENDER 0
 #endif // IS_OFFLINE_RENDER
@@ -47,17 +39,40 @@
 #define INDIRECT_LIGHTING_MODE_SINGLE_SCATTERING 2
 
 #ifndef INDIRECT_LIGHTING_MODE
-#define INDIRECT_LIGHTING_MODE 0
+#define INDIRECT_LIGHTING_MODE INDIRECT_LIGHTING_MODE_OFF
 #endif // INDIRECT_LIGHTING_MODE
+
+#define FOG_INSCATTERING_MODE_OFF 0
+#define FOG_INSCATTERING_MODE_REFERENCE 1
+#define FOG_INSCATTERING_MODE_LINEAR_APPROX 2
+
+#ifndef FOG_INSCATTERING_MODE
+#define FOG_INSCATTERING_MODE FOG_INSCATTERING_MODE_OFF
+#endif // FOG_INSCATTERING_MODE
 
 #if DIM_USE_ADAPTIVE_VOLUMETRIC_SHADOW_MAP
 #include "HeterogeneousVolumesAdaptiveVolumetricShadowMapSampling.ush"
 #include "HeterogeneousVolumesAdaptiveVolumetricShadowMapSampler.ush"
 #endif // DIM_USE_ADAPTIVE_VOLUMETRIC_SHADOW_MAP
 
-#if APPLY_FOG_INSCATTERING
+
+#if FOG_INSCATTERING_MODE
 #include "../HeightFogCommon.ush"
-#endif // APPLY_FOG_INSCATTERING
+#endif // FOG_INSCATTERING_MODE
+
+float3 GetWorldVoxelSizeOfLightingCache()
+{
+	float3 WorldVoxelSize = 0;
+	float3 LightingCacheResolutionAsFloat3 = GetLightingCacheResolution();
+	if (all(LightingCacheResolutionAsFloat3 > 0))
+	{
+		float3 VolumeBounds = 2.0f * GetLocalBoundsExtent();
+		float3 VoxelSize = VolumeBounds * rcp(LightingCacheResolutionAsFloat3);
+		WorldVoxelSize = mul(float4(VoxelSize, 0), GetLocalToWorld()).xyz;
+	}
+
+	return WorldVoxelSize;
+}
 
 float CalcShadowBias()
 {
@@ -379,12 +394,47 @@ void RayMarchSingleScattering(
 	inout float3 Transmittance
 )
 {
-	LocalScatterTMin = RayMarchingContext.LocalRayTMax;
-#if APPLY_FOG_INSCATTERING != APPLY_FOG_INSCATTERING_OFF
+#if FOG_INSCATTERING_MODE
 	float3 FogRadiance = 0;
 	float3 PrevTransmittance = Transmittance;
 	float4 PrevCombinedFog = 0;
-#endif // #if APPLY_FOG_INSCATTERING
+#endif // FOG_INSCATTERING_MODE
+
+#if FOG_INSCATTERING_MODE == FOG_INSCATTERING_MODE_LINEAR_APPROX
+	float WorldFogHitT[] = {
+		RayMarchingContext.LocalRayTMin * RayMarchingContext.LocalToWorldScale,
+		RayMarchingContext.LocalRayTMax * RayMarchingContext.LocalToWorldScale
+	};
+
+	float4 FogHitRadiance[] = {
+		float4(0.0, 0.0, 0.0, 0.0),
+		float4(0.0, 0.0, 0.0, 0.0)
+	};
+
+	UNROLL
+	for (int i = 0; i < 2; ++i)
+	{
+		float3 CameraRelative_WorldPosition = RayMarchingContext.WorldRayDirection * WorldFogHitT[i];
+		float4 HeightFog = float4(0, 0, 0, 1);
+		if (ShouldApplyHeightFog())
+		{
+			HeightFog = CalculateHeightFog(CameraRelative_WorldPosition);
+		}
+
+		float4 CombinedFog = HeightFog;
+		if (ShouldApplyVolumetricFog() && FogStruct.ApplyVolumetricFog > 0)
+		{
+			float3 WorldPosition = CameraRelative_WorldPosition + RayMarchingContext.WorldRayOrigin;
+			const uint EyeIndex = 0;
+			float3 VolumeUV = ComputeVolumeUV_DEPRECATED(WorldPosition, DFHackToFloat(PrimaryView.WorldToClip));
+			CombinedFog = CombineVolumetricFog(HeightFog, VolumeUV, EyeIndex, WorldFogHitT[i]);
+		}
+
+		FogHitRadiance[i] = CombinedFog;
+	}
+#endif // FOG_INSCATTERING_MODE
+
+	LocalScatterTMin = RayMarchingContext.LocalRayTMax;
 
 	float WorldShadowBias = CalcShadowBias();
 	//float WorldShadowBias = View.GeneralPurposeTweak;
@@ -462,7 +512,7 @@ void RayMarchSingleScattering(
 				LocalScatterTMin = min(LocalHitT, LocalScatterTMin);
 			}
 
-#if APPLY_FOG_INSCATTERING == APPLY_FOG_INSCATTERING_REFERENCE
+#if FOG_INSCATTERING_MODE == FOG_INSCATTERING_MODE_REFERENCE
 			{
 				float WorldRayT = LocalHitT * RayMarchingContext.LocalToWorldScale;
 				float3 CameraRelative_WorldPosition = RayMarchingContext.WorldRayDirection * WorldRayT;
@@ -491,7 +541,23 @@ void RayMarchSingleScattering(
 
 				PrevCombinedFog = CombinedFog;
 			}
-#endif // APPLY_FOG_INSCATTERING_REFERENCE
+#elif FOG_INSCATTERING_MODE == FOG_INSCATTERING_MODE_LINEAR_APPROX
+			{
+				float WorldRayT = LocalHitT * RayMarchingContext.LocalToWorldScale;
+				float Weight = saturate((WorldRayT - WorldFogHitT[0]) / (WorldFogHitT[1] - WorldFogHitT[0]));
+				float4 CombinedFog = lerp(FogHitRadiance[0], FogHitRadiance[1], Weight);
+
+				// Attenuate RadianceSample
+				RadianceSample *= CombinedFog.a;
+
+				// Add FogRadiance
+				float3 DeltaTransmittance = clamp(Transmittance / PrevTransmittance, 0.0, 1.0);
+				float3 DeltaFogRadiance = CombinedFog.rgb - PrevCombinedFog.rgb;
+				FogRadiance += DeltaFogRadiance * DeltaTransmittance;
+
+				PrevCombinedFog = CombinedFog;
+			}
+#endif // FOG_INSCATTERING_MODE
 
 			// Accumulate radiance
 			Radiance += RadianceSample;
@@ -515,34 +581,8 @@ void RayMarchSingleScattering(
 		LocalHitT += StepSize;
 	}
 
-#if APPLY_FOG_INSCATTERING == APPLY_FOG_INSCATTERING_STOCHASTIC
-	if (LocalScatterTMin < RayMarchingContext.LocalRayTMax)
-	{
-		float WorldRayT = LocalScatterTMin * RayMarchingContext.LocalToWorldScale;
 
-		float3 CameraRelative_WorldPosition = RayMarchingContext.WorldRayDirection * WorldRayT;
-		float4 HeightFog = float4(0, 0, 0, 1);
-		if (ShouldApplyHeightFog())
-		{
-			HeightFog = CalculateHeightFog(CameraRelative_WorldPosition);
-		}
-
-		float4 CombinedFog = HeightFog;
-		if (ShouldApplyVolumetricFog() && FogStruct.ApplyVolumetricFog > 0)
-		{
-			float3 WorldPosition = CameraRelative_WorldPosition + RayMarchingContext.WorldRayOrigin;
-			const uint EyeIndex = 0;
-			float3 VolumeUV = ComputeVolumeUV_DEPRECATED(WorldPosition, DFHackToFloat(PrimaryView.WorldToClip));
-			CombinedFog = CombineVolumetricFog(HeightFog, VolumeUV, EyeIndex, WorldRayT);
-		}
-
-		// Attenuate Radiance by fog
-		Radiance *= CombinedFog.a;
-		FogRadiance = CombinedFog.rgb;
-	}
-#endif // APPLY_FOG_INSCATTERING
-
-#if APPLY_FOG_INSCATTERING != APPLY_FOG_INSCATTERING_OFF
+#if FOG_INSCATTERING_MODE
 	// Simplifying terms to avoid vector division:
 	// float3 DeltaTransmittance = clamp(Transmittance / PrevTransmittance, 0.0, 1.0);
 	// float3 DeltaOpacity = 1.0 - DeltaTransmittance;
@@ -553,7 +593,7 @@ void RayMarchSingleScattering(
 	// for elements behind the subject. To prevent doubled contribution of in-scattering for 
 	// regions of low density (eg: silhouette edges), blending is interpreted as alpha-masking instead.
 	Radiance += FogRadiance.rgb * FogAlpha;
-#endif // APPLY_FOG_INSCATTERING
+#endif // FOG_INSCATTERING_MODE
 }
 
 void RayMarchSingleScatteringReferenceFastPath(
