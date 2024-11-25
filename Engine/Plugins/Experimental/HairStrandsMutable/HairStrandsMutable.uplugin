@@ -36,10 +36,6 @@
 		{
 			"Name": "Mutable",
 			"Enabled": true
-		},
-		{
-			"Name": "StructUtils",
-			"Enabled": true	
 		}
 	]
 

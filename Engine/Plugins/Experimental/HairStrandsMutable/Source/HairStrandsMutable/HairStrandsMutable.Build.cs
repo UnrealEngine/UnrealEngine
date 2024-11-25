@@ -17,7 +17,6 @@ namespace UnrealBuildTool.Rules
 					"Engine",
 					"CustomizableObject",
 					"HairStrandsCore",
-					"StructUtils",
 				});
 
 			PrivateDependencyModuleNames.AddRange(

@@ -25,7 +25,6 @@ namespace UnrealBuildTool.Rules
 				{
 					"HairStrandsMutable",
 					"HairStrandsCore",
-					"StructUtils"
 				});
 		}
 	}
