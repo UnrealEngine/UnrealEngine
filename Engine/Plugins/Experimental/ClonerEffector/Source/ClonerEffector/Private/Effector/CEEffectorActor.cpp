@@ -5,8 +5,8 @@
 #include "Components/DynamicMeshComponent.h"
 #include "Effector/CEEffectorComponent.h"
 #include "Effector/Effects/CEEffectorForceEffect.h"
-#include "Effector/Modes/CEEffectorNoiseMode.h"
 #include "Effector/Modes/CEEffectorOffsetMode.h"
+#include "Effector/Modes/CEEffectorProceduralMode.h"
 #include "Effector/Modes/CEEffectorPushMode.h"
 #include "Effector/Modes/CEEffectorTargetMode.h"
 #include "Effector/Types/CEEffectorBoxType.h"
@@ -184,7 +184,7 @@ void ACEEffectorActor::MigrateDeprecatedProperties()
 			TargetExtension->SetTargetActorWeak(TargetActorWeak);
 		}
 
-		if (UCEEffectorNoiseMode* NoiseExtension = EffectorComponent->FindOrAddExtension<UCEEffectorNoiseMode>())
+		if (UCEEffectorProceduralMode* NoiseExtension = EffectorComponent->FindOrAddExtension<UCEEffectorProceduralMode>())
 		{
 			NoiseExtension->SetLocationStrength(LocationStrength);
 			NoiseExtension->SetRotationStrength(RotationStrength);

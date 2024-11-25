@@ -156,8 +156,8 @@ enum class ECEClonerEffectorMode : uint8
 	Default,
 	/** Rotates clones towards a target actor */
 	Target,
-	/** Randomly applies noise across the field zone */
-	NoiseField,
+	/** Procedural pattern applied across the field zone */
+	Procedural,
 	/** Pushes clones apart based on a strength and direction */
 	Push,
 	/** Accumulate transform on clones based on their index */
@@ -166,6 +166,18 @@ enum class ECEClonerEffectorMode : uint8
 	Cull,
 	/** Cancels/reverses all effects */
 	Cancel
+};
+
+/** Enumerates the effector procedural pattern available */
+UENUM(BlueprintType)
+enum class ECEClonerEffectorProceduralPattern : uint8
+{
+	/** Jacobian Simplex Noise */
+	CurlNoise,
+	/** Wave moving towards specific direction */
+	DirectionalWave,
+	/** Ripple wave movement */
+	CircularWave
 };
 
 /** Enumerates the effector push direction available */
@@ -376,21 +388,28 @@ struct FCEClonerEffectorChannelData
 	friend class UCEEffectorSubsystem;
 
 	/** General */
-	static constexpr const TCHAR* EasingName = TEXT("Easing");
-	static constexpr const TCHAR* ModeName = TEXT("Mode");
-	static constexpr const TCHAR* TypeName = TEXT("Type");
 	static constexpr const TCHAR* MagnitudeName = TEXT("Magnitude");
-	static constexpr const TCHAR* InnerExtentName = TEXT("InnerExtent");
-	static constexpr const TCHAR* OuterExtentName = TEXT("OuterExtent");
-	static constexpr const TCHAR* LocationDeltaName = TEXT("LocationDelta");
-	static constexpr const TCHAR* RotationDeltaName = TEXT("RotationDelta");
-	static constexpr const TCHAR* ScaleDeltaName = TEXT("ScaleDelta");
 	static constexpr const TCHAR* LocationName = TEXT("Location");
 	static constexpr const TCHAR* RotationName = TEXT("Rotation");
 	static constexpr const TCHAR* ScaleName = TEXT("Scale");
+	static constexpr const TCHAR* ColorName = TEXT("Color");
+
+	/** Type/Shape */
+	static constexpr const TCHAR* TypeName = TEXT("Type");
+	static constexpr const TCHAR* EasingName = TEXT("Easing");
+	static constexpr const TCHAR* InnerExtentName = TEXT("InnerExtent");
+	static constexpr const TCHAR* OuterExtentName = TEXT("OuterExtent");
+
+	/** Mode */
+	static constexpr const TCHAR* ModeName = TEXT("Mode");
+	static constexpr const TCHAR* LocationDeltaName = TEXT("LocationDelta");
+	static constexpr const TCHAR* RotationDeltaName = TEXT("RotationDelta");
+	static constexpr const TCHAR* ScaleDeltaName = TEXT("ScaleDelta");
 	static constexpr const TCHAR* FrequencyName = TEXT("Frequency");
 	static constexpr const TCHAR* PanName = TEXT("Pan");
-	static constexpr const TCHAR* ColorName = TEXT("Color");
+	static constexpr const TCHAR* PatternName = TEXT("Pattern");
+
+	/** Delay */
 	static constexpr const TCHAR* DelayInDurationName = TEXT("DelayInDuration");
 	static constexpr const TCHAR* DelayOutDurationName = TEXT("DelayOutDuration");
 	static constexpr const TCHAR* DelaySpringFrequencyName = TEXT("DelaySpringFrequency");
@@ -416,28 +435,35 @@ struct FCEClonerEffectorChannelData
 		return Identifier;
 	}
 
-	/** General parameters */
-	ECEClonerEasing Easing = ECEClonerEasing::Linear;
-	ECEClonerEffectorMode Mode = ECEClonerEffectorMode::Default;
-	ECEClonerEffectorType Type = ECEClonerEffectorType::Sphere;
+	/** General */
 	float Magnitude = 0.f;
-	FVector InnerExtent = FVector::ZeroVector;
-	FVector OuterExtent = FVector::ZeroVector;
-	FVector LocationDelta = FVector::ZeroVector;
-	FVector RotationDelta = FVector::ZeroVector;
-	FVector ScaleDelta = FVector::OneVector;
 	FVector Location = FVector::ZeroVector;
 	FQuat Rotation = FQuat::Identity;
 	FVector Scale = FVector::OneVector;
+	FLinearColor Color = FLinearColor::Transparent;
+
+	/** Type */
+	ECEClonerEffectorType Type = ECEClonerEffectorType::Sphere;
+	ECEClonerEasing Easing = ECEClonerEasing::Linear;
+	FVector InnerExtent = FVector::ZeroVector;
+	FVector OuterExtent = FVector::ZeroVector;
+
+	/** Mode */
+	ECEClonerEffectorMode Mode = ECEClonerEffectorMode::Default;
+	FVector LocationDelta = FVector::ZeroVector;
+	FVector RotationDelta = FVector::ZeroVector;
+	FVector ScaleDelta = FVector::OneVector;
 	float Frequency = 1.f;
 	FVector Pan = FVector::ZeroVector;
-	FLinearColor Color = FLinearColor::Transparent;
+	ECEClonerEffectorProceduralPattern Pattern = ECEClonerEffectorProceduralPattern::CurlNoise;
+
+	/** Delay */
 	float DelayInDuration = 0.f;
 	float DelayOutDuration = 0.f;
 	float DelaySpringFrequency = 0.f;
 	float DelaySpringFalloff = 0.f;
 
-	/** Forces parameters */
+	/** Forces */
 	float OrientationForceRate = 0.f;
 	FVector OrientationForceMin = FVector::ZeroVector;
 	FVector OrientationForceMax = FVector::ZeroVector;

@@ -5,19 +5,28 @@
 #include "CEClonerEffectorShared.h"
 #include "CEEffectorModeBase.h"
 #include "CEPropertyChangeDispatcher.h"
-#include "CEEffectorNoiseMode.generated.h"
+#include "CEEffectorProceduralMode.generated.h"
 
 class UCEEffectorComponent;
 
 UCLASS(MinimalAPI, BlueprintType, Within=CEEffectorComponent)
-class UCEEffectorNoiseMode : public UCEEffectorModeBase
+class UCEEffectorProceduralMode : public UCEEffectorModeBase
 {
 	GENERATED_BODY()
 
 public:
-	UCEEffectorNoiseMode()
-		: UCEEffectorModeBase(TEXT("Noise"), static_cast<int32>(ECEClonerEffectorMode::NoiseField))
+	UCEEffectorProceduralMode()
+		: UCEEffectorModeBase(TEXT("Procedural"), static_cast<int32>(ECEClonerEffectorMode::Procedural))
 	{}
+
+	UFUNCTION(BlueprintCallable, Category="Effector")
+	void SetPattern(ECEClonerEffectorProceduralPattern InPattern);
+
+	UFUNCTION(BlueprintPure, Category="Effector")
+	ECEClonerEffectorProceduralPattern GetPattern() const
+	{
+		return Pattern;
+	}
 
 	UFUNCTION(BlueprintCallable, Category="Effector")
 	CLONEREFFECTOR_API void SetLocationStrength(const FVector& InStrength);
@@ -67,13 +76,19 @@ public:
 protected:
 	//~ Begin UCEEffectorNoiseMode
 	virtual void OnExtensionParametersChanged(UCEEffectorComponent* InComponent) override;
+	virtual bool RedirectExtensionName(FName InOldExtensionName) const override;
 	//~ End UCEEffectorNoiseMode
 
 	//~ Begin UObject
+	virtual void PostInitProperties() override;
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 #endif
 	//~ End UObject
+
+	/** Procedural pattern behavior */
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Mode")
+	ECEClonerEffectorProceduralPattern Pattern = ECEClonerEffectorProceduralPattern::CurlNoise;
 
 	/** Amplitude of the noise field for location */
 	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Mode")
@@ -88,7 +103,7 @@ protected:
 	FVector ScaleStrength = FVector::OneVector;
 
 	/** Panning to offset the noise field sampling */
-	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Mode")
+	UPROPERTY(EditInstanceOnly, Setter, Getter, Category="Mode", meta=(MotionDesignVectorWidget, AllowPreserveRatio="XYZ"))
 	FVector Pan = FVector::ZeroVector;
 
 	/** Intensity of the noise field */
@@ -98,6 +113,6 @@ protected:
 private:
 #if WITH_EDITOR
 	/** Used for PECP */
-	static const TCEPropertyChangeDispatcher<UCEEffectorNoiseMode> PropertyChangeDispatcher;
+	static const TCEPropertyChangeDispatcher<UCEEffectorProceduralMode> PropertyChangeDispatcher;
 #endif
 };

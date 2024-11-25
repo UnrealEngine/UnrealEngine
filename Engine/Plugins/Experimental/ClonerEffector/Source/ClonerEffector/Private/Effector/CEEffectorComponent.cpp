@@ -582,6 +582,18 @@ void UCEEffectorComponent::OnTypeNameChanged()
 	if (!TypeNames.Contains(TypeName) && !TypeNames.IsEmpty())
 	{
 		TypeName = TypeNames[0];
+		
+		for (const FName& ExtensionName : TypeNames)
+		{
+			if (const UCEEffectorExtensionBase* ExtensionType = GetExtension(ExtensionName))
+			{
+				if (ExtensionType->RedirectExtensionName(TypeName))
+				{
+					TypeName = ExtensionType->GetExtensionName();
+					break;
+				}
+			}
+		}
 	}
 
 	if (UCEEffectorTypeBase* Type = Cast<UCEEffectorTypeBase>(FindOrAddExtension(TypeName)))
@@ -616,6 +628,18 @@ void UCEEffectorComponent::OnModeNameChanged()
 	if (!ModeNames.Contains(ModeName) && !ModeNames.IsEmpty())
 	{
 		ModeName = ModeNames[0];
+		
+		for (const FName& ExtensionName : ModeNames)
+		{
+			if (const UCEEffectorExtensionBase* ExtensionMode = GetExtension(ExtensionName))
+			{
+				if (ExtensionMode->RedirectExtensionName(ModeName))
+				{
+					ModeName = ExtensionMode->GetExtensionName();
+					break;
+				}
+			}
+		}
 	}
 
 	if (UCEEffectorModeBase* Mode = Cast<UCEEffectorModeBase>(FindOrAddExtension(ModeName)))

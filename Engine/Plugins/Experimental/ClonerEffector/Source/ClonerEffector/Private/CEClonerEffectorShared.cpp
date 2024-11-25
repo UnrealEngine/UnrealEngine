@@ -31,21 +31,28 @@ void FCEClonerEffectorChannelData::Write(UNiagaraDataChannelWriter* InWriter) co
 	}
 
 	/** General */
-	InWriter->WriteInt(EasingName, Identifier, static_cast<int32>(Easing));
-	InWriter->WriteInt(ModeName, Identifier, static_cast<int32>(Mode));
-	InWriter->WriteInt(TypeName, Identifier, static_cast<int32>(Type));
 	InWriter->WriteFloat(MagnitudeName, Identifier, Magnitude);
-	InWriter->WriteVector(InnerExtentName, Identifier, InnerExtent);
-	InWriter->WriteVector(OuterExtentName, Identifier, OuterExtent);
-	InWriter->WriteVector(LocationDeltaName, Identifier, LocationDelta);
-	InWriter->WriteVector(RotationDeltaName, Identifier, RotationDelta);
-	InWriter->WriteVector(ScaleDeltaName, Identifier, ScaleDelta);
 	InWriter->WritePosition(LocationName, Identifier, Location);
 	InWriter->WriteQuat(RotationName, Identifier, Rotation);
 	InWriter->WriteVector(ScaleName, Identifier, Scale);
+	InWriter->WriteLinearColor(ColorName, Identifier, Color);
+
+	/** Type/Shape */
+	InWriter->WriteInt(TypeName, Identifier, static_cast<int32>(Type));
+	InWriter->WriteInt(EasingName, Identifier, static_cast<int32>(Easing));
+	InWriter->WriteVector(InnerExtentName, Identifier, InnerExtent);
+	InWriter->WriteVector(OuterExtentName, Identifier, OuterExtent);
+	
+	/** Mode */
+	InWriter->WriteInt(ModeName, Identifier, static_cast<int32>(Mode));
+	InWriter->WriteVector(LocationDeltaName, Identifier, LocationDelta);
+	InWriter->WriteVector(RotationDeltaName, Identifier, RotationDelta);
+	InWriter->WriteVector(ScaleDeltaName, Identifier, ScaleDelta);
 	InWriter->WriteFloat(FrequencyName, Identifier, Frequency);
 	InWriter->WriteVector(PanName, Identifier, Pan);
-	InWriter->WriteLinearColor(ColorName, Identifier, Color);
+	InWriter->WriteInt(PatternName, Identifier, static_cast<int32>(Pattern));
+	
+	/** Delay */
 	InWriter->WriteFloat(DelayInDurationName, Identifier, DelayInDuration);
 	InWriter->WriteFloat(DelayOutDurationName, Identifier, DelayOutDuration);
 	InWriter->WriteFloat(DelaySpringFrequencyName, Identifier, DelaySpringFrequency);
@@ -73,24 +80,32 @@ void FCEClonerEffectorChannelData::Read(const UNiagaraDataChannelReader* InReade
 	{
 		return;
 	}
-
-	/** Effector */
+	
 	bool bIsValid;
-	Easing = static_cast<ECEClonerEasing>(InReader->ReadInt(EasingName, Identifier, bIsValid));
-	Mode = static_cast<ECEClonerEffectorMode>(InReader->ReadInt(ModeName, Identifier, bIsValid));
-	Type = static_cast<ECEClonerEffectorType>(InReader->ReadInt(TypeName, Identifier, bIsValid));
+
+	/** General */
 	Magnitude = InReader->ReadFloat(MagnitudeName, Identifier, bIsValid);
-	InnerExtent = InReader->ReadVector(InnerExtentName, Identifier, bIsValid);
-	OuterExtent = InReader->ReadVector(OuterExtentName, Identifier, bIsValid);
-	LocationDelta = InReader->ReadVector(LocationDeltaName, Identifier, bIsValid);
-	RotationDelta = InReader->ReadVector(RotationDeltaName, Identifier, bIsValid);
-	ScaleDelta = InReader->ReadVector(ScaleDeltaName, Identifier, bIsValid);
 	Location = InReader->ReadPosition(LocationName, Identifier, bIsValid);
 	Rotation = InReader->ReadQuat(RotationName, Identifier, bIsValid);
 	Scale = InReader->ReadVector(ScaleName, Identifier, bIsValid);
+	Color = InReader->ReadLinearColor(ColorName, Identifier, bIsValid);
+
+	/** Type/Shape */
+	Type = static_cast<ECEClonerEffectorType>(InReader->ReadInt(TypeName, Identifier, bIsValid));
+	Easing = static_cast<ECEClonerEasing>(InReader->ReadInt(EasingName, Identifier, bIsValid));
+	InnerExtent = InReader->ReadVector(InnerExtentName, Identifier, bIsValid);
+	OuterExtent = InReader->ReadVector(OuterExtentName, Identifier, bIsValid);
+	
+	/** Mode */
+	Mode = static_cast<ECEClonerEffectorMode>(InReader->ReadInt(ModeName, Identifier, bIsValid));
+	LocationDelta = InReader->ReadVector(LocationDeltaName, Identifier, bIsValid);
+	RotationDelta = InReader->ReadVector(RotationDeltaName, Identifier, bIsValid);
+	ScaleDelta = InReader->ReadVector(ScaleDeltaName, Identifier, bIsValid);
 	Frequency = InReader->ReadFloat(FrequencyName, Identifier, bIsValid);
 	Pan = InReader->ReadVector(PanName, Identifier, bIsValid);
-	Color = InReader->ReadLinearColor(ColorName, Identifier, bIsValid);
+	Pattern = static_cast<ECEClonerEffectorProceduralPattern>(InReader->ReadInt(PatternName, Identifier, bIsValid));
+	
+	/** Delay */
 	DelayInDuration = InReader->ReadFloat(DelayInDurationName, Identifier, bIsValid);
 	DelayOutDuration = InReader->ReadFloat(DelayOutDurationName, Identifier, bIsValid);
 	DelaySpringFrequency = InReader->ReadFloat(DelaySpringFrequencyName, Identifier, bIsValid);

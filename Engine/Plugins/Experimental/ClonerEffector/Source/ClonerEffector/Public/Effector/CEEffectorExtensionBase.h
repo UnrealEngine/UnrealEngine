@@ -53,6 +53,12 @@ public:
 		return bExtensionActive;
 	}
 
+	/** Called after load when extension name is obsolete to handle redirection to this extension */
+	virtual bool RedirectExtensionName(FName InOldExtensionName) const
+	{
+		return false;
+	}
+
 protected:
 	//~ Begin UObject
 	virtual void PostEditImport() override;

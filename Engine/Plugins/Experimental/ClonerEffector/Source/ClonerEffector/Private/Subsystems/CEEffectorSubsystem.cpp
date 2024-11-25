@@ -8,8 +8,8 @@
 #include "NiagaraDataChannelPublic.h"
 #include "Effector/CEEffectorComponent.h"
 #include "Effector/CEEffectorExtensionBase.h"
-#include "Effector/Modes/CEEffectorNoiseMode.h"
 #include "Effector/Modes/CEEffectorOffsetMode.h"
+#include "Effector/Modes/CEEffectorProceduralMode.h"
 #include "Effector/Modes/CEEffectorPushMode.h"
 #include "Effector/Modes/CEEffectorTargetMode.h"
 #include "Effector/Types/CEEffectorBoxType.h"
@@ -61,7 +61,7 @@ void UCEEffectorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	// Register modes
 	RegisterExtensionClass(UCEEffectorOffsetMode::StaticClass());
 	RegisterExtensionClass(UCEEffectorTargetMode::StaticClass());
-	RegisterExtensionClass(UCEEffectorNoiseMode::StaticClass());
+	RegisterExtensionClass(UCEEffectorProceduralMode::StaticClass());
 	RegisterExtensionClass(UCEEffectorPushMode::StaticClass());
 
 	ScanForRegistrableClasses();

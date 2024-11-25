@@ -24,6 +24,8 @@ enum class ECEClonerLayoutAssetVersion : uint8
 	DelayEffector,
 	/** Cancel clones effect added */
 	CancelEffector,
+	/** Procedural pattern effect added */
+	ProceduralEffector,
 	LatestVersionPlusOne,
 	LatestVersion = LatestVersionPlusOne - 1
 };
