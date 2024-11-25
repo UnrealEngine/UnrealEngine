@@ -72,10 +72,7 @@ UMovieSceneControlRigParameterTrack::UMovieSceneControlRigParameterTrack(const F
 	SupportedBlendTypes = FMovieSceneBlendTypeField::None();
 	SupportedBlendTypes.Add(EMovieSceneBlendType::Additive);
 	SupportedBlendTypes.Add(EMovieSceneBlendType::Absolute);
-	if (ShouldUseLegacyTemplate() == false)
-	{
-		SupportedBlendTypes.Add(EMovieSceneBlendType::Override);
-	}
+	SupportedBlendTypes.Add(EMovieSceneBlendType::Override);
 }
 
 void UMovieSceneControlRigParameterTrack::BeginDestroy()
