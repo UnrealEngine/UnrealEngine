@@ -67,6 +67,7 @@ uint MaxScatteringGroupCount;
 float2 MaxInputBufferUV;
 float MinScatteringCocRadius;
 float PreProcessingToProcessingCocRadiusFactor;
+float BokehGatherDistinctionLimit;
 
 float4 GatherInputSize;
 Texture2D GatherInput_SceneColor;
@@ -244,6 +245,24 @@ void OutputMipLevel(const uint MipLevel, uint2 MipPixelPos, float4 Color, float 
 
 //------------------------------------------------------- ENTRY POINT
 
+// Pixels that are bright and have a large CoC should be scattered instead of gathered, to avoid gather noise.
+// If they aren't, e.g. due to performance reasons, we may prefer to cull them instead of gathering them anyway.
+// This will bias the image, as bokeh may appear slightly darker, but helps clean up noise in large bokeh.
+float ApplyBokehGatherDistinctionFilter(float CocRadius, float4 Color, float FrameExposureScale)
+{
+	if (BokehGatherDistinctionLimit != 0)
+	{
+		// see also ComputeLuminanceOnlyBasedScatterFactor
+		float PerceivedLuma = Luma4(Color.rgb) * FrameExposureScale;
+		float BokehDistinction = abs(CocRadius) * PerceivedLuma;
+		return smoothstep(BokehGatherDistinctionLimit + 200, BokehGatherDistinctionLimit - 200, BokehDistinction);
+	}
+	else
+	{
+		return 1;
+	}
+}
+
 [numthreads(THREADGROUP_TILE_SIZE, THREADGROUP_TILE_SIZE, 1)]
 void ReduceCS(
 	uint2 GroupId : SV_GroupID,
@@ -383,6 +402,11 @@ void ReduceCS(
 		const float ScatterFactorThreshold = 0.01;
 		bool bScatterThisColor = ScatterFactor > ScatterFactorThreshold;
 		bool bIsForeground = IsForeground(CocRadius);
+
+		if (!bScatterThisColor)
+		{
+			GatheredColor *= ApplyBokehGatherDistinctionFilter(CocRadius, GatheredColor, View.OneOverPreExposure);
+		}
 			
 		// Whether scattering group actually scatter or not.
 		uint ForegroundScatterGroupMask = 0;

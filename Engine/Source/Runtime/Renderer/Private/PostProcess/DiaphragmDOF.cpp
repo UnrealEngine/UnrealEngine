@@ -44,6 +44,18 @@ TAutoConsoleVariable<int32> CVarAccumulatorQuality(
 	TEXT("Controles the quality of the gathering accumulator.\n"),
 	ECVF_Scalability | ECVF_RenderThreadSafe);
 
+TAutoConsoleVariable<float> CVarGatherDistinctionLimit(
+	TEXT("r.DOF.Gather.DistinctionLimit"),
+	1000.0,
+	TEXT("Bokeh that are not scattered but exceed this distinction limit are discarded instead of gathered.\n")
+	TEXT("Distinction is calculcated based on perceived brightness and radius.\n")
+	TEXT("This is used to reduce noise in gathered bokeh, without drawing additional scattered bokeh.\n")
+	TEXT("This can cause bokeh to become darker than they should be, which is a compromise for noise reduction.\n")
+	TEXT("See also: r.DOF.Scatter.NeighborCompareMaxColor \n")
+	TEXT("Set to 0 to disable.\n")
+	TEXT("(default: 1000)"),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
+
 TAutoConsoleVariable<int32> CVarEnableGatherBokehSettings(
 	TEXT("r.DOF.Gather.EnableBokehSettings"),
 	1,
@@ -138,8 +150,10 @@ TAutoConsoleVariable<int32> CVarDOFTemporalAAQuality(
 TAutoConsoleVariable<float> CVarScatterNeighborCompareMaxColor(
 	TEXT("r.DOF.Scatter.NeighborCompareMaxColor"),
 	10,
-	TEXT("Controles the linear color clamping upperbound applied before color of pixel and neighbors are compared.")
-	TEXT(" To low, and you may not scatter enough; to high you may scatter unnecessarily too much in highlights")
+	TEXT("Threshold used when deciding if a pixel should get scattered if it has a neighbor that is already getting scattered. \n")
+	TEXT("The linear color of the pixel and its neighbors are compared. If the difference is lower than this threshold, it is not scattered. \n")
+	TEXT("Too low, and you may not scatter enough, causing quality issues. Too high you may scatter unnecessarily too much in highlights, causing overdraw. \n")
+	TEXT("See also: r.DOF.Gather.DistinctionLimit \n")
 	TEXT(" (Default: 10)."),
 	ECVF_RenderThreadSafe);
 
@@ -919,6 +933,7 @@ class FDiaphragmDOFReduceCS : public FDiaphragmDOFShader
 		SHADER_PARAMETER(FVector2f, MaxInputBufferUV)
 		SHADER_PARAMETER(int32, MaxScatteringGroupCount)
 		SHADER_PARAMETER(float, PreProcessingToProcessingCocRadiusFactor)
+		SHADER_PARAMETER(float, BokehGatherDistinctionLimit)
 		SHADER_PARAMETER(float, MinScatteringCocRadius)
 		SHADER_PARAMETER(float, NeighborCompareMaxColor)
 		SHADER_PARAMETER(float, CocSqueeze)
@@ -2058,6 +2073,7 @@ bool DiaphragmDOF::AddPasses(
 				(PreprocessViewSize.Y - 0.5f) / SrcSize.Y);
 			PassParameters->MaxScatteringGroupCount = MaxScatteringGroupCount;
 			PassParameters->PreProcessingToProcessingCocRadiusFactor = GatheringCocRadiusBasis / EncodedCocRadiusBasis;
+			PassParameters->BokehGatherDistinctionLimit = CVarGatherDistinctionLimit.GetValueOnRenderThread();
 			PassParameters->MinScatteringCocRadius = MinScatteringCocRadius;
 			PassParameters->NeighborCompareMaxColor = CVarScatterNeighborCompareMaxColor.GetValueOnRenderThread();
 			PassParameters->CocSqueeze = CocModel.Squeeze;
