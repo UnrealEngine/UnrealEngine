@@ -176,7 +176,7 @@ void SAvaRundownInstancedPageList::Refresh()
 			const FAvaRundownSubList& SubList = Rundown->GetSubList(PageListReference);
 			const int32 VisiblePageCount = VisiblePageIds.IsEmpty() ? SubList.PageIds.Num() : VisiblePageIds.Num();
 
-			if (SubList.PageIds.Num() != VisiblePageCount)
+			if (PageViews.Num() != VisiblePageCount)
 			{
 				PageViews.Reset(SubList.PageIds.Num());
 			
