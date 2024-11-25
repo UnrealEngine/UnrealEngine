@@ -2,7 +2,10 @@
 
 #pragma once
 
+#include "LiveLinkHubApplication.h"
+
 #include "LiveLinkTypes.h"
+#include "LiveLinkHubModule.h"
 #include "Templates/SubclassOf.h"
 #include "Templates/UniquePtr.h"
 #include "Toolkits/FConsoleCommandExecutor.h"
@@ -38,15 +41,19 @@ public:
  * Implementation of the live link hub.
  * Contains the apps' different components and is responsible for handling communication between them.
  */
-class FLiveLinkHub : public ILiveLinkHub, public TSharedFromThis<FLiveLinkHub>
+class FLiveLinkHub : public ILiveLinkHub, public FLiveLinkHubApplication
 {
 public:
+	/** Get the livelinkhub instance that's held by LiveLinkHubModule. May return a nullptr when the module is shutting down. */ 
+	static TSharedPtr<FLiveLinkHub> Get();
+
 	virtual ~FLiveLinkHub() override;
 
 	//~ Begin ILiveLinkHub interface
 	virtual bool IsInPlayback() const override;
 	virtual bool IsRecording() const override;
 	//~ End ILiveLinkHub interface
+
 
 public:
 	/** 
@@ -67,10 +74,13 @@ public:
 	/** Get the controller that manages clients. */
 	TSharedPtr<FLiveLinkHubClientsController> GetClientsController() const;
 	/** Get the live link hub command list. */
-	TSharedPtr<FUICommandList> GetCommandList() const { return CommandList; }
+	TSharedPtr<FUICommandList> GetCommandList() const { return GetToolkitCommands(); }
 	/** Get the session manager. */
 	TSharedPtr<ILiveLinkHubSessionManager> GetSessionManager() const;
-	
+
+	//~ FAssetEditorToolkit interface
+	virtual void MapToolkitCommands() override;
+
 private:
 	/** Complete the initialization after core engine systems have been initialized. */
 	void InitializePostEngineInit();
@@ -80,9 +90,6 @@ private:
 	void OnFrameDataReceived_AnyThread(const FLiveLinkSubjectKey& InSubjectKey, const FLiveLinkFrameDataStruct& InFrameDataStruct) const;
 	void OnSubjectMarkedPendingKill_AnyThread(const FLiveLinkSubjectKey& InSubjectKey) const;
 	//~ LiveLink Client delegates
-
-	/** Bind all available live link hub commands. */
-	void BindCommands();
 
 	/** Register settings relevant to the livelink hub. */
 	void RegisterLiveLinkHubSettings();
@@ -103,6 +110,9 @@ private:
 
 	/** Open an existing config. */
 	void OpenConfig();
+
+	/** Handles adding application modes that are registered after LLH has finished initialization. */
+	void OnModularFeatureRegistered(const FName& Type, class IModularFeature* ModularFeature);
 	
 private:
 	/** Implements the logic to manage the clients tabs. */
@@ -125,8 +135,6 @@ private:
 	TSharedPtr<FLiveLinkHubProvider> LiveLinkProvider;
 	/** Handles execution of commands. */
 	TUniquePtr<FConsoleCommandExecutor> CommandExecutor;
-	/** Available live link hub commands. */
-	TSharedPtr<FUICommandList> CommandList;
 	/** The last opened config path. */
 	FString LastConfigPath;
 

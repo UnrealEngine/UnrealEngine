@@ -7,6 +7,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/LayoutService.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "LiveLinkHub.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Misc/ConfigCacheIni.h"
 #include "StandaloneRenderer.h"
@@ -15,9 +16,8 @@
 
 #define LOCTEXT_NAMESPACE "LiveLinkHubWindowController"
 
-FLiveLinkHubWindowController::FLiveLinkHubWindowController(const FLiveLinkHubWindowInitParams& Params)
-	: LiveLinkHubLayoutIni(Params.LiveLinkHubLayoutIni)
-	, MainTabController(MakeShared<FLiveLinkHubMainTabController>())
+FLiveLinkHubWindowController::FLiveLinkHubWindowController()
+	: MainTabController(MakeShared<FLiveLinkHubMainTabController>())
 {
 	ModalWindowManager = InitializeSlateApplication();
 }
@@ -30,10 +30,6 @@ FLiveLinkHubWindowController::~FLiveLinkHubWindowController()
 	{
 		RootWindow->SetOnWindowClosed(nullptr);
 	}
-
-#if IS_PROGRAM
-	FSlateApplication::Shutdown();
-#endif
 }
 
 TSharedRef<SWindow> FLiveLinkHubWindowController::CreateWindow()
@@ -68,30 +64,29 @@ TSharedRef<SWindow> FLiveLinkHubWindowController::CreateWindow()
 
 	return RootWindowRef;
 }
-void FLiveLinkHubWindowController::RestoreLayout()
+void FLiveLinkHubWindowController::RestoreLayout(TSharedPtr<FAssetEditorToolkit> AssetEditorToolkit)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLiveLinkHubWindowController::RestoreLayout);
 
-	const TSharedRef<FTabManager::FLayout> DefaultLayout = FTabManager::NewLayout("LiveLinkHub_v1.0");
-	const TSharedRef<FTabManager::FArea> MainWindowArea = FTabManager::NewPrimaryArea()->SetOrientation(Orient_Horizontal);
-	const TSharedRef<FTabManager::FStack> MainStack = FTabManager::NewStack();
-	InitComponents(MainStack);
-	MainStack->SetHideTabWell(true);
-
-	MainWindowArea->Split(MainStack);
-	DefaultLayout->AddArea(MainWindowArea);
-	PersistentLayout = DefaultLayout;
-
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(FLiveLinkHubWindowController::LoadFromConfig);
-		PersistentLayout = FLayoutSaveRestore::LoadFromConfig(LiveLinkHubLayoutIni, DefaultLayout);
-	}
-
+	const FName LayoutName = TEXT("LiveLinkHub_v1.1");
+	const TSharedRef<FTabManager::FLayout> DefaultLayout =
+		FTabManager::NewLayout(LayoutName)
+		->AddArea
+		(
+			// Toolkits window
+			FTabManager::NewPrimaryArea()
+			->Split
+			(
+				FTabManager::NewStack()
+				->SetSizeCoefficient(1.0f)
+				->AddTab("StandaloneToolkit", ETabState::ClosedTab)
+			)
+		);
 
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FLiveLinkHubWindowController::RestoreFrom);
 		constexpr bool bEmbedTitleAreaContent = true;
-		const TSharedPtr<SWidget> Content = FGlobalTabmanager::Get()->RestoreFrom(PersistentLayout.ToSharedRef(), RootWindow, bEmbedTitleAreaContent, EOutputCanBeNullptr::Never);
+		const TSharedPtr<SWidget> Content = FGlobalTabmanager::Get()->RestoreFrom(DefaultLayout, RootWindow, bEmbedTitleAreaContent, EOutputCanBeNullptr::Never);
 		RootWindow->SetContent(Content.ToSharedRef());
 	}
 
@@ -99,23 +94,16 @@ void FLiveLinkHubWindowController::RestoreLayout()
 	constexpr bool bForceWindowToFront = true;
 	RootWindow->BringToFront(bForceWindowToFront);
 
-	MainTabController->OpenTab();
+	// Pass a dummy object to the asset editor since we're not actually editing an object.
+	UObject* DummyObject = GetMutableDefault<UObject>();
+	AssetEditorToolkit->InitAssetEditor(EToolkitMode::Standalone, nullptr, "LiveLinkHub", DefaultLayout, /*bCreateDefaultStandaloneMenu*/true, /*bCreateDefaultToolbar*/true, DummyObject, /*bInIsToolbarFocusable*/true, true, {});
+
+	FGlobalTabmanager::Get()->SetMainTab(FTabId("StandaloneToolkit"));
 }
 
 TSharedPtr<FModalWindowManager> FLiveLinkHubWindowController::InitializeSlateApplication()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLiveLinkHubWindowController::InitializeSlateApplication);
-
-#if IS_PROGRAM
-	FSlateApplication::InitializeAsStandaloneApplication(GetStandardStandaloneRenderer());
-
-	// @hack This call will silently fail since we're running a commandlet, so pretend like we aren't one for it.
-	// In the future the slate code should be changed to allow visual commandlets to enable high dpi mode.
-	const bool bIsRunningCommandlet = PRIVATE_GIsRunningCommandlet;
-	PRIVATE_GIsRunningCommandlet = false;
-	FSlateApplication::InitHighDPI(true);
-	PRIVATE_GIsRunningCommandlet = bIsRunningCommandlet;
-#endif
 
 	const FText ApplicationTitle = LOCTEXT("AppTitle", "Live Link Hub");
 	FGlobalTabmanager::Get()->SetApplicationTitle(ApplicationTitle);
@@ -137,21 +125,15 @@ void FLiveLinkHubWindowController::InitComponents(const TSharedRef<FTabManager::
 
 void FLiveLinkHubWindowController::OnWindowClosed(const TSharedRef<SWindow>& Window)
 {
-	SaveLayout();
+	if (TSharedPtr<FLiveLinkHub> LiveLinkHub = FLiveLinkHub::Get())
+	{
+		LiveLinkHub->OnClose();
+	}
+
 	RootWindow.Reset();
 
-#if !IS_PROGRAM
 	RequestEngineExit(TEXT("FLiveLinkHubWindowController::OnWindowClosed"));
-#endif
 }
 
-void FLiveLinkHubWindowController::SaveLayout() const
-{
-	if (PersistentLayout)
-	{
-		FLayoutSaveRestore::SaveToConfig(LiveLinkHubLayoutIni, PersistentLayout.ToSharedRef());
-	    GConfig->Flush(false, LiveLinkHubLayoutIni);
-	}
-}
 
 #undef LOCTEXT_NAMESPACE 

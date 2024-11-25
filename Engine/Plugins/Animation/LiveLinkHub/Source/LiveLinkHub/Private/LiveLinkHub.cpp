@@ -13,6 +13,7 @@
 #include "LiveLinkEditorSettings.h"
 #include "LiveLinkHubClient.h"
 #include "LiveLinkHubCommands.h"
+#include "LiveLinkHubCreatorAppMode.h"
 #include "LiveLinkHubSubjectSettings.h"
 #include "LiveLinkHubTicker.h"
 #include "LiveLinkProviderImpl.h"
@@ -38,18 +39,31 @@ namespace LiveLinkHubInternalUtils
 	}
 }
 
+TSharedPtr<FLiveLinkHub> FLiveLinkHub::Get()
+{
+	TSharedPtr<FLiveLinkHub> Hub;
+	if (FLiveLinkHubModule* LiveLinkHubModule = FModuleManager::Get().GetModulePtr<FLiveLinkHubModule>("LiveLinkHub"))
+	{
+		Hub = LiveLinkHubModule->GetLiveLinkHub();
+	}
+
+	return Hub;
+}
+
 void FLiveLinkHub::Initialize(FLiveLinkHubTicker& Ticker)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FLiveLinkHub::Initialize);
+	
+	TSharedRef<FLiveLinkHub> LiveLinkHub = SharedThis<FLiveLinkHub>(this);
 
 	// We must register the livelink client first since we might rely on the modular feature to initialize the controllers/managers.
 	if (GetDefault<ULiveLinkHubSettings>()->bTickOnGameThread)
 	{
-		LiveLinkHubClient = MakeShared<FLiveLinkHubClient>(AsShared());
+		LiveLinkHubClient = MakeShared<FLiveLinkHubClient>(LiveLinkHub);
 	}
 	else
 	{
-		LiveLinkHubClient = MakeShared<FLiveLinkHubClient>(AsShared(), Ticker.OnTick());
+		LiveLinkHubClient = MakeShared<FLiveLinkHubClient>(LiveLinkHub, Ticker.OnTick());
 	}
 
 	IModularFeatures::Get().RegisterModularFeature(ILiveLinkClient::ModularFeatureName, LiveLinkHubClient.Get());
@@ -74,9 +88,8 @@ void FLiveLinkHub::Initialize(FLiveLinkHubTicker& Ticker)
 		TRACE_CPUPROFILER_EVENT_SCOPE(FLiveLinkHub::InitializeControllers);
 		RecordingController = MakeShared<FLiveLinkHubRecordingController>();
 		PlaybackController = MakeShared<FLiveLinkHubPlaybackController>();
-		RecordingListController = MakeShared<FLiveLinkHubRecordingListController>(AsShared());
+		RecordingListController = MakeShared<FLiveLinkHubRecordingListController>(LiveLinkHub);
 		ClientsController = MakeShared<FLiveLinkHubClientsController>(LiveLinkProvider.ToSharedRef());
-		CommandList = MakeShared<FUICommandList>();
 		SubjectController = MakeShared<FLiveLinkHubSubjectController>();
 	}
 
@@ -86,11 +99,23 @@ void FLiveLinkHub::Initialize(FLiveLinkHubTicker& Ticker)
 void FLiveLinkHub::InitializePostEngineInit()
 {
 	FLiveLinkHubCommands::Register();
-	BindCommands();
 
-	FString LiveLinkHubLayoutIni = GConfig->GetConfigFilename(TEXT("LiveLinkHubLayout"));
-	WindowController = MakeShared<FLiveLinkHubWindowController>(FLiveLinkHubWindowInitParams{ LiveLinkHubLayoutIni });
-	WindowController->RestoreLayout();
+	TabManager = FGlobalTabmanager::Get();
+
+	AddLiveLinkHubApplicationMode("CreatorMode", MakeShared<FLiveLinkHubCreatorAppMode>(SharedThis<FWorkflowCentricApplication>(this)));
+
+	for (ILiveLinkHubApplicationModeFactory* Factory : IModularFeatures::Get().GetModularFeatureImplementations<ILiveLinkHubApplicationModeFactory>(ILiveLinkHubApplicationModeFactory::ModularFeatureName))
+	{
+		TSharedRef<FLiveLinkHubApplicationMode> AppMode = Factory->CreateApplicationMode(SharedThis<FWorkflowCentricApplication>(this));
+		AddLiveLinkHubApplicationMode(AppMode->GetModeName(), MoveTemp(AppMode));
+	}
+
+	IModularFeatures::Get().OnModularFeatureRegistered().AddSP(this, &FLiveLinkHub::OnModularFeatureRegistered);
+
+	WindowController = MakeShared<FLiveLinkHubWindowController>();
+	
+	WindowController->RestoreLayout(AsShared());
+	SetCurrentMode("CreatorMode");
 
 	LiveLinkHubClient->OnStaticDataReceived_AnyThread().AddSP(this, &FLiveLinkHub::OnStaticDataReceived_AnyThread);
 	LiveLinkHubClient->OnFrameDataReceived_AnyThread().AddSP(this, &FLiveLinkHub::OnFrameDataReceived_AnyThread);
@@ -169,6 +194,20 @@ TSharedPtr<FLiveLinkHubPlaybackController> FLiveLinkHub::GetPlaybackController()
 	return PlaybackController;
 }
 
+void FLiveLinkHub::MapToolkitCommands()
+{
+	const FLiveLinkHubCommands& Commands = FLiveLinkHubCommands::Get();
+	TSharedPtr<FUICommandList> CommandList = GetToolkitCommands();
+
+	CommandList->MapAction(Commands.NewConfig, FExecuteAction::CreateSP(this, &FLiveLinkHub::NewConfig));
+	CommandList->MapAction(Commands.OpenConfig, FExecuteAction::CreateSP(this, &FLiveLinkHub::OpenConfig));
+	CommandList->MapAction(Commands.SaveConfigAs, FExecuteAction::CreateSP(this, &FLiveLinkHub::SaveConfigAs));
+	CommandList->MapAction(Commands.SaveConfig, FExecuteAction::CreateSP(this, &FLiveLinkHub::SaveConfig),
+		FCanExecuteAction::CreateSP(this, &FLiveLinkHub::CanSaveConfig));
+
+	FLiveLinkHubApplication::MapToolkitCommands();
+}
+
 void FLiveLinkHub::OnStaticDataReceived_AnyThread(const FLiveLinkSubjectKey& InSubjectKey, TSubclassOf<ULiveLinkRole> InRole, const FLiveLinkStaticDataStruct& InStaticDataStruct) const
 {
 	if (RecordingController->IsRecording())
@@ -197,16 +236,6 @@ void FLiveLinkHub::OnSubjectMarkedPendingKill_AnyThread(const FLiveLinkSubjectKe
 	LiveLinkProvider->RemoveSubject(OverridenName);
 }
 
-void FLiveLinkHub::BindCommands()
-{
-	const FLiveLinkHubCommands& Commands = FLiveLinkHubCommands::Get();
-	CommandList->MapAction(Commands.NewConfig, FExecuteAction::CreateSP(this, &FLiveLinkHub::NewConfig));
-	CommandList->MapAction(Commands.OpenConfig, FExecuteAction::CreateSP(this, &FLiveLinkHub::OpenConfig));
-	CommandList->MapAction(Commands.SaveConfigAs, FExecuteAction::CreateSP(this, &FLiveLinkHub::SaveConfigAs));
-	CommandList->MapAction(Commands.SaveConfig, FExecuteAction::CreateSP(this, &FLiveLinkHub::SaveConfig),
-		FCanExecuteAction::CreateSP(this, &FLiveLinkHub::CanSaveConfig));
-}
-
 void FLiveLinkHub::NewConfig()
 {
 	SessionManager->NewSession();
@@ -230,6 +259,17 @@ void FLiveLinkHub::SaveConfig()
 void FLiveLinkHub::OpenConfig()
 {
 	SessionManager->RestoreSession();
+}
+
+void FLiveLinkHub::OnModularFeatureRegistered(const FName& Type, IModularFeature* ModularFeature)
+{
+	if (Type == ILiveLinkHubApplicationModeFactory::ModularFeatureName)
+	{
+		ILiveLinkHubApplicationModeFactory* Factory = static_cast<ILiveLinkHubApplicationModeFactory*>(ModularFeature);
+
+		TSharedRef<FLiveLinkHubApplicationMode> AppMode = Factory->CreateApplicationMode(SharedThis<FWorkflowCentricApplication>(this));
+		AddLiveLinkHubApplicationMode(AppMode->GetModeName(), MoveTemp(AppMode));
+	}
 }
 
 void FLiveLinkHub::RegisterLiveLinkHubSettings()

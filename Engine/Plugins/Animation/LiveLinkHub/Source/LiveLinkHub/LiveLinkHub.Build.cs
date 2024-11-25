@@ -40,6 +40,7 @@ public class LiveLinkHub : ModuleRules
 				"Slate",
 				"SlateCore",
 				"StandaloneRenderer",
+				"StatusBar",
 				"TimeManagement",
 				"ToolMenus",
 				"ToolWidgets",
