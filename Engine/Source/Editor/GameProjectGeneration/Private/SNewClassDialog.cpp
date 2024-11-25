@@ -268,7 +268,7 @@ void SNewClassDialog::Construct( const FArguments& InArgs )
 	{
 		BlueprintPathConfig.DefaultPath = NewClassPath;
 		BlueprintPathConfig.bFocusSearchBoxWhenOpened = false;
-		BlueprintPathConfig.bAllowContextMenu = false;
+		BlueprintPathConfig.bAllowContextMenu = true;
 		BlueprintPathConfig.bAllowClassesFolder = false;
 		BlueprintPathConfig.bAllowReadOnlyFolders = false;
 		BlueprintPathConfig.OnPathSelected = FOnPathSelected::CreateSP(this, &SNewClassDialog::OnBlueprintPathSelected);
