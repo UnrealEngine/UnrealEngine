@@ -318,6 +318,11 @@ namespace UnrealGameSync
 				case Panel panel:
 					panel.BorderStyle = BorderStyle.None;
 					break;
+				case DataGridView dataGridView:
+					dataGridView.BackgroundColor = Theme.InputBackgroundColor;
+					dataGridView.DefaultCellStyle.BackColor = Theme.InputBackgroundColor;
+					dataGridView.ForeColor = control.Enabled ? Theme.TextColor : Theme.DimmedText;
+					break;
 			}
 		}
 
