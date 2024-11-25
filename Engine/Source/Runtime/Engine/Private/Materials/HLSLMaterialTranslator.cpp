@@ -660,12 +660,6 @@ void FHLSLMaterialTranslator::FSubstrateCompilationContext::Initialise()
 	SubstrateThicknessStack.SetNum(0);
 }
 
-void FHLSLMaterialTranslator::AppendVersionString(FString& Output, EShaderPlatform Platform)
-{
-	FShaderKeyGenerator KeyGen(Output);
-	AppendVersion(KeyGen, Platform);
-}
-
 void FHLSLMaterialTranslator::AppendVersion(FShaderKeyGenerator& KeyGen, EShaderPlatform Platform)
 {
 	static const FGuid DDCVersion = FDevSystemGuids::GetSystemGuid(FDevSystemGuids::Get().MaterialTranslationDDCVersion);
