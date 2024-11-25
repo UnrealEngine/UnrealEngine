@@ -15,7 +15,7 @@ enum class ERuntimePartitionCellBoundsMethod : uint8
 };
 
 UCLASS(Abstract, CollapseCategories)
-class URuntimePartition : public UObject
+class ENGINE_API URuntimePartition : public UObject
 {
 	GENERATED_UCLASS_BODY()
 
