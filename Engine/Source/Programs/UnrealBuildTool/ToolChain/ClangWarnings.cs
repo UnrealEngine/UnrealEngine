@@ -60,6 +60,8 @@ namespace UnrealBuildTool
 			if (ClangVersion >= new VersionNumber(19))
 			{
 				Arguments.Add("-Wno-extra-qualification");              // https://clang.llvm.org/docs/DiagnosticsReference.html#wextra-qualification					// new warning for clang 19
+				Arguments.Add("-Wno-cast-function-type-mismatch");
+				Arguments.Add("-Wno-missing-template-arg-list-after-template-kw");
 			}
 
 			Arguments.Add("-Wno-gnu-string-literal-operator-template"); // https://clang.llvm.org/docs/DiagnosticsReference.html#wgnu-string-literal-operator-template	// We use this feature to allow static FNames.

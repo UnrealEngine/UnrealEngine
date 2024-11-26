@@ -69,7 +69,7 @@ public:
 		this->bIsConvex = MObject->IsConvex();
 		this->bDoCollide = MObject->GetDoCollide();
 		this->OuterMargin = FRealSingle(InMargin);
-		SetMargin(OuterMargin + MObject->GetMargin());
+		SetMargin(OuterMargin + MObject->GetMarginf());
 	}
 
 	TImplicitObjectInstanced(const ObjectType& Object, const FReal InMargin = 0)
@@ -92,7 +92,7 @@ public:
 		this->bIsConvex = MObject->IsConvex();
 		this->bDoCollide = MObject->GetDoCollide();
 		this->OuterMargin = Other.OuterMargin;
-		SetMargin(Other.GetMargin());
+		SetMargin(Other.GetMarginf());
 	}
 
 	static constexpr EImplicitObjectType StaticType()
