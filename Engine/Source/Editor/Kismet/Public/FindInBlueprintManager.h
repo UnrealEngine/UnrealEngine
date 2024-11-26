@@ -706,6 +706,9 @@ public:
 	/** Dumps the full index cache to the given stream (for debugging purposes) */
 	void DumpCache(FArchive& Ar);
 
+	/** Randomly initiates a partial rebuild of the index cache (for debugging purposes) */
+	void DoRandomIndexCacheRebuild();
+
 public:
 	/** Converts a string of hex characters, previously converted by ConvertFTextToHexString, to an FText. */
 	static FText ConvertHexStringToFText(FString InHexString);
