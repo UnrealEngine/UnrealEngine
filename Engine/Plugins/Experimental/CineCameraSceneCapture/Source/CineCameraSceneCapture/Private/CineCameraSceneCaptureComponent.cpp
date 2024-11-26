@@ -88,7 +88,6 @@ public:
 		}
 	}
 
-	virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override {};
 	//~ End FSceneViewExtensionBase Interface
 
 	/** 

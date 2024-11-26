@@ -213,9 +213,6 @@ public:
 	: FSceneViewExtensionBase( AutoRegister )
 	{}
 
-	virtual void SetupViewFamily(FSceneViewFamily& InViewFamily) override {}
-	virtual void SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView) override {}
-	virtual void BeginRenderViewFamily(FSceneViewFamily& InViewFamily) override {}
 	virtual void PostCreateSceneRenderer(const FSceneViewFamily& InViewFamily, ISceneRenderer* Renderer) override
 	{
 		RenderMeshEdges(static_cast<FSceneRenderer*>(Renderer)->ViewFamily);
