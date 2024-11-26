@@ -4749,13 +4749,7 @@ private:
 
                         if (auto Overridden = OverriddenMember->AsNullable<CDataDefinition>())
                         {
-                            if (Overridden->_EnclosingScope.GetKind() == CScope::EKind::Interface)
-                            {
-                                AppendGlitch(*Class->_Definition->GetAstNode(),
-                                EDiagnostic::ErrSemantic_Unimplemented,
-                                CUTF8String("Not possible to override a var defined in an interface, yet."));
-                            }
-                            else if (Overridden->_OptionalAccessors)
+                            if (Overridden->_OptionalAccessors)
                             {
                                 // glitch if the data member is overriding a data member that has custom accessors,
                                 AppendGlitch(
@@ -8004,11 +7998,11 @@ private:
         SClassVarAccessorFunctions& Accessors,
         SExprCtx ExprCtx)
     {
-        if (!Var || CScope::EKind::Class != DataDefAst->_DataMember->_EnclosingScope.GetKind())
+        if (!Var || DataDefAst->_DataMember->_EnclosingScope.GetKind() != Cases<CScope::EKind::Class, CScope::EKind::Interface>)
         {
             AppendGlitch(*DataDefAst,
                          EDiagnostic::ErrSemantic_InvalidAttribute,
-                         "<getter(...)> and <setter(...)> attributes may only be used with class `var` fields.");
+                         "<getter(...)> and <setter(...)> attributes may only be used with class and interface `var` fields.");
             return {};
         }
 
@@ -14033,7 +14027,29 @@ private:
         TArray<SDataMemberInfo> _DataMemberInfos;
     };
 
-    SDataMemberIndex GetArchetypeInstantiationMemberIndex(const CClass& Class)
+    void PopulateArchetypeInstantiationMemberIndex(SDataMemberIndex& DataMemberIndex, VisitStampType VisitStamp, const CClass* IndexingClass, const CInterface& Interface)
+    {
+        for (CInterface* SuperInterface : Interface._SuperInterfaces)
+        {
+            PopulateArchetypeInstantiationMemberIndex(DataMemberIndex, VisitStamp, IndexingClass, *SuperInterface);
+        }
+
+        for (const TSRef<CDataDefinition>& DataMember : Interface.GetDefinitionsOfKind<CDataDefinition>())
+        {
+            // if we are already marked as visited, skip further processing
+            if (!DataMember->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitStamp))
+            {
+                // already marked as visited (by an overriding member)
+                continue;
+            }
+            DataMemberIndex._DataMemberInfos.Add({
+                DataMember,
+                IndexingClass,
+                !DataMember->HasInitializer() });
+        }
+    }
+
+    SDataMemberIndex PopulateArchetypeInstantiationMemberIndex(const CClass& Class)
     {
         SDataMemberIndex DataMemberIndex;
 
@@ -14056,19 +14072,7 @@ private:
             }
             for (CInterface* Interface : IndexingClass->_SuperInterfaces)
             {
-                for (const TSRef<CDataDefinition>& DataMember : Interface->GetDefinitionsOfKind<CDataDefinition>())
-                {
-                    // if we are already marked as visited, skip further processing
-                    if (!DataMember->TryMarkOverriddenAndConstrainedDefinitionsVisited(VisitStamp))
-                    {
-                        // already marked as visited (by an overriding member)
-                        continue;
-                    }
-                    DataMemberIndex._DataMemberInfos.Add({
-                        DataMember,
-                        IndexingClass,
-                        !DataMember->HasInitializer() });
-                }
+                PopulateArchetypeInstantiationMemberIndex(DataMemberIndex, VisitStamp, IndexingClass, *Interface);
             }
         }
 
@@ -14497,7 +14501,7 @@ private:
                 if (!VerseFN::UploadedAtFNVersion::AttributesRequireComputes(_Context._Package->_UploadedAtFNVersion) &&
                     SemanticTypeUtils::IsAttributeType(Class))
                 {
-                    SDataMemberIndex DataMemberIndex = GetArchetypeInstantiationMemberIndex(*Class);
+                    SDataMemberIndex DataMemberIndex = PopulateArchetypeInstantiationMemberIndex(*Class);
                     SExprCtx NewExprCtx = ExprCtx.With(EffectSets::Transacts);
                     AnalyzeArchetypeInstantiation(*InstantiationAst, *Class, DataMemberIndex, NewExprCtx);
                 }
@@ -14506,7 +14510,7 @@ private:
                     // Require that the class's constructor effects are allowed in the current context.
                     RequireEffects(*InstantiationAst, Class->_ConstructorEffects, ExprCtx.AllowedEffects, "archetype instantiation constructs a class that");
 
-                    SDataMemberIndex DataMemberIndex = GetArchetypeInstantiationMemberIndex(*Class);
+                    SDataMemberIndex DataMemberIndex = PopulateArchetypeInstantiationMemberIndex(*Class);
                     AnalyzeArchetypeInstantiation(*InstantiationAst, *Class, DataMemberIndex, ExprCtx);
                 }
             }
@@ -15929,13 +15933,6 @@ private:
                 AppendGlitch(DefinitionAst,
                     EDiagnostic::ErrSemantic_Unimplemented,
                     CUTF8String("Fields in interfaces can not be overridden: %s.", VarName.AsCString()).AsCString());
-                return TSRef<CExprError>::New();
-            }
-            if (!DataDefinition->IsVar())
-            {
-                AppendGlitch(DefinitionAst,
-                    EDiagnostic::ErrSemantic_Unimplemented,
-                    CUTF8String("Only mutable fields are allowed in interfaces: %s.", VarName.AsCString()).AsCString());
                 return TSRef<CExprError>::New();
             }
 #if !WITH_VERSE_BPVM

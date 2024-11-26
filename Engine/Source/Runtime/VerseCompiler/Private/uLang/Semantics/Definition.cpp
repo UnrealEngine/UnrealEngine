@@ -25,6 +25,16 @@ CDefinition::~CDefinition()
     //ULANG_ASSERTF(!GetIrNode(true), "Expected %s definition IR node link to be cleared before definition is destroyed", DefinitionKindAsCString(GetKind()));
 }
 
+const CDefinition& CDefinition::GetBaseClassOverriddenDefinition() const 
+{
+    const CDefinition* BaseOverriddenDefinition = this;
+    while (BaseOverriddenDefinition->GetOverriddenDefinition() != nullptr && BaseOverriddenDefinition->GetOverriddenDefinition()->_EnclosingScope.GetKind() != CScope::EKind::Interface)
+    {
+        BaseOverriddenDefinition = BaseOverriddenDefinition->GetOverriddenDefinition();
+    }
+    return *BaseOverriddenDefinition;
+}
+
 SAccessLevel CDefinition::DerivedAccessLevel() const
 {
     const CDefinition& DefinitionAccessibilityRoot = GetDefinitionAccessibilityRoot();

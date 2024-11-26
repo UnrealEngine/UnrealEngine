@@ -174,6 +174,9 @@ public:
         return *BaseOverriddenDefinition;
     }
 
+    // As above but will stop before interface.
+    const CDefinition& GetBaseClassOverriddenDefinition() const;
+
     const CDefinition* GetPrototypeDefinition() const { return _PrototypeDefinition; }
 
     void SetConstrainedDefinition(const CDefinition& ConstrainedDefinition)

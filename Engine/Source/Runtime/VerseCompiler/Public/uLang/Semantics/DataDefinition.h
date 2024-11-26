@@ -86,6 +86,10 @@ public:
     {
         return CDefinition::GetBaseOverriddenDefinition().AsChecked<CDataDefinition>();
     }
+    const CDataDefinition& GetBaseClassOverriddenDefinition() const
+    {
+        return CDefinition::GetBaseClassOverriddenDefinition().AsChecked<CDataDefinition>();
+    }
 
     void SetHasInitializer()
     {
