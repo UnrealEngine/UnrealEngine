@@ -4,34 +4,32 @@
 #include "Styling/ISlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 
-FSlateIcon FSlateIconFinder::FindIconForClass(const UClass* InClass, const FName& InDefaultName)
+FSlateIcon FSlateIconFinder::FindIconForClass(const UStruct* InStruct, const FName& InDefaultName)
 {
-	return FindCustomIconForClass(InClass, TEXT("ClassIcon"), InDefaultName);
+	return FindCustomIconForClass(InStruct, TEXT("ClassIcon"), InDefaultName);
 }
 
-FSlateIcon FSlateIconFinder::FindCustomIconForClass(const UClass* InClass, const TCHAR* StyleBasePath, const FName& InDefaultName)
+FSlateIcon FSlateIconFinder::FindCustomIconForClass(const UStruct* InStruct, const TCHAR* InStyleBasePath, const FName& InDefaultName)
 {
-	FSlateIcon Icon;
-
-	FString IconPath(StyleBasePath);
+	FString IconPath(InStyleBasePath);
 	IconPath += TEXT(".");
 	const int32 BastPathLength = IconPath.Len();
 
-	if (InClass)
+	if (InStruct)
 	{
-		// walk up class hierarchy until we find an icon
-		const UClass* CurrentClass = InClass;
-		while ( CurrentClass)
+		// walk up struct hierarchy until we find an icon
+		const UStruct* CurrentStruct = InStruct;
+		while (CurrentStruct)
 		{
-			CurrentClass->AppendName(IconPath);
-			Icon = FindIcon(*IconPath);
+			CurrentStruct->AppendName(IconPath);
+			FSlateIcon Icon = FindIcon(*IconPath);
 
 			if (Icon.IsSet())
 			{
 				return Icon;
 			}
 
-			CurrentClass = CurrentClass->GetSuperClass();
+			CurrentStruct = CurrentStruct->GetSuperStruct();
 			IconPath.RemoveAt(BastPathLength, IconPath.Len() - BastPathLength, EAllowShrinking::No);
 		}
 	}
@@ -46,16 +44,16 @@ FSlateIcon FSlateIconFinder::FindCustomIconForClass(const UClass* InClass, const
 	return FindIcon(InDefaultName);
 }
 
-FSlateIcon FSlateIconFinder::FindIcon(const FName& IconName)
+FSlateIcon FSlateIconFinder::FindIcon(const FName& InIconName)
 {
 	FSlateIcon Icon;
 
 	FSlateStyleRegistry::IterateAllStyles(
 		[&](const ISlateStyle& Style)
 		{
-			if (Style.GetOptionalBrush(IconName, nullptr, nullptr))
+			if (Style.GetOptionalBrush(InIconName, nullptr, nullptr))
 			{
-				Icon = FSlateIcon(Style.GetStyleSetName(), IconName);
+				Icon = FSlateIcon(Style.GetStyleSetName(), InIconName);
 				// terminate iteration
 				return false;
 			}

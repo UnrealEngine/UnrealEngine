@@ -225,7 +225,7 @@ const FSlateBrush* SInstancedStructPicker::GetDisplayValueIcon() const
 	const UScriptStruct* CommonStruct = nullptr;
 	if (UE::StructUtils::Private::GetCommonScriptStruct(StructProperty, CommonStruct) == FPropertyAccess::Success)
 	{
-		return FSlateIconFinder::FindIconBrushForClass(UScriptStruct::StaticClass());
+		return FSlateIconFinder::FindIconBrushForClass(CommonStruct, "ClassIcon.Object");
 	}
 
 	return nullptr;

@@ -13,51 +13,51 @@ class FSlateIconFinder
 public:
 
 	/**
-	 * Find the icon to use for the supplied class
+	 * Find the icon to use for the supplied struct
 	 *
-	 * @param InClass			The class to locate an icon for
+	 * @param InStruct			The struct to locate an icon for
 	 * @param InDefaultName		The default icon name to use, if no specialized icon could be found
-	 * @return An FSlateIcon structure defining the class's icon
+	 * @return An FSlateIcon structure defining the struct's icon
 	 */
-	static SLATECORE_API FSlateIcon FindIconForClass(const UClass* InClass, const FName& InDefaultName = FName());
+	static SLATECORE_API FSlateIcon FindIconForClass(const UStruct* InStruct, const FName& InDefaultName = FName());
 
 	/**
-	 * Find a custom icon to use for the supplied class, according to the specified base style
+	 * Find a custom icon to use for the supplied struct, according to the specified base style
 	 *
-	 * @param InClass			The class to locate an icon for
+	 * @param InStruct			The struct to locate an icon for
 	 * @param InStyleBasePath	Style base path to use for the search (e.g. ClassIcon, or ClassThumbnail)
 	 * @param InDefaultName		The default icon name to use, if no specialized icon could be found
-	 * @return An FSlateIcon structure defining the class's icon
+	 * @return An FSlateIcon structure defining the struct's icon
 	 */
-	static SLATECORE_API FSlateIcon FindCustomIconForClass(const UClass* InClass, const TCHAR* StyleBasePath, const FName& InDefaultName = FName());
+	static SLATECORE_API FSlateIcon FindCustomIconForClass(const UStruct* InStruct, const TCHAR* InStyleBasePath, const FName& InDefaultName = FName());
 
 	/**
-	 * Find a slate brush to use for the supplied class's icon
+	 * Find a slate brush to use for the supplied struct's icon
 	 *
-	 * @param InClass			The class to locate an icon for
+	 * @param InStruct			The struct to locate an icon for
 	 * @param InDefaultName		The default icon name to use, if no specialized icon could be found
 	 * @return A slate brush, or nullptr if no icon was found
 	 */
-	static const FSlateBrush* FindIconBrushForClass(const UClass* InClass, const FName& InDefaultName = FName())
+	static const FSlateBrush* FindIconBrushForClass(const UStruct* InStruct, const FName& InDefaultName = FName())
 	{
-		return FindIconForClass(InClass, InDefaultName).GetIcon();
+		return FindIconForClass(InStruct, InDefaultName).GetIcon();
 	}
 	
 	/**
-	 * Find a custom icon to use for the supplied class, according to the specified base style
+	 * Find a custom icon to use for the supplied struct, according to the specified base style
 	 *
-	 * @param InClass			The class to locate an icon for
+	 * @param InStruct			The struct to locate an icon for
 	 * @param InStyleBasePath	Style base path to use for the search (e.g. ClassIcon, or ClassThumbnail)
 	 * @param InDefaultName		The default icon name to use, if no specialized icon could be found
 	 * @return A slate brush, or nullptr if no icon was found
 	 */
-	static const FSlateBrush* FindCustomIconBrushForClass(const UClass* InClass, const TCHAR* StyleBasePath, const FName& InDefaultName = FName())
+	static const FSlateBrush* FindCustomIconBrushForClass(const UStruct* InStruct, const TCHAR* InStyleBasePath, const FName& InDefaultName = FName())
 	{
-		return FindCustomIconForClass(InClass, StyleBasePath, InDefaultName).GetIcon();
+		return FindCustomIconForClass(InStruct, InStyleBasePath, InDefaultName).GetIcon();
 	}
 
 	/**
-	 * Find the first occurance of a brush represented by the specified IconName in any of the registered style sets
+	 * Find the first occurrence of a brush represented by the specified IconName in any of the registered style sets
 	 * @param InIconName 		The fully qualified style name of the icon to find
 	 * @return An FSlateIcon structure
 	 */
