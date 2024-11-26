@@ -935,8 +935,8 @@ private:
 	FIoRequestQueue CompletedRequests;
 	FChunkRequestQueue HttpRequests;
 	TArray<FChunkRequest*> PendingCacheGets;
+	FBackendStatus BackendStatus; 
 	FOnDemandIoBackendStats Stats;
-	FBackendStatus BackendStatus;
 	FAvailableEps AvailableEps;
 	FDistributedEndpointUrl DistributionUrl;
 	FEventRef DistributedEndpointEvent;
