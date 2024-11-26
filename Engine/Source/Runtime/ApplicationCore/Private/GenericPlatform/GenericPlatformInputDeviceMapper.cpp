@@ -734,6 +734,8 @@ FPlatformUserId FGenericPlatformInputDeviceMapper::AllocateNewUserId()
 
 	AllocatedPlatformUserIds.AddUnique(LastPlatformUserId);
 
+	UE_LOG(LogInputDeviceMapper, Log, TEXT("[%hs] Allocating a new PlatformUserId %d"), __func__, LastPlatformUserId.GetInternalId());
+
 	// We want to warn about this state happening, but not crash the application or anything. 
 	// Each platform has a specific number of platform users which can be signed on at any given time
 	// so going over that amount would cause undefined behavior such as your input no being routed correctly
