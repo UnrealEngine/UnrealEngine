@@ -27,15 +27,6 @@ public class Party : ModuleRules
 				"Engine",
 			}
 			);
-
-		if (Target.Platform == UnrealTargetPlatform.Win64)
-		{
-		}
-		else if (Target.Platform == UnrealTargetPlatform.Mac)
-		{
-		}
-
-		bDisableAutoRTFMInstrumentation = true;
 	}
 
 	protected virtual bool bUsesPSNSessions { get { return false; } }
