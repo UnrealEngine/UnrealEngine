@@ -76,10 +76,6 @@ void SSplitter::Construct( const SSplitter::FArguments& InArgs )
 	ResizeMode = InArgs._ResizeMode;
 	PhysicalSplitterHandleSize = InArgs._PhysicalSplitterHandleSize;
 	HitDetectionSplitterHandleSize = InArgs._HitDetectionSplitterHandleSize;
-	DragDetectionSplitterHandleSize = FMath::Clamp(
-		InArgs._DragDetectionSplitterHandleSize.Get(PhysicalSplitterHandleSize), // fallback/default to PhysicalSplitterHandleSize
-		PhysicalSplitterHandleSize,
-		HitDetectionSplitterHandleSize); // must be between physical and hover sizes (inclusive)
 	Orientation = InArgs._Orientation;
 	HoveredHandleIndex = INDEX_NONE;
 	HighlightedHandleIndex.Assign(*this, InArgs._HighlightedHandleIndex);
@@ -459,30 +455,15 @@ FReply SSplitter::OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent&
 		// Hit test which handle we are hovering over.
 		int32 PreviousHoveredHandleIndex = HoveredHandleIndex;
 
-		float DistanceFromHandleCenter = 0.0f;
 		HoveredHandleIndex = (Orientation == Orient_Horizontal)
-			? GetHandleBeingResizedFromMousePosition<Orient_Horizontal>( PhysicalSplitterHandleSize, HitDetectionSplitterHandleSize, LocalMousePosition, LayoutChildren, DistanceFromHandleCenter )
-			: GetHandleBeingResizedFromMousePosition<Orient_Vertical>( PhysicalSplitterHandleSize, HitDetectionSplitterHandleSize, LocalMousePosition, LayoutChildren, DistanceFromHandleCenter );
-
-		FReply Reply = FReply::Unhandled();
+			? GetHandleBeingResizedFromMousePosition<Orient_Horizontal>( PhysicalSplitterHandleSize, HitDetectionSplitterHandleSize, LocalMousePosition, LayoutChildren )
+			: GetHandleBeingResizedFromMousePosition<Orient_Vertical>( PhysicalSplitterHandleSize, HitDetectionSplitterHandleSize, LocalMousePosition, LayoutChildren );
 
 		if (HoveredHandleIndex != INDEX_NONE)
 		{
 			if (FindResizeableSlotBeforeHandle(HoveredHandleIndex, Children) <= INDEX_NONE || FindResizeableSlotAfterHandle(HoveredHandleIndex, Children) >= Children.Num())
 			{
 				HoveredHandleIndex = INDEX_NONE;
-			}
-			else if (!HasMouseCapture() && FMath::FloorToInt(DistanceFromHandleCenter) <= DragDetectionSplitterHandleSize / 2.0f)
-			{
-				Reply.CaptureMouse(AsShared());
-			}
-		}
-		else
-		{
-			// Release if no hits, and we have capture
-			if (Reply.GetMouseCaptor().IsValid() == false && HasMouseCapture())
-			{
-				Reply.ReleaseMouseCapture();
 			}
 		}
 
@@ -491,7 +472,7 @@ FReply SSplitter::OnMouseMove( const FGeometry& MyGeometry, const FPointerEvent&
 			OnHandleHovered.ExecuteIfBound(HoveredHandleIndex);
 		}
 
-		return Reply;
+		return FReply::Unhandled();
 	}
 
 }
@@ -548,11 +529,10 @@ FCursorReply SSplitter::OnCursorQuery( const FGeometry& MyGeometry, const FPoint
 
 	TArray<FLayoutGeometry> LayoutChildren = ArrangeChildrenForLayout(MyGeometry);
 
-	// Hit test which handle we are hovering over.
-	float MouseDistanceFromHandle = 0.0f;
+	// Hit test which handle we are hovering over.		
 	const int32 CurrentHoveredHandleIndex = (Orientation == Orient_Horizontal)
-		? GetHandleBeingResizedFromMousePosition<Orient_Horizontal>( PhysicalSplitterHandleSize, HitDetectionSplitterHandleSize, LocalMousePosition, LayoutChildren, MouseDistanceFromHandle )
-		: GetHandleBeingResizedFromMousePosition<Orient_Vertical>( PhysicalSplitterHandleSize, HitDetectionSplitterHandleSize, LocalMousePosition, LayoutChildren, MouseDistanceFromHandle );
+		? GetHandleBeingResizedFromMousePosition<Orient_Horizontal>( PhysicalSplitterHandleSize, HitDetectionSplitterHandleSize, LocalMousePosition, LayoutChildren )
+		: GetHandleBeingResizedFromMousePosition<Orient_Vertical>( PhysicalSplitterHandleSize, HitDetectionSplitterHandleSize, LocalMousePosition, LayoutChildren );
 
 	if (CurrentHoveredHandleIndex != INDEX_NONE &&
 		Children[CurrentHoveredHandleIndex].CanBeResized())
@@ -825,7 +805,7 @@ float SSplitter::ClampChild(const FSlot& ChildSlot, float ProposedSize) const
 
 
 template<EOrientation SplitterOrientation>
-int32 SSplitter::GetHandleBeingResizedFromMousePosition( float InPhysicalSplitterHandleSize, float HitDetectionSplitterHandleSize, FVector2D LocalMousePos, const TArray<FLayoutGeometry>& ChildGeometries, float& OutDistanceFromHandle )
+int32 SSplitter::GetHandleBeingResizedFromMousePosition( float InPhysicalSplitterHandleSize, float HitDetectionSplitterHandleSize, FVector2D LocalMousePos, const TArray<FLayoutGeometry>& ChildGeometries )
 {
 	const int32 AxisIndex = (SplitterOrientation == Orient_Horizontal) ? 0 : 1;
 	const float HalfHitDetectionSplitterHandleSize = ( HitDetectionSplitterHandleSize / 2 );
@@ -838,16 +818,13 @@ int32 SSplitter::GetHandleBeingResizedFromMousePosition( float InPhysicalSplitte
 		FVector2D NextChildOffset = ChildGeometries[ChildIndex].GetOffsetInParentSpace();
 		float PrevBound = PrevChildRect.GetTopLeft().Component(AxisIndex) + PrevChildRect.GetSize().Component(AxisIndex) - HalfHitDetectionSplitterHandleSize + HalfPhysicalSplitterHandleSize;
 		float NextBound = NextChildOffset.Component(AxisIndex) + HalfHitDetectionSplitterHandleSize - HalfPhysicalSplitterHandleSize;
-		float MousePosOnAxis = LocalMousePos.Component(AxisIndex);
 
-		if ( MousePosOnAxis > PrevBound && MousePosOnAxis < NextBound )
+		if ( LocalMousePos.Component(AxisIndex) > PrevBound && LocalMousePos.Component(AxisIndex) < NextBound )
 		{
-			OutDistanceFromHandle = FMath::Abs(MousePosOnAxis - NextChildOffset.Component(AxisIndex));
 			return ChildIndex - 1;
 		}
 	}
 
-	OutDistanceFromHandle = 0.0f;
 	return INDEX_NONE;
 }
 

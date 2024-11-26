@@ -196,8 +196,6 @@ public:
 
 		SLATE_ARGUMENT( float, HitDetectionSplitterHandleSize )
 
-		SLATE_ARGUMENT( TOptional<float>, DragDetectionSplitterHandleSize )
-
 		SLATE_ARGUMENT( float, MinimumSlotHeight )
 
 		SLATE_ATTRIBUTE( int32, HighlightedHandleIndex )
@@ -356,12 +354,11 @@ protected:
 	 * @return The index of the handle being hovered, or INDEX_NONE if we are not hovering a handle.
 	 */
 	template<EOrientation SplitterOrientation>
-	static int32 GetHandleBeingResizedFromMousePosition(  float PhysicalSplitterHandleSize, float HitDetectionSplitterHandleSize, FVector2D LocalMousePos, const TArray<FLayoutGeometry>& ChildGeometries, float& OutDistanceFromHandle );
+	static int32 GetHandleBeingResizedFromMousePosition(  float PhysicalSplitterHandleSize, float HitDetectionSplitterHandleSize, FVector2D LocalMousePos, const TArray<FLayoutGeometry>& ChildGeometries );
 
 	TPanelChildren< FSlot > Children;
 
 	int32 HoveredHandleIndex;
-	int32 DragHandleIndex;
 	TSlateAttribute<int32, EInvalidateWidgetReason::Paint> HighlightedHandleIndex;
 	bool bIsResizing;
 	EOrientation Orientation;
@@ -377,7 +374,6 @@ protected:
 	/** The thickness of the grip area that the user uses to resize a splitter */
 	float PhysicalSplitterHandleSize;
 	float HitDetectionSplitterHandleSize;
-	float DragDetectionSplitterHandleSize;
 
 	const FSplitterStyle* Style;
 };
