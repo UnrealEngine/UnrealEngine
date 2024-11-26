@@ -69158,6 +69158,7 @@
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/ContentBrowser-CameraRig.svg" Hash="7dd814b7100d7062efe0f70a6d64583adc4cf7fb" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/ContentBrowser-CameraRigProxy.svg" Hash="e913e57e2a9dbba57d523dd7a8231bf807b3c654" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/ContentBrowser-CameraVariableCollection.svg" Hash="d5a736eb80f5102d6cbcb986a2b6ba09e3b2da1c" />
+    <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/CurveEditor.svg" Hash="8c8c50beec0ac747f3d94708bbb4eb271d9d8308" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/DebugCategory-BlendStacks.svg" Hash="82ac1e338405874dbeef410df1113f84eefdf2bf" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/DebugCategory-DirectorTree.svg" Hash="dacad774902bb594a99f98f37f1a0c1a3f413107" />
     <File Name="Engine/Plugins/Cameras/GameplayCameras/Content/Icons/DebugCategory-NodeTree.svg" Hash="f384eb8b81c3c512e746b675dc8646a335d99ff6" />
