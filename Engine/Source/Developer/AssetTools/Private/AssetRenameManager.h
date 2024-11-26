@@ -58,9 +58,6 @@ public:
 	/** Filters packages list depending on if it actually has soft object paths pointing to the specific object being renamed */
 	bool CheckPackageForSoftObjectReferences(UPackage* Package, const TMap<FSoftObjectPath, FSoftObjectPath>& AssetRedirectorMap, TMap<FSoftObjectPath, TArray<UObject*>>& OutReferencingObjects) const;
 
-	/** If this returns false, then ExpandAssetsRenameDataWithTheirVariants would just return a copy of its input */
-	bool CanExpandAssetsRenameDataWithTheirVariants(const TArray<FAssetRenameData>& InAssetsAndNames) const;
-
 private:
 	/** Callback used by DiscoverintAssetsDialog to call RenameAssetsAndVariants */
 	void RenameAssetsAndVariantsCallback(TArray<FAssetRenameData> InAssetsRenameData, bool bAutoCheckout, bool bWithDialog) const;

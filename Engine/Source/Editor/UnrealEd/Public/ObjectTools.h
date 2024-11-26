@@ -385,6 +385,16 @@ namespace ObjectTools
 	UNREALED_API void AddExtraObjectsToDelete(TArray< UObject* >& ObjectsToDelete);
 
 	/**
+	 * Gathers additional localized variants to delete
+	 *
+	 * @param	InAssetsToDelete				Initial list of assets to delete
+	 * @param	OutAssetsWithVariantsToDelete	Final list of assets to delete (initial + variants if the user requested it)
+	 *
+	 * @return Whether or not the function succeeded. If it returns false, the delete process should be interrupted.
+	 */
+	UNREALED_API bool AddExtraLocalizedVariantsToDelete(const TArray<FAssetData>& InAssetsToDelete, TArray<FAssetData>& OutAssetsWithVariantsToDelete);
+
+	/**
 	 * Utility function to compose a string list of referencing objects
 	 *
 	 * @param References			Array of references to the relevant object

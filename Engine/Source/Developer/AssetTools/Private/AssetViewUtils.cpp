@@ -435,6 +435,13 @@ bool AssetViewUtils::DeleteFolders(const TArray<FString>& PathsToDelete)
 	TArray<FAssetData> AssetDataList;
 	GetAssetsInPaths(PathsToDelete, AssetDataList);
 
+	// Add localized variants associated with the current assets to delete if the user wants to include them
+	if (!ObjectTools::AddExtraLocalizedVariantsToDelete(AssetDataList, AssetDataList))
+	{
+		// Either the user requested to cancel the current operation or an error occurred that requires interrupting the current operation...
+		return false;
+	}
+
 	const int32 NumAssetsInPaths = AssetDataList.Num();
 	bool bAllowFolderDelete = false;
 	if ( NumAssetsInPaths == 0 )
