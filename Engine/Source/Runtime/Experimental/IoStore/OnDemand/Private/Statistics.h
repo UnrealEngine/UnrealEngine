@@ -3,6 +3,7 @@
 #pragma once
 
 #include "HAL/LowLevelMemTracker.h"
+#include "OnDemandBackendStatus.h"
 #include "ProfilingDebugging/CountersTrace.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
@@ -25,20 +26,12 @@ namespace UE::IoStore
 #	define IAS_STATISTICS_IMPL(...) { return __VA_ARGS__; }
 #endif
 
-enum class EStatsFlags
-{
-	None				= 0,
-	CachingDisabled		= 1 << 0
-};
-
-ENUM_CLASS_FLAGS(EStatsFlags);
-
 class FOnDemandIoBackendStats
 {
 public:
 	static FOnDemandIoBackendStats* Get() IAS_STATISTICS_IMPL(nullptr)
 
-	FOnDemandIoBackendStats(EStatsFlags Flags) IAS_STATISTICS_IMPL()
+	FOnDemandIoBackendStats(FBackendStatus& InStatus) IAS_STATISTICS_IMPL()
 	~FOnDemandIoBackendStats() IAS_STATISTICS_IMPL()
 
 	/** Report analytics not directly associated with a specific endpoint */
@@ -76,7 +69,7 @@ public:
 private:
 
 #if IAS_WITH_STATISTICS
-	EStatsFlags Flags;
+	FBackendStatus& BackendStatus;
 #endif //IAS_WITH_STATISTICS
 };
 

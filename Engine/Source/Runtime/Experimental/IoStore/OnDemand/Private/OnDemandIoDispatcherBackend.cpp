@@ -6,7 +6,6 @@
 #include "Containers/BitArray.h"
 #include "Containers/StringView.h"
 #include "DistributionEndpoints.h"
-#include "GenericPlatform/GenericPlatformCrashContext.h"
 #include "HAL/Event.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "HAL/Platform.h"
@@ -14,6 +13,7 @@
 #include "HAL/PreprocessorHelpers.h"
 #include "HAL/Runnable.h"
 #include "HAL/RunnableThread.h"
+#include "IO/IasCache.h"
 #include "IO/IoAllocators.h"
 #include "IO/IoChunkEncoding.h"
 #include "IO/IoDispatcher.h"
@@ -21,7 +21,6 @@
 #include "IO/IoStatus.h"
 #include "IO/IoStore.h"
 #include "IO/IoStoreOnDemand.h"
-#include "IO/IasCache.h"
 #include "Logging/StructuredLog.h"
 #include "Math/NumericLimits.h"
 #include "Misc/ConfigCacheIni.h"
@@ -30,11 +29,12 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeLock.h"
 #include "Misc/ScopeRWLock.h"
+#include "OnDemandBackendStatus.h"
 #include "OnDemandHttpClient.h"
 #include "OnDemandIoStore.h"
+#include "ProfilingDebugging/IoStoreTrace.h"
 #include "Statistics.h"
 #include "Tasks/Task.h"
-#include "ProfilingDebugging/IoStoreTrace.h"
 
 #include <atomic>
 
@@ -708,167 +708,6 @@ static void LogIoResult(
 };
 
 ///////////////////////////////////////////////////////////////////////////////
-struct FBackendStatus
-{
-	enum class EFlags : uint8
-	{
-		None						= 0,
-		CacheEnabled				= (1 << 0),
-		HttpEnabled					= (1 << 1),
-		HttpError					= (1 << 2),
-		HttpBulkOptionalDisabled	= (1 << 3),
-		AbandonCache				= (1 << 4),
-
-		// When adding new values here, remember to update operator<<(FStringBuilderBase& Sb, EFlags StatusFlags) below!
-	};
-
-	bool IsHttpEnabled() const
-	{
-		return IsHttpEnabled(Flags.load(std::memory_order_relaxed));
-	}
-
-	bool IsHttpEnabled(EIoChunkType ChunkType) const
-	{
-		const uint8 CurrentFlags = Flags.load(std::memory_order_relaxed);
-		return IsHttpEnabled(CurrentFlags) &&
-			(ChunkType != EIoChunkType::OptionalBulkData ||
-				((CurrentFlags & uint8(EFlags::HttpBulkOptionalDisabled)) == 0 && GIasHttpOptionalBulkDataEnabled));
-	}
-
-	bool IsHttpError() const
-	{
-		return HasAnyFlags(EFlags::HttpError);
-	}
-
-	bool IsCacheEnabled() const
-	{
-		return HasAnyFlags(EFlags::CacheEnabled);
-	}
-
-	bool IsCacheWriteable() const
-	{
-		const uint8 CurrentFlags = Flags.load(std::memory_order_relaxed);
-		return (CurrentFlags & uint8(EFlags::CacheEnabled)) && IsHttpEnabled(CurrentFlags); 
-	}
-
-	bool IsCacheReadOnly() const
-	{
-		const uint8 CurrentFlags = Flags.load(std::memory_order_relaxed);
-		return (CurrentFlags & uint8(EFlags::CacheEnabled)) && !IsHttpEnabled(CurrentFlags);
-	}
-
-	bool ShouldAbandonCache() const
-	{
-		return HasAnyFlags(EFlags::AbandonCache);
-	}
-
-	void SetHttpEnabled(bool bEnabled)
-	{
-		AddOrRemoveFlags(EFlags::HttpEnabled, bEnabled, TEXT("HTTP streaming enabled"));
-		FGenericCrashContext::SetEngineData(TEXT("IAS.Enabled"), bEnabled ? TEXT("true") : TEXT("false"));
-	}
-
-	void SetHttpOptionalBulkEnabled(bool bEnabled)
-	{
-		AddOrRemoveFlags(EFlags::HttpBulkOptionalDisabled, bEnabled == false, TEXT("HTTP streaming of optional bulk data disabled"));
-	}
-
-	void SetCacheEnabled(bool bEnabled)
-	{
-		AddOrRemoveFlags(EFlags::CacheEnabled, bEnabled, TEXT("Cache enabled"));
-	}
-
-	void SetHttpError(bool bError)
-	{
-		AddOrRemoveFlags(EFlags::HttpError, bError, TEXT("HTTP streaming error"));
-	}
-
-	void SetAbandonCache(bool bAbandon)
-	{
-		AddOrRemoveFlags(EFlags::AbandonCache, bAbandon, TEXT("Abandon cache"));
-	}
-
-private:
-	static bool IsHttpEnabled(uint8 FlagsToTest)
-	{
-		constexpr uint8 HttpFlags = uint8(EFlags::HttpEnabled) | uint8(EFlags::HttpError);
-		return ((FlagsToTest & HttpFlags) == uint8(EFlags::HttpEnabled)) && GIasHttpEnabled;
-	}
-
-	bool HasAnyFlags(uint8 Contains) const
-	{
-		return (Flags.load(std::memory_order_relaxed) & Contains) != 0;
-	}
-	
-	bool HasAnyFlags(EFlags Contains) const
-	{
-		return HasAnyFlags(uint8(Contains));
-	}
-
-	uint8 AddFlags(EFlags FlagsToAdd)
-	{
-		return Flags.fetch_or(uint8(FlagsToAdd));
-	}
-
-	uint8 RemoveFlags(EFlags FlagsToRemove)
-	{
-		return Flags.fetch_and(~uint8(FlagsToRemove));
-	}
-
-	uint8 AddOrRemoveFlags(EFlags FlagsToAddOrRemove, bool bValue)
-	{
-		return bValue ? AddFlags(FlagsToAddOrRemove) : RemoveFlags(FlagsToAddOrRemove);
-	}
-
-	void AddOrRemoveFlags(EFlags FlagsToAddOrRemove, bool bValue, const TCHAR* DebugText)
-	{
-		const uint8 PrevFlags = AddOrRemoveFlags(FlagsToAddOrRemove, bValue);
-		TStringBuilder<128> Sb;
-		Sb.Append(DebugText)
-			<< TEXT(" '");
-		Sb.Append(bValue ? TEXT("true") : TEXT("false"))
-			<< TEXT("', backend status '(")
-			<< EFlags(PrevFlags)
-			<< TEXT(") -> (")
-			<< EFlags(Flags.load(std::memory_order_relaxed))
-			<< TEXT(")'");
-		UE_LOG(LogIas, Log, TEXT("%s"), Sb.ToString());
-	}
-
-	friend FStringBuilderBase& operator<<(FStringBuilderBase& Sb, EFlags StatusFlags)
-	{
-		if (StatusFlags == EFlags::None)
-		{
-			Sb.Append(TEXT("None"));
-			return Sb;
-		}
-
-		bool bFirst = true;
-		auto AppendIf = [StatusFlags, &Sb, &bFirst](EFlags Contains, const TCHAR* Str)
-		{
-			if (uint8(StatusFlags) & uint8(Contains))
-			{
-				if (!bFirst)
-				{
-					Sb.AppendChar(TEXT('|'));
-				}
-				Sb.Append(Str);
-				bFirst = false;
-			}
-		};
-
-		AppendIf(EFlags::CacheEnabled, TEXT("CacheEnabled"));
-		AppendIf(EFlags::HttpEnabled, TEXT("HttpEnabled"));
-		AppendIf(EFlags::HttpError, TEXT("HttpError"));
-		AppendIf(EFlags::HttpBulkOptionalDisabled, TEXT("HttpBulkOptionalDisabled"));
-		AppendIf(EFlags::AbandonCache, TEXT("AbandonCache"));
-
-		return Sb;
-	}
-
-	std::atomic<uint8> Flags{0};
-};
-///////////////////////////////////////////////////////////////////////////////
 class FOnDemandIoBackend final
 	: public FRunnable
 	, public IOnDemandIoDispatcherBackend
@@ -1118,7 +957,7 @@ private:
 FOnDemandIoBackend::FOnDemandIoBackend(const FOnDemandEndpointConfig& Config, FOnDemandIoStore& InIoStore, TUniquePtr<IIasCache>&& InCache)
 	: IoStore(InIoStore)
 	, Cache(MoveTemp(InCache))
-	, Stats(Cache.IsValid() ? EStatsFlags::None : EStatsFlags::CachingDisabled)
+	, Stats(BackendStatus)
 	, CurrentThreadPriority(EThreadPriority::TPri_Num)
 {
 	EndpointTestPath = Config.TocPath;

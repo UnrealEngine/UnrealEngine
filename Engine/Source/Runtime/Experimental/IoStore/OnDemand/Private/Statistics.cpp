@@ -347,8 +347,8 @@ static FOnDemandIoBackendStats* GStatistics = nullptr;
 static FDelegateHandle GStatisticsEndFrameDelegateHandle;
 static FDelegateHandle GStatisticsOnScreenDelegateHandle;
 
-FOnDemandIoBackendStats::FOnDemandIoBackendStats(EStatsFlags InFlags)
-	: Flags(InFlags)
+FOnDemandIoBackendStats::FOnDemandIoBackendStats(FBackendStatus& InStatus)
+	: BackendStatus(InStatus)
 {
 	static constexpr float OneOver1024 = 1.0f / 1024.0f;
 
@@ -400,7 +400,7 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(EStatsFlags InFlags)
 			static double LastLogTime = 0.0;
 			if (double Time = FPlatformTime::Seconds(); Time - LastLogTime > (double)GIasStatisticsLogInterval)
 			{
-				if (!EnumHasAllFlags(Flags,EStatsFlags::CachingDisabled))
+				if (BackendStatus.IsCacheEnabled())
 				{
 					UE_LOG(LogIas, Log, TEXT("CacheStats: CachedKiB=%d, WrittenKiB=%d, ReadKiB=%d, RejectedKiB=%d, Get=%d, Error=%d, Put=%d, PutReject=%d, PutExisting=%d"),
 						(int32)CCachedKiB, (int32)CWrittenKiB, (int32)CReadKiB, (int32)CRejectedKiB, CGetCount, CErrorCount, CPutCount, CPutRejectCount, CPutExistingCount);
@@ -423,10 +423,19 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(EStatsFlags InFlags)
 		{
 			if (GIasDisplayOnScreenStatistics)
 			{
-				const bool bIsConnected = GHttpConnectCount.Get() > GHttpDisconnectCount.Get();
+				{
+					TStringBuilder<256> BackendStatusText;
+					BackendStatusText << TEXT("IAS Backend Status: ");
+					BackendStatus.ToString(BackendStatusText);
+
+					FCoreDelegates::EOnScreenMessageSeverity Verbosity = BackendStatus.IsHttpError() ?	FCoreDelegates::EOnScreenMessageSeverity::Error :
+																										FCoreDelegates::EOnScreenMessageSeverity::Info;
+
+					Out.Add(Verbosity, FText::FromStringView(BackendStatusText.ToView()));
+				}
 
 				TStringBuilder<256> CachingText;
-				if (!EnumHasAllFlags(Flags, EStatsFlags::CachingDisabled))
+				if (BackendStatus.IsCacheEnabled())
 				{
 					CachingText << TEXT("Cached: ") << FText::AsMemory(GCacheCachedBytes.Get()).ToString();
 					CachingText << TEXT(" | Rejected: ") << FText::AsMemory(GCacheRejectBytes.Get()).ToString();
@@ -440,8 +449,7 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(EStatsFlags InFlags)
 
 				TStringBuilder<256> Builder;
 				Builder.Appendf(
-					TEXT("IAS - %s: %s | Downloaded:%s (%d) Avg %d ms | Retries:%d | Pending:%d"),
-					bIsConnected ? TEXT("Connected") : TEXT("Disconnected"),
+					TEXT("IAS Backend Stats:   %s | Downloaded: %s (%d) Avg %d ms | Retries: %d | Pending: %d"),
 					CachingText.ToString(),
 					*FText::AsMemory(GHttpDownloadedBytes.Get()).ToString(),
 					GHttpGetCount.Get(),
@@ -460,7 +468,7 @@ FOnDemandIoBackendStats::FOnDemandIoBackendStats(EStatsFlags InFlags)
 						GHttpErrorCount.Get()
 					);
 
-					Out.Add(FCoreDelegates::EOnScreenMessageSeverity::Error, FText::FromStringView(Builder.ToView()));
+					Out.Add(FCoreDelegates::EOnScreenMessageSeverity::Error, FText::FromStringView(Warning.ToView()));
 				}
 			}
 		});
@@ -528,7 +536,7 @@ void FOnDemandIoBackendStats::ReportEndPointAnalytics(TArray<FAnalyticsEventAttr
 
 		AppendAnalyticsEventAttributeArray(OutAnalyticsArray
 
-			,TEXT("IasCacheEnabled"), !EnumHasAllFlags(Flags, EStatsFlags::CachingDisabled)
+			,TEXT("IasCacheEnabled"), BackendStatus.IsCacheEnabled()
 
 			,TRACK_DELTA("IasCacheTotalCount", CacheTotalCount)
 			,TRACK_DELTA("IasCacheErrorCount", GCacheErrorCount.Get())
