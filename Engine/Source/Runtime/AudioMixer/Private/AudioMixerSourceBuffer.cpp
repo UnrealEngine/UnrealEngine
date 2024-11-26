@@ -458,10 +458,23 @@ namespace Audio
 					FDecodeAudioTaskResults TaskResult;
 					AsyncRealtimeAudioTask->GetResult(TaskResult);
 					bIsFinishedOrLooped = TaskResult.bIsFinishedOrLooped;
+					
+					extern int32 bDecodersCanReturnPartialBuffersCvar;
+					if (bDecodersCanReturnPartialBuffersCvar)
+					{
+						SourceVoiceBuffers[CurrentBuffer]->AudioData.SetNum(TaskResult.NumSamplesWritten);
 #if ENABLE_AUDIO_DEBUG
-					double AudioDuration = static_cast<double>(MONO_PCM_BUFFER_SAMPLES) / FMath::Max(1., static_cast<double>(SampleRate));
-					UpdateCPUCoreUtilization(TaskResult.CPUDuration, AudioDuration);
+						double AudioDuration = static_cast<double>(TaskResult.NumSamplesWritten) / static_cast<double>(FMath::Max(1, NumChannels * SampleRate));
+						UpdateCPUCoreUtilization(TaskResult.CPUDuration, AudioDuration);
 #endif // ENABLE_AUDIO_DEBUG
+					}
+					else
+					{
+#if ENABLE_AUDIO_DEBUG
+						double AudioDuration = static_cast<double>(MONO_PCM_BUFFER_SAMPLES) / FMath::Max(1., static_cast<double>(SampleRate));
+						UpdateCPUCoreUtilization(TaskResult.CPUDuration, AudioDuration);
+#endif //ENABLE_AUDIO_DEBUG
+					}
 				}
 				break;
 
