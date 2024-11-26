@@ -7,6 +7,7 @@
 #include "HAL/Platform.h"
 #include "Styling/SlateIconFinder.h"
 #include "Textures/SlateIcon.h"
+#include "UObject/Class.h"
 #include "UObject/NameTypes.h"
 #include "UObject/WeakObjectPtrTemplates.h"
 
