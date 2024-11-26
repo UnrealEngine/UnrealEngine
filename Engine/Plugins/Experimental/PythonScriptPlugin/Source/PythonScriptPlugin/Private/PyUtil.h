@@ -25,6 +25,19 @@ struct FPropertyAccessChangeNotify;
 /** Cast a string literal to a char* (via a void* to avoid a compiler warning) */
 #define PyCStrCast(STR) (char*)(void*)(STR)
 
+namespace UE::Python::Private
+{
+
+/**
+ * Set to true whenever we're running user-defined Python script.
+ * This is primarily set for FPythonScriptPlugin::EvalString, but should 
+ * also be set whenever calling back into user-defined Python from other
+ * places (eg, PythonGeneratedClass functions, delegates, etc).
+ */
+extern bool GIsRunningUserScript;
+
+}
+
 namespace PyUtil
 {
 	/** Types used by various APIs that change between versions */

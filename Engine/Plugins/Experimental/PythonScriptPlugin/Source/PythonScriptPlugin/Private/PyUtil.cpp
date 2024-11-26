@@ -46,6 +46,13 @@ DEFINE_LOG_CATEGORY(LogPython);
 
 #if WITH_PYTHON
 
+namespace UE::Python::Private
+{
+
+bool GIsRunningUserScript = false;
+
+}
+
 namespace PyUtil
 {
 

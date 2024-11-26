@@ -29,6 +29,13 @@ FPyDelegateHandle* RegisterSlateTickCallback(FSlateApplication::FSlateTickEvent&
 	// We copy the PyCallable into the lambda to keep the Python object alive as long as the delegate is bound
 	FDelegateHandle TickEventDelegateHandle = InSlateTickEvent.AddLambda([PyCallable = FPyAutoGILPtr(FPyObjectPtr::NewReference(InPyCallable))](const float InDeltaTime) mutable
 	{
+		// Do not tick into Python while Python is already running on the stack
+		// Doing so could cause re-entrancy issues and confuse exception handling
+		if (UE::Python::Private::GIsRunningUserScript)
+		{
+			return;
+		}
+
 		// Do not tick into Python when it may not be safe to call back into C++
 		if (GIsSavingPackage || IsGarbageCollecting() || FUObjectThreadContext::Get().IsRoutingPostLoad)
 		{

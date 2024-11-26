@@ -1265,6 +1265,8 @@ bool InvokePythonCallableFromUnrealFunctionThunk(FPyObjectPtr InSelf, PyObject* 
 		return false;
 	}
 
+	TGuardValue<bool> IsRunningUserScriptGuard(UE::Python::Private::GIsRunningUserScript, true);
+
 	// Prepare the arguments tuple for the Python callable
 	FPyObjectPtr PyArgs;
 	if (InSelf || PyParams.Num() > 0)

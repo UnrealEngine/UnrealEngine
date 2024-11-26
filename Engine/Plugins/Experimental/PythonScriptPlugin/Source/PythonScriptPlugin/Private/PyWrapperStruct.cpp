@@ -1651,6 +1651,8 @@ void UPythonGeneratedStruct::InitializeStruct(void* Dest, int32 ArrayDim) const
 
 		if (PyPostInitFunction)
 		{
+			TGuardValue<bool> IsRunningUserScriptGuard(UE::Python::Private::GIsRunningUserScript, true);
+
 			const int32 Stride = GetStructureSize();
 			for (int32 ArrIndex = 0; ArrIndex < ArrayDim; ++ArrIndex)
 			{
