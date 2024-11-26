@@ -901,6 +901,11 @@ public:
 
 	int32 NumLODUpdatesLastTick = 0;
 
+	/** Time when the "Started Update Skeletal Mesh Async" log will be unmuted (in seconds). */
+	float LogStartedUpdateUnmute = 0.0;
+
+	/** Time of the last "Started Update Skeletal Mesh Async" log (in seconds). */
+	float LogStartedUpdateLast = 0;
 
 public:
 	/**
