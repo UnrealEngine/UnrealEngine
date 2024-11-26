@@ -518,25 +518,25 @@ inline FStringView operator "" _PrivateSV(const ANSICHAR* String, size_t Size)
 #else
 constexpr inline FStringView operator "" _PrivateSV(const TCHAR* String, size_t Size)
 {
-	return FStringView(String, Size);
+	return FStringView(String, (int32)Size);
 }
 #endif
 
 constexpr inline FAnsiStringView operator "" _PrivateASV(const ANSICHAR* String, size_t Size)
 {
-	return FAnsiStringView(String, Size);
+	return FAnsiStringView(String, (int32)Size);
 }
 
 constexpr inline FWideStringView operator "" _PrivateWSV(const WIDECHAR* String, size_t Size)
 {
-	return FWideStringView(String, Size);
+	return FWideStringView(String, (int32)Size);
 }
 
 /*constexpr*/ inline FUtf8StringView operator "" _PrivateU8SV(const ANSICHAR* String, size_t Size)
 {
 	// Would like this operator to be constexpr, but cannot be until after this operator can take a UTF8CHAR*
 	// rather than an ANSICHAR*, which won't be until we have C++20 char8_t string literals.
-	return FUtf8StringView(reinterpret_cast<const UTF8CHAR*>(String), Size);
+	return FUtf8StringView(reinterpret_cast<const UTF8CHAR*>(String), (int32)Size);
 }
 
 #if PLATFORM_TCHAR_IS_UTF8CHAR

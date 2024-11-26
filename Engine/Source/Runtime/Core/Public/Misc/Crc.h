@@ -219,9 +219,9 @@ inline uint32 FCrc::Strihash_DEPRECATED(const WIDECHAR* Data)
 	while( *Data )
 	{
 		WIDECHAR Ch = TChar<WIDECHAR>::ToUpper(*Data++);
-		uint16  B  = Ch;
+		uint16  B  = (uint16)Ch;
 		Hash     = ((Hash >> 8) & 0x00FFFFFF) ^ CRCTable_DEPRECATED[(Hash ^ B) & 0x000000FF];
-		B        = Ch>>8;
+		B        = (uint16)Ch>>8;
 		Hash     = ((Hash >> 8) & 0x00FFFFFF) ^ CRCTable_DEPRECATED[(Hash ^ B) & 0x000000FF];
 	}
 	return Hash;
@@ -237,9 +237,9 @@ inline uint32 FCrc::Strihash_DEPRECATED(const int32 DataLen, const WIDECHAR* Dat
 	for (int32 Idx = 0; Idx < DataLen; ++Idx)
 	{
 		WIDECHAR Ch = TChar<WIDECHAR>::ToUpper(*Data++);
-		uint16  B  = Ch;
+		uint16  B  = (uint16)Ch;
 		Hash     = ((Hash >> 8) & 0x00FFFFFF) ^ CRCTable_DEPRECATED[(Hash ^ B) & 0x000000FF];
-		B        = Ch>>8;
+		B        = (uint16)Ch>>8;
 		Hash     = ((Hash >> 8) & 0x00FFFFFF) ^ CRCTable_DEPRECATED[(Hash ^ B) & 0x000000FF];
 	}
 	return Hash;

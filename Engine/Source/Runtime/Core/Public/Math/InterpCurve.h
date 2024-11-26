@@ -729,7 +729,7 @@ float FInterpCurve<T>::FindNearestOnSegment(const T& PointInSpace, int32 PtIdx, 
 
 		// Find the index of the best approximation
 		const float* MinValuePtr = Algo::MinElement(DistancesSq);
-		const int32 IndexOfTheSmallest = MinValuePtr - DistancesSq;
+		const int32 IndexOfTheSmallest = (int32)(MinValuePtr - DistancesSq);
 
 		float& Move = NextMovesT[IndexOfTheSmallest];
 
