@@ -795,10 +795,10 @@ void FPackagePath::AppendLocalFullPath(FStringBuilderBase& Builder, EPackageSegm
 		if (Extension == EPackageExtension::Unspecified)
 		{
 			check(PackageSegment == EPackageSegment::Header);
-			FPackagePath PathWithExtension;
-			if (IPackageResourceManager::Get().DoesPackageExist(*this, FBulkDataCookedIndex::Default, EPackageSegment::Header, &PathWithExtension))
+			FPackagePath FoundPackage;
+			if (FPackageName::DoesPackageExist(*this, &FoundPackage))
 			{
-				Extension = PathWithExtension.GetHeaderExtension();
+				Extension = FoundPackage.GetHeaderExtension();
 				// DoesPackageExist should not search for files with non-standard extensions, so we don't handle CustomExtensions here
 				check(Extension != EPackageExtension::Custom);
 
