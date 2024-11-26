@@ -758,31 +758,47 @@ void UStaticMeshComponent::InitializeComponent()
 	Super::InitializeComponent();
 }
 
-void UStaticMeshComponent::PostDuplicate(bool bDuplicateForPIE)
+/** Call this after component duplication to perform the deep copy of the MeshPaintTexture. */
+static UTexture* RecreateMeshPaintTexture(UTexture* InTexture, UPrimitiveComponent* InComponent)
 {
-	if (!bDuplicateForPIE && MeshPaintTexture)
+	if (InTexture == nullptr || InComponent == nullptr)
 	{
-		UMeshPaintVirtualTexture* NewTexture = nullptr;
-		
-		FImage Image;
-		if (MeshPaintTexture->Source.GetMipImage(Image, 0))
-		{
-			NewTexture = NewObject<UMeshPaintVirtualTexture>(GetOutermost());
-			NewTexture->Source.Init(Image);
-			NewTexture->OwningComponent = MakeWeakObjectPtr(this);
-			NewTexture->UpdateResource();
-		}
-
-		MeshPaintTexture = NewTexture;
+		return nullptr;
 	}
 
-	NotifyIfStaticMeshChanged();
+	UMeshPaintVirtualTexture* NewTexture = nullptr;
+	
+	FImage Image;
+	if (InTexture->Source.GetMipImage(Image, 0))
+	{
+		NewTexture = NewObject<UMeshPaintVirtualTexture>(InComponent->GetOutermost());
+		NewTexture->Source.Init(Image);
+		NewTexture->OwningComponent = MakeWeakObjectPtr(InComponent);
+		NewTexture->UpdateResource();
+	}
+
+	return NewTexture;
+}
+
+void UStaticMeshComponent::PostDuplicate(bool bDuplicateForPIE)
+{
+ 	if (!bDuplicateForPIE && MeshPaintTexture != nullptr)
+ 	{
+		MeshPaintTexture = RecreateMeshPaintTexture(MeshPaintTexture, this);
+ 	}
+ 
+ 	NotifyIfStaticMeshChanged();
 
 	Super::PostDuplicate(bDuplicateForPIE);
 }
 
 void UStaticMeshComponent::PostEditImport()
 {
+	if (MeshPaintTexture != nullptr)
+	{
+		MeshPaintTexture = RecreateMeshPaintTexture(MeshPaintTexture, this);
+	}
+
 	NotifyIfStaticMeshChanged();
 
 	Super::PostEditImport();
