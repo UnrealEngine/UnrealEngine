@@ -829,7 +829,7 @@ void SThemeColorBlocksBar::Construct(const FArguments& InArgs)
 				.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("ColorPicker.DeleteButton"))
 				.ContentPadding(FMargin(4.0))
 				.Visibility(this, &SThemeColorBlocksBar::GetDeleteButtonVisibility)
-				.ToolTipText(LOCTEXT("AddToThemeTooltip", "Delete this color from the current color theme"))
+				.ToolTipText(LOCTEXT("DeleteFromThemeTooltip", "Delete this color from the current color theme"))
 				.Content()
 				[
 					SNew(SImage).Image(FAppStyle::Get().GetBrush("Icons.Delete"))
