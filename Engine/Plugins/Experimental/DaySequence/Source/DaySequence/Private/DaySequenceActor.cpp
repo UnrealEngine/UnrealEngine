@@ -897,7 +897,7 @@ void ADaySequenceActor::SequencePlayerUpdated(float CurrentTime, float PreviousT
 
 void ADaySequenceActor::StartDaySequenceUpdateTimer()
 {
-	if (HasAuthority())
+	if (GetNetMode() == NM_DedicatedServer)
 	{
 		return;
 	}
@@ -911,13 +911,13 @@ void ADaySequenceActor::StartDaySequenceUpdateTimer()
 		World->GetTimerManager().SetTimer(DaySequenceUpdateTimerHandle, FTimerDelegate::CreateWeakLambda(this, [this]()
 		{
 			OnDaySequenceUpdate.Broadcast();
-		}), SequenceUpdateInterval, TimerParameters);
+		}), FMath::Max(SequenceUpdateInterval, UE_SMALL_NUMBER), TimerParameters);
 	}
 }
 
 void ADaySequenceActor::StopDaySequenceUpdateTimer()
 {
-	if (HasAuthority())
+	if (GetNetMode() == NM_DedicatedServer)
 	{
 		return;
 	}
