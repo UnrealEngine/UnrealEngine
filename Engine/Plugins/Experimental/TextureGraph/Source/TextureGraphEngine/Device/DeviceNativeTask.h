@@ -44,6 +44,7 @@ protected:
 	bool							bExecOnly = false;		/// Whether its an exec only Task with no pre and post exec. This is to avoid waiting for system Tasks
 	bool							bIsCulled = false;		/// Whether the Task is culled or not
 	bool							bIsDone = false;		/// Whether the Task is done or not
+	bool							bIsAsync = true;		/// Whether the native task is async or not
 
 	int64_t							BatchId = 0;			/// What's the batch id of this native Task
 
@@ -86,7 +87,6 @@ public:
 	/// Waits for the _prev Task to finish before executing. Its the responsibility of the system
 	/// to ensure that both the _prev
 	virtual ENamedThreads::Type		GetExecutionThread() const;
-	virtual bool					IsAsync() const;
 	virtual FString					GetName() const;
 	virtual FString					GetDebugName() const;
 	virtual void					Terminate();
@@ -99,6 +99,7 @@ public:
 
 	void							CheckCyclicalDependency(std::unordered_set<DeviceNativeTask*>& TransferChain);
 	virtual bool					DebugCompleteCheck();
+	virtual bool					IsAsync() const { return bIsAsync; }
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
@@ -113,6 +114,7 @@ public:
 	FORCEINLINE bool				IsExecOnly() const { return bExecOnly; }
 	FORCEINLINE bool				IsCulled() const { return bIsCulled; }
 	FORCEINLINE bool				IsDone() const { return bIsDone || IsCulled(); }
+	FORCEINLINE void				SetIsAsync(bool bIsAsyncIn) { bIsAsync = bIsAsyncIn; }
 	FORCEINLINE const DeviceNativeTaskPtrVec& GetPrev() const { return Prev; }
 };
 
@@ -130,7 +132,6 @@ class TEXTUREGRAPHENGINE_API DeviceNativeTask_Generic : public DeviceNativeTask
 protected:
 	Device*							Dev = nullptr;			/// The target device that this is associated with
 	ENamedThreads::Type				ThreadId = ENamedThreads::AnyThread; /// What thread is this going to run on
-	bool							bIsAsync = false;		/// Is this asynchronous or not
 
 public:
 									DeviceNativeTask_Generic(Device* TargetDevice, FString TaskName, ENamedThreads::Type TaskThreadId = ENamedThreads::AnyThread, 
@@ -143,13 +144,11 @@ public:
 	/// Waits for the _prev Task to finish before executing. Its the responsibility of the system
 	/// to ensure that both the _prev
 	virtual ENamedThreads::Type		GetExecutionThread() const override { return ThreadId; }
-	virtual bool					IsAsync() const override { return bIsAsync; }
 
 	//////////////////////////////////////////////////////////////////////////
 	/// Inline functions
 	//////////////////////////////////////////////////////////////////////////
 	FORCEINLINE ENamedThreads::Type& GetThreadId() { return ThreadId; }
-	FORCEINLINE bool&				IsAsync() { return bIsAsync; }
 };
 
 //////////////////////////////////////////////////////////////////////////

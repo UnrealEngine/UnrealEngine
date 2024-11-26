@@ -471,11 +471,6 @@ void DeviceNativeTask::PreExec()
 		Wait();
 }
 
-bool DeviceNativeTask::IsAsync() const
-{
-	return false;
-}
-
 void DeviceNativeTask::SetPromise(int32 Value)
 {
 	ErrorCode = Value;
@@ -522,17 +517,17 @@ DeviceNativeTask_Generic::DeviceNativeTask_Generic(Device* TargetDevice, FString
 	: DeviceNativeTask(TaskPriority, TaskName)
 	, Dev(TargetDevice)
 	, ThreadId(TaskThreadId)
-	, bIsAsync(IsTaskAsync)
 {
+	DeviceNativeTask::bIsAsync = IsTaskAsync;
 }
 
 DeviceNativeTask_Generic::DeviceNativeTask_Generic(DeviceNativeTaskPtrVec& PrevTasks, Device* TargetDevice, FString TaskName, ENamedThreads::Type TaskThreadId /* = ENamedThreads::AnyThread */, 
-	bool IsTAskAsync /* = false */, int32 TaskPriority /* = JobPriority::kNormal */)
+	bool IsTaskAsync /* = false */, int32 TaskPriority /* = JobPriority::kNormal */)
 	: DeviceNativeTask(PrevTasks, TaskPriority, TaskName)
 	, Dev(TargetDevice)
 	, ThreadId(TaskThreadId)
-	, bIsAsync(IsTAskAsync)
 {
+	DeviceNativeTask::bIsAsync = IsTaskAsync;
 }
 
 //////////////////////////////////////////////////////////////////////////

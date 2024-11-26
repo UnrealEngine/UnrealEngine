@@ -199,6 +199,7 @@ void JobBatch::AddNativeJob_Now(JobPtr JobObj, bool AddToAllJobs)
 	{
 		JobObj->FixPriorities();
 
+		JobObj->SetIsAsync(bIsAsync);
 		JobObj->GetRunInfo().Dev->AddNativeTask(JobObj);
 		JobsFinished.push_back(false);
 

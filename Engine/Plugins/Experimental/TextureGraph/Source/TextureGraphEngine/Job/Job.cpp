@@ -1318,7 +1318,7 @@ ENamedThreads::Type Job::GetExecutionThread() const
 
 bool Job::IsAsync() const
 {
-	return Transform->IsAsync();
+	return Transform->IsAsync() && DeviceNativeTask::IsAsync();
 }
 
 void Job::ResetForReplay(bool noCache)

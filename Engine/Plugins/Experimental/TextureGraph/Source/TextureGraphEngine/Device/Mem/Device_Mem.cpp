@@ -38,7 +38,7 @@ void Device_Mem::Update(float Delta)
 void Device_Mem::AddNativeTask(DeviceNativeTaskPtr Task)
 {
 	/// Device_Mem tasks MUST always be async
-	check(Task->IsAsync());
+	//check(Task->IsAsync());
 
 	/// Cannot have game thread as the main execution thread because this can
 	/// potentially block the game thread, where all the tasks execute

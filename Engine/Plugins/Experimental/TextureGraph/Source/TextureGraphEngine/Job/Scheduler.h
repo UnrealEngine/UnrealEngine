@@ -84,6 +84,7 @@ private:
 	double								TimeSinceIdle = 0;				/// time since scheduler has been idle
 
 	bool								bCaptureNextBatch = false;		/// set the next incoming batch to get captured by RenderDoc
+	bool								bIsDisableIdle = false;			/// Disable idle services or not
 
 	uint64								BatchIndex = 0;					/// Index of the batches
 
@@ -117,6 +118,8 @@ public:
 	FORCEINLINE MipMapServicePtrW		GetMipMapService() const { return MipMapServiceObj; }
 	FORCEINLINE MinMaxServicePtrW		GetMinMaxService() const { return MinMaxServiceObj; }
 	FORCEINLINE HistogramServicePtrW	GetHistogramService() const { return HistogramServiceObj; }
+	FORCEINLINE void					SetDisableIdle(bool bIsDisableIdleIn) { bIsDisableIdle = bIsDisableIdleIn; }
+	FORCEINLINE bool					IsDisableIdle() const { return bIsDisableIdle; }
 
 	FORCEINLINE	size_t					NumBatches() const
 	{

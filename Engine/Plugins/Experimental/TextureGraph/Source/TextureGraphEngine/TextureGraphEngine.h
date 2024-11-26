@@ -97,7 +97,7 @@ private:
 	SchedulerPtr										SchedulerObj;				/// The job scheduler
 	DeviceManagerPtr									DeviceManagerObj;			/// The device manager
 	BlobberPtr											BlobberObj;					/// The blobber that is responsible for managing all the blobs and their transfers across devices
-	TextureGraphEditor::RenderDocManagerPtr					RenderDocMgrObj;			/// The RenderDoc manager that we have
+	TextureGraphEditor::RenderDocManagerPtr				RenderDocMgrObj;			/// The RenderDoc manager that we have
 	TMap<const UMixInterface*, ErrorReporterPtr>		ErrorReporters;				/// Error reporters mapped by Mix (each mix has their own reporter to allow
 																					/// managing errors (report/resolve) per mix
 	uint64												FrameId = 1;				/// Frame ID that we keep

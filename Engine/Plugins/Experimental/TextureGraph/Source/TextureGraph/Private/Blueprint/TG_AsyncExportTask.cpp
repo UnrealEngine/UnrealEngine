@@ -11,7 +11,6 @@
 UTG_AsyncExportTask::UTG_AsyncExportTask(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-
 }
 
 UTG_AsyncExportTask* UTG_AsyncExportTask::TG_AsyncExportTask( UTextureGraphBase* InTextureGraph, const bool OverwriteTextures, const bool bSave, const bool bExportAll)
@@ -24,14 +23,39 @@ UTG_AsyncExportTask* UTG_AsyncExportTask::TG_AsyncExportTask( UTextureGraphBase*
 
 	if (InTextureGraph != nullptr)
 	{
-		Task->OrignalTextureGraphPtr = InTextureGraph;
-		Task->TextureGraphPtr = Cast<UTextureGraphBase>(StaticDuplicateObject(Task->OrignalTextureGraphPtr, GetTransientPackage(), NAME_None, RF_Standalone));
+		Task->OriginalTextureGraphPtr = InTextureGraph;
+		Task->TextureGraphPtr = Cast<UTextureGraphBase>(StaticDuplicateObject(Task->OriginalTextureGraphPtr, GetTransientPackage(), NAME_None, RF_Standalone));
 		Task->TextureGraphPtr->Initialize();
 		FTG_HelperFunctions::InitTargets(Task->TextureGraphPtr);
 		Task->RegisterWithTGAsyncTaskManger();
 	}
 	
 	return Task;
+}
+
+const TArray<UTextureRenderTarget2D*>& UTG_AsyncExportTask::ActivateBlocking(JobBatchPtr Batch)
+{
+	TargetExportSettings = FExportSettings();
+	TargetExportSettings.OnDone.BindUFunction(this, "OnExportDone");
+
+	if (!Batch)
+		Batch = FTG_HelperFunctions::InitExportBatch(TextureGraphPtr, "", "", TargetExportSettings, false, bOverwriteTextures, bExportAll, bSave);
+	
+	Super::ActivateBlocking(Batch);
+
+	bool bExportDone = false;
+	TextureExporter::ExportAsUAsset(TextureGraphPtr, TargetExportSettings, "").then([&bExportDone]()
+		{
+			bExportDone = true;
+		});
+
+	while (!bExportDone)
+	{
+		TextureGraphEngine::GetInstance()->Update(0);
+		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+	}
+
+	return OutputRts;
 }
 
 void UTG_AsyncExportTask::Activate()
@@ -56,8 +80,10 @@ void UTG_AsyncExportTask::OnExportDone()
 {
 	TargetExportSettings.ExportPreset.clear();
 	TargetExportSettings.OnDone.Unbind();
-	OnDone.Broadcast();
-	OnStaticDone.ExecuteIfBound(0);
+
+	if (OnDone.IsBound())
+		OnDone.Broadcast();
+
 	TextureGraphPtr->FlushInvalidations();
 	ClearFlags(RF_Standalone);
 	SetReadyToDestroy();
@@ -70,7 +96,7 @@ void UTG_AsyncExportTask::FinishDestroy()
 		TextureGraphPtr->GetSettings()->FreeTargets();
 		TextureGraphPtr->ClearFlags(RF_Standalone);
 		TextureGraphPtr = nullptr;
-		OrignalTextureGraphPtr = nullptr;
+		OriginalTextureGraphPtr = nullptr;
 	}
 	Super::FinishDestroy();
 }

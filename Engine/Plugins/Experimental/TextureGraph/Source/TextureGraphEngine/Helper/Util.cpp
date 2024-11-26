@@ -21,6 +21,7 @@
 #include <Framework/Application/SlateApplication.h>
 #include <UObject/Package.h>
 #include <Materials/Material.h>
+#include "Device/FX/Device_FX.h"
 
 #include "FxMat/MaterialManager.h"
 #if WITH_EDITOR
@@ -87,6 +88,14 @@ bool Util::IsDirectoryEmpty(const FString& Path)
 void Util::OnGameThread(TUniqueFunction<void()> Callback) 
 { 
 	check(!TextureGraphEngine::IsDestroying());
+
+	/// If already in game thread then don't wait
+	if (IsInGameThread())
+	{
+		Callback();
+		return;
+	}
+
 	AsyncTask(ENamedThreads::GameThread, std::move(Callback)); 
 }
 
@@ -120,6 +129,12 @@ void Util::OnThread(ENamedThreads::Type thread, TUniqueFunction<void()> Callback
 void Util::OnRenderingThread(TUniqueFunction<void(FRHICommandListImmediate&)> Callback)
 {
 	check(!TextureGraphEngine::IsDestroying());
+
+	if (IsInRenderingThread())
+	{
+		Callback(Device_FX::Get()->RHI());
+		return;
+	}
 
 	ENQUEUE_RENDER_COMMAND(SceneDrawCompletion)([Callback = std::forward<decltype(Callback)>(Callback)](FRHICommandListImmediate& RHI) mutable
 	{

@@ -33,6 +33,7 @@ protected:
 
 	virtual cti::continuable<int32>	PreExecAsync(ENamedThreads::Type execThread, ENamedThreads::Type returnThread) override;
 	virtual cti::continuable<int32>	ExecAsync(ENamedThreads::Type execThread, ENamedThreads::Type returnThread) override;
+	virtual bool					IsAsync() const override { return true; }
 };
 
 //////////////////////////////////////////////////////////////////////////

@@ -128,12 +128,15 @@ protected:
 	std::unique_ptr<std::thread>	PostExecThread = nullptr;		/// Thread running post-exec
 	size_t							PostExecThreadId = 0;			/// The thread id of the post-exec thread (used mostly for debugging and error checking)
 
+	DeviceNativeTask_PriorityQueue	NonAsyncPostExecQueue;			/// Non asynchronous post-exec tasks are queued here
 	DeviceObserverSourcePtr			ObserverSource;					/// Device observer source that sends of different events happening within the device
 
 	mutable std::mutex				AwaitingCollectionMutex;		/// Mutex for the list below
 	DeviceBufferPList				AwaitingCollection;				/// Device buffers that are awaiting collection
 
 	virtual void					UpdateAwaitingCollection();
+	virtual void					UpdateNonAsyncPostExec();
+	virtual void					UpdateNonAsync();
 
 									Device(DeviceType InType, DeviceBuffer* InBufferFactory);
 	virtual							~Device();

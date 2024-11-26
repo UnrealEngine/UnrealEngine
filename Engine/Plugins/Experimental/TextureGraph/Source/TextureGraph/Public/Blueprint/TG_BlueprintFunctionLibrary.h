@@ -82,11 +82,11 @@ public:
 
 	/** Render the texture graph and return an array of texture render targets. */
 	UFUNCTION(BlueprintCallable, Category = "TextureGraph", meta = (Keywords = "RenderTextureGraph", WorldContext = "WorldContextObject"))
-	static void RenderTextureGraph(UObject* WorldContextObject, UTextureGraphBase* InTextureGraph, FOnTextureGraphRenderDone CompletionDelegate);
+	static const TArray<UTextureRenderTarget2D*>& RenderTextureGraph(UObject* WorldContextObject, UTextureGraphBase* InTextureGraph);
 
 	/** Export texture graph. */
 	UFUNCTION(BlueprintCallable, Category = "TextureGraph", meta = (Keywords = "ExportTextureGraph", WorldContext = "WorldContextObject"))
-	static void ExportTextureGraph(UObject* WorldContextObject, UTextureGraphBase* InTextureGraph, FOnTextureGraphExportDone CompletionDelegate);
+	static void ExportTextureGraph(UObject* WorldContextObject, UTextureGraphBase* InTextureGraph);
 
 	static void AddParamWarning(FName ParamName, UObject* ObjectPtr, FString FunctionName);
 	static void AddError(UObject* ObjectPtr, FString FunctionName, FString Error);

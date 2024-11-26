@@ -15,10 +15,37 @@
 #include "TG_AsyncRenderTask.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FTSRenderTaskDelegate, const TArray<UTextureRenderTarget2D*>&, OutputRts);
-DECLARE_DYNAMIC_DELEGATE_OneParam(FOnTextureGraphRenderDone, const TArray<UTextureRenderTarget2D*>&, OutputRts);
 
 UCLASS()
-class TEXTUREGRAPH_API UTG_AsyncRenderTask : public UTG_AsyncTask
+class TEXTUREGRAPH_API UTG_AsyncRenderTaskBase : public UTG_AsyncTask
+{
+	GENERATED_UCLASS_BODY()
+
+public:
+	virtual const TArray<UTextureRenderTarget2D*>& ActivateBlocking(JobBatchPtr Batch);
+	virtual void FinishDestroy() override;
+	virtual void SetReadyToDestroy() override;
+
+protected:
+	AsyncBool FinalizeAllOutputBlobs();
+	JobBatchPtr PrepareActivate(JobBatchPtr Batch, bool bIsAsync);
+	void GatherAllOutputBlobs();
+	void GatherAllRenderTargets();
+	AsyncBool GetRenderTextures();
+
+	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool CleanupResources);
+
+	TArray<UTextureRenderTarget2D*> OutputRts;
+	TArray<BlobPtr> OutputBlobs;
+	UTextureGraphBase* OriginalTextureGraphPtr;
+	UTextureGraphBase* TextureGraphPtr;
+	bool bShouldDestroyOnRenderComplete = false;
+	bool bRenderComplete = false;
+};
+
+/////////////////////////////////////////////////////////////////////
+UCLASS()
+class TEXTUREGRAPH_API UTG_AsyncRenderTask : public UTG_AsyncRenderTaskBase
 {
 	GENERATED_UCLASS_BODY()
 
@@ -28,31 +55,7 @@ public:
 
 	virtual void Activate() override;
 
-	virtual void FinishDestroy() override;
-
-	virtual void SetReadyToDestroy() override;
-
 	UPROPERTY(BlueprintAssignable, Category = "TextureGraph")
 	FTSRenderTaskDelegate OnDone;
-	FOnTextureGraphRenderDone OnStaticDone;
-
-private:
-	AsyncBool FinalizeAllOutputBlobs();
-
-	AsyncBool GetRenderTextures();
-
-	void OnWorldCleanup(UWorld* World, bool bSessionEnded, bool CleanupResources);
-
-	TArray<UTextureRenderTarget2D*> OutputRts;
-
-	TArray<BlobPtr> OutputBlobs;
-
-	UTextureGraphBase* OriginalTextureGraphPtr;
-
-	UTextureGraphBase* TextureGraphPtr;
-
-	bool bShouldDestroyOnRenderComplete = false;
-
-	bool bRenderComplete = false;
 };
 

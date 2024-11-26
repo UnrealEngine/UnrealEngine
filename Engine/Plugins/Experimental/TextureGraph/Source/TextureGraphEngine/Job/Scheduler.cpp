@@ -236,6 +236,9 @@ AsyncJobResultPtr Scheduler::UpdateIdleBatch(size_t Index)
 
 void Scheduler::UpdateIdle()
 {
+	if (bIsDisableIdle)
+		return;
+
 	{
 		FScopeLock Lock(&CurrentBatchMutex);
 
@@ -329,6 +332,7 @@ void Scheduler::AddBatch(JobBatchPtr Batch)
 
 	FScopeLock Lock(&BatchMutex);
 
+#if 0
 	if (Batches.size())
 	{
 		check(Batches.back()->GetFrameId() <= Batch->GetFrameId());
@@ -336,6 +340,7 @@ void Scheduler::AddBatch(JobBatchPtr Batch)
 
 	check(Batch->GetFrameId())
 		UE_LOG(LogBatch, Verbose, TEXT("Adding Batch: %llu [FrameId: %llu, Num batches: %llu]"), Batch->GetBatchId(), Batch->GetFrameId(), Batches.size());
+#endif 
 
 	Batches.push_back(Batch);
 	ObserverSource->BatchAdded(Batch); // notify observer

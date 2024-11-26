@@ -537,7 +537,7 @@ void Device::Update(float dt)
 		PostExecThreadFunc();
 	}
 
-	UpdatePreExec();
+	UpdateNonAsync();
 }
 
 bool Device::ShouldCollect(double TimeNow, DeviceBuffer* Buffer)
@@ -788,6 +788,26 @@ void Device::MarkTaskFinished(DeviceNativeTaskPtr& Task, bool bRemoveFromOwnerQu
 	}
 }
 
+void Device::UpdateNonAsyncPostExec()
+{
+	check(IsInGameThread());
+	DeviceNativeTaskPtrWVec Tasks = NonAsyncPostExecQueue.to_vector_and_clear();
+
+	for (DeviceNativeTaskPtrW& TaskW : Tasks)
+	{
+		DeviceNativeTaskPtr Task = TaskW.lock();
+		check(Task);
+		Task->PostExec();
+		MarkTaskFinished(Task, true);
+	}
+}
+
+void Device::UpdateNonAsync()
+{
+	UpdatePreExec();
+	UpdateNonAsyncPostExec();
+}
+
 void Device::UpdatePreExec()
 {
 	DeviceNativeTaskPtrWVec Tasks = NativePreExec.to_vector_and_clear();
@@ -877,7 +897,12 @@ void Device::ExecThreadFunc()
 
 							/// Only add if its not an exec only Task
 							if (!Task->IsExecOnly() && !Task->IsDone())
-								NativePostExec.add(Task);
+							{
+								if (Task->IsAsync())
+									NativePostExec.add(Task);
+								else
+									NonAsyncPostExecQueue.add(Task);
+							}
 							else
 								MarkTaskFinished(Task, true);
 						});
@@ -890,7 +915,12 @@ void Device::ExecThreadFunc()
 							{
 								UE_LOG(LogDevice, VeryVerbose, TEXT("[%u] END - Device::ExecAsync Task: %s [SUCCESS]"), Task->GetTaskId(), *Task->GetName());
 								if (!Task->IsDone())
-									NativePostExec.add(Task);
+								{
+									if (Task->IsAsync())
+										NativePostExec.add(Task);
+									else
+										NonAsyncPostExecQueue.add(Task);
+								}
 								else
 									MarkTaskFinished(Task, true);
 							})
@@ -898,7 +928,12 @@ void Device::ExecThreadFunc()
 							{
 								UE_LOG(LogDevice, VeryVerbose, TEXT("[%u] END - Device::ExecAsync Task: %s [FAIL]"), Task->GetTaskId(), *Task->GetName());
 								if (!Task->IsDone())
-									NativePostExec.add(Task);
+								{
+									if (Task->IsAsync())
+										NativePostExec.add(Task);
+									else
+										NonAsyncPostExecQueue.add(Task);
+								}
 								else
 									MarkTaskFinished(Task, true);
 							});
@@ -958,32 +993,39 @@ void Device::AddNativeTask(DeviceNativeTaskPtr Task)
 	/// Keep a strong ref here
 	NativeTasks.add(Task);
 
-	/// and add to the pre-exec queue
-	if (!Task->IsExecOnly())
-	{
-		/// Debug check
-#if (DEVICE_NATIVE_TASKS_CHECK_DEPENDENCY_PRESENT == 1)
-		const DeviceNativeTaskPtrVec& prev = Task->Prev();
-		NativePreExecWait.lock(); 
-		auto& v = NativePreExecWait.accessInnerVector_Unsafe();
-
-		for (DeviceNativeTaskPtr p : prev)
+	//if (Task->IsAsync())
+	//{
+		/// and add to the pre-exec queue
+		if (!Task->IsExecOnly())
 		{
-			bool found = false;
-			for (auto iter = v.begin(); iter != v.end() && !found; iter++)
-			{
-				if ((*iter).lock() == p)
-					found = true;
-			}
+			/// Debug check
+#if (DEVICE_NATIVE_TASKS_CHECK_DEPENDENCY_PRESENT == 1)
+			const DeviceNativeTaskPtrVec& prev = Task->Prev();
+			NativePreExecWait.lock();
+			auto& v = NativePreExecWait.accessInnerVector_Unsafe();
 
-			check(found);
-		}
-		NativePreExecWait.unlock();
+			for (DeviceNativeTaskPtr p : prev)
+			{
+				bool found = false;
+				for (auto iter = v.begin(); iter != v.end() && !found; iter++)
+				{
+					if ((*iter).lock() == p)
+						found = true;
+				}
+
+				check(found);
+			}
+			NativePreExecWait.unlock();
 #endif 
-		NativePreExecWait.add(Task);
-	}
-	else
-		NativeExec.add(Task);
+			NativePreExecWait.add(Task);
+		}
+		else
+			NativeExec.add(Task);
+	//}
+	//else
+	//{
+	//	NativePreExec.add(Task);
+	//}
 }
 
 void Device::PrintStats()
