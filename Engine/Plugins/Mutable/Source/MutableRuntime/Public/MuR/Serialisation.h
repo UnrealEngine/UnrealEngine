@@ -27,9 +27,9 @@ namespace mu
 
 #define MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(Type)							\
 	template<typename Alloc>													\
-	void operator<<(mu::FOutputArchive& Arch, const TArray<Type, Alloc>& V);	\
+	void DLLEXPORT operator<<(mu::FOutputArchive& Arch, const TArray<Type, Alloc>& V);	\
 	template<typename Alloc>													\
-	void operator>>(mu::FInputArchive& Arch, TArray<Type, Alloc>& V);
+	void DLLEXPORT operator>>(mu::FInputArchive& Arch, TArray<Type, Alloc>& V);
 
 #define MUTABLE_DEFINE_ENUM_SERIALISABLE(Type)									\
     void DLLEXPORT operator<<(mu::FOutputArchive& Arch, const Type& T);			\
