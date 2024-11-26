@@ -57,6 +57,14 @@ struct HOLDOUTCOMPOSITE_API FHoldoutCompositeSettings
 	/** Composite (scene view extension) pass priority, which defaults to before OpenColorIO. */
 	UPROPERTY(config, EditAnywhere, Category = HoldoutComposite, AdvancedDisplay)
 	int32 CompositePassPriority;
+
+	/** Override the composite view user flags with the value specified below. */
+	UPROPERTY(config, EditAnywhere, Category = HoldoutComposite, AdvancedDisplay)
+	bool bOverridesViewUserFlags;
+
+	/** User flag for the composite render, allowing per-view material overrides. Active if greater or equal to zero. */
+	UPROPERTY(config, EditAnywhere, Category = HoldoutComposite, AdvancedDisplay, meta = (EditCondition = "bOverridesViewUserFlags"))
+	int32 CompositeViewUserFlags;
 };
 
 /**

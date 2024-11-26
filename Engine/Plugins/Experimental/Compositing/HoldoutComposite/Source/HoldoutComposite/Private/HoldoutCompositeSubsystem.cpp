@@ -128,6 +128,14 @@ void UHoldoutCompositeSubsystem::ResetCompositeSettings()
 	}
 }
 
+void UHoldoutCompositeSubsystem::SetCompositeTextureOverride(UTexture* InTextureOverride)
+{
+	if (HoldoutCompositeViewExtension.IsValid())
+	{
+		HoldoutCompositeViewExtension->SetCompositeTextureOverride_GameThread(InTextureOverride);
+	}
+}
+
 bool UHoldoutCompositeSubsystem::ValidateProjectSettings()
 {
 	URendererSettings* RendererSettings = GetMutableDefault<URendererSettings>();

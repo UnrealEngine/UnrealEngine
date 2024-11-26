@@ -15,6 +15,7 @@ struct FScreenPassRenderTarget;
 struct FScreenPassTexture;
 struct FHoldoutCompositeSettings;
 class UMaterialInterface;
+class UTexture;
 
 class FHoldoutCompositeSceneViewExtension : public FWorldSceneViewExtension
 {
@@ -39,6 +40,9 @@ public:
 
 	/* Remove all post-process materials to be applied on the separate composited render. */
 	void ResetCompositePostProcessMaterials_GameThread();
+
+	/* Set a texture override to be used instead of the separate composited render. */
+	void SetCompositeTextureOverride_GameThread(UTexture* InTextureOverride);
 
 	/* Called by the custom render pass to store its view render target for this frame. */
 	template<typename T>
@@ -69,21 +73,27 @@ protected:
 
 private:
 
-	FRDGTextureRef GetCustomRenderPassTexture(FRDGBuilder& GraphBuilder, const FSceneView& InView) const;
-	class FHoldoutCompositeCommonParameters BuildCommonCompositeParameters(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FScreenPassTexture& SceneColor, const FScreenPassTexture& CustomRenderPassTexture, const FScreenPassRenderTarget& Output, bool bIsSceneColorUndistorted = false);
+	/* Returns the custom render pass render target, or the composite texture override if present.*/
+	FRDGTextureRef GetCompositeTexture(FRDGBuilder& GraphBuilder, const FSceneView& InView) const;
+
+	/* Build the common composite pass shader parameters. */
+	class FHoldoutCompositeCommonParameters BuildCommonCompositeParameters(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FScreenPassTexture& SceneColor, const FScreenPassTexture& CompositeTexture, const FScreenPassRenderTarget& Output, bool bIsSceneColorUndistorted = false);
 
 	FScreenPassTexture PostProcessPassSSRInput_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs);
 	FScreenPassTexture PostProcessCompositePass_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPostProcessMaterialInputs& Inputs);
 
-	// Collection of primitives to render as a custom render pass and composite after post-processing.
+	/* Collection of primitives to render as a custom render pass and composite after post-processing. .*/
 	TSet<TWeakObjectPtr<UPrimitiveComponent>> CompositePrimitives;
 
-	// Custom render pass render targets for each active view
+	/* Custom render pass render targets for each active view .*/
 	TMap<uint32, TRefCountPtr<IPooledRenderTarget>> CustomRenderTargetPerView_RenderThread;
 
-	// Composite settings and its render-thread copy
+	/* Composite settings and its render-thread copy */
 	FHoldoutCompositeSettings CompositeSettings;
 	FHoldoutCompositeSettings CompositeSettings_RenderThread;
+
+	/* Composite texture override use directly instead of the separate composited render. */
+	TWeakObjectPtr<UTexture> CompositeTextureOverride;
 
 	/** Post-process material(s) to be applied on the separate composited render.*/
 	TArray<TWeakObjectPtr<UMaterialInterface>> CompositeProcessMaterials;

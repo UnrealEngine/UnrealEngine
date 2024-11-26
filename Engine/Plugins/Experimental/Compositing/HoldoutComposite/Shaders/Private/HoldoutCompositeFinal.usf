@@ -6,14 +6,14 @@
 #include "/Engine/Private/LensDistortion.ush"
 
 SCREEN_PASS_TEXTURE_VIEWPORT(Input)
-SCREEN_PASS_TEXTURE_VIEWPORT(Custom)
+SCREEN_PASS_TEXTURE_VIEWPORT(Composite)
 SCREEN_PASS_TEXTURE_VIEWPORT(Output)
 
 Texture2D InputTexture;
 SamplerState InputSampler;
 
-Texture2D CustomTexture;
-SamplerState CustomSampler;
+Texture2D CompositeTexture;
+SamplerState CompositeSampler;
 
 Texture2D<float2> DistortingDisplacementTexture;
 SamplerState DistortingDisplacementSampler;
@@ -25,6 +25,7 @@ StructuredBuffer<float4> EyeAdaptationBuffer;
 uint3 Encodings;
 float3 DisplayGamma;
 uint bApplyTSRLensDistortion;
+uint bIsCustomRenderPassTexture;
 
 float SafeRcp(float x)
 {
@@ -52,14 +53,14 @@ void MainPS(
     float4 SceneColor = Texture2DSample(InputTexture, InputSampler, InputUV);
 
     const float2 UndistortedViewportUV = ApplyLensDistortionOnViewportUV(UndistortingDisplacementTexture, UndistortingDisplacementSampler, DistortedViewportUV);
-    const float2 CustomViewportUV = select(bApplyTSRLensDistortion > 0, UndistortedViewportUV, DistortedViewportUV);
+    const float2 CompositeViewportUV = select(bApplyTSRLensDistortion > 0, UndistortedViewportUV, DistortedViewportUV);
 
-    const float2 CustomUV = (CustomViewportUV * Custom_ViewportSize + Custom_ViewportMin) * Custom_ExtentInverse;
-    float4 CustomColor = Texture2DSample(CustomTexture, CustomSampler, CustomUV);
+    const float2 CompositeUV = (CompositeViewportUV * Composite_ViewportSize + Composite_ViewportMin) * Composite_ExtentInverse;
+    float4 CompositeColor = Texture2DSample(CompositeTexture, CompositeSampler, CompositeUV);
 
 #if USE_GLOBAL_EXPOSURE
     const float GlobalExposure = EyeAdaptationBuffer[0].x;
-    CustomColor.rgb *= GlobalExposure;
+    CompositeColor.rgb *= GlobalExposure;
 #endif
 
     BRANCH
@@ -72,18 +73,24 @@ void MainPS(
         SceneColor.rgb = sRGBToLinear(SceneColor.rgb);
     }
 
-    // Optionally linearize custom color
+    // Optionally linearize composite color
     if(Encodings.z > 0)
     {
-        CustomColor.rgb = pow(CustomColor.rgb, DisplayGamma.z);
+        CompositeColor.rgb = pow(CompositeColor.rgb, DisplayGamma.z);
     }
 
-    // The alpha comes from the scene color holdout mask, so we unpremultiply the custom render to get its opaque colors. (No-op on opaque geometry.)
-    CustomColor = InvertAlpha(Unpremultiply(InvertAlpha(CustomColor)));
+	// Custom render pass texture has inverted pre-multiplied alpha (like the renderer)
+	if (bIsCustomRenderPassTexture > 0)
+    {
+        CompositeColor = InvertAlpha(CompositeColor);
+        // The alpha comes from the scene color holdout mask, so we unpremultiply the composite render to get its opaque colors. (No-op on opaque geometry.)
+        CompositeColor = Unpremultiply(CompositeColor);
+    }
+    CompositeColor = InvertAlpha(CompositeColor);
 
     // TODO: HDR cases will need to be handled explicitely.
-    OutColor.rgb = SceneColor.rgb + CustomColor.rgb * SceneColor.a;
-    OutColor.a = CustomColor.a * SceneColor.a;
+    OutColor.rgb = SceneColor.rgb + CompositeColor.rgb * SceneColor.a;
+    OutColor.a = CompositeColor.a * SceneColor.a;
 
     BRANCH
     if(Encodings.y == 1)

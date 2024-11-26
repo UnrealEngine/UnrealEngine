@@ -9,6 +9,7 @@
 #include "Containers/Map.h"
 #include "Containers/Set.h"
 #include "EngineUtils.h"
+#include "Engine/Texture.h"
 #include "FXRenderingUtils.h"
 #include "HDRHelper.h"
 #include "Materials/Material.h"
@@ -22,6 +23,7 @@
 #include "SceneView.h"
 #include "ScreenPass.h"
 #include "SystemTextures.h"
+#include "TextureResource.h"
 
 DECLARE_GPU_STAT_NAMED(FHoldoutCompositeDilate, TEXT("HoldoutComposite.Dilate"));
 DECLARE_GPU_STAT_NAMED(FHoldoutCompositeGamma, TEXT("HoldoutComposite.Gamma"));
@@ -38,6 +40,33 @@ namespace HoldoutComposite
 	};
 
 	static constexpr float DefaultGamma = 2.2f;
+
+	// Return the RDG texture from the the override texture uobject
+	FRDGTextureRef GetTextureOverride_RenderThread(FRDGBuilder& GraphBuilder, const TWeakObjectPtr<UTexture> InTexture)
+	{
+		constexpr bool bEvenIfPendingKill = false;
+		constexpr bool bThreadSafeTest = true;
+		if (InTexture.IsValid(bEvenIfPendingKill, bThreadSafeTest))
+		{
+			if (FTextureResource* TextureResource = InTexture.GetEvenIfUnreachable()->GetResource())
+			{
+				const FTextureRHIRef& TextureRHI = TextureResource->GetTextureRHI();
+				if (TextureRHI.IsValid())
+				{
+					FRDGTextureRef TextureRDG = GraphBuilder.FindExternalTexture(TextureRHI.GetReference());
+
+					if (TextureRDG == nullptr)
+					{
+						TextureRDG = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(TextureRHI.GetReference(), TEXT("CompositeTextureOverride")));
+					}
+
+					return TextureRDG;
+				}
+			}
+		}
+
+		return nullptr;
+	}
 }
 
 class FHoldoutCompositeDilateShader : public FGlobalShader
@@ -69,30 +98,22 @@ class FHoldoutCompositeGammaShader : public FGlobalShader
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
-		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float4>, RWOutputTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
 		SHADER_PARAMETER(FIntPoint, Dimensions)
 		SHADER_PARAMETER(float, GammaPower)
+		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
-
-	static inline void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		OutEnvironment.SetDefine(TEXT("TILE_SIZE"), ThreadGroupSize);
-
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-	}
-
-	static const uint32 ThreadGroupSize = 16;
 };
-IMPLEMENT_GLOBAL_SHADER(FHoldoutCompositeGammaShader, "/Plugin/HoldoutComposite/Private/HoldoutCompositeGamma.usf", "MainCS", SF_Compute);
+IMPLEMENT_GLOBAL_SHADER(FHoldoutCompositeGammaShader, "/Plugin/HoldoutComposite/Private/HoldoutCompositeGamma.usf", "MainPS", SF_Pixel);
 
 BEGIN_SHADER_PARAMETER_STRUCT(FHoldoutCompositeCommonParameters, )
 	SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Input)
-	SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Custom)
+	SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Composite)
 	SHADER_PARAMETER_STRUCT(FScreenPassTextureViewportParameters, Output)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, InputTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, InputSampler)
-	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CustomTexture)
-	SHADER_PARAMETER_SAMPLER(SamplerState, CustomSampler)
+	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, CompositeTexture)
+	SHADER_PARAMETER_SAMPLER(SamplerState, CompositeSampler)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DistortingDisplacementTexture)
 	SHADER_PARAMETER_SAMPLER(SamplerState, DistortingDisplacementSampler)
 	SHADER_PARAMETER_RDG_TEXTURE(Texture2D, UndistortingDisplacementTexture)
@@ -127,6 +148,7 @@ class FHoldoutCompositeFinalShader : public FGlobalShader
 		SHADER_PARAMETER(FUint32Vector, Encodings)
 		SHADER_PARAMETER(FVector3f, DisplayGamma)
 		SHADER_PARAMETER(uint32, bApplyTSRLensDistortion)
+		SHADER_PARAMETER(uint32, bIsCustomRenderPassTexture)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -158,28 +180,30 @@ namespace HoldoutComposite
 		);
 	}
 
-	void AddGammaPass(FRDGBuilder& GraphBuilder, FRDGTextureRef InOutTexture, ERHIFeatureLevel::Type FeatureLevel, float GammaPower)
+	void AddGammaPass(FRDGBuilder& GraphBuilder, const FScreenPassViewInfo ViewInfo, FRDGTextureRef InOutTexture, float GammaPower)
 	{
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, FHoldoutCompositeGamma, "HoldoutComposite.Gamma");
 		RDG_GPU_STAT_SCOPE(GraphBuilder, FHoldoutCompositeGamma);
 
-		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(FeatureLevel);
-		const FIntPoint TextureSize = InOutTexture->Desc.Extent;
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(ViewInfo.FeatureLevel);
+		FScreenPassRenderTarget Output = FScreenPassRenderTarget(InOutTexture, ERenderTargetLoadAction::ENoAction);
+		FScreenPassTextureViewport Viewport = FScreenPassTextureViewport(InOutTexture);
 
-		FHoldoutCompositeGammaShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FHoldoutCompositeGammaShader::FParameters>();
-		PassParameters->InputTexture = InOutTexture;
-		PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(InOutTexture);
-		PassParameters->Dimensions = TextureSize;
-		PassParameters->GammaPower = GammaPower;
+		FHoldoutCompositeGammaShader::FParameters* Parameters = GraphBuilder.AllocParameters<FHoldoutCompositeGammaShader::FParameters>();
+		Parameters->InputTexture = InOutTexture;
+		Parameters->InputSampler = TStaticSamplerState<>::GetRHI();
+		Parameters->GammaPower = GammaPower;
+		Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
-		TShaderMapRef<FHoldoutCompositeGammaShader> ComputeShader(GlobalShaderMap);
-		FComputeShaderUtils::AddPass(
+		TShaderMapRef<FHoldoutCompositeGammaShader> PixelShader(GlobalShaderMap);
+		AddDrawScreenPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("HoldoutComposite.Gamma (%dx%d)", TextureSize.X, TextureSize.Y),
-			GSupportsEfficientAsyncCompute ? ERDGPassFlags::AsyncCompute : ERDGPassFlags::Compute,
-			ComputeShader,
-			PassParameters,
-			FComputeShaderUtils::GetGroupCount(TextureSize, FHoldoutCompositeGammaShader::ThreadGroupSize)
+			RDG_EVENT_NAME("HoldoutComposite.Gamma (%dx%d)", InOutTexture->Desc.Extent.X, InOutTexture->Desc.Extent.Y),
+			ViewInfo,
+			Viewport,
+			Viewport,
+			PixelShader,
+			Parameters
 		);
 	}
 }
@@ -307,10 +331,15 @@ void FHoldoutCompositeSceneViewExtension::ResetCompositePostProcessMaterials_Gam
 	CompositeProcessMaterials.Reset();
 }
 
+void FHoldoutCompositeSceneViewExtension::SetCompositeTextureOverride_GameThread(UTexture* InTextureOverride)
+{
+	CompositeTextureOverride = InTextureOverride;
+}
+
 bool FHoldoutCompositeSceneViewExtension::IsActiveThisFrame_Internal(const FSceneViewExtensionContext& Context) const
 {
 	bool bIsActive = FWorldSceneViewExtension::IsActiveThisFrame_Internal(Context);
-	bIsActive &= !CompositePrimitives.IsEmpty();
+	bIsActive &= !CompositePrimitives.IsEmpty() || CompositeTextureOverride.IsValid();
 	bIsActive &= !IsHDREnabled();
 
 	return bIsActive;
@@ -331,6 +360,12 @@ void FHoldoutCompositeSceneViewExtension::SetupViewFamily(FSceneViewFamily& InVi
 
 void FHoldoutCompositeSceneViewExtension::SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)
 {
+	// Skip custom render pass since we'll use the composite texture override directly
+	if (CompositeTextureOverride.IsValid())
+	{
+		return;
+	}
+
 	const TWeakObjectPtr<UWorld> WorldPtr = GetWorld();
 	check(WorldPtr.IsValid());
 
@@ -390,7 +425,8 @@ void FHoldoutCompositeSceneViewExtension::SetupView(FSceneViewFamily& InViewFami
 	PassInput.EngineShowFlags.SetTranslucency(true);
 	PassInput.EngineShowFlags.SetUnlitViewmode(GetSettings().bEnableUnlitViewmode);
 	PassInput.EngineShowFlags.SetAllowPrimitiveAlphaHoldout(false);
-
+	PassInput.bOverridesPostVolumeUserFlags = GetSettings().bOverridesViewUserFlags;
+	PassInput.PostVolumeUserFlags = GetSettings().CompositeViewUserFlags;
 	// Note: Incoming view location is invalid for scene captures
 	PassInput.ViewLocation = InView.bIsSceneCapture ? InView.ViewMatrices.GetViewOrigin() : InView.ViewLocation;
 	PassInput.ViewRotationMatrix = InView.ViewMatrices.GetViewMatrix().RemoveTranslation();
@@ -408,7 +444,9 @@ void FHoldoutCompositeSceneViewExtension::SetupView(FSceneViewFamily& InViewFami
 
 void FHoldoutCompositeSceneViewExtension::SubscribeToPostProcessingPass(EPostProcessingPass PassId, const FSceneView& InView, FAfterPassCallbackDelegateArray& InOutPassCallbacks, bool bIsPassEnabled)
 {
-	if (!CustomRenderTargetPerView_RenderThread.Contains(InView.GetViewKey()))
+	constexpr bool bEvenIfPendingKill = false;
+	constexpr bool bThreadsafeTest = true;
+	if (!CustomRenderTargetPerView_RenderThread.Contains(InView.GetViewKey()) && !CompositeTextureOverride.IsValid(bEvenIfPendingKill, bThreadsafeTest))
 	{
 		// Early-out to avoid needless work in the post processing callback(s).
 		return;
@@ -454,8 +492,13 @@ const FHoldoutCompositeSettings& FHoldoutCompositeSceneViewExtension::GetSetting
 	return CompositeSettings;
 }
 
-FRDGTextureRef FHoldoutCompositeSceneViewExtension::GetCustomRenderPassTexture(FRDGBuilder& GraphBuilder, const FSceneView& InView) const
+FRDGTextureRef FHoldoutCompositeSceneViewExtension::GetCompositeTexture(FRDGBuilder& GraphBuilder, const FSceneView& InView) const
 {
+	if (FRDGTextureRef TextureOverrideRDG = HoldoutComposite::GetTextureOverride_RenderThread(GraphBuilder, CompositeTextureOverride))
+	{
+		return TextureOverrideRDG;
+	}
+
 	FRDGTextureRef CustomRenderPassTexture = GSystemTextures.GetBlackAlphaOneDummy(GraphBuilder);
 
 	const TRefCountPtr<IPooledRenderTarget>* CustomRenderPassRenderTargetPtr = CustomRenderTargetPerView_RenderThread.Find(InView.GetViewKey());
@@ -467,19 +510,19 @@ FRDGTextureRef FHoldoutCompositeSceneViewExtension::GetCustomRenderPassTexture(F
 	return CustomRenderPassTexture;
 }
 
-FHoldoutCompositeCommonParameters FHoldoutCompositeSceneViewExtension::BuildCommonCompositeParameters(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FScreenPassTexture& SceneColor, const FScreenPassTexture& CustomRenderPassTexture, const FScreenPassRenderTarget& Output, bool bIsSceneColorUndistorted)
+FHoldoutCompositeCommonParameters FHoldoutCompositeSceneViewExtension::BuildCommonCompositeParameters(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FScreenPassTexture& SceneColor, const FScreenPassTexture& CompositeTexture, const FScreenPassRenderTarget& Output, bool bIsSceneColorUndistorted)
 {
 	const FLensDistortionLUT& LensDistortionLUT = LensDistortion::GetLUTUnsafe(InView);
 	const bool bLensDistortionInTSR = (LensDistortion::GetPassLocationUnsafe(InView) == LensDistortion::EPassLocation::TSR);
 
 	FHoldoutCompositeCommonParameters CommonParameters;
 	CommonParameters.Input = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(SceneColor));
-	CommonParameters.Custom = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(CustomRenderPassTexture));
+	CommonParameters.Composite = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(CompositeTexture));
 	CommonParameters.Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
 	CommonParameters.InputTexture = SceneColor.Texture;
 	CommonParameters.InputSampler = bIsSceneColorUndistorted ? TStaticSamplerState<SF_Bilinear, AM_Mirror, AM_Mirror>::GetRHI() : TStaticSamplerState<SF_Point>::GetRHI();
-	CommonParameters.CustomTexture = CustomRenderPassTexture.Texture;
-	CommonParameters.CustomSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
+	CommonParameters.CompositeTexture = CompositeTexture.Texture;
+	CommonParameters.CompositeSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 	CommonParameters.UndistortingDisplacementTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
 	CommonParameters.UndistortingDisplacementSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
 	CommonParameters.DistortingDisplacementTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
@@ -502,12 +545,12 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessPassSSRInput_
 
 	FScreenPassTexture SceneColor = FScreenPassTexture::CopyFromSlice(GraphBuilder, Inputs.GetInput(EPostProcessMaterialInput::SceneColor));
 	check(SceneColor.IsValid());
-	FRDGTextureRef CustomRenderPassTexture = GetCustomRenderPassTexture(GraphBuilder, InView);
+	FScreenPassTexture CompositeTexture{ GetCompositeTexture(GraphBuilder, InView) };
 	FScreenPassRenderTarget Output = FScreenPassRenderTarget::CreateFromInput(GraphBuilder, SceneColor, InView.GetOverwriteLoadAction(), TEXT("HoldoutCompositeSSRInputRT"));
 
 	FHoldoutCompositeSSRInputShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FHoldoutCompositeSSRInputShader::FParameters>();
 	constexpr bool bIsSceneColorUndistorted = true;
-	PassParameters->Common = BuildCommonCompositeParameters(GraphBuilder, InView, SceneColor, FScreenPassTexture(CustomRenderPassTexture), Output, bIsSceneColorUndistorted);
+	PassParameters->Common = BuildCommonCompositeParameters(GraphBuilder, InView, SceneColor, CompositeTexture, Output, bIsSceneColorUndistorted);
 	PassParameters->LastGlobalExposure = GetSettings().bFollowSceneExposure ? InView.GetLastEyeAdaptationExposure() : 1.0f;
 	PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
@@ -534,7 +577,7 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessCompositePass
 	FScreenPassTexture SceneColor = FScreenPassTexture::CopyFromSlice(GraphBuilder, Inputs.GetInput(EPostProcessMaterialInput::SceneColor));
 	check(SceneColor.IsValid());
 
-	FScreenPassTexture CustomRenderPassTexture = FScreenPassTexture(GetCustomRenderPassTexture(GraphBuilder, InView));
+	FScreenPassTexture CompositeTexture{ GetCompositeTexture(GraphBuilder, InView) };
 
 	{
 		FScopeLock Lock(&MaterialsCS);
@@ -544,15 +587,19 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessCompositePass
 			if (Material.IsValid())
 			{
 				FPostProcessMaterialInputs PostProcessMaterialInputs;
-				PostProcessMaterialInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::SceneColor, CustomRenderPassTexture);
+				PostProcessMaterialInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::SceneColor, CompositeTexture);
 				PostProcessMaterialInputs.SceneTextures = Inputs.SceneTextures; //Note: these are invalid as they come from the main render, but validation-required.
 
 				// Create our own output override to maintain UAV access
-				FRDGTextureDesc OutputDesc = CustomRenderPassTexture.Texture->Desc;
+				FRDGTextureDesc OutputDesc = CompositeTexture.Texture->Desc;
+				OutputDesc.Reset();
+				OutputDesc.ClearValue = FClearValueBinding(FLinearColor::Black);
+				OutputDesc.Format = SceneColor.Texture->Desc.Format;
+				OutputDesc.Extent = CompositeTexture.ViewRect.Size();
 				OutputDesc.Flags |= ETextureCreateFlags::RenderTargetable;
-				PostProcessMaterialInputs.OverrideOutput = FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, TEXT("PostProcessMaterial")), CustomRenderPassTexture.ViewRect, InView.GetOverwriteLoadAction());
+				PostProcessMaterialInputs.OverrideOutput = FScreenPassRenderTarget(GraphBuilder.CreateTexture(OutputDesc, TEXT("PostProcessMaterial")), CompositeTexture.ViewRect, InView.GetOverwriteLoadAction());
 
-				CustomRenderPassTexture = AddPostProcessMaterialPass(GraphBuilder, InView, PostProcessMaterialInputs, Material.Get());
+				CompositeTexture = AddPostProcessMaterialPass(GraphBuilder, InView, PostProcessMaterialInputs, Material.Get());
 			}
 		}
 	}
@@ -560,14 +607,14 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessCompositePass
 	if (GetSettings().bApplyFXAA)
 	{
 		// We gamma-encode the result so that FXAA can operate on non-linear colors
-		HoldoutComposite::AddGammaPass(GraphBuilder, CustomRenderPassTexture.Texture, InView.GetFeatureLevel(), 1.0f / HoldoutComposite::DefaultGamma);
+		HoldoutComposite::AddGammaPass(GraphBuilder, InView, CompositeTexture.Texture, 1.0f / HoldoutComposite::DefaultGamma);
 
 		static TConsoleVariableData<int32>* CVarFXAAQuality = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.FXAA.Quality"));
 
 		FFXAAInputs PassInputs{};
-		PassInputs.SceneColor = CustomRenderPassTexture;
+		PassInputs.SceneColor = CompositeTexture;
 		PassInputs.Quality = static_cast<EFXAAQuality>(FMath::Clamp(CVarFXAAQuality->GetValueOnRenderThread(), 0, 5));
-		CustomRenderPassTexture = AddFXAAPass(GraphBuilder, InView, PassInputs);
+		CompositeTexture = AddFXAAPass(GraphBuilder, InView, PassInputs);
 	}
 
 	FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
@@ -597,10 +644,13 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessCompositePass
 	{
 		FHoldoutCompositeFinalShader::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FHoldoutCompositeFinalShader::FUseGlobalExposure>(GetSettings().bFollowSceneExposure);
+		constexpr bool bEvenIfPendingKill = false;
+		constexpr bool bThreadsafeTest = true;
+		const bool bActiveTextureOverride = CompositeTextureOverride.IsValid(bEvenIfPendingKill, bThreadsafeTest);
 
 		FHoldoutCompositeFinalShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FHoldoutCompositeFinalShader::FParameters>();
 		PassParameters->View = InView.ViewUniformBuffer;
-		PassParameters->Common = BuildCommonCompositeParameters(GraphBuilder, InView, SceneColor, CustomRenderPassTexture, Output);
+		PassParameters->Common = BuildCommonCompositeParameters(GraphBuilder, InView, SceneColor, CompositeTexture, Output);
 		if (GetSettings().bFollowSceneExposure)
 		{
 			FRDGBufferRef EyeAdaptationBuffer = GraphBuilder.RegisterExternalBuffer(InView.GetEyeAdaptationBuffer(), ERDGBufferFlags::MultiFrame);
@@ -609,6 +659,7 @@ FScreenPassTexture FHoldoutCompositeSceneViewExtension::PostProcessCompositePass
 		PassParameters->Encodings = Encodings;
 		PassParameters->DisplayGamma = FVector3f(Family->RenderTarget->GetDisplayGamma(), 1.0f / Family->RenderTarget->GetDisplayGamma(), HoldoutComposite::DefaultGamma);
 		PassParameters->bApplyTSRLensDistortion = GetSettings().bApplyTSRLensDistortion;
+		PassParameters->bIsCustomRenderPassTexture = !bActiveTextureOverride;
 		PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 		TShaderMapRef<FHoldoutCompositeFinalShader> PixelShader(GlobalShaderMap, PermutationVector);

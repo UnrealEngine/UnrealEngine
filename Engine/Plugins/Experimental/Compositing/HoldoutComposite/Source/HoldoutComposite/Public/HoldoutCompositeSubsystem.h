@@ -59,6 +59,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
 	HOLDOUTCOMPOSITE_API void ResetCompositeSettings();
 
+	/* Set a texture override to be used instead of the separate composited render. */
+	UFUNCTION(BlueprintCallable, Category = "Holdout Composite")
+	void SetCompositeTextureOverride(UTexture* InTextureOverride);
+
 private:
 
 	/* Returns true if the (renderer) project settings are correctly enabled for the composite to be active. */

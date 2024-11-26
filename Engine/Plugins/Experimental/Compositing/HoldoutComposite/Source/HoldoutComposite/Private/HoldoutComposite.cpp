@@ -8,6 +8,7 @@
 #include "Components/PrimitiveComponent.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Engine/Texture.h"
 #include "UObject/UObjectIterator.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(HoldoutComposite)
@@ -149,6 +150,7 @@ void AHoldoutComposite::RegisterCompositeImpl()
 			Subsystem->OverrideCompositeSettings(SettingsOverride);
 		}
 		Subsystem->RegisterPrimitives(GetPrimitives(CompositeMeshActors));
+		Subsystem->SetCompositeTextureOverride(bOverrideCompositeTexture ? CompositeTexture : nullptr);
 		Subsystem->SetCompositePostProcessMaterials(CompositePostProcessMaterials);
 	}
 }
@@ -162,6 +164,7 @@ void AHoldoutComposite::UnregisterCompositeImpl()
 	{
 		Subsystem->ResetCompositePostProcessMaterials();
 		Subsystem->UnregisterPrimitives(GetPrimitives(CompositeMeshActors));
+		Subsystem->SetCompositeTextureOverride(nullptr);
 		Subsystem->ResetCompositeSettings();
 	}
 }
