@@ -12,6 +12,10 @@
 #error Steam SDK not located! Expected to be found in Engine/Source/ThirdParty/Steamworks/{SteamVersion}
 #endif // STEAM_SDK_INSTALLED
 
+#if !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR
+#include "HAL/PlatformFile.h"
+#endif // !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR
+
 // Steam API for Initialization
 THIRD_PARTY_INCLUDES_START
 #include "steam/steam_api.h"
@@ -62,6 +66,65 @@ bool FSteamSharedModule::CanLoadClientDllsOnServer() const
 	return false;
 }
 
+#if !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR
+/** Filename containing the appid during development */
+#define STEAMAPPIDFILENAME TEXT("steam_appid.txt")
+
+inline FString GetSteamAppIdFilename()
+{
+	return FString::Printf(TEXT("%s%s"), FPlatformProcess::BaseDir(), STEAMAPPIDFILENAME);
+}
+
+/**
+ * Write the steam app id to the steam_appid.txt file before initializing the API
+ */
+static bool WriteSteamAppIdToDisk()
+{
+	// Write out the steam_appid.txt file before launching
+	int32 SteamDevAppId;
+
+	if (!GConfig->GetInt(TEXT("OnlineSubsystemSteam"), TEXT("SteamDevAppId"), SteamDevAppId, GEngineIni))
+	{
+		UE_LOG(LogSteamShared, Warning, TEXT("Missing SteamDevAppId key in OnlineSubsystemSteam configuration in .ini file."));
+		return false;
+	}
+
+	if (SteamDevAppId > 0)
+	{
+		// Access the physical file writer directly so that we still write next to the executable in CotF builds.
+		FString SteamAppIdFilename = GetSteamAppIdFilename();
+		TUniquePtr<IFileHandle> Handle(IPlatformFile::GetPlatformPhysical().OpenWrite(*SteamAppIdFilename, false, false));
+		if (!Handle)
+		{
+			UE_LOG(LogSteamShared, Warning, TEXT("Failed to create file: %s"), *SteamAppIdFilename);
+			return false;
+		}
+		else
+		{
+			TAnsiStringBuilder<16> AppId(InPlace, SteamDevAppId);
+			Handle->Write((const uint8*)AppId.GetData(), AppId.Len());
+			return true;
+		}
+	}
+
+	UE_LOG(LogSteamShared, Warning, TEXT("Steam App Id provided (%d) is invalid, must be greater than 0!"), SteamDevAppId);
+	return false;
+}
+
+/**
+ * Deletes the steam app id file from disk
+ */
+static void DeleteSteamAppIdFromDisk()
+{
+	const FString SteamAppIdFilename = GetSteamAppIdFilename();
+	IPlatformFile& Physical = IPlatformFile::GetPlatformPhysical();
+	if (Physical.FileExists(*SteamAppIdFilename))
+	{
+		Physical.DeleteFile(*SteamAppIdFilename);
+	}
+}
+#endif // !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR
+
 void FSteamSharedModule::StartupModule()
 {
 	// On startup load the modules. Anyone who uses this shared library can guarantee
@@ -96,6 +159,10 @@ void FSteamSharedModule::ShutdownModule()
 
 	// Here we are no longer loaded, so we need to override any DLL handles still open and unlink the DLLs.
 	UnloadSteamModules();
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR
+	DeleteSteamAppIdFromDisk();
+#endif // !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR
 }
 
 TSharedPtr<class FSteamClientInstanceHandler> FSteamSharedModule::ObtainSteamClientInstanceHandle()
@@ -173,6 +240,13 @@ void FSteamSharedModule::LoadSteamModules()
 	{
 		return;
 	}
+
+#if !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR
+	if (!WriteSteamAppIdToDisk())
+	{
+		UE_LOG(LogSteamShared, Warning, TEXT("Failed to create steam_appid.txt. If the file doesn't exist, SteamAPI_Init will fail."));
+	}
+#endif // !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR 
 		
 	UE_LOG(LogSteamShared, Display, TEXT("Loading Steam SDK %s"), STEAM_SDK_VER);
 

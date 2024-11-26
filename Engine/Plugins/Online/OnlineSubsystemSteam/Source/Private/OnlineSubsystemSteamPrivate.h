@@ -9,8 +9,6 @@
 
 /** URL Prefix when using Steam socket connection */
 #define STEAM_URL_PREFIX TEXT("steam.")
-/** Filename containing the appid during development */
-#define STEAMAPPIDFILENAME TEXT("steam_appid.txt")
 
 /** pre-pended to all steam logging */
 #undef ONLINE_LOG_PREFIX

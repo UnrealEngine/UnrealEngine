@@ -2,7 +2,6 @@
 
 #include "OnlineSubsystemSteam.h"
 #include "HAL/FileManager.h"
-#include "HAL/PlatformFile.h"
 #include "HAL/RunnableThread.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/StringBuilder.h"
@@ -95,79 +94,22 @@ static void __cdecl SteamworksWarningMessageHookNoOp(int Severity, const char *M
 	// no-op.
 }
 
-inline FString GetSteamAppIdFilename()
-{
-	return FString::Printf(TEXT("%s%s"), FPlatformProcess::BaseDir(), STEAMAPPIDFILENAME);
-}
-
-#if !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR
-/** 
- * Write out the steam app id to the steam_appid.txt file before initializing the API
- * @param SteamAppId id assigned to the application by Steam
- */
-static bool WriteSteamAppIdToDisk(int32 SteamAppId)
-{
-	if (SteamAppId > 0)
-	{
-		// Access the physical file writer directly so that we still write next to the executable in CotF builds.
-		FString SteamAppIdFilename = GetSteamAppIdFilename();
-		TUniquePtr<IFileHandle> Handle(IPlatformFile::GetPlatformPhysical().OpenWrite(*SteamAppIdFilename, false, false));
-		if (!Handle)
-		{
-			UE_LOG_ONLINE(Error, TEXT("Failed to create file: %s"), *SteamAppIdFilename);
-			return false;
-		}
-		else
-		{
-			TAnsiStringBuilder<16> AppId(InPlace, SteamAppId);
-			Handle->Write((const uint8*)AppId.GetData(), AppId.Len());
-			return true;
-		}
-	}
-
-	UE_LOG_ONLINE(Warning, TEXT("Steam App Id provided (%d) is invalid, must be greater than 0!"), SteamAppId);
-	return false;
-}
-
 /**
- * Deletes the app id file from disk
- */
-static void DeleteSteamAppIdFromDisk()
-{
-	const FString SteamAppIdFilename = GetSteamAppIdFilename();
-	IPlatformFile& Physical = IPlatformFile::GetPlatformPhysical();
-	if (Physical.FileExists(*SteamAppIdFilename))
-	{
-		Physical.DeleteFile(*SteamAppIdFilename);
-	}
-}
-
-#endif // !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR
-
-/**
- * Configure various dev options before initializing Steam
+ * Get relaunch settings from OnlineSubsystemSteam configuration
  *
  * @param RequireRelaunch enforce the Steam client running precondition
  * @param RelaunchAppId appid to launch when the Steam client is loaded
  *
  * @return if this sequence completed without any serious errors
  */
-bool ConfigureSteamInitDevOptions(bool& RequireRelaunch, int32& RelaunchAppId)
+bool GetRelaunchSettings(bool& RequireRelaunch, int32& RelaunchAppId)
 {
 #if !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR
-	// Write out the steam_appid.txt file before launching
+	// Get SteamDevAppId and set it as RelaunchAppId
 	if (!GConfig->GetInt(TEXT("OnlineSubsystemSteam"), TEXT("SteamDevAppId"), RelaunchAppId, GEngineIni))
 	{
 		UE_LOG_ONLINE(Warning, TEXT("Missing SteamDevAppId key in OnlineSubsystemSteam of DefaultEngine.ini"));
 		return false;
-	}
-	else
-	{
-		if (!WriteSteamAppIdToDisk(RelaunchAppId))
-		{
-			UE_LOG_ONLINE(Warning, TEXT("Could not create/update the steam_appid.txt file! Make sure the directory is writable and there isn't another instance using this file"));
-			return false;
-		}
 	}
 
 	// Should the game force a relaunch in Steam if the client isn't already loaded
@@ -393,7 +335,7 @@ bool FOnlineSubsystemSteam::Init()
 	bool bRelaunchInSteam = false;
 	int RelaunchAppId = 0;
 
-	if (!ConfigureSteamInitDevOptions(bRelaunchInSteam, RelaunchAppId))
+	if (!GetRelaunchSettings(bRelaunchInSteam, RelaunchAppId))
 	{
 		UE_LOG_ONLINE(Warning, TEXT("Could not set up the steam environment! Falling back to another OSS."));
 		return false;
@@ -532,10 +474,6 @@ bool FOnlineSubsystemSteam::Shutdown()
 	}
 
 	ShutdownSteamworks();
-
-#if !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR
-	DeleteSteamAppIdFromDisk();
-#endif // !UE_BUILD_SHIPPING && !UE_BUILD_SHIPPING_WITH_EDITOR
 
 	return true;
 }
