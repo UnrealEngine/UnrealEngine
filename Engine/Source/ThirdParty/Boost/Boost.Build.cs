@@ -25,7 +25,7 @@ public class Boost : ModuleRules
 			"thread"
 		};
 
-		if (Target.Platform == UnrealTargetPlatform.Mac || Target.Architecture.bIsX64)
+		if (Target.Platform == UnrealTargetPlatform.Mac || (!Target.Architectures.bIsMultiArch && Target.Architecture.bIsX64))
 		{
 			// We have universal binaries for Python on Mac, but currently only x64
 			// builds of Python for Windows and Linux, so we restrict boost::python
