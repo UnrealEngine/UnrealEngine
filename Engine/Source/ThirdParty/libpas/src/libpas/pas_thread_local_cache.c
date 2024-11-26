@@ -230,8 +230,10 @@ static void dump_thread_diagnostics(pthread_t thread)
 #endif
 #if PAS_PLATFORM(PLAYSTATION)
     getname_result = pthread_get_name_np(thread, thread_name);
-#else
+#elif !PAS_OS(LINUX) // TODO: Workaround linux compiling linux build #jira SOL-7463
     getname_result = pthread_getname_np(thread, thread_name, sizeof(thread_name));
+#else
+    getname_result = -1;
 #endif
     if (!getname_result)
         pas_log("[%d] thread %p has name %s\n", pas_getpid(), (void*)thread, thread_name);

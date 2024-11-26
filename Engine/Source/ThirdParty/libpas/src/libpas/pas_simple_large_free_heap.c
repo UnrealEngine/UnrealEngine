@@ -38,7 +38,7 @@
 #include "pas_log.h"
 #include <stdio.h>
 
-static const unsigned verbose = 0;
+static const unsigned pas_simple_large_free_heap_verbose = 0;
 
 #define BOOTSTRAP_FREE_LIST_CAPACITY 4
 static pas_large_free bootstrap_free_list[BOOTSTRAP_FREE_LIST_CAPACITY];
@@ -117,7 +117,7 @@ static void consider_expanding(pas_simple_large_free_heap* heap, size_t num_thin
 
 static void append(pas_simple_large_free_heap* heap, pas_large_free new_free)
 {
-    if (verbose) {
+    if (pas_simple_large_free_heap_verbose) {
         pas_log("%p: Appending %p...%p (%s)\n",
                 heap, (void*)((uintptr_t)new_free.begin), (void*)((uintptr_t)new_free.end),
                 new_free.zero_mode ? "zero" : "non-zero");
@@ -146,7 +146,7 @@ static void merge(pas_simple_large_free_heap* heap, pas_large_free new_free,
     size_t index;
     pas_large_free merger;
 
-    if (verbose) {
+    if (pas_simple_large_free_heap_verbose) {
         pas_log("%p: Merging %p...%p (%s)\n",
                 heap, (void*)((uintptr_t)new_free.begin), (void*)((uintptr_t)new_free.end),
                 new_free.zero_mode ? "zero" : "non-zero");
@@ -237,7 +237,7 @@ static PAS_ALWAYS_INLINE void simple_find_first(
         
         candidate = *free_list_entry(heap, index);
 
-        if (verbose)
+        if (pas_simple_large_free_heap_verbose)
             pas_log("About to do test_candidate on heap %p.\n", generic_heap);
         
         test_candidate(index_to_cursor(index), candidate, arg);
@@ -285,7 +285,7 @@ static PAS_ALWAYS_INLINE void simple_write_cursor(
     
     heap = (pas_simple_large_free_heap*)generic_heap;
 
-    if (verbose) {
+    if (pas_simple_large_free_heap_verbose) {
         pas_log("%p: Writing %p...%p (%s)\n",
                 heap, (void*)((uintptr_t)value.begin), (void*)((uintptr_t)value.end),
                 value.zero_mode ? "zero" : "non-zero");
@@ -424,7 +424,7 @@ static void fix_free_list_if_necessary(pas_simple_large_free_heap* heap,
     
     new_capacity = pas_max_uintptr(heap->free_list_size << 1, PAS_BOOTSTRAP_FREE_LIST_MINIMUM_SIZE);
     
-    if (verbose >= 2)
+    if (pas_simple_large_free_heap_verbose >= 2)
         pas_log("Allocating new free list with new_capacity = %zu:\n", new_capacity);
     new_free_list = (void*)try_allocate_without_fixing(
         heap,
@@ -459,7 +459,7 @@ static void fix_free_list_if_necessary(pas_simple_large_free_heap* heap,
             config);
     }
 
-    if (verbose >= 2) {
+    if (pas_simple_large_free_heap_verbose >= 2) {
         pas_log("Fixed:\n");
         dump_free_list(heap);
     }
@@ -476,7 +476,7 @@ pas_allocation_result pas_simple_large_free_heap_try_allocate(pas_simple_large_f
     
     fix_free_list_if_necessary(heap, config);
     
-    if (verbose) {
+    if (pas_simple_large_free_heap_verbose) {
         pas_log("After allocating %p for size %zu:\n", (void*)result.begin, size);
         dump_free_list(heap);
     }
@@ -496,7 +496,7 @@ void pas_simple_large_free_heap_deallocate(pas_simple_large_free_heap* heap,
     merge_physical(heap, begin, end, 0, zero_mode, config);
     fix_free_list_if_necessary(heap, config);
 
-    if (verbose) {
+    if (pas_simple_large_free_heap_verbose) {
         pas_log("After deallocating %p for size %zu:\n", (void*)begin, end - begin);
         dump_free_list(heap);
     }
