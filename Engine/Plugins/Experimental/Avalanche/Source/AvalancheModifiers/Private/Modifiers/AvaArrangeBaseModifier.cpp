@@ -43,8 +43,6 @@ void UAvaArrangeBaseModifier::OnModifierDisabled(EActorModifierCoreDisableReason
 void UAvaArrangeBaseModifier::OnModifiedActorTransformed()
 {
 	Super::OnModifiedActorTransformed();
-
-	MarkModifierDirty();
 }
 
 void UAvaArrangeBaseModifier::OnSceneTreeTrackedActorChildrenChanged(int32 InIdx,
