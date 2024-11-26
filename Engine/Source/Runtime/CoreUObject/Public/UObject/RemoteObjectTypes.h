@@ -41,6 +41,8 @@ struct FRemoteServerId
 		return Id < Other.Id;
 	}
 
+	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteServerId& Id);
+
 private:
 	uint32 Id = 0;
 };

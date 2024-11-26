@@ -124,7 +124,8 @@ void RegisterRemoteObjectId(FRemoteObjectId ObjectId, FRemoteServerId OwnerServe
 
 void RegisterSharedObject(UObject* Object)
 {
-	MarkAsLocal(Object);
+	FUObjectItem* ObjectItem = GUObjectArray.ObjectToObjectItem(Object);
+	ObjectItem->SetFlags(EInternalObjectFlags::RemoteReference);
 }
 
 void MarkAsRemote(UObject* Object, FRemoteServerId DestinationServerId)
@@ -389,6 +390,12 @@ FRemoteObjectId::FRemoteObjectId(const UObjectBase* Object)
 }
 
 FArchive& operator<<(FArchive& Ar, FRemoteObjectId& Id)
+{
+	Ar << Id.Id;
+	return Ar;
+}
+
+FArchive& operator<<(FArchive& Ar, FRemoteServerId& Id)
 {
 	Ar << Id.Id;
 	return Ar;

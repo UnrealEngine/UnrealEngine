@@ -45,6 +45,7 @@
 #include "UObject/PropertyHelper.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/ObjectMacros.h"
+#include "UObject/RemoteObjectTransfer.h"
 #include "Internationalization/PolyglotTextData.h"
 #include "Serialization/ArchiveScriptReferenceCollector.h"
 #include "Serialization/ArchiveUObjectFromStructuredArchive.h"
@@ -7921,6 +7922,13 @@ UScriptStruct* TBaseStructure<FRemoteServerId>::Get()
 	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("RemoteServerId"));
 	return ScriptStruct;
 }
+
+UScriptStruct* TBaseStructure<FRemoteObjectReference>::Get()
+{
+	static UScriptStruct* ScriptStruct = StaticGetBaseStructureInternal(TEXT("RemoteObjecReference"));
+	return ScriptStruct;
+}
+UE_IMPLEMENT_STRUCT("/Script/CoreUObject", RemoteObjectReference);
 
 #define UE_DEFINE_CORE_VARIANT_TYPE(VARIANT, CORE)												\
 UScriptStruct* TBaseStructure<F##CORE>::Get()												\

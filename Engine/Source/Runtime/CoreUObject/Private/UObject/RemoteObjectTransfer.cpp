@@ -644,3 +644,60 @@ void StoreObjectToDatabase(UObject* Object)
 }
 
 } // namespace UE::RemoteObject::Transfer::Private
+
+
+FRemoteObjectReference::FRemoteObjectReference(const FObjectPtr& Ptr)
+{
+	ObjectId = Ptr.GetRemoteId();
+	if (ObjectId.IsValid())
+	{
+		if (Ptr.IsResolved())
+		{
+			ServerId = UE::RemoteObject::GetGlobalServerId();
+			UE::RemoteObject::Private::RegisterSharedObject(Ptr.Get());
+		}
+		else if (UE::RemoteObject::Handle::FRemoteObjectStub* Stub = UE::RemoteObject::Private::FindRemoteObjectStub(ObjectId))
+		{
+			ServerId = Stub->RemoteServerId;
+		}
+	}
+}
+
+FRemoteObjectReference::FRemoteObjectReference(const FWeakObjectPtr& WeakPtr)
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	: FRemoteObjectReference(FObjectPtr(WeakPtr.GetRemoteId()))
+#endif
+{
+}
+
+FObjectPtr FRemoteObjectReference::ToObjectPtr() const
+{
+	return FObjectPtr(ObjectId);
+}
+
+FWeakObjectPtr FRemoteObjectReference::ToWeakPtr() const
+{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	return FWeakObjectPtr(ObjectId);
+#else
+	return FWeakObjectPtr();
+#endif
+}
+
+UObject* FRemoteObjectReference::Resolve() const
+{
+	return ToObjectPtr().Get();
+}
+
+FArchive& operator<<(FArchive& Ar, FRemoteObjectReference& Ref)
+{
+	Ar << Ref.ObjectId;
+	Ar << Ref.ServerId;
+
+	if (Ar.IsLoading())
+	{
+		UE::RemoteObject::Private::RegisterRemoteObjectId(Ref.ObjectId, Ref.ServerId);
+	}
+
+	return Ar;
+}

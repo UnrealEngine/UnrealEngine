@@ -4530,6 +4530,12 @@ template<> struct TBaseStructure<FRemoteServerId>
 	static COREUOBJECT_API UScriptStruct* Get();
 };
 
+struct FRemoteObjectReference;
+template<> struct TBaseStructure<FRemoteObjectReference>
+{
+	static COREUOBJECT_API UScriptStruct* Get();
+};
+
 // TBaseStructure for explicit core variant types only. e.g. FVector3d returns "Vector3d" struct. 
 template< class T > struct TVariantStructure
 {

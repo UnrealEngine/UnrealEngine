@@ -5,7 +5,7 @@
 #include "CoreTypes.h"
 #include "Misc/AssertionMacros.h"
 #include "UObject/RemoteObjectTypes.h"
-#include "UObject/Object.h"
+#include "UObject/Class.h"
 #include "Async/Async.h"
 
 namespace UE::RemoteObject::Transfer
@@ -156,3 +156,69 @@ namespace UE::RemoteObject::Transfer
 
 } // namespace UE::RemoveObject::Transfer
 
+
+struct FRemoteObjectReference
+{
+private:
+	/** Object id being shared with another server */
+	FRemoteObjectId ObjectId;
+	/** Id of a server that shared the object (last owner of the object) */
+	FRemoteServerId ServerId;
+
+public:
+	FRemoteObjectReference() = default;
+
+	COREUOBJECT_API explicit FRemoteObjectReference(const FObjectPtr& Ptr);
+
+	template <typename T>
+	explicit FRemoteObjectReference(const TObjectPtr<T>& Ptr)
+		: FRemoteObjectReference(FObjectPtr(Ptr.GetHandle()))
+	{
+	}
+
+	COREUOBJECT_API explicit FRemoteObjectReference(const FWeakObjectPtr& WeakPtr);
+
+	template <typename T>
+	explicit FRemoteObjectReference(const TWeakObjectPtr<T>& WeakPtr)
+		: FRemoteObjectReference((FWeakObjectPtr)WeakPtr)
+	{
+	}
+
+	COREUOBJECT_API FObjectPtr ToObjectPtr() const;
+	COREUOBJECT_API FWeakObjectPtr ToWeakPtr() const;
+	COREUOBJECT_API UObject* Resolve() const;
+
+	FORCEINLINE FRemoteObjectId GetRemoteId() const
+	{
+		return ObjectId;
+	}
+	FORCEINLINE FRemoteServerId GetSharingServerId() const
+	{
+		return ServerId;
+	}
+
+	bool Serialize(FArchive& Ar)
+	{
+		Ar << *this;
+		return true;
+	}
+
+	bool NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
+	{
+		Ar << *this;
+		bOutSuccess = true;
+		return bOutSuccess;
+	}
+
+	friend COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteObjectReference& Ref);
+};
+
+template<>
+struct TStructOpsTypeTraits<FRemoteObjectReference> : public TStructOpsTypeTraitsBase2<FRemoteObjectReference>
+{
+	enum
+	{
+		WithNetSerializer = true,
+		WithSerializer = true,
+	};
+};
