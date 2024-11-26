@@ -7,6 +7,8 @@ public class HierarchyTableAnimationEditor : ModuleRules
 {
 	public HierarchyTableAnimationEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		ShortName = "HTAnimEd";
+
 		PrivateDependencyModuleNames.AddAll(
 			"Core",
 			"CoreUObject",

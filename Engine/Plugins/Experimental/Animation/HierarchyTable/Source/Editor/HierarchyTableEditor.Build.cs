@@ -7,6 +7,8 @@ public class HierarchyTableEditor : ModuleRules
 {
 	public HierarchyTableEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
+		ShortName = "HTEd";
+
 		PrivateDependencyModuleNames.AddAll(
 			"AssetDefinition",
 			"Core",

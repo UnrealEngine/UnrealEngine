@@ -6,6 +6,8 @@ public class HierarchyTableRuntime : ModuleRules
 {
 	public HierarchyTableRuntime(ReadOnlyTargetRules Target) : base(Target)
 	{
+		ShortName = "HTRun";
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
