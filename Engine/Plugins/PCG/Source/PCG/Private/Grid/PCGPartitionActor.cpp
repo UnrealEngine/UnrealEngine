@@ -14,6 +14,7 @@
 #include "UObject/FortniteMainBranchObjectVersion.h"
 
 #if WITH_EDITOR
+#include "Engine/Level.h"
 #include "Grid/PCGPartitionActorDesc.h"
 #endif
 
@@ -609,9 +610,12 @@ void APCGPartitionActor::RemoveLocalComponent(UPCGComponent* LocalComponent)
 #if WITH_EDITOR
 AActor* APCGPartitionActor::GetSceneOutlinerParent() const
 {
-	if (APCGWorldActor* PCGActor = PCGHelpers::GetPCGWorldActor(GetWorld()))
+	APCGWorldActor* PCGWorldActor = PCGHelpers::FindPCGWorldActor(GetWorld());
+	ULevel* Level = GetLevel();
+	
+	if (Level && Level->IsPersistentLevel() && PCGWorldActor)
 	{
-		return PCGActor;
+		return PCGWorldActor;
 	}
 	else
 	{

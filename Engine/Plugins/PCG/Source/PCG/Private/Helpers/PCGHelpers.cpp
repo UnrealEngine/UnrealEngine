@@ -317,6 +317,11 @@ namespace PCGHelpers
 		return (InWorld && InWorld->GetSubsystem<UPCGSubsystem>()) ? InWorld->GetSubsystem<UPCGSubsystem>()->GetPCGWorldActor() : nullptr;
 	}
 
+	APCGWorldActor* FindPCGWorldActor(UWorld* InWorld)
+	{
+		return (InWorld && InWorld->GetSubsystem<UPCGSubsystem>()) ? InWorld->GetSubsystem<UPCGSubsystem>()->FindPCGWorldActor() : nullptr;
+	}
+
 	// TODO: Temporary validation during transition of allowing spaces in tags/attributes. Deprecate in 5.6.
 	TArray<FString> GetStringArrayFromCommaSeparatedString(const FString& InCommaSeparatedString, const FPCGContext* InOptionalContext)
 	{
