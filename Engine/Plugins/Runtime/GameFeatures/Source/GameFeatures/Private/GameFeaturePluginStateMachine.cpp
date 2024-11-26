@@ -2511,7 +2511,7 @@ struct FGameFeaturePluginState_Mounting : public FGameFeaturePluginState
 		{
 			if (AllowIniLoading())
 			{
-				StateProperties.GameFeatureData->InitializeBasePluginIniFile(StateProperties.PluginInstalledFilename);
+				UGameFeatureData::InitializeBasePluginIniFile(StateProperties.PluginInstalledFilename);
 			}
 
 			FGameFeaturePostMountingContext Context(StateProperties.PluginName, [this](FStringView InPauserTag) { OnPostMountPauserCompleted(InPauserTag); });

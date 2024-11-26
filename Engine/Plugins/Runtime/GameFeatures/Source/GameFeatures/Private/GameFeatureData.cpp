@@ -82,7 +82,7 @@ static TAutoConsoleVariable<bool> CVarAllowRuntimeDeviceProfiles(
 	TEXT("Allow game feature plugins to generate device profiles from config based on existing parents"),
 	ECVF_Default);
 
-void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalledFilename) const
+void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalledFilename)
 {
 	const FString PluginName = FPaths::GetBaseFilename(PluginInstalledFilename);
 
@@ -107,7 +107,7 @@ void UGameFeatureData::InitializeBasePluginIniFile(const FString& PluginInstalle
 		if (FConfigCacheIni::LoadExternalIniFile(PluginConfig, *PluginName, *EngineConfigDir, *PluginConfigDir, bIsBaseIniName, nullptr, bForceReloadFromDisk, bWriteDestIni))
 		{
 			// This is the deprecated loading path that doesn't handle cases like + in arrays
-			UE_LOG(LogGameFeatures, Log, TEXT("[GameFeatureData %s]: Loaded deprecated config %s, rename to start with Default for normal parsing"), *GetPathNameSafe(this), *PluginConfigFilename);
+			UE_LOG(LogGameFeatures, Log, TEXT("Loaded deprecated config %s, rename to start with Default for normal parsing"), *PluginConfigFilename);
 
 			// register this plugin, so the ConfigContext.Load, and future loads, know about it
 			if (bUseNewDynamicLayers)
@@ -571,7 +571,7 @@ void UGameFeatureData::InitializeHierarchicalPluginIniFiles(const FString& Plugi
 	}
 }
 
-void UGameFeatureData::ReloadConfigs(FConfigFile& PluginConfig) const
+void UGameFeatureData::ReloadConfigs(FConfigFile& PluginConfig)
 {
 	// Reload configs so objects get the changes
 	for (const auto& ConfigEntry : AsConst(PluginConfig))
@@ -609,7 +609,7 @@ void UGameFeatureData::ReloadConfigs(FConfigFile& PluginConfig) const
 			}
 			else
 			{
-				UE_LOG(LogGameFeatures, Warning, TEXT("[GameFeatureData %s]: Couldn't find PerObjectConfig class %s for %s while processing %s, config changes won't be reloaded."), *GetPathNameSafe(this), *ClassName, *ObjectName, *PluginConfig.Name.ToString());
+				UE_LOG(LogGameFeatures, Warning, TEXT("Couldn't find PerObjectConfig class %s for %s while processing %s, config changes won't be reloaded."), *ClassName, *ObjectName, *PluginConfig.Name.ToString());
 			}
 		}
 		// Standard INI section case

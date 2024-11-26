@@ -39,7 +39,7 @@ public:
 #endif //if WITH_EDITOR
 
 	/** Method to process the base ini file for the plugin during loading */
-	void InitializeBasePluginIniFile(const FString& PluginInstalledFilename) const;
+	static void InitializeBasePluginIniFile(const FString& PluginInstalledFilename);
 
 	/** Method to process ini files for the plugin during activation */
 	void InitializeHierarchicalPluginIniFiles(const FString& PluginInstalledFilename) const;
@@ -98,7 +98,7 @@ private:
 #endif
 
 	/** Internal helper function to reload config data on objects as a result of a plugin INI being loaded */
-	void ReloadConfigs(FConfigFile& PluginConfig) const;
+	static void ReloadConfigs(FConfigFile& PluginConfig);
 
 protected:
 
