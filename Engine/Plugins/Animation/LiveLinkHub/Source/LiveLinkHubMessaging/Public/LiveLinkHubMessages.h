@@ -11,12 +11,20 @@
 
 #include "LiveLinkHubMessages.generated.h"
 
-/** Annotation put on MessageBus messages to indicate the type of provider used. 
- * Absence of provider type means that the message comes from a regular LiveLinkProvider.
+/** 
+ * List of LiveLinkHub annotations.
  */
 struct LIVELINKHUBMESSAGING_API FLiveLinkHubMessageAnnotation
 {
+	/**
+	 * Annotation put on MessageBus messages to indicate the type of provider used.
+	 * Absence of provider type means that the message comes from a regular LiveLinkProvider.
+	 */
 	static FName ProviderTypeAnnotation;
+
+	/** Annotation to indicate if this source should be automatically added to the list of LiveLink sources. */
+	static FName AutoDiscoverAnnotation;
+
 };
 
 namespace UE::LiveLinkHub::Private

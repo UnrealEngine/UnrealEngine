@@ -347,6 +347,23 @@ public:
 				+ SHorizontalBox::Slot()
 				.HAlign(HAlign_Right)
 				.AutoWidth()
+				.Padding(FMargin(4.0, 2.0))
+				[
+					SNew(SCheckBox)
+						.Padding(4.0f)
+						.ToolTipText(LOCTEXT("ToggleAutoDiscoveryToolTip", "Automatically add LiveLinkClients that were discovered."))
+						.Style(FAppStyle::Get(), "ToggleButtonCheckbox")
+						.IsChecked(this, &SLiveLinkHubClientsView::GetAutodiscoveryToggleState)
+						.OnCheckStateChanged(this, &SLiveLinkHubClientsView::ToggleAutodiscovery)
+						[
+							SNew(SImage)
+								.Image(FSlateIcon("LiveLinkStyle", "LiveLinkHub.Autodiscover").GetIcon())
+						]
+				]
+				
+				+ SHorizontalBox::Slot()
+				.HAlign(HAlign_Right)
+				.AutoWidth()
 				[
 					SNew(SPositiveActionButton)
                 	.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
@@ -810,6 +827,20 @@ private:
 			Clients.Add(ClientItem);
 		}
 	}
+
+	/** Get the autodiscover checkbox state. */
+	ECheckBoxState GetAutodiscoveryToggleState() const
+	{
+		return GetDefault<ULiveLinkHubSettings>()->bAutoAddDiscoveredClients ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+	}
+
+	/** Enable / Disable UE client autodiscovery. */
+	void ToggleAutodiscovery(ECheckBoxState NewState)
+	{
+		GetMutableDefault<ULiveLinkHubSettings>()->bAutoAddDiscoveredClients = NewState == ECheckBoxState::Checked;
+		GetMutableDefault<ULiveLinkHubSettings>()->SaveConfig();
+	}
+
 
 private:
 	/** Delegate called when a client is selected. */

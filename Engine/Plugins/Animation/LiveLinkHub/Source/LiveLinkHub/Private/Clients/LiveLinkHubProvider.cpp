@@ -452,7 +452,11 @@ TArray<FLiveLinkHubClientId> FLiveLinkHubProvider::GetSessionClients() const
 
 TMap<FName, FString> FLiveLinkHubProvider::GetAnnotations() const
 {
-	return Annotations;
+	TMap<FName, FString> AnnotationsCopy = Annotations;
+	
+	// Make a local copy of the annotations map and add the autodiscover annotation since this value might change over time.
+	AnnotationsCopy.Add(FLiveLinkHubMessageAnnotation::AutoDiscoverAnnotation, LexToString(GetDefault<ULiveLinkHubSettings>()->bAutoAddDiscoveredClients));
+	return AnnotationsCopy;
 }
 
 TArray<FLiveLinkHubClientId> FLiveLinkHubProvider::GetDiscoveredClients() const

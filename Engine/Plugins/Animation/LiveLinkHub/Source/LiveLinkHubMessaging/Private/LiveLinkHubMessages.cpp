@@ -12,6 +12,7 @@
 
 const FName UE::LiveLinkHub::Private::LiveLinkHubProviderType = TEXT("LiveLinkHub");
 FName FLiveLinkHubMessageAnnotation::ProviderTypeAnnotation = TEXT("ProviderType");
+FName FLiveLinkHubMessageAnnotation::AutoDiscoverAnnotation = TEXT("AutoDiscover");
 
 
 DEFINE_LOG_CATEGORY_STATIC(LogLiveLinkHubMessages, Log, All);

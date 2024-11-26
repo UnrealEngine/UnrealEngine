@@ -109,14 +109,17 @@ private:
 			TArray<FProviderPollResultPtr> PollResults = ILiveLinkModule::Get().GetMessageBusDiscoveryManager().GetDiscoveryResults();
 			for (const FProviderPollResultPtr& PollResult : PollResults)
 			{
-				if (PollResult->Address == LastAddedSource.Key)
+				const FString* ProviderType = PollResult->Annotations.Find(FLiveLinkHubMessageAnnotation::ProviderTypeAnnotation);
+		
+				// Before this annotation was added, LiveLinkHub would automatically be added, so we need to keep the previous behavior if we discovered an older LiveLinkHub instance.
+				bool bAutoDiscoverLiveLinkHub = true;
+
+				if (const FString* AutoDiscoverAnnotation = PollResult->Annotations.Find(FLiveLinkHubMessageAnnotation::AutoDiscoverAnnotation))
 				{
-					continue;
+					LexFromString(bAutoDiscoverLiveLinkHub, **AutoDiscoverAnnotation);
 				}
 
-				const FString* ProviderType = PollResult->Annotations.Find(FLiveLinkHubMessageAnnotation::ProviderTypeAnnotation);
-
-				if (ProviderType && *ProviderType == UE::LiveLinkHub::Private::LiveLinkHubProviderType)
+				if (ProviderType && *ProviderType == UE::LiveLinkHub::Private::LiveLinkHubProviderType && bAutoDiscoverLiveLinkHub)
 				{
 					AddLiveLinkSource(PollResult);
 				}
