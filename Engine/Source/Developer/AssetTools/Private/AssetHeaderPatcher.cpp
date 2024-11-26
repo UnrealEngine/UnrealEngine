@@ -17,6 +17,7 @@
 #include "Misc/RedirectCollector.h"
 #include "Serialization/LargeMemoryReader.h"
 #include "UObject/CoreRedirects.h"
+#include "UObject/CoreRedirects/CoreRedirectsContext.h"
 #include "UObject/Linker.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectResource.h"
@@ -887,6 +888,9 @@ public:
 
 FAssetHeaderPatcher::EResult FAssetHeaderPatcher::DoPatch(const FString& InSrcAsset, const FString& InDstAsset, const FContext& InContext)
 {
+	FScopeCoreRedirectsContext PatchContext(TEXT("Asset Header Patcher Context"), FCoreRedirectsContext::GetThreadContext());
+	FCoreRedirects::AddRedirectList(InContext.Redirects, TEXT("Asset Header Patcher"));
+
 	FAssetHeaderPatcherInner Inner(InSrcAsset, InDstAsset, InContext.StringReplacements, InContext.StringMountReplacements);
 
 	if (!FFileHelper::LoadFileToArray(Inner.SrcBuffer, *Inner.SrcAsset))
@@ -928,9 +932,6 @@ UE::Tasks::FTask FAssetHeaderPatcher::PatchAsync(int32* InOutNumFilesToPatch, in
 	{
 		*InOutNumFilesToPatch = PatchedFiles.Num();
 	}
-
-	// Before we start patching we need to apply any patching redirects that exist
-	FCoreRedirects::AddRedirectList(Context.Redirects, TEXT("Asset Header Patcher"));
 
 	// Spawn tasks (Scatter)
 	UE::Tasks::FTask PatchAssetsCleanupTask;
@@ -993,8 +994,6 @@ UE::Tasks::FTask FAssetHeaderPatcher::PatchAsync(int32* InOutNumFilesToPatch, in
 	// Once all tasks have completed, remove the redirects before we declare Patching complete
 	UE::Tasks::FTask PatcherCleanupTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this]()
 		{
-			FCoreRedirects::RemoveRedirectList(Context.Redirects, TEXT("Asset Header Patcher"));
-
 			if (Status != EResult::Cancelled && ErroredFiles.IsEmpty())
 			{
 				Status = EResult::Success;

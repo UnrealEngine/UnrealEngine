@@ -1258,6 +1258,25 @@ int FCoreRedirectObjectName::Compare(const FCoreRedirectObjectName& Other) const
 	return 0;
 }
 
+FCoreRedirects::FRedirectTypeMap::FRedirectTypeMap(const FRedirectTypeMap& Other)
+{
+	FastIterable = Other.FastIterable;
+
+	Map.Reserve(FastIterable.Num());
+	for (TPair<ECoreRedirectFlags, FRedirectNameMap>& Pair : FastIterable)
+	{
+		FRedirectNameMap& RedirectNameMap = Pair.Value;
+		Map.Add(Pair.Key, &RedirectNameMap);
+
+		if (RedirectNameMap.Wildcards)
+		{
+			FWildcardData* WildCardCopy = new FWildcardData();
+			*WildCardCopy = *RedirectNameMap.Wildcards;
+			RedirectNameMap.Wildcards = MakeShareable(WildCardCopy);
+		}
+	}
+}
+
 FCoreRedirects::FRedirectNameMap& FCoreRedirects::FRedirectTypeMap::FindOrAdd(ECoreRedirectFlags Key)
 {
 	FRedirectNameMap*& NameMap = Map.FindOrAdd(Key);
