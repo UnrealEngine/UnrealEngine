@@ -476,11 +476,10 @@ void UObject::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent
 	{
 		const EPropertyChangeType::Type SetPropertyValueInitializedStates =
 			EPropertyChangeType::ArrayAdd | EPropertyChangeType::ArrayRemove | EPropertyChangeType::ArrayClear | EPropertyChangeType::ArrayMove | EPropertyChangeType::ValueSet | EPropertyChangeType::Interactive;
-		if (PropertyChangedEvent.ChangeType & EPropertyChangeType::ResetToDefault)
-		{
-			UE::FInitializedPropertyValueState(this).Clear(Property);
-		}
-		else if (PropertyChangedEvent.ChangeType & SetPropertyValueInitializedStates)
+		const bool bIsResetToDefaultOperation = (PropertyChangedEvent.ChangeType & EPropertyChangeType::ResetToDefault) == EPropertyChangeType::ResetToDefault;
+		const bool bChangeTypeSetsInitState = (PropertyChangedEvent.ChangeType & SetPropertyValueInitializedStates) != 0;
+		
+		if (!bIsResetToDefaultOperation && bChangeTypeSetsInitState)
 		{
 			UE::FInitializedPropertyValueState(this).Set(Property);
 		}

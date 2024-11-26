@@ -40,6 +40,9 @@
 #include "PropertyEditorModule.h"
 #include "Internationalization/TextPackageNamespaceUtil.h"
 #include "UObject/NonNullPropertyUtils.h"
+#include "UObject/PropertyPathName.h"
+#include "UObject/PropertyPathFunctions.h"
+#include "UObject/PropertyStateTracking.h"
 
 #define LOCTEXT_NAMESPACE "PropertyHandleImplementation"
 
@@ -492,6 +495,38 @@ FPropertyAccess::Result FPropertyValueImpl::ImportText( const TArray<FObjectBase
 			// Set the new value.
 			EPropertyPortFlags PortFlags = (Flags & EPropertyValueSetFlags::InstanceObjects) != 0 ? PPF_InstanceSubobjects : PPF_None;
 			FPropertyTextUtilities::TextToPropertyHelper(*NewValue, InPropertyNode, NodeProperty, Cur, PortFlags);
+
+			if (Flags & EPropertyValueSetFlags::ResetToDefault)
+            {
+            	if (CurObject)
+            	{
+            		UObject* Archetype = CurObject->GetArchetype();
+            		if (Archetype)
+            		{
+            			TSharedRef< FPropertyPath > PropertyPath = FPropertyNode::CreatePropertyPath(InPropertyNode->AsShared());
+            			
+            			const TArray<UE::FPropertyPathName> PathNames = PropertyPath->ToPropertyPathName();
+			            
+            			for (int32 i = 0; i < PathNames.Num(); i++)
+            			{
+            				const UE::FPropertyPathName& PathName = PathNames[i];
+			            
+            				const UE::FPropertyValueInContainer ArchetypeValue = UE::TryResolvePropertyPath(PathName, Archetype);
+            				const UE::FPropertyValueInContainer CurrObjValue = UE::TryResolvePropertyPath(PathName, CurObject);
+			            
+            				if (ArchetypeValue && CurrObjValue)
+            				{
+            					bool bWasSet = UE::FInitializedPropertyValueState(ArchetypeValue.Struct, ArchetypeValue.Container).IsSet(ArchetypeValue.Property, ArchetypeValue.ArrayIndex);
+            				 	UE::FInitializedPropertyValueState(CurrObjValue.Struct, CurrObjValue.Container).SetTo(bWasSet, CurrObjValue.Property, CurrObjValue.ArrayIndex);
+            				}
+            				else if (CurrObjValue)
+            				{
+            					UE::FInitializedPropertyValueState(CurrObjValue.Struct, CurrObjValue.Container).Clear(CurrObjValue.Property, CurrObjValue.ArrayIndex);
+            				}
+            			}
+            		}
+            	};
+            }
 
 			// If we are an FOptionalProperty, this check tells us whether we have changed between set/unset and 
 			// thus require a re-draw of our node in the details panel UI which is accomplished by having our parent rebuild us.
