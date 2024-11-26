@@ -18,7 +18,7 @@ class UAnimNextComponentWorldSubsystem;
 namespace UE::AnimNext
 {
 	struct FProxyVariablesContext;
-};
+}
 
 namespace UE::AnimNext::UncookedOnly
 {
@@ -57,6 +57,125 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AnimNext", CustomThunk, meta = (CustomStructureParam = Value, UnsafeDuringActorConstruction))
 	ANIMNEXT_API void SetVariable(UPARAM(meta = (CustomWidget = "VariableName")) FName Name, int32 Value);
 
+	/**
+	 * Module variable value getters.
+	 * Numeric types (bool, (u)int32, (u)int64, float, double) support type conversion.
+	 * @param    Name     The name of the variable to get
+	 * @return            The variable value on success, None otherwise
+	 */
+	TOptional<bool> GetVariableBool(const FName Name) const;
+	TOptional<uint8> GetVariableByte(const FName Name) const;
+	TOptional<int32> GetVariableInt32(const FName Name) const;
+	TOptional<uint32> GetVariableUInt32(const FName Name) const;
+	TOptional<int64> GetVariableInt64(const FName Name) const;
+	TOptional<uint64> GetVariableUInt64(const FName Name) const;
+	TOptional<float> GetVariableFloat(const FName Name) const;
+	TOptional<double> GetVariableDouble(const FName Name) const;
+	TOptional<FName> GetVariableName(const FName Name) const;
+	TOptional<FString> GetVariableString(const FName Name) const;
+	TOptional<uint8> GetVariableEnum(const FName Name, const UEnum* RequestedEnum) const;
+	TOptional<FStructView> GetVariableStruct(const FName Name, const UScriptStruct* RequestedStruct = nullptr) const;
+	TOptional<UObject*> GetVariableObject(const FName Name, const UClass* RequestedClass = nullptr) const;
+	TOptional<UClass*> GetVariableClass(const FName Name) const;
+	TOptional<FSoftObjectPath> GetVariableSoftPath(const FName Name) const;
+
+	/** @return enum value of specified type. */
+	template <typename T>
+	TOptional<T> GetVariableEnum(const FName Name) const
+	{
+		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
+
+		TOptional<uint8> Result = GetVariableEnum(Name, StaticEnum<T>());
+		if (!Result.IsSet())
+		{
+			return TOptional<T>();
+		}
+		return TOptional<T>(static_cast<T>(Result.GetValue()));
+	}
+
+	/** @return struct reference of specified type. */
+	template <typename T>
+	TOptional<T*> GetVariableStruct(const FName Name) const
+	{
+		TOptional<FStructView> Result = GetVariableStruct(Name, TBaseStructure<T>::Get());
+		if (!Result.IsSet())
+		{
+			return TOptional<T*>();
+		}
+		if (T* ValuePtr = Result.GetValue().GetPtr<T>())
+		{
+			return TOptional<T*>(ValuePtr);
+		}
+		return TOptional<T*>();
+	}
+
+	/** @return object pointer value of specified type. */
+	template <typename T>
+	TOptional<T*> GetVariableObject(const FName Name) const
+	{
+		static_assert(TIsDerivedFrom<T, UObject>::Value, "Should only call this with object types");
+
+		TOptional<UObject*> Result = GetVariableObject(Name, T::StaticClass());
+		if (!Result.IsSet())
+		{
+			return TOptional<T*>();
+		}
+		if (Result.GetValue() == nullptr)
+		{
+			return TOptional<T*>(nullptr);
+		}
+		if (T* Object = Cast<T>(Result.GetValue()))
+		{
+			return TOptional<T*>(Object);
+		}
+		return TOptional<T*>();
+	}
+
+	/**
+	 * Module variable value setters.
+	 * @param    Name     The name of the variable to set
+	 * @param    Value    The value to set the variable to
+	 * @return            True on success, false otherwise
+	 */
+	bool SetVariableBool(const FName Name, const bool bInValue);
+	bool SetVariableByte(const FName Name, const uint8 InValue);
+	bool SetVariableInt32(const FName Name, const int32 InValue);
+	bool SetVariableUInt32(const FName Name, const uint32 InValue);
+	bool SetVariableInt64(const FName Name, const int64 InValue);
+	bool SetVariableUInt64(const FName Name, const uint64 InValue);
+	bool SetVariableFloat(const FName Name, const float InValue);
+	bool SetVariableDouble(const FName Name, const double InValue);
+	bool SetVariableName(const FName Name, const FName InValue);
+	bool SetVariableString(const FName Name, const FString& InValue);
+	bool SetVariableEnum(const FName Name, const uint8 InValue, const UEnum* Enum);
+	bool SetVariableStruct(const FName Name, FConstStructView InValue);
+	bool SetVariableObject(const FName Name, UObject* InValue);
+	bool SetVariableClass(const FName Name, UClass* InValue);
+	bool SetVariableSoftPath(const FName Name, const FSoftObjectPath& InValue);
+
+	/** Sets enum variable with specified type. */
+	template <typename T>
+	bool SetVariableEnum(const FName Name, const T InValue)
+	{
+		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
+		return SetVariableEnum(Name, static_cast<uint8>(InValue), StaticEnum<T>());
+	}
+
+	/** Sets struct variable with specified type. */
+	template <typename T>
+	bool SetVariableStruct(const FName Name, const T& InValue)
+	{
+		return SetVariableStruct(Name, FConstStructView::Make(InValue));
+	}
+
+	/** Sets object pointer variable with specified type. */
+	template <typename T>
+	bool SetVariableObject(const FName Name, T* InValue)
+	{
+		static_assert(TIsDerivedFrom<T, UObject>::Value, "Should only call this with object types");
+		return SetVariableObject(Name, (UObject*)InValue);
+	}
+
 	// Enable or disable this component's update
 	UFUNCTION(BlueprintCallable, Category = "AnimNext")
 	ANIMNEXT_API void SetEnabled(bool bEnabled);
@@ -87,7 +206,7 @@ private:
 	UE::AnimNext::FModuleHandle ModuleHandle;
 
 	// Lock for public variables proxy
-	FRWLock PublicVariablesLock;
+	mutable FRWLock PublicVariablesLock;
 
 	// Proxy public variables
 	UPROPERTY()

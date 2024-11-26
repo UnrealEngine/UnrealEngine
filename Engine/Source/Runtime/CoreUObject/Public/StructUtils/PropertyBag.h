@@ -471,6 +471,9 @@ struct COREUOBJECT_API FInstancedPropertyBag
 	/** Returns property descriptor by specified ID. */
 	const FPropertyBagPropertyDesc* FindPropertyDescByName(const FName Name) const;
 
+	/** Returns true if we own the supplied property description, false otherwise. */
+	bool OwnsPropertyDesc(const FPropertyBagPropertyDesc& Desc) const;
+
 	/** @return const view to the struct that holds the values. NOTE: The returned value/view cannot be serialized, use this to access the struct only temporarily. */
 	FConstStructView GetValue() const { return Value; };
 
@@ -554,6 +557,75 @@ struct COREUOBJECT_API FInstancedPropertyBag
 		return MakeError(EPropertyBagResult::TypeMismatch);
 	}
 
+	TValueOrError<bool, EPropertyBagResult> GetValueBool(const FPropertyBagPropertyDesc& Desc) const;
+	TValueOrError<uint8, EPropertyBagResult> GetValueByte(const FPropertyBagPropertyDesc& Desc) const;
+	TValueOrError<int32, EPropertyBagResult> GetValueInt32(const FPropertyBagPropertyDesc& Desc) const;
+	TValueOrError<uint32, EPropertyBagResult> GetValueUInt32(const FPropertyBagPropertyDesc& Desc) const;
+	TValueOrError<int64, EPropertyBagResult> GetValueInt64(const FPropertyBagPropertyDesc& Desc) const;
+	TValueOrError<uint64, EPropertyBagResult> GetValueUInt64(const FPropertyBagPropertyDesc& Desc) const;
+	TValueOrError<float, EPropertyBagResult> GetValueFloat(const FPropertyBagPropertyDesc& Desc) const;
+	TValueOrError<double, EPropertyBagResult> GetValueDouble(const FPropertyBagPropertyDesc& Desc) const;
+	TValueOrError<FName, EPropertyBagResult> GetValueName(const FPropertyBagPropertyDesc& Desc) const;
+	TValueOrError<FString, EPropertyBagResult> GetValueString(const FPropertyBagPropertyDesc& Desc) const;
+	TValueOrError<FText, EPropertyBagResult> GetValueText(const FPropertyBagPropertyDesc& Desc) const;
+	TValueOrError<uint8, EPropertyBagResult> GetValueEnum(const FPropertyBagPropertyDesc& Desc, const UEnum* RequestedEnum) const;
+	TValueOrError<FStructView, EPropertyBagResult> GetValueStruct(const FPropertyBagPropertyDesc& Desc, const UScriptStruct* RequestedStruct = nullptr) const;
+	TValueOrError<UObject*, EPropertyBagResult> GetValueObject(const FPropertyBagPropertyDesc& Desc, const UClass* RequestedClass = nullptr) const;
+	TValueOrError<UClass*, EPropertyBagResult> GetValueClass(const FPropertyBagPropertyDesc& Desc) const;
+	TValueOrError<FSoftObjectPath, EPropertyBagResult> GetValueSoftPath(const FPropertyBagPropertyDesc& Desc) const;
+
+	/** @return enum value of specified type. */
+	template <typename T>
+	TValueOrError<T, EPropertyBagResult> GetValueEnum(const FPropertyBagPropertyDesc& Desc) const
+	{
+		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
+
+		TValueOrError<uint8, EPropertyBagResult> Result = GetValueEnum(Desc, StaticEnum<T>());
+		if (!Result.IsValid())
+		{
+			return MakeError(Result.GetError());
+		}
+		return MakeValue(static_cast<T>(Result.GetValue()));
+	}
+
+	/** @return struct reference of specified type. */
+	template <typename T>
+	TValueOrError<T*, EPropertyBagResult> GetValueStruct(const FPropertyBagPropertyDesc& Desc) const
+	{
+		TValueOrError<FStructView, EPropertyBagResult> Result = GetValueStruct(Desc, TBaseStructure<T>::Get());
+		if (!Result.IsValid())
+		{
+			return MakeError(Result.GetError());
+		}
+		if (T* ValuePtr = Result.GetValue().GetPtr<T>())
+		{
+			return MakeValue(ValuePtr);
+		}
+		return MakeError(EPropertyBagResult::TypeMismatch);
+	}
+
+	/** @return object pointer value of specified type. */
+	template <typename T>
+	TValueOrError<T*, EPropertyBagResult> GetValueObject(const FPropertyBagPropertyDesc& Desc) const
+	{
+		static_assert(TIsDerivedFrom<T, UObject>::Value, "Should only call this with object types");
+
+		TValueOrError<UObject*, EPropertyBagResult> Result = GetValueObject(Desc, T::StaticClass());
+		if (!Result.IsValid())
+		{
+			return MakeError(Result.GetError());
+		}
+		if (Result.GetValue() == nullptr)
+		{
+			return MakeValue(nullptr);
+		}
+		if (T* Object = Cast<T>(Result.GetValue()))
+		{
+			return MakeValue(Object);
+		}
+		return MakeError(EPropertyBagResult::TypeMismatch);
+	}
+
 	/**
 	 * Value Setters. A property must exist in that bag before it can be set.  
 	 * Numeric types (bool, (u)int32, (u)int64, float, double) support type conversion.
@@ -609,6 +681,46 @@ struct COREUOBJECT_API FInstancedPropertyBag
 	 * A property must exist in that bag before it can be set. 
 	 */
 	EPropertyBagResult SetValue(const FName Name, const FProperty* InSourceProperty, const void* InSourceContainerAddress);
+
+	EPropertyBagResult SetValueBool(const FPropertyBagPropertyDesc& Desc, const bool bInValue);
+	EPropertyBagResult SetValueByte(const FPropertyBagPropertyDesc& Desc, const uint8 InValue);
+	EPropertyBagResult SetValueInt32(const FPropertyBagPropertyDesc& Desc, const int32 InValue);
+	EPropertyBagResult SetValueUInt32(const FPropertyBagPropertyDesc& Desc, const uint32 InValue);
+	EPropertyBagResult SetValueInt64(const FPropertyBagPropertyDesc& Desc, const int64 InValue);
+	EPropertyBagResult SetValueUInt64(const FPropertyBagPropertyDesc& Desc, const uint64 InValue);
+	EPropertyBagResult SetValueFloat(const FPropertyBagPropertyDesc& Desc, const float InValue);
+	EPropertyBagResult SetValueDouble(const FPropertyBagPropertyDesc& Desc, const double InValue);
+	EPropertyBagResult SetValueName(const FPropertyBagPropertyDesc& Desc, const FName InValue);
+	EPropertyBagResult SetValueString(const FPropertyBagPropertyDesc& Desc, const FString& InValue);
+	EPropertyBagResult SetValueText(const FPropertyBagPropertyDesc& Desc, const FText& InValue);
+	EPropertyBagResult SetValueEnum(const FPropertyBagPropertyDesc& Desc, const uint8 InValue, const UEnum* Enum);
+	EPropertyBagResult SetValueStruct(const FPropertyBagPropertyDesc& Desc, FConstStructView InValue);
+	EPropertyBagResult SetValueObject(const FPropertyBagPropertyDesc& Desc, UObject* InValue);
+	EPropertyBagResult SetValueClass(const FPropertyBagPropertyDesc& Desc, UClass* InValue);
+	EPropertyBagResult SetValueSoftPath(const FPropertyBagPropertyDesc& Desc, const FSoftObjectPath& InValue);
+
+	/** Sets enum value specified type. */
+	template <typename T>
+	EPropertyBagResult SetValueEnum(const FPropertyBagPropertyDesc& Desc, const T InValue)
+	{
+		static_assert(TIsEnum<T>::Value, "Should only call this with enum types");
+		return SetValueEnum(Desc, static_cast<uint8>(InValue), StaticEnum<T>());
+	}
+
+	/** Sets struct value specified type. */
+	template <typename T>
+	EPropertyBagResult SetValueStruct(const FPropertyBagPropertyDesc& Desc, const T& InValue)
+	{
+		return SetValueStruct(Desc, FConstStructView::Make(InValue));
+	}
+
+	/** Sets object pointer value specified type. */
+	template <typename T>
+	EPropertyBagResult SetValueObject(const FPropertyBagPropertyDesc& Desc, T* InValue)
+	{
+		static_assert(TIsDerivedFrom<T, UObject>::Value, "Should only call this with object types");
+		return SetValueObject(Desc, (UObject*)InValue);
+	}
 
 	/**
 	 * Returns helper class to modify and access an array property.
@@ -1047,6 +1159,9 @@ public:
 
 	/** @return property description based on pointer to property. */
 	const FPropertyBagPropertyDesc* FindPropertyDescByProperty(const FProperty* Property) const;
+
+	/** @return true if we own the supplied property description, false otherwise. */
+	bool OwnsPropertyDesc(const FPropertyBagPropertyDesc& Desc) const;
 
 #if WITH_EDITOR
 	/** @return true if any of the properties on the bag has type of the specified user defined struct. */
