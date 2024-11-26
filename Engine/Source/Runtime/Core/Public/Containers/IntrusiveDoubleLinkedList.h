@@ -172,11 +172,6 @@ public:
 	FORCEINLINE TIntrusiveDoubleLinkedList(const TIntrusiveDoubleLinkedList&) = delete;
 	FORCEINLINE TIntrusiveDoubleLinkedList& operator=(const TIntrusiveDoubleLinkedList&) = delete;
 
-	FORCEINLINE ~TIntrusiveDoubleLinkedList()
-	{
-		checkSlow(IsEmpty());
-	}
-
 	/**
 	 * Fast empty that clears this list *without* changing the links in any elements.
 	 * 
