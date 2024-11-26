@@ -2873,11 +2873,11 @@ public:
 	 */
 	ENGINE_API void SetRigidBodyReplicatedTarget(FRigidBodyState& UpdatedState, const FName BoneName = NAME_None, int32 ServerFrame = 0, int32 ServerHandle = 0);
 
-	/** Register this components physics object as a focal particle in Physics Repliocation LOD */
+	/** Register this components physics object as a focal particle in Physics Replication LOD */
 	UFUNCTION(BlueprintCallable, Category = Replication)
 	ENGINE_API void RegisterAsFocalPointInPhysicsReplicationLOD() const;
 
-	/** Unregister this components physics object from being a focal particle in Physics Repliocation LOD */
+	/** Unregister this components physics object from being a focal particle in Physics Replication LOD */
 	UFUNCTION(BlueprintCallable, Category = Replication)
 	ENGINE_API void UnregisterAsFocalPointInPhysicsReplicationLOD() const;
 

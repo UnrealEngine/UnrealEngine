@@ -172,17 +172,7 @@ public:
 		return Reference.Get();
 	}
 
-protected:
-	TUniquePtr<PARTICLE_TYPE> Particle;
-	FParticleHandle* Handle;
-	FPhysicsObjectUniquePtr Reference;
-
-	int32 GravityGroupIndex;
-
-private:
-	TUniquePtr<FProxyInterpolationBase> InterpolationData;
-
-	/** Get or create a derived FProxyInterpolationBase that handles error corrections */
+	/** Get or create a derived FProxyInterpolationBase that handles render interpolation error corrections */
 	template<typename ErrorDataType>
 	ErrorDataType* GetOrCreateErrorInterpolationData()
 	{
@@ -197,6 +187,16 @@ private:
 
 		return static_cast<ErrorDataType*>(InterpolationData.Get());
 	}
+
+protected:
+	TUniquePtr<PARTICLE_TYPE> Particle;
+	FParticleHandle* Handle;
+	FPhysicsObjectUniquePtr Reference;
+
+	int32 GravityGroupIndex;
+
+private:
+	TUniquePtr<FProxyInterpolationBase> InterpolationData;
 
 	//use static Create
 	CHAOS_API FSingleParticlePhysicsProxy(TUniquePtr<PARTICLE_TYPE>&& InParticle, FParticleHandle* InHandle, UObject* InOwner = nullptr);

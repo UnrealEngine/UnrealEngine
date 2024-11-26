@@ -203,6 +203,24 @@ struct PhysicsProxyWrapper
 	EPhysicsProxyType Type;
 };
 
+struct FErrorInterpolationSettings
+{
+	FErrorInterpolationSettings()
+		: ErrorCorrectionDuration(0.5f)
+		, MaximumErrorCorrectionBeforeSnapping(250.0f)
+		, ErrorDirectionalDecayMultiplier(0.0f)
+	{}
+	~FErrorInterpolationSettings() { }
+
+	// How long in seconds to apply error correction over
+	float ErrorCorrectionDuration;
+
+	// Maximum error correction in cm before we stop interpolating and snap to target
+	float MaximumErrorCorrectionBeforeSnapping;
+
+	// Decay error offset in the direction that the physics object is moving, value is multiplier of projected offset direction, 0.25 means a 25% decay of the magnitude in the direction of physics travel. Deactivate by setting to 0
+	float ErrorDirectionalDecayMultiplier;
+};
 
 struct FProxyInterpolationBase
 {
@@ -247,7 +265,12 @@ public:
 	virtual const bool UpdateError(const int32 CurrentSimTick, const Chaos::FReal AsyncFixedTimeStep) { return false; }
 
 	/** EXPERIMENTAL - Decay error based on moved direction and distance */
-	virtual const bool DirectionalDecay(Chaos::FVec3 Direction) { return false; }
+	UE_DEPRECATED(5.6, "Deprecated, use DirectionalDecay(Direction, ErrorDirectionalDecayMultiplier) instead")
+	virtual const bool DirectionalDecay(Chaos::FVec3 Direction) { return DirectionalDecay(Direction, 0.0f); }
+
+	/** EXPERIMENTAL - Decay error based on moved direction and distance
+	* @param ErrorDirectionalDecayMultiplier is a multiplier where 0.25 means a 25% decay along the direction of physics movement that aligns with the error offset direction, parameter gets overridden if there are custom settings for this particle */
+	virtual const bool DirectionalDecay(Chaos::FVec3 Direction, const float ErrorDirectionalDecayMultiplier) { return false; }
 
 	/** EXPERIMENTAL - If currently correcting error while taking velocity into account */
 	virtual const bool IsErrorVelocitySmoothing() const { return false; }
@@ -260,6 +283,9 @@ public:
 
 	/** EXPERIMENTAL - Register the current velocity and position for use in velocity correction calculations */
 	virtual void SetVelocitySmoothing(const Chaos::FVec3 CurrV, const Chaos::FVec3 CurrX, const int32 ErrorVelocitySmoothDuration) { };
+
+	/** Get FErrorInterpolationSettings which stores custom settings for render interpolation error corrections, returns nullptr if there are no custom settings */
+	virtual FErrorInterpolationSettings* GetErrorInterpolationSettings() { return nullptr; }
 };
 
 // Render interpolation that can correct errors from resimulation / repositions through a linear decay over N simulation tick.
@@ -274,7 +300,7 @@ struct FProxyInterpolationError : FProxyInterpolationBase
 	static const EProxyInterpolationType InterpolationType = EProxyInterpolationType::ErrorLinear;
 	virtual const EProxyInterpolationType GetInterpolationType() const override { return FProxyInterpolationError::InterpolationType; }
 
-	virtual const bool IsErrorSmoothing() const override { return ErrorSmoothingCount > 0; }
+	virtual const bool IsErrorSmoothing() const override { return LastSimTick < EndDecayTick; }
 
 	virtual const Chaos::FVec3 GetErrorX(const Chaos::FRealSingle Alpha) const override { return FMath::Lerp(ErrorXPrev, ErrorX, Alpha); }
 
@@ -282,8 +308,8 @@ struct FProxyInterpolationError : FProxyInterpolationBase
 
 	virtual void AccumlateErrorXR(const Chaos::FVec3 X, const FQuat R, const int32 CurrentSimTick, const int32 ErrorSmoothDuration) override
 	{
-		ErrorSmoothingCount = ErrorSmoothDuration; // How many simulation ticks to correct error over
 		LastSimTick = CurrentSimTick - 1; // Error is from the previous simulation tick, not the current
+		EndDecayTick = LastSimTick + ErrorSmoothDuration;
 		SimTicks = 0;
 
 		if (IsErrorSmoothing())
@@ -312,16 +338,24 @@ struct FProxyInterpolationError : FProxyInterpolationBase
 		return false;
 	}
 
-	virtual const bool DirectionalDecay(Chaos::FVec3 Direction) override
+	virtual const bool DirectionalDecay(Chaos::FVec3 Direction, float ErrorDirectionalDecayMultiplier) override
 	{
-		if (IsErrorSmoothing() && SimTicks > 0)
+		ErrorDirectionalDecayMultiplier = ErrorInterpolationSettings.Get() ? ErrorInterpolationSettings.Get()->ErrorDirectionalDecayMultiplier : ErrorDirectionalDecayMultiplier;
+		if (ErrorDirectionalDecayMultiplier > 0.0f && IsErrorSmoothing() && SimTicks > 0)
 		{
-			const Chaos::FVec3 DirectionNormal = Direction.GetSafeNormal();
-			Chaos::FRealDouble DotProd = Chaos::FVec3::DotProduct(DirectionNormal, ErrorX);
+			Chaos::FVec3 DirProjection = Direction.ProjectOnTo(ErrorX) * ErrorDirectionalDecayMultiplier;
+			const Chaos::FRealDouble DotProd = Chaos::FVec3::DotProduct(DirProjection, ErrorX);
+			
 			if (DotProd > 0.0f)
 			{
-				Chaos::FVec3 DirProjection = ErrorX.ProjectOnToNormal(DirectionNormal) * RenderInterpolationCVars::RenderInterpErrorDirectionalDecayMultiplier;
-				ErrorX -= DirProjection;
+				if (DirProjection.SizeSquared() < ErrorX.SizeSquared())
+				{
+					ErrorX -= DirProjection;
+				}
+				else
+				{
+					ErrorX = Chaos::FVec3::Zero();
+				}
 				return true;
 			}
 		}
@@ -331,6 +365,11 @@ struct FProxyInterpolationError : FProxyInterpolationBase
 protected:
 	virtual const bool DecayError()
 	{
+		if (SimTicks <= 0)
+		{
+			return false;
+		}
+
 		if (!IsErrorSmoothing())
 		{
 			Reset();
@@ -343,7 +382,9 @@ protected:
 		// Second step: 8/9  = 0.888 |  90 * 0.888 = 80 error
 		// Third step: 7/8  = 0.875 |  80 * 0.875 = 70 error
 		// etc.
-		for (int32 Ticks = FMath::Clamp(SimTicks, 0, ErrorSmoothingCount); Ticks > 0; Ticks--)
+		const int32 ErrorSmoothingCount = EndDecayTick - LastSimTick;
+		int32 Ticks = FMath::Clamp(SimTicks, 0, ErrorSmoothingCount);
+		for (; Ticks > 0; Ticks--)
 		{
 			Chaos::FRealSingle Alpha = Chaos::FRealSingle(ErrorSmoothingCount - 1) / Chaos::FRealSingle(ErrorSmoothingCount);
 			Alpha = FMath::Clamp(Alpha, 0.f, 1.f);
@@ -352,11 +393,9 @@ protected:
 			ErrorX *= Alpha;
 			ErrorRPrev = ErrorR;
 			ErrorR = FMath::Lerp(FQuat::Identity, ErrorR, Alpha);
-
-			ErrorSmoothingCount = FMath::Max(ErrorSmoothingCount - 1, 0);
 		}
 
-		return SimTicks > 0;
+		return true;
 	}
 
 	virtual void Reset()
@@ -365,20 +404,39 @@ protected:
 		ErrorXPrev = Chaos::FVec3::ZeroVector;
 		ErrorR = FQuat::Identity;
 		ErrorRPrev = FQuat::Identity;
-		ErrorSmoothingCount = 0;
+		EndDecayTick = 0;
 		LastSimTick = 0;
 		SimTicks = 0;
+	}
+
+public:
+	/** Get or create FErrorInterpolationSettings to stores custom settings for render interpolation error corrections */
+	FErrorInterpolationSettings& GetOrCreateErrorInterpolationSettings()
+	{
+		if (!ErrorInterpolationSettings.IsValid())
+		{
+			ErrorInterpolationSettings = MakeUnique<FErrorInterpolationSettings>();
+		}
+		return *ErrorInterpolationSettings.Get();
+	}
+
+	/** Get FErrorInterpolationSettings which stores custom settings for render interpolation error corrections, returns nullptr if there are no custom settings */
+	virtual FErrorInterpolationSettings* GetErrorInterpolationSettings() override
+	{
+		return ErrorInterpolationSettings.Get();
 	}
 
 protected:
 	int32 LastSimTick = 0;
 	int32 SimTicks = 0;
+	int32 EndDecayTick = 0;
 
-	Chaos::FVec3 ErrorX = { 0,0,0 };
-	Chaos::FVec3 ErrorXPrev = { 0,0,0 };
+	Chaos::FVec3 ErrorX = Chaos::FVec3::Zero();
+	Chaos::FVec3 ErrorXPrev = Chaos::FVec3::Zero();
 	FQuat ErrorR = FQuat::Identity;
 	FQuat ErrorRPrev = FQuat::Identity;
-	int32 ErrorSmoothingCount = 0;
+
+	TUniquePtr<FErrorInterpolationSettings> ErrorInterpolationSettings = nullptr;
 };
 
 
@@ -431,8 +489,8 @@ protected:
 		}
 	}
 
-	Chaos::FVec3 ErrorVelocitySmoothingV = { 0,0,0 };
-	Chaos::FVec3 ErrorVelocitySmoothingX = { 0,0,0 };
-	Chaos::FVec3 ErrorVelocitySmoothingXPrev = { 0,0,0 };
+	Chaos::FVec3 ErrorVelocitySmoothingV = Chaos::FVec3::Zero();
+	Chaos::FVec3 ErrorVelocitySmoothingX = Chaos::FVec3::Zero();
+	Chaos::FVec3 ErrorVelocitySmoothingXPrev = Chaos::FVec3::Zero();
 	int32 ErrorVelocitySmoothingCount = 0;
 };

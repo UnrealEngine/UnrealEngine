@@ -12,7 +12,10 @@
 #include "PBDRigidsSolver.h"
 #include "PhysicsReplication.h"
 #include "Components/PrimitiveComponent.h"
-#include "Chaos/PhysicsObjectInternalInterface.h"
+#include "PhysicsEngine/PhysicsObjectExternalInterface.h"
+#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
+#include "PhysicsProxy/ClusterUnionPhysicsProxy.h"
+#include "PhysicsProxy/GeometryCollectionPhysicsProxy.h"
 
 namespace PhysicsReplicationCVars
 {
@@ -79,7 +82,7 @@ void UNetworkPhysicsSettingsComponent::InitializeComponent()
 					{
 						if (UPrimitiveComponent* RootPrimComp = Cast<UPrimitiveComponent>(Owner->GetRootComponent()))
 						{
-							if (Chaos::FConstPhysicsObjectHandle PhysicsObject = RootPrimComp->GetPhysicsObjectByName(NAME_None))
+							if (Chaos::FPhysicsObjectHandle PhysicsObject = RootPrimComp->GetPhysicsObjectByName(NAME_None))
 							{
 								if (FNetworkPhysicsSettingsAsyncInput* AsyncInput = NetworkPhysicsSettings_Internal->GetProducerInputData_External())
 								{
@@ -94,6 +97,9 @@ void UNetworkPhysicsSettingsComponent::InitializeComponent()
 									};
 									AsyncInput->Settings = Settings;
 								}
+
+								// Apply resimulation error correction settings for render interpolation to the physics proxy
+								ResimulationSettings.ResimulationErrorCorrectionSettings.ApplySettings_External(PhysicsObject);
 							}
 						}
 					}
@@ -152,7 +158,7 @@ void UNetworkPhysicsSettingsComponent::OnComponentPhysicsStateChanged(UPrimitive
 {
 	if (StateChange == EComponentPhysicsStateChange::Created)
 	{
-		if (Chaos::FConstPhysicsObjectHandle PhysicsObject = ChangedComponent->GetPhysicsObjectByName(NAME_None))
+		if (Chaos::FPhysicsObjectHandle PhysicsObject = ChangedComponent->GetPhysicsObjectByName(NAME_None))
 		{
 			if (NetworkPhysicsSettings_Internal)
 			{
@@ -161,6 +167,9 @@ void UNetworkPhysicsSettingsComponent::OnComponentPhysicsStateChanged(UPrimitive
 					AsyncInput->PhysicsObject = PhysicsObject;
 				}
 			}
+
+			// Apply resimulation error correction settings for render interpolation to the physics proxy
+			ResimulationSettings.ResimulationErrorCorrectionSettings.ApplySettings_External(PhysicsObject);
 		}
 
 		RegisterInPhysicsReplicationLOD();
@@ -187,6 +196,76 @@ UNetworkPhysicsSettingsComponent* UNetworkPhysicsSettingsComponent::GetSettingsF
 {
 	UNetworkPhysicsSettingsComponent** Value = UNetworkPhysicsSettingsComponent::ObjectToSettings_External.Find(Owner);
 	return Value ? *Value : nullptr;
+}
+
+void FNetworkPhysicsSettingsResimulationErrorCorrection::ApplySettings_External(Chaos::FPhysicsObjectHandle PhysicsObject)
+{
+	if (!PhysicsObject)
+	{
+		return;
+	}
+
+	if (bOverrideResimErrorInterpolationSettings)
+	{
+		FLockedWritePhysicsObjectExternalInterface Interface = FPhysicsObjectExternalInterface::LockWrite({ &PhysicsObject, 1 });
+
+		if (const Chaos::FGeometryParticle* Particle = Interface->GetParticle(PhysicsObject))
+		{
+			if (!Particle->GetProxy())
+			{
+				return;
+			}
+
+			auto ApplySettingsHelper = [this](auto Proxy)
+			{
+				// Get the proxies error interpolation, create one if not already present
+				if (FProxyInterpolationError* InterpolationError = Proxy->template GetOrCreateErrorInterpolationData<FProxyInterpolationError>())
+				{
+					// Apply the custom settings
+					FErrorInterpolationSettings& Settings = InterpolationError->GetOrCreateErrorInterpolationSettings();
+					Settings.ErrorCorrectionDuration = ResimErrorCorrectionDuration;
+					Settings.MaximumErrorCorrectionBeforeSnapping = ResimErrorMaximumDistanceBeforeSnapping;
+					Settings.ErrorDirectionalDecayMultiplier = ResimErrorDirectionalDecayMultiplier;
+				}
+			};
+
+			switch (Particle->GetProxy()->GetType())
+			{
+				case EPhysicsProxyType::SingleParticleProxy:
+				{
+					Chaos::FSingleParticlePhysicsProxy* SPProxy = static_cast<Chaos::FSingleParticlePhysicsProxy*>(Particle->GetProxy());
+					if (ensure(SPProxy))
+					{
+						ApplySettingsHelper(SPProxy);
+					}
+					break;
+				}
+				case EPhysicsProxyType::ClusterUnionProxy:
+				{
+					Chaos::FClusterUnionPhysicsProxy* CUProxy = static_cast<Chaos::FClusterUnionPhysicsProxy*>(Particle->GetProxy());
+					if (ensure(CUProxy))
+					{
+						ApplySettingsHelper(CUProxy);
+					}
+					break;
+				}
+				case EPhysicsProxyType::GeometryCollectionType:
+				{
+					FGeometryCollectionPhysicsProxy* GCProxy = static_cast<FGeometryCollectionPhysicsProxy*>(Particle->GetProxy());
+					if (ensure(GCProxy))
+					{
+						ApplySettingsHelper(GCProxy);
+					}
+					break;
+				}
+				default:
+				{
+					ensure(false);
+					break;
+				}
+			};
+		}
+	}
 }
 
 #pragma region // FNetworkPhysicsSettingsComponentAsync

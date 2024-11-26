@@ -171,7 +171,8 @@ namespace Chaos
 
 		TUniquePtr<FProxyInterpolationBase> InterpolationData;
 
-		/** Get or create a derived FProxyInterpolationBase that handles error corrections */
+	public:
+		/** Get or create a derived FProxyInterpolationBase that handles render interpolation error corrections */
 		template<typename ErrorDataType>
 		ErrorDataType* GetOrCreateErrorInterpolationData()
 		{
@@ -187,6 +188,7 @@ namespace Chaos
 			return static_cast<ErrorDataType*>(InterpolationData.Get());
 		}
 
+	private:
 		// An array of a particles that exist in the external implicit object union.
 		// Note that this array should only be used for book-keeping. It is generally
 		// unsafe to try and access the particles within this array.

@@ -762,7 +762,8 @@ private:
 
 	TUniquePtr<FProxyInterpolationBase> InterpolationData;
 
-	/** Get or create a derived FProxyInterpolationBase that handles error corrections */
+public:
+	/** Get or create a derived FProxyInterpolationBase that handles render interpolation error corrections */
 	template<typename ErrorDataType>
 	ErrorDataType* GetOrCreateErrorInterpolationData()
 	{
@@ -778,6 +779,7 @@ private:
 		return static_cast<ErrorDataType*>(InterpolationData.Get());
 	}
 
+private:
 #if WITH_EDITORONLY_DATA
 	// this is used as a unique ID when collecting data from runtime
 	FGuid CollectorGuid;

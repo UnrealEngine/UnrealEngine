@@ -20,10 +20,7 @@ class FNetworkPhysicsSettingsComponentAsync;
 using FDefaultReplicationSettings		= FNetworkPhysicsSettingsDefaultReplication;
 using FPredictiveInterpolationSettings	= FNetworkPhysicsSettingsPredictiveInterpolation;
 using FResimulationSettings				= FNetworkPhysicsSettingsResimulation;
-/*
-using FRewindSettings					= FNetworkPhysicsSettingsRewindData;
-using FRenderInterpolationSettings		= FNetworkPhysicsSettingsRenderInterpolation;
-*/
+using FRenderInterpolationSettings		= FNetworkPhysicsSettingsResimulationErrorCorrection;
 
 namespace PhysicsReplicationCVars
 {
@@ -249,11 +246,45 @@ struct FNetworkPhysicsSettingsPredictiveInterpolation
 };
 
 USTRUCT()
+struct FNetworkPhysicsSettingsResimulationErrorCorrection
+{
+	FNetworkPhysicsSettingsResimulationErrorCorrection()
+	: bOverrideResimErrorInterpolationSettings(0)
+	, ResimErrorCorrectionDuration(0.5f)
+	, ResimErrorMaximumDistanceBeforeSnapping(250.0f)
+	, ResimErrorDirectionalDecayMultiplier(0.0f)
+	{};
+
+	GENERATED_BODY()
+
+	/** Apply these settings to Physics Object */
+	void ApplySettings_External(Chaos::FPhysicsObjectHandle PhysicsObject);
+
+	/** Enable override for post-resimulation error correction settings during render interpolation
+	* NOTE: This currently does not work if the experimental p.RenderInterp.ErrorVelocityCorrection CVar is set to true (false by default).*/
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides")
+	uint32 bOverrideResimErrorInterpolationSettings : 1;
+
+	// Overrides CVar: p.RenderInterp.ErrorCorrectionDuration -- How long in seconds to apply error correction over
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideResimErrorInterpolationSettings", ClampMin = "0.0", UIMin = "0.0"))
+	float ResimErrorCorrectionDuration;
+
+	// Overrides CVar: p.RenderInterp.MaximumErrorCorrectionBeforeSnapping -- Maximum error correction in cm before we stop interpolating and snap to target
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideResimErrorInterpolationSettings", ClampMin = "0.0", UIMin = "0.0"))
+	float ResimErrorMaximumDistanceBeforeSnapping;
+
+	// Overrides CVar: p.RenderInterp.DirectionalDecayMultiplier -- Decay error offset in the direction that the physics object is moving, value is multiplier of projected offset direction, 0.25 means a 25% decay of the magnitude in the direction of physics travel. Deactivate by setting to 0..
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideResimErrorInterpolationSettings", ClampMin = "0.0", UIMin = "0.0", ClampMax = "1.0", UIMax = "1.0"))
+	float ResimErrorDirectionalDecayMultiplier;
+};
+
+USTRUCT()
 struct FNetworkPhysicsSettingsResimulation
 {
 	FNetworkPhysicsSettingsResimulation()
 	: bOverrideResimulationErrorThreshold_DEPRECATED(0)
 	, ResimulationErrorThreshold_DEPRECATED(10)
+	, ResimulationErrorCorrectionSettings()
 	{};
 
 	GENERATED_BODY()
@@ -345,6 +376,9 @@ struct FNetworkPhysicsSettingsResimulation
 	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", Meta = (EditCondition = "bOverrideAngVelStabilityMultiplier"))
 	float AngVelStabilityMultiplier = PhysicsReplicationCVars::ResimulationCVars::AngVelStabilityMultiplier;
 	float GetAngVelStabilityMultiplier() { return bOverrideAngVelStabilityMultiplier ? AngVelStabilityMultiplier : PhysicsReplicationCVars::ResimulationCVars::AngVelStabilityMultiplier; }
+
+	UPROPERTY(config, EditDefaultsOnly, Category = "Overrides", meta = (DisplayName = "Post-Resimulation Error Correction Render Interpolation Settings"))
+	FNetworkPhysicsSettingsResimulationErrorCorrection ResimulationErrorCorrectionSettings;
 };
 
 USTRUCT()
@@ -559,7 +593,7 @@ struct FNetworkPhysicsSettingsAsyncInput : public Chaos::FSimCallbackInput
 	}
 };
 
-class FNetworkPhysicsSettingsComponentAsync : public Chaos::TSimCallbackObject<FNetworkPhysicsSettingsAsyncInput>
+class FNetworkPhysicsSettingsComponentAsync : public Chaos::TSimCallbackObject<FNetworkPhysicsSettingsAsyncInput, Chaos::FSimCallbackNoOutput, Chaos::ESimCallbackOptions::Presimulate>
 {
 public:
 	FNetworkPhysicsSettingsComponentAsync();
