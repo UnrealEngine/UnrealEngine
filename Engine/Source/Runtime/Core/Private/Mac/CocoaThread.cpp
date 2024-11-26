@@ -403,6 +403,9 @@ FCocoaRunLoopSource* FCocoaRunLoopSource::GameRunLoopSource = nullptr;
 
 @end
 
+// Store the WaitMode of the thread that scheduled the execution block on the thread that is going to process it
+thread_local NSString* GThreadInstigatorWaitMode = nullptr;
+
 static void PerformBlockOnThread(FCocoaRunLoopSource& ThreadSource, dispatch_block_t Block, NSArray* SendModes, NSString* WaitMode, bool const bWait)
 {
 	dispatch_block_t CopiedBlock = Block_copy(Block);
@@ -410,9 +413,29 @@ static void PerformBlockOnThread(FCocoaRunLoopSource& ThreadSource, dispatch_blo
 	if ( bWait )
 	{
 		dispatch_semaphore_t Semaphore = dispatch_semaphore_create(0);
-		dispatch_block_t ExecuteBlock = Block_copy(^{ CopiedBlock(); dispatch_semaphore_signal(Semaphore); });
+		NSString* ThreadInstigatorWaitMode = [WaitMode retain];
+		dispatch_block_t ExecuteBlock = Block_copy(^{
+			NSString* SavedInstigatorWaitMode = GThreadInstigatorWaitMode;			
+			GThreadInstigatorWaitMode = ThreadInstigatorWaitMode;
+			CopiedBlock();
+			if (GThreadInstigatorWaitMode)
+			{
+				[GThreadInstigatorWaitMode release];
+			}
+			GThreadInstigatorWaitMode = SavedInstigatorWaitMode;
+			dispatch_semaphore_signal(Semaphore);
+		});
 		
-		ThreadSource.Schedule(ExecuteBlock, SendModes);
+		// If the thread instigator wait mode is not already contained in the SendModes, we add it to prevent potential deadlocks.
+		// The idea is that if thread A schedule a block on thread B and while executing that block thread B has to schedule a block on thread A, that block can be executed.
+		if (GThreadInstigatorWaitMode && ![SendModes containsObject:GThreadInstigatorWaitMode])
+		{
+			ThreadSource.Schedule(ExecuteBlock, [SendModes arrayByAddingObject:GThreadInstigatorWaitMode]);
+		}
+		else
+		{
+			ThreadSource.Schedule(ExecuteBlock, SendModes);
+		}
 		
 		do {
 			ThreadSource.Wake();
