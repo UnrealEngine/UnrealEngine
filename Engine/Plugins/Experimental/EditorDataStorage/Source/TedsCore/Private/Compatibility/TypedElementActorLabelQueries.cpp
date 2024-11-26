@@ -32,7 +32,7 @@ void UActorLabelDataStorageFactory::RegisterActorLabelToColumnQuery(IEditorDataS
 			{
 				if (const AActor* ActorInstance = Cast<AActor>(Actor.Object); ActorInstance != nullptr)
 				{
-					const FString& ActorLabel = ActorInstance->GetActorLabel(false);
+					const FString& ActorLabel = ActorInstance->GetActorLabel();
 					uint64 ActorLabelHash = CityHash64(reinterpret_cast<const char*>(*ActorLabel), ActorLabel.Len() * sizeof(**ActorLabel));
 					if (LabelHash.LabelHash != ActorLabelHash)
 					{

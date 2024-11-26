@@ -57,5 +57,6 @@
 		}
 	],
 	"Plugins": [
-	]
+	],
+	"SupportedPrograms": ["ChaosVisualDebugger"]
 }

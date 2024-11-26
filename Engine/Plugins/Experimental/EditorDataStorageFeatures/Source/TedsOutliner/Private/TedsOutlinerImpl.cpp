@@ -407,48 +407,53 @@ void FTedsOutlinerImpl::CreateChildren(const FSceneOutlinerTreeItemPtr& Item, TA
 		return;
 	}
 
-
-	TArray<RowHandle> MatchedRowsWithParentColumn;
-	
-	// Collect all entities that are owned by our entity
-	DirectQueryCallback ChildRowCollector = CreateDirectQueryCallbackBinding(
-	[&MatchedRowsWithParentColumn] (const IDirectQueryContext& Context, const RowHandle*)
-	{
-		MatchedRowsWithParentColumn.Append(Context.GetRowHandles());
-	});
-
-	Storage->RunQuery(ChildRowHandleQuery, ChildRowCollector);
-
 	TArray<RowHandle> ChildItems;
 
-	// Recursively get the children for each entity
-	TFunction<void(RowHandle)> GetChildrenRecursive = [&ChildItems, &MatchedRowsWithParentColumn, DataStorage = Storage, &GetChildrenRecursive, InHierarchyData = HierarchyData]
-	(RowHandle EntityRowHandle) -> void
+	if (HierarchyData->GetChildren.IsBound())
 	{
-		for(RowHandle ChildEntityRowHandle : MatchedRowsWithParentColumn)
+		void* ParentColumnData = Storage->GetColumnData(ItemRowHandle, HierarchyData->HierarchyColumn);
+		ChildItems = HierarchyData->GetChildren.Execute(ParentColumnData);
+	}
+	else
+	{
+		TArray<RowHandle> MatchedRowsWithParentColumn;
+
+		// Collect all entities that are owned by our entity
+		DirectQueryCallback ChildRowCollector = CreateDirectQueryCallbackBinding(
+		[&MatchedRowsWithParentColumn] (const IDirectQueryContext& Context, const RowHandle*)
 		{
-			void* ParentColumnData = DataStorage->GetColumnData(ChildEntityRowHandle, InHierarchyData.GetValue().HierarchyColumn);
+			MatchedRowsWithParentColumn.Append(Context.GetRowHandles());
+		});
 
-			if (ensureMsgf(ParentColumnData, TEXT("We should always the a parent column since we only grabbed rows with those ")))
+		Storage->RunQuery(ChildRowHandleQuery, ChildRowCollector);
+
+		// Recursively get the children for each entity
+		TFunction<void(RowHandle)> GetChildrenRecursive = [&ChildItems, &MatchedRowsWithParentColumn, DataStorage = Storage, &GetChildrenRecursive, InHierarchyData = HierarchyData]
+		(RowHandle EntityRowHandle) -> void
+		{
+			for(RowHandle ChildEntityRowHandle : MatchedRowsWithParentColumn)
 			{
-				// Get the parent row handle
-				const RowHandle ParentRowHandle = InHierarchyData.GetValue().GetParent.Execute(ParentColumnData);
-				
-				// Check if this entity is owned by the entity we are looking children for
-				if (ParentRowHandle == EntityRowHandle)
+				void* ParentColumnData = DataStorage->GetColumnData(ChildEntityRowHandle, InHierarchyData.GetValue().HierarchyColumn);
+
+				if (ensureMsgf(ParentColumnData, TEXT("We should always the a parent column since we only grabbed rows with those ")))
 				{
-					ChildItems.Add(ChildEntityRowHandle);
+					// Get the parent row handle
+					const RowHandle ParentRowHandle = InHierarchyData.GetValue().GetParent.Execute(ParentColumnData);
+				
+					// Check if this entity is owned by the entity we are looking children for
+					if (ParentRowHandle == EntityRowHandle)
+					{
+						ChildItems.Add(ChildEntityRowHandle);
 
-					// Recursively look for children of this item
-					GetChildrenRecursive(ChildEntityRowHandle);
+						// Recursively look for children of this item
+						GetChildrenRecursive(ChildEntityRowHandle);
+					}
 				}
-
 			}
-			
-		}
-	};
-		
-	GetChildrenRecursive(ItemRowHandle);
+		};
+
+		GetChildrenRecursive(ItemRowHandle);
+	}
 
 	// Actually create the items for the child entities 
 	for (RowHandle ChildItemRowHandle : ChildItems)

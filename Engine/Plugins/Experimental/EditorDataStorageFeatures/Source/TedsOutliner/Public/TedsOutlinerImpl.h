@@ -19,13 +19,17 @@ struct FTedsOutlinerHierarchyData
 {
 	/** A delegate used to get the parent row handle for a given row */
 	DECLARE_DELEGATE_RetVal_OneParam(DataStorage::RowHandle, FGetParentRowHandle, void* /* InColumnData */);
+
+	/** A delegate used to get the children row handles for a given row */
+	DECLARE_DELEGATE_RetVal_OneParam(TArrayView<DataStorage::RowHandle>, FGetChildrenRowsHandles, void* /* InColumnData */);
 	
 	/** A delegate used to set the parent row handle for a given row */
 	DECLARE_DELEGATE_TwoParams(FSetParentRowHandle, void* /* InColumnData */, DataStorage::RowHandle /* InParentRowHandle */);
 
-	FTedsOutlinerHierarchyData(const UScriptStruct* InHierarchyColumn, const FGetParentRowHandle& InGetParent, const FSetParentRowHandle& InSetParent)
+	FTedsOutlinerHierarchyData(const UScriptStruct* InHierarchyColumn, const FGetParentRowHandle& InGetParent, const FSetParentRowHandle& InSetParent, const FGetChildrenRowsHandles& InGetChildren)
 		: HierarchyColumn(InHierarchyColumn)
 		, GetParent(InGetParent)
+		, GetChildren(InGetChildren)
 		, SetParent(InSetParent)
 	{
 	
@@ -36,6 +40,9 @@ struct FTedsOutlinerHierarchyData
 
 	// Function to get parent row handle
 	FGetParentRowHandle GetParent;
+
+	// Function to get the children row handle
+	FGetChildrenRowsHandles GetChildren;
 
 	// Function to set the parent row handle
 	FSetParentRowHandle SetParent;
@@ -60,10 +67,9 @@ struct FTedsOutlinerHierarchyData
 				{
 					ParentColumn->Parent = InRowHandle;
 				}
-
 			});
 		
-		return FTedsOutlinerHierarchyData(FTableRowParentColumn::StaticStruct(), RowHandleGetter, RowHandleSetter);
+		return FTedsOutlinerHierarchyData(FTableRowParentColumn::StaticStruct(), RowHandleGetter, RowHandleSetter, FGetChildrenRowsHandles());
 	}
 };
 

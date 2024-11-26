@@ -1024,7 +1024,7 @@ private:
 	FName OutlinerIdentifier;
 
 	/** true if the hierarchy of items is pinned at the top of the outliner */
-	bool bShouldStackHierarchyHeaders;
+	bool bShouldStackHierarchyHeaders = true;
 
 	void ToggleStackHierarchyHeaders();
 

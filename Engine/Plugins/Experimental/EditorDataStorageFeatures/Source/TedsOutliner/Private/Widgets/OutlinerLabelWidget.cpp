@@ -110,7 +110,7 @@ void UOutlinerLabelWidgetFactory::RegisterWidgetConstructors(IEditorDataStorageP
 	using namespace UE::Editor::DataStorage::Queries;
 	DataStorageUi.RegisterWidgetFactory<FOutlinerLabelWidgetConstructor>(
 		TEXT("SceneOutliner.RowLabel"),
-		TColumn<FTypedElementLabelColumn>() && TColumn<FTypedElementClassTypeInfoColumn>());
+		TColumn<FTypedElementLabelColumn>() && (TColumn<FTypedElementClassTypeInfoColumn>() || TColumn<FTypedElementScriptStructTypeInfoColumn>()));
 }
 
 FOutlinerLabelWidgetConstructor::FOutlinerLabelWidgetConstructor()

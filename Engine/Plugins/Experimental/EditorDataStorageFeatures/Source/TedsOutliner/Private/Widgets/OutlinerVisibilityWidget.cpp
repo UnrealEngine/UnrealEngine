@@ -17,6 +17,7 @@
 #include "Widgets/SBoxPanel.h"
 #include "ISceneOutliner.h"
 #include "ActorTreeItem.h"
+#include "TedsOutlinerItem.h"
 
 #define LOCTEXT_NAMESPACE "OutlinerVisibilityWidget"
 
@@ -308,13 +309,19 @@ void STEDSVisibilityWidget::CommitVisibility(IEditorDataStorageProvider& DataSto
 void STEDSVisibilityWidget::SetVisibility_Recursive(IEditorDataStorageProvider& DataStorage, FSceneOutlinerTreeItemPtr TreeItem, bool bVisible)
 {
 	using namespace UE::Editor::DataStorage;
-	IEditorDataStorageCompatibilityProvider* DataStorageComat = GetDataStorageCompatibility();
-	FActorTreeItem* ActorTreeItem = TreeItem->CastTo<FActorTreeItem>();
-	
-	if (ActorTreeItem && DataStorageComat)
+	using namespace UE::Editor::Outliner;
+
+	if (IEditorDataStorageCompatibilityProvider* DataStorageCompat = GetDataStorageCompatibility())
 	{
-		RowHandle ActorRow = DataStorageComat->FindRowWithCompatibleObject(ActorTreeItem->Actor);
-		CommitVisibility(DataStorage, ActorRow, bVisible);
+		if (FActorTreeItem* ActorTreeItem = TreeItem->CastTo<FActorTreeItem>())
+		{
+			RowHandle ActorRow = DataStorageCompat->FindRowWithCompatibleObject(ActorTreeItem->Actor);
+			CommitVisibility(DataStorage, ActorRow, bVisible);
+		}
+		else if (FTedsOutlinerTreeItem* TedsItem = TreeItem->CastTo<FTedsOutlinerTreeItem>())
+		{
+			CommitVisibility(DataStorage, TedsItem->GetRowHandle(), bVisible);
+		}
 	}
 
 	for (auto& ChildTreeItemPtr : TreeItem->GetChildren())
