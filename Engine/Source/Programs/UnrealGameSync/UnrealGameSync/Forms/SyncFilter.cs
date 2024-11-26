@@ -66,19 +66,22 @@ namespace UnrealGameSync
 			Preset? role = new Preset();
 
 			_roles.TryGetValue(_roleName, out role);
-			
+			List<string> roleViews = role != null ? role.Views.ToList() : new List<string>();
+
 			Dictionary<Guid, bool> syncCategories = WorkspaceSyncCategory.GetDefault(_uniqueIdToCategory.Values);
 
 			WorkspaceSyncCategory.ApplyDelta(syncCategories, GlobalFilter.GetCategories());
-			GlobalControl.SetView(GlobalFilter.View.ToArray());
+			GlobalControl.SetView(_roleName, roleViews.ToArray(), GlobalFilter.View.ToArray());
 			SetExcludedCategories(GlobalControl.CategoriesCheckList, _uniqueIdToCategory, role, syncCategories);
 			GlobalControl.SyncAllProjects.Checked = GlobalFilter.AllProjects ?? false;
 			GlobalControl.IncludeAllProjectsInSolution.Checked = GlobalFilter.AllProjectsInSln ?? false;
 			GlobalControl.GenerateUprojectSpecificSolution.Checked = GlobalFilter.UprojectSpecificSln ?? false;
 
 			WorkspaceSyncCategory.ApplyDelta(syncCategories, WorkspaceFilter.GetCategories());
-			WorkspaceControl.SetView(WorkspaceFilter.View.ToArray());
+			WorkspaceControl.SetView(_roleName, roleViews.ToArray(), WorkspaceFilter.View.ToArray());
 			SetExcludedCategories(WorkspaceControl.CategoriesCheckList, _uniqueIdToCategory, role, syncCategories);
+
+			WorkspaceControl.CategoriesCheckList.ItemCheck += WorkspaceControl_CategoriesCheckList_ItemCheck;
 			WorkspaceControl.SyncAllProjects.Checked = WorkspaceFilter.AllProjects ?? GlobalFilter.AllProjects ?? false;
 			WorkspaceControl.IncludeAllProjectsInSolution.Checked = WorkspaceFilter.AllProjectsInSln ?? GlobalFilter.AllProjectsInSln ?? false;
 			WorkspaceControl.GenerateUprojectSpecificSolution.Checked = WorkspaceFilter.UprojectSpecificSln ?? GlobalFilter.UprojectSpecificSln ?? false;
@@ -102,6 +105,19 @@ namespace UnrealGameSync
 			}
 
 			WorkspaceControl.CategoriesCheckList.SetItemCheckState(e.Index, e.NewValue);
+		}
+
+		private void WorkspaceControl_CategoriesCheckList_ItemCheck(object? sender, ItemCheckEventArgs e)
+		{
+			// do not allow changing the value of locked categories
+			if (sender is System.Windows.Forms.CheckedListBox listBox)
+			{
+				if (listBox.Items[e.Index] is CheckListItem item && item.Locked)
+				{
+					e.NewValue = e.CurrentValue;
+					return;
+				}
+			}
 		}
 
 		private void GlobalControl_SyncAllProjects_CheckStateChanged(object? sender, EventArgs e)

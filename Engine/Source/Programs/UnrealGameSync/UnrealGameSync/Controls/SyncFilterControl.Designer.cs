@@ -1,3 +1,5 @@
+using System.Windows.Forms;
+
 namespace UnrealGameSync.Controls
 {
 	partial class SyncFilterControl
@@ -28,22 +30,23 @@ namespace UnrealGameSync.Controls
 		/// </summary>
 		private void InitializeComponent()
 		{
-			ViewGroupBox = new System.Windows.Forms.GroupBox();
-			tableLayoutPanel2 = new System.Windows.Forms.TableLayoutPanel();
-			ViewTextBox = new System.Windows.Forms.TextBox();
-			SyntaxButton = new System.Windows.Forms.LinkLabel();
-			CategoriesGroupBox = new System.Windows.Forms.GroupBox();
-			tableLayoutPanel4 = new System.Windows.Forms.TableLayoutPanel();
-			CategoriesCheckList = new System.Windows.Forms.CheckedListBox();
-			SplitContainer = new System.Windows.Forms.SplitContainer();
-			tableLayoutPanel1 = new System.Windows.Forms.TableLayoutPanel();
-			groupBox1 = new System.Windows.Forms.GroupBox();
-			tableLayoutPanel3 = new System.Windows.Forms.TableLayoutPanel();
-			SyncAllProjects = new System.Windows.Forms.CheckBox();
-			IncludeAllProjectsInSolution = new System.Windows.Forms.CheckBox();
-			GenerateUprojectSpecificSolution = new System.Windows.Forms.CheckBox();
+			ViewGroupBox = new GroupBox();
+			tableLayoutPanel2 = new TableLayoutPanel();
+			ViewDataGrid = new DataGridView();
+			SyntaxButton = new LinkLabel();
+			CategoriesGroupBox = new GroupBox();
+			tableLayoutPanel4 = new TableLayoutPanel();
+			CategoriesCheckList = new CheckedListBox();
+			SplitContainer = new SplitContainer();
+			tableLayoutPanel1 = new TableLayoutPanel();
+			groupBox1 = new GroupBox();
+			tableLayoutPanel3 = new TableLayoutPanel();
+			SyncAllProjects = new CheckBox();
+			IncludeAllProjectsInSolution = new CheckBox();
+			GenerateUprojectSpecificSolution = new CheckBox();
 			ViewGroupBox.SuspendLayout();
 			tableLayoutPanel2.SuspendLayout();
+			((System.ComponentModel.ISupportInitialize)ViewDataGrid).BeginInit();
 			CategoriesGroupBox.SuspendLayout();
 			tableLayoutPanel4.SuspendLayout();
 			((System.ComponentModel.ISupportInitialize)SplitContainer).BeginInit();
@@ -59,11 +62,11 @@ namespace UnrealGameSync.Controls
 			// 
 			ViewGroupBox.Controls.Add(tableLayoutPanel2);
 			ViewGroupBox.Controls.Add(SyntaxButton);
-			ViewGroupBox.Dock = System.Windows.Forms.DockStyle.Fill;
+			ViewGroupBox.Dock = DockStyle.Fill;
 			ViewGroupBox.Location = new System.Drawing.Point(0, 0);
 			ViewGroupBox.Name = "ViewGroupBox";
-			ViewGroupBox.Padding = new System.Windows.Forms.Padding(16, 8, 16, 8);
-			ViewGroupBox.Size = new System.Drawing.Size(1008, 225);
+			ViewGroupBox.Padding = new Padding(16, 8, 16, 8);
+			ViewGroupBox.Size = new System.Drawing.Size(1008, 301);
 			ViewGroupBox.TabIndex = 5;
 			ViewGroupBox.TabStop = false;
 			ViewGroupBox.Text = "Custom View";
@@ -71,34 +74,38 @@ namespace UnrealGameSync.Controls
 			// tableLayoutPanel2
 			// 
 			tableLayoutPanel2.ColumnCount = 1;
-			tableLayoutPanel2.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50F));
-			tableLayoutPanel2.Controls.Add(ViewTextBox, 0, 0);
-			tableLayoutPanel2.Dock = System.Windows.Forms.DockStyle.Fill;
+			tableLayoutPanel2.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+			tableLayoutPanel2.Controls.Add(ViewDataGrid, 0, 0);
+			tableLayoutPanel2.Dock = DockStyle.Fill;
 			tableLayoutPanel2.Location = new System.Drawing.Point(16, 23);
 			tableLayoutPanel2.Name = "tableLayoutPanel2";
 			tableLayoutPanel2.RowCount = 1;
-			tableLayoutPanel2.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 50F));
-			tableLayoutPanel2.Size = new System.Drawing.Size(976, 194);
+			tableLayoutPanel2.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+			tableLayoutPanel2.Size = new System.Drawing.Size(976, 270);
 			tableLayoutPanel2.TabIndex = 8;
 			// 
-			// ViewTextBox
+			// ViewDataGrid
 			// 
-			ViewTextBox.AcceptsReturn = true;
-			ViewTextBox.BorderStyle = System.Windows.Forms.BorderStyle.None;
-			ViewTextBox.Dock = System.Windows.Forms.DockStyle.Fill;
-			ViewTextBox.Font = new System.Drawing.Font("Courier New", 8F);
-			ViewTextBox.Location = new System.Drawing.Point(7, 7);
-			ViewTextBox.Margin = new System.Windows.Forms.Padding(7);
-			ViewTextBox.Multiline = true;
-			ViewTextBox.Name = "ViewTextBox";
-			ViewTextBox.ScrollBars = System.Windows.Forms.ScrollBars.Vertical;
-			ViewTextBox.Size = new System.Drawing.Size(962, 180);
-			ViewTextBox.TabIndex = 6;
-			ViewTextBox.WordWrap = false;
+			ViewDataGrid.AllowUserToResizeColumns = false;
+			ViewDataGrid.BackgroundColor = System.Drawing.SystemColors.Window;
+			ViewDataGrid.BorderStyle = BorderStyle.None;
+			ViewDataGrid.CellBorderStyle = DataGridViewCellBorderStyle.None;
+			ViewDataGrid.Dock = DockStyle.Fill;
+			ViewDataGrid.Font = new System.Drawing.Font("Courier New", 8F);
+			ViewDataGrid.ImeMode = ImeMode.Off;
+			ViewDataGrid.Location = new System.Drawing.Point(0, 0);
+			ViewDataGrid.Margin = new Padding(0);
+			ViewDataGrid.MultiSelect = false;
+			ViewDataGrid.Name = "ViewDataGrid";
+			ViewDataGrid.RowHeadersWidthSizeMode = DataGridViewRowHeadersWidthSizeMode.DisableResizing;
+			ViewDataGrid.ScrollBars = ScrollBars.Vertical;
+			ViewDataGrid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+			ViewDataGrid.Size = new System.Drawing.Size(976, 270);
+			ViewDataGrid.TabIndex = 6;
 			// 
 			// SyntaxButton
 			// 
-			SyntaxButton.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
+			SyntaxButton.Anchor = AnchorStyles.Top | AnchorStyles.Right;
 			SyntaxButton.AutoSize = true;
 			SyntaxButton.Location = new System.Drawing.Point(933, 0);
 			SyntaxButton.Name = "SyntaxButton";
@@ -110,14 +117,14 @@ namespace UnrealGameSync.Controls
 			// 
 			// CategoriesGroupBox
 			// 
-			CategoriesGroupBox.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+			CategoriesGroupBox.AutoSizeMode = AutoSizeMode.GrowAndShrink;
 			CategoriesGroupBox.Controls.Add(tableLayoutPanel4);
-			CategoriesGroupBox.Dock = System.Windows.Forms.DockStyle.Fill;
+			CategoriesGroupBox.Dock = DockStyle.Fill;
 			CategoriesGroupBox.Location = new System.Drawing.Point(0, 86);
-			CategoriesGroupBox.Margin = new System.Windows.Forms.Padding(0, 3, 0, 0);
+			CategoriesGroupBox.Margin = new Padding(0, 3, 0, 0);
 			CategoriesGroupBox.Name = "CategoriesGroupBox";
-			CategoriesGroupBox.Padding = new System.Windows.Forms.Padding(16, 8, 16, 8);
-			CategoriesGroupBox.Size = new System.Drawing.Size(1008, 344);
+			CategoriesGroupBox.Padding = new Padding(16, 8, 16, 8);
+			CategoriesGroupBox.Size = new System.Drawing.Size(1008, 320);
 			CategoriesGroupBox.TabIndex = 4;
 			CategoriesGroupBox.TabStop = false;
 			CategoriesGroupBox.Text = "Categories";
@@ -125,35 +132,35 @@ namespace UnrealGameSync.Controls
 			// tableLayoutPanel4
 			// 
 			tableLayoutPanel4.ColumnCount = 1;
-			tableLayoutPanel4.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50F));
+			tableLayoutPanel4.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
 			tableLayoutPanel4.Controls.Add(CategoriesCheckList, 0, 0);
-			tableLayoutPanel4.Dock = System.Windows.Forms.DockStyle.Fill;
+			tableLayoutPanel4.Dock = DockStyle.Fill;
 			tableLayoutPanel4.Location = new System.Drawing.Point(16, 23);
 			tableLayoutPanel4.Name = "tableLayoutPanel4";
 			tableLayoutPanel4.RowCount = 1;
-			tableLayoutPanel4.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 50F));
-			tableLayoutPanel4.Size = new System.Drawing.Size(976, 313);
+			tableLayoutPanel4.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+			tableLayoutPanel4.Size = new System.Drawing.Size(976, 289);
 			tableLayoutPanel4.TabIndex = 8;
 			// 
 			// CategoriesCheckList
 			// 
-			CategoriesCheckList.BorderStyle = System.Windows.Forms.BorderStyle.None;
+			CategoriesCheckList.BorderStyle = BorderStyle.None;
 			CategoriesCheckList.CheckOnClick = true;
-			CategoriesCheckList.Dock = System.Windows.Forms.DockStyle.Fill;
+			CategoriesCheckList.Dock = DockStyle.Fill;
 			CategoriesCheckList.FormattingEnabled = true;
 			CategoriesCheckList.IntegralHeight = false;
 			CategoriesCheckList.Location = new System.Drawing.Point(3, 3);
 			CategoriesCheckList.Name = "CategoriesCheckList";
-			CategoriesCheckList.Size = new System.Drawing.Size(970, 307);
+			CategoriesCheckList.Size = new System.Drawing.Size(970, 283);
 			CategoriesCheckList.Sorted = true;
 			CategoriesCheckList.TabIndex = 7;
 			// 
 			// SplitContainer
 			// 
-			SplitContainer.Dock = System.Windows.Forms.DockStyle.Fill;
+			SplitContainer.Dock = DockStyle.Fill;
 			SplitContainer.Location = new System.Drawing.Point(7, 7);
 			SplitContainer.Name = "SplitContainer";
-			SplitContainer.Orientation = System.Windows.Forms.Orientation.Horizontal;
+			SplitContainer.Orientation = Orientation.Horizontal;
 			// 
 			// SplitContainer.Panel1
 			// 
@@ -162,8 +169,8 @@ namespace UnrealGameSync.Controls
 			// SplitContainer.Panel2
 			// 
 			SplitContainer.Panel2.Controls.Add(ViewGroupBox);
-			SplitContainer.Size = new System.Drawing.Size(1008, 667);
-			SplitContainer.SplitterDistance = 430;
+			SplitContainer.Size = new System.Drawing.Size(1008, 719);
+			SplitContainer.SplitterDistance = 406;
 			SplitContainer.SplitterWidth = 12;
 			SplitContainer.TabIndex = 8;
 			// 
@@ -171,29 +178,29 @@ namespace UnrealGameSync.Controls
 			// 
 			tableLayoutPanel1.AutoSize = true;
 			tableLayoutPanel1.ColumnCount = 1;
-			tableLayoutPanel1.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 100F));
+			tableLayoutPanel1.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
 			tableLayoutPanel1.Controls.Add(groupBox1, 0, 0);
 			tableLayoutPanel1.Controls.Add(CategoriesGroupBox, 0, 1);
-			tableLayoutPanel1.Dock = System.Windows.Forms.DockStyle.Fill;
+			tableLayoutPanel1.Dock = DockStyle.Fill;
 			tableLayoutPanel1.Location = new System.Drawing.Point(0, 0);
-			tableLayoutPanel1.Margin = new System.Windows.Forms.Padding(0);
+			tableLayoutPanel1.Margin = new Padding(0);
 			tableLayoutPanel1.Name = "tableLayoutPanel1";
 			tableLayoutPanel1.RowCount = 2;
-			tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle());
-			tableLayoutPanel1.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
-			tableLayoutPanel1.Size = new System.Drawing.Size(1008, 430);
+			tableLayoutPanel1.RowStyles.Add(new RowStyle());
+			tableLayoutPanel1.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+			tableLayoutPanel1.Size = new System.Drawing.Size(1008, 406);
 			tableLayoutPanel1.TabIndex = 8;
 			// 
 			// groupBox1
 			// 
 			groupBox1.AutoSize = true;
-			groupBox1.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+			groupBox1.AutoSizeMode = AutoSizeMode.GrowAndShrink;
 			groupBox1.Controls.Add(tableLayoutPanel3);
-			groupBox1.Dock = System.Windows.Forms.DockStyle.Fill;
+			groupBox1.Dock = DockStyle.Fill;
 			groupBox1.Location = new System.Drawing.Point(0, 3);
-			groupBox1.Margin = new System.Windows.Forms.Padding(0, 3, 0, 3);
+			groupBox1.Margin = new Padding(0, 3, 0, 3);
 			groupBox1.Name = "groupBox1";
-			groupBox1.Padding = new System.Windows.Forms.Padding(16, 8, 16, 8);
+			groupBox1.Padding = new Padding(16, 8, 16, 8);
 			groupBox1.Size = new System.Drawing.Size(1008, 77);
 			groupBox1.TabIndex = 8;
 			groupBox1.TabStop = false;
@@ -202,25 +209,25 @@ namespace UnrealGameSync.Controls
 			// tableLayoutPanel3
 			// 
 			tableLayoutPanel3.AutoSize = true;
-			tableLayoutPanel3.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+			tableLayoutPanel3.AutoSizeMode = AutoSizeMode.GrowAndShrink;
 			tableLayoutPanel3.ColumnCount = 2;
-			tableLayoutPanel3.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50F));
-			tableLayoutPanel3.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50F));
+			tableLayoutPanel3.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
+			tableLayoutPanel3.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50F));
 			tableLayoutPanel3.Controls.Add(SyncAllProjects, 0, 0);
 			tableLayoutPanel3.Controls.Add(IncludeAllProjectsInSolution, 0, 1);
 			tableLayoutPanel3.Controls.Add(GenerateUprojectSpecificSolution, 1, 1);
-			tableLayoutPanel3.Dock = System.Windows.Forms.DockStyle.Fill;
+			tableLayoutPanel3.Dock = DockStyle.Fill;
 			tableLayoutPanel3.Location = new System.Drawing.Point(16, 23);
 			tableLayoutPanel3.Name = "tableLayoutPanel3";
 			tableLayoutPanel3.RowCount = 2;
-			tableLayoutPanel3.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 50F));
-			tableLayoutPanel3.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 50F));
+			tableLayoutPanel3.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
+			tableLayoutPanel3.RowStyles.Add(new RowStyle(SizeType.Percent, 50F));
 			tableLayoutPanel3.Size = new System.Drawing.Size(976, 46);
 			tableLayoutPanel3.TabIndex = 8;
 			// 
 			// SyncAllProjects
 			// 
-			SyncAllProjects.Anchor = System.Windows.Forms.AnchorStyles.Left;
+			SyncAllProjects.Anchor = AnchorStyles.Left;
 			SyncAllProjects.AutoSize = true;
 			SyncAllProjects.Location = new System.Drawing.Point(3, 3);
 			SyncAllProjects.Name = "SyncAllProjects";
@@ -231,7 +238,7 @@ namespace UnrealGameSync.Controls
 			// 
 			// IncludeAllProjectsInSolution
 			// 
-			IncludeAllProjectsInSolution.Anchor = System.Windows.Forms.AnchorStyles.Left;
+			IncludeAllProjectsInSolution.Anchor = AnchorStyles.Left;
 			IncludeAllProjectsInSolution.AutoSize = true;
 			IncludeAllProjectsInSolution.Location = new System.Drawing.Point(3, 26);
 			IncludeAllProjectsInSolution.Name = "IncludeAllProjectsInSolution";
@@ -242,11 +249,11 @@ namespace UnrealGameSync.Controls
 			// 
 			// GenerateUprojectSpecificSolution
 			// 
-			GenerateUprojectSpecificSolution.Anchor = System.Windows.Forms.AnchorStyles.Left;
+			GenerateUprojectSpecificSolution.Anchor = AnchorStyles.Left;
 			GenerateUprojectSpecificSolution.AutoSize = true;
 			GenerateUprojectSpecificSolution.Location = new System.Drawing.Point(491, 26);
 			GenerateUprojectSpecificSolution.Name = "GenerateUprojectSpecificSolution";
-			GenerateUprojectSpecificSolution.Size = new System.Drawing.Size(214, 17);
+			GenerateUprojectSpecificSolution.Size = new System.Drawing.Size(252, 17);
 			GenerateUprojectSpecificSolution.TabIndex = 8;
 			GenerateUprojectSpecificSolution.Text = "Generate minimal .uproject specific solution";
 			GenerateUprojectSpecificSolution.UseVisualStyleBackColor = true;
@@ -254,17 +261,17 @@ namespace UnrealGameSync.Controls
 			// SyncFilterControl
 			// 
 			AutoScaleDimensions = new System.Drawing.SizeF(96F, 96F);
-			AutoScaleMode = System.Windows.Forms.AutoScaleMode.Dpi;
+			AutoScaleMode = AutoScaleMode.Dpi;
 			BackColor = System.Drawing.SystemColors.Window;
 			Controls.Add(SplitContainer);
 			Font = new System.Drawing.Font("Segoe UI", 8.25F);
 			Name = "SyncFilterControl";
-			Padding = new System.Windows.Forms.Padding(7);
-			Size = new System.Drawing.Size(1022, 681);
+			Padding = new Padding(7);
+			Size = new System.Drawing.Size(1022, 733);
 			ViewGroupBox.ResumeLayout(false);
 			ViewGroupBox.PerformLayout();
 			tableLayoutPanel2.ResumeLayout(false);
-			tableLayoutPanel2.PerformLayout();
+			((System.ComponentModel.ISupportInitialize)ViewDataGrid).EndInit();
 			CategoriesGroupBox.ResumeLayout(false);
 			tableLayoutPanel4.ResumeLayout(false);
 			SplitContainer.Panel1.ResumeLayout(false);
@@ -288,7 +295,7 @@ namespace UnrealGameSync.Controls
 		public System.Windows.Forms.CheckedListBox CategoriesCheckList;
 		private System.Windows.Forms.SplitContainer SplitContainer;
 		private System.Windows.Forms.LinkLabel SyntaxButton;
-		private System.Windows.Forms.TextBox ViewTextBox;
+		private System.Windows.Forms.DataGridView ViewDataGrid;
 		private System.Windows.Forms.TableLayoutPanel tableLayoutPanel1;
 		private System.Windows.Forms.GroupBox groupBox1;
 		public System.Windows.Forms.CheckBox SyncAllProjects;
