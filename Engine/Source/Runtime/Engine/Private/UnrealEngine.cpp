@@ -5586,14 +5586,14 @@ bool UEngine::HandleStatCommand( UWorld* World, FCommonViewportClient* ViewportC
 		{
 			FString StatNameStr = StatName.ToString();
 			StatNameStr.RemoveFromStart(TEXT("STATGROUP_"));
-			StatNames.Add_GetRef(StatNameStr);
+			StatNames.Add(StatNameStr);
 		}
 
 		for (int32 StatIdx = 0; StatIdx < EngineStats.Num(); StatIdx++)
 		{
 			const FEngineStatFuncs& EngineStat = EngineStats[StatIdx];
 			const FString EngineStatString = FString::Printf(TEXT("%s: %s"), *EngineStat.CommandNameString, *EngineStat.DescriptionString.ToString());
-			StatNames.Add_GetRef(EngineStatString);
+			StatNames.Add(EngineStatString);
 		}
 
 		StatNames.Sort();

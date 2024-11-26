@@ -135,7 +135,7 @@ TArray<FPCGPinProperties> UPCGCreateTargetActor::InputPinProperties() const
 TArray<FPCGPinProperties> UPCGCreateTargetActor::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	PinProperties.Emplace_GetRef(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Param, false);
+	PinProperties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Param, false);
 
 	return PinProperties;
 }

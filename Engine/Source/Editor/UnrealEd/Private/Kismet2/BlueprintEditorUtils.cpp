@@ -10333,8 +10333,6 @@ void FBlueprintEditorUtils::UpdateScriptStructsInNodes(const TMap<UScriptStruct*
 		return;
 	}
 
-	Structs.Find(nullptr);
-
 	FindOrUpdateNodes<UScriptStruct, false>(InOnNodeFoundOrUpdated, [&Structs] (UScriptStruct* ScriptStruct)
 		{
 			UScriptStruct* const* Found = Structs.Find(ScriptStruct);

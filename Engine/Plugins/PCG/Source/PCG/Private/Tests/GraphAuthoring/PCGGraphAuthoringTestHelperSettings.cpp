@@ -12,7 +12,7 @@ UPCGGraphAuthoringTestHelperSettings::UPCGGraphAuthoringTestHelperSettings()
 TArray<FPCGPinProperties> UPCGGraphAuthoringTestHelperSettings::InputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	PinProperties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, PinType);
+	PinProperties.Emplace(PCGPinConstants::DefaultInputLabel, PinType);
 
 	return PinProperties;
 }
@@ -20,7 +20,7 @@ TArray<FPCGPinProperties> UPCGGraphAuthoringTestHelperSettings::InputPinProperti
 TArray<FPCGPinProperties> UPCGGraphAuthoringTestHelperSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	PinProperties.Emplace_GetRef(PCGPinConstants::DefaultOutputLabel, PinType);
+	PinProperties.Emplace(PCGPinConstants::DefaultOutputLabel, PinType);
 
 	return PinProperties;
 }

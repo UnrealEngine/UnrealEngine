@@ -388,7 +388,7 @@ void SNiagaraStackItem::ConstructHeaderValues(TSharedRef<SHorizontalBox> Horizon
 		}
 		else
 		{
-			AlignCenterAlignFill.Add_GetRef(HeaderValueWidget);
+			AlignCenterAlignFill.Add(HeaderValueWidget);
 		}
 	}
 

@@ -2574,14 +2574,20 @@ ECoreRedirectFlags FCoreRedirects::GetFlagsForTypeClass(UClass *TypeClass)
 
 UE_DISABLE_OPTIMIZATION_SHIP
 
+template <typename T>
+FORCEINLINE static T& DiscardNoDiscard(T& Ref)
+{
+	return Ref;
+}
+
 // The compiler doesn't like having a massive string table in a single function so split it up
-#define CLASS_REDIRECT(OldName, NewName) Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Class, TEXT(OldName), TEXT(NewName))
-#define CLASS_REDIRECT_INSTANCES(OldName, NewName) Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Category_InstanceOnly, TEXT(OldName), TEXT(NewName))
-#define STRUCT_REDIRECT(OldName, NewName) Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Struct, TEXT(OldName), TEXT(NewName))
-#define ENUM_REDIRECT(OldName, NewName) Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Enum, TEXT(OldName), TEXT(NewName))
-#define PROPERTY_REDIRECT(OldName, NewName) Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Property, TEXT(OldName), TEXT(NewName))
-#define FUNCTION_REDIRECT(OldName, NewName) Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Function, TEXT(OldName), TEXT(NewName))
-#define PACKAGE_REDIRECT(OldName, NewName) Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Package, TEXT(OldName), TEXT(NewName))
+#define CLASS_REDIRECT(OldName, NewName) DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Class, TEXT(OldName), TEXT(NewName)))
+#define CLASS_REDIRECT_INSTANCES(OldName, NewName) DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Class | ECoreRedirectFlags::Category_InstanceOnly, TEXT(OldName), TEXT(NewName)))
+#define STRUCT_REDIRECT(OldName, NewName) DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Struct, TEXT(OldName), TEXT(NewName)))
+#define ENUM_REDIRECT(OldName, NewName) DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Enum, TEXT(OldName), TEXT(NewName)))
+#define PROPERTY_REDIRECT(OldName, NewName) DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Property, TEXT(OldName), TEXT(NewName)))
+#define FUNCTION_REDIRECT(OldName, NewName) DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Function, TEXT(OldName), TEXT(NewName)))
+#define PACKAGE_REDIRECT(OldName, NewName) DiscardNoDiscard(Redirects.Emplace_GetRef(ECoreRedirectFlags::Type_Package, TEXT(OldName), TEXT(NewName)))
 
 static void RegisterNativeRedirects40(TArray<FCoreRedirect>& Redirects)
 {

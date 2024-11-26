@@ -642,7 +642,7 @@ bool UsdToUnreal::ConvertBoolTimeSamples(
 		FrameNumbers.Add(KeyFrameTime.GetFrame());
 
 		bool UEValue = ReaderFunc(UsdTimeSample);
-		SectionValues.Emplace_GetRef(UEValue);
+		SectionValues.Emplace(UEValue);
 	}
 
 	bool bSectionAdded = false;
@@ -717,7 +717,7 @@ bool UsdToUnreal::ConvertBoolTimeSamples(
 		FrameNumbers.Add(KeyFrameTime.GetFrame());
 
 		bool UEValue = ReaderFunc(UsdTimeSample);
-		SectionValues.Emplace_GetRef(UEValue);
+		SectionValues.Emplace(UEValue);
 	}
 
 	bool bSectionAdded = false;

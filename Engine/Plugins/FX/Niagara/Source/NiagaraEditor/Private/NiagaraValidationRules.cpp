@@ -1189,7 +1189,7 @@ void UNiagaraValidationRule_NoFixedDeltaTime::CheckValidity(const FNiagaraValida
 			UNiagaraSystem& System = SourceModule->GetSystemViewModel()->GetSystem();
 			if (System.HasFixedTickDelta())
 			{
-				OutResults.Emplace_GetRef(
+				OutResults.Emplace(
 					ENiagaraValidationSeverity::Warning,
 					LOCTEXT("NoFixedDeltaTimeModule", "Module does not support fixed tick delta time"),
 					LOCTEXT("NoFixedDeltaTimeModuleDetailed", "This system uses a fixed tick delta time, which means it might tick multiple times per frame or might skip ticks depending on the global tick rate.\nModules that depend on external assets such as render targets or collision data will NOT work correctly when their tick is different from the engine tick.\nConsider disabling the fixed tick delta time."),
@@ -1203,7 +1203,7 @@ void UNiagaraValidationRule_NoFixedDeltaTime::CheckValidity(const FNiagaraValida
 		UNiagaraSystem& System = Context.ViewModel->GetSystem();
 		if (System.HasFixedTickDelta())
 		{
-			OutResults.Emplace_GetRef(
+			OutResults.Emplace(
 				ENiagaraValidationSeverity::Error,
 				LOCTEXT("NoFixedDeltaTime", "Effect type does not allow fixed tick delta time"),
 				LOCTEXT("NoFixedDeltaTimeDetailed", "This system uses a fixed tick delta time, which means it might tick multiple times per frame or might skip ticks depending on the global tick rate.\nThe selected effect type does not allow fixed tick delta times."),
@@ -1246,7 +1246,7 @@ void UNiagaraValidationRule_SimulationStageBudget::CheckValidity(const FNiagaraV
 			if ( bMaxIterationsPerStageEnabled && StageNumIterations > MaxIterationsPerStage)
 			{
 				UNiagaraStackEmitterPropertiesItem* EmitterProperties = NiagaraValidation::GetStackEntry<UNiagaraStackEmitterPropertiesItem>(EmitterHandleModel.Get().GetEmitterStackViewModel());
-				OutResults.Emplace_GetRef(
+				OutResults.Emplace(
 					Severity,
 					FText::Format(LOCTEXT("SimStageTooManyIterationsFormat", "Simulation Stage '{0}' has too many iterations"), FText::FromName(SimStage->SimulationStageName)),
 					FText::Format(LOCTEXT("SimStageTooManyIterationsDetailedFormat", "Simulation Stage '{0}' has {1} iterations and we only allow {2}"), FText::FromName(SimStage->SimulationStageName), FText::AsNumber(StageNumIterations), FText::AsNumber(MaxIterationsPerStage)),

@@ -771,19 +771,19 @@ public:
 
 				if (bAddBack) Q.Add(CounterA); else Q.AddFront(CounterA);
 				TestDirCounts(TEXT("Copy Add"), 0, 1, 0, 1);
-				if (bAddBack) Q.Add_GetRef(CounterA); else Q.AddFront_GetRef(CounterA);
+				if (bAddBack) (void)Q.Add_GetRef(CounterA); else (void)Q.AddFront_GetRef(CounterA);
 				TestDirCounts(TEXT("Copy GetRef Add"), 0, 1, 0, 1);
 				if (bAddBack) Q.Add(MoveTemp(CounterA)); else Q.AddFront(MoveTemp(CounterA));
 				TestDirCounts(TEXT("Move Add"), 0, 0, 1, 1);
-				if (bAddBack) Q.Add_GetRef(MoveTemp(CounterA)); else Q.AddFront_GetRef(MoveTemp(CounterA));
+				if (bAddBack) (void)Q.Add_GetRef(MoveTemp(CounterA)); else (void)Q.AddFront_GetRef(MoveTemp(CounterA));
 				TestDirCounts(TEXT("Move GetRef Add"), 0, 0, 1, 1);
 				if (bAddBack) Q.Emplace(MarkerValue); else Q.EmplaceFront(MarkerValue);
 				TestDirCounts(TEXT("Emplace"), 1, 0, 0, 1);
-				if (bAddBack) Q.Emplace_GetRef(MarkerValue); else Q.EmplaceFront_GetRef(MarkerValue);
+				if (bAddBack) (void)Q.Emplace_GetRef(MarkerValue); else (void)Q.EmplaceFront_GetRef(MarkerValue);
 				TestDirCounts(TEXT("GetRef Emplace"), 1, 0, 0, 1);
 				if (bAddBack) Q.AddUninitialized(); else Q.AddFrontUninitialized();
 				TestDirCounts(TEXT("Uninitialized Add"), 0, 0, 0, 1, false);
-				if (bAddBack) Q.AddUninitialized_GetRef(); else Q.AddFrontUninitialized_GetRef();
+				if (bAddBack) (void)Q.AddUninitialized_GetRef(); else (void)Q.AddFrontUninitialized_GetRef();
 				TestDirCounts(TEXT("Uninitialized GetRef Add"), 0, 0, 0, 1, false);
 			}
 		}

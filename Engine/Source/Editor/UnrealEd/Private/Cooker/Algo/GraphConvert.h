@@ -109,7 +109,7 @@ inline void ConvertToGraph(const RangeType& UniqueKeys, GetKeyEdgesType GetKeyEd
 		OutGraphBuffer.SetNum(InitialOffset + VertexEdges.Num(), EAllowShrinking::No);
 
 		// Store the vertex's offset into GraphBuffer, for later conversion to TArrayView
-		EdgeOffsets.Emplace_GetRef(InitialOffset, VertexEdges.Num());
+		EdgeOffsets.Emplace(InitialOffset, VertexEdges.Num());
 		++Vertex;
 	}
 	if (EnumHasAnyFlags(Options, EConvertToGraphOptions::Shrink))

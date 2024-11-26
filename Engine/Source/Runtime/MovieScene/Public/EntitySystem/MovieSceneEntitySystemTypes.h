@@ -377,7 +377,7 @@ struct FEntityComponentFilter
 	{
 		if (InComponentMask.Num() > 0)
 		{
-			ComplexMasks.Emplace_GetRef(InComponentMask, ComplexMode);
+			ComplexMasks.Emplace(InComponentMask, ComplexMode);
 		}
 		return *this;
 	}

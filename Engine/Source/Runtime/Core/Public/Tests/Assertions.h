@@ -55,7 +55,7 @@
 #define INTERNAL_UE_CHECK(macroName, doCheck, checkExpr, ... ) \
 	do { \
 		FCheckScope scope; \
-		__VA_ARGS__; \
+		(void)(__VA_ARGS__); \
 		bool bEncounteredEnsure = scope.GetCount() > 0; \
 		if (doCheck && !bEncounteredEnsure) \
 			FAutomationTestFramework::Get().GetCurrentTest()->AddError(TEXT("Expected failure of `check` not received")); \
@@ -64,7 +64,7 @@
 #define INTERNAL_UE_CHECK_MSG(msg, macroName, doCheck, checkExpr, ... ) \
 	do { \
 		FCheckScope scope(msg); \
-		__VA_ARGS__; \
+		(void)(__VA_ARGS__); \
 		bool bEncounteredEnsure = scope.GetCount() > 0; \
 		if (doCheck && !bEncounteredEnsure) \
 			FAutomationTestFramework::Get().GetCurrentTest()->AddError(TEXT("Expected failure of `check` containing message %s not received", msg)); \

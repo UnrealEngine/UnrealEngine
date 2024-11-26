@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UniversalObjectLocatorBindingType.h"
 
@@ -317,7 +317,7 @@ TSharedRef<SWidget> FUniversalObjectLocatorBindingType::CreateEditWidget(const T
 
 			if(const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(Struct))
 			{
-				CachedContainers.Emplace_GetRef(ScriptStruct->GetDisplayNameText(), ScriptStruct->GetToolTipText(), ScriptStruct);
+				CachedContainers.Emplace(ScriptStruct->GetDisplayNameText(), ScriptStruct->GetToolTipText(), ScriptStruct);
 				UE::PropertyViewer::SPropertyViewer::FHandle Handle = PropertyViewer->AddContainer(ScriptStruct);
 				ContainerMap.Add(Handle, CachedContainers.Num() - 1);
 			}
@@ -325,7 +325,7 @@ TSharedRef<SWidget> FUniversalObjectLocatorBindingType::CreateEditWidget(const T
 			{
 				// Add this class
 				{
-					CachedContainers.Emplace_GetRef(Class->GetDisplayNameText(), Class->GetToolTipText(), Class);
+					CachedContainers.Emplace(Class->GetDisplayNameText(), Class->GetToolTipText(), Class);
 					UE::PropertyViewer::SPropertyViewer::FHandle Handle = PropertyViewer->AddContainer(Class);
 					ContainerMap.Add(Handle, CachedContainers.Num() - 1);
 				}
@@ -369,7 +369,7 @@ TSharedRef<SWidget> FUniversalObjectLocatorBindingType::CreateEditWidget(const T
 						{
 							if(PassesFilterChecks(FieldIt->GetReturnProperty()))
 							{
-								CachedContainers.Emplace_GetRef(LibraryClass->GetDisplayNameText(), LibraryClass->GetToolTipText(), LibraryClass);
+								CachedContainers.Emplace(LibraryClass->GetDisplayNameText(), LibraryClass->GetToolTipText(), LibraryClass);
 								UE::PropertyViewer::SPropertyViewer::FHandle Handle = PropertyViewer->AddContainer(LibraryClass);
 								ContainerMap.Add(Handle, CachedContainers.Num() - 1);
 								break;

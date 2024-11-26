@@ -123,7 +123,7 @@ namespace FPCGAsync
 				for (int32 i = 0; i < NumTasks; ++i)
 				{
 					const int32 NumChunkForThisTask = i < ExtraChunkLimit ? IterationsPerTask + 1 : IterationsPerTask;
-					AsyncState.TasksChunksStartEnd.Emplace_GetRef(Count, Count + NumChunkForThisTask);
+					AsyncState.TasksChunksStartEnd.Emplace(Count, Count + NumChunkForThisTask);
 					Count += NumChunkForThisTask;
 				}
 

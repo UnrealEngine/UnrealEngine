@@ -2799,7 +2799,7 @@ FNiagaraEmitterHandle UNiagaraSystem::DuplicateEmitterHandle(const FNiagaraEmitt
 	UNiagaraStatelessEmitter* DuplicateStatelessEmitter = EmitterHandleToDuplicate.GetStatelessEmitter() ? EmitterHandleToDuplicate.GetStatelessEmitter()->CreateAsDuplicate(EmitterName, *this) : nullptr;
 	if (DuplicateEmitter)
 	{
-		EmitterHandles.Emplace_GetRef(*DuplicateEmitter, EmitterHandleToDuplicate.GetInstance().Version);
+		EmitterHandles.Emplace(*DuplicateEmitter, EmitterHandleToDuplicate.GetInstance().Version);
 	}
 	else
 	{

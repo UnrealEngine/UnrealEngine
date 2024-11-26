@@ -139,7 +139,7 @@ TArray<FPCGPinProperties> UPCGSelectGrammarSettings::InputPinProperties() const
 TArray<FPCGPinProperties> UPCGSelectGrammarSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> PinProperties;
-	PinProperties.Emplace_GetRef(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Point);
+	PinProperties.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Point);
 
 	return PinProperties;
 }

@@ -37,7 +37,7 @@ TArray<FPCGPinProperties> UPCGElevationIsolinesSettings::InputPinProperties() co
 	FPCGPinProperties& InputPin = Properties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, EPCGDataType::Surface);
 	InputPin.SetRequiredPin();
 
-	Properties.Emplace_GetRef(TEXT("BoundingShape"), EPCGDataType::Spatial);
+	Properties.Emplace(TEXT("BoundingShape"), EPCGDataType::Spatial);
 
 	return Properties;
 }

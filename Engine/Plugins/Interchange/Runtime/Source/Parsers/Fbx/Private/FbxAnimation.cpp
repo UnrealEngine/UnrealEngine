@@ -648,7 +648,10 @@ namespace UE::Interchange::Private
 					}
 				}
 				
-				if (!bInterchangeCurveAdded) InterchangeCurves.AddDefaulted_GetRef();
+				if (!bInterchangeCurveAdded)
+				{
+					InterchangeCurves.AddDefaulted();
+				}
 			};
 
 			auto ResetPivotsPrePostRotationsAndSetRotationOrder = [](FbxNode* Node, double FrameRate)

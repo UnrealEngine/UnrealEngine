@@ -112,7 +112,7 @@ void FNiagaraGpuReadbackManager::EnqueueReadbacks(FRDGBuilder& GraphBuilder, TCo
 		const uint32 Offset = 0;
 		const uint32 NumBytes = Buffer->Desc.GetSize();
 
-		Readback.StagingBuffers.Emplace_GetRef(ReadbackBuffer, NumBytes);
+		Readback.StagingBuffers.Emplace(ReadbackBuffer, NumBytes);
 
 		const bool bWriteFence = i == Buffers.Num() - 1;
 		AddReadbackBufferPass(
@@ -149,7 +149,7 @@ void FNiagaraGpuReadbackManager::EnqueueReadbacks(FRDGBuilder& GraphBuilder, TCo
 
 		check(NumBytes > 0);
 
-		Readback.StagingBuffers.Emplace_GetRef(ReadbackBuffer, NumBytes);
+		Readback.StagingBuffers.Emplace(ReadbackBuffer, NumBytes);
 
 		const bool bWriteFence = i == BufferRequests.Num() - 1;
 		AddReadbackBufferPass(

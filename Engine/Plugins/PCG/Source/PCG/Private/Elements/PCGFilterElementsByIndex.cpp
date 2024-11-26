@@ -311,11 +311,11 @@ bool FPCGFilterElementsByIndexElement::ExecuteInternal(FPCGContext* InContext) c
 				bIndexIsFiltered = Settings->bInvertFilter ? !bIndexIsFiltered : bIndexIsFiltered;
 				if (bIndexIsFiltered)
 				{
-					InFilterPoints.Emplace_GetRef(InputPoints[PointIndex]);
+					InFilterPoints.Emplace(InputPoints[PointIndex]);
 				}
 				else if (Settings->bOutputDiscardedElements)
 				{
-					OutFilterPoints.Emplace_GetRef(InputPoints[PointIndex]);
+					OutFilterPoints.Emplace(InputPoints[PointIndex]);
 				}
 			}
 

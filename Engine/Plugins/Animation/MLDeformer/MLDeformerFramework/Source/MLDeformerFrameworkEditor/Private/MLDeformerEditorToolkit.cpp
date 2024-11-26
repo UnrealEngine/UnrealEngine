@@ -1132,7 +1132,7 @@ namespace UE::MLDeformer
 	void FMLDeformerEditorToolkit::AddToolsMenuExtender(TUniquePtr<FToolsMenuExtender> Extender)
 	{
 		FScopeLock Lock(&ExtendersMutex);
-		ToolsMenuExtenders.Emplace_GetRef(MoveTemp(Extender));
+		ToolsMenuExtenders.Emplace(MoveTemp(Extender));
 	}
 
 	TConstArrayView<TUniquePtr<FToolsMenuExtender>> FMLDeformerEditorToolkit::GetToolsMenuExtenders()

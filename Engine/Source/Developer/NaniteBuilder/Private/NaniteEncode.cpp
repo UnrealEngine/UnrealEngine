@@ -3471,7 +3471,7 @@ static uint32 BuildHierarchyTopDown(TArray<FIntermediateNode>& Nodes, TArrayView
 	} 
 	
 	const uint32 NewRootIndex = Nodes.Num();
-	Nodes.AddDefaulted_GetRef();
+	Nodes.AddDefaulted();
 
 	if (N <= NANITE_MAX_BVH_NODE_FANOUT)
 	{

@@ -125,7 +125,7 @@ void UPCGLoadDataAssetSettings::UpdateFromData()
 
 			if (!MatchingPin)
 			{
-				NewPins.Emplace_GetRef(TaggedData.Pin, TaggedData.Data->GetDataType());
+				NewPins.Emplace(TaggedData.Pin, TaggedData.Data->GetDataType());
 			}
 			else
 			{

@@ -2406,8 +2406,8 @@ void UNiagaraDataInterfaceStaticMesh::GetDistanceFieldFunctions(TArray<FNiagaraF
 		Sig.bExperimental = true;
 		Sig.Inputs.Emplace_GetRef(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Execute")).SetValue(true);
 		Sig.Inputs.Emplace(FNiagaraTypeDefinition::GetPositionDef(), TEXT("World Position"));
-		Sig.Inputs.Emplace_GetRef(UseMaxDistanceVar);
-		Sig.Inputs.Emplace_GetRef(MaxDistanceVar);
+		Sig.Inputs.Emplace(UseMaxDistanceVar);
+		Sig.Inputs.Emplace(MaxDistanceVar);
 		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetBoolDef(), TEXT("IsValid"));
 		Sig.Outputs.Emplace(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Distance"));
 		

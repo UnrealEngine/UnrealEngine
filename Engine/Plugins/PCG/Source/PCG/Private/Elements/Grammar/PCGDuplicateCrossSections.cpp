@@ -48,7 +48,7 @@ TArray<FPCGPinProperties> UPCGDuplicateCrossSectionsSettings::InputPinProperties
 TArray<FPCGPinProperties> UPCGDuplicateCrossSectionsSettings::OutputPinProperties() const
 {
 	TArray<FPCGPinProperties> Result;
-	Result.Emplace_GetRef(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Spline);
+	Result.Emplace(PCGPinConstants::DefaultOutputLabel, EPCGDataType::Spline);
 
 	return Result;
 }
