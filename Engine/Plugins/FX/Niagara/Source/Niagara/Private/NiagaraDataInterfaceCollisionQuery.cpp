@@ -55,6 +55,7 @@ struct FNiagaraCollisionDIFunctionVersion
 		ReturnCollisionMaterialIdx = 3,
 		LargeWorldCoordinates = 4,
 		DeprecatedAsyncGpuTrace = 5,
+		AddedTraceComplex = 6,
 
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1
@@ -360,6 +361,7 @@ void UNiagaraDataInterfaceCollisionQuery::GetFunctionsInternal(TArray<FNiagaraFu
 	{
 		const FText TraceChannelDescription = LOCTEXT("TraceChannelDescription", "The trace channel to collide against. Trace channels can be configured in the project settings.");
 		const FText SkipTraceDescription = LOCTEXT("SkipTraceDescription", "If true then the trace will be skipped completely.\nThis can be used as a performance optimization, as branch nodes in the graph still execute every path.");
+		const FText TraceComplexDescription = LOCTEXT("TraceComplexDescription", "If true then the trace will hit complex collision.");
 		const FText CollisionValidDescription = LOCTEXT("CollisionValidDescription", "Returns true if the trace was not skipped and the trace was blocked by some world geometry.");
 		const FText IsTraceInsideMeshDescription = LOCTEXT("IsTraceInsideMeshDescription", "If true then the trace started in penetration, i.e. with an initial blocking overlap.");
 		const FText CollisionPosWorldDescription = LOCTEXT("CollisionPosWorldDescription", "If the collision is valid, this returns the location of the blocking hit.");
@@ -379,6 +381,7 @@ void UNiagaraDataInterfaceCollisionQuery::GetFunctionsInternal(TArray<FNiagaraFu
 		SigCpuSync.AddInput(FNiagaraVariable(FNiagaraTypeDefinition::GetPositionDef(), TEXT("TraceEndWorld")), TraceEndWorldDescription);
 		SigCpuSync.AddInput(FNiagaraVariable(FNiagaraTypeDefinition(TraceChannelEnum), TEXT("TraceChannel")), TraceChannelDescription);
 		SigCpuSync.AddInput(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("SkipTrace")), SkipTraceDescription);
+		SigCpuSync.AddInput(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("TraceComplex")), TraceComplexDescription);
 		SigCpuSync.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("CollisionValid")), CollisionValidDescription);
 		SigCpuSync.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("IsTraceInsideMesh")), IsTraceInsideMeshDescription);
 		SigCpuSync.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetPositionDef(), TEXT("CollisionPosWorld")), CollisionPosWorldDescription);
@@ -400,6 +403,7 @@ void UNiagaraDataInterfaceCollisionQuery::GetFunctionsInternal(TArray<FNiagaraFu
 		SigCpuAsync.AddInput(FNiagaraVariable(FNiagaraTypeDefinition::GetPositionDef(), TEXT("TraceEndWorld")), TraceEndWorldDescription);
 		SigCpuAsync.AddInput(FNiagaraVariable(FNiagaraTypeDefinition(TraceChannelEnum), TEXT("TraceChannel")), TraceChannelDescription);
 		SigCpuAsync.AddInput(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("SkipTrace")), SkipTraceDescription);
+		SigCpuAsync.AddInput(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("TraceComplex")), TraceComplexDescription);
 		SigCpuAsync.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("NextFrameQueryID")), LOCTEXT("TraceAsync_NextFrameQueryIDDescription", "The query ID to save and use as input to this function in the next frame."));
 		SigCpuAsync.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("CollisionValid")), CollisionValidDescription);
 		SigCpuAsync.AddOutput(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("IsTraceInsideMesh")), IsTraceInsideMeshDescription);
@@ -555,6 +559,7 @@ void UNiagaraDataInterfaceCollisionQuery::PerformQuerySyncCPU(FVectorVMExternalF
 	FNDIInputParam<FNiagaraPosition> EndPosParam(Context);
 	FNDIInputParam<ECollisionChannel> TraceChannelParam(Context);
 	FNDIInputParam<FNiagaraBool> IsSkipTrace(Context);
+	FNDIInputParam<FNiagaraBool> IsTraceComplex(Context);
 	
 	FNDIOutputParam<FNiagaraBool> OutQueryValid(Context);
 	FNDIOutputParam<FNiagaraBool> OutInsideMesh(Context);
@@ -573,11 +578,12 @@ void UNiagaraDataInterfaceCollisionQuery::PerformQuerySyncCPU(FVectorVMExternalF
 		FNiagaraPosition TraceEnd = EndPosParam.GetAndAdvance();
 		ECollisionChannel TraceChannel = TraceChannelParam.GetAndAdvance();
 		bool Skip = IsSkipTrace.GetAndAdvance();
+		bool TraceComplex = IsTraceComplex.GetAndAdvance();
 		ensure(!TraceStart.ContainsNaN());
 		ensure(!TraceEnd.ContainsNaN());
 		FNiagaraDICollsionQueryResult Res;
 
-		if (!Skip && InstanceData->CollisionBatch.PerformQuery(LWCConverter.ConvertSimulationPositionToWorld(TraceStart), LWCConverter.ConvertSimulationPositionToWorld(TraceEnd), Res, TraceChannel))
+		if (!Skip && InstanceData->CollisionBatch.PerformQuery(LWCConverter.ConvertSimulationPositionToWorld(TraceStart), LWCConverter.ConvertSimulationPositionToWorld(TraceEnd), Res, TraceChannel, TraceComplex))
 		{
 			OutQueryValid.SetAndAdvance(true);
 			OutInsideMesh.SetAndAdvance(Res.IsInsideMesh);
@@ -609,6 +615,7 @@ void UNiagaraDataInterfaceCollisionQuery::PerformQueryAsyncCPU(FVectorVMExternal
 	FNDIInputParam<FNiagaraPosition> EndPosParam(Context);
 	FNDIInputParam<ECollisionChannel> TraceChannelParam(Context);
 	FNDIInputParam<FNiagaraBool> IsSkipTrace(Context);
+	FNDIInputParam<FNiagaraBool> IsTraceComplex(Context);
 	
 	FNDIOutputParam<int32> OutQueryID(Context);
 	FNDIOutputParam<FNiagaraBool> OutQueryValid(Context);
@@ -628,10 +635,11 @@ void UNiagaraDataInterfaceCollisionQuery::PerformQueryAsyncCPU(FVectorVMExternal
 		FNiagaraPosition TraceEnd = EndPosParam.GetAndAdvance();
 		ECollisionChannel TraceChannel = TraceChannelParam.GetAndAdvance();
 		bool Skip = IsSkipTrace.GetAndAdvance();
+		bool TraceComplex = IsTraceComplex.GetAndAdvance();
 		ensure(!TraceStart.ContainsNaN());
 		ensure(!TraceEnd.ContainsNaN());
 
-		int QueryID = Skip ? INDEX_NONE : InstanceData->CollisionBatch.SubmitQuery(LWCConverter.ConvertSimulationPositionToWorld(TraceStart), LWCConverter.ConvertSimulationPositionToWorld(TraceEnd), TraceChannel);
+		int QueryID = Skip ? INDEX_NONE : InstanceData->CollisionBatch.SubmitQuery(LWCConverter.ConvertSimulationPositionToWorld(TraceStart), LWCConverter.ConvertSimulationPositionToWorld(TraceEnd), TraceChannel, TraceComplex);
 		OutQueryID.SetAndAdvance(QueryID + 1);
 
 		// try to retrieve a query with the supplied query ID

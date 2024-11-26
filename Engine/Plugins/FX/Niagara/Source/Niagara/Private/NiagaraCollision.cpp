@@ -107,7 +107,7 @@ void FNiagaraDICollisionQueryBatch::CollectResults()
 	}
 }
 
-int32 FNiagaraDICollisionQueryBatch::SubmitQuery(FVector StartPos, FVector EndPos, ECollisionChannel TraceChannel)
+int32 FNiagaraDICollisionQueryBatch::SubmitQuery(FVector StartPos, FVector EndPos, ECollisionChannel TraceChannel, bool bTraceComplex /*= false*/)
 {
 	if (!GNiagaraCollisionCPUEnabled)
 	{
@@ -120,6 +120,7 @@ int32 FNiagaraDICollisionQueryBatch::SubmitQuery(FVector StartPos, FVector EndPo
 	CollisionQueryParams.bReturnFaceIndex = false;
 	CollisionQueryParams.bReturnPhysicalMaterial = true;
 	CollisionQueryParams.bIgnoreTouches = true;
+	CollisionQueryParams.bTraceComplex = bTraceComplex;
 
 	int32 TraceIdx = INDEX_NONE;
 
@@ -136,7 +137,7 @@ int32 FNiagaraDICollisionQueryBatch::SubmitQuery(FVector StartPos, FVector EndPo
 }
 
 // Work has been done on the collision world side of things to support synchronous queries from multiple threads
-bool FNiagaraDICollisionQueryBatch::PerformQuery(FVector StartPos, FVector EndPos, FNiagaraDICollsionQueryResult &Result, ECollisionChannel TraceChannel)
+bool FNiagaraDICollisionQueryBatch::PerformQuery(FVector StartPos, FVector EndPos, FNiagaraDICollsionQueryResult &Result, ECollisionChannel TraceChannel, bool bTraceComplex /*= false*/)
 {
 	if (!CollisionWorld || !GNiagaraCollisionCPUEnabled)
 	{
@@ -150,6 +151,7 @@ bool FNiagaraDICollisionQueryBatch::PerformQuery(FVector StartPos, FVector EndPo
 	QueryParams.bReturnFaceIndex = false;
 	QueryParams.bReturnPhysicalMaterial = true;
 	QueryParams.bIgnoreTouches = true;
+	QueryParams.bTraceComplex = bTraceComplex;
 	FHitResult TraceResult;
 	bool ValidHit = CollisionWorld->LineTraceSingleByChannel(TraceResult, StartPos, EndPos, TraceChannel, QueryParams);
 	if (ValidHit)
