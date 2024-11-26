@@ -2181,7 +2181,7 @@ FRayTracingShaderBindings UE::RHI::ConvertRayTracingShaderBindings(const FRHIBat
 	return Result;
 }
 
-void FRHICommandList::RayTraceDispatch(
+void FRHIComputeCommandList::RayTraceDispatch(
 	FRayTracingPipelineState* Pipeline,
 	FRHIRayTracingShader* RayGenShader,
 	FRHIShaderBindingTable* SBT,
@@ -2202,7 +2202,7 @@ void FRHICommandList::RayTraceDispatch(
 	GlobalResourceBindings.Reset();
 }
 
-void FRHICommandList::RayTraceDispatchIndirect(
+void FRHIComputeCommandList::RayTraceDispatchIndirect(
 	FRayTracingPipelineState* Pipeline,
 	FRHIRayTracingShader* RayGenShader,
 	FRHIShaderBindingTable* SBT,
