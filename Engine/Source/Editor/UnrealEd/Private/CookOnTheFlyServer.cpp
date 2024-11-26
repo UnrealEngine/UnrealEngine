@@ -1901,7 +1901,8 @@ FString UCookOnTheFlyServer::GetCookSettingsForMemoryLogText() const
 		(bUseSoftGC && SoftGCStartNumerator > 0) ? TEXT("enabled") : TEXT("disabled"),
 		(bUseSoftGC && SoftGCStartNumerator > 0) ? *FString::Printf(TEXT(" (%d/%d)"), SoftGCStartNumerator, SoftGCDenominator) : TEXT(""),
 		(bUseSoftGC && SoftGCTimeFractionBudget > 0) ? TEXT("enabled") : TEXT("disabled"),
-		(bUseSoftGC && SoftGCTimeFractionBudget > 0) ? *FString::Printf(TEXT(" (%.3g)"), SoftGCTimeFractionBudget) : TEXT("")
+		(bUseSoftGC && SoftGCTimeFractionBudget > 0) ? *FString::Printf(TEXT(" (%.3g budget, %.0fs min period)"),
+			SoftGCTimeFractionBudget, SoftGCMinimumPeriodSeconds) : TEXT("")
 	);
 }
 
@@ -5168,7 +5169,7 @@ void UCookOnTheFlyServer::TickRecompileShaderRequestsPrivate(UE::Cook::FTickStac
 	if (bProcessedRequests)
 	{
 		// Ask for GC to run again when we processed some shaders requests to ensure material get evicted and we don't keep their package open
-		StackData.ResultFlags |= COSR_RequiresGC | COSR_RequiresGC_IdleTimer | COSR_YieldTick;
+		StackData.ResultFlags |= COSR_RequiresGC | COSR_RequiresGC_Periodic | COSR_YieldTick;
 	}
 }
 
@@ -5551,6 +5552,7 @@ void FInitializeConfigSettings::LoadLocal(const FString& InOutputDirectoryOverri
 	GConfig->GetInt(TEXT("CookSettings"), TEXT("SoftGCStartNumerator"), SoftGCStartNumerator, GEditorIni);
 	GConfig->GetInt(TEXT("CookSettings"), TEXT("SoftGCDenominator"), SoftGCDenominator, GEditorIni);
 	GConfig->GetFloat(TEXT("CookSettings"), TEXT("SoftGCTimeFractionBudget"), SoftGCTimeFractionBudget, GEditorIni);
+	GConfig->GetFloat(TEXT("CookSettings"), TEXT("SoftGCMinimumPeriodSeconds"), SoftGCMinimumPeriodSeconds, GEditorIni);
 
 	MemoryExpectedFreedToSpreadRatio = 0.10f;
 	GConfig->GetFloat(TEXT("CookSettings"), TEXT("MemoryExpectedFreedToSpreadRatio"),

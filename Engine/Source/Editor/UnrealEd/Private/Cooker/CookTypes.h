@@ -441,6 +441,7 @@ namespace UE::Cook
 		int32 SoftGCStartNumerator = 0;
 		int32 SoftGCDenominator = 1;
 		float SoftGCTimeFractionBudget = 0.f;
+		float SoftGCMinimumPeriodSeconds = 0.f;
 		TArray<FString> ConfigSettingDenyList;
 		/** max number of objects of a specific type which are allowed to async cache at once */
 		TMap<FName, int32> MaxAsyncCacheForType;

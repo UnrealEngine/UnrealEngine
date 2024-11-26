@@ -44,6 +44,7 @@
 #include "Stats/StatsMisc.h"
 #include "Templates/UnrealTemplate.h"
 #include "UObject/Class.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/MetaData.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
@@ -654,55 +655,56 @@ void UCookCommandlet::ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFl
 	}
 
 	double GCStartTime = FPlatformTime::Seconds();
+	bool bSoft = (TickResults & UCookOnTheFlyServer::COSR_RequiresGC_Soft) != 0;
+	bool bPeriodic = (TickResults & UCookOnTheFlyServer::COSR_RequiresGC_Periodic) != 0;
 	FString GCReason;
-	FString GCType = bPartialGC ? TEXT(" partial gc") : TEXT("");
+	FString GCType = bPartialGC && !bSoft ? TEXT(" partial gc") : TEXT("");
+
 	if ((TickResults & UCookOnTheFlyServer::COSR_RequiresGC_PackageCount) != 0)
 	{
 		GCReason = TEXT("Exceeded packages per GC");
-	}
-	else if ((TickResults & UCookOnTheFlyServer::COSR_RequiresGC_Soft_OOM) != 0)
-	{
-		GCType = TEXT("");
-		GCReason = TEXT("Soft GC");
 	}
 	else if ((TickResults & UCookOnTheFlyServer::COSR_RequiresGC_OOM) != 0)
 	{
 		// this can cause thrashing if the cooker loads the same stuff into memory next tick
 		GCReason = TEXT("Exceeded Max Memory");
 
-		int32 JobsToLogAt = GShaderCompilingManager->GetNumRemainingJobs();
-		double NextFlushMsgSeconds = FPlatformTime::Seconds();
-		UE_SCOPED_COOKTIMER_AND_DURATION(CookByTheBook_ShaderJobFlush, DetailedCookStats::ShaderFlushTimeSec);
-		UE_LOG(LogCookCommandlet, Display, TEXT("Detected max mem exceeded - forcing shader compilation flush"));
-		while (true)
+		if ((TickResults & UCookOnTheFlyServer::COSR_RequiresGC_Soft) != 0)
 		{
-			int32 NumRemainingJobs = GShaderCompilingManager->GetNumRemainingJobs();
-			if (NumRemainingJobs < 1000)
+			int32 JobsToLogAt = GShaderCompilingManager->GetNumRemainingJobs();
+			double NextFlushMsgSeconds = FPlatformTime::Seconds();
+			UE_SCOPED_COOKTIMER_AND_DURATION(CookByTheBook_ShaderJobFlush, DetailedCookStats::ShaderFlushTimeSec);
+			UE_LOG(LogCookCommandlet, Display, TEXT("Detected max mem exceeded - forcing shader compilation flush"));
+			while (true)
 			{
-				UE_LOG(LogCookCommandlet, Display, TEXT("Finished flushing shader jobs at %d"), NumRemainingJobs);
-				break;
-			}
-
-			if (NumRemainingJobs < JobsToLogAt)
-			{
-				double Now = FPlatformTime::Seconds();
-				if (NextFlushMsgSeconds <= Now)
+				int32 NumRemainingJobs = GShaderCompilingManager->GetNumRemainingJobs();
+				if (NumRemainingJobs < 1000)
 				{
-					UE_LOG(LogCookCommandlet, Display, TEXT("Flushing shader jobs, remaining jobs %d"), NumRemainingJobs);
-					NextFlushMsgSeconds = Now + 10;
+					UE_LOG(LogCookCommandlet, Display, TEXT("Finished flushing shader jobs at %d"), NumRemainingJobs);
+					break;
 				}
+
+				if (NumRemainingJobs < JobsToLogAt)
+				{
+					double Now = FPlatformTime::Seconds();
+					if (NextFlushMsgSeconds <= Now)
+					{
+						UE_LOG(LogCookCommandlet, Display, TEXT("Flushing shader jobs, remaining jobs %d"), NumRemainingJobs);
+						NextFlushMsgSeconds = Now + 10;
+					}
+				}
+
+				GShaderCompilingManager->ProcessAsyncResults(0.f, false);
+
+				FPlatformProcess::Sleep(0.05);
+
+				// GShaderCompilingManager->FinishAllCompilation();
 			}
-
-			GShaderCompilingManager->ProcessAsyncResults(0.f, false);
-
-			FPlatformProcess::Sleep(0.05);
-
-			// GShaderCompilingManager->FinishAllCompilation();
 		}
 	}
-	else if (TickResults & UCookOnTheFlyServer::COSR_RequiresGC_IdleTimer)
+	else if (bPeriodic)
 	{
-		GCReason = TEXT("Cooker has been idle for long time gc");
+		GCReason = TEXT("Periodic GC");
 	}
 	else
 	{
@@ -729,9 +731,23 @@ void UCookCommandlet::ConditionalCollectGarbage(uint32 TickResults, UCookOnTheFl
 	UE_LOG(LogCookCommandlet, Display, TEXT("GarbageCollection...%s (%s)"), *GCType, *GCReason);
 	{
 		TGuardValue<bool> SoftGCGuard(UPackage::bSupportCookerSoftGC, true);
+#if !NO_LOGGING
+		ELogVerbosity::Type SavedVerbosity = LogGarbage.GetVerbosity();
+		bool bSuppressGCLogs = bSoft && bPeriodic && SavedVerbosity > ELogVerbosity::Warning;
+		if (bSuppressGCLogs)
+		{
+			LogGarbage.SetVerbosity(ELogVerbosity::Warning);
+		}
+#endif
 		COTFS.OnCookerStartCollectGarbage(TickResults);
 		CollectGarbage(RF_NoFlags);
 		COTFS.OnCookerEndCollectGarbage(TickResults);
+#if !NO_LOGGING
+		if (bSuppressGCLogs)
+		{
+			LogGarbage.SetVerbosity(SavedVerbosity);
+		}
+#endif
 		if (COTFS.NeedsDiagnosticSecondGC())
 		{
 			UE_LOG(LogCookCommandlet, Display, TEXT("Second GarbageCollect requested by cooker..."));

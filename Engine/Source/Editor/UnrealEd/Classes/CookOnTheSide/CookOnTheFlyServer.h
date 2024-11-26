@@ -368,6 +368,7 @@ private:
 	int32 SoftGCStartNumerator = 5;
 	int32 SoftGCDenominator = 10;
 	float SoftGCTimeFractionBudget = 0.05;
+	float SoftGCMinimumPeriodSeconds = 30.f;
 	TUniquePtr<UE::Cook::FSoftGCHistory> SoftGCHistory;
 	bool bUseSoftGC = false;
 	bool bWarnedExceededMaxMemoryWithinGCCooldown = false;
@@ -591,9 +592,11 @@ public:
 		COSR_MarkedUpKeepPackages	= 0x00000040,
 		COSR_RequiresGC_OOM			= 0x00000080,
 		COSR_RequiresGC_PackageCount= 0x00000100,
-		COSR_RequiresGC_IdleTimer	= 0x00000200,
+		COSR_RequiresGC_Periodic	= 0x00000200,
 		COSR_YieldTick				= 0x00000400,
-		COSR_RequiresGC_Soft_OOM	= 0x00000800,
+		COSR_RequiresGC_Soft		= 0x00000800,
+		COSR_RequiresGC_IdleTimer   UE_DEPRECATED(5.6, "Use COSR_RequiresGC_Periodic") = 0x40000000,
+		COSR_RequiresGC_Soft_OOM	UE_DEPRECATED(5.6, "Use COSR_RequiresGC_Soft or COSR_RequiresGC_Periodic") = 0x80000000,
 	};
 
 	struct FCookByTheBookStartupOptions

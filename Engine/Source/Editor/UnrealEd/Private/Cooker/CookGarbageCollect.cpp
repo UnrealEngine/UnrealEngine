@@ -113,7 +113,7 @@ void FCookGCDiagnosticContext::OnCookerStartCollectGarbage(UCookOnTheFlyServer& 
 	if (bRequestFullGC)
 	{
 		COTFS.bGarbageCollectTypeSoft = false;
-		ResultFlagsFromTick = ResultFlagsFromTick & ~UCookOnTheFlyServer::COSR_RequiresGC_Soft_OOM;
+		ResultFlagsFromTick = ResultFlagsFromTick & ~UCookOnTheFlyServer::COSR_RequiresGC_Soft;
 	}
 	bCurrentGCIsFull = !COTFS.bGarbageCollectTypeSoft;
 }
@@ -203,6 +203,14 @@ bool FSoftGCHistory::IsTriggeringWithinBudget(UCookOnTheFlyServer& COTFS, double
 	{
 		return false;
 	}
+	float TimeSinceLastGCSeconds = CurrentTimeSeconds - COTFS.LastSoftGCTime;
+	if (TimeSinceLastGCSeconds < COTFS.SoftGCMinimumPeriodSeconds)
+	{
+		// Don't allow triggering SoftGC too frequently, even if it is within budget. This prevents spam
+		// from log messages that get printed every time garbage is collected.
+		return false;
+	}
+
 	if (DurationHistory.Num() == 0)
 	{
 		if (OutDiagnostics)
@@ -223,7 +231,6 @@ bool FSoftGCHistory::IsTriggeringWithinBudget(UCookOnTheFlyServer& COTFS, double
 		}
 		return true;
 	}
-	float TimeSinceLastGCSeconds = CurrentTimeSeconds - COTFS.LastSoftGCTime;
 	float CurrentTimeBudget = TimeSinceLastGCSeconds *
 		COTFS.SoftGCTimeFractionBudget / (1 - COTFS.SoftGCTimeFractionBudget);
 	if (CurrentTimeBudget >= AverageDurationSeconds)
@@ -390,7 +397,7 @@ void UCookOnTheFlyServer::PollGarbageCollection(UE::Cook::FTickStackData& StackD
 			CurrentTime - IdleStatusStartTime > GetIdleTimeToGC() &&
 			IdleStatusStartTime > GetLastGCTime())
 		{
-			StackData.ResultFlags |= COSR_RequiresGC | COSR_RequiresGC_IdleTimer | COSR_YieldTick;
+			StackData.ResultFlags |= COSR_RequiresGC | COSR_RequiresGC_Periodic | COSR_YieldTick;
 			return;
 		}
 	}
@@ -469,6 +476,7 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 		}
 	}
 
+	bool bPeriodicTriggered = false;
 	bool bPressureTriggered = false;
 	if (MemoryTriggerGCAtPressureLevel != FPlatformMemoryStats::EMemoryPressureStatus::Unknown)
 	{
@@ -553,6 +561,7 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 					*TriggerDiagnostics);
 				bTriggerGC = true;
 				bIsSoftGC = true;
+				bPeriodicTriggered = true;
 			}
 		}
 	}
@@ -562,9 +571,9 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 		return false;
 	}
 
-	// Don't allow a second GC (soft or normal) within the GC cooldown period after a full GC
+	// Don't allow a second OOM GC (soft or normal) within the GC cooldown period after a full GC, because this can cause thrashing
 	constexpr float GCCooldown = 60.f;
-	if (LastFullGCTime + GCCooldown > CurrentTime)
+	if (!bPeriodicTriggered && LastFullGCTime + GCCooldown > CurrentTime)
 	{
 		if (!bIsSoftGC && !bWarnedExceededMaxMemoryWithinGCCooldown)
 		{
@@ -583,17 +592,17 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 	UE_LOG(LogCook, Display, TEXT("Garbage collection triggered (%s). Triggered by conditions:%s"),
 		TypeMessage, TriggerMessages.ToString());
 	OutResultFlags |= COSR_RequiresGC | COSR_YieldTick;
-	OutResultFlags |= COSR_RequiresGC_OOM;
+	OutResultFlags |= bPeriodicTriggered ? COSR_RequiresGC_Periodic : COSR_RequiresGC_OOM;
 	if (bIsSoftGC)
 	{
-		OutResultFlags |= COSR_RequiresGC_Soft_OOM;
+		OutResultFlags |= COSR_RequiresGC_Soft;
 	}
 	return true;
 }
 
 void UCookOnTheFlyServer::SetGarbageCollectType(uint32 ResultFlagsFromTick)
 {
-	bGarbageCollectTypeSoft = (ResultFlagsFromTick & COSR_RequiresGC_Soft_OOM);
+	bGarbageCollectTypeSoft = (ResultFlagsFromTick & COSR_RequiresGC_Soft);
 }
 
 void UCookOnTheFlyServer::ClearGarbageCollectType()
@@ -968,7 +977,7 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 	};
 	bWarnedExceededMaxMemoryWithinGCCooldown = false;
 	LastGCTime = FPlatformTime::Seconds();
-	bool bWasSoftGC = ResultFlags & COSR_RequiresGC_Soft_OOM;
+	bool bWasSoftGC = ResultFlags & COSR_RequiresGC_Soft;
 	if (bWasSoftGC)
 	{
 		LastSoftGCTime = LastGCTime;
@@ -1007,7 +1016,7 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 	{
 		return;
 	}
-	if (IsCookOnTheFlyMode() && !bWasDueToOOM)
+	if (!bWasDueToOOM)
 	{
 		return;
 	}
