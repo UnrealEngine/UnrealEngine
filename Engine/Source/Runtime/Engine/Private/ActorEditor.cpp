@@ -983,9 +983,6 @@ void AActor::SetIsTemporarilyHiddenInEditor( bool bIsHidden )
 	{
 		bHiddenEdTemporary = bIsHidden;
 		MarkComponentsRenderStateDirty();
-		
-		FPropertyChangedEvent HiddenEdTemporaryChanged(AActor::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(AActor, bHiddenEdTemporary)), EPropertyChangeType::ValueSet);
-		PostEditChangeProperty(HiddenEdTemporaryChanged);
 	}
 }
 
