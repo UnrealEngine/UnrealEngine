@@ -9613,7 +9613,7 @@ const FString UStaticMesh::ExportStaticMaterialsInfo() const
 	{
 		OutText += Slot.MaterialSlotName.ToString();
 		OutText += MATERIAL_SLOT_PAIR_DELIMITER;
-		OutText += Slot.MaterialObjectPath;
+		OutText += FString::Printf(TEXT("\'%s\'"), *Slot.MaterialObjectPath);  // Add quotes so object path is recognized during asset header patching
 		OutText += MATERIAL_SLOT_DELIMITER;
 	}
 	return OutText;
@@ -9632,6 +9632,10 @@ const TArray<FStaticMaterialMinimalInfo> UStaticMesh::ImportStaticMaterialsInfo(
 			int32 NumEntries = Slot[Index].ParseIntoArray(Pair, MATERIAL_SLOT_PAIR_DELIMITER, true);
 			if (NumEntries == 2)
 			{
+				// Remove quotes
+				Pair[1].RemoveFromStart(TEXT("\'"));
+				Pair[1].RemoveFromEnd(TEXT("\'"));
+
 				OutArray.Add(FStaticMaterialMinimalInfo(FName(Pair[0]), Pair[1]));
 			}
 		}
