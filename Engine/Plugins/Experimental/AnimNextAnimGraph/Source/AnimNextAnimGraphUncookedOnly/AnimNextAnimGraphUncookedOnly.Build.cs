@@ -20,6 +20,8 @@ namespace UnrealBuildTool.Rules
 					"AnimGraph",
 					"RigVM",
 					"ControlRig",
+					"SlateCore",
+					"Slate",
 				}
 			);
 

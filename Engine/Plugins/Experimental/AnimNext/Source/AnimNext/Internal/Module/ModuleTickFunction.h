@@ -60,7 +60,7 @@ struct FModuleEndTickFunction : public FTickFunction
 	virtual void ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent) override;
 	virtual FString DiagnosticMessage() override;
 
-	void Run();
+	void Run(float DeltaTime);
 
 	FAnimNextModuleInstance* ModuleInstance = nullptr;
 };

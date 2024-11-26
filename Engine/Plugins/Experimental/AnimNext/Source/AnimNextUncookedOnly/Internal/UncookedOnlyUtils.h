@@ -197,7 +197,7 @@ struct ANIMNEXTUNCOOKEDONLY_API FUtils
 	static FRigVMTemplateArgumentType GetRigVMArgTypeFromParamType(const FAnimNextParamType& InParamType);
 
 	/** Set up a simple event graph */
-	static void SetupEventGraph(URigVMController* InController, UScriptStruct* InEventStruct);
+	static void SetupEventGraph(URigVMController* InController, UScriptStruct* InEventStruct, FName InEventName = NAME_None);
 
 	// Gets the variables that are exported to the asset registry for an asset
 	static bool GetExportedVariablesForAsset(const FAssetData& InAsset, FAnimNextAssetRegistryExports& OutExports);

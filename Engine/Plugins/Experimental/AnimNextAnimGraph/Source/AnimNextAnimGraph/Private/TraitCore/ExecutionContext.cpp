@@ -600,7 +600,7 @@ namespace UE::AnimNext
 		const FAnimNextModuleInstance* ModuleInstance = GetRootGraphInstance().GetModuleInstance();
 		if (ModuleInstance)
 		{
-			return ModuleInstance->Object;
+			return ModuleInstance->GetObject();
 		}
 
 		return nullptr;

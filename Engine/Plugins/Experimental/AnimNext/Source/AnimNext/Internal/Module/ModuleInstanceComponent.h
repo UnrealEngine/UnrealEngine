@@ -6,6 +6,7 @@
 #include "ModuleInstanceComponent.generated.h"
 
 struct FAnimNextModuleInstance;
+struct FAnimNextTraitEvent;
 
 // Declares a module instance component and implements the necessary boilerplate
 #define ANIMNEXT_DECLARE_MODULE_INSTANCE_COMPONENT(ComponentType) \
@@ -35,6 +36,12 @@ struct FModuleInstanceComponent
 
 	// Returns the owning module instance this component lives on
 	const FAnimNextModuleInstance& GetModuleInstance() const { return *OwnerInstance; }
+
+	// Called at the end of module execution for any output events to be handled, before OnEndExecution
+	virtual void OnTraitEvent(FAnimNextTraitEvent& Event) {}
+
+	// Called at end of module execution
+	virtual void OnEndExecution(float InDeltaTime) {}
 
 private:
 

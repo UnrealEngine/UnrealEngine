@@ -4,6 +4,7 @@
 
 #include "IEditableSkeleton.h"
 #include "ISkeletonEditorModule.h"
+#include "PersonaModule.h"
 #include "SAnimAssetFindReplace.h"
 #include "Animation/Skeleton.h"
 #include "Animation/AnimationAsset.h"
@@ -65,7 +66,27 @@ FString UAnimAssetFindReplaceNotifies::GetFindResultStringFromAssetData(const FA
 
 TConstArrayView<UClass*> UAnimAssetFindReplaceNotifies::GetSupportedAssetTypes() const
 {
-	static UClass* Types[] = { UAnimSequenceBase::StaticClass(), USkeleton::StaticClass() };
+	FPersonaModule& PersonaModule = FModuleManager::GetModuleChecked<FPersonaModule>("Persona");
+	
+	static TArray<UClass*> Types;
+	static uint32 Version = 0;
+	if(Types.Num() == 0 || Version != PersonaModule.GetNotifyHostAssetVersion())
+	{
+		Types.Reset();
+		Types.Append({ UAnimSequenceBase::StaticClass(), USkeleton::StaticClass() });
+
+		for(const FTopLevelAssetPath& TopLevelAssetPath : PersonaModule.GetAllNotifyHostAssetClassPaths())
+		{
+			FSoftClassPath SoftClassPath(TopLevelAssetPath.ToString());
+			if(UClass* ResolvedClass = SoftClassPath.ResolveClass())
+			{
+				Types.Add(ResolvedClass);
+			}
+		}
+
+		Version = PersonaModule.GetNotifyHostAssetVersion();
+	}
+
 	return Types;
 }
 
@@ -213,6 +234,14 @@ void UAnimAssetFindReplaceNotifies::ReplaceInAsset(const FAssetData& InAssetData
 				}
 			}
 		}
+		else
+		{
+			FPersonaModule& PersonaModule = FModuleManager::GetModuleChecked<FPersonaModule>("Persona");
+			if(const FPersonaModule::FNotifyHostAssetParameters* NotifyHostParameters = PersonaModule.FindNotifyHostAsset(Asset))
+			{
+				NotifyHostParameters->OnReplaceNotify.ExecuteIfBound(Asset, GetFindStringRef(), GetReplaceStringRef(), GetFindWholeWord(), GetSearchCase());
+			}
+		}
 	}
 }
 
@@ -271,6 +300,14 @@ void UAnimAssetFindReplaceNotifies::RemoveInAsset(const FAssetData& InAssetData)
 					EditableSkeleton->DeleteAnimNotifies(NotifiesToRemove, false);
 				}
 			}
+		}
+	}
+	else
+	{
+		FPersonaModule& PersonaModule = FModuleManager::GetModuleChecked<FPersonaModule>("Persona");
+		if(const FPersonaModule::FNotifyHostAssetParameters* NotifyHostParameters = PersonaModule.FindNotifyHostAsset(Asset))
+		{
+			NotifyHostParameters->OnRemoveNotify.ExecuteIfBound(Asset, GetFindStringRef(), GetFindWholeWord(), GetSearchCase());
 		}
 	}
 }

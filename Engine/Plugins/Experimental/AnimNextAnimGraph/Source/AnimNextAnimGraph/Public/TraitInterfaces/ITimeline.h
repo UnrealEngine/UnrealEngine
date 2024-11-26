@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Animation/AnimSequenceBase.h"
 #include "Misc/MemStack.h"
 #include "TraitCore/ITraitInterface.h"
 #include "TraitCore/TraitBinding.h"
@@ -50,7 +51,7 @@ namespace UE::AnimNext
 		FTimelineState() = default;
 
 		// Construct with a specific state
-		FTimelineState(float InPosition, float InDuration, float InPlayRate, bool bInIsLooping)
+		FTimelineState(float InPosition, float InDuration, float InPlayRate, float InDelta, bool bInIsLooping)
 			: Position(InPosition)
 			, Duration(InDuration)
 			, PlayRate(InPlayRate)
@@ -132,6 +133,37 @@ namespace UE::AnimNext
 	};
 
 	/**
+	 * Timeline Delta
+	 *
+	 * Encapsulates the delta state of a timeline, i.e. the changes that occured during the last AdvanceBy call.
+	 */
+	struct FTimelineDelta
+	{
+		// Default construct with no delta
+		FTimelineDelta() = default;
+
+		// Construct with a specific delta
+		FTimelineDelta(float InDeltaTime, ETypeAdvanceAnim InAdvanceType)
+			: DeltaTime(InDeltaTime)
+			, AdvanceType(InAdvanceType)
+		{
+		}
+
+		// Returns the delta time in seconds when last advanced
+		float GetDeltaTime() const { return DeltaTime; }
+
+		// Returns the result of the last advance
+		ETypeAdvanceAnim GetAdvanceType() const { return AdvanceType; }
+
+	private:
+		// Delta time in seconds when last advanced
+		float DeltaTime = 0.0f;
+
+		// The result of the last advance
+		ETypeAdvanceAnim AdvanceType = ETAA_Default;
+	};
+
+	/**
 	 * ITimeline
 	 *
 	 * This interface exposes timeline related information.
@@ -148,6 +180,9 @@ namespace UE::AnimNext
 
 		// Advances time by the provided delta time (positive or negative) on this timeline
 		virtual void AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float DeltaTime) const;
+
+		// Returns the last change in state of this timeline
+		virtual FTimelineDelta GetDelta(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const;
 
 #if WITH_EDITOR
 		virtual const FText& GetDisplayName() const override;
@@ -177,6 +212,12 @@ namespace UE::AnimNext
 		void AdvanceBy(FExecutionContext& Context, float DeltaTime) const
 		{
 			GetInterface()->AdvanceBy(Context, *this, DeltaTime);
+		}
+
+		// @see ITimeline::GetDelta
+		FTimelineDelta GetDelta(FExecutionContext& Context) const
+		{
+			return GetInterface()->GetDelta(Context, *this);
 		}
 
 	protected:

@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "AnimNextEventGraphSchema.h"
+#include "Module/AnimNextEventGraphSchema.h"
 #include "AnimNextExecuteContext.h"
 
 bool UAnimNextEventGraphSchema::SupportsUnitFunction(URigVMController* InController, const FRigVMFunction* InUnitFunction) const

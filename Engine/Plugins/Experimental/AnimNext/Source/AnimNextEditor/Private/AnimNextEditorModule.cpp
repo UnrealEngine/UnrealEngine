@@ -54,6 +54,7 @@
 #include "ExternalPackageHelper.h"
 #include "Common/GraphEditorSchemaActions.h"
 #include "EditorUtils.h"
+#include "PersonaModule.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorModule"
 
@@ -184,6 +185,12 @@ void FAnimNextEditorModule::StartupModule()
 			UAnimNextModule::StaticClass()->GetClassPathName(),
 			UAnimNextDataInterface::StaticClass()->GetClassPathName()
 		});
+
+	FPersonaModule& PersonaModule = FModuleManager::LoadModuleChecked<FPersonaModule>("Persona");
+	FPersonaModule::FNotifyHostAssetParameters NotifyHostParameters;
+	NotifyHostParameters.OnRemoveNotify = FPersonaModule::FNotifyHostAssetParameters::FOnRemoveNotify::CreateStatic(&UAnimNextRigVMAssetEditorData::HandleRemoveNotify);
+	NotifyHostParameters.OnReplaceNotify = FPersonaModule::FNotifyHostAssetParameters::FOnReplaceNotify::CreateStatic(&UAnimNextRigVMAssetEditorData::HandleReplaceNotify);
+	PersonaModule.RegisterNotifyHostAsset(FTopLevelAssetPath(TEXT("/Script/AnimNext.AnimNextRigVMAsset")), NotifyHostParameters);
 }
 
 void FAnimNextEditorModule::ShutdownModule()
@@ -232,6 +239,12 @@ void FAnimNextEditorModule::ShutdownModule()
 	UnregisterLocatorFragmentEditorType("AnimNextObjectCast");
 	UnregisterLocatorFragmentEditorType("AnimNextComponent");
 	UnregisterLocatorFragmentEditorType("AnimNextActor");
+
+	if(FModuleManager::Get().IsModuleLoaded("Persona"))
+	{
+		FPersonaModule& PersonaModule = FModuleManager::GetModuleChecked<FPersonaModule>("Persona");
+		PersonaModule.UnregisterNotifyHostAsset(FTopLevelAssetPath(TEXT("/Script/AnimNext.AnimNextRigVMAsset")));
+	}
 }
 
 void FAnimNextEditorModule::RegisterLocatorFragmentEditorType(FName InLocatorFragmentEditorName)

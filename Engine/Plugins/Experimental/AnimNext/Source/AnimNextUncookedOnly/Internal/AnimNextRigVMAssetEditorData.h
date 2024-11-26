@@ -446,6 +446,12 @@ protected:
 	// Remove any programmatic graphs generated during compilation and consign them to the transient package
 	void RemoveProgrammaticGraphs(TArrayView<URigVMGraph*> InGraphs);
 
+	// Handle removing a notify
+	static void HandleRemoveNotify(UObject* InAsset, const FString& InFindString, bool bFindWholeWord, ESearchCase::Type InSearchCase);
+
+	// Handle replacing a notify
+	static void HandleReplaceNotify(UObject* InAsset, const FString& InFindString, const FString& InReplaceString, bool bFindWholeWord, ESearchCase::Type InSearchCase);
+
 	/** All entries in this asset - not saved, discovered at load time and also contains InternalEntries */
 	UPROPERTY(transient)
 	TArray<TObjectPtr<UAnimNextRigVMAssetEntry>> Entries;

@@ -23,3 +23,15 @@ struct ANIMNEXTANIMGRAPHUNCOOKEDONLY_API FAnimNextSchemaAction_AddManifestNode :
 	TSoftObjectPtr<URigVMGraph> ModelGraph;
 	FString NodeName;
 };
+
+USTRUCT()
+struct ANIMNEXTANIMGRAPHUNCOOKEDONLY_API FAnimNextSchemaAction_NotifyEvent : public FAnimNextSchemaAction
+{
+	GENERATED_BODY()
+
+	FAnimNextSchemaAction_NotifyEvent();
+
+	// FEdGraphSchemaAction Interface
+	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, TArray<UEdGraphPin*>& FromPins, const FVector2D Location, bool bSelectNewNode = true) override;
+	virtual UEdGraphNode* PerformAction(UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2D Location, bool bSelectNewNode = true) override { return nullptr; }
+};

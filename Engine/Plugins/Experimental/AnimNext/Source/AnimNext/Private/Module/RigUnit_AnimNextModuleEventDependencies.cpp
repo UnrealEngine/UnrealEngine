@@ -38,7 +38,7 @@ static void ApplyDependenciesHelper(const FAnimNextExecuteContext& InContext, co
 		return;
 	}
 
-	TWeakObjectPtr<UObject> WeakObject = ModuleInstance.Object;
+	TWeakObjectPtr<UObject> WeakObject = ModuleInstance.GetObject();
 	TArray<FTickFunction*> TickFunctions;
 	TickFunctions.Reserve(Dependencies.Num());
 	bool bTickFunctionFound = false; 

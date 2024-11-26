@@ -28,10 +28,11 @@ UE::AnimNext::FModuleEventBindingFunction FRigUnit_AnimNextExecuteBindings::GetB
 		InTickFunction.bRunOnAnyThread = false; // TODO: This will need to vary depending on whether the event is deemed thread-safe 
 
 		// Add prerequisite on this for all subsequent tick functions (assumes tick functions are sorted by phase)
-		for(int32 TickFunctionIndex = InContext.EventIndex + 1; TickFunctionIndex < InContext.ModuleInstance.TickFunctions.Num(); ++TickFunctionIndex)
+		TArrayView<UE::AnimNext::FModuleEventTickFunction> TickFunctions = InContext.ModuleInstance.GetTickFunctions();
+		for(int32 TickFunctionIndex = InContext.EventIndex + 1; TickFunctionIndex <TickFunctions.Num(); ++TickFunctionIndex)
 		{
-			FTickFunction& TickFunctions = InContext.ModuleInstance.TickFunctions[TickFunctionIndex];
-			TickFunctions.AddPrerequisite(InContext.ModuleInstance.Object, InContext.ModuleInstance.TickFunctions[InContext.EventIndex]);
+			FTickFunction& TickFunction = TickFunctions[TickFunctionIndex];
+			TickFunction.AddPrerequisite(InContext.ModuleInstance.GetObject(), TickFunctions[InContext.EventIndex]);
 		}
 
 		const bool bHighPriority = UE::AnimNext::CVars::CVarHighPriorityAnimNextExecuteBindingsTick.GetValueOnGameThread();
@@ -63,10 +64,11 @@ UE::AnimNext::FModuleEventBindingFunction FRigUnit_AnimNextInitializeEvent::GetB
 		InTickFunction.TickGroup = ETickingGroup::TG_PrePhysics;
 
 		// Add prerequisite on this for all subsequent tick functions (assumes tick functions are sorted by phase)
-		for(int32 TickFunctionIndex = InContext.EventIndex + 1; TickFunctionIndex < InContext.ModuleInstance.TickFunctions.Num(); ++TickFunctionIndex)
+		TArrayView<UE::AnimNext::FModuleEventTickFunction> TickFunctions = InContext.ModuleInstance.GetTickFunctions();
+		for(int32 TickFunctionIndex = InContext.EventIndex + 1; TickFunctionIndex < TickFunctions.Num(); ++TickFunctionIndex)
 		{
-			FTickFunction& TickFunction = InContext.ModuleInstance.TickFunctions[TickFunctionIndex];
-			TickFunction.AddPrerequisite(InContext.ModuleInstance.Object, InContext.ModuleInstance.TickFunctions[InContext.EventIndex]);
+			FTickFunction& TickFunction = TickFunctions[TickFunctionIndex];
+			TickFunction.AddPrerequisite(InContext.ModuleInstance.GetObject(), TickFunctions[InContext.EventIndex]);
 		}
 	};
 }

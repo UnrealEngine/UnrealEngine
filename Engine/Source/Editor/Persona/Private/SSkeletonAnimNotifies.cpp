@@ -229,6 +229,7 @@ void SSkeletonAnimNotifies::Construct(const FArguments& InArgs, const TSharedPtr
 			Filter->SetActive(true);
 		}
 
+		if (EditableSkeleton.IsValid())
 		{
 			CurrentFilterFlags |= bShowOtherAssets ? EAnimNotifyFilterFlags::OtherAssets : EAnimNotifyFilterFlags::None;
 
@@ -244,7 +245,12 @@ void SSkeletonAnimNotifies::Construct(const FArguments& InArgs, const TSharedPtr
 			FilterBar->AddFilter(Filter);
 			Filter->SetActive(bShowOtherAssets);
 		}
+		else
+		{
+			CurrentFilterFlags |= EAnimNotifyFilterFlags::OtherAssets;
+		}
 
+		if (EditableSkeleton.IsValid())
 		{
 			CurrentFilterFlags |= bShowCompatibleSkeletonAssets ? EAnimNotifyFilterFlags::CompatibleAssets : EAnimNotifyFilterFlags::None;
 
@@ -259,6 +265,10 @@ void SSkeletonAnimNotifies::Construct(const FArguments& InArgs, const TSharedPtr
 
 			FilterBar->AddFilter(Filter);
 			Filter->SetActive(bShowCompatibleSkeletonAssets);
+		}
+		else
+		{
+			CurrentFilterFlags |= EAnimNotifyFilterFlags::CompatibleAssets;
 		}
 
 		TSharedRef<SWidget> AddFilterButton = SBasicFilterBar<EAnimNotifyFilterFlags>::MakeAddFilterButton(FilterBar);
@@ -343,21 +353,25 @@ TSharedRef<ITableRow> SSkeletonAnimNotifies::GenerateNotifyRow(TSharedPtr<FDispl
 		TooltipBuilder.AppendLineFormat(LOCTEXT("NotifyTooltip", "Notify '{0}'"), FText::FromName(InInfo->Name));
 	}
 
-	if (EnumHasAnyFlags(InInfo->ItemFlags, EAnimNotifyFilterFlags::CurrentSkeleton))
+	const USkeleton* CurrentSkeleton = EditableSkeleton.IsValid() ? &EditableSkeleton->GetSkeleton() : nullptr;
+	if(CurrentSkeleton)
 	{
-		TooltipBuilder.AppendLine(LOCTEXT("CurrentSkeleton", "Item is on the current skeleton"));
+		if (EnumHasAnyFlags(InInfo->ItemFlags, EAnimNotifyFilterFlags::CurrentSkeleton))
+		{
+			TooltipBuilder.AppendLine(LOCTEXT("CurrentSkeleton", "Item is on the current skeleton"));
+		}
+
+		if (EnumHasAnyFlags(InInfo->ItemFlags, EAnimNotifyFilterFlags::CompatibleAssets))
+		{
+			TooltipBuilder.AppendLine(LOCTEXT("CompatibleAsset", "Item is on a compatible asset"));
+		}
+
+		if (EnumHasAnyFlags(InInfo->ItemFlags, EAnimNotifyFilterFlags::OtherAssets))
+		{
+			TooltipBuilder.AppendLine(LOCTEXT("AnotherAsset", "Item is on another asset"));
+		}
 	}
 
-	if (EnumHasAnyFlags(InInfo->ItemFlags, EAnimNotifyFilterFlags::CompatibleAssets))
-	{
-		TooltipBuilder.AppendLine(LOCTEXT("CompatibleAsset", "Item is on a compatible asset"));
-	}
-
-	if (EnumHasAnyFlags(InInfo->ItemFlags, EAnimNotifyFilterFlags::OtherAssets))
-	{
-		TooltipBuilder.AppendLine(LOCTEXT("AnotherAsset", "Item is on another asset"));
-	}
-	
 	return
 		SNew( STableRow<TSharedPtr<FDisplayedAnimNotifyInfo>>, OwnerTable )
 		.ToolTipText(TooltipBuilder.ToText())
@@ -379,12 +393,12 @@ TSharedRef<ITableRow> SSkeletonAnimNotifies::GenerateNotifyRow(TSharedPtr<FDispl
 				SAssignNew(InInfo->InlineEditableText, SInlineEditableTextBlock)
 				.Text(FText::FromName(InInfo->Name))
 				.Font(FAppStyle::Get().GetFontStyle("SmallFont"))
-				.ColorAndOpacity(EnumHasAnyFlags(InInfo->ItemFlags, EAnimNotifyFilterFlags::CurrentSkeleton) ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground())
+				.ColorAndOpacity((CurrentSkeleton == nullptr || EnumHasAnyFlags(InInfo->ItemFlags, EAnimNotifyFilterFlags::CurrentSkeleton)) ? FSlateColor::UseForeground() : FSlateColor::UseSubduedForeground())
 				.OnVerifyTextChanged(this, &SSkeletonAnimNotifies::OnVerifyNotifyNameCommit, InInfo)
 				.OnTextCommitted(this, &SSkeletonAnimNotifies::OnNotifyNameCommitted, InInfo)
 				.IsSelected(this, &SSkeletonAnimNotifies::IsSelected)
 				.HighlightText_Lambda([this](){ return FilterText; })
-				.IsReadOnly(bIsPicker && EditableSkeleton.IsValid())
+				.IsReadOnly(bIsPicker || !EditableSkeleton.IsValid())
 			]
 		];
 }
@@ -729,6 +743,10 @@ void SSkeletonAnimNotifies::CreateNotifiesList()
 	FARFilter Filter;
 	Filter.bRecursiveClasses = true;
 	Filter.ClassPaths.Append({ UAnimSequenceBase::StaticClass()->GetClassPathName(), USkeleton::StaticClass()->GetClassPathName() } );
+
+	FPersonaModule& PersonaModule = FModuleManager::GetModuleChecked<FPersonaModule>("Persona");
+	Filter.ClassPaths.Append(PersonaModule.GetAllNotifyHostAssetClassPaths());
+	
 	Filter.TagsAndValues.Add(USkeleton::AnimNotifyTag);
 	Filter.TagsAndValues.Add(USkeleton::AnimSyncMarkerTag);
 

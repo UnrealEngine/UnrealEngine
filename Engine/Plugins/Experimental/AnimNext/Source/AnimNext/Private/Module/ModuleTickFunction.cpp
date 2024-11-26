@@ -22,12 +22,15 @@ namespace UE::AnimNext
 
 void FModuleEndTickFunction::ExecuteTick(float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
-	Run();
+	Run(DeltaTime);
 }
 
-void FModuleEndTickFunction::Run()
+void FModuleEndTickFunction::Run(float DeltaTime)
 {
 	SCOPE_CYCLE_COUNTER(STAT_AnimNext_Module_EndTick);
+
+	// Give module a chance to finish up processing
+	ModuleInstance->EndExecution(DeltaTime);
 
 	// Decrement the remaining lifetime of the input events we processed and queue up any remaining events
 	DecrementLifetimeAndPurgeExpired(ModuleInstance->InputEventList, ModuleInstance->OutputEventList);
@@ -66,7 +69,7 @@ void FModuleEndTickFunction::Run()
 	{
 		if(ModuleInstance->InitMethod == EAnimNextModuleInitMethod::InitializeAndPause
 #if WITH_EDITOR
-			|| (ModuleInstance->InitMethod == EAnimNextModuleInitMethod::InitializeAndPauseInEditor && ModuleInstance->bIsEditor)
+			|| (ModuleInstance->InitMethod == EAnimNextModuleInitMethod::InitializeAndPauseInEditor && ModuleInstance->WorldType == EWorldType::Editor)
 #endif
 		)
 		{
@@ -120,28 +123,7 @@ void FModuleEventTickFunction::Run(float InDeltaTime)
 		Function.GetValue()(FModuleTaskContext(*ModuleInstance));
 	}
 
-	if (URigVM* VM = ModuleInstance->GetModule()->RigVM)
-	{
-		FRigVMExtendedExecuteContext& Context = ModuleInstance->GetExtendedExecuteContext();
-		check(Context.VMHash == VM->GetVMHash());
-
-		FAnimNextExecuteContext& AnimNextContext = Context.GetPublicDataSafe<FAnimNextExecuteContext>();
-
-		// RigVM setup
-		AnimNextContext.SetDeltaTime(InDeltaTime);
-		AnimNextContext.SetOwningObject(ModuleInstance->Object);
-
-#if UE_ENABLE_DEBUG_DRAWING
-		AnimNextContext.SetDrawInterface(ModuleInstance->GetDebugDrawInterface());
-#endif
-
-		// Insert our context data for the scope of execution
-		FAnimNextModuleContextData ContextData(ModuleInstance);
-		FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
-
-		// Run the VM for this event
-		VM->ExecuteVM(Context, EventName);
-	}
+	ModuleInstance->RunRigVMEvent(EventName, InDeltaTime);
 
 	while (!PostExecuteTasks.IsEmpty())
 	{
@@ -190,7 +172,7 @@ void FModuleEventTickFunction::InitializeAndRunModule(FAnimNextModuleInstance& I
 	{
 		TickFunction->Run(0.0f);
 	}
-	InModuleInstance.EndTickFunction.Run();
+	InModuleInstance.EndTickFunction.Run(0.0f);
 }
 
 #endif

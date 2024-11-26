@@ -18,6 +18,7 @@ namespace UE::AnimNext
 		GeneratorMacro(ITimeline) \
 		GeneratorMacro(IUpdate) \
 		GeneratorMacro(IGarbageCollection) \
+		GeneratorMacro(INotifySource) \
 
 	GENERATE_ANIM_TRAIT_IMPLEMENTATION(FSequencePlayerTrait, TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_INTERFACE_ENUMERATOR, NULL_ANIM_TRAIT_EVENT_ENUMERATOR)
 	#undef TRAIT_INTERFACE_ENUMERATOR
@@ -98,10 +99,24 @@ namespace UE::AnimNext
 				InstanceData->InternalTimeAccumulator,
 				AnimSeq->GetPlayLength(),
 				SharedData->GetPlayRate(Binding),
+				InstanceData->DeltaTimeRecord.Delta,
 				SharedData->GetbLoop(Binding));
 		}
 
 		return FTimelineState();
+	}
+
+	FTimelineDelta FSequencePlayerTrait::GetDelta(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	{
+		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		if (const UAnimSequence* AnimSeq = InstanceData->AnimSequence.Get())
+		{
+			return FTimelineDelta(
+				InstanceData->DeltaTimeRecord.Delta,
+				InstanceData->LastAdvanceType);
+		}
+
+		return FTimelineDelta();
 	}
 
 	void FSequencePlayerTrait::AdvanceBy(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding, float DeltaTime) const
@@ -125,7 +140,7 @@ namespace UE::AnimNext
 
 			InstanceData->DeltaTimeRecord.Set(PreviousTime, MoveDelta);
 
-			FAnimationRuntime::AdvanceTime(bIsLooping, MoveDelta, InstanceData->InternalTimeAccumulator, SequenceLength);
+			InstanceData->LastAdvanceType = FAnimationRuntime::AdvanceTime(bIsLooping, MoveDelta, InstanceData->InternalTimeAccumulator, SequenceLength);
 		}
 	}
 
@@ -164,5 +179,18 @@ namespace UE::AnimNext
 		FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
 
 		Collector.AddReferencedObject(InstanceData->AnimSequence);
+	}
+
+	void FSequencePlayerTrait::GetNotifies(FExecutionContext& Context, const TTraitBinding<INotifySource>& Binding, float StartPosition, float Duration, bool bLooping, TArray<FAnimNotifyEventReference>& OutNotifies) const
+	{
+		const FInstanceData* InstanceData = Binding.GetInstanceData<FInstanceData>();
+		if (const UAnimSequence* AnimSeq = InstanceData->AnimSequence.Get())
+		{
+			FAnimTickRecord TickRecord;
+			TickRecord.bLooping = bLooping;
+			FAnimNotifyContext NotifyContext(TickRecord);
+			AnimSeq->GetAnimNotifies(StartPosition, Duration, NotifyContext);
+			OutNotifies = MoveTemp(NotifyContext.ActiveNotifies);
+		}
 	}
 }

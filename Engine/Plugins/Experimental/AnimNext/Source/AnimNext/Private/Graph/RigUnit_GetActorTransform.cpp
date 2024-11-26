@@ -13,7 +13,7 @@ FRigUnit_GetActorTransform_Execute()
 
 	// TODO: this is not thread safe at the moment. Once we get the 'weak semantics' CL checked in, we can move commonly-used debug info
 	// into a module component that can be used to access GT data where needed. 
-	UAnimNextComponent* Component = Cast<UAnimNextComponent>(ModuleInstance.Object);
+	UAnimNextComponent* Component = Cast<UAnimNextComponent>(ModuleInstance.GetObject());
 	if(Component == nullptr)
 	{
 		Transform = FTransform::Identity;

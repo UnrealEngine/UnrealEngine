@@ -748,13 +748,25 @@ URigVMFunctionLibrary* FRigVMClient::GetOrCreateFunctionLibrary(TSubclassOf<URig
 	return NewFunctionLibrary;
 }
 
-TArray<FName> FRigVMClient::GetEntryNames() const
+TArray<FName> FRigVMClient::GetEntryNames(UScriptStruct* InUnitScriptStructFilter) const
 {
 	TArray<FName> EntryNames;
 	for(const URigVMGraph* Model : GetModels())
 	{
 		for(const URigVMNode* Node : Model->GetNodes())
 		{
+			// Filter out unit nodes that are not of the specified type
+			if(InUnitScriptStructFilter != nullptr)
+			{
+				if(const URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(Node))
+				{
+					if(!UnitNode->GetScriptStruct()->IsChildOf(InUnitScriptStructFilter))
+					{
+						continue;
+					}
+				}
+			}
+
 			const FName EntryName = Node->GetEventName();
 			if(!EntryName.IsNone())
 			{

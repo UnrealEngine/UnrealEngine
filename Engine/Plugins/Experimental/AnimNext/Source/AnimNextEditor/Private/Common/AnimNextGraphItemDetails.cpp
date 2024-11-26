@@ -133,11 +133,13 @@ bool FAnimNextGraphItemDetails::ValidateName(const FWorkspaceOutlinerItemExport&
 		const FAnimNextGraphOutlinerData& GraphData = Export.GetData().Get<FAnimNextGraphOutlinerData>();
 		UAnimNextRigVMAssetEditorData* EditorData = GraphData.Entry->GetTypedOuter<UAnimNextRigVMAssetEditorData>();
 		UAnimNextRigVMAssetEntry* ExistingEntry = EditorData->FindEntry(FName(*InName.ToString()));
-		if(ExistingEntry)
+		if(ExistingEntry && GraphData.Entry != ExistingEntry)
 		{
 			OutErrorMessage = LOCTEXT("NameAlreadyExistsError", "Name already exists in this module");
 			return false;
 		}
+
+		return true;
 	}
 
 	OutErrorMessage = LOCTEXT("UnsupportedTypeRenameError", "Element type is not supported for rename");

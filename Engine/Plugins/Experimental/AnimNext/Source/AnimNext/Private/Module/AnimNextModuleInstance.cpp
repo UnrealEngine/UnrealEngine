@@ -128,7 +128,10 @@ void FAnimNextModuleInstance::Initialize()
 	check(Handle.IsValid());
 
 	UWorld* World = Object->GetWorld();
-	bIsEditor = World && World->WorldType == EWorldType::Editor;
+	if(World)
+	{
+		WorldType = World->WorldType;
+	}
 
 	// Get all the module events from the VM entry points, sorted by phase
 	URigVM* VM = Module->RigVM;
@@ -290,6 +293,11 @@ void FAnimNextModuleInstance::ClearTickFunctionPauseFlags()
 void FAnimNextModuleInstance::QueueInputTraitEvent(FAnimNextTraitEventPtr Event)
 {
 	InputEventList.Push(MoveTemp(Event));
+}
+
+void FAnimNextModuleInstance::QueueOutputTraitEvent(FAnimNextTraitEventPtr Event)
+{
+	OutputEventList.Push(MoveTemp(Event));
 }
 
 void FAnimNextModuleInstance::Enable(bool bInEnabled)
@@ -491,4 +499,70 @@ UE::AnimNext::FModuleEventTickFunction* FAnimNextModuleInstance::FindTickFunctio
 		}
 	}
 	return nullptr;
+}
+
+void FAnimNextModuleInstance::EndExecution(float InDeltaTime)
+{
+	// Give the module a chance to handle events
+	RaiseTraitEvents(OutputEventList);
+
+	// Give each component a chance to finalize execution
+	for(auto It = ComponentMap.CreateIterator(); It; ++It)
+	{
+		FModuleInstanceComponent& Component = It->Value.GetMutable<FModuleInstanceComponent>();
+		Component.OnEndExecution(InDeltaTime);
+	}
+}
+
+void FAnimNextModuleInstance::RaiseTraitEvents(const UE::AnimNext::FTraitEventList& EventList)
+{
+	for(auto It = ComponentMap.CreateIterator(); It; ++It)
+	{
+		FModuleInstanceComponent& Component = It->Value.GetMutable<FModuleInstanceComponent>();
+
+		// Event handlers can raise events and as such the list may change while we iterate
+		// However, if an event is added while we iterate, we will not visit it
+		const int32 NumEvents = EventList.Num();
+		for (int32 EventIndex = 0; EventIndex < NumEvents; ++EventIndex)
+		{
+			const FAnimNextTraitEventPtr Event = EventList[EventIndex];
+			if (Event->IsValid())
+			{
+				Component.OnTraitEvent(*Event);
+			}
+		}
+	}
+}
+
+void FAnimNextModuleInstance::RunRigVMEvent(FName InEventName, float InDeltaTime)
+{
+	URigVM* VM = GetModule()->RigVM;
+	if(VM == nullptr)
+	{
+		return;
+	}
+
+	if(!VM->ContainsEntry(InEventName))
+	{
+		return;
+	}
+
+	check(ExtendedExecuteContext.VMHash == VM->GetVMHash());
+
+	FAnimNextExecuteContext& AnimNextContext = ExtendedExecuteContext.GetPublicDataSafe<FAnimNextExecuteContext>();
+
+	// RigVM setup
+	AnimNextContext.SetDeltaTime(InDeltaTime);
+	AnimNextContext.SetOwningObject(Object);
+
+#if UE_ENABLE_DEBUG_DRAWING
+	AnimNextContext.SetDrawInterface(GetDebugDrawInterface());
+#endif
+
+	// Insert our context data for the scope of execution
+	FAnimNextModuleContextData ContextData(this);
+	UE::AnimNext::FScopedExecuteContextData ContextDataScope(AnimNextContext, ContextData);
+
+	// Run the VM for this event
+	VM->ExecuteVM(ExtendedExecuteContext, InEventName);
 }

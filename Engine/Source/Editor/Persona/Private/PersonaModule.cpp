@@ -1132,6 +1132,56 @@ TSharedRef<SWidget> FPersonaModule::CreateCurvePicker(const USkeleton* InSkeleto
 		.IsCurveNameMarkedForExclusion(InIsCurveNameMarkedForExclusion);
 }
 
+TSharedRef<SWidget> FPersonaModule::CreateSkeletonNotifyPicker(FOnNotifyPicked InOnNotifyPicked, TSharedPtr<IEditableSkeleton> InEditableSkeleton, TSharedPtr<FAssetEditorToolkit> InHostingApp, bool bInShowSyncMarkers, bool bInShowNotifies, bool bInShowCompatibleSkeletonAssets, bool bInShowOtherAssets)
+{
+	return SNew(SSkeletonAnimNotifies, InHostingApp)
+		.OnItemSelected(InOnNotifyPicked)
+		.EditableSkeleton(InEditableSkeleton)
+		.ShowSyncMarkers(bInShowSyncMarkers)
+		.ShowNotifies(bInShowNotifies)
+		.ShowCompatibleSkeletonAssets(bInShowCompatibleSkeletonAssets)
+		.ShowOtherAssets(bInShowOtherAssets);
+}
+
+void FPersonaModule::RegisterNotifyHostAsset(const FTopLevelAssetPath& InAssetClassPath, const FNotifyHostAssetParameters& InParameters)
+{
+	NotifyHostParameters.Add(InAssetClassPath, InParameters);
+	NotifyHostAssetVersion++;
+}
+
+void FPersonaModule::UnregisterNotifyHostAsset(const FTopLevelAssetPath& InAssetClassPath)
+{
+	NotifyHostParameters.Remove(InAssetClassPath);
+}
+
+const FPersonaModule::FNotifyHostAssetParameters* FPersonaModule::FindNotifyHostAsset(UObject* InAsset)
+{
+	check(InAsset);
+	UClass* AssetClass = InAsset->GetClass();
+	while(AssetClass)
+	{
+		if(const FNotifyHostAssetParameters* FoundParameters = NotifyHostParameters.Find(AssetClass->GetClassPathName()))
+		{
+			return FoundParameters;
+		}
+		AssetClass = AssetClass->GetSuperClass();
+	}
+
+	return nullptr;
+}
+
+TArray<FTopLevelAssetPath> FPersonaModule::GetAllNotifyHostAssetClassPaths() const
+{
+	TArray<FTopLevelAssetPath> AssetClassPaths;
+	NotifyHostParameters.GenerateKeyArray(AssetClassPaths);
+	return AssetClassPaths;
+}
+
+uint32 FPersonaModule::GetNotifyHostAssetVersion() const
+{
+	return NotifyHostAssetVersion;
+}
+
 void FPersonaModule::AddCommonMenuExtensions(UToolMenu* InToolMenu, const FCommonToolMenuExtensionArgs& InArgs)
 {
 	UPersonaToolMenuContext* PersonaToolMenuContext = InToolMenu->FindContext<UPersonaToolMenuContext>();

@@ -176,7 +176,7 @@ struct FAnimNotifyQueue
 	void AddAnimNotify(const FAnimNotifyEvent* Notify, const UObject* NotifySource);
 
 	/** Add anim notifies **/
-	void AddAnimNotifies(bool bSrcIsLeader, const TArray<FAnimNotifyEventReference>& NewNotifies, const float InstanceWeight);
+	ENGINE_API void AddAnimNotifies(bool bSrcIsLeader, const TArray<FAnimNotifyEventReference>& NewNotifies, const float InstanceWeight);
 
 	/** Add anim notifies from montage**/
 	void AddAnimNotifies(bool bSrcIsLeader, const TMap<FName, TArray<FAnimNotifyEventReference>>& NewNotifies, const float InstanceWeight);

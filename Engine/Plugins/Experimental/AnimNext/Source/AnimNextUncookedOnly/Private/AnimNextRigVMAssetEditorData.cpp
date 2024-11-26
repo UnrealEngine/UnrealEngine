@@ -14,6 +14,7 @@
 #include "IWorkspaceEditorModule.h"
 #include "ObjectTools.h"
 #include "UncookedOnlyUtils.h"
+#include "Animation/Skeleton.h"
 #include "DataInterface/AnimNextDataInterface_EditorData.h"
 #include "Entries/AnimNextDataInterfaceEntry.h"
 #include "Entries/AnimNextEventGraphEntry.h"
@@ -28,6 +29,7 @@
 #include "RigVMModel/Nodes/RigVMCollapseNode.h"
 #include "UObject/AssetRegistryTagsContext.h"
 #include "DataInterface/AnimNextDataInterface_EditorData.h"
+#include "RigVMFunctions/Execution/RigVMFunction_UserDefinedEvent.h"
 #include "UObject/SavePackage.h"
 
 #if WITH_EDITOR
@@ -277,6 +279,16 @@ void UAnimNextRigVMAssetEditorData::GetAssetRegistryTags(FAssetRegistryTagsConte
 		const FArrayProperty* HeadersProperty = CastField<FArrayProperty>(FRigVMGraphFunctionHeaderArray::StaticStruct()->FindPropertyByName(TEXT("Headers")));
 		HeadersProperty->ExportText_Direct(TagValue, &(FunctionExports.Headers), &(FunctionExports.Headers), nullptr, PPF_None, nullptr);
 		Context.AddTag(FAssetRegistryTag(UE::AnimNext::AnimNextPublicGraphFunctionsExportsRegistryTag, TagValue, FAssetRegistryTag::TT_Hidden));
+	}
+
+	{
+		// Export user defined events as notifies
+		FString NotifyList = USkeleton::AnimNotifyTagDelimiter;
+		for(FName EventName : RigVMClient.GetEntryNames(FRigVMFunction_UserDefinedEvent::StaticStruct()))
+		{
+			NotifyList += FString::Printf(TEXT("%s%s"), *EventName.ToString(), *USkeleton::AnimNotifyTagDelimiter);
+		}
+		Context.AddTag(FAssetRegistryTag(USkeleton::AnimNotifyTag, NotifyList, FAssetRegistryTag::TT_Hidden));
 	}
 }
 
@@ -853,6 +865,87 @@ void UAnimNextRigVMAssetEditorData::RemoveProgrammaticGraphs(TArrayView<URigVMGr
 		VMClient->RemoveController(Graph);
 		Graph->Rename(nullptr, GetTransientPackage(), REN_ForceNoResetLoaders | REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
 	}
+}
+
+void UAnimNextRigVMAssetEditorData::HandleRemoveNotify(UObject* InAsset, const FString& InFindString, bool bFindWholeWord, ESearchCase::Type InSearchCase)
+{
+	UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(InAsset);
+	if(Asset == nullptr)
+	{
+		return;
+	}
+
+	UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+	if(EditorData == nullptr)
+	{
+		return;
+	}
+
+	URigVMController* Controller = EditorData->GetController();
+	Controller->OpenUndoBracket(LOCTEXT("RemoveNotifyEvents", "Remove Notify Events").ToString());
+
+	for(TObjectPtr<URigVMGraph> Model : EditorData->RigVMClient.GetModels())
+	{
+		for(URigVMNode* Node : Model->GetNodes())
+		{
+			if(URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(Node))
+			{
+				if(UnitNode->GetScriptStruct()->IsChildOf(FRigVMFunction_UserDefinedEvent::StaticStruct()))
+				{
+					URigVMPin* Pin = UnitNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigVMFunction_UserDefinedEvent, EventName));
+					FString EventNameString = Pin->GetDefaultValue();
+					if( (bFindWholeWord && EventNameString.Equals(InFindString, InSearchCase)) ||
+						(!bFindWholeWord && EventNameString.Contains(InFindString, InSearchCase)))
+					{
+						Controller->RemoveNode(Node);
+					}
+				}
+			}
+		}
+	}
+
+	Controller->CloseUndoBracket();
+}
+
+void UAnimNextRigVMAssetEditorData::HandleReplaceNotify(UObject* InAsset, const FString& InFindString, const FString& InReplaceString, bool bFindWholeWord, ESearchCase::Type InSearchCase)
+{
+	UAnimNextRigVMAsset* Asset = Cast<UAnimNextRigVMAsset>(InAsset);
+	if(Asset == nullptr)
+	{
+		return;
+	}
+
+	UAnimNextRigVMAssetEditorData* EditorData = UE::AnimNext::UncookedOnly::FUtils::GetEditorData<UAnimNextRigVMAssetEditorData>(Asset);
+	if(EditorData == nullptr)
+	{
+		return;
+	}
+
+	URigVMController* Controller = EditorData->GetController();
+	Controller->OpenUndoBracket(LOCTEXT("ReplaceNotifyEvents", "Replace Notify Events").ToString());
+
+	for(TObjectPtr<URigVMGraph> Model : EditorData->RigVMClient.GetModels())
+	{
+		for(URigVMNode* Node : Model->GetNodes())
+		{
+			if(URigVMUnitNode* UnitNode = Cast<URigVMUnitNode>(Node))
+			{
+				if(UnitNode->GetScriptStruct()->IsChildOf(FRigVMFunction_UserDefinedEvent::StaticStruct()))
+				{
+					URigVMPin* Pin = UnitNode->FindPin(GET_MEMBER_NAME_STRING_CHECKED(FRigVMFunction_UserDefinedEvent, EventName));
+					FString EventNameString = Pin->GetDefaultValue();
+					if( (bFindWholeWord && EventNameString.Equals(InFindString, InSearchCase)) ||
+						(!bFindWholeWord && EventNameString.Contains(InFindString, InSearchCase)))
+					{
+						const FString NewName = EventNameString.Replace(*InFindString, *InReplaceString, InSearchCase);
+						Controller->SetPinDefaultValue(Pin, NewName, true, true, false);
+					}
+				}
+			}
+		}
+	}
+
+	Controller->CloseUndoBracket();
 }
 
 void UAnimNextRigVMAssetEditorData::RecompileVMIfRequired()
@@ -1613,7 +1706,7 @@ UAnimNextEventGraphEntry* UAnimNextRigVMAssetEditorData::AddEventGraph(FName InN
 			RefreshExternalModels();
 			RigVMClient.AddModel(NewRigVMGraphModel, true);
 			URigVMController* Controller = RigVMClient.GetController(NewRigVMGraphModel);
-			UE::AnimNext::UncookedOnly::FUtils::SetupEventGraph(Controller, InEventStruct);
+			UE::AnimNext::UncookedOnly::FUtils::SetupEventGraph(Controller, InEventStruct, InName);
 		}
 	}
 

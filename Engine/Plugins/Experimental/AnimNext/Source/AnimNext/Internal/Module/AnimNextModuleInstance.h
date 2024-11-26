@@ -17,10 +17,16 @@
 #include "AnimNextModuleInstance.generated.h"
 
 struct FAnimNextModuleInstance;
+struct FRigUnit_AnimNextRunAnimationGraph;
+class UAnimNextWorldSubsystem;
+struct FRigUnit_AnimNextInitializeEvent;
+struct FRigUnit_CopyModuleProxyVariables;
 
 namespace UE::AnimNext
 {
 	struct FProxyVariablesContext;
+	struct FModuleEventTickFunction;
+	struct FModuleEndTickFunction;
 }
 
 namespace UE::AnimNext::Debug
@@ -70,36 +76,23 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 		EAnimNextModuleInitMethod InInitMethod);
 	ANIMNEXT_API ~FAnimNextModuleInstance();
 
-	// Setup the entry
-	void Initialize();
-
-	// Clear data that binds the schedule to a runtime (e.g. tick functions) and any instance data
-	void ResetBindingsAndInstanceData();
-
-	// Used for pooling
-	void Invalidate();
-
 	// Enables/disables the ticking of this entry
 	void Enable(bool bInEnabled);
 
-	// Clears the bTickEvenWhenPaused flags of the entries' tick functions
-	void ClearTickFunctionPauseFlags();
-
 	// Queues an input trait event
 	// Input events will be processed in the next graph update after they are queued
-	void QueueInputTraitEvent(FAnimNextTraitEventPtr Event);
+	ANIMNEXT_API void QueueInputTraitEvent(FAnimNextTraitEventPtr Event);
 
-	// Flip proxy variable buffers then copy any dirty values
-	void CopyProxyVariables();
+	// Queues an output trait event
+	// Output events will be processed at the end of the schedule tick
+	ANIMNEXT_API void QueueOutputTraitEvent(FAnimNextTraitEventPtr Event);
 
-#if WITH_EDITOR
-	// Resets internal state if the module we are bound to is recompiled in editor
-	void OnModuleCompiled();
-#endif
+	// Get the object that this module is bound to
+	ANIMNEXT_API UObject* GetObject() const { return Object; }
 
 	// Get the module that this instance represents
 	ANIMNEXT_API const UAnimNextModule* GetModule() const;
-	
+
 	// Returns a typed module instance component, creating it lazily the first time it is queried
 	template<class ComponentType>
 	ComponentType& GetComponent();
@@ -124,9 +117,6 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 	ANIMNEXT_API void ShowDebugDrawing(bool bInShowDebugDrawing);
 #endif
 
-	// Called to disable the initialize event for this module on the game thread when it has executed for the first time
-	void DisableInitializeEvent();
-
 	// Run a simple task on the GT via FFunctionGraphTask::CreateAndDispatchWhenReady
 	static void RunTaskOnGameThread(TUniqueFunction<void(void)>&& InFunction);
 
@@ -135,7 +125,56 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 
 	// Find the tick function for the specified event
 	UE::AnimNext::FModuleEventTickFunction* FindTickFunction(FName InEventName);
-	
+
+	// Run the specified RigVM event
+	ANIMNEXT_API void RunRigVMEvent(FName InEventName, float InDeltaTime);
+
+	// Get the world type that this module was instantiated within
+	EWorldType::Type GetWorldType() const { return WorldType; }
+
+	// Get the world type that this module was instantiated within
+	TArrayView<UE::AnimNext::FModuleEventTickFunction> GetTickFunctions() { return TickFunctions; }
+
+private:
+	// Setup the entry
+	void Initialize();
+
+	// Clear data that binds the schedule to a runtime (e.g. tick functions) and any instance data
+	void ResetBindingsAndInstanceData();
+
+	// Used for pooling
+	void Invalidate();
+
+	// Clears the bTickEvenWhenPaused flags of the entries' tick functions
+	void ClearTickFunctionPauseFlags();
+
+	// Flip proxy variable buffers then copy any dirty values
+	void CopyProxyVariables();
+
+#if WITH_EDITOR
+	// Resets internal state if the module we are bound to is recompiled in editor
+	void OnModuleCompiled();
+#endif
+
+	// Called to disable the initialize event for this module on the game thread when it has executed for the first time
+	void DisableInitializeEvent();
+
+	// Give the module components a chance to handle events and call their OnEndExecution extension point 
+	void EndExecution(float InDeltaTime);
+
+	// Handles trait events at the module level.
+	// Called in the module end tick function before any events are dispatched.
+	void RaiseTraitEvents(const UE::AnimNext::FTraitEventList& EventList);
+
+private:
+	friend UE::AnimNext::FModuleEventTickFunction;
+	friend UE::AnimNext::FModuleEndTickFunction;
+	friend FRigUnit_AnimNextRunAnimationGraph;
+	friend UAnimNextWorldSubsystem;
+	friend FRigUnit_AnimNextInitializeEvent;
+	friend UE::AnimNext::FProxyVariablesContext;
+	friend FRigUnit_CopyModuleProxyVariables;
+
 	// Object this entry is bound to
 	UPROPERTY(Transient)
 	TObjectPtr<UObject> Object = nullptr;
@@ -200,7 +239,7 @@ struct FAnimNextModuleInstance : public FAnimNextDataInterfaceInstance
 	EAnimNextModuleInitMethod InitMethod = EAnimNextModuleInitMethod::InitializeAndPauseInEditor;
 
 	// Whether this represents an editor object 
-	bool bIsEditor : 1 = false;
+	EWorldType::Type WorldType = EWorldType::None;
 
 #if WITH_EDITOR
 	// Whether we are currently recreating this instance because of compilation/reinstancing

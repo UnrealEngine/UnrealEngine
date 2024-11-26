@@ -61,7 +61,7 @@ void UAnimNextComponentWorldSubsystem::OnModuleCompiled(UAnimNextModule* InModul
 	{
 		if(Instance.GetModule() == InModule)
 		{
-			UAnimNextComponent* AnimNextComponent = CastChecked<UAnimNextComponent>(Instance.Object);
+			UAnimNextComponent* AnimNextComponent = CastChecked<UAnimNextComponent>(Instance.GetObject());
 			AnimNextComponent->OnModuleCompiled();
 		}
 	}

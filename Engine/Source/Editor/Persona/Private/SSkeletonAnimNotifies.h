@@ -24,9 +24,6 @@ class IEditableSkeleton;
 class SToolTip;
 struct FNotificationInfo;
 
-/** Delegate fired when a notify is selected */
-DECLARE_DELEGATE_OneParam(FOnItemSelected, const FName& /*InSelectedNotify*/);
-
 /////////////////////////////////////////////////////
 // FSkeletonAnimNotifiesSummoner
 struct FSkeletonAnimNotifiesSummoner : public FWorkflowTabFactory
@@ -123,7 +120,7 @@ public:
 	SLATE_EVENT(FOnObjectsSelected, OnObjectsSelected)
 
 	/** Delegate fired when a notify is selected */
-	SLATE_EVENT(FOnItemSelected, OnItemSelected)
+	SLATE_EVENT(FOnNotifyPicked, OnItemSelected)
 
 	/** Whether we should use this dialog as a picker or an editor. In picker mode we cant add, remove or rename notifies. */
 	SLATE_ARGUMENT(bool, IsPicker)
@@ -268,7 +265,7 @@ private:
 	FOnObjectsSelected OnObjectsSelected;
 
 	/** Delegate fired when a notify is selected */
-	FOnItemSelected OnItemSelected;
+	FOnNotifyPicked OnItemSelected;
 
 	/** The app we are embedded in */
 	TWeakPtr<class FAssetEditorToolkit> WeakHostingApp;

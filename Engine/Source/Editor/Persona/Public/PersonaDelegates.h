@@ -76,3 +76,6 @@ DECLARE_DELEGATE_OneParam(FOnCurvePicked, const FName& /*PickedName*/);
 
 // Called by the curve picker to filter out curve names that are displayed to the user
 DECLARE_DELEGATE_RetVal_OneParam(bool, FIsCurveNameMarkedForExclusion, const FName& /*CurveName*/);
+
+// Called by the notify picker to indicate that a notify was chosen by the user
+DECLARE_DELEGATE_OneParam(FOnNotifyPicked, const FName& /*PickedName*/);

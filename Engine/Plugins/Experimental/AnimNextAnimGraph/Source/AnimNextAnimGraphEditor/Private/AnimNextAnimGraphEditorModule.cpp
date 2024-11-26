@@ -33,6 +33,7 @@
 #include "AnimNextTraitStackUnitNode.h"
 #include "RigVMCore/RigVMFunction.h"
 #include "EditorUtils.h"
+#include "Module/AnimNextEventGraphSchema.h"
 
 #define LOCTEXT_NAMESPACE "FAnimNextAnimGraphEditorModule"
 
@@ -181,6 +182,10 @@ class FAnimNextAnimGraphEditorModule : public IModuleInterface
 						}
 					}
 				}
+			}
+			else if (RigVMEdGraph->GetModel()->GetSchemaClass() == UAnimNextEventGraphSchema::StaticClass())
+			{
+				InContexMenuBuilder.AddAction(MakeShared<FAnimNextSchemaAction_NotifyEvent>());
 			}
 		}
 

@@ -127,7 +127,7 @@ namespace UE::AnimNext
 			const UObject* AnimContext = nullptr;
 			if (const FAnimNextModuleInstance* ModuleInstance = Context.GetRootGraphInstance().GetModuleInstance())
 			{
-				AnimContext = ModuleInstance->Object;
+				AnimContext = ModuleInstance->GetObject();
 			}
 
 			UPoseSearchLibrary::UpdateMotionMatchingState(

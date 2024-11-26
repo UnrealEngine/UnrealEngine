@@ -459,7 +459,37 @@ public:
 
 	UE_DEPRECATED(5.3, "Please use CreateCurvePicker that takes a const USkeleton*")
 	virtual TSharedRef<SWidget> CreateCurvePicker(TSharedRef<IEditableSkeleton> InEditableSkeleton, FOnCurvePicked InOnCurvePicked, FIsCurveNameMarkedForExclusion InIsCurveNameMarkedForExclusion = FIsCurveNameMarkedForExclusion());
-	
+
+	/** Create a widget that can choose a notify name. @see SSkeletonAnimNotifies. */
+	virtual TSharedRef<SWidget> CreateSkeletonNotifyPicker(FOnNotifyPicked InOnNotifyPicked, TSharedPtr<IEditableSkeleton> InEditableSkeleton = nullptr, TSharedPtr<FAssetEditorToolkit> InHostingApp = nullptr, bool bInShowSyncMarkers = false, bool bInShowNotifies = true, bool bInShowCompatibleSkeletonAssets = true, bool bInShowOtherAssets = true);
+
+	// Struct allowing the anim notify system to interact with an asset type
+	struct FNotifyHostAssetParameters
+	{
+		// Delegate called to replace a notify event with another
+		using FOnReplaceNotify = TDelegate<void(UObject* InAsset, const FString& InFindString, const FString& InReplaceString, bool bFindWholeWord, ESearchCase::Type InSearchCase)>;
+		FOnReplaceNotify OnReplaceNotify;
+
+		// Delegate called to remove a notify event
+		using FOnRemoveNotify = TDelegate<void(UObject* InAsset, const FString& InFindString, bool bFindWholeWord, ESearchCase::Type InSearchCase)>;
+		FOnRemoveNotify OnRemoveNotify;
+	};
+
+	// Register an asset type that can contain named anim notifies
+	virtual void RegisterNotifyHostAsset(const FTopLevelAssetPath& InAssetClassPath, const FNotifyHostAssetParameters& InParameters);
+
+	// Unregister an asset type that can contain named anim notifies
+	virtual void UnregisterNotifyHostAsset(const FTopLevelAssetPath& InAssetClassPath);
+
+	// Find registered notify host parameters by asset class
+	virtual const FNotifyHostAssetParameters* FindNotifyHostAsset(UObject* InAsset);
+
+	// Get all the registered notify host class paths
+	virtual TArray<FTopLevelAssetPath> GetAllNotifyHostAssetClassPaths() const;
+
+	// Get the version information for the notify host asset registry
+	virtual uint32 GetNotifyHostAssetVersion() const;
+
 private:
 	/** When a new anim notify blueprint is created, this will handle post creation work such as adding non-event default nodes */
 	void HandleNewAnimNotifyBlueprintCreated(UBlueprint* InBlueprint);
@@ -526,5 +556,11 @@ private:
 
 	/** Delegate broadcast to register common tabs */
 	FOnRegisterTabs OnRegisterTabsDelegate;
+
+	/** Parameters for notify hosts */
+	TMap<FTopLevelAssetPath, FNotifyHostAssetParameters> NotifyHostParameters;
+
+	/** Version counter for NotifyHostParameters */
+	uint32 NotifyHostAssetVersion = 0;
 };
 

@@ -49,4 +49,15 @@ namespace UE::AnimNext
 			SuperBinding.AdvanceBy(Context, DeltaTime);
 		}
 	}
+
+	FTimelineDelta ITimeline::GetDelta(FExecutionContext& Context, const TTraitBinding<ITimeline>& Binding) const
+	{
+		TTraitBinding<ITimeline> SuperBinding;
+		if (Binding.GetStackInterfaceSuper(SuperBinding))
+		{
+			return SuperBinding.GetDelta(Context);
+		}
+
+		return FTimelineDelta();
+	}
 }
