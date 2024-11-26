@@ -232,9 +232,6 @@ public:
 		return *this;
 	}
 
-	UE_DEPRECATED(5.3, "Use Append instead of AppendAnsi.")
-	inline BuilderType& AppendAnsi(const FAnsiStringView String) { return Append(String); }
-
 	/** Replace characters at given position and length with substring */
 	void ReplaceAt(int32 Pos, int32 RemoveLen, ViewType Str)
 	{
@@ -285,6 +282,13 @@ public:
 	void Prepend(ViewType Str)
 	{
 		ReplaceAt(0, 0, Str);
+	}
+
+	/** Prefer AppendChar. Appends one character to the string. Supports this being the output for Algo::... */
+	template <typename AppendedCharType>
+	inline auto Add(AppendedCharType Char) -> decltype(AppendChar(Char), (void)0)
+	{
+		AppendChar(Char);
 	}
 
 	/**
