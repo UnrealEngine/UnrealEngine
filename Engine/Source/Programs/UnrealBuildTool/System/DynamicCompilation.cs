@@ -67,7 +67,16 @@ namespace UnrealBuildTool
 				return true;
 			}
 
-			JsonObject Manifest = JsonObject.Read(AssemblyManifestFilePath);
+			JsonObject Manifest;
+			try
+			{
+				Manifest = JsonObject.Read(AssemblyManifestFilePath);
+			}
+			catch (Exception)
+			{
+				Logger.LogDebug("Compiling {OutputAssemblyPath}: Error reading source file list ({AssemblyManifestFilePath})", OutputAssemblyPath, AssemblyManifestFilePath);
+				return true;
+			}
 
 			// check if the engine version is different
 			string EngineVersionManifest = Manifest.GetStringField("EngineVersion");
