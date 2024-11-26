@@ -1824,7 +1824,8 @@ namespace uba
 		else
 			LoggerWithWriter(m_logger.m_writer).Info(TC("---- Starting trace ----"));
 
-		m_trace.StartWrite(traceName, m_detailedTrace ? 512*1024*1024 : 128*1024*1024);
+		if (!m_trace.StartWrite(traceName, m_detailedTrace ? 512*1024*1024 : 128*1024*1024))
+			return;
 
 		tchar buf[256];
 		if (!GetComputerNameW(buf, sizeof_array(buf)))
@@ -2370,9 +2371,12 @@ namespace uba
 	bool Session::MoveFile(MoveFileResponse& out, const MoveFileMessage& msg)
 	{
 		out.result = MoveFileExW(msg.fromName.data, msg.toName.data, msg.flags);
-		out.errorCode = ERROR_SUCCESS;
 		if (!out.result)
+		{
 			out.errorCode = GetLastError();
+			return true;
+		}
+		out.errorCode = ERROR_SUCCESS;
 		RegisterCreateFileForWrite(msg.toKey, msg.toName, true);
 		out.directoryTableSize = RegisterDeleteFile(msg.fromKey, msg.fromName);
 		return true;
@@ -2584,7 +2588,7 @@ namespace uba
 				Storage::GetMappingString(name, file.mappingHandle, 0);
 				SCOPED_WRITE_LOCK(m_fileMappingTableLookupLock, lookupLock);
 				auto insres = m_fileMappingTableLookup.try_emplace(file.key);
-				UBA_ASSERT(insres.second);
+				UBA_ASSERTF(insres.second, TC("Failed to add %s to file mapping, already exists"), file.name.c_str());
 				FileMappingEntry& entry = insres.first->second;
 				lookupLock.Leave();
 				SCOPED_WRITE_LOCK(entry.lock, entryCs);
@@ -2715,6 +2719,22 @@ namespace uba
 		writer.WriteBool(success);
 		writer.WriteString(result);
 		#endif
+		return true;
+	}
+
+	bool Session::GetSymbols(Process& process, BinaryReader& reader, BinaryWriter& writer)
+	{
+		StringBuffer<256> detoursLibPath;
+		StringBuffer<256> alternativeLibPath;
+
+		detoursLibPath.Append(m_detoursLibrary.c_str()).Resize(detoursLibPath.Last(PathSeparator) - detoursLibPath.data);
+		GetAlternativeUbaPath(m_logger, alternativeLibPath, detoursLibPath, IsArm);
+
+		StringView searchPaths[3] = { detoursLibPath, alternativeLibPath, {} };
+
+		StringBuffer<16*1024> sb;
+		ParseCallstackInfo(sb, reader, process.GetStartInfo().application, searchPaths);
+		writer.WriteString(sb);
 		return true;
 	}
 

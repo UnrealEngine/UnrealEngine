@@ -217,11 +217,6 @@ namespace uba
 	class ApplicationRulesClang : public ApplicationRules
 	{
 	public:
-		virtual bool EnableVectoredExceptionHandler() const override
-		{
-			return true;
-		}
-
 		virtual bool IsExitCodeSuccess(u32 exitCode) const override
 		{
 			return exitCode == 0;

@@ -907,4 +907,23 @@ namespace uba
 		SCOPED_WRITE_LOCK(m_createdDirsLock, lock);
 		m_createdDirs.clear();
 	}
+
+	bool GetAlternativeUbaPath(Logger& logger, StringBufferBase& out, StringView firstPath, bool isWindowsArm)
+	{
+		out.Append(firstPath);
+		const tchar* engineDir = IsWindows ? TC("\\Engine\\") : TC("/Engine/");
+		const tchar* engineDirPos;
+		if (!out.Contains(engineDir, true, &engineDirPos))
+			return false;//logger.Error(TC("Failed to find Engine dir in %s"), out.data);
+		#if PLATFORM_WINDOWS
+		const tchar* platformStr = TC("Win64");
+		#elif PLATFORM_LINUX
+		const tchar* platformStr = TC("Linux");
+		#else
+		const tchar* platformStr = TC("Mac");
+		#endif
+		out.Resize(engineDirPos - out.data + 8).Append(TC("Binaries")).Append(PathSeparator).Append(platformStr).Append(PathSeparator).Append("UnrealBuildAccelerator").Append(PathSeparator);
+		out.Append(isWindowsArm ? TC("arm64") : TC("x64")).Append(PathSeparator);
+		return true;
+	};
 }

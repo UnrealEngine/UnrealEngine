@@ -78,6 +78,7 @@ namespace uba
 	u64 GetFileTimeAsTime(u64 fileTime);
 	u64 GetSecondsAsFileTime(u64 seconds);
 	bool GetCurrentDirectoryW(StringBufferBase& out);
+	bool GetAlternativeUbaPath(Logger& logger, StringBufferBase& out, StringView firstPath, bool isWindowsArm);
 
 
 	class DirectoryCache

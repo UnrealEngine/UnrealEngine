@@ -11,7 +11,6 @@
 
 #if PLATFORM_LINUX
 #include <link.h>
-#include <dlfcn.h>
 #include <wait.h>
 #else
 #include <mach-o/dyld.h>

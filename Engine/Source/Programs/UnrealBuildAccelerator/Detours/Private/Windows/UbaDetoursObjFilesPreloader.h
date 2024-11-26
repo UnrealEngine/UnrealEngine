@@ -103,6 +103,8 @@ namespace uba
 						return;
 				}
 				rspFile.Append(begin, end - begin);
+
+				DevirtualizePath(rspFile);
 				ParseRsp(rspFile);
 				return;
 			}
@@ -116,7 +118,7 @@ namespace uba
 			DevirtualizePath(fileFull);
 
 			HANDLE fileHandle = CreateFileW(fileFull.data, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-			UBA_ASSERT(fileHandle != INVALID_HANDLE_VALUE);
+			UBA_ASSERTF(fileHandle != INVALID_HANDLE_VALUE, TC("Failed to open %s for read"), fileFull.data);
 
 			StringKey fileNameKey = ToStringKey(fileFull.MakeLower());
 			auto insres = m_preloadedObjFiles.try_emplace(fileNameKey);

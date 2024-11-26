@@ -3,14 +3,20 @@
 #include "UbaPlatform.h"
 #include "UbaProcessStats.h"
 
-#if !PLATFORM_WINDOWS
+#if PLATFORM_WINDOWS
+#include <conio.h>
+#include <psapi.h>
+#else
 #include <execinfo.h>
 #include <limits.h>
 #include <dlfcn.h>
+#if PLATFORM_LINUX
+#include <link.h>
 #else
-#include <conio.h>
-#include <psapi.h>
+#include <mach-o/dyld.h>
 #endif
+#endif
+
 
 namespace uba
 {
@@ -135,166 +141,224 @@ namespace uba
 		#endif
 	}
 
-	UBA_NOINLINE void WriteAssertInfo(StringBufferBase& out, const tchar* text, const char* file, u32 line, const char* expr, u32 skipCallstack = 0)
+	void WriteAssertInfo(StringBufferBase& out, const tchar* text, const char* file, u32 line, const char* expr)
+	{
+		out.Append(TC("ASSERT: ")).Append(*text ? text : TC("Unknown"));
+		if (!*text && expr && *expr && strcmp(expr, "false") != 0)
+			out.Appendf(TC("\n EXPR: ")).Append(expr);
+		if (file && *file)
+			out.Append(TC("\n LOCATION: ")).Append(file).Append(':').AppendValue(line);
+	}
+
+	UBA_NOINLINE bool WriteCallstackInfo(BinaryWriter& out, u32 skipCallstack, void* contextPtr)
 	{
 #if PLATFORM_WINDOWS
-		if (text)
-			out.Append(L"ASSERT: ").Append(text).Append(L"\r\n");
-		if (file)
-			out.Appendf(L"%hs:%u (%hs)", file, line, expr);
+		out.WriteBool(IsRunningWine());
 
-		typedef USHORT(WINAPI* CaptureStackBackTraceType)(__in ULONG, __in ULONG, __out PVOID*, __out_opt PULONG);
-		static CaptureStackBackTraceType func = (CaptureStackBackTraceType)(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlCaptureStackBackTrace"));
-		if (func != NULL)
+		const int MaxDepth = 16;// 62;
+		void* callers[MaxDepth];
+		u32 count = 0;//RtlCaptureStackBackTrace(0, MaxDepth, callers, NULL); // For some reason this does not work on wine
+		if (!count)
 		{
-			struct ModuleRec { u64 start; HMODULE handle; };
-			Map<u64, ModuleRec> moduleEndAddresses;
-
-			HMODULE loadedModules[512];
-			DWORD needed = 0;
-			if (EnumProcessModules(GetCurrentProcess(), loadedModules, sizeof(loadedModules), &needed))
+			CONTEXT context;
+			if (contextPtr)
 			{
-				for (u32 i = 0, e = needed / sizeof(HMODULE); i != e; ++i)
-				{
-					MODULEINFO mi;
-					GetModuleInformation(GetCurrentProcess(), loadedModules[i], &mi, sizeof(mi));
-					ModuleRec& rec = moduleEndAddresses[u64(mi.lpBaseOfDll) + mi.SizeOfImage];
-					rec.handle = loadedModules[i];
-					rec.start = u64(mi.lpBaseOfDll);
-				}
+				context = *(CONTEXT*)contextPtr;
+				skipCallstack = 0;
 			}
+			else
+				RtlCaptureContext(&context);
 
-			const int kMaxCallers = 16;// 62;
-			void* callers[kMaxCallers];
-			if (u32 count = (func)(0, kMaxCallers, callers, NULL))
+			if (context.Rip && context.Rsp)
 			{
-				if (file)
-					out.Appendf(L"\n\n");
-				out.Appendf(L"  Callstack:");
-				for (u32 i = skipCallstack; i < count; i++)
+				UNWIND_HISTORY_TABLE unwindHistoryTable;
+				RtlZeroMemory(&unwindHistoryTable, sizeof(UNWIND_HISTORY_TABLE));
+				for (u32 i=0; i<MaxDepth && context.Rip; ++i)
 				{
-					tchar str[1024];
-					auto addr = u64(callers[i]);
-
-					auto findIt = moduleEndAddresses.lower_bound(addr);
-					if (findIt != moduleEndAddresses.end() && addr >= findIt->second.start)
+					callers[i] = (void*)context.Rip;
+					count = i;
+					ULONG64 ImageBase = 0;
+					if (PRUNTIME_FUNCTION RuntimeFunction = RtlLookupFunctionEntry(context.Rip, &ImageBase, &unwindHistoryTable); RuntimeFunction)
 					{
-						if (GetModuleFileNameW(findIt->second.handle, str, sizeof_array(str)))
-						{
-							const tchar* moduleName = str;
-							if (const tchar* lastSeparator = TStrrchr(str, PathSeparator))
-								moduleName = lastSeparator + 1;
-							out.Appendf(L"\n   %s: +0x%llx", moduleName, addr - findIt->second.start);
-						}
+						KNONVOLATILE_CONTEXT_POINTERS nvcontext;
+						RtlZeroMemory(&nvcontext, sizeof(KNONVOLATILE_CONTEXT_POINTERS));
+						PVOID HandlerData = nullptr;
+						ULONG64 EstablisherFrame = 0;
+						RtlVirtualUnwind(0, ImageBase, context.Rip, RuntimeFunction, &context, &HandlerData, &EstablisherFrame, &nvcontext);
 					}
 					else
-						out.Appendf(L"\n   <Unknown>: 0x%llx", callers[i]);
+					{
+						context.Rip = (*(u64*)context.Rsp);
+						context.Rsp += 8;
+					}
 				}
 			}
 		}
+
+		struct ModuleRec { u64 start; u64 size; HMODULE handle; u32 index; };
+		Map<u64, ModuleRec> moduleEndAddresses;
+
+		HMODULE loadedModules[512];
+		DWORD needed = 0;
+		if (EnumProcessModules(GetCurrentProcess(), loadedModules, sizeof(loadedModules), &needed))
+		{
+			for (u32 i = 0, e = needed / sizeof(HMODULE); i != e; ++i)
+			{
+				MODULEINFO mi;
+				GetModuleInformation(GetCurrentProcess(), loadedModules[i], &mi, sizeof(mi));
+				ModuleRec& rec = moduleEndAddresses[u64(mi.lpBaseOfDll) + mi.SizeOfImage];
+				rec.handle = loadedModules[i];
+				rec.start = u64(mi.lpBaseOfDll);
+				rec.size = mi.SizeOfImage;
+				rec.index = ~0u;
+			}
+		}
+
+		Vector<ModuleRec*> usedModules;
+
+		out.Write7BitEncoded(count < skipCallstack ? 0 : count - skipCallstack);
+
+		for (u32 i = skipCallstack; i < count; i++)
+		{
+			auto addr = u64(callers[i]);
+
+			auto findIt = moduleEndAddresses.lower_bound(addr);
+			if (findIt != moduleEndAddresses.end() && addr >= findIt->second.start)
+			{
+				ModuleRec& rec = findIt->second;
+				if (rec.index == ~0u)
+				{
+					rec.index = u32(usedModules.size());
+					usedModules.push_back(&rec);
+				}
+				out.Write7BitEncoded(rec.index);
+				out.Write7BitEncoded(addr - rec.start);
+			}
+			else
+			{
+				out.Write7BitEncoded(~0u);
+				out.Write7BitEncoded(addr);
+			}
+		}
+
+		out.Write7BitEncoded(usedModules.size());
+		for (auto* rec : usedModules)
+		{
+			out.Write7BitEncoded(rec->start);
+			out.Write7BitEncoded(rec->size);
+			tchar str[1024];
+			if (GetModuleFileNameW(rec->handle, str, sizeof_array(str)))
+			{
+				const tchar* moduleName = str;
+				if (const tchar* lastSeparator = TStrrchr(str, PathSeparator))
+					moduleName = lastSeparator + 1;
+				out.WriteString(moduleName);
+			}
+			else
+			{
+				out.WriteString(TC(""));
+			}
+		}
+		return true;
 #else
-		out.Append(TC("ASSERT: ")).Append(*text ? text : TC("Unknown")).Append('\n');
-		if (!*text && expr && strcmp(expr, "false") != 0)
-			out.Appendf(TC(" EXPR: %s\n"), expr);
-		if (file && *file)
-			out.Appendf(TC(" LOCATION: %s:%u"), file, line);
+
+		struct ModuleRec { u64 start; u64 size; TString name; u32 index; };
+		Map<u64, ModuleRec> moduleEndAddresses;
+
+#if PLATFORM_LINUX
+		dl_iterate_phdr([](struct dl_phdr_info* info, size_t size, void* data)
+			{
+				auto& moduleEndAddresses = *(Map<u64, ModuleRec>*)data;
+				if (!info->dlpi_name)
+					return 0;
+				u64 base = info->dlpi_addr;
+				u64 end = base;
+				for (int i = 0; i < info->dlpi_phnum; i++)
+				{
+					if (info->dlpi_phdr[i].p_type != PT_LOAD)
+						continue;
+					u64 start = base + info->dlpi_phdr[i].p_vaddr;
+					end = Max(end, start + info->dlpi_phdr[i].p_memsz);
+				}
+
+				ModuleRec& rec = moduleEndAddresses[end];
+				rec.start = base;
+				rec.size = end - base;
+				rec.name = info->dlpi_name;
+				rec.index = ~0u;
+				return 0;
+			}, &moduleEndAddresses);
+#else
+		for (u32 i = 0, e = _dyld_image_count(); i < e; i++)
+		{
+			const char* name = _dyld_get_image_name(i);
+			if (!name)
+				continue;
+			auto hdr = _dyld_get_image_header(i);
+			size_t imageSize = 0;
+			if (hdr->magic == MH_MAGIC_64)
+			{
+				auto hdr64 = (const mach_header_64 *)hdr;
+				auto cmd = (const load_command*)(hdr64 + 1);
+				for (uint32_t i = 0; i < hdr64->ncmds; i++, cmd = (const load_command*)((const char *)cmd + cmd->cmdsize))
+					if (cmd->cmd == LC_SEGMENT_64)
+						imageSize += ((const segment_command_64*)cmd)->vmsize;
+			}
+			else if (hdr->magic == MH_MAGIC)
+			{
+				auto hdr32 = hdr;
+				auto cmd = (const load_command*)(hdr32 + 1);
+				for (uint32_t i = 0; i < hdr32->ncmds; i++, cmd = (const load_command*)((const char *)cmd + cmd->cmdsize))
+					if (cmd->cmd == LC_SEGMENT)
+						imageSize += ((const segment_command*)cmd)->vmsize;
+			}
+
+			ModuleRec& rec = moduleEndAddresses[end];
+			rec.start = u64(hdr) + _dyld_get_image_vmaddr_slide(i);
+			rec.size = imageSize;
+			rec.name = name;
+			rec.index = ~0u;
+		}
+#endif
 
 		constexpr u32 maxCallers = 100;
 		void* buffer[maxCallers];
 		int nptrs = backtrace(buffer, maxCallers);
 
-		if (true)
+		Vector<ModuleRec*> usedModules;
+
+		out.Write7BitEncoded(nptrs - skipCallstack);
+
+		for (int i = skipCallstack; i < nptrs; ++i)
 		{
-			bool tryResolve = false;
-			char progName[256];
-
-			u64 baseOffset = 0;
-			Dl_info info;
-			if (dladdr((void*)&WriteAssertInfo, &info))
+			u64 addr = u64(buffer[i]);
+			auto findIt = moduleEndAddresses.lower_bound(addr);
+			if (findIt != moduleEndAddresses.end() && addr >= findIt->second.start)
 			{
-				if (strstr(info.dli_fname, "UbaDetours"))
+				ModuleRec& rec = findIt->second;
+				if (rec.index == ~0u)
 				{
-					baseOffset = u64(info.dli_fbase);
-					strcpy(progName, info.dli_fname);
-					tryResolve = true;
+					rec.index = u32(usedModules.size());
+					usedModules.push_back(&rec);
 				}
+				out.Write7BitEncoded(rec.index);
+				out.Write7BitEncoded(addr - rec.start);
 			}
-			if (!tryResolve)
+			else
 			{
-				int res = readlink("/proc/self/exe", progName, sizeof_array(progName));
-				if (res > 0)
-				{
-					progName[res] = 0;
-					tryResolve = true;
-				}
-			}
-
-			if (tryResolve)
-			{
-				fflush(stdout);
-				char str[2048];
-				strcpy_s(str, sizeof(str), "addr2line");
-				for (int i = 0; i < nptrs; ++i)
-				{
-					char v[32];
-					u64 offset = u64(buffer[i]);
-					if (offset > baseOffset)
-						offset -= baseOffset;
-					snprintf(v, sizeof_array(v), " %llx", offset);
-					strcat_s(str, sizeof(str), v);
-				}
-				strcat_s(str, sizeof(str), " -e ");
-
-				strcat_s(str, sizeof(str), progName);
-				fflush(stdout);
-
-				if (FILE* fp = popen(str, "r"))
-				{
-					out.Append('\n');
-					u32 index = 0;
-					u32 countBeforeCallstack = out.count;
-					errno = 0;
-					while (fgets(str, sizeof(str), fp) != NULL)
-					{
-						if (str[0] == '?')
-							break;
-						if (index++ <= skipCallstack)
-							continue;
-						char* fileName = str;
-						char* lastSlash = strrchr(str, '/');
-						if (lastSlash)
-							fileName = lastSlash + 1;
-						if (strncmp(fileName, "function.h", 10) == 0 || strncmp(fileName, "invoke.h:", 9) == 0)
-							continue;
-						if (out.capacity - out.count < strlen(fileName) + 5)
-							break;
-						out.Appendf(TC(" %s"), fileName);
-					}
-					int errnoCopy = errno;
-					int err = ferror(fp);
-					fclose(fp);
-					if (err)
-						out.Appendf(TC("   fgets failed for %s (%s)\n"), progName, strerror(errnoCopy));
-					else if (countBeforeCallstack != out.count)
-						return;
-				}
+				out.Write7BitEncoded(~0u);
+				out.Write7BitEncoded(addr);
 			}
 		}
 
-		char** strings = backtrace_symbols(buffer, nptrs);
-		if (strings == NULL)
+		out.Write7BitEncoded(usedModules.size());
+		for (auto* rec : usedModules)
 		{
-			out.Append(TC("Failed to get symbols"));
-			return;
+			out.Write7BitEncoded(rec->start);
+			out.Write7BitEncoded(rec->size);
+			out.WriteString(rec->name);
 		}
-		for (int i = 0; i < nptrs; ++i)
-		{
-			if (char* absoluteAddressStart = strrchr(strings[i], '['))
-				if (absoluteAddressStart > strings[i] && absoluteAddressStart[-1] == ' ')
-					absoluteAddressStart[-1] = 0;
-			out.Appendf(TC("  %s\n"), strings[i]);
-		}
-		free(strings);
+		return false;
 #endif
 	}
 
@@ -410,6 +474,79 @@ namespace uba
 		entry.NumberOfBytes = size;
 		PrefetchVirtualMemory(GetCurrentProcess(), 1, &entry, 0);
 		#endif
+	}
+
+#if PLATFORM_WINDOWS
+	void* g_startOfCurrentLibrary;
+	void* g_endOfCurrentLibrary;
+	LONG UbaExceptionHandler(_EXCEPTION_POINTERS* ExceptionInfo)
+	{
+		auto record = ExceptionInfo->ExceptionRecord;
+		u32 exceptionCode = record->ExceptionCode;
+
+		if (exceptionCode != EXCEPTION_STACK_OVERFLOW && exceptionCode != EXCEPTION_ACCESS_VIOLATION)
+			return EXCEPTION_CONTINUE_SEARCH;
+
+		if (!g_startOfCurrentLibrary)
+		{
+			HMODULE currentModule;
+			GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, (LPCWSTR)&g_startOfCurrentLibrary, &currentModule);
+			MODULEINFO mi;
+			GetModuleInformation(GetCurrentProcess(), currentModule, &mi, sizeof(mi));
+			g_startOfCurrentLibrary = mi.lpBaseOfDll;
+			g_endOfCurrentLibrary = (u8*)mi.lpBaseOfDll + mi.SizeOfImage;
+		}
+
+		if (record->ExceptionAddress < g_startOfCurrentLibrary || record->ExceptionAddress >= g_endOfCurrentLibrary)
+			return EXCEPTION_CONTINUE_SEARCH;
+
+		//CONTEXT context;
+		//RtlCaptureContext(&context);
+		//CONTEXT* contextPtr = &context;
+		CONTEXT* contextPtr = ExceptionInfo->ContextRecord;
+
+		StringBuffer<> text;
+		text.Appendf(L"Unhandled Exception (Code: 0x%x)", exceptionCode);
+		UbaAssert(text.data, nullptr, 0, nullptr, true, exceptionCode, contextPtr);
+		return EXCEPTION_EXECUTE_HANDLER;
+	}
+#else
+	static const int g_allSignals[] = {
+		//#ifdef SIGHUP
+		//SIGHUP,
+		//#endif
+		//#ifdef SIGQUIT
+		//SIGQUIT,
+		//#endif
+		//#ifdef SIGTRAP
+		//SIGTRAP,
+		//#endif
+		//#ifdef SIGIO
+		//SIGIO,
+		//#endif
+		//SIGABRT,
+		//SIGFPE,
+		SIGILL,
+		//SIGINT,
+		SIGSEGV,
+		//SIGTERM 
+	};
+	static void segfault_sigaction(int signal) { uba::UbaAssert("Segmentation fault", "", 0, "", true, -1, nullptr); }
+#endif
+
+	void AddExceptionHandler()
+	{
+#if PLATFORM_WINDOWS
+		::AddVectoredExceptionHandler(TRUE, UbaExceptionHandler);
+#else
+		struct sigaction sa;
+		memset(&sa, 0, sizeof(struct sigaction));
+		sigemptyset(&sa.sa_mask);
+		sa.sa_handler = segfault_sigaction;
+		sa.sa_flags = 0;// SA_SIGINFO;
+		for (auto signal : g_allSignals)
+			sigaction(signal, &sa, NULL);
+#endif
 	}
 
 

@@ -59,13 +59,17 @@
 
 namespace uba
 {
+	class StringBufferBase;
+	struct BinaryReader;
+	struct BinaryWriter;
+
 	#ifndef sizeof_array
 	#define	sizeof_array(array) int(sizeof(array)/sizeof(array[0]))
 	#endif
 
 	#if UBA_DEBUG
-	#define UBA_ASSERT(x) do { if (x) break; uba::UbaAssert(TC(""), __FILE__, __LINE__, #x, 543221); } while(false)
-	#define UBA_ASSERTF(x, fmt, ...) do { UBA_FMT_CHECK(fmt, ##__VA_ARGS__); if (x) break; uba::StringBuffer<> _buf; _buf.Appendf(fmt, ##__VA_ARGS__); uba::UbaAssert(_buf.data, __FILE__, __LINE__, #x, 543221); } while(false)
+	#define UBA_ASSERT(x) do { if (x) break; uba::UbaAssert(TC(""), __FILE__, __LINE__, #x, true, 543221, nullptr); } while(false)
+	#define UBA_ASSERTF(x, fmt, ...) do { UBA_FMT_CHECK(fmt, ##__VA_ARGS__); if (x) break; uba::StringBuffer<> _buf; _buf.Appendf(fmt, ##__VA_ARGS__); uba::UbaAssert(_buf.data, __FILE__, __LINE__, #x, true, 543221, nullptr); } while(false)
 	#define UBA_ASSERT_MESSAGEBOX 0
 	#else
 	#define UBA_ASSERT(x) do { } while(false)
@@ -75,8 +79,9 @@ namespace uba
 
 	#define UBA_NOT_IMPLEMENTED(x) UBA_ASSERTF(false, TC("%s not implemented!"), #x);
 
-	void WriteAssertInfo(class StringBufferBase& out, const tchar* text, const char* file, u32 line, const char* expr, u32 skipCallstack);
-	ANALYSIS_NORETURN void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, u32 terminateCode);
+	bool WriteCallstackInfo(BinaryWriter& out, u32 skipCallstack, void* context);
+	void WriteAssertInfo(StringBufferBase& out, const tchar* text, const char* file, u32 line, const char* expr);
+	ANALYSIS_NORETURN void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool allowTerminate, u32 terminateCode, void* context);
 	ANALYSIS_NORETURN void FatalError(u32 code, const tchar* format, ...);
 	using CustomAssertHandler = void(const tchar* text);
 	void SetCustomAssertHandler(CustomAssertHandler* handler);
@@ -110,6 +115,7 @@ namespace uba
 
 	void ElevateCurrentThreadPriority();
 	void PrefetchVirtualMemory(const void* mem, u64 size);
+	void AddExceptionHandler();
 
 #if PLATFORM_WINDOWS
 	inline constexpr bool CaseInsensitiveFs = true;

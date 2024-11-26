@@ -114,6 +114,15 @@ namespace uba
 		#endif
 	}
 
+	bool ReaderWriterLock::TryEnterWrite()
+	{
+		#if PLATFORM_WINDOWS
+		return TryAcquireSRWLockExclusive((SRWLOCK*)&data) != 0;
+		#else
+		return pthread_rwlock_trywrlock((pthread_rwlock_t*)data) == 0;
+		#endif
+	}
+
 	void ReaderWriterLock::LeaveWrite()
 	{
 		#if PLATFORM_WINDOWS

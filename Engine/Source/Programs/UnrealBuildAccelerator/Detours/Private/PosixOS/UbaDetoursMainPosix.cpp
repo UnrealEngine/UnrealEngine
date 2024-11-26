@@ -23,33 +23,7 @@ namespace uba
 	void PreInit(const char* logFile);
 	void Init();
 	void Deinit();
-}
-
-static const int g_allSignals[] = {
-	#ifdef SIGHUP
-	SIGHUP,
-	#endif
-	#ifdef SIGQUIT
-	SIGQUIT,
-	#endif
-	#ifdef SIGTRAP
-	SIGTRAP,
-	#endif
-	#ifdef SIGIO
-	SIGIO,
-	#endif
-	SIGABRT,
-	SIGFPE,
-	SIGILL,
-	SIGINT,
-	SIGSEGV,
-	SIGTERM 
-};
-
-
-static void segfault_sigaction(int signal)
-{
-	uba::UbaAssert("Segmentation fault", "", 0, "", -1);
+	void AddExceptionHandler();
 }
 
 static void __attribute__((constructor(102))) PreInitCtor()
@@ -107,15 +81,7 @@ static void __attribute__((constructor(102))) PreInitCtor()
 	g_writeEvent = ((Event*)rptr) + 2;
 	g_messageMappingMem = rptr + sizeof(Event) * 3;
 
-	#if 0 // TODO: For some reason this does not work
-	struct sigaction sa;
-	memset(&sa, 0, sizeof(struct sigaction));
-	sigemptyset(&sa.sa_mask);
-	sa.sa_handler = segfault_sigaction;
-	sa.sa_flags = 0;// SA_SIGINFO;
-	for (auto signal : g_allSignals)
-		sigaction(signal, &sa, NULL);
-	#endif
+	AddExceptionHandler();
 
 	g_sessionPid = atoi(getenv("UBA_SESSION_PROCESS"));
 

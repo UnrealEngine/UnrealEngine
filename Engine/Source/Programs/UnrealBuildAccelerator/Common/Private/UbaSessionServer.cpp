@@ -628,7 +628,6 @@ namespace uba
 		CasKey clientDetoursKey = reader.ReadCasKey();
 
 		CasKey& detoursBinaryKey = m_detoursBinaryKey[isClientArm];
-		CasKey& detoursSymbolsKey = m_detoursSymbolsKey[isClientArm];
 		CasKey& agentBinaryKey = m_agentBinaryKey[isClientArm];
 
 		bool binAsVersion = clientAgentKey != CasKeyZero;
@@ -666,15 +665,9 @@ namespace uba
 					if (!m_storage.StoreCasFile(agentBinaryKey, dir.data, CasKeyZero, deferCreation, fileIsCompressed) || agentBinaryKey == CasKeyZero)
 					{
 						// This is hacky but uba binary is not copied by ubt anymore.
-						StringBuffer<> dir2(dir);
-						const tchar* engineDir = IsWindows ? TC("\\Engine\\") : TC("/Engine/");
-						const tchar* engineDirPos;
-						if (!dir2.Contains(engineDir, true, &engineDirPos))
-							return m_logger.Error(TC("Failed to find Engine dir in %s"), dir2.data);
-						const tchar* platformStr = TC("Win64");
-						dir2.Resize(engineDirPos - dir2.data + 8).Append(TC("Binaries")).Append(PathSeparator).Append(platformStr).Append(PathSeparator).Append("UnrealBuildAccelerator").Append(PathSeparator);
-						if (IsWindows)
-							dir2.Append(isClientArm ? TC("arm64") : TC("x64")).Append(PathSeparator);
+						StringBuffer<> dir2;
+						if (!GetAlternativeUbaPath(m_logger, dir2, dir, IsWindows && isClientArm))
+							return false;
 						dir2.Append(UBA_AGENT_EXECUTABLE);
 						if (!m_storage.StoreCasFile(agentBinaryKey, dir2.data, CasKeyZero, deferCreation, fileIsCompressed) || agentBinaryKey == CasKeyZero)
 							return m_logger.Error(TC("Failed to create cas for %s"), dir2.data);
@@ -683,16 +676,6 @@ namespace uba
 				dir.Resize(dirCount).Append(PathSeparator).Append(UBA_DETOURS_LIBRARY);
 				if (!m_storage.StoreCasFile(detoursBinaryKey, dir.data, CasKeyZero, deferCreation, fileIsCompressed) || detoursBinaryKey == CasKeyZero)
 					return m_logger.Error(TC("Failed to create cas for %s"), dir.data);
-
-#if UBA_DEBUG
-				#if PLATFORM_WINDOWS
-				dir.Resize(dir.count - 3).Append("pdb");
-				#else
-				dir.Resize(dir.count - 2).Append("debug");
-				#endif
-				if (!m_storage.StoreCasFile(detoursSymbolsKey, dir.data, CasKeyZero, deferCreation, fileIsCompressed) || detoursSymbolsKey == CasKeyZero)
-					return m_logger.Error(TC("Failed to create cas for %s"), dir.data);
-#endif
 			}
 		}
 
@@ -743,7 +726,6 @@ namespace uba
 			return false;
 
 		writer.WriteCasKey(detoursBinaryKey);
-		writer.WriteCasKey(detoursSymbolsKey);
 		writer.WriteBool(m_resetCas);
 		writer.WriteU32(sessionId);
 		writer.WriteU32(m_uiLanguage);
@@ -2035,6 +2017,11 @@ namespace uba
 		CasKey& lookupCasKey = m_nameToHashLookup[fileNameKey];
 		if (lookupCasKey == cachedInfo.casKey)
 			return;
+
+		#if 0
+		//m_debugLogger->Info(TC("NAMETOHASHADD    %s %s\n"), KeyToString(fileNameKey).data, CasKeyString(lookupCasKey).str);
+		#endif
+
 		lookupCasKey = cachedInfo.casKey;
 		BinaryWriter w(m_nameToHashTableMem.memory, m_nameToHashTableMem.writtenSize, NameToHashMemSize);
 		m_nameToHashTableMem.AllocateNoLock(sizeof(StringKey) + sizeof(CasKey), 1, TC("NameToHashTable"));
@@ -2270,5 +2257,35 @@ namespace uba
 	bool SessionServer::HandleHostRun(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
 	{
 		return HostRun(reader, writer);
+	}
+
+	bool SessionServer::HandleGetSymbols(const ConnectionInfo& connectionInfo, BinaryReader& reader, BinaryWriter& writer)
+	{
+		u32 processId = reader.ReadU32();
+		ProcessHandle h(GetProcess(processId));
+		if (!h.IsValid())
+			return m_logger.Error(TC("Failed to find process for id %u when receiving update environment message"), processId);
+
+		GetSymbols(*h.m_process, reader, writer);
+		return true;
+
+		#if 0
+		bool isClientArm = reader.ReadBool();
+		CasKey detoursSymbolsKey;
+		StringBuffer<> dir;
+		if (GetDirectoryOfCurrentModule(m_logger, dir))
+		{
+			bool fileIsCompressed = false;
+			bool deferCreation = true;
+			auto ChangeToSymbolExtension = [](StringBufferBase& str) -> StringBufferBase& { IsWindows ? str.Resize(str.count - 3).Append("pdb") : str.Resize(str.count - 2).Append("debug"); return str; };
+			if (!m_storage.StoreCasFile(detoursSymbolsKey, ChangeToSymbolExtension(dir).data, CasKeyZero, deferCreation, fileIsCompressed) || detoursSymbolsKey == CasKeyZero)
+			{
+				StringBuffer<> dir2;
+				if (GetAlternativeUbaPath(m_logger, dir2, dir, IsWindows && isClientArm))
+					m_storage.StoreCasFile(detoursSymbolsKey, ChangeToSymbolExtension(dir2.Append(UBA_DETOURS_LIBRARY)).data, CasKeyZero, deferCreation, fileIsCompressed);
+			}
+		}
+		writer.WriteCasKey(detoursSymbolsKey);
+		#endif
 	}
 }

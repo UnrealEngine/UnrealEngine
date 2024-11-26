@@ -19,6 +19,7 @@ namespace uba
 
 	void Rpc_WriteLog(const tchar* text, u64 textCharLength, bool printInSession, bool isError);
 	void Rpc_WriteLogf(const tchar* format, ...);
+	void Rpc_ResolveCallstack(StringBufferBase& out, u32 skipCallstackCount, void* context);
 
 	const tchar* GetApplicationShortName();
 	bool FixPath(StringBufferBase& out, const tchar* path);

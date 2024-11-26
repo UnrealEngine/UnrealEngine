@@ -90,13 +90,6 @@ namespace uba
 			return !IsRarelyRead(file);
 		}
 
-		// Enable vectored exception handler. This can't be enabled for all processes because some of them actually allow
-		// access violations etc and then catch them.
-		virtual bool EnableVectoredExceptionHandler() const
-		{
-			return false;
-		}
-
 		// Process is allowed to detour crt allocator and use mimalloc
 		virtual bool AllowMiMalloc() const
 		{
@@ -106,7 +99,7 @@ namespace uba
 		// Can be used to disallow libraries we don't want loaded
 		virtual bool AllowLoadLibrary(const tchar* libraryName) const
 		{
-			if (Contains(libraryName, TC("nvinject.dll")))
+			if (Contains(libraryName, TC("nvinject.dll")) || Contains(libraryName, TC("nviewH64.dll")))
 				return false;
 			return true;
 		}

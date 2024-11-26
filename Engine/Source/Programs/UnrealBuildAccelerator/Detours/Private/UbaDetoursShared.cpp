@@ -323,6 +323,34 @@ namespace uba
 		Rpc_WriteLog(buffer, u32(count), false, false);
 	}
 
+	UBA_NOINLINE void Rpc_ResolveCallstack(StringBufferBase& out, u32 skipCallstackCount, void* context)
+	{
+		u32 tryCount = 0;
+		bool hasLock = false;
+		while (tryCount++ < 5)
+		{
+			hasLock = g_communicationLock.TryEnterWrite();
+			if (hasLock)
+				break;
+			Sleep(100);
+		}
+
+		BinaryWriter writer;
+		writer.WriteByte(MessageType_ResolveCallstack);
+		if (WriteCallstackInfo(writer, skipCallstackCount, context))
+		{
+			writer.Flush();
+			BinaryReader reader;
+			reader.ReadString(out);
+		}
+		else
+		{
+			out.Append(TC("\n   Failed to resolve callstack\n"));
+		}
+		// Note, we leave the lock even though we might not have it because we want to be able to report
+		g_communicationLock.LeaveWrite();
+	}
+
 	//TODO: Implement SetConsoleTextAttribute.. clang is using it to color errors
 
 	tchar g_consoleString[4096];

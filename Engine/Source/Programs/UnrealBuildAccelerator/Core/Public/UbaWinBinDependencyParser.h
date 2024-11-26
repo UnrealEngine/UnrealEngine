@@ -121,9 +121,9 @@ namespace uba
 		}
 		__except(GetExceptionCode() == EXCEPTION_ACCESS_VIOLATION ? EXCEPTION_EXECUTE_HANDLER : EXCEPTION_CONTINUE_SEARCH)
 		{
-			StringBuffer<> buf;
-			buf.Appendf(L"Access violation reading %s", fileName);
-			UbaAssert(buf.data, __FILE__, __LINE__, "", GetExceptionCode());
+			//StringBuffer<> buf;
+			//buf.Appendf(L"Access violation reading %s", fileName);
+			//UbaAssert(buf.data, __FILE__, __LINE__, "", true, GetExceptionCode(), GetExceptionInformation()->ContextRecord);
 			return false;
 		}
 		return true;

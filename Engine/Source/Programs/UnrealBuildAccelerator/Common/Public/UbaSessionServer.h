@@ -136,7 +136,6 @@ namespace uba
 
 		ReaderWriterLock m_binKeysLock;
 		CasKey m_detoursBinaryKey[2];
-		CasKey m_detoursSymbolsKey[2];
 		CasKey m_agentBinaryKey[2];
 
 		struct ClientSession

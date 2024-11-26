@@ -72,6 +72,8 @@ namespace uba
 		void EnterWrite();
 		void LeaveWrite();
 
+		bool TryEnterWrite();
+
 	private:
 
 		#if PLATFORM_WINDOWS

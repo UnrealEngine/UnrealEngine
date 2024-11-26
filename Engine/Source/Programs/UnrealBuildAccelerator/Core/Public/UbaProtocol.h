@@ -38,6 +38,7 @@ namespace uba
 		UBA_PROCESS_MESSAGE(SHGetKnownFolderPath) \
 		UBA_PROCESS_MESSAGE(RpcCommunication) \
 		UBA_PROCESS_MESSAGE(HostRun) \
+		UBA_PROCESS_MESSAGE(ResolveCallstack) \
 
 	enum MessageType : u8
 	{

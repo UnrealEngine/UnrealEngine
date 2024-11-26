@@ -1306,6 +1306,12 @@ namespace uba
 		return true;
 	}
 
+	bool ProcessImpl::HandleResolveCallstack(BinaryReader& reader, BinaryWriter& writer)
+	{
+		m_session.GetSymbols(*this, reader, writer);
+		return true;
+	}
+
 	bool ProcessImpl::CreateTempFile(BinaryReader& reader, ProcHandle nativeProcessHandle, const tchar* application)
 	{
 		StringKey key = reader.ReadStringKey();

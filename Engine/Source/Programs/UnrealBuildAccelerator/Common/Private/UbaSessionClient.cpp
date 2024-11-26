@@ -253,8 +253,8 @@ namespace uba
 			return true;
 
 		#if PLATFORM_LINUX
-		if (EndsWith(startInfo.application, TStrlen(startInfo.application), "/sh"))
-			return true;
+		//if (EndsWith(startInfo.application, TStrlen(startInfo.application), "/sh")) // For some reason the local shell application on the helpers hang (need to investigate aws shell application)
+		//	return true;
 		#endif
 
 		outRealApplication.Clear();
@@ -440,7 +440,8 @@ namespace uba
 			if (EndsWith(si.application, TStrlen(si.application), "/sh"))
 			{
 				FlushWrittenFiles(*parent);
-				UpdateEnvironment(*parent, AsView("ShellScript"), false);
+				StackBinaryReader<SendMaxSize> reader;
+				SendUpdateDirectoryTable(reader);
 			}
 		}
 		#endif
@@ -1219,7 +1220,6 @@ namespace uba
 		}
 
 		CasKey detoursBinaryKey = reader.ReadCasKey();
-		CasKey detoursSymbolsKey = reader.ReadCasKey();
 
 		StringBuffer<> detoursFile;
 		if (m_downloadDetoursLib)
@@ -1233,20 +1233,6 @@ namespace uba
 			KeyToString dir(StringKeyZero);
 			if (!WriteBinFile(detoursFile, UBA_DETOURS_LIBRARY, detoursBinaryKey, dir, DefaultAttributes()))
 				return;
-
-			if (detoursSymbolsKey != CasKeyZero)
-			{
-				StringBuffer<128> symbolsFile(UBA_DETOURS_LIBRARY);
-				#if PLATFORM_WINDOWS
-				symbolsFile.Resize(symbolsFile.count - 3).Append("pdb");
-				#else
-				symbolsFile.Resize(symbolsFile.count - 2).Append("debug");
-				#endif
-				Storage::RetrieveResult result;
-				StringBuffer<> throwaway;
-				if (m_storage.RetrieveCasFile(result, AsCompressed(detoursSymbolsKey, false), symbolsFile.data))
-					WriteBinFile(throwaway, symbolsFile.data, detoursSymbolsKey, dir, DefaultAttributes());
-			}
 		}
 		else
 		{
@@ -1272,9 +1258,6 @@ namespace uba
 		m_detailedTrace = reader.ReadBool();
 		m_shouldSendLogToServer = reader.ReadBool();
 		m_shouldSendTraceToServer = reader.ReadBool();
-
-		if (m_shouldSendLogToServer)
-			m_logToFile = true;
 
 		if (m_shouldSendTraceToServer)
 		{
@@ -1773,7 +1756,7 @@ namespace uba
 					startInfo.rules = GetRules(startInfo);
 
 					StringBuffer<> logFile;
-					if (m_logToFile)
+					if (m_logToFile || (*startInfo.logFile && m_shouldSendLogToServer))
 					{
 						GetLogFileName(logFile, startInfo.logFile, startInfo.arguments, startInfo.processId);
 						startInfo.logFile = logFile.data;
@@ -2065,7 +2048,8 @@ namespace uba
 			outNextProcess.workingDir = reader.ReadString();
 			outNextProcess.description = reader.ReadString();
 			outNextProcess.logFile = reader.ReadString();
-			if (m_logToFile)
+
+			if (m_logToFile || (!outNextProcess.logFile.empty() && m_shouldSendLogToServer))
 			{
 				StringBuffer<512> logFile;
 				GetLogFileName(logFile, outNextProcess.logFile.c_str(), outNextProcess.arguments.c_str(), process.GetId());
@@ -2140,6 +2124,37 @@ namespace uba
 		memcpy(buffer.data(), msgReader.GetPositionData(), buffer.size());
 		return true;
 	}
+
+	bool SessionClient::GetSymbols(Process& process, BinaryReader& reader, BinaryWriter& writer)
+	{
+		StackBinaryWriter<SendMaxSize> msgWriter;
+		NetworkMessage msg(m_client, ServiceId, SessionMessageType_GetSymbols, msgWriter);
+		msgWriter.WriteU32(process.GetId());
+		msgWriter.WriteBytes(reader.GetPositionData(), reader.GetLeft());
+
+		BinaryReader responseReader(writer.GetData(), 0, writer.GetCapacityLeft());
+		if (!msg.Send(responseReader, m_stats.customMsg))
+			return false;
+		writer.AllocWrite(responseReader.GetPosition());
+		return true;
+
+#if 0
+		CasKey detoursSymbolsKey = msgReader.ReadCasKey();
+		if (detoursSymbolsKey == CasKeyZero)
+			return true;
+		StringBuffer<128> symbolsFile(UBA_DETOURS_LIBRARY);
+		#if PLATFORM_WINDOWS
+		symbolsFile.Resize(symbolsFile.count - 3).Append("pdb");
+		#else
+		symbolsFile.Resize(symbolsFile.count - 2).Append("debug");
+		#endif
+		Storage::RetrieveResult result;
+		StringBuffer<> throwaway;
+		if (m_storage.RetrieveCasFile(result, AsCompressed(detoursSymbolsKey, false), symbolsFile.data))
+			WriteBinFile(throwaway, symbolsFile.data, detoursSymbolsKey, KeyToString(StringKeyZero), DefaultAttributes());
+#endif
+	}
+
 
 	bool SessionClient::FlushWrittenFiles(ProcessImpl& process)
 	{

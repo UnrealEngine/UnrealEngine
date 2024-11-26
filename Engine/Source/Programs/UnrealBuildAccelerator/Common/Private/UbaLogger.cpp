@@ -9,6 +9,7 @@
 
 #if PLATFORM_WINDOWS
 #include <io.h>
+#include <dbghelp.h>
 #define Fputs fputws
 #else
 #define Fputs fputs
@@ -21,27 +22,48 @@ namespace uba
 {
 	CustomAssertHandler* g_assertHandler;
 
-	ANALYSIS_NORETURN void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, u32 terminateCode)
+	ANALYSIS_NORETURN void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool allowTerminate, u32 terminateCode, void* context)
 	{
 		static ReaderWriterLock& assertLock = *new ReaderWriterLock(); // Leak to prevent asan annoyances during shutdown when asserts happen
 		SCOPED_WRITE_LOCK(assertLock, lock);
 
-		StringBuffer<4096> b;
-		WriteAssertInfo(b, text, file, line, expr, 1);
+		static u8* writerMem = new u8[4096];
+		BinaryWriter writer(writerMem, 0, 4096);
+		WriteCallstackInfo(writer, 2, context);
+
+		static auto& sb = *new StringBuffer<16*1024>();
+		WriteAssertInfo(sb.Clear(), text, file, line, expr);
+
+		StringView searchPaths[3];
+		StringBuffer<512> currentModuleDir;
+		LoggerWithWriter logger(g_nullLogWriter);
+		GetDirectoryOfCurrentModule(logger, currentModuleDir);
+		searchPaths[0] = currentModuleDir;
+		StringBuffer<512> alternativePath;
+		if (GetAlternativeUbaPath(logger, alternativePath, currentModuleDir, IsWindows && IsArm))
+			searchPaths[1] = alternativePath;
+
+		tchar executable[512] = { 0 };
+		#if !PLATFORM_WINDOWS
+		readlink("/proc/self/exe", executable, sizeof_array(executable));
+		#endif
+
+		BinaryReader reader(writerMem, 0, writer.GetPosition());
+		ParseCallstackInfo(sb, reader, executable, searchPaths);
 
 		if (g_assertHandler)
 		{
-			g_assertHandler(b.data);
+			g_assertHandler(sb.data);
 			return;
 		}
 
-		Fputs(b.data, stdout);
+		Fputs(sb.data, stdout);
 		Fputs(TC("\n"), stdout);
 		fflush(stdout);
 
 #if PLATFORM_WINDOWS
 #if UBA_ASSERT_MESSAGEBOX
-		int ret = MessageBoxW(GetConsoleWindow(), b.data, TC("Assert"), MB_ABORTRETRYIGNORE);
+		int ret = MessageBoxW(GetConsoleWindow(), sb.data, TC("Assert"), MB_ABORTRETRYIGNORE);
 		if (ret != IDABORT)
 		{
 			if (ret == IDRETRY)
@@ -460,6 +482,189 @@ namespace uba
 	List<ContentionTracker>& GetContentionTrackerList();
 	#endif
 
+	void ParseCallstackInfo(StringBufferBase& out, BinaryReader& reader, const tchar* executable, const StringView* searchPaths)
+	{
+		bool isRunningWine = reader.ReadBool();
+
+		struct CallstackEntry { u64 moduleIndex; u64 memoryOffset; };
+		u64 callstackCount = reader.Read7BitEncoded();
+		Vector<CallstackEntry> entries(callstackCount);
+		for (auto& entry : entries)
+		{
+			entry.moduleIndex = reader.Read7BitEncoded();
+			entry.memoryOffset = reader.Read7BitEncoded();
+		}
+
+		struct ModuleEntry { u64 start; u64 size; TString name; bool handled; };
+		u64 moduleCount = reader.Read7BitEncoded();
+		Vector<ModuleEntry> modules(moduleCount);
+		for (auto& mod : modules)
+		{
+			mod.start = reader.Read7BitEncoded();
+			mod.size = reader.Read7BitEncoded();
+			mod.name = reader.ReadString();
+			mod.handled = false;
+		}
+
+		if (entries.empty())
+			return;
+
+		out.Appendf(TC("\n CALLSTACK%s:"), isRunningWine ? TC(" (Wine)") : TC(""));
+
+#if PLATFORM_WINDOWS
+		static u64 processHandleCounter = 45234523;
+		auto processHandle = (HANDLE)processHandleCounter++; // TODO: Reuse handle based on a bunch of criterias?
+
+		StringBuffer<> searchPathString;
+		for (auto it=searchPaths; it->count; ++it)
+		{
+			if (it != searchPaths)
+				searchPathString.Append(';');
+			searchPathString.Append(*it);
+		}
+
+		bool symInitialized = false;
+
+		if (SymInitializeW(processHandle, searchPathString.data, FALSE))
+		{
+			symInitialized = true;
+			for (auto& mod : modules)
+			{
+				if (mod.name.empty())
+				{
+					mod.name = TC("<Unknown>");
+					continue;
+				}
+
+				auto res = SymLoadModuleExW(processHandle, NULL, mod.name.c_str(), NULL, mod.start, (DWORD)mod.size, NULL, 0);
+				if (res != 0 || GetLastError() == ERROR_SUCCESS)
+				{
+					mod.handled = true;
+					continue;
+				}
+
+				// Try something more?
+			}
+		}
+		auto symCleanup = MakeGuard([processHandle]() { SymCleanup(processHandle); });
+
+		for (auto& entry : entries)
+		{
+			out.Append(TC("\n   "));
+			if (entry.moduleIndex == ~0u)
+			{
+				out.Appendf(TC("<Unknown>: 0x%llx"), entry.memoryOffset);
+				continue;
+			}
+			auto& mod = modules[entry.moduleIndex];
+			if (mod.handled)
+			{
+				u8 buffer[1024];
+
+				auto& info = *(SYMBOL_INFOW*)buffer;
+				memset(&info, 0, sizeof(info));
+				info.SizeOfStruct = sizeof(info);
+				info.MaxNameLen = (sizeof(buffer) - sizeof(info))/sizeof(tchar);
+				DWORD64 displacement2 = 0;
+				bool gotSymbol = false;
+				if (SymFromAddrW(processHandle, mod.start + entry.memoryOffset, &displacement2, &info))
+				{
+					out.Appendf(TC("%s"), info.Name);
+					gotSymbol = true;
+				}
+
+				auto& line = *(IMAGEHLP_LINEW64*)buffer;
+				line.SizeOfStruct = sizeof(line);
+				DWORD displacement = 0;
+				bool gotLine = false;
+				if (SymGetLineFromAddrW64(processHandle, mod.start + entry.memoryOffset, &displacement, &line))
+				{
+					auto fileName = line.FileName;
+					if (auto lastSlash = TStrrchr(fileName, '\\'))
+						fileName = lastSlash + 1;
+					if (gotSymbol)
+						out.Appendf(TC(" ("));
+					out.Appendf(TC("%s:%u"), fileName, line.LineNumber);
+					if (gotSymbol)
+						out.Appendf(TC(")"));
+					gotLine = true;
+				}
+				if (gotSymbol || gotLine)
+					continue;
+			}
+			out.Appendf(TC("%s: +0x%llx"), mod.name.c_str(), entry.memoryOffset);
+		}
+#else
+
+		for (auto& entry : entries)
+		{
+			if (entry.moduleIndex == ~0u)
+			{
+				out.Appendf(TC("\n   <Unknown>: 0x%llx"), entry.memoryOffset);
+				continue;
+			}
+			auto& mod = modules[entry.moduleIndex];
+			
+			if (!mod.handled)
+			{
+				if (mod.name.empty())
+					mod.name = executable;
+				StringBuffer<256> buf(mod.name);
+				if (auto lastSlash = buf.Last(PathSeparator))
+					buf.Resize(lastSlash - buf.data);
+				for (auto it=searchPaths; it->count; ++it)
+				{
+					struct stat attr;
+					buf.Clear().Append(*it).EnsureEndsWithSlash().Append(mod.name);
+					if (stat(buf.data, &attr) == -1)
+						continue;
+					mod.name = buf.data;
+					break;
+				}
+				mod.handled  = true;
+			}
+
+			auto pg = MakeGuard([&]() { out.Appendf(TC("\n   %s: 0x%llx"), mod.name.c_str(), entry.memoryOffset); });
+
+			StringBuffer<1024> cmd;
+			cmd.Appendf("addr2line 0x%x", entry.memoryOffset).Append(" -e ").Append(mod.name).Append(" 2>/dev/null");
+
+			fflush(stdout);
+
+			FILE* fp = popen(cmd.data, "r");
+			if (!fp)
+				break;
+			auto cg = MakeGuard([&]() { fclose(fp); });
+
+			u32 index = 0;
+			u32 countBeforeCallstack = out.count;
+			errno = 0;
+			StringBuffer<1024> str;
+			if (!fgets(str.data, str.capacity, fp))
+				continue;
+			str.count = TStrlen(str.data);
+			if (str.StartsWith("addr2line"))
+				continue;
+			if (str.EndsWith("\n"))
+				str.Resize(str.count - 1);
+			if (!str.count || str[0] == ':' || str[0] == '?')
+				continue;
+			char* fileName = str.data;
+			if (char* lastSlash = strrchr(fileName, '/'))
+				fileName = lastSlash + 1;
+			if (strncmp(fileName, "function.h", 10) == 0 || strncmp(fileName, "invoke.h:", 9) == 0)
+				continue;
+
+			pg.Cancel();
+			if (out.capacity - out.count < strlen(fileName) + 5)
+				break;
+			out.Appendf(TC("\n   %s"), fileName);
+
+			int errnoCopy = errno;
+			int err = ferror(fp);
+		}
+#endif
+	}
 
 	void PrintContentionSummary(Logger& logger)
 	{

@@ -31,10 +31,8 @@
 
 #if PLATFORM_WINDOWS
 #define UBA_AUTO_UPDATE 1
-#define UBA_USE_EXCEPTION_HANDLER 0
 #else
 #define UBA_AUTO_UPDATE 0
-#define UBA_USE_EXCEPTION_HANDLER 0
 #endif
 //#include <dbghelp.h>
 //#pragma comment (lib, "Dbghelp.lib")
@@ -145,14 +143,6 @@ namespace uba
 	}
 
 	#if PLATFORM_WINDOWS
-	int ReportSEH(LPEXCEPTION_POINTERS exceptionInfo)
-	{
-		StringBuffer<4096> assertInfo;
-		assertInfo.Appendf(TC("SEH EXCEPTION %u (0x%llx)"), exceptionInfo->ExceptionRecord->ExceptionCode, exceptionInfo->ExceptionRecord->ExceptionAddress);
-		WriteAssertInfo(assertInfo, nullptr, nullptr, 0, nullptr, 1);
-		LoggerWithWriter(g_consoleLogWriter).Log(LogEntryType_Error, assertInfo.data, assertInfo.count);
-		return EXCEPTION_CONTINUE_SEARCH;
-	}
 	BOOL ConsoleHandler(DWORD signal)
 	{
 		CtrlBreakPressed();
@@ -166,31 +156,6 @@ namespace uba
 	#endif
 
 	StringBuffer<> g_rootDir(DefaultRootDir);
-
-#if UBA_USE_EXCEPTION_HANDLER
-	LONG WINAPI UbaUnhandledExceptionFilter(EXCEPTION_POINTERS* ExceptionInfo)
-	{
-		StringBuffer<4096> assertInfo;
-		WriteAssertInfo(assertInfo, TC(""), nullptr, 0, nullptr, 1);
-		LoggerWithWriter(g_consoleLogWriter).Log(LogEntryType_Error, assertInfo.data, assertInfo.count);
-	//	time_t rawtime;
-	//	time(&rawtime);
-	//	tm ti;
-	//	localtime_s(&ti, &rawtime);
-	//
-	//	StringBuffer<> dumpFile;
-	//	dumpFile.Append(g_rootDir).EnsureEndsWithSlash().Appendf(TC("UbaAgentCrash_%02u%02u%02u_%02u%02u%02u.dmp"), ti.tm_year - 100, ti.tm_mon + 1, ti.tm_mday, ti.tm_hour, ti.tm_min, ti.tm_sec);
-	//
-	//	wprintf(TC("Unhandled exception - Writing minidump %s\n"), dumpFile.data);
-	//	HANDLE hFile = CreateFile(dumpFile.data, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_DELETE | FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-	//	MINIDUMP_EXCEPTION_INFORMATION mei;
-	//	mei.ThreadId = GetCurrentThreadId();
-	//	mei.ClientPointers = TRUE;
-	//	mei.ExceptionPointers = ExceptionInfo;
-	//	MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), hFile, MiniDumpNormal, &mei, NULL, NULL);
-		return EXCEPTION_EXECUTE_HANDLER;
-	}
-#endif
 
 #if UBA_AUTO_UPDATE
 	const tchar* g_ubaAgentBinaries[] = { UBA_AGENT_EXECUTABLE }; //, UBA_DETOURS_LIBRARY };
@@ -398,10 +363,6 @@ namespace uba
 
 	bool WrappedMain(int argc, tchar*argv[])
 	{
-		#if UBA_USE_EXCEPTION_HANDLER
-		SetUnhandledExceptionFilter(UbaUnhandledExceptionFilter);
-		#endif
-
 		u32 maxProcessCount = DefaultProcessorCount;
 		u32 maxWorkerCount = DefaultProcessorCount;
 		float mulProcessValue = 1.0f;
@@ -432,6 +393,7 @@ namespace uba
 		bool printSummary = false;
 		bool killRandom = false;
 		bool downloadDetoursLib = true;
+		bool useExceptionHandler = true;
 		StringBuffer<512> sentryUrl;
 		StringBuffer<128> zone;
 		u32 maxIdleSeconds = ~0u;
@@ -602,6 +564,10 @@ namespace uba
 			{
 				useStorage = false;
 			}
+			else if (name.Equals(TC("-nohandler")))
+			{
+				useExceptionHandler = false;
+			}
 			else if (name.Equals(TC("-nodetoursdownload")))
 			{
 				downloadDetoursLib = false;
@@ -717,6 +683,9 @@ namespace uba
 				return PrintHelp(msg.data);
 			}
 		}
+
+		if (useExceptionHandler)
+			AddExceptionHandler();
 
 		if (!named.IsEmpty()) // We only run once with named connection
 			poll = false;
@@ -1430,15 +1399,7 @@ namespace uba
 #if PLATFORM_WINDOWS
 int wmain(int argc, wchar_t* argv[])
 {
-	using namespace uba;
-	__try
-	{
-		return WrappedMain(argc, argv) ? 0 : -1;
-	}
-	__except(ReportSEH(GetExceptionInformation()))
-	{
-		return -1;
-	}
+	return uba::WrappedMain(argc, argv) ? 0 : -1;
 }
 #else
 int main(int argc, char* argv[])

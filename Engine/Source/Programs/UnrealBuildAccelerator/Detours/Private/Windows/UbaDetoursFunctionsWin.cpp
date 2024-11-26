@@ -325,13 +325,16 @@ void ToInvestigate(const wchar_t* format, ...)
 #endif
 }
 
-UBA_NOINLINE void UbaAssert(const wchar_t* text, const char* file, u32 line, const char* expr, u32 terminateCode, bool allowTerminate)
+UBA_NOINLINE void UbaAssert(const tchar* text, const char* file, u32 line, const char* expr, bool allowTerminate, u32 terminateCode, void* context)
 {
 	SuppressDetourScope _;
-	
-	StringBuffer<32*1024> b;
-	WriteAssertInfo(b, text, file, line, expr, 3);
-	Rpc_WriteLog(b.data, b.count, true, true);
+	static CriticalSection cs;
+	ScopedCriticalSection s(cs);
+	static auto& sb = *new StringBuffer<16*1024>();
+	WriteAssertInfo(sb.Clear(), text, file, line, expr);
+	Rpc_ResolveCallstack(sb, 4, context);
+	Rpc_WriteLog(sb.data, sb.count, true, true);
+
 	#if UBA_DEBUG_LOG_ENABLED
 	FlushDebugLog();
 	#endif
@@ -339,7 +342,7 @@ UBA_NOINLINE void UbaAssert(const wchar_t* text, const char* file, u32 line, con
 	#if UBA_ASSERT_MESSAGEBOX
 	StringBuffer<> title;
 	title.Appendf(L"Assert %ls - pid %u", GetApplicationShortName(), GetCurrentProcessId());
-	int ret = MessageBoxW(GetConsoleWindow(), b.data, title.data, MB_ABORTRETRYIGNORE|MB_SYSTEMMODAL);
+	int ret = MessageBoxW(GetConsoleWindow(), sb.data, title.data, MB_ABORTRETRYIGNORE|MB_SYSTEMMODAL);
 	if (ret == IDABORT)
 		ExitProcess(terminateCode);
 	else if (ret == IDRETRY && IsDebuggerPresent())
@@ -348,11 +351,6 @@ UBA_NOINLINE void UbaAssert(const wchar_t* text, const char* file, u32 line, con
 	if (allowTerminate)
 		ExitProcess(terminateCode);
 	#endif
-}
-
-void UbaAssert(const wchar_t* text, const char* file, u32 line, const char* expr, u32 terminateCode)
-{
-	UbaAssert(text, file, line, expr, terminateCode, true);
 }
 
 extern HANDLE g_hostProcess;
@@ -810,19 +808,7 @@ void PreInit(const DetoursPayload& payload)
 
 void Init(const DetoursPayload& payload, u64 startTime)
 {
-	if (g_rules->EnableVectoredExceptionHandler())
-	{
-		AddVectoredExceptionHandler(0, [](_EXCEPTION_POINTERS* ExceptionInfo) -> LONG
-			{
-				u32 exceptionCode = ExceptionInfo->ExceptionRecord->ExceptionCode;
-				if (exceptionCode != EXCEPTION_STACK_OVERFLOW && exceptionCode != EXCEPTION_ACCESS_VIOLATION)
-					return EXCEPTION_CONTINUE_SEARCH;
-				StringBuffer<> text;
-				text.Appendf(L"Unhandled Exception (Code: 0x%x)", exceptionCode);
-				UbaAssert(text.data, nullptr, 0, nullptr, exceptionCode, false);
-				return EXCEPTION_EXECUTE_HANDLER;
-			});
-	}
+	AddExceptionHandler();
 
 	DetourAttachFunctions(g_runningRemote);
 

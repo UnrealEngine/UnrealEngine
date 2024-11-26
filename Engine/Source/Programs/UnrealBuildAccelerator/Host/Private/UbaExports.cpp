@@ -76,17 +76,6 @@ namespace uba
 		LoggerWithWriter logger;
 	};
 
-	#define UBA_USE_SIGNALHANDLER 0//PLATFORM_LINUX // It might be that we can't use signal handlers in c# processes.. so don't set this to 1
-
-	#if UBA_USE_SIGNALHANDLER
-	void SignalHandler(int sig, siginfo_t* si, void* unused)
-	{
-		StringBuffer<256> desc;
-		desc.Append("Segmentation fault at +0x").AppendHex(u64(si->si_addr));
-		UbaAssert(desc.data, "", 0, "", -1);
-	}
-	#endif
-
 	Config& GetConfig(const tchar* fileName = nullptr)
 	{
 		static Config config;
@@ -115,15 +104,7 @@ extern "C"
 
 	uba::LogWriter* CreateCallbackLogWriter(uba::CallbackLogWriter::BeginScopeCallback begin, uba::CallbackLogWriter::EndScopeCallback end, uba::CallbackLogWriter::LogCallback log)
 	{
-		#if UBA_USE_SIGNALHANDLER
-		struct sigaction action;
-		memset(&action, 0, sizeof(action));
-		sigfillset(&action.sa_mask);
-		action.sa_flags = SA_SIGINFO | SA_RESTART | SA_ONSTACK;
-		action.sa_sigaction = uba::SignalHandler;
-		sigaction(SIGSEGV, &action, NULL);
-		//sigaction(SIGABRT, &action, NULL);
-		#endif
+		uba::AddExceptionHandler();
 
 		return new uba::CallbackLogWriter(begin, end, log);
 	}
@@ -342,7 +323,7 @@ extern "C"
 		info->allowKillOnMem = allowKillOnMem;
 		info->storeObjFilesCompressed = storeObjFilesCompressed;
 		//info->remoteTraceEnabled = true;
-		//info->remoteLogEnabled = true;
+		info->remoteLogEnabled = true;
 		return info;
 	}
 

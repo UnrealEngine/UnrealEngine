@@ -10,6 +10,10 @@
 
 namespace uba
 {
+	class StringBufferBase;
+	struct BinaryReader;
+	struct StringView;
+
 	struct LogEntry
 	{
 		LogEntryType type;
@@ -86,5 +90,6 @@ namespace uba
 	Logger* StopDebugLogger(Logger* logger);
 	#endif
 
+	void ParseCallstackInfo(StringBufferBase& out, BinaryReader& reader, const tchar* executable, const StringView* searchPaths);
 	void PrintContentionSummary(class Logger& logger);
 }
