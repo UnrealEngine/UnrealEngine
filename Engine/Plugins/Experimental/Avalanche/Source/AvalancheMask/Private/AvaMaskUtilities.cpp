@@ -73,7 +73,9 @@ namespace UE::AvaMask::Internal
 		}
 
 		UActorComponent* Component = InActor->FindComponentByClass(InComponentClass);
-		if (!Component)
+
+        // If no existing component is found, create it only if the package the actor is in isn't being saved
+		if (!Component && !UE::IsSavingPackage(InActor))
 		{
 #if WITH_EDITOR
 			InActor->Modify(/*bAlwaysMarkDirty*/false);
