@@ -12,9 +12,8 @@
 #include "Traits/IsCharEncodingCompatibleWith.h"
 #include "UObject/ObjectKey.h"
 #include "Containers/Ticker.h"
-#include "Misc/TransactionallySafeRWLock.h"
-#include "Misc/TransactionallySafeRWScopeLock.h"
 #include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 
 #if ENABLE_VISUAL_LOG
 
@@ -744,7 +743,7 @@ public:
 	static UObject* FindRedirection(const UObject* Object)
 	{ 
 		FVisualLogger& Logger = FVisualLogger::Get();
-		FTransactionallySafeReadScopeLock Lock(Logger.RedirectRWLock);
+		UE::TReadScopeLock Lock(Logger.RedirectRWLock);
 		return Logger.FindRedirectionInternal(Object);
 	}
 

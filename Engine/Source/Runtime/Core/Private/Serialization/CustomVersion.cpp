@@ -13,7 +13,6 @@
 #include "Misc/AssertionMacros.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
-#include "Misc/TransactionallySafeRWScopeLock.h"
 #include "Serialization/Archive.h"
 #include "Serialization/StructuredArchive.h"
 #include "Serialization/StructuredArchiveAdapters.h"
@@ -181,7 +180,7 @@ FCustomVersionContainer FCurrentCustomVersions::GetAll()
 	FStaticCustomVersionRegistry& Registry = FStaticCustomVersionRegistry::Get();
 
 	{
-		FTransactionallySafeReadScopeLock Scope(Registry.Lock);
+		UE::TReadScopeLock Scope(Registry.Lock);
 
 		if (Registry.Queue.Num() == 0)
 		{
@@ -198,7 +197,7 @@ TOptional<FCustomVersion> FCurrentCustomVersions::Get(const FGuid& Guid)
 {
 	FStaticCustomVersionRegistry& Registry = FStaticCustomVersionRegistry::Get();
 
-	FTransactionallySafeReadScopeLock Scope(Registry.Lock);
+	UE::TReadScopeLock Scope(Registry.Lock);
 	return Registry.Find(Guid);
 }
 
@@ -210,7 +209,7 @@ TArray<FCustomVersionDifference> FCurrentCustomVersions::Compare(const FCustomVe
 	{
 		FStaticCustomVersionRegistry& Registry = FStaticCustomVersionRegistry::Get();
 
-		FTransactionallySafeReadScopeLock Scope(Registry.Lock);
+		UE::TReadScopeLock Scope(Registry.Lock);
 
 		for (const FCustomVersion& CompareVersion : CompareVersions)
 		{

@@ -16,7 +16,8 @@
 #include "PropertyPairsMap.h"
 #include "ComponentInstanceDataCache.h"
 #include "Experimental/ConcurrentLinearAllocator.h"
-#include "Misc/TransactionallySafeRWScopeLock.h"
+#include "Misc/ScopeRWLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "ActorComponent.generated.h"
 
 struct FTypedElementHandle;

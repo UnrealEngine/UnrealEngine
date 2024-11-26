@@ -17,7 +17,6 @@
 #include "MovieSceneBindingReferences.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
-#include "Misc/TransactionallySafeRWScopeLock.h"
 
 namespace UE
 {
@@ -79,14 +78,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 IMovieScenePlayer* IMovieScenePlayer::Get(uint16 InUniqueIndex)
 {
-	FTransactionallySafeReadScopeLock ScopeLock(UE::MovieScene::GGlobalPlayerRegistryLock);
+	UE::TReadScopeLock ScopeLock(UE::MovieScene::GGlobalPlayerRegistryLock);
 	check(UE::MovieScene::GGlobalPlayerRegistry.IsValidIndex(InUniqueIndex));
 	return UE::MovieScene::GGlobalPlayerRegistry[InUniqueIndex];
 }
 
 void IMovieScenePlayer::Get(TArray<IMovieScenePlayer*>& OutPlayers, bool bOnlyUnstoppedPlayers)
 {
-	FTransactionallySafeReadScopeLock ScopeLock(UE::MovieScene::GGlobalPlayerRegistryLock);
+	UE::TReadScopeLock ScopeLock(UE::MovieScene::GGlobalPlayerRegistryLock);
 	for (auto It = UE::MovieScene::GGlobalPlayerRegistry.CreateIterator(); It; ++It)
 	{
 		if (IMovieScenePlayer* Player = *It)

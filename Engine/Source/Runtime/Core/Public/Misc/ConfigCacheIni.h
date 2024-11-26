@@ -32,7 +32,7 @@
 #include "Misc/ConfigTypes.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeRWLock.h"
-#include "Misc/TransactionallySafeRWScopeLock.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Serialization/Archive.h"
 #include "Serialization/StructuredArchive.h"
 #include "Serialization/StructuredArchiveAdapters.h"
@@ -624,32 +624,32 @@ public:
 	UE_DEPRECATED(5.4, "Use FindSection, and/or use the new AddToSection, etc APIs to modify sections without retrieving the section. See top of ConfigCacheIni.h for more info.")
 	FORCEINLINE const FConfigSection* Find(const FString& SectionName) const
 	{
-		FTransactionallySafeReadScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Find(SectionName);
 	}
 
 	UE_DEPRECATED(5.4, "Use FindSection, and/or use the new AddToSection, etc APIs to modify sections without retrieving the section. See top of ConfigCacheIni.h for more info.")
 	FORCEINLINE FConfigSection* Find(const FString& SectionName)
 	{
-		FTransactionallySafeReadScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Find(SectionName);
 	}
 
 	FORCEINLINE const FConfigSection* FindSection(const FString& SectionName) const
 	{
-		FTransactionallySafeReadScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Find(SectionName);
 	}
 
 	FORCEINLINE int32 Num() const
 	{
-		FTransactionallySafeReadScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Num();
 	}
 
 	FORCEINLINE bool IsEmpty() const
 	{
-		FTransactionallySafeReadScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::IsEmpty();
 	}
 
@@ -661,19 +661,19 @@ public:
 
 	FORCEINLINE bool Contains(const FString& SectionName) const
 	{
-		FTransactionallySafeReadScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Contains(SectionName);
 	}
 
 	FORCEINLINE int32 GetKeys(TArray<FString>& Keys) const
 	{
-		FTransactionallySafeReadScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::GetKeys(Keys);
 	}
 
 	FORCEINLINE int32 GetKeys(TSet<FString>& Keys) const
 	{
-		FTransactionallySafeReadScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::GetKeys(Keys);
 	}
 
@@ -729,26 +729,26 @@ public:
 	UE_DEPRECATED(5.4, "Use const ranged for iterators, (wrap your FConfigFile variable in AsConst to force the const iterator). See top of ConfigCacheIni.h for more info.")
 	FORCEINLINE TRangedForIterator begin()
 	{
-		FTransactionallySafeReadScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return TRangedForIterator(Pairs.begin());
 	}
 
 	FORCEINLINE TRangedForConstIterator begin() const
 	{
-		FTransactionallySafeReadScopeLock ScopeLock(ConfigFileMapLock); 
+		UE::TReadScopeLock ScopeLock(ConfigFileMapLock); 
 		return TRangedForConstIterator(Pairs.begin());
 	}
 
 	UE_DEPRECATED(5.4, "Use const ranged for iterators, (wrap your FConfigFile variable in AsConst to force the const iterator). See top of ConfigCacheIni.h for more info.")
 	FORCEINLINE TRangedForIterator end()
 	{
-		FTransactionallySafeReadScopeLock ScopeLock(ConfigFileMapLock); 
+		UE::TReadScopeLock ScopeLock(ConfigFileMapLock); 
 		return TRangedForIterator(Pairs.end());
 	}
 
 	FORCEINLINE TRangedForConstIterator end() const
 	{
-		FTransactionallySafeReadScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return TRangedForConstIterator(Pairs.end());
 	}
 	
@@ -825,7 +825,7 @@ private:
 
 	FORCEINLINE FConfigSection* FindInternal(const FString& SectionName)
 	{
-		FTransactionallySafeReadScopeLock ScopeLock(ConfigFileMapLock);
+		UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Find(SectionName);
 	};
 

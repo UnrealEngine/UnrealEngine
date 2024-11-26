@@ -87,7 +87,7 @@ void FModularVehicleSimulation::SimulateModuleTree(UWorld* InWorld, float DeltaS
 		//		, *Proxy->GetParticle_Internal()->W().ToString()));
 		//}
 
-		FTransactionallySafeReadScopeLock InputConfigLock(InputConfigurationLock);
+		UE::TReadScopeLock InputConfigLock(InputConfigurationLock);
 
 		FModuleInputContainer Container = InputData.PhysicsInputs.NetworkInputs.VehicleInputs.Container;
 		FInputInterface InputInterface(InputNameMap, Container);

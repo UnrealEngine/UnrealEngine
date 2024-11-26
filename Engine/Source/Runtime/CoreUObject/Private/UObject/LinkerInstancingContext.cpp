@@ -10,7 +10,6 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeRWLock.h"
-#include "Misc/TransactionallySafeRWScopeLock.h"
 
 LLM_DEFINE_TAG(Loading_LinkerInstancingContext);
 
@@ -59,7 +58,7 @@ public:
 
 	bool FindPackageMapping(FName Original, FName& Instanced) const
 	{
-		FTransactionallySafeReadScopeLock ScopeLock(Lock);
+		UE::TReadScopeLock ScopeLock(Lock);
 		LLM_SCOPE_BYTAG(Loading_LinkerInstancingContext);
 		if (const FName* InstancedPtr = InstancedPackageMap.InstancedPackageMapping.Find(Original))
 		{
@@ -71,14 +70,14 @@ public:
 
 	void FixupSoftObjectPath(FSoftObjectPath& InOutSoftObjectPath) const
 	{
-		FTransactionallySafeReadScopeLock ScopeLock(Lock);
+		UE::TReadScopeLock ScopeLock(Lock);
 		LLM_SCOPE_BYTAG(Loading_LinkerInstancingContext);
 		InstancedPackageMap.FixupSoftObjectPath(InOutSoftObjectPath);
 	}
 
 	FSoftObjectPath RemapPath(const FSoftObjectPath& Path) const
 	{
-		FTransactionallySafeReadScopeLock ScopeLock(Lock);
+		UE::TReadScopeLock ScopeLock(Lock);
 		if (const FTopLevelAssetPath* Remapped = PathMapping.Find(Path.GetAssetPath()))
 		{
 			return FSoftObjectPath(*Remapped, Path.GetSubPathString());
@@ -88,7 +87,7 @@ public:
 
 	bool IsInstanced() const
 	{
-		FTransactionallySafeReadScopeLock ScopeLock(Lock);
+		UE::TReadScopeLock ScopeLock(Lock);
 		return InstancedPackageMap.IsInstanced() || InstancedPackageMapFunc || PathMapping.Num() > 0;
 	}
 
@@ -121,7 +120,7 @@ public:
 
 	bool HasTag(FName Tag) const
 	{
-		FTransactionallySafeReadScopeLock ScopeLock(Lock);
+		UE::TReadScopeLock ScopeLock(Lock);
 		return Tags.Contains(Tag);
 	}
 
@@ -154,7 +153,7 @@ public:
 
 		FName RemappedPackageName;
 		{
-			FTransactionallySafeReadScopeLock ScopeLock(Lock);
+			UE::TReadScopeLock ScopeLock(Lock);
 			RemappedPackageName = InstancedPackageMap.RemapPackage(PackageName);
 
 			if ((RemappedPackageName == PackageName) && InstancedPackageMapFunc)

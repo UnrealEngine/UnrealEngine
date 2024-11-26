@@ -404,7 +404,7 @@ bool FVisualLogger::ExecuteOnLastEntryForObject(const UObject* Object, TFunction
 {
 	const UObject* LogOwner = nullptr;
 	{
-		FTransactionallySafeReadScopeLock Lock(RedirectRWLock);
+		UE::TReadScopeLock Lock(RedirectRWLock);
 		LogOwner = FindRedirectionInternal(Object);
 	}
 
@@ -426,7 +426,7 @@ FVisualLogEntry* FVisualLogger::GetEntryToWrite(const UObject* Object, const dou
 {
 	const UObject* LogOwner = nullptr;
 	{
-		FTransactionallySafeReadScopeLock Lock(RedirectRWLock);
+		UE::TReadScopeLock Lock(RedirectRWLock);
 		LogOwner = FindRedirectionInternal(Object);
 	}
 	if (LogOwner == nullptr)
@@ -582,7 +582,7 @@ FVisualLogEntry* FVisualLogger::GetEntryToWriteInternal(const UObject* Object, c
 			CurrentEntry->bIsLocationValid = true;
 		}
 
-		FTransactionallySafeReadScopeLock RedirectScopeLock(RedirectRWLock);
+		UE::TReadScopeLock RedirectScopeLock(RedirectRWLock);
 		FOwnerToChildrenRedirectionMap& RedirectionMap = GetRedirectionMap(LogOwner);
 		if (const IVisualLoggerDebugSnapshotInterface* DebugSnapshotInterface = Cast<const IVisualLoggerDebugSnapshotInterface>(LogOwner))
 		{

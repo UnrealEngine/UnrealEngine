@@ -1085,7 +1085,7 @@ UE::ConfigAccessTracking::FFile* FConfigFile::GetFileAccess() const
 
 bool FConfigFile::operator==( const FConfigFile& Other ) const
 {
-	FTransactionallySafeReadScopeLock ScopeLock(ConfigFileMapLock);
+	UE::TReadScopeLock ScopeLock(ConfigFileMapLock);
 
 	if ( Pairs.Num() != Other.Pairs.Num() )
 		return 0;

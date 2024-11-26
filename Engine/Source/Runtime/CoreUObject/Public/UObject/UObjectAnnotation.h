@@ -13,7 +13,6 @@
 #include "Misc/ScopeRWLock.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 #include "Misc/TransactionallySafeRWLock.h"
-#include "Misc/TransactionallySafeRWScopeLock.h"
 
 /**
 * FUObjectAnnotationSparse is a helper class that is used to store sparse, slow, temporary, editor only, external 
@@ -867,7 +866,7 @@ public:
 
 		UE_AUTORTFM_OPEN
 		{
-			FTransactionallySafeReadScopeLock AnnotationArrayLock(AnnotationArrayCritical);
+			UE::TReadScopeLock AnnotationArrayLock(AnnotationArrayCritical);
 
 			const int32 ChunkIndex = Index / NumAnnotationsPerChunk;
 			if (ChunkIndex < Chunks.Num())
