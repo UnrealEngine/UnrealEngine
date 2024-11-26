@@ -384,6 +384,38 @@ public:
 	virtual void ResetLightColor(int32 ControllerId) override { }
 	APPLICATIONCORE_API virtual void SetDeviceProperty(int32 ControllerId, const FInputDeviceProperty* Property) override;
 
+	// Touchpad Sensitivity
+	/** On Windows 10 22H2 and later where we can set the touchpad sensitivity system wide setting force it to most sensitive so that touch swipes are not ignored while keyboard keys are being depressed.
+	 * IF the setting is actually changed the system call that changes it can block for approximately 1 second.  Because that is a pretty long time, potentially delaying game startup
+	 * an argument exists on the Apply function which will allow the application of the setting to be done asynchronously.  The Remove function has no such option. Both functions will block for 
+	 * an outstanding Apply system call (With a timeout).  The end result here is that one can use the parameter to prevent the Apply function from potentially blocking for a long time, but the Remove function can then 
+	 * potentially block for two system calls.  It is expected and reccomended that the real world usage patterns make the double-block rare.
+	 */
+	enum class EForceMaxTouchpadSensitivityAsyncBehavior : uint8
+	{
+		AllowAsynchronous, // This function may defer the system call that actually changes the setting in order to avoid blocking for a long time.
+		RequireBlocking // This function will not return until the system call returns.
+	};
+	APPLICATIONCORE_API void ApplyForceMaxTouchpadSensitivity(EForceMaxTouchpadSensitivityAsyncBehavior AsyncBehavior);
+	APPLICATIONCORE_API void RemoveForceMaxTouchpadSensitivity();
+
+	/** If we are using the system wide setting it is possible that we could crash and fail to set it back.  Call this function to
+	 * find out if we have a system setting value we would like to restore after a crash.
+	 * If this information was passed to a separate process (perhaps by writing it to a file) that process might be able to restore the setting
+	 * after a crash.
+	 */
+	enum class EForceMaxTouchpadSensitivityRestorationValues : int32
+	{
+		SystemCallFailed = -2, // Indicates we are in a mode where restoration is desirable, but the system call failed.  Most likely callers should do nothing.
+		RestorationNotNeeded = -1,  // Indicates restoration is unnecessary (either the system setting was already MostSensitive, we can't change the setting, or the system is fully capable of restoring itself.)
+		TOUCHPAD_SENSITIVITY_LEVEL_MOST_SENSITIVE = 0x00000000,  // These values one would restore with ::SystemParametersInfo(SPI_SETTOUCHPADPARAMETERS, ...
+		TOUCHPAD_SENSITIVITY_LEVEL_HIGH_SENSITIVITY = 0x00000001,
+		TOUCHPAD_SENSITIVITY_LEVEL_MEDIUM_SENSITIVITY = 0x00000002,
+		TOUCHPAD_SENSITIVITY_LEVEL_LOW_SENSITIVITY = 0x00000003,
+		TOUCHPAD_SENSITIVITY_LEVEL_LEAST_SENSITIVE = 0x00000004,
+	};
+	APPLICATIONCORE_API EForceMaxTouchpadSensitivityRestorationValues GetForceMaxTouchpadSensitivityRestorationValue();
+
 protected:
 	friend LRESULT WindowsApplication_WndProc(HWND hwnd, uint32 msg, WPARAM wParam, LPARAM lParam);
 
