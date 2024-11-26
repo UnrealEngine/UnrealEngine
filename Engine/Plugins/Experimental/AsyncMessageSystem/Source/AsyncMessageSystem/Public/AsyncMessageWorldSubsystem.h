@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Delegates/Delegate.h"		// For TMulticastDelegate
 #include "Engine/World.h"
 #include "Subsystems/WorldSubsystem.h"
 
@@ -45,6 +46,12 @@ public:
 	 */
 	template<class TMessageSystemType = FAsyncMessageSystemBase>
 	TSharedPtr<TMessageSystemType> GetSharedMessageSystem() const;
+
+	/**
+	 * Delegate which is broadcast when this subsystem's message system is shutdown. Can be used to clean up any bindings
+	 * to this subsystem's message system when the world goes out of scope
+	 */
+	TMulticastDelegate<void()> OnShutdownMessageSystem;
 	
 protected:
 
@@ -60,7 +67,7 @@ protected:
 	* Shutdown and cleans up this worlds message system. 
 	*/
 	void ShutdownMessageSystem();
-
+	
 	/**
 	 * Instance of the message system for this world subsystem. This shares the lifetime of this subsystem
 	 * and will be released in ShutdownMessageSystem, upon Deinitialize of this subsystem.

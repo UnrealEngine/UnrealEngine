@@ -6,6 +6,8 @@
 #include "HAL/Platform.h"	// For uint64 type declaration
 #include "StructUtils/StructView.h"
 
+#include "AsyncMessage.generated.h"
+
 /**
  * A single async message which has been queued for broadcasting, and listeners are
  * interested in receiving the data from.
@@ -13,8 +15,10 @@
  * Async Message Messages contain some data about when, where, and how the message was queued
  * which make it possible to synchronize game state across multiple threads with messages. 
  */
+USTRUCT(BlueprintType)
 struct ASYNCMESSAGESYSTEM_API FAsyncMessage final
 {
+	GENERATED_BODY()
 public:
 	
 	FAsyncMessage() = default;
@@ -91,6 +95,7 @@ private:
 	/**
 	 * The Async message Id which this message is a part of. 
 	 */
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category="Async Message", meta = (AllowPrivateAccess = "true"))
 	FAsyncMessageId MessageId = FAsyncMessageId::Invalid;
 
 	/**
@@ -103,11 +108,13 @@ private:
 	 *
 	 * If the MessageSourceId and MessageId are the same value, then that means that this is the childmost message.
 	 */
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category="Async Message", meta = (AllowPrivateAccess = "true"))
 	FAsyncMessageId MessageSourceId = FAsyncMessageId::Invalid;
 
 	/**
 	 * The time at which this message was queued ( FApp::GetCurrentTime() )
 	 */
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category="Async Message", meta = (AllowPrivateAccess = "true"))
 	double QueueTime = 0.0;
 
 	/**
@@ -142,6 +149,7 @@ private:
 	 * TODO: When we copy the payload data, have it use a custom linear allocator on the owning message
 	 * system to make it faster to copy and more cache friendly to the message system to iterate messages.
 	 */
+	UPROPERTY(BlueprintReadOnly, VisibleAnywhere, Category="Async Message", meta = (DisplayName="Payload", AllowPrivateAccess = "true"))
 	FInstancedStruct PayloadCopy;
 
 	// TODO: We could perhaps define a "lifetime" concept on these messages, similar to how AnimNext's

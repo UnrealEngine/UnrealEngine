@@ -6,13 +6,17 @@
 #include "Containers/UnrealString.h"	// For FString
 #include "HAL/Platform.h"				// For uint32 type declaration
 
+#include "AsyncMessageHandle.generated.h"
+
 /**
  * Handle used to identify a bound listener to an Async Message.
  * These handles are unique to each bound listener and created by the
  * owning FAsyncMessageSystemBase that the Message was bound to.
  */
+USTRUCT(BlueprintType)
 struct ASYNCMESSAGESYSTEM_API FAsyncMessageHandle final
 {
+	GENERATED_BODY()
 public:
 
 	friend class FAsyncMessageSystemBase;
@@ -70,11 +74,13 @@ private:
 	/**
 	 * The value of this internal handle.
 	 */
+	UPROPERTY(VisibleAnywhere, Category="Async Message")
 	uint32 InternalHandle = FAsyncMessageHandle::InvalidHandleIndex;
 
 	/**
 	 * The async message that this handle is bound to.
 	 */
+	UPROPERTY(VisibleAnywhere, Category="Async Message")
 	FAsyncMessageId BoundMessage = FAsyncMessageId::Invalid;
 
 	// TODO: Should these handles also have a pointer back to the message system that they

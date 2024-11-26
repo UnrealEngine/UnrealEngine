@@ -36,6 +36,8 @@ void UAsyncMessageWorldSubsystem::ShutdownMessageSystem()
 		
 		MessageSystem->Shutdown();
 		
-		MessageSystem.Reset();
+		MessageSystem.Reset();		
 	}
+	
+	OnShutdownMessageSystem.Broadcast();
 }
