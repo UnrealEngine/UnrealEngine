@@ -397,6 +397,10 @@ private:
 	/** Instances that have been queued for deletion this frame, serviced in PostActorTick */
 	TArray<FNiagaraSystemInstancePtr> DeferredDeletionQueue;
 
+#if DO_CHECK
+	bool bScalabilityManagersLocked = false;
+#endif
+
 	UPROPERTY(transient)
 	TMap<TObjectPtr<UNiagaraEffectType>, FNiagaraScalabilityManager> ScalabilityManagers;
 

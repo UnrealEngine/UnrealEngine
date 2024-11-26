@@ -1643,6 +1643,10 @@ void FNiagaraWorldManager::UpdateScalabilityManagers(float DeltaSeconds, bool bN
 	SCOPE_CYCLE_COUNTER(STAT_UpdateScalabilityManagers);
 	CSV_SCOPED_TIMING_STAT(Particles, CoreSystems_NiagaraUpdateScalabilityManagers);
 
+#if DO_CHECK
+	TGuardValue<bool> GuardScalabilityManagersLocked(bScalabilityManagersLocked, true);
+#endif
+
 	for (auto& Pair : ScalabilityManagers)
 	{
 		FNiagaraScalabilityManager& ScalabilityMan = Pair.Value;
@@ -1674,6 +1678,9 @@ void FNiagaraWorldManager::RegisterWithScalabilityManager(UNiagaraComponent* Com
 
 		if (!ScalabilityManager)
 		{
+		#if DO_CHECK
+			ensureMsgf(bScalabilityManagersLocked == false, TEXT("ScalabilityManagers modified while iterating, by Component (%s) System (%s)"), *GetNameSafe(Component), *GetNameSafe(Component ? Component->GetAsset() : nullptr));
+		#endif
 			ScalabilityManager = &ScalabilityManagers.Add(EffectType);
 			ScalabilityManager->EffectType = EffectType;
 		}
