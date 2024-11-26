@@ -607,11 +607,6 @@ FName UHLODProxy::GenerateKeyForActor(const ALODActor* LODActor, bool bMustUndoL
 	// We get the CRC of the first actor name and various static mesh components
 	{
 		uint32 CRC = 0;
-		const AActor* FirstActor = FindFirstActor(LODActor);
-		if(FirstActor)
-		{
-			CRC = FCrc::StrCrc32(*FirstActor->GetName(), CRC);
-		}
 
 		TArray<UPrimitiveComponent*> Components;
 		ExtractComponents(LODActor, Components);
