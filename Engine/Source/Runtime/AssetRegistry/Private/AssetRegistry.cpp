@@ -415,7 +415,12 @@ public:
 	{
 		//In the editor premade Asset Registry can be enabled by a command line argument so we need to wait until the task graph is ready 
 		//before we rely on UE::AssetRegistry::Premade::IsEnabled() to return the correct result
-		bool PremadeCanBeEnabled = WITH_EDITOR || UE::AssetRegistry::Premade::IsEnabled();
+		bool PremadeCanBeEnabled =
+#if WITH_EDITOR
+			true;
+#else
+			UE::AssetRegistry::Premade::IsEnabled();
+#endif
 
 		if (PremadeCanBeEnabled)
 		{
