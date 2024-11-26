@@ -295,6 +295,11 @@ bool FControlRigEditMode::SetSequencer(TWeakPtr<ISequencer> InSequencer)
 		{
 			FControlRigEditModeToolkit::Outliner->SetEditMode(*this);
 		}
+
+		if (WeakSequencer.IsValid() && !RuntimeControlRigs.IsEmpty())
+		{
+			RequestToRecreateControlShapeActors();
+		}
 	}
 	return false;
 }
