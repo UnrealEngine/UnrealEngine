@@ -371,7 +371,6 @@ bool FNavigationElementHandle::IsValid() const
 
 TWeakObjectPtr<const UObject> FNavigationElement::GetWeakUObject() const
 {
-	checkf(IsInGameThread(), TEXT("Currenlty not allowing this to be called from non-game thread."));
 	return OwnerUObject;
 }
 
