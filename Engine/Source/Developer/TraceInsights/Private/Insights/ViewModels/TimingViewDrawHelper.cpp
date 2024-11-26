@@ -327,10 +327,7 @@ void FTimingViewDrawHelper::DrawEvents(const FTimingEventsTrackDrawState& DrawSt
 		NumMergedBoxes += DrawState.GetNumMergedBoxes();
 
 		float TopLaneY = Track.GetPosY();
-		if (!Track.IsChildTrack())
-		{
-			TopLaneY += OffsetY + Layout.TimelineDY;
-		}
+		TopLaneY += OffsetY + Layout.TimelineDY;
 		if (Track.GetChildTrack().IsValid() && Track.ChildTrack->GetHeight() > 0.0f)
 		{
 			TopLaneY += Track.ChildTrack->GetHeight() + Layout.ChildTimelineDY;

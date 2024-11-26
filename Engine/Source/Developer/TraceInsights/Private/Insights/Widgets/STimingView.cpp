@@ -856,7 +856,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	float TopOffset = 0.0f;
 	for (TSharedPtr<FBaseTimingTrack>& TrackPtr : TopDockedTracks)
 	{
-		SetTrackPosY(TrackPtr, Viewport.GetPosY() + TopOffset);
+		SetTrackPosY(*TrackPtr, Viewport.GetPosY() + TopOffset);
 		if (TrackPtr->IsVisible())
 		{
 			TopOffset += TrackPtr->GetHeight();
@@ -898,7 +898,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		float BottomDockedTrackPosY = Viewport.GetPosY() + Viewport.GetHeight() - BottomOffset + 2.0f;
 		for (TSharedPtr<FBaseTimingTrack>& TrackPtr : BottomDockedTracks)
 		{
-			SetTrackPosY(TrackPtr, BottomDockedTrackPosY);
+			SetTrackPosY(*TrackPtr, BottomDockedTrackPosY);
 			if (TrackPtr->IsVisible())
 			{
 				BottomDockedTrackPosY += TrackPtr->GetHeight();
@@ -1190,7 +1190,7 @@ void STimingView::UpdatePositionForScrollableTracks()
 	float ScrollableTrackPosY = Viewport.GetPosY() + Viewport.GetTopOffset() - Viewport.GetScrollPosY();
 	for (TSharedPtr<FBaseTimingTrack>& TrackPtr : ScrollableTracks)
 	{
-		SetTrackPosY(TrackPtr, ScrollableTrackPosY);
+		SetTrackPosY(*TrackPtr, ScrollableTrackPosY);
 		if (TrackPtr->IsVisible())
 		{
 			ScrollableTrackPosY += TrackPtr->GetHeight();
@@ -1200,12 +1200,12 @@ void STimingView::UpdatePositionForScrollableTracks()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void STimingView::SetTrackPosY(TSharedPtr<FBaseTimingTrack>& TrackPtr, float TrackPosY) const
+void STimingView::SetTrackPosY(FBaseTimingTrack& Track, float TrackPosY) const
 {
-	TrackPtr->SetPosY(TrackPosY);
-	if (TrackPtr->GetChildTrack().IsValid())
+	Track.SetPosY(TrackPosY);
+	if (Track.GetChildTrack().IsValid())
 	{
-		TrackPtr->GetChildTrack()->SetPosY(TrackPosY + this->GetViewport().GetLayout().TimelineDY + 1.0f);
+		SetTrackPosY(*Track.GetChildTrack(), TrackPosY);
 	}
 }
 
@@ -3865,6 +3865,22 @@ const TSharedPtr<FBaseTimingTrack> STimingView::GetTrackAt(float InPosX, float I
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+static bool EventBelongsToTrack(const ITimingEvent& Event, const FBaseTimingTrack* Track)
+{
+	const FBaseTimingTrack* Current = Track;
+	while (Current != nullptr)
+	{
+		if (&Event.GetTrack().Get() == Current)
+		{
+			return true;
+		}
+		Current = Current->GetChildTrack().Get();
+	}
+	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void STimingView::UpdateHoveredTimingEvent(float InMousePosX, float InMousePosY)
 {
 	TSharedPtr<FBaseTimingTrack> NewHoveredTrack = GetTrackAt(InMousePosX, InMousePosY);
@@ -3898,7 +3914,7 @@ void STimingView::UpdateHoveredTimingEvent(float InMousePosX, float InMousePosY)
 			Stopwatch.Start();
 
 			HoveredEvent = NewHoveredEvent;
-			ensure(HoveredTrack == HoveredEvent->GetTrack() || HoveredTrack->GetChildTrack() == HoveredEvent->GetTrack());
+			ensure(EventBelongsToTrack(*HoveredEvent, HoveredTrack.Get()));
 			HoveredTrack->UpdateEventStats(const_cast<ITimingEvent&>(*HoveredEvent));
 
 			Stopwatch.Update();

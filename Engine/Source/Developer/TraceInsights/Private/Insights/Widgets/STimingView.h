@@ -547,7 +547,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FReply AllowTracksToProcessOnMouseButtonUp(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 	FReply AllowTracksToProcessOnMouseButtonDoubleClick(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
 
-	void SetTrackPosY(TSharedPtr<FBaseTimingTrack>& TrackPtr, float TrackPosY) const;
+	void SetTrackPosY(FBaseTimingTrack& Track, float TrackPosY) const;
 
 	void FindFirstEvent();
 	void FindPrevEvent();
