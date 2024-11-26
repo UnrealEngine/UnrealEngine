@@ -16,21 +16,24 @@
 	"EnabledByDefault": true,
 	"Installed": false,
 	"EditorCustomVirtualPath": "WorldMetrics",
+	"SupportedPrograms": [
+		"SpatialMetricsProfiler"
+	],
 	"Modules": [
 		{
 			"Name": "WorldMetricsCore",
-			"Type": "Runtime",
+			"Type": "RuntimeAndProgram",
 			"LoadingPhase": "Default"
 		},
 		{
 			"Name": "WorldMetricsTest",
-			"Type": "Runtime",
+			"Type": "RuntimeAndProgram",
 			"LoadingPhase": "Default",
 			"TargetConfigurationDenyList": [ "Shipping" ]
 		},
 		{
 			"Name": "CsvMetrics",
-			"Type": "Runtime",
+			"Type": "RuntimeAndProgram",
 			"LoadingPhase": "Default"
 		}
 	]
