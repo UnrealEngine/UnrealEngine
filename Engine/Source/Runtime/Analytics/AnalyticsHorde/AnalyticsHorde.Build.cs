@@ -13,16 +13,7 @@ namespace UnrealBuildTool.Rules
 				"Analytics",
 				"AnalyticsET"
 				}
-			);
-
-			if (Target.bBuildEditor)
-			{
-					PrivateDependencyModuleNames.AddRange(
-						new string[] {
-						"Horde"
-						}
-					);
-				}
-			}
+			);	
+		}
 	}
 }
