@@ -5,6 +5,7 @@
 #include "Containers/StaticArray.h"
 #include "MultiGPU.h"
 #include "RHIDefinitions.h"
+#include "RHIGlobals.h"
 #include "Stats/Stats.h"
 
 struct FTextureMemoryStats
@@ -34,6 +35,17 @@ struct FTextureMemoryStats
 	
 	// 0 if streaming pool size limitation is disabled, in bytes
 	int64 TexturePoolSize = 0;
+
+	int64 GetTotalDeviceWorkingMemory() const
+	{
+		if (GRHIDeviceIsIntegrated)
+		{
+			// Max in case the device failed to report the available working memory
+			return FMath::Max(TotalGraphicsMemory, DedicatedVideoMemory);
+		}
+		
+		return DedicatedVideoMemory;
+	}
 
 	bool AreHardwareStatsValid() const
 	{

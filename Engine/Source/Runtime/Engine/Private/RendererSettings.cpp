@@ -668,7 +668,9 @@ void URendererSettings::SanatizeReflectionCaptureResolution()
 		FTextureMemoryStats TextureMemStats;
 		RHIGetTextureMemoryStats(TextureMemStats);
 
-		if (TextureMemStats.DedicatedVideoMemory > 0 && TexMemRequired > SIZE_T(TextureMemStats.DedicatedVideoMemory / 8))
+		int64 DeviceWorkingMemory = TextureMemStats.GetTotalDeviceWorkingMemory();
+		
+		if (DeviceWorkingMemory > 0 && TexMemRequired > SIZE_T(DeviceWorkingMemory / 8))
 		{
 			FNumberFormattingOptions FmtOpts = FNumberFormattingOptions()
 				.SetUseGrouping(false)
