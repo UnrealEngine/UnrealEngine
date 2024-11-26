@@ -1113,6 +1113,7 @@ void FDetailPropertyRow::MakeValueWidget( FDetailWidgetRow& Row, const TSharedPt
 		MaxWidth = InCustomRow->ValueWidget.MaxWidth;
 
 		ValueWidget->AddSlot()
+			.VAlign(VerticalAlignment)
 		[
 			InCustomRow->ValueWidget.Widget
 		];
