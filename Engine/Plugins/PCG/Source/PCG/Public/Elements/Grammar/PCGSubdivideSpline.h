@@ -28,7 +28,7 @@ protected:
 
 public:
 	/** If the subdivision with a given grammar doesn't fill the entire spline, setting it to true makes it a valid case. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings)
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	bool bAcceptIncompleteSubdivision = false;
 
 	/** Select the module height from an attribute. */
