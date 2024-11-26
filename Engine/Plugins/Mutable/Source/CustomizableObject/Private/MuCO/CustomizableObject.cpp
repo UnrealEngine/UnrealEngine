@@ -3586,7 +3586,14 @@ void UCustomizableObjectBulk::CookAdditionalFilesOverride(const TCHAR* PackageFi
 	UCustomizableObject* CustomizableObject = CastChecked<UCustomizableObject>(GetOutermostObject());
 
 	MutablePrivate::FMutableCachedPlatformData* PlatformData = CustomizableObject->GetPrivate()->CachedPlatformsData.Find(TargetPlatform->PlatformName());
-	check(PlatformData);
+	if (!PlatformData)
+	{
+		UE_LOG(LogMutable, Warning, TEXT("CookAdditionalFilesOverride: Customizable Object [%s] is missing [%s] platform data."),
+			*CustomizableObject->GetName(),
+			*TargetPlatform->PlatformName());
+
+		return;
+	}
 
 	const FString CookedBulkFileName = FString::Printf(TEXT("%s/%s"), *FPaths::GetPath(PackageFilename), *CustomizableObject->GetName());
 
