@@ -6,6 +6,7 @@
 #include "Algo/Transform.h"
 #include "AssetActionUtility.h"
 #include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "BlutilityMenuExtensions.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
@@ -36,6 +37,16 @@
 #include "UObject/UObjectIterator.h"
 
 #define LOCTEXT_NAMESPACE "BlutilityContentBrowserExtensions"
+
+namespace UE::Editor::Utilities
+{
+	bool bEnableExperimentalScriptedActionsClassSupport = false;
+	FAutoConsoleVariableRef GCvarExpiermentalScriptedActionsClassSupport(
+		TEXT("Editor.AssetActions.ExperimentalClassSupport"),
+		bEnableExperimentalScriptedActionsClassSupport,
+		TEXT("Enables experimental support for iterating the class hierarchy of blueprints for scripted asset actions."),
+		FConsoleVariableDelegate());
+}
 
 void FBlutilityContentBrowserExtensions::InstallHooks()
 {
@@ -97,10 +108,38 @@ void FBlutilityContentBrowserExtensions::RegisterMenus()
 						{
 							if (TSubclassOf<UBlueprint> AssetClass = SelectedAssetClasses[SelectedAssetIndex])
 							{
-								if (const UClass* Blueprint_ParentClass = UBlueprint::GetBlueprintParentClassFromAssetTags(Asset))
+								if (UE::Editor::Utilities::bEnableExperimentalScriptedActionsClassSupport)
 								{
-									bPassesClassFilter = 
-										Algo::AnyOf(SupportedClassPtrs, [Blueprint_ParentClass](const TSoftClassPtr<UObject>& ClassPtr){ return Blueprint_ParentClass->IsChildOf(ClassPtr.Get()); });
+									FString ClassPathAsString;
+									Asset.GetTagValue(FBlueprintTags::GeneratedClassPath, ClassPathAsString);
+									FTopLevelAssetPath AssetClassPath(ClassPathAsString);
+
+									const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+									TArray<FTopLevelAssetPath> AssetClassPathHierarchy;
+									AssetRegistry.GetAncestorClassNames(AssetClassPath, AssetClassPathHierarchy);
+									AssetClassPathHierarchy.Insert(AssetClassPath, 0);
+
+									for (const FTopLevelAssetPath& ClassPath : AssetClassPathHierarchy)
+									{
+										bPassesClassFilter = Algo::AnyOf(SupportedClassPtrs,
+											[ClassPath](const TSoftClassPtr<UObject>& ClassPtr)
+											{
+												return ClassPtr.ToSoftObjectPath() == FSoftObjectPath(ClassPath);
+											});
+
+										if (bPassesClassFilter)
+										{
+											break;
+										}
+									}
+								}
+								else
+								{
+									if (const UClass* Blueprint_ParentClass = UBlueprint::GetBlueprintParentClassFromAssetTags(Asset))
+									{
+										bPassesClassFilter = 
+											Algo::AnyOf(SupportedClassPtrs, [Blueprint_ParentClass](const TSoftClassPtr<UObject>& ClassPtr){ return Blueprint_ParentClass->IsChildOf(ClassPtr.Get()); });
+									}
 								}
 							}
 						}
