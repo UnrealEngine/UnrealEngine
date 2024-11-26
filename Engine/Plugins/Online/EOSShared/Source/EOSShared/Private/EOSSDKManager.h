@@ -67,7 +67,7 @@ public:
 	virtual TSharedRef<IEOSFastTickLock> GetFastTickLock() override;
 	// End IEOSSDKManager
 
-	EOS_EResult Initialize();
+	virtual EOS_EResult Initialize();
 	void Shutdown();
 
 protected:
