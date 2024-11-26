@@ -44,6 +44,7 @@ FAnimSubsystem_Base& FAnimSubsystem_Base::operator =(const FAnimSubsystem_Base& 
 {
 	// Need to perform a lock as copying can race with PatchValueHandlers in async loading thread-enabled builds
 	FScopeLock Lock(&ValueHandlersCriticalSection);
+	FScopeLock OtherLock(&Other.ValueHandlersCriticalSection);
 
 	ExposedValueHandlers = Other.ExposedValueHandlers;
 

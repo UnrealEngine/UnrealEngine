@@ -28,6 +28,6 @@ struct FAnimSubsystem_Base : public FAnimSubsystem
 	ENGINE_API void PatchValueHandlers(UClass* InClass);
 
 private:
-	FCriticalSection ValueHandlersCriticalSection;
+	mutable FCriticalSection ValueHandlersCriticalSection;
 	TArray<FExposedValueHandler> ExposedValueHandlers;
 };
