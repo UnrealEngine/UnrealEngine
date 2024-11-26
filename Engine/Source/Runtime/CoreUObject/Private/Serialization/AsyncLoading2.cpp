@@ -8623,6 +8623,8 @@ bool FAsyncLoadingThread2::Init()
 
 uint32 FAsyncLoadingThread2::Run()
 {
+	const FTaskTagScope AsyncLoadingScope(ETaskTag::EAsyncLoadingThread);
+
 	LLM_SCOPE(ELLMTag::AsyncLoading);
 
 	AsyncLoadingThreadID = FPlatformTLS::GetCurrentThreadId();
