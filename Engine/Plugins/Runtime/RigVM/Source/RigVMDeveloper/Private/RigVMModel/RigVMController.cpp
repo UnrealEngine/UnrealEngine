@@ -18042,7 +18042,7 @@ bool URigVMController::GenerateNewPinInfos(const FRigVMRegistry& Registry, URigV
 					}
 					else
 					{
-						ReportErrorf(
+						ReportAndNotifyErrorf(
 							TEXT("Control Rig '%s', Type of Variable '%s' cannot be resolved."),
 							*InNode->GetOutermost()->GetPathName(),
 							*Variable.Name.ToString()

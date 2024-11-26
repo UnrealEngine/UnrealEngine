@@ -522,7 +522,6 @@ bool RigVMTypeUtils::CPPTypeFromExternalVariable(const FRigVMExternalVariable& I
 	}
 	else
 	{
-		check(false);
 		return false;
 	}
 		
