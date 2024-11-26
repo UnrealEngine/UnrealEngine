@@ -49,7 +49,7 @@ bool NiagaraValidation::HasValidationRules(UNiagaraSystem* NiagaraSystem)
 			for (const TSoftObjectPtr<UNiagaraValidationRuleSet>& ValidationRuleSetPtr : EditorSettings->DefaultValidationRuleSets)
 			{
 				const UNiagaraValidationRuleSet* ValidationRuleSet = ValidationRuleSetPtr.LoadSynchronous();
-				if (ValidationRuleSet != nullptr && ValidationRuleSet->ValidationRules.Num() > 0)
+				if (ValidationRuleSet != nullptr && ValidationRuleSet->HasAnyRules())
 				{
 					return true;
 				}
@@ -58,14 +58,17 @@ bool NiagaraValidation::HasValidationRules(UNiagaraSystem* NiagaraSystem)
 
 		if (UNiagaraEffectType* EffectType = NiagaraSystem->GetEffectType())
 		{
-			if (EffectType->ValidationRules.Num() > 0)
+			for (UNiagaraValidationRule* Rule : EffectType->ValidationRules)
 			{
-				return true;
+				if (Rule != nullptr)
+				{
+					return true;
+				}
 			}
 
 			for (UNiagaraValidationRuleSet* ValidationRuleSet : EffectType->ValidationRuleSets)
 			{
-				if (ValidationRuleSet != nullptr && ValidationRuleSet->ValidationRules.Num() > 0)
+				if (ValidationRuleSet != nullptr && ValidationRuleSet->HasAnyRules())
 				{
 					return true;
 				}

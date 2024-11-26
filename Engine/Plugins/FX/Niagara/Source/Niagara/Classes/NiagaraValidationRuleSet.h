@@ -13,6 +13,10 @@ class UNiagaraValidationRuleSet : public UObject
 {
 	GENERATED_BODY()
 public:
+	bool HasAnyRules() const
+	{
+		return ValidationRules.ContainsByPredicate([](UNiagaraValidationRule* Rule) { return Rule != nullptr; });
+	}
 
 	UPROPERTY(EditAnywhere, Category = "Validation", Instanced)
 	TArray<TObjectPtr<UNiagaraValidationRule>> ValidationRules;
