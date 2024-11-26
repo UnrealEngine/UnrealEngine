@@ -31,6 +31,7 @@ public:
 	FAndroidMediaTextureSample()
 		: Buffer(nullptr)
 		, BufferSize(0)
+		, ExternalTexture(false)
 		, Dim(FIntPoint::ZeroValue)
 		, Duration(FTimespan::Zero())
 		, Time(FTimespan::Zero())
@@ -66,7 +67,7 @@ public:
 	 * @param InDuration The duration for which the sample is valid.
 	 * @return true on success, false otherwise.
 	 */
-	bool Initialize(const FIntPoint& InDim, FTimespan InDuration, FTimespan InTime = FTimespan::Zero())
+	bool Initialize(const FIntPoint& InDim, FTimespan InDuration)
 	{
 		if (InDim.GetMin() <= 0)
 		{
@@ -75,9 +76,19 @@ public:
 
 		Dim = InDim;
 		Duration = InDuration;
-		Time = InTime;
-
+		Time = FTimespan::Zero();
+		ExternalTexture = false;
+		
 		return true;
+	}
+	
+	/**
+	 * Initialize the sample as an external image reference.
+	 */
+	void InitializeExternalTexture(FTimespan InTime)
+	{
+		Time = InTime;
+		ExternalTexture = true;
 	}
 
 	/**
@@ -215,6 +226,11 @@ public:
 		return FMediaTimeStamp(Time);
 	}
 
+	virtual bool IsExternalImage() const override
+	{
+		return ExternalTexture;
+	}
+	
 	void UpdateTimeDuration(FTimespan InTime, FTimespan InDuration)
 	{
 		Time = InTime;
@@ -253,6 +269,9 @@ private:
 	/** Current allocation size of Buffer. */
 	SIZE_T BufferSize;
 
+	/** Flag indicating if this is an external image reference. */
+	bool ExternalTexture;
+	
 	/** Width and height of the texture sample. */
 	FIntPoint Dim;
 

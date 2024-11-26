@@ -550,7 +550,7 @@ void ReadTextureExternalPS(
 	out float4 OutColor : SV_Target0)
 {
 	float2 UV = float2(dot(InUV, ReadTextureExternalUB.ScaleRotation.xy), dot(InUV, ReadTextureExternalUB.ScaleRotation.zw)) + ReadTextureExternalUB.Offset;
-	float4 RGBOut = TextureExternalSample(InExternalTexture, ReadTextureExternalUB.SamplerP, UV).gbra;
+	float4 RGBOut = TextureExternalSample(InExternalTexture, ReadTextureExternalUB.SamplerP, UV);
 	OutColor = float4(sRGBToLinear(RGBOut.xyz), 1.0);
 }
 

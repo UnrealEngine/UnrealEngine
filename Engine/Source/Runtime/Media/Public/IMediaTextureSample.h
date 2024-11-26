@@ -364,6 +364,14 @@ public:
 	}
 
 	/**
+	 * Indicate if this sample references an "external image"
+	 */
+	virtual bool IsExternalImage() const
+	{
+		return false;
+	}
+	
+	/**
 	 * Get the ScaleRotation (2x2 matrix) for the sample.
 	 *
 	 * @return FLinearColor with xy = row 0 (dotted with U), zw = row 1 (dotted with V)

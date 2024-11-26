@@ -345,11 +345,12 @@ FMediaTextureResource::FMediaTextureResource(UMediaTexture& InOwner, FIntPoint& 
 	, CurrentMipMapBias(-1)
 	, PriorSamples(FPriorSamples::Create())
 {
+	bUsesImageExternal =
 #if PLATFORM_ANDROID
-	bUsesImageExternal = !Owner.NewStyleOutput && (!FAndroidMisc::ShouldUseVulkan() && GSupportsImageExternal);
-#else
-	bUsesImageExternal = !Owner.NewStyleOutput && GSupportsImageExternal;
+		!FAndroidMisc::ShouldUseVulkan() &&
 #endif
+		!Owner.NewStyleOutput && GSupportsImageExternal;
+	
 	if (OverrideColorSpaceType != UE::Color::EColorSpace::None)
 	{
 		OverrideColorSpace.Reset(new UE::Color::FColorSpace(OverrideColorSpaceType));
@@ -528,7 +529,7 @@ void FMediaTextureResource::Render(const FRenderParams& Params)
 				// No custom conversion, we need default processing...
 
 				// Sanity check: do we have any data?
-				if (Sample->GetTexture() == nullptr && Sample->GetBuffer() == nullptr)
+				if (!Sample->IsExternalImage() && Sample->GetTexture() == nullptr && Sample->GetBuffer() == nullptr)
 				{
 					UseSample = false;
 				}

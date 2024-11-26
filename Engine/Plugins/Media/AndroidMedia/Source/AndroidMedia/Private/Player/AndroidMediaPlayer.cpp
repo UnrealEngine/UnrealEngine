@@ -492,7 +492,7 @@ static void ConditionalInitializeVideoTexture_RenderThread(TWeakPtr<FJavaAndroid
 		PinnedJavaMediaPlayer->SetVideoTextureValid(false);
 
 #if ANDROIDMEDIAPLAYER_USE_NATIVELOGGING
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Fetch RT: Created VideoTexture: %d - %s"), *reinterpret_cast<int32*>(VideoTexture->GetNativeResource()), *PlayerGuid.ToString());
+		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Fetch RT: Created VideoTexture for Player: %s"), *PlayerGuid.ToString());
 #endif
 	}
 }
@@ -763,7 +763,7 @@ void FAndroidMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan /*Timecode*/)
 
 		auto VideoSample = VideoSamplePool->AcquireShared();
 		const FJavaAndroidMediaPlayer::FVideoTrack VideoTrack = VideoTracks[SelectedVideoTrack];
-		if (!VideoSample->Initialize(VideoTrack.Dimensions, FTimespan::FromSeconds(1.0 / VideoTrack.FrameRate), FTimespan::FromMilliseconds(JavaMediaPlayer->GetCurrentPosition())))
+		if (!VideoSample->Initialize(VideoTrack.Dimensions, FTimespan::FromSeconds(1.0 / VideoTrack.FrameRate)))
 		{
 			return;
 		}
@@ -806,6 +806,10 @@ void FAndroidMediaPlayer::TickFetch(FTimespan DeltaTime, FTimespan /*Timecode*/)
 					PinnedJavaMediaPlayer->SetVideoTextureValid(true);
 				}
 
+				const int32 CurrentFramePosition = PinnedJavaMediaPlayer->GetCurrentPosition();
+				const FTimespan Time = FTimespan::FromMilliseconds(CurrentFramePosition);
+				
+				Params.VideoSample->InitializeExternalTexture(Time);
 				// Add a dummy video sample
 				// (actual data flows "on the side" via external texture mechanism)
 				PinnedSamples->AddVideo(Params.VideoSample);
