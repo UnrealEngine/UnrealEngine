@@ -185,6 +185,8 @@ public:
 	// Returns true if InstanceTransforms has been consumed to spawn Mass entities
 	bool HasSpawnedEntities() const;
 
+	bool CanHydrate() const;
+
 	// Returns the total instance count, including both valid & invalid instances e.g: GetNumFreeInstances() + NumValidInstances
 	// Useful for iterating by FInstancedActorsInstanceIndex or allocating same-sized instance data arrays
 	int32 GetNumInstances() const;
@@ -501,6 +503,8 @@ private:
 	UPROPERTY(Transient)
 	FGameplayTagContainer CombinedTags;
 
+	bool bCanHydrate = true;
+
 	TSharedPtr<UE::InstancedActors::FExemplarActorData> ExemplarActorData;
 
 	struct FSetReplicatedActorRequests
@@ -515,3 +519,11 @@ private:
 	};
 	TArray<FSetReplicatedActorRequests> CachedSetReplicatedActorRequests;
 };
+
+//-----------------------------------------------------------------------------
+// INLINES
+//-----------------------------------------------------------------------------
+inline bool UInstancedActorsData::CanHydrate() const
+{
+	return bCanHydrate;
+}

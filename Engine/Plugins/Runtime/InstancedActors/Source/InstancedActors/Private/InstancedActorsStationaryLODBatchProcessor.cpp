@@ -69,6 +69,40 @@ static FAutoConsoleVariableRef AnonymousCVars[] = {
 
 } // UE::Mass::Tweakables
 
+namespace UE::InstancedActors
+{
+	bool EnablePhysicForVisualization(uint8 /*VisualizationIndex*/, const FInstancedActorsVisualizationInfo& Visualization)
+	{
+		for (const TObjectPtr<UInstancedStaticMeshComponent>& ISMComponent : Visualization.ISMComponents)
+		{
+			if (ISMComponent)
+			{
+				if (ISMComponent->IsRegistered())
+				{
+					ISMComponent->CreatePhysicsState(/*bAllowDeferral=*/true);
+				}
+				else
+				{
+					UE_LOG(LogInstancedActors, Error, TEXT("Failed to call CreatePhysicsState() on component '%s', because component is not registered."), *GetFullNameSafe(ISMComponent));
+				}
+			}
+		}
+		return true;
+	}
+
+	bool DisablePhysicForVisualization(uint8 /*VisualizationIndex*/, const FInstancedActorsVisualizationInfo& Visualization)
+	{
+		for (const TObjectPtr<UInstancedStaticMeshComponent>& ISMComponent : Visualization.ISMComponents)
+		{
+			if (ISMComponent)
+			{
+				ISMComponent->DestroyPhysicsState();
+			}
+		}
+		return true;
+	}
+}
+
 //-----------------------------------------------------------------------------
 // UInstancedActorsStationaryLODBatchProcessor
 //-----------------------------------------------------------------------------
@@ -246,10 +280,11 @@ void UInstancedActorsStationaryLODBatchProcessor::Execute(FMassEntityManager& En
 						NewBulkLOD = EInstancedActorsBulkLOD::Low;
 					}
 
-					static EInstancedActorsBulkLOD BulkLODOverride = EInstancedActorsBulkLOD::MAX;
-					if (BulkLODOverride != EInstancedActorsBulkLOD::MAX)
+					EInstancedActorsBulkLOD BulkLODOverriddenByNonHydrating = EInstancedActorsBulkLOD::MAX;
+					if (NewBulkLOD == EInstancedActorsBulkLOD::Detailed && InstanceData->CanHydrate() == false)
 					{
-						NewBulkLOD = BulkLODOverride;
+						BulkLODOverriddenByNonHydrating = NewBulkLOD;
+						NewBulkLOD = EInstancedActorsBulkLOD::Medium;
 					}
 
 					check(NewBulkLOD != EInstancedActorsBulkLOD::MAX);
@@ -264,48 +299,19 @@ void UInstancedActorsStationaryLODBatchProcessor::Execute(FMassEntityManager& En
 							ManagerSharedFragment.BulkLOD = NewBulkLOD;
 							AInstancedActorsManager::UpdateInstanceStats(InstanceData->NumInstances, ManagerSharedFragment.BulkLOD, true);
 						}
-
 						// Toggles physics state for the IA's ISM depending on the new bulk LOD value.
 						// If enabled = physics on, else = physics off.				
 						if (UE::Mass::Tweakables::bControlPhysicsState && Settings.bControlPhysicsState)
 						{
-							if (NewBulkLOD == EInstancedActorsBulkLOD::Detailed)
+							if (NewBulkLOD == EInstancedActorsBulkLOD::Detailed || BulkLODOverriddenByNonHydrating == EInstancedActorsBulkLOD::Detailed)
 							{
-								InstanceData->ForEachVisualization([](uint8 VisualizationIndex, const FInstancedActorsVisualizationInfo& Visualization)
-								{
-									for (const TObjectPtr<UInstancedStaticMeshComponent>& ISMComponent : Visualization.ISMComponents)
-									{
-										if (ISMComponent)
-										{
-											if (ISMComponent->IsRegistered())
-											{
-												ISMComponent->CreatePhysicsState(/*bAllowDeferral=*/true);
-											}
-											else
-											{
-												UE_LOG(LogInstancedActors, Error, TEXT("Failed to call CreatePhysicsState() on component '%s', because component is not registered."), *GetFullNameSafe(ISMComponent));
-											}
-										}
-									}
-									return true;
-								});
+								InstanceData->ForEachVisualization(&UE::InstancedActors::EnablePhysicForVisualization);
 							}
 							else
 							{
-								InstanceData->ForEachVisualization([](uint8 VisualizationIndex, const FInstancedActorsVisualizationInfo& Visualization)
-								{
-									for (const TObjectPtr<UInstancedStaticMeshComponent>& ISMComponent : Visualization.ISMComponents)
-									{
-										if (ISMComponent)
-										{
-											ISMComponent->DestroyPhysicsState();
-										}
-									}
-									return true;
-								});
+								InstanceData->ForEachVisualization(UE::InstancedActors::DisablePhysicForVisualization);
 							}
 						}
-
 						{
 							// Toggles visibility for the IA's ISM depending on the new bulk LOD value.
 							// If enabled = use default visibility (probably on), else = physics off.

@@ -2,6 +2,7 @@
 
 #include "InstancedActorsVisualizationProcessor.h"
 #include "MassStationaryISMSwitcherProcessor.h"
+#include "InstancedActorsTypes.h"
 
 
 UInstancedActorsVisualizationProcessor::UInstancedActorsVisualizationProcessor()
@@ -22,5 +23,6 @@ void UInstancedActorsVisualizationProcessor::ConfigureQueries(const TSharedRef<F
 	Super::ConfigureQueries(EntityManager);
 
 	EntityQuery.ClearTagRequirements(FMassTagBitSet(*FMassVisualizationProcessorTag::StaticStruct()));
+	EntityQuery.AddTagRequirement<FInstancedActorsHydratableTag>(EMassFragmentPresence::All);
 	EntityQuery.AddTagRequirement<FInstancedActorsVisualizationProcessorTag>(EMassFragmentPresence::All);
 }

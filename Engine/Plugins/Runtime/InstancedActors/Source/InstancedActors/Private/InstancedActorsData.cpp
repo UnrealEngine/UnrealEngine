@@ -160,6 +160,13 @@ namespace UE::InstancedActors
 			bEnableReleasingEntityTemplatesAndExemplarActors,
 			TEXT("If enabled (default) instanced actors will release created entity templates and exemplar actors from central systems. Allows resources that are no longer in use to be garbage collected."),
 			ECVF_Default);
+
+		bool bCanHydrateLogicEnabled = true;
+		FAutoConsoleVariableRef CVarCanHydrateLogicEnabled(
+			TEXT("IA.EnableCanHydrateLogic"),
+			bCanHydrateLogicEnabled,
+			TEXT("Toggles special handling of instanced marked as non-hydrating via settings (MaxActorDistance ==0)"),
+			ECVF_Default);
 	} // CVars
 
 	namespace Helpers
@@ -265,6 +272,8 @@ void UInstancedActorsData::Initialize()
 	const uint8 VisualizationIndex = AddVisualization(DefaultVisualiation);
 	check(VisualizationIndex == 0);
 
+	bCanHydrate = (UE::InstancedActors::CVars::bCanHydrateLogicEnabled == false) || (Settings == nullptr) || Settings->MaxActorDistance > 0;
+
 	// Create entity template
 	CreateEntityTemplate(*ExemplarActor);
 
@@ -312,6 +321,11 @@ void UInstancedActorsData::CreateEntityTemplate(const AActor& ExemplarActor)
 	const FMassEntityTemplate& BaseEntityTemplate = EntityConfig.GetOrCreateEntityTemplate(*World);
 
 	FMassEntityTemplateData ModifiedTemplate(BaseEntityTemplate);
+	if (bCanHydrate)
+	{
+		ModifiedTemplate.AddTag<FInstancedActorsHydratableTag>();
+	}
+
 	ModifyEntityTemplate(ModifiedTemplate, ExemplarActor);
 	
 	// Allow UInstancedActorsComponent's to extend entity template

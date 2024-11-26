@@ -323,3 +323,9 @@ struct FInstancedActorsFragment : public FMassFragment
 	UPROPERTY()
 	FInstancedActorsInstanceIndex InstanceIndex;
 };
+
+USTRUCT()
+struct INSTANCEDACTORS_API FInstancedActorsHydratableTag : public FMassTag
+{
+	GENERATED_BODY();
+};

@@ -1657,28 +1657,31 @@ AActor* AInstancedActorsManager::FindActorInternal(const FActorInstanceHandle& H
 		const UInstancedActorsData* InstanceData = PerActorClassInstanceData[InstancedActorDataIndex];
 		check(IsValid(InstanceData));
 
-		const FMassEntityHandle EntityHandle = InstanceData->GetEntityHandleForIndex(InternalInstanceIndex);
-		// note that it's possible that InternalInstanceIndex points at a no-longer-valid entity, if
-		// the entity got already destroyed due to other responses to the physics query that
-		// generated the given FActorInstanceHandle handle. This can easily be reproduced if actors
-		// get destroyed as a result of being hit.
-		if (EntityHandle.IsValid())
+		if (InstanceData->CanHydrate())
 		{
-			const FMassEntityManager& EntityManager = GetMassEntityManagerChecked();
-			OutEntityView = FMassEntityView::TryMakeView(EntityManager, EntityHandle);
-			if (OutEntityView.IsValid())
+			const FMassEntityHandle EntityHandle = InstanceData->GetEntityHandleForIndex(InternalInstanceIndex);
+			// note that it's possible that InternalInstanceIndex points at a no-longer-valid entity, if
+			// the entity got already destroyed due to other responses to the physics query that
+			// generated the given FActorInstanceHandle handle. This can easily be reproduced if actors
+			// get destroyed as a result of being hit.
+			if (EntityHandle.IsValid())
 			{
-				if (FMassActorFragment* ActorFragment = OutEntityView.GetFragmentDataPtr<FMassActorFragment>())
+				const FMassEntityManager& EntityManager = GetMassEntityManagerChecked();
+				OutEntityView = FMassEntityView::TryMakeView(EntityManager, EntityHandle);
+				if (OutEntityView.IsValid())
 				{
-					return ActorFragment->GetMutable();
+					if (FMassActorFragment* ActorFragment = OutEntityView.GetFragmentDataPtr<FMassActorFragment>())
+					{
+						return ActorFragment->GetMutable();
+					}
 				}
-			}
 #if DO_ENSURE
-			else
-			{
-				ensureMsgf(!bEnsureOnMissingInstanceDataOrMassEntity, TEXT("Unable to fetch a valid FMassEntityView for entity handle [%s]"), *EntityHandle.DebugGetDescription());
-			}
+				else
+				{
+					ensureMsgf(!bEnsureOnMissingInstanceDataOrMassEntity, TEXT("Unable to fetch a valid FMassEntityView for entity handle [%s]"), *EntityHandle.DebugGetDescription());
+				}
 #endif // DO_ENSURE
+			}
 		}
 	}
 #if DO_ENSURE
@@ -1720,6 +1723,18 @@ AActor* AInstancedActorsManager::FindOrCreateActor(const FActorInstanceHandle& H
 	// Create missing actor from Mass if we have a valid EntityView
 	if (Actor == nullptr && EntityView.IsValid())
 	{
+#if WITH_INSTANCEDACTORS_DEBUG
+		{
+			const int32 CompositeIndex = Handle.GetInstanceIndex();
+			const int32 InstancedActorDataIndex = FInstancedActorsInstanceIndex::ExtractInstanceDataID(CompositeIndex);
+			const FInstancedActorsInstanceIndex InternalInstanceIndex = FInstancedActorsInstanceIndex(FInstancedActorsInstanceIndex::ExtractInternalInstanceIndex(CompositeIndex));
+			const UInstancedActorsData* InstanceData = PerActorClassInstanceData.IsValidIndex(InstancedActorDataIndex) ? PerActorClassInstanceData[InstancedActorDataIndex] : nullptr;
+			ensureMsgf(InstanceData && InstanceData->CanHydrate()
+				, TEXT("We're about to spawn an actor while the relevant IAD %s has been configured to not hydrate its instances")
+				, InstanceData ? *InstanceData->GetDebugName() : TEXT("NONE"));
+		}
+#endif // WITH_INSTANCEDACTORS_DEBUG
+
 		UMassRepresentationSubsystem* RepresentationSubsystem = EntityView.GetSharedFragmentData<FMassRepresentationSubsystemSharedFragment>().RepresentationSubsystem;
 		const FMassRepresentationParameters& RepresentationParams = EntityView.GetConstSharedFragmentData<FMassRepresentationParameters>();
 		UInstancedActorsRepresentationActorManagement* RepresentationActorManagement = Cast<UInstancedActorsRepresentationActorManagement>(RepresentationParams.CachedRepresentationActorManagement);
