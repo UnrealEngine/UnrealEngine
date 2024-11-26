@@ -13,16 +13,12 @@ public:
 
 	FWindowsEOSSDKManager();
 	virtual ~FWindowsEOSSDKManager();
-	virtual EOS_EResult Initialize() override;
-	virtual IEOSPlatformHandlePtr CreatePlatform(EOS_Platform_Options& PlatformOptions) override;
 protected:
 	virtual IEOSPlatformHandlePtr CreatePlatform(const FEOSSDKPlatformConfig& PlatformConfig, EOS_Platform_Options& PlatformOptions) override;
 
 	virtual const void* GetIntegratedPlatformOptions() override;
 	virtual EOS_IntegratedPlatformType GetIntegratedPlatformType() override;
-	
-	/** Steam Client API Handle */
-	TSharedPtr<class FSteamClientInstanceHandler> SteamAPIClientHandle;
+
 
 	EOS_IntegratedPlatform_Steam_Options PlatformSteamOptions;
 

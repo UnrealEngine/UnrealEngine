@@ -42,10 +42,5 @@ public class EOSShared : ModuleRules
 		{
 			PrivateDependencyModuleNames.Add("Slate");
 		}
-
-		if (Target.Platform == UnrealTargetPlatform.Win64)
-		{
-			PrivateIncludePathModuleNames.Add("SteamShared");
-		}
 	}
 }

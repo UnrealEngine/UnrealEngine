@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "ISteamSharedModule.h"
+#include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "SteamSharedPackage.h"
 
@@ -11,7 +11,7 @@
 #define LOADING_STEAM_SERVER_LIBRARY_DYNAMICALLY		(PLATFORM_WINDOWS || (PLATFORM_LINUX && !IS_MONOLITHIC) || PLATFORM_MAC)
 #define LOADING_STEAM_LIBRARIES_DYNAMICALLY				(LOADING_STEAM_CLIENT_LIBRARY_DYNAMICALLY || LOADING_STEAM_SERVER_LIBRARY_DYNAMICALLY)
 
-class STEAMSHARED_API FSteamSharedModule : public ISteamSharedModule
+class STEAMSHARED_API FSteamSharedModule : public IModuleInterface
 {
 public:
 
@@ -42,7 +42,7 @@ public:
 	 *
 	 * @return A handler to the Steam Client API, use IsValid to check if the handle is initialized.
 	 */
-	virtual TSharedPtr<class FSteamClientInstanceHandler> ObtainSteamClientInstanceHandle() override;
+	TSharedPtr<class FSteamClientInstanceHandler> ObtainSteamClientInstanceHandle();
 
 	/**
 	 * Initializes Steam Server API and provides a handler that will keep the API valid for the lifetime of the
