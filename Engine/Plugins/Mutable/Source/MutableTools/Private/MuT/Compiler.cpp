@@ -489,6 +489,17 @@ namespace mu
 
 		UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("Program size"), int64(Program.OpAddress.Num()));
 
+		// We are not touching the program anymore. Ensure we are not wasting memory.
+		Program.Roms.Shrink();
+		Program.ConstantImageLODsPermanent.Shrink();
+		Program.ConstantImageLODIndices.Shrink();
+		Program.ConstantImages.Shrink();
+		Program.ConstantMeshes.Shrink();
+		Program.ConstantStrings.Shrink();
+		Program.ConstantSkeletons.Shrink();
+		Program.ConstantPhysicsBodies.Shrink();
+		Program.Parameters.Shrink();
+
         return pResult;
     }
 
@@ -537,136 +548,156 @@ namespace mu
 		int32 NumRoms = 0;
 		uint64 NumRomsBytes = 0;
 		int32 NumEmbedded = 0;
-		uint64 NumEmbeddedBytes = 0;
+		int32 NumEmbeddedBytes = 0;
 		int32 NumHighRes = 0;
 		uint64 NumHighResBytes = 0;
 
 		// Maximum number of roms
-		int32 MaxRomCount = Program.ConstantImageLODs.Num() + Program.ConstantMeshes.Num();
+		int32 MaxRomCount = Program.ConstantImageLODsPermanent.Num() + Program.ConstantMeshes.Num();
 		Program.Roms.Reserve(MaxRomCount);
 
 		TSet<uint32> UsedIds;
 		UsedIds.Reserve(MaxRomCount);
 
 		TArray<FRomData> RomDatas;
-		RomDatas.SetNumZeroed(FMath::Max(Program.ConstantImageLODs.Num(), Program.ConstantMeshes.Num()));
+		RomDatas.SetNumZeroed(FMath::Max(Program.ConstantImageLODsPermanent.Num(), Program.ConstantMeshes.Num()));
 
 		// Images
 		{
 			MUTABLE_CPUPROFILER_SCOPE(GenerateRoms_ImageIds);
 
-			ParallelFor(Program.ConstantImageLODs.Num(),
-				[EmbeddedDataBytesLimit, &Program, &RomDatas](uint32 ResourceIndex)
-				{
-					TPair<int32, TSharedPtr<const FImage>>& ResData = Program.ConstantImageLODs[ResourceIndex];
+			TArray<TSharedPtr<const FImage>> AllMips = MoveTemp(Program.ConstantImageLODsPermanent);
+			Program.ConstantImageLODsPermanent = {};
+			Program.ConstantImageLODsPermanent.Reserve(AllMips.Num());
 
-					// This shouldn't have been serialised with rom support before.
-					check(ResData.Key < 0);
+
+			ParallelFor(AllMips.Num(),
+				[EmbeddedDataBytesLimit, &Program, &AllMips, &RomDatas](uint32 MipIndex)
+				{
+					TSharedPtr<const FImage>& ResData = AllMips[MipIndex];
 
 					// Serialize to find out final size of this rom
 					FOutputSizeStream SizeStream;
 					FOutputArchive MemoryArch(&SizeStream);
-					FImage::Serialise(ResData.Value.Get(), MemoryArch);
+					FImage::Serialise(ResData.Get(), MemoryArch);
+
+
+					FRomData& RomData = RomDatas[MipIndex];
+					RomData.ResourceType = DT_IMAGE;
+					RomData.Size = SizeStream.GetBufferSize();
 
 					// If the resource uses less memory than the threshold, don't save it in a separate rom.
-					if (SizeStream.GetBufferSize() <= EmbeddedDataBytesLimit)
+					if (RomData.Size <= EmbeddedDataBytesLimit)
 					{
 						return;
 					}
 
-					FRomData& RomData = RomDatas[ResourceIndex];
-					RomData.ResourceType = DT_IMAGE;
-					RomData.ResourceIndex = ResourceIndex;
-					RomData.Size = SizeStream.GetBufferSize();
-					RomData.Flags = ERomFlags::None;
+					// RomData.ResourceIndex will be filled below when we split in permanent and streamable
+					// RomData.Flags will be filled below
 
-					const FImage* Resource = ResData.Value.Get();
+					const FImage* Resource = ResData.Get();
 					uint64 FullHash = CityHash64(reinterpret_cast<const char*>(Resource->GetLODData(0)), Resource->GetLODDataSize(0));
 					RomData.Id = GetTypeHash(FullHash);
 				});
-		}
 
-		// Generate the high-res flags for images
-		{
-			// Initially all are high-res because if at least one reference to a mip is not we will set it to not-high-res
-			TArray<bool> IsLODHighRes;
-			IsLODHighRes.Init(true, Program.ConstantImageLODs.Num());
-
-			for (int32 ImageIndex = 0; ImageIndex < Program.ConstantImages.Num(); ++ImageIndex)
+			// Generate the high-res flags for images
 			{
-				const FImageLODRange& LODRange = Program.ConstantImages[ImageIndex];
+				// Initially all are high-res because if at least one reference to a mip is not we will set it to not-high-res
+				TArray<bool> IsLODHighRes;
+				IsLODHighRes.Init(true, AllMips.Num());
 
-				int32 NumHighResMips = FMath::Max(0,AdditionalData.SourceImagePerConstant[ImageIndex].SourceHighResMips);
-
-				for (int32 LODRangeIndex = NumHighResMips; LODRangeIndex < LODRange.LODCount; ++LODRangeIndex)
+				for (int32 ImageIndex = 0; ImageIndex < Program.ConstantImages.Num(); ++ImageIndex)
 				{
-					int32 LODIndex = Program.ConstantImageLODIndices[LODRange.FirstIndex+LODRangeIndex];
-					IsLODHighRes[LODIndex] = false;
+					const FImageLODRange& LODRange = Program.ConstantImages[ImageIndex];
+
+					int32 NumHighResMips = FMath::Max(0, AdditionalData.SourceImagePerConstant[ImageIndex].SourceHighResMips);
+
+					for (int32 LODRangeIndex = NumHighResMips; LODRangeIndex < LODRange.LODCount; ++LODRangeIndex)
+					{
+						FConstantResourceIndex LODIndex = Program.ConstantImageLODIndices[LODRange.FirstIndex + LODRangeIndex];
+						check(!LODIndex.Streamable); // Not classified yet
+						IsLODHighRes[LODIndex.Index] = false;
+					}
+
+					// Moreover, at least one mip of each image has to be non-highres
+					if (LODRange.LODCount > 0)
+					{
+						FConstantResourceIndex LastLODIndex = Program.ConstantImageLODIndices[LODRange.FirstIndex + LODRange.LODCount - 1];
+						check(!LastLODIndex.Streamable); // Not classified yet
+						IsLODHighRes[LastLODIndex.Index] = false;
+					}
 				}
 
-				// Moreover, at least one mip of each image has to be non-highres
-				if (LODRange.LODCount>0)
+				for (int32 MipIndex = 0; MipIndex < AllMips.Num(); ++MipIndex)
 				{
-					int32 LastLODIndex = Program.ConstantImageLODIndices[LODRange.FirstIndex + LODRange.LODCount - 1];
-					IsLODHighRes[LastLODIndex] = false;
+					// If this mip represents a high-quality mip, flag the rom as such
+					if (IsLODHighRes[MipIndex])
+					{
+						FRomData& RomData = RomDatas[MipIndex];
+						EnumAddFlags(RomData.Flags, ERomFlags::HighRes);
+
+						++NumHighRes;
+						NumHighResBytes += RomData.Size;
+					}
 				}
 			}
 
-			for (int32 ResourceIndex = 0; ResourceIndex < Program.ConstantImageLODs.Num(); ++ResourceIndex)
 			{
-				// If this mip represents a high-quality mip, flag the rom as such
-				if (IsLODHighRes[ResourceIndex])
+				MUTABLE_CPUPROFILER_SCOPE(GenerateRoms_ImageSourceIds);
+
+				for (int32 ImageIndex = 0; ImageIndex < Program.ConstantImages.Num(); ++ImageIndex)
 				{
-					FRomData& RomData = RomDatas[ResourceIndex];
-					EnumAddFlags(RomData.Flags, ERomFlags::HighRes);
-					
-					++NumHighRes;
-					NumHighResBytes += RomData.Size;
+					const FImageLODRange& LODRange = Program.ConstantImages[ImageIndex];
+
+					uint32 SourceId = AdditionalData.SourceImagePerConstant[ImageIndex].SourceId;
+
+					for (int32 LODRangeIndex = 0; LODRangeIndex < LODRange.LODCount; ++LODRangeIndex)
+					{
+						FConstantResourceIndex ResourceIndex = Program.ConstantImageLODIndices[LODRange.FirstIndex + LODRangeIndex];
+						check(!ResourceIndex.Streamable); // Not classified yet
+						RomDatas[ResourceIndex.Index].SourceId = SourceId;
+					}
 				}
 			}
-		}
 
-		{
-			MUTABLE_CPUPROFILER_SCOPE(GenerateRoms_ImageSourceIds);
-
-			for (int32 ImageIndex = 0; ImageIndex < Program.ConstantImages.Num(); ++ImageIndex)
+			// Split the data in permanent and streamable and assign final FConstantResourceIndex
 			{
-				const FImageLODRange& LODRange = Program.ConstantImages[ImageIndex];
-
-				uint32 SourceId = AdditionalData.SourceImagePerConstant[ImageIndex].SourceId;
-
-				for (int32 LODRangeIndex = 0; LODRangeIndex < LODRange.LODCount; ++LODRangeIndex)
+				for (int32 MipIndex = 0; MipIndex < AllMips.Num(); ++MipIndex)
 				{
-					int32 RomIndex = Program.ConstantImageLODIndices[LODRange.FirstIndex + LODRangeIndex];
-					RomDatas[RomIndex].SourceId = SourceId;
+					FRomData& RomData = RomDatas[MipIndex];
+					if (RomData.Size > EmbeddedDataBytesLimit)
+					{
+						NumRoms++;
+						NumRomsBytes += RomData.Size;
+
+						// Ensure that the Id is unique
+						EnsureUniqueRomId(UsedIds, RomData.Id);
+
+						uint32 RomIndex = Program.Roms.Num();
+						check(RomIndex < 0x7fffffff);
+
+						RomData.ResourceIndex = { RomIndex, 1 };
+						Program.ConstantImageLODsStreamed.Add(RomIndex, AllMips[MipIndex]);
+
+						Program.Roms.Add(RomData);
+					}
+					else
+					{
+						uint32 Index = uint32(Program.ConstantImageLODsPermanent.Num());
+						check(Index < 0x7fffffff);
+						RomData.ResourceIndex = { Index, 0 };
+						Program.ConstantImageLODsPermanent.Add(AllMips[MipIndex]);
+
+						NumEmbedded++;
+						NumEmbeddedBytes += RomData.Size;
+					}
 				}
-			}
-		}
 
-		{
-			MUTABLE_CPUPROFILER_SCOPE(GenerateRoms_ImageIdsUnique);
-
-			for (int32 ResourceIndex = 0; ResourceIndex < Program.ConstantImageLODs.Num(); ++ResourceIndex)
-			{
-				FRomData& RomData = RomDatas[ResourceIndex];
-
-				// If the resource uses less memory than the threshold, don't save it in a separate rom.
-				if (int32(RomData.Size) <= EmbeddedDataBytesLimit)
+				for (int32 Index = 0; Index < Program.ConstantImageLODIndices.Num(); ++Index)
 				{
-					NumEmbedded++;
-					NumEmbeddedBytes += RomData.Size;
-					continue;
+					int32 RomDataIndex = Program.ConstantImageLODIndices[Index].Index;
+					Program.ConstantImageLODIndices[Index] = RomDatas[RomDataIndex].ResourceIndex;
 				}
-				NumRoms++;
-				NumRomsBytes += RomData.Size;
-
-				// Ensure that the Id is unique
-				EnsureUniqueRomId(UsedIds, RomData.Id);
-
-				int32 RomIndex = Program.Roms.Add(RomData);
-
-				TPair<int32, TSharedPtr<const FImage>>& ResData = Program.ConstantImageLODs[ResourceIndex];
-				ResData.Key = RomIndex;
 			}
 		}
 
@@ -687,21 +718,21 @@ namespace mu
 					const FMesh* Resource = ResData.Value.Get();
 					int32 ApproximateSize = Resource->GetDataSize();
 
-					// If the resource uses less memory than the threshold, don't save it in a separate rom.
-					if (ApproximateSize <= EmbeddedDataBytesLimit)
-					{
-						return;
-					}
-
 					FOutputMemoryStream MemStream(ApproximateSize + 64 * 1024);
 					FOutputArchive MemoryArch(&MemStream);
 					FMesh::Serialise(ResData.Value.Get(), MemoryArch);
 
 					FRomData& RomData = RomDatas[ResourceIndex];
 					RomData.ResourceType = DT_MESH;
-					RomData.ResourceIndex = ResourceIndex;
 					RomData.Size = MemStream.GetBufferSize();
-					RomData.Flags = ERomFlags::None;
+
+					// If the resource uses less memory than the threshold, don't save it in a separate rom.
+					if (RomData.Size <= EmbeddedDataBytesLimit)
+					{
+						return;
+					}
+
+					RomData.ResourceIndex = { ResourceIndex, 1 };
 
 					// Ensure that the Id is unique
 					uint64 FullHash = CityHash64(reinterpret_cast<const char*>(MemStream.GetBuffer()), MemStream.GetBufferSize());

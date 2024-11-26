@@ -2183,14 +2183,14 @@ namespace mu
 		{
 			bool bSuccess = Runner->System->StreamInterface->EndRead(RomLoadOp->m_streamID);
 
-			const int32 ResIndex = Program.Roms[RomIndex].ResourceIndex;
-			check(!Program.ConstantMeshes[ResIndex].Value)
+			const FConstantResourceIndex ResIndex = Program.Roms[RomIndex].ResourceIndex;
+			check(!Program.ConstantMeshes[ResIndex.Index].Value)
 			MUTABLE_CPUPROFILER_SCOPE(Unserialise);
 
 			FInputMemoryStream Stream(RomLoadOp->m_streamBuffer.GetData(), RomLoadOp->m_streamBuffer.Num());
 			FInputArchive Arch(&Stream);
 
-			check(!Program.ConstantMeshes[ResIndex].Value);
+			check(!Program.ConstantMeshes[ResIndex.Index].Value);
 			TSharedPtr<FMesh> Value;
 			if (bSuccess)
 			{
@@ -2204,7 +2204,7 @@ namespace mu
 
 			Program.SetMeshRomValue(RomIndex, Value);
 
-			check(Program.ConstantMeshes[ResIndex].Value);
+			check(Program.ConstantMeshes[ResIndex.Index].Value);
 
 			Runner->RomLoadOps.Remove(*RomLoadOp);
 		}
@@ -2323,7 +2323,7 @@ namespace mu
 		MUTABLE_CPUPROFILER_SCOPE(FLoadImageRomsTask_Prepare);
 		bOutFailed = false;
 
-		FProgram& program = Runner->Model->GetPrivate()->Program;
+		FProgram& Program = Runner->Model->GetPrivate()->Program;
 
 		FWorkingMemoryManager::FModelCacheEntry* ModelCache = Runner->System->WorkingMemoryManager.FindModelCache(Runner->Model.Get());
 
@@ -2334,23 +2334,23 @@ namespace mu
 		for (int32 LODIndex = 0; LODIndex < LODIndexCount; ++LODIndex)
 		{
 			const int32 CurrentIndexIndex = LODIndexIndex + LODIndex;
-			const int32 CurrentIndex = program.ConstantImageLODIndices[CurrentIndexIndex];
+			const FConstantResourceIndex CurrentIndex = Program.ConstantImageLODIndices[CurrentIndexIndex];
 
-			if (program.ConstantImageLODs[CurrentIndex].Key < 0)
+			if (!CurrentIndex.Streamable)
 			{
 				// This data is always resident.
 				continue;
 			}
 
-			int32 RomIndex = program.ConstantImageLODs[CurrentIndex].Key;
-			check(RomIndex < program.Roms.Num());
+			int32 RomIndex = CurrentIndex.Index;
+			check(RomIndex < Program.Roms.Num());
 
 			++ModelCache->PendingOpsPerRom[RomIndex];
 
 			if (DebugRom && (DebugRomAll || RomIndex == DebugRomIndex))
 				UE_LOG(LogMutableCore, Log, TEXT("Preparing rom %d, now peding ops is %d."), RomIndex, ModelCache->PendingOpsPerRom[RomIndex]);
 
-			if (program.IsRomLoaded(RomIndex))
+			if (Program.IsRomLoaded(RomIndex))
 			{
 				continue;
 			}
@@ -2367,7 +2367,7 @@ namespace mu
 			
 			check(Runner->System->StreamInterface);
 
-			const uint32 RomSize = program.Roms[RomIndex].Size;
+			const uint32 RomSize = Program.Roms[RomIndex].Size;
 			check(RomSize > 0);
 
 			// Free roms if necessary
@@ -2389,7 +2389,7 @@ namespace mu
 				ReadCompletionEvent.Trigger();
 			};
 			
-			const uint32 RomId = program.Roms[RomIndex].Id;
+			const uint32 RomId = Program.Roms[RomIndex].Id;
 			RomLoadOp.m_streamID = Runner->System->StreamInterface->BeginReadBlock(Runner->Model.Get(), RomId, RomLoadOp.m_streamBuffer.GetData(), RomSize, &Callback);
 			if (RomLoadOp.m_streamID < 0)
 			{
@@ -2440,14 +2440,10 @@ namespace mu
 					FInputMemoryStream Stream(RomLoadOp->m_streamBuffer.GetData(), RomLoadOp->m_streamBuffer.Num());
 					FInputArchive Arch(&Stream);
 
-					const int32 ResIndex = Program.Roms[RomIndex].ResourceIndex;
-
 					// TODO: Try to reuse buffer from PooledImages.
-					check(!Program.ConstantImageLODs[ResIndex].Value);
 					TSharedPtr<FImage> Value = FImage::StaticUnserialise(Arch);
 
 					Program.SetImageRomValue(RomIndex, Value);
-					check(Program.ConstantImageLODs[ResIndex].Value);
 				}
 				else
 				{
@@ -2470,15 +2466,15 @@ namespace mu
 		for (int32 LODIndex = 0; bSuccess && (LODIndex < LODIndexCount); ++LODIndex)
 		{
 			int32 CurrentIndexIndex = LODIndexIndex + LODIndex;
-			int32 CurrentIndex = Program.ConstantImageLODIndices[CurrentIndexIndex];
+			FConstantResourceIndex CurrentIndex = Program.ConstantImageLODIndices[CurrentIndexIndex];
 
-			if (Program.ConstantImageLODs[CurrentIndex].Key < 0)
+			if (!CurrentIndex.Streamable)
 			{
 				// This data is always resident.
 				continue;
 			}
 
-			int32 RomIndex = Program.ConstantImageLODs[CurrentIndex].Key;
+			int32 RomIndex = CurrentIndex.Index;
 			check(RomIndex < Program.Roms.Num());
 
 			Runner->System->WorkingMemoryManager.MarkRomUsed(RomIndex, Runner->Model);
@@ -2636,17 +2632,17 @@ namespace mu
 	{
 		TSharedPtr<FIssuedTask> Issued;
 
-		FProgram& program = Model->GetPrivate()->Program;
+		FProgram& Program = Model->GetPrivate()->Program;
 
-		EOpType type = program.GetOpType(item.At);
+		EOpType type = Program.GetOpType(item.At);
 
 		switch (type)
 		{
 		case EOpType::ME_CONSTANT:
 		{
-			OP::MeshConstantArgs args = program.GetOpArgs<OP::MeshConstantArgs>(item.At);
-			int32 RomIndex = program.ConstantMeshes[args.value].Key;
-			if (RomIndex >= 0 && !program.ConstantMeshes[args.value].Value)
+			OP::MeshConstantArgs args = Program.GetOpArgs<OP::MeshConstantArgs>(item.At);
+			int32 RomIndex = Program.ConstantMeshes[args.value].Key;
+			if (RomIndex >= 0 && !Program.ConstantMeshes[args.value].Value)
 			{
 				Issued = MakeShared<FLoadMeshRomTask>(item, RomIndex);
 			}
@@ -2659,9 +2655,9 @@ namespace mu
 		
 		case EOpType::ED_CONSTANT:
 		{
-			OP::ResourceConstantArgs Args = program.GetOpArgs<OP::ResourceConstantArgs>(item.At);
+			OP::ResourceConstantArgs Args = Program.GetOpArgs<OP::ResourceConstantArgs>(item.At);
 
-			const FExtensionDataConstant::ELoadState LoadState = program.ConstantExtensionData[Args.value].LoadState;
+			const FExtensionDataConstant::ELoadState LoadState = Program.ConstantExtensionData[Args.value].LoadState;
 
 			check(LoadState != FExtensionDataConstant::ELoadState::Invalid);
 			
@@ -2672,19 +2668,19 @@ namespace mu
 			}
 			else
 			{
-				Issued = MakeShared<FLoadExtensionDataTask>(item, program.ConstantExtensionData[Args.value].Data, Args.value);
+				Issued = MakeShared<FLoadExtensionDataTask>(item, Program.ConstantExtensionData[Args.value].Data, Args.value);
 			}
 			break;
 		}
 
 		case EOpType::IM_CONSTANT:
 		{
-			OP::ResourceConstantArgs args = program.GetOpArgs<OP::ResourceConstantArgs>(item.At);
+			OP::ResourceConstantArgs args = Program.GetOpArgs<OP::ResourceConstantArgs>(item.At);
 			int32 MipsToSkip = item.ExecutionOptions;
 			int32 ImageIndex = args.value;
-			int32 ReallySkip = FMath::Min(MipsToSkip, program.ConstantImages[ImageIndex].LODCount - 1);
-			int32 LODIndexIndex = program.ConstantImages[ImageIndex].FirstIndex + ReallySkip;
-			int32 LODIndexCount = program.ConstantImages[ImageIndex].LODCount - ReallySkip;
+			int32 ReallySkip = FMath::Min(MipsToSkip, Program.ConstantImages[ImageIndex].LODCount - 1);
+			int32 LODIndexIndex = Program.ConstantImages[ImageIndex].FirstIndex + ReallySkip;
+			int32 LODIndexCount = Program.ConstantImages[ImageIndex].LODCount - ReallySkip;
 			check(LODIndexCount > 0);
 
 			// We always need to follow this path, or roms may not be protected for long enough and might be unloaded 
@@ -2693,8 +2689,8 @@ namespace mu
 			//bool bAnyMissing = false;
 			//for (int32 i=0; i<LODIndexCount; ++i)
 			//{
-			//	uint32 LODIndex = program.ConstantImageLODIndices[LODIndexIndex+i];
-			//	if ( !program.ConstantImageLODs[LODIndex].Value )
+			//	uint32 LODIndex = Program.ConstantImageLODIndices[LODIndexIndex+i];
+			//	if ( !Program.ConstantImageLODs[LODIndex].Value )
 			//	{
 			//		bAnyMissing = true;
 			//		break;
@@ -2719,7 +2715,7 @@ namespace mu
 
 		case EOpType::IM_PARAMETER:
 		{
-			OP::ParameterArgs args = program.GetOpArgs<OP::ParameterArgs>(item.At);
+			OP::ParameterArgs args = Program.GetOpArgs<OP::ParameterArgs>(item.At);
 			TSharedPtr<FRangeIndex> Index = BuildCurrentOpRangeIndex(item, Params, Model.Get(), args.variable);
 
 			const FName Id = Params->GetImageValue(args.variable, Index.Get());
@@ -2776,7 +2772,7 @@ namespace mu
 		{
 			if (item.Stage == 1)
 			{
-				OP::ImagePixelFormatArgs Args = program.GetOpArgs<OP::ImagePixelFormatArgs>(item.At);
+				OP::ImagePixelFormatArgs Args = Program.GetOpArgs<OP::ImagePixelFormatArgs>(item.At);
 				Issued = MakeShared<FImagePixelFormatTask>(item, Args);
 			}
 			break;
@@ -2786,7 +2782,7 @@ namespace mu
 		{
 			if (item.Stage == 1)
 			{
-				OP::ImageLayerColourArgs Args = program.GetOpArgs<OP::ImageLayerColourArgs>(item.At);
+				OP::ImageLayerColourArgs Args = Program.GetOpArgs<OP::ImageLayerColourArgs>(item.At);
 				Issued = MakeShared<FImageLayerColourTask>(item, Args);
 			}
 			break;
@@ -2799,7 +2795,7 @@ namespace mu
 				(ExecutionStrategy != EExecutionStrategy::MinimizeMemory && item.Stage == 1)
 				)
 			{
-				OP::ImageLayerArgs Args = program.GetOpArgs<OP::ImageLayerArgs>(item.At);
+				OP::ImageLayerArgs Args = Program.GetOpArgs<OP::ImageLayerArgs>(item.At);
 				Issued = MakeShared<FImageLayerTask>(item, Args);
 			}
 			break;
@@ -2809,7 +2805,7 @@ namespace mu
 		{
 			if (item.Stage == 1)
 			{
-				OP::ImageMipmapArgs Args = program.GetOpArgs<OP::ImageMipmapArgs>(item.At);
+				OP::ImageMipmapArgs Args = Program.GetOpArgs<OP::ImageMipmapArgs>(item.At);
 				Issued = MakeShared<FImageMipmapTask>(item, Args);
 			}
 			break;
@@ -2819,7 +2815,7 @@ namespace mu
 		{
 			if (item.Stage == 1)
 			{
-				OP::ImageSwizzleArgs Args = program.GetOpArgs<OP::ImageSwizzleArgs>(item.At);
+				OP::ImageSwizzleArgs Args = Program.GetOpArgs<OP::ImageSwizzleArgs>(item.At);
 				Issued = MakeShared<FImageSwizzleTask>(item, Args);
 			}
 			break;
@@ -2829,7 +2825,7 @@ namespace mu
 		{
 			if (item.Stage == 1)
 			{
-				OP::ImageSaturateArgs Args = program.GetOpArgs<OP::ImageSaturateArgs>(item.At);
+				OP::ImageSaturateArgs Args = Program.GetOpArgs<OP::ImageSaturateArgs>(item.At);
 				Issued = MakeShared<FImageSaturateTask>(item, Args);
 			}
 			break;
@@ -2839,7 +2835,7 @@ namespace mu
 		{
 			if (item.Stage == 1)
 			{
-				OP::ImageInvertArgs Args = program.GetOpArgs<OP::ImageInvertArgs>(item.At);
+				OP::ImageInvertArgs Args = Program.GetOpArgs<OP::ImageInvertArgs>(item.At);
 				Issued = MakeShared<FImageInvertTask>(item, Args);
 			}
 			break;
@@ -2849,7 +2845,7 @@ namespace mu
 		{
 			if (item.Stage == 1)
 			{
-				OP::ImageResizeArgs Args = program.GetOpArgs<OP::ImageResizeArgs>(item.At);
+				OP::ImageResizeArgs Args = Program.GetOpArgs<OP::ImageResizeArgs>(item.At);
 				Issued = MakeShared<FImageResizeTask>(item, Args);
 			}
 			break;
@@ -2859,7 +2855,7 @@ namespace mu
 		{
 			if (item.Stage == 1)
 			{
-				OP::ImageResizeRelArgs Args = program.GetOpArgs<OP::ImageResizeRelArgs>(item.At);
+				OP::ImageResizeRelArgs Args = Program.GetOpArgs<OP::ImageResizeRelArgs>(item.At);
 				Issued = MakeShared<FImageResizeRelTask>(item, Args);
 			}
 			break;
@@ -2870,7 +2866,7 @@ namespace mu
 			if ((ExecutionStrategy == EExecutionStrategy::MinimizeMemory && item.Stage == 3) ||
 				(ExecutionStrategy != EExecutionStrategy::MinimizeMemory && item.Stage == 2))
 			{
-				OP::ImageComposeArgs Args = program.GetOpArgs<OP::ImageComposeArgs>(item.At);
+				OP::ImageComposeArgs Args = Program.GetOpArgs<OP::ImageComposeArgs>(item.At);
 				TSharedPtr<const FLayout> ComposeLayout = StaticCastSharedPtr<const FLayout>( HeapData[item.CustomState].Resource);
 				Issued = MakeShared<FImageComposeTask>(item, Args, ComposeLayout);
 			}

@@ -128,6 +128,14 @@ static FAutoConsoleVariableRef CVarMutableEnableLODManagmentInEditor(
 	bEnableLODManagmentInEditor,
 	TEXT("true/false - If true, enables custom LODManagment in the editor. "),
 	ECVF_Default);
+
+
+TAutoConsoleVariable<bool> CVarMutableLogObjectMemoryOnUpdate(
+	TEXT("mutable.LogObjectMemoryOnUpdate"),
+	false,
+	TEXT("Log the memory used for a CO on every update."),
+	ECVF_Scalability);
+
 #endif
 
 TAutoConsoleVariable<bool> CVarEnableReleaseMeshResources(
@@ -3567,6 +3575,14 @@ void UCustomizableObjectSystem::AdvanceCurrentOperation()
 	// - so we are starting it.
 	{
 		MUTABLE_CPUPROFILER_SCOPE(OperationUpdate);
+
+#if WITH_EDITOR
+		if (CVarMutableLogObjectMemoryOnUpdate.GetValueOnAnyThread())
+		{
+			UCustomizableObject* CO = Private->CurrentMutableOperation->Instance->GetCustomizableObject();
+			CO->GetPrivate()->LogMemory();
+		}
+#endif
 
 		// Start the first task of the update process. See namespace impl comments above.
 		impl::Task_Game_StartUpdate(Private->CurrentMutableOperation.ToSharedRef());

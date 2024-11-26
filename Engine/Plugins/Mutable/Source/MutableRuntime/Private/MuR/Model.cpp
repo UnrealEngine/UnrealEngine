@@ -24,6 +24,8 @@ namespace mu
 {
     MUTABLE_IMPLEMENT_POD_SERIALISABLE(FRomData);
 	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FImageLODRange);
+	MUTABLE_IMPLEMENT_POD_SERIALISABLE(FConstantResourceIndex);
+	MUTABLE_IMPLEMENT_POD_VECTOR_SERIALISABLE(FConstantResourceIndex);
 
 	
     //---------------------------------------------------------------------------------------------
@@ -138,52 +140,50 @@ namespace mu
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-		mu::FProgram& program = p->m_pD->Program;
+		mu::FProgram& Program = p->m_pD->Program;
 
-		TArray<TPair<int32, TSharedPtr<const FImage>>> InitialImages;
 		TArray<TPair<int32, TSharedPtr<const FMesh>>> InitialMeshes;
 		if (!bDropData)
 		{
-			InitialImages = program.ConstantImageLODs;
-			InitialMeshes = program.ConstantMeshes;
+			InitialMeshes = Program.ConstantMeshes;
 		}
 
 		FOutputMemoryStream MemStream(16 * 1024 * 1024);
 
 		// Save images and unload from memory
-		for (int32 ResourceIndex = 0; ResourceIndex < program.ConstantImageLODs.Num(); ++ResourceIndex)
+		for (TPair<uint32, TSharedPtr<const FImage>>& Entry: Program.ConstantImageLODsStreamed )
 		{
-			TPair<int32, TSharedPtr<const mu::FImage>>& ResData = program.ConstantImageLODs[ResourceIndex];
-
-			// This shouldn't have been serialised with rom support before.
-			if (ResData.Key < 0)
-			{
-				continue;
-			}
-
-			int32 RomIndex = ResData.Key;
-			const FRomData& RomData = program.Roms[RomIndex];
+			int32 RomIndex = Entry.Key;
+			const FRomData& RomData = Program.Roms[RomIndex];
 			check(RomData.ResourceType == DT_IMAGE);
-			check(RomData.ResourceIndex == ResourceIndex);
+			check(RomData.ResourceIndex.Index == RomIndex);
 
 			// Serialize to memory, to find out final size of this rom
 			MemStream.Reset();
 			FOutputArchive MemoryArch(&MemStream);
-			FImage::Serialise(ResData.Value.Get(), MemoryArch);
+			FImage::Serialise(Entry.Value.Get(), MemoryArch);
 			check(RomData.Size == MemStream.GetBufferSize());
 
 			streamer.OpenWriteFile(RomData.Id);
 			streamer.Write(MemStream.GetBuffer(), MemStream.GetBufferSize());
 			streamer.CloseWriteFile();
 
-			// We clear it to avoid including it also with the main model data
-			ResData.Value = nullptr;
+			// Do this progressively to avoid duplicating all data in memory.
+			if (bDropData)
+			{
+				Entry.Value.Reset();
+			}
+		}
+
+		if (bDropData)
+		{
+			Program.ConstantImageLODsStreamed.Empty(0);
 		}
 
 		// Save meshes and unload from memory
-		for (int32 ResourceIndex = 0; ResourceIndex < program.ConstantMeshes.Num(); ++ResourceIndex)
+		for (int32 ResourceIndex = 0; ResourceIndex < Program.ConstantMeshes.Num(); ++ResourceIndex)
 		{
-			TPair<int32, TSharedPtr<const FMesh>>& ResData = program.ConstantMeshes[ResourceIndex];
+			TPair<int32, TSharedPtr<const FMesh>>& ResData = Program.ConstantMeshes[ResourceIndex];
 
 			// This shouldn't have been serialised with rom support before.
 			if (ResData.Key < 0)
@@ -192,9 +192,9 @@ namespace mu
 			}
 
 			int32 RomIndex = ResData.Key;
-			const FRomData& RomData = program.Roms[RomIndex];
+			const FRomData& RomData = Program.Roms[RomIndex];
 			check(RomData.ResourceType == DT_MESH);
-			check(RomData.ResourceIndex == ResourceIndex);
+			check(RomData.ResourceIndex.Index == ResourceIndex);
 
 			// Serialize to memory, to find out final size of this rom
 			MemStream.Reset();
@@ -224,8 +224,7 @@ namespace mu
 		// Restore full data
 		if (!bDropData)
 		{
-			program.ConstantImageLODs = InitialImages;
-			program.ConstantMeshes = InitialMeshes;
+			Program.ConstantMeshes = InitialMeshes;
 		}
 	}
 
@@ -253,13 +252,7 @@ namespace mu
     {
 		LLM_SCOPE_BYNAME(TEXT("MutableRuntime"));
 
-		for (int32 ResIndex = 0; ResIndex < m_pD->Program.ConstantImageLODs.Num(); ++ResIndex)
-		{
-			if (m_pD->Program.ConstantImageLODs[ResIndex].Key >= 0)
-			{
-				m_pD->Program.ConstantImageLODs[ResIndex].Value = nullptr;
-			}
-		}
+		m_pD->Program.ConstantImageLODsStreamed.Empty(0);
 
 		for (int32 ResIndex = 0; ResIndex < m_pD->Program.ConstantMeshes.Num(); ++ResIndex)
 		{

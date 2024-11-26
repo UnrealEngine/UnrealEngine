@@ -1364,6 +1364,8 @@ public:
 	/** Attempts to load the compiled data from DDC. Builds key if not supplied. */
 	void LoadCompiledDataFromDDC(FCompilationOptions Options, UE::DerivedData::ECachePolicy DefaultPolicy, UE::DerivedData::FCacheKey* DDCKey);
 
+	/** Log data for debugging purposes */
+	void LogMemory();
 #endif
 	
 	/** Rebuild ParameterProperties from the current compiled model. */
@@ -1623,6 +1625,8 @@ public:
 		RemovedUnnecessarySerializationVersioning,
 
 		AddTextureCompressionSettingCompilationInfo,
+
+		RestructureConstantImageData,
 
 		// -----<new versions can be added above this line>--------
 		LastCustomizableObjectVersion

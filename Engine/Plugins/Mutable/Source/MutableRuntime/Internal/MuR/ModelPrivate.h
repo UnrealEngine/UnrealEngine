@@ -26,6 +26,16 @@ namespace mu
 	constexpr int32 DebugRomIndex = 44;
 	constexpr int32 DebugImageIndex = 9;
 
+	struct FConstantResourceIndex
+	{
+		uint32 Index : 31;
+		/** This may mean that the resource needs to be looked up on a different array. */
+		uint32 Streamable : 1;
+	};
+	static_assert(sizeof(FConstantResourceIndex) == 4);
+	MUTABLE_DEFINE_POD_SERIALISABLE(FConstantResourceIndex);
+	MUTABLE_DEFINE_POD_VECTOR_SERIALISABLE(FConstantResourceIndex);
+
     //! Data stored for a rom even if it is not loaded
     struct FRomData
     {
@@ -38,8 +48,10 @@ namespace mu
 		//! Size of the rom
 		uint32 Size=0;
 
-		//! Index of the resource in its type-specific array
-		uint32 ResourceIndex=0;
+		/** Index of the resource in its type-specific arrays. 
+		* TODO: Remove when streamed meshes also use the rom index as resource index.
+		*/
+		FConstantResourceIndex ResourceIndex = {};
 
 		//! Index of the resource in its type-specific array (one of DATATYPE values)
 		uint16 ResourceType=0;
@@ -62,7 +74,6 @@ namespace mu
         Code.SetNum( Pos+sizeof(DATA), EAllowShrinking::No);
 		FMemory::Memcpy (&Code[Pos], &Data, sizeof(DATA));
     }
-
 
 	//!
 	struct FImageLODRange
@@ -232,11 +243,19 @@ namespace mu
 		/** Loaded roms worth tracking (only images and meshes for now). Stores the rom's data type.*/
 		TSparseArray<uint8> LoadedMemTrackedRoms;
 
-		//! Constant image mip data: the first is the index in Roms for each image mip or -1 if it is always loaded.
-		TArray<TPair<int32, TSharedPtr<const FImage>>> ConstantImageLODs;
+		/** Constant image mip data is split in 2 sets: ConstantImageLODsPermanent constains data that is always loaded. 
+		* Index with FConstantImageLODIndex::Index, when Streamable is 0.
+		*/
+		TArray<TSharedPtr<const FImage>> ConstantImageLODsPermanent;
+
+		/** Constant image mip data is split in 2 sets: ConstantImageLODsStreamed constains data that is streamed in and out. 
+		* Index with FConstantImageLODIndex::Index, when Streamable is 1.
+		* This part is empty for an unused Model, and shouldn't be serialised.
+		*/
+		TMap<uint32, TSharedPtr<const FImage>> ConstantImageLODsStreamed;
 
 		//! Constant image mip chain indices: ranges in this array are defined in FImageLODRange and the indices here refer to ConstantImageLODs.
-		TArray<uint32> ConstantImageLODIndices;
+		TArray<FConstantResourceIndex> ConstantImageLODIndices;
 
 		//! Constant image data.
 		TArray<FImageLODRange> ConstantImages;
@@ -295,7 +314,7 @@ namespace mu
             arch << ByteCode;
             arch << States;
 			arch << Roms;
-			arch << ConstantImageLODs;
+			arch << ConstantImageLODsPermanent;
 			arch << ConstantImageLODIndices;
 			arch << ConstantImages;
 			arch << ConstantMeshes;
@@ -320,7 +339,7 @@ namespace mu
             arch >> ByteCode;
             arch >> States;
 			arch >> Roms;
-			arch >> ConstantImageLODs;
+			arch >> ConstantImageLODsPermanent;
 			arch >> ConstantImageLODIndices;
 			arch >> ConstantImages;
 			arch >> ConstantMeshes;
@@ -347,12 +366,18 @@ namespace mu
 		//! Return true if the given ROM is loaded.
 		FORCEINLINE bool IsRomLoaded(int32 RomIndex) const
 		{
+			FConstantResourceIndex ResourceIndex = Roms[RomIndex].ResourceIndex;
+			if (!ResourceIndex.Streamable)
+			{
+				return true;
+			}
+
 			switch (Roms[RomIndex].ResourceType)
 			{
 				case DT_IMAGE: 
-					return ConstantImageLODs[Roms[RomIndex].ResourceIndex].Value != nullptr;
+					return ConstantImageLODsStreamed.Contains(ResourceIndex.Index);
 				case DT_MESH: 
-					return ConstantMeshes[Roms[RomIndex].ResourceIndex].Value != nullptr;
+					return ConstantMeshes[ResourceIndex.Index].Value != nullptr;
 				default:
 					check(false);
 					break;
@@ -374,20 +399,26 @@ namespace mu
 				LoadedMemTrackedRoms.RemoveAt(RomIndex);
 			}
 
+			FConstantResourceIndex ResourceIndex = Roms[RomIndex].ResourceIndex;
+			check(ResourceIndex.Streamable);
+
 			switch (Roms[RomIndex].ResourceType)
 			{
 			case DT_IMAGE:
-				if (ConstantImageLODs[Roms[RomIndex].ResourceIndex].Value)
+			{
+				TSharedPtr<const FImage> Data;
+				ConstantImageLODsStreamed.RemoveAndCopyValue(ResourceIndex.Index, Data);
+				if (Data)
 				{
-					RomSize = ConstantImageLODs[Roms[RomIndex].ResourceIndex].Value->GetDataSize();
-					ConstantImageLODs[Roms[RomIndex].ResourceIndex].Value = nullptr;
+					RomSize = Data->GetDataSize();
 				}
 				break;
+			}
 			case DT_MESH:
-				if (ConstantMeshes[Roms[RomIndex].ResourceIndex].Value)
+				if (ConstantMeshes[ResourceIndex.Index].Value)
 				{
-					RomSize = ConstantMeshes[Roms[RomIndex].ResourceIndex].Value->GetDataSize();
-					ConstantMeshes[Roms[RomIndex].ResourceIndex].Value = nullptr;
+					RomSize = ConstantMeshes[ResourceIndex.Index].Value->GetDataSize();
+					ConstantMeshes[ResourceIndex.Index].Value = nullptr;
 				}
 				break;
 			default:
@@ -402,16 +433,21 @@ namespace mu
 		{
 			check(Roms[RomIndex].ResourceType == DT_MESH);
 			
+			FConstantResourceIndex ResourceIndex = Roms[RomIndex].ResourceIndex;
+			check(ResourceIndex.Streamable);
+
 			LoadedMemTrackedRoms.EmplaceAt(RomIndex, (uint8)Roms[RomIndex].ResourceType);
-			ConstantMeshes[Roms[RomIndex].ResourceIndex].Value = Value;
+			ConstantMeshes[ResourceIndex.Index].Value = Value;
 		}
 
 		FORCEINLINE void SetImageRomValue(int32 RomIndex, const TSharedPtr<FImage>& Value)
 		{
 			check(Roms[RomIndex].ResourceType == DT_IMAGE);
-			
+
+			check(!ConstantImageLODsStreamed.Contains(RomIndex));
+
 			LoadedMemTrackedRoms.EmplaceAt(RomIndex, (uint8)Roms[RomIndex].ResourceType);
-			ConstantImageLODs[Roms[RomIndex].ResourceIndex].Value = Value;
+			ConstantImageLODsStreamed.Add(RomIndex, Value );
 		}
 
 
@@ -569,6 +605,23 @@ namespace mu
             return index;
         }
 
+
+		inline TSharedPtr<const FImage> GetImageLOD(FConstantResourceIndex Index) const
+		{
+			TSharedPtr<const FImage> Mip;
+			if (!Index.Streamable)
+			{
+				Mip = ConstantImageLODsPermanent[Index.Index];
+			}
+			else
+			{
+				Mip = ConstantImageLODsStreamed[Index.Index];
+			}
+
+			return Mip;
+		}
+
+
         //! Get a constant image, assuming at least some mips are loaded. The image constant will be composed with lodaded mips if necessary.
 		template <typename CreateImageFunc>
         void GetConstant( int32 ConstantIndex, TSharedPtr<const FImage>& res, int32 MipsToSkip, const CreateImageFunc& CreateImage) const
@@ -578,8 +631,8 @@ namespace mu
 
 			// Get the first mip
 			int32 ResultLODIndexIndex = FirstLODIndexIndex + ReallySkippedLODs;
-			int32 ResultLODIndex = ConstantImageLODIndices[ResultLODIndexIndex];
-			TSharedPtr<const FImage> CurrentMip = ConstantImageLODs[ResultLODIndex].Value;
+			FConstantResourceIndex ResultLODIndex = ConstantImageLODIndices[ResultLODIndexIndex];
+			TSharedPtr<const FImage> CurrentMip = GetImageLOD(ResultLODIndex);
 
 			// We may need to skip more LODs if they are not loaded
 			while (!CurrentMip)
@@ -595,7 +648,7 @@ namespace mu
 
 				++ResultLODIndexIndex;
 				ResultLODIndex = ConstantImageLODIndices[ResultLODIndexIndex];
-				CurrentMip = ConstantImageLODs[ResultLODIndex].Value;
+				CurrentMip = GetImageLOD(ResultLODIndex);
 			}
 
 			int32 FinalLODs = ConstantImages[ConstantIndex].LODCount - ReallySkippedLODs;
@@ -620,15 +673,17 @@ namespace mu
 				{
 					for (int32 LOD = 0; LOD < FinalLODs; ++LOD)
 					{
-						int32 LODIndex = ConstantImageLODIndices[ResultLODIndexIndex + LOD];
+						FConstantResourceIndex LODIndex = ConstantImageLODIndices[ResultLODIndexIndex + LOD];
+
+						TSharedPtr<const FImage> Image = GetImageLOD(LODIndex);
 
 						// This could happen in the case of missing data files
-						if (!ConstantImageLODs[LODIndex].Value)
+						if (!Image)
 						{
 							break;
 						}
 
-						int32 MipSizeBytes = ConstantImageLODs[LODIndex].Value->GetLODDataSize(0);
+						int32 MipSizeBytes = Image->GetLODDataSize(0);
 						Result->DataStorage.ResizeLOD(LOD, MipSizeBytes);
 					}
 				}
@@ -648,7 +703,7 @@ namespace mu
 					if (LOD + 1 < FinalLODs)
 					{
 						ResultLODIndex = ConstantImageLODIndices[ResultLODIndexIndex + LOD + 1];
-						CurrentMip = ConstantImageLODs[ResultLODIndex].Value;
+						CurrentMip = GetImageLOD(ResultLODIndex);
 
 						// This could only happen if missing or corrupted data.
 						if (!CurrentMip)

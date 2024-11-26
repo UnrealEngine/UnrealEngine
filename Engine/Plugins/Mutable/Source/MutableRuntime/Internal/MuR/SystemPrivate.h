@@ -1621,11 +1621,11 @@ namespace mu
 			{
 				// Count streamable and currently-loaded resources
 				const FProgram& Program = Model->GetPrivate()->Program;
-				for (const TPair<int32, TSharedPtr<const FImage>>& Rom : Program.ConstantImageLODs)
+				for (const TPair<uint32,TSharedPtr<const FImage>>& ImageLOD : Program.ConstantImageLODsStreamed)
 				{
-					if (Rom.Value && Rom.Key >= 0)
+					if (ImageLOD.Value)
 					{
-						Result += Rom.Value->GetDataSize();
+						Result += ImageLOD.Value->GetDataSize();
 					}
 				}
 				for (const TPair<int32, TSharedPtr<const FMesh>>& Rom : Program.ConstantMeshes)

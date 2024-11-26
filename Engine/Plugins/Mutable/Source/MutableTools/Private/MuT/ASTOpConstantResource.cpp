@@ -348,11 +348,11 @@ namespace mu
 
 				if (MipIndex<0)
 				{
-					MipIndex = Program.ConstantImageLODs.Add(TPair<int32, TSharedPtr<const FImage>>(-1, pMip));
+					MipIndex = Program.ConstantImageLODsPermanent.Add(pMip);
 					Options.ImageConstantMipMap.Add(pMip, MipIndex);
 				}
 
-				Program.ConstantImageLODIndices.Add(uint32(MipIndex));
+				Program.ConstantImageLODIndices.Add({ uint32(MipIndex), 0 });
 
 				// Generate next mip if necessary
 				if (Mip + 1 < MipsToStore)

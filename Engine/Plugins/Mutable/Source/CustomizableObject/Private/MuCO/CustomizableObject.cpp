@@ -31,6 +31,7 @@
 #include "MuCO/UnrealMutableModelDiskStreamer.h"
 #include "MuCO/UnrealPortabilityHelpers.h"
 #include "MuR/Model.h"
+#include "MuR/ModelPrivate.h"
 #include "MuR/Operations.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Serialization/MemoryReader.h"
@@ -3371,6 +3372,169 @@ void UCustomizableObjectPrivate::LoadCompiledDataFromDDC(FCompilationOptions Opt
 	}
 
 	return;
+}
+
+
+class FMutableMemoryCounterArchive final : public FArchive
+{
+public:
+	FMutableMemoryCounterArchive()
+	{
+		SetIsSaving(true);
+		SetIsPersistent(true);
+		ArIsCountingMemory = true;
+	}
+
+	virtual void Serialize(void*, int64 Length) override { Size += Length; }
+	virtual int64 TotalSize() override { return Size; }
+
+private:
+	int64 Size = 0;
+};
+
+
+void UCustomizableObjectPrivate::LogMemory()
+{
+	// Log in-memory data for the compiled CustomizableObject
+	UE_LOG(LogMutable, Log, TEXT("CustomizableObject [%s] memory report:"), *GetPublic()->GetName());
+	const mu::FModel* MuModel = GetModel().Get();
+	if (MuModel)
+	{
+		const mu::FProgram& Program = MuModel->GetPrivate()->Program;
+		int32 ByteCode = Program.ByteCode.GetAllocatedSize();
+		int32 OpAddress = Program.OpAddress.GetAllocatedSize();
+		int32 Roms = Program.Roms.GetAllocatedSize();
+		int32 ConstantImages = Program.ConstantImages.GetAllocatedSize();
+		int32 ConstantImageLODIndices = Program.ConstantImageLODIndices.GetAllocatedSize();
+		int32 ConstantImageLODPermanent = Program.ConstantImageLODsPermanent.GetAllocatedSize();
+		int32 ConstantImageLODStreamed = Program.ConstantImageLODsStreamed.GetAllocatedSize();
+
+		int32 PermanentImages = 0;
+		for (const TSharedPtr<const mu::FImage>& Entry : Program.ConstantImageLODsPermanent)
+		{
+			if (Entry)
+			{
+				PermanentImages += Entry->GetDataSize();
+			}
+		}
+		int32 ImageTotal = ConstantImages + ConstantImageLODIndices + ConstantImageLODPermanent + PermanentImages + ConstantImageLODStreamed;
+
+		int32 ConstantMeshes = Program.ConstantMeshes.GetAllocatedSize();
+		int32 PermanentMeshes = 0;
+		for (const TPair<int32, TSharedPtr<const mu::FMesh>>& Entry : Program.ConstantMeshes)
+		{
+			if (Entry.Key == -1)
+			{
+				PermanentMeshes += Entry.Value->GetDataSize();
+			}
+		}
+		int32 MeshesTotal = ConstantMeshes + PermanentMeshes;
+
+		int32 StringsTotal = Program.ConstantStrings.GetAllocatedSize();
+		for (const FString& Entry : Program.ConstantStrings)
+		{
+			StringsTotal += Entry.GetAllocatedSize();
+		}
+
+		int32 SkeletonsTotal = Program.ConstantSkeletons.GetAllocatedSize();
+		for (const TSharedPtr<const mu::FSkeleton>& Entry : Program.ConstantSkeletons)
+		{
+			SkeletonsTotal += sizeof(mu::FSkeleton) + Entry->DebugBoneNames.GetAllocatedSize() + Entry->BoneIds.GetAllocatedSize() + Entry->BoneParents.GetAllocatedSize();
+		}
+
+		int32 PhysicsTotal = Program.ConstantSkeletons.GetAllocatedSize();
+		for (const TSharedPtr<const mu::FPhysicsBody>& Entry : Program.ConstantPhysicsBodies)
+		{
+			PhysicsTotal += sizeof(mu::FPhysicsBody) + Entry->BoneIds.GetAllocatedSize() + Entry->Bodies.GetAllocatedSize() + Entry->BodiesCustomIds.GetAllocatedSize();
+			for (const mu::FPhysicsBodyAggregate& Body : Entry->Bodies)
+			{
+				PhysicsTotal += Body.Spheres.GetAllocatedSize() + Body.Boxes.GetAllocatedSize() + Body.Convex.GetAllocatedSize() + Body.Sphyls.GetAllocatedSize() + Body.TaperedCapsules.GetAllocatedSize();
+			}
+		}
+
+		int32 ParametersTotal = Program.Parameters.GetAllocatedSize();
+		for (const mu::FParameterDesc& Entry : Program.Parameters)
+		{
+			ParametersTotal += Entry.Ranges.GetAllocatedSize() + Entry.PossibleValues.GetAllocatedSize();
+			for (const mu::FParameterDesc::FIntValueDesc& ValueDesc : Entry.PossibleValues)
+			{
+				ParametersTotal += ValueDesc.Name.GetAllocatedSize();
+			}
+		}
+
+		int32 ModelTotal = ByteCode + OpAddress + Roms 
+			+ ImageTotal + MeshesTotal 
+			+ StringsTotal + SkeletonsTotal + PhysicsTotal
+			+ ParametersTotal;
+
+
+		int32 StreamableData = 0;
+		if (ModelStreamableData && ModelStreamableData->StreamingData)
+		{
+			const FModelStreamableBulkData& Bulk = *ModelStreamableData->StreamingData;
+			StreamableData += Bulk.ModelStreamables.GetAllocatedSize();
+			StreamableData += Bulk.ClothingStreamables.GetAllocatedSize();
+			StreamableData += Bulk.RealTimeMorphStreamables.GetAllocatedSize();
+			StreamableData += Bulk.StreamableBulkData.GetAllocatedSize();
+		}
+
+		int32 ModeleResData = 0;
+		{
+			ModeleResData += sizeof(FModelResources);
+			
+			FMutableMemoryCounterArchive Arch;
+			Arch << ModelResources.ReferenceSkeletalMeshesData;
+			Arch << ModelResources.Skeletons;
+			Arch << ModelResources.Materials;
+			Arch << ModelResources.PassThroughTextures;
+			Arch << ModelResources.PassThroughMeshes;
+			Arch << ModelResources.PhysicsAssets;
+			Arch << ModelResources.AnimBPs;
+			Arch << ModelResources.AnimBpOverridePhysiscAssetsInfo;
+			Arch << ModelResources.MaterialSlotNames;
+			Arch << ModelResources.BoneNamesMap;
+			Arch << ModelResources.SocketArray;
+			Arch << ModelResources.SkinWeightProfilesInfo;
+			Arch << ModelResources.MeshMetadata;
+			Arch << ModelResources.SurfaceMetadata;
+			Arch << ModelResources.ParameterUIDataMap;
+			Arch << ModelResources.StateUIDataMap;
+			Arch << ModelResources.ClothSharedConfigsData;
+			Arch << ModelResources.ClothingAssetsData;
+			Arch << ModelResources.ComponentNamesPerObjectComponent;
+
+			ModeleResData += ModelResources.StreamedResourceData.GetAllocatedSize();
+			for (FCustomizableObjectStreamedResourceData& Data : ModelResources.StreamedResourceData)
+			{
+				TSoftObjectPtr<UCustomizableObjectResourceDataContainer> PathCopy = Data.GetPath();
+				Arch << PathCopy;
+			}
+
+			ModeleResData += Arch.TotalSize();
+		}
+
+		UE_LOG(LogMutable, Log, TEXT("Total              : %8d"), ModelTotal+StreamableData+ModeleResData);
+		UE_LOG(LogMutable, Log, TEXT("  Streamable       : %8d"), StreamableData);
+		UE_LOG(LogMutable, Log, TEXT("  ModelResources   : %8d"), ModeleResData);
+		UE_LOG(LogMutable, Log, TEXT("  Model            : %8d"), ModelTotal);
+		UE_LOG(LogMutable, Log, TEXT("    ByteCode       : %8d"), ByteCode);
+		UE_LOG(LogMutable, Log, TEXT("    OpAddress      : %8d"), OpAddress);
+		UE_LOG(LogMutable, Log, TEXT("    Roms           : %8d"), Roms);
+		UE_LOG(LogMutable, Log, TEXT("    Strings        : %8d"), StringsTotal);
+		UE_LOG(LogMutable, Log, TEXT("    Images         : %8d"), ImageTotal);
+		UE_LOG(LogMutable, Log, TEXT("      Buffer       : %8d"), ConstantImages);
+		UE_LOG(LogMutable, Log, TEXT("      LODIndices   : %8d"), ConstantImageLODIndices);
+		UE_LOG(LogMutable, Log, TEXT("      PermanentBuf : %8d"), ConstantImageLODPermanent);
+		UE_LOG(LogMutable, Log, TEXT("      Permanent    : %8d"), PermanentImages);
+		UE_LOG(LogMutable, Log, TEXT("      StreamedBuf  : %8d"), ConstantImageLODStreamed);
+		UE_LOG(LogMutable, Log, TEXT("    Meshes         : %8d"), MeshesTotal);
+		UE_LOG(LogMutable, Log, TEXT("      Buffer       : %8d"), ConstantMeshes);
+		UE_LOG(LogMutable, Log, TEXT("      Permanent    : %8d"), PermanentMeshes);
+		UE_LOG(LogMutable, Log, TEXT("    Skeletons      : %8d"), SkeletonsTotal);
+		UE_LOG(LogMutable, Log, TEXT("    PhysicBodies   : %8d"), PhysicsTotal);
+		UE_LOG(LogMutable, Log, TEXT("    Parameters     : %8d"), ParametersTotal);
+	}
+
 }
 
 
