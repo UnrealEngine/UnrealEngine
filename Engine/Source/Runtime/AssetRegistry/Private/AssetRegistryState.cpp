@@ -268,8 +268,17 @@ void FAssetRegistryState::InitializeFromExistingAndPrune(const FAssetRegistrySta
 		FAssetRegistryState::FilterTags(AssetData.TagsAndValues, NewTagsAndValues,
 			Options.CookFilterlistTagsByClass.Find(AssetData.AssetClassPath), Options);
 
-		FAssetData* NewAssetData = new FAssetData(AssetData.PackageName, AssetData.PackagePath, AssetData.AssetName,
-			AssetData.AssetClassPath, NewTagsAndValues, AssetData.GetChunkIDs(), AssetData.PackageFlags);
+		FAssetData* NewAssetData = nullptr;
+		if (AssetData.IsTopLevelAsset())
+		{
+			NewAssetData = new FAssetData(AssetData.PackageName, AssetData.PackagePath, AssetData.AssetName,
+				AssetData.AssetClassPath, NewTagsAndValues, AssetData.GetChunkIDs(), AssetData.PackageFlags);
+		}
+		else
+		{
+			NewAssetData = new FAssetData(AssetData.PackageName.ToString(), AssetData.GetObjectPathString(), 
+				AssetData.AssetClassPath, NewTagsAndValues, AssetData.GetChunkIDs(), AssetData.PackageFlags);
+		}
 
 		NewAssetData->TaggedAssetBundles = AssetData.TaggedAssetBundles;
 
