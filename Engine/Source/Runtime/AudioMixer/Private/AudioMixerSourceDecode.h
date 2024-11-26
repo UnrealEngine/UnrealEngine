@@ -128,7 +128,6 @@ namespace Audio
 
 		// Whether or not the audio buffer looped
 		bool bIsFinishedOrLooped;
-		int32 NumSamplesWritten = 0;
 
 #if ENABLE_AUDIO_DEBUG
 		double CPUDuration = 0;
