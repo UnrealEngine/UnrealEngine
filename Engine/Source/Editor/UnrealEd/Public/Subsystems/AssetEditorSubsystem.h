@@ -178,6 +178,9 @@ public:
 	/** Get all assets currently being tracked with open editors */
 	UNREALED_API TArray<UObject*> GetAllEditedAssets();
 
+	/** Returns all editors that are currently alive */
+	UNREALED_API TArray<IAssetEditorInstance*> GetAllOpenEditors() const;
+
 	/** Notify the asset editor manager that an asset was opened */
 	UNREALED_API void NotifyAssetOpened(UObject* Asset, IAssetEditorInstance* Instance);
 	UNREALED_API void NotifyAssetsOpened(const TArray< UObject* >& Assets, IAssetEditorInstance* Instance);

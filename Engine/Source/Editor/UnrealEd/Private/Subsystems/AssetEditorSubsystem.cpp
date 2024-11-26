@@ -365,6 +365,14 @@ TArray<UObject*> UAssetEditorSubsystem::GetAllEditedAssets()
 }
 
 
+TArray<IAssetEditorInstance*> UAssetEditorSubsystem::GetAllOpenEditors() const
+{
+	TArray<IAssetEditorInstance*> AllEditors;
+	OpenedEditors.GenerateKeyArray(AllEditors);
+	return AllEditors;
+}
+
+
 void UAssetEditorSubsystem::NotifyEditorOpeningPreWidgets(const TArray< UObject* >& Assets, IAssetEditorInstance* InInstance)
 {
 	EditorOpeningPreWidgetsEvent.Broadcast(Assets, InInstance);
