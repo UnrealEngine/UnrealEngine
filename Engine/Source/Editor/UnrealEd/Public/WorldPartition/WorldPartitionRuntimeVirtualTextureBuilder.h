@@ -8,7 +8,7 @@
 
 class UWorldPartition;
 
-// Example Command Line: ProjectName MapName -run=WorldPartitionBuilderCommandlet -SCCProvider=Perforce -Builder=WorldPartitionRuntimeVirtualTextureBuilder -AllowCommandletRendering
+// Example Command Line: ProjectName MapName -run=WorldPartitionBuilderCommandlet -SCCProvider=Perforce -Builder=WorldPartitionRuntimeVirtualTextureBuilder -AllowCommandletRendering [-AutoSubmit]
 UCLASS(MinimalAPI)
 class UWorldPartitionRuntimeVirtualTextureBuilder : public UWorldPartitionBuilder
 {

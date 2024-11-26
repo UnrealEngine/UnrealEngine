@@ -143,5 +143,14 @@ bool UWorldPartitionRuntimeVirtualTextureBuilder::RunInternal(UWorld* World, con
 	// Wait for VT Textures to be ready before saving
 	FAssetCompilingManager::Get().FinishAllCompilation();
 
-	return SavePackages(ModifiedPackages.Array(), PackageHelper, false);
+	if (!SavePackages(ModifiedPackages.Array(), PackageHelper, false))
+	{
+		return false;
+	}
+
+	TArray<FString> FilesToSubmit;
+	FilesToSubmit.Append(SourceControlHelpers::PackageFilenames(ModifiedPackages.Array()));
+
+	const FString ChangeDescription = FString::Printf(TEXT("Built RVT for world '%s'"), *World->GetName());
+	return OnFilesModified(FilesToSubmit, ChangeDescription);
 }
