@@ -358,7 +358,7 @@ public:
 	 * @param OutKeys Upon return, contains the set of unique keys in this map.
 	 * @return The number of unique keys in the map.
 	 */
-	template<typename Allocator> int32 GetKeys(TSet<KeyType, Allocator>& OutKeys) const
+	template<typename InSetKeyFuncs, typename InSetAllocator> int32 GetKeys(TSet<KeyType, InSetKeyFuncs, InSetAllocator>& OutKeys) const
 	{
 		OutKeys.Reset();
 		
