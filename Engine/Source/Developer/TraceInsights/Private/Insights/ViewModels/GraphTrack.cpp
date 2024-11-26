@@ -928,7 +928,7 @@ void FRandomGraphTrack::Update(const ITimingTrackUpdateContext& Context)
 {
 	FGraphTrack::Update(Context);
 
-	if (IsDirty())
+	if (IsDirty() || Context.GetViewport().IsHorizontalViewportDirty())
 	{
 		ClearDirtyFlag();
 
