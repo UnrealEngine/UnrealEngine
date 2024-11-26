@@ -484,7 +484,11 @@ namespace uba
 
 	void ParseCallstackInfo(StringBufferBase& out, BinaryReader& reader, const tchar* executable, const StringView* searchPaths)
 	{
+		#if PLATFORM_WINDOWS
 		bool isRunningWine = reader.ReadBool();
+		#else
+		bool isRunningWine = false;
+		#endif
 
 		struct CallstackEntry { u64 moduleIndex; u64 memoryOffset; };
 		u64 callstackCount = reader.Read7BitEncoded();
@@ -627,14 +631,18 @@ namespace uba
 			auto pg = MakeGuard([&]() { out.Appendf(TC("\n   %s: 0x%llx"), mod.name.c_str(), entry.memoryOffset); });
 
 			StringBuffer<1024> cmd;
+			#if PLATFORM_LINUX
 			cmd.Appendf("addr2line 0x%x", entry.memoryOffset).Append(" -e ").Append(mod.name).Append(" 2>/dev/null");
+			#else
+			cmd.Appendf("atos -o %s --offset 0x%llx", mod.name.c_str(), entry.memoryOffset);
+			#endif
 
 			fflush(stdout);
 
 			FILE* fp = popen(cmd.data, "r");
 			if (!fp)
-				break;
-			auto cg = MakeGuard([&]() { fclose(fp); });
+				continue;
+			auto cg = MakeGuard([&]() { pclose(fp); });
 
 			u32 index = 0;
 			u32 countBeforeCallstack = out.count;
