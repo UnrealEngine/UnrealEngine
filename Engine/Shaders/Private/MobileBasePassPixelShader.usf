@@ -556,9 +556,9 @@ void Main(
 	}
 #endif
 
-#if NONMETAL
+#if MOBILE_QL_FORCE_NONMETAL
 	GBuffer.DiffuseColor = GBuffer.BaseColor;
-	GBuffer.SpecularColor = 0.04;
+	GBuffer.SpecularColor = DielectricSpecularToF0(GBuffer.SpecularColor);
 #else
 	GBuffer.SpecularColor = ComputeF0(GBuffer.Specular, GBuffer.BaseColor, GBuffer.Metallic);
 	GBuffer.DiffuseColor = GBuffer.BaseColor - GBuffer.BaseColor * GBuffer.Metallic;
