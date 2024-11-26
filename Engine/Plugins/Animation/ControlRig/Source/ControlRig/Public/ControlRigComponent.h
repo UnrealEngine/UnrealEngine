@@ -654,6 +654,15 @@ private:
 	bool EnsureCalledOutsideOfBracket(const TCHAR* InCallingFunctionName = nullptr);
 	void ReportError(const FString& InMessage);
 
+public:
+	
+	static bool HasTickDependency(const UObject* InDependent, const UObject* InDependency, FString* OutErrorMessage = nullptr);
+	static bool AllowsTickDependency(const UObject* InDependent, const UObject* InDependency, FString* OutErrorMessage = nullptr);
+
+private:
+	
+	static bool HasTickDependency_Impl(const UObject* InDependent, const UObject* InDependency, TSet<const UObject*>& InOutVisited, FString* OutErrorMessage);
+
 #if WITH_EDITOR
 	static TMap<FString, TSharedPtr<SNotificationItem>> EditorNotifications;
 #endif
